@@ -51,9 +51,6 @@ WCD-6. Present the final edited file list + skipped-check notes + scope-expansio
    - `GATE_ACTION=proceed`: skip WCD-6; proceed (no user wait).
    - `GATE_ACTION=ask`: present the file list and notes; record each per `skills/_shared/handoff-record.md` (`--step write_code`; `--class E --key write-code:checks-skipped` / `--class D --key write-code:scope-expansion`).
 
-WCD-7. Stage the implementation files so the write_code snapshot sees them: `node "$AGENTS_MAIN_ROOT/bin/stage-review-scope-files.js" --worktree "<cwd>" -- <WCD-5 edited files>`
-   - Exit non-zero: stop — do not emit the completion sentinel; report via /supervisor-report.
-
 ## A-layer language essence (complement of B-layer — zero overlap with `rules/coding/*.md`)
 
 - **Python:** read `rules/coding/python.md` before the first Python Edit. All Python invariants (including modern type syntax) are owned by the B-layer.
@@ -90,7 +87,7 @@ Each is best-effort: if the tool or config is absent, skip AND emit `<tool> not 
 
 ## Completion
 
-Emit `echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"` via Bash after WCD-7 exits 0; skip it when the subagent failed or the WCD-6 review was rejected — fix the work and re-run WCD-4 first.
+Emit `echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"` via Bash after WCD-6; skip it when the subagent failed or the WCD-6 review was rejected — fix the work and re-run WCD-4 first.
 Then run `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --session "$SESSION_ID"` and follow its ACTION — it routes to /review-tests when write_code changed the review scope.
 When /review-tests is reopened and the user decides to stop, emit WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED (procedure: skills/review-tests/SKILL.md).
 Never emit WORKFLOW_REVIEW_TESTS_COMPLETE manually.

@@ -1,5 +1,5 @@
 "use strict";
-// Private fixture of tests/bin/feature-2938-review-rounds*.js (#2938 T4). The caller runs
+// Private fixture of tests/bin/feature-2938-review-rounds*.js (#2938 T4, #3143 v2). The caller runs
 // isolate() from tests/lib/harness.js before the first helper call; the state, control-dir and
 // supervisor-state modules are required lazily so they resolve the pinned WORKFLOW_STATE_DIR.
 // Rows are written only through bin/review-rounds append (a CC-fallback round is a prestaged loop
@@ -73,7 +73,8 @@ function rr(args) {
   });
   return { status: r.status, out: r.stdout || "", err: (r.stderr || "") + (r.error ? String(r.error) : "") };
 }
-// append(sid, fmt, counterRound, exit, verdict, {source, fp}) — a wrapper row (asserted to succeed).
+// append(sid, fmt, round, exit, verdict, {source, fp}) — a wrapper row (asserted to succeed).
+// --counter-round is the loop's round flag; the store writes it to the v2 `round` column (#3143).
 function append(sid, fmt, cr, exit, verdict, o = {}) {
   runSeq += 1;
   const args = ["append", "--session", sid, "--format", fmt, "--counter-round", cr, "--exit", exit,
@@ -115,7 +116,30 @@ function kv(text) {
 
 const summarize = (sid, fmt) => mod("bin/lib/codex-review-loop/review-rounds.js").summarize({ sid, format: fmt });
 
+// #3143: one step_reentry event through the reentry module (the only writer of the event).
+const reentry = (sid, step, cause, triggerId) =>
+  mod("hooks/workflow-state/reentry").recordStepReentry(sid, step, { cause, triggerId, origin: "fixture" });
+// approve(sid, step) — the user's reentry_approval that lifts a held step.
+const approve = (sid, step) => io().appendEvents(sid, [{ kind: "reentry_approval", step, reason: "fixture approval", provenance: "declared", origin: "fixture" }]);
+// nextRound(sid, fmt, stateSid) -> {status, err, round, reentry} from `review-rounds next-round`.
+function nextRound(sid, fmt, stateSid = sid) {
+  const r = rr(["next-round", "--session", sid, "--format", fmt, "--state-sid", stateSid]);
+  const o = kv(r.out);
+  return { status: r.status, err: r.err, out: r.out, round: o.round, reentry: o.reentry };
+}
+// legacyRow(sid, fmt, cycle, rowNo) — one schema-v1 row of the pre-#3143 record, written raw.
+function legacyRow(sid, fmt, cycle, rowNo, o = {}) {
+  fs.mkdirSync(path.dirname(recPath(sid, fmt)), { recursive: true });
+  addRaw(sid, fmt, JSON.stringify(Object.assign({
+    schema_version: 1, format: fmt, loop_cycle: cycle, row_no: rowNo, counter_round: rowNo, kind: "explore",
+    route: "initial", interval_basis: "same-state", interval_kinds: [], state_sid: sid, event_seq: 1,
+    fingerprint: null, fingerprint_changed: null, verdict: "NEEDS_REVISION", exit: 1, source: "codex",
+    run_id: null, writer_sid: sid, at: new Date().toISOString(),
+  }, o)));
+}
+
 module.exports = {
   ROOT, rel, FP, mod, io, ctlDir, recPath, sleep, seed, neutral, writeCode, reset, headSeq, corrupt,
   handover, auditEntry, rr, append, fallback, rows, lastRow, rawLine, addRaw, kv, summarize,
+  reentry, approve, nextRound, legacyRow,
 };

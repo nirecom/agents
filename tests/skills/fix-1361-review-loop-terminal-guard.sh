@@ -131,7 +131,7 @@ run_loop() {
     ( cd "$repo" && pinned "$root" AGENTS_MAIN_ROOT="$fake" SESSION_ID="sid1361" \
         PLANS_DIR="$(np "$root/plans")" \
         CLAUDE_CODE_SESSION_ID="sid1361" \
-        EXTENSIONS_USED=0 STUB_RC="$rc" "$RWT" 40 bash "$fake/$SCRIPT_REL" >/dev/null 2>&1 )
+        STUB_RC="$rc" "$RWT" 40 bash "$fake/$SCRIPT_REL" >/dev/null 2>&1 )
     ec=$?
     printf '%s' "$ec"
 }

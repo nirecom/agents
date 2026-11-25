@@ -115,12 +115,10 @@ else
     echo "# detail draft" > "$TMP/plans/sid1-detail.md"
     echo "# outline" > "$TMP/plans/sid1-outline.md"
     AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid1" PLANS_DIR="$TMP/plans" \
-      EXTENSIONS_USED="0" \
       run_with_timeout bash "$TMP/agents/$DETAIL_REL" >/dev/null 2>&1 || true
     rm -f "$TMP/workflow-state/sid1.control/detail-plan-concern-ledger.txt"
     RC=0
     AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid1" PLANS_DIR="$TMP/plans" \
-      EXTENSIONS_USED="0" \
       run_with_timeout bash "$TMP/agents/$DETAIL_REL" >/dev/null 2>&1 || RC=$?
     CFILE="$TMP/workflow-state/sid1.control/detail-plan-round-number.txt"
     CVAL="$(tr -d '[:space:]' < "$CFILE" 2>/dev/null || echo absent)"
@@ -147,7 +145,6 @@ else
     # No outline draft: the loop refuses before any round is spent.
     RC=0
     AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid2" PLANS_DIR="$TMP/plans" \
-      EXTENSIONS_USED="0" \
       run_with_timeout bash "$TMP/agents/$OUTLINE_REL" >/dev/null 2>&1 || RC=$?
     CFILE="$TMP/workflow-state/sid2.control/outline-plan-round-number.txt"
     if [[ "$RC" == "4" && ! -f "$CFILE" ]]; then
@@ -172,7 +169,6 @@ else
     echo "# outline" > "$TMP/plans/sid3-outline.md"
     RC=0
     AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid3" PLANS_DIR="$TMP/plans" \
-      EXTENSIONS_USED="0" \
       run_with_timeout bash "$TMP/agents/$DETAIL_REL" >/dev/null 2>&1 || RC=$?
     CFILE="$TMP/workflow-state/sid3.control/detail-plan-round-number.txt"
     if [[ "$RC" == "1" ]] && [[ "$(tr -d '[:space:]' < "$CFILE" 2>/dev/null)" == "1" ]]; then
@@ -301,7 +297,7 @@ run_bin_round2() {
       run_with_timeout "$TMP/agents/bin/run-codex-review-loop" \
         --format "$fmt" --session-id "$sid" --plans-dir "$TMP/plans" \
         --draft-file "$draft" \
-        --cap 2 --max-extensions 1 --extensions-used 0 \
+        --cap 2 \
         --accepted-tradeoffs "$tradeoffs" \
         --round 2 "$@" \
         >/dev/null 2>"$STDERR_FILE" || RC=$?
@@ -389,7 +385,7 @@ else
       run_with_timeout "$TMP/agents/bin/run-codex-review-loop" \
         --format detail-plan --session-id sid6 --plans-dir "$TMP/plans" \
         --draft-file "$TMP/plans/sid6-detail-draft.md" \
-        --cap 2 --max-extensions 1 --extensions-used 0 \
+        --cap 2 \
         --accepted-tradeoffs "$TMP/plans/sid6-outline.md" \
         --round 2 \
         >/dev/null 2>"$STDERR_FILE"

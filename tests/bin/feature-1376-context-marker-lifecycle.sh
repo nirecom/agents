@@ -144,8 +144,6 @@ run_loop() {
         --plans-dir "$PLANS_DIR" \
         --draft-file "$PLANS_DIR/$SID-${format}.md" \
         --cap 1 \
-        --max-extensions 0 \
-        --extensions-used 0 \
         --accepted-tradeoffs "$PLANS_DIR/$SID-outline.md" \
         --round "$round" \
         2>/dev/null || true
@@ -226,8 +224,6 @@ export STUB_CALLED_FILE_PATH
     --plans-dir "$PLANS_DIR" \
     --draft-file "$PLANS_DIR/$SID-test-review.md" \
     --cap 1 \
-    --max-extensions 0 \
-    --extensions-used 0 \
     --accepted-tradeoffs "$PLANS_DIR/$SID-outline.md" \
     --round 1 \
     2>"$STDERR_FILE_12" >/dev/null || true

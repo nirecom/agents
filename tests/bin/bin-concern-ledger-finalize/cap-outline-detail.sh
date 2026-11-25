@@ -80,8 +80,8 @@ run_loop_x() {
     LOOP_OUT="$(
         bash "$MOCKD/bin/run-codex-review-loop" \
             --format "$fmt" --session-id "$sid" --plans-dir "$LPLANS" \
-            --draft-file "$LPLANS/draft.md" --cap "$cap" --max-extensions "$mx" \
-            --extensions-used 0 --accepted-tradeoffs "$LPLANS/tradeoffs.md" \
+            --draft-file "$LPLANS/draft.md" --cap "$cap" \
+            --accepted-tradeoffs "$LPLANS/tradeoffs.md" \
             --round "$rnd" "$@" 2>"$LOOP_ERR"
     )" || LOOP_RC=$?
 }
@@ -117,21 +117,14 @@ dp_two_rounds() {
 #      there are what actually decides whether an artifact exists.
 # ---------------------------------------------------------------------------
 {
-    # (i) The real skill passes --max-extensions 1, so the cap round asks for an
-    #     extension rather than ending. The ledger must survive for that round.
-    dp_two_rounds 1
-    assert_eq "12b: with budget left, detail-plan's cap round extends instead of ending" \
-        "r1=1 r2=5" "r1=$R1_RC r2=$R2_RC"
-    assert_eq "12b: an extending round keeps the ledger and writes no artifact" \
-        "ledger=present artifact=missing" \
-        "ledger=$(file_state "$DLED") artifact=$(file_state "$DJ")"
-    assert_eq "12b: round 1 of the same session opened the ledger it carries" \
-        "r1art=missing r1led=present" "r1art=$R1_ART r1led=$R1_LED"
-
-    # (ii) With a risk signal and no budget left, the cap round escalates — and
+    # The extension branch (exit 5) is gone (#3143): the cap round ends, through
+    # (ii) or (iii) below.
+    # (ii) With a risk signal at the cap, the cap round escalates — and
     #      an escalate is a finalize, so the unresolved concern is written out.
     dp_two_rounds 0 --risk-signal "hook-registration"
     D_JSON="$(json_of "$DJ")"
+    assert_eq "12b: round 1 of the same session opened the ledger it carries" \
+        "r1=1 r1art=missing r1led=present" "r1=$R1_RC r1art=$R1_ART r1led=$R1_LED"
     assert_eq "12b: at the ceiling with a risk signal, detail-plan escalates" "2" "$R2_RC"
     assert_eq "12b: the escalation leaves an artifact and a cap snapshot" \
         "artifact=present snapshot=present ledger=missing" \

@@ -71,10 +71,15 @@ PA=(--prestaged-producer test-reviewer --prestaged-exec PERFORMED)
 term() { printf '%s/test-review-terminal.txt' "$(ctl "$1")"; }
 cont() { printf '%s/test-review-continuing.txt' "$(ctl "$1")"; }
 line1() { if [ -f "$1" ]; then sed -n '1p' "$1" | tr -d '\r'; else printf 'absent'; fi; }
+# fp_now <sid> — the session's review-scope fingerprint (#3143: the scope carries its detail plan).
 fp_now() {
-    node -e 'process.stdout.write(require(process.argv[1]).computeReviewScopeFingerprint(process.argv[2]).fingerprint || "")' \
-        "$(np "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate/review-tests-evidence.js")" "$(np "$REPO")"
+    node -e 'process.stdout.write(require(process.argv[1]).computeReviewScopeFingerprint(process.argv[2], { sessionId: process.argv[3] }).fingerprint || "")' \
+        "$(np "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate/review-tests-evidence.js")" "$(np "$REPO")" "$1"
 }
+# rwrap / rwrapa <sid> ... — wrap / wrapa with the fixture sid as the Claude session the
+# wrapper resolves, so it computes the same session-scoped fingerprint the hook does.
+rwrap() { CLAUDE_CODE_SESSION_ID="$2" wrap "$@"; }
+rwrapa() { CLAUDE_CODE_SESSION_ID="$2" wrapa "$@"; }
 seed_rt() { seed_sid "$1"; node "$(np "$FX_TMP/seed.js")" "$(np "$WORKFLOW_STATE_DIR/$1.json")" "$1"; }
 rt_status() {
     node -e 'const s = require(process.argv[1]).readState(process.argv[2]); process.stdout.write(String(((s && s.steps && s.steps.review_tests) || {}).status))' \
@@ -93,7 +98,7 @@ trace() { printf '%s|%s|%s' "$(clf_read "$(round_file "$1" "$F")")" "$(rows "$1"
 # exit3 <sid> — codex unusable: the wrapper ends exit 3 and leaves the rc 3 marker.
 exit3() {
     seed_rt "$1"
-    FX_RV=1 wrap review-tests "$1"
+    FX_RV=1 rwrap review-tests "$1"
     assert_eq "$1 setup: the wrapper exits 3" "3" "$W_RC"
     assert_eq "$1 setup: the rc 3 marker is armed" "3" "$(line1 "$(term "$1")")"
 }
@@ -115,7 +120,7 @@ echo "=== T8 D1: exit 3 with no fallback at all is accepted ==="
 case_begin "exit3-without-fallback-is-accepted" "skills/review-tests/scripts/run-codex-review-loop.sh"
 exit3 d1
 before="$(trace d1)"
-assert_eq "the marker pins the current scope" "$(fp_now)" "$(sed -n '2p' "$(term d1)" | tr -d '\r')"
+assert_eq "the marker pins the current scope" "$(fp_now d1)" "$(sed -n '2p' "$(term d1)" | tr -d '\r')"
 accept d1
 accepted "D1" d1 "$before"
 case_end
@@ -123,7 +128,7 @@ case_end
 echo "=== T8 D2: the rc 3 marker is not an exit 8 guard ==="
 case_begin "rc3-marker-rerun-on-the-same-input-enters-the-loop" "skills/review-tests/scripts/run-codex-review-loop.sh"
 exit3 d2
-wrap review-tests d2
+rwrap review-tests d2
 assert_eq "the rerun on the unchanged input reaches the reviewer (round 1, exit 1)" "1" "$W_RC"
 assert_not_contains "no terminal-exit refusal" "terminal exit" "$W_ERR"
 assert_eq "the reviewed round replaces the rc 3 marker" "absent" "$(line1 "$(term d2)")"
@@ -133,7 +138,7 @@ case_end
 case_begin "rc3-marker-outside-a-repository-skips-instead-of-exit-8" "skills/review-tests/scripts/run-codex-review-loop.sh"
 exit3 d2o
 mkdir -p "$FX_TMP/outside"
-wrap review-tests d2o "$FX_TMP/outside"
+rwrap review-tests d2o "$FX_TMP/outside"
 assert_eq "outside a repository the rc 3 marker does not fail closed (exit 3, not 8)" "3" "$W_RC"
 assert_eq "the marker is kept" "3" "$(line1 "$(term d2o)")"
 case_end
@@ -145,8 +150,8 @@ assert_contains "exit8_hint still offers the sentinel for rc 2" "2" "$pat"
 assert_not_contains "exit8_hint no longer lists rc 3 (it never reaches exit 8)" "3" "$pat"
 seed_rt d2g
 mkdir -p "$(ctl d2g)"
-printf '2\n%s\n' "$(fp_now)" > "$(term d2g)"
-wrap review-tests d2g
+printf '2\n%s\n' "$(fp_now d2g)" > "$(term d2g)"
+rwrap review-tests d2g
 assert_eq "an rc 2 terminal on the same input still exits 8" "8" "$W_RC"
 assert_contains "and names the accept sentinel" "WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED" "$W_ERR"
 case_end
@@ -156,7 +161,7 @@ case_begin "fallback-round-with-failed-append-is-accepted" "skills/review-tests/
 exit3 d3a
 before="$(trace d3a)"
 fresh_raw d3a APPROVED
-FX_RV=1 FX_APPEND_FAIL=1 wrapa review-tests d3a --prestaged-report "$(raw_of d3a "$F")" "${PA[@]}"
+FX_RV=1 FX_APPEND_FAIL=1 rwrapa review-tests d3a --prestaged-report "$(raw_of d3a "$F")" "${PA[@]}"
 assert_eq "the fallback round reaches the append and fails (exit 4)" "4" "$W_RC"
 assert_not_contains "it is not refused by the guard" "terminal exit" "$W_ERR"
 assert_not_contains "it is not refused as unsupported" "not permitted" "$W_ERR"
@@ -181,7 +186,7 @@ case_begin "malformed-fallback-report-is-accepted" "skills/review-tests/scripts/
 exit3 d4
 before="$(trace d4)"
 fresh_raw d4
-FX_RV=1 wrapa review-tests d4 --prestaged-report "$(raw_of d4 "$F")" "${PA[@]}"
+FX_RV=1 rwrapa review-tests d4 --prestaged-report "$(raw_of d4 "$F")" "${PA[@]}"
 assert_eq "an empty verdict block halts (exit 4)" "4" "$W_RC"
 assert_not_contains "not the guard's exit 8" "terminal exit" "$W_ERR"
 assert_eq "the rc 3 marker survives" "3" "$(line1 "$(term d4)")"
@@ -193,14 +198,14 @@ echo "=== T10: a recorded fallback round replaces the rc 3 marker ==="
 case_begin "recorded-fallback-round-replaces-the-rc3-marker" "skills/review-tests/scripts/run-codex-review-loop.sh"
 exit3 t10c
 fresh_raw t10c NEEDS_REVISION "C1. [HIGH] the marker outlives the round"
-FX_RV=1 wrapa review-tests t10c --prestaged-report "$(raw_of t10c "$F")" "${PA[@]}"
+FX_RV=1 rwrapa review-tests t10c --prestaged-report "$(raw_of t10c "$F")" "${PA[@]}"
 assert_eq "rc 1: the fallback round continues" "1" "$W_RC"
 assert_eq "rc 1: one row" "1" "$(rows t10c "$F")"
 assert_eq "rc 1: the rc 3 marker is gone" "absent" "$(line1 "$(term t10c)")"
 assert_eq "rc 1: continuing evidence is armed" "1" "$(line1 "$(cont t10c)")"
 exit3 t10a
 fresh_raw t10a APPROVED
-FX_RV=1 wrapa review-tests t10a --prestaged-report "$(raw_of t10a "$F")" "${PA[@]}"
+FX_RV=1 rwrapa review-tests t10a --prestaged-report "$(raw_of t10a "$F")" "${PA[@]}"
 assert_eq "rc 0: the fallback round approves" "0" "$W_RC"
 assert_eq "rc 0: the rc 3 marker is gone" "absent" "$(line1 "$(term t10a)")"
 assert_eq "rc 0: no continuing evidence" "absent" "$(line1 "$(cont t10a)")"

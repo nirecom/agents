@@ -21,7 +21,7 @@ An accepted warning releases a gate only when the review ended non-blocking and 
 - `test-review-terminal.txt` rc 2 / 6 — judged on line 1 only (the wrapper may write an empty line 2).
 - `test-review-unreviewed.txt` (RT-2 full selection; line 1 = `scope-full:<REASON>`; removed right before the wrapper launches the review) — line 2 must equal the current fingerprint; accepted as unreviewed.
 - `test-review-terminal.txt` rc 3 — accept evidence only, never an exit-8 basis; line 2 must equal the current fingerprint, the raw verdict is not read: an owned `<session-id>-test-review-fallback-raw.md` newer than the marker recovers the fallback, a raw absent or older is accepted as unreviewed (refused while a raw sits under an unowned ambient wsid). Accepting adds no round.
-- `test-review-continuing.txt` rc 1 / 5 (removed at the next wrapper start) — line 2 must equal the current fingerprint.
+- `test-review-continuing.txt` rc 1 (removed at the next wrapper start) — line 2 must equal the current fingerprint.
 - A pin mismatch leaves review_tests `in_progress` (`stale-evidence`); otherwise accepting records the current manifest and drops the markers.
 
 **Contract A — Internal verdict exit code** (`review-loop-verdict` → `run-codex-review-loop`, internal only):
@@ -32,7 +32,6 @@ An accepted warning releases a gate only when the review ended non-blocking and 
 | 1 | CONTINUE | hard-cap-gate recheck → public exit 1 (or escalated 2) |
 | 2 | ESCALATE | Copy ledger to cap-snapshot + delete → public exit 2 |
 | 4 | Arg error | public exit 4 |
-| 5 | AUTO_EXTEND | Keep ledger → **public exit 5** |
 | 6 | HIGH_UNRESOLVED | Finalize ledger (mode=terminal, not deleted) → public exit 6 |
 
 **Contract B — Public wrapper exit code** (`run-codex-review-loop` → SKILL caller). Verdict says whether the exit carries a review verdict; `bj_round_counts` (`bin/lib/codex-review-loop/journal-gate.sh`) journals a round's concern journal rows only on a `yes` exit (#2020):
@@ -43,8 +42,7 @@ An accepted warning releases a gate only when the review ended non-blocking and 
 | 1 | NON_APPROVED_VERDICT (CONTINUE) | Capture stdout to `RAW_FILE` (step d.1) → append round log + planner trailer to `CONCERNS_LOG` (step e) → re-invoke `PLANNER_AGENT` with `model: PLANNER_MODEL`. | yes |
 | 2 | ESCALATE (risk signal + ceiling) | Present concern summary → stop loop. Invoke `review-loop-summarize-concerns --budget-remaining 0` per MOP-6 / MDP-6. | yes |
 | 3 | **codex CLI unusable** (SKIPPED / FAILED-other / verdict malformed) | Append `<ISO-timestamp> round=<N> codex unavailable: <stderr>` to `DEBUG_LOG`; **silently launch `REVIEWER_AGENT` subagent** by the four fallback steps of `codex-review-loop.md` "Exit 3 = "; the fallback round's exit code is handled by this table. Do NOT emit to chat. | no |
-| 4 | **Wrapper / config / parser failure** (unset `AGENTS_MAIN_ROOT`, missing `core-principles.md`, missing arg, missing option value, missing binary, unrecognized status header, etc., including a control-dir migration failure — `ControlMigrationError`) | **HALT with blocking error.** Surface the wrapper's stderr verbatim to the user. Do **NOT** fall back to `REVIEWER_AGENT` — exit 4 means the enforcement infrastructure itself is broken, and silent fallback would hide that. Append diagnostic to `DEBUG_LOG` then abort the skill. Sub-case: when round >= 2 is requested but the ledger file is absent, exit 4 is returned regardless of whether `--ledger` was supplied explicitly. Review record sub-cases (`bin/review-rounds`): a preflight failure starts no round; a legacy CC-fallback pending is discarded with a stderr notice (its round was never counted — re-run the review); a fallback round that does not complete exits 4 with no round counted; a leftover inflight or a committed round missing from the record prints its exits (fix and re-run / `accept-gap`) — run a `--reason` exit only after the user approves it via AskUserQuestion (`metadata.source=codex-review-loop.review-record-exit`). | no |
-| 5 | AUTO_EXTEND | Capture stdout to `RAW_FILE` (step d.1) → re-enter review loop (no user dialog). The wrapper derives `EXTENSIONS_USED` from the review record; the caller's value is only cross-checked. | yes |
+| 4 | **Wrapper / config / parser failure** (unset `AGENTS_MAIN_ROOT`, missing `core-principles.md`, missing arg, missing option value, missing binary, unrecognized status header, etc., including a control-dir migration failure — `ControlMigrationError`) | **HALT with blocking error.** Surface the wrapper's stderr verbatim to the user. Do **NOT** fall back to `REVIEWER_AGENT` — exit 4 means the enforcement infrastructure itself is broken, and silent fallback would hide that. Append diagnostic to `DEBUG_LOG` then abort the skill. Sub-case: a `--round` / `--force-round` that differs from the round derived from the review record exits 4 before any reviewer run. Review record sub-cases (`bin/review-rounds`): a preflight failure starts no round (an unreadable reentry state exits 1 with `REASON=reentry-unreadable` instead); a legacy CC-fallback pending is discarded with a stderr notice (its round was never counted — re-run the review); a fallback round that does not complete exits 4 with no round counted; a leftover inflight or a committed round missing from the record prints its exits (fix and re-run / `accept-gap`) — run a `--reason` exit only after the user approves it via AskUserQuestion (`metadata.source=codex-review-loop.review-record-exit`). | no |
 | 6 | **HIGH_UNRESOLVED** — budget ceiling with unresolved HIGH concerns and no risk signal | Present unresolved HIGH concern summary → stop loop; do not proceed to the write/confirm phase. Invoke `review-loop-summarize-concerns --budget-remaining 0` with the live ledger (not a cap-snapshot — the ledger is finalized but not deleted). | yes |
 | 7 | **FINALIZE_FAILED** — the unresolved-concerns artifact could not be written | **HALT.** Surface the `## Concern Ledger: FINALIZE-FAILED` line (it names the recovered ledger copy) and the would-be verdict it replaced. Do NOT emit the step's completion sentinel and do NOT fall back to `REVIEWER_AGENT`. Re-run after fixing the cause; the ledger is intact. | no |
 | 8 | **every stage wrapper** — re-invoked after a terminal exit with the reviewed content unchanged | **HALT.** The terminal guard detected no change in the reviewed-content fingerprint since the last terminal exit. | no |
@@ -56,13 +54,13 @@ An accepted warning releases a gate only when the review ended non-blocking and 
 
 SKILL.md callers MUST NOT reproduce this table — they reference it by link.
 
-### d.1. Raw-codex persistence (on exit 1, 2, 5, and 6)
+### d.1. Raw-codex persistence (on exit 1, 2, and 6)
 
-Extract content between `<!-- begin-codex-output -->` and `<!-- end-codex-output -->` from the captured wrapper stdout and write to `RAW_FILE`. RAW is persisted for exit 1 (CONTINUE), exit 2 (ESCALATE), exit 5 (AUTO_EXTEND), and exit 6 (HIGH_UNRESOLVED). If a RAW_FILE with the same name already exists it is NOT overwritten — `<N>` uniqueness ensures collision is a contract violation.
+Extract content between `<!-- begin-codex-output -->` and `<!-- end-codex-output -->` from the captured wrapper stdout and write to `RAW_FILE`. RAW is persisted for exit 1 (CONTINUE), exit 2 (ESCALATE), and exit 6 (HIGH_UNRESOLVED). If a RAW_FILE with the same name already exists it is NOT overwritten — `<N>` uniqueness ensures collision is a contract violation.
 
 `<N>` source:
 - Terminal exits (0, 2, 6, 7 for all formats): read `<CONTROL_DIR>/<format>-last-round.txt` (written by the wrapper's `_srn_terminate` path).
-- Continuing exits (1 and 5 for all formats): read `<CONTROL_DIR>/<format>-round-number.txt` (the counter survives).
+- Continuing exit (1 for all formats): read `<CONTROL_DIR>/<format>-round-number.txt` (the counter survives).
 - `<CONTROL_DIR>`: the path printed by `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id>`.
 - No arithmetic (`- 1`) is needed — both files hold the actual round number directly.
 
@@ -88,7 +86,6 @@ Append to `CONCERNS_LOG`: a `## Round <N> (<ISO-timestamp>)` header, `Verdict: <
 - Public exit 2 → caller presents concern summary and stops the loop (ESCALATE path).
 - Public exit 3 → caller silently runs one `REVIEWER_AGENT` fallback round through the wrapper.
 - **Public exit 4 → caller HALTS with blocking error; no fallback.**
-- **Public exit 5 → caller re-enters review loop (AUTO_EXTEND path); the wrapper derives `EXTENSIONS_USED` from the review record.**
 - **Public exit 6 → caller presents unresolved HIGH concern summary and stops the loop (HIGH_UNRESOLVED path); does not proceed to write/confirm phase.**
 - **Public exit 7 → caller HALTS, withholds the completion sentinel, and reports the FINALIZE-FAILED line.**
 - **Public exit 9 → caller HALTS: exit 6 termination occurred and content changed, but residual HIGH is neither closed in the ledger nor accepted; accept it (`node "$AGENTS_MAIN_ROOT/bin/accept-exit6-residual"`, or `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` for review-tests) then re-run.**

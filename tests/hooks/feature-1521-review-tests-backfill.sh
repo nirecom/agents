@@ -8,6 +8,7 @@
 # TDD: B1/B5/B7/B8 FAIL until fingerprint impl lands.
 
 set -u
+unset CLAUDE_CODE_SESSION_ID
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MARK_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark.js"
@@ -95,28 +96,22 @@ stage_test_file() {
     git -C "$repo" add "$relpath"
 }
 
-# Compute review-scope fingerprint. Calls computeReviewScopeFingerprint (new)
-# or falls back to computeStagedTestsToken (old) for transition period.
+# compute_fingerprint <repo> <sid>: the session-scoped review-scope fingerprint (#3143 S6: it
+# carries the sid's detail-plan hash, so the handler's own computation matches only with the sid).
 compute_fingerprint() {
-    local repo="$1"
+    local repo="$1" sid="$2"
     local repo_n
     repo_n="$(cygpath -m "$repo" 2>/dev/null || echo "$repo")"
     run_with_timeout 15 node -e "
         try {
+            // fingerprintOfManifest, as the handler compares: an empty scope (B2) still has a value.
             var m = require(process.argv[1]);
-            if (typeof m.computeReviewScopeFingerprint === 'function') {
-                var r = m.computeReviewScopeFingerprint(process.argv[2]);
-                process.stdout.write(r && r.ok && r.fingerprint ? r.fingerprint : 'NULL');
-            } else if (typeof m.computeStagedTestsToken === 'function') {
-                var t = m.computeStagedTestsToken(process.argv[2]);
-                process.stdout.write(t == null ? 'NULL' : String(t));
-            } else {
-                process.stdout.write('MISSING_FN');
-            }
+            var r = m.computeReviewScopeFingerprint(process.argv[2], { sessionId: process.argv[3] });
+            process.stdout.write(r && r.ok ? m.fingerprintOfManifest(r.files, r.detail) : 'NULL');
         } catch (e) {
             process.stdout.write('ERROR:' + e.message);
         }
-    " -- "$REVIEW_TESTS_EVIDENCE" "$repo_n" 2>/dev/null
+    " -- "$REVIEW_TESTS_EVIDENCE" "$repo_n" "$sid" 2>/dev/null
 }
 
 # ---------------------------------------------------------------------------
@@ -263,7 +258,7 @@ SID_B1="b1-$$"
 PAIR_B1="$(setup_linked_worktree "b1")"
 WT_B1="${PAIR_B1#*|}"
 stage_test_file "$WT_B1" "tests/example.sh" "echo test B1"
-FP_B1="$(compute_fingerprint "$WT_B1")"
+FP_B1="$(compute_fingerprint "$WT_B1" "$SID_B1")"
 write_state "$SID_B1" "$(state_json "$SID_B1" pending pending)"
 # #2529: review_tests completes only with a current glossary_check of the staged tests.
 glossary_check_record "$SID_B1" "$WT_B1" tests
@@ -286,7 +281,7 @@ PAIR_B2="$(setup_linked_worktree "b2")"
 WT_B2="${PAIR_B2#*|}"
 printf 'src change\n' > "$WT_B2/src.js"
 git -C "$WT_B2" add src.js 2>/dev/null || true
-FP_B2="$(compute_fingerprint "$WT_B2")"
+FP_B2="$(compute_fingerprint "$WT_B2" "$SID_B2")"
 write_state "$SID_B2" "$(state_json "$SID_B2" pending pending)"
 glossary_check_record "$SID_B2" "$WT_B2" tests
 SENTINEL_B2="echo \"<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=$FP_B2>>\""
@@ -307,7 +302,7 @@ SID_B3="b3-$$"
 PAIR_B3="$(setup_linked_worktree "b3")"
 WT_B3="${PAIR_B3#*|}"
 stage_test_file "$WT_B3" "tests/example.sh" "echo test B3"
-FP_B3="$(compute_fingerprint "$WT_B3")"
+FP_B3="$(compute_fingerprint "$WT_B3" "$SID_B3")"
 write_state "$SID_B3" "$(state_json "$SID_B3" complete pending)"
 glossary_check_record "$SID_B3" "$WT_B3" tests
 SENTINEL_B3="echo \"<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=$FP_B3>>\""
@@ -328,7 +323,7 @@ SID_B4="b4-$$"
 PAIR_B4="$(setup_linked_worktree "b4")"
 WT_B4="${PAIR_B4#*|}"
 stage_test_file "$WT_B4" "tests/example.sh" "echo test B4"
-FP_B4="$(compute_fingerprint "$WT_B4")"
+FP_B4="$(compute_fingerprint "$WT_B4" "$SID_B4")"
 write_state "$SID_B4" "$(state_json "$SID_B4" pending pending)"
 glossary_check_record "$SID_B4" "$WT_B4" tests
 SENTINEL_B4="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS: fingerprint=$FP_B4 warnings=2>>\""
@@ -350,7 +345,7 @@ PAIR_B5="$(setup_linked_worktree "b5")"
 MAIN_B5="${PAIR_B5%%|*}"
 WT_B5="${PAIR_B5#*|}"
 stage_test_file "$WT_B5" "tests/example.sh" "echo test B5"
-FP_B5="$(compute_fingerprint "$WT_B5")"
+FP_B5="$(compute_fingerprint "$WT_B5" "$SID_B5")"
 write_state "$SID_B5" "$(state_json "$SID_B5" pending pending)"
 glossary_check_record "$SID_B5" "$WT_B5" tests
 SENTINEL_B5="echo \"<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=$FP_B5>>\""
@@ -371,7 +366,7 @@ SID_B6="b6-$$"
 PAIR_B6="$(setup_linked_worktree "b6")"
 WT_B6="${PAIR_B6#*|}"
 stage_test_file "$WT_B6" "tests/example.sh" "echo test B6"
-FP_B6="$(compute_fingerprint "$WT_B6")"
+FP_B6="$(compute_fingerprint "$WT_B6" "$SID_B6")"
 printf '{ this is not valid json' > "$WORKFLOW_DIR/${SID_B6}.json"
 SENTINEL_B6="echo \"<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=$FP_B6>>\""
 run_mark "$WT_B6" "$(build_mark_json "$SENTINEL_B6" "$SID_B6" 0 "$WT_B6")"
@@ -399,9 +394,10 @@ PAIR_B7="$(setup_linked_worktree "b7")"
 WT_B7="${PAIR_B7#*|}"
 
 stage_test_file "$WT_B7" "tests/example.sh" "echo test B7 v1"
-FP_B7_V1="$(compute_fingerprint "$WT_B7")"
-
+# state_json_full completes detail, so the plan must exist (#3143 S6: else detail-unreadable).
+printf '# detail\n' > "$WORKFLOW_PLANS_DIR/${SID_B7}-detail.md"
 write_state "$SID_B7" "$(state_json_full "$SID_B7" pending)"
+FP_B7_V1="$(compute_fingerprint "$WT_B7" "$SID_B7")"
 # #2529: review_tests completes only with a current glossary_check of the staged tests.
 glossary_check_record "$SID_B7" "$WT_B7" tests
 SENTINEL_B7_WARN="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS: fingerprint=$FP_B7_V1 warnings=1>>\""

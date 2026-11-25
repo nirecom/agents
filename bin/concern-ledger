@@ -47,7 +47,7 @@ usage: concern-ledger <subcommand> [options]
   tally           --plans-dir D --session-id S --format F
   begin-round     --plans-dir D --session-id S --format F --round N
   finalize        --plans-dir D --session-id S --format F --mode M --reason R
-                  --round N --cap C [--max-extensions N] [--extensions-used N]
+                  --round N --cap C
   check-finalized --plans-dir D --session-id S --format F [--round N]
   check-staged    --plans-dir D --session-id S --format F --round N
   journal         --session S --format F --round N --producer P --reviewer codex|cc-fallback
@@ -61,7 +61,7 @@ EOF
 SUB="${1:-}"; [ -n "$SUB" ] || usage; shift || true
 
 PLANS=""; SID=""; FORMAT=""; ROUND=""; PRODUCER=""; REPORT=""; EXEC=""
-PARSER="anchored"; MODE=""; REASON=""; CAP=""; MAXEXT="0"; USED="0"
+PARSER="anchored"; MODE=""; REASON=""; CAP=""
 LEDGER_ARG=""; DELTA_ARG=""; APATH=""; AANCHOR=""; ACAT=""; REJECT_ID=""
 REVIEWER=""; ROWS=""; CRIT_HASH="unknown"; BUFFER=""; FLUSH_RC=""; BOUNDARY_VER="unknown"
 
@@ -84,8 +84,6 @@ while [ $# -gt 0 ]; do
         --mode) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; MODE="${2:-}"; shift 2 ;;
         --reason) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; REASON="${2:-}"; shift 2 ;;
         --cap) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; CAP="${2:-}"; shift 2 ;;
-        --max-extensions) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; MAXEXT="${2:-}"; shift 2 ;;
-        --extensions-used) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; USED="${2:-}"; shift 2 ;;
         --ledger) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; LEDGER_ARG="${2:-}"; shift 2 ;;
         --delta) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; DELTA_ARG="${2:-}"; shift 2 ;;
         --path) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; APATH="${2:-}"; shift 2 ;;
@@ -342,7 +340,7 @@ case "$SUB" in
         [ -n "$CAP" ] || CAP="$ROUND"
         [ -n "$LEDGER_ARG" ] && export CL_LEDGER_OVERRIDE="$LEDGER_ARG"
         if cl_finalize "$PLANS" "$SID" "$FORMAT" "$MODE" "$REASON" "$ROUND" \
-                "$CAP" "$MAXEXT" "$USED"; then
+                "$CAP"; then
             JSONP="$(cl_json_path "$PLANS" "$SID" "$FORMAT")"
             [ -n "$JSONP" ] || { bad_path "the unresolved-concerns path"; exit 2; }
             printf '%s\n' "$JSONP"

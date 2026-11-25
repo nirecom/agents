@@ -232,8 +232,8 @@ INCOMPLETE
         E3_OUT="$(
             bash "$FC_ROOT/bin/run-codex-review-loop" \
                 --format "$fmt" --session-id "$sid" --plans-dir "$plans" \
-                --draft-file "$plans/draft.md" --cap 1 --max-extensions 0 \
-                --extensions-used 0 --accepted-tradeoffs "$plans/tradeoffs.md" \
+                --draft-file "$plans/draft.md" --cap 1 \
+                --accepted-tradeoffs "$plans/tradeoffs.md" \
                 --round 1 2>"$E3_ERRF"
         )" || E3_RC=$?
         E3_ERR="$(cat "$E3_ERRF" 2>/dev/null || true)"

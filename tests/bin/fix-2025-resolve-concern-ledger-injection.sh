@@ -151,8 +151,8 @@ run_loop() {
         cd "$HOSTILE" || exit 99
         run_with_timeout bash "$agents/bin/run-codex-review-loop" \
             --format detail-plan --session-id "$sid" --plans-dir "$plans" \
-            --draft-file "$plans/draft.md" --cap 2 --max-extensions 0 \
-            --extensions-used 0 --accepted-tradeoffs "$plans/outline.md" \
+            --draft-file "$plans/draft.md" --cap 2 \
+            --accepted-tradeoffs "$plans/outline.md" \
             --repo-root "$HOSTILE" --round 1 2>&1 >/dev/null
     )" || rc=$?
     printf 'rc=%s\n%s' "$rc" "$err"

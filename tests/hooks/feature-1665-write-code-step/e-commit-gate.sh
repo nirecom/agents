@@ -28,7 +28,29 @@ gate_verdict() {
   stamp_step_at "$sid" write_code >/dev/null
   # #2529: the staged code file needs a current glossary_check so write_code stays the variable.
   glossary_check_record "$sid" "$GATE_REPO_N"
+  record_review_scope "$sid" "$GATE_REPO_N"
   run_gate_commit "$sid" "$GATE_REPO_N"
+}
+
+# record_review_scope <sid> <repo> — since #3143 the review scope holds the detail-plan hash, so a
+# complete detail step makes review_tests need a recorded v2 manifest even with no staged test.
+# Recording the current one (raw append, as tests/lib/glossary-check-fixture.js appendRaw does)
+# keeps write_code the only variable.
+record_review_scope() {
+  RSR_SID="$1" RSR_REPO="$2" RSR_EV="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-gate/review-tests-evidence.js" \
+    run_with_timeout node -e '
+const fs = require("fs"), path = require("path");
+const sid = process.env.RSR_SID;
+const m = require(process.env.RSR_EV).computeReviewScopeManifest(process.env.RSR_REPO, { sessionId: sid });
+if (!m.ok) { console.error("record_review_scope: " + m.error); process.exit(1); }
+const p = path.join(process.env.WORKFLOW_STATE_DIR, sid + ".json");
+const st = JSON.parse(fs.readFileSync(p, "utf8"));
+st.events.push({ kind: "step_annotation", step: "review_tests", key: "review_scope_manifest",
+  value: { v: 2, files: m.files, detail: m.detail }, provenance: "observed", origin: "test-fixture",
+  at: new Date().toISOString() });
+st.events.forEach((e, i) => { e.seq = i + 1; });
+fs.writeFileSync(p, JSON.stringify(st, null, 2));
+' || fail "record_review_scope($1): could not record the review-scope manifest"
 }
 
 run_commit_gate_tests() {

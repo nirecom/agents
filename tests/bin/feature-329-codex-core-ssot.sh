@@ -216,17 +216,18 @@ fi
 #        round directly and write no log at all — a judgement that still needed
 #        one would fail here, which is the point.
 # ---------------------------------------------------------------------------
-while IFS='|' read -r HC_ROUND HC_CAP HC_USED HC_MAX HC_RC HC_NEEDLE HC_WHY; do
+# #3143 S10: the limit is the cap, with no extension; the 0 0 fill the retired extension slots.
+while IFS='|' read -r HC_ROUND HC_CAP HC_RC HC_NEEDLE HC_WHY; do
     case "$HC_ROUND" in ''|\#*) continue ;; esac
 
-    RES=$(run_core_rc "codex_core_hard_cap_check '$HC_ROUND' '$HC_CAP' '$HC_USED' '$HC_MAX' 'detail-plan'")
+    RES=$(run_core_rc "codex_core_hard_cap_check '$HC_ROUND' '$HC_CAP' 0 0 'detail-plan'")
     RC=$(extract_rc "$RES")
     OUT=$(extract_out "$RES")
 
     if [[ "$RC" == "$HC_RC" ]]; then
-        pass "hard_cap_check(round=$HC_ROUND cap=$HC_CAP used=$HC_USED): $HC_WHY"
+        pass "hard_cap_check(round=$HC_ROUND cap=$HC_CAP): $HC_WHY"
     else
-        fail "hard_cap_check(round=$HC_ROUND cap=$HC_CAP used=$HC_USED): expected rc=$HC_RC, got rc=$RC, output: $OUT"
+        fail "hard_cap_check(round=$HC_ROUND cap=$HC_CAP): expected rc=$HC_RC, got rc=$RC, output: $OUT"
     fi
     if [[ -n "$HC_NEEDLE" ]]; then
         if echo "$OUT" | grep -qi -- "$HC_NEEDLE"; then
@@ -235,11 +236,15 @@ while IFS='|' read -r HC_ROUND HC_CAP HC_USED HC_MAX HC_RC HC_NEEDLE HC_WHY; do
             fail "hard_cap_check(round=$HC_ROUND): missing '$HC_NEEDLE'. Output: $OUT"
         fi
     fi
+    if echo "$OUT" | grep -qi -- "extension"; then
+        fail "hard_cap_check(round=$HC_ROUND): mentions an extension that no longer exists. Output: $OUT"
+    else
+        pass "hard_cap_check(round=$HC_ROUND): no extension wording"
+    fi
 done <<'HARDCAP'
-1|2|0|2|0||round 1 of a limit-3 loop is under the cap
-3|2|0|2|2|extension available|reaching the cap with budget left offers the extension
-5|2|2|2|2|absolute ceiling reached|the extended limit is the end of the line
-0|2|0|2|0||a round before the first is not at any cap
+1|2|0||round 1 is under a cap of 2
+2|2|2|cap reached|round 2 reaches the cap of 2: the loop stops there
+3|2|2|cap reached|round 3 is past the cap: stop, with nothing left to extend
 HARDCAP
 
 # The old signature took a log path first. It is gone rather than adapted, so a

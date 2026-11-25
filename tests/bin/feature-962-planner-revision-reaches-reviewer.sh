@@ -170,7 +170,7 @@ case_begin "case-1-outline-plan-cap1-round2" "bin/run-codex-review-loop"
   make_review_codex_mock "$MOCK" "MISSING_ALTERNATIVE: alpha still unresolved
 C1: unresolved"
   CAPTURED=$(invoke "$MOCK" --format outline-plan --session-id t1 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 1 --max-extensions 1 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 1 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" 2>/dev/null)
   rc=$?
   if echo "$CAPTURED" | grep -q 'begin-codex-output'; then
@@ -205,7 +205,7 @@ case_begin "case-2-detail-plan-cap2-round2" "bin/run-codex-review-loop"
   make_review_codex_mock "$MOCK" "NEEDS_REVISION
 C1: unresolved"
   CAPTURED=$(invoke "$MOCK" --format detail-plan --session-id t2 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER2" 2>/dev/null)
   rc=$?
   if echo "$CAPTURED" | grep -q 'begin-codex-output'; then
@@ -233,7 +233,7 @@ case_begin "case-3-continue-under-cap" "bin/run-codex-review-loop"
   make_review_codex_mock "$MOCK" "MISSING_ALTERNATIVE: needs async
 1. [HIGH] needs async approach"
   CAPTURED=$(invoke "$MOCK" --format outline-plan --session-id t3 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 1 --max-extensions 1 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 1 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 2>/dev/null)
   rc=$?
   if echo "$CAPTURED" | grep -q 'begin-codex-output'; then
@@ -266,7 +266,7 @@ case_begin "case-4-jsonl-row-count-no-gate-authority" "bin/run-codex-review-loop
   make_review_codex_mock "$MOCK" "MISSING_ALTERNATIVE: needs async
 1. [HIGH] needs async approach"
   CAPTURED=$(invoke "$MOCK" --format outline-plan --session-id t4 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 1 --max-extensions 1 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 1 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 2>/dev/null)
   rc=$?
   if echo "$CAPTURED" | grep -q 'begin-codex-output'; then

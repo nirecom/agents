@@ -47,7 +47,7 @@ run_verdict() {
     pass "$label"
 }
 
-# Args interpretation: <round> <high> <medium> <low> [--budget-remaining N] [--risk-signal <val>]
+# Args interpretation: <round> <high> <medium> <low> [--cap N] [--risk-signal <val>]
 
 # ---------------------------------------------------------------------------
 # Normal verdict matrix
@@ -70,22 +70,22 @@ run_verdict "HIGH_UNRESOLVED" 6 "11b: round=4 high=2 medium=0 low=0 → HIGH_UNR
 run_verdict "APPROVED" 0 "11c: round=2 all zero → APPROVED" 2 0 0 0
 
 # ---------------------------------------------------------------------------
-# Budget / risk-signal flag cases (issue #1248)
+# Cap / risk-signal flag cases (issue #1248; the extension budget was removed in #3143)
 # ---------------------------------------------------------------------------
 
-# A: budget-remaining=1 (budget>0) → AUTO_EXTEND (exit 5)
-run_verdict "AUTO_EXTEND" 5 "A: round=2 high=1 --budget-remaining 1 → AUTO_EXTEND" 2 1 0 0 --budget-remaining 1
+# A: --budget-remaining is gone with AUTO_EXTEND (exit 5): an unknown flag is an arg error.
+run_verdict "" 4 "A: round=2 high=1 --budget-remaining 1 → exit 4 (no extension budget any more)" 2 1 0 0 --budget-remaining 1
 
-# B: budget-remaining=0 (exhausted), no risk-signal → HIGH_UNRESOLVED (exit 6)
-run_verdict "HIGH_UNRESOLVED" 6 "B: round=2 high=1 --budget-remaining 0 → HIGH_UNRESOLVED" 2 1 0 0 --budget-remaining 0
+# B: --cap moves the ceiling: round 2 below a cap of 3 still continues.
+run_verdict "CONTINUE" 1 "B: round=2 high=1 --cap 3 → CONTINUE (below the cap)" 2 1 0 0 --cap 3
 
-# C: budget-remaining=0 WITH risk-signal → ESCALATE (exit 2)
-run_verdict "ESCALATE" 2 "C: round=2 high=1 --budget-remaining 0 --risk-signal → ESCALATE" 2 1 0 0 --budget-remaining 0 --risk-signal "security concern"
+# C: at the moved ceiling a risk signal escalates.
+run_verdict "ESCALATE" 2 "C: round=3 high=1 --cap 3 --risk-signal → ESCALATE" 3 1 0 0 --cap 3 --risk-signal "security concern"
 
-# D: round=3 high=1 budget=0 no risk → HIGH_UNRESOLVED (exit 6)
-run_verdict "HIGH_UNRESOLVED" 6 "D: round=3 high=1 --budget-remaining 0 → HIGH_UNRESOLVED" 3 1 0 0 --budget-remaining 0
+# D: --cap 1 makes round 1 the ceiling: HIGH open → HIGH_UNRESOLVED (exit 6).
+run_verdict "HIGH_UNRESOLVED" 6 "D: round=1 high=1 --cap 1 → HIGH_UNRESOLVED" 1 1 0 0 --cap 1
 
-# E: no flags at all (budget unknown = ceiling conservative) → HIGH_UNRESOLVED (exit 6)
+# E: no flags at all (default cap 2) → HIGH_UNRESOLVED (exit 6)
 run_verdict "HIGH_UNRESOLVED" 6 "E: round=2 high=1 no flags → HIGH_UNRESOLVED (budget unknown=ceiling)" 2 1 0 0
 
 # F: risk-signal present but no budget flag → ESCALATE (exit 2, risk overrides unknown budget)
@@ -94,7 +94,7 @@ run_verdict "ESCALATE" 2 "F: round=2 high=1 --risk-signal no budget → ESCALATE
 # G: flag before positionals → arg error (exit 4, positional-first enforced)
 {
     rc=0
-    OUT=$(run_with_timeout bash "$SCRIPT" --budget-remaining 1 2 1 0 0 2>/dev/null) || rc=$?
+    OUT=$(run_with_timeout bash "$SCRIPT" --cap 3 2 1 0 0 2>/dev/null) || rc=$?
     if [[ $rc -eq 4 ]]; then
         pass "G: flag before positional → exit 4 (positional-first enforced)"
     else

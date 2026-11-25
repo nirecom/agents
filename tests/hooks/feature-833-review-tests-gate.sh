@@ -98,16 +98,16 @@ stage_test_file() {
     git -C "$repo" add "$relpath"
 }
 
-# Compute the review-scope fingerprint for currently-staged files under repo.
+# Scope fingerprint of the staged files (#3143 v2: + RT_DETAIL, the hash of the plan write_state seeds).
+RT_DETAIL="db26270a37a034f1"
 compute_token() {
     local repo="$1"
     run_with_timeout 10 node -e "
         try {
             const m = require(process.argv[1]);
-            const r = m.computeReviewScopeFingerprint(process.argv[2]);
+            const r = m.computeReviewScopeManifest(process.argv[2], { sessionId: 'nostate833' });
             if (!r || !r.ok) { process.stdout.write('ERR'); }
-            else if (!r.fingerprint) { process.stdout.write('EMPTY'); }
-            else { process.stdout.write(String(r.fingerprint)); }
+            else { process.stdout.write(m.fingerprintOfManifest(r.files, '$RT_DETAIL')); }
         } catch (e) {
             process.stdout.write('ERROR:' + e.message);
         }
@@ -122,8 +122,8 @@ compute_manifest() {
     run_with_timeout 10 node -e "
         try {
             const m = require(process.argv[1]);
-            const r = m.computeReviewScopeManifest(process.argv[2]);
-            process.stdout.write(r && r.ok ? JSON.stringify({v:1, files:r.files}) : 'null');
+            const r = m.computeReviewScopeManifest(process.argv[2], { sessionId: 'nostate833' });
+            process.stdout.write(r && r.ok ? JSON.stringify({v:2, files:r.files, detail:'$RT_DETAIL'}) : 'null');
         } catch (e) {
             process.stdout.write('null');
         }
@@ -137,9 +137,9 @@ write_state() {
     local sid="$1" json="$2"
     mkdir -p "$WORKFLOW_DIR"
     printf '%s' "$json" > "$WORKFLOW_DIR/${sid}.json"
+    printf '# detail\n' > "$WORKFLOW_PLANS_DIR/${sid}-detail.md"  # #3143: a complete detail needs its plan
     # #2277: seeded gated completes count only with a plan_approval record.
-    run_with_timeout 15 node "$SCRIPT_CHECKOUT_ROOT/tests/lib/plan-approval-fixture.js" \
-        inject-complete "$WORKFLOW_DIR/${sid}.json" clarify_intent outline detail >/dev/null 2>&1
+    run_with_timeout 15 node "$SCRIPT_CHECKOUT_ROOT/tests/lib/plan-approval-fixture.js" inject-complete "$WORKFLOW_DIR/${sid}.json" clarify_intent outline detail >/dev/null 2>&1
 }
 
 # #1733: state on disk is an append-only event stream (no top-level .steps);
@@ -492,9 +492,4 @@ source "$(dirname "${BASH_SOURCE[0]}")/feature-833-review-tests-gate/section-g.s
 echo ""
 TOTAL=$((PASS + FAIL))
 echo "Results: $PASS passed, $FAIL failed, $TOTAL total"
-
-if [ "$FAIL" -eq 0 ]; then
-    exit 0
-else
-    exit 1
-fi
+[ "$FAIL" -eq 0 ]

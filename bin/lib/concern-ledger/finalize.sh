@@ -6,10 +6,10 @@
 # The artifact's own file name is built by cl_json_path in the entrypoint —
 # this module never spells a ledger path literal itself.
 
-# _cl_json_spec <plans> <sid> <format> <mode> <reason> <round> <cap> <maxext> <used> <out>
+# _cl_json_spec <plans> <sid> <format> <mode> <reason> <round> <cap> <out>
 _cl_json_spec() {
     local plans="$1" sid="$2" fmt="$3" mode="$4" reason="$5" round="$6"
-    local cap="$7" maxext="$8" used="$9" out="${10}"
+    local cap="$7" out="$8"
     local led ledger_state hdr f line id block_rc pname dtext defang_rc=0
     local -A prec=()
     local -a pord=()
@@ -33,8 +33,6 @@ _cl_json_spec() {
         printf 'S|reason|%s\n' "$reason"
         printf 'N|round|%s\n' "$round"
         printf 'N|cap|%s\n' "$cap"
-        printf 'N|max_extensions|%s\n' "$maxext"
-        printf 'N|extensions_used|%s\n' "$used"
         printf 'S|mode|%s\n' "$mode"
         printf 'S|ledger_state|%s\n' "$ledger_state"
         # The third member of the discovery class (#2088 / round 11 C6): this
@@ -182,9 +180,7 @@ END {
     printf "    \"mode\": \"%s\",\n", esc(key["mode"])
     printf "    \"ledger_state\": \"%s\",\n", esc(key["ledger_state"])
     printf "    \"round\": %d,\n", key["round"] + 0
-    printf "    \"cap\": %d,\n", key["cap"] + 0
-    printf "    \"max_extensions\": %d,\n", key["max_extensions"] + 0
-    printf "    \"extensions_used\": %d\n", key["extensions_used"] + 0
+    printf "    \"cap\": %d\n", key["cap"] + 0
     printf "  },\n"
     printf "  \"producers\": ["
     for (i = 1; i <= np; i++) {
@@ -269,11 +265,11 @@ cl_artifact_ok() {
     return 0
 }
 
-# cl_finalize <plans> <sid> <format> <mode> <reason> <round> <cap> <maxext> <used>
+# cl_finalize <plans> <sid> <format> <mode> <reason> <round> <cap>
 # Returns 0 on success, 1 when the artifact could not be produced.
 cl_finalize() {
     local plans="$1" sid="$2" fmt="$3" mode="$4" reason="$5" round="$6"
-    local cap="$7" maxext="$8" used="$9"
+    local cap="$7"
     local led snap json spec tmpd home="${CL_CONTROL_DIR:-$1}"
     led="${CL_LEDGER_OVERRIDE:-$(cl_ledger_path "$plans" "$sid" "$fmt")}"
     snap="$(cl_snapshot_beside "$led")"
@@ -291,7 +287,7 @@ cl_finalize() {
     spec="$tmpd/spec.txt"
     local spec_rc=0
     _cl_json_spec "$plans" "$sid" "$fmt" "$mode" "$reason" "$round" \
-        "$cap" "$maxext" "$used" "$spec" || spec_rc=$?
+        "$cap" "$spec" || spec_rc=$?
     if [ "$spec_rc" -ne 0 ]; then
         # rc 3 is the discovery refusal, kept apart from a ledger it could not
         # read: what failed is the listing of the round's deltas, so the reason

@@ -120,7 +120,7 @@ else
   done
   WRAPPER="$TMPROOT/skills/make-detail-plan/scripts/run-codex-review-loop.sh"
   RESULT=$(SESSION_ID="$SID" \
-           PLANS_DIR="$(np "$T/plans")" EXTENSIONS_USED="0" \
+           PLANS_DIR="$(np "$T/plans")" \
            WORKFLOW_STATE_DIR="$(np "$T/workflow-state")" \
            WORKFLOW_PLANS_DIR="$(np "$T/plans")" \
            CONTROL_MIGRATION_FAULT="link-fail" \

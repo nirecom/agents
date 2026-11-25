@@ -106,7 +106,7 @@ case_end
 case_begin "p2b-all-markers-needs-revision-keeps-exit-and-diagnoses" "bin/lib/codex-review-loop/boundary-journal.sh"
 # R14: NEEDS_REVISION whose findings are all marker lines. The bare loop gives the baseline rc.
 for sid in jw-r14-loop jw-r14-wrap; do seed_sid "$sid"; st seed "$sid"; reply "$sid" detail-plan 1 "NEEDS_REVISION" "$MARK"; done
-loop jw-r14-loop detail-plan --cap 2 --max-extensions 1 --extensions-used 0
+loop jw-r14-loop detail-plan --cap 2
 wrap make-detail-plan jw-r14-wrap
 assert_eq "r14: the wrapper exit code equals the bare loop's" "$L_RC" "$W_RC"
 assert_contains "r14: stderr names the Threat boundary rule" "Threat boundary" "$W_ERR"
@@ -222,7 +222,7 @@ wrapa() {
     W_RC=0
     W_OUT="$( cd "$REPO" || exit 1
         export AGENTS_MAIN_ROOT="$ROOT"
-        SESSION_ID="$sid" PLANS_DIR="$P" EXTENSIONS_USED="${WRAP_EXT:-0}" \
+        SESSION_ID="$sid" PLANS_DIR="$P" \
             bash "$ROOT/skills/$skill/scripts/run-codex-review-loop.sh" "$@" 2>"$errf"
     )" || W_RC=$?
     W_ERR="$(cat "$errf" 2>/dev/null)"

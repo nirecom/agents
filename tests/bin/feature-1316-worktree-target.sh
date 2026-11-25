@@ -300,7 +300,7 @@ STUBATF
 
     ( cd "$MAIN_WT" && \
         SESSION_ID="$SID_A" CLAUDE_CODE_SESSION_ID="$SID_A" \
-        PLANS_DIR="$PLANS_DIR2" EXTENSIONS_USED=0 \
+        PLANS_DIR="$PLANS_DIR2" \
         "$RWT" 120 bash "$FAKE_LOOP_SH2" >/dev/null 2>&1 || true )
 
     if [[ -f "$REPO_ROOT_RECORD" ]]; then
@@ -357,7 +357,7 @@ if [[ -f "$LOOP_SH" ]]; then
     rc5=0
     ( cd "$MAIN_WT" && \
         SESSION_ID="$SID_NOCWD" CLAUDE_CODE_SESSION_ID="$SID_NOCWD" \
-        PLANS_DIR="$PLANS_DIR5" EXTENSIONS_USED=0 \
+        PLANS_DIR="$PLANS_DIR5" \
         "$RWT" 120 bash "$LOOP_SH" >/dev/null 2>&1 ) || rc5=$?
     if [[ "$rc5" -ne 0 ]]; then
         pass "5: no state.cwd → loop exits non-zero (SKIP — no commit target)"

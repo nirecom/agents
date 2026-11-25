@@ -24,7 +24,7 @@ APPROVED
 OUT
 )"
   invoke_wrapper "$MOCK" --format "security-plan; touch $CANARY" --session-id sid28 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 1 --max-extensions 0 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 1 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 > /dev/null 2>&1
   rc=$?
   if [[ $rc -eq 4 && ! -e "$CANARY" ]]; then

@@ -176,7 +176,7 @@ echo "--- contracts 1: the gate fails closed when its library is missing ---"
     # the library rather than any of those.
     L_ARGS=(--format detail-plan --session-id "$SID" --plans-dir "$PLANS"
             --draft-file "$REPORT" --accepted-tradeoffs "$REPORT"
-            --cap 1 --max-extensions 0)
+            --cap 1)
     L_ERR="$(bash "$ROOT/bin/run-codex-review-loop" "${L_ARGS[@]}" 2>&1 >/dev/null)"
     assert_eq_nz "1: the review loop stops instead of running an unrecordable round" \
         "4" "$(rc_of bash "$ROOT/bin/run-codex-review-loop" "${L_ARGS[@]}")"
@@ -236,7 +236,7 @@ MBEOF
 done
 
 LOOP_FORMAT="security-code"
-SEC_ARGS=(--format "$LOOP_FORMAT" --cap 2 --max-extensions 1 --extensions-used 0
+SEC_ARGS=(--format "$LOOP_FORMAT" --cap 2
           --accepted-tradeoffs "$REPORT")
 
 echo ""
@@ -316,7 +316,7 @@ echo "--- contracts 3: a traversing session id never reaches the filesystem ---"
     T_LOOP="$(rc_ok bash "$AGENTS_ROOT/bin/run-codex-review-loop" --format detail-plan \
         --session-id "../escaped" --plans-dir "$T_PLANS/inner" \
         --draft-file "$REPORT" --accepted-tradeoffs "$REPORT" \
-        --cap 1 --max-extensions 0)"
+        --cap 1)"
     assert_eq "3: and the loop that drives both of them" \
         "rejected" "$([ "$T_LOOP" -eq 0 ] && printf accepted || printf rejected)"
 

@@ -7,7 +7,7 @@
 # ledger_format (concern-ledger --format token + ledger file names), prestaged
 # (allow|deny for --prestaged-report), scanner_required (0|1 fail-closed: 1 needs
 # a scanner staged before absence resolves an entry, #2344). fp_resolve sets the
-# FP_* globals below; returns 1 if unknown. CAP/MAX_EXTENSIONS are S9-c flags.
+# FP_* globals below; returns 1 if unknown. CAP is an S9-c flag.
 fp_resolve() {
   local fmt="$1"
   case "$fmt" in

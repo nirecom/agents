@@ -29,6 +29,7 @@ const { hasCompletionEvidence } = require("../workflow-state/evidence-resolver")
 const {
   computeReviewScopeManifest,
   fingerprintOfManifest,
+  fingerprintOfScope,
 } = require("../workflow-gate/review-tests-evidence");
 
 const RESTART_HINT = "Re-run /review-tests from RT-5a (recompute the fingerprint, then re-emit).";
@@ -48,7 +49,7 @@ function computeHandlerManifest(sessionId, repoCwd) {
   }
   if (!dir) return { ok: false, error: "no worktree resolved" };
   const { toWindowsPath } = require("../lib/branch-diff");
-  return computeReviewScopeManifest(toWindowsPath(dir));
+  return computeReviewScopeManifest(toWindowsPath(dir), { sessionId });
 }
 
 // ACCEPTED resolves the repo like the write_code reopen side, so a main-worktree cwd
@@ -58,10 +59,10 @@ function computeAcceptedManifest(sessionId, repoCwd) {
   const dir = resolveReopenRepoDir(sessionId, repoCwd || null);
   if (!dir) return { ok: false, error: "no worktree resolved" };
   const { toWindowsPath } = require("../lib/branch-diff");
-  return computeReviewScopeManifest(toWindowsPath(dir));
+  return computeReviewScopeManifest(toWindowsPath(dir), { sessionId });
 }
 
-// Returns the verified files map, or null after reporting it unapplied.
+// Returns the verified manifest, or null after reporting it unapplied.
 function verifyFingerprint(label, payload, ctx) {
   const { sessionId, pushUnapplied, repoCwd } = ctx;
   const fp = extractFingerprint(payload);
@@ -78,12 +79,12 @@ function verifyFingerprint(label, payload, ctx) {
     pushUnapplied(`workflow-mark: ${label} rejected — review-scope fingerprint unavailable (${manifest.error}). ${RESTART_HINT}`);
     return null;
   }
-  const own = fingerprintOfManifest(manifest.files);
+  const own = fingerprintOfManifest(manifest.files, manifest.detail);
   if (own !== fp) {
     pushUnapplied(`workflow-mark: ${label} rejected — fingerprint=${fp} does not match the staged review scope (${own}). ${RESTART_HINT}`);
     return null;
   }
-  return manifest.files;
+  return manifest;
 }
 
 const NOTHING_TO_ACCEPT_MSG =
@@ -159,12 +160,12 @@ function handle(ctx) {
 
   // --- WORKFLOW_REVIEW_TESTS_COMPLETE handler ---
   if (completeMatch) {
-    const files = verifyFingerprint("REVIEW_TESTS_COMPLETE", completeMatch[1], ctx);
-    if (!files) return true;
+    const manifest = verifyFingerprint("REVIEW_TESTS_COMPLETE", completeMatch[1], ctx);
+    if (!manifest) return true;
     try {
-      markReviewTestsComplete(sessionId, files);
+      markReviewTestsComplete(sessionId, manifest);
       clearUnreviewedMarker(sessionId);
-      pushMessage(`[workflow] review_tests: complete (fingerprint: ${fingerprintOfManifest(files)}).`);
+      pushMessage(`[workflow] review_tests: complete (fingerprint: ${fingerprintOfManifest(manifest.files, manifest.detail)}).`);
       backfillWriteTests(sessionId, repoCwd, pushMessage);
     } catch (e) {
       pushUnapplied(
@@ -178,10 +179,10 @@ function handle(ctx) {
   // Records complete+warnings_summary. Gate blocks on warnings_summary (C2 enforcement).
   if (warningsMatch) {
     const payload = warningsMatch[1];
-    const files = verifyFingerprint("REVIEW_TESTS_WARNINGS", payload, ctx);
-    if (!files) return true;
+    const manifest = verifyFingerprint("REVIEW_TESTS_WARNINGS", payload, ctx);
+    if (!manifest) return true;
     try {
-      markReviewTestsComplete(sessionId, files, { warnings_summary: payload });
+      markReviewTestsComplete(sessionId, manifest, { warnings_summary: payload });
       clearUnreviewedMarker(sessionId);
       pushMessage(
         `[workflow] /review-tests reported warnings: ${payload} — ` +
@@ -220,8 +221,7 @@ function handle(ctx) {
     }
     try {
       const manifest = computeAcceptedManifest(sessionId, repoCwd);
-      const files = manifest.ok ? manifest.files : null;
-      const fingerprint = files && Object.keys(files).length > 0 ? fingerprintOfManifest(files) : null;
+      const fingerprint = manifest.ok ? fingerprintOfScope(manifest) : null;
       const outcome = clearReviewTestsWarnings(sessionId, reason, manifest.ok ? manifest : null, { fingerprint });
       // #1361: accepting the gap ends this review — drop the re-invoke guard marker.
       // must stay AFTER clearReviewTestsWarnings: the recovery branch reads the marker

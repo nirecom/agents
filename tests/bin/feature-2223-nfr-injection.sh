@@ -431,7 +431,7 @@ rm -f "$CAPTURE"
     AGENTS_MAIN_ROOT="$CFG_CODE" PATH="$MOCK_BIN:$PATH" \
     bash "$SCRIPT_CHECKOUT_ROOT/bin/run-codex-review-loop" --format security-code \
     --session-id nfrsecloop --plans-dir "$SECLOOP_PLANS" \
-    --cap 2 --max-extensions 1 --extensions-used 0 \
+    --cap 2 \
     --accepted-tradeoffs "$SECLOOP_TRADEOFFS" --repo-root "$REPO_SECLOOP" \
     --project-root "$REPO_SECLOOP" >/dev/null 2>&1) || true
 assert_file_has "T2223C-security-code-loop-nfr-present" "$CAPTURE" "$NFR_SENTINEL"

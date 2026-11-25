@@ -70,7 +70,7 @@ d2099rp_invoke() {
         fi
         run_with_timeout "$root/bin/review-plan-codex" --format detail-plan \
             --input "$root/plan.md" --log-dir "$root/home" --session-id rp-t \
-            --round 1 --cap 1 --max-extensions 0 --extensions-used 0 --no-log
+            --round 1 --cap 1 --no-log
     )
 }
 
@@ -202,7 +202,7 @@ d2099rp_run_legacy_name() {
             export CODEX_REVIEW_PLAN_MAX_LINES=5
             run_with_timeout "$root/bin/review-plan-codex" --format detail-plan \
                 --input "$root/plan.md" --log-dir "$root/home" --session-id rp-t \
-                --round 1 --cap 1 --max-extensions 0 --extensions-used 0 --no-log
+                --round 1 --cap 1 --no-log
         ) 2>"$err"
     )
     warned=$(grep -m1 -o 'truncating to [0-9]* for codex' "$err" 2>/dev/null | grep -o '[0-9]*')

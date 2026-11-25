@@ -84,7 +84,7 @@ run_secloop_in() {
         AGENTS_MAIN_ROOT="$cfg" PATH="$MOCK_BIN:$PATH" \
         bash "$SCRIPT_CHECKOUT_ROOT/bin/run-codex-review-loop" --format security-code \
         --session-id "prodnfr$PROD_SEQ" --plans-dir "$plans" \
-        --cap 2 --max-extensions 1 --extensions-used 0 \
+        --cap 2 \
         --accepted-tradeoffs "$PROD_TRADEOFFS" --repo-root "$repo" \
         --context "$PROD_CONTEXT" "$@" \
         >/dev/null 2>&1) || true

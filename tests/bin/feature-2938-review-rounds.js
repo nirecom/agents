@@ -1,12 +1,11 @@
 "use strict";
-// Tests: bin/lib/codex-review-loop/review-rounds.js, bin/lib/codex-review-loop/review-rounds-store.js, bin/lib/codex-review-loop/state-interval.js, bin/review-rounds
-// Tags: feature-2938, feature-2478, review-rounds, review-record, loop-cycle, kind-route, no-park, audit-block, has-run, scope:issue-specific, TL1
-// #2938 T4-1..15: the review record writes one row per round through appendRow, which fixes
-// loop_cycle / row_no / kind / route from the previous row and the state event interval;
-// summarize counts by (loop_cycle, row_no); older-input filtering, the single writer and the
-// audit-block route. #2478: a CC-fallback round is a prestaged loop round (an append with source
-// cc-fallback), the stage / record / discard-fallback route is gone, and append --no-park
-// closes the inflight without parking. Rows are read back from the first sid's control dir.
+// Tests: bin/lib/codex-review-loop/review-rounds.js, bin/lib/codex-review-loop/review-rounds-store.js, bin/review-rounds, hooks/workflow-state/reentry/index.js
+// Tags: feature-2938, feature-2478, feature-3143, review-rounds, review-record, reentry, no-park, has-run, scope:issue-specific, TL1
+// #2938 T4: the review record writes one row per round through appendRow; the single writer,
+// has-run, --no-park and the torn tail. #3143: rows are schema v2 — reentry / reentry_cause come
+// from the state's step_reentry events, round is the loop's round; the dedup key is
+// (reentry, round), a legacy (v1) row is one reentry-0 round, summarizeRows honours openAt,
+// next-round derives the round, an unreadable state writes nothing, a held step stops preflight.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 
 const assert = require("node:assert");
@@ -19,203 +18,234 @@ const restore = isolate();
 after(() => restore());
 
 const D = "detail-plan";
+const RR = "bin/lib/codex-review-loop/review-rounds.js";
 const pick = (rs, k) => rs.map((r) => r[k]);
 const ok = (r, what) => assert.strictEqual(r.status, 0, `${what}: ${r.err}`);
-const interval = (...a) => F.mod("bin/lib/codex-review-loop/state-interval.js").readInterval(...a);
+// roundsInReentry may return the rounds or their count; both read as a count here.
+const count = (v) => (Array.isArray(v) ? v.length : v);
+// v2(reentry, round, o) — one synthetic schema-v2 row for the pure functions.
+const v2 = (reentry, round, o = {}) => Object.assign({
+  schema_version: 2, format: D, reentry, reentry_cause: reentry ? "reset" : "", round, state_sid: "p",
+  event_seq: 1, fingerprint: null, fingerprint_changed: null, verdict: "NEEDS_REVISION", exit: 1,
+  source: "codex", run_id: null, writer_sid: "p", at: "2026-01-01T00:00:00.000Z",
+}, o);
+const RETIRED = ["loop_cycle", "row_no", "counter_round", "kind", "route", "interval_basis", "interval_kinds"];
 
-caseBegin("t4-1-kind-is-decided-by-row-no-and-fingerprint", "bin/lib/codex-review-loop/review-rounds-store.js");
-test("t4-1-kind-is-decided-by-row-no-and-fingerprint", () => {
+caseBegin("t4-1-v2-row-carries-reentry-and-round", "bin/lib/codex-review-loop/review-rounds-store.js");
+test("t4-1-v2-row-carries-reentry-and-round", () => {
   const sid = "k1";
   F.seed(sid);
   F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.append(sid, D, 2, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.b });
-  F.append(sid, D, 1, 1, "NEEDS_REVISION");
-  F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.b });
+  F.append(sid, D, 2, 1, "NEEDS_REVISION", { fp: F.FP.b });
+  F.append(sid, D, 3, 1, "NEEDS_REVISION");
   const rs = F.rows(sid, D);
-  assert.deepStrictEqual(pick(rs, "loop_cycle"), [1, 1, 2, 3, 4, 5], "counter_round=1 opens a cycle");
-  assert.deepStrictEqual(pick(rs, "row_no"), [1, 2, 1, 1, 1, 1]);
-  // first row / row_no>1 / same fp / different fp / null fp / after a null fp
-  assert.deepStrictEqual(pick(rs, "kind"), ["explore", "confirm", "confirm", "explore", "explore", "explore"]);
-  assert.strictEqual(rs[0].route, "initial");
-  assert.strictEqual(rs[1].route, "in-cycle");
-  assert.strictEqual(rs[4].fingerprint, null, "no --fingerprint is a null fingerprint");
-  assert.deepStrictEqual(pick(rs, "fingerprint_changed").slice(1, 4), [false, false, true]);
-  assert.ok(rs.every((r) => r.schema_version === 1 && r.format === D && r.source === "codex"));
+  assert.deepStrictEqual(pick(rs, "round"), [1, 2, 3], "round is the loop's round");
+  assert.deepStrictEqual(pick(rs, "reentry"), [0, 0, 0], "no step_reentry event -> reentry 0");
+  assert.deepStrictEqual(pick(rs, "reentry_cause"), ["", "", ""], "reentry 0 -> an empty cause");
+  assert.deepStrictEqual(pick(rs, "fingerprint_changed"), [null, true, null]);
+  assert.strictEqual(rs[2].fingerprint, null, "no --fingerprint is a null fingerprint");
+  assert.strictEqual(rs[2].event_seq, F.headSeq(sid), "event_seq is the state head at append time");
+  assert.ok(rs.every((r) => r.schema_version === 2 && r.format === D && r.source === "codex" && r.state_sid === sid));
+  for (const k of RETIRED) assert.ok(rs.every((r) => !(k in r)), `the retired column ${k} is not written`);
 });
 caseEnd();
 
-caseBegin("t4-2-resumed-cycle-route-and-kind-are-independent", "bin/lib/codex-review-loop/review-rounds-store.js");
-test("t4-2-resumed-cycle-route-and-kind-are-independent", () => {
+caseBegin("t4-2-reentry-and-cause-come-from-step-reentry-events", "bin/lib/codex-review-loop/review-rounds-store.js");
+test("t4-2-reentry-and-cause-come-from-step-reentry-events", () => {
   const cases = [
-    ["k2r-same", F.reset, F.FP.a, "reset", "confirm"],
-    ["k2r-diff", F.reset, F.FP.b, "reset", "explore"],
-    ["k2w-same", F.writeCode, F.FP.a, "write-code", "confirm"],
-    ["k2w-diff", F.writeCode, F.FP.b, "write-code", "explore"],
+    ["k2d", D, "detail", "reset"],
+    ["k2s", "security-plan", "detail", "reset"],
+    ["k2t", "test-review", "review_tests", "stale-test-review"],
+    ["k2o", "outline-plan", "outline", "audit-block"],
+    ["k2c", "security-code", "review_security", "reset"],
   ];
-  for (const [sid, ev, fp, route, kind] of cases) {
+  for (const [sid, fmt, step, cause] of cases) {
     F.seed(sid);
-    F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-    ev(sid);
-    F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp });
-    const r = F.lastRow(sid, D);
-    assert.deepStrictEqual([r.loop_cycle, r.row_no, r.route, r.kind], [2, 1, route, kind], sid);
-    assert.strictEqual(r.interval_basis, "same-state", sid);
+    F.append(sid, fmt, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+    F.reentry(sid, step, cause, `${sid}-t1`);
+    F.append(sid, fmt, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+    const r = F.lastRow(sid, fmt);
+    assert.deepStrictEqual([r.reentry, r.reentry_cause, r.round], [1, cause, 1], `${fmt} maps to ${step}`);
   }
 });
 caseEnd();
 
-caseBegin("t4-3-reset-outranks-write-code-and-unknown-keeps-kinds", "bin/lib/codex-review-loop/review-rounds-store.js");
-test("t4-3-reset-outranks-write-code-and-unknown-keeps-kinds", () => {
-  F.seed("k3b");
-  F.append("k3b", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.writeCode("k3b");
-  F.reset("k3b");
-  F.append("k3b", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  assert.strictEqual(F.lastRow("k3b", D).route, "reset", "reset and write_code in one interval -> reset");
-  const kinds = F.lastRow("k3b", D).interval_kinds || [];
-  assert.ok(kinds.includes("reset") && kinds.includes("step_status"), `interval_kinds: ${kinds}`);
-
-  F.seed("k3n");
-  F.append("k3n", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.neutral("k3n");
-  F.append("k3n", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  const r = F.lastRow("k3n", D);
-  assert.strictEqual(r.route, "unknown", "neither reset nor write_code -> unknown, not a plain rerun");
-  assert.strictEqual(r.interval_basis, "same-state");
-  assert.deepStrictEqual(r.interval_kinds, ["step_status"], "the interval kinds stay on the row");
-});
-caseEnd();
-
-caseBegin("t4-3-until-seq-bounds-the-interval", "bin/lib/codex-review-loop/state-interval.js");
-test("t4-3-until-seq-bounds-the-interval", () => {
-  const sid = "k3u";
+caseBegin("t4-3-only-step-reentry-moves-the-reentry", "bin/lib/codex-review-loop/review-rounds-store.js");
+test("t4-3-only-step-reentry-moves-the-reentry", () => {
+  const sid = "k3";
   F.seed(sid);
-  const since = F.headSeq(sid);
+  F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
   F.writeCode(sid);
-  const until = F.headSeq(sid);
+  F.neutral(sid);
   F.reset(sid);
-  const bounded = interval(sid, since, until, {});
-  assert.strictEqual(bounded.state, "present");
-  assert.strictEqual(bounded.has_write_code, true);
-  assert.strictEqual(bounded.has_reset, false, "a reset after untilSeq is not in the interval");
-  assert.strictEqual(bounded.has_audit_block, false, "no opts.format -> has_audit_block false");
-  const open = interval(sid, since, null, {});
-  assert.strictEqual(open.has_reset, true, "untilSeq null reads to the end of the stream");
-  assert.strictEqual(open.head_seq, F.headSeq(sid));
-  assert.ok(Array.isArray(open.kinds) && open.kinds.includes("reset"));
+  F.append(sid, D, 2, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  assert.strictEqual(F.lastRow(sid, D).reentry, 0, "write_code, a neutral step and a bare reset event are no reentry");
+  F.reentry(sid, "outline", "reset", "k3-other-step");
+  F.append(sid, D, 3, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  assert.strictEqual(F.lastRow(sid, D).reentry, 0, "a reentry of another step is not this format's");
+  F.reentry(sid, "detail", "reset", "k3-a");
+  F.reentry(sid, "detail", "reset", "k3-a");
+  F.reentry(sid, "detail", "audit-block", "k3-b");
+  F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  const r = F.lastRow(sid, D);
+  assert.strictEqual(r.reentry, 2, "one event per trigger id: the repeated trigger counts once");
+  assert.strictEqual(r.reentry_cause, "audit-block", "the cause is the latest event's");
 });
 caseEnd();
 
-caseBegin("t4-4-state-absent-unreadable-and-cross-generation", "bin/lib/codex-review-loop/review-rounds-store.js");
-test("t4-4-state-absent-unreadable-and-cross-generation", () => {
+caseBegin("t4-4-absent-and-unreadable-state", "bin/lib/codex-review-loop/review-rounds-store.js");
+test("t4-4-absent-and-unreadable-state", () => {
   F.append("k4a", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  assert.strictEqual(F.lastRow("k4a", D).route, "outside-workflow", "no state file -> outside-workflow");
-  assert.strictEqual(interval("k4a", 0, null, {}).state, "absent");
+  assert.deepStrictEqual([F.lastRow("k4a", D).reentry, F.lastRow("k4a", D).reentry_cause], [0, ""], "no state file -> reentry 0");
 
-  F.corrupt("k4c");
+  F.seed("k4c");
+  F.reentry("k4c", "detail", "reset", "k4c-t1");
   F.append("k4c", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  const c = F.lastRow("k4c", D);
-  assert.deepStrictEqual([c.route, c.interval_basis], ["unknown", "state-unreadable"], "a broken state file is not outside-workflow");
-  assert.strictEqual(interval("k4c", 0, null, {}).state, "unreadable");
+  F.corrupt("k4c");
+  const r = F.rr(["append", "--session", "k4c", "--format", D, "--counter-round", 2, "--exit", 1,
+    "--verdict", "NEEDS_REVISION", "--source", "codex", "--run-id", "0fc4c4c4"]);
+  assert.strictEqual(r.status, 1, `an unreadable state refuses the row (exit 1): ${r.err}`);
+  assert.match(r.err, /REASON=reentry-unreadable/);
+  assert.strictEqual(F.rows("k4c", D).length, 1, "no row is written, so the previous row's reentry is never carried over");
 
-  // Generation sids differ from "k4a" beyond case: Windows file systems are case-insensitive.
+  // Generation sids differ beyond case: Windows file systems are case-insensitive.
   F.seed("k4g1");
   F.seed("k4g2");
   F.handover("k4g2", "k4g1");
   F.append("k4g1", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.append("k4g2", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  F.append("k4g2", D, 2, 1, "NEEDS_REVISION", { fp: F.FP.a });
   const rs = F.rows("k4g1", D);
   assert.strictEqual(rs.length, 2, "both generations write the first sid's record");
-  assert.deepStrictEqual([rs[1].route, rs[1].interval_basis, rs[1].interval_kinds], ["unknown", "cross-generation", null]);
-  assert.deepStrictEqual([rs[0].state_sid, rs[1].state_sid], ["k4g1", "k4g2"]);
+  assert.deepStrictEqual(pick(rs, "state_sid"), ["k4g1", "k4g2"]);
+  assert.deepStrictEqual(pick(rs, "round"), [1, 2]);
 });
 caseEnd();
 
-caseBegin("t4-5-summarize-splits-kind-and-source-and-drops-duplicates", "bin/lib/codex-review-loop/review-rounds.js");
-test("t4-5-summarize-splits-kind-and-source-and-drops-duplicates", () => {
+caseBegin("t4-5-summarize-dedups-by-reentry-and-round", "bin/lib/codex-review-loop/review-rounds.js");
+test("t4-5-summarize-dedups-by-reentry-and-round", () => {
   const sid = "k5";
   F.seed(sid);
   F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
   F.append(sid, D, 2, 1, "NEEDS_REVISION", { fp: F.FP.a, source: "cc-fallback" });
   F.addRaw(sid, D, F.rawLine(sid, D, 2));
   F.addRaw(sid, D, "{ broken");
-  F.append(sid, D, 3, 0, "APPROVED", { fp: F.FP.a });
+  F.reentry(sid, "detail", "reset", "k5-t1");
+  F.append(sid, D, 1, 0, "APPROVED", { fp: F.FP.b });
   const s = F.summarize(sid, D);
-  assert.strictEqual(s.rows, 3);
-  assert.deepStrictEqual(s.by_kind, { explore: 1, confirm: 2 });
+  assert.strictEqual(s.rows, 3, "round 1 of reentry 1 is not a duplicate of round 1 of reentry 0");
   assert.deepStrictEqual(s.by_source, { codex: 2, cc_fallback: 1 });
-  assert.strictEqual(s.duplicate_rows, 1, "the same (loop_cycle, row_no) is counted once");
+  assert.strictEqual(s.duplicate_rows, 1, "the same (reentry, round) is counted once");
   assert.strictEqual(s.unreadable_rows, 1);
-  assert.strictEqual(s.current_cycle, 1);
-  assert.strictEqual(s.fingerprints.length, 3);
-  assert.deepStrictEqual([s.last.row_no, s.last.verdict, s.last.exit], [3, "APPROVED", 0]);
+  assert.ok(!("by_kind" in s) && !("extensions_used" in s) && !("current_cycle" in s), "no kind / extension / cycle fields");
+  assert.deepStrictEqual(s.fingerprints.map((f) => [f.reentry, f.round]), [[0, 1], [0, 2], [1, 1]]);
+  assert.deepStrictEqual([s.last.reentry, s.last.round, s.last.verdict, s.last.exit], [1, 1, "APPROVED", 0]);
+
+  const out = F.rr(["summary", "--session", sid, "--format", D]);
+  ok(out, "summary");
+  const fpLines = out.out.split(/\r?\n/).filter((l) => l.startsWith("fingerprint "));
+  assert.deepStrictEqual(fpLines, [`fingerprint 0 1 ${F.FP.a}`, `fingerprint 0 2 ${F.FP.a}`, `fingerprint 1 1 ${F.FP.b}`]);
 });
 caseEnd();
 
-caseBegin("t4-6-codex-round-after-a-fallback-round-is-the-next-round", "bin/lib/codex-review-loop/review-rounds-store.js");
-test("t4-6-codex-round-after-a-fallback-round-is-the-next-round", () => {
-  F.seed("k6a");
-  F.fallback("k6a", D, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.append("k6a", D, 2, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  const a = F.rows("k6a", D);
-  assert.deepStrictEqual(pick(a, "counter_round"), [1, 2], "the fallback round is counted like a codex round");
-  assert.deepStrictEqual(pick(a, "loop_cycle"), [1, 1]);
-  assert.deepStrictEqual(pick(a, "row_no"), [1, 2]);
-  assert.deepStrictEqual(pick(a, "kind"), ["explore", "confirm"]);
-  assert.deepStrictEqual(pick(a, "route"), ["initial", "in-cycle"]);
-  assert.deepStrictEqual([a[0].source, a[0].exit], ["cc-fallback", 1], "a fallback row carries the loop's exit");
-  assert.match(String(a[0].run_id), /^[0-9a-f]+$/, "and the loop run's id");
-
-  F.seed("k6b");
-  F.fallback("k6b", D, 1, "APPROVED");
-  F.append("k6b", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  assert.deepStrictEqual(pick(F.rows("k6b", D), "loop_cycle"), [1, 2], "after an APPROVED fallback round 1 opens a cycle");
+caseBegin("t4-5-legacy-row-is-one-reentry-0-round", "bin/lib/codex-review-loop/review-rounds.js");
+test("t4-5-legacy-row-is-one-reentry-0-round", () => {
+  const sid = "k5l";
+  F.seed(sid);
+  F.legacyRow(sid, D, 1, 1);
+  F.legacyRow(sid, D, 1, 1);
+  F.legacyRow(sid, D, 1, 2);
+  const s = F.summarize(sid, D);
+  assert.strictEqual(s.rows, 2, "legacy:1/1 and legacy:1/2 are two rounds; the repeat is a duplicate");
+  assert.strictEqual(s.duplicate_rows, 1);
+  assert.strictEqual(s.unreadable_rows, 0, "a legacy row is never malformed");
+  assert.strictEqual(s.last.loop_cycle, 1, "lastRow returns a legacy row as is");
+  const n = F.nextRound(sid, D);
+  ok(n, "next-round after legacy rows");
+  assert.deepStrictEqual([n.round, n.reentry], ["3", "0"], "the two legacy rounds are rounds of reentry 0");
+  F.append(sid, D, 3, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  const last = F.lastRow(sid, D);
+  assert.deepStrictEqual([last.schema_version, last.reentry, last.round], [2, 0, 3], "the next row is a v2 row");
+  assert.strictEqual(F.summarize(sid, D).rows, 3);
 });
 caseEnd();
 
-caseBegin("t4-6-reset-or-new-generation-after-fallback-opens-a-cycle", "bin/lib/codex-review-loop/review-rounds-store.js");
-test("t4-6-reset-or-new-generation-after-fallback-opens-a-cycle", () => {
-  F.seed("k6r");
-  F.fallback("k6r", D, 1, "NEEDS_REVISION");
-  F.reset("k6r");
-  F.append("k6r", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  const r = F.rows("k6r", D);
-  assert.deepStrictEqual(pick(r, "loop_cycle"), [1, 2], "a reset is a cycle boundary");
-  assert.deepStrictEqual([r[1].row_no, r[1].route, r[1].kind], [1, "reset", "explore"]);
-  assert.strictEqual(r.filter((x) => x.loop_cycle === 1).length, 1, "the earlier cycle keeps the fallback row only");
+caseBegin("t4-5-well-formed-and-open-at-window", "bin/lib/codex-review-loop/review-rounds.js");
+test("t4-5-well-formed-and-open-at-window", () => {
+  const rr = F.mod(RR);
+  assert.strictEqual(typeof rr.summarizeRows, "function");
+  assert.strictEqual(typeof rr.roundsInReentry, "function", "roundsInReentry is exported");
+  assert.ok(!("classify" in rr) && !("deriveExtensions" in rr) && !("olderInput" in rr), "the v1 derivations are gone");
+  const bad = [v2(-1, 1), v2(0, 0), v2(1.5, 1), v2(0, 2, { reentry_cause: "reset" }), v2(1, 3, { reentry_cause: "" }),
+    v2(1, 4, { reentry_cause: "write-code" })];
+  const s = rr.summarizeRows([v2(0, 1), ...bad, v2(1, 1, { reentry_cause: "stale-test-review" })], {});
+  assert.strictEqual(s.rows, 2, "only the well-formed rows count");
+  assert.strictEqual(s.unreadable_rows, bad.length, "each malformed v2 row is unreadable");
+
+  const old = "2026-01-01T00:00:00.000Z", open = "2026-02-01T00:00:00.000Z", late = "2026-03-01T00:00:00.000Z";
+  const rows = [v2(0, 1, { at: old }), v2(0, 2, { at: old }), v2(0, 1, { at: late }), v2(1, 1, { at: late }),
+    v2(1, 2, { at: open })];
+  const w = rr.summarizeRows(rows, { openAt: open });
+  assert.strictEqual(w.rows, 3, "rows before openAt are outside the window; at == openAt is inside");
+  assert.strictEqual(w.duplicate_rows, 0, "a (reentry, round) seen only before the window is no duplicate");
+  assert.strictEqual(count(rr.roundsInReentry(rows, 0, open)), 1);
+  assert.strictEqual(count(rr.roundsInReentry(rows, 1, open)), 2);
+  assert.strictEqual(count(rr.roundsInReentry(rows, 0, old)), 2, "an earlier window holds the older rounds");
+});
+caseEnd();
+
+caseBegin("t4-6-next-round-derives-the-round-from-the-record", "bin/review-rounds");
+test("t4-6-next-round-derives-the-round-from-the-record", () => {
+  const sid = "k6";
+  F.seed(sid);
+  let n = F.nextRound(sid, D);
+  ok(n, "next-round on an empty record");
+  assert.deepStrictEqual([n.round, n.reentry], ["1", "0"]);
+  F.fallback(sid, D, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  F.append(sid, D, 2, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  n = F.nextRound(sid, D);
+  assert.deepStrictEqual([n.round, n.reentry], ["3", "0"], "a fallback round counts like a codex round");
+  F.reentry(sid, "detail", "reset", "k6-t1");
+  n = F.nextRound(sid, D);
+  assert.deepStrictEqual([n.round, n.reentry], ["1", "1"], "a new reentry restarts the round");
+  assert.deepStrictEqual(F.nextRound(sid, "test-review").round, "1", "another format has its own rounds");
 
   F.seed("k6g1");
   F.seed("k6g2");
   F.handover("k6g2", "k6g1");
-  F.fallback("k6g1", D, 1, "NEEDS_REVISION");
-  F.append("k6g2", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  const g = F.rows("k6g1", D);
-  assert.deepStrictEqual(pick(g, "loop_cycle"), [1, 2], "another generation is not joined to the fallback's cycle");
-  assert.deepStrictEqual([g[1].route, g[1].interval_basis], ["unknown", "cross-generation"]);
+  F.append("k6g1", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  assert.strictEqual(F.nextRound("k6g2", D, "k6g2").round, "2", "a downstream generation reads the first sid's record");
+
+  assert.strictEqual(F.nextRound("k6a", D).round, "1", "no state file -> reentry 0, round 1");
+  F.seed("k6u");
+  F.append("k6u", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  F.corrupt("k6u");
+  const u = F.nextRound("k6u", D);
+  assert.strictEqual(u.status, 1, `an unreadable state derives no round: ${u.err}`);
+  assert.match(u.err, /REASON=reentry-unreadable/);
+  assert.doesNotMatch(u.out, /round=/, "no round is printed");
 });
 caseEnd();
 
-caseBegin("t4-7-extensions-used-counts-current-cycle-auto-extend-once", "bin/lib/codex-review-loop/review-rounds.js");
-test("t4-7-extensions-used-counts-current-cycle-auto-extend-once", () => {
+caseBegin("t4-7-preflight-refuses-a-held-step", "bin/lib/codex-review-loop/review-rounds-store.js");
+test("t4-7-preflight-refuses-a-held-step", () => {
   const sid = "k7";
   F.seed(sid);
-  F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.append(sid, D, 2, 5, "AUTO_EXTEND", { fp: F.FP.a });
-  F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.append(sid, D, 2, 5, "AUTO_EXTEND", { fp: F.FP.a });
-  F.append(sid, D, 3, 5, "AUTO_EXTEND", { fp: F.FP.a, source: "cc-fallback" });
-  F.addRaw(sid, D, F.rawLine(sid, D, 4));
-  const s = F.summarize(sid, D);
-  assert.strictEqual(s.current_cycle, 2);
-  assert.strictEqual(s.extensions_used, 2, "the earlier cycle and the duplicate row are not counted");
-  const derive = (r) => F.rr(["derive-ext", "--session", sid, "--format", D, "--counter-round", r]);
-  const d4 = derive(4);
-  assert.strictEqual(d4.status, 0, d4.err);
-  assert.match(d4.out.trim(), /(^|=)2$/, "derive-ext for round 4");
-  assert.match(derive(1).out.trim(), /(^|=)0$/, "round 1 derives 0");
-  assert.strictEqual(derive(7).status, 3, "no row for round 6 in the current cycle -> cannot derive (exit 3)");
+  F.reentry(sid, "detail", "reset", "k7-1");
+  F.reentry(sid, "detail", "reset", "k7-2");
+  const pf = F.rr(["preflight", "--session", sid, "--format", D]);
+  ok(pf, "two reentries are under the limit");
+  // A passed preflight opens an in-flight run; close it, or the next preflight halts on it.
+  const runId = (pf.out.match(/[0-9a-f]{16}/) || [""])[0];
+  ok(F.rr(["inflight-close", "--session", sid, "--format", D, "--run-id", runId]), "close the in-flight run");
+  F.reentry(sid, "detail", "reset", "k7-3");
+  for (const fmt of [D, "security-plan"]) {
+    const r = F.rr(["preflight", "--session", sid, "--format", fmt]);
+    assert.strictEqual(r.status, 1, `${fmt}: the third reentry holds the step: ${r.err}`);
+    assert.match(r.err, /REASON=reentry-limit/);
+  }
+  ok(F.rr(["preflight", "--session", sid, "--format", "test-review"]), "another step is not held");
+  F.approve(sid, "detail");
+  ok(F.rr(["preflight", "--session", sid, "--format", D]), "the user's approval lifts the hold");
 });
 caseEnd();
 
@@ -240,31 +270,6 @@ test("t4-9-downstream-writes-the-first-sid-record", () => {
 });
 caseEnd();
 
-caseBegin("t4-8-older-input-keeps-open-concerns-of-older-input", "bin/review-rounds");
-test("t4-8-older-input-keeps-open-concerns-of-older-input", () => {
-  const sid = "c8", fmt = "detail-plan";
-  F.seed(sid);
-  F.append(sid, fmt, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.append(sid, fmt, 2, 1, "NEEDS_REVISION", { fp: F.FP.b });
-  F.append(sid, fmt, 3, 1, "NEEDS_REVISION");
-  const s8 = "0".repeat(8);
-  const line = (n, st, first, last) => `C${n}|HIGH|${st}|${first}|${last}|${s8}|${s8}|codex|codex||concern ${n}`;
-  const ledger = path.join(F.ctlDir(sid), "c8-ledger.txt");
-  fs.mkdirSync(path.dirname(ledger), { recursive: true });
-  fs.writeFileSync(ledger, [
-    `#concern-ledger-v2|${fmt}|${sid}|cycle=1`,
-    line(1, "open", 1, 1), line(2, "open", 1, 2), line(3, "resolved", 1, 1),
-    line(4, "reopened", 1, 1), line(5, "open", 1, 3), "",
-  ].join("\n"));
-  const r = F.rr(["older-input", "--session", sid, "--format", fmt, "--ledger", ledger, "--fingerprint", F.FP.b]);
-  ok(r, "older-input");
-  const ids = (r.out.match(/\bC\d+\b/g) || []).filter((v, i, a) => a.indexOf(v) === i);
-  // Last raised against input a (round 1) and still open / reopened; round 2 is the current b,
-  // round 3 has no fingerprint, C3 is resolved.
-  assert.deepStrictEqual(ids, ["C1", "C4"]);
-});
-caseEnd();
-
 const CODE_EXT = /\.(js|cjs|mjs|sh)$/;
 function codeFiles(dir, out = []) {
   for (const e of fs.readdirSync(F.rel(dir), { withFileTypes: true })) {
@@ -279,39 +284,45 @@ const src = (p) => fs.readFileSync(F.rel(p), "utf8");
 caseBegin("t4-10-store-is-the-only-writer-of-the-record", "bin/lib/codex-review-loop/review-rounds-store.js");
 test("t4-10-store-is-the-only-writer-of-the-record", () => {
   const STORE = "bin/lib/codex-review-loop/review-rounds-store.js";
-  const hits = ["bin", "hooks", "skills"].flatMap((d) => codeFiles(d)).filter((p) => src(p).includes("review-rounds.jsonl"));
-  assert.deepStrictEqual(hits, [STORE], "only the store names the record file");
+  const code = ["bin", "hooks", "skills"].flatMap((d) => codeFiles(d));
+  assert.deepStrictEqual(code.filter((p) => src(p).includes("review-rounds.jsonl")), [STORE], "only the store names the record file");
   assert.strictEqual(typeof F.mod(STORE).appendRow, "function", "the store exports appendRow");
-  for (const p of ["bin/review-rounds", "bin/lib/codex-review-loop/review-rounds.js"]) {
+  for (const p of ["bin/review-rounds", RR]) {
     assert.doesNotMatch(src(p), /appendFileSync|writeFileSync|createWriteStream/, `${p} writes through appendRow only`);
   }
+  assert.ok(!fs.existsSync(F.rel("bin/lib/codex-review-loop/state-interval.js")), "state-interval.js is deleted");
+  assert.deepStrictEqual(code.filter((p) => /state-interval/.test(src(p))), [], "nothing requires state-interval");
 });
 caseEnd();
 
-caseBegin("t4-10-every-writer-fills-the-derived-fields", "bin/lib/codex-review-loop/review-rounds-store.js");
-test("t4-10-every-writer-fills-the-derived-fields", () => {
+caseBegin("t4-10-every-writer-fills-the-v2-fields", "bin/lib/codex-review-loop/review-rounds-store.js");
+test("t4-10-every-writer-fills-the-v2-fields", () => {
   F.seed("c10");
-  F.append("c10", "detail-plan", 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  F.fallback("c10", "detail-plan", 2, "NEEDS_REVISION");
-  const rs = F.rows("c10", "detail-plan");
+  F.append("c10", D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  F.fallback("c10", D, 2, "NEEDS_REVISION");
+  const rs = F.rows("c10", D);
   assert.strictEqual(rs.length, 2);
   for (const r of rs) {
-    for (const k of ["loop_cycle", "row_no", "kind", "route", "interval_basis", "writer_sid", "at"]) {
+    for (const k of ["reentry", "reentry_cause", "round", "state_sid", "event_seq", "writer_sid", "at"]) {
       assert.ok(r[k] !== undefined && r[k] !== null, `${r.source} row has ${k}`);
     }
   }
 });
 caseEnd();
 
-caseBegin("t4-11-cli-has-no-wrapper-external-fallback-route", "bin/review-rounds");
-test("t4-11-cli-has-no-wrapper-external-fallback-route", () => {
+caseBegin("t4-11-cli-has-no-retired-commands", "bin/review-rounds");
+test("t4-11-cli-has-no-retired-commands", () => {
   F.seed("c11");
-  for (const cmd of [["stage-fallback"], ["record-fallback", "--verdict", "NEEDS_REVISION"], ["discard-fallback", "--reason", "x"]]) {
+  const retired = [["stage-fallback"], ["record-fallback", "--verdict", "NEEDS_REVISION"], ["discard-fallback", "--reason", "x"],
+    ["derive-ext", "--counter-round", "2"], ["interval", "--since-at", "2026-01-01T00:00:00.000Z"], ["older-input", "--fingerprint", F.FP.a]];
+  for (const cmd of retired) {
     const r = F.rr([...cmd, "--session", "c11", "--format", D]);
     assert.strictEqual(r.status, 2, `${cmd[0]} is not a command any more: ${r.err}`);
     assert.match(r.err, /usage: review-rounds </, `${cmd[0]}: refused as an unknown command`);
     assert.ok(!r.err.split("usage:")[1].includes(cmd[0]), `${cmd[0]} is not listed in the usage`);
   }
+  const usage = F.rr(["no-such-command"]);
+  assert.match(usage.err.split("usage:")[1] || "", /next-round/, "next-round is listed in the usage");
   const ctl = fs.existsSync(F.ctlDir("c11")) ? fs.readdirSync(F.ctlDir("c11")) : [];
   assert.deepStrictEqual(ctl.filter((n) => /fallback-(pending|discarded)/.test(n)), [], "nothing is staged");
   assert.strictEqual(F.rows("c11", D).length, 0);
@@ -350,6 +361,7 @@ test("t4-16-append-without-no-park-still-parks", () => {
   assert.deepStrictEqual([p.inflight, p.parked.length], [[], 1], "the inflight is closed and the row is parked");
   ok(F.rr(["preflight", "--session", "c16p", "--format", D]), "the next preflight");
   assert.strictEqual(F.rows("c16p", D).length, 1, "the next preflight replays the parked row");
+  assert.deepStrictEqual([F.lastRow("c16p", D).round, F.lastRow("c16p", D).schema_version], [1, 2]);
 });
 caseEnd();
 
@@ -403,36 +415,6 @@ test("t4-17-has-run-on-an-unreadable-record-halts", () => {
 });
 caseEnd();
 
-caseBegin("t4-12-audit-block-route", "bin/lib/codex-review-loop/state-interval.js");
-test("t4-12-audit-block-route", () => {
-  const O = "outline-plan";
-  // run(sid, fmt, between) — row 1, then `between` after its `at`, then row 2; returns row 2.
-  const run = (sid, fmt, between) => {
-    const v = fmt === O ? "MISSING_ALTERNATIVE" : "NEEDS_REVISION";
-    F.seed(sid);
-    F.append(sid, fmt, 1, 1, v, { fp: F.FP.a });
-    F.sleep(30);
-    between(sid);
-    F.sleep(30);
-    F.append(sid, fmt, 1, 1, v, { fp: F.FP.a });
-    return F.lastRow(sid, fmt);
-  };
-  const now = () => new Date().toISOString();
-  assert.strictEqual(run("c12a", O, (s) => F.auditEntry(s, "TR2", now())).route, "audit-block");
-  const iv = F.rr(["interval", "--session", "c12a", "--format", O, "--since-at", F.rows("c12a", O)[0].at]);
-  ok(iv, "interval");
-  assert.strictEqual(F.kv(iv.out).has_audit_block, "1");
-
-  assert.strictEqual(run("c12n", O, () => {}).route, "unknown", "no supervisor-state");
-  assert.strictEqual(run("c12c", O, (s) => F.auditEntry(s, "TR2", now(), "CONTINUE")).route, "unknown", "CONTINUE is not a block");
-  assert.strictEqual(run("c12o", O, (s) => F.auditEntry(s, "TR2", "2000-01-01T00:00:00.000Z")).route, "unknown", "a block before the previous row");
-  assert.strictEqual(run("c12r", O, (s) => { F.auditEntry(s, "TR2", now()); F.reset(s); }).route, "reset", "reset outranks audit-block");
-  assert.strictEqual(run("c12w", O, (s) => { F.auditEntry(s, "TR2", now()); F.writeCode(s); }).route, "write-code", "write_code outranks audit-block");
-  assert.strictEqual(run("c12s", "security-plan", (s) => F.auditEntry(s, "TR2", now())).route, "unknown",
-    "only outline-plan / detail-plan get audit-block");
-});
-caseEnd();
-
 caseBegin("t4-13-outline-fallback-records-missing-alternative", "bin/review-rounds");
 test("t4-13-outline-fallback-records-missing-alternative", () => {
   const O = "outline-plan";
@@ -442,7 +424,7 @@ test("t4-13-outline-fallback-records-missing-alternative", () => {
   assert.strictEqual(F.summarize("c13", O).rows, 1);
   F.append("c13", O, 2, 1, "MISSING_ALTERNATIVE", { fp: F.FP.a });
   const rs = F.rows("c13", O);
-  assert.deepStrictEqual([pick(rs, "loop_cycle"), pick(rs, "row_no")], [[1, 1], [1, 2]], "the next codex round joins the fallback's cycle");
+  assert.deepStrictEqual([pick(rs, "reentry"), pick(rs, "round")], [[0, 0], [1, 2]], "the next codex round follows the fallback round");
   assert.deepStrictEqual(F.summarize("c13", O).by_source, { codex: 1, cc_fallback: 1 });
 });
 caseEnd();
@@ -450,15 +432,15 @@ caseEnd();
 caseBegin("t4-15-torn-tail-keeps-the-next-row-on-its-own-line", "bin/lib/codex-review-loop/review-rounds-store.js");
 test("t4-15-torn-tail-keeps-the-next-row-on-its-own-line", () => {
   const store = F.mod("bin/lib/codex-review-loop/review-rounds-store.js");
-  const sid = "c15", fmt = "detail-plan";
+  const sid = "c15";
   F.seed(sid);
-  F.append(sid, fmt, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  fs.appendFileSync(F.recPath(sid, fmt), '{"schema_version":1,"form');
-  const before = store.readRows(sid, fmt);
+  F.append(sid, D, 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  fs.appendFileSync(F.recPath(sid, D), '{"schema_version":2,"form');
+  const before = store.readRows(sid, D);
   assert.deepStrictEqual([before.parsed.length, before.unreadable, before.torn], [1, 1, true]);
-  F.append(sid, fmt, 2, 1, "NEEDS_REVISION", { fp: F.FP.a });
-  const after = store.readRows(sid, fmt);
+  F.append(sid, D, 2, 1, "NEEDS_REVISION", { fp: F.FP.a });
+  const after = store.readRows(sid, D);
   assert.deepStrictEqual([after.parsed.length, after.unreadable, after.torn], [2, 1, false]);
-  assert.strictEqual(after.parsed[1].counter_round, 2, "the new row parses as its own line");
+  assert.strictEqual(after.parsed[1].round, 2, "the new row parses as its own line");
 });
 caseEnd();

@@ -4,13 +4,14 @@
 // bin/compute-review-scope-fingerprint.js — the review-scope fingerprint for /review-tests
 // RT-5a, computed on the commit-target worktree (#1316): argv[2] when given, else
 // resolveSessionWorktreePath() (never the main worktree, NEVER process.cwd()).
-// Fail-closed (#2327): 16-hex + exit 0; empty + exit 0 for a 0-file scope;
-// exit 1 + stderr on any resolution or git error.
+// Fail-closed (#2327, #3143): 16-hex + exit 0; empty + exit 0 for an empty scope;
+// exit 1 + stderr on any resolution, git or detail-plan error (no session id included).
 
 const { execFileSync } = require('child_process');
 const { resolveSessionWorktreePath } = require('../hooks/workflow-state/resolve-worktree-path');
 const { computeReviewScopeFingerprint } = require('../hooks/workflow-gate/review-tests-evidence');
 const { toWindowsPath } = require('../hooks/lib/branch-diff');
+const { resolveSessionId } = require('../hooks/workflow-state/session-id');
 
 // True when `dir` has at least one staged tests/** (or test/**) path.
 // Retained for test use.
@@ -40,7 +41,7 @@ function main() {
     process.stderr.write('compute-review-scope-fingerprint: no worktree resolved (pass it as argv[2])\n');
     return 1;
   }
-  const res = computeReviewScopeFingerprint(repoDir);
+  const res = computeReviewScopeFingerprint(repoDir, { sessionId: resolveSessionId({}) });
   if (!res.ok) {
     process.stderr.write(`compute-review-scope-fingerprint: ${res.error || 'calculation failed'}\n`);
     return 1;

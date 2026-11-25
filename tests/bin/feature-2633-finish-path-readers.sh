@@ -301,7 +301,7 @@ run_wrapper() {
   WRAP_RC=0
   (
     cd "$TMP_ROOT/repo" || exit 1
-    export SESSION_ID="$2" PLANS_DIR="$PLANS" EXTENSIONS_USED=0 REVIEW_TESTS_FULL_SCAN=1
+    export SESSION_ID="$2" PLANS_DIR="$PLANS" REVIEW_TESTS_FULL_SCAN=1
     run_with_timeout 60 bash "$FROOT/skills/$1/scripts/run-codex-review-loop.sh"
   ) >"$TMP_ROOT/wrap.out" 2>&1 || WRAP_RC=$?
 }

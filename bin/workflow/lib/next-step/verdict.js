@@ -84,6 +84,17 @@ function computeVerdict(rawSid, _didAutoRepair) {
   const profile = resolveSessionProfile(state, sid, { repoDir });
   setNoteLine(noteLinesOf(profile, sid, repoDir, state));
 
+  // #3143 S8: a step at the reentry limit waits for the user's approval sentinel. The hold reads
+  // only the state's events and writes nothing, so it answers before the repo-dir check.
+  if (!quiet) {
+    const rawStep = firstUnsettledStep((step) => effectiveStatus(step, (state.steps[step] || {}).status || "pending", profile));
+    const held = require("./reentry-hold").heldVerdict(state, rawStep);
+    if (held) {
+      emit("blocked", "", held.hint, held.reason);
+      return;
+    }
+  }
+
   // repoDir belongs to THIS process, not to `sid`. A presence check on
   // `--session` would mislabel hooks/session-start.js, which passes
   // --session <own-sid> explicitly; only the VALUE comparison separates a

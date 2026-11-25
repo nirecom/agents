@@ -390,6 +390,7 @@ function recordStepVerdict(sessionId, step, status, opts = {}) {
   const writeOpts = {};
   if (typeof opts.provenance === "string") writeOpts.provenance = opts.provenance;
   if (typeof opts.origin === "string") writeOpts.origin = opts.origin;
+  if (status === "pending") writeOpts.reentry = { cause: "reset", prefix: "verdict" };
 
   // #2527: release steps complete only on evidence; merge_to_main settles via settleMergeToMain.
   const release = checkReleaseCompletion(sessionId, step, status, gate, opts, resolveTrustedRepoDir);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: skills/make-outline-plan/scripts/run-codex-review-loop.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/review-plan-security/scripts/run-codex-review-loop.sh, skills/review-code-security/scripts/run-codex-review-loop.sh, skills/review-tests/scripts/run-codex-review-loop.sh
-# Tags: feature-2938, review-record, codex-review-loop, fingerprint, scope:issue-specific, TL2, dup-group-keep:time-hard-limit, feature-2478, cc-fallback
+# Tags: feature-2938, review-record, codex-review-loop, fingerprint, scope:issue-specific, TL2, dup-group-keep:time-hard-limit, feature-2478, feature-3143, cc-fallback
 #
 # #2938 T5-12: every stage wrapper hands the loop the reviewed-input fingerprint, so the
 # first row of a fresh session (no terminal file yet) carries one in all five formats,
@@ -51,7 +51,8 @@ st seed fp-rt
 # review-tests fingerprints the staged diff only; the fixture's change is committed, so stage one.
 printf '#!/usr/bin/env bash\necho staged\n' > "$REPO/tests/t-staged.sh"
 git -C "$REPO" add tests/t-staged.sh
-wrap review-tests fp-rt
+# #3143: the fingerprint's detail element reads the CC session's state; bind it to fp-rt for this call only.
+CLAUDE_CODE_SESSION_ID=fp-rt wrap review-tests fp-rt
 git -C "$REPO" rm -q --cached tests/t-staged.sh
 rm -f "$REPO/tests/t-staged.sh"
 assert_ne "review-tests runs (precondition, not HALT)" "4" "$W_RC"
@@ -75,7 +76,7 @@ delta "$REP" HIGH "[HIGH] C1 | reviewed.txt#5 | correctness | unchecked input re
 W_RC=0
 W_OUT="$( cd "$REPO" || exit 1
     export AGENTS_MAIN_ROOT="$ROOT"
-    SESSION_ID=fp-scp PLANS_DIR="$P" EXTENSIONS_USED=0 bash "$ROOT/skills/review-code-security/scripts/run-codex-review-loop.sh" \
+    SESSION_ID=fp-scp PLANS_DIR="$P" bash "$ROOT/skills/review-code-security/scripts/run-codex-review-loop.sh" \
         --prestaged-report "$REP" --prestaged-producer security-scanner --prestaged-exec PERFORMED 2>"$FX_TMP/wrap.err"
 )" || W_RC=$?
 assert_ne "the prestaged ADVANCE runs (precondition, not HALT)" "4" "$W_RC"
@@ -111,6 +112,8 @@ plan_wrapper_fallback() {
     assert_not_contains "$skill: the wrapper forwards the prestaged report" "not permitted" "$W_ERR"
     assert_eq "$skill: exactly one row" "1" "$(rows "$sid" "$F")"
     assert_eq "$skill: the row is the fallback's" "cc-fallback" "$(row "$sid" "$F" 1 source)"
+    assert_eq "$skill: the row is (reentry 0, round 1), schema v2 (#3143)" "0|1|2" \
+        "$(row "$sid" "$F" 1 reentry)|$(row "$sid" "$F" 1 round)|$(row "$sid" "$F" 1 schema_version)"
     assert_eq "$skill: ROUND_FILE is 1" "1" "$(clf_read "$(round_file "$sid" "$F")")"
 }
 

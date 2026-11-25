@@ -19,7 +19,6 @@ const SOURCE_PM = "pm";
 const PR_RUN_PREFIX = "pr:";
 const FORMAT = "pm-review";
 const VERDICT_REQUESTED = "REQUESTED";
-const VERDICT_AUTO_EXTEND = "AUTO_EXTEND";
 
 const SID_RE = /^[A-Za-z0-9_-]+$/;
 const FP_RE = /^[0-9a-f]{40}$/;
@@ -118,7 +117,7 @@ const isRequest = (r) => typeof r.source === "string" && r.source.startsWith(SOU
 const isUser = (r) => r.source === SOURCE_USER || r.source === SOURCE_USER_PR_UNCONFIRMED;
 const destOfRequest = (r) => r.source.slice(SOURCE_REQUEST_PREFIX.length);
 
-// roundState(rows) -> {round, request, pmRow, userRow, extensions}: the current round (S3-4: the max
+// roundState(rows) -> {round, request, pmRow, userRow}: the current round (S3-4: the max
 // counter_round of the request and user rows) and the rows written on it.
 function roundState(rows) {
   let round = 0;
@@ -127,19 +126,14 @@ function roundState(rows) {
   const last = (pred) => { const xs = at.filter(pred); return xs.length ? xs[xs.length - 1] : null; };
   return {
     round, request: last(isRequest), pmRow: last((r) => r.source === SOURCE_PM), userRow: last(isUser),
-    extensions: rows.filter((r) => r.source === SOURCE_PM && r.verdict === VERDICT_AUTO_EXTEND).length,
   };
 }
 
-// nextRoundAllowed(rows) -> {ok, reason, round}: below CAP, or at CAP with the destination's AUTO_EXTEND
-// while an extension is left (the codex-review-loop Parameters table, pm-review column).
+// nextRoundAllowed(rows) -> {ok, reason, round}: below CAP only; no extension round (#3143).
 function nextRoundAllowed(rows) {
-  const { PM_REVIEW_CAP: CAP, PM_REVIEW_MAX_EXTENSIONS: MAX } = rounds();
+  const { PM_REVIEW_CAP: CAP } = rounds();
   const st = roundState(rows);
-  if (st.round < CAP) return { ok: true, reason: "", round: st.round };
-  const ext = st.round === CAP && st.request && st.pmRow && st.pmRow.verdict === VERDICT_AUTO_EXTEND &&
-    st.pmRow.writer_sid === destOfRequest(st.request) && st.extensions <= MAX && st.round < CAP + MAX;
-  return ext ? { ok: true, reason: "", round: st.round } : { ok: false, reason: `cap-reached: round ${st.round}`, round: st.round };
+  return st.round < CAP ? { ok: true, reason: "", round: st.round } : { ok: false, reason: `cap-reached: round ${st.round}`, round: st.round };
 }
 
 const posInt = (v) => (typeof v === "number" && Number.isInteger(v) && v > 0) || (typeof v === "string" && /^[1-9][0-9]*$/.test(v));
@@ -214,7 +208,7 @@ function judgeRequestWrite(input) {
 
 module.exports = {
   REPORTER_DEST, REPORTER_FALLBACK, SOURCE_REQUEST_PREFIX, SOURCE_USER, SOURCE_USER_PR_UNCONFIRMED, SOURCE_PM,
-  PR_RUN_PREFIX, FORMAT, VERDICT_REQUESTED, VERDICT_AUTO_EXTEND, SID_RE, FP_RE,
+  PR_RUN_PREFIX, FORMAT, VERDICT_REQUESTED, SID_RE, FP_RE,
   destFinding, fallbackFinding, destOfRun, isFallbackRun, runTokenOf, pmCandidatesOf,
   readPmRows, roundState, nextRoundAllowed, judgePmWrite, judgeRequestWrite,
 };

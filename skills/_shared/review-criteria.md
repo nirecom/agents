@@ -11,6 +11,9 @@ Review scope and round rules: `skills/_shared/priority-hierarchy/core.md`.
 
 Stay adversarial: report every concern that meets the Reporting minimum without departing from the upstream plan steps.
 Round 1 is the only round that may raise new concerns; check each section of the artifact and each decision of the upstream plan steps one by one.
+<!-- code-review-only -->
+Report an implementation behaviour that no test exercises as a concern of Concern Delta category `test`.
+<!-- /code-review-only -->
 
 ## Reporting minimum
 

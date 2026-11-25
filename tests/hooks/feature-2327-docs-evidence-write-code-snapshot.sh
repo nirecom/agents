@@ -59,8 +59,16 @@ try {
   const di = S.VALID_STEPS.indexOf("docs");
   S.VALID_STEPS.forEach((s, i) => { steps[s] = { status: i < di ? "complete" : "pending" }; });
   if (snapshot !== undefined) steps.write_code.write_code_scope_manifest = snapshot;
+  // Every gated plan step carries a hash-exempt approval, so no CONFIRM_* setting (and no
+  // off waiver, which clarify_intent lacks) reverts a seeded complete step before docs.
+  const { APPROVAL_GATED_STEPS } = require(agents + "/hooks/workflow-state/completion-approval");
+  const plan_approvals = {};
+  for (const s of APPROVAL_GATED_STEPS) {
+    plan_approvals[s] = { source: "session-inherit", reason: "fixture", artifact_sha256: null,
+      artifact_session_id: null, artifact_hash_status: "not-applicable" };
+  }
   fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, sid + ".json"),
-    JSON.stringify({ version: 1, session_id: sid, steps, closes_issues: [2327] }));
+    JSON.stringify({ version: 1, session_id: sid, steps, plan_approvals, closes_issues: [2327] }));
   const state = S.readState(sid);
   if (mode === "resolver") {
     const { hasCompletionEvidence } = require(agents + "/hooks/workflow-state/evidence-resolver");

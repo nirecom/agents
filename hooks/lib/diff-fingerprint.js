@@ -213,6 +213,8 @@ function computeFreshnessKey(cwd, plansDir, sessionId) {
 
 module.exports = {
   ARTIFACT_NAMES,
+  artifactPresence,
+  ownedArtifactPath,
   computeInputVersion,
   computeArtifactKey,
   computeFreshnessKey,

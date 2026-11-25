@@ -55,8 +55,10 @@ function repo(wsid) {
   if (wsid) fs.writeFileSync(path.join(d, "WORKTREE_NOTES.md"), `# notes\n\nSession-ID: ${wsid}\n`);
   return d;
 }
-const fp = (d) => ev.computeReviewScopeFingerprint(d).fingerprint;
+const fp = (d, sid) => ev.computeReviewScopeFingerprint(d, { sessionId: sid }).fingerprint;
+// seed(sid) — detail is complete, so its plan is written too (#3143 S6: else detail-unreadable).
 function seed(sid) {
+  fs.writeFileSync(path.join(PLANS, `${sid}-detail.md`), "# detail\n");
   const steps = {};
   for (const s of ["workflow_init", "clarify_intent", "research", "outline", "detail", "branching_complete", "write_tests", "write_code"]) steps[s] = { status: "complete" };
   steps.review_tests = { status: "in_progress" };
@@ -105,7 +107,7 @@ test("T9: rc 3 pinned, the only raw under a wsid this session does not own -> re
   const d = repo(wsid);
   const sid = sidOf("u");
   seed(sid);
-  const m = marker(sid, "3", fp(d));
+  const m = marker(sid, "3", fp(d, sid));
   fallbackRaw(wsid, m);
   const out = send(sid, d);
   assert.strictEqual(status(sid), "in_progress", `not recovered (${out})`);
@@ -133,7 +135,7 @@ test("S5-b: rc 3 with an owned newer raw is accepted as 'exit 3, fallback ended 
   const d = repo();
   const sid = sidOf("f");
   seed(sid);
-  fallbackRaw(sid, marker(sid, "3", fp(d)));
+  fallbackRaw(sid, marker(sid, "3", fp(d, sid)));
   const out = send(sid, d);
   assert.strictEqual(status(sid), "complete", out);
   assert.ok(out.includes("exit 3, fallback ended without a recorded round"), `the new wording: ${out}`);

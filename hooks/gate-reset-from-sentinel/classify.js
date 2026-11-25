@@ -21,15 +21,15 @@ function classify() {
   const text = String(commandTextOf(input.tool_name, input.tool_input) || "");
   if (!text.includes(TOKEN)) return { kind: "none" };
   if (input.tool_name !== "Bash") {
-    return { kind: "ask", reason: "RESET_FROM sentinel on a non-Bash command tool; asking instead of judging the reset allowance." };
+    return { kind: "ask", reason: "RESET_FROM sentinel on a non-Bash command tool; asking instead of judging the reentry limit." };
   }
   const list = commandListOf(input.tool_name, input.tool_input);
   const m = list.length === 1 ? RESET_FROM_RE_DQ.exec(String(list[0]).trim()) : null;
   if (!m) {
-    return { kind: "ask", reason: "RESET_FROM sentinel is not one canonical echo command; asking instead of judging the reset allowance." };
+    return { kind: "ask", reason: "RESET_FROM sentinel is not one canonical echo command; asking instead of judging the reentry limit." };
   }
   if (hasUnsafeSentinelBody(m[2])) {
-    return { kind: "ask", reason: "RESET_FROM sentinel reason holds a quote, backtick, $, backslash or line break; asking instead of judging the reset allowance." };
+    return { kind: "ask", reason: "RESET_FROM sentinel reason holds a quote, backtick, $, backslash or line break; asking instead of judging the reentry limit." };
   }
   return { kind: "judge", input, target: m[1], reason: m[2] };
 }

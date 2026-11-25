@@ -3,7 +3,8 @@
 # Tags: workflow, review-tests, scope-delta, cli, TL2, scope:issue-specific
 #
 # Tests for bin/select-review-scope.js:
-#   output format, full vs delta, exit codes, path validation, SOURCE exclusions.
+#   output format, full vs delta, exit codes, path validation. Since #3143 the scope is the
+#   staged tests + the detail-plan hash (manifest v2), and the output has no SOURCE lines.
 
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -54,7 +55,7 @@ m.writeState(sid, state);
 const files = JSON.parse(filesJson);
 m.appendEvents(sid, [{
   kind: "step_annotation", step: "review_tests",
-  key: "review_scope_manifest", value: { v: 1, files },
+  key: "review_scope_manifest", value: { v: 2, files, detail: "none" },
   provenance: "observed", origin: "review-tests-complete"
 }]);
 JSEOF
@@ -100,12 +101,13 @@ JSEOF
   local has_scope_full has_review_alpha has_source_code
   has_scope_full=$(printf '%s\n' "$out" | grep -c "^SCOPE=full" || true)
   has_review_alpha=$(printf '%s\n' "$out" | grep "^REVIEW" | grep -c "alpha.sh" || true)
-  has_source_code=$(printf '%s\n' "$out" | grep "^SOURCE" | grep -c "code.js" || true)
+  has_source_code=$(printf '%s\n' "$out" | grep -c "code.js" || true)
   git -C "$REPO" rm -f --cached tests/alpha.sh hooks/code.js 2>/dev/null || true
   rm -f "$REPO/tests/alpha.sh" "$REPO/hooks/code.js"
   [ "$has_scope_full" -ge 1 ] && pass "S2. full scope SCOPE=full" || fail "S2. full scope SCOPE=full" "$out"
   [ "$has_review_alpha" -ge 1 ] && pass "S2. REVIEW has alpha.sh" || fail "S2. REVIEW has alpha.sh" "$out"
-  [ "$has_source_code" -ge 1 ] && pass "S2. SOURCE has code.js" || fail "S2. SOURCE has code.js" "$out"
+  [ "$has_source_code" -eq 0 ] && pass "S2. the staged hooks/code.js is outside the scope (no line names it)" \
+    || fail "S2. the staged hooks/code.js is outside the scope (no line names it)" "$out"
 }
 
 # ============================================================
@@ -144,25 +146,22 @@ JSEOF
 T_S4() {
   if [ "$CLI_EXISTS" -eq 0 ]; then fail "S4.deleted-missing" "bin/select-review-scope.js not yet implemented"; return; fi
   local sid="s4-scope-$$"
-  # Manifest has tests/gone.sh, current has tests/here.sh (tests-only delta: the impl and two
-  # unchanged tests keep their recorded OIDs, so the review stays 1/3, under the #2327 threshold).
+  # Manifest has tests/gone.sh, current has tests/here.sh (tests-only delta: two unchanged tests
+  # keep their recorded OIDs, so the review stays 1/3, under the #2327 threshold).
   # tests/gone.sh does not exist on disk (deleted = normal for DELETED)
-  mkdir -p "$REPO/tests" "$REPO/hooks"
+  mkdir -p "$REPO/tests"
   echo "# here" > "$REPO/tests/here.sh"
   echo "# s4 keep1" > "$REPO/tests/s4k1.sh"
   echo "# s4 keep2" > "$REPO/tests/s4k2.sh"
-  # Also stage impl so SOURCE is non-empty
-  echo "impl" > "$REPO/hooks/impl.js"
-  git -C "$REPO" add tests/here.sh tests/s4k1.sh tests/s4k2.sh hooks/impl.js
-  local oi ok1 ok2
-  oi="$(git -C "$REPO" rev-parse :hooks/impl.js)"
+  git -C "$REPO" add tests/here.sh tests/s4k1.sh tests/s4k2.sh
+  local ok1 ok2
   ok1="$(git -C "$REPO" rev-parse :tests/s4k1.sh)"
   ok2="$(git -C "$REPO" rev-parse :tests/s4k2.sh)"
-  setup_state_with_manifest "$sid" "{\"tests/gone.sh\":\"old123\",\"hooks/impl.js\":\"$oi\",\"tests/s4k1.sh\":\"$ok1\",\"tests/s4k2.sh\":\"$ok2\"}"
+  setup_state_with_manifest "$sid" "{\"tests/gone.sh\":\"old123\",\"tests/s4k1.sh\":\"$ok1\",\"tests/s4k2.sh\":\"$ok2\"}"
   local rc=0 out
   out="$(run_cli --session "$sid" --worktree "$REPO_NP")" || rc=$?
-  git -C "$REPO" rm -f --cached tests/here.sh tests/s4k1.sh tests/s4k2.sh hooks/impl.js 2>/dev/null || true
-  rm -f "$REPO/tests/here.sh" "$REPO/tests/s4k1.sh" "$REPO/tests/s4k2.sh" "$REPO/hooks/impl.js"
+  git -C "$REPO" rm -f --cached tests/here.sh tests/s4k1.sh tests/s4k2.sh 2>/dev/null || true
+  rm -f "$REPO/tests/here.sh" "$REPO/tests/s4k1.sh" "$REPO/tests/s4k2.sh"
   [ "$rc" -eq 0 ] && pass "S4. DELETED missing → exit 0" || fail "S4. DELETED missing → exit 0" "got exit $rc"
   printf '%s\n' "$out" | tr -d '\r' | grep -qx "SCOPE=delta" && pass "S4. SCOPE=delta" || fail "S4. SCOPE=delta" "$out"
   local dl
@@ -238,11 +237,6 @@ T_S10() {
   printf '%s\n' "$out" | grep -qx "REASON=tests-only" && pass "S10. REASON=tests-only (test/ counts as tests)" || fail "S10. REASON=tests-only (test/ counts as tests)" "$out"
   printf '%s\n' "$out" | grep "^REVIEW${tab}" | grep -q "tests/mod.sh$" && pass "S10. REVIEW has content-changed mod.sh" || fail "S10. REVIEW has content-changed mod.sh" "$out"
   printf '%s\n' "$out" | grep "^REVIEW${tab}" | grep -q "test/fx.sh$" && pass "S10. REVIEW has test/fx.sh" || fail "S10. REVIEW has test/fx.sh" "$out"
-  if printf '%s\n' "$out" | grep "^SOURCE" | grep -q "fx.sh"; then
-    fail "S10. test/fx.sh not on SOURCE" "$out"
-  else
-    pass "S10. test/fx.sh not on SOURCE"
-  fi
 }
 
 # ============================================================
@@ -322,37 +316,7 @@ JSEOF
   printf '%s\n' "$out" | grep -q "^SCOPE=" && pass "S5. output has SCOPE= line" || fail "S5. output has SCOPE= line" "$out"
   printf '%s\n' "$out" | grep -q "^REASON=" && pass "S5. output has REASON= line" || fail "S5. output has REASON= line" "$out"
   printf '%s\n' "$out" | grep -qE "^(REVIEW|DELETED|INVENTORY)" && pass "S5. output has REVIEW/DELETED/INVENTORY" || fail "S5. output has review lines" "$out"
-  printf '%s\n' "$out" | grep -q "^SOURCE" && pass "S5. output has SOURCE line" || fail "S5. output has SOURCE line" "$out"
-}
-
-# ============================================================
-# S6: SOURCE excludes CHANGELOG.md and changelog/
-# ============================================================
-T_S6() {
-  if [ "$CLI_EXISTS" -eq 0 ]; then fail "S6.source-excludes-changelog" "bin/select-review-scope.js not yet implemented"; return; fi
-  local sid="s6-scope-$$"
-  run_with_timeout 10 node - "$STATE_IO" "$sid" << 'JSEOF' 2>/dev/null
-const [,, sp, sid] = process.argv;
-const m = require(sp);
-m.writeState(sid, m.createInitialState(sid, { cwd: "." }));
-JSEOF
-  mkdir -p "$REPO/changelog"
-  echo "impl" > "$REPO/hooks-s6.js"
-  echo "changes" > "$REPO/CHANGELOG.md"
-  echo "2026" > "$REPO/changelog/2026.md"
-  git -C "$REPO" add hooks-s6.js CHANGELOG.md "changelog/2026.md"
-  local out
-  out=$(run_cli --session "$sid" --worktree "$REPO_NP") || true
-  git -C "$REPO" rm -f --cached hooks-s6.js CHANGELOG.md "changelog/2026.md" 2>/dev/null || true
-  rm -f "$REPO/hooks-s6.js" "$REPO/CHANGELOG.md" "$REPO/changelog/2026.md"
-  local no_changelog=1
-  printf '%s\n' "$out" | grep "^SOURCE" | grep -q "CHANGELOG" && no_changelog=0 || true
-  printf '%s\n' "$out" | grep "^SOURCE" | grep -q "changelog" && no_changelog=0 || true
-  [ "$no_changelog" -eq 1 ] && pass "S6. SOURCE excludes CHANGELOG.md and changelog/" \
-    || fail "S6. SOURCE excludes CHANGELOG.md and changelog/" "$out"
-  printf '%s\n' "$out" | grep "^SOURCE" | grep -q "hooks-s6.js" \
-    && pass "S6. SOURCE includes hooks-s6.js" \
-    || fail "S6. SOURCE includes hooks-s6.js" "$out"
+  printf '%s\n' "$out" | grep -q "^SOURCE" && fail "S5. no SOURCE line (#3143)" "$out" || pass "S5. no SOURCE line (#3143)"
 }
 
 # ============================================================
@@ -408,7 +372,6 @@ T_S2
 T_S3
 T_S4
 T_S5
-T_S6
 T_S7
 T_S8
 T_S9

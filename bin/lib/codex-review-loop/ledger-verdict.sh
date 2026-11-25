@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bin/lib/codex-review-loop/ledger-verdict.sh — ledger resolution, CLI wrapper,
 # and finalize helper sourced by bin/run-codex-review-loop. Caller-scope globals:
-# PLANS_DIR SID LEDGER_FORMAT LEDGER ROUND CAP MAX_EXT EXT_USED TMP_OUT.
+# PLANS_DIR SID LEDGER_FORMAT LEDGER ROUND CAP TMP_OUT.
 _LEDGER_VERDICT_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 # Locate the CLI + library pair under this library's own checkout, then the wrapper's own
@@ -39,7 +39,7 @@ ledger_cli() {
 finalize_ledger() {
   local mode="$1" reason="$2" wouldbe="$3" out msg rc=0
   out="$(ledger_cli finalize --mode "$mode" --reason "$reason" --round "$ROUND" \
-      --cap "$CAP" --max-extensions "$MAX_EXT" --extensions-used "$EXT_USED" 2>&1)" || rc=$?
+      --cap "$CAP" 2>&1)" || rc=$?
   [[ $rc -eq 0 ]] && return 0
   msg="$(printf '%s\n' "$out" | grep -F '## Concern Ledger: FINALIZE-FAILED — ' | head -n 1)"
   [[ -n "$msg" ]] || msg="## Concern Ledger: FINALIZE-FAILED — the unresolved-concerns artifact could not be written"

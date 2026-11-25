@@ -6,7 +6,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 # input box until a future session replaces it — see session-id-resolution.md.
 : "${SESSION_ID:?SESSION_ID not set}"
 : "${PLANS_DIR:?PLANS_DIR not set}"
-: "${EXTENSIONS_USED:?EXTENSIONS_USED not set}"
 
 # #1361: terminal marker written after a non-success terminal exit. Line 1 = terminal
 # rc, line 2 = review-scope fingerprint at that moment (same computeReviewScopeFingerprint
@@ -59,12 +58,13 @@ record_codex_exit() {
 }
 
 # Print the current review-scope fingerprint on stdout. Returns 4 when the calculation
-# reports ok: false (git error — HALT), 1 on any other failure (node/require) or an
-# empty scope, so the guard below stays fail-closed.
+# reports ok: false for a git error (HALT), 5 when the detail plan / session id is
+# unreadable (not a git error; the guard stays armed), 1 on any other failure
+# (node/require) or an empty scope, so the guard below stays fail-closed.
 compute_review_scope_fingerprint() {
   local repo_root="$1" fp rc=0
-  fp="$(node -e 'const {computeReviewScopeFingerprint}=require(process.argv[2]+"/hooks/workflow-gate/review-tests-evidence.js"); const r=computeReviewScopeFingerprint(process.argv[1]); if(!r.ok){process.stderr.write("review-scope fingerprint unavailable: "+r.error+"\n"); process.exit(4);} process.stdout.write(r.fingerprint||"")' "$repo_root" "$SCRIPT_CHECKOUT_ROOT" 2>/dev/null)" || rc=$?
-  if (( rc == 4 )); then return 4; fi
+  fp="$(node -e 'const {computeReviewScopeFingerprint}=require(process.argv[2]+"/hooks/workflow-gate/review-tests-evidence.js"); const r=computeReviewScopeFingerprint(process.argv[1],{sessionId:process.argv[3]}); if(!r.ok){process.stderr.write("review-scope fingerprint unavailable: "+r.error+"\n"); process.exit(r.error==="detail-unreadable"?5:4);} process.stdout.write(r.fingerprint||"")' "$repo_root" "$SCRIPT_CHECKOUT_ROOT" "$CC_SID" 2>/dev/null)" || rc=$?
+  if (( rc == 4 || rc == 5 )); then return "$rc"; fi
   (( rc == 0 )) || return 1
   [[ -n "$fp" ]] || return 1
   printf '%s' "$fp"
@@ -145,8 +145,8 @@ arm_terminal_guard() {
       rwc_arm_terminal "$rc" "$fp"
       ;;
     0) rt_clear_rc3_marker ;;
-    # #2664: exit 1/5 leave recovery evidence instead (not a guard).
-    1|5)
+    # #2664: exit 1 leaves recovery evidence instead (not a guard).
+    1)
       fp="$(compute_review_scope_fingerprint "$REPO_ROOT_VAL")" || fp=""
       rwc_arm_continuing "$rc" "$fp"
       rt_clear_rc3_marker
@@ -164,7 +164,7 @@ args=(
   --session-id "$SESSION_ID"
   --plans-dir "$PLANS_DIR"
   --draft-file "$PLANS_DIR/$SESSION_ID-test-review.md"
-  --cap 2 --max-extensions 1 --extensions-used "$EXTENSIONS_USED"
+  --cap 2
   --accepted-tradeoffs "$ACCEPTED_TRADEOFFS_FILE"
   --repo-root "$REPO_ROOT_VAL"
 )

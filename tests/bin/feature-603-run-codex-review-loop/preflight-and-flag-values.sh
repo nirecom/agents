@@ -28,7 +28,7 @@ OUT
   else
     STDERR_OUT=$(AGENTS_MAIN_ROOT="$DECOY_MAIN_ROOT" run_with_timeout "$WRAPPER" \
       --format detail-plan --session-id sid16 --plans-dir "$PLANS" \
-      --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+      --draft-file "$PLANS/draft.md" --cap 2 \
       --accepted-tradeoffs "$PLANS/outline.md" --round 1 2>&1 > /dev/null)
     rc=$?
     if [[ $rc -eq 0 ]]; then
@@ -48,7 +48,7 @@ OUT
   PLANS=$(setup_plans_dir "$TMP")
   rm -f "$MOCK/bin/review-plan-codex"
   invoke_wrapper "$MOCK" --format detail-plan --session-id sid17 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 > /dev/null 2>&1
   rc=$?
   [[ $rc -eq 4 ]] && pass "17: review-plan-codex missing → exit 4" || fail "17: review-plan-codex missing → expected exit 4, got $rc"
@@ -63,7 +63,7 @@ OUT
   PLANS=$(setup_plans_dir "$TMP")
   rm -f "$MOCK/rules/core-principles.md"
   STDERR_OUT=$(invoke_wrapper "$MOCK" --format detail-plan --session-id sid18 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 2>&1 > /dev/null)
   rc=$?
   if [[ $rc -eq 4 ]] && echo "$STDERR_OUT" | grep -q 'required context missing\|core-principles'; then
@@ -74,14 +74,14 @@ OUT
 }
 
 # ---------------------------------------------------------------------------
-# 19. Missing value for --cap (--cap --max-extensions 2) → exit 4
+# 19. Missing value for --cap (--cap --accepted-tradeoffs ...) → exit 4
 # ---------------------------------------------------------------------------
 {
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' RETURN
   MOCK=$(setup_mock_env "$TMP")
   PLANS=$(setup_plans_dir "$TMP")
   STDERR_OUT=$(invoke_wrapper "$MOCK" --format detail-plan --session-id sid19 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap \
     --accepted-tradeoffs "$PLANS/outline.md" 2>&1 > /dev/null)
   rc=$?
   if [[ $rc -eq 4 ]] && echo "$STDERR_OUT" | grep -q '\-\-cap'; then
@@ -99,7 +99,7 @@ OUT
   MOCK=$(setup_mock_env "$TMP")
   PLANS=$(setup_plans_dir "$TMP")
   STDERR_OUT=$(invoke_wrapper "$MOCK" --format detail-plan --session-id sid20 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs 2>&1 > /dev/null)
   rc=$?
   if [[ $rc -eq 4 ]] && echo "$STDERR_OUT" | grep -q '\-\-accepted-tradeoffs\|requires a value'; then

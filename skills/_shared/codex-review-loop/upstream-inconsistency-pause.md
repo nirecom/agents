@@ -6,7 +6,7 @@ CLI: `bin/review-loop-upstream` (`list` / `decide` / `pick-upstream` / `return` 
 
 ## When to pause
 
-- On every non-APPROVED round (exit 1 / exit 5, or a non-APPROVED fallback report), run `review-loop-upstream list --session <sid> --format <fmt> --round <N> --from-report <report>` before re-delegating to the planner and before appending to `CONCERNS_LOG`.
+- On every non-APPROVED round (exit 1, or a non-APPROVED fallback report), run `review-loop-upstream list --session <sid> --format <fmt> --round <N> --from-report <report>` before re-delegating to the planner and before appending to `CONCERNS_LOG`.
 - For `test-review`, add `--context-file "$AGENTS_MAIN_ROOT/skills/_shared/test-design.md"` (the test design the review read); without it a `source=test-design` B is downgraded to A. The plan formats need no flag: `list` resolves intent / outline / detail from the session.
 - On the codex path, run it after that round's `reduce`.
 - Before asking, look up course corrections:
@@ -66,7 +66,6 @@ B concerns are already recorded by `decide` (How to ask). Then:
 3. Then run `review-loop-upstream return --session <sid> --to <step> --from-format <fmt>` once; it clears the loop work data (ledger, round count, built marker) of that step and every later format, and bumps the cycle. Plan files, test files and test design stay untouched.
    - `return` exits 3 and changes nothing while `<step>` is not pending (the reset was refused or failed); fix the reset, then re-run `return`.
 
-- The new cycle starts with `EXTENSIONS_USED=0`.
 - When the skill of that step re-runs, pass it:
    - the quote and defect of every B concern;
    - the paths of that step's existing artifacts (the plan, or the test files and the test design), which the planner revises as a diff against the re-approved upstream;

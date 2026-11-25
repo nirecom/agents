@@ -64,7 +64,7 @@ fa_run() {
         bash "$ROOT/bin/run-codex-review-loop" --format detail-plan --session-id "$3" \
             --plans-dir "$2" --draft-file "$2/draft.md" \
             --accepted-tradeoffs "$2/tradeoffs.md" \
-            --cap 2 --max-extensions 1 --extensions-used 0 --round 1 2>"$errf"
+            --cap 2 --round 1 2>"$errf"
     )" || FA_RC=$?
     FA_ERR="$(cat "$errf" 2>/dev/null)"
 }

@@ -24,7 +24,7 @@ function settleMergeToMain(sessionId, opts) {
   const extraFields = o.extraFields && typeof o.extraFields === "object" ? o.extraFields : {};
   const { appendEvents, RESERVED_ANNOTATION_KEYS } = require("./state-io/events");
   let written = 0;
-  appendEvents(sessionId, (_events, projected) => {
+  appendEvents(sessionId, require("./reentry/record").withReentry((_events, projected) => {
     const steps = (projected && projected.steps) || {};
     const out = [];
     const mergePending = !steps.merge_to_main || steps.merge_to_main.status !== "complete";
@@ -45,7 +45,7 @@ function settleMergeToMain(sessionId, opts) {
     }
     written = out.length;
     return out;
-  }, o.lockOpts || {});
+  }, { cause: "reset", prefix: "delivery" }), o.lockOpts || {});
   return { written };
 }
 

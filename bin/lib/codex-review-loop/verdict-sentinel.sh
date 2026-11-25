@@ -2,7 +2,7 @@
 # bin/lib/codex-review-loop/verdict-sentinel.sh — the one exit -> verdict-name table of
 # bin/run-codex-review-loop and the single place that ends a run with a verdict (#2937 D7).
 # Sourced by the loop. Caller-scope globals: TMP_OUT FINAL_RC VS_DIAG DOWNGRADED_MEDIUM
-# CONTROL_DIR FORMAT LEDGER. Depends on rr_record_round / rr_older_input (review-record.sh).
+# CONTROL_DIR FORMAT LEDGER. Depends on rr_record_round (review-record.sh).
 
 VS_DIAG="${VS_DIAG:-}"
 DOWNGRADED_MEDIUM="${DOWNGRADED_MEDIUM:-0}"
@@ -13,7 +13,6 @@ vs_name() {
     0) printf 'APPROVED' ;;
     1) printf 'NEEDS_REVISION' ;;
     2) printf 'ESCALATE' ;;
-    5) printf 'AUTO_EXTEND' ;;
     6) printf 'HIGH_UNRESOLVED' ;;
     7) printf 'FINALIZE_FAILED' ;;
     *) return 1 ;;
@@ -33,19 +32,7 @@ vs_publish_terminal_ledger() {
   fi
 }
 
-# vs_older_input_block — D8: display-only list of open concerns raised against an earlier input.
-vs_older_input_block() {
-  local out id r
-  out="$(rr_older_input)"
-  [[ -n "$out" ]] || return 0
-  printf '\n### Older-input concerns (raised against an earlier input)\n'
-  while read -r id r; do
-    [[ -n "$id" ]] && printf -- '- %s (round %s)\n' "$id" "$r"
-  done <<< "$out"
-  return 0
-}
-
-# vs_emit <rc> — record the round, then body, diagnostic, older-input block, downgrade note
+# vs_emit <rc> — record the round, then body, diagnostic, downgrade note
 # and the sentinel as the last stdout line; exits the process with <rc>.
 vs_emit() {
   local rc="$1" name
@@ -65,7 +52,6 @@ vs_emit() {
   (( rc == 6 )) && vs_publish_terminal_ledger
   [[ -n "${TMP_OUT:-}" && -f "$TMP_OUT" ]] && cat "$TMP_OUT"
   [[ -n "$VS_DIAG" ]] && printf '%s\n' "$VS_DIAG"
-  vs_older_input_block
   if [[ "$DOWNGRADED_MEDIUM" =~ ^[0-9]+$ ]] && (( DOWNGRADED_MEDIUM > 0 )); then
     printf 'REVIEW_LOOP_NOTE: downgraded-medium=%s (open MEDIUM at the round cap; information only, not a WARNINGS gap)\n' "$DOWNGRADED_MEDIUM"
   fi

@@ -64,7 +64,6 @@ wf_run() {
     export AGENTS_MAIN_ROOT="$WF_ROOT"
     export SESSION_ID="$sid"
     export PLANS_DIR="$pd"
-    export EXTENSIONS_USED=0
     export REVIEW_TESTS_FULL_SCAN=1
     with_timeout bash "$WF_ROOT/skills/$stage/scripts/run-codex-review-loop.sh" > "$outf" 2>"$errf"
   ) || WF_RC=$?

@@ -39,9 +39,11 @@ function ok(name, cond, detail) {
 }
 
 // --- event builders (shape = real state-io writes) ---
+// Manifest v2 (#3143): staged tests + the detail-plan hash.
+function rec(files, detail) { return { v:2, files, detail: detail || "none" }; }
 function mev(files) {
   return { kind:"step_annotation", step:"review_tests", key:"review_scope_manifest",
-    value:{ v:1, files }, provenance:"observed", origin:"review-tests-complete", at:"2025-01-01T00:00:00.000Z" };
+    value:rec(files), provenance:"observed", origin:"review-tests-complete", at:"2025-01-01T00:00:00.000Z" };
 }
 function tomb() {
   return { kind:"step_annotation", step:"review_tests", key:"review_scope_manifest",
@@ -68,7 +70,7 @@ function wcdPending() { // write-code-scope-drift (keeps manifest)
 ok("L1.lrm-empty", LRM([]) === null);
 
 // L2: single manifest → returns it
-{ const r = LRM([mev({"tests/a.sh":"aaa"})]); ok("L2.lrm-basic", r !== null && r.v === 1 && r.files["tests/a.sh"] === "aaa"); }
+{ const r = LRM([mev({"tests/a.sh":"aaa"})]); ok("L2.lrm-basic", r !== null && r.v === 2 &&r.files["tests/a.sh"] === "aaa"); }
 
 // L3: tombstone discards prior manifest
 ok("L3.lrm-tombstone", LRM([mev({"tests/a.sh":"aaa"}), tomb()]) === null);
@@ -110,43 +112,37 @@ ok("L5.lrm-widr-no-after", LRM([mev({"tests/a.sh":"aaa"}), widrClear()]) === nul
 { const r = DRS(null, { ok:true, files:{"tests/a.sh":"x"} });
   ok("D1.drs-no-record-null", r.scope === "full" && r.reason === "no-record"); }
 
-// D2: recorded v≠1 → full, no-record
-{ const r = DRS({ v:2, files:{} }, { ok:true, files:{"tests/a.sh":"x"} });
-  ok("D2.drs-no-record-v2", r.scope === "full" && r.reason === "no-record"); }
+// D2: a pre-#3143 v1 record (no detail hash) → full, no-record
+{ const r = DRS({ v:1, files:{"tests/a.sh":"x"} }, { ok:true, files:{"tests/a.sh":"x"}, detail:"none" });
+  ok("D2.drs-no-record-v1", r.scope === "full" && r.reason === "no-record"); }
 
 // D3: malformed recorded → full, no-record
 { const r = DRS("broken", { ok:true, files:{"tests/a.sh":"x"} });
   ok("D3.drs-no-record-broken", r.scope === "full" && r.reason === "no-record"); }
 
 // D4: recorded with missing files → full, no-record
-{ const r = DRS({ v:1 }, { ok:true, files:{"tests/a.sh":"x"} });
+{ const r = DRS({ v:2, detail:"none" }, { ok:true, files:{"tests/a.sh":"x"} });
   ok("D4.drs-no-record-missing-files", r.scope === "full" && r.reason === "no-record"); }
 
 // D5: D is empty (recorded=current) → full, explicit-rereview
 { const files = {"tests/a.sh":"aaa","hooks/impl.js":"bbb"};
-  const r = DRS({ v:1, files }, { ok:true, files });
+  const r = DRS(rec(files), { ok:true, files, detail:"none" });
   ok("D5.drs-explicit-rereview", r.scope === "full" && r.reason === "explicit-rereview"); }
 
-// D6: D has impl file covered by tests/a.sh → delta, impl-changed (covering test only)
-{ const r = DRS(
-    { v:1, files:{"tests/a.sh":"aaa","tests/b.sh":"bbb","tests/c.sh":"ccc","hooks/impl.js":"old"} },
-    { ok:true, files:{"tests/a.sh":"aaa","tests/b.sh":"bbb","tests/c.sh":"ccc","hooks/impl.js":"new"} },
-    { "tests/a.sh":["hooks/impl.js"], "tests/b.sh":[], "tests/c.sh":[] });
-  ok("D6.drs-impl-changed", r.scope === "delta" && r.reason === "impl-changed", JSON.stringify(r));
-  ok("D6.drs-impl-changed-review", JSON.stringify(r.review) === JSON.stringify(["tests/a.sh"]), JSON.stringify(r.review));
-  ok("D6.drs-impl-changed-inventory", JSON.stringify(r.inventory) === JSON.stringify(["tests/b.sh","tests/c.sh"]), JSON.stringify(r.inventory));
-  ok("D6.drs-impl-changed-deleted-empty", (r.deleted||[]).length === 0);
-  ok("D6.drs-impl-changed-source", (r.sources||[]).includes("hooks/impl.js")); }
+// D6: the detail-plan hash moved → full, detail-changed, even with identical tests
+{ const files = {"tests/a.sh":"aaa","tests/b.sh":"bbb"};
+  const r = DRS(rec(files, "h1"), { ok:true, files, detail:"h2" });
+  ok("D6.drs-detail-changed", r.scope === "full" && r.reason === "detail-changed", JSON.stringify(r)); }
 
 // D7: D is tests-only → delta, tests-only (2 unchanged tests keep review at 1/3)
 { const r = DRS(
-    { v:1, files:{"tests/a.sh":"old","tests/k1.sh":"k1","tests/k2.sh":"k2","hooks/impl.js":"same"} },
+    { v:2, detail:"none", files:{"tests/a.sh":"old","tests/k1.sh":"k1","tests/k2.sh":"k2","hooks/impl.js":"same"} },
     { ok:true, files:{"tests/b.sh":"new","tests/k1.sh":"k1","tests/k2.sh":"k2","hooks/impl.js":"same"} });
   ok("D7.drs-tests-only-delta", r.scope === "delta" && r.reason === "tests-only"); }
 
 // D8: delta scope — added test in review, deleted test in deleted, unchanged in inventory
 { const r = DRS(
-    { v:1, files:{"tests/old.sh":"x","tests/keep.sh":"y","hooks/impl.js":"z"} },
+    rec({"tests/old.sh":"x","tests/keep.sh":"y"}),
     { ok:true, files:{"tests/new.sh":"n","tests/keep.sh":"y","hooks/impl.js":"z"} });
   ok("D8.drs-delta-scope", r.scope === "delta" && r.reason === "tests-only");
   ok("D8.drs-delta-review-has-new", (r.review||[]).some(p => String(p).replace(/\\/g,"/").includes("new.sh")));
@@ -155,7 +151,7 @@ ok("L5.lrm-widr-no-after", LRM([mev({"tests/a.sh":"aaa"}), widrClear()]) === nul
 
 // D9: delete-only D → REVIEW empty, DELETED non-empty
 { const r = DRS(
-    { v:1, files:{"tests/old.sh":"x","tests/keep.sh":"y"} },
+    rec({"tests/old.sh":"x","tests/keep.sh":"y"}),
     { ok:true, files:{"tests/keep.sh":"y"} });
   ok("D9.drs-delete-only-scope", r.scope === "delta");
   ok("D9.drs-delete-only-review-empty", (r.review||[]).length === 0);
@@ -167,29 +163,15 @@ ok("L5.lrm-widr-no-after", LRM([mev({"tests/a.sh":"aaa"}), widrClear()]) === nul
   ok("D10.drs-full-deleted-empty", (r.deleted||[]).length === 0);
   ok("D10.drs-full-inventory-empty", (r.inventory||[]).length === 0); }
 
-// D11: SOURCE excludes CHANGELOG.md, changelog/, docs/, root README.md
-{ const r = DRS(null, { ok:true, files:{
-    "hooks/impl.js":"a", "CHANGELOG.md":"b", "changelog/2026.md":"c",
-    "docs/guide.md":"d", "README.md":"e"
-  }});
-  const srcs = (r.sources||[]).map(p => String(p).replace(/\\/g,"/"));
-  ok("D11.source-has-impl",     srcs.some(p => p.endsWith("hooks/impl.js")));
-  ok("D11.source-no-changelog", !srcs.some(p => p.includes("CHANGELOG.md")));
-  ok("D11.source-no-clog-dir",  !srcs.some(p => p.includes("changelog/2026")));
-  ok("D11.source-no-docs",      !srcs.some(p => p.includes("docs/guide")));
-  ok("D11.source-no-readme",    !srcs.some(p => p === "README.md" || p.endsWith("/README.md"))); }
-
-// D12: SOURCE excludes excluded paths in delta scope too (2 unchanged tests keep review at 1/3)
-{ const r = DRS(
-    { v:1, files:{"tests/a.sh":"old","tests/k1.sh":"k1","tests/k2.sh":"k2","hooks/impl.js":"same","CHANGELOG.md":"x"} },
-    { ok:true, files:{"tests/b.sh":"new","tests/k1.sh":"k1","tests/k2.sh":"k2","hooks/impl.js":"same","CHANGELOG.md":"x"} });
-  ok("D12.delta-source-no-changelog",
-     r.scope === "delta" && !(r.sources||[]).some(p => String(p).includes("CHANGELOG"))); }
+// D11: no SOURCE delta since #3143 — the result carries no sources, and a changed non-test file
+// with no test change is an empty change set (explicit-rereview), never a delta
+{ const r = DRS(rec({"tests/a.sh":"a","hooks/impl.js":"old"}), { ok:true, files:{"tests/a.sh":"a","hooks/impl.js":"new"}, detail:"none" });
+  ok("D11.impl-only-is-explicit-rereview", r.scope === "full" && r.reason === "explicit-rereview" && !("sources" in r), JSON.stringify(r)); }
 JSEOF
 
 # Every ok() call above emits exactly one PASS/FAIL line; a runner that crashes part-way (non-zero
 # exit) or stops early (fewer lines) must fail the suite, not pass on the lines it did print.
-EXPECTED_RESULTS=35
+EXPECTED_RESULTS=26
 runner_rc=0
 out=$(run_with_timeout 30 node "$TMPDIR_BASE/runner.js" "$DELTA_JS" 2>&1) || runner_rc=$?
 

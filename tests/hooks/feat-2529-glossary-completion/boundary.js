@@ -73,10 +73,11 @@ function matrix() {
 }
 
 // Review-scope fingerprint the REVIEW_TESTS_COMPLETE handler re-derives from the index.
-function reviewScopeFp(repo) {
+// #3143: the manifest is session-scoped (it carries the detail hash), so the oracle passes both.
+function reviewScopeFp(repo, sessionId) {
   const ev = require(path.join(F.ROOT, "hooks/workflow-gate/review-tests-evidence.js"));
-  const m = ev.computeReviewScopeManifest(repo);
-  return m.ok ? ev.fingerprintOfManifest(m.files) : "unavailable";
+  const m = ev.computeReviewScopeManifest(repo, { sessionId });
+  return m.ok ? ev.fingerprintOfManifest(m.files, m.detail) : "unavailable";
 }
 
 const ROUTES = {
@@ -86,7 +87,7 @@ const ROUTES = {
   detail: [["MARK_STEP", (sid, repo) => F.mark(sid, 'echo "<<WORKFLOW_MARK_STEP_detail_complete>>"', repo)],
     ["next-step --advance", (sid, repo) => F.advance(sid, "detail", repo)]],
   review_tests: [["REVIEW_TESTS_COMPLETE", (sid, repo) =>
-    F.mark(sid, `echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=${reviewScopeFp(repo)}>>"`, repo)]],
+    F.mark(sid, `echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=${reviewScopeFp(repo, sid)}>>"`, repo)]],
   review_security: [["MARK_STEP", (sid, repo) => F.mark(sid, 'echo "<<WORKFLOW_MARK_STEP_review_security_complete>>"', repo)],
     ["next-step --advance", (sid, repo) => F.advance(sid, "review_security", repo)]],
   review_docs: [["MARK_STEP", (sid, repo) => F.mark(sid, 'echo "<<WORKFLOW_MARK_STEP_review_docs_complete>>"', repo)],

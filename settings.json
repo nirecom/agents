@@ -236,6 +236,7 @@
       "Bash(echo \"<<WORKFLOW_ABORT_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: *>>\")",
       "Bash(echo \"<<WORKFLOW_THIS_PR_FINDING_ACCEPTED: *>>\")",
+      "Bash(echo \"<<WORKFLOW_REENTRY_APPROVED_*: *>>\")",
       "Bash(uv run bin/doc-rotate.py *)",
       "Bash(node *bin/plan-sync-scan-skip*)",
       "Bash(node *\\bin\\plan-sync-scan-skip*)",

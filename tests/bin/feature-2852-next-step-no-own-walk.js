@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/workflow/lib/next-step/verdict.js, bin/workflow/lib/next-step/advance-shared.js, bin/workflow/lib/next-step/list.js
-// Tags: TL1, next-step, current-step, reset-allowance, scope:issue-specific, test-lang-exception:text-only, pwsh-not-required
+// Tags: TL1, next-step, current-step, reset-from, scope:issue-specific, test-lang-exception:text-only, pwsh-not-required
 // #2852: next-step keeps no walk of its own for "the first unsettled step"; every such walk goes
 // through firstUnsettledStep of hooks/workflow-state/reconciled-current-step.js. Text-only: the
 // shape "a loop over VALID_STEPS whose body tests !isSettledStatus(" must not appear in any

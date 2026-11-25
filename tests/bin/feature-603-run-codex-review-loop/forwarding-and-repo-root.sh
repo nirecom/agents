@@ -28,7 +28,7 @@ ARGV_EOF
 
   invoke_wrapper "$MOCK" \
     --format detail-plan --session-id sid21 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 1 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" \
     --context "$SURVEY_CODE" \
     --round 1 \
@@ -49,8 +49,6 @@ ARGV_EOF
     }
     check_argv "--cap"
     check_argv "2"
-    check_argv "--max-extensions"
-    check_argv "--extensions-used"
     check_argv "1"
     check_argv "--accepted-tradeoffs"
     check_argv "$PLANS/outline.md"
@@ -79,7 +77,7 @@ APPROVED
 OUT
 )"
   COMBINED_OUT=$(invoke_wrapper "$MOCK" --format detail-plan --session-id sid22 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 0 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 \
     --repo-root "$TMP/does-not-exist" 2>&1)
   rc=$?

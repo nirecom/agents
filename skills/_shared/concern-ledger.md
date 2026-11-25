@@ -51,7 +51,7 @@ Two auxiliary line kinds carry what is not a concern: `#unparsed|<raw line>` (re
 A round 1 that meets a live ledger opens a new cycle rather than colliding with its IDs.
 
 The header's `cycle=<K>` is not the return cycle `<CTL>/<format>-review-cycle.txt` that `bin/review-loop-upstream` counts for B returns; neither reads nor writes the other.
-The review record's `loop_cycle` is a third count, of review-loop runs; it is neither the header's `cycle=<K>` nor the return cycle.
+The review record's `reentry` is a third count, of the step's reentries (`step_reentry` events); it is neither the header's `cycle=<K>` nor the return cycle.
 
 ## Lifecycle
 

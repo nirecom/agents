@@ -33,7 +33,7 @@ function reopenReviewTestsAfterWriteCode(sessionId, repoDir, gate) {
       require("../workflow-gate/review-tests-evidence");
     const dir = resolveReopenRepoDir(sessionId, repoDir);
     // Computed outside the state lock: git I/O never runs under it.
-    const current = dir ? computeReviewScopeFingerprint(dir) : { ok: false, error: "worktree unresolvable" };
+    const current = dir ? computeReviewScopeFingerprint(dir, { sessionId }) : { ok: false, error: "worktree unresolvable" };
     const decide = (stepState) => {
       const f = evaluateReviewScopeFreshness(stepState, current);
       return f.fresh ? { reopen: false } : { reopen: true, reason: REASON_BY_FRESHNESS[f.reason] };

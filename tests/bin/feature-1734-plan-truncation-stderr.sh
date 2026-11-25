@@ -157,7 +157,7 @@ B_EXIT=0
 PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
   bash "$TIMEOUT_SH" 120 bash "$B_CFG/bin/run-codex-review-loop" \
     --format detail-plan --session-id "$B_SID" --plans-dir "$B_PLANS" \
-    --draft-file "$BIG_PLAN" --cap 2 --max-extensions 2 \
+    --draft-file "$BIG_PLAN" --cap 2 \
     --accepted-tradeoffs "$B_TRADEOFFS" --round 1 \
     > "$B_OUT" 2>&1 || B_EXIT=$?
 

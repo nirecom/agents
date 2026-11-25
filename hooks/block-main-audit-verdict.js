@@ -93,7 +93,7 @@ function mainVerdict(command, callerSid) {
   return j.ok ? null : `${BLOCK_MESSAGE} (assigned-PM exception refused: ${codeOf(j.reason)})`;
 }
 
-const READ_ONLY_SUBCOMMANDS = ["summary", "has-run", "older-input", "interval", "derive-ext"];
+const READ_ONLY_SUBCOMMANDS = ["summary", "has-run", "next-round"];
 const RR_SWITCHES = new Set(["no-park", "request", "high"]);
 
 // pmReview(command, callerSid) -> null (approve) | reason: a pm-review command of bin/review-rounds.

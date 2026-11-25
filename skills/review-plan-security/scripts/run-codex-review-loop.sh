@@ -3,11 +3,10 @@ set -euo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 : "${SESSION_ID:?SESSION_ID not set}"
 : "${PLANS_DIR:?PLANS_DIR not set}"
-: "${EXTENSIONS_USED:?EXTENSIONS_USED not set}"
 
 # #2276 CPR-ORTH with review-code-security/review-tests: after a terminal exit
 # (2/6) the round counter is deleted; a bare re-run would restart at round 1 and
-# hand the same unchanged plan a fresh 2+1 budget, bypassing the shared cap.
+# hand the same unchanged plan a fresh 2-round budget, bypassing the shared cap.
 # The terminal and the exit-6 accept marker live in <sid>.control/ (#2434).
 # shellcheck source=bin/lib/codex-review-loop/review-wrapper-control.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/bin/lib/codex-review-loop/review-wrapper-control.sh" || exit 4
@@ -65,7 +64,7 @@ args=(
   --session-id "$SESSION_ID"
   --plans-dir "$PLANS_DIR"
   --draft-file "$DRAFT_FILE"
-  --cap 2 --max-extensions 1 --extensions-used "$EXTENSIONS_USED"
+  --cap 2
   --accepted-tradeoffs "$ACCEPTED_TRADEOFFS_FILE"
   --class-members "$INTENT_FILE"
 )

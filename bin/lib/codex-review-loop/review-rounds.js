@@ -1,6 +1,9 @@
 "use strict";
-// bin/lib/codex-review-loop/review-rounds.js — classification and reading of the step-wide review
-// record (#2938 D2 / D5 / D8). Pure functions over rows; file I/O lives in review-rounds-store.js.
+// bin/lib/codex-review-loop/review-rounds.js — reading of the step-wide review record (#2938, #3143
+// schema v2: one row per (reentry, round)). Pure functions over rows; file I/O lives in review-rounds-store.js.
+
+const path = require("path");
+const { REENTRY_CAUSES } = require(path.join(__dirname, "..", "..", "..", "hooks", "workflow-state", "reentry", "constants"));
 
 // NON_APPROVED_VERDICT per format — mirrors the Parameters tables of skills/_shared/codex-review-loop.md.
 const NON_APPROVED_VERDICT = {
@@ -12,145 +15,68 @@ const NON_APPROVED_VERDICT = {
 };
 // The pm-review round cap (#3144 S3-4) — mirrors the pm-review column of the same Parameters table.
 const PM_REVIEW_CAP = 2;
-const PM_REVIEW_MAX_EXTENSIONS = 1;
 
 const isNonApproved = (verdict, format) => verdict === "NEEDS_REVISION" || verdict === NON_APPROVED_VERDICT[format];
 
-const isWrapperRow = (r) => r.exit !== null && r.exit !== undefined;
+const isObj = (r) => r !== null && typeof r === "object";
+// A pre-#3143 (v1) row: one round of reentry 0, keyed by its own loop_cycle / row_no.
+const isLegacy = (r) => isObj(r) && !("reentry" in r) && Number.isInteger(r.loop_cycle) && Number.isInteger(r.row_no);
 
-// classify(prev, input, iv) -> the derived fields of a new row. prev is the last row of the
-// format (or null); iv is readInterval(input.state_sid, prev.event_seq, untilSeq, ...).
-// A cc-fallback row is a prestaged round of the loop (#2478): it carries its exit like any other.
-function classify(prev, input, iv) {
-  const cr = input.counter_round;
-  let loopCycle = 1;
-  let rowNo = 1;
-  if (prev) {
-    if (cr >= 2) {
-      loopCycle = prev.loop_cycle;
-      rowNo = prev.row_no + 1;
-    } else {
-      loopCycle = prev.loop_cycle + 1;
-    }
-  }
-  const fp = input.fingerprint || null;
-  const prevFp = prev ? prev.fingerprint || null : null;
-  let kind = "explore";
-  if (prev && (rowNo > 1 || (fp !== null && fp === prevFp))) kind = "confirm";
-  const fingerprintChanged = prev && fp !== null && prevFp !== null ? fp !== prevFp : null;
-
-  const sameState = prev && prev.state_sid === input.state_sid;
-  let route;
-  let basis = "same-state";
-  let kinds = sameState ? iv.kinds.slice() : null;
-  if (iv.state === "absent") {
-    [route, basis, kinds] = ["outside-workflow", null, null];
-  } else if (iv.state !== "present") {
-    [route, basis, kinds] = ["unknown", "state-unreadable", null];
-  } else if (!prev) {
-    route = "initial";
-  } else if (rowNo > 1) {
-    route = "in-cycle";
-    if (!sameState) basis = "cross-generation";
-  } else if (!sameState) {
-    route = "unknown";
-    basis = "cross-generation";
-  } else if (iv.has_reset) {
-    route = "reset";
-  } else if (iv.has_write_code) {
-    route = "write-code";
-  } else if (iv.has_audit_block) {
-    route = "audit-block";
-  } else {
-    route = "unknown";
-  }
-  return {
-    loop_cycle: loopCycle, row_no: rowNo, kind, route, interval_basis: basis, interval_kinds: kinds,
-    fingerprint: fp, fingerprint_changed: fingerprintChanged,
-  };
+function wellFormed(r) {
+  if (isLegacy(r)) return true;
+  if (!isObj(r) || !Number.isInteger(r.reentry) || r.reentry < 0 || !Number.isInteger(r.round) || r.round < 1) return false;
+  return r.reentry === 0 ? r.reentry_cause === "" : REENTRY_CAUSES.includes(r.reentry_cause);
 }
 
-const keyOf = (r) => `${r.loop_cycle}/${r.row_no}`;
-const wellFormed = (r) => r && typeof r === "object" && Number.isInteger(r.loop_cycle) && Number.isInteger(r.row_no);
+const reentryOf = (r) => (isLegacy(r) ? 0 : r.reentry);
+const keyOf = (r) => (isLegacy(r) ? `legacy:${r.loop_cycle}/${r.row_no}` : `${r.reentry}/${r.round}`);
+const inWindow = (r, openAt) => !openAt || (typeof r.at === "string" && r.at >= openAt);
 
-// summarizeRows(parsed, unreadable) — counts by (loop_cycle, row_no); repeats are duplicate_rows.
-function summarizeRows(parsed, unreadable) {
+// dedup(rows, openAt) -> {uniq, duplicates, bad}: the well-formed rows at or after openAt, first per key.
+function dedup(rows, openAt) {
   const seen = new Set();
   const uniq = [];
   let duplicates = 0;
-  let bad = unreadable || 0;
-  for (const r of parsed) {
+  let bad = 0;
+  for (const r of rows) {
     if (!wellFormed(r)) { bad += 1; continue; }
+    if (!inWindow(r, openAt)) continue;
     if (seen.has(keyOf(r))) { duplicates += 1; continue; }
     seen.add(keyOf(r));
     uniq.push(r);
   }
-  const last = uniq.length ? uniq[uniq.length - 1] : null;
-  const currentCycle = last ? last.loop_cycle : 0;
-  const inCycle = uniq.filter((r) => r.loop_cycle === currentCycle);
+  return { uniq, duplicates, bad };
+}
+
+// roundsInReentry(rows, reentry, openAt) -> the distinct rounds of reentry in the window.
+const roundsInReentry = (rows, reentry, openAt) => dedup(rows, openAt).uniq.filter((r) => reentryOf(r) === reentry);
+
+// summarizeRows(rows, {openAt, unreadable}) — counts by (reentry, round); repeats are duplicate_rows.
+function summarizeRows(rows, opts) {
+  const o = opts || {};
+  const { uniq, duplicates, bad } = dedup(rows, o.openAt);
   return {
     rows: uniq.length,
-    by_kind: {
-      explore: uniq.filter((r) => r.kind === "explore").length,
-      confirm: uniq.filter((r) => r.kind === "confirm").length,
-    },
     by_source: {
       codex: uniq.filter((r) => r.source === "codex").length,
       cc_fallback: uniq.filter((r) => r.source === "cc-fallback").length,
     },
-    current_cycle: currentCycle,
-    extensions_used: inCycle.filter((r) => r.verdict === "AUTO_EXTEND").length,
     fingerprints: uniq.map((r) => ({
-      loop_cycle: r.loop_cycle, row_no: r.row_no, counter_round: r.counter_round, fingerprint: r.fingerprint === undefined ? null : r.fingerprint,
+      reentry: reentryOf(r), round: isLegacy(r) ? r.row_no : r.round, fingerprint: r.fingerprint === undefined ? null : r.fingerprint,
     })),
-    last,
+    last: uniq.length ? uniq[uniq.length - 1] : null,
     duplicate_rows: duplicates,
-    unreadable_rows: bad,
-    current_rows: inCycle,
+    unreadable_rows: bad + (o.unreadable || 0),
   };
 }
 
 function summarize({ sid, format }) {
   const { readRows } = require("./review-rounds-store");
   const { parsed, unreadable } = readRows(sid, format);
-  const s = summarizeRows(parsed, unreadable);
-  delete s.current_rows;
-  return s;
-}
-
-// deriveExtensions(sid, format, R) -> the AUTO_EXTEND rows of the current cycle with
-// counter_round < R (R's own rows never count), or null when the record cannot derive it (D3).
-function deriveExtensions(sid, format, round) {
-  if (round === 1) return 0;
-  let s;
-  try {
-    const { readRows } = require("./review-rounds-store");
-    const { parsed, unreadable } = readRows(sid, format, { strict: true });
-    s = summarizeRows(parsed, unreadable);
-  } catch {
-    return null;
-  }
-  if (!s.current_rows.some((r) => r.counter_round === round - 1)) return null;
-  return s.current_rows.filter((r) => r.verdict === "AUTO_EXTEND" && r.counter_round < round).length;
-}
-
-// olderInput(rows, ledgerText, fp) -> [{id, round}] of open / reopened concerns last raised
-// against a reviewed input other than fp (D8). A null fingerprint on either side never matches.
-function olderInput(rows, ledgerText, fp) {
-  if (!fp) return [];
-  const s = summarizeRows(rows, 0);
-  const out = [];
-  for (const line of String(ledgerText).split(/\r?\n/)) {
-    const f = line.split("|");
-    if (!/^C\d+$/.test(f[0] || "") || !["open", "reopened"].includes(f[2])) continue;
-    const round = Number(f[4]);
-    const row = s.current_rows.find((r) => r.counter_round === round && isWrapperRow(r));
-    if (row && row.fingerprint && row.fingerprint !== fp) out.push({ id: f[0], round });
-  }
-  return out;
+  return summarizeRows(parsed, { unreadable });
 }
 
 module.exports = {
-  NON_APPROVED_VERDICT, PM_REVIEW_CAP, PM_REVIEW_MAX_EXTENSIONS, isNonApproved, classify, summarizeRows, summarize,
-  deriveExtensions, olderInput,
+  NON_APPROVED_VERDICT, PM_REVIEW_CAP, isNonApproved, isLegacy, summarizeRows, summarize,
+  roundsInReentry,
 };

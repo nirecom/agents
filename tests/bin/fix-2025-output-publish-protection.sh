@@ -115,7 +115,7 @@ loop() {
     local rc=0
     OUT="$(run_with_timeout "$MOCK/bin/run-codex-review-loop" \
         --format "$FMT" --session-id "$2" --plans-dir "$1" --draft-file "$1/draft.md" \
-        --cap 2 --max-extensions 2 --extensions-used 0 \
+        --cap 2 \
         --accepted-tradeoffs "$1/outline.md" --round 1 2>&1)" || rc=$?
     RC="$rc"
 }

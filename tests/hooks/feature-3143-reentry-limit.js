@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+"use strict";
+// Tests: hooks/gate-reset-from-sentinel.js, hooks/workflow-mark/reset-handler.js, hooks/workflow-state/reentry
+// Tags: TL2, step-reentry, reentry-limit, reset-from, pretooluse, fail-closed, scope:issue-specific, pwsh-not-required
+// #3143 S4/S8: the RESET_FROM gate asks (and records a reentry_ask with the PreToolUse tool_use_id)
+// only when this reset takes a complete step to 3 reentries; structural asks record nothing; the
+// reset handler applies a limit-reaching reset only on the latest unconsumed ask whose tool_use_id
+// equals its own, and otherwise writes nothing (reentry-limit: no ask recorded).
+// TL3 gap: the real PreToolUse -> Allow/Deny -> PostToolUse sequence of claude -p (tool_use_id
+// shared by both hooks) is simulated here by calling the gate and the handler with the same id.
+
+const { test, after } = require("node:test");
+const assert = require("node:assert");
+const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+
+const restore = isolate();
+delete process.env.CLAUDE_CODE_SESSION_ID;
+const X = require("./feature-3143-reentry/fixture");
+const { F } = X;
+const E = X.env("f3143l");
+after(() => { E.cleanup(); restore(); });
+
+const CUR = "review_security";
+const NO_ASK = /reentry-limit: no ask recorded/;
+const gate = (sid, step, id, opts) => X.runGate(E, sid, X.bash(X.resetCmd(step), id), opts);
+const reset = (sid, step, id) => X.resetHandler(E, sid, step, id);
+// expectUnapplied(sid, r) — the handler refused and the stream did not move.
+function expectUnapplied(sid, before, r, label) {
+  assert.ok(r.unapplied.some((m) => NO_ASK.test(m)), `${label}: ${JSON.stringify(r)}`);
+  assert.strictEqual(X.events(sid).length, before, `${label}: nothing may be written`);
+}
+// recomplete(sid, from) — the session redoes [from, CUR) after a reset.
+const recomplete = (sid, from) => F.append(sid, F.completeRange(from, CUR));
+
+caseBegin("limit-threshold", "hooks/gate-reset-from-sentinel.js");
+test("count reaching 2 -> allow with no reentry_ask; reaching 3 -> ask naming reentry-limit and the steps", () => {
+  const two = X.session("t2", CUR, ["write_code"]);
+  const a = gate(two, "write_code", "toolu_t2");
+  assert.strictEqual(a.decision, "allow", JSON.stringify(a));
+  assert.deepStrictEqual(X.asks(two), []);
+  const three = X.session("t3", CUR, ["write_code", "write_code"]);
+  const b = gate(three, "write_code", "toolu_t3");
+  assert.strictEqual(b.decision, "ask", JSON.stringify(b));
+  assert.match(b.reason, /reentry-limit/);
+  assert.match(b.reason, /RESET_FROM_write_code needs your approval/);
+  for (const s of ["write_code", "run_tests"]) assert.ok(b.reason.includes(s), `${s} named: ${b.reason}`);
+  const asks = X.asks(three);
+  assert.strictEqual(asks.length, 1, JSON.stringify(asks));
+  assert.strictEqual(asks[0].target, "write_code");
+  assert.strictEqual(asks[0].tool_use_id, "toolu_t3");
+  assert.deepStrictEqual(asks[0].steps.slice().sort(), ["run_tests", "write_code"]);
+});
+caseEnd();
+
+caseBegin("structural-asks-stay", "hooks/gate-reset-from-sentinel.js");
+test("structural asks remain and record no reentry_ask", () => {
+  const sid = X.session("struct", CUR, ["write_code", "write_code"]);
+  const rows = [
+    ["unknown step", () => gate(sid, "bogus_step", "toolu_s1")],
+    ["target after current", () => gate(sid, "docs", "toolu_s2")],
+    ["current step", () => gate(sid, CUR, "toolu_s3")],
+    ["CONFIRM_OUTLINE on", () => gate(sid, "outline", "toolu_s4", { cfg: E.cfg({ CONFIRM_OUTLINE: "on" }) })],
+    ["runInTerminal", () => X.runGate(E, sid, { tool_name: "runInTerminal", tool_input: { command: X.resetCmd("write_code") }, tool_use_id: "toolu_s5" })],
+  ];
+  for (const [label, run] of rows) {
+    const got = run();
+    assert.strictEqual(got.decision, "ask", `${label}: ${JSON.stringify(got)}`);
+    assert.deepStrictEqual(X.asks(sid), [], `${label}: a structural ask records no reentry_ask`);
+  }
+  const unreadable = "f3143l-unreadable";
+  require("node:fs").writeFileSync(F.statePath(unreadable), "{ not json", "utf8");
+  assert.strictEqual(gate(unreadable, "write_code", "toolu_s6").decision, "ask", "state unreadable");
+});
+caseEnd();
+
+caseBegin("cascade-one-reset", "hooks/workflow-mark/reset-handler.js");
+test("one reset to write_tests adds one reentry per downstream complete step; the third asks once", () => {
+  const sid = X.session("cascade", CUR, []);
+  const down = ["review_tests", "run_tests", "write_code", "write_tests"];
+  const count = X.reentry("countReentries");
+  for (let i = 1; i <= 2; i++) {
+    assert.strictEqual(gate(sid, "write_tests", `toolu_c${i}`).decision, "allow", `reset ${i} stays under the limit`);
+    const r = reset(sid, "write_tests", `toolu_c${i}`);
+    assert.deepStrictEqual(r.unapplied, [], `reset ${i}: ${r.unapplied}`);
+    for (const s of down) assert.strictEqual(count(X.events(sid), s), i, `${s} after reset ${i}`);
+    recomplete(sid, "write_tests");
+  }
+  assert.deepStrictEqual(X.asks(sid), []);
+  const third = gate(sid, "write_tests", "toolu_c3");
+  assert.strictEqual(third.decision, "ask", JSON.stringify(third));
+  const asks = X.asks(sid);
+  assert.strictEqual(asks.length, 1, "one ask for the whole reset");
+  assert.deepStrictEqual(asks[0].steps.slice().sort(), down);
+});
+caseEnd();
+
+caseBegin("ask-record-applies-once", "hooks/workflow-mark/reset-handler.js");
+test("the handler with the ask's tool_use_id applies with approved_by and ask_seq; the ask is not reusable", () => {
+  const sid = X.session("askrec", CUR, ["write_code", "write_code"]);
+  assert.strictEqual(gate(sid, "write_code", "toolu_a1").decision, "ask");
+  const askSeq = X.lastSeq(sid, (e) => e.kind === "reentry_ask");
+  const r = reset(sid, "write_code", "toolu_a1");
+  assert.deepStrictEqual(r.unapplied, [], r.unapplied.join("\n"));
+  const resetSeq = X.lastSeq(sid, (e) => e.kind === "reset");
+  const got = X.events(sid).filter((e) => e.kind === "step_reentry" && e.trigger_id === `reset:${resetSeq}`);
+  assert.deepStrictEqual(got.map((e) => e.step).sort(), ["run_tests", "write_code"]);
+  for (const e of got) assert.deepStrictEqual([e.approved_by, e.ask_seq], ["reset-gate", askSeq], JSON.stringify(e));
+  assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "write_code"), false, "approved_by releases the hold");
+  recomplete(sid, "write_code");
+  const before = X.events(sid).length;
+  expectUnapplied(sid, before, reset(sid, "write_code", "toolu_a1"), "a consumed ask");
+});
+caseEnd();
+
+caseBegin("deny-reuse", "hooks/workflow-mark/reset-handler.js");
+test("(1)(2) a denied ask (T1) never unlocks another call; a newer ask (T2) supersedes it", () => {
+  const sid = X.session("deny", CUR, ["write_code", "write_code"]);
+  assert.strictEqual(gate(sid, "write_code", "toolu_d1").decision, "ask");
+  let before = X.events(sid).length;
+  expectUnapplied(sid, before, reset(sid, "write_code", "toolu_d2"), "T2 handler on T1's ask");
+  assert.strictEqual(gate(sid, "write_code", "toolu_d2").decision, "ask");
+  before = X.events(sid).length;
+  expectUnapplied(sid, before, reset(sid, "write_code", "toolu_d1"), "T1 handler after T2's ask");
+  const r = reset(sid, "write_code", "toolu_d2");
+  assert.deepStrictEqual(r.unapplied, [], `T2 applies: ${r.unapplied}`);
+  assert.strictEqual(X.statusOf(sid, "write_code"), "pending");
+});
+test("(3) a handler without ctx.toolUseId does not apply a limit-reaching reset", () => {
+  const sid = X.session("deny-noid", CUR, ["write_code", "write_code"]);
+  assert.strictEqual(gate(sid, "write_code", "toolu_d3").decision, "ask");
+  const before = X.events(sid).length;
+  expectUnapplied(sid, before, reset(sid, "write_code", undefined), "no toolUseId");
+});
+test("(4) a gate input without tool_use_id is denied and records no reentry_ask", () => {
+  const sid = X.session("deny-gate", CUR, ["write_code", "write_code"]);
+  const got = gate(sid, "write_code", undefined);
+  assert.strictEqual(got.decision, "deny", JSON.stringify(got));
+  assert.deepStrictEqual(X.asks(sid), []);
+});
+caseEnd();
+
+caseBegin("race", "hooks/workflow-mark/reset-handler.js");
+test("(1) allowed with no ask, then another reset reaches the limit first -> not applied", () => {
+  const sid = X.session("race1", CUR, ["write_code"]);
+  assert.strictEqual(gate(sid, "write_code", "toolu_r1").decision, "allow");
+  F.append(sid, X.history(CUR, ["write_code"]).slice(F.completeRange("workflow_init", CUR).length));
+  const before = X.events(sid).length;
+  expectUnapplied(sid, before, reset(sid, "write_code", "toolu_r1"), "count moved to 2 after the gate");
+  assert.strictEqual(X.statusOf(sid, "write_code"), "complete");
+});
+test("(2) an ask whose steps do not cover the handler's L -> not applied", () => {
+  const sid = X.session("race2", CUR, ["write_code", "write_code"]);
+  F.append(sid, [{ kind: "reentry_ask", target: "write_code", steps: ["write_code"], tool_use_id: "toolu_r2", provenance: "declared", origin: "fixture-3143" }]);
+  const before = X.events(sid).length;
+  expectUnapplied(sid, before, reset(sid, "write_code", "toolu_r2"), "steps miss run_tests");
+});
+test("(3) a handler of another call (tool_use_id differs) -> not applied", () => {
+  const sid = X.session("race3", CUR, ["write_code", "write_code"]);
+  assert.strictEqual(gate(sid, "write_code", "toolu_r3").decision, "ask");
+  const before = X.events(sid).length;
+  expectUnapplied(sid, before, reset(sid, "write_code", "toolu_other"), "other call");
+});
+test("(4) an allowed structural ask (no reentry_ask) is no basis for a limit-reaching reset", () => {
+  const sid = X.session("race4", CUR, ["write_code", "write_code"]);
+  const got = X.runGate(E, sid, { tool_name: "runInTerminal", tool_input: { command: X.resetCmd("write_code") }, tool_use_id: "toolu_r4" });
+  assert.strictEqual(got.decision, "ask");
+  const before = X.events(sid).length;
+  expectUnapplied(sid, before, reset(sid, "write_code", "toolu_r4"), "structural ask");
+});
+caseEnd();

@@ -15,54 +15,70 @@ echo "--- ssot-A: who owns the round number, over a whole loop ---"
 rcs_entries() { grep -cE '^C[0-9]+\|' "$1" 2>/dev/null || printf '0'; }
 rcs_ids()     { grep -oE '^C[0-9]+' "$1" 2>/dev/null | tr '\n' ' ' | sed 's/ *$//'; }
 
+# rcs_state seed|reentry — seed the workflow state, or record one detail step_reentry
+# (#3143: what opens a new review cycle), in the pinned WORKFLOW_STATE_DIR.
+rcs_state() {
+    local hooks="$AGENTS_ROOT/hooks/workflow-state"
+    command -v cygpath >/dev/null 2>&1 && hooks="$(cygpath -m "$hooks")"
+    node -e '
+        const [h, op, sid] = process.argv.slice(1);
+        if (op === "seed") require(h + "/state-io").markStep(sid, "clarify_intent", "in_progress");
+        else require(h + "/reentry").recordStepReentry(sid, "detail", { cause: "reset", triggerId: "rcs-" + sid, origin: "fixture" });
+    ' "$hooks" "$1" "$RCS_SID"
+}
+
 # ---------------------------------------------------------------------------
-# A1. Three real rounds through the stage wrapper. The stage wrapper is the path
-#     a skill takes, so running it (rather than the shared wrapper directly)
-#     also proves the delegation still works once the counter moved out of it.
+# A1. Both real rounds of the cap-2 budget through the stage wrapper. The stage
+#     wrapper is the path a skill takes, so running it (rather than the shared
+#     wrapper directly) also proves the delegation still works. There is no
+#     extension round any more (#3143): round 2 is the last one.
 # ---------------------------------------------------------------------------
 {
     rcs_env own
+    rcs_state seed
     LEDGER="$(clf_ledger_path "$RCS_P" "$RCS_SID" "$FORMAT")"
 
-    rcs_stage 0
+    rcs_stage
     assert_eq "A1: round 1 continues" "1" "$RCS_RC"
     assert_eq "A1: and the shared wrapper records the round it allocated" \
         "1" "$(clf_read "$(rcs_counter)")"
 
-    rcs_stage 0
-    assert_eq "A1: round 2 exhausts the cap and asks for the extension" "5" "$RCS_RC"
-    assert_eq "A1: the counter advances by exactly one round" \
-        "2" "$(clf_read "$(rcs_counter)")"
-    assert_eq "A1: an AUTO_EXTEND keeps the counter — the loop is not over" \
-        "present" "$(clf_file_state "$(rcs_counter)")"
-
-    rcs_stage 1
-    assert_eq "A1: the extended round ends with the HIGH concern unresolved" "6" "$RCS_RC"
+    rcs_stage
+    assert_eq "A1: round 2 is the cap and ends with the HIGH concern unresolved" "6" "$RCS_RC"
 
     # The three views of the same allocation.
     assert_eq "A1: the reviewer saw each round exactly once, in order" \
-        "1 2 3" "$(rcs_rounds_seen)"
+        "1 2" "$(rcs_rounds_seen)"
     assert_eq "A1: and every round left a delta of its own, none overwritten" \
-        "1 2 3" "$(rcs_delta_rounds)"
-    assert_eq "A1: the concern kept its identity across all three rounds" \
+        "1 2" "$(rcs_delta_rounds)"
+    assert_eq "A1: the concern kept its identity across both rounds" \
         "1" "$(rcs_entries "$LEDGER")"
     assert_eq "A1: and was never renumbered off C1" "C1" "$(rcs_ids "$LEDGER")"
 }
 
 # ---------------------------------------------------------------------------
-# A2. What the terminal leaves behind. The counter is deleted so a stale number
-#     cannot bleed into the next cycle, and the final round survives in
-#     last-round.txt because the orchestrator names the terminal RAW from it.
+# A2. What the terminal leaves behind. The counter is deleted, and the final
+#     round survives in last-round.txt because the orchestrator names the
+#     terminal RAW from it. The review record, not the deleted counter, decides
+#     the next round: only a step reentry opens a fresh cycle (#3143 S10).
 # ---------------------------------------------------------------------------
 {
     assert_eq "A2: the terminal retires the counter" "missing" "$(clf_file_state "$(rcs_counter)")"
-    assert_eq "A2: and records the round the loop ended on" "3" "$(clf_read "$(rcs_last)")"
+    assert_eq "A2: and records the round the loop ended on" "2" "$(clf_read "$(rcs_last)")"
 
+    # The shared wrapper directly: the stage wrapper's terminal guard (exit 8 on
+    # unchanged input) would answer first and hide the round derivation.
     : > "$RCS_LOG"
-    rcs_stage 0
-    assert_eq "A2: a fresh cycle after the terminal starts the reviewer at round 1" \
+    rcs_direct
+    assert_eq "A2: without a reentry the deleted counter does not reopen the budget" \
+        "2" "$RCS_RC"
+    assert_eq "A2: and no reviewer was started past the cap" "" "$(rcs_rounds_seen)"
+
+    rcs_state reentry
+    rcs_direct
+    assert_eq "A2: a step reentry starts the reviewer at round 1 again" \
         "1" "$(rcs_rounds_seen)"
-    assert_eq "A2: so the cap is judged against real rounds, not a carried-over count" \
+    assert_eq "A2: so the cap is judged against the new cycle's rounds" \
         "1" "$(clf_read "$(rcs_counter)")"
 }
 

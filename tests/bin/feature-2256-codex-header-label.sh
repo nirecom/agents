@@ -165,7 +165,7 @@ run_loop() {
     LOOP_OUT="$(STUB_BODY_PRE="$1" STUB_HEADER="$2" STUB_VERDICT="${3:-APPROVED}" \
         bash "$FAKE_ROOT/bin/run-codex-review-loop" \
         --format detail-plan --session-id loopsid --plans-dir "$lp" \
-        --draft-file "$lp/draft.md" --cap 2 --max-extensions 1 \
+        --draft-file "$lp/draft.md" --cap 2 \
         --accepted-tradeoffs "$lp/tradeoffs.md" 2>&1)"
     LOOP_RC=$?
 }

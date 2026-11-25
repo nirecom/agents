@@ -95,7 +95,7 @@ rwc_check_terminal() {
     return 8
   fi
   if [[ "$cur" == "$prev_fp" ]]; then
-    echo "[$label] ERROR: the previous review ended with a terminal exit (code=${prev_rc:-?}) and the reviewed input is unchanged. Re-looping now would defeat the 2+1 round cap. Follow 'Escalation by format' in skills/_shared/codex-review-loop/exit-codes.md." >&2
+    echo "[$label] ERROR: the previous review ended with a terminal exit (code=${prev_rc:-?}) and the reviewed input is unchanged. Re-looping now would defeat the round cap. Follow 'Escalation by format' in skills/_shared/codex-review-loop/exit-codes.md." >&2
     return 8
   fi
   if [[ "$prev_rc" == "6" && "$marker" != "-" ]]; then
@@ -170,7 +170,7 @@ rwc_parse_fallback_args() {
 }
 
 # rwc_arm_continuing <rc> <fingerprint> — #2664: evidence that the review ended on a
-# continuing exit (1/5), read by the WARNINGS_ACCEPTED recovery. Never a re-invoke guard.
+# continuing exit (1), read by the WARNINGS_ACCEPTED recovery. Never a re-invoke guard.
 rwc_arm_continuing() {
   _rwc_publish "$CONTROL_DIR/test-review-continuing.txt" "$1" "$2"
 }

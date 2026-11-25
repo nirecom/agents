@@ -4,7 +4,7 @@ Used by `make-outline-plan` MOP-5, `make-detail-plan` MDP-5, `review-plan-securi
 parts (context build → codex invocation → verdict parse) are enforced by the
 `bin/run-codex-review-loop` wrapper.
 
-`EXTENSIONS_USED` is derived by the wrapper from the review record (`bin/review-rounds`); the caller's value is only cross-checked.
+The round is derived by the wrapper from the review record (`bin/review-rounds next-round`); every codex loop is capped at a total of 2 rounds, with no extension round.
 
 ACCEPTED_TRADEOFFS_FILE is resolved by `bin/resolve-accepted-tradeoffs-file` from the suffix chain below into one merged file in the control dir holding every stage's Accepted Tradeoffs (fallback: the first readable chain member); a non-zero exit reaches the caller as exit 4.
 
@@ -17,7 +17,6 @@ ACCEPTED_TRADEOFFS_FILE is resolved by `bin/resolve-accepted-tradeoffs-file` fro
 | CONCERNS_LOG | `<PLANS_DIR>/<session-id>-outline-concerns-log.md` | `<PLANS_DIR>/<session-id>-concerns-log.md` |
 | DEBUG_LOG | `<PLANS_DIR>/<session-id>-outline-debug.log` | `<PLANS_DIR>/<session-id>-detail-debug.log` |
 | CAP | 2 | 2 |
-| MAX_EXTENSIONS | 1 | 1 |
 | PLANNER_AGENT | `outline-planner` | `detail-planner` |
 | PLANNER_MODEL | `model=` from MOP-2 | `model=` from MDP-3 |
 | REVIEWER_AGENT | `outline-reviewer` | `detail-reviewer` |
@@ -33,23 +32,22 @@ ACCEPTED_TRADEOFFS_FILE is resolved by `bin/resolve-accepted-tradeoffs-file` fro
 | CONCERNS_LOG | `<PLANS_DIR>/<session-id>-security-plan-concerns-log.md` | `<PLANS_DIR>/<session-id>-test-review-concerns-log.md` | (none) |
 | DEBUG_LOG | `<PLANS_DIR>/<session-id>-security-plan-debug.log` | `<PLANS_DIR>/<session-id>-test-review-debug.log` | (none) |
 | CAP | 2 | 2 | 2 |
-| MAX_EXTENSIONS | 1 | 1 | 1 |
 | PLANNER_AGENT | (none — review-only) | (none — review-only) | (none — review-only) |
 | PLANNER_MODEL | (none — review-only) | (none — review-only) | (none — review-only) |
 | REVIEWER_AGENT | `plan-security-reviewer` | `test-reviewer` | the assigned PM session (pm-pre-pr-contact.md `## Review request`) |
 | ACCEPTED_TRADEOFFS_FILE | merged file of `outline` → `intent` | merged file of `detail` → `outline` → `intent` | (none) |
 | NON_APPROVED_VERDICT | `NEEDS_REVISION` | `NEEDS_REVISION` | `NOT_OK` |
 
-`pm-review` is not a codex loop: its rounds are the request rows of `bin/review-rounds append --format pm-review`, and a PM's `--high` NOT_OK at round CAP is written as `AUTO_EXTEND`.
+`pm-review` is not a codex loop: its rounds are the request rows of `bin/review-rounds append --format pm-review`; CAP is a total of 2 rounds with no extension round (#3143).
 
 ## Round-continuing review-only formats
 
 `security-plan`, `test-review`, and `security-code` have no PLANNER_AGENT.
-CAP=2 / MAX_EXTENSIONS=1 — the same 2+1 round cap as the planner formats (#2276): at most CAP + MAX_EXTENSIONS = 3 rounds; no code path allows a 4th.
-A NON_APPROVED_VERDICT (exit 1) is round-continuing: the caller addresses the concerns, then re-invokes the skill for the next round. The round counter survives the restart, so the re-invocation is counted as round 2 (then round 3 after an AUTO_EXTEND), never a fresh round 1.
+CAP=2 — the same cap as the planner formats (#3143): a total of 2 rounds; a round-3 run stops with exit 2 before the reviewer is launched.
+A NON_APPROVED_VERDICT (exit 1) is round-continuing: the caller addresses the concerns, then re-invokes the skill for the next round. The round is derived from the review record, so the re-invocation is counted as round 2, never a fresh round 1.
 `review-tests` fires `WORKFLOW_REVIEW_TESTS_WARNINGS` on the terminal exits; `review-plan-security` presents concerns and proposes mitigations; `review-code-security` re-runs its reviewer.
 Exit 0 = APPROVED (review-tests fires `WORKFLOW_REVIEW_TESTS_COMPLETE`).
-Exit 2 / 5 / 6 CAN occur under the unified cap (ESCALATE, AUTO_EXTEND, HIGH_UNRESOLVED) — they no longer "do not occur".
+Exit 2 / 6 CAN occur under the unified cap (ESCALATE, HIGH_UNRESOLVED); exit 5 (AUTO_EXTEND) no longer exists (#3143).
 Exit 3 = codex CLI unusable → the CC REVIEWER_AGENT fallback is one counted, capped round of the loop (`security-code` keeps its own `security-scanner` re-run via `--prestaged-report`), four standalone steps with the same exports (review-tests wraps them in `scripts/run-fallback-review.sh`):
 1. Run the stage wrapper with `--fallback-brief`; its stdout (`FALLBACK_ROUND`, and the prior findings from round 2) goes verbatim into the REVIEWER_AGENT prompt, with the `bin/resolve-accepted-tradeoffs-file` path of the format's chain as the Accepted Tradeoffs file.
 2. Silently launch REVIEWER_AGENT. 3. Write its output via the Write tool to `<PLANS_DIR>/<session-id>-{outline,detail,security-plan,test-review}-fallback-raw.md`.
@@ -63,18 +61,18 @@ Exit 4 = HALT — same as Contract B; no fallback.
 
 Two distinct tokens, resolved per `FORMAT` in `bin/lib/codex-review-loop/format-params.sh`:
 
-- `FORMAT` (the loop label: `outline-plan`, `detail-plan`, `security-plan`, `test-review`, `security-code`) selects the reviewer, the CAP/MAX_EXTENSIONS, the round-number/last-round files, and the built-marker.
+- `FORMAT` (the loop label: `outline-plan`, `detail-plan`, `security-plan`, `test-review`, `security-code`) selects the reviewer, the CAP, the round-number/last-round files, and the built-marker.
 - `LEDGER_FORMAT` (the `--format` token passed to `bin/concern-ledger`) selects the concern-ledger file family (ledger, delta, unresolved-concerns, cap-snapshot, finalize paths). For the four planner/review-only formats it equals `FORMAT`; for `security-code` it is `review-security-shared`, the ledger shared with `review-code-codex` and `security-scanner`.
 
 ## Round Counter (ROUND_NUMBER)
 
-`ROUND_NUMBER` is an orchestrator-tracked integer independent of `EXTENSIONS_USED` — NEVER `EXTENSIONS_USED + 1`, a derivation that would mis-tag the second review of the detail stage as "round 1" and break the ESCALATE policy.
+`ROUND_NUMBER` is derived from the review record (`bin/review-rounds next-round`), never tracked by the caller.
 
-- Every stage runs the unified CAP=2 / MAX_EXTENSIONS=1 budget: ROUND_NUMBER reaches 2 on the second review within the same `EXTENSIONS_USED=0` budget; if the loop extends, ROUND_NUMBER reaches 3 while `EXTENSIONS_USED=1`. Round 3 is the last — no code path allows a round 4.
+- Every stage runs the unified CAP=2 budget: ROUND_NUMBER reaches 2 on the second review, and round 2 is the last — a round-3 run exits 2 before the reviewer is launched, with no row recorded.
 
-`bin/run-codex-review-loop` owns the counter at `<CONTROL_DIR>/<format>-round-number.txt` (`<CONTROL_DIR>` = output of `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id>`); stage wrappers do not touch it. `--round` is optional (auto-incremented from ROUND_FILE when omitted). The file is deleted on terminal verdicts (exit 0/2/6 for all formats) and `<CONTROL_DIR>/<format>-last-round.txt` is written with the final round value. It persists on CONTINUE (exit 1 for every format, review-only included — #2276 S9-c) and AUTO_EXTEND (exit 5). On infrastructure failure (exit 3/4/7) the counter is rolled back to its pre-call value, so the exit-3 fallback's prestaged ADVANCE consumes that round; a fallback round that is not recorded is undone whole (counter, ledger, record).
+`bin/run-codex-review-loop` mirrors the round at `<CONTROL_DIR>/<format>-round-number.txt` (`<CONTROL_DIR>` = output of `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id>`); stage wrappers do not touch it, and the record wins over a stale file. `--round` is optional; when given it must equal the derived round (exit 4 otherwise). The file is deleted on terminal verdicts (exit 0/2/6 for all formats) and `<CONTROL_DIR>/<format>-last-round.txt` is written with the final round value. It persists on CONTINUE (exit 1 for every format, review-only included — #2276 S9-c). On infrastructure failure (exit 3/4/7) the counter is rolled back to its pre-call value, so the exit-3 fallback's prestaged ADVANCE consumes that round; a fallback round that is not recorded is undone whole (counter, ledger, record).
 
-`--force-round <N>` overrides the recorded counter for recovery and test use only — it announces itself on stderr and bypasses the sequence check. No shipped skill caller uses it; the flag is reserved for manual recovery from a corrupt counter and for test harnesses that need to start at an arbitrary round.
+`--force-round <N>` is held to the same rule: it announces itself on stderr and is accepted only when it equals the derived round. No shipped skill caller uses it; the flag is reserved for manual recovery from a corrupt counter and for test harnesses that need to start at an arbitrary round.
 
 ## Concern-ID Ledger
 
@@ -84,7 +82,7 @@ Schema, lifecycle states, binding tiers, and the category vocabulary: `skills/_s
 
 - Round 1: assigns C1, C2, … to each concern; rewrites the forwarded reviewer output so concerns appear as `C<N>. [<SEV>] …`; writes ledger at the end of Round 1 processing.
 - Round 2+: validates each `C<N>:` reference against the ledger; drops unknown IDs from forwarded output and emits a stderr warning `run-codex-review-loop: discarded new concern IDs in round N: C5, C6`; tallies residual severity from ledger for unresolved concerns.
-- Missing ledger at Round 2: exits 4 with `ledger missing for round N` diagnostic (no silent recreation).
+- Missing ledger at Round 2 (e.g. a round derived from legacy record rows): exits 2 (ESCALATE) with a `has no concern ledger to carry` diagnostic (no silent recreation).
 
 The Round 2+ codex prompt in `bin/review-plan-codex` is switched to Cn-reference form via `--round 2 --ledger <path>`. Applies to both `--format detail-plan` and `--format outline-plan`.
 
@@ -92,7 +90,7 @@ The ledger is deleted on APPROVED (exit 0) and ESCALATE (exit 2), and persists a
 
 Before the ledger is dropped on an ending that never converged (ESCALATE, or CONTINUE at the cap), the wrapper finalizes it into `<CONTROL_DIR>/<format>-unresolved-concerns.json`. That write is fail-CLOSED: when it does not succeed the wrapper returns exit 7 instead of the would-be verdict, so no caller emits its completion sentinel over concerns nobody can read.
 
-Within the wrapper, `bash "$AGENTS_MAIN_ROOT/bin/review-loop-verdict" <round> <high> <medium> <low> [--cap N] [--budget-remaining N] [--risk-signal <value>]` is invoked on every non-APPROVED reviewer verdict; the wrapper passes its own CAP through so the decision point (`round < CAP` → CONTINUE) tracks the unified cap. Its decision overrides the raw reviewer verdict for exit-code selection (internal contract): APPROVED→0, CONTINUE→1, ESCALATE→2, HIGH_UNRESOLVED→6, arg error→4, AUTO_EXTEND→5. The wrapper then converts internal exit codes to public exit codes before returning to the caller (see Contract B below).
+Within the wrapper, `bash "$AGENTS_MAIN_ROOT/bin/review-loop-verdict" <round> <high> <medium> <low> [--cap N] [--risk-signal <value>]` is invoked on every non-APPROVED reviewer verdict; the wrapper passes its own CAP through so the decision point (`round < CAP` → CONTINUE) tracks the unified cap. Its decision overrides the raw reviewer verdict for exit-code selection (internal contract): APPROVED→0, CONTINUE→1, ESCALATE→2, HIGH_UNRESOLVED→6, arg error→4. The wrapper then converts internal exit codes to public exit codes before returning to the caller (see Contract B below).
 
 ## Per-round protocol
 
@@ -111,7 +109,7 @@ Each caller skill invokes its own per-skill extraction script (Bash tool):
 - `skills/review-tests/scripts/run-codex-review-loop.sh` (test-review stage)
 
 Each script reads from the environment:
-- Required: `AGENTS_MAIN_ROOT`, `SESSION_ID`, `PLANS_DIR`, `EXTENSIONS_USED`
+- Required: `AGENTS_MAIN_ROOT`, `SESSION_ID`, `PLANS_DIR`
 - Optional: `CTX_SURVEY_CODE`, `CTX_SURVEY_HISTORY` — each passed as `--context` when the file exists and is non-empty.
 - `CTX_CONCERNS_LOG` — auto-generated by each wrapper via `concern-ledger render-concerns-log`; do not set it from the caller (#2185).
 
@@ -141,11 +139,9 @@ The wrapper internally:
    sandbox and is therefore forwarded even when `CODEX_MCP_FS=off`.
 4. Parses status header + verdict.
 
-The hard-cap gate fires **after** the reviewer's verdict is recorded (post-verdict),
-not before the reviewer runs. The reviewer always gets at least one look per
-planner-cap budget: `limit = 1 + cap + extensions_used`. On exit 1
-(NON_APPROVED_VERDICT) the wrapper re-checks the cap and promotes to exit 2
-(`FAILED — round cap reached`) when the budget is exhausted.
+The cap is checked twice: before the reviewer runs (a round past CAP exits 2 with
+`FAILED — round cap reached`, no reviewer launch, no row) and after the verdict
+(a non-APPROVED round at CAP ends the loop with exit 2 or 6, never 1).
 
 ## Exit code → orchestrator action (SSOT) {#exit-code--orchestrator-action-ssot}
 
@@ -160,7 +156,6 @@ Quick reference (public exit codes — Contract B):
 | 2 | ESCALATE | Present concern summary → stop loop; per-format follow-up: exit-codes.md "Escalation by format". |
 | 3 | codex CLI unusable | Run the four fallback steps of "Exit 3 = " above; the fallback round's exit code is handled by this table. |
 | 4 | HALT | Surface stderr verbatim; do not fall back. |
-| 5 | AUTO_EXTEND | Capture RAW → re-enter loop; the wrapper derives `EXTENSIONS_USED` from the review record. |
 | 6 | HIGH_UNRESOLVED | Present HIGH concern summary → stop loop; do not proceed to write/confirm. |
 | 7 | FINALIZE_FAILED | HALT; surface `## Concern Ledger: FINALIZE-FAILED` line; do not emit sentinel. |
 | 8 | re-invoked after terminal (every stage wrapper) | HALT; unchanged since last terminal exit — AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`) per "Escalation by format". |

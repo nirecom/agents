@@ -23,6 +23,8 @@ TMPDIR_BASE="$(make_tmp)"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
 harness_isolate "$TMPDIR_BASE"
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
+# #3143: the scope names its session; this sid has no state file, so its detail element is "none".
+GSID="gfpsid"
 
 setup_repo() {
     local name="$1"
@@ -132,9 +134,9 @@ stage_file "$REPO_G6" "hooks/impl.js" "module.exports={}"
 G6_OUT=$(run_with_timeout 15 node -e "
 try {
   var m = require('$CHECKER_N');
-  var stepState = {status:'complete', review_scope_manifest:{v:1,files:{}}};
+  var stepState = {status:'complete', review_scope_manifest:{v:2,files:{},detail:'none'}};
   var r = m.checkReviewTests('review_tests', stepState, { docsOnly:false, writeTestsEvidenceBypassed:false,
-    repoDir:'$REPO_G6_N'
+    repoDir:'$REPO_G6_N', sessionId:'$GSID'
   });
   process.stdout.write(r.action === 'skip' ? 'PASS' : 'FAIL:'+JSON.stringify(r));
 }
@@ -160,7 +162,7 @@ try {
   // Old-format state: has token but no review_scope_manifest
   var stepState = {status:'complete', token:'abc123def456abcd'};
   var r = m.checkReviewTests('review_tests', stepState, { docsOnly:false, writeTestsEvidenceBypassed:false,
-    repoDir:'$REPO_G7_N'
+    repoDir:'$REPO_G7_N', sessionId:'$GSID'
   });
   process.stdout.write(r.action === 'block' && r.reason === 'fingerprint-missing' ? 'PASS' : 'FAIL:'+JSON.stringify(r));
 }
@@ -174,7 +176,7 @@ try {
   var m = require('$CHECKER_N');
   var stepState = {status:'complete'};
   var r = m.checkReviewTests('review_tests', stepState, { docsOnly:false, writeTestsEvidenceBypassed:false,
-    repoDir:'$REPO_G7_N'
+    repoDir:'$REPO_G7_N', sessionId:'$GSID'
   });
   process.stdout.write(r.action === 'block' && r.reason === 'fingerprint-missing' ? 'PASS' : 'FAIL:'+JSON.stringify(r));
 }
@@ -202,12 +204,12 @@ try {
   if(typeof e.computeReviewScopeManifest !== 'function') {
     process.stdout.write('MISSING_FN'); process.exit(0);
   }
-  var manifest = e.computeReviewScopeManifest('$REPO_G8_N');
+  var manifest = e.computeReviewScopeManifest('$REPO_G8_N', {sessionId:'$GSID'});
   if(!manifest.ok) { process.stdout.write('FAIL:manifest-err'); process.exit(0); }
   // Stored = current manifest → should match → skip
-  var stepState = {status:'complete', review_scope_manifest:{v:1, files:manifest.files}};
+  var stepState = {status:'complete', review_scope_manifest:{v:2, files:manifest.files, detail:manifest.detail}};
   var r = m.checkReviewTests('review_tests', stepState, { docsOnly:false, writeTestsEvidenceBypassed:false,
-    repoDir:'$REPO_G8_N'
+    repoDir:'$REPO_G8_N', sessionId:'$GSID'
   });
   process.stdout.write(r.action === 'skip' ? 'PASS' : 'FAIL:'+JSON.stringify(r));
 }
@@ -218,55 +220,33 @@ catch(e) { process.stdout.write('ERROR:'+e.message); }
 case_end
 
 # ============================================================================
-case_begin "gate-judgment-9-stale-fingerprint-impl-change" "hooks/workflow-gate/review-tests-checker.js"
+case_begin "gate-judgment-9-stale-fingerprint-test-change" "hooks/workflow-gate/review-tests-checker.js"
 # ============================================================================
 
-echo "=== G9: stale fingerprint (impl-only change) → block/stale-fingerprint ==="
+# #3143: the scope is the staged tests (+ detail), so an impl-only change no longer stales it.
+echo "=== G9: stale fingerprint (staged test changed) → block/stale-fingerprint ==="
 
 REPO_G9="$(setup_repo "g9")"
 REPO_G9_N="$(np "$REPO_G9")"
 stage_file "$REPO_G9" "tests/foo.sh" "echo test"
-stage_file "$REPO_G9" "hooks/impl.js" "v1"
 
-# Compute manifest BEFORE (only tests/foo.sh + hooks/impl.js v1)
+# The stored manifest is the scope before the change; tests/foo.sh then changes.
 G9_OUT=$(run_with_timeout 15 node -e "
-try {
-  var m = require('$CHECKER_N');
-  var e = require('$EVIDENCE_N');
-  if(typeof e.computeReviewScopeManifest !== 'function') {
-    process.stdout.write('MISSING_FN'); process.exit(0);
-  }
-  // Stored manifest: current state
-  var stored = e.computeReviewScopeManifest('$REPO_G9_N');
-  if(!stored.ok) { process.stdout.write('FAIL:manifest-err'); process.exit(0); }
-  var stepState = {status:'complete', review_scope_manifest:{v:1, files:stored.files}};
-  // Return stored stepState and current state for use in bash
-  process.stdout.write(JSON.stringify({ok:true, files:stored.files}));
-}
-catch(err) { process.stdout.write('ERROR:'+err.message); }
+var s = require('$EVIDENCE_N').computeReviewScopeManifest('$REPO_G9_N', {sessionId:'$GSID'});
+process.stdout.write(s.ok ? JSON.stringify({v:2, files:s.files, detail:s.detail}) : 'FAIL:manifest-err');
 " 2>/dev/null)
-
-if echo "$G9_OUT" | grep -q '"ok":true'; then
-    # Now change the impl file (impl-only change → should be stale)
-    stage_file "$REPO_G9" "hooks/impl.js" "v2-changed"
-
-    G9_STALE_OUT=$(run_with_timeout 15 node -e "
+stage_file "$REPO_G9" "tests/foo.sh" "echo changed"
+G9_STALE_OUT=$(run_with_timeout 15 node -e "
 try {
-  var m = require('$CHECKER_N');
-  var e = require('$EVIDENCE_N');
-  var storedFiles = JSON.parse(process.argv[2]).files;
-  var stepState = {status:'complete', review_scope_manifest:{v:1, files:storedFiles}};
-  var r = m.checkReviewTests('review_tests', stepState, { docsOnly:false, writeTestsEvidenceBypassed:false,
-    repoDir:process.argv[1]
+  var stepState = {status:'complete', review_scope_manifest:JSON.parse(process.argv[2])};
+  var r = require('$CHECKER_N').checkReviewTests('review_tests', stepState, { docsOnly:false, writeTestsEvidenceBypassed:false,
+    repoDir:process.argv[1], sessionId:'$GSID'
   });
   process.stdout.write(r.action === 'block' && r.reason === 'stale-fingerprint' ? 'PASS' : 'FAIL:'+JSON.stringify(r));
 }
 catch(err) { process.stdout.write('ERROR:'+err.message); }
 " -- "$REPO_G9_N" "$G9_OUT" 2>/dev/null)
-    [ "$G9_STALE_OUT" = "PASS" ] && pass "G9: impl-only change → block/stale-fingerprint" || fail "G9: stale-fingerprint" "$G9_STALE_OUT"
-else
-    fail "G9 setup: could not compute initial manifest" "$G9_OUT"
-fi
+[ "$G9_STALE_OUT" = "PASS" ] && pass "G9: staged test change → block/stale-fingerprint" || fail "G9: stale-fingerprint" "$G9_STALE_OUT ($G9_OUT)"
 
 case_end
 
@@ -288,7 +268,7 @@ try {
   }
   var compute = e.computeReviewScopeFingerprint;
   if(typeof compute !== 'function') { process.stdout.write('MISSING_FN:computeReviewScopeFingerprint'); process.exit(0); }
-  var cur = compute('$REPO_EF_N');
+  var cur = compute('$REPO_EF_N', {sessionId:'$GSID'});
   if(!cur.ok) { process.stdout.write('FAIL:compute-err'); process.exit(0); }
   var fails = [];
   // unavailable: ok:false
@@ -301,10 +281,10 @@ try {
   var r3 = e.evaluateReviewScopeFreshness({status:'complete', token:'abc'}, cur);
   if(r3.fresh || r3.reason !== 'missing') fails.push('missing:'+JSON.stringify(r3));
   // match: stored matches current
-  var r4 = e.evaluateReviewScopeFreshness({status:'complete', review_scope_manifest:{v:1,files:cur.files||{}}}, cur);
+  var r4 = e.evaluateReviewScopeFreshness({status:'complete', review_scope_manifest:{v:2,files:cur.files||{},detail:cur.detail}}, cur);
   if(!r4.fresh || r4.reason !== 'match') fails.push('match:'+JSON.stringify(r4));
-  // stale: stored has different files
-  var r5 = e.evaluateReviewScopeFreshness({status:'complete', review_scope_manifest:{v:1,files:{'other.js':'oid1'}}}, cur);
+  // stale: stored (v2) has different files
+  var r5 = e.evaluateReviewScopeFreshness({status:'complete', review_scope_manifest:{v:2,files:{'tests/other.sh':'oid1'},detail:'none'}}, cur);
   if(r5.fresh || r5.reason !== 'stale') fails.push('stale:'+JSON.stringify(r5));
   process.stdout.write(fails.length === 0 ? 'PASS' : 'FAIL:' + fails.join('; '));
 }

@@ -62,7 +62,7 @@ function checkReviewTests(step, stepState, opts) {
     if (!staleWarnings) return { action: "block", reason: "warnings-pending" };
   }
 
-  const freshness = evaluateReviewScopeFreshness(stepState, computeReviewScopeFingerprint(repoDir));
+  const freshness = evaluateReviewScopeFreshness(stepState, computeReviewScopeFingerprint(repoDir, { sessionId }));
   if (freshness.reason === "no-tests") return { action: "skip" };
   if (!freshness.fresh) {
     return { action: "block", reason: FRESHNESS_BLOCK_REASONS[freshness.reason] || "fingerprint-unavailable" };

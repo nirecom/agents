@@ -19,6 +19,10 @@ NEXT_STEP_N="$SCRIPT_CHECKOUT_ROOT_N/bin/workflow/next-step"
 WORKFLOW_MARK_N="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-mark.js"
 WFSTATE_MODULE="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-state"; export WFSTATE_MODULE
 
+# The harness opens the command guard's run root; a tmp dir made before it is outside it (git refused).
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+
 TMPDIR_BASE="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
 WORKFLOW_DIR="$TMPDIR_BASE/wf"
@@ -34,9 +38,6 @@ mkdir -p "$CONFIG_EMPTY"
 export AGENTS_MAIN_ROOT="$(np "$CONFIG_EMPTY")"
 
 export NEXT_STEP_N WORKFLOW_MARK_N SCRIPT_CHECKOUT_ROOT_N TMPDIR_BASE
-
-# shellcheck source=tests/lib/harness.sh
-. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -79,23 +80,29 @@ rr_stage() {
 # rr_oid <repo> <relpath>: staged blob oid.
 rr_oid() { git -C "$1" rev-parse ":$2" 2>/dev/null; }
 
-# rr_state <sid> <review_tests-json> [write_code-json] [session_worktree]
-# Legacy v1 seed; steps before review_tests complete, after write_code pending.
+# Detail element of a v2 manifest: sha256("# detail\n") truncated — the plan rr_state writes.
+RR_DETAIL="db26270a37a034f1"
+# rr_state <sid> <review_tests-json> [write_code-json] [session_worktree] [nodetail]
+# Steps before review_tests complete (detail skipped with "nodetail"), after write_code pending.
 rr_state() {
   node -e '
 const fs = require("fs"), path = require("path");
-const [sid, rt, wc, wt] = process.argv.slice(1);
+const [sid, rt, wc, wt, nodetail] = process.argv.slice(1);
 const steps = {};
 for(const s of ["workflow_init","clarify_intent","research","outline","detail","branching_complete","write_tests"]) steps[s] = {status:"complete"};
+if(nodetail) steps.detail = {status:"skipped"};
 steps.review_tests = JSON.parse(rt);
 steps.write_code = wc ? JSON.parse(wc) : {status:"pending"};
 for(const s of ["run_tests","review_security","docs","review_docs","user_verification","cleanup","pre_final_report_gate","final_report"]) steps[s] = {status:"pending"};
 const st = {version:1, session_id:sid, steps, closes_issues:[2327]};
 if(wt) st.session_worktree = wt;
 fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, sid + ".json"), JSON.stringify(st));
-' "$1" "$2" "${3:-}" "${4:-}"
+// #3143 S6: a complete detail step without its plan reads detail-unreadable (manifest unavailable).
+fs.writeFileSync(path.join(process.env.WORKFLOW_PLANS_DIR, sid + "-detail.md"), "# detail\n");
+' "$1" "$2" "${3:-}" "${4:-}" "${5:-}"
   # #2277: the gated completes count only with a plan_approval record.
-  node "$SCRIPT_CHECKOUT_ROOT_N/tests/lib/plan-approval-fixture.js" inject-complete "$WORKFLOW_STATE_DIR/$1.json" clarify_intent outline detail >/dev/null
+  if [ -n "${5:-}" ]; then set -- "$1" clarify_intent outline; else set -- "$1" clarify_intent outline detail; fi
+  node "$SCRIPT_CHECKOUT_ROOT_N/tests/lib/plan-approval-fixture.js" inject-complete "$WORKFLOW_STATE_DIR/$1.json" "${@:2}" >/dev/null
 }
 
 # rr_view <sid>: projected write_code / review_tests fields as one JSON line.

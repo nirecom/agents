@@ -450,7 +450,7 @@ rm -f "$ARGS_CAPTURE"
 (cd "$REPO_LOOP" && AGENTS_MAIN_ROOT="$CFG_LOOP" PATH="$MOCK_BIN:$PATH" CODEX_MCP_FS=off \
     run_with_timeout 60 bash "$LOOP_BIN" \
     --format detail-plan --session-id loopB2 --plans-dir "$LOOP_PLANS" \
-    --draft-file "$LOOP_DRAFT" --cap 3 --max-extensions 1 \
+    --draft-file "$LOOP_DRAFT" --cap 3 \
     --accepted-tradeoffs "$LOOP_TRADEOFFS" --repo-root "$REPO_LOOP" >/dev/null 2>&1) || true
 assert_eq "T2223H-loop-mcp-off-project-root-value" "$REPO_LOOP" \
     "$(arg_after "$ARGS_CAPTURE" "--project-root")"
@@ -481,7 +481,7 @@ run_loop_e2e() {
     (cd "$repo" && AGENTS_MAIN_ROOT="$CFG_E2E" PATH="$MOCK_BIN:$PATH" \
         run_with_timeout 90 bash "$CFG_E2E/bin/run-codex-review-loop" \
         --format detail-plan --session-id "$sid" --plans-dir "$LOOP_PLANS" \
-        --draft-file "$LOOP_DRAFT" --cap 1 --max-extensions 0 \
+        --draft-file "$LOOP_DRAFT" --cap 1 \
         --accepted-tradeoffs "$LOOP_TRADEOFFS" --repo-root "$repo" >/dev/null 2>&1) || true
 }
 

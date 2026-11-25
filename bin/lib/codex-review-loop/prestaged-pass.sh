@@ -7,19 +7,13 @@
 # dispatch_prestaged_verdict (all loaded before the first call). `exit` here ends
 # the process, as at the original call site.
 
-# prestaged_next_round — the round an ADVANCE would allocate (ROUND_PREV + 1), read only.
-# Sets ROUND_PREV / ROUND_FILE_EXISTED and prints the round; non-zero on a corrupt counter.
+# prestaged_next_round — the round an ADVANCE would allocate, derived from the review record
+# (#3143 S10), read only. Sets ROUND_PREV / ROUND_FILE_EXISTED / RR_DERIVED_ROUND and prints
+# the round; returns rr_derive_round's code (1 unreadable state, 4 otherwise) on failure.
 prestaged_next_round() {
-  ROUND_FILE_EXISTED=0
-  ROUND_PREV=0
-  if [[ -f "$ROUND_FILE" ]]; then
-    ROUND_FILE_EXISTED=1
-    if ! ROUND_PREV="$(read_round_file)"; then
-      echo "run-codex-review-loop: round counter is corrupt: ${ROUND_FILE} (content is not a bare integer 1-999); inspect it and re-run with --force-round <N> once the correct round is known" >&2
-      return 1
-    fi
-  fi
-  printf '%s\n' "$(( ROUND_PREV + 1 ))"
+  round_file_snapshot
+  rr_derive_round || return $?
+  printf '%s\n' "$RR_DERIVED_ROUND"
 }
 
 # prestaged_advance_round — allocate and PERSIST the next round under the round lock
@@ -33,8 +27,9 @@ prestaged_advance_round() {
     own_lock=1
   fi
   # Called in this shell (not $(...)) so ROUND_PREV / ROUND_FILE_EXISTED survive.
-  prestaged_next_round > /dev/null || exit 4
-  ROUND=$(( ROUND_PREV + 1 ))
+  prestaged_next_round > /dev/null || exit $?
+  ROUND="$RR_DERIVED_ROUND"
+  round_cap_precheck
   write_round_file "$ROUND"
   PRESTAGED_ADVANCED=1
   if (( ROUND == 1 && ROUND_FILE_EXISTED == 0 )) && [[ -f "${LEDGER:-}" ]]; then
@@ -66,14 +61,20 @@ run_prestaged_pass() {
   #  - ADVANCE (no round named): the scanner fallback re-run after a codex
   #    exit-3 rollback. Allocate the next round and PERSIST the counter exactly
   #    as the reviewer pass does, so the fallback round is consumed against the
-  #    2+1 cap. Without this a codex-unavailable review reopens round 1 on every
-  #    restart and ROUND >= CAP + MAX_EXT never fires — a 4th-round path (S9-c).
+  #    round cap (S9-c). A JOIN names the record's current round: its last round,
+  #    or round 1 before any row exists (#3143 S10).
   if (( ROUND_EXPLICIT == 1 )); then
+    local join_round
     [[ -z "${ROUND:-}" && -n "${FORCE_ROUND:-}" ]] && ROUND="$FORCE_ROUND"
+    rr_derive_round || exit $?
+    join_round=$(( RR_DERIVED_ROUND > 1 ? RR_DERIVED_ROUND - 1 : 1 ))
+    if (( ROUND != join_round )); then
+      echo "run-codex-review-loop: a prestaged JOIN must name the review record's current round (${join_round}), got ${ROUND}" >&2
+      exit 4
+    fi
   else
     prestaged_advance_round
   fi
-  rr_apply_extensions_used "$ROUND"
 
   TMP_OUT=$(mktemp) || die "mktemp failed"
   rk_load_prestaged

@@ -57,7 +57,7 @@ STUB
     [ -d "$AGENTS_ROOT/bin/lib/codex-review-loop" ] && cp -r "$AGENTS_ROOT/bin/lib/codex-review-loop" "$MOCKD/bin/lib/"
     # The review record (#2938): bin/review-rounds requires hooks/ from the same tree.
     mkdir -p "$MOCKD/hooks"
-    cp -r "$AGENTS_ROOT/hooks/lib" "$AGENTS_ROOT/hooks/workflow-state" "$MOCKD/hooks/"
+    cp -r "$AGENTS_ROOT/hooks/lib" "$AGENTS_ROOT/hooks/workflow-state" "$AGENTS_ROOT/hooks/pm-session" "$MOCKD/hooks/"
 }
 
 # mk_reviewer <body> — the review-plan-codex stub. It deliberately does not
@@ -91,8 +91,8 @@ run_loop() {
     LOOP_OUT="$(
         bash "$MOCKD/bin/run-codex-review-loop" \
             --format "$1" --session-id "$2" --plans-dir "$LPLANS" \
-            --draft-file "$LPLANS/draft.md" --cap "$3" --max-extensions "$4" \
-            --extensions-used 0 --accepted-tradeoffs "$LPLANS/tradeoffs.md" \
+            --draft-file "$LPLANS/draft.md" --cap "$3" \
+            --accepted-tradeoffs "$LPLANS/tradeoffs.md" \
             --round "$5" 2>"$LOOP_ERR"
     )" || LOOP_RC=$?
 }
@@ -172,16 +172,29 @@ case_end
 
 case_begin "loop-integration-11-reentry" "bin/lib/concern-ledger/finalize.sh"
 # ---------------------------------------------------------------------------
-# 11. Re-entry after a terminal finalize: fix the draft, drop the round counter,
-#     and run round 1 again. The previous cycle is archived, not overwritten,
-#     and the new round's concerns are admitted.
+# 11. Re-entry after a terminal finalize: fix the draft, re-enter the step
+#     (#3143: a step_reentry, not a deleted round file, opens round 1 again),
+#     and run round 1. The previous cycle is archived, not overwritten, and the
+#     new round's concerns are admitted.
 # ---------------------------------------------------------------------------
+# st_node <op> <sid> [step] — seed the state, or record one step_reentry (default review_tests), in the pinned
+# WORKFLOW_STATE_DIR (the real tree's modules: their event path needs more than the mock carries).
+st_node() {
+    local hooks="$AGENTS_ROOT/hooks/workflow-state"
+    command -v cygpath >/dev/null 2>&1 && hooks="$(cygpath -m "$hooks")"
+    node -e '
+        const [h, op, sid, step] = process.argv.slice(1);
+        if (op === "seed") require(h + "/state-io").markStep(sid, "clarify_intent", "in_progress");
+        else require(h + "/reentry").recordStepReentry(sid, step, { cause: "reset", triggerId: "reentry-" + step, origin: "fixture" });
+    ' "$hooks" "$1" "$2" "${3:-review_tests}"
+}
 {
     FMT="test-review"
     mk_loop_env
     SIDL="loop$MOCK_SEQ"
     OLD_TEXT="$L_TEXT"
     NEW_TEXT="the follow-up round finds a different unresolved concern"
+    st_node seed "$SIDL"
 
     mk_reviewer "$(needs_revision "$OLD_TEXT")"
     run_loop "$FMT" "$SIDL" 1 0 1
@@ -190,8 +203,8 @@ case_begin "loop-integration-11-reentry" "bin/lib/concern-ledger/finalize.sh"
     assert_eq "11: the first cycle produced its terminal artifact" \
         "present" "$(file_state "$(json_file "$LPLANS" "$SIDL" "$FMT")")"
 
-    # What the skill does between cycles: the round counter is removed.
-    rm -f "$(round_file "$LPLANS" "$SIDL" "$FMT")"
+    # What happens between cycles: the step re-enters (the round file no longer decides the round).
+    st_node reentry "$SIDL"
 
     mk_reviewer "$(needs_revision "$NEW_TEXT")"
     run_loop "$FMT" "$SIDL" 1 0 1

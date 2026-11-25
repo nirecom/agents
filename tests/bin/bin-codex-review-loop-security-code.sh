@@ -216,7 +216,6 @@ run_loop() {
                CODEX_MOCK_EXIT="$RL_CODEX_EXIT"
         bash "$RL_ROOT/bin/run-codex-review-loop" --format "$LOOP_FORMAT" \
             --session-id "$SID" --plans-dir "$PLANS" --cap "$RL_CAP" \
-            --max-extensions "$RL_MAXEXT" --extensions-used "$RL_EXT_USED" \
             --accepted-tradeoffs "$PLANS/tradeoffs.md" --repo-root "$RL_REPO" \
             "${RL_EXTRA[@]+"${RL_EXTRA[@]}"}" "$@" 2>"$errf"
     )" || LAST_RC=$?

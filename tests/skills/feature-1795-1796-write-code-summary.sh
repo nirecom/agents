@@ -176,82 +176,11 @@ fi
 rm -rf "$NOGIT_DIR"
 case_end
 
-case_begin "wcd7-skill-md" "skills/write-code/SKILL.md"
+case_begin "completion-skill-md" "skills/write-code/SKILL.md"
 echo ""
-echo "--- F: WCD-7 static checks (bin/stage-review-scope-files.js staging step) ---"
-
-# F1: WCD-7 step label exists
-if [ -f "$SKILL_MD" ] && grep -qF "WCD-7" "$SKILL_MD"; then
-  pass "F1 WCD-7 step label present in SKILL.md"
-else
-  fail "F1 WCD-7 step label missing from SKILL.md"
-fi
-
-# F2: WCD-7 line number is greater than WCD-6 line number
-if [ -f "$SKILL_MD" ]; then
-  LINE_WCD6=$(grep -n "^WCD-6" "$SKILL_MD" | head -1 | cut -d: -f1)
-  LINE_WCD7=$(grep -n "^WCD-7" "$SKILL_MD" | head -1 | cut -d: -f1)
-  if [ -n "$LINE_WCD6" ] && [ -n "$LINE_WCD7" ] && [ "$LINE_WCD7" -gt "$LINE_WCD6" ]; then
-    pass "F2 WCD-7 appears after WCD-6 (line $LINE_WCD6 -> $LINE_WCD7)"
-  else
-    fail "F2 WCD-7 not after WCD-6 (WCD-6=${LINE_WCD6:-missing} WCD-7=${LINE_WCD7:-missing})"
-  fi
-fi
-
-# F3: WCD-7 section references WCD-5 as list source, does not reference WCD-6's list
-if [ -f "$SKILL_MD" ]; then
-  WCD7_BLOCK=$(awk '/^WCD-7/{f=1} f && /^(WCD-[0-9]|## )/ && !/^WCD-7/{exit} f{print}' "$SKILL_MD")
-  if echo "$WCD7_BLOCK" | grep -qF "WCD-5"; then
-    pass "F3 WCD-7 references WCD-5 as list source"
-  else
-    fail "F3 WCD-7 does not reference WCD-5 (expected WCD-5 as list source)"
-  fi
-  if echo "$WCD7_BLOCK" | grep -qF "WCD-6"; then
-    fail "F3a WCD-7 incorrectly references WCD-6 list (must use WCD-5)"
-  else
-    pass "F3a WCD-7 does not reference WCD-6 list"
-  fi
-fi
-
-# F4: WCD-7 calls bin/stage-review-scope-files.js
-if [ -f "$SKILL_MD" ]; then
-  WCD7_BLOCK=$(awk '/^WCD-7/{f=1} f && /^(WCD-[0-9]|## )/ && !/^WCD-7/{exit} f{print}' "$SKILL_MD")
-  if echo "$WCD7_BLOCK" | grep -qF "stage-review-scope-files"; then
-    pass "F4 WCD-7 references bin/stage-review-scope-files.js"
-  else
-    fail "F4 WCD-7 missing reference to bin/stage-review-scope-files.js"
-  fi
-fi
-
-# F5: WCD-7 states non-zero → stop + /supervisor-report
-if [ -f "$SKILL_MD" ]; then
-  WCD7_BLOCK=$(awk '/^WCD-7/{f=1} f && /^(WCD-[0-9]|## )/ && !/^WCD-7/{exit} f{print}' "$SKILL_MD")
-  if echo "$WCD7_BLOCK" | grep -qiE "non-zero|non zero|nonzero"; then
-    pass "F5a WCD-7 mentions stopping on non-zero exit"
-  else
-    fail "F5a WCD-7 does not mention non-zero stop condition"
-  fi
-  if echo "$WCD7_BLOCK" | grep -qF "/supervisor-report"; then
-    pass "F5b WCD-7 mentions /supervisor-report"
-  else
-    fail "F5b WCD-7 does not mention /supervisor-report"
-  fi
-fi
-
-# F6: Completion references WCD-7; phrase "once WCD-6 passes" removed
-if [ -f "$SKILL_MD" ]; then
-  COMPLETION_BLOCK=$(awk '/^## Completion/{f=1} f{print}' "$SKILL_MD")
-  if echo "$COMPLETION_BLOCK" | grep -qF "WCD-7"; then
-    pass "F6a Completion section references WCD-7"
-  else
-    fail "F6a Completion section does not reference WCD-7"
-  fi
-  if echo "$COMPLETION_BLOCK" | grep -qF "once WCD-6 passes"; then
-    fail "F6b Completion section still contains 'once WCD-6 passes' (must be removed)"
-  else
-    pass "F6b Completion section does not contain 'once WCD-6 passes'"
-  fi
-fi
+echo "--- F: Completion section and size static checks ---"
+# #3143: WCD-7 (bin/stage-review-scope-files.js staging) was removed with the impl-free review
+# scope; its F1-F6 checks went with it.
 
 # F7: Completion has next-step line
 if [ -f "$SKILL_MD" ]; then

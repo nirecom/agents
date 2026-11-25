@@ -176,7 +176,7 @@ pp_run_secloop() { # <repo> ; prints the security-code loop's reviewer report
     (cd "$1" && _timeout env PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
         bash "$PP_SECLOOP" --format security-code \
         --session-id "ppsec$PP_SECLOOP_SEQ" --plans-dir "$plans" \
-        --cap 2 --max-extensions 1 --extensions-used 0 \
+        --cap 2 \
         --accepted-tradeoffs "$tradeoffs" --repo-root "$1" 2>/dev/null) || true
 }
 

@@ -111,7 +111,6 @@ _ew_run() {
     (
         export SESSION_ID="$EW_SID"
         export PLANS_DIR="$EW_PLANS"
-        export EXTENSIONS_USED="0"
         # Keep the review-tests wrapper out of its git merge-base scope block.
         export REVIEW_TESTS_FULL_SCAN="1"
         unset CTX_SURVEY_CODE CTX_SURVEY_HISTORY CTX_CONCERNS_LOG 2>/dev/null || true

@@ -33,7 +33,12 @@ check_contains() { if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else 
 check_not_contains() { if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1" "did NOT expect [$2] in: $3"; else pass "$1"; fi; }
 
 # Freshness answers no-tests (fresh) when 0 test files are staged, so every
-# fixture stages tests/x.sh plus hooks/impl.js.
+# fixture stages tests/x.sh plus hooks/impl.js. Since #3143 the scope is the staged
+# tests plus the session's detail plan: the seed completes detail and writes its plan at
+# the owned path, and a recorded manifest is {v:2, files, detail:DETAIL_HASH}.
+DETAIL_BODY='# detail fixture'
+DETAIL_HASH="$(node -e "process.stdout.write(require('crypto').createHash('sha256').update(process.argv[1] + '\n').digest('hex').slice(0,16))" "$DETAIL_BODY")"
+export DETAIL_BODY
 
 rr_repo() {
   harness_git_init "$1"
@@ -62,6 +67,7 @@ for (const s of ["run_tests","review_security","docs","review_docs","user_verifi
 const st = {version:1, session_id:sid, steps, closes_issues:[2482]};
 if (wt) st.session_worktree = wt;
 fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, sid + ".json"), JSON.stringify(st));
+fs.writeFileSync(path.join(process.env.WORKFLOW_PLANS_DIR, sid + "-detail.md"), process.env.DETAIL_BODY + "\n");
 JS
 
 IFS= read -r -d '' SEND_JS <<'JS'
@@ -84,7 +90,6 @@ try {
     summary: rt.warnings_summary ? "present" : "gone",
     reason: rt.warnings_accepted_reason || "none",
     manifest: rt.review_scope_manifest ? "present" : "absent",
-    impl: files["hooks/impl.js"] || "none",
     tests: files["tests/x.sh"] || "none"
   };
   process.stdout.write(String(v[process.argv[2]]));
@@ -95,7 +100,7 @@ IFS= read -r -d '' FRESH_JS <<'JS'
 try {
   const ev = require(process.env.EVIDENCE_N);
   const s = require(process.env.WFSTATE_N).readState(process.argv[1]);
-  const f = ev.evaluateReviewScopeFreshness(s.steps.review_tests, ev.computeReviewScopeFingerprint(process.argv[2]));
+  const f = ev.evaluateReviewScopeFreshness(s.steps.review_tests, ev.computeReviewScopeFingerprint(process.argv[2], { sessionId: process.argv[1] }));
   process.stdout.write(f.fresh + ":" + f.reason);
 } catch (e) { process.stdout.write("FRESH_ERROR:" + e.message); }
 JS
@@ -114,22 +119,23 @@ fresh() { run_with_timeout 60 node -e "$FRESH_JS" "$1" "$2"; }
 accept_cmd() { printf 'echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: %s>>"' "$1"; }
 WC_CMD='echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"'
 REASON="user accepts remaining gaps"
-OLD_MANIFEST='{"v":1,"files":{"tests/x.sh":"oldoid"}}'
+OLD_MANIFEST="{\"v\":2,\"files\":{\"tests/x.sh\":\"oldoid\"},\"detail\":\"$DETAIL_HASH\"}"
 
-# make_repo <dir>: repo with tests/x.sh and hooks/impl.js staged; sets TESTS_OID IMPL_OID.
+# make_repo <dir>: repo with tests/x.sh and hooks/impl.js staged; sets TESTS_OID.
 make_repo() {
   rr_repo "$1"
   rr_stage "$1" tests/x.sh "echo x"
   rr_stage "$1" hooks/impl.js "impl"
   TESTS_OID="$(rr_oid "$1" tests/x.sh)"
-  IMPL_OID="$(rr_oid "$1" hooks/impl.js)"
 }
-manifest_json() { printf '{"v":1,"files":{"tests/x.sh":"%s"}}' "$1"; }
-# reopen_via_sentinel <sid> <repo> <extra-rt-fields>: complete + tests-only manifest,
-# then the real write_code completion sentinel reopens review_tests.
+manifest_json() { printf '{"v":2,"files":{"tests/x.sh":"%s"},"detail":"%s"}' "$1" "$DETAIL_HASH"; }
+# reopen_via_sentinel <sid> <repo> <extra-rt-fields>: complete with the reviewed manifest,
+# then write_code re-stages tests/x.sh and its real completion sentinel reopens review_tests.
 reopen_via_sentinel() {
   make_repo "$2"
   seed_state "$1" "{\"status\":\"complete\",\"review_scope_manifest\":$(manifest_json "$TESTS_OID")$3}" pending
+  rr_stage "$2" tests/x.sh "echo x-rewritten"
+  TESTS_OID="$(rr_oid "$2" tests/x.sh)"
   send_cmd "$1" "$(np "$2")" "$WC_CMD" >/dev/null
 }
 
@@ -144,7 +150,7 @@ check "AR1: status restored to complete" "complete" "$(sv ar1sid status)"
 check "AR1: reopen_reason cleared" "none" "$(sv ar1sid reopen)"
 check "AR1: manifest present" "present" "$(sv ar1sid manifest)"
 check_contains "AR1: output says restored to complete" "restored to complete" "$AR1_OUT"
-check "AR1b: manifest records the current impl oid" "$IMPL_OID" "$(sv ar1sid impl)"
+check "AR1b: manifest records the current tests oid" "$TESTS_OID" "$(sv ar1sid tests)"
 check "AR1b-post: freshness is fresh after accept" "true:match" "$(fresh ar1sid "$R1_N")"
 check "AR3: acceptance reason stored as warnings_accepted_reason" "$REASON" "$(sv ar1sid reason)"
 check "AR1: warnings_summary cleared" "gone" "$(sv ar1sid summary)"
@@ -167,7 +173,7 @@ check "AR4-pre: reopened without any warnings_summary" "pending:write-code-stale
 send_cmd_glossary ar4sid "$R4_N" "$(accept_cmd "$REASON")" >/dev/null
 check "AR4: recovers to complete (old early return removed)" "complete" "$(sv ar4sid status)"
 check "AR4: reopen_reason cleared" "none" "$(sv ar4sid reopen)"
-check "AR4: manifest is current" "$IMPL_OID" "$(sv ar4sid impl)"
+check "AR4: manifest is current" "$TESTS_OID" "$(sv ar4sid tests)"
 check "AR4: freshness is fresh after accept" "true:match" "$(fresh ar4sid "$R4_N")"
 AR2B_OUT="$(cd "$R4_N" && CLAUDE_PROJECT_DIR="$R4_N" run_with_timeout 60 node "$NEXT_STEP_N" --session ar4sid 2>/dev/null)"
 check_contains "AR2b: next-step returns an ACTION" "ACTION=" "$AR2B_OUT"
@@ -243,7 +249,7 @@ case_begin "recovers-for-write-code-missing-without-manifest" "hooks/workflow-st
 recover_case armsid write-code-missing ""
 check "ARM: status restored to complete" "complete" "$(sv armsid status)"
 check "ARM: reopen_reason cleared" "none" "$(sv armsid reopen)"
-check "ARM: manifest holds the current impl oid" "$IMPL_OID" "$(sv armsid impl)"
+check "ARM: manifest holds the current tests oid" "$TESTS_OID" "$(sv armsid tests)"
 check "ARM: freshness is fresh" "true:match" "$(fresh armsid "$(np "$TMPDIR_BASE/armsid-repo")")"
 case_end
 
@@ -251,7 +257,7 @@ case_begin "recovers-for-write-code-unavailable-with-old-manifest" "hooks/workfl
 recover_case aru2sid write-code-unavailable "$OLD_MANIFEST"
 check "ARU: status restored to complete" "complete" "$(sv aru2sid status)"
 check "ARU: reopen_reason cleared" "none" "$(sv aru2sid reopen)"
-check "ARU: manifest holds the current impl oid" "$IMPL_OID" "$(sv aru2sid impl)"
+check "ARU: manifest holds the current tests oid" "$TESTS_OID" "$(sv aru2sid tests)"
 check "ARU: freshness is fresh" "true:match" "$(fresh aru2sid "$(np "$TMPDIR_BASE/aru2sid-repo")")"
 case_end
 
@@ -279,15 +285,15 @@ case_begin "linked-worktree-scope-is-recorded" "hooks/workflow-mark/review-tests
 R10="$TMPDIR_BASE/r10-main"; L10="$TMPDIR_BASE/r10-linked"
 rr_repo "$R10"
 rr_linked "$R10" "$L10" feature/r10
-rr_stage "$L10" tests/x.sh "echo x"
+rr_stage "$L10" tests/x.sh "echo x-linked"
 rr_stage "$L10" hooks/impl.js "impl"
-L10_IMPL="$(rr_oid "$L10" hooks/impl.js)"
+L10_TESTS="$(rr_oid "$L10" tests/x.sh)"
 L10_N="$(np "$L10")"
 seed_state ar10sid "{\"status\":\"pending\",\"reopen_reason\":\"write-code-stale\",\"review_scope_manifest\":$OLD_MANIFEST}" complete "$L10_N"
 # The boundary resolves the linked session worktree here, so the hook keeps the neutral cwd.
 glossary_check_record ar10sid "$L10_N" tests
 send_cmd ar10sid "$(np "$R10")" "$(accept_cmd "$REASON")" >/dev/null
 check "AR10: status restored to complete" "complete" "$(sv ar10sid status)"
-check "AR10: manifest holds the linked worktree impl oid" "$L10_IMPL" "$(sv ar10sid impl)"
+check "AR10: manifest holds the linked worktree tests oid" "$L10_TESTS" "$(sv ar10sid tests)"
 check "AR10: fresh against the linked worktree" "true:match" "$(fresh ar10sid "$L10_N")"
 case_end

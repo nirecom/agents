@@ -86,7 +86,7 @@ run_loop() {
     local tmp="$1" sid="$2" rc_forced="$3" target="$4"
     mkdir -p "$tmp/transcripts"
     env -u CLAUDE_CODE_SESSION_ID \
-        AGENTS_MAIN_ROOT="$CFG" SESSION_ID="$sid" PLANS_DIR="$tmp/wf" EXTENSIONS_USED="0" \
+        AGENTS_MAIN_ROOT="$CFG" SESSION_ID="$sid" PLANS_DIR="$tmp/wf" \
         REVIEW_TESTS_FULL_SCAN=1 FORCE_RC="$rc_forced" FORCE_TARGET="$target" \
         WORKFLOW_STATE_DIR="$tmp/wf" WORKFLOW_PLANS_DIR="$tmp/wf" \
         CLAUDE_TRANSCRIPT_BASE_DIR="$tmp/transcripts" \
@@ -102,7 +102,7 @@ run_loop_at() {
     mkdir -p "$tmp/transcripts"
     ( cd "$dir" 2>/dev/null || exit 90
       env -u CLAUDE_CODE_SESSION_ID \
-          AGENTS_MAIN_ROOT="$CFG" SESSION_ID="$sid" PLANS_DIR="$tmp/wf" EXTENSIONS_USED="0" \
+          AGENTS_MAIN_ROOT="$CFG" SESSION_ID="$sid" PLANS_DIR="$tmp/wf" \
           REVIEW_TESTS_FULL_SCAN=1 FORCE_RC="$rc_forced" FORCE_TARGET="$target" \
           WORKFLOW_STATE_DIR="$tmp/wf" WORKFLOW_PLANS_DIR="$tmp/wf" \
           CLAUDE_TRANSCRIPT_BASE_DIR="$tmp/transcripts" \

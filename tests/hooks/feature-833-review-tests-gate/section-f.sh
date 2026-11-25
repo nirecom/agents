@@ -60,6 +60,8 @@ write_state_f() {
   }
 }
 EOF
+    # #3143: the detail plan compute_manifest's RT_DETAIL hashes, in the gate's plans dir.
+    printf '# detail\n' > "$plans_dir/${sid}-detail.md"
     # #2277: approvals hashed against the plans dir the gate runs with (run_gate_wsid).
     WORKFLOW_PLANS_DIR="$plans_dir" run_with_timeout 15 node "$SCRIPT_CHECKOUT_ROOT/tests/lib/plan-approval-fixture.js" \
         inject-complete "$WORKFLOW_DIR/${sid}.json" clarify_intent outline detail >/dev/null 2>&1

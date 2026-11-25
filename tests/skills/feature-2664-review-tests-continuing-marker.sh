@@ -3,7 +3,7 @@
 # Tests: skills/review-tests/scripts/run-codex-review-loop.sh, bin/lib/codex-review-loop/review-wrapper-control.sh
 # Tags: review-tests, review-loop, continuing-marker, fingerprint, warnings-accepted, recovery, scope:issue-specific, pwsh-not-required, TL2, feature-2478
 #
-# #2664: a review that ends on exit 1 or 5 (round continuing) leaves evidence for the
+# #2664: a review that ends on exit 1 (round continuing) leaves evidence for the
 # WARNINGS_ACCEPTED recovery: <sid>.control/test-review-continuing.txt, line 1 = rc,
 # line 2 = review-scope fingerprint. Other exits never write it, the next start removes a stale
 # one, the terminal guard keeps its behavior. #2842: unreviewed marker cleared pre-review, exit 8 exit.
@@ -41,7 +41,8 @@ fi
 # Fake checkout: the real wrapper + bin/lib + evidence.js, stubbed bin entrypoints.
 build_fake_config() {
     local fake; fake=$(make_tmp)
-    script_checkout_fixture_copy "$fake" bin/lib hooks/lib skills/review-tests/scripts >&2 || return 1
+    # hooks/workflow-state: #3143 S6's detailElement reads the session state through it.
+    script_checkout_fixture_copy "$fake" bin/lib hooks/lib hooks/workflow-state skills/review-tests/scripts >&2 || return 1
     mkdir -p "$fake/bin" "$fake/hooks/workflow-gate"
     # STUB_LOG records that the review itself was launched; STUB_CC_SID lets a case make CC sid != SESSION_ID.
     printf '#!/usr/bin/env bash\n[ -z "${STUB_LOG:-}" ] || echo ran >> "$STUB_LOG"\nexit "${STUB_RC:-0}"\n' > "$fake/bin/run-codex-review-loop"
@@ -84,9 +85,10 @@ cont_of() { printf '%s' "$1/wf/$SID.control/test-review-continuing.txt"; }
 term_of() { printf '%s' "$1/wf/$SID.control/test-review-terminal.txt"; }
 line_of() { sed -n "${2}p" "$1" 2>/dev/null; }
 
-# expected_fp <repo> — the review-scope fingerprint through the same SSOT the wrapper uses.
+# expected_fp <repo> — the review-scope fingerprint through the same SSOT the wrapper uses, scoped
+# to $SID like the wrapper's CC sid (no state for it here, so detail is "none").
 expected_fp() {
-    bash "$RWT" 30 node -e 'const r=require(process.argv[1]).computeReviewScopeFingerprint(process.argv[2]); process.stdout.write(r.ok ? String(r.fingerprint||"") : "")' "$EVIDENCE_N" "$(np "$1")" 2>/dev/null
+    bash "$RWT" 30 node -e 'const r=require(process.argv[1]).computeReviewScopeFingerprint(process.argv[2],{sessionId:process.argv[3]}); process.stdout.write(r.ok ? String(r.fingerprint||"") : "")' "$EVIDENCE_N" "$(np "$1")" "$SID" 2>/dev/null
 }
 
 # run_loop <root> <fake> <repo> <stub_rc> → prints the wrapper's exit code
@@ -94,7 +96,7 @@ run_loop() {
     local root="$1" fake="$2" repo="$3" rc="$4" ec
     ( cd "$repo" && pinned "$root" AGENTS_MAIN_ROOT="$fake" SESSION_ID="$SID" \
         PLANS_DIR="$(np "$root/plans")" CLAUDE_CODE_SESSION_ID="$SID" \
-        EXTENSIONS_USED=0 STUB_RC="$rc" "$RWT" 40 bash "$fake/$SCRIPT_REL" >/dev/null 2>&1 )
+        STUB_RC="$rc" "$RWT" 40 bash "$fake/$SCRIPT_REL" >/dev/null 2>&1 )
     ec=$?
     printf '%s' "$ec"
 }
@@ -217,7 +219,7 @@ put_ctl() { mkdir -p "${1%/*}"; printf '%s\n%s\n' "$2" "$3" > "$1"; }
 run_wrapper() {
     local root="$1" fake="$2" repo="$3" ec
     ( cd "$repo" && pinned "$root" AGENTS_MAIN_ROOT="$fake" SESSION_ID="$5" STUB_CC_SID="$6" \
-        PLANS_DIR="$(np "$7")" EXTENSIONS_USED=0 STUB_RC="$4" STUB_LOG="$8" \
+        PLANS_DIR="$(np "$7")" STUB_RC="$4" STUB_LOG="$8" \
         "$RWT" 40 bash "$fake/$SCRIPT_REL" >/dev/null 2>"$9" )
     ec=$?
     printf '%s' "$ec"
@@ -227,7 +229,9 @@ run_wrapper() {
 accept_as() {
     local root="$1" sid="$2" repo="$3" cfg steps="" s
     cfg="$root/cfg"; mkdir -p "$cfg" "$root/transcripts"; : > "$cfg/.env"
-    for s in workflow_init clarify_intent research outline detail branching_complete write_tests write_code; do steps="$steps\"$s\":{\"status\":\"complete\"},"; done
+    # detail skipped: its element stays "none", matching the markers' expected_fp (#3143 S6).
+    for s in workflow_init clarify_intent research outline branching_complete write_tests write_code; do steps="$steps\"$s\":{\"status\":\"complete\"},"; done
+    steps="$steps\"detail\":{\"status\":\"skipped\"},"
     for s in run_tests review_security docs review_docs user_verification cleanup pre_final_report_gate final_report; do steps="$steps\"$s\":{\"status\":\"pending\"},"; done
     printf '{"version":1,"session_id":"%s","steps":{%s"review_tests":{"status":"in_progress"}},"closes_issues":[2842]}' "$sid" "$steps" > "$root/wf/$sid.json"
     ( cd "$repo" && pinned "$root" AGENTS_MAIN_ROOT="$(np "$cfg")" CLAUDE_TRANSCRIPT_BASE_DIR="$(np "$root/transcripts")" \
@@ -393,9 +397,9 @@ case_begin "rwc-arm-continuing-unit" "bin/lib/codex-review-loop/review-wrapper-c
 run_case_unit
 case_end
 
-case_begin "continuing-marker-written-for-rc-1-5" "skills/review-tests/scripts/run-codex-review-loop.sh"
+case_begin "continuing-marker-written-for-rc-1" "skills/review-tests/scripts/run-codex-review-loop.sh"
+# #3143 S10: the loop no longer exits 5, so the wrapper arms the continuing marker on exit 1 only.
 run_case_continuing 1
-run_case_continuing 5
 case_end
 
 case_begin "continuing-marker-absent-for-other-rc" "skills/review-tests/scripts/run-codex-review-loop.sh"

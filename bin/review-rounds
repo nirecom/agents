@@ -2,20 +2,19 @@
 "use strict";
 // bin/review-rounds — CLI of the step-wide review record (#2938 D5). Dispatch only: the record
 // lives in bin/lib/codex-review-loop/review-rounds-store.js, classification in review-rounds.js.
-// Exit: 0 ok, 2 usage / rejected value, 3 cannot derive (derive-ext), 4 HALT, 5 row parked (append;
-// append --no-park parks nothing and is 4), 6 pm-review round cap reached (append --request writes nothing).
+// Exit: 0 ok, 1 workflow state unreadable (append / next-round write and print nothing), 2 usage /
+// rejected value, 4 HALT, 5 row parked (append; append --no-park parks nothing and is 4), 6 pm-review
+// round cap reached (append --request writes nothing).
 
-const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const LIB = path.join(__dirname, "lib", "codex-review-loop");
 const store = require(path.join(LIB, "review-rounds-store"));
 const rounds = require(path.join(LIB, "review-rounds"));
-const { readInterval } = require(path.join(LIB, "state-interval"));
 const PMW = () => require(path.join(__dirname, "..", "hooks", "lib", "pm-review-writer"));
 
 // Flags that take no value.
-const SWITCHES = new Set(["no-park", "request", "high"]);
+const SWITCHES = new Set(["no-park", "request"]);
 const EXIT_PM_REVIEW_CAP = 6;
 const PM_VERDICTS = ["OK", "NOT_OK"];
 
@@ -25,6 +24,7 @@ function parse(argv) {
     const m = /^--([a-z-]+)$/.exec(argv[i]);
     if (!m) throw new store.StoreError(2, `unexpected argument: ${argv[i]}`);
     if (SWITCHES.has(m[1])) { o[m[1]] = true; continue; }
+    if (argv[i + 1] === undefined) throw new store.StoreError(2, `--${m[1]} needs a value`);
     o[m[1]] = argv[i + 1];
     i += 1;
   }
@@ -38,7 +38,6 @@ const int = (v, name) => {
   if (!/^-?\d+$/.test(String(v))) throw new store.StoreError(2, `--${name} must be an integer: ${v}`);
   return Number(v);
 };
-const optInt = (v, name) => (v === undefined || v === "" ? null : int(v, name));
 const base = (o) => ({ sid: o.session, format: o.format });
 
 // pm-review rows (#3144 S1-4): the CLI decides counter_round and source; a caller's value is never used.
@@ -68,7 +67,7 @@ function pmReviewAppend(o) {
   const j = W.judgePmWrite({ callerSid: caller, targetSid: o.session, kind: W.FORMAT, target });
   if (!j.ok) refused(2, j.reason);
   const round = Number(o.round);
-  const verdict = o.verdict === "NOT_OK" && o.high === true && round === rounds.PM_REVIEW_CAP ? W.VERDICT_AUTO_EXTEND : o.verdict;
+  const verdict = o.verdict;
   const row = store.appendRow(Object.assign(rowBase, {
     counter_round: round, verdict, source: W.SOURCE_PM, run_id: W.PR_RUN_PREFIX + Number(o.pr), fingerprint: o.fingerprint,
     writer_sid: caller,
@@ -83,7 +82,7 @@ const COMMANDS = {
     if (o.format === "pm-review") return pmReviewAppend(o);
     need(o, "counter-round", "exit", "verdict", "source", "run-id");
     store.appendFromWrapper(Object.assign(base(o), {
-      counter_round: int(o["counter-round"], "counter-round"), exit: int(o.exit, "exit"), verdict: o.verdict,
+      round: int(o["counter-round"], "counter-round"), exit: int(o.exit, "exit"), verdict: o.verdict,
       source: o.source, run_id: o["run-id"], fingerprint: o.fingerprint || null, noPark: o["no-park"] === true,
     }));
   },
@@ -93,28 +92,14 @@ const COMMANDS = {
   preflight: (o) => store.preflight(base(o)),
   summary: (o) => {
     const s = rounds.summarize({ sid: o.session, format: o.format });
-    const lines = ["rows", "current_cycle", "extensions_used", "duplicate_rows", "unreadable_rows"].map((k) => `${k}=${s[k]}`);
-    lines.push(`explore=${s.by_kind.explore}`, `confirm=${s.by_kind.confirm}`, `codex=${s.by_source.codex}`, `cc_fallback=${s.by_source.cc_fallback}`);
-    for (const f of s.fingerprints) lines.push(`fingerprint ${f.loop_cycle} ${f.row_no} ${f.counter_round} ${f.fingerprint}`);
+    const lines = ["rows", "duplicate_rows", "unreadable_rows"].map((k) => `${k}=${s[k]}`);
+    lines.push(`codex=${s.by_source.codex}`, `cc_fallback=${s.by_source.cc_fallback}`);
+    for (const f of s.fingerprints) lines.push(`fingerprint ${f.reentry} ${f.round} ${f.fingerprint}`);
     return lines.join("\n");
   },
-  "derive-ext": (o) => {
-    need(o, "counter-round");
-    const v = rounds.deriveExtensions(o.session, o.format, int(o["counter-round"], "counter-round"));
-    if (v === null) throw new store.StoreError(3, "the review record cannot derive EXTENSIONS_USED for this cycle");
-    return `extensions_used=${v}`;
-  },
-  "older-input": (o) => {
-    need(o, "ledger");
-    const text = fs.existsSync(o.ledger) ? fs.readFileSync(o.ledger, "utf8") : "";
-    return rounds.olderInput(store.readRows(o.session, o.format).parsed, text, o.fingerprint || null)
-      .map((c) => `${c.id} ${c.round}`).join("\n");
-  },
-  interval: (o) => {
-    const iv = readInterval(o.session, optInt(o["since-seq"], "since-seq") || 0, optInt(o["until-seq"], "until-seq"),
-      o.format ? { format: o.format, sinceAt: o["since-at"] || null } : {});
-    return ["state", "head_seq", "has_reset", "has_write_code", "has_audit_block"]
-      .map((k) => `${k}=${typeof iv[k] === "boolean" ? Number(iv[k]) : iv[k]}`).concat(`kinds=${iv.kinds.join(",")}`).join("\n");
+  "next-round": (o) => {
+    const n = store.nextRound(Object.assign(base(o), { stateSid: o["state-sid"] || o.session }));
+    return `round=${n.round}\nreentry=${n.reentry}`;
   },
 };
 
@@ -123,7 +108,7 @@ function main(argv) {
   if (!cmd) throw new store.StoreError(2, `usage: review-rounds <${Object.keys(COMMANDS).join("|")}> --session S --format F ...`);
   const o = parse(argv.slice(1));
   need(o, "session");
-  if (argv[0] !== "interval") need(o, "format");
+  need(o, "format");
   const out = cmd(o);
   if (out) process.stdout.write(`${out}\n`);
 }

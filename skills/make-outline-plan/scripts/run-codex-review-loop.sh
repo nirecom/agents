@@ -3,7 +3,6 @@ set -euo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 : "${SESSION_ID:?SESSION_ID not set}"
 : "${PLANS_DIR:?PLANS_DIR not set}"
-: "${EXTENSIONS_USED:?EXTENSIONS_USED not set}"
 
 # shellcheck source=bin/lib/codex-review-loop/review-wrapper-control.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/bin/lib/codex-review-loop/review-wrapper-control.sh" || exit 4
@@ -34,7 +33,7 @@ args=(
   --session-id "$SESSION_ID"
   --plans-dir "$PLANS_DIR"
   --draft-file "$DRAFT_FILE"
-  --cap 2 --max-extensions 1 --extensions-used "$EXTENSIONS_USED"
+  --cap 2
   --accepted-tradeoffs "$ACCEPTED_TRADEOFFS_FILE"
   --class-members "$INTENT_FILE"
 )

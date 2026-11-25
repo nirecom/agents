@@ -133,7 +133,7 @@ rm -f "$CONTEXT_LOG"
 
 ( cd "$FIXTURE_REPO" && \
     AGENTS_MAIN_ROOT="$FAKE_AGENTS_ROOT" SESSION_ID="$SID" CLAUDE_CODE_SESSION_ID="$SID" \
-    PLANS_DIR="$PLANS_DIR" EXTENSIONS_USED=0 \
+    PLANS_DIR="$PLANS_DIR" \
     "$RWT" 120 bash "$LOOP_SH" >/dev/null 2>&1 || true )
 
 if context_contains_changed_files "src/app.js"; then
@@ -155,7 +155,7 @@ CHANGED_FILE_LOG="$TMPDIR_BASE/changed-files.txt"
 
 ( cd "$FIXTURE_REPO" && \
     AGENTS_MAIN_ROOT="$FAKE_AGENTS_ROOT" SESSION_ID="$SID" CLAUDE_CODE_SESSION_ID="$SID" \
-    PLANS_DIR="$PLANS_DIR" EXTENSIONS_USED=0 \
+    PLANS_DIR="$PLANS_DIR" \
     REVIEW_TESTS_FULL_SCAN=1 \
     "$RWT" 120 bash "$LOOP_SH" >/dev/null 2>&1 || true )
 
@@ -178,7 +178,7 @@ rm -f "$CONTEXT_LOG"
 
 ( cd "$FIXTURE_REPO" && \
     AGENTS_MAIN_ROOT="$FAKE_AGENTS_ROOT" SESSION_ID="$SID" CLAUDE_CODE_SESSION_ID="$SID" \
-    PLANS_DIR="$PLANS_DIR" EXTENSIONS_USED=0 \
+    PLANS_DIR="$PLANS_DIR" \
     "$RWT" 120 bash "$LOOP_SH" >/dev/null 2>&1 || true )
 
 both_present=0
@@ -202,7 +202,7 @@ rm -f "$CONTEXT_LOG"
 
 ( cd "$FIXTURE_REPO" && \
     AGENTS_MAIN_ROOT="$FAKE_AGENTS_ROOT" SESSION_ID="$SID" CLAUDE_CODE_SESSION_ID="$SID" \
-    PLANS_DIR="$PLANS_DIR" EXTENSIONS_USED=0 \
+    PLANS_DIR="$PLANS_DIR" \
     "$RWT" 120 bash "$LOOP_SH" >/dev/null 2>&1 || true )
 
 # Before fix: CONTEXT_LOG is empty (no --context passed) → test passes vacuously → FALSE GREEN.
@@ -236,7 +236,7 @@ fi
 
 
 # --- S: terminal-guard wording sweep (feature-2327) ---
-# Plan: 「terminal guard のメッセージ」 + Round-2 LOW line ~87 comment
+# Plan: the terminal guard message + Round-2 LOW line ~87 comment
 
 echo ""
 echo "--- S: terminal guard wording sweep (feature-2327) ---"

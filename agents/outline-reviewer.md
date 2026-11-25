@@ -69,7 +69,7 @@ When the outline file cannot be Read, write only `INPUT_ERROR <path>` at the sta
 - Symmetry with Research Escalation: `skills/make-detail-plan/SKILL.md` establishes
   "Approve further research / provide answer / adjust scope" on research cap. The
   revision-rounds cap is the symmetric pair. Both caps route through
-  `bin/review-loop-verdict` (exit 2 = ESCALATE, exit 5 = AUTO_EXTEND). Do NOT propose
+  `bin/review-loop-verdict` (exit 2 = ESCALATE, exit 6 = HIGH_UNRESOLVED). Do NOT propose
   alternative escalation flows that bypass this helper.
 - **Mandatory sections (structural — 2-section orthogonal check per `rules/core-principles.md` CPR-ORTH):**
   outline.md MUST contain `## Issues` verbatim from intent.md, and exactly one `## Accepted Tradeoffs (outline)`

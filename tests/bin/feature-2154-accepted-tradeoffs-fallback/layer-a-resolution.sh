@@ -146,7 +146,6 @@ run_wrapper() {
     export AGENTS_MAIN_ROOT="$FROOT"
     export SESSION_ID="$sid"
     export PLANS_DIR="$WRAP_PLANS"
-    export EXTENSIONS_USED=0
     export REVIEW_TESTS_FULL_SCAN=1
     with_timeout bash "$FROOT/skills/$stage/scripts/run-codex-review-loop.sh" >/dev/null 2>&1
   ) || WRAP_RC=$?

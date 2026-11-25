@@ -195,7 +195,7 @@ wrap() {
     W_RC=0
     W_OUT="$( cd "$dir" || exit 1
         export AGENTS_MAIN_ROOT="$ROOT"
-        SESSION_ID="$2" PLANS_DIR="$P" EXTENSIONS_USED="${WRAP_EXT:-0}" \
+        SESSION_ID="$2" PLANS_DIR="$P" \
             bash "$ROOT/skills/$1/scripts/run-codex-review-loop.sh" 2>"$errf"
     )" || W_RC=$?
     W_ERR="$(cat "$errf" 2>/dev/null)"

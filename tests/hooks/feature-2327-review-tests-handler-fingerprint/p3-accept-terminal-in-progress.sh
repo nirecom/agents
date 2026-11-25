@@ -37,7 +37,7 @@ check "TI1: reopen_reason cleared" "none" "$(sv ti1sid reopen)"
 check "TI1: warnings_summary gone" "gone" "$(sv ti1sid summary)"
 check_contains "TI1: output says terminal review accepted" "terminal review accepted" "$TI1_OUT"
 check "TI1: marker deleted" "deleted" "$(marker_state ti1sid)"
-check "TI1: manifest records current impl oid" "$IMPL_OID" "$(sv ti1sid impl)"
+check "TI1: manifest records current tests oid" "$TESTS_OID" "$(sv ti1sid tests)"
 check "TI1: freshness is fresh after accept" "true:match" "$(fresh ti1sid "$T1_N")"
 check "TI1: acceptance reason stored" "$REASON" "$(sv ti1sid reason)"
 TI1_NS="$(cd "$T1_N" && CLAUDE_PROJECT_DIR="$T1_N" run_with_timeout 60 node "$NEXT_STEP_N" --session ti1sid 2>/dev/null)"
@@ -60,7 +60,7 @@ seed_state ti3sid '{"status":"in_progress"}' complete
 write_terminal_marker ti3sid 6 fp3
 send_cmd_glossary ti3sid "$T3_N" "$(accept_cmd "$REASON")" >/dev/null
 check "TI3: status complete without reopen_reason" "complete" "$(sv ti3sid status)"
-check "TI3: manifest records current impl oid" "$IMPL_OID" "$(sv ti3sid impl)"
+check "TI3: manifest records current tests oid" "$TESTS_OID" "$(sv ti3sid tests)"
 check "TI3: freshness is fresh after accept" "true:match" "$(fresh ti3sid "$T3_N")"
 check "TI3: acceptance reason stored" "$REASON" "$(sv ti3sid reason)"
 case_end
@@ -94,11 +94,11 @@ for TI_RC in 7 "" abc; do
   check "TI6/7/11: rc=[$TI_RC] stays in_progress (fail-closed)" "in_progress" "$(sv "$TI_SID" status)"
 done
 # #3123 (S5-b): rc 3 pinned to the current scope is accepted whatever the fallback raw says,
-# and with no raw at all. Line 2 carries the current review-scope fingerprint.
-T6_FP="$(run_with_timeout 60 node -e 'process.stdout.write(String(require(process.env.EVIDENCE_N).computeReviewScopeFingerprint(process.argv[1]).fingerprint))' "$T6_N")"
+# and with no raw at all. Line 2 carries the current review-scope fingerprint of that session.
 for TI_FB in none NEEDS_REVISION APPROVED; do
   TI_SID="ti6rc3fb$(printf '%s' "$TI_FB" | tr 'A-Z_' 'a-z-')sid"
   seed_state "$TI_SID" '{"status":"in_progress"}' complete
+  T6_FP="$(run_with_timeout 60 node -e 'process.stdout.write(String(require(process.env.EVIDENCE_N).computeReviewScopeFingerprint(process.argv[1], { sessionId: process.argv[2] }).fingerprint))' "$T6_N" "$TI_SID")"
   write_terminal_marker "$TI_SID" 3 "$T6_FP"
   if [ "$TI_FB" != none ]; then
     printf '<!-- begin-codex-output -->\n%s\n<!-- end-codex-output -->\n' "$TI_FB" > "$WORKFLOW_PLANS_DIR/$TI_SID-test-review-fallback-raw.md"

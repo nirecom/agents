@@ -21,12 +21,33 @@ _rr_fp_args() {
 # rr_preflight — D2a: the record must take a row, parked rows are replayed, a leftover
 # inflight halts (exit 4); then this run's inflight is opened.
 rr_preflight() {
-  local out
-  if ! out="$(_rr_cli preflight --session "$SID" --format "$FORMAT")"; then
+  local out rc=0
+  out="$(_rr_cli preflight --session "$SID" --format "$FORMAT")" || rc=$?
+  if (( rc != 0 )); then
     echo "run-codex-review-loop: review record preflight failed for ${SID}/${FORMAT}; no review round was started" >&2
+    (( rc == 1 )) && exit 1
     exit 4
   fi
   RR_RUN_ID="$out"
+}
+
+# rr_derive_round — set RR_DERIVED_ROUND from the review record (#3143 S10: the record, not the
+# round file, is the round's source). Returns 1 on an unreadable reentry state, 4 otherwise.
+rr_derive_round() {
+  local out rc=0 line
+  RR_DERIVED_ROUND=""
+  out="$(_rr_cli next-round --session "$SID" --format "$FORMAT")" || rc=$?
+  if (( rc != 0 )); then
+    echo "run-codex-review-loop: the next round could not be derived from the review record for ${SID}/${FORMAT}" >&2
+    (( rc == 1 )) && return 1
+    return 4
+  fi
+  while IFS= read -r line; do
+    [[ "$line" == round=* ]] && RR_DERIVED_ROUND="${line#round=}"
+  done <<< "$out"
+  [[ "$RR_DERIVED_ROUND" =~ ^[1-9][0-9]*$ ]] && return 0
+  echo "run-codex-review-loop: review-rounds next-round printed no round: $out" >&2
+  return 4
 }
 
 # rr_close_inflight — EXIT-trap cleanup of an inflight no append consumed (a non-committing exit).
@@ -81,37 +102,4 @@ rr_round_landed() {
 # CC fallback re-enters the loop as a prestaged round (#2478).
 rr_exit_codex_unavailable() {
   exit 3
-}
-
-# rr_derive_extensions_used <round> — EXTENSIONS_USED as the record counts it (D3); non-zero
-# when the record cannot derive it.
-rr_derive_extensions_used() {
-  local out
-  out="$(_rr_cli derive-ext --session "$SID" --format "$FORMAT" --counter-round "$1" 2>/dev/null)" || return 1
-  printf '%s' "${out#extensions_used=}"
-}
-
-# rr_apply_extensions_used <round> — D3: the record, not the caller, owns EXT_USED. Round 1 is 0;
-# an underivable count spends the whole budget so the cap can never be overrun.
-rr_apply_extensions_used() {
-  local derived
-  if (( $1 == 1 )); then
-    derived=0
-  elif ! derived="$(rr_derive_extensions_used "$1")" || [[ ! "$derived" =~ ^[0-9]+$ ]]; then
-    echo "run-codex-review-loop: the review record cannot derive EXTENSIONS_USED for this cycle; treating the extension budget as spent" >&2
-    EXT_USED="$MAX_EXT"
-    return 0
-  fi
-  if [[ "$EXT_USED" != "$derived" ]]; then
-    echo "run-codex-review-loop: EXTENSIONS_USED from the caller (${EXT_USED}) differs from the review record (${derived}); using ${derived}" >&2
-  fi
-  EXT_USED="$derived"
-}
-
-# rr_older_input — D8: the open concerns last raised against an earlier reviewed input, one
-# "<id> <round>" per line. Display only; empty without a fingerprint or a ledger.
-rr_older_input() {
-  [[ -n "${INPUT_FP:-}" && -f "${LEDGER:-}" ]] || return 0
-  _rr_cli older-input --session "$SID" --format "$FORMAT" --ledger "$LEDGER" \
-    --fingerprint "$INPUT_FP" 2>/dev/null || true
 }

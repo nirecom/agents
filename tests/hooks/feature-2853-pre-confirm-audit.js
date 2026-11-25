@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-2853-pre-confirm-audit.js
 // Tests: hooks/lib/pre-confirm-audit.js, bin/workflow/lib/next-step/gate-mode.js, hooks/lib/audit-triggers.js, hooks/supervisor-guard/collect-audit-triggers.js, bin/workflow/lib/next-step/pm-audit-route.js, hooks/workflow-mark/conventional-audit-chosen-handler.js
-// Tags: scope:issue-specific, TL1, TL2, supervisor-audit, pre-confirm-audit, next-step-gate, audit-triggers, confirm-gate, pm-session
+// Tags: scope:issue-specific, TL1, TL2, supervisor-audit, pre-confirm-audit, next-step-gate, audit-triggers, confirm-gate, pm-session, step-reentry, reentry-limit
 // #2853: TR1-3 leave the step-completion edge table; the plan stage's `next-step --gate` arms the
 // stage's audit (audit-wait) and answers from its verdict on the current plan (ask / proceed,
 // audit-block) before the CONFIRM dialog. (a)-(j) run the real gate CLI on fixture state (TL2);
@@ -296,4 +296,22 @@ test("3144 R5 --audit-route pm[:<tag>] counts runs, releases at the cap, refuses
 caseEnd();
 caseBegin("3144 R6 WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN (plan form) arms a counted fallback run", "hooks/workflow-mark/conventional-audit-chosen-handler.js");
 test("3144 R6 WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN (plan form) arms a counted fallback run", checked(() => PR.sentinel(check)));
+caseEnd();
+
+// #3143 S9: the gate records a BLOCK verdict as a step_reentry (cause audit-block).
+const RE = require("./feature-2853-pre-confirm-audit/reentry-cases");
+caseBegin("#3143 (w1) a BLOCK verdict writes one audit-block step_reentry; a rerun keeps one", "bin/workflow/lib/next-step/gate-mode.js");
+test("#3143 (w1) a BLOCK verdict writes one audit-block step_reentry; a rerun keeps one", checked(() => RE.w1(check)));
+caseEnd();
+caseBegin("#3143 (w2) three BLOCKs on distinct runs reach REASON=reentry-limit", "bin/workflow/lib/next-step/gate-mode.js");
+test("#3143 (w2) three BLOCKs on distinct runs reach REASON=reentry-limit", checked(() => RE.w2(check)));
+caseEnd();
+caseBegin("#3143 (w3) a failed step_reentry write stays audit-block with the failure in the hint", "bin/workflow/lib/next-step/gate-mode.js");
+test("#3143 (w3) a failed step_reentry write stays audit-block with the failure in the hint", checked(() => RE.w3(check)));
+caseEnd();
+caseBegin("#3143 (w4) audit-wait, CONTINUE and WARN write no step_reentry", "bin/workflow/lib/next-step/gate-mode.js");
+test("#3143 (w4) audit-wait, CONTINUE and WARN write no step_reentry", checked(() => RE.w4(check)));
+caseEnd();
+caseBegin("#3143 (w5) cap-reached BLOCK writes audit:<runId>; a judgment error or a non-terminal cap writes none", "bin/workflow/lib/next-step/gate-mode.js");
+test("#3143 (w5) cap-reached BLOCK writes audit:<runId>; a judgment error or a non-terminal cap writes none", checked(() => RE.w5(check)));
 caseEnd();

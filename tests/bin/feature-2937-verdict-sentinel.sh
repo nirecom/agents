@@ -20,9 +20,10 @@ case_begin "t1-1-t2-1-sentinel-per-exit-and-round-files" "bin/run-codex-review-l
 sid="t1a"; F=detail-plan
 R1="$(clf_round_path "$P" "$sid" "$F")"
 LR="$(clf_last_round_path "$P" "$sid" "$F")"
-for spec in "1 1 NEEDS_REVISION 0" "2 1 NEEDS_REVISION 0" "3 5 AUTO_EXTEND 0" "4 6 HIGH_UNRESOLVED 1"; do
-    read -r rnd want name ext <<<"$spec"
-    loop "$sid" "$F" --cap 3 --max-extensions 1 --extensions-used "$ext"
+# #3143: no extension round — at cap 2 an open HIGH ends the loop at round 2 (no AUTO_EXTEND / exit 5).
+for spec in "1 1 NEEDS_REVISION" "2 6 HIGH_UNRESOLVED"; do
+    read -r rnd want name <<<"$spec"
+    loop "$sid" "$F" --cap 2
     assert_eq "round $rnd: exit $want" "$want" "$L_RC"
     assert_eq "round $rnd: the last stdout line is the sentinel" "$(sentinel "$name" "$want")" "$(last_line "$L_OUT")"
     assert_eq "round $rnd: exactly one sentinel line" "1" "$(count_lines 'REVIEW_LOOP_VERDICT:' "$L_OUT")"
@@ -35,13 +36,16 @@ done
 
 sid="t1b"
 reply "$sid" "$F" 1 "APPROVED"
-loop "$sid" "$F" --cap 2 --max-extensions 0 --extensions-used 0
+loop "$sid" "$F" --cap 2
 assert_eq "approved: exit 0" "0" "$L_RC"
 assert_eq "approved: the sentinel names APPROVED" "$(sentinel APPROVED 0)" "$(last_line "$L_OUT")"
 
 sid="t1c"
-loop "$sid" "$F" --cap 2 --max-extensions 0 --extensions-used 0
-loop "$sid" "$F" --cap 2 --max-extensions 0 --extensions-used 0 --risk-signal hook-registration
+# Round 2 at cap 2 with a risk signal escalates (#3143: no extension budget to exhaust
+# first). Round 1 always continues, even at the cap (#2276 S9-c), so the cap round is 2.
+loop "$sid" "$F" --cap 2 --risk-signal hook-registration
+assert_eq "escalate precondition: round 1 continues" "1" "$L_RC"
+loop "$sid" "$F" --cap 2 --risk-signal hook-registration
 assert_eq "escalate: exit 2" "2" "$L_RC"
 assert_eq "escalate: the sentinel names ESCALATE" "$(sentinel ESCALATE 2)" "$(last_line "$L_OUT")"
 case_end
@@ -49,7 +53,7 @@ case_end
 case_begin "t1-2-needs-revision-sentinel-matches-exit" "bin/run-codex-review-loop"
 for F in outline-plan security-plan test-review; do
     sid="t1n-$F"
-    loop "$sid" "$F" --cap 2 --max-extensions 1 --extensions-used 0
+    loop "$sid" "$F" --cap 2
     assert_eq "$F: round 1 is exit 1" "1" "$L_RC"
     assert_eq "$F: and its sentinel is NEEDS_REVISION (exit 1)" "$(sentinel NEEDS_REVISION 1)" "$(last_line "$L_OUT")"
 done
@@ -57,11 +61,11 @@ case_end
 
 case_begin "t1-4-finalize-failure-reason-before-sentinel" "bin/lib/codex-review-loop/ledger-verdict.sh"
 sid="t1d"; F=detail-plan
-loop "$sid" "$F" --cap 2 --max-extensions 0 --extensions-used 0
+loop "$sid" "$F" --cap 2
 assert_eq "precondition: round 1 continues" "1" "$L_RC"
 # A directory where finalize writes its artifact and diagnostic makes the write fail.
 mkdir -p "$(clf_artifact_path "$P" "$sid" "$F")" "$P/$sid-$F-finalize-diagnostic.txt"
-loop "$sid" "$F" --cap 2 --max-extensions 0 --extensions-used 0
+loop "$sid" "$F" --cap 2
 assert_eq "finalize failure: exit 7" "7" "$L_RC"
 assert_eq "finalize failure: the sentinel names FINALIZE_FAILED" "$(sentinel FINALIZE_FAILED 7)" "$(last_line "$L_OUT")"
 assert_eq "the FINALIZE-FAILED line appears once on stdout" "1" "$(count_lines '## Concern Ledger: FINALIZE-FAILED — ' "$L_OUT")"

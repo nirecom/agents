@@ -28,10 +28,6 @@ case_begin "complexity-and-gates" "skills/_shared/judge-task-complexity.md"
 . "$SUITE_DIR/d-complexity-and-gates.sh"
 case_end
 
-case_begin "wcd-7-staging" "skills/write-code/SKILL.md"
-. "$SUITE_DIR/e-wcd-7-staging.sh"
-case_end
-
 case_begin "lint-recipes" "skills/write-code/SKILL.md"
 . "$SUITE_DIR/f-lint-recipes.sh"
 case_end

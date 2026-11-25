@@ -44,7 +44,7 @@ try {
   var m = require(process.argv[1]);
   var st = S.readState(process.argv[2]);
   var rt = st && st.steps && st.steps.review_tests;
-  var r = m.checkReviewTests('review_tests', rt, {docsOnly:false, writeTestsEvidenceBypassed:false, repoDir:process.argv[3]});
+  var r = m.checkReviewTests('review_tests', rt, {docsOnly:false, writeTestsEvidenceBypassed:false, repoDir:process.argv[3], sessionId:process.argv[2]});
   process.stdout.write(r.action + '/' + (r.reason || '-'));
 }
 catch(e) { process.stdout.write('ERROR:' + e.message); }
@@ -53,7 +53,7 @@ catch(e) { process.stdout.write('ERROR:' + e.message); }
 
 case_begin "warnings-then-clean-complete-clears-warnings" "hooks/workflow-state/state-io/review-tests.js"
 P4_R1="$(p4_stage_repo "p4-clean-after-warnings")"; P4_S1="p4c1-$$"
-P4_FP1="$(compute_fingerprint "$(np "$P4_R1")")"
+P4_FP1="$(compute_fingerprint "$(np "$P4_R1")" "$P4_S1")"
 if [ -z "$P4_FP1" ]; then
     fail "P4-1 setup: fingerprint unavailable"
 else
@@ -73,7 +73,7 @@ case_end
 
 case_begin "warnings-accepted-reason-cleared-on-clean-complete" "hooks/workflow-state/state-io/review-tests.js"
 P4_R2="$(p4_stage_repo "p4-reason-cleared")"; P4_S2="p4c2-$$"
-P4_FP2="$(compute_fingerprint "$(np "$P4_R2")")"
+P4_FP2="$(compute_fingerprint "$(np "$P4_R2")" "$P4_S2")"
 if [ -z "$P4_FP2" ]; then
     fail "P4-2 setup: fingerprint unavailable"
 else
@@ -90,7 +90,7 @@ case_end
 
 case_begin "warnings-path-keeps-recording" "hooks/workflow-state/state-io/review-tests.js"
 P4_R3="$(p4_stage_repo "p4-warnings-path")"; P4_S3="p4c3-$$"
-P4_FP3="$(compute_fingerprint "$(np "$P4_R3")")"
+P4_FP3="$(compute_fingerprint "$(np "$P4_R3")" "$P4_S3")"
 if [ -z "$P4_FP3" ]; then
     fail "P4-3 setup: fingerprint unavailable"
 else
@@ -109,7 +109,7 @@ case_end
 
 case_begin "warnings-accepted-path-keeps-reason" "hooks/workflow-state/state-io/review-tests.js"
 P4_R4="$(p4_stage_repo "p4-accepted-path")"; P4_S4="p4c4-$$"
-P4_FP4="$(compute_fingerprint "$(np "$P4_R4")")"
+P4_FP4="$(compute_fingerprint "$(np "$P4_R4")" "$P4_S4")"
 if [ -z "$P4_FP4" ]; then
     fail "P4-4 setup: fingerprint unavailable"
 else
@@ -127,7 +127,7 @@ case_end
 
 case_begin "clean-complete-no-prior-warnings-unchanged" "hooks/workflow-state/state-io/review-tests.js"
 P4_R5="$(p4_stage_repo "p4-no-prior")"; P4_S5="p4c5-$$"
-P4_FP5="$(compute_fingerprint "$(np "$P4_R5")")"
+P4_FP5="$(compute_fingerprint "$(np "$P4_R5")" "$P4_S5")"
 if [ -z "$P4_FP5" ]; then
     fail "P4-5 setup: fingerprint unavailable"
 else
@@ -138,7 +138,7 @@ else
     p4_eq "P4-5 clean COMPLETE: warnings_summary absent" "MISSING" "$(read_step_field "$P4_S5" warnings_summary)"
     p4_eq "P4-5 clean COMPLETE: warnings_accepted_reason absent" "MISSING" "$(read_step_field "$P4_S5" warnings_accepted_reason)"
     P4_MAN5="$(read_step_field "$P4_S5" review_scope_manifest)"
-    case "$P4_MAN5" in *'"v":1'*) pass "P4-5 clean COMPLETE: manifest recorded" ;; *) fail "P4-5 clean COMPLETE: manifest recorded" "got=$P4_MAN5" ;; esac
+    case "$P4_MAN5" in *'"v":2'*) pass "P4-5 clean COMPLETE: manifest recorded" ;; *) fail "P4-5 clean COMPLETE: manifest recorded" "got=$P4_MAN5" ;; esac
     P4_GATE5="$(p4_gate "$P4_R5" "$P4_S5")"
     p4_eq "P4-5 clean COMPLETE: gate skips" "skip" "${P4_GATE5%%/*}"
 fi

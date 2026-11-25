@@ -358,7 +358,7 @@ if [[ -n "$PROJECT_ROOT_ARG" && ! -d "$PROJECT_ROOT_ARG" ]]; then
   echo "## ${CODEX_LABEL}: FAILED — PROJECT_ROOT_ARG is not a directory: $PROJECT_ROOT_ARG"
   exit 0
 fi
-if ! CRITERIA_TEXT="$(codex_core_review_criteria_block "$PROJECT_ROOT_ARG")"; then
+if ! CRITERIA_TEXT="$(codex_core_review_criteria_block "$PROJECT_ROOT_ARG" security-code)"; then
   echo "## ${CODEX_LABEL}: FAILED — review criteria unavailable"
   codex_core_log failed "review criteria unavailable" 0
   exit 0

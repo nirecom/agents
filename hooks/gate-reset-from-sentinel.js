@@ -2,7 +2,8 @@
 "use strict";
 // PreToolUse gate for the RESET_FROM sentinel (#2852): dispatch only (Pattern A).
 // Stage 1 (./gate-reset-from-sentinel/classify.js) abstains on anything without the sentinel and
-// asks on a look-alike; stage 2 (./gate-reset-from-sentinel/judge.js) answers allow or ask. Never deny.
+// asks on a look-alike; stage 2 (./gate-reset-from-sentinel/judge.js) answers allow or ask, and denies
+// only a reentry-limit ask it cannot tie to this call (#3143).
 
 const { classify } = require("./gate-reset-from-sentinel/classify");
 

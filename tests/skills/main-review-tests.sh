@@ -254,11 +254,6 @@ fi
 
 # P6: RT-2 Round-2 LOW items preserved
 if [ -f "$SKILL" ]; then
-  if grep -qF "EXTENSIONS_USED=0" "$SKILL"; then
-    pass "P6a RT-2 has Initialize EXTENSIONS_USED=0"
-  else
-    fail "P6a RT-2 missing Initialize EXTENSIONS_USED=0"
-  fi
   if grep -qF "resolve-plans-dir" "$SKILL"; then
     pass "P6b RT-2 references resolve-plans-dir.md for PLANS_DIR"
   else

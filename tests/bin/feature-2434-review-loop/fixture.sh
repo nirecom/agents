@@ -78,7 +78,7 @@ wrap() {
     local errf="$TMP/wrap-$2.err"
     W_RC=0
     ( cd "$REPO" || exit 1
-      SESSION_ID="$2" PLANS_DIR="$P" EXTENSIONS_USED="${3:-0}" \
+      SESSION_ID="$2" PLANS_DIR="$P" \
           bash "$ROOT/skills/$1/scripts/run-codex-review-loop.sh" ) >/dev/null 2>"$errf" || W_RC=$?
     W_ERR="$(cat "$errf" 2>/dev/null)"
 }

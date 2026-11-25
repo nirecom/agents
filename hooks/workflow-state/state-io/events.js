@@ -24,6 +24,9 @@ const EVENT_KINDS = [
   "cycle_boundary",
   "workflow_aborted",
   "workflow_abort_handover",
+  "step_reentry",
+  "reentry_approval",
+  "reentry_ask",
 ];
 
 const CYCLE_BOUNDARY_REASONS = ["reinit-entry", "workflow-init-complete"];
@@ -116,6 +119,9 @@ const REQUIRED_FIELDS = {
   cycle_boundary: ["closed_cycle", "reason"],
   workflow_aborted: ["reason"],
   workflow_abort_handover: ["downstream_session_id"],
+  step_reentry: ["step", "cause", "trigger_id"],
+  reentry_approval: ["step", "reason"],
+  reentry_ask: ["target", "steps", "tool_use_id"],
 };
 
 class InvalidEventError extends Error {
@@ -215,6 +221,10 @@ function validateEvent(event) {
     if (!CYCLE_BOUNDARY_REASONS.includes(event.reason)) {
       throw new InvalidEventError("event.reason must be one of: " + CYCLE_BOUNDARY_REASONS.join(", "));
     }
+  }
+  if (["step_reentry", "reentry_approval", "reentry_ask"].includes(event.kind)) {
+    const reentryError = require("../reentry/record").reentryEventError(event);
+    if (reentryError) throw new InvalidEventError(reentryError);
   }
   if (event.kind === "workflow_aborted") validateWorkflowAborted(event);
   if (event.kind === "workflow_abort_handover") validateWorkflowAbortHandover(event);
@@ -318,6 +328,8 @@ function composeAppendedState(sessionId, baseState, eventsOrBuilder, opts = {}) 
   require("../glossary-check/record").glossaryBoundaryForBatch(
     sessionId, projectState(base), projectState(withBatch), glossaryOpts
   );
+  // Backstop for step reentry (#3143): a complete step taken back to pending must record its reentry.
+  require("../reentry/record").assertReentryRecorded(projectState(base), built);
 
   // seq is assigned here and nowhere else: 1-based and contiguous over the
   // whole stream, so a gap or a duplicate is detectable as corruption.

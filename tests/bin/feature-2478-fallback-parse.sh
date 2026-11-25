@@ -16,12 +16,14 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/bin/feature-2937-review-loop/fixture.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2937-review-loop/fixture.sh"
+# Re-state the fixture's pins at this file's top level (the isolation checker reads each file on its own).
+export WORKFLOW_STATE_DIR="$WORKFLOW_STATE_DIR" WORKFLOW_PLANS_DIR="$WORKFLOW_PLANS_DIR"
 # shellcheck source=tests/bin/feature-2478-fallback/helpers.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2478-fallback/helpers.sh"
 
 # status_of <sid> <fmt> <id> — the ledger status of one concern ('' when the row is absent).
 status_of() { ledger_rows "$1" "$2" | awk -F'|' -v id="$3" '$1 == id { print $3 }'; }
-CAP=(--cap 4 --max-extensions 0 --extensions-used 0)
+CAP=(--cap 4)
 
 # halted_clean <label> <sid> <fmt> <stderr-needle> — exit 4 for the stated reason, no counter, no row.
 halted_clean() {
@@ -114,10 +116,13 @@ case_begin "brief-after-terminal-cycle-starts-round-one" "bin/lib/codex-review-l
 sid=t2b
 F=test-review
 seed_sid "$sid"
-# A prior cycle left its ledger (one open C1) and ended: the counter is gone, the ledger is not.
+# A prior cycle left its ledger (one open C1) and ended: a recorded step reentry (#3143) starts
+# the round over at 1, while the ledger file stays behind.
 loop "$sid" "$F" "${CAP[@]}"
 assert_eq "setup: the codex round 1 leaves a ledger" "1" "$(ledger_rows "$sid" "$F" | grep -c '^C1|')"
 rm -f "$(round_file "$sid" "$F")"
+node -e 'require(process.argv[1]).recordStepReentry(process.argv[2], "review_tests", { cause: "reset", triggerId: "t2b", origin: "fixture" });' \
+    "$(np "$ROOT/hooks/workflow-state/reentry")" "$sid"
 before="$(clf_digest "$(ledger_of "$sid" "$F")")|$(rows "$sid" "$F")|$(inflights "$sid" "$F")"
 brief "$sid" "$F" "${CAP[@]}"
 assert_eq "brief on a leftover ledger: exit 0" "0" "$L_RC"
@@ -129,7 +134,7 @@ assert_eq "brief leaves the ledger, rows and inflights alone" "$before" \
 report "$FX_TMP/$sid-r1.md" NEEDS_REVISION "C1. [MEDIUM] the new cycle's first concern"
 fb "$sid" "$F" "$FX_TMP/$sid-r1.md" "${CAP[@]}"
 assert_eq "the next ADVANCE parses the round-1 form: exit 1" "1" "$L_RC"
-assert_eq "the next ADVANCE is counted as round 1" "1" "$(row "$sid" "$F" -1 counter_round)"
+assert_eq "the next ADVANCE is round 1 of reentry 1" "1|1" "$(row "$sid" "$F" -1 reentry)|$(row "$sid" "$F" -1 round)"
 assert_eq "the old cycle's HIGH is archived, the new MEDIUM is C1" "MEDIUM" \
     "$(ledger_rows "$sid" "$F" | awk -F'|' '$1 == "C1" { print $2 }')"
 case_end

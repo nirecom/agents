@@ -55,16 +55,15 @@ assert_not_contains "P2: the loop does not demand the absent codex producer" \
 RL_PATH="$NO_CODEX_PATH"
 RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PERFORMED)
 run_loop_sc
-assert_eq "P3: an unresolved HIGH at the round-2 ceiling escalates on budget" \
-    "rc=5 counter=2" "rc=$LAST_RC counter=$(counter_state)"
-RL_EXT_USED=1
-run_loop_sc
-assert_eq "P3: with the extension already spent the ceiling is HIGH_UNRESOLVED" \
+# #3143: no extension round — an unresolved HIGH at the round-2 ceiling is HIGH_UNRESOLVED.
+assert_eq "P3: an unresolved HIGH at the round-2 ceiling is HIGH_UNRESOLVED" \
     "rc=6 counter=deleted" "rc=$LAST_RC counter=$(counter_state)"
 # A terminal (HIGH_UNRESOLVED) exit finalizes rather than deletes: the prestaged
 # path never drops a ledger that still holds open concerns (#2276 S8-d), so the
 # unresolved round persists for the next pass. Only the round counter is retired.
 assert_eq "P3: the terminal exit preserves the ledger for the next pass" "present" "$(file_state "$(ledger_file)")"
+run_loop_sc
+assert_eq "P3: a round past the cap is refused before review (ESCALATE, #3143 S10)" "2" "$LAST_RC"
 
 # --- P4: a clean scanner report approves ------------------------------------
 new_env
@@ -166,7 +165,7 @@ new_env
 PRESTAGED="$PLANS/scanner10.txt"
 scanner_report
 OUT_OTHER="$(cd "$RL_REPO" && PATH="$RL_PATH" bash "$LOOP_BIN" --format detail-plan \
-    --session-id "$SID" --plans-dir "$PLANS" --cap 2 --max-extensions 1 --extensions-used 0 \
+    --session-id "$SID" --plans-dir "$PLANS" --cap 2 \
     --draft-file "$PLANS/tradeoffs.md" --accepted-tradeoffs "$PLANS/tradeoffs.md" \
     --prestaged-report "$PRESTAGED" --prestaged-producer security-scanner \
     --prestaged-exec PERFORMED 2>&1)"

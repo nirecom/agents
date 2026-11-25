@@ -47,7 +47,7 @@ run_loop() {
     (cd "$REPO_LOOP" && AGENTS_MAIN_ROOT="$CFG_LOOP" PATH="$MOCK_BIN:$PATH" \
         run_with_timeout 60 bash "$LOOP_BIN" \
         --format detail-plan --session-id "$sid" --plans-dir "$LOOP_PLANS" \
-        --draft-file "$LOOP_DRAFT" --cap 3 --max-extensions 1 \
+        --draft-file "$LOOP_DRAFT" --cap 3 \
         --accepted-tradeoffs "$LOOP_TRADEOFFS" "$@" >/dev/null 2>&1) || true
 }
 
@@ -70,7 +70,7 @@ rm -f "$ARGS_CAPTURE"
 (cd "$REPO_LOOP" && AGENTS_MAIN_ROOT="$CFG_LOOP" PATH="$MOCK_BIN:$PATH" CODEX_MCP_FS=off \
     run_with_timeout 60 bash "$LOOP_BIN" \
     --format detail-plan --session-id loopB --plans-dir "$LOOP_PLANS" \
-    --draft-file "$LOOP_DRAFT" --cap 3 --max-extensions 1 \
+    --draft-file "$LOOP_DRAFT" --cap 3 \
     --accepted-tradeoffs "$LOOP_TRADEOFFS" --repo-root "$REPO_LOOP" >/dev/null 2>&1) || true
 assert_file_has "T2223D-loop-project-root-survives-mcp-off" "$ARGS_CAPTURE" "--project-root"
 assert_file_lacks "T2223D-loop-repo-root-suppressed-mcp-off" "$ARGS_CAPTURE" "--repo-root"
