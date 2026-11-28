@@ -9,7 +9,7 @@
 
 RTB_LIVE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RTB_LIVE_JS="$RTB_LIVE_LIB_DIR/run-tests-baseline-live.js"
-: "${RTB_LIVE_LAYERS_DEFAULT=1,2}"
+: "${RTB_LIVE_LAYERS_DEFAULT=1,2,3}"
 RTB_LIVE_KEY="" RTB_LIVE_ON="" RTB_LIVE_FAILED_ALL=0 RTB_LIVE_FAILED_BASE=0 RTB_LIVE_FELL_BACK=0 RTB_LIVE_OBS_OUT=""
 RTB_LIVE_LAST_REL="" RTB_LIVE_LAST_RES="" RTB_LIVE_LAST_EXC=0
 # shellcheck disable=SC2034  # ORACLE_* and RTB_LIVE_BR_OLD_* are read by the shadow (_rtb_decide_shadow_prepare)
