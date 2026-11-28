@@ -36,8 +36,7 @@ cps_counts
 
 case_begin "branch-guard-decoy-live-oracle" "bin/run-tests-baseline"
 cps_build "$TMPROOT/repo" || fail "fixture: cannot build the repo"
-cps_run "$TMPROOT/repo" "corpus-bgd-$$"
-cps_assert_live
+cps_run_switch default "$TMPROOT/repo" "corpus-bgd-$$"
 cps_assert_writes
 case_end
 

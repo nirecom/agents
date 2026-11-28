@@ -1,4 +1,6 @@
 "use strict";
+// Tests: tests/lib/baseline-unobserved-fixture.js
+// Tags: test-infrastructure, shared-lib, run-tests, baseline, fixture, scope:issue-specific
 // Shared #3067 fixture for the tests/hooks/feature-3067-* entrypoints: a git fixture repo whose HEAD
 // the approval is bound to, run_tests states seeded straight into the pinned WORKFLOW_STATE_DIR
 // (pending with a classification, or already approved), and one in-process call of the
@@ -73,8 +75,11 @@ const ann = (key, value, origin = "run-tests-hook", provenance = "observed") =>
 const status = (s, origin = "run-tests-hook", provenance = "observed") =>
   ({ kind: "step_status", step: "run_tests", status: s, provenance, origin });
 
-// rows are [path, class, detail]; entries carry the new_lines shape record writes.
-const entriesOf = (rows) => rows.map(([p, cls, detail]) => ({ path: p, class: cls, detail, new_lines: { count: 0, head: [] } }));
+// rows are [path, class, detail, base_observation?]; entries carry the shape record writes. The 4th
+// element defaults to not-observed (#3072 6th column); null leaves it out (the pre-#3072 state).
+const entriesOf = (rows) => rows.map(([p, cls, detail, obs]) => Object.assign(
+  { path: p, class: cls, detail, new_lines: { count: 0, head: [] } },
+  obs === null ? {} : { base_observation: obs === undefined ? "not-observed" : obs }));
 
 // seedPending(id, o) — a failing run_tests left pending with a baseline classification.
 // o: rows, failing (default: the rows' paths), unrunnable (default 0), head (omitted: legacy

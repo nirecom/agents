@@ -11,13 +11,19 @@
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not available"; exit 77; }
 command -v git  >/dev/null 2>&1 || { echo "SKIP: git not available";  exit 77; }
 EB_2431_DIR="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2431-run-tests-baseline"
-# shellcheck source=../feature-2431-run-tests-baseline/helpers.sh
-. "$EB_2431_DIR/helpers.sh"
-# shellcheck source=../feature-2431-run-tests-baseline/cli.sh
-. "$EB_2431_DIR/cli.sh"
+# An entrypoint that already loaded feature-2431-run-tests-baseline/_entry.sh (cli-head.sh) holds both files;
+# helpers.sh sets readonly TMPROOT and resets PASS/FAIL, so it must not load twice.
+if [ -z "${FIXTURE_TPL_DIR:-}" ]; then
+  # shellcheck source=../feature-2431-run-tests-baseline/helpers.sh
+  . "$EB_2431_DIR/helpers.sh"
+  # shellcheck source=../feature-2431-run-tests-baseline/cli.sh
+  . "$EB_2431_DIR/cli.sh"
+fi
 
 # Every budget and timeout knob a case depends on is the code's default unless a case pins it.
 unset RTB_BUDGET_TOTAL RUN_ALL_TIMEOUT_SECONDS RUN_ALL_PARALLEL
+# #3071: the live layers take a 20 s reserve; off keeps the old budget boundaries (switch test owns on).
+export RUN_TESTS_BASELINE_DECIDE_LIVE=off
 mkdir -p "$TMPROOT/transcripts"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPROOT/transcripts"
 

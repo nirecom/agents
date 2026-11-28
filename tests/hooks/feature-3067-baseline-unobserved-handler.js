@@ -17,7 +17,7 @@ const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 // Fixture isolation: pin the state / plans dirs to temp and unset the session ID before any hook loads.
 const restore = isolate();
 const F = require("../lib/baseline-unobserved-fixture");
-const { runMark, bashPayload } = require("../lib/workflow-mark-output");
+const { runMark, bashPayload, unappliedFailure, infoFailure } = require("../lib/workflow-mark-output");
 process.env.RUN_ALL_CACHE_DIR = path.join(F.TMP, "cache");
 fs.mkdirSync(process.env.RUN_ALL_CACHE_DIR);
 after(() => { restore(); F.cleanup(); });
@@ -27,7 +27,7 @@ const REASON = "base worktree could not start the test";
 const A = ["tests/bin/a.sh", "undetermined", "unrunnable-at-base"];
 const B = ["tests/bin/b.sh", "undetermined", "ambiguous-exit-142"];
 const P = ["tests/bin/p.sh", "preexisting", "base-fail"];
-const M = ["tests/bin/m.sh", "undetermined", "missing-at-base"];
+const M = ["tests/bin/m.sh", "undetermined", "missing-at-base", "not-run"];
 const asTest = ([p, c, d]) => ({ path: p, class: c, detail: d });
 const pick = (e) => ({ status: e.status, completion_basis: e.completion_basis ?? null,
   run_outcome: e.run_outcome ?? null, accept: e.baseline_unobserved_accept ?? null });
@@ -74,7 +74,7 @@ test("approve-after-real-record", () => {
   const seq = (/^SEQ=(\S+)/m.exec(cli(["failing", "--session", id]).out) || [])[1];
   assert.ok(seq, "failing printed SEQ=");
   const file = path.join(F.TMP, `${id}.tsv`);
-  fs.writeFileSync(file, `${A.join("\t")}\t0\t[]\n`);
+  fs.writeFileSync(file, `${A.join("\t")}\t0\t[]\tnot-observed\n`);
   const rec = cli(["record", "--session", id, "--seq", seq, "--classification", file, "--head", head]);
   assert.equal(rec.rc, 1, `record leaves the approvable row pending (stderr=${rec.err})`);
   const res = F.handle(id, F.sentinel(REASON), repo);
@@ -160,6 +160,24 @@ test("tool-cwd-wins-over-repo-cwd", () => {
   const ok = F.handle(id, F.sentinel(REASON), F.nonGitDir(), repo);
   assert.equal(ok.unapplied, "", `toolCwd repo approves despite a non-git repoCwd (info=${ok.info})`);
   assertApproved(id, head, [asTest(A)], "toolCwd");
+});
+caseEnd();
+
+// #3101 C9 2: a missing or empty tool_input.cwd falls back to repoCwd; an MSYS drive path (/c/...)
+// is normalized before HEAD is read (a non-git repoCwd proves the toolCwd was the one used).
+const msys = (p) => (/^[A-Za-z]:\//.test(p) ? `/${p[0].toLowerCase()}${p.slice(2)}` : p);
+
+caseBegin("tool-cwd-fallback-and-msys", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
+test("tool-cwd-fallback-and-msys", () => {
+  for (const [name, toolCwd, repoSide] of [["undefined", undefined, true], ["empty", "", true], ["msys", "msys", false]]) {
+    const repo = F.repo(`cwd-${name}`);
+    const head = F.headOf(repo);
+    const id = F.sid(`cwd-${name}`);
+    F.seedPending(id, { rows: [A], head });
+    const res = F.handle(id, F.sentinel(REASON), repoSide ? repo : F.nonGitDir(), toolCwd === "msys" ? msys(repo) : toolCwd);
+    assert.equal(res.unapplied, "", `${name}: nothing refused (info=${res.info})`);
+    assertApproved(id, head, [asTest(A)], `toolCwd ${name}`);
+  }
 });
 caseEnd();
 
@@ -283,6 +301,47 @@ test("workflow-mark-dispatches-the-sentinel", () => {
   const r = runMark(bashPayload(F.sentinel(REASON), { sid: id, cwd: repo }), { cwd: repo });
   assert.doesNotMatch(r.stdout + r.stderr, /no handler for this sentinel/, "a handler is registered");
   assertApproved(id, head, [asTest(A)], "via workflow-mark.js");
+});
+caseEnd();
+
+// Through workflow-mark.js: tool_input.cwd wins over the session cwd (repoCwd); an absent or empty one falls
+// back to it. The state records the seeding process's cwd and resolveRepoCwd prefers it to the hook's process
+// cwd, so the seed runs from the same repo the hook is spawned in (no top-level cwd, no CLAUDE_PROJECT_DIR).
+function seedFrom(dir, id, o) {
+  const prev = process.cwd();
+  process.chdir(dir);
+  try { F.seedPending(id, o); } finally { process.chdir(prev); }
+}
+const MARK_CWD = [
+  ["tool-cwd-matching", "match", "other", true],
+  ["tool-cwd-other", "other", "match", false],
+  ["tool-cwd-absent", undefined, "match", true],
+  ["tool-cwd-empty", "", "match", true],
+];
+
+caseBegin("workflow-mark-cwd-priority-and-fallback", "hooks/workflow-mark.js");
+test("workflow-mark-cwd-priority-and-fallback", () => {
+  for (const [name, toolSide, procSide, approved] of MARK_CWD) {
+    const dirs = { match: F.repo(`${name}-match`), other: F.repo(`${name}-other`) };
+    const head = F.headOf(dirs.match);
+    assert.notEqual(F.commit(dirs.other, "other.txt"), head, `${name}: control: the two repos have different HEADs`);
+    const id = F.sid(name);
+    seedFrom(dirs[procSide], id, { rows: [A], head });
+    assert.equal(String(F.readState(id).cwd || "").replace(/\\/g, "/").toLowerCase(), dirs[procSide].toLowerCase(),
+      `${name}: control: the session cwd is the process-cwd repo`);
+    const before = pick(F.runTests(id));
+    const payload = bashPayload(F.sentinel(REASON), { sid: id });
+    if (toolSide !== undefined) payload.tool_input.cwd = toolSide === "" ? "" : dirs[toolSide];
+    const r = runMark(payload, { cwd: dirs[procSide], env: { CLAUDE_PROJECT_DIR: undefined } });
+    if (approved) {
+      assert.equal(infoFailure(r, /RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED/), null, `${name}: approval message`);
+      assertApproved(id, head, [asTest(A)], `workflow-mark ${name}`);
+    } else {
+      assert.equal(unappliedFailure(r, /rejected/), null, `${name}: refused aloud`);
+      assert.deepEqual(pick(F.runTests(id)), before, `${name}: state unchanged`);
+      assert.notEqual(F.runTests(id).completion_basis, F.BASIS, `${name}: no approval basis`);
+    }
+  }
 });
 caseEnd();
 

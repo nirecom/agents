@@ -34,17 +34,20 @@ w-rc137.sh|n|1|$BA|rc:137|undetermined ambiguous-exit-137|match
 w-rc143.sh|n|1|$BA|rc:143|undetermined ambiguous-exit-143|match
 TABLE
 cps_counts
+# No row needs the merge base side, so the CLI never resolves it and prints no `merge-base resolved` line.
+CPS_MB_LINES=0
 
 case_begin "without-base-live-oracle" "bin/run-tests-baseline"
 cps_build "$TMPROOT/repo" || fail "fixture: cannot build the repo"
 cps_run "$TMPROOT/repo" "corpus-wob-$$"
 cps_assert_live
+cps_assert_mb_resolved "without-base"
 cps_assert_writes
 case_end
 
 case_begin "without-base-divergence-log" "bin/lib/run-tests-baseline-decide-shadow.js"
 adl_check "without-base" "$CPS_OUT" "$RUN_ALL_CACHE_DIR" "compared=$CPS_WANT_C" "no_comparison=$CPS_WANT_N"
-if [ -n "$ADL_LOG" ] && sed -n '2p' "$ADL_LOG" | grep -q $'\t-$'; then pass "without-base: B2 of the RUN line is - (merge base not resolved)"
+if [ -n "$ADL_LOG" ] && awk -F'\t' 'NR == 2 && $1 == "RUN" && $4 == "-" { ok = 1 } END { exit !ok }' "$ADL_LOG"; then pass "without-base: B2 of the RUN line is - (merge base not resolved)"
 else fail "without-base: B2 of the RUN line is not -:$(sed -n '2p' "${ADL_LOG:-/dev/null}")"; fi
 case_end
 

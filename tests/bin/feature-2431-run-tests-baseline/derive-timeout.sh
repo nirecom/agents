@@ -12,6 +12,8 @@
 export WORKFLOW_STATE_DIR="$(np "$WF_DIR")" WORKFLOW_PLANS_DIR="$(np "$PLANS_DIR")"
 declare -F harness_assert_isolated >/dev/null || . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 harness_assert_isolated
+# #3071: the live layers take a 20 s reserve; off keeps the old budget boundaries (switch test owns on).
+export RUN_TESTS_BASELINE_DECIDE_LIVE=off
 
 # dt_eval <script> [VAR=val] — run <script> in a child bash that has loaded the timeout lib and its
 # ledger dependencies; sets DT_OUT (stdout+stderr) and DT_RC (98 = a lib or dependency is missing).

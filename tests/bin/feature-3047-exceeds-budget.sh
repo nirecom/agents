@@ -8,7 +8,7 @@
 # The helper reads only what rtb_timeout_load_ledger read at the call's start (T1), the CLI never
 # writes the duration ledger (T2), and the limit follows RTB_BUDGET_TOTAL, not elapsed time (T4).
 # TL3 gap: no real 750 s test is run; the elapsed-time seams (TR_ADVANCE, SECONDS) reach budget 0.
-# Case bodies: feature-3047-exceeds-budget/{unit,branch,base,cli}.sh; setup: _lib.sh, driver.sh.
+# Case bodies: feature-3047-exceeds-budget/{unit,branch,base}.sh; CLI cases: feature-2431-run-tests-baseline-cli-head.sh.
 
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -26,8 +26,6 @@ EB_DIR="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-3047-exceeds-budget"
 . "$EB_DIR/branch.sh"
 # shellcheck source=./feature-3047-exceeds-budget/base.sh
 . "$EB_DIR/base.sh"
-# shellcheck source=./feature-3047-exceeds-budget/cli.sh
-. "$EB_DIR/cli.sh"
 
 EB_REPO="$TMPROOT/repo-drv"
 eb_repo "$EB_REPO"
@@ -107,19 +105,6 @@ case_end
 
 case_begin "base-within-limit-stays-exhausted" "bin/lib/run-tests-baseline-classify.sh"
 eb_base_within_limit
-case_end
-
-eb_cli_setup
-case_begin "cli-base-budget-zero-exceeds-budget" "bin/run-tests-baseline"
-eb_cli_exceeds
-case_end
-
-case_begin "cli-base-budget-zero-stays-exhausted" "bin/run-tests-baseline"
-eb_cli_budget_exhausted
-case_end
-
-case_begin "cli-branch-js-timeout-records-lang-cap" "bin/run-tests-baseline"
-eb_cli_lang_cap
 case_end
 
 echo ""

@@ -116,8 +116,9 @@ test("SH-guards: unreadable input is capture-unreadable, needsBaseResult is base
 });
 caseEnd();
 
-caseBegin("SH-cli-tab-in-path", "bin/lib/run-tests-baseline-decide-shadow.js");
-test("SH-cli-tab: the real CLI given a path with a tab does not crash; that row is capture-unreadable and SUMMARY is still written", () => {
+// Raw input bypasses the shell escape layer and goes straight to the CLI, so the raw tab arrives unescaped.
+caseBegin("SH-cli-raw-tab-in-path-direct-input", "bin/lib/run-tests-baseline-decide-shadow.js");
+test("SH-cli-raw-tab-in-path-direct-input: the real CLI given a raw tab path does not crash; that row is capture-unreadable and SUMMARY is still written", () => {
   const fs = require("node:fs");
   const os = require("node:os");
   const { spawnSync } = require("node:child_process");
@@ -163,7 +164,7 @@ caseEnd();
 const escPath = (p) => String(p).replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n");
 
 // runShadowCli <inputRows> <captureRows(logdir)> — runs the real node CLI in a temp dir; returns { r, lines }.
-function runShadowCli(inputRows, captureRows) {
+function runShadowCli(inputRows, captureRows, extraArgs = []) {
   const fs = require("node:fs");
   const os = require("node:os");
   const { spawnSync } = require("node:child_process");
@@ -175,7 +176,7 @@ function runShadowCli(inputRows, captureRows) {
     for (const n of ["map.tsv", "tfc.tsv"]) fs.writeFileSync(f(n), "");
     const r = spawnSync(process.execPath, [MODULE,
       "--input", f("input.tsv"), "--capture", f("capture.tsv"), "--map", f("map.tsv"), "--tfc", f("tfc.tsv"),
-      "--root", dir, "--base-wt", dir, "--b2", "", "--head", "h", "--log", f("log.tsv"), "--started-ms", String(Date.now())],
+      "--root", dir, "--base-wt", dir, "--b2", "", "--head", "h", "--log", f("log.tsv"), "--started-ms", String(Date.now()), ...extraArgs],
     { encoding: "utf8", timeout: 30000, cwd: dir });
     const lines = fs.existsSync(f("log.tsv")) ? fs.readFileSync(f("log.tsv"), "utf8").split("\n").filter((l) => l !== "") : [];
     return { r, lines };
@@ -200,7 +201,8 @@ test("SH-cli-escaped: a tab path arrives escaped, so the log path column is the 
   assert.equal(body.length, 2, `one line per test: ${JSON.stringify(lines)}`);
   const tabLine = body.find((l) => l.split("\t")[1] === tab);
   assert.ok(tabLine, `a line carries the escaped path ${JSON.stringify(tab)}: ${JSON.stringify(lines)}`);
-  const want = tabLine.startsWith("COMPARED\t") ? 9 : 3;
+  // #3071 C2: a v2 COMPARED line carries the decide row id as a 10th column.
+  const want = tabLine.startsWith("COMPARED\t") ? 10 : 3;
   assert.equal(tabLine.split("\t").length, want, `the escaped-path line keeps ${want} columns: ${JSON.stringify(tabLine)}`);
   assert.ok(!body.some((l) => l.split("\t")[1] === "tests/bin/a"), `no line carries the truncated path: ${JSON.stringify(lines)}`);
   const summary = lines.filter((l) => l.startsWith("SUMMARY\t"));
@@ -228,5 +230,68 @@ test("SH-cli-rename-old: an escaped RUN_OLD is decoded where the -via-rename det
     assert.equal(cols[5], `passes-at-base-via-rename:${oldRaw}`, `${name}: the decided detail names the decoded old path`);
     assert.equal(cols[6], "match", `${name}: decide matches live: ${JSON.stringify(cmp[0])}`);
   }
+});
+caseEnd();
+
+// #3071 C2 / C7 — divergence log v2. Provisional contract: the direction reaches main.js as an optional
+// `--direction <decide-vs-old|old-vs-decide>` flag (default decide-vs-old); both v2 additions are trailing columns.
+const OK = "tests/bin/ok.sh";
+const okRun = (extra) => runShadowCli([[0, OK, OK, "", "broken", "passes-at-base", 0, "[]"]],
+  (logs) => [capRow(logs, "branch", OK, "1", "FAIL"), capRow(logs, "merge-base", OK, "0", "PASS")], extra);
+
+caseBegin("SH-v2-compared-row-id", "bin/lib/run-tests-baseline-decide-shadow/main.js");
+test("SH-v2-row-id: a COMPARED line keeps the 9 v1 columns in place and appends the decide row id as the 10th", () => {
+  const { r, lines } = okRun();
+  assert.equal(r.status, 0, `the CLI does not crash: status=${r.status} stderr=${r.stderr}`);
+  const cmp = lines.filter((l) => l.startsWith("COMPARED\t"));
+  assert.equal(cmp.length, 1, `the control row is compared: ${JSON.stringify(lines)}`);
+  const cols = cmp[0].split("\t");
+  assert.equal(cols.length, 10, `10 columns: ${JSON.stringify(cmp[0])}`);
+  assert.equal(cols[1], OK, "column 2 is still rel");
+  assert.equal(cols[6], "match", "column 7 is the comparison result of the matching control row");
+  const ids = require(DECIDE).DECIDE_ROWS.map((x) => x.id);
+  assert.ok(ids.includes(cols[9]), `the last column is a decide row id: ${JSON.stringify(cols[9])}`);
+  const row = require(DECIDE).DECIDE_ROWS.find((x) => x.id === cols[9]);
+  assert.deepEqual([cols[4], cols[5]], [row.output.class, row.output.detail], "the row id is the row that gave the decided class/detail");
+});
+caseEnd();
+
+caseBegin("SH-v2-run-line-direction", "bin/lib/run-tests-baseline-decide-shadow/main.js");
+test("SH-v2-direction: the RUN line keeps its 4 v1 columns and appends format=v2 and the direction (default decide-vs-old)", () => {
+  const cases = [
+    { name: "default", extra: [], want: "direction=decide-vs-old" },
+    { name: "decide-vs-old given", extra: ["--direction", "decide-vs-old"], want: "direction=decide-vs-old" },
+    { name: "old-vs-decide (C7 default)", extra: ["--direction", "old-vs-decide"], want: "direction=old-vs-decide" },
+  ];
+  for (const { name, extra, want } of cases) {
+    const { r, lines } = okRun(extra);
+    assert.equal(r.status, 0, `${name}: the CLI does not crash: status=${r.status} stderr=${r.stderr}`);
+    const run = lines.filter((l) => l.startsWith("RUN\t"));
+    assert.equal(run.length, 1, `${name}: one RUN line: ${JSON.stringify(lines)}`);
+    const cols = run[0].split("\t");
+    assert.match(cols[1], /^\d+$/, `${name}: column 2 is still the epoch`);
+    assert.deepEqual(cols.slice(2, 4), ["h", "-"], `${name}: head and b2 stay in place`);
+    assert.deepEqual(cols.slice(4), ["format=v2", want], `${name}: trailing v2 columns`);
+  }
+});
+caseEnd();
+
+const ESCAPE = path.resolve(__dirname, "..", "..", "bin", "lib", "run-tests-baseline-decide-shadow", "escape.js");
+caseBegin("SH-escape-decode-path-ssot", "bin/lib/run-tests-baseline-decide-shadow/escape.js");
+test("SH-escape: decodePath lives in escape.js (one left-to-right pass) and main.js no longer defines its own", () => {
+  const { decodePath } = require(ESCAPE);
+  assert.equal(typeof decodePath, "function", "escape.js exports decodePath");
+  const table = [
+    ["tests/bin/plain.sh", "tests/bin/plain.sh"],
+    ["a\\tb", "a\tb"], ["a\\nb", "a\nb"], ["a\\\\b", "a\\b"],
+    ["a\\\\tb", "a\\tb"], ["a\\\\\\tb", "a\\\tb"], ["a\\xb", "a\\xb"], ["", ""],
+  ];
+  for (const [enc, want] of table) assert.equal(decodePath(enc), want, `decodePath(${JSON.stringify(enc)})`);
+  for (const raw of ["a\tb\nc\\d", "\\t", "x\\\\n\t", "tests/bin/a b.sh"]) {
+    assert.equal(decodePath(escPath(raw)), raw, `round trip of ${JSON.stringify(raw)}`);
+  }
+  const src = require("node:fs").readFileSync(path.join(path.dirname(ESCAPE), "main.js"), "utf8");
+  assert.ok(!/\b(const|let|var|function)\s+decodePath\b/.test(src), "main.js has no local decodePath definition");
+  assert.match(src, /require\(["']\.\/escape(\.js)?["']\)/, "main.js requires ./escape");
 });
 caseEnd();
