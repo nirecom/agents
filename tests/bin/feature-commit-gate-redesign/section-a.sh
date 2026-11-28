@@ -31,7 +31,7 @@ else fail "A3. expected approve (feature push not protected), got: $RES_3"; fi
 PAIR_4="$(setup_linked_worktree "secA-wt4")"
 WT_4="${PAIR_4#*|}"
 SID_4="a4-$$"
-write_state "$SID_4" "$(state_json "$SID_4" "feature/secA-wt4" "pending" "complete")"
+write_state "$SID_4" "$(state_json "$SID_4" "feature/secA-wt4" "pending" "complete")" "$WT_4"
 RES_4="$(run_gate "$WT_4" "$(build_gate_json 'git commit -m x' "$SID_4" "$WT_4")")"
 if is_approve "$RES_4"; then pass "A4. git commit in worktree + uv:pending → approve (uv skipped)"
 else fail "A4. expected approve (worktree uv-skip), got: $RES_4"; fi

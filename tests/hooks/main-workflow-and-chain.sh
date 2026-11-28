@@ -523,9 +523,8 @@ echo "=== WS-SKILL-H3: all complete (incl. run_tests+review_security) → gate a
 REPO=$(setup_repo)
 REPO_N=$(to_node_path "$REPO")
 SID="skill-h3-$$"
-# All complete — use a dummy "docs" override that still says complete
-OVERRIDE='{"status":"complete","updated_at":"2026-04-11T10:06:00.000Z"}'
-STATE_JSON=$(build_state_with_override "$SID" "docs" "$OVERRIDE")
+OVERRIDE='{"status":"skipped","updated_at":"2026-04-11T10:06:00.000Z"}' # a complete detail would need a readable detail plan
+STATE_JSON=$(build_state_with_override "$SID" "detail" "$OVERRIDE")
 write_state "$SID" "$STATE_JSON"
 
 echo "source" > "$REPO/app.js"

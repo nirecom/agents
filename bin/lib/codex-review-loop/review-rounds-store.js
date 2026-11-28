@@ -113,7 +113,8 @@ function readReentryOrRefuse(stateSid, format) {
 }
 
 // appendRow(input) — input: {sid, format, round, exit, verdict, source, run_id, fingerprint,
-// writer_sid, state_sid, untilSeq, untilAt, skipIf?}. untilSeq null stamps the stream head;
+// writer_sid, state_sid, untilSeq, untilAt, reentry?, reentry_cause?, skipIf?}. untilSeq null stamps
+// the stream head; a replayed parked row's reentry pins its park-time window (else the current one);
 // skipIf(parsed) returning a row skips the append under the same lock. A pm-review caller passes
 // counter_round instead of round, and its rows keep that column (#3144).
 function appendRow(input) {
@@ -126,8 +127,11 @@ function appendRow(input) {
     const prev = lastRow(cur.parsed);
     const fp = input.fingerprint || null;
     const prevFp = prev ? prev.fingerprint || null : null;
+    const pinned = Number.isInteger(input.reentry);
+    const reentry = pinned ? input.reentry : rr.reentry;
+    const cause = pinned ? input.reentry_cause : rr.cause;
     const row = {
-      schema_version: 2, format: input.format, reentry: rr.reentry, reentry_cause: rr.reentry ? rr.cause : "",
+      schema_version: 2, format: input.format, reentry, reentry_cause: reentry ? cause || "" : "",
       round: input.round === undefined ? input.counter_round : input.round,
       state_sid: input.state_sid, event_seq: Number.isInteger(input.untilSeq) ? input.untilSeq : rr.headSeq,
       fingerprint: fp, fingerprint_changed: prev && fp !== null && prevFp !== null ? fp !== prevFp : null,
@@ -155,8 +159,6 @@ function nextRound({ sid, format, stateSid }) {
   const maxRound = done.reduce((m, r) => (Number.isInteger(r.round) ? Math.max(m, r.round) : m), 0);
   return { round: Math.max(done.length, maxRound) + 1, reentry: rr.reentry };
 }
-
-const headSeq = (sid) => readReentry(sid, null).headSeq;
 
 function readJson(p) {
   return JSON.parse(fs.readFileSync(p, "utf8"));
@@ -249,15 +251,18 @@ function preflight({ sid, format }) {
     }
   }
   fs.rmSync(f.unrecorded, { force: true });
-  const runIds = new Set(readRows(sid, format).parsed.map((r) => r && r.run_id).filter(Boolean));
-  for (const i of listInflight(f)) {
-    if (runIds.has(i.runId)) { fs.rmSync(i.path, { force: true }); continue; }
-    throw new StoreError(4, `run ${i.runId} may have committed a round that the review record does not hold (${i.path}); ${GAP_EXIT(sid, format)}`);
-  }
-  discardLegacy(f);
-  const runId = crypto.randomBytes(8).toString("hex");
-  fs.writeFileSync(f.inflight(runId), JSON.stringify({ run_id: runId, writer_sid: sid, at: nowIso() }) + "\n", { flag: "wx" });
-  return runId;
+  // Under the lock: the round number comes from the record, so a concurrent run must see this inflight.
+  return withLock(f.lock, () => {
+    const runIds = new Set(readRows(sid, format).parsed.map((r) => r && r.run_id).filter(Boolean));
+    for (const i of listInflight(f)) {
+      if (runIds.has(i.runId)) { fs.rmSync(i.path, { force: true }); continue; }
+      throw new StoreError(4, `run ${i.runId} may have committed a round that the review record does not hold (${i.path}); ${GAP_EXIT(sid, format)}`);
+    }
+    discardLegacy(f);
+    const runId = crypto.randomBytes(8).toString("hex");
+    fs.writeFileSync(f.inflight(runId), JSON.stringify({ run_id: runId, writer_sid: sid, at: nowIso() }) + "\n", { flag: "wx" });
+    return runId;
+  });
 }
 
 function writeJsonLines(p, list) {
@@ -291,11 +296,14 @@ function appendFromWrapper(input) {
       try { close(); } catch { /* preflight halts on the leftover inflight; accept-gap is its exit */ }
       throw new StoreError(4, `the review record append failed (${e.message}); the row is not parked (--no-park)`);
     }
+    const rr = readReentry(full.state_sid, input.format);
     const parked = {
       format: input.format, round: input.round, exit: input.exit, verdict: input.verdict,
       source: input.source, run_id: input.run_id || null, fingerprint: input.fingerprint || null,
-      state_sid: full.state_sid, event_seq: headSeq(full.state_sid), confirmed_at: confirmedAt, writer_sid: full.writer_sid,
+      state_sid: full.state_sid, event_seq: rr.headSeq, confirmed_at: confirmedAt, writer_sid: full.writer_sid,
     };
+    // An unreadable park-time state pins nothing: the replay falls back to the then-current reentry.
+    if (rr.state !== "unreadable") Object.assign(parked, { reentry: rr.reentry, reentry_cause: rr.reentry ? rr.cause : "" });
     try {
       fs.appendFileSync(files(input.sid, input.format).unrecorded, JSON.stringify(parked) + "\n");
     } catch (e2) {

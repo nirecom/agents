@@ -54,9 +54,8 @@ function recordOk(label, r, want) {
 // review_tests' own checker passes only with a current review_scope_manifest; recording it
 // isolates the glossary verdict from the review-scope verdict.
 function recordReviewScope(sid, repo) {
-  const ev = require(path.join(F.ROOT, "hooks/workflow-gate/review-tests-evidence.js"));
-  const m = ev.computeReviewScopeManifest(repo);
-  F.appendRaw(sid, [F.annotationEvent("review_tests", "review_scope_manifest", { v: 1, files: m.ok ? m.files : {} })]);
+  const { recordedManifest } = require("../../lib/review-scope-fixture.js");
+  F.appendRaw(sid, [F.annotationEvent("review_tests", "review_scope_manifest", recordedManifest(sid, repo))]);
 }
 
 // The step settled `complete` (raw) with a fresh --record of the staged target.

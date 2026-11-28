@@ -6,7 +6,8 @@
 // pending writes exactly one step_reentry in the same batch (trigger ids per S3), never twice for
 // one trigger and never for a step that was not complete; the excluded origins (workflow-init,
 // cycle boundary, session-inherit) do not throw; any other unrecorded complete -> pending throws
-// reentry-unrecorded; the reentry window opens at a cycle boundary / workflow-init clear.
+// reentry-unrecorded; the reentry window opens at a cycle boundary / session-inherit clear, and a
+// re-emitted workflow_init complete records reset reentries instead of reopening it.
 // TL3 gap: post-push-workflow-reset.js (a script, not a module) is covered only by the backstop.
 
 const { test, after } = require("node:test");
@@ -87,6 +88,29 @@ test("a mark-step pending of a complete step writes one verdict:<seq> reentry; a
   recordStepVerdict(sid, "push_branch", "pending", { gate: "sentinel" });
   assert.deepStrictEqual(newReentries(sid, before), [], "push_branch was never complete");
 });
+test("re-emitting workflow_init complete records a reset reentry per complete downstream step and never restarts the count", () => {
+  const { recordStepVerdict } = F.mod("hooks/workflow-state/record-step-verdict.js");
+  const countReentries = X.reentry("countReentries");
+  const sid = X.session("initre", "review_docs", ["docs", "docs"]);
+  const before = X.events(sid).length;
+  const res = recordStepVerdict(sid, "workflow_init", "complete", { gate: "sentinel" });
+  assert.ok(res.ok, JSON.stringify(res));
+  const got = newReentries(sid, before);
+  assert.ok(got.some((e) => e.step === "docs" && e.cause === "reset"), `docs reset reentry missing: ${JSON.stringify(got)}`);
+  assert.strictEqual(countReentries(X.events(sid), "docs"), 3, "the init re-emit counts and does not reopen the window");
+  const mine = got.filter((e) => e.step === "docs");
+  assert.strictEqual(mine.length, 1, `exactly one reentry for docs: ${JSON.stringify(got)}`);
+  assert.match(mine[0].trigger_id, /^workflow-init:\d+$/, "trigger id carries the init prefix");
+});
+test("a workflow_init complete after a finished cycle closes it and records no reentry (cycleClosed)", () => {
+  const { recordStepVerdict } = F.mod("hooks/workflow-state/record-step-verdict.js");
+  const sid = X.session("initcl", "final_report", []);
+  const before = X.events(sid).length;
+  const res = recordStepVerdict(sid, "workflow_init", "complete", { gate: "sentinel" });
+  assert.ok(res.ok, JSON.stringify(res));
+  assert.ok(X.events(sid).slice(before).some((e) => e.kind === "cycle_boundary"), "the finished cycle was closed");
+  assert.deepStrictEqual(newReentries(sid, before), [], "a new cycle's reset is not a reentry");
+});
 caseEnd();
 
 caseBegin("path-stale-test-review", "hooks/workflow-state/state-io/review-tests.js");
@@ -100,6 +124,51 @@ test("write_code scope drift reopening review_tests writes one review_tests-comp
   const got = newReentries(sid, before);
   assert.strictEqual(got.length, 1, JSON.stringify(got));
   assert.deepStrictEqual([got[0].step, got[0].cause, got[0].trigger_id], ["review_tests", "stale-test-review", `review_tests-complete:${rtSeq}`]);
+});
+caseEnd();
+
+caseBegin("stale-test-review-reopen-idempotent", "hooks/workflow-state/state-io/review-tests.js");
+test("a second stale write_code completion does not reopen again and adds no step_reentry", () => {
+  const { recordWriteCodeCompletionScope } = F.mod("hooks/workflow-state/state-io/review-tests.js");
+  const sid = X.session("stale2", "run_tests", []);
+  const rtSeq = X.lastSeq(sid, (e) => e.kind === "step_status" && e.step === "review_tests" && e.status === "complete");
+  const stale = () => "write-code-stale";
+  const first = recordWriteCodeCompletionScope(sid, { ok: true, files: {} }, stale);
+  assert.strictEqual(first.reopened, true, JSON.stringify(first));
+  const second = recordWriteCodeCompletionScope(sid, { ok: true, files: {} }, stale);
+  assert.strictEqual(second.reopened, false, JSON.stringify(second));
+  assert.strictEqual(X.statusOf(sid, "review_tests"), "pending");
+  const got = X.reentries(sid, "review_tests");
+  assert.strictEqual(got.length, 1, JSON.stringify(got));
+  assert.strictEqual(got[0].trigger_id, `review_tests-complete:${rtSeq}`);
+});
+caseEnd();
+
+caseBegin("reentry-cause-vocabulary", "hooks/workflow-state/reentry");
+test("REENTRY_CAUSES is exactly reset, stale-test-review, audit-block", () => {
+  const { REENTRY_CAUSES } = F.mod("hooks/workflow-state/reentry/constants.js");
+  assert.deepStrictEqual([...REENTRY_CAUSES], ["reset", "stale-test-review", "audit-block"]);
+});
+caseEnd();
+
+caseBegin("reentry-cause-validation", "hooks/workflow-state/state-io/events.js");
+test("validateEvent accepts each REENTRY_CAUSES value and rejects any other cause", () => {
+  const { validateEvent } = io();
+  const base = { kind: "step_reentry", step: "docs", trigger_id: "reset:4" };
+  const rows = [
+    { name: "reset", cause: "reset", ok: true },
+    { name: "stale-test-review", cause: "stale-test-review", ok: true },
+    { name: "audit-block", cause: "audit-block", ok: true },
+    { name: "unknown value", cause: "other", ok: false },
+    { name: "empty string", cause: "", ok: false },
+    { name: "case mismatch", cause: "Reset", ok: false },
+    { name: "missing cause", cause: undefined, ok: false },
+  ];
+  for (const r of rows) {
+    const e = ev(Object.assign({}, base, r.cause === undefined ? {} : { cause: r.cause }));
+    if (r.ok) assert.doesNotThrow(() => validateEvent(e), r.name);
+    else assert.throws(() => validateEvent(e), undefined, `accepted (${r.name}): ${JSON.stringify(e)}`);
+  }
 });
 caseEnd();
 
@@ -189,7 +258,7 @@ test("the excluded origins (workflow-init, cycle-boundary, session-inherit) do n
 caseEnd();
 
 caseBegin("reentry-window", "hooks/workflow-state/reentry");
-test("the window opens at the last cycle boundary or workflow-init clear of the step", () => {
+test("the window opens at the last cycle boundary or session-inherit clear of the step, never at a workflow-init clear", () => {
   const reentryWindow = X.reentry("reentryWindow");
   const countReentries = X.reentry("countReentries");
   const sid = X.session("win", "review_security", ["write_code", "write_code"]);
@@ -198,9 +267,14 @@ test("the window opens at the last cycle boundary or workflow-init clear of the 
   F.append(sid, [ev({ kind: "step_annotations_cleared", step: "write_code", origin: "reset-sentinel" })]);
   assert.strictEqual(countReentries(X.events(sid), "write_code"), 2, "a reset clear does not open the window");
   F.append(sid, [ev({ kind: "step_annotations_cleared", step: "write_code", origin: "workflow-init-downstream-reset" })]);
-  const initSeq = X.lastSeq(sid, () => true);
-  assert.strictEqual(reentryWindow(X.events(sid), "write_code").openSeq, initSeq);
+  assert.strictEqual(countReentries(X.events(sid), "write_code"), 2, "a workflow-init clear is repeatable, so it does not open the window");
+  const { INHERIT_ORIGIN } = F.mod("hooks/workflow-state/inheritance/apply.js");
+  F.append(sid, [ev({ kind: "step_annotations_cleared", step: "write_code", origin: INHERIT_ORIGIN })]);
+  const inheritSeq = X.lastSeq(sid, () => true);
+  assert.strictEqual(reentryWindow(X.events(sid), "write_code").openSeq, inheritSeq);
   assert.strictEqual(countReentries(X.events(sid), "write_code"), 0);
+  assert.strictEqual(countReentries(X.events(sid), "run_tests"), 2, "another step's inherit clear does not open this step's window");
+  assert.strictEqual(reentryWindow(X.events(sid), "run_tests").openSeq, 0);
   F.append(sid, [X.reentryEv("run_tests", "reset", "reset:w1"), F.cycleBoundary(1)]);
   const cbSeq = X.lastSeq(sid, (e) => e.kind === "cycle_boundary");
   assert.strictEqual(reentryWindow(X.events(sid), "run_tests").openSeq, cbSeq);

@@ -2,15 +2,22 @@
 "use strict";
 // bin/review-rounds — CLI of the step-wide review record (#2938 D5). Dispatch only: the record
 // lives in bin/lib/codex-review-loop/review-rounds-store.js, classification in review-rounds.js.
-// Exit: 0 ok, 1 workflow state unreadable (append / next-round write and print nothing), 2 usage /
-// rejected value, 4 HALT, 5 row parked (append; append --no-park parks nothing and is 4), 6 pm-review
-// round cap reached (append --request writes nothing).
+// Exit: 0 ok, 1 reentry refused (REASON=reentry-unreadable / reentry-limit; nothing is written or
+// printed), 2 usage / rejected value, 4 HALT (a load failure included), 5 row parked (append; append
+// --no-park parks nothing and is 4), 6 pm-review round cap reached (append --request writes nothing).
 
 const path = require("path");
 const { spawnSync } = require("child_process");
 const LIB = path.join(__dirname, "lib", "codex-review-loop");
-const store = require(path.join(LIB, "review-rounds-store"));
-const rounds = require(path.join(LIB, "review-rounds"));
+let store;
+let rounds;
+try {
+  store = require(path.join(LIB, "review-rounds-store"));
+  rounds = require(path.join(LIB, "review-rounds"));
+} catch (e) {
+  process.stderr.write(`review-rounds: the review record modules cannot be loaded (${e.message})\n`);
+  process.exit(4);
+}
 const PMW = () => require(path.join(__dirname, "..", "hooks", "lib", "pm-review-writer"));
 
 // Flags that take no value.

@@ -12,6 +12,19 @@ PP_APPEND_RUN_ID=""
 
 _rr_cli() { node "$_REVIEW_RECORD_SCRIPT_CHECKOUT_ROOT/bin/review-rounds" "$@"; }
 
+# _rr_cli_gated <args...> — the CLI's stdout into RR_OUT, its stderr passed through. Code 1 stays 1
+# only for the intended reentry refusals; any other failure (a crash, a missing script) is 4.
+_rr_cli_gated() {
+  local errf rc=0
+  RR_OUT=""
+  errf="$(mktemp)" || return 4
+  RR_OUT="$(_rr_cli "$@" 2>"$errf")" || rc=$?
+  cat "$errf" >&2
+  if (( rc == 1 )) && ! grep -qE '^review-rounds: REASON=reentry-(unreadable|limit):' "$errf"; then rc=4; fi
+  rm -f "$errf"
+  return "$rc"
+}
+
 _rr_fp_args() {
   RR_FP_ARGS=()
   [[ -n "${INPUT_FP:-}" ]] && RR_FP_ARGS=(--fingerprint "$INPUT_FP")
@@ -19,24 +32,25 @@ _rr_fp_args() {
 }
 
 # rr_preflight — D2a: the record must take a row, parked rows are replayed, a leftover
-# inflight halts (exit 4); then this run's inflight is opened.
+# inflight halts (exit 4); then this run's inflight is opened. A reentry refusal exits 1.
 rr_preflight() {
-  local out rc=0
-  out="$(_rr_cli preflight --session "$SID" --format "$FORMAT")" || rc=$?
+  local rc=0
+  _rr_cli_gated preflight --session "$SID" --format "$FORMAT" || rc=$?
   if (( rc != 0 )); then
     echo "run-codex-review-loop: review record preflight failed for ${SID}/${FORMAT}; no review round was started" >&2
     (( rc == 1 )) && exit 1
     exit 4
   fi
-  RR_RUN_ID="$out"
+  RR_RUN_ID="$RR_OUT"
 }
 
 # rr_derive_round — set RR_DERIVED_ROUND from the review record (#3143 S10: the record, not the
-# round file, is the round's source). Returns 1 on an unreadable reentry state, 4 otherwise.
+# round file, is the round's source). Returns 1 on a reentry refusal, 4 otherwise.
 rr_derive_round() {
   local out rc=0 line
   RR_DERIVED_ROUND=""
-  out="$(_rr_cli next-round --session "$SID" --format "$FORMAT")" || rc=$?
+  _rr_cli_gated next-round --session "$SID" --format "$FORMAT" || rc=$?
+  out="$RR_OUT"
   if (( rc != 0 )); then
     echo "run-codex-review-loop: the next round could not be derived from the review record for ${SID}/${FORMAT}" >&2
     (( rc == 1 )) && return 1

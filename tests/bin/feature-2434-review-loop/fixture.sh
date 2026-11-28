@@ -78,7 +78,8 @@ wrap() {
     local errf="$TMP/wrap-$2.err"
     W_RC=0
     ( cd "$REPO" || exit 1
-      SESSION_ID="$2" PLANS_DIR="$P" \
+      # #3143: the loop resolves the session in preflight; this wrapper run is that session.
+      SESSION_ID="$2" PLANS_DIR="$P" CLAUDE_CODE_SESSION_ID="$2" \
           bash "$ROOT/skills/$1/scripts/run-codex-review-loop.sh" ) >/dev/null 2>"$errf" || W_RC=$?
     W_ERR="$(cat "$errf" 2>/dev/null)"
 }

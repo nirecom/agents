@@ -417,8 +417,8 @@ sid="jw-fb-detail-plan"   # round 1 (numbered, echo v1) ran in the case above
 assert_eq "echo r1: the echo line is no journal row" "0" "$(jn "$sid" 'BOUNDARY_VERSION')"
 fbreport "$FX_TMP/$sid-r2.md" v1 "NEEDS_REVISION" "C1: unresolved — the argument still reaches eval"
 fbwrap make-detail-plan "$sid" "$FX_TMP/$sid-r2.md"
-# Same verdict as feature-2478-fallback-cap: an unresolved HIGH at round 2 with no extension used.
-assert_eq "echo r2 (cnref): the verdict is unchanged (exit 5)" "5" "$W_RC"
+# #3143: round 2 is the cap and there is no extension, so an unresolved HIGH ends the loop (exit 6).
+assert_eq "echo r2 (cnref): the verdict is unchanged (exit 6)" "6" "$W_RC"
 assert_eq "echo r2 (cnref): the echo line is no journal row" "0" "$(jn "$sid" 'BOUNDARY_VERSION')"
 assert_eq "echo r2 (cnref): the echo line is not in the ledger" "no" "$(has "$(ctl "$sid")/detail-plan-concern-ledger.txt" 'BOUNDARY_VERSION')"
 case_end

@@ -6,8 +6,8 @@
 # #2434 Step 2-1 / Step 5-9: a session that started before the upgrade keeps its
 # review state in every one of the five review-loop formats. A legacy PLANS_DIR
 # round counter and concern ledger are migrated into <sid>.control/ and continued:
-# the next run is round 2 (not restarted; with no review record the extension budget
-# counts as spent, #2938 D3) and the prior ledger entries survive. The detail-plan-only multi-run variant stays in
+# the next run is round 2 (not restarted; the seeded round-1 record row sets the round,
+# #3143 S10) and the prior ledger entries survive. The detail-plan-only multi-run variant stays in
 # tests/skills/fix-776-748-exit4-cleanup-and-recovery.sh (legacy-round-number-continues).
 set -uo pipefail
 
@@ -21,6 +21,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/bin/feature-2434-review-loop/fixture.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2434-review-loop/fixture.sh"
+# Own top-level pin (rules/test/fixture-isolation.md): the same dirs the fixture's harness_isolate set.
+readonly LG_TMP_ROOT="$TMP"
+trap 'cd / 2>/dev/null; rm -rf "$LG_TMP_ROOT"' EXIT
+export WORKFLOW_STATE_DIR="$LG_TMP_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$LG_TMP_ROOT/plans"
 
 for f in bin/workflow-control-dir hooks/workflow-state/state-io/control-dir.js hooks/lib/plans-artifact-registry.js; do
     [ -f "$SCRIPT_CHECKOUT_ROOT/$f" ] || fail "implementation missing: $f"
@@ -78,6 +82,10 @@ while IFS='|' read -r NAME SKILL FMT LFMT PROD; do
     SID="lg-$NAME"
     seed_sid "$SID"
     printf '1\n' > "$P/$SID-$FMT-round-number.txt"
+    # #3143 S10: the round comes from the review record, so round 1's row is seeded with it.
+    AGENTS_MAIN_ROOT="$SCRIPT_CHECKOUT_ROOT" node "$SCRIPT_CHECKOUT_ROOT/bin/review-rounds" append \
+        --session "$SID" --format "$FMT" --counter-round 1 --exit 1 --verdict NEEDS_REVISION \
+        --source codex --run-id "lg-r1" >/dev/null 2>&1 || fail "$NAME: cannot seed the round-1 row"
     {
         printf '#concern-ledger-v2|%s|%s|cycle=1\n' "$LFMT" "$SID"
         printf 'C1|HIGH|open|1|1|legacy-slot-c1|c1d15c|%s|%s|-|%s\n' "$PROD" "$PROD" "$C1_TEXT"
@@ -87,8 +95,7 @@ while IFS='|' read -r NAME SKILL FMT LFMT PROD; do
     : > "$CLF_ROUND_LOG"
     wrap "$SKILL" "$SID"
     C="$(ctl "$SID")"
-    # #2938 D3: a pre-record session has no round-1 row, so the extension budget counts as
-    # spent and round 2 at the cap is terminal (rc 6) and retires the counter.
+    # #3143: round 2 is the cap with no extension, so it is terminal (rc 6) and retires the counter.
     assert_eq "$NAME: resumed round 2 with an open HIGH is HIGH_UNRESOLVED (rc 6, not a restart or a ledger refusal)" \
         "6" "$W_RC"
     assert_eq "$NAME: the terminal records round 2's exit 6" "6" "$(head -n 1 "$C/$FMT-terminal.txt" 2>/dev/null | tr -d '\r')"

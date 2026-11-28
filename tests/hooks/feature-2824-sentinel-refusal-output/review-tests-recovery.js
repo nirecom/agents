@@ -40,8 +40,10 @@ function scopeRepo(X) {
   stage(d, "hooks/impl.js", "impl");
   return d;
 }
-const fp = (d) => ev.computeReviewScopeFingerprint(d).fingerprint;
-// seedInProgress(X, tag) -> sid with every step before review_tests complete and review_tests in_progress.
+// #3143 S6: the scope fingerprint folds in the session's detail-plan hash, so it is per session.
+const fp = (d, sid) => ev.computeReviewScopeFingerprint(d, { sessionId: sid }).fingerprint;
+// seedInProgress(X, tag) -> sid with every step before review_tests complete (detail with its plan,
+// #3143 S6) and review_tests in_progress.
 function seedInProgress(X, tag) {
   const sid = X.nextSid(tag);
   const steps = {};
@@ -54,12 +56,13 @@ function seedInProgress(X, tag) {
     steps[s] = { status: "pending" };
   }
   fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${sid}.json`), JSON.stringify({ version: 1, session_id: sid, steps }));
+  fs.writeFileSync(path.join(process.env.WORKFLOW_PLANS_DIR, `${sid}-detail.md`), "# detail\n");
   return sid;
 }
 function continuing(sid, d) {
   const dir = path.join(process.env.WORKFLOW_STATE_DIR, `${sid}.control`);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "test-review-continuing.txt"), `1\n${fp(d)}\n`);
+  fs.writeFileSync(path.join(dir, "test-review-continuing.txt"), `1\n${fp(d, sid)}\n`);
 }
 // glossary(sid, d) — the glossary_check record a review_tests completion crosses (#2529).
 function glossary(sid, d) {
@@ -93,9 +96,10 @@ function refusals(X) {
   const nogit = path.join(X.TMP, "rt-nogit").replace(/\\/g, "/");
   fs.mkdirSync(nogit, { recursive: true });
   expectRefused(X, "MANIFEST_UNAVAILABLE", noManifest, nogit, /manifest unavailable/);
-  for (const [kind, body] of [["COMPLETE", `REVIEW_TESTS_COMPLETE: fingerprint=${fp(d2)}`],
-    ["WARNINGS", `REVIEW_TESTS_WARNINGS: fingerprint=${fp(d2)} warnings=1`]]) {
+  for (const kind of ["COMPLETE", "WARNINGS"]) {
     const sid = X.corruptState(`rt-corrupt-${kind}`);
+    const body = kind === "COMPLETE" ? `REVIEW_TESTS_COMPLETE: fingerprint=${fp(d2, sid)}`
+      : `REVIEW_TESTS_WARNINGS: fingerprint=${fp(d2, sid)} warnings=1`;
     const before = X.raw(sid);
     const r = send(sid, d2, S(body));
     if (X.raw(sid) !== before) X.record(`${kind} state write fails`, "the unreadable state file was rewritten");
@@ -108,13 +112,13 @@ function applied(X) {
   const d = scopeRepo(X);
   const done = seedInProgress(X, "rt-complete");
   glossary(done, d);
-  const rc = send(done, d, S(`REVIEW_TESTS_COMPLETE: fingerprint=${fp(d)}`));
+  const rc = send(done, d, S(`REVIEW_TESTS_COMPLETE: fingerprint=${fp(d, done)}`));
   if (status(X, done) !== "complete") X.record("COMPLETE applied", `review_tests is ${status(X, done)}: ${rc.stdout}${rc.stderr}`);
   guard(X, "COMPLETE applied", () => O.infoFailure(rc, /review_tests: complete \(fingerprint/));
 
   const warned = seedInProgress(X, "rt-cleared");
   glossary(warned, d);
-  const rw = send(warned, d, S(`REVIEW_TESTS_WARNINGS: fingerprint=${fp(d)} warnings=1`));
+  const rw = send(warned, d, S(`REVIEW_TESTS_WARNINGS: fingerprint=${fp(d, warned)} warnings=1`));
   guard(X, "WARNINGS recorded", () => O.infoFailure(rw, /reported warnings/));
   const ra = send(warned, d, ACCEPT);
   guard(X, "WARNINGS_CLEARED", () => O.infoFailure(ra, /warnings cleared/));

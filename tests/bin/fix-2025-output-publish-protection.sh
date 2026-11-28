@@ -75,10 +75,12 @@ ln -s "$TMPDIR_BASE" "$TMPDIR_BASE/.symprobe" 2>/dev/null \
 MOCK="$TMPDIR_BASE/agents"
 mkdir -p "$MOCK/bin/lib" "$MOCK/rules"
 echo "# core principles stub" > "$MOCK/rules/core-principles.md"
-for f in build-codex-context run-codex-review-loop concern-ledger review-loop-verdict; do
+# #3143 S10: the loop derives its round from the review record (bin/review-rounds -> hooks/).
+for f in build-codex-context run-codex-review-loop concern-ledger review-loop-verdict plan-artifact-path review-rounds; do
     cp "$AGENTS_ROOT/bin/$f" "$MOCK/bin/$f" && chmod +x "$MOCK/bin/$f"
 done
 cp -r "$AGENTS_ROOT/bin/lib/." "$MOCK/bin/lib/"
+cp -R "$AGENTS_ROOT/hooks" "$MOCK/hooks"
 cat > "$MOCK/bin/review-plan-codex" <<'MOCKEOF'
 #!/usr/bin/env bash
 cat <<'OUT'

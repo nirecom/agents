@@ -137,7 +137,7 @@ run_compute() {
 # Run compute with explicit argv[2] to get ground-truth fingerprint for a worktree.
 run_compute_explicit() {
     local dir="$1"
-    "$RWT" 120 node "$COMPUTE_JS" "$dir" 2>/dev/null
+    CLAUDE_CODE_SESSION_ID="test-sid-1316-explicit" "$RWT" 120 node "$COMPUTE_JS" "$dir" 2>/dev/null
 }
 
 # ---------------------------------------------------------------------------

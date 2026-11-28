@@ -444,3 +444,21 @@ test("t4-15-torn-tail-keeps-the-next-row-on-its-own-line", () => {
   assert.strictEqual(after.parsed[1].round, 2, "the new row parses as its own line");
 });
 caseEnd();
+
+caseBegin("t4-18-replayed-row-keeps-its-park-time-reentry", "bin/lib/codex-review-loop/review-rounds-store.js");
+test("t4-18-replayed-row-keeps-its-park-time-reentry", () => {
+  const sid = "c18";
+  F.seed(sid);
+  F.reentry(sid, "detail", "reset", "c18-1");
+  const p = noParkRun(sid, []);
+  assert.strictEqual(p.r.status, 5, `precondition: the reentry-1 round is parked (5): ${p.r.err}`);
+  F.reentry(sid, "detail", "audit-block", "c18-2");
+  ok(F.rr(["preflight", "--session", sid, "--format", D]), "the preflight after the reentry replays the parked row");
+  const r = F.lastRow(sid, D);
+  assert.deepStrictEqual([F.rows(sid, D).length, r.round], [1, 1], "the parked round is replayed once");
+  assert.deepStrictEqual([r.reentry, r.reentry_cause], [1, "reset"], "the replayed row keeps the park-time reentry and cause");
+  const n = F.nextRound(sid, D);
+  ok(n, "next-round after the replay");
+  assert.deepStrictEqual([n.round, n.reentry], ["1", "2"], "the replayed round is not counted in the new reentry");
+});
+caseEnd();

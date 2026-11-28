@@ -183,8 +183,9 @@ PCW_LED="$(ledger_file "$PCW_P" "$PCW_SID")"
     assert_eq "W4: a finding re-reported under its prior <ref> keeps its id" \
         "same" "$(id_is "$PCW_LED" "$PCW_SCAN_TEXT" "$PCW_ID_S")"
     assert_eq "W4: and no id was re-minted across the two rounds" "2" "$(entry_count "$PCW_LED")"
-    assert_eq "W4: the second round at the cap escalates rather than asking again" \
-        "5" "$LAST_RC"
+    # #3143: round 2 is the cap with no extension, so the open HIGH ends the loop (exit 6).
+    assert_eq "W4: the second round at the cap ends the loop rather than asking again" \
+        "6" "$LAST_RC"
     assert_eq "W4: the reviewer's id is unchanged too" \
         "same" "$(id_is "$PCW_LED" "$PCW_CODEX_TEXT" "$PCW_ID_C")"
 }

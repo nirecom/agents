@@ -22,10 +22,9 @@ C="$(ctl "$sid")"
 LED="$C/detail-plan-concern-ledger.txt"
 wrap make-detail-plan "$sid"
 assert_eq "r1 continues on the open HIGH (precondition)" "1" "$W_RC"
+# #3143: round 2 is the cap and there is no extension, so the open HIGH ends on exit 6.
 wrap make-detail-plan "$sid"
-assert_eq "r2 at the cap auto-extends (precondition)" "5" "$W_RC"
-wrap make-detail-plan "$sid"
-assert_eq "r3 with the extension spent ends on exit 6" "6" "$W_RC"
+assert_eq "r2 at the cap ends on exit 6" "6" "$W_RC"
 assert_contains "the ledger the loop used holds the open HIGH" "|HIGH|open|" "$(cat "$LED" 2>/dev/null)"
 T1="$(sed -n '1p' "$C/detail-plan-terminal.txt" 2>/dev/null | tr -d '\r')"
 T3="$(sed -n '3p' "$C/detail-plan-terminal.txt" 2>/dev/null | tr -d '\r')"
@@ -37,13 +36,12 @@ wrap make-detail-plan "$sid"
 assert_eq "a changed input with that ledger's HIGH still open -> 9" "9" "$W_RC"
 case_end
 
-# to_exit6 <sid> — three real wrapper runs to an exit 6 terminal; sets C / LED.
+# to_exit6 <sid> — two real wrapper runs to an exit 6 terminal (#3143 cap 2); sets C / LED.
 to_exit6() {
     seed_sid "$1"
     st seed "$1"
     C="$(ctl "$1")"
     LED="$C/detail-plan-concern-ledger.txt"
-    wrap make-detail-plan "$1"
     wrap make-detail-plan "$1"
     wrap make-detail-plan "$1"
 }

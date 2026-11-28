@@ -51,6 +51,8 @@ fc_plan_env() {
         printf 'C1|HIGH|open|1|1|plan#s1:correctness|d15c11|review-plan-codex|review-plan-codex|-|%s\n' \
             "$FC_TEXT"
     } > "$FC_PLED"
+    # #3143 S10: the record's round-1 row, not the counter file, makes --round 2 the next round.
+    seed_row "$FC_PSID" detail-plan 1
     printf '1\n' > "$FC_WS/$FC_PSID.control/detail-plan-round-number.txt"
 }
 fc_plan_json() { printf '%s/%s.control/detail-plan-unresolved-concerns.json' "$WORKFLOW_STATE_DIR" "$FC_PSID"; }

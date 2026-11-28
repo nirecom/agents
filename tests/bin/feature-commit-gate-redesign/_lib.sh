@@ -85,6 +85,12 @@ write_state() {
     # approvals for the complete ones so the commit-gate cases reach the gate under test.
     node "$SCRIPT_CHECKOUT_ROOT/tests/lib/plan-approval-fixture.js" \
         inject-complete "$WORKFLOW_DIR/${sid}.json" clarify_intent outline detail >/dev/null 2>&1 || true
+    # #3143: a complete review_tests counts only with the v2 review-scope manifest (detail-plan hash).
+    # Optional 3rd arg: the repo whose staged index the commit gate will see.
+    if [ -n "${3:-}" ]; then
+        node "$SCRIPT_CHECKOUT_ROOT/tests/lib/review-scope-fixture.js" \
+            inject "$WORKFLOW_DIR/${sid}.json" "$3" >/dev/null
+    fi
 }
 
 read_state_step() {

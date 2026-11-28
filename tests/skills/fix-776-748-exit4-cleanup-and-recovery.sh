@@ -14,6 +14,10 @@ BIN_WRAPPER="$AGENTS_WORKTREE/bin/run-codex-review-loop"
 REVIEW_LOOP_VERDICT="$AGENTS_WORKTREE/bin/review-loop-verdict"
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# Top-level pin (rules/test/fixture-isolation.md); each case below re-points both at its own TMP.
+readonly FIX776_TMP_ROOT="$(make_tmp)"
+trap 'rm -rf "$FIX776_TMP_ROOT"' EXIT
+harness_isolate "$FIX776_TMP_ROOT"
 ERRORS=0
 
 fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); }
@@ -81,11 +85,13 @@ EOF
     chmod +x "$agents_dir/bin/review-plan-codex"
 
     local f
-    for f in run-codex-review-loop review-loop-verdict concern-ledger; do
+    for f in run-codex-review-loop review-loop-verdict concern-ledger review-rounds; do
         [[ -f "$AGENTS_WORKTREE/bin/$f" ]] || continue
         cp "$AGENTS_WORKTREE/bin/$f" "$agents_dir/bin/$f"
         chmod +x "$agents_dir/bin/$f"
     done
+    # #3143: the round comes from the review record, which bin/review-rounds keeps via hooks/.
+    cp -R "$AGENTS_WORKTREE/hooks" "$agents_dir/hooks"
     for f in codex-core.sh codex-timeout.sh cli-exec-guard.sh concern-ledger.sh safe-state-path.sh; do
         [[ -f "$AGENTS_WORKTREE/bin/lib/$f" ]] && cp "$AGENTS_WORKTREE/bin/lib/$f" "$agents_dir/bin/lib/$f"
     done
@@ -128,7 +134,7 @@ else
       fail "T1: rc=$RC (want 4), counter=$CVAL (want 1)"
     fi
     rm -rf "$TMP"
-    trap - EXIT
+    trap 'rm -rf "$FIX776_TMP_ROOT"' EXIT
 fi
 
 # ---------------------------------------------------------------------------
@@ -153,7 +159,7 @@ else
       fail "T2: rc=$RC (want 4), counter=$([[ -f "$CFILE" ]] && cat "$CFILE" || echo absent) (want absent)"
     fi
     rm -rf "$TMP"
-    trap - EXIT
+    trap 'rm -rf "$FIX776_TMP_ROOT"' EXIT
 fi
 
 # ---------------------------------------------------------------------------
@@ -177,7 +183,7 @@ else
       fail "T3: rc=$RC (want 1), counter=$(cat "$CFILE" 2>/dev/null || echo absent) (want 1)"
     fi
     rm -rf "$TMP"
-    trap - EXIT
+    trap 'rm -rf "$FIX776_TMP_ROOT"' EXIT
 fi
 case_end
 
@@ -222,8 +228,11 @@ EOF
 
     if [[ -d "$AGENTS_WORKTREE/bin/lib/codex-review-loop" ]]; then
       mkdir -p "$agents_dir/bin/lib/codex-review-loop"
-      cp "$AGENTS_WORKTREE"/bin/lib/codex-review-loop/*.sh "$agents_dir/bin/lib/codex-review-loop/"
+      cp "$AGENTS_WORKTREE"/bin/lib/codex-review-loop/*.sh "$AGENTS_WORKTREE"/bin/lib/codex-review-loop/*.js \
+        "$agents_dir/bin/lib/codex-review-loop/"
     fi
+    cp "$AGENTS_WORKTREE/bin/review-rounds" "$agents_dir/bin/review-rounds"
+    cp -R "$AGENTS_WORKTREE/hooks" "$agents_dir/hooks"
     cp "$AGENTS_WORKTREE/bin/concern-ledger" "$agents_dir/bin/concern-ledger" 2>/dev/null || true
     chmod +x "$agents_dir/bin/concern-ledger" 2>/dev/null || true
     cp "$AGENTS_WORKTREE/bin/lib/concern-ledger.sh" "$agents_dir/bin/lib/concern-ledger.sh" 2>/dev/null || true
@@ -246,6 +255,13 @@ echo "2. [MEDIUM] beta concern"
 echo "<!-- end-codex-output -->"
 EOF
     chmod +x "$agents_dir/bin/review-plan-codex"
+}
+
+# seed_round1 <sid> <format> — #3143: --round 2 must match the record, so round 1's row is seeded.
+seed_round1() {
+    AGENTS_MAIN_ROOT="$TMP/agents" node "$TMP/agents/bin/review-rounds" append --session "$1" \
+      --format "$2" --counter-round 1 --exit 1 --verdict NEEDS_REVISION --source codex \
+      --run-id "seed-$1" >/dev/null 2>&1 || fail "seed_round1: cannot seed round 1 of $1/$2"
 }
 
 write_recording_shim_missing_alternative() {
@@ -337,10 +353,11 @@ else
     echo "# detail draft" > "$TMP/plans/sid4-detail-draft.md"
     mkdir -p "$TMP/workflow-state/sid4.control"
     echo "1" > "$TMP/workflow-state/sid4.control/detail-plan-round-number.txt"
+    seed_round1 sid4 detail-plan
     run_bin_round2 sid4 detail-plan "$TMP/plans/sid4-detail-draft.md" "$TMP/plans/sid4-outline.md"
     check_refusal "T4 (detail-plan)" "$TMP/workflow-state/sid4.control/detail-plan-concern-ledger.txt"
     rm -rf "$TMP"
-    trap - EXIT
+    trap 'rm -rf "$FIX776_TMP_ROOT"' EXIT
 
     TMP=$(mktemp -d)
     trap 'rm -rf "$TMP"' EXIT
@@ -351,6 +368,7 @@ else
     echo "# outline draft" > "$TMP/plans/sid5-outline-draft.md"
     mkdir -p "$TMP/workflow-state/sid5.control"
     echo "1" > "$TMP/workflow-state/sid5.control/outline-plan-round-number.txt"
+    seed_round1 sid5 outline-plan
     run_bin_round2 sid5 outline-plan "$TMP/plans/sid5-outline-draft.md" "$TMP/plans/sid5-intent.md"
     check_refusal "T5 (outline-plan)" "$TMP/workflow-state/sid5.control/outline-plan-concern-ledger.txt"
 
@@ -359,7 +377,7 @@ else
       --ledger "$TMP/plans/does-not-exist-ledger.txt"
     check_refusal "T5b (--ledger pointing at nothing)" "$TMP/plans/does-not-exist-ledger.txt"
     rm -rf "$TMP"
-    trap - EXIT
+    trap 'rm -rf "$FIX776_TMP_ROOT"' EXIT
 fi
 
 # ---------------------------------------------------------------------------
@@ -379,6 +397,7 @@ else
     LEDGER_FILE="$TMP/workflow-state/sid6.control/detail-plan-concern-ledger.txt"
     printf 'C1|HIGH|prior concern\n' > "$LEDGER_FILE"
     echo "1" > "$TMP/workflow-state/sid6.control/detail-plan-round-number.txt"
+    seed_round1 sid6 detail-plan
 
     STDERR_FILE="$TMP/stderr.txt"
     AGENTS_MAIN_ROOT="$TMP/agents" \
@@ -415,14 +434,14 @@ else
       pass "T6: round-2 ledger-present — recovery does NOT trigger (negative control)"
     fi
     rm -rf "$TMP"
-    trap - EXIT
+    trap 'rm -rf "$FIX776_TMP_ROOT"' EXIT
 fi
 case_end
 
 # ---------------------------------------------------------------------------
 # #2434 Step 5-9 (merged from tests/bin/feature-2434-review-loop-legacy-state.sh):
 # a session that started before the upgrade keeps its state — a legacy round
-# counter of 2 is continued at 3 rather than restarted. Runs in a subshell on the
+# counter of 1 is continued at 2 rather than restarted. Runs in a subshell on the
 # shared feature-2434 fixture (its own TMP / trap / PASS / FAIL).
 # ---------------------------------------------------------------------------
 # to_legacy <sid> — put a session's control files back at their pre-#2434 PLANS names.
@@ -430,7 +449,8 @@ to_legacy() {
     local f
     for f in "$(ctl "$1")"/*; do
         [ -f "$f" ] || continue
-        case "${f##*/}" in plan.jsonl) rm -f "$f"; continue ;; esac
+        # #3143: the review record has no legacy name and stays where the round is derived from.
+        case "${f##*/}" in plan.jsonl) rm -f "$f"; continue ;; *-review-rounds.jsonl) continue ;; esac
         mv "$f" "$P/$1-${f##*/}"
     done
 }
@@ -444,18 +464,17 @@ if (
     seed_sid "$SID"
     wrap make-detail-plan "$SID" 0
     assert_eq "legacy: round 1 continues" "1" "$W_RC"
-    wrap make-detail-plan "$SID" 0
-    assert_eq "legacy: round 2 auto-extends (rc 5)" "5" "$W_RC"
     to_legacy "$SID"
-    assert_eq "legacy: precondition: legacy round counter reads 2" "2" "$(clf_read "$P/$SID-detail-plan-round-number.txt")"
+    assert_eq "legacy: precondition: legacy round counter reads 1" "1" "$(clf_read "$P/$SID-detail-plan-round-number.txt")"
     export CLF_ROUND_LOG="$TMP/lr-rounds.txt"
     : > "$CLF_ROUND_LOG"
     wrap make-detail-plan "$SID" 1
-    assert_eq "legacy: the reviewer was handed round 3" "3" "$(tr -d '\r\n' < "$CLF_ROUND_LOG")"
-    assert_eq "legacy: round 3 at cap with no budget -> exit 6" "6" "$W_RC"
+    # #3143: round 2 is the cap with no extension, so the continued round is terminal.
+    assert_eq "legacy: the reviewer was handed round 2" "2" "$(tr -d '\r\n' < "$CLF_ROUND_LOG")"
+    assert_eq "legacy: round 2 at cap -> exit 6" "6" "$W_RC"
     assert_eq "legacy: round counter left PLANS_DIR" "absent" "$(state "$P/$SID-detail-plan-round-number.txt")"
     assert_eq "legacy: ledger left PLANS_DIR" "absent" "$(state "$P/$SID-detail-plan-concern-ledger.txt")"
-    assert_eq "legacy: last-round recorded in the control dir" "3" "$(clf_read "$(ctl "$SID")/detail-plan-last-round.txt")"
+    assert_eq "legacy: last-round recorded in the control dir" "2" "$(clf_read "$(ctl "$SID")/detail-plan-last-round.txt")"
     assert_eq "legacy: PLANS_DIR keeps artifacts only" "" "$(plans_leftovers "$SID")"
     [ "$FAIL" -eq 0 ]
 ); then

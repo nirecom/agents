@@ -229,6 +229,9 @@ function runGate(rawSession, opts) {
   const withAudit = (act, h, rs) => {
     if (!audited) return print(act, gateLine, h, rs.join(", "));
     const a = recordBlockReentry(sid, step, auditBranch(sid, step, row, act, r.audit));
+    // The reentry this BLOCK just recorded may itself reach the limit.
+    const nowHeld = heldAt(sid, step);
+    if (nowHeld) return print("audit-block", gateLine, nowHeld.hint, rs.concat(a.reason, nowHeld.reason).join(", "), a);
     const outHint = a.action === act ? h + (a.note || "") : a.hint;
     return print(a.action, gateLine, outHint, rs.concat(a.reason).join(", "), a);
   };

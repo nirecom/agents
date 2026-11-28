@@ -90,6 +90,9 @@ NODEEOF
     # scan blocks every case that should approve, masking the Gate 2 verdict under test.
     node "$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/plan-approval-fixture.js" inject \
         "$wfdir/$sid.json" clarify_intent outline detail >/dev/null
+    # #3143: review_tests complete counts only with the v2 review-scope manifest of the repo under test.
+    node "$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/review-scope-fixture.js" inject \
+        "$wfdir/$sid.json" "$(cat "$REPO_UNDER_TEST_FILE")" >/dev/null
 }
 
 write_workflow_off_marker() {

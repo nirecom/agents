@@ -207,6 +207,9 @@ const SAMPLE = {
   cycle_boundary: { closed_cycle: 1, reason: "reinit-entry" },
   workflow_aborted: { reason: "user stopped", origin: "abort-sentinel" },
   workflow_abort_handover: { [NEW]: "down-fixture", origin: "adopt-auto" },
+  step_reentry: { step: "research", cause: "reset", trigger_id: "f2759:1" },
+  reentry_ask: { target: "research", steps: ["research"], tool_use_id: "toolu_f2759" },
+  reentry_approval: { step: "research", reason: "approved by user" },
 };
 const eventOf = (kind, over) => Object.assign({ kind, provenance: "observed", origin: "f2759" }, SAMPLE[kind], over);
 const FORMS = Object.keys(SAMPLE).map((kind) => [kind, eventOf(kind)]).concat([

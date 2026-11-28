@@ -94,7 +94,19 @@ EOF
     cp "$AGENTS_WORKTREE/bin/lib/codex-review-loop/ledger-verdict.sh" \
        "$agents_dir/bin/lib/codex-review-loop/ledger-verdict.sh"
     cp "$AGENTS_WORKTREE"/bin/lib/codex-review-loop/*.sh "$agents_dir/bin/lib/codex-review-loop/"
+    # #3143 S10: the loop derives its round from the review record (bin/review-rounds and its
+    # store module, which loads hooks/ state helpers).
+    cp "$AGENTS_WORKTREE/bin/review-rounds" "$agents_dir/bin/review-rounds"
+    cp "$AGENTS_WORKTREE"/bin/lib/codex-review-loop/*.js "$agents_dir/bin/lib/codex-review-loop/"
+    cp -R "$AGENTS_WORKTREE/hooks" "$agents_dir/hooks"
     echo "$agents_dir"
+}
+
+# seed_round1 <sid> <format> — the review record's round-1 row, so --force-round 2 is the next round.
+seed_round1() {
+    AGENTS_MAIN_ROOT="$AGENTS_WORKTREE" node "$AGENTS_WORKTREE/bin/review-rounds" append --session "$1" \
+      --format "$2" --counter-round 1 --exit 1 --verdict NEEDS_REVISION --source codex \
+      --run-id "seed-$1" >/dev/null 2>&1 || fail "cannot seed the round-1 row of $1/$2"
 }
 
 setup_plans_dir() {
@@ -152,10 +164,10 @@ invoke() {
 # rejected before the gate under test runs (sequencing: feature-673-round-counter.sh).
 
 # ---------------------------------------------------------------------------
-# 1. Canonical #962: outline-plan CAP=1, round 2, 1 pre-existing row.
+# 1. Canonical #962: outline-plan, round 2, 1 pre-existing row.
 #    OLD: old_limit=1, count=1 >= 1 → blocked before the reviewer runs.
-#    NEW: the reviewer runs; verdict comes from the ledger tally — round 2 +
-#    HIGH residual + budget remaining is AUTO_EXTEND (exit 5). #962 pins that
+#    NEW: the reviewer runs; verdict comes from the ledger tally — #3143: round 2
+#    is the cap with no extension, so a HIGH residual is exit 6. #962 pins that
 #    a verdict is reached, not which one.
 # ---------------------------------------------------------------------------
 case_begin "case-1-outline-plan-cap1-round2" "bin/run-codex-review-loop"
@@ -169,8 +181,9 @@ case_begin "case-1-outline-plan-cap1-round2" "bin/run-codex-review-loop"
     > "$PLANS/t1-plan.jsonl"
   make_review_codex_mock "$MOCK" "MISSING_ALTERNATIVE: alpha still unresolved
 C1: unresolved"
+  seed_round1 t1 outline-plan
   CAPTURED=$(invoke "$MOCK" --format outline-plan --session-id t1 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 1 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" 2>/dev/null)
   rc=$?
   if echo "$CAPTURED" | grep -q 'begin-codex-output'; then
@@ -178,10 +191,10 @@ C1: unresolved"
   else
     fail "1: reviewer was NOT invoked (begin-codex-output missing). Output: $CAPTURED"
   fi
-  if [[ $rc -eq 5 ]]; then
-    pass "1: round 2 + HIGH residual under remaining budget → exit 5 (AUTO_EXTEND)"
+  if [[ $rc -eq 6 ]]; then
+    pass "1: round 2 at the cap + HIGH residual → exit 6 (HIGH_UNRESOLVED)"
   else
-    fail "1: expected exit 5 (AUTO_EXTEND), got $rc"
+    fail "1: expected exit 6 (HIGH_UNRESOLVED), got $rc"
   fi
 }
 case_end
@@ -189,7 +202,7 @@ case_end
 # ---------------------------------------------------------------------------
 # 2. Symmetric fix: detail-plan CAP=2, round 2, 2 pre-existing rows.
 #    OLD: old_limit=2, count=2 >= 2 → blocked.
-#    NEW: reviewer runs; same verdict path as case 1 → AUTO_EXTEND (exit 5).
+#    NEW: reviewer runs; same verdict path as case 1 → exit 6.
 # ---------------------------------------------------------------------------
 case_begin "case-2-detail-plan-cap2-round2" "bin/run-codex-review-loop"
 {
@@ -204,6 +217,7 @@ case_begin "case-2-detail-plan-cap2-round2" "bin/run-codex-review-loop"
   done
   make_review_codex_mock "$MOCK" "NEEDS_REVISION
 C1: unresolved"
+  seed_round1 t2 detail-plan
   CAPTURED=$(invoke "$MOCK" --format detail-plan --session-id t2 --plans-dir "$PLANS" \
     --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER2" 2>/dev/null)
@@ -213,10 +227,10 @@ C1: unresolved"
   else
     fail "2: reviewer was NOT invoked. Output: $CAPTURED"
   fi
-  if [[ $rc -eq 5 ]]; then
-    pass "2: detail-plan round 2 + HIGH residual under budget → exit 5 (AUTO_EXTEND)"
+  if [[ $rc -eq 6 ]]; then
+    pass "2: detail-plan round 2 at the cap + HIGH residual → exit 6 (HIGH_UNRESOLVED)"
   else
-    fail "2: expected exit 5 (AUTO_EXTEND), got $rc"
+    fail "2: expected exit 6 (HIGH_UNRESOLVED), got $rc"
   fi
 }
 case_end

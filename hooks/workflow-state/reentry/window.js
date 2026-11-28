@@ -1,13 +1,13 @@
 "use strict";
 // hooks/workflow-state/reentry/window.js — where the reentry count of a step restarts (#3143).
 
-const { NON_REENTRY_ORIGINS } = require("./constants");
+const { WINDOW_ORIGINS } = require("./constants");
 
 const opensWindow = (e, step) => e.kind === "cycle_boundary"
-  || (e.kind === "step_annotations_cleared" && e.step === step && NON_REENTRY_ORIGINS.includes(e.origin));
+  || (e.kind === "step_annotations_cleared" && e.step === step && WINDOW_ORIGINS.includes(e.origin));
 
 // reentryWindow(events, step, createdAt) -> {openSeq, openAt}: the last cycle boundary or
-// new-cycle clear of step; with none, the window is the whole stream.
+// WINDOW_ORIGINS clear of step; with none, the window is the whole stream.
 function reentryWindow(events, step, createdAt) {
   let open = null;
   for (const e of events || []) {

@@ -151,16 +151,17 @@ assert_eq "brief at round 2 writes no state" "$before" \
 assert_eq "brief at round 2 leaves no inflight" "0" "$(inflights "$sid" "$F")"
 case_end
 
-case_begin "brief-on-a-corrupt-counter-exits-4-untouched" "bin/lib/codex-review-loop/prestaged-path-pass.sh"
+case_begin "brief-on-a-corrupt-counter-reads-the-record-untouched" "bin/lib/codex-review-loop/prestaged-path-pass.sh"
+# #3143 S10: the review record, not the counter file, decides the round, so a corrupt
+# counter beside an empty record is round 1.
 sid=t2bc
 F=detail-plan
 seed_sid "$sid"
 printf 'not-a-round\n' > "$(round_file "$sid" "$F")"
 before="$(clf_digest "$(round_file "$sid" "$F")")|$(clf_file_state "$(ledger_of "$sid" "$F")")|$(rows "$sid" "$F")"
 brief "$sid" "$F" "${CAP[@]}"
-assert_eq "brief on a corrupt counter: exit 4" "4" "$L_RC"
-assert_contains "brief on a corrupt counter: stderr names the corrupt counter" "round counter is corrupt" "$L_ERR"
-assert_not_contains "brief on a corrupt counter: no FALLBACK_ROUND line" "FALLBACK_ROUND=" "$L_OUT"
+assert_eq "brief on a corrupt counter: exit 0" "0" "$L_RC"
+assert_eq "brief on a corrupt counter: the record's round 1" "FALLBACK_ROUND=1" "$(printf '%s\n' "$L_OUT" | head -n 1 | tr -d '\r')"
 assert_eq "brief on a corrupt counter: counter, ledger and rows unchanged" "$before" \
     "$(clf_digest "$(round_file "$sid" "$F")")|$(clf_file_state "$(ledger_of "$sid" "$F")")|$(rows "$sid" "$F")"
 assert_eq "brief on a corrupt counter: no inflight left" "0" "$(inflights "$sid" "$F")"

@@ -76,7 +76,7 @@ Two distinct tokens, resolved per `FORMAT` in `bin/lib/codex-review-loop/format-
 
 ## Concern-ID Ledger
 
-`bin/run-codex-review-loop` maintains a per-session ledger at `<CONTROL_DIR>/<ledger_format>-concern-ledger.txt` (LEDGER_FORMAT, resolved per FORMAT — see "FORMAT vs LEDGER_FORMAT"). The wrapper accepts a REQUIRED `--round N` argument (no default); the per-stage wrapper script always supplies it.
+`bin/run-codex-review-loop` maintains a per-session ledger at `<CONTROL_DIR>/<ledger_format>-concern-ledger.txt` (LEDGER_FORMAT, resolved per FORMAT — see "FORMAT vs LEDGER_FORMAT"). Its round is the derived one ("Round Counter (ROUND_NUMBER)").
 
 Schema, lifecycle states, binding tiers, and the category vocabulary: `skills/_shared/concern-ledger.md` (SSOT). Full concern text is stored verbatim (no truncation).
 

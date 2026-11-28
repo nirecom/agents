@@ -172,6 +172,8 @@ while IFS='|' read -r E4_TAG E4_CODEX E4_EXTRA E4_WHY; do
         c) RL_CODEX_BODY="$CFB_BODY"
            run_loop --round 1
            cp "$E4_DELTA" "$(delta_file "$PLANS" "$SID" 2 review-code-codex)"
+           # #3143 S10: the scanner JOINs round 2 only once the record holds it.
+           seed_row "$SID" "$LOOP_FORMAT" 2
            E4_ROUND=2 ;;
         d) RL_CODEX_BODY="$CFB_BODY"
            run_loop --round 1
