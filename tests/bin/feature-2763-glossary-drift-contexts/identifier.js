@@ -37,11 +37,14 @@ const ROWS = [
   ["capital words split at the wrong separator", "markdown", "the WF CODE value", [["WF-CODE", "WF CODE"]]],
   ["capital-led term hyphenated", "markdown", "the PM-type here", [["PM type", "PM-type"]]],
   ["camelCase (not a variant)", "markdown", "set agentsMainRoot here", []],
-  ["Tags line in a code comment", "code", code("// Tags: TL2, allow-deny-hook, confirm-gate"), []],
+  // #3169: the Tags values carry capitals; whole lower-case kebab tokens would pass without the Tags rule.
+  ["Tags line in a code comment", "code", code("// Tags: TL2, Allow-Deny-Hook, Confirm-Gate"), []],
   ["Tags line in markdown", "markdown", "# Tags: allow-deny-hook", []],
-  ["mid-line kebab in a code comment (control)", "code", code("// a mid-line allow-deny-hook here"), [["allow-deny hook", "allow-deny-hook"]]],
+  // #3169: a whole lower-case kebab token is left out of the prose scan, so the control is a capitalised one.
+  ["mid-line hyphenated capitals in a code comment (control)", "code", code("// a mid-line Allow-Deny-Hook here"), [["allow-deny hook", "Allow-Deny-Hook"]]],
   ["code comment: lower-case acronym", "code", code("// pipe the output through rtk here"), []],
-  ["code comment: lower-case acronym, same separator", "code", code("// set the wf-code value"), []],
+  // #3169: glued to a possessive, so the acronym rule, not the kebab-token exclusion, decides it.
+  ["code comment: lower-case acronym, same separator", "code", code("// set the wf-code's value"), []],
   ["code comment: identifier word-form drift", "code", code("// set AGENT_MAIN_ROOT first"), [[ROOT_ID, "AGENT_MAIN_ROOT"]]],
   ["code comment: space-split identifier", "code", code("// the agents main root here"), [[ROOT_ID, "agents main root"]]],
   ["code comment: mid-sentence case of a lower-case term", "code", code("// the Workflow Step here"), [["workflow step", "Workflow Step"]]],
@@ -58,12 +61,13 @@ const ROWS = [
     [["WORKTREE_NOTES", "WORKTREE_NOTE"], [ROOT_ID, "AGENT_MAIN_ROOT"]]],
   // Plan S5-1/S5-4: only "_" terms enter identifierSpellings, so a code span never matches a plain term.
   ["plain term hyphenated in a code span", "markdown", "the `confirm-gate` value", []],
-  ["plain term hyphenated in prose (symmetric pair)", "markdown", "the confirm-gate value", [["confirm gate", "confirm-gate"]]],
+  // #3169: the prose side of the pair now matches the code span — a whole lower-case kebab token is excluded.
+  ["plain term hyphenated in prose (symmetric pair)", "markdown", "the confirm-gate value", []],
   // Edge cases, following the null-to-empty and de-duplication behavior of the current findVariants.
   ["null text", "markdown", null, []],
   ["undefined text", "markdown", undefined, []],
   ["empty terms", "markdown", "set AGENT_MAIN_ROOT and the confirm-gate here", [], []],
-  ["duplicate terms report once", "markdown", "the confirm-gate value", [["confirm gate", "confirm-gate"]],
+  ["duplicate terms report once", "markdown", "the Confirm-Gate value", [["confirm gate", "Confirm-Gate"]],
     ["confirm gate", "confirm gate"]],
   // Plan S3-1: the kept code-span content gets the same sentinel, link, autolink and path blanking.
   ["code span: path with a directory", "markdown", "see `hooks/AGENT_MAIN_ROOT.js` here", []],
@@ -115,42 +119,55 @@ const FB = "fizz-buzz gate";
 const REC = { term: FB, identifiers: ["fizz-buzz-gate"] };
 const ALLOW = { term: "allow-deny hook", identifiers: ["allow-deny-hook", "allow_deny_hook"] };
 const ROOTS = [{ term: ROOT_ID, identifiers: [] }, { term: "TARGET_MAIN_ROOT", identifiers: [] }];
+// #3169: a whole lower-case kebab token is excluded declared or not, so the rows that prove the
+// declaration excludes a spelling declare a capitalised one, which drifts when undeclared.
+const CAPS = "Fizz-Buzz-Gate";
+const REC_CAPS = { term: FB, identifiers: [CAPS] };
+const ALLOW_CAPS = { term: "allow-deny hook", identifiers: ["Allow-Deny-Hook", "allow_deny_hook"] };
 const DECLARED_ROWS = [
-  ["declared kebab mid-line in a code comment", "code", code("// a mid-line fizz-buzz-gate here"), [], [REC]],
-  ["declared kebab mid-line in markdown prose", "markdown", "a mid-line fizz-buzz-gate here", [], [REC]],
-  ["declared kebab with another term inside it", "code", code("// a mid-line fizz-buzz-gate here"), [], [REC, "buzz gate"]],
-  ["undeclared kebab with another term inside it (control)", "code", code("// a mid-line fizz-buzz-gate here"),
-    [[FB, "fizz-buzz-gate"]], [FB, "buzz gate"]],
+  ["declared hyphenated capitals mid-line in a code comment", "code", code(`// a mid-line ${CAPS} here`), [], [REC_CAPS]],
+  ["undeclared hyphenated capitals mid-line in markdown prose (control)", "markdown", `a mid-line ${CAPS} here`, [[FB, CAPS]], [FB]],
+  ["declared hyphenated capitals mid-line in markdown prose", "markdown", `a mid-line ${CAPS} here`, [], [REC_CAPS]],
+  ["declared hyphenated capitals with another term inside it", "code", code(`// a mid-line ${CAPS} here`), [], [REC_CAPS, "buzz gate"]],
+  // #3169: an undeclared whole lower-case kebab token is excluded too, so the declaration no longer decides it.
+  ["undeclared kebab with another term inside it", "code", code("// a mid-line fizz-buzz-gate here"),
+    [], [FB, "buzz gate"]],
+  ["undeclared hyphenated capitals with another term inside it (control)", "code", code("// a mid-line Fizz-Buzz-Gate here"),
+    [[FB, "Fizz-Buzz-Gate"]], [FB, "buzz gate"]],
   ["L42 sentence with allow-deny-hook declared", "code", code("// a mid-line allow-deny-hook here"), [], [ALLOW]],
-  ["two declared spellings sharing one key", "code", code("// a mid-line allow-deny-hook and allow_deny_hook here"), [], [ALLOW]],
-  ["two declared spellings sharing one key in prose", "markdown", "set allow_deny_hook and allow-deny-hook here", [], [ALLOW]],
+  ["two declared spellings sharing one key", "code", code("// a mid-line Allow-Deny-Hook and allow_deny_hook here"), [], [ALLOW_CAPS]],
+  ["two declared spellings sharing one key in prose", "markdown", "set allow_deny_hook and Allow-Deny-Hook here", [], [ALLOW_CAPS]],
   ["snake form of a declared spelling stays drift", "markdown", "the fizz_buzz_gate here", [[FB, "fizz_buzz_gate"]], [REC]],
   ["all-caps form of a declared spelling stays drift", "markdown", "the `FIZZ-BUZZ-GATE` here", [[FB, "FIZZ-BUZZ-GATE"]], [REC]],
-  ["plural of a declared spelling stays drift", "markdown", "the fizz-buzz-gates here", [[FB, "fizz-buzz-gates"]], [REC]],
+  // #3169: the lower-case plural is itself a whole kebab token, so it is excluded; capitals stay drift.
+  ["plural of a declared spelling is a kebab token", "markdown", "the fizz-buzz-gates here", [], [REC]],
+  ["capitalised plural of a declared spelling stays drift", "markdown", "the Fizz-Buzz-Gates here", [[FB, "Fizz-Buzz-Gates"]], [REC]],
   ["space-split declared spelling stays drift", "markdown", "the fizz buzz gate here", [[FB, "fizz buzz gate"]], [REC]],
   ["lower-case word split in a code comment stays drift", "code", code("// the fizz buzz gate here"), [[FB, "fizz buzz gate"]], [REC]],
   // declaredRanges boundary (S3-2): only a whole-token occurrence is a declared range. The extra
   // term is the kebab token itself: a wrongly marked partial occurrence would hide its drift.
-  ["declared spelling preceded by a word char is not a declared range", "code", code("// a mid-line xfizz-buzz-gate here"),
-    [["xfizz buzz gate", "xfizz-buzz-gate"]], [REC, "xfizz buzz gate"]],
-  ["declared spelling followed by a word char is not a declared range", "code", code("// a mid-line fizz-buzz-gatex here"),
-    [["fizz buzz gatex", "fizz-buzz-gatex"]], [REC, "fizz buzz gatex"]],
-  ["no declaration: preceded by a word char (control)", "code", code("// a mid-line xfizz-buzz-gate here"),
-    [["xfizz buzz gate", "xfizz-buzz-gate"]], ["xfizz buzz gate"]],
-  ["no declaration: followed by a word char (control)", "code", code("// a mid-line fizz-buzz-gatex here"),
-    [["fizz buzz gatex", "fizz-buzz-gatex"]], ["fizz buzz gatex"]],
+  // #3169: the glued word char is a capital, so the token is not an excluded lower-case kebab token.
+  ["declared spelling preceded by a word char is not a declared range", "code", code("// a mid-line Xfizz-buzz-gate here"),
+    [["xfizz buzz gate", "Xfizz-buzz-gate"]], [REC, "xfizz buzz gate"]],
+  ["declared spelling followed by a word char is not a declared range", "code", code("// a mid-line fizz-buzz-gateX here"),
+    [["fizz buzz gatex", "fizz-buzz-gateX"]], [REC, "fizz buzz gatex"]],
+  ["no declaration: preceded by a word char (control)", "code", code("// a mid-line Xfizz-buzz-gate here"),
+    [["xfizz buzz gate", "Xfizz-buzz-gate"]], ["xfizz buzz gate"]],
+  ["no declaration: followed by a word char (control)", "code", code("// a mid-line fizz-buzz-gateX here"),
+    [["fizz buzz gatex", "fizz-buzz-gateX"]], ["fizz buzz gatex"]],
   // S3-1 termRecord: records (and a plain string) of one term are merged, so every declared spelling counts.
   ["same term in two records: both declared spellings are excluded", "code",
-    code("// a mid-line fizz-buzz-gate and fizz_buzz_gate here"), [],
-    [REC, { term: FB, identifiers: ["fizz_buzz_gate"] }]],
+    code(`// a mid-line ${CAPS} and fizz_buzz_gate here`), [],
+    [REC_CAPS, { term: FB, identifiers: ["fizz_buzz_gate"] }]],
   ["same term as a string then a record: the record's spelling is excluded", "code",
-    code("// a mid-line fizz-buzz-gate here"), [], [FB, REC]],
+    code(`// a mid-line ${CAPS} here`), [], [FB, REC_CAPS]],
   ["same term as a record then a string: the record's spelling is excluded", "code",
-    code("// a mid-line fizz-buzz-gate here"), [], [REC, FB]],
+    code(`// a mid-line ${CAPS} here`), [], [REC_CAPS, FB]],
   ["identifier records: space-split drift is reported per term", "markdown", "set agents main root and TARGET MAIN ROOT here",
     [[ROOT_ID, "agents main root"], ["TARGET_MAIN_ROOT", "TARGET MAIN ROOT"]], ROOTS],
-  ["identifier records: hyphen-split drift is reported per term", "markdown", "set agents-main-root and target-main-root here",
-    [[ROOT_ID, "agents-main-root"], ["TARGET_MAIN_ROOT", "target-main-root"]], ROOTS],
+  // #3169: a lower-case hyphen split is a whole kebab token, left out of the prose scan for every term.
+  ["identifier records: hyphen-split kebab token is excluded", "markdown", "set agents-main-root and target-main-root here",
+    [], ROOTS],
 ];
 
 // The index keeps both declared spellings that share the raw key allowdenyhook (S3-1 addTo key).

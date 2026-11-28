@@ -4,7 +4,7 @@
 // Matching rules SSOT: docs/architecture/claude-code/glossary-check.md#matching-rules.
 
 const { normalizeTerm } = require("../../../hooks/lib/glossary-term");
-const { extractLayers } = require("./extract");
+const { extractLayers, blankTitleLines } = require("./extract");
 const { indexTerms, termRecord } = require("./terms");
 const { findVariants } = require("./match");
 
@@ -22,7 +22,8 @@ function findDrift(text, format, terms) {
 
 // scanStageInputs(inputs) -> [{ term, norm, variant, path, line, where }] over the artifact files
 // of one loadStepInputs result; a file's lineMap maps a range line back to its file line, and a
-// file's changedLines (staged files, #2770) keeps only the hits on those file lines. A
+// file's changedLines (staged files, #2770) keeps only the hits on those file lines; a file's
+// skipTitles (plan artifacts, #3169) leaves its title lines out of the scan. A
 // term an intent row deletes is no canonical term, even while the glossary file still lists it;
 // an add / redefine row of the same term (a category move) keeps it. A delete row matches its own
 // spelling only (case-insensitive), so deleting "workflows" leaves a distinct "workflow" heading.
@@ -48,7 +49,8 @@ function scanStageInputs(inputs) {
   for (const file of (inputs && inputs.artifact && inputs.artifact.files) || []) {
     if (typeof file.text !== "string" || file.text === "") continue;
     const only = Array.isArray(file.changedLines) ? new Set(file.changedLines) : null;
-    for (const v of driftWith(file.text, file.kind, index)) {
+    const text = file.skipTitles === true ? blankTitleLines(file.text) : file.text;
+    for (const v of driftWith(text, file.kind, index)) {
       const line = Array.isArray(file.lineMap) && file.lineMap[v.line - 1] ? file.lineMap[v.line - 1] : v.line;
       if (only && !only.has(line)) continue;
       hits.push({ term: v.term, norm: normalizeTerm(v.term), variant: v.variant, path: file.path, line, where: `${file.path}:${line}` });

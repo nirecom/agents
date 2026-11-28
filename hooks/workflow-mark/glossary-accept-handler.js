@@ -137,7 +137,8 @@ function grantStep(current, sid, norm, disc, reason, t, v) {
   let changed = false;
   if (rec && openFindings(rec, norm).length > 0) {
     if (t.fp && t.fp.ok && t.fp.fingerprint === rec.fingerprint) {
-      next.grants = asArray(rec.grants).concat([{ norm, fingerprint: rec.fingerprint, reason }]);
+      const variants = [...new Set(openFindings(rec, norm).map((f) => f.variant))];
+      next.grants = asArray(rec.grants).concat([{ norm, fingerprint: rec.fingerprint, reason, variants }]);
       changed = true;
       v.granted.push(`finding at ${step}`);
     } else if (t.fp && !t.fp.ok) {

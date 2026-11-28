@@ -4,8 +4,9 @@
 // layer. Holds no case markers; the entrypoint wraps each run function in one.
 
 const REASON = "user accepted this spelling";
-const RS_BODY = "\"use strict\";\n// Mid-line the glossary-drift appears.\nmodule.exports = 1;\n";
-const INTENT_GOAL = "Mid-line the glossary-drift appears in the goal.";
+// #3169: a whole lower-case kebab token is excluded, so the scanned variant carries a capital.
+const RS_BODY = "\"use strict\";\n// Mid-line the Glossary-Drift appears.\nmodule.exports = 1;\n";
+const INTENT_GOAL = "Mid-line the Glossary-Drift appears in the goal.";
 
 const grantsOf = (F, sid, step) => { const r = F.recordOf(sid, step); return (r && Array.isArray(r.grants)) ? r.grants : []; };
 const oneFinding = (rec) => !!rec && Array.isArray(rec.findings) && rec.findings.length === 1;

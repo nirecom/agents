@@ -29,9 +29,15 @@ The check runs on the workflow steps whose completion it gates (`GLOSSARY_STEPS`
 **R-A (plan artifact).** The step reads the file of its plan artifact name under `<PLANS_DIR>`
 (`rowFor(step).suffix` of `hooks/workflow-state/plan-step-table.js`) once and cuts it with
 `artifactRangeOfBuffer(buf, step)`, which drops the same `digestExcludes` ranges as the plan approval
-hash. The scan and the fingerprint read that one range. Intent's `## Issues` section is outside it:
-Path C backfill writes that section mechanically from GitHub issue titles, so including it would make
-every backfill stale the record, and the `CONFIRM_INTENT` approval sha already excludes it.
+hash. The scan and the fingerprint read that one range. The `## Issues` section of intent, outline and
+detail is outside it: it copies GitHub issue titles (Path C backfill writes intent's, the later plans
+carry it verbatim), so its wording is not the writer's, and a backfill must not stale the record.
+
+**Named exception — title lines (#3169).** The scan alone also blanks the first H1 and every
+`**Title:**` line that comes before the first H2 outside a fence (`skipTitles` on the R-A file,
+`blankTitleLines` in `bin/lib/glossary-drift/extract.js`), because they copy the issue title too. The
+fingerprint and the approval sha keep these lines: a plan's title is also the planner's own text, so
+editing it still stales the record and asks for re-approval.
 
 **R-S (committed files).** The step reads the staged paths (`git diff --cached --name-only -z
 --no-renames`) that `reviewStepOfFile` assigns to it: `review_tests` takes a `tests/` or `test/` prefix,
@@ -93,8 +99,9 @@ on stderr, until its temporary migration under `hooks/lib/temporary-migrations/`
 Words are matched in one of two contexts (#2763). In `identifier context` (code spans, chunks with
 `_ = $ { }`, capital words, fixed-format lines) a naming-convention difference is not drift, but a
 changed word form or a whitespace split is. In `prose context` a regular plural and the capitals of a
-sentence start, a heading line or a table header row are tolerated; case mid-sentence, a hyphen for a
-space, and an identifier split into words stay drift. The full rules, with examples, are in
+sentence start, a heading line or a table header row are tolerated, and a lower-case kebab-case or
+camelCase token is not read (#3169); case mid-sentence, a hyphen for a space, and an identifier split
+into words stay drift. The full rules, with examples, are in
 [matching-rules.md](glossary-check/matching-rules.md).
 
 ### Scan scope
@@ -106,17 +113,21 @@ deletion counts none. The file is still extracted whole, so context such as a co
 before, and the reported line is the staged file's line. During a merge the filter applies to the paths
 left after the merge-incoming exclusion; when that exclusion is undecidable, every path stays and the
 filter still applies. The artifact digest stays over the staged pairs. The `clarify_intent`, `outline`
-and `detail` steps scan their whole range: a plan file has no HEAD to diff against.
+and `detail` steps scan their whole range, apart from the [title lines](#steps): a plan file has no
+HEAD to diff against.
 
 ### Grant carry-over
 
-A re-record keeps the grants of the new fingerprint and moves a grant of the previous one to the new
-one (#2770, #2909, #2962) when no new variant of the granted norm appeared and either every changed input
-is in the role set (`CARRY_ROLES` in `glossary-check/grant-carry.js`: artifact and rules) or only the
-glossary changed and the norm's `term_fields` sha is unchanged. So a main merge, a rule module update or
-a Definition / Related edit alone keeps the grant. Otherwise the grant lapses: cause `fields` (the norm's
-heading, `Identifier` or `Short forms` changed), `variants` (a new variant), or `inputs` (an intent row
-change, a mix with the glossary, or a record written before #2962, which has no `term_fields`). The
+A re-record keeps the grants of the new fingerprint. A check record also moves a grant of the previous
+one to the new one (#2770, #2909, #2962, #3169) when every current variant of the granted norm is one
+the user approved and either every changed input is in the role set (`CARRY_ROLES` in
+`glossary-check/grant-carry.js`: artifact and rules) or the glossary changed, alone or with the
+artifact, and the norm's `term_fields` sha is unchanged. So a main merge, a rule module update or a
+Definition / Related edit keeps the grant. The approved set is the grant's own `variants`, written
+when the user accepts, so a record without findings in between does not lose the approval. Otherwise
+the grant lapses: cause `fields` (the norm's heading, `Identifier` or `Short forms` changed, or the
+previous record was written before #2962 and has no `term_fields`), `variants` (a variant outside the
+approved set), or `inputs` (any other changed input, such as an intent row, alone or in a mix). The
 provenance record uses the role set ops and rules and compares the granted norm's unmatched entries
 (term spelling, operation, category, definition), so a spelling or definition change lapses its grant.
 A lapsed grant is kept in `expired_grants` (`{norm, term, cause, changed, fingerprint}`, provenance adds
@@ -135,7 +146,7 @@ agent's re-record clears it without a new `WORKFLOW_GLOSSARY_ACCEPTED`.
 { "v": 1, "step": "review_docs", "fingerprint": "<sha256>",
   "inputs": { "artifact": "…", "glossary": "…", "intent_rows": "…", "rules": "…" },
   "findings": [ { "source": "deterministic", "class": "spelling", "term": "…", "norm": "…", "variant": "…", "where": "…" } ],
-  "grants": [ { "norm": "…", "fingerprint": "<sha256>", "reason": "…" } ],
+  "grants": [ { "norm": "…", "fingerprint": "<sha256>", "reason": "…", "variants": ["…"] } ],
   "ledger_grants": [ { "norm": "…", "discrim": "…", "reason": "…" } ], "term_fields": { "<norm>": "<sha256>" },
   "expired_grants": [ { "norm": "…", "term": "…", "cause": "inputs", "changed": ["glossary"], "fingerprint": "<sha256>" } ] }
 ```
@@ -153,7 +164,7 @@ A record holding only `ledger_grants` has no fingerprint and counts as missing. 
 1. Commit mode, an R-S step, and `artifact.empty` — ok (this commit stages nothing for the step, including when every staged path of the step is a merge-incoming file).
 2. No record, or no `fingerprint` in it — `glossary-check-missing`.
 3. The current fingerprint cannot be computed — `glossary-fingerprint-unavailable`.
-4. The fingerprints differ — when only the glossary changed and the record has `term_fields`, `glossary-check/rescan.js` scans the step inputs again: the same findings (`[norm, variant, where]`) and `term_fields` keep the record current (go on to 5), and a failed scan is `glossary-fingerprint-unavailable` (`error: rescan-failed`). Otherwise `glossary-check-stale`, with `detail.changed` (the changed inputs), `detail.terms` (the terms the re-scan saw move), `detail.carry` (`possible` when the carry-over rule would keep every grant, else `none`) and `detail.granted_terms`.
+4. The fingerprints differ — when only the glossary changed and the record has `term_fields`, `glossary-check/rescan.js` scans the step inputs again: the same findings (`[norm, variant, where]`) and `term_fields` keep the record current (go on to 5), and a failed scan is `glossary-fingerprint-unavailable` (`error: rescan-failed`). Otherwise `glossary-check-stale`, with `detail.changed` (the changed inputs), `detail.terms` (the terms the re-scan saw move), `detail.carry` (`possible` when the changed inputs and `term_fields` let the carry-over rule keep every grant, else `none`; the variants are judged only at record time) and `detail.granted_terms`.
 5. A finding without a grant of the same fingerprint and norm — `glossary-findings-unresolved`, with `detail.expired` holding its open `expired_grants` entries.
 
 ### Completion boundary
@@ -322,6 +333,29 @@ through `confirm-plan.md` and `update-docs` UD-4a / UD-5. The full procedure:
 
 The git `pre-commit` hook calls no review-doc or glossary check. A commit under `WORKFLOW_OFF` therefore
 skips both the glossary provenance check and the entry-form check. Afterwards, an entry-form error still surfaces in a later session's advisory `review-doc-gates --all` scan, but an unapproved add, delete or redefine is not detected: the glossary provenance check compares staged content with HEAD, and the change is already in HEAD.
+
+## Approval and grant migrations (temporary)
+
+Both bridge state recorded before #3169; the modules live in `hooks/lib/temporary-migrations/`. Each
+block here and its code blocks carry the same marker lines and are deleted together.
+
+`--- BEGIN temporary: whole-file outline/detail approval sha -> ## Issues-cut approval sha migration added 2026-11-28 ---`
+deletion-condition: no workflow state holds an outline / detail plan_approval recorded before the #3169 merge
+
+`pre-issues-cut-approval.js`: an outline or detail plan approval recorded while the approval range was
+the whole file still approves while the whole file hashes to the recorded sha. The record's time is not
+checked: the whole-file match alone admits it.
+
+`--- END temporary: whole-file outline/detail approval sha -> ## Issues-cut approval sha migration ---`
+
+`--- BEGIN temporary: check grant without variants -> check grant with variants migration added 2026-11-28 ---`
+deletion-condition: no workflow state holds a glossary_check grant without `variants` (granted before the #3169 merge)
+
+`glossary-grant-variants.js`: a check grant without `variants` gets them from the findings of the
+newest accept-handler record that added the grant, else from the previous record's findings. When that
+source has no finding of the norm, the set is empty and any variant lapses the grant.
+
+`--- END temporary: check grant without variants -> check grant with variants migration ---`
 
 ## Migration (temporary)
 

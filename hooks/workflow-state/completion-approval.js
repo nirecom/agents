@@ -283,10 +283,15 @@ function evaluateCompletionApproval(sessionId, step, state, opts) {
   if (!currentSha) {
     return { approved: false, code: "artifact-hash-unverifiable", source };
   }
-  if (currentSha !== recordedSha) {
-    return { approved: false, code: "artifact-hash-mismatch", source };
+  if (currentSha === recordedSha) return { approved: true, code: null, source };
+  // --- BEGIN temporary: whole-file outline/detail approval sha -> ## Issues-cut approval sha migration added 2026-11-28 ---
+  // deletion-condition: no workflow state holds an outline / detail plan_approval recorded before the #3169 merge
+  const { approvesPreIssuesCut } = require("../lib/temporary-migrations/pre-issues-cut-approval");
+  if (approvesPreIssuesCut(step, getPlansArtifactPath(readSid, rowFor(step).suffix), recordedSha, computeContentSha)) {
+    return { approved: true, code: null, source };
   }
-  return { approved: true, code: null, source };
+  // --- END temporary: whole-file outline/detail approval sha -> ## Issues-cut approval sha migration ---
+  return { approved: false, code: "artifact-hash-mismatch", source };
 }
 
 // Completion-boundary invariant over a BATCH of events (#1133, #1733): compares the on-disk fold

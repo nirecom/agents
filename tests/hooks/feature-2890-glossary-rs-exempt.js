@@ -83,3 +83,73 @@ test("R2: a records-only commit leaves the docs scope empty and the drift check 
   F.check("R2 control: a look-alike docs file is still reported", control.code === 1 && driftFiles(control.out).includes("docs/changelog-notes.md"), `exit=${control.code} ${control.out}`);
 }));
 caseEnd();
+
+// #3169: an R-A artifact's first H1 line and its `**Title:**` line before the first H2 carry the
+// issue title verbatim, so the scan blanks them in place; any other H1 or Title line is prose.
+// The lines stay in the approval range and the fingerprint, so a title edit still stales the record.
+const RA = [["clarify_intent", "intent"], ["outline", "outline"], ["detail", "detail"]];
+const H1_RE = /^# [A-Za-z]+\n\n/;
+const LATE = `# Second ${WORD} heading\n**Title:** the ${WORD} again\n`;
+// Lines 1 and 3 are the title lines, 7 the body finding, 8 and 9 a later H1 and Title line.
+const titled = (artifact) => F.planBody(artifact, WORD)
+  .replace(H1_RE, (m) => `${m.slice(0, -2)} — the ${WORD} fix\n\n**Title:** fix every ${WORD}\n\n`)
+  .replace("is checked.\n", `is checked.\n${LATE}`);
+// A second H1 before the first H2 (line 3) is not the first H1.
+const secondH1 = (artifact) => F.planBody(artifact, F.TERM).replace(H1_RE, (m) => `${m}# Another ${WORD} heading\n\n`);
+// No H1 before the first H2: the H1 and Title lines after it (lines 4 and 5) are prose.
+const afterH2 = (artifact) => F.planBody(artifact, F.TERM).replace(H1_RE, "")
+  .replace("is checked.\n", `is checked.\n# The ${WORD} heading\n**Title:** the ${WORD} title\n`);
+
+function raSession(tag, step, body) {
+  const repo = F.mkRepo(tag);
+  const opts = { cwd: repo };
+  if (step === "clarify_intent") opts.intentBody = body;
+  else opts.planBody = body;
+  return { repo, sid: F.seedSession(tag, step, opts) };
+}
+const driftLinesIn = (text, sid, artifact) => String(text).split(/\r?\n/).map((l) => DRIFT_RE.exec(l)).filter(Boolean)
+  .filter((m) => F.slash(m[4]).endsWith(`${sid}-${artifact}.md`)).map((m) => Number(m[5])).sort((a, b) => a - b);
+
+function titleRows(label, build, want) {
+  for (const [step, artifact] of RA) {
+    const s = raSession(`t-${label}-${artifact}`, step, build(artifact));
+    const d = dry(s.sid, step, s.repo);
+    const got = driftLinesIn(d.out, s.sid, artifact);
+    F.check(`T ${step} ${label}: DRIFT lines are ${JSON.stringify(want)}`, JSON.stringify(got) === JSON.stringify(want),
+      `exit=${d.code} got=${JSON.stringify(got)} ${d.out}${d.err}`);
+  }
+}
+
+caseBegin("the first H1 and the Title line before the first H2 are not scanned (#3169)", "bin/check-glossary-drift");
+test("T1: the first H1 and the Title line before the first H2 are not scanned", verdict("T1", () => {
+  titleRows("first H1 + Title before H2 blanked, later lines keep their numbers", titled, [7, 8, 9]);
+}));
+caseEnd();
+
+caseBegin("a second H1 and Title or H1 lines after the first H2 are still scanned (#3169)", "bin/check-glossary-drift");
+test("T2: a second H1 and Title or H1 lines after the first H2 are still scanned", verdict("T2", () => {
+  titleRows("second H1 before H2 (control)", secondH1, [3]);
+  titleRows("H1 and Title after the first H2, no H1 before it (control)", afterH2, [4, 5]);
+}));
+caseEnd();
+
+caseBegin("a title edit still stales the glossary record (#3169)", "hooks/workflow-state/glossary-check/record.js");
+test("T3: a title edit still stales the glossary record", verdict("T3", () => {
+  const R = F.mod("hooks/workflow-state/glossary-check/record.js");
+  if (!R) return;
+  for (const [step, artifact] of RA) {
+    const s = raSession(`t-stale-${artifact}`, step, titled(artifact));
+    const r = F.drift(s.sid, step, s.repo, true);
+    F.check(`T3 ${step} precondition: --record writes a record`, !!F.recordOf(s.sid, step), `exit=${r.code} ${r.out}${r.err}`);
+    const before = R.evaluateGlossaryCheck(s.sid, step, F.readState(s.sid), { repoDir: s.repo });
+    F.check(`T3 ${step} precondition: the fresh record evaluates current or unresolved, not stale`,
+      !!before && before.code !== "glossary-check-stale", JSON.stringify(before));
+    const p = F.planPath(s.sid, artifact);
+    fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace(`fix every ${WORD}`, "fix every glossary entry"));
+    const v = R.evaluateGlossaryCheck(s.sid, step, F.readState(s.sid), { repoDir: s.repo });
+    F.check(`T3 ${step}: editing only the Title line stales the record (artifact changed)`,
+      !!v && v.ok === false && v.code === "glossary-check-stale" && JSON.stringify((v.detail && v.detail.changed) || []).includes("artifact"),
+      JSON.stringify(v));
+  }
+}));
+caseEnd();

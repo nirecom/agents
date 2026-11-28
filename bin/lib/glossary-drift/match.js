@@ -5,15 +5,13 @@
 
 const { singular, compactKey, identKey, identFoldedKey } = require("../../../hooks/lib/glossary-term");
 const { closest, indexTerms, isAllCapsSpelling } = require("./terms");
-const { BOUNDARY_RE, headingLines, identifierRanges, declaredRanges, isCapsWord } = require("./context");
+const { BOUNDARY_RE, CAMEL_RE, headingLines, identifierRanges, declaredRanges, isCapsWord } = require("./context");
 
 const SEPARATOR_RE = /^(?:[ \t]+|-)$/;
 const WORD_RE = /[A-Za-z0-9_]+/g;
 // Sentence start: line head (after a list / heading / quote marker), or after `. ` / `: `;
 // emphasis markers in between are transparent (`**Title:** Word`).
 const SENTENCE_HEAD_RE = /^\s*(?:(?:[-*+]|\d+[.)])\s+|#{1,6}\s+|>\s*)?[*_]*$|[.!?:][*_]*\s+[*_]*$/;
-// camelCase / PascalCase (`workflowPlansDir`) may name the identifier in another language.
-const CAMEL_RE = /[a-z][A-Z]/;
 
 const subwordsOf = (text) => text.split("_").filter((s) => s !== "");
 // The length of a word with each `_` part singularized: no match key of a window is shorter.

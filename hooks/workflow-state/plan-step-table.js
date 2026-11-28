@@ -21,7 +21,7 @@ const PLAN_STEP_TABLE = Object.freeze({
     confirmFlag: "CONFIRM_OUTLINE",
     offWaivable: true,
     nextSkill: "make-detail-plan",
-    digestExcludes: Object.freeze([]),
+    digestExcludes: Object.freeze(["Issues"]),
   }),
   detail: Object.freeze({
     suffix: "detail",
@@ -29,7 +29,7 @@ const PLAN_STEP_TABLE = Object.freeze({
     confirmFlag: "CONFIRM_DETAIL",
     offWaivable: true,
     nextSkill: "write-tests",
-    digestExcludes: Object.freeze([]),
+    digestExcludes: Object.freeze(["Issues"]),
   }),
 });
 

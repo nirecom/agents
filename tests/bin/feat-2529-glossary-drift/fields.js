@@ -11,7 +11,9 @@ const RECORD = "hooks/workflow-state/glossary-check/record.js";
 const SCAN = "bin/lib/glossary-drift/scan.js";
 const STEP = "review_security";
 const SRC = "src/a.js";
-const BODY = "\"use strict\";\n// a mid-line glossary-drift comment\nmodule.exports = 1;\n";
+// #3169: a whole lower-case kebab token is excluded, so the scanned variant carries a capital.
+const VARIANT = "Glossary-Drift";
+const BODY = `"use strict";\n// a mid-line ${VARIANT} comment\nmodule.exports = 1;\n`;
 const INTERNAL = "docs/glossary/internal.md";
 
 // A review_security step recorded over `body`, with the TERM finding granted.
@@ -73,14 +75,16 @@ function unrelatedEntry(F) {
 
 // (b) an added entry the artifact spells apart: a new finding on rescan.
 function driftingEntry(F) {
-  const s = granted(F, "fields-new", "\"use strict\";\n// glossary-drift and release-gate\nmodule.exports = 1;\n");
+  const s = granted(F, "fields-new", `"use strict";\n// ${VARIANT} and Release-Gate\nmodule.exports = 1;\n`);
   addEntry(F, s.repo, "release gate");
   const v = evaluate(F, s);
   F.check("(b) an added entry the artifact spells apart: the record is stale and detail.terms names it",
     staleWith(v, "release gate"), JSON.stringify(v));
 }
 
-// (c) artifact and glossary change together: stale at evaluate, cause "inputs" on the re-record.
+// (c) artifact and glossary change together: stale at evaluate. #3169: on the re-record the pair goes
+// through the term-fields guard like a glossary-only change; a Definition-only edit leaves the term
+// fields and the granted variant as they were, so the grant is carried and the re-record exits 0.
 function withArtifact(F) {
   const s = granted(F, "fields-both");
   F.touchDefinition(s.repo);
@@ -92,8 +96,9 @@ function withArtifact(F) {
   const r = F.drift(s.sid, STEP, s.repo, true);
   const rec = F.recordOf(s.sid, STEP) || {};
   const exp = (rec.expired_grants || []).find((e) => e && e.norm === F.TERM);
-  F.check("(c) artifact and glossary both change: the re-record lapses the grant with cause inputs",
-    r.code === 1 && (rec.grants || []).length === 0 && !!exp && exp.cause === "inputs", `${r.code} ${JSON.stringify(rec)}`);
+  F.check("(c) artifact and glossary both change, same term fields: the re-record carries the grant (#3169)",
+    r.code === 0 && (rec.grants || []).length === 1 && rec.grants[0].fingerprint === rec.fingerprint && !exp,
+    `${r.code} ${JSON.stringify(rec)}`);
 }
 
 // (d) a record written before #2962 (no term_fields) is stale over any glossary change.
@@ -235,7 +240,7 @@ function variantGrowth(F) {
 function vanishingFinding(F) {
   const s = granted(F, "fields-vanish");
   F.writeFile(s.repo, "docs/glossary/user.md", F.GLOSSARY_FILES["docs/glossary/user.md"]
-    .replace("the glossary term.\n", "the glossary term.\n- **Identifier**: `glossary-drift`\n"));
+    .replace("the glossary term.\n", `the glossary term.\n- **Identifier**: \`${VARIANT}\`\n`));
   const v = evaluate(F, s);
   F.check("a glossary-only change that removes the finding: the record is stale and detail.terms names the term",
     staleWith(v, F.TERM) && JSON.stringify(v.detail.changed) === "[\"glossary\"]", JSON.stringify(v));

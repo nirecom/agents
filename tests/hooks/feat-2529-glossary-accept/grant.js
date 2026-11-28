@@ -4,10 +4,11 @@
 // function in one. The (a) records come from the real `check-glossary-drift --record`, so the
 // fingerprint the handler recomputes is the one the CLI wrote.
 
-const PLAN = "# Outline\n\n## Approach\n\nMid-line the glossary-drift appears.\n";
+// #3169: a whole lower-case kebab token is excluded, so the scanned variant carries a capital.
+const PLAN = "# Outline\n\n## Approach\n\nMid-line the Glossary-Drift appears.\n";
 const REASON = "user accepted this spelling";
 
-// A repo + session at outline with a recorded open finding for the variant glossary-drift.
+// A repo + session at outline with a recorded open finding for the variant Glossary-Drift.
 function pendingOutline(F, tag) {
   const repo = F.mkRepo(tag);
   const sid = F.newSid(tag);
@@ -115,7 +116,7 @@ function scope(F) {
   const s = pendingOutline(F, "scope");
   F.mark(s.sid, F.accepted(F.TERM, "", REASON), s.repo);
   F.appendRaw(s.sid, [F.statusEvent("outline", "complete"), F.approvalEvent(s.sid, "outline")]);
-  F.writePlan(s.sid, "detail", "# Detail\n\n## Steps\n\nMid-line the glossary-drift appears.\n");
+  F.writePlan(s.sid, "detail", "# Detail\n\n## Steps\n\nMid-line the Glossary-Drift appears.\n");
   const d = F.drift(s.sid, "detail", s.repo, true);
   const det = F.recordOf(s.sid, "detail");
   F.check("T4-2 scope: the outline grant does not resolve the same variant at detail (exit 1)",

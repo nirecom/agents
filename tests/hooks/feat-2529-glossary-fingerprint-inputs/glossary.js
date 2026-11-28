@@ -54,14 +54,14 @@ function eachChange(m, steps = F.GLOSSARY_STEPS) {
 
 function headingSurfacesDrift(steps = F.GLOSSARY_STEPS) {
   for (const step of steps) {
-    const s = F.setupStep(`t72-head-${step}`, step, "release-gate");
+    const s = F.setupStep(`t72-head-${step}`, step, "Release-Gate");
     const first = F.drift(s.sid, step, s.repo, false);
-    F.check(`${step}: release-gate is not DRIFT before its heading exists`,
+    F.check(`${step}: Release-Gate is not DRIFT before its heading exists`,
       first.code === 0 && !/DRIFT:/.test(first.out), `${first.code} ${first.out} ${first.err}`);
     F.writeFile(s.repo, INTERNAL, F.GLOSSARY_FILES[INTERNAL] + HEADING);
     const again = F.drift(s.sid, step, s.repo, false);
-    F.check(`${step}: the added heading makes release-gate DRIFT on rescan`,
-      again.code === 1 && /DRIFT: \S+ "/.test(again.out) && again.out.includes("release-gate"),
+    F.check(`${step}: the added heading makes Release-Gate DRIFT on rescan`,
+      again.code === 1 && /DRIFT: \S+ "/.test(again.out) && again.out.includes("Release-Gate"),
       `${again.code} ${again.out} ${again.err}`);
   }
 }
