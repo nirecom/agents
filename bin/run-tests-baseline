@@ -25,9 +25,11 @@ for _lib in ledger timeout worktree exec homeref branch rename compare classify;
   # shellcheck source=/dev/null
   . "$SCRIPT_CHECKOUT_ROOT/bin/lib/run-tests-baseline-$_lib.sh"
 done
-# shellcheck source=bin/lib/run-tests-baseline-decide-shadow.sh
-. "$SCRIPT_CHECKOUT_ROOT/bin/lib/run-tests-baseline-decide-shadow.sh"
+# The live lib (#3071) also sources the decide shadow lib; the live capture wraps the shadow's.
+# shellcheck source=bin/lib/run-tests-baseline-live.sh
+. "$SCRIPT_CHECKOUT_ROOT/bin/lib/run-tests-baseline-live.sh"
 rtb_decide_shadow_install
+rtb_live_install
 
 RTB_EVIDENCE="$SCRIPT_CHECKOUT_ROOT/bin/workflow/run-tests-baseline-evidence"
 RTB_RESOLVE="$SCRIPT_CHECKOUT_ROOT/bin/resolve-merge-base.sh"
@@ -119,6 +121,7 @@ declare -a CLS=() DET=() RERUN=() NEWC=() NEWH=() BR_RES=() BR_END=() BR_NOREC=(
 
 # 2. Each failing test alone on the branch: one that passes there is no base question.
 rtb_branch_stage
+rtb_live_branch_apply
 REST=0
 for i in "${!TESTS[@]}"; do [ -n "${CLS[i]:-}" ] || REST=$((REST + 1)); done
 
@@ -149,6 +152,7 @@ if [ "$REST" -gt 0 ]; then
 fi
 
 # 4. Ledger: (a) same base, then (b) inheritance from an ancestor base (run-tests-baseline-classify.sh).
+[ -z "$B2" ] || printf 'run-tests-baseline: merge-base resolved rest=%s\n' "$REST" >&2
 [ -z "$B2" ] || rtb_cls_ledger_stage
 
 # 5. Re-run the rest in a marked, detached checkout of the merge base; a test the base lacks
@@ -194,7 +198,7 @@ if [ "${#RERUN[@]}" -gt 0 ]; then
       rtb_cls_base_timeout "$i" "$run" "$APPLIED_TEST_TIMEOUT" "$REQUESTED_TEST_TIMEOUT" "$DERIVED"
     elif [ "$RTB_EXEC_UNSUPPORTED" = "1" ]; then
       CLS[i]="undetermined"; DET[i]="unsupported-at-base"; rtb_ledger_append "$B2" "$run" und:unsupported-at-base
-    elif [ "$RTB_EXEC_DECOY" = "1" ]; then
+    elif [ "$RTB_EXEC_DECOY" = "1" ] && ! rtb_live_base_guard_only "$i"; then
       CLS[i]="undetermined"; DET[i]="root-decoy-hit-at-base"; rtb_ledger_append "$B2" "$run" und:root-decoy-hit-at-base
     elif [ "$RTB_EXEC_UNRUNNABLE" = "1" ]; then
       CLS[i]="undetermined"; DET[i]="unrunnable-at-base"
@@ -225,6 +229,7 @@ if [ "${#RERUN[@]}" -gt 0 ]; then
   # 6. Removal failure only warns; the classification stands.
   [ -z "$WT" ] || rtb_wt_remove "$ROOT" "$WT" || true
 fi
+rtb_live_base_apply
 [ -d "$LOGDIR" ] && printf 'run-tests-baseline: base-run logs: %s\n' "$LOGDIR" >&2
 
 # 7. Hand the classification to the state side; it alone may complete run_tests. Its
@@ -233,7 +238,8 @@ CLS_FILE="$TMP_BASE/classification-$(date +%s)-$$.tsv"
 : >"$CLS_FILE" 2>/dev/null || die 1 "cannot write $CLS_FILE"
 N_PRE=0 N_INH=0 N_BRK=0 N_UND=0 N_FV=0 N_NEW=0
 for i in "${!TESTS[@]}"; do
-  printf '%s\t%s\t%s\t%s\t%s\n' "${TESTS[$i]}" "${CLS[i]}" "${DET[i]}" "${NEWC[i]:-0}" "${NEWH[i]:-[]}" >>"$CLS_FILE"
+  rtb_live_obs_into "${TESTS[$i]}"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${TESTS[$i]}" "${CLS[i]}" "${DET[i]}" "${NEWC[i]:-0}" "${NEWH[i]:-[]}" "$RTB_LIVE_OBS_OUT" >>"$CLS_FILE"
   case "${CLS[i]}" in
     preexisting) N_PRE=$((N_PRE + 1)) ;;
     preexisting-inherited) N_INH=$((N_INH + 1)) ;;

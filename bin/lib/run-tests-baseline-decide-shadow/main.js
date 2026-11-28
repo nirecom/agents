@@ -2,75 +2,30 @@
 // Node part of shadow step (b): reads the input, capture, rename map, and test file change status written by the
 // parent shell, calls decide per test, checks it against live, and writes the divergence log in one go. Never touches live values.
 const fs = require("node:fs");
-const path = require("node:path");
-const { parseComparisonSideResult } = require("../run-tests-baseline-comparison-side-result");
 const { decide, explainDecision, DETAILS_DECIDED_OUTSIDE_DECIDE, DETAILS_FROM_REUSE_PATH } = require("../run-tests-baseline-decide");
-const { readSide, readRenameMap } = require("../run-tests-baseline-compare/records");
+const { readRenameMap } = require("../run-tests-baseline-compare/records");
 const { makeNormalizer } = require("../run-tests-baseline-compare/normalize");
-const { compareSides } = require("../run-tests-baseline-compare/diff");
+const { caseComparison } = require("../run-tests-baseline-live/table1");
 const { compareOne, inOutside } = require("./compare-one");
+const { decodePath } = require("./escape");
+const { toNative, rows, lastCapture, captureResult } = require("../run-tests-baseline-live/capture");
 
+// The header stays v1 so v1 readers keep working; v2 shows only as trailing RUN / COMPARED columns.
 const HEADER = "# run-tests-baseline decide shadow v1";
 const FLAGS = ["input", "capture", "map", "tfc", "root", "base-wt", "b2", "head", "log", "started-ms"];
-const CAPTURE_COLS = 11;
+const DIRECTIONS = ["decide-vs-old", "old-vs-decide"];
 const OUTSIDE = [...DETAILS_DECIDED_OUTSIDE_DECIDE, ...DETAILS_FROM_REUSE_PATH];
 const TFC = { 0: "changed", 1: "unchanged", 2: "unknown" };
-const VERDICTS = ["same", "new", "no-records", "branch-missing", "base-missing"];
-
-// Node fs cannot read the Git Bash drive-letter form, so convert it to the Windows drive form.
-const toNative = (p) => (process.platform === "win32" ? String(p).replace(/^\/([a-zA-Z])\//, "$1:/") : String(p));
-
-// Path columns arrive with backslash, TAB, and newline escaped as \\, \t, \n by the shell; one left-to-right pass.
-const ESCAPES = { "\\": "\\", t: "\t", n: "\n" };
-const decodePath = (s) => String(s).replace(/\\([\\tn])/g, (_, c) => ESCAPES[c]);
+const INPUT_COLS = 11;
 
 function parseArgs(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i += 2) o[String(argv[i]).replace(/^--/, "")] = argv[i + 1] === undefined ? "" : argv[i + 1];
   const absent = FLAGS.filter((f) => o[f] === undefined);
   if (absent.length) throw new Error(`missing: --${absent.join(" --")}`);
+  if (o.direction === undefined || o.direction === "") o.direction = DIRECTIONS[0];
+  if (!DIRECTIONS.includes(o.direction)) throw new Error(`--direction must be ${DIRECTIONS.join("|")}`);
   return o;
-}
-
-const rows = (file) => readLines(file).map((l) => ({ raw: l, cols: l.split("\t") }));
-
-const readLines = (file) => {
-  try { return fs.readFileSync(toNative(file), "utf8").split(/\r?\n/).filter((l) => l !== ""); } catch { return []; }
-};
-
-// The last capture row whose comparison side and rel both match.
-function lastCapture(captures, side, rel) {
-  let hit = null;
-  for (const r of captures) if (r.cols[0] === side && r.cols[1] === rel) hit = r;
-  return hit;
-}
-
-function captureResult(row) {
-  if (row.cols.length !== CAPTURE_COLS) throw new Error("capture row has a wrong column count");
-  const [, , logdir, seq, returnCode, rc, timedout, unsupported, decoy, state, unrunnable] = row.cols;
-  const res = parseComparisonSideResult({ RTB_EXEC_STATE: state, RTB_EXEC_DECOY: decoy, returnCode, RTB_EXEC_RC: rc,
-    RTB_EXEC_TIMEDOUT: timedout, RTB_EXEC_UNSUPPORTED: unsupported, RTB_EXEC_UNRUNNABLE: unrunnable },
-  readLines(path.join(toNative(logdir), `${seq}.err`)));
-  return { res, resDir: path.join(toNative(logdir), `${seq}.res`) };
-}
-
-// Compares the branch side and merge base side case records under three readings (same comparator as live rtb_compare).
-function caseComparison(branch, base, opts) {
-  const one = (branchRes, end) => {
-    try {
-      const r = compareSides(readSide(base.resDir), readSide(branchRes), Object.assign({}, opts, { end }));
-      return VERDICTS.includes(r.verdict) ? r : { verdict: "compare-failed", count: 0, head: [] };
-    } catch { return { verdict: "compare-failed", count: 0, head: [] }; }
-  };
-  const full = {
-    branchRecordsAsNormal: one(branch.resDir, "normal"),
-    branchRecordsAsInterrupted: one(branch.resDir, "interrupted"),
-    // Read as no records: a nonexistent dir yields an empty comparison side.
-    branchRecordsIgnored: one(`${branch.resDir}.decide-shadow-none-${process.pid}`, "normal"),
-  };
-  const fields = {};
-  for (const k of Object.keys(full)) fields[k] = full[k].verdict;
-  return { fields, full };
 }
 
 const SAME = { branchRecordsAsNormal: "same", branchRecordsAsInterrupted: "same", branchRecordsIgnored: "same" };
@@ -85,7 +40,22 @@ function decidedDetail(out, input, full, fieldRead, old) {
   return det + (c ? newSuffix(c.count, JSON.stringify(c.head)) : "");
 }
 
+// A live branch word that replaced the old one (input columns 9-11, #3071) leaves no old reading to compare
+// against, so it is always an unrecorded COMPARED row, even where the test would have been NO_COMPARISON.
+// Only an 11-column row carries them; an 8-column row (or one a raw TAB shifted) has none.
 function oneTest(t, ctx) {
+  const r = compareTest(t, ctx);
+  const [, rel, , , liveClass, liveDet, , , oldWord, oldCls, oldDet] = t.cols;
+  if (t.cols.length !== INPUT_COLS || !oldWord) return r;
+  const c = r.kind === "COMPARED" ? r.line.split("\t")
+    : ["COMPARED", rel, "", "", liveClass || "-", liveDet || "-", "", "null", "null", "-"];
+  c[2] = oldCls || "-";
+  c[3] = `${oldDet || "-"} branch-word=${oldWord}`;
+  c[6] = "unrecorded";
+  return { kind: "COMPARED", result: "unrecorded", line: c.join("\t") };
+}
+
+function compareTest(t, ctx) {
   const [, rel, runRel, old, liveClass, liveDet, newc, newh] = t.cols;
   const liveDetail = `${liveDet}${newSuffix(newc, newh)}`;
   const noLine = (reason) => ({ line: `NO_COMPARISON\t${rel}\t${reason}`, kind: "NO_COMPARISON" });
@@ -93,7 +63,7 @@ function oneTest(t, ctx) {
   const brRow = lastCapture(ctx.captures, "branch", rel);
   if (!brRow) return noLine("branch-result-reused-from-cache");
   const baseRow = runRel ? lastCapture(ctx.captures, "merge-base", runRel) : null;
-  let input; let decision; let full = null;
+  let input; let decision; let full = null; let rowId;
   try {
     const branch = captureResult(brRow);
     const base = baseRow ? captureResult(baseRow) : null;
@@ -102,8 +72,10 @@ function oneTest(t, ctx) {
     input = { branchResult: branch.res, baseResult: base ? base.res : null,
       testFileChange: ctx.b2 ? (ctx.tfc.get(t.cols[0]) || "unknown") : "unknown", caseComparison: fields };
     const out = decide(input);
+    const why = explainDecision(input);
+    rowId = why.rowId;
     decision = out.class !== undefined
-      ? { class: out.class, detail: decidedDetail(out, input, full, explainDecision(input).fieldRead, decodePath(old)) } : out;
+      ? { class: out.class, detail: decidedDetail(out, input, full, why.fieldRead, decodePath(old)) } : out;
   } catch { return noLine("capture-unreadable"); }
   const r = compareOne({ rel, captureRow: brRow.raw, decision, liveClass, liveDetail,
     outsideDetails: OUTSIDE, decideInput: input });
@@ -113,7 +85,7 @@ function oneTest(t, ctx) {
   const decDet = decision.class !== undefined ? decision.detail : `outside:${decision.decidedOutsideDecide}`;
   const baseJson = input.baseResult ? JSON.stringify(input.baseResult) : "null";
   return { kind: "COMPARED", result: r.result,
-    line: ["COMPARED", rel, liveClass, liveDetail, decCls, decDet, result, JSON.stringify(input.branchResult), baseJson].join("\t") };
+    line: ["COMPARED", rel, liveClass, liveDetail, decCls, decDet, result, JSON.stringify(input.branchResult), baseJson, rowId].join("\t") };
 }
 
 function main(argv) {
@@ -133,7 +105,7 @@ function main(argv) {
   const started = Number(o["started-ms"]);
   const elapsed = Number.isFinite(started) && started > 0 ? Math.max(0, Date.now() - started) : 0;
   const summary = ["SUMMARY", ...Object.keys(n).map((k) => `${k}=${n[k]}`), "skipped=-", `elapsed_ms=${elapsed}`].join("\t");
-  const run = ["RUN", Math.floor(Date.now() / 1000), o.head, o.b2 || "-"].join("\t");
+  const run = ["RUN", Math.floor(Date.now() / 1000), o.head, o.b2 || "-", "format=v2", `direction=${o.direction}`].join("\t");
   fs.writeFileSync(toNative(o.log), `${[HEADER, run, ...body, summary].join("\n")}\n`);
   process.stdout.write(`compared=${n.compared} unrecorded=${n.unrecorded} no_comparison=${n.no_comparison}\n`);
   return 0;

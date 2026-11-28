@@ -54,15 +54,29 @@ function aggregate(entries) {
   return { verdict: "record", count: by.auto.length, basis: by.auto.length > 0 ? BASIS.AUTO : BASIS.PROOF };
 }
 
-// #3067: pending details whose base result was never observed; exact match only, so a suffixed
-// (via-rename) or near-miss detail stays unapprovable (fail-closed). Disjoint from AUTO_UNDETERMINED.
+// The #3067 allowlist. #3072 replaced it with base_observation (isApprovable (b)); it stays only as the
+// oracle of the boundary tests, which check that (b) over decide's outputs is exactly this set.
 const APPROVABLE_UNDETERMINED = new Set(["unrunnable-at-base", "ambiguous-exit-124", "ambiguous-exit-142"]);
+// Named exceptions of (b): a rename-sourced detail keeps #3067's fail-closed; compare-failed observed nothing.
+const NOT_APPROVABLE_UNDETERMINED = new Set(["compare-failed"]);
+// A state detail outside RERUN_STATE_RE (dispositionOf's rerun) was never in #3067's allowlist either.
+const STATE_AT_BASE_RE = /^state-[\s\S]*-at-base$/;
 
-// isApprovable({ class, detail }) — a row the user may approve without a base observation.
+// isApprovable({ class, detail, base_observation }) — a row the user may approve without a base observation:
+// (a) a re-run request (rename suffix stripped), or (b) a pending undetermined row whose base ran but
+// never completed (base_observation=not-observed), minus the named exceptions.
 function isApprovable(e) {
   const d = dispositionOf(e);
   if (d === "rerun") return true;
-  return d === "pending" && e.class === "undetermined" && APPROVABLE_UNDETERMINED.has(e.detail);
+  if (d !== "pending" || e.class !== "undetermined" || e.base_observation !== "not-observed") return false;
+  return !RENAME_SUFFIX_RE.test(String(e.detail)) && !NOT_APPROVABLE_UNDETERMINED.has(e.detail)
+    && !STATE_AT_BASE_RE.test(String(e.detail));
+}
+
+// isApprovableKind(e) — isApprovable with the observation set aside (as if not-observed): the rows an
+// unknown observation keeps from approval (approval.js turns them into the re-run message).
+function isApprovableKind(e) {
+  return isApprovable(Object.assign({}, e, { base_observation: "not-observed" }));
 }
 
 // approvable(entries) — { ok, rows, blocking }: ok only when every row is proof, auto or approvable
@@ -86,5 +100,5 @@ function sanitizeNote(text) {
 
 module.exports = {
   BASIS, NOTE_MAX, AUTO_UNDETERMINED, APPROVABLE_UNDETERMINED,
-  dispositionOf, aggregate, isApprovable, approvable, sanitizeNote,
+  dispositionOf, aggregate, isApprovable, isApprovableKind, approvable, sanitizeNote,
 };

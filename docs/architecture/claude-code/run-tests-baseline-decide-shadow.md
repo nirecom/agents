@@ -3,14 +3,14 @@
 `bin/run-tests-baseline` re-runs each failing test file alone on the branch and at the merge base, and classifies it by comparing the two runs (#2688, [test-result-contract.md](test-result-contract.md) "Baseline acceptance of failing tests").
 Each half of that comparison is a comparison side: the branch side or the merge base side.
 
-Today the two comparison sides read the same `RTB_EXEC_*` outputs of `rtb_exec_one` in two separate case statements (`rtb_branch_run_one` in `bin/lib/run-tests-baseline-branch.sh`, and the base stage written inline in `bin/run-tests-baseline`), and Table 1 / Table 2 are spread over shell functions.
-The same fact is read differently by the branch side and the merge base side in six places, and only one of them was documented as intended.
+In the old path the two comparison sides read the same `RTB_EXEC_*` outputs of `rtb_exec_one` in two separate case statements (`rtb_branch_run_one` in `bin/lib/run-tests-baseline-branch.sh`, and the base stage written inline in `bin/run-tests-baseline`), and Table 1 / Table 2 are spread over shell functions.
+It reads the same fact differently on the branch side and the merge base side in six places, and only one of them was documented as intended.
 
-Group #3066 replaces this with one parser and one table. This document covers its second stage (S2: #3068, #3069, #3070), which adds them **as a shadow only**:
+Group #3066 replaces this with one parser and one table.
 
-- the live classification is unchanged: `rtb_branch_run_one`, the merge base side case statement, Table 1 / Table 2, `disposition.js`, the timeout lib (`bin/lib/run-tests-baseline-timeout.sh`) and [test-result-contract.md](test-result-contract.md) all stay as they are;
-- the new code runs next to the live path, compares its answer with the live answer, and writes a divergence log;
-- switching the live path to the new table is #3071 (S4, canary one layer at a time). Until then two sets of reading rules exist on purpose: the old code is the oracle the shadow compares against.
+**Current state (#3071).** The live classification is decide's: `bin/lib/run-tests-baseline-live.sh` overrides the old path's answer per layer (1 parser, 2 groups i and iii, 3 group ii, 4 group iv). `RUN_TESTS_BASELINE_DECIDE_LIVE` selects the layers: unset or `on` = `RTB_LIVE_LAYERS_DEFAULT` (`1,2,3,4`), `off` = all old, `old=<n>[,<n>]` = those layers old (layer 1 old makes 2–4 old). A failed live batch falls back to the old reading for its layers. The old path still runs as the shadow's oracle, so two sets of reading rules exist on purpose until `bin/run-tests-baseline-divergence --check` passes (see "Divergence log").
+
+**History (S2: #3068, #3069, #3070).** The parser and the table were first added as a shadow only: the live classification stayed the old one, and the new code ran next to it, compared answers and wrote a divergence log. The sections below describe those pieces; "live" in them means whichever reading the switch makes live.
 
 ## Comparison side result (#3068)
 
@@ -22,7 +22,7 @@ Group #3066 replaces this with one parser and one table. This document covers it
   - An empty or unknown launcher state reads as `?` / `?`; the state string itself is not kept.
   - `hitKind` is `none`, `command-guard-hit-only`, or `root-decoy-or-worktree-change`, using the same regular expression as `rtb_branch_guard_only_fail`.
 - The parser takes no comparison side argument: the branch side and the merge base side get the same facts from the same input. How a comparison side reads those facts (interrupted, ambiguous, and so on) belongs to the decide table, not to the comparison side result.
-- "Could not be observed" is a `termination` other than `completed`; no new word is coined (#3072 relies on this). It is distinct from the case-level `UNOBSERVED`.
+- "Could not be observed" is a `termination` other than `completed`; no new word is coined. #3072 derives the classification's `base_observation` column from it (`not-observed`; see [test-result-contract.md](test-result-contract.md) "Baseline acceptance of failing tests"). It is distinct from the case-level `UNOBSERVED`.
 
 ## Decide table (#3069)
 
@@ -64,7 +64,7 @@ Keeping these three input-bound details outside decide keeps the decide input an
 - For an `intended` record decide splits its rows by comparison side and matches the old code on both.
 - For an `inconsistent` record decide takes one reading, so the other comparison side mismatches.
 - `findRecordForMismatch(input, live)` returns a record only when all three hold: the record has `explainsShadowMismatch` (3, 4, 6), its combination matches the input, and the live `(class, detail)` equals the record's reading for the matching comparison side. A mismatch that no record explains is `unrecorded`.
-- Changing details, `disposition.js` or [test-result-contract.md](test-result-contract.md) for records 3, 4 and 6 is #3071's decision, not S2's.
+- #3071 settled records 3, 4 and 6: record 3 takes decide's reading on both comparison sides; the merge base side readings of 4 and 6 stay outside decide as named exceptions ([test-result-contract.md](test-result-contract.md)).
 
 ## In-run shadow (#3070)
 
@@ -85,28 +85,34 @@ The shadow is two insertions into `bin/run-tests-baseline`, both in `bin/lib/run
 4. the capture line cannot be read: `capture-unreadable`;
 5. otherwise the test is COMPARED: `match`, `recorded:<id>`, or `unrecorded`.
 
+**Replaced branch word.** Where layer 2 replaced the old path's branch word, `rtb_live_branch_apply` keeps the old word and the old `CLS` / `DET` in `RTB_LIVE_BR_OLD_*`, apart from `ORACLE_*` (which `rtb_live_base_apply` writes back when the base batch fails). Why: the re-classification leaves no old reading to compare, so a comparison would set the new reading against itself. Such a test is always a COMPARED `unrecorded` row whose live detail ends in `branch-word=<old word>`, before and instead of the five steps above, and also in a run-level skip log; `--check` therefore fails for that run whatever its direction.
+
 The case comparison uses the same `run-tests-baseline-compare/` modules as the live path; `run-tests-baseline-lines.js` row files only feed the reuse paths, which are never compared.
 
-**Run-level skips** count every test as `no_comparison` and name the reason in `SUMMARY`: `budget-short`, `timed-out`, `failed`.
+**Run-level skips** count every test as `no_comparison`, except a replaced branch word (above), and name the reason in `SUMMARY`: `budget-short`, `timed-out`, `failed`.
 
 **Kill switch:** `RUN_TESTS_BASELINE_DECIDE_SHADOW=off` makes both insertions no-ops: no wrapper, no capture, no log, no stderr line. `RUN_TESTS_BASELINE_DECIDE_SHADOW_FAULT_FOR_TEST=fail|hang` is a test seam that acts only inside the background subshell.
 
 ## Divergence log
 
-- Location: `$(run_all_cache_dir)/baseline/decide-shadow/divergence-<host-token>-<epoch>-<pid>.tsv`, one file per run. Nothing is written to state.
-- Retention: when the comparer starts it deletes `divergence-*.tsv` older than `RTB_LEDGER_RETENTION_DAYS` (30 days). A capture file left by a run that exits before the comparer sits under `TMP_BASE` and is removed by the existing 30-day sweep; no new `trap` is added.
-- Format (first line `# run-tests-baseline decide shadow v1`):
-  - `RUN	<epoch>	<HEAD>	<merge base|->`
-  - `COMPARED	<path>	<live class>	<live detail>	<decide class>	<decide detail>	<match|recorded:<id>|unrecorded>	<branch result JSON>	<base result JSON|null>`
+- Location: `$(run_all_cache_dir)/baseline/decide-shadow/divergence-<host-token>-<epoch>-<pid>.tsv`, one file per run (`run_all_cache_dir` = `$RUN_ALL_CACHE_DIR`, else `$HOME/.claude/run-all`). Nothing is written to state.
+- Retention: when the comparer starts it deletes `divergence-*.tsv` older than `RTB_LEDGER_RETENTION_DAYS` (30 days), so no window can hold a log a full 30 days old. A capture file left by a run that exits before the comparer sits under `TMP_BASE` and is removed by the existing 30-day sweep; no new `trap` is added.
+- Format (first line `# run-tests-baseline decide shadow v1`; v2 adds trailing columns only, so a v1 reader still works):
+  - `RUN	<epoch>	<HEAD>	<merge base|->	format=v2	direction=<decide-vs-old|old-vs-decide>`
+  - `COMPARED	<path>	<live class>	<live detail>	<decide class>	<decide detail>	<match|recorded:<id>|unrecorded>	<branch result JSON>	<base result JSON|null>	<decide row id>`
   - `NO_COMPARISON	<path>	<reason>`
   - `SUMMARY	compared=N	matched=N	recorded=N	unrecorded=N	no_comparison=N	skipped=<reason|->	elapsed_ms=N`
+- Path escape: path columns (here and in the capture and input TSVs) carry backslash, TAB and newline as `\\`, `\t`, `\n`. The shell escapes them; `decide-shadow/escape.js` (`decodePath`) is the one decoder every reader uses.
+- `direction`: `decide-vs-old` while the old path is live (`RUN_TESTS_BASELINE_DECIDE_LIVE=off`); `old-vs-decide` once decide is live (#3071), judged by `rtb_live_evidence`. A run whose live batch fell back stays `decide-vs-old`, so it is no evidence: a failed branch or base batch, a base batch skipped because the budget cannot hold `RTB_LIVE_BATCH_CAP`, or a batch skipped for want of a temp dir (all set `RTB_LIVE_FELL_BACK`). A run with no test to batch is no fallback. In `old-vs-decide` the live columns hold the old path's reading (`ORACLE_CLS` / `ORACLE_DET`, computed without writing anything), and the decide columns hold the live answer. The recorded discrepancies are symmetric, so the judgment is the same in both directions.
+- `old=3` also keeps group iv (layer 4) on the old path: group iv reads both sides, so it is applied only while layer 3 is live.
 - `compared + no_comparison` equals the number of tests in the failing list.
 - stderr gets one line per run: `run-tests-baseline: decide shadow: compared=N unrecorded=N no_comparison=N log=<path>`.
-- Collecting for #3071: glob `divergence-*.tsv` in that directory and count the `unrecorded` COMPARED lines and the `SUMMARY` lines. A collecting CLI is #3071's scope.
+- Collecting: `bin/run-tests-baseline-divergence [--dir D] [--days N] [--check]` reads v1 and v2 logs of the last N days (default 30), maps each COMPARED row's group to its layer (i/iii → 2, ii → 3, iv → 4, v1 → `unknown`), counts match / recorded / unrecorded per layer and NO_COMPARISON per reason, and lists each unrecorded row with its decoded path. `--check` exits 1 unless, over the window, every run has unrecorded=0 and its SUMMARY line, and the evidence — only the `old-vs-decide` runs, where decide was live — holds at least 20 runs, at least one COMPARED row in each of groups i–iv, and an oldest run at least N−1 days old (N−1, not N, because of the retention above). That is the condition for removing the old path, the switch, the shadow and the recorded-discrepancies hand-off.
 
 ## Corpus
 
 - Synthetic corpus: ten `tests/bin/bin-run-tests-baseline-decide-corpus-*.sh` files drive the real CLI against stub launchers over four groups (decided without a merge base side result, merge base side readings, branch result kinds, Table 1 case comparison × test file change) and assert `unrecorded=0`, the expected `compared` / `no_comparison` counts, and `elapsed_ms < 10000`.
+- Layer comparison (#3071, opt-in with `CPS_COMPARE_LAYER=<n>` because it adds two CLI runs): `cps_compare_layer` runs one fixture with `old=<n>` and with the default, and every classification difference must name a recorded discrepancy. Only the `base-result-markers` corpus file calls it.
 - Existing reproduction tests (#2956 / #3015 / #3037 / #3047 / #3055, rename source, branch cache) run the same divergence-log check after each CLI call.
 - Past state: the `(class, detail)` pairs seen in past `baseline_classification` records, collected once as data, must each be reachable by decide or listed outside decide (the inputs are not kept in state, so this checks reachability only).
 

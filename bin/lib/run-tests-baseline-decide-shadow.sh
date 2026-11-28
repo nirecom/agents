@@ -16,6 +16,7 @@ RTB_DECIDE_SHADOW_HEADER='# run-tests-baseline decide shadow v1'
 # Cap for (b), and the seconds kept in reserve for the handoff and output (detail.md "time, budget, and outer time limit of (b)").
 RTB_DECIDE_SHADOW_CAP_SECONDS=10
 RTB_DECIDE_SHADOW_RESERVE_SECONDS=15
+RTB_DECIDE_SHADOW_SKIP_UNREC=0
 
 _rtb_decide_shadow_off() { [[ "${RUN_TESTS_BASELINE_DECIDE_SHADOW:-}" == off ]]; }
 
@@ -98,15 +99,19 @@ _rtb_decide_shadow_native_capture() {
 # First step of the background subshell, so it runs under the cap: log retention, then the input TSV.
 # CLS / DET are read here from the copy the forked subshell got; the parent's arrays are never touched.
 _rtb_decide_shadow_prepare() {
-    local dir="$1" inp="$2" i t r o
+    local dir="$1" inp="$2" i t r o od
     find "$dir" -maxdepth 1 -type f -name 'divergence-*.tsv' -mmin +$((${RTB_LEDGER_RETENTION_DAYS:-30} * 1440)) \
         -exec rm -f {} + 2>/dev/null || :
     { for i in "${!TESTS[@]}"; do
         _rtb_decide_shadow_escape t "${TESTS[$i]}"
         _rtb_decide_shadow_escape r "${RUN_REL[i]:-}"
         _rtb_decide_shadow_escape o "${RUN_OLD[i]:-}"
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "$t" "$r" "$o" \
-            "${CLS[i]:-}" "${DET[i]:-}" "${NEWC[i]:-0}" "${NEWH[i]:-[]}"
+        _rtb_decide_shadow_escape od "${RTB_LIVE_BR_OLD_DET[i]:-}"
+        # ORACLE_* (#3071): the old path's reading where the live decide overrode it (old-vs-decide);
+        # columns 9-11: the old branch word and reading a live branch word replaced.
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "$t" "$r" "$o" "${ORACLE_CLS[i]-${CLS[i]:-}}" \
+            "${ORACLE_DET[i]-${DET[i]:-}}" "${ORACLE_NEWC[i]-${NEWC[i]:-0}}" "${ORACLE_NEWH[i]-${NEWH[i]:-[]}}" \
+            "${RTB_LIVE_BR_OLD_WORD[i]:-}" "${RTB_LIVE_BR_OLD_CLS[i]:-}" "$od"
     done >"$inp"; } 2>/dev/null
 }
 
@@ -134,21 +139,39 @@ _rtb_decide_shadow_run() {
     _rtb_decide_shadow_native_capture "$cap" "$cap.native"
     node "$(rtb_wt_native "$RTB_DECIDE_SHADOW_JS")" --input "$(rtb_wt_native "$inp")" --capture "$(rtb_wt_native "$cap.native")" \
         --map "$(rtb_wt_native "$map")" --tfc "$(rtb_wt_native "$tfc")" --root "$(rtb_wt_native "$ROOT")" \
-        --base-wt "$wt" --b2 "${B2:-}" --head "${HEAD_SHA:-}" --log "$(rtb_wt_native "$log")" --started-ms "$start" >"$out"
+        --base-wt "$wt" --b2 "${B2:-}" --head "${HEAD_SHA:-}" --log "$(rtb_wt_native "$log")" --started-ms "$start" \
+        --direction "$(_rtb_decide_shadow_direction)" >"$out"
 }
 
-# Log for an aborted run: counts every entry as no comparison and keeps the elapsed_ms measured by the shell.
+# old-vs-decide while a live layer is on and no live batch fell back (#3071 C7: the old path is the oracle),
+# else decide-vs-old.
+_rtb_decide_shadow_direction() {
+    if declare -F rtb_live_evidence >/dev/null 2>&1 && rtb_live_evidence 2>/dev/null; then printf old-vs-decide
+    else printf decide-vs-old; fi
+}
+
+# Log for an aborted run: every entry is no comparison except a replaced branch word, which stays an unrecorded
+# COMPARED row (main.js oneTest); keeps the elapsed_ms measured by the shell. RTB_DECIDE_SHADOW_SKIP_UNREC = those rows.
 _rtb_decide_shadow_skip_log() {
-    local log="$1" reason="$2" elapsed="$3" i p
+    local log="$1" reason="$2" elapsed="$3" i p od dd
+    RTB_DECIDE_SHADOW_SKIP_UNREC=0
+    for i in "${!TESTS[@]}"; do
+        [[ -z "${RTB_LIVE_BR_OLD_WORD[i]:-}" ]] || RTB_DECIDE_SHADOW_SKIP_UNREC=$((RTB_DECIDE_SHADOW_SKIP_UNREC + 1))
+    done
     {
         printf '%s\n' "$RTB_DECIDE_SHADOW_HEADER"
-        printf 'RUN\t%s\t%s\t%s\n' "$(date +%s)" "${HEAD_SHA:-}" "${B2:--}"
+        printf 'RUN\t%s\t%s\t%s\tformat=v2\tdirection=%s\n' "$(date +%s)" "${HEAD_SHA:-}" "${B2:--}" "$(_rtb_decide_shadow_direction)"
         for i in "${!TESTS[@]}"; do
             _rtb_decide_shadow_escape p "${TESTS[$i]}"
-            printf 'NO_COMPARISON\t%s\t%s\n' "$p" "$reason"
+            if [[ -z "${RTB_LIVE_BR_OLD_WORD[i]:-}" ]]; then printf 'NO_COMPARISON\t%s\t%s\n' "$p" "$reason"; continue; fi
+            _rtb_decide_shadow_escape od "${RTB_LIVE_BR_OLD_DET[i]:-}"
+            _rtb_decide_shadow_escape dd "${DET[i]:-}"
+            printf 'COMPARED\t%s\t%s\t%s branch-word=%s\t%s\t%s\tunrecorded\tnull\tnull\t-\n' "$p" \
+                "${RTB_LIVE_BR_OLD_CLS[i]:--}" "${od:--}" "${RTB_LIVE_BR_OLD_WORD[i]}" "${CLS[i]:--}" "${dd:--}"
         done
-        printf 'SUMMARY\tcompared=0\tmatched=0\trecorded=0\tunrecorded=0\tno_comparison=%s\tskipped=%s\telapsed_ms=%s\n' \
-            "${#TESTS[@]}" "$reason" "$elapsed"
+        printf 'SUMMARY\tcompared=%s\tmatched=0\trecorded=0\tunrecorded=%s\tno_comparison=%s\tskipped=%s\telapsed_ms=%s\n' \
+            "$RTB_DECIDE_SHADOW_SKIP_UNREC" "$RTB_DECIDE_SHADOW_SKIP_UNREC" \
+            "$((${#TESTS[@]} - RTB_DECIDE_SHADOW_SKIP_UNREC))" "$reason" "$elapsed"
     } >"$log" 2>/dev/null || :
 }
 
@@ -190,7 +213,8 @@ rtb_decide_shadow_compare_before_handoff() {
     fi
     if [[ -n "$reason" ]]; then
         _rtb_decide_shadow_skip_log "$log" "$reason" "$(( $(_rtb_decide_shadow_ms) - start ))"
-        counts="compared=0 unrecorded=0 no_comparison=${#TESTS[@]}"
+        counts="compared=$RTB_DECIDE_SHADOW_SKIP_UNREC unrecorded=$RTB_DECIDE_SHADOW_SKIP_UNREC"
+        counts+=" no_comparison=$((${#TESTS[@]} - RTB_DECIDE_SHADOW_SKIP_UNREC))"
     fi
     printf 'run-tests-baseline: decide shadow: %s log=%s\n' "$counts" "$log" >&2
     own=("$cap.native" "$inp" "$map" "$tfc" "$out" "$flag")
@@ -201,3 +225,8 @@ rtb_decide_shadow_compare_before_handoff() {
     rm -f "${own[@]}" 2>/dev/null
     return 0
 }
+
+if ! declare -F rtb_live_active >/dev/null 2>&1; then
+    # shellcheck source=bin/lib/run-tests-baseline-live.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/run-tests-baseline-live.sh"
+fi

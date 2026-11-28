@@ -2,8 +2,9 @@
 # Baseline result ledger for bin/run-tests-baseline (#2431). Source-only.
 # One append-only segment per process at
 #   $(run_all_cache_dir)/baseline/<repo_id>/v3.<host>-<epoch>-<pid>.seg
-# with lines `v3\t<base-sha>\t<host>\t<rel-path>\t<fail|pass|und:..>\t<fp|->\t<epoch>\t<os-attr>`;
+# with lines `v3\t<base-sha>\t<host>\t<rel-path>\t<fail|fail-guard-only|pass|und:..>\t<fp|->\t<epoch>\t<os-attr>`;
 # <fp> names the row file v3.lines.<fp> (run-tests-baseline-lines.sh). v1/v2 rows are never read.
+# fail-guard-only (#3071 layer 3): read as fail while layer 3 is live, else ignored (rtb_ledger_scan).
 # Legacy carry-over: run-all-ledger-migrate.sh. Reads are capped, corrupt lines skipped, and a
 # write failure only warns (the ledger is a cache). Format: docs/architecture/claude-code/test-result-contract.md.
 
@@ -134,11 +135,12 @@ rtb_ledger_writer_init() {
     return 0
 }
 
-# rtb_ledger_append <base-sha> <rel-path> <fail|pass|und:<detail>> [<fp>] — always returns 0.
-# <fp> (default `-`) names the row file holding the side's failure lines.
+# rtb_ledger_append <base-sha> <rel-path> <fail|fail-guard-only|pass|und:<detail>> [<fp>] — always returns 0.
+# <fp> (default `-`) names the row file holding the side's failure lines. fail-guard-only is a fail
+# that only layer 3's guard-only reading made (a kill switch on layer 3 must not reuse it).
 rtb_ledger_append() {
     local sha="${1:-}" rel="${2:-}" res="${3:-}" fp="${4:--}"
-    [[ "$res" =~ ^(fail|pass|und:[a-z0-9][a-z0-9-]*)$ && "${#res}" -le 80 ]] \
+    [[ "$res" =~ ^(fail|fail-guard-only|pass|und:[a-z0-9][a-z0-9-]*)$ && "${#res}" -le 80 ]] \
         || { rtb_ledger_warn "bad result '$res'"; return 0; }
     rtb_ledger_valid_sha "$sha" || { rtb_ledger_warn "bad sha"; return 0; }
     rtb_ledger_valid_path "$rel" || { rtb_ledger_warn "bad path"; return 0; }
@@ -152,13 +154,15 @@ rtb_ledger_append() {
 }
 
 # rtb_ledger_scan <sha-or-empty> <rel-path> <min-epoch> — prints valid records for this
-# host and path as `<epoch>\t<sha>\t<result>\t<fp|->`; only fixed-shape fields enter awk.
+# host and path as `<epoch>\t<sha>\t<result>\t<fp|->`; only fixed-shape fields enter awk. The one reader of
+# fail-guard-only: printed as fail while layer 3 is live, dropped otherwise (also when sourced without the live lib).
 rtb_ledger_scan() {
-    local want_sha="${1:-}" rel="${2:-}" min_epoch="${3:-0}"
+    local want_sha="${1:-}" rel="${2:-}" min_epoch="${3:-0}" go=0
     rtb_ledger_seg_list "$RTB_LEDGER_SCHEMA"
     [ "${#RTB_LEDGER_SEGS[@]}" -gt 0 ] || return 0
+    if declare -F rtb_live_layer_on >/dev/null 2>&1 && rtb_live_layer_on 3; then go=1; fi
     # REL travels through the environment: awk -v would interpret backslash escapes in it.
-    RTB_AWK_REL="$rel" LC_ALL=C awk -F '\t' -v HOST="$RUN_ALL_DUR_HOST_TOKEN" -v SHA="$want_sha" \
+    RTB_AWK_REL="$rel" LC_ALL=C awk -F '\t' -v HOST="$RUN_ALL_DUR_HOST_TOKEN" -v SHA="$want_sha" -v GO="$go" \
         -v MIN="$min_epoch" -v MAXREC="$RTB_LEDGER_MAX_RECORDS" \
         -v MAXLEN="$RTB_LEDGER_MAX_LINE_BYTES" -v SCHEMA="$RTB_LEDGER_SCHEMA" \
         -v ATTRRE="$RUN_ALL_OS_ATTR_CLASS" '
@@ -171,11 +175,13 @@ BEGIN { REL = ENVIRON["RTB_AWK_REL"] }
     if (s < 2 || s > 33 || length($8) - s < 1 || length($8) - s > 64) next
     if ($8 !~ ATTRRE) next
     if ($2 !~ /^[0-9a-f]+$/ || length($2) < 7 || length($2) > 64) next
-    if ($5 != "fail" && $5 != "pass" && $5 !~ /^und:[a-z0-9][a-z0-9-]*$/) next
+    r = $5
+    if (r == "fail-guard-only") { if (GO != 1) next; r = "fail" }
+    else if (r != "fail" && r != "pass" && r !~ /^und:[a-z0-9][a-z0-9-]*$/) next
     if ($6 != "-" && ($6 !~ /^[0-9a-f]+$/ || length($6) != 64)) next
     if ($7 !~ /^[0-9]+$/ || ($7 + 0) < (MIN + 0)) next
     if (SHA != "" && $2 != SHA) next
-    print $7 "\t" $2 "\t" $5 "\t" $6
+    print $7 "\t" $2 "\t" r "\t" $6
 }' "${RTB_LEDGER_SEGS[@]}" 2>/dev/null || true
 }
 

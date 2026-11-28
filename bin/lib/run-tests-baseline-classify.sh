@@ -108,12 +108,14 @@ rtb_cls_base_timeout() {
 }
 
 # rtb_cls_base_fail <i> <run> <old-or-empty> — a failure the base run just showed: table 1, then the
-# ledger row (keyed on the path the base ran) with the fp of its row file.
+# ledger row (keyed on the path the base ran, fail or fail-guard-only) with the fp of its row file.
 rtb_cls_base_fail() {
-    local i="$1" run="$2" res="$LOGDIR/$RTB_EXEC_SEQ.res" fp
+    local i="$1" run="$2" res="$LOGDIR/$RTB_EXEC_SEQ.res" fp kind=fail
     rtb_cls_table1 "$i" "$WT" "$res" "$3" "fails-at-base-exit-$RTB_EXEC_RC"
     fp="$(rtb_ledger_lines_store "$res" "$ROOT" "$WT" "$TMP_BASE")"
-    rtb_ledger_append "$B2" "$run" fail "$fp"
+    # A decoy-flagged FAIL gets here only by layer 3's guard-only reading, so its row is read under layer 3 only.
+    [[ "${RTB_EXEC_DECOY:-}" != 1 ]] || kind=fail-guard-only
+    rtb_ledger_append "$B2" "$run" "$kind" "$fp"
 }
 
 # rtb_cls_base_pass <i> <detail> — the base passes. A branch run that left no records (unrunnable:

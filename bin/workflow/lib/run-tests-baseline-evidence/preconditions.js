@@ -1,4 +1,5 @@
 "use strict";
+// lang-check: ignore -- refusal reasons are user-facing Japanese text pinned by tests (#3072).
 // preconditions.js — what a run_tests entry must satisfy before a baseline classification can
 // complete it. Shared by `record` (run-tests-baseline-evidence.js) and the user approval
 // (approval.js, #3067) so both refuse on the same definitions.
@@ -9,6 +10,22 @@ const path = require("path");
 const FAILING_OUTCOMES = ["fail", "timeout", "runner-error"];
 const NO_LIST = "failing_tests is not a non-empty list";
 const HITS_WHY = "the run left unattributed hits (HITS>0); no failure in it can be classified";
+// #3072: the classification's 6th column — whether the merge base's run of the test was observed.
+// observed: a base result terminated completed; not-observed: a base result terminated otherwise;
+// not-run: the base never ran it; unknown: the live base batch failed or was skipped.
+const BASE_OBSERVATIONS = ["observed", "not-observed", "not-run", "unknown"];
+const LEGACY_OBSERVATION_WHY = "この classification は #3072 より前の形式です。`bin/run-tests-baseline` を再実行すれば直ります";
+const UNKNOWN_OBSERVATION_WHY =
+  "merge base の観測結果を判定できませんでした（live batch の失敗）。`bin/run-tests-baseline` を再実行すれば直ります";
+
+// Why the recorded entries cannot be approved for their base observation, or null (#3072, fail-closed):
+// any row without the column is the pre-#3072 form; an unknown row of an otherwise approvable kind
+// needs a re-run. `approvableKind(e)` is disposition's judgment with the observation set aside.
+function observationPrecondition(entries, approvableKind) {
+  if (entries.some((e) => !e || !BASE_OBSERVATIONS.includes(e.base_observation))) return LEGACY_OBSERVATION_WHY;
+  if (entries.some((e) => e.base_observation === "unknown" && approvableKind(e))) return UNKNOWN_OBSERVATION_WHY;
+  return null;
+}
 
 // The recorded hit_count when it is a positive integer, else 0.
 function hitCount(entry) {
@@ -64,6 +81,6 @@ function coverStatus(failingTests, entries) {
 }
 
 module.exports = {
-  FAILING_OUTCOMES, NO_LIST, HITS_WHY,
-  hitCount, failingPrecondition, dispatchPrecondition, unrunnablePrecondition, coverStatus,
+  FAILING_OUTCOMES, NO_LIST, HITS_WHY, BASE_OBSERVATIONS, LEGACY_OBSERVATION_WHY, UNKNOWN_OBSERVATION_WHY,
+  hitCount, failingPrecondition, dispatchPrecondition, unrunnablePrecondition, coverStatus, observationPrecondition,
 };

@@ -2,7 +2,8 @@
 // approval.js — the user approval of failing tests the base could not observe (#3067).
 // `record` prints approvalHint on exit 1 / 8; the workflow-mark handler for
 // WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED checks approvalRejection and writes
-// approvalEvents inside one appendEvents builder. What is approvable lives in disposition.js.
+// approvalEvents inside one appendEvents builder. What is approvable lives in disposition.js;
+// a pre-#3072 row (no base_observation) or an unknown observation is refused first (preconditions.js).
 
 const path = require("path");
 const disposition = require(path.join(__dirname, "disposition"));
@@ -48,6 +49,8 @@ function approvalRejection({ sessionId, entry, currentHead }) {
   if (!cover.covered) {
     return `classification does not cover failing_tests (missing=${cover.missing.length}, foreign=${cover.foreign.length})`;
   }
+  const obs = pre.observationPrecondition(c.entries, disposition.isApprovableKind);
+  if (obs !== null) return obs;
   const a = disposition.approvable(c.entries);
   if (a.blocking.length > 0) {
     const details = [...new Set(a.blocking.map((e) => e.detail))].join(", ");
