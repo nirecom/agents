@@ -210,3 +210,50 @@ test("U5: the field on an entry without caseEmbedRules is rejected at load", () 
   assert.throws(() => validate(t, REPO, OPTS), FIELD_ERR);
 });
 caseEnd();
+
+// U6 — the top-level unsupportedCodeLanguages list (#2685 S2).
+const UNSUP_ERR = { message: /^test-language-registry: unsupportedCodeLanguages/ };
+const withUnsup = (list) => { const t = clone(); t.unsupportedCodeLanguages = list; return t; };
+
+caseBegin("u6-real-table-unsupported", "hooks/lib/test-language-registry/validate.js");
+test("U6: the shipped table lists awk, csharp and java as unsupported and still validates", () => {
+  const t = clone();
+  assert.ok(Array.isArray(t.unsupportedCodeLanguages), "unsupportedCodeLanguages is an array");
+  const ids = t.unsupportedCodeLanguages.map((u) => u.id);
+  for (const id of ["awk", "csharp", "java"]) assert.ok(ids.includes(id), `${id} listed: ${ids}`);
+  const globs = t.unsupportedCodeLanguages.flatMap((u) => u.sourcePatterns);
+  for (const g of ["*.awk", "*.cs", "*.java"]) assert.ok(globs.includes(g), `${g} listed`);
+  validate(t, REPO, OPTS);
+  validate(clone(), REPO);
+});
+caseEnd();
+
+caseBegin("u6-valid-and-absent-accepted", "hooks/lib/test-language-registry/validate.js");
+test("U6: a well-formed list, an empty list and an absent key are accepted", () => {
+  validate(withUnsup([{ id: "ruby", sourcePatterns: ["*.rb"] }, { id: "c-lang", sourcePatterns: ["*.c", "*.h"] }]), REPO, OPTS);
+  validate(withUnsup([]), REPO, OPTS);
+  const t = clone();
+  delete t.unsupportedCodeLanguages;
+  validate(t, REPO, OPTS);
+});
+caseEnd();
+
+caseBegin("u6-bad-lists-rejected", "hooks/lib/test-language-registry/validate.js");
+test("U6: duplicate ids, a supported id, a supported glob, empty patterns and a bad id fail closed", () => {
+  const bad = {
+    "duplicate id": [{ id: "ruby", sourcePatterns: ["*.rb"] }, { id: "ruby", sourcePatterns: ["*.rake"] }],
+    "supported id": [{ id: "bash", sourcePatterns: ["*.rb"] }],
+    "supported glob": [{ id: "ruby", sourcePatterns: ["*.rb", "*.js"] }],
+    "empty sourcePatterns": [{ id: "ruby", sourcePatterns: [] }],
+    "missing sourcePatterns": [{ id: "ruby" }],
+    "empty glob string": [{ id: "ruby", sourcePatterns: [""] }],
+    "upper-case id": [{ id: "Ruby", sourcePatterns: ["*.rb"] }],
+    "id with a space": [{ id: "ru by", sourcePatterns: ["*.rb"] }],
+    "element not an object": ["ruby"],
+    "not an array": { id: "ruby", sourcePatterns: ["*.rb"] },
+  };
+  for (const [label, list] of Object.entries(bad)) {
+    assert.throws(() => validate(withUnsup(list), REPO, OPTS), UNSUP_ERR, label);
+  }
+});
+caseEnd();

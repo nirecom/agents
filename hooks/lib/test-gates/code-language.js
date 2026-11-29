@@ -6,6 +6,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const R = require("./registry");
 const { toWindowsPath } = require("../branch-diff");
 
@@ -59,4 +60,70 @@ function tokenLanguage(token, opts = {}) {
   return null;
 }
 
-module.exports = { tokenLanguage, globRe };
+const rootDir = (root) => (root ? toWindowsPath(String(root)) : process.cwd());
+
+// The tracked paths under root, one ls-files run per root and index state; null when git fails.
+const trackedCache = new Map();
+function trackedUnder(root) {
+  const dir = rootDir(root);
+  let stamp;
+  try {
+    stamp = String(fs.statSync(path.join(dir, ".git", "index")).mtimeMs);
+  } catch {
+    stamp = "";
+  }
+  const hit = trackedCache.get(dir);
+  if (hit && hit.stamp === stamp) return hit.files;
+  const r = spawnSync("git", ["-C", dir, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  const list = r.status === 0 && !r.error ? r.stdout.split("\0").filter(Boolean) : null;
+  const files = list && { list, set: new Set(list), dirs: new Map() };
+  trackedCache.set(dir, { stamp, files });
+  return files;
+}
+
+// tokenLanguages(token, { root }) -> the languages of a tracked file, or the union over the
+// tracked files under a directory token, in registry id order; [] otherwise.
+function tokenLanguages(token, opts = {}) {
+  const t = String(token).replace(/\/+$/, "");
+  const files = t ? trackedUnder(opts.root) : null;
+  if (!files) return [];
+  if (files.set.has(t)) {
+    const one = tokenLanguage(t, opts);
+    return one ? [one] : [];
+  }
+  if (files.dirs.has(t)) return [...files.dirs.get(t)];
+  const prefix = `${t}/`;
+  const found = new Set();
+  for (const f of files.list) {
+    if (!f.startsWith(prefix)) continue;
+    const id = tokenLanguage(f, opts);
+    if (id) found.add(id);
+  }
+  const ids = supported().map((e) => e.id).filter((id) => found.has(id));
+  files.dirs.set(t, ids);
+  return [...ids];
+}
+
+// classifyPath(rel, { root }) -> "supported:<id>", "unsupported" (an unsupportedCodeLanguages
+// glob fits the basename, or line 1 is a shebang no supported entry takes) or "non-code".
+function classifyPath(rel, opts = {}) {
+  const t = String(rel);
+  const id = tokenLanguage(t, opts);
+  if (id) return `supported:${id}`;
+  const name = t.slice(t.lastIndexOf("/") + 1);
+  const list = R.reg().unsupportedCodeLanguages || [];
+  if (list.some((u) => (u.sourcePatterns || []).some((p) => globRe(p).test(name)))) return "unsupported";
+  const file = opts.root ? path.join(rootDir(opts.root), t) : toWindowsPath(t);
+  try {
+    if (!fs.statSync(file).isFile()) return "non-code";
+    const fd = fs.openSync(file, "r");
+    const buf = Buffer.alloc(2);
+    const n = fs.readSync(fd, buf, 0, 2, 0);
+    fs.closeSync(fd);
+    return n === 2 && buf.toString("latin1") === "#!" ? "unsupported" : "non-code";
+  } catch {
+    return "non-code";
+  }
+}
+
+module.exports = { tokenLanguage, tokenLanguages, classifyPath, globRe };

@@ -45,15 +45,15 @@ assert_row "H3" "$ROW" "new" "no-candidate" "-" "-"
 assert_eq "H3 candidates stays empty" "-" "$(list_files "$(col "$ROW" 6)")"
 assert_eq "H3 excluded stays empty" "-" "$(list_files "$(col "$ROW" 8)")"
 
-# ── H4 the only candidate is at/over the HARD limit ────────────────────────
+# ── H4 the only candidate is over the HARD limit: split it, then append (#2685 S6) ─
 R="$(make_repo)"
 add_test_file "$R" "bin/big.sh" "src/x.sh" "scope:common" 60
 run_helper --root "$R" --hard-max 50 --sources "src/x.sh"
 ROW="$(row_n "$OUT" 1)"
 case_ran H4
-assert_row "H4" "$ROW" "new" "size-hard-limit" "-" "-"
-assert_eq "H4 excluded holds the oversized candidate" "tests/bin/big.sh" "$(list_files "$(col "$ROW" 8)")"
-assert_eq "H4 excluded entry carries its line count" "60" "$(list_entry_field "$(col "$ROW" 8)" 1 2)"
+assert_row "H4" "$ROW" "append" "split-then-append" "tests/bin/big.sh" "tests/bin/big.sh"
+assert_eq "H4 size never fills excluded (time HARD only)" "-" "$(list_files "$(col "$ROW" 8)")"
+assert_eq "H4 target_lines carries the oversized count" "60" "$(col "$ROW" 5)"
 
 # ── H5 oversized and surviving candidates side by side ─────────────────────
 R="$(make_repo)"
@@ -62,9 +62,9 @@ add_test_file "$R" "bin/small.sh" "src/x.sh" "scope:common" 20
 run_helper --root "$R" --hard-max 50 --sources "src/x.sh"
 ROW="$(row_n "$OUT" 1)"
 case_ran H5
-assert_row "H5" "$ROW" "append" "exact" "tests/bin/small.sh" "tests/bin/small.sh"
+assert_row "H5" "$ROW" "append" "exact" "tests/bin/small.sh" "tests/bin/small.sh,tests/bin/big.sh"
 assert_eq "H5 candidates keep both, ranked by lines" "tests/bin/small.sh,tests/bin/big.sh" "$(list_files "$(col "$ROW" 6)")"
-assert_eq "H5 excluded holds only the oversized one" "tests/bin/big.sh" "$(list_files "$(col "$ROW" 8)")"
+assert_eq "H5 the oversized one stays viable, never excluded (#2685 S6)" "-" "$(list_files "$(col "$ROW" 8)")"
 
 # ── H6 ranking: exact > fewer extras > fewer lines > path ascending ────────
 R="$(make_repo)"
@@ -174,8 +174,8 @@ add_test_file "$R" "bin/big.sh" "src/x.sh" "scope:common" 501
 run_helper --root "$R" --sources "src/x.sh"
 ROW="$(row_n "$OUT" 1)"
 case_ran H12
-assert_row "H12" "$ROW" "new" "size-hard-limit" "-" "-"
-assert_eq "H12 excluded holds the 501-line candidate" "tests/bin/big.sh" \
+assert_row "H12" "$ROW" "append" "split-then-append" "tests/bin/big.sh" "tests/bin/big.sh"
+assert_eq "H12 the 501-line candidate is not excluded" "-" \
     "$(list_files "$(col "$ROW" 8)")"
 
 case_end
@@ -308,14 +308,18 @@ if [[ "$V" != "-" ]]; then
 else
     fail "H17 fixture produced no viable candidate — the implication was never exercised"
 fi
+# #2685 S6: size no longer empties viable; the tight limit keeps the candidate and splits it.
 run_helper --root "$R" --hard-max 10 --sources "src/x.sh"
 ROW="$(row_n "$OUT" 1)"
+assert_row "H17 tight limit" "$ROW" "append" "split-then-append" "tests/bin/a.sh" "tests/bin/a.sh"
+run_helper --root "$R" --sources "src/nothing.sh"
+ROW="$(row_n "$OUT" 1)"
 V="$(list_files "$(col "$ROW" 7)")"
-assert_eq "H17 tight limit empties the viable column" "-" "$V"
+assert_eq "H17 no candidate empties the viable column" "-" "$V"
 if [[ "$V" == "-" ]]; then
     assert_eq "H17 an empty viable column is the only way to reach verdict new" "new" "$(col "$ROW" 2)"
 else
-    fail "H17 fixture kept a viable candidate under the tight limit — the implication was never exercised"
+    fail "H17 fixture kept a viable candidate with no candidate at all — the implication was never exercised"
 fi
 
 # ── H18a a size-hard-limit tag with nothing to back it up ──────────────────
@@ -329,15 +333,17 @@ assert_row "H18a" "$ROW" "new" "no-candidate" "-" "-"
 assert_eq "H18a excluded is empty, so the tag's claim has no evidence" "-" \
     "$(list_files "$(col "$ROW" 8)")"
 
-# ── H18b the same tag, corroborated by the row ─────────────────────────────
+# ── H18b the same tag beside an oversized candidate is now a gap (#2685 S6) ─
+# The oversized file is a viable split-then-append destination, so RT-1a's viable-gap
+# predicate flags the size-justified new file; no excluded entry backs the tag any more.
 R="$(make_repo)"
 add_test_file "$R" "bin/newfile.sh" "src/x.sh" "scope:common, dup-group-keep:size-hard-limit" 20
 add_test_file "$R" "bin/big.sh" "src/x.sh" "scope:common" 60
 run_helper --root "$R" --hard-max 50 --test-file "tests/bin/newfile.sh"
 ROW="$(row_n "$OUT" 1)"
 case_ran H18b
-assert_row "H18b" "$ROW" "new" "size-hard-limit" "-" "-"
-assert_eq "H18b excluded names the oversized candidate that backs the tag" "tests/bin/big.sh" \
+assert_row "H18b" "$ROW" "append" "split-then-append" "tests/bin/big.sh" "tests/bin/big.sh"
+assert_eq "H18b excluded is empty, so the size tag has no evidence" "-" \
     "$(list_files "$(col "$ROW" 8)")"
 
 # ── H19 bin/find-tests-for-source.sh carries the execute bit (C7/#2290) ────

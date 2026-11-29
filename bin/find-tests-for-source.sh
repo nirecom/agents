@@ -2,7 +2,7 @@
 # bin/find-tests-for-source.sh — read-only. Answers "does this source set already
 # have a test file to append to?" for write-tests (WT-5) and review-tests (RT-1a).
 # Usage: find-tests-for-source.sh --sources <path>[,<path>...] [--sources ...] | --test-file <path>
-#                                 [--root <repo-root>] [--hard-max <n>] [--with-language] [--with-time]
+#                                 [--root <repo-root>] [--hard-max <n>] [--add-lines <n>] [--with-language] [--with-time]
 # One TSV row per query, no header; --with-language adds two columns, --with-time a last one:
 #   query verdict reason target target_lines candidates viable excluded [languages shapes] [time]
 # Exit 0 = a decision was made (`new` / `skipped` are decisions, not failures),
@@ -24,7 +24,7 @@ source "$_FTS_DIR/lib/test-host-lanes.sh"
 
 usage_error() {
   printf 'ERROR: %s\n' "$1" >&2
-  printf 'Usage: find-tests-for-source.sh --sources <csv> [--sources ...] | --test-file <path> [--root <dir>] [--hard-max <n>] [--with-language] [--with-time]\n' >&2
+  printf 'Usage: find-tests-for-source.sh --sources <csv> [--sources ...] | --test-file <path> [--root <dir>] [--hard-max <n>] [--add-lines <n>] [--with-language] [--with-time]\n' >&2
   exit 2
 }
 
@@ -37,6 +37,7 @@ declare -a SOURCES=() TESTFILES=() SPLIT_OUT=()
 declare -a QKEYS=() QCOLS=()
 ROOT_OPT=""
 HARD_MAX="$TRD_HARD_MAX_DEFAULT"
+ADD_LINES=0
 WITH_LANGUAGE=0
 WITH_TIME=0
 
@@ -75,6 +76,10 @@ while [[ "$#" -gt 0 ]]; do
       [[ "$#" -ge 2 ]] || usage_error "--hard-max requires a value"
       HARD_MAX="$2"
       shift 2 ;;
+    --add-lines)
+      [[ "$#" -ge 2 ]] || usage_error "--add-lines requires a value"
+      ADD_LINES="$2"
+      shift 2 ;;
     --with-language)
       WITH_LANGUAGE=1
       shift ;;
@@ -93,6 +98,7 @@ if [[ "${#SOURCES[@]}" -eq 0 && "${#TESTFILES[@]}" -eq 0 ]]; then
   usage_error "one of --sources or --test-file is required"
 fi
 [[ "$HARD_MAX" =~ ^[0-9]+$ ]] || usage_error "--hard-max must be a non-negative integer: $HARD_MAX"
+[[ "$ADD_LINES" =~ ^[0-9]+$ ]] || usage_error "--add-lines must be a non-negative integer: $ADD_LINES"
 
 # Query validation precedes root resolution: a usage error must win over an
 # environment error whichever way the two are combined.
@@ -164,7 +170,7 @@ emit_row() {
 }
 
 for _i in "${!QKEYS[@]}"; do
-  trd_decide "${QKEYS[$_i]}" "" "$HARD_MAX"
+  trd_decide "${QKEYS[$_i]}" "" "$HARD_MAX" "$ADD_LINES"
   emit_row "${QCOLS[$_i]}"
 done
 
@@ -203,7 +209,7 @@ for _i in "${!TESTFILES[@]}"; do
   for _t in "${_TSET[@]}"; do
     if [[ -z "$_TK" ]]; then _TK="$_t"; else _TK="$_TK"$'\n'"$_t"; fi
   done
-  trd_decide "$_TK" "$_tf" "$HARD_MAX"
+  trd_decide "$_TK" "$_tf" "$HARD_MAX" "$ADD_LINES"
   emit_row "$_ESC"
 done
 

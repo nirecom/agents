@@ -91,15 +91,22 @@ const selfImplUnavailable = () => selfImpl(["tests/bin/si.Tests.ps1", "tests/bin
 const TOKEN_FILES = {
   "bin/tool": "#!/usr/bin/env node\n", "bin/envs": "#!/usr/bin/env -S FOO=1 bash -e\n", "bin/py3": "#!/usr/bin/python3\n",
   "bin/crlf": "#!/bin/sh\r\necho\r\n", "bin/plain": "echo\n", "bin/empty": "", "bin/pw": "#! pwsh\n",
+  // #2685 S3: an unregistered shebang (ruby), a listed unsupported extension, and files under
+  // non-bin directories, so the directory rows below name a real directory.
+  "bin/rubytool": "#!/usr/bin/env ruby\n", "lib/r/x.rb": "puts 1\n", "lib/mixed/a.js": "x\n", "lib/mixed/z.sh": "echo\n",
 };
+// The single-token op stays per file (#2685 S3 widens its callers, not it): a directory, with or
+// without a trailing slash, and an unsupported-language path map to no entry on both sides.
+const NO_ENTRY_TOKENS = ["lib/mixed", "lib/mixed/", "lib/r", "lib", "lib/r/x.rb", "bin/rubytool", "lib/absent.rb"];
 const TOKENS = ["bin/a.sh", "bin/b.js", "bin/x.cjs", "bin/x.mjs", "bin/d.ps1", "bin/m.psm1", "bin/e.py", "docs/x.md", "bin/absent",
-  "bin/a b.sh", "bin/A.SH", ...Object.keys(TOKEN_FILES), "bin/tool.txt", "bin/"];
+  "bin/a b.sh", "bin/A.SH", ...Object.keys(TOKEN_FILES), "bin/tool.txt", "bin/", ...NO_ENTRY_TOKENS];
 async function codeLanguage() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "test-gates-2507-tok-"));
   try {
     for (const [rel, text] of Object.entries(TOKEN_FILES)) F.write(root, rel, text);
     const bash = answered(D.ask(TOKENS.map((t) => ["token", fwd(root), t])), "full");
     assert.strictEqual(bash[0].out, "bash\n", "bash pins bin/a.sh -> bash");
+    for (const t of NO_ENTRY_TOKENS) assert.strictEqual(bash[TOKENS.indexOf(t)].out, "-\n", `bash pins ${t} -> no entry`);
     const CL = gate("code-language.js");
     for (const [i, t] of TOKENS.entries()) {
       const got = await CL.tokenLanguage(t, { root });

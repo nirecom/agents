@@ -50,7 +50,10 @@ mk() {
   printf '#!/usr/bin/env bash\n# Tests: %s\n# Tags: scope:common\necho fixture\n' "$2" > "$REPO/$T/$1"
   for ((i = 0; i < ${3:-0}; i++)); do printf 'echo %s\n' "$i" >> "$REPO/$T/$1"; done
 }
-for _f in src/th.sh src/mx.sh src/tw.sh src/tq.sh src/tn.sh src/mix.sh; do printf 'fixture\n' > "$REPO/$_f"; done
+for _f in src/th.sh src/mx.sh src/tw.sh src/tq.sh src/tn.sh src/mix.sh src/ad.sh src/ov.sh; do printf 'fixture\n' > "$REPO/$_f"; done
+# #2685 S6 --add-lines: ad.sh is 94 lines (under HARD_MAX), ov.sh 124 lines (already over).
+mk ad.sh "src/ad.sh" 90
+mk ov.sh "src/ov.sh" 120
 mk mixh.sh "src/mix.sh"
 mk mixq.sh "src/mix.sh"
 mk th.sh "src/th.sh"
@@ -78,10 +81,12 @@ Q_TH="src/th.sh"; Q_MX="src/mx.sh"; Q_TW="src/tw.sh"
 QUERIES=("$Q_TH" "$Q_MX" "$Q_TW")
 
 # run_h <cache-dir> <with-time 0|1> <query>... — one helper run. Sets H_RC H_OUT H_ERR.
+# H_EXTRA: more helper arguments (e.g. --add-lines <n>), put before the queries.
+H_EXTRA=()
 run_h() {
   local cache="$1" with="$2" q
   shift 2
-  local -a args=(--root "$REPO" --hard-max "$HARD_MAX")
+  local -a args=(--root "$REPO" --hard-max "$HARD_MAX" ${H_EXTRA[@]+"${H_EXTRA[@]}"})
   for q in "$@"; do args+=(--sources "$q"); done
   [ "$with" = 1 ] && args+=(--with-time)
   H_RC=0
@@ -133,11 +138,12 @@ assert_eq "$Q_TH viable=$(files_of "$(col "$_r" 7)")" "$Q_TH viable=-"
 assert_eq "$Q_TH excluded=$(files_of "$(col "$_r" 8)")" "$Q_TH excluded=$T/th.sh"
 case_end
 
-case_begin "size-and-time-exclusions-say-size-hard-limit" "bin/lib/test-route-destination.sh"
+# #2685 S6: size no longer excludes; time HARD still does and outranks size.
+case_begin "time-hard-excluded-over-size-one-is-split-then-append" "bin/lib/test-route-destination.sh"
 _r="$(row "$L_OUT" 1)"
-assert_eq "$Q_MX -> $(col "$_r" 2)/$(col "$_r" 3)" "$Q_MX -> new/size-hard-limit"
-assert_eq "$Q_MX viable=$(files_of "$(col "$_r" 7)")" "$Q_MX viable=-"
-assert_eq "$Q_MX excluded=$(files_of "$(col "$_r" 8)")" "$Q_MX excluded=$T/mx-size.sh,$T/mx-time.sh"
+assert_eq "$Q_MX -> $(col "$_r" 2)/$(col "$_r" 3)/$(col "$_r" 4)" "$Q_MX -> append/split-then-append/$T/mx-size.sh"
+assert_eq "$Q_MX viable=$(files_of "$(col "$_r" 7)")" "$Q_MX viable=$T/mx-size.sh"
+assert_eq "$Q_MX excluded=$(files_of "$(col "$_r" 8)")" "$Q_MX excluded=$T/mx-time.sh"
 case_end
 
 case_begin "time-warn-candidate-stays-viable" "bin/lib/test-route-destination.sh"
@@ -243,6 +249,53 @@ else
 fi
 assert_eq "$Q_TH time=$(time_elems "$(col "$(row "$U_OUT" 0)" 9)")" "$Q_TH time=$T/th.sh:?:-:0"
 assert_eq "$Q_TW time=$(time_elems "$(col "$(row "$U_OUT" 2)" 9)")" "$Q_TW time=$T/tw.sh:?:-:0"
+case_end
+
+# #2685 S6 --add-lines <n>: the head viable candidate's lines + n over HARD_MAX is split-then-append.
+# rvt <row> — "<verdict>/<reason>/<target>/<target lines> viable=<files> excluded=<files>".
+rvt() { printf '%s/%s/%s/%s viable=%s excluded=%s' "$(col "$1" 2)" "$(col "$1" 3)" "$(col "$1" 4)" "$(col "$1" 5)" "$(files_of "$(col "$1" 7)")" "$(files_of "$(col "$1" 8)")"; }
+A_RES=""
+for _n in none 0 6 7; do
+  H_EXTRA=(); [ "$_n" = none ] || H_EXTRA=(--add-lines "$_n")
+  run_h "$EMPTY_CACHE" 0 src/ad.sh src/ov.sh
+  A_RES="$A_RES[$_n rc=$H_RC err=$H_ERR] $(rvt "$(row "$H_OUT" 0)") | $(rvt "$(row "$H_OUT" 1)")"$'\n'
+done
+H_EXTRA=(--add-lines 7)
+run_h "$LEDGER_CACHE" 1 "$Q_TH" "$Q_MX"; AT_OUT="$H_OUT"; AT_RC="$H_RC"; AT_ERR="$H_ERR"
+H_EXTRA=()
+ad_line() { printf '%s\n' "$A_RES" | grep -F "[$1 rc="; }
+A_EXACT="append/exact/$T/ad.sh/94 viable=$T/ad.sh excluded=-"
+A_SPLIT="append/split-then-append/$T/ad.sh/94 viable=$T/ad.sh excluded=-"
+A_OVER="append/split-then-append/$T/ov.sh/124 viable=$T/ov.sh excluded=-"
+
+case_begin "add-lines-within-hard-max-is-exact" "bin/lib/test-route-destination.sh"
+assert_eq "flag omitted: $(ad_line none)" "flag omitted: [none rc=0 err=] $A_EXACT | $A_OVER"
+assert_eq "--add-lines 0: $(ad_line 0)" "--add-lines 0: [0 rc=0 err=] $A_EXACT | $A_OVER"
+assert_eq "--add-lines 6 (94+6 = HARD_MAX, not over): $(ad_line 6)" "--add-lines 6 (94+6 = HARD_MAX, not over): [6 rc=0 err=] $A_EXACT | $A_OVER"
+case_end
+
+case_begin "add-lines-over-hard-max-is-split-then-append" "bin/lib/test-route-destination.sh"
+assert_eq "--add-lines 7 (94+7 over): $(ad_line 7)" "--add-lines 7 (94+7 over): [7 rc=0 err=] $A_SPLIT | $A_OVER"
+case_end
+
+case_begin "add-lines-time-hard-outranks-size" "bin/lib/test-route-destination.sh"
+assert_eq "ledger --add-lines 7 rc=$AT_RC err=$AT_ERR" "ledger --add-lines 7 rc=0 err="
+_r="$(row "$AT_OUT" 0)"
+assert_eq "$Q_TH -> $(col "$_r" 2)/$(col "$_r" 3) excluded=$(files_of "$(col "$_r" 8)")" "$Q_TH -> new/time-hard-limit excluded=$T/th.sh"
+_r="$(row "$AT_OUT" 1)"
+assert_eq "$Q_MX -> $(col "$_r" 2)/$(col "$_r" 3)/$(col "$_r" 4) excluded=$(files_of "$(col "$_r" 8)")" "$Q_MX -> append/split-then-append/$T/mx-size.sh excluded=$T/mx-time.sh"
+_reasons="$(printf '%s\n%s\n%s\n' "$L_OUT" "$AT_OUT" "$A_RES" | grep -c 'size-hard-limit')"
+assert_eq "rows saying size-hard-limit=$_reasons" "rows saying size-hard-limit=0"
+case_end
+
+case_begin "add-lines-bad-value-is-usage-error" "bin/find-tests-for-source.sh"
+for _bad in -1 abc ""; do
+  _a=(--root "$REPO" --sources src/ad.sh --add-lines)
+  [ -n "$_bad" ] && _a+=("$_bad")
+  _rc=0
+  ( cd "$NEUTRAL_CWD" || exit 99; bash "$RWT" 60 bash "$HELPER" "${_a[@]}" ) >"$TMPBASE/bad.out" 2>"$TMPBASE/bad.err" || _rc=$?
+  assert_eq "--add-lines [${_bad:-<missing>}] rc=$_rc stdout=$(cat "$TMPBASE/bad.out")" "--add-lines [${_bad:-<missing>}] rc=2 stdout="
+done
 case_end
 
 echo ""

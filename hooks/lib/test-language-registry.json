@@ -3,6 +3,23 @@
   "headerMaxLines": 10,
   "tableDrivenFallbackEntry": "bash",
   "testLanguageExceptions": ["text-only", "symmetry", "e2e"],
+  "unsupportedCodeLanguages": [
+    { "id": "awk", "sourcePatterns": ["*.awk"] },
+    { "id": "c", "sourcePatterns": ["*.c", "*.h"] },
+    { "id": "cpp", "sourcePatterns": ["*.cpp", "*.cc", "*.hpp"] },
+    { "id": "csharp", "sourcePatterns": ["*.cs"] },
+    { "id": "go", "sourcePatterns": ["*.go"] },
+    { "id": "java", "sourcePatterns": ["*.java"] },
+    { "id": "kotlin", "sourcePatterns": ["*.kt", "*.kts"] },
+    { "id": "lua", "sourcePatterns": ["*.lua"] },
+    { "id": "perl", "sourcePatterns": ["*.pl", "*.pm"] },
+    { "id": "php", "sourcePatterns": ["*.php"] },
+    { "id": "ruby", "sourcePatterns": ["*.rb"] },
+    { "id": "rust", "sourcePatterns": ["*.rs"] },
+    { "id": "swift", "sourcePatterns": ["*.swift"] },
+    { "id": "typescript", "sourcePatterns": ["*.ts", "*.tsx"] },
+    { "id": "batch", "sourcePatterns": ["*.bat", "*.cmd"] }
+  ],
   "entries": [
     {
       "id": "bash",

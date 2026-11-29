@@ -52,9 +52,10 @@ done
 printf '#!/usr/bin/env bash\necho tool\n' > "$REPO/bin/tool"
 printf '#!/bin/sh\necho tool\n' > "$REPO/bin/tool-sh"
 
-# Extensionless sources told apart by line 1 alone: "<file>|<line 1>|<language set>". Each
-# interpreter appears through env and by its own path, then after an env option or an env
-# assignment; the last rows name no known one.
+# Extensionless sources told apart by line 1 alone: "<file>|<line 1>|<language set>[|stop]".
+# Each interpreter appears through env and by its own path, then after an env option or an env
+# assignment; the last rows name no known one. `stop`: an unregistered interpreter, so the
+# query stops with unsupported-language (#2685 S5); the no-shebang row is non-code, not a stop.
 SHEBANG_ROWS=(
   'bin/she-bash-path|#!/bin/bash|bash'
   'bin/she-sh-env|#!/usr/bin/env sh|bash'
@@ -66,12 +67,12 @@ SHEBANG_ROWS=(
   'bin/she-node-path|#!/usr/bin/node|js'
   'bin/she-python-env-opts|#!/usr/bin/env -S python3 -I|pytest'
   'bin/she-node-env-assign|#!/usr/bin/env FOO=1 node|js'
-  'bin/she-ruby-env|#!/usr/bin/env ruby|unsupported'
-  'bin/she-perl-path|#!/usr/bin/perl|unsupported'
+  'bin/she-ruby-env|#!/usr/bin/env ruby|unsupported|stop'
+  'bin/she-perl-path|#!/usr/bin/perl|unsupported|stop'
   'bin/she-none|echo no interpreter line|unsupported'
 )
 for _row in "${SHEBANG_ROWS[@]}"; do
-  IFS='|' read -r _f _line _lang <<< "$_row"
+  IFS='|' read -r _f _line _lang _stop <<< "$_row"
   printf '%s\necho tool\n' "$_line" > "$REPO/$_f"
 done
 
@@ -114,16 +115,25 @@ mk pb2.sh "src/pb.py"
 mk pc.sh "src/pc.py"
 mk pc2.sh "src/pc.py"
 
-# One source per row, with the language set it maps to (registry ids, registry order).
+# One source per row, with the language set it maps to (registry ids, registry order) and
+# whether the --sources row stops with unsupported-language (MAP_STOP).
 MAP_SRC=(src/a.sh src/a.ps1 src/a.psm1 src/a.py src/a.js bin/tool bin/tool-sh bin/ghost)
 MAP_LANG=(bash pester pester pytest js bash bash unsupported)
 MAP_NOTE=("" "" "" "" "" " (#!/usr/bin/env bash)" " (#!/bin/sh)" " (no such file)")
+MAP_STOP=(0 0 0 0 0 0 0 0)
 for _row in "${SHEBANG_ROWS[@]}"; do
-  IFS='|' read -r _f _line _lang <<< "$_row"
+  IFS='|' read -r _f _line _lang _stop <<< "$_row"
   MAP_SRC+=("$_f")
   MAP_LANG+=("$_lang")
   MAP_NOTE+=(" ($_line)")
+  if [ "$_stop" = stop ]; then MAP_STOP+=(1); else MAP_STOP+=(0); fi
 done
+# A listed extension without a shebang (the table's unsupportedCodeLanguages has *.rb).
+printf 'puts 1\n' > "$REPO/src/a.rb"
+MAP_SRC+=(src/a.rb)
+MAP_LANG+=(unsupported)
+MAP_NOTE+=(" (.rb)")
+MAP_STOP+=(1)
 for _i in "${!MAP_SRC[@]}"; do
   mk "lang-$_i.sh" "${MAP_SRC[$_i]}"
 done

@@ -146,6 +146,9 @@ function toShellDump(reg = loadRegistry()) {
       for (const a of (e.launch && e.launch[kind]) || []) out.push(`arg\t${e.id}\t${kind}\t${a}`);
     }
   }
+  for (const u of reg.unsupportedCodeLanguages || []) {
+    for (const g of u.sourcePatterns) out.push(`unsupported\t${u.id}\t${g}`);
+  }
   return out.join("\n") + "\n";
 }
 

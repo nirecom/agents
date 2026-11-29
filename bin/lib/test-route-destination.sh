@@ -290,9 +290,10 @@ _trd_rank_before() {
   [[ "${ar#*$'\t'}" < "${br#*$'\t'}" ]]
 }
 
-# trd_viable_candidates <out-array> <ranked-array> <hard-max> — the SOLE
-# `S ⊆ T and lines < hard-max` (and, under --with-time, not time HARD) predicate. It is computed independently of the
-# verdict so review-tests can read it as a gap signal (C1).
+# trd_viable_candidates <out-array> <ranked-array> — the SOLE `S ⊆ T` (and, under --with-time,
+# not time HARD) predicate; size never drops a candidate, an oversized one is split then
+# appended (#2685). It is computed independently of the verdict so review-tests can read it as
+# a gap signal (C1).
 # Bash-3.2-compatible: writes via `eval` indirection instead of `local -n`
 # (namerefs are Bash-4.3+ and crash on macOS stock bash, #1486's class of
 # bug). The array-name arguments are always literal identifiers at every call
@@ -300,18 +301,12 @@ _trd_rank_before() {
 trd_viable_candidates() {
   local _trd_viable_name="${1:?trd_viable_candidates: array name required}"
   local _trd_src_name="${2:?trd_viable_candidates: source array required}"
-  local hardmax="${3:?trd_viable_candidates: hard max required}"
   eval "$_trd_viable_name=()"
   local -a _trd_src_cur=()
   eval "_trd_src_cur=(\"\${${_trd_src_name}[@]}\")"
-  local e lines entry
+  local e
   for e in "${_trd_src_cur[@]+"${_trd_src_cur[@]}"}"; do
-    lines="${e#*$'\t'}"
-    lines="${lines%%$'\t'*}"
-    if [[ "$lines" -le "$hardmax" ]] && ! _trd_time_hard "$e"; then
-      entry="$e"
-      eval "$_trd_viable_name+=(\"\$entry\")"
-    fi
+    _trd_time_hard "$e" || eval "$_trd_viable_name+=(\"\$e\")"
   done
   return 0
 }
@@ -319,10 +314,28 @@ trd_viable_candidates() {
 # _trd_time_hard <entry> — the time HARD exclusion; never true unless time.sh prepared it.
 _trd_time_hard() { [[ "${TRD_TIME_READY:-0}" -eq 1 ]] && trd_time_is_hard "${1##*$'\t'}"; }
 
-# trd_decide <query-key> <self-exclude> <hard-max> — fills TRD_VERDICT /
+# _trd_stop — the unsupported-language stop row: no destination, every list empty; the
+# languages column gains `unsupported` and the shapes column empties.
+_trd_stop() {
+  local p seen=$'\n' reason=""
+  while IFS= read -r p; do
+    [[ -n "$p" && "$seen" != *$'\n'"$p"$'\n'* ]] || continue
+    seen="$seen$p"$'\n'
+    tdg_escape_field "$p" >/dev/null
+    reason="${reason:+$reason,}$TDG_ESCAPED"
+  done <<< "$TRL_UNSUPPORTED_PATHS"
+  TRD_VERDICT="skipped"
+  TRD_REASON="unsupported-language:$reason"
+  TRD_CANDIDATES=()
+  TRL_LANGS="${TRL_LANGS:+$TRL_LANGS,}unsupported"
+  # shellcheck disable=SC2034  # read by find-tests-for-source.sh
+  TRL_SHAPES=""
+}
+
+# trd_decide <query-key> <self-exclude> <hard-max> [<add-lines>] — fills TRD_VERDICT /
 # TRD_REASON / TRD_TARGET / TRD_TARGET_LINES and keeps all three lists.
 trd_decide() {
-  local qkey="${1-}" self="${2-}" hardmax="${3:-$TRD_HARD_MAX_DEFAULT}"
+  local qkey="${1-}" self="${2-}" hardmax="${3:-$TRD_HARD_MAX_DEFAULT}" add="${4:-0}"
   TRD_VERDICT=""
   TRD_REASON=""
   TRD_TARGET="-"
@@ -332,14 +345,12 @@ trd_decide() {
   TRD_EXCLUDED=()
   trd_candidates TRD_CANDIDATES "$qkey" "$self"
   trl_filter_candidates TRD_CANDIDATES "$qkey"
+  if [[ -n "${TRL_UNSUPPORTED_PATHS-}" ]]; then _trd_stop; return 0; fi
   trd_rank TRD_CANDIDATES
-  trd_viable_candidates TRD_VIABLE TRD_CANDIDATES "$hardmax"
-  local e lines head extra size_ex=0
+  trd_viable_candidates TRD_VIABLE TRD_CANDIDATES
+  local e lines head extra
   for e in "${TRD_CANDIDATES[@]+"${TRD_CANDIDATES[@]}"}"; do
-    lines="${e#*$'\t'}"
-    lines="${lines%%$'\t'*}"
-    if [[ "$lines" -gt "$hardmax" ]]; then TRD_EXCLUDED+=("$e"); size_ex=1
-    elif _trd_time_hard "$e"; then TRD_EXCLUDED+=("$e"); fi
+    _trd_time_hard "$e" && TRD_EXCLUDED+=("$e")
   done
   if [[ "${#TRD_VIABLE[@]}" -gt 0 ]]; then
     head="${TRD_VIABLE[0]}"
@@ -348,13 +359,13 @@ trd_decide() {
     lines="${lines%%$'\t'*}"
     TRD_VERDICT="append"
     if [[ "$extra" -eq 0 ]]; then TRD_REASON="exact"; else TRD_REASON="superset"; fi
+    [[ $((lines + add)) -gt "$hardmax" ]] && TRD_REASON="split-then-append"
     TRD_TARGET_LINES="$lines"
     tdg_unescape_field "${head##*$'\t'}" >/dev/null
     TRD_TARGET="$TDG_UNESCAPED"
   elif [[ "${#TRD_CANDIDATES[@]}" -gt 0 ]]; then
     TRD_VERDICT="new"
-    TRD_REASON="size-hard-limit"
-    [[ "$size_ex" -eq 0 ]] && TRD_REASON="time-hard-limit"
+    TRD_REASON="time-hard-limit"
   else
     TRD_VERDICT="new"
     TRD_REASON="no-candidate"

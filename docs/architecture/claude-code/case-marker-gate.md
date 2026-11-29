@@ -90,6 +90,16 @@ its shebang (`tokenLanguage` in `hooks/lib/test-gates/code-language.js`). A targ
 language (documentation, JSON) is not judged. A mismatch is `TEST_LANGUAGE_MISMATCH`, and the line
 names the code language's new-file name shape.
 
+A directory target's languages are the union over its tracked files (`tokenLanguages`, #2685); the
+test matches when its language is among them, and a mismatch line names every language and shape.
+A new fragment `tests/<dir>/<stem>/<file>` with no `HEAD` copy inherits the `HEAD` header tokens of
+its dispatcher `tests/<dir>/<stem>.*` (`dispatcherTokens` in
+`hooks/lib/test-gates/language-match/dispatcher.js`), so splitting a file never re-judges a header
+token the dispatcher already had; its cases are still judged. Dispatchers in the fragment's own
+registry language are used; with none, a lone dispatcher of another language is, and several of
+other languages give nothing — a same-stem dispatcher of another language must not lend its tokens
+and hide a new mismatch.
+
 - A new file is judged on every `Tests:` header token and, when `crr_read` reports it conforming,
   on every case target too — so a header naming same-language code cannot hide a case that tests
   another language.
@@ -140,6 +150,28 @@ Overlap with #2440: deciding whether an existing file gained a case (`pair` and 
 markers on existing files. Both are private to this check for now; #2440 should expose them as a
 shared entry point and call them from both checks. The case-marker check itself still
 judges new files only.
+
+### Reverse direction
+
+The forward check passes a test whose directory target holds its language, even when the staged
+code in that directory is in another language (#2685: a JS change covered only by a bash test of
+the same directory). The commit layer therefore judges the staged code too, as a second stage of
+the same gate: for every staged code file outside `tests/` in a supported language, its covering
+tests are the files in the tests dir (support dirs excluded) whose `Tests:` header names the file
+or one of its ancestor directories, read from the index. When covering tests exist, none is in the
+code's language and none declares a valid `test-lang-exception`, the commit is blocked with
+`TEST_LANGUAGE_UNCOVERED` (`hooks/lib/test-gates/language-match/coverage.js`). It fires whether or
+not the tests changed on the branch, and also when only the code is staged. Code with no covering
+test is not judged here (the write_tests gate owns it), nor is non-code or unsupported code. The
+exit is the exemption in a covering test's `Tags:` first, then WORKFLOW_OFF; a session marker
+passes with a notice, and a git or probe failure fails open with a warning.
+
+`bin/test-language-coverage --branch` runs the same judgment, read-only, over every changed path of
+the branch's working tree (untracked tests count), printing `path<TAB>language<TAB>covered<TAB>status`
+with status `ok`, `uncovered-language`, `no-tests` or `unsupported`; write-tests derives its source
+sets from it and review-tests raises its `uncovered-language` and `unsupported` rows. Before
+write-code the list may lack the code still to be written, so a case target with no listed path
+under it stands for itself; a path the user confirmed not to test is not raised again.
 
 ## Merge commits
 
