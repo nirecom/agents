@@ -73,9 +73,9 @@ function main() {
   let prev = null;
   if (args.record) {
     try {
-      ws.appendEvents(sid, (_events, current) => {
+      ws.appendEvents(sid, (events, current) => {
         prev = recordIn(current, step);
-        const evs = checkRecordEvents(prev, step, fp, findings);
+        const evs = checkRecordEvents(prev, step, fp, findings, undefined, events);
         value = evs[0].value;
         return evs;
       });
@@ -83,8 +83,9 @@ function main() {
       fail(2, `failed to write the glossary_check record — ${e && e.message ? e.message : e}`);
     }
   } else {
-    prev = recordIn(ws.readState(sid), step);
-    value = checkRecordEvents(prev, step, fp, findings)[0].value;
+    const state = ws.readState(sid);
+    prev = recordIn(state, step);
+    value = checkRecordEvents(prev, step, fp, findings, undefined, state && state.events)[0].value;
   }
 
   const report = carryReportOf(prev, value);

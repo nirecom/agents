@@ -43,7 +43,7 @@ function recoveryFor(sid, step, code, detail) {
     const head = `the ${step} glossary_check record is older than its inputs (changed: ${changed}${terms}). run: ${run}; `;
     if (granted.length === 0) return `${head}then complete the step again.`;
     if (d.carry === "possible") {
-      return `${head}the grants for ${termsText(granted)} carry over when their variants did not change; then complete the step again.`;
+      return `${head}the grants for ${termsText(granted)} carry over when their variants did not change from the approved variants; then complete the step again.`;
     }
     return `${head}the grants for ${termsText(granted)} lapse on that record because ${changed} changed: fix each finding, or ` +
       `${granted.map((t) => reacceptText(t, step, "hint")).join("; or ")}; then complete the step again.`;
@@ -97,19 +97,24 @@ function termFieldsFor(findings, grants, termFields) {
   return out;
 }
 
-// checkRecordEvents(current, step, fpResult, findings, origin) -> [step_annotation event].
-// current: the step's previous glossary_check value (or null). Grants survive at the same
-// fingerprint, or move to the new one when only the artifact or the rules changed, or only the
-// glossary changed and the granted norm's term_fields did not move (#2962), and the granted norm
-// shows no variant it did not show before; any other grant of the old fingerprint goes to
-// expired_grants (grant-carry.js). ledger_grants are bound to a concern and always carry.
-function checkRecordEvents(current, step, fpResult, findings, origin) {
-  const prev = current || {};
+// checkRecordEvents(current, step, fpResult, findings, origin, events) -> [step_annotation event].
+// current: the step's previous glossary_check value (or null); events: the state's event stream.
+// Grants survive at the same fingerprint, or move to the new one when only the artifact or the
+// rules changed, or the glossary (with or without the artifact) changed and the granted norm's
+// term_fields did not move (#2962, #3169), and the granted norm shows no variant outside its
+// approved variants; any other grant of the old fingerprint goes to expired_grants
+// (grant-carry.js). ledger_grants are bound to a concern and always carry.
+function checkRecordEvents(current, step, fpResult, findings, origin, events) {
+  let prev = current || {};
+  // --- BEGIN temporary: check grant without variants -> check grant with variants migration added 2026-11-28 ---
+  // deletion-condition: no workflow state holds a glossary_check grant without `variants` (granted before the #3169 merge)
+  prev = require("../../lib/temporary-migrations/glossary-grant-variants").withRestoredVariants(prev, step, events);
+  // --- END temporary: check grant without variants -> check grant with variants migration ---
   const next = asArray(findings).map((f) => ({
     source: "deterministic", class: "spelling", term: f.term, norm: f.norm, variant: f.variant, where: f.where,
   }));
-  const guard = prev.term_fields && typeof prev.term_fields === "object"
-    ? (g) => sameTermFields(prev.term_fields, fpResult.termFields, g.norm) : undefined;
+  // A record without term_fields fails the guard (sameTermFields), so its grants lapse with cause fields.
+  const guard = (g) => sameTermFields(prev.term_fields, fpResult.termFields, g.norm);
   const r = grantCarry(prev, fpResult, CARRY_ROLES.check, variantsOf, prev.findings, next, (n) => termIn(prev.findings, n), guard);
   const grants = sameFp(prev.grants, fpResult.fingerprint).concat(r.carried);
   const open = next.filter((f) => !grants.some((g) => g && g.norm === f.norm));

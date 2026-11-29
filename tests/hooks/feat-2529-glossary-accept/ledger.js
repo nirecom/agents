@@ -78,7 +78,7 @@ function failClosed(F) {
     /detail concern ledger could not be listed/);
 
   const a = atStep(F, "lf-a", "outline", null, null);
-  F.writePlan(a.sid, "outline", "# Outline\n\n## Approach\n\nMid-line the glossary-drift appears.\n");
+  F.writePlan(a.sid, "outline", "# Outline\n\n## Approach\n\nMid-line the Glossary-Drift appears.\n");
   F.drift(a.sid, "outline", a.repo, true);
   fs.mkdirSync(F.ledgerPath(a.sid, "outline-plan"), { recursive: true });
   F.mark(a.sid, F.accepted(F.TERM, "", REASON), a.repo);
@@ -118,7 +118,7 @@ function windowsPath(F) {
 // --record rewrites the record and carries ledger_grants.
 function carried(F, at) {
   const s = at.detail;
-  F.writePlan(s.sid, "detail", "# Detail\n\n## Steps\n\nMid-line the glossary-drift appears.\n");
+  F.writePlan(s.sid, "detail", "# Detail\n\n## Steps\n\nMid-line the Glossary-Drift appears.\n");
   const d = F.drift(s.sid, "detail", s.repo, true);
   const rec = F.recordOf(s.sid, "detail");
   F.check("T4-2 (c) --record after a ledger grant: fingerprint written, ledger_grants d1/d2 carried",

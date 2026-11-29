@@ -1,9 +1,10 @@
 "use strict";
 // hooks/workflow-state/glossary-check/grant-carry.js — the grant carry-over and expiry of a re-record
 // (#2770, #2909), private to record.js. A grant moves to the new fingerprint when every changed input
-// is in its record's role set (or only the glossary changed and the guard passes it, #2962) and its
-// keys did not grow; otherwise it expires into expired_grants with
-// a cause. Also the text parts every refusal shares: no part shown in a hint may hold a single quote.
+// is in its record's role set (or the glossary, alone or with the artifact, changed and the guard
+// passes it, #2962, #3169) and its keys stay inside its approved set (a check grant's `variants`, else
+// the previous keys); otherwise it expires into expired_grants with a cause. Also the text parts
+// every refusal shares: no part shown in a hint may hold a single quote.
 
 const { unsafeTermChars, describeTermChars } = require("../../lib/glossary-term");
 
@@ -28,7 +29,9 @@ function expiryOf(g, termOf, cause, changed, fingerprint) {
   return Object.assign({ norm: g.norm, term: termOf(g.norm) }, scope, { cause, changed, fingerprint });
 }
 
-const glossaryOnly = (changed) => changed.length === 1 && changed[0] === "glossary";
+// A glossary change the guard decides: an artifact change beside it is judged by the variants.
+const GUARDED_INPUTS = Object.freeze(["glossary", "artifact"]);
+const guardedChange = (changed) => changed.includes("glossary") && changed.every((k) => GUARDED_INPUTS.includes(k));
 
 // sameTermFields(prevFields, nowFields, norm) -> whether the norm's matching-field sha is unchanged;
 // false for a record written before #2962 (no term_fields), so it never carries (fail-safe).
@@ -39,8 +42,9 @@ function sameTermFields(prevFields, nowFields, norm) {
 }
 
 // grantCarry(prev, fpResult, roles, keysOf, prevList, nextList, termOf, guard) -> { carried, expired }.
-// guard(g) (#2962, optional): a glossary-only change carries the grants it passes; the rest lapse
-// with cause "fields". Without a guard a glossary change lapses every grant with cause "inputs".
+// guard(g) (#2962, optional): a glossary change, alone or with the artifact, carries the grants it
+// passes; the rest lapse with cause "fields". Without a guard a glossary change lapses every grant
+// with cause "inputs".
 function grantCarry(prev, fpResult, roles, keysOf, prevList, nextList, termOf, guard) {
   const p = prev || {};
   const fp = fpResult.fingerprint;
@@ -48,10 +52,10 @@ function grantCarry(prev, fpResult, roles, keysOf, prevList, nextList, termOf, g
   const changed = changedInputs(p.inputs, fpResult.inputs);
   const grants = asArray(p.grants).filter((g) => g && g.fingerprint === p.fingerprint);
   const out = { carried: [], expired: [] };
-  const byGuard = typeof guard === "function" && glossaryOnly(changed);
+  const byGuard = typeof guard === "function" && guardedChange(changed);
   const inRoles = byGuard || (changed.length > 0 && changed.every((k) => roles.includes(k)));
   for (const g of grants) {
-    const before = new Set(keysOf(prevList, g.norm, g));
+    const before = new Set(Array.isArray(g.variants) ? g.variants : keysOf(prevList, g.norm, g));
     let cause = inRoles ? null : "inputs";
     if (!cause && byGuard && !guard(g)) cause = "fields";
     if (!cause && !keysOf(nextList, g.norm, g).every((k) => before.has(k))) cause = "variants";
@@ -77,12 +81,13 @@ const termIn = (list, norm) => {
 };
 
 // staleOutlook(rec, changed, roles, termFields) -> { carry: "possible" | "none", granted_terms }.
-// A glossary-only change carries only when every granted norm keeps its termFields (#2962).
+// A glossary change, alone or with the artifact, carries only when every granted norm keeps its
+// termFields (#2962, #3169) — the grantCarry criterion.
 function staleOutlook(rec, changed, roles, termFields) {
   const r = rec || {};
   const c = asArray(changed);
   const granted = asArray(r.grants).filter((g) => g && g.fingerprint === r.fingerprint);
-  const possible = glossaryOnly(c) && termFields
+  const possible = guardedChange(c) && termFields
     ? !!r.term_fields && granted.every((g) => sameTermFields(r.term_fields, termFields, g.norm))
     : c.length > 0 && c.every((k) => roles.includes(k));
   const carry = possible ? "possible" : "none";

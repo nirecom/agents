@@ -5,9 +5,10 @@
 
 const RECORD = "hooks/workflow-state/glossary-check/record.js";
 const SRC = "src/a.js";
-const BODY = "\"use strict\";\n// a mid-line glossary-drift comment\nmodule.exports = 1;\n";
+// #3169: a capital keeps the hyphenated variant in the scan (a whole lower-case kebab token is not).
+const BODY = "\"use strict\";\n// a mid-line Glossary-Drift comment\nmodule.exports = 1;\n";
 
-// A review_security step with one granted finding (variant glossary-drift in a new staged file).
+// A review_security step with one granted finding (variant Glossary-Drift in a new staged file).
 function granted(F, tag) {
   const repo = F.mkRepo(tag);
   const sid = F.newSid(tag);
@@ -112,7 +113,9 @@ function unit(F) {
     (g.grants || []).length === 0, JSON.stringify(g));
   const ag = valueOf(R.checkRecordEvents(prev, "review_security", at({ artifact: F.FP("9"), glossary: F.FP("8") }),
     [find("glossary-drift", 3)]));
-  F.check("checkRecordEvents: artifact and glossary both change, same variants: the grant is not carried",
+  // #3169: artifact + glossary carries only when the term fields are the same; prev here has no
+  // term_fields, so the fields guard fails.
+  F.check("checkRecordEvents: artifact and glossary both change, no term_fields on the record: the grant is not carried",
     (ag.grants || []).length === 0, JSON.stringify(ag));
 
   const P = { ops: F.FP("5"), intent_rows: F.FP("3"), rules: F.FP("4") };
@@ -169,8 +172,13 @@ function unitFields(F) {
   F.check("checkRecordEvents: glossary and rules both change, same term_fields: the grant is not carried",
     (both.grants || []).length === 0, JSON.stringify(both));
   const ag = valueOf(R.checkRecordEvents(prev, "review_security", at({ glossary: F.FP("8"), artifact: F.FP("9") }, TF), [find("glossary-drift")]));
-  F.check("checkRecordEvents: glossary and artifact both change, same term_fields: the grant is not carried",
-    (ag.grants || []).length === 0, JSON.stringify(ag));
+  // #3169: artifact + glossary is a carry role pair when the granted norm's term_fields are the same.
+  F.check("checkRecordEvents: glossary and artifact both change, same term_fields: the grant moves to the new fingerprint",
+    kept(ag), JSON.stringify(ag));
+  const agMoved = valueOf(R.checkRecordEvents(prev, "review_security",
+    at({ glossary: F.FP("8"), artifact: F.FP("9") }, { [F.TERM]: F.FP("f") }), [find("glossary-drift")]));
+  F.check("checkRecordEvents: glossary and artifact both change, the term_fields moved: the grant is not carried",
+    (agMoved.grants || []).length === 0, JSON.stringify(agMoved));
 }
 
 function run(F) {

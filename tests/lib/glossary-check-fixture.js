@@ -32,9 +32,10 @@ const LEGACY_STAGE_OF = {
 };
 const GLOSSARY_CODES = /glossary-(check-missing|check-stale|findings-unresolved|fingerprint-unavailable)/;
 
-// The glossary term every fixture artifact uses, and its hyphen variant (a DRIFT finding).
+// The glossary term every fixture artifact uses, and its merged variant (a DRIFT finding).
+// #3169: not the lowercase kebab form — a whole kebab token is left out of the prose scan.
 const TERM = "workflow step";
-const VARIANT = "workflow-step";
+const VARIANT = "workflowstep";
 
 const GLOSSARY_FILES = {
   "docs/glossary/user.md":

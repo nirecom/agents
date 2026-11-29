@@ -4,9 +4,11 @@
 // Six glossary steps × four variant kinds (case, hyphen, plural with a hyphen, merged) each give a DRIFT
 // line, and a regular plural line gives none; the R-S stages read the staged blob, never the
 // working tree; an intent `## Issues` variant is not scanned.
+// #3169: a whole lower-case kebab token is left out of the prose scan, so the hyphen kinds carry a capital.
 
-const VARIANTS = [["case", "Glossary Drift"], ["hyphen", "glossary-drift"], ["plural with a hyphen", "glossary-drifts"],
+const VARIANTS = [["case", "Glossary Drift"], ["hyphen", "glossary-Drift"], ["plural with a hyphen", "Glossary-Drifts"],
   ["merged", "glossarydrift"]];
+const HYPHEN = "Glossary-Drift";
 const PLURAL = "glossary drifts";
 const line = (v) => `Mid-line the ${v} shows up here.`;
 const lineOf = (text, needle) => text.split("\n").findIndex((l) => l.includes(needle)) + 1;
@@ -69,7 +71,7 @@ function stagedBlob(F) {
   for (const step of F.RS_STEPS) {
     const [rel, body] = RS_TARGET[step];
     const clean = body(line(F.TERM));
-    const dirty = body(line("glossary-drift"));
+    const dirty = body(line(HYPHEN));
 
     const repoA = F.mkRepo(`sw-${step}`);
     const sidA = F.newSid(`sw-${step}`);
@@ -86,7 +88,7 @@ function stagedBlob(F) {
     F.writeFile(repoB, rel, clean);
     F.seedAt(sidB, step, repoB);
     const b = F.drift(sidB, step, repoB, false);
-    const hit = F.driftLines(b.all).find((d) => d.variant === "glossary-drift" && d.file.endsWith(rel));
+    const hit = F.driftLines(b.all).find((d) => d.variant === HYPHEN && d.file.endsWith(rel));
     F.check(`T5-1 ${step}: variant only in the staged blob → exit 1 with DRIFT at ${rel}`,
       F.reached(b) && b.code === 1 && !!hit, `code=${b.code} ${b.all}`);
   }
@@ -95,7 +97,7 @@ function stagedBlob(F) {
 function issuesOnly(F) {
   const repo = F.mkRepo("issues");
   const sid = F.newSid("issues");
-  F.writeIntent(sid, { goal: line(F.TERM), issues: `- #1 ${line("glossary-drift")}` });
+  F.writeIntent(sid, { goal: line(F.TERM), issues: `- #1 ${line(HYPHEN)}` });
   F.seedAt(sid, "clarify_intent", repo);
   const r = F.drift(sid, "clarify_intent", repo, false);
   F.check("T5-1 clarify_intent: a variant only under ## Issues → exit 0, no DRIFT",
@@ -106,22 +108,28 @@ function issuesOnly(F) {
 // count, so a split single-word term and a merged multi-word term are variants too. Owner
 // decision (round 8): a whitespace break only where the term has a word break, so ordinary
 // English (`set up`, `in form`) is no variant of a one-word term; a hyphen split still is.
+// #3169: a hyphen split written as a whole lower-case kebab token is left out of the prose scan.
 const SPLIT_MERGE = [
-  ["single-word term split by a hyphen", ["workflow"], "the work-flow here", ["work-flow"]],
+  ["single-word term split by a hyphen (kebab token, excluded)", ["workflow"], "the work-flow here", []],
+  ["single-word term split by a hyphen with a capital", ["workflow"], "the work-Flow here", ["work-Flow"]],
   ["single-word term split by a space (not a variant)", ["workflow"], "the work flow here", []],
-  ["single-word term split and pluralized", ["workflow"], "the work-flows here", ["work-flows"]],
+  ["single-word term split and pluralized (kebab token, excluded)", ["workflow"], "the work-flows here", []],
+  ["single-word term split and pluralized with a capital", ["workflow"], "the Work-Flows here", ["Work-Flows"]],
   ["single-word term split with case change", ["workflow"], "the Work-Flow here", ["Work-Flow"]],
   ["capital word never matches a lower-case term (not a variant)", ["workflow"], "the WORKFLOW here", []],
   ["single-word term split by a tab (not a variant)", ["workflow"], "the work\tflow here", []],
   ["single-word term split by a space and pluralized (not a variant)", ["workflow"], "the work flows here", []],
   ["ordinary English `set up` for setup", ["setup"], "please set up the repo", []],
   ["ordinary English `in form` for inform", ["inform"], "keep it in form here", []],
-  ["setup split by a hyphen", ["setup"], "the set-up here", ["set-up"]],
+  ["setup split by a hyphen (kebab token, excluded)", ["setup"], "the set-up here", []],
+  ["setup split by a hyphen with a capital", ["setup"], "the Set-Up here", ["Set-Up"]],
   ["multi-word term spaced at its own break", ["presentation turn"], "the Presentation Turn here", ["Presentation Turn"]],
-  ["multi-word term hyphenated at its own break", ["presentation turn"], "the presentation-turn here", ["presentation-turn"]],
+  ["multi-word term hyphenated at its own break (kebab token, excluded)", ["presentation turn"], "the presentation-turn here", []],
+  ["multi-word term hyphenated at its own break with capitals", ["presentation turn"], "the Presentation-Turn here", ["Presentation-Turn"]],
   ["multi-word term with a space inside a word (not a variant)", ["presentation turn"], "the present ation turn here", []],
   ["multi-word term merged", ["glossary drift"], "the glossarydrift here", ["glossarydrift"]],
-  ["multi-word term hyphenated (unchanged)", ["glossary drift"], "the glossary-drift here", ["glossary-drift"]],
+  ["multi-word term hyphenated (kebab token, excluded)", ["glossary drift"], "the glossary-drift here", []],
+  ["multi-word term hyphenated with a capital", ["glossary drift"], "the Glossary-Drift here", ["Glossary-Drift"]],
   ["multi-word term with a regular plural (not a variant)", ["glossary drift"], "the glossary drifts", []],
   ["exact single-word spelling", ["workflow"], "the workflow here", []],
   ["exact multi-word spelling", ["glossary drift"], "the glossary drift here", []],
@@ -148,7 +156,7 @@ const IDENT = [
   ["title case, same separators (naming convention)", ID, "set Agents_Main_Root here", []],
   ["space-split, lower case", ID, "set agents main root here", ["agents main root"]],
   ["space-split, capitals", ID, "set AGENTS MAIN ROOT here", ["AGENTS MAIN ROOT"]],
-  ["hyphen-split", ID, "set agents-main-root here", ["agents-main-root"]],
+  ["hyphen-split (kebab token, excluded by #3169)", ID, "set agents-main-root here", []],
   ["merged, lower case", ID, "set agentsmainroot here", ["agentsmainroot"]],
   ["merged, capitals (naming convention)", ID, "set AGENTSMAINROOT here", []],
   ["mixed underscore and hyphen (naming convention)", ID, "set AGENTS_MAIN-ROOT here", []],
@@ -208,14 +216,15 @@ function collisions(F) {
 // Owner decision (round 8, round 9): a term an intent row deletes is no longer canonical, so its
 // variants are no DRIFT even while the glossary file still lists it; an add / redefine row's term
 // still is checked, and so is a delete + add of the same term (a category move).
+// #3169: the probe carries a capital, as a whole lower-case kebab token is no longer scanned.
 const ROWS = [
   ["delete row", [], [["workflow", "delete"]], []],
-  ["add row", [], [["workflow", "add"]], ["work-flow"]],
-  ["redefine row", [], [["workflow", "redefine"]], ["work-flow"]],
+  ["add row", [], [["workflow", "add"]], ["Work-Flow"]],
+  ["redefine row", [], [["workflow", "redefine"]], ["Work-Flow"]],
   ["delete row of a term still in the glossary file", ["workflow"], [["workflow", "delete"]], []],
   ["delete row in another case than the glossary file", ["Workflow"], [["workflow", "delete"]], []],
-  ["delete row of another term", ["workflow"], [["setup", "delete"]], ["work-flow"]],
-  ["delete + add of the same term (category move)", ["workflow"], [["workflow", "delete", "user"], ["workflow", "add", "internal"]], ["work-flow"]],
+  ["delete row of another term", ["workflow"], [["setup", "delete"]], ["Work-Flow"]],
+  ["delete + add of the same term (category move)", ["workflow"], [["workflow", "delete", "user"], ["workflow", "add", "internal"]], ["Work-Flow"]],
 ];
 function deleteRows(F) {
   const drift = F.mod("bin/lib/glossary-drift.js");
@@ -224,7 +233,7 @@ function deleteRows(F) {
     const got = drift.scanStageInputs({
       glossary: { terms: fileTerms },
       intentRows: { rows: rows.map(([term, operation, category]) => ({ term, operation, category: category || "user" })) },
-      artifact: { files: [{ path: "a.md", kind: "markdown", text: "the work-flow here\n" }] },
+      artifact: { files: [{ path: "a.md", kind: "markdown", text: "the Work-Flow here\n" }] },
     }).map((h) => h.variant);
     F.check(`T5-1 scanStageInputs ${name}: -> ${JSON.stringify(want)}`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
   }
@@ -236,8 +245,8 @@ const SPELLING_ROWS = [
   ["delete of the plural keeps the singular", ["workflow", "workflows"], [["workflows", "delete"]], "the Workflow here", [["workflow", "Workflow"]]],
   ["delete of the plural in another case", ["workflow", "workflows"], [["Workflows", "delete"]], "the Workflow here", [["workflow", "Workflow"]]],
   ["delete in another case removes the term", ["workflows"], [["Workflows", "delete"]], "the Workflows here", []],
-  ["delete with padding and capitals removes the term", ["Workflow"], [["  WORKFLOW ", "delete"]], "the work-flow here", []],
-  ["delete of the plural leaves a lone singular", ["workflow"], [["workflows", "delete"]], "the work-flow here", [["workflow", "work-flow"]]],
+  ["delete with padding and capitals removes the term", ["Workflow"], [["  WORKFLOW ", "delete"]], "the Work-Flow here", []],
+  ["delete of the plural leaves a lone singular", ["workflow"], [["workflows", "delete"]], "the Work-Flow here", [["workflow", "Work-Flow"]]],
   ["delete + add of the same spelling keeps it", ["workflows"], [["workflows", "delete"], ["workflows", "add"]], "the Workflows here", [["workflows", "Workflows"]]],
   ["no delete row: both spellings stay exact", ["workflow", "workflows"], [], "the workflow and the workflows here", []],
 ];

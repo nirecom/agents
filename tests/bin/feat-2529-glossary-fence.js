@@ -64,8 +64,9 @@ test("fence-drift-markdown-pass", () => noNewFailures(fails, () => {
     const out = drift().extractCheckableText(["````", "```", VISIBLE].join("\n"), "markdown");
     eq(out.trim(), "", `out: ${JSON.stringify(out)}`);
   });
+  // #3169: a whole lower-case kebab token is excluded, so the probe variant carries a capital.
   check("drift: a variant inside a tilde-in-backtick fence is not reported", () => {
-    const text = drift().extractCheckableText(["```", "~~~", "the work-flow here", "```", "the work-flow there"].join("\n"), "markdown");
+    const text = drift().extractCheckableText(["```", "~~~", "the Work-Flow here", "```", "the Work-Flow there"].join("\n"), "markdown");
     const hits = drift().findVariants(text, ["work flow"]);
     eq(JSON.stringify(hits.map((h) => h.line)), "[5]", JSON.stringify(hits));
   });
@@ -76,12 +77,13 @@ caseEnd();
 caseBegin("drift-comment-opener-in-code-span", "bin/lib/glossary-drift.js");
 test("drift-comment-opener-in-code-span", () => noNewFailures(fails, () => {
   check("drift: `<!--` inside a code span opens no comment; the prose after it is still scanned", () => {
-    const src = "Use `<!--` literally. glossary-drift";
+    // #3169: capitalised probes, since a whole lower-case kebab token may be blanked from the prose layer.
+    const src = "Use `<!--` literally. Glossary-Drift";
     const out = drift().extractCheckableText(src, "markdown");
-    ok(out.includes("literally. glossary-drift"), `out: ${JSON.stringify(out)}`);
+    ok(out.includes("literally. Glossary-Drift"), `out: ${JSON.stringify(out)}`);
     ok(!out.includes("<!--"), `the code span itself is blanked: ${JSON.stringify(out)}`);
-    const next = drift().extractCheckableText([src, "the glossary-drift next line"].join("\n"), "markdown").split("\n");
-    eq(next[1], "the glossary-drift next line", "no comment carried to the next line");
+    const next = drift().extractCheckableText([src, "the Glossary-Drift next line"].join("\n"), "markdown").split("\n");
+    eq(next[1], "the Glossary-Drift next line", "no comment carried to the next line");
   });
   check("drift: a real comment still blanks, and inside it a backtick does not hide the closer", () => {
     const out = drift().extractCheckableText("a <!-- `hidden --> shown` tail", "markdown");

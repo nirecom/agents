@@ -9,11 +9,12 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const PLAN = "# Outline\n\n## Approach\n\nMid-line the glossary-drift appears.\n";
+// #3169: a whole lower-case kebab token is excluded, so the scanned variant carries a capital.
+const PLAN = "# Outline\n\n## Approach\n\nMid-line the Glossary-Drift appears.\n";
 const REASON = "user accepted this spelling";
 // Same shape as RS_TARGET in tests/bin/feat-2529-glossary-drift/variants.js.
 const RS_BODY = (l) => `"use strict";\n// ${l}\nmodule.exports = 1;\n`;
-const RS_LINE = "Mid-line the glossary-drift appears.";
+const RS_LINE = "Mid-line the Glossary-Drift appears.";
 const RS_FILES = { review_tests: "tests/t.js", review_security: "bin/a.js" };
 
 const grantsOf = (F, sid, step) => { const r = F.recordOf(sid, step); return (r && Array.isArray(r.grants)) ? r.grants : []; };

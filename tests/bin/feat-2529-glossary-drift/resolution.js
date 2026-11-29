@@ -10,7 +10,9 @@ const RECORD_KEYS = ["findings", "fingerprint", "grants", "inputs", "ledger_gran
 const INPUT_KEYS = ["artifact", "glossary", "intent_rows", "rules"];
 const FINDING_KEYS = ["class", "norm", "source", "term", "variant", "where"];
 const keys = (o) => Object.keys(o || {}).sort().join(",");
-const plan = (extra) => `# Outline\n\n## Approach\n\nMid-line the glossary-drift appears.\n${extra || ""}`;
+// #3169: a whole lower-case kebab token is excluded, so the scanned variant carries a capital.
+const VARIANT = "Glossary-Drift";
+const plan = (extra) => `# Outline\n\n## Approach\n\nMid-line the ${VARIANT} appears.\n${extra || ""}`;
 
 function shape(F, rec) {
   F.check("T5-3 record: top-level keys are exactly v/step/fingerprint/inputs/findings/grants/ledger_grants/term_fields",
@@ -23,9 +25,9 @@ function shape(F, rec) {
   F.check("T5-3 record: one finding for the variant", fs.length === 1, JSON.stringify(rec.findings));
   F.check("T5-3 record: every finding has exactly source/class/term/norm/variant/where (no resolved field)",
     fs.length > 0 && fs.every((f) => keys(f) === FINDING_KEYS.join(",")), JSON.stringify(fs));
-  F.check("T5-3 record: finding is deterministic/spelling for glossary-drift -> glossary drift",
+  F.check("T5-3 record: finding is deterministic/spelling for Glossary-Drift -> glossary drift",
     fs.length > 0 && fs[0].source === "deterministic" && fs[0].class === "spelling" &&
-    fs[0].variant === "glossary-drift" && fs[0].term === F.TERM, JSON.stringify(fs));
+    fs[0].variant === VARIANT && fs[0].term === F.TERM, JSON.stringify(fs));
   F.check("T5-3 record: grants and ledger_grants start empty",
     Array.isArray(rec.grants) && rec.grants.length === 0 && Array.isArray(rec.ledger_grants) && rec.ledger_grants.length === 0,
     JSON.stringify(rec));
@@ -83,7 +85,7 @@ function run(F) {
   const r5 = F.drift(sid, "outline", repo, true);
   const rec5 = F.recordOf(sid, "outline");
   F.check("T5-3 artifact changed: exit 1 with the same DRIFT again",
-    F.reached(r5) && r5.code === 1 && F.driftLines(r5.all).some((d) => d.variant === "glossary-drift"), `code=${r5.code} ${r5.all}`);
+    F.reached(r5) && r5.code === 1 && F.driftLines(r5.all).some((d) => d.variant === VARIANT), `code=${r5.code} ${r5.all}`);
   F.check("T5-3 artifact changed: new fingerprint, grants not carried, finding open again",
     !!rec5 && rec5.fingerprint !== fp && Array.isArray(rec5.grants) && rec5.grants.length === 0 &&
     Array.isArray(rec5.findings) && rec5.findings.some((f) => f.norm === norm), JSON.stringify(rec5));

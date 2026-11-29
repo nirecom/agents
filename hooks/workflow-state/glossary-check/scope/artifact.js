@@ -53,13 +53,14 @@ function readPlanRange(sid, step) {
   return { ok: true, file, text, lineMap: lineMapOf(buf.toString("utf8"), text) };
 }
 
+// skipTitles: the scan leaves out the title lines (#3169); text stays the approval range.
 function artifactRA(sid, step) {
   const r = readPlanRange(sid, step);
   if (!r.ok) return r;
   return {
     ok: true,
     artifact: {
-      files: [{ path: r.file, kind: "markdown", text: r.text, lineMap: r.lineMap }],
+      files: [{ path: r.file, kind: "markdown", text: r.text, lineMap: r.lineMap, skipTitles: true }],
       digest: sha256(Buffer.from(r.text, "utf8")),
       empty: false,
     },

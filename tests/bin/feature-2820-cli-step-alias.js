@@ -27,8 +27,9 @@ const GLOSSARY = [["intent", "clarify_intent"], ["outline", "outline"], ["detail
 const PLAN = GLOSSARY.slice(0, 3);
 const ARTIFACT = { clarify_intent: "intent", outline: "outline", detail: "detail" };
 
-// One variant ("glossary-drift") in the artifact each step scans.
-const VARIANT = "Mid-line the glossary-drift shows up here.";
+// One variant ("Glossary-Drift") in the artifact each step scans; #3169 excludes a whole
+// lower-case kebab token, so the variant carries a capital.
+const VARIANT = "Mid-line the Glossary-Drift shows up here.";
 function placeVariant(repo, sid, step) {
   const js = `"use strict";\n// ${VARIANT}\nmodule.exports = 1;\n`;
   if (step === "clarify_intent") F.writeIntent(sid, { goal: VARIANT });

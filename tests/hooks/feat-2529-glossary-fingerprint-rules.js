@@ -34,3 +34,16 @@ test("a changed rule module stales the record through the ruleModules seam", () 
   }
 }));
 caseEnd();
+
+// #3169: how the handler fills a grant's variant set and how a legacy grant gets one
+// (part: ./feat-2529-glossary-fingerprint-inputs/variant-set.js).
+const variantSet = require("./feat-2529-glossary-fingerprint-inputs/variant-set");
+caseBegin("the handler records a grant's variant set and a legacy grant restores it (#3169)", "hooks/workflow-mark/glossary-accept-handler.js");
+test("the handler records a grant's variant set and a legacy grant restores it (#3169)", () => noNewFailures(F.failureCount, () => {
+  try {
+    variantSet.runHandler();
+  } catch (e) {
+    F.check("variant set (handler) ran to the end", false, (e && e.stack) || e);
+  }
+}));
+caseEnd();

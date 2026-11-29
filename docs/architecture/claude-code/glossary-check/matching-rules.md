@@ -48,18 +48,25 @@ Tolerated:
 - A capital first letter on the first word of a sentence.
 - A capital first letter on every word of a heading line or a table header row (`## Glossary Drifts`).
 
+Not read (#3169): a token that names an identifier, in markdown prose and in code comments alike.
+
+- The token is the text between whitespace, with edge punctuation and the emphasis markers `*`, `_` and `~` trimmed.
+- It is skipped when the whole of it is lower-case kebab-case (two or more segments of lower-case letters and digits, joined by single hyphens, such as `foo-bar`) or camelCase (a lower-case first letter and a later capital, such as `fooBar`).
+- Still read: a hyphenated form with a capital (`Foo-Bar`), PascalCase (`FooBar`), a token with attached text such as `'s` or a Japanese particle, the code-span layer of `identifier context`, and `snake_case`.
+
 Still drift:
 
 - Case mid-sentence (`the Glossary drift`), and a table body row's first cell.
-- A hyphen for a space or a space for a hyphen, heading lines included. A hyphen variant is matched on the separator-stripped form, so splitting a one-word term (`work-flow`) or joining a multi-word term (`glossarydrift`) counts.
+- A hyphen for a space or a space for a hyphen, heading lines included, outside the skipped tokens. A hyphen variant is matched on the separator-stripped form, so splitting a one-word term (`Work-Flow`) or joining a multi-word term (`glossarydrift`) counts.
 - An identifier term split into English words, written without backticks.
 
-A whitespace break counts only where the term itself has a word break: `plan-presentation-turn` is a variant of `plan presentation turn`, but `set up` is ordinary English, not a variant of `setup`.
+A whitespace break counts only where the term itself has a word break: for a term spelled `foo-bar-baz`, the words foo, bar and baz are a variant, but `set up` is ordinary English, not a variant of `setup`.
 
 **Lowercase acronym in code comment.** In a comment line of a code file, a term spelled wholly in
 capitals (`RTK`, `WF-CODE`) and written wholly in lower case with the same separators is not drift:
 the lower-case form there is the command or value name. Markdown does not get this rule, because
-markdown marks an identifier with backticks and a bare lower-case word stays prose.
+markdown marks an identifier with backticks and a bare lower-case word stays prose (a hyphenated one
+is skipped as above).
 
 **`Short forms` field.** A glossary entry's `Short forms` field lists shorter spellings of the term,
 each a proper subsequence of its words. The matcher does not match them: a short form is neither

@@ -81,17 +81,18 @@ const V3_HEADER = "| Term | Category | Operation | Definition | Identifier | Sho
 function declaredStage(F) {
   const files = glossaryFiles(F);
   files["docs/glossary/internal.md"] = files["docs/glossary/internal.md"].replace(
-    /(### allow-deny hook\n\n- \*\*Definition\*\*: [^\n]*\n)/, "$1- **Identifier**: `allow-deny-hook`\n");
+    /(### allow-deny hook\n\n- \*\*Definition\*\*: [^\n]*\n)/, "$1- **Identifier**: `Allow-Deny-Hook`\n");
   const repo = F.mkRepo("c-declared", files);
   const sid = F.newSid("c-declared");
+  // #3169: capitalised spellings, since a whole lower-case kebab token is excluded declared or not.
   const intent = F.intentBody({ rows: [] }).replace(/## Glossary\n\n[\s\S]*?\n\n## Goal/,
-    `## Glossary\n\n${V3_HEADER}\n| fizz-buzz gate | internal | add | A fixture term. | \`fizz-buzz-gate\` |  |\n\n## Goal`);
+    `## Glossary\n\n${V3_HEADER}\n| fizz-buzz gate | internal | add | A fixture term. | \`Fizz-Buzz-Gate\` |  |\n\n## Goal`);
   // The V3 term exists only through this replace; without the row the "no DRIFT" below is vacuous.
   F.check("acceptance declared spellings: the intent body carries the V3 fizz-buzz gate row",
     intent.includes(V3_HEADER) && intent.includes("| fizz-buzz gate |"), intent);
   F.writePlan(sid, "intent", intent);
   // Line 4 is the live control: an undeclared spelling of the V3 term drifts, so the term is read.
-  const text = `"use strict";\n// a mid-line allow-deny-hook here\n// a mid-line fizz-buzz-gate here\n// the fizz buzz gate here\nmodule.exports = 1;\n`;
+  const text = `"use strict";\n// a mid-line Allow-Deny-Hook here\n// a mid-line Fizz-Buzz-Gate here\n// the fizz buzz gate here\nmodule.exports = 1;\n`;
   F.stageFile(repo, "tests/x.js", text);
   F.seedAt(sid, "review_tests", repo);
   const r = F.drift(sid, "review_tests", repo, false);

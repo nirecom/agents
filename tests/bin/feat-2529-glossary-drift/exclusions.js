@@ -1,30 +1,32 @@
 "use strict";
 // lang-check: ignore — Japanese fixture strings are test data for Japanese term matching.
-// T5-2 part of tests/bin/feat-2529-glossary-drift.js (#2529). Holds no case markers; the
+// T5-2 part of tests/bin/feat-2529-Glossary-Drift.js (#2529). Holds no case markers; the
 // entrypoint wraps run() in one.
 // One artifact per format carries a variant inside every excluded context, one per line, plus a
 // control line that must give DRIFT; each excluded line is asserted to give none, so a skipped
 // scan (no DRIFT at all) fails on the control line instead of passing.
+// #3169: the variant carries a capital, since a whole lower-case kebab token is excluded everywhere
+// and would make every excluded-context line pass vacuously.
 
 // [label, line] in file order; a bare string is structure, not asserted.
 const MARKDOWN = [
-  "---", ["frontmatter", "title: glossary-drift notes"], "---",
+  "---", ["frontmatter", "title: Glossary-Drift notes"], "---",
   "# Outline", "",
   ["exact match", "Mid-line the glossary drift is spelled exactly."],
-  ["inline code", "Mid-line use `glossary-drift` as a literal."],
-  "```text", ["fenced block", "mid-line glossary-drift inside a fence"], "```",
-  ["link URL", "See [the page](https://example.com/q?glossary-drift) for more."],
-  ["link anchor", "See [the section](#glossary-drifts) below."],
-  ["HTML comment", "Mid-line <!-- glossary-drift --> comment."],
-  ["sentinel notation", "Mid-line <<WORKFLOW_GLOSSARY_ACCEPTED: term=glossary-drift step=outline — fixture>> here."],
-  ["path-shaped word", "Mid-line see hooks/glossary-drift.js for the path."],
+  ["inline code", "Mid-line use `Glossary-Drift` as a literal."],
+  "```text", ["fenced block", "mid-line Glossary-Drift inside a fence"], "```",
+  ["link URL", "See [the page](https://example.com/q?Glossary-Drift) for more."],
+  ["link anchor", "See [the section](#Glossary-Drifts) below."],
+  ["HTML comment", "Mid-line <!-- Glossary-Drift --> comment."],
+  ["sentinel notation", "Mid-line <<WORKFLOW_GLOSSARY_ACCEPTED: term=Glossary-Drift step=outline — fixture>> here."],
+  ["path-shaped word", "Mid-line see hooks/Glossary-Drift.js for the path."],
   ["sentence start: line head", "Glossary drift starts this line."],
   ["sentence start: after a period", "Done here. Glossary drift follows a period."],
   ["sentence start: list marker", "- Glossary drift after a list marker."],
   ["sentence start: heading marker", "## Glossary drift heading"],
   ["Japanese exact match", "ここでは用語揺れを正しく書く。"],
   ["Japanese near spelling (exact match only)", "ここでは用語ゆれと書いても対象外。"],
-  ["CONTROL", "Mid-line the glossary-drift control line."],
+  ["CONTROL", "Mid-line the Glossary-Drift control line."],
 ];
 
 function layout(spec) {
@@ -36,7 +38,7 @@ function layout(spec) {
 
 function assertLines(F, title, r, labelled, tail) {
   const found = F.driftLines(r.all).filter((d) => d.file.endsWith(tail));
-  F.check(`T5-2 ${title}: check-glossary-drift runs and exits 1 (control line)`, F.reached(r) && r.code === 1, `code=${r.code} ${r.all}`);
+  F.check(`T5-2 ${title}: check-Glossary-Drift runs and exits 1 (control line)`, F.reached(r) && r.code === 1, `code=${r.code} ${r.all}`);
   for (const { label, line } of labelled) {
     const at = found.filter((d) => d.line === line);
     if (label === "CONTROL") F.check(`T5-2 ${title}: control line ${line} gives DRIFT`, at.length > 0, r.all);
@@ -56,10 +58,10 @@ function markdownContexts(F) {
 // code format: only the comment body is scanned; string literals and identifiers are not.
 const CODE = [
   "\"use strict\";",
-  ["string literal outside a comment", "const label = \"glossary-drift\";"],
+  ["string literal outside a comment", "const label = \"Glossary-Drift\";"],
   ["string literal (case + plural) outside a comment", "const other = \"Glossary Drifts\";"],
   ["identifier outside a comment", "const glossary_drifts = 1;"],
-  ["CONTROL", "// a mid-line glossary-drift comment"],
+  ["CONTROL", "// a mid-line Glossary-Drift comment"],
   "module.exports = { label, other, glossary_drifts };",
 ];
 function codeContexts(F) {
@@ -75,14 +77,14 @@ function codeContexts(F) {
 // that term, not a variant; a case-only difference from it is not an exact match.
 const OTHER_TERM = [
   "# Outline", "",
-  ["exact spelling of another glossary-file term", "Mid-line the concern-ledger is another glossary term."],
+  ["exact spelling of another glossary-file term", "Mid-line the Concern-Ledger is another glossary term."],
   ["exact spelling of an intent-row term", "Mid-line the Glossary-Drift is an intent term."],
   ["CONTROL", "Mid-line the glossary-Drift differs in case only."],
 ];
 function otherTerm(F) {
   const files = Object.assign({}, F.GLOSSARY_FILES, {
     "docs/glossary/internal.md": `# Glossary — internal terms\n\n${F.entry(F.TERM2, "The per-round list of review concerns.")}\n` +
-      F.entry("concern-ledger", "The CLI that edits the concern ledger."),
+      F.entry("Concern-Ledger", "The CLI that edits the concern ledger."),
   });
   const repo = F.mkRepo("x-other", files);
   const sid = F.newSid("x-other");

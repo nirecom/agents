@@ -145,13 +145,12 @@ case_end
 # ============================================================================
 case_begin "drift-falls-back-to-old-paths" "bin/check-glossary-drift"
 # ============================================================================
-SID_LEG="p2529-legacy-drift-$$"; INTENT_LEG="$TMP_ROOT/intent-legacy.md"
-intent_body "$INTENT_LEG" "Mid-line the glossary-drift shows up here." "| unrelated thing | session | add | Not a glossary term. |"
+SID_LEG="p2529-legacy-drift-$$"; INTENT_LEG="$TMP_ROOT/intent-legacy.md"; D_LEG="$TMP_ROOT/drift-legacy.txt"
+intent_body "$INTENT_LEG" "Mid-line the Glossary-Drift shows up here." "| unrelated thing | session | add | Not a glossary term. |"  # capital: #3169 excludes a lower-case kebab token
 seed_session "$SID_LEG" "$WT_MAIN" "$INTENT_LEG"  # drift reads its own worktree's glossary (#2796)
-D_LEG="$TMP_ROOT/drift-legacy.txt"
 rc="$(drift "$SID_LEG" "$WT_MAIN" "$D_LEG")"
 if [ "$rc" = "1" ]; then pass "L2/drift-exit-1"; else fail "L2/drift-exit-1" "rc=$rc $(head -c 300 "$D_LEG" 2>/dev/null)"; fi
-has "L2/old-path-term-variant-is-drift" "$D_LEG" '"glossary-drift" -> "glossary drift"'
+has "L2/old-path-term-variant-is-drift" "$D_LEG" '"Glossary-Drift" -> "glossary drift"'
 case_end
 
 # ============================================================================
@@ -182,13 +181,12 @@ gloss_block "$NONE" "$B_NONE"; rc=$?
 if [ "$rc" -eq 0 ] && [ -s "$B_NONE" ]; then pass "L4/codex-instruction-part-only"; else fail "L4/codex-instruction-part-only" "rc=$rc"; fi
 lacks "L4/codex-no-data-part" "$B_NONE" "$START_DELIM"
 SID_NONE="p2529-legacy-none-$$"
-INTENT_NONE="$TMP_ROOT/intent-none.md"
-intent_body "$INTENT_NONE" "The concern-ledger is spelled with a hyphen here." "| concern ledger | internal | add | The per-round list of review concerns. |"
-seed_session "$SID_NONE" "$NONE" "$INTENT_NONE"
+intent_body "$TMP_ROOT/intent-none.md" "The Concern-Ledger is spelled with a hyphen here." "| concern ledger | internal | add | The per-round list of review concerns. |"
+seed_session "$SID_NONE" "$NONE" "$TMP_ROOT/intent-none.md"
 D_NONE="$TMP_ROOT/drift-none.txt"
 rc="$(drift "$SID_NONE" "$NONE" "$D_NONE")"
 if [ "$rc" = "1" ]; then pass "L4/drift-runs-on-intent-rows-only"; else fail "L4/drift-runs-on-intent-rows-only" "rc=$rc $(head -c 300 "$D_NONE" 2>/dev/null)"; fi
-has "L4/intent-row-variant-is-drift" "$D_NONE" '"concern-ledger" -> "concern ledger"'
+has "L4/intent-row-variant-is-drift" "$D_NONE" '"Concern-Ledger" -> "concern ledger"'
 SID_CLEAN="p2529-legacy-clean-$$"
 INTENT_CLEAN="$TMP_ROOT/intent-clean.md"
 intent_body "$INTENT_CLEAN" "The concern ledger is spelled as agreed." "| concern ledger | internal | add | The per-round list of review concerns. |"

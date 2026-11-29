@@ -6,8 +6,11 @@
 // Rows: [name, glossaryTerms, intentRows, [[term, variant]]], over two code comment lines.
 
 const ADH = "allow-deny hook";
+// #3169: a whole lower-case kebab token is excluded whether declared or not, so the declared
+// spelling under test is a capitalised one, which only its declaration leaves alone.
+const DECL = "Allow-Deny-Hook";
 // Line 3 drifts whenever the term is live, so a record the scan silently drops cannot pass a row.
-const TEXT = `"use strict";\n// a mid-line allow-deny-hook here\n// the Allow-deny hook here\nmodule.exports = 1;\n`;
+const TEXT = `"use strict";\n// a mid-line ${DECL} here\n// the Allow-deny hook here\nmodule.exports = 1;\n`;
 const LIVE = [ADH, "Allow-deny hook"];
 const rec = (identifiers) => ({ term: ADH, identifiers });
 const row = (operation, identifiers, shortForms) => (identifiers === undefined
@@ -15,14 +18,14 @@ const row = (operation, identifiers, shortForms) => (identifiers === undefined
   : { term: ADH, category: "internal", operation, definition: operation === "delete" ? "" : "A hook.", identifiers, shortForms: shortForms || [] });
 
 const ROWS = [
-  ["string term, nothing declared (baseline)", [ADH], [], [[ADH, "allow-deny-hook"], LIVE]],
-  ["glossary Identifier declared, no intent row (control)", [rec(["allow-deny-hook"])], [], [LIVE]],
-  ["V3 row with an empty Identifier replaces the glossary field", [rec(["allow-deny-hook"])], [row("redefine", [])], [[ADH, "allow-deny-hook"], LIVE]],
-  ["V3 row declares an Identifier the glossary lacks", [rec([])], [row("redefine", ["allow-deny-hook"])], [LIVE]],
-  ["V2 row leaves the glossary field in place", [rec(["allow-deny-hook"])], [row("redefine")], [LIVE]],
-  ["V3 delete row removes a term held as a record", [rec(["allow-deny-hook"]), "workflow step"], [row("delete", [])], []],
+  ["string term, nothing declared (baseline)", [ADH], [], [[ADH, DECL], LIVE]],
+  ["glossary Identifier declared, no intent row (control)", [rec([DECL])], [], [LIVE]],
+  ["V3 row with an empty Identifier replaces the glossary field", [rec([DECL])], [row("redefine", [])], [[ADH, DECL], LIVE]],
+  ["V3 row declares an Identifier the glossary lacks", [rec([])], [row("redefine", [DECL])], [LIVE]],
+  ["V2 row leaves the glossary field in place", [rec([DECL])], [row("redefine")], [LIVE]],
+  ["V3 delete row removes a term held as a record", [rec([DECL]), "workflow step"], [row("delete", [])], []],
   // Short forms never reach the drift index: a V3 row's Short forms change no finding.
-  ["V3 row with Short forms matches like the row without them", [rec([])], [row("redefine", ["allow-deny-hook"], ["hook"])], [LIVE]],
+  ["V3 row with Short forms matches like the row without them", [rec([])], [row("redefine", [DECL], ["hook"])], [LIVE]],
 ];
 
 function run(F) {

@@ -11,6 +11,8 @@ const IDENT_CHAR_RE = /[_=${}]/;
 const CAPS_WORD_RE = /^[A-Z][A-Z0-9]+$/;
 // A character that continues a word or an identifier: a match next to one is not a whole token.
 const BOUNDARY_RE = /[A-Za-z0-9_-]/;
+// camelCase / PascalCase (`workflowPlansDir`) may name the identifier in another language.
+const CAMEL_RE = /[a-z][A-Z]/;
 
 // headingLines(lines) -> the 0-based indexes of the heading lines and the table header rows.
 function headingLines(lines) {
@@ -51,4 +53,4 @@ function declaredRanges(line, spellings) {
 
 const isCapsWord = (text) => CAPS_WORD_RE.test(text);
 
-module.exports = { FIXED_FORMAT_LINE_RE, BOUNDARY_RE, headingLines, identifierRanges, declaredRanges, isCapsWord };
+module.exports = { FIXED_FORMAT_LINE_RE, BOUNDARY_RE, CAMEL_RE, headingLines, identifierRanges, declaredRanges, isCapsWord };

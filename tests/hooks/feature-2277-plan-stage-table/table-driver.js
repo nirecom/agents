@@ -1,8 +1,9 @@
 "use strict";
 // #2277 driver: the plan-stage table (rows, reverse lookups, steps.js agreement), the
 // completion matrix (3 stages x approved / no record / stale approval, via --advance and
-// the clarify-intent completion sentinel), the intent `## Issues` digest exclusion, and
-// the per-stage off waiver. Modes: table | complete | digest | off.
+// the clarify-intent completion sentinel), the `## Issues` digest exclusion (intent since
+// #2277; outline and detail since #3169), and the per-stage off waiver.
+// Modes: table | complete | digest | off.
 
 const path = require("path");
 const F = require("../feature-2277-plan-approval-gate/fixture");
@@ -12,9 +13,9 @@ const ROWS = {
   clarify_intent: { suffix: "intent", sentinel: "WORKFLOW_CONFIRM_INTENT", confirmFlag: "CONFIRM_INTENT",
     offWaivable: false, nextSkill: "make-outline-plan", digestExcludes: ["Issues"] },
   outline: { suffix: "outline", sentinel: "WORKFLOW_CONFIRM_OUTLINE", confirmFlag: "CONFIRM_OUTLINE",
-    offWaivable: true, nextSkill: "make-detail-plan", digestExcludes: [] },
+    offWaivable: true, nextSkill: "make-detail-plan", digestExcludes: ["Issues"] },
   detail: { suffix: "detail", sentinel: "WORKFLOW_CONFIRM_DETAIL", confirmFlag: "CONFIRM_DETAIL",
-    offWaivable: true, nextSkill: "write-tests", digestExcludes: [] },
+    offWaivable: true, nextSkill: "write-tests", digestExcludes: ["Issues"] },
 };
 const NEXT_STEP = "bin/workflow/next-step";
 const MARK = "hooks/workflow-mark.js";
@@ -165,9 +166,13 @@ function modeDigest() {
   F.check("intent: editing ## Goal breaks the hash", r.v.approved === false && r.v.code === "artifact-hash-mismatch", JSON.stringify(r.v));
   r = verdictAfterEdit("clarify_intent", (b) => b.replace("## Constraints\n\nnone", "## Constraints\n\nchanged"));
   F.check("intent: the section AFTER ## Issues is still hashed", r.v.approved === false && r.v.code === "artifact-hash-mismatch", JSON.stringify(r.v));
+  // #3169: outline and detail exclude their trailing `## Issues` section from the digest too.
   for (const step of ["outline", "detail"]) {
     r = verdictAfterEdit(step, issuesOnly);
-    F.check(`${step}: editing ## Issues breaks the hash (full-text digest)`,
+    F.check(`${step}: editing only ## Issues keeps the approval`,
+      r.v.approved === true && typeof r.before === "string" && r.before === r.after, JSON.stringify(r.v));
+    r = verdictAfterEdit(step, (b) => b.replace(/fixture (approach|steps)/, "rewritten body"));
+    F.check(`${step}: editing the body before ## Issues breaks the hash`,
       r.v.approved === false && r.v.code === "artifact-hash-mismatch", JSON.stringify(r.v));
   }
 }

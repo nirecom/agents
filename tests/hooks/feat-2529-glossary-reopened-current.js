@@ -72,7 +72,7 @@ test("WORKFLOW_GLOSSARY_ACCEPTED grants the finding on the reopened plan stage",
   const r = F.drift(s.sid, "outline", s.repo);
   F.check("outline: --record reports the open finding (exit 1)", r.code === 1, `exit=${r.code} ${r.out}${r.err}`);
   F.check("outline: the reopened outline is the current step", current(s) === "outline", String(current(s)));
-  const m = F.mark(s.sid, `echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=${F.VARIANT} — fixture accepted spelling>>"`, s.repo);
+  const m = F.mark(s.sid, `echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=${F.TERM} — fixture accepted spelling>>"`, s.repo);
   F.check("outline: the ACCEPTED grant lands on the outline record", grantsOf(s.sid, "outline") > 0, `${m.out}${m.err}`);
   const eff = effective(s, "outline");
   F.check("outline: the granted record restores outline complete", eff && eff.status === "complete", JSON.stringify(eff));

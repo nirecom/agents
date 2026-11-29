@@ -10,7 +10,9 @@ const RECORD = "hooks/workflow-state/glossary-check/record.js";
 const CARRY = "hooks/workflow-state/glossary-check/grant-carry.js";
 const STEP = "review_security";
 const SRC = "src/a.js";
-const BODY = "\"use strict\";\n// a mid-line glossary-drift comment\nmodule.exports = 1;\n";
+// #3169: a capital keeps the hyphenated variant in the scan (a whole lower-case kebab token is not).
+const VARIANT = "Glossary-Drift";
+const BODY = `"use strict";\n// a mid-line ${VARIANT} comment\nmodule.exports = 1;\n`;
 const ECHO = "WORKFLOW_GLOSSARY_ACCEPTED: term=";
 const FORBIDDEN = "cannot be accepted with GLOSSARY_ACCEPTED";
 
@@ -33,11 +35,13 @@ function unit(F) {
   F.check("artifact and rules both change, same variants: the grant moves to the new fingerprint, nothing expires",
     (ar.grants || []).length === 1 && ar.grants[0].fingerprint === F.FP("b") && expiredOf(ar).length === 0, JSON.stringify(ar));
 
+  // #3169: artifact + glossary goes through the term-fields guard like glossary alone; prev has no
+  // term_fields, so the guard fails and the cause is fields, not inputs.
   const ag = rec({ artifact: F.FP("9"), glossary: F.FP("8") });
   const e1 = expiredOf(ag)[0] || {};
-  F.check("artifact and glossary change: the grant expires with cause inputs and the changed inputs",
+  F.check("artifact and glossary change, no term_fields: the grant expires with cause fields and the changed inputs",
     (ag.grants || []).length === 0 && expiredOf(ag).length === 1 && e1.norm === F.TERM && e1.term === F.TERM &&
-    e1.cause === "inputs" && JSON.stringify([...(e1.changed || [])].sort()) === JSON.stringify(["artifact", "glossary"]) &&
+    e1.cause === "fields" && JSON.stringify([...(e1.changed || [])].sort()) === JSON.stringify(["artifact", "glossary"]) &&
     e1.fingerprint === F.FP("b"), JSON.stringify(ag));
 
   const ir = rec({ intent_rows: F.FP("7"), rules: F.FP("9") });
@@ -244,7 +248,7 @@ const expiredLine = (out, term) => String(out).split(/\r?\n/).find((l) => l.star
 function cli(F) {
   const c = session(F, "exp-carry", BODY);
   F.inject(c.sid, STEP, "glossary_check", staleRecord(F, c, F.TERM, { rules: F.FP("9") }, { findings: [
-    { source: "deterministic", class: "spelling", term: F.TERM, norm: F.TERM, variant: "glossary-drift", where: `${SRC}:2` }] }));
+    { source: "deterministic", class: "spelling", term: F.TERM, norm: F.TERM, variant: VARIANT, where: `${SRC}:2` }] }));
   const carried = `check-glossary-drift: carried 1 grant(s) (changed: rules): ${F.TERM}`;
   const dry = F.drift(c.sid, STEP, c.repo, false);
   F.check("without --record: the carried line is printed ahead of the record, exit 0", dry.code === 0 && dry.out.includes(carried), dry.all);
@@ -284,7 +288,7 @@ function mixedCli(F) {
   if (!s.now.ok) return;
   const rec = staleRecord(F, s, F.TERM, { rules: F.FP("9") }, {
     findings: [
-      { source: "deterministic", class: "spelling", term: F.TERM, norm: F.TERM, variant: "glossary-drift", where: `${SRC}:2` },
+      { source: "deterministic", class: "spelling", term: F.TERM, norm: F.TERM, variant: VARIANT, where: `${SRC}:2` },
       { source: "deterministic", class: "spelling", term: B, norm: B, variant: "concern-ledger", where: `${SRC}:9` },
     ],
     grants: [{ norm: F.TERM, fingerprint: F.FP("e"), reason: "fixture" }, { norm: B, fingerprint: F.FP("e"), reason: "fixture" }],

@@ -6,10 +6,14 @@
 
 const { classifyLines } = require("../../../hooks/lib/comment-block-scan");
 const { fenceStep } = require("../../../hooks/lib/markdown-fence");
+const { CAMEL_RE } = require("./context");
 
 const EDGE_PUNCT_RE = /^["'([{<]+|["')\]}>,;:!?.]+$/g;
 const PATH_EXT_RE = /[A-Za-z0-9_-]\.[A-Za-z][A-Za-z0-9]{0,7}$/;
 const CODE_SPAN_RE = /(`+)[^`]*?\1/g;
+const KEBAB_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
+// Lower-case first: a PascalCase token such as `WorkFlow` stays a prose variant.
+const CAMEL_TOKEN_RE = /^[a-z][A-Za-z0-9]*$/;
 
 const spaces = (s) => " ".repeat(s.length);
 const blankAll = (s, re) => s.replace(re, spaces);
@@ -46,6 +50,26 @@ function blankInline(line) {
   return s.replace(/\S+/g, (t) => (isPathShaped(t) ? spaces(t) : t));
 }
 
+const LEAD_CHARS = new Set("\"'([{<*_~");
+const TRAIL_CHARS = new Set("\"')]}>,;:!?.*_~");
+
+// Index loop, not an anchored regex: a `[...]+$` strip backtracks quadratically on a long run.
+function trimEdges(token) {
+  let from = 0;
+  let to = token.length;
+  while (from < to && LEAD_CHARS.has(token[from])) from++;
+  while (to > from && TRAIL_CHARS.has(token[to - 1])) to--;
+  return token.slice(from, to);
+}
+
+// Prose layer only (#3169): a kebab-case or camelCase token names an identifier, not a term.
+function isIdentifierShaped(token) {
+  const core = trimEdges(token);
+  return KEBAB_RE.test(core) || (CAMEL_TOKEN_RE.test(core) && CAMEL_RE.test(core));
+}
+
+const blankIdentifierShaped = (line) => line.replace(/\S+/g, (t) => (isIdentifierShaped(t) ? spaces(t) : t));
+
 // The identifier layer of one line: the code-span contents in place, everything else blank.
 function codeSpanContents(line) {
   let out = spaces(line);
@@ -78,10 +102,29 @@ function markdownPass(lines) {
     if (inside) { prose[i] = spaces(prose[i]); continue; }
     const [line, open] = blankComments(prose[i], inComment);
     inComment = open;
-    prose[i] = blankInline(line);
+    prose[i] = blankIdentifierShaped(blankInline(line));
     ident[i] = codeSpanContents(line);
   }
   return { prose, ident };
+}
+
+// blankTitleLines(text) -> text with the first H1 and the `**Title:**` lines before the first H2
+// blanked in place (#3169): a plan artifact copies the issue title there verbatim.
+function blankTitleLines(text) {
+  const lines = String(text).split("\n");
+  let fence = null;
+  let h1Seen = false;
+  for (let i = 0; i < lines.length; i++) {
+    const step = fenceStep(lines[i], fence);
+    const inside = fence !== null || step.marker;
+    fence = step.fence;
+    if (inside) continue;
+    if (/^## /.test(lines[i])) break;
+    const firstH1 = !h1Seen && /^# /.test(lines[i]);
+    if (firstH1) h1Seen = true;
+    if (firstH1 || /^\*\*Title:\*\*/.test(lines[i])) lines[i] = spaces(lines[i]);
+  }
+  return lines.join("\n");
 }
 
 // Keeps only the comment body of a code file: the marker becomes blanks, code lines go blank.
@@ -113,4 +156,6 @@ function extractCheckableText(text, format) {
   return extractLayers(text, format).prose;
 }
 
-module.exports = { blankComments, isPathShaped, blankInline, markdownPass, commentLines, extractCheckableText, extractLayers };
+module.exports = {
+  blankComments, isPathShaped, blankInline, markdownPass, commentLines, blankTitleLines, extractCheckableText, extractLayers,
+};

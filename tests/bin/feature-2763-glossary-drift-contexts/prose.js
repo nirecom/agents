@@ -30,8 +30,10 @@ const STILL_DRIFT = [
   ["mid-sentence case", "markdown", "the Workflow steps here", [["workflow step", "Workflow steps"]], ["workflow step"]],
   ["mid-sentence capital plural (control for sentence start)", "markdown", "the Sentinels here", [["sentinel", "Sentinels"]], ["sentinel"]],
   ["table body row first cell", "markdown", "| a | b |\n|---|---|\n| Workflow Steps | x |", [["workflow step", "Workflow Steps"]], ["workflow step"]],
-  ["hyphen for a space", "markdown", "the confirm-gate here", [["confirm gate", "confirm-gate"]], ["confirm gate"]],
-  ["hyphen split and plural", "markdown", "the work-flows here", [["workflow", "work-flows"]], ["workflow"]],
+  // #3169: a whole lower-case kebab token is left out (kebab-camel.js), so separator drift is probed with a capital.
+  ["hyphen for a space", "markdown", "the confirm-Gate here", [["confirm gate", "confirm-Gate"]], ["confirm gate"]],
+  ["hyphen split and plural", "markdown", "the Work-Flows here", [["workflow", "Work-Flows"]], ["workflow"]],
+  ["lower-case hyphen split and plural is a kebab token", "markdown", "the work-flows here", [], ["workflow"]],
   ["heading keeps hyphen against space", "markdown", "# Plan Sync", [["plan-sync", "Plan Sync"]], ["plan-sync"]],
   ["heading keeps space against hyphen", "markdown", "## Confirm-Gates", [["confirm gate", "Confirm-Gates"]], ["confirm gate"]],
   ["space-split identifier", "markdown", "the agents main root here", [["AGENTS_MAIN_ROOT", "agents main root"]], ["AGENTS_MAIN_ROOT"]],
@@ -68,7 +70,9 @@ const SHORT_FORMS = [
   ["a common word next to a short-form record", "markdown", "GitHub workflows run here", [], SHORT_RECS.concat(["workflow"])],
   ["an inflected form is not folded to the term", "markdown", "the job workflowed here", [], SHORT_RECS.concat(["workflow"])],
   ["the headword itself (control)", "markdown", "the detail plan here", [], SHORT_RECS],
-  ["the headword keeps its separator drift", "markdown", "the detail-plan here", [["detail plan", "detail-plan"]], SHORT_RECS],
+  // #3169: the lower-case kebab headword is excluded as a token; a capital keeps it drift.
+  ["the headword keeps its separator drift", "markdown", "the Detail-Plan here", [["detail plan", "Detail-Plan"]], SHORT_RECS],
+  ["the lower-case kebab headword is a kebab token", "markdown", "the detail-plan here", [], SHORT_RECS],
 ];
 
 // The term index holds the headword only: no key, exact spelling or record field for a short form.

@@ -57,3 +57,16 @@ caseEnd();
 caseBegin("acceptance-declared-and-long-line", "bin/check-glossary-drift");
 test("acceptance-declared-and-long-line", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/acceptance").runDeclared(F)));
 caseEnd();
+
+// #3169: a whole lowercase kebab token and a camelCase token are left out of the prose scan.
+caseBegin("kebab-camel-token-exclusion-table", "bin/lib/glossary-drift.js");
+test("kebab-camel-token-exclusion-table", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/kebab-camel").run(F)));
+caseEnd();
+
+caseBegin("kebab-camel-token-exclusion-linear-time", "bin/lib/glossary-drift.js");
+test("kebab-camel-token-exclusion-linear-time", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/kebab-camel").runPerf(F)));
+caseEnd();
+
+caseBegin("kebab-camel-token-exclusion-through-the-cli", "bin/check-glossary-drift");
+test("kebab-camel-token-exclusion-through-the-cli", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/kebab-camel").runAcceptance(F)));
+caseEnd();
