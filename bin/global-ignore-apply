@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+"use strict";
+// Applies the agents-managed block to the global ignore layer (#3166): the default ignore file,
+// the recorded core.excludesFile target and the target git resolves now. One line per file;
+// exit 1 only when the default file cannot be brought current.
+// Usage: global-ignore-apply
+
+const path = require("path");
+
+const { createDeadline } = require(path.join(__dirname, "..", "hooks", "lib", "hook-deadline"));
+const { applyGlobalLayer } = require(path.join(__dirname, "..", "hooks", "lib", "repo-ignore", "global-layer"));
+
+const OK = new Set(["created", "updated", "appended", "unchanged"]);
+
+function main() {
+  const deadline = createDeadline({ hookTimeoutMs: 60000 });
+  const r = applyGlobalLayer({ deadline, gitSliceMs: deadline.sliceMs(10000) });
+  let rc = 0;
+  for (const f of r.files) {
+    const line = `global-ignore-apply: ${f.role} ${f.path}: ${f.status}${f.detail ? ` (${f.detail})` : ""}`;
+    if (OK.has(f.status)) process.stdout.write(`${line}\n`);
+    else if (f.role === "default") {
+      process.stderr.write(`ERROR: ${line}\n`);
+      rc = 1;
+    } else process.stderr.write(`WARN: ${line}\n`);
+  }
+  const res = r.resolve || {};
+  process.stdout.write(`global-ignore-apply: core.excludesFile ${res.status || "unknown"}${res.path ? ` ${res.path}` : ""}${res.value ? ` ${res.value}` : ""}\n`);
+  return rc;
+}
+
+process.exitCode = main();

@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+"use strict";
+// Before a worktree is created (#3166, /worktree-start WS-6): registers the in-repo worktree base
+// in <repo>'s info/exclude, then re-applies the agents-managed block to the global ignore layer.
+// The two layers fail independently. Never fails the caller: problems are WARN lines and exit 0.
+// Usage: worktree-ignore-ensure --repo <dir>
+
+const path = require("path");
+
+const { createDeadline } = require(path.join(__dirname, "..", "hooks", "lib", "hook-deadline"));
+const { ensureRepo } = require(path.join(__dirname, "..", "hooks", "lib", "repo-ignore", "exclude"));
+const { applyGlobalLayer } = require(path.join(__dirname, "..", "hooks", "lib", "repo-ignore", "global-layer"));
+
+const NOTIFY = new Set(["created", "updated", "appended"]);
+const FAILED = new Set(["corrupt", "error"]);
+
+const say = (msg) => process.stdout.write(`worktree-ignore-ensure: ${msg}\n`);
+const warn = (msg) => process.stderr.write(`WARN: worktree-ignore-ensure: ${msg}\n`);
+const errText = (e) => (e && e.message) || String(e);
+
+function perRepoLayer(dir, deadline) {
+  try {
+    const r = ensureRepo(dir, { allowGit: true, gitTimeoutMs: deadline.sliceMs(10000) });
+    if (r.main === null) {
+      warn(`no main worktree resolves from ${dir}; nothing registered`);
+      return;
+    }
+    say(`${r.main} ${r.results.map((x) => `${x.line}:${x.status}`).join(",") || "nothing to register"}`);
+    for (const x of r.results) if (x.status === "error") warn(`${x.line} could not be written to ${path.join(r.main, ".git", "info", "exclude")}`);
+  } catch (e) {
+    warn(`per-repo layer: ${errText(e)}`);
+  }
+}
+
+function globalLayer(deadline) {
+  try {
+    const g = applyGlobalLayer({ deadline, gitSliceMs: deadline.sliceMs(10000) });
+    for (const f of g.files) {
+      if (NOTIFY.has(f.status)) say(`re-applied agents-managed block to ${f.path} (${f.status})`);
+      else if (FAILED.has(f.status)) warn(`${f.role} ${f.path}: ${f.status} (${f.detail})`);
+    }
+    const res = g.resolve || {};
+    if (res.status === "relative") warn(`core.excludesFile is relative (${res.value}); not applied`);
+    else if (res.status === "failed") warn(`core.excludesFile did not resolve (${res.detail}); applied to the recorded target only`);
+  } catch (e) {
+    warn(`global layer: ${errText(e)}`);
+  }
+}
+
+function main(argv) {
+  if (argv.length !== 2 || argv[0] !== "--repo" || argv[1] === "") return warn("usage: worktree-ignore-ensure --repo <dir>");
+  const deadline = createDeadline({ hookTimeoutMs: 60000 });
+  perRepoLayer(argv[1], deadline);
+  globalLayer(deadline);
+  return undefined;
+}
+
+try {
+  main(process.argv.slice(2));
+} catch (e) {
+  warn(errText(e));
+}
+process.exitCode = 0;

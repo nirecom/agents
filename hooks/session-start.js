@@ -138,6 +138,13 @@ if (sessionId) {
   }
 }
 
+// #3166: repair the ignore layers before any later step can run out the host's hook timeout.
+let repoIgnoreLines = [];
+try {
+  const repoIgnoreRepair = require("./session-start/repo-ignore-repair");
+  repoIgnoreLines = repoIgnoreRepair.runRepoIgnoreRepair({ cwd: hookCwd || process.cwd(), deadline: dl, reserveMs: TAIL_RESERVE_MS }) || [];
+} catch (_e) { /* fail-open */ }
+
 // Freeze which model drives this session, and with it the verbose-prompt flag.
 // Must run AFTER the state file exists so the record lands in this session's own
 // state rather than in a file created for it. Write-once — no-op when the hook
@@ -292,6 +299,7 @@ if (sessionId) {
 }
 lines.push("");
 lines.push(buildWorkflowStatus(sessionId));
+if (Array.isArray(repoIgnoreLines) && repoIgnoreLines.length > 0) lines.push("", ...repoIgnoreLines);
 try { lines.push(...require("./session-start/pm-inbox").pmInboxLines(sessionId, dl.sliceMs(2000, TAIL_RESERVE_MS))); } catch (_e) { /* fail-open */ }
 try {
   const d = settingsDrift.detectDrift({ homeDir: os.homedir() });

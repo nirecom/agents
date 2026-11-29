@@ -1,5 +1,5 @@
 # Tests: install/win/global-gitignore.ps1
-# Tags: installer, worktree, feature-3138, pwsh-required, scope:common
+# Tags: installer, worktree, feature-3138, pwsh-required, scope:common, feature-3166, excludes-file
 
 BeforeDiscovery {
     $ScriptPath = (Resolve-Path `
@@ -24,12 +24,40 @@ BeforeAll {
         return $xdg
     }
 
+    # Every variable that can lead the installer (or the node CLI it calls) to a real user file:
+    # the default ignore path, the git config scopes that name core.excludesFile, the state root
+    # that holds the target record, and the agents .env. Each is pinned under $Xdg per run.
+    $script:PinnedNames = @('XDG_CONFIG_HOME', 'HOME', 'USERPROFILE', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM',
+        'WORKFLOW_STATE_DIR', 'WORKFLOW_PLANS_DIR', 'AGENTS_MAIN_ROOT', 'WORKTREE_BASE_DIR', 'CLAUDE_CODE_SESSION_ID')
+
+    function Get-Pins ([string]$Xdg) {
+        $pins = @{
+            XDG_CONFIG_HOME    = $Xdg
+            HOME               = Join-Path $Xdg 'home'
+            USERPROFILE        = Join-Path $Xdg 'home'
+            GIT_CONFIG_GLOBAL  = Join-Path $Xdg 'global.gitconfig'
+            GIT_CONFIG_SYSTEM  = Join-Path $Xdg 'system.gitconfig'
+            WORKFLOW_STATE_DIR = Join-Path $Xdg 'state'
+            WORKFLOW_PLANS_DIR = Join-Path $Xdg 'plans'
+            AGENTS_MAIN_ROOT   = Join-Path $Xdg 'conf'
+        }
+        foreach ($d in @($pins.HOME, $pins.WORKFLOW_STATE_DIR, $pins.WORKFLOW_PLANS_DIR, $pins.AGENTS_MAIN_ROOT)) {
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+        }
+        foreach ($f in @($pins.GIT_CONFIG_GLOBAL, $pins.GIT_CONFIG_SYSTEM)) {
+            if (-not (Test-Path -LiteralPath $f)) { [System.IO.File]::WriteAllText($f, '') }
+        }
+        return $pins
+    }
+
     function Invoke-Installer ([string]$Xdg) {
-        $prevXdg  = $env:XDG_CONFIG_HOME
-        $prevHome = $env:HOME
+        $prev = @{}
+        foreach ($k in $script:PinnedNames) { $prev[$k] = [Environment]::GetEnvironmentVariable($k) }
         try {
-            $env:XDG_CONFIG_HOME = $Xdg
-            $env:HOME            = Join-Path $Xdg 'home'
+            $pins = Get-Pins -Xdg $Xdg
+            foreach ($k in $script:PinnedNames) {
+                [Environment]::SetEnvironmentVariable($k, $(if ($pins.ContainsKey($k)) { $pins[$k] } else { $null }))
+            }
             $outFile = Join-Path $Xdg 'stdout.txt'
             $errFile = Join-Path $Xdg 'stderr.txt'
             $proc = Start-Process -FilePath pwsh `
@@ -46,10 +74,7 @@ BeforeAll {
                     ((Get-Content $errFile -Raw -ErrorAction SilentlyContinue) ?? '')
             return [pscustomobject]@{ ExitCode = $exit; Output = $out }
         } finally {
-            if ($prevXdg)  { $env:XDG_CONFIG_HOME = $prevXdg }
-            else           { Remove-Item Env:XDG_CONFIG_HOME -ErrorAction SilentlyContinue }
-            if ($prevHome) { $env:HOME = $prevHome }
-            else           { Remove-Item Env:HOME -ErrorAction SilentlyContinue }
+            foreach ($k in $script:PinnedNames) { [Environment]::SetEnvironmentVariable($k, $prev[$k]) }
         }
     }
 
@@ -166,8 +191,8 @@ Describe "global-gitignore.ps1 (broad integration)" {
             Get-MarkerCount $second '.claude/worktrees/' | Should -Be 1
         }
 
-        # The append path writes no blank line before the block and the replace path adds one, so
-        # with user lines the file settles from the second run on; pin that fixed point.
+        # The append and replace paths write the same bytes (one blank line before the block), so
+        # with user lines the file settles from the first run on; pin that fixed point.
         It "T18: reruns over user lines settle and keep one new line" -Skip:(-not $ScriptExists) {
             $xdg = New-IsolatedXdg 'case-rerun-user'
             [System.IO.File]::WriteAllText((Join-Path $xdg 'git\ignore'), "*.log`n")
@@ -328,6 +353,25 @@ Describe "global-gitignore.ps1 (broad integration)" {
             (Invoke-Installer -Xdg $xdg).ExitCode | Should -Be 0
             $h2 = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash
             $h2 | Should -BeExactly $h1
+        }
+    }
+
+    # #3166: the installer writes the block to the file git actually reads. A global
+    # core.excludesFile (pinned fixture config) names that file, and the default file keeps its block too.
+    Context "core.excludesFile target (#3166)" {
+        It "T22: block is applied to the core.excludesFile target and the user line there is kept" -Skip:(-not $ScriptExists) {
+            $xdg = New-IsolatedXdg 'case-excludesfile'
+            $custom = Join-Path $xdg 'custom-ignore'
+            [System.IO.File]::WriteAllText($custom, "user-custom-line`n")
+            $cfg = "[core]`n`texcludesFile = " + ($custom -replace '\\', '/') + "`n"
+            [System.IO.File]::WriteAllText((Join-Path $xdg 'global.gitconfig'), $cfg)
+            $r = Invoke-Installer -Xdg $xdg
+            $r.ExitCode | Should -Be 0 -Because $r.Output
+            $c = (Get-Content -LiteralPath $custom -Raw) -replace "`r`n", "`n"
+            Get-MarkerCount $c '# --- BEGIN agents-managed ---' | Should -Be 1 -Because "custom target: $c"
+            Get-MarkerCount $c '.claude/worktrees/' | Should -Be 1
+            Get-MarkerCount $c 'user-custom-line' | Should -Be 1
+            Test-BlockPresent -Xdg $xdg | Should -BeTrue
         }
     }
 }

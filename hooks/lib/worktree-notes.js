@@ -147,72 +147,16 @@ function writeNotes({ worktreePath, branch, createdDate, resolvedPath, targetMai
   return { notesPath, notesWritten: true };
 }
 
-/**
- * Append a pattern to <targetMainRoot>/.git/info/exclude.
- *
- * IMPORTANT: `targetMainRoot` MUST be the **main repository root** (the directory
- * containing `.git/` as a real directory). It must NOT be a linked worktree
- * root, where `.git` is a file pointing back at the main repo. Callers are
- * responsible for resolving the main worktree path before invoking this
- * function.
- */
+// Append a pattern to the info/exclude of <targetMainRoot>'s common dir.
 function appendExclude({ targetMainRoot, pattern }) {
-  const gitPath = path.join(targetMainRoot, ".git");
-
-  let gitStat;
-  try {
-    gitStat = fs.lstatSync(gitPath);
-  } catch (e) {
-    if (e.code === "ENOENT") {
-      throw new Error(`no .git directory at ${targetMainRoot}`, { cause: e });
-    }
-    throw e;
-  }
-
-  if (gitStat.isSymbolicLink()) {
-    throw new Error(
-      `unexpected: ${gitPath} is a symlink, expected main repo root ` +
-        "(linked worktree paths are not supported by appendExclude; resolve the main worktree first)"
-    );
-  }
-
-  if (!gitStat.isDirectory()) {
-    throw new Error(
-      `unexpected: ${gitPath} is a file, expected main repo root ` +
-        "(linked worktree paths are not supported by appendExclude; resolve the main worktree first)"
-    );
-  }
-
-  const infoDir = path.join(targetMainRoot, ".git", "info");
-  const excludePath = path.join(infoDir, "exclude");
-  fs.mkdirSync(infoDir, { recursive: true });
-
-  let existing = "";
-  try {
-    existing = fs.readFileSync(excludePath, "utf8");
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-  }
-
   if (hasNewline(pattern)) {
     throw new Error(`Newline character in pattern would corrupt exclude file`);
   }
-
-  const lines = existing.split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed === pattern) {
-      return { excludePath, excludeAdded: false, excludeSkipReason: "already-present" };
-    }
-  }
-
-  let next = existing;
-  if (next.length > 0 && !next.endsWith("\n")) {
-    next += "\n";
-  }
-  next += pattern + "\n";
-  fs.writeFileSync(excludePath, next, { encoding: "utf8" });
-  return { excludePath, excludeAdded: true, excludeSkipReason: null };
+  const { commonDirOf, ensureExcludeLineDetailed } = require("./repo-ignore/exclude");
+  const r = ensureExcludeLineDetailed(commonDirOf(targetMainRoot), pattern);
+  if (r.status === "error") throw new Error(r.detail);
+  if (r.status === "present") return { excludePath: r.excludePath, excludeAdded: false, excludeSkipReason: "already-present" };
+  return { excludePath: r.excludePath, excludeAdded: true, excludeSkipReason: null };
 }
 
 function run(input) {

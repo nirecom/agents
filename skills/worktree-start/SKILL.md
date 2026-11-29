@@ -40,7 +40,8 @@ WS-4. Check for conflicts:
 WS-5. Path collision check: the WS-3 path existing without a WS-4 registration is another session's leftover — never remove or reuse it; surface the path and stop.
    `git worktree add` creates the parent directories itself; create none by hand.
 
-WS-6. Create the worktree as its own Bash call — no `;`, `&&`, `||`, `|`, `$()`, or backticks; `enforce-worktree.js` allows only the isolated form from the main worktree:
+WS-6. Before the add, register the in-repo base in the target repo's exclude and re-apply the global ignore layer as its own Bash call (a WARN line never stops the worktree creation): `node "$AGENTS_MAIN_ROOT/bin/worktree-ignore-ensure" --repo <repo>`.
+   Create the worktree as its own Bash call — no `;`, `&&`, `||`, `|`, `$()`, or backticks; `enforce-worktree.js` allows only the isolated form from the main worktree:
    ```
    git worktree add <path> -b <BRANCH_TYPE>/<TASK_NAME>
    ```

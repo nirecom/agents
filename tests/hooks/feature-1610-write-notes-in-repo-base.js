@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/worktree-write-notes.js, hooks/lib/worktree-notes.js
-// Tags: feature-1610, feature-1849, worktree-notes, exclude, in-repo-base, gitignore, config-dependent, scope:issue-specific, TL2, pwsh-not-required
+// Tags: feature-1610, feature-1849, feature-3166,worktree-notes, exclude, in-repo-base, gitignore, config-dependent, scope:issue-specific, TL2, pwsh-not-required
 // TL3 gap: a live /worktree-start whose main `git status` must stay free of `?? .claude/`.
 // #1610: empty argv[5] → resolver base; an in-repo base is appended once to .git/info/exclude
 // (baseExcludeAdded / baseExcludeError); a failed append exits 1 unless git already ignores it.
@@ -57,6 +57,11 @@ function baseLineCount(main) {
   return excludeLines(main).filter((l) => BASE_LINE.test(l.trim())).length;
 }
 
+// Every anchored/unanchored variant of the base line, so the exact spec form can be pinned.
+function variantLines(main, re) {
+  return excludeLines(main).map((l) => l.trim()).filter((l) => re.test(l));
+}
+
 function notesBaseLine(wt) {
   const body = fs.readFileSync(path.join(wt, "WORKTREE_NOTES.md"), "utf8");
   const m = /^WORKTREE_BASE_DIR: (.*)$/m.exec(body);
@@ -87,14 +92,14 @@ test("in-repo-base-exclude-appended-once", () => {
   const main = F.makeRepo(path.join(SB, "n2", "main"));
   const first = notes(main, path.join(SB, "n2", "wt1"));
   assert.equal(first.rc, 0, `stderr: ${first.err}`);
-  assert.equal(baseLineCount(main), 1, `exclude: ${JSON.stringify(excludeLines(main))}`);
+  assert.deepEqual(variantLines(main, BASE_LINE), [".claude/worktrees/"], `default base stays unanchored: ${JSON.stringify(excludeLines(main))}`);
   assert.ok(first.json, `stdout is JSON: ${first.out}`);
   assert.equal(first.json.baseExcludeAdded, true, `first run: ${first.out}`);
   assert.ok(!first.json.baseExcludeError, `first run: ${first.out}`);
   assert.deepEqual(first.json.errors, []);
   const second = notes(main, path.join(SB, "n2", "wt2"));
   assert.equal(second.rc, 0, `stderr: ${second.err}`);
-  assert.equal(baseLineCount(main), 1, "a second run must not append the base line again");
+  assert.deepEqual(variantLines(main, BASE_LINE), [".claude/worktrees/"], "a second run must not append the base line again");
   assert.equal(second.json.baseExcludeAdded, false, `second run: ${second.out}`);
   const st = F.git(["-C", main, "status", "--porcelain", "--untracked-files=all"]);
   fs.mkdirSync(path.join(main, ".claude", "worktrees", "t", "main"), { recursive: true });
@@ -111,7 +116,7 @@ test("renamed-repo-real-worktree-excluded-once", () => {
   for (const run of ["first", "second"]) {
     const r = notes(main, wt);
     assert.equal(r.rc, 0, `${run} run stderr: ${r.err}`);
-    assert.equal(baseLineCount(main), 1, `${run} run exclude: ${JSON.stringify(excludeLines(main))}`);
+    assert.deepEqual(variantLines(main, BASE_LINE), [".claude/worktrees/"], `${run} run exclude: ${JSON.stringify(excludeLines(main))}`);
     assert.ok(r.json, `${run} run stdout is JSON: ${r.out}`);
     assert.equal(r.json.baseExcludeAdded, run === "first", `${run} run: ${r.out}`);
   }
@@ -125,11 +130,11 @@ test("explicit-in-repo-custom-base-excluded-once", () => {
   const main = F.makeRepo(path.join(SB, "n7", "main"));
   const base = path.join(main, ".wt-custom");
   const wt = F.addWorktree(main, path.join(base, "my-task", "main"), "feature/n7");
-  const customLines = () => excludeLines(main).filter((l) => /^\/?\.wt-custom\/?$/.test(l.trim())).length;
   for (const run of ["first", "second"]) {
     const r = notes(main, wt, { base: fwd(base) });
     assert.equal(r.rc, 0, `${run} run stderr: ${r.err}`);
-    assert.equal(customLines(), 1, `${run} run exclude: ${JSON.stringify(excludeLines(main))}`);
+    assert.deepEqual(variantLines(main, /^\/?\.wt-custom\/?$/), ["/.wt-custom/"],
+      `${run} run: the custom base is root-anchored: ${JSON.stringify(excludeLines(main))}`);
     assert.ok(r.json, `${run} run stdout is JSON: ${r.out}`);
     assert.equal(r.json.baseExcludeAdded, run === "first", `${run} run: ${r.out}`);
   }
@@ -175,5 +180,26 @@ test("append-failure-ignored-base-warns-exit-0", () => {
   assert.ok(r.json && typeof r.json.baseExcludeError === "string" && r.json.baseExcludeError !== "",
     `baseExcludeError carries the failure: ${r.out}`);
   assert.equal(r.json.notesWritten, true);
+});
+caseEnd();
+
+// #3166: appendExclude resolves the common dir instead of throwing on a `.git` file.
+caseBegin("append-exclude-linked-worktree-root-writes-common-dir", "hooks/lib/worktree-notes.js");
+test("append-exclude-linked-worktree-root-writes-common-dir", () => {
+  const { appendExclude } = require(F.rel("hooks/lib/worktree-notes.js"));
+  const main = F.makeRepo(path.join(SB, "n8", "main"));
+  const wt = F.addWorktree(main, path.join(SB, "n8", "linked"), "feature/n8");
+  const pattern = ".claude/worktrees/";
+  let first;
+  assert.doesNotThrow(() => {
+    first = appendExclude({ targetMainRoot: wt, pattern });
+  }, "a linked worktree root (.git is a file) must not throw");
+  assert.ok(F.samePath(first.excludePath, path.join(main, ".git", "info", "exclude")),
+    `writes the common dir exclude: ${JSON.stringify(first)}`);
+  assert.equal(first.excludeAdded, true, JSON.stringify(first));
+  assert.equal(baseLineCount(main), 1, `exclude: ${JSON.stringify(excludeLines(main))}`);
+  const second = appendExclude({ targetMainRoot: wt, pattern });
+  assert.equal(second.excludeAdded, false, JSON.stringify(second));
+  assert.equal(baseLineCount(main), 1, "no duplicate line");
 });
 caseEnd();
