@@ -142,6 +142,28 @@ tr_report'
     "R2 cls=new-case-failure-on-branch det=case-records-missing-on-branch brt=1 end=" "$(tr_line R2)"
 }
 
+# #3071 C2(b) write side: a base FAIL the run flagged as a decoy hit (RTB_EXEC_DECOY=1) reaches
+# rtb_cls_base_fail only through layer 3's guard-only reading, so its ledger row is fail-guard-only;
+# DECOY 0 or unset (under the driver's set -u) is a plain fail.
+tr_base_fail_guard_only_kind() {
+  tr_drive "$TMPROOT/c-base-fgo" 'TESTS=(tests/bin/t.sh tests/bin/u.sh tests/bin/old-t.sh)
+RTB_EXEC_RC=1; RTB_EXEC_SEQ=1; mkdir -p "$LOGDIR/1.res"
+RTB_EXEC_DECOY=1; rtb_cls_base_fail 0 tests/bin/t.sh ""
+RTB_EXEC_DECOY=0; rtb_cls_base_fail 1 tests/bin/u.sh ""
+unset RTB_EXEC_DECOY; rtb_cls_base_fail 2 tests/bin/old-t.sh ""
+echo "DONE"; tr_report'
+  tr_ck "the driver finished under set -u (DECOY unset included)" "0:DONE" "$TR_RC:$(tr_line DONE)"
+  tr_lacks "no unbound-variable error" "unbound variable"
+  tr_has "DECOY=1: the row is fail-guard-only" "LEDGER tests/bin/t.sh fail-guard-only"
+  tr_has "DECOY=0: the row is fail" "LEDGER tests/bin/u.sh fail"
+  tr_lacks "DECOY=0: never fail-guard-only" "LEDGER tests/bin/u.sh fail-guard-only"
+  tr_has "DECOY unset: the row is fail" "LEDGER tests/bin/old-t.sh fail"
+  tr_lacks "DECOY unset: never fail-guard-only" "LEDGER tests/bin/old-t.sh fail-guard-only"
+  # The base .res holds no case records, so table 1 reads a file verdict; DECOY changes only the ledger kind.
+  tr_ck "DECOY=1: table 1's reading, same as DECOY=0" "cls=file-verdict-preexisting det=no-case-records|cls=file-verdict-preexisting det=no-case-records" \
+    "$(tr_line R0 | cut -d' ' -f2,3)|$(tr_line R1 | cut -d' ' -f2,3)"
+}
+
 tr_no_inherit_on_branch_timeout() {
   tr_drive "$TMPROOT/c-inh" 'rtb_cls_inherit() { echo "INHERIT-CALLED $1"; return 1; }
 TESTS=(tests/bin/t.sh tests/bin/u.sh); BR_TIMEOUT[0]=1; rtb_cls_ledger_stage; tr_report'

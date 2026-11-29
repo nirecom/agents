@@ -53,12 +53,14 @@ function entry(id) {
   return (s && s.steps && s.steps.run_tests) || {};
 }
 
-// record - rows are [path, class, detail], written as the #2956 S8 5-column TSV
-// (new_count 0, empty head). seed, then get seq via failing, then record.
+// record - rows are [path, class, detail], written as the #3072 6-column TSV (new_count 0, empty head,
+// base_observation=observed: the base ran to completion, so no row turns approvable and every exit /
+// basis below stays as before). seed, then get seq via failing, then record.
+const OBSERVED = "\tobserved";
 function record(label, rows, unrunnable = 0) {
   const id = sid(label);
   seed(id, rows.map((r) => r[0]), unrunnable);
-  return recordTsv(id, rows.map((r) => [...r, "0", "[]"].join("\t")).join("\n") + "\n");
+  return recordTsv(id, rows.map((r) => [...r, "0", "[]", "observed"].join("\t")).join("\n") + "\n");
 }
 
 // recordTsv - record an already seeded session with the TSV text as given (no padding).
@@ -216,7 +218,7 @@ test("aggregate-rerun-via-rename", () => {
 });
 caseEnd();
 
-// #2956 S8: the classification file has 5 columns; the 3-column form is a usage error.
+// #2956 S8 / #3072: the classification file has 6 columns; the 3-column form is a usage error.
 caseBegin("three-column-classification-is-usage-error", "bin/workflow/lib/run-tests-baseline-evidence.js");
 test("three-column-classification-is-usage-error", () => {
   const id = sid("three-col");
@@ -224,7 +226,7 @@ test("three-column-classification-is-usage-error", () => {
   const r = recordTsv(id, "tests/bin/t.sh\tpreexisting\tbase-fail\n");
   assert.equal(r.rc, 2, `stderr=${r.err}`);
   assert.equal(entry(id).status, "pending");
-  expectOutcome(recordTsv(id, "tests/bin/t.sh\tpreexisting\tbase-fail\t0\t[]\n"), 0, PRE);
+  expectOutcome(recordTsv(id, `tests/bin/t.sh\tpreexisting\tbase-fail\t0\t[]${OBSERVED}\n`), 0, PRE);
 });
 caseEnd();
 
@@ -237,8 +239,8 @@ test("new-lines-seen-written-and-kept-across-runs", () => {
   const id = sid("nls");
   const p = "tests/bin/n1.sh";
   seed(id, [p, "tests/bin/n2.sh"]);
-  const r1 = recordTsv(id, `${p}\tnew-case-failure-on-branch\tfails-at-base-exit-1-new-lines\t2\t["line L1","line L2"]\n`
-    + "tests/bin/n2.sh\tpreexisting\tbase-fail\t0\t[]\n");
+  const r1 = recordTsv(id, `${p}\tnew-case-failure-on-branch\tfails-at-base-exit-1-new-lines\t2\t["line L1","line L2"]${OBSERVED}\n`
+    + `tests/bin/n2.sh\tpreexisting\tbase-fail\t0\t[]${OBSERVED}\n`);
   expectOutcome(r1, 1, null);
   const want = (e, label) => {
     const seen = e.baseline_new_lines_seen || {};
@@ -253,7 +255,7 @@ test("new-lines-seen-written-and-kept-across-runs", () => {
     unrunnable_count: 0 }, RUN_TOMBSTONES));
   assert.equal(entry(id).baseline_classification ?? null, null, "control: the next run cleared the classification");
   want(entry(id), "after the next run");
-  expectOutcome(recordTsv(id, `${p}\tpreexisting\tbase-fail\t0\t[]\n`), 0, PRE);
+  expectOutcome(recordTsv(id, `${p}\tpreexisting\tbase-fail\t0\t[]${OBSERVED}\n`), 0, PRE);
   want(entry(id), "after the fixed run completes");
 });
 caseEnd();
@@ -285,5 +287,41 @@ test("accept-subcommand-removed", () => {
   const help = cli(["--help"]);
   assert.doesNotMatch(help.out + help.err, /\baccept\b/, "usage text must not list accept");
   assert.equal(entry(id).status, "pending");
+});
+caseEnd();
+
+// #3071 security fix: a state-shaped detail outside RERUN_STATE_RE (a non-word middle) is never
+// approvable under not-observed; the word form stays a rerun, and near-miss non-state shapes keep (b).
+// [detail, want isApprovable under not-observed]
+const STATE_SHAPE_CASES = [
+  ["state-foo-bar-at-base", false],
+  ["state--at-base", false],
+  ["state- -at-base", false],
+  ["state-a\nb-at-base", false],
+  ["state-x.y-at-base", false],
+  ["state-foo-bar-at-base-via-rename:tests/bin/old.sh", false],
+  ["state-RUNNING-at-base", true],
+  ["state-foo_bar-at-base", true],
+  ["state-9-at-base", true],
+  ["state-x", true],
+  ["x-state-y-at-base", true],
+  ["state-at-base", true],
+  ["state-foo-at-basex", true],
+];
+
+caseBegin("state-shaped-non-word-detail-not-approvable", "bin/workflow/lib/run-tests-baseline-evidence/disposition.js");
+test("state-shaped-non-word-detail-not-approvable", async (t) => {
+  const { isApprovable, isApprovableKind, dispositionOf } = require(DISPOSITION_JS);
+  for (const [detail, want] of STATE_SHAPE_CASES) {
+    await t.test(JSON.stringify(detail), () => {
+      const e = { class: "undetermined", detail, base_observation: "not-observed" };
+      assert.equal(isApprovable(e), want, `${JSON.stringify(detail)}: isApprovable(not-observed)`);
+      assert.equal(isApprovableKind(Object.assign({}, e, { base_observation: "unknown" })), want,
+        `${JSON.stringify(detail)}: isApprovableKind`);
+      const rerun = dispositionOf(e) === "rerun";
+      assert.equal(isApprovable(Object.assign({}, e, { base_observation: "observed" })), rerun,
+        `${JSON.stringify(detail)}: observed approves only a rerun`);
+    });
+  }
 });
 caseEnd();

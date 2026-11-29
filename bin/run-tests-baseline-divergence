@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+"use strict";
+// bin/run-tests-baseline-divergence — collects the decide shadow's divergence logs (#3071 C2 / C7).
+// Usage: run-tests-baseline-divergence [--dir <dir>] [--days N] [--check]
+//   --dir: default $(run_all_cache_dir)/baseline/decide-shadow ($RUN_ALL_CACHE_DIR, else $HOME/.claude/run-all).
+//   --days: the window by RUN epoch (default 30). --check: exit 1 unless, in the window, unrecorded=0 and every
+//   run has its SUMMARY, and the old-vs-decide runs number 20+, hold COMPARED rows in each of groups i-iv and
+//   reach back days-1 days (the condition for removing the old path). Exit 2: usage.
+// Logic: bin/lib/run-tests-baseline-divergence/; this file is dispatch only.
+const { main } = require("./lib/run-tests-baseline-divergence/main");
+
+if (require.main === module) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (e) {
+    process.stderr.write(`run-tests-baseline-divergence: ${e && e.message}\n`);
+    process.exitCode = 2;
+  }
+}
+
+module.exports = { main };

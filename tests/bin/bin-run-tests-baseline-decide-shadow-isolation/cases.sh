@@ -58,12 +58,12 @@ si_case_log_lines() {
   local f run cmp nc sum c n
   f="$(si_logs on | head -n 1)"
   [ -f "$f" ] || { fail "shadow on: no divergence log to read"; return 0; }
-  run="$(awk -F'\t' -v h="$SI_HEAD" -v b="$SI_B2" 'NR == 2 && $1 == "RUN" && NF == 4 && $2 ~ /^[0-9]+$/ && $3 == h && $4 == b { print "ok" }' "$f")"
-  if [ "$run" = ok ]; then pass "line 2 is RUN<TAB><epoch><TAB><HEAD><TAB><B2>"
+  run="$(awk -F'\t' -v h="$SI_HEAD" -v b="$SI_B2" 'NR == 2 && $1 == "RUN" && NF == 6 && $2 ~ /^[0-9]+$/ && $3 == h && $4 == b && $5 == "format=v2" && $6 == "direction=decide-vs-old" { print "ok" }' "$f")"
+  if [ "$run" = ok ]; then pass "line 2 is RUN<TAB><epoch><TAB><HEAD><TAB><B2><TAB>format=v2<TAB>direction=decide-vs-old"
   else fail "line 2: want RUN with HEAD $SI_HEAD and B2 $SI_B2, got [$(sed -n 2p "$f")]"; fi
-  cmp="$(awk -F'\t' '$1 == "COMPARED" { n++; if (NF != 9 || $7 !~ /^(match|recorded:.+|unrecorded)$/ || $8 !~ /^\{/ || ($9 != "null" && $9 !~ /^\{/)) bad++ } END { print n + 0, bad + 0 }' "$f")"
+  cmp="$(awk -F'\t' '$1 == "COMPARED" { n++; if (NF != 10 || $7 !~ /^(match|recorded:.+|unrecorded)$/ || $8 !~ /^\{/ || ($9 != "null" && $9 !~ /^\{/) || $10 == "") bad++ } END { print n + 0, bad + 0 }' "$f")"
   nc="$(awk -F'\t' '$1 == "NO_COMPARISON" { n++; if (NF != 3 || $3 !~ /^(outside-decide|branch-result-reused-from-cache|base-result-reused-from-ledger-or-inheritance|capture-unreadable)$/) bad++ } END { print n + 0, bad + 0 }' "$f")"
-  if [ "${cmp#* }" = 0 ] && [ "${nc#* }" = 0 ]; then pass "COMPARED has 9 fields, NO_COMPARISON 3 with a known reason (${cmp% *} + ${nc% *})"
+  if [ "${cmp#* }" = 0 ] && [ "${nc#* }" = 0 ]; then pass "COMPARED has 10 fields, NO_COMPARISON 3 with a known reason (${cmp% *} + ${nc% *})"
   else fail "malformed COMPARED ($cmp) / NO_COMPARISON ($nc) lines in: $(cat "$f")"; fi
   n="$(awk -F'\t' '($1 == "COMPARED" || $1 == "NO_COMPARISON") && ($2 == "tests/bin/test-preexisting.sh" || $2 == "tests/bin/test-broken.sh") { print $2 }' "$f" | sort -u | grep -c .)"
   if [ "$n" -eq "$SI_NTESTS" ]; then pass "every failing test has its own COMPARED or NO_COMPARISON line"

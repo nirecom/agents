@@ -18,6 +18,8 @@ command -v git  >/dev/null 2>&1 || { echo "SKIP: git not available";  exit 77; }
 # The budget and timeout values are the code defaults; si_run passes the shadow kill switch and seam per variant.
 unset RTB_BUDGET_TOTAL RUN_ALL_TIMEOUT_SECONDS RUN_ALL_PARALLEL
 unset RUN_TESTS_BASELINE_DECIDE_SHADOW RUN_TESTS_BASELINE_DECIDE_SHADOW_FAULT_FOR_TEST
+# #3071: the live layers take a 20 s reserve; off keeps the old budget boundaries (switch test owns on).
+export RUN_TESTS_BASELINE_DECIDE_LIVE=off
 mkdir -p "$TMPROOT/transcripts"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPROOT/transcripts"
 SI_RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
@@ -59,7 +61,7 @@ SI_STDOUT[expect]="$(printf '%s\n' \
   'BASELINE: preexisting tests/bin/test-preexisting.sh fails-at-base-exit-1' \
   'BASELINE: broken tests/bin/test-broken.sh passes-at-base' \
   'BASELINE_SUMMARY: preexisting=1 inherited=0 broken=1 undetermined=0 file_verdict=0 new_on_branch=0')"
-SI_STATE[expect]="{\"base\":\"$SI_B2\",\"head\":\"$SI_HEAD\",\"entries\":[{\"path\":\"tests/bin/test-preexisting.sh\",\"class\":\"preexisting\",\"detail\":\"fails-at-base-exit-1\",\"new_lines\":{\"count\":0,\"head\":[]}},{\"path\":\"tests/bin/test-broken.sh\",\"class\":\"broken\",\"detail\":\"passes-at-base\",\"new_lines\":{\"count\":0,\"head\":[]}}]}"
+SI_STATE[expect]="{\"base\":\"$SI_B2\",\"head\":\"$SI_HEAD\",\"entries\":[{\"path\":\"tests/bin/test-preexisting.sh\",\"class\":\"preexisting\",\"detail\":\"fails-at-base-exit-1\",\"new_lines\":{\"count\":0,\"head\":[]},\"base_observation\":\"observed\"},{\"path\":\"tests/bin/test-broken.sh\",\"class\":\"broken\",\"detail\":\"passes-at-base\",\"new_lines\":{\"count\":0,\"head\":[]},\"base_observation\":\"observed\"}]}"
 SI_STDERR[expect]=""
 
 # si_run <label> [VAR=val...] — runs the CLI once with a new cache and session (so variants do not share

@@ -11,7 +11,7 @@ const path = require("path");
 const disposition = require(path.join(__dirname, "run-tests-baseline-evidence", "disposition"));
 const { approvalHint } = require(path.join(__dirname, "run-tests-baseline-evidence", "approval"));
 const {
-  NO_LIST, HITS_WHY, hitCount, failingPrecondition, dispatchPrecondition, unrunnablePrecondition, coverStatus,
+  NO_LIST, HITS_WHY, BASE_OBSERVATIONS, hitCount, failingPrecondition, dispatchPrecondition, unrunnablePrecondition, coverStatus,
 } = require(path.join(__dirname, "run-tests-baseline-evidence", "preconditions"));
 
 const STATE_IO = path.join(__dirname, "..", "..", "..", "hooks", "workflow-state", "state-io");
@@ -87,17 +87,18 @@ function parseHead(text) {
   return head;
 }
 
-// `<rel-path>\t<class>\t<detail>\t<new-count>\t<new-head-json>` per line (#2956 S8);
-// blank lines ignored, bad lines (the pre-#2956 3-column form included) are errors.
+// `<rel-path>\t<class>\t<detail>\t<new-count>\t<new-head-json>\t<base_observation>` per line
+// (#2956 S8, #3072); blank lines ignored, bad lines (the pre-#3072 5-column form included) are errors.
 function parseClassification(text) {
   const entries = [];
   for (const raw of String(text).replace(/\r\n/g, "\n").split("\n")) {
     if (raw.trim() === "") continue;
     const cols = raw.split("\t");
-    const [p, cls, detail, count, head] = cols;
-    if (cols.length !== 5 || !p || !VALID_CLASSES.includes(cls)) throw new Error("malformed classification line");
+    const [p, cls, detail, count, head, obs] = cols;
+    if (cols.length !== 6 || !p || !VALID_CLASSES.includes(cls)) throw new Error("malformed classification line");
     if (!/^(0|[1-9][0-9]*)$/.test(count)) throw new Error("malformed classification line (new-lines count)");
-    entries.push({ path: p, class: cls, detail, new_lines: { count: Number(count), head: parseHead(head) } });
+    if (!BASE_OBSERVATIONS.includes(obs)) throw new Error("malformed classification line (base_observation)");
+    entries.push({ path: p, class: cls, detail, new_lines: { count: Number(count), head: parseHead(head) }, base_observation: obs });
   }
   return entries;
 }

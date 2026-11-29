@@ -9,6 +9,8 @@
 export WORKFLOW_STATE_DIR="$(np "$WF_DIR")" WORKFLOW_PLANS_DIR="$(np "$PLANS_DIR")"
 declare -F harness_assert_isolated >/dev/null || . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 harness_assert_isolated
+# #3071: the live layers take a 20 s reserve; off keeps the old budget boundaries (switch test owns on).
+export RUN_TESTS_BASELINE_DECIDE_LIVE=off
 
 so_ck() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 — want=[$2] got=[$3]"; fi; }
 so_has() { case "$RTB_CLI_OUT" in *"$2"*) pass "$1" ;; *) fail "$1 — missing [$2] in: $RTB_CLI_OUT" ;; esac; }

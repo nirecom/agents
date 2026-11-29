@@ -165,3 +165,22 @@ test("other-bases-are-not-judged", () => {
   }
 });
 caseEnd();
+
+// #3101 C9 1: the checker owns no copy of HEAD_RE or the sentinel form; it takes approval.js's exports.
+caseBegin("checker-uses-approval-exports", "hooks/workflow-gate/run-tests-approval-checker.js");
+test("checker-uses-approval-exports", () => {
+  const src = fs.readFileSync(path.join(F.ROOT, "hooks", "workflow-gate", "run-tests-approval-checker.js"), "utf8");
+  const { HEAD_RE, APPROVAL_SENTINEL_FORM } = mod("bin/workflow/lib/run-tests-baseline-evidence/approval.js");
+  assert.doesNotMatch(src, /\bHEAD_RE\s*=\s*\//, "no local HEAD_RE regex literal");
+  assert.ok(!src.includes(`${F.SENTINEL_NAME}: {reason}`), "no local sentinel form literal");
+  assert.match(src, /run-tests-baseline-evidence[\\/"', ]+approval/, "requires approval.js");
+  const repo = F.repo("exports");
+  const id = F.sid("exports");
+  assert.ok(HEAD_RE.test("0".repeat(64)), "control: approval.js's HEAD_RE accepts a 64-hex head");
+  F.seedApproved(id, { head: "0".repeat(64) });
+  const v = checker().checkUnobservedApproval(F.runTests(id), { repoDir: repo, docsOnly: false });
+  assert.equal(v.action, "block", "a 64-hex head that is not HEAD is refused as a moved HEAD");
+  assert.match(v.reason, /HEAD moved/, "the 64-hex head passed the shared HEAD_RE");
+  assert.ok(v.reason.includes(APPROVAL_SENTINEL_FORM), `the reason names approval.js's sentinel form: ${v.reason}`);
+});
+caseEnd();

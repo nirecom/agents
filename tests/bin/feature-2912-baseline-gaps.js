@@ -65,13 +65,14 @@ function seed(id, paths, exits) {
   appendEvents(id, ev);
 }
 
-// record - rows are [path, class, detail]; written in the five-column form with no new lines.
+// record - rows are [path, class, detail]; written in the six-column form (#3072 base_observation=observed:
+// none of these rows is undetermined, so the value never decides approval) with no new lines.
 function record(label, rows, extra = []) {
   const id = sid(label);
   seed(id, rows.map((r) => r[0]));
   const m = /^SEQ=(\S+)/m.exec(cli(["failing", "--session", id]).out);
   const file = path.join(TMP, `${id}.tsv`);
-  fs.writeFileSync(file, rows.map((r) => [r[0], r[1], r[2], "0", "[]"].join("\t")).join("\n") + "\n");
+  fs.writeFileSync(file, rows.map((r) => [r[0], r[1], r[2], "0", "[]", "observed"].join("\t")).join("\n") + "\n");
   const r = cli(["record", "--session", id, "--seq", m ? m[1] : "1", "--classification", file, ...extra]);
   return Object.assign(r, { id });
 }
@@ -224,7 +225,7 @@ caseEnd();
 caseBegin("record-keeps-the-detail-column", "bin/workflow/run-tests-baseline-evidence");
 test("record-keeps-the-detail-column", () => {
   const r = record("detail", [FLAKY]);
-  assert.equal(r.rc, 0, `a five-column flaky row auto-accepts: ${r.err}`);
+  assert.equal(r.rc, 0, `a six-column flaky row auto-accepts: ${r.err}`);
   const e = entry(r.id);
   assert.equal(e.completion_basis, "baseline-auto-accepted");
   const got = (e.baseline_classification && e.baseline_classification.entries) || [];

@@ -36,6 +36,8 @@ export RUN_ALL_CACHE_DIR="$TMPROOT/cache-default"
 mkdir -p "$RUN_ALL_CACHE_DIR"
 export DEFAULT_BRANCHES=main
 unset RTB_BUDGET_TOTAL
+# #3071: the live layers take a 20 s reserve; off keeps the old budget boundaries (switch test owns on).
+export RUN_TESTS_BASELINE_DECIDE_LIVE=off
 AGENTS_WIN="$(np "$SCRIPT_CHECKOUT_ROOT")"
 
 SEED_JS="$TMPROOT/seed.js"

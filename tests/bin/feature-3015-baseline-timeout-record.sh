@@ -6,7 +6,8 @@
 # `timeout-after-<N>s`, ledger `und:timeout-at-base-after-<N>s`) and reused when N >= requested, so
 # repeated baseline runs converge. Lib-level cases with a stubbed test run (every run times out).
 # TL3 gap: a real test that sleeps past 300s is not run; the stub stands in for the launcher's timeout.
-# Case bodies: feature-3015-baseline-timeout-record/{unit,branch,base}.sh; setup: _lib.sh, driver.sh.
+# Case bodies: feature-3015-baseline-timeout-record/{unit,branch}.sh; setup: _lib.sh, driver.sh.
+# The base-side and ledger cases (base.sh) run as their own job: feature-3015-baseline-timeout-record-base.sh.
 
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -19,8 +20,6 @@ TR_DIR="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-3015-baseline-timeout-record"
 . "$TR_DIR/unit.sh"
 # shellcheck source=./feature-3015-baseline-timeout-record/branch.sh
 . "$TR_DIR/branch.sh"
-# shellcheck source=./feature-3015-baseline-timeout-record/base.sh
-. "$TR_DIR/base.sh"
 
 TR_REPO="$TMPROOT/repo"
 tr_repo "$TR_REPO"
@@ -97,46 +96,6 @@ case_end
 
 case_begin "branch-explicit-at-or-above-derived-is-recorded" "bin/lib/run-tests-baseline-branch.sh"
 tr_branch_explicit_high
-case_end
-
-case_begin "base-timeout-recorded-only-when-full-length" "bin/lib/run-tests-baseline-classify.sh"
-tr_base_timeout
-case_end
-
-case_begin "base-timeout-recorded-at-lang-cap" "bin/lib/run-tests-baseline-classify.sh"
-tr_base_lang_cap
-case_end
-
-case_begin "base-timeout-round-trip-hits-same-base-misses-other" "bin/lib/run-tests-baseline-classify.sh"
-tr_base_timeout_round_trip
-case_end
-
-case_begin "ledger-stage-reuses-base-timeout-at-or-above-requested" "bin/lib/run-tests-baseline-classify.sh"
-tr_ledger_hit
-case_end
-
-case_begin "ledger-malformed-timeout-rows-are-misses" "bin/lib/run-tests-baseline-classify.sh"
-tr_ledger_malformed
-case_end
-
-case_begin "ledger-stage-newest-row-wins-over-a-timeout" "bin/lib/run-tests-baseline-classify.sh"
-tr_ledger_newest
-case_end
-
-case_begin "ledger-stage-never-inherits-a-timeout-row" "bin/lib/run-tests-baseline-classify.sh"
-tr_ledger_no_inherit
-case_end
-
-case_begin "ledger-stage-looks-up-the-rename-source" "bin/lib/run-tests-baseline-classify.sh"
-tr_ledger_rename
-case_end
-
-case_begin "branch-timeout-means-no-branch-records" "bin/lib/run-tests-baseline-classify.sh"
-tr_no_branch_records
-case_end
-
-case_begin "branch-timeout-skips-inheritance" "bin/lib/run-tests-baseline-classify.sh"
-tr_no_inherit_on_branch_timeout
 case_end
 
 echo ""

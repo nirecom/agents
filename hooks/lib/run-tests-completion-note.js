@@ -43,6 +43,8 @@ const LEGACY_LINE = "- Unverified tests: failing tests accepted by the user befo
 
 // #3067: the rows the user approved without a base observation; the commit gate bound the
 // approval to HEAD, so the disclosure reports it as used and does not re-check HEAD.
+// #3072: those rows are re-run requests or base_observation=not-observed rows (disposition.isApprovable);
+// the accept record keeps path / class / detail only, so the details name them here.
 function unobservedLines(entry) {
   const acc = entry.baseline_unobserved_accept && typeof entry.baseline_unobserved_accept === "object"
     ? entry.baseline_unobserved_accept : {};

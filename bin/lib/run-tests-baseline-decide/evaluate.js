@@ -17,18 +17,38 @@ function checkResult(r, name) {
   }
 }
 
+const KEY_CHECKS = {
+  branchResult: (v) => checkResult(v, "branchResult"),
+  baseResult: (v) => { if (v !== null) checkResult(v, "baseResult"); },
+  testFileChange: (v) => { if (!TFC_VALUES.includes(v)) throw new Error(`decide: testFileChange: ${JSON.stringify(v)}`); },
+  caseComparison: (c) => {
+    if (!c || typeof c !== "object") throw new Error("decide: caseComparison must be an object");
+    for (const f of CMP_FIELDS) if (!CMP_VALUES.includes(c[f])) throw new Error(`decide: caseComparison.${f}: ${JSON.stringify(c[f])}`);
+  },
+};
+
 function checkInput(input) {
   if (!input || typeof input !== "object") throw new Error("decide: input must be an object");
   const keys = Object.keys(input).sort();
   if (keys.join(",") !== [...DECIDE_INPUT_KEYS].sort().join(",")) {
     throw new Error(`decide: input keys must be exactly ${DECIDE_INPUT_KEYS.join(", ")}: got ${keys.join(", ")}`);
   }
-  checkResult(input.branchResult, "branchResult");
-  if (input.baseResult !== null) checkResult(input.baseResult, "baseResult");
-  if (!TFC_VALUES.includes(input.testFileChange)) throw new Error(`decide: testFileChange: ${JSON.stringify(input.testFileChange)}`);
-  const c = input.caseComparison;
-  if (!c || typeof c !== "object") throw new Error("decide: caseComparison must be an object");
-  for (const f of CMP_FIELDS) if (!CMP_VALUES.includes(c[f])) throw new Error(`decide: caseComparison.${f}: ${JSON.stringify(c[f])}`);
+  for (const k of DECIDE_INPUT_KEYS) KEY_CHECKS[k](input[k]);
+}
+
+// The top-level input keys the rows read (feature "a.b" reads key "a").
+function readKeysOf(rows) {
+  const keys = new Set();
+  for (const r of rows) for (const conj of r.when.anyOf) for (const f of Object.keys(conj)) keys.add(f.split(".")[0]);
+  return keys;
+}
+
+// Group-scoped input check: every key the rows read must be present; only present keys are validated.
+function checkScopedInput(input, rows) {
+  if (!input || typeof input !== "object") throw new Error("decide: input must be an object");
+  for (const k of Object.keys(input)) if (!DECIDE_INPUT_KEYS.includes(k)) throw new Error(`decide: unknown input key ${k}`);
+  for (const k of readKeysOf(rows)) if (!(k in input)) throw new Error(`decide: input key ${k} is read by the named groups but missing`);
+  for (const k of Object.keys(input)) KEY_CHECKS[k](input[k]);
 }
 
 // Features: 4 per comparison side result, baseResult presence, test file change status, 3 case comparison fields.
@@ -69,4 +89,18 @@ function evaluate(rows, input) {
   return { rowId: row.id, output: render(row.output, f), fieldRead: row.fieldRead || null };
 }
 
-module.exports = { evaluate, matchDecideRows, DECIDE_INPUT_KEYS, TFC_VALUES, CMP_FIELDS, CMP_VALUES };
+// evaluateGroups: the rows of the named groups only; null on no match, throw on two or more.
+function evaluateGroups(rows, input, groups) {
+  const scoped = rows.filter((r) => groups.includes(r.group));
+  checkScopedInput(input, scoped);
+  const f = features(input);
+  const hits = matchFeatures(scoped, f);
+  if (hits.length === 0) return null;
+  if (hits.length > 1) {
+    throw new Error(`decide: at most one row of groups ${groups.join(",")} may match, got ${hits.map((r) => r.id).join(", ")}: ${JSON.stringify(input)}`);
+  }
+  const row = hits[0];
+  return { rowId: row.id, output: render(row.output, f), fieldRead: row.fieldRead || null };
+}
+
+module.exports = { evaluate, evaluateGroups, matchDecideRows, DECIDE_INPUT_KEYS, TFC_VALUES, CMP_FIELDS, CMP_VALUES };

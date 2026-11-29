@@ -218,3 +218,35 @@ rtb_decide_shadow_compare_before_handoff'
     fail "skip log: want one NO_COMPARISON<TAB>tests/bin/a\\tb.sh<TAB>budget-short, got [$line]"
   fi
 }
+
+# #3071 C7: the reversed shadow. A stub node (argv recorded, no output) makes the shell write the skip log itself.
+# Default: node gets --direction old-vs-decide and the RUN line carries direction=old-vs-decide; off: decide-vs-old,
+# and node is not asked for old-vs-decide. Both RUN lines carry format=v2 (plan step 2: appended columns only).
+ws_case_direction() {
+  local sw="$1" want="$2" work="$WS_DIR/dir-$1" log run argv
+  local -a envs=(-u RUN_TESTS_BASELINE_DECIDE_LIVE)
+  [[ "$sw" == off ]] && envs=(RUN_TESTS_BASELINE_DECIDE_LIVE=off)
+  mkdir -p "$work/stub"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/argv"\nexit 0\n' "$work" >"$work/stub/node"
+  chmod +x "$work/stub/node"
+  ws_drive "$work" '
+. "$DRV_SHADOW_LIB" || exit 0
+PATH="$WORK/stub:$PATH"
+TESTS=(tests/bin/x.sh); ROOT="$WT_BRANCH"; LOGDIR="$WORK/logs-700-7"
+export RUN_ALL_CACHE_DIR="$WORK/cache"; unset RTB_BUDGET_TOTAL; SECONDS=0
+rtb_decide_shadow_compare_before_handoff' "${envs[@]}"
+  argv="$(cat "$work/argv" 2>/dev/null)"
+  case "$sw:$argv" in
+    default:*"--direction old-vs-decide"*) pass "direction ($sw): node is called with --direction old-vs-decide" ;;
+    off:*old-vs-decide*) fail "direction (off): node must not get old-vs-decide; argv [$argv]" ;;
+    off:?*) pass "direction (off): node is called without old-vs-decide" ;;
+    *) fail "direction ($sw): want node called (default with --direction old-vs-decide); argv [$argv] out: $WS_OUT" ;;
+  esac
+  log="$(find "$work/cache/baseline/decide-shadow" -maxdepth 1 -name 'divergence-*.tsv' 2>/dev/null | head -n 1)"
+  run="$(grep '^RUN' "$log" 2>/dev/null)"
+  if printf '%s\n' "$run" | tr '\t' '\n' | grep -qx "direction=$want" && printf '%s\n' "$run" | tr '\t' '\n' | grep -qx 'format=v2'; then
+    pass "direction ($sw): the RUN line carries format=v2 and direction=$want"
+  else
+    fail "direction ($sw): want format=v2 and direction=$want on the RUN line, got [$run] (log [$log])"
+  fi
+}

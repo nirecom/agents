@@ -15,6 +15,8 @@ trap 'chmod -R u+rwx "$TMPROOT" >/dev/null 2>&1 || true; rm -rf "$TMPROOT"' EXIT
 harness_isolate "$TMPROOT/iso"
 export WORKFLOW_STATE_DIR="$(np "$TMPROOT/iso/workflow-state")" WORKFLOW_PLANS_DIR="$(np "$TMPROOT/iso/plans")"
 unset CLAUDE_CODE_SESSION_ID RTB_BUDGET_TOTAL RUN_ALL_TIMEOUT_SECONDS
+# #3071: the live layers take a 20 s reserve; off keeps the old budget boundaries (switch test owns on).
+export RUN_TESTS_BASELINE_DECIDE_LIVE=off
 mkdir -p "$TMPROOT/home" "$TMPROOT/transcripts"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPROOT/transcripts"
 HOME="$(np "$TMPROOT/home")"

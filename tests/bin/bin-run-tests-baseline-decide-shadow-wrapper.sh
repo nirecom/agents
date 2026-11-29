@@ -61,6 +61,11 @@ case_begin "skip-log-path-escaped" "bin/lib/run-tests-baseline-decide-shadow.sh"
 ws_case_skip_log_escaped
 case_end
 
+case_begin "shadow-direction-per-switch" "bin/lib/run-tests-baseline-decide-shadow.sh"
+ws_case_direction default old-vs-decide
+ws_case_direction off decide-vs-old
+case_end
+
 echo ""
 echo "Total: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -2,14 +2,19 @@
 // Commit-gate check of a run_tests completed by the user's approval of an unobserved base (#3067).
 // The approval is bound to the HEAD it was given at: the commit made on that HEAD passes, and any
 // later non-docs-only commit (HEAD moved) is refused until a new run and approval. Read-only.
+// repoDir is the commit gate's (repo-resolution.js: git -C, cd, then the payload cwd). The approval
+// took its HEAD from the sentinel Bash call's tool_input.cwd (MSYS drive paths normalized), else from
+// repoCwd when that cwd is missing or empty (workflow-mark/run-tests-baseline-unobserved-handler.js).
+// HEAD_RE and the sentinel form are approval.js's (#3101): both sides judge the same HEAD shape.
 
+const path = require("path");
 const { spawnSync } = require("child_process");
 const { BASELINE_UNOBSERVED_BASIS } = require("../lib/run-tests-completion-note");
+const { HEAD_RE, APPROVAL_SENTINEL_FORM } = require(path.join(
+  __dirname, "..", "..", "bin", "workflow", "lib", "run-tests-baseline-evidence", "approval"));
 
-const HEAD_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const SENTINEL = "echo \"<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: {reason}>>\"";
 const REAPPROVE = "Re-approve in the session's worktree: re-run /run-tests, then bin/run-tests-baseline, " +
-  `and ask the user to approve again with ${SENTINEL}.`;
+  `and ask the user to approve again with ${APPROVAL_SENTINEL_FORM}.`;
 
 function headOf(repoDir) {
   if (!repoDir) return null;

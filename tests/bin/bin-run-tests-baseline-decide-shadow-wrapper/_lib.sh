@@ -12,6 +12,8 @@
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2431-run-tests-baseline/helpers.sh"
 
 unset RUN_TESTS_BASELINE_DECIDE_SHADOW RUN_TESTS_BASELINE_DECIDE_SHADOW_FAULT_FOR_TEST
+# #3071: the live layers take a 20 s reserve; off keeps the old budget boundaries (switch test owns on).
+export RUN_TESTS_BASELINE_DECIDE_LIVE=off
 WS_DRIVER="$SCRIPT_CHECKOUT_ROOT/tests/bin/bin-run-tests-baseline-decide-shadow-wrapper/driver.sh"
 WS_DIR="$TMPROOT/ws"
 WS_WT="$WS_DIR/wt-branch"

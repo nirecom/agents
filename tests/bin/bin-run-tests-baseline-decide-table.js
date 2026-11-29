@@ -37,3 +37,4 @@ require("./bin-run-tests-baseline-decide-table/rows-branch-kinds");
 require("./bin-run-tests-baseline-decide-table/exhaustiveness");
 require("./bin-run-tests-baseline-decide-table/details-and-discrepancies");
 require("./bin-run-tests-baseline-decide-table/corpus-past-state");
+require("./bin-run-tests-baseline-decide-table/rows-group-scoped");

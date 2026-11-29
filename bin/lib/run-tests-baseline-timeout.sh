@@ -24,6 +24,10 @@ RTB_BUDGET_CEIL=600
 RTB_BUDGET_SAFETY=45
 RTB_BUDGET_KILL_GRACE=2
 RTB_BUDGET_MIN_SLICE=30
+# #3071: the live decide batches (branch, base) each run under this cap; the reserve keeps room for both.
+# shellcheck disable=SC2034  # read by run-tests-baseline-live.sh
+RTB_LIVE_BATCH_CAP=10
+RTB_LIVE_RESERVE=20
 
 declare -ga RTB_TIMEOUT_LEDGER=() RTB_TIMEOUT_LEDGER_TERM=()
 RTB_TIMEOUT_DERIVED_OUT=""
@@ -133,6 +137,9 @@ rtb_timeout_budget_into() {
     rtb_timeout_num_into "${2:-}" 0 "$RTB_BUDGET_CEIL"
     elapsed="$RTB_TIMEOUT_NUM_OUT"
     remaining=$((total - RTB_BUDGET_SAFETY - elapsed - RTB_BUDGET_KILL_GRACE))
+    if declare -F rtb_live_active >/dev/null 2>&1 && rtb_live_active; then
+        remaining=$((remaining - RTB_LIVE_RESERVE))
+    fi
     if [ "$remaining" -lt "$RTB_BUDGET_MIN_SLICE" ]; then
         RTB_TIMEOUT_APPLIED_OUT=0
         return 0
