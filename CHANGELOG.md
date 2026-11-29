@@ -360,3 +360,7 @@ Changes: PM audit route: asking issue owners is far less likely to time out when
 ### FEATURE: PR #3185 (2026-11-29)
 Background: feat(#3172): Jev question-on-stop for plain-text-question stops
 Changes: When a workflow turn ends on a question written as plain text instead of a dialog, Jev now catches it. The assistant then either proceeds when the answer is obvious and low-risk, or asks again in a dialog with a recommended option. Set `JEV_AUTO_CONTINUE=off` to turn off these resume checks.;`jev-report --point <p>` now shows a step x key breakdown with the intervened records, filtered by `--direction`, `--key` and `--days` (default 14).
+
+### FEATURE: PR #3181 (2026-11-29)
+Background: fix(#3169): skip issue-title copies and identifier tokens in drift scan
+Changes: Glossary drift check: fewer false findings from copied issue titles and from identifier-like words in prose, and an accepted finding stays accepted when an artifact edit coincides with an unrelated glossary update.
