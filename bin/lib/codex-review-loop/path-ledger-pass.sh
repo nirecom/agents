@@ -15,6 +15,13 @@ path_ledger_pass() {
     || die "cannot stage the round's concerns beside: $TMP_OUT"
 
   if [[ "$INPUT_KIND" == "path" ]]; then
+    # A record-derived round >= 2 with no ledger (legacy rows, #3143 S10) leaves the reviewer's
+    # C<N> references nothing to name: escalate rather than judge (an explicit round was refused).
+    if [[ "$ROUND" != "1" && ! -f "$LEDGER" ]]; then
+      # shellcheck disable=SC2034  # printed by vs_emit
+      VS_DIAG="run-codex-review-loop: round ${ROUND} has no concern ledger to carry; escalating"
+      vs_emit 2
+    fi
     if [[ "$ROUND" == "1" ]]; then
       parse_round1_numbered
     else

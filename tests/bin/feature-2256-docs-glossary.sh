@@ -91,10 +91,10 @@ case_begin "review-round-entry-in-internal" "docs/glossary/internal.md"
 RR="$(entry "$GL_INTERNAL" 'review round')"
 if [ -n "$RR" ]; then pass "9: 'review round' has an entry in glossary/internal.md"
 else fail "9: 'review round' has an entry in glossary/internal.md" "no '### review round' entry"; fi
-if printf '%s\n' "$RR" | grep -q 'CAP' && printf '%s\n' "$RR" | grep -q 'MAX_EXTENSIONS'; then
-    pass "10: the review round entry expands CAP and MAX_EXTENSIONS"
+if printf '%s\n' "$RR" | grep -q 'CAP' && ! printf '%s\n' "$RR" | grep -q 'MAX_EXTENSIONS'; then
+    pass "10: the review round entry expands CAP and names no MAX_EXTENSIONS (#3143)"
 else
-    fail "10: the review round entry expands CAP and MAX_EXTENSIONS" "CAP / MAX_EXTENSIONS absent from the entry"
+    fail "10: the review round entry expands CAP and names no MAX_EXTENSIONS (#3143)" "CAP absent, or MAX_EXTENSIONS still named"
 fi
 case_end
 

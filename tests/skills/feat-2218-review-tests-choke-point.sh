@@ -83,10 +83,12 @@ build_cfg() {
 # REVIEW_TESTS_FULL_SCAN=1 keeps the soft-scope block from needing a git repo:
 # the exit paths under test are reached before any diff would matter.
 run_loop() {
-    local tmp="$1" sid="$2" rc_forced="$3" target="$4"
+    local tmp="$1" sid="$2" rc_forced="$3" target="$4" cc_sid="${5:-}"
+    local sid_env=(-u CLAUDE_CODE_SESSION_ID)
+    [ -n "$cc_sid" ] && sid_env=(CLAUDE_CODE_SESSION_ID="$cc_sid")
     mkdir -p "$tmp/transcripts"
-    env -u CLAUDE_CODE_SESSION_ID \
-        AGENTS_MAIN_ROOT="$CFG" SESSION_ID="$sid" PLANS_DIR="$tmp/wf" EXTENSIONS_USED="0" \
+    env "${sid_env[@]}" \
+        AGENTS_MAIN_ROOT="$CFG" SESSION_ID="$sid" PLANS_DIR="$tmp/wf" \
         REVIEW_TESTS_FULL_SCAN=1 FORCE_RC="$rc_forced" FORCE_TARGET="$target" \
         WORKFLOW_STATE_DIR="$tmp/wf" WORKFLOW_PLANS_DIR="$tmp/wf" \
         CLAUDE_TRANSCRIPT_BASE_DIR="$tmp/transcripts" \
@@ -102,7 +104,7 @@ run_loop_at() {
     mkdir -p "$tmp/transcripts"
     ( cd "$dir" 2>/dev/null || exit 90
       env -u CLAUDE_CODE_SESSION_ID \
-          AGENTS_MAIN_ROOT="$CFG" SESSION_ID="$sid" PLANS_DIR="$tmp/wf" EXTENSIONS_USED="0" \
+          AGENTS_MAIN_ROOT="$CFG" SESSION_ID="$sid" PLANS_DIR="$tmp/wf" \
           REVIEW_TESTS_FULL_SCAN=1 FORCE_RC="$rc_forced" FORCE_TARGET="$target" \
           WORKFLOW_STATE_DIR="$tmp/wf" WORKFLOW_PLANS_DIR="$tmp/wf" \
           CLAUDE_TRANSCRIPT_BASE_DIR="$tmp/transcripts" \
@@ -171,9 +173,10 @@ run_R1() {
         if [ "$code" = "8" ]; then
             # Armed guard + no git repo under the target: the fingerprint
             # calculation returns ok:false, which is a HALT (exit 4), not exit 8.
+            # The session must resolve: an unresolvable session ends at exit 8 by design.
             mkdir -p "$tmp/wf/$sid.control"
             printf '2\nprev-fingerprint\n' > "$tmp/wf/$sid.control/test-review-terminal.txt"
-            run_loop "$tmp" "$sid" 0 "$tmp/target"; rc=$?
+            run_loop "$tmp" "$sid" 0 "$tmp/target" "$sid"; rc=$?
             want_rc=4
         else
             run_loop "$tmp" "$sid" "$code" "$tmp/target"; rc=$?

@@ -326,25 +326,18 @@ codex_core_round_count() {
     "$log_path" 2>/dev/null || echo 0
 }
 
-# codex_core_hard_cap_check <round> <cap> <extensions_used> <max_extensions> [label]
+# codex_core_hard_cap_check <round> <cap> <retired> <retired> [label]
 # Sole authority for round-cap judgement. Does not read plan.jsonl (line count is an audit record, not the round number — #2068).
-# limit = 1 + cap + extensions_used. Returns 2 when round >= limit.
+# Returns 2 when round >= cap (#3143: no extension round). Slots 3-4 are retired and ignored.
 # Returns 3 when <round> is not an integer (signature changed in #2068; pass the round number, not a log path).
 codex_core_hard_cap_check() {
-  local round="$1" cap="$2" extensions_used="$3" max_extensions="$4" label="${5:-}"
+  local round="$1" cap="$2" label="${5:-}"
   if ! [[ "$round" =~ ^[0-9]+$ ]]; then
     echo "codex_core_hard_cap_check: <round> must be an integer (signature changed in #2068; pass the round number, not a log path): $round" >&2
     return 3
   fi
-  local limit ceiling_note
-  limit=$(( 1 + cap + extensions_used ))
-  if (( round >= limit )); then
-    if (( extensions_used >= max_extensions )); then
-      ceiling_note="absolute ceiling reached"
-    else
-      ceiling_note="extension available"
-    fi
-    echo "## ${CODEX_LABEL:-$label}: FAILED — round cap reached (${round}/${limit} rounds, cap=${cap} extensions_used=${extensions_used} max_extensions=${max_extensions}; ${ceiling_note})"
+  if (( round >= cap )); then
+    echo "## ${CODEX_LABEL:-$label}: FAILED — round cap reached (${round}/${cap} rounds)"
     return 2
   fi
   return 0

@@ -21,7 +21,7 @@ S.markStep(sid, "write_tests", "complete");
 S.markStep(sid, "run_tests", "complete", { unrunnable_runtimes: "Pester>=5.0,uv", unrunnable_accept_reason: "no Pester here" });
 let e = S.readState(sid).steps.run_tests;
 out.push("set=" + e.unrunnable_runtimes + "|" + e.unrunnable_accept_reason);
-S.markStep(sid, "run_tests", "pending", { unrunnable_runtimes: null, unrunnable_accept_reason: null });
+S.markStep(sid, "run_tests", "pending", { unrunnable_runtimes: null, unrunnable_accept_reason: null }, { reentry: { cause: "reset", prefix: "fixture" } });
 e = S.readState(sid).steps.run_tests;
 const gone = (v) => (v === undefined || v === null ? "absent" : String(v));
 out.push("tombstoned=" + gone(e.unrunnable_runtimes) + "|" + gone(e.unrunnable_accept_reason));

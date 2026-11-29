@@ -67,7 +67,7 @@ run_loop_sec() {
     local plans="$1" fake="$2" repo="$3" rc="$4" ec
     ( cd "$repo" && AGENTS_MAIN_ROOT="$fake" SESSION_ID="sid1361" PLANS_DIR="$plans" \
         WORKFLOW_STATE_DIR="$plans" WORKFLOW_PLANS_DIR="$plans" \
-        EXTENSIONS_USED=0 STUB_RC="$rc" "$RWT" 40 bash "$fake/$SCRIPT_SEC_REL" >/dev/null 2>&1 )
+        STUB_RC="$rc" "$RWT" 40 bash "$fake/$SCRIPT_SEC_REL" >/dev/null 2>&1 )
     ec=$?
     printf '%s' "$ec"
 }
@@ -213,7 +213,7 @@ run_loop_sec_prestaged() {
     local plans="$1" fake="$2" repo="$3" rc="$4" ec
     ( cd "$repo" && AGENTS_MAIN_ROOT="$fake" SESSION_ID="sid1361" PLANS_DIR="$plans" \
         WORKFLOW_STATE_DIR="$plans" WORKFLOW_PLANS_DIR="$plans" \
-        EXTENSIONS_USED=0 STUB_RC="$rc" "$RWT" 40 bash "$fake/$SCRIPT_SEC_REL" --prestaged-report >/dev/null 2>&1 )
+        STUB_RC="$rc" "$RWT" 40 bash "$fake/$SCRIPT_SEC_REL" --prestaged-report >/dev/null 2>&1 )
     ec=$?
     printf '%s' "$ec"
 }

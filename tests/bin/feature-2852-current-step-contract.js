@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/workflow/next-step, hooks/workflow-state/reconciled-current-step.js
-// Tags: TL2, next-step, current-step, reconcile, reset-allowance, scope:issue-specific, pwsh-not-required
+// Tags: TL2, next-step, current-step, reconcile, reset-from, scope:issue-specific, pwsh-not-required
 // #2852: the current step is owned by hooks/workflow-state/reconciled-current-step.js. Over the
 // derived-status fixtures (write_code resume, skip veto, refused unapproved completion, delivery
 // boundary) resolveReconciledCurrentStep, next-step's invoke and the `[*]` row of next-step --list

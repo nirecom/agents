@@ -1,34 +1,18 @@
 "use strict";
-// Re-review scope (#2327): which staged files a repeat /review-tests must read.
+// Re-review scope (#2327, #3143): which staged tests a repeat /review-tests must read.
 // Pure functions — no I/O. bin/select-review-scope.js owns the git/state reads.
-// REASON vocabulary (SSOT) — full: no-record (no valid recorded manifest), explicit-rereview
-// (empty change set), no-state (set by the CLI), impl-uncovered (a changed implementation has no
-// covering test), large-change (review set > LARGE_CHANGE_REVIEW_RATIO of the staged tests),
-// header-map-unavailable (impl change without a usable header map). delta: tests-only (only
-// tests changed), impl-changed (changed tests + covering tests; the rest is paths-only inventory).
-// A covering test is a staged test whose `Tests:` header names the changed path exactly.
+// REASON vocabulary (SSOT) — full: no-record (no valid v2 recorded manifest), detail-changed (the
+// detail-plan hash moved), explicit-rereview (empty change set), no-state (set by the CLI),
+// large-change (review set > LARGE_CHANGE_REVIEW_RATIO of the staged tests). delta: tests-only
+// (changed tests are reviewed; the rest is paths-only inventory).
 
-const { isReviewScopeExcludedPath, isReviewScopeTestPath } = require("./review-tests-evidence");
+const { isReviewScopePath, isValidRecordedManifest } = require("./review-tests-evidence");
 
 const MANIFEST_KEY = "review_scope_manifest";
 // Only the workflow_init downstream reset starts a new run. The RESET_FROM clear
 // (reset-handler) and the write_code reopen keep the record for the delta.
 const DISCARDING_CLEAR_ORIGIN = "workflow-init-downstream-reset";
 const LARGE_CHANGE_REVIEW_RATIO = 0.5;
-
-function isValidManifest(rec) {
-  return !!rec && typeof rec === "object" && rec.v === 1 &&
-    !!rec.files && typeof rec.files === "object" && !Array.isArray(rec.files);
-}
-
-// A plain object whose every value is a string array and which has every staged test as a key.
-function isValidHeaderTargets(map, tests) {
-  if (!map || typeof map !== "object" || Array.isArray(map)) return false;
-  for (const v of Object.values(map)) {
-    if (!Array.isArray(v) || !v.every((t) => typeof t === "string")) return false;
-  }
-  return tests.every((t) => Object.prototype.hasOwnProperty.call(map, t));
-}
 
 // The latest non-null review_scope_manifest annotation still in force, or null.
 function latestRecordedManifest(events) {
@@ -47,7 +31,7 @@ function latestRecordedManifest(events) {
 function inScope(files) {
   const out = {};
   for (const [p, oid] of Object.entries(files || {})) {
-    if (!isReviewScopeExcludedPath(p)) out[p] = oid;
+    if (isReviewScopePath(p)) out[p] = oid;
   }
   return out;
 }
@@ -67,38 +51,26 @@ function changeSet(recordedFiles, currentFiles) {
   return { added, modified, deleted };
 }
 
-// { scope: "full"|"delta", reason, review, deleted, inventory, sources } — repo-relative paths.
-// headerTargets: { stagedTestPath: [Tests-header token, ...] } or null; read on the impl path only.
-function decideReviewScope(recorded, current, headerTargets) {
+// { scope: "full"|"delta", reason, review, deleted, inventory } — repo-relative paths.
+function decideReviewScope(recorded, current) {
   const cur = inScope(current && current.files);
-  const curPaths = Object.keys(cur).sort();
-  const tests = curPaths.filter(isReviewScopeTestPath);
-  const sources = curPaths.filter((p) => !isReviewScopeTestPath(p));
-  const full = (reason) => ({ scope: "full", reason, review: tests, deleted: [], inventory: [], sources });
-  const delta = (reason, review, deleted) => {
-    if (review.length > tests.length * LARGE_CHANGE_REVIEW_RATIO) return full("large-change");
-    const reviewSet = new Set(review);
-    return { scope: "delta", reason, review, deleted, inventory: tests.filter((p) => !reviewSet.has(p)), sources };
-  };
+  const tests = Object.keys(cur).sort();
+  const full = (reason) => ({ scope: "full", reason, review: tests, deleted: [], inventory: [] });
 
-  if (!isValidManifest(recorded)) return full("no-record");
+  if (!isValidRecordedManifest(recorded)) return full("no-record");
+  if (recorded.detail !== ((current && current.detail) || "none")) return full("detail-changed");
   const d = changeSet(inScope(recorded.files), cur);
-  const changed = [...d.added, ...d.modified, ...d.deleted];
-  if (changed.length === 0) return full("explicit-rereview");
-
-  const changedTests = [...d.added, ...d.modified].filter(isReviewScopeTestPath);
-  const deletedTests = d.deleted.filter(isReviewScopeTestPath).sort();
-  const changedImpl = changed.filter((p) => !isReviewScopeTestPath(p));
-  if (changedImpl.length === 0) return delta("tests-only", changedTests.sort(), deletedTests);
-
-  if (!isValidHeaderTargets(headerTargets, tests)) return full("header-map-unavailable");
-  const review = new Set(changedTests);
-  for (const p of changedImpl) {
-    const covering = tests.filter((t) => headerTargets[t].includes(p));
-    if (covering.length === 0) return full("impl-uncovered");
-    for (const t of covering) review.add(t);
-  }
-  return delta("impl-changed", [...review].sort(), deletedTests);
+  const review = [...d.added, ...d.modified].sort();
+  if (review.length + d.deleted.length === 0) return full("explicit-rereview");
+  if (review.length > tests.length * LARGE_CHANGE_REVIEW_RATIO) return full("large-change");
+  const reviewSet = new Set(review);
+  return {
+    scope: "delta",
+    reason: "tests-only",
+    review,
+    deleted: d.deleted.sort(),
+    inventory: tests.filter((p) => !reviewSet.has(p)),
+  };
 }
 
 module.exports = { LARGE_CHANGE_REVIEW_RATIO, latestRecordedManifest, decideReviewScope };

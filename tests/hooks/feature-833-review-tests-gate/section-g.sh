@@ -159,7 +159,7 @@ const m = require('$STATE_IO_NODE');
 const state = m.createInitialState(process.argv[1], {cwd: '.'});
 m.writeState(process.argv[1], state);
 " -- "$sid" 2>/dev/null
-    g_mark_review_tests "$sid" "{\"v\":1,\"files\":{\"tests/g6.sh\":\"abcdef1234567890\"}}"
+    g_mark_review_tests "$sid" "{\"v\":2,\"files\":{\"tests/g6.sh\":\"abcdef1234567890\"},\"detail\":\"none\"}"
     result_wsid=$(run_with_timeout 5 node -e "
 const m = require('$STATE_IO_NODE');
 const s = m.readState(process.argv[1]);
@@ -171,7 +171,7 @@ const m = require('$STATE_IO_NODE');
 const s = m.readState(process.argv[1]);
 const rt = s && s.steps && s.steps.review_tests;
 const rsm = rt && rt.review_scope_manifest;
-process.stdout.write(rsm && rsm.v === 1 && rsm.files ? 'HAS_MANIFEST' : 'NO_MANIFEST');
+process.stdout.write(rsm && rsm.v === 2 && rsm.files ? 'HAS_MANIFEST' : 'NO_MANIFEST');
 " -- "$sid" 2>/dev/null)
     if [ "$result_manifest" = "HAS_MANIFEST" ]; then
         pass "G6. markReviewTestsComplete success -> review_scope_manifest written to state"
@@ -191,7 +191,7 @@ const m = require('$STATE_IO_NODE');
 const state = m.createInitialState(process.argv[1], {cwd: '.'});
 m.writeState(process.argv[1], state);
 " -- "$sid" 2>/dev/null
-    g_mark_review_tests "$sid" '{"v":1,"files":{}}'
+    g_mark_review_tests "$sid" '{"v":2,"files":{},"detail":"none"}'
     result_wsid=$(run_with_timeout 5 node -e "
 const m = require('$STATE_IO_NODE');
 const s = m.readState(process.argv[1]);
@@ -241,8 +241,8 @@ const {computeReviewScopeManifest} = require('$REVIEW_TESTS_EVIDENCE');
 if (typeof computeReviewScopeManifest !== 'function') {
     process.stdout.write('');
 } else {
-    const r = computeReviewScopeManifest(process.argv[1]);
-    if (r && r.ok) { process.stdout.write(JSON.stringify({v:1, files:r.files})); }
+    const r = computeReviewScopeManifest(process.argv[1], { sessionId: 'g7nostate' });
+    if (r && r.ok) { process.stdout.write(JSON.stringify({v:2, files:r.files, detail:r.detail})); }
     else { process.stdout.write(''); }
 }
 " -- "$mini_node" 2>/dev/null)
@@ -257,7 +257,7 @@ process.env.WORKFLOW_PLANS_DIR = process.argv[2];
 const {checkReviewTests} = require('$CHECKER_NODE');
 const manifest = JSON.parse(process.argv[3]);
 const stepState = {status:'complete', review_scope_manifest:manifest, wsid:'some-stored-wsid', warnings_summary: null};
-const res = checkReviewTests('review_tests', stepState, {docsOnly:false, writeTestsEvidenceBypassed:false, repoDir:process.argv[1]});
+const res = checkReviewTests('review_tests', stepState, {docsOnly:false, writeTestsEvidenceBypassed:false, repoDir:process.argv[1], sessionId:'g7nostate'});
 process.stdout.write(res.action);
 " -- "$mini_node" "$plans_tmp" "$manifest_json" 2>/dev/null)
     rm -rf "$mini_repo" "$plans_tmp"

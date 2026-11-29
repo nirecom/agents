@@ -146,11 +146,10 @@ TABLE2
     new_env
     mk_body "$LW/body.txt" "$LLINE"
     RL_CODEX_BODY="$LW/body.txt"
-    # Cap 3 keeps round 2 below the cap: a seeded counter has no round-1 review record,
-    # so at cap 2 the extension budget would count as spent (#2938 D3) and round 2 would
-    # be terminal, retiring the counter this case reads.
+    # #3143 S10: the review record, not the counter file, holds the previous round. Cap 3
+    # keeps round 2 below the cap, so round 2 is not terminal and keeps the counter this case reads.
     RL_CAP=3
-    printf '1\n' > "$(round_file "$PLANS" "$SID")"
+    seed_row "$SID" "$LOOP_FORMAT" 1
     run_loop
     assert_eq "L5b: a recorded round is resumed as the next one, and staged into" \
         "round=2 r2=present r3=missing" \

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Plan review via OpenAI Codex CLI, against the plan step hierarchy (intent > outline > detail).
-# Usage: review-plan-codex --input <file> --format {detail-plan|outline-plan|security-plan|test-review}[--cap N] [--max-extensions N] [--extensions-used N] [--session-id ID] [--log-dir DIR] [--accepted-tradeoffs FILE] [--class-members FILE] [--context FILE]... [--no-log]
+# Usage: review-plan-codex --input <file> --format {detail-plan|outline-plan|security-plan|test-review} [--cap N] [--session-id ID] [--log-dir DIR] [--accepted-tradeoffs FILE] [--class-members FILE] [--context FILE]... [--no-log]
 # --accepted-tradeoffs FILE: source for the Accepted Tradeoffs section (outline/detail carry it forward).
 # --class-members FILE: source for the Class members section (intent.md, the Class members SSOT, #2228).
 # Emits "## Codex Review: PERFORMED|SKIPPED — <reason>|FAILED — <reason>".
@@ -19,8 +19,6 @@ FORMAT=""
 NO_LOG=false
 CONTEXT_FILES=()
 CAP=""
-MAX_EXTENSIONS=""
-EXTENSIONS_USED="0"
 ARG_SESSION_ID=""
 ARG_LOG_DIR=""
 ACCEPTED_TRADEOFFS_FILE=""
@@ -50,18 +48,6 @@ while [[ $# -gt 0 ]]; do
         exit 0
       fi
       CAP="$2"; shift 2 ;;
-    --max-extensions)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --max-extensions requires an argument"
-        exit 0
-      fi
-      MAX_EXTENSIONS="$2"; shift 2 ;;
-    --extensions-used)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --extensions-used requires an argument"
-        exit 0
-      fi
-      EXTENSIONS_USED="$2"; shift 2 ;;
     --session-id)
       if [[ $# -lt 2 ]]; then
         echo "## ${CODEX_LABEL}: FAILED — --session-id requires an argument"
@@ -165,30 +151,9 @@ codex_core_check_jq || exit 0
 EFF_SESSION_ID="${ARG_SESSION_ID:-${SESSION_ID}}"
 EFF_LOG_DIR="${ARG_LOG_DIR:-${LOG_DIR}}"
 
-# Default CAP / MAX_EXTENSIONS by format
+# Default CAP: a total of 2 rounds for every format (#3143)
 if [[ -z "$CAP" ]]; then
-  case "$FORMAT" in
-    outline-plan) CAP=1 ;;
-    detail-plan)  CAP=2 ;;
-    test-review|security-plan) CAP=1 ;;
-    *)            CAP=2 ;;
-  esac
-fi
-if [[ -z "$MAX_EXTENSIONS" ]]; then
-  case "$FORMAT" in
-    outline-plan) MAX_EXTENSIONS=1 ;;
-    detail-plan)  MAX_EXTENSIONS=2 ;;
-    test-review|security-plan) MAX_EXTENSIONS=0 ;;
-    *)            MAX_EXTENSIONS=2 ;;
-  esac
-fi
-
-# Validate extensions-used
-if ! [[ "$EXTENSIONS_USED" =~ ^[0-9]+$ ]]; then
-  codex_core_emit_failed "--extensions-used must be a non-negative integer, got: $EXTENSIONS_USED"
-fi
-if [[ "$EXTENSIONS_USED" -gt "$MAX_EXTENSIONS" ]]; then
-  codex_core_emit_failed "--extensions-used ($EXTENSIONS_USED) exceeds --max-extensions ($MAX_EXTENSIONS)"
+  CAP=2
 fi
 
 # Round log path and label
@@ -344,8 +309,7 @@ case $codex_exit in
     echo "<!-- end-codex-output -->"
     codex_core_log performed "" "$INPUT_LINES"
     if [[ -n "$ARG_SESSION_ID" ]]; then
-      codex_core_hard_cap_check "$ROUND" \
-        "$CAP" "$EXTENSIONS_USED" "$MAX_EXTENSIONS" "$LOOP_LABEL" || true
+      codex_core_hard_cap_check "$ROUND" "$CAP" 0 0 "$LOOP_LABEL" || true
     fi
     ;;
   124)

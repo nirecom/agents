@@ -88,3 +88,5 @@ const file = path.join(process.env.WORKFLOW_STATE_DIR, spec.sid + ".json");
 fs.writeFileSync(file, JSON.stringify(out, null, 2));
 // #2277: a gated complete counts only with a plan-approval record; approve the complete ones.
 require("../../lib/plan-approval-fixture.js").injectFile(file, ["clarify_intent", "outline", "detail"], true);
+// #3143: a complete review_tests counts only with the v2 review-scope manifest of the fixture repo.
+if (spec.cwd) require("../../lib/review-scope-fixture.js").injectFile(file, spec.cwd);

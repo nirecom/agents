@@ -50,14 +50,14 @@ rcs_env() {
     export CLF_ROUND_LOG="$RCS_LOG"
 }
 
-# rcs_stage [extensions-used] — the real per-stage wrapper, which is the path a
+# rcs_stage — the real per-stage wrapper, which is the path a
 # skill actually takes. Sets RCS_RC / RCS_OUT / RCS_ERR.
 rcs_stage() {
     local errf="$TMPDIR_BASE/rcs-stage-err.txt"
     RCS_RC=0
     RCS_OUT="$(
         SESSION_ID="$RCS_SID" PLANS_DIR="$RCS_P" \
-            EXTENSIONS_USED="${1:-0}" bash "$STAGE_DETAIL" 2>"$errf"
+            bash "$STAGE_DETAIL" 2>"$errf"
     )" || RCS_RC=$?
     RCS_ERR="$(cat "$errf" 2>/dev/null)"
 }
@@ -72,7 +72,7 @@ rcs_direct() {
             --format "$FORMAT" --session-id "$RCS_SID" --plans-dir "$RCS_P" \
             --draft-file "$RCS_P/$RCS_SID-detail.md" \
             --accepted-tradeoffs "$RCS_P/$RCS_SID-outline.md" \
-            --cap 2 --max-extensions 1 --extensions-used 0 "$@" 2>"$errf"
+            --cap 2 "$@" 2>"$errf"
     )" || RCS_RC=$?
     RCS_ERR="$(cat "$errf" 2>/dev/null)"
 }
@@ -140,7 +140,7 @@ rps_plans() {
 run_loop_plan() {
     local plans="$1" fake="$2" rc="$3" ec
     ( SESSION_ID="sid1361" PLANS_DIR="$plans" \
-        EXTENSIONS_USED=0 STUB_RC="$rc" "$RWT_PLAN" 40 bash "$fake/$SCRIPT_PLAN_REL" >/dev/null 2>&1 )
+        STUB_RC="$rc" "$RWT_PLAN" 40 bash "$fake/$SCRIPT_PLAN_REL" >/dev/null 2>&1 )
     ec=$?
     printf '%s' "$ec"
 }

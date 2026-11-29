@@ -178,6 +178,10 @@ const CONVENTIONAL_AUDIT_CHOSEN_LOOKSLIKE_RE = new RegExp(`^echo "<<${CONVENTION
 // Human-only via settings.json `ask`; the reason excludes shell metacharacters and line breaks.
 const THIS_PR_FINDING_ACCEPTED_RE_DQ = /^echo "<<WORKFLOW_THIS_PR_FINDING_ACCEPTED: key=([0-9a-f]{8}) ([^>()\x60;|&\r\n]+)>>"$/;
 const THIS_PR_FINDING_ACCEPTED_LOOKSLIKE = /^echo "<<WORKFLOW_THIS_PR_FINDING_ACCEPTED([: ].*)?>>"\s*$/;
+// The user's approval of one more round of a step held at the reentry limit (#3143). Human-only via
+// settings.json `ask`; the reason needs 3+ characters so a stray token cannot stand in for one.
+const REENTRY_APPROVED_RE_DQ = /^echo "<<WORKFLOW_REENTRY_APPROVED_([a-z_]+): ([^>]{3,})>>"$/;
+const REENTRY_APPROVED_LOOKSLIKE_RE = /^echo "<<WORKFLOW_REENTRY_APPROVED([_: ].*)?>>"\s*$/;
 
 function isSentinel(cmd) {
   return (
@@ -253,7 +257,8 @@ function isSentinel(cmd) {
     RE_WORKFLOW_ABORT_ACCEPTED_DQ.test(cmd) ||
     LOOKSLIKE_WORKFLOW_ABORT_ACCEPTED.test(cmd) ||
     CONVENTIONAL_AUDIT_CHOSEN_RE_DQ.test(cmd) || CONVENTIONAL_AUDIT_CHOSEN_LOOKSLIKE_RE.test(cmd) ||
-    THIS_PR_FINDING_ACCEPTED_RE_DQ.test(cmd) || THIS_PR_FINDING_ACCEPTED_LOOKSLIKE.test(cmd)
+    THIS_PR_FINDING_ACCEPTED_RE_DQ.test(cmd) || THIS_PR_FINDING_ACCEPTED_LOOKSLIKE.test(cmd) ||
+    REENTRY_APPROVED_RE_DQ.test(cmd) || REENTRY_APPROVED_LOOKSLIKE_RE.test(cmd)
   );
 }
 
@@ -300,7 +305,8 @@ function isStrictSentinel(cmd) {
     ISSUE_CLOSE_VERIFIED_END_RE_DQ.test(cmd) ||
     RE_WORKFLOW_ABORT_ACCEPTED_DQ.test(cmd) ||
     CONVENTIONAL_AUDIT_CHOSEN_RE_DQ.test(cmd) ||
-    THIS_PR_FINDING_ACCEPTED_RE_DQ.test(cmd)
+    THIS_PR_FINDING_ACCEPTED_RE_DQ.test(cmd) ||
+    REENTRY_APPROVED_RE_DQ.test(cmd)
   );
 }
 
@@ -380,4 +386,5 @@ module.exports = {
   LOOKSLIKE_WORKFLOW_ABORT_ACCEPTED,
   CONVENTIONAL_AUDIT_CHOSEN_NAME, PLAN_AUDIT_STAGES, CONVENTIONAL_AUDIT_CHOSEN_RE_DQ, CONVENTIONAL_AUDIT_CHOSEN_LOOKSLIKE_RE,
   THIS_PR_FINDING_ACCEPTED_RE_DQ, THIS_PR_FINDING_ACCEPTED_LOOKSLIKE,
+  REENTRY_APPROVED_RE_DQ, REENTRY_APPROVED_LOOKSLIKE_RE,
 };

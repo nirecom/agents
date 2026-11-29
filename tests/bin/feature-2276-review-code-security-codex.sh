@@ -153,7 +153,6 @@ new_env() {
     RL_PATH="$FULL_PATH"
     RL_CODEX_BODY=""
     RL_CODEX_EXIT=0
-    RL_EXT_USED=0
     RL_EXTRA=()
 }
 ledger_file()  { printf '%s/%s.control/%s-concern-ledger.txt' "$WORKFLOW_STATE_DIR" "$SID" "$LEDGER_FORMAT"; }
@@ -169,7 +168,7 @@ entry_state()  { grep -m1 -E "^$2\|" "$1" 2>/dev/null | cut -d'|' -f3; }
 
 run_loop_sc() {
     local args=(--format "$LOOP_FORMAT" --session-id "$SID" --plans-dir "$PLANS"
-        --cap 2 --max-extensions 1 --extensions-used "$RL_EXT_USED"
+        --cap 2
         --accepted-tradeoffs "$PLANS/tradeoffs.md" --repo-root "$RL_REPO")
     args+=("${RL_EXTRA[@]+"${RL_EXTRA[@]}"}")
     args+=("$@")

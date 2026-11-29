@@ -9,7 +9,7 @@
 
 echo "=== P5: --mark entry (state-ops.js) ==="
 
-# STALE (linked) adds hooks/impl.js after the review; SAME (linked) matches the record.
+# STALE (linked) adds tests/impl.sh after the review; SAME (linked) matches the record.
 MARK_MAIN="$TMPDIR_BASE/mark-main"
 MARK_STALE="$TMPDIR_BASE/mark-stale"
 MARK_SAME="$TMPDIR_BASE/mark-same"
@@ -18,11 +18,11 @@ rr_linked "$MARK_MAIN" "$MARK_STALE" featmarkstale
 rr_linked "$MARK_MAIN" "$MARK_SAME" featmarksame
 rr_stage "$MARK_STALE" tests/x.sh "echo x"
 rr_stage "$MARK_SAME" tests/x.sh "echo x"
-rr_stage "$MARK_STALE" hooks/impl.js "impl"
+rr_stage "$MARK_STALE" tests/impl.sh "impl"
 MARK_OID="$(rr_oid "$MARK_SAME" tests/x.sh)"
 MARK_STALE_N="$(np "$MARK_STALE")"
 MARK_SAME_N="$(np "$MARK_SAME")"
-MARK_RT="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":1,\"files\":{\"tests/x.sh\":\"$MARK_OID\"}}}"
+MARK_RT="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$MARK_OID\"}}}"
 
 # mark_run <sid> <cwd> <errfile>
 mark_run() {

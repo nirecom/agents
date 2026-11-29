@@ -10,7 +10,6 @@
 #   0 APPROVED (or silent LAND)  1 NON_APPROVED_VERDICT  2 ESCALATE
 #   3 codex CLI unusable -> caller falls back to REVIEWER_AGENT subagent
 #   4 wrapper/config/parser failure -> caller MUST halt, no fallback
-#   5 AUTO_EXTEND (caller increments EXTENSIONS_USED, re-enters)
 #   6 HIGH_UNRESOLVED (high-severity concerns remain at budget ceiling)
 #   7 FINALIZE-FAILED (the unresolved-concerns artifact could not be written)
 set -uo pipefail
@@ -47,8 +46,6 @@ SID=""
 PLANS_DIR=""
 DRAFT=""
 CAP=""
-MAX_EXT=""
-EXT_USED="0"
 TRADEOFFS=""
 CLASS_MEMBERS=""
 ROUND=""
@@ -82,12 +79,6 @@ while [[ $# -gt 0 ]]; do
     --cap)
       require_value "--cap" "${2:-}"
       CAP="$2"; shift 2 ;;
-    --max-extensions)
-      require_value "--max-extensions" "${2:-}"
-      MAX_EXT="$2"; shift 2 ;;
-    --extensions-used)
-      require_value "--extensions-used" "${2:-}"
-      EXT_USED="$2"; shift 2 ;;
     --accepted-tradeoffs)
       require_value "--accepted-tradeoffs" "${2:-}"
       TRADEOFFS="$2"; shift 2 ;;
@@ -278,7 +269,6 @@ if (( PRESTAGED_MODE == 1 )); then
 fi
 # Checked after the producer gate so a refused producer is named first (#2478 T5).
 [[ -n "$CAP" ]]       || die "--cap is required"
-[[ -n "$MAX_EXT" ]]   || die "--max-extensions is required"
 
 FINAL_RC=4
 # An unrecorded path-kind fallback round is undone before the counter settles (#2478 S1-4).
@@ -299,35 +289,20 @@ fi
 # ===========================================================================
 acquire_round_lock
 
-ROUND_FILE_EXISTED=0
-ROUND_PREV=0
-if [[ -n "${FORCE_ROUND:-}" ]] && [[ -f "$ROUND_FILE" ]]; then
-  ROUND_FILE_EXISTED=1
-  if ! ROUND_PREV="$(read_round_file)"; then
-    ROUND_PREV=0
-    echo "run-codex-review-loop: round counter could not be parsed (${ROUND_FILE}); treating as 0 for --force-round recovery" >&2
-  fi
-elif [[ -f "$ROUND_FILE" ]]; then
-  ROUND_FILE_EXISTED=1
-  if ! ROUND_PREV="$(read_round_file)"; then
-    echo "run-codex-review-loop: round counter is corrupt: ${ROUND_FILE} (content is not a bare integer 1-999); inspect it and re-run with --force-round <N> once the correct round is known" >&2
-    exit 4
-  fi
-fi
-
-if [[ -n "${FORCE_ROUND:-}" ]]; then
-  ROUND="$FORCE_ROUND"
-  echo "run-codex-review-loop: --force-round ${ROUND} overrides the recorded round counter (recorded: ${ROUND_PREV}) — recovery/test use only" >&2
-elif [[ -z "${ROUND:-}" ]]; then
-  ROUND=$(( ROUND_PREV + 1 ))
-elif (( ROUND != ROUND_PREV + 1 )); then
-  echo "run-codex-review-loop: --round ${ROUND} does not follow the recorded round counter (recorded: ${ROUND_PREV}, expected: $(( ROUND_PREV + 1 ))); use --force-round for recovery" >&2
+# The review record owns the round (#3143 S10); the round file only names this round's raw
+# files and is restored from ROUND_PREV when the round is undone.
+round_file_snapshot
+rr_derive_round || exit $?
+REQ_ROUND="${FORCE_ROUND:-${ROUND:-}}"
+if [[ -n "$REQ_ROUND" ]] && [[ "$REQ_ROUND" != "$RR_DERIVED_ROUND" ]]; then
+  echo "run-codex-review-loop: requested round ${REQ_ROUND} does not match the round the review record derives (${RR_DERIVED_ROUND})" >&2
   exit 4
 fi
+ROUND="$RR_DERIVED_ROUND"
+round_cap_precheck
 write_round_file "$ROUND"
 ROUND_WRITTEN="$ROUND"
 release_round_lock
-rr_apply_extensions_used "$ROUND"
 # --- End round counter management ---
 
 # test-review: always rebuild context to avoid stale compacted-conversation bleed (#1376)

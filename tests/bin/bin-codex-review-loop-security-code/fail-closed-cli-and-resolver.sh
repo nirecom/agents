@@ -51,6 +51,8 @@ fc_plan_env() {
         printf 'C1|HIGH|open|1|1|plan#s1:correctness|d15c11|review-plan-codex|review-plan-codex|-|%s\n' \
             "$FC_TEXT"
     } > "$FC_PLED"
+    # #3143 S10: the record's round-1 row, not the counter file, makes --round 2 the next round.
+    seed_row "$FC_PSID" detail-plan 1
     printf '1\n' > "$FC_WS/$FC_PSID.control/detail-plan-round-number.txt"
 }
 fc_plan_json() { printf '%s/%s.control/detail-plan-unresolved-concerns.json' "$WORKFLOW_STATE_DIR" "$FC_PSID"; }
@@ -59,7 +61,7 @@ fc_plan_run() {
     FC_PERR="$TMPDIR_BASE/fcp-err-$FC_PSID.txt"
     bash "$FC_ROOT/bin/run-codex-review-loop" \
         --format detail-plan --session-id "$FC_PSID" --plans-dir "$FC_PP" \
-        --draft-file "$FC_PP/draft.md" --cap 2 --max-extensions 0 --extensions-used 0 \
+        --draft-file "$FC_PP/draft.md" --cap 2 \
         --accepted-tradeoffs "$FC_PP/tradeoffs.md" --round 2 \
         >/dev/null 2>"$FC_PERR" || FC_PRC=$?
 }
@@ -170,7 +172,7 @@ fc_no_sid_run() {
                CODEX_MOCK_BODY="$NONE_BODY" CODEX_MOCK_EXIT=0
         env -u SESSION_ID -u CLAUDE_CODE_SESSION_ID \
             bash "$1/bin/run-codex-review-loop" --format "$LOOP_FORMAT" \
-            --plans-dir "$PLANS" --cap 2 --max-extensions 0 --extensions-used 0 \
+            --plans-dir "$PLANS" --cap 2 \
             --accepted-tradeoffs "$PLANS/tradeoffs.md" --repo-root "$REPO" 2>"$errf"
     )" || FC_NRC=$?
     FC_NOUT="$FC_NOUT$(cat "$errf" 2>/dev/null || true)"

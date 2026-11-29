@@ -13,7 +13,7 @@ function refuse(step, why) {
   return {
     ok: false, code: 2, kind: "no-release-evidence", detail: why,
     message: `record-step-verdict: ${step} NOT recorded — ${why}. Run the step's skill ` +
-      `(${step === "push_branch" ? "/commit-push" : "/merge-to-main"}) instead of declaring it complete.`,
+      `(${step === "push_branch" ? "/commit-push" : step === "final_report" ? "/session-close" : "/merge-to-main"}) instead of declaring it complete.`,
   };
 }
 
@@ -36,8 +36,30 @@ function isBootstrapDelivered(repoDir) {
   return getProtectedBranches().some((b) => rev("refs/remotes/origin/" + b) === head);
 }
 
+// The first recorded fact that shows the workflow is unfinished, else null. merge_to_main
+// completes only on evidence, so it stands for the whole delivery; a deliverable type
+// without it needs every required step before final_report settled. A complete merge_to_main
+// already closed the cycle (cycle-state.js TERMINAL_STEPS), so a pending later step moves no reentry window.
+function unfinishedBeforeFinalReport(sessionId, opts) {
+  const state = readRecorded(sessionId);
+  const steps = (state && state.steps) || {};
+  const { stepNames, isStepRequired } = require("../step-table");
+  const { resolveSessionProfile } = require("../session-profile");
+  const profile = resolveSessionProfile(state, sessionId, { repoDir: (opts && opts.repoDir) || null });
+  const prior = stepNames().filter((s) => s !== "final_report" && isStepRequired(profile, s));
+  const needed = prior.indexOf("merge_to_main") !== -1 ? ["merge_to_main"] : prior;
+  const { isSettledStatus } = require("../state-io");
+  return needed.find((s) => !isSettledStatus(steps[s] && steps[s].status)) || null;
+}
+
 // resolveTrusted: the advance gate's H2 repo resolver (never opts.repoDir there).
 function checkReleaseCompletion(sessionId, step, status, gate, opts, resolveTrusted) {
+  // #3143: final_report closes the cycle (the next cycle_boundary opens fresh reentry
+  // windows), so it can never be declared mid-workflow.
+  if (step === "final_report" && status === "complete" && RELEASE_GATES.indexOf(gate) !== -1) {
+    const open = unfinishedBeforeFinalReport(sessionId, opts);
+    return open ? refuse(step, `${open} is not settled, so the workflow is not finished`) : null;
+  }
   if (status !== "complete" || RELEASE_STEPS.indexOf(step) === -1 || RELEASE_GATES.indexOf(gate) === -1) {
     return null;
   }

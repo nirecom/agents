@@ -29,7 +29,7 @@ echo "--- input 4: the format column ---"
     RC=0
     bash "$AGENTS_ROOT/bin/run-codex-review-loop" --format "../escaped" \
         --session-id sess --plans-dir "$PLANS" --draft-file "$REPORT" \
-        --cap 1 --max-extensions 0 --extensions-used 0 --round 1 \
+        --cap 1 --round 1 \
         >/dev/null 2>&1 || RC=$?
     assert_eq "4: the loop wrapper refuses a format outside its allowlist" "4" "$RC"
 }

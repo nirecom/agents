@@ -388,7 +388,8 @@ function markStep(sessionId, stepName, status, extraFields = {}, opts = {}) {
       });
     }
   }
-  appendEvents(sessionId, events, opts);
+  // opts.reentry {cause, prefix, origin?}: a pending of a complete step also records its step_reentry (#3143).
+  appendEvents(sessionId, opts.reentry ? require("../reentry/record").withReentry(events, opts.reentry) : events, opts);
 }
 
 module.exports = {

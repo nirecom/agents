@@ -32,11 +32,9 @@ assert_eq "signal written to the control dir" "touches a security boundary" \
 assert_eq "nothing written under PLANS_DIR" "absent" "$(state "$P/$SID-detail-risk-signal.txt")"
 wrap make-detail-plan "$SID" 0
 assert_eq "round 1 continues" "1" "$W_RC"
-# #2938 D3: the record counts the extension, so round 2 at cap spends it (exit 5) first.
+# #3143: round 2 is the cap and there is no extension, so it is the final verdict.
 wrap make-detail-plan "$SID" 0
-assert_eq "round 2 at cap auto-extends (precondition)" "5" "$W_RC"
-wrap make-detail-plan "$SID" 1
-assert_eq "round 3 past the extension with the signal -> ESCALATE (exit 2)" "2" "$W_RC"
+assert_eq "round 2 at cap with the signal -> ESCALATE (exit 2)" "2" "$W_RC"
 case_end
 
 case_begin "detail-without-signal-stays-high-unresolved" "skills/make-detail-plan/scripts/run-codex-review-loop.sh"
@@ -45,10 +43,9 @@ case_begin "detail-without-signal-stays-high-unresolved" "skills/make-detail-pla
 SID="rs-detail-none"
 seed_sid "$SID"
 wrap make-detail-plan "$SID" 0
+assert_eq "round 1 continues (precondition)" "1" "$W_RC"
 wrap make-detail-plan "$SID" 0
-assert_eq "round 2 at cap auto-extends (precondition)" "5" "$W_RC"
-wrap make-detail-plan "$SID" 1
-assert_eq "round 3 past the extension without a signal -> HIGH_UNRESOLVED (exit 6)" "6" "$W_RC"
+assert_eq "round 2 at cap without a signal -> HIGH_UNRESOLVED (exit 6)" "6" "$W_RC"
 case_end
 
 # ── TL1: bin/record-risk-signal argument rules ──────────────────────────────

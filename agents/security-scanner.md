@@ -38,7 +38,7 @@ Apply the three security axes (Information Leakage / Third-Party Access / Extern
 
 ## Rules
 
-- Fetch the review criteria block by the reviewer steps of `skills/_shared/nfr-severity-calibration.md` and apply it.
+- Fetch the review criteria block by the reviewer steps of `skills/_shared/nfr-severity-calibration.md` with `--format security-code`, and apply it.
 - Scope the three axes by its `## Threat boundary` section; write a threat outside the boundary or without an input path as a `[NOT-CONCERN] axis:A<n>/B<n> | <path>#<anchor> | <text>` line, never a Concern Delta row.
 - Apply `skills/_shared/combined-glossary.md` (reviewer directives) as a review criterion.
 - Never modify any project files — read-only.

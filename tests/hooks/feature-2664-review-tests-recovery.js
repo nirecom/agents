@@ -30,7 +30,6 @@ process.env.AGENTS_MAIN_ROOT = CFG;
 process.env.CLAUDE_TRANSCRIPT_BASE_DIR = path.join(TMP, "transcripts");
 delete process.env.CLAUDE_PROJECT_DIR;
 delete process.env.WORKFLOW_SESSION_ID;
-delete process.env.REVIEW_SCOPE_HEADER_TARGETS_BASH;
 after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const STATE = process.env.WORKFLOW_STATE_DIR;
@@ -41,7 +40,6 @@ const NOTHING = "nothing to accept";
 const UNREVIEWED = "test-review-unreviewed.txt";
 const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
 const stateIo = require(path.join(ROOT, "hooks", "workflow-state", "state-io.js"));
-const BAD_BASH = path.join(TMP, "no-such-dir", "bash").replace(/\\/g, "/");
 
 const git = (dir, ...a) => {
   const r = spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
@@ -68,8 +66,8 @@ function repo(wsid) {
   if (wsid) fs.writeFileSync(path.join(d, "WORKTREE_NOTES.md"), `# notes\n\nSession-ID: ${wsid}\n`);
   return d;
 }
-const fp = (d) => ev.computeReviewScopeFingerprint(d).fingerprint;
-// seed(sid) — every step before review_tests complete, review_tests in_progress.
+const fp = (d, sid) => ev.computeReviewScopeFingerprint(d, { sessionId: sid }).fingerprint;
+// seed(sid) — every step before review_tests complete (detail with its plan, #3143 S6), review_tests in_progress.
 function seed(sid) {
   const steps = {};
   for (const s of ["workflow_init", "clarify_intent", "research", "outline", "detail", "branching_complete", "write_tests"]) steps[s] = { status: "complete" };
@@ -77,6 +75,7 @@ function seed(sid) {
   steps.write_code = { status: "complete" };
   for (const s of ["run_tests", "review_security", "docs", "review_docs", "user_verification", "cleanup", "pre_final_report_gate", "final_report"]) steps[s] = { status: "pending" };
   fs.writeFileSync(path.join(STATE, `${sid}.json`), JSON.stringify({ version: 1, session_id: sid, steps, closes_issues: [2664] }));
+  fs.writeFileSync(path.join(PLANS, `${sid}-detail.md`), "# detail\n");
 }
 const ctl = (sid, name) => path.join(STATE, `${sid}.control`, name);
 function put(sid, name, body) {
@@ -140,10 +139,16 @@ function selectScope(sid, d, env) {
   assert.strictEqual(r.status, 0, `select-review-scope: ${r.stderr}`);
   return r.stdout;
 }
-const recordManifest = (sid, d) => stateIo.appendEvents(sid, [{
-  kind: "step_annotation", step: "review_tests", key: "review_scope_manifest",
-  value: { v: 1, files: ev.computeReviewScopeManifest(d).files }, provenance: "observed", origin: "review-tests-complete",
-}]);
+// #3143 S6: the recorded manifest is v2 (files plus the session's detail-plan hash); a v1 record reads as no-record.
+const manifestOf = (sid, d) => ev.computeReviewScopeManifest(d, { sessionId: sid });
+const fpOf = (sid, d) => { const m = manifestOf(sid, d); return ev.fingerprintOfManifest(m.files, m.detail); };
+const recordManifest = (sid, d) => {
+  const m = manifestOf(sid, d);
+  stateIo.appendEvents(sid, [{
+    kind: "step_annotation", step: "review_tests", key: "review_scope_manifest",
+    value: { v: 2, files: m.files, detail: m.detail }, provenance: "observed", origin: "review-tests-complete",
+  }]);
+};
 function assertRecovered(sid, out, source, label) {
   assert.strictEqual(status(sid), "complete", `${label}: restored to complete (${out})`);
   assert.ok(recoverySources(sid).includes(source), `${label}: recovery source ${source}: ${recoverySources(sid)}`);
@@ -158,12 +163,14 @@ test("control: terminal rc 6 recovers through this fixture (line 2 is not compar
   const out = send(sid, d);
   assert.strictEqual(status(sid), "complete", `restored to complete (${out})`);
 });
+// #3143 S10: the loop no longer exits 5, but a marker written before that change still carries
+// rc 5. It stays accepted as a legacy continuing marker on purpose; it is not in T-RT6's fail-closed set.
 for (const rc of ["1", "5"]) {
   test(`T-RT${rc === "1" ? 1 : 2}: continuing rc ${rc} pinned to the current scope -> complete (source continuing-${rc})`, () => {
     const d = repo();
     const sid = sidOf(`c${rc}`);
     seed(sid);
-    const m = marker(sid, "continuing", rc, fp(d));
+    const m = marker(sid, "continuing", rc, fp(d, sid));
     const out = send(sid, d);
     assert.strictEqual(status(sid), "complete", `restored to complete (${out})`);
     assert.ok(recoverySources(sid).includes(`continuing-${rc}`), `the recovery event records source continuing-${rc}`);
@@ -179,7 +186,7 @@ test("T-RT3: terminal rc 3 + a newer fallback-raw whose verdict is NEEDS_REVISIO
   const sid = sidOf("f3");
   seed(sid);
   ownWsid(wsid, sid);
-  fallbackRaw(wsid, "NEEDS_REVISION", marker(sid, "terminal", "3", fp(d)));
+  fallbackRaw(wsid, "NEEDS_REVISION", marker(sid, "terminal", "3", fp(d, sid)));
   const out = send(sid, d, wsid);
   assert.strictEqual(status(sid), "complete", `restored to complete (${out})`);
   assert.ok(recoverySources(sid).includes("fallback-3"), "the recovery event records source fallback-3");
@@ -188,7 +195,7 @@ test("T-RT8: no wsid resolves -> the fallback-raw under the CC session id is use
   const d = repo();
   const sid = sidOf("f8");
   seed(sid);
-  fallbackRaw(sid, "NEEDS_REVISION", marker(sid, "terminal", "3", fp(d)));
+  fallbackRaw(sid, "NEEDS_REVISION", marker(sid, "terminal", "3", fp(d, sid)));
   const out = send(sid, d);
   assert.strictEqual(status(sid), "complete", `restored to complete (${out})`);
 });
@@ -201,7 +208,7 @@ test("T-RT4 (#3123 D3): rc 3 pinned with a newer fallback-raw of any content (AP
     const d = repo();
     const sid = sidOf(`f4${label}`);
     seed(sid);
-    fallbackRaw(sid, first, marker(sid, "terminal", "3", fp(d)));
+    fallbackRaw(sid, first, marker(sid, "terminal", "3", fp(d, sid)));
     assertRecovered(sid, send(sid, d), "fallback-3", label);
   }
 });
@@ -211,7 +218,7 @@ test("T-RT9 (#3123 D3): the first fallback-raw found (owned wsid, APPROVED) is t
   const sid = sidOf("f9");
   seed(sid);
   ownWsid(wsid, sid);
-  const m = marker(sid, "terminal", "3", fp(d));
+  const m = marker(sid, "terminal", "3", fp(d, sid));
   fallbackRaw(wsid, "APPROVED", m);
   fallbackRaw(sid, "NEEDS_REVISION", m);
   assertRecovered(sid, send(sid, d, wsid), "fallback-3", "wsid APPROVED");
@@ -222,7 +229,7 @@ test("T-RT10: a wsid whose context does not record this CC session is another se
   const sid = sidOf("f10");
   seed(sid);
   fs.writeFileSync(path.join(PLANS, `${wsid}-context.md`), "# context\n\nsession: some-other-session\n");
-  const m = marker(sid, "terminal", "3", fp(d));
+  const m = marker(sid, "terminal", "3", fp(d, sid));
   fallbackRaw(wsid, "NEEDS_REVISION", m);
   const out = send(sid, d, wsid);
   assert.strictEqual(status(sid), "in_progress", `foreign NEEDS_REVISION ignored (${out})`);
@@ -232,7 +239,7 @@ test("T-RT10: with a foreign wsid, the CC-id fallback-raw is judged instead", ()
   const d = repo(wsid);
   const sid = sidOf("f10b");
   seed(sid);
-  const m = marker(sid, "terminal", "3", fp(d));
+  const m = marker(sid, "terminal", "3", fp(d, sid));
   fallbackRaw(wsid, "APPROVED", m);
   fallbackRaw(sid, "NEEDS_REVISION", m);
   const out = send(sid, d, wsid);
@@ -249,7 +256,7 @@ test("T-RT10c (C1): a foreign wsid whose context holds only a prefix-truncated C
   const sid = sidOf("f10c");
   seed(sid);
   fs.writeFileSync(path.join(PLANS, `${wsid}-context.md`), `# context\n\nsession: ${sid.slice(0, -2)}\nprefix: ${sid.slice(0, 4)}\n`);
-  const m = marker(sid, "terminal", "3", fp(d));
+  const m = marker(sid, "terminal", "3", fp(d, sid));
   fallbackRaw(wsid, "NEEDS_REVISION", m);
   const before = approvalTrace(sid);
   const out = send(sid, d, wsid);
@@ -268,7 +275,7 @@ test("T-RT10d: a foreign wsid whose context holds a longer id or only a quoted m
     const sid = sidOf(`f10d${label}`);
     seed(sid);
     fs.writeFileSync(path.join(PLANS, `${wsid}-context.md`), body(sid));
-    const m = marker(sid, "terminal", "3", fp(d));
+    const m = marker(sid, "terminal", "3", fp(d, sid));
     fallbackRaw(wsid, "NEEDS_REVISION", m);
     const before = approvalTrace(sid);
     const out = send(sid, d, wsid);
@@ -282,8 +289,8 @@ caseEnd();
 caseBegin("rt-accept-replay-is-inert", "hooks/workflow-state/state-io/review-tests.js");
 test("T-RT11 (C2): re-sending the ACCEPTED sentinel after a recovery changes neither state nor events and revives no marker", () => {
   const scenes = [
-    ["fallback-3", (sid, d, wsid) => fallbackRaw(wsid, "NEEDS_REVISION", marker(sid, "terminal", "3", fp(d)))],
-    ["continuing-1", (sid, d) => marker(sid, "continuing", "1", fp(d))],
+    ["fallback-3", (sid, d, wsid) => fallbackRaw(wsid, "NEEDS_REVISION", marker(sid, "terminal", "3", fp(d, sid)))],
+    ["continuing-1", (sid, d) => marker(sid, "continuing", "1", fp(d, sid))],
   ];
   for (const [label, arrange] of scenes) {
     const wsid = `${sidOf("w11")}wf`;
@@ -300,8 +307,9 @@ test("T-RT11 (C2): re-sending the ACCEPTED sentinel after a recovery changes nei
     assert.strictEqual(status(sid), "complete", `${label}: still complete (${out2})`);
     // send() re-records the glossary_check itself (test helper), so those events are not the hook's.
     const hookEvents = (s) => (s.events || []).filter((e) => e && e.origin !== "check-glossary-drift");
+    const hookRT = (rt) => { const { glossary_check: _g, ...rest } = rt; return JSON.parse(JSON.stringify(rest)); };
     assert.deepStrictEqual(hookEvents(rawState(sid)), hookEvents(after1), `${label}: no event added by the replay`);
-    assert.deepStrictEqual(reviewTests(sid), after1RT, `${label}: review_tests unchanged`);
+    assert.deepStrictEqual(hookRT(reviewTests(sid)), hookRT(after1RT), `${label}: review_tests unchanged`);
     for (const k of ["continuing", "terminal"]) {
       assert.ok(!fs.existsSync(path.join(STATE, `${sid}.control`, `test-review-${k}.txt`)), `${label}: no ${k} marker revived`);
     }
@@ -317,7 +325,7 @@ test("T-RT12 (C3): a stale rc 3 marker writes no approval reason and no recovery
     const d = repo();
     const sid = sidOf(`x12${label.replace(/\W/g, "")}`);
     seed(sid);
-    const m = marker(sid, "terminal", "3", fp(d));
+    const m = marker(sid, "terminal", "3", fp(d, sid));
     if (first !== null) fallbackRaw(sid, first, m);
     stage(d, "tests/x.sh", "echo x changed after the review");
     const before = approvalTrace(sid);
@@ -335,7 +343,7 @@ test("T-RT5: continuing rc 1 with no computable manifest -> MANIFEST_UNAVAILABLE
   const d = repo();
   const sid = sidOf("c5");
   seed(sid);
-  const m = marker(sid, "continuing", "1", fp(d));
+  const m = marker(sid, "continuing", "1", fp(d, sid));
   const out = send(sid, path.join(TMP, "nogit").replace(/\\/g, "/"));
   assert.strictEqual(status(sid), "in_progress");
   assert.ok(out.includes("manifest unavailable"), `says manifest unavailable: ${out}`);
@@ -349,7 +357,7 @@ test("T-RT6: continuing marker rc 7 / empty / abc -> in_progress (fail-closed)",
     const d = repo();
     const sid = sidOf(`c6${rc || "empty"}`);
     seed(sid);
-    marker(sid, "continuing", rc, fp(d));
+    marker(sid, "continuing", rc, fp(d, sid));
     const out = send(sid, d);
     assert.strictEqual(status(sid), "in_progress", `rc=[${rc}] not recovered (${out})`);
   }
@@ -369,7 +377,7 @@ test("T-RT7 / UA-c / UA-g2: the scope moved after the marker (or line 2 is empty
     const d = repo();
     const sid = sidOf(`s7${kind}`);
     seed(sid);
-    const m = marker(sid, kind, rc, pin ? fp(d) : "");
+    const m = marker(sid, kind, rc, pin ? fp(d, sid) : "");
     if (withFallback) fallbackRaw(sid, "NEEDS_REVISION", m);
     if (pin) stage(d, "tests/x.sh", "echo x changed after the review");
     const out = send(sid, d);
@@ -381,17 +389,21 @@ test("T-RT7 / UA-c / UA-g2: the scope moved after the marker (or line 2 is empty
 caseEnd();
 
 caseBegin("ua-scope-full-marker-accepted", "hooks/workflow-state/state-io/review-tests.js");
-test("UA-a: full/header-map-unavailable leaves a marker; ACCEPTED -> complete with unreviewed-scope-full source, marker gone", () => {
+// #3143 S6: header-map-unavailable is gone with the impl branch; a detail plan edited after the
+// recorded review (detail step complete) is the full reason this case reaches.
+test("UA-a: full/detail-changed leaves a marker; ACCEPTED -> complete with unreviewed-scope-full source, marker gone", () => {
   const d = repo();
   const sid = sidOf("ua");
   seed(sid);
+  const detail = path.join(PLANS, `${sid}-detail.md`);
+  fs.writeFileSync(detail, "# Detail\nstep 1\n");
   recordManifest(sid, d);
-  stage(d, "hooks/impl.js", "impl v2");
-  assert.ok(selectScope(sid, d, { REVIEW_SCOPE_HEADER_TARGETS_BASH: BAD_BASH }).includes("header-map-unavailable"), "fixture reaches header-map-unavailable");
+  fs.writeFileSync(detail, "# Detail\nstep 1 revised\n");
+  assert.ok(selectScope(sid, d).includes("REASON=detail-changed"), "fixture reaches detail-changed");
   assert.ok(fs.existsSync(ctl(sid, UNREVIEWED)), "RT-2 wrote the unreviewed marker");
-  assert.deepStrictEqual(fs.readFileSync(ctl(sid, UNREVIEWED), "utf8").split(/\r?\n/).slice(0, 2), ["scope-full:header-map-unavailable", fp(d)]);
+  assert.deepStrictEqual(fs.readFileSync(ctl(sid, UNREVIEWED), "utf8").split(/\r?\n/).slice(0, 2), ["scope-full:detail-changed", fpOf(sid, d)]);
   const out = send(sid, d);
-  assertRecovered(sid, out, "unreviewed-scope-full:header-map-unavailable", "UA-a");
+  assertRecovered(sid, out, "unreviewed-scope-full:detail-changed", "UA-a");
   assert.strictEqual(fs.existsSync(ctl(sid, UNREVIEWED)), false, "accepting removes the marker");
 });
 test("UA-b: the marker does not depend on REASON — no-record and explicit-rereview recover the same way", () => {
@@ -409,8 +421,8 @@ test("UA-e: an accepted COMPLETE sentinel removes the unreviewed marker", () => 
   const d = repo();
   const sid = sidOf("ue");
   seed(sid);
-  marker(sid, "unreviewed", "scope-full:no-record", fp(d));
-  const out = send(sid, d, null, { cmd: `echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=${fp(d)}>>"` });
+  marker(sid, "unreviewed", "scope-full:no-record", fp(d, sid));
+  const out = send(sid, d, null, { cmd: `echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=${fp(d, sid)}>>"` });
   assert.strictEqual(status(sid), "complete", out);
   assert.strictEqual(fs.existsSync(ctl(sid, UNREVIEWED)), false, "COMPLETE clears the marker");
 });
@@ -423,7 +435,7 @@ test("UA-g: rc 3 pinned with the fallback-raw missing or older than the marker -
     const d = repo();
     const sid = sidOf(`ug${label}`);
     seed(sid);
-    const m = marker(sid, "terminal", "3", fp(d));
+    const m = marker(sid, "terminal", "3", fp(d, sid));
     if (offset !== null) fallbackRaw(sid, "NEEDS_REVISION", m, offset);
     assertRecovered(sid, send(sid, d), "unreviewed-terminal-3", label);
   }
@@ -446,7 +458,7 @@ test("UA-i: markers only under an owned ambient wsid are judged and removed (ter
     const sid = sidOf(`ui${kind}`);
     seed(sid);
     ownWsid(wsid, sid);
-    const m = marker(wsid, kind, rc, fp(d));
+    const m = marker(wsid, kind, rc, fp(d, sid));
     const out = send(sid, d, wsid);
     assertRecovered(sid, out, source, `wsid ${kind}`);
     assert.strictEqual(fs.existsSync(m), false, `wsid ${kind}: the wsid-side marker is removed`);
@@ -458,7 +470,7 @@ test("UA-j: a wsid owned by another CC session, with no pointer, is not read —
   const sid = sidOf("uj");
   seed(sid);
   ownWsid(wsid, "some-other-session");
-  const m = marker(wsid, "terminal", "3", fp(d));
+  const m = marker(wsid, "terminal", "3", fp(d, sid));
   const out = send(sid, d, wsid);
   assert.strictEqual(status(sid), "in_progress", out);
   assert.ok(out.includes(NOTHING) && out.includes("unreviewed"), `nothing-to-accept names the unreviewed evidence: ${out}`);
@@ -471,7 +483,7 @@ test("UA-k: wsid != CC sid, ambient wsid = CC sid -> the CC-side pointer reaches
     const sid = sidOf(`uk${label}`);
     seed(sid);
     fs.writeFileSync(path.join(PLANS, `${sid}-intent.md`), "# intent\n");
-    const m = marker(wsid, "terminal", "3", fp(d));
+    const m = marker(wsid, "terminal", "3", fp(d, sid));
     put(sid, "test-review-wsid.txt", `${pointer === null ? wsid : pointer}\n`);
     const out = send(sid, d, null, { ccSid: sid });
     assert.strictEqual(status(sid), want, `${label}: ${out}`);

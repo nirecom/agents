@@ -29,6 +29,7 @@ cn_approved() {
     SIDN="conv$MOCK_SEQ"
     NJ="$(json_file "$LPLANS" "$SIDN" detail-plan)"
     NLED="$(ledger_file "$LPLANS" "$SIDN" detail-plan)"
+    st_node seed "$SIDN"
 
     # Cycle 1: two rounds, ending at the cap with a risk signal, which is the
     # branch that writes the non-convergence artifact.
@@ -44,9 +45,9 @@ cn_approved() {
     assert_contains "13a: the leftover records the failure it was written for" \
         '"converged": false' "$(json_of "$NJ")"
 
-    # What the skill does between cycles: the round counter is dropped so the
-    # fixed plan is reviewed from round 1 again.
-    rm -f "$(round_file "$LPLANS" "$SIDN" detail-plan)"
+    # Between cycles the detail step re-enters (#3143: a step_reentry, not a
+    # dropped round file), so the fixed plan is reviewed from round 1 again.
+    st_node reentry "$SIDN" detail
 
     mk_reviewer "$(cn_approved)"
     run_loop_x detail-plan "$SIDN" 2 0 1
@@ -94,7 +95,7 @@ cn_approved() {
             c0ffee review-plan-codex review-plan-codex - "$CN_TEXT")"
     run_cli finalize --plans-dir "$PLANS" --session-id "$SID" --format "$FMT" \
         --mode terminal --reason "cap reached without convergence" --round 2 \
-        --cap 2 --max-extensions 0 --extensions-used 0
+        --cap 2
     assert_eq "13b: the non-converged artifact was written (precondition)" "0" "$LAST_RC"
 
     # The next cycle converges: the ledger is gone and nothing new is written.

@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 # CLI wrapper so CC reviewers can call codex_core_review_criteria_block via a single
 # Bash tool invocation. Output is byte-equal to the direct codex-path call.
+# Usage: review-criteria-block [project-root] [--format <format>]
 set -euo pipefail
 _dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=lib/codex-core.sh
 source "$_dir/lib/codex-core.sh"
-codex_core_review_criteria_block "${1:-}" || exit 1
+root="" format=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --format)
+      [[ $# -ge 2 ]] || { echo "review-criteria-block: --format needs a value" >&2; exit 2; }
+      format="$2"; shift 2 ;;
+    *) root="$1"; shift ;;
+  esac
+done
+codex_core_review_criteria_block "$root" "$format" || exit 1

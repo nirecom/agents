@@ -79,7 +79,7 @@ has_row() {
 1. [HIGH] the round 1 ledger must be written in the v2 schema
 2. [MEDIUM] every row must carry all eleven fields"
   invoke "$MOCK" --format detail-plan --session-id sid14 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" >/dev/null 2>&1 || true
 
   assert_eq "14: the ledger opens with the v2 schema header" \
@@ -108,10 +108,11 @@ has_row() {
   printf 'C1|HIGH|original alpha\nC2|MEDIUM|original beta\n' > "$LEDGER"
   make_review_codex_mock "$MOCK" "NEEDS_REVISION
 C1: unresolved — original alpha is still open"
-  # --force-round: a hand-seeded fixture has no round counter, so a bare --round 2
-  # is rejected before the migration path this case is about ever runs.
+  # A recorded round 1 makes --force-round 2 the derived round (#3143), so the
+  # migration path this case is about runs instead of the round-mismatch refusal.
+  seed_round1 sid15 detail-plan
   invoke "$MOCK" --format detail-plan --session-id sid15 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" >/dev/null 2>&1 || true
 
   assert_eq "15: the v1 input is written back with a v2 header" \
@@ -146,8 +147,9 @@ C1: unresolved — original alpha is still open"
 C1: unresolved — original alpha is still open
 C99: unresolved — an identifier the reviewer invented"
   ERRFILE="$TMP/stderr.txt"
+  seed_round1 sid16 detail-plan
   invoke "$MOCK" --format detail-plan --session-id sid16 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" \
     >/dev/null 2>"$ERRFILE" || true
 
@@ -184,7 +186,7 @@ C99: unresolved — an identifier the reviewer invented"
 1. [HIGH] $NEW_TEXT"
   ERRFILE="$TMP/stderr.txt"
   invoke "$MOCK" --format detail-plan --session-id sid17 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" \
     >/dev/null 2>"$ERRFILE" || true
 

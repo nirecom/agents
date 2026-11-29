@@ -11,17 +11,17 @@ REOPEN_MOD="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-state/review-tests-reopen.js"
 echo "=== P3: sentinel entry (WORKFLOW_MARK_STEP_write_code_complete) ==="
 
 # Build a fixture: all steps up through review_tests complete, write_code
-# pending. tests/x.sh is recorded; hooks/impl.js staged afterwards makes it stale.
+# pending. tests/x.sh is recorded (v2); tests/impl.sh staged afterwards makes it stale.
 SE_REPO="$TMPDIR_BASE/se-repo"
 rr_repo "$SE_REPO"
 rr_stage "$SE_REPO" tests/x.sh "echo x"
 SE_OID="$(rr_oid "$SE_REPO" tests/x.sh)"
-rr_stage "$SE_REPO" hooks/impl.js "impl"
-SE_IMPL_OID="$(rr_oid "$SE_REPO" hooks/impl.js)"
+rr_stage "$SE_REPO" tests/impl.sh "impl"
+SE_IMPL_OID="$(rr_oid "$SE_REPO" tests/impl.sh)"
 SE_REPO_N="$(np "$SE_REPO")"
 
 SE_SID="serere"
-rr_state "$SE_SID" "{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":1,\"files\":{\"tests/x.sh\":\"$SE_OID\"}}}"
+rr_state "$SE_SID" "{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$SE_OID\"}}}"
 
 SENTINEL_CMD='echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"'
 # Neutral process cwd + no CLAUDE_PROJECT_DIR: the fixture repo is reachable
@@ -56,7 +56,7 @@ SE_STATE="$(rr_view "$SE_SID")"
 check_contains "SE2: write_code is complete after sentinel" '"wc_status":"complete"' "$SE_STATE"
 check_contains "SE3: review_tests reopened as write-code-stale" '"rt_status":"pending","rt_reopen":"write-code-stale"' "$SE_STATE"
 check_contains "SE4: review_scope_manifest kept, run_tests untouched" '"rt_manifest":"kept","run_tests":"pending"' "$SE_STATE"
-check_contains "SE5: write_code_scope_manifest = staged set at completion" "\"hooks/impl.js\":\"$SE_IMPL_OID\"" "$SE_STATE"
+check_contains "SE5: write_code_scope_manifest = staged set at completion" "\"tests/impl.sh\":\"$SE_IMPL_OID\"" "$SE_STATE"
 
 # SE6: notice text in mark hook output equals formatReviewTestsReopenNotice output
 check_contains "SE6: mark hook message contains formatReviewTestsReopenNotice output" "$(rr_notice review-tests-reopened write-code-stale)" "$SE_OUT"

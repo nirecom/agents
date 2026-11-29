@@ -112,13 +112,11 @@ function pmReviewCases(expect) {
   F.addRows(w.sid, [F.reqRow(2, w.A.session_id, 12, X.FP.b)]);
   expect("P2 late round-1 verdict after the round-2 request", "block", hook(w.A.session_id, pmCmd(w.sid, T1)));
   F.addRows(w.sid, [F.pmRow(2, "NOT_OK", w.A.session_id, 12, X.FP.b)]);
-  expect("P2 round CAP without AUTO_EXTEND -> request blocked", "block", hook(w.sid, reqCmd(w.sid, w.A.session_id, 12)));
+  expect("P2 round CAP -> request blocked (no extension round)", "block", hook(w.sid, reqCmd(w.sid, w.A.session_id, 12)));
   const e = world();
   F.addRows(e.sid, [F.reqRow(1, e.A.session_id, 12, X.FP.a), F.pmRow(1, "NOT_OK", e.A.session_id, 12, X.FP.a),
     F.reqRow(2, e.A.session_id, 12, X.FP.b), F.pmRow(2, "AUTO_EXTEND", e.A.session_id, 12, X.FP.b)]);
-  expect("P2 round CAP with the destination's AUTO_EXTEND -> request allowed", "approve", hook(e.sid, reqCmd(e.sid, e.A.session_id, 12)));
-  F.addRows(e.sid, [F.reqRow(3, e.A.session_id, 12, X.FP.c)]);
-  expect("P2 round 3 -> request blocked", "block", hook(e.sid, reqCmd(e.sid, e.A.session_id, 12)));
+  expect("P2 round CAP with a legacy AUTO_EXTEND row -> request blocked", "block", hook(e.sid, reqCmd(e.sid, e.A.session_id, 12)));
   const u = world();
   F.addRows(u.sid, [F.reqRow(1, u.A.session_id, 12, X.FP.a), F.userRow(1, 12, X.FP.a)]);
   expect("P2 verdict after the user row", "block", hook(u.A.session_id, pmCmd(u.sid, T1)));

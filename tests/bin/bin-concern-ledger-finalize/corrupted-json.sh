@@ -65,7 +65,7 @@ cj_parses() {
     printf '2\n' > "$(round_file "$PLANS" "$SID" "$CJ_FMT")"
     run_cli finalize --plans-dir "$PLANS" --session-id "$SID" --format "$CJ_FMT" \
         --mode terminal --reason "cap reached without convergence" --round 2 \
-        --cap 2 --max-extensions 0 --extensions-used 0
+        --cap 2
     GOOD="$(json_file "$PLANS" "$SID" "$CJ_FMT")"
     assert_eq "9a: a real finalize succeeds (precondition)" "0" "$LAST_RC"
     assert_eq "9a: the gate accepts the artifact finalize just wrote" \

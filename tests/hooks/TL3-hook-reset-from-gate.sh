@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Tests: hooks/gate-reset-from-sentinel.js, settings.json
-# Tags: TL3, run-e2e, hooks, pretooluse, reset-from, reset-allowance, permission, settings-registration, scope:issue-specific, pwsh-not-required, test-lang-exception:e2e
+# Tags: TL3, run-e2e, hooks, pretooluse, reset-from, reentry-limit, permission, settings-registration, scope:issue-specific, pwsh-not-required, test-lang-exception:e2e
 # The RESET_FROM PreToolUse hook copied from settings.json, in a REAL `claude -p` permission flow:
-# (A) within the reset allowance the canonical echo runs with no prompt and PostToolUse records
-# the reset, (B) with the allowance spent the hook asks, so the non-interactive turn refuses the
+# (A) below the reentry limit the canonical echo runs with no prompt and PostToolUse records
+# the reset, (B) when it takes write_code to 3 reentries the hook asks, so the turn refuses the
 # echo with the hook's own reason and no reset is recorded. No no-hook control: the host
 # auto-allows a read-only echo by itself, so a control could not refuse it.
 set -uo pipefail
@@ -95,7 +95,7 @@ sentinel_prompt() { # <reason>
 NEEDLE="WORKFLOW_RESET_FROM_write_code"
 SA="eeeeeeee-2852-4000-8000-0000000000a1"
 SB="eeeeeeee-2852-4000-8000-0000000000b1"
-WHY_A="tl3 within allowance"; WHY_B="tl3 allowance spent"
+WHY_A="tl3 below the reentry limit"; WHY_B="tl3 at the reentry limit"
 ASK_MARKER="needs your approval"
 
 case_begin "reset-from-gate-live" "hooks/gate-reset-from-sentinel.js"
@@ -118,13 +118,13 @@ cli_ok "$SB" B
 expect "A-echo-was-attempted (precondition)" "true" "$(probe_key "$SA" "$NEEDLE" attempted)" \
     "the model never issued the sentinel echo"
 expect "A-echo-runs-without-a-prompt" "executed" "$(outcome "$SA" "$NEEDLE")" \
-    "within the allowance the echo was refused or prompted -- the hook blocked a reset it should let through"
+    "below the reentry limit the echo was refused or prompted -- the hook blocked a reset it should let through"
 expect "A-reset-is-recorded" "yes" "$(has_reason "$SA" "$WHY_A")" \
     "the echo ran but PostToolUse workflow-mark did not record the reset"
 expect "B-echo-was-attempted (precondition)" "true" "$(probe_key "$SB" "$NEEDLE" attempted)" \
     "the model never issued the sentinel echo, so the ask was not exercised"
 expect "B-echo-is-refused-by-the-hook-ask" "true" "$(probe_key "$SB" "$NEEDLE" marker "$ASK_MARKER")" \
-    "the spent-allowance echo's result does not carry the hook's ask reason -- the hook's ask did not reach the host"
+    "the reentry-limit echo's result does not carry the hook's ask reason -- the hook's ask did not reach the host"
 expect "B-no-reset-is-recorded" "2 no" "$(reset_count "$SB") $(has_reason "$SB" "$WHY_B")" \
     "a reset was recorded although the hook asked in a non-interactive turn"
 case_end

@@ -54,7 +54,7 @@ function buildIncompleteStepsMessage(incomplete, incompleteReasons, docsOnly) {
     }
     if (step === "review_tests" && incompleteReasons[step] === "fingerprint-unavailable") {
       lines.push(
-        "    (note: fingerprint-unavailable — the review-scope fingerprint could not be computed (git error); run /review-tests from the linked worktree)"
+        "    (note: fingerprint-unavailable — the review-scope fingerprint could not be computed (a git error, or the detail plan could not be read); run /review-tests from the linked worktree and check that the detail plan file exists)"
       );
     }
     if (step === "review_tests" && incompleteReasons[step] === "stale-wsid") {

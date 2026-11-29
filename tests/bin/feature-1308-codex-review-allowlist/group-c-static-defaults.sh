@@ -25,47 +25,14 @@ echo "=== Group C: Static source checks ==="
   fi
 }
 
-# Case 15: review-plan-codex defaults CAP=1 for security-plan (not CAP=2)
+# Cases 15-18 (#3143): the per-format CAP=1 / MAX_EXTENSIONS=0 pins are retired; every
+# format defaults to a total of 2 rounds and no format sets its own cap or extensions.
 {
-  if grep -A3 'security-plan' "$CODEX_SRC" 2>/dev/null | grep -q 'CAP=1'; then
-    pass "15: bin/review-plan-codex sets CAP=1 for security-plan"
-  elif grep -E 'security-plan\).*CAP=1' "$CODEX_SRC" 2>/dev/null | grep -q .; then
-    pass "15: bin/review-plan-codex sets CAP=1 for security-plan (inline)"
+  if grep -qE '^[[:space:]]*CAP=2[[:space:]]*$' "$CODEX_SRC" 2>/dev/null \
+     && ! grep -qE 'CAP=1|MAX_EXTENSIONS' "$CODEX_SRC" 2>/dev/null; then
+    pass "15: bin/review-plan-codex defaults CAP=2 for every format, with no per-format cap or extensions"
   else
-    fail "15: bin/review-plan-codex missing CAP=1 for security-plan (pre-implementation)"
-  fi
-}
-
-# Case 16: review-plan-codex defaults CAP=1 for test-review (not CAP=2)
-{
-  if grep -A3 'test-review' "$CODEX_SRC" 2>/dev/null | grep -q 'CAP=1'; then
-    pass "16: bin/review-plan-codex sets CAP=1 for test-review"
-  elif grep -E 'test-review\).*CAP=1' "$CODEX_SRC" 2>/dev/null | grep -q .; then
-    pass "16: bin/review-plan-codex sets CAP=1 for test-review (inline)"
-  else
-    fail "16: bin/review-plan-codex missing CAP=1 for test-review (pre-implementation)"
-  fi
-}
-
-# Case 17: review-plan-codex defaults MAX_EXTENSIONS=0 for security-plan
-{
-  if grep -A5 'security-plan' "$CODEX_SRC" 2>/dev/null | grep -q 'MAX_EXTENSIONS=0'; then
-    pass "17: bin/review-plan-codex sets MAX_EXTENSIONS=0 for security-plan"
-  elif grep -E 'security-plan.*MAX_EXTENSIONS=0' "$CODEX_SRC" 2>/dev/null | grep -q .; then
-    pass "17: bin/review-plan-codex sets MAX_EXTENSIONS=0 for security-plan (inline)"
-  else
-    fail "17: bin/review-plan-codex missing MAX_EXTENSIONS=0 for security-plan (pre-implementation)"
-  fi
-}
-
-# Case 18: review-plan-codex defaults MAX_EXTENSIONS=0 for test-review
-{
-  if grep -A5 'test-review' "$CODEX_SRC" 2>/dev/null | grep -q 'MAX_EXTENSIONS=0'; then
-    pass "18: bin/review-plan-codex sets MAX_EXTENSIONS=0 for test-review"
-  elif grep -E 'test-review.*MAX_EXTENSIONS=0' "$CODEX_SRC" 2>/dev/null | grep -q .; then
-    pass "18: bin/review-plan-codex sets MAX_EXTENSIONS=0 for test-review (inline)"
-  else
-    fail "18: bin/review-plan-codex missing MAX_EXTENSIONS=0 for test-review (pre-implementation)"
+    fail "15: bin/review-plan-codex must default CAP=2 for every format and carry no CAP=1 / MAX_EXTENSIONS"
   fi
 }
 

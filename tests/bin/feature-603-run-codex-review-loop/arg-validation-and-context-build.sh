@@ -14,7 +14,7 @@ case_begin "arg-validation-and-context-build" "bin/run-codex-review-loop"
   PLANS=$(setup_plans_dir "$TMP")
   # No review-plan-codex needed — should fail at arg parsing
   invoke_wrapper "$MOCK" --session-id sid12 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 > /dev/null 2>&1
   rc=$?
   [[ $rc -eq 4 ]] && pass "12: missing --format → exit 4" || fail "12: missing --format → expected exit 4, got $rc"
@@ -28,7 +28,7 @@ case_begin "arg-validation-and-context-build" "bin/run-codex-review-loop"
   MOCK=$(setup_mock_env "$TMP")
   PLANS=$(setup_plans_dir "$TMP")
   invoke_wrapper "$MOCK" --format detail-plan --session-id sid13 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/nonexistent-draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/nonexistent-draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 > /dev/null 2>&1
   rc=$?
   [[ $rc -eq 4 ]] && pass "13: draft file missing → exit 4" || fail "13: draft file missing → expected exit 4, got $rc"
@@ -74,7 +74,7 @@ APPROVED
 OUT
 )"
   WORKFLOW_STATE_DIR="$WF14" invoke_wrapper "$MOCK" --format detail-plan --session-id sid14 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 > /dev/null 2>&1
   rc=$?
   count=$(cat "$COUNTER_FILE" 2>/dev/null || echo "0")
@@ -101,7 +101,7 @@ APPROVED
 OUT
 )"
   CAPTURED=$(invoke_wrapper "$MOCK" --format detail-plan --session-id sid15 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 2>/dev/null)
   rc=$?
   if [[ $rc -eq 0 ]] && echo "$CAPTURED" | grep -q 'begin-codex-output'; then

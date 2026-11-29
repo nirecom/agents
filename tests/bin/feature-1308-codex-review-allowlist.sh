@@ -165,7 +165,7 @@ ${body}
 
   run_with_timeout "$mock/bin/run-codex-review-loop" \
     --format "$format" --session-id "sid-${name}" --plans-dir "$plans" \
-    --draft-file "$plans/draft.md" --cap 1 --max-extensions 0 --extensions-used 0 \
+    --draft-file "$plans/draft.md" --cap 1 \
     --accepted-tradeoffs "$plans/outline.md" --round 1 > /dev/null 2>&1
   local rc=$?
 
@@ -219,8 +219,6 @@ invoke_real_review_plan_codex() {
     --input "$draft_file" \
     --round 1 \
     --cap 1 \
-    --max-extensions 0 \
-    --extensions-used 0 \
     --accepted-tradeoffs "$draft_file" \
     2>&1 || true
   rm -rf "$tmp_wrapper"

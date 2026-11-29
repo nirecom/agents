@@ -76,7 +76,8 @@ function staleReviewSession(tag) {
   const sid = X.nextSid(tag);
   const steps = {};
   for (const s of ["workflow_init", "clarify_intent", "research", "outline", "detail", "branching_complete", "write_tests"]) steps[s] = { status: "complete" };
-  steps.review_tests = { status: "complete", review_scope_manifest: { v: 1, files: { "tests/x.sh": "0".repeat(40) } } };
+  steps.detail = { status: "skipped" }; // a ran detail step with no readable detail file is fail-closed (#3143); skipped pins detail to "none"
+  steps.review_tests = { status: "complete", review_scope_manifest: { v: 2, detail: "none", files: { "tests/x.sh": "0".repeat(40) } } };
   for (const s of ["write_code", "run_tests", "review_security", "docs", "review_docs", "user_verification", "cleanup", "pre_final_report_gate", "final_report"]) {
     steps[s] = { status: "pending" };
   }
@@ -100,7 +101,7 @@ test("on a stale review scope the mark gate reopens review_tests; the reset and 
 test("a recorded-verdict skip never completes write_code nor reopens review_tests", () => {
   const { recordStepVerdict, RECORDED_VERDICT_REASONS } = require(path.join(ROOT, "hooks", "workflow-state", "record-step-verdict.js"));
   const { sid, repo } = staleReviewSession("reopen-rv");
-  X.F.S.markStep(sid, "outline", "pending");
+  X.F.S.markStep(sid, "outline", "pending", {}, { reentry: { cause: "reset", prefix: "fixture" } });
   const res = recordStepVerdict(sid, "outline", "skipped", { gate: "recorded-verdict", skipReason: RECORDED_VERDICT_REASONS.outline, repoDir: repo });
   assert.strictEqual(res.ok, true, `the recorded-verdict write ran: ${JSON.stringify(res)}`);
   assert.strictEqual(recorded(sid, "outline").status, "skipped", "the recorded-verdict path wrote its skip");

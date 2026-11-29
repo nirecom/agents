@@ -184,7 +184,8 @@ setup_repo_with_staged_tests() {
     git -C "$repo" add tests/feature-a.sh tests/feature-b.sh
 }
 
-# Helper: call computeReviewScopeFingerprint(repoDir) via node.
+# Helper: call computeReviewScopeFingerprint(repoDir, {sessionId}) via node. #3143: no sessionId
+# is detail-unreadable; a session with no complete detail step contributes detail "none".
 call_compute_token() {
     local repo="$1"
     run_with_timeout node -e "
@@ -194,7 +195,7 @@ call_compute_token() {
                 process.stdout.write('NOT_IMPLEMENTED');
                 process.exit(0);
             }
-            const r = m.computeReviewScopeFingerprint(process.argv[2]);
+            const r = m.computeReviewScopeFingerprint(process.argv[2], { sessionId: 't833-sid' });
             if (!r || !r.ok) { process.stdout.write('ERR'); }
             else if (!r.fingerprint) { process.stdout.write('EMPTY'); }
             else { process.stdout.write(String(r.fingerprint)); }
@@ -226,8 +227,8 @@ else
     fail "T10. expected new non-empty fingerprint differing from $TOKEN_A1, got: $TOKEN_A3"
 fi
 
-# T11: Only src/ files staged (no tests/) → still produces a valid fingerprint.
-# src/ is NOT an excluded path — all staged non-excluded paths are in scope (#2327).
+# T11: Only src/ files staged (no tests/) → empty scope. Since #3143 the scope is the staged
+# tests plus the detail plan, so src/ alone (detail "none") has no fingerprint (EMPTY), not ERR.
 REPO_B="$TMPDIR_BASE/repo-b"
 mkdir -p "$REPO_B"
 (
@@ -244,10 +245,10 @@ mkdir -p "$REPO_B/src"
 echo "module code" > "$REPO_B/src/index.js"
 git -C "$REPO_B" add src.js src/index.js
 TOKEN_B=$(call_compute_token "$REPO_B")
-if [ "$TOKEN_B" != "EMPTY" ] && [ "$TOKEN_B" != "ERR" ] && [ "$TOKEN_B" != "ERROR" ] && [ "$TOKEN_B" != "NOT_IMPLEMENTED" ] && [ -n "$TOKEN_B" ]; then
-    pass "T11. computeReviewScopeFingerprint returns valid fingerprint when only src/ files staged (all-scope rule)"
+if [ "$TOKEN_B" = "EMPTY" ]; then
+    pass "T11. computeReviewScopeFingerprint has an empty scope when only src/ files are staged (tests-only scope)"
 else
-    fail "T11. expected valid hex fingerprint for staged src/ files, got: $TOKEN_B"
+    fail "T11. expected EMPTY for staged src/ files only, got: $TOKEN_B"
 fi
 
 # T12: Non-git path → ERR ({ok:false})
@@ -381,7 +382,7 @@ assert_eq "T15.isStrictSentinel(reason-with->)" "NO" "$(eval_is_strict 'echo "<<
 MUTATION_PROBE="$SCRIPT_CHECKOUT_ROOT/bin/mutation-probe.sh"
 T17_ROOT="$TMPDIR_BASE/t17-probe"
 mkdir -p "$T17_ROOT/bin" "$T17_ROOT/hooks/lib" && cp "$MUTATION_PROBE" "$T17_ROOT/bin/" && cp "$SENTINEL_PATTERNS" "$T17_ROOT/hooks/lib/"
-printf '%s\n' 'const sp=require(process.argv[2]),q=String.fromCharCode(34);let n=0,bad=0;for(const[k,re]of Object.entries(sp)){const m=/^(.+?)_(RE_DQ|LOOKSLIKE_RE)$/.exec(k)||/^RE_(.+)_(DQ)$/.exec(k)||/^LOOKSLIKE_(.+)$/.exec(k);if(!m||!(re instanceof RegExp))continue;const dq=m[2]==="RE_DQ"||m[2]==="DQ",st=m[1].replace(/^WORKFLOW_/,"").replace(/_RETIRED$/,"").replace(/^RESET_FROM$/,"RESET_FROM_x").replace(/^MARKER$/,"MARK_STEP_x_complete"),p=!dq||/^(CLARIFY_INTENT_COMPLETE|MARK_STEP_)/.test(st)?"":st==="GLOSSARY_ACCEPTED"?": term=t — r":st==="THIS_PR_FINDING_ACCEPTED"?": key=0a1b2c3d r":st.startsWith("SUPERVISOR_")?": run-1 r":": r",s="echo "+q+"<<WORKFLOW_"+st+p+">>"+q;n++;if(!re.test(s)||!(dq?sp.isStrictSentinel(s):sp.isSentinel(s))){bad++;console.error("MISS "+k);}}process.exit(n>0&&bad===0?0:1);' > "$T17_ROOT/oracle.js"
+printf '%s\n' 'const sp=require(process.argv[2]),q=String.fromCharCode(34);let n=0,bad=0;for(const[k,re]of Object.entries(sp)){const m=/^(.+?)_(RE_DQ|LOOKSLIKE_RE|LOOKSLIKE)$/.exec(k)||/^RE_(.+)_(DQ)$/.exec(k)||/^LOOKSLIKE_(.+)$/.exec(k);if(!m||!(re instanceof RegExp))continue;const dq=m[2]==="RE_DQ"||m[2]==="DQ",st=m[1].replace(/^WORKFLOW_/,"").replace(/_RETIRED$/,"").replace(/^REENTRY_APPROVED$/,"REENTRY_APPROVED_detail").replace(/^RESET_FROM$/,"RESET_FROM_x").replace(/^MARKER$/,"MARK_STEP_x_complete"),p=!dq||/^(CLARIFY_INTENT_COMPLETE|MARK_STEP_)/.test(st)?"":st==="GLOSSARY_ACCEPTED"?": term=t — r":st==="THIS_PR_FINDING_ACCEPTED"?": key=0a1b2c3d r":st==="PM_REVIEW_ACCEPTED"?": intent rrr":st.startsWith("REENTRY_APPROVED")?": rrr":st.startsWith("SUPERVISOR_")?": run-1 r":": r",s="echo "+q+"<<WORKFLOW_"+st+p+">>"+q;n++;if(!re.test(s)||!(dq?sp.isStrictSentinel(s):sp.isSentinel(s))){bad++;console.error("MISS "+k);}}process.exit(n>0&&bad===0?0:1);' > "$T17_ROOT/oracle.js"
 t17_cmd="node $(printf '%q' "$T17_ROOT/oracle.js") $(printf '%q' "$T17_ROOT/hooks/lib/sentinel-patterns.js")"
 t17_real_before=$(cksum < "$SENTINEL_PATTERNS")
 oracle_out=$(bash -c "$t17_cmd" 2>&1); oracle_rc=$?

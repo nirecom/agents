@@ -214,7 +214,7 @@ echo "--- load 4: the sibling entrypoints that source the same library ---"
     rc=0
     O4L="$(run_with_timeout "$D4/bin/run-codex-review-loop" \
         --format "$FMT" --session-id "$SID" --plans-dir "$P4L" --draft-file "$P4L/draft.md" \
-        --cap 2 --max-extensions 2 --extensions-used 0 \
+        --cap 2 \
         --accepted-tradeoffs "$P4L/outline.md" --round 1 2>&1)" || rc=$?
     assert_eq "4: the review loop halts on the same absence" "4" "$rc"
     assert_eq "4: saying which library it needed" \
@@ -226,7 +226,7 @@ echo "--- load 4: the sibling entrypoints that source the same library ---"
     rc=0
     O4S="$(run_with_timeout "$D4/bin/run-codex-review-loop" \
         --format security-code --session-id "$SID" --plans-dir "$P4S" \
-        --cap 2 --max-extensions 1 --extensions-used 0 \
+        --cap 2 \
         --accepted-tradeoffs "$P4S/outline.md" 2>&1)" || rc=$?
     assert_eq "4: the security-code format halts on the same absence (CPR-ORTH)" "4" "$rc"
     assert_eq "4: saying which library it needed" \
@@ -253,7 +253,7 @@ echo "--- load 4: the sibling entrypoints that source the same library ---"
     rc=0
     O4B2="$(run_with_timeout "$D4B/bin/run-codex-review-loop" \
         --format security-code --session-id "$SID" --plans-dir "$P4B2" \
-        --cap 2 --max-extensions 1 --extensions-used 0 \
+        --cap 2 \
         --accepted-tradeoffs "$P4B2/outline.md" 2>&1)" || rc=$?
     assert_eq "4b: a complete tree reaches a verdict rather than the load guard" \
         "reached" "$(printf '%s' "$O4B2" | grep -q -F -e 'required library missing' && printf 'halted-on-load' || printf reached)"

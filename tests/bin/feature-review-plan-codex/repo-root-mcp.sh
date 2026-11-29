@@ -161,26 +161,15 @@ A_CFG="$A_TMP/agents"
 mkdir -p "$A_CFG/bin" "$A_CFG/rules"
 echo "# core principles stub" > "$A_CFG/rules/core-principles.md"
 
-# Copy run-codex-review-loop and required helpers under test
+# The copied loop resolves its libs (#2276), the concern-ledger CLI and the
+# review record (bin/review-rounds + hooks/workflow-state, #2938/#3143) under its
+# own checkout, so the fixture mirrors the whole bin/ and hooks/ trees; a missing
+# piece kills the loop before the mock reviewer is ever invoked (leaving
+# $A_RPC_ARGS absent — the A3/A4 failure mode). The stubs below overwrite the copies.
+cp -R "$AGENTS_ROOT/bin/." "$A_CFG/bin/"
+cp -R "$AGENTS_ROOT/hooks" "$A_CFG/hooks"
 cp "$RUN_LOOP" "$A_CFG/bin/run-codex-review-loop"
 chmod +x "$A_CFG/bin/run-codex-review-loop"
-if [[ -f "$AGENTS_ROOT/bin/review-loop-verdict" ]]; then
-    cp "$AGENTS_ROOT/bin/review-loop-verdict" "$A_CFG/bin/review-loop-verdict"
-    chmod +x "$A_CFG/bin/review-loop-verdict"
-fi
-
-# #2276 extracted the loop's per-format table and verdict handling into
-# bin/lib/codex-review-loop/*.sh (format-params, round-counter, ledger-verdict,
-# path-parse, ref-kind-input, verdict-dispatch) plus bin/lib/safe-state-path.sh,
-# and run-codex-review-loop now resolves the concern-ledger CLI (bin/concern-ledger
-# + bin/lib/concern-ledger.sh + bin/lib/concern-ledger/) unconditionally at
-# startup. The copied loop resolves all of these under its own checkout, so the
-# fixture must mirror the real bin/lib tree and the ledger CLI or the loop dies at
-# its first `die "required library missing"` before the mock reviewer is ever
-# invoked (leaving $A_RPC_ARGS absent — the A3/A4 failure mode).
-cp -R "$AGENTS_ROOT/bin/lib" "$A_CFG/bin/lib"
-cp "$AGENTS_ROOT/bin/concern-ledger" "$A_CFG/bin/concern-ledger"
-chmod +x "$A_CFG/bin/concern-ledger"
 
 # Stub build-codex-context (touches --output)
 cat > "$A_CFG/bin/build-codex-context" << 'STUB_EOF'
@@ -227,7 +216,6 @@ CODEX_MCP_FS=off _timeout bash "$A_CFG/bin/run-codex-review-loop" \
   --plans-dir "$A_PLANS" \
   --draft-file "$A_DRAFT" \
   --cap 3 \
-  --max-extensions 2 \
   --accepted-tradeoffs "$A_TRADEOFFS" \
   --round 1 \
   --repo-root "$A_REPO" \
@@ -258,7 +246,6 @@ A_EXIT=0
     --plans-dir "$A_PLANS" \
     --draft-file "$A_DRAFT" \
     --cap 3 \
-    --max-extensions 2 \
     --accepted-tradeoffs "$A_TRADEOFFS" \
     --round 1 \
     >/dev/null 2>&1 ) || A_EXIT=$?

@@ -24,8 +24,8 @@ assert_eq "R1: --draft-file is rejected for a ref-kind format instead of silentl
 
 new_env
 LAST_OUT="$(cd "$RL_REPO" && PATH="$RL_PATH" bash "$LOOP_BIN" --format "$LOOP_FORMAT" \
-    --session-id "$SID" --plans-dir "$PLANS" --cap 2 --max-extensions 1 \
-    --extensions-used 0 --repo-root "$RL_REPO" 2>&1)"
+    --session-id "$SID" --plans-dir "$PLANS" --cap 2 \
+    --repo-root "$RL_REPO" 2>&1)"
 assert_eq "R1: a missing --accepted-tradeoffs is still a usage error" "4" "$?"
 
 new_env
@@ -180,13 +180,14 @@ new_env
 RL_CODEX_BODY="$PLANS/body-a1-seed.txt"
 mk_body "$RL_CODEX_BODY" \
     "$(anchored HIGH C1 'reviewed.txt' 3 'unvalidated input' 'validate-a1-prior')"
-run_loop_sc   # round 1 → C1 open, exit 1; round counter = 1
+run_loop_sc   # round 1 → C1 open, exit 1
 
-rm -f "$(round_file)"
+# #3143: the round comes from the review record, so deleting round-number.txt no
+# longer re-enters ROUND=1; the second run is round 2 with the open ledger.
 RL_CODEX_BODY="$PLANS/body-a1-r2.txt"
 mk_body "$RL_CODEX_BODY" \
     "$(anchored HIGH C1 'reviewed.txt' 3 'unvalidated input' 'validate-a1-r2')"
-run_loop_sc   # ROUND=1 with existing open ledger
+run_loop_sc   # round 2 with existing open ledger
 
 A1_PROMPT="$(cat "$PLANS/prompt.txt" 2>/dev/null || true)"
 assert_contains \
@@ -206,16 +207,17 @@ mk_body "$RL_CODEX_BODY" \
     "$(anchored HIGH C1 'reviewed.txt' 5 'sql injection' 'parameterize-a2')"
 run_loop_sc   # round 1 → C1 open, exit 1
 
-rm -f "$(round_file)"
+# #3143: round 2 (record-derived) is the cap round, so the C1 still open after the
+# ledger pass ends the loop HIGH_UNRESOLVED (exit 6) instead of continuing.
 RL_CODEX_BODY="$PLANS/body-a2-clean.txt"
 mk_clean_body "$RL_CODEX_BODY"
-run_loop_sc   # ROUND=1, open ledger, APPROVED verdict from codex
+run_loop_sc   # round 2, open ledger, APPROVED verdict from codex
 
 assert_eq \
-    "A2: APPROVED at ROUND=1 with open C triggers ledger pass, open C1 persists, exit 1" \
-    "1" "$LAST_RC"
+    "A2: APPROVED with open C triggers ledger pass, open C1 persists, exit 6 at the cap round" \
+    "6" "$LAST_RC"
 assert_eq \
-    "A2: ledger survives (else-branch cleanup_ledger not reached when NEEDS_LEDGER_PASS=1)" \
+    "A2: ledger survives (cleanup_ledger not reached when NEEDS_LEDGER_PASS=1)" \
     "present" "$(file_state "$(ledger_file)")"
 
 # --- A3: new ROUND=1 with no ledger → no --concerns-file (invariant) --------
@@ -283,7 +285,6 @@ WRAPPER="$AGENTS_ROOT/skills/review-code-security/scripts/run-codex-review-loop.
 run_wrapper_sc() {
     WRAP_OUT="$(cd "$RL_REPO" && PATH="$RL_PATH" \
         SESSION_ID="$SID" PLANS_DIR="$PLANS" \
-        EXTENSIONS_USED="$RL_EXT_USED" \
         CTX_SURVEY_CODE="" CTX_SURVEY_HISTORY="" CTX_CONCERNS_LOG="" \
         CODEX_MOCK_BODY="$RL_CODEX_BODY" CODEX_MOCK_EXIT="$RL_CODEX_EXIT" \
         CODEX_MOCK_PROMPT="$PLANS/prompt.txt" \

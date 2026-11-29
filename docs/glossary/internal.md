@@ -121,8 +121,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 ### review round
 
-- **Definition**: One reviewer run of the shared codex review loop; CAP is the normal ceiling on rounds, and MAX_EXTENSIONS is the extra rounds allowed only while HIGH concerns remain.
-  "2+1" means CAP=2 / MAX_EXTENSIONS=1.
+- **Definition**: One reviewer run of the shared codex review loop, numbered from the review record; CAP=2 is the total ceiling on rounds, with no extension round.
 - **Related**: [skills/_shared/codex-review-loop.md](../../skills/_shared/codex-review-loop.md)
 
 ### SCRIPT_CHECKOUT_ROOT

@@ -21,15 +21,15 @@ function manifestFiles(input) {
   return files && typeof files === "object" && !Array.isArray(files) ? files : null;
 }
 
-// The review-scope annotation fields: the per-file manifest, plus tombstones for the
-// legacy token and the write_code reopen mark (a fresh review supersedes both).
-function buildReviewScopeAnnotation(files) {
-  return { review_scope_manifest: { v: 1, files: { ...files } }, token: null, reopen_reason: null };
+// The review-scope annotation fields: the v2 manifest (a plain map has detail "none"), plus
+// tombstones for the legacy token and the write_code reopen mark (a fresh review supersedes both).
+function buildReviewScopeAnnotation(input) {
+  const detail = input && typeof input.detail === "string" && manifestFiles(input) !== input ? input.detail : "none";
+  return { review_scope_manifest: { v: 2, files: { ...manifestFiles(input) }, detail }, token: null, reopen_reason: null };
 }
 
 function markReviewTestsComplete(sessionId, files, extraFields = {}) {
-  const map = manifestFiles(files);
-  if (!map) throw new Error("markReviewTestsComplete: files must be a { path: oid } object");
+  if (!manifestFiles(files)) throw new Error("markReviewTestsComplete: files must be a { path: oid } object");
   const { resolveWorkflowSessionId } = require("../../lib/resolve-workflow-session-id");
   let wsid = null;
   try { wsid = resolveWorkflowSessionId() || null; } catch (_) {}
@@ -37,7 +37,7 @@ function markReviewTestsComplete(sessionId, files, extraFields = {}) {
   // extraFields.wsid is the caller's own evidence and must win over the ambient probe.
   // A clean COMPLETE drops a past round's warning and acceptance reason; the WARNINGS path overrides
   // via extraFields. Recorded as observed by markStep (cleared by the handler), not declared.
-  markStep(sessionId, "review_tests", "complete", { ...buildReviewScopeAnnotation(map), ...warningsTombstoneFields(), wsid, ...extraFields });
+  markStep(sessionId, "review_tests", "complete", { ...buildReviewScopeAnnotation(files),...warningsTombstoneFields(), wsid, ...extraFields });
 }
 
 const CLEAR_OUTCOME = Object.freeze({
@@ -155,7 +155,7 @@ function warningsTombstoneFields() {
 function clearReviewTestsWarnings(sessionId, reason, manifest, opts = {}) {
   assertValidSessionId(sessionId); // explicit guard: readState's try-catch swallows errors
   if (!readState(sessionId)) return CLEAR_OUTCOME.NO_STATE; // fail-open: nothing to clear
-  const files = manifestFiles(manifest);
+  const files = manifestFiles(manifest) ? manifest : null;
   const origin = "clear-review-tests-warnings";
   const ann = (key, value, provenance, o = origin) => ({ kind: "step_annotation", step: "review_tests", key, value, provenance, origin: o });
   let outcome = CLEAR_OUTCOME.NOTHING_TO_CLEAR;
@@ -229,6 +229,10 @@ function recordWriteCodeCompletionScope(sessionId, snapshot, decide) {
     if (!reason) return out;
     out.push({ kind: "step_status", step: "review_tests", status: "pending", provenance: "observed", origin });
     out.push({ kind: "step_annotation", step: "review_tests", key: "reopen_reason", value: reason, provenance: "observed", origin });
+    const rtSeq = _events.reduce((m, e) => (e && e.kind === "step_status" && e.step === "review_tests" && e.status === "complete" ? Math.max(m, e.seq) : m), 0);
+    const reentry = require("../reentry/record").reentryEventFor(current, _events, "review_tests",
+      { cause: "stale-test-review", triggerId: `review_tests-complete:${rtSeq}`, origin, provenance: "observed" });
+    if (reentry) out.push(reentry);
     return out;
   });
   return { reopened: !!reason, reason };

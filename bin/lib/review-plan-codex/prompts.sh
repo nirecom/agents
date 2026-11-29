@@ -12,7 +12,7 @@ rpc_build_criteria_block() {
     codex_core_emit_failed "PROJECT_ROOT_ARG is not a directory: $PROJECT_ROOT_ARG"
     exit 0
   fi
-  CRITERIA_TEXT="$(codex_core_review_criteria_block "$PROJECT_ROOT_ARG")" || { codex_core_emit_failed "review criteria unavailable"; exit 0; }
+  CRITERIA_TEXT="$(codex_core_review_criteria_block "$PROJECT_ROOT_ARG" "$FORMAT")" || { codex_core_emit_failed "review criteria unavailable"; exit 0; }
   CRITERIA_BLOCK="${CRITERIA_TEXT}"$'\n\n'
 }
 

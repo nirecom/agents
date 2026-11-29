@@ -264,7 +264,7 @@ _run_loop_1455() {
   # Capture the loop's exit code; `|| true` here would always yield 0.
   ( cd "$repo" && AGENTS_MAIN_ROOT="$fake" SESSION_ID="sid1455" PLANS_DIR="$plans" \
       CLAUDE_CODE_SESSION_ID="sid1455" \
-      EXTENSIONS_USED=0 "$RWT" 40 bash "$fake/$LOOP_REL" >/dev/null 2>&1 ) || ec=$?
+      "$RWT" 40 bash "$fake/$LOOP_REL" >/dev/null 2>&1 ) || ec=$?
   printf '%s' "$ec"
 }
 
@@ -297,7 +297,7 @@ REPO_RL2="$(_build_git_repo_1455)"
 STDERR_RL2="$_TMPROOT/stderr_rl2.txt"
 ( cd "$REPO_RL2" && AGENTS_MAIN_ROOT="$FAKE_RL2" SESSION_ID="sid1455" PLANS_DIR="$PLANS_RL2" \
     CLAUDE_CODE_SESSION_ID="sid1455" \
-    EXTENSIONS_USED=0 "$RWT" 40 bash "$FAKE_RL2/$LOOP_REL" >/dev/null 2>"$STDERR_RL2" ) || true
+    "$RWT" 40 bash "$FAKE_RL2/$LOOP_REL" >/dev/null 2>"$STDERR_RL2" ) || true
 if [ -f "$STDERR_RL2" ] && grep -qiE "INPUT_ERROR|/some/path" "$STDERR_RL2"; then
   pass "RL-2 INPUT_ERROR path appears on stderr"
 else

@@ -22,8 +22,8 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # meet a directory at the record path; FX_CLOSE_FAIL=1 lets the append land but turns this
 # run's inflight into a non-empty directory, so the close after it fails.
 # FX_APPEND_LAND_THEN_FAIL=1 runs the real append, then ends 4 whatever it returned.
-# FX_MOVE_ROUND_NAME / FX_MOVE_ROUND_TO: derive-ext (between prestaged_next_round and the
-# advance) writes that counter file as another writer would.
+# FX_MOVE_ROUND_NAME / FX_MOVE_ROUND_TO: next-round (the record-derived round, #3143) writes
+# that counter file as another writer would.
 mv "$ROOT/bin/review-rounds" "$ROOT/bin/review-rounds-real"
 cat > "$ROOT/bin/review-rounds" <<'STUB'
 #!/usr/bin/env node
@@ -34,7 +34,7 @@ const { spawnSync } = require("child_process");
 const argv = process.argv.slice(2);
 const opt = (k) => { const i = argv.indexOf(`--${k}`); return i < 0 ? "" : argv[i + 1]; };
 const real = () => spawnSync(process.execPath, [path.join(__dirname, "review-rounds-real"), ...argv], { stdio: "inherit" }).status;
-if (argv[0] === "derive-ext" && process.env.FX_MOVE_ROUND_NAME) {
+if (argv[0] === "next-round" && process.env.FX_MOVE_ROUND_NAME) {
   const ctlDir = path.join(process.env.WORKFLOW_STATE_DIR, `${opt("session")}.control`);
   fs.writeFileSync(path.join(ctlDir, process.env.FX_MOVE_ROUND_NAME), `${process.env.FX_MOVE_ROUND_TO}\n`);
 }
@@ -68,7 +68,8 @@ if [[ "${1:-}" == reduce && "${FX_REDUCE_FAIL:-}" == 1 ]]; then exit 7; fi
 exit "$rc"
 STUB
 
-CAP=(--cap 4 --max-extensions 0 --extensions-used 0)
+# Cap 4 keeps round 2 a continuing round, so each undo is observed mid-loop (#3143: no extension flags).
+CAP=(--cap 4)
 # state <sid> <fmt> — ledger | unresolved-concerns | ROUND_FILE | rows, as one comparable line.
 state() {
     printf '%s|%s|%s|%s' "$(clf_digest "$(ledger_of "$1" "$2")")" "$(clf_digest "$(artifact_of "$1" "$2")")" \
@@ -196,7 +197,7 @@ led0="$(clf_digest "$(ledger_of "$sid" "$F")")"
 report "$FX_TMP/$sid-r2.md" NEEDS_REVISION "C1: resolved — kept now" "C2: unresolved — still rewritten"
 FX_APPEND_LAND_THEN_FAIL=1 fb "$sid" "$F" "$FX_TMP/$sid-r2.md" "${CAP[@]}"
 assert_eq "landed append: the record holds round 1 and round 2" "2" "$(rows "$sid" "$F")"
-assert_eq "landed append: the last row is round 2" "2" "$(row "$sid" "$F" -1 counter_round)"
+assert_eq "landed append: the last row is round 2" "2" "$(row "$sid" "$F" -1 round)"
 assert_eq "landed append: the counter holds round 2 (NEEDS_REVISION continues)" "2" "$(clf_read "$(round_file "$sid" "$F")")"
 assert_ne "landed append: the ledger keeps this round's fold" "$led0" "$(clf_digest "$(ledger_of "$sid" "$F")")"
 assert_eq "landed append: C1 is resolved by this round" "resolved" \
@@ -257,25 +258,21 @@ assert_eq "after a recorded fallback round: no round lock is left" "missing" \
 case_end
 
 echo ""
-echo "=== C3: a round counter moved between the next-round read and the advance halts untouched ==="
-case_begin "round-moved-before-the-advance-exits-4-untouched" "bin/lib/codex-review-loop/prestaged-path-pass.sh"
+echo "=== C3: a round-number file rewritten by another writer loses to the record (#3143) ==="
+case_begin "moved-round-file-loses-to-the-record" "bin/lib/codex-review-loop/prestaged-path-pass.sh"
 sid=t7m
 F=outline-plan
 round_one "$sid" "$F"
 rf="$(round_file "$sid" "$F")"
-led0="$(clf_digest "$(ledger_of "$sid" "$F")")|$(clf_digest "$(artifact_of "$sid" "$F")")"
 report "$FX_TMP/$sid-r2.md" "$(verdict_of "$F")" "C1: resolved — kept now" "C2: unresolved — still rewritten"
 FX_MOVE_ROUND_NAME="${rf#"$(ctl "$sid")/"}" FX_MOVE_ROUND_TO=3 fb "$sid" "$F" "$FX_TMP/$sid-r2.md" "${CAP[@]}"
-assert_eq "round moved: exit 4" "4" "$L_RC"
-assert_contains "round moved: stderr names the move" "the round moved from 2 to 4" "$L_ERR"
-assert_eq "round moved: ledger and unresolved-concerns as before the round" "$led0" \
-    "$(clf_digest "$(ledger_of "$sid" "$F")")|$(clf_digest "$(artifact_of "$sid" "$F")")"
-assert_eq "round moved: the counter rolls back to the other writer's value, not this run's 4" "3" "$(clf_read "$rf")"
-assert_eq "round moved: no row is appended" "1" "$(rows "$sid" "$F")"
-assert_eq "round moved: the row is not parked" "missing" "$(clf_file_state "$(side "$sid" "$F" -unrecorded.jsonl)")"
-assert_eq "round moved: no inflight left" "0" "$(inflights "$sid" "$F")"
-assert_eq "round moved: no snapshot dir is left" "0" "$(snaps "$sid")"
-assert_eq "round moved: no round lock is left" "missing" "$(clf_file_state "$rf.lock")"
+assert_eq "round file moved to 3: the round still runs (record-derived), exit 1" "1" "$L_RC"
+assert_eq "round file moved: the new row is round 2, from the record, not 3 or 4" "2|2" \
+    "$(rows "$sid" "$F")|$(row "$sid" "$F" -1 round)"
+assert_eq "round file moved: the row is not parked" "missing" "$(clf_file_state "$(side "$sid" "$F" -unrecorded.jsonl)")"
+assert_eq "round file moved: no inflight left" "0" "$(inflights "$sid" "$F")"
+assert_eq "round file moved: no snapshot dir is left" "0" "$(snaps "$sid")"
+assert_eq "round file moved: no round lock is left" "missing" "$(clf_file_state "$rf.lock")"
 case_end
 
 finish

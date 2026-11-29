@@ -62,6 +62,9 @@ fc_env() {
         printf 'C1|HIGH|open|1|1|bin/x#fn:security|d15c11|review-code-codex|review-code-codex|-|%s\n' \
             "$FC_TEXT"
     } > "$FCLED"
+    # #3143 S10: the record's round-1 row makes round 2 the next one; the counter file is
+    # kept only so F1 can see a failed round roll it back.
+    seed_row "$SID" "$LOOP_FORMAT" 1
     printf '1\n' > "$(round_file "$PLANS" "$SID")"
     FC_BEFORE="$(digest "$FCLED")"
     RL_REPO="$REPO"
@@ -158,6 +161,7 @@ fc_check2() {
 # ---------------------------------------------------------------------------
 {
     fc_env 3
+    seed_row "$SID" "$LOOP_FORMAT" 2
     fc_shim stage
     fc_scan_run "$(fc_report 3)"
     FC_JSON="$(json_file "$PLANS" "$SID")"
@@ -184,6 +188,8 @@ fc_check2() {
 # ---------------------------------------------------------------------------
 {
     fc_env 4
+    # The scanner JOINs the round the reviewer pass opened, so the record holds round 2.
+    seed_row "$SID" "$LOOP_FORMAT" 2
     fc_shim reduce
     fc_scan_run "$(fc_report 4)"
     FC_JSON4="$(json_file "$PLANS" "$SID")"

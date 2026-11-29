@@ -5,7 +5,7 @@
 // #3144 C1 (S1-3, S1-4): the verdict CLI re-judges a caller whose sid differs from --session-id (the PM route),
 // stamps its findings pm:<caller> and strips route-only reporters on the other route; review-rounds append
 // --format pm-review writes the request row (round = max request/user round + 1, cap exit) and the PM verdict
-// row only for the round / HEAD / PR of the last request row, writing --high at round CAP as AUTO_EXTEND.
+// row only for the round / HEAD / PR of the last request row (no --high / AUTO_EXTEND since #3143).
 // TL3 gap (what this test does NOT catch):
 // - a real PM session's CLAUDE_CODE_SESSION_ID in its Bash tool (the test sets it on the spawned CLI)
 // - a forge owner lookup (owner-stub-preload.js answers it through NODE_OPTIONS)
@@ -183,12 +183,9 @@ test("C1 review-rounds request row: REQUESTED at max(request,user)+1 with HEAD a
   const e = world();
   F.addRows(e.sid, [F.reqRow(1, e.A.session_id, 12, HEAD), F.pmRow(1, "NOT_OK", e.A.session_id, 12, HEAD),
     F.reqRow(2, e.A.session_id, 12, HEAD), F.pmRow(2, "AUTO_EXTEND", e.A.session_id, 12, HEAD)]);
-  const re = request(e.sid, e.A.session_id, 12);
-  assert.strictEqual(re.status, 0, `AUTO_EXTEND at CAP allows round 3: ${re.err}`);
-  assert.strictEqual(F.readRows(e.sid).at(-1).counter_round, 3);
-  F.addRows(e.sid, [F.pmRow(3, "AUTO_EXTEND", e.A.session_id, 12, HEAD)]);
   const ne = F.readRows(e.sid).length;
-  assert.notStrictEqual(request(e.sid, e.A.session_id, 12).status, 0, "round 3 -> cap exit");
+  // #3143: no extension round; a legacy AUTO_EXTEND row reads like NOT_OK and the reader does not fail.
+  assert.notStrictEqual(request(e.sid, e.A.session_id, 12).status, 0, "legacy AUTO_EXTEND at CAP -> cap exit");
   assert.strictEqual(F.readRows(e.sid).length, ne);
 });
 caseEnd();
@@ -233,15 +230,13 @@ test("C1 review-rounds verdict row: written at the PM's round/HEAD/PR; mismatch,
 });
 caseEnd();
 
-caseBegin("C1 review-rounds --high is AUTO_EXTEND only at round CAP", "bin/review-rounds");
-test("C1 review-rounds --high: NOT_OK at round 1, AUTO_EXTEND at round 2 (CAP)", () => {
+caseBegin("C1 review-rounds has no --high / AUTO_EXTEND (#3143)", "bin/review-rounds");
+test("C1 review-rounds --high is rejected; NOT_OK at the CAP stays NOT_OK", () => {
   const w = world();
   F.addRows(w.sid, [F.reqRow(1, w.A.session_id, 12, HEAD)]);
-  assert.strictEqual(pmVerdict(w.sid, w.A.session_id, { round: 1, fp: HEAD, pr: 12, verdict: "NOT_OK", high: true }).status, 0);
-  assert.strictEqual(F.readRows(w.sid).at(-1).verdict, "NOT_OK");
-  F.addRows(w.sid, [F.reqRow(2, w.A.session_id, 12, X.FP.b)]);
-  assert.strictEqual(pmVerdict(w.sid, w.A.session_id, { round: 2, fp: X.FP.b, pr: 12, verdict: "NOT_OK", high: true }).status, 0);
-  assert.strictEqual(F.readRows(w.sid).at(-1).verdict, "AUTO_EXTEND");
+  const n0 = F.readRows(w.sid).length;
+  assert.notStrictEqual(pmVerdict(w.sid, w.A.session_id, { round: 1, fp: HEAD, pr: 12, verdict: "NOT_OK", high: true }).status, 0, "--high rejected");
+  assert.strictEqual(F.readRows(w.sid).length, n0, "--high writes nothing");
   const v = world();
   F.addRows(v.sid, [F.reqRow(1, v.A.session_id, 12, HEAD), F.pmRow(1, "NOT_OK", v.A.session_id, 12, HEAD),
     F.reqRow(2, v.A.session_id, 12, X.FP.b)]);
@@ -298,7 +293,7 @@ test("C1 Parameters table: a pm-review column with CAP 2, MAX_EXTENSIONS 1, NON_
   const rows = {};
   for (let i = head + 2; i < md.length && md[i].startsWith("|"); i += 1) rows[cells(md[i])[0]] = cells(md[i])[col];
   assert.strictEqual(rows.CAP, "2");
-  assert.strictEqual(rows.MAX_EXTENSIONS, "1");
+  assert.strictEqual(rows.MAX_EXTENSIONS, undefined, "no MAX_EXTENSIONS row (#3143)");
   assert.strictEqual(String(rows.NON_APPROVED_VERDICT).replace(/:$/, ""), NON_APPROVED_VERDICT["pm-review"]);
 });
 caseEnd();

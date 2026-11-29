@@ -75,6 +75,8 @@ const state = { version: 1, session_id: process.env.STATE_SID, created_at: now, 
 fs.writeFileSync(process.env.STATE_FILE, JSON.stringify(state, null, 2));
 ' "$ROOT_NODE"
   node "$ROOT_NODE/tests/lib/plan-approval-fixture.js" inject "$file" clarify_intent outline detail >/dev/null
+  # #3143: review_tests complete counts only with the v2 review-scope manifest (detail-plan hash).
+  node "$ROOT_NODE/tests/lib/review-scope-fixture.js" inject "$file" "$2" >/dev/null
 }
 
 payload() {

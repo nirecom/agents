@@ -71,7 +71,7 @@ wrapa() {
     W_RC=0
     W_OUT="$( cd "$REPO" || exit 1
         export AGENTS_MAIN_ROOT="$ROOT"
-        SESSION_ID="$sid" PLANS_DIR="$P" EXTENSIONS_USED="${WRAP_EXT:-0}" \
+        SESSION_ID="$sid" PLANS_DIR="$P" \
             bash "$ROOT/skills/$skill/scripts/run-codex-review-loop.sh" "$@" 2>"$errf"
     )" || W_RC=$?
     W_ERR="$(cat "$errf" 2>/dev/null)"

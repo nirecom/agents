@@ -35,7 +35,7 @@ frs() {
     S_RC=0
     S_OUT="$( cd "$REPO" || exit 1
         export AGENTS_MAIN_ROOT="$ROOT"
-        SESSION_ID="$sid" PLANS_DIR="$P" EXTENSIONS_USED=0 bash "$FRS" "$@" 2>"$errf"
+        SESSION_ID="$sid" PLANS_DIR="$P" bash "$FRS" "$@" 2>"$errf"
     )" || S_RC=$?
     S_ERR="$(cat "$errf" 2>/dev/null)"
 }

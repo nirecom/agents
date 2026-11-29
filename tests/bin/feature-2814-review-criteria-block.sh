@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2814-review-criteria-block.sh
 # Tests: bin/lib/codex-review-criteria.sh, bin/review-criteria-block, bin/lib/codex-core.sh, skills/_shared/review-criteria.md, skills/_shared/severity.md
-# Tags: TL2, codex, review, review-criteria, severity, nfr, prompt, fail-closed, issue-2814, scope:issue-specific, pwsh-not-required, issue-2020, threat-boundary, criteria-hash
+# Tags: TL2, codex, review, review-criteria, severity, nfr, prompt, fail-closed, issue-2814, scope:issue-specific, pwsh-not-required, issue-2020, threat-boundary, criteria-hash, issue-3143, criteria-format
 # #2814 reopen R1 (T2, T10): codex_core_review_criteria_block emits [REVIEW CRITERIA], then
 # [SEVERITY DEFINITION], then the PROJECT NFR block; example blocks are stripped before delivery
 # (CRLF tag lines too); a malformed example block or a missing file fails closed; the CLI is
@@ -327,6 +327,77 @@ fn "$TREE" codex_core_review_criteria_block "$PROJ"
 ck "nfr empty: exits 0" "0" "$FN_RC"
 ck "nfr empty: line 3 is nfr:absent" "nfr:absent" "$(sed -n 3p "$HO3" 2>/dev/null | tr -d '\r')"
 unset REVIEW_CRITERIA_HASH_OUT; rm -f "$EEK"
+case_end
+
+# #3143 S7: a <!-- code-review-only --> … <!-- /code-review-only --> section reaches the reviewer only
+# for format security-code; every other format drops it. The marker lines never reach anyone.
+FT="$RC_ROOT/fmt-tree"
+mkdir -p "$FT/bin" "$FT/skills/_shared"
+cp -r "$REAL/bin/lib" "$FT/bin/lib"
+[ -f "$REAL/bin/review-criteria-block" ] && cp "$REAL/bin/review-criteria-block" "$FT/bin/review-criteria-block"
+FT_CRIT="$FT/skills/_shared/review-criteria.md"
+printf '# Fixture severity\n- HIGH: fixture\n' > "$FT/skills/_shared/severity.md"
+printf '# Fixture criteria\nkeep-1\n<!-- code-review-only -->\nCRONLY-BODY\n<!-- /code-review-only -->\nkeep-2\n' > "$FT_CRIT"
+printf '# Fixture criteria\nkeep-1\nCRONLY-BODY\nkeep-2\n' > "$RC_ROOT/fmt-want-keep.txt"
+printf '# Fixture criteria\nkeep-1\nkeep-2\n' > "$RC_ROOT/fmt-want-strip.txt"
+# crit_of <format...> — the REVIEW CRITERIA frame body of the fixture block for that format.
+crit_of() { fn "$FT" codex_core_review_criteria_block "" "$@"; between "$OUT" '[REVIEW CRITERIA START]' '[REVIEW CRITERIA END]' > "$RC_ROOT/fmt-got.txt"; }
+
+case_begin "code-review-only-kept-for-security-code" "bin/lib/codex-review-criteria.sh"
+crit_of security-code
+ck "format security-code: exits 0" "0" "$FN_RC"
+ck "format security-code: the section body is kept, the markers dropped" "same" "$(same "$RC_ROOT/fmt-got.txt" "$RC_ROOT/fmt-want-keep.txt")"
+ck "format security-code: no marker line survives" "0" "$(grep -c -F 'code-review-only' "$OUT")"
+case_end
+
+case_begin "code-review-only-stripped-for-other-formats" "bin/lib/codex-review-criteria.sh"
+for f in default empty security-plan code; do
+  case "$f" in default) crit_of ;; empty) crit_of "" ;; *) crit_of "$f" ;; esac
+  ck "format $f: exits 0" "0" "$FN_RC"
+  ck "format $f: the section and its markers are dropped" "same" "$(same "$RC_ROOT/fmt-got.txt" "$RC_ROOT/fmt-want-strip.txt")"
+  ck "format $f: no section body leaks" "0" "$(grep -c -F 'CRONLY-BODY' "$OUT")"
+done
+case_end
+
+case_begin "code-review-only-malformed-fails-closed" "bin/lib/codex-review-criteria.sh"
+cp "$FT_CRIT" "$FT_CRIT.good"
+for bad in nested unclosed unmatched; do
+  case "$bad" in
+    nested) printf 'a\n<!-- code-review-only -->\n<!-- code-review-only -->\nx\n<!-- /code-review-only -->\n<!-- /code-review-only -->\nb\n' > "$FT_CRIT" ;;
+    unclosed) printf 'a\n<!-- code-review-only -->\nCRONLY-BODY\nb\n' > "$FT_CRIT" ;;
+    unmatched) printf 'a\nx\n<!-- /code-review-only -->\nb\n' > "$FT_CRIT" ;;
+  esac
+  for f in security-code security-plan; do
+    fn "$FT" codex_core_review_criteria_block "" "$f"
+    ck "malformed $bad ($f): rc 1" "1" "$FN_RC"
+    ck "malformed $bad ($f): no stdout" "0" "$(wc -c < "$OUT" | tr -d ' ')"
+  done
+done
+mv "$FT_CRIT.good" "$FT_CRIT"
+case_end
+
+case_begin "cli-format-byte-equal-to-function" "bin/review-criteria-block"
+# The fixture tree runs last: the check after the loop reads its fmt-fn.txt.
+for tree in "$REAL" "$FT"; do
+  tag="${tree##*/}"
+  fn "$tree" codex_core_review_criteria_block "" security-code
+  cp "$OUT" "$RC_ROOT/fmt-fn.txt"
+  CLI_RC=0
+  AGENTS_MAIN_ROOT="$CFG" run_with_timeout 60 bash "$tree/bin/review-criteria-block" --format security-code > "$RC_ROOT/fmt-cli.txt" 2> "$ERR" || CLI_RC=$?
+  ck "cli --format security-code ($tag): exits 0" "0" "$CLI_RC"
+  ck "cli --format security-code ($tag): byte-equal to the function" "same" "$(same "$RC_ROOT/fmt-fn.txt" "$RC_ROOT/fmt-cli.txt")"
+done
+ck "cli --format security-code (fixture): carries the section body" "1" "$(grep -c -x -F 'CRONLY-BODY' "$RC_ROOT/fmt-fn.txt")"
+case_end
+
+case_begin "real-criteria-has-code-review-only-section" "skills/_shared/review-criteria.md"
+ck "real: one '<!-- code-review-only -->' line" "1" "$(grep -c -x -F '<!-- code-review-only -->' "$CRIT_SRC")"
+ck "real: one '<!-- /code-review-only -->' line" "1" "$(grep -c -x -F '<!-- /code-review-only -->' "$CRIT_SRC")"
+fn "$REAL" codex_core_review_criteria_block "" security-code
+cp "$OUT" "$RC_ROOT/real-sc.txt"
+fn "$REAL" codex_core_review_criteria_block ""
+ck "real: security-code delivers more than the default" "yes" "$(yn [ "$(wc -c < "$RC_ROOT/real-sc.txt")" -gt "$(wc -c < "$OUT")" ])"
+ck "real: no marker line in either delivery" "0" "$(cat "$OUT" "$RC_ROOT/real-sc.txt" | grep -c -F 'code-review-only')"
 case_end
 
 echo ""

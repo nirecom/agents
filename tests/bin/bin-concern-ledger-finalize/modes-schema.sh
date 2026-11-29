@@ -43,7 +43,7 @@ seed_ledger() {
 
     run_cli finalize --plans-dir "$PLANS" --session-id "$SID" --format "$FMT" \
         --mode escalate --reason "risk-signal at ceiling" --round 2 \
-        --cap 2 --max-extensions 1 --extensions-used 1
+        --cap 2
 
     assert_eq "1: escalate finalize succeeds" "0" "$LAST_RC"
     assert_eq "1: the cap snapshot is written" "present" "$(file_state "$SNAP")"
@@ -77,7 +77,7 @@ seed_ledger() {
 
     run_cli finalize --plans-dir "$PLANS" --session-id "$SID" --format "$FMT" \
         --mode terminal --reason "cap reached without convergence" --round 2 \
-        --cap 1 --max-extensions 0 --extensions-used 0
+        --cap 1
 
     assert_eq "2: terminal finalize succeeds" "0" "$LAST_RC"
     # One composite value: a finalize that never ran would satisfy "the ledger
@@ -97,7 +97,7 @@ seed_ledger() {
     seed_ledger "$FMT"
     run_cli finalize --plans-dir "$PLANS" --session-id "$SID" --format "$FMT" \
         --mode terminal --reason "cap reached without convergence" --round 2 \
-        --cap 2 --max-extensions 1 --extensions-used 1
+        --cap 2
     assert_eq "3: the finalize under test succeeds (precondition)" "0" "$LAST_RC"
     JSON="$(json_of "$(json_file "$PLANS" "$SID" "$FMT")")"
 
@@ -112,7 +112,6 @@ convergence flag             | "converged": false
 termination reason           | "reason": "cap reached without convergence"
 termination round            | "round": 2
 termination cap              | "cap": 2
-termination extensions_used  | "extensions_used": 1
 producers array              | "producers"
 producer completeness field  | "completeness"
 producer exec_label field    | "exec_label"
@@ -158,7 +157,7 @@ TABLE
     JSON_PATH="$(json_file "$PLANS" "$SID" "$FMT")"
     run_cli finalize --plans-dir "$PLANS" --session-id "$SID" --format "$FMT" \
         --mode terminal --reason "cap reached" --round 2 \
-        --cap 2 --max-extensions 0 --extensions-used 0
+        --cap 2
     assert_eq "4: a hostile concern body does not break finalize" "0" "$LAST_RC"
     assert_eq "4: the artifact is written despite the hostile body" \
         "present" "$(file_state "$JSON_PATH")"
@@ -208,7 +207,7 @@ TABLE
     JSON_NOJQ="$(json_file "$PLANS" "$SID" "$FMT")"
     run_cli_path "$(path_without jq)" finalize --plans-dir "$PLANS" \
         --session-id "$SID" --format "$FMT" --mode terminal --reason "cap reached" \
-        --round 2 --cap 2 --max-extensions 0 --extensions-used 0
+        --round 2 --cap 2
     assert_eq "4: finalize succeeds with jq off PATH" "0" "$LAST_RC"
     assert_eq "4: the artifact is still produced with jq off PATH" \
         "present" "$(file_state "$JSON_NOJQ")"

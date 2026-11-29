@@ -5,11 +5,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 # bash bridge yet, so this stays a manual input box — see session-id-resolution.md.
 : "${SESSION_ID:?SESSION_ID not set}"
 : "${PLANS_DIR:?PLANS_DIR not set}"
-: "${EXTENSIONS_USED:?EXTENSIONS_USED not set}"
 
 # #2276 S9-c re-invoke guard: after a terminal escalation the loop drops the round
 # counter, so a bare re-run would restart at round 1 and hand the same unchanged diff a
-# fresh 2+1 budget — a 4th review round through the back door. Line 1 = terminal rc,
+# fresh 2-round budget — a 3rd review round through the back door. Line 1 = terminal rc,
 # line 2 = the reviewed-diff fingerprint at that moment. Terminal and exit-6 accept
 # marker live in <sid>.control/ (#2434); exit 8/9 are the wrapper's own codes.
 # shellcheck source=bin/lib/codex-review-loop/review-wrapper-control.sh
@@ -60,12 +59,12 @@ fi
 arm_terminal_guard() {
   local rc=$1 fp
   case "$rc" in
-    # Non-success terminal codes only. exit 0 (APPROVED) must never arm. exit 1/5 are
+    # Non-success terminal codes only. exit 0 (APPROVED) must never arm. exit 1 is
     # round-continuing (S9-c). exit 3 opens the sanctioned scanner fallback re-run, not a
     # terminal — arming it would block that re-run. exit 4 (HALT) is a config/parse error
     # and does not drop the round counter; guard not needed. 2 (ESCALATE), 6
     # (HIGH_UNRESOLVED), and 7 (FINALIZE_FAILED) are terminal: settle_round_counter deletes
-    # the counter on all three; without a guard, re-invocation opens a fresh 2+1 budget
+    # the counter on all three; without a guard, re-invocation opens a fresh 2-round budget
     # on unchanged code (#2256 C4).
     2|6|7)
       fp="$(compute_diff_fingerprint "$REPO_ROOT_VAL")" || fp=""
@@ -81,7 +80,7 @@ args=(
   --format security-code
   --session-id "$SESSION_ID"
   --plans-dir "$PLANS_DIR"
-  --cap 2 --max-extensions 1 --extensions-used "$EXTENSIONS_USED"
+  --cap 2
   --accepted-tradeoffs "$ACCEPTED_TRADEOFFS_FILE"
 )
 if [[ -n "$REPO_ROOT_VAL" ]]; then args+=(--repo-root "$REPO_ROOT_VAL"); fi

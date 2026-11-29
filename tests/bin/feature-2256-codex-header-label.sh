@@ -15,10 +15,9 @@ PLAN_BIN="$AGENTS_ROOT/bin/review-plan-codex"
 CODE_BIN="$AGENTS_ROOT/bin/review-code-codex"
 LOOP_BIN="$AGENTS_ROOT/bin/run-codex-review-loop"
 
-PASS=0; FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
+. "$AGENTS_ROOT/tests/lib/harness.sh"
 
+# Name-first asserts replace the harness's positional assert_eq; pass/fail are the harness's.
 assert_eq() {
     local name="$1" want="$2" got="$3"
     if [ "$want" = "$got" ]; then pass "$name"
@@ -66,8 +65,8 @@ label_line()  { grep -n '^CODEX_LABEL=' "$1" 2>/dev/null | head -n 1 | cut -d: -
 parse_line()  { grep -n '^while \[\[ \$# -gt 0 \]\]' "$1" 2>/dev/null | head -n 1 | cut -d: -f1; }
 init_call()   { grep -c 'codex_core_init "\$CODEX_LABEL"' "$1" 2>/dev/null || true; }
 
-for _pair in "review-plan-codex:$PLAN_BIN" "review-code-codex:$CODE_BIN"; do
-    _name="${_pair%%:*}"; _file="${_pair#*:}"
+check_label_site() {
+    local _name="$1" _file="$2"
     LL="$(label_line "$_file")"
     PL="$(parse_line "$_file")"
     assert_eq "A: $_name declares CODEX_LABEL=\"Codex Review\" at top level" \
@@ -84,7 +83,15 @@ for _pair in "review-plan-codex:$PLAN_BIN" "review-code-codex:$CODE_BIN"; do
         "0" "$(grep -c 'echo "## Codex Review: ' "$_file" 2>/dev/null || true)"
     assert_eq "A: $_name carries no 'Codex Plan Review' string" \
         "0" "$(grep -c 'Codex Plan Review' "$_file" 2>/dev/null || true)"
-done
+}
+
+case_begin "plan-label-declared-before-arg-parse" "bin/review-plan-codex"
+check_label_site "review-plan-codex" "$PLAN_BIN"
+case_end
+
+case_begin "code-label-declared-before-arg-parse" "bin/review-code-codex"
+check_label_site "review-code-codex" "$CODE_BIN"
+case_end
 
 # --- B. the arg-parse error paths carry the label ---------------------------
 echo ""
@@ -95,6 +102,7 @@ run_bin() {
     LAST_RC=$?
 }
 
+case_begin "plan-arg-parse-errors-name-label" "bin/review-plan-codex"
 run_bin "$PLAN_BIN" --input
 assert_eq_nz "B: review-plan-codex missing --input value names the label" \
     "## Codex Review: FAILED — --input requires an argument" "$LAST_OUT"
@@ -109,7 +117,9 @@ assert_eq_nz "B: review-plan-codex missing --ledger value names the label" \
 run_bin "$PLAN_BIN" --context
 assert_eq_nz "B: review-plan-codex missing --context value names the label" \
     "## Codex Review: FAILED — --context requires an argument" "$LAST_OUT"
+case_end
 
+case_begin "code-arg-parse-errors-name-label" "bin/review-code-codex"
 run_bin "$CODE_BIN" --base
 assert_eq_nz "B: review-code-codex missing --base value names the label" \
     "## Codex Review: FAILED — --base requires an argument" "$LAST_OUT"
@@ -124,6 +134,7 @@ assert_eq_nz "B: review-code-codex missing --concerns-file value names the label
 run_bin "$CODE_BIN" --base 'evil;rm -rf /'
 assert_contains "B: review-code-codex rejected base ref names the label" \
     "## Codex Review: FAILED — invalid --base ref" "$LAST_OUT"
+case_end
 
 # --- C. repo-wide invariant -------------------------------------------------
 # (#929: the former "supervisor-review-codex keeps its own label" sibling pin was
@@ -133,8 +144,10 @@ echo "--- C: repo-wide sweep ---"
 
 # This suite is excluded from the sweep on purpose: case D drives the retired
 # header through the loop to prove it is rejected, so the literal must live here.
+case_begin "repo-wide-retired-plan-label-absent" "bin/review-plan-codex"
 REPO_HITS="$(grep -rl 'Codex Plan Review' "$AGENTS_ROOT/bin" "$AGENTS_ROOT/skills" "$AGENTS_ROOT/agents" "$AGENTS_ROOT/rules" "$AGENTS_ROOT/hooks" 2>/dev/null | sed "s|^$AGENTS_ROOT/||" | sort | paste -sd ',' - || true)"
 assert_eq "C: no 'Codex Plan Review' string remains in bin/skills/agents/rules/hooks" "" "$REPO_HITS"
+case_end
 
 # --- D. the loop reads the header with a prefix grep ------------------------
 echo ""
@@ -143,6 +156,7 @@ echo "--- D: run-codex-review-loop status-header acquisition ---"
 FAKE_ROOT="$TMPDIR_BASE/fake-agents"
 mkdir -p "$FAKE_ROOT/rules"
 cp -R "$AGENTS_ROOT/bin" "$FAKE_ROOT/bin"
+cp -R "$AGENTS_ROOT/hooks" "$FAKE_ROOT/hooks"
 cp "$AGENTS_ROOT/rules/core-principles.md" "$FAKE_ROOT/rules/core-principles.md"
 
 STUB="$FAKE_ROOT/bin/review-plan-codex"
@@ -165,11 +179,12 @@ run_loop() {
     LOOP_OUT="$(STUB_BODY_PRE="$1" STUB_HEADER="$2" STUB_VERDICT="${3:-APPROVED}" \
         bash "$FAKE_ROOT/bin/run-codex-review-loop" \
         --format detail-plan --session-id loopsid --plans-dir "$lp" \
-        --draft-file "$lp/draft.md" --cap 2 --max-extensions 1 \
+        --draft-file "$lp/draft.md" --cap 2 \
         --accepted-tradeoffs "$lp/tradeoffs.md" 2>&1)"
     LOOP_RC=$?
 }
 
+case_begin "loop-finds-status-header-by-prefix" "bin/run-codex-review-loop"
 run_loop "codex spent 12s reasoning about the plan" "## Codex Review: PERFORMED"
 assert_eq "D: a leading non-status line does not hide the PERFORMED header" "0" "$LOOP_RC"
 assert_not_contains "D: the leading line is not mistaken for the status header" \
@@ -192,16 +207,18 @@ assert_contains "D: the halt names the unrecognized header" \
 
 run_loop "" "## Codex Plan Review: PERFORMED"
 assert_eq "D: the retired 'Codex Plan Review' header is no longer accepted" "4" "$LOOP_RC"
+case_end
 
+case_begin "loop-source-uses-prefix-grep" "bin/run-codex-review-loop"
 assert_eq "D: the loop matches the header by prefix, not by first-line position" \
     "1" "$(grep -c "grep -m1 '\^## Codex Review: '" "$LOOP_BIN" 2>/dev/null || true)"
 assert_eq "D: the first-non-blank-line acquisition is gone" \
     "0" "$(grep -c "awk 'NF{print; exit}'" "$LOOP_BIN" 2>/dev/null || true)"
 assert_eq "D: the loop's status case arms carry no retired label" \
     "0" "$(grep -c 'Codex Plan Review' "$LOOP_BIN" 2>/dev/null || true)"
+case_end
 
 echo ""
-echo "Results: $PASS passed, $FAIL failed"
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

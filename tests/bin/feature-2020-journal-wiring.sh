@@ -106,7 +106,7 @@ case_end
 case_begin "p2b-all-markers-needs-revision-keeps-exit-and-diagnoses" "bin/lib/codex-review-loop/boundary-journal.sh"
 # R14: NEEDS_REVISION whose findings are all marker lines. The bare loop gives the baseline rc.
 for sid in jw-r14-loop jw-r14-wrap; do seed_sid "$sid"; st seed "$sid"; reply "$sid" detail-plan 1 "NEEDS_REVISION" "$MARK"; done
-loop jw-r14-loop detail-plan --cap 2 --max-extensions 1 --extensions-used 0
+loop jw-r14-loop detail-plan --cap 2
 wrap make-detail-plan jw-r14-wrap
 assert_eq "r14: the wrapper exit code equals the bare loop's" "$L_RC" "$W_RC"
 assert_contains "r14: stderr names the Threat boundary rule" "Threat boundary" "$W_ERR"
@@ -222,7 +222,7 @@ wrapa() {
     W_RC=0
     W_OUT="$( cd "$REPO" || exit 1
         export AGENTS_MAIN_ROOT="$ROOT"
-        SESSION_ID="$sid" PLANS_DIR="$P" EXTENSIONS_USED="${WRAP_EXT:-0}" \
+        SESSION_ID="$sid" PLANS_DIR="$P" \
             bash "$ROOT/skills/$skill/scripts/run-codex-review-loop.sh" "$@" 2>"$errf"
     )" || W_RC=$?
     W_ERR="$(cat "$errf" 2>/dev/null)"
@@ -417,8 +417,8 @@ sid="jw-fb-detail-plan"   # round 1 (numbered, echo v1) ran in the case above
 assert_eq "echo r1: the echo line is no journal row" "0" "$(jn "$sid" 'BOUNDARY_VERSION')"
 fbreport "$FX_TMP/$sid-r2.md" v1 "NEEDS_REVISION" "C1: unresolved — the argument still reaches eval"
 fbwrap make-detail-plan "$sid" "$FX_TMP/$sid-r2.md"
-# Same verdict as feature-2478-fallback-cap: an unresolved HIGH at round 2 with no extension used.
-assert_eq "echo r2 (cnref): the verdict is unchanged (exit 5)" "5" "$W_RC"
+# #3143: round 2 is the cap and there is no extension, so an unresolved HIGH ends the loop (exit 6).
+assert_eq "echo r2 (cnref): the verdict is unchanged (exit 6)" "6" "$W_RC"
 assert_eq "echo r2 (cnref): the echo line is no journal row" "0" "$(jn "$sid" 'BOUNDARY_VERSION')"
 assert_eq "echo r2 (cnref): the echo line is not in the ledger" "no" "$(has "$(ctl "$sid")/detail-plan-concern-ledger.txt" 'BOUNDARY_VERSION')"
 case_end

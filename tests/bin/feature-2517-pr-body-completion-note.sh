@@ -40,6 +40,7 @@ cat >"$T/drive.js" <<'EOF'
 const [root, name, sid] = process.argv.slice(2);
 const { appendEvents } = require(root + "/hooks/workflow-state/state-io/events");
 const { readState } = require(root + "/hooks/workflow-state");
+const { withReentry } = require(root + "/hooks/workflow-state/reentry/record");
 const { completionNote } = require(root + "/hooks/lib/run-tests-completion-note.js");
 const pr = require(root + "/bin/worker-dispatch/workers/commit-push/pr.js");
 const PRE = "- Unverified tests:";
@@ -89,8 +90,8 @@ switch (name) {
   case "tombstone":
     seed("auto", "complete");
     out.pre_note = String(entryNote());
-    appendEvents(sid, [st("pending"), a("completion_basis", null), a("baseline_note", null),
-      a("baseline_classification", null), a("run_outcome", "pass"), st("complete")]);
+    appendEvents(sid, withReentry([st("pending"), a("completion_basis", null), a("baseline_note", null),
+      a("baseline_classification", null), a("run_outcome", "pass"), st("complete")], { cause: "reset", prefix: "fixture" }));
     break;
   default: throw new Error("unknown case " + name);
 }

@@ -216,7 +216,6 @@ run_loop() {
                CODEX_MOCK_EXIT="$RL_CODEX_EXIT"
         bash "$RL_ROOT/bin/run-codex-review-loop" --format "$LOOP_FORMAT" \
             --session-id "$SID" --plans-dir "$PLANS" --cap "$RL_CAP" \
-            --max-extensions "$RL_MAXEXT" --extensions-used "$RL_EXT_USED" \
             --accepted-tradeoffs "$PLANS/tradeoffs.md" --repo-root "$RL_REPO" \
             "${RL_EXTRA[@]+"${RL_EXTRA[@]}"}" "$@" 2>"$errf"
     )" || LAST_RC=$?
@@ -245,6 +244,13 @@ ctl_dir()      { mkdir -p "$WORKFLOW_STATE_DIR/$1.control"; printf '%s/%s.contro
 ctl_count()    { find "$WORKFLOW_STATE_DIR" -path "*.control/*" -name "$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
 ledger_file()  { printf '%s/%s-concern-ledger.txt' "$(ctl_dir "$2")" "$LEDGER_FORMAT"; }
 round_file()   { printf '%s/%s-round-number.txt' "$(ctl_dir "$2")" "$LOOP_FORMAT"; }
+# seed_row <sid> <format> <round> — one NEEDS_REVISION row in the review record, the only
+# thing the loop derives its round from (#3143 S10).
+seed_row() {
+    AGENTS_MAIN_ROOT="$AGENTS_ROOT" node "$AGENTS_ROOT/bin/review-rounds" append --session "$1" \
+        --format "$2" --counter-round "$3" --exit 1 --verdict NEEDS_REVISION --source codex \
+        --run-id "seed-$1-$3" >/dev/null 2>&1 || fail "seed_row: cannot seed round $3 of $1/$2"
+}
 delta_file()   { printf '%s/%s-round-%s-delta-%s.txt' "$(ctl_dir "$2")" "$LEDGER_FORMAT" "$3" "$4"; }
 json_file()    { printf '%s/%s-unresolved-concerns.json' "$(ctl_dir "$2")" "$LEDGER_FORMAT"; }
 staging_field() { grep -m1 '^#producer|' "$1" 2>/dev/null | cut -d'|' -f"$2"; }

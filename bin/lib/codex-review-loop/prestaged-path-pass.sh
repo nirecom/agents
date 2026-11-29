@@ -11,10 +11,10 @@ PP_SNAPSHOT_DIR=""
 PP_SNAPSHOT_FILES=()
 
 # fallback_brief — the round the next fallback ADVANCE will parse, and (round >= 2) the prior
-# the reviewer may speak about. Reads only; exits 0, or 4 on a corrupt counter.
+# the reviewer may speak about. Reads only; exits 0, 1 on an unreadable reentry state, else 4.
 fallback_brief() {
   local next
-  next="$(prestaged_next_round)" || exit 4
+  next="$(prestaged_next_round)" || exit $?
   printf 'FALLBACK_ROUND=%s\n' "$next"
   if (( next >= 2 )) && [[ -f "$LEDGER" ]]; then
     ledger_cli render-prior || exit 4
@@ -94,36 +94,16 @@ pp_round_settle() {
   fi
 }
 
-# _pp_cap_precheck <ext...> — exit 2 when the round is past the cap for any given EXTENSIONS_USED.
-_pp_cap_precheck() {
-  local ext hdr rc
-  declare -F codex_core_hard_cap_check >/dev/null || die "codex-core.sh is not loaded; cannot judge the round cap"
-  for ext in "$@"; do
-    [[ "$ext" =~ ^[0-9]+$ ]] || continue
-    rc=0
-    hdr="$(codex_core_hard_cap_check "$ROUND" "$CAP" "$ext" "$MAX_EXT" "Codex Review")" || rc=$?
-    if (( rc == 2 )); then
-      printf '%s\n' "$hdr" >&2
-      echo "run-codex-review-loop: round cap reached for the fallback round ${ROUND}; nothing was recorded" >&2
-      exit 2
-    fi
-    (( rc == 0 )) || die "round cap check failed (rc=${rc})"
-  done
-}
-
 # run_prestaged_path_pass — one path-kind CC-fallback round (S1-3 a-j). Steps a-c persist
 # nothing; any failure after the snapshot is undone by the EXIT trap (pp_round_restore).
 run_prestaged_path_pass() {
-  local next caller_ext="$EXT_USED" raw stage
+  local next raw stage
   # Held until the EXIT trap (release_round_lock), so the snapshot, the round and its undo or
   # settle never interleave with another run (#2478 C2).
   acquire_round_lock
-  next="$(prestaged_next_round)" || exit 4
+  next="$(prestaged_next_round)" || exit $?
   ROUND="$next"
-  rr_apply_extensions_used "$ROUND"
-  # The caller's count is checked too: the record derives it from rows the caller may not
-  # have extended yet, and the lower budget wins.
-  _pp_cap_precheck "$caller_ext" "$EXT_USED"
+  round_cap_precheck
 
   pp_round_snapshot
   prestaged_advance_round

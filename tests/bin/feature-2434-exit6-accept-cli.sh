@@ -135,11 +135,9 @@ printf 'hand-placed reason\n' > "$(ctl "$SID")/security-plan-risk-signal.txt"
 printf 'hand-placed reason\n' > "$P/$SID-security-plan-risk-signal.txt"
 wrap review-plan-security "$SID" 0
 assert_eq "round 1 continues" "1" "$W_RC"
-# #2938 D3: the record, not the caller, counts the extension, so round 2 spends it (exit 5).
+# #3143: round 2 is the cap and there is no extension, so its open HIGH ends the loop.
 wrap review-plan-security "$SID" 0
-assert_eq "round 2 at cap auto-extends (precondition)" "5" "$W_RC"
-wrap review-plan-security "$SID" 1
-assert_eq "round 3 past the extension stays HIGH_UNRESOLVED (exit 6), not ESCALATE" "6" "$W_RC"
+assert_eq "round 2 at cap stays HIGH_UNRESOLVED (exit 6), not ESCALATE" "6" "$W_RC"
 assert_eq "the wrapper source no longer reads a risk-signal file" "0" \
     "$(grep -c 'risk-signal' "$SCRIPT_CHECKOUT_ROOT/skills/review-plan-security/scripts/run-codex-review-loop.sh")"
 case_end

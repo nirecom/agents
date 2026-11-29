@@ -28,7 +28,7 @@ fin_seed() {
 fin_run() {
     run_cli finalize --plans-dir "$PLANS" --session-id "$SID" --format "$FIN_FMT" \
         --mode "$1" --reason "cap reached without convergence" --round 2 \
-        --cap 2 --max-extensions 0 --extensions-used 0
+        --cap 2
 }
 
 # fin_run_path <PATH> <mode> — the same, under an injected PATH.
@@ -36,7 +36,7 @@ fin_run_path() {
     local p="$1" mode="$2"
     run_cli_path "$p" finalize --plans-dir "$PLANS" --session-id "$SID" \
         --format "$FIN_FMT" --mode "$mode" --reason "cap reached without convergence" \
-        --round 2 --cap 2 --max-extensions 0 --extensions-used 0
+        --round 2 --cap 2
 }
 
 # An awk that dies partway through emitting a body.

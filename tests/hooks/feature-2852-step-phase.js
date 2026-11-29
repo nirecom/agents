@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-state/step-table.js, hooks/workflow-state/plan-step-table.js
-// Tags: TL1, step-table, reset-allowance, phase, scope:issue-specific, pwsh-not-required
+// Tags: TL1, step-table, reset-from, phase, scope:issue-specific, pwsh-not-required
 // #2852: every step table row carries a phase ("pre-implementation" / "implementation") and
 // phaseOf(step) reads it; the boundary sits between detail and branching_complete, an unknown
 // step reads as null, and the existing exports (stepNames, commitGateOf, PLAN_STEP_TABLE) keep

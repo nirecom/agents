@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-mark/run-tests-baseline-unobserved-handler.js, hooks/lib/sentinel-patterns.js, hooks/workflow-mark.js, hooks/workflow-state/state-io/events.js, hooks/workflow-run-tests/record-run.js, hooks/lib/run-tests-completion-note.js, settings.json
-// Tags: TL2, hooks, run-tests, baseline, approval, sentinel, workflow-mark, workflow-state, scope:issue-specific
+// Tags: TL2, hooks, run-tests, baseline, approval, sentinel, workflow-mark, workflow-state, scope:issue-specific, step-reentry, reentry-limit
 // #3067 step 3: WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED completes a run_tests whose only
 // blockers are approvable rows, bound to the fixture repo's HEAD; every other state is refused.
 // TL3 gap (what this test does NOT catch):
@@ -293,5 +293,60 @@ test("settings-asks-for-the-sentinel", () => {
   assert.ok(ask.includes(`Bash(echo "<<${F.SENTINEL_NAME}: *>>")`), "permissions.ask carries the sentinel rule");
   const allow = (settings.permissions && settings.permissions.allow) || [];
   assert.ok(!allow.some((r) => r.includes(F.SENTINEL_NAME)), "the sentinel is never auto-allowed");
+});
+caseEnd();
+
+// #3143 S8: <<WORKFLOW_REENTRY_APPROVED_<step>: reason>> is wired the same three ways (pattern,
+// workflow-mark dispatch, settings.json ask). Its pattern export name is located by shape.
+const RA = (step, reason) => `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: ${reason}>>"`;
+const RA_CASES = [ // [name, command, strict match expected]
+  ["valid", RA("run_tests", REASON), true],
+  ["valid-plan-step", RA("outline", "abc"), true],
+  ["step-upper-case", RA("RUN_TESTS", REASON), false],
+  ["step-empty", RA("", REASON), false],
+  ["step-hyphen", RA("run-tests", REASON), false],
+  ["reason-gt", RA("run_tests", "retry > now"), false],
+  ["reason-two-chars", RA("run_tests", "ab"), false],
+  ["reason-none", 'echo "<<WORKFLOW_REENTRY_APPROVED_run_tests>>"', false],
+  ["chained", `${RA("run_tests", REASON)} && echo done`, false],
+];
+
+caseBegin("reentry-approved-sentinel-patterns", "hooks/lib/sentinel-patterns.js");
+test("reentry-approved-sentinel-patterns", () => {
+  const sp = mod("hooks/lib/sentinel-patterns.js");
+  const name = Object.keys(sp).find((k) => k.includes("REENTRY_APPROVED") && /(^|_)RE(_|$)/.test(k) && k.includes("DQ"));
+  assert.ok(name && sp[name] instanceof RegExp, `a REENTRY_APPROVED DQ pattern is exported (exports: ${Object.keys(sp).join(",")})`);
+  for (const [label, cmd, ok] of RA_CASES) {
+    assert.equal(sp[name].test(cmd), ok, `${label}: ${name} ${ok ? "matches" : "misses"} ${cmd}`);
+    assert.equal(sp.isStrictSentinel(cmd), ok, `${label}: isStrictSentinel`);
+  }
+  assert.equal(sp.isSentinel(RA("run_tests", REASON)), true, "isSentinel");
+});
+caseEnd();
+
+caseBegin("workflow-mark-dispatches-reentry-approved", "hooks/workflow-mark.js");
+test("workflow-mark-dispatches-reentry-approved", () => {
+  const X = require("./feature-3143-reentry/fixture");
+  const E = X.env("f3067ra");
+  try {
+    const sid = X.session("ra", "run_tests", []);
+    X.F.append(sid, [1, 2, 3].map((i) => X.reentryEv("run_tests", "reset", `reset:fx-ra-${i}`)));
+    assert.equal(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, "fixture: run_tests is held");
+    const r = runMark(bashPayload(RA("run_tests", REASON), { sid, cwd: E.REPO }), { cwd: E.REPO, env: X.childEnv(E) });
+    assert.doesNotMatch(r.stdout + r.stderr, /no handler for this sentinel/, "a handler is registered");
+    const rec = X.ofKind(sid, "reentry_approval", "run_tests");
+    assert.equal(rec.length, 1, `one reentry_approval via workflow-mark.js: ${JSON.stringify(rec)} rc=${r.code} ${r.stdout}${r.stderr}`);
+    assert.equal(rec[0].reason, REASON, "the reason is recorded");
+    assert.equal(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), false, "the hold is released");
+  } finally { E.cleanup(); }
+});
+caseEnd();
+
+caseBegin("settings-asks-for-reentry-approved", "settings.json");
+test("settings-asks-for-reentry-approved", () => {
+  const settings = JSON.parse(fs.readFileSync(path.join(F.ROOT, "settings.json"), "utf8"));
+  const p = settings.permissions || {};
+  assert.ok((p.ask || []).includes('Bash(echo "<<WORKFLOW_REENTRY_APPROVED_*: *>>")'), "permissions.ask carries the rule");
+  assert.ok(!(p.allow || []).some((r) => r.includes("WORKFLOW_REENTRY_APPROVED")), "never auto-allowed");
 });
 caseEnd();

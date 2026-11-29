@@ -67,30 +67,15 @@ EOF
     cp "$WRAPPER_SRC" "$agents_dir/bin/run-codex-review-loop"
     chmod +x "$agents_dir/bin/run-codex-review-loop"
 
-    if [[ -f "$AGENTS_WORKTREE/bin/review-loop-verdict" ]]; then
-      cp "$AGENTS_WORKTREE/bin/review-loop-verdict" "$agents_dir/bin/review-loop-verdict"
-      chmod +x "$agents_dir/bin/review-loop-verdict"
-    fi
-
-    mkdir -p "$agents_dir/bin/lib" "$agents_dir/bin/lib/codex-review-loop"
-    if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-core.sh" ]]; then
-      cp "$AGENTS_WORKTREE/bin/lib/codex-core.sh" "$agents_dir/bin/lib/codex-core.sh"
-    fi
-    if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" ]]; then
-      cp "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" "$agents_dir/bin/lib/codex-timeout.sh"
-    fi
-    if [[ -f "$AGENTS_WORKTREE/bin/lib/cli-exec-guard.sh" ]]; then
-      cp "$AGENTS_WORKTREE/bin/lib/cli-exec-guard.sh" "$agents_dir/bin/lib/cli-exec-guard.sh"
-    fi
-    cp "$AGENTS_WORKTREE/bin/lib/safe-state-path.sh" "$agents_dir/bin/lib/safe-state-path.sh"
-    cp "$AGENTS_WORKTREE/bin/concern-ledger" "$agents_dir/bin/concern-ledger"
-    chmod +x "$agents_dir/bin/concern-ledger"
-    cp "$AGENTS_WORKTREE/bin/lib/concern-ledger.sh" "$agents_dir/bin/lib/concern-ledger.sh"
-    mkdir -p "$agents_dir/bin/lib/concern-ledger"
+    mkdir -p "$agents_dir/bin/lib/codex-review-loop" "$agents_dir/bin/lib/concern-ledger"
+    cp "$AGENTS_WORKTREE/bin/review-loop-verdict" "$AGENTS_WORKTREE/bin/concern-ledger" "$agents_dir/bin/"
+    chmod +x "$agents_dir/bin/review-loop-verdict" "$agents_dir/bin/concern-ledger"
+    cp "$AGENTS_WORKTREE"/bin/lib/*.sh "$agents_dir/bin/lib/"
     cp "$AGENTS_WORKTREE"/bin/lib/concern-ledger/*.sh "$agents_dir/bin/lib/concern-ledger/"
-    cp "$AGENTS_WORKTREE/bin/lib/codex-review-loop/ledger-verdict.sh" \
-       "$agents_dir/bin/lib/codex-review-loop/ledger-verdict.sh"
     cp "$AGENTS_WORKTREE"/bin/lib/codex-review-loop/*.sh "$agents_dir/bin/lib/codex-review-loop/"
+    # The review-record CLI resolves its libs and hooks from its own path, so the copy requires the real one.
+    printf 'require(%s);\n' "$(node -p 'JSON.stringify(process.argv[1])' "$AGENTS_WORKTREE/bin/review-rounds")" \
+      > "$agents_dir/bin/review-rounds"
     echo "$agents_dir"
 }
 
@@ -126,9 +111,13 @@ invoke() {
     run_with_timeout "$agents_dir/bin/run-codex-review-loop" "$@"
 }
 
-# Cases entering at round 2 use --force-round 2, not --round 2: a fresh fixture
-# has no round-counter file, so a bare --round 2 is rejected (exit 4). Round
-# sequencing itself is covered by tests/bin/feature-673-round-counter.sh.
+# Cases entering at round 2 first seed a round-1 row: #3143 derives the round from the
+# review record, and --force-round is accepted only when it equals that derived round.
+seed_round1() {
+  mkdir -p "$WORKFLOW_STATE_DIR/$1.control"
+  node -e 'const [f, fmt] = process.argv.slice(1); require("fs").appendFileSync(f, JSON.stringify({ schema_version: 2, format: fmt, reentry: 0, reentry_cause: "", round: 1, state_sid: null, event_seq: null, fingerprint: null, fingerprint_changed: null, verdict: "NEEDS_REVISION", exit: 1, source: "codex", run_id: "5eed0001", writer_sid: null, at: new Date().toISOString() }) + "\n")' \
+    "$WORKFLOW_STATE_DIR/$1.control/$2-review-rounds.jsonl"
+}
 
 case_begin "safe-state-path-preflight" "bin/run-codex-review-loop"
 # The shared loop sources bin/lib/safe-state-path.sh (#2434 rename of
@@ -154,7 +143,7 @@ case_begin "round1-id-assignment" "bin/run-codex-review-loop"
 C1. [HIGH] alpha problem
 C2. [MEDIUM] beta concern"
   OUT=$(invoke "$MOCK" --format detail-plan --session-id sid1 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" 2>&1) || true
 
   if [[ -f "$LEDGER" ]] && grep -q "^C1|HIGH|" "$LEDGER" && grep -q "^C2|MEDIUM|" "$LEDGER"; then
@@ -176,7 +165,7 @@ C2. [MEDIUM] beta concern"
 1. [HIGH] alpha issue
 2. [LOW] beta nit"
   OUT=$(invoke "$MOCK" --format detail-plan --session-id sid2 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" 2>&1) || true
 
   if [[ -f "$LEDGER" ]] && grep -q "^C1|HIGH|" "$LEDGER" && grep -q "^C2|LOW|" "$LEDGER"; then
@@ -200,12 +189,12 @@ case_begin "round2-strips-unknown-ids" "bin/run-codex-review-loop"
   make_review_codex_mock "$MOCK" "NEEDS_REVISION
 C1: unresolved — still alpha
 C99: unresolved — new injected"
-  STDERR_OUT=$(invoke "$MOCK" --format detail-plan --session-id sid3 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
-    --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" 2>&1 >/dev/null) || true
+  seed_round1 sid3 detail-plan
+  # One run: a second --force-round 2 would no longer equal the derived round (3).
   STDOUT_OUT=$(invoke "$MOCK" --format detail-plan --session-id sid3 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
-    --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" 2>/dev/null) || true
+    --draft-file "$PLANS/draft.md" --cap 3 \
+    --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" 2>"$TMP/err") || true
+  STDERR_OUT=$(cat "$TMP/err")
 
   ok=1
   if ! echo "$STDERR_OUT" | grep -q "C99"; then
@@ -232,8 +221,9 @@ case_begin "round2-verdict-after-stripping" "bin/review-loop-verdict"
   printf 'C1|HIGH|original alpha\n' > "$LEDGER"
   # No concerns this round → APPROVED via verdict
   make_review_codex_mock "$MOCK" "APPROVED"
+  seed_round1 sid4 detail-plan
   invoke "$MOCK" --format detail-plan --session-id sid4 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" >/dev/null 2>&1
   rc=$?
   if [[ $rc -eq 0 ]]; then
@@ -256,8 +246,9 @@ case_begin "round2-verdict-after-stripping" "bin/review-loop-verdict"
 C50: unresolved — not in ledger
 C51: unresolved — also new"
   rc=0
+  seed_round1 sid5 detail-plan
   invoke "$MOCK" --format detail-plan --session-id sid5 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" >/dev/null 2>&1 || rc=$?
   # All concerns stripped → tally is (0,0,0) → APPROVED (exit 0)
   if [[ $rc -eq 0 ]]; then
@@ -289,7 +280,7 @@ case "$(uname -s)" in
 1. [HIGH] alpha"
           rc=0
           invoke "$MOCK" --format detail-plan --session-id sid6 --plans-dir "$PLANS" \
-            --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+            --draft-file "$PLANS/draft.md" --cap 3 \
             --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" >/dev/null 2>&1 || rc=$?
           chmod 755 "$RO_DIR"
           if [[ $rc -eq 4 ]]; then
@@ -312,10 +303,11 @@ esac
   make_review_codex_mock "$MOCK" "NEEDS_REVISION
 C1. [HIGH] alpha"
   rc=0
-  # --force-round so the exit 4 under test is the missing-ledger refusal, not the
-  # round-counter rejection a bare --round 2 would raise first.
+  # A recorded round 1 makes --force-round 2 the derived round, so the exit 4 under
+  # test is the missing-ledger refusal, not the round-mismatch refusal.
+  seed_round1 sid7 detail-plan
   invoke "$MOCK" --format detail-plan --session-id sid7 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" >/dev/null 2>&1 || rc=$?
   if [[ $rc -eq 4 ]]; then
     pass "7: round 2 missing ledger → exit 4"
@@ -337,7 +329,7 @@ C1. [HIGH] alpha"
 2. another bare concern"
   rc=0
   invoke "$MOCK" --format detail-plan --session-id sid8 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" >/dev/null 2>&1 || rc=$?
   if [[ $rc -eq 4 ]]; then
     pass "8: severity format violation → exit 4"
@@ -360,7 +352,7 @@ case_begin "missing-round-defaults-to-counter" "bin/run-codex-review-loop"
   make_review_codex_mock "$MOCK" "APPROVED"
   rc=0
   invoke "$MOCK" --format detail-plan --session-id sid9 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --ledger "$LEDGER" >/dev/null 2>&1 || rc=$?
   # Composite: exit 0 alone would not show *which* round it ran; the settled
   # last-round file names it (#2434: a control file under <sid>.control/).
@@ -385,7 +377,7 @@ case_begin "ledger-preserves-pipe-text" "bin/lib/concern-ledger/core.sh"
   make_review_codex_mock "$MOCK" "NEEDS_REVISION
 1. [HIGH] foo | bar | baz with pipes"
   invoke "$MOCK" --format detail-plan --session-id sid10 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" >/dev/null 2>&1 || true
   if [[ -f "$LEDGER" ]] && grep -q "foo | bar | baz with pipes" "$LEDGER"; then
     pass "10: pipe characters in text preserved in ledger"
@@ -409,8 +401,9 @@ case_begin "multiple-discarded-ids-warned" "bin/run-codex-review-loop"
 C50: unresolved — new1
 C51: unresolved — new2
 C52: unresolved — new3"
+  seed_round1 sid11 detail-plan
   STDERR_OUT=$(invoke "$MOCK" --format detail-plan --session-id sid11 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 --ledger "$LEDGER" 2>&1 >/dev/null) || true
   ok=1
   for id in C50 C51 C52; do
@@ -436,7 +429,7 @@ case_begin "ledger-preserves-full-text" "bin/lib/concern-ledger/core.sh"
   make_review_codex_mock "$MOCK" "NEEDS_REVISION
 1. [HIGH] $LONG_TEXT"
   invoke "$MOCK" --format detail-plan --session-id sid12 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" >/dev/null 2>&1 || true
   if [[ -f "$LEDGER" ]] && grep -q "should not be truncated" "$LEDGER"; then
     pass "12: full concern text preserved in ledger (no truncation)"
@@ -458,7 +451,7 @@ case_begin "outline-format-ledger-path" "bin/run-codex-review-loop"
   make_review_codex_mock "$MOCK" "MISSING_ALTERNATIVE:
 1. [HIGH] need async approach"
   invoke "$MOCK" --format outline-plan --session-id sid13 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 3 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 3 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" >/dev/null 2>&1 || true
   if [[ -f "$LEDGER" ]]; then
     pass "13: outline-plan format writes ledger at --ledger path"

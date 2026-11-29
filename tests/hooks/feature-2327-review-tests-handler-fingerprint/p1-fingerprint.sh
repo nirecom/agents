@@ -5,7 +5,7 @@
 # Tests for the fingerprint-based review_tests handler (#2327 stage 2):
 # COMPLETE/WARNINGS record only when payload fingerprint matches handler's own
 # computed manifest digest; mismatch/no-payload/calc-error → signalFatal (exit 2).
-# WARNINGS no longer uses token||"warnings" fallback. review_scope_manifest {v:1,files}
+# WARNINGS no longer uses token||"warnings" fallback. review_scope_manifest {v:2,files,detail}
 # written; token and reopen_reason tombstoned on both COMPLETE and WARNINGS.
 #
 # TDD: tests FAIL until plan-2327 stage-2 implementation lands.
@@ -48,15 +48,17 @@ write_state_json() {
 
 SEEDED_WS="W-seeded: 1 prior advisory finding"
 
+# compute_fingerprint <repo_n> <sid> — the digest the handler computes for that session
+# (#3143: the manifest carries the session's detail element, so a sid is required).
 compute_fingerprint() {
-    local repo_n="$1"
+    local repo_n="$1" sid="$2"
     run_with_timeout 15 node -e "
 try {
   var e = require('$EVIDENCE_N');
   if(typeof e.computeReviewScopeFingerprint !== 'function') {
     process.stdout.write(''); process.exit(0);
   }
-  var r = e.computeReviewScopeFingerprint('$repo_n');
+  var r = e.computeReviewScopeFingerprint('$repo_n', { sessionId: '$sid' });
   process.stdout.write(r && r.ok && r.fingerprint ? r.fingerprint : '');
 }
 catch(err) { process.stdout.write(''); }
@@ -136,12 +138,12 @@ REPO_C1_N="$(np "$REPO_C1")"
 stage_file "$REPO_C1" "tests/foo.sh" "echo test"
 stage_file "$REPO_C1" "hooks/impl.js" "v1"
 
-FP_C1="$(compute_fingerprint "$REPO_C1_N")"
+SID_C1="hc1-$$"
+FP_C1="$(compute_fingerprint "$REPO_C1_N" "$SID_C1")"
 
 if [ -z "$FP_C1" ]; then
     fail "C1 setup: computeReviewScopeFingerprint not available (impl pending)"
 else
-    SID_C1="hc1-$$"
     write_state_json "$SID_C1"
     glossary_check_record "$SID_C1" "$REPO_C1" review_tests
     SENTINEL_C1="echo \"<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=$FP_C1>>\""
@@ -157,8 +159,8 @@ else
         fail "COMPLETE matching: status" "got=$STATUS_C1"
     fi
 
-    if echo "$MANIFEST_C1" | grep -q '"v":1'; then
-        pass "COMPLETE: review_scope_manifest {v:1} written"
+    if echo "$MANIFEST_C1" | grep -q '"v":2'; then
+        pass "COMPLETE: review_scope_manifest {v:2} written"
     else
         fail "COMPLETE: review_scope_manifest" "got=$MANIFEST_C1"
     fi
@@ -247,12 +249,12 @@ REPO_W1="$(setup_repo "h-warnings-ok")"
 REPO_W1_N="$(np "$REPO_W1")"
 stage_file "$REPO_W1" "tests/foo.sh" "echo warnings-test"
 
-FP_W1="$(compute_fingerprint "$REPO_W1_N")"
+SID_W1="hw1-$$"
+FP_W1="$(compute_fingerprint "$REPO_W1_N" "$SID_W1")"
 
 if [ -z "$FP_W1" ]; then
     fail "W1 setup: computeReviewScopeFingerprint not available (impl pending)"
 else
-    SID_W1="hw1-$$"
     write_state_json "$SID_W1"
     glossary_check_record "$SID_W1" "$REPO_W1" review_tests
     SENTINEL_W1="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS: fingerprint=$FP_W1 warnings=2>>\""
@@ -264,7 +266,7 @@ else
     WARNINGS_W1="$(read_step_field "$SID_W1" "warnings_summary")"
 
     [ "$STATUS_W1" = "complete" ] && pass "WARNINGS matching: status=complete" || fail "WARNINGS matching: status" "got=$STATUS_W1"
-    echo "$MANIFEST_W1" | grep -q '"v":1' && pass "WARNINGS: review_scope_manifest written" || fail "WARNINGS: manifest" "got=$MANIFEST_W1"
+    echo "$MANIFEST_W1" | grep -q '"v":2' && pass "WARNINGS: review_scope_manifest written" || fail "WARNINGS: manifest" "got=$MANIFEST_W1"
     [ "$TOKEN_W1" = "MISSING" ] && pass "WARNINGS: token tombstoned" || fail "WARNINGS: token should be tombstoned" "got=$TOKEN_W1"
     [ "$WARNINGS_W1" != "MISSING" ] && pass "WARNINGS: warnings_summary recorded" || fail "WARNINGS: warnings_summary missing"
 fi
@@ -310,11 +312,11 @@ REPO_W3="$(setup_repo "h-warnings-mismatch")"
 REPO_W3_N="$(np "$REPO_W3")"
 stage_file "$REPO_W3" "tests/foo.sh" "echo w3-v1"
 # Stale fingerprint: digest of the staged set before a re-edit; literal fallback while impl is pending.
-FP_W3="$(compute_fingerprint "$REPO_W3_N")"
+SID_W3="hw3-$$"
+FP_W3="$(compute_fingerprint "$REPO_W3_N" "$SID_W3")"
 [ -n "$FP_W3" ] || FP_W3="0000000000000000"
 stage_file "$REPO_W3" "tests/foo.sh" "echo w3-v2-re-edited"
 
-SID_W3="hw3-$$"
 write_state_json "$SID_W3" "$SEEDED_WS"
 SENTINEL_W3="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS: fingerprint=$FP_W3 warnings=2>>\""
 RC_W3="$(run_mark_rc "$REPO_W3" "$(build_mark_json "$SENTINEL_W3" "$SID_W3" "$REPO_W3_N")")"
@@ -414,7 +416,7 @@ try {
   var rt = s && s.steps && s.steps.review_tests;
   var fails = [];
   if(!rt || rt.status !== 'complete') fails.push('status:'+JSON.stringify(rt && rt.status));
-  if(!rt || !rt.review_scope_manifest || rt.review_scope_manifest.v !== 1)
+  if(!rt || !rt.review_scope_manifest || rt.review_scope_manifest.v !== 2)
     fails.push('manifest:'+JSON.stringify(rt && rt.review_scope_manifest));
   if(rt && 'token' in rt) fails.push('token-not-tombstoned:'+JSON.stringify(rt.token));
   if(rt && 'reopen_reason' in rt) fails.push('reopen_reason-not-tombstoned');

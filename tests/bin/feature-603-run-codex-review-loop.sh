@@ -82,7 +82,7 @@ EOF
   # hooks/workflow-state and hooks/lib from the same tree.
   cp "$AGENTS_WORKTREE/bin/review-rounds" "$agents_dir/bin/review-rounds"
   mkdir -p "$agents_dir/hooks"
-  cp -r "$AGENTS_WORKTREE/hooks/lib" "$AGENTS_WORKTREE/hooks/workflow-state" "$agents_dir/hooks/"
+  cp -r "$AGENTS_WORKTREE/hooks/lib" "$AGENTS_WORKTREE/hooks/workflow-state" "$AGENTS_WORKTREE/hooks/pm-session" "$agents_dir/hooks/"
 
   echo "$agents_dir"
 }
@@ -149,8 +149,6 @@ SUITE_DIR="$AGENTS_WORKTREE/tests/bin/feature-603-run-codex-review-loop"
 . "$SUITE_DIR/preflight-and-flag-values.sh"
 # shellcheck source=./feature-603-run-codex-review-loop/forwarding-and-repo-root.sh
 . "$SUITE_DIR/forwarding-and-repo-root.sh"
-# shellcheck source=./feature-603-run-codex-review-loop/cap-and-extension-branches.sh
-. "$SUITE_DIR/cap-and-extension-branches.sh"
 # shellcheck source=./feature-603-run-codex-review-loop/round-counter-ownership.sh
 . "$SUITE_DIR/round-counter-ownership.sh"
 case_end

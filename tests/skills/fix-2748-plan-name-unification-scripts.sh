@@ -164,7 +164,7 @@ STUB
     "$root/bin/concern-ledger" "$root/bin/run-codex-review-loop"
 }
 review_loop_tree "$U9_ROOT" "$U9_SCRIPT" "$U9_CONTROL" "$U9_MARKER"
-U9_RC="$(SESSION_ID=bad.sid PLANS_DIR="$(np "$U9_PLANS")" EXTENSIONS_USED=0 \
+U9_RC="$(SESSION_ID=bad.sid PLANS_DIR="$(np "$U9_PLANS")" \
   run_script "$U9_ROOT" "$U9_SCRIPT" "$TMP_ROOT/u9.out" "$TMP_ROOT/u9.err")"
 U9_ERR="$(cat "$TMP_ROOT/u9.err")"
 
@@ -183,7 +183,7 @@ case_end
 
 # U9 happy path: the session-downstream's review loop gets FIRST_SID's plans; PLANS_DIR keeps its spelling.
 U9_PLANS_ARG="$(np "$U9_PLANS")"
-U9_OK_RC="$(SESSION_ID="$DOWN_SID" PLANS_DIR="$U9_PLANS_ARG" EXTENSIONS_USED=0 \
+U9_OK_RC="$(SESSION_ID="$DOWN_SID" PLANS_DIR="$U9_PLANS_ARG" \
   run_script "$U9_ROOT" "$U9_SCRIPT" "$TMP_ROOT/u9ok.out" "$TMP_ROOT/u9ok.err")"
 # arg_after <flag> [marker] — the recorded argument that follows <flag> (one argument per marker line).
 arg_after() {
@@ -220,7 +220,7 @@ for stage in intent outline; do
 done
 review_loop_tree "$U10_ROOT" "$U10_SCRIPT" "$U10_CONTROL" "$U10_MARKER"
 U10_PLANS_ARG="$(np "$U10_PLANS")"
-U10_RC="$(SESSION_ID="$DOWN_SID" PLANS_DIR="$U10_PLANS_ARG" EXTENSIONS_USED=0 \
+U10_RC="$(SESSION_ID="$DOWN_SID" PLANS_DIR="$U10_PLANS_ARG" \
   run_script "$U10_ROOT" "$U10_SCRIPT" "$TMP_ROOT/u10.out" "$TMP_ROOT/u10.err")"
 
 case_begin "outline-review-loop-gets-first-session-plan-paths" "skills/make-outline-plan/scripts/run-codex-review-loop.sh"

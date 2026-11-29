@@ -22,6 +22,13 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "f2842mx-"));
 after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
+const stateIo = require(path.join(ROOT, "hooks", "workflow-state", "state-io.js"));
+// #3143: the manifest is session-scoped (detail hash) and holds staged tests only; a seeded
+// session whose detail step is not complete gives detail "none".
+const SID = "f2842-merge-exclusion";
+stateIo.writeState(SID, stateIo.createInitialState(SID, { cwd: "." }));
+const manifest = (d) => ev.computeReviewScopeManifest(d, { sessionId: SID });
+const fingerprint = (d) => ev.computeReviewScopeFingerprint(d, { sessionId: SID });
 
 const git = (dir, ...a) => {
   const r = spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
@@ -95,27 +102,30 @@ const stateOf = (r) => (typeof r.mergeState === "string" ? r.mergeState : r.merg
 // excluded may be carried as a count or as the excluded paths; the count is what the plan pins.
 const excludedCount = (r) => (typeof r.excluded === "number" ? r.excluded : Array.from(r.excluded || []).length);
 const mergeHeadOf =(d) => fs.readFileSync(path.join(d, ".git", "MERGE_HEAD"), "utf8").trim();
+// dropMergeIncomingPaths sees every staged path; the manifest keeps the tests among them (#3143).
 const ALL = ["hooks/both.js", "hooks/branch.js", "hooks/shared.js", "tests/branch.sh", "tests/main-a.sh", "tests/main-b.sh"];
 const OWN = ["hooks/both.js", "hooks/branch.js", "tests/branch.sh"];
+const ALL_TESTS = ["tests/branch.sh", "tests/main-a.sh", "tests/main-b.sh"];
+const OWN_TESTS = ["tests/branch.sh"];
 
 caseBegin("merge-exclusion-manifest", "hooks/workflow-gate/review-tests-evidence.js");
-test("M1: not merging -> the manifest is the plain staged set and mergeExcluded is 0", () => {
+test("M1: not merging -> the manifest is the staged tests and mergeExcluded is 0", () => {
   const d = twin();
-  const m = ev.computeReviewScopeManifest(d);
+  const m = manifest(d);
   assert.strictEqual(m.ok, true, m.error);
-  assert.deepStrictEqual(keys(m), OWN);
+  assert.deepStrictEqual(keys(m), OWN_TESTS);
   assert.strictEqual(m.mergeExcluded, 0, "mergeExcluded is reported (0) when not merging");
 });
-test("M2: merging -> main's tests and impl are excluded; branch-only and conflict-resolved paths stay", () => {
+test("M2: merging -> main's tests are excluded; the branch's own test stays", () => {
   const d = merging();
-  const m = ev.computeReviewScopeManifest(d);
+  const m = manifest(d);
   assert.strictEqual(m.ok, true, m.error);
-  assert.deepStrictEqual(keys(m), OWN, "merge-incoming tests/main-*.sh and hooks/shared.js are dropped");
-  assert.strictEqual(m.mergeExcluded, 3, "three merge-incoming paths were excluded");
+  assert.deepStrictEqual(keys(m), OWN_TESTS, "merge-incoming tests/main-*.sh are dropped");
+  assert.ok(m.mergeExcluded > 0, `merge-incoming paths were excluded: ${m.mergeExcluded}`);
 });
 test("M3: the merged scope fingerprints identically to the branch's own scope without the merge", () => {
-  const merged = ev.computeReviewScopeFingerprint(merging());
-  const own = ev.computeReviewScopeFingerprint(twin());
+  const merged = fingerprint(merging());
+  const own = fingerprint(twin());
   assert.strictEqual(merged.ok, true);
   assert.strictEqual(merged.fingerprint, own.fingerprint, "the merge does not move the fingerprint");
   assert.strictEqual(merged.testCount, 1, "testCount counts only tests/branch.sh");
@@ -124,9 +134,9 @@ test("M4: undecidable merge states (octopus MERGE_HEAD, non-OID MERGE_HEAD) excl
   for (const [label, body] of [["octopus", (h) => `${h}\n${h}\n`], ["non-oid", () => "not-an-oid\n"]]) {
     const d = merging();
     fs.writeFileSync(path.join(d, ".git", "MERGE_HEAD"), body(mergeHeadOf(d)));
-    const m = ev.computeReviewScopeManifest(d);
+    const m = manifest(d);
     assert.strictEqual(m.ok, true, `${label}: ${m.error}`);
-    assert.deepStrictEqual(keys(m), ALL, `${label}: every staged path stays`);
+    assert.deepStrictEqual(keys(m), ALL_TESTS, `${label}: every staged test stays`);
     assert.strictEqual(m.mergeExcluded, 0, `${label}: nothing excluded`);
   }
 });

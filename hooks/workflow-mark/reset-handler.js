@@ -56,6 +56,24 @@ function buildResetEvents(fromStep, rawReason) {
   return events;
 }
 
+// resetReentries(fromStep, projection, events, toolUseId) -> {reentries} for the complete steps from
+// fromStep on (trigger reset:<seq of the reset event>), or {limit} when the reset takes a step to the
+// reentry limit and no valid reset-gate ask of this call approved it (#3143).
+function resetReentries(fromStep, projection, events, toolUseId) {
+  const R = require("../workflow-state/reentry");
+  const limit = R.limitSteps(projection, events, fromStep);
+  const ask = limit.length ? R.findValidResetAsk(events, fromStep, limit, toolUseId) : null;
+  if (limit.length && !ask) return { limit };
+  const triggerId = `reset:${events.length + 1}`;
+  const steps = (projection && projection.steps) || {};
+  const reentries = VALID_STEPS.slice(VALID_STEPS.indexOf(fromStep))
+    .filter((s) => (steps[s] || {}).status === "complete")
+    .map((s) => R.reentryEventFor(projection, events, s, Object.assign({ cause: "reset", triggerId, origin: ORIGIN },
+      limit.includes(s) ? { approvedBy: R.RESET_GATE_APPROVER, askSeq: ask.seq } : {})))
+    .filter(Boolean);
+  return { reentries };
+}
+
 // Approving the rollback is not approving the plans it re-completes (#2709): every gated step
 // before the target must already hold a verified approval, whatever its current status — a
 // complete step whose artifact changed since approval is refused too. Throws
@@ -159,13 +177,19 @@ function handle(ctx) {
       // Builder form: the batch is produced INSIDE the lock, so two resets racing
       // on the same file both land instead of one clobbering the other, and the
       // prior-gate verdict is taken on the very state the batch is appended to.
+      let limitRefused = null;
       try {
         appendEvents(sessionId, (_events, projection) => {
           // The evaluator resolves an ownerless inherited approval through upstream_session_id
           // and the event history, which the bare projection lacks.
           assertPriorGatesApproved(sessionId, fromStep,
             Object.assign({}, readState(sessionId), { events: _events }, projection));
-          return buildResetEvents(fromStep, rawReason);
+          const r = resetReentries(fromStep, projection, _events, ctx.toolUseId);
+          if (r.limit) {
+            limitRefused = r.limit;
+            return [];
+          }
+          return buildResetEvents(fromStep, rawReason).concat(r.reentries);
         });
       } catch (e) {
         if (!(e instanceof UnapprovedCompletionError)) throw e;
@@ -173,6 +197,10 @@ function handle(ctx) {
           `workflow-mark: RESET_FROM_${fromStep} refused — ${e.step} has no verified approval ` +
             `(${e.code}). ${e.recovery}`
         );
+        return true;
+      }
+      if (limitRefused) {
+        pushUnapplied(`workflow-mark: reset-from "${fromStep}" NOT applied — reentry-limit: no ask recorded (${limitRefused.join(", ")})`);
         return true;
       }
       pushMessage(appliedNotice(fromStep));

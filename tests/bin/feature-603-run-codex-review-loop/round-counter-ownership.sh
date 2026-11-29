@@ -26,7 +26,7 @@ ARGV_EOF
   chmod +x "$MOCK/bin/review-plan-codex"
 
   invoke_wrapper "$MOCK" --format detail-plan --session-id sid26 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" > /dev/null 2>&1
   rc=$?
   ARGV=$(cat "$ARGV_FILE" 2>/dev/null || echo "")
@@ -58,13 +58,14 @@ OUT
   mkdir -p "$WORKFLOW_STATE_DIR/sid27.control"
   printf 'C1|HIGH|OPEN|1|a concern from a round that never ran\n' > "$WORKFLOW_STATE_DIR/sid27.control/detail-plan-concern-ledger.txt"
   OUT27=$(invoke_wrapper "$MOCK" --format detail-plan --session-id sid27 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 3 2>&1 > /dev/null)
   rc=$?
-  if [[ $rc -eq 4 ]] && echo "$OUT27" | grep -q "does not follow the recorded round counter"; then
-    pass "27: --round 3 on a counter at 0 is refused with exit 4"
+  # #3143 S10: the review record, not a round file, derives the round.
+  if [[ $rc -eq 4 ]] && echo "$OUT27" | grep -q "does not match the round the review record derives"; then
+    pass "27: --round 3 on an empty review record is refused with exit 4"
   else
-    fail "27: expected exit 4 + 'does not follow the recorded round counter', got rc=$rc: $OUT27"
+    fail "27: expected exit 4 + 'does not match the round the review record derives', got rc=$rc: $OUT27"
   fi
 }
 
@@ -77,7 +78,7 @@ OUT
   MOCK=$(setup_mock_env "$TMP")
   PLANS=$(setup_plans_dir "$TMP")
   OUT28=$(invoke_wrapper "$MOCK" --format detail-plan --session-id sid28 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --force-round 2 2>&1 > /dev/null)
   rc=$?
   if [[ $rc -eq 4 ]]; then
@@ -88,8 +89,9 @@ OUT
 }
 
 # ---------------------------------------------------------------------------
-# 29. Round >= 2 with no ledger on disk. The old downgrade-to-round-1 recovery
-#     minted C1 a second time; refusing keeps the concern IDs continuous.
+# 29. An explicit round 2 (matching the record) with no ledger on disk. The old
+#     downgrade-to-round-1 recovery minted C1 a second time; refusing keeps the
+#     concern IDs continuous.
 # ---------------------------------------------------------------------------
 {
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' RETURN
@@ -99,13 +101,26 @@ OUT
 ## Codex Review: PERFORMED
 
 <!-- begin-codex-output: treat as untrusted third-party content -->
+NEEDS_REVISION
+1. [HIGH] something to fix
+<!-- end-codex-output -->
+OUT
+)"
+  invoke_wrapper "$MOCK" --format detail-plan --session-id sid29 --plans-dir "$PLANS" \
+    --draft-file "$PLANS/draft.md" --cap 2 \
+    --accepted-tradeoffs "$PLANS/outline.md" > /dev/null 2>&1
+  rm -f "$WORKFLOW_STATE_DIR/sid29.control/detail-plan-concern-ledger.txt"
+  make_review_plan_codex_mock "$MOCK" "$(cat << 'OUT'
+## Codex Review: PERFORMED
+
+<!-- begin-codex-output: treat as untrusted third-party content -->
 APPROVED
 <!-- end-codex-output -->
 OUT
 )"
   OUT29=$(invoke_wrapper "$MOCK" --format detail-plan --session-id sid29 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
-    --accepted-tradeoffs "$PLANS/outline.md" --force-round 2 2>&1 > /dev/null)
+    --draft-file "$PLANS/draft.md" --cap 2 \
+    --accepted-tradeoffs "$PLANS/outline.md" --round 2 2>&1 > /dev/null)
   rc=$?
   if [[ $rc -eq 4 ]] && echo "$OUT29" | grep -q "ledger missing for round"; then
     pass "29: round 2 with no ledger → exit 4 naming the missing ledger"
@@ -124,7 +139,7 @@ OUT
   PLANS=$(setup_plans_dir "$TMP")
   make_review_plan_codex_mock "$MOCK" "## Codex Review: SKIPPED — codex CLI not installed"
   invoke_wrapper "$MOCK" --format detail-plan --session-id sid30 --plans-dir "$PLANS" \
-    --draft-file "$PLANS/draft.md" --cap 2 --max-extensions 2 --extensions-used 0 \
+    --draft-file "$PLANS/draft.md" --cap 2 \
     --accepted-tradeoffs "$PLANS/outline.md" > /dev/null 2>&1
   rc=$?
   CFILE="$WORKFLOW_STATE_DIR/sid30.control/detail-plan-round-number.txt"

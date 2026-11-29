@@ -23,8 +23,9 @@ while IFS='|' read -r B1_N B1_WHY; do
     rcs_direct --round "$B1_N"
 
     assert_eq "B1 (--round $B1_N): $B1_WHY is refused" "4" "$RCS_RC"
-    assert_contains "B1 (--round $B1_N): and the refusal names the recorded counter" \
-        "does not follow the recorded round counter" "$RCS_ERR"
+    # #3143 S10: the review record, not the round file, derives the round.
+    assert_contains "B1 (--round $B1_N): and the refusal names the review record" \
+        "does not match the round the review record derives" "$RCS_ERR"
     assert_eq "B1 (--round $B1_N): the recorded counter is left where it was" \
         "1" "$(clf_read "$(rcs_counter)")"
     assert_eq "B1 (--round $B1_N): and no delta is created for a round that never ran" \
@@ -51,8 +52,8 @@ SKIPS
     rcs_direct --round 2
 
     assert_eq "B2: a round number already spent is refused" "4" "$RCS_RC"
-    assert_contains "B2: with the same recorded-counter explanation" \
-        "does not follow the recorded round counter" "$RCS_ERR"
+    assert_contains "B2: with the same review-record explanation" \
+        "does not match the round the review record derives" "$RCS_ERR"
     assert_eq "B2: the counter still reads the round the loop really reached" \
         "3" "$(clf_read "$(rcs_counter)")"
     assert_eq "B2: and neither past round's delta was touched" \
@@ -62,28 +63,30 @@ SKIPS
 }
 
 # ---------------------------------------------------------------------------
-# B3. The escape hatch. Recovery from a corrupt counter and tests that need to
-#     start mid-loop are real needs, so they get their own flag — one that
-#     announces itself, and still cannot reach a round that already happened.
+# B3. --force-round no longer overrides anything (#3143 S10): the round comes from
+#     the review record, and an explicit value is accepted only when it equals the
+#     derived round. A row at a forced round 5 would make the record derive 6 next.
 # ---------------------------------------------------------------------------
+rcs_rows() {
+    local f="$WORKFLOW_STATE_DIR/$RCS_SID.control/$FORMAT-review-rounds.jsonl"
+    if [ -f "$f" ]; then grep -c . "$f"; else printf '0'; fi
+}
 {
     rcs_env force
     rcs_seed 1
-    rcs_seed_delta 1
-    printf 'C1|HIGH|OPEN|1|test concern\n' > "$(clf_ledger_path "$RCS_P" "$RCS_SID" "$FORMAT")"
 
-    rcs_direct --force-round 5
-    assert_ne "B3: --force-round is accepted where --round would be refused" "4" "$RCS_RC"
-    assert_contains "B3: but never silently — it says what it is for" \
-        "recovery/test use only" "$RCS_ERR"
-    # --force-round 5 is past the 2+1 ceiling (--cap 2 --max-extensions 1): the round
-    # collapses to a terminal verdict, which settles by removing the live counter and
-    # recording the round it reached in the last-round marker (#2276 S9-c cap ceiling;
-    # verdict-dispatch.sh auto-extend collapse + round-counter.sh _srn_terminate).
-    assert_eq "B3: a forced round past the 2+1 ceiling collapses — no live counter is left" \
-        "missing" "$(clf_file_state "$(rcs_counter)")"
-    assert_eq "B3: and the collapsed round is recorded as the last round reached" \
-        "5" "$(clf_read "$(rcs_last)")"
+    rcs_direct --force-round 1
+    assert_ne "B3: --force-round 1 on an empty record equals the derived round: accepted" "4" "$RCS_RC"
+    assert_eq "B3: the reviewer ran round 1" "1" "$(rcs_rounds_seen)"
+    assert_eq "B3: and the record holds that one round" "1" "$(rcs_rows)"
+
+    # Round 1 left a ledger, so only the derived-round rule can refuse these.
+    for B3_N in 5 1; do
+        rcs_direct --force-round "$B3_N"
+        assert_eq "B3: --force-round $B3_N while the record derives round 2 is refused" "4" "$RCS_RC"
+        assert_eq "B3: the refused --force-round $B3_N never launches the reviewer" "1" "$(rcs_rounds_seen)"
+        assert_eq "B3: and adds no row to the review record" "1" "$(rcs_rows)"
+    done
 
     # Below the highest delta on disk it would overwrite history, so it stops.
     rcs_env forceback

@@ -52,6 +52,8 @@ function lineSentinel() {
 caseBegin("multi-line-script-sentinel-is-refused-visibly", "hooks/workflow-mark.js");
 test("multi-line-script-sentinel-is-refused-visibly", () => {
   const sid = X.seedInit("m1");
+  // #3143: settle the delivery so only the multi-line refusal can keep final_report unmarked.
+  X.F.S.markStep(sid, "merge_to_main", "complete");
   const r = X.mark(sid, MULTI, { projectDir: X.REPO, toolUseId: "toolu_m1" });
   assert.notStrictEqual(statusOf(sid), "complete", "the contract does not widen: the step must not be marked");
   const why = O.unappliedFailure(r, NOTICE);
@@ -66,6 +68,7 @@ caseEnd();
 caseBegin("if-block-then-echo-sentinel-is-refused-visibly", "hooks/workflow-mark.js");
 test("if-block-then-echo-sentinel-is-refused-visibly", () => {
   const sid = X.seedInit("m2");
+  X.F.S.markStep(sid, "merge_to_main", "complete");
   const r = X.mark(sid, IF_BLOCK, { projectDir: X.REPO });
   assert.notStrictEqual(statusOf(sid), "complete");
   const why = O.unappliedFailure(r, NOTICE);
@@ -76,6 +79,8 @@ caseEnd();
 caseBegin("standalone-echo-still-completes-the-step", "hooks/workflow-mark.js");
 test("standalone-echo-still-completes-the-step", () => {
   const sid = X.seedInit("m3");
+  // #3143: final_report is refused until merge_to_main is settled, so the delivery is seeded finished.
+  X.F.S.markStep(sid, "merge_to_main", "complete");
   const r = X.mark(sid, ECHO, { projectDir: X.REPO });
   assert.strictEqual(r.code, 0, `rc=${r.code} stderr=${r.stderr}`);
   assert.strictEqual(statusOf(sid), "complete", `standalone echo must still apply: ${r.stdout} ${r.stderr}`);
@@ -169,6 +174,7 @@ caseEnd();
 caseBegin("subagent-multi-line-script-sentinel-is-refused-visibly", "hooks/workflow-mark.js");
 test("subagent-multi-line-script-sentinel-is-refused-visibly", () => {
   const sid = X.seedInit("m7");
+  X.F.S.markStep(sid, "merge_to_main", "complete");
   const r = X.mark(sid, MULTI, { projectDir: X.REPO, toolUseId: "toolu_m7", agentId: "agent-f1981" });
   assert.notStrictEqual(statusOf(sid), "complete", "a subagent sentinel must not mark the step");
   const why = O.unappliedFailure(r, /NOT applied[\s\S]*main conversation/);

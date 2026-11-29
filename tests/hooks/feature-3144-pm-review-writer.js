@@ -199,11 +199,9 @@ test("C1 judgeRequestWrite: the session itself, a decided candidate, and a round
   w = review((A) => [F.reqRow(1, A.session_id, 12, X.FP.a), F.reqRow(2, A.session_id, 12, X.FP.b), F.pmRow(2, "NOT_OK", A.session_id, 12, X.FP.b)]);
   t.push(["round CAP with a plain NOT_OK", req(w, w.sid, w.A.session_id), false]);
   w = review((A) => [F.reqRow(1, A.session_id, 12, X.FP.a), F.reqRow(2, A.session_id, 12, X.FP.b), F.pmRow(2, "AUTO_EXTEND", A.session_id, 12, X.FP.b)]);
-  t.push(["round CAP with the destination's AUTO_EXTEND", req(w, w.sid, w.A.session_id), true]);
-  w = review((A, B) => [F.reqRow(1, A.session_id, 12, X.FP.a), F.reqRow(2, A.session_id, 12, X.FP.b), F.pmRow(2, "AUTO_EXTEND", B.session_id, 12, X.FP.b)]);
-  t.push(["round CAP with AUTO_EXTEND written by a non-destination", req(w, w.sid, w.A.session_id), false]);
-  w = review((A) => [F.reqRow(1, A.session_id, 12, X.FP.a), F.reqRow(2, A.session_id, 12, X.FP.b), F.pmRow(2, "AUTO_EXTEND", A.session_id, 12, X.FP.b), F.reqRow(3, A.session_id, 12, X.FP.c)]);
-  t.push(["round 3 (the extension is used)", req(w, w.sid, w.A.session_id), false]);
+  t.push(["round CAP with a legacy AUTO_EXTEND row (read like NOT_OK, no extension round)", req(w, w.sid, w.A.session_id), false]);
+  w = review((A) => [F.reqRow(1, A.session_id, 12, X.FP.a), F.reqRow(2, A.session_id, 12, X.FP.b), F.reqRow(3, A.session_id, 12, X.FP.c)]);
+  t.push(["round 3 (beyond the CAP)", req(w, w.sid, w.A.session_id), false]);
   w = review((A) => [F.reqRow(1, A.session_id, 12, X.FP.a), F.userRow(2, 12, X.FP.a)]);
   t.push(["a user row moved the round to CAP", req(w, w.sid, w.A.session_id), false]);
   for (const [name, r, want] of t) assert.strictEqual(!!(r && r.ok), want, `${name}: ${show(r)}`);

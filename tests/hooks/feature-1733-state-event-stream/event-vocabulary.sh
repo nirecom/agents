@@ -43,6 +43,10 @@ const SAMPLE = {
   workflow_aborted: { reason: "user stopped", origin: "abort-sentinel" },
   // #2920: only the downstream-naming origins (adopt-auto / abort-cli) may record a handover.
   workflow_abort_handover: { downstream_session_id: "downstream-fixture", origin: "adopt-auto" },
+  // #3143: reentry kinds; cause is a closed vocabulary (REENTRY_CAUSES), reason carries >= 3 chars.
+  step_reentry: { step: "research", cause: "reset", trigger_id: "voc:1" },
+  reentry_ask: { target: "research", steps: ["research"], tool_use_id: "toolu_voc" },
+  reentry_approval: { step: "research", reason: "approved by user" },
 };
 const KINDS = Object.keys(SAMPLE);
 const mk = (kind, over) => Object.assign({ kind: kind, provenance: "observed", origin: "vocab-test" }, SAMPLE[kind] || {}, over || {});
@@ -53,7 +57,7 @@ JS
 )
 
 case_begin "ev1-event-kinds-set-equality" "hooks/workflow-state/state-io/events.js"
-echo "== EV1: EVENT_KINDS is exactly the thirteen documented kinds, in both directions =="
+echo "== EV1: EVENT_KINDS is exactly the sixteen documented kinds, in both directions =="
 if run_case "EV1/event-kinds-set-equality"; then
     next_sid
     _ev_script=$(cat <<'JS'
@@ -65,7 +69,7 @@ console.log([exported.length, missing.join(",") || "-", extra.join(",") || "-"].
 JS
 )
     nodejs "$SID" "$PRE$VOCAB_JS$_ev_script"
-    assert_eq "EV1/event-kinds-set-equality" "13 - -" "$NODE_OUT"
+    assert_eq "EV1/event-kinds-set-equality" "16 - -" "$NODE_OUT"
 fi
 case_end
 

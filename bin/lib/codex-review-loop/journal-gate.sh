@@ -92,8 +92,9 @@ bj_reconcile_version() {
 
 _bj_wrapper_round() {
     local r
-    r="$(grep -o '"counter_round":[0-9][0-9]*' "$CONTROL_DIR/$RWC_FORMAT-review-rounds.jsonl" 2>/dev/null | tail -n 1)" || r=""
-    r="${r##*:}"
+    # The round just recorded is the one before next-round's answer; the store owns the record file.
+    r="$(node "$_BJ_ROOT/bin/review-rounds" next-round --session "$SESSION_ID" --format "$RWC_FORMAT" 2>/dev/null | sed -n 's/^round=//p')" || r=""
+    if [[ "$r" =~ ^[0-9]+$ ]] && [ "$r" -gt 1 ]; then r=$((r - 1)); else r=""; fi
     if [ -z "$r" ]; then r="$(head -n 1 "$CONTROL_DIR/$RWC_FORMAT-round-number.txt" 2>/dev/null | tr -dc '0-9')" || r=""; fi
     printf '%s' "${r:-1}"
 }

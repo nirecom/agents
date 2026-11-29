@@ -5,9 +5,9 @@
 // Usage: select-review-scope.js --session <sid> --worktree <path-or-empty>
 // Stdout, one item per line: SCOPE=<full|delta>, REASON=<...> (vocabulary:
 // hooks/workflow-gate/review-scope-delta.js), REVIEW\t<abs>,
-// DELETED\t<rel>, INVENTORY\t<rel>, SOURCE\t<abs>.
+// DELETED\t<rel>, INVENTORY\t<rel>.
 // Exit: 0 ok; 2 usage / malformed session id; 4 input error (manifest failure, or a
-// REVIEW/SOURCE path missing from the worktree — the #1455 deterministic pre-check).
+// REVIEW path missing from the worktree — the #1455 deterministic pre-check).
 // Side effect (#2842): writes / clears the unreviewed control marker (recordUnreviewedEvidence).
 
 const fs = require("fs");
@@ -16,9 +16,8 @@ const { execFileSync } = require("child_process");
 const { SESSION_ID_VALID_RE } = require("../hooks/workflow-state/state-io/core");
 const { readState, recordReviewTestsUnreviewed, clearReviewTestsUnreviewed } = require("../hooks/workflow-state/state-io");
 const { resolveSessionWorktreePath } = require("../hooks/workflow-state/resolve-worktree-path");
-const { computeReviewScopeManifest, fingerprintOfManifest } = require("../hooks/workflow-gate/review-tests-evidence");
+const { computeReviewScopeManifest, fingerprintOfScope } = require("../hooks/workflow-gate/review-tests-evidence");
 const { latestRecordedManifest, decideReviewScope } = require("../hooks/workflow-gate/review-scope-delta");
-const { buildHeaderTargets } = require("./lib/review-scope-header-targets");
 const { toWindowsPath } = require("../hooks/lib/branch-diff");
 
 const NAME = "select-review-scope";
@@ -55,22 +54,15 @@ function resolveWorktree(sid, explicit) {
   }
 }
 
-// The covering-test map (bash runs only when a test is staged), or null with one stderr line.
-function headerTargetsOf(worktree, files) {
-  const built = buildHeaderTargets(worktree, files);
-  if (built.ok) return built.targets;
-  process.stderr.write(`${NAME}: header map unavailable: ${String(built.error).replace(/\s+/g, " ")}\n`);
-  return null;
-}
-
 // #2842: a full selection leaves "not reviewed yet" evidence (the wrapper deletes it right before
 // it launches the review), so WARNINGS_ACCEPTED has an exit when /review-tests stops before RT-3.
 // A delta selection clears it. Fail-open: a failed write only leaves the old stuck state.
-function recordUnreviewedEvidence(sid, decision, files) {
+function recordUnreviewedEvidence(sid, decision, manifest) {
   try {
+    const fingerprint = fingerprintOfScope(manifest);
     if (decision.scope !== "full") clearReviewTestsUnreviewed(sid);
-    else if (Object.keys(files || {}).length > 0) {
-      recordReviewTestsUnreviewed(sid, { origin: `scope-full:${decision.reason}`, fingerprint: fingerprintOfManifest(files) });
+    else if (fingerprint) {
+      recordReviewTestsUnreviewed(sid, { origin: `scope-full:${decision.reason}`, fingerprint });
     }
   } catch (e) {
     process.stderr.write(`${NAME}: unreviewed evidence not updated: ${String((e && e.message) || e).replace(/\s+/g, " ")}\n`);
@@ -88,30 +80,29 @@ function main(argv) {
     process.stderr.write(`${NAME}: no worktree resolved (pass --worktree)\n`);
     return 4;
   }
-  const current = computeReviewScopeManifest(worktree);
+  const current = computeReviewScopeManifest(worktree, { sessionId: args.session });
   if (!current.ok) {
     process.stderr.write(`${NAME}: review-scope manifest failed: ${current.error}\n`);
     return 4;
   }
   const state = readState(args.session);
   const decision = state
-    ? decideReviewScope(latestRecordedManifest(state.events), current, headerTargetsOf(worktree, current.files))
+    ? decideReviewScope(latestRecordedManifest(state.events), current)
     : { ...decideReviewScope(null, current), reason: "no-state" };
 
   const root = slash(worktree);
   const abs = (rel) => `${root}/${rel}`;
-  const missing = [...decision.review, ...decision.sources].filter((rel) => !fs.existsSync(path.join(worktree, rel)));
+  const missing = decision.review.filter((rel) => !fs.existsSync(path.join(worktree, rel)));
   if (missing.length > 0) {
     for (const rel of missing) process.stderr.write(`${NAME}: review input missing from worktree: ${abs(rel)}\n`);
     return 4;
   }
 
-  if (state) recordUnreviewedEvidence(args.session, decision, current.files);
+  if (state) recordUnreviewedEvidence(args.session, decision, current);
   const lines = [`SCOPE=${decision.scope}`, `REASON=${decision.reason}`];
   for (const rel of decision.review) lines.push(`REVIEW\t${abs(rel)}`);
   for (const rel of decision.deleted) lines.push(`DELETED\t${rel}`);
   for (const rel of decision.inventory) lines.push(`INVENTORY\t${rel}`);
-  for (const rel of decision.sources) lines.push(`SOURCE\t${abs(rel)}`);
   process.stdout.write(lines.join("\n") + "\n");
   return 0;
 }

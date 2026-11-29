@@ -185,9 +185,9 @@ plan-stage confirmation and the PR before `USER_VERIFIED`, in place of the super
 - The PR review is a round of the pm-review record (`review-rounds` format `pm-review`, the
   control dir's `pm-review-review-rounds.jsonl`). Before sending, the workflow session writes a
   request row (`source=request:<PM sid>`, verdict `REQUESTED`, `run_id=pr:<n>`, the HEAD SHA as
-  fingerprint); the PM answers with one row per round (`source=pm`, `OK` / `NOT_OK`, `--high`
-  turning a capped `NOT_OK` into the one `AUTO_EXTEND`). Rounds stop at the cap of 2 plus one
-  extension; a refused request row goes to the user.
+  fingerprint); the PM answers with one row per round (`source=pm`, `OK` / `NOT_OK`). Rounds stop at
+  the cap of 2 in total, with no extension round (#3143); a refused request row goes to the user.
+  A legacy `AUTO_EXTEND` row is read like `NOT_OK`.
 - The user's `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: PR#<n>` (ask-gated) writes a `source=user` row, or
   `user-pr-unconfirmed` when the forge does not answer and the last request named that PR; the
   TR5 audit then runs as before.

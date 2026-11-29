@@ -70,6 +70,9 @@ if run_case "F4/mark-appends-event"; then
     nodejs "$SID" "$PRE"'
 const mh = require("./hooks/workflow-mark/mark-step-handler");
 S.markStep(sid, "workflow_init", "complete");
+S.markStep(sid, "merge_to_main", "complete");
+// #3143: merge_to_main stands for the whole delivery, so a pending pre_final_report_gate does not block.
+const gate = (S.readState(sid).steps.pre_final_report_gate || {}).status;
 const before = rd().events.length;
 const msgs = [];
 mh.handle({
@@ -77,13 +80,55 @@ mh.handle({
   sessionId: sid, pushMessage: (m) => msgs.push(m), pushUnapplied: (m) => msgs.push(m), signalFatal: () => {}, repoCwd: process.cwd(),
 });
 const ev = rd().events.filter((e) => e.kind === "step_status" && e.step === "final_report");
-console.log("appended=" + (rd().events.length - before) +
+console.log("gate_settled=" + S.isSettledStatus(gate) +
+            " appended=" + (rd().events.length - before) +
             " status=" + (ev[0] && ev[0].status) +
             " provenance=" + (ev[0] && ev[0].provenance) +
             " rejected=" + msgs.some((m) => /NOT recorded/.test(m)));
 '
     assert_eq "F4/mark-appends-event" \
-        "appended=1 status=complete provenance=observed rejected=false" "$NODE_OUT"
+        "gate_settled=false appended=1 status=complete provenance=observed rejected=false" "$NODE_OUT"
+fi
+
+echo "== F4b: #3143 final_report complete declared mid-workflow (merge_to_main unsettled) is refused =="
+if run_case "F4b/mid-workflow-refused"; then
+    next_sid
+    nodejs "$SID" "$PRE"'
+const mh = require("./hooks/workflow-mark/mark-step-handler");
+S.markStep(sid, "workflow_init", "complete");
+const msgs = [];
+const send = (step) => mh.handle({
+  cmd: "echo \"<<WORKFLOW_MARK_STEP_" + step + "_complete>>\"",
+  sessionId: sid, pushMessage: (m) => msgs.push(m), pushUnapplied: (m) => msgs.push(m), signalFatal: () => {}, repoCwd: process.cwd(),
+});
+// The gate step is itself freely declarable, so declaring it first must not open the door.
+send("pre_final_report_gate");
+send("final_report");
+const ev = rd().events.filter((e) => e.kind === "step_status" && e.step === "final_report");
+console.log("events=" + ev.length + " rejected=" + msgs.some((m) => /final_report NOT recorded/.test(m)));
+'
+    assert_eq "F4b/mid-workflow-refused" "events=0 rejected=true" "$NODE_OUT"
+fi
+
+echo "== F4c: #3143 wf-meta (no merge_to_main) needs every prior required step settled =="
+if run_case "F4c/wf-meta-prior-steps"; then
+    next_sid
+    nodejs "$SID" "$PRE"'
+const { checkReleaseCompletion } = require("./hooks/workflow-state/record-step-verdict/release-steps");
+const judge = () => {
+  const r = checkReleaseCompletion(sid, "final_report", "complete", "sentinel", { repoDir: process.cwd() }, () => process.cwd());
+  return r ? r.detail.split(" ")[0] : "accepted";
+};
+S.markStep(sid, "workflow_init", "complete");
+require("./hooks/workflow-state/state-io/session-fields").setDeliverableType(sid, "wf-meta");
+const seen = [];
+for (const s of ["clarify_intent", "research", "outline"]) S.markStep(sid, s, "skipped");
+seen.push(judge());
+S.markStep(sid, "pre_final_report_gate", "complete");
+seen.push(judge());
+console.log(seen.join(" "));
+'
+    assert_eq "F4c/wf-meta-prior-steps" "pre_final_report_gate accepted" "$NODE_OUT"
 fi
 
 echo "== F5: final_report is a non-gate step, so it cannot block a commit =="
@@ -330,7 +375,7 @@ if run_case "F11/gate-live-verdicts"; then
         SID_F11B="$SID"
         nodejs_env "$GATE_SEED_ENV" "$SID_F11B" "$PRE$SEED_DONE_JS"
         assert_eq "F11b/seed" "SEEDED pending" "$NODE_OUT"
-        nodejs "$SID_F11B" "$PRE"'S.markStep(sid, "run_tests", "pending");
+        nodejs "$SID_F11B" "$PRE"'S.markStep(sid, "run_tests", "pending", {}, { reentry: { cause: "reset", prefix: "fixture" } });
 console.log("DEMOTED " + S.readState(sid).steps.run_tests.status);'
         assert_eq "F11b/demote" "DEMOTED pending" "$NODE_OUT"
         glossary_check_record "$SID_F11B" "$GATE_REPO"  # #2529: same record as F11a, so only run_tests differs

@@ -7,9 +7,9 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const rounds = require("./review-rounds");
-const { readInterval } = require("./state-interval");
 
 const HOOKS = path.resolve(__dirname, "..", "..", "..", "hooks");
+const readReentry = (sid, format) => require(path.join(HOOKS, "workflow-state", "reentry")).readReentry(sid, format);
 const LOCK_WAIT_MS = 10000;
 const LOCK_STALE_MS = 60000;
 
@@ -98,43 +98,67 @@ function hasRun({ sid, format, runId }) {
 const lastRow = (parsed) => {
   for (let i = parsed.length - 1; i >= 0; i--) {
     const r = parsed[i];
-    if (r && Number.isInteger(r.loop_cycle) && Number.isInteger(r.row_no)) return r;
+    if (r && (rounds.isLegacy(r) || Number.isInteger(r.round))) return r;
   }
   return null;
 };
 
-// appendRow(input) — input: {sid, format, counter_round, exit, verdict, source, run_id,
-// fingerprint, writer_sid, state_sid, untilSeq, untilAt, skipIf?}. untilSeq null
-// reads to the stream head; skipIf(parsed) returning a row skips the append under the same lock.
+// readReentryOrRefuse(stateSid, format) — the reentry of format's step; an unreadable state is code 1.
+function readReentryOrRefuse(stateSid, format) {
+  const rr = readReentry(stateSid, format);
+  if (rr.state === "unreadable") {
+    throw new StoreError(1, `REASON=reentry-unreadable: the workflow state of ${stateSid} cannot be read; no review round is recorded`);
+  }
+  return rr;
+}
+
+// appendRow(input) — input: {sid, format, round, exit, verdict, source, run_id, fingerprint,
+// writer_sid, state_sid, untilSeq, untilAt, reentry?, reentry_cause?, skipIf?}. untilSeq null stamps
+// the stream head; a replayed parked row's reentry pins its park-time window (else the current one);
+// skipIf(parsed) returning a row skips the append under the same lock. A pm-review caller passes
+// counter_round instead of round, and its rows keep that column (#3144).
 function appendRow(input) {
   const f = files(input.sid, input.format, { forWrite: true });
   return withLock(f.lock, () => {
     const cur = readRows(input.sid, input.format, { strict: true });
     const hit = input.skipIf ? input.skipIf(cur.parsed) : null;
     if (hit) return hit;
+    const rr = readReentryOrRefuse(input.state_sid, input.format);
     const prev = lastRow(cur.parsed);
-    const untilAt = input.untilAt || nowIso();
-    const iv = readInterval(input.state_sid, prev ? prev.event_seq : 0, input.untilSeq === undefined ? null : input.untilSeq,
-      { format: input.format, sinceAt: prev ? prev.at : null, untilAt });
-    const c = rounds.classify(prev, input, iv);
-    const eventSeq = Number.isInteger(input.untilSeq) ? input.untilSeq : iv.state === "present" ? iv.head_seq : null;
+    const fp = input.fingerprint || null;
+    const prevFp = prev ? prev.fingerprint || null : null;
+    const pinned = Number.isInteger(input.reentry);
+    const reentry = pinned ? input.reentry : rr.reentry;
+    const cause = pinned ? input.reentry_cause : rr.cause;
     const row = {
-      schema_version: 1, format: input.format, loop_cycle: c.loop_cycle, row_no: c.row_no,
-      counter_round: input.counter_round, kind: c.kind, route: c.route, interval_basis: c.interval_basis,
-      interval_kinds: c.interval_kinds, state_sid: input.state_sid, event_seq: eventSeq,
-      fingerprint: c.fingerprint, fingerprint_changed: c.fingerprint_changed, verdict: input.verdict,
-      exit: input.exit === undefined ? null : input.exit, source: input.source, run_id: input.run_id || null,
-      writer_sid: input.writer_sid || input.sid, at: untilAt,
+      schema_version: 2, format: input.format, reentry, reentry_cause: reentry ? cause || "" : "",
+      round: input.round === undefined ? input.counter_round : input.round,
+      state_sid: input.state_sid, event_seq: Number.isInteger(input.untilSeq) ? input.untilSeq : rr.headSeq,
+      fingerprint: fp, fingerprint_changed: prev && fp !== null && prevFp !== null ? fp !== prevFp : null,
+      verdict: input.verdict, exit: input.exit === undefined ? null : input.exit, source: input.source,
+      run_id: input.run_id || null, writer_sid: input.writer_sid || input.sid, at: input.untilAt || nowIso(),
     };
+    if (input.counter_round !== undefined) row.counter_round = input.counter_round;
     fs.appendFileSync(f.record, (cur.torn ? "\n" : "") + JSON.stringify(row) + "\n");
     return row;
   });
 }
 
-const headSeq = (sid) => {
-  const iv = readInterval(sid, 0, null, {});
-  return iv.state === "present" ? iv.head_seq : null;
-};
+// nextRound({sid, format, stateSid}) -> {round, reentry}: the round the next review of format runs
+// as, counted in the record of the current reentry's window.
+function nextRound({ sid, format, stateSid }) {
+  files(sid, format);
+  const rr = readReentryOrRefuse(stateSid || sid, format);
+  let rows;
+  try {
+    rows = readRows(sid, format, { strict: true }).parsed;
+  } catch (e) {
+    throw new StoreError(4, `the review record cannot be read (${e.message})`);
+  }
+  const done = rounds.roundsInReentry(rows, rr.reentry, rr.openAt);
+  const maxRound = done.reduce((m, r) => (Number.isInteger(r.round) ? Math.max(m, r.round) : m), 0);
+  return { round: Math.max(done.length, maxRound) + 1, reentry: rr.reentry };
+}
 
 function readJson(p) {
   return JSON.parse(fs.readFileSync(p, "utf8"));
@@ -186,8 +210,22 @@ function acceptGap({ sid, format, reason }) {
 
 const GAP_EXIT = (sid, format) => `fix the cause and re-run, or (with the user's approval) node "<agents root>/bin/review-rounds" accept-gap --session ${sid} --format ${format} --reason "<text>"`;
 
+// refuseHeld(sid, format) — #3143 S8: a step at the reentry limit runs no review round until the user
+// approves it (code 1). A missing state holds nothing; an unreadable one is refused like appendRow's.
+function refuseHeld(sid, format) {
+  const R = require(path.join(HOOKS, "workflow-state", "reentry"));
+  const step = R.stepOfFormat(format);
+  if (!step || readReentryOrRefuse(sid, format).state !== "present") return;
+  const st = require(path.join(HOOKS, "workflow-state", "state-io")).readState(sid);
+  if (st && Array.isArray(st.events) && R.isReentryHeld(st.events, step)) {
+    throw new StoreError(1, `REASON=reentry-limit: ${step} reached the reentry limit; ask the user, and on approval emit ` +
+      `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: {reason}>>" before the next review round`);
+  }
+}
+
 // preflight — D2a steps 1-5; returns the run_id of this run.
 function preflight({ sid, format }) {
+  refuseHeld(sid, format);
   const f = files(sid, format, { forWrite: true });
   // fstat as well: Windows opens a directory for append without an error.
   try {
@@ -204,22 +242,27 @@ function preflight({ sid, format }) {
     const known = readRows(sid, format).parsed.some((r) => r && u.run_id && r.run_id === u.run_id);
     if (known) continue;
     try {
-      appendRow(Object.assign({}, u, { sid, untilSeq: u.event_seq, untilAt: u.confirmed_at }));
+      appendRow(Object.assign({}, u, {
+        sid, round: u.round === undefined ? u.counter_round : u.round, counter_round: undefined, untilSeq: u.event_seq, untilAt: u.confirmed_at,
+      }));
     } catch (e) {
       writeJsonLines(f.unrecorded, parked.slice(i));
       throw new StoreError(4, `a parked review record row cannot be replayed (${e.message}); ${GAP_EXIT(sid, format)}`);
     }
   }
   fs.rmSync(f.unrecorded, { force: true });
-  const runIds = new Set(readRows(sid, format).parsed.map((r) => r && r.run_id).filter(Boolean));
-  for (const i of listInflight(f)) {
-    if (runIds.has(i.runId)) { fs.rmSync(i.path, { force: true }); continue; }
-    throw new StoreError(4, `run ${i.runId} may have committed a round that the review record does not hold (${i.path}); ${GAP_EXIT(sid, format)}`);
-  }
-  discardLegacy(f);
-  const runId = crypto.randomBytes(8).toString("hex");
-  fs.writeFileSync(f.inflight(runId), JSON.stringify({ run_id: runId, writer_sid: sid, at: nowIso() }) + "\n", { flag: "wx" });
-  return runId;
+  // Under the lock: the round number comes from the record, so a concurrent run must see this inflight.
+  return withLock(f.lock, () => {
+    const runIds = new Set(readRows(sid, format).parsed.map((r) => r && r.run_id).filter(Boolean));
+    for (const i of listInflight(f)) {
+      if (runIds.has(i.runId)) { fs.rmSync(i.path, { force: true }); continue; }
+      throw new StoreError(4, `run ${i.runId} may have committed a round that the review record does not hold (${i.path}); ${GAP_EXIT(sid, format)}`);
+    }
+    discardLegacy(f);
+    const runId = crypto.randomBytes(8).toString("hex");
+    fs.writeFileSync(f.inflight(runId), JSON.stringify({ run_id: runId, writer_sid: sid, at: nowIso() }) + "\n", { flag: "wx" });
+    return runId;
+  });
 }
 
 function writeJsonLines(p, list) {
@@ -245,15 +288,22 @@ function appendFromWrapper(input) {
   try {
     row = appendRow(full);
   } catch (e) {
+    if (e instanceof StoreError && e.code === 1) {
+      try { close(); } catch { /* the leftover inflight halts the next preflight; accept-gap is its exit */ }
+      throw e;
+    }
     if (input.noPark) {
       try { close(); } catch { /* preflight halts on the leftover inflight; accept-gap is its exit */ }
       throw new StoreError(4, `the review record append failed (${e.message}); the row is not parked (--no-park)`);
     }
+    const rr = readReentry(full.state_sid, input.format);
     const parked = {
-      format: input.format, counter_round: input.counter_round, exit: input.exit, verdict: input.verdict,
+      format: input.format, round: input.round, exit: input.exit, verdict: input.verdict,
       source: input.source, run_id: input.run_id || null, fingerprint: input.fingerprint || null,
-      state_sid: full.state_sid, event_seq: headSeq(full.state_sid), confirmed_at: confirmedAt, writer_sid: full.writer_sid,
+      state_sid: full.state_sid, event_seq: rr.headSeq, confirmed_at: confirmedAt, writer_sid: full.writer_sid,
     };
+    // An unreadable park-time state pins nothing: the replay falls back to the then-current reentry.
+    if (rr.state !== "unreadable") Object.assign(parked, { reentry: rr.reentry, reentry_cause: rr.reentry ? rr.cause : "" });
     try {
       fs.appendFileSync(files(input.sid, input.format).unrecorded, JSON.stringify(parked) + "\n");
     } catch (e2) {
@@ -271,5 +321,5 @@ function appendFromWrapper(input) {
 }
 
 module.exports = {
-  StoreError, files, readRows, hasRun, appendRow, appendFromWrapper, acceptGap, preflight, closeInflight,
+  StoreError, files, readRows, hasRun, appendRow, appendFromWrapper, acceptGap, preflight, closeInflight, nextRound,
 };

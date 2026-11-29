@@ -129,7 +129,7 @@ caseEnd();
 caseBegin("reset-from-path-entry-closes-cycle", "hooks/lib/wf-init-begun-mark.js");
 test("reset-from-path-entry-closes-cycle", () => {
   const fx = closedCycle("cyc-3a");
-  io().markStep("cyc-3a", "workflow_init", "pending", {}, { provenance: "declared", origin: "reset-from" });
+  io().markStep("cyc-3a", "workflow_init", "pending", {}, { provenance: "declared", origin: "reset-from", reentry: { cause: "reset", prefix: "fixture" } });
   markWorkflowInitBegun("cyc-3a");
   assertCycleClosed("cyc-3a", fx);
   assert.strictEqual(statusOf("cyc-3a", "workflow_init"), "in_progress");

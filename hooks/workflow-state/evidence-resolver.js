@@ -43,8 +43,8 @@ function hasCommittedTestChanges(repoDir) {
 
 // An in-flight codex review cycle leaves its round-number and/or concern-ledger
 // file on disk (skills/_shared/codex-review-loop.md: both are deleted only on
-// a terminal verdict — APPROVED or ESCALATE — and persist across CONTINUE /
-// AUTO_EXTEND). Used to distinguish "planner wrote a draft this round" from
+// a terminal verdict — APPROVED or ESCALATE — and persist across CONTINUE).
+// Used to distinguish "planner wrote a draft this round" from
 // "the loop reached a terminal verdict" — draft existence alone is not proof
 // of approval, since outline.md/detail.md is the same file the planner
 // overwrites on every revision round.

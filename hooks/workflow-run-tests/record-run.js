@@ -44,6 +44,9 @@ function hitFields(r) {
   return { hit_count: r.hitCount, hit_summary: r.hitCount === null ? null : r.hitSummary };
 }
 
+// A failed or demoted run reopening a complete run_tests is a reentry (#3143).
+const REOPEN_OPTS = Object.freeze({ origin: "run-tests-record", reentry: { cause: "reset", prefix: "run-tests-record" } });
+
 function recordFailedExit(r) {
   markStep(r.sessionId, "run_tests", "pending", {
     last_run_failed: true,
@@ -59,7 +62,7 @@ function recordFailedExit(r) {
     ...RUN_TOMBSTONES,
     ...partsField(r),
     ...sourceFields(r.source, r.unsettledStem),
-  });
+  }, REOPEN_OPTS);
   return null;
 }
 
@@ -81,7 +84,7 @@ function recordDemotion(r) {
     ...RUN_TOMBSTONES,
     ...partsField(r),
     ...sourceFields(r.source, r.unsettledStem),
-  });
+  }, REOPEN_OPTS);
   return demotionMessage(r.reason, r.contract);
 }
 

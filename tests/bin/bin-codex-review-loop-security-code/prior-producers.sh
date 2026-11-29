@@ -160,13 +160,14 @@ stage_scanner() {
 
     printf '# Security Scan Report\n\nNothing structured here.\n' > "$PW/nodelta.txt"
     RL_CODEX_BODY="$NONE_BODY"
+    # #3143 S10: a JOIN names a round the record already holds, so the reviewer opens round 2 first.
+    run_loop --round 2
     stage_scanner 2 "$PW/nodelta.txt"
     SDF="$(delta_file "$PLANS" "$SID" 2 security-scanner)"
     assert_eq "N4: a report without a Concern Delta section parses as ABSENT" \
         "ABSENT" "$(staging_field "$SDF" 6)"
     assert_eq "N4: its completeness is ABSENT too" "ABSENT" "$(staging_field "$SDF" 3)"
 
-    run_loop --round 2
     assert_eq "N4: absence under an ABSENT producer does not resolve the entry" \
         "open" "$(entry_field "$LEDGER" "$ID_C" $F_STATE)"
     assert_eq "N4: the blocked entry is flagged stale" \

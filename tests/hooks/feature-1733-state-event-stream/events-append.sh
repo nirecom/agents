@@ -3,17 +3,10 @@
 # Tests: hooks/workflow-state/state-io/events.js, hooks/workflow-state/state-io/core.js, hooks/workflow-state/state-io/projection.js
 # Tags: workflow-state, event-stream, append-only, mark-step, scope:issue-specific, pwsh-not-required, TL2
 #
-# A1: the defining property of #1733 — re-marking a step no longer overwrites the
-# previous record. Every transition leaves its own event behind, so the interval
-# between two passes over the same step is recoverable after the fact.
+# A1: the defining property of #1733 — re-marking a step never overwrites the previous record; every transition leaves its own event.
 #
-# TL3 gap (what this test does NOT catch):
-# - the real PreToolUse/PostToolUse hook registration: markStep is called as a module
-#   here, so a settings.json wiring mistake that stops workflow-mark from firing is invisible.
-# - real elapsed wall-clock durations between two marks (all writes happen inside one
-#   test run, so `at` deltas are milliseconds and cannot reveal a host clock defect).
-# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
-# via bin/check-verification-gate.sh category: hook-registration.
+# TL3 gap: the real hook registration (markStep is called as a module) and real wall-clock durations
+# (all writes land in one run). Mitigation: bin/check-verification-gate.sh category hook-registration.
 
 CASE_TAG="append"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh
@@ -61,14 +54,14 @@ if run_case "A3/backwards-transition"; then
     next_sid
     nodejs "$SID" "$PRE"'
 S.markStep(sid, "run_tests", "complete"); sleep(3);
-S.markStep(sid, "run_tests", "pending");  sleep(3);
+S.markStep(sid, "run_tests", "pending", {}, { reentry: { cause: "reset", prefix: "fixture" } });  sleep(3);
 S.markStep(sid, "run_tests", "complete");
 const all = rd().events.filter((e) => e.kind === "step_status" && e.step === "run_tests");
 const monotonic = all.every((e, i) => i === 0 || all[i - 1].at <= e.at);
 console.log("n=" + all.length + " seq_order=" + all.map((e) => e.seq).join(",") +
             " monotonic=" + monotonic + " current=" + cur().steps.run_tests.status);
 '
-    assert_eq "A3/backwards-transition" "n=3 seq_order=1,2,3 monotonic=true current=complete" "$NODE_OUT"
+    assert_eq "A3/backwards-transition" "n=3 seq_order=1,2,4 monotonic=true current=complete" "$NODE_OUT"
 fi
 
 echo "== A4: seq is 1-based and always equals index+1 =="

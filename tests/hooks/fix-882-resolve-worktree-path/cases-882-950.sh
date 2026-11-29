@@ -146,8 +146,8 @@ fi
 # short-circuit is narrowed — and Case R compares against it, so a leak here
 # false-greens two cases at once (rules/test/fixture-isolation.md).
 # ---------------------------------------------------------------------------
-caseH_got="$(SESSION_ID="" \
-  CLAUDE_CODE_SESSION_ID="" \
+caseH_got="$(CLAUDE_CODE_SESSION_ID="$SESSION_ID" \
+  SESSION_ID="" \
   CLAUDE_TRANSCRIPT_BASE_DIR="$TRANSCRIPTS_NODE" \
   WORKFLOW_STATE_DIR="$WF_DIR_NODE" \
   WORKFLOW_PLANS_DIR="$PLANS_DIR_NODE" \

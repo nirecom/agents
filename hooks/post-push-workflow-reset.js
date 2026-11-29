@@ -63,7 +63,10 @@ try {
     }
     if (head && head === state.last_pushed_sha) {
       // #2527: post-push lets navigation keep a delivered session past branching_complete.
-      try { markStep(sessionId, "branching_complete", "pending", { reset_reason: "post-push" }); } catch (e) {}
+      try {
+        markStep(sessionId, "branching_complete", "pending", { reset_reason: "post-push" },
+          { reentry: { cause: "reset", prefix: "delivery", origin: "post-push" } });
+      } catch (e) {}
       try { clearLastPushedSha(sessionId); } catch (e) {}
       additionalContext =
         "Push boundary detected: HEAD matches last pushed SHA.\n" +

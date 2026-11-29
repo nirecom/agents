@@ -13,24 +13,20 @@ echo "--- ssot-C: what happens when the counter cannot be trusted ---"
 
 # ---------------------------------------------------------------------------
 # C1. Damaged counter values. Each row is a shape a fail-soft parser would
-#     "repair" into a plausible number; none of them may be.
+#     "repair" into a plausible number. Since #3143 S10 the review record, not
+#     the round file, derives the round, so none of them may steer it: an empty
+#     record runs round 1 whatever the file says.
 # ---------------------------------------------------------------------------
 while IFS='|' read -r C1_TAG C1_RAW C1_WHY; do
     case "$C1_TAG" in ''|\#*) continue ;; esac
 
     rcs_env "corrupt-$C1_TAG"
     printf '%b' "$C1_RAW" > "$(rcs_counter)"
-    C1_BEFORE="$(clf_digest "$(rcs_counter)")"
 
     rcs_direct
 
-    assert_eq "C1 ($C1_TAG): $C1_WHY" "4" "$RCS_RC"
-    assert_contains "C1 ($C1_TAG): and the counter is named as corrupt, not silently reset" \
-        "round counter is corrupt" "$RCS_ERR"
-    assert_eq "C1 ($C1_TAG): the damaged file is left exactly as found, for inspection" \
-        "$C1_BEFORE" "$(clf_digest "$(rcs_counter)")"
-    assert_eq "C1 ($C1_TAG): and no round ran, so no delta appeared" "" "$(rcs_delta_rounds)"
-    assert_eq "C1 ($C1_TAG): the reviewer was never invoked" "" "$(rcs_rounds_seen)"
+    assert_eq "C1 ($C1_TAG): $C1_WHY — the round still comes from the record" \
+        "rc=1 seen=1 deltas=1" "rc=$RCS_RC seen=$(rcs_rounds_seen) deltas=$(rcs_delta_rounds)"
 done <<'CORRUPT'
 digit-smudge|1x2|a value like 1x2 must never be read as round 12
 empty||an empty counter is not a round 0 to continue from
@@ -45,11 +41,12 @@ CORRUPT
 #     they are round N, because the second would overwrite the first's delta.
 # ---------------------------------------------------------------------------
 {
+    # A real round 1 first: the review record, not a seeded counter, is what
+    # makes round 1 "already spent" (#3143 S10).
     rcs_env race
-    rcs_seed 1
-    rcs_seed_delta 1
-    printf 'C1|HIGH|OPEN|1|concurrent test concern\n' > "$(clf_ledger_path "$RCS_P" "$RCS_SID" "$FORMAT")"
+    rcs_direct
     C2_D1="$(clf_digest "$(rcs_delta 1)")"
+    : > "$RCS_LOG"
 
     # c2_bg <tag> — one contender, its rc and stderr kept for the joint verdict.
     c2_bg() {
@@ -58,7 +55,7 @@ CORRUPT
                 --format "$FORMAT" --session-id "$RCS_SID" --plans-dir "$RCS_P" \
                 --draft-file "$RCS_P/$RCS_SID-detail.md" \
                 --accepted-tradeoffs "$RCS_P/$RCS_SID-outline.md" \
-                --cap 2 --max-extensions 1 --extensions-used 0 \
+                --cap 2 \
                 >/dev/null 2>"$TMPDIR_BASE/c2-$1-err.txt"
             printf '%s' "$?" > "$TMPDIR_BASE/c2-$1-rc.txt"
         ) &
@@ -80,8 +77,13 @@ CORRUPT
     C2_TURNED_AWAY=no
     case "$C2_RC_A$C2_RC_B" in *4*) C2_TURNED_AWAY=yes ;; esac
     if [ "$C2_TURNED_AWAY" = "yes" ]; then
-        assert_contains "C2: the contender that lost the lock is told a round is in flight" \
-            "another review round is in flight" "$C2_ERR"
+        # Since #3143 the review-record preflight can see the winner's in-flight
+        # round before the counter lock does; either refusal names the other run.
+        C2_TOLD=no
+        case "$C2_ERR" in
+            *"another review round is in flight"*|*"may have committed a round that the review record does not hold"*) C2_TOLD=yes ;;
+        esac
+        assert_eq "C2: the contender that lost is told another round is in flight" "yes" "$C2_TOLD"
     else
         pass "C2: both contenders were serialized into rounds of their own"
     fi
@@ -124,7 +126,8 @@ CORRUPT
 # ---------------------------------------------------------------------------
 # C4. A round 2 or later without its ledger has lost every concern ID from the
 #     rounds before it. Continuing would re-issue C1 for a different concern, so
-#     the loop stops instead — including when the caller named the ledger itself.
+#     the loop escalates instead (exit 2, #3143 S10) — including when the caller
+#     named the ledger itself.
 # ---------------------------------------------------------------------------
 {
     # Row (i) needs a real round 1 first, so the ledger it deletes is a real one.
@@ -135,22 +138,22 @@ CORRUPT
     rm -f "$(clf_ledger_path "$RCS_P" "$RCS_SID" "$FORMAT")"
 
     rcs_direct
-    assert_eq "C4 (default path): round 2 without its ledger is a wrapper failure, not a fallback" \
-        "4" "$RCS_RC"
+    assert_eq "C4 (default path): round 2 without its ledger escalates, never restarts at C1" \
+        "2" "$RCS_RC"
     assert_contains "C4 (default path): and says which round lost its ledger" \
-        "ledger missing for round" "$RCS_ERR"
+        "has no concern ledger to carry" "$RCS_OUT$RCS_ERR"
     assert_eq "C4 (default path): the ledger is not quietly recreated from nothing" \
         "missing" "$(clf_file_state "$(clf_ledger_path "$RCS_P" "$RCS_SID" "$FORMAT")")"
 
     # Row (ii): an explicitly named ledger that does not exist is the same
     # failure — an override is not a licence to start the IDs over.
     rcs_env ledger-override
-    rcs_seed 1
+    rcs_direct
     rcs_direct --ledger "$RCS_P/nowhere-concern-ledger.txt"
     assert_eq "C4 (explicit --ledger): a named ledger that is absent fails the same way" \
-        "4" "$RCS_RC"
+        "2" "$RCS_RC"
     assert_contains "C4 (explicit --ledger): with the same round-scoped message" \
-        "ledger missing for round" "$RCS_ERR"
+        "has no concern ledger to carry" "$RCS_OUT$RCS_ERR"
     assert_eq "C4 (explicit --ledger): and the named path is not created on the way out" \
         "missing" "$(clf_file_state "$RCS_P/nowhere-concern-ledger.txt")"
 }

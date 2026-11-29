@@ -36,9 +36,9 @@ const { checkWriteCodeThisPr, THIS_PR_GATES } = require("./record-step-verdict/t
 // Never persisted — `provenance` / `origin` are the persisted audit fields.
 const GATES = ["sentinel", "advance", "mark", "reset", "recorded-verdict"];
 
-// `origin` is a free-form AUDIT string. It tells a reader WHICH declaration route
-// wrote a fact. It is never used to decide policy (that is what `gate` is for):
-// a free string that every existing route already shares cannot carry authority.
+// `origin` records WHICH declaration route wrote a fact. Gate selection never reads
+// it (`gate` does). One policy reader exists: the reentry window opens on the
+// WINDOW_ORIGINS values (reentry/constants.js), which no declaring route sends.
 const ADVANCE_ORIGINS = {
   "next-step": "next-step-advance",
   "record-skip-judgment": "record-skip-judgment-advance",
@@ -226,14 +226,15 @@ function checkSkipAllowance(sessionId, step, opts) {
   }
 }
 
-// workflow_init completing signals a new workflow run on this session UUID. Reset
-// all downstream steps to pending so stale state from a prior run cannot trigger
-// next-step's inconsistency abort (#1068). Same batch shape as the RESET_FROM
-// rollback (CPR-ORTH): an annotation tombstone plus a declared pending status per
-// step, appended rather than rewritten. Top-level fields are never rebuilt.
-function resetDownstreamOfWorkflowInit(sessionId) {
+// workflow_init completing signals a new workflow run: reset all downstream steps to pending so
+// stale state cannot trigger next-step's inconsistency abort (#1068). Same batch shape as RESET_FROM
+// (CPR-ORTH): a tombstone plus a declared pending status per step, appended.
+// #3143: unless a cycle boundary just closed the previous cycle, each complete step taken to pending
+// is counted as a `reset` reentry — re-emitting the init sentinel is not a free rollback.
+function resetDownstreamOfWorkflowInit(sessionId, cycleClosed) {
   if (!readState(sessionId)) return;
-  appendEvents(sessionId, () => {
+  const { withReentry } = require("./reentry/record");
+  const build = () => {
     const events = [];
     for (const s of VALID_STEPS) {
       if (s === "workflow_init") continue;
@@ -252,7 +253,8 @@ function resetDownstreamOfWorkflowInit(sessionId) {
       });
     }
     return events;
-  });
+  };
+  appendEvents(sessionId, cycleClosed ? build : withReentry(build, { cause: "reset", prefix: "workflow-init", origin: "workflow-init-downstream-reset" }));
 }
 
 // ---- the writer ------------------------------------------------------------
@@ -390,6 +392,7 @@ function recordStepVerdict(sessionId, step, status, opts = {}) {
   const writeOpts = {};
   if (typeof opts.provenance === "string") writeOpts.provenance = opts.provenance;
   if (typeof opts.origin === "string") writeOpts.origin = opts.origin;
+  if (status === "pending") writeOpts.reentry = { cause: "reset", prefix: "verdict" };
 
   // #2527: release steps complete only on evidence; merge_to_main settles via settleMergeToMain.
   const release = checkReleaseCompletion(sessionId, step, status, gate, opts, resolveTrustedRepoDir);
@@ -445,8 +448,8 @@ function recordStepVerdict(sessionId, step, status, opts = {}) {
 
   if (status === "complete" && step === "workflow_init" && DECLARING_GATES.indexOf(gate) !== -1) {
     try {
-      require("./cycle-state").closeCycleIfFinished(sessionId, "workflow-init-complete");
-      resetDownstreamOfWorkflowInit(sessionId);
+      const closed = require("./cycle-state").closeCycleIfFinished(sessionId, "workflow-init-complete");
+      resetDownstreamOfWorkflowInit(sessionId, Boolean(closed));
     } catch (e) {
       // The status write already landed; only the reset failed. Report it as a
       // successful record carrying a diagnostic, never as a failed record.

@@ -43,6 +43,7 @@ const enforceOverrideHandlers = require("./workflow-mark/enforce-override-handle
 const supervisorBlockOverrideHandler = require("./workflow-mark/supervisor-block-override-handler");
 const conventionalAuditChosenHandler = require("./workflow-mark/conventional-audit-chosen-handler");
 const resetHandler = require("./workflow-mark/reset-handler");
+const reentryApprovalHandler = require("./workflow-mark/reentry-approval-handler");
 
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
 const { createSink, flush } = require("./workflow-mark/emit");
@@ -66,7 +67,7 @@ const HANDLERS = [
   // this-pr-accept before mark-step: a chained "ACCEPTED && MARK_STEP write_code" settles the key first.
   reviewTestsHandler, runTestsAcceptHandler, runTestsBaselineUnobservedHandler, glossaryAcceptHandler, workflowAbortHandler,
   thisPrAcceptHandler, markStepHandler,
-  enforceOverrideHandlers, supervisorBlockOverrideHandler, conventionalAuditChosenHandler, resetHandler,
+  enforceOverrideHandlers, supervisorBlockOverrideHandler, conventionalAuditChosenHandler, resetHandler, reentryApprovalHandler,
 ];
 
 if (require.main === module) {
@@ -196,7 +197,8 @@ const repoCwd = resolveRepoCwd({ command, input, stateCwd: state && state.cwd })
 // signalFatal is the pre-#2824 name of pushUnapplied, kept for the handlers not yet renamed.
 // toolCwd: the Bash call's own cwd, which the commit gate also judges (#3067 binds HEAD to it).
 const toolCwd = input.tool_input && typeof input.tool_input.cwd === "string" ? input.tool_input.cwd : undefined;
-const ctx = { sessionId, pushMessage, pushUnapplied, signalFatal: pushUnapplied, repoCwd, toolCwd };
+// toolUseId ties a RESET_FROM run to the gate's reentry_ask of the same call (#3143).
+const ctx = { sessionId, pushMessage, pushUnapplied, signalFatal: pushUnapplied, repoCwd, toolCwd, toolUseId };
 
 const isUnapplied = (m) => m.severity === "unapplied";
 for (const cmd of sentinelParts) {

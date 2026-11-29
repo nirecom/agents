@@ -48,7 +48,8 @@ function commitGateBypass(repo) {
 function effectiveStagedOnly(repo) {
   const sid = `s-2472-eff-${++n}`;
   F.seedPrefix(sid);
-  seed(sid, [status("write_tests", "pending")]);
+  // #3143: complete -> pending must carry its step_reentry in the same batch.
+  seed(sid, [status("write_tests", "pending"), { kind: "step_reentry", step: "write_tests", cause: "reset", trigger_id: "fixture:1" }]);
   const wf = mod("hooks/workflow-state");
   const eff = mod("hooks/workflow-state/effective-state.js").reconcileEffectiveState(wf.readState(sid), sid, {
     repoDir: repo, evidencePolicy: "staged-only", resolveAll: true,

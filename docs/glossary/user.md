@@ -153,11 +153,22 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: A shortened spelling of a glossary term, declared in the entry's `Short forms` line and made of some of the term's words; it is read as the term only where the context means the term's concept.
 - **Related**: [rules/docs/glossary.md](../../rules/docs/glossary.md)
 
+### stale test review
+
+- **Definition**: After write_code, the review_tests verdict goes stale and review_tests returns to pending on its own, formerly called reopen; it happens only when a test file or the detail plan changed.
+- **Related**: [rules/test.md](../../rules/test.md)
+
 ### state handoff record
 
 - **Definition**: An event that hooks and skill procedures append to the workflow state for session hand-over — a compaction, a gate block, a supervisor verdict, or a procedure result; `/resume-session` and the supervisor codex engine read it.
   The main conversation's own facts go to session-progress.md instead.
 - **Related**: [architecture/claude-code/state-handoff-record.md](../architecture/claude-code/state-handoff-record.md)
+
+### step reentry
+
+- **Definition**: A step runs once more: a complete step returns to pending, or a plan step redoes itself after an audit BLOCK.
+  When one step's reentries reach the limit, the next run asks the user first.
+- **Related**: [architecture/claude-code/workflow.md](../architecture/claude-code/workflow.md)
 
 ### temporary assignment
 

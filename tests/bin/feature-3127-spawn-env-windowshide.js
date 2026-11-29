@@ -218,7 +218,7 @@ const SCAN_CASES = [
 caseBegin("false-positive-classes", "bin/workflow/lib/workflow-init/spawn-env.js");
 test("builder / opts variable / forwarding function / same-name function: no violation in the real files", () => {
   const clean = [...CALLERS, "bin/workflow/workflow-init-driver", "bin/worker-dispatch/spawn.js", "hooks/protect-user-block/call-guard.js",
-    "bin/lib/review-scope-header-targets.js", "hooks/lib/test-gates/parts/external-runtime.js"];
+    "hooks/lib/test-gates/parts/external-runtime.js"];
   for (const rel of clean) {
     const got = scan.scanSource(rel, fs.readFileSync(path.join(ROOT, rel), "utf8"));
     assert.deepStrictEqual(got.map(scan.formatViolation), [], rel);

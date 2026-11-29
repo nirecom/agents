@@ -23,6 +23,7 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const { appendEvents } = require(path.join(ROOT, "hooks", "workflow-state", "state-io", "events"));
 const { readState } = require(path.join(ROOT, "hooks", "workflow-state", "state-io"));
+const { withReentry } = require(path.join(ROOT, "hooks", "workflow-state", "reentry", "record"));
 const NOTE = require(path.join(ROOT, "hooks", "lib", "run-tests-completion-note.js"));
 
 const LEGACY = "- Unverified tests: failing tests accepted by the user before #2688 (legacy grant; details not re-read)";
@@ -83,8 +84,8 @@ test("legacy-grant-without-basis-is-silent", () => {
   // With only the grant annotation left and no basis (a later green run cleared it), no line is shown.
   const id = `legacy-tomb-${process.pid}`;
   seedLegacy(id, "undetermined");
-  appendEvents(id, [ev({ kind: "step_status", status: "pending" }), a("completion_basis", null),
-    a("run_outcome", "pass"), ev({ kind: "step_status", status: "complete" })]);
+  appendEvents(id, withReentry([ev({ kind: "step_status", status: "pending" }), a("completion_basis", null),
+    a("run_outcome", "pass"), ev({ kind: "step_status", status: "complete" })], { cause: "reset", prefix: "fixture" }));
   assert.equal(NOTE.readCompletionNote(id), null);
 });
 caseEnd();

@@ -51,14 +51,14 @@ try {
 ' "$REOPEN_MOD" 2>/dev/null)"
 check "R2: notice names reason / failure detail; other kinds return null" '{"reopened":true,"failed":true,"none":true}' "$R2_OUT"
 
-# Shared stale repo: tests/x.sh recorded, hooks/impl.js added after the review.
+# Shared stale repo: tests/x.sh recorded (v2), tests/impl.sh added after the review.
 R_REPO="$TMPDIR_BASE/r-repo"
 rr_repo "$R_REPO"
 rr_stage "$R_REPO" tests/x.sh "echo x"
 R_OID="$(rr_oid "$R_REPO" tests/x.sh)"
-rr_stage "$R_REPO" hooks/impl.js "impl"
+rr_stage "$R_REPO" tests/impl.sh "impl"
 R_REPO_N="$(np "$R_REPO")"
-R_RT_RECORDED="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":1,\"files\":{\"tests/x.sh\":\"$R_OID\"}}}"
+R_RT_RECORDED="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$R_OID\"}}}"
 
 # R3: repoDir absent and no session worktree recorded → write-code-unavailable
 rr_state r3rere "$R_RT_RECORDED"
@@ -74,16 +74,16 @@ R4_OUT="$(rr_call r4rere "$R_REPO_N" advance)"
 check "R4: old token only → reopened as write-code-missing" '{"kind":"review-tests-reopened","detail":"write-code-missing"}' "$R4_OUT"
 
 # R5: repoDir absent → resolved from state.session_worktree, never process cwd.
-# MAIN's index matches the record (fresh); LINKED adds hooks/new.js (stale).
+# MAIN's index matches the record (fresh); LINKED adds tests/new.sh (stale).
 R5_MAIN="$TMPDIR_BASE/r5-main"
 R5_LINKED="$TMPDIR_BASE/r5-linked"
 rr_repo "$R5_MAIN"
 rr_linked "$R5_MAIN" "$R5_LINKED" feat2327r5
 rr_stage "$R5_MAIN" tests/x.sh "echo x"
 rr_stage "$R5_LINKED" tests/x.sh "echo x"
-rr_stage "$R5_LINKED" hooks/new.js "impl"
+rr_stage "$R5_LINKED" tests/new.sh "impl"
 R5_OID="$(rr_oid "$R5_MAIN" tests/x.sh)"
-rr_state r5rere "{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":1,\"files\":{\"tests/x.sh\":\"$R5_OID\"}}}" "" "$(np "$R5_LINKED")"
+rr_state r5rere "{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$R5_OID\"}}}" "" "$(np "$R5_LINKED")"
 R5_OUT="$(rr_call r5rere "" mark "$(np "$R5_MAIN")")"
 check "R5: repoDir absent → session worktree (stale), not cwd (fresh)" '{"kind":"review-tests-reopened","detail":"write-code-stale"}' "$R5_OUT"
 
@@ -93,11 +93,11 @@ R6_OUT="$(rr_call r6rere "$R_REPO_N" reset)"
 check "R6a: non-completion gate returns {}" '{}' "$R6_OUT"
 check_contains "R6b: non-completion gate leaves review_tests complete" '"rt_status":"complete"' "$(rr_view r6rere)"
 
-# R7: 0 staged tests → no-tests is fresh → no reopen
+# R7: 0 staged tests and detail skipped (empty scope) → no-tests is fresh → no reopen
 R7_REPO="$TMPDIR_BASE/r7-repo"
 rr_repo "$R7_REPO"
 rr_stage "$R7_REPO" hooks/impl.js "impl"
-rr_state r7rere "$R_RT_RECORDED"
+rr_state r7rere "$R_RT_RECORDED" "" "" nodetail
 R7_OUT="$(rr_call r7rere "$(np "$R7_REPO")" advance)"
 check "R7a: 0 staged tests → no reopen" '{}' "$R7_OUT"
 check_contains "R7b: 0 staged tests → review_tests stays complete" '"rt_status":"complete","rt_reopen":null' "$(rr_view r7rere)"

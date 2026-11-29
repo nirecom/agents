@@ -9,7 +9,7 @@
 
 echo "=== P4: advance entry (--advance --step write_code --complete) ==="
 
-# MAIN's index matches the record; STALE (linked) adds hooks/new.js; SAME (linked)
+# MAIN's index matches the record; STALE (linked) adds tests/new.sh; SAME (linked)
 # matches the record. FRESH is an unrelated repo that also matches the record.
 ADV_MAIN="$TMPDIR_BASE/adv-main"
 ADV_STALE="$TMPDIR_BASE/adv-stale"
@@ -20,13 +20,13 @@ rr_linked "$ADV_MAIN" "$ADV_STALE" featadvstale
 rr_linked "$ADV_MAIN" "$ADV_SAME" featadvsame
 rr_repo "$ADV_FRESH"
 for d in "$ADV_MAIN" "$ADV_STALE" "$ADV_SAME" "$ADV_FRESH"; do rr_stage "$d" tests/x.sh "echo x"; done
-rr_stage "$ADV_STALE" hooks/new.js "impl"
+rr_stage "$ADV_STALE" tests/new.sh "impl"
 ADV_OID="$(rr_oid "$ADV_MAIN" tests/x.sh)"
 ADV_MAIN_N="$(np "$ADV_MAIN")"
 ADV_STALE_N="$(np "$ADV_STALE")"
 ADV_SAME_N="$(np "$ADV_SAME")"
 ADV_FRESH_N="$(np "$ADV_FRESH")"
-ADV_RT="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":1,\"files\":{\"tests/x.sh\":\"$ADV_OID\"}}}"
+ADV_RT="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$ADV_OID\"}}}"
 ADV_NOTICE="$(rr_notice review-tests-reopened write-code-stale)"
 
 # adv_run <sid> <cwd> <project-dir> <errfile> [--next]: prints stdout
@@ -41,7 +41,7 @@ ADV1_VIEW="$(rr_view adv1)"
 check_contains "A1a: write_code complete" '"wc_status":"complete"' "$ADV1_VIEW"
 check_contains "A1b: review_tests reopened as write-code-stale" '"rt_status":"pending","rt_reopen":"write-code-stale"' "$ADV1_VIEW"
 check_contains "A1c: review_scope_manifest kept, run_tests untouched" '"rt_manifest":"kept","run_tests":"pending"' "$ADV1_VIEW"
-check_contains "A1d: write_code_scope_manifest = staged set at completion" "\"hooks/new.js\"" "$ADV1_VIEW"
+check_contains "A1d: write_code_scope_manifest = staged set at completion" "\"tests/new.sh\"" "$ADV1_VIEW"
 check_contains "A1e: stderr notice = formatReviewTestsReopenNotice" "$ADV_NOTICE" "$(cat "$TMPDIR_BASE/adv1.err" 2>/dev/null)"
 
 # A2: --next still emits the notice and routes to review-tests

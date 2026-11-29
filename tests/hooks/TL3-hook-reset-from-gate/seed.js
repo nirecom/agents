@@ -2,7 +2,8 @@
 // Test-only helper for tests/hooks/TL3-hook-reset-from-gate.sh (WORKFLOW_STATE_DIR is pinned by
 // the caller):
 //   node seed.js --seed <sid> <cwd> <prior-resets>  -> a session standing at review_security after
-//                                                      <prior-resets> resets to write_code
+//                                                      <prior-resets> resets to write_code, each
+//                                                      with its step_reentry events (#3143)
 //   node seed.js --reset-reasons <sid>              -> the recorded reset reasons, one per line
 // Events are written at the stream level, as the writers store them, so the live hook reads a
 // state no test code produced through the hook itself.
@@ -55,6 +56,10 @@ function seed(sid, cwd, prior) {
   const events = completeRange("workflow_init", CURRENT);
   for (let n = 1; n <= prior; n++) {
     events.push(...resetEvents(TARGET, `tl3 prior reset ${n}`));
+    // #3143: the reset handler also records one step_reentry per step that was complete.
+    for (let i = idx(TARGET); i < idx(CURRENT); i++) {
+      events.push({ kind: "step_reentry", step: STEPS[i], cause: "reset", trigger_id: `reset:tl3-${n}`, provenance: "declared", origin: ORIGIN });
+    }
     events.push(...completeRange(TARGET, CURRENT));
   }
   const s = io.createInitialState(sid, { cwd: String(cwd).replace(/\\/g, "/"), git_branch: "feature/tl3-reset-from", transcript_path: "/fixture/tl3.jsonl" });

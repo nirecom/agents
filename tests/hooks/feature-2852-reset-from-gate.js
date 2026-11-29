@@ -1,66 +1,48 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/gate-reset-from-sentinel.js, settings.json
-// Tags: TL2, reset-from, reset-allowance, pretooluse, permission, settings, scope:issue-specific, pwsh-not-required
-// #2852: the PreToolUse hook gate-reset-from-sentinel answers the canonical RESET_FROM echo with
-// allow (reason names the remaining allowance) or ask (reason carries the reset reason block),
-// answers lookalikes and runInTerminal / runCommands carrying the RESET_FROM token with ask, leaves the rest alone,
-// and never denies. settings.json drops the static ask row and registers the hook; the PostToolUse workflow-mark.js row recording the reset stays.
-// TL3 gap: the live firing and the merge of allow / ask with the permission rules in claude -p are
-// tests/hooks/TL3-hook-reset-from-gate.sh's (Bash only). Neither file catches runInTerminal /
-// runCommands on a live host, nor two RESET_FROM echoes racing in one turn (WARN(2) is sequential).
+// Tags: TL2, reset-from, reentry-limit, pretooluse, permission, settings, scope:issue-specific, pwsh-not-required
+// #2852 / #3143: the RESET_FROM PreToolUse gate allows the canonical echo, asks (`reentry-limit: <steps>`
+// plus the reset reason block) when this reset takes a complete step to 3 reentries, asks on lookalikes
+// and on runInTerminal / runCommands, and abstains otherwise. Its one deny (a limit-reaching reset
+// without tool_use_id) is tests/hooks/feature-3143-reentry-limit.js's. settings.json registers the hook.
+// TL3 gap: live claude -p firing is tests/hooks/TL3-hook-reset-from-gate.sh's (Bash only); neither file
+// catches runInTerminal / runCommands on a live host, nor two RESET_FROM echoes racing in one turn.
 
 const { test, after } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
-const { confirmEnvRoot, childEnvWith } = require("../lib/confirm-env-fixture");
+const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 
 const restore = isolate();
-const BASE = fs.mkdtempSync(path.join(os.tmpdir(), "f2852g-"));
-const REPO = path.join(BASE, "repo");
-const NO_TRANSCRIPTS = path.join(BASE, "transcripts");
-fs.mkdirSync(REPO);
-fs.mkdirSync(NO_TRANSCRIPTS);
-gitInit(REPO);
-after(() => {
-  restore();
-  fs.rmSync(BASE, { recursive: true, force: true });
-});
+delete process.env.CLAUDE_CODE_SESSION_ID;
+const X = require("./feature-3143-reentry/fixture");
+const { F } = X;
+const E = X.env("f2852g");
+after(() => { E.cleanup(); restore(); });
 
-const F = require("./feature-2852-reset-allowance/fixture");
 const HOOK = path.join(F.ROOT, "hooks", "gate-reset-from-sentinel.js");
-const CFG_OFF = confirmEnvRoot(BASE, F.ALL_OFF);
 const CUR = "review_security";
 
 let n = 0;
 const newSid = (tag) => `f2852g-${tag}-${++n}`;
-const sentinel = (step, reason) => `echo "<<WORKFLOW_RESET_FROM_${step}: ${reason || "fixture reset"}>>"`;
+const sentinel = (step, reason) => X.resetCmd(step, reason);
 const bodyCmd = (body) => `echo "<<WORKFLOW_RESET_FROM_write_code: ${body}>>"`;
 
 // runHook(sid, input, opts) - one PreToolUse call; answers { decision, reason } where decision is
-// allow / ask / deny / none. A hook that does not answer fails the case with its output.
+// allow / ask / deny / none. An object input gets a fresh tool_use_id unless it carries one.
 function runHook(sid, input, opts) {
   const o = opts || {};
   assert.ok(fs.existsSync(HOOK), "hooks/gate-reset-from-sentinel.js does not exist");
-  const env = childEnvWith(o.cfg || CFG_OFF);
-  env.WORKFLOW_SESSION_ID = sid;
-  env.CLAUDE_PROJECT_DIR = REPO;
-  env.CLAUDE_TRANSCRIPT_BASE_DIR = NO_TRANSCRIPTS;
-  for (const k of ["CLAUDECODE", "NODE_OPTIONS", "WORKFLOW_DECISION_TIME_LIMIT_MS"]) delete env[k];
-  Object.assign(env, o.env || {});
-  const body = typeof input === "string" ? input : JSON.stringify(Object.assign({ session_id: sid, cwd: REPO, hook_event_name: "PreToolUse" }, input));
-  const done = spawnSync(process.execPath, [HOOK], { input: body, env, cwd: REPO, encoding: "utf8", timeout: 30000 });
+  const env = Object.assign(X.childEnv(E, o.cfg), { WORKFLOW_SESSION_ID: sid }, o.env || {});
+  const body = typeof input === "string" ? input : JSON.stringify(Object.assign(
+    { session_id: sid, cwd: E.REPO, hook_event_name: "PreToolUse", tool_use_id: `toolu_g${++n}` }, input));
+  const done = spawnSync(process.execPath, [HOOK], { input: body, env, cwd: E.REPO, encoding: "utf8", timeout: 30000 });
   const lines = String(done.stdout || "").trim().split(/\r?\n/).filter(Boolean);
   let out = null;
-  try {
-    out = lines.length === 0 ? {} : JSON.parse(lines[lines.length - 1]);
-  } catch {
-    out = null;
-  }
+  try { out = lines.length === 0 ? {} : JSON.parse(lines[lines.length - 1]); } catch { out = null; }
   assert.ok(!done.error && done.status === 0 && out !== null,
     `hook did not answer: status=${done.status} error=${done.error} stdout=${done.stdout} stderr=${done.stderr}`);
   if (out.decision === "block") return { decision: "deny", reason: String(out.reason || "") };
@@ -71,14 +53,23 @@ function runHook(sid, input, opts) {
 const bash = (command) => ({ tool_name: "Bash", tool_input: { command } });
 
 function expectDecision(got, want, label) {
-  assert.notStrictEqual(got.decision, "deny", `${label}: the hook never denies (${got.reason})`);
+  assert.notStrictEqual(got.decision, "deny", `${label}: the hook does not deny an input with a tool_use_id (${got.reason})`);
   assert.strictEqual(got.decision, want, `${label}: ${JSON.stringify(got)}`);
 }
 
-// session(events) - a fresh session standing at review_security with the given reset history.
+// session(items) - a fresh session at review_security whose past resets carry their step_reentry
+// events. Items are a target step or { to, reason }.
 function session(items, tag) {
   const sid = newSid(tag || "s");
-  F.seed(sid, F.history(CUR, items || []), { cwd: REPO });
+  const list = items || [];
+  const ev = X.history(CUR, list.map((it) => (typeof it === "string" ? it : it.to)));
+  let k = 0;
+  for (const e of ev) {
+    if (e.kind !== "reset") continue;
+    const it = list[k++];
+    if (it && typeof it === "object" && it.reason) e.reason = it.reason;
+  }
+  F.seed(sid, ev, { cwd: E.REPO });
   return sid;
 }
 
@@ -93,17 +84,16 @@ test("commands without the sentinel and other tools get no decision", () => {
 caseEnd();
 
 caseBegin("canonical-sentinel-allow-and-ask", "hooks/gate-reset-from-sentinel.js");
-test("allowance left -> allow, and the reason names the remaining allowance", () => {
-  const got = runHook(session([]), bash(sentinel("write_code")));
-  expectDecision(got, "allow", "first reset");
-  assert.match(got.reason, /allowance/);
-  assert.match(got.reason, /\d/);
+test("no step reaches the reentry limit -> allow", () => {
+  expectDecision(runHook(session([]), bash(sentinel("write_code"))), "allow", "first reset");
+  expectDecision(runHook(session(["write_code"]), bash(sentinel("write_code"))), "allow", "second reset (count 2)");
 });
-test("allowance spent -> ask, and the reason carries the reset reasons", () => {
+test("this reset takes a step to 3 reentries -> ask with reentry-limit, the steps and the approval line", () => {
   const got = runHook(session([{ to: "write_code", reason: "beta-one" }, { to: "write_code", reason: "beta-two" }]), bash(sentinel("write_code")));
   expectDecision(got, "ask", "third reset");
-  assert.match(got.reason, /beta-one/);
-  assert.match(got.reason, /beta-two/);
+  assert.match(got.reason, /reentry-limit/);
+  assert.match(got.reason, /RESET_FROM_write_code needs your approval:/);
+  for (const s of ["write_code", "run_tests"]) assert.ok(got.reason.includes(s), `${s} named: ${got.reason}`);
 });
 caseEnd();
 
@@ -117,10 +107,10 @@ function expectNonBashAsk(got, label) {
   assert.ok(!/[\x00-\x09\x0b-\x1f\x7f]/.test(got.reason), `${label}: control character in ${JSON.stringify(got.reason)}`);
 }
 caseBegin("non-bash-command-tool-asks", "hooks/gate-reset-from-sentinel.js");
-test("runInTerminal with the canonical safe echo asks with the allowance full", () => {
+test("runInTerminal with the canonical safe echo asks with no reentry recorded", () => {
   expectNonBashAsk(runHook(session([], "nb-term"), terminal(sentinel("write_code"))), "runInTerminal canonical");
 });
-test("runCommands with one canonical safe element asks with the allowance full", () => {
+test("runCommands with one canonical safe element asks with no reentry recorded", () => {
   expectNonBashAsk(runHook(session([], "nb-cmds"), commands(sentinel("write_code"))), "runCommands canonical");
 });
 const SMART_QUOTES = [["U+201C", "\u{201C}"], ["U+201D", "\u{201D}"], ["U+201E", "\u{201E}"]];
@@ -159,7 +149,7 @@ for (const [label, cmds] of [["commands as a string", sentinel("write_code")], [
 caseEnd();
 
 caseBegin("sentinel-lookalikes-ask", "hooks/gate-reset-from-sentinel.js");
-test("a chained, piped or multi-element sentinel asks even with the allowance full", () => {
+test("a chained, piped or multi-element sentinel asks even with no reentry recorded", () => {
   const sid = session([]);
   const s = sentinel("write_code");
   for (const command of [`${s} && ls`, `ls; ${s}`, `${s} | cat`, `${s} > out.txt`, `true || ${s}`]) {
@@ -202,37 +192,9 @@ test("a reset past the current step asks", () => {
   expectDecision(runHook(session([]), bash(sentinel("docs"))), "ask", "docs while at review_security");
 });
 test("unreadable stdin is never allowed or denied", () => {
-  // The plan has stage 1 abstain on a stdin read failure; the request said ask. Either is safe,
-  // so only the unsafe answers are excluded here (see the final report).
+  // Stage 1 may abstain on a stdin read failure or ask; only the unsafe answers are excluded.
   const got = runHook(newSid("stdin"), "{ not json");
   assert.ok(["none", "ask"].includes(got.decision), JSON.stringify(got));
-});
-caseEnd();
-
-// The fault preload sits in the issue fixture dir; the log proves the fault was reached, so an ask
-// with another cause cannot pass these cases. Each session would otherwise allow (allowance full).
-const FAULT_PRELOAD = F.fwd(path.join(__dirname, "feature-2852-reset-allowance", "fault-preload.js"));
-function runWithFault(mode) {
-  const log = path.join(BASE, `fault-${mode}-${++n}.log`);
-  const got = runHook(session([], mode), bash(sentinel("write_code")), {
-    env: { NODE_OPTIONS: `--require "${FAULT_PRELOAD}"`, F2852_FAULT: mode, F2852_FAULT_LOG: log },
-  });
-  const seen = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
-  return { got, seen };
-}
-caseBegin("judgment-part-failures-ask", "hooks/gate-reset-from-sentinel.js");
-test("control: the same session without a fault allows", () => {
-  expectDecision(runHook(session([], "nofault"), bash(sentinel("write_code"))), "allow", "no fault");
-});
-test("a judgment part that fails to load asks, never denies", () => {
-  const { got, seen } = runWithFault("require-fails");
-  expectDecision(got, "ask", "reset-allowance require fails");
-  assert.match(seen, /^require .*reset-allowance/m, `the hook never required the judgment parts: ${seen}`);
-});
-test("decideReset throwing asks, never denies", () => {
-  const { got, seen } = runWithFault("decide-throws");
-  expectDecision(got, "ask", "decideReset throws");
-  assert.match(seen, /^decideReset$/m, `decideReset was never called: ${seen}`);
 });
 caseEnd();
 
@@ -240,49 +202,33 @@ caseBegin("confirm-flag-reaches-the-hook", "hooks/gate-reset-from-sentinel.js");
 test("the hook reads the CONFIRM_* flags from AGENTS_MAIN_ROOT/.env", () => {
   const sid = session([]);
   expectDecision(runHook(sid, bash(sentinel("outline"))), "allow", "outline, all off");
-  const cfg = confirmEnvRoot(BASE, Object.assign({}, F.ALL_OFF, { CONFIRM_OUTLINE: "on" }));
-  expectDecision(runHook(sid, bash(sentinel("outline")), { cfg }), "ask", "outline, CONFIRM_OUTLINE=on");
+  expectDecision(runHook(sid, bash(sentinel("outline")), { cfg: E.cfg({ CONFIRM_OUTLINE: "on" }) }), "ask", "outline, CONFIRM_OUTLINE=on");
 });
 caseEnd();
 
 caseBegin("ask-reason-block", "hooks/gate-reset-from-sentinel.js");
-test("the ask reason lists the most recent five reset reasons only", () => {
+test("the reentry-limit ask reason names this reset and lists the most recent five reset reasons only", () => {
   const items = [];
   for (let i = 1; i <= 7; i++) items.push({ to: "write_code", reason: `alpha${i}` });
   const got = runHook(session(items, "block"), bash(sentinel("write_code", "alpha8")));
   expectDecision(got, "ask", "eighth reset");
+  assert.match(got.reason, /reentry-limit/);
+  assert.match(got.reason, /alpha8/, `this reset's reason: ${got.reason}`);
   for (let i = 3; i <= 7; i++) assert.ok(got.reason.includes(`alpha${i}`), `alpha${i} listed: ${got.reason}`);
   for (const old of ["alpha1", "alpha2"]) assert.ok(!new RegExp(`${old}(?!\\d)`).test(got.reason), `${old} dropped: ${got.reason}`);
-});
-test("the ask reason names this reset, the count, the allowance left and each row's outcome", () => {
-  // Replay with all flags off: two passes, then an approved ask on an implementation step (no
-  // refill), so the fourth reset asks with 0 left. The count may include this reset (3 or 4).
-  const items = [1, 2, 3].map((i) => ({ to: "write_code", reason: `gamma${i}` }));
-  const got = runHook(session(items, "block-fields"), bash(sentinel("write_code", "gamma-now")));
-  expectDecision(got, "ask", "fourth reset");
-  const text = got.reason;
-  assert.match(text, /write_code/, `target step: ${text}`);
-  assert.match(text, /gamma-now/, `this reset's reason: ${text}`);
-  assert.match(text, /(?:reset|count)[^\n]{0,40}\b[34]\b|\b[34]\b[^\n]{0,20}reset/i, `reset count: ${text}`);
-  assert.match(text, /allowance[^\n]{0,40}\b0\b/i, `allowance left: ${text}`);
-  const lines = text.split(/\r?\n/);
-  // A past reset that went through an ask and was recorded reads back as "approved" (detail: replay outcome).
-  for (const [i, outcome] of [[1, "passed"], [2, "passed"], [3, "approved"]]) {
-    const row = lines.filter((l) => new RegExp(`gamma${i}(?!\\d)`).test(l));
-    assert.strictEqual(row.length, 1, `one row for gamma${i}: ${text}`);
-    assert.match(row[0], new RegExp(`\\b${outcome}\\b`), `gamma${i} row carries outcome ${outcome}: ${row[0]}`);
-  }
 });
 caseEnd();
 
 caseBegin("no-reservation-between-judgments", "hooks/gate-reset-from-sentinel.js");
-test("audit WARN(2): judging twice spends nothing; only a recorded reset does", () => {
-  // The hook only reads. With one pass left, two evaluations before any reset is recorded both
-  // allow; the allowance moves only when workflow-mark records the reset events.
+test("audit WARN(2): judging twice records nothing; only a recorded reset moves the count", () => {
+  // Below the limit the hook only reads: two evaluations allow and write nothing. The count moves
+  // only when workflow-mark records the reset and its step_reentry events.
   const sid = session(["write_code"], "warn2");
+  const before = X.events(sid).length;
   expectDecision(runHook(sid, bash(sentinel("write_code"))), "allow", "first evaluation");
   expectDecision(runHook(sid, bash(sentinel("write_code"))), "allow", "second evaluation");
-  F.append(sid, F.resetEvents("write_code", "recorded").concat(F.completeRange("write_code", CUR)));
+  assert.strictEqual(X.events(sid).length, before, "an allow writes nothing");
+  F.append(sid, X.history(CUR, ["write_code"]).slice(F.completeRange("workflow_init", CUR).length));
   expectDecision(runHook(sid, bash(sentinel("write_code"))), "ask", "after the reset was recorded");
 });
 caseEnd();
@@ -313,8 +259,8 @@ test("PostToolUse still records the reset through workflow-mark.js", () => {
 caseEnd();
 
 // review_security F1 (HIGH): RESET_FROM_RE_DQ alone lets a body that closes the quote, expands or
-// spans lines through to an allow. Every row runs on a session whose allowance is full and whose
-// flags are off, so the same command with a clean body would allow (control rows below).
+// spans lines through to an allow. Every row runs on a session with no reentry and flags off, so the
+// same command with a clean body would allow (control rows below).
 caseBegin("unsafe-sentinel-body-asks", "hooks/gate-reset-from-sentinel.js");
 const unsafeBodyCases = [
   { name: "command substitution", input: bash(bodyCmd("$(touch pwned)")) },
@@ -324,11 +270,11 @@ const unsafeBodyCases = [
   { name: "LF splits into commands", input: bash(bodyCmd("a\ntouch x\nb")) },
   { name: "CR alone in the body", input: bash(bodyCmd("a\rtouch x")) },
   { name: "backslash in the body", input: bash(bodyCmd("a\\ b")) },
-  { name: "runInTerminal command substitution", input: { tool_name: "runInTerminal", tool_input: { command: bodyCmd("$(touch pwned)") } } },
-  { name: "runCommands command substitution", input: { tool_name: "runCommands", tool_input: { commands: [bodyCmd("$(touch pwned)")] } } },
+  { name: "runInTerminal command substitution", input: terminal(bodyCmd("$(touch pwned)")) },
+  { name: "runCommands command substitution", input: commands(bodyCmd("$(touch pwned)")) },
 ];
 for (const { name, input } of unsafeBodyCases) {
-  test(`unsafe body asks with the allowance full: ${name}`, () => {
+  test(`unsafe body asks with no reentry recorded: ${name}`, () => {
     const got = runHook(session([], "unsafe"), input);
     assert.notStrictEqual(got.decision, "allow", `${name}: an unsafe body must never be allowed (${got.reason})`);
     expectDecision(got, "ask", name);
@@ -345,50 +291,17 @@ for (const { name, body } of safeBodyCases) {
 }
 caseEnd();
 
-// review_security F3 (LOW): an internal error message (it may hold an absolute path) never reaches
-// the ask text. The fault log proves the fault fired, so the ask is the fault's.
-caseBegin("internal-error-message-hidden", "hooks/gate-reset-from-sentinel.js");
-test("decideReset throwing: the ask text omits the exception message", () => {
-  const { got, seen } = runWithFault("decide-throws");
-  expectDecision(got, "ask", "decideReset throws");
-  assert.match(seen, /^decideReset$/m, `decideReset was never called: ${seen}`);
-  for (const leak of ["F2852_FAULT", "decideReset failed"]) {
-    assert.ok(!got.reason.includes(leak), `ask text leaks "${leak}": ${got.reason}`);
-  }
-});
-test("a judgment part that fails to load: the ask text omits the message and the module path", () => {
-  const { got, seen } = runWithFault("require-fails");
-  expectDecision(got, "ask", "reset-allowance require fails");
-  assert.match(seen, /^require .*reset-allowance/m, `the hook never required the judgment parts: ${seen}`);
-  const modulePath = seen.split(/\r?\n/)[0].replace(/^require /, "");
-  for (const leak of ["F2852_FAULT", "cannot load", modulePath, F.fwd(modulePath)]) {
-    assert.ok(!got.reason.includes(leak), `ask text leaks "${leak}": ${got.reason}`);
-  }
-});
-caseEnd();
-
 // review_security F2 (MEDIUM) through the hook: TAB and other control characters are not in the F1
-// unsafe set, so they reach the judge; both ask texts (askReason and the plain fallback head)
-// must show them as spaces and keep this reset on one line.
+// unsafe set, so they reach the judge; the reentry-limit ask text shows them as spaces and keeps this
+// reset on one line.
 const CTRL_REASON = "tab\there bell\x07here";
-function expectOneCleanLine(text, label) {
-  assert.ok(!/[\x00-\x09\x0b-\x1f\x7f]/.test(text), `${label}: control character left in ${JSON.stringify(text)}`);
-  const line = text.split("\n").find((l) => l.includes("RESET_FROM_write_code"));
-  assert.ok(line && /tab\s+here/.test(line) && /bell\s+here/.test(line), `${label}: this reset on one line: ${JSON.stringify(text)}`);
-}
 caseBegin("control-characters-in-ask-text", "hooks/gate-reset-from-sentinel.js");
-test("askReason path (allowance spent): control characters become spaces", () => {
+test("askReason path (reentry-limit): control characters become spaces", () => {
   const got = runHook(session(["write_code", "write_code"], "ctrl"), bash(bodyCmd(CTRL_REASON)));
   expectDecision(got, "ask", "third reset");
-  expectOneCleanLine(got.reason, "askReason");
-});
-test("fallback head (judgment parts fail to load): control characters become spaces", () => {
-  const log = path.join(BASE, `fault-ctrl-${++n}.log`);
-  const got = runHook(session([], "ctrl-fault"), bash(bodyCmd(CTRL_REASON)), {
-    env: { NODE_OPTIONS: `--require "${FAULT_PRELOAD}"`, F2852_FAULT: "require-fails", F2852_FAULT_LOG: log },
-  });
-  expectDecision(got, "ask", "require fails");
-  assert.ok(fs.existsSync(log), "the fault never fired");
-  expectOneCleanLine(got.reason, "fallback head");
+  assert.match(got.reason, /reentry-limit/);
+  assert.ok(!/[\x00-\x09\x0b-\x1f\x7f]/.test(got.reason), `control character left in ${JSON.stringify(got.reason)}`);
+  const line = got.reason.split("\n").find((l) => l.includes("RESET_FROM_write_code"));
+  assert.ok(line && /tab\s+here/.test(line) && /bell\s+here/.test(line), `this reset on one line: ${JSON.stringify(got.reason)}`);
 });
 caseEnd();

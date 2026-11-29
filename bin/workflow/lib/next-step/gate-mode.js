@@ -223,9 +223,15 @@ function runGate(rawSession, opts) {
   let hint = HINTS[action];
   // #2853: a plan stage the user has not approved yet waits for its pre-confirm audit.
   const audited = Boolean(row) && r.audit !== null;
+  // #3143 S8: a step at the reentry limit answers before the audit hint.
+  const held = heldAt(sid, step);
+  if (held) return print("audit-block", gateLine, held.hint, reasons.concat(held.reason).join(", "));
   const withAudit = (act, h, rs) => {
     if (!audited) return print(act, gateLine, h, rs.join(", "));
-    const a = auditBranch(sid, step, row, act, r.audit);
+    const a = recordBlockReentry(sid, step, auditBranch(sid, step, row, act, r.audit));
+    // The reentry this BLOCK just recorded may itself reach the limit.
+    const nowHeld = heldAt(sid, step);
+    if (nowHeld) return print("audit-block", gateLine, nowHeld.hint, rs.concat(a.reason, nowHeld.reason).join(", "), a);
     const outHint = a.action === act ? h + (a.note || "") : a.hint;
     return print(a.action, gateLine, outHint, rs.concat(a.reason).join(", "), a);
   };
@@ -252,6 +258,30 @@ function runGate(rawSession, opts) {
   // present-and-stop shows the scope change first; its --scope-change-approved rerun meets the audit.
   if (action === "present-and-stop") return print(action, gateLine, hint, reasons.join(", "));
   return withAudit(action, hint, reasons);
+}
+
+function heldAt(sid, step) {
+  try {
+    const state = require("../../../../hooks/workflow-state").readState(sid);
+    return require("./reentry-hold").heldVerdict(state, step);
+  } catch (_e) {
+    return null;
+  }
+}
+
+// #3143 S9: a BLOCK verdict re-runs the plan step, so it records one audit-block step_reentry per run.
+// A failed write keeps the gate closed and says so in the hint.
+function recordBlockReentry(sid, step, a) {
+  if (a.action !== "audit-block" || a.verdict !== "BLOCK" || !a.runId) return a;
+  try {
+    require("../../../../hooks/workflow-state/reentry").recordStepReentry(sid, step, {
+      cause: "audit-block", triggerId: "audit:" + a.runId, origin: "next-step-gate",
+    });
+    return a;
+  } catch (e) {
+    return Object.assign({}, a, { hint: a.hint + " The step reentry of this BLOCK could not be recorded (" +
+      shortSummary(e && e.message) + ")." });
+  }
 }
 
 // The audit branch as runGate calls it, over stageReadiness's audit record: the WORKFLOW_OFF marker

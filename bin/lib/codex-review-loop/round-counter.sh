@@ -52,6 +52,16 @@ write_round_file() {
   printf '%s\n' "$v" | sp_publish_stdin "$ROUND_FILE" || die "cannot publish round counter: $ROUND_FILE"
 }
 
+# round_file_snapshot — record the round file's state so _srn_rollback can restore it. A
+# corrupt file reads as 0: the review record, not this file, decides the round (#3143 S10).
+round_file_snapshot() {
+  ROUND_FILE_EXISTED=0
+  ROUND_PREV=0
+  [[ -f "$ROUND_FILE" ]] || return 0
+  ROUND_FILE_EXISTED=1
+  ROUND_PREV="$(read_round_file)" || ROUND_PREV=0
+}
+
 _srn_terminate() {
   # Best-effort as before, but published rather than redirected into (C6).
   printf '%s\n' "$ROUND" | sp_publish_stdin "$LAST_ROUND_FILE" || true
@@ -71,11 +81,11 @@ _srn_rollback() {
   fi
 }
 # srn_commits <rc> — true when <rc> consumes the counter round (the review record takes a
-# row for it, #2938 D2): 0/1/2/5/6, and 7 once the reduce committed. A prestaged JOIN never does.
+# row for it, #2938 D2): 0/1/2/6, and 7 once the reduce committed. A prestaged JOIN never does.
 srn_commits() {
   [[ "${PRESTAGED_MODE:-0}" == "1" && "${PRESTAGED_ADVANCED:-0}" != "1" ]] && return 1
   case "$1" in
-    0|1|2|5|6) return 0 ;;
+    0|1|2|6) return 0 ;;
     7) [[ "${REDUCE_COMMITTED:-false}" == "true" ]] ;;
     *) return 1 ;;
   esac
@@ -87,7 +97,7 @@ settle_round_counter() {
   # it must not settle a counter it never allocated. A prestaged ADVANCE (the
   # scanner fallback entered with no --round: #2276 S8-d) allocated and wrote the
   # counter itself, so it settles exactly like the reviewer pass below — the
-  # fallback round is thereby consumed against the 2+1 cap (S9-c).
+  # fallback round is thereby consumed against the round cap (S9-c).
   [[ "${PRESTAGED_MODE:-0}" == "1" && "${PRESTAGED_ADVANCED:-0}" != "1" ]] && return 0
   [[ -n "${ROUND_FILE:-}" ]] || return 0
   acquire_round_lock_besteffort
@@ -96,11 +106,20 @@ settle_round_counter() {
     # exit 1 (NON_APPROVED / CONTINUE) is round-continuing for every format,
     # including the review-only ones (#2276 S9-c): the counter survives so the
     # skill restart that follows is counted as the next round, never a fresh
-    # round 1. The 2+1 cap is enforced by review-loop-verdict's CAP argument and
-    # the terminal exits above, not by dropping the counter here.
+    # round 1. The cap is enforced by round_cap_precheck, review-loop-verdict's
+    # CAP argument and the terminal exits above, not by dropping the counter here.
     1)     : ;;
-    5)     : ;;
     *)     _srn_rollback ;;
   esac
   release_round_lock
+}
+
+# round_cap_precheck — exit 2 (ESCALATE) before any reviewer runs when ROUND > CAP:
+# the record already holds CAP rounds and there is no extension round (#3143 S10).
+round_cap_precheck() {
+  [[ "$CAP" =~ ^[1-9][0-9]*$ ]] || die "--cap must be a positive integer (got: $CAP)"
+  (( ROUND > CAP )) || return 0
+  echo "## Codex Review: FAILED — round cap reached (round ${ROUND} > cap ${CAP})" >&2
+  echo "run-codex-review-loop: round cap reached; no reviewer was started and nothing was recorded" >&2
+  exit 2
 }

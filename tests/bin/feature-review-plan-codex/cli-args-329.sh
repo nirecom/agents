@@ -1,7 +1,7 @@
 # Tests: bin/review-plan-codex, bin/run-codex-review-loop, skills/_shared/codex-review-loop.md, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md
 # Tags: outline, planning, detail, codex, review, scope:common
 # ===========================================================================
-# Issue #329 arg parsing: --cap, --max-extensions/--extensions-used, --session-id, --log-dir
+# Issue #329 arg parsing: --cap, --session-id, --log-dir
 # ===========================================================================
 
 # ---------------------------------------------------------------------------
@@ -24,25 +24,8 @@ else
     pass "#329 --cap 2: no arg-parse error"
 fi
 
-# ---------------------------------------------------------------------------
-# 32. #329 --max-extensions 2 --extensions-used 1 accepted
-# ---------------------------------------------------------------------------
-EXIT_CODE=0
-OUTPUT=$(PATH="$MINIMAL_PATH" HOME="$TMPDIR_BASE" _timeout bash "$SCRIPT" \
-  --input "$PLAN_FILE" --format detail-plan \
-  --max-extensions 2 --extensions-used 1 --no-log 2>&1) || EXIT_CODE=$?
-
-if [[ $EXIT_CODE -ne 0 ]]; then
-    fail "#329 --max-extensions/--extensions-used: expected exit 0, got $EXIT_CODE"
-else
-    pass "#329 --max-extensions/--extensions-used: exits 0"
-fi
-
-if echo "$OUTPUT" | grep -qi "unknown argument: --max-extensions\|unknown argument: --extensions-used"; then
-    fail "#329 --max-extensions/--extensions-used: arg-parse error. Output: $OUTPUT"
-else
-    pass "#329 --max-extensions/--extensions-used: no arg-parse error"
-fi
+# (Case 32, --max-extensions/--extensions-used, was retired with the extension
+# budget in #3143: the cap is the whole review budget now.)
 
 # ---------------------------------------------------------------------------
 # 33. #329 --session-id mysession accepted, log keyed to that session

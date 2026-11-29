@@ -89,66 +89,59 @@ fi
 case_end
 
 # ---------------------------------------------------------------------------
-# Fixture: a mock checkout holding the REAL stage wrappers, shared loop and libs,
-# with only the codex-facing reviewer stubbed. The stub records the argv it was
-# handed, which is how the round the loop minted becomes observable.
+# Fixture: one mock checkout holding the REAL stage wrappers, shared loop, libs
+# and hooks (the review record needs hooks/workflow-state, #2938), with only the
+# codex-facing reviewer stubbed. The stub records the argv it was handed, which
+# is how the round the loop minted becomes observable. Each env gets its own
+# plans/state dirs; the stub reads its per-env files through RC673_* variables.
 # ---------------------------------------------------------------------------
+TMPROOT_673="$TMPDIR_BASE"
+readonly TMPROOT_673
+export WORKFLOW_STATE_DIR="$TMPROOT_673/state0" WORKFLOW_PLANS_DIR="$TMPROOT_673/plans0"
+unset CLAUDE_CODE_SESSION_ID
+MOCK="$TMPROOT_673/agents"
+mkdir -p "$MOCK/rules"
+cp -r "$AGENTS_WORKTREE/bin" "$MOCK/bin"
+cp -r "$AGENTS_WORKTREE/hooks" "$MOCK/hooks"
+printf '# core principles stub\n' > "$MOCK/rules/core-principles.md"
+printf '#!/usr/bin/env bash\nwhile [[ $# -gt 0 ]]; do case "$1" in --output) : > "$2"; shift 2 ;; *) shift ;; esac; done\nexit 0\n' > "$MOCK/bin/build-codex-context"
+cat > "$MOCK/bin/review-plan-codex" <<'STUB'
+#!/usr/bin/env bash
+echo "ARGS: $*" > "$RC673_ARGV_FILE"
+RC=$(cat "$RC673_RV_FILE")
+[[ "$RC" != "0" ]] && exit "$RC"
+cat "$RC673_BODY_FILE"
+exit 0
+STUB
+chmod +x "$MOCK/bin/review-plan-codex"
+# A stage wrapper takes its checkout from its own path, so each runs as a copy inside $MOCK.
+for _f in "$DETAIL_WRAPPER" "$OUTLINE_WRAPPER"; do
+    [[ -f "$_f" ]] || continue
+    _f="${_f#"$AGENTS_WORKTREE/"}"
+    mkdir -p "$MOCK/${_f%/*}"
+    cp "$AGENTS_WORKTREE/$_f" "$MOCK/$_f"
+done
+
 ENV_SEQ=0
 mk_env() {
     ENV_SEQ=$((ENV_SEQ + 1))
-    MOCK="$TMPDIR_BASE/env$ENV_SEQ/agents"
-    PLANS="$TMPDIR_BASE/env$ENV_SEQ/plans"
-    ARGV_FILE="$TMPDIR_BASE/env$ENV_SEQ/run-loop-argv.txt"
-    BODY_FILE="$TMPDIR_BASE/env$ENV_SEQ/reviewer-body.txt"
-    RV_FILE="$TMPDIR_BASE/env$ENV_SEQ/reviewer-rc.txt"
-    WORKFLOW_STATE="$TMPDIR_BASE/env$ENV_SEQ/workflow-state"
-    mkdir -p "$MOCK/bin/lib" "$MOCK/rules" "$PLANS" "$WORKFLOW_STATE"
-    export WORKFLOW_STATE_DIR="$WORKFLOW_STATE"
-    export WORKFLOW_PLANS_DIR="$PLANS"
-    printf '# core principles stub\n' > "$MOCK/rules/core-principles.md"
+    PLANS="$TMPROOT_673/env$ENV_SEQ/plans"
+    export RC673_ARGV_FILE="$TMPROOT_673/env$ENV_SEQ/run-loop-argv.txt"
+    export RC673_BODY_FILE="$TMPROOT_673/env$ENV_SEQ/reviewer-body.txt"
+    export RC673_RV_FILE="$TMPROOT_673/env$ENV_SEQ/reviewer-rc.txt"
+    ARGV_FILE="$RC673_ARGV_FILE"; BODY_FILE="$RC673_BODY_FILE"; RV_FILE="$RC673_RV_FILE"
+    WORKFLOW_STATE_DIR="$TMPROOT_673/env$ENV_SEQ/workflow-state"
+    WORKFLOW_PLANS_DIR="$PLANS"
+    mkdir -p "$PLANS" "$WORKFLOW_STATE_DIR"
     printf '0\n' > "$RV_FILE"
-
-    cat > "$MOCK/bin/build-codex-context" <<'STUB'
-#!/usr/bin/env bash
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --output) : > "$2"; shift 2 ;;
-    *) shift ;;
-  esac
-done
-exit 0
-STUB
-    chmod +x "$MOCK/bin/build-codex-context"
-
-    cat > "$MOCK/bin/review-plan-codex" <<STUB
-#!/usr/bin/env bash
-echo "ARGS: \$*" > "$ARGV_FILE"
-RC=\$(cat "$RV_FILE")
-[[ "\$RC" != "0" ]] && exit "\$RC"
-cat "$BODY_FILE"
-exit 0
-STUB
-    chmod +x "$MOCK/bin/review-plan-codex"
-
-    local f
-    for f in run-codex-review-loop review-loop-verdict concern-ledger; do
-        [[ -f "$AGENTS_WORKTREE/bin/$f" ]] || continue
-        cp "$AGENTS_WORKTREE/bin/$f" "$MOCK/bin/$f"
-        chmod +x "$MOCK/bin/$f"
-    done
-    for f in codex-core.sh codex-timeout.sh cli-exec-guard.sh concern-ledger.sh safe-state-path.sh; do
-        [[ -f "$AGENTS_WORKTREE/bin/lib/$f" ]] && cp "$AGENTS_WORKTREE/bin/lib/$f" "$MOCK/bin/lib/$f"
-    done
-    [[ -d "$AGENTS_WORKTREE/bin/lib/concern-ledger" ]] && cp -r "$AGENTS_WORKTREE/bin/lib/concern-ledger" "$MOCK/bin/lib/"
-    [[ -d "$AGENTS_WORKTREE/bin/lib/codex-review-loop" ]] && cp -r "$AGENTS_WORKTREE/bin/lib/codex-review-loop" "$MOCK/bin/lib/"
-    # A stage wrapper takes its checkout from its own path, so each runs as a copy inside $MOCK.
-    for f in "$DETAIL_WRAPPER" "$OUTLINE_WRAPPER"; do
-        [[ -f "$f" ]] || continue
-        f="${f#"$AGENTS_WORKTREE/"}"
-        mkdir -p "$MOCK/${f%/*}"
-        cp "$AGENTS_WORKTREE/$f" "$MOCK/$f"
-    done
     return 0
+}
+
+# seed_state <sid> — the workflow state file the review record is kept beside.
+seed_state() {
+    local hooks="$AGENTS_WORKTREE/hooks/workflow-state"
+    command -v cygpath >/dev/null 2>&1 && hooks="$(cygpath -m "$hooks")"
+    node -e 'require(process.argv[1] + "/state-io").markStep(process.argv[2], "clarify_intent", "in_progress")' "$hooks" "$1"
 }
 
 # set_body <sid> <verdict-line> [concern-line] — what the stubbed reviewer says.
@@ -168,14 +161,14 @@ CONCERN="the round the ledger never saw must not be reported as approved"
 seed_drafts() {
     printf '# Draft\n' > "$PLANS/$1-detail.md"
     printf '# Outline\n' > "$PLANS/$1-outline.md"
+    seed_state "$1"
 }
 
-# invoke_detail <sid> <extensions-used> → prints the wrapper's exit code
+# invoke_detail <sid> → prints the wrapper's exit code
 invoke_detail() {
     local rc=0
     SESSION_ID="$1" PLANS_DIR="$PLANS" \
-        EXTENSIONS_USED="$2" \
-        run_with_timeout bash "$MOCK/${DETAIL_WRAPPER#"$AGENTS_WORKTREE/"}" >/dev/null 2>&1 || rc=$?
+        run_with_timeout bash "$MOCK/${DETAIL_WRAPPER#"$AGENTS_WORKTREE/"}" >/dev/null 2>"$PLANS/.wrapper-err.txt" || rc=$?
     echo "$rc"
 }
 
@@ -185,33 +178,26 @@ counter_value() { tr -d '[:space:]' < "$1" 2>/dev/null; }
 
 case_begin "numbering-from-owned-counter" "bin/run-codex-review-loop"
 # ---------------------------------------------------------------------------
-# 1-3. The loop numbers each round from the counter it owns: absent means 1,
-#      each continuing round one higher. Round 2 onward re-raises the same
+# 1-2. The loop numbers each round itself (from the review record, #3143 S10):
+#      none recorded means 1, the next one higher. Round 2 re-raises the same
 #      concern by round 1's ID, since a fresh number would never converge.
 # ---------------------------------------------------------------------------
 {
     mk_env; seed_drafts sid1
     set_body sid1 "NEEDS_REVISION" "1. [HIGH] $CONCERN"
-    invoke_detail sid1 0 >/dev/null
+    invoke_detail sid1 >/dev/null
     if argv_has_round 1; then
-        pass "1: with no counter on disk the loop opens at round 1"
+        pass "1: with no round recorded the loop opens at round 1"
     else
-        fail "1: expected --round 1. Got: $(cat "$ARGV_FILE" 2>/dev/null)"
+        fail "1: expected --round 1. Got: $(cat "$ARGV_FILE" 2>/dev/null) err: $(head -c 400 "$PLANS/.wrapper-err.txt" 2>/dev/null)"
     fi
 
     set_body sid1 "NEEDS_REVISION" "C1: $CONCERN"
-    invoke_detail sid1 0 >/dev/null
+    invoke_detail sid1 >/dev/null
     if argv_has_round 2; then
-        pass "2: the next round is numbered from the counter, not from the caller"
+        pass "2: the next round is numbered by the loop, not by the caller"
     else
         fail "2: expected --round 2. Got: $(cat "$ARGV_FILE" 2>/dev/null)"
-    fi
-
-    invoke_detail sid1 1 >/dev/null
-    if argv_has_round 3; then
-        pass "3: an extension does not renumber the round it extends into"
-    else
-        fail "3: expected --round 3. Got: $(cat "$ARGV_FILE" 2>/dev/null)"
     fi
 }
 case_end
@@ -224,7 +210,7 @@ case_begin "terminal-verdicts-retire-counter" "bin/run-codex-review-loop"
 {
     mk_env; seed_drafts sid4
     set_body sid4 "APPROVED"
-    RC=$(invoke_detail sid4 0)
+    RC=$(invoke_detail sid4)
     CFILE=$(counter_file sid4 detail-plan)
     if [[ "$RC" == "0" && ! -f "$CFILE" ]]; then
         pass "4: APPROVED (exit 0) retires the counter"
@@ -234,23 +220,20 @@ case_begin "terminal-verdicts-retire-counter" "bin/run-codex-review-loop"
 }
 
 # ---------------------------------------------------------------------------
-# 5. ESCALATE is terminal too. Reached the honest way: round 1 leaves a HIGH
-#    open, then the cap round runs with the extension budget spent and a risk
-#    signal on file.
+# 5. The cap round is terminal too: round 1 leaves a HIGH open and round 2,
+#    the last of the cap-2 budget, still has it open (exit 6, #3143).
 # ---------------------------------------------------------------------------
 {
     mk_env; seed_drafts sid5
     set_body sid5 "NEEDS_REVISION" "1. [HIGH] $CONCERN"
-    invoke_detail sid5 0 >/dev/null
-    mkdir -p "$WORKFLOW_STATE_DIR/sid5.control"
-    printf 'hook-registration\n' > "$WORKFLOW_STATE_DIR/sid5.control/detail-risk-signal.txt"
+    invoke_detail sid5 >/dev/null
     set_body sid5 "NEEDS_REVISION" "C1: $CONCERN"
-    RC=$(invoke_detail sid5 1)
+    RC=$(invoke_detail sid5)
     CFILE=$(counter_file sid5 detail-plan)
-    if [[ "$RC" == "2" && ! -f "$CFILE" ]]; then
-        pass "5: ESCALATE (exit 2) retires the counter"
+    if [[ "$RC" == "6" && ! -f "$CFILE" ]]; then
+        pass "5: the non-converged cap round (exit 6) retires the counter"
     else
-        fail "5: rc=$RC (want 2), counter=$([[ -f "$CFILE" ]] && echo present || echo absent)"
+        fail "5: rc=$RC (want 6), counter=$([[ -f "$CFILE" ]] && echo present || echo absent)"
     fi
 }
 
@@ -260,7 +243,7 @@ case_begin "terminal-verdicts-retire-counter" "bin/run-codex-review-loop"
 {
     mk_env; seed_drafts sid6
     set_body sid6 "NEEDS_REVISION" "1. [HIGH] $CONCERN"
-    RC=$(invoke_detail sid6 0)
+    RC=$(invoke_detail sid6)
     CFILE=$(counter_file sid6 detail-plan)
     if [[ "$RC" == "1" && "$(counter_value "$CFILE")" == "1" ]]; then
         pass "6: CONTINUE (exit 1) keeps the counter at the round it consumed"
@@ -279,7 +262,7 @@ case_begin "exit3-rolls-counter-back" "bin/run-codex-review-loop"
 {
     mk_env; seed_drafts sid7
     printf '1\n' > "$RV_FILE"
-    RC=$(invoke_detail sid7 0)
+    RC=$(invoke_detail sid7)
     CFILE=$(counter_file sid7 detail-plan)
     if [[ "$RC" == "3" && ! -f "$CFILE" ]]; then
         pass "7: exit 3 on the first round leaves no counter behind"
@@ -290,9 +273,9 @@ case_begin "exit3-rolls-counter-back" "bin/run-codex-review-loop"
 {
     mk_env; seed_drafts sid7b
     set_body sid7b "NEEDS_REVISION" "1. [HIGH] $CONCERN"
-    invoke_detail sid7b 0 >/dev/null
+    invoke_detail sid7b >/dev/null
     printf '1\n' > "$RV_FILE"
-    RC=$(invoke_detail sid7b 0)
+    RC=$(invoke_detail sid7b)
     CFILE=$(counter_file sid7b detail-plan)
     if [[ "$RC" == "3" && "$(counter_value "$CFILE")" == "1" ]]; then
         pass "7b: exit 3 rolls the counter back to its pre-call value, not to zero"
@@ -302,24 +285,7 @@ case_begin "exit3-rolls-counter-back" "bin/run-codex-review-loop"
 }
 case_end
 
-case_begin "extensions-budget-and-counter-address" "bin/run-codex-review-loop"
-# ---------------------------------------------------------------------------
-# 8. EXTENSIONS_USED is the caller's budget, not the round number. Raising it
-#    must not reset or skip the count.
-# ---------------------------------------------------------------------------
-{
-    mk_env; seed_drafts sid8
-    set_body sid8 "NEEDS_REVISION" "1. [HIGH] $CONCERN"
-    invoke_detail sid8 0 >/dev/null
-    set_body sid8 "NEEDS_REVISION" "C1: $CONCERN"
-    invoke_detail sid8 1 >/dev/null
-    if argv_has_round 2; then
-        pass "8: EXTENSIONS_USED=1 does not renumber the round (still 2)"
-    else
-        fail "8: expected --round 2 with EXTENSIONS_USED=1. Got: $(cat "$ARGV_FILE" 2>/dev/null)"
-    fi
-}
-
+case_begin "counter-address-per-format" "bin/run-codex-review-loop"
 # ---------------------------------------------------------------------------
 # 9. The counter's address is per session and per format, so two formats in one
 #    session never share a number (#866: flat under PLANS_DIR).
@@ -327,7 +293,7 @@ case_begin "extensions-budget-and-counter-address" "bin/run-codex-review-loop"
 {
     mk_env; seed_drafts mysid
     set_body mysid "NEEDS_REVISION" "1. [HIGH] $CONCERN"
-    invoke_detail mysid 0 >/dev/null
+    invoke_detail mysid >/dev/null
     EXPECTED="$WORKFLOW_STATE_DIR/mysid.control/detail-plan-round-number.txt"
     if [[ -f "$EXPECTED" ]]; then
         pass "9: counter at <workflow-dir>/<sid>.control/detail-plan-round-number.txt"
@@ -337,7 +303,7 @@ case_begin "extensions-budget-and-counter-address" "bin/run-codex-review-loop"
 
     if [[ -f "$OUTLINE_WRAPPER" ]]; then
         set_body mysid "MISSING_ALTERNATIVE: a third approach was never considered" "1. [HIGH] $CONCERN"
-        SESSION_ID="mysid" PLANS_DIR="$PLANS" EXTENSIONS_USED="0" \
+        SESSION_ID="mysid" PLANS_DIR="$PLANS" \
             run_with_timeout bash "$MOCK/${OUTLINE_WRAPPER#"$AGENTS_WORKTREE/"}" >/dev/null 2>&1 || true
         OEXPECTED="$WORKFLOW_STATE_DIR/mysid.control/outline-plan-round-number.txt"
         DVAL="$(counter_value "$EXPECTED")"

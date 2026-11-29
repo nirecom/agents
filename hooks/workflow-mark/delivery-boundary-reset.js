@@ -27,7 +27,8 @@ function resetUserVerificationForDelivery(sessionId, kind) {
   let wrote = false;
   try {
     const { appendEvents } = require("../workflow-state/state-io/events");
-    appendEvents(sessionId, (_events, projected) => {
+    const { withReentry } = require("../workflow-state/reentry/record");
+    appendEvents(sessionId, withReentry((_events, projected) => {
       const uv = projected && projected.steps && projected.steps.user_verification;
       if (isDeliveryBoundaryReset(uv)) return [];
       wrote = true;
@@ -36,7 +37,7 @@ function resetUserVerificationForDelivery(sessionId, kind) {
         Object.assign({ kind: "step_status", status: "pending" }, base),
         Object.assign({ kind: "step_annotation", key: "reset_reason", value: reason }, base),
       ];
-    });
+    }, { cause: "reset", prefix: "delivery" }));
   } catch (e) {
     return `workflow-mark: ${label} detected — user_verification reset FAILED: ${e.message}`;
   }

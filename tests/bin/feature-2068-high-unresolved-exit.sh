@@ -78,7 +78,7 @@ while IFS='|' read -r FMT SID; do
 
     # Round 1 — the loop must continue, holding the concern in the ledger.
     clf_run "$ROOT" "$PLANS" "$SID" "$FMT" \
-        --cap 2 --max-extensions 0 --extensions-used 0 --round 1
+        --cap 2 --round 1
     R1_RC="$CLF_RC"
     save_raw "$CLF_OUT" "$(raw_path "$PLANS" "$SID" "$FMT" 1)"
     RAW1="$(raw_path "$PLANS" "$SID" "$FMT" 1)"
@@ -92,7 +92,7 @@ while IFS='|' read -r FMT SID; do
 
     # Round 2 at budget zero with no risk signal — the old LAND condition.
     clf_run "$ROOT" "$PLANS" "$SID" "$FMT" \
-        --cap 2 --max-extensions 0 --extensions-used 0 --round 2
+        --cap 2 --round 2
     R2_RC="$CLF_RC"
     R2_OUT="$CLF_OUT"
     save_raw "$R2_OUT" "$(raw_path "$PLANS" "$SID" "$FMT" 2)"
@@ -154,11 +154,11 @@ RS_PLANS="$TMPDIR_BASE/plans-risk"
 clf_plans "$RS_PLANS"
 
 clf_run "$ROOT" "$RS_PLANS" "$RS_SID" "$RS_FMT" \
-    --cap 2 --max-extensions 0 --extensions-used 0 --round 1
+    --cap 2 --round 1
 assert_eq "2: round 1 continues (precondition)" "1" "$CLF_RC"
 
 clf_run "$ROOT" "$RS_PLANS" "$RS_SID" "$RS_FMT" \
-    --cap 2 --max-extensions 0 --extensions-used 0 --round 2 \
+    --cap 2 --round 2 \
     --risk-signal "hook-registration"
 assert_eq "2: a risk signal at the ceiling escalates rather than reporting HIGH_UNRESOLVED" \
     "2" "$CLF_RC"
@@ -166,27 +166,8 @@ assert_ne "2: and is still not an approval" "0" "$CLF_RC"
 assert_eq "2: with an artifact of its own" \
     "present" "$(clf_file_state "$(clf_artifact_path "$RS_PLANS" "$RS_SID" "$RS_FMT")")"
 
-# ---------------------------------------------------------------------------
-# 3. Budget available at the same ceiling is the third branch: AUTO_EXTEND
-#    (exit 5). It exists so that "HIGH remains" alone cannot be read as a
-#    terminal — the ceiling is what makes exit 6 terminal, not the severity.
-# ---------------------------------------------------------------------------
-echo ""
-echo "--- 2068-3: HIGH at round 2 with budget left is not a terminal ---"
-
-AE_SID="hu-extend"
-AE_PLANS="$TMPDIR_BASE/plans-extend"
-clf_plans "$AE_PLANS"
-
-clf_run "$ROOT" "$AE_PLANS" "$AE_SID" detail-plan \
-    --cap 2 --max-extensions 1 --extensions-used 0 --round 1
-assert_eq "3: round 1 continues (precondition)" "1" "$CLF_RC"
-
-clf_run "$ROOT" "$AE_PLANS" "$AE_SID" detail-plan \
-    --cap 2 --max-extensions 1 --extensions-used 0 --round 2
-assert_eq "3: an available extension yields AUTO_EXTEND, not HIGH_UNRESOLVED" "5" "$CLF_RC"
-assert_eq "3: and the ledger is kept for the extended round" \
-    "present" "$(clf_file_state "$(clf_ledger_path "$AE_PLANS" "$AE_SID" detail-plan)")"
+# #3143 retired the AUTO_EXTEND branch (exit 5): the ceiling alone makes exit 6 terminal.
+# tests/bin/feature-3143-round-cap.sh owns the "exit 5 never occurs" case.
 
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="

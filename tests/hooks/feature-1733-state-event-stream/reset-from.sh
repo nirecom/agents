@@ -192,7 +192,7 @@ if run_case "R10/reset-reason-annotation"; then
     next_sid
     nodejs "$SID" "$PRE"'
 S.markStep(sid, "branching_complete", "complete");
-S.markStep(sid, "branching_complete", "pending", { reset_reason: "post-merge" });
+S.markStep(sid, "branching_complete", "pending", { reset_reason: "post-merge" }, { reentry: { cause: "reset", prefix: "fixture" } });
 const st = S.readState(sid);
 const ev = rd().events.find((e) => e.kind === "step_annotation" && e.key === "reset_reason");
 console.log("projected=" + st.steps.branching_complete.reset_reason +

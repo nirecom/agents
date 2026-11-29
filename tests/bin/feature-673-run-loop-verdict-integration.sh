@@ -71,6 +71,7 @@ EOF
     if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-core.sh" ]]; then
       cp "$AGENTS_WORKTREE/bin/lib/codex-core.sh" "$agents_dir/bin/lib/codex-core.sh"
     fi
+    cp "$AGENTS_WORKTREE/bin/lib/codex-lang.sh" "$AGENTS_WORKTREE/bin/lib/codex-review-criteria.sh" "$agents_dir/bin/lib/"
     if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" ]]; then
       cp "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" "$agents_dir/bin/lib/codex-timeout.sh"
     fi
@@ -85,7 +86,7 @@ EOF
     # The review record (#2938): the preflight runs bin/review-rounds, which requires hooks/.
     cp "$AGENTS_WORKTREE/bin/review-rounds" "$agents_dir/bin/review-rounds"
     mkdir -p "$agents_dir/hooks"
-    cp -r "$AGENTS_WORKTREE/hooks/lib" "$AGENTS_WORKTREE/hooks/workflow-state" "$agents_dir/hooks/"
+    cp -r "$AGENTS_WORKTREE/hooks/lib" "$AGENTS_WORKTREE/hooks/workflow-state" "$AGENTS_WORKTREE/hooks/pm-session" "$agents_dir/hooks/"
     [[ -f "$AGENTS_WORKTREE/bin/lib/safe-state-path.sh" ]] && cp "$AGENTS_WORKTREE/bin/lib/safe-state-path.sh" "$agents_dir/bin/lib/safe-state-path.sh"
     cp "$AGENTS_WORKTREE/bin/concern-ledger" "$agents_dir/bin/concern-ledger"
     chmod +x "$agents_dir/bin/concern-ledger"
