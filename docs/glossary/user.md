@@ -62,6 +62,10 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
   With `off`, every AskUserQuestion reaches the user while other Jev judgments keep running; tool approvals are covered by `JEV_AUTO_TOOL_APPROVALS` instead.
 - **Related**: [architecture/jev.md](../architecture/jev.md)
 
+### JEV_AUTO_CONTINUE
+- **Definition**: Stop 時に Jev が判断して turn を続けさせる仕組みの `.env` switch。`off` にすると、停止のたびの Jev への問い合わせ (作業を残した停止の判定と、文章の質問で終わる停止の検出) を送らず、ほかの Jev 判定は動き続ける。
+- **Related**: [architecture/jev.md](../architecture/jev.md)
+
 ### JEV_AUTO_TOOL_APPROVALS
 - **Definition**: The `.env` switch that lets Jev answer tool approvals, the permission prompts for tool calls no permission rule or mode allows, on the user's behalf; Jev answers only a call whose auto user-input risk level is `low`.
   With `off`, every tool approval reaches the user; the switch is not implemented yet.

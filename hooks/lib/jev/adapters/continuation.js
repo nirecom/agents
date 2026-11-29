@@ -6,6 +6,28 @@
 
 const { mapKeys } = require("./answers");
 
+const CONTINUE_ON_STOP = Object.freeze([
+  Object.freeze({
+    key: "announced-next-action",
+    question: "Does the latest assistant message of the current turn announce a concrete next action the assistant is about to take itself, without asking the user anything?",
+    reason: "the assistant announced its next action but stopped before taking it",
+  }),
+  Object.freeze({
+    key: "work-remaining",
+    question: "Does the current turn show work the user asked for that the assistant can still do on its own and has not finished, with no question to the user pending?",
+    reason: "work the user asked for remains and needs no user input",
+  }),
+]);
+// #3172: asks only whether the turn ends on a plain-text question; whether it is obvious is left to the block reason.
+const PLAIN_TEXT_QUESTION = Object.freeze({
+  key: "plain-text-question",
+  question: "Does the latest assistant message of the current turn end by asking the user a question, or asking the user to choose or confirm something, in plain text? " +
+    "Answer yes even when the answer seems obvious or work could go on without the reply. " +
+    "Answer no when the question only appears inside a quotation, a code block, or a report of what someone else said, " +
+    "and when the message replies to a message from another agent or session rather than to the user.",
+  reason: "the turn ended with a question to the user in plain text instead of the AskUserQuestion tool",
+});
+
 const DIRECTIONS = Object.freeze({
   "wait-on-invoke": Object.freeze([
     Object.freeze({
@@ -24,18 +46,9 @@ const DIRECTIONS = Object.freeze({
       reason: "the user asked to wait before the next step",
     }),
   ]),
-  "continue-on-stop": Object.freeze([
-    Object.freeze({
-      key: "announced-next-action",
-      question: "Does the latest assistant message of the current turn announce a concrete next action the assistant is about to take itself, without asking the user anything?",
-      reason: "the assistant announced its next action but stopped before taking it",
-    }),
-    Object.freeze({
-      key: "work-remaining",
-      question: "Does the current turn show work the user asked for that the assistant can still do on its own and has not finished, with no question to the user pending?",
-      reason: "work the user asked for remains and needs no user input",
-    }),
-  ]),
+  "continue-on-stop": CONTINUE_ON_STOP,
+  "question-on-stop": Object.freeze([PLAIN_TEXT_QUESTION]),
+  "continue-and-question-on-stop": Object.freeze([PLAIN_TEXT_QUESTION, ...CONTINUE_ON_STOP]),
 });
 
 function specsOf(ctx) {
@@ -76,9 +89,11 @@ function idleFinal(ctx) {
 }
 
 // The fixed reason texts of the known keys, in the fixed order, joined (null when none is known).
+// A key shared by several directions is named once.
 function reasonOf(keys) {
   const want = new Set(Array.isArray(keys) ? keys : []);
-  const texts = Object.values(DIRECTIONS).flat().filter((s) => want.has(s.key)).map((s) => s.reason);
+  const specs = [...new Set(Object.values(DIRECTIONS).flat())];
+  const texts = specs.filter((s) => want.has(s.key)).map((s) => s.reason);
   return texts.length ? texts.join("; ") : null;
 }
 

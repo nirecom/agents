@@ -461,8 +461,8 @@ Boundary properties, and where each is enforced:
 A turn that ends in dialog with the user (`hooks/lib/user-dialog-turn.js` owns the
 classification, by turn structure alone — never the wording, in any language) rightly
 stops: the last tool call is `AskUserQuestion`, or a human prompt opened the turn and it
-used only read-only tools and ended in text. A plain-text question is not exempt, so
-awaiting an answer requires `AskUserQuestion`. The `user-dialog-turn` row of
+used only read-only tools and ended in text. Wording is never read, so a plain-text question
+here passes; Jev's `question-on-stop` ([jev.md](../jev.md)) judges it instead. The `user-dialog-turn` row of
 `EXEMPTION_MATRIX` silences both C4 and C2 for it; `nextStep` stays unexempted, so the `next-step`
 recommendation survives to the next Stop. In C4 the row sits in `C4_EXEMPTIONS`
 at phase `next-step-output`: it is evaluated only after the stall check and the

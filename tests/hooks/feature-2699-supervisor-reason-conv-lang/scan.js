@@ -155,7 +155,8 @@ function sweepFiles(hooksDir) {
     if (/^supervisor-guard.*\.js$/.test(f)) add(path.join(hooksDir, f));
   }
   for (const f of ["stop-premature-stop-guard.js", "stop-l2-findings-display.js", "supervisor-trigger.js",
-    "supervisor-off-proposal-shim.js", "workflow-gate/user-verified-audit.js", "workflow-gate/supervisor-check.js"]) {
+    "supervisor-off-proposal-shim.js", "workflow-gate/user-verified-audit.js", "workflow-gate/supervisor-check.js",
+    "lib/jev-stop-consult.js", "lib/background-wait.js"]) {
     add(path.join(hooksDir, f));
   }
   const walk = (d) => {

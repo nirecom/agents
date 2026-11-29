@@ -54,13 +54,14 @@ Record version 2 (`version: 2`):
 | Shadow record | `{kind: "hook", name: "jev-shadow-post"}` |
 | Shadow orphan | The pending hand's value; a hand written before the field reads as `jev-shadow-pre` |
 | CLI ticket, absent finalize, CLI orphan, settle | The ticket hand's value, `{kind: "cli", name: "jev-judge"}`; an older hand reads the same, since only the CLI makes tickets |
-| `continuation` | `{kind: "cli", name: "next-step"}` for wait-on-invoke, `{kind: "hook", name: "stop-premature-stop-guard"}` for continue-on-stop |
+| `continuation` | `{kind: "cli", name: "next-step"}` for wait-on-invoke, `{kind: "hook", name: "stop-premature-stop-guard"}` for continue-on-stop, question-on-stop and continue-and-question-on-stop |
 | `askuser-answer` | `{kind: "hook", name: "pre-tool-use-askuser-jev"}` |
 
 ### `final` of a conversation point
 
 - `continuation`: `{direction, intervene, keys}` — `direction` is
-  `wait-on-invoke` or `continue-on-stop`, `keys` the adopted-true keys.
+  `wait-on-invoke`, `continue-on-stop`, `question-on-stop` or
+  `continue-and-question-on-stop`, `keys` the adopted-true keys.
 - `askuser-answer`: `{route: "auto-answer", keys: ["q<i>o<j>", ...]}` — one
   chosen key per question — or `{route: "ask-user", keys: []}` when any
   question lacks exactly one confident option. Question text and option labels
