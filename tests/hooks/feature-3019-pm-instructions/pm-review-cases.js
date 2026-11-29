@@ -101,7 +101,8 @@ function duties() {
     const body = section(section(read(SSOT_MD), /^## PM session\s*$/), /^### Session start\s*$/);
     const line = bodyLines(body).find((l) => /review request/i.test(l));
     assert.ok(line, `no review-request line: ${body}`);
-    for (const re of [/RR-5/, /--format pm-review/, /--high/, /peer-ack/, /heading/i]) assert.ok(re.test(line), `${re}: ${line}`);
+    for (const re of [/RR-5/, /--format pm-review/, /peer-ack/, /heading/i]) assert.ok(re.test(line), `${re}: ${line}`);
+    assert.ok(!/--high/.test(line), `--high remains: ${line}`);
   });
 }
 
