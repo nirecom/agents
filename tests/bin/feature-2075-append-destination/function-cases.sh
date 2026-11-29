@@ -170,21 +170,25 @@ else
         fail "F6 the exact match did not rank first — head was '${F6RANKED[0]-}'"
     fi
 
+    # F7 (#2685): size never drops a candidate (oversized is split-then-append); only time
+    # HARD does, and that path is covered by tests/bin/feature-2932-route-time-hard-limit.sh.
     case_ran F7
-    declare -a F7LOOSE=()
-    trd_viable_candidates F7LOOSE F6RANKED 1000
-    assert_eq "F7 a loose limit keeps every ranked candidate" "${#F6RANKED[@]}" "${#F7LOOSE[@]}"
-    declare -a F7TIGHT=()
-    trd_viable_candidates F7TIGHT F6RANKED 5
-    assert_eq "F7 a limit below every candidate keeps none" "0" "${#F7TIGHT[@]}"
-    declare -a F7MID=()
-    trd_viable_candidates F7MID F6RANKED 21
-    assert_eq "F7 a mid limit keeps only the candidates under it" "2" "${#F7MID[@]}"
-    if [[ "${#F7MID[@]}" -gt 0 && "$(printf '%s\n' "${F7MID[@]}")" == *"tests/bin/exact.sh"* ]]; then
-        fail "F7 kept the 40-line candidate under a 21-line limit"
+    F7_SAVED_TIME_READY="${TRD_TIME_READY-}"
+    TRD_TIME_READY=0
+    F7WANT="$(printf '%s\n' "${F6RANKED[@]}")"
+    for _f7limit in "" 1000 21 5 0; do
+        declare -a F7OUT=()
+        # shellcheck disable=SC2086  # an empty limit must pass no third argument at all
+        trd_viable_candidates F7OUT F6RANKED $_f7limit
+        assert_eq "F7 limit '${_f7limit:-none}' keeps every ranked candidate" "${#F6RANKED[@]}" "${#F7OUT[@]}"
+        assert_eq "F7 limit '${_f7limit:-none}' keeps the ranked order" "$F7WANT" "$(printf '%s\n' "${F7OUT[@]}")"
+    done
+    if [[ "$(printf '%s\n' "${F7OUT[@]}")" == *"tests/bin/exact.sh"* ]]; then
+        pass "F7 the 40-line candidate stays viable under a 0-line limit"
     else
-        pass "F7 the over-limit candidate is absent from the viable set"
+        fail "F7 the 40-line candidate was dropped for its size"
     fi
+    TRD_TIME_READY="$F7_SAVED_TIME_READY"
     cd "$F2075_OLDPWD" || true
 
     # ── F8 tdg_scan_corpus is called exactly once across multiple trd_candidates ─

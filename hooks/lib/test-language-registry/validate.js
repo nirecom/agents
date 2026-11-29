@@ -251,6 +251,27 @@ function checkNewEntrypointRunner(e, where) {
   if (!e.caseEmbedRules) fail(where, "needs caseEmbedRules, whose skip-reason op it reads");
 }
 
+// Code languages without a test runner: routing stops on them instead of picking a destination.
+function checkUnsupported(list, seen, seenSources) {
+  const where = "unsupportedCodeLanguages";
+  if (absent(list)) return;
+  if (!Array.isArray(list)) fail(where, "must be an array of {id, sourcePatterns}");
+  const ids = new Set();
+  list.forEach((u, i) => {
+    const at = `${where}[${i}]`;
+    if (!isObj(u)) fail(at, "must be {id, sourcePatterns}");
+    if (!isStr(u.id) || !ID_RE.test(u.id)) fail(`${at}.id`, "must match [a-z0-9-]+");
+    if (seen.has(u.id) || ids.has(u.id)) fail(`${at}.id`, `duplicate id ${u.id}`);
+    ids.add(u.id);
+    if (!Array.isArray(u.sourcePatterns) || u.sourcePatterns.length === 0) fail(`${at}.sourcePatterns`, "must be a non-empty array of patterns");
+    u.sourcePatterns.forEach((p, j) => {
+      checkPattern(p, `${at}.sourcePatterns[${j}]`);
+      const hit = seenSources.find((s) => globsOverlap(p, s.pattern));
+      if (hit) fail(`${at}.sourcePatterns[${j}]`, `pattern ${JSON.stringify(p)} overlaps ${JSON.stringify(hit.pattern)} claimed by ${hit.where}`);
+    });
+  });
+}
+
 // opts.repoFiles === false skips the existence of helperLibrary.path, notationDoc and
 // envClearLine.file: a checkout that holds the tools without the test tree or the skills still loads the table.
 // opts.complete === false skips the fields checkRequired demands of a supported entry, the
@@ -268,6 +289,7 @@ function validate(t, repoRoot, opts = {}) {
   const seen = new Set();
   const seenSources = [];
   t.entries.forEach((e, i) => checkEntry(e, i, seen, repoRoot, seenSources, opts));
+  checkUnsupported(t.unsupportedCodeLanguages, seen, seenSources);
   const fb = t.tableDrivenFallbackEntry;
   if (fb !== undefined && fb !== null) {
     const e = t.entries.find((x) => x.id === fb);

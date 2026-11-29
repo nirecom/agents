@@ -273,6 +273,28 @@ for want in 'pytest="test_"' 'bash=""' 'pester=""' 'js=""'; do
 done
 case_end
 
+case_begin "shell-dump-unsupported-rows" "bin/lib/test-language-registry.sh"
+# #2685 S2: each unsupportedCodeLanguages glob of the real table is one "unsupported" dump row.
+cli --format shell
+for want in "unsupported${T}awk${T}*.awk" "unsupported${T}csharp${T}*.cs" "unsupported${T}java${T}*.java"; do
+  has_line "shell row $(printf '%q' "$want")" "$CLI_OUT" "$want"
+done
+case_end
+
+case_begin "loader-unsupported-globs" "bin/lib/test-language-registry.sh"
+# TLR_UNSUPPORTED_GLOBS: every glob in table order; empty for a table without the key; a reload
+# of another table replaces the globs instead of appending to them.
+fx_table_edit "$TABLE" "$SCH/unsup-with.json" 't.unsupportedCodeLanguages = [{ id: "ruby", sourcePatterns: ["*.rb", "*.rake"] }, { id: "awk", sourcePatterns: ["*.awk"] }];'
+fx_table_edit "$TABLE" "$SCH/unsup-without.json" 'delete t.unsupportedCodeLanguages;'
+unsup_probe='set -f; for f in "$@"; do tlr_load "$f" || exit 96; g="${TLR_UNSUPPORTED_GLOBS[*]-unset}"; printf "[%s]" "$(echo $g)"; done'
+got="$(tlr_bash "$CO" "$unsup_probe" "$(np "$SCH/unsup-with.json")")"
+assert_eq "TLR_UNSUPPORTED_GLOBS with the key=$got" "TLR_UNSUPPORTED_GLOBS with the key=[*.rb *.rake *.awk]"
+got="$(tlr_bash "$CO" "$unsup_probe" "$(np "$SCH/unsup-without.json")")"
+assert_eq "TLR_UNSUPPORTED_GLOBS without the key=$got" "TLR_UNSUPPORTED_GLOBS without the key=[]"
+got="$(tlr_bash "$CO" "$unsup_probe" "$(np "$SCH/unsup-with.json")" "$(np "$SCH/unsup-without.json")" "$(np "$SCH/unsup-with.json")")"
+assert_eq "TLR_UNSUPPORTED_GLOBS over reloads=$got" "TLR_UNSUPPORTED_GLOBS over reloads=[*.rb *.rake *.awk][][*.rb *.rake *.awk]"
+case_end
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"
 if [ "$FAIL" -gt 0 ]; then

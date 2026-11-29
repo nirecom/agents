@@ -19,6 +19,7 @@ if [ -z "${_TLR_ARRAYS_INIT+x}" ]; then
   _TLR_M_ID=(); _TLR_M_ST=(); _TLR_M_GLOB=()
   _TLR_F_KEY=(); _TLR_F_VAL=()
   _TLR_A_ID=(); _TLR_A_KIND=(); _TLR_A_VAL=()
+  TLR_UNSUPPORTED_GLOBS=""
 fi
 
 _tlr_err() { printf '[test-language-registry] %s\n' "$1" >&2; }
@@ -51,6 +52,8 @@ tlr_load() {
   _TLR_F_KEY=(); _TLR_F_VAL=()
   _TLR_A_ID=(); _TLR_A_KIND=(); _TLR_A_VAL=()
   TLR_HEADER_MAX_LINES=""; TLR_TABLE_DRIVEN_FALLBACK=""; TLR_LANG_EXCEPTIONS=""
+  # Newline-separated (not an array) so an empty list stays set under bash 3.2's set -u.
+  TLR_UNSUPPORTED_GLOBS=""
   while IFS=$'\t' read -r kind a b c; do
     case "$kind" in
       headerMaxLines) TLR_HEADER_MAX_LINES="$a" ;;
@@ -61,6 +64,7 @@ tlr_load() {
       glob) _TLR_P_GLOB+=("$b") ;;
       field) _TLR_F_KEY+=("$a|$b"); _TLR_F_VAL+=("$c") ;;
       arg) _TLR_A_ID+=("$a"); _TLR_A_KIND+=("$b"); _TLR_A_VAL+=("$c") ;;
+      unsupported) TLR_UNSUPPORTED_GLOBS="${TLR_UNSUPPORTED_GLOBS:+$TLR_UNSUPPORTED_GLOBS$'\n'}$b" ;;
     esac
   done <<<"$out"
   if [ -z "$TLR_HEADER_MAX_LINES" ] || [ "${#_TLR_E_ID[@]}" -eq 0 ] || [ "${#_TLR_P_PAT[@]}" -ne "${#_TLR_P_GLOB[@]}" ]; then

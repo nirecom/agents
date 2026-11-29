@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+"use strict";
+// test-language-coverage --branch — read-only. Every changed code path of the working tree
+// (committed on the branch, staged, unstaged, untracked; deleted and tests/ paths left out) as
+//   path<TAB>language<TAB>covered-languages<TAB>status
+// status: ok / uncovered-language / no-tests (the reverse language judgment, tests read from the
+// working tree) or unsupported (code no supported test language takes). Non-code is not listed.
+// Exit 0 listed (possibly nothing), 2 usage, 3 the repository or its merge base not resolvable.
+
+const fs = require("fs");
+const path = require("path");
+const { spawnSync } = require("child_process");
+const { computeWorkingTreeDiff, toWindowsPath } = require("../hooks/lib/branch-diff");
+const { classifyPath } = require("../hooks/lib/test-gates/code-language");
+const { coverage } = require("../hooks/lib/test-gates/language-match/coverage");
+
+const USAGE = "Usage: test-language-coverage --branch";
+
+function main(argv) {
+  if (argv.length !== 1 || argv[0] !== "--branch") {
+    process.stderr.write(`${USAGE}\n`);
+    return 2;
+  }
+  const tl = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: process.cwd(), encoding: "utf8" });
+  const top = tl.status === 0 ? toWindowsPath(tl.stdout.trim()) : "";
+  const diff = top && computeWorkingTreeDiff(top);
+  if (!diff) {
+    process.stderr.write("test-language-coverage: no repository or merge base with a default branch\n");
+    return 3;
+  }
+  const paths = diff.changedFiles.filter((p) => !p.startsWith("tests/") && fs.existsSync(path.join(top, p)));
+  const kinds = new Map(paths.map((p) => [p, classifyPath(p, { root: top })]));
+  const c = coverage(paths.filter((p) => kinds.get(p).startsWith("supported:")), { root: top, source: "worktree" });
+  if (!c.ok) {
+    process.stderr.write(`test-language-coverage: ${c.error}\n`);
+    return 3;
+  }
+  const rows = new Map(c.rows.map((r) => [r.path, [r.path, r.lang, r.covered.join(",") || "-", r.status]]));
+  const out = [];
+  for (const p of [...paths].sort()) {
+    if (rows.has(p)) out.push(rows.get(p).join("\t"));
+    else if (kinds.get(p) === "unsupported") out.push([p, "-", "-", "unsupported"].join("\t"));
+  }
+  process.stdout.write(out.map((l) => `${l}\n`).join(""));
+  return 0;
+}
+
+process.exitCode = main(process.argv.slice(2));

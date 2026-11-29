@@ -236,8 +236,8 @@ case_ran E5
 run_helper --root "$R" --hard-max 0 --sources "src/x.sh"
 ROW="$(row_n "$OUT" 1)"
 assert_eq "E5 --hard-max 0 exit code" "0" "$RC"
-assert_row "E5 zero" "$ROW" "new" "size-hard-limit" "-" "-"
-assert_eq "E5 --hard-max 0 excludes every candidate" "tests/bin/a.sh" \
+assert_row "E5 zero" "$ROW" "append" "split-then-append" "tests/bin/a.sh" "tests/bin/a.sh"
+assert_eq "E5 --hard-max 0 excludes nothing on size (#2685 S6)" "-" \
     "$(list_files "$(col "$ROW" 8)")"
 run_helper --root "$R" --hard-max "-1" --sources "src/x.sh"
 assert_eq "E5 a negative --hard-max is a usage error" "2" "$RC"

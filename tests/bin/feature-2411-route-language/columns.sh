@@ -44,8 +44,25 @@ for _i in "${!MAP_SRC[@]}"; do
   _what="${MAP_SRC[$_i]}${MAP_NOTE[$_i]}"
   _r="$(row "$F_SRC" $((MAP_AT_SRC + _i)))"
   assert_eq "--sources $_what -> $(col "$_r" 9)" "--sources $_what -> ${MAP_LANG[$_i]}"
+  # #2685 S5: an unsupported code path stops the query; non-code and missing paths do not.
+  if [ "${MAP_STOP[$_i]}" = 1 ]; then
+    assert_eq "--sources $_what -> $(col "$_r" 2)/$(col "$_r" 3)/$(col "$_r" 4)" \
+      "--sources $_what -> skipped/unsupported-language:${MAP_SRC[$_i]}/-"
+  else
+    _vr="$(col "$_r" 2)/$(col "$_r" 3)"
+    if [ -z "$_r" ] || [ "${_vr#skipped/}" != "$_vr" ] || [ "${_vr#*/unsupported-language:}" != "$_vr" ]; then
+      fail "--sources $_what" "a stop or no row: [$_vr]"
+    else
+      pass "--sources $_what: no unsupported-language stop ($_vr)"
+    fi
+  fi
   _r="$(row "$F_TF" $((MAP_AT_TF + _i)))"
   assert_eq "--test-file for $_what -> $(col "$_r" 9)" "--test-file for $_what -> ${MAP_LANG[$_i]}"
+  # RT-1a asks with --test-file (#2685 S12): a test whose Tests: names the path stops the same way.
+  if [ "${MAP_STOP[$_i]}" = 1 ]; then
+    assert_eq "--test-file for $_what -> $(col "$_r" 2)/$(col "$_r" 3)/$(col "$_r" 4)" \
+      "--test-file for $_what -> skipped/unsupported-language:${MAP_SRC[$_i]}/-"
+  fi
 done
 case_end
 

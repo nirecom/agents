@@ -157,7 +157,10 @@ assert_match "S12 RT-1a denies any dup-group-keep waiver" \
     'dup-group-keep.*(NOT|not|never)|(NOT|not|never).*dup-group-keep' "$RT1A_BLOCK"
 assert_match "S12 RT-1a validates the tag against the excluded column" 'excluded' "$RT1A_BLOCK"
 assert_match "S12 RT-1a validates the tag against the reason column" 'reason' "$RT1A_BLOCK"
-assert_match "S12 RT-1a names the size-hard-limit claim it validates" 'size-hard-limit' "$RT1A_BLOCK"
+# #2685 S12: the tag validation covers time only; size is caught by the viable-gap predicate.
+assert_match "S12 RT-1a names the time-hard-limit claim it validates" 'time-hard-limit' "$RT1A_BLOCK"
+assert_eq "S12 RT-1a no longer validates a size-hard-limit claim against excluded" "0" \
+    "$(printf '%s\n' "$RT1A_BLOCK" | grep -E 'size-hard-limit' | grep -c 'excluded' || true)"
 
 # ── S13 both listing call sites go through the CLI and honour added-only ───
 # #2842: the staged listing moved behind bin/list-staged-review-paths.js so the
@@ -231,8 +234,8 @@ TDA_FULL="$(cat "$TD_APPEND" 2>/dev/null)"
 case_ran S14
 assert_match "S14 WT-5 states that append is mandatory" \
     '[Aa]ppend.*(mandatory|MUST|must)|(mandatory|MUST|must).*append' "$WT5_BLOCK"
-assert_match "S14 WT-5 names the sole permitted new file when a target exists" \
-    'size-hard-limit' "$WT5_BLOCK"
+assert_match "S14 WT-5 sends a size HARD target to split-then-append (#2685 S11)" \
+    'split-then-append' "$WT5_BLOCK"
 assert_match "S14 WT-5 forbids deciding by eye" 'by eye|do not decide|never decide' "$WT5_BLOCK"
 assert_match "S14 append-vs-new.md states the append-by-default rule" \
     '[Dd]efault.*append|[Aa]ppend.*default' "$TDA_FULL"
@@ -400,10 +403,11 @@ assert_match "T1 the WT-5 helper call passes --with-time" '.' \
     "$(lines_with "$WT5_BLOCK" 'find-tests-for-source\.sh' '--with-time')"
 case_end
 
-case_begin "skill-static-wt5-names-both-hard-limit-reasons" "skills/write-tests/SKILL.md"
+case_begin "skill-static-wt5-new-file-is-time-only" "skills/write-tests/SKILL.md"
 _t2="$(lines_with "$WT5_BLOCK" 'sole permitted new file')"
-assert_match "T2 the WT-5 sole-new-file sentence names size-hard-limit" '`size-hard-limit`' "$_t2"
+assert_no_match "T2 the WT-5 sole-new-file sentence no longer names size-hard-limit" '`size-hard-limit`' "$_t2"
 assert_match "T2 the WT-5 sole-new-file sentence names time-hard-limit" '`time-hard-limit`' "$_t2"
+assert_match "T2 WT-5 names split-then-append for size" '`?split-then-append`?' "$WT5_BLOCK"
 case_end
 
 case_begin "skill-static-append-vs-new-time-hard-limit-tag" "skills/_shared/test-design/append-vs-new.md"

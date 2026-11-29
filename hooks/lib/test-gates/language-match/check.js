@@ -9,6 +9,7 @@ const R = require("../registry");
 const { langException } = require("./exception");
 const { judge } = require("./judge");
 const { judgeMulti } = require("./multi-baseline");
+const { dispatcherTokens } = require("./dispatcher");
 
 const ME = "check-test-language-match.sh";
 
@@ -32,9 +33,10 @@ function check(file, name, head, opts = {}) {
     return res;
   }
   if (ex.ok && ex.value) return res;
+  const one = Array.isArray(head) ? head[0] || null : head;
   const j = Array.isArray(head) && head.length === 2
     ? judgeMulti(file, name, opts.base || null, head[0], head[1], opts)
-    : judge(file, name, Array.isArray(head) ? head[0] || null : head, opts);
+    : judge(file, name, one, one ? opts : { ...opts, inherited: dispatcherTokens(name, opts.root) });
   if (j.rc === 0) return res;
   if (j.rc === 1) {
     j.lines.forEach((l) => say(l));

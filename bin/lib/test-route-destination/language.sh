@@ -8,6 +8,7 @@
 TRL_LANGS=""
 TRL_SHAPES=""
 TRL_RUNTIME_GAP=0
+TRL_UNSUPPORTED_PATHS=""
 _TRL_KEY=""
 _TRL_HIT=""
 declare -a _TRL_ID=() _TRL_SHAPE=() _TRL_REQ=() _TRL_RT=() _TRL_ALLOWED=()
@@ -83,16 +84,49 @@ _trl_token_index() {
   return 1
 }
 
+# _trl_unsupported <path> — rc 0 when a path no supported language takes is still code: its
+# name fits an unsupportedCodeLanguages glob, or line 1 of the file is a shebang.
+_trl_unsupported() {
+  local name="${1##*/}" g first="" file="${TRD_ROOT:+$TRD_ROOT/}$1"
+  while IFS= read -r g; do
+    # shellcheck disable=SC2053 # the pattern is a registry glob
+    if [[ -n "$g" && "$name" == $g ]]; then return 0; fi
+  done <<< "${TLR_UNSUPPORTED_GLOBS-}"
+  [[ -f "$file" && -r "$file" ]] || return 1
+  IFS= read -r first < "$file" 2>/dev/null || [[ -n "$first" ]] || return 1
+  [[ "$first" == '#!'* ]]
+}
+
+# _trl_classify <path> <hit-array-name> — marks the path's language in the named array, or adds
+# the path to TRL_UNSUPPORTED_PATHS when it is code no supported language takes.
+_trl_classify() {
+  if _trl_token_index "$1"; then
+    eval "$2[_TRL_HIT]=1"
+  elif _trl_unsupported "$1"; then
+    TRL_UNSUPPORTED_PATHS="${TRL_UNSUPPORTED_PATHS:+$TRL_UNSUPPORTED_PATHS$'\n'}$1"
+  fi
+}
+
 # trl_query_languages <query-key> — TRL_LANGS: the ids the LF-joined source tokens map to,
-# table order, comma-joined (empty when none maps); TRL_SHAPES: their new-file name shapes in
-# the same order. TRL_RUNTIME_GAP=1 when the query has languages and none of them can run here.
+# table order, comma-joined (empty when none maps); a directory token stands for its tracked
+# files. TRL_SHAPES: their new-file name shapes in the same order. TRL_UNSUPPORTED_PATHS: the
+# LF-joined code paths no supported language takes. TRL_RUNTIME_GAP=1 when the query has
+# languages and none of them can run here.
 trl_query_languages() {
-  local q i
+  local q i f
   local -a hit=()
-  TRL_LANGS=""; TRL_SHAPES=""; TRL_RUNTIME_GAP=0; _TRL_ALLOWED=()
+  TRL_LANGS=""; TRL_SHAPES=""; TRL_RUNTIME_GAP=0; _TRL_ALLOWED=(); TRL_UNSUPPORTED_PATHS=""
   _trl_init || return 1
   while IFS= read -r q; do
-    if [[ -n "$q" ]] && _trl_token_index "$q"; then hit[_TRL_HIT]=1; fi
+    [[ -n "$q" ]] || continue
+    while [[ "$q" == */ ]]; do q="${q%/}"; done
+    if [[ -n "$q" && -d "${TRD_ROOT:+$TRD_ROOT/}$q" ]]; then
+      while IFS= read -r -d '' f; do
+        _trl_classify "$f" hit
+      done < <(git -C "${TRD_ROOT:-.}" ls-files -z -- "$q/" 2>/dev/null)
+    elif [[ -n "$q" ]]; then
+      _trl_classify "$q" hit
+    fi
   done <<< "${1-}"
   for i in "${!_TRL_ID[@]}"; do
     [[ -n "${hit[$i]-}" ]] || continue

@@ -6,7 +6,7 @@
 
 const R = require("../registry");
 const S = require("../source");
-const { tokenLanguage } = require("../code-language");
+const { tokenLanguage, tokenLanguages } = require("../code-language");
 const { headerTokens } = require("./exception");
 const { cases, pair } = require("./pairing");
 const { caseAddition } = require("./case-addition");
@@ -44,11 +44,17 @@ function judge(file, match, head, opts = {}) {
   // Every occurrence, kept before the dedup: the merge 3-way (multi-baseline.js) counts them.
   const keys = [];
   let reached = false;
-  // mismatch(target) -> { lang, shape } when the target's code language is known and not testId.
+  // mismatch(target) -> { lang, shape } when the target's code languages (a directory: its tracked
+  // files' union; an untracked file: by name) are known and testId is not among them.
   const mismatch = (target) => {
-    const id = tokenLanguage(target, { root });
-    if (!id || id === testId) return null;
-    return { lang: id, shape: R.fieldValue(R.entryById(id), "newFileNameShape") || "-" };
+    let ids = tokenLanguages(target, { root });
+    if (ids.length === 0) {
+      const one = tokenLanguage(target, { root });
+      ids = one ? [one] : [];
+    }
+    if (ids.length === 0 || ids.includes(testId)) return null;
+    const shape = ids.map((id) => R.fieldValue(R.entryById(id), "newFileNameShape") || "-").join(",");
+    return { lang: ids.join(","), shape };
   };
   const report = (line, target, mm) => {
     const text = `HIGH: ${match}${line ? ` line ${line}` : ""}: test language ${testId} does not match code language ${mm.lang} of ${target} (new file shape: ${mm.shape}) code=TEST_LANGUAGE_MISMATCH`;
@@ -68,7 +74,8 @@ function judge(file, match, head, opts = {}) {
   };
   const entry = isEntrypoint(match, m.entry, root);
 
-  const known = new Set(head ? headerTokens(head, match, "tests").map(dropDot) : []);
+  // opts.inherited: a new fragment's dispatcher HEAD header tokens (check.js), header level only.
+  const known = new Set((head ? headerTokens(head, match, "tests") : opts.inherited || []).map(dropDot));
   const tokens = headerTokens(file, match, "tests");
   for (const tok of tokens) if (!known.has(dropDot(tok))) judgeTarget("", tok);
   const nTok = tokens.length;
