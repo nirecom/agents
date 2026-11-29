@@ -356,3 +356,7 @@ Changes: The Final Report now lists only issues recorded as closed, and says whe
 ### FEATURE: PR #3174 (2026-11-28)
 Background: fix(#3168): batch PM audit route owner lookup, rename its sentinel
 Changes: PM audit route: asking issue owners is far less likely to time out when a session closes several issues, the ask hint now says who runs the command, and the conventional-audit sentinel is now `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN` and works at the intent stage.
+
+### FEATURE: PR #3185 (2026-11-29)
+Background: feat(#3172): Jev question-on-stop for plain-text-question stops
+Changes: When a workflow turn ends on a question written as plain text instead of a dialog, Jev now catches it. The assistant then either proceeds when the answer is obvious and low-risk, or asks again in a dialog with a recommended option. Set `JEV_AUTO_CONTINUE=off` to turn off these resume checks.;`jev-report --point <p>` now shows a step x key breakdown with the intervened records, filtered by `--direction`, `--key` and `--days` (default 14).
