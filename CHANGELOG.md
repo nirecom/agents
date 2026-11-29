@@ -368,3 +368,7 @@ Changes: Glossary drift check: fewer false findings from copied issue titles and
 ### FEATURE: PR #3187 (2026-11-29)
 Background: feat(#3143): abolish loop_cycle, cap review rounds at 2 total, limit step reentry
 Changes: Workflows now ask before a step is run again for the third time, so a review or reset loop can no longer repeat without you noticing.;A review that was already approved is no longer reopened after code changes unless a test file or the detail plan actually changed.;Review loops now stop after 2 rounds in total; the extra extension round is gone.
+
+### FEATURE: PR #3190 (2026-11-29)
+Background: fix(#2685, #2622, #2851, #2325, #2987): decide test language and dest...
+Changes: The commit gate now blocks staged code that has covering tests when none of them is written in the code's language (`TEST_LANGUAGE_UNCOVERED`). In this repository about 610 of 1668 tracked code files meet that condition and are blocked the next time they are staged. To pass, add a test in the code's language, or declare `test-lang-exception:<value>` in a covering test's `Tags:`; `WORKFLOW_OFF` is the last resort.;Choosing a test destination now stops and asks when the sources include a language no supported test runner covers.;A test file at or near the size HARD limit is split and appended to, instead of getting a separate new test file.
