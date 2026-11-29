@@ -364,3 +364,7 @@ Changes: When a workflow turn ends on a question written as plain text instead o
 ### FEATURE: PR #3181 (2026-11-29)
 Background: fix(#3169): skip issue-title copies and identifier tokens in drift scan
 Changes: Glossary drift check: fewer false findings from copied issue titles and from identifier-like words in prose, and an accepted finding stays accepted when an artifact edit coincides with an unrelated glossary update.
+
+### FEATURE: PR #3187 (2026-11-29)
+Background: feat(#3143): abolish loop_cycle, cap review rounds at 2 total, limit step reentry
+Changes: Workflows now ask before a step is run again for the third time, so a review or reset loop can no longer repeat without you noticing.;A review that was already approved is no longer reopened after code changes unless a test file or the detail plan actually changed.;Review loops now stop after 2 rounds in total; the extra extension round is gone.
