@@ -7,7 +7,7 @@ required dependency.
 - Three stage points make it the first judge of task complexity and of skipping
   the outline or detail plan; with Jev off, down or unsure, a subagent judges.
 - Two conversation points read the current turn: `continuation`
-  (wait-on-invoke / continue-on-stop) and `askuser-answer`. Unsure or failing, they change nothing.
+  (wait-on-invoke / continue-on-stop / question-on-stop) and `askuser-answer`. Unsure or failing, they change nothing.
 
 ## Why it exists
 
@@ -130,6 +130,16 @@ subagent and no ticket; only a confident yes acts.
 - **`continue-on-stop`**: where the Stop guard would let a stop pass,
   it asks whether work remains; a confident yes blocks the stop once per turn.
   It never asks while a human or a delegated step is waited on.
+- **`question-on-stop`** (#3172): at the same Stop, it asks whether the turn
+  ended on a question to the user in plain text instead of `AskUserQuestion`;
+  both are sent as one `continue-and-question-on-stop` query when both apply.
+  It is also asked in a `user-dialog-turn` (judged by structure, not wording),
+  but not after `ACTION=done` nor while a background task has not reported back
+  (`hooks/lib/background-wait.js`, paired by tool-use id). A confident yes blocks
+  once per turn: proceed if the answer is clear and low-risk, else ask with
+  `AskUserQuestion`, recommended option first; approvals, consent, destructive
+  or public operations, gates and recoveries are always asked.
+  `JEV_AUTO_CONTINUE=off` sends neither Stop query; any failure lets the stop pass.
 - **AskUserQuestion**: every skill dialog carries a dialog ID
   (`metadata.source=<namespace>.<name>`; one trailing `_<digits>` is dropped).
   The classification table `hooks/lib/askuser-dialog-levels.json` rates each ID
@@ -172,6 +182,7 @@ subagent and no ticket; only a confident yes acts.
 | `hooks/lib/jev/pending.js` | Hand-off files and tickets, atomic claim and takeover, orphan sweep |
 | `hooks/lib/jev/decision-record.js` | Builds the decision record; appends once per ticket and record type |
 | `hooks/lib/jev/conversation-point.js`, `conversation-record.js`, `adapters/` | Conversation points: one query about the turn, its record, the per-point adapters |
+| `hooks/lib/jev-stop-consult.js`, `hooks/lib/background-wait.js` | The Stop guard's consult: which keys to ask, the per-turn block, the background-task wait |
 | `hooks/lib/jev/retention.js` | Removes idle session state |
 | `hooks/lib/jev/state-paths.js` | State directory layout, id validation, versioned reads |
 | `hooks/lib/jev/sanitize.js` | Terminal-safe renderers for the report's values |
@@ -323,7 +334,7 @@ Meta injections (skill expansions, hook context), compaction summaries and sidec
 never sent as the user's words.
 `user-instructions-jev.md`, when present, goes with both conversation points.
 Redaction removes secret-shaped strings only; `JEV=off` stops every send and
-`JEV_AUTO_CLARIFICATIONS=off` stops the dialog point's.
+`JEV_AUTO_CLARIFICATIONS=off` stops the dialog point's, and `JEV_AUTO_CONTINUE=off` the Stop guard's.
 
 ## Known limits
 

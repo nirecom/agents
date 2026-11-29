@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2461-continue-on-stop.js
-// Tests: hooks/lib/jev-continue-on-stop.js, hooks/stop-premature-stop-guard.js, hooks/lib/stop-exemption-policy.js
+// Tests: hooks/lib/jev-stop-consult.js, hooks/stop-premature-stop-guard.js, hooks/lib/stop-exemption-policy.js
 // Tags: TL2, hooks, jev, stop-guard, continue-on-stop, continuation, exemption, mock-server, scope:issue-specific, pwsh-not-required, pm-session
 // #2461 Step 4: when the stop guard would let a stop through, it asks Jev whether work was left
 // undone, except while a human or a delegated step is being waited on; a confident yes blocks the
-// stop once per turn with a fixed reason. shouldConsult owns the route table; each scene below
-// changes one thing from a consulting base scene and expects no query.
+// stop once per turn with a fixed reason. keysForRoute owns the route table (#3172 renamed the
+// module); each scene below changes one thing from a consulting base scene and expects no
+// continue-on-stop key asked (#3172's question-on-stop key may still be asked there).
 // TL3 gap: Claude Code honoring the block and resuming the turn. Mitigation: the real hook runs
 // against real workflow state; only the Jev service is the loopback mock.
 "use strict";
@@ -67,8 +68,12 @@ function stop(s, extra = {}, input = {}) {
 const action = (s) => F.nextStep(s.sc, null, s.sid, [], { JEV: "off" });
 const inFlight = (s) => F.nodeEval(s.sc, null, `console.log(JSON.stringify({ s: require(${JSON.stringify(F.lib("hooks/workflow-state"))}).anyStepInFlight(process.argv[2]) }))`, [s.sid], { JEV: "off" }).json.s;
 const contRecords = (s) => F.records(s.sc).filter((r) => r.point === "continuation");
+// The continue-on-stop keys; contAsked() -> the ones the mock was asked since its last mode reset.
+const CONT_KEYS = ["announced-next-action", "work-remaining"];
+const contAsked = () => mock.requests().flatMap((r) => Object.keys(JSON.parse(r.body_text).questions || {}))
+  .map((k) => k.replace(/_/g, "-")).filter((k) => CONT_KEYS.includes(k));
 
-caseBegin("should-consult-table", "hooks/lib/jev-continue-on-stop.js");
+caseBegin("should-consult-table", "hooks/lib/jev-stop-consult.js");
 const ROUTES = [
   [{ sessionExemption: null, action: "done" }, true],
   [{ sessionExemption: null, action: "blocked" }, true],
@@ -81,13 +86,17 @@ const ROUTES = [
   ...["delegated-reason", "awaiting-plan-approval", "human-web-merge-wait", "user-dialog-turn", "jev-wait-on-invoke"]
     .map((e) => [{ sessionExemption: null, action: "invoke", outputExemption: e }, false]),
 ];
-test("shouldConsult: Jev only where the stop would pass and nobody is being waited on", () => {
-  const { shouldConsult } = require(F.lib("hooks/lib/jev-continue-on-stop.js"));
-  for (const [args, want] of ROUTES) assert.strictEqual(!!shouldConsult(args), want, JSON.stringify(args));
+test("keysForRoute: the continue-on-stop keys only where the stop would pass and nobody is being waited on", () => {
+  const { keysForRoute } = require(F.lib("hooks/lib/jev-stop-consult.js"));
+  for (const [args, want] of ROUTES) {
+    const keys = keysForRoute(args);
+    assert.ok(Array.isArray(keys), JSON.stringify(args));
+    assert.strictEqual(keys.some((k) => CONT_KEYS.includes(k)), want, JSON.stringify(args));
+  }
 });
 caseEnd();
 
-caseBegin("consult-routes-block", "hooks/lib/jev-continue-on-stop.js");
+caseBegin("consult-routes-block", "hooks/lib/jev-stop-consult.js");
 for (const seed of ["done", "blocked", "abort"]) {
   test(`ACTION=${seed}: one query, a confident yes blocks the stop with the fixed reason and a record`, () => {
     const s = scene(`route-${seed}`, seed);
@@ -101,7 +110,8 @@ for (const seed of ["done", "blocked", "abort"]) {
     const rec = contRecords(s)[0];
     assert.ok(rec, "a continuation record");
     assert.deepStrictEqual(rec.judged_in, { kind: "hook", name: "stop-premature-stop-guard" });
-    assert.strictEqual(rec.final.direction, "continue-on-stop");
+    // #3172 Step 5: blocked / abort also ask plain-text-question, so their direction is the combined one.
+    assert.strictEqual(rec.final.direction, seed === "done" ? "continue-on-stop" : "continue-and-question-on-stop");
     assert.strictEqual(rec.final.intervene, true);
   });
 }
@@ -152,12 +162,12 @@ for (const [name, set] of [["below-threshold", () => mock.conv(0.85)], ["confide
 }
 caseEnd();
 
-caseBegin("once-per-turn", "hooks/lib/jev-continue-on-stop.js");
+caseBegin("once-per-turn", "hooks/lib/jev-stop-consult.js");
 test("second stop in the same turn: no query, no block; the next prompt turn re-arms it", () => {
   const s = scene("once", "done");
   YES();
   assert.ok(stop(s).block, "first stop blocked");
-  assert.ok(F.readJson(F.controlFile(s.sc, s.sid, "continue-on-stop.json")), "continue-on-stop.json written");
+  assert.ok(F.readJson(F.controlFile(s.sc, s.sid, "jev-stop-block.json")), "jev-stop-block.json written");
   YES();
   const second = stop(s);
   assert.strictEqual(second.q, 0);
@@ -168,9 +178,9 @@ test("second stop in the same turn: no query, no block; the next prompt turn re-
   assert.strictEqual(third.q, 1);
   assert.ok(third.block, "a new turn blocks again");
 });
-test("corrupt continue-on-stop.json is treated as absent", () => {
+test("corrupt jev-stop-block.json is treated as absent", () => {
   const s = scene("corrupt", "done");
-  F.writeControl(s.sc, s.sid, "continue-on-stop.json", "{not json");
+  F.writeControl(s.sc, s.sid, "jev-stop-block.json", "{not json");
   YES();
   const r = stop(s);
   assert.strictEqual(r.q, 1);
@@ -178,7 +188,7 @@ test("corrupt continue-on-stop.json is treated as absent", () => {
 });
 caseEnd();
 
-caseBegin("excluded-scenes", "hooks/lib/jev-continue-on-stop.js");
+caseBegin("excluded-scenes", "hooks/lib/jev-stop-consult.js");
 const stateDir = (s) => F.nodeEval(s.sc, null, `console.log(JSON.stringify({ d: require(${JSON.stringify(F.lib("hooks/workflow-state"))}).getSessionStateDir(process.argv[2]) }))`, [s.sid], { JEV: "off" }).json.d;
 const EXCLUDED = [
   ["stop_hook_active", "done", null, { input: { stop_hook_active: true } }],
@@ -186,7 +196,8 @@ const EXCLUDED = [
   ["pre-workflow-init (no workflow state)", "none", null, {}],
   ["workflow-off marker", "done", (s) => fs.writeFileSync(path.join(stateDir(s), `${s.sid}.workflow-off`), ""), {}],
   ["next-step paused", "done", (s) => F.nodeEval(s.sc, null, `process.exit(require(${JSON.stringify(F.lib("hooks/lib/next-step-pause-marker.js"))}).writePauseMarker(process.argv[2], { reason: "test pause" }) ? 0 : 1)`, [s.sid], { JEV: "off" }), {}],
-  ["user-dialog-turn", "invoke", null, { entries: DIALOG }],
+  // #3172: a dialog turn is still asked question-on-stop (plain-text-question), never continue-on-stop.
+  ["user-dialog-turn", "invoke", null, { entries: DIALOG, questionOnly: true }],
   ["delegated-reason (pre_final_report_gate)", "delegatedReason", (s) => assert.strictEqual(action(s).kv("REASON"), "'pre_final_report_gate'", "premise"), {}],
   ...DELEGATED.map((st) => [`${st} in flight`, "invoke", (s) => { F.markSteps(s.sc, s.sid, [[st, "in_progress"]]); assert.strictEqual(inFlight(s), st, "premise"); }, {}]),
   ["research and write_code both in flight", "invoke", (s) => { F.markSteps(s.sc, s.sid, [["research", "in_progress"], ["write_code", "in_progress"]]); assert.strictEqual(inFlight(s), "research", "premise"); }, {}],
@@ -196,15 +207,16 @@ const EXCLUDED = [
   ["human-web-merge-wait", "invoke", null, { passes: true, extra: F.fakeNextStepEnv("stdout:ACTION=invoke\\nNEXT_SKILL=merge-to-main\\nWAIT=human-web-merge\\n") }],
 ];
 for (const [name, seed, prep, opt] of EXCLUDED) {
-  test(`${name}: Jev is not asked`, () => {
+  test(`${name}: Jev is not asked continue-on-stop`, () => {
     const s = scene(`ex-${name.replace(/[^a-z]+/gi, "-")}`, seed, opt.entries || WORK);
     if (prep) prep(s);
     YES();
     const r = stop(s, opt.extra || {}, opt.input || {});
-    assert.strictEqual(r.q, 0, `no query (stdout ${r.o.stdout.slice(0, 200)})`);
+    if (opt.questionOnly) assert.deepStrictEqual(contAsked(), [], "no continue-on-stop key asked");
+    else assert.strictEqual(r.q, 0, `no query (stdout ${r.o.stdout.slice(0, 200)})`);
     assert.ok(!r.block || !/jev|continue-on-stop/i.test(r.block.reason), "no Jev block");
     if (opt.passes) assert.strictEqual(r.block, null, "the wait lets the stop pass (the fake output took effect)");
-    assert.deepStrictEqual(contRecords(s), []);
+    assert.deepStrictEqual(contRecords(s).filter((x) => x.final && /continue/.test(String(x.final.direction))), []);
   });
 }
 test("ACTION=invoke with no exemption: the existing C4 block, Jev not asked", () => {
@@ -214,16 +226,16 @@ test("ACTION=invoke with no exemption: the existing C4 block, Jev not asked", ()
   assert.strictEqual(r.q, 0);
   assert.ok(r.block && r.block.reason.includes("[C4 premature-stop]"));
 });
-test("jev-wait-on-invoke advised this turn: the stop passes and Jev is not asked again", () => {
+test("jev-wait-on-invoke advised this turn: the stop passes and continue-on-stop is not asked", () => {
   const s = scene("ex-wait", "invoke");
   mock.conv(0.02, { "asked-user": 0.97 });
   assert.strictEqual(F.nextStep(s.sc, mock, s.sid).kv("JEV_ADVICE"), "wait-on-invoke", "premise: advised this turn");
   YES();
   const r = stop(s);
-  assert.strictEqual(r.q, 0);
+  assert.deepStrictEqual(contAsked(), []);
   assert.strictEqual(r.block, null, `the stop passes (stdout ${r.o.stdout.slice(0, 200)})`);
 });
-test("jev-wait-on-invoke advised this turn, then write_code in flight: Jev is not asked", () => {
+test("jev-wait-on-invoke advised this turn, then write_code in flight: continue-on-stop is not asked", () => {
   const s = scene("ex-wait-wc", "invoke");
   mock.conv(0.02, { "asked-user": 0.97 });
   assert.strictEqual(F.nextStep(s.sc, mock, s.sid).kv("JEV_ADVICE"), "wait-on-invoke", "premise: advised this turn");
@@ -231,9 +243,9 @@ test("jev-wait-on-invoke advised this turn, then write_code in flight: Jev is no
   assert.strictEqual(inFlight(s), "write_code", "premise");
   YES();
   const r = stop(s);
-  assert.strictEqual(r.q, 0);
+  assert.deepStrictEqual(contAsked(), []);
   assert.strictEqual(r.block, null);
-  assert.deepStrictEqual(contRecords(s).filter((x) => x.judged_in && x.judged_in.kind === "hook"), []);
+  assert.deepStrictEqual(contRecords(s).filter((x) => x.judged_in && x.judged_in.kind === "hook" && /continue/.test(String(x.final && x.final.direction))), []);
 });
 caseEnd();
 

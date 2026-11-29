@@ -83,7 +83,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   `JEV=on`, record Jev's answer beside a shadow-mode point's subagent dispatch; the subagent's result is
   adopted and both always exit 0. Default OFF (`JEV=off`). Contract and module map: [jev.md](../../jev.md).
 - `pre-tool-use-askuser-jev.js` (PreToolUse, matcher: `AskUserQuestion`) — with `JEV` and `JEV_AUTO_CLARIFICATIONS` on, answers a dialog whose `metadata.source` dialog ID the classification table rates `low`, raised in a step the row names, through `updatedInput` when Jev is confident of every answer; otherwise prints nothing. Every identified dialog appends one route record; routes and levels: [jev.md](../../jev.md).
-  `stop-premature-stop-guard.js` likewise asks Jev (continue-on-stop) only where it would let the stop pass. Contract: [jev.md](../../jev.md).
+  `stop-premature-stop-guard.js` likewise asks Jev (continue-on-stop, question-on-stop) only where it would let the stop pass; a background task not yet reported back is never judged as a question. Contract: [jev.md](../../jev.md).
 - `subagent-dispatch-prompt.js` (PreToolUse, matcher: `Agent|Task`, own group) — backstop for the
   `rules/shell-commands.md` Subagent Dispatch Prompts canonical line: appends it (absolute rule path)
   unless one trimmed prompt line fully matches it; a JSON-object prompt gets it under `dispatch_directive`.
@@ -207,6 +207,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   markers created before the judged turn's opener (`consumeTurnMarkersBefore`), so the plan-link
   check does not block the already-recovered turn again at the next Stop.
 - `hooks/lib/transcript-reader.js` — the one transcript reader of the Stop and PreToolUse hooks (#2610); `readTurnTail` (#2936, window logic in `transcript-reader/tail-window.js`) reads from the end in a growing window until the caller's turn boundary and keeps the old full-read contract only for callers that need it. At Stop it waits until the transcript's last text block agrees with `last_assistant_message`, which only confirms the flush and is never judged as the body; a flush that never agrees reads as `undecidable` and the caller fails open. `splitTurns` and `isRealUserPrompt` give the turn boundaries that `lib/user-dialog-turn.js` and `lib/plan-link-turn-check.js` read.
+- `hooks/lib/background-wait.js` — `backgroundWaitOf(entries)` (#3172): `waiting` when a background task the turn launched has no `<task-notification>` with its tool-use id yet, `none`, or `undecidable`; never reads assistant text.
 - `workflow-run-tests.js` (PostToolUse, matcher: `Bash`) — marks `run_tests` from the machine-readable
   `RUN_CONTRACT` line emitted by `tests/run-all.sh`, never from a raw exit code (#1242, contract-trust).
   Detects test runner commands over the shared command IR (`hooks/lib/command-ir.js` `parse()` +

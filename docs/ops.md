@@ -353,7 +353,7 @@ node bin/jev-report --point detail-skip --json
 node bin/jev-report --log <path> --no-sweep
 ```
 
-Flags: `--log <path>` (default decision log), `--point <name>` (one judgment point), `--json`, `--no-sweep` (skip the orphan sweep and 7-day state retention that run by default). It reads local files only and never contacts Jev.
+Flags: `--log <path>` (default decision log), `--point <name>` (one judgment point), `--json`, `--no-sweep` (skip the orphan sweep and 7-day state retention that run by default), and with `--point` also `--direction <d>`, `--key <k>`, `--days <n>` (default 14). It reads local files only and never contacts Jev.
 
 | Section | What to look at |
 |---|---|
@@ -363,6 +363,7 @@ Flags: `--log <path>` (default decision log), `--point <name>` (one judgment poi
 | Adoption | `input_insufficient`: tickets where Jev was not asked because a required section was not whole. At `write-tests` / `write-code` the required section is the issue body, plus at least one plan section (detail, outline or intent) that is whole or truncated with its copy intact. Read its breakdown (issue body, detail, `copy-failed`, `over-cap`). It happens when the required sections do not fit the Jev input budget (`MAX_JEV_INPUT_CHARS`), or when every plan section is absent or its copy failed. |
 | Adoption | `superseded_count`: non-zero means two callers advanced the same step in parallel. The newer judgment is the valid one; the older caller stopped without writing. |
 | Retune | Per-key agreement and, per candidate threshold, whether lowering is supported (below). |
+| Step x key (with `--point`) | Per step and key, `judged` and `intervened` over the last `--days`, unjudged records per direction, and each intervened record (ts, session, step). Every two weeks run `--point continuation --direction question-on-stop`, open each intervened record's transcript (kept about 14 days), and file one issue per causing prompt or hook; after those fixes, rerun it and let the user decide whether the guard stays. |
 | Legacy | Version 1 records from the shadow period, with their original metrics. Never mixed into the sections above. |
 
 `duplicate_ticket_records`, `unknown_version` and unreadable log generations are data-quality counters; each should be zero.

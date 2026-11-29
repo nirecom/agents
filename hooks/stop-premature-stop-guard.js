@@ -3,7 +3,7 @@
 // Stop hook: C4 premature-stop guard — detects ACTION=invoke being ignored and auto-resumes Claude.
 // Fires when Claude stops despite next-step returning ACTION=invoke (workflow step pending).
 // Records a warning/workflow finding and outputs decision:block to trigger auto-resume.
-// Where the stop would pass, jev-continue-on-stop.js may ask Jev whether work remains (#2461).
+// Where the stop would pass, jev-stop-consult.js may ask Jev whether work remains or the turn ended on a plain-text question (#2461, #3172).
 
 // Taken before anything loads load-env, as every Jev entrypoint does (test-overrides.js).
 const JEV_OVERRIDES = require("./lib/jev/test-overrides").captureTestOverrides(process.env);
@@ -205,7 +205,7 @@ function main() {
     const degraded = [];
     const sessionExemption = firstExemption("session", { sid: sessionId }, deps, degraded);
     const jevCtx = { sid: sessionId, transcriptPath: input.transcript_path, overrides: JEV_OVERRIDES };
-    const passStop = (route) => require("./lib/jev-continue-on-stop").exitAfterConsult(route, jevCtx);
+    const passStop = (route) => require("./lib/jev-stop-consult").exitAfterConsult(route, jevCtx);
     // Every session exemption except pre-workflow-init still silences both lanes.
     if (sessionExemption !== null && sessionExemption !== "pre-workflow-init") {
       const inFlightStep = sessionExemption === "step-in-flight" ? deps.anyStepInFlight(sessionId) : null;
@@ -247,8 +247,7 @@ function main() {
     // #2527 4-4: WAIT names a wait on a human outside Claude (the web merge); unquoted value.
     const outputExemption = firstExemption("next-step-output",
       { sid: sessionId, reason: reasonValue, wait: valueOf("WAIT"), jevAdvice: valueOf("JEV_ADVICE"), input }, deps, degraded);
-    if (action !== "invoke") return passStop({ sessionExemption: null, action, outputExemption });
-    if (outputExemption) process.exit(0);
+    if (action !== "invoke" || outputExemption) return passStop({ sessionExemption: null, action, outputExemption });
 
     // Extract NEXT_SKILL for the continuation message.
     const skillLine = lines.find((l) => l.startsWith("NEXT_SKILL="));
