@@ -380,3 +380,7 @@ Changes: run-tests-baseline now classifies failing tests with a single decision 
 ### FEATURE: PR #3199 (2026-11-30)
 Background: fix(#3166): keep the in-repo worktree base ignored in every repo and ...
 Changes: `git add -A` no longer stages a worktree under `<repo>/.claude/worktrees/` once the repo has been through a session start, a Bash command run by Claude Code, or `/worktree-start`; the limits are listed in `docs/parallel-sessions.md`.;A stale agents-managed global ignore block is re-applied at session start and by `/worktree-start`, and each changed file is announced in one line.;Session start unstages a leftover worktree gitlink under `<repo>/.claude/worktrees/` that was never committed; worktree files and committed gitlinks are left untouched.;The Linux global-gitignore installer now needs `node` and skips with a warning when it is missing. Restart Claude Code and re-run the installer after updating.
+
+### FEATURE: PR #3200 (2026-11-30)
+Background: docs(#3178): drop wording that hard-codes PROJECT_NFR values for the ...
+Changes: Plan and code reviews now report text that assumes one `PROJECT_NFR` value in a repository whose code or prompts serve other projects (#3178).
