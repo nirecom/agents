@@ -384,3 +384,7 @@ Changes: `git add -A` no longer stages a worktree under `<repo>/.claude/worktree
 ### FEATURE: PR #3200 (2026-11-30)
 Background: docs(#3178): drop wording that hard-codes PROJECT_NFR values for the ...
 Changes: Plan and code reviews now report text that assumes one `PROJECT_NFR` value in a repository whose code or prompts serve other projects (#3178).
+
+### FEATURE: PR #3206 (2026-12-01)
+Background: feat(#3170, #2859, #3074): stop re-asking the same decision across th...
+Changes: The supervisor audit no longer re-runs after you accept a WARN or make a formatting-only plan edit, and past the audit run cap you can accept a plan stage by name (`WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED: <stage> <reason>`) whatever the CONFIRM_* setting.;After you answer B (fix upstream) in the upstream-inconsistency pause, the reset to the earliest return step no longer asks you to confirm the same decision again.
