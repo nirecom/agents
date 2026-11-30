@@ -127,8 +127,8 @@ function noPrevFingerprint(F) {
 function texts(F) {
   const C = F.mod(CARRY);
   if (!C) return;
-  F.check("CARRY_ROLES: check carries over artifact and rules, provenance over ops and rules",
-    JSON.stringify(C.CARRY_ROLES) === JSON.stringify({ check: ["artifact", "rules"], provenance: ["ops", "rules"] }), JSON.stringify(C.CARRY_ROLES));
+  F.check("CARRY_ROLES: check carries over artifact and rules, provenance over ops, rules and definition_match",
+    JSON.stringify(C.CARRY_ROLES) === JSON.stringify({ check: ["artifact", "rules"], provenance: ["ops", "rules", "definition_match"] }), JSON.stringify(C.CARRY_ROLES));
   F.check("termsText drops single quotes and duplicates", C.termsText(["user's guide", "a", "a"]) === "users guide, a", C.termsText(["user's guide", "a", "a"]));
   F.check("causeText of an inputs expiry names the changed inputs",
     C.causeText({ cause: "inputs", changed: ["glossary", "rules"] }) === "glossary, rules changed", C.causeText({ cause: "inputs", changed: ["glossary", "rules"] }));

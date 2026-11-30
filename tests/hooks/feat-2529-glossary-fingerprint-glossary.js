@@ -83,3 +83,33 @@ test("outline and detail leave ## Issues out of the drift scan (#3169)", () => n
   }
 }));
 caseEnd();
+
+// #2969: provenanceFingerprint takes definitionMatch; only "skip" adds inputs.definition_match, so a
+// compared Definition keeps the pre-#2969 inputs JSON and sha (pinned below over a fixed rule file).
+const assert = require("node:assert");
+const scopeMod = () => require(path.resolve(__dirname, "..", "..", "hooks/workflow-state/glossary-check/scope.js"));
+const RULE_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "f2969-rules-")), "rule.js");
+fs.writeFileSync(RULE_FILE, "rule-fixture\n");
+const provFp = (extra) => scopeMod().provenanceFingerprint(Object.assign({ ops: "a".repeat(64), approvalSha: "b".repeat(64), ruleModules: [RULE_FILE] }, extra));
+const PINNED_FP = "f1939e39bb3c7c088f2968981c40e164d50e0448c6b2684316dfca412863fa11";
+const PINNED_RULES = "1272d1619c830b64545ccba4dee4ccc434ad2f067e93d9ca700fef19b23f6027";
+
+caseBegin("#2969 provenanceFingerprint without skip keeps the pre-2969 inputs and sha","hooks/workflow-state/glossary-check/scope.js");
+test("#2969 provenanceFingerprint without skip keeps the pre-2969 inputs and sha", () => {
+  for (const extra of [{}, { definitionMatch: "compare" }, { definitionMatch: undefined }, { definitionMatch: "SKIP" },
+    { definitionMatch: "skip\n" }, { definitionMatch: true }]) {
+    const r = provFp(extra);
+    assert.deepStrictEqual(r.inputs, { ops: "a".repeat(64), intent_rows: "b".repeat(64), rules: PINNED_RULES }, `inputs for ${JSON.stringify(extra)}`);
+    assert.strictEqual(r.fingerprint, PINNED_FP, `fingerprint for ${JSON.stringify(extra)}`);
+  }
+});
+caseEnd();
+
+caseBegin("#2969 provenanceFingerprint with skip adds inputs.definition_match and moves the sha","hooks/workflow-state/glossary-check/scope.js");
+test("#2969 provenanceFingerprint with skip adds inputs.definition_match and moves the sha", () => {
+  const r = provFp({ definitionMatch: "skip" });
+  assert.deepStrictEqual(r.inputs, { ops: "a".repeat(64), intent_rows: "b".repeat(64), rules: PINNED_RULES, definition_match: "skip" });
+  assert.notStrictEqual(r.fingerprint, PINNED_FP, "skip shares the compared fingerprint");
+  assert.match(r.fingerprint, /^[0-9a-f]{64}$/);
+});
+caseEnd();

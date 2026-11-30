@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+"use strict";
+// bin/glossary-definition-lang --repo <root> (#2969): print one line telling update-docs whether a
+// promoted glossary Definition is translated, from definitionTranslation in hooks/lib/lang-config.js:
+// `TRANSLATE_TO=<lang>` or `TRANSLATE_TO=none REASON=<reason>`.
+// Exit: 0 answered, 2 usage.
+
+const path = require("path");
+const { definitionTranslation } = require(path.join(__dirname, "..", "hooks", "lib", "lang-config"));
+const { toWindowsPath } = require(path.join(__dirname, "..", "hooks", "lib", "branch-diff"));
+
+const USAGE = "usage: glossary-definition-lang --repo <root>";
+
+function main(argv) {
+  if (argv.length !== 2 || argv[0] !== "--repo" || typeof argv[1] !== "string" || argv[1] === "") {
+    process.stderr.write(USAGE + "\n");
+    return 2;
+  }
+  const d = definitionTranslation({ repoDir: toWindowsPath(argv[1]) });
+  process.stdout.write(d.translate ? "TRANSLATE_TO=" + d.target + "\n" : "TRANSLATE_TO=none REASON=" + d.reason + "\n");
+  return 0;
+}
+
+process.exit(main(process.argv.slice(2)));

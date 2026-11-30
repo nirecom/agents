@@ -109,6 +109,30 @@ function getPlanLangInjection() {
   return lang ? require("./lang-directive").renderDirective("PLAN_LANG", lang) : null;
 }
 
+// definitionTranslation({ repoDir, visibilityOf }) -> { translate: true, target, plan, visibility } |
+// { translate: false, reason } (#2969): whether a promoted glossary Definition is translated from
+// PLAN_LANG into DOCS_LANG_<visibility>. The visibility is asked only when the DOCS values differ and
+// the answer matters; visibilityOf defaults to a lazy require of is-private-repo (many hooks load this).
+// #3103 replaces only this function's body (the language-key resolution).
+// #3092 plugs its non-target-language check in where `target` is returned.
+function definitionTranslation(opts) {
+  const o = opts || {};
+  const plan = loadLangConfig("plan");
+  if (classifyPolicy(plan) !== "strict") return { translate: false, reason: "plan-not-strict" };
+  const docs = loadDocsLangConfig();
+  const reasonOf = (v) => (classifyPolicy(v) !== "strict" ? "docs-not-strict" : v === plan ? "same" : null);
+  const decide = (target, visibility) => {
+    const reason = reasonOf(target);
+    return reason ? { translate: false, reason } : { translate: true, target, plan, visibility };
+  };
+  if (docs.public === docs.private) return decide(docs.public, null);
+  if (reasonOf(docs.public) && reasonOf(docs.private)) return { translate: false, reason: "docs-not-strict" };
+  const visibilityOf = typeof o.visibilityOf === "function" ? o.visibilityOf : require("./is-private-repo").repoVisibilityOf;
+  const visibility = visibilityOf(o.repoDir);
+  if (visibility !== "public" && visibility !== "private") return { translate: false, reason: "visibility-unknown" };
+  return decide(docs[visibility], visibility);
+}
+
 // Raw CODE_LANG_EXCLUDE string (semicolon-separated absolute paths / globs).
 // Deliberately NOT passed through normalizeValue(): lowercasing/trimming would
 // corrupt path comparisons (POSIX paths are case-sensitive; Windows-side
@@ -120,4 +144,4 @@ function loadCodeLangExclude() {
   return typeof v === "string" ? v : "";
 }
 
-module.exports = { loadDocsLangConfig, loadLangConfig, classifyPolicy, STRICT_POLICIES, isPlausibleLanguageName, resolvePlanLang, getPlanLangInjection, loadCodeLangExclude };
+module.exports = { loadDocsLangConfig, loadLangConfig, classifyPolicy, STRICT_POLICIES, isPlausibleLanguageName, resolvePlanLang, getPlanLangInjection, loadCodeLangExclude, definitionTranslation };

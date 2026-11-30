@@ -122,3 +122,35 @@ test("copyable-accept-command-does-not-execute-the-term", () => noNewFailures(fa
   }
 }));
 caseEnd();
+
+// #2969 part: matchOperations({ compareDefinition }) and the commit check across languages
+// (feat-2529-glossary-provenance/translation.js).
+const tr = require("./feat-2529-glossary-provenance/translation");
+
+caseBegin("#2969 matchOperations compareDefinition false drops only definition-mismatch", "bin/lib/glossary-provenance.js");
+test("#2969 matchOperations compareDefinition false drops only definition-mismatch", () => noNewFailures(fails, tr.compareDefinitionOff));
+caseEnd();
+
+caseBegin("#2969 matchOperations without compareDefinition false keeps comparing", "bin/lib/glossary-provenance.js");
+test("#2969 matchOperations without compareDefinition false keeps comparing", () => noNewFailures(fails, tr.compareDefinitionDefault));
+caseEnd();
+
+caseBegin("#2969 commit check passes a translated Definition when the comparison is skipped", "bin/check-glossary-provenance");
+test("#2969 commit check passes a translated Definition when the comparison is skipped", () => noNewFailures(fails, tr.commitSkip));
+caseEnd();
+
+caseBegin("#2969 commit check still blocks a definition-mismatch in the same language or an unknown visibility", "bin/check-glossary-provenance");
+test("#2969 commit check still blocks a definition-mismatch in the same language or an unknown visibility", () => noNewFailures(fails, tr.commitCompare));
+caseEnd();
+
+caseBegin("#2969 the early cases (no approval) never skip the comparison", "bin/check-glossary-provenance");
+test("#2969 the early cases (no approval) never skip the comparison", () => noNewFailures(fails, tr.earlyCaseCompares));
+caseEnd();
+
+caseBegin("#2969 a HINT line offers the batch grant only for definition-only redefines", "bin/check-glossary-provenance");
+test("#2969 a HINT line offers the batch grant only for definition-only redefines", () => noNewFailures(fails, tr.hintLine));
+caseEnd();
+
+caseBegin("#2969 no HINT line without a pending definition-only redefine", "bin/check-glossary-provenance");
+test("#2969 no HINT line without a pending definition-only redefine", () => noNewFailures(fails, tr.noHintLine));
+caseEnd();

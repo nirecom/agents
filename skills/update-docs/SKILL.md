@@ -31,11 +31,13 @@ UD-3. **Identify gaps**: Compare git log against each document's content. Look f
    - Progress updates
    - `README.md`: Update when a user-visible feature is added or changed, install/usage steps shift, or an existing bullet no longer accurately reflects real behavior.
    - Glossary promotion: list the user / internal rows of `<INTENT_MD>` `## Glossary` (`<INTENT_MD>` = the output of `node "$AGENTS_MAIN_ROOT/bin/plan-artifact-path" --step clarify_intent`) as promotion candidates in the UD-4 proposal; do not write yet.
+   - Glossary definition language: run `node "$AGENTS_MAIN_ROOT/bin/glossary-definition-lang" --repo "<project-root>"` once and keep its `TRANSLATE_TO` value.
    - Glossary entries: never add one outside glossary promotion.
 UD-4. **Propose updates**: For each file that needs updating, present:
    - Before drafting History/Changelog bullets: apply the language configured by `DOCS_LANG_PUBLIC` / `DOCS_LANG_PRIVATE`, routed by repo visibility — one policy covers both history and changelog
    - Which sections need changes and why
    - Specific additions or modifications
+   - When `TRANSLATE_TO` names a language: translate the Definition of every user / internal add and redefine row into it, and show each intent wording paired with its translation.
 UD-4a. **Glossary self-review**: apply the reviewer directives of `skills/_shared/combined-glossary.md` to the UD-4 proposal text, and raise each drift as a tagged concern per `skills/_shared/glossary-drift-check.md`.
 UD-5. **CONFIRM_DOCS gate**:
    Gate check: apply skills/_shared/confirm-plan.md CPA-3 — run next-step --gate and follow GATE_ACTION.
@@ -43,6 +45,8 @@ UD-5. **CONFIRM_DOCS gate**:
    - `GATE_ACTION=ask`: present the UD-4 proposal via `AskUserQuestion` (`metadata.source=update-docs.proposal-approve`) and wait for approval before applying edits.
    - `GATE_ACTION=proceed`: apply the edits and continue to UD-6 without waiting.
    - When applying, run `node "$AGENTS_MAIN_ROOT/bin/glossary-promote" "<INTENT_MD>" "<project-root>" --related "<term>=<link>"` first, one `--related` per add row, `<link>` a Markdown link to the doc that owns the term.
+   - When `TRANSLATE_TO` names a language: Write the approved translations to a JSON file in the session scratchpad (term as key, translation as value) and add `--translated-definitions "<file>"` to that call.
+   - When `TRANSLATE_TO=none`: write no such file and pass no `--translated-definitions`.
 UD-6. **Propagate to parent docs**: If the project has a parent-level summary doc (e.g. an engineering hub), update it too. Skip for repo-local `docs/`.
    - Skip `infrastructure.md` — delegate to `/update-infrastructure` instead.
 UD-7. **Commit separately**: If docs are in a separate repo, commit each repo independently

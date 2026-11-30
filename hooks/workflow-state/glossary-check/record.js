@@ -79,11 +79,14 @@ function expiredField(prev, carry, open) {
 
 const variantsOf = (findings, norm) => asArray(findings).filter((f) => f && f.norm === norm).map((f) => f.variant);
 const DEFINITION_ONLY = "definition-only";
-// A basis grant (#2962) is keyed without the Definition text, so a later Definition edit keeps it.
+// A basis grant (#2962) is keyed without the Definition text, so a later Definition edit keeps it;
+// so is a fields-* entry (#2969), whose reason never rests on the Definition text.
+const FIELDS_REASONS = new Set(["fields-mismatch", "fields-unrecorded"]);
 const entriesOf = (blocked, norm, g) => asArray(blocked).filter((b) => b && b.norm === norm)
   .map((b) => JSON.stringify(g && g.basis
     ? [b.term, b.operation, b.category, b.fields_changed === undefined ? null : b.fields_changed]
-    : [b.term, b.operation, b.category, b.definition === undefined ? null : b.definition]));
+    : [b.term, b.operation, b.category, b.reason === undefined ? null : b.reason,
+      FIELDS_REASONS.has(b.reason) || b.definition === undefined ? null : b.definition]));
 const coversEntry = (g, b) => !!g && g.norm === b.norm && g.operation === b.operation && g.category === b.category &&
   (g.basis !== DEFINITION_ONLY || (b.operation === "redefine" && b.fields_changed === false));
 
@@ -128,9 +131,9 @@ function checkRecordEvents(current, step, fpResult, findings, origin, events) {
 // provenanceRecordEvents(current, fpResult, sessionSource, unmatched, origin) -> [event].
 // unmatched: every operation the intent does not cover, before grants ({ term, norm, operation,
 // category, reason, definition, fields_changed }). blocked is what no grant covers. A grant moves to the new
-// fingerprint when only ops or rules changed and its norm's unmatched entries (definition included)
-// did not grow or change, else it goes to expired_grants; a record written before #2770 has no
-// unmatched, so its blocked stands in.
+// fingerprint when only CARRY_ROLES.provenance inputs changed and its norm's entriesOf keys did not
+// grow or change, else it goes to expired_grants; a record written before #2770 has no unmatched, so
+// its blocked stands in.
 function provenanceRecordEvents(current, fpResult, sessionSource, unmatched, origin) {
   const prev = current || {};
   const all = asArray(unmatched);

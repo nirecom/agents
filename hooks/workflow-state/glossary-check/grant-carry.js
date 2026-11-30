@@ -8,7 +8,7 @@
 
 const { unsafeTermChars, describeTermChars } = require("../../lib/glossary-term");
 
-const CARRY_ROLES = Object.freeze({ check: ["artifact", "rules"], provenance: ["ops", "rules"] });
+const CARRY_ROLES = Object.freeze({ check: ["artifact", "rules"], provenance: ["ops", "rules", "definition_match"] });
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const noQuote = (s) => String(s).replace(/'/g, "");

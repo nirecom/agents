@@ -54,6 +54,7 @@ Put no section headings in a glossary file other than the H1.
 The glossary gate (`bin/review-doc-glossary`) enforces the entry form, the order, and the file ranges.
 The review_docs step checks that each added or moved term carries the right category.
 The glossary provenance check (`bin/check-glossary-provenance`) runs before the glossary promotion write and at commit, pinned to the CONFIRM_INTENT-approved intent glossary.
+When `PLAN_LANG` and the visibility-routed docs language differ, glossary promotion writes translated Definitions and the provenance check skips the definition comparison; `glossary-check.md` owns the condition.
 Each stage completes only with a deterministic drift-check record (`bin/check-glossary-drift --record`) bound to its input fingerprint; the commit gate re-verifies it against that commit's staged files.
 Under WORKFLOW_OFF the git pre-commit hook calls no glossary gate, so neither provenance nor entry form is checked.
 Contracts, records, and the `WORKFLOW_GLOSSARY_ACCEPTED` grant: `docs/architecture/claude-code/glossary-check.md`.
