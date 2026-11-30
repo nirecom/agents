@@ -14,6 +14,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { consumeExactFile } = require("./consume-exact-file");
 const { promptInvokesSkill } = require("./prompt-invokes-skill");
+const { pendingStore, readRaw } = require("./askuser-pending");
 
 const FINDING_APPROVAL_MARKER_KIND = "finding-filing-approval";
 const APPROVAL_DIALOG_IDS = Object.freeze([
@@ -26,7 +27,6 @@ const APPROVAL_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const APPROVAL_FUTURE_TOLERANCE_MS = 60 * 1000;
 const KEY_RE = /^[0-9a-f]{8}$/;
 const LABEL_KEY_RE = /\[k:([0-9a-f]{8})\]/g;
-const MUTATE_ATTEMPTS = 5;
 
 const sha8 = (text) => crypto.createHash("sha256").update(String(text), "utf8").digest("hex").slice(0, 8);
 
@@ -44,36 +44,13 @@ function isApprovalDialog(dialogId) {
   return APPROVAL_DIALOG_IDS.includes(dialogId);
 }
 
-function approvalPathFor(sid) {
-  const { getSessionStateDir } = require("../workflow-state/state-io/state-root");
-  return path.join(getSessionStateDir(sid), `${sid}.${FINDING_APPROVAL_MARKER_KIND}`);
-}
+const store = pendingStore(FINDING_APPROVAL_MARKER_KIND);
+const approvalPathFor = store.pathFor;
+const emptyFile = store.emptyFile;
+const parseApproval = store.parse;
 
 function promptInvokesFilingSkill(prompt) {
   return promptInvokesSkill(prompt, FINDING_APPROVAL_SKILL);
-}
-
-function emptyFile(sid) {
-  return { version: 1, session_id: sid, pending: [], records: [] };
-}
-
-function parseApproval(raw, sid) {
-  let j;
-  try { j = JSON.parse(raw); } catch (_e) { return null; }
-  if (!j || typeof j !== "object" || Array.isArray(j) || j.version !== 1 || j.session_id !== sid) return null;
-  return {
-    version: 1,
-    session_id: sid,
-    pending: Array.isArray(j.pending) ? j.pending : [],
-    records: Array.isArray(j.records) ? j.records : [],
-  };
-}
-
-function readRaw(file) {
-  try { return fs.readFileSync(file, "utf8"); } catch (e) {
-    if (e && e.code === "ENOENT") return null;
-    throw e;
-  }
 }
 
 // writer 1: replace the file with one typed-command record (tmp + rename).
@@ -91,52 +68,9 @@ function removeApprovalFile(sid) {
   try { fs.unlinkSync(approvalPathFor(sid)); } catch (_e) { /* absent is the goal */ }
 }
 
-// mutateApproval(sid, fn, { create }): claim → fn(state) → recreate with wx. fn returns the new
-// state, or null to leave the file as it is. Returns fn's last result, or null when nothing was written.
-function mutateApproval(sid, fn, opts) {
-  const file = approvalPathFor(sid);
-  for (let i = 0; i < MUTATE_ATTEMPTS; i++) {
-    const raw = readRaw(file);
-    if (raw === null && !(opts && opts.create)) return null;
-    const state = raw === null ? emptyFile(sid) : parseApproval(raw, sid);
-    if (!state) return null;
-    const next = fn(state);
-    if (!next) return null;
-    if (raw !== null && consumeExactFile(file, raw) !== "consumed") continue;
-    if (raw === null) fs.mkdirSync(path.dirname(file), { recursive: true });
-    try {
-      fs.writeFileSync(file, JSON.stringify(next), { flag: "wx", mode: 0o600 });
-      return next;
-    } catch (e) {
-      if (!e || e.code !== "EEXIST") throw e;
-    }
-  }
-  return null;
-}
-
-// writer 2, first half (PreToolUse): one pending entry per approval dialog call.
-function addPending(sid, entry) {
-  return mutateApproval(sid, (s) => {
-    s.pending = s.pending.filter((p) => p && p.tool_use_id !== entry.tool_use_id).concat([entry]);
-    return s;
-  }, { create: true });
-}
-
-// writer 2, second half (PostToolUse): take the pending entry out; append `record` when
-// decide(pending) returns one. Returns the taken pending entry, or null.
-function takePendingAndRecord(sid, toolUseId, decide) {
-  let taken = null;
-  mutateApproval(sid, (s) => {
-    const p = s.pending.find((x) => x && x.tool_use_id === toolUseId);
-    if (!p) return null;
-    taken = p;
-    s.pending = s.pending.filter((x) => x !== p);
-    const rec = decide(p);
-    if (rec) s.records.push(rec);
-    return s;
-  });
-  return taken;
-}
+// writer 2 (PreToolUse pending / PostToolUse answer): lib/askuser-pending.js.
+const addPending = store.addPending;
+const takePendingAndRecord = store.takePendingAndRecord;
 
 // labelKeys(value): the keys of the chosen labels — one key per label; a label holding 0 or 2+
 // keys contributes nothing. Values may be a string, an array, or a comma-joined string.

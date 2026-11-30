@@ -19,6 +19,7 @@ const {
 } = require("../workflow-state/completion-approval");
 const { recordRiskSignal } = require("../lib/risk-signal");
 const { NETWORK_EVIDENCE_STEPS } = require("../workflow-state/effective-state");
+const { upstreamBStamp } = require("./reset-handler/upstream-b");
 
 const ORIGIN = "reset-sentinel";
 
@@ -178,18 +179,26 @@ function handle(ctx) {
       // on the same file both land instead of one clobbering the other, and the
       // prior-gate verdict is taken on the very state the batch is appended to.
       let limitRefused = null;
+      let bRefused = false;
       try {
         appendEvents(sessionId, (_events, projection) => {
           // The evaluator resolves an ownerless inherited approval through upstream_session_id
           // and the event history, which the bare projection lacks.
           assertPriorGatesApproved(sessionId, fromStep,
             Object.assign({}, readState(sessionId), { events: _events }, projection));
+          const b = upstreamBStamp(sessionId, _events, fromStep, ctx.toolUseId);
+          if (b.refused) {
+            bRefused = true;
+            return [];
+          }
           const r = resetReentries(fromStep, projection, _events, ctx.toolUseId);
           if (r.limit) {
             limitRefused = r.limit;
             return [];
           }
-          return buildResetEvents(fromStep, rawReason).concat(r.reentries);
+          const batch = buildResetEvents(fromStep, rawReason);
+          if (b.seq !== undefined) batch[0].upstream_b_seq = b.seq;
+          return batch.concat(r.reentries);
         });
       } catch (e) {
         if (!(e instanceof UnapprovedCompletionError)) throw e;
@@ -197,6 +206,10 @@ function handle(ctx) {
           `workflow-mark: RESET_FROM_${fromStep} refused — ${e.step} has no verified approval ` +
             `(${e.code}). ${e.recovery}`
         );
+        return true;
+      }
+      if (bRefused) {
+        pushUnapplied(`workflow-mark: reset-from "${fromStep}" NOT applied — the B record the gate skipped the confirm ask on is no longer valid; re-run the reset to be asked.`);
         return true;
       }
       if (limitRefused) {

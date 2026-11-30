@@ -64,11 +64,11 @@ NOMB="$(mk_no_merge_base_repo)"
 assert_eq "6: a repo with no resolvable merge base returns null" \
     "$(fp computeInputVersion "$NOMB")" "null"
 
-# --- 7: anchor — a resolvable repo still yields a full 64-hex digest, so the null
-# assertions above are meaningful (the harness CAN produce a non-null result) ---
+# --- 7: anchor — a resolvable repo still yields a full 64-hex digest (with the #3170 S1-4
+# `n1:` prefix), so the null assertions above are meaningful (the harness CAN produce a non-null result) ---
 OKREPO="$(mk_repo okmb)"
-assert_match "7: a resolvable repo yields a full 64-hex digest (null is not vacuous)" \
-    "$(fp computeInputVersion "$OKREPO")" '^[0-9a-f]{64}$'
+assert_match "7: a resolvable repo yields n1: + a full 64-hex digest (null is not vacuous)" \
+    "$(fp computeInputVersion "$OKREPO")" '^n1:[0-9a-f]{64}$'
 
 # --- 8: every distinct null cause yields the SAME value (indistinguishable null) ---
 a="$(null_iv NULL)"; b="$(fp computeInputVersion "")"; c="$(fp computeInputVersion "$NOMB")"

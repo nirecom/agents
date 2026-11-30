@@ -284,7 +284,10 @@ file_has "P16g: user-verified-audit.js holds on unreadable artifacts" 'unreadabl
 # #2597: the acceptance-release rule moved into the shared lib; the gate keeps no copy of it.
 file_lacks "P16k: user-verified-audit.js has no private overrideReleases" '\boverrideReleases\b' "$UVA"
 file_lacks "P16l: user-verified-audit.js does not walk block_overrides itself" 'Array\.isArray\(audit\.block_overrides\)' "$UVA"
-file_has "P16m: user-verified-audit.js asks the lib whether an acceptance releases a non-null run" 'acceptanceReleasesNonNull\(' "$UVA"
+# #3170 S2-3: the gate reaches the acceptance release through the shared tr5Release.
+file_has "P16m: user-verified-audit.js asks the lib's tr5Release whether the TR5 run releases" '\btr5Release\(' "$UVA"
+TR5_RELEASE_BODY="$(awk '/^function tr5Release\(/{f=1} f{print} f&&/^}/{exit}' "$SCRIPT_CHECKOUT_ROOT/hooks/lib/null-freshness.js")"
+check_match "P16m2: the lib's tr5Release asks whether an acceptance releases a non-null run" 'acceptanceReleasesNonNull\(' "$TR5_RELEASE_BODY"
 case_end
 
 case_begin "ssot-audit-arm" "hooks/supervisor-guard/audit-arm.js"
@@ -299,6 +302,7 @@ file_has "P16e: supervisor-check.js requires the shared lib" "$REQ_LIB_RE" "$SUP
 file_has "P16j: supervisor-check.js passes the unsettled audit run to the predicate" 'unsettledAuditRun\(' "$SUPC"
 file_lacks "P16n: supervisor-check.js keeps no inline block_overrides judgment" 'Array\.isArray\(audit\.block_overrides\)' "$SUPC"
 file_lacks "P16o: supervisor-check.js has no private overrideReleases" '\boverrideReleases\b' "$SUPC"
+file_has "P16p: supervisor-check.js releases through the shared tr5Release" '\btr5Release\(' "$SUPC"
 case_end
 
 # #2594 4b: the arm reason asks for a session-progress.md update BEFORE the audit launch line.

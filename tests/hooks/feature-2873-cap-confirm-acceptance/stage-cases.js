@@ -85,16 +85,49 @@ function acceptanceReleasesStage() {
   }
 }
 
-function reviewedRefusalGuidesToConfirm() {
-  const sid = hidden(nextSid("guide"), "TR2");
-  const r = SBO.recordReviewedVerdictAcceptance(sid, { runId: "run-0001", reason: REASON, actor: "tester" });
-  assert.strictEqual(r.code, "not-last-terminal-run", show(r));
-  assert.ok(r.message.includes("CONFIRM") && /\bON\b/.test(r.message) && r.message.includes("next-step --gate"), `guidance: ${r.message}`);
-  assert.deepStrictEqual(overrides(sid), []);
-  const tr5 = hidden(nextSid("guide5"), "TR5");
-  const r5 = SBO.recordReviewedVerdictAcceptance(tr5, { runId: "run-0001", reason: REASON, actor: "tester" });
-  assert.strictEqual(r5.code, "not-last-terminal-run", show(r5));
-  assert.ok(!r5.message.includes("CONFIRM"), `a TR5 run gets no CONFIRM guidance: ${r5.message}`);
+// #3170 S3-1: the run-id form judges a stage run (TR1-3, no TR5) against its stage's last run.
+const reviewed = (sid, runId) => SBO.recordReviewedVerdictAcceptance(sid, { runId, reason: REASON, actor: "tester" });
+
+function reviewedAcceptsHiddenStageRun() {
+  for (const [tag, counts] of [["capped", { TR2: 3 }], ["below-cap", { TR2: 1 }]]) {
+    const sid = seed(nextSid(`rv-${tag}`), [run("run-0001", "TR2", "WARN"), run("run-0002", "TR4", "CONTINUE")], counts);
+    const r = reviewed(sid, "run-0001");
+    assert.ok(r && r.ok, `[${tag}] refused: ${show(r)}`);
+    const recs = overrides(sid);
+    assert.strictEqual(recs.length, 1, `[${tag}] ${show(recs)}`);
+    assert.strictEqual(recs[0].run_id, "run-0001", `[${tag}]`);
+    assert.strictEqual(recs[0].verdict, "WARN", `[${tag}]`);
+    assert.strictEqual(recs[0].trigger_key, "k-TR2", `[${tag}] ${show(recs[0])}`);
+  }
+}
+
+function reviewedRefusesSupersededStageRun() {
+  const sid = seed(nextSid("rv-sup"), [run("run-0001", ["TR2", "TR3"], "WARN"), run("run-0002", "TR2", "WARN"),
+    run("run-0003", "TR3", "WARN"), run("run-0004", "TR4", "CONTINUE")], { TR2: 2, TR3: 2 });
+  const r = reviewed(sid, "run-0001");
+  assert.strictEqual(r && r.code, "not-last-stage-run", show(r));
+  assert.ok(r.message.includes("TR2: run-0002") && r.message.includes("TR3: run-0003"), `names each stage's last run: ${r.message}`);
+  assert.deepStrictEqual(overrides(sid), [], "nothing written");
+}
+
+function reviewedRefusesNonTerminalStageRun() {
+  for (const outcome of ["discarded-stale", "armed"]) {
+    const sid = seed(nextSid(`rv-nt-${outcome}`), [run("run-0000", "TR4", "CONTINUE"), run("run-0001", "TR2", null, outcome)], { TR2: 1 });
+    const r = reviewed(sid, "run-0001");
+    assert.strictEqual(r && r.code, "run-not-terminal", `[${outcome}] ${show(r)}`);
+    assert.deepStrictEqual(overrides(sid), [], `[${outcome}] nothing written`);
+  }
+}
+
+// A TR5 run, a stage+TR5 run, and a run with no stage trigger keep the global last-terminal rule.
+function reviewedNonStageKeepsLastTerminalRule() {
+  for (const tr of ["TR5", ["TR2", "TR5"], "TR4"]) {
+    const sid = seed(nextSid("rv-ns"), [run("run-0001", tr, "WARN"), run("run-0002", "TR4", "WARN")], { TR2: 1 });
+    const r = reviewed(sid, "run-0001");
+    assert.strictEqual(r && r.code, "not-last-terminal-run", `[${show(tr)}] ${show(r)}`);
+    assert.ok(r.message.includes("run-0002"), `[${show(tr)}] names the last terminal run: ${r.message}`);
+    assert.deepStrictEqual(overrides(sid), [], `[${show(tr)}] nothing written`);
+  }
 }
 
 // Each refusal fixture breaks exactly one condition, so the code does not depend on check order.
@@ -136,6 +169,7 @@ function mixedTrRunKeepsTr5Set() {
 }
 
 module.exports = {
-  lastStageRunExported, recordsHiddenStageRun, acceptanceReleasesStage, reviewedRefusalGuidesToConfirm,
+  lastStageRunExported, recordsHiddenStageRun, acceptanceReleasesStage, reviewedAcceptsHiddenStageRun,
+  reviewedRefusesSupersededStageRun, reviewedRefusesNonTerminalStageRun, reviewedNonStageKeepsLastTerminalRule,
   refusalsWriteNothing, mixedTrRunKeepsTr5Set,
 };

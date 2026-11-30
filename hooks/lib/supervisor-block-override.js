@@ -2,7 +2,8 @@
 // #2256 S5-d / #2709 / #2597 / #2853 / #2873 — record a reviewed human acceptance of an audit verdict.
 // Callers: the ask-gated WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED sentinel handler and the CONFIRM_* Allow
 // handler, so every acceptance passes the user's permission dialog. Three shapes:
-//   - a BLOCK / WARN verdict of the last terminal run (TR5, or a TR1-3 run, which also takes CONTINUE);
+//   - a BLOCK / WARN verdict of a terminal run: the last terminal run for a TR5 / non-stage run, or the
+//     last run of its stage (lastStageRun) for a TR1-3 run without TR5, which also takes CONTINUE;
 //   - an unsettled TR1-3 run (UNSETTLED): the run never got a verdict, so it is retired and the
 //     audit phase settles to done (#2853). TR4 / TR5 runs are never accepted unsettled;
 //   - recordStageCapAcceptance: a WARN / CONTINUE last run of a TR1-3 stage past its audit run cap.
@@ -74,8 +75,13 @@ function unsettledStageRun(audit, runId) {
   return trs.length > 0 && trs.every((t) => STAGE_TRS.includes(t)) ? run : null;
 }
 
-function record(effectiveSid, run, verdict, reason, actor, reporter) {
+// A stage acceptance pins no content on a run that also carries TR5, so it never releases the TR5 gate.
+function stageScopedSnapshot(run) {
   const snap = snapshotOf(run);
+  return trIdsOf(run).includes("TR5") ? Object.assign(snap, { freshness_key: null, artifact_keys: null }) : snap;
+}
+
+function record(effectiveSid, run, verdict, reason, actor, reporter, snap = snapshotOf(run)) {
   const written = recordBlockOverride(effectiveSid, {
     audit_run_id: run.id,
     verdict,
@@ -94,6 +100,27 @@ const isStageRun = (run) => trIdsOf(run).length > 0 && trIdsOf(run).every((t) =>
 function ledgerRun(audit, runId) {
   const entries = (Array.isArray(audit.ledger) ? audit.ledger : []).filter((e) => e && e.id === runId);
   return entries.length > 0 ? entries[entries.length - 1] : null;
+}
+
+// #3170 S3-1: a stage run carries a TR1-3 trigger and no TR5; the run-id form judges it per stage.
+const hasStageTrigger = (run) => !trIdsOf(run).includes("TR5") && trIdsOf(run).some((t) => STAGE_TRS.includes(t));
+
+// The run's ledger entry when it is the last run of any stage it carries (lastStageRun); else null.
+function lastStageRunNamed(audit, run) {
+  const PCA = require("./pre-confirm-audit");
+  for (const tr of trIdsOf(run).filter((t) => STAGE_TRS.includes(t))) {
+    const last = PCA.lastStageRun(audit, tr);
+    if (last && last.id === run.id) return last;
+  }
+  return null;
+}
+
+function refuseSupersededStageRun(audit, run) {
+  const PCA = require("./pre-confirm-audit");
+  const latest = trIdsOf(run).filter((t) => STAGE_TRS.includes(t))
+    .map((tr) => { const l = PCA.lastStageRun(audit, tr); return `${tr}: ${l && l.id ? safeRunId(l.id) : "<none>"}`; });
+  return refuse("not-last-stage-run",
+    `run id ${safeRunId(run.id)} was superseded by a later run of its stage; accept the stage's last run instead (${latest.join(", ")}).`);
 }
 
 // prepare(sessionId, opts) -> { refusal } or { reason, audit, effectiveSid, actor }: the shared
@@ -118,12 +145,47 @@ function prepare(sessionId, opts) {
   return { reason, audit: state.audit || {}, effectiveSid, actor };
 }
 
-// recordReviewedVerdictAcceptance(sessionId, { runId, reason, actor, reporter })
-//   -> { ok, code, message, verdict?, tr_ids? }
+// #3170 S3 — the stage form (opts.stage, a plan artifact name) at the run cap accepts the outcome of
+// the stage's own last run (lastStageRun), never the global last terminal run; it arms nothing.
+function recordStageFormAcceptance(p, opts) {
+  const PCA = require("./pre-confirm-audit");
+  const { stepForSuffix } = require("../workflow-state/plan-step-table");
+  const { reason, audit, effectiveSid, actor } = p;
+  const stage = String(opts.stage);
+  const step = stepForSuffix(opts.stage);
+  const trigger = step ? PCA.triggerForPlanStep(step) : null;
+  if (!trigger) return refuse("not-a-plan-stage", `${stage} is not a plan stage with an audit trigger.`);
+  const tr = trigger.tr_id;
+  const count = audit.audit_run_counts && audit.audit_run_counts[tr];
+  if (!Number.isInteger(count) || count < PCA.AUDIT_RUN_CAP) {
+    return refuse("not-capped", `the ${stage} stage (${tr}) has not reached its audit run cap (${PCA.AUDIT_RUN_CAP}); ` +
+      `the stage form is for the cap only. Accept the run by its id: echo "<<WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED: run-NNNN <reason>>>".`);
+  }
+  const last = PCA.lastStageRun(audit, tr);
+  if (!last) return refuse("no-stage-run", `the ${stage} stage (${tr}) has no audit run to accept.`);
+  if (last.outcome === "armed") {
+    return refuse("run-in-flight", `the last ${stage} run is still running. Accept it in the same stage form after its ` +
+      "verdict, or after the cap procedure releases it.");
+  }
+  let verdict;
+  if (last.outcome === "terminal" && STAGE_ACCEPTABLE_VERDICTS.includes(last.verdict)) verdict = last.verdict;
+  else if (last.outcome === "discarded-stale") verdict = UNSETTLED_VERDICT;
+  else return refuse("verdict-not-acceptable", `the last ${stage} run has no outcome the stage form accepts.`);
+  const { written } = record(effectiveSid, last, verdict, reason, actor, opts.reporter, stageScopedSnapshot(last));
+  if (!written) return refuse("write-failed", "failed to write the acceptance record.");
+  return {
+    ok: true, code: "recorded", verdict, tr_ids: trIdsOf(last), run_id: last.id,
+    message: `${verdict} acceptance recorded for the ${stage} stage (${tr} past its audit run cap, actor ${actor}).`,
+  };
+}
+
+// recordReviewedVerdictAcceptance(sessionId, { runId | stage, reason, actor, reporter })
+//   -> { ok, code, message, verdict?, tr_ids?, run_id? }
 function recordReviewedVerdictAcceptance(sessionId, opts = {}) {
   const runId = opts.runId;
   const p = prepare(sessionId, opts);
   if (p.refusal) return p.refusal;
+  if (opts.stage !== undefined) return recordStageFormAcceptance(p, opts);
   const { reason, audit, effectiveSid, actor } = p;
 
   const unsettled = unsettledStageRun(audit, runId);
@@ -140,15 +202,17 @@ function recordReviewedVerdictAcceptance(sessionId, opts = {}) {
     };
   }
 
-  const terminal = lastTerminalRun(audit);
+  const named = ledgerRun(audit, runId);
+  const stageTarget = named && hasStageTrigger(named) ? lastStageRunNamed(audit, named) : undefined;
+  if (stageTarget === null) return refuseSupersededStageRun(audit, named);
+  const terminal = stageTarget || lastTerminalRun(audit);
   if (!terminal) return refuse("no-terminal-run", "no terminal audit run exists to accept.");
+  if (stageTarget && stageTarget.outcome !== "terminal") {
+    return refuse("run-not-terminal", `run ${safeRunId(runId)} has no verdict yet; accept it after its verdict.`);
+  }
   if (terminal.id !== runId) {
-    const confirmExit = isStageRun(ledgerRun(audit, runId))
-      ? " A plan stage's WARN / CONTINUE past its audit run cap is accepted by the stage's CONFIRM Allow " +
-        "when its CONFIRM gate is ON: rerun next-step --gate and follow its GATE_ACTION."
-      : "";
     return refuse("not-last-terminal-run",
-      `run id ${safeRunId(runId)} is not the last terminal run (${terminal.id ? safeRunId(terminal.id) : "<none>"}).${confirmExit}`);
+      `run id ${safeRunId(runId)} is not the last terminal run (${terminal.id ? safeRunId(terminal.id) : "<none>"}).`);
   }
   const acceptable = isStageRun(terminal) ? STAGE_ACCEPTABLE_VERDICTS : ACCEPTABLE_VERDICTS;
   if (!acceptable.includes(terminal.verdict)) {
@@ -197,7 +261,7 @@ function recordStageCapAcceptance(sessionId, opts = {}) {
     return refuse("verdict-not-acceptable",
       `run ${safeRunId(runId)}'s verdict is ${shown}, not ${PCA.CAP_CONFIRM_VERDICTS.join(" or ")}. ${describeAcceptanceCommand(runId)}`);
   }
-  const { written } = record(effectiveSid, last, last.verdict, reason, actor, opts.reporter);
+  const { written } = record(effectiveSid, last, last.verdict, reason, actor, opts.reporter, stageScopedSnapshot(last));
   if (!written) return refuse("write-failed", "failed to write the acceptance record.");
   return {
     ok: true, code: "recorded", verdict: last.verdict, tr_ids: trIdsOf(last),

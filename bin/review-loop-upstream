@@ -23,6 +23,8 @@ if ! . "$SELF_DIR/lib/review-loop-upstream/course-correction.sh"; then
     printf 'review-loop-upstream: failed to load the course-correction library\n' >&2
     exit 1
 fi
+# shellcheck source=bin/lib/review-loop-upstream/dialog-source.sh
+. "$SELF_DIR/lib/review-loop-upstream/dialog-source.sh" || { printf 'review-loop-upstream: failed to load dialog-source\n' >&2; exit 1; }
 FORMATS="outline-plan detail-plan security-plan test-review"
 
 usage() {
@@ -132,6 +134,7 @@ cmd_list() {
     [ -n "$rows" ] || rows="$cyc"$'\t'"$ROUND"$'\t-\t-\n'
     put_seen "$seen" "$cyc" "$ROUND" "$rows" || die 1 "upstream-seen.tsv could not be written"
     printf '%s' "$out"
+    ds_emit "$out"
 }
 
 # put_seen <seen> <cycle> <round> <rows> — this list's rows replace every row of the cycle at this
