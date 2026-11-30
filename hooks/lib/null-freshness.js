@@ -187,6 +187,26 @@ function describeNullFreshnessRefusal(result) {
   }
 }
 
+// #3170 S2 — the one TR5 release rule of a BLOCK (or later BLOCK) run and of a null key, shared by
+// the user_verification gate and the pre-merge backstop. Requires a TR5 run. Returns
+// { action: "approve" } | { action: "hold" } | { action: "arm", why: "null"|"unsettled"|"moved", recovery? }.
+function tr5Release({ freshness, tr5Run, overrides, unsettled, laterBlockExists } = {}) {
+  const currentFk = freshness && isNonEmptyString(freshness.freshness_key) ? freshness.freshness_key : null;
+  if (!currentFk) {
+    const recovery = evaluateNullFreshnessRecovery({
+      freshness, tr5Run, laterBlockExists: Boolean(laterBlockExists), unsettledRun: unsettled, overrides,
+    });
+    return recovery.approve ? { action: "approve" } : { action: "arm", why: "null", recovery };
+  }
+  // An acceptance releases only the BLOCK the TR5 run itself carries, never a later
+  // BLOCK it does not speak to (#2256 C13/C22), and never while a newer run is unsettled (#2534).
+  if (!laterBlockExists && A.acceptanceReleasesNonNull({ tr5Run, overrides, currentFk })) {
+    return unsettled ? { action: "arm", why: "unsettled" } : { action: "approve" };
+  }
+  if (tr5Run.freshness_key === currentFk) return { action: "hold" };
+  return { action: "arm", why: "moved" };
+}
+
 // recurrence-patterns keys on freshness_key, so with a null key it can never
 // settle; arming it would re-arm forever (#2360).
 function filterNullKeySubChecks(ids, freshness) {
@@ -208,6 +228,7 @@ module.exports = {
   describeNullFreshnessRefusal,
   describeUnreadableArtifacts,
   describeUnsettled,
+  tr5Release,
   filterNullKeySubChecks,
   safeRunId,
   safeVerdict,

@@ -25,7 +25,7 @@ fs.writeFileSync('$WORK_NODE/big/large.bin', Buffer.concat([head, Buffer.from('T
 " 2>&1
 b="$(fp computeInputVersion "$repo")"
 assert_ne "1: a tail-only difference past 5MB changes the input version" "$a" "$b"
-assert_match "2: the tail-different version is still a full digest" "$b" '^[0-9a-f]{64}$'
+assert_match "2: the tail-different version is still a full digest" "$b" '^n1:[0-9a-f]{64}$'
 
 # --- 3-5: binary content, in each of the three change states ---
 bin_probe() {
@@ -158,7 +158,7 @@ printf 'x\n' > "$WORK/unread/locked/secret.txt"
 chmod 000 "$WORK/unread/locked/secret.txt" 2>/dev/null || true
 v="$(fp computeInputVersion "$repo")"
 chmod 644 "$WORK/unread/locked/secret.txt" 2>/dev/null || true
-assert_match "19: an unreadable file yields a digest rather than an exception" "$v" '^[0-9a-f]{64}$'
+assert_match "19: an unreadable file yields a digest rather than an exception" "$v" '^n1:[0-9a-f]{64}$'
 
 # --- 20-24: parseRawZ decodes every `git diff --raw -z` record kind. A pathCount=2
 # regression on R/C would silently drop the rename/copy paths from changedFiles and

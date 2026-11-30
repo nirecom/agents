@@ -317,7 +317,7 @@ assert_eq "18: (iii) syncing alone still denies the merge — stored null != fre
 # (iv+v) record a fresh TR5 terminal run (audit re-run), then the merge PERMITs.
 FK3="$(fresh_key_at "$REPO3")"
 assert_match "19a: (iv) the synced repo yields a real fresh key to certify against" \
-    "$FK3" '^[0-9a-f]{64}$'
+    "$FK3" '^n1:[0-9a-f]{64}$'
 seed_state "$(terminal_run CONTINUE "$FK3")" >/dev/null
 assert_eq "19: (v) after a fresh TR5 terminal run is recorded, the merge is permitted" \
     "$(decision_of "$(gate_at "$MERGE_CMD" "$REPO3")")" "approve"

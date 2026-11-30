@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2961-plan-presentation-turn.js
 // Tests: hooks/lib/presentation-readiness.js, hooks/lib/pre-confirm-audit.js, bin/workflow/lib/next-step/gate-mode.js, hooks/lib/presentation-turn.js, hooks/show-plan-link.js, hooks/lib/plan-link.js
-// Tags: TL1, TL2, hooks, plan-presentation-turn, pre-confirm-audit, presentation-readiness, plan-link, show-plan-link, subagent, scope:issue-specific
+// Tags: TL1, TL2, hooks, plan-presentation-turn, pre-confirm-audit, presentation-readiness, plan-link, show-plan-link, subagent, scope:issue-specific, supervisor-audit, skip-marker, run-cap
 // TL3 gap: a real subagent (outline-planner) writing the plan inside a live Claude Code turn, and a
 // real plan-sync push; here the hook input carries agent_id by hand and the sync result is injected.
 // #2961: a plan presentation turn is a turn whose stage is ready to confirm. stageReadiness reads the
@@ -72,4 +72,20 @@ caseEnd();
 
 caseBegin("subagent-write-mid-turn", "hooks/show-plan-link.js");
 test("a subagent's plan write: marker under the main sid, INTERIM duty, no Stop duty until the audit settles", SA.subagentMidTurnThenPresentation);
+caseEnd();
+
+// #3074 / #3170 S1-3: an outline-skipped session's detail stage settles on its CONTINUE run.
+const SK = require("./feature-2961-plan-presentation-turn/skip-settle-cases");
+
+caseBegin("skip-settle-outline-skipped", "hooks/lib/pre-confirm-audit.js");
+test("fixture reproduces the 3178 ledger: run-0001 TR1 and run-0002 TR3 terminal", SK.fixtureLedger);
+test("outline skipped: the CONTINUE TR3 run settles the detail stage", SK.skippedSettles);
+test("outline skipped: the TR3 run records non-null input keys for every sub-check", SK.skippedKeysNonNull);
+test("regression: an outline that is absent but not skipped still keeps the stage unsettled", SK.absentNotSkippedUnsettled);
+test("regression: a changed detail plan after the skip-settle re-opens the stage", SK.changedDetailReopens);
+caseEnd();
+
+caseBegin("skip-settle-gate-arms-no-rerun", "bin/workflow/lib/next-step/gate-mode.js");
+test("outline skipped: the gate arms no run-0003 on the unchanged plan", SK.gateArmsNoRun);
+test("outline skipped: repeated gates never climb TR3 to the cap", SK.repeatedGatesNoClimb);
 caseEnd();

@@ -26,8 +26,12 @@ function armFallback(ctx, step, reason) {
     return;
   }
   if (r.reason === "cap-reached") {
+    // #3170 S3-4: the released run id cannot be accepted, so the guidance names the stage form only.
+    const row = require("../workflow-state/plan-step-table").rowFor(step);
+    const { describeStageAcceptanceCommand } = require("../lib/null-freshness/acceptance");
     pushMessage(`workflow-mark: ${LABEL} armed nothing — the ${step} stage is at its audit run cap` +
-      (r.released ? " and its in-flight run was released" : "") + ". Rerun next-step --gate for the cap procedure.");
+      (r.released ? " and its in-flight run was released" : "") + ". Rerun next-step --gate for the cap procedure. " +
+      describeStageAcceptanceCommand(row && row.suffix));
     return;
   }
   const runId = r.audit_run_id || r.run_id;

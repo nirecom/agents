@@ -827,6 +827,11 @@
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/record-finding-approval-answer.js\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/record-upstream-b-answer.js\"",
+            "timeout": 5
           }
         ]
       },

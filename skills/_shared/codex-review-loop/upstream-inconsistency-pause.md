@@ -36,7 +36,10 @@ CLI: `bin/review-loop-upstream` (`list` / `decide` / `pick-upstream` / `return` 
 
 - Show each concern's quote, defect and downgrade reason verbatim, as body text before the dialog.
 - For a `source=test-design` concern, state that B revises the shared `skills/_shared/test-design.md` in write_tests, as a change of this PR that goes through review.
-- Issue one AskUserQuestion (`metadata.source=codex-review-loop.upstream-inconsistency`): one question per concern, with the choices A / B / C / D for every format.
+- `list` ends with `DIALOG_SOURCE=<value>` lines (not rows), one per group of up to 4 asked concerns. Issue one AskUserQuestion per line, with `metadata.source` set to that value verbatim (its form is `metadata.source=codex-review-loop.upstream-inconsistency~<payload>`):
+  - one question per concern of the group, in the group's order, its text starting `C<N>: `;
+  - the option labels `A: …` / `B: …` / `C: …` / `D: …` for every format.
+- A B answer is recorded from the dialog itself; that record is what lets the later `RESET_FROM` skip the CONFIRM_* ask.
 - Mark the `effective_recommend` choice `(recommended)`.
 - Record every answer with `review-loop-upstream decide --session <sid> --format <fmt> --id <id> --text-hash <hash> --choice <A|B|C|D> --reason <reason>`.
 

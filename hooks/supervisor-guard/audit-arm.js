@@ -2,8 +2,8 @@
 
 // #2256 S6-b / S6-c — the Stop-hook audit-arm orchestrator (authority: detail.md
 // S6-b/S6-c). Folds the candidate array from collectAuditCandidates into at most
-// one armAuditRun (one identity/Stop). Edge triggers' own sub_checks are always
-// judged (fired transition = fresh input, S4-a); every other sub-check is kept
+// one armAuditRun (one identity/Stop). Edge triggers' own sub_checks are judged
+// unless covered at their key (#3170 S2, audit-cover); every other sub-check is kept
 // only when unsettled (isSubCheckSettled, <sub_check_id>@<input_key>) inside the
 // earliest_tr window. TR6 (level, no transition) is fully settle-filtered, which
 // keeps a standing cumSev=error from re-auditing on every Stop (S6-a).
@@ -17,6 +17,7 @@ const {
   inputKeyForSubCheck,
 } = require("../lib/supervisor-state-writer/audit-run");
 const { isSubCheckSettled, unshownRun } = require("../lib/audit-ledger");
+const { subCheckCovered } = require("../lib/audit-cover");
 const { inPostAlertSuppression } = require("./audit-bundle");
 const { withConvLang } = require("../lib/conv-lang");
 const { SUB_CHECKS, ALL_SUB_CHECK_IDS } = require("../lib/audit-triggers");
@@ -61,13 +62,16 @@ function coalesce(candidates) {
   return { trIds, transitions, causes, ownAlways, maxEdgeRank, levelPresent };
 }
 
-// The coalesced judgment set: every edge trigger's own sub_checks (always), plus
-// every other not-yet-settled sub-check inside the earliest_tr window.
+// The coalesced judgment set: every edge trigger's own sub_checks unless covered at
+// their key (#3170 S2), plus every other not-yet-settled sub-check inside the earliest_tr window.
 function buildJudgmentSet(audit, coalesced, freshness, planSessionId, plansDir) {
   const { ownAlways, maxEdgeRank, levelPresent } = coalesced;
   return filterNullKeySubChecks(ALL_SUB_CHECK_IDS, freshness).filter((id) => {
-    if (ownAlways.has(id)) return true;
     const spec = SUB_CHECKS[id];
+    if (ownAlways.has(id)) {
+      const ownKey = spec ? inputKeyForSubCheck(id, spec, freshness, planSessionId, plansDir) : null;
+      return !subCheckCovered(audit, id, ownKey);
+    }
     if (!spec) return false;
     const inScope = levelPresent || TR_RANK[spec.earliest_tr] <= maxEdgeRank;
     if (!inScope) return false;

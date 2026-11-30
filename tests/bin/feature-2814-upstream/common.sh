@@ -112,11 +112,11 @@ up_tag() {
 
 # TSV readers over `list` output (14 columns): cycle,id,text_hash,cause,reviewer_recommend,
 # effective_recommend,b_return_step,downgrade_reason,prior_choice,section,quote,downstream,
-# defect,reason.
-up_col() { printf '%s\n' "$2" | awk -F'\t' -v n="$1" 'NF{print $n; exit}'; }
+# defect,reason. The trailing `DIALOG_SOURCE=<value>` lines (#3170) are not rows; the readers skip them.
+up_col() { printf '%s\n' "$2" | awk -F'\t' -v n="$1" 'NF && !/^DIALOG_SOURCE=/{print $n; exit}'; }
 # up_ids <tsv> — the output ids, C prefix dropped, space-joined in output order.
-up_ids() { printf '%s\n' "$1" | awk -F'\t' 'NF{id=$2; sub(/^C/,"",id); printf "%s%s", s, id; s=" "}'; }
-up_rows() { printf '%s\n' "$1" | awk 'NF{n++} END{print n+0}'; }
+up_ids() { printf '%s\n' "$1" | awk -F'\t' 'NF && !/^DIALOG_SOURCE=/{id=$2; sub(/^C/,"",id); printf "%s%s", s, id; s=" "}'; }
+up_rows() { printf '%s\n' "$1" | awk 'NF && !/^DIALOG_SOURCE=/{n++} END{print n+0}'; }
 # up_hash_of <tsv> <id> — the text_hash column of the row for an id.
 up_hash_of() { printf '%s\n' "$1" | awk -F'\t' -v k="$2" '{id=$2; sub(/^C/,"",id)} id==k {print $3; exit}'; }
 up_is_hash() { if printf '%s' "$1" | grep -qxE '[0-9a-f]{64}'; then printf yes; else printf "no($1)"; fi; }

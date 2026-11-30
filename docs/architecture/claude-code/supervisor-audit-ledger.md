@@ -101,7 +101,8 @@ order; the approval hash is untouched. `hooks/lib/pre-confirm-audit.js` owns the
   key. After the cap, the acceptance of the stage's last run counts whatever the
   key, because past the cap the user takes over the judgment: a plan edited after
   that acceptance passes the gate with no further audit. TR4 / TR5 runs are never
-  accepted as `UNSETTLED`, and the TR5 release rules below are unchanged.
+  accepted as `UNSETTLED`, and the TR5 release rules below are unchanged. Past the cap the
+  sentinel also takes the stage name in place of a run id ([stage form](supervisor-audit-input-key.md#stage-form-acceptance)).
 - **CONFIRM Allow acceptance.** Past the cap, with the stage's CONFIRM gate ON, the
   CONFIRM Allow records the acceptance of the stage's last run when it is a terminal
   WARN / CONTINUE (`hooks/workflow-mark/confirm-cap-acceptance.js` →
@@ -235,19 +236,18 @@ with the **entire 64-hex digest** kept — never truncated, because a truncated
 identity key is a collision attack that reuses an audited verdict for different
 input:
 
-- `computeInputVersion(cwd)` — hashes the **changed file contents and git object
-  identity** (merge base, raw records, then each path's bytes / symlink target /
-  gitlink sha), not the rendered diff text. Diff text is rejected as input because
+- `computeInputVersion(cwd)` — hashes the **git object identity of the changed
+  paths** (merge base, raw records, then each path's blob id / symlink target /
+  gitlink head), not the rendered diff text. Diff text is rejected as input because
   `git` renders binaries (and `-diff` / textconv / external-diff text files) as a
   content-independent `Binary files … differ` line, which would let their contents
-  change without moving the version and pass a stale audit. No size truncation —
-  truncating reopens the same hole for "same first N bytes" binaries. Null when
-  git is unavailable, treated by callers as unknown = fail-closed.
+  change without moving the version and pass a stale audit. Null when git fails,
+  treated by callers as unknown = fail-closed.
 - `computeArtifactKey(plansDir, sessionId, names)` — hashes the named plan
-  artifacts' full bytes. Plan artifacts live under `PLANS_DIR`, outside the repo
-  working tree, so they never appear in the diff. Null when an artifact is absent
-  (nothing at the path) or unreadable (any other stat or read failure, not a
-  regular file, or a dangling symlink).
+  artifacts' normalized text; a skipped plan step contributes a fixed value. Plan
+  artifacts live under `PLANS_DIR`, outside the repo working tree, so they never
+  appear in the diff. Null when an artifact is absent without a skip, or unreadable
+  (any other stat or read failure, not a regular file, or a dangling symlink).
 - `computeFreshnessKey(cwd, plansDir, sessionId)` — combines `input_version` and
   the three `artifact_keys` into one composite key. Any null component makes the
   whole key null (fail-closed). It tells the two apart: an absent artifact is a
@@ -255,6 +255,9 @@ input:
   collapses `artifact_keys` itself to null and is listed in
   `unreadable_artifacts`. A run armed in that state records no breakdown, so it
   can never certify a null key later.
+
+The `n1:` key format, the normalization, the per-path blob id, the skip value, and the cover
+judgment the four comparing sites share (#3170): [supervisor-audit-input-key.md](supervisor-audit-input-key.md).
 
 The composite key is what makes plan-artifact edits visible. `input_version` alone
 never moves when detail.md is edited after TR3 — the artifact is outside the diff
@@ -313,6 +316,7 @@ its own (#2709). The workflow-mark handler
 (`hooks/workflow-mark/supervisor-block-override-handler.js`) delegates to
 `hooks/lib/supervisor-block-override.js`, which refuses a reason under 20
 characters before touching state, and a run id that is not the last terminal run
+(for a TR1–TR3 run without TR5, the stage's last run)
 or whose verdict is not WARN or BLOCK (except the TR1–TR3 `UNSETTLED` case of
 [Pre-confirm audit](#pre-confirm-audit-tr1tr3)). It writes to the same supervisor state the
 TR5 gate reads (`resolveSupervisorState().effectiveSid`), appends `{ run_id,

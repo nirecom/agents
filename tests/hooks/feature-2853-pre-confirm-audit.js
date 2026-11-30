@@ -315,3 +315,15 @@ caseEnd();
 caseBegin("#3143 (w5) cap-reached BLOCK writes audit:<runId>; a judgment error or a non-terminal cap writes none", "bin/workflow/lib/next-step/gate-mode.js");
 test("#3143 (w5) cap-reached BLOCK writes audit:<runId>; a judgment error or a non-terminal cap writes none", checked(() => RE.w5(check)));
 caseEnd();
+
+// #3170 S3: the cap release guides to the stage-form acceptance; cases in ./feature-2853-pre-confirm-audit/stage-release-cases.js.
+const SR = require("./feature-2853-pre-confirm-audit/stage-release-cases");
+caseBegin("3170 S3 the conventional-audit choice at the cap guides to the stage form", "hooks/workflow-mark/conventional-audit-chosen-handler.js");
+test("3170 S3 the conventional-audit choice at the cap guides to the stage form", checked(() => SR.conventionalReleaseGuides(check)));
+caseEnd();
+caseBegin("3170 S3 the pm-route cap release guides to the stage form without the run id", "bin/workflow/lib/next-step/pm-audit-route.js");
+test("3170 S3 the pm-route cap release guides to the stage form without the run id", checked(() => SR.pmReleaseGuides(check)));
+caseEnd();
+caseBegin("3170 S3 a stage acceptance after a pm cap release lets the gate ask", "bin/workflow/lib/next-step/gate-mode.js");
+test("3170 S3 a stage acceptance after a pm cap release lets the gate ask", checked(() => SR.stageAcceptancePassesGate(check)));
+caseEnd();

@@ -18,23 +18,26 @@ printf '# outline\nbeta\n' > "$WORK/plans/sess-a-outline.md"
 printf '# detail\ngamma\n' > "$WORK/plans/sess-a-detail.md"
 printf 'changed\n' > "$WORK/r1/seed.txt"
 
-HEX64='^[0-9a-f]{64}$'
+# #3170 S1-4: the input version and the artifact keys carry the `n1:` version prefix over the full
+# digest; the composite freshness_key may or may not carry it (the plan does not pin it).
+HEX64='^n1:[0-9a-f]{64}$'
+FK64='^(n1:)?[0-9a-f]{64}$'
 
 # --- 1-3: all three exports return a full 64-hex digest ---
 iv="$(fp computeInputVersion "$repo")"
-assert_match "1: computeInputVersion returns a 64-hex sha256" "$iv" "$HEX64"
+assert_match "1: computeInputVersion returns n1: + a 64-hex sha256" "$iv" "$HEX64"
 
 ak="$(fp computeArtifactKey "$WORK_NODE/plans" ", 'sess-a', ['intent', 'outline', 'detail']")"
-assert_match "2: computeArtifactKey returns a 64-hex sha256" "$ak" "$HEX64"
+assert_match "2: computeArtifactKey returns n1: + a 64-hex sha256" "$ak" "$HEX64"
 
 fk_json="$(fp computeFreshnessKey "$repo" ", '$WORK_NODE/plans', 'sess-a'")"
 fk="$(printf '%s' "$fk_json" | node -e "let s='';process.stdin.on('data',(d)=>s+=d).on('end',()=>{try{process.stdout.write(String(JSON.parse(s).freshness_key));}catch(e){process.stdout.write('PARSE-ERROR');}})" 2>&1)"
-assert_match "3: computeFreshnessKey.freshness_key is a 64-hex sha256" "$fk" "$HEX64"
+assert_match "3: computeFreshnessKey.freshness_key is a 64-hex sha256" "$fk" "$FK64"
 
 # --- 4-6: the composite result carries the three artifact keys and the input version ---
-assert_match "4: computeFreshnessKey reports input_version" "$fk_json" '"input_version":"[0-9a-f]{64}"'
+assert_match "4: computeFreshnessKey reports input_version" "$fk_json" '"input_version":"n1:[0-9a-f]{64}"'
 assert_match "5: computeFreshnessKey reports artifact_keys for intent/outline/detail" "$fk_json" '"artifact_keys":\{[^}]*"intent"[^}]*"outline"[^}]*"detail"'
-assert_match "6: each artifact key is itself 64 hex characters" "$fk_json" '"detail":"[0-9a-f]{64}"'
+assert_match "6: each artifact key is itself n1: + 64 hex characters" "$fk_json" '"detail":"n1:[0-9a-f]{64}"'
 
 # --- 7-8: the same tree and the same artifacts produce the same keys twice ---
 iv2="$(fp computeInputVersion "$repo")"
@@ -52,8 +55,9 @@ for (const n of ['intent', 'outline', 'detail']) {
   h.update(fs.readFileSync('$WORK_NODE/plans/sess-a-' + n + '.md'));
   h.update('\0');
 }
-process.stdout.write(h.digest('hex'));
+process.stdout.write('n1:' + h.digest('hex'));
 " 2>&1)"
+# The fixture plans hold nothing the normalization list changes, so the normalized text is the raw text.
 if [ "$ak" = "$ref" ]; then
     pass "9: computeArtifactKey equals an independent sha256 over the artifact contents"
 else
@@ -94,7 +98,7 @@ const a = writer.readState('$sid').audit;
 const e = ledgerMod.lastTerminalRun(a);
 process.stdout.write(String((e && e.freshness_key || '').length) + '|' + String(ledgerMod.isRunFresh(e, '$fk')));
 " 2>&1)"
-assert_match "12: the freshness_key persisted in the ledger is 64 characters" "$stored" '^64\|'
+assert_match "12: the freshness_key persisted in the ledger is full length (64, or 67 with n1:)" "$stored" '^(64|67)\|'
 assert_match "13: the freshly computed key compares equal to the stored one" "$stored" '\|true$'
 
 # --- 14: a truncated key must NOT match a full key (no prefix rescue) ---

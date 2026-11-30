@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/null-freshness/acceptance.js, hooks/lib/supervisor-block-override.js, hooks/workflow-mark/supervisor-block-override-handler.js, hooks/lib/supervisor-state-writer/audit-run.js
-// Tags: TL2, scope:issue-specific, supervisor, audit, acceptance
+// Tags: TL2, scope:issue-specific, supervisor, audit, acceptance, run-cap, stage-acceptance
 // #2853 Step 6: WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED also accepts a TR1-3 verdict, and an unsettled
 // TR1-3 run as UNSETTLED (the run is discarded and audit_phase returns to done). TR5 keeps refusing UNSETTLED.
 // TL3 gap (what this test does NOT catch): the real permissions.ask dialog is not driven; (b) runs the
@@ -216,4 +216,111 @@ test("releaseUnsettledRun discards the run and sets audit_phase to done; a stale
   assert.strictEqual(st.audit.audit_phase, "done");
   assert.strictEqual(st.audit.ledger.find((e) => e.id === armed.audit_run_id).outcome, "discarded-stale");
 });
+caseEnd();
+
+// #3170 S3: the stage form (opts.stage) accepts the outcome of the stage's last run at the run cap.
+function setCounts(sid, counts) {
+  const p = F.writer.getStatePath(sid, { forWrite: true });
+  const st = JSON.parse(fs.readFileSync(p, "utf8"));
+  st.audit.audit_run_counts = counts;
+  fs.writeFileSync(p, JSON.stringify(st));
+}
+const CAP = { TR3: 3 };
+// The writer's normalization adds zero counts for the other triggers; the acceptance must count no run.
+function assertCountsUnmoved(counts) {
+  assert.strictEqual(counts && counts.TR3, CAP.TR3, `TR3 count unchanged; ${show(counts)}`);
+  for (const [tr, n] of Object.entries(counts)) {
+    if (tr !== "TR3") assert.strictEqual(n, 0, `${tr} counted no run; ${show(counts)}`);
+  }
+}
+const judgeDetail = (sid) => mod("hooks/lib/pre-confirm-audit.js").judgeStage(sid, "detail", { cwd: TMP, plan_session_id: sid });
+const stageAccept = (sid, stage) => SBO.recordReviewedVerdictAcceptance(sid, { stage, reason: REASON, actor: "tester" });
+
+caseBegin("stage-form-accepts-a-capped-tr3-run-that-is-not-the-global-last", "hooks/lib/supervisor-block-override.js");
+test("S3 (a) the stage form accepts the capped TR3 run even when a later TR5 run is the last terminal", () => {
+  const sid = F.nextSid("s3a");
+  F.seedSup(sid, [stageRun("run-0061", "WARN", "TR3", "k-tr3"), F.terminalRun("run-0062", "WARN", "TR5")]);
+  setCounts(sid, CAP);
+  const ledgerBefore = F.supState(sid).audit.ledger.length;
+  const r = stageAccept(sid, "detail");
+  assert.ok(r && r.ok, `stage acceptance refused: ${show(r)}`);
+  const rec = F.overrides(sid).at(-1);
+  assert.strictEqual(rec && rec.run_id, "run-0061", show(rec));
+  assert.strictEqual(rec.verdict, "WARN");
+  assert.strictEqual(judgeDetail(sid).state, "accepted");
+  const st = F.supState(sid);
+  assert.strictEqual(st.audit.ledger.length, ledgerBefore, "the acceptance arms no run");
+  assertCountsUnmoved(st.audit.audit_run_counts);
+});
+caseEnd();
+
+caseBegin("stage-form-accepts-a-released-tr3-run-as-unsettled", "hooks/lib/supervisor-block-override.js");
+test("S3 (b) the stage form records UNSETTLED for a released (discarded-stale) last TR3 run", () => {
+  const sid = F.nextSid("s3b");
+  const armed = AR.armAuditRun(sid, { tr_ids: ["TR3"], cause: "pre-confirm:detail", launch_shown: true });
+  AR.releaseUnsettledRun(sid, armed.audit_run_id);
+  setCounts(sid, CAP);
+  const r = stageAccept(sid, "detail");
+  assert.ok(r && r.ok, `stage acceptance refused: ${show(r)}`);
+  const rec = F.overrides(sid).at(-1);
+  assert.strictEqual(rec && rec.run_id, armed.audit_run_id, show(rec));
+  assert.strictEqual(rec.verdict, "UNSETTLED");
+  assert.strictEqual(judgeDetail(sid).state, "accepted");
+  assertCountsUnmoved(F.supState(sid).audit.audit_run_counts);
+});
+caseEnd();
+
+caseBegin("stage-form-refuses-an-armed-last-run", "hooks/lib/supervisor-block-override.js");
+test("S3 (c) the stage form refuses while the last TR3 run is armed, and guides to after the verdict or release", () => {
+  const sid = F.nextSid("s3c");
+  AR.armAuditRun(sid, { tr_ids: ["TR3"], cause: "pre-confirm:detail", launch_shown: true });
+  setCounts(sid, CAP);
+  const r = stageAccept(sid, "detail");
+  assert.strictEqual(r && r.ok, false, show(r));
+  assert.ok(String(r.message || "").includes("verdict, or after the cap procedure releases it"), `guidance: ${show(r)}`);
+  assert.deepStrictEqual(F.overrides(sid), []);
+  assert.notStrictEqual(judgeDetail(sid).state, "accepted");
+});
+caseEnd();
+
+caseBegin("stage-form-refuses-before-the-cap", "hooks/lib/supervisor-block-override.js");
+test("S3 the stage form is refused before the cap and leaves the run-id form as the way", () => {
+  const sid = F.nextSid("s3pre");
+  F.seedSup(sid, [stageRun("run-0071", "WARN", "TR3", "k-tr3")]);
+  setCounts(sid, { TR3: 2 });
+  const r = stageAccept(sid, "detail");
+  assert.strictEqual(r && r.ok, false, show(r));
+  assert.ok(String(r.message || "").includes("run-"), `guides to the run-id form: ${show(r)}`);
+  assert.deepStrictEqual(F.overrides(sid), []);
+});
+caseEnd();
+
+caseBegin("stage-form-refuses-a-stage-with-no-run", "hooks/lib/supervisor-block-override.js");
+test("S3 the stage form is refused for a capped stage that has no run", () => {
+  const sid = F.nextSid("s3none");
+  F.seedSup(sid, [F.terminalRun("run-0081", "WARN", "TR5")]);
+  setCounts(sid, CAP);
+  const r = stageAccept(sid, "detail");
+  assert.strictEqual(r && r.ok, false, show(r));
+  assert.deepStrictEqual(F.overrides(sid), []);
+});
+caseEnd();
+
+// #3170 S3: a stage acceptance of a coalesced TR3+TR5 run never releases the TR5 gate (rows in the part file).
+const TC = require("./feature-2853-verdict-acceptance-tr123/tr5-coalesced-cases").make({ F, SBO, mod, setCounts, judgeDetail, REASON, show });
+
+caseBegin("stage-form-on-a-coalesced-tr3-tr5-block-run-accepts-tr3-and-keeps-tr5-closed", "hooks/lib/supervisor-block-override.js");
+test("S3 the stage form on a capped TR3+TR5 BLOCK run accepts the TR3 stage and does not release TR5", TC.stageFormOnCoalescedBlockKeepsTr5Closed);
+caseEnd();
+
+caseBegin("cap-allow-on-a-coalesced-warn-null-key-run-keeps-tr5-closed", "hooks/lib/supervisor-block-override.js");
+test("S3 recordStageCapAcceptance on a TR3+TR5 WARN run with a null key accepts TR3 and does not release TR5", TC.capAllowOnCoalescedWarnNullKeyKeepsTr5Closed);
+caseEnd();
+
+caseBegin("run-id-form-on-a-coalesced-run-still-releases-tr5", "hooks/lib/supervisor-block-override.js");
+test("S3 the run-id form on a TR3+TR5 run releases TR5, also after a stage acceptance of it", TC.runIdFormOnCoalescedRunReleasesTr5);
+caseEnd();
+
+caseBegin("stage-form-on-a-pure-tr3-run-pins-its-snapshot", "hooks/lib/supervisor-block-override.js");
+test("S3 the stage form on a pure TR3 run records its freshness_key and artifact_keys", TC.stageFormOnPureTr3RunPinsSnapshot);
 caseEnd();

@@ -120,8 +120,8 @@ function classify(j, action, deps, step, sid, armAllowed) {
       " returned BLOCK." + summaryNote + " " + describeAcceptanceCommand(j.runId) });
   }
   if (j.state === "cap-reached") {
-    return Object.assign(base, { action: "audit-block", hint: HINTS["audit-block"] + " This stage reached its " +
-      "audit run cap, so no new audit is armed; the last run is " + (j.runId || "none") + ". " + describeAcceptanceCommand(j.runId) });
+    const { capBlockNote } = require("./cap-guidance");
+    return Object.assign(base, { action: "audit-block", hint: HINTS["audit-block"] + capBlockNote(j, step, shortSummary) });
   }
   return auditError(action, deps, j.runId, "unknown audit state " + j.state);
 }
