@@ -11,7 +11,9 @@ session from outside.
   repo derives the destination from the session id by convention and keeps no mapping table.
 - The forge records are the only source: the WIP holder ([wip-signaling.md](wip-signaling.md))
   names the working session, and the origin marker (§3) names the session that filed the issue.
-- The NFRs assume one user on one PC, so a registry or a resend queue would be over-built.
+- No registry is added: an applied session-name suffix (§2) narrows the list to the target, and the
+  full-id ack confirms it (§5).
+- No resend queue is added: a missing or mismatched ack goes back to the caller, which decides (§6).
 - Sender authenticity (spoofing) is out of scope here and belongs to #2943; this doc covers
   delivery acknowledgement only.
 
@@ -291,5 +293,6 @@ stays `not-in-list`; since #2941 the issue-title hook names every PM session wit
 
 A minimal `sessionTitle` hook changed the shown title, while the repo's real hook did not visibly do so;
 the repo-side cause is still unidentified. Related open reports in anthropics/claude-code: #99335, #107722,
-#104749, #104362, #104154, #108052 (closed: #48868, #86607). Because titles are not reliable, the design
-never depends on the title being applied (§5).
+#104749, #104362, #104154, #108052 (closed: #48868, #86607). Titles are not reliable, yet the
+current destination kind `name` depends on the session-name suffix being applied (§5, branch 3);
+without it `find-peer` fails with `not-in-list`, and a hand `/rename` with the suffix restores it (§2).

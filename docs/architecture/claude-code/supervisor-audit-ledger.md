@@ -372,4 +372,5 @@ guards every read-modify-write entry point (read included, not just the write) i
 plus an owner-token file, re-entrant within one process, with a stale-reclaim path
 after 10s. Lock-acquire failure is fail-closed (no write). The reclaim-after race
 is deliberately not defended (see the outline's `## Accepted Tradeoffs (outline)`) — the owner-token
-lock is enough for a single-user PC hook model.
+lock is accepted as enough unless `PROJECT_NFR` states parallel sessions, a shared host or several users; there,
+writers sharing one state directory, even one user's own, could silently lose each other's state updates.

@@ -30,6 +30,7 @@ Judge severity by the SEVERITY DEFINITION block delivered with these criteria, w
 
 Report an artifact that violates the PROJECT NFR as a concern in itself.
 Never cite the NFR to drop a concern that meets the Reporting minimum.
+In a repository whose code or prompts serve other projects, report text that assumes one `PROJECT_NFR` value; a stated condition (`unless PROJECT_NFR states …`) is no such assumption, but report one that misses the actual risk.
 
 ## Neutral framing
 
@@ -82,7 +83,7 @@ Example blocks are stripped before delivery; never put a definition inside one.
 Weighing severity by NFR: a banking project weighs security concerns more heavily.
 <!-- /example -->
 <!-- example -->
-Threat scope: the agents repo's PROJECT_NFR assumes one user occupying one PC; extending the threat beyond that overrides the NFR and pulls excess defenses, such as encrypting every session or digital signatures, into the plan.
+Threat scope: when PROJECT_NFR explicitly states one user on one host, adding a second human with access to that host to the threat overrides the NFR and pulls excess defenses, such as encrypting every session or digital signatures, into the plan.
 <!-- /example -->
 <!-- example -->
 Stopped progress in the agents repo: a state left only by turning the workflow off is HIGH; a state left by any other means is MEDIUM.

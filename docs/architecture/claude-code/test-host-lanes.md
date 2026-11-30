@@ -200,8 +200,9 @@ record (`test-runner-parallelism.md` Section 5).
 environment is reclaimed at once; one from another environment, or whose heartbeat is
 older than the TTL, is reclaimed by age. Reclaim is an atomic `mv` to a grave name plus
 a token re-check, so two reclaimers never both win. The remaining race can exceed the
-budget by one lane for a moment — never deadlock or corrupt — which the single-user NFR
-accepts.
+budget by one lane for a moment — never deadlock or corrupt — which is accepted unless
+`PROJECT_NFR` states a shared host or several users; there, the extra lane briefly takes host
+capacity from other users.
 
 **Heartbeat.** Only run-all, whose lease can outlive the TTL, runs a background
 heartbeat. It refreshes every lane and presence record that carries the run's token, so

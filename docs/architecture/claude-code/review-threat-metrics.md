@@ -12,7 +12,7 @@ restate either.
 ## Why measure
 
 Before the threat boundary, codex raised security concerns that assumed an external
-attacker against a local, single-user toolchain; most were rejected by hand.
+attacker against the toolchain; most were rejected by hand.
 The boundary tells codex which threats are in scope, but whether it actually reduces
 out-of-boundary and no-input-path concerns is an empirical question.
 The CLI answers it per boundary version, so each revision of the boundary is judged

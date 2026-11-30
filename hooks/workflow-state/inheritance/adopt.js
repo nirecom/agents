@@ -155,7 +155,8 @@ function readRawOrNull(sid) {
 // resumability are re-checked here, and the granularity is decided from where
 // the session-downstream runs. `downstreamSid` is caller-supplied and NOT bound to the invoking
 // process, so the blast radius is bounded by checkOverwriteAllowed — reading
-// files the same local user can already open. Local admin tool, not a service.
+// files the same local user can already open. Accepted unless PROJECT_NFR states a shared host,
+// several users or a remotely exposed service; there, one person could adopt another's session.
 function adoptState(opts) {
   const downstreamSid = opts && opts.downstreamSid;
   const upstreamSid = opts && opts.upstreamSid;

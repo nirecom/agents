@@ -6,7 +6,8 @@
 #
 # Security: <N> is digits-only; PARENT_BODY is opaque text passed as one argv to
 # `gh issue edit --body`; `\b` keeps `#42` from matching `#420`. A `<user>` diff stops the edit (#2940).
-# Read-modify-write is not atomic (a concurrent parent edit is lost); fine for single-user use.
+# Read-modify-write is not atomic (a concurrent parent edit is lost): accepted unless PROJECT_NFR
+# states parallel sessions or several users; there, one writer can silently overwrite another's edit.
 
 set -uo pipefail
 

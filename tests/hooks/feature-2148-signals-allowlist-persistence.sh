@@ -8,8 +8,8 @@
 
 # TL3 gap (STEP 4 read-boundary): legacy-persisted verbatim state on disk cannot be tested here —
 # the CLI write path (STEP 3 fix) also prevents verbatim writes; bypassing assertStreamIntegrity()
-# would produce an invalid non-production fixture (NFR: single user, local admin). Cases a/b
-# write+read combined test provides the practical coverage. Closest-to-action: bin/check-verification-gate.sh.
+# would produce an invalid non-production fixture; accepted unless PROJECT_NFR states a shared host or several users;
+# there, hand-edited state could go unchecked. Cases a/b write+read covers it. Closest-to-action: bin/check-verification-gate.sh.
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
