@@ -976,5 +976,5 @@
   },
   "effortLevel": "medium",
   "autoUpdatesChannel": "latest",
-  "model": "claude-sonnet-4-6"
+  "remoteControlAtStartup": true
 }
