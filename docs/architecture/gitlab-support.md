@@ -104,8 +104,8 @@ Why the raw id and how the holder value behaves: [wip-signaling.md](wip-signalin
 - On GitLab visibility read failure, a repo is treated as **private** (name
   redacted). This is the fail-safe / fail-closed direction: `codehostGitlab`
   returns `true` from `isPrivateRepo` whenever `glab` is unavailable or the
-  API call fails, so the repo name is never leaked. The single-user local NFR
-  assumes `glab` is authenticated for the normal (non-failure) path.
+  API call fails, so the repo name is never leaked. The normal (non-failure)
+  path assumes the invoking user's `glab` is authenticated.
 
 ## 8. Cross-repo and subgroup policy
 

@@ -407,7 +407,8 @@ TABLE
 case_end
 
 # SKIPPED: config-driven force (`git -c remote.origin.push=+refs/heads/* push`, remote.<n>.mirror).
-# Because: out of scope by the NFR (one user, one PC) -- only deliberate evasion reaches it.
+# Because: only deliberate evasion reaches it; accepted unless PROJECT_NFR states a shared host
+# or several users; there, config planted by another user could force a push past this guard.
 # SKIPPED: `git --exec-path push -f` (FLAGS_WITH_ARG reads push as the --exec-path value).
 # Because: fixing FLAGS_WITH_ARG ripples into other hooks; recorded in the plan's Risks.
 # SKIPPED: parse-failure fail-open for git-deviant (the settings.json floor is the only layer then).

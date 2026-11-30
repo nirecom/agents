@@ -18,6 +18,7 @@ Reviewers: when the dispatch prompt names a FORMAT, append `--format <FORMAT>` t
 - Reviewers: calibrate the severity of each concern against the project context provided.
 - Planners: read the block as a design constraint to calibrate over- and under-design.
 - No NFR frame in the output: no NFR is declared; reviewers judge by the severity definition alone, and planners take no NFR constraint.
+- Writers in a repository that serves other projects: never write a `PROJECT_NFR` value as a premise; write `accepted unless PROJECT_NFR states …` and what happens there.
 
 ## Scope
 

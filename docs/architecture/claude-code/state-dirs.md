@@ -193,7 +193,7 @@ any other operator on a known alias fails closed.
 Known limits: a PLANS_DIR write whose basename is fully dynamic is not blocked,
 and an arbitrary variable that is unset at hook time is not expanded (#2233).
 
-Accepted residual: the guard blocks writes under `WORKFLOW_STATE_DIR`, but deleting the directory root itself (e.g. `rm -rf` on it) is not detected — accepted because the NFR is a single-user PC and recovery rebuilds the state.
+Accepted residual: the guard blocks writes under `WORKFLOW_STATE_DIR`, but deleting the directory root itself (e.g. `rm -rf` on it) is not detected — accepted because recovery rebuilds the state, unless `PROJECT_NFR` states a shared host or several users; there, an undetected removal could discard another user's session state.
 
 Division of labor: enforce-worktree decides *which worktree* a write may land
 in; this guard decides *which state directory* a file may land in. Neither

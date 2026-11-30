@@ -154,7 +154,7 @@ The skill dispatches once more for those rows and reruns `--embed-apply` on the 
 
 Accepted risks:
 
-- Check 2 executes the LLM-authored after-file with the user's privileges before the codex gate sees it; comparing real runs is the check, so the order stays (single local admin, the subagent is the only author).
+- Check 2 executes the LLM-authored after-file with the user's privileges before the codex gate sees it; comparing real runs is the check, so the order stays: the subagent is the only author, and this is accepted unless `PROJECT_NFR` states a shared host or several users; there, another user's input could steer code that runs with the invoking user's privileges before any review.
 - The codex call sends the full before / after contents of every band file to the external codex service without a secret scan, the same exposure as the other codex review paths.
 
 ## embed-retry.tsv

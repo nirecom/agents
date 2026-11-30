@@ -13,7 +13,8 @@ const CONTINUING_MARKER = "test-review-continuing.txt";
 const UNREVIEWED_MARKER = "test-review-unreviewed.txt";
 const WSID_POINTER = "test-review-wsid.txt";
 
-// Trust boundary: single-user local filesystem (NFR); forgeability risk accepted.
+// Trust boundary: local filesystem. Forgery is accepted unless PROJECT_NFR states a shared host
+// or several users; there, another user could forge a review marker unnoticed.
 function controlMarkerPath(sessionId, name, opts) {
   assertValidSessionId(sessionId);
   const { controlPath } = require("./control-dir");
