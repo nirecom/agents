@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 "use strict";
-// bin/glossary-promote <intent.md> <repo-root> [--related "<term>=<link>"]... — glossary promotion
-// (#2529): apply the approved intent glossary's user / internal rows (add / delete / redefine) to
-// <repo-root>/docs/glossary/<category>*.md. Each new entry takes its Related link from --related
-// (#2962); a written add without one, or a link that is not exactly one Markdown link, stops promote
-// before any write. A redefine keeps the Related line. Three layers run before the first write:
-// 0 the CONFIRM_INTENT-approved intent only, 1 the rows against the glossary files, 2 the applied
-// result against the rows. GLOSSARY_ACCEPTED never unblocks promote. Never creates a glossary file.
+// bin/glossary-promote <intent.md> <repo-root> [--related "<term>=<link>"]... [--translated-definitions
+// <file>] — glossary promotion (#2529): apply the approved intent glossary's user / internal rows to
+// <repo-root>/docs/glossary/<category>*.md. A new entry takes its Related link from --related (#2962;
+// missing or not one Markdown link stops promote); a redefine keeps the Related line. The JSON file
+// (term -> Definition, #2969) gives the add / redefine rows their translated wording, only when
+// definitionTranslation translates; layer 2 then skips the Definition comparison. Three layers run
+// before the first write: 0 the CONFIRM_INTENT-approved intent only, 1 the rows against the glossary
+// files, 2 the applied result against the rows. GLOSSARY_ACCEPTED never unblocks promote. Never
+// creates a glossary file.
 // Exit: 0 ok, 1 blocked / invalid glossary file set / Related missing or malformed, 2 usage / unreadable.
 
 const fs = require("fs");
@@ -17,7 +19,10 @@ const { SESSION_ID_VALID_RE } = require(path.join(__dirname, "..", "hooks", "wor
 const { resolvePlanArtifactOwner } = require(path.join(__dirname, "..", "hooks", "workflow-state", "plan-artifact-owner"));
 const { toWindowsPath } = require(path.join(__dirname, "..", "hooks", "lib", "branch-diff"));
 
-const USAGE = "usage: glossary-promote <plans-dir>/<sid>-intent.md <repo-root> [--related \"<term>=<markdown link>\"]...";
+const { definitionTranslation } = require(path.join(__dirname, "..", "hooks", "lib", "lang-config"));
+
+const USAGE = "usage: glossary-promote <plans-dir>/<sid>-intent.md <repo-root> [--related \"<term>=<markdown link>\"]... " +
+  "[--translated-definitions <file>]";
 const RELATED_EXIT = "or edit the glossary by hand and clear the commit-time glossary provenance check block with GLOSSARY_ACCEPTED";
 const RECOVERY = "fix the intent `## Glossary` rows (on intent-unapproved / intent-modified, take " +
   "CONFIRM_INTENT again), or edit the glossary by hand and clear the commit-time glossary provenance check block " +
@@ -68,12 +73,21 @@ function locate(texts, files, category, term) {
 
 const termKey = (t) => String(t).toLowerCase();
 
-// parseArgs(argv) -> { positional, related: Map<termKey, { term, link }> }; exit 2 on a value
-// without `=`, an empty term, or a term given twice.
+// parseArgs(argv) -> { positional, related: Map<termKey, { term, link }>, translated: file | null };
+// exit 2 on a value without `=`, an empty term, a term given twice, or a repeated / valueless
+// --translated-definitions.
 function parseArgs(argv) {
   const positional = [];
   const related = new Map();
+  let translated = null;
   for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--translated-definitions") {
+      const v = argv[i + 1];
+      i += 1;
+      if (typeof v !== "string" || v === "" || translated !== null) fail(2, USAGE + " (--translated-definitions needs one <file>, given once)");
+      translated = v;
+      continue;
+    }
     if (argv[i] !== "--related") { positional.push(argv[i]); continue; }
     const v = argv[i + 1];
     i += 1;
@@ -84,7 +98,29 @@ function parseArgs(argv) {
     related.set(termKey(term), { term, link: v.slice(at + 1).trim() });
   }
   if (positional.length !== 2) fail(2, USAGE);
-  return { positional, related };
+  return { positional, related, translated };
+}
+
+// checkTranslations(file, decision, rows) -> Map<termKey, Definition>; exit 2 before any write on
+// an option the decision does not allow, an unreadable / non-object file, a value that is not one
+// non-empty line, a key with no add / redefine row, or keys differing only in case.
+function checkTranslations(file, decision, rows) {
+  const out = new Map();
+  if (file === null) return out;
+  const bad = (why) => fail(2, USAGE + " (--translated-definitions " + file + ": " + why + ")");
+  if (!decision.translate) bad("the Definition is not translated here: " + decision.reason);
+  let parsed;
+  try { parsed = JSON.parse(fs.readFileSync(toWindowsPath(file), "utf8")); } catch (e) { bad("not a readable JSON file (" + (e.code || e.message) + ")"); }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) bad("not a JSON object");
+  const terms = new Set(rows.filter((r) => r.operation === "add" || r.operation === "redefine").map((r) => termKey(r.term)));
+  for (const key of Object.keys(parsed)) {
+    const v = parsed[key];
+    if (typeof v !== "string" || v.trim() === "" || /[\r\n]/.test(v)) bad(key + ": the value must be one non-empty line of text");
+    if (!terms.has(termKey(key))) bad(key + ": no add or redefine row of the intent glossary");
+    if (out.has(termKey(key))) bad(key + ": given twice (keys differ only in case)");
+    out.set(termKey(key), v);
+  }
+  return out;
 }
 
 // checkRelated(related, rows) — exit 2 for a pair whose term has no add row, exit 1 for a link
@@ -155,12 +191,14 @@ function writeAll(repoRoot, files, texts, io) {
 }
 
 function main(argv) {
-  const { positional, related } = parseArgs(argv);
+  const { positional, related, translated } = parseArgs(argv);
   const [intentPath, repoRoot] = positional;
   const sid = sessionOf(intentPath);
 
   const loaded = prov.loadIntentGlossary(sid);
   if (!loaded.ok) block([loaded.case + " " + loaded.reason + (loaded.detail ? " (" + [].concat(loaded.detail).join("; ") + ")" : "")]);
+  const decision = definitionTranslation({ repoDir: toWindowsPath(repoRoot) });
+  const translations = checkTranslations(translated, decision, loaded.rows.filter((r) => r.category !== "session"));
   checkRelated(related, loaded.rows.filter((r) => r.category !== "session"));
 
   let files;
@@ -180,13 +218,15 @@ function main(argv) {
 
   const changed = new Set();
   const missing = [];
-  const counts = apply(texts, files, rows, changed, related, missing);
+  const written = rows.map((r) => (r.operation !== "delete" && translations.has(termKey(r.term))
+    ? Object.assign({}, r, { definition: translations.get(termKey(r.term)) }) : r));
+  const counts = apply(texts, files, written, changed, related, missing);
   if (missing.length > 0) {
     process.stderr.write("  BLOCK: no --related link for the new entr" + (missing.length === 1 ? "y " : "ies ") + missing.join(", ") + "\n");
     fail(1, "nothing promoted — pass --related \"<term>=<markdown link>\" for each, " + RELATED_EXIT + ".");
   }
   const after = prov.readTermSets((p) => texts.get(p), files);
-  const { unmatched } = prov.matchOperations(prov.computeOperations(before, after), rows, []);
+  const { unmatched } = prov.matchOperations(prov.computeOperations(before, after), rows, [], { compareDefinition: !decision.translate });
   if (unmatched.length > 0) block(unmatched.map(opLine));
 
   try { writeAll(repoRoot, [...changed], texts); } catch (e) { fail(2, "cannot write the glossary: " + (e.code || e.message) + "; nothing promoted"); }
