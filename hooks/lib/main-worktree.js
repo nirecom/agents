@@ -17,28 +17,31 @@ const GIT_REPO_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_
 
 // No `env` option is passed: an explicit environment marks a worker-started child
 // (tests/bin/feature-2561-worker-child-roots.sh), so the inherited repository-selecting
-// variables are lifted out of this process only while the synchronous call runs.
-function withoutGitRepoEnv(run) {
+// variables are lifted out of this process only while the synchronous call runs. <drop> names are
+// lifted too and <set> values applied for the same span.
+function withoutGitRepoEnv(run, { drop = [], set = {} } = {}) {
   const held = {};
-  for (const name of GIT_REPO_ENV) {
+  for (const name of new Set([...GIT_REPO_ENV, ...drop, ...Object.keys(set)])) {
     if (!Object.prototype.hasOwnProperty.call(process.env, name)) continue;
     held[name] = process.env[name];
     delete process.env[name];
   }
+  Object.assign(process.env, set);
   try {
     return run();
   } finally {
+    for (const name of Object.keys(set)) delete process.env[name];
     Object.assign(process.env, held);
   }
 }
 
-function git(args, workDir) {
+function git(args, workDir, timeoutMs = GIT_TIMEOUT_MS) {
   // Looked up per call, not destructured at load: this module outlives a re-required caller.
   const res = withoutGitRepoEnv(() => childProcess.spawnSync("git", args, {
     cwd: workDir,
     shell: false,
     encoding: "utf8",
-    timeout: GIT_TIMEOUT_MS,
+    timeout: timeoutMs,
     windowsHide: true,
     maxBuffer: 8 * 1024 * 1024,
   }));
@@ -122,15 +125,20 @@ function coreBareIsTrue(commonDir) {
 
 // Mirrors git's own main-worktree rule (the porcelain first entry is the common dir with
 // its trailing `/.git` removed, flagged `bare` from core.bare) without listing worktrees.
-function mainWorktreeOf(dir) {
+function mainWorktreeOf(dir, { timeoutMs = GIT_TIMEOUT_MS } = {}) {
   const abs = toAbsDir(dir);
-  if (abs === null) return null;
-  const out = git(["-C", abs, "rev-parse", "--path-format=absolute", "--git-common-dir"], abs);
+  if (abs === null || !(timeoutMs > 0)) return null;
+  const out = git(["-C", abs, "rev-parse", "--path-format=absolute", "--git-common-dir"], abs, timeoutMs);
   if (out === null) return null;
   const reported = out.trim();
   if (reported === "") return null;
-  const commonAbs = path.normalize(normalizeCwd(reported) || reported);
-  if (path.basename(commonAbs) !== ".git") return null;
+  return acceptMainWorktree(path.normalize(normalizeCwd(reported) || reported));
+}
+
+// The shared acceptance rule of both resolvers: <commonAbs> is `<entry>/.git`, not bare, and
+// <entry>'s own `.git` directory is that same common dir.
+function acceptMainWorktree(commonAbs) {
+  if (typeof commonAbs !== "string" || path.basename(commonAbs) !== ".git") return null;
   const commonReal = realOrNull(commonAbs);
   if (commonReal === null || coreBareIsTrue(commonReal)) return null;
   const entry = path.dirname(commonAbs);
@@ -147,4 +155,5 @@ function mainWorktreeOf(dir) {
   return realOrNull(entry);
 }
 
-module.exports = { mainWorktreeOf, worktreeListOf };
+module.exports = { mainWorktreeOf, worktreeListOf, acceptMainWorktree, withoutGitRepoEnv };
+module.exports.mainWorktreeOfByFs = require("./main-worktree/fs-discovery").mainWorktreeOfByFs;

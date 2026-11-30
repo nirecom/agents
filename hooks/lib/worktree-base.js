@@ -50,9 +50,7 @@ function resolveWorktreeBase(repoDir) {
   const abs = path.resolve(normalized);
   const mainDir = mainWorktreeOf(abs);
   if (!mainDir) return { ok: false, reason: `cannot resolve the main worktree of ${abs}` };
-  const explicit = explicitWorktreeBase();
-  if (explicit !== null) return { ok: true, base: explicit, mainDir, source: "explicit" };
-  return { ok: true, base: path.join(mainDir, ...IN_REPO_BASE_REL.split("/")), mainDir, source: "default" };
+  return { ok: true, base: worktreeBaseForMain(mainDir), mainDir, source: explicitWorktreeBase() === null ? "default" : "explicit" };
 }
 
 // True only strictly below the real <mainDir>/.claude/worktrees (the base itself excluded). A base
@@ -89,4 +87,31 @@ function inRepoRelative(base, mainDir) {
   }
 }
 
-module.exports = { IN_REPO_BASE_REL, resolveWorktreeBase, explicitWorktreeBase, isInRepoBase, inRepoRelative };
+// info/exclude pattern of the in-repo base at <rel> (an inRepoRelative result). The default base
+// keeps its historical unanchored line; any other base is anchored at the root, glob chars escaped.
+function inRepoBaseExcludePattern(rel) {
+  if (typeof rel !== "string" || rel === "") return null;
+  if (rel === IN_REPO_BASE_REL) return `${IN_REPO_BASE_REL}/`;
+  return `/${rel.replace(/[\\*?[]/g, "\\$&")}/`;
+}
+
+function worktreeBaseForMain(mainDir) {
+  return explicitWorktreeBase() || path.join(normalizeCwd(mainDir) || mainDir, ...IN_REPO_BASE_REL.split("/"));
+}
+
+// True only strictly below an explicit WORKTREE_BASE_DIR that itself lies inside <mainDir>.
+function isUnderConfiguredInRepoBase(target, mainDir) {
+  const explicit = explicitWorktreeBase();
+  if (explicit === null || typeof target !== "string" || target === "" || inRepoRelative(explicit, mainDir) === null) return false;
+  try {
+    const baseKey = prf.foldKey(prf.realResolve(explicit));
+    return prf.foldKey(prf.realResolve(normalizeCwd(target) || target)).startsWith(baseKey + "/");
+  } catch {
+    return false;
+  }
+}
+
+module.exports = {
+  IN_REPO_BASE_REL, resolveWorktreeBase, explicitWorktreeBase, isInRepoBase, inRepoRelative,
+  worktreeBaseForMain, isUnderConfiguredInRepoBase, inRepoBaseExcludePattern,
+};

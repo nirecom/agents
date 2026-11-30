@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/worktree-write-notes.js, hooks/lib/worktree-base.js
-// Tags: feature-3138, worktree-notes, exclude, in-repo-base, symlink, junction, config-dependent, scope:issue-specific, TL2, pwsh-not-required
+// Tags: feature-3138, feature-3166,worktree-notes, exclude, in-repo-base, symlink, junction, config-dependent, scope:issue-specific, TL2, pwsh-not-required
 // TL3 gap: a live /worktree-start whose main `git status` is read after the notes step; here the
 // notes CLI runs against fixture repos with HOME/USERPROFILE/AGENTS_MAIN_ROOT pinned.
 //
@@ -131,5 +131,25 @@ test("link-redirected-default-base-is-not-registered", { skip: LINK_SKIP }, () =
   const r = notes(main, path.join(SB, "b2", "wt"));
   assertNotRegistered(r, main, "default base linked to src/", [/^\/?\.claude\/worktrees\/?$/, /^\/?src\/?$/]);
   assertSrcVisible(main);
+});
+caseEnd();
+
+// #3166 S9: the fallback asks whether the ignore rules cover the base (`check-ignore --no-index`),
+// so a path that sits in the index no longer reads as "not ignored".
+caseBegin("append-failure-fallback-uses-rules-not-index", "bin/worktree-write-notes.js");
+test("append-failure-fallback-uses-rules-not-index", () => {
+  const main = F.makeRepo(path.join(SB, "c1", "main"));
+  fs.writeFileSync(path.join(main, ".gitignore"), ".claude/\n");
+  fs.mkdirSync(path.join(main, ".claude", "worktrees", "t"), { recursive: true });
+  fs.writeFileSync(path.join(main, ".claude", "worktrees", "t", "f.txt"), "x\n");
+  F.git(["-C", main, "add", ".gitignore"]);
+  F.git(["-C", main, "add", "-f", ".claude/worktrees/t/f.txt"]);
+  F.git(["-C", main, "commit", "-q", "--no-verify", "-m", "ignore .claude with a tracked file under the base"]);
+  const p = path.join(main, ".git", "info", "exclude");
+  fs.rmSync(p, { force: true });
+  fs.mkdirSync(p, { recursive: true });
+  const r = notes(main, path.join(SB, "c1", "wt"));
+  assert.equal(r.rc, 0, `the rules ignore the base, so the failed append only warns: rc=${r.rc} out=${r.out} err=${r.err}`);
+  assert.match(r.err, /warn/i, `a warning is printed: ${r.err}`);
 });
 caseEnd();

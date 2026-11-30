@@ -614,6 +614,16 @@
         ]
       },
       {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/pre-bash-repo-ignore.js\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
         "matcher": "Bash|runInTerminal|runCommands",
         "hooks": [
           {

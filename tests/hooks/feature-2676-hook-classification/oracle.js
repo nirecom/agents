@@ -288,6 +288,13 @@ const ORACLE = {
     { label: "prompt without the canonical line: rewritten", want: NO_DECISION, input: call("Agent", { subagent_type: "general-purpose", prompt: "do x" }) },
     { label: "non-agent tool: pass-through", want: NO_DECISION, input: call("Read", { file_path: "a.txt" }) },
   ] },
+  "pre-bash-repo-ignore": { kind: "non-allow-deny", probes: [
+    { label: "git -C a temp repo: base registered, nothing printed", want: NO_DECISION, setup: (context) => {
+      const repo = context.makeRepo("pbri");
+      return { input: bash(`git -C ${repo} status`), env: { WORKTREE_BASE_DIR: "" } };
+    } },
+    { label: "non-Bash tool: pass-through", want: NO_DECISION, input: call("Read", { file_path: "a.txt" }), env: { WORKTREE_BASE_DIR: "" } },
+  ] },
   // Runs through oracle-askuser.js (mock Jev); it only allows. Its session id resolver starts `git rev-parse --show-toplevel`, so child processes are not asserted.
   "pre-tool-use-askuser-jev": { kind: "allow-deny", run: runAskuserProbe, probes: [
     { label: "Jev answers run-tests.calibrate", want: "allow", name: "orc-answered", conv: [0.02, { q0o1: 0.97 }], extra: { JEV_AUTO_CLARIFICATIONS: "on" } },
