@@ -371,7 +371,7 @@ case_end
 
 # The remaining cases live in the sibling suite directory (file split at the size limit).
 GROUP_DIR="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2502-retire-per-case"
-for g in multi-orphan-and-cut-guards js-esm-module; do
+for g in multi-orphan-and-cut-guards js-esm-module git-add-failure-restore; do
   if [ -f "$GROUP_DIR/$g.sh" ]; then
     # shellcheck source=/dev/null
     . "$GROUP_DIR/$g.sh"
