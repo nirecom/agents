@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2502-case-embed-order.sh
-# Tests: bin/lib/test-language-parts/pester-case-embed.sh, bin/lib/test-language-parts/pytest-case-embed.sh, bin/lib/test-language-parts/js-case-embed.sh
+# Tests: bin/lib/test-language-parts/pester-case-embed.sh, bin/lib/test-language-parts/pytest-case-embed.sh, bin/lib/test-language-parts/js-case-embed.sh, bin/lib/test-language-parts/case-embed-common.sh
 # Tags: TL2, bin, case-markers, test-language-registry, sweep-tests, pester, pytest, js, scope:issue-specific
 # The pester, pytest and js caseEmbedRules parts (#2502 S1). Here: the case-order contract —
 # a stub analyzer whose ORDER lines move every range (shift) or report only case 0 (short)

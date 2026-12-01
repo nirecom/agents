@@ -115,7 +115,7 @@ cec_dispatch() {
     cec_launch syntax-check "$abs" >/dev/null || return 1
     return 0
   fi
-  if [[ "$op" == deps && "${#TRP_CASE_BEGIN_LINES[@]}" -eq 0 ]]; then
+  if [[ "$op" == deps && -z "${TRP_CASE_BEGIN_LINES+x}" ]]; then
     # Called outside crr_read: the test case reader fills locals that shadow the caller's globals.
     # shellcheck disable=SC2034  # the reader part sets them all; the order check reads two
     local -a TRP_CASE_BEGIN_LINES=() TRP_CASE_END_LINES=() TRP_CASE_NAMES=() TRP_CASE_TARGETS=()
