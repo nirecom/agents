@@ -8,8 +8,8 @@
 //   handoff — runs the #2488 receiver: accepted → `disposed: handed-off`, else `handoff-rejected`.
 //   dispose fixed|discard — writes the terminal marker once; a this-pr fixed must be backed by a
 //     change to its loc (bin/lib/fixed-evidence.js), else exit 2 and no write.
-//   resolve — worktree-notes-triage/resolve.js; open-this-pr / check / rescope / unrescope — scope.js.
-// <ref> is a 1-indexed line number or key=<8hex> (findingKey). Every write is atomic (tmp + rename).
+//   resolve — resolve.js; open-this-pr / check / rescope / unrescope — scope.js; consult — consult/.
+// <ref> is a line number or key=<8hex>; a comma list goes to batch.js (all-or-nothing). Writes are atomic.
 
 const fs = require("fs");
 const path = require("path");
@@ -23,6 +23,8 @@ const { fixedEvidence, defaultGitRunner } = require("./lib/fixed-evidence");
 const { triageEntries, isTerminal, groupEntries } = require("./worktree-notes-triage/groups");
 const { runResolve } = require("./worktree-notes-triage/resolve");
 const { SCOPE_COMMANDS, runScope } = require("./worktree-notes-triage/scope");
+const { isBatchRef, runBatch } = require("./worktree-notes-triage/batch");
+const { runConsult } = require("./worktree-notes-triage/consult");
 
 const DISPOSE_KINDS = ["fixed", "discard"];
 
@@ -34,13 +36,14 @@ function usage() {
   process.stderr.write(
     "Usage:\n" +
       "  worktree-notes-triage.js list <absolute-path>\n" +
-      "  worktree-notes-triage.js annotate <absolute-path> <lineNumber|key=<8hex>> <issueNumber>\n" +
+      "  worktree-notes-triage.js annotate <absolute-path> <lineNumber|key=<8hex>>[,key=<8hex>...] <issueNumber>\n" +
       "  worktree-notes-triage.js handoff <absolute-path> <lineNumber>\n" +
-      "  worktree-notes-triage.js dispose <absolute-path> <lineNumber|key=<8hex>> fixed|discard\n" +
+      "  worktree-notes-triage.js dispose <absolute-path> <lineNumber|key=<8hex>>[,key=<8hex>...] fixed|discard\n" +
       "  worktree-notes-triage.js resolve --caller <worktree-end|session-close|issue-close-finalize> [...]\n" +
       "  worktree-notes-triage.js open-this-pr <absolute-path>\n" +
       "  worktree-notes-triage.js check <absolute-path> | check --session <session-id>\n" +
-      "  worktree-notes-triage.js rescope|unrescope <absolute-path> <lineNumber|key=<8hex>>\n"
+      "  worktree-notes-triage.js rescope|unrescope <absolute-path> <lineNumber|key=<8hex>> (unrescope: [,key=<8hex>...])\n" +
+      "  worktree-notes-triage.js consult prepare|resolve|dialog <absolute-path> --session <session-id> [...]\n"
   );
 }
 
@@ -221,6 +224,10 @@ function main() {
     return 1;
   }
   if (cmd === "list") return cmdList(filePath);
+  if (cmd === "consult") return runConsult({ readNotes, err }, process.argv.slice(3));
+  if ((cmd === "annotate" || cmd === "dispose") && isBatchRef(rest[0])) {
+    return runBatch({ readNotes, write: writeAtomic, err }, cmd, filePath, rest[0], rest[1]);
+  }
   if (cmd === "annotate") return cmdAnnotate(filePath, rest[0], rest[1]);
   if (cmd === "handoff") return cmdHandoff(filePath, rest[0]);
   if (cmd === "dispose") return cmdDispose(filePath, rest[0], rest[1]);

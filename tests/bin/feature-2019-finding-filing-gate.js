@@ -1,7 +1,7 @@
 "use strict";
 // tests/bin/feature-2019-finding-filing-gate.js
 // Tests: bin/finding-filing-gate
-// Tags: TL2, bin, issue-create, confirm-gate, g0, finding-approval, severity, proposal-sha256, fail-closed, table-driven, scope:issue-specific
+// Tags: TL2, bin, issue-create, confirm-gate, g0, finding-approval, severity, proposal-sha256, fail-closed, table-driven, scope:issue-specific, bundle-approval, notes-promotion, security, issue-3198
 // #2019 S4-4: finding-filing-gate prints `g0: pass|confirm|defer` + `reason:` — pass on a consumed
 // approval record or the HIGH auto condition (HIGH claim, `## Severity` HIGH — reason, reviewer HIGH,
 // matching proposal_sha256); defer on a HIGH claim the reviewer could not judge; confirm otherwise.
@@ -51,14 +51,15 @@ function review(status, severity, proposalSha) {
   if (proposalSha !== null) r.proposal_sha256 = proposalSha;
   fs.writeFileSync(REVIEW, JSON.stringify({ verdict: "none", survey: { verdict: "none" }, review: r }));
 }
-// g0(args) -> { g0: the verdict word, reasons: count of `reason:` lines }.
+// g0(args) -> { status, g0: the verdict word, reason: the first reason text, reasons: count of `reason:` lines }.
 function g0(args) {
   const env = Object.assign({}, process.env, { CLAUDE_TRANSCRIPT_BASE_DIR: path.join(SCRATCH, "transcripts") });
   delete env.CLAUDE_CODE_SESSION_ID;
   const r = spawnSync(process.execPath, [GATE, ...args], { env, cwd: path.join(SCRATCH, "cwd"), encoding: "utf8", timeout: 60000 });
   const out = String(r.stdout || "");
   const m = /^g0: (.*)$/m.exec(out);
-  return { g0: m ? m[1] : "", reasons: (out.match(/^reason:/gm) || []).length };
+  const why = /^reason: (.*)$/m.exec(out);
+  return { status: r.status, g0: m ? m[1] : "", reason: why ? why[1] : "", reasons: (out.match(/^reason:/gm) || []).length };
 }
 const gate = (...extra) => g0(["--session", SID, "--review", REVIEW, "--claim", CLAIM, ...extra]);
 const hasRecord = (s) => fs.existsSync(APPROVAL) && fs.readFileSync(APPROVAL, "utf8").includes(s);
@@ -166,6 +167,104 @@ test("high-with-reviewer-unavailable-consumes-approval: an approval record turns
   assert.strictEqual(gate().g0, "pass", "HIGH claim, no reviewer severity, approval present: pass");
   assert.ok(!hasRecord("typed-command"), "the approval record is consumed");
   assert.strictEqual(gate().g0, "defer", "record spent: back to defer");
+  fs.rmSync(APPROVAL, { force: true });
+});
+caseEnd();
+
+// #3198 Step C: `--finding-key` may repeat. Two or more keys skip the HIGH auto condition and always
+// consume approvals for every key at once; one missing approval defers with `bundle approval incomplete`
+// and consumes nothing. One key keeps the #2019 result. eval-confirm-gate.sh wiring:
+// tests/skills/feat-1763-confirm-gate-matrix.sh. Assumption: the defer reason reads `bundle approval incomplete`.
+const [KH, KM, KX] = ["a1a1b2b2", "c3c3d4d4", "e5e5f6f6"];
+const FINAL = "notes-promotion.final-list";
+const keysArgs = (...keys) => keys.flatMap((k) => ["--finding-key", k]);
+const rawApproval = () => (fs.existsSync(APPROVAL) ? fs.readFileSync(APPROVAL) : null);
+const leftKeys = () => (fs.existsSync(APPROVAL) ? JSON.parse(fs.readFileSync(APPROVAL, "utf8")).records.flatMap((r) => r.keys || [r.type]).sort() : []);
+// highAuto() — a HIGH claim that meets every leg of the #2019 auto condition.
+function highAuto() {
+  claim("HIGH", HIGH_BODY);
+  review("upheld", "HIGH", sha(CLAIM));
+}
+
+caseBegin("bundle-skips-high-auto-and-defers", "bin/finding-filing-gate");
+test("bundle-skips-high-auto-and-defers: a HIGH+MEDIUM bundle with no approval defers even when the auto condition holds", () => {
+  highAuto();
+  fs.rmSync(APPROVAL, { force: true });
+  const r = gate(...keysArgs(KH, KM));
+  assert.strictEqual(r.status, 0, "exit 0");
+  assert.strictEqual(r.g0, "defer", "bundle without approval defers (PM point 1: no auto pass for a bundle)");
+  assert.match(r.reason, /bundle approval incomplete/, "reason names the incomplete bundle approval");
+  assert.strictEqual(r.reasons, 1, "exactly one reason line");
+  // The reviewer-unavailable HIGH branch is skipped as well: still the bundle defer.
+  review("invalid", null, sha(CLAIM));
+  assert.match(gate(...keysArgs(KH, KM)).reason, /bundle approval incomplete/, "unjudged HIGH bundle: bundle defer reason");
+  // A MEDIUM-only bundle defers too (never the single-key `confirm`).
+  claim("MEDIUM", "Slow.");
+  review("upheld", "MEDIUM", sha(CLAIM));
+  assert.strictEqual(gate(...keysArgs(KM, KX)).g0, "defer", "MEDIUM bundle without approval defers");
+});
+caseEnd();
+
+caseBegin("bundle-partial-approval-consumes-nothing", "bin/finding-filing-gate");
+test("bundle-partial-approval-consumes-nothing: one approved key out of two defers and leaves the file byte-identical", () => {
+  highAuto();
+  approval([{ type: "askuser-answer", dialog_id: FINAL, keys: [KH] }]);
+  const before = rawApproval();
+  const r = gate(...keysArgs(KH, KM));
+  assert.strictEqual(r.g0, "defer", "partial bundle approval defers");
+  assert.match(r.reason, /bundle approval incomplete/, "bundle defer reason");
+  assert.ok(before.equals(rawApproval()), "the approval file is byte-identical: the approved key is not spent");
+});
+caseEnd();
+
+caseBegin("bundle-full-approval-passes-once", "bin/finding-filing-gate");
+test("bundle-full-approval-passes-once: every key approved passes and consumes all of them; a rerun defers", () => {
+  highAuto();
+  approval([{ type: "askuser-answer", dialog_id: FINAL, keys: [KH, KM, KX] }]);
+  const r = gate(...keysArgs(KH, KM));
+  assert.strictEqual(r.g0, "pass", "fully approved bundle passes");
+  assert.deepStrictEqual(leftKeys(), [KX], "both bundle keys consumed; the unrelated key stays");
+  assert.strictEqual(gate(...keysArgs(KH, KM)).g0, "defer", "the same bundle again: approvals spent, defer");
+  // A typed /issue-create covers the whole bundle once.
+  claim("MEDIUM", "Slow.");
+  review("upheld", "MEDIUM", sha(CLAIM));
+  approval([{ type: "typed-command" }]);
+  assert.strictEqual(gate(...keysArgs(KH, KM, KX)).g0, "pass", "typed-command approves a bundle of 3");
+  assert.deepStrictEqual(leftKeys(), [], "typed-command record consumed");
+});
+caseEnd();
+
+caseBegin("single-key-unchanged", "bin/finding-filing-gate");
+test("single-key-unchanged: one --finding-key keeps the #2019 results", () => {
+  highAuto();
+  approval([{ type: "typed-command" }]);
+  assert.strictEqual(gate(...keysArgs(KH)).g0, "pass", "HIGH auto condition passes for one key");
+  assert.deepStrictEqual(leftKeys(), ["typed-command"], "the auto pass consumes nothing");
+  claim("MEDIUM", "Slow.");
+  review("upheld", "MEDIUM", sha(CLAIM));
+  fs.rmSync(APPROVAL, { force: true });
+  assert.strictEqual(gate(...keysArgs(KM)).g0, "confirm", "MEDIUM, no approval: confirm (not the bundle defer)");
+  approval([{ type: "askuser-answer", dialog_id: FINAL, keys: [KM] }]);
+  assert.strictEqual(gate(...keysArgs(KM)).g0, "pass", "MEDIUM with its approval: pass");
+});
+caseEnd();
+
+caseBegin("other-flags-still-refuse-repeats", "bin/finding-filing-gate");
+test("other-flags-still-refuse-repeats: only --finding-key may repeat", () => {
+  highAuto();
+  approval([{ type: "typed-command" }]);
+  const ROWS = [
+    ["--session twice", ["--session", SID, "--session", SID, "--review", REVIEW, "--claim", CLAIM]],
+    ["--review twice", ["--session", SID, "--review", REVIEW, "--review", REVIEW, "--claim", CLAIM]],
+    ["--claim twice", ["--session", SID, "--review", REVIEW, "--claim", CLAIM, "--claim", CLAIM]],
+    ["--finding-key with no value", ["--session", SID, "--review", REVIEW, "--claim", CLAIM, "--finding-key"]],
+  ];
+  for (const [name, args] of ROWS) {
+    const r = g0(args);
+    assert.strictEqual(r.g0, "confirm", `${name}: confirm`);
+    assert.match(r.reason, /bad arguments/, `${name}: bad arguments`);
+  }
+  assert.deepStrictEqual(leftKeys(), ["typed-command"], "refused arguments consume nothing");
   fs.rmSync(APPROVAL, { force: true });
 });
 caseEnd();

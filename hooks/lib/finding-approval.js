@@ -25,7 +25,11 @@ const FINDING_APPROVAL_SKILL = "issue-create";
 const APPROVAL_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const APPROVAL_FUTURE_TOLERANCE_MS = 60 * 1000;
 const KEY_RE = /^[0-9a-f]{8}$/;
-const LABEL_KEY_RE = /\[k:([0-9a-f]{8})\]/g;
+const LABEL_TAG_RE = /\[k:([0-9a-f]{8})\]|\[kb:([0-9a-f]{8}(?:\+[0-9a-f]{8})*)\]/g;
+const LABEL_SPLIT_RE = /(?<=\[(?:k:[0-9a-f]{8}|kb:[0-9a-f]{8}(?:\+[0-9a-f]{8})*)\])\s*,\s*/;
+const BUNDLE_DIALOG_IDS = Object.freeze(["notes-promotion.final-list"]);
+const BUNDLE_MAX_KEYS = 4;
+const APPROVAL_LABEL_MAX_CHARS = 80;
 const MUTATE_ATTEMPTS = 5;
 
 const sha8 = (text) => crypto.createHash("sha256").update(String(text), "utf8").digest("hex").slice(0, 8);
@@ -138,19 +142,44 @@ function takePendingAndRecord(sid, toolUseId, decide) {
   return taken;
 }
 
-// labelKeys(value): the keys of the chosen labels — one key per label; a label holding 0 or 2+
-// keys contributes nothing. Values may be a string, an array, or a comma-joined string.
-function labelKeys(value) {
+// bundleTag(keys): the `[kb:a+b...]` tag of 2..BUNDLE_MAX_KEYS distinct keys; throws otherwise.
+function bundleTag(keys) {
+  if (!Array.isArray(keys) || keys.length < 2 || keys.length > BUNDLE_MAX_KEYS) throw new Error("bundleTag: 2..BUNDLE_MAX_KEYS keys required");
+  if (!keys.every((k) => typeof k === "string" && KEY_RE.test(k))) throw new Error("bundleTag: every key must be 8 lowercase hex");
+  if (new Set(keys).size !== keys.length) throw new Error("bundleTag: duplicate key");
+  return `[kb:${keys.join("+")}]`;
+}
+
+// neutralizeTags(text): untrusted text with every `[k:` / `[kb:` opener turned into `(`, so quoted
+// notes text can never carry an approval tag into a label.
+function neutralizeTags(text) {
+  return String(text).replace(/\[(?=kb?:)/g, "(");
+}
+
+function bundleKeys(body) {
+  const keys = body.split("+");
+  if (keys.length < 2 || keys.length > BUNDLE_MAX_KEYS || new Set(keys).size !== keys.length) return [];
+  return keys;
+}
+
+// labelKeys(value, dialogId): the keys of the chosen labels. A label counts only when it holds
+// exactly one `[k:]`/`[kb:]` tag; `[kb:]` yields keys only on a BUNDLE_DIALOG_IDS dialog.
+// Values may be a string, an array, or a comma-joined string.
+function labelKeys(value, dialogId) {
   const labels = [];
   const push = (v) => {
     if (typeof v !== "string") return;
-    for (const part of v.split(/(?<=\[k:[0-9a-f]{8}\])\s*,\s*/)) labels.push(part);
+    for (const part of v.split(LABEL_SPLIT_RE)) labels.push(part);
   };
   if (Array.isArray(value)) value.forEach(push); else push(value);
+  const bundleOk = BUNDLE_DIALOG_IDS.includes(dialogId);
   const keys = [];
   for (const label of labels) {
-    const found = Array.from(label.matchAll(LABEL_KEY_RE), (m) => m[1]);
-    if (found.length === 1 && !keys.includes(found[0])) keys.push(found[0]);
+    const tags = Array.from(label.matchAll(LABEL_TAG_RE));
+    if (tags.length !== 1) continue;
+    const [, single, bundle] = tags[0];
+    const found = single ? [single] : (bundleOk ? bundleKeys(bundle) : []);
+    for (const k of found) if (!keys.includes(k)) keys.push(k);
   }
   return keys;
 }
@@ -172,43 +201,74 @@ function matchRecord(records, key, nowMs) {
   return -1;
 }
 
-// consumeApproval(sid, key, nowMs) -> { approved, reason }. Reads only this session's file.
-function consumeApproval(sid, key, nowMs) {
+// takeKeys(records, keys, now): consume every key on a copy of records; one live typed-command
+// record covers every key of this one filing. Returns { records, missing, type }.
+function takeKeys(records, keys, now) {
+  const recs = records.map((r) => (r && Array.isArray(r.keys) ? Object.assign({}, r, { keys: r.keys.slice() }) : r));
+  const missing = [];
+  let typed = false;
+  let type = null;
+  for (const key of keys) {
+    const idx = matchRecord(recs, key, now);
+    if (idx < 0) {
+      if (!typed) missing.push(key);
+      continue;
+    }
+    const r = recs[idx];
+    type = type || r.type;
+    if (r.type === "askuser-answer") {
+      r.keys = r.keys.filter((k) => k !== key);
+      if (r.keys.length === 0) recs[idx] = null;
+    } else {
+      recs[idx] = null;
+      typed = true;
+    }
+  }
+  return { records: recs.filter((r) => r !== null), missing, type };
+}
+
+// consumeApprovals(sid, keys, nowMs) -> { ok, missing, reason }. Every key or none: the file is
+// left untouched unless all keys match a live record. Reads only this session's file.
+function consumeApprovals(sid, keys, nowMs) {
   const now = typeof nowMs === "number" ? nowMs : Date.now();
+  const want = (Array.isArray(keys) ? keys : []).map(String);
+  if (want.length === 0) return { ok: false, missing: [], reason: "no finding key" };
   let file;
   let raw;
   try {
     file = approvalPathFor(sid);
     raw = readRaw(file);
   } catch (_e) {
-    return { approved: false, reason: "approval file unreadable" };
+    return { ok: false, missing: want, reason: "approval file unreadable" };
   }
-  if (raw === null) return { approved: false, reason: "no approval record" };
+  if (raw === null) return { ok: false, missing: want, reason: "no approval record" };
   const state = parseApproval(raw, sid);
-  if (!state) return { approved: false, reason: "approval file invalid or of another session" };
-  const idx = matchRecord(state.records, String(key), now);
-  if (idx < 0) return { approved: false, reason: "no matching approval" };
-  if (consumeExactFile(file, raw) !== "consumed") return { approved: false, reason: "approval claim lost" };
-  const rec = state.records[idx];
-  if (rec.type === "askuser-answer") {
-    const keys = rec.keys.filter((k) => k !== String(key));
-    if (keys.length > 0) state.records[idx] = Object.assign({}, rec, { keys });
-    else state.records.splice(idx, 1);
-  } else {
-    state.records.splice(idx, 1);
-  }
+  if (!state) return { ok: false, missing: want, reason: "approval file invalid or of another session" };
+  const taken = takeKeys(state.records, want, now);
+  if (taken.missing.length > 0) return { ok: false, missing: taken.missing, reason: "no matching approval" };
+  if (consumeExactFile(file, raw) !== "consumed") return { ok: false, missing: [], reason: "approval claim lost" };
+  state.records = taken.records;
   if (state.records.length > 0 || state.pending.length > 0) {
     try {
       fs.writeFileSync(file, JSON.stringify(state), { flag: "wx", mode: 0o600 });
     } catch (_e) { /* EEXIST: the hook's newer file wins; the remainder is dropped */ }
   }
-  return { approved: true, reason: rec.type };
+  return { ok: true, missing: [], reason: taken.type };
+}
+
+// consumeApproval(sid, key, nowMs) -> { approved, reason }: the single-key form of consumeApprovals.
+function consumeApproval(sid, key, nowMs) {
+  const r = consumeApprovals(sid, [String(key)], nowMs);
+  return { approved: r.ok, reason: r.reason };
 }
 
 module.exports = {
   FINDING_APPROVAL_MARKER_KIND,
   FINDING_APPROVAL_SKILL,
   APPROVAL_DIALOG_IDS,
+  BUNDLE_DIALOG_IDS,
+  BUNDLE_MAX_KEYS,
+  APPROVAL_LABEL_MAX_CHARS,
   APPROVAL_MAX_AGE_MS,
   APPROVAL_FUTURE_TOLERANCE_MS,
   KEY_RE,
@@ -221,6 +281,9 @@ module.exports = {
   removeApprovalFile,
   addPending,
   takePendingAndRecord,
+  bundleTag,
+  neutralizeTags,
   labelKeys,
+  consumeApprovals,
   consumeApproval,
 };

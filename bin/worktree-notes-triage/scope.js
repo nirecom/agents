@@ -12,6 +12,7 @@ const {
 } = require("../lib/this-pr-open");
 const { markEntryRescoped, markEntryUnrescoped } = require("../../hooks/lib/worktree-notes-sections");
 const { triageEntries } = require("./groups");
+const { isBatchRef, runBatch } = require("./batch");
 
 const RESCOPABLE = Object.freeze(["this-pr-unfixed", "fixed-unverified"]);
 
@@ -87,6 +88,7 @@ function runScope(io, cmd, args) {
   if (cmd === "open-this-pr") return cmdOpenThisPr(io, args[0]);
   if (cmd === "check") return cmdCheck(io, args);
   if (cmd === "rescope") return cmdRescope(io, args[0], args[1]);
+  if (isBatchRef(args[1])) return runBatch(io, "unrescope", args[0], args[1]);
   return cmdUnrescope(io, args[0], args[1]);
 }
 

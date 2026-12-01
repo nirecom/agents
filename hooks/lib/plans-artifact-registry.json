@@ -65,6 +65,7 @@
     { "kind": "issue-create-bulk-manifest", "source": "bulk-dispatch-[^/]*\\.tsv", "retention": "non-plan" },
     { "kind": "sweep-issues", "source": "sweep-issues-(?:survivors|decisions)\\.tsv", "retention": "non-plan" },
     { "kind": "refactor-prompts-scan", "source": "refactor-prompts-scan\\.json", "retention": "non-plan" },
+    { "kind": "followup-consult", "source": "followup-consult(?:\\.json|-message\\.md|-self\\.txt)", "retention": "non-plan", "note": "The notes-promotion follow-up consultation of bin/worktree-notes-triage/consult (#3198): record, PM message, the session's own judgment." },
     { "kind": "note", "source": "note-[a-z0-9]+(?:-[a-z0-9]+)*\\.(?:md|txt|json|tsv)", "retention": "non-plan" },
     { "kind": "user-requested", "source": "user-requested-[a-z0-9]+(?:-[a-z0-9]+)*\\.(?:md|txt|json|tsv)", "retention": "user-requested", "note": "Usage rule (only when the user explicitly asks for a separate file): docs/architecture/claude-code/state-dirs.md, Artifacts table." },
     { "kind": "sweep-plans-approved-sessions", "source": "sweep-plans-approved-sessions\\.txt", "retention": "non-plan" },

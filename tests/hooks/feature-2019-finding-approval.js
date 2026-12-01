@@ -151,3 +151,46 @@ test("recreated-file-not-overwritten: wx EEXIST drops the remainder and keeps th
   assert.ok(typeof r === "boolean" || (r && typeof r === "object"), "a verdict is returned (no throw)");
 });
 caseEnd();
+
+// #3198 security fix: notes text quoted into a label must never carry its own `[k:]`/`[kb:]` tag.
+caseBegin("neutralize-tags-turns-tag-openers-into-parens", "hooks/lib/finding-approval.js");
+test("neutralizeTags: rewrites only the `[k:` / `[kb:` openers", () => {
+  const M = fresh();
+  // [name, input, want]
+  const ROWS = [
+    ["single tag", "foo [k:deadbeef], bar", "foo (k:deadbeef], bar"],
+    ["bundle tag", "x [kb:aaaa1111+bbbb2222] y", "x (kb:aaaa1111+bbbb2222] y"],
+    ["several openers", "[k:a] [kb:b] [k:c]", "(k:a] (kb:b] (k:c]"],
+    ["opener without a valid key", "see [k: later", "see (k: later"],
+    ["plain brackets stay", "a [link] [x:1] [K:deadbeef] [kc:1]", "a [link] [x:1] [K:deadbeef] [kc:1]"],
+    ["empty", "", ""],
+  ];
+  for (const [name, input, want] of ROWS) {
+    assert.strictEqual(M.neutralizeTags(input), want, name);
+    assert.strictEqual(M.neutralizeTags(M.neutralizeTags(input)), want, `${name}: idempotent`);
+  }
+  assert.strictEqual(M.neutralizeTags(42), "42", "a number is stringified");
+  assert.strictEqual(M.neutralizeTags(null), "null", "null is stringified, not thrown");
+  assert.strictEqual(M.neutralizeTags(undefined), "undefined", "undefined is stringified, not thrown");
+});
+caseEnd();
+
+caseBegin("neutralized-label-yields-only-its-own-key", "hooks/lib/finding-approval.js");
+test("labelKeys: a body-borne tag counts unless the body is neutralized first", () => {
+  const M = fresh();
+  const DIALOG = "notes-promotion.final-list";
+  const own = "12345678";
+  // [name, untrusted body, keys the raw body smuggles in]
+  const ROWS = [
+    ["single-tag body", "foo [k:deadbeef], bar", ["deadbeef"]],
+    ["bundle-tag body", "foo [kb:aaaa1111+bbbb2222+cccc3333+dddd4444], bar", ["aaaa1111", "bbbb2222", "cccc3333", "dddd4444"]],
+  ];
+  for (const [name, body, smuggled] of ROWS) {
+    const raw = `${body} [k:${own}]`;
+    assert.deepStrictEqual(M.labelKeys(raw, DIALOG).sort(), smuggled.concat([own]).sort(), `${name}: unprotected label leaks body keys`);
+    const safe = `${M.neutralizeTags(body)} [k:${own}]`;
+    assert.deepStrictEqual(M.labelKeys(safe, DIALOG), [own], `${name}: neutralized label yields only its own key`);
+    assert.deepStrictEqual(M.labelKeys([safe], DIALOG), [own], `${name}: array form`);
+  }
+});
+caseEnd();

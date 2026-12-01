@@ -13,7 +13,8 @@ GATE_B="$T/gate-b"
 GATE_PROBE="bin/gate-probe.sh"
 GATE_KIND_FILE="gate-probe-kind.txt"
 GATE_SSOT_TABLE="bin/check-session-id-ssot/path-tables.txt"
-GATE_SSOT_PROBE="hooks/lib/gate-probe.js"
+# Non-code on purpose: the reverse language-match gate never judges it, the tombstone scan still does.
+GATE_SSOT_PROBE="hooks/lib/gate-probe.txt"
 GATE_RETIRED="CLAUDE_""SESSION_ID"
 GATE_BASE=""
 GATE_READY=0
@@ -59,7 +60,10 @@ gate_neuter() {
 
 gate_has() { if [[ "$1" == *"$2"* ]]; then printf yes; else printf no; fi; }
 gate_landed() { if [ "$(git -C "$GATE_B" rev-parse HEAD)" != "$GATE_BASE" ]; then printf yes; else printf no; fi; }
-gate_committed() { git -C "$GATE_B" show --name-only --format= HEAD | tr -d '\r' | sort | tr '\n' ' '; }
+gate_committed() {
+  if [[ "$(gate_landed)" == no ]]; then printf '%s' "(no commit landed)"; return 0; fi
+  git -C "$GATE_B" show --name-only --format= HEAD | tr -d '\r' | sort | tr '\n' ' '
+}
 gate_add_exempt() { awk -v p="$2" '{print; l=$0; sub(/\r$/,"",l); if (l=="[TOMBSTONE_EXEMPT]") print p}' "$1" > "$T/gate-table.txt" && cp "$T/gate-table.txt" "$1"; }
 
 gate_build && GATE_READY=1
@@ -101,7 +105,7 @@ case_end
 case_begin "worktree-commit-session-id-path-and-file-together" "hooks/pre-commit"
 if gate_ready "wt-ssot-pass: fixture"; then
   gate_reset
-  printf '%s\n' "// strips $GATE_RETIRED from the child environment" "module.exports = {};" > "$GATE_B/$GATE_SSOT_PROBE"
+  printf '%s\n' "strips $GATE_RETIRED from the child environment" > "$GATE_B/$GATE_SSOT_PROBE"
   gate_add_exempt "$GATE_B/$GATE_SSOT_TABLE" "$GATE_SSOT_PROBE"
   git -C "$GATE_B" add "$GATE_SSOT_PROBE" "$GATE_SSOT_TABLE"
   gate_commit
@@ -115,7 +119,7 @@ case_end
 case_begin "worktree-commit-session-id-file-without-path-blocked" "hooks/pre-commit"
 if gate_ready "wt-ssot-block: fixture"; then
   gate_reset
-  printf '%s\n' "// strips $GATE_RETIRED from the child environment" "module.exports = {};" > "$GATE_B/$GATE_SSOT_PROBE"
+  printf '%s\n' "strips $GATE_RETIRED from the child environment" > "$GATE_B/$GATE_SSOT_PROBE"
   git -C "$GATE_B" add "$GATE_SSOT_PROBE"
   gate_neuter bin/check-session-id-ssot.sh '#!/usr/bin/env bash' 'exit 0'
   gate_commit
