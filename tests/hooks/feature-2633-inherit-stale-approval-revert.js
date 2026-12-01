@@ -237,17 +237,17 @@ check("re-approve: outline complete on disk", rawStatus(D, "outline") === "compl
 }));
 caseEnd();
 
-caseBegin("confirm-outline-off-completes-after-revert", "hooks/workflow-state/inheritance/apply.js");
-test("confirm-outline-off-completes-after-revert", () => noNewFailures(() => failures, () => {
+caseBegin("confirm-outline-off-keeps-stale-outline-complete", "hooks/workflow-state/inheritance/apply.js");
+test("confirm-outline-off-keeps-stale-outline-complete", () => noNewFailures(() => failures, () => {
 const { U, D } = setup("off", { stale: "outline", cfg: ["CONFIRM_INTENT=on", "CONFIRM_OUTLINE=off", "CONFIRM_DETAIL=on"] });
-inherit(D, U);
-check("off waiver: a stale confirm-sentinel record still reverts outline under CONFIRM_OUTLINE=off",
-  annot(D, "outline", "inherit_revert_reason") === "approval:artifact-hash-mismatch", annot(D, "outline", "inherit_revert_reason"));
-let threw = null;
-try { completeStep(D, "outline"); } catch (e) { threw = `${e.code || e.name}: ${e.message}`; }
-check("off waiver: after the record is revoked, markStep outline completes", threw === null, threw);
-const last = evs(D).filter((e) => e.kind === "plan_approval" && e.step === "outline").pop();
-check("off waiver: completion stamped confirm-flag-off", !!last && last.source === "confirm-flag-off", JSON.stringify(last));
+const r = inherit(D, U);
+check("off waiver: inheritance succeeds", r.error === null, r.error && r.error.message);
+check("off waiver: outline stays raw complete", rawStatus(D, "outline") === "complete", rawStatus(D, "outline"));
+check("off waiver: no inherit_revert_reason on outline", annot(D, "outline", "inherit_revert_reason") === null, annot(D, "outline", "inherit_revert_reason"));
+const v = CA.evaluateCompletionApproval(D, "outline", WS.readState(D));
+check("off waiver: verdict approved as confirm-flag-off", v.approved === true && v.source === "confirm-flag-off", JSON.stringify(v));
+const added = appended(D).filter((e) => e.step === "outline");
+check("off waiver: nothing appended for outline (no revert, no new approval)", added.length === 0, JSON.stringify(added.map((e) => e.kind)));
 }));
 caseEnd();
 

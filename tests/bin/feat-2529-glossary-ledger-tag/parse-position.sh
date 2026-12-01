@@ -16,8 +16,8 @@ lt_eq "numbered: tag kept at the end of TEXT" "the heading is spelled another wa
 lt_eq "numbered: parsed TEXT is tagged" 0 "$(lt_rc cl_is_drift_tagged "$t")"
 
 # Reduce the numbered round into a fresh test-review ledger.
-lt cl_stage "$PP/stage-tr" test-review 1 codex COMPLETE COMPLETE "$PP/num.out" >/dev/null 2>&1
-staged="$(cat "$PP"/stage-tr/test-review-round-1-delta-codex.txt 2>/dev/null)"
+lt cl_stage "$PP/stage-tr" test-review 1 review-plan-codex COMPLETE COMPLETE "$PP/num.out" >/dev/null 2>&1
+staged="$(cat "$PP"/stage-tr/test-review-round-1-delta-review-plan-codex.txt 2>/dev/null)"
 lt_has "staging (test-review) keeps the tag" "[glossary-drift term=foo bar]" "$staged"
 lt cl_reduce "$PP/none.txt" "$PP/stage-tr/*" 1 test-review "$PP/tr-ledger.txt" >/dev/null 2>&1
 row="$(grep -m1 '^C1|' "$PP/tr-ledger.txt" 2>/dev/null | cut -d'|' -f11-)"
@@ -47,6 +47,6 @@ lt_has "staging (review-security-shared) keeps the tag" "[glossary-drift term=fo
   "$(cat "$PP"/stage-rs/review-security-shared-round-1-delta-review-code-codex.txt 2>/dev/null)"
 
 # Staging outline-plan from the numbered parse.
-lt cl_stage "$PP/stage-op" outline-plan 1 codex COMPLETE COMPLETE "$PP/num.out" >/dev/null 2>&1
+lt cl_stage "$PP/stage-op" outline-plan 1 review-plan-codex COMPLETE COMPLETE "$PP/num.out" >/dev/null 2>&1
 lt_has "staging (outline-plan) keeps the tag" "[glossary-drift term=foo bar]" \
-  "$(cat "$PP"/stage-op/outline-plan-round-1-delta-codex.txt 2>/dev/null)"
+  "$(cat "$PP"/stage-op/outline-plan-round-1-delta-review-plan-codex.txt 2>/dev/null)"

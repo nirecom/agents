@@ -19,6 +19,7 @@ check "M1-pre. outline is pending before --mark" \
   "pending" "$(read_state_status "$SID" "outline")"
 run_next_step_rc --session "$SID" --mark outline complete
 check_nonzero "M1. --mark outline complete w/o approval → nonzero exit" "$RC"
+check_contains "M1r. refusal names the missing user approval" "requires recorded user approval" "$STDERR"
 check "M1b. --mark outline complete w/o approval → state still outline=pending" \
   "pending" "$(read_state_status "$SID" "outline")"
 
@@ -102,6 +103,7 @@ check "M4c-pre. outline is pending before --mark" \
   "pending" "$(read_state_status "$SID" "outline")"
 run_next_step_rc --session "$SID" --mark outline
 check_nonzero "M4c. --mark outline (value-less form) w/o approval → nonzero exit" "$RC"
+check_contains "M4cr. refusal names the missing user approval" "requires recorded user approval" "$STDERR"
 check "M4c2. --mark outline (value-less form) w/o approval → state still outline=pending" \
   "pending" "$(read_state_status "$SID" "outline")"
 
@@ -129,6 +131,7 @@ check "M6-pre. detail is pending before --mark" \
   "pending" "$(read_state_status "$SID" "detail")"
 run_next_step_rc --session "$SID" --mark detail complete
 check_nonzero "M6. --mark detail complete w/o approval → nonzero exit" "$RC"
+check_contains "M6r. refusal names the missing user approval" "requires recorded user approval" "$STDERR"
 check "M6b. --mark detail complete w/o approval → state still detail=pending" \
   "pending" "$(read_state_status "$SID" "detail")"
 

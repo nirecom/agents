@@ -226,9 +226,9 @@ test("combinedGlossary returns term records with the declared fields", () => {
   const r = load("hooks/workflow-state/glossary-check/scope/sources.js").combinedGlossary({ repoDir: repo });
   assert.ok(r.ok, JSON.stringify(r));
   const byTerm = (t) => r.terms.filter((x) => x && x.term === t);
-  // Short forms are a write-time declaration only: the drift records carry { term, identifiers }.
-  assert.deepStrictEqual(byTerm("allow-deny hook"), [{ term: "allow-deny hook", identifiers: ["allow-deny-hook", "allow_deny_hook"] }]);
-  assert.deepStrictEqual(byTerm("status line"), [{ term: "status line", identifiers: [] }]);
+  // Short forms are not matched for drift, but the term record carries them next to identifiers.
+  assert.deepStrictEqual(byTerm("allow-deny hook"), [{ term: "allow-deny hook", identifiers: ["allow-deny-hook", "allow_deny_hook"], shortForms: [] }]);
+  assert.deepStrictEqual(byTerm("status line"), [{ term: "status line", identifiers: [], shortForms: ["status"] }]);
 });
 caseEnd();
 

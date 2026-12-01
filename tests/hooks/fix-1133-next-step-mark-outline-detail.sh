@@ -120,25 +120,6 @@ read_state_status() {
   " "$state_file" 2>/dev/null || echo "MISSING"
 }
 
-# Run next-step for verdict output (always exits 0; KEY=value lines on stdout).
-run_next_step() {
-  WORKFLOW_STATE_DIR="$WORKFLOW_DIR" WORKFLOW_PLANS_DIR="$PLANS_DIR" \
-    run_with_timeout node "$NEXT_STEP" "$@" 2>/dev/null || true
-}
-
-# Run next-step capturing exit code + stderr.
-# Sets globals: RC, STDERR.
-run_next_step_rc() {
-  local err_file="$TMPDIR_BASE/stderr.$RANDOM"
-  set +e
-  WORKFLOW_STATE_DIR="$WORKFLOW_DIR" WORKFLOW_PLANS_DIR="$PLANS_DIR" \
-    run_with_timeout node "$NEXT_STEP" "$@" >/dev/null 2>"$err_file"
-  RC=$?
-  set -e
-  STDERR="$(cat "$err_file" 2>/dev/null || true)"
-  rm -f "$err_file"
-}
-
 # Run reconcile-state capturing stdout.
 # Sets global: RECONCILE_OUT
 run_reconcile() {
@@ -280,39 +261,15 @@ REVIEW_SECURITY_COMPLETE_RUN_TESTS_PENDING() {
 EOF
 }
 
-# seed_approval <sid> <step> : create the <sid>-<step>.md plan artifact and record
-# a matching plan_approvals[step] entry (source confirm-sentinel + artifact sha256)
-# directly in the state file. Post-#1133 this is what a user CONFIRM sentinel
-# leaves behind, and it is the precondition for completing a gated step.
-seed_approval() {
-  local sid="$1" step="$2"
-  local artifact="$PLANS_DIR/${sid}-${step}.md"
-  [ -f "$artifact" ] || printf 'plan\n' > "$artifact"
-  # The sha comes from the real computeArtifactSha (#2277), not a raw file digest.
-  run_with_timeout node "$PLAN_APPROVAL_FIXTURE" inject "$WORKFLOW_DIR/${sid}.json" "$step" >/dev/null ||
-    echo "FAIL: seed_approval($sid, $step): could not record the approval"
-}
-
-setup_repo() {
-  local repo="$TMPDIR_BASE/repo-$RANDOM"
-  mkdir -p "$repo"
-  git -C "$repo" init -q
-  git -C "$repo" config core.hooksPath /dev/null
-  git -C "$repo" config user.email "test@example.com"
-  git -C "$repo" config user.name "Test"
-  echo "init" > "$repo/README.md"
-  git -C "$repo" add README.md
-  git -C "$repo" commit -q --no-verify -m "initial"
-  echo "$repo"
-}
-
 # ---------------------------------------------------------------------------
-# Source test sections
+# Source test sections (record-fixture.sh first: run_next_step*, seed_approval, setup_repo)
 # ---------------------------------------------------------------------------
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUB_DIR="$SCRIPT_DIR/fix-1133-next-step-mark-outline-detail"
 
+# shellcheck source=/dev/null
+. "$SUB_DIR/record-fixture.sh"
 # shellcheck source=/dev/null
 . "$SUB_DIR/mark.sh"
 # shellcheck source=/dev/null
