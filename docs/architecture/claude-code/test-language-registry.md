@@ -117,6 +117,7 @@ A reader that fails any other way reads as `malformed` with reason `reader`.
 
 **Same-shell contract.** `crr_read` leaves the `TRP_CASE_*` globals of the file it read, and the `deps` / `leftover-defs` ops read them in that shell instead of re-parsing case ranges, so call them right after `crr_read` on the same file, never in a subshell of their own.
 An analyzer-backed `deps` op checks the analyzer's case order against those globals; with none set, it runs the file's test case reader into locals first.
+The bash `deps` op never reads case ranges itself: with none set, it returns 0 with no output, the same as for a file with no cases, so an empty result of a direct call does not prove there are none.
 
 | `caseEmbedRules` op | Output (empty = nothing found) |
 |---|---|

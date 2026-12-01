@@ -1,6 +1,7 @@
 # The deps op contract (#2502 S1): registration, rules-doc, the deps column crr_read fills per
 # case, the reader child's untouched output, rc 2 for an unknown op and rc 69 without the
 # runtime. Sourced by tests/bin/feature-2502-case-embed-order.sh.
+# Also (#2783): the deps op called directly under nounset, without crr_read in the shell.
 # shellcheck shell=bash
 
 echo ""
@@ -60,6 +61,49 @@ check_runtime_missing() {
   done
 }
 
+# Child shell: <checkout> <id> <file> <deps-stdout-file>. Only the registry loader is sourced:
+# case-record-reader.sh would declare the case arrays and hide the defect.
+read -r -d '' DIRECT_DEPS_CHILD <<'SH' || true
+set -u
+. "$1/bin/lib/test-language-registry.sh" || exit 97
+tlr_load || exit 96
+# Read the status on the next line: a nounset error can drop the rest of an `||` list and run
+# on, which would leave a preset status of 0.
+tlr_call_part "$2" caseEmbedRules deps "$3" >"$4"
+r=$?
+compgen -v TRP_CASE_ || true
+printf 'reached\n'
+exit "$r"
+SH
+readonly DIRECT_DEPS_CHILD
+
+# check_direct_deps <id> — rc 0, one line per case, and no TRP_CASE_* variable left in the
+# caller's shell.
+check_direct_deps() {
+  local id="$1" out err after idx rc=0
+  need_rt "$id" || return 0
+  out="$TMPBASE/direct-$id.out" err="$TMPBASE/direct-$id.err"
+  : >"$out"
+  after="$(run_with_timeout 120 bash -c "$DIRECT_DEPS_CHILD" _ "$DEPS_CO" "$id" "$DEPS_CO/$L_REL" "$out" 2>"$err")" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    pass "$id direct deps: rc=0"
+  else
+    fail "$id direct deps: rc=0" "rc=$rc stderr=[$(head -c 300 "$err")]"
+  fi
+  idx="$(cut -f1 "$out" | tr '\n' ' ')"
+  if [ "$idx" = "0 1 2 " ]; then
+    pass "$id direct deps: indexes 0 1 2"
+  else
+    fail "$id direct deps: indexes 0 1 2" "got=[$idx] stderr=[$(head -c 300 "$err")]"
+  fi
+  after="$(printf '%s' "$after" | tr '\n' ' ')"
+  if [ "$after" = "reached" ]; then
+    pass "$id direct deps: no TRP_CASE_* left in the caller"
+  else
+    fail "$id direct deps: no TRP_CASE_* left in the caller" "after=[$after] stderr=[$(head -c 300 "$err")]"
+  fi
+}
+
 case_begin "pester-deps-contract" "bin/lib/test-language-parts/pester-case-embed.sh"
 check_contract pester
 case_end
@@ -82,4 +126,16 @@ case_end
 
 case_begin "js-runtime-missing" "bin/lib/test-language-parts/js-case-embed.sh"
 check_runtime_missing js
+case_end
+
+case_begin "pester-deps-direct-nounset" "bin/lib/test-language-parts/case-embed-common.sh"
+check_direct_deps pester
+case_end
+
+case_begin "pytest-deps-direct-nounset" "bin/lib/test-language-parts/case-embed-common.sh"
+check_direct_deps pytest
+case_end
+
+case_begin "js-deps-direct-nounset" "bin/lib/test-language-parts/case-embed-common.sh"
+check_direct_deps js
 case_end

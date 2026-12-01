@@ -1,5 +1,6 @@
 # The bash caseEmbedRules part, reached through the registry after crr_read in the same
 # shell: rules-doc, deps, leftover-defs, self-impl, skip-reason, result-summary.
+# One case calls deps directly under nounset, without crr_read (#2783).
 # Sourced by the dispatcher.
 
 echo ""
@@ -24,6 +25,19 @@ extra="$(printf '%s\n' "$OP_OUT" | awk -F'\t' '$1 == "1" && $2 != "" { print }')
 assert_eq "case 1 has no deps: [$extra]" "case 1 has no deps: []"
 op "$SCRIPT_CHECKOUT_ROOT" "$FXD/deps-heredoc.sh" deps "$FXD/deps-heredoc.sh"
 assert_eq "heredoc deps: $OP_OUT" "heredoc deps: 0${T}real_fn"
+case_end
+
+case_begin "op-deps-direct-nounset" "bin/lib/test-language-parts/bash-case-embed.sh"
+# Not through `op`, which runs crr_read first. conforming.sh holds two cases, so the empty
+# stdout shows the case ranges are not re-parsed.
+DD_RC=0
+run_with_timeout 120 bash -c 'set -u
+. "$1/bin/lib/test-language-registry.sh" || exit 97
+tlr_load || exit 96
+tlr_call_part bash caseEmbedRules deps "$2"' _ "$SCRIPT_CHECKOUT_ROOT" "$FXD/conforming.sh" >"$TMPBASE/dd.out" 2>"$TMPBASE/dd.err" || DD_RC=$?
+DD_BYTES="$(wc -c <"$TMPBASE/dd.out" | tr -d ' ')"
+assert_eq "bash direct deps: rc=$DD_RC stdout-bytes=$DD_BYTES stderr=[$(head -c 300 "$TMPBASE/dd.err")]" \
+  "bash direct deps: rc=0 stdout-bytes=0 stderr=[]"
 case_end
 
 case_begin "op-leftover-defs" "bin/lib/test-language-parts/bash-case-embed.sh"
