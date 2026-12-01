@@ -392,3 +392,7 @@ Changes: The supervisor audit no longer re-runs after you accept a WARN or make 
 ### FEATURE: PR #3204 (2026-12-01)
 Background: fix(#2969): stop grant bursts for translated glossary definitions
 Changes: Glossary definitions approved in the plan language can now be written to the glossary in the docs language without a separate `WORKFLOW_GLOSSARY_ACCEPTED` grant for each translated entry (#2969).
+
+### FEATURE: PR #3214 (2026-12-01)
+Background: fix(#2734): restore the test file when git add fails in orphan removal
+Changes: When `git add` fails while `/sweep-tests --apply` removes orphan test cases, the test file is now restored to its original content; if it cannot be restored safely, a warning shows where the saved copy is so you can recover it by hand (#2734).
