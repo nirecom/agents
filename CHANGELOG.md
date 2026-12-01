@@ -388,3 +388,7 @@ Changes: Plan and code reviews now report text that assumes one `PROJECT_NFR` va
 ### FEATURE: PR #3206 (2026-12-01)
 Background: feat(#3170, #2859, #3074): stop re-asking the same decision across th...
 Changes: The supervisor audit no longer re-runs after you accept a WARN or make a formatting-only plan edit, and past the audit run cap you can accept a plan stage by name (`WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED: <stage> <reason>`) whatever the CONFIRM_* setting.;After you answer B (fix upstream) in the upstream-inconsistency pause, the reset to the earliest return step no longer asks you to confirm the same decision again.
+
+### FEATURE: PR #3204 (2026-12-01)
+Background: fix(#2969): stop grant bursts for translated glossary definitions
+Changes: Glossary definitions approved in the plan language can now be written to the glossary in the docs language without a separate `WORKFLOW_GLOSSARY_ACCEPTED` grant for each translated entry (#2969).
