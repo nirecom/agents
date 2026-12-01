@@ -94,8 +94,8 @@ test("MAX_JEV_INPUT_CHARS is 30000 and MAX_STATE_CHARS stays 16000", () => {
 caseEnd();
 
 caseBegin("fit-every-point-stage", "hooks/lib/jev/two-stage/jev-input.js");
-test("premise: the registry lists 8 point/stage pairs", () => {
-  assert.strictEqual(PAIRS.length, 8, PAIRS.map((p) => `${p[0]}/${p[1]}`).join(","));
+test("premise: the registry lists 9 point/stage pairs (#3077: detail-skip also runs at complexity)", () => {
+  assert.strictEqual(PAIRS.length, 9, PAIRS.map((p) => `${p[0]}/${p[1]}`).join(","));
 });
 for (const [point, stage, required] of PAIRS) {
   test(`fit-${point}-${stage}: every required (and plan) section full, input within the budget`, () => {

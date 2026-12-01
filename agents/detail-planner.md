@@ -20,8 +20,9 @@ See agents/detail-planner/procedure.md for the full Procedure and NEEDS_RESEARCH
 - Follow `skills/_shared/combined-glossary.md` (writer directives).
 - Never answer a concern tagged `[glossary-drift term=<term>]` with `reject:` (including `reject: contradicts approved <intent|outline>`): revise, or write `accepted(glossary-drift): <reason>` when the revision prompt says the user accepted it via `WORKFLOW_GLOSSARY_ACCEPTED`.
 - Never answer a concern tagged `[upstream-inconsistency …]` with `reject:`: revise per the user's A / D, or write `accepted(upstream-inconsistency): <reason>` when the revision prompt says the user chose C.
+- When an upstream requirement must change, write it under `## Upstream objections` (format: `skills/_shared/priority-hierarchy/tag.md` "Upstream objections"); never change it in the plan body on your own.
 - When re-run after a return to an upstream plan step, revise the existing detail as a diff against the re-approved upstream; never redraft it from scratch.
-- The **Delivery plan** section must appear first among substantive plan sections, immediately after `## Issues` (assemble adds it). Do not place Delivery plan after Background or Files to modify.
+- The **Delivery plan** section must appear first among substantive plan sections, immediately after `## Issues` (assemble adds it). Do not place Delivery plan after Background or Files to modify. This rule and the next do not apply to a light detail (`agents/detail-planner/procedure.md`).
 - Write exactly one `## Accepted Tradeoffs (detail)` holding only the tradeoffs this detail newly accepts (the empty marker of `skills/_shared/no-upstream-copy.md` when none); never copy an upstream stage's tradeoffs.
 - Follow `skills/_shared/no-upstream-copy.md`: reference the issues, intent and outline by section name; write only what the detail newly decides.
 - When outline.md contains a Delivery plan, your Delivery plan must be consistent with it (you may expand; do not contradict).

@@ -63,7 +63,8 @@ test("CANONICAL_SECTIONS carry the staged heading per artifact type", () => {
   assert.ok(!C.intent.includes("Accepted Tradeoffs"), "intent still lists the legacy heading");
   assert.ok(C.outline.includes("Accepted Tradeoffs (outline)"), `outline=${JSON.stringify(C.outline)}`);
   assert.ok(!C.outline.includes("Accepted Tradeoffs"), "outline still lists the legacy heading");
-  const d = C.detail;
+  // #3077 may place the optional `Open decisions` / `Upstream objections` anywhere; adjacency is judged without them.
+  const d = C.detail.filter((h) => h !== "Open decisions" && h !== "Upstream objections");
   const at = d.indexOf("Accepted Tradeoffs (detail)");
   assert.ok(at > 0 && d[at - 1] === "Risks & edge cases", `detail=${JSON.stringify(d)}`);
 });
@@ -170,5 +171,36 @@ test("dry-run reports no rename for ## Accepted Tradeoffs (detail) and leaves th
   const out = sweep(f, false);
   assert.ok(out.includes("[detail]") && !out.includes("rename"), out);
   assert.strictEqual(fs.readFileSync(f, "utf8"), before);
+});
+caseEnd();
+
+// #3077 S7 / S12: `Upstream objections` joins the outline and detail lists; `Open decisions` joins detail only.
+caseBegin("canonical-sections-gain-3077-headings", "hooks/lib/plan-schema.js");
+const NEW_SECTIONS = [
+  { name: "outline-upstream-objections", type: "outline", heading: "Upstream objections", want: true },
+  { name: "detail-upstream-objections", type: "detail", heading: "Upstream objections", want: true },
+  { name: "detail-open-decisions", type: "detail", heading: "Open decisions", want: true },
+  { name: "outline-no-open-decisions", type: "outline", heading: "Open decisions", want: false },
+  { name: "intent-no-upstream-objections", type: "intent", heading: "Upstream objections", want: false },
+  { name: "intent-no-open-decisions", type: "intent", heading: "Open decisions", want: false },
+];
+for (const { name, type, heading, want } of NEW_SECTIONS) {
+  test(`CANONICAL_SECTIONS ${name}`, () => {
+    const list = Array.from(S.CANONICAL_SECTIONS[type]);
+    assert.strictEqual(list.filter((h) => h === heading).length, want ? 1 : 0, `${type}=${JSON.stringify(list)}`);
+  });
+  test(`CLI --order ${name}`, () => {
+    const r = cli("--order", type);
+    assert.strictEqual(r.status, 0, `status=${r.status} err=${r.stderr}`);
+    const lines = JSON.parse(r.stdout);
+    assert.strictEqual(lines.filter((l) => l === heading).length, want ? 1 : 0, `${type} --order=${JSON.stringify(lines)}`);
+  });
+}
+test("the new headings canonicalize to themselves", () => {
+  for (const h of ["Upstream objections", "Open decisions"]) assert.strictEqual(S.canonicalizeHeading(h), h, h);
+});
+test("the existing outline and detail members stay listed", () => {
+  for (const h of ["Issues", "Adopted approach", "Delivery plan", "Accepted Tradeoffs (outline)"]) assert.ok(S.CANONICAL_SECTIONS.outline.includes(h), h);
+  for (const h of ["Delivery plan", "Steps", "Files to modify", "Accepted Tradeoffs (detail)"]) assert.ok(S.CANONICAL_SECTIONS.detail.includes(h), h);
 });
 caseEnd();

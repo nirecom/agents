@@ -25,25 +25,32 @@ if ! . "$SELF_DIR/lib/review-loop-upstream/course-correction.sh"; then
 fi
 # shellcheck source=bin/lib/review-loop-upstream/dialog-source.sh
 . "$SELF_DIR/lib/review-loop-upstream/dialog-source.sh" || { printf 'review-loop-upstream: failed to load dialog-source\n' >&2; exit 1; }
+# shellcheck source=bin/lib/review-loop-upstream/list.sh
+if ! . "$SELF_DIR/lib/review-loop-upstream/list.sh"; then
+    printf 'review-loop-upstream: failed to load the list library\n' >&2
+    exit 1
+fi
 FORMATS="outline-plan detail-plan security-plan test-review"
 
 usage() {
     cat >&2 <<'EOF'
 usage: review-loop-upstream <subcommand> [options]
   list          --session S --format F --round N --from-report FILE [--context-file FILE]...
-  decide        --session S --format F --id C<N> --text-hash H --choice A|B|C|D --reason R
+  decide        --session S --format F --id C<N>|O<N> --text-hash H --choice A|B|C|D --reason R
   decide        --session S --format F --id C<N> --text-hash H --choice course-correction
                 --transcript P --uuid U --reason R
   pick-upstream <step>...
   return        --session S --to STEP --from-format F
-  accepted      --session S --format F [--all-cycles]
+  accepted      --session S --format F [--all-cycles] [--auto]
+list columns: cycle id text_hash cause reviewer_recommend effective_recommend b_return_step
+  downgrade_reason prior_choice section quote downstream defect reason class(ask|auto-a) <kind>:<id>
 EOF
     exit 2
 }
 die() { printf 'review-loop-upstream: %s\n' "$2" >&2; exit "$1"; }
 
 SUB="${1:-}"; [ -n "$SUB" ] || usage; shift
-SID=""; FMT=""; ROUND=""; REPORT=""; ID=""; HASH=""; CHOICE=""; REASON=""; TO=""; ALL=0
+SID=""; FMT=""; ROUND=""; REPORT=""; ID=""; HASH=""; CHOICE=""; REASON=""; TO=""; ALL=0; AUTO=0
 TRANSCRIPT=""; UUID=""
 CTX=(); STEPS_ARG=()
 while [ $# -gt 0 ]; do
@@ -58,6 +65,7 @@ while [ $# -gt 0 ]; do
             esac
             shift 2 ;;
         --all-cycles) ALL=1; shift ;;
+        --auto) AUTO=1; shift ;;
         -h|--help) usage ;;
         -*) die 2 "unknown option: $1" ;;
         *) STEPS_ARG+=("$1"); shift ;;
@@ -79,93 +87,7 @@ resolve_ctl() {
     export CL_CONTROL_DIR="$CTL" CL_SESSION_ID="$SID"
 }
 ledger_of() { cl_ledger_path "${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}" "$SID" "$1"; }
-
-# ledger_rows <ledger> — "<id>\t<state>\t<hash of [SEV] TEXT>" per open/reopened row.
-ledger_rows() {
-    local line id sev st last rest
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in C[0-9]*"|"*) ;; *) continue ;; esac
-        IFS='|' read -r id sev st _ last _ _ _ _ _ rest <<< "$line"
-        case "$st" in open|reopened) ;; *) continue ;; esac
-        printf '%s\t%s\n' "$id" "$(cl_upstream_text_hash "[$sev] $rest")"
-    done < "$1"
-}
 ledger_max_round() { awk -F'|' '/^C[0-9]+\|/ {if ($5+0 > m) m = $5+0} END{if (m) print m}' "$1" 2>/dev/null; }
-
-cmd_list() {
-    need_fmt; resolve_ctl
-    case "$ROUND" in ''|*[!0-9]*) die 2 "--round must be a positive integer" ;; esac
-    [ -f "$REPORT" ] || die 2 "--from-report does not exist: $REPORT"
-    local cyc ledger seen line n text id h out="" rows="" prior ev eff ret why v
-    local -A open_hash=()
-    cyc="$(cl_upstream_cycle "$CTL" "$FMT")" || die 1 "the review cycle could not be read"
-    ledger="$(ledger_of "$FMT")" || die 2 "the ledger path could not be derived"
-    seen="$CTL/$FMT-upstream-seen.tsv"
-    if [ -e "$ledger" ]; then
-        { [ -f "$ledger" ] && [ -r "$ledger" ]; } || die 1 "the concern ledger could not be read"
-        while IFS=$'\t' read -r id h; do open_hash[$id]="$h"; done < <(ledger_rows "$ledger")
-    fi
-    while IFS= read -r line || [ -n "$line" ]; do
-        line="${line%$'\r'}"
-        [[ "$line" =~ ^(C?)([0-9]+)\.\ \[([A-Z]+)\]\ (.*)$ ]] || continue
-        n="${BASH_REMATCH[2]}"; text="${BASH_REMATCH[4]}"
-        cl_is_upstream_tagged "$text" || continue
-        id="C$n"; h="$(cl_upstream_text_hash "$line")"
-        if [ -e "$ledger" ]; then
-            [ "${open_hash[$id]:-}" = "$h" ] || continue
-            prior="$(cl_upstream_prior_choice "$CTL" "$FMT" "$cyc" "$id" "$h")"
-        elif [ "$ROUND" -gt 1 ]; then
-            prior="$(seen_prior "$seen" "$cyc" "$h")" || continue
-        else
-            prior="$(cl_upstream_prior_choice "$CTL" "$FMT" "$cyc" "$id" "$h")"
-        fi
-        ev="$(cl_upstream_effective_recommend "$FMT" "$text" "$SID" "${CTX[@]}")"
-        # Split by hand: a tab is IFS whitespace, so `read` would merge an empty middle field.
-        eff="${ev%%$'\t'*}"; ev="${ev#*$'\t'}"; ret="${ev%%$'\t'*}"; why="${ev#*$'\t'}"
-        _cl_upstream_parse "$text" || true
-        cl_upstream_header "$text" || true
-        out+="$(printf '%s\t%s\t%s' "$cyc" "$id" "$h")"
-        for v in "$CLU_CAUSE" "$CLU_REC" "$eff" "$ret" "$why" "$prior" \
-            "$CLU_SECTION" "$CLU_QUOTE" "$CLU_DOWNSTREAM" "$CLU_DEFECT" "$CLU_REASON"; do
-            out+=$'\t'"$(cl_upstream_tsv_field "$v")"
-        done
-        out+=$'\n'; rows+="$cyc"$'\t'"$ROUND"$'\t'"$id"$'\t'"$h"$'\n'
-    done < "$REPORT"
-    [ -n "$rows" ] || rows="$cyc"$'\t'"$ROUND"$'\t-\t-\n'
-    put_seen "$seen" "$cyc" "$ROUND" "$rows" || die 1 "upstream-seen.tsv could not be written"
-    printf '%s' "$out"
-    ds_emit "$out"
-}
-
-# put_seen <seen> <cycle> <round> <rows> — this list's rows replace every row of the cycle at this
-# round or later, so the cycle's highest round holds only the latest list (what decide accepts).
-put_seen() {
-    local tmp="$1.tmp.$$"
-    if [ -e "$1" ]; then
-        { [ -f "$1" ] && [ -r "$1" ]; } || return 1
-        awk -F'\t' -v c="$2" -v n="$3" '{r=$0; sub(/\r$/,"",r); split(r,f,"\t")} !(f[1]==c && f[2]+0>=n+0)' "$1" > "$tmp" || { rm -f -- "$tmp"; return 1; }
-    else
-        : > "$tmp" || return 1
-    fi
-    if printf '%s' "$4" >> "$tmp" && mv -f -- "$tmp" "$1"; then return 0; fi
-    rm -f -- "$tmp"; return 1
-}
-
-# seen_prior <seen> <cycle> <hash> — rc 1 unless the hash was listed in an earlier round of the
-# cycle; prints the resolved choice (C or course-correction) an id of the latest such round
-# carries for that hash (ids renumber).
-seen_prior() {
-    local id r ch
-    [ -f "$1" ] || return 1
-    r="$(awk -F'\t' -v c="$2" -v h="$3" -v n="$ROUND" '{sub(/\r$/,"")} $1==c && $4==h && $3!="-" && $2+0<n+0 {if ($2+0>m) m=$2+0}
-        END{if (m) print m}' "$1")"
-    [ -n "$r" ] || return 1
-    while IFS= read -r id; do
-        ch="$(cl_upstream_prior_choice "$CTL" "$FMT" "$2" "$id" "$3")"
-        if cl_upstream_is_resolved_choice "$ch"; then printf '%s' "$ch"; return 0; fi
-    done < <(awk -F'\t' -v c="$2" -v h="$3" -v r="$r" '{sub(/\r$/,"")} $1==c && $2+0==r+0 && $4==h {print $3}' "$1")
-    return 0
-}
 
 # rm_given <path>... — remove each non-empty path.
 rm_given() { local p; for p in "$@"; do [ -z "$p" ] || rm -f -- "$p"; done; }
@@ -196,7 +118,9 @@ cmd_decide() {
     cl_upstream_is_resolved_choice "$CHOICE" && resolved=1
     need_fmt
     case "$ID" in C[0-9]*|[0-9]*) ID="C${ID#C}" ;; esac
-    case "${ID#C}" in ''|*[!0-9]*) die 2 "--id must be C<N>" ;; esac
+    case "${ID#[CO]}" in ''|*[!0-9]*) die 2 "--id must be C<N> or O<N>" ;; esac
+    # A planner objection (O<N>) has no ledger row, so its decision is recorded only.
+    case "$ID" in O*) [ "$CHOICE" != course-correction ] || die 2 "--choice course-correction applies only to C<N>"; resolved=0 ;; esac
     [[ "$HASH" =~ ^[0-9a-f]{64}$ ]] || die 2 "--text-hash must be 64 lowercase hex"
     [ -n "$REASON" ] || die 2 "--reason is required"
     resolve_ctl
@@ -329,7 +253,9 @@ cmd_accepted() {
     cyc="$(cl_upstream_cycle "$CTL" "$FMT")" || die 1 "the review cycle could not be read"
     f="$CTL/$FMT-upstream-decisions.tsv"
     [ -f "$f" ] || return 0
-    awk -F'\t' -v c="$cyc" -v all="$ALL" '{sub(/\r$/,"")} ($4=="C" || $4=="course-correction") && (all=="1" || $1==c)' "$f"
+    # --auto: only the automatic A rows `list` records; the default never prints them.
+    awk -F'\t' -v c="$cyc" -v all="$ALL" -v auto="$AUTO" -v ar="$CL_UPSTREAM_AUTO_REASON" '{sub(/\r$/,"")}
+        (auto=="1" ? ($4=="A" && $5==ar) : ($4=="C" || $4=="course-correction")) && (all=="1" || $1==c)' "$f"
 }
 
 case "$SUB" in

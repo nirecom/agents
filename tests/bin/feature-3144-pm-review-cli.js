@@ -297,3 +297,37 @@ test("C1 Parameters table: a pm-review column with CAP 2, MAX_EXTENSIONS 1, NON_
   assert.strictEqual(String(rows.NON_APPROVED_VERDICT).replace(/:$/, ""), NON_APPROVED_VERDICT["pm-review"]);
 });
 caseEnd();
+
+// #3077 S10: the outline non-approval splits into MISSING_ALTERNATIVE (no viable alternative) and NEEDS_REVISION.
+// verdictSet accepts any shape that can hold two verdicts (array, Set, or a delimited string).
+const verdictSet = (v) => (v instanceof Set ? [...v] : Array.isArray(v) ? v : String(v ?? "").split(/[\s|,/]+|\bor\b/))
+  .map((s) => String(s).trim().replace(/^`|`$/g, "").replace(/:$/, "")).filter(Boolean).sort();
+caseBegin("C2 outline NON_APPROVED_VERDICT holds MISSING_ALTERNATIVE and NEEDS_REVISION", "bin/lib/codex-review-loop/review-rounds.js");
+test("C2 isNonApproved treats both outline non-approvals as non-approved and APPROVED as approved", () => {
+  const { isNonApproved } = require(X.rel("bin/lib/codex-review-loop/review-rounds.js"));
+  const table = [
+    ["outline-plan", "NEEDS_REVISION", true],
+    ["outline-plan", "MISSING_ALTERNATIVE", true],
+    ["outline-plan", "APPROVED", false],
+    ["detail-plan", "NEEDS_REVISION", true],
+    ["detail-plan", "MISSING_ALTERNATIVE", false],
+    ["detail-plan", "APPROVED", false],
+  ];
+  for (const [format, verdict, want] of table) assert.strictEqual(isNonApproved(verdict, format), want, `${format} ${verdict}`);
+});
+test("C2 NON_APPROVED_VERDICT and the Parameters table give outline both verdicts, detail only NEEDS_REVISION", () => {
+  const { NON_APPROVED_VERDICT } = require(X.rel("bin/lib/codex-review-loop/review-rounds.js"));
+  const both = ["MISSING_ALTERNATIVE", "NEEDS_REVISION"];
+  assert.deepStrictEqual(verdictSet(NON_APPROVED_VERDICT["outline-plan"]), both, "module: outline holds both");
+  assert.deepStrictEqual(verdictSet(NON_APPROVED_VERDICT["detail-plan"]), ["NEEDS_REVISION"], "module: detail unchanged");
+  const md = fs.readFileSync(X.rel("skills/_shared/codex-review-loop.md"), "utf8").split(/\r?\n/);
+  const cells = (l) => l.split("|").slice(1, -1).map((c) => c.trim());
+  const head = md.findIndex((l) => /^\|\s*Parameter\s*\|\s*outline/.test(l));
+  assert.ok(head >= 0, "the outline/detail Parameters table exists");
+  const row = md.slice(head + 2).find((l) => /^\|\s*NON_APPROVED_VERDICT\s*\|/.test(l));
+  assert.ok(row, "the NON_APPROVED_VERDICT row exists");
+  const words = (c) => verdictSet(c).filter((w) => /^[A-Z_]+$/.test(w));
+  assert.deepStrictEqual(words(cells(row)[1]), both, "table: outline cell names both");
+  assert.deepStrictEqual(words(cells(row)[2]), ["NEEDS_REVISION"], "table: detail cell unchanged");
+});
+caseEnd();

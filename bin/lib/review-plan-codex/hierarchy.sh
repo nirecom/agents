@@ -49,14 +49,18 @@ rpc_context_role() {
 
 _rpc_trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
 
-# rpc_plan_step_row <format> — reads core.md and its format table row into RPC_CORE_TEXT,
-# RPC_ROW_REVIEWED, RPC_ROW_IS_STEP and RPC_ROW_ROLES; returns 1 when either is missing.
+# rpc_plan_step_row <format> — reads core.md plus its sibling tag.md into RPC_CORE_TEXT and the
+# core format table row into RPC_ROW_REVIEWED, RPC_ROW_IS_STEP and RPC_ROW_ROLES; returns 1 when
+# a file or the row is missing.
 rpc_plan_step_row() {
-  local fmt="$1" core="$SCRIPT_DIR/../skills/_shared/priority-hierarchy/core.md" line name
+  local fmt="$1" dir="$SCRIPT_DIR/../skills/_shared/priority-hierarchy" line name core_text
   local -a cells
   RPC_CORE_TEXT=""; RPC_ROW_REVIEWED=""; RPC_ROW_IS_STEP=""; RPC_ROW_ROLES=""
-  [[ -f "$core" && -r "$core" ]] || return 1
-  RPC_CORE_TEXT="$(<"$core")"
+  [[ -f "$dir/core.md" && -r "$dir/core.md" && -f "$dir/tag.md" && -r "$dir/tag.md" ]] || return 1
+  core_text="$(<"$dir/core.md")"
+  RPC_CORE_TEXT="${core_text}
+
+$(<"$dir/tag.md")"
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" == '|'* ]] || continue
     IFS='|' read -r -a cells <<< "$line"
@@ -66,7 +70,7 @@ rpc_plan_step_row() {
     RPC_ROW_IS_STEP="$(_rpc_trim "${cells[3]:-}")"
     RPC_ROW_ROLES="$(_rpc_trim "${cells[4]:-}")"
     [[ -n "$RPC_ROW_REVIEWED" ]] && return 0
-  done <<< "$RPC_CORE_TEXT"
+  done <<< "$core_text"
   return 1
 }
 
@@ -109,6 +113,7 @@ rpc_round2_rules() {
     "- Reference each concern by its exact Cn identifier." \
     "- Each line MUST start with Cn: (capital C, digits, colon, space)." \
     "- Use only \"resolved\" or \"unresolved — <reason>\". No other forms." \
+    "- Return every still-unresolved concern as \"Cn: unresolved — <reason>\" under the same ID it had." \
     "- Only confirm whether each previous-round concern is fixed." \
     "- For each revision made for a previous-round concern, also confirm it stays consistent with the upstream plan steps; when it deviates, answer \"Cn: unresolved — <how it deviates>\"." \
     "- DO NOT introduce new concerns, including [upstream-inconsistency] ones."

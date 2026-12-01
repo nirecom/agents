@@ -61,6 +61,45 @@ elif grep -qF "Single-round only" "$PSR"; then fail "plan-security-reviewer is n
 else pass "plan-security-reviewer is not single-round"; fi
 case_end
 
+# #3077 S9: the CC fallback pair mirrors the codex round 2 rule (S8) — an unresolved concern is
+# returned under the same ID — and detail-reviewer drops the ## Issues verbatim check and the
+# Issues -> Steps/Files check (assemble owns ## Issues); outline-reviewer keeps its Issues check.
+# same_id_line <file> — a line naming C<N>/Cn: unresolved together with "same" (case-insensitive).
+same_id_line() {
+    [[ -f "$1" ]] || return 1
+    awk '{l=tolower($0)} l ~ /c(<n>|n|[0-9]+): unresolved/ && index(l,"same"){f=1} END{exit !f}' "$1"
+}
+# lacks_re <label> <file> <ERE> — the existing file holds no matching line.
+lacks_re() {
+    if [[ ! -s "$2" ]]; then fail "$1" "$(basename "$2") missing or empty; absence not provable"
+    elif grep -qE -- "$3" "$2"; then fail "$1" "'$3' still in $(basename "$2")"
+    else pass "$1"; fi
+}
+
+case_begin "same-id-line-helper-selftest" "agents/detail-reviewer.md"
+SID_TMP="$(make_tmp)"
+printf -- '- Round 2+: return an unresolved concern as `C<N>: unresolved` under the same ID.\n' > "$SID_TMP/pos.md"
+printf -- '- Round 2+: `C<N>: resolved` or `C<N>: unresolved — <reason>`; no new IDs.\n' > "$SID_TMP/neg.md"
+if same_id_line "$SID_TMP/pos.md"; then pass "selftest: a same-ID unresolved line is found"; else fail "selftest: a same-ID unresolved line is found" "helper missed it"; fi
+if same_id_line "$SID_TMP/neg.md"; then fail "selftest: today's round 2+ line alone is not a same-ID rule" "helper over-matched"; else pass "selftest: today's round 2+ line alone is not a same-ID rule"; fi
+rm -rf "$SID_TMP"
+case_end
+
+case_begin "outline-reviewer-same-id-unresolved" "agents/outline-reviewer.md"
+OR_F="$SCRIPT_CHECKOUT_ROOT/agents/outline-reviewer.md"
+if same_id_line "$OR_F"; then pass "outline-reviewer returns an unresolved concern under the same ID"
+else fail "outline-reviewer returns an unresolved concern under the same ID" "no line pairs C<N>: unresolved with 'same'"; fi
+has "outline-reviewer keeps the ## Issues verbatim check (NA member, control)" "$OR_F" '`## Issues` verbatim'
+case_end
+
+case_begin "detail-reviewer-same-id-and-no-issues-checks" "agents/detail-reviewer.md"
+DR_F="$SCRIPT_CHECKOUT_ROOT/agents/detail-reviewer.md"
+if same_id_line "$DR_F"; then pass "detail-reviewer returns an unresolved concern under the same ID"
+else fail "detail-reviewer returns an unresolved concern under the same ID" "no line pairs C<N>: unresolved with 'same'"; fi
+lacks_re "detail-reviewer has no ## Issues verbatim check" "$DR_F" '`## Issues` verbatim'
+lacks_re "detail-reviewer has no Issues -> Steps/Files check" "$DR_F" 'Issues[[:space:]]*(→|->)[[:space:]]*Steps'
+case_end
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"
 [[ "$FAIL" -eq 0 ]]

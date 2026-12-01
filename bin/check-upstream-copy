@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+// check-upstream-copy --plan <file> --upstream <file>... [--accept <file>]
+// Detects a draft line that copies upstream text (#3077 S11); read-only and deterministic.
+// Exit 0 clean, 1 on a detection (one stderr line per draft line: section and line), 2 usage.
+"use strict";
+
+const fs = require("fs");
+
+const MIN_LONG = 15;
+const SKIP_SECTIONS = new Set(["Issues", "Upstream objections"]);
+const EMPTY_MARKER = "なし"; // lang-check: ignore — the empty marker of skills/_shared/no-upstream-copy.md (functional data).
+
+function die(msg) {
+  process.stderr.write(`check-upstream-copy: ${msg}\n`);
+  process.stderr.write("usage: check-upstream-copy --plan <file> --upstream <file>... [--accept <file>]\n");
+  process.exit(2);
+}
+
+function parseArgs(argv) {
+  const args = { plan: null, upstream: [], accept: null };
+  let mode = null;
+  for (const a of argv) {
+    if (a === "--plan" || a === "--upstream" || a === "--accept") { mode = a; continue; }
+    if (a.startsWith("--")) die(`unknown option: ${a}`);
+    if (mode === "--plan" && args.plan === null) args.plan = a;
+    else if (mode === "--upstream") args.upstream.push(a);
+    else if (mode === "--accept" && args.accept === null) args.accept = a;
+    else die(`unexpected argument: ${a}`);
+  }
+  if (!args.plan) die("--plan is required");
+  if (args.upstream.length === 0) die("--upstream is required");
+  return args;
+}
+
+function readLines(file) {
+  let text;
+  try { text = fs.readFileSync(file, "utf8"); } catch (e) { die(`cannot read ${file}: ${e.code || e.message}`); }
+  return text.replace(/\r\n?/g, "\n").split("\n");
+}
+
+const cp = (s) => Array.from(s).length;
+const BULLET = /^(?:[-*]|\d+\.)\s+/;
+
+function normalize(raw) {
+  let s = raw.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  s = s.replace(BULLET, "").trim();
+  return s;
+}
+
+const isHeading = (raw) => /^\s*#/.test(raw);
+const isSeparatorRow = (raw) => /^\s*\|?[\s|:-]+\|?\s*$/.test(raw) && raw.includes("-") && raw.includes("|");
+const isIdentifierOnly = (norm) => /^[A-Za-z0-9_./\\:@$#()[\]{}<>=*,-]+$/.test(norm.replace(/`/g, ""));
+const isSectionRef = (norm) => /`##\s[^`]+`/.test(norm);
+
+// Upstream units: every line (normalized) plus its sentences; short bullet items keep their position.
+function upstreamUnits(files) {
+  const long = new Set();
+  const short = [];
+  files.forEach((file, fi) => {
+    readLines(file).forEach((raw, li) => {
+      if (raw.trim() === "" || isHeading(raw) || isSeparatorRow(raw)) return;
+      const norm = normalize(raw);
+      if (norm === "") return;
+      const sentences = norm.split(/。|\. /).map((s) => s.trim().replace(/[.。]+$/, "").trim());
+      for (const u of [norm, ...sentences]) if (cp(u) >= MIN_LONG) long.add(u);
+      if (BULLET.test(raw.trim()) && cp(norm) < MIN_LONG) short.push({ text: norm, file: fi, line: li });
+    });
+  });
+  return { long: [...long], short };
+}
+
+// Draft lines under inspection, with their H2 section and 1-based line number.
+function draftLines(file) {
+  let section = "(top)";
+  const out = [];
+  readLines(file).forEach((raw, i) => {
+    const h2 = /^##\s+(.+?)\s*$/.exec(raw);
+    if (h2) { section = h2[1]; return; }
+    if (SKIP_SECTIONS.has(section)) return;
+    if (raw.trim() === "" || isHeading(raw) || isSeparatorRow(raw)) return;
+    const norm = normalize(raw);
+    if (norm === "" || norm === EMPTY_MARKER || isIdentifierOnly(norm)) return;
+    out.push({ raw, norm, section, line: i + 1 });
+  });
+  return out;
+}
+
+function detect(draft, units) {
+  const hits = new Set();
+  const byLine = new Map(draft.map((d) => [d.line, d]));
+  for (const d of draft) {
+    if (units.long.some((u) => d.norm.includes(u))) hits.add(d);
+    if (!isSectionRef(d.norm) && units.short.some((s) => s.text === d.norm)) hits.add(d);
+  }
+  // (b): upstream items k, k+1 adjacent in one file appear in adjacent draft lines j, j+1.
+  for (let k = 0; k + 1 < units.short.length; k++) {
+    const a = units.short[k], b = units.short[k + 1];
+    if (a.file !== b.file || b.line !== a.line + 1) continue;
+    for (const d of draft) {
+      const next = byLine.get(d.line + 1);
+      if (next && d.norm.includes(a.text) && next.norm.includes(b.text)) { hits.add(d); hits.add(next); }
+    }
+  }
+  return [...hits].sort((x, y) => x.line - y.line);
+}
+
+function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const units = upstreamUnits(args.upstream);
+  const accepted = args.accept ? new Set(readLines(args.accept).map(normalize).filter(Boolean)) : new Set();
+  const draft = draftLines(args.plan).filter((d) => !accepted.has(d.norm));
+  const hits = detect(draft, units);
+  for (const h of hits) process.stderr.write(`check-upstream-copy: ${h.section}: line ${h.line}: ${h.raw}\n`);
+  process.exit(hits.length ? 1 : 0);
+}
+
+main();

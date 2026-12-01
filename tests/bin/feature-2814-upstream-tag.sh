@@ -344,7 +344,7 @@ ck "unreadable: the reviewer recommend column still says B" "B" "$(up_col 5 "$UP
 ck "unreadable: effective recommend becomes A" "A" "$REC_EFF"
 ck "unreadable: a downgrade reason is given" "yes" "$([ -n "$REC_WHY" ] && printf yes || printf no)"
 ck "unreadable: one 14-column row with empty quote and defect columns" "14 |" \
-  "$(printf '%s\n' "$UP_OUT" | awk -F'\t' 'NF{print NF; exit}') $(up_col 11 "$UP_OUT")|$(up_col 13 "$UP_OUT")"
+  "$(up_ncols_ok "$UP_OUT") $(up_col 11 "$UP_OUT")|$(up_col 13 "$UP_OUT")"
 case_end
 
 case_begin "compound-drift-then-upstream-tag" "bin/lib/concern-ledger/upstream-tag.sh"
@@ -442,18 +442,18 @@ a listed id with an unlisted hash|$I1|000000000000000000000000000000000000000000
 TABLE
 up decide --session dl --format detail-plan --id "$I1" --text-hash "$H1" --choice C --reason "follow the intent"
 ck "listed: the listed pair exits 0" "0" "$UP_RC"
-ck "listed: the listed pair appends exactly one line" "1" "$(dec_lines dl detail-plan)"
+ck "listed: the listed pair appends exactly one line" "1" "$(dec_lines_manual dl detail-plan)"
 up_report raw "$UP_ROOT/dl2.md" "1|HIGH|$DT2"
 up list --session dl --format detail-plan --round 2 --from-report "$UP_ROOT/dl2.md"
 L2="$UP_OUT"
 ck "listed: round 2 lists only the body seen as row 2 (precondition)" "1 $H2" "$(up_rows "$L2") $(printf '%s\n' "$L2" | awk -F'\t' 'NF{print $3; exit}')"
 up decide --session dl --format detail-plan --id "$I1" --text-hash "$H1" --choice A --reason "revise upstream"
 ck "listed: a pair printed only by an earlier list exits 2" "2" "$UP_RC"
-ck "listed: the stale pair appends nothing" "1" "$(dec_lines dl detail-plan)"
+ck "listed: the stale pair appends nothing" "1" "$(dec_lines_manual dl detail-plan)"
 I2="$(printf '%s\n' "$L2" | awk -F'\t' 'NF{print $2; exit}')"
 up decide --session dl --format detail-plan --id "$I2" --text-hash "$H2" --choice A --reason "revise upstream"
 ck "listed: the pair of the latest list exits 0" "0" "$UP_RC"
-ck "listed: the latest pair appends exactly one more line" "2" "$(dec_lines dl detail-plan)"
+ck "listed: the latest pair appends exactly one more line" "2" "$(dec_lines_manual dl detail-plan)"
 case_end
 
 case_begin "decide-refused-after-empty-round" "bin/lib/concern-ledger/upstream-tag.sh"

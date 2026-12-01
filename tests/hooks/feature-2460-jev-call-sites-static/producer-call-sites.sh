@@ -89,3 +89,15 @@ case_end
 case_begin "cos-retired-chain-absent" "skills/_shared/complexity-and-outline-skip.md"
 d2460ps_cos_retired_names
 case_end
+
+# #3077 S13: when the outline is skipped, COS-3's SKIP=true branch goes on to judge the detail
+# skip against the intent (point=detail-skip, stage=complexity); the SKIP=false branch is untouched.
+case_begin "cos3-outline-skip-runs-complexity-detail-skip" "skills/_shared/complexity-and-outline-skip.md"
+D2460PS_S3="$(d2099_raw_section "$(d2460ps_cos_file)" COS-3)"
+D2460PS_S3_TRUE="$(printf '%s\n' "$D2460PS_S3" | grep -F 'SKIP=true')"
+assert_eq "PO-24 COS-3 has a SKIP=true line (precondition)" "yes" "$([ -n "$D2460PS_S3_TRUE" ] && echo yes || echo no)"
+assert_eq "PO-24a ... which runs the shared procedure with point=detail-skip stage=complexity" "yes" \
+    "$(d2099_jj_ref_state "$D2460PS_S3_TRUE" detail-skip complexity)"
+assert_eq "PO-24b ... and the SKIP=false line does not run the detail-skip judge" "no" \
+    "$(d2099_jj_ref_state "$(printf '%s\n' "$D2460PS_S3" | grep -F 'SKIP=false')" detail-skip complexity)"
+case_end

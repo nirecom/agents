@@ -12,6 +12,7 @@ const { JUDGED_IN, judgedInOr } = require("../judged-in");
 const { settleComplexity } = require("./settle-complexity");
 const { settleSkip } = require("./settle-skip");
 const { sourcesChanged } = require("./source-fresh");
+const { detailForm } = require("./detail-form");
 const { readDone, writeDone, crash, removeSources } = require("./paths");
 const { UNDECIDABLE_SIGNAL } = require("../../../workflow-state/complexity-routing");
 
@@ -35,6 +36,14 @@ function fallbackLines(r, settled) {
   return settled && settled.detail === "source-changed" ? ["FALLBACK=source-changed"] : [];
 }
 
+// DETAIL_FORM= (#3077 S13): detailForm of the settled conditions; skip only with SKIP=true and
+// light only on a settled record, so the line never claims more than read-detail-form will read.
+function formLine(skip, v, conditions) {
+  const f = detailForm(conditions);
+  if (f === "skip") return skip ? "skip" : "full";
+  return f === "light" && v.settle === "ok" ? "light" : "full";
+}
+
 function cleanup(sid, tid) {
   pending.releaseClaim(sid, tid);
   removeSources(sid, tid);
@@ -52,13 +61,15 @@ function replaySkip(sid, tid, hand, opts) {
   }
   if (v.settle !== "ok" && hand.record_decision) appendOrThrow(settleRecord(sid, tid, hand, v));
   crash(opts, "after-settle");
+  const skip = v.settle === "ok" && r.skip === true;
   const lines = [
     "RESULT=ok",
-    `SKIP=${v.settle === "ok" && r.skip === true}`,
+    `SKIP=${skip}`,
+  ].concat(r.target === "detail" ? [`DETAIL_FORM=${formLine(skip, v, r.conditions)}`] : [], [
     `ADOPTED=${r.adopted}`,
     `MODE=${hand.mode}`,
     `SETTLE=${v.settle}`,
-  ].concat(fallbackLines(r, v), v.detail === "newer-owner" ? [] : v.rsj_lines || []);
+  ], fallbackLines(r, v), v.detail === "newer-owner" ? [] : v.rsj_lines || []);
   writeDone(sid, tid, { created_ms: hand.created_ms, point: hand.point, stage: r.stage, target: r.target, stdout_lines: lines, exit: 0 });
   crash(opts, "after-done");
   cleanup(sid, tid);

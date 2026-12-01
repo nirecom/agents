@@ -26,7 +26,7 @@ t_n() { up_tag upstream-gap C intent "$UP_Q_LINE" "defect number $1 of the fixtu
 T1="$(t_n 1)"; T2="$(t_n 2)"; T3="$(t_n 3)"; T4="$(t_n 4)"; T99="$(t_n 99)"
 PLAIN="the retry path is not covered by any step"
 ls_run() { up list --session "$1" --format "$FMT" --round "$2" --from-report "$3"; }
-drop_id() { printf '%s\n' "$1" | awk -F'\t' 'BEGIN{OFS="\t"} NF{$2=""; print}'; }
+drop_id() { printf '%s\n' "$1" | awk -F'\t' 'BEGIN{OFS="\t"} NF && !/^DIALOG_SOURCE=/{$2=""; print}'; }
 
 case_begin "list-shapes-give-one-tsv" "bin/review-loop-upstream"
 REF=""
@@ -36,7 +36,7 @@ for shape in raw detail outline test; do
   ls_run "$sid" 1 "$UP_ROOT/shape-$shape.md"
   ck "shape $shape: list exits 0" "0" "$UP_RC"
   ck "shape $shape: only the two tagged concerns are listed" "2" "$(up_rows "$UP_OUT")"
-  ck "shape $shape: every row has 14 columns" "14 14" "$(printf '%s\n' "$UP_OUT" | awk -F'\t' 'NF && !/^DIALOG_SOURCE=/{printf "%s%s", s, NF; s=" "}')"
+  ck "shape $shape: every row has 14 columns" "14 14" "$(up_ncols_ok "$UP_OUT")"
   ck "shape $shape: the ids are the tagged lines' ids" "1 3" "$(up_ids "$UP_OUT")"
   ck_lacks "shape $shape: the untagged concern is not listed" "$PLAIN" "$UP_OUT"
   if [ "$shape" = raw ]; then REF="$(drop_id "$UP_OUT")"
@@ -59,7 +59,7 @@ for row in "${FMT_ROWS[@]}"; do
   sid="fm-$fm"; up_write_plans "$sid"
   up_report "$shp" "$UP_ROOT/$sid.md" "1|HIGH|$(up_tag upstream-gap B "$src" "${!qvar}" "the reviewed artifact drops this requirement")"
   up list --session "$sid" --format "$fm" --round 1 --from-report "$UP_ROOT/$sid.md"
-  ck "format $fm: list exits 0 with one 14-column row" "0 1 14" "$UP_RC $(up_rows "$UP_OUT") $(printf '%s\n' "$UP_OUT" | awk -F'\t' 'NF{print NF; exit}')"
+  ck "format $fm: list exits 0 with one 14-column row" "0 1 14" "$UP_RC $(up_rows "$UP_OUT") $(up_ncols_ok "$UP_OUT")"
   ck "format $fm: a $src quote keeps B with no downgrade reason" "B|" "$(up_col 6 "$UP_OUT")|$(up_col 8 "$UP_OUT")"
   ck "format $fm: b_return_step for source $src is $step" "$step" "$(up_col 7 "$UP_OUT")"
   other=detail-plan; [ "$fm" = detail-plan ] && other=outline-plan
@@ -116,9 +116,9 @@ up_report test "$UP_ROOT/pr2.md" "1|HIGH|$T1" "2|HIGH|$T2"
 ls_run pr 2 "$UP_ROOT/pr2.md"
 ck "remap: round 2 lists both bodies seen in round 1" "0 2" "$UP_RC $(up_rows "$UP_OUT")"
 ck "remap: the chosen body, renumbered to 1, carries prior_choice C" "C" \
-  "$(printf '%s\n' "$UP_OUT" | awk -F'\t' -v h="$HA" '$3==h {print $9; f=1; exit} END{if(!f) printf "<no-row>"}')"
+  "$(printf '%s\n' "$UP_OUT" | awk -F'\t' -v h="$HA" '!/^DIALOG_SOURCE=/ && $3==h {print $9; f=1; exit} END{if(!f) printf "<no-row>"}')"
 ck "remap: the unchosen body, renumbered to 2, carries none" "" \
-  "$(printf '%s\n' "$UP_OUT" | awk -F'\t' -v h="$HA" 'NF && $3!=h {print $9; f=1; exit} END{if(!f) printf "<no-row>"}')"
+  "$(printf '%s\n' "$UP_OUT" | awk -F'\t' -v h="$HA" 'NF && !/^DIALOG_SOURCE=/ && $3!=h {print $9; f=1; exit} END{if(!f) printf "<no-row>"}')"
 case_end
 
 case_begin "list-codex-path-ledger-binding" "bin/review-loop-upstream"
@@ -184,7 +184,7 @@ TTAB="$(printf '[upstream-inconsistency cause=upstream-gap recommend=C source=in
 up_report raw "$UP_ROOT/tq.md" "1|HIGH|$TTAB"
 ls_run tq 1 "$UP_ROOT/tq.md"
 ck "tab: the tab-carrying concern is listed once" "1" "$(up_rows "$UP_OUT")"
-ck "tab: the row still has 14 columns" "14" "$(printf '%s\n' "$UP_OUT" | awk -F'\t' 'NF{print NF; exit}')"
+ck "tab: the row still has 14 columns" "14" "$(up_ncols_ok "$UP_OUT")"
 ck "tab: the output is a single line" "1" "$(printf '%s\n' "$UP_OUT" | awk 'NF && !/^DIALOG_SOURCE=/{n++} END{print n+0}')"
 ck "tab: the section column carries the tab as \\t" 'Sco\tpe' "$(up_col 10 "$UP_OUT")"
 ck "tab: the quote column carries the tab as the two characters \\t" 'The loop\tstops' "$(up_col 11 "$UP_OUT")"
@@ -195,6 +195,15 @@ ck "tab: upstream-seen.tsv keeps one line per listed concern" "1" \
   "$(awk 'NF{n++} END{print n+0}' "$(up_ctl tq)/$FMT-upstream-seen.tsv" 2>/dev/null)"
 case_end
 
+# dec_match <sid> <fmt> <value>... — decisions.tsv lines carrying every value as a whole field.
+dec_match() {
+  local f; f="$(dec_file "$1" "$2")"; shift 2
+  [ -f "$f" ] || { printf 0; return; }
+  awk -F'\t' -v want="$(printf '%s\034' "$@")" 'BEGIN{n=split(want, w, "\034")-1}
+    {sub(/\r$/,""); for (i=1; i<=n; i++) {hit=0; for (j=1; j<=NF; j++) if ($j==w[i]) hit=1; if (!hit) next} c++}
+    END{print c+0}' "$f"
+}
+
 case_begin "decide-control-chars-write-nothing" "bin/review-loop-upstream"
 up_write_plans dc
 up_report raw "$UP_ROOT/dc.md" "1|HIGH|$T1"
@@ -202,7 +211,7 @@ ls_run dc 1 "$UP_ROOT/dc.md"
 HD="$(up_hash_of "$UP_OUT" 1)"
 up decide --session dc --format "$FMT" --id C1 --text-hash "$HD" --choice A --reason "revise upstream"
 DEC="$(up_ctl dc)/$FMT-upstream-decisions.tsv"
-ck "control: a clean decide writes decisions.tsv (precondition)" "0 yes" "$UP_RC $([ -s "$DEC" ] && printf yes || printf no)"
+ck "control: a clean decide writes its own decisions.tsv row (precondition)" "0 1" "$UP_RC $(dec_match dc "$FMT" 1 C1 "${HD:-<no-hash-listed>}" A "revise upstream")"
 BEFORE="$(sum_of "$DEC")"
 NL=$'\n'
 for bad in reason id hash choice; do
@@ -228,29 +237,22 @@ hash_for() {
   up list --session "$1" --format "$2" --round "$3" --from-report "$UP_ROOT/h-$1-$2.md"
   up_hash_of "$UP_OUT" 1
 }
-# dec_match <sid> <fmt> <value>... — decisions.tsv lines carrying every value as a whole field.
-dec_match() {
-  local f; f="$(dec_file "$1" "$2")"; shift 2
-  [ -f "$f" ] || { printf 0; return; }
-  awk -F'\t' -v want="$(printf '%s\034' "$@")" 'BEGIN{n=split(want, w, "\034")-1}
-    {sub(/\r$/,""); for (i=1; i<=n; i++) {hit=0; for (j=1; j<=NF; j++) if ($j==w[i]) hit=1; if (!hit) next} c++}
-    END{print c+0}' "$f"
-}
 
 case_begin "decide-fallback-and-ledger" "bin/review-loop-upstream"
 up_write_plans d1
 H="$(hash_for d1 detail-plan 1 "$DT2")"
 up decide --session d1 --format detail-plan --id C1 --text-hash "$H" --choice C --reason "follow the intent"
 ck "decide fallback: exits 0" "0" "$UP_RC"
-ck_has "decide fallback: the row records ledger=absent" "ledger=absent" "$(cat "$(dec_file d1 detail-plan)" 2>/dev/null)"
 ck "decide fallback: the row carries a real text_hash (precondition)" "yes" "$(up_is_hash "$H")"
-ck_has "decide fallback: the row carries the text_hash" "${H:-<no-hash-listed>}" "$(cat "$(dec_file d1 detail-plan)" 2>/dev/null)"
+ck "decide fallback: one manual row of cycle 1, C1, the hash, C, the reason and ledger=absent" "1 1" \
+  "$(dec_lines_manual d1 detail-plan) $(dec_match d1 detail-plan 1 C1 "${H:-<no-hash-listed>}" C "follow the intent" ledger=absent)"
 up_write_plans d2
 up_ledger_r1 d2 detail-plan "1|HIGH|$DT2"
 H="$(hash_for d2 detail-plan 1 "$DT2")"
 up decide --session d2 --format detail-plan --id C1 --text-hash "$H" --choice C --reason "follow the intent"
 ck "decide ledger: exits 0" "0" "$UP_RC"
-ck_has "decide ledger: the row records ledger=present" "ledger=present" "$(cat "$(dec_file d2 detail-plan)" 2>/dev/null)"
+ck "decide ledger: one manual row of cycle 1, C1, the hash, C, the reason and ledger=present" "1 1" \
+  "$(dec_lines_manual d2 detail-plan) $(dec_match d2 detail-plan 1 C1 "${H:-<no-hash-listed>}" C "follow the intent" ledger=present)"
 ck "decide ledger: C closes the ledger row through accept" "rejected" "$(up_state d2 detail-plan C1)"
 ck_has "decide ledger: the closed row carries the accept label" "accepted(upstream-inconsistency)" "$(up_row d2 detail-plan C1)"
 N0="$(dec_lines d2 detail-plan)"
@@ -308,8 +310,8 @@ case_begin "decide-c-rolls-back-on-failed-accept" "bin/review-loop-upstream"
 # exits 1 and leaves decisions.tsv as it was: restored when it existed, absent when it did not.
 for pre in absent present; do
   sid="rb-$pre"; up_write_plans "$sid"
-  up_ledger_r1 "$sid" detail-plan "1|HIGH|$DT2"
-  h="$(hash_for "$sid" detail-plan 1 "$DT2")"
+  up_ledger_r1 "$sid" detail-plan "1|HIGH|$DT1"
+  h="$(hash_for "$sid" detail-plan 1 "$DT1")"
   ck "rollback ($pre): C1 is listed with a real hash (precondition)" "yes" "$(up_is_hash "$h")"
   [ "$pre" = absent ] || up decide --session "$sid" --format detail-plan --id C1 --text-hash "$h" --choice A --reason "revise upstream first"
   D0="$(sum_of "$(dec_file "$sid" detail-plan)")"
@@ -345,12 +347,12 @@ for pair in "$OI|$OH" "$O2I|$O2H"; do
   ck "same round: the stale decide leaves decisions.tsv and seen.tsv unchanged" "$SR_D $SR_S" "$(sum_of "$(dec_file sr "$FMT")") $(sum_of "$SEEN_SR")"
 done
 up decide --session sr --format "$FMT" --id "$NI" --text-hash "$NH" --choice C --reason "fresh pair"
-ck "same round: decide with the new pair exits 0 and appends one line" "0 1" "$UP_RC $(dec_lines sr "$FMT")"
+ck "same round: decide with the new pair exits 0 and appends one line" "0 1" "$UP_RC $(dec_lines_manual sr "$FMT")"
 ls_run sr 2 "$UP_ROOT/sr2.md"
 ls_run sr 1 "$UP_ROOT/sr1.md"
 ck "same round: re-listing round 1 drops the later round-2 rows" "0" "$(awk -F'\t' '$2=="2"{n++} END{print n+0}' "$SEEN_SR" 2>/dev/null)"
 up decide --session sr --format "$FMT" --id "$NI" --text-hash "$NH" --choice A --reason "dropped pair"
-ck "same round: a pair only the dropped rounds listed exits 2" "2 1" "$UP_RC $(dec_lines sr "$FMT")"
+ck "same round: a pair only the dropped rounds listed exits 2" "2 1" "$UP_RC $(dec_lines_manual sr "$FMT")"
 case_end
 
 case_begin "pick-upstream-table" "bin/review-loop-upstream"

@@ -123,14 +123,17 @@ has_f "supplementary-rules.md: references core.md" "$R/agents/detail-planner/sup
 case_end
 
 case_begin "core-md-shape" "skills/_shared/priority-hierarchy/core.md"
+# #3077 S1: the cause list and the tag format live in the sibling tag.md; core keeps the table.
+TAG="$R/skills/_shared/priority-hierarchy/tag.md"
 ck "core.md: exists and is at most 100 lines" "yes" "$([ -f "$CORE" ] && [ "$(wc -l < "$CORE")" -le 100 ] && printf yes || printf no)"
-for d in deviation-add deviation-relax deviation-remove deviation-reinterpret upstream-conflict upstream-gap wording-only; do
-  has_f "core.md: names the cause $d" "$CORE" "$d"
+for d in deviation-add deviation-relax deviation-remove deviation-reinterpret upstream-conflict upstream-gap wording-only upstream-infeasible; do
+  has_f "tag.md: names the cause $d" "$TAG" "$d"
 done
 for f in detail-plan outline-plan security-plan test-review; do
   ck "core.md: the format table has a $f row" "yes" "$([ "$(row_cells "$CORE" "$f")" != none ] && printf yes || printf no)"
 done
-has_f "core.md: the tag format starts with the prefix" "$CORE" "[upstream-inconsistency cause="
+has_f "tag.md: the tag format starts with the prefix" "$TAG" "[upstream-inconsistency cause="
+has_f "core.md: references tag.md" "$CORE" "tag.md"
 case_end
 
 # Detail 1-2: priority-hierarchy.md becomes the role layer over core.md (the legacy
@@ -143,6 +146,34 @@ ck "priority-hierarchy.md: the deviation causes are left to core.md" "0" "$(if [
 has_f "priority-hierarchy.md: the planner rule names the tag" "$PH" "[upstream-inconsistency "
 line_all "priority-hierarchy.md: a tagged concern is answered by accept and revise" "$PH" 'upstream-inconsistency' 'accept and revise'
 has_f "priority-hierarchy.md: the C disposition label" "$PH" "accepted(upstream-inconsistency)"
+# #3077 S1: the role layer points the tag format at tag.md, no longer at core.
+line_all "priority-hierarchy.md: names tag.md as the tag format owner" "$PH" 'priority-hierarchy/tag\.md' 'tag format'
+case_end
+
+# #3077 S4: only `list`'s ask rows reach AskUserQuestion; auto-a rows go to the planner as revision
+# input, are shown through `accepted --auto`, and a round with ask rows left pauses even if APPROVED.
+ASKW='(^|[^a-z-])ask([^a-z-]|$)'
+case_begin "pause-ask-rows-only" "skills/_shared/codex-review-loop/upstream-inconsistency-pause.md"
+line_all "pause S4: only the ask rows are put into AskUserQuestion" "$PAUSE" 'askuserquestion' "$ASKW" 'only|だけ'
+line_all "pause S4: the auto-a rows go to the planner as revision input" "$PAUSE" 'auto-a' 'planner' 'revis|修正'
+line_all "pause S4: the approval screen shows the accepted --auto list" "$PAUSE" 'accepted' '--auto'
+line_all "pause S4: a round with ask rows left pauses even when APPROVED" "$PAUSE" 'approved' "$ASKW" 'pause|止'
+case_end
+
+# #3077 S4: dialog metadata follows the #3170 grammar; q carries reviewer:C<n> and planner-objection:O<n>.
+case_begin "pause-dialog-metadata-grammar" "skills/_shared/codex-review-loop/upstream-inconsistency-pause.md"
+line_all "pause metadata: one line holds the ~v1;f=;c=;e=;r=;q= grammar" "$PAUSE" '~v1;f=' ';c=' ';e=' ';r=' ';q='
+has_f "pause metadata: q names the reviewer kind" "$PAUSE" "reviewer:C"
+has_f "pause metadata: q names the planner-objection kind" "$PAUSE" "planner-objection:O"
+line_all "pause metadata: each question text starts with '<id>: '" "$PAUSE" 'question|質問' '<id>: '
+line_all "pause metadata: the B label starts with 'B:'" "$PAUSE" 'label' '(^|[^a-z])b:'
+line_all "pause metadata: auto-a rows never appear in q" "$PAUSE" 'auto-a' '(^|[^a-z])q([^a-z]|$)|q=' 'never|not|出さない|ない'
+case_end
+
+case_begin "loop-no-sourceless-ask" "skills/_shared/codex-review-loop.md"
+CRL="$R/skills/_shared/codex-review-loop.md"
+line_all "codex-review-loop.md: a review concern never reaches AskUserQuestion without metadata.source" "$CRL" 'askuserquestion' 'metadata\.source' 'concern' 'never|without|not|なし'
+has_f "codex-review-loop.md: the doc-only ban is an accepted-unless-PROJECT_NFR line" "$CRL" "accepted unless PROJECT_NFR states"
 case_end
 
 echo ""

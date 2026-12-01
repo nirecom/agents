@@ -11,7 +11,7 @@ but is NOT source of truth. Address every numbered concern.
 
 ## Required response trailer (revision rounds only)
 
-On every MISSING_ALTERNATIVE followup turn, end your reply with exactly:
+On every MISSING_ALTERNATIVE or NEEDS_REVISION followup turn, end your reply with exactly:
 
     <!-- begin-planner-response -->
     ROUND_RESPONSE

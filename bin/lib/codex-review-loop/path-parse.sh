@@ -191,7 +191,7 @@ path_verdict() {
         exit "${PATH_VERDICT_FAIL_RC:-3}"
       } ;;
     outline-plan)
-      [[ "$VERDICT" =~ ^MISSING_ALTERNATIVE: ]] || {
+      [[ "$VERDICT" =~ ^MISSING_ALTERNATIVE: || "$VERDICT" == "NEEDS_REVISION" ]] || {
         echo "run-codex-review-loop: codex unavailable or verdict malformed (header=${HEADER:-}, verdict=$VERDICT)" >&2
         exit "${PATH_VERDICT_FAIL_RC:-3}"
       } ;;

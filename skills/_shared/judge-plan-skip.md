@@ -24,12 +24,14 @@ Fail example: intent.md says "improve error handling in the workflow" without na
 
 ### sd_single_approach
 
+Judge `sd_single_approach` against outline.md including its `## Accepted Tradeoffs (outline)`; at stage `complexity` (outline skipped, no outline.md), judge it against intent.md instead and read each outline.md below as intent.md.
 Criterion (true = skip allowed): no comparison of several kinds of approach, with stated comparison axes, is needed — outline.md leaves one implementation shape.
 Pass example: outline.md adopts "add one flag to `bin/report` and print it in `report.js`"; nothing else is on the table.
 Fail example: outline.md leaves "a config key vs a CLI flag vs an env var" open, to be weighed on discoverability and migration cost.
 
 ### sd_no_open_decision
 
+Judge `sd_no_open_decision` against outline.md including its `## Accepted Tradeoffs (outline)`; at stage `complexity` (outline skipped, no outline.md), judge it against intent.md instead and read each outline.md below as intent.md.
 Criterion (true = skip allowed): no undecided judgment on UX, requirements, risk acceptance or boundary conditions remains in outline.md.
 Pass example: outline.md fixes the user-visible message, the accepted risk and the edge cases ("empty input prints nothing").
 Fail example: outline.md says "decide during detail whether an empty input is an error or a no-op".

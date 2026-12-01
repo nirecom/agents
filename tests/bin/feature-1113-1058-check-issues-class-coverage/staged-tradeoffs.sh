@@ -221,6 +221,58 @@ assemble s8-outline.md "$INTENT" "$T/outline-minimal.md"
     && pass "S8: missing --source-kind → non-zero exit, no output" \
     || fail "S8: missing --source-kind expected a failure (rc=$RC)"
 
+# --- #3077 S12: --form light inserts the empty `(detail)` section itself; the planner writes only
+# the H1 and `## Open decisions`. The option position (before the positionals) is an assumption.
+section_text() { "$EXTRACT" "$1" --section "$2" 2>/dev/null | sed '/^[[:space:]]*$/d'; }
+LIGHT_DRAFT="$T/detail-light.md"
+printf '%s\n' "# Detail Plan" "" "## Open decisions" "" "### Pick the cache" "" "- 決定: A" "- 理由: light-reason-marker" > "$LIGHT_DRAFT"
+
+# L1: light without a planner `(detail)` → exit 0, exactly one `(detail)` = なし, Issues injected, Open decisions kept.
+assemble l1-detail.md --source-kind outline --form light "$OUTLINE_SRC" "$LIGHT_DRAFT"
+L1_OUT="$OUTF"; LIGHT_OK=0
+if [[ $RC -eq 0 && -f "$OUTF" ]] && [[ "$(count_h2 "$OUTF" 'Accepted Tradeoffs (detail)')" -eq 1 ]] \
+    && [[ "$(section_text "$OUTF" 'Accepted Tradeoffs (detail)')" == "なし" ]] \
+    && [[ "$(count_h2 "$OUTF" Issues)" -eq 1 ]] && [[ "$(count_h2 "$OUTF" 'Open decisions')" -eq 1 ]] \
+    && grep -qF "light-reason-marker" "$OUTF"; then
+    LIGHT_OK=1
+    pass "L1: --form light inserts one '(detail)' = なし and keeps ## Open decisions"
+else
+    fail "L1: --form light expected exit 0 with one '(detail)' = なし (rc=$RC, err=$ERR)"
+fi
+
+# L2: light with the planner's own `(detail)` → kept once, not doubled, no extra なし section.
+printf '%s\n' "# Detail Plan" "" "## Open decisions" "" "### Pick the cache" "" "- 決定: A" "- 理由: r" "" \
+    "## Accepted Tradeoffs (detail)" "" "- own-light-tradeoff" > "$T/detail-light-own.md"
+assemble l2-detail.md --source-kind outline --form light "$OUTLINE_SRC" "$T/detail-light-own.md"
+if [[ $RC -eq 0 && -f "$OUTF" ]] && [[ "$(count_h2 "$OUTF" 'Accepted Tradeoffs (detail)')" -eq 1 ]] \
+    && [[ "$(section_text "$OUTF" 'Accepted Tradeoffs (detail)')" == "- own-light-tradeoff" ]]; then
+    pass "L2: --form light keeps the planner's own '(detail)' once (no duplicate)"
+else
+    fail "L2: --form light with own '(detail)' expected exactly one, planner body kept (rc=$RC, err=$ERR)"
+fi
+
+# L3: without --form the same light draft still fails verify (exit 4, no output) — unchanged.
+assemble l3-detail.md --source-kind outline "$OUTLINE_SRC" "$LIGHT_DRAFT"
+[[ $RC -eq 4 && ! -f "$OUTF" ]] \
+    && pass "L3: no --form, draft without '(detail)' → exit 4, no output (unchanged)" \
+    || fail "L3: no --form, draft without '(detail)' expected exit 4 and no output (rc=$RC, err=$ERR)"
+
+# L4: re-assembling the light output with --form light is idempotent (still one `(detail)`, one Issues).
+if [[ $LIGHT_OK -eq 1 ]]; then
+    assemble l4-detail.md --source-kind outline --form light "$OUTLINE_SRC" "$L1_OUT"
+    [[ $RC -eq 0 ]] && [[ "$(count_h2 "$OUTF" 'Accepted Tradeoffs (detail)')" -eq 1 && "$(count_h2 "$OUTF" Issues)" -eq 1 ]] \
+        && pass "L4: re-assembling the light output keeps one '(detail)' and one Issues" \
+        || fail "L4: re-assembling the light output doubled a section (rc=$RC, err=$ERR)"
+else
+    fail "L4: re-assemble idempotency cannot run — L1 (--form light) did not assemble"
+fi
+
+# L5: an unknown --form value fails with no output, while --form light is accepted.
+assemble l5-detail.md --source-kind outline --form bogus "$OUTLINE_SRC" "$LIGHT_DRAFT"
+[[ $LIGHT_OK -eq 1 && $RC -ne 0 && ! -f "$OUTF" ]] \
+    && pass "L5: --form bogus → non-zero exit, no output" \
+    || fail "L5: --form bogus expected a failure with --form light accepted (light_ok=$LIGHT_OK, rc=$RC)"
+
 TOTAL=$((PASS + FAIL))
 echo ""
 echo "Results: $PASS/$TOTAL passed, $FAIL failed"

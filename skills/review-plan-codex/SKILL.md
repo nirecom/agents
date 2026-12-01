@@ -24,7 +24,7 @@ review-plan-codex --input <path-to-plan-file> --format {detail-plan|outline-plan
 
 - `--input <file>` — path to the plan or approach file to review (required)
 - `--format detail-plan` — instructs codex to output `APPROVED` / `NEEDS_REVISION` verdict
-- `--format outline-plan` — instructs codex to output `APPROVED` / `MISSING_ALTERNATIVE` verdict
+- `--format outline-plan` — instructs codex to output `APPROVED` / `MISSING_ALTERNATIVE` (a viable alternative is missing) / `NEEDS_REVISION` (every other non-approval) verdict
 - `--round N` — review round number (default 1). When ≥ 2, switches to Round-2+ prompt and requires `--ledger`.
 - `--ledger <path>` — path to the concern-ID ledger from Round 1 (required when `--round >= 2`). Ledger format: pipe-delimited `C<N>|<SEVERITY>|<full concern text>`.
 - `--no-log` — skip JSONL logging (useful in tests)
@@ -98,7 +98,13 @@ or
 ```
 MISSING_ALTERNATIVE:
 C1. [HIGH] <missing approach that should be considered>
-C2. [MEDIUM] [upstream-inconsistency …] <a tagged concern, if any>
+```
+
+or
+
+```
+NEEDS_REVISION
+C1. [MEDIUM] [upstream-inconsistency …] <a tagged, upstream-copy or cramming concern>
 ```
 
 ### `--format outline-plan` Round 2+ (`--round 2`, `--ledger <path>`)
@@ -110,10 +116,12 @@ APPROVED <one-line justification>
 or
 
 ```
-MISSING_ALTERNATIVE:
+NEEDS_REVISION
 C1: resolved
 C2: unresolved — <one-line reason>
 ```
+
+`MISSING_ALTERNATIVE:` replaces `NEEDS_REVISION` only when a still-open concern is a missing viable alternative.
 
 ## Orchestrator fallback logic
 
@@ -122,7 +130,7 @@ The orchestrator (make-detail-plan / make-outline-plan) should:
 1. Run `review-plan-codex` via Bash tool.
 2. Read the first line of output:
    - `PERFORMED` → parse verdict from inside `<!-- begin-codex-output -->` / `<!-- end-codex-output -->`:
-     - First non-blank line must be `APPROVED` or `NEEDS_REVISION` / `MISSING_ALTERNATIVE`
+     - First non-blank line must be `APPROVED` or `NEEDS_REVISION` (any format) / `MISSING_ALTERNATIVE:` (outline only)
      - For `NEEDS_REVISION`: at least one numbered concern line (`1. ...`) must follow
      - If verdict token matches and concerns parse → use codex verdict to drive loop
      - If first non-blank line is neither expected token, or concerns are empty → **format malformed**

@@ -156,9 +156,11 @@ fi
 assert_contains "$REVIEWER_MD" "APPROVED" \
     "N15: APPROVED verdict defined in REVIEWER_MD"
 
-# N16: MISSING_ALTERNATIVE verdict
-assert_contains "$REVIEWER_MD" "MISSING_ALTERNATIVE" \
-    "N16: MISSING_ALTERNATIVE verdict defined in REVIEWER_MD"
+# N16: both non-APPROVED verdicts (#3077 S10: MISSING_ALTERNATIVE + NEEDS_REVISION)
+assert_contains "$LOCAL_REVIEWER_MD" "MISSING_ALTERNATIVE" \
+    "N16a: MISSING_ALTERNATIVE verdict defined in LOCAL_REVIEWER_MD"
+assert_contains "$LOCAL_REVIEWER_MD" "NEEDS_REVISION" \
+    "N16b: NEEDS_REVISION verdict defined in LOCAL_REVIEWER_MD"
 
 # N17: drill-down / file path comment prohibition
 assert_contains "$REVIEWER_MD" "drill.down|file path|ファイル.*パス|step.*level|実装.*詳細" \
@@ -171,13 +173,12 @@ echo ""
 # ---------------------------------------------------------------------------
 case_begin "Error cases" "agents/outline-reviewer.md"
 
-# E1: NEEDS_REVISION does NOT appear as a verdict option in REVIEWER_MD;
-#     MISSING_ALTERNATIVE is the only non-APPROVED path.
-assert_absent "$REVIEWER_MD" "NEEDS_REVISION" \
-    "E1a: NEEDS_REVISION does NOT appear as a verdict in REVIEWER_MD"
+# E1 (#3077 S10): no third non-APPROVED verdict beyond the two; LGTM is never a verdict.
+assert_absent "$LOCAL_REVIEWER_MD" "LGTM" \
+    "E1a: LGTM does NOT appear as a verdict in LOCAL_REVIEWER_MD"
 
-assert_contains "$REVIEWER_MD" "MISSING_ALTERNATIVE" \
-    "E1b: MISSING_ALTERNATIVE is present as the replacement non-APPROVED verdict in REVIEWER_MD"
+assert_contains "$LOCAL_REVIEWER_MD" "MISSING_ALTERNATIVE" \
+    "E1b: MISSING_ALTERNATIVE stays a non-APPROVED verdict in LOCAL_REVIEWER_MD"
 
 case_end
 echo ""
@@ -195,25 +196,25 @@ else
     fail "Ed1" "SINGLE_APPROACH_JUSTIFIED full sentinel string must appear in PLANNER_MD"
 fi
 
-# Ed2: REVIEWER_MD has exactly 2 verdict options: APPROVED and MISSING_ALTERNATIVE;
-#      no LGTM or NEEDS_REVISION third option.
-if [ ! -f "$REVIEWER_MD" ]; then
-    fail "Ed2" "exactly 2 verdict options in REVIEWER_MD (file not found: $REVIEWER_MD)"
+# Ed2 (#3077 S10): LOCAL_REVIEWER_MD has exactly 3 verdict options:
+#      APPROVED, MISSING_ALTERNATIVE and NEEDS_REVISION; no LGTM.
+if [ ! -f "$LOCAL_REVIEWER_MD" ]; then
+    fail "Ed2" "exactly 3 verdict options in LOCAL_REVIEWER_MD (file not found: $LOCAL_REVIEWER_MD)"
 else
     _has_approved=0
     _has_missing_alt=0
     _has_lgtm=0
     _has_needs_revision=0
-    grep -qF "APPROVED" "$REVIEWER_MD" && _has_approved=1
-    grep -qF "MISSING_ALTERNATIVE" "$REVIEWER_MD" && _has_missing_alt=1
-    grep -qE "LGTM" "$REVIEWER_MD" && _has_lgtm=1
-    grep -qE "NEEDS_REVISION" "$REVIEWER_MD" && _has_needs_revision=1
+    grep -qF "APPROVED" "$LOCAL_REVIEWER_MD" && _has_approved=1
+    grep -qF "MISSING_ALTERNATIVE" "$LOCAL_REVIEWER_MD" && _has_missing_alt=1
+    grep -qE "LGTM" "$LOCAL_REVIEWER_MD" && _has_lgtm=1
+    grep -qE "NEEDS_REVISION" "$LOCAL_REVIEWER_MD" && _has_needs_revision=1
 
     if [ "$_has_approved" -eq 1 ] && [ "$_has_missing_alt" -eq 1 ] && \
-       [ "$_has_lgtm" -eq 0 ] && [ "$_has_needs_revision" -eq 0 ]; then
-        pass "Ed2: exactly 2 verdict options (APPROVED + MISSING_ALTERNATIVE, no LGTM/NEEDS_REVISION) in REVIEWER_MD"
+       [ "$_has_lgtm" -eq 0 ] && [ "$_has_needs_revision" -eq 1 ]; then
+        pass "Ed2: exactly 3 verdict options (APPROVED + MISSING_ALTERNATIVE + NEEDS_REVISION, no LGTM) in LOCAL_REVIEWER_MD"
     else
-        fail "Ed2" "exactly 2 verdict options check failed (approved=$_has_approved missing_alt=$_has_missing_alt lgtm=$_has_lgtm needs_revision=$_has_needs_revision)"
+        fail "Ed2" "exactly 3 verdict options check failed (approved=$_has_approved missing_alt=$_has_missing_alt lgtm=$_has_lgtm needs_revision=$_has_needs_revision)"
     fi
 fi
 

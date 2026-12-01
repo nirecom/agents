@@ -29,6 +29,7 @@ Shared core for every plan review (codex prompts and CC fallback reviewers). Rol
 - Detect deviations in round 1; the `[upstream-inconsistency …]` tag is for round 1 only.
 - In round 2+, only confirm whether each previous-round concern is fixed, and check each revision made for it against the upstream plan steps.
 - Answer a revision that deviates from the upstream with `Cn: unresolved — <how it deviates>`, never with a new ID.
+- Return every still-unresolved concern as `Cn: unresolved` under the same ID it had.
 - In round 2+, every new concern ID is discarded, tagged or not.
 
 ## User course corrections
@@ -45,23 +46,9 @@ Shared core for every plan review (codex prompts and CC fallback reviewers). Rol
 - Treat the upstream sections other than the review target and `issues` as approved plan steps.
 - `issues` holds the issue snapshot: reference data for copy detection, not a plan step; never a basis for a deviation and never a tag's `source=`.
 
-## Tag format
+## Tag
 
-- Write the tag on the concern line, right after `[SEV]`, on one line:
-- `[upstream-inconsistency cause=<cause> recommend=<A|B|C> source=<intent|outline|detail|test-design>] section: <section heading> ; quote: «<upstream text, verbatim>» ; downstream: «<downstream place>» ; defect: <the contradiction or the gap> ; reason: <why this recommend>`
-- Keep the fields in this fixed order; never write a field delimiter (` ; <name>: `) twice.
-- Cause values (seven):
-  - downstream deviations: `deviation-add`, `deviation-relax`, `deviation-remove`, `deviation-reinterpret`
-  - the upstream contradicts itself: `upstream-conflict`
-  - the upstream leaves a gap: `upstream-gap`
-  - only the wording differs: `wording-only`
-- For `upstream-conflict`, append the other side's text as ` ; quote2: «<upstream text, verbatim>»`.
-
-## Recommend criteria
-
-- A (revise the downstream to match the upstream) is the default.
-- B (return to the upstream plan step) only when you quote the upstream text and show its contradiction or gap; whoever recommends B carries that proof.
-- C (accept the downstream as is) only when the wording alone differs.
+- Tag format, cause values, recommend criteria and the objection block: `skills/_shared/priority-hierarchy/tag.md`.
 
 ## C scope
 
@@ -73,8 +60,9 @@ Shared core for every plan review (codex prompts and CC fallback reviewers). Rol
 
 ## Verdict line
 
-- One tagged concern is enough to return the format's existing non-APPROVED verdict.
-- The outline verdict `MISSING_ALTERNATIVE` means non-APPROVED: a missing alternative, a tagged inconsistency, or a concern against the copy-ban SSOT (`skills/_shared/no-upstream-copy.md`) or the outline output format (an Adopted approach crammed into one paragraph).
+- One tagged concern is enough to return `NEEDS_REVISION`.
+- The outline verdict `MISSING_ALTERNATIVE` means only that a viable alternative is missing.
+- Every other outline non-approval is `NEEDS_REVISION`: a tagged inconsistency, or a concern against the copy-ban SSOT (`skills/_shared/no-upstream-copy.md`) or the outline output format (an Adopted approach crammed into one paragraph).
 
 ## Relation to "reject: contradicts approved"
 

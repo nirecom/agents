@@ -6,8 +6,9 @@ const path = require("path");
 const { REENTRY_CAUSES } = require(path.join(__dirname, "..", "..", "..", "hooks", "workflow-state", "reentry", "constants"));
 
 // NON_APPROVED_VERDICT per format — mirrors the Parameters tables of skills/_shared/codex-review-loop.md.
+// #3077: outline has two non-approvals (no viable alternative / every other reason), so its entry is a list.
 const NON_APPROVED_VERDICT = {
-  "outline-plan": "MISSING_ALTERNATIVE",
+  "outline-plan": Object.freeze(["MISSING_ALTERNATIVE", "NEEDS_REVISION"]),
   "detail-plan": "NEEDS_REVISION",
   "security-plan": "NEEDS_REVISION",
   "test-review": "NEEDS_REVISION",
@@ -16,7 +17,7 @@ const NON_APPROVED_VERDICT = {
 // The pm-review round cap (#3144 S3-4) — mirrors the pm-review column of the same Parameters table.
 const PM_REVIEW_CAP = 2;
 
-const isNonApproved = (verdict, format) => verdict === "NEEDS_REVISION" || verdict === NON_APPROVED_VERDICT[format];
+const isNonApproved = (verdict, format) => verdict === "NEEDS_REVISION" || [].concat(NON_APPROVED_VERDICT[format]).includes(verdict);
 
 const isObj = (r) => r !== null && typeof r === "object";
 // A pre-#3143 (v1) row: one round of reentry 0, keyed by its own loop_cycle / row_no.

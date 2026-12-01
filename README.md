@@ -214,9 +214,11 @@ See the [glossary index](docs/glossary.md) for terms and [docs/architecture/clau
 
 The `plan` step separates *what* from *how* via three sequential skills:
 `/clarify-intent` interviews the user to lock in requirements and non-goals;
-`/make-outline-plan` runs outline-planner + outline-reviewer subagents to surface
-2–3 mutually-exclusive high-level directions (file paths and step sequences explicitly
-forbidden — direction only); `/make-detail-plan` runs the planner/reviewer loop seeded with the agreed intent and approach;
+`/make-outline-plan` runs outline-planner + outline-reviewer subagents to adopt one
+high-level direction, listing rejected alternatives only when a viable one exists (file
+paths and step sequences explicitly forbidden — direction only); `/make-detail-plan` runs
+the planner/reviewer loop seeded with the agreed intent and approach, and writes a light
+detail (only the open decisions) when a single approach still leaves decisions open;
 each round, Codex reviews the draft first via `review-plan-codex` — Claude's `reviewer` subagent
 serves as fallback when Codex is unavailable (SKIPPED/FAILED), with a visible fallback message.
 `/make-outline-plan` uses the same codex-first pattern with `--format outline-plan`.

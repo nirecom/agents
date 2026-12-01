@@ -99,6 +99,11 @@ case_begin "issue-1384-1287" "agents/outline-planner.md"
 . "$_PARTS_DIR/issue-1384-1287.sh"
 case_end
 
+case_begin "issue-3077-verdict-split" "agents/outline-reviewer.md"
+# shellcheck source=./feature-make-outline-plan/issue-3077-verdict-split.sh
+. "$_PARTS_DIR/issue-3077-verdict-split.sh"
+case_end
+
 echo "=== Summary ==="
 echo "PASS: $PASS  FAIL: $FAIL"
 

@@ -8,6 +8,7 @@
 #                           <file> is intent.md -- the Class members SSOT (#2228);
 #                           callers pass intent.md, never outline.md.
 #   --mode detail  <file>  Existence gate: ## Steps or ## Files to modify required when issues exist
+#   --mode detail --form light <file>  the same gate with ## Open decisions in place of both
 #
 # Issues count: bin/parse-closes-issues (canonical parser -- handles #N, repo#N, owner/repo#N)
 # Members count: raw list lines excluding (none detected) variants (no dedicated parser)
@@ -26,6 +27,7 @@ PARSE_ISSUES="$SCRIPT_CHECKOUT_ROOT/bin/parse-closes-issues"
 EXTRACT="$SCRIPT_CHECKOUT_ROOT/bin/extract-mandatory-sections"
 
 MODE=""
+FORM=""
 FILE=""
 
 while [[ $# -gt 0 ]]; do
@@ -33,6 +35,11 @@ while [[ $# -gt 0 ]]; do
     --mode)
       [[ $# -ge 2 ]] || { echo "check-issues-class-coverage: --mode requires an argument" >&2; exit 2; }
       MODE="$2"
+      shift 2
+      ;;
+    --form)
+      [[ $# -ge 2 && "$2" == "light" ]] || { echo "check-issues-class-coverage: --form takes only 'light'" >&2; exit 2; }
+      FORM="$2"
       shift 2
       ;;
     -*)
@@ -108,6 +115,13 @@ elif [[ "$MODE" == "detail" ]]; then
 
   if [[ "${issues_count:-0}" -eq 0 ]]; then
     exit 0
+  fi
+
+  # light detail (#3077 S12): ## Open decisions replaces ## Steps / ## Files to modify.
+  if [[ "$FORM" == "light" ]]; then
+    [[ -n "$("$EXTRACT" "$FILE" --section "Open decisions" 2>/dev/null || true)" ]] && exit 0
+    echo "check-issues-class-coverage: GATE FAIL [detail light]: detail.md has ${issues_count} closes_issues entries but no ## Open decisions section." >&2
+    exit 1
   fi
 
   # Existence gate: at least one of ## Steps or ## Files to modify must be present

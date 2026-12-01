@@ -455,6 +455,7 @@ bin/measure-norm-docs                 # bytes/lines of always-loaded normative d
 bin/measure-norm-docs --ref v1.2.3    # the same reading taken at a past commit/tag
 bin/count-subagents                   # subagent_type tallies for this repo's sessions
 bin/review-comment-block-size --all   # longest comment block per tracked/untracked code file
+bin/plan-review-metrics --since 2026-11-01  # plan-review effect metrics (read-only)
 ```
 
 `measure-norm-docs` counts root `CLAUDE.md` plus every `rules/**/*.md` without a `paths:`

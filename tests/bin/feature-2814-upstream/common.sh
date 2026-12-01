@@ -69,14 +69,14 @@ up_ledger_r1() {
   local sid="$1" fmt="$2" d="$UP_ROOT/delta-$1-$2-r1.txt"; shift 2
   up_report delta "$d" "$@"
   cl "$sid" "$fmt" begin-round --round 1
-  cl "$sid" "$fmt" stage --round 1 --producer codex --exec PERFORMED --parser numbered --from-report "$d"
+  cl "$sid" "$fmt" stage --round 1 --producer review-plan-codex --exec PERFORMED --parser numbered --from-report "$d"
   cl "$sid" "$fmt" reduce --round 1
 }
 # up_ledger_r2 <sid> <fmt> <cnref line>... — round 2 restatements (`C2: unresolved — still`).
 up_ledger_r2() {
   local sid="$1" fmt="$2" d="$UP_ROOT/delta-$1-$2-r2.txt"; shift 2
   printf '%s\n' "$@" > "$d"
-  cl "$sid" "$fmt" stage --round 2 --producer codex --exec PERFORMED --parser cnref --from-report "$d"
+  cl "$sid" "$fmt" stage --round 2 --producer review-plan-codex --exec PERFORMED --parser cnref --from-report "$d"
   cl "$sid" "$fmt" reduce --round 2
 }
 
@@ -110,9 +110,14 @@ up_tag() {
     "$1" "$2" "$3" "$4" "$5" "$q2"
 }
 
-# TSV readers over `list` output (14 columns): cycle,id,text_hash,cause,reviewer_recommend,
-# effective_recommend,b_return_step,downgrade_reason,prior_choice,section,quote,downstream,
-# defect,reason. The trailing `DIALOG_SOURCE=<value>` lines (#3170) are not rows; the readers skip them.
+# TSV readers over `list` output. The first 14 columns keep their positions: cycle,id,text_hash,
+# cause,reviewer_recommend,effective_recommend,b_return_step,downgrade_reason,prior_choice,section,
+# quote,downstream,defect,reason. #3077 adds fields after them (the ask / auto-a class and the
+# dialog item); readers find those by value. The trailing `DIALOG_SOURCE=<value>` lines (#3170)
+# are not rows; the readers skip them.
+# up_ncols_ok <tsv> — per row "14" when the row has at least the 14 fixed columns and column 3 is
+# a real hash, else the row's NF; space-joined. A shifted column is caught by the column readers.
+up_ncols_ok() { printf '%s\n' "$1" | awk -F'\t' 'NF && !/^DIALOG_SOURCE=/{v=(NF>=14 && $3 ~ /^[0-9a-f]+$/ && length($3)==64) ? 14 : NF; printf "%s%s", s, v; s=" "}'; }
 up_col() { printf '%s\n' "$2" | awk -F'\t' -v n="$1" 'NF && !/^DIALOG_SOURCE=/{print $n; exit}'; }
 # up_ids <tsv> — the output ids, C prefix dropped, space-joined in output order.
 up_ids() { printf '%s\n' "$1" | awk -F'\t' 'NF && !/^DIALOG_SOURCE=/{id=$2; sub(/^C/,"",id); printf "%s%s", s, id; s=" "}'; }
@@ -126,6 +131,8 @@ DT1="$(up_tag upstream-gap B intent "$UP_Q_LINE" "the detail plan drops the stop
 DT2="$(up_tag upstream-gap C intent "$UP_Q_SENT" "the detail plan leaves the decision implicit")"
 dec_file() { printf '%s/%s-upstream-decisions.tsv' "$(up_ctl "$1")" "$2"; }
 dec_lines() { if [ -f "$(dec_file "$1" "$2")" ]; then awk 'NF{n++} END{print n+0}' "$(dec_file "$1" "$2")"; else printf 0; fi; }
+# dec_lines_manual — like dec_lines, minus the rows list records itself for auto-A (#3077 S3, reason auto-a).
+dec_lines_manual() { if [ -f "$(dec_file "$1" "$2")" ]; then awk -F'\t' 'NF{a=0; for(i=1;i<=NF;i++) if($i=="auto-a") a=1; if(!a) n++} END{print n+0}' "$(dec_file "$1" "$2")"; else printf 0; fi; }
 sum_of() { if [ -f "$1" ]; then cksum "$1" | cut -d' ' -f1,2; else printf 'absent'; fi; }
 # up_mark <sid> <step> <status> — record a workflow step status in the pinned WORKFLOW_STATE_DIR.
 up_mark() {

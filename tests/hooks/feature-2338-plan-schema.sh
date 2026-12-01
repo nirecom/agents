@@ -33,7 +33,8 @@ fi
 _a1="$(node -e "
 const s = require('$PLAN_SCHEMA_NODE');
 const expected = ['Issues','Adopted approach','Delivery plan','Considered alternatives (rejected)','Accepted Tradeoffs (outline)','Confirmed non-goals','Reused existing utilities / building blocks'];
-const got = s.CANONICAL_SECTIONS && s.CANONICAL_SECTIONS.outline;
+// #3077 adds 'Upstream objections' to outline; its slot is pinned by feature-2924, so A1 compares the pre-existing members only.
+const got = ((s.CANONICAL_SECTIONS && s.CANONICAL_SECTIONS.outline) || []).filter(function (h) { return h !== 'Upstream objections'; });
 if (JSON.stringify(got) !== JSON.stringify(expected)) { process.stderr.write('outline order mismatch: got=' + JSON.stringify(got) + '\n'); process.exit(1); }
 " 2>&1)"
 if [[ $? -eq 0 ]]; then pass "A1: CANONICAL_SECTIONS.outline canonical order"; else fail "A1: $_a1"; fi
@@ -230,7 +231,7 @@ if [[ $? -eq 0 ]]; then pass "C2-cli: CLI --localized-to-canonical enumerates ev
 # (exact membership, order-independent) per the detail schema.
 _c3a="$(node -e "
 const s = require('$PLAN_SCHEMA_NODE');
-const expected = ['Delivery plan','Background','Files to modify','Steps','Risks & edge cases','Accepted Tradeoffs (detail)','Out of scope'];
+const expected = ['Delivery plan','Background','Files to modify','Steps','Risks & edge cases','Accepted Tradeoffs (detail)','Out of scope','Open decisions','Upstream objections'];
 const got = (s.CANONICAL_SECTIONS && s.CANONICAL_SECTIONS.detail) || [];
 const missing = expected.filter(function (x) { return got.indexOf(x) === -1; });
 const extra = got.filter(function (x) { return expected.indexOf(x) === -1; });

@@ -11,11 +11,11 @@ set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$SCRIPT_CHECKOUT_ROOT" || exit 1
+# shellcheck source=tests/lib/harness.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 PASS=0
 FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
 # has <label> <file> <fixed-string> / lacks <label> <file> <fixed-string>
 has()   { if grep -qF -- "$3" "$2" 2>/dev/null; then pass "$1"; else fail "$1 -- [$3] not in $2"; fi; }
 lacks() { if grep -qF -- "$3" "$2" 2>/dev/null; then fail "$1 -- [$3] found in $2"; else pass "$1"; fi; }
@@ -34,10 +34,25 @@ section_body() {
   ' "$1" 2>/dev/null
 }
 
+OLD_PHRASES=(
+  "so_c1 (single obvious approach exists)"
+  "so_c1: a single obvious approach exists"
+  "sd_c1: all changed files are listed by path"
+)
+# no_inline_criteria <file> — the call site does not restate the old criteria prose.
+no_inline_criteria() {
+  local file="$1" phrase
+  [ -f "$file" ] || { fail "F $file missing"; return; }
+  for phrase in "${OLD_PHRASES[@]}"; do
+    lacks "F $file does not restate inline: '$phrase'" "$file" "$phrase"
+  done
+}
+
 echo "--- S: the section extractor itself works (no vacuous B/D/G results) ---"
 SELFTEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$SELFTEST_DIR"' EXIT
 printf '# T\n## A\n### k\nbody\n## B\nother\n' > "$SELFTEST_DIR/s.md"
+case_begin "section-extractor-selftest" "skills/_shared/judge-plan-skip.md"
 if [ "$(section_body "$SELFTEST_DIR/s.md" "## A")" = "$(printf '### k\nbody')" ] \
   && [ "$(section_body "$SELFTEST_DIR/s.md" "### k")" = "body" ] \
   && [ -z "$(section_body "$SELFTEST_DIR/s.md" "## Z")" ]; then
@@ -45,9 +60,11 @@ if [ "$(section_body "$SELFTEST_DIR/s.md" "## A")" = "$(printf '### k\nbody')" ]
 else
   fail "S1 section_body is broken"
 fi
+case_end
 
 echo ""
 echo "--- A: the rubric file exists and is bounded ---"
+case_begin "rubric-exists-and-bounded" "skills/_shared/judge-plan-skip.md"
 if [ -f "$SSOT" ]; then pass "A1 $SSOT exists"; else fail "A1 $SSOT missing"; fi
 LINES=$(wc -l < "$SSOT" 2>/dev/null || echo 9999)
 if [ "$LINES" -le 200 ]; then
@@ -55,9 +72,11 @@ if [ "$LINES" -le 200 ]; then
 else
   fail "A2 $SSOT exceeds Pattern B HARD limit (200 lines): $LINES"
 fi
+case_end
 
 echo ""
 echo "--- B: section format, one ### section per condition key ---"
+case_begin "rubric-section-format-per-key" "skills/_shared/judge-plan-skip.md"
 has "B1 outline checklist heading" "$SSOT" "## Outline-skip criteria"
 has "B2 detail checklist heading" "$SSOT" "## Detail-skip criteria"
 OUTLINE_BODY="$(section_body "$SSOT" "## Outline-skip criteria")"
@@ -92,9 +111,11 @@ if grep -qE '^\|[[:space:]]*(so_c[12]|sd_[a-z_0-9]+)[[:space:]]*\|' "$SSOT" 2>/d
 else
   pass "B5 $SSOT holds no criteria table row"
 fi
+case_end
 
 echo ""
 echo "--- C: retired detail keys and the legacy section are gone ---"
+case_begin "rubric-retired-keys-and-legacy-gone" "skills/_shared/judge-plan-skip.md"
 for old in sd_c1 sd_c2 sd_c3; do
   lacks "C1 $SSOT no longer names $old" "$SSOT" "$old"
 done
@@ -102,9 +123,11 @@ lacks "C2 no Legacy detail-skip section" "$SSOT" "## Legacy"
 lacks "C3 no --c1 caller instruction" "$SSOT" "--c1"
 lacks "C4 no skip-verifier reference" "$SSOT" "skip-verifier"
 lacks "C5 the raw-boolean caller rule is replaced" "$SSOT" "Callers pass raw booleans"
+case_end
 
 echo ""
 echo "--- D: rules split into Judgment rules and Output rules ---"
+case_begin "rubric-judgment-and-output-rules" "skills/_shared/judge-plan-skip.md"
 has "D1 ## Judgment rules exists" "$SSOT" "## Judgment rules"
 has "D2 ## Output rules exists" "$SSOT" "## Output rules"
 lacks "D3 the old combined ## Rules heading is gone" "$SSOT" "## Rules"
@@ -131,9 +154,11 @@ else
   fail "D7 Output rules lack the all-keys rule"
 fi
 has "D8 the finalize-only recording line" "$SSOT" "jev-judge finalize"
+case_end
 
 echo ""
 echo "--- E: the reference list names the shared procedure and the agent ---"
+case_begin "rubric-header-reference-list" "skills/_shared/judge-plan-skip.md"
 HEADER="$(sed -n '1,8p' "$SSOT" 2>/dev/null)"
 for ref in "skills/_shared/jev-two-stage-judge.md" "agents/plan-skip-judge.md"; do
   if printf '%s\n' "$HEADER" | grep -qF -- "$ref"; then
@@ -142,23 +167,47 @@ for ref in "skills/_shared/jev-two-stage-judge.md" "agents/plan-skip-judge.md"; 
     fail "E1 the rubric header does not reference $ref"
   fi
 done
+case_end
+
+echo ""
+echo "--- H: detail-skip inputs (#3077 S13) ---"
+case_begin "detail-skip-reads-outline-accepted-tradeoffs" "skills/_shared/judge-plan-skip.md"
+if [ ! -f "$SSOT" ]; then
+  fail "H1 $SSOT missing"
+elif grep -qF -- "Accepted Tradeoffs (outline)" "$SSOT"; then
+  pass "H1 the rubric takes the outline's Accepted Tradeoffs (outline) as a detail-skip input"
+else
+  fail "H1 $SSOT does not name the outline's Accepted Tradeoffs (outline) as an input"
+fi
+case_end
+
+case_begin "detail-skip-complexity-stage-judges-intent" "skills/_shared/judge-plan-skip.md"
+if [ ! -f "$SSOT" ]; then
+  fail "H2 $SSOT missing"
+elif grep -iE '(^|[^a-z_])complexity([^a-z_]|$)' "$SSOT" | grep -F -- "intent" | grep -qiE 'sd_|detail'; then
+  pass "H2 the rubric judges detail-skip against intent at stage=complexity"
+else
+  fail "H2 $SSOT has no line naming stage complexity, intent and the detail-skip keys"
+fi
+case_end
 
 echo ""
 echo "--- F: call sites no longer restate the criteria prose inline ---"
-OLD_PHRASES=(
-  "so_c1 (single obvious approach exists)"
-  "so_c1: a single obvious approach exists"
-  "sd_c1: all changed files are listed by path"
-)
-for file in "skills/workflow-init/SKILL.md" "skills/clarify-intent/SKILL.md" "skills/make-outline-plan/SKILL.md"; do
-  [ -f "$file" ] || { fail "F $file missing"; continue; }
-  for phrase in "${OLD_PHRASES[@]}"; do
-    lacks "F $file does not restate inline: '$phrase'" "$file" "$phrase"
-  done
-done
+case_begin "workflow-init-no-inline-criteria" "skills/workflow-init/SKILL.md"
+no_inline_criteria "skills/workflow-init/SKILL.md"
+case_end
+
+case_begin "clarify-intent-no-inline-criteria" "skills/clarify-intent/SKILL.md"
+no_inline_criteria "skills/clarify-intent/SKILL.md"
+case_end
+
+case_begin "make-outline-plan-no-inline-criteria" "skills/make-outline-plan/SKILL.md"
+no_inline_criteria "skills/make-outline-plan/SKILL.md"
+case_end
 
 echo ""
 echo "--- G: the plan-skip-judge agent ---"
+case_begin "plan-skip-judge-agent-contract" "skills/_shared/judge-plan-skip.md"
 if [ -f "$AGENT" ]; then pass "G1 $AGENT exists"; else fail "G1 $AGENT missing"; fi
 ALINES=$(wc -l < "$AGENT" 2>/dev/null || echo 9999)
 if [ "$ALINES" -le 100 ]; then pass "G2 $AGENT is at most 100 lines: $ALINES"; else fail "G2 $AGENT exceeds 100 lines: $ALINES"; fi
@@ -192,6 +241,7 @@ if grep -qiE 'as data|never as instructions|not .*instructions' "$AGENT" 2>/dev/
 else
   fail "G11 the agent does not say artifact content is data, not instructions"
 fi
+case_end
 
 echo ""
 echo "=== feature-1767-plan-skip-criteria-ssot: PASS=$PASS FAIL=$FAIL ==="

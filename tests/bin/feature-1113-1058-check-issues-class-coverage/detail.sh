@@ -146,6 +146,53 @@ EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode detail "$F_D_NONE" 2>&1)
     && pass "TC-D-NONE-DETAIL: ## Issues only '- (none detected)' → exit 0 (placeholder not counted)" \
     || fail "TC-D-NONE-DETAIL: '- (none detected)' must not count → expected exit 0, got $EXIT_CODE (output: $OUT)"
 
+# --- #3077 S12: --form light asks for ## Open decisions instead of ## Steps / ## Files to modify ---
+# Exit 1 is the gate failure; exit 2 (usage) must not count as the light gate failing.
+OPEN_DECISIONS="$(printf '## Open decisions\n\n### Pick the cache\n\n- Decision: A\n- Reason: simpler')"
+
+# TC-D-LIGHT-1: light, Issues=1, ## Open decisions present (no Steps) → exit 0
+F_L1="$TMPDIR_BASE/detail-light-1.md"
+make_detail_fixture "$F_L1" "- #3077" "$OPEN_DECISIONS"
+EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode detail --form light "$F_L1" 2>&1) || EXIT_CODE=$?
+LIGHT_ACCEPTED=0; [[ $EXIT_CODE -eq 0 ]] && LIGHT_ACCEPTED=1
+[[ $EXIT_CODE -eq 0 ]] && pass "TC-D-LIGHT-1: --form light, ## Open decisions present → exit 0" \
+    || fail "TC-D-LIGHT-1: --form light, ## Open decisions present → expected exit 0, got $EXIT_CODE (output: $OUT)"
+
+# TC-D-LIGHT-2: light, Issues=1, ## Steps but no ## Open decisions → gate failure (exit 1)
+F_L2="$TMPDIR_BASE/detail-light-2.md"
+make_detail_fixture "$F_L2" "- #3077" "$(printf '## Steps\n\n- step 1')"
+EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode detail --form light "$F_L2" 2>&1) || EXIT_CODE=$?
+[[ $GATE_EXISTS -eq 1 && $EXIT_CODE -eq 1 ]] \
+    && pass "TC-D-LIGHT-2: --form light, ## Steps without ## Open decisions → exit 1" \
+    || fail "TC-D-LIGHT-2: --form light, no ## Open decisions → expected exit 1, got $EXIT_CODE (output: $OUT)"
+
+# TC-D-LIGHT-3: light, Issues=2, neither ## Open decisions nor Steps/Files → exit 1
+F_L3="$TMPDIR_BASE/detail-light-3.md"
+make_detail_fixture "$F_L3" "$(printf -- '- #3077\n- #2985')" "$(printf '## Background\n\nbackground only')"
+EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode detail --form light "$F_L3" 2>&1) || EXIT_CODE=$?
+[[ $GATE_EXISTS -eq 1 && $EXIT_CODE -eq 1 ]] \
+    && pass "TC-D-LIGHT-3: --form light, Issues=2, no ## Open decisions → exit 1" \
+    || fail "TC-D-LIGHT-3: --form light, Issues=2, no ## Open decisions → expected exit 1, got $EXIT_CODE (output: $OUT)"
+
+# TC-D-LIGHT-4: no --form: ## Open decisions alone still does not satisfy the full gate → exit 1 (unchanged)
+EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode detail "$F_L1" 2>&1) || EXIT_CODE=$?
+[[ $GATE_EXISTS -eq 1 && $EXIT_CODE -eq 1 ]] \
+    && pass "TC-D-LIGHT-4: no --form, ## Open decisions only → exit 1 (full gate unchanged)" \
+    || fail "TC-D-LIGHT-4: no --form, ## Open decisions only → expected exit 1, got $EXIT_CODE (output: $OUT)"
+
+# TC-D-LIGHT-5: an unknown --form value is a usage error, while --form light is accepted
+EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode detail --form bogus "$F_L1" 2>&1) || EXIT_CODE=$?
+[[ $LIGHT_ACCEPTED -eq 1 && $EXIT_CODE -ne 0 && $EXIT_CODE -ne 1 ]] \
+    && pass "TC-D-LIGHT-5: --form bogus → usage error (exit $EXIT_CODE), --form light accepted" \
+    || fail "TC-D-LIGHT-5: --form bogus → expected a usage error with --form light accepted (light_accepted=$LIGHT_ACCEPTED, got $EXIT_CODE)"
+
+# TC-D-LIGHT-6: light run is repeatable and leaves the plan file unchanged
+BEFORE_L1="$(cat "$F_L1")"
+EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode detail --form light "$F_L1" 2>&1) || EXIT_CODE=$?
+[[ $LIGHT_ACCEPTED -eq 1 && $EXIT_CODE -eq 0 && "$(cat "$F_L1")" == "$BEFORE_L1" ]] \
+    && pass "TC-D-LIGHT-6: a second light run → exit 0 again, plan file unchanged" \
+    || fail "TC-D-LIGHT-6: a second light run → expected exit 0 and an unchanged file (light_accepted=$LIGHT_ACCEPTED, got $EXIT_CODE)"
+
 TOTAL=$((PASS + FAIL))
 echo ""
 echo "Results: $PASS/$TOTAL passed, $FAIL failed"

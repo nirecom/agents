@@ -99,7 +99,7 @@ rpc_prompt_head() {
 ${HIERARCHY_BLOCK}${CRITERIA_BLOCK}${RPC_COPY_BLOCK}${GLOSSARY_BLOCK}${ACCEPTED_TRADEOFFS_BLOCK}${CONTEXT_BLOCK}${MCP_FS_ADDENDUM}${1:-}"
 }
 
-RPC_TAG_SENTENCE="Report a deviation from a prior-step decision, an upstream contradiction or an upstream gap with the [upstream-inconsistency ...] tag defined in the plan step hierarchy above, right after [SEV] on the concern line."
+RPC_TAG_SENTENCE="Report a deviation from a prior-step decision, an upstream contradiction, an upstream gap or an infeasible upstream decision with the [upstream-inconsistency ...] tag of the tag.md part of the plan step hierarchy above, right after [SEV] on the concern line, and pick recommend by its Recommend criteria."
 RPC_COPY_SENTENCE="Report as a concern any passage that restates upstream content (the issues section or an earlier plan step) instead of referencing it by section name, as the upstream copy rule above forbids."
 RPC_OUTLINE_STRUCTURE_SENTENCE="Report as a concern an Adopted approach crammed into one paragraph instead of its itemized fields (summary, components changed, pros, cons and risks, Builds on, Trade-off, Cross-component risks, reason for adoption)."
 
@@ -152,24 +152,30 @@ ${PLAN_CONTENT}
     rpc_build_copy_block
     rpc_prompt_head
     if [[ "$ROUND" -ge 2 ]]; then
-      CODEX_PROMPT="${RPC_HEAD}$(rpc_round2_body proposal "APPROVED <one-line justification>" "MISSING_ALTERNATIVE:")
+      CODEX_PROMPT="${RPC_HEAD}$(rpc_round2_body proposal "APPROVED <one-line justification>" "NEEDS_REVISION")
+
+Write MISSING_ALTERNATIVE: in place of NEEDS_REVISION only when a still-open concern is a missing viable alternative.
 
 ${frame}"
     else
-      CODEX_PROMPT="${RPC_HEAD}Review the following outline plan proposal. Output STRICTLY one of these two formats — no prose before or after:
+      CODEX_PROMPT="${RPC_HEAD}Review the following outline plan proposal. Output STRICTLY one of these three formats — no prose before or after:
 
 Format A (approve):
 APPROVED <one-line justification>
 
-Format B (missing alternative or tagged concern):
+Format B (a viable alternative is missing):
 MISSING_ALTERNATIVE:
 1. [HIGH|MEDIUM|LOW] <one-line description of the missing approach>
-2. [HIGH|MEDIUM|LOW] [upstream-inconsistency ...] <a tagged concern, if any>
-3. [HIGH|MEDIUM|LOW] <an upstream-copy or cramming concern, if any>
+
+Format C (every other non-approval):
+NEEDS_REVISION
+1. [HIGH|MEDIUM|LOW] [upstream-inconsistency ...] <a tagged concern, if any>
+2. [HIGH|MEDIUM|LOW] <an upstream-copy or cramming concern, or a missing mandatory section, if any>
 
 Each numbered line MUST start with a number, period, space, [HIGH], [MEDIUM], or [LOW] in brackets, and space.
 
-Only use MISSING_ALTERNATIVE when a genuinely distinct high-level alternative that serves the intent is absent, or when a tagged concern, an upstream-copy concern, or a cramming concern (an Adopted approach crammed into one paragraph) is reported.
+Use MISSING_ALTERNATIVE only when a genuinely distinct high-level alternative that serves the intent is absent.
+Use NEEDS_REVISION for every other non-approval: a tagged concern, an upstream-copy concern, or a cramming concern (an Adopted approach crammed into one paragraph).
 
 ${RPC_TAG_SENTENCE}
 

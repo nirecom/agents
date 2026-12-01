@@ -37,6 +37,7 @@ const CANONICAL_SECTIONS = Object.freeze({
     acceptedTradeoffsHeading("outline"),
     "Confirmed non-goals",
     "Reused existing utilities / building blocks",
+    "Upstream objections",
   ]),
   detail: Object.freeze([
     "Delivery plan",
@@ -46,6 +47,9 @@ const CANONICAL_SECTIONS = Object.freeze({
     "Risks & edge cases",
     acceptedTradeoffsHeading("detail"),
     "Out of scope",
+    // #3077: optional — Open decisions is the light-form body; Upstream objections exists only when one is raised.
+    "Open decisions",
+    "Upstream objections",
   ]),
 });
 

@@ -21,7 +21,7 @@ ACCEPTED_TRADEOFFS_FILE is resolved by `bin/resolve-accepted-tradeoffs-file` fro
 | PLANNER_MODEL | `model=` from MOP-2 | `model=` from MDP-3 |
 | REVIEWER_AGENT | `outline-reviewer` | `detail-reviewer` |
 | ACCEPTED_TRADEOFFS_FILE | merged file of `intent` | merged file of `outline` → `intent` |
-| NON_APPROVED_VERDICT | `MISSING_ALTERNATIVE:` | `NEEDS_REVISION` |
+| NON_APPROVED_VERDICT | `MISSING_ALTERNATIVE:` or `NEEDS_REVISION` | `NEEDS_REVISION` |
 
 ## Parameters (review-only formats)
 
@@ -161,6 +161,6 @@ Quick reference (public exit codes — Contract B):
 | 8 | re-invoked after terminal (every stage wrapper) | HALT; unchanged since last terminal exit — AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`) per "Escalation by format". |
 | 9 | exit 6 termination, content changed but residual HIGH neither closed in the ledger nor accepted (every stage wrapper) | HALT; accept via `node "$AGENTS_MAIN_ROOT/bin/accept-exit6-residual"` (or `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` for review-tests) then re-run. |
 
-A concern tagged `[upstream-inconsistency …]` pauses the loop for the user's decision: [`skills/_shared/codex-review-loop/upstream-inconsistency-pause.md`](codex-review-loop/upstream-inconsistency-pause.md).
+A concern tagged `[upstream-inconsistency …]` pauses the loop for the user's decision: [`skills/_shared/codex-review-loop/upstream-inconsistency-pause.md`](codex-review-loop/upstream-inconsistency-pause.md). A review concern never reaches AskUserQuestion without its `metadata.source`; no hook blocks it — accepted unless PROJECT_NFR states that unattended LLM behaviour must be blocked mechanically. <!-- askuser-none -->
 
 Full tables (Contract A, Contract B), RAW persistence rules, RAW naming, per-round log protocol, Outcomes, and Rationale: [`skills/_shared/codex-review-loop/exit-codes.md`](codex-review-loop/exit-codes.md).
