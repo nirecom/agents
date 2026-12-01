@@ -6,10 +6,41 @@
 
 # trp_remove_orphan_cases <repo-root> <file> — excise every orphan case's [begin,end] lines. Needs the
 # TRP_CASE_* state of the immediately preceding trp_case_refcount_verdict (caller contract). Fail-closed.
-# TRP_CASE_FILE_HASH is checked before the copy and right before the replace (a changed file is
-# skipped); not atomic — an edit landing between that final hash and the mv is still lost.
+# TRP_CASE_FILE_HASH is checked before the copy and right before the replace (a changed file is skipped).
+# A failed `git add` restores the original if the target still holds the rewrite; if not restored, the
+# temp dir with .orig stays. Not atomic: an edit between hash check and mv (replace or restore) is lost.
 _trp_warn_changed() {
   echo "WARNING: trp_remove_orphan_cases: $1 changed since the verdict — skipping $1" >&2
+}
+
+# _trp_restore_original <file> <abs> <tmpdir> <new-hash> <mode> — undo the cut after a failed add.
+# chmod comes first so the hash check stays next to the mv; no `+x`, which could add mode bits.
+_trp_restore_original() {
+  local file="$1" abs="$2" tmpdir="$3" new_hash="${4:-}" mode="${5:-}"
+  local outcome="failed" reason="" cur_hash=""
+  if [[ -z "$mode" ]]; then
+    reason="mode unavailable"
+  elif ! chmod "$mode" "$tmpdir/.orig"; then
+    reason="chmod failed"
+  elif [[ ! -e "$abs" ]]; then
+    outcome="skipped" reason="target missing"
+  else
+    cur_hash="$(_trp_file_hash "$abs")"
+    if [[ -z "$new_hash" || -z "$cur_hash" ]]; then
+      outcome="skipped" reason="hash unavailable"
+    elif [[ "$cur_hash" != "$new_hash" ]]; then
+      outcome="skipped" reason="target changed after the cut"
+    elif ! mv -f "$tmpdir/.orig" "$abs"; then
+      reason="mv failed"
+    fi
+  fi
+  if [[ -z "$reason" ]]; then
+    rm -rf "$tmpdir" || true
+    echo "WARNING: trp_remove_orphan_cases: restored the original — ${file}" >&2
+    return 0
+  fi
+  echo "WARNING: trp_remove_orphan_cases: restore ${outcome} (${reason}) — ${file}" >&2
+  echo "WARNING: trp_remove_orphan_cases: restore by hand from ${tmpdir}/.orig, then delete ${tmpdir} before committing — ${file}" >&2
 }
 
 trp_remove_orphan_cases() {
@@ -83,6 +114,8 @@ trp_remove_orphan_cases() {
   if [[ -n "$mode" ]]; then chmod "$mode" "$tmp" 2>/dev/null || true; fi
   [[ -x "$abs" ]] && { chmod +x "$tmp" 2>/dev/null || true; }
 
+  local new_hash
+  new_hash="$(_trp_file_hash "$tmp")"
   if [[ "$(_trp_file_hash "$abs")" != "$TRP_CASE_FILE_HASH" ]]; then
     _trp_warn_changed "$file"
     rm -rf "$tmpdir"
@@ -93,11 +126,12 @@ trp_remove_orphan_cases() {
     rm -rf "$tmpdir"
     return 1
   fi
-  rm -rf "$tmpdir"
   if ! { git -C "$repo_root" add -- "$file" 2>/dev/null || git add -- "$abs" 2>/dev/null; }; then
     echo "WARNING: trp_remove_orphan_cases: git add failed — ${file}" >&2
+    _trp_restore_original "$file" "$abs" "$tmpdir" "$new_hash" "$mode"
     return 1
   fi
+  rm -rf "$tmpdir" || true
   local name
   for name in "${removed_names[@]}"; do printf '%s\n' "$name"; done
 }
