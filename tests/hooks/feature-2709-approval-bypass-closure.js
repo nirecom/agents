@@ -294,26 +294,26 @@ run("B2 reset over an approved-then-edited outline is refused as a hash mismatch
 });
 caseEnd();
 
-caseBegin("B2b CONFIRM_OUTLINE=off does not rescue an approved-then-edited outline", "hooks/workflow-mark/reset-handler.js");
-run("B2b CONFIRM_OUTLINE=off does not rescue an approved-then-edited outline", () => {
-  // The stored record is a confirm-sentinel with a hash, not a confirm-flag-off record, so the off flag has nothing to waive.
+caseBegin("B2b CONFIRM_OUTLINE=off waives an approved-then-edited outline", "hooks/workflow-mark/reset-handler.js");
+run("B2b CONFIRM_OUTLINE=off waives an approved-then-edited outline", () => {
+  // #2726: an off gate waives approval whatever the stored record says.
   setConfig("on", "off", "on");
   const sid = seedWf("b2b", ["clarify_intent", "outline", "detail"]);
   fs.appendFileSync(PAF.ensurePlan(sid, "outline"), "\nedited after approval\n");
-  const before = rawState(sid);
-  const count = events(sid).length;
-  assertRefused(sid, "write_tests", "outline", "artifact-hash-mismatch", reset(sid, "write_tests"), before, count);
+  const approvals = events(sid, "plan_approval").length;
+  const msg = reset(sid, "write_tests");
+  eq([events(sid, "reset").length, events(sid, "plan_approval").length], [1, approvals], `reset applied, no new approval (msg ${show(msg)})`);
 });
 caseEnd();
 
-caseBegin("B2d CONFIRM_DETAIL=off does not rescue an approved-then-edited detail", "hooks/workflow-mark/reset-handler.js");
-run("B2d CONFIRM_DETAIL=off does not rescue an approved-then-edited detail", () => {
+caseBegin("B2d CONFIRM_DETAIL=off waives an approved-then-edited detail", "hooks/workflow-mark/reset-handler.js");
+run("B2d CONFIRM_DETAIL=off waives an approved-then-edited detail", () => {
   setConfig("on", "on", "off");
   const sid = seedWf("b2d", ["clarify_intent", "outline", "detail"]);
   fs.appendFileSync(PAF.ensurePlan(sid, "detail"), "\nedited after approval\n");
-  const before = rawState(sid);
-  const count = events(sid).length;
-  assertRefused(sid, "write_tests", "detail", "artifact-hash-mismatch", reset(sid, "write_tests"), before, count);
+  const approvals = events(sid, "plan_approval").length;
+  const msg = reset(sid, "write_tests");
+  eq([events(sid, "reset").length, events(sid, "plan_approval").length], [1, approvals], `reset applied, no new approval (msg ${show(msg)})`);
 });
 caseEnd();
 

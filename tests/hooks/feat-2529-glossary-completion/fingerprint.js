@@ -113,7 +113,8 @@ function classification(scope) {
   const seen = {};
   for (const step of F.RS_STEPS) {
     const paths = artifactPaths(scope, s.sid, step, s.repo) || [];
-    const expected = Object.keys(want).filter((p) => want[p] === step).sort();
+    // #2890: an append-only record leaves the step's scope even though it classifies as review_docs.
+    const expected = Object.keys(want).filter((p) => want[p] === step && p !== "CHANGELOG.md").sort();
     F.check(`staged set split: ${step} holds exactly its class`, paths.join(",") === expected.join(","), JSON.stringify(paths));
     for (const p of paths) seen[p] = (seen[p] || 0) + 1;
   }

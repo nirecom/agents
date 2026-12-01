@@ -31,6 +31,7 @@ SID="i1e-$$"
 write_state "$SID" "$(OUTLINE_PENDING_DETAIL_COMPLETE $SID)"
 run_next_step_rc --session "$SID" --mark outline complete
 check_nonzero "I1e. first unapproved --mark → nonzero exit" "$RC"
+check_contains "I1er. refusal names the missing user approval" "requires recorded user approval" "$STDERR"
 run_next_step_rc --session "$SID" --mark outline complete
 check_nonzero "I1f. second unapproved --mark → still nonzero exit" "$RC"
 check "I1g. repeated refusal leaves outline pending" \

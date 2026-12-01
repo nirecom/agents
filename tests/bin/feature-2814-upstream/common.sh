@@ -69,14 +69,14 @@ up_ledger_r1() {
   local sid="$1" fmt="$2" d="$UP_ROOT/delta-$1-$2-r1.txt"; shift 2
   up_report delta "$d" "$@"
   cl "$sid" "$fmt" begin-round --round 1
-  cl "$sid" "$fmt" stage --round 1 --producer codex --exec PERFORMED --parser numbered --from-report "$d"
+  cl "$sid" "$fmt" stage --round 1 --producer review-plan-codex --exec PERFORMED --parser numbered --from-report "$d"
   cl "$sid" "$fmt" reduce --round 1
 }
 # up_ledger_r2 <sid> <fmt> <cnref line>... — round 2 restatements (`C2: unresolved — still`).
 up_ledger_r2() {
   local sid="$1" fmt="$2" d="$UP_ROOT/delta-$1-$2-r2.txt"; shift 2
   printf '%s\n' "$@" > "$d"
-  cl "$sid" "$fmt" stage --round 2 --producer codex --exec PERFORMED --parser cnref --from-report "$d"
+  cl "$sid" "$fmt" stage --round 2 --producer review-plan-codex --exec PERFORMED --parser cnref --from-report "$d"
   cl "$sid" "$fmt" reduce --round 2
 }
 

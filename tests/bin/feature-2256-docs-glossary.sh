@@ -128,8 +128,8 @@ assert_grep "18: agents/security-scanner.md keeps its three axes wording" \
     "$SCRIPT_CHECKOUT_ROOT/agents/security-scanner.md" 'three axes'
 assert_grep "19: agents/plan-security-reviewer.md keeps its three axes wording" \
     "$SCRIPT_CHECKOUT_ROOT/agents/plan-security-reviewer.md" 'three axes'
-assert_grep "20: bin/review-plan-codex keeps its three axes wording" \
-    "$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex" 'three axes'
+assert_grep "20: bin/lib/review-plan-codex/prompts-review-only.sh keeps its three axes wording" \
+    "$SCRIPT_CHECKOUT_ROOT/bin/lib/review-plan-codex/prompts-review-only.sh" 'Evaluate all three axes'
 assert_grep "21: skills/review-code-security/SKILL.md keeps its three axes wording" \
     "$SCRIPT_CHECKOUT_ROOT/skills/review-code-security/SKILL.md" 'three axes'
 case_end
