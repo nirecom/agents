@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 "use strict";
 
-// finding-filing-gate --session <sid> --review <final.json> [--claim <proposal.json>] [--finding-key <k>]
+// finding-filing-gate --session <sid> --review <final.json> [--claim <proposal.json>] [--finding-key <k>]...
 // G0 of the /issue-create confirm gate (#2019). Prints `g0: pass|confirm|defer` and one `reason:` line.
 //   pass    — the HIGH auto condition holds (no approval consumed), or one approval record was consumed.
 //   defer   — a HIGH claim the reviewer could not judge, with no approval to consume: back to the notes.
+//             A bundle (2+ keys) never takes the HIGH auto condition: every key's approval or defer.
 //   confirm — everything else, every bad input included (fail-closed). Always exit 0.
 // The rule table and reviewer agreement live in bin/lib/finding-rules.js; the approval record in
 // hooks/lib/finding-approval.js. Contract: skills/issue-create/SKILL.md Phase 3.
@@ -12,7 +13,7 @@
 const fs = require("fs");
 const crypto = require("crypto");
 const { reviewerAgrees } = require("./lib/finding-rules");
-const { consumeApproval, titleKey } = require("../hooks/lib/finding-approval");
+const { consumeApproval, consumeApprovals, titleKey } = require("../hooks/lib/finding-approval");
 
 const FLAGS = ["--session", "--review", "--claim", "--finding-key"];
 // `## Severity` followed (blank lines allowed) by `HIGH — <reason>`; `-` and `–` count as the dash.
@@ -24,11 +25,17 @@ function emit(verdict, reason) {
 }
 
 function parseArgs(argv) {
-  const out = {};
+  const out = { keys: [] };
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];
     const value = argv[i + 1];
-    if (!FLAGS.includes(flag) || value === undefined || value === "" || out[flag] !== undefined) return null;
+    if (!FLAGS.includes(flag) || value === undefined || value === "") return null;
+    if (flag === "--finding-key") {
+      if (out.keys.includes(value)) return null;
+      out.keys.push(value);
+      continue;
+    }
+    if (out[flag] !== undefined) return null;
     out[flag] = value;
   }
   return out;
@@ -72,7 +79,12 @@ function main() {
   }
   const claimed = claim === null ? "" : String(claimField(claim.json, "severity") || "").toUpperCase();
   const title = claim === null ? "" : String(claimField(claim.json, "title") || "");
-  const key = args["--finding-key"] || (title ? titleKey(title) : "");
+  if (args.keys.length > 1) {
+    const r = consumeApprovals(sid, args.keys);
+    if (r.ok) return emit("pass", `bundle approval consumed (${r.reason})`);
+    return emit("defer", `bundle approval incomplete: ${r.missing.length > 0 ? `missing ${r.missing.join(",")}` : r.reason}`);
+  }
+  const key = args.keys[0] || (title ? titleKey(title) : "");
 
   if (claimed === "HIGH") {
     const agreement = reviewerAgrees(review, "HIGH");

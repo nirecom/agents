@@ -1,8 +1,9 @@
 #!/bin/bash
 # run-phase5-record.sh — Phase 5: record created issue(s) to WORKTREE_NOTES.md
 # Usage: bash run-phase5-record.sh <verdict> <notes_path|auto> <title> [<manifest>]
-#          [--input-file <path>] [--remove-manifest] [--finding-key <K>]
-# --finding-key (non-bulk) annotates the rescoped entry, else pointer + `finding-key unsettled:`.
+#          [--input-file <path>] [--remove-manifest] [--finding-key <K>]...
+# --finding-key (non-bulk; repeated = a bundle, #3198) annotates every entry in one all-or-nothing
+# batch, else one pointer + one `finding-key unsettled:` line.
 # `auto` resolves WORKTREE_NOTES.md from the git toplevel, and --input-file
 # replaces the stdin pipe, so a prompt can issue this as one command (#2132).
 # --remove-manifest (bulk-sub-of only) deletes a *-bulk-dispatch-*.tsv manifest
@@ -16,15 +17,22 @@ TITLE="${3:?title required}"
 MANIFEST="${4:-}"
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 shift $(( $# < 4 ? $# : 4 ))
+# shellcheck source=finding-key.sh
+source "$SCRIPT_CHECKOUT_ROOT/skills/issue-create/scripts/finding-key.sh"
 
 INPUT_FILE=""
 REMOVE_MANIFEST=0
-FINDING_KEY=""
+FINDING_KEYS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --input-file) INPUT_FILE="${2:?--input-file requires a value}"; shift 2 ;;
         --remove-manifest) REMOVE_MANIFEST=1; shift ;;
-        --finding-key) FINDING_KEY="${2:?--finding-key requires a value}"; shift 2 ;;
+        --finding-key)
+            if ! is_finding_key "${2-}"; then
+                echo "run-phase5-record.sh: --finding-key must be 8 lowercase hex digits, got: ${2-}; nothing recorded (non-fatal)" >&2
+                exit 0
+            fi
+            FINDING_KEYS+=("$2"); shift 2 ;;
         *) echo "run-phase5-record.sh: unknown argument: $1" >&2; exit 0 ;;
     esac
 done
@@ -113,22 +121,33 @@ else
         echo "run-phase5-record.sh: warning: could not extract issue number from dispatch output (non-fatal)" >&2
         exit 0
     fi
-    if [[ -n "$FINDING_KEY" ]]; then
+    if [[ ${#FINDING_KEYS[@]} -gt 0 ]]; then
         TRIAGE_JS="$SCRIPT_CHECKOUT_ROOT/bin/worktree-notes-triage.js"
-        if node "$TRIAGE_JS" annotate "$NOTES_PATH" "key=$FINDING_KEY" "$N" >/dev/null; then
+        REFS="$(printf 'key=%s,' "${FINDING_KEYS[@]}")"
+        REFS="${REFS%,}"
+        if node "$TRIAGE_JS" annotate "$NOTES_PATH" "$REFS" "$N" >/dev/null; then
             exit 0
         fi
+        # The first key that does not resolve to exactly one entry names the reason.
         REASON="$(node -e '
 const { triageEntries } = require(process.argv[1] + "/bin/worktree-notes-triage/groups");
 const { findingKey } = require(process.argv[1] + "/hooks/lib/finding-approval");
-const n = triageEntries(require("fs").readFileSync(process.argv[2], "utf8"))
-  .filter((e) => findingKey(e.section, e.body) === process.argv[3]).length;
-process.stdout.write(n === 0 ? "not-found" : n > 1 ? "ambiguous" : "write-failed");
-' "$SCRIPT_CHECKOUT_ROOT" "$NOTES_PATH" "$FINDING_KEY" 2>/dev/null)" || REASON="write-failed"
+const entries = triageEntries(require("fs").readFileSync(process.argv[2], "utf8"));
+for (const k of process.argv.slice(3)) {
+  const n = entries.filter((e) => findingKey(e.section, e.body) === k).length;
+  if (n !== 1) { process.stdout.write(n === 0 ? "not-found" : "ambiguous"); process.exit(0); }
+}
+process.stdout.write("write-failed");
+' "$SCRIPT_CHECKOUT_ROOT" "$NOTES_PATH" "${FINDING_KEYS[@]}" 2>/dev/null)" || REASON="write-failed"
         node "$SCRIPT_CHECKOUT_ROOT/bin/worktree-notes-append.js" \
             --notes-path "$NOTES_PATH" --issue-number "$N" --title "$TITLE" --label type:task \
             || echo "run-phase5-record.sh: warning: worktree-notes-append.js failed for issue #$N (non-fatal)" >&2
-        echo "finding-key unsettled: key=$FINDING_KEY issue=#$N reason=$REASON settle: node \"$TRIAGE_JS\" annotate \"$NOTES_PATH\" <lineNumber|key=$FINDING_KEY> $N"
+        if [[ ${#FINDING_KEYS[@]} -eq 1 ]]; then
+            echo "finding-key unsettled: key=${FINDING_KEYS[0]} issue=#$N reason=$REASON settle: node \"$TRIAGE_JS\" annotate \"$NOTES_PATH\" <lineNumber|$REFS> $N"
+        else
+            KEYS_CSV="$(IFS=,; printf '%s' "${FINDING_KEYS[*]}")"
+            echo "finding-key unsettled: keys=$KEYS_CSV issue=#$N reason=$REASON settle: node \"$TRIAGE_JS\" annotate \"$NOTES_PATH\" $REFS $N"
+        fi
         exit 0
     fi
     node "$SCRIPT_CHECKOUT_ROOT/bin/worktree-notes-append.js" \

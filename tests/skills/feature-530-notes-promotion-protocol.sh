@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/skills/feature-530-notes-promotion-protocol.sh
 # Tests: skills/_shared/notes-promotion.md, skills/worktree-end/SKILL.md, skills/session-close/SKILL.md, skills/issue-close-finalize/SKILL.md, skills/issue-create/SKILL.md, rules/mid-workflow-findings.md
-# Tags: notes-promotion, worktree-notes, skill-orchestration, static, prompt-contract, TL1, scope:issue-specific
+# Tags: notes-promotion, worktree-notes, skill-orchestration, static, prompt-contract, TL1, scope:issue-specific, follow-up-consultation, issue-3198
 #
 # Issue #530 — one shared WORKTREE_NOTES.md promotion protocol (skills/_shared/notes-promotion.md)
 # referenced by worktree-end WE-11, session-close SC-8, and the issue-close-finalize residual pass.
@@ -21,10 +21,8 @@ ICF_MD="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-finalize/SKILL.md"
 IC_MD="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/SKILL.md"
 MWF_MD="$SCRIPT_CHECKOUT_ROOT/rules/mid-workflow-findings.md"
 
-PASS=0
-FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; [ -n "${2:-}" ] && echo "    detail: $2"; FAIL=$((FAIL + 1)); }
+# shellcheck source=../lib/harness.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/np-protocol-$$")"
 mkdir -p "$TMPD"
@@ -34,8 +32,7 @@ trap 'rm -rf "$TMPD"' EXIT
 # from its nearest preceding heading up to (not including) the next heading of
 # the same-or-shallower depth. Exit 1 when the needle is absent, so a caller can
 # distinguish "not documented" from "documented but wrong".
-extract_section_containing() {
-    awk -v needle="$2" '
+read -r -d '' SECTION_AWK <<'AWK'
         function depth_of(l,   d) { d = 0; while (substr(l, d + 1, 1) == "#") d++; return d }
         { line[NR] = $0 }
         END {
@@ -52,8 +49,8 @@ extract_section_containing() {
             }
             for (i = start; i <= end; i++) print line[i]
         }
-    ' "$1"
-}
+AWK
+extract_section_containing() { awk -v needle="$2" "$SECTION_AWK" "$1"; }
 
 # ===========================================================================
 # Group A — the shared protocol file exists and states its contract
@@ -181,10 +178,7 @@ IMPL_RE='implementation|implement|実装'
 WORK_RE='address|work on|worked on|working on|works on|fix|resolve|handle|tackle|対応|着手|作業'
 
 # defer_verdict <text> -> "ok" | "violation: <sentence>"
-defer_verdict() {
-    printf '%s\n' "$1" \
-        | sed 's/。/。\n/g; s/\([.;]\) /\1\n/g' \
-        | awk -v filing="$FILING_RE" -v defer="$DEFER_RE" -v impl="$IMPL_RE" -v work="$WORK_RE" '
+read -r -d '' DEFER_AWK <<'AWK'
             {
                 s = tolower($0)
                 if (s !~ defer) next
@@ -201,7 +195,11 @@ defer_verdict() {
                 }
             }
             END { if (!found) print "ok" }
-        '
+AWK
+defer_verdict() {
+    printf '%s\n' "$1" \
+        | sed 's/。/。\n/g; s/\([.;]\) /\1\n/g' \
+        | awk -v filing="$FILING_RE" -v defer="$DEFER_RE" -v impl="$IMPL_RE" -v work="$WORK_RE" "$DEFER_AWK"
 }
 
 # D1/D2 oracle self-test: paired cases pinning both directions. The reject rows
@@ -419,24 +417,80 @@ group_ic_worktree_requirement_exceptions() {
     fi
 }
 
+case_begin "shared-protocol-states-its-contract" "skills/_shared/notes-promotion.md"
 group_shared_protocol_exists
 group_shared_three_execution_points
 group_shared_skip_conditions
 group_shared_delegates_to_resolve
 group_shared_manual_reminders_read_aloud
+case_end
+case_begin "callsites-reference-the-shared-protocol" "skills/session-close/SKILL.md"
 group_callsites_reference_shared
+case_end
+case_begin "we11-asks-no-question" "skills/worktree-end/SKILL.md"
 group_we11_no_askuserquestion
+case_end
+case_begin "defer-oracle-and-mid-workflow-findings-wording" "rules/mid-workflow-findings.md"
 group_defer_oracle_paired_cases
 group_mid_workflow_no_defer_wording
+case_end
+case_begin "ic3-notice-defers-implementation-only" "skills/issue-create/SKILL.md"
 group_ic3_no_defer_wording
+case_end
+case_begin "shared-protocol-wording-prefilter-and-notice" "skills/_shared/notes-promotion.md"
 group_shared_no_defer_wording
 group_prefilter_documented
 group_notice_precedes_filing
 group_notice_states_count_and_reason
+case_end
+case_begin "callsites-delegate-the-filing-loop" "skills/issue-close-finalize/SKILL.md"
 group_callsites_delegate_the_loop
+case_end
+case_begin "issue-create-points-at-the-real-ssot" "skills/issue-create/SKILL.md"
 group_ic_no_phantom_claude_md_heading
 group_ic_points_at_rules_file
 group_ic_worktree_requirement_exceptions
+case_end
+
+# #3198 Steps J/K: NP-6a consults the PM before the final list. CLI order: protocol-order.sh;
+# the consult CLI: tests/bin/feature-3198-consult.js. TL3 gap (skill-orchestration): a live
+# session waiting for the PM reply and showing the excluded titles before the final-list dialog.
+has() { if printf '%s' "$2" | grep -qE -- "$3"; then pass "$1"; else fail "$1" "no /$3/ in: $(printf '%s' "$2" | head -c 400)"; fi; }
+hasnt() { if printf '%s' "$2" | grep -qE -- "$3"; then fail "$1" "unexpected /$3/ in: $(printf '%s' "$2" | head -c 400)"; else pass "$1"; fi; }
+# para <file> <regex> — the first line matching regex (one NP paragraph or bullet is one line).
+para() { grep -m1 -E -- "$2" "$1" || true; }
+
+case_begin "np6a-sits-between-np6-and-np7-and-points-at-the-consult-cli" "skills/_shared/notes-promotion.md"
+P="$(para "$SHARED_MD" 'NP-6a')"
+has "NP-6a paragraph exists" "$P" 'NP-6a'
+n6="$(line_of "$SHARED_MD" 'NP-6\.\*\*')"; n6a="$(line_of "$SHARED_MD" 'NP-6a')"; n7="$(line_of "$SHARED_MD" 'NP-7\.\*\*')"
+if [ -n "$n6a" ] && [ -n "$n6" ] && [ -n "$n7" ] && [ "$n6" -lt "$n6a" ] && [ "$n6a" -lt "$n7" ]; then pass "NP-6a is after NP-6 and before NP-7"; else fail "NP-6a is after NP-6 and before NP-7" "NP-6=$n6 NP-6a=$n6a NP-7=$n7"; fi
+has "NP-6a runs consult prepare" "$P" 'T consult prepare'
+has "NP-6a runs consult resolve" "$P" 'T consult resolve'
+has "NP-6a: the self judgment is written" "$P" 'SELF_FILE|self'
+has "NP-6a prints the excluded titles" "$P" 'excluded'
+has "NP-6a prints the count with reasonLine" "$P" 'reasonLine'
+has "NP-6a disposes the excluded entries as discard" "$P" 'dispose.*discard'
+hasnt "NP-6a hard-codes no wait length" "$P" '[0-9]+ ?(s|sec|seconds|秒)\b|300'
+case_end
+
+case_begin "np7-bullets-route-the-final-list-through-the-consult-dialog" "skills/_shared/notes-promotion.md"
+AUTO="$(para "$SHARED_MD" '^- `autoHigh`')"
+FINAL="$(para "$SHARED_MD" '^- `finalList`')"
+has "autoHigh: a G0 defer goes to consult dialog --add-single" "$AUTO" '--add-single'
+has "finalList: the dialog comes from T consult dialog" "$FINAL" 'T consult dialog'
+has "finalList: each chosen option runs /issue-create with its issueCreateArgs" "$FINAL" 'issueCreateArgs'
+hasnt "finalList: the layout is not restated (SSOT is the consult CLI)" "$FINAL" 'groups of 4'
+has "an unselected bundle prints every member as [declined]" "$(grep -E '\[declined\]' "$SHARED_MD" || true)" '[Bb]undle|every (member|entry|constituent)'
+has "NP-8 and NP-10 apply to every member of a bundle" "$(grep -E 'NP-8' "$SHARED_MD" | grep -E 'NP-10' || true)" 'NP-8.*NP-10|NP-10.*NP-8'
+case_end
+
+case_begin "callers-of-the-protocol-stay-unchanged" "skills/_shared/notes-promotion.md"
+for c in worktree-end session-close issue-close-finalize; do
+  f="$SCRIPT_CHECKOUT_ROOT/skills/$c/SKILL.md"
+  if [ -f "$f" ] && ! grep -qE 'consult|NP-6a' "$f"; then pass "$c restates no consult step"; else fail "$c restates no consult step" "$f"; fi
+done
+case_end
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"

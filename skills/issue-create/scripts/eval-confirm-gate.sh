@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# eval-confirm-gate.sh <final-json> [--finding-key <k>]
+# eval-confirm-gate.sh <final-json> [--finding-key <k>]...  (several keys = one final-list bundle, #3198)
 #
 # List which verdict checks fire before /issue-create creates; CC then decides whether it
 # agrees or must ask (#1926). Gate = OR of G0..G4. Definitions: SKILL.md "Phase 3" (SSOT).
@@ -25,15 +25,20 @@ emit() {  # <yes|no> <reasons-csv>
 
 # Arity is a hard error, not something to fail-safe around: an un-migrated caller still
 # passing the retired severity label (#1926) must fail loudly, not be read as one argument.
-FINDING_KEY=""
-if [[ $# -eq 3 && "$2" == "--finding-key" && -n "$3" ]]; then
-    FINDING_KEY="$3"
-elif [[ $# -ne 1 ]]; then
-    echo "ERROR: eval-confirm-gate.sh takes <final-json> [--finding-key <k>] (got $# arguments)" >&2
+arity_error() {
+    echo "ERROR: eval-confirm-gate.sh takes <final-json> [--finding-key <k>]... (got $1 arguments)" >&2
     exit 2
-fi
-
+}
+[[ $# -ge 1 ]] || arity_error 0
 FINAL_JSON="$1"
+ARGC=$#
+shift
+FINDING_KEYS=()
+while [[ $# -gt 0 ]]; do
+    [[ "$1" == "--finding-key" && $# -ge 2 && -n "$2" ]] || arity_error "$ARGC"
+    FINDING_KEYS+=("$2")
+    shift 2
+done
 
 # G3 — the final artifact is missing or unreadable: the pipeline before this point did
 # not complete, so nothing below can be trusted.
@@ -70,7 +75,7 @@ node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else 
 G0_ARGS=(--session "${CLAUDE_CODE_SESSION_ID:-}" --review "$(node_path "$FINAL_JSON")")
 CLAIM_SRC="$(node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const p=a.review&&typeof a.review.artifact_path==="string"?a.review.artifact_path:"";if(p&&fs.existsSync(p))process.stdout.write(p);' "$(node_path "$FINAL_JSON")" 2>/dev/null)"
 [[ -n "$CLAIM_SRC" ]] && G0_ARGS+=(--claim "$CLAIM_SRC")
-[[ -n "$FINDING_KEY" ]] && G0_ARGS+=(--finding-key "$FINDING_KEY")
+for k in "${FINDING_KEYS[@]}"; do G0_ARGS+=(--finding-key "$k"); done
 G0="$(node "$(node_path "$SCRIPT_CHECKOUT_ROOT/bin/finding-filing-gate")" "${G0_ARGS[@]}" 2>/dev/null | sed -n 's/^g0: //p' | head -n 1)"
 case "$G0" in
     pass) ;;

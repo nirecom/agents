@@ -103,6 +103,8 @@ Of that artifact the main conversation reads only `verdict` / `target` / `childr
 
 If invoked with `--skip-survey` (caller already ran a bulk dedupe pass and supplies an explicit `--verdict bulk-sub-of --parent N --manifest FILE`): skip Phase 2 entirely, write the artifact by the form above with verdict `bulk-sub-of` and target `--parent N`, and proceed to Phase 3 with the caller-supplied verdict.
 
+If invoked with `--placement-into N` or `--placement-parent N`, first run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-placement.sh" <that flag> N --title T --background B --changes C --out <out-path> --notes auto --finding-key K...` and follow its `ROUTE=`: `survey` → continue this phase; `artifact` → Phase 3 with `<out-path>`; `merged` / `stopped` / `failed` → report it and stop.
+
 Skip this phase when `bin/is-github-dotcom-remote` returns non-zero (non-GitHub remote) — write the artifact by the form above with verdict `none` and proceed to Phase 3 with `verdict: none`.
 
 2a. Pre-resolve in main: `session_id` (from `$CLAUDE_CODE_SESSION_ID`), `agents_main_root` (absolute), `artifact_dir` (`PLANS_DIR` resolved by calling `bash "$AGENTS_MAIN_ROOT/bin/workflow-plans-dir"` directly at this callsite — do NOT reuse any variable from IC-1).
@@ -117,9 +119,9 @@ Skip this phase when `bin/is-github-dotcom-remote` returns non-zero (non-GitHub 
 
 3a. Review the survey verdict: `bash "$AGENTS_MAIN_ROOT/bin/github-issues/review-survey-verdict-codex.sh" --artifact <survey-artifact> --out <final-artifact>`.
 3b. Of `<final-artifact>` read only `verdict` / `target` / `children` / `related` / `reason` / `review.status` / `review.worth_filing` / `review.verdict` / `review.target` / `review.children` / `review.related`. Phase 4 dispatches on these, not on the Phase 2 values.
-    When `verdict` (or `review.verdict`) is `fix-in-session`: run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-fix-in-session.sh" <final-artifact> auto --closes <IC-2 numbers> --title "<Phase 1 title>" [--severity S] [--finding-key K]`, report its output lines verbatim, run 3c, and stop — never file, never ask.
+    When `verdict` (or `review.verdict`) is `fix-in-session`: run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-fix-in-session.sh" <final-artifact> auto --closes <IC-2 numbers> --title "<Phase 1 title>" [--severity S] [--finding-key K]...` (every key received), report its output lines verbatim, run 3c, and stop — never file, never ask.
 3c. Delete the Phase 2 survey artifact (`rm -f <survey-artifact>`) when Phase 3 ends (before Phase 4, or on a stop), never before 3d: G0 reads the claim from it via `review.artifact_path`. It is the only file holding full candidate bodies. Skip silently if absent.
-3d. Classify the gate: `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh" <final-artifact> [--finding-key <key>]` — stdout is `confirm: yes|no`, `reasons: <G-list>`, the info line `worth_filing: true|false|unknown`, and `defer: yes` when G0 defers — a HIGH claim the reviewer could not judge, with no approval record to consume (an unconsumed approval record is the user's decision and passes G0 instead): then stop without filing and leave the finding in the notes.
+3d. Classify the gate: `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh" <final-artifact> [--finding-key <key>]...` (every key received) — stdout is `confirm: yes|no`, `reasons: <G-list>`, the info line `worth_filing: true|false|unknown`, and `defer: yes` when G0 defers — a HIGH claim the reviewer could not judge, with no approval record to consume (an unconsumed approval record is the user's decision and passes G0 instead), or a bundle of several keys missing any key's approval: then stop without filing and leave the finding in the notes.
 3e. `confirm: no` → proceed to Phase 4 without asking.
 3f. Applies only when `confirm: yes`, `review.status` is not `disputed`, and neither G0 nor G3 fired → check the fired conditions against the verdict and placement yourself.
 When you agree, first record with `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/record-confirm-decision.sh" '<PLANS_DIR>' '<session-id>' auto '<reasons>' '<rationale>'`; proceed to Phase 4 without asking only when that exits 0, and tell the main conversation why in 1–2 sentences.
@@ -177,8 +179,7 @@ After a dispatch with exit 0 on `reopen`, `make-parent` or `bulk-sub-of`, send t
 
 Runs for all Phase 4 verdicts (none|reopen|sub-of|make-parent|sibling|bulk-sub-of).
 Write Phase 4's stdout to `<PLANS_DIR>/<session-id>-issue-create-dispatch.txt` with the Write tool, then issue one standalone call: `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-phase5-record.sh" "<VERDICT>" auto "<Phase 1 title>" "<manifest path>" --input-file "<PLANS_DIR>/<session-id>-issue-create-dispatch.txt"` (`auto` resolves WORKTREE_NOTES.md itself; the manifest arg is the Phase 4 value, used only for `bulk-sub-of`, pass `""` otherwise).
-For `bulk-sub-of`, append `--remove-manifest` only when the Phase 4 dispatch exited 0; on a non-zero exit the manifest is kept for retry.
-When invoked with `--finding-key K`, append `--finding-key K`; relay any `finding-key unsettled:` line to the user verbatim.
+For `bulk-sub-of`, append `--remove-manifest` only when the Phase 4 dispatch exited 0 (on a non-zero exit or partial failure the manifest is kept for retry); append every `--finding-key K` received, and relay any `finding-key unsettled:` line to the user verbatim.
 Failure is non-fatal — the script logs a stderr warning and continues.
 
 ## Label policy

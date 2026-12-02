@@ -69,6 +69,7 @@ guard refuse every model write there without touching the artifact workflow.
 | `notes-backup/` | `capture-env.sh` | worktree-end |
 | `issue-create-dispatch.txt`, `issue-create-survey.json`, `sweep-issues-{survivors,decisions}.tsv`, `refactor-prompts-scan.json`, `sweep-plans-approved-sessions.txt` | Model, subagents, scratchpad scripts | Owning skill |
 | `issue-create-confirm.log` | `skills/issue-create/scripts/record-confirm-decision.sh` (Phase 3 confirm decision, auto or asked) | Human (traces a filing CC decided without asking) |
+| `followup-consult.json`, `followup-consult-message.md`, `followup-consult-self.txt` | `worktree-notes-triage.js consult prepare` (record, PM message, empty self file); the model fills the self file; `consult resolve` marks the record consumed | `consult resolve`, `consult dialog`, `/issue-create` `run-placement.sh` (a placement is used only when the resolved record holds it) |
 | `note-<topic>.{md,txt,json,tsv}` | Model scratch notes | Human |
 | `user-requested-<topic>.{md,txt,json,tsv}` | Model, only when the user explicitly asks for a separate file (the model's own scratch stays `note-`) | Human |
 
