@@ -43,6 +43,11 @@
 - Do not assume a `SendMessage` arrives; recover through the user when it does not.
 - End a PM session only by handing it over with `/resume-session --from` in a downstream session; there is no other way to end it.
 
+### Follow-up consultation
+
+- Judge each candidate by `skills/_shared/severity.md` and group by the merge rule of #3198 `## Changes`; reply only in the statement format the message gives.
+- Answer a consultation even when it arrives after that session's session-close notification.
+
 ## PML2 delta
 
 ### Session start

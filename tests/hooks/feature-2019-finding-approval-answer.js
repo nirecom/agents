@@ -101,14 +101,18 @@ caseEnd();
 
 caseBegin("label-with-two-keys-or-free-text-records-nothing", "hooks/record-finding-approval-answer.js");
 test("label-with-two-keys-or-free-text-records-nothing", () => {
+  // #3198: the dialogId is passed through on every row; two `[k:]` on one label stay 0 keys even on
+  // the final list, where the `[kb:]` bundle tag is honored.
   const ROWS = [
-    ["two keys on one label", "A [k:11112222] [k:55556666]", []],
-    ["Other free text", "please file the first one", []],
-    ["mixed: one valid, one double", ["B [k:33334444]", "A [k:11112222] [k:55556666]"], ["33334444"]],
+    ["two keys on one label", "issue-create.confirm-gate", "A [k:11112222] [k:55556666]", []],
+    ["two keys on one label (final list)", "notes-promotion.final-list", "A [k:11112222] [k:55556666]", []],
+    ["Other free text", "issue-create.confirm-gate", "please file the first one", []],
+    ["mixed: one valid, one double", "issue-create.confirm-gate", ["B [k:33334444]", "A [k:11112222] [k:55556666]"], ["33334444"]],
+    ["mixed: one valid, one double (final list)", "notes-promotion.final-list", ["B [k:33334444]", "A [k:11112222] [k:55556666]"], ["33334444"]],
   ];
-  for (const [name, value, want] of ROWS) {
-    seed([{ tool_use_id: "toolu_x", dialog_id: "issue-create.confirm-gate", route: "high", input_had_answers: false }]);
-    post("toolu_x", "issue-create.confirm-gate", { [Q]: value });
+  for (const [name, dialogId, value, want] of ROWS) {
+    seed([{ tool_use_id: "toolu_x", dialog_id: dialogId, route: "high", input_had_answers: false }]);
+    post("toolu_x", dialogId, { [Q]: value });
     assert.deepStrictEqual(recordedKeys(), want, name);
   }
 });

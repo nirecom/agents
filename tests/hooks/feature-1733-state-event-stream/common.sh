@@ -38,8 +38,6 @@ assert_ne() { # <name> <unwanted> <got>
 }
 
 report_totals() { # <file-label>
-    # A skipped case is a FAILURE in this suite: see the pre-implementation contract
-    # above. Nothing calls skip(), and this guard keeps it that way.
     if [ "$SKIPPED" -ne 0 ]; then
         echo "FAIL: $1 reported $SKIPPED skipped case(s) — this suite has no skip path"
         FAIL=$((FAIL + 1))
@@ -48,9 +46,8 @@ report_totals() { # <file-label>
     echo "Total[$1]: PASS=$PASS FAIL=$FAIL SKIP=$SKIPPED"
 }
 
-# finish <file-label> — the single exit point of every case file. Exit status is 0 or 1
-# only: never the raw FAIL count (which could be 77, the dispatcher's node-absent code,
-# or >255).
+# finish <file-label> — the single exit point of every case file. Exit is 0 or 1, never
+# the raw FAIL count (it could be 77, the dispatcher's node-absent code, or >255).
 finish() { # <file-label>
     report_totals "$1"
     [ "$FAIL" -eq 0 ] || exit 1
@@ -78,10 +75,8 @@ node_env() {
     printf '%s' "WORKFLOW_STATE_DIR=$WF_NATIVE AGENTS_MAIN_ROOT=$CFG_NATIVE WORKFLOW_PLANS_DIR=$PLANS_NATIVE"
 }
 
-# mk_git_repo <dir> <branch> — a REAL git repository with one commit, checked out on
-# <branch>. Worktree-context resolution runs `git -C <path> rev-parse`, so a plain
-# mkdir'd directory can only ever exercise the FAILURE branch: any case that means to
-# assert path_source=tool_input must hand the recorder a genuine repository.
+# mk_git_repo <dir> <branch> — a REAL repository with one commit: a plain directory only
+# exercises the `git -C <path> rev-parse` FAILURE branch, never path_source=tool_input.
 mk_git_repo() { # <dir> <branch>
     local dir="$1" branch="$2"
     mkdir -p "$dir" || return 1
@@ -103,11 +98,9 @@ mk_git_repo() { # <dir> <branch>
 # json_path <dir> — a JSON-string-safe absolute path for the host (backslashes escaped).
 json_path() { native_path "$1" | sed 's/\\/\\\\/g'; }
 
-# fs_snapshot <root> <exclude-dir> — "path checksum" for every file under <root> except
-# those under <exclude-dir>. Two snapshots compared as strings answer the only question
-# a containment assertion can ask from outside the process: did anything appear, vanish
-# or change outside the directory the code was allowed to write to. cksum is POSIX, so
-# this works on macOS and on git-bash alike.
+# fs_snapshot <root> <exclude-dir> — "path checksum" per file under <root> outside
+# <exclude-dir>, so two snapshots show whether anything appeared, vanished or changed
+# where the code may not write. cksum is POSIX (macOS and git-bash alike).
 fs_snapshot() { # <root> <exclude-dir>
     local root="$1" excl="$2" f
     find "$root" -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do
@@ -118,9 +111,21 @@ fs_snapshot() { # <root> <exclude-dir>
     done
 }
 
-# EXPECT_STATE_VERSION — the current state schema version, read once from its owner so
-# no case hard-codes a literal that the next schema bump would stale.
-EXPECT_STATE_VERSION="$(cd "$_COMMON_SCRIPT_CHECKOUT_ROOT" && node -p 'require("./hooks/workflow-state/state-io/core").CURRENT_STATE_VERSION' 2>/dev/null)"
+# Opt-in fixtures: a case file calls only the use_* it needs. The unset keeps an
+# inherited value from hiding a missing call.
+unset EXPECT_STATE_VERSION GLOSSARY_REPO_NATIVE
+
+# Read from its owner so no case hard-codes a version the next schema bump would stale.
+use_state_version() {
+    EXPECT_STATE_VERSION="$(cd "$_COMMON_SCRIPT_CHECKOUT_ROOT" && node -p 'require("./hooks/workflow-state/state-io/core").CURRENT_STATE_VERSION' 2>/dev/null)"
+}
+
+use_glossary_fixture() {
+    GLOSSARY_REPO="$TMPROOT/glossary-repo"
+    mk_git_repo "$GLOSSARY_REPO" main || { echo "FAIL: common.sh could not build the glossary fixture repo"; exit 1; }
+    GLOSSARY_REPO_NATIVE="$(native_path "$GLOSSARY_REPO")"
+    export GLOSSARY_REPO_NATIVE
+}
 
 SID_N=0
 # Assigns a fresh session id into $SID. NOT a command substitution — `SID=$(next_sid)`
@@ -161,23 +166,64 @@ nodejs_bg() {
         "$_COMMON_SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 60 node -e "$js" >"$outfile" 2>&1) &
 }
 
-# ── case entry ───────────────────────────────────────────────────────────────
+# seed_save / seed_restore — build a seed state once, then put the three directories a
+# case writes to back at the same paths and sid, so nothing inside needs rewriting.
+seed_save() {
+    SEED_SID="$SID"
+    mkdir "$TMPROOT/seed" && cp -Rp "$WF" "$TMPROOT/seed/wf" \
+        && cp -Rp "$PLANS" "$TMPROOT/seed/plans" && cp -Rp "$ISO_HOME" "$TMPROOT/seed/h" \
+        || { fail "seed_save" "could not copy the seed directories"; return 1; }
+}
 
-# run_case <label> — names the case about to run and ALWAYS returns 0.
-#
-# It replaced a capability probe (`need_feature`) that skipped the case body whenever
-# the #1733 modules were absent. That inverted the meaning of the suite: with nothing
-# implemented every case skipped, every file exited 0, and the dispatcher went green —
-# the exact state the suite exists to detect. A missing module must surface as a FAILING
-# assertion (require throws, NODE_OUT carries the error, assert_eq fails), never as a
-# skip. The label is echoed so a failure in a multi-assert case is attributable.
+# An empty or inherited variable would aim the delete at a real home or state dir, so
+# all three paths are checked against TMPROOT before the first one is removed.
+seed_restore() {
+    local p
+    [ -n "${TMPROOT:-}" ] || { fail "seed_restore" "TMPROOT is empty; nothing deleted"; return 1; }
+    for p in "${WF:-}" "${PLANS:-}" "${ISO_HOME:-}"; do
+        case "$p" in
+            *..*) ;;
+            "$TMPROOT"/?*) continue ;;
+        esac
+        fail "seed_restore" "refusing path '$p' (not under TMPROOT, or contains ..); nothing deleted"
+        return 1
+    done
+    [ -n "${SEED_SID:-}" ] && [ -d "$TMPROOT/seed/h" ] \
+        || { fail "seed_restore" "no saved seed; nothing deleted"; return 1; }
+    rm -rf "$WF" "$PLANS" "$ISO_HOME" && cp -Rp "$TMPROOT/seed/wf" "$WF" \
+        && cp -Rp "$TMPROOT/seed/plans" "$PLANS" && cp -Rp "$TMPROOT/seed/h" "$ISO_HOME" \
+        || { fail "seed_restore" "could not restore the seed directories"; return 1; }
+    SID="$SEED_SID"
+}
+
+# nodejs_cases <js> [extra-env] — one node process for several cases (one startup cost):
+# each JS case is a shared_case with its own sid and helpers; case_line picks its output.
+nodejs_cases() { # <js> [extra-env]
+    next_sid
+    nodejs_env "${2:-}" "$SID" "$PRE$CASES_JS$1"
+    CASES_OUT="$NODE_OUT"
+}
+
+# case_line <case name> — sets NODE_OUT to that case's output; a missing line FAILS it.
+case_line() { # <case name>
+    local line
+    while IFS= read -r line; do
+        case "$line" in
+            "$1"$'\t'*) NODE_OUT="${line#*$'\t'}"; NODE_OUT="${NODE_OUT%$'\r'}"; return 0 ;;
+        esac
+    done <<<"$CASES_OUT"
+    fail "$1" "no result line from the shared node run: $(printf '%q' "${CASES_OUT:0:400}")"
+    return 1
+}
+
+# run_case <label> — names the case and ALWAYS returns 0. A missing module must FAIL an
+# assertion; skipping on absence would let the dispatcher go green with nothing built.
 run_case() { # <label>
     CURRENT_CASE="$1"
     return 0
 }
 
 # ── capability probes (diagnostics only — they must never gate a case) ───────
-
 mod_exists() { [ -f "$_COMMON_SCRIPT_CHECKOUT_ROOT/$1" ]; }
 
 # exports_have <require-path-relative-to-repo-root> <export-name>
@@ -193,9 +239,8 @@ exports_have() {
     [ "$out" = "YES" ]
 }
 
-# feature_banner — DIAGNOSTIC ONLY. Prints one line saying whether the #1733 modules
-# are present, so a wall of failures is immediately attributable to "not implemented
-# yet" rather than to a broken harness. It gates nothing: the cases run either way.
+# feature_banner — DIAGNOSTIC ONLY, gates nothing: tells "not implemented yet" apart
+# from a broken harness behind a wall of failures. Runs once, when this file is sourced.
 feature_banner() {
     if mod_exists "hooks/workflow-state/state-io/events.js" \
         && mod_exists "hooks/workflow-state/state-io/projection.js" \
@@ -207,26 +252,39 @@ feature_banner() {
 }
 
 # ── shared JS preambles ──────────────────────────────────────────────────────
-
 PRE='const S = require("./hooks/workflow-state/state-io");
 const fs = require("fs"), path = require("path");
 const sid = process.env.SID;
-const sp = () => path.join(process.env.WORKFLOW_STATE_DIR, sid + ".json");
-const raw = () => fs.readFileSync(sp(), "utf8");
-const rd = () => JSON.parse(raw());
-const wraw = (o) => fs.writeFileSync(sp(), JSON.stringify(o, null, 2));
 const sleep = (ms) => { const t = Date.now(); while (Date.now() - t < ms) {} };
-const evs = (kind) => rd().events.filter((e) => !kind || e.kind === kind);
-const cur = () => rd().current;
+const per_sid = (s) => {
+  const sp = () => path.join(process.env.WORKFLOW_STATE_DIR, s + ".json");
+  const raw = () => fs.readFileSync(sp(), "utf8");
+  const rd = () => JSON.parse(raw());
+  return { sid: s, sp, raw, rd,
+    wraw: (o) => fs.writeFileSync(sp(), JSON.stringify(o, null, 2)),
+    evs: (kind) => rd().events.filter((e) => !kind || e.kind === kind),
+    cur: () => rd().current };
+};
+const { sp, raw, rd, wraw, evs, cur } = per_sid(sid);
 '
 
-# genuine(sid) observes the module-private hasGenuineRecordedComplete through the public
-# effective-state.evaluateResumability(state): its S3 rule yields
-# { eligible: false, reason: "intent-artifact-missing" } exactly when clarify_intent is
-# genuinely recorded complete AND its plan artifact is gone. WORKFLOW_PLANS_DIR is an
-# empty temp dir, so the artifact is absent unless a case creates it (plan_artifact below).
-# CONFOUNDER (do not break): S0 (no recorded progress) and S1 (user_verification
-# complete) also refuse, with other reasons; no case may complete user_verification.
+# Prints "<name><TAB><what the case printed>" per case. stdout and stderr are captured
+# together (as nodejs merges them) and a throw stays inside its own case.
+CASES_JS='const shared_case = (name, fn) => {
+  const streams = [process.stdout, process.stderr], writes = streams.map((s) => s.write);
+  let out = "";
+  streams.forEach((s) => { s.write = (c) => { out += c; return true; }; });
+  try { fn(per_sid(sid + "-" + name.split("/")[0])); }
+  catch (e) { out += (e && e.stack) || String(e); }
+  finally { streams.forEach((s, i) => { s.write = writes[i]; }); }
+  process.stdout.write(name + "\t" + out.replace(/\r?\n$/, "").replace(/\r?\n/g, "\\n") + "\n");
+};
+'
+
+# genuine(sid) observes the module-private hasGenuineRecordedComplete: S3 of
+# evaluateResumability answers intent-artifact-missing exactly when clarify_intent is
+# genuinely complete AND its plan artifact is gone (see plan_artifact). CONFOUNDER: S0
+# (no progress) and S1 (user_verification complete) also refuse; no case may complete it.
 GENUINE_JS='const ES = require("./hooks/workflow-state/effective-state");
 const GENUINE_SUBJECT = "clarify_intent";
 const inheritance = (s) => {
@@ -246,12 +304,8 @@ const plan_artifact = (s, present) => {
 };
 '
 
-# Seeds the plan_approvals audit records that #1133 requires before outline/detail
-# may be persisted `complete`. Changes no step status and no timestamp, so it never
-# weakens an assertion in the case that uses it. #2709: reset-sentinel is no longer a
-# writable approval source, so the records are real confirm-sentinel approvals; that
-# writes each gated step's plan artifact into WORKFLOW_PLANS_DIR (a case that needs an
-# artifact ABSENT removes it after the completion it guards).
+# Seeds the plan_approvals #1133/#2709 require before outline/detail may be `complete`.
+# Each writes its plan artifact; a case that needs one ABSENT removes it afterwards.
 APPROVE_GATED_JS='const CA = require("./hooks/workflow-state/completion-approval");
 const PAF = require("./tests/lib/plan-approval-fixture");
 for (const s of CA.APPROVAL_GATED_STEPS) {
@@ -259,17 +313,13 @@ for (const s of CA.APPROVAL_GATED_STEPS) {
 }
 '
 
-# #2529: a glossary-gated step (clarify_intent, outline, detail, review_tests, review_security,
-# review_docs) reaches `complete` only with a current glossary_check record. Every record binds
-# to GLOSSARY_REPO, a throwaway repo whose index is empty, so the real worktree's index and
-# glossary never enter a fingerprint. The completion boundary recomputes the fingerprint from
-# the cwd git root, so the completing call runs inside in_glossary_repo as well.
-GLOSSARY_REPO="$TMPROOT/glossary-repo"
-mk_git_repo "$GLOSSARY_REPO" main || { echo "FAIL: common.sh could not build the glossary fixture repo"; exit 1; }
-GLOSSARY_REPO_NATIVE="$(native_path "$GLOSSARY_REPO")"
-export GLOSSARY_REPO_NATIVE
+# #2529: a glossary-gated step reaches `complete` only with a current glossary_check
+# record. Records bind to the use_glossary_fixture repo (empty index), keeping the real
+# worktree out of the fingerprint; completion recomputes it from the cwd git root, so
+# the completing call runs inside in_glossary_repo as well.
 GLOSSARY_JS='const GCR = require("./tests/lib/glossary-check-record");
 const GLOSSARY_REPO = process.env.GLOSSARY_REPO_NATIVE;
+if (!GLOSSARY_REPO) throw new Error("GLOSSARY_JS needs use_glossary_fixture: call it after sourcing common.sh");
 const in_glossary_repo = (fn) => {
   const prev = process.cwd();
   process.chdir(GLOSSARY_REPO);
@@ -280,5 +330,4 @@ const complete_gated = (s, step, extra) =>
   GCR.completeWithRecord(s, step, GLOSSARY_REPO, (a, b, c) => S.markStep(a, b, c, extra));
 '
 
-# One diagnostic line per case file (gates nothing — see the contract at the top).
 feature_banner

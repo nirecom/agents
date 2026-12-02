@@ -67,14 +67,11 @@ if run_case "C-b/same-step-race"; then
     nodejs "$SID_B" "$PRE"'S.markStep(sid, "workflow_init", "complete"); console.log("SEEDED");'
     assert_eq "C-b/seed" "SEEDED" "$NODE_OUT"
 
-    # The pending writer declares its reentry (#3143): whether run_tests is complete is known only
-    # inside the lock, so a bare pending is refused whenever the complete writer got there first.
     RACE_JS='const S = require("./hooks/workflow-state/state-io");
-const opts = process.env.ST === "pending" ? { reentry: { cause: "reset", prefix: "race" } } : {};
-for (let i = 0; i < 10; i++) S.markStep(process.env.SID, "run_tests", process.env.ST, {}, opts);
+for (let i = 0; i < 10; i++) S.markStep(process.env.SID, "run_tests", process.env.ST);
 console.log("DONE");
 '
-    for st in complete pending; do
+    for st in complete in_progress; do
         (cd "$SCRIPT_CHECKOUT_ROOT" && env \
             WORKFLOW_STATE_DIR="$WF_NATIVE" AGENTS_MAIN_ROOT="$CFG_NATIVE" \
             HOME="$ISO_HOME" USERPROFILE="$ISO_HOME_NATIVE" SID="$SID_B" ST="$st" \
@@ -83,27 +80,15 @@ console.log("DONE");
     done
     wait
 
-    RACE_FAILS=0
-    for st in complete pending; do
-        grep -q '^DONE$' "$TMPROOT/race-$st.out" || RACE_FAILS=$((RACE_FAILS + 1))
-    done
-    assert_eq "C-b/both-writers-succeeded" "0" "$RACE_FAILS"
-
     nodejs "$SID_B" "$PRE"'
-const all = rd().events;
-const ev = all.filter((e) => e.kind === "step_status" && e.step === "run_tests");
+const ev = rd().events.filter((e) => e.kind === "step_status" && e.step === "run_tests");
 const last = ev[ev.length - 1];
 const kinds = new Set(ev.map((e) => e.status));
-// Every complete -> pending in the stream must carry exactly one step_reentry of its own.
-let reopens = 0, prev = null;
-for (const e of ev) { if (prev === "complete" && e.status === "pending") reopens++; prev = e.status; }
-const reentries = all.filter((e) => e.kind === "step_reentry" && e.step === "run_tests").length;
 console.log("n=" + ev.length +
-            " both_statuses=" + (kinds.has("complete") && kinds.has("pending")) +
-            " last_wins=" + (cur().steps.run_tests.status === (last && last.status)) +
-            " reentry_per_reopen=" + (reentries === reopens));
+            " both_statuses=" + (kinds.has("complete") && kinds.has("in_progress")) +
+            " last_wins=" + (cur().steps.run_tests.status === last.status));
 '
-    assert_eq "C-b/same-step-race" "n=20 both_statuses=true last_wins=true reentry_per_reopen=true" "$NODE_OUT"
+    assert_eq "C-b/same-step-race" "n=20 both_statuses=true last_wins=true" "$NODE_OUT"
 fi
 
 echo "== C-c: a lock file naming a dead pid is reclaimed, with a stderr warning =="

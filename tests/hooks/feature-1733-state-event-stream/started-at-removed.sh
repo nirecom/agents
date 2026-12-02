@@ -3,20 +3,12 @@
 # Tests: hooks/workflow-state/state-io/core.js, hooks/workflow-state/state-io/events.js, hooks/workflow-state/step-timestamps.js
 # Tags: workflow-state, event-stream, started-at, removal, config-toggle, scope:issue-specific, pwsh-not-required, TL2
 #
-# `started_at` + the RECORD_STEP_TIMESTAMPS toggle existed to reconstruct how long a step
-# took. The event stream answers that from adjacent `at` values, so #1733 deletes both.
+# #1733 deletes `started_at` + RECORD_STEP_TIMESTAMPS (event `at` values replace them).
+# Migration cases cannot prove that: every case here writes NEW state with the toggle
+# set and asserts absence in the events, in `current`, and in the file's bytes.
 #
-# A removal is only proven by the FEATURE'S OWN switches: migrating old v1 data (covered in
-# migration-v1-v2.sh) shows the field is not carried forward, but says nothing about a
-# fresh session whose environment still sets RECORD_STEP_TIMESTAMPS=on — which is exactly
-# the state every existing installation is in the moment this ships. So every case here
-# writes NEW state and asserts absence on all three surfaces: no event field, no `current`
-# field, and no occurrence anywhere in the file's bytes.
-#
-# TL3 gap (what this file does NOT catch):
-# - a real .env on the host setting RECORD_STEP_TIMESTAMPS; the toggle is injected as a
-#   process env var here (which is how load-env surfaces it anyway).
-# Closest-to-action mitigation: hook-registration category in bin/check-verification-gate.sh.
+# TL3 gap: no real .env sets the toggle (process env only, as load-env surfaces it);
+# see bin/check-verification-gate.sh category: hook-registration.
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 CASE_TAG="noSA"
@@ -117,5 +109,4 @@ if run_case "T6/module-and-export-removed"; then
     assert_eq "T6/no-remaining-references" "0" "$T6_REFS"
 fi
 
-feature_banner
 finish "started-at-removed"

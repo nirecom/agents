@@ -20,13 +20,16 @@ SSOT for turning `WORKTREE_NOTES.md` findings into GitHub issues or dispositions
 
 **Emit a one-line notice before creating anything, NP-6.** Give the count per group (auto-filed HIGH, final list, discard) and the reason they are handled at this moment (the notes are about to become unreachable).
 
+**Consult the PM on the follow-ups before filing, NP-6a.** When `finalList` or `overflow` holds an entry, run `T consult prepare "<notesPath>" --session "$CLAUDE_CODE_SESSION_ID" --closes <issues this session closes, or "">`, print its `NOTICE=`, follow its `NEXT=` (always write your own judgment of every key to `SELF_FILE`), then `T consult resolve` as `NEXT=` gives it; print each `excluded` entry as `[excluded] <title>`, then one line with their count and `reasonLine`, then one batch `T dispose "<notesPath>" key=<k>,key=<k>... discard`.
+
 **Walk the groups in this order, NP-7.**
 
-- `autoHigh`: invoke `/issue-create` with each entry text, one at a time; G0 re-checks the auto condition. G0 `defer` → add the entry to this pass's `finalList` (counted against its cap; past the cap it joins `overflow`); G0 `confirm` → the confirm dialog of `/issue-create` Phase 3.
-- `finalList`: ask once with one AskUserQuestion call, `metadata.source=notes-promotion.final-list`; split the entries (file-position order, at most 16) in order into groups of 4, each group one multiSelect question (at most 4 options; at most 4 questions per call), each option label ending in `[k:<key>]` (the key `list` returns); file each selected entry with `/issue-create --finding-key <key>`, one at a time.
+- `autoHigh`: invoke `/issue-create` with each entry text, one at a time; G0 re-checks the auto condition. G0 `defer` → pass the entry's key to the final-list dialog as `--add-single key=<key>`; G0 `confirm` → the confirm dialog of `/issue-create` Phase 3.
+- `finalList`: ask once with one AskUserQuestion call, `metadata.source=notes-promotion.final-list`, its questions taken as printed by `T consult dialog "<notesPath>" --session "$CLAUDE_CODE_SESSION_ID" [--add-single key=<key>]...`; run `/issue-create` once per selected option with that option's `issueCreateArgs`, one at a time; the dialog's `overflow` joins the `overflow` bullet.
 - `discard`: print every entry as `[discarded] <title>`, then `T dispose "<notesPath>" <lineNumber> discard`.
-- every unselected `finalList` entry: print it as `[declined] <title>`, then `T dispose "<notesPath>" <lineNumber> discard`.
+- every unselected option: print every member of the bundle (or the single entry) as `[declined] <title>`, then one batch `T dispose "<notesPath>" key=<k>,key=<k>... discard`.
 - an entry whose `/issue-create` returned `fix-in-session` is back in `this-pr` and unfiled: count them and report the count with the keys as the pass ends.
+- a bundle option: apply NP-8 and NP-10 to every member at once — a failed create or dispose leaves every member unmarked, and `fix-in-session` returns every member.
 - `overflow`: print the entries and write no marker (they were never shown; they stay `[issue-TBD]`); tell the user the exit is a `/issue-create` they type.
 
 **Annotate each entry as soon as its number is known, NP-8.** `T annotate "<notesPath>" <lineNumber> <issueNumber>`; repeating an annotation is a byte-identical no-op, so an interrupted pass is safe to re-run.

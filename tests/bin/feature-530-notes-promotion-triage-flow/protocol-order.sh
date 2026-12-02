@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # tests/bin/feature-530-notes-promotion-triage-flow/protocol-order.sh
 # Tests: bin/worktree-notes-triage.js, skills/_shared/notes-promotion.md
-# Tags: notes-promotion, worktree-notes, triage, issue-create, call-order, prefilter, TL2, scope:issue-specific
+# Tags: notes-promotion, worktree-notes, triage, issue-create, call-order, prefilter, TL2, scope:issue-specific, follow-up-consultation, issue-3198
 # O: the ORDER of side effects, traced at the process boundary by PATH wrappers:
-#    NP-4 prefilter → list → handoff → notice → autoHigh → ask → picked → dispose (discard, then declined) (#2019).
+#    NP-4 prefilter → list → handoff → notice → consult prepare/resolve (NP-6a, #3198) → autoHigh → consult dialog → ask → picked → dispose (#2019).
 # N: an all-`- (none)` notes file spawns no triage CLI at all (NP-4); O2 is its control.
 # `protocol_pass` is a reference driver of skills/_shared/notes-promotion.md NP-4..NP-8.
 # TL3 gap: whether live callsites (WE-11, SC-8, issue-close-finalize) keep this order and
@@ -12,11 +12,8 @@
 
 . "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 
-# --------------------------------------------------------------------------
-# Traced executables on PATH. Each appends one line to $TRACE before doing its
-# real work, so the trace is a faithful, ordered record of the pass's side
-# effects — not a log the driver keeps about itself.
-# --------------------------------------------------------------------------
+# Traced executables on PATH: each appends one line to $TRACE before its real work, so the trace
+# is an ordered record of the pass's side effects, not a log the driver keeps about itself.
 TRACE_DIR="$TMPD/trace-bin"
 mkdir -p "$TRACE_DIR"
 TRACE="$TMPD/protocol.trace"
@@ -30,6 +27,7 @@ sub="$1"
 case "$sub" in
     list)     printf 'list\n' >> "$TRACE_FILE" ;;
     annotate) printf 'annotate|%s|%s\n' "$3" "$4" >> "$TRACE_FILE" ;;
+    consult)  printf 'consult-%s\n' "$2" >> "$TRACE_FILE" ;;
     *)        printf '%s\n' "$sub" >> "$TRACE_FILE" ;;
 esac
 exec node "$TRIAGE_BIN_PATH" "$@"
@@ -47,8 +45,29 @@ printf '%s\n' "$n"
 STUB
 chmod +x "$TRACE_DIR/issue-create"
 
+# #3198 NP-6a isolation: no real forge, PM state or peer message is reachable from the pass.
+cat > "$TRACE_DIR/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "gh stub: no forge in protocol-order" >&2; exit 1
+STUB
+chmod +x "$TRACE_DIR/gh"
+printf '%s\n' 'process.stderr.write("pm-state stub: unreachable\n"); process.exit(1);' > "$TMPD/pm-state-stub.js"
+printf '%s\n' 'process.stderr.write("peer-msg stub: unreachable\n"); process.exit(1);' > "$TMPD/peer-msg-stub.js"
+export PM_STATE_BIN="$(nodepath "$TMPD/pm-state-stub.js")" PEER_MSG_BIN="$(nodepath "$TMPD/peer-msg-stub.js")"
+CONSULT_SID="3198b0c0-5a0e-4d1f-8e2a-0c1d2e3f3198"
+
 export PATH="$TRACE_DIR:$PATH"
 export ISSUE_SEQ_FILE="$TMPD/protocol.seq"
+
+# consult_np6a <notes> <list-json> — NP-6a with no PM (empty --closes): prepare → self judgment (every
+# sent key `single`) → resolve; prints the option count. Non-zero stops the pass before final-list filing.
+consult_np6a() {
+    local self="$TMPD/consult-self.txt" res
+    run_with_timeout 30 wnt consult prepare "$1" --session "$CONSULT_SID" --closes "" >/dev/null 2>&1 || return 1
+    node -e 'const g=JSON.parse(process.argv[1]);const k=[...(g.finalList||[]),...(g.overflow||[])].map(e=>"single "+e.key);process.stdout.write(["[peer-ack v1]",...k].join("\n")+"\n")' -- "$2" > "$self" || return 1
+    res="$(run_with_timeout 30 wnt consult resolve "$1" --session "$CONSULT_SID" --self-file "$(nodepath "$self")" 2>/dev/null)" || return 1
+    node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).options.length))' -- "$res" 2>/dev/null
+}
 
 # --------------------------------------------------------------------------
 # NP-4 prefilter, performed the way the protocol requires: by reading the notes
@@ -92,9 +111,12 @@ protocol_pass() {
     group_rows "$out" autoHigh > "$TMPD/pp.auto"; group_rows "$out" finalList > "$TMPD/pp.final"
     printf 'notice|%s findings will be filed by rule now, %s offered in the final list — the notes are about to become unreachable\n' \
         "$(grep -c '' "$TMPD/pp.auto")" "$(grep -c '' "$TMPD/pp.final")" >> "$TRACE"
+    local opts=0
+    if [ -s "$TMPD/pp.final" ]; then opts="$(consult_np6a "$notes" "$out")" || return 0; fi
     file_rows "$notes" "$TMPD/pp.auto"
     if [ -s "$TMPD/pp.final" ]; then
-        printf 'ask|%s\n' "$(grep -c '' "$TMPD/pp.final")" >> "$TRACE"
+        run_with_timeout 30 wnt consult dialog "$notes" --session "$CONSULT_SID" >/dev/null 2>&1 || return 0
+        printf 'ask|%s\n' "$opts" >> "$TRACE"
         head -n "$picks" "$TMPD/pp.final" > "$TMPD/pp.pick"; file_rows "$notes" "$TMPD/pp.pick"
     fi
     { group_rows "$out" discard; tail -n +"$((picks + 1))" "$TMPD/pp.final"; } | while IFS=$'\t' read -r line b; do
@@ -117,7 +139,7 @@ o1_call_sequence() {
     ops="$(trace_ops)"
     # list, the hand-off, the notice, the HIGH pair, the final-list ask, the one picked pair, four discards
     # (LOW / not-defect on either scope, #3145), then the two declined finalList entries.
-    local want="list handoff notice create annotate ask create annotate dispose dispose dispose dispose dispose dispose"
+    local want="list handoff notice consult-prepare consult-resolve create annotate consult-dialog ask create annotate dispose dispose dispose dispose dispose dispose"
     [ "$ops" = "$want" ] || missing="$missing sequence=[$ops]"
     # Only the HIGH entry and the user's pick reach /issue-create; LOW / not-defect and declined entries never do.
     [ "$(grep '^create|' "$TRACE" | sed 's/^create|[0-9]*|--title //' | tr '\n' ';')" = 'crash on save;slow index rebuild;' ] \
@@ -151,7 +173,7 @@ o1_call_sequence() {
     fi
 
     if [ -z "$missing" ]; then
-        pass "O1: the traced pass runs list → handoff → notice → HIGH create/annotate → ask → picked create/annotate → dispose×6 (4 discard + 2 declined), filing no LOW / not-defect entry"
+        pass "O1: the traced pass runs list → handoff → notice → consult prepare/resolve → HIGH create/annotate → consult dialog → ask → picked create/annotate → dispose×6 (4 discard + 2 declined), filing no LOW / not-defect entry"
     else
         fail "O1: protocol call order wrong" "$missing (trace=$(tr '\n' ';' < "$TRACE"))"
     fi
@@ -257,11 +279,11 @@ EOF
     protocol_pass "$dir/WORKTREE_NOTES.md" "$notes"
 
     ops="$(trace_ops)"
-    [ "$ops" = "list notice ask create annotate" ] || missing="$missing sequence=[$ops]"
+    [ "$ops" = "list notice consult-prepare consult-resolve consult-dialog ask create annotate" ] || missing="$missing sequence=[$ops]"
     grep -q '<!-- promoted: #' "$dir/WORKTREE_NOTES.md" 2>/dev/null || missing="$missing entry-not-marked"
 
     if [ -z "$missing" ]; then
-        pass "N2: control — a single real entry among '- (none)' placeholders puts the pass back on list → notice → ask → create → annotate"
+        pass "N2: control — a single real entry among '- (none)' placeholders puts the pass back on list → notice → consult → ask → create → annotate"
     else
         fail "N2: prefilter over-suppressed a real finding" "$missing (trace=$(tr '\n' ';' < "$TRACE"))"
     fi

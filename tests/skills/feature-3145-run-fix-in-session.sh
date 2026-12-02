@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # feature-3145-run-fix-in-session.sh — #3145 S5: fix-in-session hand-back and Phase 5 --finding-key.
 # Tests: skills/issue-create/scripts/run-fix-in-session.sh, skills/issue-create/scripts/run-phase5-record.sh
-# Tags: TL2, scope:issue-specific, issue-create, fix-in-session, finding-key, worktree-notes, this-pr, fail-closed, pwsh-not-required
+# Tags: TL2, scope:issue-specific, issue-create, fix-in-session, finding-key, worktree-notes, this-pr, fail-closed, pwsh-not-required, batch-record, bundle-approval, all-or-nothing, idempotency, issue-3198
 # TL2: both scripts run as real subprocesses against a throwaway git repo (feature branch) holding
 # WORKTREE_NOTES.md; the notes are read back through the real worktree-notes-triage.js open-this-pr.
 # No forge is reached: Phase 5 reads a fixed dispatch URL from --input-file.
@@ -201,6 +201,107 @@ uline="$(printf '%s\n' "$out" | grep -F 'finding-key unsettled:' | head -n 1)"
 check_contains "ambiguous: unsettled line names reason=ambiguous" "$uline" "finding-key unsettled: key=$K_RESCOPED issue=#77 reason=ambiguous"
 check "ambiguous: Mode A pointer appended" "$(count_lines "$NOTES" "(#77) <!-- promoted: #77 -->")" "1"
 check "ambiguous: neither duplicate annotated" "$(grep -F -- "- $RESCOPED_BODY <!--" "$NOTES" | grep -cF 'promoted' || true)" "0"
+case_end
+
+# #3198 Step D: both scripts take repeated --finding-key for a final-list bundle (all-or-nothing).
+# TL3 gap (category skill-orchestration): /issue-create forwarding every key of a chosen bundle.
+B1="Save drops the CRLF ending"; B2="Save rewrites the BOM"
+L1="- $B1 <!-- severity: medium --> <!-- pr-scope: other -->"
+L2="- $B2 <!-- severity: medium --> <!-- pr-scope: other -->"
+R1="$L1 <!-- rescoped-from: this-pr -->"; R2="$L2 <!-- rescoped-from: this-pr -->"
+K1="$(key BugsFound "$B1")"; K2="$(key BugsFound "$B2")"
+
+case_begin "run-phase5-record: two keys annotate both entries in one batch and append no pointer" "skills/issue-create/scripts/run-phase5-record.sh"
+write_notes "$(printf '%s\n%s' "$L1" "$L2")"
+out="$(p5 --finding-key "$K1" --finding-key "$K2")"
+check_contains "batch: exit 0" "$out" "RC=0"
+check_contains "batch: first entry promoted" "$(grep -F "$B1" "$NOTES" || true)" "<!-- promoted: #77 -->"
+check_contains "batch: second entry promoted" "$(grep -F "$B2" "$NOTES" || true)" "<!-- promoted: #77 -->"
+check "batch: #77 only on the two entries (no pointer)" "$(count_lines "$NOTES" "#77")" "2"
+check_not_contains "batch: no unsettled line" "$out" "finding-key unsettled"
+before="$(sha "$NOTES")"
+out="$(p5 --finding-key "$K1" --finding-key "$K2")"
+check_contains "rerun: exit 0" "$out" "RC=0"
+check "rerun: notes unchanged" "$(sha "$NOTES")" "$before"
+case_end
+
+case_begin "run-phase5-record: one unresolvable key marks no entry and prints one keys= unsettled line" "skills/issue-create/scripts/run-phase5-record.sh"
+write_notes "$L1"
+out="$(p5 --finding-key "$K1" --finding-key "$K2")"
+check_contains "partial: exit 0" "$out" "RC=0"
+check_not_contains "partial: the resolvable entry is not marked" "$(grep -F -- "- $B1 <!--" "$NOTES" || true)" "promoted"
+check "partial: exactly one unsettled line" "$(printf '%s\n' "$out" | grep -cF 'finding-key unsettled:' || true)" "1"
+uline="$(printf '%s\n' "$out" | grep -F 'finding-key unsettled:' | head -n 1)"
+check_contains "partial: names every key and the issue" "$uline" "finding-key unsettled: keys=$K1,$K2 issue=#77 reason="
+check_not_contains "partial: no single-key form" "$uline" "unsettled: key="
+check_contains "partial: settle is one batch annotate" "$uline" "annotate "
+check_contains "partial: settle carries the comma ref list" "$uline" "key=$K1,key=$K2"
+check "partial: Mode A pointer appended once" "$(count_lines "$NOTES" "(#77) <!-- promoted: #77 -->")" "1"
+case_end
+
+case_begin "run-phase5-record: a single key keeps the current behavior" "skills/issue-create/scripts/run-phase5-record.sh"
+write_notes "$L1"
+out="$(p5 --finding-key "$K1")"
+check_contains "single key: exit 0" "$out" "RC=0"
+check_contains "single key: entry promoted" "$(grep -F "$B1" "$NOTES" || true)" "<!-- promoted: #77 -->"
+case_end
+
+case_begin "run-fix-in-session: two keys unrescope both entries in one batch" "skills/issue-create/scripts/run-fix-in-session.sh"
+write_notes "$(printf '%s\n%s' "$R1" "$R2")"
+rc="$(fix "$ART_OK" "$NOTES_M" --closes 20 --title "Fix save" --finding-key "$K1" --finding-key "$K2")"
+check "batch: exit 0" "$rc" "0"
+check_not_contains "batch: no rescoped-from left" "$(cat "$NOTES")" "rescoped-from"
+check "batch: both entries this-pr again" "$(count_lines "$NOTES" "<!-- pr-scope: this-pr -->")" "2"
+check "batch: no goal entry appended" "$(count_lines "$NOTES" "(goal of #20)")" "0"
+case_end
+
+case_begin "run-fix-in-session: one non-rescoped key writes nothing (NP-10)" "skills/issue-create/scripts/run-fix-in-session.sh"
+write_notes "$(printf '%s\n%s' "$R1" "$L2")"
+before="$(sha "$NOTES")"
+rc="$(fix "$ART_OK" "$NOTES_M" --closes 20 --title "Fix save" --finding-key "$K1" --finding-key "$K2")"
+check "mixed: exit 1" "$rc" "1"
+check "mixed: notes unchanged" "$(sha "$NOTES")" "$before"
+case_end
+
+# Security fix: a --finding-key that is not 8 lowercase hex never reaches the batch ref list, where
+# `<key>,12` would read as line 12. Nine rescoped entries put a real entry on lines 4 and 12.
+nine_notes() {
+  local i body=""
+  for i in 1 2 3 4 5 6 7 8 9; do body="$body- Save item $i <!-- severity: medium --> <!-- pr-scope: other --> <!-- rescoped-from: this-pr -->"$'\n'; done
+  write_notes "${body%$'\n'}"
+}
+KA="$(key BugsFound "Save item 1")"
+BAD_KEYS=("deadbeef,12" "$KA,12" "DEADBEEF" "deadbee" "deadbeef0" "")
+
+case_begin "run-fix-in-session: a malformed --finding-key exits 2 and writes nothing" "skills/issue-create/scripts/run-fix-in-session.sh"
+nine_notes
+check "precondition: line 12 is a rescoped entry" "$(sed -n 12p "$NOTES" | grep -c 'Save item 9.*rescoped-from')" "1"
+for bad in "${BAD_KEYS[@]}"; do
+  nine_notes; before="$(sha "$NOTES")"
+  rc="$(fix "$ART_OK" "$NOTES_M" --closes 20 --title "Fix save" --finding-key "$bad")"
+  check "[$bad]: exit 2" "$rc" "2"
+  check_contains "[$bad]: names the key rule" "$(cat "$T_ROOT/fix.out")" "--finding-key must be 8 lowercase hex digits, got:"
+  check "[$bad]: notes unchanged" "$(sha "$NOTES")" "$before"
+done
+nine_notes; before="$(sha "$NOTES")"
+rc="$(fix "$ART_OK" "$NOTES_M" --closes 20 --title "Fix save" --finding-key "$KA" --finding-key DEADBEEF)"
+check "valid + malformed: exit 2" "$rc" "2"
+check "valid + malformed: notes unchanged (the valid entry stays rescoped)" "$(sha "$NOTES")" "$before"
+case_end
+
+case_begin "run-phase5-record: a malformed --finding-key records nothing and exits 0" "skills/issue-create/scripts/run-phase5-record.sh"
+for bad in "${BAD_KEYS[@]}"; do
+  nine_notes; before="$(sha "$NOTES")"
+  out="$(p5 --finding-key "$bad")"
+  check_contains "[$bad]: exit 0" "$out" "RC=0"
+  check_contains "[$bad]: says nothing recorded" "$out" "nothing recorded"
+  check "[$bad]: notes byte-identical" "$(sha "$NOTES")" "$before"
+  check "[$bad]: line 12 entry not promoted" "$(sed -n 12p "$NOTES" | grep -c 'promoted')" "0"
+done
+nine_notes; before="$(sha "$NOTES")"
+out="$(p5 --finding-key "$KA" --finding-key DEADBEEF)"
+check_contains "valid + malformed: exit 0" "$out" "RC=0"
+check "valid + malformed: notes byte-identical (no partial annotate, no pointer)" "$(sha "$NOTES")" "$before"
 case_end
 
 echo ""

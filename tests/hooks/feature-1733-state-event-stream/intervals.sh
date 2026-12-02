@@ -10,6 +10,7 @@
 CASE_TAG="iv"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+use_glossary_fixture
 
 echo "== I1: intervals tile the session with no gaps (sum == created_at -> terminal) =="
 if run_case "I1/closure-property"; then

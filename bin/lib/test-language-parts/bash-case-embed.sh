@@ -66,6 +66,7 @@ _bce_refers() {
 
 _bce_deps() {
   local i=0 d l csv
+  [[ -n "${TRP_CASE_BEGIN_LINES+x}" ]] || return 0
   _bce_scan "$1"
   while [[ "$i" -lt "${#TRP_CASE_BEGIN_LINES[@]}" ]]; do
     csv=""; d=0

@@ -176,8 +176,7 @@ procedure is [skills/_shared/pm-pre-pr-contact.md](../../skills/_shared/pm-pre-p
 
 ### Review request (#3144)
 
-The same procedure file carries `## Review request`: the assigned PM reviews the plan at each
-plan-stage confirmation and the PR before `USER_VERIFIED`, in place of the supervisor-audit subagent.
+The same procedure file carries `## Review request`: the assigned PM reviews the plan at each plan-stage confirmation and the PR before `USER_VERIFIED`, in place of the supervisor-audit subagent.
 
 - Plan stages ride the pre-confirm audit run: the gate routes `audit-wait` to the PM and the PM
   writes the run's verdict (`supervisor-audit-ledger.md` "PM route").
@@ -185,8 +184,7 @@ plan-stage confirmation and the PR before `USER_VERIFIED`, in place of the super
   control dir's `pm-review-review-rounds.jsonl`). Before sending, the workflow session writes a
   request row (`source=request:<PM sid>`, verdict `REQUESTED`, `run_id=pr:<n>`, the HEAD SHA as
   fingerprint); the PM answers with one row per round (`source=pm`, `OK` / `NOT_OK`). Rounds stop at
-  the cap of 2 in total, with no extension round (#3143); a refused request row goes to the user.
-  A legacy `AUTO_EXTEND` row is read like `NOT_OK`.
+  the cap of 2 in total, with no extension round (#3143); a refused request row goes to the user. A legacy `AUTO_EXTEND` row is read like `NOT_OK`.
 - The user's `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: PR#<n>` (ask-gated) writes a `source=user` row, or
   `user-pr-unconfirmed` when the forge does not answer and the last request named that PR; the
   TR5 audit then runs as before.
@@ -196,6 +194,10 @@ plan-stage confirmation and the PR before `USER_VERIFIED`, in place of the super
   `USER_VERIFIED`, so there `/get-release-approval` GA-1 (PM review) is the only enforcement.
 - The wait reuses the PPC-4 timer from the actual send; `resend-decision` reads the recorded verdict
   and allows one resend, then the user decides. No automatic fallback to the subagent.
+
+### Follow-up consultation (#3198)
+
+Before the notes-promotion final list, the session asks the PM owning its closed issues which follow-ups to drop or bundle (`skills/_shared/notes-promotion.md` NP-6a), so the user sees proposals both have shaped. It is fail-open, unlike the review request: no owner, a failed send, a timeout or an unverified reply leaves the session's own judgment in force, and the user still decides every filing. The `consult` subcommand of `bin/worktree-notes-triage.js` is the SSOT of the message, the reply format, precedence and the dialog.
 
 ## 8. PM notification points
 

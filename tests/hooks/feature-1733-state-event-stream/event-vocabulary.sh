@@ -17,6 +17,7 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+use_glossary_fixture
 
 # The table is deliberately written out here rather than derived from the source: a test
 # that reads its expectations from the module under test asserts nothing. Each entry is
@@ -47,11 +48,8 @@ const SAMPLE = {
   step_reentry: { step: "research", cause: "reset", trigger_id: "voc:1" },
   reentry_ask: { target: "research", steps: ["research"], tool_use_id: "toolu_voc" },
   reentry_approval: { step: "research", reason: "approved by user" },
-  // #3170: dialog_id / format / concern.kind / return_step are closed vocabularies (upstream-b-source).
-  upstream_b_choice: { dialog_id: "codex-review-loop.upstream-inconsistency", format: "detail-plan",
-    review_run: { cycle: 1, reentry: 0, round: 1 }, concern: { kind: "reviewer", id: "c1" },
-    return_step: "outline", tool_use_id: "toolu_voc_b" },
-  upstream_b_ask_skip: { target: "outline", upstream_b_seq: 1, tool_use_id: "toolu_voc_skip" },
+  upstream_b_choice: { dialog_id: "codex-review-loop.upstream-inconsistency", format: "detail-plan", review_run: { cycle: 1, reentry: 0, round: 1 }, concern: { kind: "reviewer", id: "c1" }, return_step: "outline", tool_use_id: "toolu_voc" },
+  upstream_b_ask_skip: { target: "outline", upstream_b_seq: 1, tool_use_id: "toolu_voc" },
 };
 const KINDS = Object.keys(SAMPLE);
 const mk = (kind, over) => Object.assign({ kind: kind, provenance: "observed", origin: "vocab-test" }, SAMPLE[kind] || {}, over || {});
@@ -269,21 +267,21 @@ fi
 case_end
 
 case_begin "ev9-persisted-keys-set-equality" "hooks/workflow-state/state-io/projection.js"
-echo "== EV9: PERSISTED_TOP_LEVEL_KEYS is exactly the twenty-six documented keys (v5, #2527; #2304 adds upstream_session_id/upstream_copy_seq; #2311 adds previous_session_ids; #2748 adds first_session_id; #2941 adds pm; #2942 adds pm_notifications/pm_owner_records; #3171 adds peer_msg_requests) =="
+echo "== EV9: PERSISTED_TOP_LEVEL_KEYS is exactly the twenty-five documented keys (v5, #2527; #2304 adds upstream_session_id/upstream_copy_seq; #2311 adds previous_session_ids; #2748 adds first_session_id; #2941 adds pm; #2942 adds pm_notifications/pm_owner_records) =="
 if run_case "EV9/persisted-keys-set-equality"; then
     next_sid
     _ev_script=$(cat <<'JS'
 const P = require("./hooks/workflow-state/state-io/projection");
 const want = ["auto_merge_pr", "auto_merge_pr_origin", "auto_merge_pr_source", "closes_issues", "created_at", "current", "deliverable_type", "delivery_path",
   "delivery_path_origin", "events", "first_session_id", "last_pushed_sha", "merge_base_baseline",
-  "peer_msg_requests", "pm", "pm_notifications", "pm_owner_records", "previous_session_ids", "project_management_type", "session_id", "session_start_context", "session_worktree",
+  "pm", "pm_notifications", "pm_owner_records", "previous_session_ids", "project_management_type", "session_id", "session_start_context", "session_worktree",
   "upstream_copy_seq", "upstream_session_id", "verbose_prompt", "version"].sort();
 const got = Array.from(P.PERSISTED_TOP_LEVEL_KEYS || []).slice().sort();
 console.log(got.length + " " + (got.join(",") === want.join(",") ? "MATCH" : "GOT:" + got.join(",")));
 JS
 )
     nodejs "$SID" "$PRE$_ev_script"
-    assert_eq "EV9/persisted-keys-set-equality" "26 MATCH" "$NODE_OUT"
+    assert_eq "EV9/persisted-keys-set-equality" "25 MATCH" "$NODE_OUT"
 fi
 case_end
 
@@ -449,5 +447,4 @@ JS
 fi
 case_end
 
-feature_banner
 finish "event-vocabulary"
