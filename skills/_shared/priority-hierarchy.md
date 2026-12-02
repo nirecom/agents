@@ -1,6 +1,6 @@
 # Priority Hierarchy — Shared Protocol
 
-Role layer over [`skills/_shared/priority-hierarchy/core.md`](priority-hierarchy/core.md), which owns the order, the deviation ban, the review scope, the round split and the tag format.
+Role layer over [`skills/_shared/priority-hierarchy/core.md`](priority-hierarchy/core.md), which owns the order, the deviation ban, the review scope and the round split; `skills/_shared/priority-hierarchy/tag.md` owns the tag format.
 
 ## Ranking (most authoritative first)
 

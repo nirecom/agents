@@ -160,10 +160,13 @@ function hasValidSkipJudgment(sessionId, targetStep) {
     if (!sessionId || !SESSION_ID_VALID_RE.test(sessionId)) return false;
     // Artifact mapping (named after first_session_id, #2748):
     //   outline → <PLANS_DIR>/<first_session_id>-intent.md
-    //   detail  → <PLANS_DIR>/<first_session_id>-outline.md
-    const artifactKind = targetStep === "detail" ? "outline" : "intent";
-    const artifactPath = require("./plan-artifact-owner")
-      .resolvePlanArtifactOwner(sessionId, artifactKind, undefined, { plansDir: getWorkflowPlansDir() }).path;
+    //   detail  → <PLANS_DIR>/<first_session_id>-outline.md, or the intent.md when no outline.md
+    //             exists (judged at stage complexity, #3077 S13); an outline.md written later is
+    //             newer than the judgment, so the mtime check below then rejects it.
+    const owner = require("./plan-artifact-owner");
+    const artifactOf = (kind) => owner.resolvePlanArtifactOwner(sessionId, kind, undefined, { plansDir: getWorkflowPlansDir() }).path;
+    let artifactPath = artifactOf(targetStep === "detail" ? "outline" : "intent");
+    if (targetStep === "detail" && !fs.existsSync(artifactPath)) artifactPath = artifactOf("intent");
     let artifactMtimeMs;
     try {
       artifactMtimeMs = fs.statSync(artifactPath).mtimeMs;

@@ -97,6 +97,12 @@ with, and every decision record carries the ones actually applied.
   The issue body is required at every stage, the intent where no plan sections are named. A section is
   exempt only when its producing step was skipped or the session has no issue.
   When a required section is missing, Jev is not asked.
+- **Detail form**: `detail-skip` is judged at stage `outline`, or at stage
+  `complexity` (intent and issue body) when outline is skipped, so a session
+  without an outline can still skip detail. The recorded conditions also decide
+  the form detail takes — `skip`, `light` (a light detail: one approach with
+  decisions still open) or `full` — so open decisions are still reviewed
+  without a full plan.
 - **Policy freeze**: a ticket keeps the policy it was queried under, so a
   registry change takes effect from the next ticket queried.
 - **Fail-safe direction**: any failure resolves to the costlier-but-safe side —

@@ -192,6 +192,43 @@ assert_eq "$(printf '%s\n' "$drift" | grep -c 'core.sh')" "0"
 assert_eq "$(printf '%s\n' "$drift" | grep -c 'review-code-codex')" "0"
 case_end
 
+# #3077 S10: the outline-plan prompt offers three verdicts — APPROVED, MISSING_ALTERNATIVE
+# (no viable alternative) and NEEDS_REVISION (every other non-approval) — in Round 1 and Round 2+.
+# A mock codex captures the prompt the real review-plan-codex builds.
+V3_DIR="$_ISOLATION_TMP_ROOT/v3077"
+mkdir -p "$V3_DIR/mock-bin" "$V3_DIR/cwd"
+V3_CAP="$V3_DIR/prompt.txt"
+printf '#!/usr/bin/env bash\ncat > "%s"\necho "APPROVED"\nexit 0\n' "$V3_CAP" >"$V3_DIR/mock-bin/codex"
+chmod +x "$V3_DIR/mock-bin/codex"
+if command -v cygpath >/dev/null 2>&1; then V3_MOCK="$(cygpath -u "$V3_DIR/mock-bin")"; else V3_MOCK="$V3_DIR/mock-bin"; fi
+printf '# Plan\n\n## Adopted approach\n\n- do the work\n' >"$V3_DIR/plan.md"
+: >"$V3_DIR/ledger.txt"
+# v3_prompt <extra args...> — prints the captured outline-plan prompt ("" when codex never ran).
+v3_prompt() {
+    rm -f "$V3_CAP"
+    (
+        cd "$V3_DIR/cwd" || exit 1
+        unset CLAUDE_CODE_SESSION_ID
+        export PATH="$V3_MOCK:$PATH"
+        run_with_timeout 60 bash "$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex" --input "$V3_DIR/plan.md" --format outline-plan --no-log "$@" >"$V3_DIR/out.txt" 2>&1
+    )
+    [[ -f "$V3_CAP" ]] && cat "$V3_CAP"
+}
+# v3_check <label> <prompt> — the prompt names all three verdicts and never "two formats".
+v3_check() {
+    local w
+    if [[ -z "$2" ]]; then fail "$1: codex received a prompt" "out: $(tail -n 2 "$V3_DIR/out.txt" 2>/dev/null | tr '\n' ' ')"; return; fi
+    for w in APPROVED MISSING_ALTERNATIVE NEEDS_REVISION; do
+        if printf '%s' "$2" | grep -qF "$w"; then pass "$1: prompt names $w"; else fail "$1: prompt names $w" "absent"; fi
+    done
+    if printf '%s' "$2" | grep -qiE 'one of these two formats'; then fail "$1: prompt no longer says two formats" "found"; else pass "$1: prompt no longer says two formats"; fi
+}
+
+case_begin "outline-prompt-offers-three-verdicts" "bin/lib/review-plan-codex/prompts.sh"
+v3_check "V3077 round 1" "$(v3_prompt)"
+v3_check "V3077 round 2" "$(v3_prompt --round 2 --ledger "$V3_DIR/ledger.txt")"
+case_end
+
 echo ""
 echo "=== Results (feature-2731-codex-callsite-surface) ==="
 echo "PASS=$PASS FAIL=$FAIL"

@@ -27,6 +27,7 @@
     { "id": "pm-review.cap-reached", "level": "high", "reason": "Recovery: the Review request reached its round cap." },
     { "id": "pm-review.pr-unconfirmed", "level": "high", "reason": "Recovery: the forge did not confirm the PR the last Review request named." },
     { "id": "glossary-drift.accept-unfixed", "level": "high", "reason": "Approval: accepting unfixed glossary drift." },
+    { "id": "upstream-copy.accept-unfixed", "level": "high", "reason": "Approval: keeping a draft line the upstream copy check detected twice." },
     { "id": "write-code.edit-plan-approve", "level": "high", "reason": "Approval: the pre-action gate before editing." },
     { "id": "update-docs.proposal-approve", "level": "high", "reason": "Approval: the pre-action gate before doc edits." },
     { "id": "write-tests.case-plan-approve", "level": "high", "reason": "Approval: the pre-action gate before writing tests." },

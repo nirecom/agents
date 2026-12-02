@@ -1,6 +1,6 @@
 # Upstream Inconsistency Pause
 
-A reviewer tags a deviation from a prior-step decision, an upstream contradiction or an upstream gap with `[upstream-inconsistency …]` (format and recommend rules: [`skills/_shared/priority-hierarchy/core.md`](../priority-hierarchy/core.md)).
+A reviewer tags a deviation from a prior-step decision, an upstream contradiction or an upstream gap with `[upstream-inconsistency …]` (format and recommend rules: [`skills/_shared/priority-hierarchy/tag.md`](../priority-hierarchy/tag.md)).
 A downstream plan step never settles such a concern alone, so the loop pauses for the user's decision.
 CLI: `bin/review-loop-upstream` (`list` / `decide` / `pick-upstream` / `return` / `accepted`).
 
@@ -9,6 +9,7 @@ CLI: `bin/review-loop-upstream` (`list` / `decide` / `pick-upstream` / `return` 
 - On every non-APPROVED round (exit 1, or a non-APPROVED fallback report), run `review-loop-upstream list --session <sid> --format <fmt> --round <N> --from-report <report>` before re-delegating to the planner and before appending to `CONCERNS_LOG`.
 - For `test-review`, add `--context-file "$AGENTS_MAIN_ROOT/skills/_shared/test-design.md"` (the test design the review read); without it a `source=test-design` B is downgraded to A. The plan formats need no flag: `list` resolves intent / outline / detail from the session.
 - On the codex path, run it after that round's `reduce`.
+- Run `list` on an APPROVED round too (planner objections): a round whose `list` prints `ask` rows pauses before CONFIRM even when APPROVED.
 - Before asking, look up course corrections:
   1. When `list` prints a row whose `prior_choice` is empty, the main conversation runs `node "$AGENTS_MAIN_ROOT/bin/course-correction-record" locate --session <CC session id>`.
   2. On exit 0, dispatch the supervisor-audit agent once in course-correction lookup mode; the prompt carries the printed transcript path, `--session`, `--format` and the `list` rows. On a non-zero exit, pause without dispatching.
@@ -23,7 +24,7 @@ CLI: `bin/review-loop-upstream` (`list` / `decide` / `pick-upstream` / `return` 
   - stop without the completion sentinel;
   - return an `## Upstream inconsistency` section to the main conversation, holding:
     - `list-args: --round <N> --from-report <report path>` (test-review appends `--context-file <path>`), the values the fork passed to `list`;
-    - the `list` output;
+    - the `ask` rows of the `list` output (the main conversation re-runs `list` with `list-args` for the `DIALOG_SOURCE` lines and for the `auto-a` rows it revises);
     - `Other surviving concerns: <N>`, the count of untagged concerns left after triage;
   - the main conversation runs the course-correction lookup of When to pause with `list-args`, then asks, following this procedure.
 - When every row ends C or course-correction after the decisions and N is 0, the main conversation does not re-run the skill:
@@ -34,14 +35,16 @@ CLI: `bin/review-loop-upstream` (`list` / `decide` / `pick-upstream` / `return` 
 
 ## How to ask
 
-- Show each concern's quote, defect and downgrade reason verbatim, as body text before the dialog.
+- Put only `list`'s `ask` rows (column 15) into AskUserQuestion; pass the `auto-a` rows to the planner (or the main-conversation reviser) as revision input, as for A. `list` already recorded them as an automatic A, which is never an approval. <!-- askuser-none -->
+- Show each `ask` row's quote, defect and downgrade reason verbatim, as body text before the dialog.
 - For a `source=test-design` concern, state that B revises the shared `skills/_shared/test-design.md` in write_tests, as a change of this PR that goes through review.
-- `list` ends with `DIALOG_SOURCE=<value>` lines (not rows), one per group of up to 4 asked concerns. Issue one AskUserQuestion per line, with `metadata.source` set to that value verbatim (its form is `metadata.source=codex-review-loop.upstream-inconsistency~<payload>`):
-  - one question per concern of the group, in the group's order, its text starting `C<N>: `;
-  - the option labels `A: …` / `B: …` / `C: …` / `D: …` for every format.
-- A B answer is recorded from the dialog itself; that record is what lets the later `RESET_FROM` skip the CONFIRM_* ask.
+- `list` ends with `DIALOG_SOURCE=<value>` lines (not rows), one per group of up to 4 `ask` rows. Issue one AskUserQuestion per line, with `metadata.source` set to that value verbatim (its form is `metadata.source=codex-review-loop.upstream-inconsistency~<payload>`):
+  - the value ends `~v1;f=<format>;c=<cycle>;e=<reentry>;r=<round>;q=<kind>:<id>><b_return_step>[,...]`, one q item per `ask` row from column 16 (`reviewer:C<n>` or `planner-objection:O<n>`); auto-a rows never appear in q;
+  - one question per q item, in q order, each question text starting with `<id>: `, with the choices A / B / C / D for every format and the option labels `A: …` / `B: …` / `C: …` / `D: …`, so the B label starts with `B:`.
+- An `ask` row that no line's q holds (an empty `b_return_step`, or no line printed) goes into a further AskUserQuestion with the bare `metadata.source=codex-review-loop.upstream-inconsistency` and the same question and label forms.
+- Only a `DIALOG_SOURCE` dialog records its B answer; that record is what lets the later `RESET_FROM` skip the CONFIRM_* ask.
 - Mark the `effective_recommend` choice `(recommended)`.
-- Record every answer with `review-loop-upstream decide --session <sid> --format <fmt> --id <id> --text-hash <hash> --choice <A|B|C|D> --reason <reason>`.
+- Record every answer with `review-loop-upstream decide --session <sid> --format <fmt> --id <C<n>|O<n>> --text-hash <hash> --choice <A|B|C|D> --reason <reason>`; the planner drops an objection decided A in its next revision.
 
 ## A and D: who revises what
 
@@ -54,10 +57,10 @@ CLI: `bin/review-loop-upstream` (`list` / `decide` / `pick-upstream` / `return` 
 
 - A: the reviser revises the downstream to match the upstream quote.
 - D: the reviser receives the user's instruction verbatim and revises exactly as it says.
-  - With a PLANNER_AGENT, put the D instruction verbatim into the re-delegation prompt.
-  - When the main conversation revises, record the D instruction verbatim first, then revise.
+  - With a PLANNER_AGENT, put the D instruction verbatim into the re-delegation prompt; when the main conversation revises, record the D instruction verbatim first, then revise.
 - A D instruction that amounts to C takes the C path.
 - The concern stays open either way; the next round confirms whether it is fixed.
+  - Exception: for `auto-a` rows of an `APPROVED` plan round (`outline-plan` / `detail-plan`), the reviser applies them and goes to CONFIRM without another review round; the user checks them under "Automatically revised (A)".
 - For test-review, A on a `source=test-design` concern aligns the test files with the test design; the test design is not revised.
 
 ## B: return to the upstream plan step
@@ -94,4 +97,5 @@ B concerns are already recorded by `decide` (How to ask). Then:
 ## Approval screen
 
 - List "Accepted upstream inconsistencies" from `review-loop-upstream accepted --session <sid> --format <fmt>` (the current cycle only; never `--all-cycles`).
+- List "Automatically revised (A)" from `review-loop-upstream accepted --session <sid> --format <fmt> --auto`; the user sends one back through CONFIRM's Revise.
 - For each course-correction row of `accepted`, Read its `record=` file and output the body verbatim under the heading `User course corrections`.

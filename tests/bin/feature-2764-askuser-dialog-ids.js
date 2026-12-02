@@ -389,3 +389,20 @@ test("--base that cannot be read: no REVIEW line, one line says so, exit 0", () 
   assert.ok(/base/i.test(o.out), `a line names the unreadable base (${o.out.slice(0, 400)})`);
 });
 caseEnd();
+
+// #3077 S11: the upstream-copy accept-unfixed exit is an approval dialog at the glossary-drift level.
+caseBegin("upstream-copy-accept-unfixed-level", "hooks/lib/askuser-dialog-levels.json");
+test("upstream-copy.accept-unfixed is one high row, at the level of glossary-drift.accept-unfixed", () => {
+  const rows = realRows();
+  const mine = rows.filter((r) => r.id === "upstream-copy.accept-unfixed");
+  const peer = rows.filter((r) => r.id === "glossary-drift.accept-unfixed");
+  assert.strictEqual(mine.length, 1, "upstream-copy.accept-unfixed has exactly one row");
+  assert.strictEqual(peer.length, 1, "glossary-drift.accept-unfixed has exactly one row");
+  assert.strictEqual(mine[0].level, "high");
+  assert.strictEqual(mine[0].level, peer[0].level, "same level as glossary-drift.accept-unfixed");
+  assert.strictEqual(mine[0].steps, undefined, "a high row declares no steps");
+  assert.ok(typeof mine[0].reason === "string" && mine[0].reason.trim() !== "", "the row carries a reason");
+  const { classify } = require(path.join(REPO, "hooks", "lib", "askuser-dialog-levels.js"));
+  assert.strictEqual((classify("upstream-copy.accept-unfixed") || {}).level, "high", "classify");
+});
+caseEnd();

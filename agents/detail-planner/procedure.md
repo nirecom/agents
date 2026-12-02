@@ -1,13 +1,5 @@
 ## Procedure
 
-0. **Adaptive skip evaluation.** Before drafting, evaluate all three conditions against the outline.md content provided.
-   - Condition 1: The Adopted approach section explicitly lists concrete file paths and their specific change content.
-   - Condition 2: Every `## Class members` entry with `triage: MUST` (read from intent.md, the Class members SSOT) has a concrete file mention in the outline body.
-   - Condition 3: No design decision remains open — no new abstraction, no responsibility reassignment, no unresolved API choice.
-   If ALL three conditions are met, emit the literal string `<<DETAIL_SKIPPABLE_BY_PLANNER: outline already provides file-level clarity>>` as the very first line of your draft — before the Delivery plan, before any section heading, before any other content. Then continue drafting the full plan normally.
-   If ANY condition is not met, do not emit the sentinel. Draft the full plan via the normal procedure.
-   Note: the same 3 conditions are evaluated and recorded pre-flight at make-outline-plan MOP-C1 or clarify-intent CI-C1b; when a record with all conditions true exists, next-step transitions detail to skipped and returns branching_complete so make-detail-plan never launches; this sentinel is only a fallback notice for the rare session where pre-flight did not run.
-
 1. Read the prior-stage artifacts provided in your prompt context:
    - `<session-id>-intent.md` content — agreed requirements, scope, non-goals from `clarify-intent`
    - `<session-id>-outline.md` content — confirmed approach from `make-outline-plan`
@@ -21,8 +13,8 @@
    - DO Read the on-demand rules, which are never injected: `rules/test.md` and `rules/docs.md` (see `docs/architecture/claude-code/rules-injection.md`).
    If you conclude that external knowledge is required and cannot be obtained by reading local files, use the NEEDS_RESEARCH escape hatch (see below) instead of guessing.
 3. Produce a plan with these sections — IN THIS ORDER (importance-first, most abstract first):
-   - **Delivery plan** — triage rationale, execution order, and split policy. Carry forward from
-     outline.md's Delivery plan section when present. If absent or "(not provided)", draft one fresh.
+   - **light detail** (the prompt says `DETAIL_FORM=light`): write only the H1 and `## Open decisions`, one `### <decision>` per open decision with a 決定 line and a 理由 line (the accepted cost goes in 理由); enumerate the open decisions from the outline and intent, not only those the outline names; no other section below applies. <!-- lang-check: ignore — 決定/理由 are the light detail line labels (functional data) -->
+   - **Delivery plan** — reference outline `## Delivery plan` by section name and write only the sequencing detail adds (triage, execution order, split policy). If absent or "(not provided)", draft one fresh.
      Schema H2 headings always use their canonical English names ("Delivery plan" / "Background" / "Files to modify" verbatim) regardless of PLAN_LANG; only body text follows PLAN_LANG.
      Do NOT write `## Issues` (assemble adds it) or `## Class members` (its SSOT is intent.md; never carried).
      Write `## Accepted Tradeoffs (detail)` yourself (the empty marker of `skills/_shared/no-upstream-copy.md` when none); copies of other stages are stripped.

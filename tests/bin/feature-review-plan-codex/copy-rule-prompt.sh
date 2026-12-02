@@ -65,18 +65,26 @@ for CR_FMT in outline-plan detail-plan; do
   cr_check "CR5 $CR_FMT: RPC_OUTLINE_STRUCTURE_SENTENCE present only in outline (want $CR_WANT)" "$CR_WANT" \
     "$([[ -n "$CR_STRUCT_SENT" ]] && cr_has "$CR_STRUCT_SENT" && printf yes || printf no)"
   if [[ "$CR_FMT" = outline-plan ]]; then
-    CR_MA="$(grep -F 'Only use MISSING_ALTERNATIVE' "$CR_CAP" 2>/dev/null | head -n 1)"
-    cr_check "CR6 outline: the MISSING_ALTERNATIVE allowance names upstream copy and cramming" "yes yes" \
-      "$(printf '%s' "$CR_MA" | grep -qiE 'cop(y|ied)' && printf yes || printf no) $(printf '%s' "$CR_MA" | grep -qiE 'cram|single paragraph|one paragraph' && printf yes || printf no)"
+    # #3077 S10: copy and cramming are NEEDS_REVISION reasons; MISSING_ALTERNATIVE keeps the alternative only.
+    CR_MA="$(grep -F 'MISSING_ALTERNATIVE' "$CR_CAP" 2>/dev/null || true)"
+    cr_check "CR6 outline: no MISSING_ALTERNATIVE line of the prompt names upstream copy or cramming" "found no no" \
+      "$([[ -n "$CR_MA" ]] && printf found || printf absent) $(printf '%s' "$CR_MA" | grep -qiE 'cop(y|ied)' && printf yes || printf no) $(printf '%s' "$CR_MA" | grep -qiE 'cram|single paragraph|one paragraph' && printf yes || printf no)"
+    CR_NR="$(grep -F 'NEEDS_REVISION' "$CR_CAP" 2>/dev/null || true)"
+    cr_check "CR6 outline: a NEEDS_REVISION line of the prompt names upstream copy and one names cramming" "yes yes" \
+      "$(printf '%s' "$CR_NR" | grep -qiE 'cop(y|ied)' && printf yes || printf no) $(printf '%s' "$CR_NR" | grep -qiE 'cram|single paragraph|one paragraph' && printf yes || printf no)"
   fi
 done
-# CR6b/c: the prose definitions of MISSING_ALTERNATIVE carry the same two allowances.
+# CR6b/c: the prose definitions follow the same split (#3077 S10): the MISSING_ALTERNATIVE
+# definition drops copy and cramming, and a NEEDS_REVISION line of the same file carries them.
 for CR_DEF in "skills/_shared/priority-hierarchy/core.md|verdict \`MISSING_ALTERNATIVE\` means" \
   "agents/outline-reviewer.md|\`MISSING_ALTERNATIVE\` means"; do
   CR_DEF_FILE="${CR_DEF%%|*}"
-  CR_DEF_LINE="$(grep -F -- "${CR_DEF#*|}" "$AGENTS_ROOT/$CR_DEF_FILE" 2>/dev/null | head -n 1)"
-  cr_check "CR6 $CR_DEF_FILE: the MISSING_ALTERNATIVE definition names upstream copy and cramming" "found yes yes" \
-    "$([[ -n "$CR_DEF_LINE" ]] && printf found || printf absent) $(printf '%s' "$CR_DEF_LINE" | grep -qiE 'cop(y|ied)' && printf yes || printf no) $(printf '%s' "$CR_DEF_LINE" | grep -qiE 'cram' && printf yes || printf no)"
+  CR_DEF_LINE="$(grep -F -- "${CR_DEF#*|}" "$AGENTS_ROOT/$CR_DEF_FILE" 2>/dev/null | head -n 1 || true)"
+  cr_check "CR6 $CR_DEF_FILE: the MISSING_ALTERNATIVE definition names neither upstream copy nor cramming" "no no" \
+    "$(printf '%s' "$CR_DEF_LINE" | grep -qiE 'cop(y|ied)' && printf yes || printf no) $(printf '%s' "$CR_DEF_LINE" | grep -qiE 'cram' && printf yes || printf no)"
+  CR_NR_LINES="$(grep -F 'NEEDS_REVISION' "$AGENTS_ROOT/$CR_DEF_FILE" 2>/dev/null || true)"
+  cr_check "CR6 $CR_DEF_FILE: a NEEDS_REVISION line names upstream copy and one names cramming" "yes yes" \
+    "$(printf '%s' "$CR_NR_LINES" | grep -qiE 'cop(y|ied)' && printf yes || printf no) $(printf '%s' "$CR_NR_LINES" | grep -qiE 'cram' && printf yes || printf no)"
 done
 case_end
 

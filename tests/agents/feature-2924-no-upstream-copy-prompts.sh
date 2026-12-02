@@ -147,6 +147,41 @@ if [ -n "$CLI_MARK" ]; then
 fi
 case_end
 
+# #3077 S7: rejected alternatives become conditional (only when a viable one exists), the
+# collapse / straw rules cover every intent boundary, and both planners raise an upstream
+# disagreement under ## Upstream objections instead of rewriting the upstream in place.
+# rule_lines <file> — the collapse / straw-alternative rule lines of the outline planner.
+rule_lines() { grep -iE 'collapse|straw' "$1" 2>/dev/null; }
+
+case_begin "outline-collapse-rules-cover-intent-boundaries" "agents/outline-planner.md"
+OP_RULES="$(rule_lines "$OP")"
+ck "outline-planner has collapse / straw rule lines (precondition)" "yes" "$([ -n "$OP_RULES" ] && printf yes || printf no)"
+for kw in 'Non-goals' '## Scope' '## Constraints' 'Accepted Tradeoffs (intent)'; do
+  ck "collapse / straw rules name intent '$kw'" "yes" "$(grep -qF -e "$kw" <<< "$OP_RULES" && printf yes || printf no)"
+done
+case_end
+
+case_begin "outline-rejected-alternatives-are-conditional" "agents/outline-planner.md"
+ck "outline-planner has no fixed '1-2 rejected' count" "no" "$(hasE "$OP" '1-2 (mutually-exclusive )?rejected')"
+ck "outline-planner no longer mandates at least 1 rejected approach" "no" "$(hasE "$OP" '[Aa]t least 1 rejected')"
+ck "outline-planner ties rejected alternatives to viability (control)" "yes" "$(hasE "$OP" '(alternative|rejected).*viable|viable.*(alternative|rejected)')"
+case_end
+
+case_begin "output-format-second-alternative-only-when-viable" "agents/outline-planner/output-format.md"
+ck "output-format.md no longer says the skill skips the review round" "no" "$(has "$OF" 'skip the review round')"
+OF_SECOND_BAD="$(awk '{l=tolower($0)} index(l,"optional second") && l !~ /viable|only when/{print "yes"; exit}' "$OF" 2>/dev/null)"
+ck "output-format.md exists (precondition)" "yes" "$([ -s "$OF" ] && printf yes || printf no)"
+ck "no 'optional second' slot lacks a viability condition" "" "$OF_SECOND_BAD"
+case_end
+
+case_begin "outline-planner-writes-upstream-objections" "agents/outline-planner.md"
+ck "outline-planner names ## Upstream objections" "yes" "$(has "$OP" 'Upstream objections')"
+case_end
+
+case_begin "detail-planner-writes-upstream-objections" "agents/detail-planner.md"
+ck "detail-planner names ## Upstream objections" "yes" "$(has "$R/agents/detail-planner.md" 'Upstream objections')"
+case_end
+
 echo ""
 echo "Total: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

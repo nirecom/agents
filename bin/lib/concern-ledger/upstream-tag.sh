@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # bin/lib/concern-ledger/upstream-tag.sh — the single owner of the [upstream-inconsistency …]
 # concern tag (#2814). A tagged concern is never rejected; the user decides it, and only a
-# recorded C or course-correction (cycle + id + exact body hash) lets cl_accept close it. Tag format, causes and the
-# format table: skills/_shared/priority-hierarchy/core.md (read here, never copied).
+# recorded C or course-correction (cycle + id + exact body hash) lets cl_accept close it. Tag format
+# and causes: skills/_shared/priority-hierarchy/tag.md; the format table: core.md (read here, never
+# copied). The effective recommend: upstream-recommend.sh.
 # Sourced by bin/lib/concern-ledger.sh; no `set -e` (a sourced library).
 
 CL_UPSTREAM_TAG_PREFIX='[upstream-inconsistency '
@@ -16,6 +17,7 @@ printf -v CL_UPSTREAM_CR '\r'
 printf -v CL_UPSTREAM_LF '\n'
 
 # Minimum defect length (trimmed characters) for B to survive; a shorter defect shows nothing concrete.
+# shellcheck disable=SC2034  # read by upstream-recommend.sh
 CL_UPSTREAM_DEFECT_MIN=12
 
 # _cl_upstream_head <text> — the text minus an optional leading `[SEV] ` and one leading
@@ -37,6 +39,7 @@ cl_is_upstream_tagged() {
 
 # cl_upstream_header <text> — set CLU_CAUSE, CLU_REC, CLU_SRC from the leading tag;
 # rc 1 (all empty) when the text does not open with a well-formed tag header.
+# shellcheck disable=SC2034  # CLU_* are read by upstream-recommend.sh and list.sh
 cl_upstream_header() {
     CLU_CAUSE=""; CLU_REC=""; CLU_SRC=""
     [[ "$(_cl_upstream_head "$1")" =~ ^$CL_UPSTREAM_HDR_RE ]] || return 1
@@ -177,87 +180,6 @@ cl_upstream_return_step() {
         ret="${ret#*" / "}"
     done
     return 1
-}
-
-# _cl_upstream_unit_in <file> <quote> — rc 0 when the quote is one whole line (list marker
-# stripped) or one sentence of a line, whitespace runs and a final period aside.
-_cl_upstream_unit_in() {
-    [ -f "$1" ] && [ -n "$2" ] || return 1
-    CLU_Q="$2" awk 'function norm(s) {gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); sub(/\.$/, "", s); return s}
-        BEGIN {q = norm(ENVIRON["CLU_Q"]); if (q == "") exit}
-        {sub(/\r$/, ""); l = $0; sub(/^[[:space:]]*/, "", l)
-         if (match(l, /^(#+|[-*+]|[0-9]+[.)])[[:space:]]+/)) l = substr(l, RLENGTH + 1)
-         l = norm(l); if (l == q) {f = 1; exit}
-         n = split(l, p, /\. /); if (n > 1) for (i = 1; i <= n; i++) if (norm(p[i]) == q) {f = 1; exit}}
-        END {exit f ? 0 : 1}' "$1"
-}
-
-# _cl_upstream_source_file <source> <sid> <ctx-files…> — the upstream artifact for a source:
-# the plan step's file, or for test-design a --context-file whose basename says so.
-_cl_upstream_source_file() {
-    local src="$1" sid="$2" p; shift 2
-    if [ "$src" = test-design ]; then
-        for p in "$@"; do case "${p##*/}" in *test-design*) printf '%s' "$p"; return 0 ;; esac; done
-        return 1
-    fi
-    [ "$src" = intent ] && src=clarify_intent
-    p="$(node "$CL_UPSTREAM_CHECKOUT/bin/plan-artifact-path" --step "$src" --session "$sid" 2>/dev/null)" || return 1
-    [ -n "$p" ] || return 1
-    printf '%s' "${p//\\//}"
-}
-
-# cl_upstream_effective_recommend <fmt> <text> <sid> [ctx-files…] — "<eff>\t<return step>\t<why>".
-# A is the default; B survives only with a verbatim whole-unit quote and a real defect.
-cl_upstream_effective_recommend() {
-    local fmt="$1" text="$2" sid="$3" ret=""; shift 3
-    cl_upstream_header "$text" || true
-    ret="$(cl_upstream_return_step "$fmt" "$CLU_SRC" 2>/dev/null)"
-    _cl_upstream_reco "$fmt" "$text" "$sid" "$CLU_CAUSE" "$CLU_REC" "$CLU_SRC" "$@"
-    printf '%s\t%s\t%s' "$CLU_EFF" "$ret" "$CLU_WHY"
-}
-# _cl_upstream_defect_why <defect> <quote> — why the defect shows no concrete upstream contradiction
-# or omission (empty, a placeholder, too short, or the quote again); nothing when it does.
-_cl_upstream_defect_why() {
-    local d k
-    d="$(_cl_upstream_trim "$1")"
-    [ -n "$d" ] || { printf 'the defect is empty'; return 0; }
-    k="${d,,}"; k="${k//[[:space:][:punct:]]/}"; k="${k//…/}"; k="${k//—/}"
-    case "$k" in
-        ''|tbd|tba|todo|fixme|xxx|na|none|nil|null|unknown|unspecified|placeholder|same|seeabove|etc)
-            printf 'the defect is a placeholder, not a concrete upstream contradiction or omission'; return 0 ;;
-    esac
-    [ "${#d}" -ge "$CL_UPSTREAM_DEFECT_MIN" ] || { printf 'the defect is shorter than %s characters' "$CL_UPSTREAM_DEFECT_MIN"; return 0; }
-    [ "$d" != "$(_cl_upstream_trim "$2")" ] || printf 'the defect only repeats the quote'
-    return 0
-}
-_cl_upstream_reco() {
-    local fmt="$1" text="$2" sid="$3" cause="$4" rec="$5" src="$6" row roles file; shift 6
-    CLU_EFF=A; CLU_WHY=""
-    _cl_upstream_parse "$text" || { CLU_WHY="the tag fields are unreadable (a delimiter is missing, doubled or out of order)"; return; }
-    case "$cause" in
-        wording-only) CLU_EFF=C; [ "$rec" = C ] || CLU_WHY="cause=wording-only recommends C"; return ;;
-        deviation-add|deviation-relax|deviation-remove|deviation-reinterpret)
-            [ "$rec" = A ] || CLU_WHY="a downstream deviation is revised downstream (A)"; return ;;
-        upstream-gap|upstream-conflict) ;;
-        *) CLU_WHY="unknown cause: $cause"; return ;;
-    esac
-    case "$rec" in
-        A) return ;;
-        C) CLU_WHY="C applies only to cause=wording-only"; return ;;
-        B) ;;
-        *) CLU_WHY="unknown recommend: $rec"; return ;;
-    esac
-    row="$(cl_upstream_format_row "$fmt")" || { CLU_WHY="unknown format: $fmt"; return; }
-    roles="${row#*|}"; roles="${roles%%|*}"
-    case ", $roles, " in *", $src, "*) ;; *) CLU_WHY="source=$src is not an upstream of $fmt"; return ;; esac
-    file="$(_cl_upstream_source_file "$src" "$sid" "$@")" || { CLU_WHY="the $src artifact is not available"; return; }
-    _cl_upstream_unit_in "$file" "$CLU_QUOTE" || { CLU_WHY="the quote is not a whole line or sentence of the $src artifact"; return; }
-    CLU_WHY="$(_cl_upstream_defect_why "$CLU_DEFECT" "$CLU_QUOTE")"
-    [ -z "$CLU_WHY" ] || return
-    if [ "$cause" = upstream-conflict ]; then
-        _cl_upstream_unit_in "$file" "$CLU_QUOTE2" || { CLU_WHY="upstream-conflict needs a whole-unit quote2 of the $src artifact"; return; }
-    fi
-    CLU_EFF=B
 }
 
 # cl_upstream_guard_reject <ledger> <id> — 4 when the target concern carries the tag, else 0.

@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/jev/two-stage/gate.js, hooks/lib/jev/two-stage/query.js, hooks/lib/jev/registry.js, bin/workflow/lib/jev-complexity-adapter.js
-// Tags: TL2, hooks, jev, two-stage, complexity-gate, short-circuit, decisive, threshold, routing, mock-server, conversation-class, scope:issue-specific
+// Tags: TL2, hooks, jev, two-stage, complexity-gate, short-circuit, decisive, threshold, routing, mock-server, conversation-class, detail-skip, scope:issue-specific
 // #2677: complexity-judge adopts a signal at p>=0.7, never adopts its absence (false: null),
 // and short-circuits on adopted-true signals only when they already decide "high" at every
 // routing stage the judgment feeds (the adapter's decidesAtStage, handed as hooks.decides).
@@ -337,5 +337,38 @@ test("a non-conversation entry keeps the current checks (no stages, no backup_su
   const errs = validateRegistry(e);
   assert.ok(errs.some((x) => x.startsWith("stages")), `errors: ${JSON.stringify(errs)}`);
   assert.ok(errs.some((x) => x.startsWith("backup_subagent")), `errors: ${JSON.stringify(errs)}`);
+});
+caseEnd();
+
+caseBegin("registry-detail-skip-complexity-stage", "hooks/lib/jev/registry.js");
+// #3077 S13: detail-skip is also judged at stage complexity (outline skipped, no outline.md),
+// from the intent and the issue body only; stage outline keeps its three sections.
+test("detail-skip stages include complexity and outline; complexity requires intent + issue body only", () => {
+  const e = REGISTRY["detail-skip"];
+  assert.ok(e.stages.includes("complexity"), `stages: ${JSON.stringify(e.stages)}`);
+  assert.ok(e.stages.includes("outline"), `stages: ${JSON.stringify(e.stages)}`);
+  assert.deepStrictEqual(plain(e.required_sections_by_stage.complexity), ["intent", "issue body"]);
+  assert.deepStrictEqual(plain(e.required_sections_by_stage.outline), ["intent", "outline", "issue body"]);
+  assert.deepStrictEqual(validateRegistry(e), []);
+});
+test("CLI: detail-skip at stage complexity with no outline.md judges from the intent alone and records the detail", () => {
+  const fx = J.newFx(ROOT, "dsk-complexity", {});
+  mock.probs(0.5);
+  const q = J.jj(fx, mock, ["query", "--session", J.SID, "--point", "detail-skip", "--stage", "complexity"]);
+  assert.strictEqual(q.status, 0, `query exit 0 (stdout: ${q.stdout} stderr: ${q.stderr})`);
+  assert.strictEqual(q.kv("RESULT"), "need-subagent", `query stdout: ${q.stdout}`);
+  assert.strictEqual(J.keyset(q.kv("DELEGATED")), "sd_no_open_decision,sd_single_approach");
+  fs.writeFileSync(q.kv("ANSWER_FILE"), "SKIP_CONDITIONS: sd_single_approach=true, sd_no_open_decision=true\n");
+  const f = J.finalize(fx, mock, q.kv("TICKET"));
+  assert.strictEqual(f.status, 0, `finalize (stderr: ${f.stderr})`);
+  assert.strictEqual(f.kv("SKIP"), "true", `stdout: ${f.stdout}`);
+  assert.ok(f.lines.some((l) => /^RECORDED=detail all_conditions_met=true/.test(l)), `stdout: ${f.stdout}`);
+  const rec = J.decision(fx, q.kv("TICKET"));
+  assert.ok(rec, "a decision record");
+  assert.strictEqual(rec.point, "detail-skip");
+  assert.strictEqual(rec.stage, "complexity");
+  assert.deepStrictEqual(rec.input.required, ["intent", "issue body"]);
+  assert.deepStrictEqual(rec.input.missing, [], "no required section is missing without outline.md");
+  assert.ok(!rec.input.sources.includes("outline"), `sources: ${JSON.stringify(rec.input.sources)}`);
 });
 caseEnd();

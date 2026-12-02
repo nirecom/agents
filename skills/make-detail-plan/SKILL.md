@@ -16,6 +16,7 @@ When a hook blocks a sanctioned command, a fallback path is taken, or any unexpe
 ### MDP-1 — Resolve <PLANS_DIR> + read artifacts
 
 Apply `skills/_shared/resolve-plans-dir.md` once; substitute the resolved absolute path for every `<PLANS_DIR>` below. Set `<INTENT_MD>` / `<OUTLINE_MD>` / `<DETAIL_MD>` to the output of `node "$AGENTS_MAIN_ROOT/bin/plan-artifact-path" --step clarify_intent` / `--step outline` / `--step detail` (every generation of the session chain shares the first_session_id names); substitute them for every `$INTENT_MD` / `$OUTLINE_MD` / `$DETAIL_MD` below. When the detail call fails, write no detail: halt and surface its stderr. Read intent and outline if present; otherwise proceed with task context alone.
+Set `<DETAIL_FORM>` to the stdout of `node "$AGENTS_MAIN_ROOT/bin/workflow/read-detail-form" --session <session-id>`; on `light`, every detail-planner prompt carries `DETAIL_FORM=light` (the light format: `agents/detail-planner/procedure.md`).
 
 ### MDP-2 — Surface delivery plan
 
@@ -35,9 +36,7 @@ Every detail-planner prompt carries the canonical line of the `rules/shell-comma
 Every detail-planner launch — here, the MDP-5 CONTINUE re-delegate, the MDP-7 revise and re-prompt, and the research re-prompt — passes the same `model: <model= from MDP-3>`.
 Note: the Stop-guard silence during dispatch is automatic (PostToolUse marks the step `in_progress`). Do not emit `NEXT_STEP_PAUSE`.
 
-### MDP-4a — Sentinel detection (fallback notice)
-
-If planner draft's first line contains `<<DETAIL_SKIPPABLE_BY_PLANNER:`, this is a fallback notice indicating no pre-flight recorded verdict existed when the session was planned. Proceed to MDP-5 normally. Sentinel absent → MDP-5 unchanged.
+Before every MDP-5 round, run `node "$AGENTS_MAIN_ROOT/bin/check-upstream-copy" --plan <planner draft> --upstream "$INTENT_MD" "$OUTLINE_MD"`, passing to `--upstream` only the files that exist (skip the check when neither exists — it exits 2 on zero `--upstream`) — exit 1 re-delegates its stderr to the planner without a review round (exit: `skills/_shared/no-upstream-copy.md`).
 
 ### MDP-5 — Codex review loop
 
@@ -73,9 +72,9 @@ Research/malformed-retry cap escalation: see `bash "$AGENTS_MAIN_ROOT/skills/mak
 
 On reviewer `APPROVED`: assemble `<DETAIL_MD>` via the shared helper. Helper carries `## Issues` mechanically from outline.md; planner draft is the body source and holds the planner-written `## Accepted Tradeoffs (detail)` (the empty marker when none). `## Class members` is NOT carried into detail.md — its SSOT is intent.md (#2228). Upstream content is referenced, never copied: `skills/_shared/no-upstream-copy.md`.
 
-Run `bash "$AGENTS_MAIN_ROOT/skills/_shared/assemble-mandatory.sh" --source-kind outline "$OUTLINE_MD" "$DETAIL_MD" "$DETAIL_MD"` (Bash). Do NOT instruct planner to author `## Issues` — helper strips planner-authored copies (including legacy or other-stage Accepted Tradeoffs and any `## Class members` residue). Helper exit non-zero → re-prompt planner once + re-assemble; second failure → halt.
+Run `bash "$AGENTS_MAIN_ROOT/skills/_shared/assemble-mandatory.sh" --source-kind outline "$OUTLINE_MD" "$DETAIL_MD" "$DETAIL_MD"` (Bash), with `--form light` after `--source-kind outline` when `<DETAIL_FORM>` is `light`; when `$OUTLINE_MD` does not exist, pass `"$INTENT_MD"` as the source with the same flags (`--source-kind` only selects the own stage). Do NOT instruct planner to author `## Issues` — helper strips planner-authored copies (including legacy or other-stage Accepted Tradeoffs and any `## Class members` residue). Helper exit non-zero → re-prompt planner once + re-assemble; second failure → halt.
 
-After assemble-mandatory.sh succeeds, run `bash "$AGENTS_MAIN_ROOT/bin/check-issues-class-coverage" --mode detail "$DETAIL_MD"` (Bash). Exit non-zero → re-prompt planner once with the stderr output as revision feedback; second failure → halt. This gate fires before the gate check — blocks even on the `proceed` (auto-approval) path.
+After assemble-mandatory.sh succeeds, run `bash "$AGENTS_MAIN_ROOT/bin/check-issues-class-coverage" --mode detail "$DETAIL_MD"` (Bash), with `--form light` after `--mode detail` when `<DETAIL_FORM>` is `light`. Exit non-zero → re-prompt planner once with the stderr output as revision feedback; second failure → halt. This gate fires before the gate check — blocks even on the `proceed` (auto-approval) path.
 
 Gate check: apply skills/_shared/confirm-plan.md CPA-3 — run next-step --gate and follow GATE_ACTION.
 At detail, `--gate` also folds in the outline→detail scope change, so it runs after the assembly above.
@@ -83,7 +82,7 @@ At detail, `--gate` also folds in the outline→detail scope change, so it runs 
 Issue the standalone call `bash "$AGENTS_MAIN_ROOT/bin/get-config-var" CONV_LANG`; when its stdout `<CONV_LANG>` is non-empty, write both the `proceed` one-paragraph summary and the `ask` one-line `<<WORKFLOW_CONFIRM_DETAIL: ...>>` summary in that language.
 
 Apply the rest of the confirm-plan protocol (`skills/_shared/confirm-plan.md`) with `CONFIRM_DETAIL` flag and `<DETAIL_MD>` artifact.
-- The approval presentation lists "Accepted upstream inconsistencies and user course corrections" per [`upstream-inconsistency-pause.md`](../_shared/codex-review-loop/upstream-inconsistency-pause.md); a re-run after B revises the existing detail as a diff per that procedure.
+- The approval presentation lists "Accepted upstream inconsistencies and user course corrections" and the automatic A list per [`upstream-inconsistency-pause.md`](../_shared/codex-review-loop/upstream-inconsistency-pause.md); a re-run after B revises the existing detail as a diff per that procedure.
 - **Revise** (skill-specific): ask what to change, send feedback to planner as new revision request, loop to MDP-5 (re-draft → re-review → re-confirm). Each revision consumes `revision_rounds`.
 - Re-entering MDP-7 from a Revise loop: rerun the gate check from the trigger line, without `--scope-change-approved`.
 - `GATE_ACTION=proceed`: emit `<<WORKFLOW_MARK_STEP_detail_complete>>` after one-paragraph summary (protocol CPA-3) that carries the plan-link line (protocol CPA-2).
@@ -117,7 +116,7 @@ See `bash "$AGENTS_MAIN_ROOT/skills/make-detail-plan/scripts/skip-conditions.sh"
 - Orchestrator chat during discussion loop is restricted to: (a) one status line per round (`Round N: APPROVED|NEEDS_REVISION (proceeding)`); (b) the plan-link line (protocol CPA-2); (c) the `Delivery plan (...)` summary from MDP-2; (d) the concern summary block rendered by the MDP-6 ESCALATE/HIGH_UNRESOLVED path when exit 2 or exit 6 fires — exactly one block per cap-reach event. No per-round natural-language summaries (the cap-reach summary in (d) is the sole exception). Diagnostics → `<session-id>-detail-debug.log`.
 - Write the MDP-7 orchestrator-authored detail.md body in the PLAN_LANG language (see .env.example) from the first draft; do not draft in English and re-translate.
 - Follow `rules/core-principles.md`.
-- **One user-facing confirmation per run** — only the final plan approval in MDP-7. Never pause during intermediate revision rounds (MDP-4..5): write drafts silently, inform user with plain text only. Exception: pause mid-round only to confirm via AskUserQuestion (`metadata.source=glossary-drift.accept-unfixed`) whether to accept a `[glossary-drift ` concern unfixed, per `skills/_shared/glossary-drift-check.md`.
+- **One user-facing confirmation per run** — only the final plan approval in MDP-7. Never pause during intermediate revision rounds (MDP-4..5): write drafts silently, inform user with plain text only. Exception: pause mid-round only to confirm via AskUserQuestion (`metadata.source=glossary-drift.accept-unfixed`) whether to accept a `[glossary-drift ` concern unfixed, per `skills/_shared/glossary-drift-check.md`; the same mid-round exception covers `metadata.source=upstream-copy.accept-unfixed` per `skills/_shared/no-upstream-copy.md`.
 - Second exception: a `[upstream-inconsistency ` concern pauses the round for the user's decision, per `skills/_shared/codex-review-loop/upstream-inconsistency-pause.md`.
 - Deliver user-facing analysis summaries (approach comparison, risk assessment, trade-off rationale) as turn-final assistant text or via AskUserQuestion preview/description — not as mid-turn text between tool calls, which is invisible in VS Code. <!-- askuser-none -->
 - Planner + reviewer apply `skills/_shared/priority-hierarchy.md` — codex/reviewer concerns must not override approved intent.md / outline.md decisions.

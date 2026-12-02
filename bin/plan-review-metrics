@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+"use strict";
+// bin/plan-review-metrics --since YYYY-MM-DD [--format md|csv]
+// Aggregates the plan-review effect metrics (#3077 S14) over the sessions step-durations lists
+// from --since. Read-only and deterministic. Exit 1 on bad args, 2 when step-durations fails.
+
+const path = require("path");
+const { spawnSync } = require("child_process");
+const { collect } = require(path.join(__dirname, "lib", "plan-review-metrics", "collect.js"));
+const { renderMarkdown, renderCsv } = require(path.join(__dirname, "lib", "plan-review-metrics", "render.js"));
+
+const STEP_DURATIONS = path.join(__dirname, "step-durations.js");
+const USAGE = "usage: plan-review-metrics --since YYYY-MM-DD [--format md|csv]";
+
+function usage(msg) {
+  process.stderr.write(`plan-review-metrics: ${msg}\n${USAGE}\n`);
+  process.exit(1);
+}
+
+function validDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]);
+}
+
+function parseArgs(argv) {
+  const o = { since: null, format: "md" };
+  for (let i = 0; i < argv.length; i++) {
+    const k = argv[i];
+    if (k !== "--since" && k !== "--format") usage(`unknown argument: ${k}`);
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith("--")) usage(`${k} requires a value`);
+    o[k.slice(2)] = v;
+    i++;
+  }
+  if (o.since === null) usage("--since is required");
+  if (!validDate(o.since)) usage(`--since must be YYYY-MM-DD: ${o.since}`);
+  if (o.format !== "md" && o.format !== "csv") usage(`--format must be md or csv: ${o.format}`);
+  return o;
+}
+
+function today() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// One CSV line into cells (double-quoted cells may hold commas and doubled quotes).
+function csvCells(line) {
+  const cells = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') quoted = false; else cur += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { cells.push(cur); cur = ""; } else cur += ch;
+  }
+  cells.push(cur);
+  return cells;
+}
+
+// The sessions of step-durations from since, each with its summed outline / detail segment net.
+// --until is the later of since and today, so a future since is an empty period, not an error.
+function sessionsSince(since) {
+  const t = today();
+  const until = since > t ? since : t;
+  const r = spawnSync(process.execPath, [STEP_DURATIONS, "--since", since, "--until", until, "--format", "csv"],
+    { encoding: "utf8", windowsHide: true, timeout: 120000 });
+  if (r.status !== 0) {
+    process.stderr.write(`plan-review-metrics: step-durations failed: ${String(r.stderr || "").trim()}\n`);
+    process.exit(2);
+  }
+  const bySid = new Map();
+  const BOM = String.fromCharCode(0xfeff);
+  const text = String(r.stdout || "");
+  for (const line of (text.startsWith(BOM) ? text.slice(1) : text).split(/\r?\n/)) {
+    const c = csvCells(line);
+    if (c[0] === "session" && !bySid.has(c[1])) bySid.set(c[1], { sid: c[1], net: {} });
+    if (c[0] !== "segment" || (c[4] !== "outline" && c[4] !== "detail")) continue;
+    const s = bySid.get(c[1]);
+    const net = Number(c[c.length - 1]);
+    if (s && Number.isFinite(net)) s.net[c[4]] = (s.net[c[4]] || 0) + net;
+  }
+  return [...bySid.values()].sort((a, b) => (a.sid < b.sid ? -1 : a.sid > b.sid ? 1 : 0));
+}
+
+function main() {
+  const o = parseArgs(process.argv.slice(2));
+  const m = collect(sessionsSince(o.since));
+  process.stdout.write(o.format === "csv" ? renderCsv(m) : renderMarkdown(m, o.since));
+}
+
+main();

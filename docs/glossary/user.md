@@ -71,6 +71,10 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
   With `off`, every tool approval reaches the user; the switch is not implemented yet.
 - **Related**: [architecture/jev.md](../architecture/jev.md)
 
+### light detail
+- **Definition**: approach が 1 通りで未決の判断が残るときに、通常の detail の代わりに走る detail step の形。未決の判断と、その決定と理由だけを書き、review と `CONFIRM_DETAIL` を通る。
+- **Related**: [skills/make-detail-plan/SKILL.md](../../skills/make-detail-plan/SKILL.md)
+
 ### meta
 
 - **Definition**: A planning or architecture GitHub issue with no implementation, marked by a `Group:` title prefix and the `meta` label; its sub-issues carry the work.
@@ -78,7 +82,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 ### outline
 
-- **Definition**: The workflow step that proposes two or three mutually exclusive approaches and selects one; produced by `/make-outline-plan` between intent and detail.
+- **Definition**: 上位の approach を 1 つ選ぶ workflow step。却下案は、成り立つ代替案があるときだけ挙げる。intent と detail の間で `/make-outline-plan` が作る。
 - **Related**: [skills/make-outline-plan/SKILL.md](../../skills/make-outline-plan/SKILL.md)
 
 ### plan artifact name

@@ -111,7 +111,7 @@ check "outline-skip defaults" \
   '{"adapter":"jev-skip-adapter.js","adapter_exists":true,"target":"outline","normalizer":"<absent>","threshold":{"true":0.9,"false":0.7},"short_circuit_answer":false,"backup_subagent":"plan-skip-judge","subagent_type":"<absent>","fallback":"run","stages":["complexity","outline"],"required":{"complexity":["intent","issue body"],"outline":["intent","issue body"]},"plan_sections":"<absent>","retired":[]}' \
   "$(rp defaults outline-skip)"
 check "detail-skip defaults" \
-  '{"adapter":"jev-skip-adapter.js","adapter_exists":true,"target":"detail","normalizer":"<absent>","threshold":{"true":0.9,"false":0.7},"short_circuit_answer":false,"backup_subagent":"plan-skip-judge","subagent_type":"<absent>","fallback":"run","stages":["outline"],"required":{"outline":["intent","outline","issue body"]},"plan_sections":"<absent>","retired":[]}' \
+  '{"adapter":"jev-skip-adapter.js","adapter_exists":true,"target":"detail","normalizer":"<absent>","threshold":{"true":0.9,"false":0.7},"short_circuit_answer":false,"backup_subagent":"plan-skip-judge","subagent_type":"<absent>","fallback":"run","stages":["complexity","outline"],"required":{"complexity":["intent","issue body"],"outline":["intent","outline","issue body"]},"plan_sections":"<absent>","retired":[]}' \
   "$(rp defaults detail-skip)"
 for p in outline-skip detail-skip; do
   check "$p: the retired symmetric 0.9 gate is gone (false direction is not 0.9)" "no" \

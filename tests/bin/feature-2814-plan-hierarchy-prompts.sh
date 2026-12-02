@@ -300,6 +300,81 @@ for f in $FORMATS; do
 done
 case_end
 
+# #3077 S1 / S8: the tag format and the Recommend criteria move to priority-hierarchy/tag.md
+# (core keeps the parsed Format table and points at tag.md); the prompt hierarchy block carries
+# both files; round 2 returns an unresolved concern under the same ID; the round 1 tag sentence
+# points at the tag.md criteria. These read the prompts the round1-* / round2-* cases captured.
+CAUSES="$DEVIATIONS upstream-conflict upstream-gap wording-only upstream-infeasible"
+CORE_SRC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/priority-hierarchy/core.md"
+TAG_SRC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/priority-hierarchy/tag.md"
+# hier_block <file> / outside_hier <file> — the lines inside / outside the hierarchy delimiters.
+hier_block() { awk '/^\[PLAN STEP HIERARCHY START\]/{on=1} on{print} /^\[PLAN STEP HIERARCHY END\]/{on=0}' "$1" 2>/dev/null | tr -d '\r'; }
+outside_hier() { awk '/^\[PLAN STEP HIERARCHY START\]/{on=1} !on{print} /^\[PLAN STEP HIERARCHY END\]/{on=0}' "$1" 2>/dev/null | tr -d '\r'; }
+# same_id_count — stdin lines naming both "Cn: unresolved" and "same" (case-insensitive).
+same_id_count() { awk '{l=tolower($0)} index(l,"cn: unresolved") && index(l,"same"){c++} END{print c+0}'; }
+# md_section <file> <heading> — the body under the exact H2 heading up to the next H2.
+md_section() { awk -v h="$2" '$0==h{on=1; next} on && /^## /{exit} on{print}' "$1" 2>/dev/null | tr -d '\r'; }
+
+case_begin "same-id-count-helper-selftest" "bin/lib/review-plan-codex/hierarchy.sh"
+ck "selftest: a same-ID line counts" "1" "$(printf -- '- Return it as Cn: unresolved under the same ID.\nother\n' | same_id_count)"
+ck "selftest: the deviation line alone does not count" "0" "$(printf -- '- answer \"Cn: unresolved — <how it deviates>\".\n' | same_id_count)"
+ck "selftest: hier_block keeps only the delimited lines" "a|[PLAN STEP HIERARCHY START]|in|[PLAN STEP HIERARCHY END]" \
+  "a|$(printf 'out\n[PLAN STEP HIERARCHY START]\nin\n[PLAN STEP HIERARCHY END]\ntail\n' > "$PH_ROOT/hb.txt"; hier_block "$PH_ROOT/hb.txt" | paste -sd'|' -)"
+ck "selftest: outside_hier drops the delimited lines" "out|tail" "$(outside_hier "$PH_ROOT/hb.txt" | paste -sd'|' -)"
+case_end
+
+case_begin "round1-hierarchy-carries-tag-causes-four-formats" "bin/lib/review-plan-codex/hierarchy.sh"
+for f in $FORMATS; do
+  cap="$PH_ROOT/prompt-$f-r1.txt"
+  blk="$(hier_block "$cap")"
+  ck "$f r1: the hierarchy block is non-empty (precondition)" "yes" "$([ -n "$blk" ] && printf yes || printf no)"
+  for c in $CAUSES; do
+    ck "$f r1: the hierarchy block names the cause $c" "yes" "$(printf '%s\n' "$blk" | grep -qF -- "$c" && printf yes || printf no)"
+  done
+  ck "$f r1: the hierarchy block carries the tag format line" "yes" \
+    "$(printf '%s\n' "$blk" | grep -qF -- '[upstream-inconsistency cause=' && printf yes || printf no)"
+  ck "$f r1: the hierarchy block still carries the Format table row" "yes" \
+    "$(printf '%s\n' "$blk" | grep -qE "^\|[[:space:]]*\`?$f\`?[[:space:]]*\|" && printf yes || printf no)"
+done
+case_end
+
+case_begin "tag-md-split-from-core" "skills/_shared/priority-hierarchy/core.md"
+ck "tag.md: the sibling file exists" "yes" "$([ -f "$TAG_SRC" ] && printf yes || printf no)"
+ck "tag.md: has a Tag format heading" "yes" "$(grep -qE '^#+ .*Tag format' "$TAG_SRC" 2>/dev/null && printf yes || printf no)"
+ck "tag.md: has a Recommend criteria heading" "yes" "$(grep -qE '^#+ .*Recommend criteria' "$TAG_SRC" 2>/dev/null && printf yes || printf no)"
+ck "tag.md: names upstream-infeasible" "yes" "$(grep -qF 'upstream-infeasible' "$TAG_SRC" 2>/dev/null && printf yes || printf no)"
+ck "tag.md: a Recommend rule ties a same-cycle A to a returned unresolved" "yes" \
+  "$(awk '{l=tolower($0)} index(l,"cycle") && index(l,"unresolved"){c++} END{exit !c}' "$TAG_SRC" 2>/dev/null && printf yes || printf no)"
+ck "core.md: references priority-hierarchy/tag.md" "yes" "$(grep -qF 'tag.md' "$CORE_SRC" && printf yes || printf no)"
+ck "core.md: no ## Tag format section remains" "0" "$(grep -c -x -F '## Tag format' "$CORE_SRC" || true)"
+ck "core.md: no ## Recommend criteria section remains" "0" "$(grep -c -x -F '## Recommend criteria' "$CORE_SRC" || true)"
+ck "core.md: the tag format line is no longer in core" "0" "$(grep -c -F 'cause=<cause>' "$CORE_SRC" || true)"
+ck "core.md: keeps the ## Format table section" "1" "$(grep -c -x -F '## Format table' "$CORE_SRC" || true)"
+ck "core.md: Round split returns an unresolved concern under the same ID" "yes" \
+  "$([ "$(md_section "$CORE_SRC" '## Round split' | same_id_count)" -ge 1 ] && printf yes || printf no)"
+case_end
+
+case_begin "round2-same-id-unresolved-four-formats" "bin/lib/review-plan-codex/hierarchy.sh"
+for f in $FORMATS; do
+  r2="$PH_ROOT/prompt-$f-r2.txt"
+  rules="$(tr -d '\r' < "$r2" 2>/dev/null | awk '/^Rules for Round 2\+:/{on=1} on{print} on && /DO NOT introduce new concerns/{exit}')"
+  ck "$f r2: the Rules for Round 2+ block is present (precondition)" "yes" "$([ -n "$rules" ] && printf yes || printf no)"
+  ck "$f r2: the rules return an unresolved concern as Cn: unresolved under the same ID" "yes" \
+    "$([ "$(printf '%s\n' "$rules" | same_id_count)" -ge 1 ] && printf yes || printf no)"
+  r1="$PH_ROOT/prompt-$f-r1.txt"
+  ck "$f r1: no Rules for Round 2+ block" "0" "$(grep -c -E '^Rules for Round 2\+:' "$r1" || true)"
+  ck "$f r1: no same-ID rule outside the hierarchy block" "0" "$(outside_hier "$r1" | same_id_count)"
+done
+case_end
+
+case_begin "round1-tag-sentence-points-at-tag-criteria" "bin/lib/review-plan-codex/prompts.sh"
+for f in $FORMATS; do
+  r1="$PH_ROOT/prompt-$f-r1.txt"
+  ck "$f r1: a tag instruction outside the hierarchy block points at the tag.md criteria" "yes" \
+    "$(outside_hier "$r1" | grep -F -- '[upstream-inconsistency' | grep -qiE 'tag\.md|recommend criteria' && printf yes || printf no)"
+done
+case_end
+
 echo ""
 echo "Total: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

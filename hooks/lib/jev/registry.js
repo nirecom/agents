@@ -78,8 +78,9 @@ const REGISTRY = freezeDeep({
     short_circuit_answer: false,
     backup_subagent: "plan-skip-judge",
     fallback: "run",
-    stages: ["outline"],
+    stages: ["complexity", "outline"],
     required_sections_by_stage: {
+      complexity: ["intent", "issue body"],
       outline: ["intent", "outline", "issue body"],
     },
   },

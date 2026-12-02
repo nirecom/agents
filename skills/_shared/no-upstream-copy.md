@@ -17,3 +17,4 @@ Upstream means the issues (their bodies and comments, the issue snapshot) and ev
 ## Exit
 
 - A copy concern is an ordinary reviewer concern; close it by accept or reject like any other (ARP-EXBG).
+- `bin/check-upstream-copy` detects the same line twice in a row → ask via AskUserQuestion (`metadata.source=upstream-copy.accept-unfixed`) whether to keep it; kept → pass it with `--accept` for that draft and go to review; rejected → back to the planner.

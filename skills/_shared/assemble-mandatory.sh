@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Assemble a final plan file: inject `## Issues` from the source; keep the planner's own stage.
-# Usage: assemble-mandatory.sh --source-kind intent|outline <source.md> <planner-output.md> <out.md>
+# Usage: assemble-mandatory.sh --source-kind intent|outline [--form light] <source.md> <planner-output.md> <out.md>
+# --form light (light detail): inserts the own stage's section with the empty marker when the planner wrote none.
 # --source-kind picks the own stage (intent -> outline, outline -> detail). Only `## Issues` is
 # carried (#2924); the planner writes its own `## Accepted Tradeoffs (<stage>)` exactly once, and
 # the legacy, other-stage, Class members and planner Issues sections are stripped.
@@ -16,7 +17,7 @@ EXTRACT="$SCRIPT_CHECKOUT_ROOT/bin/extract-mandatory-sections"
 STRIP_AWK="$SCRIPT_DIR/strip-mandatory-sections.awk"
 PLAN_SCHEMA="$SCRIPT_CHECKOUT_ROOT/hooks/lib/plan-schema.js"
 
-SOURCE_KIND=""
+SOURCE_KIND="" FORM=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -25,6 +26,7 @@ while [[ $# -gt 0 ]]; do
       SOURCE_KIND="$2"
       shift 2
       ;;
+    --form) [[ $# -ge 2 && "$2" == light ]] || { echo "assemble-mandatory: --form takes only 'light'" >&2; exit 2; }; FORM="$2"; shift 2 ;;
     *)
       break
       ;;
@@ -221,6 +223,7 @@ issue_in_out=$(count_section_headers "$ASSEMBLED" "Issue")
 # The planner's own staged section must appear exactly once (a body of only the empty marker of skills/_shared/no-upstream-copy.md is valid).
 own_count=$(count_section_headers "$ASSEMBLED" "$OWN_TRADEOFFS")
 [[ -z "$own_count" ]] && own_count=0
+[[ "$FORM" == light && "$own_count" -eq 0 ]] && printf '\n## %s\n\n%s\n' "$OWN_TRADEOFFS" "なし" >> "$ASSEMBLED" && own_count=1  # lang-check: ignore — the empty marker (functional data)
 [[ "$own_count" -eq 1 ]] || verify_fail "## $OWN_TRADEOFFS appears ${own_count} times outside fences (expected 1)"
 
 # Fence-aware H1 count: walk the file with awk, toggling fence state.

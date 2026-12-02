@@ -28,10 +28,10 @@ usage2 "query point __proto__" query --session "$SID" --point __proto__ --stage 
 usage2 "query unknown stage" query --session "$SID" --point complexity-judge --stage bogus
 usage2 "query underscore stage spelling" query --session "$SID" --point complexity-judge --stage write_code
 usage2 "query outline-skip at a stage outside its stages" query --session "$SID" --point outline-skip --stage write-code
-usage2 "query detail-skip at stage complexity" query --session "$SID" --point detail-skip --stage complexity
+usage2 "query detail-skip at a stage outside its stages" query --session "$SID" --point detail-skip --stage write-code
 usage2 "failsafe with a point not in the registry" failsafe --session "$SID" --point plan-skip --stage outline --ticket -
 usage2 "failsafe point __proto__" failsafe --session "$SID" --point __proto__ --stage outline --ticket -
-usage2 "failsafe detail-skip at a stage outside its stages" failsafe --session "$SID" --point detail-skip --stage complexity --ticket -
+usage2 "failsafe detail-skip at a stage outside its stages" failsafe --session "$SID" --point detail-skip --stage write-code --ticket -
 usage2 "failsafe outline-skip at stage write-code" failsafe --session "$SID" --point outline-skip --stage write-code --ticket -
 usage2 "finalize without --ticket" finalize --session "$SID"
 usage2 "finalize with a non-hex ticket" finalize --session "$SID" --ticket 'zz;rm -rf /'

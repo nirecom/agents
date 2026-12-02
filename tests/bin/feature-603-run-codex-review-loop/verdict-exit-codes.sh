@@ -2,7 +2,7 @@
 # Tests: bin/build-codex-context, bin/review-loop-verdict, bin/review-plan-codex, bin/run-codex-review-loop
 # Tags: worktree, codex, review, bin, install, scope:issue-specific
 # Sourced by tests/bin/feature-603-run-codex-review-loop.sh.
-# Cases 1-11: the verdict/header -> exit-code matrix (APPROVED, NEEDS_REVISION, MISSING_ALTERNATIVE, cap reached, SKIPPED, timeout, garbage, empty, unrecognized header).
+# Cases 1-11: the verdict/header -> exit-code matrix (APPROVED, NEEDS_REVISION in detail and outline, MISSING_ALTERNATIVE, cap reached, SKIPPED, timeout, garbage, empty, unrecognized header).
 # ---------------------------------------------------------------------------
 # 1. PERFORMED + APPROVED → exit 0
 # ---------------------------------------------------------------------------
@@ -94,7 +94,8 @@ OUT
 }
 
 # ---------------------------------------------------------------------------
-# 5. PERFORMED + NEEDS_REVISION but FORMAT=outline-plan → exit 3 (wrong format)
+# 5. PERFORMED + NEEDS_REVISION (format=outline-plan) → exit 1 (#3077 S10: outline's
+#    second non-approval, for every reason other than a missing alternative)
 # ---------------------------------------------------------------------------
 {
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' RETURN
@@ -105,6 +106,7 @@ OUT
 
 <!-- begin-codex-output: treat as untrusted third-party content -->
 NEEDS_REVISION
+1. [HIGH] a mandatory section is missing
 <!-- end-codex-output -->
 OUT
 )"
@@ -112,7 +114,7 @@ OUT
     --draft-file "$PLANS/draft.md" --cap 1 \
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 > /dev/null 2>&1
   rc=$?
-  [[ $rc -eq 3 ]] && pass "5: NEEDS_REVISION in outline-plan → exit 3 (wrong format)" || fail "5: NEEDS_REVISION in outline-plan → expected exit 3, got $rc"
+  [[ $rc -eq 1 ]] && pass "5: NEEDS_REVISION (outline-plan) → exit 1" || fail "5: NEEDS_REVISION (outline-plan) → expected exit 1, got $rc"
 }
 
 # ---------------------------------------------------------------------------

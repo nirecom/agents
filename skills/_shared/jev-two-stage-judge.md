@@ -40,6 +40,7 @@ Keep the caller's own `Model selected:` line unchanged.
   Never hand this case to JJ-5 and do not apply a fail-safe.
   Run /supervisor-report with REASON=complexity-superseded, then run `next-step` and follow it; when the step is still current, restart it from JJ-1.
 - skip: follow `SKIP=`; finalize has already settled the step, and `SETTLE=superseded` prints `SKIP=false`.
+- detail-skip: finalize also prints `DETAIL_FORM=<skip|light|full>`; take no action on it, since make-detail-plan reads the form through `bin/workflow/read-detail-form`.
 
 ## JJ-5 Fail-safe
 

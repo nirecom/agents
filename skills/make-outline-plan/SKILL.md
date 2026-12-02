@@ -1,6 +1,6 @@
 ---
 name: make-outline-plan
-description: Propose 2-3 mutually-exclusive high-level approaches via outline-planner + outline-reviewer, then get user sign-off. Stage 2 of the three-stage planning pipeline. Outputs <first_session_id>-outline.md.
+description: Propose one adopted high-level approach, plus mutually-exclusive alternatives only when viable, via outline-planner + outline-reviewer, then get user sign-off. Stage 2 of the three-stage planning pipeline. Outputs <first_session_id>-outline.md.
 model: sonnet
 user-invocable: false
 ---
@@ -9,7 +9,7 @@ user-invocable: false
 Propose high-level approaches and get user sign-off before detailed planning.
 
 Skip this stage via `<<WORKFLOW_OUTLINE_NOT_NEEDED: {reason}>>` when a single obvious approach exists. To skip both this stage AND detail, emit `WORKFLOW_OUTLINE_NOT_NEEDED` and `WORKFLOW_DETAIL_NOT_NEEDED` in sequence.
-When `outline-planner` returns `SINGLE_APPROACH_JUSTIFIED`, skip the review/sign-off loop and proceed directly to `make-detail-plan`.
+When `outline-planner` returns `SINGLE_APPROACH_JUSTIFIED`, the single approach goes through the same review loop and sign-off (MOP-3).
 
 ## Inputs
 
@@ -43,17 +43,16 @@ MOP-2. **Select the planner model, then delegate.** Run `bash -c 'node "$AGENTS_
    Delegate to **outline-planner** (Agent tool, `subagent_type: outline-planner`, `model: <model= from MOP-2>`). Pass full contents of `<INTENT_MD>` and task context.
    Read `rules/architecture-principles.md` (on-demand-only, never auto-injected) and pass its contents to every outline-planner launch as design constraints.
    Every outline-planner prompt carries the canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section.
-   Every outline-planner launch — here, the MOP-3 revise re-run, the MOP-4 re-prompt, the MOP-4a re-prompt, the MOP-5 CONTINUE re-delegate, and the MOP-8 revise re-run — passes the same `model: <model= from MOP-2>`.
+   Every outline-planner launch — here, the MOP-4 re-prompt, the MOP-4a re-prompt, the MOP-5 CONTINUE re-delegate (MOP-3 outlines included), and the MOP-8 revise re-run — passes the same `model: <model= from MOP-2>`.
    Note: the Stop-guard silence during dispatch is automatic (PostToolUse marks the step `in_progress`). Do not emit `NEXT_STEP_PAUSE`.
 
 MOP-3. If outline-planner returns `SINGLE_APPROACH_JUSTIFIED: <reason>` (optionally `DELIVERY_PLAN: <plan>` on next line):
    - Parse both lines. If `DELIVERY_PLAN:` is absent (pre-change planner output), use the fallback text "(not provided — planner pre-dates this convention)".
-   - Inform user that only one approach is viable (citing the reason) and that the skill is proceeding directly to `/make-detail-plan`.
-   - Write a minimal planner output containing the H1, the approved single approach text, a `## Delivery plan` section from the `DELIVERY_PLAN:` text (or fallback), and `## Accepted Tradeoffs (outline)` from the `ACCEPTED_TRADEOFFS:` text (the empty marker of `skills/_shared/no-upstream-copy.md` when the line is absent) to `<OUTLINE_MD>`. Do NOT write `## Issues` — the helper carries it forward next. Do NOT write `## Class members` — its SSOT is intent.md (#2228).
+   - Inform user that only one approach is viable (citing the reason); the outline is still reviewed.
+   - Write a minimal planner output containing the H1, a `## Adopted approach` itemized per `agents/outline-planner/output-format.md` that addresses every `triage: MUST` member of intent.md `## Class members` (Reason for adoption from the reply's reason, Cross-component risks from `CROSS_COMPONENT_RISKS:`), a `## Delivery plan` section from the `DELIVERY_PLAN:` text (or fallback), and `## Accepted Tradeoffs (outline)` from the `ACCEPTED_TRADEOFFS:` text (the empty marker of `skills/_shared/no-upstream-copy.md` when the line is absent) to `<OUTLINE_MD>`. Do NOT write `## Issues` — the helper carries it forward next. Do NOT write `## Class members` — its SSOT is intent.md (#2228).
    - Assemble the final outline.md by invoking the shared helper (same call as the normal path in MOP-4a):
      Run `bash "$AGENTS_MAIN_ROOT/skills/_shared/assemble-mandatory.sh" --source-kind intent "$INTENT_MD" "$OUTLINE_MD" "$OUTLINE_MD"` (Bash tool).
-   - Apply the full `skills/_shared/confirm-plan.md` protocol (CPA-1+CPA-2+CPA-3) using `CONFIRM_OUTLINE`. Even single viable approach may need artifact revision — the CPA-3 steps (presentation, CONFIRM echo on the turn-end block or else in the next turn, next response) cover that. Revise → ask what to change, re-run outline-planner, loop back to MOP-2.
-   - Proceed to the **Completion** sequence below.
+   - Continue to the MOP-5 review loop, then MOP-7 / MOP-8 as for any outline (MOP-7 has no alternative to compare).
 
 MOP-4. If outline-planner returns `NEEDS_RESEARCH`: run `/deep-research`, then re-prompt outline-planner with findings. Research budget: 2 rounds.
 
@@ -66,13 +65,14 @@ MOP-4a. **Mandatory sections carry-forward (helper handles assembly — do not i
    - Do NOT instruct the planner to author `## Issues` — the helper strips planner-authored copies before the final write.
 
    Constraint: outline-planner writes only the tradeoffs the outline newly accepts in `## Accepted Tradeoffs (outline)` (the empty marker when none); intent's tradeoffs stay in intent.md (`skills/_shared/no-upstream-copy.md`).
+   Before every MOP-5 round (MOP-3 outlines included), run `node "$AGENTS_MAIN_ROOT/bin/check-upstream-copy" --plan "$OUTLINE_MD" --upstream "$INTENT_MD"` — exit 1 re-delegates its stderr to the planner without a review round (exit: `skills/_shared/no-upstream-copy.md`).
 
 MOP-5. **Codex review loop.** Follows `skills/_shared/codex-review-loop.md`
    (parameter values for the outline stage: FORMAT=outline-plan, CAP=2,
    PLANNER_AGENT=outline-planner,
    REVIEWER_AGENT=outline-reviewer,
    ACCEPTED_TRADEOFFS_FILE=the merged file `bin/resolve-accepted-tradeoffs-file` builds from the `intent` chain,
-   NON_APPROVED_VERDICT=MISSING_ALTERNATIVE).
+   NON_APPROVED_VERDICT=MISSING_ALTERNATIVE (a missing viable alternative) or NEEDS_REVISION (every other non-approval)).
 
    For each review round, invoke `"$AGENTS_MAIN_ROOT/skills/make-outline-plan/scripts/run-codex-review-loop.sh"`
    (Bash tool) with env vars exported: `AGENTS_MAIN_ROOT`, `SESSION_ID`, `PLANS_DIR` (required);
@@ -91,7 +91,7 @@ MOP-5. **Codex review loop.** Follows `skills/_shared/codex-review-loop.md`
    **Exit 4 must NOT trigger `outline-reviewer` fallback** — halt and surface
    stderr to the user. Only exit 3 falls back silently.
 
-   **exit 1 (CONTINUE):** save stdout to `<PLANS_DIR>/<session-id>-outline-codex-round-<N>-raw.md` (`<N>` from `<CONTROL_DIR>/outline-plan-round-number.txt`, `<CONTROL_DIR>` = `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id>`); re-delegate to planner and loop back to MOP-5. A `MISSING_ALTERNATIVE` carrying a `[upstream-inconsistency …]` concern is not a missing alternative: pause per [`upstream-inconsistency-pause.md`](../_shared/codex-review-loop/upstream-inconsistency-pause.md) first.
+   **exit 1 (CONTINUE):** save stdout to `<PLANS_DIR>/<session-id>-outline-codex-round-<N>-raw.md` (`<N>` from `<CONTROL_DIR>/outline-plan-round-number.txt`, `<CONTROL_DIR>` = `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id>`); re-delegate to planner and loop back to MOP-5. A round carrying a `[upstream-inconsistency …]` concern or a planner objection first runs [`upstream-inconsistency-pause.md`](../_shared/codex-review-loop/upstream-inconsistency-pause.md): its `ask` rows pause, its `auto-a` rows ride on the re-delegation.
 
    **Exit 7 (FINALIZE_FAILED)** — `<CONTROL_DIR>/outline-plan-unresolved-concerns.json` could not be written: halt, surface the `## Concern Ledger: FINALIZE-FAILED` line, and emit no completion sentinel. After any ESCALATE, confirm the artifact with `bash "$AGENTS_MAIN_ROOT/bin/concern-ledger" check-finalized --plans-dir <PLANS_DIR> --session-id <session-id> --format outline-plan` before the sentinel.
 
@@ -114,7 +114,7 @@ MOP-7. On `APPROVED`:
 
    Do NOT write this prose to outline.md. MOP-8 handles the file write.
 
-   List "Accepted upstream inconsistencies and user course corrections" in this summary per `upstream-inconsistency-pause.md`; a re-run after B revises the existing outline as a diff per that procedure.
+   List "Accepted upstream inconsistencies and user course corrections" and the automatic A list in this summary per `upstream-inconsistency-pause.md`; a re-run after B revises the existing outline as a diff per that procedure.
 
 MOP-8. Write the chosen approach to `<OUTLINE_MD>` per the Output Schema. Always execute confirm-plan CPA-1+CPA-2 (artifact write + plan-link line).
    When `CHOSEN_APPROACH` differs from the Adopted approach, only the orchestrator rewrites (never re-prompt the planner): itemize it as the new Adopted approach, move the former one to Considered alternatives, rewrite `## Accepted Tradeoffs (outline)`, then rerun assemble-mandatory (MOP-4a) and pass its check.
@@ -152,7 +152,7 @@ The file (per `PLAN_LANG` in `.env`; see `.env.example`) contains:
 - `next-step --advance --step detail` is NOT called here; only `make-detail-plan` completes `detail`. This skill completes `outline` via MOP-C1's `next-step --advance --step outline --complete --next` call.
 - **Confirmation dialogs per run**: OFF mode fires none. ON mode fires exactly one: the MOP-8 `<<WORKFLOW_CONFIRM_OUTLINE>>` sentinel. The MOP-7 AskUserQuestion and the multi-approach passthrough bypass option are abolished (#1522); the orchestrator auto-selects the recommended approach. `CONFIRM_OUTLINE=off` is the sole remaining MOP-8 bypass path. The AskUserQuestion that confirms accepting a `[glossary-drift ` concern unfixed does not count toward this (exception below; `skills/_shared/glossary-drift-check.md`). <!-- askuser-none -->
 - **`AskUserQuestion` is for choices, not content.** `question` is one sentence; option `description` ≤80 chars. Approach bodies/rationales/trade-offs go in the MOP-7 prose preamble — never inside dialog fields. The dialog UI is narrow; long content there is unreadable. <!-- askuser-none -->
-- Never pause for user confirmation during intermediate steps (codex/reviewer revision rounds in MOP-6, between-step summaries). Update files silently; inform the user with plain text only. Exception: pause mid-round only to confirm via AskUserQuestion (`metadata.source=glossary-drift.accept-unfixed`) whether to accept a `[glossary-drift ` concern unfixed, per `skills/_shared/glossary-drift-check.md`. Second exception: a `[upstream-inconsistency ` concern pauses the round (`metadata.source=codex-review-loop.upstream-inconsistency`) for the user's decision, per `skills/_shared/codex-review-loop/upstream-inconsistency-pause.md`.
+- Never pause for user confirmation during intermediate steps (codex/reviewer revision rounds in MOP-6, between-step summaries). Update files silently; inform the user with plain text only. Exception: pause mid-round only to confirm via AskUserQuestion (`metadata.source=glossary-drift.accept-unfixed`) whether to accept a `[glossary-drift ` concern unfixed, per `skills/_shared/glossary-drift-check.md`; the same mid-round exception covers `metadata.source=upstream-copy.accept-unfixed` per `skills/_shared/no-upstream-copy.md`. Second exception: a `[upstream-inconsistency ` concern pauses the round (`metadata.source=codex-review-loop.upstream-inconsistency`) for the user's decision, per `skills/_shared/codex-review-loop/upstream-inconsistency-pause.md`.
 - Report observations via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).
 
 ## Completion

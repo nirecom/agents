@@ -17,7 +17,7 @@ Write one Adopted approach, itemized exactly as below; never cram it into one pa
 ## Considered alternatives (rejected)
 
 - **<short name>:** <one-line summary> — rejected because <one-line reason>
-- **<short name> (optional second):** <one-line summary> — rejected because <one-line reason>
+- **<short name> (optional second, only when viable):** <one-line summary> — rejected because <one-line reason>
 
 ## Delivery plan
 
@@ -46,7 +46,7 @@ ACCEPTED_TRADEOFFS: <optional — the tradeoffs this outline newly accepts; omit
 
 `<one-line reason>` recognized forms: `topology-only — …`, `intent-lock — …`, `frontrunner-collapse — …`.
 
-The make-outline-plan skill will skip the review round and proceed directly to make-detail-plan.
+The make-outline-plan skill writes the outline from these lines and reviews it like any other.
 
 ## NEEDS_RESEARCH
 
