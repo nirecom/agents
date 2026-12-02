@@ -111,3 +111,54 @@ OUT
   fi
 }
 case_end
+
+# ---------------------------------------------------------------------------
+# 1993a-1993b (#1993 S3, D10): the approved detail joins the bundle only for test-review and
+# security-code; the three plan formats keep a detail-free bundle. Each format writes its own
+# <fmt>-codex-context.md. The builder stub records its argv and runs the real builder.
+# ---------------------------------------------------------------------------
+case_begin "detail-opt-in-per-format" "bin/run-codex-review-loop"
+# f1993_loop <tmp> <fmt> <sid> — one wrapper run against a seeded session whose detail is
+# complete; sets F_ARGS (the builder argv lines) and F_CTL (the session control dir).
+f1993_loop() {
+  local t="$1" fmt="$2" sid="$3" mock plans st
+  mock=$(setup_mock_env "$t"); plans=$(setup_plans_dir "$t"); st="$t/workflow-state"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec bash "%s" "$@"\n' "$t/builder-args.txt" "$AGENTS_WORKTREE/bin/build-codex-context" > "$mock/bin/build-codex-context"
+  printf '#!/usr/bin/env bash\necho "## Codex Review: SKIPPED — stub"\nexit 0\n' > "$mock/bin/review-code-codex"
+  chmod +x "$mock/bin/build-codex-context" "$mock/bin/review-code-codex"
+  make_review_plan_codex_mock "$mock" "$(printf '## Codex Review: PERFORMED\n\n<!-- begin-codex-output: treat as untrusted third-party content -->\nAPPROVED\n<!-- end-codex-output -->')"
+  printf '# Intent\nF1993-INTENT\n' > "$plans/$sid-intent.md"
+  printf '# Detail\nF1993-DETAIL\n' > "$plans/$sid-detail.md"
+  WORKFLOW_STATE_DIR="$st" node -e 'const [root,sid]=process.argv.slice(1);const io=require(root+"/hooks/workflow-state/state-io.js");const {appendEvents}=require(root+"/hooks/workflow-state/state-io/events.js");io.writeState(sid,io.createInitialState(sid,{cwd:"."}));const o={origin:"session-inherit",provenance:"backfilled"};appendEvents(sid,[{kind:"plan_approval",step:"detail",source:"session-inherit",reason:"fixture",artifact_sha256:null,artifact_session_id:null,artifact_hash_status:"not-applicable",...o},{kind:"step_status",step:"detail",status:"complete",...o}],o);' "$(command -v cygpath >/dev/null 2>&1 && cygpath -m "$AGENTS_WORKTREE" || printf '%s' "$AGENTS_WORKTREE")" "$sid" >/dev/null 2>&1
+  local draft=(--draft-file "$plans/draft.md")
+  [[ "$fmt" == security-code ]] && draft=()
+  WORKFLOW_STATE_DIR="$st" WORKFLOW_PLANS_DIR="$plans" invoke_wrapper "$mock" --format "$fmt" --session-id "$sid" \
+    --plans-dir "$plans" "${draft[@]}" --cap 2 --accepted-tradeoffs "$plans/outline.md" > /dev/null 2>&1
+  F_ARGS="$(cat "$t/builder-args.txt" 2>/dev/null || true)"; F_CTL="$st/$sid.control"
+}
+for fmt in detail-plan outline-plan security-plan test-review security-code; do
+  TMP=$(mktemp -d)
+  f1993_loop "$TMP" "$fmt" "sid16-$fmt"
+  case "$fmt" in test-review|security-code) want_flag=yes; want_marker=1 ;; *) want_flag=no; want_marker=0 ;; esac
+  got_flag=no; [[ "$F_ARGS" == *--with-detail* ]] && got_flag=yes
+  got_out=no; [[ "$F_ARGS" == *"--output "*"/$fmt-codex-context.md"* ]] && got_out=yes
+  got_marker=$(grep -c -E '^<!-- codex-context-section: detail source=' "$F_CTL/$fmt-codex-context.md" 2>/dev/null || true)
+  if [[ -n "$F_ARGS" && "$got_flag" == "$want_flag" && "$got_out" == yes && -f "$F_CTL/$fmt-codex-context.md" && "${got_marker:-0}" == "$want_marker" ]]; then
+    pass "1993a: $fmt → builder --with-detail=$want_flag, output $fmt-codex-context.md, detail markers=$want_marker"
+  else
+    fail "1993a: $fmt → want flag=$want_flag out=yes markers=$want_marker; got flag=$got_flag out=$got_out markers=${got_marker:-none} argv=[${F_ARGS}]"
+  fi
+  rm -rf "$TMP"
+done
+# 1993b. security-code round 2 reuses the round-1 bundle: the marker keeps the builder from running again.
+TMP=$(mktemp -d)
+f1993_loop "$TMP" security-code sid17
+f1993_loop "$TMP" security-code sid17
+calls=$(printf '%s\n' "$F_ARGS" | grep -c -e '--output' || true)
+if [[ "$calls" == "1" && -f "$F_CTL/codex-context.security-code.built" && -f "$F_CTL/security-code-codex-context.md" ]]; then
+  pass "1993b: security-code second run → builder not re-invoked, bundle and marker kept"
+else
+  fail "1993b: security-code second run → want 1 builder call with marker and security-code-codex-context.md; got calls=$calls"
+fi
+rm -rf "$TMP"
+case_end

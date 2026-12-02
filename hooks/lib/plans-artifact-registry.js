@@ -52,11 +52,13 @@ function parsePlansEntry(name, table) {
   const distinct = new Set(candidates.map((c) => c.entry));
   // A generic artifact word (context.md) can end a control name (codex-context.md):
   // a single control reading at the shortest sid outranks artifact readings at longer sids.
+  // A hyphenated format prefix (<fmt>-codex-context.md, #1993) re-reads the same control entry at a
+  // longer sid; that is the same reading, so it never counts against the shortest sid.
   const first = candidates[0];
   const rest = candidates.filter((c) => c.sid !== first.sid);
   const atFirst = new Set(candidates.filter((c) => c.sid === first.sid).map((c) => c.entry));
   if (distinct.size > 1 && first.verdict === "control" && atFirst.size === 1
-      && rest.length > 0 && rest.every((c) => c.verdict === "artifact")) {
+      && rest.length > 0 && rest.every((c) => c.verdict === "artifact" || c.entry === first.entry)) {
     return { sid: first.sid, name: first.name, kind: kindOf(first.entry), verdict: first.verdict };
   }
   if (distinct.size > 1) {

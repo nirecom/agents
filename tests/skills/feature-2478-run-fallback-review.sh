@@ -16,6 +16,8 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2937-review-loop/fixture.sh"
 # shellcheck source=tests/bin/feature-2478-fallback/helpers.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2478-fallback/helpers.sh"
+# The fixture's harness_isolate pinned both dirs; re-state the pin here, where detail_done below writes state.
+export WORKFLOW_STATE_DIR="$WORKFLOW_STATE_DIR" WORKFLOW_PLANS_DIR="$WORKFLOW_PLANS_DIR"
 
 # The review-scope fingerprint is taken from the staged diff: stage a test and its target.
 mkdir -p "$REPO/hooks"
@@ -78,6 +80,72 @@ assert_eq "<report>: exactly one row" "1" "$(rows rep "$F")"
 assert_eq "<report>: the row is the fallback's" "cc-fallback" "$(row rep "$F" 1 source)"
 assert_eq "<report>: ROUND_FILE is 1" "1" "$(clf_read "$(round_file rep "$F")")"
 assert_eq "<report>: the rc 3 marker is removed" "absent" "$(line1 "$(term rep)")"
+case_end
+
+# detail_done <sid> — the detail step is approved and complete (the copied state-io, backfilled events).
+detail_done() {
+    node -e '
+        const [root, sid] = process.argv.slice(1);
+        const { appendEvents } = require(root + "/hooks/workflow-state/state-io/events.js");
+        const o = { origin: "session-inherit", provenance: "backfilled" };
+        appendEvents(sid, [
+          { kind: "plan_approval", step: "detail", source: "session-inherit", reason: "fixture", artifact_sha256: null,
+            artifact_session_id: null, artifact_hash_status: "not-applicable", ...o },
+          { kind: "step_status", step: "detail", status: "complete", ...o },
+        ], o);
+    ' "$(np "$ROOT")" "$1"
+}
+# plan_rows <out> <role> — how many APPROVED_PLAN<TAB><role><TAB><path> lines the brief holds.
+plan_rows() { printf '%s\n' "$1" | tr -d '\r' | grep -cE "^APPROVED_PLAN"$'\t'"$2"$'\t'".+"; }
+# plan_base <out> <role> — the file name of the first APPROVED_PLAN<TAB><role> path (empty when none).
+plan_base() {
+    local p
+    p="$(printf '%s\n' "$1" | tr -d '\r' | awk -F'\t' -v r="$2" '$1 == "APPROVED_PLAN" && $2 == r { print $3; exit }')"
+    [ -n "$p" ] && printf '%s' "${p##*[/\\]}"
+}
+# assert_upstream_rows <label> <sid> — seed_sid wrote intent and outline: each has one line naming its file.
+assert_upstream_rows() {
+    local role
+    for role in intent outline; do
+        assert_eq "$1: one APPROVED_PLAN $role line" "1" "$(plan_rows "$S_OUT" "$role")"
+        assert_eq "$1: the $role line names the session's $role file" "$2-$role.md" "$(plan_base "$S_OUT" "$role")"
+    done
+}
+
+echo "=== #1993 S8 --brief: the approved detail path is named only once detail is complete ==="
+case_begin "brief-approved-plan-detail-only-when-complete" "skills/review-tests/scripts/run-fallback-review.sh"
+frs brf --brief
+assert_eq "--brief before detail completes: exit 0" "0" "$S_RC"
+assert_eq "--brief before detail completes: no APPROVED_PLAN detail line" "0" "$(plan_rows "$S_OUT" detail)"
+exit3 apd
+detail_done apd
+frs apd --brief
+assert_eq "--brief after detail completes: exit 0" "0" "$S_RC"
+assert_eq "--brief after detail completes: one APPROVED_PLAN detail line" "1" "$(plan_rows "$S_OUT" detail)"
+assert_contains "--brief: the detail line carries the approved detail path" "apd-detail.md" "$S_OUT"
+assert_contains "--brief: the fallback round is still named" "FALLBACK_ROUND=1" "$S_OUT"
+case_end
+
+echo "=== #1993 S8 --brief: the approved intent and outline paths are named whenever present ==="
+case_begin "brief-approved-plan-intent-and-outline" "skills/review-tests/scripts/run-fallback-review.sh"
+frs brf --brief
+assert_eq "--brief before detail completes: exit 0" "0" "$S_RC"
+assert_upstream_rows "--brief before detail completes" brf
+exit3 apu
+detail_done apu
+frs apu --brief
+assert_eq "--brief after detail completes: exit 0" "0" "$S_RC"
+assert_upstream_rows "--brief after detail completes" apu
+assert_eq "--brief after detail completes: the detail line names the session's detail file" "apu-detail.md" "$(plan_base "$S_OUT" detail)"
+case_end
+
+case_begin "brief-refuses-lost-approved-detail" "skills/review-tests/scripts/run-fallback-review.sh"
+exit3 apl
+detail_done apl
+rm -f "$P/apl-detail.md"
+frs apl --brief
+assert_ne "--brief with a complete detail but no detail file: non-zero" "0" "$S_RC"
+assert_not_contains "--brief with a lost detail prints no brief" "FALLBACK_ROUND=" "$S_OUT"
 case_end
 
 finish

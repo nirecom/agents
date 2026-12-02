@@ -28,46 +28,27 @@ rt2_block() { # <file> -> the RT-2 step body, or empty
     range_block "$f" "$start" "$end"
 }
 
-# RT-2's reworded body must POINT AT rules/shell-commands.md's Tool Selection Priority while
-# keeping its existing "via Write" mention -- on the SAME LINE, not merely both somewhere in the
-# step. Two independent block-wide greps would accept "Do not use Write; ignore
-# `rules/shell-commands.md`", which carries both tokens while inverting the directive; the
-# same-line requirement plus the negation guard below close that.
-RT2_NEGATION_RE='(do not|do n.t|don.t|never|no need to)([[:space:]]+[a-z]+){0,2}[[:space:]]+(use|call|invoke)[[:space:]]+(the[[:space:]]+)?.?Write|ignore[[:space:]]+[^.]*rules/shell-commands'
+# (#1993 S6) RT-2 no longer assembles via the Write tool: it runs bin/assemble-test-review-input.js
+# once. The shell-commands intent is now: that invocation is ONE standalone `node` command (code
+# span starts with node, carries no compound/redirect literal), the line says "one standalone
+# command", and the line does not invert it ("do not run ..."). Every matching line must pass.
+# Case is spelled out (no grep -i): GNU grep -i aborts on RT-2's non-ASCII arrow under Git Bash.
+RT2_NEGATION_RE='([Dd]o not|[Dd]o n.t|[Dd]on.t|[Nn]ever|[Nn]o need to)([[:space:]]+[a-z]+){0,2}[[:space:]]+([Rr]un|[Cc]all|[Ii]nvoke|[Uu]se)'
+RT2_COMPOUND_RE='&&|\||;|\$\(|<<|>>|[[:space:]][<>][[:space:]]'
 
-# (#2140/#2141 review finding C3): the negation guard above only catches an INVERTED directive
-# ("do not use Write"); it never required RT-2 to actually PROHIBIT Bash, so permissive wording
-# like "Write or Bash" -- which never inverts the Write mention -- passed through unchallenged.
-# This requires an explicit anti-Bash phrase (do not/never/prohibited/not permitted) within a
-# few words of the literal "Bash", on the same candidate line. The real RT-2 wording ("Do not
-# substitute Bash-based assembly for the Write tool call") satisfies this directly.
-RT2_ANTI_BASH_RE='(do not|do n.t|don.t|never|no need to|not permitted|prohibited)([[:space:]]+[A-Za-z]+){0,3}[[:space:]]+Bash'
-
-# C4 fix (#2140/#2141 review cycle3 finding): `head -n1` inspected only the FIRST line
-# matching both tokens, so a later, contradictory line in the same block (an inverted
-# directive, or a permissive "Write or Bash" mention that never inverts Write but still
-# authorizes Bash) was invisible to this classifier. Every matching line is now checked --
-# any negation anywhere vetoes the block, any bare "Bash" mention not itself wrapped in the
-# anti-Bash phrasing vetoes it too, and at least one line must carry the anti-Bash phrase.
-rt2_mentions_write_and_rule() { # <rt2-block-text> -> yes|no
-    local blk="$1" lines line anti_bash_found=no
-    lines="$(printf '%s\n' "$blk" | grep -F -- 'rules/shell-commands.md' | grep -i -- 'Write')"
+rt2_assembles_with_single_command() { # <rt2-block-text> -> yes|no
+    local blk="$1" lines line span
+    lines="$(printf '%s\n' "$blk" | grep -F -- 'assemble-test-review-input.js')"
     [ -n "$lines" ] || { printf 'no'; return; }
     while IFS= read -r line; do
         [ -n "$line" ] || continue
-        printf '%s\n' "$line" | grep -Eqi -- "$RT2_NEGATION_RE" && { printf 'no'; return; }
-        printf '%s\n' "$line" | grep -Eqi -- "$RT2_ANTI_BASH_RE" && anti_bash_found=yes
-    done <<RT2_CANDIDATE_LINES
-$lines
-RT2_CANDIDATE_LINES
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        printf '%s\n' "$line" | grep -qi -- 'Bash' || continue
-        printf '%s\n' "$line" | grep -Eqi -- "$RT2_ANTI_BASH_RE" || { printf 'no'; return; }
-    done <<RT2_BLOCK_LINES
-$blk
-RT2_BLOCK_LINES
-    [ "$anti_bash_found" = "yes" ] && printf 'yes' || printf 'no'
+        span="$(printf '%s\n' "$line" | grep -o -- '`[^`]*assemble-test-review-input\.js[^`]*`' | head -n1)"
+        printf '%s\n' "$span" | grep -Eq -- '^`node "\$AGENTS_MAIN_ROOT[/]bin/assemble-test-review-input\.js"' || { printf 'no'; return; }
+        printf '%s\n' "$span" | grep -Eq -- "$RT2_COMPOUND_RE" && { printf 'no'; return; }
+        printf '%s\n' "$line" | grep -Fq -- 'one standalone command' || { printf 'no'; return; }
+        printf '%s\n' "$line" | grep -Eq -- "$RT2_NEGATION_RE" && { printf 'no'; return; }
+    done < <(printf '%s\n' "$lines")
+    printf 'yes'
 }
 
 # GUARD: the reworded RT-2 must NOT re-enumerate concrete banned shell forms (no `cat`
@@ -101,8 +82,8 @@ review_tests_checks() {
         "yes" "$(r2_ordering "$REVIEW_TESTS_SKILL")"
     assert_eq "R3: RT-2's step marker still exists (RT step numbers are unchanged by this fix)" \
         "present" "$([ "$(marker_lineno "$REVIEW_TESTS_SKILL" '^RT-2\.')" != "0" ] && echo present || echo absent)"
-    assert_eq "R4: RT-2's reworded body mentions both Write and rules/shell-commands.md" \
-        "yes" "$(rt2_mentions_write_and_rule "$(rt2_block "$REVIEW_TESTS_SKILL")")"
+    assert_eq "R4: RT-2 runs assemble-test-review-input.js as one standalone node command with no compound shell form" \
+        "yes" "$(rt2_assembles_with_single_command "$(rt2_block "$REVIEW_TESTS_SKILL")")"
     assert_eq "R5 GUARD: RT-2 does NOT re-enumerate concrete banned shell forms (points at the rule instead)" \
         "no" "$(rt2_reenumerates_banned_forms "$(rt2_block "$REVIEW_TESTS_SKILL")")"
     assert_eq "R6 GUARD (review-security C1): review-tests/SKILL.md never reintroduces a \$( command substitution in its own instructional text" \

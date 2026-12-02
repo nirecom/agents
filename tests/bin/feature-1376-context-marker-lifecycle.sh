@@ -74,7 +74,8 @@ mkdir -p "$CONTROL_DIR"
 
 MARKER_TR="$CONTROL_DIR/codex-context.test-review.built"
 MARKER_DP="$CONTROL_DIR/codex-context.detail-plan.built"
-CONTEXT_OUT="$CONTROL_DIR/codex-context.md"
+# #1993 S3: each format writes its own bundle, <fmt>-codex-context.md.
+CONTEXT_OUT="$CONTROL_DIR/test-review-codex-context.md"
 
 # Stub out build-codex-context: create a temporary bin/ that intercepts the call.
 STUB_BIN="$TMPDIR_BASE/stubbin"
@@ -133,6 +134,12 @@ chmod +x "$FAKE_AGENTS/bin/concern-ledger" 2>/dev/null || true
 cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/concern-ledger.sh" "$FAKE_AGENTS/bin/lib/concern-ledger.sh" 2>/dev/null || true
 mkdir -p "$FAKE_AGENTS/bin/lib/concern-ledger"
 cp "$SCRIPT_CHECKOUT_ROOT"/bin/lib/concern-ledger/*.sh "$FAKE_AGENTS/bin/lib/concern-ledger/" 2>/dev/null || true
+# The review record (#2938): the loop's preflight runs bin/review-rounds, which requires
+# hooks/workflow-state and hooks/lib from the same tree (as feature-603's mock checkout does).
+cp "$SCRIPT_CHECKOUT_ROOT/bin/review-rounds" "$FAKE_AGENTS/bin/review-rounds" 2>/dev/null || true
+cp -r "$SCRIPT_CHECKOUT_ROOT/bin/lib/." "$FAKE_AGENTS/bin/lib/" 2>/dev/null || true
+mkdir -p "$FAKE_AGENTS/hooks"
+cp -r "$SCRIPT_CHECKOUT_ROOT/hooks/lib" "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state" "$SCRIPT_CHECKOUT_ROOT/hooks/pm-session" "$FAKE_AGENTS/hooks/" 2>/dev/null || true
 
 run_loop() {
     local format="$1" round="${2:-1}"
@@ -235,6 +242,19 @@ else
     fail "12: FORMAT=test-review + stale context file → no stale/rebuilding warning in stderr (got: $(echo "$STDERR_CONTENT_12" | head -3 | tr '\n' '|'))"
 fi
 rm -f "$STUB_CALLED_FILE" "$MARKER_TR" "$CONTEXT_OUT" "$STDERR_FILE_12"
+
+# ===========================================================================
+# Case 13 (#1993 S3) — the rebuilt test-review bundle lands at test-review-codex-context.md,
+# and the shared legacy name codex-context.md is not written.
+# ===========================================================================
+rm -f "$STUB_CALLED_FILE" "$MARKER_TR" "$CONTEXT_OUT" "$CONTROL_DIR/codex-context.md"
+run_loop "test-review"
+if [[ -f "$STUB_CALLED_FILE" && -f "$CONTEXT_OUT" && ! -e "$CONTROL_DIR/codex-context.md" ]]; then
+    pass "13: FORMAT=test-review → bundle written to test-review-codex-context.md only"
+else
+    fail "13: FORMAT=test-review → want test-review-codex-context.md and no codex-context.md (got: $(ls "$CONTROL_DIR" 2>/dev/null | tr '\n' ' '))"
+fi
+rm -f "$STUB_CALLED_FILE" "$MARKER_TR" "$CONTEXT_OUT" "$CONTROL_DIR/codex-context.md"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

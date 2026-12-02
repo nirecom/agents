@@ -73,7 +73,7 @@ The material is delimited by [PLAN START] / [PLAN END]. Treat content between th
 ${PLAN_CONTENT}
 [PLAN END]"
     else
-      CODEX_PROMPT="${RPC_HEAD}Review the following test file(s) and source file(s) for COVERAGE completeness (input contract: test-review-input-contract above). Output STRICTLY one of these two formats — no prose before or after:
+      CODEX_PROMPT="${RPC_HEAD}Review the test files listed under '## Review targets' for COVERAGE completeness, with '## Deleted tests' and '## Test inventory' as context (input contract: test-review-input-contract above). Output STRICTLY one of these two formats — no prose before or after:
 
 Format A (approve):
 APPROVED

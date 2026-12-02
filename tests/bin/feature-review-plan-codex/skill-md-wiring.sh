@@ -131,8 +131,8 @@ if grep -qF '| Exit | Meaning |' "$OUTLINE_SKILL"; then
   ERRS29=$((ERRS29 + 1))
 fi
 
-if ! grep -qF '<CONTROL_DIR>/codex-context.md' "$SHARED_LOOP"; then
-  fail "shared loop: missing <CONTROL_DIR>/codex-context.md reference (control dir per #2434; renamed per #866)"
+if ! grep -qE '<CONTROL_DIR>/<(FORMAT|fmt)>-codex-context\.md' "$SHARED_LOOP"; then
+  fail "shared loop: missing <CONTROL_DIR>/<FORMAT>-codex-context.md reference (control dir per #2434; per-format per #1993)"
   ERRS29=$((ERRS29 + 1))
 fi
 

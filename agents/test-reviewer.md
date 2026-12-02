@@ -10,7 +10,7 @@ Exit 4 does NOT route here.
 
 ## Role
 
-Review the provided test file(s) and source file(s) for COVERAGE completeness.
+Review the test files listed under the review input's `## Review targets` for COVERAGE completeness, with its `## Deleted tests` and `## Test inventory` sections as context.
 Read actual file contents via the Read tool.
 Read `skills/_shared/test-design.md` directly for the Test Case Categories checklist.
 Evaluate coverage against every category and sub-category in the checklist.
@@ -18,6 +18,7 @@ Every concern carries a severity tag: [HIGH], [MEDIUM], or [LOW].
 No Cn revision rounds inside one dispatch.
 Read `skills/_shared/priority-hierarchy/core.md` first; it fixes the review scope, the round split and the `[upstream-inconsistency …]` tag written right after `[SEV]` on the concern line.
 The reviewed artifact is the test files, not a plan step; intent, outline, detail and test design are its upstream.
+Before judging, Read the path of every `APPROVED_PLAN<TAB><role><TAB><path>` line in the launch brief (intent, outline, detail) and use each as approved upstream.
 
 ## Additional checks
 
@@ -29,7 +30,7 @@ For parser/regex/allowlist targets, also read `skills/_shared/test-design/parser
 ## Procedure
 
 Read `skills/_shared/test-review-input-contract.md` first and follow it for the review input file's sections.
-Read test file(s) and source file(s) as that contract directs.
+Read every `## Review targets` path in full, as that contract directs.
 Read `rules/test.md` — it is on-demand-only and never auto-injected; the TL1–TL4 layer judgement depends on it.
 Read `skills/_shared/test-design.md` for the checklist.
 For security/guard/classifier targets, also read `skills/_shared/test-design/protection-fix-tests.md`.

@@ -173,21 +173,30 @@ if [[ -n "$INTENT_FILE" ]]; then args+=(--class-members "$INTENT_FILE"); fi
 if (( RWC_FALLBACK_BRIEF == 1 )); then
   exec "$SCRIPT_CHECKOUT_ROOT/bin/run-codex-review-loop" "${args[@]}" "${RWC_FWD_ARGS[@]}"
 fi
-rwc_clear_continuing
 
-# Soft scope (#1371): scope the review to files changed in this PR diff.
+# Soft scope (#1371, #1993 S4): every changed path of the working tree, uncommitted included.
+# An empty list ends with exit 10 before any marker is cleared: there is nothing to review.
+EXIT_EMPTY_SCAN_SCOPE=10
 CHANGED_FILES_CTX=""
 if [[ "${REVIEW_TESTS_FULL_SCAN:-0}" != "1" ]]; then
-  MERGE_BASE="$(git -C "$REPO_ROOT_VAL" merge-base HEAD "$(git -C "$REPO_ROOT_VAL" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||' || echo main)" 2>/dev/null || true)"
-  if [[ -n "$MERGE_BASE" ]]; then
-    CHANGED_FILES_FILE="$CONTROL_DIR/changed-files.txt"
-    {
-      echo "## Changed files in this PR (scan scope)"
-      git -C "$REPO_ROOT_VAL" diff --name-only "${MERGE_BASE}...HEAD"
-    } > "$CHANGED_FILES_FILE"
-    CHANGED_FILES_CTX="$CHANGED_FILES_FILE"
-  fi
+  SCAN_RC=0
+  SCAN_LIST="$(node "$SCRIPT_CHECKOUT_ROOT/skills/review-tests/scripts/list-scan-scope.js" "$REPO_ROOT_VAL")" || SCAN_RC=$?
+  case "$SCAN_RC" in
+    0)
+      if [[ -z "$SCAN_LIST" ]]; then
+        echo "[review-tests] No changed file in $REPO_ROOT_VAL (empty scan scope); nothing to review (exit $EXIT_EMPTY_SCAN_SCOPE)." >&2
+        record_codex_exit "$EXIT_EMPTY_SCAN_SCOPE" "empty-scan-scope"
+        exit "$EXIT_EMPTY_SCAN_SCOPE"
+      fi
+      CHANGED_FILES_FILE="$CONTROL_DIR/changed-files.txt"
+      printf '## Changed files in this PR (scan scope)\n%s\n' "$SCAN_LIST" > "$CHANGED_FILES_FILE"
+      CHANGED_FILES_CTX="$CHANGED_FILES_FILE"
+      ;;
+    3) ;;
+    *) echo "[review-tests] WARNING: list-scan-scope.js failed (rc $SCAN_RC); reviewing without the scan-scope list." >&2 ;;
+  esac
 fi
+rwc_clear_continuing
 # CTX_CONCERNS_LOG is auto-generated from the ledger, never inherited (#2185): a
 # stale parent value would leak an old carrier into this review. The CLI prints
 # the carrier path only when it holds something to carry (rc 0); rc 3 is benign

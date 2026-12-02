@@ -28,7 +28,8 @@ if [[ -n "$LEDGER_OVERRIDE" ]]; then
 else
   LEDGER="$(cp_resolve "$LEDGER_FORMAT-concern-ledger.txt")" || exit 4
 fi
-CONTEXT_OUT="$CONTROL_DIR/codex-context.md"
+# One bundle per format (#1993): a detail-bearing bundle never feeds another format's round.
+CONTEXT_OUT="$CONTROL_DIR/$FORMAT-codex-context.md"
 MARKER="$CONTROL_DIR/codex-context.$FORMAT.built"
 ROUND_LOCK="$ROUND_FILE.lock"
 ROUND_LOCK_HELD=0

@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+"use strict";
+// #1993 S1 — prints the session's approved plans, one "<role>\t<abs path>" line each (intent,
+// outline, detail order). intent / outline count when their artifact is present; detail only once
+// its step is complete (hooks/lib/approved-detail.js).
+// Usage: approved-plan-paths [--session <sid>] [--role intent|outline|detail]
+// Exit: 0 (zero lines included), 1 (detail step complete but its plan is unreadable), 2 (usage).
+
+const path = require("path");
+
+const HOOKS = path.join(__dirname, "..", "hooks");
+const ROLES = ["intent", "outline", "detail"];
+const USAGE = "usage: approved-plan-paths [--session <sid>] [--role intent|outline|detail]";
+
+function parseArgs(argv) {
+  const out = { session: null, role: null };
+  for (let i = 0; i < argv.length; i += 2) {
+    const flag = argv[i];
+    const value = argv[i + 1];
+    if ((flag !== "--session" && flag !== "--role") || value === undefined || value === "") return null;
+    if (flag === "--session") out.session = value;
+    else if (ROLES.includes(value)) out.role = value;
+    else return null;
+  }
+  return out;
+}
+
+function main(argv) {
+  const args = parseArgs(argv);
+  if (!args) {
+    process.stderr.write(`${USAGE}\n`);
+    return 2;
+  }
+  const { SESSION_ID_VALID_RE } = require(path.join(HOOKS, "workflow-state", "state-io", "core"));
+  const sid = args.session || require(path.join(HOOKS, "workflow-state")).resolveSessionId();
+  if (args.session && !SESSION_ID_VALID_RE.test(args.session)) {
+    process.stderr.write(`approved-plan-paths: invalid session id\n${USAGE}\n`);
+    return 2;
+  }
+  if (!sid) return 0;
+  const { toWindowsPath } = require(path.join(HOOKS, "lib", "branch-diff"));
+  const { getWorkflowPlansDir } = require(path.join(HOOKS, "lib", "workflow-plans-dir"));
+  const { ownedArtifactPath, artifactPresence } = require(path.join(HOOKS, "lib", "diff-fingerprint"));
+  const { approvedDetailPath } = require(path.join(HOOKS, "lib", "approved-detail"));
+  const plansDir = toWindowsPath(getWorkflowPlansDir());
+  const lines = [];
+  for (const role of args.role ? [args.role] : ROLES) {
+    if (role === "detail") {
+      const d = approvedDetailPath(sid);
+      if (d.status === "unreadable") {
+        process.stderr.write(`approved-plan-paths: detail step is complete but its plan is unreadable (${d.path || "unresolved"})\n`);
+        return 1;
+      }
+      if (d.status === "present") lines.push(`detail\t${path.resolve(toWindowsPath(d.path))}`);
+      continue;
+    }
+    const abs = ownedArtifactPath(plansDir, sid, role);
+    if (abs && artifactPresence(abs) === "present") lines.push(`${role}\t${path.resolve(toWindowsPath(abs))}`);
+  }
+  if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
+  return 0;
+}
+
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (e) {
+  process.stderr.write(`approved-plan-paths: ${(e && e.message) || e}\n`);
+  process.exitCode = 1;
+}

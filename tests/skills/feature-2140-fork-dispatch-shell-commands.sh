@@ -85,7 +85,7 @@ frontmatter_has_context_fork() { # <file> -> yes|no
 }
 
 ROWS=0
-ROWS_EXPECTED=32  # G1..G18 (plus G17c) in negative-controls.sh (20) + SN1..SN12 in dispatch-prompts-section.sh (12).
+ROWS_EXPECTED=33  # G1..G19 (plus G17c) in negative-controls.sh (21) + SN1..SN12 in dispatch-prompts-section.sh (12).
 
 # TL3 gap: whether a `context: fork` execution actually READS the top-of-Procedure directive at
 # Bash-issuance time, or whether RT-2's reworded body stops a subagent re-deriving banned shell

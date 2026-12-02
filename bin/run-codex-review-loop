@@ -314,7 +314,10 @@ if [[ "$FORMAT" == "test-review" ]]; then
 fi
 
 if [[ ! -f "$MARKER" ]]; then
-  if ! bash "$BUILDER" --plans-dir "$PLANS_DIR" --session-id "$SID" --output "$CONTEXT_OUT"; then
+  # The approved detail joins only the code / tests bundles (#1993 D10); a failed build fails closed.
+  DETAIL_OPT=()
+  [[ "$FORMAT" == "test-review" || "$FORMAT" == "security-code" ]] && DETAIL_OPT=(--with-detail)
+  if ! bash "$BUILDER" --plans-dir "$PLANS_DIR" --session-id "$SID" --output "$CONTEXT_OUT" ${DETAIL_OPT[@]+"${DETAIL_OPT[@]}"}; then
     die "build-codex-context failed"
   fi
   # An empty publish, not a truncating redirect: $MARKER is predictable (C6).

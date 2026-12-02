@@ -10,7 +10,7 @@ const { sha } = require("./common");
 const MODEL = "claude-sonnet-5-5";
 const BATCH = 20;
 const VOCAB = Object.freeze(["correctness", "security", "contract", "performance", "style", "docs", "test",
-  "maintainability", "portability", "concurrency", "usability", "other"]);
+  "maintainability", "portability", "concurrency", "usability", "scope", "other"]);
 const QUESTION_SET = [
   "Classify each review finding of a coding agent's work by its threat origin (axis A) and amplifier (axis B).",
   "Axis A: A0 no path (the input -> agent action -> harm path cannot be stated); A1 external adversary, indirect",

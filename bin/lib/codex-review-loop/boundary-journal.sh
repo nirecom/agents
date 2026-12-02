@@ -7,7 +7,7 @@
 # wrapper helpers live in journal-gate.sh (sourced at the end).
 
 _BJ_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-_BJ_CATS=" correctness security contract performance style docs test maintainability portability concurrency usability other "
+_BJ_CATS=" correctness security contract performance style docs test maintainability portability concurrency usability scope other "
 _BJ_TABLE_RE='^[|][[:space:]]*(A[0-6])[[:space:]]*[|].*[|][[:space:]]*(in|out|no-path)[[:space:]]*[|][[:space:]]*$'
 _BJ_MARKER_AXIS_RE='^\[NOT-CONCERN\][[:space:]]+axis:(A[0-6])/(B[0-3])'
 _BJ_NUMBERED_RE='^(C[0-9]+|[0-9]+)\.[[:space:]]+\[(HIGH|MEDIUM|LOW)\][[:space:]]+(.+)$'

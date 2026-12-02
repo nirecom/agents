@@ -219,6 +219,26 @@ else
 fi
 case_end
 
+case_begin "scanner-prompt-keys-match-input-contract" "skills/review-code-security/SKILL.md"
+# --- #1993 S10: every key RCS-2 sets in the scanner's JSON prompt is one the scanner's Input contract
+# lists, and approved_plans is set on both sides ---
+SCANNER_MD="$SCRIPT_CHECKOUT_ROOT/agents/security-scanner.md"
+RCS2_KEYS=$(awk '/^RCS-2\./{f=1} f && /^RCS-3\./{exit} f{print}' "$SKILL" 2>/dev/null | grep -oE '`[a-z_]+` key' | tr -d '`' | sed 's/ key$//' | sort -u)
+SCANNER_KEYS=$(awk '/^## Input contract/{f=1; next} f && /^## /{exit} f{print}' "$SCANNER_MD" 2>/dev/null | grep -oE '^- `[a-z_]+`' | sed 's/^- `//; s/`$//' | sort -u)
+if printf '%s\n' "$RCS2_KEYS" | grep -qxF approved_plans; then
+    pass "RCS-2 sets the approved_plans key"
+else
+    fail "RCS-2 does not set the approved_plans key (keys: $(echo $RCS2_KEYS))"
+fi
+MISSING_KEYS=""
+for k in $RCS2_KEYS; do printf '%s\n' "$SCANNER_KEYS" | grep -qxF "$k" || MISSING_KEYS="$MISSING_KEYS $k"; done
+if [ -n "$RCS2_KEYS" ] && [ -z "$MISSING_KEYS" ]; then
+    pass "every RCS-2 JSON key is listed in the security-scanner Input contract"
+else
+    fail "RCS-2 JSON keys missing from the security-scanner Input contract:${MISSING_KEYS:- (no RCS-2 keys found)}"
+fi
+case_end
+
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

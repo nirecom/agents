@@ -117,16 +117,17 @@ Exit codes pass through to the caller unchanged.
 
 The wrapper internally:
 1. Builds (per-stage, marker-gated at `<CONTROL_DIR>/codex-context.<FORMAT>.built`)
-   the unified context at `<CONTROL_DIR>/codex-context.md` (renamed from
-   `-context.md` to avoid WI-9 collision) via
-   `bin/build-codex-context`. Each part starts with its marker
+   the unified context at `<CONTROL_DIR>/<FORMAT>-codex-context.md` (one file per format, so one
+   format's build never overwrites another's; renamed from `-context.md` to avoid WI-9 collision) via
+   `bin/build-codex-context`. Only `test-review` and `security-code` pass `--with-detail`, which adds the
+   approved `detail` part (from `bin/approved-plan-paths`) after the outline part; the plan formats never carry it. Each part starts with its marker
    `<!-- codex-context-section: intent source=<PLANS_DIR>/<session-id>-intent.md -->` or
    `<!-- codex-context-section: outline source=<PLANS_DIR>/<session-id>-outline.md -->`
    (`<session-id>` = first_session_id) and the section heading `## intent` / `## outline` (#2814); `review-plan-codex` splits by
    the marker only a file whose provenance the build recorded (`bin/lib/codex-context-marker.sh`), drops it, and wraps each part in a nonce-bearing `[CONTEXT SECTION START|END …]` pair.
    - If only the intent file exists, only the intent part is written.
    - If only the outline file exists, only the outline part is written.
-   - If neither exists, the output file is deleted and no `--context <context.md>` is passed downstream.
+   - If neither exists (nor, under `--with-detail`, the detail part), the output file is deleted and no `--context <context.md>` is passed downstream.
    - The `issues` part (marker `codex-context-section: issues`, from `bin/issue-snapshot`) follows; it is reference data, never a plan step. When the snapshot fails, the part reads the unavailable marker of `skills/_shared/no-upstream-copy.md` and the build continues.
 2. Pre-flights `AGENTS_MAIN_ROOT` AND `$AGENTS_MAIN_ROOT/rules/core-principles.md`
    (both mandatory — missing either → exit 4).

@@ -178,6 +178,7 @@ check "getPlansArtifactPath throws on an unregistered kind" "threw" "$(reg artif
 check "SOURCE_LINT_EXCEPTIONS is an array" "array" "$(reg lint-exceptions)"
 # #2478: the loop records the fallback round itself, so the `review-rounds` kind drops the pending and
 # discarded hand-off files; the plan-stage fallback raw is the plan-fallback-raw artifact kind.
+# #1993 S12: <fmt>-codex-context.md is the codex-context kind under the session's own sid, not <sid>-<fmt>.
 RR_SID="9d66b47d-8d7d-4798-a4ce-83a78b939281"
 while IFS='|' read -r name want; do
     [ -z "$name" ] && continue
@@ -192,6 +193,9 @@ outline-fallback-raw.md                             | artifact:plan-fallback-raw
 detail-fallback-raw.md                              | artifact:plan-fallback-raw:__SID__
 security-plan-fallback-raw.md                       | artifact:plan-fallback-raw:__SID__
 test-review-fallback-raw.md                         | artifact:test-review-fallback-raw:__SID__
+codex-context.md                                    | control:codex-context:__SID__
+test-review-codex-context.md                        | control:codex-context:__SID__
+security-code-codex-context.md                      | control:codex-context:__SID__
 TABLE
 case_end
 

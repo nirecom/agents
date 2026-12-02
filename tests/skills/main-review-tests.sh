@@ -259,10 +259,11 @@ if [ -f "$SKILL" ]; then
   else
     fail "P6b RT-2 missing resolve-plans-dir.md reference"
   fi
-  if grep -qiE "Write tool|Write-tool" "$SKILL"; then
-    pass "P6c RT-2 mentions Write tool (no Bash assembly)"
+  # #1993 S6: RT-2 assembles the review input through the CLI, not the Write tool.
+  if awk '/^RT-2\./{f=1} f && /^RT-3\./{exit} f{print}' "$SKILL" | grep -qF "assemble-test-review-input"; then
+    pass "P6c RT-2 references assemble-test-review-input"
   else
-    fail "P6c RT-2 missing Write-tool-only instruction"
+    fail "P6c RT-2 missing assemble-test-review-input reference"
   fi
 fi
 
@@ -320,6 +321,18 @@ case_end
 case_begin "rt1a-tier-unknown-unverifiable" "skills/review-tests/SKILL.md"
 rt_has "P9f RT-1a reports an append target of tier ? as unverifiable" "$RT1A" '`\?`.*[Uu]nverifiable|[Uu]nverifiable.*`\?`'
 rt_has "P9f RT-1a does not count tier ? as a gap" "$RT1A" '`\?`.*(not|never)[^.]*gap|(not|never)[^.]*gap.*`\?`'
+case_end
+
+# P10 (#1993 S6/S9): RT-3 exit 10 row and a foreground-only fallback.
+RT3="$(rt_block RT-3)"
+
+case_begin "rt3-exit-10-row" "skills/review-tests/SKILL.md"
+rt_has "P10a RT-3 has an exit 10 row" "$RT3" '^- exit 10'
+case_end
+
+case_begin "fallback-foreground-not-background" "skills/review-tests/SKILL.md"
+rt_has "P10b the exit 3 fallback says foreground" "$RT3" '[Ff]oreground'
+rt_has "P10b the exit 3 fallback forbids run_in_background" "$RT3" '(not|never|no)[^.]*run_in_background|run_in_background[^.]*(forbidden|prohibited|never)'
 case_end
 
 echo ""

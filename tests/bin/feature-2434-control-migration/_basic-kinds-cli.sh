@@ -30,6 +30,8 @@ for fmt in outline-plan detail-plan test-review security-code security-plan revi
     printf '%s\n' "${fmt}-${sfx}" >> "$T/samples.txt"
   done
   printf '%s\n' "codex-context.${fmt}.built" >> "$T/samples.txt"
+  # #1993 S12: the per-format context file (<fmt>-codex-context.md) is a migratable control kind.
+  printf '%s\n' "${fmt}-codex-context.md" >> "$T/samples.txt"
 done
 cat > "$T/kinds-driver.js" <<'JS'
 // kinds-driver.js <seed|verify> <regJs> <sid> <plansDir> <ctlDir> <samplesFile>

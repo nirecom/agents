@@ -39,7 +39,8 @@ guard refuse every model write there without touching the artifact workflow.
   `ambiguous` — treated as control, never migrated, a lint error.
 - One tie-break is fixed: when the shortest-sid reading is a single control
   kind and every longer-sid reading is an artifact, the control reading wins.
-  `<uuid>-codex-context.md` is the control file `codex-context.md`, not the
+  `<uuid>-codex-context.md` is the control file `codex-context.md` (likewise
+  `<uuid>-test-review-codex-context.md`), not the
   artifact `context.md` of a session named `<uuid>-codex`. Two control readings
   stay ambiguous.
 - A name that matches no kind is `unregistered` when some `-`-prefix is a live
@@ -59,7 +60,8 @@ guard refuse every model write there without touching the artifact workflow.
 | `intent.md`, `outline.md`, `detail.md`, `context.md` | Model | Skills and hooks (confirm-checkpoint, completion-approval, diff-fingerprint, branch-diff) |
 | `session-progress.md` | Model (`/update-progress`, seeded from `templates/progress.md` by `bin/progress-file`) | resume-session, supervisor codex input, plan-sync ([progress-file.md](progress-file.md)) |
 | `survey-<name>.md` | Model | Plan skills |
-| `issue-prefill.md`, `test-review.md` | Model | Issue skills, review-tests |
+| `issue-prefill.md` | Model | Issue skills |
+| `test-review.md` | `bin/assemble-test-review-input.js` (review-tests RT-2) | review-tests, the test reviewer |
 | `[<stage>-]concerns-log.md`, `[<stage>-]codex-round-<N>-raw.md`, `<stage>-debug.log` | Orchestrator, wrapper | Planner, human |
 | `{complexity,outline,detail,write-tests,write-code}-judge-raw.txt` | Model | `normalize-judge-signals` (the normalized signals drive the gate) |
 | `write-code-files.txt` | Model (write-code WCD-2) | `jev-judge query` (the only input of the deterministic S1b / S4 signals) |
@@ -87,7 +89,7 @@ guard refuse every model write there without touching the artifact workflow.
 | `worker-<name>[-<seq>].json`, `.dispatched` | `bin/worker-dispatch-payload`; the dispatcher writes `.dispatched` | worker-dispatch |
 | `worker-<name>[-<seq>].outcome.json` | The worker-dispatch dispatcher (test-runner only, exclusive create) | `hooks/workflow-run-tests.js`, `run-tests-baseline-evidence`, `show-dispatch-outcome.sh` |
 | `worker-<name>[-<seq>].ingested` | `hooks/workflow-run-tests.js` after it recorded that outcome | `dispatch-settlement.js`, the run_tests hook |
-| `codex-context.md`, `codex-context.<fmt>.built`, `plan.jsonl`, `changed-files.txt` | `build-codex-context`, `run-codex-review-loop`, `review-plan-codex` | Wrappers |
+| `<fmt>-codex-context.md` (legacy `codex-context.md`), `codex-context.<fmt>.built`, `plan.jsonl`, `changed-files.txt` | `build-codex-context`, `run-codex-review-loop`, `review-plan-codex` | Wrappers |
 | `{complexity,outline,detail,write-tests,write-code}-signals.txt` | `normalize-judge-signals` | `derive-complexity-level`, handoff-record |
 | `finalize-state-<N>.json`, `finalize-binding-<N>.json`, `issue-close-outcome.json`, `session-close-gate.json`, `final-report-env.json` | Workers, `issue-close-write-outcome.js`, `capture-env.sh` | Close-family skills, stop-final-report-guard, session-close-build-env |
 | `cycle-archive/<N>/` | `hooks/workflow-state/cycle-state.js` (`CONTROL_FILES` owns which files move) when a re-init closes cycle `<N>` | Nobody automatically; kept as the closed cycle's evidence |
@@ -106,7 +108,7 @@ Named exceptions:
 
 - The sid-less `cache/` lives at `<WORKFLOW_STATE_DIR>/cache/`.
 - Sid-less worker logs live at `<WORKFLOW_STATE_DIR>/worker-logs/` (see "Worker logs").
-- The sid-less `codex-context-built/` holds one empty file per live `build-codex-context` output, named by the sha256 of its bytes; `review-plan-codex` splits a `codex-context.md` by its section markers only when that record exists, so a same-named file from anywhere else stays untrusted text (#2814). Owner: `bin/lib/codex-context-marker.sh`.
+- The sid-less `codex-context-built/` holds one empty file per live `build-codex-context` output, named by the sha256 of its bytes; `review-plan-codex` splits a `<fmt>-codex-context.md` by its section markers only when that record exists, so a same-named file from anywhere else stays untrusted text (#2814). Owner: `bin/lib/codex-context-marker.sh`.
 - Never moved: `*.lock`, `*.tmp`, `*.migrating.*.tmp`, `.sg-*`, `.prev-*`. `guard-attempt.tmp` is a short-lived marker that expires in place (`MIGRATABLE_KINDS` excludes it).
 - Never migrated from the plans dir: `worker-outcome` and `worker-ingested`, so a
   forged outcome placed there cannot be carried into the control dir (#2544).
