@@ -11,9 +11,10 @@
 CASE_TAG="reset"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+use_glossary_fixture
 
-# Seeds a realistic mid-session state: gated approvals, several complete steps with
-# annotations, and every top-level setting RESET_FROM used to lose.
+# Seeds (once) a realistic mid-session state: gated approvals, several complete steps
+# with annotations, and every top-level setting RESET_FROM used to lose.
 SEED_JS="$PRE$APPROVE_GATED_JS$GLOSSARY_JS"'
 S.markStep(sid, "workflow_init", "complete");
 complete_gated(sid, "clarify_intent");
@@ -25,6 +26,11 @@ S.recordSessionModel(sid, { id: "claude-opus-5", source: "transcript" });
 S.setLastPushedSha(sid, "0".repeat(40));
 { const st = S.readState(sid); st.closes_issues = [1733]; st.deliverable_type = "wf-code"; S.writeState(sid, st); }
 '
+next_sid
+nodejs "$SID" "$SEED_JS"'console.log("SEEDED");'
+SEED_OUT="$NODE_OUT"
+[ "$SEED_OUT" = "SEEDED" ] || fail "reset/seed" "$SEED_OUT"
+seed_save
 
 # Block-scoped on purpose: R8 concatenates this snippet twice into one script, so a
 # top-level `const` would be a SyntaxError rather than a second reset.
@@ -39,8 +45,8 @@ RESET_JS='{
 
 echo "== R1: RESET_FROM only appends — no prior event is removed or altered =="
 if run_case "R1/append-only"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE"'
 const before = rd().events;
 const beforeJson = JSON.stringify(before);
 '"$RESET_JS"'
@@ -54,8 +60,8 @@ fi
 
 echo "== R2: a reset event anchors the audit trail =="
 if run_case "R2/reset-anchor-event"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS$RESET_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE$RESET_JS"'
 const ev = rd().events.filter((e) => e.kind === "reset");
 const r = ev[0] || {};
 console.log("n=" + ev.length + " from_step=" + r.from_step + " reason=" + r.reason +
@@ -67,8 +73,8 @@ fi
 
 echo "== R3: steps before from_step are declared complete; from_step onward are pending =="
 if run_case "R3/status-partition"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS$RESET_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE$RESET_JS"'
 const st = S.readState(sid);
 const i = S.VALID_STEPS.indexOf("detail");
 const badF = S.VALID_STEPS.slice(0, i).filter((s) => st.steps[s].status !== "complete");
@@ -81,8 +87,8 @@ fi
 
 echo "== R4: annotations from from_step onward are explicitly cleared =="
 if run_case "R4/annotations-cleared-forward"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS$RESET_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE$RESET_JS"'
 const st = S.readState(sid);
 const cleared = rd().events.filter((e) => e.kind === "step_annotations_cleared").map((e) => e.step);
 const i = S.VALID_STEPS.indexOf("detail");
@@ -99,8 +105,8 @@ fi
 
 echo "== R5: top-level settings survive RESET_FROM (the reset-drops-toplevel regression) =="
 if run_case "R5/toplevel-survives"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS$RESET_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE$RESET_JS"'
 const st = S.readState(sid);
 console.log([
   "closes_issues=" + JSON.stringify(st.closes_issues),
@@ -117,10 +123,10 @@ fi
 
 echo "== R6: gated steps before from_step keep their own approval — the reset synthesises none =="
 if run_case "R6/no-synthetic-approval"; then
-    next_sid
+    seed_restore
     # #2709: a reset no longer writes a reset-sentinel plan_approval; the prior gated steps
     # must already carry a verified approval (SEED_JS records real ones), which still verifies.
-    nodejs "$SID" "$SEED_JS$RESET_JS"'
+    nodejs "$SID" "$PRE$RESET_JS"'
 const CA2 = require("./hooks/workflow-state/completion-approval");
 const st = S.readState(sid);
 const i = S.VALID_STEPS.indexOf("detail");
@@ -139,8 +145,8 @@ fi
 
 echo "== R7: history from before the reset is still readable (the point of #1733) =="
 if run_case "R7/pre-reset-history-readable"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS$RESET_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE$RESET_JS"'
 const ev = rd().events.filter((e) => e.kind === "step_status" && e.step === "detail");
 console.log("detail_status_events=" + ev.length +
             " sequence=" + ev.map((e) => e.status).join(">") +
@@ -152,8 +158,8 @@ fi
 
 echo "== R8: RESET_FROM twice is additive, never destructive =="
 if run_case "R8/double-reset"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS$RESET_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE$RESET_JS"'
 const n1 = rd().events.length;
 '"$RESET_JS"'
 const n2 = rd().events.length;
@@ -166,8 +172,8 @@ fi
 
 echo "== R9: workflow_init completion resets downstream with the same batch shape =="
 if run_case "R9/workflow-init-downstream-reset"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE"'
 const mh = require("./hooks/workflow-mark/mark-step-handler");
 const before = rd().events.length;
 mh.handle({
@@ -224,8 +230,8 @@ reset_to() { # <target-step> <reason>
 
 echo "== R11: reset from the FIRST step clears everything downstream and keeps the trail =="
 if run_case "R11/reset-from-first-step"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE"'
 const before = rd().events;
 const beforeJson = JSON.stringify(before);
 '"$(reset_to workflow_init 'start over')"'
@@ -248,8 +254,8 @@ fi
 
 echo "== R12: reset from the TERMINAL step is accepted and touches nothing upstream =="
 if run_case "R12/reset-from-terminal-step"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE$GLOSSARY_JS"'
 // buildResetEvents (reset-handler.js) unconditionally re-asserts EVERY step before
 // from_step as "complete" (sanctioned #1133 behaviour), so it always re-stamps
 // updated_at even for a step that was already complete. SEED_JS alone leaves several
@@ -289,8 +295,8 @@ fi
 
 echo "== R13: an unknown or malformed step name is refused, byte-for-byte =="
 if run_case "R13/unknown-step-refused"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE"'
 const rh = require("./hooks/workflow-mark/reset-handler");
 const before = raw();
 const results = [];
@@ -317,8 +323,8 @@ fi
 
 echo "== R14: a missing or empty reason is refused (the reason is the audit record) =="
 if run_case "R14/invalid-reason-refused"; then
-    next_sid
-    nodejs "$SID" "$SEED_JS"'
+    seed_restore
+    nodejs "$SID" "$PRE"'
 const rh = require("./hooks/workflow-mark/reset-handler");
 const before = raw();
 const results = [];
@@ -378,10 +384,9 @@ fi
 
 echo "== R17: two concurrent RESET_FROM processes both land — neither anchor is lost =="
 if run_case "R17/concurrent-reset"; then
-    next_sid
+    seed_restore
     SID_R17="$SID"
-    nodejs "$SID_R17" "$SEED_JS"'console.log("SEEDED");'
-    assert_eq "R17/seed" "SEEDED" "$NODE_OUT"
+    assert_eq "R17/seed" "SEEDED" "$SEED_OUT"
 
     # The sentinel fires from a PreToolUse hook, so two Bash calls in flight at once (or a
     # reset racing the PostToolUse recorder) genuinely put two reset batches on the same

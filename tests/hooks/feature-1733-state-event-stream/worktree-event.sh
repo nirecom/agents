@@ -41,8 +41,12 @@ run_hook() {
         "$SCRIPT_CHECKOUT_ROOT/hooks/postuse-native-worktree-record.js" 2>&1)" || HOOK_RC=$?
 }
 
-# Creates the state file the recorder needs (it fail-opens when there is none).
+# Seeds (once) the state file the recorder needs (it fail-opens when there is none).
 INIT_JS="$PRE"'S.markStep(sid, "workflow_init", "complete");'
+next_sid
+nodejs "$SID" "$INIT_JS"
+[ "$NODE_RC" -eq 0 ] || fail "wt/seed" "$NODE_OUT"
+seed_save
 
 # Two REAL repositories: the "session" repo the hook process runs in (branch main) and
 # the worktree the tool entered (branch fix/x). Distinct branches make the two sources
@@ -55,8 +59,7 @@ WT_REPO_JSON="$(json_path "$WT_REPO")"
 
 echo "== W-a: EnterWorktree with tool_input.path reads the ENTERED repo, not the hook's cwd =="
 if run_case "W-a/path-source-tool-input"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" "$(printf '{"path":"%s"}' "$WT_REPO_JSON")"
     nodejs_env "WT_REPO=$(native_path "$WT_REPO")" "$SID" "$PRE"'
 const ev = evs("worktree");
@@ -81,8 +84,7 @@ fi
 
 echo "== W-b: EnterWorktree with no path falls back to the process cwd, with a NULL path =="
 if run_case "W-b/path-source-fallback"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" "{}"
     nodejs "$SID" "$PRE"'
 const e = evs("worktree")[0] || {};
@@ -102,8 +104,7 @@ fi
 
 echo "== W-c: an ExitWorktree with no path reuses the prior entry (path_source=prior-entry) =="
 if run_case "W-c/path-source-prior-entry"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" "$(printf '{"path":"%s"}' "$WT_REPO_JSON")"
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "ExitWorktree" "{}"
     nodejs "$SID" "$PRE"'
@@ -121,8 +122,7 @@ fi
 
 echo "== W-c2: a path that does not exist falls back (and does not invent a branch) =="
 if run_case "W-c2/nonexistent-path-falls-back"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" \
         "$(printf '{"path":"%s"}' "$(json_path "$TMPROOT")/definitely-not-here-1733")"
     nodejs "$SID" "$PRE"'
@@ -136,8 +136,7 @@ fi
 
 echo "== W-c3: a RELATIVE path falls back (only an absolute path is trustworthy) =="
 if run_case "W-c3/relative-path-falls-back"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" '{"path":"../repo-wt"}'
     nodejs "$SID" "$PRE"'
 const e = evs("worktree")[0] || {};
@@ -151,8 +150,7 @@ fi
 
 echo "== W-c4: a non-repo directory falls back — an existing path is not enough =="
 if run_case "W-c4/non-repo-falls-back"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     PLAIN_DIR="$TMPROOT/plain-dir"; mkdir -p "$PLAIN_DIR"
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" "$(printf '{"path":"%s"}' "$(json_path "$PLAIN_DIR")")"
     nodejs "$SID" "$PRE"'
@@ -167,8 +165,7 @@ fi
 
 echo "== W-c5: a POSIX drive-form path (/c/...) is normalized, not rejected =="
 if run_case "W-c5/posix-drive-form-normalized"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     # Platform-specific INPUT, identical EXPECTATION (CPR-UNV): on win32 the Git-Bash form
     # `/c/...` must be normalized before the isAbsolute/stat checks; on POSIX it IS native.
     # Derived from the native path, not `pwd`: MSYS may mount mktemp's /tmp off any drive.
@@ -263,8 +260,7 @@ fi
 
 echo "== W-f: the projection still exposes worktree_entered_at / worktree_exited_at =="
 if run_case "W-f/projection-timestamps"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" "$(printf '{"path":"%s"}' "$WT_REPO_JSON")"
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "ExitWorktree" "{}"
     nodejs "$SID" "$PRE"'
@@ -284,8 +280,7 @@ fi
 
 echo "== W-f2: re-entering the same worktree keeps BOTH events (the #1610 blind spot) =="
 if run_case "W-f2/repeat-entry-both-kept"; then
-    next_sid
-    nodejs "$SID" "$INIT_JS"
+    seed_restore
     A="$TMPROOT/wt-f2-a"; B="$TMPROOT/wt-f2-b"
     mk_git_repo "$A" "fix/aaa" || fail "W-f2/fixture-a" "git init failed"
     mk_git_repo "$B" "feature/bbb" || fail "W-f2/fixture-b" "git init failed"
