@@ -35,6 +35,18 @@ const PATH_RES = [String.raw`file:\/\/`, String.raw`\\\\`, String.raw`[A-Za-z]:[
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Neutralize what the PR body would act on: a closing keyword before an issue ref ("#" gets a space after it),
+// an HTML comment opener (the issue-close marker shape), a line-leading "#" heading (backslash escape) and an
+// @mention (backticks). Each rewrite removes the shape it matches, so a second pass changes nothing.
+const CLOSING_RE = /\b(clos(?:e[sd]?|ing)|fix(?:e[sd]|es|ing)?|resolv(?:e[sd]?|ing))(\s*:?\s*(?:[\w.-]+\/[\w.-]+)?)#(?=\d)/gi;
+const MENTION_RE = /(?<![\w`@])@([A-Za-z0-9][\w-]*(?:\/[\w-]+)?)(?![\w`])/g;
+function neutralize(s) {
+  return s.replace(CLOSING_RE, "$1$2# ")
+    .replace(/<!--/g, "&lt;!--")
+    .replace(/^(#{1,6})(?=\s|$)/, "\\$1")
+    .replace(MENTION_RE, "`@$1`");
+}
+
 function scrub(line, ack) {
   const indent = /^\s*/.exec(line)[0];
   let s = line.slice(indent.length)
@@ -49,7 +61,7 @@ function scrub(line, ack) {
     const p = /^[0-9a-f]{8}/i.exec(id || "");
     if (p) s = s.replace(new RegExp(`(?<![0-9a-fA-F])${escape(p[0])}(?![0-9a-fA-F])`, "g"), "<id>");
   }
-  s = s.trimStart().trimEnd();
+  s = neutralize(s.trimStart().trimEnd());
   return s ? indent + s : "";
 }
 

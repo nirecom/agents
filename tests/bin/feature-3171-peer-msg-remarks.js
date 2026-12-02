@@ -195,6 +195,35 @@ for (const [label, line] of [
 }
 caseEnd();
 
+// PM review round 1 (#3171): the output goes into a PR body, so text it would act on is neutralized there.
+// [label, a reply line, the exact output]; the output run through remarks again must stay the same.
+caseBegin("remarks neutralizes what the PR body would act on", "bin/peer-msg.d/remarks.js");
+for (const [label, line, want] of [
+  ["a closing keyword before an issue number", "Closes #123 を直す", "Closes # 123 を直す"],
+  ["a lowercase fixes keyword", "fixes #45", "fixes # 45"],
+  ["a resolved keyword with a colon", "resolved: #7", "resolved: # 7"],
+  ["a closing keyword before an owner/repo issue", `closes ${X.REPO}#9`, `closes ${X.REPO}# 9`],
+  ["an HTML comment opener", "<!-- issue-close-pr-of: 9 -->", "&lt;!-- issue-close-pr-of: 9 -->"],
+  ["a heading line", "### 見出し", "\\### 見出し"],
+  ["a one-hash heading line", "# title", "\\# title"],
+  ["an @mention", "@someone に聞く", "`@someone` に聞く"],
+  ["an @mention inside a sentence", "ask @team/leads now", "ask `@team/leads` now"],
+]) {
+  test(`remarks neutralizes ${label}, and a second pass changes nothing`, () => {
+    assert.strictEqual(one(line), want);
+    assert.strictEqual(one(want), want);
+  });
+}
+for (const [label, line] of [
+  ["a plain issue reference", "see #123 for details"],
+  ["a hash inside a line", "C# and F# notes"],
+  ["an email address", "mail a" + "@b.example please"],
+  ["an already backticked mention", "ask `@someone` now"],
+]) {
+  test(`remarks keeps ${label} as is`, () => assert.strictEqual(one(line), line));
+}
+caseEnd();
+
 caseBegin("remarks usage errors exit 2", "bin/peer-msg.d/remarks.js");
 test("remarks with no --ack-file -> 2", () => assert.strictEqual(H.remarks().code, 2));
 test("remarks with a file that cannot be read -> 2 and no body", () => {

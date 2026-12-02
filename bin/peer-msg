@@ -7,7 +7,7 @@
 //   timer --msg-id <id> --seconds <N>                               -> waits N s, names the msg-id
 //   ack --msg-id <id> [--timing <t>]                                -> the ack line (+ the heading line)
 //   resend-decision --request <k> --msg-id <id> --expect-session <id> --ack-file <p>  -> DECISION=ok|resend|ask
-//   remarks --ack-file <p>                                          -> the PM's lines after the ack, scrubbed
+//   remarks --ack-file <p>                                          -> the PM's lines around the ack, scrubbed and neutralized
 // Usage errors exit 2. header exits 8 with REASON=agents-list-required when no reply destination exists.
 
 const path = require("path");
