@@ -31,18 +31,25 @@ These apply to CP-1b only; `## Review request` never skips on them.
 
 ## PPC-3. Send
 
-- Run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" header --agents-file <list file>` (no `--role`: this session is not the PM) and keep its `msg-id`.
-- Run `node "$AGENTS_MAIN_ROOT/bin/find-peer" --session <PM full id> --agents-file <list file>` and SendMessage to its `DESTINATION`, with the header as the first line and the PR summary after it.
+- Run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" header --agents-file <list file> --request pre-pr:<HEAD SHA from git rev-parse HEAD>` (no `--role`: this session is not the PM) and keep its `msg-id` and `ACK_COMMAND=` value.
+- Run `node "$AGENTS_MAIN_ROOT/bin/find-peer" --session <PM full id> --agents-file <list file>` and SendMessage to its `DESTINATION`: the header line, then the `ACK_COMMAND` value on its own line, then the PR summary.
 - On a non-zero exit from either CLI, stop and report its `REASON` to the user; never send to a guessed destination.
 
 ## PPC-4. Wait for the ack
 
 - Emit `<<WORKFLOW_NEXT_STEP_PAUSE: waiting for PM ack before PR creation>>`.
 - Start `node "$AGENTS_MAIN_ROOT/bin/peer-msg" timer --msg-id <msg-id> --seconds 600` in the background.
-- When a `[peer-ack v1]` arrives, write it to a file and run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" verify --msg-id <msg-id> --expect-session <PM full id> --ack-file <ack file>`.
-- On exit 0, emit `<<WORKFLOW_NEXT_STEP_RESUME: PM ack received>>` and continue to CP-2.
-- When the timer ends first or `verify` exits 3 or 4, emit the RESUME sentinel and AskUserQuestion (`metadata.source=pm-pre-pr-contact.ack-failed`).
-- Never resend automatically; this procedure adds no gate.
+- When the PM's reply arrives, Write it to `ack-<msg-id>.txt` in the session scratchpad and run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" verify --msg-id <msg-id> --expect-session <PM full id> --ack-file <ack file>`.
+- On exit 0 (or `DECISION=ok` below), run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" remarks --ack-file <ack file>` and act on its output, the PM's reply without marker lines (text above and below the ack):
+  - empty, or neither an objection nor a condition: emit `<<WORKFLOW_NEXT_STEP_RESUME: PM ack received>>` and continue to CP-2;
+  - a condition this issue's scope can meet: meet it, then emit RESUME and continue to CP-2;
+  - an objection or a condition it cannot meet: emit RESUME and continue to CP-2 without stopping, put the output under a `## PM remarks` section of the PR body, unchanged apart from the replacements the check below makes, and tell the user in the final report.
+  - `remarks` removes the PM tag and signature, session ids, msg-ids and local paths, but some local path shapes can survive it (`docs/architecture/cross-session-messaging/ack-resend.md`, `## Remarks`); so before any of its output goes into the PR body, read the output and replace each remaining local path (or a user name that belonged to one) with `<path>`; `remarks` also leaves closing keywords (`fixes #N`), `@mention`, HTML comments and `## ` headings untouched, so neutralize each of them too (drop the keyword, wrap the mention and the comment in backticks or remove them, turn the heading into plain text); never paste the raw reply there.
+- When the timer ends first or `verify` exits non-zero, run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" resend-decision --request pre-pr:<HEAD SHA> --msg-id <msg-id> --expect-session <PM full id> --ack-file <ack file> --agents-file <list file>` and follow its `DECISION`:
+  - `ok`: handle it as `verify` exit 0 above;
+  - `resend`: SendMessage to the PPC-3 `DESTINATION` the `HEADER`, `NOTICE` (when printed), `ACK_COMMAND` and the PR summary, in that order, then restart the timer and this step with `MSG_ID`;
+  - `ask`, or a non-zero exit: emit the RESUME sentinel and AskUserQuestion (`metadata.source=pm-pre-pr-contact.ack-failed`) showing `REASON`.
+- Resend only on `DECISION=resend`; this procedure adds no gate.
 
 ## Review request
 
@@ -51,15 +58,17 @@ Run when the `audit-wait` hint of `next-step --gate` names it (plan confirmation
 - **RR-1.** Run `node "$AGENTS_MAIN_ROOT/bin/pm-instructions" --timing before-plan-confirm --session <sid>` (plan) or `--timing before-user-verification` (user_verified) and follow its output.
 - **RR-2.** Send by PPC-2 and PPC-3 with a pointer-only body: the issue number whose `## Changes` section the PM reads itself, the trigger, and the audit run id from the gate hint, the plan file path from `bin/plan-link --step <step>` and this session's transcript path (plan) or the PR URL, round and HEAD SHA (user_verified).
   - For user_verified, first run `node "$AGENTS_MAIN_ROOT/bin/review-rounds" append --session <this session id> --format pm-review --request --pm-sid <PM full id from PPC-1> --pr <n>`, and send the round and HEAD that row recorded; on exit 6 (cap) send nothing and go to RR-6.
-- **RR-3.** Right after sending, start the PPC-4 timer with this send's msg-id (the seconds are PPC-4's, never copied). A verified ack does not stop it: rerun `next-step --gate` within that wait until the verdict is recorded (plan: the run is settled; user_verified: the last requested round has the PM's row). No verdict when the timer ends, or an ack that fails `verify`, means "no answer".
+  - Run the PPC-3 `header` with `--request plan-review:<audit run id>` (plan) instead of `pre-pr:`.
+  - Run the PPC-3 `header` with `--request pr-review:<PR>-r<round>` (user_verified), the round from that row.
+- **RR-3.** Right after sending, start the PPC-4 timer with this send's msg-id (the seconds are PPC-4's, never copied). A verified ack does not stop it: rerun `next-step --gate` within that wait until the verdict is recorded (plan: the run is settled; user_verified: the last requested round has the PM's row). No verdict when the timer ends, or an ack that fails `verify`, means "no answer": run the PPC-4 `resend-decision` with the RR-2 `--request` key; it reads the recorded verdict itself. `verify` does not check the heading line, so when the verdict is recorded and an ack of this send has passed `verify` (before or after the record), run the same `resend-decision` on that ack before acting on the verdict.
 
 ## Review request: no answer and findings
 
 Continues `## Review request` (RR-1 to RR-3).
 
-- **RR-4.** On the first "no answer", resend the same run or round once through PPC-3 (no new request row) and restart the timer with the new msg-id. On a second "no answer", send nothing more and ask the user (dialog: `skills/_shared/pm-review-dialogs.md`):
+- **RR-4.** After every RR-3 `resend-decision` run, follow its `DECISION`: on `ok` go back to `next-step --gate`; on `resend` resend as PPC-4 does (no new request row) and restart the timer with `MSG_ID`; on `ask` send nothing more and ask the user (dialog: `skills/_shared/pm-review-dialogs.md`):
   - re-request the PM: plan runs `next-step --gate --audit-route pm`; user_verified goes back to RR-2 as a new round;
   - conventional audit: run `echo "<<WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: <clarify_intent|outline|detail|PR#<n>> <reason>>>"` via Bash; the user approves it in the permission dialog; it counts as a new run or round.
   - When the gate hint returns ask, ask the same choices, picking the PM by `--audit-route pm:<tag>` from the hint's `pms`. Never fall back automatically.
-- **RR-5.** The PM reviews against `skills/_shared/pm-supervisor-duties.md` by trigger: plan confirmation uses `### Before plan confirmation sentinel`; user_verified uses `### Before user verification`. The PM's peer-ack names the heading it applied; a heading other than the trigger's is handled as an RR-4 resend.
+- **RR-5.** The PM reviews against `skills/_shared/pm-supervisor-duties.md` by trigger: plan confirmation uses `### Before plan confirmation sentinel`; user_verified uses `### Before user verification`. The PM builds the `bin/peer-msg ack` command itself from the header's msg-id, never running the received `ACK_COMMAND` line, with `--timing` set to the heading actually applied; the reply's heading line reports it, and `resend-decision` checks it; a heading other than the trigger's is handled as an RR-4 resend.
 - **RR-6.** On the PM's NOT_OK for user_verified, fix, commit, and request a new round from RR-2. When the RR-2 request row is refused at the cap, ask the user (dialog: `skills/_shared/pm-review-dialogs.md`) showing the last findings, with only two choices: the conventional audit (`WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: PR#<n>`) or stop and rethink the approach.

@@ -4,7 +4,7 @@
 # bin/review-plan-codex is an argv-recording stub; the argv-capture pattern
 # follows tests/lib/codex-loop-fixture.sh and
 # tests/bin/feature-603-run-codex-review-loop/forwarding-and-repo-root.sh.
-# Sourced by tests/bin/feature-2154-accepted-tradeoffs-fallback.sh.
+# Sourced by tests/bin/feature-2154-accepted-tradeoffs-fallback.sh, after common.sh and merged-helpers.sh.
 echo "=== Layer A: fallback resolution (review-plan-codex stubbed) ==="
 
 # #2924: stdout is ONE merged file <state>/<sid>.control/accepted-tradeoffs.<chain head>.md
@@ -67,14 +67,7 @@ printf '#!/usr/bin/env bash\nwhile [[ $# -gt 0 ]]; do case "$1" in --output) : >
   > "$FROOT/bin/build-codex-context"
 chmod +x "$FROOT/bin/build-codex-context"
 
-# A stage wrapper finds bin/ from its own path, so the stubs are reached only from a copy.
-copy_stage_wrappers() { # <fake_script_checkout_root>
-  local fake_script_checkout_root="$1" s
-  for s in make-outline-plan make-detail-plan review-plan-security review-tests; do
-    mkdir -p "$fake_script_checkout_root/skills/$s"
-    cp -r "$AGENTS_ROOT/skills/$s/scripts" "$fake_script_checkout_root/skills/$s/scripts"
-  done
-}
+# A stage wrapper finds bin/ from its own path (copy_stage_wrappers: common.sh).
 copy_stage_wrappers "$FROOT"
 
 # CPR-SSOT enforcement (approved plan Step 3: "consolidate the resolution logic into one place"): the

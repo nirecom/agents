@@ -5,11 +5,11 @@
 # plus the ALLOW half for a sanctioned id and suffix that LOOK like attacks (S25-S26).
 # Patterns: skills/_shared/test-design/protection-fix-tests.md — every rejection
 # case asserts the filesystem outside PLANS_DIR is unchanged, not just an exit code.
-# Split (rules/coding/file-split.md Pattern A) from resolver-edge-security.sh, which
-# keeps containment, is sourced FIRST, and owns S0 / RESOLVER_READY plus the
-# resolve_e / assert_contained / canon helpers used below.
+# Split (rules/coding/file-split.md Pattern A) from resolver-edge-security.sh;
+# S0 / RESOLVER_READY and the resolve_e / assert_contained / canon helpers used
+# below come from resolver-helpers.sh.
 echo "=== Resolver untrusted-input injection / traversal cases ==="
-# Sourced by tests/bin/feature-2154-accepted-tradeoffs-fallback.sh.
+# Sourced by tests/bin/feature-2154-accepted-tradeoffs-resolver-edge.sh.
 # TL3 gap (TL2 substrate is not POSIX; a real POSIX host also verifies): S10, S11
 # — presented only where the filesystem accepts ';', '$', backticks, spaces and
 # parentheses in a directory name; S29's ALLOW half likewise needs a filesystem that

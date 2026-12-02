@@ -10,7 +10,7 @@
 # prompt_count_line and the LB_* fixtures below.
 echo "=== Layer B: structural delimiter forgery across channels (case 14) ==="
 
-# Sourced by tests/bin/feature-2154-accepted-tradeoffs-fallback.sh.
+# Sourced by tests/bin/feature-2154-accepted-tradeoffs-prompt.sh.
 # TL3 gap (what this file does NOT catch): the codex CLI is mocked, so whether a
 # real model still reads the frame correctly when attacker text repeats its
 # delimiters is never observed — only where the bytes land. Closest-to-action
@@ -73,18 +73,27 @@ LB_DETAIL="$LB_FORGE_DETAIL"; LB_INPUT="$LB_FORGE_INPUT"; LB_CONTEXT="$LB_FORGE_
 run_rpc test-review
 LB_DETAIL="$LB_SAVE_DETAIL"; LB_INPUT="$LB_SAVE_INPUT"; LB_CONTEXT="$LB_SAVE_CONTEXT"
 
+# px_defanged <delimiter> — the form bin/review-plan-codex's neutralize_delimiters
+# (#2338) gives a forged delimiter: the brackets become parens, the words stay.
+px_defanged() { local d="${1#\[}"; printf '(%s)' "${d%\]}"; }
+
 # 14-0 (fixture precondition, the S9-0/S13-0 idiom): the forgeries must really
-# have reached the assembled prompt. If a later escaping step neutralises them
-# this row says the case no longer exercises forgery, rather than letting the
-# rows below pass for the wrong reason.
+# have reached the assembled prompt — as data, in their neutralized form. The
+# count of whole-line neutralized copies is the anti-vacuity half: zero would
+# mean the forged lines never arrived, and every row below would pass for the
+# wrong reason.
+# 14-0n: the structural half (#2338) — no forged copy survives as a structural
+# delimiter line, so each real delimiter is a whole line exactly once.
 for lb_fd in '[ACCEPTED TRADEOFFS START]' '[ACCEPTED TRADEOFFS END]' \
              '[CONTEXT START]' '[CONTEXT END]' '[PLAN START]' '[PLAN END]'; do
-  lb_fn="$(prompt_count_line "$lb_fd")"
-  if [[ "$lb_fn" -gt 1 ]]; then
-    pass "14-0: the forged '$lb_fd' line reached the prompt ($lb_fn whole-line occurrences) — case 14 is not vacuous"
+  lb_dn="$(prompt_count_line "$(px_defanged "$lb_fd")")"
+  if [[ "$lb_dn" -ge 1 ]]; then
+    pass "14-0: the forged '$lb_fd' line reached the prompt as neutralized data '$(px_defanged "$lb_fd")' ($lb_dn whole-line occurrences) — case 14 is not vacuous"
   else
-    fail "14-0: '$lb_fd' occurs $lb_fn time(s); no forgery reached the prompt, so case 14 would prove nothing"
+    fail "14-0: no neutralized '$(px_defanged "$lb_fd")' line reached the prompt; the forgery never arrived, so case 14 would prove nothing"
   fi
+  assert_eq "14-0n: '$lb_fd' is a whole prompt line exactly once — no forged copy survives as a structural delimiter" \
+    "1" "$(prompt_count_line "$lb_fd")"
 done
 
 # The REAL frame, located against the prompt's OWN prose rather than against the
@@ -163,14 +172,10 @@ else
   fail "14g: the untrusted-material warning no longer follows the settled block (warning=$F_MAT_LEAD, block end=$F_SB_END)"
 fi
 
-# 14h — the REAL frame is UNIQUELY LOCATABLE despite the duplicate delimiter lines
-# 14-0 just proved arrive verbatim. NOT a claim that duplicates are prevented —
-# they are not, by design (see the SKIPPED note below) — but the complementary
-# claim that every forged copy lands INSIDE some block's quarantine window. The
-# frame's own structural gaps (block → lead → next block) therefore hold no
-# delimiter line at all, so the prose-anchored lookup has exactly ONE structural
-# pair to choose from and a position-based reader cannot pair a forged line into
-# a second frame. 14a fixes the ORDER of that pair; 14h fixes its UNIQUENESS.
+# 14h — the REAL frame is UNIQUELY LOCATABLE: the anchors are structural lines,
+# distinct, and no whole-line delimiter sits in the frame's structural gaps, so a
+# position-based reader cannot pair a stray line into a second frame. 14a fixes
+# the ORDER of that pair; 14h fixes its UNIQUENESS.
 F14_ANCHORS="$F_SB_START $F_SB_END $F_CTX_START $F_CTX_END $F_PLAN_START $F_PLAN_END"
 
 # in_frame_window <line> — inside one of the three authoritative block windows.
@@ -280,23 +285,29 @@ else
   # Per-channel rows: label | forged close | window-lo var | window-hi var | pre | post.
   while IFS='|' read -r i_ch i_close i_lo i_hi i_pre i_post; do
     [[ -n "$i_ch" ]] || continue
-    i_n="$(prompt_count_line "$i_close")"
-    if [[ "$i_n" -ge 2 ]]; then
-      pass "14i-0($i_ch): the forged '$i_close' reached the prompt ($i_n whole-line occurrences) — 14i1-14i3 are not vacuous"
+    i_dc="$(px_defanged "$i_close")"
+    i_n="$(prompt_count_line "$i_dc")"
+    if [[ "$i_n" -ge 1 ]]; then
+      pass "14i-0($i_ch): the forged '$i_close' reached the prompt as neutralized '$i_dc' ($i_n line(s)) — 14i1-14i3 are not vacuous"
     else
-      fail "14i-0($i_ch): '$i_close' occurs $i_n time(s); no forged close arrived, so 14i1-14i3 would prove nothing"
+      fail "14i-0($i_ch): no neutralized '$i_dc' line arrived, so 14i1-14i3 would prove nothing"
     fi
     assert_between "14i1($i_ch): legitimate text BEFORE the forged close stays inside the block" \
       "$i_pre" "${!i_lo}" "${!i_hi}"
     assert_between "14i2($i_ch): legitimate text AFTER the forged close stays inside the block — the forgery truncated nothing" \
       "$i_post" "${!i_lo}" "${!i_hi}"
+    # The real close may stand only at the window's own end; the neutralized copy
+    # must sit strictly inside the window.
     i_stray=""; i_inside=""
     while IFS= read -r i_ln; do
       [[ -n "$i_ln" ]] || continue
-      [[ "$i_ln" -eq "${!i_hi}" ]] && continue
-      if [[ "$i_ln" -gt "${!i_lo}" && "$i_ln" -lt "${!i_hi}" ]]; then i_inside="$i_inside $i_ln"
-      else i_stray="$i_stray $i_ln"; fi
+      [[ "$i_ln" -eq "${!i_hi}" ]] || i_stray="$i_stray $i_close@$i_ln"
     done < <(px_lines "$i_close")
+    while IFS= read -r i_ln; do
+      [[ -n "$i_ln" ]] || continue
+      if [[ "$i_ln" -gt "${!i_lo}" && "$i_ln" -lt "${!i_hi}" ]]; then i_inside="$i_inside $i_ln"
+      else i_stray="$i_stray $i_dc@$i_ln"; fi
+    done < <(px_lines "$i_dc")
     if [[ -n "$i_stray" ]]; then
       fail "14i3($i_ch): a forged close sits outside the block it forges (line(s)$i_stray, window ${!i_lo}..${!i_hi}) — a position-based reader could adopt it as the boundary"
     elif [[ -n "$i_inside" ]]; then
@@ -311,12 +322,9 @@ plan|[PLAN END]|G_PLAN_START|G_PLAN_END|$SPLIT_PLAN_PRE|$SPLIT_PLAN_POST
 ROWS
 fi
 
-# SKIPPED: that a forged delimiter LINE is escaped, rewritten or dropped before
-#          it reaches codex.
-# Because: bin/review-plan-codex interpolates every channel verbatim and no
-#          approved step (1-6) adds escaping — 14-0 records that the forged lines
-#          do arrive, and 14a-14i pin the positional contract that IS enforced.
-# TL3 gap: only a real codex round shows whether the duplicated delimiters move
+# Formerly SKIPPED, now enforced by 14-0n / 14i3: bin/review-plan-codex (#2338)
+# neutralizes a forged delimiter line before it reaches codex.
+# TL3 gap: only a real codex round shows whether the neutralized delimiters move
 #          the model's reading of where each block begins and ends — 14i pins the
 #          byte partition, not the model's reading of it.
 

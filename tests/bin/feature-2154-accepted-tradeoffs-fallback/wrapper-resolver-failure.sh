@@ -6,7 +6,8 @@
 # rather than leaking through as 2/3 — codes the 0-7 review-loop protocol already
 # spends on ESCALATE / codex-unavailable — nor that the downstream reviewer is
 # never reached once the tradeoffs source is untrusted.
-# Sourced by tests/bin/feature-2154-accepted-tradeoffs-fallback.sh.
+# Sourced by tests/bin/feature-2154-accepted-tradeoffs-wrapper-failure.sh, after
+# common.sh, merged-helpers.sh and mock-codex.sh.
 echo "=== Wrapper failure path: resolver 2/3 → wrapper 4, downstream never run ==="
 
 # TL3 gap (what this file does NOT catch): bin/run-codex-review-loop is stubbed,
@@ -277,7 +278,7 @@ echo ""
 # F6 (C5): leak-check on FAILURE paths — F5 above only proves no leak on the
 # SUCCESSFUL mock-codex path. See docs at each f6_check row for what each sink
 # guards against; script below drives two rows: a non-zero codex exit and a
-# codex process killed past a short deadline (interruption's observable shape).
+# run sent SIGTERM after the prompt hand-off (interruption's observable shape).
 F6_SECRET='F6_TRADEOFF_SECRET_2154_QZWX'
 F6_PLANS="$TMPROOT/f6-plans"
 mkdir -p "$F6_PLANS"
@@ -287,13 +288,6 @@ mkdir -p "$F6_PLANS"
   printf '## Class members\n\n- review-tests — triage: MUST\n'
 } > "$F6_PLANS/F6SID-intent.md"
 F6_RESOLVED="$(with_timeout bash "$AGENTS_ROOT/bin/resolve-accepted-tradeoffs-file" "$F6_PLANS" F6SID detail outline intent 2>/dev/null)"
-
-# f6_short_timeout <seconds> <cmd...> — with_timeout's short-bound sibling;
-# the F6-hang row must not cost with_timeout's 90s per run.
-f6_short_timeout() {
-  local secs="$1"; shift
-  if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"; else perl -e 'alarm shift; exec @ARGV' -- "$secs" "$@"; fi
-}
 
 # f6_hits <dir> — every file under dir whose bytes carry the F6 marker.
 f6_hits() { grep -rlF -- "$F6_SECRET" "$1" 2>/dev/null | tr '\n' ' '; }
@@ -369,7 +363,7 @@ else
 fi
 f6_check "nonzero-exit"
 
-# F6-hang: codex reads the prompt then hangs — a short external deadline kills
+# F6-hang: codex reads the prompt then hangs — a SIGTERM sent mid-hang ends
 # the whole run before it exits. Interruption mid-run (Ctrl-C, deadline,
 # SIGTERM) has the same observable shape: torn down before its own cleanup
 # path runs, not before the prompt was read.
@@ -406,35 +400,53 @@ f6_assert_staged() {
   fi
 }
 
+# f6_write_runner <runner> <mock-path> <home> <tmpdir> <sid> <logdir> — `exec`s
+# review-plan-codex, so the backgrounded pid IS its shell and a signal hits its trap.
+f6_write_runner() {
+  { printf '#!/usr/bin/env bash\nexport PATH="%s:$PATH" HOME="%s"\n' "$2" "$3"
+    printf 'export TMPDIR="%s" TMP="%s" TEMP="%s"\n' "$4" "$4" "$4"
+    printf 'exec bash "%s" --input "%s" --format test-review --accepted-tradeoffs "%s" --context "%s" --session-id %s --log-dir "%s"\n' \
+      "$REVIEW_PLAN_CODEX" "$F5_INPUT" "$F6_RESOLVED" "$F5_CONTEXT" "$5" "$6"
+  } > "$1"
+}
+# f6_wait_staged <precond> — review-plan-codex takes ~8-10s to reach codex on a
+# loaded Windows host, so no fixed short deadline works; 120s only bounds a broken run.
+f6_wait_staged() {
+  local n=0
+  while [[ ! -s "$1" && "$n" -lt 1200 ]]; do sleep 0.1; n=$((n + 1)); done
+}
+# f6_reap <pid> <rc-var> — SIGKILL after 60s so a run that ignored the signal
+# fails the exit-code row (137) instead of hanging the test.
+f6_reap() {
+  local n=0 rc=0
+  while kill -0 "$1" 2>/dev/null && [[ "$n" -lt 600 ]]; do sleep 0.1; n=$((n + 1)); done
+  kill -KILL "$1" 2>/dev/null || true
+  wait "$1" || rc=$?
+  printf -v "$2" '%s' "$rc"
+}
+
 F6_MOCK_B="$TMPROOT/f6-mock-b"
 F6B_PRECOND="$TMPROOT/f6b-staged-prompt.txt"
-f6_write_hang_mock "$F6_MOCK_B" "$F6B_PRECOND" "$F6_TMPDIR" 30
+# bash defers the TERM trap until the foreground codex returns, so the run
+# lasts the full hang — keep it short.
+f6_write_hang_mock "$F6_MOCK_B" "$F6B_PRECOND" "$F6_TMPDIR" 8
 if command -v cygpath >/dev/null 2>&1; then F6_MOCK_B_PATH="$(cygpath -u "$F6_MOCK_B")"; else F6_MOCK_B_PATH="$F6_MOCK_B"; fi
-
 F6_OUT_F="$TMPROOT/f6b-stdout.txt"; F6_ERR_F="$TMPROOT/f6b-stderr.txt"
-F6_RC=0
-(
-  export PATH="$F6_MOCK_B_PATH:$PATH"
-  export HOME="$F6_HOME"
-  export TMPDIR="$F6_TMPDIR" TMP="$F6_TMPDIR" TEMP="$F6_TMPDIR"
-  f6_short_timeout 3 bash "$REVIEW_PLAN_CODEX" \
-    --input "$F5_INPUT" --format test-review \
-    --accepted-tradeoffs "$F6_RESOLVED" --context "$F5_CONTEXT" \
-    --session-id F6SID --log-dir "$F6_LOGDIR" \
-    > "$F6_OUT_F" 2>"$F6_ERR_F"
-) || F6_RC=$?
-if [[ "$F6_RC" -ne 0 ]]; then
-  pass "F6-hang: the deadline kills the run and it surfaces as a non-zero exit ($F6_RC)"
-else
-  fail "F6-hang: review-plan-codex exited 0 despite codex hanging past the deadline"
-fi
+f6_write_runner "$TMPROOT/f6b-runner.sh" "$F6_MOCK_B_PATH" "$F6_HOME" "$F6_TMPDIR" F6SID "$F6_LOGDIR"
+bash "$TMPROOT/f6b-runner.sh" > "$F6_OUT_F" 2> "$F6_ERR_F" &
+F6B_PID=$!
+f6_wait_staged "$F6B_PRECOND"
 f6_assert_staged "F6-hang-0" "$F6B_PRECOND"
-f6_check "killed-by-timeout"
+kill -TERM "$F6B_PID" 2>/dev/null || true
+F6_RC=0
+f6_reap "$F6B_PID" F6_RC
+assert_eq "F6-hang: SIGTERM mid-run ends review-plan-codex through its trap's 'exit 143' (137 = it ignored TERM and was SIGKILLed)" "143" "$F6_RC"
+f6_check "killed-by-SIGTERM"
 
 echo ""
 
 # F7 (CPR-ORTH with F6-hang): the OTHER half of `trap 'exit 143' TERM INT`.
-# F6-hang arrives through `timeout`, which sends SIGTERM — so the INT arm, the one
+# F6-hang sends SIGTERM — so the INT arm, the one
 # a real Ctrl-C at the operator's terminal takes, was never exercised. A trap
 # registered for TERM alone would satisfy every row above and still leave the
 # settled-decisions prompt on disk when a reviewer interrupts the loop by hand.
@@ -442,21 +454,14 @@ F7_HOME="$TMPROOT/f7-home"; F7_LOGDIR="$TMPROOT/f7-logs"; F7_TMPDIR="$TMPROOT/f7
 mkdir -p "$F7_HOME" "$F7_LOGDIR" "$F7_TMPDIR"
 F7_MOCK="$TMPROOT/f7-mock"
 F7_PRECOND="$TMPROOT/f7-staged-prompt.txt"
-f6_write_hang_mock "$F7_MOCK" "$F7_PRECOND" "$F7_TMPDIR" 12
+f6_write_hang_mock "$F7_MOCK" "$F7_PRECOND" "$F7_TMPDIR" 8
 if command -v cygpath >/dev/null 2>&1; then F7_MOCK_PATH="$(cygpath -u "$F7_MOCK")"; else F7_MOCK_PATH="$F7_MOCK"; fi
 
 # The signal must reach review-plan-codex's OWN shell, so the runner `exec`s it:
 # the backgrounded pid then IS that shell, not a parent that would absorb the INT.
 F7_OUT_F="$TMPROOT/f7-stdout.txt"; F7_ERR_F="$TMPROOT/f7-stderr.txt"
 F7_RUNNER="$TMPROOT/f7-runner.sh"
-{
-  printf '#!/usr/bin/env bash\n'
-  printf 'export PATH="%s:$PATH"\n' "$F7_MOCK_PATH"
-  printf 'export HOME="%s"\n' "$F7_HOME"
-  printf 'export TMPDIR="%s" TMP="%s" TEMP="%s"\n' "$F7_TMPDIR" "$F7_TMPDIR" "$F7_TMPDIR"
-  printf 'exec bash "%s" --input "%s" --format test-review --accepted-tradeoffs "%s" --context "%s" --session-id F7SID --log-dir "%s"\n' \
-    "$REVIEW_PLAN_CODEX" "$F5_INPUT" "$F6_RESOLVED" "$F5_CONTEXT" "$F7_LOGDIR"
-} > "$F7_RUNNER"
+f6_write_runner "$F7_RUNNER" "$F7_MOCK_PATH" "$F7_HOME" "$F7_TMPDIR" F7SID "$F7_LOGDIR"
 
 # Job control ON for the launch: without it a shell backgrounds the job with SIGINT
 # set to SIG_IGN, and a signal ignored on entry can never be trapped — the run
@@ -469,16 +474,11 @@ F7_PID=$!
 set +m
 # Wait for the mock to report the staged prompt, so the interrupt lands while the
 # temp file provably exists rather than before it was written.
-F7_WAITED=0
-while [[ "$F7_WAITED" -lt 100 ]]; do
-  [[ -s "$F7_PRECOND" ]] && break
-  sleep 0.1
-  F7_WAITED=$((F7_WAITED + 1))
-done
+f6_wait_staged "$F7_PRECOND"
 f6_assert_staged "F7-0" "$F7_PRECOND"
 kill -INT "$F7_PID" 2>/dev/null || true
 F7_RC=0
-wait "$F7_PID" || F7_RC=$?
+f6_reap "$F7_PID" F7_RC
 
 # 143 exactly, observed and pinned: the handler is a literal `exit 143` for BOTH
 # signals, so SIGINT does not produce the conventional 130 here. 130 would mean

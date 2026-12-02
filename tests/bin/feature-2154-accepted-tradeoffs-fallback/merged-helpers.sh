@@ -3,7 +3,8 @@
 # Shared helpers (no cases) for the #2924 merged-file contract: the resolver prints ONE
 # control-dir file, so "which candidate was used" is read from the stage sections that
 # file holds, not from the printed path.
-# Sourced by tests/bin/feature-2154-accepted-tradeoffs-fallback.sh before every case file.
+# Sourced after common.sh, before every case file, by each feature-2154-accepted-tradeoffs-*.sh
+# dispatcher that runs the resolver (fallback, wrapper-failure, resolver-edge, resolver-args).
 
 # merged_path <sid> <chain head> → the path the resolver is expected to print.
 merged_path() { printf '%s/%s.control/accepted-tradeoffs.%s.md' "$WORKFLOW_STATE_DIR" "$1" "$2"; }
