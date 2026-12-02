@@ -10,7 +10,7 @@
 # FIRST, which owns run_rpc / assert_in_prompt / prompt_* and the LB_* fixtures.
 echo "=== Layer B: guard-sentence placement sensitivity (case 15) ==="
 
-# Sourced by tests/bin/feature-2154-accepted-tradeoffs-fallback.sh.
+# Sourced by tests/bin/feature-2154-accepted-tradeoffs-prompt.sh.
 # TL3 gap: the codex CLI is mocked, so whether a real model honours the in-block
 # deferral and ignores the out-of-block one is never observed — only that the
 # assembler places the bytes where the sentence's logic depends on them being
@@ -49,11 +49,13 @@ pg_build_detail() {
 }
 
 # pg_run <detail-file> <context-file> — one test-review round through run_rpc,
-# restoring the shared LB_* fixtures the sibling case files also read.
+# restoring the shared LB_* fixtures the sibling case files also read. The detail
+# file is passed to --class-members too: since #2228 bin/review-plan-codex reads the
+# `## Class members` roster only from that flag, never from --accepted-tradeoffs.
 pg_run() {
   local sd="$LB_DETAIL" si="$LB_INPUT" sc="$LB_CONTEXT"
   LB_DETAIL="$1"; LB_CONTEXT="$2"
-  run_rpc test-review
+  run_rpc test-review --class-members "$1"
   LB_DETAIL="$sd"; LB_INPUT="$si"; LB_CONTEXT="$sc"
 }
 

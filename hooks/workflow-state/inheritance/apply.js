@@ -17,6 +17,7 @@ const { isContextIndependentStep } = require("../state-io/step-context-class");
 const CA = require("../completion-approval");
 const { rowFor } = require("../plan-step-table");
 const { stateAncestors, dedupKeepFirst, resolveFirstSid } = require("../state-ancestry");
+const { carryPmNotifications } = require("./carry-pm");
 
 const INHERIT_ORIGIN = "session-inherit";
 
@@ -64,20 +65,6 @@ const CARRIED_DOWNSTREAM_KINDS = Object.freeze(["state_handoff_record"]);
 
 function excludeGenerationLocalKinds(events) {
   return events.filter((e) => !(e && GENERATION_LOCAL_KINDS.includes(e.kind)));
-}
-
-// #2942: the notifications to the PM (and their first owner records) travel to the session-downstream;
-// on the same id or issue the session-downstream's own entry wins, so each is kept once.
-function carryPmNotifications(clone, downstream) {
-  const down = downstream || {};
-  const notes = new Map();
-  for (const list of [clone.pm_notifications, down.pm_notifications]) {
-    for (const n of Array.isArray(list) ? list : []) if (n && typeof n.id === "string") notes.set(n.id, n);
-  }
-  if (notes.size > 0) clone.pm_notifications = JSON.parse(JSON.stringify([...notes.values()]));
-  const records = Object.assign({}, isPlainObject(clone.pm_owner_records) ? clone.pm_owner_records : {},
-    isPlainObject(down.pm_owner_records) ? down.pm_owner_records : {});
-  if (Object.keys(records).length > 0) clone.pm_owner_records = JSON.parse(JSON.stringify(records));
 }
 
 // Steps (3)-(6) of the copy: identity, boundary, and the session-downstream's own location facts.

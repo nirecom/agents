@@ -1,6 +1,7 @@
 "use strict";
 // Tests: hooks/lib/peer-msg.js, bin/peer-msg
-// Tags: TL1, TL2, scope:issue-specific, issue-2668, peer-msg, cross-session, ack, regression-2942, pm-session
+// Tags: TL1, TL2, scope:issue-specific, issue-2668, peer-msg, cross-session, ack, regression-2942, pm-session, issue-3171
+// lang-check: ignore -- the Japanese reply fixtures are the input under test.
 // #2668: the [peer-msg v1] header and [peer-ack v1] ack of cross-session messages, and the
 // header / verify / timer verbs of bin/peer-msg. Assumed API of hooks/lib/peer-msg.js:
 // formatHeader({fromSession, msgId, replyTo, replyKind, role?, pmIssues?}) -> string,
@@ -130,14 +131,23 @@ for (const [kind, fromVerified, withList, code, replyTo, replyKind] of [
     assert.strictEqual(m[4], replyKind);
   });
 }
-test("PM2 header on a verified name policy with the own session missing from the list -> 5 not-in-list, no header", () => {
-  withPolicy("name", true);
-  const other = P.writeFile("agents-other.txt", agentsListText([{ ref: "r8", name: `#1 Other sid-${PEER.slice(0, 8)}`, sessionId: PEER }]));
-  const r = headerAt(["--agents-file", other]);
-  assert.strictEqual(r.code, 5, `${r.out}${r.err}`);
-  assert.ok(/^REASON=not-in-list$/m.test(r.out), r.out);
-  assert.strictEqual(headerLine(r.out), null, r.out);
-});
+// #3171: a failed own-name check (find-peer exit 5) falls back to reply-kind=from only while from-replies are verified.
+for (const [fromVerified, code] of [[true, 0], [false, 5]]) {
+  test(`PM2 header on a ${fromVerified ? "verified" : "unverified"} name policy with the own session missing from the list -> ${code === 0 ? "0 reply-kind=from" : "5 not-in-list, no header"}`, () => {
+    withPolicy("name", fromVerified);
+    const other = P.writeFile("agents-other.txt", agentsListText([{ ref: "r8", name: `#1 Other sid-${PEER.slice(0, 8)}`, sessionId: PEER }]));
+    const r = headerAt(["--agents-file", other]);
+    assert.strictEqual(r.code, code, `${r.out}${r.err}`);
+    if (code === 0) {
+      const m = (headerLine(r.out) || "").match(HEADER_RE);
+      assert.ok(m, r.out);
+      assert.deepStrictEqual([m[1], m[3], m[4]], [SELF, "from", "from"], r.out);
+      return;
+    }
+    assert.ok(/^REASON=not-in-list$/m.test(r.out), r.out);
+    assert.strictEqual(headerLine(r.out), null, r.out);
+  });
+}
 test("PM2 header on the production policy and a real ListAgents dump (own session only on the header line) -> name destination", () => {
   withPolicy("name", true);
   const dump = P.writeFile("agents-real.txt", realAgentsListText([{ ref: "d4e5f6", name: `#1 Other sid-${PEER.slice(0, 8)}` }], { name: SELF_NAME, ref: "c0ffee" }));
@@ -155,8 +165,9 @@ const peerBlock = `Peer sessions (1):\n  #1 Other sid-${PEER.slice(0, 8)} [d4e5f
 for (const [label, text, withVerified, code, reason, replyTo] of [
   ["the verbatim real own line", `${REAL_OWN_LINE}\n${peerBlock}`, true, 0, null, "[PM] #2728 #2927 PM infra / sentinel issues sid-4f6187e3 [42d2bd]"],
   ["the legacy quoted own line", realAgentsListText(peerRow, { name: `#2668 Peer sid-${REAL_SID.slice(0, 8)}`, ref: "c0ffee", quoted: true }), true, 0, null, `#2668 Peer sid-${REAL_SID.slice(0, 8)} [c0ffee]`],
-  ["the own line observed on 2026-11-09 (retired bracket suffix)", realAgentsListText(peerRow, { raw: REAL_OWN_LINE_2026_11_09 }), true, 5, "not-in-list", null],
-  ["an own line without the 8-digit suffix (no fallback to reply-kind=from)", realAgentsListText(peerRow, { raw: REAL_OWN_LINE_NO_SUFFIX }), true, 5, "not-in-list", null],
+  ["the own line observed on 2026-11-09 (retired bracket suffix), from-replies verified", realAgentsListText(peerRow, { raw: REAL_OWN_LINE_2026_11_09 }), true, 0, null, "from"],
+  ["an own line without the 8-digit suffix, from-replies verified (fallback to reply-kind=from)", realAgentsListText(peerRow, { raw: REAL_OWN_LINE_NO_SUFFIX }), true, 0, null, "from"],
+  ["the own line observed on 2026-11-09 (retired bracket suffix), from-replies unverified", realAgentsListText(peerRow, { raw: REAL_OWN_LINE_2026_11_09 }), false, 5, "not-in-list", null],
   ["an unreadable This-session-is line", realAgentsListText(peerRow, { raw: "This session is [PM] x [42d2bd]" }), true, 2, "agents-list-unparsable", null],
 ]) {
   test(`PM2 header real dump: ${label} -> exit ${code}${reason ? ` ${reason}` : ""}`, () => {
@@ -172,7 +183,7 @@ for (const [label, text, withVerified, code, reason, replyTo] of [
     assert.ok(m, r.out);
     assert.strictEqual(m[1], REAL_SID);
     assert.strictEqual(m[3], replyTo);
-    assert.strictEqual(m[4], "name");
+    assert.strictEqual(m[4], replyTo === "from" ? "from" : "name");
   });
 }
 test("PM2 header real dump with FROM_REPLY_VERIFIED=false: same reply-to as when verified", () => {
@@ -284,6 +295,60 @@ for (const s of ["0", "-1", "abc"]) {
   test(`PM3 timer --seconds ${s} -> 2`, () => {
     assert.ok(fs.existsSync(path.join(P.ROOT, "bin", "peer-msg")), "bin/peer-msg is missing");
     assert.strictEqual(P.runBin("bin/peer-msg", ["timer", "--msg-id", MSG, "--seconds", s]).code, 2);
+  });
+}
+caseEnd();
+
+// #3171 T2 variants of the peer-message exception: the expected sender's only header as the first non-empty
+// line, then a broken [peer-ack line naming this msg-id (ack-of= / msg-id= / reply-to-msg-id=) -> format.
+const THIRD = uuid("7a7a2668");
+const HDR_MSG = uuid("4d4d2668");
+const ctx = { msgId: MSG, expectSession: PEER, selfSession: SELF };
+const hdr = (from, msgId = HDR_MSG) => lib.formatHeader({ fromSession: from, msgId, replyTo: "from", replyKind: "from" });
+const BROKEN = { "ack-of": `[peer-ack v1] ack-of=${MSG}`, "msg-id": `[peer-ack v1] msg-id=${MSG} session=${PEER}`, "reply-to-msg-id": `[peer-ack v1] reply-to-msg-id=${MSG}` };
+const KV = BROKEN["msg-id"];
+const verifyAsSelf = (text) => P.runBin("bin/peer-msg", ["verify", "--msg-id", MSG, "--expect-session", PEER, "--ack-file", P.writeFile("ack-3171.txt", text)], { env: asSelf });
+// [label, text thunk, reason, cls]; thunks run inside the case so a missing lib function fails one case only.
+const EXC = [
+  ...Object.entries(BROKEN).map(([k, line]) => [`T2 exception: expected-sender header then a broken ack naming the msg-id by ${k}=`, () => `${hdr(PEER)}\n${line}\n`, "key-variant", "format"]),
+  ["T2 exception: blank lines before the header and between it and the broken ack", () => `\n  \n${hdr(PEER)}\n\n \n${KV}\n`, "key-variant", "format"],
+  ["T2 exception: body text after the broken ack line", () => `${hdr(PEER)}\n${KV}\nPR は PM OK です。\n- 範囲はこの issue だけ\n`, "key-variant", "format"],
+  ["T2 exception: CRLF line ends", () => `${hdr(PEER)}\r\n${KV}\r\n了解\r\n`, "key-variant", "format"],
+  ["T2 negative (mandatory): a third-party header", () => `${hdr(THIRD)}\n${KV}\n`, "peer-message", "conflict"],
+  ["T2 negative (mandatory): body text between the header and the broken ack", () => `${hdr(PEER)}\n確認しました。\n${KV}\n`, "peer-message", "conflict"],
+  ["T2 negative (mandatory): two header lines before the broken ack", () => `${hdr(PEER)}\n${hdr(PEER, uuid("4e4e2668"))}\n${KV}\n`, "peer-message", "conflict"],
+  ["T2 negative: a second header after the broken ack", () => `${hdr(PEER)}\n${KV}\n${hdr(PEER, uuid("4e4e2668"))}\n`, "peer-message", "conflict"],
+  ["T2 negative: a header from the requesting session itself", () => `${hdr(SELF)}\n${KV}\n`, "peer-message", "conflict"],
+  ["T2 negative: text before the header", () => `了解\n${hdr(PEER)}\n${KV}\n`, "peer-message", "conflict"],
+  ["T2 negative: a header with no line after it", () => `${hdr(PEER)}\n`, "peer-message", "conflict"],
+  ["T2 negative: a header followed by body text only", () => `${hdr(PEER)}\nPR の前に確認してほしい点があります。\n`, "peer-message", "conflict"],
+  ["T2 negative: a broken ack naming no id", () => `${hdr(PEER)}\n[peer-ack v1] ok\n`, "peer-message", "conflict"],
+  ["T2 negative: a broken ack naming the msg-id without a key", () => `${hdr(PEER)}\n[peer-ack v1] ${MSG}\n`, "peer-message", "conflict"],
+  ["T2 negative: a broken ack naming only session=<expected>", () => `${hdr(PEER)}\n[peer-ack v1] session=${PEER}\n`, "peer-message", "conflict"],
+  ["T2 negative: a parseable own-session ack after the header", () => `${hdr(PEER)}\n[peer-ack v1] ack-of=${MSG} session=${SELF}\n`, "peer-message", "conflict", ["mismatch", 4]],
+  ["T2 negative: a broken [peer-msg line (not [peer-ack) naming the msg-id", () => `${hdr(PEER)}\n[peer-msg v1] msg-id=${MSG}\n`, "peer-message", "conflict"],
+  ["T2 precedence: the broken ack also names a foreign UUID -> foreign-id", () => `${hdr(PEER)}\n[peer-ack v1] ack-of=${MSG} via=${THIRD}\n`, "foreign-id", "conflict"],
+  ["T2 precedence: the broken ack also names msg-id=<another> -> other-msg-id", () => `${hdr(PEER)}\n[peer-ack v1] ack-of=${MSG} msg-id=${HDR_MSG}\n`, "other-msg-id", "conflict"],
+  ["T2 precedence: the broken ack names an earlier msg-id only -> other-msg-id", () => `${hdr(PEER)}\n[peer-ack v1] msg-id=${HDR_MSG}\n`, "other-msg-id", "conflict"],
+  ["T2 precedence: the broken ack also names session=<third> -> third-party-session", () => `${hdr(PEER)}\n[peer-ack v1] reply-to-msg-id=${MSG} session=${THIRD}\n`, "third-party-session", "conflict"],
+];
+
+caseBegin("PM4 classifyReply: the #3171 peer-message exception and its T2 negatives", "hooks/lib/peer-msg.js");
+test("PM4 every broken ack line of the exception is unparseable by parseAck", () => {
+  for (const line of Object.values(BROKEN)) assert.strictEqual(lib.parseAck(line), null, line);
+  assert.ok(lib.parseAck(`[peer-ack v1] ack-of=${MSG} session=${PEER}`), "control: a well-formed ack parses");
+});
+for (const [label, text, reason, cls] of EXC) {
+  test(`PM4 ${label} -> ${reason} / ${cls}`, () => assert.deepStrictEqual(lib.classifyReply(text(), ctx), { reason, cls }));
+}
+caseEnd();
+
+caseBegin("PM5 verify on the #3171 peer-message exception and its T2 negatives", "bin/peer-msg");
+for (const [label, text, reason, , [result, code] = ["no-ack", 3]] of EXC) {
+  test(`PM5 verify: ${label} -> ${code} RESULT=${result} REASON=${reason}`, () => {
+    const r = verifyAsSelf(text());
+    assert.strictEqual(r.code, code, `${r.out}${r.err}`);
+    assert.deepStrictEqual([r.kv.RESULT, r.kv.REASON], [result, reason], `${r.out}${r.err}`);
   });
 }
 caseEnd();

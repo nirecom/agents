@@ -49,6 +49,7 @@ const PERSISTED_TOP_LEVEL_KEYS = [
   "pm",
   "pm_notifications",
   "pm_owner_records",
+  "peer_msg_requests",
   "events",
   "current",
 ];

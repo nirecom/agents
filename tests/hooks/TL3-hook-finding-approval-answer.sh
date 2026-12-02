@@ -78,16 +78,33 @@ c.stdout.on("data", (d) => {
 c.on("exit", (code) => { out.end(); process.exit(code === null ? 1 : code); });
 DRIVER
 
-PROMPT="Use the AskUserQuestion tool exactly once with metadata {\"source\": \"issue-create.confirm-gate\"}. Ask the single question '$QUESTION' with header 'Finding', multiSelect false, and exactly two options labeled '$PICK' (first) and '$OTHER' (second), labels verbatim. After you get the answer, reply with only the chosen label."
+PROMPT="If the AskUserQuestion tool's schema is not loaded yet, load it first. Then use the AskUserQuestion tool exactly once with metadata {\"source\": \"issue-create.confirm-gate\"}. Ask the single question '$QUESTION' with header 'Finding', multiSelect false, and exactly two options labeled '$PICK' (first) and '$OTHER' (second), labels verbatim. After you get the answer, reply with only the chosen label."
+
+# The metadata.source of the model's own AskUserQuestion tool_use in a stream ("none" when absent).
+call_source() {
+  node -e 'const ls=require("fs").readFileSync(process.argv[1],"utf8").split("\n");let s="no-call";for(const l of ls){let m;try{m=JSON.parse(l)}catch{continue}const c=(m.type==="assistant"&&m.message&&m.message.content)||[];for(const b of c){if(b&&b.type==="tool_use"&&b.name==="AskUserQuestion"&&s==="no-call"){const md=b.input&&b.input.metadata;s=(md&&md.source)||"none"}}}process.stdout.write(s)' "$1" 2>/dev/null || printf 'no-stream'
+}
 
 case_begin "human-answer-recorded-from-real-payload" "hooks/record-finding-approval-answer.js"
-RC=0
-(cd "$BASE/proj" && run_with_timeout 180 node "$(np "$BASE/io/driver.js")" "$SID" "$PROMPT" "$PICK" "$(np "$BASE/io/stream.jsonl")") 2>"$BASE/io/claude.err" || RC=$?
 check_eq() { if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi; }
+# The model sometimes emits the call without metadata (seen with AskUserQuestion deferred, issued beside
+# its ToolSearch). A call without metadata.source is outside the hook's contract, so retry it on a fresh
+# session; the retry is judged on the model's tool_use alone, never on what the hook wrote.
+RC=0 CALL_SOURCE="not-run" ATTEMPT=0
+for ATTEMPT in 1 2 3; do
+  SID="5e1d2c3b-2019-4f01-8a9b-0c1d2e3f4f0$ATTEMPT"
+  STREAM="$BASE/io/stream-$ATTEMPT.jsonl"
+  RC=0
+  (cd "$BASE/proj" && run_with_timeout 180 node "$(np "$BASE/io/driver.js")" "$SID" "$PROMPT" "$PICK" "$(np "$STREAM")") 2>"$BASE/io/claude-$ATTEMPT.err" || RC=$?
+  CALL_SOURCE="$(call_source "$(np "$STREAM")")"
+  [ "$RC" = "0" ] && [ "$CALL_SOURCE" = "issue-create.confirm-gate" ] && break
+  echo "attempt $ATTEMPT: rc=$RC call metadata.source=[$CALL_SOURCE]; retrying on a fresh session" >&2
+done
+APPROVAL="$WORKFLOW_STATE_DIR/$SID.finding-filing-approval"
 check_eq "claude -p completed (rc)" "0" "$RC"
-# Control: the model did call AskUserQuestion, so a missing record is the hook's, not the fixture's.
-if grep -qF '"name":"AskUserQuestion"' "$BASE/io/stream.jsonl" 2>/dev/null; then pass "control: AskUserQuestion was called"; else fail "control: AskUserQuestion was called" "no tool_use in the stream"; fi
-if [ -f "$APPROVAL" ]; then pass "the approval file exists"; else fail "the approval file exists" "$(head -c 400 "$BASE/io/claude.err")"; fi
+# Control: the model's own call carried the approval dialog ID, so a missing record is the hook's, not the model's.
+check_eq "control: AskUserQuestion was called with metadata.source (attempt $ATTEMPT)" "issue-create.confirm-gate" "$CALL_SOURCE"
+if [ -f "$APPROVAL" ]; then pass "the approval file exists"; else fail "the approval file exists" "$(head -c 400 "$BASE/io/claude-$ATTEMPT.err")"; fi
 KEYS="$(node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write((j.records||[]).filter(r=>r.type==="askuser-answer").flatMap(r=>r.keys||[]).join(","))}catch{}' "$(np "$APPROVAL")")"
 check_eq "the chosen label's key is recorded" "1a2b3c4d" "$KEYS"
 DIALOG="$(node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const r=(j.records||[]).find(r=>r.type==="askuser-answer");process.stdout.write(r?r.dialog_id:"")}catch{}' "$(np "$APPROVAL")")"

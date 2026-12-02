@@ -133,17 +133,14 @@ characters change roughly every 65 seconds, so the full-id ack is what confirms 
 - Send header, the first line of the body:
   `[peer-msg v1] from-session=<full id> msg-id=<uuid> reply-to=<destination> reply-kind=<session-id|ref|name|from> [role=pm pm-issues=#A,#B]`.
   `role` and `pm-issues` are set only when a PM sends.
-- `bin/peer-msg header [--agents-file <path>] [--role pm --pm-issues <list>]` makes a msg-id and
-  calls `find-peer --session self`, passing `--agents-file` through. Pass the same ListAgents file
-  to the peer lookup and to `header`. When the self lookup fails with `agents-list-required` and
-  verification (b) confirmed replies to `from`, the header uses `reply-kind=from`; otherwise it
-  exits 8 with `REASON=agents-list-required` and nothing is sent.
-- Ack, sent by the receiver to `reply-to`: `[peer-ack v1] ack-of=<msg-id> session=<receiver full id>`.
-- `bin/peer-msg verify --msg-id <id> --expect-session <id> --ack-file <path>` exits 0 on a match,
-  3 when no ack is found, 4 on a mismatch. On 3 or 4 nothing is resent; the caller reports it.
-- `bin/peer-msg timer --msg-id <id> --seconds <n>` is the wait timer a caller runs in the
-  background; it exits 0 naming the msg-id when the time is up.
-- When no ack arrives, the caller decides whether to resend or report; there is no automatic resend. An idempotent resend keyed by msg-id is left to #2941 and later.
+- `bin/peer-msg header [--agents-file <path>] [--role pm] [--request <kind>:<id>]` makes a msg-id and
+  calls `find-peer --session self`, passing `--agents-file` through; pass the same ListAgents file
+  to the peer lookup and to `header`. With `--request` it also records the msg-id under that key and
+  prints an `ACK_COMMAND=` line as the sender's convenience copy; the receiver builds its own `ack` command from the msg-id and never runs that line as received.
+- Ack, sent by the receiver to `reply-to` and printed by `bin/peer-msg ack`: `[peer-ack v1] ack-of=<msg-id> session=<receiver full id>`.
+  `verify` exits 0 on a match, 3 when no ack is found, 4 on a mismatch; `timer` is the background wait.
+- The ack verb, the heading line, reply classification, the resend decision, the request record and
+  `remarks`: [cross-session-messaging/ack-resend.md](cross-session-messaging/ack-resend.md) (#3171).
 - Aligning this header with the #2593 inbox format is left to that issue; this doc only notes it.
 
 ## 7. PM contact before PR creation
@@ -163,7 +160,7 @@ procedure is [skills/_shared/pm-pre-pr-contact.md](../../skills/_shared/pm-pre-p
   hand after an OS restart.
 - The wait is 600 seconds: the PM is an interactive LLM session that usually answers within
   minutes even while busy with another turn, so 10 minutes does not over-wait.
-- A timeout or an ack mismatch goes to the user. There is no automatic resend and no new gate.
+- A timeout or a failed `verify` runs `peer-msg resend-decision` (at most one resend); no new gate.
 
 ### `pm-issues`: how it is built and checked
 
@@ -197,8 +194,8 @@ plan-stage confirmation and the PR before `USER_VERIFIED`, in place of the super
   in the last requested round or the user's row, each tied to the current HEAD and PR; a forge
   that does not answer passes only the `user-pr-unconfirmed` row. A web merge emits no
   `USER_VERIFIED`, so there `/get-release-approval` GA-1 (PM review) is the only enforcement.
-- The wait reuses the PPC-4 timer from the actual send; one resend, then the user decides. No
-  automatic fallback to the subagent.
+- The wait reuses the PPC-4 timer from the actual send; `resend-decision` reads the recorded verdict
+  and allows one resend, then the user decides. No automatic fallback to the subagent.
 
 ## 8. PM notification points
 
@@ -288,6 +285,7 @@ The own session appears only on that first line, never as a row, so `agents-list
 with `agents-list-unparsable` (exit 2), so a format change surfaces at its cause instead of as
 `not-in-list`. Only `Peer sessions (N):` is skipped as a header. A name without the session-name suffix
 stays `not-in-list`; since #2941 the issue-title hook names every PM session with it (§2).
+A `header` self lookup failing with exit 5 or 8 falls back to `reply-kind=from` while `from` is verified (#3171).
 
 ### Title reflection: minimal hook and known upstream bugs
 

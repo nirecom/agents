@@ -5,24 +5,11 @@
 # (precedent: tests/bin/feature-review-plan-codex.sh MOCK_BIN + PATH prepend).
 # This layer — not a source grep — owns the POSITIVE assertion that the #2154
 # limiting wording reaches codex; cases 9-11 prove it is scoped to test-review.
-# Sourced by tests/bin/feature-2154-accepted-tradeoffs-fallback.sh.
+# Sourced by tests/bin/feature-2154-accepted-tradeoffs-prompt.sh, after common.sh and mock-codex.sh.
 echo "=== Layer B: prompt assembly (real review-plan-codex, only codex mocked) ==="
 
-MOCK_BIN="$TMPROOT/mock-bin"
-mkdir -p "$MOCK_BIN"
-PROMPT_CAPTURE="$TMPROOT/codex-prompt.txt"
-{
-  printf '#!/usr/bin/env bash\n'
-  printf 'cat > "%s"\n' "$PROMPT_CAPTURE"
-  printf 'echo "APPROVED"\n'
-  printf 'echo "coverage is complete"\n'
-  printf 'exit 0\n'
-} > "$MOCK_BIN/codex"
-chmod +x "$MOCK_BIN/codex"
-# PATH entries must be POSIX-style: an msys shell cannot resolve a "C:/..."
-# entry, so the mock would be skipped and the REAL codex CLI would run.
-if command -v cygpath >/dev/null 2>&1; then MOCK_BIN_PATH="$(cygpath -u "$MOCK_BIN")"; else MOCK_BIN_PATH="$MOCK_BIN"; fi
-
+# The codex mock (MOCK_BIN_PATH / PROMPT_CAPTURE) and its first-on-PATH guard live
+# in mock-codex.sh, sourced before this file.
 TRADEOFF_MARKER="TRADEOFF_MARKER_2154_QZWX"
 LB_DETAIL="$TMPROOT/lb-detail.md"
 {
@@ -36,13 +23,6 @@ LB_INPUT="$TMPROOT/lb-input.md"
 printf '# tests/example.sh\n\nassert_eq "name" "$want" "$got"\n' > "$LB_INPUT"
 LB_CONTEXT="$TMPROOT/lb-context.md"
 printf '## Test Case Categories\n\n- Normal cases\n- Error cases\n' > "$LB_CONTEXT"
-
-# Guard: a PATH mishap must never fall through to the real codex CLI.
-RESOLVED_CODEX="$(PATH="$MOCK_BIN_PATH:$PATH" command -v codex)"
-case "$RESOLVED_CODEX" in
-  *mock-bin*) : ;;
-  *) echo "HARNESS: mock codex not first on PATH (resolved: $RESOLVED_CODEX)"; exit 1 ;;
-esac
 
 # run_rpc <format> [extra args...] → captures the prompt piped to codex; sets
 # LB_RC / LB_DIAG / LB_OUT_F (the run's own stdout+stderr file, which carries the
