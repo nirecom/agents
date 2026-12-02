@@ -11,11 +11,16 @@ const TABLE_PATH = path.join(__dirname, "askuser-dialog-levels.json");
 const DIALOG_ID_RE = /^[a-z0-9-]{1,40}\.[a-z0-9_-]{1,40}$/;
 const NUMBERED_SUFFIX_RE = /_\d+$/;
 const LEVELS = Object.freeze(["low", "high"]);
+// Dialog IDs whose metadata.source carries a `~<payload>` (hooks/lib/upstream-b-source.js).
+const PAYLOAD_DIALOG_IDS = Object.freeze(["codex-review-loop.upstream-inconsistency"]);
 
-// normalizeDialogId(raw) -> the trimmed ID with one trailing _<digits> dropped, or null when absent.
+// normalizeDialogId(raw) -> the trimmed ID with a payload dialog's `~...` and one trailing _<digits>
+// dropped, or null when absent. A `~` after any other ID stays, so that ID reads malformed.
 function normalizeDialogId(raw) {
   if (typeof raw !== "string") return null;
-  const t = raw.trim();
+  let t = raw.trim();
+  const tilde = t.indexOf("~");
+  if (tilde >= 0 && PAYLOAD_DIALOG_IDS.includes(t.slice(0, tilde))) t = t.slice(0, tilde);
   return t ? t.replace(NUMBERED_SUFFIX_RE, "") : null;
 }
 
@@ -64,4 +69,4 @@ function classify(id) {
   return hit.level === "low" ? { level: "low", steps: hit.steps.slice() } : { level: hit.level };
 }
 
-module.exports = { TABLE_PATH, DIALOG_ID_RE, LEVELS, normalizeDialogId, loadTable, rowProblems, classify };
+module.exports = { TABLE_PATH, DIALOG_ID_RE, LEVELS, PAYLOAD_DIALOG_IDS, normalizeDialogId, loadTable, rowProblems, classify };

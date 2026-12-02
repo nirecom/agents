@@ -12,6 +12,7 @@ const { spawnSync } = require("child_process");
 const prov = require(path.join(__dirname, "lib", "glossary-provenance"));
 const { normalizeTerm, unsafeTermChars, describeTermChars } = require(path.join(__dirname, "..", "hooks", "lib", "glossary-term"));
 const { toWindowsPath } = require(path.join(__dirname, "..", "hooks", "lib", "branch-diff"));
+const { definitionTranslation } = require(path.join(__dirname, "..", "hooks", "lib", "lang-config"));
 const { appendEvents } = require(path.join(__dirname, "..", "hooks", "workflow-state", "state-io"));
 const { provenanceFingerprint } = require(path.join(__dirname, "..", "hooks", "workflow-state", "glossary-check", "scope"));
 const { PROVENANCE_KEY, PROVENANCE_STEP, provenanceRecordEvents } = require(path.join(__dirname, "..", "hooks", "workflow-state", "glossary-check", "record"));
@@ -63,8 +64,9 @@ function termSets(repo, side) {
   return prov.readTermSets(read, paths);
 }
 
-// judge(ops, resolved) -> { blocked, approvalSha, lines }: blocked before any grant.
-function judge(ops, resolved) {
+// judge(ops, resolved, repo) -> { blocked, approvalSha, lines, definitionMatch }: blocked before any
+// grant. Only an approved intent asks definitionTranslation; every other case compares (#2969).
+function judge(ops, resolved, repo) {
   const all = (reason) => ops.map((o) => ({ term: o.term, category: o.category, operation: o.operation, reason }));
   if (resolved.source === "env") {
     return { blocked: all("session-unverified"), approvalSha: null,
@@ -76,7 +78,9 @@ function judge(ops, resolved) {
     const text = loaded.case === "P" ? P_TEXT : loaded.reason + (loaded.detail ? " (" + [].concat(loaded.detail).join("; ") + ")" : "");
     return { blocked: all(loaded.reason), approvalSha: null, lines: [loaded.case + " " + loaded.reason + " — " + text] };
   }
-  return { blocked: prov.matchOperations(ops, loaded.rows, []).unmatched, approvalSha: loaded.approvalSha, lines: [] };
+  const skip = definitionTranslation({ repoDir: repo }).translate === true;
+  return { blocked: prov.matchOperations(ops, loaded.rows, [], { compareDefinition: !skip }).unmatched,
+    approvalSha: loaded.approvalSha, lines: [], definitionMatch: skip ? "skip" : undefined };
 }
 
 let legacyBlocks = () => [];
@@ -101,8 +105,9 @@ function main(argv) {
     return 1;
   }
 
-  const verdict = judge(ops, resolved);
-  const fp = provenanceFingerprint({ ops: prov.opsFingerprint(ops), approvalSha: verdict.approvalSha });
+  const verdict = judge(ops, resolved, repo);
+  const fp = provenanceFingerprint({ ops: prov.opsFingerprint(ops), approvalSha: verdict.approvalSha,
+    definitionMatch: verdict.definitionMatch });
   let pending = verdict.blocked;
   let expired = [];
   const opOf = (b) => ops.find((o) => o.term === b.term && o.category === b.category && o.operation === b.operation);
@@ -138,6 +143,11 @@ function main(argv) {
     const lapse = e ? " (the grant lapsed: " + causeText(e) + ")" : "";
     const defOnly = b.operation === "redefine" && b.fields_changed === false ? " (definition-only)" : "";
     process.stdout.write("  BLOCK: " + b.term + " " + b.operation + " " + b.category + defOnly + ": " + b.reason + lapse + remedy + "\n");
+  }
+  const defOnlyCount = pending.filter((b) => b.operation === "redefine" && b.fields_changed === false).length;
+  if (defOnlyCount > 0) {
+    process.stdout.write("  HINT: " + defOnlyCount + " definition-only redefine(s) above can be accepted at once on the user's decision: " +
+      "echo \"<<WORKFLOW_GLOSSARY_ACCEPTED: term=* batch=definition-only — <reason>>>\"\n");
   }
   return 1;
 }

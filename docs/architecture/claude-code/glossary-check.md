@@ -128,8 +128,9 @@ when the user accepts, so a record without findings in between does not lose the
 the grant lapses: cause `fields` (the norm's heading, `Identifier` or `Short forms` changed, or the
 previous record was written before #2962 and has no `term_fields`), `variants` (a variant outside the
 approved set), or `inputs` (any other changed input, such as an intent row, alone or in a mix). The
-provenance record uses the role set ops and rules and compares the granted norm's unmatched entries
-(term spelling, operation, category, definition), so a spelling or definition change lapses its grant.
+provenance record uses the role set ops, rules and definition_match and compares the granted norm's
+unmatched entries (see [`glossary_provenance` record](#glossary_provenance-record) for the key), so a
+spelling or reason change, or a definition change under a definition-keyed entry, lapses its grant.
 A lapsed grant is kept in `expired_grants` (`{norm, term, cause, changed, fingerprint}`, provenance adds
 operation and category) while its finding stays open, and the record output names it: a `carried`
 line, an `EXPIRED` line per lapsed term with its cause and the re-accept command, and a
@@ -207,6 +208,11 @@ record keeps the latest value only). A block reads
 (both sides read old paths alike, see [Migration](#migration-temporary)) with the index term sets and derives the
 add / delete / redefine operations per category. A redefinition is any change of the definition text —
 intent Accepted Tradeoff "a redefinition covers every change of the definition text"; delete is not compared on definition.
+The definition text is compared against the intent row only when the approved intent is loaded and
+`definitionTranslation` (`hooks/lib/lang-config.js`, #2969) answers no translation: when `PLAN_LANG` and the
+docs language routed by repo visibility (`DOCS_LANG_PUBLIC` / `DOCS_LANG_PRIVATE`) differ, the promoted
+Definition is a translation of the intent wording, so the check skips the comparison (`definition_match: "skip"`).
+An unknown visibility, or a non-strict language setting, keeps the comparison. Cases B / A / P / C never ask.
 A heading's case is part of the term: a case-only heading rename is a delete of the old heading plus
 an add of the new one, approved by a `delete` row and an `add` row (the `use-redefine` BLOCK pairs only
 terms spelled identically). Zero operations exit 0 before any session is resolved. Only an unborn
@@ -222,12 +228,16 @@ The glossary provenance check compares category-file term sets only, so the form
 |---|---|
 | none | `BLOCK: no-session` on stdout, nothing recorded, no ACCEPTED hint, exit 1 |
 | env | case B: every operation blocked as `session-unverified`, recorded on the env session, hint to re-run with `--session` |
-| explicit | `loadIntentGlossary` judges, in order: A `intent-missing`; P `intent-unapproved` (no confirm-sentinel approval, no sha, or another session's id); P `intent-modified` (sha differs); C `intent-unreadable`; else `matchOperations` reasons `not-in-intent`, `category-mismatch`, `session-term`, `definition-mismatch`, `fields-mismatch` (a V3 row whose Identifier or `Short forms` differ from the entry), `fields-unrecorded` (a V1 or V2 row on an operation that changes those fields) |
+| explicit | `loadIntentGlossary` judges, in order: A `intent-missing`; P `intent-unapproved` (no confirm-sentinel approval, no sha, or another session's id); P `intent-modified` (sha differs); C `intent-unreadable`; else `matchOperations` reasons `not-in-intent`, `category-mismatch`, `session-term`, `definition-mismatch` (only when the definition is compared), `fields-mismatch` (a V3 row whose Identifier or `Short forms` differ from the entry), `fields-unrecorded` (a V1 or V2 row on an operation that changes those fields) |
 
 An operation passes when a grant of the same fingerprint covers its `{norm, operation, category}`. A
 failed record write still exits 1 and prints the recovery. Each remaining block prints
 
 `  BLOCK: <term> <op> <cat>: <reason> — record it in the intent glossary, or on the user's decision: echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=… op=… cat=… — <reason>>>"`
+
+When any remaining block is a definition-only redefine, one line follows the BLOCK lines (it is no BLOCK line):
+
+`  HINT: <n> definition-only redefine(s) above can be accepted at once on the user's decision: echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=* batch=definition-only — <reason>>>"`
 
 Callers: `bin/glossary-promote` before its write, and the commit gate through
 `commit-gate-steps` → `review-docs-checker` → `bin/review-doc-gates` → `bin/review-doc-glossary` →
@@ -251,7 +261,11 @@ grant covers. A record written before #2770 has no `unmatched`, and its `blocked
 `fields_changed`: the operation changes the `Identifier` / `Short forms` fields (a `definition-only` grant needs false).
 
 `provenanceFingerprint` binds `ops` (`opsFingerprint`), the approval sha (null for cases B / A / P / C)
-and `rulesVersion`. `session_source` is `explicit` or `env`.
+and `rulesVersion`; `inputs.definition_match` is `"skip"` only when the definition is not compared, and absent otherwise.
+`session_source` is `explicit` or `env`.
+A grant without `basis` keys its entries by `[term, operation, category, reason, definition]`, with the
+definition null for a `fields-mismatch` / `fields-unrecorded` entry; a `basis` grant keys them by
+`[term, operation, category, fields_changed]`.
 
 ### Named exceptions
 
@@ -262,6 +276,11 @@ Intent Accepted Tradeoff "two named exceptions to S1 (ACCEPTED lifts the block)"
   layer 2 is `computeOperations` + `matchOperations`. Promotion writes only what the approved intent glossary says.
   Each add entry takes its Related from `--related "<term>=<link>"` (#2962): a missing value, or one that is not exactly one
   Markdown link on one line (`relatedErrors`), stops promotion before the write; a redefine keeps the entry's Related.
+  `--translated-definitions "<file>"` (#2969) takes a JSON object (term → translated Definition) and writes those
+  Definitions; layers 1 and 2 still judge the intent rows, layer 2 without the definition comparison.
+  It is a usage error (exit 2) before the write when `definitionTranslation` answers no translation, or when the file
+  is unreadable, not an object, has a non-string, empty or multi-line value, a key that is no add / redefine row,
+  or two keys differing only in case.
 
 ## `WORKFLOW_GLOSSARY_ACCEPTED`
 

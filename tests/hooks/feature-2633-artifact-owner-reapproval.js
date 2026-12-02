@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2633-artifact-owner-reapproval.js
-// Tests: hooks/workflow-state/plan-artifact-owner.js, hooks/workflow-state/completion-approval.js, hooks/workflow-mark/confirm-approval-handler.js, hooks/workflow-mark.js, hooks/workflow-state/state-io/projection.js, hooks/workflow-state/evidence-resolver.js, hooks/lib/plan-link.js, hooks/workflow-state/session-facts.js, hooks/lib/wf-target-repos.js, hooks/lib/diff-fingerprint.js, hooks/lib/branch-diff.js, bin/workflow/lib/next-step/gate-mode.js
-// Tags: scope:issue-specific, workflow-state, plan-approval, regression-2748
+// Tests: hooks/workflow-state/plan-artifact-owner.js, hooks/workflow-state/completion-approval.js, hooks/workflow-mark/confirm-approval-handler.js, hooks/workflow-mark.js, hooks/workflow-state/state-io/projection.js, hooks/workflow-state/evidence-resolver.js, hooks/lib/plan-link.js, hooks/workflow-state/session-facts.js, hooks/lib/wf-target-repos.js, hooks/lib/diff-fingerprint.js, hooks/lib/diff-fingerprint/artifact-key.js, hooks/lib/diff-fingerprint/code-blob.js, hooks/lib/diff-fingerprint/skip-marker.js, hooks/lib/branch-diff.js, bin/workflow/lib/next-step/gate-mode.js
+// Tags: scope:issue-specific, workflow-state, plan-approval, regression-2748, fingerprint, normalized-key, input-version
 "use strict";
 // #2633-2: a downstream session D (upstream_session_id = U) holds no plan artifact of its own;
 // the approval-gated artifacts stay named <U>-<stage>.md. Re-approving a stage in D must hash U's
@@ -446,28 +446,15 @@ caseEnd();
 
 // #2748 O1-O4: the owner is the first_session_id, so a third generation reaches the first
 // generation's plan even when the middle one wrote none, and no other generation's name is read.
-// adopt(down, up) — a real applyInheritance hop, so previous_session_ids is the production value.
-function adopt(down, up) {
-  F.writeState(down, null, []);
-  const created = JSON.parse(fs.readFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${down}.json`), "utf8")).created_at;
-  F.load("hooks/workflow-state/inheritance/apply.js").applyInheritance(down, created, up);
-}
-// sessionChain(n) — a session chain of n generations G0 -> ... -> G(n-1), each adopting the previous one.
-function sessionChain(n) {
-  const g = [F.newSid()];
-  F.writeState(g[0], null, []);
-  for (let i = 1; i < n; i++) { g.push(F.newSid()); adopt(g[i], g[i - 1]); }
-  return g;
-}
-
+// The fixture's chain helper builds the generations with real applyInheritance hops.
 caseBegin("owner-resolver-reads-first-session-only", "hooks/workflow-state/plan-artifact-owner.js");
 test("first_session_id candidates", () => noNewFailures(F.failureCount, () => F.run("first_session_id candidates", () => {
-  const [A, , C] = sessionChain(3);
+  const [A, , C] = F.generations(3);
   for (const k of ["intent", "outline", "detail"]) F.writePlan(A, k);
   const r1 = owner().resolvePlanArtifactOwner(C, "detail");
   F.check("O1: A -> B (no plan) -> C resolves C's detail to A's file via first-session", r1.ownerSid === A && r1.exists === true &&
     r1.via === "first-session" && F.samePath(r1.path, F.planPath(A, "detail")), JSON.stringify(r1));
-  const [A2, B2, C2, D2] = sessionChain(4);
+  const [A2, B2, C2, D2] = F.generations(4);
   F.writePlan(B2, "detail");
   F.writePlan(C2, "detail");
   F.writePlan(D2, "detail");
@@ -490,9 +477,23 @@ test("invalid ancestors", () => noNewFailures(F.failureCount, () => F.run("inval
   const r = owner().resolvePlanArtifactOwner(D, "detail");
   F.check("O3: invalid elements of previous_session_ids are skipped and A is reached", r.ownerSid === A && r.via === "first-session" &&
     !String(r.path).includes(evil), JSON.stringify(r));
-  const [A4, , C] = sessionChain(3);
+  const [A4, , C] = F.generations(3);
   const r4 = owner().resolvePlanArtifactOwner(C, "outline");
   F.check("O4: nothing written -> the first_session_id path, missing", r4.via === "missing" && r4.ownerSid === A4 &&
     r4.exists === false && F.samePath(r4.path, F.planPath(A4, "outline")), JSON.stringify(r4));
 })));
+caseEnd();
+
+// #3170 S1: the n1 normalized plan key and the git-blob code key (rows live in the part files).
+const NK = require("./feature-2633-artifact-owner-reapproval/normalized-key-cases");
+const CB = require("./feature-2633-artifact-owner-reapproval/code-blob-cases");
+
+caseBegin("normalized-plan-key-closed-list", "hooks/lib/diff-fingerprint.js");
+test("normalized plan key: the four list items fold for intent, outline and detail", (t) => NK.closedList(t));
+test("normalized plan key: differences off the list, fence shapes and a tilde block", (t) => NK.offListAndFences(t));
+caseEnd();
+
+caseBegin("code-blob-key-and-skip-value", "hooks/lib/diff-fingerprint.js");
+test("code key: the git blob id per path kind, fail closed when git fails", (t) => CB.codeSide(t));
+test("plan key: a skipped step keys the fixed skip value, an absent or unreadable one stays null", (t) => CB.skipSide(t));
 caseEnd();

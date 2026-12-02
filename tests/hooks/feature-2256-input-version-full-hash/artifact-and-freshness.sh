@@ -88,7 +88,7 @@ assert_eq "13: a null input_version collapses freshness_key to null" "$(field "$
 SID2="indep"
 printf '# intent\nI1\n' > "$WORK/plans/$SID2-intent.md"
 k_intent="$(fp computeArtifactKey "$PLANS" ", '$SID2', ['intent']")"
-assert_match "14: the intent-only artifact key is computable on its own" "$k_intent" '^[0-9a-f]{64}$'
+assert_match "14: the intent-only artifact key is computable on its own" "$k_intent" '^n1:[0-9a-f]{64}$'
 
 sid="indep-$$"
 seed_js="$WORK/indep.js"
@@ -205,7 +205,7 @@ for code in ENOENT ENOTDIR; do
     j="$(stubbed "$code" stat "$code")"
     assert_eq "31: a stat $code lists nothing as unreadable" "$(field "$j" unreadable_artifacts)" "undefined"
     assert_eq "31b: a stat $code is an absent (null) detail key" "$(field "$j" artifact_keys.detail)" "null"
-    assert_match "31c: a stat $code leaves the outline key computed" "$(field "$j" artifact_keys.outline)" '^[0-9a-f]{64}$'
+    assert_match "31c: a stat $code leaves the outline key computed" "$(field "$j" artifact_keys.outline)" '^n1:[0-9a-f]{64}$'
 done
 assert_eq "31d: a stat ENOENT with an lstat ENOTDIR is still absent" "$(field "$(stubbed ENOENT stat ENOTDIR)" unreadable_artifacts)" "undefined"
 printf 'not a dir\n' > "$WORK/plans-file"

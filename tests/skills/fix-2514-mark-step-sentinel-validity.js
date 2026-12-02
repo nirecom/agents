@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-mark/mark-step-handler.js, hooks/lib/sentinel-patterns.js
-// Tags: fix-2514, fix-1981, skills, sentinel, mark-step, static-scan, scope:common, TL1, pwsh-not-required, workflow-mark, refusal, TL2, prototype-key, glossary
+// Tags: fix-2514, fix-1981, skills, sentinel, mark-step, static-scan, scope:common, TL1, pwsh-not-required, workflow-mark, refusal, TL2, prototype-key, glossary, supervisor-audit, stage-acceptance, run-cap
 // #2514: a skill document told the model to emit a MARK_STEP sentinel that no workflow step
 // accepts (l2_findings_surfaced_complete, docs_complete, plan_complete). Every MARK_STEP literal
 // under skills/**/*.md must name a VALID_STEPS step, match MARKER_RE_DQ, and not be a step that
@@ -384,4 +384,12 @@ test("run-tests-skip-stays-evidence-gated", () => {
   assert.strictEqual(r.unapplied.length, 1, JSON.stringify(r));
   assert.ok(r.unapplied[0].startsWith("workflow-mark: run_tests NOT skipped"), r.unapplied[0]);
 });
+caseEnd();
+
+// #3170 S3-2: the stage form of WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED (rows live in the part file).
+const CAP = require("./fix-2514-mark-step-sentinel-validity/cap-acceptance-cases");
+
+caseBegin("verdict-accepted-stage-form-first-term", "hooks/lib/sentinel-patterns.js");
+test("verdict-accepted: a run id or one plan stage name is the first term, nothing else", (t) => CAP.firstTerm(t));
+test("verdict-accepted: a reason is required, and the look-alike pattern still classifies", (t) => CAP.reasonAndLookalike(t));
 caseEnd();

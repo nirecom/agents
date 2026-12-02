@@ -96,7 +96,21 @@ function samePath(a, b) {
   return typeof a === "string" && n(a) === n(b);
 }
 
+// adopt(down, up) — a real applyInheritance hop, so previous_session_ids is the production value.
+function adopt(down, up) {
+  writeState(down, null, []);
+  const created = JSON.parse(fs.readFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${down}.json`), "utf8")).created_at;
+  load("hooks/workflow-state/inheritance/apply.js").applyInheritance(down, created, up);
+}
+// generations(n) — a session chain of n generations G0 -> ... -> G(n-1), each adopting the previous one.
+function generations(n) {
+  const g = [newSid()];
+  writeState(g[0], null, []);
+  for (let i = 1; i < n; i++) { g.push(newSid()); adopt(g[i], g[i - 1]); }
+  return g;
+}
+
 module.exports = {
   ROOT, SUFFIX, newSid, plansDir, planPath, body, writePlan, sha, approvalEvent, revokeEvent,
-  statusEvent, writeState, configRoot, load, check, run, failureCount, samePath, clip,
+  statusEvent, writeState, configRoot, load, check, run, failureCount, samePath, clip, adopt, generations,
 };

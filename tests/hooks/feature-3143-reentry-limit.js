@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/gate-reset-from-sentinel.js, hooks/workflow-mark/reset-handler.js, hooks/workflow-state/reentry
-// Tags: TL2, step-reentry, reentry-limit, reset-from, pretooluse, fail-closed, scope:issue-specific, pwsh-not-required
+// Tags: TL2, step-reentry, reentry-limit, reset-from, pretooluse, fail-closed, scope:issue-specific, pwsh-not-required, empty-reset
 // #3143 S4/S8: the RESET_FROM gate asks (and records a reentry_ask with the PreToolUse tool_use_id)
 // only when this reset takes a complete step to 3 reentries; structural asks record nothing; the
 // reset handler applies a limit-reaching reset only on the latest unconsumed ask whose tool_use_id
@@ -166,5 +166,61 @@ test("(4) an allowed structural ask (no reentry_ask) is no basis for a limit-rea
   assert.strictEqual(got.decision, "ask");
   const before = X.events(sid).length;
   expectUnapplied(sid, before, reset(sid, "write_code", "toolu_r4"), "structural ask");
+});
+caseEnd();
+
+// #3170 C6: a reset whose range holds no complete step, and a reset that writes nothing, never
+// leave a step_reentry behind (the count is what the C6 audit of empty resets reads).
+caseBegin("empty-reset-no-reentry", "hooks/workflow-mark/reset-handler.js");
+test("a reset over a range with no complete step writes no step_reentry; the count does not grow", () => {
+  const sid = X.session("empty", CUR, []);
+  const range = F.STEPS.slice(F.idx("write_code"), F.idx(CUR));
+  F.append(sid, range.map((s) => F.st(s, "skipped")));
+  const count = X.reentry("countReentries");
+  const before = range.map((s) => count(X.events(sid), s));
+  const r = reset(sid, "write_code", "toolu_e1");
+  assert.deepStrictEqual(r.unapplied, [], r.unapplied.join("\n"));
+  const resetSeq = X.lastSeq(sid, (e) => e.kind === "reset");
+  assert.ok(resetSeq > 0, "the reset itself is recorded (precondition)");
+  const got = X.events(sid).filter((e) => e.kind === "step_reentry" && e.trigger_id === `reset:${resetSeq}`);
+  assert.deepStrictEqual(got, [], JSON.stringify(got));
+  assert.deepStrictEqual(range.map((s) => count(X.events(sid), s)), before);
+});
+test("a reset straight after a reset (range already pending) adds no reentry", () => {
+  const sid = X.session("empty2", CUR, []);
+  assert.deepStrictEqual(reset(sid, "write_code", "toolu_e2").unapplied, []);
+  const count = X.reentry("countReentries");
+  const before = count(X.events(sid), "write_code");
+  const n0 = X.reentries(sid).length;
+  const r = reset(sid, "write_code", "toolu_e3");
+  assert.strictEqual(X.reentries(sid).length, n0, `no new step_reentry: ${JSON.stringify(r)}`);
+  assert.strictEqual(count(X.events(sid), "write_code"), before);
+});
+caseEnd();
+
+caseBegin("failed-reset-no-event", "hooks/workflow-mark/reset-handler.js");
+test("a reset refused for an unapproved prior gate writes no event at all", () => {
+  const sid = "f3143l-unapproved";
+  F.seed(sid, F.completeRange("workflow_init", CUR, { unapproved: ["detail"] }));
+  const before = X.events(sid).length;
+  // The prior-gate check runs only with the gate's CONFIRM flag on: run the handler under it.
+  const { withConfirmEnv } = require("../lib/confirm-env-fixture");
+  const h = F.need("hooks/workflow-mark/reset-handler.js", "handle");
+  const r = { messages: [], unapplied: [], fatal: [] };
+  withConfirmEnv(E.cfg({ CONFIRM_DETAIL: "on" }), () => h({
+    cmd: X.resetCmd("write_code"), sessionId: sid, repoCwd: E.REPO, toolCwd: E.REPO, toolUseId: "toolu_f1",
+    pushMessage: (m) => r.messages.push(String(m)), pushUnapplied: (m) => r.unapplied.push(String(m)),
+    signalFatal: (m) => r.fatal.push(String(m)),
+  }));
+  assert.ok(r.unapplied.length + r.fatal.length > 0, `the refusal is reported: ${JSON.stringify(r)}`);
+  assert.strictEqual(X.events(sid).length, before, "no reset and no step_reentry");
+  assert.strictEqual(X.statusOf(sid, "write_code"), "complete");
+});
+test("a reset on an unreadable state leaves the file untouched", () => {
+  const sid = "f3143l-broken";
+  const fs = require("node:fs");
+  fs.writeFileSync(F.statePath(sid), "{ not json", "utf8");
+  reset(sid, "write_code", "toolu_f2");
+  assert.strictEqual(fs.readFileSync(F.statePath(sid), "utf8"), "{ not json");
 });
 caseEnd();

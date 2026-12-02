@@ -140,9 +140,11 @@ const GLOSSARY_ACCEPTED_RE_DQ = new RegExp("^echo \"<<WORKFLOW_GLOSSARY_ACCEPTED
 const GLOSSARY_ACCEPTED_LOOKSLIKE_RE = /^echo "<<WORKFLOW_GLOSSARY_ACCEPTED([: ].*)?>>"\s*$/;
 // Supervisor verdict acceptance (#2709, renamed in #2597): the user's reviewed acceptance of a
 // TR5 BLOCK / WARN verdict. Human-only via settings.json `ask`; the workflow-mark handler is its
-// only write path.
+// only write path. The first term is a run id, or a plan stage's artifact name for the stage form at the cap (#3170 S3).
+const PLAN_AUDIT_STAGE_NAMES = Object.freeze(require("./audit-triggers").TRIGGERS.filter((t) => t.kind === "pre-confirm")
+  .map((t) => require("../workflow-state/plan-step-table").rowFor(t.step).suffix));
 const SUPERVISOR_VERDICT_ACCEPTED_RE_DQ =
-  /^echo "<<WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED: (run-[A-Za-z0-9_-]+) ([^>]+)>>"$/;
+  new RegExp(`^echo "<<WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED: (run-[A-Za-z0-9_-]+|${PLAN_AUDIT_STAGE_NAMES.join("|")}) ([^>]+)>>"$`);
 const SUPERVISOR_VERDICT_ACCEPTED_LOOKSLIKE_RE =
   /^echo "<<WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED([: ].*)?>>"$/;
 // The retired #2709 name stays recognised so it reaches the handler, which records nothing and
@@ -374,6 +376,7 @@ module.exports = {
   RUN_TESTS_UNRUNNABLE_ACCEPTED_LOOKSLIKE_RE,
   RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED_RE_DQ, RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED_LOOKSLIKE_RE,
   GLOSSARY_ACCEPTED_RE_DQ, GLOSSARY_ACCEPTED_LOOKSLIKE_RE, GLOSSARY_DISCRIMINATOR_NAMES,
+  PLAN_AUDIT_STAGE_NAMES,
   SUPERVISOR_VERDICT_ACCEPTED_RE_DQ,
   SUPERVISOR_VERDICT_ACCEPTED_LOOKSLIKE_RE,
   SUPERVISOR_BLOCK_ACCEPTED_RETIRED_RE_DQ,

@@ -64,6 +64,23 @@ function isPrivateRepo(repoDir) {
   }
 }
 
+// repoVisibilityOf(repoDir) -> "public" | "private" | null (#2969). Unlike isPrivateRepo it does
+// not fail open: no origin, an unknown answer or an error is null. "internal" counts as private.
+function repoVisibilityOf(repoDir) {
+  if (!repoDir) return null;
+  try {
+    const remote = spawnSync("git", ["-C", repoDir, "remote", "get-url", "origin"], { encoding: "utf8", timeout: 5000 });
+    if (remote.error || remote.status !== 0) return null;
+    const remoteUrl = (remote.stdout || "").trim();
+    if (!remoteUrl) return null;
+    const v = resolveCodehostDescriptor(remoteUrl).repoVisibility(remoteUrl);
+    if (v === "public") return "public";
+    return v === "private" || v === "internal" ? "private" : null;
+  } catch {
+    return null;
+  }
+}
+
 // Boolean-only wrapper for hooks that must never throw and must hand the linter
 // a real boolean (lintWorktreeNotesLang compares with `=== true`).
 function safeIsPrivateRepo(cwd) {
@@ -153,4 +170,4 @@ function findPrivateName(candidate, privateNames) {
   return null;
 }
 
-module.exports = { isPrivateRepo, safeIsPrivateRepo, resolveRepoDir, toNativePath, extractRepoDirFromCommand, extractRepoId, extractHost, shouldScanAsPublicTarget, listPrivateRepoNames, escapeRegex, findPrivateName };
+module.exports = { isPrivateRepo, repoVisibilityOf, safeIsPrivateRepo, resolveRepoDir, toNativePath, extractRepoDirFromCommand, extractRepoId, extractHost, shouldScanAsPublicTarget, listPrivateRepoNames, escapeRegex, findPrivateName };

@@ -26,6 +26,25 @@ function recordApprovalPending(input, toolInput, route) {
   } catch (_e) { /* fail-closed for approval, fail-open for the tool */ }
 }
 
+// #3170 S4-3: for the upstream-inconsistency dialog, leave a pending entry (its own file) that
+// record-upstream-b-answer.js pairs by tool_use_id; the payload is decoded there.
+function recordUpstreamBPending(input, toolInput, dialogId, route) {
+  try {
+    const src = require("./lib/upstream-b-source");
+    const sid = typeof input.session_id === "string" ? input.session_id : "";
+    if (dialogId !== src.DIALOG_ID || !/^[A-Za-z0-9_-]+$/.test(sid)) return;
+    if (typeof input.tool_use_id !== "string" || !input.tool_use_id) return;
+    const meta = toolInput.metadata && typeof toolInput.metadata === "object" ? toolInput.metadata : {};
+    const ap = require("./lib/askuser-pending");
+    const store = ap.pendingStore(ap.UPSTREAM_B_PENDING_KIND);
+    store.addPending(sid, {
+      tool_use_id: input.tool_use_id, dialog_id: dialogId, payload: typeof meta.source === "string" ? meta.source : null,
+      questions: Array.isArray(toolInput.questions) ? toolInput.questions : [], route: String(route),
+      input_had_answers: toolInput.answers != null, at: new Date().toISOString(),
+    });
+  } catch (_e) { /* no pending entry means no B record */ }
+}
+
 async function main() {
   const r = require("./lib/read-stdin").readHookInput();
   if (r.kind !== "ok" || !r.input || r.input.tool_name !== "AskUserQuestion") return;
@@ -50,6 +69,7 @@ async function main() {
     sessionId: sid, dialogId: d.dialogId, route: d.route, step: d.step, jevCalled: d.jevCalled,
   });
   recordApprovalPending(input, toolInput, d.route);
+  recordUpstreamBPending(input, toolInput, d.dialogId, d.route);
   if (d.route !== "answered" || !d.answers) return;
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {

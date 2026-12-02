@@ -109,12 +109,14 @@ function grantCovers(grants, op) {
   return (grants || []).some((g) => g && g.norm === norm && g.operation === op.operation && g.category === op.category);
 }
 
-function reasonFor(op, rows) {
+// compareDefinition === false (#2969): the Definition was translated, so its text is not compared.
+function reasonFor(op, rows, compareDefinition) {
   const same = rows.filter((r) => r.term === op.term && r.operation === op.operation);
   const exact = same.find((r) => r.category === op.category);
   if (exact) {
     if (op.operation === "delete") return null;
-    if (normalizeDefinition(exact.definition) !== normalizeDefinition(op.definition)) return "definition-mismatch";
+    if (compareDefinition !== false &&
+      normalizeDefinition(exact.definition) !== normalizeDefinition(op.definition)) return "definition-mismatch";
     // A V3 row states the Identifier / Short forms fields; a V1 / V2 row cannot, so it cannot
     // approve a fields change.
     if (declaresFields(exact)) return fieldsKey(exact) === (op.fields || "") ? null : "fields-mismatch";
@@ -125,14 +127,15 @@ function reasonFor(op, rows) {
   return "not-in-intent";
 }
 
-// matchOperations(ops, intentRows, grants) -> { unmatched: [{ term, category, operation, reason }] }.
-// The caller checks the grant fingerprints first.
-function matchOperations(ops, intentRows, grants) {
+// matchOperations(ops, intentRows, grants, opts) -> { unmatched: [{ term, category, operation, reason }] }.
+// The caller checks the grant fingerprints first. opts.compareDefinition defaults to true.
+function matchOperations(ops, intentRows, grants, opts) {
   const rows = intentRows || [];
+  const compare = !(opts && opts.compareDefinition === false);
   const unmatched = [];
   for (const op of ops || []) {
     if (grantCovers(grants, op)) continue;
-    const reason = reasonFor(op, rows);
+    const reason = reasonFor(op, rows, compare);
     if (reason) unmatched.push({ term: op.term, category: op.category, operation: op.operation, reason });
   }
   return { unmatched };

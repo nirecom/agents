@@ -124,6 +124,14 @@ function describeAcceptanceCommand(runId) {
     `(the user's approval dialog appears; <reason> is at least ${MIN_REASON_LEN} characters).`;
 }
 
+// #3170 S3: the stage form, for a plan stage at its audit run cap (it never names a run id).
+function describeStageAcceptanceCommand(stage) {
+  const name = /^[a-z]+$/.test(String(stage)) ? stage : "<stage>";
+  return "If the user has reviewed the findings and accepts the audit outcome of this stage, record the acceptance " +
+    `from the main conversation: echo "<<${SENTINEL_NAME}: ${name} <reason>>>" ` +
+    `(the user's approval dialog appears; <reason> is at least ${MIN_REASON_LEN} characters).`;
+}
+
 module.exports = {
   ACCEPTABLE_VERDICTS,
   MIN_REASON_LEN,
@@ -141,4 +149,5 @@ module.exports = {
   STAGE_ACCEPTABLE_VERDICTS,
   findStageAcceptance,
   describeAcceptanceCommand,
+  describeStageAcceptanceCommand,
 };

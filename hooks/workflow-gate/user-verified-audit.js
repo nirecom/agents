@@ -21,14 +21,14 @@ const {
   triggerById,
   stepCompleteCause,
 } = require("../lib/audit-triggers");
+const { subCheckCovered } = require("../lib/audit-cover");
 const {
-  evaluateNullFreshnessRecovery,
+  tr5Release,
   filterNullKeySubChecks,
   unsettledAuditRun,
   unreadableArtifacts,
   describeUnreadableArtifacts,
   describeUnsettled,
-  acceptanceReleasesNonNull,
   describeAcceptanceCommand,
   safeRunId,
   ACCEPTABLE_VERDICTS,
@@ -59,13 +59,16 @@ function snapshotStale(audit, plansDir, planSessionId) {
   return { truncated, narrowed };
 }
 
-// The judgment set an arm must cover: TR5's own sub-checks, plus every sub-check
-// whose earliest trigger is at or before TR5 that is not currently settled.
+// The judgment set an arm must cover: TR5's own sub-checks unless covered at their key (#3170 S2),
+// plus every sub-check whose earliest trigger is at or before TR5 that is not currently settled.
 function armJudgmentSet(audit, freshness, planSessionId, plansDir) {
   const own = new Set(triggerById("TR5").sub_checks);
   return filterNullKeySubChecks(ALL_SUB_CHECK_IDS, freshness).filter((id) => {
-    if (own.has(id)) return true;
     const spec = SUB_CHECKS[id];
+    if (own.has(id)) {
+      const ownKey = spec ? inputKeyForSubCheck(id, spec, freshness, planSessionId, plansDir) : null;
+      return !subCheckCovered(audit, id, ownKey);
+    }
     if (!spec || TR_RANK[spec.earliest_tr] > TR_RANK.TR5) return false;
     const key = inputKeyForSubCheck(id, spec, freshness, planSessionId, plansDir);
     return !isSubCheckSettled(audit, id, key);
@@ -225,43 +228,18 @@ function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
       return { authoritative: true };
     }
 
-    // #2323/#2400/#2597: a null freshness_key self-recovers only through the shared predicate
-    // (CONTINUE, or a WARN / BLOCK the user accepted for this run's snapshot; no later BLOCK;
-    // no newer audit run unsettled; code side and per-artifact hashes unchanged since the TR5
-    // run) — the rule the pre-merge backstop applies.
-    const selfRecovering = nullKey && evaluateNullFreshnessRecovery({
-      freshness, tr5Run, laterBlockExists: Boolean(laterBlockExists), unsettledRun: unsettled, overrides,
-    }).approve;
-
-    if (tr5Run && (tr5Run.verdict === "BLOCK" || laterBlockExists)) {
-      // Both null-arm sites share the predicate above, so Stage 1 and Stage 2 cannot drift.
-      if (nullKey) {
-        if (selfRecovering) { approveFn(); return { authoritative: true }; }
-        return arm(filterNullKeySubChecks(ALL_SUB_CHECK_IDS.slice(), freshness), false);
-      }
-      // An acceptance releases only the BLOCK the TR5 run itself carries, never a later
-      // BLOCK it does not speak to (#2256 C13/C22), and never while a newer run is unsettled (#2534).
-      if (!laterBlockExists && acceptanceReleasesNonNull({ tr5Run, overrides, currentFk })) {
-        if (unsettled) return arm(ALL_SUB_CHECK_IDS.slice(), false, { unsettled });
-        approveFn();
-        return { authoritative: true };
-      }
-      if (tr5Run.freshness_key === currentFk) {
-        blockFn(holdReason(tr5Run));
-        return { authoritative: true };
-      }
+    // Stage 1 (a BLOCK run) and the Stage 2 null key release through the rule the pre-merge
+    // backstop applies (tr5Release; #2323/#2400/#2597/#3170 S2), so the sites cannot drift.
+    if (tr5Run && (tr5Run.verdict === "BLOCK" || laterBlockExists || nullKey)) {
+      const rel = tr5Release({ freshness, tr5Run, overrides, unsettled, laterBlockExists });
+      if (rel.action === "approve") { approveFn(); return { authoritative: true }; }
+      if (rel.action === "hold") { blockFn(holdReason(tr5Run)); return { authoritative: true }; }
+      if (rel.why === "unsettled") return arm(ALL_SUB_CHECK_IDS.slice(), false, { unsettled });
       return arm(filterNullKeySubChecks(ALL_SUB_CHECK_IDS.slice(), freshness), false);
     }
 
     // Stage 2 — diff-based re-audit for a missing/non-BLOCK terminal run.
     if (!tr5Run) return arm(ALL_SUB_CHECK_IDS.slice(), false);
-    if (!currentFk) {
-      // Primary fix for #2323: a null freshness_key would otherwise re-arm the USER_VERIFIED
-      // sentinel on every emission, looping forever. When the shared null-freshness
-      // predicate certifies the last TR5 run (selfRecovering), approve instead.
-      if (selfRecovering) { approveFn(); return { authoritative: true }; }
-      return arm(filterNullKeySubChecks(ALL_SUB_CHECK_IDS.slice(), freshness), false);
-    }
 
     // #2534: a newer run still pending / in_progress / frozen has not judged this tree yet.
     if (unsettled) return arm(ALL_SUB_CHECK_IDS.slice(), false, { unsettled });
@@ -274,7 +252,10 @@ function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
       return { authoritative: true };
     }
 
-    return arm(armJudgmentSet(audit, freshness, planSessionId, plansDir), false);
+    const judgmentSet = armJudgmentSet(audit, freshness, planSessionId, plansDir);
+    // Every sub-check is settled or covered by an accepted run at its current key: nothing to judge.
+    if (judgmentSet.length === 0) { approveFn(); return { authoritative: true }; }
+    return arm(judgmentSet, false);
   } catch (e) {
     // Fail-closed once supervisor state is known to exist: an unexpected error
     // must never wave an unaudited user_verification through.

@@ -5,6 +5,7 @@ Criterion: artifact–conversation drift, the audit role of `agents/supervisor-a
 ## Inputs
 
 The prompt carries the transcript path, `--session`, `--format` and the `review-loop-upstream list` rows.
+The trailing `DIALOG_SOURCE=` lines of `list` are not rows; skip them.
 
 ## Per row
 

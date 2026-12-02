@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-2873-cap-confirm-acceptance.js
-// Tests: hooks/lib/pre-confirm-audit.js, bin/workflow/lib/next-step/gate-mode.js, hooks/confirm-checkpoint/pre-confirm-audit-deny.js, hooks/lib/supervisor-block-override.js, hooks/workflow-mark/confirm-approval-handler.js, hooks/lib/null-freshness/acceptance.js, hooks/workflow-mark/confirm-cap-acceptance.js
-// Tags: TL2, scope:issue-specific, supervisor-audit, pre-confirm-audit, confirm-gate, workflow-mark, run-cap, TL1, acceptance
+// Tests: hooks/lib/pre-confirm-audit.js, bin/workflow/lib/next-step/gate-mode.js, bin/workflow/lib/next-step/cap-guidance.js,hooks/confirm-checkpoint/pre-confirm-audit-deny.js, hooks/lib/supervisor-block-override.js, hooks/workflow-mark/confirm-approval-handler.js, hooks/lib/null-freshness/acceptance.js, hooks/workflow-mark/confirm-cap-acceptance.js
+// Tags: TL2, scope:issue-specific, supervisor-audit, pre-confirm-audit, confirm-gate, workflow-mark, run-cap, TL1, acceptance, stage-acceptance
 // #2873: a plan stage whose pre-confirm audit hit its run cap with a WARN / CONTINUE last run lets
 // the user decide at the CONFIRM: the gate asks, the deny opens, and the Allow records the
 // acceptance of that run (actor CONFIRM_<STAGE>). BLOCK, a non-terminal last run, and a stage whose
@@ -79,8 +79,20 @@ caseBegin("stage acceptance releases acceptedOnError and judgeStage", "hooks/lib
 test("stage acceptance releases acceptedOnError and judgeStage", () => SC.acceptanceReleasesStage());
 caseEnd();
 
-caseBegin("a reviewed-verdict refusal of a plan-stage run points at the CONFIRM Allow", "hooks/lib/supervisor-block-override.js");
-test("a reviewed-verdict refusal of a plan-stage run points at the CONFIRM Allow", () => SC.reviewedRefusalGuidesToConfirm());
+caseBegin("the run-id form accepts a stage run that is its stage's last run behind a later TR4 run", "hooks/lib/supervisor-block-override.js");
+test("the run-id form accepts a stage run that is its stage's last run behind a later TR4 run", () => SC.reviewedAcceptsHiddenStageRun());
+caseEnd();
+
+caseBegin("the run-id form refuses a superseded stage run with not-last-stage-run", "hooks/lib/supervisor-block-override.js");
+test("the run-id form refuses a superseded stage run with not-last-stage-run", () => SC.reviewedRefusesSupersededStageRun());
+caseEnd();
+
+caseBegin("the run-id form refuses a non-terminal stage run with run-not-terminal", "hooks/lib/supervisor-block-override.js");
+test("the run-id form refuses a non-terminal stage run with run-not-terminal", () => SC.reviewedRefusesNonTerminalStageRun());
+caseEnd();
+
+caseBegin("the run-id form keeps not-last-terminal-run for TR5 and non-stage runs", "hooks/lib/supervisor-block-override.js");
+test("the run-id form keeps not-last-terminal-run for TR5 and non-stage runs", () => SC.reviewedNonStageKeepsLastTerminalRule());
 caseEnd();
 
 caseBegin("stage acceptance refusals name their code and write nothing", "hooks/lib/supervisor-block-override.js");
@@ -116,4 +128,23 @@ caseEnd();
 
 caseBegin("recordOnConfirm records nothing for a judgment that is not an acceptable cap", "hooks/workflow-mark/confirm-cap-acceptance.js");
 test("recordOnConfirm records nothing for a judgment that is not an acceptable cap", () => HC.otherJudgmentsRecordNothing());
+caseEnd();
+
+// #3170 S3-3: decideAuditGate cap guidance names the stage form (stubbed judgeStage).
+const SF = require("./feature-2873-cap-confirm-acceptance/stage-form-cases");
+
+caseBegin("cap audit-block guidance names the stage form with the verdict and summary", "bin/workflow/lib/next-step/gate-mode.js");
+test("cap audit-block guidance names the stage form with the verdict and summary", () => SF.terminalBlockGuidesToStageForm());
+caseEnd();
+
+caseBegin("cap audit-block guidance does not show the last run id", "bin/workflow/lib/next-step/gate-mode.js");
+test("cap audit-block guidance does not show the last run id", () => SF.noRunIdInCapGuidance());
+caseEnd();
+
+caseBegin("cap with a released last run guides to the stage form without its run id", "bin/workflow/lib/next-step/gate-mode.js");
+test("cap with a released last run guides to the stage form without its run id", () => SF.releasedLastRunGuidesToStageForm());
+caseEnd();
+
+caseBegin("regression: a below-cap BLOCK keeps the run-id acceptance form", "bin/workflow/lib/next-step/gate-mode.js");
+test("regression: a below-cap BLOCK keeps the run-id acceptance form", () => SF.belowCapBlockKeepsRunIdForm());
 caseEnd();

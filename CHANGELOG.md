@@ -380,3 +380,15 @@ Changes: run-tests-baseline now classifies failing tests with a single decision 
 ### FEATURE: PR #3199 (2026-11-30)
 Background: fix(#3166): keep the in-repo worktree base ignored in every repo and ...
 Changes: `git add -A` no longer stages a worktree under `<repo>/.claude/worktrees/` once the repo has been through a session start, a Bash command run by Claude Code, or `/worktree-start`; the limits are listed in `docs/parallel-sessions.md`.;A stale agents-managed global ignore block is re-applied at session start and by `/worktree-start`, and each changed file is announced in one line.;Session start unstages a leftover worktree gitlink under `<repo>/.claude/worktrees/` that was never committed; worktree files and committed gitlinks are left untouched.;The Linux global-gitignore installer now needs `node` and skips with a warning when it is missing. Restart Claude Code and re-run the installer after updating.
+
+### FEATURE: PR #3200 (2026-11-30)
+Background: docs(#3178): drop wording that hard-codes PROJECT_NFR values for the ...
+Changes: Plan and code reviews now report text that assumes one `PROJECT_NFR` value in a repository whose code or prompts serve other projects (#3178).
+
+### FEATURE: PR #3206 (2026-12-01)
+Background: feat(#3170, #2859, #3074): stop re-asking the same decision across th...
+Changes: The supervisor audit no longer re-runs after you accept a WARN or make a formatting-only plan edit, and past the audit run cap you can accept a plan stage by name (`WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED: <stage> <reason>`) whatever the CONFIRM_* setting.;After you answer B (fix upstream) in the upstream-inconsistency pause, the reset to the earliest return step no longer asks you to confirm the same decision again.
+
+### FEATURE: PR #3204 (2026-12-01)
+Background: fix(#2969): stop grant bursts for translated glossary definitions
+Changes: Glossary definitions approved in the plan language can now be written to the glossary in the docs language without a separate `WORKFLOW_GLOSSARY_ACCEPTED` grant for each translated entry (#2969).

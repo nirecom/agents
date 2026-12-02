@@ -116,3 +116,30 @@ caseEnd();
 caseBegin("#2962 a --related term matches its add row case-insensitively", "bin/glossary-promote");
 test("#2962 a --related term matches its add row case-insensitively", () => noNewFailures(fails, related.caseInsensitiveTerm));
 caseEnd();
+
+// #2969: --translated-definitions (part: feat-2529-glossary-promote-atomic/translated-definitions.js).
+const translated = require("./feat-2529-glossary-promote-atomic/translated-definitions");
+
+caseBegin("#2969 promote writes each translated Definition and the intent wording for the rest", "bin/glossary-promote");
+test("#2969 promote writes each translated Definition and the intent wording for the rest", () => noNewFailures(fails, translated.writesTranslations));
+caseEnd();
+
+caseBegin("#2969 a same-language promotion without the option is unchanged", "bin/glossary-promote");
+test("#2969 a same-language promotion without the option is unchanged", () => noNewFailures(fails, translated.sameLanguageUnchanged));
+caseEnd();
+
+caseBegin("#2969 a malformed --translated-definitions use is usage (exit 2) before any write", "bin/glossary-promote");
+test("#2969 a malformed --translated-definitions use is usage (exit 2) before any write", () => noNewFailures(fails, translated.usageErrors));
+caseEnd();
+
+caseBegin("#2969 a translation holding : | backticks, a quote or a backslash is written verbatim and passes the commit check", "bin/glossary-promote");
+test("#2969 a translation holding : | backticks, a quote or a backslash is written verbatim and passes the commit check", () => noNewFailures(fails, translated.metacharTranslations));
+caseEnd();
+
+caseBegin("#2969 an empty JSON object promotes every row in the intent wording", "bin/glossary-promote");
+test("#2969 an empty JSON object promotes every row in the intent wording", () => noNewFailures(fails, translated.emptyObject));
+caseEnd();
+
+caseBegin("#2969 prototype-named keys in the translation file are refused unless a row holds the term", "bin/glossary-promote");
+test("#2969 prototype-named keys in the translation file are refused unless a row holds the term", () => noNewFailures(fails, translated.hostileKeys));
+caseEnd();

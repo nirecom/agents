@@ -108,10 +108,12 @@ function stepFingerprint(sid, step, opts) {
   return fingerprintOf(loadStepInputs(sid, step, opts));
 }
 
-// provenanceFingerprint({ ops, approvalSha }) -> { fingerprint, inputs: { ops, intent_rows, rules } }.
+// provenanceFingerprint({ ops, approvalSha, definitionMatch }) -> { fingerprint, inputs: { ops,
+// intent_rows, rules[, definition_match] } }; definition_match appears only for "skip" (#2969).
 function provenanceFingerprint(args) {
   const a = args || {};
   const inputs = { ops: a.ops || null, intent_rows: a.approvalSha || null, rules: rulesVersion(a).digest };
+  if (a.definitionMatch === "skip") inputs.definition_match = "skip";
   return { fingerprint: fingerprintOfDigests(inputs), inputs };
 }
 

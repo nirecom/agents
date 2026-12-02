@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2814-course-correction-decide.sh
 # Tests: bin/review-loop-upstream, bin/lib/review-loop-upstream/course-correction.sh, bin/lib/concern-ledger/upstream-tag.sh
-# Tags: TL2, review-loop, upstream-inconsistency, concern-ledger, course-correction, security, issue-2814, scope:issue-specific, pwsh-not-required
+# Tags: TL2, review-loop, upstream-inconsistency, concern-ledger, course-correction, security, issue-2814, scope:issue-specific, pwsh-not-required, upstream-b, dialog-source
 # #2814 reopen R6 (T7): decide --choice course-correction --transcript P --uuid U writes the record <fmt>-course-correction-c<cycle>-<id>.md and a decisions.tsv row with 7th column record=<path>,
 # closes the ledger concern like C, and the next list carries prior_choice=course-correction; argument errors exit 2, an unknown uuid 3, a failed accept 1 (decisions.tsv restored, no record);
 # a transcript not the session's own (locate) is refused (F2); a spoof of the own path (trailing space, symlink `..`) exits 2 or records only the own body; a leading-dash --transcript (`--require=`, `-v`) is compared as data, never parsed as a node option.
@@ -309,6 +309,21 @@ case_begin "cc-dash-v-transcript-refused" "bin/lib/review-loop-upstream/course-c
 # The regression check is cc_dash_ck: without `--`, node -v exits 0 and decide does not exit 2 with the refusal.
 cc_dash_ck dv "dash -v" "-v"
 ck_lacks "dash -v: no node version string in output (auxiliary; rc 2 above is the real check)" "$(node -v)" "$UP_OUT$UP_ERR"
+case_end
+
+# #3170 S4-5: the DIALOG_SOURCE lines of `list` (bodies in the sourced part file).
+. "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2814-course-correction-decide/dialog-source.sh"
+
+case_begin "dialog-source-one-line-per-4-pending-rows" "bin/review-loop-upstream"
+ds_five_rows
+case_end
+
+case_begin "dialog-source-none-without-pending-rows" "bin/review-loop-upstream"
+ds_no_rows
+case_end
+
+case_begin "dialog-source-excludes-rows-with-a-choice" "bin/review-loop-upstream"
+ds_choice_excluded
 case_end
 
 echo ""

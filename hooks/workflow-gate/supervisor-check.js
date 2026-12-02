@@ -20,11 +20,10 @@ const { formatFreshnessBackstopReason } = require("../lib/supervisor-report-form
 const { FRESHNESS_BACKSTOP_CAUSE } = require("../lib/audit-triggers");
 const { resolveRepoDir } = require("./repo-resolution");
 const {
-  evaluateNullFreshnessRecovery,
+  tr5Release,
   describeNullFreshnessRefusal,
   unsettledAuditRun,
   describeUnsettled,
-  acceptanceReleasesNonNull,
 } = require("../lib/null-freshness");
 
 // Resolve supervisor state with wsid fallback.
@@ -170,13 +169,13 @@ function checkSupervisorPreMerge(sessionId, mergeKind, hookCwd, opts = {}) {
     // acceptances, #2597); the non-null acceptance rule and the fk
     // comparison below need a key, so they stay on the non-null path (#2400).
     // A newer unsettled run (armed / in_progress / frozen) blocks certification (#2400 run-0003).
+    const release = () => tr5Release({
+      freshness: current, tr5Run, overrides: audit.block_overrides, unsettled: unsettledAuditRun(audit), laterBlockExists,
+    });
     if (!currentFk) {
-      const recovery = evaluateNullFreshnessRecovery({
-        freshness: current, tr5Run, laterBlockExists, unsettledRun: unsettledAuditRun(audit),
-        overrides: audit.block_overrides,
-      });
-      if (recovery.approve) return { authoritative: true };
-      deny(describeNullFreshnessRefusal(recovery));
+      const rel = release();
+      if (rel.action === "approve") return { authoritative: true };
+      deny(describeNullFreshnessRefusal(rel.recovery));
       return { authoritative: true };
     }
 
@@ -195,10 +194,8 @@ function checkSupervisorPreMerge(sessionId, mergeKind, hookCwd, opts = {}) {
     }
 
     if (tr5Run.verdict === "BLOCK") {
-      // The same acceptance rule the user_verification gate applies (#2256 override end-to-end).
-      if (acceptanceReleasesNonNull({ tr5Run, overrides: audit.block_overrides, currentFk })) {
-        return { authoritative: true };
-      }
+      // The same release rule the user_verification gate applies (#2256 override end-to-end, #3170 S2).
+      if (release().action === "approve") return { authoritative: true };
       // Path (i-b), doubled safety net: a fresh BLOCK verdict must never reach
       // the merge. Record the bypass as a layer1 anomaly before denying.
       try {

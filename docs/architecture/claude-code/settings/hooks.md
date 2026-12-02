@@ -109,7 +109,10 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   the reset only when its own call carries that id, and otherwise writes nothing. A failed record or a missing
   `tool_use_id` denies. It also asks for a non-Bash tool, an unsafe sentinel body (`hasUnsafeSentinelBody`, shared
   with `scan-outbound.js`), a reset to a later step, a CONFIRM_* flag not off, or any error. The ask reason lists the
-  past resets (`hooks/workflow-state/reentry/`).
+  past resets (`hooks/workflow-state/reentry/`). A valid B record of the user's upstream-inconsistency answer stands in
+  for the CONFIRM_* ask, and a reset that returns no step to pending is not counted (#3170): [../reset-gate-b-record.md](../reset-gate-b-record.md).
+- `record-upstream-b-answer.js` (PostToolUse, matcher: `AskUserQuestion`, #3170) — writes the `upstream_b_choice` events
+  of a human B answer to the upstream-inconsistency dialog; fail-open. Contract: [../reset-gate-b-record.md](../reset-gate-b-record.md).
 - `stop-sentinel-unapplied-notice.js` (Stop) — backstop for #2877 / #2902: scans the transcript (`stop-sentinel-unapplied-notice/scan.js`)
   for sentinels emitted by the main conversation that have a receipt but no applied outcome, and tells the user once
   through `systemMessage` only; it never blocks the stop. Sentinels a fork or subagent could not emit are
