@@ -185,5 +185,4 @@ console.log("leaked=" + (leaked.join(",") || "-") + " missing_events=" + (missin
     assert_eq "H6/class-members-not-top-level" "leaked=- missing_events=- unprojected=-" "$NODE_OUT"
 fi
 
-feature_banner
 finish "class-members-history"

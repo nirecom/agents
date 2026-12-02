@@ -17,6 +17,7 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+use_glossary_fixture
 
 # The table is deliberately written out here rather than derived from the source: a test
 # that reads its expectations from the module under test asserts nothing. Each entry is
@@ -47,6 +48,8 @@ const SAMPLE = {
   step_reentry: { step: "research", cause: "reset", trigger_id: "voc:1" },
   reentry_ask: { target: "research", steps: ["research"], tool_use_id: "toolu_voc" },
   reentry_approval: { step: "research", reason: "approved by user" },
+  upstream_b_choice: { dialog_id: "codex-review-loop.upstream-inconsistency", format: "detail-plan", review_run: { cycle: 1, reentry: 0, round: 1 }, concern: { kind: "reviewer", id: "c1" }, return_step: "outline", tool_use_id: "toolu_voc" },
+  upstream_b_ask_skip: { target: "outline", upstream_b_seq: 1, tool_use_id: "toolu_voc" },
 };
 const KINDS = Object.keys(SAMPLE);
 const mk = (kind, over) => Object.assign({ kind: kind, provenance: "observed", origin: "vocab-test" }, SAMPLE[kind] || {}, over || {});
@@ -57,7 +60,7 @@ JS
 )
 
 case_begin "ev1-event-kinds-set-equality" "hooks/workflow-state/state-io/events.js"
-echo "== EV1: EVENT_KINDS is exactly the sixteen documented kinds, in both directions =="
+echo "== EV1: EVENT_KINDS is exactly the eighteen documented kinds, in both directions =="
 if run_case "EV1/event-kinds-set-equality"; then
     next_sid
     _ev_script=$(cat <<'JS'
@@ -69,7 +72,7 @@ console.log([exported.length, missing.join(",") || "-", extra.join(",") || "-"].
 JS
 )
     nodejs "$SID" "$PRE$VOCAB_JS$_ev_script"
-    assert_eq "EV1/event-kinds-set-equality" "16 - -" "$NODE_OUT"
+    assert_eq "EV1/event-kinds-set-equality" "18 - -" "$NODE_OUT"
 fi
 case_end
 
@@ -444,5 +447,4 @@ JS
 fi
 case_end
 
-feature_banner
 finish "event-vocabulary"

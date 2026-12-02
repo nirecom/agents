@@ -71,7 +71,7 @@ if run_case "C-b/same-step-race"; then
 for (let i = 0; i < 10; i++) S.markStep(process.env.SID, "run_tests", process.env.ST);
 console.log("DONE");
 '
-    for st in complete pending; do
+    for st in complete in_progress; do
         (cd "$SCRIPT_CHECKOUT_ROOT" && env \
             WORKFLOW_STATE_DIR="$WF_NATIVE" AGENTS_MAIN_ROOT="$CFG_NATIVE" \
             HOME="$ISO_HOME" USERPROFILE="$ISO_HOME_NATIVE" SID="$SID_B" ST="$st" \
@@ -85,7 +85,7 @@ const ev = rd().events.filter((e) => e.kind === "step_status" && e.step === "run
 const last = ev[ev.length - 1];
 const kinds = new Set(ev.map((e) => e.status));
 console.log("n=" + ev.length +
-            " both_statuses=" + (kinds.has("complete") && kinds.has("pending")) +
+            " both_statuses=" + (kinds.has("complete") && kinds.has("in_progress")) +
             " last_wins=" + (cur().steps.run_tests.status === last.status));
 '
     assert_eq "C-b/same-step-race" "n=20 both_statuses=true last_wins=true" "$NODE_OUT"
