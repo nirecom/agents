@@ -408,3 +408,7 @@ Changes: Code and test reviews now receive the approved intent, outline and deta
 ### FEATURE: PR #3223 (2026-12-03)
 Background: feat(#2488): add the test debt audit with the test abstract node and a local test compute node
 Changes: Tests that fail, run heavy, or run long on main are now tracked in one test debt ledger instead of one issue per failure; an opt-in nightly test debt audit finds them, links each to the PR that caused it, and proposes ledger updates as a pull request.
+
+### FEATURE: PR #3224 (2026-12-04)
+Background: fix(#3207): do not block moved or split tests for findings the original already had
+Changes: Moving or splitting an existing test is no longer blocked for problems the original test already had. Trim or `git mv` the original before writing the new file, and commit both together.
