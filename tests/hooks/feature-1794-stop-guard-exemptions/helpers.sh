@@ -3,7 +3,7 @@
 # Tags: stop-hook, supervisor-guard, exemption, session-marker, regression-1794, scope:issue-specific, pwsh-not-required, TL2
 #
 # State/marker seeding and hook drivers for the #1794/#1665/#1685 stop-guard
-# exemption suite. Sourced by tests/hooks/feature-1794-stop-guard-exemptions.sh.
+# exemption suite. Sourced by tests/hooks/feature-1794-stop-guard-exemptions*.sh.
 # Expects SCRIPT_CHECKOUT_ROOT, _SCRIPT_CHECKOUT_ROOT_NODE, RWT, and the pass/fail/skip counters.
 
 STATEIO_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io.js"
@@ -19,11 +19,11 @@ MARK_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark.js"
 NEXT_STEP="$SCRIPT_CHECKOUT_ROOT/bin/workflow/next-step"
 PLAN_FIXTURE_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/plan-approval-fixture.js"
 
-# xfail pins (#3113): SessionStart no longer adopts the upstream, so the I-case inheritance rows
-# are known gaps. xfail.sh shares the entrypoint's FAIL counter; the entrypoint calls xfail_summary.
-XFAIL_ISSUE='#3113'
-# shellcheck source=/dev/null
-. "$SCRIPT_CHECKOUT_ROOT/tests/lib/xfail.sh"
+# f1794_assert_eq <name> <want> <got> — one named equality check through the entrypoint's pass/fail.
+f1794_assert_eq() {
+    if [ "$2" = "$3" ]; then pass "$1"
+    else fail "$1 — want=$(printf '%q' "$2") got=$(printf '%q' "$3")"; fi
+}
 
 make_tmp() { mktemp -d 2>/dev/null || mktemp -d -t 'stopexempt1794'; }
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }

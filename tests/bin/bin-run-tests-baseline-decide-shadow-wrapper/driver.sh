@@ -20,7 +20,8 @@ DRV_REL="tests/bin/x.sh"
 # the return code, RTB_EXEC_* and RTB_EXEC_SEQ into DRV_SNAP on one line. The caller sets SEQ.
 drv_call() {
   local rc=0
-  WS_STUB_MODE="$1"
+  # Exported: rtb_exec_one runs the stub launcher in a separate process (#2488 test abstract node).
+  export WS_STUB_MODE="$1"
   rtb_exec_one "$2" "$DRV_REL" 20 "$3" || rc=$?
   DRV_SNAP="rc=$rc RC=${RTB_EXEC_RC} TO=${RTB_EXEC_TIMEDOUT} UNS=${RTB_EXEC_UNSUPPORTED} DEC=${RTB_EXEC_DECOY} ST=${RTB_EXEC_STATE} UNR=${RTB_EXEC_UNRUNNABLE} SEQ=${RTB_EXEC_SEQ}"
 }

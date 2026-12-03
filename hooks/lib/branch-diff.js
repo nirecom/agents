@@ -168,6 +168,7 @@ function computeScopeDrift(changedFiles, declaredFiles) {
 
 module.exports = {
   toWindowsPath,
+  resolveMergeBase,
   computeWorkingTreeDiff,
   parseDetailFilesToModify,
   computeScopeDrift,

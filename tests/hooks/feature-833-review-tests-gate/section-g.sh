@@ -37,10 +37,11 @@ m.markReviewTestsComplete(process.argv[1], JSON.parse(process.argv[2]), {});
 " -- "$1" "$2" 2>/dev/null
     )
 }
-# The wsid field is dropped from the projection when it is null: pinned to #3113 (xfail.sh counts an XPASS in FAIL).
-XFAIL_ISSUE='#3113'
-# shellcheck source=tests/lib/xfail.sh
-. "$_SECTION_G_SCRIPT_CHECKOUT_ROOT/tests/lib/xfail.sh"
+# The wsid field is dropped from the projection when it is null (#3113): each wsid assertion sits in
+# its own case below, pinned in tests/test-debt-ledger.tsv. run_g3b / run_g6 leave the probe here.
+G3B_RESULT_WSID=""
+G6_RESULT_WSID=""
+g_assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 — want=$(printf '%q' "$2") got=$(printf '%q' "$3")"; fi; }
 
 # ============================================================================
 # Section G: checkReviewTests unit tests + markReviewTestsComplete error guard
@@ -178,7 +179,7 @@ process.stdout.write(rsm && rsm.v === 2 && rsm.files ? 'HAS_MANIFEST' : 'NO_MANI
     else
         fail "G6. expected HAS_MANIFEST, got manifest=$result_manifest"
     fi
-    xfail_eq "G6(wsid). markReviewTestsComplete success -> wsid field written to state" HAS_WSID "$result_wsid"
+    G6_RESULT_WSID="$result_wsid"
 }
 
 run_g3b() {
@@ -210,7 +211,7 @@ process.stdout.write(rt ? rt.status : 'MISSING');
     else
         fail "G3b. expected complete, got status=$result_status"
     fi
-    xfail_eq "G3b(wsid). markReviewTestsComplete always writes wsid field (null or sid)" HAS_WSID "$result_wsid"
+    G3B_RESULT_WSID="$result_wsid"
 }
 
 run_g7() {
@@ -272,8 +273,13 @@ run_g1
 run_g2
 run_g3
 run_g3b
+case_begin "g3b-wsid-always-written" "hooks/workflow-state/state-io.js"
+g_assert_eq "G3b(wsid). markReviewTestsComplete always writes wsid field (null or sid)" HAS_WSID "$G3B_RESULT_WSID"
+case_end
 run_g4
 run_g5
 run_g6
+case_begin "g6-wsid-written-on-success" "hooks/workflow-state/state-io.js"
+g_assert_eq "G6(wsid). markReviewTestsComplete success -> wsid field written to state" HAS_WSID "$G6_RESULT_WSID"
+case_end
 run_g7
-xfail_summary

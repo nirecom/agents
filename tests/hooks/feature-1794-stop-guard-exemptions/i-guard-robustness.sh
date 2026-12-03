@@ -4,7 +4,7 @@
 # I12 / I13 — robustness of the #1794 adoption exemption, through the REAL spawned guards against a
 # REAL inherited session-downstream (seed_upstream_and_inherit): I12 scope (only the C2 scheduled-review
 # arm is zeroed; a C1 sentinel hang still blocks), I13 idempotency (skills/_shared/test-design.md).
-# Sourced by tests/hooks/feature-1794-stop-guard-exemptions.sh.
+# Sourced by tests/hooks/feature-1794-stop-guard-exemptions-inherited-robustness.sh.
 
 # I12: inherited-only downstream + a real C1 sentinel-hang transcript and NO supervisor state; after two
 # positive anchors (inherited-only, detectSentinelHang fires) C2 must block with the C1 cause.
@@ -25,8 +25,8 @@ process.stdout.write(String(detectSentinelHang(process.env.TP)));" 2>&1)
     [ "$C2_RC" -eq 2 ] || problems="$problems [c2-rc=$C2_RC]"
     echo "$C2_OUT" | grep -q '"decision":"block"' || problems="$problems [c2-not-block:$C2_OUT]"
     echo "$C2_OUT" | grep -q 'sentinel hang' || problems="$problems [wrong-cause:$C2_OUT]"
-    # #3113: the inherited-only anchor fails — SessionStart no longer adopts the upstream.
-    xfail_eq "I12: a real C1 sentinel hang still blocks C2 on an inherited-only downstream" "" "$problems"
+    # #3113 (ledger pin): the inherited-only anchor fails — SessionStart no longer adopts the upstream.
+    f1794_assert_eq "I12: a real C1 sentinel hang still blocks C2 on an inherited-only downstream" "" "$problems"
 }
 
 # I13: C4 idempotency both ways on ONE fixture — (a) inherited-only downstream: three silent exit-0 runs
@@ -61,6 +61,6 @@ run_I13() {
     done
     rm -rf "$tmp" 2>/dev/null || true
 
-    # #3113: the inherited-only anchor fails and C4 never re-arms on the un-inherited downstream.
-    xfail_eq "I13: C4 is idempotent on an unchanged state in both directions (3x silent, then 3x identical block)" "" "$problems"
+    # #3113 (ledger pin): the inherited-only anchor fails and C4 never re-arms on the un-inherited downstream.
+    f1794_assert_eq "I13: C4 is idempotent on an unchanged state in both directions (3x silent, then 3x identical block)" "" "$problems"
 }

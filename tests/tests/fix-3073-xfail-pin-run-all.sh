@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # fix-3073-xfail-pin-run-all.sh — an xfail pin keeps a known gap out of run-all's failures (#3073).
 # Tests: tests/run-all.sh, bin/lib/run-all-classify.sh, bin/lib/run-all-report.sh, tests/lib/xfail.sh
-# Tags: tests, run-all, xfail, report, exit-code, scope:issue-specific
+# Tags: tests, run-all, xfail, report, exit-code, scope:issue-specific, test-debt-ledger, ledger-pin, node, tl2
 
 # WHY: #3073 pins the known gaps of the main-branch suite with xfail_* instead of leaving them red.
 # That only works if run-all counts an unmet pin as no failure (T-X1), still fails a met pin, so a
@@ -85,6 +85,99 @@ if [ "$X_RC" -ne 0 ]; then fx_pass "T-X3. an unpinned failing assertion: run-all
 else fx_fail "T-X3. an unpinned failing assertion: run-all exits non-zero (rc=0)"; x_diag; fi
 x_has '^[[:blank:]]*FAIL:.*x3-unpinned\.sh'
 fx_check $? "T-X3. the file appears on a FAIL: line"
+case_end
+
+# WHY one file: the test debt ledger pin (#2488) is the node-scoped, out-of-source sibling of the
+# xfail pin above — a ledger row for this compute node turns a failing unit into XFAIL (counted in
+# PASS, exit 0), a passing pin into an informational XPASS, and a run without pins stays
+# byte-identical to before. Helpers, fixture units and the report driver: fix-3073-xfail-pin-run-all/.
+
+# TL3 gap: the late-hit transitions are driven by setting RUN_ALL_LATE_IDS on the real report
+# library, not by a real grandchild that writes its hit record after run-all reported the unit;
+# a worker-dispatched run on a named compute node is not exercised end to end.
+
+mkdir -p "$FX_TMP_ROOT/ledger-pin" || { fx_fail "ledger pin temp root could not be built"; fx_finish; }
+TMP_ROOT="$(np "$FX_TMP_ROOT/ledger-pin")"
+readonly TMP_ROOT
+ROOT_N="$(np "$FX_REPO_ROOT")"
+readonly ROOT_N
+PARTS="$(dirname "${BASH_SOURCE[0]}")/fix-3073-xfail-pin-run-all"
+. "$PARTS/setup.sh"
+. "$PARTS/launched-cases.sh"
+. "$PARTS/driver-cases.sh"
+
+tp_setup || { fx_fail "ledger pin fixture setup"; fx_finish; }
+
+case_begin "no-ledger-run-is-byte-identical-to-before" "tests/run-all.sh"
+tp_case_golden_without_ledger
+case_end
+
+case_begin "header-only-ledger-run-is-byte-identical-to-before" "tests/run-all.sh"
+tp_case_golden_with_header_only_ledger
+case_end
+
+case_begin "file-pin-turns-a-fail-into-xfail-counted-in-pass" "tests/run-all.sh"
+tp_case_file_pin_is_xfail
+case_end
+
+case_begin "default-ledger-name-and-node-pin-a-file" "tests/run-all.sh"
+tp_case_default_ledger_and_node
+case_end
+
+case_begin "other-node-flaky-and-heavy-rows-pin-nothing" "tests/run-all.sh"
+tp_case_pins_without_effect
+case_end
+
+case_begin "child-xfail-and-xpass-lines-are-neutralized" "bin/lib/run-all-report.sh"
+tp_case_child_lines_are_neutralized
+case_end
+
+case_begin "harness-case-pin-and-file-pin-xpass-end-to-end" "tests/run-all.sh"
+tp_case_harness_case_pin_and_file_xpass
+case_end
+
+case_begin "case-pin-needs-every-failing-case-pinned" "bin/lib/run-all-report.sh"
+tp_case_case_pins
+case_end
+
+case_begin "timeout-is-never-pinned" "bin/lib/run-all-report.sh"
+tp_case_timeout_is_never_pinned
+case_end
+
+case_begin "late-hit-keeps-a-file-pinned-xfail" "bin/lib/run-all-report.sh"
+tp_case_late_hit_keeps_file_pinned_xfail
+case_end
+
+case_begin "late-hit-fails-a-case-pinned-xfail" "bin/lib/run-all-report.sh"
+tp_case_late_hit_fails_case_pinned_xfail
+case_end
+
+case_begin "late-hit-turns-an-xpass-into-xfail" "bin/lib/run-all-report.sh"
+tp_case_late_hit_turns_xpass_into_xfail
+case_end
+
+case_begin "late-hit-on-file-pinned-skip-or-unrunnable-is-xfail" "bin/lib/run-all-report.sh"
+tp_case_late_hit_on_file_pinned_skip_and_unrunnable
+case_end
+
+case_begin "late-hit-on-unpinned-units-is-unchanged" "bin/lib/run-all-report.sh"
+tp_case_late_hit_on_unpinned_units_is_unchanged
+case_end
+
+case_begin "malformed-ledger-warns-and-pins-nothing" "bin/lib/run-all-report.sh"
+tp_case_malformed_ledger_pins_nothing
+case_end
+
+case_begin "pin-key-ignores-dot-slash-and-target-root" "bin/lib/run-all-report.sh"
+tp_case_pin_key_forms
+case_end
+
+case_begin "pin-key-never-matches-a-look-alike-or-foreign-path" "bin/lib/run-all-report.sh"
+tp_case_pin_key_no_false_match
+case_end
+
+case_begin "all-sweep-applies-ledger-pins-to-absolute-paths" "tests/run-all.sh"
+tp_case_sweep_pins
 case_end
 
 fx_finish

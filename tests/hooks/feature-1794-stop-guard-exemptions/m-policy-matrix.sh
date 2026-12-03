@@ -1,4 +1,4 @@
-# m-policy-matrix.sh — M1-M3: EXEMPTION_MATRIX (hooks/lib/stop-exemption-policy.js) cross-checked against each consumer's actual implementation. The matrix is declarative-only, so nothing enforces it at runtime — these cases ARE the enforcement. Sourced by tests/hooks/feature-1794-stop-guard-exemptions.sh.
+# m-policy-matrix.sh — M1-M3: EXEMPTION_MATRIX (hooks/lib/stop-exemption-policy.js) cross-checked against each consumer's actual implementation. The matrix is declarative-only, so nothing enforces it at runtime — these cases ARE the enforcement. Sourced by tests/hooks/feature-1794-stop-guard-exemptions-policy-matrix.sh.
 # Tests: hooks/lib/stop-exemption-policy.js, hooks/stop-premature-stop-guard.js
 # Tags: stop-hook, exemption-matrix, regression-1794, scope:issue-specific, pwsh-not-required, TL1
 

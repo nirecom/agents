@@ -9,7 +9,7 @@ The contract has three layers, each with one owner:
 |---|---|---|
 | Unit state | `bin/lib/run-all-classify.sh` (`rac_classify`) | What happened to one test file (PASS / FAIL / SKIP / UNRUNNABLE / TIMEOUT / UNSUPPORTED) |
 | Case records | language wrappers, `tests/lib/harness.sh` | What happened to each case inside it (`cases.tsv`) |
-| Report | `bin/lib/run-all-report.sh` | The lines a reader parses (file-level, case-level, `Results:`, `RUN_CONTRACT:`) |
+| Report | `bin/lib/run-all-report.sh` (test debt ledger pins: `bin/lib/run-all-pin.sh`) | The lines a reader parses (file-level, case-level, `Results:`, `RUN_CONTRACT:`) |
 
 How a test is launched (registry `launch` block, placeholders, wrappers): [test-language-registry.md](test-language-registry.md) §Launch.
 Scheduling, lanes and the deadline: [test-runner-parallelism.md](test-runner-parallelism.md).
@@ -119,7 +119,10 @@ Two markers let a test report a large or unstable set compactly: `[count=N]` and
 | `FAIL: <file> (exit 124)` + `TIMEOUT: <file> (<N>s)` | unit TIMEOUT |
 | `UNRUNNABLE: <file> (missing: <label>)` | unit UNRUNNABLE; no case lines, launcher note dropped |
 | `UNSUPPORTED: <file> (language: <id>; not run)` | not launched; listed again at the end |
+| `XFAIL: <file> (exit <rc>)` | unit FAIL that the test debt ledger pins (below); never a `FAIL:` line |
+| `PASS: <file>` + `XPASS: <file> (test-debt-ledger)` | unit PASS whose `(file)` row the ledger pins |
 | `<STATE> <file>::<case> target=<target>` | case-level result line, one per resolved record |
+| `XPASS: <file>::<case> (test-debt-ledger)` | after the `PASS` case line of a case the ledger pins |
 
 Case-level rules:
 
@@ -133,17 +136,42 @@ The tail (`rar_tail`):
 UNSUPPORTED: <file> (language: <id>; not run)
 Missing runtimes: Pester>=5.0 (2 files), pwsh (1 file)
 HIT: <detail>
-Results: PASS=p  FAIL=f  SKIP=s  UNRUNNABLE=u  TIMEOUT=t  HITS=h
+Results: PASS=p  FAIL=f  SKIP=s  UNRUNNABLE=u  TIMEOUT=t  HITS=h  XFAIL=x  XPASS=y
 RUN_CONTRACT: PASS=p FAIL=f SKIP=s EXECUTED=p+f+s UNRUNNABLE=u TIMEOUT=t HITS=h
 ```
 
 `Missing runtimes:` appears only when `UNRUNNABLE > 0`; a unit a late hit turned into a FAIL leaves it.
-`HIT:` lines and ` HITS=h` appear only when `h > 0`: guard, decoy or worktree-change hits no test could be named for ([test-command-guard.md](test-command-guard.md) "Install points and the hit report"). Absent `HITS=` and `HITS=0` mean the same. A run with `HITS > 0` exits 1 and never completes `run_tests`; `bin/run-tests-baseline` refuses to classify it (exit 6, `BASELINE_HITS: count=N` then the `HIT:` lines). `TIMEOUT` is a subset of `FAIL`; `UNRUNNABLE` is outside `EXECUTED`. `tests/run-all.sh` exits 1 when `FAIL > 0`; an UNRUNNABLE-only run exits 0, and the readers below are what keep it from counting as green.
+`HIT:` lines and ` HITS=h` appear only when `h > 0`: guard, decoy or worktree-change hits no test could be named for ([test-command-guard.md](test-command-guard.md) "Install points and the hit report"). Absent `HITS=` and `HITS=0` mean the same. A run with `HITS > 0` exits 1 and never completes `run_tests`; `bin/run-tests-baseline` refuses to classify it (exit 6, `BASELINE_HITS: count=N` then the `HIT:` lines). `TIMEOUT` is a subset of `FAIL`; `UNRUNNABLE` is outside `EXECUTED`. `tests/run-all.sh` exits 1 when `FAIL > 0` or `HITS > 0`, and 77 when nothing passed (`PASS` here counts XFAIL units too); an UNRUNNABLE-only run exits 0, and the readers below are what keep it from counting as green.
+`  XFAIL=x` and `  XPASS=y` appear only when non-zero, like `  HITS=h`, so a run with no ledger pins prints what it always printed. `p` is the PASS units plus the XFAIL units (an XPASS unit is already among the PASS units), so `RUN_CONTRACT:` keeps its schema and `hooks/lib/run-contract.js` reads a pinned run unchanged.
+
+## Pins from the test debt ledger
+
+The test debt ledger (`tests/test-debt-ledger.tsv`, format owned by `bin/lib/test-debt-ledger.js`; written by the test debt audit, [test-debt-audit.md](test-debt-audit.md)) lists known failures per test compute node. Its `xfail` rows with state `pinned` let a run report such a failure as `XFAIL` instead of `FAIL`, so one known failure does not hold every session's `run_tests` open.
+
+**Loading**: `tests/run-all.sh` calls `rar_pin_load <ledger> <node>` before any unit is reported; the ledger is `RUN_ALL_TEST_DEBT_LEDGER`, else `tests/test-debt-ledger.tsv`, and the node is `RUN_ALL_TEST_COMPUTE_NODE` (the tag the test abstract node sets, [test-abstract-node.md](test-abstract-node.md)), else `local`. `RUN_ALL_PIN_BASE` picks which ledger is read, and `rar_pin_load` unsets it at once so a nested run or a test never inherits it:
+
+| `RUN_ALL_PIN_BASE` | Ledger read |
+|---|---|
+| unset (a direct `tests/run-all.sh`) | the working-tree file |
+| a commit id (the `/run-tests` worker passes the merge base) | the file as committed at that commit (`git show <base>:./<name>`); none there pins nothing. A row the branch adds therefore pins nothing before it is merged |
+| `none` (the worker found no merge base) | nothing; stderr `no merge base; no ledger pins applied` |
+| empty, or not hex | nothing; stderr `RUN_ALL_PIN_BASE is not a commit id` |
+
+A header-only ledger (what a repo ships) pins nothing and needs no `node`; a malformed ledger, or no `node` on PATH, warns on stderr and pins nothing. A key matches the path as run-all reports it, after leading `./` and the run's target root prefix (under `--all` or a no-argument run) are removed.
+
+**Classification**: the pins act in the report layer, on the unit state `rac_classify` already settled, independently of the source xfail of `tests/lib/xfail.sh` (whose rules, XPASS counted as a failure included, are unchanged):
+
+- A unit FAIL (never a TIMEOUT) becomes `XFAIL: <file> (exit N)`, counted in `XFAIL` and not in `FAIL`, when its `(file)` row is pinned, or when its cases cover it: all three of (1) `cases.tsv` holds at least one FAIL (or `OPEN`) case, (2) every such case is pinned, (3) `fail-details.tsv` holds no failure outside a case (seq `0`, case `-`).
+- In that unit, a pinned FAIL case line reads `XFAIL <file>::<case> …`; a pinned case that passed adds an `XPASS:` case line.
+- A PASS unit with a pinned `(file)` row adds `XPASS: <file> (test-debt-ledger)`. XPASS is never a failure here: it tells the test debt audit to drop the row.
+- A late hit (`rar_hits`) names no case, so only a `(file)` pin covers it: an XFAIL unit with a `(file)` pin stays XFAIL, one pinned through its cases becomes `FAIL`, and any other unit becomes `XFAIL` with a `(file)` pin and `FAIL` without.
+
+Because a pinned failure prints no `FAIL:` line, it never reaches `failing-list.js` or the baseline comparison. The baseline re-run (`runFile`) applies no pins.
 
 ## Neutralization of child output
 
 A test's stdout and stderr are replayed before its own result lines, so a test printing a result-shaped line could forge one.
-`rar_neutralize` (shell builtins, no fork per line) prefixes `[run-all:neutralized] ` to every child line that, after leading blanks, starts with `RUN_CONTRACT:`, `UNRUNNABLE:`, `TIMEOUT:`, `Missing runtimes:`, `Results:`, `FAIL: … (exit N)`, or `<STATE> <anything>::` for a case state (the file path may hold spaces).
+`rar_neutralize` (shell builtins, no fork per line) prefixes `[run-all:neutralized] ` to every child line that, after leading blanks, starts with `RUN_CONTRACT:`, `UNRUNNABLE:`, `TIMEOUT:`, `HIT:`, `XFAIL:`, `XPASS:`, `Missing runtimes:`, `Results:`, `FAIL: … (exit N)`, or `<STATE> <anything>::` for a case state (the file path may hold spaces).
 Only lines printed by `rar_unit` / `rar_tail` reach readers unprefixed; readers anchor their patterns at line start.
 
 ## Readers and `run_outcome=unrunnable`

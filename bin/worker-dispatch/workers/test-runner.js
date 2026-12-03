@@ -13,6 +13,8 @@
 const { run: spawnRun, scriptExists } = require("../spawn");
 const { load: loadRepoSettings } = require("../../../hooks/lib/repo-settings");
 const { sameRepo } = require("../../../hooks/lib/same-repo");
+const { runSuite } = require("../../lib/test-abstract-node");
+const { resolveMergeBase } = require("../../../hooks/lib/branch-diff");
 
 // Separators are ASCII blanks only: each one is in run-all-report.sh _RAR_REPORT_RE's set, so a line
 // matched here is one the runner's neutralizer prefixes when a child prints it.
@@ -177,15 +179,22 @@ function run(payload, ctx) {
 
   let res = null;
   try {
-    res = spawnRun(entry, {
+    // The test abstract node picks the compute node (#2488); spawn's invariants stay in this launch.
+    res = runSuite({
+      cwd: payload.cwd,
+      args: lead.concat(payload.test_args || []),
+      // Test debt ledger pins come from the merge base: a pin the branch adds cannot turn this gate green.
+      env: { RUN_ALL_TARGET_ROOT: payload.cwd, RUN_ALL_PIN_BASE: resolveMergeBase(payload.cwd) || "none" },
+      timeoutMs: (payload.timeout_seconds || 120) * 1000,
+    }, (req) => spawnRun(entry, {
       anchors,
       command: "bash",
       script: key,
-      args: lead.concat(payload.test_args || []),
-      cwd: payload.cwd,
-      extraEnv: { RUN_ALL_TARGET_ROOT: payload.cwd },
-      timeoutMs: (payload.timeout_seconds || 120) * 1000,
-    });
+      args: req.args,
+      cwd: req.cwd,
+      extraEnv: req.env,
+      timeoutMs: req.timeoutMs,
+    }));
   } catch (e) {
     return {
       status: "runner-error",

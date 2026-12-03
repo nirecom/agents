@@ -471,12 +471,12 @@ every report line: [test-result-contract.md](test-result-contract.md).
 | `bin/lib/run-all-parallelism.sh` | SSOT for the measured record's schema and non-evaluating parser, host identity, OS attribute, and both limits' `.env` lookup; sourced, never executed |
 | `bin/lib/run-all-durations.sh` | SSOT for the per-test duration ledger schema, key/tier computation, and the append-only segment reader/writer; sourced, never executed |
 | `bin/lib/run-all-launch.sh` | Per-file launch as the matched registry entry's `launch` says (`test-language-registry.md`), and the per-run state-dir pin; sourced, never executed |
-| `bin/lib/run-all-classify.sh`, `bin/lib/run-all-report.sh`, `bin/lib/timed-exec.sh` | Unit state, report lines and `neutralize_stream`, per-file timeout ([test-result-contract.md](test-result-contract.md)); sourced, never executed |
+| `bin/lib/run-all-classify.sh`, `bin/lib/run-all-report.sh`, `bin/lib/run-all-pin.sh`, `bin/lib/timed-exec.sh` | Unit state, report lines and `neutralize_stream`, test debt ledger pins, per-file timeout ([test-result-contract.md](test-result-contract.md)); sourced, never executed |
 | `bin/lib/run-all-ledger-migrate.sh` | Time-limited carry-over of pre-#2079 duration and baseline segments; sourced, never executed |
 | `bin/calibrate-test-parallelism.sh` | The measurement tool (modules in `bin/calibrate-test-parallelism/`); unreachable from a normal run |
 | `bin/lib/test-host-lanes.sh` | Max jobs per host, the host width rule, and the lane lease shared with `bin/find-tests-for-source.sh`; sourced, never executed. Its siblings `test-host-lanes-share.sh`, `test-host-alloc.sh`, `test-host-load.sh` and `test-host-load-probe.sh` hold the run-all per-run lane cap, slow start, the memory limit and load scale-in (`test-host-lanes.md`) |
 | `bin/test-lanes-status.sh` | Read-only listing of who holds which lane |
-| `bin/worker-dispatch/workers/test-runner.js` | Prepends `--deadline` and `-j` when building the runner argv |
+| `bin/worker-dispatch/workers/test-runner.js` | Prepends `--deadline` and `-j` when building the runner argv; starts the run through the test abstract node ([test-abstract-node.md](test-abstract-node.md)) |
 | `tests/tests/feature-1832-run-all-parallel/` | The suite covering every invariant above |
 | `skills/_shared/test-design.md` | Author-facing `# Serial:` rules |
 | `skills/run-tests/SKILL.md` | Operator-facing `/run-tests` procedure and payload rules |

@@ -1,0 +1,80 @@
+"use strict";
+// bin/lib/audit-test-debt/cli.js — bin/audit-test-debt's argument handling and run lock (#2488).
+// Usage: audit-test-debt [--node <name>] [--dry-run] [--file-timeout <s>] | --release-lock [--node <name>]
+// Exit: 0 audited, or a live run already holds the lock; 1 a stale lock, an invalid run, or a failure;
+// 2 usage.
+const path = require("node:path");
+const { statePaths, defaultCacheDir } = require("./state");
+const lock = require("./lock");
+
+const USAGE = "usage: audit-test-debt [--node <name>] [--dry-run] [--file-timeout <s>] | --release-lock [--node <name>]";
+
+function parseArgs(argv) {
+  const o = { node: null, dryRun: false, releaseLock: false, fileTimeout: undefined };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--release-lock") o.releaseLock = true;
+    else if ((a === "--node" || a === "--file-timeout") && i + 1 < argv.length) {
+      const v = argv[++i];
+      if (a === "--node") o.node = v;
+      else if (/^[1-9]\d*$/.test(v)) o.fileTimeout = Number(v);
+      else return null;
+    } else return null;
+  }
+  return o;
+}
+
+function forgeOf(repoDir, git) {
+  const url = git(["remote", "get-url", "origin"], { cwd: repoDir });
+  const fr = require("../../../hooks/lib/forge-router");
+  const ch = fr.resolveCodehostDescriptor(url.status === 0 ? url.stdout.trim() : "", repoDir);
+  const opts = { projectRoot: repoDir };
+  return {
+    openPullRequestForBranch: (dir, branch) => ch.openPullRequestForBranch(dir, branch, opts),
+    createPullRequest: (dir, req) => ch.createPullRequest(dir, req, opts),
+  };
+}
+
+function main(argv, { out = (l) => process.stdout.write(`${l}\n`), err = (l) => process.stderr.write(`${l}\n`) } = {}) {
+  const o = parseArgs(argv);
+  if (!o) { err(USAGE); return 2; }
+  const { audit, git, redact } = require("./audit");
+  const top = git(["rev-parse", "--show-toplevel"], { cwd: process.cwd() });
+  if (top.status !== 0) { err("audit-test-debt: run it from inside the audited repository"); return 2; }
+  const repoDir = path.resolve(top.stdout.trim());
+  const tan = require("../test-abstract-node");
+  let node;
+  try { node = tan.resolveNode(repoDir).NAME; } catch (e) { err(`audit-test-debt: ${e.message}`); return 2; }
+  if (o.node && o.node !== node) {
+    err(`audit-test-debt: --node ${o.node} is not this host's test compute node (${node})`);
+    return 2;
+  }
+  const p = statePaths({ cacheDir: defaultCacheDir(), node });
+  if (o.releaseLock) {
+    try {
+      out(lock.release(p.lock) ? "stale lock released" : "no lock to release");
+      return 0;
+    } catch (e) { err(`audit-test-debt: ${e.message}`); return 1; }
+  }
+  const got = lock.acquire(p.lock);
+  if (!got.acquired && got.reason === "running") {
+    out(`previous run in progress (pid ${got.holder.pid}, since ${got.holder.startedAt || "?"}); nothing to do`);
+    return 0;
+  }
+  if (!got.acquired) {
+    err(`audit-test-debt: stale lock (pid ${got.holder.pid} is gone); check that run, then audit-test-debt --release-lock`);
+    return 1;
+  }
+  try {
+    return audit({ repoDir, node, paths: p, dryRun: o.dryRun, fileTimeout: o.fileTimeout, tan,
+      forgeOf: (dir) => forgeOf(dir, git), out });
+  } catch (e) {
+    err(`audit-test-debt: ${redact(e && e.message ? e.message : String(e), [repoDir, p.root])}`);
+    return 1;
+  } finally {
+    lock.releaseOwn(p.lock);
+  }
+}
+
+module.exports = { main, parseArgs };

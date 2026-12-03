@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+"use strict";
+// bin/test-abstract-node — CLI entrypoint of bin/lib/test-abstract-node.js (#2488).
+process.exitCode = require("./lib/test-abstract-node.js").main(process.argv.slice(2));

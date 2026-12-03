@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/hooks/TL3-codegraph-cli-contract.sh
 # Tests: hooks/lib/codegraph-boundary.js, bin/codegraph-lifecycle.js
-# Tags: TL3, codegraph, cli-contract, scope:issue-specific
+# Tags: TL3, codegraph, cli-contract, scope:issue-specific, test-lang-exception:e2e
 #
 # Real-binary contract for `codegraph` (M37-M40, S5-14): semver --version,
 # prompt-hook no-op contract, prompt-hook against a self-authored fixture
@@ -15,10 +15,6 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
-# M39's context output is not observed live (#3113); only that assertion is pinned.
-XFAIL_ISSUE='#3113'
-# shellcheck source=tests/lib/xfail.sh
-. "$SCRIPT_CHECKOUT_ROOT/tests/lib/xfail.sh"
 
 # Skip-gate 1: RUN_TL3 must be explicitly on (rules/test/claude-e2e.md).
 [ -x "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" ] || { echo "SKIP: $SCRIPT_CHECKOUT_ROOT/bin/get-config-var not found or not executable" >&2; exit 77; }
@@ -140,9 +136,13 @@ HOOK39_OUT="$(cat "$HOOK39_STDOUT")"
 
 if [ "$HOOK39_EXIT" -eq 0 ]; then pass "M39: prompt-hook against fixture index exits 0"
 else fail "M39: prompt-hook against fixture index exited $HOOK39_EXIT (expected 0)"; fi
-# Pinned: the real prompt-hook prints nothing for the fixture index (#3113).
+case_end
+
+# Pinned in tests/test-debt-ledger.tsv: the real prompt-hook prints nothing for the fixture index (#3113).
+case_begin "m39-context-output" "hooks/lib/codegraph-boundary.js"
 case "$HOOK39_OUT" in '<codegraph_context'*) M39_CTX=yes ;; *) M39_CTX=no ;; esac
-xfail_eq "M39: stdout starts with <codegraph_context (stdout=$(printf '%s' "$HOOK39_OUT" | head -c 80))" "yes" "$M39_CTX"
+if [ "$M39_CTX" = "yes" ]; then pass "M39: stdout starts with <codegraph_context"
+else fail "M39: stdout starts with <codegraph_context (stdout=$(printf '%s' "$HOOK39_OUT" | head -c 80))" "want=yes got=no"; fi
 rm -f "$HOOK39_STDOUT" "$HOOK39_STDERR"
 case_end
 
@@ -164,6 +164,5 @@ fi
 
 case_end
 
-xfail_summary
 echo "Results: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] && exit 0 || exit 1
