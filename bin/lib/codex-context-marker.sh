@@ -11,7 +11,7 @@
 
 CCM_PREFIX='<!-- codex-context-section:'
 CCM_DEFANGED='<!-- (codex-context-section)'
-CCM_ROLES='intent outline issues'
+CCM_ROLES='intent outline detail issues'
 CCM_RE='^<!-- codex-context-section: ([a-z]+) source=([^[:cntrl:]]+) -->$'
 
 # ccm_marker_line <role> <source> — the marker line, without the newline.

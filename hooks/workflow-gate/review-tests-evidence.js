@@ -40,19 +40,12 @@ function isReviewScopePath(p) {
 
 // "none" | 16-hex plan hash | null (unreadable: no session, or a complete step without its plan).
 function detailElement(sessionId) {
-  const { SESSION_ID_VALID_RE, readState } = require("../workflow-state/state-io/core");
-  if (typeof sessionId !== "string" || !SESSION_ID_VALID_RE.test(sessionId)) return null;
-  const state = readState(sessionId);
-  const step = state && state.steps && state.steps.detail;
-  if (!step || step.status !== "complete") return "none";
-  const { ownedArtifactPath, artifactPresence } = require("../lib/diff-fingerprint");
-  const { getWorkflowPlansDir } = require("../lib/workflow-plans-dir");
-  const { toWindowsPath } = require("../lib/branch-diff");
+  const { status, path: abs } = require("../lib/approved-detail").approvedDetailPath(sessionId);
+  if (status === "none") return "none";
+  if (status !== "present") return null;
   try {
-    const abs = ownedArtifactPath(toWindowsPath(getWorkflowPlansDir()), sessionId, "detail");
-    if (!abs || artifactPresence(abs) !== "present") return null;
     return crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex").slice(0, 16);
-  } catch (_) {
+  } catch {
     return null;
   }
 }

@@ -148,7 +148,7 @@ echo "--- publish 1: the controls, where both scripts get a clear destination --
     assert_eq "1: a review round whose destinations are free converges" "0" "$RC"
     assert_eq "1: having really built the context and the marker" \
         "ctx=yes marker=yes" \
-        "ctx=$([ -f "$(ctl_of sid1)/codex-context.md" ] && printf yes || printf no) marker=$([ -f "$(ctl_of sid1)/codex-context.$FMT.built" ] && printf yes || printf no)"
+        "ctx=$([ -f "$(ctl_of sid1)/$FMT-codex-context.md" ] && printf yes || printf no) marker=$([ -f "$(ctl_of sid1)/codex-context.$FMT.built" ] && printf yes || printf no)"
 }
 case_end
 
@@ -202,7 +202,7 @@ echo "--- publish 3: the same destinations, reached through the review loop ---"
 # label                    ~ sid   ~ name (in the control dir)     ~ want_says
 the built-marker           ~ sid3a ~ codex-context.$FMT.built      ~ cannot create marker
 the round counter          ~ sid3b ~ $FMT-round-number.txt         ~ cannot publish round counter
-the context file           ~ sid3c ~ codex-context.md              ~ build-codex-context failed
+the context file           ~ sid3c ~ $FMT-codex-context.md         ~ build-codex-context failed
 TABLE
     assert_eq_nz "3: every blocked destination in the table was exercised" "3" "${ROWS3:-0}"
 }

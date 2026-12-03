@@ -155,6 +155,21 @@ review "$CTX" outline-plan "$CAPO"
 ck "outline-plan: Upstream sections present excludes issues" "intent" "$(field_of "$CAPO" 'Upstream sections present')"
 case_end
 
+# #1993 S2: with an approved detail and --with-detail, the detail part sits before issues — the
+# issues snapshot stays the last part of the built context.
+case_begin "issues-stays-last-after-detail" "bin/build-codex-context"
+SID4="s2924detail"; mk_plans "$WORKFLOW_PLANS_DIR" "$SID4"
+printf '# Detail\n\nDETAIL-TOKEN the builder flag.\n' > "$WORKFLOW_PLANS_DIR/$SID4-detail.md"
+node -e 'const [root,sid]=process.argv.slice(1);const io=require(root+"/hooks/workflow-state/state-io.js");const {appendEvents}=require(root+"/hooks/workflow-state/state-io/events.js");io.writeState(sid,io.createInitialState(sid,{cwd:"."}));const o={origin:"session-inherit",provenance:"backfilled"};appendEvents(sid,[{kind:"plan_approval",step:"detail",source:"session-inherit",reason:"fixture",artifact_sha256:null,artifact_session_id:null,artifact_hash_status:"not-applicable",...o},{kind:"step_status",step:"detail",status:"complete",...o}],o);' "$(np "$R")" "$SID4" >/dev/null 2>&1
+CTX4="$TMPROOT/d4/codex-context.md"; mkdir -p "$TMPROOT/d4"
+BUILD_RC=0
+run_with_timeout 60 env PATH="$STUB:$PATH" NODE_OPTIONS="--require $(np "$PRELOAD")" GH_STUB_DATA="$(np "$TMPROOT/gh-data")" \
+  bash "$BUILD" --plans-dir "$WORKFLOW_PLANS_DIR" --session-id "$SID4" --output "$CTX4" --with-detail >/dev/null 2>&1 || BUILD_RC=$?
+ck "with detail: the build exits 0" "0" "$BUILD_RC"
+ck "with detail: the real markers are intent, outline, detail, issues (issues last)" "intent outline detail issues" "$(marker_roles "$CTX4")"
+ck "with detail: the detail part holds the detail body, the issues part does not" "yes no" "$(part_body "$CTX4" detail | grep -q -F DETAIL-TOKEN && printf yes || printf no) $(part_body "$CTX4" issues | grep -q -F DETAIL-TOKEN && printf yes || printf no)"
+case_end
+
 echo ""
 echo "Total: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

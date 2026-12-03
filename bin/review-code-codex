@@ -390,7 +390,8 @@ List one line per concern, in this form:
   [<HIGH|MEDIUM|LOW>] <existing-ID or -> | <repo-relative-path>#<anchor> | <category> | <one-line description>
 
 <anchor> is the function, section, or symbol the concern sits on; <category> is
-one of correctness, security, contract, performance, style, docs, test.
+one of correctness, security, contract, performance, style, docs, test, scope.
+A scope concern (a change outside the approved plan) cites the plan section it breaks (e.g. intent ## Scope).
 Write '-' in the ID column for a concern you are raising for the first time.
 If the diff raises nothing at all, the section body must be exactly '(none)'.
 

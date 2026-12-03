@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # bin/build-codex-context
 # Builds a unified Codex review context file by concatenating intent.md,
-# outline.md and the issue snapshot (bin/issue-snapshot). Handles absent/empty inputs,
+# outline.md, the approved detail.md (only with --with-detail, via bin/approved-plan-paths)
+# and the issue snapshot (bin/issue-snapshot). Handles absent/empty inputs,
 # atomic writes, trailing-newline injection, and stale-output cleanup, and records
 # the output's provenance (bin/lib/codex-context-marker.sh) so only it is split by marker.
 set -euo pipefail
@@ -10,12 +11,14 @@ set -euo pipefail
 PLANS_DIR=""
 SID=""
 OUTPUT=""
+WITH_DETAIL=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --plans-dir)  [[ $# -ge 2 ]] || { echo "build-codex-context: $1 needs a value" >&2; exit 1; }; PLANS_DIR="$2"; shift 2 ;;
         --session-id) [[ $# -ge 2 ]] || { echo "build-codex-context: $1 needs a value" >&2; exit 1; }; SID="$2";       shift 2 ;;
         --output)     [[ $# -ge 2 ]] || { echo "build-codex-context: $1 needs a value" >&2; exit 1; }; OUTPUT="$2";    shift 2 ;;
+        --with-detail) WITH_DETAIL=1; shift ;;
         *) echo "build-codex-context: unknown argument: $1" >&2; exit 1 ;;
     esac
 done
@@ -63,8 +66,24 @@ OUTLINE_PRESENT=0
 OLD_HASH=""
 [[ -f "$OUTPUT" && ! -L "$OUTPUT" ]] && OLD_HASH="$(ccm_file_hash "$OUTPUT" || true)"
 
-# --- Case: both absent/empty → delete stale output, exit 0 ---
-if [[ "$INTENT_PRESENT" -eq 0 && "$OUTLINE_PRESENT" -eq 0 ]]; then
+# --with-detail (#1993): the approved detail only; a complete step with a lost plan fails closed.
+DETAIL=""
+DETAIL_PRESENT=0
+if [[ "$WITH_DETAIL" -eq 1 ]]; then
+    DETAIL_ROW=""
+    if ! DETAIL_ROW="$(node "$(dirname "${BASH_SOURCE[0]}")/approved-plan-paths" --session "$SID" --role detail)"; then
+        rm -f "$OUTPUT"
+        ccm_forget_built "$OLD_HASH" || true
+        echo "build-codex-context: the approved detail plan could not be resolved; no context written" >&2
+        exit 1
+    fi
+    DETAIL="${DETAIL_ROW#detail$'\t'}"
+    DETAIL="${DETAIL%[[:cntrl:]]}"
+    [[ -n "$DETAIL_ROW" && -f "$DETAIL" && -s "$DETAIL" ]] && DETAIL_PRESENT=1
+fi
+
+# --- Case: every plan absent/empty → delete stale output, exit 0 ---
+if [[ "$INTENT_PRESENT" -eq 0 && "$OUTLINE_PRESENT" -eq 0 && "$DETAIL_PRESENT" -eq 0 ]]; then
     rm -f "$OUTPUT"
     ccm_forget_built "$OLD_HASH" || true
     exit 0
@@ -107,6 +126,11 @@ fi
 
 if [[ "$OUTLINE_PRESENT" -eq 1 ]]; then
     write_part outline "$OUTLINE"
+fi
+
+if [[ "$DETAIL_PRESENT" -eq 1 ]]; then
+    [[ "$INTENT_PRESENT" -eq 1 || "$OUTLINE_PRESENT" -eq 1 ]] && printf '\n---\n\n' >> "$TMP_OUT"
+    write_part detail "$DETAIL"
 fi
 
 # The issue snapshot (#2924) is reference data for copy detection, never a plan step. A failed

@@ -1,5 +1,5 @@
 "use strict";
-// Tests: bin/review-threat-metrics, bin/lib/review-threat-metrics/asis.js, bin/lib/review-threat-metrics/tobe.js, bin/lib/review-threat-metrics/calibrate.js
+// Tests: bin/review-threat-metrics, bin/lib/review-threat-metrics/asis.js, bin/lib/review-threat-metrics/tobe.js, bin/lib/review-threat-metrics/calibrate.js, bin/lib/review-threat-metrics/classify.js
 // Tags: TL2, threat-boundary, concern-journal, review-metrics, issue-2020, scope:issue-specific, TL3, claude-e2e, test-lang-exception:e2e
 // #2020 layer 3: the read-only metrics CLI, modes pre-boundary / post-boundary. pre-boundary
 // samples v0 carrier rejected rows and filed issues (gh api --paginate, PRs excluded) 60 + 40

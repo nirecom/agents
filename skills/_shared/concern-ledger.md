@@ -83,7 +83,7 @@ The rejection verdict lives in two places with different jobs, and the split is 
 
 Severity is `HIGH`, `MEDIUM`, or `LOW`; anything else is rendered but bucketed as OTHER.
 
-Category is one of: `correctness`, `security`, `contract`, `performance`, `style`, `docs`, `test`, `maintainability`, `portability`, `concurrency`, `usability`, `other`. Anything outside the list is normalised to `other`.
+Category is one of: `correctness`, `security`, `contract`, `performance`, `style`, `docs`, `test`, `maintainability`, `portability`, `concurrency`, `usability`, `scope`, `other`. Anything outside the list is normalised to `other`.
 
 ## Producer contract
 

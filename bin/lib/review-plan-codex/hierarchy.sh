@@ -43,6 +43,7 @@ rpc_context_role() {
     *core-principles*) printf 'core-principles' ;;
     *test-review-input-contract*) printf 'test-review-input-contract' ;;
     *test-design*) printf 'test-design' ;;
+    detail.md|*-detail.md) printf 'detail' ;;
     *) printf 'supporting' ;;
   esac
 }

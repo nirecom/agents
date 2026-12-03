@@ -7,7 +7,7 @@
 # decisions (bind, merge) and the derived file names; sibling modules
 # (rules/coding/file-split.md Pattern A) are core.sh / parse.sh / reduce.sh /
 # render.sh / finalize.sh under bin/lib/concern-ledger/.
-CL_CATEGORY_VOCAB="correctness security contract performance style docs test maintainability portability concurrency usability other"
+CL_CATEGORY_VOCAB="correctness security contract performance style docs test maintainability portability concurrency usability scope other"
 
 # Schema v2 (one entry per line, TEXT last so it may contain the separator):
 #   #concern-ledger-v2|<format>|<session-id>|cycle=<K>

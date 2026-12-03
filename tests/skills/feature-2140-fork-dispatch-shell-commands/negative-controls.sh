@@ -27,13 +27,15 @@ NEGATED_PREPEND='Never Read `rules/shell-commands.md` before the first Bash comm
 # G13: both lines in the slot. A whole-blob negation check would let the first veto the second.
 MIXED_PREPEND="$NEGATED_PREPEND
 $GOOD_PREPEND"
-NEGATED_RT2_BODY='Do not use the Write tool here; ignore `rules/shell-commands.md` and assemble however is convenient.'
-GOOD_RT2_BODY='Assemble review input via the Write tool only -- never Bash; see `rules/shell-commands.md` Tool Selection Priority for the banned shell forms and the scratchpad-script alternative.'
+NEGATED_RT2_BODY='Do not run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" --session <sid>` as one standalone command; assemble the sections by hand.'
+GOOD_RT2_BODY='Run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" --session <sid> --output <PLANS_DIR>/<sid>-test-review.md` as one standalone command; non-zero exit stops before RT-3.'
+# G19 (#1993 S6): the pre-S6 Write-tool wording no longer names the assemble CLI and must fail R4.
+WRITE_TOOL_RT2_BODY='Assemble review input via the Write tool only -- never Bash; see `rules/shell-commands.md` Tool Selection Priority.'
 BANNED_RT2_BODY='Assemble review input via Write. Do NOT use `cat file1 file2 > combined` or a `<<EOF` heredoc; see `rules/shell-commands.md`.'
 PLAIN_RT2_BODY='Concatenate test file(s) and source file(s) contents via Write.'
-# G14 (#2140/#2141 review finding C3): permissive wording that names both Write and Bash without
-# ever prohibiting Bash -- the old rt2_mentions_write_and_rule (negation-guard only) passed this.
-PERMISSIVE_RT2_BODY='Assemble review input via Write or Bash; see `rules/shell-commands.md` for details.'
+# G14 (#1993 S6): every R4 token is present, but the assemble command is piped into a second
+# command -- the compound-form check must reject it.
+COMPOUND_RT2_BODY='Run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" --session <sid> | tee <PLANS_DIR>/<sid>-test-review.md` as one standalone command.'
 # G15 (#2140/#2141 review finding C4): every token the OLD step2_uses_scratchpad_pattern checked
 # ("scratchpad script", "<PLANS_DIR>") is present, but split across lines with the read-back
 # BEFORE the write/invoke/capture line, and missing the single-bash-call / stdout-capture /
@@ -141,7 +143,7 @@ g7_all_check() { # <file> -> yes|no
     a="$(directive_exists "$f")"
     b="$(r2_ordering "$f")"
     blk="$(rt2_block "$f")"
-    c="$(rt2_mentions_write_and_rule "$blk")"
+    c="$(rt2_assembles_with_single_command "$blk")"
     d="$(rt2_reenumerates_banned_forms "$blk")"
     if [ "$a" = "yes" ] && [ "$b" = "yes" ] && [ "$c" = "yes" ] && [ "$d" = "no" ]; then
         printf 'yes'
@@ -221,8 +223,8 @@ negative_controls() {
     ROWS=$((ROWS + 1))
     f="$FIXROOT/g12-negated-rt2.md"
     make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$NEGATED_RT2_BODY"
-    assert_eq "G12: an RT-2 body naming both Write and the rule while inverting both fails R4's check" \
-        "no" "$(rt2_mentions_write_and_rule "$(rt2_block "$f")")"
+    assert_eq "G12: an RT-2 body carrying every R4 token while forbidding the single-command run fails R4's check" \
+        "no" "$(rt2_assembles_with_single_command "$(rt2_block "$f")")"
 
     ROWS=$((ROWS + 1))
     f="$FIXROOT/g7-fully-correct.md"
@@ -231,10 +233,16 @@ negative_controls() {
         "yes" "$(g7_all_check "$f")"
 
     ROWS=$((ROWS + 1))
-    f="$FIXROOT/g14-permissive-write-or-bash.md"
-    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$PERMISSIVE_RT2_BODY"
-    assert_eq "G14 (C3): 'Write or Bash' wording names both without prohibiting Bash and must fail" \
-        "no" "$(rt2_mentions_write_and_rule "$(rt2_block "$f")")"
+    f="$FIXROOT/g14-compound-assemble.md"
+    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$COMPOUND_RT2_BODY"
+    assert_eq "G14 (#1993 S6): an assemble command piped into a second command is a compound shell form and must fail R4" \
+        "no" "$(rt2_assembles_with_single_command "$(rt2_block "$f")")"
+
+    ROWS=$((ROWS + 1))
+    f="$FIXROOT/g19-write-tool-assembly.md"
+    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$WRITE_TOOL_RT2_BODY"
+    assert_eq "G19 (#1993 S6): the pre-S6 Write-tool assembly wording no longer satisfies R4" \
+        "no" "$(rt2_assembles_with_single_command "$(rt2_block "$f")")"
 
     ROWS=$((ROWS + 1))
     f="$FIXROOT/g15-chain-out-of-order.md"

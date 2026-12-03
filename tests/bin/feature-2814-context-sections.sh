@@ -329,6 +329,32 @@ ckp "rebuilt: codex-context.md splits into intent and outline again" "$EXPECT_RO
 ckl "rebuilt: Upstream sections present matches the base build" "$B_UP" "$B_UP" "$(field_of "$CS_ROOT/prompt-rebuilt.txt" 'Upstream sections present')"
 case_end
 
+# #1993 S2: an approved detail joins the built context between outline and issues; the marker
+# ranks come from ccm_role_rank (codex-context-marker.sh), never a copy of CCM_ROLES.
+case_begin "detail-section-ranked-between-outline-and-issues" "bin/lib/codex-context-marker.sh"
+EXPECT_ROLES_DETAIL="intent outline detail issues survey-code survey-history concerns-log core-principles test-design test-review-input-contract supporting"
+RANKS="$(bash -c '. "$1" >/dev/null 2>&1; for r in intent outline detail issues; do printf "%s " "$(ccm_role_rank "$r")"; done' _ "$R/bin/lib/codex-context-marker.sh" 2>/dev/null)"
+mono=no; prev=0; zero=0
+for k in $RANKS; do [ "$k" -gt 0 ] || zero=1; [ "$k" -gt "$prev" ] || zero=1; prev="$k"; done
+[ -n "$RANKS" ] && [ "$zero" -eq 0 ] && mono=yes
+if [ "$mono" = yes ]; then
+    pass "detail: ccm_role_rank is strictly increasing over intent < outline < detail < issues"
+else
+    fail "detail: ccm_role_rank is strictly increasing over intent < outline < detail < issues" "ranks: ${RANKS:-<none>}"
+fi
+DV="$CS_ROOT/with-detail"
+mk_inputs "$DV" no
+printf '# Detail\nThe detail pins the S2 builder flag.\n' > "$WORKFLOW_PLANS_DIR/$SID-detail.md"
+node -e 'const [root,sid]=process.argv.slice(1);const io=require(root+"/hooks/workflow-state/state-io.js");const {appendEvents}=require(root+"/hooks/workflow-state/state-io/events.js");io.writeState(sid,io.createInitialState(sid,{cwd:"."}));const o={origin:"session-inherit",provenance:"backfilled"};appendEvents(sid,[{kind:"plan_approval",step:"detail",source:"session-inherit",reason:"fixture",artifact_sha256:null,artifact_session_id:null,artifact_hash_status:"not-applicable",...o},{kind:"step_status",step:"detail",status:"complete",...o}],o);' "$(command -v cygpath >/dev/null 2>&1 && cygpath -m "$R" || printf '%s' "$R")" "$SID" > /dev/null 2>&1
+BUILD_RC=0
+run_with_timeout 30 bash "$BUILD" --plans-dir "$DV/plans" --session-id "$SID" --output "$DV/codex-context.md" --with-detail > /dev/null 2>&1 || BUILD_RC=$?
+ck "detail: build-codex-context --with-detail exits 0" "0" "$BUILD_RC"
+run_review "$DV" "$CS_ROOT/prompt-detail.txt"
+parse_prompt "$CS_ROOT/prompt-detail.txt" "$CS_ROOT/p-detail"
+ckp "detail: the built context splits into intent, outline, detail, then the rest" "$EXPECT_ROLES_DETAIL" "$PROLES"
+ckp "detail: the detail body lands in the detail section" "$(sec_idx detail)" "$(token_secs "$CS_ROOT/p-detail" 'The detail pins the S2 builder flag')"
+case_end
+
 echo ""
 echo "Total: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

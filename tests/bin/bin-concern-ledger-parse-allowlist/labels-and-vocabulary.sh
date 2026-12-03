@@ -60,14 +60,24 @@ echo ""
 echo "--- parse 5: the declared category vocabulary ---"
 
 MISSING_CAT=""
-for CAT in correctness security contract performance style docs test; do
+for CAT in correctness security contract performance style docs test scope; do
     case " $VOCAB " in *" $CAT "*) ;; *) MISSING_CAT="${MISSING_CAT:+$MISSING_CAT }$CAT" ;; esac
 done
 assert_eq "5: every category the reviewer prompt names is in CL_CATEGORY_VOCAB" "" "$MISSING_CAT"
 
-PROMPTED="$(grep -c 'one of correctness, security, contract, performance, style, docs, test' \
+PROMPTED="$(grep -c 'one of correctness, security, contract, performance, style, docs, test, scope' \
     "$AGENTS_ROOT/bin/review-code-codex" 2>/dev/null || true)"
 assert_eq "5: the reviewer prompt still teaches that category list" "1" "$PROMPTED"
+
+# #1993 S11: a `scope` row (a change outside the approved plan's scope) is admitted like any other.
+new_env
+SCOPE_R="$TMPDIR_BASE/scope.txt"
+mk_report "$SCOPE_R" "- [MEDIUM] - | a/b.sh#fn | scope | outside intent ## Scope"
+stage "$SCOPE_R" 1 pscope
+SCOPE_DF="$(delta_file "$PLANS" "$SID" 1 pscope)"
+assert_eq "5: a scope-category row is parsed into the ledger staging (COMPLETE, 1 record)" \
+    "COMPLETE recs=1 unparsed=0" \
+    "$(staging_field "$SCOPE_DF" 6) recs=$(rec_count "$SCOPE_DF") unparsed=$(unparsed_count "$SCOPE_DF")"
 
 # ---------------------------------------------------------------------------
 # 6. The exec label is the other half of the completeness projection, and the
