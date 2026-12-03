@@ -13,6 +13,8 @@ const { judge } = require("../../../lib/test-gates/case-markers");
 const { git } = require("../../lib/support");
 const { out, err } = require("../../output");
 const { parentsOf } = require("./parents");
+const { sourcePoolOf } = require("./source-pool");
+const { subtractCaseMarkers, MOVE_SOURCE_GUIDANCE } = require("../../../lib/test-gates/move-source-pool");
 
 const ACMR = new Set(["A", "C", "M", "R"]);
 
@@ -83,7 +85,7 @@ function gate({ context, snapshot, files }) {
       messages.push(err(`pre-commit: cannot read staged blob for ${rel} — case-marker check skipped for it`));
       continue;
     }
-    const j = judge(S.mem(rel, blob), rel);
+    const j = subtractCaseMarkers(judge(S.mem(rel, blob), rel), sourcePoolOf({ context, snapshot, files }), rel);
     const lines = j.lines.map((l) => l.text);
     const rc = j.high ? 1 : j.readerFailed ? 2 : 0;
     if (rc === 1) {
@@ -107,7 +109,7 @@ function gate({ context, snapshot, files }) {
     }
   }
   if (high.length === 0) return { block: false, messages };
-  return { block: true, messages: [...messages, ...high.map(out), out(""), out("Commit blocked: new test file(s) fail the case-marker gate."), ...missing.map(out), ...malformed.map(out)] };
+  return { block: true, messages: [...messages, ...high.map(out), out(""), out("Commit blocked: new test file(s) fail the case-marker gate."), ...missing.map(out), ...malformed.map(out), out(MOVE_SOURCE_GUIDANCE)] };
 }
 
 module.exports = { gate, newTargets, placedTargets };

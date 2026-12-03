@@ -25,7 +25,9 @@ Only new files are judged — a test entrypoint absent from `HEAD` (in a merge c
 both parents; see [Merge commits](#merge-commits)), a rename target included —
 and only in a repository that carries the entry's helper library (the hook looks in the working
 tree, the commit layer in the staged index). Existing files that predate the gate are left
-alone, so an unrelated edit never blocks on old debt (tracked in #2372). The commit layer judges
+alone, so an unrelated edit never blocks on old debt (tracked in #2372). A new file that is only
+a moved or split copy of an existing test passes a finding its move source's `HEAD` already had
+([Move-source pool](#move-source-pool)). The commit layer judges
 the staged blob, not the working tree, because the blob is what the commit records.
 
 Two findings warn instead of blocking. A marker whose placement the reader cannot settle
@@ -102,7 +104,8 @@ and hide a new mismatch.
 
 - A new file is judged on every `Tests:` header token and, when `crr_read` reports it conforming,
   on every case target too — so a header naming same-language code cannot hide a case that tests
-  another language.
+  another language. A header token, a case target or a case addition its move sources' `HEAD`
+  already had passes, up to their count ([Move-source pool](#move-source-pool)).
 - A file in `HEAD` blocks only on a mismatch `HEAD` did not have, so editing or deleting an old
   case never blocks. The hook passes the `HEAD` blob with `--head <copy>`, the commit layer in
   memory; a merge commit uses the parent copy, or both parents and the merge-base
@@ -173,6 +176,37 @@ sets from it and review-tests raises its `uncovered-language` and `unsupported` 
 write-code the list may lack the code still to be written, so a case target with no listed path
 under it stands for itself; a path the user confirmed not to test is not raised again.
 
+## Move-source pool
+
+A test moved with `git mv` or split into new files used to be judged as new, so a legacy file
+that predates the gates could not be moved or split without fixing all its old findings first
+(#3207). Each gate therefore matches a new file against the commit's move sources: the `D` and
+`M` rows under `tests/` (`tests/_archive/` and `tests/lib/` excluded; an `A` row never is one).
+What a source's `HEAD` had and its working version lost goes into one pool per finding kind and
+test language (`hooks/lib/test-gates/move-source-pool.js`), and a new file of that language
+takes from it instead of blocking:
+
+| Kind | Lent by a source | Taken by |
+|---|---|---|
+| header token, case target | a mismatch `HEAD` had and the source lost, per key and count | the language-match gate |
+| case addition | `HEAD`'s non-conforming case count (or code lines) the source lost | the language-match gate |
+| markerless, malformed markers | `HEAD` lacked markers (deleted or shrunk source) / per lost malformed marker | the case-marker gate |
+| missing harness source, self-impl | `HEAD` lacked the source line (deleted or shrunk source) / per lost (kind, detail) key | the frontmatter check |
+
+A count is taken once: two destinations of one moved case cannot both pass, and a destination in
+another test language takes nothing. The case-addition allowance measures one moved content two
+ways (case units and code lines), so a destination it lets through is charged on both; one with no
+unit count leaves units unavailable (later destinations compare the remaining lines), and a
+data-only file, which passes without the pool too, takes nothing. The commit layer builds the pool once per commit
+(`hooks/pre-commit.d/checks/tests-frontmatter/source-pool.js`) from the staged rows. The edit-time
+layer passes `--source-pool worktree` to the three CLIs for a new file; a file with no finding
+reads no git for the pool, otherwise the pool is the working tree against `HEAD`, and the other new
+same-language test files are judged first in path order so what they took is subtracted. A
+source not yet trimmed or `git mv`ed lends nothing, so every block message ends with a line
+telling the user to trim the source first (edit time) or stage its deletion or modification in
+the same commit (commit time). A source that cannot be read is skipped with one stderr line, and
+a git failure gives an empty pool.
+
 ## Merge commits
 
 In a merge commit `HEAD` is only the first parent, so a test that already sits on the other parent
@@ -199,6 +233,7 @@ blob, H / M the parents' blobs and B the merge-base's, the first matching rule w
 
 - Existence checks (the case-marker gate, the flat-test rejection, the helper-library check) treat a
   path either parent has as existing.
+- The [Move-source pool](#move-source-pool) is empty during a merge: a move is judged as new.
 - A single baseline runs the same comparison as a normal commit's `HEAD` copy. R5 never reads the
   merge-base, so a criss-cross merge keeps it a single baseline.
 - 3-way counts: an existing count per key is `count(H) + count(M) − count(B)` (never below 0).
@@ -249,7 +284,9 @@ argument, not an environment variable, so the value a verdict used is visible on
 and cannot leak into the next file of a loop. The hook runs the CLIs from the repository root.
 `bin/check-test-language-match.sh` also takes `--head <copy>` (one file only, like `--rel`); a
 missing copy is an infra error. A merge passes `--head` twice plus `--base`, or `--declaration-only`
-([Merge commits](#merge-commits)).
+([Merge commits](#merge-commits)). The language-match, case-marker and self-impl CLIs take
+`--source-pool worktree` for one new file ([Move-source pool](#move-source-pool)); with `--head`
+or any value but `worktree` it is a usage error.
 
 ## Failure handling
 

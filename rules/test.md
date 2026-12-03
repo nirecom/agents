@@ -23,6 +23,7 @@ The supported languages and their file names: `docs/architecture/claude-code/tes
 | One end-to-end run crosses processes | Write it in the entry point's language | `test-lang-exception:e2e` |
 
 The gate and the allowed values: `docs/architecture/claude-code/case-marker-gate.md`.
+When moving or splitting an existing test, trim or `git mv` the source before writing the new file, and commit both together: a finding the source's `HEAD` already had then passes.
 
 ## Test Fixture Isolation
 

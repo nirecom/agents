@@ -113,14 +113,17 @@ test("a fragment's new case targeting the dispatcher's mismatched dir token is s
 });
 caseEnd();
 
-caseBegin("no-dispatcher-or-rename-judged-whole", "hooks/lib/test-gates/language-match/judge.js");
-test("a fragment without a HEAD dispatcher, and a rename target, are judged on every header token", () => {
+// #3207: a rename target is matched against its same-commit source (the move-source pool), so
+// only a header token the source did not have is judged.
+caseBegin("no-dispatcher-judged-whole-rename-matched-to-source", "hooks/lib/test-gates/language-match/judge.js");
+test("a fragment without a HEAD dispatcher is judged on every header token; a rename target only on tokens new to it", () => {
   const hdr = "bin/foo.js, bin/foo.sh, bin/bar.sh";
   const lone = "tests/bin/nodisp/part.sh";
   blocks(stage(mkRepo({ ...CODE }), { [lone]: sh(hdr) }), lone, "bin/foo.js");
   const repo = mkRepo({ ...CODE, "tests/bin/old.sh": sh(hdr) });
   git(repo, "mv", "tests/bin/old.sh", "tests/bin/renamed.sh");
-  blocks(stage(repo, {}), "tests/bin/renamed.sh", "bin/foo.js");
+  passes(stage(repo, {}));
+  blocks(stage(repo, { "tests/bin/renamed.sh": sh(`${hdr}, lib/js-only`) }), "tests/bin/renamed.sh", "lib/js-only");
 });
 caseEnd();
 

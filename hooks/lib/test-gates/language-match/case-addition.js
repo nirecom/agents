@@ -37,9 +37,13 @@ function unitCount(entry, file) {
   return { why: WHY[rc] || `rc ${rc}` };
 }
 
-function caseAddition(head, file, match) {
+// carried (#3207): a new file's baseline from the move-source pool, { units (null: unavailable),
+// lines, consume(measure, n), dropUnits() }. units and lines measure the same moved content, so a
+// file the pool lets through is charged on both.
+function caseAddition(head, file, match, carried) {
   const m = R.match(match);
   if (!m) return null;
+  if (!head && carried) return carriedAddition(m.entry, file, match, carried);
   let hOk = false;
   let hCount = 0;
   let why = "";
@@ -68,6 +72,27 @@ function caseAddition(head, file, match) {
     basis = `case count unavailable: ${why}; code lines ${hLines} -> ${wLines}`;
   }
   return addedLine(m.entry, match, basis);
+}
+
+function carriedAddition(entry, file, match, carried) {
+  const w = unitCount(entry, file);
+  if (w.why === undefined && carried.units !== null && carried.units !== undefined) {
+    if (w.count > carried.units) return addedLine(entry, match, `case units moved ${carried.units} -> ${w.count}`);
+    carried.consume("units", w.count);
+    carried.consume("lines", codeLines(file, match));
+    return null;
+  }
+  // A data-only file passes without the pool too, so it is charged nothing.
+  if (addedOnlyData(entry, file, []) === true) return null;
+  const why = w.why !== undefined ? w.why : "no case unit in a move source";
+  const wLines = codeLines(file, match);
+  if (wLines > carried.lines) {
+    return addedLine(entry, match, `case count unavailable: ${why}; code lines moved ${carried.lines} -> ${wLines}`);
+  }
+  carried.consume("lines", wLines);
+  // Reaching here with a unit count means units was already unavailable.
+  if (w.why !== undefined) carried.dropUnits();
+  return null;
 }
 
 function addedLine(entry, match, basis) {

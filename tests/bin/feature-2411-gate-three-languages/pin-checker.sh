@@ -66,7 +66,7 @@ case_end
 
 case_begin "pin-checker-usage-and-missing-file" "bin/check-case-markers.sh"
 ck
-ck_exact "no arguments" 1 "" "Usage: check-case-markers.sh <file1> [file2 ...]"
+ck_exact "no arguments" 1 "" "Usage: check-case-markers.sh [--rel <rel>] [--source-pool worktree] <file1> [file2 ...]"
 ck "$PIN_T/absent.sh"
 ck_exact "a path that is not a file" 1 "" "check-case-markers.sh: file not found: $PIN_T/absent.sh"
 case_end

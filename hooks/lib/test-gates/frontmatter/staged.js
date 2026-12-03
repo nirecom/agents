@@ -1,7 +1,7 @@
 "use strict";
 // --staged of the frontmatter check (#2507 D7; ports that mode of bin/check-test-frontmatter.sh
 // and its self-impl.sh sibling). stagedCheck(files, io) -> { rc, lines } (every line for stderr).
-// io: { repoRoot, relOf(f), staged(rel), work(f), head(rel), isFile(abs), parents?(rel) }; staged /
+// io: { repoRoot, relOf(f), staged(rel), work(f), head(rel), isFile(abs), parents?(rel), pool? }; staged /
 // work / head give a Buffer or null. parents (#2812) gives { inParent, same, heads: [Buffer], base }:
 // heads holds two (with base, or null when the merge-base lacks rel) only for a judgeable 3-way.
 
@@ -48,7 +48,12 @@ function missingHarness(io, mode, ep, text) {
   return !harnessSourced(text, ep.hlRe) && !(ep.hlShared && harnessSourced(text, ep.hlShared));
 }
 
-// parentsOf(io, rel) — { inParent, same, heads, base } (#2812); an io without parents() has HEAD alone.
+function langOf(rel) {
+  const m = R.match(rel);
+  return m ? m.id : null;
+}
+
+// parentsOf(io, rel) —{ inParent, same, heads, base } (#2812); an io without parents() has HEAD alone.
 function parentsOf(io, rel) {
   if (typeof io.parents === "function") return io.parents(rel);
   const head = io.head(rel);
@@ -75,7 +80,8 @@ function stagedCheck(files, io) {
     const text = captured(buf);
     const h = readHeaders(text, f);
     const bad = checkContent(f, h.tests, h.tags);
-    if (!head && missingHarness(io, mode, isTestEntrypoint(rel, root), text)) bad.push(`MISSING_HARNESS_SOURCE: ${f}`);
+    const lang = head ? null : langOf(rel);
+    if (!head && missingHarness(io, mode, isTestEntrypoint(rel, root), text) && !(io.pool && io.pool.has("fmHarnessless", lang))) bad.push(`MISSING_HARNESS_SOURCE: ${f}`);
     lines.push(...bad);
     if (bad.length) fail = true;
     const warn = head ? null : coversMismatch(f, rel, root, h.tests);
@@ -85,7 +91,7 @@ function stagedCheck(files, io) {
     const copy = Buffer.from(normalizeContent(text), "utf8");
     if (p.heads.some((b) => b.equals(copy))) continue;
     const heads = p.heads.map((b) => S.mem(rel, b));
-    queue.push({ name: rel, file: S.mem(rel, copy), heads, base: heads[1] && p.base ? S.mem(rel, p.base) : null });
+    queue.push({ name: rel, file: S.mem(rel, copy), heads, base: heads[1] && p.base ? S.mem(rel, p.base) : null, pool: head ? null : io.pool || null, lang });
   }
   for (const q of queue) {
     const j = judge(q);
@@ -95,4 +101,4 @@ function stagedCheck(files, io) {
   return { rc: fail ? 1 : 0, lines };
 }
 
-module.exports = { stagedCheck, selected, captured };
+module.exports = { stagedCheck, selected, captured, harnessMode, missingHarness };

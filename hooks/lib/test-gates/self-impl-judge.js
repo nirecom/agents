@@ -51,7 +51,9 @@ function runtimeOf(name) {
   }
 }
 
-function judge({ name, file, head, heads, base }) {
+// pool / lang (#3207): a new file's detection no parent key matches is still subtracted when the
+// move-source pool (move-source-pool.js) holds that key for the test language.
+function judge({ name, file, head, heads, base, pool, lang }) {
   const res = { lines: [], high: false, infra: false };
   const hs = (heads || [head]).filter(Boolean);
   const bytes = hs.length ? S.bytesOf(file) : null;
@@ -63,11 +65,13 @@ function judge({ name, file, head, heads, base }) {
     const found = rows(r.stdout);
     const keys = hs.length && found.length ? headKeys(hs, hs[1] ? base : null, name) : [];
     for (const d of found) {
-      const i = keys.indexOf(`${d.kind}\t${d.detail}`);
+      const key = `${d.kind}\t${d.detail}`;
+      const i = keys.indexOf(key);
       if (i >= 0) {
         keys.splice(i, 1);
         continue;
       }
+      if (pool && pool.take("fmSelfImpl", lang, key, 1)) continue;
       res.lines.push({ err: false, text: `HIGH: ${name} line ${d.line}: self-implemented harness (${d.kind} ${d.detail}) code=SELF_IMPLEMENTED_HARNESS` });
       res.high = true;
     }
@@ -82,4 +86,4 @@ function judge({ name, file, head, heads, base }) {
   return res;
 }
 
-module.exports = { judge, rows };
+module.exports = { judge, rows, keysOf };
