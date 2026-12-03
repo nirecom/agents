@@ -94,7 +94,13 @@ run_all_dur_repo_id() {
     printf '%s' "$RUN_ALL_DUR_REPO_ID"
 }
 
+# RUN_ALL_DUR_DIR moves only the duration ledger (the test debt audit keeps one per test compute
+# node); the lane stays under RUN_ALL_CACHE_DIR, so host-wide concurrency is unchanged.
 run_all_dur_dir() {
+    if [[ -n "${RUN_ALL_DUR_DIR:-}" ]]; then
+        printf '%s' "$RUN_ALL_DUR_DIR"
+        return 0
+    fi
     printf '%s' "$(run_all_cache_dir)/$RUN_ALL_DUR_DIRNAME"
 }
 

@@ -245,6 +245,9 @@ const codehostGitlab = {
       return ms.unknownMergeState("glab answered malformed JSON");
     }
   },
+  // The test debt audit's ledger-update MR (#2488): gitlab-pr.js owns both.
+  createPullRequest(repoDir, req, opts) { return require("./gitlab-pr").createPullRequest(repoDir, req, opts); },
+  openPullRequestForBranch(repoDir, branch, opts) { return require("./gitlab-pr").openPullRequestForBranch(repoDir, branch, opts); },
 };
 
 // glab exits 1 both for "no MR" and for an API failure, so only the no-MR message reads as NONE.

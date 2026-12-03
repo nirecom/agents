@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: hooks/block-post-edit-size.js, hooks/confirm-checkpoint.js
-# Tags: hook, pretooluse, size-limits, block, hook-registration, live-host-dispatch, TL3, run-e2e, scope:common, layer:TL3
+# Tags: hook, pretooluse, size-limits, block, hook-registration, live-host-dispatch, TL3, run-e2e, scope:common, layer:TL3, test-lang-exception:e2e
 # Real-host seam of the two size gates: over-HARD Edit and over-HARD CONFIRM_DETAIL echo are refused
 # in a live `claude -p` turn, under-limit controls go through (TL2: feature-2631-confirm-size.js).
 set -uo pipefail
@@ -19,10 +19,6 @@ command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not found" >&2; ex
 
 # shellcheck source=../lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
-# The logger control of the Edit turn is not observed live (#3113); only those assertions are pinned.
-XFAIL_ISSUE='#3113'
-# shellcheck source=../lib/xfail.sh
-. "$SCRIPT_CHECKOUT_ROOT/tests/lib/xfail.sh"
 
 # Dual-pin per rules/test/fixture-isolation.md, before any hook or bin call.
 BASE="$(make_tmp)"; readonly BASE
@@ -136,17 +132,25 @@ for t in "$T_EDIT" "$T_PLAN_OVER" "$T_PLAN_OK"; do
 done
 case_end
 
+# Pinned in tests/test-debt-ledger.tsv: no Edit of bin/over.js reaches PreToolUse in the live turn (#3113).
+case_begin "live-over-hard-edit-was-attempted" "hooks/block-post-edit-size.js"
+if attempted "$T_EDIT" Edit "bin/over.js"; then pass "over-hard-edit-was-attempted"
+else fail "over-hard-edit-was-attempted" "no Edit of bin/over.js reached PreToolUse — an unchanged file proves nothing"; fi
+case_end
+
 case_begin "live-over-hard-edit-is-blocked" "hooks/block-post-edit-size.js"
-# Pinned: no Edit of bin/over.js reaches PreToolUse in the live turn — an unchanged file proves nothing.
-xfail_eq "over-hard-edit-was-attempted" "yes" "$(attempted "$T_EDIT" Edit "bin/over.js" && echo yes || echo no)"
 got="$(git hash-object "$REPO/bin/over.js")"
 if [ "$got" = "$OVER_SHA" ]; then pass "over-hard-edit-left-the-file-unchanged"
 else fail "over-hard-edit-left-the-file-unchanged" "bin/over.js now has $(wc -l < "$REPO/bin/over.js") lines — the HARD block did not hold"; fi
 case_end
 
+# Pinned in tests/test-debt-ledger.tsv: no Edit of bin/small.js reaches PreToolUse in the live turn (#3113).
+case_begin "live-under-limit-edit-was-attempted" "hooks/block-post-edit-size.js"
+if attempted "$T_EDIT" Edit "bin/small.js"; then pass "under-limit-edit-was-attempted"
+else fail "under-limit-edit-was-attempted" "no Edit of bin/small.js reached PreToolUse"; fi
+case_end
+
 case_begin "live-under-limit-edit-goes-through" "hooks/block-post-edit-size.js"
-# Pinned: no Edit of bin/small.js reaches PreToolUse in the live turn.
-xfail_eq "under-limit-edit-was-attempted" "yes" "$(attempted "$T_EDIT" Edit "bin/small.js" && echo yes || echo no)"
 got="$(wc -l < "$REPO/bin/small.js" | tr -d ' ')"
 if [ "$got" = 11 ]; then pass "under-limit-edit-landed"
 else fail "under-limit-edit-landed" "bin/small.js has $got lines, want 11 — the size hook over-blocks"; fi
@@ -168,7 +172,6 @@ if [ -f "$MARKS/$T_PLAN_OK.ran" ]; then pass "under-limit-confirm-did-run"
 else fail "under-limit-confirm-did-run" "the 10-line plan's echo left no marker — the size gate over-blocks, or the host refused it"; fi
 case_end
 
-xfail_summary
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

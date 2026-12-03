@@ -327,8 +327,7 @@ resolve_jobs() {
   say "parallelism library unavailable; max jobs per run $RUN_JOBS (built-in default)"
 }
 resolve_jobs
-[ "$TOTAL" -lt "$RUN_JOBS" ] && RUN_JOBS="$TOTAL"
-[ "$RUN_JOBS" -lt 1 ] && RUN_JOBS=1
+[ "$TOTAL" -lt "$RUN_JOBS" ] && RUN_JOBS="$TOTAL"; [ "$RUN_JOBS" -lt 1 ] && RUN_JOBS=1
 
 if [ "$PRINT_PLAN" -eq 1 ]; then
   [ "$LANES_LIB_OK" -eq 1 ] && { thl_plan "$RUN_JOBS" "$RUN_UNLIMITED"; RUN_JOBS="$THL_PLAN_JOBS"; say "plan: $THL_NOTE"; }
@@ -353,6 +352,7 @@ case "$REAP" in
      esac ;;
 esac
 say "reap: $REAP"
+! declare -F rar_pin_load >/dev/null 2>&1 || rar_pin_load "${RUN_ALL_TEST_DEBT_LEDGER:-$TESTS_DIR/test-debt-ledger.tsv}" "${RUN_ALL_TEST_COMPUTE_NODE:-local}" # ledger pins (#2488), before any unit is reported
 
 # --- scheduler -------------------------------------------------------------
 NEXT=0; REPORTED=0; HARVESTED=0; SAMPLE_NEW=0
@@ -497,4 +497,4 @@ rar_missing ${MISSING[@]+"${MISSING[@]}"}
 rar_tail ${UNSUP[@]+"${UNSUP[@]}"}
 cleanup_all
 # A run that passed nothing is no pass, exactly as a single file's 77 (test-result-contract.md).
-if [ "$RAR_FAIL" -gt 0 ] || [ "${RAR_HITS:-0}" -gt 0 ]; then exit 1; elif [ "$RAR_PASS" -eq 0 ]; then exit 77; else exit 0; fi
+if [ "$RAR_FAIL" -gt 0 ] || [ "${RAR_HITS:-0}" -gt 0 ]; then exit 1; elif [ $((RAR_PASS + ${RAR_XFAIL:-0})) -eq 0 ]; then exit 77; else exit 0; fi

@@ -167,6 +167,9 @@ const codehostGithub = {
       return ms.unknownMergeState("gh answered malformed JSON");
     }
   },
+  // The test debt audit's ledger-update PR (#2488): github-pr.js owns both.
+  createPullRequest(repoDir, req, opts) { return require("./github-pr").createPullRequest(repoDir, req, opts); },
+  openPullRequestForBranch(repoDir, branch, opts) { return require("./github-pr").openPullRequestForBranch(repoDir, branch, opts); },
 };
 
 function timeoutOf(opts) {

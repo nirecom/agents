@@ -6,19 +6,17 @@
 
 ERRORS=0
 
-fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); }
-pass() { echo "PASS: $1"; }
-
-# Known source gaps pinned to #3113. xfail.sh counts an XPASS in FAIL, while this suite
-# exits on ERRORS, so mwsm_xfail folds every XPASS into ERRORS.
+# This suite exits on ERRORS. PASS / FAIL are the harness counters its case markers read
+# (tests/lib/harness.sh, sourced by the dispatcher), so both reporters keep them too.
+PASS=0
 FAIL=0
-XFAIL_ISSUE='#3113'
-# shellcheck source=tests/lib/xfail.sh
-. "$DOTFILES_DIR/tests/lib/xfail.sh"
-mwsm_xfail() {
-    local before="$FAIL"
-    "$@"
-    ERRORS=$((ERRORS + FAIL - before))
+fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); FAIL=$((FAIL + 1)); _harness_detail_record "$1"; _harness_case_failed; }
+pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
+
+# mwsm_assert_eq <name> <want> <got>
+mwsm_assert_eq() {
+    if [ "$2" = "$3" ]; then pass "$1"
+    else fail "$1 — want=$(printf '%q' "$2") got=$(printf '%q' "$3")"; fi
 }
 
 # mwsm_yes_if <cmd...> — prints yes when the command succeeds, no otherwise.

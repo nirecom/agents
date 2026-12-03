@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+"use strict";
+// bin/audit-test-debt — the test debt audit (#2488): runs the whole suite on this host's test compute
+// node from a fresh checkout of origin's default branch and proposes the test debt ledger changes as a
+// PR. Run it from inside the audited repo. Usage and exit codes: bin/lib/audit-test-debt/cli.js.
+const { main } = require("./lib/audit-test-debt/cli");
+
+process.exitCode = main(process.argv.slice(2));

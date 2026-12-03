@@ -1,0 +1,23 @@
+# test-debt-ledger v1
+xfail	local	tests/hooks/TL3-codegraph-cli-contract.sh	m39-context-output	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/TL3-hook-size-limit-block.sh	live-over-hard-edit-was-attempted	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/TL3-hook-size-limit-block.sh	live-under-limit-edit-was-attempted	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-1794-stop-guard-exemptions-inherited-adoption.sh	i1-inherited-projection-not-started	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-1794-stop-guard-exemptions-inherited-adoption.sh	i2-c4-silent-on-inherited	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-1794-stop-guard-exemptions-inherited-adoption.sh	i3-c2-silent-on-inherited	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-1794-stop-guard-exemptions-inherited-adoption.sh	i4-mark-step-rearms-c4-c2	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-1794-stop-guard-exemptions-inherited-robustness.sh	i12-c1-hang-blocks-c2	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-1794-stop-guard-exemptions-inherited-robustness.sh	i13-c4-idempotent	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-1794-stop-guard-exemptions-inherited-robustness.sh	i8-next-step-autopersist-not-adoption	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-1794-stop-guard-exemptions-inherited-robustness.sh	i9-next-step-advances-inherited	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-833-review-tests-gate.sh	g3b-wsid-always-written	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-833-review-tests-gate.sh	g6-wsid-written-on-success	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/fix-1138-workflow-gate-cross-repo.sh	cleanup-exempt-in-linked-worktree	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/main-workflow-state-machine.sh	l2c-docs-only-cross-repo-block	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/main-workflow-state-machine.sh	l2c2-root-readme-docs-only	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/main-workflow-state-machine.sh	l2c3-mixed-docs-only	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/main-workflow-state-machine.sh	l2k-junction-docs-approve	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/main-workflow-state-machine.sh	l3a-reset-user-verification-pending	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/main-workflow-state-machine.sh	l3a-reset-write-tests-pending	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/main-workflow-state-machine.sh	l3b-reset-research-pending	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/main-workflow-state-machine.sh	l3b-reset-user-verification-pending	pinned	baseline	-	-	0	-

@@ -370,6 +370,27 @@ The template documents every setting inline; the sections below cover only what 
   whose per-repo divergence would break the framework's own contract — `AGENTS_MAIN_ROOT`,
   `ENFORCE_WORKTREE`, `WORKFLOW_PLANS_DIR`, and similar — so those always resolve from the global `.env`.
 
+### Scheduled test debt audit (opt-in)
+
+The test debt audit runs the default branch's whole suite, pins tests that already fail, and opens a
+pull request against the test debt ledger, so one broken test does not block every session
+([details](docs/architecture/claude-code/test-debt-audit.md)). No installer registers it; turn it on
+per host. The job runs daily at 03:00 — the suite takes the host's test lanes for a long time, so
+keep it at night, when no session is running tests.
+
+```bash
+install/linux/audit-test-debt-schedule.sh               # macOS: launchd; Linux: systemd user timer, else crontab
+install/linux/audit-test-debt-schedule.sh --uninstall
+```
+
+```powershell
+.\install\win\audit-test-debt-schedule.ps1              # Windows scheduled task "audit-test-debt"
+.\install\win\audit-test-debt-schedule.ps1 -Uninstall
+```
+
+The job runs this checkout by absolute path: after moving the checkout (or, on Linux and macOS,
+changing the Node install), run the script again. Try one run first with `bin/audit-test-debt --dry-run`.
+
 ## Contributing
 
 This is a personal configuration repo. Issues and discussions are welcome; PRs are accepted

@@ -12,6 +12,9 @@ const codehostStub = {
   mergeStateForBranch(_repoDir) { return require("./merge-state").unknownMergeState("no forge handler for the origin host"); },
   hasOpenPrForBranch(_repoDir) { return true; },
   repoVisibility(_remoteUrl) { return null; },
+  // No forge, no PR: the test debt audit reports "no PR means" (#2488).
+  createPullRequest(_repoDir, _req, _opts) { return null; },
+  openPullRequestForBranch(_repoDir, _branch, _opts) { return null; },
 };
 
 const trackerStub = {

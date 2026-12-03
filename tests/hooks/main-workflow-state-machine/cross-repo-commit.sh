@@ -2,6 +2,9 @@
 # Case group: Section 2 — Cross-Repo Commit.
 # Sourced by main-workflow-state-machine.sh; relies on helpers from common.sh.
 
+# The section is split into functions so the dispatcher can wrap each known-gap assertion
+# (#3113, pinned in tests/test-debt-ledger.tsv) in its own case; call them in file order.
+
 # shellcheck source=tests/lib/glossary-check-record.sh
 . "$DOTFILES_DIR/tests/lib/glossary-check-record.sh"
 
@@ -73,7 +76,9 @@ EOF
     else
         fail "L2-b. repoA write_tests=pending, git -C repoA → block (write_tests) — got: $L2B_RESULT"
     fi
+}
 
+run_cross_repo_l2c() {
     # L2-c: repoA docs-only staged, git -C repoA → docs-only message (user_verification needed)
     SID_2C="l2c-$(printf '%04x%04x' $RANDOM $RANDOM)"
     write_state "$SID_2C" "$(cat <<EOF
@@ -103,9 +108,11 @@ EOF
         AGENTS_MAIN_ROOT="$REPO_A" env -u CLAUDE_CODE_SESSION_ID node "$ARMED_GATE_HOOK" 2>/dev/null || true)
     git -C "$REPO_A" reset HEAD -- . 2>/dev/null || true
     git -C "$REPO_A" clean -fdq 2>/dev/null || true
-    mwsm_xfail xfail_eq "L2-c. docs-only staged cross-repo → block with docs-only message" \
+    mwsm_assert_eq "L2-c. docs-only staged cross-repo → block with docs-only message" \
         yes "$(mwsm_yes_if mwsm_is_docs_only_block "$L2C_RESULT")"
+}
 
+run_cross_repo_l2c2() {
     # L2-c2: root README.md only staged → docs-only short-circuit
     SID_2C2="l2c2-$(printf '%04x%04x' $RANDOM $RANDOM)"
     write_state "$SID_2C2" "$(ALL_PENDING_JSON "$SID_2C2")"
@@ -115,9 +122,11 @@ EOF
     L2C2_RESULT=$(run_gate "$REPO_A" "$L2C2_JSON")
     git -C "$REPO_A" reset HEAD -- . 2>/dev/null || true
     git -C "$REPO_A" checkout -- README.md 2>/dev/null || true
-    mwsm_xfail xfail_eq "L2-c2. root README.md only staged → docs-only short-circuit" \
+    mwsm_assert_eq "L2-c2. root README.md only staged → docs-only short-circuit" \
         yes "$(mwsm_yes_if mwsm_is_docs_only_block "$L2C2_RESULT")"
+}
 
+run_cross_repo_l2c3() {
     # L2-c3: docs/todo.md + README.md mixed staged → docs-only short-circuit
     SID_2C3="l2c3-$(printf '%04x%04x' $RANDOM $RANDOM)"
     write_state "$SID_2C3" "$(ALL_PENDING_JSON "$SID_2C3")"
@@ -130,9 +139,11 @@ EOF
     git -C "$REPO_A" reset HEAD -- . 2>/dev/null || true
     git -C "$REPO_A" clean -fdq 2>/dev/null || true
     git -C "$REPO_A" checkout -- README.md 2>/dev/null || true
-    mwsm_xfail xfail_eq "L2-c3. docs/todo.md + README.md mixed staged → docs-only short-circuit" \
+    mwsm_assert_eq "L2-c3. docs/todo.md + README.md mixed staged → docs-only short-circuit" \
         yes "$(mwsm_yes_if mwsm_is_docs_only_block "$L2C3_RESULT")"
+}
 
+run_cross_repo_rest_tests() {
     # L2-c4: root CLAUDE.md only staged → full gate (behavior code)
     SID_2C4="l2c4-$(printf '%04x%04x' $RANDOM $RANDOM)"
     write_state "$SID_2C4" "$(ALL_PENDING_JSON "$SID_2C4")"
@@ -368,7 +379,9 @@ EOF
             "$(cygpath -w "$REPO_2K_SRC/docs")" "$(cygpath -w "$REPO_2K_EXT/docs")" >/dev/null 2>&1 || true
         l2k_link_shares && JUNCTION_OK=1
     fi
+}
 
+run_cross_repo_l2k() {
     if [ "$JUNCTION_OK" = "1" ]; then
         # L2-k: docs staged in junction target → approve
         SID_2K="l2k-$(printf '%04x%04x' $RANDOM $RANDOM)"
@@ -398,9 +411,16 @@ EOF
             env -u CLAUDE_CODE_SESSION_ID node "$GATE_HOOK" 2>/dev/null || true)
         git -C "$REPO_2K_EXT" reset HEAD -- . 2>/dev/null || true
         git -C "$REPO_2K_EXT" clean -fdq 2>/dev/null || true
-        mwsm_xfail xfail_contains "L2-k. docs/ symlink/junction → external git repo, docs staged there → approve" \
-            '"approve"' "$L2K_RESULT"
+        if printf '%s' "$L2K_RESULT" | grep -Fq -- '"approve"'; then
+            pass "L2-k. docs/ symlink/junction → external git repo, docs staged there → approve"
+        else
+            fail "L2-k. docs/ symlink/junction → external git repo, docs staged there → approve — expected output to contain \"approve\", got: $L2K_RESULT"
+        fi
+    fi
+}
 
+run_cross_repo_l2l() {
+    if [ "$JUNCTION_OK" = "1" ]; then
         # L2-l: junction exists but no docs staged anywhere → block
         SID_2L="l2l-$(printf '%04x%04x' $RANDOM $RANDOM)"
         write_state "$SID_2L" "$(cat <<EOF

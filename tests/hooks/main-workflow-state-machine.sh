@@ -12,6 +12,9 @@
 set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+# The harness supplies the case markers below; common.sh's reporters feed its counters.
+# shellcheck source=tests/lib/harness.sh
+. "$DOTFILES_DIR/tests/lib/harness.sh"
 GATE_HOOK="$DOTFILES_DIR/hooks/workflow-gate.js"
 MARK_HOOK="$DOTFILES_DIR/hooks/workflow-mark.js"
 SESSION_START="$DOTFILES_DIR/hooks/session-start.js"
@@ -70,7 +73,38 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)/main-workflow-state-machine"
 
 run_state_inheritance_tests
 run_cross_repo_commit_tests
+
+# Each known-gap assertion (#3113) sits in its own case, pinned in tests/test-debt-ledger.tsv.
+case_begin "l2c-docs-only-cross-repo-block" "hooks/workflow-gate.js"
+run_cross_repo_l2c
+case_end
+case_begin "l2c2-root-readme-docs-only" "hooks/workflow-gate.js"
+run_cross_repo_l2c2
+case_end
+case_begin "l2c3-mixed-docs-only" "hooks/workflow-gate.js"
+run_cross_repo_l2c3
+case_end
+run_cross_repo_rest_tests
+case_begin "l2k-junction-docs-approve" "hooks/workflow-gate.js"
+run_cross_repo_l2k
+case_end
+run_cross_repo_l2l
+
 run_reset_from_tests
+case_begin "l3a-reset-write-tests-pending" "hooks/workflow-mark.js"
+run_reset_from_l3a_write_tests
+case_end
+case_begin "l3a-reset-user-verification-pending" "hooks/workflow-mark.js"
+run_reset_from_l3a_user_verification
+case_end
+case_begin "l3b-reset-research-pending" "hooks/workflow-mark.js"
+run_reset_from_l3b_research
+case_end
+case_begin "l3b-reset-user-verification-pending" "hooks/workflow-mark.js"
+run_reset_from_l3b_user_verification
+case_end
+run_reset_from_rest_tests
+
 run_user_verified_tests
 run_branch_isolation_tests
 run_structure_smoke_tests

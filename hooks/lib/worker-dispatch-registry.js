@@ -138,7 +138,7 @@ const workers = {
         runAllShared: { anchor: "script-checkout-root", rel: "tests/run-all.sh" },
       },
     },
-    envPassthrough: ["RUN_ALL_TARGET_ROOT"],
+    envPassthrough: ["RUN_ALL_TARGET_ROOT", "RUN_ALL_TEST_COMPUTE_NODE", "RUN_ALL_PIN_BASE"],
     writeScopes: [OUTCOME_SCOPE],
     renderer: "test-runner-yaml",
   },

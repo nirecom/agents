@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-1794-stop-guard-exemptions.sh
 # Tests: hooks/stop-premature-stop-guard.js, hooks/supervisor-guard.js, hooks/supervisor-guard/detect.js, hooks/lib/stop-exemption-policy.js, hooks/lib/session-markers.js, hooks/lib/sentinel-patterns.js, hooks/workflow-state/lifecycle.js, hooks/workflow-state/state-io/zombie-cleanup.js, hooks/workflow-mark/enforce-override-handlers.js, bin/workflow/lib/next-step/verdict.js, hooks/session-start.js, hooks/workflow-state/state-io/events.js, hooks/workflow-state/effective-state.js, settings.json, hooks/user-prompt-submit-mechanism-check.js
-# Tags: stop-hook, supervisor-guard, exemption, session-marker, session-inherit, provenance, regression-1794, prompt-notify, regression-2169, scope:issue-specific, pwsh-not-required, TL1, TL2
+# Tags: stop-hook, supervisor-guard, exemption, session-marker, session-inherit, provenance, regression-1794, prompt-notify, regression-2169, scope:issue-specific, pwsh-not-required, TL1, TL2, test-lang-exception:e2e
 
 # Issues #1794 (isWorkflowStarted + C4_EXEMPTIONS/C2 pre-workflow-init gate), #1665 (background-work marker removal, replaced by state-derived write-code-in-flight), and #2169 (the promptNotify column) — the Stop-guard exemption layer. X/T/Z are TL2 real hook/next-step runs; M/N is TL1 plus a TL2 cross-check of EXEMPTION_MATRIX; Z1 is the marker-suffix sweep-containment/resilience row; I1-I14 are the #1794 session-inheritance adoption regression (real session-start.js against a upstream state + transcript), with I4/I7/I8/I12 as over-suppression guards and I10/I10b/I11/I13/I14 as the TL1 predicate and idempotency tables.
+# Split for per-file test time: this file runs X/T/Z and N; M runs in feature-1794-stop-guard-exemptions-policy-matrix.sh, the I cases in -inherited-adoption.sh and -inherited-robustness.sh.
 
 # TL3 gap: real Claude Code Stop/PostToolUse/SessionStart/UserPromptSubmit hook wiring and a real stop_hook_active auto-resume round trip are not exercised here. Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight, bin/check-verification-gate.sh category: hook-registration
 
@@ -24,9 +25,12 @@ fi
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 CASE_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-1794-stop-guard-exemptions"
 
+# The harness supplies the case markers below; the local fail() adds its per-case FAIL record.
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 PASS=0; FAIL=0; SKIP=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
+fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); _harness_detail_record "$1"; _harness_case_failed; }
 skip() { echo "SKIP: $1"; SKIP=$((SKIP + 1)); }
 
 # shellcheck source=/dev/null
@@ -34,15 +38,7 @@ skip() { echo "SKIP: $1"; SKIP=$((SKIP + 1)); }
 # shellcheck source=/dev/null
 . "$CASE_DIR/x-lifecycle.sh"
 # shellcheck source=/dev/null
-. "$CASE_DIR/m-policy-matrix.sh"
-# shellcheck source=/dev/null
 . "$CASE_DIR/n-prompt-notify-matrix.sh"
-# shellcheck source=/dev/null
-. "$CASE_DIR/i-inherited-adoption.sh"
-# shellcheck source=/dev/null
-. "$CASE_DIR/i-adoption-predicate.sh"
-# shellcheck source=/dev/null
-. "$CASE_DIR/i-guard-robustness.sh"
 
 # Sourced-fragment sanity gate. `.` on a path that does not exist, or a fragment
 # that dies half-way through (syntax error in a later function, a helper renamed
@@ -65,66 +61,57 @@ require_defined() {
     fi
 }
 require_defined \
-    pass fail skip \
+    pass fail skip f1794_assert_eq \
     make_tmp node_path seed_started seed_preinit seed_raw_state seed_corrupt_state \
     seed_sup_armed seed_sup_error seed_write_code_in_flight seed_pause_marker age_file \
     run_c4 run_c2 run_mark run_next_step hostile_sid_probe no_new_finding \
-    mk_fixture_repo inh_node seed_upstream_and_inherit seed_recording_only \
-    inh_wf inh_guard inh_probe inh_anchor write_hang_transcript pred_eval \
     run_X1 run_X2 run_X3 run_X4 run_X5 run_X6 run_X7 run_T17 run_T18 run_Z1 \
-    run_M1a run_M1b run_M1c run_M1d run_M1e run_M2 run_M3a run_M3b run_M3c \
-    run_N1 run_N2 run_N3 \
-    run_I1 run_I2 run_I3 run_I4 run_I5 run_I6 run_I7 run_I8 run_I9 \
-    run_I10 run_I10b run_I11 run_I12 run_I13 run_I14
+    run_N1 run_N2 run_N3
 
 # X1-X7 + T17/T18 — isWorkflowStarted and the C4/C2 restructuring
+case_begin "x1-is-workflow-started-truth-table" "hooks/workflow-state/lifecycle.js"
 run_X1
+case_end
+case_begin "x2-barrel-reexports-is-workflow-started" "hooks/workflow-state/lifecycle.js"
 run_X2
+case_end
+case_begin "x3-c2-fail-open-missing-state-dir" "hooks/supervisor-guard.js"
 run_X3
+case_end
+case_begin "x4-c2-pre-init-severity-error-blocks" "hooks/supervisor-guard.js"
 run_X4
+case_end
+case_begin "x5-c2-pre-init-armed-alert-silent" "hooks/supervisor-guard.js"
 run_X5
+case_end
+case_begin "x6-c2-started-armed-alert-blocks" "hooks/supervisor-guard.js"
 run_X6
+case_end
+case_begin "x7-c2-spawned-child-stderr-empty" "hooks/supervisor-guard.js"
 run_X7
+case_end
+case_begin "t17-c4-blocks-after-workflow-init" "hooks/stop-premature-stop-guard.js"
 run_T17
+case_end
+case_begin "t18-c4-pre-init-records-no-finding" "hooks/stop-premature-stop-guard.js"
 run_T18
+case_end
+case_begin "z1-zombie-sweep-marker-family" "hooks/workflow-state/state-io/zombie-cleanup.js"
 run_Z1
-
-# M1-M3 — EXEMPTION_MATRIX cross-checks (M1-e is the #1665 write-code-in-flight
-# row that replaced background-work)
-run_M1a
-run_M1b
-run_M1c
-run_M1d
-run_M1e
-run_M2
-run_M3a
-run_M3b
-run_M3c
+case_end
 
 # N1-N3 — the promptNotify column (#2169) cross-checked against
 # hooks/user-prompt-submit-mechanism-check.js
+case_begin "n1-prompt-notify-ids-match-hook" "hooks/user-prompt-submit-mechanism-check.js"
 run_N1
+case_end
+case_begin "n2-is-prompt-notify-exempt-table" "hooks/user-prompt-submit-mechanism-check.js"
 run_N2
+case_end
+case_begin "n3-prompt-notify-deps-failure-fail-open" "hooks/user-prompt-submit-mechanism-check.js"
 run_N3
+case_end
 
-# I1-I14 — session-inheritance adoption regression (#1794)
-run_I1
-run_I2
-run_I3
-run_I4
-run_I5
-run_I6
-run_I7
-run_I8
-run_I9
-run_I10
-run_I10b
-run_I11
-run_I12
-run_I13
-run_I14
-
-xfail_summary
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -gt 0 ] && exit 1
 exit 0

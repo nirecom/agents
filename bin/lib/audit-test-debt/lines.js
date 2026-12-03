@@ -1,0 +1,70 @@
+"use strict";
+// bin/lib/audit-test-debt/lines.js — reads one tests/run-all.sh output into the test debt audit's run
+// record (#2488). Only column-0 lines are run-level: an indented line is a child test's own output.
+// FAIL lines are read by test-runner's parseFailingTests / parseFailingExits, so the audit and the
+// runner never disagree on what failed.
+const path = require("node:path");
+
+const { parseFailingTests, parseFailingExits } =
+  require(path.join(__dirname, "..", "..", "worker-dispatch", "workers", "test-runner.js"));
+
+const XFAIL_RE = /^XFAIL: (\S+?)(?:::(\S+))? \(exit \d+\)\s*$/;
+const XPASS_RE = /^XPASS: (\S+?)(?:::(\S+))? \(test-debt-ledger\)\s*$/;
+const TIMEOUT_RE = /^TIMEOUT: (\S+)(?: \(\d+s\))?\s*$/;
+const UNRUNNABLE_RE = /^UNRUNNABLE: (\S+)(?: \(.*\))?\s*$/;
+const PASS_RE = /^PASS: (\S+)\s*$/;
+
+// The drive form ("C:/<path>") and the MSYS form (a slash, then the drive letter) both become the MSYS form (drive letter lower-cased), so a Windows-form root matches the
+// MSYS-form paths run-all prints under --all (its TARGET_ROOT went through cygpath -u), and back.
+const driveCanon = (s) => s.replace(/^([A-Za-z]):(?=\/|$)/, (_, d) => `/${d.toLowerCase()}`)
+  .replace(/^\/([A-Za-z])(?=\/|$)/, (_, d) => `/${d.toLowerCase()}`);
+
+// relTo(root) -> the one path normaliser of this module: a run-all path made checkout-relative
+// ("\" -> "/", the root prefix and every leading "./" removed). No root: paths pass through unchanged.
+function relTo(root) {
+  if (root === undefined || root === null || root === "") return (p) => p;
+  const prefix = driveCanon(String(root).replace(/\\/g, "/")).replace(/\/+$/, "") + "/";
+  return (p) => {
+    let s = String(p).replace(/\\/g, "/");
+    const c = driveCanon(s);
+    if (c.startsWith(prefix)) s = c.slice(prefix.length);
+    while (s.startsWith("./")) s = s.slice(2);
+    return s;
+  };
+}
+
+// parseRunOutput(text, root?) -> {fail:[{path, exit}], xfail:[{path, case}], xpass:[{path, case}],
+// timeout:[path], unrunnable:[path], hits:[line]}; a file-form XFAIL/XPASS has case "(file)".
+// Every path is relative to root when root is given; hits stay the raw lines.
+function parseRunOutput(text, root) {
+  const rel = relTo(root);
+  const unit = (m) => ({ path: rel(m[1]), case: m[2] || "(file)" });
+  const all = String(text || "").split(/\r?\n/);
+  const out = { fail: [], xfail: [], xpass: [], timeout: [], unrunnable: [], hits: [] };
+  for (const line of all) {
+    let m;
+    if ((m = XFAIL_RE.exec(line))) out.xfail.push(unit(m));
+    else if ((m = XPASS_RE.exec(line))) out.xpass.push(unit(m));
+    else if ((m = TIMEOUT_RE.exec(line))) out.timeout.push(rel(m[1]));
+    else if ((m = UNRUNNABLE_RE.exec(line))) out.unrunnable.push(rel(m[1]));
+    else if (line.startsWith("HIT:")) out.hits.push(line);
+  }
+  const exits = parseFailingExits(all);
+  const seen = new Set();
+  for (const p of parseFailingTests(all)) {
+    const r = rel(p);
+    if (seen.has(r)) continue;
+    seen.add(r);
+    out.fail.push({ path: r, exit: Object.prototype.hasOwnProperty.call(exits, p) ? exits[p] : null });
+  }
+  return out;
+}
+
+// passPaths(text, root?) — the files run-all reported PASS (column 0), for the audit's last-ok record;
+// relative to root when root is given.
+function passPaths(text, root) {
+  const rel = relTo(root);
+  return String(text || "").split(/\r?\n/).map((l) => PASS_RE.exec(l)).filter(Boolean).map((m) => rel(m[1]));
+}
+
+module.exports = { parseRunOutput, passPaths };
