@@ -12,6 +12,8 @@ const FP = require("../../../lib/test-gates/frontmatter/parents");
 const { toWindowsPath } = require("../../../lib/branch-diff");
 const { out, err } = require("../../output");
 const { parentsOf } = require("./parents");
+const { sourcePoolOf } = require("./source-pool");
+const { MOVE_SOURCE_GUIDANCE } = require("../../../lib/test-gates/move-source-pool");
 
 const rootOf = (context) => String(context.repoTop).replace(/\\/g, "/");
 
@@ -24,8 +26,9 @@ function readDisk(abs) {
   }
 }
 
-// io(context, snapshot, tests, par) — par: the shared merge parents (./parents.js, #2812).
-function io(context, snapshot, tests, par) {
+// io(context, snapshot, tests, par, pool) — par: the shared merge parents (./parents.js, #2812);
+// pool: the commit's move-source pool (./source-pool.js, #3207).
+function io(context, snapshot, tests, par, pool) {
   const repoRoot = String(context.repoTop).replace(/\\/g, "/");
   return {
     repoRoot,
@@ -35,6 +38,7 @@ function io(context, snapshot, tests, par) {
     head: (rel) => snapshot.headContent(rel),
     isFile: (abs) => readDisk(abs) !== null,
     parents: FP.parentsIo(tests, par.record, par.blobs),
+    pool,
   };
 }
 
@@ -89,12 +93,12 @@ function gate({ context, snapshot, files }) {
   if (!sel) return { block: false, messages: [err("pre-commit: test language registry not readable — frontmatter check skipped (commit continues)")] };
   if (sel.tests.length === 0) return { block: false, messages: sel.messages };
   const par = parentsOf({ context, snapshot, files });
-  const fio = io(context, snapshot, sel.tests, par);
+  const fio = io(context, snapshot, sel.tests, par, sourcePoolOf({ context, snapshot, files }));
   const uninit = R.uninitializedWarn(root);
   const msgs = [...par.note(), ...sel.messages, ...(uninit ? [err(uninit)] : [])];
   const r = FM.stagedCheck(sel.tests, fio);
   if (r.rc === 0) return { block: false, messages: [...msgs, ...r.lines.filter((l) => /^WARN: .* code=/.test(l)).map(err)] };
-  return { block: true, messages: [...msgs, ...r.lines.map(out), out(""), ...summaries(r.lines, root)] };
+  return { block: true, messages: [...msgs, ...r.lines.map(out), out(""), ...summaries(r.lines, root), out(MOVE_SOURCE_GUIDANCE)] };
 }
 
 module.exports = { gate };

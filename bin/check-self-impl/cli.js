@@ -2,8 +2,10 @@
 "use strict";
 // check-self-impl: report a test that builds its own harness through the caseEmbedRules self-impl
 // op (#2507 D7; the verdict lives in hooks/lib/test-gates/self-impl-judge.js).
-//   check-self-impl.sh [--rel <rel>] [--head <copy> [--head <copy> [--base <copy>]]] <file>... | --manifest <m>
-// Two heads (a merge, #2812) count head1 + head2 - base per key. --manifest lines are
+//   check-self-impl.sh [--rel <rel>] [--head <copy> [--head <copy> [--base <copy>]] | --source-pool worktree] <file>...
+//     | --manifest <m>
+// Two heads (a merge, #2812) count head1 + head2 - base per key; --source-pool worktree judges one
+// new file against the working tree's move sources (#3207). --manifest lines are
 // "<rel>\t<copy>[\t<head1>[\t<head2>[\t<base>]]]". Exit 0 no HIGH, 1 a HIGH, 2 usage, a missing
 // file, the registry unreadable or an op failure.
 
@@ -13,9 +15,20 @@ const R = require("../../hooks/lib/test-gates/registry");
 const { judge } = require("../../hooks/lib/test-gates/self-impl-judge");
 const { toWindowsPath } = require("../../hooks/lib/branch-diff");
 const { nativeMap } = require("./msys-paths");
+const G = require("../../hooks/lib/test-gates/git-blobs");
+const { judgeWithWorktreePool } = require("../../hooks/lib/test-gates/move-source-pool");
 
 const ME = "check-self-impl.sh";
-const USAGE = `Usage: ${ME} [--rel <rel>] [--head <copy> [--head <copy> [--base <copy>]]] <file>... | --manifest <manifest>`;
+const USAGE = `Usage: ${ME} [--rel <rel>] [--head <copy> [--head <copy> [--base <copy>]] | --source-pool worktree] <file>... | --manifest <manifest>`;
+
+const langOf = (rel) => {
+  try {
+    const m = R.match(rel);
+    return m ? m.id : null;
+  } catch {
+    return null;
+  }
+};
 
 class Exit extends Error {
   constructor(rc) {
@@ -30,7 +43,7 @@ function parse(argv, err) {
     if (msg) err(`${ME}: ${msg}`);
     throw new Exit(2);
   };
-  const o = { rel: "", head: "", head2: "", base: "", manifest: "", files: [] };
+  const o = { rel: "", head: "", head2: "", base: "", manifest: "", sourcePool: "", files: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     const value = (key) => {
@@ -40,6 +53,7 @@ function parse(argv, err) {
       return v;
     };
     if (a === "--rel" || a === "--base" || a === "--manifest") o[a.slice(2)] = value(a.slice(2));
+    else if (a === "--source-pool") o.sourcePool = value("source-pool");
     else if (a === "--head") {
       const v = value("head");
       if (!o.head) o.head = v;
@@ -59,6 +73,11 @@ function parse(argv, err) {
     if (o.base && !o.head2) usage("--base needs two --head copies");
     if (o.rel && o.files.length !== 1) usage("--rel takes exactly one file");
     if (o.head && o.files.length !== 1) usage("--head takes exactly one file");
+  }
+  if (o.sourcePool) {
+    if (o.sourcePool !== "worktree") usage(`--source-pool takes only worktree: ${o.sourcePool}`);
+    if (o.head || o.base || o.manifest) usage("--source-pool takes no --head, --base or --manifest");
+    if (o.files.length !== 1) usage("--source-pool takes exactly one file");
   }
   return { o, usage };
 }
@@ -97,10 +116,24 @@ function main({ argv, cwd, env, stdout, stderr }) {
   };
   const state = { high: false, infra: false };
   const need = (...copies) => copies.forEach((c) => { if (c && !isFile(c)) notFound(c); });
-  const check = (file, rel, head, head2, base) => {
+  const pooled = (file, rel) => {
+    const one = (name, f, pool, lang) => judge({ name, file: f, heads: [], base: null, pool, lang });
+    return judgeWithWorktreePool({
+      env,
+      locate: () => {
+        const root = G.toplevel(cwd, env) || cwd;
+        return { root, rel: rel || path.relative(toWindowsPath(String(root)), abs(file)).replace(/\\/g, "/") };
+      },
+      judge: (other, pool, poolRel) => (other
+        ? one(other.rel, other.abs, pool, langOf(other.rel))
+        : one(rel || file, abs(file), pool, pool ? langOf(poolRel) : null)),
+      violated: (x) => x.high,
+    });
+  };
+  const check = (file, rel, head, head2, base, sourcePool) => {
     if (!isFile(file)) notFound(file);
     const heads = [head, head2].filter(Boolean).map(abs);
-    const j = judge({ name: rel || file, file: abs(file), heads, base: base && head2 ? abs(base) : null });
+    const j = sourcePool ? pooled(file, rel) : judge({ name: rel || file, file: abs(file), heads, base: base && head2 ? abs(base) : null });
     for (const l of j.lines) (l.err ? err : out)(l.text);
     if (j.high) state.high = true;
     if (j.infra) state.infra = true;
@@ -119,7 +152,7 @@ function main({ argv, cwd, env, stdout, stderr }) {
       }
     } else {
       need(o.head, o.head2, o.base);
-      for (const f of o.files) check(f, o.rel, o.head, o.head2, o.base);
+      for (const f of o.files) check(f, o.rel, o.head, o.head2, o.base, o.sourcePool);
     }
   } catch (e) {
     if (e instanceof Exit) return e.rc;

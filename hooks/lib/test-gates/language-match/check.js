@@ -34,9 +34,11 @@ function check(file, name, head, opts = {}) {
   }
   if (ex.ok && ex.value) return res;
   const one = Array.isArray(head) ? head[0] || null : head;
+  // opts.pool (#3207) reaches only a new file's judge; a parent baseline is never replaced.
+  const { pool, ...rest } = opts;
   const j = Array.isArray(head) && head.length === 2
-    ? judgeMulti(file, name, opts.base || null, head[0], head[1], opts)
-    : judge(file, name, one, one ? opts : { ...opts, inherited: dispatcherTokens(name, opts.root) });
+    ? judgeMulti(file, name, rest.base || null, head[0], head[1], rest)
+    : judge(file, name, one, one ? rest : { ...rest, inherited: dispatcherTokens(name, rest.root), pool });
   if (j.rc === 0) return res;
   if (j.rc === 1) {
     j.lines.forEach((l) => say(l));

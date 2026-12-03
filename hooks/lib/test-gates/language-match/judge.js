@@ -67,23 +67,29 @@ function judge(file, match, head, opts = {}) {
     const mm = mismatch(target);
     if (mm) report(line, target, mm);
   };
+  // opts.pool (#3207): a new file's move-source pool (move-source-pool.js), a third baseline.
+  const pool = !head && opts.pool ? opts.pool : null;
   const addition = (h) => {
     reached = true;
-    const l = caseAddition(h, file, match);
+    const l = caseAddition(h, file, match, h ? undefined : carriedOf(pool, testId));
     if (l) lines.push(l);
   };
   const entry = isEntrypoint(match, m.entry, root);
 
   // opts.inherited: a new fragment's dispatcher HEAD header tokens (check.js), header level only.
   const known = new Set((head ? headerTokens(head, match, "tests") : opts.inherited || []).map(dropDot));
+  const isKnown = (tok) => known.has(dropDot(tok)) || Boolean(pool && pool.has("lmHeader", testId, dropDot(tok)));
   const tokens = headerTokens(file, match, "tests");
-  for (const tok of tokens) if (!known.has(dropDot(tok))) judgeTarget("", tok);
+  for (const tok of tokens) if (!isKnown(tok)) judgeTarget("", tok);
   const nTok = tokens.length;
 
   if (!head) {
     const c = cases(file, match);
     if (entry && c.state !== "conforming" && nTok !== 1) addition(null);
-    for (const k of c.cases) judgeTarget(k.line, k.target);
+    for (const k of c.cases) {
+      const mm = mismatch(k.target);
+      if (mm && !(pool && pool.take("lmCase", testId, `case:${dropDot(k.target)}`, 1))) report(k.line, k.target, mm);
+    }
   } else {
     const paired = pair(head, file, match);
     if (paired) {
@@ -96,6 +102,17 @@ function judge(file, match, head, opts = {}) {
     } else if (!migration(head, file, match, judgeTarget) && entry && nTok !== 1) addition(head);
   }
   return { rc: lines.length ? 1 : 0, lines, keys, reached };
+}
+
+// carriedOf(pool, testId) — caseAddition's carried baseline, or undefined with no lmAddition left.
+function carriedOf(pool, testId) {
+  const r = pool ? pool.remaining("lmAddition", testId) : null;
+  if (!r) return undefined;
+  return {
+    ...r,
+    consume: (measure, n) => pool.take("lmAddition", testId, measure, Math.min(n, r[measure] || 0)),
+    dropUnits: () => pool.drop("lmAddition", testId, "units"),
+  };
 }
 
 // Markers put into a HEAD that was not conforming: false unless that is the shape. Otherwise every

@@ -13,6 +13,10 @@ pin_added_line() {
   printf '%s' "case added to a test file without valid case markers (case count unavailable: no case unit; code lines 0 -> $1); add case_begin/case_end to every case first, then each case's target is checked code=CASE_ADDED_WITHOUT_MARKERS"
 }
 
+# The move-source guidance lines (#3207): read from the one constant module, never retyped here.
+PIN_GUIDE_EDIT="$(node -e 'process.stdout.write(require(process.argv[1]).MOVE_SOURCE_GUIDANCE_EDIT)' "$SCRIPT_CHECKOUT_ROOT/hooks/lib/test-gates/move-source-pool/guidance.js")"
+PIN_GUIDE_COMMIT="$(node -e 'process.stdout.write(require(process.argv[1]).MOVE_SOURCE_GUIDANCE)' "$SCRIPT_CHECKOUT_ROOT/hooks/lib/test-gates/move-source-pool/guidance.js")"
+
 REPO_MSG="$TMPBASE/repo-msg"
 mkrepo "$REPO_MSG"
 
@@ -33,13 +37,15 @@ assert_eq "$HK_DECISION" "block"
 pin_text "edit-time text, no markers" "$HK_REASON" "[block-case-markers] Test file(s) fail the test gates:
   tests/hooks/new-missing.sh: HIGH: tests/hooks/new-missing.sh $PIN_MISSING_LINE
   tests/hooks/new-missing.sh: HIGH: tests/hooks/new-missing.sh: $(pin_added_line 1)
-Wrap each case in column-0 case_begin/case_end at depth 0 — see $PIN_DOC."
+Wrap each case in column-0 case_begin/case_end at depth 0 — see $PIN_DOC.
+$PIN_GUIDE_EDIT"
 hook_write "$REPO_MSG" tests/hooks/new-grammar.sh sh-grammar
 assert_eq "$HK_DECISION" "block"
 pin_text "edit-time text, malformed marker" "$HK_REASON" "[block-case-markers] Test file(s) fail the test gates:
   tests/hooks/new-grammar.sh: HIGH: tests/hooks/new-grammar.sh $PIN_GRAMMAR_LINE
   tests/hooks/new-grammar.sh: HIGH: tests/hooks/new-grammar.sh: $(pin_added_line 2)
-Wrap each case in column-0 case_begin/case_end at depth 0 — see $PIN_DOC."
+Wrap each case in column-0 case_begin/case_end at depth 0 — see $PIN_DOC.
+$PIN_GUIDE_EDIT"
 hook_write "$REPO_MSG" tests/hooks/new-conforming.sh sh-conforming
 assert_eq "$HK_DECISION" "approve"
 case_end
@@ -53,7 +59,8 @@ assert_eq "$PC_RC" "1"
 pin_text "commit-time text, no markers" "$PC_OUT" "HIGH: tests/hooks/new-missing.sh $PIN_MISSING_LINE
 
 Commit blocked: new test file(s) fail the case-marker gate.
-Wrap each case in case_begin/case_end (tests/lib/harness.sh)."
+Wrap each case in case_begin/case_end (tests/lib/harness.sh).
+$PIN_GUIDE_COMMIT"
 pin_text "commit-time stderr, no markers" "$PC_ERR" "$PC_UNINIT_WARN"
 
 REPO_PC2="$TMPBASE/repo-pc-grammar"
@@ -64,7 +71,8 @@ assert_eq "$PC_RC" "1"
 pin_text "commit-time text, malformed marker" "$PC_OUT" "HIGH: tests/hooks/new-grammar.sh $PIN_GRAMMAR_LINE
 
 Commit blocked: new test file(s) fail the case-marker gate.
-Fix marker placement — see $PIN_DOC."
+Fix marker placement — see $PIN_DOC.
+$PIN_GUIDE_COMMIT"
 pin_text "commit-time stderr, malformed marker" "$PC_ERR" "$PC_UNINIT_WARN"
 
 stage "$REPO_PC2" tests/bin/new-missing.sh sh-missing
@@ -75,7 +83,8 @@ HIGH: tests/hooks/new-grammar.sh $PIN_GRAMMAR_LINE
 
 Commit blocked: new test file(s) fail the case-marker gate.
 Wrap each case in case_begin/case_end (tests/lib/harness.sh).
-Fix marker placement — see $PIN_DOC."
+Fix marker placement — see $PIN_DOC.
+$PIN_GUIDE_COMMIT"
 case_end
 
 # The self-implemented harness summary of the frontmatter gate (#2502): a new file and an existing
@@ -100,7 +109,8 @@ pin_si_check() {
   assert_eq "$1: rc=$PS_RC" "$1: rc=1"
   has "$1" "$PS_OUT" "code=SELF_IMPLEMENTED_HARNESS"
   pin_text "$1: summary" "${PS_OUT#*$'\n\n'}" "$PIN_SI_HEAD
-$PIN_SI_LOAD"
+$PIN_SI_LOAD
+$PIN_GUIDE_COMMIT"
   lacks "$1" "$PS_OUT" "$PIN_SI_OLD"
 }
 

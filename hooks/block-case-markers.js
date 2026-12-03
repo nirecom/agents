@@ -18,7 +18,7 @@ const { spawnSync } = require("./lib/limited-child-process");
 const { armDecisionTimeLimit } = require("./lib/decision-time-limit");
 const { readPre, applyEdits, resolveTargetPath, groupEditTargets } = require("./lib/post-edit-content");
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
-const { runChecker } = require("./lib/block-case-markers/run-checker");
+const { runChecker, MOVE_SOURCE_GUIDANCE_EDIT } = require("./lib/block-case-markers/run-checker");
 const { collectLanguageMatchCandidates, headBlobOf } = require("./lib/block-case-markers/language-match-candidates");
 
 const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit"]);
@@ -77,6 +77,7 @@ function buildReason(violations, warns = []) {
   const lines = [];
   if (cm.length > 0) lines.push("[block-case-markers] Test file(s) fail the test gates:", ...cm, ...hints);
   if (lm.length > 0) lines.push("[block-case-markers] Test file(s) fail the language-match gate:", ...lm);
+  if (violations.some((v) => v.isNew)) lines.push(MOVE_SOURCE_GUIDANCE_EDIT);
   return lines.concat(warns.length > 0 ? ["Not checked:"] : [], warns.map((w) => `  ${w}`)).join("\n");
 }
 
@@ -256,8 +257,9 @@ function main() {
       for (const cli of c.clis) {
         const r = runChecker({ cli, rel: c.rel, tmpFile, headCopy, top: c.top });
         if (r.high.length > 0) {
-          if (!byRel.has(c.rel)) byRel.set(c.rel, { rel: c.rel, high: [], lmHigh: [], entry: c.entry });
+          if (!byRel.has(c.rel)) byRel.set(c.rel, { rel: c.rel, high: [], lmHigh: [], entry: c.entry, isNew: false });
           const v = byRel.get(c.rel);
+          if (c.head === null) v.isNew = true;
           (cli === LANGUAGE_MATCH_CHECKER ? v.lmHigh : v.high).push(...r.high);
           v.entry = v.entry || c.entry;
         }

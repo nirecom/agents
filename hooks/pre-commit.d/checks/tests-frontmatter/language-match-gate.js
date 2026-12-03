@@ -12,6 +12,8 @@ const { MERGE_STATE } = require("../../../lib/merge-state");
 const { readAll } = require("../../../lib/test-gates/frontmatter/parents");
 const { out, err } = require("../../output");
 const { parentsOf } = require("./parents");
+const { sourcePoolOf } = require("./source-pool");
+const { MOVE_SOURCE_GUIDANCE } = require("../../../lib/test-gates/move-source-pool");
 const COV = require("../../../lib/test-gates/language-match/coverage");
 const { sessionMarkerOff } = require("../../lib/support");
 
@@ -73,7 +75,8 @@ function gate({ context, snapshot, files }) {
   const tail = [];
   if (high.length > 0) {
     tail.push(out("Commit blocked: test file(s) fail the language-match gate."),
-      out("Write the test in the code's language (see the new file shape), or declare a valid test-lang-exception in Tags: (rules/test.md)."));
+      out("Write the test in the code's language (see the new file shape), or declare a valid test-lang-exception in Tags: (rules/test.md)."),
+      out(MOVE_SOURCE_GUIDANCE));
   }
   if (uncovered.length > 0) {
     tail.push(out("Commit blocked: staged code is covered only by tests in other languages."),
@@ -100,7 +103,7 @@ function forward({ context, snapshot, files }, rels, messages) {
       messages.push(err(`pre-commit: cannot read a parent blob for ${rel} — language-match check skipped for it`));
       continue;
     }
-    const r = check(rel, S.mem(rel, blob), b.head, b.opts);
+    const r = check(rel, S.mem(rel, blob), b.head, b.head ? b.opts : { ...b.opts, pool: sourcePoolOf({ context, snapshot, files }) });
     if (r.rc === 1 && r.lines.some((l) => /^HIGH: .* code=/.test(l))) {
       for (const line of r.lines) {
         if (/^HIGH:.*code=/.test(line)) high.push(line);
