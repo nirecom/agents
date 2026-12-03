@@ -9,8 +9,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const REPO = path.join(__dirname, "..", "..", "..");
-const SECTIONS = ["enforce-worktree", "settings-effort-unstage", "code-lang", "sh-exec-bit", "prompt-extraction",
-  "tests-frontmatter", "agents-repo-gates", "comment-block-size", "repo-visibility", "env-file-block", "outbound-scan"];
+const SECTIONS = ["enforce-worktree", "settings-effort-unstage", "worktree-gitlink-unstage", "code-lang", "sh-exec-bit",
+  "prompt-extraction", "tests-frontmatter", "agents-repo-gates", "comment-block-size", "repo-visibility", "env-file-block",
+  "outbound-scan"];
 // [cliPath, Node module path, marker name] of the six agents-repo gates, in call order.
 const GATES = [
   ["bin/check-on-demand-rules.sh", "bin/lib/check-on-demand-rules.js", "check-on-demand-rules"],
@@ -21,7 +22,7 @@ const GATES = [
   ["bin/check-root-names.sh", "bin/check-root-names/main.js", "check-root-names"],
 ];
 const GATE_MARKERS = GATES.map(([, , n]) => `agents-repo-gate-${n}`);
-const AGENTS_SEQUENCE = [...SECTIONS.slice(0, 7), ...GATE_MARKERS, ...SECTIONS.slice(7)];
+const AGENTS_SEQUENCE = [...SECTIONS.slice(0, 8), ...GATE_MARKERS, ...SECTIONS.slice(8)];
 const HARD_TERM = "fixture-term-bravo";
 const WARN_TERM = "fixture-term-alpha";
 const SCRUB = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",

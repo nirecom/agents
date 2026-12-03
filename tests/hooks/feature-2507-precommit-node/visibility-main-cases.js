@@ -87,13 +87,13 @@ function repoVisibility(F) {
   });
 }
 
-const NINE = ["enforce-worktree", "settings-effort-unstage", "code-lang", "sh-exec-bit", "prompt-extraction", "tests-frontmatter", "agents-repo-gates", "comment-block-size", "repo-visibility"];
+const TEN = ["enforce-worktree", "settings-effort-unstage", "worktree-gitlink-unstage", "code-lang", "sh-exec-bit", "prompt-extraction", "tests-frontmatter", "agents-repo-gates", "comment-block-size", "repo-visibility"];
 
 function mainEntry(F) {
   test("main.js exports CONFIRM_WARN = 10", () => {
     assert.strictEqual(F.fresh("main.js").CONFIRM_WARN, 10);
   });
-  test("main.js in a foreign repo with a non-GitHub origin exits 0 after the nine markers", () => {
+  test("main.js in a foreign repo with a non-GitHub origin exits 0 after the ten markers", () => {
     const dir = F.repo("main-foreign");
     F.git(dir, ["remote", "add", "origin", "https://example.invalid/agents-fixture.git"]);
     F.write(dir, "app.txt", "x\n");
@@ -104,7 +104,7 @@ function mainEntry(F) {
     const done = spawnSync(process.execPath, [path.join(F.PCD, "main.js")], { cwd: dir, env, encoding: "utf8", timeout: 60000 });
     assert.strictEqual(done.status, 0, done.stderr);
     const markers = done.stderr.split(/\r?\n/).filter((l) => l.startsWith("pre-commit-section: ")).map((l) => l.slice(20));
-    assert.deepStrictEqual(markers, NINE);
+    assert.deepStrictEqual(markers, TEN);
   });
 }
 

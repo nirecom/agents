@@ -9,6 +9,7 @@ const FIELDS = ["name", "order", "failMode", "agentsRepoOnly", "mergeNarrowable"
 const D2 = [
   ["enforce-worktree", "closed", false, false, false, "snapshot", false],
   ["settings-effort-unstage", "open", false, false, false, "snapshot", true],
+  ["worktree-gitlink-unstage", "open", false, false, false, "snapshot", true],
   ["code-lang", "open", false, true, false, "snapshot", false],
   ["sh-exec-bit", "closed", false, true, false, "snapshot", false],
   ["prompt-extraction", "closed", true, true, false, "snapshot", false],
