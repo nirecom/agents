@@ -404,3 +404,7 @@ Changes: Outline now lists rejected alternatives only when a viable one exists, 
 ### FEATURE: PR #3221 (2026-12-03)
 Background: feat(#1993, #1371): feed the approved intent/outline/detail plan to t...
 Changes: Code and test reviews now receive the approved intent, outline and detail plan, so they stop re-raising decisions the plan already settled.
+
+### FEATURE: PR #3223 (2026-12-03)
+Background: feat(#2488): add the test debt audit with the test abstract node and a local test compute node
+Changes: Tests that fail, run heavy, or run long on main are now tracked in one test debt ledger instead of one issue per failure; an opt-in nightly test debt audit finds them, links each to the PR that caused it, and proposes ledger updates as a pull request.
