@@ -400,3 +400,7 @@ Changes: When `git add` fails while `/sweep-tests --apply` removes orphan test c
 ### FEATURE: PR #3215 (2026-12-03)
 Background: feat(#3077, #2985): cut straw alternatives, upstream asks, wasted rounds
 Changes: Outline now lists rejected alternatives only when a viable one exists, and an outline with a single approach also goes through review and the `CONFIRM_OUTLINE` approval.;New light detail: when there is one approach but decisions are still open, detail records only those decisions and their reasons, with review and `CONFIRM_DETAIL`.;Upstream inconsistencies that the downstream plan can fix are now revised automatically and listed at approval; you are asked only when going back upstream may be needed or the planner objects.;Text copied from an upstream plan is now detected before a review round starts; you are asked only if the same copied line is detected twice in a row.;A session that skips outline now also judges whether detail can be skipped.;New command `bin/plan-review-metrics --since YYYY-MM-DD` reports how plan review performs.
+
+### FEATURE: PR #3221 (2026-12-03)
+Background: feat(#1993, #1371): feed the approved intent/outline/detail plan to t...
+Changes: Code and test reviews now receive the approved intent, outline and detail plan, so they stop re-raising decisions the plan already settled.
