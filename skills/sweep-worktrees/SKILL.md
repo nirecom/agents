@@ -54,7 +54,7 @@ cost; this skill stays safe by refusing to act on it):
 
 - **Legacy `pending-branch-delete` marker files** at
   `<git-common-dir>/info/pending-branch-delete` inside each repo's `.git`
-  directory (per-repo, not under `~/.workflow-plans/`). They are inert after
+  directory (per-repo, not under `<PLANS_DIR>`). They are inert after
   #503 — the hook ignores them entirely. Locate and delete per-repo:
   ```
   find ~/git -type f -path '*/.git/info/pending-branch-delete' -delete

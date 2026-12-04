@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-2853-gate-action-audit-branches.js
 // Tests: skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/_shared/confirm-plan.md, bin/workflow/lib/next-step/gate-mode.js, docs/glossary/internal.md
-// Tags: scope:issue-specific, TL1, pre-confirm-audit, next-step-gate, confirm-gate, test-lang-exception:text-only
+// Tags: scope:issue-specific, TL1, pre-confirm-audit, next-step-gate, confirm-gate, test-lang-exception:text-only, issue-3183
 // #2853: the plan-stage gate gains audit-wait / audit-block; every place that states the GATE_ACTION
 // vocabulary (gate-mode.js, CPA-3, the three plan skills, the glossary) names the same values.
 // TL3 gap: text-only; whether a live model takes these branches needs a real Claude Code session.
@@ -91,5 +91,27 @@ test("(c) CPA-3 branch bullets match gate-mode.js", checked(() => {
   const vocab = gateVocabulary();
   const bullets = [...cpa3().matchAll(/^- `([a-z-]+)`/gm)].map((x) => x[1]).sort();
   check("(c) CPA-3 has one branch bullet per gate value", JSON.stringify(bullets) === JSON.stringify(vocab), `cpa3=${JSON.stringify(bullets)} gate=${JSON.stringify(vocab)}`);
+}));
+caseEnd();
+
+// auditBlockSubBullets() -> the indented lines under CPA-3's `audit-block` bullet, up to the next top-level line.
+function auditBlockSubBullets() {
+  const lines = cpa3().split(/\r?\n/);
+  const i = lines.findIndex((l) => l.startsWith("- `audit-block`"));
+  if (i < 0) return [];
+  const out = [];
+  for (const l of lines.slice(i + 1)) { if (!/^\s+\S/.test(l)) break; out.push(l); }
+  return out;
+}
+
+// #3183: the user only decides; the main conversation runs the acceptance and the dialog Allow records it.
+const ACCEPTANCE_ORDER = /only after the user replies that they accept[^\n]*run that command via Bash from the main conversation[^\n]*the user's Allow in the permission dialog[^\n]*records the acceptance[^\n]*rerun `--gate`/;
+caseBegin("cpa3-acceptance-run-by-main-conversation", "skills/_shared/confirm-plan.md");
+test("cpa3-acceptance-run-by-main-conversation", checked(() => {
+  check("(d) CPA-3 section found", cpa3().length > 0, "no CPA-3");
+  const acc = auditBlockSubBullets().find((l) => /^\s+- Acceptance\b/.test(l)) || "";
+  check("(d) audit-block has an Acceptance sub-bullet", acc.length > 0, JSON.stringify(auditBlockSubBullets()));
+  check("(d) Acceptance: the user accepts, the main conversation runs it via Bash, the dialog Allow records it, then --gate reruns",
+    ACCEPTANCE_ORDER.test(acc), acc);
 }));
 caseEnd();

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-gate/run-tests-approval-checker.js, hooks/workflow-gate/commit-gate-steps.js, hooks/lib/run-tests-completion-note.js
-// Tags: TL2, hooks, workflow-gate, commit-gate, run-tests, baseline, approval, scope:issue-specific
+// Tags: TL2, hooks, workflow-gate, commit-gate, run-tests, baseline, approval, scope:issue-specific, issue-3183
 // #3067 step 4: a baseline-unobserved approval is bound to the HEAD it was given at. The commit gate
 // (collectIncompleteSteps, driven in-process) lets the commit made on that HEAD through, refuses any
 // later non-docs-only commit, fails closed on a bad head or repo, and leaves other bases alone.
@@ -56,7 +56,20 @@ function assertReapprovalReason(reason, approvalHead, currentHead, label) {
   }
 }
 
-caseBegin("head-moved-after-approval-blocks", "hooks/workflow-gate/commit-gate-steps.js");
+// #3183: the main conversation runs the sentinel after the user's reply, and the dialog Allow records it.
+function assertExecutorWording(reason, label) {
+  const { APPROVAL_SENTINEL_FORM } = mod("bin/workflow/lib/run-tests-baseline-evidence/approval.js");
+  assert.ok(reason.includes("main conversation"), `${label}: names the main conversation as the runner: ${reason}`);
+  assert.ok(reason.includes("permission dialog"), `${label}: names the permission dialog: ${reason}`);
+  assert.ok(!reason.includes("ask the user to approve again with"), `${label}: no user-emits wording: ${reason}`);
+  const reply = reason.indexOf("reply that they do");
+  const run = reason.indexOf(`run ${APPROVAL_SENTINEL_FORM}`);
+  const allow = reason.indexOf("Allow in the permission dialog");
+  assert.ok(reply >= 0 && run > reply && allow > run,
+    `${label}: the user's reply, then the run of the sentinel, then the dialog Allow (${reply}, ${run}, ${allow}): ${reason}`);
+}
+
+caseBegin("head-moved-after-approval-blocks","hooks/workflow-gate/commit-gate-steps.js");
 test("head-moved-after-approval-blocks", () => {
   const { repo, h0, id } = approved("moved");
   const h1 = F.commit(repo, "src2.txt");
@@ -134,6 +147,7 @@ test("checker-fails-closed", () => {
     const v = checkUnobservedApproval(F.runTests(id), { repoDir: dir, docsOnly: false });
     assert.equal(v.action, "block", `${name}: blocked`);
     assert.ok(typeof v.reason === "string" && v.reason !== "", `${name}: carries a reason`);
+    assertExecutorWording(v.reason, name);
   }
 });
 caseEnd();
@@ -145,6 +159,7 @@ test("gate-fails-closed-on-missing-head", () => {
   const r = scan(id, repo);
   assert.ok(runTestsBlocked(r), `run_tests is incomplete: ${JSON.stringify(r.incompleteReasons)}`);
   assert.notEqual(reasonOf(r), "", "incompleteReasons.run_tests is set");
+  assertExecutorWording(reasonOf(r), "gate-no-head");
 });
 caseEnd();
 
@@ -182,5 +197,17 @@ test("checker-uses-approval-exports", () => {
   assert.equal(v.action, "block", "a 64-hex head that is not HEAD is refused as a moved HEAD");
   assert.match(v.reason, /HEAD moved/, "the 64-hex head passed the shared HEAD_RE");
   assert.ok(v.reason.includes(APPROVAL_SENTINEL_FORM), `the reason names approval.js's sentinel form: ${v.reason}`);
+});
+caseEnd();
+
+// #3183: the re-approval text must not read as if the user emits the sentinel.
+caseBegin("checker-reason-names-executor-and-dialog", "hooks/workflow-gate/run-tests-approval-checker.js");
+test("checker-reason-names-executor-and-dialog", () => {
+  const { repo, id } = approved("executor");
+  F.commit(repo, "src2.txt");
+  const v = checker().checkUnobservedApproval(F.runTests(id), { repoDir: repo, docsOnly: false });
+  assert.equal(v.action, "block", "control: the moved head blocks");
+  assert.match(v.reason, /HEAD moved/, "control: blocked for the moved HEAD");
+  assertExecutorWording(v.reason, "executor");
 });
 caseEnd();
