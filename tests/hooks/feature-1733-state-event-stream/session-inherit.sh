@@ -4,7 +4,7 @@
 # Tags: workflow-state, event-stream, session-inherit, provenance, backfilled, regression-772, regression-1133, scope:issue-specific, pwsh-not-required, TL2, regression-2304
 
 # Since #2304 session-start.js copies the upstream's stream verbatim (seq/at/origin/provenance kept) up to upstream_copy_seq and appends
-# only the revert events (#772 cleanup triple) after it; session facts travel with the copy. Every annotation the gates decide on
+# only the revert events (the #3196 cleanup reset to pending) after it; session facts travel with the copy. Every annotation the gates decide on
 # must still travel, the cleanup notes must still be dropped, and the copied events must not count as this session's own action.
 # TL3 gap: a real SessionStart firing inside Claude Code (the hook is fed stdin JSON from a real cwd/branch; settings.json registration is not exercised).
 # Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
@@ -203,8 +203,8 @@ console.log(JSON.stringify(a) === JSON.stringify(b) ? "VERBATIM" : "ALTERED\nups
     assert_eq "SI4b/inner-recorded-at-preserved" "VERBATIM" "$NODE_OUT"
 fi
 
-echo "== SI5: #772 — cleanup becomes skipped and the upstream's cleanup notes are dropped =="
-if run_case "SI5/cleanup-reset-772"; then
+echo "== SI5: #3196 — cleanup returns to pending and the upstream's cleanup notes are dropped =="
+if run_case "SI5/cleanup-reset-3196"; then
     seed_pair
     nodejs_env "UPSTREAM=$UPSTREAM" "$DOWNSTREAM" "$PRE$GENUINE_JS"'
 const s = S.readState(sid).steps;
@@ -217,8 +217,8 @@ console.log([
   "upstream_note_in_projection=" + /upstream-cleanup-note/.test(JSON.stringify(s.cleanup)),
 ].join(" "));
 '
-    assert_eq "SI5/cleanup-reset-772" \
-        "status=skipped skip_reason=inherited-from-prior-session cleared_event=true upstream_note_in_projection=false" \
+    assert_eq "SI5/cleanup-reset-3196" \
+        "status=pending skip_reason=undefined cleared_event=true upstream_note_in_projection=false" \
         "$NODE_OUT"
 fi
 

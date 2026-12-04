@@ -3,7 +3,7 @@
 # Tests: hooks/workflow-state/inheritance/apply.js, hooks/workflow-state/inheritance/adopt.js, hooks/workflow-state/inheritance.js
 # Tags: session-inherit, inheritance-granularity, equivalence-pin, regression-1305, regression-2218, scope:issue-specific, pwsh-not-required, TL2, regression-2304, feature-2297, sibling-degraded
 
-# Issue #2218 Step 4 / Risks #1 — granularity is added to the SAME applyInheritance the automatic (lineage-keyed) path uses. Since #2304 the pin is structural: with `opts` omitted the downstream holds the upstream's stream verbatim up to upstream_copy_seq plus only the #772 cleanup triple, and every default spelling yields the same stream.
+# Issue #2218 Step 4 / Risks #1 — granularity is added to the SAME applyInheritance the automatic (lineage-keyed) path uses. Since #2304 the pin is structural: with `opts` omitted the downstream holds the upstream's stream verbatim up to upstream_copy_seq plus only the #3196 cleanup reset (annotations cleared, status pending), and every default spelling yields the same stream.
 
 # TL3 gap: a real SessionStart-driven inheritance inside a live Claude Code session is not exercised here — only the shared applyInheritance/adoptState seam that hook path calls. Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: workflow-state.
 
@@ -35,10 +35,9 @@ printf 'CONFIRM_DETAIL=off\n' > "$CFG_FIXTURE/.env"
 CFG_FIXTURE_NODE="$(node_path "$CFG_FIXTURE")"
 export AGENTS_MAIN_ROOT="$CFG_FIXTURE_NODE"
 
-# #2304: the downstream stream is the upstream's verbatim, then only the #772 cleanup triple.
+# #2304: the downstream stream is the upstream's verbatim, then only the #3196 cleanup reset.
 EXPECTED_POST="step_annotations_cleared|cleanup||||session-inherit|backfilled
-step_status|cleanup|skipped|||session-inherit|backfilled
-step_annotation|cleanup||skip_reason|inherited-from-prior-session|session-inherit|backfilled"
+step_status|cleanup|pending|||session-inherit|backfilled"
 
 # The granularity capability under test. apply.js already exists, so the RED
 # signal here is the missing 4th parameter / the missing describe export.
@@ -65,7 +64,7 @@ project_stream() {
         WORKFLOW_STATE_DIR="$tn/wf" WORKFLOW_PLANS_DIR="$tn/wf" \
         HOME="$tn/home" USERPROFILE="$tn/home" \
         "$RWT" 60 node -e "
-const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
 const { applyInheritance } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance');
 const upstreamSid = 'upstream-2218-eq';
 writeState(upstreamSid, createInitialState(upstreamSid, { cwd: '/fixture/repo', git_branch: 'feature/x' }));
@@ -78,6 +77,7 @@ markStep(upstreamSid, 'branching_complete', 'complete');
 markStep(upstreamSid, 'write_tests', 'complete');
 markStep(upstreamSid, 'review_tests', 'complete');
 markStep(upstreamSid, 'run_tests', 'pending', { reset_reason: 'flaky-rerun' });
+markStep(upstreamSid, 'cleanup', 'complete');
 const fs = require('fs'), path = require('path');
 const rawOf = (sid) => JSON.parse(fs.readFileSync(path.join(process.env.WORKFLOW_STATE_DIR, sid + '.json'), 'utf8'));
 const upstreamEvents = rawOf(upstreamSid).events;
@@ -104,7 +104,7 @@ process.stdout.write(post.join('\n'));
 }
 
 # E1 — the structural pin (#2304). With `opts` omitted the downstream holds the upstream's
-# events verbatim up to upstream_copy_seq and only the #772 cleanup triple after
+# events verbatim up to upstream_copy_seq and only the cleanup reset after
 # it. On mismatch the actual output is printed so the diff is readable.
 run_E1() {
     local out want
@@ -113,9 +113,9 @@ run_E1() {
 INHERITED_FROM=0
 $EXPECTED_POST"
     if [ "$out" = "$want" ]; then
-        pass "E1: opts-omitted inheritance copies the upstream stream verbatim and appends only the cleanup triple"
+        pass "E1: opts-omitted inheritance copies the upstream stream verbatim and appends only the cleanup reset"
     else
-        fail "E1: event stream drifted from verbatim copy + cleanup triple"
+        fail "E1: event stream drifted from verbatim copy + cleanup reset"
         echo "----- actual stream -----"
         printf '%s\n' "$out"
         echo "-------------------------"
@@ -177,7 +177,7 @@ run_E3() {
         WORKFLOW_STATE_DIR="$tn/wf" WORKFLOW_PLANS_DIR="$tn/wf" \
         HOME="$tn/home" USERPROFILE="$tn/home" CLAUDE_TRANSCRIPT_BASE_DIR="$tn/transcripts" \
         "$RWT" 60 node -e "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
 const { adoptState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance/adopt');
 const problems = [];
 writeState('upstream-e3', createInitialState('upstream-e3', { cwd: '$main_n', git_branch: 'master' }));
@@ -225,13 +225,11 @@ run_E4() {
         WORKFLOW_STATE_DIR="$tn/wf" WORKFLOW_PLANS_DIR="$tn/wf" \
         HOME="$tn/home" USERPROFILE="$tn/home" \
         "$RWT" 60 node -e "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
 const { applyInheritance } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance');
 const problems = [];
 writeState('upstream-e4', createInitialState('upstream-e4', { cwd: '/fixture/repo', git_branch: 'feature/x' }));
-markStep('upstream-e4', 'workflow_init', 'complete');
-markStep('upstream-e4', 'detail', 'complete');
-markStep('upstream-e4', 'write_tests', 'complete');
+for (const s of ['workflow_init', 'detail', 'write_tests', 'cleanup']) markStep('upstream-e4', s, 'complete');
 writeState('downstream-e4', createInitialState('downstream-e4', { cwd: '/fixture/repo', git_branch: 'feature/x' }));
 const res = applyInheritance('downstream-e4', '2026-03-01T00:00:00.000Z', 'upstream-e4');
 if (!res || typeof res !== 'object') problems.push('no-return-value:' + JSON.stringify(res));
@@ -250,12 +248,13 @@ else {
 }
 const downstream = readState('downstream-e4');
 const cleanup = downstream.steps && downstream.steps.cleanup;
-if (!cleanup || cleanup.status !== 'skipped') problems.push('full-mode-cleanup-not-force-skipped:' + JSON.stringify(cleanup));
+if (!cleanup || cleanup.status !== 'pending') problems.push('full-mode-cleanup-not-pending:' + JSON.stringify(cleanup));
+if (((res && res.inherited_steps) || []).indexOf('cleanup') !== -1) problems.push('cleanup-reported-inherited');
 process.stdout.write(problems.length ? 'BAD:' + problems.join(' | ') : 'OK');
 " 2>&1)
     rm -rf "$tmp" 2>/dev/null || true
     if [ "$out" = "OK" ]; then
-        pass "E4: default applyInheritance reports {inherited_steps, reverted_steps:[], granularity:'full'} and still force-skips cleanup"
+        pass "E4: default applyInheritance reports {inherited_steps, reverted_steps:[], granularity:'full'} and returns cleanup to pending"
     else
         fail "E4: expected 'OK', got '${out:-<err>}'"
     fi

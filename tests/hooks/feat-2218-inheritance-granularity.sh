@@ -3,7 +3,7 @@
 # Tests: hooks/workflow-state/inheritance/apply.js, hooks/workflow-state/inheritance/adopt.js, hooks/workflow-state/state-io/step-context-class.js
 # Tags: session-inherit, inheritance-granularity, context-independent-only, verified-equivalent, regression-2218, scope:issue-specific, pwsh-not-required, TL2, feature-2297, feature-2304, state-copy, context-revert
 
-# Issue #2218 Step 4, re-cut by #2304 / #2297 (feature #2633 commits 2a + 2c). The upstream state is now copied verbatim and the degraded mode REVERTS afterwards: every worktree-dependent step that was not pending is set back to pending with inherit_revert_reason "context:worktree-dependent" (origin session-inherit, provenance backfilled). Granularity is no longer something a caller asks for: adoptState decides it from where the downstream runs (SAME worktree -> full, anything else -> context-independent-only), so a different-cwd upstream is adopted degraded instead of refused, and the old verifiedEquivalent input is ignored. `cleanup` stays the sharp edge: force-skipped (#772) under full, left pending with no events under degraded.
+# Issue #2218 Step 4, re-cut by #2304 / #2297 (feature #2633 commits 2a + 2c). The upstream state is now copied verbatim and the degraded mode REVERTS afterwards: every worktree-dependent step that was not pending is set back to pending with inherit_revert_reason "context:worktree-dependent" (origin session-inherit, provenance backfilled). Granularity is no longer something a caller asks for: adoptState decides it from where the downstream runs (SAME worktree -> full, anything else -> context-independent-only), so a different-cwd upstream is adopted degraded instead of refused, and the old verifiedEquivalent input is ignored. `cleanup` is pending in the downstream at either granularity (#3196): a settled upstream cleanup is never carried over.
 
 # TL3 gap: the live /resume-session --from → adopt-session-state → session-start notice chain is not exercised here — only the shared applyInheritance/adoptState seam. Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: workflow-state.
 
@@ -109,7 +109,7 @@ run_G1() {
     require_granularity || return 0
     local out
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState, readRawState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep, readState, readRawState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
 const { applyInheritance } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance');
 const { isContextIndependentStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io/step-context-class');
 const upstreamSid = 'upstream-g1';
@@ -159,17 +159,17 @@ process.stdout.write(problems.length ? 'BAD:' + problems.join(' | ') : 'OK');
     fi
 }
 
-# G2 — cleanup. Under "full" the #772 force-skip stays (same-worktree
-# crash-resume); under "context-independent-only" it must stay pending, or the
-# downstream's own worktree teardown is silently marked done.
+# G2 — cleanup. Pending under both granularities (#3196), or the downstream's own
+# worktree teardown is silently marked done.
 run_G2() {
     require_granularity || return 0
     local out
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
 const { applyInheritance } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance');
 const upstreamSid = 'upstream-g2';
 $UPSTREAM_JS
+markStep(upstreamSid, 'cleanup', 'complete', { skip_reason: 'upstream-cleanup-note' });
 const problems = [];
 try {
   writeState('downstream-g2-full', createInitialState('downstream-g2-full', { cwd: '/fixture/repo', git_branch: 'feature/x' }));
@@ -179,19 +179,17 @@ try {
 } catch (e) { problems.push('threw:' + String(e && e.message).split('\n')[0]); }
 const full = readState('downstream-g2-full') || {};
 const fullCleanup = (full.steps && full.steps.cleanup) || {};
-if (fullCleanup.status !== 'skipped') problems.push('full-cleanup-status:' + String(fullCleanup.status));
-if (fullCleanup.skip_reason !== 'inherited-from-prior-session') problems.push('full-cleanup-skip_reason:' + String(fullCleanup.skip_reason));
+if (fullCleanup.status !== 'pending') problems.push('full-cleanup-status:' + String(fullCleanup.status));
+for (const k of ['skip_reason', 'inherit_revert_reason']) if (fullCleanup[k] !== undefined) problems.push('full-cleanup-' + k + ':' + String(fullCleanup[k]));
 if (((full.steps && full.steps.write_tests) || {}).status !== 'complete') problems.push('full-write_tests-not-carried');
 const cio = readState('downstream-g2-cio') || {};
 const cioCleanup = (cio.steps && cio.steps.cleanup) || {};
 if ((cioCleanup.status || 'pending') !== 'pending') problems.push('cio-cleanup-status:' + String(cioCleanup.status));
 if (cioCleanup.skip_reason !== undefined) problems.push('cio-cleanup-skip_reason-leaked:' + String(cioCleanup.skip_reason));
-const cleanupEvents = (cio.events || []).filter((e) => e.origin === 'session-inherit' && e.step === 'cleanup');
-if (cleanupEvents.length !== 0) problems.push('cio-cleanup-events:' + cleanupEvents.length);
 process.stdout.write(problems.length ? 'BAD:' + problems.join(' | ') : 'OK');
 ")"
     if [ "$out" = "OK" ]; then
-        pass "G2: cleanup is force-skipped under 'full' and left pending with no events under 'context-independent-only'"
+        pass "G2: a settled upstream cleanup is pending under both 'full' and 'context-independent-only'"
     else
         fail "G2: expected 'OK', got '${out:-<err>}'"
     fi
@@ -204,7 +202,7 @@ run_G3() {
     require_granularity || return 0
     local out
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
 const { adoptState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance/adopt');
 const problems = [];
 const upstreamSid = 'upstream-g3';
@@ -241,7 +239,7 @@ run_G4() {
     require_decide "G4" || return 0
     local out
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
 const { adoptState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance/adopt');
 const problems = [];
 const upstreamSid = 'upstream-g4';
@@ -283,7 +281,7 @@ run_G5() {
     main_n="$(node_path "$main")"; wt_n="$(node_path "$wt")"
     upstream_js_g5="${UPSTREAM_JS//\/fixture\/repo/$main_n}"
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
 const { adoptState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance/adopt');
 const problems = [];
 const upstreamSid = 'upstream-g5';

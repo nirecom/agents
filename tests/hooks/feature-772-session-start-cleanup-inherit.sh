@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
 # filename: tests/hooks/feature-772-session-start-cleanup-inherit.sh
 # Tests: hooks/session-start.js
-# Tags: session-start, cleanup, inheritance, regression, scope:issue-specific, regression-2304
+# Tags: session-start, cleanup, inheritance, regression, scope:issue-specific, regression-2304, regression-3196
 # TL3 gap: live-host SessionStart firing and CONV_LANG/settings-drift injection are not
 # asserted here; C6 is the TL2 runner (live firing: docs/architecture/claude-code/e2e-testing.md).
-# #772 regression: an inheriting session must not copy `cleanup` verbatim; it marks
-# cleanup=skipped with skip_reason="inherited-from-prior-session".
+# #772 regression: an inheriting session must not copy `cleanup` verbatim.
+# #3196: after the state copy `cleanup` is always pending — never complete, never skipped.
 # #2527: a upstream with cleanup=complete is a delivered session (the v4-to-v5 migration
-# backfills merge_to_main=complete), so it is not inherited at all (C1); the #772 invariant
-# still holds: cleanup never inherits as complete.
+# backfills merge_to_main=complete), so it is not inherited at all (C1).
 
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SESSION_START="$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js"
-GATE_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate.js"
 WORKFLOW_STATE_LIB="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state.js"
+unset CLAUDE_CODE_SESSION_ID
 
 PASS=0
 FAIL=0
@@ -178,6 +177,32 @@ run_session_start_new() {
         run_with_timeout 30 node "$SESSION_START" >"$TMPDIR_BASE/ss-last.out" 2>&1 || true
 }
 
+# A pending cleanup alone is also what a failed inheritance leaves behind, so the pending rows
+# also need the upstream recorded on the downstream.
+recorded_upstream() {
+    node -e "try{console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).upstream_session_id||'')}catch(e){console.log('')}" "$(to_node_path "$WORKFLOW_DIR/$1.json")"
+}
+
+# A settled cleanup in the v1 fixture reads as delivered (the migration backfills merge_to_main),
+# so a skipped cleanup on a still-resumable upstream is recorded through the state API.
+skip_prior_cleanup() {
+    run_with_timeout 30 node -e "require(process.argv[1]).markStep(process.argv[2],'cleanup','skipped',{skip_reason:'upstream-note'})" \
+        "$(to_node_path "$WORKFLOW_STATE_LIB")" "$PRIOR_SID" || fail "fixture: could not skip cleanup on $PRIOR_SID"
+}
+
+# expect_pending_cleanup <label> — asserts on the NEW_SID / PRIOR_SID pair just run.
+expect_pending_cleanup() {
+    local label="$1" status reason up
+    status="$(read_step_field "$NEW_SID" "cleanup" "status")"
+    reason="$(read_step_field "$NEW_SID" "cleanup" "skip_reason")"
+    up="$(recorded_upstream "$NEW_SID")"
+    if [ "$status" = "pending" ] && [ -z "$reason" ] && [ "$up" = "$PRIOR_SID" ]; then
+        pass "$label → inherited, cleanup=pending with no skip_reason"
+    else
+        fail "$label: expected cleanup=pending, empty skip_reason, upstream=$PRIOR_SID; got status=$status skip_reason=$reason upstream=$up"
+    fi
+}
+
 # Set up: prior session with given cleanup status, run new session-start,
 # return path to new state file for reading.
 # Args: <test_id> <prior_cleanup_status> [extra_prior_state_overrides_step] [override_status]
@@ -201,7 +226,7 @@ setup_prior_and_new() {
 }
 
 # ============================================================================
-# Normal cases — TDD: will fail until session-start.js is modified
+# Normal cases
 # ============================================================================
 
 # C1: Prior cleanup=complete is a delivered session (migration backfills merge_to_main) →
@@ -219,40 +244,33 @@ else
     fail "C1: expected cleanup=pending and research=outline=detail=pending, got cleanup=$CLEANUP_STATUS research=$RESEARCH outline=$OUTLINE detail=$DETAIL"
 fi
 
-# C2: Prior cleanup=pending (the original bug — pending must be flipped to skipped too)
+# C2: Prior cleanup=pending stays pending (#3196)
 setup_prior_and_new "c2" "pending"
 run_session_start_new "$REPO" "$NEW_SID" "$FAKE_HOME"
-CLEANUP_STATUS="$(read_step_field "$NEW_SID" "cleanup" "status")"
-SKIP_REASON="$(read_step_field "$NEW_SID" "cleanup" "skip_reason")"
-if [ "$CLEANUP_STATUS" = "skipped" ] && [ "$SKIP_REASON" = "inherited-from-prior-session" ]; then
-    pass "C2: prior cleanup=pending → new cleanup=skipped, skip_reason=inherited-from-prior-session (NOT pending)"
-else
-    fail "C2: expected cleanup=skipped/skip_reason=inherited-from-prior-session, got status=$CLEANUP_STATUS skip_reason=$SKIP_REASON"
-fi
+expect_pending_cleanup "C2: prior cleanup=pending"
 
 # ============================================================================
 # Edge cases
 # ============================================================================
 
-# C3: Prior cleanup=in_progress → new session cleanup=skipped
+# C3: Prior cleanup=in_progress → new session cleanup=pending
 setup_prior_and_new "c3" "in_progress"
 run_session_start_new "$REPO" "$NEW_SID" "$FAKE_HOME"
-CLEANUP_STATUS="$(read_step_field "$NEW_SID" "cleanup" "status")"
-SKIP_REASON="$(read_step_field "$NEW_SID" "cleanup" "skip_reason")"
-if [ "$CLEANUP_STATUS" = "skipped" ] && [ "$SKIP_REASON" = "inherited-from-prior-session" ]; then
-    pass "C3: prior cleanup=in_progress → new cleanup=skipped, skip_reason=inherited-from-prior-session"
-else
-    fail "C3: expected cleanup=skipped/skip_reason=inherited-from-prior-session, got status=$CLEANUP_STATUS skip_reason=$SKIP_REASON"
-fi
+expect_pending_cleanup "C3: prior cleanup=in_progress"
+
+# C9: Prior cleanup=skipped → the skip does not travel
+setup_prior_and_new "c9" "pending"
+skip_prior_cleanup
+run_session_start_new "$REPO" "$NEW_SID" "$FAKE_HOME"
+expect_pending_cleanup "C9: prior cleanup=skipped"
 
 # C8: the other side of the contract — an upstream whose checkout is unknown inherits degraded
 # (#2297), so the downstream still has its own worktree to tear down: cleanup stays pending.
 PRIOR_UP_CWD="" setup_prior_and_new "c8" "pending"
 run_session_start_new "$REPO" "$NEW_SID" "$FAKE_HOME"
 CLEANUP_STATUS="$(read_step_field "$NEW_SID" "cleanup" "status")"
-# A pending cleanup alone is also what a failed inheritance leaves behind, so the row also needs
-# the upstream recorded and the hook's own notice naming the degraded granularity.
-C8_UP="$(node -e "try{console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).upstream_session_id||'')}catch(e){console.log('')}" "$(to_node_path "$WORKFLOW_DIR/${NEW_SID}.json")")"
+# The row also needs the hook's own notice naming the degraded granularity.
+C8_UP="$(recorded_upstream "$NEW_SID")"
 if [ "$CLEANUP_STATUS" = "pending" ] && [ "$C8_UP" = "$PRIOR_SID" ] \
    && grep -q "at granularity context-independent-only" "$TMPDIR_BASE/ss-last.out"; then
     pass "C8: degraded inheritance (upstream checkout unknown) → upstream recorded, granularity context-independent-only, cleanup=pending"
@@ -262,6 +280,7 @@ fi
 
 # C4: Other steps (research/outline/detail) inherited unchanged
 setup_prior_and_new "c4" "pending"
+skip_prior_cleanup
 run_session_start_new "$REPO" "$NEW_SID" "$FAKE_HOME"
 RESEARCH="$(read_step_field "$NEW_SID" "research" "status")"
 OUTLINE="$(read_step_field "$NEW_SID" "outline" "status")"
@@ -280,10 +299,10 @@ const b = s.upstream_copy_seq;
 const post = (s.events || []).filter((e) => e.seq > b && e.step === 'cleanup').map((e) => e.kind).join('+');
 console.log('upstream=' + (s.upstream_session_id === process.argv[2]) + ' boundary=' + (typeof b === 'number' && b > 0) + ' post_cleanup=' + post);
 " "$(to_node_path "$WORKFLOW_DIR/${NEW_SID}.json")" "$PRIOR_SID" 2>&1)
-if [ "$C7_OUT" = "upstream=true boundary=true post_cleanup=step_annotations_cleared+step_status+step_annotation" ]; then
-    pass "C7: downstream records upstream_session_id and upstream_copy_seq; the #772 cleanup triple follows the boundary"
+if [ "$C7_OUT" = "upstream=true boundary=true post_cleanup=step_annotations_cleared+step_status" ]; then
+    pass "C7: downstream records upstream_session_id and upstream_copy_seq; the cleanup reset follows the boundary"
 else
-    fail "C7: expected 'upstream=true boundary=true post_cleanup=step_annotations_cleared+step_status+step_annotation', got '$C7_OUT'"
+    fail "C7: expected 'upstream=true boundary=true post_cleanup=step_annotations_cleared+step_status', got '$C7_OUT'"
 fi
 
 # ============================================================================
@@ -320,46 +339,27 @@ else
 fi
 
 # ============================================================================
-# Regression gating — workflow-gate.js accepts commit when cleanup=skipped
+# Regression gating — a pending cleanup does not block a commit inside a worktree
 # ============================================================================
 
-# C5: workflow-gate.js does not block a commit when cleanup=skipped (not pending)
-# Build a state where every step is complete except cleanup=skipped (inherited),
-# then verify workflow-gate.js does not block a generic commit on that state.
-C5_SID="c5-$(printf '%04x%04x' $RANDOM $RANDOM)"
+# C5 (#3196): the commit gate defers a pending cleanup in a linked worktree. The main checkout
+# row is the control: the same state is blocked there, so the worktree row is not vacuous.
 C5_REPO="$(setup_repo)"
-C5_STATE=$(cat <<EOF
-{
-  "version": 1, "session_id": "$C5_SID", "git_branch": "main",
-  "created_at": "$NOW_ISO",
-  "steps": {
-    "research":          {"status": "complete", "updated_at": "$NOW_ISO"},
-    "outline":           {"status": "complete", "updated_at": "$NOW_ISO"},
-    "detail":            {"status": "complete", "updated_at": "$NOW_ISO"},
-    "write_tests":       {"status": "complete", "updated_at": "$NOW_ISO"},
-    "review_tests":      {"status": "skipped", "updated_at": "$NOW_ISO"},
-    "review_security":   {"status": "complete", "updated_at": "$NOW_ISO"},
-    "run_tests":         {"status": "complete", "updated_at": "$NOW_ISO"},
-    "docs":              {"status": "complete", "updated_at": "$NOW_ISO"},
-    "user_verification": {"status": "complete", "updated_at": "$NOW_ISO"},
-    "cleanup":           {"status": "skipped",  "updated_at": "$NOW_ISO", "skip_reason": "inherited-from-prior-session"}
-  },
-  "plan_approvals": {
-    "outline": {"source": "confirm-flag-off", "reason": "test fixture", "artifact_sha256": null, "artifact_session_id": null, "artifact_hash_status": "not-applicable", "recorded_at": "$NOW_ISO"},
-    "detail":  {"source": "confirm-flag-off", "reason": "test fixture", "artifact_sha256": null, "artifact_session_id": null, "artifact_hash_status": "not-applicable", "recorded_at": "$NOW_ISO"}
-  }
-}
-EOF
-)
-write_state_file "$C5_SID" "$C5_STATE"
-C5_JSON="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git -C $C5_REPO commit -m test\"},\"session_id\":\"$C5_SID\"}"
-C5_RESULT=$(echo "$C5_JSON" | CLAUDE_PROJECT_DIR="$C5_REPO" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" \
-    run_with_timeout 30 node "$GATE_HOOK" 2>/dev/null || true)
-# It should not block; either approve or empty (pass-through) is acceptable.
-if echo "$C5_RESULT" | grep -q '"block"'; then
-    fail "C5: workflow-gate.js BLOCKED commit when cleanup=skipped — should approve. Result: $C5_RESULT"
+C5_WT="$TMPDIR_BASE/wt-c5-$$"
+git -C "$C5_REPO" worktree add -q -b feature/c5 "$(to_node_path "$C5_WT")"
+C5_OUT=$(run_with_timeout 30 node -e "
+const { collectIncompleteSteps } = require(process.argv[1]);
+const blocked = (repoDir) => collectIncompleteSteps({
+  state: { steps: { cleanup: { status: 'pending' } } }, commitSnapshot: null, sessionId: 'c5-gate',
+  repoDir, docsOnly: false, isWip: false, skippable: [],
+}).incomplete.includes('cleanup');
+console.log('main=' + blocked(process.argv[2]) + ' worktree=' + blocked(process.argv[3]));
+" "$(to_node_path "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate/commit-gate-steps.js")" \
+    "$(to_node_path "$C5_REPO")" "$(to_node_path "$C5_WT")" 2>&1)
+if [ "$C5_OUT" = "main=true worktree=false" ]; then
+    pass "C5: pending cleanup blocks a main-checkout commit and is deferred in a linked worktree"
 else
-    pass "C5: workflow-gate.js accepts commit when cleanup=skipped (not blocked)"
+    fail "C5: expected 'main=true worktree=false', got '$C5_OUT'"
 fi
 
 echo ""

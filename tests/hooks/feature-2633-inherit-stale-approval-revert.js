@@ -196,7 +196,7 @@ check("revert events: provenance backfilled + origin session-inherit",
   JSON.stringify(stamped.map((e) => [e.kind, e.provenance, e.origin])));
 check("revert events: outline plan_approval_revoked in the same composition",
   app.some((e) => e.kind === "plan_approval_revoked" && e.step === "outline"), JSON.stringify(app.map((e) => e.kind)));
-check("revert events: no #772 cleanup skipped event when an approval revert happened",
+check("revert events: no cleanup skipped event is appended when an approval revert happened",
   !app.some((e) => e.kind === "step_status" && e.step === "cleanup" && e.status === "skipped"),
   JSON.stringify(app.filter((e) => e.step === "cleanup")));
 const ev = CA.evaluateCompletionApproval(D, "outline", WS.readState(D));
@@ -300,17 +300,19 @@ assertChain("intent off", D, inherit(D, U), "clarify_intent", "no-approval-recor
 }));
 caseEnd();
 
-caseBegin("all-approved-reverts-nothing-and-keeps-772-cleanup", "hooks/workflow-state/inheritance/apply.js");
-test("all-approved-reverts-nothing-and-keeps-772-cleanup", () => noNewFailures(() => failures, () => {
+caseBegin("all-approved-reverts-nothing-and-resets-cleanup", "hooks/workflow-state/inheritance/apply.js");
+test("all-approved-reverts-nothing-and-resets-cleanup", () => noNewFailures(() => failures, () => {
 const { U, D } = setup("ok");
 const r = inherit(D, U);
 check("all approved: inheritance succeeds", r.error === null, r.error && r.error.message);
 check("all approved: reverted_steps empty", JSON.stringify(fmt(r.result)) === "[]", JSON.stringify(fmt(r.result)));
 const lost = STEPS.filter((s) => upstreamSteps()[s] === "complete" && rawStatus(D, s) !== "complete");
 check("all approved: every complete step copied complete", lost.length === 0, lost.join(","));
-check("all approved: cleanup skipped (#772)", rawStatus(D, "cleanup") === "skipped", rawStatus(D, "cleanup"));
-check("all approved: cleanup skip_reason inherited-from-prior-session",
-  annot(D, "cleanup", "skip_reason") === "inherited-from-prior-session", annot(D, "cleanup", "skip_reason"));
+check("all approved: cleanup returns to pending (#3196)", rawStatus(D, "cleanup") === "pending", rawStatus(D, "cleanup"));
+const cleanupNow = WS.readState(D).steps.cleanup;
+check("all approved: cleanup carries no skip_reason", cleanupNow.skip_reason === undefined, cleanupNow.skip_reason);
+check("all approved: cleanup is not reported as inherited",
+  !((r.result && r.result.inherited_steps) || []).includes("cleanup"), JSON.stringify(r.result && r.result.inherited_steps));
 check("all approved: no inherit_revert_reason anywhere",
   !evs(D).some((e) => e.kind === "step_annotation" && e.key === "inherit_revert_reason"), "found one");
 check("all approved: description says nothing was held back",

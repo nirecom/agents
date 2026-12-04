@@ -132,7 +132,6 @@ function planReverts(downstreamSid, copy, projection, degraded) {
     }
     break;
   }
-  const approvalRevert = reverted.length > 0;
 
   if (degraded) {
     const done = new Set(reverted.map((r) => r.step));
@@ -154,15 +153,11 @@ function planReverts(downstreamSid, copy, projection, degraded) {
     events.push(stamp({ kind: "step_annotation", step: r.step, key: "inherit_revert_reason", value: reason }));
   }
 
-  // #772: cleanup never inherits as already done. Not when degraded (the session-downstream's
-  // own worktree still needs tearing down) and not after an approval revert (the
-  // session-downstream redoes the work, then runs its own cleanup).
-  if (!degraded && !approvalRevert) {
+  // #3196: the session-downstream owns its worktree teardown, so cleanup always arrives pending
+  // and unannotated; this is not a revert, so it stays out of reverted_steps.
+  if (!reverted.some((r) => r.step === "cleanup")) {
     events.push(stamp({ kind: "step_annotations_cleared", step: "cleanup" }));
-    events.push(stamp({ kind: "step_status", step: "cleanup", status: "skipped" }));
-    events.push(stamp({
-      kind: "step_annotation", step: "cleanup", key: "skip_reason", value: "inherited-from-prior-session",
-    }));
+    events.push(stamp({ kind: "step_status", step: "cleanup", status: "pending" }));
   }
   return { events, reverted };
 }
