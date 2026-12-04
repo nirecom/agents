@@ -412,3 +412,7 @@ Changes: Tests that fail, run heavy, or run long on main are now tracked in one 
 ### FEATURE: PR #3224 (2026-12-04)
 Background: fix(#3207): do not block moved or split tests for findings the original already had
 Changes: Moving or splitting an existing test is no longer blocked for problems the original test already had. Trim or `git mv` the original before writing the new file, and commit both together.
+
+### FEATURE: PR #3230 (2026-12-04)
+Background: fix(#3166): unstage leftover worktree gitlinks at commit and report g...
+Changes: A nested worktree under `.claude/worktrees/` is no longer committed by accident: the pre-commit hook unstages its gitlink and continues, or stops when nothing else is staged. `git commit -a` / `-i` / `-- <path>` can leave the entry in the index; the hook prints the command that removes it.;When the global ignore file belongs to another repository (for example a dotfiles checkout) and differs from its HEAD, SessionStart and the ignore commands now tell you to commit it there.
