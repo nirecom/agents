@@ -1,5 +1,5 @@
 "use strict";
-// #2828 part of tests/hooks/feat-2529-glossary-accept.js: GLOSSARY_ACCEPTED outside the plain
+// #2828 part of tests/hooks/feat-2529-glossary-accept-extensions.js: GLOSSARY_ACCEPTED outside the plain
 // "current step, own session" path — (a) a resumed session whose plans belong to its upstream,
 // (b) a finding at a glossary step other than the current step, (c) the reason a refusal carries.
 // Holds no case markers; the entrypoint wraps each run function in one.

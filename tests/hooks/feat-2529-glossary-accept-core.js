@@ -6,7 +6,7 @@
 // concerns, and the ledger-grant CLI. T4-3 (the ask rule) lives in
 // tests/install/feature-2280-settings-deny-anchor.sh.
 // Dispatch only; the parts live in feat-2529-glossary-accept/, the fixture is shared with
-// tests/bin/feat-2529-glossary-drift.js.
+// tests/bin/feat-2529-glossary-drift-findings.js and -staleness.js.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after, test } = require("node:test");
 const { noNewFailures } = require("../lib/case-verdict");
@@ -16,8 +16,6 @@ const F = require("../bin/feat-2529-glossary-drift/fixture");
 const regex = require("./feat-2529-glossary-accept/regex");
 const grant = require("./feat-2529-glossary-accept/grant");
 const ledger = require("./feat-2529-glossary-accept/ledger");
-const cross = require("./feat-2529-glossary-accept/cross-stage");
-const compat = require("./feat-2529-glossary-accept/step-compat");
 after(() => {
   F.finish();
   restore();
@@ -72,44 +70,4 @@ caseEnd();
 
 caseBegin("T4-2 check-glossary-ledger-grant exit codes", "bin/check-glossary-ledger-grant");
 test("T4-2 check-glossary-ledger-grant exit codes", verdict(() => ledger.cli(F, at)));
-caseEnd();
-
-caseBegin("#2828 (a) resumed session: grant recorded against the upstream-bound record", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2828 (a) resumed session: grant recorded against the upstream-bound record", verdict(() => cross.resumed(F)));
-caseEnd();
-
-caseBegin("#2828 (b) finding at a stage other than the current step", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2828 (b) finding at a stage other than the current step", verdict(() => cross.otherStage(F)));
-caseEnd();
-
-caseBegin("#2828 (c) a refused grant names its reason", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2828 (c) a refused grant names its reason", verdict(() => cross.reasons(F)));
-caseEnd();
-
-caseBegin("#2820 step= discriminator and the legacy stage= alias grant alike", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2820 step= discriminator and the legacy stage= alias grant alike", verdict(() => compat.discriminator(F)));
-caseEnd();
-
-caseBegin("#2820 a legacy { stage } record is granted and rewritten as { step }", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2820 a legacy { stage } record is granted and rewritten as { step }", verdict(() => compat.legacyRecord(F)));
-caseEnd();
-
-caseBegin("#2820 clarify_intent is a grantable glossary step", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2820 clarify_intent is a grantable glossary step", verdict(() => compat.clarify(F)));
-caseEnd();
-
-caseBegin("#2962 batch=definition-only grants every definition-only redefine block", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2962 batch=definition-only grants every definition-only redefine block", verdict(() => require("./feat-2529-glossary-accept/batch").run(F)));
-caseEnd();
-
-caseBegin("#2962 the provenance grant reply names each covered term", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2962 the provenance grant reply names each covered term", verdict(() => require("./feat-2529-glossary-accept/batch").reply(F)));
-caseEnd();
-
-caseBegin("#2962 term=* without batch= is refused", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2962 term=* without batch= is refused", verdict(() => require("./feat-2529-glossary-accept/batch").starNeedsBatch(F)));
-caseEnd();
-
-caseBegin("#2962 a repeated batch grant adds no duplicate grant", "hooks/workflow-mark/glossary-accept-handler.js");
-test("#2962 a repeated batch grant adds no duplicate grant", verdict(() => require("./feat-2529-glossary-accept/batch").idempotent(F)));
 caseEnd();

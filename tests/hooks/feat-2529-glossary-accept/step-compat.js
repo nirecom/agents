@@ -1,5 +1,5 @@
 "use strict";
-// #2820 part of tests/hooks/feat-2529-glossary-accept.js: the step= discriminator is canonical,
+// #2820 part of tests/hooks/feat-2529-glossary-accept-extensions.js: the step= discriminator is canonical,
 // the legacy stage= discriminator and a legacy { stage } record still grant through the compat
 // layer. Holds no case markers; the entrypoint wraps each run function in one.
 
