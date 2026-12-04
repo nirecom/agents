@@ -21,6 +21,21 @@ const UNSTATED = "reason not stated";
 let n = 0;
 const nextSid = () => P.uuid(0x29410000 + (++n));
 const nextTag = (base) => `${base || "PM-w"}${++n}`;
+// nextId() -> a fresh PM id matching PM_ID_RE (pm- plus 10 base32 characters): "pm-wraaa" then the counter as 5
+// base32 characters, padded with a.
+const B32 = "abcdefghijklmnopqrstuvwxyz234567";
+const nextId = () => {
+  let v = ++n;
+  let s = "";
+  for (let i = 0; i < 5; i++) { s = B32[v & 31] + s; v >>= 5; }
+  return `pm-wraaa${s}`;
+};
+// seedNamed(sid, name, fields) -> the PM id of a PM state seeded in the id shape (the migration leaves it alone).
+function seedNamed(sid, name, fields) {
+  const id = nextId();
+  P.seedPm(sid, P.pm(Object.assign({ id, name }, fields || {})));
+  return id;
+}
 
 // FORGE (o/r): 8000 meta A > 8010 meta B > 8011 C, 8012 D; 8020 meta > 8030 meta; 8040 meta (archived
 // holder) > 8041; 8100 plain S > 8101; 8200 label overflow > 8201; 8300 > … > 8311 (11 ancestors);
@@ -89,12 +104,21 @@ function archive(sid) {
   if (st.pm) st.pm.archived_at = "2026-11-09T00:00:00.000Z";
   P.writeRaw(sid, st);
 }
-// other(issues, extra) -> {sid, tag} of a fresh active PM (another PM for the case's session).
+// other(issues, extra) -> {sid, id, name, tag} of a fresh active PM in the id shape (another PM for the
+// case's session); tag is the name, kept for the refusal texts that name the PM.
 function other(issues, extra) {
   const sid = nextSid();
-  const tag = nextTag("PM-oth");
-  P.seedPm(sid, P.pm(Object.assign({ tag, issues }, extra || {})));
-  return { sid, tag };
+  const name = nextTag("PM-oth");
+  const id = seedNamed(sid, name, Object.assign({ issues }, extra || {}));
+  return { sid, id, name, tag: name };
+}
+// migrationDone(done) — the PM id migration record of the pinned state dir: done=true writes done_at, false
+// removes the record (the writer reads it before it runs the migration, so that one command sees "not done").
+const recordPath = () => path.join(process.env.WORKFLOW_STATE_DIR, "pm-id-migration.json");
+function migrationDone(done) {
+  if (!done) { fs.rmSync(recordPath(), { force: true }); return; }
+  const at = "2026-12-01T00:00:00.000Z";
+  fs.writeFileSync(recordPath(), JSON.stringify({ version: 1, local_done_at: at, notes_done_at: at, done_at: at }));
 }
 // alone(fn) — fn runs against an empty state dir (no other PM at all); the pins come back after.
 function alone(fn) {
@@ -111,6 +135,6 @@ function alone(fn) {
 }
 
 module.exports = {
-  P, G, WRITER, UNSTATED, SLOW_FORGE_MS, home, nextSid, nextTag, writer, write, blocked, firstLine, nums, lastLog, brief,
-  assertBlocked, assertAccepted, assertUntouched, archive, other, alone,
+  P, G, WRITER, UNSTATED, SLOW_FORGE_MS, home, nextSid, nextTag, nextId, seedNamed, writer, write, blocked, firstLine, nums, lastLog, brief,
+  assertBlocked, assertAccepted, assertUntouched, archive, other, alone, migrationDone,
 };

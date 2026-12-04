@@ -145,8 +145,8 @@ function pmOutput(F) {
   }
   const hso = (j) => (j && j.hookSpecificOutput) || {};
 
-  test("PO1 a refused /pm-init (tag already used, case-insensitive) emits decision:block with a reason", () => {
-    seedPm(P.pm({ tag: "PM-taken", issues: [] }));
+  test("PO1 a refused /pm-init (PM name already used, case-insensitive) emits decision:block with a reason", () => {
+    seedPm(P.pm({ id: "pm-takenaaaaa", name: "PM-taken", issues: [] }));
     const sid = crypto.randomUUID();
     F.seed(sid);
     const r = hook(sid, F.wrapped("pm-init", "pm-taken theme"));
@@ -171,7 +171,7 @@ function pmOutput(F) {
   // #2942: a writer throw on a PM-command prompt is refused (fail-closed), not passed through.
   test("PO3 a throwing writer on a PM command is refused: exit 0, decision:block with the failure", () => {
     try { fs.rmSync(mark, { force: true }); } catch (_) { /* fresh */ }
-    const sid = seedPm(P.pm({ tag: "PM-throw", issues: [], objective: "named even on failure" }));
+    const sid = seedPm(P.pm({ id: "pm-throwaaaaa", name: "PM-throw", issues: [], objective: "named even on failure" }));
     const r = hook(sid, F.wrapped("pm-add", "#77 reason"), ["--require", preload], { PM_WRITER_THROW_MARK: mark });
     assert.strictEqual(fs.existsSync(mark), true, `the injected writer never ran: ${r.out} ${r.err}`);
     assert.strictEqual(r.code, 0, r.err);

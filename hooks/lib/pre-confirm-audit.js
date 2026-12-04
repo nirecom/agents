@@ -239,7 +239,7 @@ function formatPmRequest(runId, step, pm) {
   const label = t ? `${step} (${t.tr_id})` : String(step);
   const safe = (s) => String(s == null ? "" : s).replace(/[^A-Za-z0-9_.:-]/g, "");
   return [
-    `[EM Supervisor] ${label} pre-confirm audit armed: ${safeRunId(runId)}, for the assigned PM ${safe(pm && pm.tag)} ${safe(pm && pm.session_id)}.`,
+    `[EM Supervisor] ${label} pre-confirm audit armed: ${safeRunId(runId)}, for the assigned PM ${safe(pm && (pm.name || pm.id))} ${safe(pm && pm.session_id)}.`,
     `Send run ${safeRunId(runId)} to that PM as skills/_shared/pm-pre-pr-contact.md ## Review request says,`,
     "and once its verdict is recorded rerun next-step --gate and follow its GATE_ACTION.",
     "Do not ask the user for approval and do not emit the completion sentinel yet.",

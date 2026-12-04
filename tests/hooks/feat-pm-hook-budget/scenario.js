@@ -29,14 +29,19 @@ const failureMod = () => P.load("bin/lib/forge-failure.js");
 // slow(ms) -> a delay that makes every forge-side spawn (gh, the board scripts) take ms; git is instant.
 const slow = (ms) => (c) => (GH_KINDS.has(c.kind) ? ms : 0);
 
-// seed(o) -> {sid, tag}: a PM (o.issues stored with repo o/r) whose PM field values sit in the fake store when o.owned.
+// pmIdOf(k) -> a valid PM id (pm- plus 10 base32 characters) unique per k.
+const B32 = "abcdefghijklmnopqrstuvwxyz234567";
+const pmIdOf = (k) => `pm-${Array.from({ length: 10 }, (_, i) => B32[Math.floor(k / 32 ** (9 - i)) % 32]).join("")}`;
+// seed(o) -> {sid, tag, id}: a PM in the id shape (#3205; tag is its name) with o.issues stored with repo o/r.
 function seed(o) {
   const sid = nextSid();
   const tag = nextTag(o.base);
-  P.seedPm(sid, P.pm({ tag, issues: (o.issues || []).map(R) }));
-  if (o.owned) G.setPmStore(Object.assign(G.pmStore(), Object.fromEntries(o.issues.map((x) => [itemOf(x), tag]))));
-  return { sid, tag };
+  const id = pmIdOf(0x31520000 + n);
+  P.seedPm(sid, P.pm({ id, name: tag, issues: (o.issues || []).map(R) }));
+  return { sid, tag, id };
 }
+// nums(sid) -> the issue numbers the PM state of sid holds.
+const nums = (sid) => ((P.readPm(sid) || {}).issues || []).map((i) => i.number);
 function archive(sid) {
   const st = P.raw(sid);
   if (st && st.pm) { st.pm.archived_at = "2026-11-25T00:00:00.000Z"; P.writeRaw(sid, st); }
@@ -89,6 +94,6 @@ function assertRefusedWith(x, reason) {
 }
 
 module.exports = {
-  P, G, cwd, R, itemOf, INBOX_QUERY, nextSid, nextTag, slow, seed, archive, respond, brief, ghStrays, reads, mutations,
+  P, G, cwd, R, itemOf, INBOX_QUERY, nextSid, nextTag, pmIdOf, nums, slow, seed, archive, respond, brief, ghStrays, reads, mutations,
   assertWithinHook, assertAccepted, assertRefusedWith, budgetMod, failureMod,
 };

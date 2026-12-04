@@ -326,8 +326,8 @@ function writeState(sessionId, state, opts = {}) {
 
 // updateTopLevel(sessionId, patchFn): read-modify-write of the non-derived top
 // level under the lock. `patchFn` receives the persisted record only — writing
-// a derived key on it is a no-op, writing an unlisted key throws.
-function updateTopLevel(sessionId, patchFn) {
+// a derived key on it is a no-op, writing an unlisted key throws. opts.timeoutMs bounds the lock wait.
+function updateTopLevel(sessionId, patchFn, opts = {}) {
   return withStateLock(sessionId, () => {
     const raw = readRawState(sessionId);
     let state = raw && typeof raw === "object" && !Array.isArray(raw) ? normalizeStateVersion(raw) : null;
@@ -337,7 +337,7 @@ function updateTopLevel(sessionId, patchFn) {
     patchFn(record);
     writeStateLocked(sessionId, record);
     return record;
-  });
+  }, { timeoutMs: opts.timeoutMs });
 }
 
 function createInitialState(sessionId, ctx) {

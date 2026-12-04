@@ -1,6 +1,7 @@
 "use strict";
-// Role cases of tests/hooks/feature-3019-pm-instructions.js (#3019, #2942): who gets which bundle — the PM
-// role from PM state, the workflow role from the forge PM field. No case markers (the dispatcher owns them).
+// Role cases of tests/hooks/feature-3019-pm-instructions.js (#3019, #2942, #3205): who gets which bundle — the PM
+// role from PM state, the workflow role from the PM states holding the issue or its nearest held ancestor. No
+// case markers (the dispatcher owns them).
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -10,6 +11,7 @@ const W8 = require("./world");
 const { P, MD_ENV, CONTRACT, BUNDLE, mark, fixtureMd, makeWorld, brief, firstLine } = W8;
 const H_PM = "[pm-instructions role=pm timing=session-start]";
 const H_WF = "[pm-instructions role=workflow timing=session-start]";
+const LOOKUP = "bin/pm-state\" owner --issue <N>` and use the session_id it prints now";
 const has = (r, s) => assert.ok(String(r.value).includes(s), `missing ${JSON.stringify(s)}: ${brief(r)}`);
 const lacks = (r, s) => assert.ok(!String(r.value).includes(s), `unexpected ${JSON.stringify(s)}: ${brief(r)}`);
 const none = (r) => assert.strictEqual(r.value, null, brief(r));
@@ -18,22 +20,22 @@ const only = (r, want) => {
   lacks(r, "BODY-in-a-comment");
 };
 
-// pmRole: an active PM -> the PM bundle with its tag and issues; archived or unmarked -> nothing.
+// pmRole: an active PM -> the PM bundle with its name, id and issues; archived or unmarked -> nothing.
 function pmRole(S) {
   const w = makeWorld(S, "pm-role");
   const md = { [MD_ENV]: S.md("pm-role", fixtureMd()) };
   const active = P.uuid(0x30190101);
   const archived = P.uuid(0x30190102);
   const plain = P.uuid(0x30190103);
-  w.pm(active, P.pm({ tag: "PM-roleA", issues: [4101, { number: 4102, repo: "x/y" }] }));
-  w.pm(archived, P.pm({ tag: "PM-roleZ", issues: [4103], archived_at: "2026-11-02T00:00:00.000Z" }));
+  w.pm(active, P.pm({ id: "pm-roleaaaaaa", name: "PM-roleA", issues: [4101, { number: 4102, repo: "x/y" }] }));
+  w.pm(archived, P.pm({ id: "pm-rolezzzzzz", name: "PM-roleZ", issues: [4103], archived_at: "2026-11-02T00:00:00.000Z" }));
   w.plain(plain);
   test("role-pm: an active PM gets the PM session bundle under the role=pm header", () => {
     const r = w.probe({ sid: active }, md);
     assert.strictEqual(firstLine(r.value), H_PM, brief(r));
     only(r, BUNDLE.pm);
   });
-  test("role-pm: the PM block names its PM tag and every assigned issue", () => {
+  test("role-pm: the PM block names its PM name and every assigned issue", () => {
     const r = w.probe({ sid: active }, md);
     for (const s of ["PM-roleA", "#4101", "x/y#4102"]) has(r, s);
     assert.strictEqual(r.calls, 0, brief(r));
@@ -43,71 +45,43 @@ function pmRole(S) {
   test("role-pm: a session with no state file at all gets nothing (fail-open, no throw)", () => none(w.probe({ sid: P.uuid(0x30190104) }, md)));
 }
 
-// workflowDirect: the PM field of the session's own issue names an active PM -> the workflow bundle.
+// workflowDirect: an active PM's state lists the session's own issue -> the workflow bundle.
 function workflowDirect(S) {
   const w = makeWorld(S, "wf-direct");
   const md = { [MD_ENV]: S.md("wf-direct", fixtureMd()) };
   const pmSid = P.uuid(0x30190201);
   const wf = P.uuid(0x30190202);
   const bare = P.uuid(0x30190203);
-  w.pm(pmSid, P.pm({ tag: "PM-dirA", issues: [4201] }));
-  w.field({ "o/r#4201": "PM-dirA" });
+  w.pm(pmSid, P.pm({ id: "pm-diraaaaaaa", name: "PM-dirA", issues: [4201] }));
   w.plain(wf);
   w.intent(wf, ["#4201"]);
   w.plain(bare);
-  test("role-workflow: intent ## Issues whose PM field names a PM -> the workflow bundle under the role=workflow header", () => {
+  test("role-workflow: intent ## Issues held by an active PM -> the workflow bundle under the role=workflow header", () => {
     const r = w.probe({ sid: wf, deadline: "hook" }, md);
     assert.strictEqual(firstLine(r.value), H_WF, brief(r));
     only(r, BUNDLE.workflow);
     assert.strictEqual(r.err.trim(), "", brief(r));
   });
-  test("role-workflow: the block names the PM tag and the PM's full session id, read from the PM field via bin/pm-state owner", () => {
+  test("role-workflow: the block names the PM name and its PM id via bin/pm-state owner; a direct hold reads no forge", () => {
     const r = w.probe({ sid: wf, deadline: "hook" }, md);
     has(r, "PM-dirA");
-    has(r, pmSid);
-    assert.ok(r.calls >= 1, `the PM field was never read: ${brief(r)}`);
+    has(r, "pm-diraaaaaaa");
+    assert.strictEqual(r.calls, 0, `a directly held issue read the forge: ${brief(r)}`);
+  });
+  // A PM hand-over changes the PM's session id while the workflow session keeps its injected context (#3229).
+  test("role-workflow: the block carries no PM session id, only the step to look it up at each contact", () => {
+    const r = w.probe({ sid: wf, deadline: "hook" }, md);
+    lacks(r, pmSid);
+    lacks(r, pmSid.slice(0, 8));
+    has(r, LOOKUP);
   });
   test("role-workflow: explicit issues replace the intent lookup (a session without an intent resolves too)", () => {
     const r = w.probe({ sid: bare, issues: [{ number: 4201 }], deadline: "hook" }, md);
     assert.strictEqual(firstLine(r.value), H_WF, brief(r));
-    has(r, pmSid);
+    has(r, "PM-dirA");
+    lacks(r, pmSid);
   });
   test("role-workflow: explicit empty issues -> nothing (the startup case)", () => none(w.probe({ sid: bare, issues: [], deadline: "hook" }, md)));
-}
-
-// fieldDecides: the PM field alone decides the owner (#2942). The former local tie-break by assigned_at is
-// gone — the field holds one tag, so two state lists naming one issue no longer compete; these cases pin
-// that the state lists are not an input either way.
-function fieldDecides(S) {
-  const w = makeWorld(S, "field");
-  const md = { [MD_ENV]: S.md("field", fixtureMd()) };
-  const held = (tag, n, at) => P.pm({ tag, issues: [n], current_since: at, assignment_log: [{ at, op: "init", issues: [{ number: n }], reason: "fixture" }] });
-  const early = P.uuid(0x3019030b);
-  const unlisted = P.uuid(0x30190308);
-  w.pm(P.uuid(0x3019030a), held("PM-late", 4301, "2026-11-06T00:00:00.000Z"));
-  w.pm(early, held("PM-early", 4301, "2026-11-02T00:00:00.000Z"));
-  w.pm(unlisted, P.pm({ tag: "PM-unlisted", issues: [] }));
-  w.pm(P.uuid(0x30190309), P.pm({ tag: "PM-listed", issues: [4303] }));
-  w.field({ "o/r#4301": "PM-early", "o/r#4302": "PM-unlisted", "o/r#4303": null });
-  const probe = (n) => w.probe({ sid: P.uuid(0x30190399), issues: [{ number: n }], deadline: "hook" }, md);
-  test("role-workflow-field: two state lists hold the issue -> the PM the field names, the same as bin/pm-state owner", () => {
-    const owner = w.pmState(["owner", "--issue", "#4301"]);
-    assert.deepStrictEqual(owner, { tag: "PM-early", session_id: early });
-    const r = probe(4301);
-    has(r, "PM-early");
-    has(r, early);
-    lacks(r, "PM-late");
-  });
-  test("role-workflow-field: the field names a PM whose state list lacks the issue -> that PM is injected", () => {
-    const r = probe(4302);
-    has(r, "PM-unlisted");
-    has(r, unlisted);
-  });
-  test("role-workflow-field: a state list holds the issue but the field is empty ({pm:null}) -> no injection, no stderr line", () => {
-    const r = probe(4303);
-    none(r);
-    assert.strictEqual(r.err.trim(), "", brief(r));
-  });
 }
 
 // failLine(r) -> asserts exactly one stderr line, the inject.js fail-open reason of a failed owner lookup.
@@ -118,31 +92,64 @@ const failLine = (r) => {
   return lines[0];
 };
 
-// metaRouted: the child's own PM field is empty and its meta parent's names a PM -> the ancestor's value, read
-// by one bin/pm-state owner spawn inside the deadline slice; every failed lookup is one stderr reason line.
+// stateDecides: the PM states alone decide the owner (#2942, #3205). The former local tie-break by assigned_at
+// is gone — two active PMs listing one issue is undecidable (bin/pm-state owner refuses), not a race won by
+// the earlier one; a PM whose list lacks the issue is never its owner.
+function stateDecides(S) {
+  const w = makeWorld(S, "state-decides");
+  const md = { [MD_ENV]: S.md("state-decides", fixtureMd()) };
+  const held = (id, name, n, at) => P.pm({ id, name, issues: [n], current_since: at, assignment_log: [{ at, op: "init", issues: [{ number: n }], reason: "fixture" }] });
+  const listed = P.uuid(0x30190309);
+  w.pm(P.uuid(0x3019030a), held("pm-lateaaaaaa", "PM-late", 4301, "2026-11-06T00:00:00.000Z"));
+  w.pm(P.uuid(0x3019030b), held("pm-earlyaaaaa", "PM-early", 4301, "2026-11-02T00:00:00.000Z"));
+  w.pm(P.uuid(0x30190308), P.pm({ id: "pm-unlistedaa", name: "PM-unlisted", issues: [] }));
+  w.pm(listed, P.pm({ id: "pm-listedaaaa", name: "PM-listed", issues: [4303] }));
+  w.setMap({ "o/r#4302": { parent: null } });
+  const probe = (n) => w.probe({ sid: P.uuid(0x30190399), issues: [{ number: n }], deadline: "hook" }, md);
+  test("role-workflow-state: two active PMs list the issue -> bin/pm-state owner refuses (several PMs), no injection, one owner-lookup-failed line", () => {
+    assert.throws(() => w.pmState(["owner", "--issue", "#4301"]), /several PMs/);
+    const r = probe(4301);
+    none(r);
+    assert.match(failLine(r), /#4301/);
+  });
+  test("role-workflow-state: no PM lists the issue or an ancestor (a PM with an empty list exists) -> no injection, no stderr line", () => {
+    const r = probe(4302);
+    none(r);
+    assert.strictEqual(r.err.trim(), "", brief(r));
+  });
+  test("role-workflow-state: an active PM's state lists the issue -> that PM is injected without a forge read", () => {
+    const r = probe(4303);
+    has(r, "PM-listed");
+    has(r, "pm-listedaaaa");
+    lacks(r, listed);
+    assert.strictEqual(r.calls, 0, brief(r));
+  });
+}
+
+// metaRouted: no PM holds the child but one holds its meta parent -> the ancestor's PM, read by one
+// bin/pm-state owner spawn inside the deadline slice; every failed lookup is one stderr reason line.
 function metaRouted(S) {
   const w = makeWorld(S, "meta");
   const md = { [MD_ENV]: S.md("meta", fixtureMd()) };
   const pmSid = P.uuid(0x30190401);
   const wf = P.uuid(0x30190402);
   const failing = P.uuid(0x30190403);
-  const stranger = P.uuid(0x30190406);
-  w.pm(pmSid, P.pm({ tag: "PM-meta", issues: [4400] }));
+  w.pm(pmSid, P.pm({ id: "pm-metaaaaaaa", name: "PM-meta", issues: [4400] }));
   w.plain(wf);
   w.intent(wf, ["#4401"]);
   w.plain(failing);
   w.intent(failing, ["#4409"]);
-  w.plain(stranger);
-  w.intent(stranger, ["#4408"]);
   w.setMap({
-    "o/r#4400": { parent: null, labels: ["meta"], pm: "PM-meta" }, "o/r#4401": { parent: { number: 4400, repo: "o/r" } },
-    "o/r#4409": { fail: true }, "o/r#4408": { parent: null, pm: "PM-stranger" },
+    "o/r#4400": { parent: null, labels: ["meta"] }, "o/r#4401": { parent: { number: 4400, repo: "o/r" } },
+    "o/r#4409": { fail: true },
   });
-  test("role-meta: a child of a meta whose PM field names a PM resolves through the ancestor chain and is injected", () => {
+  test("role-meta: a child of a meta held by an active PM resolves through the ancestor chain and is injected", () => {
     const r = w.probe({ sid: wf, deadline: "hook" }, md);
     assert.strictEqual(firstLine(r.value), H_WF, brief(r));
     has(r, "PM-meta");
-    has(r, pmSid);
+    has(r, "pm-metaaaaaaa");
+    lacks(r, pmSid);
+    has(r, LOOKUP);
     assert.ok(r.calls >= 1, `fake gh was never called: ${brief(r)}`);
   });
   test("role-meta: a deadline whose slice is 0 -> no spawn, no injection, one owner-lookup-failed line (fail-open)", () => {
@@ -162,18 +169,26 @@ function metaRouted(S) {
     none(r);
     assert.match(failLine(r), /#4409 exit 1/);
   });
-  test("role-meta: the PM field names a tag no local PM state holds (tag-not-local) -> no injection, one owner-lookup-failed line", () => {
-    const r = w.probe({ sid: stranger, deadline: "hook" }, md);
+  // A PM state file that does not parse makes every owner undecidable (pm-state-unreadable), never "no owner".
+  const w3 = makeWorld(S, "meta-unreadable");
+  const stranger = P.uuid(0x30190406);
+  w3.pm(P.uuid(0x30190407), P.pm({ id: "pm-strangeraa", name: "PM-stranger", issues: [4407] }));
+  fs.writeFileSync(path.join(w3.state, `${P.uuid(0x30190408)}.json`), "{ not json");
+  w3.plain(stranger);
+  w3.intent(stranger, ["#4408"]);
+  w3.setMap({ "o/r#4408": { parent: null } });
+  test("role-meta: a PM state file that does not parse (pm-state-unreadable) -> no injection, one owner-lookup-failed line", () => {
+    const r = w3.probe({ sid: stranger, deadline: "hook" }, md);
     none(r);
     assert.match(failLine(r), /#4408/);
   });
   const w2 = makeWorld(S, "meta-none");
   const wf2 = P.uuid(0x30190404);
-  w2.pm(P.uuid(0x30190405), P.pm({ tag: "PM-gone", issues: [4400], archived_at: "2026-11-02T00:00:00.000Z" }));
+  w2.pm(P.uuid(0x30190405), P.pm({ id: "pm-goneaaaaaa", name: "PM-gone", issues: [4400], archived_at: "2026-11-02T00:00:00.000Z" }));
   w2.plain(wf2);
   w2.intent(wf2, ["#4401"]);
-  w2.setMap({ "o/r#4400": { parent: null, labels: ["meta"], pm: "PM-gone" }, "o/r#4401": { parent: { number: 4400, repo: "o/r" } } });
-  test("role-meta: the meta's PM field names an ended (archived) PM -> {pm:null}: no injection, no stderr line", () => {
+  w2.setMap({ "o/r#4400": { parent: null, labels: ["meta"] }, "o/r#4401": { parent: { number: 4400, repo: "o/r" } } });
+  test("role-meta: only an ended (archived) PM holds the meta -> no owner: no injection, no stderr line", () => {
     const r = w2.probe({ sid: wf2, deadline: "hook" }, md);
     none(r);
     assert.strictEqual(r.err.trim(), "", brief(r));
@@ -186,13 +201,13 @@ function peerOnly(S) {
   const md = { [MD_ENV]: S.md("peer", fixtureMd()) };
   const wf = P.uuid(0x30190501);
   const peer = P.uuid(0x30190502);
-  w.pm(P.uuid(0x30190503), P.pm({ tag: "PM-other", issues: [4599] }));
+  w.pm(P.uuid(0x30190503), P.pm({ id: "pm-otheraaaaa", name: "PM-other", issues: [4599] }));
   w.plain(peer);
   w.plain(wf);
   w.intent(wf, ["#4501"]);
   w.progress(wf, `[peer-msg v1] from-session=${peer} msg-id=00000000-0000-4000-8000-000000004501 reply-to=${peer} reply-kind=session-id role=pm pm-issues=#4501`);
   w.setMap({ "o/r#4501": { parent: null } });
-  test("role-peer: only a recorded role=pm header and an empty PM field -> nothing", () => {
+  test("role-peer: only a recorded role=pm header and no PM holding the issue -> nothing", () => {
     const r = w.probe({ sid: wf, deadline: "hook" }, md);
     none(r);
   });
@@ -211,10 +226,10 @@ function hookSlowForge(S) {
   const w = makeWorld(S, "hook-slow");
   const md = { [MD_ENV]: S.md("hook-slow", fixtureMd()) };
   const wf = P.uuid(0x30190c01);
-  w.pm(P.uuid(0x30190c02), P.pm({ tag: "PM-slow", issues: [4410] }));
+  w.pm(P.uuid(0x30190c02), P.pm({ id: "pm-slowaaaaaa", name: "PM-slow", issues: [4410] }));
   w.plain(wf);
   w.intent(wf, ["#4411"]);
-  w.setMap({ "o/r#4410": { parent: null, labels: ["meta"], pm: "PM-slow" }, "o/r#4411": { parent: { number: 4410, repo: "o/r" } } });
+  w.setMap({ "o/r#4410": { parent: null, labels: ["meta"] }, "o/r#4411": { parent: { number: 4410, repo: "o/r" } } });
   // The deadline is anchored at the hook's process start and already keeps a safety margin back, and the
   // owner spawn takes its kill margin out of its slice, so a correct hook exits before the budget. Allow one
   // TREE_KILL_MARGIN_MS on top for what the child clock cannot see: process creation and pipe teardown.
@@ -236,4 +251,4 @@ function hookSlowForge(S) {
   }
 }
 
-module.exports = { pmRole, workflowDirect, fieldDecides, metaRouted, peerOnly, hookSlowForge };
+module.exports = { pmRole, workflowDirect, stateDecides, metaRouted, peerOnly, hookSlowForge };

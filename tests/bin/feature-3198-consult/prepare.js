@@ -10,11 +10,11 @@ const F = require("./fixture");
 // no secret-shaped literal; Step H's final sanitizeUntrustedField pass must turn it into <redacted>.
 const SECRET = ["gh", "p_", "Z9".repeat(18)].join("");
 
-// The canonical mix: three MEDIUM candidates (one with instance, loc, a path and the PM tag, one
+// The canonical mix: three MEDIUM candidates (one with instance, loc, a path and the PM name and id, one
 // carrying a secret-shaped token), one HIGH (autoHigh), one LOW and one not-defect.
 const MIX = [
   { t: "alpha breaks /home/u/secret.txt and C:/Users/x/a.js", s: "medium", extra: " <!-- instance: rebuild-instance-3198 --> <!-- loc: src/a.js:3 -->" },
-  { t: `bravo stale cache under ${F.PM_TAG}`, s: "medium" },
+  { t: `bravo stale cache under ${F.PM_NAME} aka ${F.PM_ID}`, s: "medium" },
   { t: `foxtrot logs the token ${SECRET} on retry`, s: "medium" },
   { t: "charlie crash", s: "high" },
   { t: "delta wording", s: "low" },
@@ -29,11 +29,11 @@ function messageOf(res) {
 
 function sanitizedMessage() {
   const w = F.world(MIX);
-  F.setPm({ 12: { tag: F.PM_TAG, session_id: F.PM_SID } });
+  F.setPm({ 12: F.OWNER });
   const res = F.prepare(w, "12");
   assert.strictEqual(res.status, 0, `prepare exit 0: ${res.all}`);
   const msg = messageOf(res);
-  for (const bad of ["/home/u/secret.txt", "C:/Users/x/a.js", "rebuild-instance-3198", "src/a.js", F.PM_TAG, w.notes, w.dir.replace(/\\/g, "/")]) {
+  for (const bad of ["/home/u/secret.txt", "C:/Users/x/a.js", "rebuild-instance-3198", "src/a.js", F.PM_NAME, F.PM_ID, w.notes, w.dir.replace(/\\/g, "/")]) {
     assert.ok(!msg.includes(bad), `message file carries no ${JSON.stringify(bad)}: ${msg}`);
   }
   assert.ok(msg.includes("<path>"), `a path-like token becomes <path>: ${msg}`);
@@ -52,7 +52,7 @@ function sanitizedMessage() {
 
 function outputsAndRecord() {
   const w = F.world(MIX);
-  F.setPm({ 12: { tag: F.PM_TAG, session_id: F.PM_SID } });
+  F.setPm({ 12: F.OWNER });
   const res = F.prepare(w, "12");
   const v = F.kv(res.stdout);
   assert.strictEqual(v.PM, "present", `one owner -> PM=present: ${res.all}`);
@@ -71,7 +71,7 @@ function absentCases() {
   const CASES = [
     ["no --closes", "", {}],
     ["no owner", "12", { 12: { pm: null } }],
-    ["two owners", "12,13", { 12: { tag: "pm-a", session_id: F.PM_SID }, 13: { tag: "pm-b", session_id: "3198bbbb-0000-4000-8000-000000000002" } }],
+    ["two owners", "12,13", { 12: { id: "pm-aaaaaaaaaa", name: "PM-a", session_id: F.PM_SID }, 13: { id: "pm-bbbbbbbbbb", name: "PM-b", session_id: "3198bbbb-0000-4000-8000-000000000002" } }],
     ["pm-state fails", "12", { 12: "FAIL" }],
   ];
   for (const [name, closes, map] of CASES) {

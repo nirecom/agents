@@ -48,8 +48,8 @@ function upstreamOf(sid, args) {
 // wantsInherit(sid, args) -> whether the writer takes the PM lock for this /resume-session at all.
 const wantsInherit = (sid, args) => upstreamOf(sid, args) !== null;
 
-// Carried to the new generation as they are (#2942): the rename record and the notify-side bookkeeping.
-const CARRIED_KEYS = ["retired_tags", "rename_pending", "meta_children", "seen_notifications"];
+// Carried to the new generation as they are (#2942, #3205): the PM id and name, and the notify-side bookkeeping.
+const CARRIED_KEYS = ["id", "name", "legacy_tags", "meta_children", "seen_notifications"];
 
 // inherit(sid, args, nowMs, input, deps) -> {pm, context, notice} or null when there is nothing to
 // inherit. The caller holds the PM lock (#2942): the upstream state is read and checked inside it.
@@ -58,9 +58,10 @@ function inherit(sid, args, nowMs, input, deps) {
   if (!u) return null;
   const { upSid, up } = u;
   const entries = scan.listPmFiles();
+  const key = S.pmKeyOf(up.pm);
   const oldGen = (es) => {
-    const cur = scan.currentOf(up.pm.tag, es);
-    C.refuse(`session ${upSid} is an old generation of ${up.pm.tag}; resume from the current one, ${cur ? cur.session_id : "(unknown)"}.`);
+    const cur = scan.currentOf(key, es);
+    C.refuse(`session ${upSid} is an old generation of ${S.nameOf(up.pm)}; resume from the current one, ${cur ? cur.session_id : "(unknown)"}.`);
   };
   if (!scan.isCurrentGeneration(upSid, entries)) oldGen(entries);
   if (S.hasPmMark(C.rawOf(sid))) C.refuse("this session already has a PM; resume the PM in a new session.");
@@ -68,13 +69,13 @@ function inherit(sid, args, nowMs, input, deps) {
   const home = C.homeRepoOf(input, deps);
   const upSeq = up.pm.sequence && typeof up.pm.sequence === "object" ? up.pm.sequence : EMPTY_SEQ();
   const tables = upSeq.tables;
-  const snap = { tag: up.pm.tag, issues: refKeys(up.pm.issues, home), updated_at: upSeq.updated_at === undefined ? null : upSeq.updated_at };
+  const snap = { key, issues: refKeys(up.pm.issues, home), updated_at: upSeq.updated_at === undefined ? null : upSeq.updated_at };
   const at = new Date(nowMs).toISOString();
   let v;
   if (Array.isArray(tables) && tables.length === 0) v = { sequence: Object.assign(EMPTY_SEQ(), upSeq, { tables: [] }), value: "none", reason: null };
   else {
     const { checkSequence } = require(path.join(BIN, "sequence"));
-    const r = checkSequence(tables, { tag: up.pm.tag, session_id: upSid, issues: up.pm.issues || [] }, { ancestry: C.ancestryOf(deps, budgetOf(deps).checkDeadline({ write: false })), homeRepo: home });
+    const r = checkSequence(tables, { id: up.pm.id || null, name: S.nameOf(up.pm), session_id: upSid, issues: up.pm.issues || [] }, { ancestry: C.ancestryOf(deps, budgetOf(deps).checkDeadline({ write: false })), homeRepo: home });
     v = verdictOf(r, upSeq, at);
   }
   let pm = null;
@@ -82,8 +83,8 @@ function inherit(sid, args, nowMs, input, deps) {
     if (S.hasPmMark(rec)) C.refuse("this session already has a PM.");
     let now;
     try { now = io.readRawState(upSid); } catch (_) { now = null; }
-    if (!S.isActivePm(now) || now.pm.tag !== snap.tag) {
-      C.refuse(`the PM of session ${upSid} ended or changed its tag while this command ran; resume from its current session.`);
+    if (!S.isActivePm(now) || S.pmKeyOf(now.pm) !== snap.key) {
+      C.refuse(`the PM of session ${upSid} ended or changed while this command ran; resume from its current session.`);
     }
     if (!scan.isCurrentGeneration(upSid)) oldGen(scan.listPmFiles());
     const nowSeq = now.pm.sequence && typeof now.pm.sequence === "object" ? now.pm.sequence : EMPTY_SEQ();
@@ -94,16 +95,20 @@ function inherit(sid, args, nowMs, input, deps) {
     const issues = (now.pm.issues || []).map((i) => C.normalizeStoredRef(i, home));
     const logReason = `from ${upSid} sequence=${v.value}${v.reason ? ` sequence_reason=${v.reason}` : ""}`;
     pm = {
-      tag: now.pm.tag, issues, objective: now.pm.objective || null, current_since: since, upstream_session_id: upSid,
+      issues, objective: now.pm.objective || null, current_since: since, upstream_session_id: upSid,
       assignment_log: (now.pm.assignment_log || []).concat([{ at: since, op: "inherit", issues, reason: logReason }]),
       sequence: v.sequence, archived_at: null,
     };
     for (const k of CARRIED_KEYS) if (now.pm[k] !== undefined) pm[k] = now.pm[k];
+    // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+    // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+    if (pm.id === undefined && typeof now.pm.tag === "string") pm.tag = now.pm.tag;
+    // --- END temporary: pm.tag → pm.id migration ---
     rec.pm = pm;
   });
   const exit = exitOf(v.value, v.reason, upSid);
   const lines = [`sequence=${v.value}`].concat(v.reason ? [`sequence_reason=${v.reason}`] : []).concat(exit ? [exit] : []);
-  const notice = `[pm-session] inherited ${pm.tag} from session ${upSid}: sequence=${v.value}${v.reason ? ` (${v.reason})` : ""}${exit ? `. ${exit}` : ""}`;
+  const notice = `[pm-session] inherited ${S.nameOf(pm)} from session ${upSid}: sequence=${v.value}${v.reason ? ` (${v.reason})` : ""}${exit ? `. ${exit}` : ""}`;
   return { pm, context: C.note("inherit", pm, lines), notice };
 }
 

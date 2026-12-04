@@ -124,6 +124,20 @@ test("N5c a resolver that exits 0 with no status line is fetch-failed with a rea
 });
 caseEnd();
 
+caseBegin("spawn-injected", "bin/lib/project-board/resolve.js");
+test("N5d resolveBoard runs the resolver through an injected spawnSync with its timeout", () => {
+  const seen = [];
+  const spawnSync = (cmd, args, opts) => {
+    seen.push(opts && opts.timeout);
+    return { status: 0, signal: null, stdout: "status=resolved\nowner=o\nnumber=7\nproject_id=PVT_rb\n", stderr: "" };
+  };
+  const b = mod().resolveBoard("o/r", { timeoutMs: 1234, spawnSync });
+  assert.strictEqual(seen.length, 1, `the injected spawnSync was not used: ${brief(b)}`);
+  assert.ok(seen[0] <= 1234, `timeout ${seen[0]}`);
+  assert.deepStrictEqual([b.status, b.number, b.projectId], ["resolved", 7, "PVT_rb"]);
+});
+caseEnd();
+
 caseBegin("to-internal-env", "bin/lib/project-board/resolve.js");
 test("N6 toInternalEnv maps a resolved board onto the resolver's short-circuit env names", () => {
   linked(false, ["PVT_a", 3, "boardowner"]);

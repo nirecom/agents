@@ -1,22 +1,18 @@
 "use strict";
 // The tracker board's forge judge (#3135): compares a board with EXPECTED_FIELDS.
-//   judge({fields, holders, values}) -> {needed, missing:[name], diagnostics:[{kind, message, count?}]}
-//     fields: {ok:true, nodes:[{name, dataType, options?}]} | {ok:false, reason}; holders: holders.js holdersOf;
-//     values: readPmFields' answer for the held issues ({ok, values} | {ok:false, reason}).
-//   Only a missing field is NEEDED (the board preparation creates it). type-mismatch, option-missing,
-//   unbackfilled, backfill-conflict, no-board and undecidable (a forge failure) are diagnostics, never NEEDED.
-//   judgeRepo(repo, {entries?, homeRepo?, timeoutMs?}) -> judge's answer for the repo's board, read from the forge.
+//   judge({fields, board?}) -> {needed, missing:[name], diagnostics:[{kind, message}]}
+//     fields: {ok:true, nodes:[{name, dataType, options?}]} | {ok:false, reason}; board: "<owner>/<number>".
+//   A missing field is NEEDED (the board preparation creates it). The retired pm field still on the board (#3205)
+//   is deprecated-pm-field, NEEDED until the user chose to keep it on that board (pm-field-kept.js).
+//   type-mismatch, option-missing, no-board and undecidable (a forge failure) are diagnostics, never NEEDED.
+//   judgeRepo(repo, {timeoutMs?}) -> judge's answer for the repo's board, read from the forge.
 
 const { spawnSync } = require("child_process");
-const path = require("path");
-const S = require(path.join(__dirname, "..", "..", "..", "hooks", "pm-session", "schema"));
 const { buildGhSpawn } = require("../../workflow/lib/workflow-init/spawn-env");
-const { EXPECTED_FIELDS, PM } = require("./expected");
-const { holdersOf, refsOf } = require("./holders");
-const { readPmFields } = require("../pm-field/read");
+const { EXPECTED_FIELDS, DEPRECATED_PM_FIELD_NAME } = require("./expected");
+const { isKept } = require("./pm-field-kept");
 const { resolveBoard } = require("../project-board/resolve");
 
-const FIX = "run /migrate-tracker in this repo to backfill it";
 const optName = (o) => (typeof o === "string" ? o : o && o.name);
 
 function fieldDiagnostics(nodes) {
@@ -36,26 +32,6 @@ function fieldDiagnostics(nodes) {
   return { missing, diagnostics };
 }
 
-function valueDiagnostics(holders, values) {
-  const keys = Object.keys(holders || {});
-  if (keys.length === 0) return [];
-  if (!values || !values.ok) return [{ kind: "undecidable", message: `the pm field values could not be read (${(values && values.reason) || "unknown"})` }];
-  const out = [];
-  let unbackfilled = 0;
-  for (const key of keys) {
-    const hs = holders[key];
-    const v = values.values ? values.values[key] : null;
-    if (v === null || v === undefined || v === "") {
-      if (hs.length > 1) out.push({ kind: "backfill-conflict", issue: key, message: `${key}: the pm field is empty and local PMs ${hs.join(", ")} all hold it` });
-      else unbackfilled++;
-    } else if (!hs.some((t) => S.sameTag(t, v))) {
-      out.push({ kind: "backfill-conflict", issue: key, message: `${key}: the pm field names ${v} but local PM ${hs.join(", ")} holds it` });
-    }
-  }
-  if (unbackfilled > 0) out.unshift({ kind: "unbackfilled", count: unbackfilled, message: `${unbackfilled} issue(s) held by a local PM have an empty pm field; ${FIX}` });
-  return out;
-}
-
 function judge(input) {
   const o = input || {};
   const f = o.fields;
@@ -66,8 +42,18 @@ function judge(input) {
     return { needed: false, missing: [], diagnostics: [{ kind: "undecidable", message: `the board fields could not be read (${(f && f.reason) || "unknown"})` }] };
   }
   const { missing, diagnostics } = fieldDiagnostics(f.nodes);
-  if (!missing.includes(PM.name)) diagnostics.push(...valueDiagnostics(o.holders, o.values));
-  return { needed: missing.length > 0, missing, diagnostics };
+  let deprecatedNeeded = false;
+  if (f.nodes.some((n) => n && n.name === DEPRECATED_PM_FIELD_NAME)) {
+    const kept = isKept(o.board);
+    deprecatedNeeded = !kept;
+    diagnostics.push({
+      kind: "deprecated-pm-field",
+      message: kept
+        ? `the board keeps the retired '${DEPRECATED_PM_FIELD_NAME}' field (kept by the user); run /migrate-tracker to delete it`
+        : `the board still has the retired '${DEPRECATED_PM_FIELD_NAME}' field; run /migrate-tracker to delete or keep it`,
+    });
+  }
+  return { needed: missing.length > 0 || deprecatedNeeded, missing, diagnostics };
 }
 
 const FIELDS_QUERY = "query($projectId: ID!, $after: String) { node(id: $projectId) { ... on ProjectV2 { fields(first: 50, after: $after) { nodes { __typename ... on ProjectV2FieldCommon { id name dataType } ... on ProjectV2SingleSelectField { options { id name } } } pageInfo { hasNextPage endCursor } } } } }";
@@ -80,18 +66,12 @@ function gh(args, timeoutMs) {
   try { return JSON.parse(r.stdout); } catch { return { error: `gh ${args[0]}: unparsable output` }; }
 }
 
-// boardFields(repo, timeoutMs, {resolveBoard?}) -> {ok:true, nodes} | {ok:false, reason, noBoard?}. The board is
-// the one the resolver names (project-board/resolve.js); no-link is noBoard, ambiguous / fetch-failed a reason.
-function boardFields(repo, timeoutMs, opts) {
-  const resolve = (opts && opts.resolveBoard) || resolveBoard;
-  const board = resolve(repo, { timeoutMs, noCacheRead: true }) || { status: "fetch-failed" };
-  if (board.status === "no-link") return { ok: false, noBoard: true, reason: "no-link" };
-  if (board.status === "ambiguous") return { ok: false, reason: `ambiguous: ${(board.candidates || []).join(" ")}` };
-  if (board.status !== "resolved" || !board.projectId) return { ok: false, reason: board.reason || `board lookup ${board.status}` };
+// projectFields(projectId, timeoutMs) -> {ok:true, nodes} | {ok:false, reason}: every field page of the board.
+function projectFields(projectId, timeoutMs) {
   const nodes = [];
   let after = null;
   for (let page = 0; page < 20; page++) {
-    const args = ["api", "graphql", "-F", `projectId=${board.projectId}`, "-f", `query=${FIELDS_QUERY}`];
+    const args = ["api", "graphql", "-F", `projectId=${projectId}`, "-f", `query=${FIELDS_QUERY}`];
     if (after) args.push("-f", `after=${after}`);
     const r = gh(args, timeoutMs);
     const f = r && r.data && r.data.node && r.data.node.fields;
@@ -103,15 +83,23 @@ function boardFields(repo, timeoutMs, opts) {
   return { ok: true, nodes };
 }
 
+// boardFields(repo, timeoutMs, {resolveBoard?}) -> {ok:true, nodes, board:"<owner>/<number>"} | {ok:false, reason, noBoard?}.
+// The board is the one the resolver names (project-board/resolve.js); no-link is noBoard, ambiguous / fetch-failed a reason.
+function boardFields(repo, timeoutMs, opts) {
+  const resolve = (opts && opts.resolveBoard) || resolveBoard;
+  const board = resolve(repo, { timeoutMs, noCacheRead: true }) || { status: "fetch-failed" };
+  if (board.status === "no-link") return { ok: false, noBoard: true, reason: "no-link" };
+  if (board.status === "ambiguous") return { ok: false, reason: `ambiguous: ${(board.candidates || []).join(" ")}` };
+  if (board.status !== "resolved" || !board.projectId) return { ok: false, reason: board.reason || `board lookup ${board.status}` };
+  const r = projectFields(board.projectId, timeoutMs);
+  return r.ok ? Object.assign(r, { board: `${board.owner}/${board.number}` }) : r;
+}
+
 function judgeRepo(repo, opts) {
   const o = opts || {};
   const timeoutMs = Number.isFinite(o.timeoutMs) ? o.timeoutMs : 15000;
   const fields = boardFields(repo, timeoutMs);
-  const holders = holdersOf(repo, { entries: o.entries, homeRepo: o.homeRepo });
-  const refs = refsOf(holders, repo);
-  const hasPm = fields.ok && fields.nodes.some((f) => f && f.name === PM.name);
-  const values = hasPm && refs.length > 0 ? readPmFields(refs, { timeoutMs }) : { ok: true, values: {} };
-  return judge({ fields, holders, values });
+  return judge({ fields, board: fields.board });
 }
 
-module.exports = { judge, judgeRepo, boardFields };
+module.exports = { judge, judgeRepo, boardFields, projectFields, FIELDS_QUERY };

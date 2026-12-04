@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # run-issue-setup.sh — orchestration backend for the /migrate-tracker skill.
-# Usage: run-issue-setup.sh --step labels|check-project|ensure-project|repair|record-done [--root DIR] [--no-push]
+# Usage: run-issue-setup.sh --step labels|check-project|ensure-project|repair|delete-deprecated|record-done [--root DIR] [--no-push] [--apply|--keep]
 #   [--dry-run] --repo OWNER/REPO | GROUP/.../PROJECT (GitLab, with --root). A --root host of unknown:
 #   for self-managed GitLab set GITLAB_HOSTNAME in the agents .env or the target repo's .env.local.
 #   labels / check-project / ensure-project: sync labels, check (rc=0 present, rc=1 absent) or
 #     create the board. With --root on a gitlab origin they go through glab (gitlab-tracker.sh).
 #   record-done: needs --root whose origin path is --repo (else exit 2); re-checks the board (absent or
 #     incomplete → exit 1, nothing written); then sets migrate.tracker done and commits .agents.json (--no-push).
-#   repair: a tracker-done board's field repair (scripts/repair.js, #3135). --dry-run: all but check-project only print.
-# --step / --repo / --root are validated before any dispatch, so a bad value reaches no command.
+#   repair / delete-deprecated [--apply|--keep]: scripts/repair.js (#3135) / scripts/delete-deprecated.js (#3205).
+# --dry-run: all but check-project only print. --step / --repo / --root are validated before any dispatch.
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -22,6 +22,7 @@ ROOT=""
 ROOT_SET=0
 NO_PUSH=0
 DRY_RUN=0
+FIELD_ACTION=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -50,6 +51,11 @@ while [ $# -gt 0 ]; do
             NO_PUSH=1; shift ;;
         --dry-run)
             DRY_RUN=1; shift ;;
+        --apply|--keep)
+            if [ -n "$FIELD_ACTION" ] && [ "$FIELD_ACTION" != "$1" ]; then
+                echo "Error: --apply and --keep are exclusive" >&2; exit 2
+            fi
+            FIELD_ACTION="$1"; shift ;;
         *)
             echo "Error: unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -57,12 +63,15 @@ done
 
 # Validate --step BEFORE any dispatch (unknown/missing → fail closed).
 if [ "$STEP_SET" -ne 1 ] || [ -z "$STEP" ]; then
-    echo "Error: --step required (labels|check-project|ensure-project|repair|record-done)" >&2; exit 2
+    echo "Error: --step required (labels|check-project|ensure-project|repair|delete-deprecated|record-done)" >&2; exit 2
 fi
 case "$STEP" in
-    labels|check-project|ensure-project|repair|record-done) ;;
+    labels|check-project|ensure-project|repair|delete-deprecated|record-done) ;;
     *) echo "Error: unknown --step value: $STEP" >&2; exit 2 ;;
 esac
+if [ -n "$FIELD_ACTION" ] && [ "$STEP" != delete-deprecated ]; then
+    echo "Error: $FIELD_ACTION applies to --step delete-deprecated only" >&2; exit 2
+fi
 
 # Validate --repo BEFORE any dispatch (required + format-checked). Whole-string
 # anchored so embedded newlines / injection payloads are rejected.
@@ -144,7 +153,8 @@ dry_run_plan() {
     case "$STEP" in
         labels) echo "[dry-run] would sync the labels of $REPO ($HOST) from $LABELS_YML" ;;
         ensure-project) echo "[dry-run] would create or link the issue board of $REPO ($HOST)" ;;
-        repair) echo "[dry-run] would judge the board fields of $REPO ($HOST), then prepare and backfill them as needed" ;;
+        repair) echo "[dry-run] would judge the board fields of $REPO ($HOST), then create the missing ones" ;;
+        delete-deprecated) echo "[dry-run] would look for the retired pm field on the board of $REPO ($HOST)${FIELD_ACTION:+, then run it with $FIELD_ACTION}" ;;
         record-done)
             root_matches_repo || return 2
             echo "[dry-run] would set migrate.tracker done in $ROOT/.agents.json, then commit$push it" ;;
@@ -180,12 +190,24 @@ case "$STEP" in
         fi
         repair_js="$SCRIPT_DIR/repair.js"
         command -v cygpath >/dev/null 2>&1 && repair_js="$(cygpath -m "$repair_js")"
-        # Run from --root so a PM issue stored without a repo resolves against the target's origin.
         if ! (cd "${ROOT:-.}" && node "$repair_js" --repo "$REPO"); then
             echo "Error: the tracker board repair failed for $REPO" >&2
             exit 1
         fi
         exit 0
+        ;;
+    delete-deprecated)
+        if [ "$HOST" != github ]; then
+            echo "info: delete-deprecated: the retired pm field exists on GitHub boards only; nothing to do on $HOST" >&2
+            echo "ABSENT="
+            exit 0
+        fi
+        dd_js="$SCRIPT_DIR/delete-deprecated.js"
+        command -v cygpath >/dev/null 2>&1 && dd_js="$(cygpath -m "$dd_js")"
+        dd_args=(--repo "$REPO")
+        [ -n "$FIELD_ACTION" ] && dd_args+=("$FIELD_ACTION")
+        node "$dd_js" "${dd_args[@]}"
+        exit $?
         ;;
     ensure-project)
         if [ "$HOST" = gitlab ]; then

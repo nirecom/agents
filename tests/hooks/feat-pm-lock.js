@@ -162,8 +162,10 @@ test("B1 the writer budget constants are gone; PM_LOCK_STALE_MS exceeds the hook
   assert.ok(Number.isFinite(B.HOOK_TIMEOUT_MS), "hooks/pm-session/budget.js HOOK_TIMEOUT_MS is missing (#3152)");
   assert.ok(LOCK.PM_LOCK_STALE_MS > B.HOOK_TIMEOUT_MS, "a live holder is never stolen within one hook run");
   assert.ok(Number.isFinite(LOCK.PM_LOCK_WAIT_MS), "pm-lock.PM_LOCK_WAIT_MS is the lock stage's source");
-  const reserved = B.SAFETY_MARGIN_MS + LOCK.PM_LOCK_WAIT_MS + B.WRITE_MUTATION_MS + B.WRITE_REREAD_MS + B.INBOX_MS + B.CHECK_MIN_MS;
-  assert.ok(reserved < B.HOOK_TIMEOUT_MS, `margin + lock wait + write + inbox + check minimum ${reserved} >= ${B.HOOK_TIMEOUT_MS}`);
+  // #3205: no forge write stage any more; the lock wait and the check minimum share the PM_ADD_CHECK_MS window.
+  assert.ok(LOCK.PM_LOCK_WAIT_MS + B.CHECK_MIN_MS <= B.PM_ADD_CHECK_MS, `lock wait + check minimum > PM_ADD_CHECK_MS ${B.PM_ADD_CHECK_MS}`);
+  const reserved = B.SAFETY_MARGIN_MS + LOCK.PM_LOCK_WAIT_MS + B.INBOX_MS + B.CHECK_MIN_MS;
+  assert.ok(reserved < B.HOOK_TIMEOUT_MS, `margin + lock wait + inbox + check minimum ${reserved} >= ${B.HOOK_TIMEOUT_MS}`);
 });
 caseEnd();
 

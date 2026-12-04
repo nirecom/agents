@@ -1,6 +1,6 @@
 "use strict";
 // #3144 C2 cases of ../feature-2853-pre-confirm-audit.js: the gate decides the destination before it arms (S2-1/S2-2),
-// `--audit-route pm[:<tag>]` (S2-3) and the plan form of WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN (S2-4, renamed by #3168).
+// `--audit-route pm[:<id>]` (S2-3; #3205 PM id) and the plan form of WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN (S2-4, renamed by #3168).
 // The gate child loads owner-stub-preload.js, so the stub decides the assigned PM. The caller owns the case markers.
 // The helpers (gateAt, session, mark, ...) are also exported for tests/hooks/feature-3168-pm-audit-route/cases.js.
 const fs = require("fs");
@@ -42,17 +42,16 @@ const runOf = (g) => g.lines.GATE_AUDIT_RUN_ID || "";
 function pmHint(check, tag, g, runId, pm) {
   check(`${tag}: GATE_ACTION stays audit-wait`, g.action === "audit-wait", g.out || g.err);
   check(`${tag}: REASON carries pm-route:pm`, g.reason.includes("pm-route:pm"), g.reason);
-  check(`${tag}: the hint names the run and the destination PM`, g.hint.includes(runId) && g.hint.includes(pm.tag) && g.hint.includes(pm.session_id), g.hint);
+  check(`${tag}: the hint names the run and the destination PM`, g.hint.includes(runId) && g.hint.includes(pm.name) && g.hint.includes(pm.session_id), g.hint);
   check(`${tag}: the hint points at the Review request`, g.hint.includes("Review request"), g.hint);
   check(`${tag}: the hint has no supervisor-audit subagent launch`, !LAUNCH_RE.test(g.hint), g.hint);
 }
 
-// routes(check): subagent / pm / ask (several candidates) / ask (undecidable, local holder) hints and side effects.
+// routes(check): subagent / pm / ask (several candidates) / ask (undecidable) hints and side effects.
 function routes(check) {
   const F = fx();
   const A = F.pm("pm-a");
   const B = F.pm("pm-b");
-  const H = F.pm("pm-held");
   F.setOwners({ 3901: null });
   let sid = session([3901]);
   let g = gateAt(sid);
@@ -74,20 +73,24 @@ function routes(check) {
   check("R1 ask: REASON carries pm-route:ask", g.reason.includes("pm-route:ask"), g.reason);
   check("R1 ask: no run armed (no GATE_AUDIT_RUN_ID, empty ledger)", runOf(g) === "" && ledgerLen(sid) === 0, D.show(D.audit(sid)));
   check("R1 ask: nothing counted", tr2(sid) === 0, D.show(D.audit(sid).audit_run_counts));
-  check("R1 ask: the hint lists both candidates and the two choices", g.hint.includes(A.tag) && g.hint.includes(B.tag) &&
-    g.hint.includes("--audit-route") && g.hint.includes(SENTINEL), g.hint);
+  check("R1 ask: the hint lists both candidates and the two choices", g.hint.includes(A.name) && g.hint.includes(B.name) &&
+    g.hint.includes(`--audit-route pm:${A.id}`) && g.hint.includes(`--audit-route pm:${B.id}`) && g.hint.includes(SENTINEL), g.hint);
   check("R1 ask: the hint has no supervisor-audit subagent launch", !LAUNCH_RE.test(g.hint), g.hint);
 
-  for (const [name, owners] of [["field unset, local holder", { 3901: null }], ["owner lookup timeout", { 3901: "timeout" }]]) {
-    F.setOwners(owners, { 3901: [H] });
-    sid = session([3901]);
-    g = gateAt(sid);
-    check(`R1 undecidable (${name}): ask, nothing armed or counted`, g.reason.includes("pm-route:ask") && runOf(g) === "" && ledgerLen(sid) === 0 && tr2(sid) === 0,
-      g.out || g.err);
-    check(`R1 undecidable (${name}): no PM choice for the local holder`, !g.hint.includes(H.tag) && !g.hint.includes(H.session_id) &&
-      !g.hint.includes("--audit-route pm:"), g.hint);
-    check(`R1 undecidable (${name}): the fallback sentinel is offered`, g.hint.includes(SENTINEL), g.hint);
-  }
+  // #3205: one ref held by several active PMs -> each holder is a candidate, so the route asks between them.
+  F.setOwners({ 3901: { several: [A, B] } });
+  sid = session([3901]);
+  g = gateAt(sid);
+  check("R1 ask (several PMs hold one ref): ask, nothing armed", g.reason.includes("pm-route:ask") && runOf(g) === "" && ledgerLen(sid) === 0, g.out || g.err);
+  check("R1 ask (several PMs hold one ref): both holders are offered", g.hint.includes(`--audit-route pm:${A.id}`) && g.hint.includes(`--audit-route pm:${B.id}`), g.hint);
+
+  F.setOwners({ 3901: "timeout" });
+  sid = session([3901]);
+  g = gateAt(sid);
+  check("R1 undecidable (owner lookup timeout): ask, nothing armed or counted", g.reason.includes("pm-route:ask") && runOf(g) === "" && ledgerLen(sid) === 0 && tr2(sid) === 0,
+    g.out || g.err);
+  check("R1 undecidable (owner lookup timeout): no PM choice", !g.hint.includes("--audit-route pm:"), g.hint);
+  check("R1 undecidable (owner lookup timeout): the fallback sentinel is offered", g.hint.includes(SENTINEL), g.hint);
 }
 
 // lookupScope(check): the owner lookup runs only in the arm branch, never on a settled stage.
@@ -165,12 +168,12 @@ function capNoReplace(check) {
   check("R4 at the cap: the gate enters the cap procedure (audit-block)", g.action === "audit-block", g.out || g.err);
 }
 
-// auditRoute(check): `--audit-route pm[:<tag>]`.
+// auditRoute(check): `--audit-route pm[:<id|name>]`.
 function auditRoute(check) {
   const F = fx();
   const A = F.pm("pm-a");
   const B = F.pm("pm-b");
-  const H = F.pm("pm-held");
+  const H = F.pm("pm-other");
   F.setOwners({ 3901: A });
   let sid = session([3901]);
   let g = gateAt(sid, ["--audit-route", "pm"]);
@@ -191,24 +194,24 @@ function auditRoute(check) {
 
   F.setOwners({ 3901: A, 3902: B });
   sid = session([3901, 3902]);
-  g = gateAt(sid, ["--audit-route", `pm:${B.tag}`]);
-  check("R5 pm:<tag>: the chosen candidate B is the destination", runOf(g) !== "" && destNames(sid, runOf(g), B) && !destNames(sid, runOf(g), A), D.show(F.findings(sid)));
-  pmHint(check, "R5 pm:<tag>", g, runOf(g), B);
+  g = gateAt(sid, ["--audit-route", `pm:${B.id}`]);
+  check("R5 pm:<id>: the chosen candidate B is the destination", runOf(g) !== "" && destNames(sid, runOf(g), B) && !destNames(sid, runOf(g), A), D.show(F.findings(sid)));
+  pmHint(check, "R5 pm:<id>", g, runOf(g), B);
 
-  const refused = (tag, owners, holders, issues, args) => {
-    F.setOwners(owners, holders);
+  const refused = (tag, owners, issues, args) => {
+    F.setOwners(owners);
     const s = session(issues);
     const r = gateAt(s, ["--audit-route"].concat(args));
     check(`R5 refused (${tag}): nothing armed or counted`, runOf(r) === "" && ledgerLen(s) === 0 && tr2(s) === 0, r.out || r.err);
     check(`R5 refused (${tag}): no destination finding`, !F.findings(s).some((f) => f && f.reporter === "route:pm-dest"), D.show(F.findings(s)));
     return r;
   };
-  refused("tag not a candidate", { 3901: A, 3902: B }, null, [3901, 3902], ["pm:pm-stranger"]);
-  refused("no tag with two candidates", { 3901: A, 3902: B }, null, [3901, 3902], ["pm"]);
-  refused("empty candidate set", { 3901: null }, null, [3901], ["pm"]);
-  const r = refused("undecidable, local holder's tag", { 3901: null }, { 3901: [H] }, [3901], [`pm:${H.tag}`]);
-  check("R5 refused (undecidable): the answer is ask, never the holder", r.reason.includes("pm-route:ask") && !r.hint.includes(H.session_id), r.out || r.err);
-  refused("subagent is not a route value", { 3901: A }, null, [3901], ["subagent"]);
+  refused("id not a candidate", { 3901: A, 3902: B }, [3901, 3902], [`pm:${H.id}`]);
+  refused("no id with two candidates", { 3901: A, 3902: B }, [3901, 3902], ["pm"]);
+  refused("empty candidate set", { 3901: null }, [3901], ["pm"]);
+  const r = refused("undecidable, a non-candidate's id", { 3901: "timeout" }, [3901], [`pm:${H.id}`]);
+  check("R5 refused (undecidable): the answer is ask, never the non-candidate", r.reason.includes("pm-route:ask") && !r.hint.includes(H.session_id), r.out || r.err);
+  refused("subagent is not a route value", { 3901: A }, [3901], ["subagent"]);
 }
 
 // mark(sid, command) -> the stdout + stderr of hooks/workflow-mark.js on the main conversation's Bash command.

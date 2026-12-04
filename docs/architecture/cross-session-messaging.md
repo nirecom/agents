@@ -25,14 +25,14 @@ for a manual `/rename` of a workflow session.
 | Kind | Name |
 |---|---|
 | `work` | `#A[ #B …] <title of #A> sid-xxxxxxxx` |
-| `pm` | `[PM] <tag>: #A[ #B #C …] <title> sid-xxxxxxxx` |
-| `pm` with no issues, or archived | `[PM] <tag>: <objective> sid-xxxxxxxx` |
+| `pm` | `[PM] <name>: #A[ #B #C …] <title> sid-xxxxxxxx` |
+| `pm` with no issues, or archived | `[PM] <name>: <objective> sid-xxxxxxxx` |
 | `none` | `<repo name> sid-xxxxxxxx` |
 
 - `[ #B …]` marks optional extra issues; an issue of another repo shows as `repo#N`.
 - Issue numbers come before the title because plugins and apps show only the first characters
   of a name.
-- PM session: the PM tag right after `[PM]` identifies the PM. The issues are its assigned list
+- PM session: the PM name right after `[PM]` shows the PM to people; the PM id (§8) identifies it. The issues are its assigned list
   from the PM state, and the title is the title of the first issue only (the titles of B, C are
   never fetched), or the `/pm-init` theme when the list is empty.
 - A PM session is named by the issue-title hook alone, from its state, each time the list
@@ -43,7 +43,7 @@ for a manual `/rename` of a workflow session.
   the current session id, appended to every kind. It is not bracketed, because ListAgents reads a
   trailing bracket as its `[ref]` (§8, Verification (b)). A session id that is not UUID-shaped gets no session-name suffix and is
   never matched.
-- The title is cleaned and cut like `cleanTitle` / `TITLE_MAX`; numbers, PM tag and session-name
+- The title is cleaned and cut like `cleanTitle` / `TITLE_MAX`; numbers, PM name and session-name
   suffix are never cut.
 - Matching reads the session-name suffix only, through `SESSION_NAME_SUFFIX_RE`;
   `PM_NAME_PREFIX_RE` tells a PM session apart. Both regexes live only in
@@ -151,28 +151,26 @@ The only path that creates a PR is `/commit-push` CP-2 (`/merge-to-main` MM-4 pu
 creates none), so the contact runs there as CP-1b, a skill step rather than a hook or gate. The
 procedure is [skills/_shared/pm-pre-pr-contact.md](../../skills/_shared/pm-pre-pr-contact.md).
 
-- A session has an assigned PM only when it received a `role=pm` `[peer-msg v1]`; with none, the
-  step is skipped. A PM that never contacted the issue therefore leaves it skipped; registering
-  on the PM side is #2941.
-- The PM is identified by the recorded `from-session` and `pm-issues`, since ListAgents shows
-  names, not full ids. A PM missing from the list, or one whose suffix differs (it restarted and
-  got a new id), stops the step for a user question: the PM may not have been started again by
-  hand after an OS restart.
+- Whether a PM is assigned, and which, is decided by the owner lookup alone (`bin/pm-state owner`
+  of `closes_issues`, §8 "PM name, PM id and the owner"), run at each contact. A received `role=pm`
+  header and any record of it are not inputs: the PM state is the only source of who is assigned,
+  and a header of another or an older generation would point at a stale session.
+- No owner skips the step. One PM id contacts that PM; two PM ids, several PMs on one issue, or an
+  undecidable answer go to the user (`pm-pre-pr-contact.owner-unresolved`).
+- The PM is found in ListAgents by the session-name suffix of the owner's `session_id`, since
+  ListAgents shows names, not full ids. When no entry has it (the PM restarted with a new id, or was
+  not started again by hand after an OS restart), the step stops for a user question.
 - The wait is 600 seconds: the PM is an interactive LLM session that usually answers within
   minutes even while busy with another turn, so 10 minutes does not over-wait.
 - A timeout or a failed `verify` runs `peer-msg resend-decision` (at most one resend); no new gate.
 
-### `pm-issues`: how it is built and checked
+### `pm-issues`: how it is built
 
 - `bin/peer-msg header --role pm` takes no `--pm-issues` (passing it is a usage error): it reads
-  the assigned issue list of its tag's current generation, so a PM cannot announce issues it does
-  not own, and a session of an older generation announces what the tag owns now, not its stale copy.
-  No PM state, a renamed tag (`NEW_TAG=`), or an empty list (`REASON=no-pm-issues`) refuses with
+  the assigned issue list of its PM id's current generation, so a PM cannot announce issues it does
+  not own, and a session of an older generation announces what the PM id owns now, not its stale copy.
+  No PM state, or an empty list (`REASON=no-pm-issues`) refuses with
   exit 1 and a `REASON`.
-- The workflow side runs `bin/pm-notify check-header` (PPC-1). It compares the header's whole
-  `pm-issues` set with `closes_issues` and with the forge owner of each issue (`OWNER_TAG=`):
-  `RESULT=mismatch` (`EXTRA=` / `MISSING=`, or `REASON=owner-differs`) and `RESULT=undecidable`
-  go to the user. An `owner` hit with no recorded header still counts as an assigned PM.
 
 ### Review request (#3144)
 
@@ -228,6 +226,17 @@ workflow. Notes the PM could not take land in its mailbox; `pm-notify close` rep
   lock is never taken, even past `PM_LOCK_STALE_MS`; the command refuses with `HOLDER_PID` and
   `HOLDER_AGE_MS` so the user can stop the holder. Serialising forge writes wins over availability.
 
+### PM name, PM id and the owner (#3205)
+
+Why: one value was both the name people type and the key of the mailbox, the notes and the owner lookup, so a rename had to rewrite every holder. The two are separate values now.
+- PM id (`pm-` and ten base32 characters, `hooks/pm-session/pm-id.js`) is assigned by `/pm-init` inside the PM lock; it never changes and is never reused, and the PM state, the mailbox and the notes key on it.
+- PM name is the changeable display name. It is unique case-insensitively among the unfinished PMs on one PC only; an ended PM's name is free again, and a rename leaves the PM id and every holder untouched.
+- An input that takes a name or an id (`--audit-route pm:<…>`) resolves by exact PM id first, then by PM name. A value that is one PM's id and another PM's name resolves to the first and reports the second with its id, which is named by `pm:<PM id>`; a name shaped like a PM id is accepted with a warning.
+- The PM state is the only source of who is assigned; the Project `pm` field is retired. The owner of an issue is its own assignment, else, on GitHub, the nearest ancestor's (meta or not), read through the sub-issue links; GitLab reads the direct assignment only. The lookup has four results: one owner, none, undecidable (a PM state cannot be read, or the forge does not answer) and several; every consumer reads them alike, and several or undecidable never counts as "no owner".
+- The PM instructions injected into a workflow session name each assigned PM by PM name and PM id only, never by session id: a session id goes stale when the PM restarts, so the session runs `bin/pm-state owner --issue <N>` before each contact and uses the session id it prints then.
+- `/pm-init` and `/pm-add` refuse an issue whose ancestor or descendant is assigned to any unfinished PM, this PM included, and two issues of one command that overlap that way; a chain that cannot be read refuses (fail-closed).
+- Temporary: sessions on the old tag form are migrated in place the first time they are read (`hooks/lib/temporary-migrations/pm-id-split/`); until the migration is done on a PC, a name that an old tag still guards cannot be reused. `/migrate` finishes it once per PC: `/workflow-init`'s migration check sees `done_at` missing from `pm-id-migration.json` and runs its sub-skill `migrate-pm-ids`, which calls `bin/pm-state migrate-ids` from `$AGENTS_MAIN_ROOT`, asks the user before approving a residue, and records nothing while the PM lock is busy. The check reads `done_at` only, so a PC that migrated and later gains an old-form file is left to the automatic run. A state file that cannot be read keeps it unfinished (`UNREADABLE=` in `migration-status`, counted in `PENDING`) until it is fixed or deleted and `migrate-ids` is run again. Code in a linked worktree never migrates the live state root (`<real home>/.workflow-state` or its legacy root), because unmerged code would rewrite what main's code reads: `migrate-ids` prints `MIGRATE_IDS=refused` and exits 1, the automatic run is skipped, and `migration-status` shows `WORKTREE_GUARD=1`. A `.git` that cannot be classified refuses; no env or flag lifts it — run from the main checkout, or pin `WORKFLOW_STATE_DIR` and `HOME`/`USERPROFILE` to a temp dir.
+
 ### PM command time budget (#3152)
 
 Why: the PM writer runs inside the `UserPromptSubmit` hook; fixed per-call gh limits added up past
@@ -235,8 +244,8 @@ the hook timeout, and a command killed by it told the user nothing.
 
 - One budget per hook run, counted from the hook process's start
   ([hooks/pm-session/budget.js](../../hooks/pm-session/budget.js) owns the numbers): lock wait, check,
-  card creation (only with enough left), field write and inbox each get a derived deadline; the title read takes what is left.
-- The check is one composite query (field chains, sub-issue trees, cards); the writes are one aliased mutation per chunk.
+  card creation (only with enough left) and inbox each get a derived deadline; the title read takes what is left.
+- The overlap check reads the ancestor chains of the added and the held issues in one batch.
 - Failure classes ([bin/lib/forge-failure.js](../../bin/lib/forge-failure.js)): `budget-exhausted` (gh not run),
   `timeout` (gh did not answer), `spawn-failed` (gh could not start). A refusal names the class and the next action.
 

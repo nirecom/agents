@@ -8,7 +8,7 @@ const path = require("path");
 const C = require("./common");
 const R = require("./request-record");
 
-// ownPmIssues() -> {issues:"#A,#B"} from the current generation of the caller's PM tag, else its own PM state
+// ownPmIssues() -> {issues:"#A,#B"} from the current generation of the caller's PM id, else its own PM state
 // (#2942 S11), or {code} after a refusal.
 function ownPmIssues() {
   const S = require(path.join(C.HOOKS, "pm-session", "schema"));
@@ -17,14 +17,13 @@ function ownPmIssues() {
   try { st = C.SID_RE.test(String(sid)) ? require(path.join(C.HOOKS, "workflow-state", "state-io")).readRawState(sid) : null; } catch { st = null; }
   if (!S.hasPmMark(st)) return { code: C.refuse(["REASON=no-pm-state"], "--role pm needs this session's own PM state; run it from the PM session") };
   const scan = require(path.join(C.HOOKS, "pm-session", "scan"));
-  const g = scan.generationOfTag(st.pm.tag, scan.listPmFiles());
-  if (g && !S.sameTag(g.pm.tag, st.pm.tag)) {
-    return { code: C.refuse(["REASON=pm-tag-renamed", `NEW_TAG=${g.pm.tag}`], `the PM ${st.pm.tag} was renamed to ${g.pm.tag}; send from its current session`) };
-  }
-  // The tag's current generation owns the list check-header compares with; an older generation's own copy is stale.
+  // The PM id's current generation owns the announced list; an older generation's copy is stale.
+  // A rename keeps the id, so the current generation is found by id with no rename refusal.
+  const key = S.pmKeyOf(st.pm);
+  const g = key ? scan.currentGenerations(scan.listPmFiles()).get(key) || null : null;
   const pm = g ? g.pm : st.pm;
   const issues = (Array.isArray(pm.issues) ? pm.issues : []).map(S.refLabel).join(",");
-  if (!C.PM.PM_ISSUES_RE.test(issues)) return { code: C.refuse(["REASON=no-pm-issues"], `the PM ${st.pm.tag} has no assigned issue to name in pm-issues`) };
+  if (!C.PM.PM_ISSUES_RE.test(issues)) return { code: C.refuse(["REASON=no-pm-issues"], `the PM ${S.nameOf(pm)} has no assigned issue to name in pm-issues`) };
   return { issues };
 }
 

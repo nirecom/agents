@@ -40,9 +40,11 @@ const raw = (sid) => JSON.parse(fs.readFileSync(statePath(sid), "utf8"));
 const writeRaw = (sid, obj) => fs.writeFileSync(statePath(sid), JSON.stringify(obj, null, 2));
 
 // pm(o) -> a well-formed `pm` value (the detail plan's Steps 2 shape). issues takes numbers.
+// #3205: o.id or o.name gives the id shape {id, name, legacy_tags?} (no tag); otherwise the legacy tag shape.
 function pm(o = {}) {
-  return {
-    tag: o.tag || "PM-infra",
+  const v = o.id === undefined && o.name === undefined ? { tag: o.tag || "PM-infra" } : { id: o.id, name: o.name || "PM-infra" };
+  if (Array.isArray(o.legacy_tags)) v.legacy_tags = o.legacy_tags.slice();
+  return Object.assign(v, {
     issues: (o.issues || []).map((n) => (typeof n === "object" ? n : { number: n })),
     objective: o.objective === undefined ? "PM infra theme" : o.objective,
     current_since: o.current_since || "2026-11-01T00:00:00.000Z",
@@ -50,7 +52,7 @@ function pm(o = {}) {
     assignment_log: o.assignment_log || [{ at: "2026-11-01T00:00:00.000Z", op: "init", issues: (o.issues || []).map((n) => ({ number: n })), reason: "fixture" }],
     sequence: o.sequence || { updated_at: null, tables: [] },
     archived_at: o.archived_at === undefined ? null : o.archived_at,
-  };
+  });
 }
 
 // seedState(sid, { wfInit, ctx }) -> a freshly created state; wfInit "complete" / "in_progress"

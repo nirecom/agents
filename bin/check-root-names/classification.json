@@ -215,6 +215,7 @@
     {"file":"hooks/lib/local-env.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"lists the variable among the keys a local .env may not override"},
     {"file":"hooks/lib/off-clearance-invocation.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"holds the command line shown to the user, which names the tool of the agents main worktree"},
     {"file":"hooks/lib/plan-link.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the user runs, which names the tool of the agents main worktree"},
+    {"file":"hooks/lib/pm-instructions/render.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"an instruction a workflow session reads, which names the tool of the agents main checkout"},
     {"file":"hooks/lib/supervisor-report-format.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the user runs, which names the tool of the agents main worktree"},
     {"file":"hooks/lib/worker-dispatch-registry.js","allow":["TARGET_MAIN_ROOT"],"forms":[],"reason":"handles the main worktree of the repository it works on"},
     {"file":"hooks/lib/worktree-copy.js","allow":["TARGET_MAIN_ROOT"],"forms":[],"reason":"handles the main worktree of the repository it works on"},

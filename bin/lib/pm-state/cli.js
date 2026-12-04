@@ -1,9 +1,9 @@
 "use strict";
 // bin/pm-state (#2941): the read side of the `pm` state key and the one writer of pm.sequence.
-//   show --session <sid>                       {tag, issues, archived, current, sequence} or {pm:null}
-//   owner --issue <ref>… [--timeout-ms <n>]    {tag, session_id} or {pm:null} from the PM field (owner.js);
-//                                              2+ --issue: {owners:[{issue, tag, session_id} | {issue, pm:null}]}
-//   list                                       {tags: [...]} every tag ever used, archived included
+//   show --session <sid>                       {id, name, issues, archived, current, sequence} or {pm:null}
+//   owner --issue <ref>… [--timeout-ms <n>]    {id, name, session_id} | {pm:null}; 2+ --issue: {owners:[…]}
+//                                              (owner.js; several holders or undecidable: exit 1)
+//   list                                       {pms: [{id, name, archived}]} every PM, ended ones included
 //   set-sequence [--session <sid>] --file <f> | --revalidate   the caller's table, after the range check
 //   set-reason --text <reason>                 fills the caller's last unstated assignment_log entry
 // The caller is CLAUDE_CODE_SESSION_ID (deps.callerSessionId); writes touch only its PM, under the PM lock
@@ -24,7 +24,7 @@ const { createAncestry } = require("./ancestry");
 const { resolveOwners } = require("./owner");
 const { unresolvableExit, refLabelOf } = require("./overlap");
 const SEQ = require("./sequence");
-const { forgeKindOf } = require("../pm-field/forge-kind");
+const { forgeKindOf } = require("../forge-kind");
 const { withPmLock, PmLockBusy } = require(path.join(HOOKS, "pm-session", "pm-lock"));
 
 const TOOL = "pm-state";
@@ -81,14 +81,15 @@ function normalizer(homeRepo) {
 
 function contextOf(d) {
   const homeRepo = homeRepoOf(d);
-  const entries = scan.listPmFiles();
+  const report = scan.listPmFilesReport();
+  const entries = report.entries;
   const now = typeof d.now === "function" ? d.now : Date.now;
   const ancestry = createAncestry({ fetchAncestorChains: d.fetchAncestorChains || links.fetchAncestorChains, now });
   const resolve = (ref) => {
     const r = W.normalizeStoredRef(ref, homeRepo);
     return r.repo && r.repo.includes("/") ? r : null;
   };
-  return { S, scan, entries, homeRepo, ancestry, resolve, normalize: normalizer(homeRepo) };
+  return { S, scan, report, entries, homeRepo, ancestry, resolve, normalize: normalizer(homeRepo) };
 }
 
 const nowIso = (d) => new Date(typeof d.now === "function" ? d.now() : Date.now()).toISOString();
@@ -100,12 +101,12 @@ function show(argv) {
   if (!S.hasPmMark(st)) return { pm: null };
   const p = st.pm;
   return {
-    tag: p.tag, issues: p.issues || [], archived: Boolean(p.archived_at), current: scan.isCurrentGeneration(sid),
+    id: typeof p.id === "string" ? p.id : null, name: S.nameOf(p), issues: p.issues || [], archived: Boolean(p.archived_at), current: scan.isCurrentGeneration(sid),
     sequence: p.sequence === undefined ? null : p.sequence,
   };
 }
 
-// owner: one --issue prints {tag, session_id} | {pm:null} (the #2991 gate's contract); several print
+// owner: one --issue prints {id, name, session_id} | {pm:null} (the #2991 gate's contract); several print
 // {owners:[{issue, ...owner} | {issue, pm:null}]} in input order, from one batched forge read.
 function owner(argv, d) {
   const o = parseFlags(argv, ["issue", "timeout-ms"], [], ["issue"]);
@@ -117,14 +118,14 @@ function owner(argv, d) {
     if (!/^[1-9][0-9]*$/.test(o["timeout-ms"])) fail(2, "--timeout-ms takes a positive integer (milliseconds)");
     timeoutMs = Number(o["timeout-ms"]);
   }
-  // The PM field lives on GitHub only: a GitLab checkout has no owner and makes no gh call.
-  const gitlab = (d.forgeKindOf || forgeKindOf)({ cwd: process.cwd() }) === "gitlab";
-  if (gitlab && refs.length === 1) return { pm: null };
-  if (gitlab) return { owners: refs.map((r) => ({ issue: S.refLabel(r), pm: null })) };
   const ctx = contextOf(d);
   const norm = refs.map(ctx.normalize);
-  const rs = resolveOwners(norm, Object.assign({}, ctx, { timeoutMs }));
+  // GitLab answers from the direct holders only (owner.js); the forge kind is read once here.
+  const forgeKind = (d.forgeKindOf || forgeKindOf)({ cwd: process.cwd() });
+  // No memoized ancestry here: only the direct batch read carries the --timeout-ms deadline.
+  const rs = resolveOwners(norm, Object.assign({}, ctx, { timeoutMs, forgeKind, ancestry: null, fetchAncestorChains: d.fetchAncestorChains }));
   rs.forEach((r, i) => {
+    if (!r.ok && Array.isArray(r.several)) fail(1, `${raws[i]} is held by several PMs (${r.several.map((w) => w.name || w.id).join(", ")}); remove it from all but one with /pm-remove`);
     if (!r.ok) fail(1, `the owner of ${raws[i]} could not be decided (${r.reason}); check \`gh auth status\` and retry`);
   });
   if (rs.length === 1) return rs[0].owner || { pm: null };
@@ -147,10 +148,10 @@ function sequenceRefusal(r) {
 function ownPm(sid, entries) {
   const me = entries.find((e) => e.session_id === sid);
   if (!me) fail(1, `set-sequence refused: session ${sid} is not a PM session`);
-  if (me.pm.archived_at) fail(1, `set-sequence refused: the PM ${me.pm.tag} has ended; an ended PM takes no sequence`);
+  if (me.pm.archived_at) fail(1, `set-sequence refused: the PM ${S.nameOf(me.pm)} has ended; an ended PM takes no sequence`);
   if (!scan.isCurrentGeneration(sid, entries)) {
-    const cur = scan.currentOf(me.pm.tag, entries);
-    fail(1, `set-sequence refused: stale-generation: session ${sid} is an old generation of ${me.pm.tag}; write from the current one, ${cur ? cur.session_id : "(unknown)"}`);
+    const cur = scan.currentOf(S.pmKeyOf(me.pm), entries);
+    fail(1, `set-sequence refused: stale-generation: session ${sid} is an old generation of ${S.nameOf(me.pm)}; write from the current one, ${cur ? cur.session_id : "(unknown)"}`);
   }
   return me;
 }
@@ -181,7 +182,7 @@ function setSequence(argv, d) {
     const ctx = contextOf(d);
     const me = ownPm(caller, ctx.entries);
     if (o.revalidate) tables = me.pm.sequence && Array.isArray(me.pm.sequence.tables) ? me.pm.sequence.tables : [];
-    const r = SEQ.checkSequence(tables, { tag: me.pm.tag, session_id: caller, issues: me.pm.issues || [] }, { ancestry: ctx.ancestry, homeRepo: ctx.homeRepo });
+    const r = SEQ.checkSequence(tables, { id: typeof me.pm.id === "string" ? me.pm.id : null, name: S.nameOf(me.pm), session_id: caller, issues: me.pm.issues || [] }, { ancestry: ctx.ancestry, homeRepo: ctx.homeRepo });
     if (!r.ok) fail(1, `set-sequence refused: ${sequenceRefusal(r)}`);
     const now = nowIso(d);
     try { SEQ.writeSequence(caller, tables, { io, S, now, checkedIssues: me.pm.issues || [], homeRepo: ctx.homeRepo }); } catch (e) {
@@ -207,8 +208,8 @@ function writeReason(caller, text) {
   const entries = scan.listPmFiles();
   const me = entries.find((e) => e.session_id === caller);
   if (me && !scan.isCurrentGeneration(caller, entries)) {
-    const cur = scan.currentOf(me.pm.tag, entries);
-    fail(1, `set-reason refused: stale-generation: session ${caller} is an old generation of ${me.pm.tag}; write from the current one, ${cur ? cur.session_id : "(unknown)"}`);
+    const cur = scan.currentOf(S.pmKeyOf(me.pm), entries);
+    fail(1, `set-reason refused: stale-generation: session ${caller} is an old generation of ${S.nameOf(me.pm)}; write from the current one, ${cur ? cur.session_id : "(unknown)"}`);
   }
   try {
     io.updateTopLevel(caller, (rec) => {
@@ -231,15 +232,20 @@ function writeReason(caller, text) {
 const COMMANDS = {
   show,
   owner,
-  list: (argv) => { parseFlags(argv, []); return { tags: scan.listPmTags() }; },
+  list: (argv) => { parseFlags(argv, []); return { pms: scan.listPms().map((p) => ({ id: p.id, name: p.name, archived: p.archived })) }; },
   "set-sequence": setSequence,
   "set-reason": setReason,
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  "migrate-ids": (argv) => require("../../../hooks/lib/temporary-migrations/pm-id-split/command").migrateIds(argv),
+  "migration-status": () => require("../../../hooks/lib/temporary-migrations/pm-id-split/command").migrationStatus(),
+  // --- END temporary: pm.tag → pm.id migration ---
 };
 
 // inboxAfter(sid, err): the PM's inbox (#2942) once a write has released the PM lock; fail-open.
 function inboxAfter(sid, err) {
   try {
-    const text = require("../pm-notify/inbox").runInbox(sid, { budgetMs: 2000, drift: true });
+    const text = require("../pm-notify/inbox").runInbox(sid, { budgetMs: 2000 });
     if (text) err(`${text}\n`);
   } catch (_) { /* fail-open: the inbox runs at the next PM command */ }
 }
@@ -252,8 +258,12 @@ function main(argv, deps) {
   const err = d.err || ((s) => process.stderr.write(s));
   try {
     const cmd = COMMANDS[argv[0]];
-    if (!cmd) fail(2, `usage: ${TOOL} show|owner|list|set-sequence|set-reason …`);
+    if (!cmd) fail(2, `usage: ${TOOL} show|owner|list|set-sequence|set-reason|migrate-ids|migration-status …`);
     const res = cmd(argv.slice(1), d);
+    if (res && Array.isArray(res.lines)) {
+      out(`${res.lines.join("\n")}\n`);
+      return res.code || 0;
+    }
     out(`${JSON.stringify(res)}\n`);
     if (argv[0].startsWith("set-") && res && res.session_id) inboxAfter(res.session_id, err);
     return 0;

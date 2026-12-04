@@ -2,7 +2,7 @@
 # (Content Date, Status + Todo/In Progress/Done, the WIP session-id field). Sourced, not executed.
 # ensure_project_ready <owner/repo> (gh with `project` scope) sets on rc 0: EPR_PROJECT_{ID,NUM,OWNER},
 #   EPR_CONTENT_DATE_FIELD_ID (may be empty), EPR_STATUS_FIELD_ID, EPR_{TODO,IN_PROGRESS,DONE}_OPTION_ID,
-#   EPR_SESSION_ID_FIELD_ID and EPR_PM_FIELD_ID (TEXT fields via lib/session-id-field.sh; shown in board views, best-effort).
+#   EPR_SESSION_ID_FIELD_ID (TEXT field via lib/session-id-field.sh; shown in board views, best-effort).
 # The board is the repo's only open linked board (resolve-project.sh, no cache read/write), else a new linked one.
 # rc 1 + an `error:` line: bad owner/repo, missing scope, a failed or ambiguous lookup, a same-titled unlinked
 #   board (all: nothing created; the last prints the `gh project link` to run), a graphql failure, or a failed link (board deleted).
@@ -29,7 +29,7 @@ _EPR_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Strip a trailing CR and keep the first line of gh/jq output.
 _epr_clean() { printf '%s' "$1" | tr -d '\r' | head -1; }
 
-# _epr_field_names — sets EPR_{CONTENT_DATE,STATUS,PM}_FIELD_NAME from bin/lib/tracker-fields/expected.js,
+# _epr_field_names — sets EPR_{CONTENT_DATE,STATUS}_FIELD_NAME from bin/lib/tracker-fields/expected.js,
 # the field table the tracker judge also reads (#3135). session-id keeps lib/session-id-field.sh's name
 # (its other readers source it without node); a table that names it otherwise fails here instead of drifting.
 # rc 1 + an `error:` line when the table cannot be read.
@@ -41,7 +41,7 @@ _epr_field_names() {
         line="${line%$'\r'}"
         [ -n "$line" ] && names+=("$line")
     done <<<"$out"
-    if [ "${#names[@]}" -ne 4 ]; then
+    if [ "${#names[@]}" -ne 3 ]; then
         echo "error: ensure-project-ready: cannot read the field names from bin/lib/tracker-fields/expected.js" >&2
         return 1
     fi
@@ -51,7 +51,6 @@ _epr_field_names() {
     fi
     EPR_CONTENT_DATE_FIELD_NAME="${names[0]}"
     EPR_STATUS_FIELD_NAME="${names[1]}"
-    PM_FIELD_NAME="${names[3]}"
 }
 
 ensure_project_ready() {
@@ -64,7 +63,6 @@ ensure_project_ready() {
     EPR_IN_PROGRESS_OPTION_ID=""
     EPR_DONE_OPTION_ID=""
     EPR_SESSION_ID_FIELD_ID=""
-    EPR_PM_FIELD_ID=""
 
     local owner_repo="${1:-}"
     # Reject malformed/injection input before any gh call. Exactly two segments,
@@ -130,14 +128,6 @@ ensure_project_ready() {
     fi
     EPR_SESSION_ID_FIELD_ID="$SESSION_ID_FIELD_ENSURED_ID"
     session_id_field_show_in_views "$pid" "$EPR_SESSION_ID_FIELD_ID" || true
-    # The PM field (#2942): the PM tag owning the issue. Best-effort: only PM sessions use it, and
-    # their writer refuses (fail-closed) while the field is missing, so a failure here only warns.
-    if project_text_field_create_if_absent "$pid" "$PM_FIELD_NAME"; then
-        EPR_PM_FIELD_ID="$PROJECT_TEXT_FIELD_ENSURED_ID"
-        project_text_field_show_in_views "$pid" "$EPR_PM_FIELD_ID" "$PM_FIELD_NAME" || true
-    else
-        echo "warn: ensure-project-ready: the PM field '$PM_FIELD_NAME' is not ready; PM commands on this board refuse until a rerun creates it" >&2
-    fi
 
     return 0
 }

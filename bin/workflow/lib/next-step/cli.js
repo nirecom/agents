@@ -13,7 +13,7 @@ const {
 
 function printUsage() {
   process.stdout.write(
-    "Usage: next-step [--session <sid>] [--list | --gate [--scope-change-approved] [--audit-route pm[:<tag>]]]\n" +
+    "Usage: next-step [--session <sid>] [--list | --gate [--scope-change-approved] [--audit-route pm[:<id|name>]]]\n" +
     "\n" +
     "Deterministic workflow next-step advisor. Reads session state and emits the next\n" +
     "workflow step as four KEY=value lines on stdout (ACTION, NEXT_SKILL,\n" +
@@ -46,9 +46,9 @@ function printUsage() {
     "  --scope-change-approved\n" +
     "                    With --gate only (else exit 64): the user approved the detail\n" +
     "                    scope change, so an OFF detail gate resolves to proceed.\n" +
-    "  --audit-route pm[:<tag>]\n" +
+    "  --audit-route pm[:<id|name>]\n" +
     "                    With --gate only (else exit 64): send the plan stage audit to\n" +
-    "                    the assigned PM the user chose (a current candidate only).\n" +
+    "                    the assigned PM the user chose (a current candidate only; PM id or name).\n" +
     "  --jev-cache-only  On ACTION=invoke, print a JEV_ADVICE line only from the cache;\n" +
     "                    never query Jev (hooks always pass it).\n" +
     "  -h, --help        Show this help.\n" +

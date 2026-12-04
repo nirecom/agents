@@ -13,7 +13,7 @@ const path = require("path");
 const { targetFor, refKey } = require("./target");
 const { recordSid, readRecord, writeRecord, setNewest } = require("./record");
 const SN = require("../lib/session-name");
-const { ORIGIN_TIMEOUT_MS } = require("../../bin/lib/pm-field/forge-kind");
+const { ORIGIN_TIMEOUT_MS } = require("../../bin/lib/forge-kind");
 const { GH_MIN_CALL_MS, createHookBudget } = require("../pm-session/budget");
 
 const TRACKER_TIMEOUT_MS = 3000;
@@ -115,7 +115,7 @@ function candidateFor(target, rec, d, cwd, now, sid, transcriptPath) {
     const fetched = target.refs.length > 0 ? titleFor(target.refs[0], rec, d, cwd, now) : null;
     const refs = fetched ? target.refs : [];
     const title = fetched || target.objective;
-    return title ? SN.composeSessionName({ kind: "pm", tag: target.tag, refs, title, sessionId: sid }) : null;
+    return title ? SN.composeSessionName({ kind: "pm", name: target.name, refs, title, sessionId: sid }) : null;
   }
   const title = titleFor(target.refs[0], rec, d, cwd, now);
   if (!title) return null;

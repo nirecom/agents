@@ -23,6 +23,8 @@ const shared = () => require(rel("hooks/lib/supervisor-state-writer/shared"));
 const ctlDir = (sid) => require(rel("hooks/workflow-state/state-io/control-dir")).getSessionControlDir(sid);
 const recPath = (sid) => path.join(ctlDir(sid), "pm-review-review-rounds.jsonl");
 const uuid = () => crypto.randomUUID();
+const B32 = "abcdefghijklmnopqrstuvwxyz234567";
+const pmId = () => `pm-${Array.from(crypto.randomBytes(10), (b) => B32[b & 31]).join("")}`;
 
 // make(tmp) -> helpers bound to one owner-stub file under tmp.
 function make(tmp) {
@@ -32,17 +34,19 @@ function make(tmp) {
   const env = () => ({ PM3144_OWNER_STUB: stubFile, PM3144_OWNER_LOG: ownerLog });
   Object.assign(process.env, env());
 
-  // pm(tag) -> {tag, session_id} of a fresh PM session.
-  const pm = (tag) => ({ tag, session_id: uuid() });
-  // setOwners({no: answer}, {no: [holders]}) -> the stub answers; answer is a pm, "timeout", "absent", "throw", null.
-  function setOwners(map, holders) {
-    const cfg = { __holders: holders || {} };
+  // pm(name) -> {id, name, session_id} of a fresh PM session (#3205: a fresh pm-<10 base32> id per call).
+  const pm = (name) => ({ id: pmId(), name, session_id: uuid() });
+  const ownerOf = (a) => ({ id: a.id, name: a.name, session_id: a.session_id });
+  // setOwners({no: answer}) -> the stub answers; answer is a pm, "timeout", "throw", null, or {several: [pm, ...]}
+  // (bin/pm-state owner's refusal when several active PMs hold the issue).
+  function setOwners(map) {
+    const cfg = {};
     for (const [n, a] of Object.entries(map)) {
       if (a === "timeout") cfg[n] = { ok: false, reason: "timeout" };
-      else if (a === "absent") cfg[n] = { ok: true, owner: null, fieldAbsent: true };
       else if (a === "throw") cfg[n] = { throw: "fixture owner lookup exception" };
       else if (a === null) cfg[n] = { ok: true, owner: null };
-      else cfg[n] = { ok: true, owner: { tag: a.tag, session_id: a.session_id } };
+      else if (Array.isArray(a.several)) cfg[n] = { ok: false, reason: `several-holders: ${a.several.map((p) => p.name).join(", ")}`, several: a.several.map(ownerOf) };
+      else cfg[n] = { ok: true, owner: ownerOf(a) };
     }
     fs.writeFileSync(stubFile, JSON.stringify(cfg));
   }
@@ -53,7 +57,7 @@ function make(tmp) {
     cfg.__batch = reason;
     fs.writeFileSync(stubFile, JSON.stringify(cfg));
   }
-  // ownerCalls() -> the logged calls ({fn:"ownersOf", ns, timeoutMs} | {fn:"directHoldersOf", n});
+  // ownerCalls() -> the logged calls ({fn:"ownersOf", ns, timeoutMs});
   // askedNs() -> the issue numbers of every ownersOf call, flattened in call order.
   const ownerCalls = () => {
     try { return fs.readFileSync(ownerLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; }

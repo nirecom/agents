@@ -232,14 +232,17 @@ test("PM2 header --role pm in a session without PM state -> non-zero and no head
   assert.notStrictEqual(r.code, 0, `${r.out}${r.err}`);
   assert.strictEqual(headerLine(r.out), null, r.out);
 });
-test("PM2 header --role pm from an old-tag PM state answers the new tag (NEW_TAG=)", () => {
-  // SELF holds the generation renamed away from PM-old; the current generation carries PM-new and retired PM-old.
+test("PM2 header --role pm from a generation renamed since -> the PM id's current generation list, no rename refusal", () => {
+  // #3205: a rename keeps the PM id, so SELF's older generation (name PM-old) resolves to the current one (PM-new).
   const NEWER = uuid("a11ce5e1");
-  seedSelfPm(PMS.pm({ tag: "PM-old", issues: [1], current_since: "2026-11-01T00:00:00.000Z" }));
-  PMS.seedPm(NEWER, Object.assign(PMS.pm({ tag: "PM-new", issues: [1], current_since: "2026-11-05T00:00:00.000Z", upstream_session_id: SELF }), { retired_tags: ["PM-old"] }));
+  const ID = "pm-abcdefgh23";
+  seedSelfPm(PMS.pm({ id: ID, name: "PM-old", issues: [1], current_since: "2026-11-01T00:00:00.000Z" }));
+  PMS.seedPm(NEWER, PMS.pm({ id: ID, name: "PM-new", issues: [7, 8], current_since: "2026-11-05T00:00:00.000Z", upstream_session_id: SELF }));
   try {
     const r = P.runBin("bin/peer-msg", ["header", "--agents-file", selfList(), "--role", "pm"], { env: asSelf });
-    assert.ok(/^NEW_TAG=PM-new$/m.test(r.out), `${r.out}${r.err}`);
+    assert.strictEqual(r.code, 0, `${r.out}${r.err}`);
+    assert.ok((headerLine(r.out) || "").endsWith(" role=pm pm-issues=#7,#8"), r.out);
+    assert.ok(!/NEW_TAG=|pm-tag-renamed/.test(r.out), r.out);
   } finally { dropSelf(); fs.rmSync(PMS.statePath(NEWER), { force: true }); }
 });
 test("PM2 header --role pm from an older generation whose tag's current generation has no issues -> REASON=no-pm-issues, no header", () => {

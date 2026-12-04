@@ -8,7 +8,7 @@ const S = require("./schema");
 const { GH_MIN_CALL_MS } = require("./budget");
 
 const BIN = path.join(__dirname, "..", "..", "bin", "lib");
-const { ORIGIN_TIMEOUT_MS } = require(path.join(BIN, "pm-field", "forge-kind"));
+const { ORIGIN_TIMEOUT_MS } = require(path.join(BIN, "forge-kind"));
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -91,19 +91,63 @@ function lockRefusal(e) {
 
 const labels = (refs) => refs.map(S.refLabel).join(" ") || "(none)";
 
+// --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+// deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+const oldNamesOf = (pm) => [S.nameOf(pm), pm.tag].concat(Array.isArray(pm.legacy_tags) ? pm.legacy_tags : [], Array.isArray(pm.retired_tags) ? pm.retired_tags : []);
+
+// migrationDone() -> whether the PM id migration has recorded done_at (read before the writer runs it).
+function migrationDone() {
+  try { return Boolean(require("../lib/temporary-migrations/pm-id-split/record").status().done_at); } catch (_) { return false; }
+}
+
+// assertNotReused(name, entries, exceptKey) — before done_at, a name that any PM state (ended and old generations
+// included) carries as its name or an old tag is refused: old notes may still name it.
+function assertNotReused(name, entries, exceptKey) {
+  const hit = entries.find((e) => S.pmKeyOf(e.pm) !== exceptKey && oldNamesOf(e.pm).some((t) => S.sameTag(t, name)));
+  if (hit) refuse(`the name ${name} was used by PM ${S.nameOf(hit.pm)} and cannot be reused until the PM id migration is done. Run \`node bin/pm-state migrate-ids\` and retry, or choose another name.`);
+}
+// --- END temporary: pm.tag → pm.id migration ---
+
+// readablePmEntries() -> every PM state entry; refuses while a state file cannot be read, since the PM name and
+// the assignment it may hold are unknown.
+function readablePmEntries() {
+  const rep = require("./scan").listPmFilesReport();
+  if (rep.unreadable.length > 0) {
+    refuse(`the PM state ${rep.unreadable.map((f) => path.basename(f)).join(", ")} cannot be read, so its PM name and assignment are unknown. Fix the file, or delete the file when it is no longer needed, then retry.`);
+  }
+  return rep.entries;
+}
+
+// assertNameFree(name, entries, {exceptKey, done}) -> the warning lines: a live PM's name (case-insensitive) is
+// refused; a name equal to a PM id is accepted with a warning, since that PM is then named by pm:<id> only.
+function assertNameFree(name, entries, opts) {
+  const o = opts || {};
+  const scan = require("./scan");
+  const live = scan.nameInUse(name, entries, o.exceptKey === undefined ? {} : { exceptId: o.exceptKey });
+  if (live) refuse(`the name ${name} is already used by the live PM ${live.name} (names compare without case); choose another name.`);
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  if (!o.done) assertNotReused(name, entries, o.exceptKey);
+  // --- END temporary: pm.tag → pm.id migration ---
+  const clash = entries.find((e) => typeof e.pm.id === "string" && e.pm.id !== o.exceptKey && S.sameTag(e.pm.id, name));
+  return clash ? [`warning: the name ${name} equals the PM id of PM ${S.nameOf(clash.pm)}; a reference to ${name} reaches that PM first, so name this PM by its PM id.`] : [];
+}
+
+// note(op, pm, extra) -> the `[pm-session]` note; its first line keeps the `tag=<PM name>` form readers parse.
 function note(op, pm, extra) {
   const ended = Boolean(pm.archived_at);
+  const name = S.nameOf(pm);
   return [
-    `[pm-session] op=${op} tag=${pm.tag}`,
-    `issues=${labels(pm.issues)} ended=${ended}`,
+    `[pm-session] op=${op} tag=${name}`,
+    `pm_id=${pm.id || "(unmigrated)"} issues=${labels(pm.issues)} ended=${ended}`,
   ].concat(extra || []).concat([
     ended
-      ? `This PM session has ended: it owns no issue any more, and PM tag ${pm.tag} is used and never reused. Tell the user and do not run a workflow here.`
+      ? `This PM session has ended: it owns no issue any more, and its PM id ${pm.id || name} is never reused. Tell the user and do not run a workflow here.`
       : "This is a PM session: no workflow runs here. Order the work with bin/pm-state set-sequence; change the assignment with /pm-add and /pm-remove.",
   ]).join("\n");
 }
 
 module.exports = {
   Refusal, refuse, rawOf, workflowBegun, homeOriginOf, homeRepoOf,
-  normalizeRef, normalizeStoredRef, ancestryOf, lockRefusal, labels, note,
+  normalizeRef, normalizeStoredRef, ancestryOf, lockRefusal, labels, note, migrationDone, assertNameFree, readablePmEntries,
 };

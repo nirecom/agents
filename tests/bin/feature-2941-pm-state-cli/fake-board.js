@@ -3,7 +3,7 @@
 // the fake answers the Projects v2 board calls of ensure-project-ready.sh and of the tracker judge: auth status,
 // the repository's linked boards (#3142: board #1 open and linked; no title is matched), project view, the repo
 // node id, the repo link, a field list (any `fields(` query without an `issue(`), createProjectV2Field /
-// updateProjectV2Field (they rewrite the file), the view list (none) and viewer.
+// updateProjectV2Field and `project field-delete` (they rewrite the file), the view list (none) and viewer.
 // --jq runs through the jq on PATH, compact as gh prints it. $PM_FAKE_GH_BOARD_FAIL=create fails every createProjectV2Field.
 // A board file without a `pm` field also puts every issue's card on a board without it (fake-gh.js pmItems).
 const cp = require("node:child_process");
@@ -65,6 +65,14 @@ function handle(args, query) {
   if (!b) return;
   if (args[0] === "auth" && args[1] === "status") { process.stdout.write("Token scopes: 'gist', 'project', 'repo'\n"); process.exit(0); }
   if (args[0] === "project" && args[1] === "view") out(args, { id: "PVT_fake", number: 1 });
+  if (args[0] === "project" && args[1] === "field-delete") {
+    // #3205 delete-deprecated.js --apply: removes the field by --id from the board file.
+    const id = args[args.indexOf("--id") + 1];
+    if (!(b.fields || []).some((x) => x.id === id)) { process.stderr.write("fake gh: field-delete: no such field\n"); process.exit(1); }
+    b.fields = b.fields.filter((x) => x.id !== id);
+    save(b);
+    out(args, { id });
+  }
   if (args[0] === "api" && /^repos\//.test(args[1] || "")) out(args, { node_id: "R_fake" });
   if (args[0] !== "api" || args[1] !== "graphql") return;
   if (/\bprojectsV2\s*\(/.test(query)) {

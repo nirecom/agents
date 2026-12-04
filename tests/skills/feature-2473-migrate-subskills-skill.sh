@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # tests/skills/feature-2473-migrate-subskills-skill.sh
 # Tests: skills/migrate-tests/SKILL.md, skills/migrate-issues/SKILL.md, skills/migrate-tracker/SKILL.md
-# Tags: TL2, skills, migrate, scope:issue-specific
+# Tags: TL2, skills, migrate, scope:issue-specific, issue-3205
 # Issue #2473: each migrate sub-skill's first step runs its own scripts/needs.js and ends with
 # "done" on exit 0 (C3); /migrate-tests MTS-3 runs scripts/apply-section.sh, confirms through
 # AskUserQuestion on its exit 3 and re-runs the write after bin/repo-settings --reset-malformed (B1).
 # apply-section.sh behavior: tests/skills/feature-2473-migrate-tests-apply-section.sh.
+# Issue #3205: /migrate-tracker MT-1b runs --step delete-deprecated, asks delete/keep through AskUserQuestion,
+# and is reached from MT-1a and MT-5. The step's wiring: tests/bin/feature-2473-commit-path/delete-deprecated.sh.
 # TL3 gap: a model actually following the prompt; here the text is checked.
 set -euo pipefail
 
@@ -101,6 +103,22 @@ case_begin "MTS-procedure-step-limit" "skills/migrate-tests/SKILL.md"
 MTS_MD="$SKILLS_DIR/migrate-tests/SKILL.md"
 MTS_LABELS="$(awk '/^## Procedure/ { on = 1; next } /^## / { on = 0 } on' "$MTS_MD" | grep -Eo 'MTS-[0-9]+[a-z]?' | sort -u | grep -c '' || true)"
 check "Procedure holds 1 to 3 distinct MTS-N labels" '[[ "$MTS_LABELS" -ge 1 && "$MTS_LABELS" -le 3 ]]' "got $MTS_LABELS"
+case_end
+
+case_begin "MT-1b-retired-pm-field" "skills/migrate-tracker/SKILL.md"
+MT_MD="$SKILLS_DIR/migrate-tracker/SKILL.md"
+B1="$(step "$MT_MD" MT-1b)"
+A1="$(step "$MT_MD" MT-1a)"
+M5="$(step "$MT_MD" MT-5)"
+check "MT-1b runs run-issue-setup.sh --step delete-deprecated with --repo and --root" 'has "$B1" "run-issue-setup\\.sh --step delete-deprecated --repo [^ ]+ --root"' "$B1"
+check "MT-1b asks on DEPRECATED_FIELD= through AskUserQuestion (migrate-tracker.field-delete)" 'has "$B1" "DEPRECATED_FIELD=[^.]*AskUserQuestion[^.]*metadata\\.source=migrate-tracker\\.field-delete"' "$B1"
+check "MT-1b asks even when a keep is already recorded" 'has "$B1" "even when a keep is already recorded"' "$B1"
+check "MT-1b delete reruns the step with --apply" 'has "$B1" "delete.{0,10}: rerun the step with .?--apply"' "$B1"
+check "MT-1b keep reruns the step with --keep" 'has "$B1" "keep.{0,10}: rerun the step with .?--keep"' "$B1"
+check "MT-1a ends by running MT-1b" 'has "$A1" "then run MT-1b and end"' "$A1"
+check "MT-5 runs MT-1b before --step record-done" 'has "$M5" "MT-1b[^\`]*\`run-issue-setup\\.sh --step record-done"' "$M5"
+DRY_1B="$(grep -E -- 'run MT-1b without' "$MT_MD" || true)"
+check "--dry-run runs MT-1b without AskUserQuestion" 'has "$DRY_1B" "--dry-run.?, run MT-1b without AskUserQuestion"' "$DRY_1B"
 case_end
 
 echo ""

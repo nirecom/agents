@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/migrate-needs, bin/lib/migrate-needs.js
-// Tags: TL2, bin, migrate, repo-settings, scope:issue-specific
+// Tags: TL2, bin, migrate, repo-settings, scope:issue-specific, issue-3205
 // #2473 — UNPUSHED of bin/migrate-needs / collect(root): 1 only when a commit ahead of the upstream
 // touches .agents.json, with and without an upstream, and the git start budget of that lookup.
 // Split from feature-2473-migrate-needs.js so each part stays under the per-test time cap.
@@ -15,6 +15,8 @@ const cp = require("node:child_process");
 
 const restore = isolate();
 after(() => restore());
+// #3205: pm-ids is judged per PC from the pinned state root; record it done so NEEDED holds the repo judgments only.
+fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, "pm-id-migration.json"), `${JSON.stringify({ version: 1, done_at: "2026-12-01T00:00:00.000Z" })}\n`);
 
 const CHECKOUT = path.resolve(__dirname, "..", "..");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "mn2473-"));

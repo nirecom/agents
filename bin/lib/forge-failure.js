@@ -13,7 +13,7 @@ const SPAWN_FAILED = "spawn-failed";
 const RETRYABLE = new Set(["gh_exec_failed", TIMEOUT, BUDGET_EXHAUSTED, SPAWN_FAILED]);
 const REFERENCE = new Set(["issue_not_found", "repo-unknown"]);
 const NOT_RETRYABLE = new Set([
-  "pm-field-ambiguous", "pm-field-truncated", "cycle", "depth-cap", "parse_failed", "sub-issue-overflow", "sub-issue-depth-cap",
+  "cycle", "depth-cap", "parse_failed", "sub-issue-overflow", "sub-issue-depth-cap",
   ...REFERENCE,
 ]);
 
@@ -31,7 +31,7 @@ const ACTIONS = {
   gh_exec_failed: DEFAULT_ACTION,
 };
 const REFERENCE_ACTION = "Retrying will not fix it; check the issue number and write it as owner/repo#N.";
-const STRUCTURE_ACTION = "Retrying will not fix it; fix the cause in parentheses (the Project's pm field, or the sub-issue hierarchy or its cycle) first, then run the command again.";
+const STRUCTURE_ACTION = "Retrying will not fix it; fix the cause in parentheses (the sub-issue hierarchy or its cycle) first, then run the command again.";
 
 function nextActionOf(reason) {
   const key = String(reason === undefined || reason === null ? "" : reason).split(":")[0].trim();

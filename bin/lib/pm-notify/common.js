@@ -1,8 +1,8 @@
 "use strict";
-// Shared parts of bin/pm-notify (#2942): flags, the calling session, issue refs, the owner lookup, and the
+// Shared parts of bin/pm-notify (#2942, #3205): flags, the calling session, issue refs, the owner lookup, and the
 // notifications kept in the workflow state: pm_notifications [{id, point, issue, at, from_session, result,
-// reason?, to_tag?, tag?, session?, box?}] and pm_owner_records {refKey: {tag|null, at}} (the first owner
-// answer of each issue, which detach and next compare with the current one).
+// reason?, to_pm_id?, pm_id?, session?, box?}] and pm_owner_records {refKey: {pm_id|null, at}} (the first owner
+// answer of each issue, which detach and next compare with the current one). PMs are compared by PM id.
 // result: pending | sending (handed out by next) | ack | mailbox | unassigned | undelivered | dropped.
 
 const crypto = require("crypto");
@@ -72,64 +72,98 @@ function refOfIssue(issue) {
 const issueOf = (ref) => `${ref.repo}#${ref.number}`;
 const keyOf = (ref) => links.refKey(ref.repo, ref.number);
 
-// ownersOf(refs, timeoutMs?, entries?, {spawnSync?}?) -> resolveOwnersBatch's answer: {ok:true, answers} from one
+const reportOf = (v) => (v && !Array.isArray(v) && Array.isArray(v.entries) && Array.isArray(v.unreadable) ? v : null);
+
+// ownersOf(refs, timeoutMs?, report?, {spawnSync?}?) -> resolveOwnersBatch's answer: {ok:true, answers} from one
 // batched lookup, or {ok:false, reason} when it failed as a whole; a throw is the whole failure owner-error.
-function ownersOf(refs, timeoutMs, entries, opts) {
+// report is scan.listPmFilesReport()'s answer; an entries array (older callers) makes the lookup read it again.
+function ownersOf(refs, timeoutMs, report, opts) {
   const spawnSync = opts && typeof opts.spawnSync === "function" ? opts.spawnSync : undefined;
   try {
-    return resolveOwnersBatch(refs, { scan, entries: entries || scan.listPmFiles(), timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : OWNER_TIMEOUT_MS, spawnSync });
+    return resolveOwnersBatch(refs, { scan, report: reportOf(report) || undefined, homeRepo: homeRepo(), timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : OWNER_TIMEOUT_MS, spawnSync });
   } catch {
     return { ok: false, reason: "owner-error" };
   }
 }
 
-// ownerOf(ref, timeoutMs?, entries?, opts?) -> the one-ref ownersOf: its answer, or the whole failure {ok:false, reason}.
-function ownerOf(ref, timeoutMs, entries, opts) {
-  const b = module.exports.ownersOf([ref], timeoutMs, entries, opts);
+// ownerOf(ref, timeoutMs?, report?, opts?) -> the one-ref ownersOf: its answer, or the whole failure {ok:false, reason}.
+function ownerOf(ref, timeoutMs, report, opts) {
+  const b = module.exports.ownersOf([ref], timeoutMs, report, opts);
   return b && b.ok ? b.answers[0] : { ok: false, reason: (b && b.reason) || "no answer" };
 }
 
-// trustOf(ref, r, entries) -> r, except that a null owner it cannot trust is undecidable {ok:false, reason} (#3135):
-// the board has no pm field (fieldAbsent), or a local active PM state holds the issue or an ancestor while the
-// field is empty. Every verb that discards on no-owner reaches this gate through decidedOwner(s)Of.
-function trustOf(ref, r, entries) {
-  if (!r || !r.ok || r.owner) return r;
-  if (r.fieldAbsent) return { ok: false, reason: "pm-field-absent" };
-  const chain = Array.isArray(r.chain) && r.chain.length > 0 ? r.chain : [ref];
-  const tags = [];
-  for (const c of chain) {
-    for (const h of scan.directHoldersOf(c, { entries, homeRepo: homeRepo() })) {
-      if (!tags.some((t) => S.sameTag(t, h.tag))) tags.push(h.tag);
-    }
-  }
-  return tags.length > 0 ? { ok: false, reason: `pm-field-unset-held: ${tags.join(",")}` } : r;
-}
+// trustOf(r) -> r as it is: every one of the four owner answers is final (the PM states are the only record), and
+// several holders stay ok:false, so a verb that discards on no-owner never discards on them.
+const trustOf = (r) => r;
 
-// decidedOwnersOf(refs, timeoutMs?, entries?, opts?) -> {ok:true, answers:[trustOf answer per ref]} | {ok:false, reason}.
-function decidedOwnersOf(refs, timeoutMs, entries, opts) {
-  const es = entries || scan.listPmFiles();
-  const b = module.exports.ownersOf(refs, timeoutMs, es, opts); // via exports: callers stub ownersOf there
+// decidedOwnersOf(refs, timeoutMs?, report?, opts?) -> {ok:true, answers:[trustOf answer per ref]} | {ok:false, reason}.
+function decidedOwnersOf(refs, timeoutMs, report, opts) {
+  const b = module.exports.ownersOf(refs, timeoutMs, report, opts); // via exports: callers stub ownersOf there
   if (!b || !b.ok) return { ok: false, reason: (b && b.reason) || "no answer" };
-  return { ok: true, answers: refs.map((ref, i) => trustOf(ref, b.answers[i], es)) };
+  return { ok: true, answers: refs.map((ref, i) => trustOf(b.answers[i])) };
 }
 
-// decidedOwnerOf(ref, timeoutMs?, entries?, opts?) -> the one-ref decidedOwnersOf, or its whole failure.
-function decidedOwnerOf(ref, timeoutMs, entries, opts) {
-  const b = decidedOwnersOf([ref], timeoutMs, entries, opts);
+// decidedOwnerOf(ref, timeoutMs?, report?, opts?) -> the one-ref decidedOwnersOf, or its whole failure.
+function decidedOwnerOf(ref, timeoutMs, report, opts) {
+  const b = decidedOwnersOf([ref], timeoutMs, report, opts);
   return b.ok ? b.answers[0] : { ok: false, reason: b.reason };
 }
 
-// renamedTo(tag, entries?) -> the current tag of the PM when tag is one of its retired tags, else null.
-function renamedTo(tag, entries) {
-  const g = scan.generationOfTag(tag, entries);
-  if (!g || S.sameTag(g.pm.tag, tag)) return null;
-  const retired = Array.isArray(g.pm.retired_tags) ? g.pm.retired_tags : [];
-  return retired.some((t) => S.sameTag(t, tag)) ? g.pm.tag : null;
+// pmOfId(id, entries?) -> the current generation of the PM whose PM id is id, or null.
+function pmOfId(id, entries) {
+  if (typeof id !== "string" || id === "") return null;
+  const all = entries || scan.listPmFiles();
+  const g = scan.generationOfId(id, all);
+  if (g) return g;
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  const hits = require(path.join(HOOKS, "lib", "temporary-migrations", "pm-id-split", "alias")).lookup(id, all);
+  if (hits.length > 0) return scan.currentGenerations(all).get(S.pmKeyOf(hits[0].pm)) || hits[0];
+  // --- END temporary: pm.tag → pm.id migration ---
+  return null;
 }
 
-function refuseRenamed(tag, entries) {
-  const t = renamedTo(tag, entries);
-  if (t) fail(1, `PM tag ${tag} was renamed to ${t}; use the new tag`, ["REASON=pm-tag-renamed", `NEW_TAG=${t}`]);
+const str = (v) => (typeof v === "string" && v ? v : null);
+
+// --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+// deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+// An owner with no PM id is a pre-migration PM: it is not "no owner", so nothing is recorded or dropped for it.
+const MIGRATION_PENDING = "pm-id-migration-pending";
+const unmigratedOwner = (ow) => Boolean(ow) && !str(ow.id);
+// --- END temporary: pm.tag → pm.id migration ---
+
+// toOf(note) -> the PM id a note was addressed to when it was kept (to_pm_id), or null (routed by owner).
+function toOf(note) {
+  if (!note) return null;
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  if (!str(note.to_pm_id) && str(note.to_tag)) return note.to_tag;
+  // --- END temporary: pm.tag → pm.id migration ---
+  return str(note.to_pm_id);
+}
+
+// addresseeOf(note) -> the PM id a note is for: pm_id once handed out, else toOf(note), or null.
+function addresseeOf(note) {
+  if (!note) return null;
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  if (!str(note.pm_id) && str(note.tag)) return note.tag;
+  // --- END temporary: pm.tag → pm.id migration ---
+  return str(note.pm_id) || toOf(note);
+}
+
+// recordedPmOf(v, entries?) -> the PM id an owner record names, null for "no owner", undefined for no record.
+function recordedPmOf(v, entries) {
+  if (!isObj(v)) return undefined;
+  if (Object.prototype.hasOwnProperty.call(v, "pm_id")) return typeof v.pm_id === "string" && v.pm_id ? v.pm_id : null;
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  if (typeof v.tag === "string" && v.tag) {
+    const g = pmOfId(v.tag, entries);
+    return g && typeof g.pm.id === "string" ? g.pm.id : v.tag;
+  }
+  // --- END temporary: pm.tag → pm.id migration ---
+  return null;
 }
 
 function readNotes(sid) {
@@ -172,5 +206,9 @@ function boxEntry(note, reason) {
 
 module.exports = {
   S, W, HOOKS, scan, io, OWNER_TIMEOUT_MS, OPEN_RESULTS, Exit, fail, isObj, parseFlags, sessionOf, homeRepo, refOf, refOfIssue,
-  issueOf, keyOf, ownersOf, ownerOf, decidedOwnersOf, decidedOwnerOf, renamedTo, refuseRenamed, readNotes, updateNotes, patchNote, newNote, boxEntry,
+  issueOf, keyOf, ownersOf, ownerOf, trustOf, decidedOwnersOf, decidedOwnerOf, pmOfId, toOf, addresseeOf, recordedPmOf, readNotes, updateNotes, patchNote, newNote, boxEntry,
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  MIGRATION_PENDING, unmigratedOwner,
+  // --- END temporary: pm.tag → pm.id migration ---
 };

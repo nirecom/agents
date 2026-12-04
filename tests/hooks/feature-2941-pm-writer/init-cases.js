@@ -6,32 +6,51 @@ const W = require("./fixture");
 const { P } = W;
 
 function init() {
-  test("I1 /pm-init PM-infra #2728 #2927 is accepted and writes the pm key", () => {
+  test("I1 /pm-init PM-infra #2728 #2927 is accepted and writes the pm key with a PM id and the name", () => {
     const sid = W.nextSid();
     P.seedState(sid);
     const r = W.write(sid, P.wrapped("pm-init", "PM-infra #2728 #2927"));
     W.assertAccepted(r, "init", "PM-infra");
     assert.match(String(r.context), /ended=false/);
     const pm = P.readPm(sid);
-    assert.strictEqual(pm.tag, "PM-infra");
+    assert.match(String(pm.id), /^pm-[a-z2-7]{10}$/, JSON.stringify(pm));
+    assert.strictEqual(pm.name, "PM-infra");
+    assert.ok(!("tag" in pm), `the retired tag key was written: ${JSON.stringify(pm)}`);
+    assert.ok(String(r.context).includes(`pm_id=${pm.id}`), W.brief(r));
     assert.deepStrictEqual(W.nums(pm), [2728, 2927]);
     assert.strictEqual(pm.archived_at, null);
     assert.ok(typeof pm.current_since === "string" && !Number.isNaN(Date.parse(pm.current_since)), JSON.stringify(pm));
     assert.strictEqual(W.lastLog(pm).op, "init");
   });
-  test("I2 a later /pm-init pm-infra is rejected as a used tag (case-insensitive)", () => {
+  test("I2 a later /pm-init pm-infra is rejected while PM-infra is an active PM's name (case-insensitive)", () => {
     const sid = W.nextSid();
     P.seedState(sid);
     W.assertBlocked(W.write(sid, P.wrapped("pm-init", "pm-infra #1")));
     assert.strictEqual(P.readPm(sid), undefined);
   });
-  test("I3 the tag of an archived PM stays used", () => {
-    const tag = W.nextTag("PM-arch");
-    P.seedPm(W.nextSid(), P.pm({ tag, issues: [], archived_at: "2026-11-02T00:00:00.000Z" }));
+  // #3205: an ended PM's name is reusable once the PM id migration is done; before done_at an old-code
+  // session could still route by that name, so the reuse is refused with the migrate-ids exit.
+  test("I3 before the migration is done, an ended PM's name is refused with the migrate-ids exit", () => {
+    const name = W.nextTag("PM-arch");
+    W.seedNamed(W.nextSid(), name, { issues: [], archived_at: "2026-11-02T00:00:00.000Z" });
     const sid = W.nextSid();
     P.seedState(sid);
-    W.assertBlocked(W.write(sid, `/pm-init ${tag.toUpperCase()} theme`));
+    W.migrationDone(false);
+    const r = W.write(sid, `/pm-init ${name.toUpperCase()} theme`);
+    W.assertBlocked(r);
+    assert.ok(r.block.includes("migrate-ids") && r.block.includes(name.toUpperCase()), r.block);
     assert.strictEqual(P.readPm(sid), undefined);
+  });
+  test("I3 after the migration is done, an ended PM's name is reusable and the new PM gets another PM id", () => {
+    const name = W.nextTag("PM-arch");
+    const endedId = W.seedNamed(W.nextSid(), name, { issues: [], archived_at: "2026-11-02T00:00:00.000Z" });
+    const sid = W.nextSid();
+    P.seedState(sid);
+    W.migrationDone(true);
+    W.assertAccepted(W.write(sid, `/pm-init ${name} theme`), "init", name);
+    const pm = P.readPm(sid);
+    assert.strictEqual(pm.name, name);
+    assert.notStrictEqual(pm.id, endedId, "the reused name took over the ended PM's id");
   });
   for (const [label, args] of [["a ref as the tag", "#2728"], ["a semicolon", "PM;infra #1"], ["a colon", "PM:infra #1"], ["no argument", ""]]) {
     test(`I4 /pm-init with ${label} is rejected`, () => {
@@ -41,15 +60,15 @@ function init() {
       assert.strictEqual(P.readPm(sid), undefined);
     });
   }
-  test("I5 isValidPmTag accepts PM-infra and rejects the bad character classes, . and _ included", () => {
-    const fn = P.load("hooks/pm-session/schema.js").isValidPmTag;
+  test("I5 isValidPmName accepts PM-infra and rejects the bad character classes, . and _ included", () => {
+    const fn = P.load("hooks/pm-session/schema.js").isValidPmName;
     assert.strictEqual(typeof fn, "function");
     assert.strictEqual(fn("PM-infra"), true);
     for (const bad of ["#2728", "PM;infra", "PM:infra", "PM infra", "PM.infra", "PM_infra", "", null]) assert.strictEqual(fn(bad), false, String(bad));
   });
-  test("I6 an issue of another active PM is rejected with the owner's tag", () => {
+  test("I6 an issue of another active PM is rejected with the owner's name", () => {
     const owner = W.nextTag("PM-own");
-    P.seedPm(W.nextSid(), P.pm({ tag: owner, issues: [4101], current_since: "2026-11-03T00:00:00.000Z" }));
+    W.seedNamed(W.nextSid(), owner, { issues: [4101], current_since: "2026-11-03T00:00:00.000Z" });
     const sid = W.nextSid();
     P.seedState(sid);
     const r = W.write(sid, P.wrapped("pm-init", `${W.nextTag("PM-dup")} #4101`));
@@ -58,7 +77,7 @@ function init() {
     assert.strictEqual(P.readPm(sid), undefined);
   });
   test("I7 an issue of an archived PM is free to take", () => {
-    P.seedPm(W.nextSid(), P.pm({ tag: W.nextTag("PM-old"), issues: [4102], archived_at: "2026-11-02T00:00:00.000Z" }));
+    W.seedNamed(W.nextSid(), W.nextTag("PM-old"), { issues: [4102], archived_at: "2026-11-02T00:00:00.000Z" });
     const sid = W.nextSid();
     P.seedState(sid);
     const tag = W.nextTag("PM-take");
@@ -86,7 +105,7 @@ function init() {
   for (const archived of [null, "2026-11-02T00:00:00.000Z"]) {
     test(`I10 /pm-init in a session that already has a PM (${archived ? "archived" : "active"}) is rejected and keeps it`, () => {
       const sid = W.nextSid();
-      const before = P.pm({ tag: W.nextTag("PM-self"), issues: [], archived_at: archived });
+      const before = P.pm({ id: W.nextId(), name: W.nextTag("PM-self"), issues: [], archived_at: archived });
       P.seedPm(sid, before);
       W.assertBlocked(W.write(sid, P.wrapped("pm-init", `${W.nextTag()} theme`)));
       assert.deepStrictEqual(P.readPm(sid), before);
@@ -109,7 +128,7 @@ function wfInit() {
   for (const archived of [null, "2026-11-02T00:00:00.000Z"]) {
     test(`I13 /wf-init in a PM session (${archived ? "archived" : "active"}) is rejected`, () => {
       const sid = W.nextSid();
-      P.seedPm(sid, P.pm({ tag: W.nextTag("PM-wf"), issues: [], archived_at: archived }));
+      W.seedNamed(sid, W.nextTag("PM-wf"), { issues: [], archived_at: archived });
       W.assertBlocked(W.write(sid, P.wrapped("wf-init", "#12")));
       W.assertBlocked(W.write(sid, "/workflow-init #12"));
     });
@@ -154,16 +173,16 @@ function overlap() {
   refusedInit("V1 under B's PM (meta #8030), /pm-init #8020 (B's parent meta) is refused downward naming B's tag", 8020, [8030], (b, oth) => {
     assert.ok(b.includes(oth.tag) && b.includes("8020"), b);
   });
-  test("V2 a child of another PM's plain issue S is free; an archived PM's meta range does not count", () => {
-    const s = W.other([8100]);
+  // #3180: the upward check covers a non-meta ancestor too, so a child of another PM's plain issue S is refused.
+  refusedInit("V2 a child of another PM's plain issue S is refused upward naming S and its PM (#3180)", 8101, [8100], (b, oth) => {
+    assert.ok(b.includes(oth.tag) && b.includes("8100"), b);
+  });
+  test("V2 an archived PM's meta range does not count", () => {
     const arc = W.other([8040], { archived_at: "2026-11-02T00:00:00.000Z" });
-    for (const issue of [8101, 8041]) {
-      const sid = fresh();
-      const tag = W.nextTag("PM-free");
-      W.assertAccepted(W.write(sid, P.wrapped("pm-init", `${tag} #${issue}`)), "init", tag);
-      W.archive(sid);
-    }
-    W.archive(s.sid);
+    const sid = fresh();
+    const tag = W.nextTag("PM-free");
+    W.assertAccepted(W.write(sid, P.wrapped("pm-init", `${tag} #8041`)), "init", tag);
+    W.archive(sid);
     W.archive(arc.sid);
   });
   const unverified = (b) => assert.ok(b.includes("could not verify the overlap on the forge") && b.includes("start with `/pm-init` without issues"), b);
@@ -177,17 +196,29 @@ function overlap() {
     assert.ok(r.ms + B.SAFETY_MARGIN_MS <= B.HOOK_TIMEOUT_MS, `took ${r.ms} ms`);
   }, { before: () => W.G.sleep(W.SLOW_FORGE_MS) });
   const notRetry = (b, ref, reason) => assert.ok(b.includes(`#${ref}`) && b.includes(reason) && b.includes("retrying will not fix it"), b);
-  refusedInit("V4 label-overflow on a held ancestor is refused with the reduce-labels exit", 8201, [8200], (b) => {
-    notRetry(b, 8201, "label-overflow");
-    assert.ok(b.includes("to 100 or fewer and retry"), b);
+  // #3180: the range is judged without labels, so a held ancestor whose labels overflow is a plain overlap.
+  refusedInit("V4 a held ancestor with label overflow is refused as an overlap, not label-overflow (#3180)", 8201, [8200], (b, oth) => {
+    assert.ok(b.includes("o/r#8201 overlaps o/r#8200") && b.includes(`(PM ${oth.name})`) && !b.includes("label-overflow"), b);
+  });
+  test("V4 label overflow on an unheld ancestor does not refuse /pm-init (#3180)", () => {
+    const oth = W.other([8400]);
+    const sid = fresh();
+    try {
+      const tag = W.nextTag("PM-ov");
+      W.assertAccepted(W.write(sid, P.wrapped("pm-init", `${tag} #8201`)), "init", tag);
+      assert.deepStrictEqual(W.nums(P.readPm(sid)), [8201]);
+    } finally {
+      W.archive(oth.sid);
+      if (P.readPm(sid)) W.archive(sid);
+    }
   });
   refusedInit("V4 depth-cap is refused without the reduce-labels exit", 8311, [8400], (b) => {
     notRetry(b, 8311, "depth-cap");
     assert.ok(!b.includes("100 or fewer"), b);
   });
   refusedInit("V4 a #N with no origin repo is repo-unknown", 8403, [8400], (b) => notRetry(b, 8403, "repo-unknown"), { cwd: process.cwd() });
-  // Alone, the forge sees only the PM field read/write and the sub-issue reads (descendant check, inbox meta_children baseline).
-  test("V5 no forge call for an issue-less /pm-init; alone, only the PM field is read and written (#2942)", () => {
+  // Alone, the forge sees no pm field read or write (#3205 retired the field); only issue-structure reads remain.
+  test("V5 no forge call for an issue-less /pm-init; alone, the pm field is neither read nor written (#2942, #3205)", () => {
     const tag = W.nextTag("PM-nof");
     const r = W.write(fresh(), P.wrapped("pm-init", `${tag} theme`));
     W.assertAccepted(r, "init", tag);
@@ -196,7 +227,9 @@ function overlap() {
       const t2 = W.nextTag("PM-solo");
       const r2 = W.write(fresh(), P.wrapped("pm-init", `${t2} #8404`));
       W.assertAccepted(r2, "init", t2);
-      assert.deepStrictEqual(W.G.queries().slice(W.G.calls() - r2.calls).filter((q) => !/pm: fieldValueByName|^api graphql --input - stdin-query=mutation \{ m0: (?:update|clear)ProjectV2ItemFieldValue\(|subIssues\(/.test(q)), [], W.brief(r2)); assert.strictEqual(W.G.pmStore().PVTI_o_r_8404, t2, "the PM field names the new PM");
+      const qs = W.G.queries().slice(W.G.calls() - r2.calls);
+      assert.deepStrictEqual(qs.filter((q) => /fieldValueByName|ProjectV2ItemFieldValue|projectItems/.test(q)), [], W.brief(r2));
+      assert.strictEqual(W.G.pmStore().PVTI_o_r_8404, undefined, "the pm field was written");
     });
   });
 }

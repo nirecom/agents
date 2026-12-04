@@ -1,9 +1,9 @@
 "use strict";
 // tests/bin/feature-2941-pm-state-ancestry.js
 // Tests: bin/lib/pm-state/ancestry.js, bin/lib/pm-state/overlap.js
-// Tags: TL1, scope:issue-specific, pm-session, forge, gh
+// Tags: TL1, scope:issue-specific, pm-session, forge, gh, issue-3180, issue-3205
 // #2941 the range rule (holdersOf: direct + every held meta ancestor), its failure classes and
-// retryability, prefetch batching / memo / deadline, and findOverlap's directions and priority.
+// retryability, prefetch batching / memo / deadline, and findOverlapBoth's relations and priority (#3180).
 // The real fetchAncestorChains runs against a fake gh (tests/bin/feature-2941-pm-state-cli/fake-gh.js).
 // TL3 gap: real GitHub sub-issue chains and label pages are not queried; the fake answers their shape.
 
@@ -18,7 +18,8 @@ const G = ghEnv("pm-ancestry-");
 after(() => { G.restore(); restore(); });
 
 const R = (n) => ({ number: n, repo: "o/r" });
-const H = (tag, nums) => ({ tag, session_id: P.uuid(0x2941a000 + nums[0]), issues: nums.map(R) });
+// H(name, nums) -> a holder {id, name, session_id, issues} (#3205: a PM is identified by its PM id).
+const H = (name, nums) => ({ id: `pm-${`${name.slice(3).toLowerCase()}zzzzzzzzzz`.slice(0, 10)}`, name, session_id: P.uuid(0x2941a000 + nums[0]), issues: nums.map(R) });
 const meta = (parent) => ({ parent: parent ? R(parent) : null, labels: ["bug", "meta"] });
 const plain = (parent) => ({ parent: parent ? R(parent) : null, labels: ["bug"] });
 // World: 100 meta > 110 meta > 111 > 112; 200 plain > 201; 300 plain(held) > 302; 400 label page
@@ -69,7 +70,7 @@ test("children and grandchildren of a held meta are in its range", () => {
     const r = holders(R(n), [h]);
     assert.strictEqual(r.ok, true, JSON.stringify(r));
     assert.deepStrictEqual(viaNums(r), [110], `#${n}`);
-    assert.strictEqual(r.viaMeta[0].holder.tag, "PM-am");
+    assert.strictEqual(r.viaMeta[0].holder.name, "PM-am");
   }
 });
 test("a child of a held plain issue is out of range unless a held meta is above", () => {
@@ -88,7 +89,7 @@ test("viaMeta returns every held meta up to the root (no nearest-wins)", () => {
 });
 test("direct lists the holder of the ref itself", () => {
   const r = holders(R(111), [H("PM-ad", [111])]);
-  assert.deepStrictEqual(r.direct.map((h) => h.tag), ["PM-ad"], JSON.stringify(r));
+  assert.deepStrictEqual(r.direct.map((h) => h.name), ["PM-ad"], JSON.stringify(r));
 });
 test("a chain of depth 8 resolves to its meta root", () => {
   assert.deepStrictEqual(viaNums(holders(R(608), [H("PM-a8", [600])])), [600]);
@@ -155,51 +156,75 @@ test("a deadline already passed asks nothing and every ref reads budget-exhauste
 });
 caseEnd();
 
-// overlap(adds, others) -> findOverlap over a fresh ancestry; counts the gh calls it made.
-function overlap(adds, others) {
-  const f = O().findOverlap;
-  assert.strictEqual(typeof f, "function", "overlap.findOverlap is missing");
+// heldOf(holders) -> the writer's held list [{issue, id, name, own, session_id}] of the other PMs' issues.
+const heldOf = (hs) => hs.flatMap((h) => h.issues.map((issue) => ({ issue, id: h.id, name: h.name, own: false, session_id: h.session_id })));
+// overlap(adds, others, o) -> findOverlapBoth over a fresh ancestry, prefetched the way hooks/pm-session/writer.js
+// does (adds + held issues in one batch); counts the gh calls it made.
+function overlap(adds, others, o) {
+  const f = O().findOverlapBoth;
+  assert.strictEqual(typeof f, "function", "overlap.findOverlapBoth is missing");
+  const held = heldOf(others);
   const before = G.calls();
-  const r = f(adds.map(R), "PM-me", others, mk());
+  const a = mk(o);
+  a.prefetch(adds.map(R).concat(held.map((h) => h.issue)));
+  const r = f(adds.map(R), held, a.chainOf);
   return { r, calls: G.calls() - before };
 }
-const isOverlap = (r, tag, viaN) => {
+const isOverlap = (r, name, otherN, relation) => {
   assert.strictEqual(r.ok, false, JSON.stringify(r));
   assert.strictEqual(r.kind, "overlap", JSON.stringify(r));
-  assert.strictEqual(r.tag, tag, JSON.stringify(r));
-  assert.ok(JSON.stringify(r.via).includes(String(viaN)), JSON.stringify(r));
+  assert.strictEqual(r.relation, relation, JSON.stringify(r));
+  assert.strictEqual(r.holder && r.holder.name, name, JSON.stringify(r));
+  assert.strictEqual(r.other && r.other.number, otherN, JSON.stringify(r));
 };
 
 caseBegin("overlap-directions-and-priority", "bin/lib/pm-state/overlap.js");
 test("under A's PM, adding meta B, C or D overlaps upward via A", () => {
   const pmA = H("PM-oA", [1000]);
-  for (const n of [1010, 1011, 1012]) isOverlap(overlap([n], [pmA]).r, "PM-oA", 1000);
+  for (const n of [1010, 1011, 1012]) isOverlap(overlap([n], [pmA]).r, "PM-oA", 1000, "up");
 });
 test("under B's PM, adding meta A overlaps downward, a direction other than upward", () => {
   const down = overlap([1000], [H("PM-oB", [1010])]).r;
-  isOverlap(down, "PM-oB", 1000);
+  isOverlap(down, "PM-oB", 1010, "down");
   const up = overlap([1011], [H("PM-oA", [1000])]).r;
-  assert.notStrictEqual(down.direction, up.direction, JSON.stringify([down, up]));
+  assert.notStrictEqual(down.relation, up.relation, JSON.stringify([down, up]));
 });
-test("a child of another PM's plain issue S is free; S itself overlaps directly", () => {
-  const pmS = H("PM-oS", [1100]);
-  assert.deepStrictEqual(overlap([1101], [pmS]).r, { ok: true });
-  assert.strictEqual(overlap([1100], [pmS]).r.kind, "overlap");
+test("two adds where one is an ancestor of the other overlap among themselves, with no holder", () => {
+  const r = overlap([1011, 1000], []).r;
+  assert.deepStrictEqual([r.ok, r.kind, r.relation, r.ref.number, r.other.number, r.holder], [false, "overlap", "among", 1011, 1000, undefined], JSON.stringify(r));
+});
+test("adds outside every held range pass", () => {
+  assert.deepStrictEqual(overlap([201], [H("PM-oA", [1000])]).r, { ok: true });
+});
+// #3180: findOverlapBoth sees a non-meta ancestor; chains come from the real fetchAncestorChains over the fake gh.
+test("a child of another PM's plain issue S overlaps upward via S (findOverlapBoth, #3180)", () => {
+  const { findOverlapBoth } = O();
+  assert.strictEqual(typeof findOverlapBoth, "function", "overlap.findOverlapBoth is missing");
+  const res = L().fetchAncestorChains([R(1101), R(1100)], { timeoutMs: 30000 });
+  const chainOf = (ref) => res.results[`${ref.repo}#${ref.number}`.toLowerCase()] || { ok: false, reason: "unread" };
+  const heldS = [{ issue: R(1100), id: "pm-ssssssssss", name: "PM-oS", own: false }];
+  const r = findOverlapBoth([R(1101)], heldS, chainOf);
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.ok(JSON.stringify(r).includes("PM-oS") && JSON.stringify(r).includes("1100"), JSON.stringify(r));
 });
 test("adds and the others' issues go to the forge in one query", () => {
   assert.strictEqual(overlap([1011, 1101, 111], [H("PM-o1", [1000]), H("PM-o2", [1100])]).calls, 1);
 });
+// #3205: the chain walk ignores labels, so a label overflow above an issue no longer blocks the check.
 test("priority: overlap > unresolvable > unverified", () => {
   const pmA = H("PM-oA", [1000]);
-  const pmO = H("PM-oO", [400]);
-  assert.strictEqual(overlap([401, 1011], [pmA, pmO]).r.kind, "overlap");
-  const u = overlap([401], [pmO]).r;
-  assert.deepStrictEqual([u.kind, u.reason, u.ref && u.ref.number], ["unresolvable", "label-overflow", 401], JSON.stringify(u));
+  assert.strictEqual(overlap([700, 1011], [pmA]).r.kind, "overlap");
+  const u = overlap([700], [pmA]).r;
+  assert.deepStrictEqual([u.kind, u.reason, u.ref && u.ref.number], ["unresolvable", "issue_not_found", 700], JSON.stringify(u));
+  assert.deepStrictEqual(overlap([401], [H("PM-oO", [400])]).r.relation, "up", "a held plain parent with label overflow is an upward overlap");
   try {
     G.mode("fail");
     const v = overlap([1011], [pmA]).r;
     assert.deepStrictEqual([v.kind, v.reason], ["unverified", "gh_exec_failed"], JSON.stringify(v));
   } finally { G.mode(null); }
+  const stub = (ref) => (ref.number === 1 ? { ok: false, reason: "gh_exec_failed" } : ref.number === 2 ? { ok: false, reason: "cycle" } : { ok: true, chain: [] });
+  const both = O().findOverlapBoth([R(1), R(2)], [], stub);
+  assert.deepStrictEqual([both.kind, both.reason], ["unresolvable", "cycle"], JSON.stringify(both));
 });
 caseEnd();
 
@@ -208,7 +233,7 @@ caseBegin("overlap-unverified-next-action", "bin/lib/pm-state/overlap.js");
 test("an overlap check whose deadline is spent words its refusal with nextActionOf(budget-exhausted)", () => {
   const F = P.load("bin/lib/forge-failure.js");
   assert.strictEqual(typeof F.nextActionOf, "function", "bin/lib/forge-failure.js does not export nextActionOf (#3152)");
-  const r = O().findOverlap([R(1011)], "PM-me", [H("PM-oN", [1000])], mk({ deadlineAt: Date.now() - 1 }));
+  const r = overlap([1011], [H("PM-oN", [1000])], { deadlineAt: Date.now() - 1 }).r;
   assert.deepStrictEqual([r.kind, r.reason], ["unverified", "budget-exhausted"], JSON.stringify(r));
   const text = O().refusalText(r);
   assert.ok(text.includes(F.nextActionOf("budget-exhausted")), `refusal lacks nextActionOf(budget-exhausted): ${text}`);

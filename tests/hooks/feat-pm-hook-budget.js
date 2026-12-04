@@ -1,12 +1,12 @@
 "use strict";
 // tests/hooks/feat-pm-hook-budget.js
-// Tests: hooks/pm-session/budget.js, hooks/pm-session/writer.js, hooks/user-prompt-submit-issue-title/title.js, hooks/pm-session/ownership.js, hooks/pm-session/rename.js, hooks/pm-session/inherit.js
+// Tests: hooks/pm-session/budget.js, hooks/pm-session/writer.js, hooks/user-prompt-submit-issue-title/title.js, hooks/pm-session/rename.js, hooks/pm-session/inherit.js
 // Tags: TL2, scope:common, pm-session, user-prompt-submit, forge, budget
 // #3152: one UserPromptSubmit hook run fits its 10 s timeout. budget.js owns the stage limits; the sum is
 // checked against settings.json, and every PM command runs end to end through title.js respond with each
 // forge call slowed to 400 / 900 ms on a virtual clock (./feat-pm-hook-budget/world.js), no real gh spawned.
 // Also: the refusal wording of the three time-outs (budget-exhausted, timeout, spawn-failed) per command, the
-// PM lock wait capped by the budget's left(), and the card stage on both sides of ENSURE_CARD_MIN_MS.
+// PM lock wait capped by the budget's left(); /pm-remove and /pm-rename need no forge call (#3205).
 // TL3 gap: the real hook process (node start-up, module load, stdout) and the real gh's latency are not
 // observed here; SAFETY_MARGIN_MS stands for them, and the Windows run of /pm-add is the user-verified check.
 
@@ -33,7 +33,6 @@ const { P, G } = S;
 // The test's own model of one gh call (plan): a typical answer and the spawn overhead around it.
 const GH_TYPICAL_MS = 900;
 const SPAWN_SLACK_MS = 200;
-const windowEnd = (v) => (typeof v === "number" ? v : Math.max(...Object.values(v || {}).filter(Number.isFinite)));
 
 caseBegin("hook-budget-sum-reconciles", "hooks/pm-session/budget.js");
 test("H1 settings.json gives the title hook the timeout budget.js plans for", () => {
@@ -44,19 +43,21 @@ test("H1 settings.json gives the title hook the timeout budget.js plans for", ()
   assert.ok(h, "no UserPromptSubmit hook runs user-prompt-submit-issue-title.js");
   assert.strictEqual(h.timeout * 1000, B.HOOK_TIMEOUT_MS);
 });
+// #3205 retired the PM field write and its card stage: the check runs to PM_ADD_CHECK_MS after the start, then the inbox.
 test("H2 the reserved stages plus the check minimum and the margin fit the hook timeout", () => {
   const B = S.budgetMod();
   const { PM_LOCK_WAIT_MS } = P.load("hooks/pm-session/pm-lock.js");
-  const { ORIGIN_TIMEOUT_MS } = P.load("bin/lib/pm-field/forge-kind.js");
-  for (const [k, v] of Object.entries({ PM_LOCK_WAIT_MS, ORIGIN_TIMEOUT_MS })) assert.ok(Number.isFinite(v) && v > 0, `${k} is not exported as a number`);
-  const reserved = B.SAFETY_MARGIN_MS + PM_LOCK_WAIT_MS + ORIGIN_TIMEOUT_MS + B.WRITE_MUTATION_MS + B.WRITE_REREAD_MS + B.INBOX_MS;
-  assert.ok(reserved + B.CHECK_MIN_MS <= B.HOOK_TIMEOUT_MS, `reserved ${reserved} + check ${B.CHECK_MIN_MS} > ${B.HOOK_TIMEOUT_MS}`);
+  const { ORIGIN_TIMEOUT_MS } = P.load("bin/lib/forge-kind.js");
+  for (const [k, v] of Object.entries({ PM_LOCK_WAIT_MS, ORIGIN_TIMEOUT_MS, PM_ADD_CHECK_MS: B.PM_ADD_CHECK_MS })) assert.ok(Number.isFinite(v) && v > 0, `${k} is not exported as a number`);
+  const beforeCheck = PM_LOCK_WAIT_MS + ORIGIN_TIMEOUT_MS;
+  assert.ok(beforeCheck + B.CHECK_MIN_MS <= B.PM_ADD_CHECK_MS, `lock wait + origin ${beforeCheck} + check ${B.CHECK_MIN_MS} > PM_ADD_CHECK_MS ${B.PM_ADD_CHECK_MS}`);
+  const total = B.PM_ADD_CHECK_MS + B.INBOX_MS + B.SAFETY_MARGIN_MS;
+  assert.ok(total <= B.HOOK_TIMEOUT_MS, `check end ${B.PM_ADD_CHECK_MS} + inbox ${B.INBOX_MS} + margin ${B.SAFETY_MARGIN_MS} > ${B.HOOK_TIMEOUT_MS}`);
   assert.ok(B.CHECK_MIN_MS >= 2 * GH_TYPICAL_MS + 2 * SPAWN_SLACK_MS, "the check stage holds two gh calls");
-  assert.ok(B.ENSURE_REREAD_MS >= GH_TYPICAL_MS + SPAWN_SLACK_MS, "the card re-read holds one whole gh call");
-  assert.ok(B.ENSURE_CARD_MIN_MS >= B.ENSURE_REREAD_MS + B.GH_MIN_CALL_MS, "the ensure window holds a spawn and the re-read");
+  for (const k of ["WRITE_MUTATION_MS", "WRITE_REREAD_MS", "ENSURE_CARD_MIN_MS", "ENSURE_REREAD_MS"]) assert.strictEqual(B[k], undefined, `budget.js still exports the retired ${k}`);
 });
 test("H3 the origin limit has one source: title.js and writer-common.js hold no copy", () => {
-  const { ORIGIN_TIMEOUT_MS } = P.load("bin/lib/pm-field/forge-kind.js");
+  const { ORIGIN_TIMEOUT_MS } = P.load("bin/lib/forge-kind.js");
   assert.strictEqual(ORIGIN_TIMEOUT_MS, 1000);
   const T = P.load("hooks/user-prompt-submit-issue-title/title.js");
   if (T.ORIGIN_TIMEOUT_MS !== undefined) assert.strictEqual(T.ORIGIN_TIMEOUT_MS, ORIGIN_TIMEOUT_MS);
@@ -70,20 +71,13 @@ test("W1 createHookBudget derives every stage deadline from startedAt and now", 
   const B = S.budgetMod();
   let t = 1000;
   const b = B.createHookBudget({ startedAt: 1000, now: () => t });
-  const W = B.WRITE_MUTATION_MS + B.WRITE_REREAD_MS;
   const hd = 1000 + B.HOOK_TIMEOUT_MS - B.SAFETY_MARGIN_MS;
   assert.strictEqual(b.hookDeadlineAt, hd);
-  assert.strictEqual(b.checkDeadline(), hd - W - B.INBOX_MS);
-  assert.strictEqual(b.checkDeadline({ write: false }), hd - B.INBOX_MS, "resume-session has no write stage");
-  const t0 = hd - B.INBOX_MS - W - B.ENSURE_CARD_MIN_MS;
-  t = t0;
-  assert.deepStrictEqual(b.ensureWindow(), { spawnMs: B.ENSURE_CARD_MIN_MS - B.ENSURE_REREAD_MS, rereadDeadlineAt: t0 + B.ENSURE_CARD_MIN_MS });
-  t = t0 + 1;
-  assert.strictEqual(b.ensureWindow(), null, "R one below ENSURE_CARD_MIN_MS starts no card spawn");
-  t = 1500;
-  assert.strictEqual(windowEnd(b.writeWindow()), 1500 + W, "an early write gets its whole window");
-  t = hd - B.INBOX_MS - 100;
-  assert.strictEqual(windowEnd(b.writeWindow()), hd - B.INBOX_MS, "a late write never eats the inbox");
+  assert.strictEqual(b.checkDeadline(), Math.min(1000 + B.PM_ADD_CHECK_MS, hd - B.INBOX_MS));
+  assert.ok(b.checkDeadline() <= hd - B.INBOX_MS, "the check never eats the inbox");
+  t = 5000;
+  assert.strictEqual(b.checkDeadline(), Math.min(1000 + B.PM_ADD_CHECK_MS, hd - B.INBOX_MS), "the check deadline counts from startedAt, not now");
+  assert.strictEqual(b.checkDeadline({ write: false }), hd - B.INBOX_MS, "resume-session runs its check to the inbox stage");
   t = 1000;
   assert.strictEqual(b.inboxMs(), B.INBOX_MS);
   t = hd - 500;
@@ -99,8 +93,7 @@ test("W2 createUnlimitedBudget has no limit; budgetOf falls back to it when deps
   assert.strictEqual(u.limited, false);
   assert.strictEqual(u.hookDeadlineAt, Infinity);
   assert.strictEqual(u.checkDeadline(), Infinity);
-  assert.deepStrictEqual(u.ensureWindow(), { spawnMs: Infinity, rereadDeadlineAt: Infinity });
-  assert.deepStrictEqual(u.writeWindow(), { mutate: Infinity, reread: Infinity });
+  assert.strictEqual(u.checkDeadline({ write: false }), Infinity);
   assert.strictEqual(u.inboxMs(), B.INBOX_MS);
   assert.strictEqual(u.left(), Infinity);
   for (const deps of [undefined, null, {}]) assert.strictEqual(B.budgetOf(deps).limited, false, JSON.stringify(deps));
@@ -140,19 +133,13 @@ for (const ms of [400, 900]) {
       const x = S.respond(me.sid, P.wrapped("pm-add", "#2105 #3151"), { delay: S.slow(ms) });
       S.assertAccepted(x, "add", me.tag);
       S.assertWithinHook(x);
-      const firstMut = x.calls.findIndex((c) => c.mutation);
-      assert.ok(firstMut >= 0, `no PM field mutation: ${S.brief(x)}`);
-      assert.strictEqual(x.calls.slice(0, firstMut).filter((c) => c.kind === "graphql").length, 2, `the checks take two gh calls: ${S.brief(x)}`);
-      assert.strictEqual(S.mutations(x).length, 1, `one alias mutation writes both fields: ${S.brief(x)}`);
-      const after = x.calls.slice(firstMut + 1).filter((c) => c.kind === "graphql");
-      assert.ok(after.length <= 1 && after.every((c) => c.query.includes(S.INBOX_QUERY)), `only the inbox reads after the write: ${S.brief(x)}`);
+      checksInWindow(x, 1);
+      assert.deepStrictEqual(S.mutations(x), [], `no forge write: the PM state is the only record (#3205): ${S.brief(x)}`);
       assert.ok(x.calls.every((c) => c.outcome !== "ETIMEDOUT"), S.brief(x));
-      assert.strictEqual(G.pmStore()[S.itemOf(2105)], me.tag);
-      assert.strictEqual(G.pmStore()[S.itemOf(3151)], me.tag);
+      assert.deepStrictEqual(S.nums(me.sid).sort((a, b) => a - b), [2105, 3151, 31502], S.brief(x));
     } finally {
       S.archive(other.sid);
       S.archive(me.sid);
-      G.setPmStore({});
     }
   });
 }
@@ -168,19 +155,23 @@ function common(x) {
 }
 function cleanup(sids) {
   for (const sid of sids) S.archive(sid);
-  G.setPmStore({});
   G.setMap({});
 }
-// readsBeforeWrite(x) -> the gh GraphQL calls before the first mutation (the confirm reads; seeded cards add none).
-function readsBeforeWrite(x) {
-  const firstMut = x.calls.findIndex((c) => c.mutation);
-  assert.ok(firstMut >= 0, `no PM field mutation: ${S.brief(x)}`);
-  return x.calls.slice(0, firstMut).filter((c) => c.kind === "graphql").length;
+// checks(x) -> the overlap check's forge reads (every GraphQL read but the inbox's).
+const checks = (x) => S.reads(x).filter((c) => !String(c.query || "").includes(S.INBOX_QUERY));
+// checksInWindow(x, min) — at least min check reads, each killed no later than checkDeadline(), all before the inbox.
+function checksInWindow(x, min) {
+  const cs = checks(x);
+  assert.ok(cs.length >= min, `expected ${min}+ overlap check reads: ${S.brief(x)}`);
+  const end = x.B.createHookBudget({ startedAt: x.V0, now: () => x.V0 }).checkDeadline();
+  for (const c of cs) assert.ok(c.start + c.timeout <= end + CLOCK_SLACK_MS, `a check read runs past checkDeadline(): ${S.brief(x)}`);
+  const firstInbox = x.calls.findIndex((c) => c.kind === "graphql" && String(c.query || "").includes(S.INBOX_QUERY));
+  if (firstInbox >= 0) assert.ok(cs.every((c) => x.calls.indexOf(c) < firstInbox), `a check read after the inbox: ${S.brief(x)}`);
 }
 
 caseBegin("hook-budget-e2e-other-commands", "hooks/pm-session/writer.js");
 for (const ms of [400, 900]) {
-  test(`C1 /pm-init with another active PM, forge calls ${ms} ms: accepted, the field written, within the hook`, () => {
+  test(`C1 /pm-init with another active PM, forge calls ${ms} ms: accepted, the PM state written, within the hook`, () => {
     const other = S.seed({ issues: [31530], base: "PM-oth" });
     const sid = S.nextSid();
     const tag = S.nextTag("PM-init");
@@ -189,34 +180,37 @@ for (const ms of [400, 900]) {
       const x = S.respond(sid, P.wrapped("pm-init", `${tag} #31531 budget theme`), { delay: S.slow(ms) });
       S.assertAccepted(x, "init", tag);
       common(x);
-      assert.strictEqual(readsBeforeWrite(x), 2, `the overlap and owner checks take two gh calls: ${S.brief(x)}`);
-      assert.strictEqual(S.mutations(x).length, 1, S.brief(x));
-      assert.strictEqual(G.pmStore()[S.itemOf(31531)], tag);
+      checksInWindow(x, 1);
+      assert.deepStrictEqual(S.mutations(x), [], S.brief(x));
+      const pm = P.readPm(sid);
+      assert.match(String(pm.id), /^pm-[a-z2-7]{10}$/, JSON.stringify(pm));
+      assert.strictEqual(pm.name, tag);
+      assert.deepStrictEqual(S.nums(sid), [31531]);
     } finally { cleanup([other.sid, sid]); }
   });
-  test(`C2 /pm-remove of an owned issue, forge calls ${ms} ms: accepted, the field cleared, within the hook`, () => {
-    const me = S.seed({ issues: [31541, 31542], owned: true });
+  test(`C2 /pm-remove, forge calls ${ms} ms: accepted with no forge check, the PM state updated, within the hook`, () => {
+    const me = S.seed({ issues: [31541, 31542] });
     try {
       const x = S.respond(me.sid, P.wrapped("pm-remove", "#31542 done elsewhere"), { delay: S.slow(ms) });
       S.assertAccepted(x, "remove", me.tag);
       common(x);
-      assert.strictEqual(readsBeforeWrite(x), 1, `one read gives the PM fields and the cards: ${S.brief(x)}`);
-      assert.strictEqual(S.mutations(x).length, 1, S.brief(x));
-      assert.ok(!G.pmStore()[S.itemOf(31542)], `the removed issue keeps its PM field: ${JSON.stringify(G.pmStore())}`);
-      assert.strictEqual(G.pmStore()[S.itemOf(31541)], me.tag);
+      assert.deepStrictEqual(checks(x), [], `a removal reads nothing from the forge: ${S.brief(x)}`);
+      assert.deepStrictEqual(S.mutations(x), [], S.brief(x));
+      assert.deepStrictEqual(S.nums(me.sid), [31541]);
     } finally { cleanup([me.sid]); }
   });
-  test(`C3 /pm-rename of a PM that owns its issues, forge calls ${ms} ms: accepted, the fields rewritten, within the hook`, () => {
-    const me = S.seed({ issues: [31551, 31552], owned: true });
+  test(`C3 /pm-rename, forge calls ${ms} ms: accepted with no forge call, only the name changes, within the hook`, () => {
+    const me = S.seed({ issues: [31551, 31552] });
     const to = S.nextTag("PM-ren");
     try {
       const x = S.respond(me.sid, P.wrapped("pm-rename", to), { delay: S.slow(ms) });
       S.assertAccepted(x, "rename", to);
       common(x);
-      assert.strictEqual(readsBeforeWrite(x), 1, `one read gives the PM fields and the cards: ${S.brief(x)}`);
-      assert.strictEqual(S.mutations(x).length, 1, `one alias mutation rewrites both fields: ${S.brief(x)}`);
-      assert.strictEqual(G.pmStore()[S.itemOf(31551)], to);
-      assert.strictEqual(G.pmStore()[S.itemOf(31552)], to);
+      assert.deepStrictEqual(x.calls.filter((c) => c.kind === "graphql"), [], `a rename reads and writes nothing on the forge: ${S.brief(x)}`);
+      const pm = P.readPm(me.sid);
+      assert.strictEqual(pm.name, to);
+      assert.strictEqual(pm.id, me.id, "a rename changed the PM id");
+      assert.deepStrictEqual(S.nums(me.sid), [31551, 31552]);
     } finally { cleanup([me.sid]); }
   });
   test(`C4 /resume-session --from, forge calls ${ms} ms: inherited with no field write, within the hook`, () => {
@@ -259,19 +253,20 @@ test("F3 a gh that cannot be spawned (ENOENT) refuses with the spawn-failed word
   S.assertRefusedWith(x, "spawn-failed");
   S.assertWithinHook(x);
 });
-// /pm-remove (owned-only read) and /pm-rename (pending-writes read) word their refusal with nextActionOf too.
-for (const [label, cmd, args, o, reason] of [
-  ["/pm-remove whose owner read is killed", "pm-remove", "#31602 done", { delay: killFirstRead }, "timeout"],
-  ["/pm-rename whose owner read cannot spawn gh", "pm-rename", null, { fail: noSpawn }, "spawn-failed"],
+// /pm-remove and /pm-rename read no owner from the forge any more (#3205): a killed or unspawnable gh refuses neither.
+for (const [label, cmd, args, o] of [
+  ["/pm-remove while every gh read is killed", "pm-remove", "#31602 done", { delay: (c) => (c.kind === "graphql" ? 999999 : 0) }],
+  ["/pm-rename while gh cannot be spawned", "pm-rename", null, { fail: noSpawn }],
 ]) {
-  test(`F4 ${label} refuses with the ${reason} wording and writes nothing`, () => {
-    const me = S.seed({ issues: [31601, 31602], owned: true });
+  test(`F4 ${label} is accepted from the PM state alone, within the hook`, () => {
+    const me = S.seed({ issues: [31601, 31602] });
+    const to = S.nextTag("PM-ren");
     try {
-      const x = S.respond(me.sid, P.wrapped(cmd, args || S.nextTag("PM-ren")), o);
-      S.assertRefusedWith(x, reason);
-      assert.doesNotMatch(x.r.block, /retry when the forge is back/i, S.brief(x));
+      const x = S.respond(me.sid, P.wrapped(cmd, args || to), o);
+      S.assertAccepted(x, cmd.slice(3), args ? me.tag : to);
+      assert.deepStrictEqual(checks(x), [], S.brief(x));
       assert.deepStrictEqual(S.mutations(x), [], S.brief(x));
-      assert.strictEqual(G.pmStore()[S.itemOf(31602)], me.tag);
+      assert.deepStrictEqual(S.nums(me.sid), args ? [31601] : [31601, 31602]);
       S.assertWithinHook(x);
     } finally { cleanup([me.sid]); }
   });
@@ -302,53 +297,6 @@ test("L1 a held PM lock is waited for only as long as the budget has left, not t
 });
 caseEnd();
 
-caseBegin("hook-budget-card-stage", "hooks/pm-session/writer.js");
-test("K1 an issue with no card and less than ENSURE_CARD_MIN_MS left: no card spawn, budget-exhausted naming the issue", () => {
-  const me = S.seed({ issues: [31581] });
-  G.setMap({ "o/r#31582": { noCard: true } });
-  try {
-    const delay = (c) => (c.kind === "graphql" ? (c.kindIndex === 0 ? 1500 : 900) : 0);
-    const x = S.respond(me.sid, P.wrapped("pm-add", "#31582"), { delay });
-    S.assertRefusedWith(x, "budget-exhausted");
-    assert.ok(x.r.block.includes("#31582"), `the refusal does not name the card-less issue: ${S.brief(x)}`);
-    assert.deepStrictEqual(x.calls.filter((c) => c.kind === "resolve-board" || c.kind === "ensure-card"), [], S.brief(x));
-    assert.deepStrictEqual(S.mutations(x), [], S.brief(x));
-    S.assertWithinHook(x);
-  } finally { cleanup([me.sid]); }
-});
-test("K2 an issue with no card and room left: the card spawns and its re-read stay in the ensure window, the write keeps its own", () => {
-  const me = S.seed({ issues: [31591] });
-  G.setMap({ "o/r#31592": { noCard: true } });
-  try {
-    const x = S.respond(me.sid, P.wrapped("pm-add", "#31592"), { delay: S.slow(400), onEnsure: () => G.setMap({}) });
-    const B = x.B;
-    const W = B.WRITE_MUTATION_MS + B.WRITE_REREAD_MS;
-    S.assertAccepted(x, "add", me.tag);
-    common(x);
-    const ensureAt = x.calls.findIndex((c) => c.kind === "resolve-board" || c.kind === "ensure-card");
-    assert.ok(ensureAt > 0, `no card spawn: ${S.brief(x)}`);
-    const t0 = x.calls[ensureAt - 1].end;
-    const windowEnd = x.hd - B.INBOX_MS - W;
-    const R = windowEnd - t0;
-    assert.ok(R >= B.ENSURE_CARD_MIN_MS, `the fixture leaves R=${Math.round(R)}: ${S.brief(x)}`);
-    const spawns = x.calls.filter((c) => c.kind === "resolve-board" || c.kind === "ensure-card");
-    const spawnSum = spawns.reduce((a, c) => a + (Number.isFinite(c.timeout) ? c.timeout : Infinity), 0);
-    assert.ok(spawnSum <= R - B.ENSURE_REREAD_MS + CLOCK_SLACK_MS, `card spawns ${spawnSum} ms > R - ${B.ENSURE_REREAD_MS}: ${S.brief(x)}`);
-    const lastSpawn = x.calls.indexOf(spawns[spawns.length - 1]);
-    const firstMut = x.calls.findIndex((c) => c.mutation);
-    assert.ok(firstMut > lastSpawn, `no write after the card stage: ${S.brief(x)}`);
-    const reread = x.calls.slice(lastSpawn + 1, firstMut).filter((c) => c.kind === "graphql");
-    assert.strictEqual(reread.length, 1, `one card re-read: ${S.brief(x)}`);
-    assert.ok(reread[0].start + reread[0].timeout <= windowEnd + CLOCK_SLACK_MS, `the card re-read runs past t0 + R: ${S.brief(x)}`);
-    const mut = x.calls[firstMut];
-    assert.ok(mut.start <= windowEnd + CLOCK_SLACK_MS, `the write starts after its window opened late: ${S.brief(x)}`);
-    assert.ok(mut.timeout <= B.WRITE_MUTATION_MS, S.brief(x));
-    const inWrite = x.calls.slice(firstMut).filter((c) => c.kind === "graphql" && !c.query.includes(S.INBOX_QUERY));
-    assert.ok(inWrite.length <= 2, `more than two gh calls in the write window: ${S.brief(x)}`);
-    assert.strictEqual(G.pmStore()[S.itemOf(31592)], me.tag);
-  } finally { cleanup([me.sid]); }
-});
-caseEnd();
 caseBegin("hook-budget-post-write-stages", "hooks/pm-session/writer.js");
 require("./feat-pm-hook-budget/gap-cases").postWrite(S, cleanup, CLOCK_SLACK_MS);
 caseEnd();

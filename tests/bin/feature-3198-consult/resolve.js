@@ -13,7 +13,7 @@ const BASE = M.map((t) => ({ t, s: "medium" })).concat([{ t: "h1 crash on load",
 // fresh(pm) -> a prepared world; pm=true makes #12 owned by one PM.
 function fresh(pm) {
   const w = F.world(BASE);
-  F.setPm(pm ? { 12: { tag: F.PM_TAG, session_id: F.PM_SID } } : {});
+  F.setPm(pm ? { 12: F.OWNER } : {});
   F.setPeer({});
   F.resetLogs();
   const p = F.prepare(w, pm ? "12" : "");
@@ -58,7 +58,7 @@ function exclusionRules() {
   const w = fresh(true);
   const reply = { lines: [
     `exclude ${w.k[0]} basis=bogus-code`, `exclude ${w.k[1]}`, `exclude ${w.k[2]} basis=low-cosmetic`,
-    `exclude ${w.h} basis=low-cosmetic`, `exclude ${w.k[3]} basis=not-defect see /etc/passwd ${F.PM_TAG}`,
+    `exclude ${w.h} basis=low-cosmetic`, `exclude ${w.k[3]} basis=not-defect see /etc/passwd ${F.PM_NAME}`,
   ] };
   const r = ok(F.resolveWith(w, F.singles(w, M), reply), "PM excludes");
   assert.ok(isSingle(r, w.k[0]) && !excludedKeys(r).includes(w.k[0]), "unknown basis: ignored, item stays");
@@ -72,7 +72,7 @@ function exclusionRules() {
   assert.ok((r.ignored || []).length >= 3, `ignored lists the dropped statements: ${JSON.stringify(r.ignored)}`);
   const line = String(r.reasonLine || "");
   assert.ok(line.length > 0, "reasonLine present");
-  for (const bad of ["/etc/passwd", F.PM_TAG, w.notes, "see "]) assert.ok(!line.includes(bad), `reasonLine has no ${bad}: ${line}`);
+  for (const bad of ["/etc/passwd", F.PM_NAME, w.notes, "see "]) assert.ok(!line.includes(bad), `reasonLine has no ${bad}: ${line}`);
   const w2 = fresh(false);
   const r2 = ok(F.resolveWith(w2, [`exclude ${w2.k[0]} basis=not-defect`].concat(F.singles(w2, M.slice(1)))), "self exclude");
   const e2 = (r2.excluded || []).find((x) => x.key === w2.k[0]);

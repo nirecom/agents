@@ -1,6 +1,6 @@
 "use strict";
 // peer-msg remarks --ack-file <path> — the PM's reply around the [peer-ack v1] line, ready to quote in the
-// PR's `## PM remarks` section (#3171): marker lines, message wrapper tags, the PM tag and signature, session
+// PR's `## PM remarks` section (#3171): marker lines, message wrapper tags, the PM name, PM id and signature, session
 // ids, msg-ids and local paths are removed (ids -> <id>, paths -> <path>). Text above the ack is kept too, so
 // an objection written there is not lost. The output run through it again is unchanged.
 // Exit 0 (an empty body when the reply holds only markers), 3 with REASON=no-ack, 2 on a usage error.
@@ -53,6 +53,7 @@ function scrub(line, ack) {
     .replace(SIGNATURE_RE, "")
     .replace(/\[PM\]\s*/g, "")
     .replace(/\bPM-[A-Za-z0-9_.-]+/g, "PM")
+    .replace(/\bpm-[a-z2-7]{10}\b/g, "PM")
     .replace(QUOTED_PATH_RE, "$1<path>$1");
   for (const re of PATH_RES) s = s.replace(re, "<path>");
   s = s.replace(UUID_RE, "<id>").replace(/\bsid-[0-9a-f]{8}\b/g, "<id>").replace(/\[[0-9a-f]{6}\]/g, "<id>");

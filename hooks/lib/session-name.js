@@ -1,6 +1,6 @@
 "use strict";
 // The session names find-peer looks up (#2668): work "#A[ #B …] <title> sid-xxxxxxxx",
-// pm "[PM] <tag>: [#A …] <title of #A | objective> sid-xxxxxxxx" (#2941), none "<repo> sid-xxxxxxxx". The suffix is the first 8
+// pm "[PM] <PM name>: [#A …] <title of #A | objective> sid-xxxxxxxx" (#2941), none "<repo> sid-xxxxxxxx". The suffix is the first 8
 // hex digits of a UUID session id, lower-cased; a non-UUID id gets none. Matching reads the suffix
 // through SESSION_NAME_SUFFIX_RE only. Design: docs/architecture/cross-session-messaging.md.
 
@@ -27,16 +27,16 @@ function sessionSuffix(sessionId) {
   return typeof sessionId === "string" && UUID_RE.test(sessionId) ? ` sid-${sessionId.slice(0, 8).toLowerCase()}` : "";
 }
 
-// composeSessionName({kind, refs, title, repo, sessionId}) -> the name; pure. The issue numbers
-// and the suffix are never cut, only the title.
+// composeSessionName({kind, name, refs, title, repo, sessionId}) -> the name; pure. The issue numbers
+// and the suffix are never cut, only the title. name is the PM name (display only).
 function composeSessionName(o) {
-  const { kind, tag, refs, title, repo, sessionId } = o || {};
+  const { kind, name, refs, title, repo, sessionId } = o || {};
   if (!KINDS.includes(kind)) throw new Error(`session-name: unknown kind ${JSON.stringify(kind)}`);
   const parts = [];
   if (kind === "none") {
     parts.push(cleanTitle(repo));
   } else {
-    if (kind === "pm") parts.push("[PM]", typeof tag === "string" && tag ? `${tag}:` : null);
+    if (kind === "pm") parts.push("[PM]", typeof name === "string" && name ? `${name}:` : null);
     parts.push(...(Array.isArray(refs) ? refs : []).map(refLabel), cleanTitle(title));
   }
   return parts.filter(Boolean).join(" ") + sessionSuffix(sessionId);
@@ -59,15 +59,15 @@ function splitLeadingRefs(text) {
   return { refs, rest: "" };
 }
 
-// parsePmInitArgs(args) -> {tag, refs, objective} for `<tag> [#A…] [theme]`: the first word is the
-// tag unless it is an issue ref (tag null then; validity is schema.isValidPmTag), then the leading
-// refs, and the verbatim rest as the objective (null when empty).
+// parsePmInitArgs(args) -> {name, refs, objective} for `<name> [#A…] [theme]`: the first word is the
+// PM name unless it is an issue ref (null then; validity is schema.isValidPmName), then the leading refs,
+// and the verbatim rest as the objective (null when empty).
 function parsePmInitArgs(args) {
   const text = textOf(args);
   const m = text.match(/[^\s,]+/);
-  const tag = m && !isRefWord(m[0]) ? m[0] : null;
-  const { refs, rest } = splitLeadingRefs(tag ? text.slice(m.index + m[0].length) : text);
-  return { tag, refs, objective: rest || null };
+  const name = m && !isRefWord(m[0]) ? m[0] : null;
+  const { refs, rest } = splitLeadingRefs(name ? text.slice(m.index + m[0].length) : text);
+  return { name, refs, objective: rest || null };
 }
 
 // parsePmAssignArgs(args) -> {refs, reason} for `/pm-add|/pm-remove #A… [reason]` (reason null when empty).

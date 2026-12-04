@@ -1,7 +1,7 @@
 # PM Handoff Template
 
 The handoff a PM session hands to its session-downstream through `/resume-session --from <full session id>`.
-The typed `/resume-session --from` lets the hook copy the PM tag, the assigned list, the theme and the issue sequence table; read them with `node "$AGENTS_MAIN_ROOT/bin/pm-state" show --session <sid>`.
+The typed `/resume-session --from` lets the hook copy the PM id, the PM name, the assigned list, the theme and the issue sequence table; read them with `node "$AGENTS_MAIN_ROOT/bin/pm-state" show --session <sid>`.
 Carry the conversation context only; never write the assigned list or the issue sequence table into the handoff, because the PM state owns both.
 
 ## Sections

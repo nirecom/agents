@@ -176,5 +176,3 @@ module.exports = {
   resolveOwnerRepoFromOrigin, parseOwnerRepoFromApiUrl, fetchAncestorChains, classifyGraphqlResult, batchedGraphql, refKey, META_LABEL,
   MAX_ANCESTOR_DEPTH, OWNER_REPO_RE,
 };
-// fetchSubIssueTree lives in ./sub-issue-tree.js (it reads the PM field, which needs this module first).
-module.exports.fetchSubIssueTree = (refs, opts) => require("./sub-issue-tree").fetchSubIssueTree(refs, opts);

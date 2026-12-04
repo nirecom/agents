@@ -28,7 +28,7 @@ function findingsOf(sid) {
   }
 }
 
-// The undecidable reason names local holders (pm-field-unset-held: <tags>); only its code reaches a hint.
+// The undecidable reason carries refs and details (owner-undecidable: <ref>=<reason>); only its code reaches a hint.
 const reasonCode = (r) => String(r || "").split(":")[0].replace(/[^A-Za-z0-9_-]/g, "") || "unknown";
 
 // routeOf(sid, {runId}) -> {route:"pm", pms} | {route:"subagent"} | {route:"ask", reason, pms, failure}.
@@ -57,7 +57,7 @@ const FORGE_CLASSES = () => [FF().TIMEOUT, FF().BUDGET_EXHAUSTED, FF().SPAWN_FAI
 // Only the forge time-out classes carry a next action; any other failure shows its reason code alone.
 function askHint(step, reason, pms, failure) {
   const action = failure && FORGE_CLASSES().includes(failure) ? ` ${FF().nextActionOf(failure)}` : "";
-  const choices = (pms || []).map((p) => `the assigned PM ${safe(p.tag)} ${safe(p.session_id)} (rerun next-step --gate --audit-route pm:${safe(p.tag)})`);
+  const choices = (pms || []).map((p) => `the assigned PM ${safe(p.name)} ${safe(p.session_id)} (rerun next-step --gate --audit-route pm:${safe(p.id)})`);
   choices.push(`the conventional supervisor audit (you run echo "<<${CONVENTIONAL_AUDIT_CHOSEN_NAME}: ${safe(step)} <reason>>>" via Bash and the user approves it in the permission dialog)`);
   if (reason !== "several-assigned-pms") choices.push("waiting and rerunning next-step --gate later");
   return `The destination of the plan stage audit is not decided (${safe(reason)}), so no audit is armed yet.${action} ` +
@@ -65,13 +65,20 @@ function askHint(step, reason, pms, failure) {
     choices.join(", or ") + ". Do not ask for plan approval and do not emit the completion sentinel yet.";
 }
 
-// pickRequested(sid, value) -> {pm} | {refused}: `pm` or `pm:<tag>` among the current decided candidates.
+// pickRequested(sid, value) -> {pm} | {refused}: `pm` or `pm:<id|name>` among the current decided candidates;
+// the value resolves to a PM id the way every PM reference does (scan.resolvePmRef), then compares by id.
 function pickRequested(sid, value) {
   const m = /^pm(?::([A-Za-z0-9_.-]+))?$/.exec(value);
   if (!m) return { refused: "audit-route-invalid", pms: [] };
   const r = routeOf(sid, { runId: null });
   const cands = r.route === "subagent" ? [] : r.pms;
-  const pm = m[1] ? cands.find((c) => c.tag === m[1]) : (cands.length === 1 ? cands[0] : null);
+  const byRef = (v) => {
+    let hit;
+    try { hit = require(path.join(ROOT, "hooks", "pm-session", "scan")).resolvePmRef(v).pm; } catch { hit = null; }
+    const id = hit && typeof hit.pm.id === "string" ? hit.pm.id : v;
+    return cands.find((c) => c.id === id) || null;
+  };
+  const pm = m[1] ? byRef(m[1]) : (cands.length === 1 ? cands[0] : null);
   if (pm) return { pm };
   const whole = r.route === "ask" && cands.length === 0;
   return { refused: whole ? r.reason : "audit-route-not-a-candidate", pms: cands, failure: whole ? r.failure : null };

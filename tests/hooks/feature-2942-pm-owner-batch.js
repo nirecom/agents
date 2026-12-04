@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions/owner-child.js
-// Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, pm-field, owner-batch, issue-2942
+// Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, pm-field, owner-batch, issue-2942, issue-3205
+// #3205: the owner is read from the PM states (the issue itself, else its nearest held ancestor), not from a PM field.
 // #2942 S21: the workflow role's owner lookup asks `bin/pm-state owner` once for every issue local state could
 // not decide, under one SPAWN_CAP_MS slice that, with the tree-kill margin, fits the 5 s PostCompact deadline.
 // The world is tests/hooks/feature-3019-pm-instructions/world.js; owner spawns are counted by ./feature-2942-pm-owner-batch/spawn-probe.js.
@@ -33,17 +34,17 @@ process.env.CLAUDE_TRANSCRIPT_BASE_DIR = path.join(TMP, "transcripts-top");
 fs.mkdirSync(process.env.CLAUDE_TRANSCRIPT_BASE_DIR);
 const S = makeShared(TMP);
 
-// Two PMs, neither listing the issue in its state: the PM field alone owns #4961 (PM-batchA) and #4962 (PM-batchB).
+// Two PMs: PM-batchA lists #4961 itself; PM-batchB lists #4960, the forge parent of #4962 (owned through the chain).
 const w = makeWorld(S, "batch");
 const md = { [MD_ENV]: S.md("batch", fixtureMd()) };
 const sidA = P.uuid(0x29422101);
 const sidB = P.uuid(0x29422102);
 const wf = P.uuid(0x29422103);
-w.pm(sidA, P.pm({ tag: "PM-batchA", issues: [] }));
-w.pm(sidB, P.pm({ tag: "PM-batchB", issues: [] }));
+w.pm(sidA, P.pm({ id: "pm-batchaaaaa", name: "PM-batchA", issues: [4961] }));
+w.pm(sidB, P.pm({ id: "pm-batchbbbbb", name: "PM-batchB", issues: [4960] }));
 w.plain(wf);
 w.intent(wf, ["#4961", "#4962"]);
-w.field({ "o/r#4961": "PM-batchA", "o/r#4962": "PM-batchB" });
+w.setMap({ "o/r#4962": { parent: { number: 4960, repo: "o/r" } } });
 
 // hookCounted(file, event) -> {r, spawns}: the hook run with the spawn probe preloaded; spawns are the argv
 // lists of every `bin/pm-state owner` process the run started.
@@ -73,7 +74,7 @@ caseEnd();
 
 caseBegin("owner-batch-hook-names-both-owners", "hooks/lib/pm-instructions/role.js");
 for (const [file, event] of HOOKS) {
-  test(`B3 ${event}: a workflow session with two field-owned issues names both owners under role=workflow`, () => {
+  test(`B3 ${event}: a workflow session with two PM-owned issues (one direct, one through its parent) names both owners under role=workflow`, () => {
     const r = w.hook(file, wf, event, md);
     assert.strictEqual(r.code, 0, bad(r));
     assert.ok(r.ctx.includes("[pm-instructions role=workflow"), bad(r));
@@ -96,16 +97,16 @@ for (const [file, event] of HOOKS) {
 }
 caseEnd();
 
-// One owned issue (#4971) and one whose forge read fails (#4972): `bin/pm-state owner` exits 1 for the batch,
-// so the whole batch fails open — no block, no partial owner, one reason line. The SessionStart reason line
-// also pins the fractional sliceMs fix: a RangeError from spawnSync was swallowed with no line at all.
+// One owned issue (#4971, through its parent #4970) and one whose forge read fails (#4972): `bin/pm-state owner`
+// exits 1 for the batch, so the whole batch fails open — no block, no partial owner, one reason line. The
+// SessionStart reason line also pins the fractional sliceMs fix: a RangeError from spawnSync was swallowed with no line at all.
 const wf2 = makeWorld(S, "batch-partial");
 const sidP = P.uuid(0x29422104);
 const wfP = P.uuid(0x29422105);
-wf2.pm(sidP, P.pm({ tag: "PM-batchP", issues: [] }));
+wf2.pm(sidP, P.pm({ id: "pm-batchppppp", name: "PM-batchP", issues: [4970] }));
 wf2.plain(wfP);
 wf2.intent(wfP, ["#4971", "#4972"]);
-wf2.setMap({ "o/r#4971": { parent: null, pm: "PM-batchP" }, "o/r#4972": { fail: true } });
+wf2.setMap({ "o/r#4971": { parent: { number: 4970, repo: "o/r" } }, "o/r#4972": { fail: true } });
 const reasonLines = (err) => String(err).split(/\r?\n/).filter((l) => l.startsWith("pm-instructions:"));
 
 caseBegin("owner-batch-partial-failure-fail-open", "hooks/lib/pm-instructions/role.js");

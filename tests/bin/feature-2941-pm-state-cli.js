@@ -1,7 +1,7 @@
 "use strict";
 // tests/bin/feature-2941-pm-state-cli.js
 // Tests: bin/pm-state, bin/lib/pm-state/cli.js, bin/lib/pm-state/ancestry.js, bin/lib/pm-state/sequence.js, bin/lib/pm-state/owner.js
-// Tags: TL2, scope:issue-specific, pm-session, cli, forge, issue-2942, owner-batch
+// Tags: TL2, scope:issue-specific, pm-session, cli, forge, issue-2942, issue-3205, owner-batch
 // #2941 bin/pm-state show / list / owner / set-sequence / set-reason against a seeded PM world; the forge is a
 // fake gh on PATH (black-box: no assumption on the deps shape of cli.js). Dispatcher only.
 // TL3 gap: real gh against a live GitHub sub-issue tree is not exercised.

@@ -19,10 +19,9 @@ function setup(S, which) {
   const pmSid = P.uuid(0x30190901);
   const wf = P.uuid(0x30190902);
   const plain = P.uuid(0x30190903);
-  w.pm(pmSid, P.pm({ tag: "PM-hook", issues: [4901] }));
+  w.pm(pmSid, P.pm({ id: "pm-hookaaaaaa", name: "PM-hook", issues: [4901] }));
   w.plain(wf);
   w.intent(wf, ["#4901"]);
-  w.field({ "o/r#4901": "PM-hook" });
   w.plain(plain);
   return { w, pmSid, wf, plain };
 }
@@ -79,14 +78,13 @@ function originDir(S, name, origin) {
 }
 
 // hookHomeRepo: both hooks resolve a workflow session's bare intent #N against the hook cwd's origin (the
-// owner spawn runs `bin/pm-state owner` there), so the PM field set on ownerA/repoA#N injects its PM only
-// when the session runs in ownerA/repoA; in ownerB/repoB the field of ownerB/repoB#N is empty.
+// owner spawn runs `bin/pm-state owner` there), so a PM holding ownerA/repoA#N is injected only when the
+// session runs in ownerA/repoA; in ownerB/repoB no PM holds ownerB/repoB#N.
 function hookHomeRepo(S) {
   const w = makeWorld(S, "hook-home");
   const pmSid = P.uuid(0x30190a01);
   const wf = P.uuid(0x30190a02);
-  w.pm(pmSid, P.pm({ tag: "PM-hookhome", issues: [{ number: 4950, repo: "ownerA/repoA" }] }));
-  w.field({ "ownerA/repoA#4950": "PM-hookhome" });
+  w.pm(pmSid, P.pm({ id: "pm-hookhomeaa", name: "PM-hookhome", issues: [{ number: 4950, repo: "ownerA/repoA" }] }));
   w.plain(wf);
   w.intent(wf, ["#4950"]);
   const md = { [MD_ENV]: S.md("hook-home", fixtureMd()) };
@@ -100,7 +98,8 @@ function hookHomeRepo(S) {
       const r = hookIn(w, S, file, event, wf, inA, md, neutral);
       assert.strictEqual(r.code, 0, bad(r));
       assert.ok(r.ctx.includes("[pm-instructions role=workflow"), `no workflow block: ${bad(r)}`);
-      assert.ok(r.ctx.includes("PM-hookhome") && r.ctx.includes(pmSid), `the PM is not named: ${bad(r)}`);
+      assert.ok(r.ctx.includes("PM-hookhome") && r.ctx.includes("pm-hookhomeaa"), `the PM is not named: ${bad(r)}`);
+      assert.ok(!r.ctx.includes(pmSid), `the PM session id was injected: ${bad(r)}`);
     });
     test(`hook-home-repo-${event}: input cwd origin ownerB/repoB, process cwd without origin -> no PM block`, () => {
       const r = hookIn(w, S, file, event, wf, inB, md, neutral);
@@ -111,7 +110,8 @@ function hookHomeRepo(S) {
       const r = hookIn(w, S, file, event, wf, inA, md);
       assert.strictEqual(r.code, 0, bad(r));
       assert.ok(r.ctx.includes("[pm-instructions role=workflow"), `no workflow block: ${bad(r)}`);
-      assert.ok(r.ctx.includes("PM-hookhome") && r.ctx.includes(pmSid), `the PM is not named: ${bad(r)}`);
+      assert.ok(r.ctx.includes("PM-hookhome") && r.ctx.includes("pm-hookhomeaa"), `the PM is not named: ${bad(r)}`);
+      assert.ok(!r.ctx.includes(pmSid), `the PM session id was injected: ${bad(r)}`);
     });
     test(`hook-home-repo-${event}: cwd origin ownerB/repoB, the same bare intent #N -> no PM block`, () => {
       const r = hookIn(w, S, file, event, wf, inB, md);
@@ -129,10 +129,9 @@ function startup(S) {
   const pmSid = P.uuid(0x30190b01);
   const wf = P.uuid(0x30190b02);
   const fresh = P.uuid(0x30190b03);
-  w.pm(pmSid, P.pm({ tag: "PM-startup", issues: [4902] }));
+  w.pm(pmSid, P.pm({ id: "pm-startupaaa", name: "PM-startup", issues: [4902] }));
   w.plain(wf);
   w.intent(wf, ["#4902"]);
-  w.field({ "o/r#4902": "PM-startup" });
   const md = { [MD_ENV]: S.md("hook-startup", fixtureMd()) };
   const START = { source: "startup" };
   test("hook-SessionStart-startup: a fresh session id without a state file -> no block, the session-id line intact", () => {

@@ -3,7 +3,8 @@
 // A world is its own pinned state/plans pair: the PM owner lookup scans every state file, so worlds never
 // share one. Every child (probe, CLI, hook) runs from one fixture repo (origin github.com/o/r) with the
 // #2941 fake gh first on PATH, no session id, an empty transcript base and a temp HOME. The PM owner of an
-// issue is the fake gh map's PM field value (W.field), read by `bin/pm-state owner` (#2942).
+// issue is the active PM whose state lists it, else the one listing its nearest ancestor in the fake gh map
+// (W.setMap parent chains), read by `bin/pm-state owner` (#2942, #3205).
 const cp = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -114,13 +115,6 @@ function makeWorld(S, name) {
     fs.writeFileSync(f, `# Session progress\n\n## Current state\n\nfixture\n\n## Facts to carry over\n\n### User decisions\n\n- ${factLine}\n`);
   });
   W.setMap = (m) => fs.writeFileSync(W.map, JSON.stringify(m));
-  // field({"o/r#N": tag|null}) -> sets the Projects v2 PM field of those issues in the fake gh map (#2942: the
-  // owner is read from this field, never from the PM state's issue list); other map keys of an entry are kept.
-  W.field = (values) => {
-    const m = JSON.parse(fs.readFileSync(W.map, "utf8"));
-    for (const [k, tag] of Object.entries(values)) m[k] = Object.assign({}, m[k], { pm: tag });
-    W.setMap(m);
-  };
   W.ghCalls = () => fs.readFileSync(W.log, "utf8").split("\n").filter(Boolean).length;
   W.ghLog = () => fs.readFileSync(W.log, "utf8");
   // env(extra) -> the child env; an extra value of null removes that key.

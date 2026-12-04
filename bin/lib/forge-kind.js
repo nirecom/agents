@@ -1,12 +1,13 @@
 "use strict";
-// The forge kind of a checkout's origin (#2942): the PM field lives on GitHub Projects v2 only, so a
-// gitlab (or unknown) origin skips every PM field read and write before any gh call.
+// The forge kind of a checkout's origin (#2942): owner lookup and the overlap check walk sub-issue parents except
+// on gitlab, which decides from direct holders alone, before any gh call (#3205).
 //   forgeKindOf({origin?, cwd?}) -> "github" | "gitlab" | "unknown"
+//   walksSubIssueParents(kind) -> false only for "gitlab"; the one place both owner and the overlap check ask.
 // origin is a remote URL; without it the cwd's `git remote get-url origin` is read (a local git call).
 
 const { spawnSync } = require("child_process");
-const { buildGitSpawn } = require("../../workflow/lib/workflow-init/spawn-env");
-const { resolveForgeTarget } = require("../../../hooks/lib/parse-remote-url");
+const { buildGitSpawn } = require("../workflow/lib/workflow-init/spawn-env");
+const { resolveForgeTarget } = require("../../hooks/lib/parse-remote-url");
 
 const ORIGIN_TIMEOUT_MS = 1000;
 
@@ -28,4 +29,6 @@ function forgeKindOf(opts) {
   }
 }
 
-module.exports = { forgeKindOf, originOf, ORIGIN_TIMEOUT_MS };
+const walksSubIssueParents = (kind) => kind !== "gitlab";
+
+module.exports = { forgeKindOf, originOf, walksSubIssueParents, ORIGIN_TIMEOUT_MS };

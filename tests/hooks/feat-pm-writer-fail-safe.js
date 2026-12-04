@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feat-pm-writer-fail-safe.js
 // Tests: hooks/pm-session/writer.js, hooks/user-prompt-submit-issue-title/title.js, bin/workflow/workflow-init-driver
-// Tags: TL1, TL2, scope:common, issue-2942, pm-session, user-prompt-submit, fail-safe, driver, pm-field, one-owner
+// Tags: TL1, TL2, scope:common, issue-2942, pm-session, user-prompt-submit, fail-safe, driver, one-owner
 // #2942 S1 fail-safe: the PM writer refuses (block with a reason) when a PM command (hit or undecidable)
 // meets an unreadable state, or a PM session meets an undecidable prompt; any other prompt passes.
 // title.respond turns a throwing writer into a refusal only for PM-command prompts. The driver maps an
@@ -134,176 +134,116 @@ test("an unreadable state (isPmSession throws) -> ACTION=blocked REASON=pm-sessi
 });
 caseEnd();
 
-// #2942 S7: one issue has one owning PM. /pm-add and /pm-init refuse an issue whose ancestor carries another live
-// PM, or whose descendant carries an explicit PM, naming that PM's tag; an accepted change writes the PM field.
-// TL3 gap: a real sub-issue tree deeper than the fake gh's nesting cap, or one that needs pagination;
-// PM field values a person edited on the board between the check and the write.
+// #2942 S7 / #3205: one issue has one owning PM, read from the PM states (no PM field). /pm-add and /pm-init refuse
+// an issue whose ancestor or descendant another live PM's state holds, naming that PM; an accepted change is
+// recorded in the PM state only. Each case runs in an empty state dir with the PM id migration recorded as done.
+// TL3 gap: a real sub-issue tree deeper than the fake gh's nesting cap, or one that needs pagination.
 const X = require("../lib/pm-s3-fixture");
 const { G } = X;
+const DONE = { version: 1, local_done_at: "2026-12-01T00:00:00.000Z", notes_done_at: "2026-12-01T00:00:00.000Z", done_at: "2026-12-01T00:00:00.000Z" };
+const iso = (fn) => () => X.F.alone(() => {
+  fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, "pm-id-migration.json"), JSON.stringify(DONE));
+  try { return fn(); } finally { G.mode(null); }
+});
+const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 let ooN = 0;
 const ooSid = () => P.uuid(0x29420400 + (++ooN));
-const ooSeed = (o) => { const s = ooSid(); P.seedPm(s, P.pm(o)); return s; };
+// ooSeed(o) -> sid of an id-shaped PM (o.name, o.issues, o.archived_at?).
+const ooSeed = (o) => { const s = ooSid(); P.seedPm(s, P.pm(Object.assign({ id: `pm-oneownera${B32[ooN % 32]}` }, o))); return s; };
 const R = (num) => ({ number: num, repo: "o/r" });
-// forge(map) — the same PM values reach the writer whether it reads them from gh or from the injected field.
-function forge(map) {
-  G.setMap(map);
-  const seedValues = {};
-  for (const [k, v] of Object.entries(map)) if (v.pm) seedValues[k] = v.pm;
-  return X.field(seedValues);
-}
+const nums = (sid) => P.readPm(sid).issues.map((i) => i.number);
 const refusedNaming = (r, t) => typeof r.block === "string" && r.block.includes(t);
+const accepted = (r) => !r.block && !r.threw;
 
 caseBegin("one-owner-per-issue", "hooks/pm-session/writer.js");
-test("A1 /pm-add of an issue whose ancestor carries another live PM is refused, naming that PM", () => {
-  ooSeed({ tag: "PM-anc1", issues: [] });
-  const me = ooSeed({ tag: "PM-me1", issues: [10200] });
+test("A1 /pm-add of an issue whose ancestor another live PM holds is refused, naming that PM", iso(() => {
+  ooSeed({ name: "PM-anc1", issues: [10203] });
+  const me = ooSeed({ name: "PM-me1", issues: [10200] });
   const before = P.readPm(me);
-  const f = forge({ "o/r#10201": { parent: R(10202) }, "o/r#10202": { parent: R(10203) }, "o/r#10203": { pm: "PM-anc1" } });
-  const r = X.write(me, P.wrapped("pm-add", "#10201 reason"), { pmField: f });
+  G.setMap({ "o/r#10201": { parent: R(10202) }, "o/r#10202": { parent: R(10203) } });
+  const r = X.write(me, P.wrapped("pm-add", "#10201 reason"));
   assert.ok(refusedNaming(r, "PM-anc1"), JSON.stringify(r));
   assert.deepStrictEqual(P.readPm(me), before);
-  assert.strictEqual(f.writes.length, 0, JSON.stringify(f.writes));
-});
-test("A2 /pm-add of an issue whose descendant carries an explicit PM is refused, naming that PM", () => {
-  ooSeed({ tag: "PM-desc2", issues: [] });
-  const me = ooSeed({ tag: "PM-me2", issues: [10210] });
+}));
+test("A2 /pm-add of an issue whose descendant another live PM holds is refused, naming that PM", iso(() => {
+  ooSeed({ name: "PM-desc2", issues: [10213] });
+  const me = ooSeed({ name: "PM-me2", issues: [10210] });
   const before = P.readPm(me);
-  const f = forge({ "o/r#10211": {}, "o/r#10212": { parent: R(10211) }, "o/r#10213": { parent: R(10212), pm: "PM-desc2" } });
-  const r = X.write(me, P.wrapped("pm-add", "#10211 reason"), { pmField: f });
+  G.setMap({ "o/r#10212": { parent: R(10211) }, "o/r#10213": { parent: R(10212) } });
+  const r = X.write(me, P.wrapped("pm-add", "#10211 reason"));
   assert.ok(refusedNaming(r, "PM-desc2"), JSON.stringify(r));
   assert.deepStrictEqual(P.readPm(me), before);
-  assert.strictEqual(f.writes.length, 0);
-});
-test("A3 /pm-init with an issue under another live PM is refused the same way; no PM is created", () => {
-  ooSeed({ tag: "PM-anc3", issues: [] });
+}));
+test("A3 /pm-init with an issue under another live PM is refused the same way; no PM is created", iso(() => {
+  ooSeed({ name: "PM-anc3", issues: [10222] });
   const me = ooSid();
   P.seedState(me);
-  const f = forge({ "o/r#10221": { parent: R(10222) }, "o/r#10222": { pm: "PM-anc3" } });
-  const r = X.write(me, P.wrapped("pm-init", "PM-me3 #10221 theme"), { pmField: f });
+  G.setMap({ "o/r#10221": { parent: R(10222) } });
+  const r = X.write(me, P.wrapped("pm-init", "PM-me3 #10221 theme"));
   assert.ok(refusedNaming(r, "PM-anc3"), JSON.stringify(r));
   assert.ok(!P.readPm(me));
-});
-test("A4 an ancestor's field naming an ended PM does not block; the issue's field gets this PM's tag", () => {
-  ooSeed({ tag: "PM-gone4", issues: [], archived_at: "2026-11-10T00:00:00.000Z" });
-  const me = ooSeed({ tag: "PM-me4", issues: [10230] });
-  const f = forge({ "o/r#10231": { parent: R(10232) }, "o/r#10232": { pm: "PM-gone4" } });
-  const r = X.write(me, P.wrapped("pm-add", "#10231 reason"), { pmField: f });
-  assert.ok(!r.block && !r.threw, JSON.stringify(r));
-  assert.deepStrictEqual(f.writes, [{ ref: "o/r#10231", value: "PM-me4" }]);
-});
-test("A5 no PM above or below: /pm-add writes the field, then the PM state", () => {
-  const me = ooSeed({ tag: "PM-me5", issues: [10240] });
-  const f = forge({ "o/r#10241": {}, "o/r#10242": { parent: R(10241) } });
-  const r = X.write(me, P.wrapped("pm-add", "#10241 reason"), { pmField: f });
-  assert.ok(!r.block && !r.threw, JSON.stringify(r));
-  assert.deepStrictEqual(f.writes, [{ ref: "o/r#10241", value: "PM-me5" }]);
-  assert.deepStrictEqual(P.readPm(me).issues.map((i) => i.number), [10240, 10241]);
-});
-test("A6 /pm-remove clears the removed issue's field in the same command", () => {
-  const me = ooSeed({ tag: "PM-me6", issues: [10251, 10252] });
-  const f = forge({ "o/r#10251": { pm: "PM-me6" }, "o/r#10252": { pm: "PM-me6" } });
-  const r = X.write(me, P.wrapped("pm-remove", "#10252 reason"), { pmField: f });
-  assert.ok(!r.block && !r.threw, JSON.stringify(r));
-  assert.deepStrictEqual(f.writes, [{ ref: "o/r#10252", value: null }]);
-  assert.deepStrictEqual(P.readPm(me).issues.map((i) => i.number), [10251], "the PM state still lists the removed issue");
-});
-test("A7 /pm-init writes the field of every listed issue with the new tag", () => {
+}));
+test("A4 an ancestor an ended PM held does not block; the issue joins this PM's state", iso(() => {
+  ooSeed({ name: "PM-gone4", issues: [10232], archived_at: "2026-11-10T00:00:00.000Z" });
+  const me = ooSeed({ name: "PM-me4", issues: [10230] });
+  G.setMap({ "o/r#10231": { parent: R(10232) } });
+  const r = X.write(me, P.wrapped("pm-add", "#10231 reason"));
+  assert.ok(accepted(r), JSON.stringify(r));
+  assert.deepStrictEqual(nums(me), [10230, 10231]);
+}));
+test("A5 no PM above or below: /pm-add appends the issue to the PM state", iso(() => {
+  const me = ooSeed({ name: "PM-me5", issues: [10240] });
+  G.setMap({ "o/r#10242": { parent: R(10241) } });
+  const r = X.write(me, P.wrapped("pm-add", "#10241 reason"));
+  assert.ok(accepted(r), JSON.stringify(r));
+  assert.deepStrictEqual(nums(me), [10240, 10241]);
+}));
+test("A6 /pm-remove drops the removed issue from the PM state with no forge call of its own", iso(() => {
+  const me = ooSeed({ name: "PM-me6", issues: [10251, 10252] });
+  G.setMap({});
+  const before = G.calls();
+  const r = X.write(me, P.wrapped("pm-remove", "#10252 reason"));
+  assert.ok(accepted(r), JSON.stringify(r));
+  // The post-lock inbox's one-time sub-issue read (#2942 meta_children baseline) is the inbox's, not the remove's.
+  const own = G.queries().slice(before).filter((q) => !/subIssues\(/.test(q));
+  assert.deepStrictEqual(own, [], "/pm-remove called gh");
+  assert.deepStrictEqual(nums(me), [10251], "the PM state still lists the removed issue");
+}));
+test("A7 /pm-init records every listed issue under the new name and a fresh PM id", iso(() => {
   const me = ooSid();
   P.seedState(me);
-  const f = forge({ "o/r#10261": {}, "o/r#10262": {} });
-  const r = X.write(me, P.wrapped("pm-init", "PM-me7 #10261 #10262 theme"), { pmField: f });
-  assert.ok(!r.block && !r.threw, JSON.stringify(r));
-  assert.deepStrictEqual(f.writes.map((w) => w.ref).sort(), ["o/r#10261", "o/r#10262"]);
-  assert.ok(f.writes.every((w) => w.value === "PM-me7"), JSON.stringify(f.writes));
+  G.setMap({});
+  const r = X.write(me, P.wrapped("pm-init", "PM-me7 #10261 #10262 theme"));
+  assert.ok(accepted(r), JSON.stringify(r));
   const pm = P.readPm(me);
-  assert.strictEqual(pm.tag, "PM-me7");
-  assert.deepStrictEqual(pm.issues.map((i) => i.number).sort(), [10261, 10262], "the PM state does not list every initialized issue");
-});
-test("A8 the descendant scan failing on the forge refuses (fail-closed), state and field untouched", () => {
-  const me = ooSeed({ tag: "PM-me8", issues: [10270] });
+  assert.strictEqual(pm.name, "PM-me7");
+  assert.match(String(pm.id), /^pm-[a-z2-7]{10}$/, JSON.stringify(pm));
+  assert.deepStrictEqual(pm.issues.map((i) => i.number).sort((a, b) => a - b), [10261, 10262], "the PM state does not list every initialized issue");
+}));
+test("A8 the ancestry read failing on the forge refuses (fail-closed), state untouched", iso(() => {
+  ooSeed({ name: "PM-oth8", issues: [10279] });
+  const me = ooSeed({ name: "PM-me8", issues: [10270] });
   const before = P.readPm(me);
-  const f = forge({ "o/r#10271": {} });
+  G.setMap({});
   G.mode("fail");
-  let r;
-  try { r = X.write(me, P.wrapped("pm-add", "#10271 reason"), { pmField: f }); } finally { G.mode(null); }
+  const r = X.write(me, P.wrapped("pm-add", "#10271 reason"));
   assert.ok(typeof r.block === "string" && r.block.length > 0, JSON.stringify(r));
   assert.deepStrictEqual(P.readPm(me), before);
-  assert.strictEqual(f.writes.length, 0);
-});
+}));
 caseEnd();
 
-caseBegin("unresolvable-owner-tag-refuses-add", "hooks/pm-session/writer.js");
-// No state on this PC holds PM-foreign9, so its owner is undecidable (tag-not-local): /pm-add fails closed.
-for (const [where, k, map] of [
-  ["the parent's", 10281, { "o/r#10281": { parent: R(10282) }, "o/r#10282": { pm: "PM-foreign9" } }],
-  ["the grandparent's", 10291, { "o/r#10291": { parent: R(10292) }, "o/r#10292": { parent: R(10293) }, "o/r#10293": { pm: "PM-foreign9" } }],
-]) {
-  test(`A9 ${where} PM field holding a tag no local state holds refuses /pm-add with a reason; field and PM state unchanged`, () => {
-    const me = ooSeed({ tag: `PM-me9-${++ooN}`, issues: [k - 1] });
-    const before = P.readPm(me);
-    const f = forge(map);
-    const values = Object.assign({}, f.values);
-    const r = X.write(me, P.wrapped("pm-add", `#${k} reason`), { pmField: f });
-    assert.ok(typeof r.block === "string" && /tag-not-local|PM-foreign9/.test(r.block), JSON.stringify(r));
-    assert.strictEqual(f.writes.length, 0, JSON.stringify(f.writes));
-    assert.deepStrictEqual(f.values, values);
-    assert.deepStrictEqual(P.readPm(me), before);
-  });
-}
-caseEnd();
-
-// #2942: /pm-remove clears only a field that still names this PM (or is empty); another PM's value stays.
-caseBegin("pm-remove-clears-only-own-field", "hooks/pm-session/writer.js");
-test("B1 /pm-remove leaves a field naming another PM and clears its own", () => {
-  const me = ooSeed({ tag: "PM-meB1", issues: [10301, 10302] });
-  const f = forge({ "o/r#10301": { pm: "PM-meB1" }, "o/r#10302": { pm: "PM-otherB1" } });
-  const r = X.write(me, P.wrapped("pm-remove", "#10301 #10302 reason"), { pmField: f });
-  assert.ok(!r.block && !r.threw, JSON.stringify(r));
-  assert.deepStrictEqual(f.writes, [{ ref: "o/r#10301", value: null }]);
-  assert.strictEqual(f.values["o/r#10302"], "PM-otherB1");
-  assert.deepStrictEqual(P.readPm(me).issues, []);
-});
-test("B2 /pm-remove with an unreadable field refuses; no write, PM state unchanged", () => {
-  const me = ooSeed({ tag: "PM-meB2", issues: [10311] });
-  const before = P.readPm(me);
-  const f = forge({ "o/r#10311": { pm: "PM-meB2" } });
-  f.read = () => ({ ok: false, reason: "timeout" });
-  const r = X.write(me, P.wrapped("pm-remove", "#10311 reason"), { pmField: f });
-  assert.ok(typeof r.block === "string" && /cannot be read/.test(r.block), JSON.stringify(r));
-  assert.strictEqual(f.writes.length, 0);
-  assert.deepStrictEqual(P.readPm(me), before);
-});
-caseEnd();
-
-// #2942: an undeterminable origin refuses a PM command that names issues; a non-GitHub origin skips the field.
-caseBegin("origin-unknown-refuses-field-io", "hooks/pm-session/writer.js");
-test("C1 origin-less checkout + qualified /pm-add refuses with the origin reason; state unchanged", () => {
-  // A state dir of its own: the earlier cases' PMs hold bare refs this origin-less cwd cannot scope (repo-unknown).
-  const saved = process.env.WORKFLOW_STATE_DIR;
-  process.env.WORKFLOW_STATE_DIR = fs.mkdtempSync(path.join(tmp, "c1-state-"));
-  try {
-    const me = ooSeed({ tag: "PM-meC1", issues: [{ number: 10321, repo: "o/r" }] });
-    const before = P.readPm(me);
-    const r = call(me, P.wrapped("pm-add", "o/r#10322 reason"));
-    assert.ok(typeof r.block === "string" && /origin cannot be determined/.test(r.block), JSON.stringify(r));
-    assert.deepStrictEqual(P.readPm(me), before);
-  } finally { process.env.WORKFLOW_STATE_DIR = saved; }
-});
-test("C2 origin-less checkout + bare /pm-add #N reports the unresolved repo first", () => {
-  const me = ooSeed({ tag: "PM-meC2", issues: [10331] });
+// #2942: an origin-less checkout cannot resolve a bare ref; the writer's origin read is bounded by forge-kind.js.
+caseBegin("origin-unknown-refuses-bare-ref", "hooks/pm-session/writer.js");
+test("C2 origin-less checkout + bare /pm-add #N refuses with the unresolved repo", () => {
+  const me = ooSeed({ name: "PM-meC2", issues: [10331] });
   const r = call(me, P.wrapped("pm-add", "#10332 reason"));
-  assert.ok(typeof r.block === "string" && /repo-unresolved/.test(r.block) && !/origin cannot be determined/.test(r.block), JSON.stringify(r));
-});
-test("C3 fieldIoOf: a GitLab origin -> null (no forge field); no origin -> refusal", () => {
-  const O = P.load("hooks/pm-session/ownership.js");
-  assert.strictEqual(O.fieldIoOf({ __origin: "https://gitlab.com/a/b.git" }, {}), null);
-  assert.throws(() => O.fieldIoOf({ __origin: null }, {}), /origin cannot be determined/);
+  assert.ok(typeof r.block === "string" && /repo-unresolved/.test(r.block), JSON.stringify(r));
 });
 // #3152: the origin stage has one source, forge-kind.js ORIGIN_TIMEOUT_MS (1000); the writer's git read uses it.
 test("C4 the writer's origin read runs git with forge-kind's ORIGIN_TIMEOUT_MS (1000)", () => {
-  const K = P.load("bin/lib/pm-field/forge-kind.js");
+  const K = P.load("bin/lib/forge-kind.js");
   assert.strictEqual(K.ORIGIN_TIMEOUT_MS, 1000, "forge-kind.js exports ORIGIN_TIMEOUT_MS = 1000 (#3152)");
-  const me = ooSeed({ tag: "PM-meC4", issues: [10341] });
+  const me = ooSeed({ name: "PM-meC4", issues: [10341] });
   const seen = [];
   const deps = Object.assign({}, DEPS, { spawnSync: (cmd, args, opts) => { seen.push({ cmd: String(cmd), args: [].concat(args || []), timeout: opts && opts.timeout }); return DEPS.spawnSync(); } });
   writer().runPmWriter({ session_id: me, prompt: P.wrapped("pm-add", "o/r#10342 reason"), cwd: tmp }, deps);

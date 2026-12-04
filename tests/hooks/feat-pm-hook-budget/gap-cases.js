@@ -1,7 +1,7 @@
 "use strict";
 // Gap cases of tests/hooks/feat-pm-hook-budget.js (#3152); the entrypoint holds their case markers.
-//   postWrite(S, cleanup, slackMs): the stages after the PM field write (the inbox read, the write's re-read) hang
-//     until their timeout and stay inside the windows budget.js gives them.
+//   postWrite(S, cleanup, slackMs): the inbox read after the PM state write hangs until its timeout and stays
+//     inside budget.inboxMs() and the hook deadline.
 //   origin(S): the production budget origin (createHookBudget with no startedAt).
 //   writerDefault(S, cleanup): the limited budget runPmWriter builds when deps carry none.
 const { test } = require("node:test");
@@ -17,7 +17,7 @@ const HANG_MS = 999999;
 const isInbox = (S, c) => c.kind === "graphql" && String(c.query || "").includes(S.INBOX_QUERY);
 
 function postWrite(S, cleanup, slackMs) {
-  const { P, G } = S;
+  const { P } = S;
   test("P1 /pm-add whose post-write inbox read hangs: accepted, the read killed within budget.inboxMs() and the hook", () => {
     const me = S.seed({ issues: [31631] });
     try {
@@ -31,34 +31,7 @@ function postWrite(S, cleanup, slackMs) {
         assert.ok(Number.isFinite(c.timeout) && c.timeout <= x.B.INBOX_MS, `inbox timeout ${c.timeout} > INBOX_MS ${x.B.INBOX_MS}: ${S.brief(x)}`);
         assert.ok(c.start + c.timeout <= x.hd + slackMs, `the inbox read runs past the hook deadline: ${S.brief(x)}`);
       }
-      assert.strictEqual(G.pmStore()[S.itemOf(31632)], me.tag, "a hung inbox never undoes the write");
-    } finally { cleanup([me.sid]); }
-  });
-  test("P2 /pm-add whose write and its re-read both hang: refused as unknown, the re-read inside writeWindow().reread", () => {
-    const me = S.seed({ issues: [31641] });
-    let wrote = false;
-    const delay = (c) => {
-      if (c.kind !== "graphql") return S.slow(400)(c);
-      if (c.mutation) { wrote = true; return HANG_MS; }
-      return wrote && !isInbox(S, c) ? HANG_MS : 400;
-    };
-    try {
-      const x = S.respond(me.sid, P.wrapped("pm-add", "#31642"), { delay });
-      const B = x.B;
-      S.assertRefusedWith(x, "timeout");
-      assert.match(x.r.block, /pm-field-write-unknown/, S.brief(x));
-      S.assertWithinHook(x);
-      const at = x.calls.findIndex((c) => c.mutation);
-      assert.ok(at >= 0, `no PM field mutation: ${S.brief(x)}`);
-      const mut = x.calls[at];
-      assert.strictEqual(mut.outcome, "ETIMEDOUT", S.brief(x));
-      assert.ok(mut.timeout <= B.WRITE_MUTATION_MS, S.brief(x));
-      const reread = x.calls.slice(at + 1).filter((c) => c.kind === "graphql" && !isInbox(S, c));
-      assert.strictEqual(reread.length, 1, `one re-read of the unknown write: ${S.brief(x)}`);
-      // writeWindow() is taken just before the mutation spawns, so its reread end is at most this.
-      const rereadEnd = Math.min(mut.start + B.WRITE_MUTATION_MS + B.WRITE_REREAD_MS, x.hd - B.INBOX_MS);
-      assert.ok(reread[0].start + reread[0].timeout <= rereadEnd + slackMs, `the re-read runs past writeWindow().reread ${Math.round(rereadEnd - x.V0)}: ${S.brief(x)}`);
-      assert.notStrictEqual(G.pmStore()[S.itemOf(31642)], me.tag, S.brief(x));
+      assert.deepStrictEqual(S.nums(me.sid).sort((a, b) => a - b), [31631, 31632], "a hung inbox never undoes the state write");
     } finally { cleanup([me.sid]); }
   });
 }
