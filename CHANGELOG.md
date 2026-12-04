@@ -420,3 +420,7 @@ Changes: A nested worktree under `.claude/worktrees/` is no longer committed by 
 ### FEATURE: PR #3235 (2026-12-04)
 Background: fix(#3196): keep cleanup pending when a session is inherited
 Changes: Fixed: a session that takes over another session's work no longer skips worktree cleanup; the `cleanup` step now stays pending until you run it.
+
+### FEATURE: PR #3234 (2026-12-04)
+Background: fix(#3183): say who runs the acceptance sentinels and when the dialog...
+Changes: Fixed: acceptance and re-approval guidance no longer reads as if you must run a workflow sentinel yourself; Claude runs it after you agree, and you approve it in the permission dialog.
