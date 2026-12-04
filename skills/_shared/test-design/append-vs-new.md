@@ -23,7 +23,7 @@
 - `dup-group-keep:cross-hook` and `dup-group-keep:distinct-layer` stay valid vocabulary for the post-hoc consolidation judgement of `bash "$AGENTS_MAIN_ROOT/bin/audit-tests.sh" --dup-groups`, but they are **not** a waiver of the append rule and never justify a new file on their own.
 - `time-hard-limit` is a claim, not an indulgence: name it only when the helper's `--with-time` row says `time-hard-limit`.
 - Tagging a file where that does not hold is a false claim — review-tests disproves it from the helper's `excluded` and `reason` columns.
-- The sole human-discretion exception is the `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` sentinel, set explicitly by the user.
+- The sole human-discretion exception is the `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` sentinel: the user decides to accept, and the main conversation runs it (`skills/review-tests/SKILL.md` `## Rules`).
 
 ## How the decision is made
 

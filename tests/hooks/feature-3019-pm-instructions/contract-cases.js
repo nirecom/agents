@@ -95,6 +95,15 @@ const DUTIES = [
   ["workflow", "before-plan-confirm", "follows the audit-wait hint into the Review request", /audit-wait[^\n]*## Review request/],
   ["workflow", "before-user-verification", "lets get-release-approval run the Review request", /get-release-approval[^\n]*## Review request/],
   ["workflow", "after-final-report", "reports completion to the assigned PM", /report completion to (?:the|each) assigned PM/i],
+  // #3183: a sentinel is run by its session; the user answers and approves only a dialog its run opens.
+  ["pm", "session-start", "names the sentinel's runner, answerer and dialog approver", /the session it belongs to runs it[^\n]*answers[^\n]*only the user approves/i],
+  ["workflow", "issue-start", "names the sentinel's runner, answerer and dialog approver", /this session runs it[^\n]*answers[^\n]*only the user approves/i],
+  ["pm", "session-start", "never says that the user emits a sentinel", /never tell the user or a session that the user emits a sentinel/i],
+  ["pm", "session-start", "lets Jev answer only a low AskUserQuestion about a sentinel", /\(or Jev, only for a `low` `AskUserQuestion`\) answers/],
+  ["workflow", "issue-start", "lets Jev answer only a low AskUserQuestion about a sentinel", /\(or Jev, only for a `low` `AskUserQuestion`\) answers/],
+  ["pm", "session-start", "waits for dialog approval only when the run opens one", /if running it opens a permission dialog, only the user approves that dialog[^\n]*if none opens, wait for none/i],
+  ["workflow", "issue-start", "waits for dialog approval only when the run opens one", /if running it opens a permission dialog, only the user approves that dialog[^\n]*if none opens, wait for none/i],
+  ["workflow", "before-user-verification", "runs the conventional-audit sentinel after the user's choice; the dialog Allow records it", /after the user chooses it, you run `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN`[^\n]*the user's Allow in the permission dialog[^\n]*records it/i],
 ];
 
 // realDuties: the real md (no MD_ENV) rendered per recipient x timing carries each key duty's directive.

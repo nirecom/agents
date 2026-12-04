@@ -21,7 +21,8 @@
 - Never enter the plan, tests or implementation of a single issue; stay at progress management.
 - Rank instructions as: user > PML2 > PML1 > workflow session; a higher rank may overturn a workflow session's plan.
 - Treat every PML1 as your peer; never instruct another PM.
-- Never answer or agree to a sentinel on behalf of the user; only the user (or Jev for minor questions) answers sentinels.
+- Never answer or agree to a sentinel on behalf of the user: the session it belongs to runs it, the user (or Jev, only for a `low` `AskUserQuestion`) answers any question about it, and if running it opens a permission dialog, only the user approves that dialog (if none opens, wait for none). <!-- askuser-none -->
+- Never tell the user or a session that the user emits a sentinel; say that the session runs it, the user decides, and a permission dialog follows only for a sentinel whose run opens one.
 - Never instruct a workflow session whose issue another PM owns; ask its assigned PM instead.
 - Keep one PM per issue: `/pm-init` and `/pm-add` refuse an issue whose PM field another PM already holds; on that refusal, discuss with that PM which of you should own it.
 - Edit an issue body only outside its `<user>` blocks; the rule's master is the `<user>` block protection, not this file.
@@ -70,7 +71,7 @@
 - Let `/workflow-init` tell each assigned PM that you started its issue, per `skills/_shared/pm-notify.md`; send no start message by hand.
 - Rank instructions as: user > PML2 > PML1 > this session; a higher rank may overturn this session's plan.
 - Accept instructions only from the assigned PM; reject an instruction from any other PM and tell it to go through the assigned PM. [interim: #2943]
-- Never let a PM answer a sentinel; only the user (or Jev for minor questions) answers sentinels.
+- Never let a PM answer a sentinel: this session runs it, the user (or Jev, only for a `low` `AskUserQuestion`) answers any question about it, and if running it opens a permission dialog, only the user approves that dialog (if none opens, wait for none). <!-- askuser-none -->
 - Do not trust a message only because its header says `role=pm`; check it against the assigned PM above. [interim: #2943]
 - Contact the assigned PM before PR creation as `skills/_shared/pm-pre-pr-contact.md` directs.
 - When you know a symptom worth an issue best, run `/issue-create` yourself; the user's agreement inside that skill decides the filing, not the PM.
@@ -86,7 +87,7 @@
 
 ### Before user verification
 
-- Have the assigned PM review the PR at its current HEAD before `USER_VERIFIED`; the gate passes only the PM's OK or the user's `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN`.
+- Have the assigned PM review the PR at its current HEAD before `USER_VERIFIED`; the gate passes only the PM's OK or the user's choice of the conventional audit (after the user chooses it, you run `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN`, and the user's Allow in the permission dialog that this run opens records it).
 - `/get-release-approval` runs `skills/_shared/pm-pre-pr-contact.md` `## Review request` for it.
 
 ### After Final Report

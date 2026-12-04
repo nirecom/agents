@@ -4,8 +4,7 @@
 # Drift guard: SKILL.md and agent prompt files must not hardcode ~/.workflow-plans or
 # ${WORKFLOW_PLANS_DIR:-...} outside Bash code blocks. Read/Write tool arguments never pass through
 # bash, so such prose is taken literally; use the <PLANS_DIR> placeholder (Step 0 preamble) instead.
-# Inside fenced bash blocks both forms are correct, so fenced content is stripped before grepping.
-# Expected: FAILS before the Step 0 inlining migration, PASSES after.
+# Inside fenced bash blocks both forms are correct, so the scan skips fenced content.
 set -u
 
 # Timeout guard — portable across macOS (no `timeout`) and Linux.
@@ -18,6 +17,11 @@ if [ -z "${_TIMEOUT_WRAPPED:-}" ]; then
     fi
 fi
 
+SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=tests/lib/harness.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+
+# Local wrapper (no seconds argument): defined after the harness on purpose, so it overrides its copy.
 run_with_timeout() {
     if command -v timeout >/dev/null 2>&1; then
         timeout 60 "$@"
@@ -26,73 +30,51 @@ run_with_timeout() {
     fi
 }
 
-SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# One awk process scans every file: per-file spawns exceed the self-timeout on Windows.
+# Fenced lines are skipped (bash expands both forms there) and the fence state resets per file.
+# A file's A hits come before its B hits; the reported line number is the file's own (FNR).
+SCAN_PROGRAM='
+FNR == 1 { printf "%s", b_hits; b_hits = ""; in_block = 0 }
+/^```/ { in_block = !in_block; next }
+in_block { next }
+index($0, "~/.workflow-plans") { print FILENAME ":A:" FNR ":" $0 }
+index($0, "${WORKFLOW_PLANS_DIR:-") { b_hits = b_hits FILENAME ":B:" FNR ":" $0 "\n" }
+END { printf "%s", b_hits }
+'
 
-# Files exempted from the scan (matched by path suffix):
-#   - skills/_shared/resolve-plans-dir.md : canonical documentation of both
-#     patterns (defines and explains <PLANS_DIR> resolution).
-#   - skills/_shared/confirm-plan.md      : single rationale-sentence mention
-#     of ~/.workflow-plans/ when explaining the breadcrumb behavior.
-EXEMPT_SUFFIXES=(
-    "skills/_shared/resolve-plans-dir.md"
-    "skills/_shared/confirm-plan.md"
-)
-
-is_exempt() {
-    local path="$1"
-    local suffix
-    for suffix in "${EXEMPT_SUFFIXES[@]}"; do
-        case "$path" in
-            *"$suffix") return 0 ;;
-        esac
-    done
-    return 1
-}
-
-# Strip fenced code block content (lines between ``` fences). Both forms
-# of the banned patterns are legal inside bash code blocks, where bash does
-# expand them.
-strip_code_blocks() {
-    awk 'BEGIN{in_block=0} /^```/{in_block=!in_block; next} !in_block{print}'
-}
-
+case_begin "plans-dir-drift-guard" "skills/_shared/resolve-plans-dir.md"
 echo "=== skills/agents plans-dir drift guard ==="
 echo "SCRIPT_CHECKOUT_ROOT: $SCRIPT_CHECKOUT_ROOT"
 echo ""
 
 violations_file=$(mktemp)
-trap 'rm -f "$violations_file"' EXIT
+list_file=$(mktemp)
+trap 'rm -f "$violations_file" "$list_file"' EXIT
 
 # Enumerate every .md under skills/ and agents/. find -print0 + while-read -d ''
 # survives spaces / unusual filenames; sorted for deterministic output.
-scanned=0
+scan_error=""
+(set -o pipefail; run_with_timeout find "$SCRIPT_CHECKOUT_ROOT/skills" "$SCRIPT_CHECKOUT_ROOT/agents" -type f -name '*.md' -print0 | sort -z > "$list_file") ||
+    scan_error="file enumeration failed"
+
+# Exempt: resolve-plans-dir.md documents both patterns; confirm-plan.md mentions
+# ~/.workflow-plans/ once, in a rationale sentence about the breadcrumb behavior.
+scan_files=()
 exempted=0
 while IFS= read -r -d '' file; do
-    if is_exempt "$file"; then
-        exempted=$((exempted + 1))
-        continue
-    fi
-    scanned=$((scanned + 1))
+    case "$file" in
+        *skills/_shared/resolve-plans-dir.md | *skills/_shared/confirm-plan.md) exempted=$((exempted + 1)) ;;
+        *) scan_files+=("$file") ;;
+    esac
+done < "$list_file"
+scanned=${#scan_files[@]}
 
-    stripped="$(strip_code_blocks < "$file")"
-
-    # Pattern A: literal ~/.workflow-plans (hardcoded path in prose).
-    matches_a="$(printf '%s\n' "$stripped" | grep -n '~/\.workflow-plans' || true)"
-    if [ -n "$matches_a" ]; then
-        while IFS= read -r line; do
-            printf '%s:A:%s\n' "$file" "$line" >> "$violations_file"
-        done <<< "$matches_a"
-    fi
-
-    # Pattern B: ${WORKFLOW_PLANS_DIR:- (broken bash expansion in prose).
-    # Match the literal '${WORKFLOW_PLANS_DIR:-' substring using fgrep semantics.
-    matches_b="$(printf '%s\n' "$stripped" | grep -n -F '${WORKFLOW_PLANS_DIR:-' || true)"
-    if [ -n "$matches_b" ]; then
-        while IFS= read -r line; do
-            printf '%s:B:%s\n' "$file" "$line" >> "$violations_file"
-        done <<< "$matches_b"
-    fi
-done < <(run_with_timeout find "$SCRIPT_CHECKOUT_ROOT/skills" "$SCRIPT_CHECKOUT_ROOT/agents" -type f -name '*.md' -print0 2>/dev/null | sort -z)
+# Never call awk with no file operand: it would read stdin and report a clean scan.
+if [ "$scanned" -eq 0 ]; then
+    scan_error="no files to scan"
+elif ! run_with_timeout awk "$SCAN_PROGRAM" "${scan_files[@]}" > "$violations_file"; then
+    scan_error="awk failed"
+fi
 
 violation_count=$(wc -l < "$violations_file" | tr -d ' ')
 
@@ -101,17 +83,22 @@ echo "Exempted files: $exempted"
 echo "Violations: $violation_count"
 echo ""
 
+if [ -n "$scan_error" ]; then
+    fail "plans-dir drift guard" "scan did not complete: $scan_error"
+fi
+
 if [ "$violation_count" -gt 0 ]; then
     echo "--- Violations (file:pattern:line:content) ---"
     cat "$violations_file"
     echo ""
-    echo "FAIL: $violation_count banned-pattern occurrence(s) found outside code blocks."
     echo "      Pattern A = literal '~/.workflow-plans' in prose"
     echo "      Pattern B = literal '\${WORKFLOW_PLANS_DIR:-' in prose"
     echo "      Replace each occurrence with the <PLANS_DIR> placeholder, or move"
     echo "      it inside a fenced bash code block where bash will expand it."
-    exit 1
+    fail "plans-dir drift guard" "$violation_count banned-pattern occurrence(s) found outside code blocks"
+elif [ -z "$scan_error" ]; then
+    pass "No banned patterns found outside fenced code blocks."
 fi
+case_end
 
-echo "PASS: No banned patterns found outside fenced code blocks."
-exit 0
+[[ "$FAIL" -eq 0 ]]

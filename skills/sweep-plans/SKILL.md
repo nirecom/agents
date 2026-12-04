@@ -1,13 +1,13 @@
 ---
 name: sweep-plans
-description: Reclaim stale ~/.workflow-plans/ session artifacts: deletes non-plan files by default; plan and user-requested files only with --include-plan-and-user-requested and approval
+description: Reclaim stale session artifacts under <PLANS_DIR> (the workflow plans dir): deletes non-plan files by default; plan and user-requested files only with --include-plan-and-user-requested and approval
 user-invocable: true
 model: sonnet
 ---
 
 # /sweep-plans
 
-Reclaim stale session artifacts under `~/.workflow-plans/`.
+Reclaim stale session artifacts under `<PLANS_DIR>` (resolved by `bin/workflow-plans-dir`).
 
 - Every file falls into one of four classes, decided by its kind in `hooks/lib/plans-artifact-registry.js`: `non-plan`, `plan`, `user-requested`, `unknown`.
 - The user flags are `--include-plan-and-user-requested`, `--dry-run`, `--sweep-age-days N`, and `--ci-mode`.

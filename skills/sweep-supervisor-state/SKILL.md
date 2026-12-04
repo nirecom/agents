@@ -8,7 +8,7 @@ context: fork
 
 # /sweep-supervisor-state
 
-Remove the escape-hatch records that leaking test suites wrote into real supervisor state files under `~/.workflow-plans/`.
+Remove the escape-hatch records that leaking test suites wrote into real supervisor state files under `<PLANS_DIR>` (resolved by `bin/workflow-plans-dir`).
 
 ## Usage
 

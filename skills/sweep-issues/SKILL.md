@@ -20,7 +20,7 @@ SI-1. Run `bash "$AGENTS_MAIN_ROOT/bin/sweep-issues.sh"` forwarding the user's o
 SI-2. Print stdout verbatim. Do not summarize or filter.
 SI-3. Stop here when the output carries no `<<<TIER2-GATE-SI3` block.
 SI-4. With the block: use `AskUserQuestion` (`metadata.source=sweep-issues.false-positive`) to separate false positives (artifact not built yet) from real staleness.
-   Write the survivors to `${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}/<session-id>-sweep-issues-survivors.tsv`.
+   Write the survivors to `<PLANS_DIR>/<session-id>-sweep-issues-survivors.tsv`; resolve `<PLANS_DIR>` via `skills/_shared/resolve-plans-dir.md`.
    Columns: `number` / `tokens_csv` / `class`. Copy columns 1-2 from the gate template rows.
    `class` ∈ `resolved` | `refactored-away` | `duplicate` | `obsolete` | `partial`.
 SI-5. Re-run with `--verify-candidates <survivors.tsv> --deep` (pass 2) and print every `EVIDENCE-` line verbatim.

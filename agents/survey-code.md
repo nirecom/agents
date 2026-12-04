@@ -38,7 +38,7 @@ Follow the procedure in `skills/survey-code/SKILL.md`. Produce a `<session-id>-s
 - Read **project source files** only — do not modify them.
 - Writing the output artifact to the absolute path supplied by the orchestrator
   (or to `<PLANS_DIR>/<session-id>-survey-code.md` when running standalone) is
-  REQUIRED. `<PLANS_DIR>` (default `~/.workflow-plans`, resolved via
+  REQUIRED. `<PLANS_DIR>` (default under the home directory, resolved via
   `bin/workflow-plans-dir`) lives outside any git repository, so the Write tool
   is permitted there and the "do not modify project files" rule does NOT apply
   to the artifact path.
