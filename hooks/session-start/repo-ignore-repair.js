@@ -6,10 +6,12 @@
 const { ensureRepo } = require("../lib/repo-ignore/exclude");
 const { applyGlobalLayer } = require("../lib/repo-ignore/global-layer");
 const { cleanupGitlinks } = require("../lib/repo-ignore/gitlinks");
+const { trackedNotice } = require("../lib/repo-ignore/tracked-target");
 
 const NOTIFY = new Set(["created", "updated", "appended"]);
 const FAILED = new Set(["corrupt", "error"]);
 const RESOLVE_CAP_MS = 1200;
+const TRACKED_CAP_MS = 800;
 const REGISTER_CAP_MS = 800;
 const CLEANUP_CAP_MS = 1500;
 
@@ -36,10 +38,14 @@ function runRepoIgnoreRepair({ cwd, deadline, reserveMs = 0 } = {}) {
     main = ensureRepo(cwd, { allowGit: false }).main;
   } catch (_e) { /* fail-open */ }
   try {
-    const g = applyGlobalLayer({ deadline, gitSliceMs: deadline.sliceMs(RESOLVE_CAP_MS, reserveMs) });
+    const g = applyGlobalLayer({ deadline, gitSliceMs: deadline.sliceMs(RESOLVE_CAP_MS, reserveMs), trackedCapMs: TRACKED_CAP_MS, reserveMs });
     for (const f of g.files) {
       if (NOTIFY.has(f.status)) lines.push(`repo-ignore: re-applied agents-managed block to ${f.path}`);
       else if (FAILED.has(f.status)) lines.push(`repo-ignore: could not apply agents-managed block to ${f.path} (${f.status}: ${f.detail})`);
+    }
+    for (const f of g.files) {
+      const notice = trackedNotice(f);
+      if (notice !== null) lines.push(`repo-ignore: ${notice}`);
     }
     if (g.resolve.status === "relative") lines.push(`repo-ignore: core.excludesFile is relative (${g.resolve.value}); not applied`);
   } catch (_e) { /* fail-open */ }

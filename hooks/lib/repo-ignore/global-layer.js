@@ -1,13 +1,15 @@
 "use strict";
 // The global ignore layer (#3166): the managed block goes into the default file, then into the
 // recorded core.excludesFile target, and only then is git asked for the current target. All file
-// work is done before the one git spawn, so a zero git slice still leaves both files current.
+// work is done before the git spawns, so a zero git slice still leaves both files current. Last, a
+// written file inside a repo work tree gets its tracked state (tracked-target.js).
 
 const fs = require("fs");
 const path = require("path");
 
 const { applyManagedBlock } = require("./managed-block");
 const { defaultGlobalIgnorePath, readRecord, writeRecord, resolveExcludesTarget } = require("./excludes-target");
+const { locateRepoFiles, inspectRepoFiles } = require("./tracked-target");
 
 function key(p) {
   let v = path.resolve(p);
@@ -17,8 +19,8 @@ function key(p) {
   return process.platform === "win32" ? v.toLowerCase() : v;
 }
 
-// -> { files: [{ role, path, status, detail }], resolve }
-function applyGlobalLayer({ deadline, gitSliceMs } = {}) {
+// -> { files: [{ role, path, status, detail, repo?, tracked?, trackedDetail? }], resolve }
+function applyGlobalLayer({ deadline, gitSliceMs, trackedCapMs = 10000, reserveMs = 0 } = {}) {
   const files = [];
   const applyTo = (role, file) => files.push(Object.assign({ role, path: file }, applyManagedBlock(file)));
   const def = defaultGlobalIgnorePath();
@@ -42,6 +44,8 @@ function applyGlobalLayer({ deadline, gitSliceMs } = {}) {
     // failed / skipped keep the record: the next run still applies the last known target.
     resolve.recorded = writeRecord(null);
   }
+  locateRepoFiles(files);
+  if (files.some((f) => f.repo)) inspectRepoFiles(files, deadline ? deadline.sliceMs(trackedCapMs, reserveMs) : trackedCapMs);
   return { files, resolve };
 }
 

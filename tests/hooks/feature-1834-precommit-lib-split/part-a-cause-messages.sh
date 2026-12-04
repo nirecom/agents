@@ -87,11 +87,12 @@ case_end
 # exclusion must hold for EVERY excluded class, not just the observed one). Each fixture stages
 # a HEADERLESS file (would fail frontmatter validation if inspected) at an excluded path; the
 # gate must filter it before the checker runs, so the verdict is rc 0 with no block output.
+# The fixture is an initialized repo: an uninitialized one rightly WARNs on any staged tests/ path.
 case_begin "A6-excluded-paths-bypass-gate" "hooks/pre-commit"
 _a6_fail=""
 for _rel in tests/_archive/old.sh tests/lib/harness-extra.sh tests/run-all.sh \
             tests/hooks/dispatcher/sub-part.sh tests/bin/suite/sub-part.sh; do
-    R="$TMPBASE/a6_$(printf '%s' "$_rel" | tr '/.' '__')"; init_fixture "$R"
+    R="$TMPBASE/a6_$(printf '%s' "$_rel" | tr '/.' '__')"; init_fixture "$R" settings
     write_staged_nofm "$R" "$_rel"
     run_fm_check "$R"
     if [ "$RC" -ne 0 ]; then
@@ -119,8 +120,8 @@ for _nm in x.Tests.ps1 test_x.py; do
     if [ "$RC" -ne 1 ] || ! printf '%s' "$OUT" | grep -qF "$FM_MSG"; then
         _a7_fail="$_a7_fail [A7 tests/bin/$_nm: want rc 1 + frontmatter msg, got rc $RC]"
     fi
-    # A8: headerless suite sub-file must be filtered before the checker → no-op.
-    R="$TMPBASE/a8_$_nm"; init_fixture "$R"
+    # A8: headerless suite sub-file must be filtered before the checker → no-op (initialized repo, as A6).
+    R="$TMPBASE/a8_$_nm"; init_fixture "$R" settings
     write_staged_nofm "$R" "tests/bin/sub/$_nm"
     run_fm_check "$R"
     if [ "$RC" -ne 0 ] || [ -n "$OUT" ]; then

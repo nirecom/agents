@@ -57,7 +57,7 @@ too: an unrun check cannot vouch for the commit. `git commit --no-verify` is the
 modes and blob ids, and one `git cat-file --batch` for both blob sides (index and `HEAD`). Any gap
 in the batch reply throws, so a scan never reads a missing blob as clean. `git` inherits
 `GIT_INDEX_FILE`, so a `git commit <paths>` temporary index is the one read. A check with
-`mutatesIndex` (`settings-effort-unstage`) reports `indexChanged`, and the orchestrator rebuilds
+`mutatesIndex` (`settings-effort-unstage`, `worktree-gitlink-unstage`) reports `indexChanged`, and the orchestrator rebuilds
 the snapshot before the next check.
 
 `readSource: snapshot` means the check judges the staged content. Known exceptions, each named

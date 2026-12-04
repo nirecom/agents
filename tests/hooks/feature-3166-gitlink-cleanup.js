@@ -1,9 +1,11 @@
 "use strict";
 // Tests: hooks/lib/repo-ignore/gitlinks.js
-// Tags: feature-3166, gitlink, index, cleanup, literal-pathspec, index-lock, timeout, git-failure, security, recheck-unverified, head-type-change, unmerged,scope:issue-specific, TL2, pwsh-not-required
+// Tags: feature-3166, gitlink, index, cleanup, literal-pathspec, index-lock, timeout, git-failure, security, recheck-unverified, head-type-change, unmerged,scope:issue-specific, TL2, pwsh-not-required, gitmodules
 // TL3 gap: fixture repos only; a live main worktree whose index already holds a leaked gitlink from
 // a real session is not touched.
-//
+// Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
+// via bin/check-verification-gate.sh category: hook-registration.
+
 // #3166: cleanupGitlinks removes from the main index only the mode-160000 entries under
 // .claude/worktrees/ that HEAD does not hold and that the ignore rules already cover. Worktree
 // files are never touched; a lock, a zero slice or any git failure removes nothing.
@@ -348,5 +350,46 @@ test("unmerged-gitlink-conflict-stages-are-kept", () => {
   assert.ok(!has(main, ".claude/worktrees/u0"), "the stage-0 leftover is removed (non-vacuous)");
   assert.equal(r.removed, 1, JSON.stringify(r));
   assert.equal(r.verified, true, JSON.stringify(r));
+});
+caseEnd();
+
+// #3166 reopen: the index's .gitmodules (read by git's own config parser) protects its submodule
+// paths under the base, and an unreadable one stops the cleanup before anything is removed.
+const stageGitmodules = (main, body) => {
+  fs.writeFileSync(path.join(main, ".gitmodules"), body);
+  F.git(["-C", main, "add", ".gitmodules"]);
+};
+
+caseBegin("gitmodules-submodule-under-the-base-is-kept", "hooks/lib/repo-ignore/gitlinks.js");
+test("gitmodules-submodule-under-the-base-is-kept-even-when-ignored", () => {
+  const main = repo("gitmodules");
+  stageGitmodules(main, '[submodule "s1"]\n\tpath = .claude/worktrees/s1\n\turl = https://example.invalid/s1.git\n');
+  cacheGitlink(main, ".claude/worktrees/s1");
+  cacheGitlink(main, ".claude/worktrees/u1");
+  ignoreBase(main);
+  const r = clean(main);
+  assert.ok(has(main, ".claude/worktrees/s1"), `the submodule gitlink is kept: ${indexOf(main)}`);
+  assert.ok(!has(main, ".claude/worktrees/u1"), "the leftover beside it is removed (non-vacuous)");
+  assert.equal(r.removed, 1, JSON.stringify(r));
+});
+caseEnd();
+
+caseBegin("unreadable-gitmodules-removes-nothing", "hooks/lib/repo-ignore/gitlinks.js");
+test("an-unreadable-or-unmerged-gitmodules-removes-nothing-with-reason", () => {
+  const broken = repo("gm-broken");
+  stageGitmodules(broken, '[submodule "s1"\n\tpath = .claude/worktrees/s1\n');
+  const unmerged = repo("gm-unmerged");
+  const blob = spawnSync("git", ["-C", unmerged, "hash-object", "-w", "--stdin"], { input: "[core]\n", encoding: "utf8", timeout: 30000 }).stdout.trim();
+  const info = [1, 2, 3].map((s) => `100644 ${blob} ${s}\t.gitmodules\n`).join("");
+  const st = spawnSync("git", ["-C", unmerged, "update-index", "--index-info"], { input: info, encoding: "utf8", timeout: 30000 });
+  assert.equal(st.status, 0, `fixture: unmerged .gitmodules: ${st.stderr}`);
+  for (const main of [broken, unmerged]) {
+    cacheGitlink(main, ".claude/worktrees/u1");
+    ignoreBase(main);
+    const r = clean(main);
+    assert.ok(has(main, ".claude/worktrees/u1"), `nothing removed: ${indexOf(main)}`);
+    assert.equal(r.removed, 0, JSON.stringify(r));
+    assert.equal(r.reason, "gitmodules unreadable", JSON.stringify(r));
+  }
 });
 caseEnd();

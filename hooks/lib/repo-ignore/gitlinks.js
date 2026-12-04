@@ -1,15 +1,16 @@
 "use strict";
 // Leftover gitlink cleanup (#3166): removes from the main worktree's index only the stage-0 mode-160000
-// entries under .claude/worktrees/ that HEAD does not hold and that the ignore rules already
-// cover. Worktree files are never touched; a lock, a zero slice or any git failure removes nothing.
+// entries under .claude/worktrees/ that HEAD does not hold, that the index's .gitmodules does not
+// name and that the ignore rules already cover. Worktree files are never touched; a lock, a zero
+// slice, an unreadable .gitmodules or any git failure removes nothing.
 
 const fs = require("fs");
 const path = require("path");
 const childProcess = require("child_process");
 
 const { acceptMainWorktree, withoutGitRepoEnv } = require("../main-worktree");
+const { WORKTREE_BASE_PREFIX: PREFIX, selectLeftoverGitlinks, readSubmodulePaths } = require("./gitlink-select");
 
-const PREFIX = ".claude/worktrees/";
 const GIT_CAP_MS = 5000;
 
 // -> { status, stdout } where status is the exit code, or null when git could not run in time.
@@ -70,9 +71,17 @@ function cleanupGitlinks(main, { deadline } = {}) {
   if (links.size === 0) return stop("no gitlink under the base");
   const head = headPaths(main, deadline);
   if (head === null) return stop("HEAD tree did not read");
-  const candidates = [...links].filter((p) => !head.has(p));
-  res.committed = links.size - candidates.length;
-  if (candidates.length === 0) return stop("every gitlink is committed");
+  const entries = [...links].map((p) => ({ path: p, mode: "160000" }));
+  const unheld = selectLeftoverGitlinks(entries, { inHead: head });
+  res.committed = links.size - unheld.length;
+  if (unheld.length === 0) return stop("every gitlink is committed");
+  const subs = readSubmodulePaths((args, input) => {
+    const r = git(main, args, deadline, input);
+    return { ok: r.status === 0, status: r.status, stdout: r.stdout };
+  });
+  if (!subs.ok) return stop("gitmodules unreadable");
+  const candidates = selectLeftoverGitlinks(entries, { inHead: head, submodulePaths: subs.paths });
+  if (candidates.length === 0) return stop("every gitlink is a submodule");
   const ignored = ignoredOf(main, candidates, deadline, true);
   if (ignored === null) return stop("check-ignore did not finish");
   const targets = candidates.filter((p) => ignored.has(p));

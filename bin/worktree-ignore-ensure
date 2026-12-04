@@ -10,6 +10,7 @@ const path = require("path");
 const { createDeadline } = require(path.join(__dirname, "..", "hooks", "lib", "hook-deadline"));
 const { ensureRepo } = require(path.join(__dirname, "..", "hooks", "lib", "repo-ignore", "exclude"));
 const { applyGlobalLayer } = require(path.join(__dirname, "..", "hooks", "lib", "repo-ignore", "global-layer"));
+const { trackedNotice } = require(path.join(__dirname, "..", "hooks", "lib", "repo-ignore", "tracked-target"));
 
 const NOTIFY = new Set(["created", "updated", "appended"]);
 const FAILED = new Set(["corrupt", "error"]);
@@ -38,6 +39,10 @@ function globalLayer(deadline) {
     for (const f of g.files) {
       if (NOTIFY.has(f.status)) say(`re-applied agents-managed block to ${f.path} (${f.status})`);
       else if (FAILED.has(f.status)) warn(`${f.role} ${f.path}: ${f.status} (${f.detail})`);
+    }
+    for (const f of g.files) {
+      const notice = trackedNotice(f);
+      if (notice !== null) say(notice);
     }
     const res = g.resolve || {};
     if (res.status === "relative") warn(`core.excludesFile is relative (${res.value}); not applied`);

@@ -1,7 +1,7 @@
 # Part F (#2762) — the pre-commit section marker contract, through a real `git commit`.
 # Sourced by tests/hooks/feature-1834-precommit-lib-split.sh after Part E; reuses E_TEMPLATE,
 # E_CHECKERS, e_stub, e_fixture and e_flat.
-# hooks/pre-commit prints `pre-commit-section: <name>` on stderr at the start of each of its eleven
+# hooks/pre-commit prints `pre-commit-section: <name>` on stderr at the start of each of its twelve
 # sections (before the section's own guard); the agents-repo gate runner prints
 # `pre-commit-section: agents-repo-gate-<checker without .sh>` before each checker. The commit-push
 # worker reads only the LAST marker to say where a timed-out commit stopped, so the exact sequence
@@ -10,12 +10,12 @@
 echo ""
 echo "=== Part F: pre-commit section markers on stderr (#2762) ==="
 
-F_SECTIONS=(enforce-worktree settings-effort-unstage code-lang sh-exec-bit prompt-extraction
+F_SECTIONS=(enforce-worktree settings-effort-unstage worktree-gitlink-unstage code-lang sh-exec-bit prompt-extraction
     tests-frontmatter agents-repo-gates comment-block-size repo-visibility env-file-block outbound-scan)
 F_GATES=()
 for c in "${E_CHECKERS[@]}"; do F_GATES+=("agents-repo-gate-$(basename "$c" .sh)"); done
 # The full sequence of a commit in the agents repo: the gate markers sit inside agents-repo-gates.
-F_ALL=("${F_SECTIONS[@]:0:7}" "${F_GATES[@]}" "${F_SECTIONS[@]:7}")
+F_ALL=("${F_SECTIONS[@]:0:8}" "${F_GATES[@]}" "${F_SECTIONS[@]:8}")
 
 # f_fixture <name> [keep-origin] — Part E's fixture plus an untracked, pattern-free private-info
 # blocklist, so the in-process outbound scan (#2507) resolves its lists and passes; without
@@ -59,7 +59,7 @@ if [ "$CRC" -eq 0 ]; then
 else
     fail "F1: clean commit through the hook copy" "rc=$CRC err: $(e_flat "$(cat "$R.err")")"
 fi
-f_expect "F1: the eleven section markers, with the six gate markers inside agents-repo-gates, exactly once each" "${F_ALL[@]}"
+f_expect "F1: the twelve section markers, with the six gate markers inside agents-repo-gates, exactly once each" "${F_ALL[@]}"
 if grep -q 'pre-commit-section' "$R.out"; then
     fail "F1: markers go to stderr only" "stdout: $(e_flat "$(cat "$R.out")")"
 else
@@ -82,7 +82,7 @@ printf 'x\n' > "$F/app.txt"
 git -C "$F" add -- app.txt >/dev/null 2>&1
 f_commit "$F" "$H"
 [ "$CRC" -eq 0 ] || fail "F2: foreign commit through the hook copy" "rc=$CRC err: $(e_flat "$(cat "$F.err")")"
-f_expect "F2: a foreign repo prints exactly the eleven section markers and no agents-repo-gate marker" "${F_SECTIONS[@]}"
+f_expect "F2: a foreign repo prints exactly the twelve section markers and no agents-repo-gate marker" "${F_SECTIONS[@]}"
 case_end
 
 case_begin "F3-last-marker-names-where-the-hook-stopped" "hooks/pre-commit"
@@ -90,13 +90,13 @@ case_begin "F3-last-marker-names-where-the-hook-stopped" "hooks/pre-commit"
 f_fixture visibility keep-origin
 f_commit "$R" "$R"
 [ "$CRC" -eq 0 ] || fail "F3: early-exit commit" "rc=$CRC err: $(e_flat "$(cat "$R.err")")"
-f_expect "F3: an early exit at repo-visibility ends the sequence at repo-visibility" "${F_ALL[@]:0:15}"
+f_expect "F3: an early exit at repo-visibility ends the sequence at repo-visibility" "${F_ALL[@]:0:16}"
 # A blocking checker (the last one called): the sequence ends with its gate marker.
 f_fixture blocked
 e_stub "$R" "${E_CHECKERS[5]}" 1
 f_commit "$R" "$R"
 [ "$CRC" -ne 0 ] || fail "F3: blocked commit is rejected" "rc=0"
-f_expect "F3: a commit blocked by ${E_CHECKERS[5]} ends with ${F_GATES[5]}" "${F_ALL[@]:0:13}"
+f_expect "F3: a commit blocked by ${E_CHECKERS[5]} ends with ${F_GATES[5]}" "${F_ALL[@]:0:14}"
 case_end
 
 # #2507 retired F4/F5 (missing marker helper): the Node body prints the markers itself

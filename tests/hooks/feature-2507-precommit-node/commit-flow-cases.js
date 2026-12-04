@@ -10,7 +10,7 @@ const { SECTIONS, GATES, GATE_MARKERS, AGENTS_SEQUENCE, HARD_TERM, show } = requ
 const commentRun = (n) => `"use strict";\n${Array.from({ length: n }, (_, i) => `// fixture comment line ${i}`).join("\n")}\nmodule.exports = 1;\n`;
 
 function cleanSequence(X) {
-  test("a clean agents-repo commit prints the eleven sections with the six gates inside agents-repo-gates", () => {
+  test("a clean agents-repo commit prints the twelve sections with the six gates inside agents-repo-gates", () => {
     const dir = X.agents("clean");
     X.git(dir, ["remote", "remove", "origin"], { allowFail: true });
     X.write(dir, "app.txt", "x\n");
@@ -131,7 +131,7 @@ function foreignRepo(X) {
     const r = X.commit(dir, { hookRepo: hook, env: { F2507_PE_FAIL: "prompt-extraction:1", F2507_GATE_FAIL: "check-on-demand-rules:1" } });
     assert.strictEqual(r.status, 0, show(r));
     assert.strictEqual(X.headCount(dir), 2);
-    assert.deepStrictEqual(r.markers, SECTIONS, "the eleven sections and no gate marker, as the bash hook prints");
+    assert.deepStrictEqual(r.markers, SECTIONS, "the twelve sections and no gate marker, as the bash hook prints");
     assert.deepStrictEqual(r.calls, [], "no gate and no prompt-extraction checker ran");
     assert.ok(!r.stderr.includes("Commit blocked"), show(r));
   });
