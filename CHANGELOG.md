@@ -424,3 +424,7 @@ Changes: Fixed: a session that takes over another session's work no longer skips
 ### FEATURE: PR #3234 (2026-12-04)
 Background: fix(#3183): say who runs the acceptance sentinels and when the dialog...
 Changes: Fixed: acceptance and re-approval guidance no longer reads as if you must run a workflow sentinel yourself; Claude runs it after you agree, and you approve it in the permission dialog.
+
+### FEATURE: PR #3232 (2026-12-04)
+Background: feat(#3205, #3180): split the PM name from the PM id and refuse an an...
+Changes: PM sessions now have a fixed PM id separate from their display name, so `/pm-rename` no longer rewrites the mailbox or notes. Run `/workflow-init` or `/migrate` once on each PC to migrate existing PM state.;`/pm-add` refuses an issue already covered by an assigned ancestor or descendant issue, so one issue tree never has two PMs.
