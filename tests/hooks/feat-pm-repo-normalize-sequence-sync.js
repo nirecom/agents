@@ -59,8 +59,7 @@ const DEPS = { now: () => Date.parse("2026-11-21T00:00:00.000Z"), fetchAncestorC
 const pmInit = (sid, args, extra) => P.load("hooks/pm-session/writer.js").runPmWriter(Object.assign({ session_id: sid, prompt: `/pm-init ${args}`, cwd: tmp }, extra || {}), DEPS) || {};
 // The dedup case runs first: under the current code the refusal case below still writes a PM holding
 // an unresolved #5, which would make this case's overlap check fail for an unrelated reason.
-// An origin-less cwd now refuses before any PM field write (#2942), so this case pins a GitLab origin:
-// the PM field is then skipped (no forge call) and only the normalization is under test.
+// This case pins a GitLab origin so no forge ancestry read runs and only the normalization is under test.
 test("/pm-init with qualified duplicates differing in case -> deduplicated after normalization", () => {
   const sid = P.uuid(0x29424002);
   P.seedState(sid);
@@ -166,7 +165,7 @@ test("a remove with duplicate refs is idempotent: a second run gives the same ta
 });
 caseEnd();
 
-// #2942: after a set-* write the PM's inbox runs with drift on. cli.js requires pm-notify/inbox inside inboxAfter,
+// #2942: after a set-* write the PM's inbox runs (#3205: no drift option; the PM field it compared is gone). cli.js requires pm-notify/inbox inside inboxAfter,
 // so a require-cache entry stands in for runInbox and records its opts.
 const INBOX = path.join(P.ROOT, "bin", "lib", "pm-notify", "inbox.js");
 function cliWithInbox(runInbox, argv, sid, extra, cli) {
@@ -183,24 +182,25 @@ function cliWithInbox(runInbox, argv, sid, extra, cli) {
 }
 const UNSTATED = require(path.join(P.ROOT, "hooks", "pm-session", "schema")).REASON_UNSTATED;
 let c18 = 0;
+// pmFor(cmd): an id-shaped PM (#3205) holding one issue of its own.
 function pmFor(cmd) {
   const sid = P.uuid(0x29424100 + (++c18));
   const n = 4100 + c18;
-  P.seedPm(sid, P.pm({ tag: `PM-c18-${c18}`, issues: [{ number: n, repo: HOME }], assignment_log: [{ at: "2026-11-01T00:00:00.000Z", op: "init", issues: [{ number: n, repo: HOME }], reason: UNSTATED }] }));
+  P.seedPm(sid, P.pm({ id: `pm-cxyaaaaaa${"abcdefghijklmnopqrstuvwxyz"[c18]}`, name: `PM-c18-${c18}`, issues: [{ number: n, repo: HOME }], assignment_log: [{ at: "2026-11-01T00:00:00.000Z", op: "init", issues: [{ number: n, repo: HOME }], reason: UNSTATED }] }));
   const seq = path.join(tmp, `seq-${c18}.json`);
   fs.writeFileSync(seq, JSON.stringify({ tables: [{ title: "T", waves: [{ issues: [{ number: n, repo: HOME, reason: "r", blocked_by: [], conflicts: [] }] }] }] }));
   return { sid, argv: cmd === "set-sequence" ? ["set-sequence", "--file", seq] : ["set-reason", "--text", "late reason"] };
 }
 caseBegin("cli-inbox-after-write-drift", "bin/lib/pm-state/cli.js");
 for (const cmd of ["set-sequence", "set-reason"]) {
-  test(`C18 ${cmd} runs the inbox with drift on`, () => {
+  test(`C18 ${cmd} runs the PM's inbox once after the write, within a finite budget`, () => {
     const { sid, argv } = pmFor(cmd);
     const calls = [];
     const r = cliWithInbox((s, opts) => { calls.push([s, opts]); return ""; }, argv, sid);
     assert.strictEqual(r.code, 0, r.out);
     assert.strictEqual(calls.length, 1, JSON.stringify(calls));
     assert.strictEqual(calls[0][0], sid);
-    assert.strictEqual(calls[0][1] && calls[0][1].drift, true, `inbox opts: ${JSON.stringify(calls[0][1])}`);
+    assert.ok(calls[0][1] && Number.isFinite(calls[0][1].budgetMs), `inbox opts: ${JSON.stringify(calls[0][1])}`);
   });
   test(`C18 ${cmd}: a throwing inbox stays fail-open (exit 0, the JSON written)`, () => {
     const { sid, argv } = pmFor(cmd);
@@ -213,9 +213,9 @@ caseEnd();
 
 caseBegin("cli-inbox-drift-text-to-stderr", "bin/lib/pm-state/cli.js");
 for (const cmd of ["set-sequence", "set-reason"]) {
-  test(`${cmd}: non-empty inbox drift text reaches stderr; stdout JSON and exit 0 unchanged`, () => {
+  test(`${cmd}: non-empty inbox text reaches stderr; stdout JSON and exit 0 unchanged`, () => {
     const { sid, argv } = pmFor(cmd);
-    const DRIFT = `PM inbox: drift on ${HOME}#4199 (field PM-other)`;
+    const DRIFT = `PM inbox: ${HOME}#4199 was closed`;
     const r = cliWithInbox(() => DRIFT, argv, sid);
     assert.strictEqual(r.code, 0, r.err);
     assert.ok(r.err.includes(DRIFT), `stderr: ${JSON.stringify(r.err)}`);
@@ -227,34 +227,22 @@ for (const cmd of ["set-sequence", "set-reason"]) {
 }
 caseEnd();
 
-// owner.js binds readPmChains at load, so the owner case reloads cli.js + owner.js over a stubbed pm-field/read.
-const MOD = (...p) => path.join(P.ROOT, "bin", "lib", ...p);
-function cliWithPmField(tag) {
-  const keys = [MOD("pm-state", "cli.js"), MOD("pm-state", "owner.js"), MOD("pm-field", "read.js")];
-  const saved = keys.map((k) => require.cache[k]);
-  const readPmChains = (refs) => ({ ok: true, results: Object.fromEntries(refs.map((r) => [`${String(r.repo).toLowerCase()}#${r.number}`, { ok: true, chain: [{ pm: tag }] }])) });
-  try {
-    delete require.cache[keys[0]];
-    delete require.cache[keys[1]];
-    require.cache[keys[2]] = { id: keys[2], filename: keys[2], loaded: true, exports: { readPmChains } };
-    return require(keys[0]);
-  } finally { keys.forEach((k, i) => { if (saved[i]) require.cache[k] = saved[i]; else delete require.cache[k]; }); }
-}
+// #3205: owner reads the PM states (the PM that lists the issue), so no forge stub is needed; the answer is {id, name, session_id}.
+const ownerJson = (sid) => { const pm = P.readPm(sid); return { id: pm.id, name: pm.name, session_id: sid }; };
 caseBegin("cli-inbox-not-run-for-reads-or-refusals", "bin/lib/pm-state/cli.js");
 test("show / list / owner (owner resolved to a session) never run the inbox", () => {
   const { sid } = pmFor("set-reason");
-  const tag = P.readPm(sid).tag;
-  const fresh = cliWithPmField(tag);
-  for (const [name, argv, extra, cli] of [
-    ["show", ["show", "--session", sid], {}, null],
-    ["list", ["list"], {}, null],
-    ["owner", ["owner", "--issue", `${HOME}#4101`], { forgeKindOf: () => "github" }, fresh],
+  const n = P.readPm(sid).issues[0].number;
+  for (const [name, argv, extra] of [
+    ["show", ["show", "--session", sid], {}],
+    ["list", ["list"], {}],
+    ["owner", ["owner", "--issue", `${HOME}#${n}`], { forgeKindOf: () => "github" }],
   ]) {
     const calls = [];
-    const r = cliWithInbox((s) => { calls.push(s); return "DRIFT"; }, argv, sid, extra, cli);
+    const r = cliWithInbox((s) => { calls.push(s); return "DRIFT"; }, argv, sid, extra);
     assert.strictEqual(r.code, 0, `${name}: ${r.err}`);
     assert.strictEqual(calls.length, 0, `${name} ran the inbox: ${JSON.stringify(calls)}`);
-    if (name === "owner") assert.deepStrictEqual(JSON.parse(r.out.trim()), { tag, session_id: sid }, `${name}: ${r.out}`);
+    if (name === "owner") assert.deepStrictEqual(JSON.parse(r.out.trim()), ownerJson(sid), `${name}: ${r.out}`);
   }
 });
 test("a refused set-sequence (invalid payload) and set-reason (not a PM) exit 1 without running the inbox", () => {
@@ -276,7 +264,7 @@ caseEnd();
 
 // #2942: `owner --issue N` (no `#`, which a shell reads as a comment) is the same request as `--issue #N`.
 caseBegin("cli-owner-issue-bare-number", "bin/lib/pm-state/cli.js");
-const ownerRun = (sid, value) => cliWithInbox(() => "", ["owner", "--issue", value], sid, { forgeKindOf: () => "github" }, cliWithPmField(P.readPm(sid).tag));
+const ownerRun = (sid, value) => cliWithInbox(() => "", ["owner", "--issue", value], sid, { forgeKindOf: () => "github" });
 test("owner --issue N answers exactly like --issue #N (exit 0, same owner JSON)", () => {
   const { sid } = pmFor("set-reason");
   const n = P.readPm(sid).issues[0].number;
@@ -285,7 +273,7 @@ test("owner --issue N answers exactly like --issue #N (exit 0, same owner JSON)"
   assert.strictEqual(hashed.code, 0, hashed.err);
   assert.strictEqual(bare.code, 0, `bare ${n}: ${bare.err}`);
   assert.deepStrictEqual(JSON.parse(bare.out.trim()), JSON.parse(hashed.out.trim()));
-  assert.deepStrictEqual(JSON.parse(bare.out.trim()), { tag: P.readPm(sid).tag, session_id: sid }, bare.out);
+  assert.deepStrictEqual(JSON.parse(bare.out.trim()), ownerJson(sid), bare.out);
 });
 for (const v of ["0", "3.2", "-1"]) {
   test(`owner --issue ${v} -> exit 2, nothing on stdout`, () => {

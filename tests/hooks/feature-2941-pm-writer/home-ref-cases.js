@@ -23,7 +23,7 @@ function homeRefs() {
   test("H2 /pm-add #N stores the home repo; #N beside other/x#N keeps both as distinct issues", () => {
     const sid = W.nextSid();
     const tag = W.nextTag("PM-home");
-    P.seedPm(sid, P.pm({ tag, issues: [R(7022, "other/x")] }));
+    W.seedNamed(sid, tag, { issues: [R(7022, "other/x")] });
     W.assertAccepted(W.write(sid, P.wrapped("pm-add", "#7021 #7022")), "add", tag);
     const pm = P.readPm(sid);
     assert.deepStrictEqual(pm.issues, [R(7022, "other/x"), R(7021), R(7022)]);

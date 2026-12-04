@@ -12,15 +12,16 @@ Follow the assignment rules in `skills/_shared/pm-supervisor-duties.md` `## PM s
 
 ### PMA-1 — Read the hook result
 
-Read the `[pm-session] op=add tag=<tag>` context the hook added to this prompt; its `issues=` line is the updated assigned list.
+Read the `[pm-session] op=add` context the hook added to this prompt; its `issues=` line is the updated assigned list.
 When the hook refused the prompt (not a PM session, an ended one, an older generation, or an issue another PM owns), this skill does not run; the user sees the refusal reason.
-When the refusal is an overlap or an issue whose scope cannot be checked, report the other PM's tag, or the reason and its exit, to the user.
-When the refusal names a PM set on an ancestor or a descendant of the issue (the PM field), report that PM's tag and session to the user; that PM removes it first.
+When the refusal is an overlap or an issue whose scope cannot be checked, report the other PM's name, or the reason and its exit, to the user.
+An overlap is an issue whose ancestor (meta or not) or descendant is assigned to a PM, this one included, or two issues of the same command that are ancestor and descendant; the refusal names both issues, the PM name and one exit: drop the issue and retry, `/pm-remove` the held descendant first, or have the other PM `/pm-remove` its issue.
+When the refusal says an ancestor chain or a PM state could not be read, report its reason and exit; nothing is added until it is readable.
 When no `[pm-session]` context is present, tell the user nothing was added and stop.
 
 ### PMA-2 — Report
 
-Report the PM tag and the updated assigned list to the user in CONV_LANG.
+Report the PM name and the updated assigned list to the user in CONV_LANG.
 With `reason=unstated`, run `node "$AGENTS_MAIN_ROOT/bin/pm-state" set-reason --text "<reason>"` once only when the user's last message states the reason plainly; never guess one.
 
 ### PMA-3 — Issue sequence table

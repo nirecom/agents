@@ -4,10 +4,6 @@ Procedures for `/commit-push` CP-1b (tell the assigned PM session before CP-2 cr
 Design and rationale: `docs/architecture/cross-session-messaging.md` §7; header, ack and exit codes: §4 and §6 there.
 ListAgents, SendMessage and AskUserQuestion are model tools, so these steps stay in the prompt rather than a CLI. <!-- askuser-none -->
 
-## Recording the PM
-
-- On receiving a `[peer-msg v1]` header with `role=pm`, write its `from-session` and `pm-issues` under `Facts to carry over` in session-progress.md, so they survive compaction.
-
 ## Skip conditions
 
 These apply to CP-1b only; `## Review request` never skips on them.
@@ -17,17 +13,19 @@ These apply to CP-1b only; `## Review request` never skips on them.
 
 ## PPC-1. Decide whether a PM is assigned
 
-- Run `node "$AGENTS_MAIN_ROOT/bin/pm-notify" check-header --tag <PM tag> --pm-issues <recorded pm-issues> --closes <closes_issues>`; with no recorded header, pass `--tag` from `bin/pm-state owner` of `closes_issues` and `--pm-issues ""`.
-- Treat the PM as assigned when a `role=pm` header was recorded or `OWNER_TAG=` is non-empty (an `owner` hit counts without a record).
-- `RESULT=mismatch` or `RESULT=undecidable` → AskUserQuestion (`metadata.source=pm-pre-pr-contact.header-mismatch`) showing both sides: the header's `pm-issues` and `EXTRA=` / `MISSING=` / `OWNER_TAG=` / `REASON=`.
-- `REASON=pm-tag-renamed` → use `NEW_TAG=` as the tag and rerun the check.
-- With no record and no `owner` hit, skip the rest of this procedure and continue to CP-2.
+- Run `node "$AGENTS_MAIN_ROOT/bin/pm-state" owner --issue <each issue of closes_issues>` (one call) at every contact; never reuse an earlier answer, and never take the PM from a received `role=pm` header.
+- Read both output shapes: one `--issue` prints `{id, name, session_id}` or `{pm: null}`; several print `owners`, a list with one such entry per issue.
+- Branch on the result:
+  - `closes_issues` is empty, or every answer is `pm: null` → skip the rest of this procedure and continue to CP-2.
+  - Exit 0 with one PM id (other answers may be `pm: null`) → that PM is assigned; its `session_id` is the `<PM full id>` of PPC-3, PPC-4 and RR-2.
+  - Two or more PM ids, or a non-zero exit (undecidable, or several PMs on one issue) → AskUserQuestion (`metadata.source=pm-pre-pr-contact.owner-unresolved`) showing every PM, or the reason on stderr.
 
 ## PPC-2. Confirm the PM is in ListAgents
 
 - Run ListAgents and write its output to a file under the session scratchpad with the Write tool.
-- Count the PM as present only when one entry's name matches `PM_NAME_PREFIX_RE`, contains the first number of the recorded `pm-issues`, and ends with the `SESSION_NAME_SUFFIX_RE` suffix (`hooks/lib/session-name.js`): ` sid-` followed by the first 8 characters of the recorded `from-session`.
-- When no entry qualifies, including a matching name with a different suffix, stop and AskUserQuestion (`metadata.source=pm-pre-pr-contact.pm-missing`): the PM may not have been started again by hand.
+- Count the PM as present only when one entry's name matches `PM_NAME_PREFIX_RE` and ends with the `SESSION_NAME_SUFFIX_RE` suffix (`hooks/lib/session-name.js`): ` sid-` followed by the first 8 characters of the PPC-1 owner's `session_id`.
+- Judge the suffix with `node "$AGENTS_MAIN_ROOT/bin/find-peer" --session <owner session_id> --agents-file <list file>`, never by eye: on exit 0 the PM is listed; on any other `REASON` stop and report it.
+- Only when no entry has that `session_id` suffix (`REASON=not-in-list`), stop and AskUserQuestion (`metadata.source=pm-pre-pr-contact.pm-missing`): the PM may not have been started again by hand.
 
 ## PPC-3. Send
 
@@ -44,7 +42,7 @@ These apply to CP-1b only; `## Review request` never skips on them.
   - empty, or neither an objection nor a condition: emit `<<WORKFLOW_NEXT_STEP_RESUME: PM ack received>>` and continue to CP-2;
   - a condition this issue's scope can meet: meet it, then emit RESUME and continue to CP-2;
   - an objection or a condition it cannot meet: emit RESUME and continue to CP-2 without stopping, put the output under a `## PM remarks` section of the PR body, unchanged apart from the replacements the check below makes, and tell the user in the final report.
-  - `remarks` removes the PM tag and signature, session ids, msg-ids and local paths, but some local path shapes can survive it (`docs/architecture/cross-session-messaging/ack-resend.md`, `## Remarks`); so before any of its output goes into the PR body, read the output and replace each remaining local path (or a user name that belonged to one) with `<path>`; `remarks` also leaves closing keywords (`fixes #N`), `@mention`, HTML comments and `## ` headings untouched, so neutralize each of them too (drop the keyword, wrap the mention and the comment in backticks or remove them, turn the heading into plain text); never paste the raw reply there.
+  - `remarks` removes the PM name and signature, session ids, msg-ids and local paths, but some local path shapes can survive it (`docs/architecture/cross-session-messaging/ack-resend.md`, `## Remarks`); so before any of its output goes into the PR body, read the output and replace each remaining local path (or a user name that belonged to one) with `<path>`; `remarks` also leaves closing keywords (`fixes #N`), `@mention`, HTML comments and `## ` headings untouched, so neutralize each of them too (drop the keyword, wrap the mention and the comment in backticks or remove them, turn the heading into plain text); never paste the raw reply there.
 - When the timer ends first or `verify` exits non-zero, run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" resend-decision --request pre-pr:<HEAD SHA> --msg-id <msg-id> --expect-session <PM full id> --ack-file <ack file> --agents-file <list file>` and follow its `DECISION`:
   - `ok`: handle it as `verify` exit 0 above;
   - `resend`: SendMessage to the PPC-3 `DESTINATION` the `HEADER`, `NOTICE` (when printed), `ACK_COMMAND` and the PR summary, in that order, then restart the timer and this step with `MSG_ID`;
@@ -69,6 +67,6 @@ Continues `## Review request` (RR-1 to RR-3).
 - **RR-4.** After every RR-3 `resend-decision` run, follow its `DECISION`: on `ok` go back to `next-step --gate`; on `resend` resend as PPC-4 does (no new request row) and restart the timer with `MSG_ID`; on `ask` send nothing more and ask the user (dialog: `skills/_shared/pm-review-dialogs.md`):
   - re-request the PM: plan runs `next-step --gate --audit-route pm`; user_verified goes back to RR-2 as a new round;
   - conventional audit: run `echo "<<WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: <clarify_intent|outline|detail|PR#<n>> <reason>>>"` via Bash; the user approves it in the permission dialog; it counts as a new run or round.
-  - When the gate hint returns ask, ask the same choices, picking the PM by `--audit-route pm:<tag>` from the hint's `pms`. Never fall back automatically.
+  - When the gate hint returns ask, ask the same choices, picking the PM by `--audit-route pm:<PM id>` from the hint's `pms`. Never fall back automatically.
 - **RR-5.** The PM reviews against `skills/_shared/pm-supervisor-duties.md` by trigger: plan confirmation uses `### Before plan confirmation sentinel`; user_verified uses `### Before user verification`. The PM builds the `bin/peer-msg ack` command itself from the header's msg-id, never running the received `ACK_COMMAND` line, with `--timing` set to the heading actually applied; the reply's heading line reports it, and `resend-decision` checks it; a heading other than the trigger's is handled as an RR-4 resend.
 - **RR-6.** On the PM's NOT_OK for user_verified, fix, commit, and request a new round from RR-2. When the RR-2 request row is refused at the cap, ask the user (dialog: `skills/_shared/pm-review-dialogs.md`) showing the last findings, with only two choices: the conventional audit (`WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: PR#<n>`) or stop and rethink the approach.

@@ -4,7 +4,7 @@
 // applied here; a typed /wf-init in a PM session is refused. runPmWriter(input, deps) -> {block?,
 // context?, notice?}: block is the refusal shown to the user, context the `[pm-session]` note for the
 // model, notice the one sentence for the user. Every PM command runs inside the PM lock (#2942), in the
-// order: checks -> PM field -> state.
+// order: checks -> state. The PM state is the only record of an assignment (#3205).
 
 const path = require("path");
 const { classifyTypedSlashCommand } = require("../lib/typed-slash-command");
@@ -14,47 +14,67 @@ const io = require("../workflow-state/state-io");
 const S = require("./schema");
 const scan = require("./scan");
 const C = require("./writer-common");
-const O = require("./ownership");
 const { withPmLock, PM_LOCK_WAIT_MS } = require("./pm-lock");
 const { budgetOf, createHookBudget } = require("./budget");
 const { inherit, wantsInherit } = require("./inherit");
 
 const { refuse, labels } = C;
+const BIN = path.join(__dirname, "..", "..", "bin", "lib", "pm-state");
+const { forgeKindOf, walksSubIssueParents } = require("../../bin/lib/forge-kind");
 
 function assertWritableGeneration(sid, pm, entries) {
   if (scan.isCurrentGeneration(sid, entries)) return;
-  const cur = scan.currentOf(pm.tag, entries);
-  refuse(`this session is an old generation of ${pm.tag}; the current one is session ${cur ? cur.session_id : "(unknown)"}. Make the change there.`);
+  const cur = scan.currentOf(S.pmKeyOf(pm), entries);
+  refuse(`this session is an old generation of ${S.nameOf(pm)}; the current one is session ${cur ? cur.session_id : "(unknown)"}. Make the change there.`);
 }
 
-// assertNoDirectHolder(refs, ownTag, entries, home) — the cheap check: another active PM lists the issue.
-function assertNoDirectHolder(refs, ownTag, entries, home) {
+const samePm = (h, pm) => (h.id ? h.id === pm.id : S.sameTag(h.name, S.nameOf(pm)));
+
+// assertNoDirectHolder(refs, pm, entries, home) — the cheap check: another active PM lists the issue.
+function assertNoDirectHolder(refs, pm, entries, home) {
   for (const ref of refs) {
-    const h = scan.directHoldersOf(ref, { entries, homeRepo: home }).find((x) => !S.sameTag(x.tag, ownTag));
-    if (h) refuse(`${S.refLabel(ref)} is already assigned to ${h.tag} (session ${h.session_id}). Remove it there with /pm-remove first.`);
+    const h = scan.directHoldersOf(ref, { entries, homeRepo: home }).find((x) => !samePm(x, pm));
+    if (h) refuse(`${S.refLabel(ref)} is already assigned to ${h.name} (session ${h.session_id}). Remove it there with /pm-remove first.`);
   }
 }
 
-// assertNoOverlap(adds, ownTag, entries, home, deps, deadlineAt) — the forge check against every other
-// active PM's range; skipped (no forge call) when nothing is added or no other PM is active.
-function assertNoOverlap(adds, ownTag, entries, home, deps, deadlineAt) {
-  const others = scan.listActivePms(entries).filter((p) => !S.sameTag(p.tag, ownTag))
-    .map((p) => ({ tag: p.tag, session_id: p.session_id, issues: p.issues.map((i) => C.normalizeStoredRef(i, home)) }));
-  if (adds.length === 0 || others.length === 0) return;
-  const { findOverlap, refusalText } = require(path.join(__dirname, "..", "..", "bin", "lib", "pm-state", "overlap"));
-  const r = findOverlap(adds.map((a) => C.normalizeRef(a, home)), ownTag, others, C.ancestryOf(deps, deadlineAt));
+// heldOf(pm, ownIssues, entries, home) -> [{issue, id, name, session_id, own}] of every active PM, pm included
+// with ownIssues (its session's list; none for a PM being created).
+function heldOf(pm, ownIssues, entries, home) {
+  const out = [];
+  const key = S.pmKeyOf(pm);
+  for (const p of scan.listActivePms(entries)) {
+    if (S.pmKeyOf(p.pm) === key) continue;
+    for (const i of p.issues) out.push({ issue: C.normalizeStoredRef(i, home), id: p.id, name: p.name, session_id: p.session_id, own: false });
+  }
+  for (const i of ownIssues) out.push({ issue: C.normalizeStoredRef(i, home), id: pm.id, name: S.nameOf(pm), session_id: null, own: true });
+  return out;
+}
+
+// assertNoOverlap(adds, pm, ownIssues, home, ctx) — the forge check (#3180): an add under or over an
+// issue any active PM holds (this one included), or under another add, is refused; any unread chain or PM state
+// refuses too. Skipped (no forge call) only for one add while no PM holds anything. A forge whose parents are not
+// walked (GitLab) compares the issues themselves only, with no forge call.
+function assertNoOverlap(adds, pm, ownIssues, home, ctx) {
+  if (adds.length === 0) return;
+  const held = heldOf(pm, ownIssues, C.readablePmEntries(), home);
+  if (held.length === 0 && adds.length === 1) return;
+  const { findOverlapBoth, refusalText } = require(path.join(BIN, "overlap"));
+  const refs = adds.map((a) => C.normalizeRef(a, home));
+  let chainOf = () => ({ ok: true, chain: [] });
+  if (walksSubIssueParents(ctx.forgeKind)) {
+    const ancestry = C.ancestryOf(ctx.deps, ctx.budget.checkDeadline());
+    ancestry.prefetch(refs.concat(held.map((h) => h.issue)));
+    chainOf = ancestry.chainOf;
+  }
+  const r = findOverlapBoth(refs, held, chainOf);
   if (!r.ok) refuse(refusalText(r));
 }
 
-// assertAddable(adds, pm, entries, home, ctx) — every check an issue new to pm passes before any write.
-// The cards the owner check read go to the field I/O, so the write reads none of its own.
-function assertAddable(adds, pm, entries, home, ctx) {
-  assertNoDirectHolder(adds, pm.tag, entries, home);
-  const deadlineAt = ctx.budget.checkDeadline();
-  assertNoOverlap(adds, pm.tag, entries, home, ctx.deps, deadlineAt);
-  if (adds.length === 0 || !ctx.io) return;
-  const cards = O.assertOneOwner(adds, pm, entries, { deadlineAt, deps: ctx.deps });
-  if (typeof ctx.io.seedCards === "function") ctx.io.seedCards(cards);
+// assertAddable(adds, pm, ownIssues, entries, home, ctx) — every check an issue new to pm passes before any write.
+function assertAddable(adds, pm, ownIssues, entries, home, ctx) {
+  assertNoDirectHolder(adds, pm, entries, home);
+  assertNoOverlap(adds, pm, ownIssues, home, ctx);
 }
 
 function dedupe(refs, home) {
@@ -65,38 +85,45 @@ function dedupe(refs, home) {
 
 const reasonWord = (given) => (given ? "given" : "unstated");
 
-// result(op, pm, refs, given) -> {context, notice}: both carry the refs and reason=<given|unstated>.
-function result(op, pm, refs, given) {
+// result(op, pm, refs, given, warns?) -> {context, notice}: both carry the refs and reason=<given|unstated>.
+function result(op, pm, refs, given, warns) {
+  const w = warns || [];
   const line = `refs=${labels(refs)} reason=${reasonWord(given)}`;
   const ask = given ? [] : ["The reason is unstated: run `bin/pm-state set-reason --text \"<reason>\"` once only when the user's last message states it plainly; never guess."];
-  const notice = `[pm-session] /pm-${op} ${pm.tag}: ${labels(refs)} (reason=${reasonWord(given)})`;
-  return { context: C.note(op, pm, [line].concat(ask)), notice };
+  const notice = `[pm-session] /pm-${op} ${S.nameOf(pm)}: ${labels(refs)} (reason=${reasonWord(given)})${w.length ? ` ${w.join(" ")}` : ""}`;
+  return { context: C.note(op, pm, [line].concat(w, ask)), notice };
 }
 
 function init(sid, args, now, ctx) {
-  const { tag, refs, objective } = parsePmInitArgs(args);
-  if (!S.isValidPmTag(tag)) refuse("usage: /pm-init <tag> [#A …] [theme]; the tag is 1 to 40 characters of letters, digits and - only");
+  const { name, refs, objective } = parsePmInitArgs(args);
+  if (!S.isValidPmName(name)) refuse("usage: /pm-init <name> [#A …] [theme]; the PM name is 1 to 40 characters of letters, digits and - only");
   if (S.hasPmMark(C.rawOf(sid))) refuse("this session already has a PM; one session holds one PM.");
   if (C.workflowBegun(sid)) refuse("this session has started a workflow; start the PM in a new session.");
-  const entries = scan.listPmFiles();
-  if (scan.tagInUse(tag, entries)) refuse(`the tag ${tag} is already used (tags are never reused: ended PMs and renamed tags included); choose another.`);
+  const entries = C.readablePmEntries();
+  const warns = C.assertNameFree(name, entries, { done: ctx.migrationDone });
   const home = ctx.home;
   const issues = dedupe(refs.map((r) => C.normalizeRef(r, home)), home);
+  const { newPmId, PmIdExhausted } = require("./pm-id");
+  let id;
+  try { id = newPmId({ entries, reserved: [name] }); } catch (e) {
+    if (e instanceof PmIdExhausted) refuse(e.message);
+    throw e;
+  }
   const pm = {
-    tag, issues, objective: objective || null, current_since: now, upstream_session_id: null,
+    id, name, issues, objective: objective || null, current_since: now, upstream_session_id: null,
     assignment_log: [{ at: now, op: "init", issues, reason: objective || S.REASON_UNSTATED }],
     sequence: { updated_at: null, tables: [], unverified: null }, archived_at: null,
   };
-  assertAddable(issues, pm, entries, home, ctx);
-  O.writeFields(issues.length > 0 ? ctx.io : null, issues.map((ref) => ({ ref, value: tag })));
+  assertAddable(issues, pm, [], entries, home, ctx);
   io.updateTopLevel(sid, (rec) => { if (S.hasPmMark(rec)) refuse("this session already has a PM."); rec.pm = pm; });
-  return result("init", pm, issues, Boolean(objective));
+  return result("init", pm, issues, Boolean(objective), warns);
 }
 
 function assign(op, sid, args, now, ctx) {
   const own = C.rawOf(sid);
   if (!S.hasPmMark(own)) refuse(`/pm-${op} needs a PM session; start one with /pm-init.`);
-  if (!S.isActivePm(own)) refuse(`the PM ${own.pm.tag} has ended; an ended PM takes no change.`);
+  const name = S.nameOf(own.pm);
+  if (!S.isActivePm(own)) refuse(`the PM ${name} has ended; an ended PM takes no change.`);
   const parsed = parsePmAssignArgs(args);
   const home = ctx.home;
   const same = (a, b) => S.sameIssue(a, b, home);
@@ -107,25 +134,24 @@ function assign(op, sid, args, now, ctx) {
   const cur = own.pm.issues || [];
   if (op === "add") {
     const fresh = refs.filter((r) => !cur.some((i) => same(i, r)));
-    if (fresh.length === 0) refuse(`${labels(refs)} is already assigned to ${own.pm.tag}.`);
-    assertAddable(fresh, own.pm, entries, home, ctx);
-    O.writeFields(ctx.io, fresh.map((ref) => ({ ref, value: own.pm.tag })));
+    if (fresh.length === 0) refuse(`${labels(refs)} is already assigned to ${name}.`);
+    assertAddable(fresh, own.pm, cur, entries, home, ctx);
   } else {
     const missing = refs.filter((r) => !cur.some((i) => same(i, r)));
-    if (missing.length) refuse(`${labels(missing)} is not assigned to ${own.pm.tag}.`);
-    O.writeFields(ctx.io, O.ownedOnly(ctx.io, refs, own.pm).map((ref) => ({ ref, value: null })));
+    if (missing.length) refuse(`${labels(missing)} is not assigned to ${name}.`);
   }
   const reason = parsed.reason || S.REASON_UNSTATED;
+  const key = S.pmKeyOf(own.pm);
   let out = null;
   io.updateTopLevel(sid, (rec) => {
-    if (!S.isActivePm(rec) || rec.pm.tag !== own.pm.tag) refuse("the PM changed while this command ran; retry.");
+    if (!S.isActivePm(rec) || S.pmKeyOf(rec.pm) !== key) refuse("the PM changed while this command ran; retry.");
     const now0 = rec.pm.issues || [];
     let next;
     const extra = {};
     if (op === "add") next = now0.concat(refs.filter((r) => !now0.some((i) => same(i, r))));
     else {
       next = now0.filter((i) => !refs.some((r) => same(i, r)));
-      const { removeFromSequence } = require(path.join(__dirname, "..", "..", "bin", "lib", "pm-state", "sequence"));
+      const { removeFromSequence } = require(path.join(BIN, "sequence"));
       const seq = rec.pm.sequence && typeof rec.pm.sequence === "object" ? rec.pm.sequence : null;
       if (seq) extra.sequence = Object.assign({}, seq, removeFromSequence(seq, refs, { homeRepo: home, at: now }));
     }
@@ -145,24 +171,29 @@ function gate(sid, c) {
     return { block: `[pm-session] ${what} refused: the session's state file cannot be read, so whether this is a PM session is unknown. Repair or remove the state file, then retry.` };
   }
   if (c.status === "undecidable" && S.hasPmMark(st)) {
-    return { block: `[pm-session] this prompt was refused in the PM session ${st.pm.tag}: its leading wrapper cannot be read (${c.reason}), so whether it carries a PM command is unknown. Retype the prompt without the wrapper.` };
+    return { block: `[pm-session] this prompt was refused in the PM session ${S.nameOf(st.pm)}: its leading wrapper cannot be read (${c.reason}), so whether it carries a PM command is unknown. Retype the prompt without the wrapper.` };
   }
   return { st };
 }
 
+// forgeKindFor(origin, deps) -> the forge kind of the writer's home origin; deps.forgeKindOf is the test seam.
+// The overlap check and the inbox both follow it, so one writer run reads one forge kind.
+const forgeKindFor = (origin, deps) => ((deps && deps.forgeKindOf) || forgeKindOf)({ origin: origin || "" });
+
 // dispatch(hit, sid, nowMs, input, deps) -> the writer result of one PM command, run inside the PM lock.
 function dispatch(hit, sid, nowMs, input, deps) {
   const now = new Date(nowMs).toISOString();
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  const migrationDone = C.migrationDone();
+  require("../lib/temporary-migrations/pm-id-split").ensureLocal({ mode: "locked" });
+  // --- END temporary: pm.tag → pm.id migration ---
   if (hit.name === "resume-session") {
     const r = inherit(sid, hit.args, nowMs, input, deps);
     return r ? { context: r.context, notice: r.notice } : {};
   }
-  // io is resolved on first use, after the refs are normalized, so repo-unresolved is refused before origin-unknown.
-  let fieldIo;
-  const ctx = {
-    deps, budget: budgetOf(deps), home: C.homeRepoOf(input, deps),
-    get io() { if (fieldIo === undefined) fieldIo = O.fieldIoOf(input, deps); return fieldIo; },
-  };
+  const forgeKind = forgeKindFor(C.homeOriginOf(input, deps), deps);
+  const ctx = { deps, budget: budgetOf(deps), home: C.homeRepoOf(input, deps), forgeKind, migrationDone };
   if (hit.name === "pm-init") return init(sid, hit.args, now, ctx);
   if (hit.name === "pm-add") return assign("add", sid, hit.args, now, ctx);
   if (hit.name === "pm-remove") return assign("remove", sid, hit.args, now, ctx);
@@ -171,13 +202,14 @@ function dispatch(hit, sid, nowMs, input, deps) {
 }
 
 // withInbox(sid, r) -> r with the PM's inbox (#2942) appended to its context, run after the PM lock is
-// released; fail-open, so a failed inbox never changes the command's result. /pm-rename skips it: its
-// mailbox move stays on disk for the next PM command to show. The inbox reads the forge of the writer's
-// home origin (input.cwd's), the same origin O.fieldIoOf gates the PM field on.
+// released; fail-open, so a failed inbox never changes the command's result. /pm-rename skips it. The inbox
+// reads the forge of the writer's home origin (input.cwd's).
 function withInbox(sid, r, name, input, deps) {
   if (!r || r.block || !r.context || name === "pm-rename") return r;
   try {
-    const origin = C.homeOriginOf(input, deps);
+    const home = C.homeOriginOf(input, deps);
+    // a home not judged GitHub hands null: the inbox then reads no forge.
+    const origin = forgeKindFor(home, deps) === "github" ? home : null;
     const inbox = require("../../bin/lib/pm-notify/inbox");
     const budget = budgetOf(deps);
     const budgetMs = budget.limited ? budget.inboxMs() : inbox.DEFAULT_BUDGET_MS;
@@ -200,7 +232,7 @@ function runPmWriter(input, given) {
   const hit = c;
   if (hit.name === "wf-init" || hit.name === "workflow-init") {
     const st = g.st;
-    return S.hasPmMark(st) ? { block: `[pm-session] this is a PM session (${st.pm.tag}); no workflow runs here. Start the work in a new session.` } : {};
+    return S.hasPmMark(st) ? { block: `[pm-session] this is a PM session (${S.nameOf(st.pm)}); no workflow runs here. Start the work in a new session.` } : {};
   }
   if (hit.name === "resume-session" && !wantsInherit(sid, hit.args)) return {};
   const nowMs = deps && typeof deps.now === "function" ? deps.now() : Date.now();

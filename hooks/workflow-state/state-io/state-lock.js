@@ -224,4 +224,6 @@ function withStateLockAt(lockPath, fn, opts = {}) {
 }
 // --- END temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration ---
 
-module.exports = { withStateLock, withStateLockAt, StateLockTimeoutError, STALE_MS };
+const anyHeld = () => heldLocks.size > 0;
+
+module.exports = { withStateLock, withStateLockAt, StateLockTimeoutError, STALE_MS, anyHeld };

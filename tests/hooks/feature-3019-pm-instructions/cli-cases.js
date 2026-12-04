@@ -20,12 +20,11 @@ function setup(S, name) {
   const md = { [MD_ENV]: S.md("cli", fixtureMd()) };
   const sid = { pm: P.uuid(0x30190801), wf: P.uuid(0x30190802), bare: P.uuid(0x30190803) };
   const own = { c1: P.uuid(0x30190811), c2: P.uuid(0x30190812), c3: P.uuid(0x30190813), c4: P.uuid(0x30190814) };
-  w.pm(sid.pm, P.pm({ tag: "PM-cliX", issues: [4800] }));
-  w.pm(own.c1, P.pm({ tag: "PM-ck1", issues: [4601] }));
-  w.pm(own.c2, P.pm({ tag: "PM-ck2", issues: [4602] }));
-  w.pm(own.c3, P.pm({ tag: "PM-ck3", issues: [4600] }));
-  w.pm(own.c4, P.pm({ tag: "PM-ck4", issues: [4603] }));
-  w.field({ "o/r#4800": "PM-cliX", "o/r#4601": "PM-ck1", "o/r#4602": "PM-ck2", "o/r#4600": "PM-ck3", "o/r#4603": "PM-ck4" });
+  w.pm(sid.pm, P.pm({ id: "pm-clixaaaaaa", name: "PM-cliX", issues: [4800] }));
+  w.pm(own.c1, P.pm({ id: "pm-ckaaaaaaaa", name: "PM-ck1", issues: [4601] }));
+  w.pm(own.c2, P.pm({ id: "pm-ckbbbbbbbb", name: "PM-ck2", issues: [4602] }));
+  w.pm(own.c3, P.pm({ id: "pm-ckcccccccc", name: "PM-ck3", issues: [4600] }));
+  w.pm(own.c4, P.pm({ id: "pm-ckdddddddd", name: "PM-ck4", issues: [4603] }));
   w.plain(sid.wf);
   w.intent(sid.wf, ["#4601"]);
   w.plain(sid.bare);
@@ -81,7 +80,7 @@ function inputs(S) {
     code(r, 0);
     for (const s of ["PM-ck1", own.c1, "PM-ck4", own.c4]) assert.ok(r.out.includes(s), `${s}: ${brief(r)}`);
     for (const s of ["PM-ck2", "PM-ck3"]) assert.ok(!r.out.includes(s), `${s} leaked: ${brief(r)}`);
-    // The PM field is read for state.issues only: the driver's input tokens never reach the forge.
+    // The owners are looked up for state.issues only: the driver's input tokens never reach the forge.
     const asked = w.ghLog().slice(before);
     for (const n of [4600, 4602]) assert.ok(!new RegExp(`number:\\s*${n}\\b`).test(asked), `#${n} was looked up: ${asked.slice(0, 600)}`);
   });

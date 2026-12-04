@@ -87,7 +87,7 @@ function alwaysShown() {
   layoutOk(d, "all excluded");
   assert.ok(F.allOptions(d).some((o) => tagOf(o.label) === `[k:${w.keys["kept high"]}]`), "all excluded: the added HIGH is still shown");
   const w2 = F.world([{ t: "no reply a", s: "medium" }, { t: "no reply b", s: "medium" }]);
-  F.setPm({ 12: { tag: F.PM_TAG, session_id: F.PM_SID } });
+  F.setPm({ 12: F.OWNER });
   const p2 = F.prepare(w2, "12");
   assert.strictEqual(p2.status, 0, `prepare (PM present): ${p2.all}`);
   assert.strictEqual(F.resolveWith(w2, F.singles(w2, ["no reply a", "no reply b"])).status, 0, "resolve without a reply");

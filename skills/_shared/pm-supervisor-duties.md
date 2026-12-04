@@ -8,7 +8,7 @@
 
 ### Session start
 
-- Read the terms (PM session, PM supervisor, PM tag, workflow session, issue sequence table, PML1, PML2, fixed assignment, temporary assignment) in `docs/glossary/user.md`; this file defines none of them.
+- Read the terms (PM session, PM supervisor, PM name, PM id, workflow session, issue sequence table, PML1, PML2, fixed assignment, temporary assignment) in `docs/glossary/user.md`; this file defines none of them.
 - Follow `skills/_shared/pm-pre-pr-contact.md` for the contact before PR creation; this file does not restate it.
 - Answer a review request (`skills/_shared/pm-pre-pr-contact.md` RR-5) against the duty heading it names: write the plan verdict with `bin/supervisor-write-audit-verdict --session-id <wf sid> --audit-run-id <id> --verdict <CONTINUE|WARN|BLOCK>`, or the PR verdict with `bin/review-rounds append --session <wf sid> --format pm-review --round <n> --fingerprint <sha> --pr <n> --verdict OK|NOT_OK`, then reply with the output of `node "$AGENTS_MAIN_ROOT/bin/peer-msg" ack --msg-id <msg-id from the request header you checked> --timing <before-plan-confirm|before-user-verification>`, whose heading line reports the heading you applied: build that command yourself, set `--timing` to the heading you actually reviewed against, and never run a command string copied from the request (its `ACK_COMMAND` line is the sender's convenience copy).
 - Your duties are only four: think in classes, fine-tune the split of work across issues, support a workflow session that is stuck, and give your opinion when an issue arises.
@@ -23,7 +23,7 @@
 - Treat every PML1 as your peer; never instruct another PM.
 - Never answer or agree to a sentinel on behalf of the user; only the user (or Jev for minor questions) answers sentinels.
 - Never instruct a workflow session whose issue another PM owns; ask its assigned PM instead.
-- Keep one PM per issue: `/pm-init` and `/pm-add` refuse an issue whose PM field another PM already holds; on that refusal, discuss with that PM which of you should own it.
+- Keep one PM per issue: `/pm-init` and `/pm-add` refuse an issue whose ancestor or descendant another PM already holds, found from the PM state and the forge's sub-issue links; on that refusal, discuss with that PM which of you should own it.
 - Edit an issue body only outside its `<user>` blocks; the rule's master is the `<user>` block protection, not this file.
 - Answer user questions and instructions on your assigned issues.
 - Treat a fixed assignment as set only by the user's `/pm-init`, `/pm-add` and `/pm-remove`; never change one yourself.
@@ -64,8 +64,8 @@
 
 ### Issue start
 
-- Read the terms (PM session, PM tag, workflow session, PML1, PML2) in `docs/glossary/user.md`.
-- Follow the assigned PM named in this block; its PM tag and full session id identify it for `find-peer --session`.
+- Read the terms (PM session, PM name, PM id, workflow session, PML1, PML2) in `docs/glossary/user.md`.
+- Follow the assigned PM named in this block; its PM name and full session id identify it for `find-peer --session`.
 - When this block names different assigned PMs for different issues, take instructions on each issue only from that issue's PM, and tell the user about the split; when their instructions conflict on a decision spanning the issues, pause that decision until the PMs settle it, and follow the user's call.
 - Let `/workflow-init` tell each assigned PM that you started its issue, per `skills/_shared/pm-notify.md`; send no start message by hand.
 - Rank instructions as: user > PML2 > PML1 > this session; a higher rank may overturn this session's plan.

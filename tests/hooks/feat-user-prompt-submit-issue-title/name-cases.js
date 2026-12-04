@@ -1,10 +1,11 @@
 "use strict";
 // Session-name cases of tests/hooks/feat-user-prompt-submit-issue-title.js (#2668): the name a
 // session gets for find-peer to look it up — work "#A[ #B] <title of #A> sid-xxxxxxxx", pm (#2941)
-// "[PM] <tag>: #A #B <title of #A | objective when 0 refs> sid-xxxxxxxx", none "<repo> sid-xxxxxxxx".
-// Assumed API of hooks/lib/session-name.js: composeSessionName({kind, tag, refs, title, repo, sessionId})
+// "[PM] <PM name>: #A #B <title of #A | objective when 0 refs> sid-xxxxxxxx", none "<repo> sid-xxxxxxxx".
+// Assumed API of hooks/lib/session-name.js: composeSessionName({kind, name, refs, title, repo, sessionId})
 // -> string (pure; refs are {number, repo?}); sessionSuffix(id); splitLeadingRefs(text) -> {refs, rest};
-// parsePmInitArgs(args) -> {tag, refs, objective}; parsePmAssignArgs(args) -> {refs, reason};
+// parsePmInitArgs(args) -> {name, refs, objective}; parsePmAssignArgs(args) -> {refs, reason};
+// #3205: the PM is shown by its name (the tag is gone); the id never enters the session name.
 // SESSION_NAME_SUFFIX_RE, PM_NAME_PREFIX_RE. The bin/session-name cases: ./session-name-cli-cases.js.
 // No case markers.
 const assert = require("node:assert");
@@ -27,8 +28,8 @@ function compose(F) {
   const rows = [
     ["work, two refs", { kind: "work", refs: [{ number: 12 }, { number: 34 }], title: "Fix it", sessionId: U }, "#12 #34 Fix it sid-1a2b3c4d"],
     ["work, a ref of another repo", { kind: "work", refs: [{ repo: "other", number: 5 }], title: "T", sessionId: U }, "other#5 T sid-1a2b3c4d"],
-    ["pm, tag and three refs", { kind: "pm", tag: "PM-infra", refs: [{ number: 123 }, { number: 456 }, { number: 789 }], title: "Objective", sessionId: U }, "[PM] PM-infra: #123 #456 #789 Objective sid-1a2b3c4d"],
-    ["pm, tag and zero refs (objective as title)", { kind: "pm", tag: "PM-infra", refs: [], title: "theme", sessionId: U }, "[PM] PM-infra: theme sid-1a2b3c4d"],
+    ["pm, name and three refs", { kind: "pm", name: "PM-infra", refs: [{ number: 123 }, { number: 456 }, { number: 789 }], title: "Objective", sessionId: U }, "[PM] PM-infra: #123 #456 #789 Objective sid-1a2b3c4d"],
+    ["pm, name and zero refs (objective as title)", { kind: "pm", name: "PM-infra", refs: [], title: "theme", sessionId: U }, "[PM] PM-infra: theme sid-1a2b3c4d"],
     ["none", { kind: "none", repo: "agents", sessionId: U }, "agents sid-1a2b3c4d"],
     ["a non-UUID session id gets no suffix", { kind: "work", refs: [{ number: 12 }], title: "Fix it", sessionId: "it-x-1" }, "#12 Fix it"],
     ["no session id gets no suffix", { kind: "none", repo: "agents" }, "agents"],
@@ -43,7 +44,7 @@ function compose(F) {
     assert.strictEqual(r, `#12 ${"x".repeat(200)} sid-1a2b3c4d`);
   });
   test("N1 composeSessionName is pure: the input is not mutated and two calls agree", () => {
-    const input = Object.freeze({ kind: "pm", tag: "PM-a", refs:Object.freeze([Object.freeze({ number: 1 })]), title: "T", sessionId: U });
+    const input = Object.freeze({ kind: "pm", name: "PM-a", refs:Object.freeze([Object.freeze({ number: 1 })]), title: "T", sessionId: U });
     const a = lib(F).composeSessionName(input);
     assert.strictEqual(lib(F).composeSessionName(input), a);
   });
@@ -88,13 +89,14 @@ function regexes(F) {
 // N3 — the argument split (#2941 Steps 3): only the refs at the head are assigned; the rest stays
 // verbatim (its #N included) as the theme or the reason. Empty theme / reason = falsy.
 function pmArgs(F) {
-  for (const [label, args, tag, refs, objective] of [
-    ["tag, two refs and a theme", "PM-infra #2728 #2927 theme", "PM-infra", ["#2728", "#2927"], "theme"],
-    ["tag and refs only", "PM-infra #2728 #2927", "PM-infra", ["#2728", "#2927"], undefined],
-    ["tag only", "PM-infra", "PM-infra", [], undefined],
-    ["tag and a theme only", "PM-infra theme only", "PM-infra", [], "theme only"],
-    ["tag and comma-separated refs", "PM-a #123,#456", "PM-a", ["#123", "#456"], undefined],
-    ["tag and a ref of another repo", "PM-a other#5", "PM-a", ["other#5"], undefined],
+  for (const [label, args, name, refs, objective] of [
+    ["name, two refs and a theme", "PM-infra #2728 #2927 theme", "PM-infra", ["#2728", "#2927"], "theme"],
+    ["name and refs only", "PM-infra #2728 #2927", "PM-infra", ["#2728", "#2927"], undefined],
+    ["name only", "PM-infra", "PM-infra", [], undefined],
+    ["name and a theme only", "PM-infra theme only", "PM-infra", [], "theme only"],
+    ["name and comma-separated refs", "PM-a #123,#456", "PM-a", ["#123", "#456"], undefined],
+    ["name and a ref of another repo", "PM-a other#5", "PM-a", ["other#5"], undefined],
+    ["a leading ref is not a name", "#1 theme", null, ["#1"], "theme"],
     ["an array of words (the CLI form)", ["PM-a", "#1", "Ship", "it"], "PM-a", ["#1"], "Ship it"],
     ["a #N inside the theme stays in the theme", "PM-x groundwork, migration #12", "PM-x", [], "groundwork, migration #12"],
     ["a #N after the theme is not a ref", "PM-x theme #12", "PM-x", [], "theme #12"],
@@ -102,7 +104,8 @@ function pmArgs(F) {
   ]) {
     test(`N3 parsePmInitArgs ${label}`, () => {
       const r = lib(F).parsePmInitArgs(args);
-      assert.strictEqual(r.tag, tag, JSON.stringify(r));
+      assert.strictEqual(r.name, name, JSON.stringify(r));
+      assert.ok(!("tag" in r), `parsePmInitArgs returns no tag key: ${JSON.stringify(r)}`);
       assert.deepStrictEqual(refStr(r.refs), refs);
       if (objective === undefined) assert.ok(!r.objective, JSON.stringify(r));
       else assert.strictEqual(r.objective, objective);

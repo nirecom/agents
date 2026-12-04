@@ -60,7 +60,8 @@ function destOfRun(findings, runId) {
 const isFallbackRun = (findings, runId) => (Array.isArray(findings) ? findings : [])
   .some((f) => f && f.reporter === REPORTER_FALLBACK && runTokenOf(f.detail) === runId);
 
-// pmCandidatesOf(targetSid, opts?) -> {decided, cands:[{tag, session_id}], undecided:[{ref, reason}], reason}.
+// pmCandidatesOf(targetSid, opts?) -> {decided, cands:[{id, name, session_id}], undecided:[{ref, reason}], reason}.
+// Several holders of one issue are each a decided candidate, so the route asks among them (several-assigned-pms).
 // Asks the decided owner of every closed issue in one batched lookup bounded by opts.timeoutMs (default: the
 // hook-path C.OWNER_TIMEOUT_MS). A whole failure gives no candidate and its class as the reason; a partial
 // failure keeps the decided candidates but stays undecided (owner-undecidable: <ref>=<reason>, ...).
@@ -73,8 +74,9 @@ function pmCandidatesOf(targetSid, opts) {
   } catch (e) {
     return { decided: false, cands: [], undecided: [], reason: `closes-issues-unreadable: ${e.message}` };
   }
-  let entries;
-  try { entries = C.scan.listPmFiles(); } catch (e) { return { decided: false, cands: [], undecided: [], reason: `pm-files-unreadable: ${e.message}` }; }
+  let report;
+  try { report = C.scan.listPmFilesReport(); } catch (e) { return { decided: false, cands: [], undecided: [], reason: `pm-files-unreadable: ${e.message}` }; }
+  const entries = report.entries;
   const valid = [];
   const undecided = [];
   for (const raw of Array.isArray(refs) ? refs : []) {
@@ -87,7 +89,7 @@ function pmCandidatesOf(targetSid, opts) {
   const timeoutMs = Number.isFinite(o.timeoutMs) && o.timeoutMs > 0 ? o.timeoutMs : C.OWNER_TIMEOUT_MS;
   let b = { ok: true, answers: [] };
   if (valid.length > 0) {
-    try { b = C.decidedOwnersOf(valid, timeoutMs, entries); } catch { b = { ok: false, reason: "owner-error" }; }
+    try { b = C.decidedOwnersOf(valid, timeoutMs, report); } catch { b = { ok: false, reason: "owner-error" }; }
   }
   const refName = (ref) => `${ref.repo}#${ref.number}`;
   if (!b || !b.ok) {
@@ -95,11 +97,14 @@ function pmCandidatesOf(targetSid, opts) {
     return { decided: false, cands: [], undecided: undecided.concat(valid.map((ref) => ({ ref: refName(ref), reason }))), reason };
   }
   const cands = [];
+  const add = (ow) => {
+    if (ow && isSid(ow.session_id) && !cands.some((c) => c.session_id === ow.session_id)) cands.push({ id: ow.id, name: ow.name, session_id: ow.session_id });
+  };
   valid.forEach((ref, i) => {
     const r = b.answers[i];
+    if (r && r.ok === false && Array.isArray(r.several) && r.several.length > 0) { r.several.forEach(add); return; }
     if (!r || r.ok !== true) { undecided.push({ ref: refName(ref), reason: (r && r.reason) || "no answer" }); return; }
-    const ow = r.owner;
-    if (ow && isSid(ow.session_id) && !cands.some((c) => c.session_id === ow.session_id)) cands.push({ tag: ow.tag, session_id: ow.session_id });
+    add(r.owner);
   });
   if (undecided.length > 0) {
     return { decided: false, cands, undecided, reason: `owner-undecidable: ${undecided.map((u) => `${u.ref}=${u.reason}`).join(", ")}` };

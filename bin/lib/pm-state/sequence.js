@@ -57,7 +57,7 @@ const resolved = (ref, homeRepo) => {
 
 // checkSequence(tables, owner, ctx) -> {ok:true}
 //   | {ok:false, kind:"structure"|"out-of-range"|"unresolvable"|"unverified", issues:[ref], reason, ancestor?}.
-// owner: {tag, session_id?, issues}; ctx: {ancestry, homeRepo}. Never throws on a bad table; every
+// owner: {id, name?, session_id?, issues}; ctx: {ancestry, homeRepo}. Never throws on a bad table; every
 // issue is looked at before deciding. Priority: structure (a duplicate issue refuses before any forge
 // call), then out-of-range, then unresolvable, then unverified.
 function checkSequence(tables, owner, ctx) {
@@ -66,7 +66,8 @@ function checkSequence(tables, owner, ctx) {
     throw e;
   }
   const holder = {
-    tag: owner.tag,
+    id: owner.id || null,
+    name: owner.name || null,
     session_id: owner.session_id || null,
     issues: (Array.isArray(owner.issues) ? owner.issues : []).map((i) => resolved(i, ctx.homeRepo)).filter(Boolean),
   };

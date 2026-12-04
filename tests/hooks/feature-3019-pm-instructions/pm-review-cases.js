@@ -40,10 +40,9 @@ function bundle(S) {
   const md = { [MD_ENV]: S.md("pm-review-bundle", fixtureMd()) };
   const pmSid = P.uuid(0x31440001);
   const wf = P.uuid(0x31440002);
-  w.pm(pmSid, P.pm({ tag: "PM-rev", issues: [4971] }));
+  w.pm(pmSid, P.pm({ id: "pm-revaaaaaaa", name: "PM-rev", issues: [4971] }));
   w.plain(wf);
   w.intent(wf, ["#4971"]);
-  w.field({ "o/r#4971": "PM-rev" });
   test("3144 C3: the workflow session-start bundle carries issue-start and neither review timing", () => {
     const r = w.cli(["--timing", "session-start", "--session", wf], md);
     assert.strictEqual(r.code, 0, brief(r));

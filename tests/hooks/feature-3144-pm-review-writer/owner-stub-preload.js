@@ -1,8 +1,8 @@
 "use strict";
 // Test-only preload for #3144: answers the PM owner lookup and the current-PR lookup from env so a test decides
 // who the assigned PM is and which PR the branch has, without a forge. Child: NODE_OPTIONS --require; in process: install().
-// PM3144_OWNER_STUB: JSON file {"<issue no>": per-ref answer | {"throw": msg}, "__holders": {"<no>": [{tag, session_id}]},
-// "__batch": "<reason>"}; a number not in the file answers {ok:true, owner:null}. PM3144_PR_STUB: JSON {state, number}.
+// PM3144_OWNER_STUB: JSON file {"<issue no>": per-ref answer | {"throw": msg}, "__batch": "<reason>"}; a number not
+// in the file answers {ok:true, owner:null}. PM3144_PR_STUB: JSON {state, number}.
 // #3168: the stub point is the batched common.ownersOf (ownerOf / decidedOwner(s)Of reach it through the exports).
 // __batch makes the whole call fail ({ok:false, reason}); a per-ref throw throws the whole call.
 // PM3144_OWNER_LOG / PM3144_FORGE_LOG: one JSON line per stubbed call. decidedOwnersOf keeps its real undecidable rule.
@@ -42,14 +42,6 @@ function stubOwnersOf(refs, timeoutMs) {
   return { ok: true, answers };
 }
 
-function stubHolders(ref) {
-  const n = issueNo(ref);
-  log("PM3144_OWNER_LOG", { fn: "directHoldersOf", n });
-  const cfg = readJson(process.env.PM3144_OWNER_STUB) || {};
-  const h = (cfg.__holders || {})[n];
-  return Array.isArray(h) ? h.map((x) => Object.assign({}, x)) : [];
-}
-
 function stubPr() {
   log("PM3144_FORGE_LOG", { fn: "prForBranch" });
   let v = null;
@@ -62,10 +54,6 @@ function install() {
   installed = true;
   const common = require(path.join(ROOT, "bin", "lib", "pm-notify", "common.js"));
   common.ownersOf = stubOwnersOf;
-  if (common.scan && typeof common.scan === "object") common.scan.directHoldersOf = stubHolders;
-  try {
-    require(path.join(ROOT, "hooks", "pm-session", "scan.js")).directHoldersOf = stubHolders;
-  } catch (_) { /* common.scan above is the one decidedOwnerOf reads */ }
   require(path.join(ROOT, "hooks", "workflow-gate", "gh-detect.js")).prForBranch = stubPr;
 }
 

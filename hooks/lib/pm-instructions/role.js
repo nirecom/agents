@@ -1,8 +1,8 @@
 "use strict";
-// Role of a session for the PM duties (#3019, #2942), from PM state and the forge PM field only — a
+// Role of a session for the PM duties (#3019, #2942, #3205), from the PM states only — a
 // peer-msg `role=pm` header is a self-claim and never an input. pm: the session's own active PM mark.
-// workflow: an active PM owns one of the session's issues. Ownership lives in the Projects v2 PM field
-// (#2942), so every issue's owner comes from one `bin/pm-state owner --issue … --timeout-ms <slice>`, spawned through
+// workflow: an active PM owns one of the session's issues. Every issue's owner comes from one
+// `bin/pm-state owner --issue … --timeout-ms <slice>`, spawned through
 // ./owner-child.js inside a deadline slice so a timeout kills the whole tree (an orphaned gh would
 // outlive the hook). A lookup that fails omits the injection and carries a one-line reason (fail-open).
 
@@ -18,14 +18,16 @@ const OWNER_CHILD = path.join(__dirname, "owner-child.js");
 const SPAWN_CAP_MS = 3000;
 const TREE_KILL_MARGIN_MS = 1000;
 
-// ownerOf(o) -> {tag, session_id} | null | undefined (undefined: not an owner answer).
+// ownerOf(o) -> {id, name, session_id} | null | undefined (undefined: not an owner answer).
 function ownerOf(o) {
-  if (o && typeof o.tag === "string" && typeof o.session_id === "string") return { tag: o.tag, session_id: o.session_id };
+  if (o && typeof o.session_id === "string" && (typeof o.id === "string" || typeof o.name === "string")) {
+    return { id: typeof o.id === "string" ? o.id : null, name: typeof o.name === "string" ? o.name : o.id, session_id: o.session_id };
+  }
   if (o && o.pm === null) return null;
   return undefined;
 }
 
-// parseOwners(stdout, n) -> [{tag, session_id}|null] in input order, or null when the answer is malformed.
+// parseOwners(stdout, n) -> [{id, name, session_id}|null] in input order, or null when the answer is malformed.
 function parseOwners(stdout, n) {
   let o;
   try { o = JSON.parse(String(stdout).trim()); } catch (_) { return null; }
@@ -38,7 +40,7 @@ function parseOwners(stdout, n) {
   return list.includes(undefined) ? null : list;
 }
 
-// spawnOwners(refs, deadline, reserveMs, cwd) -> {ok:true, owners:[{tag, session_id}|null]} | {ok:false, reason}.
+// spawnOwners(refs, deadline, reserveMs, cwd) -> {ok:true, owners:[{id, name, session_id}|null]} | {ok:false, reason}.
 function spawnOwners(refs, deadline, reserveMs, cwd) {
   if (!deadline) return { ok: false, reason: "no-deadline" };
   // The kill margin comes out of the slice too, so t + margin never passes the hook deadline.
@@ -58,9 +60,9 @@ function spawnOwners(refs, deadline, reserveMs, cwd) {
   return owners ? { ok: true, owners } : { ok: false, reason: "parse-failed" };
 }
 
-// resolveRole(sessionId, {issues, deadline, reserveMs, cwd}) -> {role:"pm", tag, issues} |
-// {role:"workflow", owners:[{issue, tag, session_id}]} | {role:null, reason?}. A pm mark holds the role
-// only in the current generation of its tag: the upstream of a hand-over keeps an active mark. reason is
+// resolveRole(sessionId, {issues, deadline, reserveMs, cwd}) -> {role:"pm", id, name, issues} |
+// {role:"workflow", owners:[{issue, id, name, session_id}]} | {role:null, reason?}. A pm mark holds the role
+// only in the current generation of its PM: the upstream of a hand-over keeps an active mark. reason is
 // set only when the one batched owner lookup failed (one undecidable issue fails the whole batch).
 function resolveRole(sessionId, opts) {
   const o = opts || {};
@@ -71,13 +73,13 @@ function resolveRole(sessionId, opts) {
   if (!S.isActivePm(own) && issues.length === 0) return { role: null };
   if (S.isActivePm(own)) {
     if (!scan.isCurrentGeneration(sessionId, scan.listPmFiles())) return { role: null };
-    return { role: "pm", tag: own.pm.tag, issues: Array.isArray(own.pm.issues) ? own.pm.issues : [] };
+    return { role: "pm", id: typeof own.pm.id === "string" ? own.pm.id : null, name: S.nameOf(own.pm), issues: Array.isArray(own.pm.issues) ? own.pm.issues : [] };
   }
   const cwd = typeof o.cwd === "string" && o.cwd ? o.cwd : process.cwd();
   const r = spawnOwners(issues, o.deadline, reserveMs, cwd);
   if (!r.ok) return { role: null, reason: `owner lookup failed (${issues.map(S.refLabel).join(", ")} ${r.reason})` };
   const owners = [];
-  r.owners.forEach((w, i) => { if (w) owners.push({ issue: issues[i], tag: w.tag, session_id: w.session_id }); });
+  r.owners.forEach((w, i) => { if (w) owners.push({ issue: issues[i], id: w.id, name: w.name, session_id: w.session_id }); });
   return owners.length > 0 ? { role: "workflow", owners } : { role: null };
 }
 

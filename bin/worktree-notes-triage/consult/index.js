@@ -53,6 +53,7 @@ function runNode(envName, defaultBin, args) {
 }
 
 // { sessionId, tags } when exactly one PM session owns the issues, else { sessionId: null, tags }.
+// tags: the owners' PM names and PM ids, the words removed from the text sent to the PM.
 function pmOwner(issues) {
   const sessions = new Set();
   const tags = [];
@@ -61,7 +62,7 @@ function pmOwner(issues) {
     let j;
     try { j = r.status === 0 ? JSON.parse(r.stdout) : null; } catch (_e) { j = null; }
     if (!j || typeof j !== "object") return { sessionId: null, tags };
-    if (typeof j.tag === "string" && j.tag !== "") tags.push(j.tag);
+    for (const k of ["name", "id"]) if (typeof j[k] === "string" && j[k] !== "" && !tags.includes(j[k])) tags.push(j[k]);
     if (typeof j.session_id === "string" && SID_RE.test(j.session_id)) sessions.add(j.session_id);
   }
   return { sessionId: sessions.size === 1 ? [...sessions][0] : null, tags };

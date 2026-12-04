@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/workflow/lib/workflow-init/phases/pm-scan.js, bin/workflow/workflow-init-driver
-// Tags: TL2, scope:common, workflow-init, pm-session, pm-scan, issue-2942, issue-3168
+// Tags: TL2, scope:common, workflow-init, pm-session, pm-scan, issue-2942, issue-3168, issue-3205
 // #2942 S13 / #3168: the pm-scan phase (between wip-check and route-decision) asks the owners of every issue in
 // one batched lookup bounded by the 10 s scan budget, keeps the answer as the first record, blocks with multi-pm
 // when two or more PMs own the issues (recording a notification to each), and carries on past an undecidable
@@ -25,7 +25,11 @@ after(() => { restore(); });
 
 let n = 0;
 const sid = () => P.uuid(0x29420800 + (++n));
-const seed = (o) => { const s = sid(); P.seedPm(s, P.pm(o)); return s; };
+// idOf(name) -> a valid PM id (pm- + 10 of [a-z2-7]) derived from the fixture name.
+const idOf = (name) => `pm-${`${name.slice(3).toLowerCase().replace(/[^a-z2-7]/g, "")}zzzzzzzzzz`.slice(0, 10)}`;
+const seed = (o) => { const s = sid(); P.seedPm(s, P.pm(Object.assign({ id: idOf(o.name) }, o))); return s; };
+const root = () => ({ parent: null, labels: [] });
+const roots = (nums) => Object.fromEntries(nums.map((num) => [`o/r#${num}`, root()]));
 // scan(nums) -> {r, s, ms}: the phase run for a fresh workflow session over issues nums of o/r.
 function scan(nums) {
   const s = sid();
@@ -48,47 +52,50 @@ function scanWith(stubs, nums) {
   for (const k of Object.keys(stubs)) { saved[k] = COMMON[k]; COMMON[k] = stubs[k]; }
   try { return scan(nums); } finally { Object.assign(COMMON, saved); }
 }
-const ownersBy = (tags) => (refs) => ({ ok: true, answers: refs.map((ref) => ({ ok: true, owner: { tag: tags[ref.number], session_id: null } })) });
+const ownersBy = (names) => (refs) => ({ ok: true, answers: refs.map((ref) => ({ ok: true, owner: { id: idOf(names[ref.number]), name: names[ref.number], session_id: null } })) });
 const notesFail = () => { throw new Error("notes write failed"); };
 // The scan budget bound: wider than the retired 2000 ms per-issue cap, never past SCAN_BUDGET_MS (10000 ms).
 const assertScanBudget = (ms) => assert.ok(ms > 2000 && ms <= 10000, `ownersOf timeoutMs ${ms} is not the 10 s scan budget`);
 
 caseBegin("pm-scan-phase", "bin/workflow/lib/workflow-init/phases/pm-scan.js");
 test("P1 one PM over every issue continues and keeps owner's answer as the first record", () => {
-  seed({ tag: "PM-sc1", issues: [11101, 11102] });
-  G.setMap({ "o/r#11101": { pm: "PM-sc1" }, "o/r#11102": { pm: "PM-sc1" } });
+  seed({ name: "PM-sca", issues: [11101, 11102] });
+  G.setMap(roots([11101, 11102]));
   const { r, s } = scan([11101, 11102]);
   assert.ok(!r.blocked && !r.ask, JSON.stringify(r));
-  assert.match(recordText(s), /PM-sc1/, "the first owner record is missing from the workflow state");
+  const rec = P.raw(s).pm_owner_records || {};
+  assert.deepStrictEqual(["o/r#11101", "o/r#11102"].map((k) => rec[k] && rec[k].pm_id), [idOf("PM-sca"), idOf("PM-sca")], `the first owner record is missing from the workflow state: ${recordText(s)}`);
 });
-test("P2 two PMs over the issues -> blocked multi-pm naming both tags and /pm-remove + /pm-add; each PM gets a notification", () => {
-  seed({ tag: "PM-sc2a", issues: [11111] });
-  seed({ tag: "PM-sc2b", issues: [11112] });
-  G.setMap({ "o/r#11111": { pm: "PM-sc2a" }, "o/r#11112": { pm: "PM-sc2b" } });
+test("P2 two PMs over the issues -> blocked multi-pm naming both PMs and /pm-remove + /pm-add; each PM gets a notification", () => {
+  seed({ name: "PM-scba", issues: [11111] });
+  seed({ name: "PM-scbb", issues: [11112] });
+  G.setMap(roots([11111, 11112]));
   const { r, s } = scan([11111, 11112]);
   assert.ok(r.blocked, JSON.stringify(r));
   assert.strictEqual(r.reason, "multi-pm", JSON.stringify(r));
   const hint = String(r.hint || r.nextHint || "");
-  for (const want of ["PM-sc2a", "PM-sc2b", "/pm-remove", "/pm-add"]) assert.ok(hint.includes(want), `hint lacks ${want}: ${hint}`);
+  for (const want of ["PM-scba", "PM-scbb", "/pm-remove", "/pm-add"]) assert.ok(hint.includes(want), `hint lacks ${want}: ${hint}`);
   assert.ok(X.notes(s).length >= 2, JSON.stringify(X.notes(s)));
 });
 test("P3 an undecidable issue does not stop the scan; it is recorded as undelivered with its reason", () => {
-  seed({ tag: "PM-sc3", issues: [11121] });
-  G.setMap({ "o/r#11121": { pm: "PM-sc3" }, "o/r#11122": { pm: "PM-sc3-elsewhere" } });
+  seed({ name: "PM-scc", issues: [11121] });
+  // #3205: #11122 is not listed, so its owner needs the forge chain, which cannot be read (issue_not_found).
+  G.setMap({ "o/r#11121": root(), "o/r#11122": { missing: true } });
   const { r, s } = scan([11121, 11122]);
   assert.ok(!r.blocked && !r.ask, JSON.stringify(r));
   const e = X.notes(s).find((x) => /11122/.test(String(x.issue)));
   assert.ok(e && e.result === "undelivered", JSON.stringify(X.notes(s)));
-  assert.match(JSON.stringify(e), /tag-not-local/);
+  assert.match(JSON.stringify(e), /issue_not_found/);
 });
 test("P4 no PM anywhere continues and records no notification", () => {
-  G.setMap({ "o/r#11131": {} });
+  G.setMap(roots([11131]));
   const { r, s } = scan([11131]);
   assert.ok(!r.blocked && !r.ask, JSON.stringify(r));
   assert.deepStrictEqual(X.notes(s), []);
 });
 test("P5 a hung forge read is bounded by the 10 s scan budget and counted as undelivered", () => {
-  G.setMap({ "o/r#11141": { pm: "PM-x" } });
+  seed({ name: "PM-sce", issues: [11149] });
+  G.setMap(roots([11141, 11149]));
   const real = COMMON.ownersOf;
   const passed = [];
   const spy = (refs, timeoutMs, ...rest) => { passed.push(timeoutMs); return real(refs, timeoutMs, ...rest); };
@@ -103,7 +110,7 @@ test("P5 a hung forge read is bounded by the 10 s scan budget and counted as und
   assert.ok(e && e.result === "undelivered", JSON.stringify(X.notes(res.s)));
 });
 test("P6 an issue whose repo cannot be resolved is kept as an undelivered start (#N, repo-unresolved), once across reruns", () => {
-  G.setMap({ "o/r#11151": {} });
+  G.setMap(roots([11151]));
   const s = sid();
   P.seedState(s);
   // A child process in an origin-less dir: the home repo is cached per process, and this process's is o/r.
@@ -131,38 +138,47 @@ test("O1 PHASE_ORDER runs pm-scan right after wip-check and before route-decisio
 caseEnd();
 
 caseBegin("pm-scan-multi-pm-notes-exact", "bin/workflow/lib/workflow-init/phases/pm-scan.js");
-test("P7 three issues under two PMs -> exactly one multi-pm note per PM, addressed by to_tag, none for the shared PM's second issue", () => {
-  seed({ tag: "PM-sc7a", issues: [11161, 11162] });
-  seed({ tag: "PM-sc7b", issues: [11163] });
-  G.setMap({ "o/r#11161": { pm: "PM-sc7a" }, "o/r#11162": { pm: "PM-sc7a" }, "o/r#11163": { pm: "PM-sc7b" } });
+test("P7 three issues under two PMs -> exactly one multi-pm note per PM, addressed by to_pm_id, none for the shared PM's second issue", () => {
+  seed({ name: "PM-scga", issues: [11161, 11162] });
+  seed({ name: "PM-scgb", issues: [11163] });
+  G.setMap(roots([11161, 11162, 11163]));
   const { r, s } = scan([11161, 11162, 11163]);
   assert.strictEqual(r.reason, "multi-pm", JSON.stringify(r));
   const got = X.notes(s);
   assert.strictEqual(got.length, 2, JSON.stringify(got));
-  assert.deepStrictEqual(got.map((e) => e.to_tag).sort(), ["PM-sc7a", "PM-sc7b"], JSON.stringify(got));
+  assert.deepStrictEqual(got.map((e) => e.to_pm_id).sort(), [idOf("PM-scga"), idOf("PM-scgb")].sort(), JSON.stringify(got));
   assert.ok(got.every((e) => e.point === "multi-pm" && e.result === "pending"), JSON.stringify(got));
 });
+test("P7b one issue two PMs both list (several holders) -> multi-pm naming both, with a note to each", () => {
+  seed({ name: "PM-scha", issues: [11165] });
+  seed({ name: "PM-schb", issues: [11165] });
+  G.setMap(roots([11165]));
+  const { r, s } = scan([11165]);
+  assert.strictEqual(r.reason, "multi-pm", JSON.stringify(r));
+  for (const want of ["PM-scha", "PM-schb"]) assert.ok(String(r.hint).includes(want), `hint lacks ${want}: ${r.hint}`);
+  assert.deepStrictEqual(X.notes(s).map((e) => e.to_pm_id).sort(), [idOf("PM-scha"), idOf("PM-schb")].sort(), JSON.stringify(X.notes(s)));
+});
 test("P8 a rerun of the blocked scan in the same session adds no second note per PM", () => {
-  seed({ tag: "PM-sc8a", issues: [11171] });
-  seed({ tag: "PM-sc8b", issues: [11172] });
-  G.setMap({ "o/r#11171": { pm: "PM-sc8a" }, "o/r#11172": { pm: "PM-sc8b" } });
+  seed({ name: "PM-scia", issues: [11171] });
+  seed({ name: "PM-scib", issues: [11172] });
+  G.setMap(roots([11171, 11172]));
   const { s } = scan([11171, 11172]);
   const state = { issues: [11171, 11172], label_sets: {}, repo_map: { 0: "o/r" }, wip_results: {}, issue_json_cache: {} };
   const r2 = P.load("bin/workflow/lib/workflow-init/phases/pm-scan.js").pmScan(state, s) || {};
   assert.strictEqual(r2.reason, "multi-pm", JSON.stringify(r2));
-  assert.deepStrictEqual(X.notes(s).map((e) => e.to_tag).sort(), ["PM-sc8a", "PM-sc8b"], JSON.stringify(X.notes(s)));
+  assert.deepStrictEqual(X.notes(s).map((e) => e.to_pm_id).sort(), [idOf("PM-scia"), idOf("PM-scib")].sort(), JSON.stringify(X.notes(s)));
 });
 caseEnd();
 
 caseBegin("pm-scan-multi-pm-survives-notes-failure", "bin/workflow/lib/workflow-init/phases/pm-scan.js");
-test("C17 two owners and updateNotes throws -> still blocked multi-pm, the hint naming both tags", () => {
-  const { r } = scanWith({ ownersOf: ownersBy({ 11181: "PM-c17a", 11182: "PM-c17b" }), updateNotes: notesFail }, [11181, 11182]);
+test("C17 two owners and updateNotes throws -> still blocked multi-pm, the hint naming both PMs", () => {
+  const { r } = scanWith({ ownersOf: ownersBy({ 11181: "PM-cqa", 11182: "PM-cqb" }), updateNotes: notesFail }, [11181, 11182]);
   assert.strictEqual(r.blocked, true, `a notes failure hid multi-pm: ${JSON.stringify(r)}`);
   assert.strictEqual(r.reason, "multi-pm", JSON.stringify(r));
-  for (const want of ["PM-c17a", "PM-c17b"]) assert.ok(String(r.hint).includes(want), `hint lacks ${want}: ${r.hint}`);
+  for (const want of ["PM-cqa", "PM-cqb"]) assert.ok(String(r.hint).includes(want), `hint lacks ${want}: ${r.hint}`);
 });
 test("C17 one owner and updateNotes throws -> fail-open {done:false}", () => {
-  const { r } = scanWith({ ownersOf: ownersBy({ 11183: "PM-c17c", 11184: "PM-c17c" }), updateNotes: notesFail }, [11183, 11184]);
+  const { r } = scanWith({ ownersOf: ownersBy({ 11183: "PM-cqc", 11184: "PM-cqc" }), updateNotes: notesFail }, [11183, 11184]);
   assert.deepStrictEqual(r, { done: false });
 });
 test("C17 an error before the owners are known (owner lookup throws) -> fail-open {done:false}", () => {
@@ -176,7 +192,7 @@ caseEnd();
 caseBegin("pm-scan-one-batched-owner-call", "bin/workflow/lib/workflow-init/phases/pm-scan.js");
 test("P9 three issues are asked in one ownersOf call carrying every issue, bounded by the scan budget", () => {
   const calls = [];
-  const spy = (refs, timeoutMs) => { calls.push({ nums: refs.map((x) => x.number), timeoutMs }); return ownersBy({ 11191: "PM-p9", 11192: "PM-p9", 11193: "PM-p9" })(refs); };
+  const spy = (refs, timeoutMs) => { calls.push({ nums: refs.map((x) => x.number), timeoutMs }); return ownersBy({ 11191: "PM-pi", 11192: "PM-pi", 11193: "PM-pi" })(refs); };
   const { r } = scanWith({ ownersOf: spy }, [11191, 11192, 11193]);
   assert.ok(!r.blocked, JSON.stringify(r));
   assert.strictEqual(calls.length, 1, `ownersOf calls: ${JSON.stringify(calls)}`);
@@ -185,9 +201,9 @@ test("P9 three issues are asked in one ownersOf call carrying every issue, bound
 });
 test("P10 ownersOf whole failure (timeout): records every issue as undelivered with reason timeout, does not stop on multi-pm", () => {
   // The forge (fake gh) answers 2 PMs. A path that bypasses the stubbed ownersOf blocks on multi-pm, so it goes red.
-  seed({ tag: "PM-p10a", issues: [11194] });
-  seed({ tag: "PM-p10b", issues: [11195] });
-  G.setMap({ "o/r#11194": { pm: "PM-p10a" }, "o/r#11195": { pm: "PM-p10b" } });
+  seed({ name: "PM-pja", issues: [11194] });
+  seed({ name: "PM-pjb", issues: [11195] });
+  G.setMap(roots([11194, 11195]));
   const calls = [];
   const fail = (refs) => { calls.push(refs.map((x) => x.number)); return { ok: false, reason: "timeout" }; };
   const { r, s } = scanWith({ ownersOf: fail }, [11194, 11195]);
@@ -198,4 +214,33 @@ test("P10 ownersOf whole failure (timeout): records every issue as undelivered w
     assert.ok(e && e.result === "undelivered" && e.reason === "timeout", `${num} is not an undelivered timeout: ${JSON.stringify(X.notes(s))}`);
   }
 });
+caseEnd();
+
+// #3205: an owner with no PM id is a PM not yet migrated ({id:null, name, session_id}). pm-scan writes no owner record
+// for it, keeps an undelivered start note (pm-id-migration-pending), and tells two such PMs apart by their sessions.
+caseBegin("pm-scan-migration-pending", "bin/workflow/lib/workflow-init/phases/pm-scan.js");
+// ownersAs(by) -> an ownersOf stub answering by[ref.number] ({id, name, session_id}) for each ref.
+const ownersAs = (by) => (refs) => ({ ok: true, answers: refs.map((ref) => ({ ok: true, owner: Object.assign({}, by[ref.number]) })) });
+const unmig = (name, k) => ({ id: null, name, session_id: P.uuid(0x29428800 + k) });
+test("P11 a pre-migration owner: no owner record, one undelivered start note, and recordStart adds no second one", () => {
+  const { r, s } = scanWith({ ownersOf: ownersAs({ 11301: unmig("PM-oldq", 1) }) }, [11301]);
+  assert.ok(!r.blocked && !r.ask, JSON.stringify(r));
+  assert.deepStrictEqual(P.raw(s).pm_owner_records || {}, {}, recordText(s));
+  const starts = () => X.notes(s).filter((e) => e.point === "start" && /#11301$/.test(String(e.issue)));
+  assert.deepStrictEqual(starts().map((e) => [e.result, e.reason]), [["undelivered", "pm-id-migration-pending"]], JSON.stringify(X.notes(s)));
+  const state = { issues: [11301], label_sets: {}, repo_map: { 0: "o/r" }, wip_results: {}, issue_json_cache: {} };
+  P.load("bin/workflow/lib/workflow-init/phases/pm-scan.js").recordStart(state, s);
+  assert.strictEqual(starts().length, 1, `recordStart duplicated the start note: ${JSON.stringify(X.notes(s))}`);
+});
+for (const [label, by] of [
+  ["two pre-migration PMs", { 11311: unmig("PM-olda", 2), 11312: unmig("PM-oldb", 3) }],
+  ["a pre-migration PM and a migrated PM", { 11311: unmig("PM-olda", 4), 11312: { id: idOf("PM-newb"), name: "PM-newb", session_id: P.uuid(0x29428805) } }],
+]) {
+  test(`P12 ${label} owning the issues -> blocked multi-pm naming both`, () => {
+    const { r } = scanWith({ ownersOf: ownersAs(by) }, [11311, 11312]);
+    assert.strictEqual(r.blocked, true, JSON.stringify(r));
+    assert.strictEqual(r.reason, "multi-pm", JSON.stringify(r));
+    for (const want of [by[11311].name, by[11312].name]) assert.ok(String(r.hint).includes(want), `hint lacks ${want}: ${r.hint}`);
+  });
+}
 caseEnd();

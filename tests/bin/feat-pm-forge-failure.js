@@ -1,7 +1,7 @@
 "use strict";
 // tests/bin/feat-pm-forge-failure.js
 // Tests: bin/lib/forge-issue-links.js, bin/lib/pm-state/ancestry.js, bin/lib/forge-failure.js
-// Tags: TL2, scope:common, issue-2942, issue-3168, pm-session, forge, graphql, retry
+// Tags: TL2, scope:common, issue-2942, issue-3168, issue-3205, pm-session, forge, graphql, retry
 // #2942 S3: gh api graphql exits 1 when one issue of a batch does not exist but still prints data
 // plus errors[].type NOT_FOUND. runChunk reads data on exit 1, marks only that slot issue_not_found
 // and resolves the rest (classifyGraphqlResult); RETRYABLE holds only network and auth failures.
@@ -207,7 +207,9 @@ test("RETRYABLE / NOT_RETRYABLE come from forge-failure.js and ancestry holds no
   const N = F.NOT_RETRYABLE;
   assert.ok(R instanceof Set && N instanceof Set, "forge-failure.js does not export RETRYABLE / NOT_RETRYABLE as Sets");
   assert.deepStrictEqual([...R].sort(), ["budget-exhausted", "gh_exec_failed", "spawn-failed", "timeout"]);
-  for (const k of ["pm-field-ambiguous", "pm-field-truncated", "cycle", "depth-cap", "parse_failed", "sub-issue-overflow", "sub-issue-depth-cap", "issue_not_found", "repo-unknown"]) assert.ok(N.has(k), `NOT_RETRYABLE lacks ${k}`);
+  for (const k of ["cycle", "depth-cap", "parse_failed", "sub-issue-overflow", "sub-issue-depth-cap", "issue_not_found", "repo-unknown"]) assert.ok(N.has(k), `NOT_RETRYABLE lacks ${k}`);
+  // #3205: the pm field is retired, so its reasons are gone from the set.
+  for (const k of ["pm-field-ambiguous", "pm-field-truncated"]) assert.ok(!N.has(k), `NOT_RETRYABLE still holds ${k}`);
   assert.ok([...R].every((k) => !N.has(k)), "a reason is in both sets");
   assert.deepStrictEqual([...anc().RETRYABLE].sort(), [...R].sort(), "ancestry.js RETRYABLE differs from forge-failure.js");
 });
@@ -237,7 +239,7 @@ test("nextActionOf: NOT_RETRYABLE reasons never ask for a retry; issue_not_found
   const ref1 = F.nextActionOf("issue_not_found");
   assert.strictEqual(F.nextActionOf("repo-unknown"), ref1);
   assert.match(ref1, /owner\/repo#N/);
-  const board = ["pm-field-ambiguous", "pm-field-truncated", "cycle", "depth-cap", "parse_failed", "sub-issue-overflow", "sub-issue-depth-cap"].map((r) => F.nextActionOf(r));
+  const board = ["cycle", "depth-cap", "parse_failed", "sub-issue-overflow", "sub-issue-depth-cap"].map((r) => F.nextActionOf(r));
   for (const t of [ref1].concat(board)) {
     assert.ok(typeof t === "string" && t.length > 0);
     assert.doesNotMatch(t, DEFAULT_ACTION, `a non-retryable reason asks for a retry: ${t}`);

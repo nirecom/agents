@@ -110,7 +110,7 @@ test("the real checkout: pm-pre-pr-contact.md has no violation at all (askuser-n
   assert.deepStrictEqual(pm.map((v) => `${fwd(v.file)}:${v.line}:${v.code}`), [], "pm-pre-pr-contact.md violations");
   const text = fs.readFileSync(path.join(REPO, PM), "utf8");
   const ids = [...text.matchAll(/metadata\.source=([a-z0-9._-]+)/g)].map((m) => m[1]).sort();
-  assert.deepStrictEqual(ids, ["pm-pre-pr-contact.ack-failed", "pm-pre-pr-contact.header-mismatch", "pm-pre-pr-contact.pm-missing"], "the three PM dialog IDs");
+  assert.deepStrictEqual(ids, ["pm-pre-pr-contact.ack-failed", "pm-pre-pr-contact.owner-unresolved", "pm-pre-pr-contact.pm-missing"], "the three PM dialog IDs");
 });
 const vio = (file, code, line = 1) => ({ file, line, code });
 const UNM = "ASKUSER_LINE_UNMARKED";
@@ -142,7 +142,7 @@ const LOW = {
 };
 const HIGH = ["clarify-intent.interview", "make-outline-plan.intent-select", "workflow-init.meta_select", "write-code.edit-plan-approve", "update-docs.proposal-approve", "user-verified.tl4-single", "sweep-plans.delete",
   "issue-create.confirm-gate", "clarify-intent.closed", "workflow-init.closed_reopen", "workflow-init.adopt_prior_state",
-  "pm-pre-pr-contact.header-mismatch", "pm-pre-pr-contact.pm-missing", "pm-pre-pr-contact.ack-failed"];
+  "pm-pre-pr-contact.owner-unresolved", "pm-pre-pr-contact.pm-missing", "pm-pre-pr-contact.ack-failed"];
 test("the low set is exactly the four reviewed dialogs, each with its declared steps", () => {
   const low = {};
   for (const r of realRows().filter((x) => x.level === "low")) low[r.id] = [...r.steps].sort();

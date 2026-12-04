@@ -76,7 +76,7 @@ project_field_id_exists() {
 }
 
 # project_text_field_create_if_absent <pid> <name> — reuse or create the TEXT field <name> (#2942:
-# session-id and the PM field `pm`). Sets PROJECT_TEXT_FIELD_ENSURED_ID, rc 0. rc 1 with an `error:`
+# session-id). Sets PROJECT_TEXT_FIELD_ENSURED_ID, rc 0. rc 1 with an `error:`
 # line otherwise. Never creates when the field list cannot be read (a blind create could duplicate).
 project_text_field_create_if_absent() {
     local pid="$1" fname="$2" id rc

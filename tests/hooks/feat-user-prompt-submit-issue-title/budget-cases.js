@@ -10,14 +10,15 @@ const { test } = require("node:test");
 // load(F, rel) -> the module's exports, or {} when it does not load (the asserts name what is missing).
 const load = (F, rel) => { try { return require(path.join(F.ROOT, rel)); } catch (_) { return {}; } };
 // #3152: the origin read has one timeout, owned by forge-kind.js; title.js keeps no copy of its own.
-const originTimeout = (F) => load(F, "bin/lib/pm-field/forge-kind.js").ORIGIN_TIMEOUT_MS;
+// #3205: forge-kind.js moved out of the removed bin/lib/pm-field/ to bin/lib/.
+const originTimeout = (F) => load(F, "bin/lib/forge-kind.js").ORIGIN_TIMEOUT_MS;
 
 // H4 — the constants, the settings.json registration and the real spawn path under a sleeping child.
 function budget(F) {
   test("H4 ORIGIN_TIMEOUT_MS = 1000 comes from forge-kind.js, TRACKER_TIMEOUT_MS = 3000, their sum < 5000", () => {
     const c = F.constants();
     const origin = originTimeout(F);
-    assert.strictEqual(origin, 1000, "bin/lib/pm-field/forge-kind.js does not export ORIGIN_TIMEOUT_MS = 1000");
+    assert.strictEqual(origin, 1000, "bin/lib/forge-kind.js does not export ORIGIN_TIMEOUT_MS = 1000");
     assert.ok(c.ORIGIN_TIMEOUT_MS === undefined || c.ORIGIN_TIMEOUT_MS === origin, `title.js holds its own origin timeout ${c.ORIGIN_TIMEOUT_MS}`);
     assert.strictEqual(c.TRACKER_TIMEOUT_MS, 3000);
     assert.ok(origin + c.TRACKER_TIMEOUT_MS < 5000);

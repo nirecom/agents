@@ -1,5 +1,5 @@
 "use strict";
-// resolveRole cases of tests/hooks/feature-3019-pm-instructions.js (#3019, #2942) that call role.js directly
+// resolveRole cases of tests/hooks/feature-3019-pm-instructions.js (#3019, #2942, #3205) that call role.js directly
 // from a chosen cwd: the PM generation and the home-repo resolution of a bare #N. No case markers.
 const assert = require("node:assert");
 const cp = require("node:child_process");
@@ -37,44 +37,44 @@ function repoDir(S, name, origin) {
 }
 
 // currentGeneration: after a hand-over the upstream state keeps an active pm mark; only the file with the
-// largest pm.current_since for the tag is the current generation and holds the PM role.
+// largest pm.current_since for the PM id is the current generation and holds the PM role.
 function currentGeneration(S) {
   const w = makeWorld(S, "gen");
   const cwd = repoDir(S, "gen", "https://github.com/o/r.git");
   const up = P.uuid(0x30190601);
   const down = P.uuid(0x30190602);
-  w.pm(up, P.pm({ tag: "PM-gen", issues: [4601], current_since: "2026-11-01T00:00:00.000Z" }));
-  w.pm(down, P.pm({ tag: "PM-gen", issues: [4601], current_since: "2026-11-08T00:00:00.000Z", upstream_session_id: up }));
-  test("R-gen-1: an active pm mark that is not the current generation of its tag -> role null", () => {
+  w.pm(up, P.pm({ id: "pm-genaaaaaaa", name: "PM-gen", issues: [4601], current_since: "2026-11-01T00:00:00.000Z" }));
+  w.pm(down, P.pm({ id: "pm-genaaaaaaa", name: "PM-gen", issues: [4601], current_since: "2026-11-08T00:00:00.000Z", upstream_session_id: up }));
+  test("R-gen-1: an active pm mark that is not the current generation of its PM id -> role null", () => {
     assert.deepStrictEqual(roleIn(w, cwd, up, []), { role: null });
   });
-  test("R-gen-2: the current generation (largest current_since) -> role pm with its tag", () => {
+  test("R-gen-2: the current generation (largest current_since) -> role pm with its PM id and name", () => {
     const r = roleIn(w, cwd, down, []);
     assert.strictEqual(r.role, "pm", JSON.stringify(r));
-    assert.strictEqual(r.tag, "PM-gen", JSON.stringify(r));
+    assert.strictEqual(r.id, "pm-genaaaaaaa", JSON.stringify(r));
+    assert.strictEqual(r.name, "PM-gen", JSON.stringify(r));
   });
 }
 
-// homeRepo: `bin/pm-state owner` resolves a bare #N to its cwd origin's owner/repo and reads that issue's PM
-// field. The former "bare PM ref" match is gone: the PM field always sits on a repo-qualified issue, so a cwd
-// without an origin cannot resolve a bare #N (a failed lookup) while a repo-qualified ref still resolves.
+// homeRepo: `bin/pm-state owner` resolves a bare #N to its cwd origin's owner/repo and matches it against the
+// repo-qualified refs the PM states hold. A cwd without an origin cannot resolve a bare #N (a failed lookup)
+// while a repo-qualified ref still resolves.
 function homeRepo(S) {
   const w = makeWorld(S, "home");
   const pmSid = P.uuid(0x30190701);
   const wf = P.uuid(0x30190702);
-  w.pm(pmSid, P.pm({ tag: "PM-home", issues: [{ number: 4701, repo: "ownerA/repoA" }] }));
-  w.field({ "ownerA/repoA#4701": "PM-home" });
+  w.pm(pmSid, P.pm({ id: "pm-homeaaaaaa", name: "PM-home", issues: [{ number: 4701, repo: "ownerA/repoA" }] }));
   w.plain(wf);
   const inA = repoDir(S, "home-a", "https://github.com/ownerA/repoA.git");
   const inB = repoDir(S, "home-b", "https://github.com/ownerB/repoB.git");
   const noGit = repoDir(S, "home-none", null);
-  test("R-repo-1: bare #N, cwd origin ownerB/repoB, the PM field set on ownerA/repoA#N only -> no owner, role null", () => {
+  test("R-repo-1: bare #N, cwd origin ownerB/repoB, the PM holds ownerA/repoA#N only -> no owner, role null", () => {
     assert.deepStrictEqual(roleIn(w, inB, wf, [{ number: 4701 }]), { role: null });
   });
-  test("R-repo-2: bare #N, cwd origin ownerA/repoA, the PM field of ownerA/repoA#N names the PM -> role workflow with that PM", () => {
+  test("R-repo-2: bare #N, cwd origin ownerA/repoA, the PM holds ownerA/repoA#N -> role workflow with that PM", () => {
     const r = roleIn(w, inA, wf, [{ number: 4701 }]);
     assert.strictEqual(r.role, "workflow", JSON.stringify(r));
-    assert.deepStrictEqual(r.owners.map((o) => [o.tag, o.session_id]), [["PM-home", pmSid]], JSON.stringify(r));
+    assert.deepStrictEqual(r.owners.map((o) => [o.name, o.id, o.session_id]), [["PM-home", "pm-homeaaaaaa", pmSid]], JSON.stringify(r));
   });
   test("R-repo-boundary: cwd without origin -> a bare #N cannot be repo-resolved: role null with an owner-lookup-failed reason", () => {
     const r = roleIn(w, noGit, wf, [{ number: 4701 }]);

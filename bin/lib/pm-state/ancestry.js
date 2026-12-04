@@ -16,8 +16,8 @@ const hasRepo = (ref) => Boolean(ref) && typeof ref.repo === "string" && ref.rep
 const fail = (reason) => ({ ok: false, reason, retryable: RETRYABLE.has(reason) });
 const holds = (h, ref) => (Array.isArray(h.issues) ? h.issues : []).some((i) => i && hasRepo(i) && keyOf(i) === keyOf(ref));
 
-// createAncestry({fetchAncestorChains(refs, {deadlineAt}), now?, deadlineAt?}) -> {prefetch, holdersOf, callCount}.
-// A ref is {number, repo: "owner/repo"}; holders are [{tag, session_id, issues}] with repo-resolved issues.
+// createAncestry({fetchAncestorChains(refs, {deadlineAt}), now?, deadlineAt?}) -> {prefetch, holdersOf, chainOf, callCount}.
+// A ref is {number, repo: "owner/repo"}; holders are [{id, name, session_id, issues}] with repo-resolved issues.
 function createAncestry(deps) {
   const memo = new Map();
   let calls = 0;
@@ -68,7 +68,14 @@ function createAncestry(deps) {
     return { ok: true, direct, viaMeta };
   }
 
-  return { prefetch, holdersOf, callCount: () => calls };
+  // chainOf(ref) -> {ok:true, chain} (the ancestors, nearest first, meta or not) | {ok:false, reason, retryable}.
+  function chainRead(ref) {
+    if (!hasRepo(ref) || !Number.isInteger(Number(ref.number))) return fail("repo-unknown");
+    const c = chainOf(ref);
+    return c && c.ok ? c : fail((c && c.reason) || "issue_not_found");
+  }
+
+  return { prefetch, holdersOf, chainOf: chainRead, callCount: () => calls };
 }
 
 module.exports = { MAX_ANCESTOR_DEPTH, MAX_FORGE_CALLS, RETRYABLE, createAncestry };

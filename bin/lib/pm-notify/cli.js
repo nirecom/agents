@@ -1,13 +1,12 @@
 "use strict";
-// bin/pm-notify (#2942): the notification-point layer between workflow sessions and their PM.
+// bin/pm-notify (#2942, #3205): the notification-point layer between workflow sessions and their PM.
 //   record --point <p> --issue <ref>             keep a pending notification          (record.js)
 //   next                                         hand out the next one to send         (next.js)
 //   settle --id <id> --result ack|timeout|offline                                     (settle.js)
 //   close                                        last resync at session-close          (close.js)
-//   inbox --pm [--budget-ms <n>]                 the PM's mailbox, drift, meta detach  (inbox.js)
-//   check-header --tag <t> --pm-issues <l> [--closes <l>]  CP-1b check of a role=pm header (check-header.js)
+//   inbox --pm [--budget-ms <n>]                 the PM's mailbox and meta detach      (inbox.js)
 //   detach --issue <ref> --phase before|after    owner record around a dispatch       (detach.js)
-// Output: KEY=VALUE lines (and SEND) on stdout; a refusal adds REASON= (and NEW_TAG=) there, its text on stderr.
+// Output: KEY=VALUE lines (and SEND) on stdout; a refusal adds REASON= there, its text on stderr.
 // Exit 0 on success, 1 on a refusal, 2 on a malformed request.
 
 const C = require("./common");
@@ -18,7 +17,6 @@ const VERBS = {
   settle: () => require("./settle").settle,
   close: () => require("./close").close,
   inbox: () => require("./inbox").inbox,
-  "check-header": () => require("./check-header").checkHeader,
   detach: () => require("./detach").detach,
 };
 

@@ -13,10 +13,9 @@ function missingHeading(S) {
   const w = makeWorld(S, "missing");
   const pmSid = P.uuid(0x30190601);
   const wf = P.uuid(0x30190602);
-  w.pm(pmSid, P.pm({ tag: "PM-miss", issues: [4601] }));
+  w.pm(pmSid, P.pm({ id: "pm-missaaaaaa", name: "PM-miss", issues: [4601] }));
   w.plain(wf);
   w.intent(wf, ["#4601"]);
-  w.field({ "o/r#4601": "PM-miss" });
   const cases = [
     ["the PM session / Session start H3", pmSid, fixtureMd({ drop: { h2: "PM session", h3: "Session start" } })],
     ["the whole Workflow session H2", wf, fixtureMd({ drop: { h2: "Workflow session" } })],
@@ -53,7 +52,7 @@ function missingHeading(S) {
 function cap(S) {
   const w = makeWorld(S, "cap");
   const pmSid = P.uuid(0x30190701);
-  w.pm(pmSid, P.pm({ tag: "PM-cap", issues: [4701] }));
+  w.pm(pmSid, P.pm({ id: "pm-capaaaaaaa", name: "PM-cap", issues: [4701] }));
   // lang-check: ignore -- the 3-byte character is the point: 8192 is not a multiple of 3.
   const big = `${"あ".repeat(4000)}\nTAIL-SENTINEL-3019`;
   const r0 = () => w.probe({ sid: pmSid, deadline: "hook" }, { [MD_ENV]: S.md("cap-big", fixtureMd({ body: { h2: "PM session", h3: "Session start", text: big } })) });

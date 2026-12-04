@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3144-pm-review-writer.js
 // Tests: hooks/lib/pm-review-writer.js
-// Tags: scope:issue-specific, TL2, pm-session, supervisor-audit, pm-review, security, table-driven, fail-closed
+// Tags: scope:issue-specific, TL2, pm-session, supervisor-audit, pm-review, security, table-driven, fail-closed, issue-3205
 // #3144 C1: who may write a review verdict for a workflow session. pmCandidatesOf asks the decided owner of
 // each closed issue; judgePmWrite admits only the candidate recorded as the destination, on a pending
 // pre-confirm run (audit) or on the round / HEAD / PR of the last request row (pm-review); judgeRequestWrite
@@ -54,26 +54,26 @@ caseBegin("C1 pmCandidatesOf truth table", "hooks/lib/pm-review-writer.js");
 test("C1 pmCandidatesOf: decided owners only; a partial failure keeps the decided candidates undecided", () => {
   const A = F.pm("pm-a");
   const B = F.pm("pm-b");
-  const H = F.pm("pm-held");
+  // #3205: the owner answer is read from the PM states, so a PM holding the issue is its owner; several
+  // active holders make bin/pm-state owner refuse, and each of them is a decided candidate (the route asks).
   const rows = [
     { name: "one ref, owner A", refs: [3901], owners: { 3901: A }, decided: true, cands: [A] },
     { name: "two refs, owners A and B", refs: [3901, 3902], owners: { 3901: A, 3902: B }, decided: true, cands: [A, B] },
     { name: "two refs, both A", refs: [3901, 3902], owners: { 3901: A, 3902: A }, decided: true, cands: [A] },
     { name: "no owner anywhere", refs: [3901], owners: { 3901: null }, decided: true, cands: [] },
+    { name: "one ref held by several PMs (A and B)", refs: [3901], owners: { 3901: { several: [A, B] } }, decided: true, cands: [A, B] },
     { name: "A plus a timeout", refs: [3901, 3902], owners: { 3901: A, 3902: "timeout" }, decided: false, cands: [A] },
-    { name: "board has no pm field", refs: [3901], owners: { 3901: "absent" }, decided: false, cands: [] },
     { name: "owner lookup throws", refs: [3901, 3902], owners: { 3901: A, 3902: "throw" }, decided: false, cands: [] },
-    { name: "field unset, a local holder", refs: [3901], owners: { 3901: null }, holders: { 3901: [H] }, decided: false, cands: [] },
   ];
   for (const r of rows) {
-    F.setOwners(r.owners, r.holders);
+    F.setOwners(r.owners);
     const sid = F.target(r.refs);
     F.clearLog();
     const got = W().pmCandidatesOf(sid);
     assert.strictEqual(got.decided, r.decided, `${r.name}: decided ${show(got)}`);
     assert.deepStrictEqual(sids(got), [...new Set(r.cands.map((c) => c.session_id))].sort(), `${r.name}: cands ${show(got)}`);
     if (!r.decided) assert.ok(typeof got.reason === "string" && got.reason !== "", `${r.name}: a reason is given`);
-    assert.ok(!sids(got).includes(H.session_id), `${r.name}: a local holder is never a candidate`);
+    for (const c of got.cands) assert.ok(/^pm-[a-z2-7]{10}$/.test(c.id) && typeof c.name === "string", `${r.name}: a candidate carries its PM id and name: ${show(c)}`);
     const calls = F.batchCalls();
     assert.strictEqual(calls.length, 1, `${r.name}: one ownersOf call for every ref: ${show(F.ownerCalls())}`);
     assert.deepStrictEqual([...calls[0].ns].sort(), r.refs.map(String).sort(), `${r.name}: the call carries each ref`);

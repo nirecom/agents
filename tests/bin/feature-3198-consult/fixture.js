@@ -18,7 +18,10 @@ for (const n of ["CLAUDE_CODE_SESSION_ID","GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "t3198-consult-")));
 process.on("exit", () => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
-const PM_TAG = "zz-pmtag-3198";
+// #3205: pm-state owner answers {id, name, session_id}; both words are scrubbed from the text sent to the PM.
+const PM_NAME = "zz-pmname-3198";
+const PM_ID = "pm-zzconsultx";
+const OWNER = { id: PM_ID, name: PM_NAME, session_id: "3198aaaa-0000-4000-8000-000000000001" };
 const PM_SID = "3198aaaa-0000-4000-8000-000000000001";
 // pm-state stub: answers `owner --issue N...` from pm-owners.json ({"<N>": answer | "FAIL"}).
 const PM_STUB = path.join(TMP, "pm-state-stub.js");
@@ -128,6 +131,6 @@ const questions = (d) => (Array.isArray(d.questions) ? d.questions : []);
 const allOptions = (d) => questions(d).reduce((a, q) => a.concat(q.options || []), []);
 
 module.exports = {
-  ROOT, TMP, PM_TAG, PM_SID, fwd, world, setPm, setPeer, readLog, resetLogs, consult, kv, lastJson,
+  ROOT, TMP, PM_NAME, PM_ID, OWNER, PM_SID, fwd, world, setPm, setPeer, readLog, resetLogs, consult, kv, lastJson,
   prepare, writeAck, resolveWith, singles, recordPath, argStr, optKeys, questions, allOptions, gh,
 };

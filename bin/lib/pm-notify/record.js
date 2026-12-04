@@ -9,11 +9,12 @@ const C = require("./common");
 
 const POINT_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
-// keep(notes, point, issue, sid, extra?) -> the id of the reused or appended notification.
+// keep(notes, point, issue, sid, extra?) -> the id of the reused or appended notification. An open note of the
+// same point and issue is the same one only when it goes to the same addressee (extra.to_pm_id, or none).
 function keep(notes, point, issue, sid, extra) {
   const x = extra || {};
   const same = notes.find((n) => n && (n.result === "pending" || n.result === "undelivered") && n.point === point
-    && String(n.issue).toLowerCase() === issue.toLowerCase() && (n.to_tag || null) === (x.to_tag || null));
+    && String(n.issue).toLowerCase() === issue.toLowerCase() && C.toOf(n) === (x.to_pm_id || null));
   if (same) {
     if (x.reason) C.patchNote(notes, same.id, { reason: x.reason });
     return same.id;
@@ -22,6 +23,9 @@ function keep(notes, point, issue, sid, extra) {
   notes.push(note);
   return note.id;
 }
+
+// keepFor(notes, point, issue, sid, pmId) -> keep() addressed to the PM whose PM id is pmId.
+const keepFor = (notes, point, issue, sid, pmId) => keep(notes, point, issue, sid, { to_pm_id: pmId });
 
 // recordFor(sid, point, ref) -> the id; ref is normalized ({number, repo:"owner/repo"}).
 function recordFor(sid, point, ref) {
@@ -38,10 +42,10 @@ function sessionIssues(sid) {
   const { records } = C.readNotes(sid);
   for (const r of refs) { try { out.push(C.W.normalizeRef(r, C.homeRepo())); } catch (_) { /* repo unknown */ } }
   // An issue pm-scan found ownerless needs no notification.
-  if (out.length > 0) return out.filter((ref) => { const v = records[C.keyOf(ref)]; return !v || v.tag; });
+  if (out.length > 0) return out.filter((ref) => C.recordedPmOf(records[C.keyOf(ref)]) !== null);
   for (const [key, v] of Object.entries(records)) {
     const m = /^(.+)#([1-9][0-9]*)$/.exec(key);
-    if (m && v && v.tag) out.push({ repo: m[1], number: Number(m[2]) });
+    if (m && C.recordedPmOf(v)) out.push({ repo: m[1], number: Number(m[2]) });
   }
   return out;
 }
@@ -62,4 +66,4 @@ function record(argv) {
   return [`ID=${recordFor(sid, o.point, C.refOf(o.issue))}`];
 }
 
-module.exports = { record, recordFor, recordSessionIssues, keep };
+module.exports = { record, recordFor, recordSessionIssues, keep, keepFor };

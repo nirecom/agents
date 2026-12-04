@@ -1,8 +1,8 @@
 "use strict";
 // `bin/pm-notify settle --id <id> --result ack|timeout|offline` (#2942): ack records the delivery; timeout and
 // offline file the notification into the PM's mailbox under the PM lock (the PM reads it with `inbox --pm`).
-// A tag retired by /pm-rename is never written to: the owner is looked up again (a detach note goes to the
-// renamed PM itself), and a note whose PM cannot be found goes to unassigned.jsonl with the reason.
+// The mailbox is the addressed PM's id (a rename never moves it); a note whose PM is not local is routed by a
+// new owner lookup, and one whose PM cannot be found goes to unassigned.jsonl with the reason.
 
 const C = require("./common");
 const box = require("./mailbox");
@@ -12,18 +12,20 @@ const RESULTS = ["ack", "timeout", "offline"];
 
 // boxOf(note, entries) -> {name, reason?}: the mailbox a not-acknowledged note goes to.
 function boxOf(note, entries) {
-  const tag = note.tag || note.to_tag;
-  const g = tag ? C.scan.generationOfTag(tag, entries) : null;
-  if (g && C.S.sameTag(g.pm.tag, tag)) return { name: g.pm.tag };
-  if (g && note.to_tag) return { name: g.pm.tag };
+  const to = C.addresseeOf(note);
+  const g = to ? C.pmOfId(to, entries) : null;
+  if (g && typeof g.pm.id === "string") return { name: g.pm.id };
   const ref = C.refOfIssue(note.issue);
   const r = ref ? C.decidedOwnerOf(ref, C.OWNER_TIMEOUT_MS, entries) : { ok: false, reason: "issue-unreadable" };
-  if (r.ok && r.owner) return { name: r.owner.tag };
-  return { name: "unassigned", reason: r.ok ? `no-owner (was ${tag || "none"})` : r.reason };
+  if (r.ok && r.owner && r.owner.id) return { name: r.owner.id };
+  // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
+  // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+  if (r.ok && C.unmigratedOwner(r.owner)) return { name: "unassigned", reason: C.MIGRATION_PENDING };
+  // --- END temporary: pm.tag → pm.id migration ---
+  return { name: "unassigned", reason: r.ok ? `no-owner (was ${to || "none"})` : r.reason };
 }
 
-// file(note) -> the box name; the caller handles PmLockBusy. The PM states are read inside the lock, so a
-// /pm-rename that ran meanwhile has already moved the mailbox this note must follow.
+// file(note) -> the box name; the caller handles PmLockBusy. The PM states are read inside the lock.
 function file(note) {
   return withPmLock(() => {
     const to = boxOf(note, C.scan.listPmFiles());

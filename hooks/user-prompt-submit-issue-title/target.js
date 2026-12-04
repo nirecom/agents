@@ -6,7 +6,7 @@
 const { promptInvokesWfInit, wfInitPromptArgs } = require("../lib/step-in-flight-policy");
 const { parseIssueTokens } = require("../lib/parse-closes-issues");
 const { refLabel } = require("../lib/session-name");
-const { hasPmMark, isActivePm } = require("../pm-session/schema");
+const { hasPmMark, isActivePm, nameOf } = require("../pm-session/schema");
 
 // refsFor(sid, state, prompt) -> Array<{number, repo?}>; empty when the session carries no issue.
 // state may be null (a session without workflow state): only a typed wf-init gives refs then.
@@ -19,12 +19,12 @@ function refsFor(sid, state, prompt) {
   return getClosesIssues(sid);
 }
 
-// targetFor(sid, state, prompt) -> {kind: "pm"|"work"|"none", tag?, refs, objective}. A session with
-// the PM mark (#2941) is named by its tag and assignment; an archived one by its objective alone.
+// targetFor(sid, state, prompt) -> {kind: "pm"|"work"|"none", name?, refs, objective}. A session with
+// the PM mark (#2941) is named by its PM name and assignment; an archived one by its objective alone.
 function targetFor(sid, state, prompt) {
   if (hasPmMark(state)) {
     const issues = isActivePm(state) && Array.isArray(state.pm.issues) ? state.pm.issues : [];
-    return { kind: "pm", tag: state.pm.tag, refs: issues, objective: state.pm.objective || null };
+    return { kind: "pm", name: nameOf(state.pm), refs: issues, objective: state.pm.objective || null };
   }
   const refs = refsFor(sid, state, prompt);
   const list = Array.isArray(refs) ? refs : [];

@@ -38,13 +38,13 @@ function registerGate(t) {
     assert.strictEqual(Number(calls[0].timeoutMs), GATE_MS, `gate timeoutMs: ${D.show(calls)}`);
     assert.strictEqual(AR().GATE_OWNER_TIMEOUT_MS, GATE_MS, "pm-audit-route exports GATE_OWNER_TIMEOUT_MS = 4000");
   });
-  test("T2 4 issues with 2 PMs: the PM named by --audit-route pm:<tag> becomes the destination, ownersOf called once", () => {
+  test("T2 4 issues with 2 PMs: the PM named by --audit-route pm:<id> becomes the destination, ownersOf called once", () => {
     const A = F.pm("pm-a");
     const B = F.pm("pm-b");
     F.setOwners({ 3934: A, 3935: A, 3936: B, 3937: B });
     const sid = PR.session([3934, 3935, 3936, 3937]);
     F.clearLog();
-    const g = PR.gateAt(sid, ["--audit-route", `pm:${B.tag}`]);
+    const g = PR.gateAt(sid, ["--audit-route", `pm:${B.id}`]);
     const run = PR.runOf(g);
     assert.ok(run !== "" && PR.destNames(sid, run, B) && !PR.destNames(sid, run, A), `destination B: ${g.out || g.err}`);
     const calls = F.batchCalls();
@@ -57,25 +57,25 @@ function registerGate(t) {
 function registerAsk(t) {
   const { test, assert, PR, D, F, FF, W } = ctxOf(t);
   const noRun = (sid, g) => PR.runOf(g) === "" && PR.ledgerLen(sid) === 0 && PR.tr2(sid) === 0;
-  test("T3 partial failure (X / timeout / unset-held): ask offers X as a choice, not the holder; pmCandidatesOf gives cands [X]", () => {
+  test("T3 partial failure (X / timeout / ownerless): ask offers X by name and pm:<id>; pmCandidatesOf gives cands [X]", () => {
     const Xp = F.pm("pm-x");
-    const H = F.pm("pm-held");
-    F.setOwners({ 3941: Xp, 3942: "timeout", 3943: null }, { 3943: [H] });
+    F.setOwners({ 3941: Xp, 3942: "timeout", 3943: null });
     const sid = PR.session([3941, 3942, 3943]);
     const g = PR.gateAt(sid);
     assert.ok(g.reason.includes("pm-route:ask") && noRun(sid, g), `ask with nothing armed: ${g.out || g.err}`);
-    assert.ok(norm(g.hint).includes(norm(`--audit-route pm:${Xp.tag}`)), `the hint offers pm:${Xp.tag}: ${g.hint}`);
-    assert.ok(!g.hint.includes(H.tag) && !g.hint.includes(H.session_id), `the local holder is offered: ${g.hint}`);
+    assert.ok(norm(g.hint).includes(norm(`--audit-route pm:${Xp.id}`)), `the hint offers pm:${Xp.id}: ${g.hint}`);
+    assert.ok(g.hint.includes(Xp.name), `the hint names the PM ${Xp.name}: ${g.hint}`);
     assert.ok(norm(g.hint).includes(norm(NAME)), `the conventional audit is offered: ${g.hint}`);
     const target = F.target([3941, 3942, 3943]);
     const pc = W().pmCandidatesOf(target);
     assert.strictEqual(pc.decided, false, D.show(pc));
     assert.deepStrictEqual((pc.cands || []).map((c) => c.session_id), [Xp.session_id], D.show(pc));
-    assert.ok(Array.isArray(pc.undecided) && pc.undecided.length === 2, `undecided carries the two refs: ${D.show(pc)}`);
+    // #3205: an ownerless ref is a decided answer (no PM state holds it); only the timeout is undecided.
+    assert.ok(Array.isArray(pc.undecided) && pc.undecided.length === 1, `undecided carries the timed-out ref only: ${D.show(pc)}`);
     // A partial failure's reason has the form owner-undecidable: <ref>=<reason>,... carrying the reason per undecided ref.
     const why = String(pc.reason);
     assert.match(why, /^owner-undecidable: /, why);
-    assert.ok(why.includes("3942=timeout") && why.includes("3943=pm-field-unset-held"), `the per-ref summary: ${why}`);
+    assert.ok(why.includes("3942=timeout") && !why.includes("3943="), `the per-ref summary: ${why}`);
   });
   for (const code of FORGE_CLASSES) {
     test(`T4 whole failure ${code}: ask arms nothing; hint has the class name, next action, gate rerun, new name and step name`, () => {
@@ -172,15 +172,15 @@ function registerWrite(t) {
 function registerPick(t) {
   const { test, assert, PR, D, F, W } = ctxOf(t);
   const audit = (caller, sid, runId) => W().judgePmWrite({ callerSid: caller, targetSid: sid, kind: "audit", runId });
-  // partial(base) -> {Xp, H, sid}: the same fixture as T3 (X / timeout / holder H of unset-held).
+  // partial(base) -> {Xp, H, sid}: the same fixture as T3 (X / timeout / ownerless); H is a PM that owns none of the refs.
   function partial(base) {
     const Xp = F.pm("pm-x");
-    const H = F.pm("pm-held");
-    F.setOwners({ [base]: Xp, [base + 1]: "timeout", [base + 2]: null }, { [base + 2]: [H] });
+    const H = F.pm("pm-other");
+    F.setOwners({ [base]: Xp, [base + 1]: "timeout", [base + 2]: null });
     return { Xp, H, sid: PR.session([base, base + 1, base + 2]) };
   }
-  for (const [label, route] of [["pm:<X>", (Xp) => `pm:${Xp.tag}`], ["pm", () => "pm"]]) {
-    test(`T3${label === "pm" ? "c" : "b"} partial failure with --audit-route ${label}: arms X, X can write the audit, the holder is refused`, () => {
+  for (const [label, route] of [["pm:<X>", (Xp) => `pm:${Xp.id}`], ["pm", () => "pm"]]) {
+    test(`T3${label === "pm" ? "c" : "b"} partial failure with --audit-route ${label}: arms X, X can write the audit, another PM is refused`, () => {
       const { Xp, H, sid } = partial(label === "pm" ? 3974 : 3971);
       const g = PR.gateAt(sid, ["--audit-route", route(Xp)]);
       const run = PR.runOf(g);
@@ -189,12 +189,12 @@ function registerPick(t) {
       const okX = audit(Xp.session_id, sid, run);
       assert.ok(okX && okX.ok, `X writes the audit: ${D.show(okX)}`);
       const noH = audit(H.session_id, sid, run);
-      assert.ok(noH && !noH.ok, `the holder of the undecided ref writes: ${D.show(noH)}`);
+      assert.ok(noH && !noH.ok, `a PM that is not the destination writes: ${D.show(noH)}`);
     });
   }
   test("T3e partial failure, armed for pm:<X>, then gate rerun without arguments: reuses the in-flight run, does not return to ask", () => {
     const { Xp, sid } = partial(3979);
-    const r1 = PR.runOf(PR.gateAt(sid, ["--audit-route", `pm:${Xp.tag}`]));
+    const r1 = PR.runOf(PR.gateAt(sid, ["--audit-route", `pm:${Xp.id}`]));
     assert.ok(r1 !== "" && PR.destNames(sid, r1, Xp), `armed for X: ${r1}`);
     const g = PR.gateAt(sid);
     assert.strictEqual(PR.runOf(g), r1, `the rerun reuses the in-flight run: ${g.out || g.err}`);
@@ -218,8 +218,8 @@ function registerPick(t) {
 // T11: askHint shows the new name and step name at every step, in the form where the model echoes and the user permits in the dialog.
 function registerHint(t) {
   const { test, assert, AR, FF } = ctxOf(t);
-  const P1 = { tag: "pm-one", session_id: "11111111-2222-4333-8444-555555555555" };
-  const P2 = { tag: "pm-two", session_id: "66666666-7777-4888-8999-aaaaaaaaaaaa" };
+  const P1 = { id: "pm-oneaaaaaaa", name: "PM-one", session_id: "11111111-2222-4333-8444-555555555555" };
+  const P2 = { id: "pm-twoaaaaaaa", name: "PM-two", session_id: "66666666-7777-4888-8999-aaaaaaaaaaaa" };
   const combos = [
     { name: "several-assigned-pms", reason: "several-assigned-pms", pms: [P1, P2], failure: null, later: false },
     { name: "owner-undecidable with one pm", reason: "owner-undecidable", pms: [P1], failure: null, later: true },
@@ -237,7 +237,7 @@ function registerHint(t) {
         // Roles: the model runs the echo via Bash; the user only approves it in the permission dialog.
         const role = `you run echo "<<${NAME}: ${step} <reason>>>" via Bash and the user approves it in the permission dialog`;
         assert.ok(norm(h).includes(norm(role)), `${tag}: model runs the echo, user approves it: ${h}`);
-        for (const p of c.pms) assert.ok(h.includes(`--audit-route pm:${p.tag}`), `${tag}: offers pm:${p.tag}: ${h}`);
+        for (const p of c.pms) assert.ok(h.includes(`--audit-route pm:${p.id}`) && h.includes(p.name), `${tag}: offers ${p.name} as pm:${p.id}: ${h}`);
         if (c.pms.length === 0) assert.ok(!h.includes("--audit-route pm:"), `${tag}: no PM choice: ${h}`);
         assert.strictEqual(/\blater\b/i.test(h), c.later, `${tag}: the rerun-later choice ${c.later ? "missing" : "offered"}: ${h}`);
         if (c.later) assert.ok(h.includes("next-step --gate"), `${tag}: rerun next-step --gate: ${h}`);

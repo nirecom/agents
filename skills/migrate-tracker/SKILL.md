@@ -26,7 +26,11 @@ MT-1. Resolve the target. Called from `/migrate`: take `ROOT` / `HOST` as given 
 - `other`: ask for `OWNER/REPO` (GitLab also takes `GROUP/.../PROJECT`, which needs the local checkout) and its local checkout path, or "no local checkout" (then `ROOT` stays unset).
 - When `ROOT` is set, run `node "$AGENTS_MAIN_ROOT/skills/migrate-tracker/scripts/needs.js" --root "<ROOT>"`; exit 0 means already done — run MT-1a, then end.
 
-MT-1a. Already done: run `run-issue-setup.sh --step repair --repo "$TARGET_REPO" --root "<ROOT>"` (plus `--dry-run`); on a non-zero exit show its stderr and report failure, else report success with its stderr diagnostics; then end.
+MT-1a. Already done: run `run-issue-setup.sh --step repair --repo "$TARGET_REPO" --root "<ROOT>"` (plus `--dry-run`); on a non-zero exit show its stderr and report failure, else report success with its stderr diagnostics; then run MT-1b and end.
+
+MT-1b. Retired pm field: run `run-issue-setup.sh --step delete-deprecated --repo "$TARGET_REPO" --root "<ROOT>"`; on `DEPRECATED_FIELD=`, AskUserQuestion (`metadata.source=migrate-tracker.field-delete`) whether to delete or keep it, even when a keep is already recorded:
+- `delete`: rerun the step with `--apply`.
+- `keep`: rerun the step with `--keep`; `/migrate` then stops asking, and a direct `/migrate-tracker` asks again.
 
 MT-2. Sync labels (no confirmation — automatic): run `run-issue-setup.sh --step labels --repo "$TARGET_REPO"` (add `--root "<ROOT>"` whenever `ROOT` is set, in every step).
 
@@ -36,7 +40,7 @@ MT-4. When the board is absent or incomplete, AskUserQuestion (`metadata.source=
 - `create`: run `run-issue-setup.sh --step ensure-project --repo "$TARGET_REPO"`; on a non-zero exit, show its stderr and end without MT-5 (the next `/migrate` asks again).
 - `skip`: tell the user a manual link is required and that the next session's `/migrate` asks again; end without MT-5.
 
-MT-5. Repair, then record done (only when `ROOT` is set): first run MT-1a's repair call (a non-zero exit ends here without recording done), then run `run-issue-setup.sh --step record-done --repo "$TARGET_REPO" --root "<ROOT>"` (plus `--no-push` / `--dry-run`). It re-checks the board and commits `.agents.json`; rc=2 means `ROOT`'s origin is not `TARGET_REPO`, rc=1 means no complete board — nothing is written in either case.
+MT-5. Repair, then record done (only when `ROOT` is set): first run MT-1a's repair call and MT-1b (a non-zero exit ends here without recording done), then run `run-issue-setup.sh --step record-done --repo "$TARGET_REPO" --root "<ROOT>"` (plus `--no-push` / `--dry-run`). It re-checks the board and commits `.agents.json`; rc=2 means `ROOT`'s origin is not `TARGET_REPO`, rc=1 means no complete board — nothing is written in either case.
 
 MT-6. Report the outcome. A skip or "no local checkout" is not done: say the next `/migrate` will ask again.
 
@@ -44,6 +48,7 @@ MT-6. Report the outcome. A skip or "no local checkout" is not done: say the nex
 
 - With `--dry-run`, pass `--dry-run` to every `run-issue-setup.sh` call; labels, ensure-project, repair and record-done then only print their plan lines.
 - With `--dry-run`, run MT-4 without AskUserQuestion: an absent board shows the ensure-project plan line. <!-- askuser-none -->
+- With `--dry-run`, run MT-1b without AskUserQuestion: its plan line is the whole step. <!-- askuser-none -->
 - Report the plan lines as what a real run would do; nothing is synced, created, written or committed.
 
 Backend script path: `$AGENTS_MAIN_ROOT/skills/migrate-tracker/scripts/run-issue-setup.sh`.

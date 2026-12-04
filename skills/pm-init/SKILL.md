@@ -1,6 +1,6 @@
 ---
 name: pm-init
-description: Start a PM session under a PM tag — the issue-title hook records the PM tag, the assigned issue list and the theme; this skill reports the result and opens the consultation or the issue sequence table. Usage — /pm-init <tag> [#A …] [theme]
+description: Start a PM session under a PM name — the issue-title hook checks the name and the issues, assigns the PM id, and records the PM name, the assigned issue list and the theme; this skill reports the result and opens the consultation or the issue sequence table. Usage — /pm-init <name> [#A …] [theme]
 user-invocable: true
 ---
 
@@ -11,15 +11,17 @@ The UserPromptSubmit hook is the only writer of the PM state; this skill never w
 
 ### PMI-1 — Read the hook result
 
-Read the `[pm-session] op=init tag=<tag>` context the hook added to this prompt; its `issues=` line is the assigned list.
+Read the `[pm-session] op=init` context the hook added to this prompt; its `issues=` line is the assigned list.
 When the hook refused the prompt, this skill does not run; the user sees the refusal reason.
-When the refusal is an overlap or an issue whose scope cannot be checked, report the other PM's tag, or the reason and its exit, to the user.
+When the refusal is an overlap (an ancestor or a descendant of an issue another PM holds, or two issues of this command), or an issue whose scope cannot be checked, report the other PM's name, or the reason and its exit, to the user.
+When the refusal is a PM name in use by an unfinished PM on this PC, or a name an unfinished id migration still guards, report the exit the refusal gives (a different name, or `node bin/pm-state migrate-ids`).
 When no `[pm-session]` context is present, tell the user the PM session was not started and stop.
 
 ### PMI-2 — Report
 
-Report the PM tag and the assigned list to the user in CONV_LANG.
-When the context carries a PM field drift count or an unread mailbox count, report both counts to the user.
+Report the PM name, the PM id and the assigned list to the user in CONV_LANG.
+When the hook warns that the PM name equals the form of a PM id, pass the warning on: a name that matches a PM id resolves to that PM, so the PM named so is reached with `pm:<its id>`.
+When the context carries an unread mailbox count, report it to the user.
 Run `node "$AGENTS_MAIN_ROOT/bin/pm-instructions" --timing session-start` and follow non-empty stdout; on a non-zero exit show its stderr line to the user.
 With `reason=unstated`, run `node "$AGENTS_MAIN_ROOT/bin/pm-state" set-reason --text "<reason>"` once only when the user's last message states the reason plainly; never guess one.
 The hook names the session; never copy a ListAgents ref into a title.
@@ -40,6 +42,7 @@ A refusal that names `gh auth status` means the scope could not be checked: repo
 ## Rules
 
 - A meta issue in the assigned list covers every sub-issue below it, at any depth; never list them one by one.
-- Migrate a PM run by hand by having the user type `/pm-init <tag> #A …` in that session, e.g. `/pm-init PM-infra #2728 #708`.
+- Migrate a PM run by hand by having the user type `/pm-init <name> #A …` in that session, e.g. `/pm-init PM-infra #2728 #708`.
+- [temporary: #3205 PM id migration; delete with `hooks/lib/temporary-migrations/pm-id-split/`] When the reuse refusal's exit is `migrate-ids` and it reports `MIGRATE_IDS=residue`, show the user the `RESIDUE_ITEM=` list with what each loses, and ask with AskUserQuestion (`metadata.source=pm-state.migrate-ids-exclude`) whether to exclude them; rerun `node "$AGENTS_MAIN_ROOT/bin/pm-state" migrate-ids --approve-residue <RESIDUE_DIGEST>` only on the user's explicit approval. A residue of kind pm-state cannot be excluded: the user fixes or removes that PM state first.
 - Change the assigned list only through the user's `/pm-add` and `/pm-remove`.
 - A PM session runs no workflow and has no session-close; next-step answers `ACTION=paused REASON=pm-session`.

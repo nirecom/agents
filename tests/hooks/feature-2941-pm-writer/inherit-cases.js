@@ -11,19 +11,19 @@ const from = (up) => P.wrapped("resume-session", `--from ${up}`);
 function upstream(extra) {
   const sid = W.nextSid();
   const tag = W.nextTag("PM-up");
-  P.seedPm(sid, P.pm(Object.assign({ tag, issues: [6101, 6102], objective: "inherited PM", sequence: SEQ }, extra || {})));
-  return { sid, tag, pm: P.readPm(sid) };
+  const id = W.seedNamed(sid, tag, Object.assign({ issues: [6101, 6102], objective: "inherited PM", sequence: SEQ }, extra || {}));
+  return { sid, tag, id, pm: P.readPm(sid) };
 }
 
 function inherit() {
-  test("R1 --from an active PM copies tag, issues, objective and sequence into the new generation", () => {
+  test("R1 --from an active PM copies id, name, issues, objective and sequence into the new generation", () => {
     const up = upstream();
     const down = W.nextSid();
     P.seedState(down);
     const r = W.write(down, from(up.sid));
     W.assertAccepted(r, "inherit", up.tag);
     const pm = P.readPm(down);
-    assert.strictEqual(pm.tag, up.tag);
+    assert.deepStrictEqual([pm.id, pm.name], [up.id, up.tag]);
     assert.deepStrictEqual(W.nums(pm), [6101, 6102]);
     assert.strictEqual(pm.objective, "inherited PM");
     assert.deepStrictEqual([pm.sequence.updated_at, pm.sequence.tables], [SEQ.updated_at, SEQ.tables]);
@@ -40,7 +40,7 @@ function inherit() {
     const down = W.nextSid();
     assert.strictEqual(P.exists(down), false);
     W.assertAccepted(W.write(down, from(up.sid)), "inherit", up.tag);
-    assert.strictEqual(P.readPm(down).tag, up.tag);
+    assert.deepStrictEqual([P.readPm(down).id, P.readPm(down).name], [up.id, up.tag]);
   });
   for (const wf of [null, "complete"]) {
     test(`R3 --from a non-PM upstream does nothing (downstream ${wf ? "workflow" : "plain"} session)`, () => {
@@ -62,8 +62,8 @@ function inherit() {
     assert.strictEqual(P.readPm(down), undefined);
   });
   for (const [label, seed] of [
-    ["an active PM", (sid) => P.seedPm(sid, P.pm({ tag: W.nextTag("PM-mine"), issues: [] }))],
-    ["an archived PM", (sid) => P.seedPm(sid, P.pm({ tag: W.nextTag("PM-mine"), issues: [], archived_at: "2026-11-02T00:00:00.000Z" }))],
+    ["an active PM", (sid) => W.seedNamed(sid, W.nextTag("PM-mine"), { issues: [] })],
+    ["an archived PM", (sid) => W.seedNamed(sid, W.nextTag("PM-mine"), { issues: [], archived_at: "2026-11-02T00:00:00.000Z" })],
     ["a workflow session", (sid) => P.seedState(sid, { wfInit: "in_progress" })],
   ]) {
     test(`R5 --from a PM into ${label} is rejected and the session's pm is unchanged`, () => {
@@ -79,7 +79,7 @@ function inherit() {
   }
   test("R6 --from an old generation of a PM is rejected", () => {
     const old = upstream({ current_since: "2026-11-01T00:00:00.000Z" });
-    P.seedPm(W.nextSid(), P.pm({ tag: old.tag, issues: [6101, 6102], current_since: "2026-11-06T00:00:00.000Z", upstream_session_id: old.sid }));
+    P.seedPm(W.nextSid(), P.pm({ id: old.id, name: old.tag, issues: [6101, 6102], current_since: "2026-11-06T00:00:00.000Z", upstream_session_id: old.sid }));
     const down = W.nextSid();
     P.seedState(down);
     const r = W.write(down, from(old.sid));
@@ -114,7 +114,7 @@ function run(o) {
 // table did not, no mark was set; context names sequence=not-copied and every word.
 function notCopied(x, words, issues) {
   W.assertAccepted(x.r, "inherit", x.up.tag);
-  assert.strictEqual(x.pm.tag, x.up.tag);
+  assert.deepStrictEqual([x.pm.id, x.pm.name], [x.up.id, x.up.tag]);
   assert.deepStrictEqual(W.nums(x.pm), issues || W.nums(x.up.pm));
   assert.deepStrictEqual(x.pm.sequence, EMPTY);
   const log = W.lastLog(x.pm);
@@ -190,7 +190,7 @@ function raceCases() {
     consumed(x);
     notCopied(x, ["changed"]);
   });
-  for (const [label, patch] of [["archived", () => ({ issues: [], archived_at: "2026-11-05T00:00:00.000Z" })], ["renamed", () => ({ tag: W.nextTag("PM-ren") })]]) {
+  for (const [label, patch] of [["archived", () => ({ issues: [], archived_at: "2026-11-05T00:00:00.000Z" })], ["replaced by another PM id", () => ({ id: W.nextId() })]]) {
     test(`F4 the upstream was ${label} mid-check: the inheritance is refused`, () => {
       const x = race(patch);
       consumed(x);
@@ -198,6 +198,14 @@ function raceCases() {
       assert.strictEqual(x.pm, undefined);
     });
   }
+  // #3205: the PM is its id; a rename mid-check is the same PM, so the new name comes over with the id.
+  test("F4 the upstream was renamed mid-check: the same id is inherited under the new name", () => {
+    const name = W.nextTag("PM-ren");
+    const x = race(() => ({ name }));
+    consumed(x);
+    W.assertAccepted(x.r, "inherit", name);
+    assert.deepStrictEqual([x.pm.id, x.pm.name], [x.up.id, name]);
+  });
 }
 
 module.exports = { inherit, sequenceCases };

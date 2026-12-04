@@ -1,54 +1,60 @@
 "use strict";
-// The range-overlap check of /pm-init and /pm-add (#2941): the only place that builds the reason an
-// assignment is refused. Upward: an issue being added is in another PM's range (direct or via a held
-// meta ancestor). Downward: an issue another PM holds is under a meta issue being added. Descendants
-// are never enumerated: a held issue x settles both (a meta x has its descendants under it, a plain
-// x leaves them in nobody's range). Ranges come from ancestry.holdersOf only.
+// The range-overlap check of /pm-init and /pm-add (#2941, #3180): the only place that builds the reason an
+// assignment is refused. An add may not be, be under, or be over a held issue (meta or not), nor under
+// another add. Only ancestor chains are read; descendants are never enumerated.
 
-const { nextActionOf } = require("../forge-failure");
+const { nextActionOf, RETRYABLE } = require("../forge-failure");
 
-// findOverlap(adds, myTag, others, ancestry) -> {ok:true}
-//   | {ok:false, kind:"overlap", ref, tag, session_id, direction:"up"|"down", via, held?}
-//   | {ok:false, kind:"unresolvable"|"unverified", ref, reason}.
-// others: [{tag, session_id, issues}] (the other active PMs, current generation); refs repo-resolved.
-// Priority: any overlap, else any non-retryable failure, else any retryable one.
-function findOverlap(adds, myTag, others, ancestry) {
+const label = (ref) => (ref && typeof ref === "object" ? `${ref.repo ? ref.repo : ""}#${ref.number}` : String(ref));
+const keyOf = (ref) => `${String(ref.repo).toLowerCase()}#${Number(ref.number)}`;
+
+// findOverlapBoth(adds, held, chainOf) -> {ok:true}
+//   | {ok:false, kind:"overlap", ref, other, relation:"up"|"down"|"among", holder?:{id, name, session_id, own}}
+//   | {ok:false, kind:"unresolvable"|"unverified", ref, reason, ancestor?}.
+// held: [{issue, id, name, own, session_id?}] of every active PM, the caller's own included. chainOf(ref) ->
+// {ok:true, chain:[{number, repo}]} (ancestors, nearest first, meta or not) | {ok:false, reason, retryable?}.
+// Up: a held issue is an ancestor of (or is) an add. Down: an add is an ancestor of a held issue. Among: one
+// add is an ancestor of another. Priority: any overlap, else any non-retryable failure, else any retryable one.
+function findOverlapBoth(adds, held, chainOf) {
   const mine = Array.isArray(adds) ? adds : [];
-  const rest = Array.isArray(others) ? others : [];
-  ancestry.prefetch(mine.concat(...rest.map((o) => (Array.isArray(o.issues) ? o.issues : []))));
+  const hs = Array.isArray(held) ? held : [];
   let unresolvable = null;
   let unverified = null;
-  const noteFail = (ref, r) => {
-    if (!r.retryable && !unresolvable) unresolvable = { ok: false, kind: "unresolvable", ref, reason: r.reason, ancestor: r.ancestor || null };
-    if (r.retryable && !unverified) unverified = { ok: false, kind: "unverified", ref, reason: r.reason };
-  };
-  for (const a of mine) {
-    const r = ancestry.holdersOf(a, rest);
-    if (!r.ok) { noteFail(a, r); continue; }
-    if (r.direct.length > 0) {
-      const h = r.direct[0];
-      return { ok: false, kind: "overlap", ref: a, tag: h.tag, session_id: h.session_id, direction: "up", via: a };
+  const chains = new Map();
+  const read = (ref) => {
+    const k = keyOf(ref);
+    if (!chains.has(k)) {
+      let c;
+      try { c = chainOf(ref); } catch (_) { c = null; }
+      if (!c || !c.ok) {
+        const reason = (c && c.reason) || "issue_not_found";
+        const retryable = c && typeof c.retryable === "boolean" ? c.retryable : RETRYABLE.has(reason);
+        if (!retryable && !unresolvable) unresolvable = { ok: false, kind: "unresolvable", ref, reason, ancestor: (c && c.ancestor) || null };
+        if (retryable && !unverified) unverified = { ok: false, kind: "unverified", ref, reason };
+        chains.set(k, null);
+      } else chains.set(k, new Set(c.chain.map(keyOf)));
     }
-    if (r.viaMeta.length > 0) {
-      const v = r.viaMeta[0];
-      return { ok: false, kind: "overlap", ref: a, tag: v.holder.tag, session_id: v.holder.session_id, direction: "up", via: v.ancestor };
+    return chains.get(k);
+  };
+  const holderOf = (h) => ({ id: h.id, name: h.name, session_id: h.session_id || null, own: Boolean(h.own) });
+  for (const a of mine) {
+    const up = read(a);
+    for (const h of hs) {
+      if (keyOf(h.issue) === keyOf(a) || (up && up.has(keyOf(h.issue)))) return { ok: false, kind: "overlap", ref: a, other: h.issue, relation: "up", holder: holderOf(h) };
+    }
+    for (const b of mine) {
+      if (b !== a && up && up.has(keyOf(b))) return { ok: false, kind: "overlap", ref: a, other: b, relation: "among" };
     }
   }
-  const me = [{ tag: myTag, session_id: null, issues: mine }];
-  for (const o of rest) {
-    for (const x of Array.isArray(o.issues) ? o.issues : []) {
-      const r = ancestry.holdersOf(x, me);
-      if (!r.ok) { noteFail(x, r); continue; }
-      if (r.viaMeta.length > 0) {
-        const v = r.viaMeta[0];
-        return { ok: false, kind: "overlap", ref: v.ancestor, tag: o.tag, session_id: o.session_id, direction: "down", via: v.ancestor, held: x };
-      }
+  for (const h of hs) {
+    const below = read(h.issue);
+    if (!below) continue;
+    for (const a of mine) {
+      if (below.has(keyOf(a))) return { ok: false, kind: "overlap", ref: a, other: h.issue, relation: "down", holder: holderOf(h) };
     }
   }
   return unresolvable || unverified || { ok: true };
 }
-
-const label = (ref) => (ref && typeof ref === "object" ? `${ref.repo ? ref.repo : ""}#${ref.number}` : String(ref));
 
 // unresolvableExit(reason, ancestor?) -> the way out of a range that cannot be checked (shared with set-sequence).
 function unresolvableExit(reason, ancestor) {
@@ -59,16 +65,25 @@ function unresolvableExit(reason, ancestor) {
   return "drop that issue and retry";
 }
 
-// refusalText(r) -> the user-facing sentence for a findOverlap failure.
+// overlapBothText(r) -> the sentence of a findOverlapBoth overlap: #<add> overlaps #<held> (PM <name>), one exit.
+function overlapBothText(r) {
+  const a = label(r.ref);
+  const o = label(r.other);
+  if (r.relation === "among") return `${a} overlaps ${o} (both passed in this command). Drop the issue under the other (${a}) and retry`;
+  const h = r.holder;
+  const head = `${a} overlaps ${o} (PM ${h.name})`;
+  if (!h.own) return `${head}. Run \`/pm-remove ${o}\` in PM ${h.name} (session ${h.session_id || "unknown"}) first, then retry`;
+  if (r.relation === "down") return `${head}. Run \`/pm-remove ${o}\` first, then add ${a} again`;
+  return `${head}: this PM already covers it. Drop ${a} and retry`;
+}
+
+// refusalText(r) -> the user-facing sentence for a findOverlapBoth failure.
 function refusalText(r) {
-  if (r.kind === "overlap") {
-    const dir = r.direction === "down" ? "down" : "up";
-    return `${label(r.ref)} overlaps the scope of ${r.tag} (session ${r.session_id}) (${dir}: ${label(r.via)}). Run \`/pm-remove\` in that PM, then retry`;
-  }
+  if (r.kind === "overlap") return overlapBothText(r);
   if (r.kind === "unresolvable") {
-    return `cannot verify the scope of ${label(r.ref)} (${r.reason}); retrying will not fix it. ${unresolvableExit(r.reason, r.ancestor)}`;
+    return `cannot verify the scope of ${label(r.ref)} (${r.reason}); retrying will not fix it. ${nextActionOf(r.reason)} Or ${unresolvableExit(r.reason, r.ancestor)}`;
   }
   return `could not verify the overlap on the forge (${r.reason}). ${nextActionOf(r.reason)} While the forge is unavailable, start with \`/pm-init\` without issues`;
 }
 
-module.exports = { findOverlap, refusalText, unresolvableExit, refLabelOf: label };
+module.exports = { findOverlapBoth, refusalText, unresolvableExit, refLabelOf: label };

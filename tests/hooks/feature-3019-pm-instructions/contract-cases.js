@@ -62,10 +62,9 @@ function realMd(S) {
   const w = makeWorld(S, "real-md");
   const pmSid = P.uuid(0x30191001);
   const wf = P.uuid(0x30191002);
-  w.pm(pmSid, P.pm({ tag: "PM-real", issues: [4951] }));
+  w.pm(pmSid, P.pm({ id: "pm-realaaaaaa", name: "PM-real", issues: [4951] }));
   w.plain(wf);
   w.intent(wf, ["#4951"]);
-  w.field({ "o/r#4951": "PM-real" });
   for (const [label, sid] of [["pm", pmSid], ["workflow", wf]]) {
     test(`contract-md: the real ${label} bundle fits ${MAX_BYTES} bytes untruncated`, () => {
       const r = w.probe({ sid, deadline: "hook" });
@@ -101,10 +100,9 @@ const DUTIES = [
 function realDuties(S) {
   const w = makeWorld(S, "real-duties");
   const sid = { pm: P.uuid(0x30191101), workflow: P.uuid(0x30191102) };
-  w.pm(sid.pm, P.pm({ tag: "PM-duty", issues: [4961] }));
+  w.pm(sid.pm, P.pm({ id: "pm-dutyaaaaaa", name: "PM-duty", issues: [4961] }));
   w.plain(sid.workflow);
   w.intent(sid.workflow, ["#4961"]);
-  w.field({ "o/r#4961": "PM-duty" });
   const cache = new Map();
   const render = (recipient, timing) => {
     const k = `${recipient}/${timing}`;

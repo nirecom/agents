@@ -96,9 +96,21 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
   `bin/plan-link` prints a session's plan-link line.
 - **Related**: [architecture/claude-code/plan-sync.md](../architecture/claude-code/plan-sync.md)
 
+### PM id
+
+- **Definition**: The internal id `/pm-init` assigns to a PM session automatically; it never changes and is never reused.
+  The PM state, the mailbox and the owner lookup identify a PM by its PM id.
+- **Related**: [skills/pm-init/SKILL.md](../../skills/pm-init/SKILL.md)
+
+### PM name
+
+- **Definition**: The changeable display name the user gives a PM session, written with letters, digits and `-`; it is unique case-insensitively among the unfinished PMs on one PC, and free for another PM once its PM ends.
+  It appears as `<name>:` right after `[PM]` in the session name.
+- **Related**: [skills/pm-init/SKILL.md](../../skills/pm-init/SKILL.md)
+
 ### PM session
 
-- **Definition**: A session started with `/pm-init` under a PM tag that holds an assigned issue list and an issue sequence table and implements nothing itself; it runs no workflow and has no session-close.
+- **Definition**: A session started with `/pm-init` under a PM name that holds an assigned issue list and an issue sequence table and implements nothing itself; it runs no workflow and has no session-close.
   A different concept from the PM type.
 - **Related**: [skills/pm-init/SKILL.md](../../skills/pm-init/SKILL.md)
 
@@ -106,12 +118,6 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 - **Definition**: The whole mechanism that oversees several workflow sessions issue by issue; a PM session plays that role.
 - **Related**: [architecture/cross-session-messaging.md](../architecture/cross-session-messaging.md)
-
-### PM tag
-
-- **Definition**: The one-word name the user gives a PM session so it can be called briefly: letters, digits and `-`, unique case-insensitively and never reused once used.
-  It appears as `<tag>:` right after `[PM]` in the session name and doubles as the PM's id.
-- **Related**: [skills/pm-init/SKILL.md](../../skills/pm-init/SKILL.md)
 
 ### PM type
 

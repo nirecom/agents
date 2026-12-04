@@ -1,9 +1,11 @@
 "use strict";
 // Tests: bin/lib/pm-notify/record.js, bin/lib/pm-notify/next.js, bin/lib/pm-notify/settle.js, bin/lib/pm-notify/mailbox.js, bin/lib/pm-notify/close.js, bin/lib/pm-notify/inbox.js, hooks/session-start.js, skills/session-close/SKILL.md
-// Tags: TL2, scope:common, pm-session, pm-notify, issue-2942
+// Tags: TL2, scope:common, pm-session, pm-notify, issue-2942, issue-3205
 // #2942 S12-S15: the notification-point layer. record keeps a pending notification in the workflow state, next
-// re-resolves its owner, settle files a timeout/offline into the tag's mailbox, close moves the undecidable ones
+// re-resolves its owner, settle files a timeout/offline into the PM's mailbox, close moves the undecidable ones
 // to unassigned.jsonl, and inbox --pm shows and empties the PM's mailbox after every PM command and at start.
+// #3205: a PM is addressed by its PM id (mailbox <PM id>.jsonl, SEND prints PM_ID/PM_NAME); the owner comes from
+// the PM states (a direct listing, else the nearest held ancestor); several holders are undecidable.
 // TL3 gap (what this test does NOT catch):
 // - a real SendMessage ack arriving after the 60 s timer (the PM's id dedupe is checked on the mailbox only);
 // - the skill-side loop (pm-notify.md) that an agent walks: next -> find-peer -> SendMessage -> settle.
@@ -21,8 +23,12 @@ after(() => { restore(); });
 
 let n = 0;
 const sid = () => P.uuid(0x29420700 + (++n));
-const seed = (o) => { const s = sid(); P.seedPm(s, P.pm(o)); return s; };
+// idOf(name) -> a valid PM id (pm- + 10 of [a-z2-7]) derived from the fixture name.
+const idOf = (name) => `pm-${`${name.slice(3).toLowerCase().replace(/[^a-z2-7]/g, "")}zzzzzzzzzz`.slice(0, 10)}`;
+const seed = (o) => { const s = sid(); P.seedPm(s, P.pm(Object.assign({ id: idOf(o.name) }, o))); return s; };
 const wf = () => { const s = sid(); P.seedState(s); return s; };
+const root = (extra) => Object.assign({ parent: null, labels: [] }, extra || {});
+const child = (p) => ({ parent: { number: p, repo: "o/r" }, labels: [] });
 const brief = (r) => JSON.stringify({ code: r.code, out: r.out, err: r.err });
 // recorded(s, point, issue) -> the id of a freshly recorded notification (record prints ID=<id>).
 function recorded(s, point, issue) {
@@ -47,51 +53,50 @@ test("N1 record keeps a pending notification (id, point, issue, time) in the wor
   assert.match(String(e.issue), /#10701$/);
   assert.ok(e.at, "the record has no time");
 });
-test("N2 next resolves the owner and prints a SEND line with the PM's tag and session", () => {
-  const pm = seed({ tag: "PM-nt2", issues: [10711] });
-  G.setMap({ "o/r#10711": { pm: "PM-nt2" } });
+test("N2 next resolves the owner and prints a SEND line with the PM's id, name and session", () => {
+  const pm = seed({ name: "PM-ntb", issues: [10711] });
   const s = wf();
   const id = recorded(s, "start", "#10711");
   const r = next(s);
   assert.strictEqual(r.code, 0, brief(r));
   assert.match(r.out, /SEND/, brief(r));
-  assert.strictEqual(r.kv.ID, id, brief(r));
-  assert.strictEqual(r.kv.TAG, "PM-nt2", brief(r));
-  assert.strictEqual(r.kv.SESSION, pm, brief(r));
+  assert.deepStrictEqual([r.kv.ID, r.kv.PM_ID, r.kv.PM_NAME, r.kv.SESSION], [id, idOf("PM-ntb"), "PM-ntb", pm], brief(r));
+  assert.strictEqual(noteOf(s, id).pm_id, idOf("PM-ntb"), JSON.stringify(X.notes(s)));
 });
-test("N3 no owner any more ({pm:null}) -> the notification is dropped, nothing is sent", () => {
-  G.setMap({ "o/r#10721": {} });
+test("N3 no owner any more (no PM holds it or an ancestor) -> the notification is dropped, nothing is sent", () => {
+  G.setMap({ "o/r#10721": root() });
   const s = wf();
   const id = recorded(s, "start", "#10721");
   const r = next(s);
   assert.doesNotMatch(r.out, /SEND/, brief(r));
   assert.ok(gone(s, id), JSON.stringify(X.notes(s)));
 });
-test("N4 an undecidable owner is kept as undelivered with its reason, never treated as no PM", () => {
-  G.setMap({ "o/r#10731": { pm: "PM-not-here" } });
+test("N4 an undecidable owner (several holders) is kept as undelivered with its reason, never treated as no PM", () => {
+  seed({ name: "PM-ntda", issues: [10731] });
+  seed({ name: "PM-ntdb", issues: [10731] });
   const s = wf();
   const id = recorded(s, "start", "#10731");
   const r = next(s);
   assert.doesNotMatch(r.out, /SEND/, brief(r));
   const e = noteOf(s, id);
   assert.ok(e && e.result === "undelivered", JSON.stringify(X.notes(s)));
-  assert.match(JSON.stringify(e), /tag-not-local/);
+  assert.match(JSON.stringify(e), /several-holders/);
 });
 test("N5 the owner changed since the first try -> the resend goes to the new owner", () => {
-  G.setMap({ "o/r#10741": { pm: "PM-not-yet" } });
+  seed({ name: "PM-ntea", issues: [10740] });
+  G.setMap({ "o/r#10740": root(), "o/r#10741": root() });
   const s = wf();
   const id = recorded(s, "start", "#10741");
-  next(s);
-  const pm = seed({ tag: "PM-nt5", issues: [10741] });
-  G.setMap({ "o/r#10741": { pm: "PM-nt5" } });
+  G.mode("fail");
+  try { next(s); } finally { G.mode(null); }
+  assert.strictEqual(noteOf(s, id).result, "undelivered", JSON.stringify(X.notes(s)));
+  const pm = seed({ name: "PM-nteb", issues: [10741] });
   const r = next(s);
-  assert.strictEqual(r.kv.ID, id, brief(r));
-  assert.strictEqual(r.kv.TAG, "PM-nt5", brief(r));
-  assert.strictEqual(r.kv.SESSION, pm, brief(r));
+  assert.deepStrictEqual([r.kv.ID, r.kv.PM_ID, r.kv.SESSION], [id, idOf("PM-nteb"), pm], brief(r));
 });
 test("N6 a notification tied to a forge state that no longer holds (reopen of a closed issue) is dropped", () => {
-  seed({ tag: "PM-nt6", issues: [10751] });
-  G.setMap({ "o/r#10751": { pm: "PM-nt6", state: "CLOSED" } });
+  seed({ name: "PM-ntf", issues: [10751] });
+  G.setMap({ "o/r#10751": root({ state: "CLOSED" }) });
   const s = wf();
   const id = recorded(s, "reopen", "#10751");
   const r = next(s);
@@ -101,55 +106,63 @@ test("N6 a notification tied to a forge state that no longer holds (reopen of a 
 caseEnd();
 
 caseBegin("settle-and-mailbox", "bin/lib/pm-notify/settle.js");
-// sent(tag, num) -> {s, id}: a notification next has just handed out for sending to tag's PM.
-function sent(tag, num) {
-  G.setMap({ [`o/r#${num}`]: { pm: tag } });
+// sent(num) -> {s, id}: a notification next has just handed out for sending to the PM listing #num.
+function sent(num) {
   const s = wf();
   const id = recorded(s, "start", `#${num}`);
   assert.strictEqual(next(s).kv.ID, id);
   return { s, id };
 }
 test("S1 settle ack records the delivery; the mailbox stays empty", () => {
-  seed({ tag: "PM-st1", issues: [10801] });
-  const { s, id } = sent("PM-st1", 10801);
+  seed({ name: "PM-sta", issues: [10801] });
+  const { s, id } = sent(10801);
   assert.strictEqual(settle(s, id, "ack").code, 0);
   assert.strictEqual(noteOf(s, id).result, "ack");
-  assert.deepStrictEqual(ids("PM-st1"), []);
+  assert.deepStrictEqual(ids(idOf("PM-sta")), []);
 });
 for (const result of ["timeout", "offline"]) {
-  test(`S2 settle ${result} files the notification into the tag's mailbox`, () => {
-    const tag = `PM-st2-${result}`;
-    seed({ tag, issues: [10811] });
-    const { s, id } = sent(tag, 10811);
+  test(`S2 settle ${result} files the notification into the PM id's mailbox`, () => {
+    const name = `PM-stb${result.slice(0, 3)}`;
+    seed({ name, issues: [result === "timeout" ? 10811 : 10812] });
+    const { s, id } = sent(result === "timeout" ? 10811 : 10812);
     assert.strictEqual(settle(s, id, result).code, 0);
     assert.strictEqual(noteOf(s, id).result, "mailbox");
-    assert.deepStrictEqual(ids(tag), [id]);
+    assert.deepStrictEqual(ids(idOf(name)), [id]);
   });
 }
 test("S3 the mailbox drops a duplicate id", () => {
-  seed({ tag: "PM-st3", issues: [10821] });
-  const { s, id } = sent("PM-st3", 10821);
+  seed({ name: "PM-stc", issues: [10821] });
+  const { s, id } = sent(10821);
   settle(s, id, "timeout");
   settle(s, id, "timeout");
-  assert.deepStrictEqual(ids("PM-st3"), [id]);
+  assert.deepStrictEqual(ids(idOf("PM-stc")), [id]);
 });
-test("S4 a write addressed to a tag retired by /pm-rename re-resolves owner and lands in the new tag's mailbox", () => {
-  const pm = seed({ tag: "PM-st4-old", issues: [10831] });
-  const { s, id } = sent("PM-st4-old", 10831);
+test("S4 a /pm-rename between next and settle changes only the name: the note lands in the same PM id's mailbox", () => {
+  const pm = seed({ name: "PM-stdold", issues: [10831] });
+  const { s, id } = sent(10831);
   const st = P.raw(pm);
-  st.pm.tag = "PM-st4-new";
-  st.pm.retired_tags = ["PM-st4-old"];
+  st.pm.name = "PM-stdnew";
   P.writeRaw(pm, st);
-  G.setMap({ "o/r#10831": { pm: "PM-st4-new" } });
-  settle(s, id, "timeout");
-  assert.deepStrictEqual(ids("PM-st4-new"), [id]);
-  assert.deepStrictEqual(ids("PM-st4-old"), []);
+  assert.strictEqual(settle(s, id, "timeout").code, 0);
+  assert.deepStrictEqual(ids(idOf("PM-stdold")), [id]);
+});
+test("S5 a note whose addressed PM is gone is routed by a new owner lookup; no owner -> unassigned with the old id", () => {
+  G.setMap({ "o/r#10841": root() });
+  const s = wf();
+  const st = P.raw(s);
+  st.pm_notifications = [{ id: "n-st5", point: "start", issue: "o/r#10841", from_session: s, result: "sending", pm_id: "pm-gonegonezz" }];
+  P.writeRaw(s, st);
+  const r = settle(s, "n-st5", "timeout");
+  assert.deepStrictEqual([r.code, r.kv.RESULT, r.kv.BOX], [0, "unassigned", "unassigned"], brief(r));
+  const e = X.readBox("unassigned").find((x) => x.id === "n-st5");
+  assert.ok(e && /no-owner \(was pm-gonegonezz\)/.test(e.reason), JSON.stringify(X.readBox("unassigned")));
 });
 caseEnd();
 
 caseBegin("close-moves-the-undecidable", "bin/lib/pm-notify/close.js");
 test("C1 close moves a still-undecidable notification to unassigned.jsonl with its issue and reason, and lists it", () => {
-  G.setMap({ "o/r#10901": { pm: "PM-unknown-c1" } });
+  seed({ name: "PM-claa", issues: [10901] });
+  seed({ name: "PM-clab", issues: [10901] });
   const s = wf();
   const id = recorded(s, "session-close", "#10901");
   const r = X.notify(["close"], { sid: s });
@@ -157,7 +170,7 @@ test("C1 close moves a still-undecidable notification to unassigned.jsonl with i
   const moved = X.readBox("unassigned").find((e) => e.id === id);
   assert.ok(moved, JSON.stringify(X.readBox("unassigned")));
   assert.match(String(moved.issue), /#10901$/);
-  assert.match(JSON.stringify(moved), /tag-not-local/);
+  assert.match(JSON.stringify(moved), /several-holders/);
   assert.match(r.out, /10901/, brief(r));
 });
 test("C2 session-close records its own notification (SC-6a), sends it through pm-notify.md, then runs close", () => {
@@ -169,68 +182,88 @@ test("C2 session-close records its own notification (SC-6a), sends it through pm
   const close = at(/pm-notify close/);
   assert.ok(sc6a >= 0 && rec > sc6a && send > rec && close > send, JSON.stringify({ sc6a, rec, send, close }));
 });
+// #3205: the Pre-flight stops on any `pm-state show` answer but {"pm":null}, so a PM with no id yet stops too;
+// the literal it compares with is what `show` prints for a session that is not a PM.
+test("C5 session-close Pre-flight stops on every pm-state show answer other than {\"pm\":null}, a PM with a null id included", () => {
+  const text = fs.readFileSync(path.join(P.ROOT, "skills", "session-close", "SKILL.md"), "utf8");
+  const pre = (/^## Pre-flight\n([\s\S]*?)^## /m.exec(text.replace(/\r\n/g, "\n")) || [])[1] || "";
+  const line = pre.split("\n").find((l) => l.includes("bin/pm-state\" show")) || "";
+  assert.match(line, /anything other than `\{"pm":null\}`/, line || pre);
+  assert.match(line, /`id` is null/, line);
+  assert.match(line, /stop/, line);
+  const show = (s) => {
+    const env = Object.assign({}, process.env);
+    delete env.CLAUDE_CODE_SESSION_ID;
+    const r = cp.spawnSync(process.execPath, [path.join(P.ROOT, "bin", "pm-state"), "show", "--session", s], { encoding: "utf8", env, timeout: 60000 });
+    return String(r.stdout || "").trim();
+  };
+  assert.strictEqual(show(wf()), '{"pm":null}');
+  assert.notStrictEqual(show(seed({ name: "PM-scpf", issues: [] })), '{"pm":null}');
+});
 caseEnd();
 
 caseBegin("inbox-shows-and-empties", "bin/lib/pm-notify/inbox.js");
 const inbox = (pm) => X.notify(["inbox", "--pm"], { sid: pm });
 test("I1 inbox --pm shows the own mailbox, empties it and remembers the ids in seen_notifications", () => {
-  const pm = seed({ tag: "PM-ib1", issues: [11001] });
-  X.writeBox("PM-ib1", [{ id: "n-ib1", point: "start", issue: "o/r#11001", from_session: "sess-ib1", at: "2026-11-20T00:00:00.000Z" }]);
+  const pm = seed({ name: "PM-iba", issues: [11001] });
+  X.writeBox(idOf("PM-iba"), [{ id: "n-ib1", point: "start", issue: "o/r#11001", from_session: "sess-ib1", at: "2026-11-20T00:00:00.000Z" }]);
   const r = inbox(pm);
   assert.strictEqual(r.code, 0, brief(r));
   assert.match(r.out, /sess-ib1/, brief(r));
-  assert.deepStrictEqual(ids("PM-ib1"), []);
+  assert.deepStrictEqual(ids(idOf("PM-iba")), []);
   assert.ok((P.readPm(pm).seen_notifications || []).includes("n-ib1"), JSON.stringify(P.readPm(pm)));
 });
 test("I2 inbox drops an id already in seen_notifications (a late SendMessage duplicate)", () => {
-  const pm = seed({ tag: "PM-ib2", issues: [11011] });
+  const pm = seed({ name: "PM-ibb", issues: [11011] });
   const st = P.raw(pm);
   st.pm.seen_notifications = ["n-ib2-old"];
   P.writeRaw(pm, st);
-  X.writeBox("PM-ib2", [{ id: "n-ib2-old", point: "start", issue: "o/r#11011", from_session: "sess-ib2-old" }, { id: "n-ib2-new", point: "merge", issue: "o/r#11012", from_session: "sess-ib2-new" }]);
+  X.writeBox(idOf("PM-ibb"), [{ id: "n-ib2-old", point: "start", issue: "o/r#11011", from_session: "sess-ib2-old" }, { id: "n-ib2-new", point: "merge", issue: "o/r#11012", from_session: "sess-ib2-new" }]);
   const r = inbox(pm);
   assert.match(r.out, /sess-ib2-new/, brief(r));
   assert.doesNotMatch(r.out, /sess-ib2-old/, brief(r));
 });
 test("I3 inbox takes its own entries from unassigned.jsonl, drops the ownerless ones and leaves the rest", () => {
-  const pm = seed({ tag: "PM-ib3", issues: [11021] });
-  G.setMap({ "o/r#11021": { pm: "PM-ib3" }, "o/r#11022": {}, "o/r#11023": { pm: "PM-still-unknown" } });
+  const pm = seed({ name: "PM-ibc", issues: [11021] });
+  seed({ name: "PM-ibca", issues: [11023] });
+  seed({ name: "PM-ibcb", issues: [11023] });
+  G.setMap({ "o/r#11021": root(), "o/r#11022": root(), "o/r#11023": root() });
   X.writeBox("unassigned", [
-    { id: "u-mine", point: "start", issue: "o/r#11021", reason: "tag-not-local" },
-    { id: "u-none", point: "start", issue: "o/r#11022", reason: "tag-not-local" },
-    { id: "u-left", point: "start", issue: "o/r#11023", reason: "tag-not-local" },
+    { id: "u-mine", point: "start", issue: "o/r#11021", reason: "pm-not-local" },
+    { id: "u-none", point: "start", issue: "o/r#11022", reason: "pm-not-local" },
+    { id: "u-left", point: "start", issue: "o/r#11023", reason: "several-holders" },
   ]);
   const r = inbox(pm);
   assert.match(r.out, /11021/, brief(r));
   assert.deepStrictEqual(ids("unassigned"), ["u-left"]);
 });
 test("I4 bin/pm-state set-sequence runs inbox after the write", () => {
-  const pm = seed({ tag: "PM-ib4", issues: [11031] });
-  X.writeBox("PM-ib4", [{ id: "n-ib4", point: "start", issue: "o/r#11031", from_session: "sess-ib4" }]);
+  const pm = seed({ name: "PM-ibd", issues: [11031] });
+  X.writeBox(idOf("PM-ibd"), [{ id: "n-ib4", point: "start", issue: "o/r#11031", from_session: "sess-ib4" }]);
   const r = X.cli(["set-sequence", "--file", X.seqFile(X.table([11031]))], pm);
   assert.strictEqual(r.code, 0, JSON.stringify(r));
   assert.match(r.out + r.err, /sess-ib4/, JSON.stringify(r));
-  assert.deepStrictEqual(ids("PM-ib4"), []);
+  assert.deepStrictEqual(ids(idOf("PM-ibd")), []);
 });
 test("I5 bin/pm-state set-reason runs inbox after the write", () => {
-  const pm = seed({ tag: "PM-ib5", issues: [11041], assignment_log: X.unstatedLog([11041]) });
-  X.writeBox("PM-ib5", [{ id: "n-ib5", point: "start", issue: "o/r#11041" }]);
+  const pm = seed({ name: "PM-ibe", issues: [11041], assignment_log: X.unstatedLog([11041]) });
+  X.writeBox(idOf("PM-ibe"), [{ id: "n-ib5", point: "start", issue: "o/r#11041" }]);
   const r = X.cli(["set-reason", "--text", "late reason"], pm);
   assert.strictEqual(r.code, 0, JSON.stringify(r));
-  assert.deepStrictEqual(ids("PM-ib5"), []);
+  assert.deepStrictEqual(ids(idOf("PM-ibe")), []);
 });
 test("I6 a PM command through the writer (/pm-add) runs inbox after the lock is released", () => {
-  const pm = seed({ tag: "PM-ib6", issues: [11051] });
-  G.setMap({ "o/r#11052": {} });
-  X.writeBox("PM-ib6", [{ id: "n-ib6", point: "start", issue: "o/r#11051", from_session: "sess-ib6" }]);
-  const r = X.write(pm, P.wrapped("pm-add", "#11052 reason"), { pmField: X.field() });
+  const pm = seed({ name: "PM-ibf", issues: [11051] });
+  G.setMap({ "o/r#11051": root(), "o/r#11052": root() });
+  X.writeBox(idOf("PM-ibf"), [{ id: "n-ib6", point: "start", issue: "o/r#11051", from_session: "sess-ib6" }]);
+  const r = X.write(pm, P.wrapped("pm-add", "#11052 reason"));
   assert.ok(!r.block && !r.threw, JSON.stringify(r));
   assert.match(String(r.context || ""), /sess-ib6/, JSON.stringify(r));
-  assert.deepStrictEqual(ids("PM-ib6"), []);
+  assert.deepStrictEqual(ids(idOf("PM-ibf")), []);
 });
 test("I7 SessionStart of a PM session (compact/resume) runs inbox and puts it in additionalContext", () => {
-  const pm = seed({ tag: "PM-ib7", issues: [11061] });
-  X.writeBox("PM-ib7", [{ id: "n-ib7", point: "merge", issue: "o/r#11061", from_session: "sess-ib7" }]);
+  const pm = seed({ name: "PM-ibg", issues: [11061] });
+  X.writeBox(idOf("PM-ibg"), [{ id: "n-ib7", point: "merge", issue: "o/r#11061", from_session: "sess-ib7" }]);
   // session-start.js also repairs ~/.claude/shell-snapshots and reads transcripts: pin a temp HOME and an empty transcript base.
   const home = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "pm-notify-i7-"));
   after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -242,20 +275,20 @@ test("I7 SessionStart of a PM session (compact/resume) runs inbox and puts it in
   let ctx = "";
   try { ctx = JSON.parse(String(r.stdout).trim().split("\n").pop()).additionalContext || ""; } catch (_) { ctx = ""; }
   assert.match(ctx, /sess-ib7/, `${r.stdout}${r.stderr}`);
-  assert.deepStrictEqual(ids("PM-ib7"), []);
+  assert.deepStrictEqual(ids(idOf("PM-ibg")), []);
 });
 test("I8 a failing seen_notifications save leaves the mailbox as it was; the next inbox shows it", () => {
-  const pm = seed({ tag: "PM-ib8", issues: [] });
-  X.writeBox("PM-ib8", [{ id: "n-ib8", point: "start", issue: "o/r#11071", from_session: "sess-ib8" }]);
+  const pm = seed({ name: "PM-ibh", issues: [] });
+  X.writeBox(idOf("PM-ibh"), [{ id: "n-ib8", point: "start", issue: "o/r#11071", from_session: "sess-ib8" }]);
   const io = P.load("bin/lib/pm-notify/common.js").io;
   const orig = io.updateTopLevel;
   io.updateTopLevel = () => { throw new Error("disk full"); };
   let text;
   try { text = P.load("bin/lib/pm-notify/inbox.js").runInbox(pm); } finally { io.updateTopLevel = orig; }
   assert.match(text, /skipped/, text);
-  assert.deepStrictEqual(ids("PM-ib8"), ["n-ib8"], "the mailbox was emptied before the seen ids were saved");
+  assert.deepStrictEqual(ids(idOf("PM-ibh")), ["n-ib8"], "the mailbox was emptied before the seen ids were saved");
   assert.match(inbox(pm).out, /sess-ib8/);
-  assert.deepStrictEqual(ids("PM-ib8"), []);
+  assert.deepStrictEqual(ids(idOf("PM-ibh")), []);
 });
 caseEnd();
 
@@ -263,8 +296,8 @@ caseBegin("next-retries-sending-and-keeps-unreadable", "bin/lib/pm-notify/next.j
 // putNote(s, note) -> s's workflow state with one notification written as is.
 const putNote = (s, note) => { const st = P.raw(s); st.pm_notifications = [note]; P.writeRaw(s, st); };
 test("N7 a note left sending (never settled) is handed out again by next", () => {
-  const pm = seed({ tag: "PM-nt7", issues: [10761] });
-  G.setMap({ "o/r#10761": { pm: "PM-nt7" } });
+  const pm = seed({ name: "PM-ntg", issues: [10761] });
+  G.setMap({ "o/r#10761": root() });
   const s = wf();
   const id = recorded(s, "start", "#10761");
   assert.strictEqual(next(s).kv.ID, id);
@@ -286,28 +319,29 @@ caseEnd();
 
 caseBegin("close-resync-forge-state-and-rename", "bin/lib/pm-notify/close.js");
 test("C3 close drops a reopen note whose issue is closed again (forge state re-read), filing it nowhere", () => {
-  seed({ tag: "PM-cl3", issues: [10911] });
-  G.setMap({ "o/r#10911": { pm: "PM-cl3", state: "OPEN" } });
+  seed({ name: "PM-clc", issues: [10911] });
+  G.setMap({ "o/r#10911": root({ state: "OPEN" }) });
   const s = wf();
   const id = recorded(s, "reopen", "#10911");
   assert.strictEqual(next(s).kv.ID, id);
-  G.setMap({ "o/r#10911": { pm: "PM-cl3", state: "CLOSED" } });
+  G.setMap({ "o/r#10911": root({ state: "CLOSED" }) });
   assert.strictEqual(X.notify(["close"], { sid: s }).code, 0);
   assert.strictEqual(noteOf(s, id).result, "dropped", JSON.stringify(X.notes(s)));
-  assert.deepStrictEqual(ids("PM-cl3"), []);
+  assert.deepStrictEqual(ids(idOf("PM-clc")), []);
   assert.ok(!X.readBox("unassigned").some((e) => e.id === id));
 });
-test("C4 a /pm-rename landing while close resolves the owner -> the note goes to the new tag's mailbox", () => {
-  const pm = seed({ tag: "PM-cl4-old", issues: [10921] });
-  G.setMap({ "o/r#10921": { pm: "PM-cl4-old" } });
+// #3205: a rename changes only the PM name; the mailbox is named by the PM id, so the note still lands there.
+test("C4 a /pm-rename landing while close resolves the owner -> the note goes to the same PM id's mailbox", () => {
+  const pm = seed({ name: "PM-cld", issues: [10921] });
+  G.setMap({ "o/r#10921": root(), "o/r#10922": child(10921) });
   const s = wf();
-  const id = recorded(s, "start", "#10921");
-  G.side(P.statePath(pm), { tag: "PM-cl4-new", retired_tags: ["PM-cl4-old"] });
+  const id = recorded(s, "start", "#10922");
+  G.side(P.statePath(pm), { name: "PM-cldnew" });
   let r;
   try { r = X.notify(["close"], { sid: s }); } finally { G.clearSide(); }
   assert.strictEqual(r.code, 0, brief(r));
-  assert.deepStrictEqual(ids("PM-cl4-new"), [id], brief(r));
-  assert.deepStrictEqual(ids("PM-cl4-old"), []);
+  assert.deepStrictEqual(ids(idOf("PM-cld")), [id], brief(r));
+  assert.deepStrictEqual(ids(idOf("PM-cldnew")), []);
 });
 caseEnd();
 
@@ -327,8 +361,8 @@ test("N10 the same issue at another point, or another issue at the same point, g
   assert.strictEqual(X.notes(s).length, 3, JSON.stringify(X.notes(s)));
 });
 test("N11 a note already settled (ack) is not reused: a new record gets a new ID", () => {
-  seed({ tag: "PM-nt11", issues: [10791] });
-  G.setMap({ "o/r#10791": { pm: "PM-nt11" } });
+  seed({ name: "PM-ntk", issues: [10791] });
+  G.setMap({ "o/r#10791": root() });
   const s = wf();
   const id = recorded(s, "start", "#10791");
   assert.strictEqual(next(s).kv.ID, id);
@@ -341,22 +375,21 @@ caseEnd();
 
 caseBegin("next-forge-state-bound-points", "bin/lib/pm-notify/next.js");
 // A forge-bound note is sent while the issue is in its point's state (reopen: OPEN, merge: CLOSED), else dropped.
-for (const [label, point, state, sends, num] of [
-  ["a merge note whose issue is CLOSED is sent", "merge", "CLOSED", true, 10961],
-  ["a merge note whose issue is OPEN again is dropped (forge-state-changed: OPEN)", "merge", "OPEN", false, 10962],
-  ["a reopen note whose issue stayed OPEN is sent", "reopen", "OPEN", true, 10963],
+for (const [label, point, state, sends, num, name] of [
+  ["a merge note whose issue is CLOSED is sent", "merge", "CLOSED", true, 10961, "PM-ntla"],
+  ["a merge note whose issue is OPEN again is dropped (forge-state-changed: OPEN)", "merge", "OPEN", false, 10962, "PM-ntlb"],
+  ["a reopen note whose issue stayed OPEN is sent", "reopen", "OPEN", true, 10963, "PM-ntlc"],
 ]) {
   test(`N12 ${label}`, () => {
-    const tag = `PM-nt12-${num}`;
-    const pm = seed({ tag, issues: [num] });
-    G.setMap({ [`o/r#${num}`]: { pm: tag, state } });
+    const pm = seed({ name, issues: [num] });
+    G.setMap({ [`o/r#${num}`]: root({ state }) });
     const s = wf();
     const id = recorded(s, point, `#${num}`);
     const r = next(s);
     assert.strictEqual(r.code, 0, brief(r));
     const e = noteOf(s, id);
     if (sends) {
-      assert.deepStrictEqual([r.kv.ID, r.kv.TAG, r.kv.SESSION, r.kv.POINT], [id, tag, pm, point], brief(r));
+      assert.deepStrictEqual([r.kv.ID, r.kv.PM_ID, r.kv.SESSION, r.kv.POINT], [id, idOf(name), pm, point], brief(r));
       assert.strictEqual(e.result, "sending", JSON.stringify(e));
     } else {
       assert.doesNotMatch(r.out, /SEND/, brief(r));

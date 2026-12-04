@@ -241,7 +241,7 @@ run_epr() {
     SID_ID="$(get_field "$out" EPR_SESSION_ID_FIELD_ID)"
 }
 n_op() { grep -c "^$1" "$GH_MOCK_FIELDS_LOG" 2>/dev/null || true; }
-# Creates of one named field (the log line ends with the field name); #2942 adds the best-effort `pm` field.
+# Creates of one named field (the log line ends with the field name).
 n_create_of() { grep -cE "^create .* $1 *\$" "$GH_MOCK_FIELDS_LOG" 2>/dev/null || true; }
 n_rename() { grep -E 'updateProjectV2Field' "$MOCK_LOG" 2>/dev/null | grep -vc 'singleSelectOptions' || true; }
 ops() { tr '\n' '|' < "$GH_MOCK_FIELDS_LOG" | cut -c1-400; }
@@ -263,8 +263,8 @@ case_begin "epr-session-id-found-on-page-2" "bin/github-issues/lib/ensure-projec
 setup_case
 export GH_MOCK_SID_FIELD=present GH_MOCK_FIELD_PAGES=2
 run_epr
-if [ "$RC" = "0" ] && [ "$SID_ID" = "PVTF_existing_sid" ] && [ "$(n_create_of session-id)" = "0" ] && [ "$(n_create_of pm)" = "1" ]; then
-    pass "E2: session-id on page 2 → reused (PVTF_existing_sid), no session-id create (only the absent pm field)"
+if [ "$RC" = "0" ] && [ "$SID_ID" = "PVTF_existing_sid" ] && [ "$(n_create_of session-id)" = "0" ] && [ "$(n_op create)" = "0" ]; then
+    pass "E2: session-id on page 2 → reused (PVTF_existing_sid), no create at all (#3205: the pm field is retired, never created)"
 else
     fail "E2: rc=$RC sid=$SID_ID creates=$(n_op create) ops=$(ops)"
 fi

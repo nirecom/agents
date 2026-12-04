@@ -1,8 +1,9 @@
 "use strict";
 // Schema and scan cases of tests/hooks/feature-2941-pm-writer.js (#2941). No case markers.
-// Assumed API: schema.js hasPmMark(state) / isActivePm(state) -> boolean; scan.js tagInUse(tag),
-// directHoldersOf({number, repo?}, opts) -> [{tag, session_id, assigned_at}], assignedAt(pm, ref) -> at,
-// isCurrentGeneration(sid) -> boolean, listPmTags() -> [tag], listActivePms() -> [{tag, session_id, ...}].
+// Assumed API: schema.js hasPmMark(state) / isActivePm(state) -> boolean; scan.js nameInUse(name) -> active PM | null,
+// idInUse(value) -> boolean, directHoldersOf({number, repo?}, opts) -> [{id, name, session_id, assigned_at}],
+// assignedAt(pm, ref) -> at, isCurrentGeneration(sid) -> boolean, listPms() / listActivePms() -> [{id, name, session_id, ...}].
+// Every PM is seeded in the id shape (#3205), so the temporary migration leaves the seeds as written.
 const assert = require("node:assert");
 const { test } = require("node:test");
 const W = require("./fixture");
@@ -17,7 +18,7 @@ function keyCases() {
   });
   test("S1 a state with pm survives a normal state write", () => {
     const sid = W.nextSid();
-    P.seedPm(sid, P.pm({ tag: W.nextTag("PM-io"), issues: [7001] }));
+    W.seedNamed(sid, W.nextTag("PM-io"), { issues: [7001] });
     P.io().markStep(sid, "workflow_init", "in_progress");
     assert.strictEqual(P.wfInitStatus(sid), "in_progress", "the write did not land");
     assert.deepStrictEqual(W.nums(P.readPm(sid)), [7001]);
@@ -45,33 +46,37 @@ function scanCases() {
   const oldA = W.nextSid();
   const curA = W.nextSid();
   const arcB = W.nextSid();
+  const idA = W.nextId();
+  const idB = W.nextId();
   const seed = () => {
     if (P.exists(curA)) return;
-    P.seedPm(oldA, P.pm({ tag: tagA, issues: [7101], current_since: "2026-11-01T00:00:00.000Z" }));
-    P.seedPm(curA, P.pm({ tag: tagA, issues: [7101, 7102], current_since: "2026-11-04T00:00:00.000Z", upstream_session_id: oldA }));
-    P.seedPm(arcB, P.pm({ tag: tagB, issues: [7201], archived_at: "2026-11-02T00:00:00.000Z" }));
+    P.seedPm(oldA, P.pm({ id: idA, name: tagA, issues: [7101], current_since: "2026-11-01T00:00:00.000Z" }));
+    P.seedPm(curA, P.pm({ id: idA, name: tagA, issues: [7101, 7102], current_since: "2026-11-04T00:00:00.000Z", upstream_session_id: oldA }));
+    P.seedPm(arcB, P.pm({ id: idB, name: tagB, issues: [7201], archived_at: "2026-11-02T00:00:00.000Z" }));
   };
-  test("S3 tagInUse is case-insensitive and counts archived PMs", () => {
+  test("S3 nameInUse is case-insensitive and answers active PMs only; idInUse counts an ended PM's id and name", () => {
     seed();
-    assert.strictEqual(scan().tagInUse(tagA.toLowerCase()), true);
-    assert.strictEqual(scan().tagInUse(tagB.toUpperCase()), true);
-    assert.strictEqual(scan().tagInUse("PM-never-used-2941"), false);
+    assert.strictEqual((scan().nameInUse(tagA.toLowerCase()) || {}).session_id, curA, "an active PM's name is not in use");
+    assert.strictEqual(scan().nameInUse(tagB.toUpperCase()), null, "an ended PM's name still blocks");
+    assert.strictEqual(scan().nameInUse("PM-never-used-2941"), null);
+    assert.deepStrictEqual([scan().idInUse(idB.toUpperCase()), scan().idInUse(tagB)], [true, true]);
+    assert.strictEqual(scan().idInUse("pm-neverused"), false);
   });
-  const holders = (n) => scan().directHoldersOf({ number: n }, {}).map((h) => ({ tag: h.tag, session_id: h.session_id }));
+  const holders = (n) => scan().directHoldersOf({ number: n }, {}).map((h) => ({ id: h.id, name: h.name, session_id: h.session_id }));
   test("S4 directHoldersOf answers the current generation of an active PM only", () => {
     seed();
-    assert.deepStrictEqual(holders(7102), [{ tag: tagA, session_id: curA }]);
-    assert.deepStrictEqual(holders(7101), [{ tag: tagA, session_id: curA }], "the old generation must not answer");
+    assert.deepStrictEqual(holders(7102), [{ id: idA, name: tagA, session_id: curA }]);
+    assert.deepStrictEqual(holders(7101), [{ id: idA, name: tagA, session_id: curA }], "the old generation must not answer");
     assert.deepStrictEqual(holders(7201), [], "an archived PM holds nothing");
     assert.deepStrictEqual(holders(7999), []);
   });
   test("S4 directHoldersOf returns every PM that holds the issue directly, with assigned_at", () => {
     const a = { sid: W.nextSid(), tag: W.nextTag("PM-dhA") };
     const b = { sid: W.nextSid(), tag: W.nextTag("PM-dhB") };
-    P.seedPm(a.sid, P.pm({ tag: a.tag, issues: [7401] }));
-    P.seedPm(b.sid, P.pm({ tag: b.tag, issues: [7401, 7402] }));
+    const ids = [W.seedNamed(a.sid, a.tag, { issues: [7401] }), W.seedNamed(b.sid, b.tag, { issues: [7401, 7402] })];
     const got = scan().directHoldersOf({ number: 7401 }, {});
-    assert.deepStrictEqual(got.map((h) => h.tag).sort(), [a.tag, b.tag].sort(), JSON.stringify(got));
+    assert.deepStrictEqual(got.map((h) => h.id).sort(), ids.sort(), JSON.stringify(got));
+    assert.deepStrictEqual(got.map((h) => h.name).sort(), [a.tag, b.tag].sort(), JSON.stringify(got));
     assert.ok(got.every((h) => typeof h.assigned_at === "string"), JSON.stringify(got));
   });
   test("S8 assignedAt is the last init/add at, a remove resets it until the next add, inherit does not count", () => {
@@ -89,12 +94,15 @@ function scanCases() {
     assert.strictEqual(scan().isCurrentGeneration(curA), true);
     assert.strictEqual(scan().isCurrentGeneration(oldA), false);
   });
-  test("S6 listPmTags includes archived tags; listActivePms excludes them", () => {
+  test("S6 listPms includes ended PMs (one entry per PM id); listActivePms excludes them", () => {
     seed();
-    const tags = scan().listPmTags();
-    assert.ok(tags.includes(tagA) && tags.includes(tagB), JSON.stringify(tags));
-    const act = scan().listActivePms().map((x) => x.tag);
-    assert.ok(act.includes(tagA) && !act.includes(tagB), JSON.stringify(act));
+    const all = scan().listPms();
+    const ids = all.map((x) => x.id);
+    assert.ok(ids.includes(idA) && ids.includes(idB), JSON.stringify(ids));
+    assert.strictEqual(ids.filter((x) => x === idA).length, 1, "two generations of one PM listed twice");
+    assert.strictEqual(all.find((x) => x.id === idB).archived, true);
+    const act = scan().listActivePms().map((x) => x.id);
+    assert.ok(act.includes(idA) && !act.includes(idB), JSON.stringify(act));
   });
 }
 
@@ -121,17 +129,18 @@ function legacyRootCases() {
     fs.copyFileSync(P.statePath(s), path.join(root, `${s}.json`));
     fs.rmSync(P.statePath(s), { force: true });
   };
-  place(sid.leg, legacyRoot, P.pm({ tag: tagLeg, issues: [7301] }));
-  place(sid.arc, legacyRoot, P.pm({ tag: tagArc, issues: [], archived_at: "2026-11-02T00:00:00.000Z" }));
-  place(sid.newOld, legacyRoot, P.pm({ tag: tagNew, issues: [7302], current_since: "2026-10-01T00:00:00.000Z" }));
-  place(sid.newCur, newRoot, P.pm({ tag: tagNew, issues: [7302], current_since: "2026-11-05T00:00:00.000Z", upstream_session_id: sid.newOld }));
+  const id = { leg: W.nextId(), arc: W.nextId(), neu: W.nextId() };
+  place(sid.leg, legacyRoot, P.pm({ id: id.leg, name: tagLeg, issues: [7301] }));
+  place(sid.arc, legacyRoot, P.pm({ id: id.arc, name: tagArc, issues: [], archived_at: "2026-11-02T00:00:00.000Z" }));
+  place(sid.newOld, legacyRoot, P.pm({ id: id.neu, name: tagNew, issues: [7302], current_since: "2026-10-01T00:00:00.000Z" }));
+  place(sid.newCur, newRoot, P.pm({ id: id.neu, name: tagNew, issues: [7302], current_since: "2026-11-05T00:00:00.000Z", upstream_session_id: sid.newOld }));
 
   const probe = [
     "const s = require(process.argv[1]); const a = JSON.parse(process.argv[2]);",
-    "const own = (n) => { const o = s.directHoldersOf({ number: n }, {})[0]; return o ? { tag: o.tag, session_id: o.session_id } : null; };",
+    "const own = (n) => { const o = s.directHoldersOf({ number: n }, {})[0]; return o ? { id: o.id, session_id: o.session_id } : null; };",
     "process.stdout.write(JSON.stringify({",
-    "  legInUse: s.tagInUse(a.tagLeg.toLowerCase()), arcInUse: s.tagInUse(a.tagArc), owner7301: own(7301), owner7302: own(7302),",
-    "  tags: s.listPmTags(), active: s.listActivePms().map((x) => x.tag),",
+    "  legInUse: Boolean(s.nameInUse(a.tagLeg.toLowerCase())), arcInUse: s.idInUse(a.tagArc), owner7301: own(7301), owner7302: own(7302),",
+    "  tags: s.listPms().map((x) => x.name), active: s.listActivePms().map((x) => x.name),",
     "  legCurrent: s.isCurrentGeneration(a.leg), newOldCurrent: s.isCurrentGeneration(a.newOld),",
     "}));",
   ].join("\n");
@@ -153,19 +162,19 @@ function legacyRootCases() {
       assert.ok(fs.existsSync(path.join(root, `${s}.json`)), `${s} in ${root}`);
     }
   });
-  test("S7 a tag held only in the legacy root is in use (active and archived alike)", () => {
+  test("S7 a PM held only in the legacy root is seen: its active name is in use, an ended PM's name is a used value", () => {
     const x = v();
     assert.deepStrictEqual([x.legInUse, x.arcInUse], [true, true], JSON.stringify(x));
     assert.ok(x.tags.includes(tagLeg) && x.tags.includes(tagArc) && x.tags.includes(tagNew), JSON.stringify(x.tags));
   });
   test("S7 directHoldersOf and listActivePms see an active PM in the legacy root", () => {
     const x = v();
-    assert.deepStrictEqual(x.owner7301, { tag: tagLeg, session_id: sid.leg });
+    assert.deepStrictEqual(x.owner7301, { id: id.leg, session_id: sid.leg });
     assert.ok(x.active.includes(tagLeg) && !x.active.includes(tagArc), JSON.stringify(x.active));
   });
   test("S7 generations are decided across roots: the new-root file beats its legacy-root old generation", () => {
     const x = v();
-    assert.deepStrictEqual(x.owner7302, { tag: tagNew, session_id: sid.newCur });
+    assert.deepStrictEqual(x.owner7302, { id: id.neu, session_id: sid.newCur });
     assert.deepStrictEqual([x.legCurrent, x.newOldCurrent], [true, false], JSON.stringify(x));
   });
 }

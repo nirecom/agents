@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/lib/pm-instructions.js, hooks/lib/pm-instructions/sections.js, hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions/render.js, bin/pm-instructions, bin/lib/pm-instructions/cli.js, hooks/session-start.js, hooks/post-compact.js, skills/_shared/pm-supervisor-duties.md, skills/workflow-init/SKILL.md, skills/clarify-intent/SKILL.md, skills/resume-session/SKILL.md, skills/session-close/SKILL.md, skills/pm-init/SKILL.md, skills/pm-add/SKILL.md, skills/pm-remove/SKILL.md, skills/_shared/pm-pre-pr-contact.md
-// Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, cli, fail-open, truncation, utf8, pm-field, issue-2942, pm-review
-// #3019: PM supervisor duties are read from one SSOT md and injected by role (PM state; a workflow's owner from the #2942 PM field) at
+// Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, cli, fail-open, truncation, utf8, pm-field, issue-2942, pm-review, issue-3205
+// #3019: PM supervisor duties are read from one SSOT md and injected by role (PM state; a workflow's owner from the PM states, #3205) at
 // SessionStart / PostCompact and through bin/pm-instructions at the skill-step timings.
 // Dispatch only; the cases live in ./feature-3019-pm-instructions/ (Pattern A).
 // TL3 gap (what this test does NOT catch):
@@ -60,8 +60,8 @@ caseBegin("role-workflow-direct", "hooks/lib/pm-instructions/role.js");
 R.workflowDirect(S);
 caseEnd();
 
-caseBegin("role-workflow-pm-field-decides", "hooks/lib/pm-instructions/role.js");
-R.fieldDecides(S);
+caseBegin("role-workflow-pm-state-decides", "hooks/lib/pm-instructions/role.js");
+R.stateDecides(S);
 caseEnd();
 
 caseBegin("role-meta-routed-deadline", "hooks/lib/pm-instructions/role.js");

@@ -1,9 +1,10 @@
 "use strict";
-// The PM mailboxes (#2942): <state root>/pm-mailbox/<tag>.jsonl, one notification JSON object per line,
-// each with a unique id. The caller holds the PM lock for every write.
+// The PM mailboxes (#2942, #3205): <state root>/pm-mailbox/<PM id>.jsonl, one notification JSON object per
+// line, each with a unique id. The caller holds the PM lock for every write.
 //   readBox(name) -> [entry]; an unreadable line is dropped.
 //   moveMailbox(from, to) — merges from's entries into to's (deduplicated by id; a retry after an
-//     interrupted move adds nothing twice), then removes from's file.
+//     interrupted move adds nothing twice), then removes from's file. Only the pm-id-split migration
+//     moves a box now (old tag box → PM id box): a rename keeps the id, so it never moves one.
 //   deliver(name, entry) — appends entry unless its id is in the box already.
 
 const fs = require("fs");

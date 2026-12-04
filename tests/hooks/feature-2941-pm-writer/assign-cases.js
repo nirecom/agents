@@ -5,12 +5,12 @@ const { test } = require("node:test");
 const W = require("./fixture");
 const { P } = W;
 
-// active(issues) -> {sid, tag} of a fresh active PM, current generation of its tag.
+// active(issues) -> {sid, tag, id} of a fresh active PM in the id shape; tag is its name.
 function active(issues, extra) {
   const sid = W.nextSid();
   const tag = W.nextTag("PM-as");
-  P.seedPm(sid, P.pm(Object.assign({ tag, issues }, extra || {})));
-  return { sid, tag };
+  const id = W.seedNamed(sid, tag, Object.assign({ issues }, extra || {}));
+  return { sid, tag, id };
 }
 
 function assign() {
@@ -41,14 +41,14 @@ function assign() {
     assert.strictEqual(pm.archived_at, null);
   });
   test("A4 /pm-remove down to 0 issues archives the PM and says ended=true", () => {
-    const { sid, tag } = active([5401]);
+    const { sid, tag, id } = active([5401]);
     const r = W.write(sid, "/pm-remove #5401");
     W.assertAccepted(r, "remove", tag);
     assert.match(String(r.context), /ended=true/);
     const pm = P.readPm(sid);
     assert.deepStrictEqual(W.nums(pm), []);
     assert.ok(typeof pm.archived_at === "string" && !Number.isNaN(Date.parse(pm.archived_at)), JSON.stringify(pm));
-    assert.strictEqual(pm.tag, tag, "the archived PM keeps its tag so the tag stays used");
+    assert.deepStrictEqual([pm.id, pm.name], [id, tag], "the archived PM keeps its PM id and name");
   });
   test("A5 /pm-add in an archived PM is rejected and changes nothing", () => {
     const { sid } = active([], { archived_at: "2026-11-02T00:00:00.000Z" });
@@ -67,12 +67,13 @@ function assign() {
     W.assertBlocked(W.write(sid, P.wrapped("pm-add", "#5701")));
     assert.strictEqual(P.readPm(sid), undefined);
   });
-  test("A8 an old generation of the tag cannot write; the reason names the current session", () => {
-    const tag = W.nextTag("PM-gen");
+  test("A8 an old generation of the PM cannot write; the reason names the current session", () => {
+    const name = W.nextTag("PM-gen");
+    const id = W.nextId();
     const oldSid = W.nextSid();
     const curSid = W.nextSid();
-    P.seedPm(oldSid, P.pm({ tag, issues: [5801], current_since: "2026-11-01T00:00:00.000Z" }));
-    P.seedPm(curSid, P.pm({ tag, issues: [5801], current_since: "2026-11-05T00:00:00.000Z", upstream_session_id: oldSid }));
+    P.seedPm(oldSid, P.pm({ id, name, issues: [5801], current_since: "2026-11-01T00:00:00.000Z" }));
+    P.seedPm(curSid, P.pm({ id, name, issues: [5801], current_since: "2026-11-05T00:00:00.000Z", upstream_session_id: oldSid }));
     const before = P.readPm(oldSid);
     for (const prompt of [P.wrapped("pm-add", "#5802"), P.wrapped("pm-remove", "#5801")]) {
       const r = W.write(oldSid, prompt);
@@ -179,12 +180,26 @@ function overlapAndReason() {
   for (const n of [8011, 8012]) {
     refusedAdd(`V1 under A's PM (meta #8000 > meta #8010), /pm-add #${n} is refused upward naming A's tag`, n, [8000], (b, oth) => assert.ok(b.includes(oth.tag), b));
   }
-  refusedAdd("V2 B's PM holds the child meta #8010: /pm-add of its parent meta #8000 is refused downward naming B's tag", 8000, [8010], (b, oth) => {
-    assert.ok(b.includes(oth.tag) && b.includes("(down: "), b);
+  // #3180: the downward refusal reads "<added> overlaps <held descendant> (PM <name>)".
+  refusedAdd("V2 B's PM holds the child meta #8010: /pm-add of its parent meta #8000 is refused downward naming B's PM", 8000, [8010], (b, oth) => {
+    assert.ok(b.includes(`(PM ${oth.name})`) && b.includes("o/r#8000 overlaps o/r#8010") && b.includes(oth.sid), b);
   });
   refusedAdd("V3 a forge failure refuses /pm-add: could not verify", 8406, [8400], (b) => assert.ok(b.includes("could not verify the overlap on the forge"), b), { before: () => W.G.mode("fail") });
-  refusedAdd("V4 label-overflow on a held ancestor refuses /pm-add with the reduce-labels exit", 8201, [8200], (b) => {
-    assert.ok(b.includes("label-overflow") && b.includes("retrying will not fix it") && b.includes("to 100 or fewer and retry"), b);
+  // #3180: the range is judged without labels, so a held ancestor whose labels overflow is a plain overlap.
+  refusedAdd("V4 a held ancestor with label overflow refuses /pm-add as an overlap, not label-overflow (#3180)", 8201, [8200], (b, oth) => {
+    assert.ok(b.includes("o/r#8201 overlaps o/r#8200") && b.includes(`(PM ${oth.name})`) && !b.includes("label-overflow"), b);
+  });
+  test("V4 label overflow on an unheld ancestor does not refuse /pm-add (#3180)", () => {
+    const oth = W.other([8400]);
+    const me = active([8490]);
+    try {
+      const r = W.write(me.sid, P.wrapped("pm-add", "#8201"));
+      W.assertAccepted(r, "add", me.tag);
+      assert.deepStrictEqual(W.nums(P.readPm(me.sid)), [8490, 8201]);
+    } finally {
+      W.archive(oth.sid);
+      W.archive(me.sid);
+    }
   });
   test("T5 only the refs right after /pm-add are assigned; the reason keeps its text verbatim", () => {
     const { sid, tag } = active([8491]);

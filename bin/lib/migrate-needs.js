@@ -53,9 +53,9 @@ function collect(rootArg) {
 }
 
 // trackerFields(root, needed, originOf) -> {needed, diagnostics}: the tracker board's forge judge (#3135) for a
-// tracker-done GitHub repo, kept apart from the needs.js judgments (which never call the forge). It runs only
-// when this machine has an active PM (the pm field matters to PM sessions alone), so a repo without PM use
-// pays no forge call. A forge failure is an undecidable diagnostic, never NEEDED (an offline /migrate ends).
+// tracker-done GitHub repo (a missing field, or the retired pm field still on the board), kept apart from the
+// needs.js judgments (which never call the forge). It runs only when this machine has an active PM, so a
+// machine without PM use pays no forge call. A forge failure is an undecidable diagnostic, never NEEDED.
 function trackerFields(root, needed, originOf) {
   const none = { needed: false, diagnostics: [] };
   if (needed.includes("tracker")) return none;

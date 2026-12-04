@@ -71,7 +71,8 @@ function staleMessage(file, p, age) {
 
 let depth = 0;
 
-// withPmLock(fn, {waitMs?, startTimeOf?}) -> fn's value; throws PmLockBusy when the lock cannot be taken.
+// withPmLock(fn, {waitMs?, startTimeOf?, tryOnce?}) -> fn's value; throws PmLockBusy when the lock cannot be taken.
+// tryOnce: one create attempt, no wait and no gone() judgement of the holder.
 // Re-entrant in one process: a nested call runs fn under the lock already held.
 function withPmLock(fn, opts) {
   if (depth > 0) return fn();
@@ -84,6 +85,7 @@ function withPmLock(fn, opts) {
   let judged = null;
   for (;;) {
     if (tryCreate(file, mine)) break;
+    if (o.tryOnce) throw new PmLockBusy(`LOCK=${file}: the PM lock is held; not waiting (tryOnce).`);
     const cur = readLock(file);
     if (cur) {
       if (!judged || judged.raw !== cur.raw) judged = { raw: cur.raw, gone: gone(cur.payload, startTimeOf) };
@@ -109,4 +111,6 @@ function withPmLock(fn, opts) {
   }
 }
 
-module.exports = { withPmLock, PmLockBusy, PM_LOCK_STALE_MS, PM_LOCK_WAIT_MS, lockPath };
+const isHeld = () => depth > 0;
+
+module.exports = { withPmLock, isHeld, PmLockBusy, PM_LOCK_STALE_MS, PM_LOCK_WAIT_MS, lockPath };

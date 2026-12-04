@@ -19,19 +19,13 @@ function close(argv) {
     const ref = C.refOfIssue(note.issue);
     const t = ref ? targetOf(note, ref, { entries, records, forgeState: true }) : { undecidable: "issue-unreadable" };
     if (t.drop) return { note, result: "dropped", reason: t.drop };
-    if (t.send) return { note, result: "mailbox", box: t.send.tag };
+    if (t.send) return { note, result: "mailbox", box: t.send.id };
     return { note, result: "unassigned", box: "unassigned", reason: t.undecidable };
   });
   try {
+    // A mailbox is named by the PM id, which a /pm-rename never changes: no re-read inside the lock.
     withPmLock(() => {
-      // The PM state is read again inside the lock: a /pm-rename that ran since moves a tag's mailbox.
-      const fresh = C.scan.listPmFiles();
-      for (const m of moves) {
-        if (!m.box) continue;
-        const g = m.box === "unassigned" ? null : C.scan.generationOfTag(m.box, fresh);
-        if (g) m.box = g.pm.tag;
-        box.deliver(m.box, C.boxEntry(m.note, m.reason));
-      }
+      for (const m of moves) if (m.box) box.deliver(m.box, C.boxEntry(m.note, m.reason));
     });
   } catch (e) {
     if (e instanceof PmLockBusy) C.fail(1, e.message, ["REASON=pm-lock-busy"]);

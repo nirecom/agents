@@ -20,7 +20,7 @@ function check(tables, homeRepo, ownerIssues) {
     prefetch: () => { seen.prefetch += 1; },
     holdersOf: (ref, holders) => { seen.holders += 1; return { ok: true, direct: holders, viaMeta: [] }; },
   };
-  const owner = { tag: "PM-dup", session_id: null, issues: ownerIssues || [{ number: 5 }, { number: 6 }, { number: 5, repo: "other/x" }] };
+  const owner = { id: "pm-dupcliaaa", name: "PM-dup", session_id: null, issues: ownerIssues || [{ number: 5 }, { number: 6 }, { number: 5, repo: "other/x" }] };
   const r = checkSequence(tables, owner, { ancestry, homeRepo: homeRepo === undefined ? HOME : homeRepo });
   return Object.assign({ r }, seen);
 }

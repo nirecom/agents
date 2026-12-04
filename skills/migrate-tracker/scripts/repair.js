@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 // The migrate-tracker repair path for a tracker-done board (#3135):
-//   (a) the judge says NEEDED (a field is missing): prepare the board, judge again (fail-closed: still missing
-//       or undecidable fails the step, no backfill), then backfill;
-//   (b) only the unbackfilled diagnostic: backfill alone. Anything else touches nothing.
-//   repair({judge, ensure, backfill}) -> {ok, reason?, steps:[...], diagnostics:[...]}
+//   a field is missing: prepare the board, then judge again (fail-closed: still NEEDED or undecidable fails the
+//   step). Anything else touches nothing; the retired pm field is deleted or kept by delete-deprecated.js (#3205).
+//   repair({judge, ensure}) -> {ok, reason?, steps:[...], diagnostics:[...]}
 // CLI: repair.js --repo <owner/repo> — prints REPAIR=ok|failed (+ REASON=), the diagnostics on stderr,
 // exits 0 / 1 (2 on bad arguments). run-issue-setup.sh --step repair runs it.
 
@@ -12,7 +11,7 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 
 const undecidable = (j) => (j.diagnostics || []).some((d) => d.kind === "undecidable");
-const unbackfilled = (j) => (j.diagnostics || []).some((d) => d.kind === "unbackfilled");
+const missingOf = (j) => (j && Array.isArray(j.missing) ? j.missing : []);
 
 function repair(io) {
   const steps = [];
@@ -21,21 +20,15 @@ function repair(io) {
   const diagnostics = (j && j.diagnostics) || [];
   const fail = (reason) => ({ ok: false, reason, steps, diagnostics });
   if (!j) return fail("judge gave no answer");
-  if (j.needed) {
-    steps.push("ensure");
-    const e = io.ensure();
-    if (!e || !e.ok) return fail(`board preparation failed (${(e && e.reason) || "unknown"})`);
-    const again = io.judge();
-    steps.push("judge");
-    if (!again || again.needed) return fail(`still missing after the board preparation: ${((again && again.missing) || []).join(", ")}`);
-    if (undecidable(again)) return fail("the board could not be read again after the preparation");
-  } else if (!unbackfilled(j)) {
-    return { ok: true, steps, diagnostics };
-  }
-  steps.push("backfill");
-  const b = io.backfill();
-  if (!b || !b.ok) return Object.assign(fail(`backfill failed (${(b && b.reason) || "unknown"})`), { backfill: b });
-  return { ok: true, steps, diagnostics, backfill: b };
+  if (missingOf(j).length === 0) return { ok: true, steps, diagnostics };
+  steps.push("ensure");
+  const e = io.ensure();
+  if (!e || !e.ok) return fail(`board preparation failed (${(e && e.reason) || "unknown"})`);
+  const again = io.judge();
+  steps.push("judge");
+  if (!again || missingOf(again).length > 0) return fail(`still missing after the board preparation: ${missingOf(again).join(", ")}`);
+  if (undecidable(again)) return fail("the board could not be read again after the preparation");
+  return { ok: true, steps, diagnostics };
 }
 
 const ENSURE = path.join(__dirname, "..", "..", "..", "bin", "github-issues", "lib", "ensure-project-ready.sh");
@@ -55,13 +48,8 @@ function main(argv) {
     return 2;
   }
   const { judgeRepo } = require("../../../bin/lib/tracker-fields/judge");
-  const { backfillPm } = require("../../../bin/lib/tracker-fields/backfill");
-  const r = repair({ judge: () => judgeRepo(repo), ensure: () => cliEnsure(repo), backfill: () => backfillPm({ repo }) });
+  const r = repair({ judge: () => judgeRepo(repo), ensure: () => cliEnsure(repo) });
   for (const d of r.diagnostics) process.stderr.write(`repair: ${d.kind}: ${d.message}\n`);
-  const b = r.backfill || {};
-  for (const s of b.skipped || []) process.stderr.write(`repair: backfill skipped ${s.issue}: ${s.reason}\n`);
-  for (const f of b.failed || []) process.stderr.write(`repair: backfill failed ${f.issue}: ${f.reason}\n`);
-  if (b.written) process.stderr.write(`repair: backfill wrote ${b.written.length} field value(s)\n`);
   process.stdout.write(`REPAIR=${r.ok ? "ok" : "failed"}\n${r.reason ? `REASON=${r.reason}\n` : ""}`);
   return r.ok ? 0 : 1;
 }
