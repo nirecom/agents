@@ -1,5 +1,5 @@
 "use strict";
-// #2962 part of tests/hooks/feat-2529-glossary-accept.js: the batch grant
+// #2962 part of tests/hooks/feat-2529-glossary-accept-extensions.js: the batch grant
 // `term=* batch=definition-only [cat=<category>]` covers, in one sentinel, every provenance block
 // that is a redefine with fields_changed === false, each grant carrying basis "definition-only".
 // Holds no case markers; the entrypoint wraps each run function in one.
@@ -41,7 +41,7 @@ function covers(F) {
     JSON.stringify(norms) === JSON.stringify(["alpha term", "beta term"]), `${JSON.stringify(g)} ${r.all}`);
   F.check("batch: each grant is { norm, operation: redefine, category, basis: definition-only, reason, fingerprint }",
     g.length === 2 && g.every((x) => x.operation === "redefine" && x.basis === "definition-only" &&
-      x.reason === REASON && x.fingerprint === F.FP("c") && typeof x.category === "string"), JSON.stringify(g));
+      x.reason === REASON && x.fingerprint === F.FP("c") && MIXED.some((b) => b.term === x.norm && b.category === x.category)), JSON.stringify(g));
   F.check("batch: a redefine with fields_changed true, an add, a delete and an old entry stay ungranted",
     !g.some((x) => ["gamma term", "delta term", "epsilon term", "old term"].includes(x.norm)), JSON.stringify(g));
 }

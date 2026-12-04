@@ -7,7 +7,7 @@
 // session's upstream-bound approval. Fixture: tests/bin/feat-2529-glossary-drift/fixture.js.
 // TL3 gap (what this test does NOT catch):
 // - a real resumed session's state file produced by session inheritance, not the fixture copy.
-// Closest-to-action mitigation: tests/hooks/feat-2529-glossary-accept.js drives the real handler.
+// Closest-to-action mitigation: tests/hooks/feat-2529-glossary-accept-extensions.js drives the real handler.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after: afterAll } = require("node:test");
 const { noNewFailures } = require("../lib/case-verdict");

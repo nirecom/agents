@@ -1,7 +1,7 @@
 "use strict";
 // lang-check: ignore — Japanese fixture strings are test data for Japanese term matching.
-// Test-only scaffolding for #2529 T4 / T5 (tests/bin/feat-2529-glossary-drift.js and
-// tests/hooks/feat-2529-glossary-accept.js). Holds no cases of its own.
+// Test-only scaffolding for #2529 T4 / T5 (tests/bin/feat-2529-glossary-drift-findings.js,
+// -staleness.js, tests/hooks/feat-2529-glossary-accept-core.js, -extensions.js). Holds no cases.
 // A fixture main worktree with the combined glossary committed, plan artifacts and raw v2 state
 // files inside the pinned WORKFLOW_STATE_DIR / WORKFLOW_PLANS_DIR, concern-ledger files in the
 // session control dir, runners for check-glossary-drift / check-glossary-ledger-grant /

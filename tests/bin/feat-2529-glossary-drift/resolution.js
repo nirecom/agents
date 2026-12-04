@@ -1,6 +1,6 @@
 "use strict";
-// T5-3 part of tests/bin/feat-2529-glossary-drift.js (#2529). Holds no case markers; the
-// entrypoint wraps run() in one.
+// T5-3 part of tests/bin/feat-2529-glossary-drift-findings.js (#2529). Holds no case markers;
+// the entrypoint wraps run() in one.
 // A finding is resolved only by fixing the artifact or by a grant bound to the record's own
 // fingerprint: a glossary or intent-row entry alone leaves it open, a grant on another
 // fingerprint is neither counted nor carried, an artifact change drops the grants but keeps the

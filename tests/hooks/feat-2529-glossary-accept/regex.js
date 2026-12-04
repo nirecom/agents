@@ -1,7 +1,7 @@
 "use strict";
 // lang-check: ignore — Japanese fixture strings are test data for Japanese term matching.
-// T4-1 part of tests/hooks/feat-2529-glossary-accept.js (#2529). Holds no case markers; the
-// entrypoint wraps each run function in one.
+// T4-1 part of tests/hooks/feat-2529-glossary-accept-core.js (#2529). Holds no case markers;
+// the entrypoint wraps each run function in one.
 // patterns(): GLOSSARY_ACCEPTED_RE_DQ / _LOOKSLIKE_RE over a table, and their isSentinel /
 // isStrictSentinel registration. format(): what the regex lets through but the handler must
 // still refuse as malformed (value outside the domain, duplicate, provenance + step, short

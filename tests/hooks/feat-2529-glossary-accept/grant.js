@@ -1,5 +1,5 @@
 "use strict";
-// T4-2 part of tests/hooks/feat-2529-glossary-accept.js (#2529), targets (a) deterministic
+// T4-2 part of tests/hooks/feat-2529-glossary-accept-core.js (#2529), targets (a) deterministic
 // findings and (b) provenance blocks. Holds no case markers; the entrypoint wraps each run
 // function in one. The (a) records come from the real `check-glossary-drift --record`, so the
 // fingerprint the handler recomputes is the one the CLI wrote.

@@ -1,7 +1,7 @@
 "use strict";
 // lang-check: ignore — Japanese fixture strings are test data for Japanese term matching.
-// T5-2 part of tests/bin/feat-2529-Glossary-Drift.js (#2529). Holds no case markers; the
-// entrypoint wraps run() in one.
+// T5-2 part of tests/bin/feat-2529-glossary-drift-findings.js (#2529). Holds no case markers;
+// the entrypoint wraps run() in one.
 // One artifact per format carries a variant inside every excluded context, one per line, plus a
 // control line that must give DRIFT; each excluded line is asserted to give none, so a skipped
 // scan (no DRIFT at all) fails on the control line instead of passing.

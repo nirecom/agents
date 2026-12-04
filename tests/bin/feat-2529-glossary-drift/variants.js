@@ -1,6 +1,6 @@
 "use strict";
-// T5-1 part of tests/bin/feat-2529-glossary-drift.js (#2529). Holds no case markers; the
-// entrypoint wraps run() in one.
+// T5-1 part of tests/bin/feat-2529-glossary-drift-findings.js (#2529). Holds no case markers;
+// the entrypoint wraps run() in one.
 // Six glossary steps × four variant kinds (case, hyphen, plural with a hyphen, merged) each give a DRIFT
 // line, and a regular plural line gives none; the R-S stages read the staged blob, never the
 // working tree; an intent `## Issues` variant is not scanned.

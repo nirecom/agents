@@ -1,5 +1,5 @@
 "use strict";
-// T4-2 part of tests/hooks/feat-2529-glossary-accept.js (#2529), target (c) tagged ledger
+// T4-2 part of tests/hooks/feat-2529-glossary-accept-core.js (#2529), target (c) tagged ledger
 // concerns and the bin/check-glossary-ledger-grant CLI. Holds no case markers; the entrypoint
 // wraps each run function in one.
 
@@ -31,7 +31,7 @@ function grants(F) {
     const rec = F.recordOf(s.sid, step);
     const g = lgrants(F, s.sid, step);
     F.check(`T4-2 (c) ${step}/${format}: one term-level sentinel grants both tagged concerns (d1, d2)`,
-      g.map((x) => x.discrim).sort().join(",") === "d1,d2" && g.every((x) => x.reason === REASON && typeof x.norm === "string" && x.norm !== ""),
+      g.map((x) => x.discrim).sort().join(",") === "d1,d2" && g.every((x) => x.reason === REASON && x.norm === F.TERM),
       `${JSON.stringify(rec)} ${r.all}`);
     F.check(`T4-2 (c) ${step}: the new record is { v: 1, step, ledger_grants } with no fingerprint and no stage key`,
       !!rec && rec.v === 1 && rec.step === step && !("stage" in rec) && !("fingerprint" in rec), JSON.stringify(rec));
