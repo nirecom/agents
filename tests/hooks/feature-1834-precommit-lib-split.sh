@@ -56,7 +56,9 @@ case_end
 TMPBASE="$(make_tmp)"
 trap 'rm -rf "$TMPBASE"' EXIT
 
-# init_fixture <dir> — throwaway git repo with HEAD (so new files are told apart) and hooks disabled.
+# init_fixture <dir> [settings] — throwaway git repo with HEAD (so new files are told apart) and
+# hooks disabled; `settings` also commits a valid .agents.json tests section (#2473), so the gates
+# read an initialized repo and print no REPO_SETTINGS_UNINITIALIZED WARN.
 init_fixture() {
     local dir="$1"
     mkdir -p "$dir"
@@ -67,6 +69,13 @@ init_fixture() {
     git -C "$dir" config core.autocrlf false
     printf 'init\n' > "$dir/README.md"
     git -C "$dir" add README.md >/dev/null 2>&1
+    if [ "${2:-}" = "settings" ]; then
+        printf '%s\n' '{"version":1,"tests":{"dir":"tests","categorization":"by-target","categories":[' \
+            '{"dir":"hooks","covers":["hooks"]},{"dir":"bin","covers":["bin"]},{"dir":"skills","covers":["skills"]},' \
+            '{"dir":"agents","covers":["agents"]},{"dir":"install","covers":["install"]},{"dir":"tests","covers":["tests"]}],' \
+            '"supportDirs":["_archive","lib"],"testHarness":"on","caseMarker":"on"}}' > "$dir/.agents.json"
+        git -C "$dir" add .agents.json >/dev/null 2>&1
+    fi
     git -C "$dir" commit -q -m initial >/dev/null 2>&1
 }
 

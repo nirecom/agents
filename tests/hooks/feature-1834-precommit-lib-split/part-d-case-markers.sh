@@ -280,7 +280,7 @@ case_end
 case_begin "hook-line-wired" "hooks/pre-commit"
 # #2507: the gate runs right after the frontmatter gate in the Node tests-frontmatter check.
 gates_line="$(grep -E '^const GATES = ' "$SCRIPT_CHECKOUT_ROOT/hooks/pre-commit.d/checks/tests-frontmatter.js")"
-assert_eq "$gates_line" "const GATES = [frontmatter, caseMarkers, languageMatch];"
+assert_eq "$gates_line" "const GATES = [frontmatter, caseMarkers, testRunner, languageMatch];"
 case_end
 
 case_begin "entrypoint-helper-classification" "hooks/pre-commit"

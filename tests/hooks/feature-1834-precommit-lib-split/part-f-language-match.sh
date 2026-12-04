@@ -102,9 +102,9 @@ assert_eq "$(ls -A "$LMF_TMPDIR")" ""
 case_end
 
 case_begin "lmf-hook-line-wired" "hooks/pre-commit"
-# #2507: the gate runs right after the case-marker gate in the Node tests-frontmatter check.
+# #2507: the gate runs last in the Node tests-frontmatter check, right after the required-runner gate (#2863).
 gates_line="$(grep -E '^const GATES = ' "$SCRIPT_CHECKOUT_ROOT/hooks/pre-commit.d/checks/tests-frontmatter.js")"
-assert_eq "$gates_line" "const GATES = [frontmatter, caseMarkers, languageMatch];"
+assert_eq "$gates_line" "const GATES = [frontmatter, caseMarkers, testRunner, languageMatch];"
 case_end
 
 unset R LMF_TMPDIR LMF_BAD LMF_GOOD
