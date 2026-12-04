@@ -18,6 +18,10 @@ These apply to CP-1b only; `## Review request` never skips on them.
 - Branch on the result:
   - `closes_issues` is empty, or every answer is `pm: null` → skip the rest of this procedure and continue to CP-2.
   - Exit 0 with one PM id (other answers may be `pm: null`) → that PM is assigned; its `session_id` is the `<PM full id>` of PPC-3, PPC-4 and RR-2.
+<!-- BEGIN temporary: pm.tag → pm.id migration added 2026-12-04 -->
+<!-- deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains -->
+  - An entry whose `id` is null is a PM not yet migrated: count it as one PM by its `session_id`.
+<!-- END temporary: pm.tag → pm.id migration -->
   - Two or more PM ids, or a non-zero exit (undecidable, or several PMs on one issue) → AskUserQuestion (`metadata.source=pm-pre-pr-contact.owner-unresolved`) showing every PM, or the reason on stderr.
 
 ## PPC-2. Confirm the PM is in ListAgents

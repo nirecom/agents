@@ -17,6 +17,10 @@ const { migrateForgeType } = require(path.join(__dirname, "migrate-forge-type"))
 
 const SKILLS_DIR = path.join(__dirname, "..", "..", "skills");
 const ORDER = ["tracker", "issues", "tests"];
+// --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-04 ---
+// deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
+ORDER.push("pm-ids"); // judged per PC, not per repo; not a HOST key
+// --- END temporary: pm.tag → pm.id migration ---
 const HOST_KEYS = new Set(["tracker", "issues"]);
 
 const judges = ORDER.map((k) => require(path.join(SKILLS_DIR, `migrate-${k}`, "scripts", "needs.js")));
@@ -60,7 +64,8 @@ function trackerFields(root, needed, originOf) {
   const none = { needed: false, diagnostics: [] };
   if (needed.includes("tracker")) return none;
   const scan = require(path.join(__dirname, "..", "..", "hooks", "pm-session", "scan"));
-  if (scan.listActivePms(scan.listPmFiles()).length === 0) return none;
+  // Raw: a needs judge never runs the PM id migration as a side effect.
+  if (scan.listActivePms(scan.listPmFilesRaw()).length === 0) return none;
   const r = originOf();
   if (r.status !== 0 || hostOf(r.stdout, root) !== "github") return none;
   const { parseOriginOwnerRepo } = require(path.join(__dirname, "..", "..", "hooks", "lib", "parse-remote-url"));

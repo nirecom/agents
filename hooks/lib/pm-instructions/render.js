@@ -1,6 +1,6 @@
 "use strict";
 // Renders one PM instructions block (#3019): the header line, the per-session facts (PM name, id and issues,
-// or each issue's assigned PM with its full session id for `find-peer --session`), the source line and
+// or each issue's assigned PM by name and id plus the owner lookup step), the source line and
 // the section bodies, capped at MAX_BYTES on a UTF-8 boundary.
 
 const S = require("../../pm-session/schema");
@@ -15,9 +15,13 @@ function pmLabel(x) {
   return x.id && x.id !== name ? `PM ${name} (id ${x.id})` : `PM ${name}`;
 }
 
+// A workflow session outlives its PM's session: after a PM hand-over (`/resume-session --from`) an injected
+// session id points at the ended generation, so the block names the PM and tells how to look the session up.
+const OWNER_LOOKUP = "Before each contact, run `node \"$AGENTS_MAIN_ROOT/bin/pm-state\" owner --issue <N>` and use the session_id it prints now; never reuse an earlier one.";
+
 function factsOf(role) {
   if (role.role === "pm") return [`${pmLabel(role)}; assigned issues: ${role.issues.map(S.refLabel).join(" ") || "(none)"}`];
-  return role.owners.map((o) => `Assigned PM of ${S.refLabel(o.issue)}: ${pmLabel(o)}, session id ${o.session_id}`);
+  return [...role.owners.map((o) => `Assigned PM of ${S.refLabel(o.issue)}: ${pmLabel(o)}`), OWNER_LOOKUP];
 }
 
 // render(role, timing, sections) -> the block, or null when no section applies.

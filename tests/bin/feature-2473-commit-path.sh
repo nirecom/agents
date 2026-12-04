@@ -19,6 +19,8 @@ readonly TMPBASE
 trap 'rm -rf "$TMPBASE"' EXIT
 harness_isolate "$TMPBASE/iso"
 unset CLAUDE_CODE_SESSION_ID CLAUDE_PROJECT_DIR GIT_DIR GIT_WORK_TREE
+# #3205: pm-ids is judged per PC from the pinned state root; record it done so NEEDED holds the repo judgments only.
+printf '{"version":1,"done_at":"2026-12-01T00:00:00.000Z"}\n' >"$WORKFLOW_STATE_DIR/pm-id-migration.json"
 
 # Case bodies live in the sibling folder, in the order they ran before the split.
 FRAGMENT_DIR="$(dirname "${BASH_SOURCE[0]}")/feature-2473-commit-path"

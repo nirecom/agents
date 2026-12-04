@@ -60,7 +60,8 @@ function inputs(S) {
   test("cli-issue: --issue resolves an owner for a session without an intent", () => {
     const r = w.cli(["--timing", "session-start", "--session", sid.bare, "--issue", "#4601"], md);
     code(r, 0);
-    assert.ok(r.out.includes("PM-ck1") && r.out.includes(own.c1), brief(r));
+    assert.ok(r.out.includes("PM-ck1") && r.out.includes("pm-ckaaaaaaaa"), brief(r));
+    assert.ok(!r.out.includes(own.c1), `PM session id leaked: ${brief(r)}`);
   });
   test("cli-issue: --issue may repeat; each issue's owner is listed", () => {
     const r = w.cli(["--timing", "session-start", "--session", sid.bare, "--issue", "#4601", "--issue", "#4603"], md);
@@ -78,8 +79,8 @@ function inputs(S) {
     const before = w.ghLog().length;
     const r = w.cli(["--timing", "session-start", "--session", sid.bare, "--checkpoint", ckpt("done", checkpointOf(sid.bare, [4601, 4603]))], md);
     code(r, 0);
-    for (const s of ["PM-ck1", own.c1, "PM-ck4", own.c4]) assert.ok(r.out.includes(s), `${s}: ${brief(r)}`);
-    for (const s of ["PM-ck2", "PM-ck3"]) assert.ok(!r.out.includes(s), `${s} leaked: ${brief(r)}`);
+    for (const s of ["PM-ck1", "pm-ckaaaaaaaa", "PM-ck4", "pm-ckdddddddd"]) assert.ok(r.out.includes(s), `${s}: ${brief(r)}`);
+    for (const s of ["PM-ck2", "PM-ck3", own.c1, own.c4]) assert.ok(!r.out.includes(s), `${s} leaked: ${brief(r)}`);
     // The owners are looked up for state.issues only: the driver's input tokens never reach the forge.
     const asked = w.ghLog().slice(before);
     for (const n of [4600, 4602]) assert.ok(!new RegExp(`number:\\s*${n}\\b`).test(asked), `#${n} was looked up: ${asked.slice(0, 600)}`);
@@ -163,7 +164,8 @@ function bareIssue(S) {
       const b = w.cli(args(hashed), md);
       code(b, 0);
       code(a, 0);
-      assert.ok(b.out.includes("PM-ck1") && b.out.includes(own.c1), brief(b));
+      assert.ok(b.out.includes("PM-ck1") && b.out.includes("pm-ckaaaaaaaa"), brief(b));
+      assert.ok(!b.out.includes(own.c1), `PM session id leaked: ${brief(b)}`);
       assert.strictEqual(a.out, b.out, `bare ${brief(a)} vs hashed ${brief(b)}`);
     });
   }

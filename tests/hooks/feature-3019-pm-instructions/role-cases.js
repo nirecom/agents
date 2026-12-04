@@ -11,6 +11,7 @@ const W8 = require("./world");
 const { P, MD_ENV, CONTRACT, BUNDLE, mark, fixtureMd, makeWorld, brief, firstLine } = W8;
 const H_PM = "[pm-instructions role=pm timing=session-start]";
 const H_WF = "[pm-instructions role=workflow timing=session-start]";
+const LOOKUP = "bin/pm-state\" owner --issue <N>` and use the session_id it prints now";
 const has = (r, s) => assert.ok(String(r.value).includes(s), `missing ${JSON.stringify(s)}: ${brief(r)}`);
 const lacks = (r, s) => assert.ok(!String(r.value).includes(s), `unexpected ${JSON.stringify(s)}: ${brief(r)}`);
 const none = (r) => assert.strictEqual(r.value, null, brief(r));
@@ -61,17 +62,24 @@ function workflowDirect(S) {
     only(r, BUNDLE.workflow);
     assert.strictEqual(r.err.trim(), "", brief(r));
   });
-  test("role-workflow: the block names the PM name, its PM id and full session id via bin/pm-state owner; a direct hold reads no forge", () => {
+  test("role-workflow: the block names the PM name and its PM id via bin/pm-state owner; a direct hold reads no forge", () => {
     const r = w.probe({ sid: wf, deadline: "hook" }, md);
     has(r, "PM-dirA");
     has(r, "pm-diraaaaaaa");
-    has(r, pmSid);
     assert.strictEqual(r.calls, 0, `a directly held issue read the forge: ${brief(r)}`);
+  });
+  // A PM hand-over changes the PM's session id while the workflow session keeps its injected context (#3229).
+  test("role-workflow: the block carries no PM session id, only the step to look it up at each contact", () => {
+    const r = w.probe({ sid: wf, deadline: "hook" }, md);
+    lacks(r, pmSid);
+    lacks(r, pmSid.slice(0, 8));
+    has(r, LOOKUP);
   });
   test("role-workflow: explicit issues replace the intent lookup (a session without an intent resolves too)", () => {
     const r = w.probe({ sid: bare, issues: [{ number: 4201 }], deadline: "hook" }, md);
     assert.strictEqual(firstLine(r.value), H_WF, brief(r));
-    has(r, pmSid);
+    has(r, "PM-dirA");
+    lacks(r, pmSid);
   });
   test("role-workflow: explicit empty issues -> nothing (the startup case)", () => none(w.probe({ sid: bare, issues: [], deadline: "hook" }, md)));
 }
@@ -112,7 +120,8 @@ function stateDecides(S) {
   test("role-workflow-state: an active PM's state lists the issue -> that PM is injected without a forge read", () => {
     const r = probe(4303);
     has(r, "PM-listed");
-    has(r, listed);
+    has(r, "pm-listedaaaa");
+    lacks(r, listed);
     assert.strictEqual(r.calls, 0, brief(r));
   });
 }
@@ -138,7 +147,9 @@ function metaRouted(S) {
     const r = w.probe({ sid: wf, deadline: "hook" }, md);
     assert.strictEqual(firstLine(r.value), H_WF, brief(r));
     has(r, "PM-meta");
-    has(r, pmSid);
+    has(r, "pm-metaaaaaaa");
+    lacks(r, pmSid);
+    has(r, LOOKUP);
     assert.ok(r.calls >= 1, `fake gh was never called: ${brief(r)}`);
   });
   test("role-meta: a deadline whose slice is 0 -> no spawn, no injection, one owner-lookup-failed line (fail-open)", () => {

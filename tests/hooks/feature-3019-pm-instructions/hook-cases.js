@@ -98,7 +98,8 @@ function hookHomeRepo(S) {
       const r = hookIn(w, S, file, event, wf, inA, md, neutral);
       assert.strictEqual(r.code, 0, bad(r));
       assert.ok(r.ctx.includes("[pm-instructions role=workflow"), `no workflow block: ${bad(r)}`);
-      assert.ok(r.ctx.includes("PM-hookhome") && r.ctx.includes(pmSid), `the PM is not named: ${bad(r)}`);
+      assert.ok(r.ctx.includes("PM-hookhome") && r.ctx.includes("pm-hookhomeaa"), `the PM is not named: ${bad(r)}`);
+      assert.ok(!r.ctx.includes(pmSid), `the PM session id was injected: ${bad(r)}`);
     });
     test(`hook-home-repo-${event}: input cwd origin ownerB/repoB, process cwd without origin -> no PM block`, () => {
       const r = hookIn(w, S, file, event, wf, inB, md, neutral);
@@ -109,7 +110,8 @@ function hookHomeRepo(S) {
       const r = hookIn(w, S, file, event, wf, inA, md);
       assert.strictEqual(r.code, 0, bad(r));
       assert.ok(r.ctx.includes("[pm-instructions role=workflow"), `no workflow block: ${bad(r)}`);
-      assert.ok(r.ctx.includes("PM-hookhome") && r.ctx.includes(pmSid), `the PM is not named: ${bad(r)}`);
+      assert.ok(r.ctx.includes("PM-hookhome") && r.ctx.includes("pm-hookhomeaa"), `the PM is not named: ${bad(r)}`);
+      assert.ok(!r.ctx.includes(pmSid), `the PM session id was injected: ${bad(r)}`);
     });
     test(`hook-home-repo-${event}: cwd origin ownerB/repoB, the same bare intent #N -> no PM block`, () => {
       const r = hookIn(w, S, file, event, wf, inB, md);

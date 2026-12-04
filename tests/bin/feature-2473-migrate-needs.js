@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/migrate-needs, bin/lib/migrate-needs.js, skills/migrate-tracker/scripts/needs.js, skills/migrate-issues/scripts/needs.js, skills/migrate-tests/scripts/needs.js
-// Tags: TL2, bin, skills, migrate, repo-settings, scope:issue-specific
+// Tags: TL2, bin, skills, migrate, repo-settings, scope:issue-specific, issue-3205
 // #2473 — each needs.js exports key and needs(root) and runs as a CLI (exit 0 done, 10 needed),
 // reading the repo settings file only. bin/migrate-needs aggregates the three in tracker, issues,
 // tests order in one process and prints NEEDED / UNCOMMITTED / UNPUSHED / HOST. It never starts gh or glab;
@@ -19,6 +19,8 @@ const cp = require("node:child_process");
 
 const restore = isolate();
 after(() => restore());
+// #3205: pm-ids is judged per PC from the pinned state root; record it done so NEEDED holds the repo judgments only.
+fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, "pm-id-migration.json"), `${JSON.stringify({ version: 1, done_at: "2026-12-01T00:00:00.000Z" })}\n`);
 
 const CHECKOUT = path.resolve(__dirname, "..", "..");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "mn2473-"));

@@ -65,7 +65,7 @@
 ### Issue start
 
 - Read the terms (PM session, PM name, PM id, workflow session, PML1, PML2) in `docs/glossary/user.md`.
-- Follow the assigned PM named in this block; its PM name and full session id identify it for `find-peer --session`.
+- Follow the assigned PM named in this block by its PM name and PM id; this block carries no session id, because a PM hand-over changes it. Before each contact, get its current `session_id` (for `find-peer --session`) from `bin/pm-state owner --issue <N>`, as PPC-1 of `skills/_shared/pm-pre-pr-contact.md` does.
 - When this block names different assigned PMs for different issues, take instructions on each issue only from that issue's PM, and tell the user about the split; when their instructions conflict on a decision spanning the issues, pause that decision until the PMs settle it, and follow the user's call.
 - Let `/workflow-init` tell each assigned PM that you started its issue, per `skills/_shared/pm-notify.md`; send no start message by hand.
 - Rank instructions as: user > PML2 > PML1 > this session; a higher rank may overturn this session's plan.

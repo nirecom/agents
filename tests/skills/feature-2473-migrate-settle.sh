@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/skills/feature-2473-migrate-settle.sh
 # Tests: skills/migrate/scripts/settle.sh
-# Tags: TL2, skills, migrate, scope:issue-specific
+# Tags: TL2, skills, migrate, scope:issue-specific, issue-3205
 # Issue #2473: settle.sh ends /migrate (MG-3). Each case runs the real script from a stub agents tree
 # whose bin/migrate-needs and commit-migration-artifacts.sh record their calls.
 # TL3 gap (what this test does NOT catch):
@@ -18,6 +18,8 @@ readonly TMPBASE
 trap 'cd /; rm -rf "${TMPBASE:?}"' EXIT
 harness_isolate "$TMPBASE/iso"
 unset CLAUDE_PROJECT_DIR GIT_DIR GIT_WORK_TREE
+# #3205: pm-ids is judged per PC from the pinned state root; record it done so NEEDED holds the repo judgments only.
+printf '{"version":1,"done_at":"2026-12-01T00:00:00.000Z"}\n' >"$WORKFLOW_STATE_DIR/pm-id-migration.json"
 cd "$TMPBASE"
 
 SUT_REL="skills/migrate/scripts/settle.sh"

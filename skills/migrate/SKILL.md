@@ -1,6 +1,6 @@
 ---
 name: migrate
-description: Repo migration hub. Runs whichever of /migrate-tracker, /migrate-issues and /migrate-tests the target repo still needs, judged by bin/migrate-needs.
+description: Repo migration hub. Runs whichever of /migrate-tracker, /migrate-issues, /migrate-tests and /migrate-pm-ids (per PC) the target repo or this PC still needs, judged by bin/migrate-needs.
 user-invocable: true
 ---
 
@@ -29,6 +29,10 @@ MG-2. Run: when `NEEDED` is empty, go to MG-3 asking nothing.
    - "Skip for this session": write no state, print `MIGRATE_RESULT=skipped` and end.
    The skip choice's description names what silently fails until the migration runs: the label step in clarify_intent, the WIP record, the Projects v2 registration of an in-progress issue, and the session close board update.
    It also says tests stay blocked: the run_tests check refuses a repo with no valid tests section.
+   <!-- --- BEGIN temporary: pm.tag -> pm.id migration added 2026-12-04 --- -->
+   <!-- deletion-condition: every PC running PM sessions prints DONE=1 from `node "$AGENTS_MAIN_ROOT/bin/pm-state" migration-status` and no session running pre-migration code remains -->
+   `migrate-pm-ids` is judged per PC, not per repo; on busy or a skipped residue it fails, so it goes to "On failure", where Skip applies.
+   <!-- --- END temporary: pm.tag -> pm.id migration --- -->
 
 MG-3. Settle: run `bash "$AGENTS_MAIN_ROOT/skills/migrate/scripts/settle.sh" "<ROOT>"` (plus `--no-push` / `--dry-run` when given) and print its `MIGRATE_RESULT` line (`MIGRATE_RESULT=ok` or `MIGRATE_RESULT=skipped`) as is. Ask nothing.
    A non-zero exit goes to "On failure".

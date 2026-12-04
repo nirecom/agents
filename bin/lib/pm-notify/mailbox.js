@@ -2,9 +2,12 @@
 // The PM mailboxes (#2942, #3205): <state root>/pm-mailbox/<PM id>.jsonl, one notification JSON object per
 // line, each with a unique id. The caller holds the PM lock for every write.
 //   readBox(name) -> [entry]; an unreadable line is dropped.
+// --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-04 ---
+// deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
 //   moveMailbox(from, to) — merges from's entries into to's (deduplicated by id; a retry after an
 //     interrupted move adds nothing twice), then removes from's file. Only the pm-id-split migration
 //     moves a box now (old tag box → PM id box): a rename keeps the id, so it never moves one.
+// --- END temporary: pm.tag → pm.id migration ---
 //   deliver(name, entry) — appends entry unless its id is in the box already.
 
 const fs = require("fs");
@@ -42,6 +45,18 @@ function writeBox(name, entries) {
   fs.renameSync(tmp, file);
 }
 
+// deliver(name, entry) -> false when the box already holds entry.id (a retried settle adds nothing twice).
+function deliver(name, entry) {
+  const box = readBox(name);
+  if (box.some((e) => e.id === entry.id)) return false;
+  writeBox(name, box.concat([entry]));
+  return true;
+}
+
+module.exports = { boxPath, readBox, writeBox, deliver };
+
+// --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-04 ---
+// deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
 function moveMailbox(from, to) {
   const moving = readBox(from);
   if (moving.length > 0) {
@@ -57,13 +72,5 @@ function moveMailbox(from, to) {
   }
   fs.rmSync(boxPath(from), { force: true });
 }
-
-// deliver(name, entry) -> false when the box already holds entry.id (a retried settle adds nothing twice).
-function deliver(name, entry) {
-  const box = readBox(name);
-  if (box.some((e) => e.id === entry.id)) return false;
-  writeBox(name, box.concat([entry]));
-  return true;
-}
-
-module.exports = { boxPath, readBox, writeBox, moveMailbox, deliver };
+module.exports.moveMailbox = moveMailbox;
+// --- END temporary: pm.tag → pm.id migration ---

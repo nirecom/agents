@@ -46,7 +46,9 @@ function listPmFilesReportRaw(opts) {
       // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
       listed = listed || typeof state.pm.tag === "string";
       // --- END temporary: pm.tag → pm.id migration ---
+      // A PM mark with no identifier cannot be judged: report it instead of reading it as "no PM" (fail-closed).
       if (listed) seen.set(sid, { session_id: sid, file, pm: state.pm });
+      else unreadable.push(file);
     }
   }
   return { entries: [...seen.values()], unreadable };

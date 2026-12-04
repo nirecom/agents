@@ -55,6 +55,7 @@
     { "id": "migrate.reset-malformed", "level": "high", "reason": "Destructive: replaces the repository settings file." },
     { "id": "migrate.run-needed", "level": "high", "reason": "Publication: the migration skills commit and push." },
     { "id": "migrate.on-failure", "level": "high", "reason": "Recovery: a migration step failed." },
+    { "id": "migrate-pm-ids.residue-approve", "level": "high", "reason": "Approval: excludes the residue from the PM id migration for good." },
     { "id": "migrate-tests.proposal-confirm", "level": "high", "reason": "Approval: the test settings committed to the repository." },
     { "id": "migrate-tests.reset-malformed", "level": "high", "reason": "Destructive: replaces the repository settings file." },
     { "id": "migrate-tracker.target-select", "level": "high", "reason": "Publication: chooses the repository written to." },
