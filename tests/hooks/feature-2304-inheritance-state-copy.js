@@ -5,6 +5,11 @@
 // #2304 (#2633 Step 2a): the session downstream receives a verbatim copy of the session upstream's
 // state (only session_id / created_at change), bounded by upstream_copy_seq, with the revert events
 // appended after the boundary in one write; the supervisor state is copied beside it.
+// TL3 gap (what this test does NOT catch):
+// - whether a live Claude Code host fires SessionStart and runs this inheritance
+//   (C13 spawns hooks/session-start.js directly)
+// Closest-to-action mitigation: none automated. `bin/check-verification-gate.sh --files hooks/session-start.js`
+// emits no category, so the WORKFLOW_USER_VERIFIED preflight does not ask about this gap.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after, test } = require("node:test");
@@ -226,16 +231,16 @@ caseEnd();
 
 caseBegin("granularity-full-vs-degraded-reverts", "hooks/workflow-state/inheritance/apply.js");
 test("granularity-full-vs-degraded-reverts", () => noNewFailures(failures, () => {
-  check("C5: full — cleanup is force-skipped after the boundary (#772) and nothing is reverted", () => {
-    F.seedUpstream("up-full");
+  check("C5: full — cleanup returns to pending after the boundary (#3196) and nothing is reverted", () => {
+    F.seedUpstream("up-full", { cleanup: "complete" });
     const createdAt = F.seedDownstream("down-full");
     const res = apply().applyInheritance("down-full", createdAt, "up-full");
     eq(res && res.reverted_steps, [], "reverted_steps");
     const st = F.S().readState("down-full");
-    eq([st.steps.cleanup.status, st.steps.cleanup.skip_reason], ["skipped", "inherited-from-prior-session"], "cleanup");
+    eq([st.steps.cleanup.status, st.steps.cleanup.skip_reason], ["pending", undefined], "cleanup");
     eq(st.steps.write_tests.status, "complete", "write_tests kept");
     const tail = F.post(F.raw("down-full")).filter((e) => e.step === "cleanup").map((e) => e.kind);
-    eq(tail, ["step_annotations_cleared", "step_status", "step_annotation"], "cleanup triple after the boundary");
+    eq(tail, ["step_annotations_cleared", "step_status"], "cleanup reset after the boundary");
   });
   check("C5: degraded — worktree-dependent steps and cleanup go pending with cause context", () => {
     F.seedUpstream("up-deg", { cleanup: "in_progress" });
@@ -244,8 +249,10 @@ test("granularity-full-vs-degraded-reverts", () => noNewFailures(failures, () =>
     eq(res && res.granularity, "context-independent-only", "granularity");
     const byStep = {};
     for (const r of (res && res.reverted_steps) || []) byStep[r && r.step] = r;
+    // Existing contract: a degraded revert (planReverts' degraded branch) lists a non-pending cleanup in reverted_steps
+    // and inherit_revert_reason. Separate from #3196's post-copy reset to pending, which is not counted as a revert.
     for (const s of ["write_tests", "review_tests", "cleanup"]) {
-      eq(byStep[s], { step: s, cause: "context", code: "worktree-dependent", trigger: null }, "reverted " + s);
+      eq(byStep[s],{ step: s, cause: "context", code: "worktree-dependent", trigger: null }, "reverted " + s);
     }
     eq(Object.keys(byStep).some((s) => ["workflow_init", "clarify_intent", "research"].includes(s)), false, "plan step reverted");
     const st = F.S().readState("down-deg");
@@ -298,7 +305,8 @@ test("one-write-per-inheritance-and-throw-leaves-bytes", () => noNewFailures(fai
     eq(F.raw("down-once").upstream_copy_seq > 0, true, "copy happened");
   });
   check("C7: a throw while composing the batch leaves the downstream bytes unchanged", () => {
-    F.seedUpstream("up-throw");
+    // A non-pending cleanup keeps the batch non-empty, so composing reaches the patched boundary check (#3196).
+    F.seedUpstream("up-throw", { cleanup: "complete" });
     const createdAt = F.seedDownstream("down-throw");
     const before = F.bytes("down-throw");
     const ca = F.mod("hooks/workflow-state/completion-approval");

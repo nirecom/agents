@@ -224,7 +224,7 @@ The hash is computed on the plan artifact's **owner**, which after an inheritanc
 or fully inherited); the supervisor state file is copied afterwards. Each approval-gated
 step is re-verified in that write: the first step that no longer verifies, and every later step
 including `cleanup`, returns to `pending` with an `inherit_revert_reason`; the session-downstream re-approves
-with `CONFIRM_*`. Events up to `upstream_copy_seq` are not the session-downstream's own work. `buildCopy`
+with `CONFIRM_*`. `cleanup` always arrives `pending` with no copied annotation (#3196). Events up to `upstream_copy_seq` are not the session-downstream's own work. `buildCopy`
 alone writes `previous_session_ids`, the session-upstream lineage oldest first (#2311); readers validate each
 element as a session id. Granularity: `full` in the session-upstream's worktree, else `context-independent-only`
 (`decideInheritanceGranularity`). `checkOverwriteAllowed` permits adoption into an untouched session-downstream, or a same-session-upstream re-adopt only while the session-downstream holds no records of its own.

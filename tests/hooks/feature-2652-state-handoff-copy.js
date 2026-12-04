@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-state/inheritance/apply.js, hooks/workflow-state/inheritance/adopt.js
-// Tags: TL2, session-inherit, workflow-state, state-handoff-record, event-stream, regression-2652, scope:issue-specific, dup-group-keep:size-hard-limit, pwsh-not-required, regression-2920, workflow-abort, regression-2941, pm-session, regression-2942
+// Tags: TL2, session-inherit, workflow-state, state-handoff-record, event-stream, regression-2652, scope:issue-specific, dup-group-keep:size-hard-limit, pwsh-not-required, regression-2920, workflow-abort, regression-2941, pm-session, regression-2942, regression-3196
 // #2652 S4: adopting (--from) a session-upstream whose state carries state handoff records — the
 // records stay generation-local (not copied), the downstream's own records survive (re-)adoption
 // and never trip the overwrite guard, and the upstream's records stay readable by sid.
@@ -371,6 +371,119 @@ caseBegin("adopt-carries-pm-notifications", "hooks/workflow-state/inheritance/ap
     const r = adoptSoft("d-notes2", "u-notes2");
     if (r.error) throw new Error(r.error);
     eq(noteIds("d-notes2"), ["n-3", "n-4", "n-5"], "pm_notifications ids in the downstream");
+  });
+}
+caseEnd();
+
+// #3196: after the state copy, `cleanup` is always pending in the session-downstream.
+const applyMod = F.mod("hooks/workflow-state/inheritance/apply");
+const cleanupOf = (sid) => F.S().readState(sid).steps.cleanup;
+const ENTRY_STRUCTURE = ["status", "updated_at", "updated_seq"];
+const annotationsOf = (entry) => Object.keys(entry).filter((k) => !ENTRY_STRUCTURE.includes(k)).sort();
+const cleanupView = (sid) => [cleanupOf(sid).status, annotationsOf(cleanupOf(sid))];
+const RESET_VIEW = ["pending", []];
+// Annotations besides skip_reason, so a reset that drops only some keys cannot pass.
+const EXTRA_NOTES = { wsid: "wsid-cleanup-up", warnings_summary: "up warning", reset_reason: "up reset" };
+const NOTED_KEYS = ["reset_reason", "skip_reason", "warnings_summary", "wsid"];
+// inheritCleanup(tag, status, annotations, opts) — seeds `u-<tag>` (cleanup at `status`, untouched
+// when null), applies the copy onto `d-<tag>` and returns applyInheritance's result.
+function inheritCleanup(tag, status, annotations, opts) {
+  F.seedUpstream(`u-${tag}`);
+  if (status) F.S().markStep(`u-${tag}`, "cleanup", status, { ...EXTRA_NOTES, ...annotations });
+  const createdAt = F.seedDownstream(`d-${tag}`);
+  return applyMod.applyInheritance(`d-${tag}`, createdAt, `u-${tag}`, opts);
+}
+
+caseBegin("inherited-complete-cleanup-returns-to-pending", "hooks/workflow-state/inheritance/apply.js");
+{
+  check("#3196: full — a complete upstream cleanup lands pending with its annotations cleared and outside both step lists", () => {
+    const r = inheritCleanup("cl-done", "complete", { skip_reason: "upstream-cleanup-note" });
+    eq(annotationsOf(cleanupOf("u-cl-done")), NOTED_KEYS, "fixture: upstream cleanup annotations");
+    eq(cleanupView("d-cl-done"), RESET_VIEW, "cleanup [status, annotation keys]");
+    eq(r.reverted_steps, [], "reverted_steps");
+    eq(r.inherited_steps.includes("cleanup"), false, "cleanup in inherited_steps");
+    eq(r.inherited_steps.includes("write_tests"), true, "control: write_tests in inherited_steps");
+    assertStreamIntegrity(F.raw("d-cl-done").events);
+  });
+}
+caseEnd();
+
+caseBegin("inherited-skipped-cleanup-returns-to-pending", "hooks/workflow-state/inheritance/apply.js");
+{
+  check("#3196: full — a skipped upstream cleanup lands pending and its skip_reason is gone", () => {
+    const r = inheritCleanup("cl-skip", "skipped", { skip_reason: "user skipped teardown" });
+    eq(cleanupView("d-cl-skip"), RESET_VIEW, "cleanup [status, annotation keys]");
+    eq(r.reverted_steps, [], "reverted_steps");
+    eq(r.inherited_steps.includes("cleanup"), false, "cleanup in inherited_steps");
+  });
+}
+caseEnd();
+
+caseBegin("inherited-unfinished-cleanup-stays-pending", "hooks/workflow-state/inheritance/apply.js");
+{
+  for (const [label, tag, status] of [["pending", "cl-pend", null], ["in_progress", "cl-wip", "in_progress"]]) {
+    check(`#3196: full — an upstream cleanup left ${label} is pending in the downstream`, () => {
+      const r = inheritCleanup(tag, status);
+      eq(cleanupView(`d-${tag}`), RESET_VIEW, "cleanup [status, annotation keys]");
+      eq(r.reverted_steps, [], "reverted_steps");
+      eq(r.inherited_steps.includes("cleanup"), false, "cleanup in inherited_steps");
+    });
+  }
+  check("#3196: full — a pending upstream cleanup still carrying a skip_reason arrives without it", () => {
+    F.seedUpstream("u-cl-stale");
+    F.S().markStep("u-cl-stale", "cleanup", "skipped", { ...EXTRA_NOTES, skip_reason: "stale teardown note" });
+    F.S().markStep("u-cl-stale", "cleanup", "pending");
+    eq(cleanupView("u-cl-stale"), ["pending", NOTED_KEYS], "fixture: upstream cleanup");
+    const createdAt = F.seedDownstream("d-cl-stale");
+    const r = applyMod.applyInheritance("d-cl-stale", createdAt, "u-cl-stale");
+    eq(cleanupView("d-cl-stale"), RESET_VIEW, "cleanup [status, annotation keys]");
+    eq(r.reverted_steps, [], "reverted_steps");
+    assertStreamIntegrity(F.raw("d-cl-stale").events);
+  });
+}
+caseEnd();
+
+caseBegin("degraded-inherited-cleanup-is-pending","hooks/workflow-state/inheritance/apply.js");
+{
+  for (const [label, tag, status] of [["complete", "cl-deg-done", "complete"], ["skipped", "cl-deg-skip", "skipped"], ["pending", "cl-deg-pend", null]]) {
+    check(`#3196: context-independent-only — an upstream cleanup ${label} is pending without a skip_reason`, () => {
+      const r = inheritCleanup(tag, status, status ? { skip_reason: "upstream-cleanup-note" } : undefined,
+        { granularity: "context-independent-only" });
+      eq(r.granularity, "context-independent-only", "granularity");
+      // A context revert may add its own inherit_revert_reason; nothing from the upstream may remain.
+      const left = annotationsOf(cleanupOf(`d-${tag}`)).filter((k) => k !== "inherit_revert_reason");
+      eq([cleanupOf(`d-${tag}`).status, left], RESET_VIEW, "cleanup [status, upstream annotation keys]");
+      eq(r.inherited_steps.includes("cleanup"), false, "cleanup in inherited_steps");
+    });
+  }
+}
+caseEnd();
+
+caseBegin("cleanup-pending-across-two-generations", "hooks/workflow-state/inheritance/apply.js");
+{
+  check("#3196: A -> B -> C — cleanup is pending in B and again in C after B settled its own", () => {
+    inheritCleanup("cl-gen", "complete");
+    eq(cleanupView("d-cl-gen"), RESET_VIEW, "B cleanup");
+    const second = F.seedDownstream("c-cl-gen");
+    applyMod.applyInheritance("c-cl-gen", second, "d-cl-gen");
+    eq(cleanupView("c-cl-gen"), RESET_VIEW, "C cleanup copied from a pending B");
+    F.S().markStep("d-cl-gen", "cleanup", "skipped", { ...EXTRA_NOTES, skip_reason: "settled in B" });
+    const third = F.seedDownstream("c2-cl-gen");
+    applyMod.applyInheritance("c2-cl-gen", third, "d-cl-gen");
+    eq(cleanupView("c2-cl-gen"), RESET_VIEW, "C cleanup copied from a B that settled it");
+    assertStreamIntegrity(F.raw("c2-cl-gen").events);
+  });
+}
+caseEnd();
+
+caseBegin("cleanup-reset-is-stable-on-reapply", "hooks/workflow-state/inheritance/apply.js");
+{
+  check("#3196: re-applying the same upstream leaves cleanup pending and the stream intact", () => {
+    inheritCleanup("cl-again", "complete");
+    applyMod.applyInheritance("d-cl-again", F.raw("d-cl-again").created_at, "u-cl-again");
+    eq(cleanupView("d-cl-again"), RESET_VIEW, "cleanup after the second apply");
+    eq(F.S().readState("u-cl-again").steps.cleanup.status, "complete", "upstream cleanup untouched");
+    assertStreamIntegrity(F.raw("d-cl-again").events);
   });
 }
 caseEnd();
