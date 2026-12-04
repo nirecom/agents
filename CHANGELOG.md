@@ -416,3 +416,7 @@ Changes: Moving or splitting an existing test is no longer blocked for problems 
 ### FEATURE: PR #3230 (2026-12-04)
 Background: fix(#3166): unstage leftover worktree gitlinks at commit and report g...
 Changes: A nested worktree under `.claude/worktrees/` is no longer committed by accident: the pre-commit hook unstages its gitlink and continues, or stops when nothing else is staged. `git commit -a` / `-i` / `-- <path>` can leave the entry in the index; the hook prints the command that removes it.;When the global ignore file belongs to another repository (for example a dotfiles checkout) and differs from its HEAD, SessionStart and the ignore commands now tell you to commit it there.
+
+### FEATURE: PR #3235 (2026-12-04)
+Background: fix(#3196): keep cleanup pending when a session is inherited
+Changes: Fixed: a session that takes over another session's work no longer skips worktree cleanup; the `cleanup` step now stays pending until you run it.
