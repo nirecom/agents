@@ -2,7 +2,7 @@
 # tests/hooks/feature-2544-dispatch-outcome/e-stdout-demote-only.sh
 # Tests: hooks/workflow-run-tests.js, hooks/workflow-run-tests/record-run.js, hooks/workflow-run-tests/dispatch-outcome.js
 # Tags: workflow, run-tests, worker-dispatch, stdout, hook, security, forgery, tl2, scope:issue-specific
-# Sourced by ../feature-2544-dispatch-outcome.sh — helpers come from common.sh.
+# Sourced by ../feature-2544-dispatch-outcome-stdout.sh —helpers come from common.sh.
 # stdout is a flat byte stream any segment of a compound command can write (#1901).
 # While a dispatch is unsettled, stdout may only take run_tests away from complete,
 # never grant it; only that dispatch's own outcome settles it. With nothing

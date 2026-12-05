@@ -36,6 +36,7 @@ const markStepHandler = require("./workflow-mark/mark-step-handler");
 const reviewTestsHandler = require("./workflow-mark/review-tests-handler");
 const runTestsAcceptHandler = require("./workflow-mark/run-tests-accept-handler");
 const runTestsBaselineUnobservedHandler = require("./workflow-mark/run-tests-baseline-unobserved-handler");
+const dispatchAbandonHandler = require("./workflow-mark/dispatch-abandon-handler");
 const glossaryAcceptHandler = require("./workflow-mark/glossary-accept-handler");
 const workflowAbortHandler = require("./workflow-mark/workflow-abort-handler");
 const thisPrAcceptHandler = require("./workflow-mark/this-pr-accept-handler");
@@ -66,6 +67,7 @@ const HANDLERS = [
   // REVIEW_TESTS_COMPLETE / REVIEW_TESTS_WARNINGS sentinels reach their owner.
   // this-pr-accept before mark-step: a chained "ACCEPTED && MARK_STEP write_code" settles the key first.
   reviewTestsHandler, runTestsAcceptHandler, runTestsBaselineUnobservedHandler, glossaryAcceptHandler, workflowAbortHandler,
+  dispatchAbandonHandler,
   thisPrAcceptHandler, markStepHandler,
   enforceOverrideHandlers, supervisorBlockOverrideHandler, conventionalAuditChosenHandler, resetHandler, reentryApprovalHandler,
 ];

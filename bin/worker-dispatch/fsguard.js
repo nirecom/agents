@@ -7,6 +7,7 @@
 // Control files never land in PLANS_DIR (docs/architecture/claude-code/state-dirs.md),
 // and artifact bytes are redacted here because the artifact route reaches a transcript.
 
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
@@ -143,14 +144,21 @@ function mkdir(workerName, targetPath, ctx) {
   return abs;
 }
 
-// One create, never an overwrite: `wx` fails on any existing entry, a symlink included.
+// One create, never an overwrite, and the name appears only with its whole content: the
+// bytes go to a sibling temp file that is then hard-linked onto the target. link fails
+// with EEXIST on any existing entry, a symlink included; a rename would overwrite it.
+// A filesystem without hard links fails the create, which leaves no target (#3119).
 function createExclusive(workerName, targetPath, data, ctx) {
   assertWritable(workerName, targetPath, ctx);
   const abs = realAbs(targetPath);
-  let existing = null;
-  try { existing = fs.lstatSync(abs); } catch (e) { if (e.code !== "ENOENT") throw e; }
-  if (existing !== null) throw new Error("exclusive create target already exists");
-  fs.writeFileSync(abs, typeof data === "string" ? redactSentinels(data) : data, { flag: "wx" });
+  const tmp = `${abs}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(tmp, typeof data === "string" ? redactSentinels(data) : data, { flag: "wx" });
+    fs.linkSync(tmp, abs);
+  } finally {
+    // Best effort: a leftover temp name matches no control-file reader.
+    try { fs.unlinkSync(tmp); } catch (_) { /* never written, or already gone */ }
+  }
   return abs;
 }
 

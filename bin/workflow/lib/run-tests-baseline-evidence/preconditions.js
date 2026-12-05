@@ -6,8 +6,8 @@
 
 const path = require("path");
 
-// "unrunnable" is excluded: a missing runtime is fixed by installing it, never by a baseline.
-const FAILING_OUTCOMES = ["fail", "timeout", "runner-error"];
+const SCRIPT_CHECKOUT_ROOT = path.resolve(__dirname, "..", "..", "..", "..");
+const { FAILING_OUTCOMES } = require(path.join(SCRIPT_CHECKOUT_ROOT, "hooks", "workflow-run-tests", "outcome.js"));
 const NO_LIST = "failing_tests is not a non-empty list";
 const HITS_WHY = "the run left unattributed hits (HITS>0); no failure in it can be classified";
 // #3072: the classification's 6th column — whether the merge base's run of the test was observed.
@@ -59,7 +59,12 @@ function dispatchPrecondition(sessionId, entry) {
   if (stems.length > 0) return `a test-runner dispatch has not settled: ${stems.join(", ")}`;
   const source = entry.outcome_source;
   if (source === null || source === undefined) return null;
-  return s.outcomeSourceStatus({ sessionId, source }) === "match" ? null : "outcome source changed or missing";
+  if (s.outcomeSourceStatus({ sessionId, source }) !== "match") return "outcome source changed or missing";
+  // #3119: a dispatch that may not grant completion (late, or dispatched before a settlement).
+  if (!s.isGrantable({ sessionId, worker: "test-runner", stem: source.stem })) {
+    return `the recorded outcome comes from a dispatch that cannot complete run_tests: ${source.stem}; re-run /run-tests`;
+  }
+  return null;
 }
 
 // A selected test that never ran (UNRUNNABLE) proves nothing about itself, so the step stays

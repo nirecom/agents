@@ -2,7 +2,7 @@
 # tests/hooks/feature-2544-dispatch-outcome/b2-missing-files.sh
 # Tests: hooks/workflow-run-tests/dispatch-outcome.js, hooks/workflow-run-tests/record-run.js, hooks/lib/missing-test-files.js
 # Tags: workflow, run-tests, worker-dispatch, outcome-file, hook, ingest, unrunnable, missing-test-file, test-lang-exception:e2e, tl2, scope:issue-specific
-# Sourced by ../feature-2544-dispatch-outcome.sh after b-ingest.sh — helpers come from common.sh.
+# Sourced by ../feature-2544-dispatch-outcome.sh — helpers come from common.sh.
 # #2646: the outcome-file route records the worker summary's `Missing test files: N; ` token
 # as unrunnable_missing_files, and still reads the runtimes that follow the token.
 

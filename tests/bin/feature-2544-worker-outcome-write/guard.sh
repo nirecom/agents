@@ -121,6 +121,26 @@ const worker = path.join(controlDir, "worker-test-runner-8.outcome.json");
 say("no-outcome-stem", attempt(() => g.createExclusive("test-runner", worker, "x", { controlDir, plansDir, logDir: null })));
 say("no-outcome-stem-created", fs.existsSync(worker) ? "yes" : "no");
 
+// #3119: the outcome name appears only with its whole content, so a reader never consumes a partial record.
+const leftovers = (n) => fs.readdirSync(controlDir).filter((f) => f.startsWith("worker-test-runner-" + n + ".outcome.json.")).length;
+const realWrite = fs.writeFileSync;
+const partialWrite = (n, after) => {
+  const dst = path.join(controlDir, "worker-test-runner-" + n + ".outcome.json");
+  let during = "not-called";
+  fs.writeFileSync = (f, data, opts) => {
+    realWrite(f, String(data).slice(0, 3), opts);
+    during = fs.existsSync(dst) ? "visible" : "absent";
+    after(f, String(data).slice(3));
+  };
+  const result = attempt(() => g.createExclusive("test-runner", dst, "complete-record", ctxFor("worker-test-runner-" + n)));
+  fs.writeFileSync = realWrite;
+  return [result, during, read(dst), leftovers(n)].join(":");
+};
+// not appendFileSync: it goes through the patched writeFileSync.
+say("publish", partialWrite(10, (f, rest) => realWrite(f, rest, { flag: "a" })));
+say("publish-interrupted", partialWrite(11, () => { throw new Error("disk full"); }));
+say("second-leftovers", leftovers(5));
+
 const target = path.join(controlDir, "elsewhere.txt");
 fs.writeFileSync(target, "victim");
 const link = path.join(controlDir, "worker-test-runner-9.outcome.json");
@@ -145,6 +165,9 @@ JS
     assert_eq "exclusive/string-is-redacted" "ok:redacted" "$(kv "$out" redact-write):$(kv "$out" redact-content)"
     assert_eq "exclusive/b-other-control-name-refused-and-nothing-created" "threw:no" "$(kv "$out" other-name):$(kv "$out" other-name-created)"
     assert_eq "exclusive/c-no-outcomeStem-refused-and-nothing-created" "threw:no" "$(kv "$out" no-outcome-stem):$(kv "$out" no-outcome-stem-created)"
+    assert_eq "exclusive/publish-name-appears-only-complete" "ok:absent:complete-record:0" "$(kv "$out" publish)"
+    assert_eq "exclusive/interrupted-write-publishes-nothing" "threw:absent:(absent):0" "$(kv "$out" publish-interrupted)"
+    assert_eq "exclusive/refused-second-create-leaves-no-tmp" "0" "$(kv "$out" second-leftovers)"
     if [ "$(kv "$out" symlink-made)" = "yes" ]; then
         assert_eq "exclusive/e-symlink-at-the-name-refused" "threw" "$(kv "$out" symlink)"
         assert_eq "exclusive/e-symlink-target-untouched" "victim" "$(kv "$out" symlink-target)"

@@ -2,7 +2,7 @@
 # tests/hooks/feature-2544-dispatch-outcome/g-rewind-and-docs-skip.sh
 # Tests: hooks/workflow-run-tests/dispatch-outcome.js, hooks/workflow-run-tests.js
 # Tags: workflow, run-tests, worker-dispatch, rewind, docs-only, skip-sentinel, hook, tl2, scope:issue-specific
-# Sourced by ../feature-2544-dispatch-outcome.sh — helpers come from common.sh.
+# Sourced by ../feature-2544-dispatch-outcome-stdout.sh —helpers come from common.sh.
 # Paths this change must leave alone: a rewind is never refused because a dispatch is
 # unsettled, and the docs-only skip is not a claim of success, so the hook never
 # demotes it. Rows marked "control" hold before and after this change.

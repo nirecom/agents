@@ -7,7 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 const { WORKER_NAMES, recordsOutcome } = require("../lib/worker-dispatch-registry");
-const { outcomeFileName, ingestedMarkerName, payloadDigest } = require("../lib/worker-outcome-contract");
+const { outcomeFileName, ingestedMarkerName, abandonedMarkerName, payloadDigest } = require("../lib/worker-outcome-contract");
 const { getSessionControlDir, assertRealControlDir } = require("./state-io/control-dir");
 
 const DISPATCHED_SUFFIX = ".dispatched";
@@ -87,27 +87,67 @@ function dispatchedIn(names, worker, dir) {
   return out.sort((a, b) => (a.mtime - b.mtime) || compareSeq(a.seq, b.seq));
 }
 
-// -> { stems: [{ stem, seq, mtime, late }], reason? }: the worker's dispatches with no .ingested,
-// in dispatch order; late when a newer dispatch is already ingested. A scan failure carries a
+// Every dispatch of the worker in dispatch order, with the file facts the four states come from
+// (#3119): ingested, abandoned (settled), outcome (file present, trusted or not), late (a newer
+// dispatch is ingested) and grantable (not late, not settled, and dispatched after every settlement
+// of the worker; an equal mtime is not after). Only a grantable outcome may complete run_tests.
+function deriveIn(names, worker, dir) {
+  const present = new Set(names);
+  const all = dispatchedIn(names, worker, dir);
+  let lastSettled = -Infinity;
+  for (const d of all) {
+    if (present.has(abandonedMarkerName(d.stem))) lastSettled = Math.max(lastSettled, markerMtime(dir, abandonedMarkerName(d.stem)));
+  }
+  let newerIngested = false;
+  const out = [];
+  for (let i = all.length - 1; i >= 0; i -= 1) {
+    const d = all[i];
+    const ingested = present.has(ingestedMarkerName(d.stem));
+    const abandoned = present.has(abandonedMarkerName(d.stem));
+    const late = newerIngested;
+    out.unshift(Object.assign({}, d, {
+      ingested, abandoned, outcome: present.has(outcomeFileName(d.stem)), late,
+      grantable: !late && !abandoned && d.mtime > lastSettled,
+    }));
+    newerIngested = newerIngested || ingested;
+  }
+  return out;
+}
+
+// deriveDispatches(dir, worker) — deriveIn over a control dir the caller has checked; throws on a scan failure.
+function deriveDispatches(dir, worker) {
+  return deriveIn(fs.readdirSync(dir), worker, dir);
+}
+
+// -> { stems: [{ stem, seq, mtime, late, abandoned, grantable }], reason? }: the worker's dispatches
+// not yet consumed, in dispatch order — no .ingested, and not settled with no outcome. A settled
+// stem whose outcome arrived stays here to be ingested with no grant. A scan failure carries a
 // reason and must be read as "unconsumed dispatches cannot be seen", never as none (#3063).
 function listUnconsumed({ sessionId, worker } = {}) {
-  let dir;
-  let names;
+  let all;
   try {
-    dir = getSessionControlDir(sessionId);
+    const dir = getSessionControlDir(sessionId);
     if (!assertRealControlDir(dir)) return { stems: [] };
-    names = fs.readdirSync(dir);
+    all = deriveDispatches(dir, worker);
   } catch (e) {
     return { stems: [], reason: reasonOf("control dir scan failed", e) };
   }
-  const present = new Set(names);
-  const ingested = (d) => present.has(ingestedMarkerName(d.stem));
-  const all = dispatchedIn(names, worker, dir);
-  const stems = [];
-  all.forEach((d, i) => {
-    if (!ingested(d)) stems.push(Object.assign({}, d, { late: all.slice(i + 1).some(ingested) }));
-  });
+  const stems = all
+    .filter((d) => !d.ingested && !(d.abandoned && !d.outcome))
+    .map(({ stem, seq, mtime, late, abandoned, grantable }) => ({ stem, seq, mtime, late, abandoned, grantable }));
   return { stems };
+}
+
+// isGrantable({ sessionId, worker, stem }) — whether that dispatch's outcome may grant completion now.
+function isGrantable({ sessionId, worker, stem } = {}) {
+  try {
+    const dir = getSessionControlDir(sessionId);
+    if (!assertRealControlDir(dir)) return false;
+    const d = deriveDispatches(dir, worker).find((x) => x.stem === stem);
+    return d !== undefined && d.grantable;
+  } catch {
+    return false;
+  }
 }
 
 // Every unconsumed dispatch of each recording worker, in dispatch order.
@@ -146,4 +186,6 @@ function outcomeSourceStatus({ sessionId, source } = {}) {
   return fs.existsSync(path.join(dir, ingestedMarkerName(source.stem))) ? "match" : "mismatch";
 }
 
-module.exports = { compareSeq, parseStem, latestDispatch, listUnconsumed, listUnsettled, outcomeSourceStatus };
+module.exports = {
+  compareSeq, parseStem, latestDispatch, deriveDispatches, listUnconsumed, isGrantable, listUnsettled, outcomeSourceStatus,
+};

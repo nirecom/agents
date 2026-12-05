@@ -2,7 +2,7 @@
 # tests/hooks/feature-2544-dispatch-outcome/common.sh
 # Tests: hooks/workflow-run-tests.js
 # Tags: workflow, run-tests, worker-dispatch, shared-lib, scope:issue-specific
-# Sourced by ../feature-2544-dispatch-outcome.sh after it pins the state and plans
+# Sourced by ../feature-2544-dispatch-outcome*.sh after it pins the state and plans
 # dirs. Every state read and fixture write goes through probe.js.
 
 F2544_ROOT_N="$(np "$SCRIPT_CHECKOUT_ROOT")"

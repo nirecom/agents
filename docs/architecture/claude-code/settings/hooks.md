@@ -246,11 +246,18 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   judgement as stdout (`record-run.js`, the hook's only run_tests writer) and then marked
   `<stem>.ingested`; a replay of the same outcome bytes records nothing. Trust requires a regular file,
   a valid shape, matching worker/stem/session, the payload's SHA-256 and `cwd`, and a `.dispatched`
-  marker; `failing_tests` is kept only when every name exists under that `cwd`. An outcome older than an ingested one only adds failures; a recorded full run
-  supersedes older unusable dispatches. Settlement holds the workflow-state lock (`withStateLock`), so
+  marker; `failing_tests` is kept only when every name exists under that `cwd`. Only a grantable outcome (not late,
+  not settled, dispatched after every settlement) may complete; a non-grantable green one is only marked
+  ingested, any other only adds failures, and a full run settles no other dispatch (#3119). An unsettled
+  dispatch has two exits, both writing `<stem>.abandoned` and neither completing `run_tests`: its owner
+  is seen dead (owner probes run before the lock), or the user approves
+  `WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED` (`hooks/workflow-mark/dispatch-abandon-handler.js`).
+  Settlement holds the workflow-state lock (`withStateLock`), so
   concurrent hooks ingest one at a time. While any dispatch is unsettled, or the control dir cannot be
-  scanned or the lock times out (`dispatch-unsettled`), a non-test call demotes a stale complete or failing record to `pending`, and a test
-  call's stdout may demote but never complete. `outcome_source` records which outcome bytes a state
+  scanned or the lock times out (`dispatch-unsettled`), a non-test call demotes a stale complete record, or a stdout-route record, to `pending`; a pending failure record
+  that came from an outcome file (`outcome_source` set, a failing `run_outcome` or a non-empty `failing_tests`) is kept unless
+  the control dir cannot be scanned, as it can only block, never complete. A test
+  call's stdout may demote but never complete; the demotion message names every unsettled stem and both exits. `outcome_source` records which outcome bytes a state
   write came from; `bin/run-tests-baseline-evidence` refuses (exit 3) when any dispatch is unsettled
   or those bytes changed.
 - `detect-worktree-conflict.js` (PostToolUse, matcher: `Bash|runInTerminal|runCommands`) — when a

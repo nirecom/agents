@@ -8,7 +8,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { withStateLock } = require("./state-lock");
+const { withStateLock, assertLockOwned } = require("./state-lock");
 const { getSessionStateDir } = require("./state-root");
 const { renameWithRetry } = require("./rename-retry");
 const { getCurrentContext, resolveWorktreeContext } = require("./core/context");
@@ -287,7 +287,9 @@ function writeStateLocked(sessionId, state) {
         throw e;
       }
     }
-    renameWithRetry(tmpPath, filePath);
+    // A holder that lost its lock past STALE_MS must not overwrite its successor's state (#3119);
+    // checked before every rename attempt, since the EPERM retry can outlast the lock.
+    renameWithRetry(tmpPath, filePath, { beforeAttempt: () => assertLockOwned(sessionId) });
   } catch (e) {
     try {
       fs.unlinkSync(tmpPath);

@@ -141,6 +141,7 @@ const isRebuild = (e) => e.selection === "full" && e.late !== true;
 // The merged verdict of the parts that share the latest input_version, from the last full one
 // on; null when the latest run must be recorded alone. An unknown part in the window holds it
 // open and its failures are kept whatever follows; so does a truncated part; a late part only adds (#3063).
+// `late` marks any add-only part: a late dispatch, or one dispatched before a settlement (#3119).
 function mergeParts(parts) {
   const latest = parts[parts.length - 1];
   if (!latest || latest.input_version === null) return null;
@@ -181,7 +182,8 @@ function mergeParts(parts) {
 
 // recordParts({ sessionId, part, run }) -> { runParts, merged, selection }.
 // part: { args, root, cwd, results, late }; run: { trusted, contract, failing, exits, hitCount,
-// hitSummary, unrunnable } of this run alone. A late part never rebuilds run_parts.
+// hitSummary, unrunnable } of this run alone. A late (add-only: late or pre-settlement) part never
+// rebuilds run_parts.
 function recordParts({ sessionId, part, run }) {
   const prev = previousParts(sessionId);
   const selection = proveSelection(selectionFromArgs(part.args, part.root), run, part.results);

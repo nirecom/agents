@@ -3,9 +3,11 @@
 // Tags: TL2, hooks, run-tests, dispatch-outcome, fail-closed, scope:issue-specific
 // T-D1 / T-D2 / T-D4 / T-D5: every unconsumed test-runner dispatch counts, not only the latest.
 // Two trusted outcomes both land; an older absent or untrusted one keeps run_tests pending;
-// a late outcome only adds its failure; a full green run supersedes an older absent stem.
+// a late outcome only adds its failure; a full run does not settle an older absent stem (#3119).
 
-const F = require("../../lib/run-tests-outcome-fixture");
+const fs = require("fs");
+const path = require("path");
+const F =require("../../lib/run-tests-outcome-fixture");
 const D = require("../feature-2688-run-parts/drive");
 const K = require("./kit");
 const { check, eq } = F;
@@ -98,33 +100,36 @@ function lateOutcomeAddsItsFailure() {
   });
 }
 
-function fullRunSupersedesAbsentStem() {
+// #3119: a full run no longer settles an older open stem; only owner death or the user's
+// accept sentinel settles it. The marker here is the legacy ISO form (no owner): unknown.
+function fullRunDoesNotSettleAbsentStem() {
   const cwd = D.repo();
-  const sid = K.session("supersede");
+  const sid = K.session("no-supersede");
   const a = K.place(sid, { seq: 1, cwd, testArgs: [A], absent: true });
   const c = K.place(sid, { seq: 3, cwd, testArgs: [], contract: { pass: 3 } });
-  K.poke(sid);
+  const r = K.poke(sid);
   check("T-D5: the full green run is ingested", () => eq(F.isIngested(sid, c), true, "c ingested"));
-  check("T-D5: the older absent stem is superseded (marked ingested)", () => eq(F.isIngested(sid, a), true, "a ingested"));
-  check("T-D5: dispatch_unsettled is re-picked to none", () => {
-    const v = F.runTests(sid).dispatch_unsettled;
-    return v === null || v === undefined ? null : `dispatch_unsettled=${F.show(v)}`;
+  check("T-D5: the older absent stem is not settled by the full run", () => {
+    eq(F.isIngested(sid, a), false, "a ingested");
+    eq(fs.existsSync(path.join(F.controlDir(sid), `${a}.abandoned`)), false, "a abandoned");
   });
-  check("T-D5: run_tests is complete", () => eq(F.runTests(sid).status, "complete", "status"));
+  check("T-D5: listUnsettled still returns the older absent stem", () => eq(unsettledStems(sid).includes(a), true, `a in ${F.show(unsettledStems(sid))}`));
+  check("T-D5: run_tests is not complete", () => eq(F.runTests(sid).status, "pending", "status"));
+  check("T-D5: the demotion names the open stem and the accept sentinel", () => {
+    const missing = [a, "WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED"].filter((s) => !r.stdout.includes(s));
+    return missing.length === 0 ? null : `missing ${F.show(missing)} in stdout=${F.show(r.stdout)}`;
+  });
 }
 
-// A full failing run supersedes an older absent stem too; its own failure is what stays.
-function fullRedRunSupersedesAbsentStem() {
+// A full failing run does not settle the older stem either; its own failure is recorded.
+function fullRedRunDoesNotSettleAbsentStem() {
   const cwd = D.repo();
-  const sid = K.session("supersede-red");
+  const sid = K.session("no-supersede-red");
   const a = K.place(sid, { seq: 1, cwd, testArgs: [A], absent: true });
   K.place(sid, { seq: 3, cwd, testArgs: [], contract: { pass: 2, fail: 1 }, failing: [B] });
   K.poke(sid);
-  check("T-D5 red: the older absent stem is superseded (marked ingested)", () => eq(F.isIngested(sid, a), true, "a ingested"));
-  check("T-D5 red: dispatch_unsettled is re-picked to none", () => {
-    const v = F.runTests(sid).dispatch_unsettled;
-    return v === null || v === undefined ? null : `dispatch_unsettled=${F.show(v)}`;
-  });
+  check("T-D5 red: the older absent stem is not settled by the full run", () => eq(F.isIngested(sid, a), false, "a ingested"));
+  check("T-D5 red: listUnsettled still returns the older absent stem", () => eq(unsettledStems(sid).includes(a), true, `a in ${F.show(unsettledStems(sid))}`));
   check("T-D5 red: failing_tests holds the full run's failure", () => eq(D.failing(sid), [B], "failing_tests"));
   check("T-D5 red: run_tests is not complete", () => eq(F.runTests(sid).status, "pending", "status"));
 }
@@ -180,7 +185,7 @@ function listUnconsumedMarksLateStems() {
 
 module.exports = {
   bothTrustedDispatchesIngested, preconditionListsEveryUnsettledStem, absentOlderStemBlocksCompletion,
-  untrustedOlderStemBlocksCompletion, lateOutcomeAddsItsFailure, fullRunSupersedesAbsentStem,
-  fullRedRunSupersedesAbsentStem, lateFullGreenDoesNotRebuild, lateGreenPathKeepsNewerFailure,
+  untrustedOlderStemBlocksCompletion, lateOutcomeAddsItsFailure, fullRunDoesNotSettleAbsentStem,
+  fullRedRunDoesNotSettleAbsentStem, lateFullGreenDoesNotRebuild, lateGreenPathKeepsNewerFailure,
   listUnconsumedMarksLateStems,
 };

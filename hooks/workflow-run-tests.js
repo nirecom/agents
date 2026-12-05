@@ -237,9 +237,11 @@ if (!sessionId) done();
 const testCommand = isTestCommand(command);
 
 // File route first, on every Bash call: the command string plays no part (#2544).
-let dispatch = { ingested: false, unsettledStem: null, message: null };
+let dispatch = { ingested: false, unsettledStem: null, unsettledStems: [], message: null };
 try {
-  dispatch = applyDispatchOutcome({ sessionId, triggerCommand: sanitizeTrigger(command), isTest: testCommand });
+  // Owner probes share what is left of a 3.5 s share of the 5 s hook timeout (#3119).
+  const budgetMs = 3500 - process.uptime() * 1000;
+  dispatch = applyDispatchOutcome({ sessionId, triggerCommand: sanitizeTrigger(command), isTest: testCommand }, { budgetMs });
 } catch (e) {
   // fail-open: an unreadable control dir leaves the stdout route as before. A lock timeout left
   // outcomes unscanned, so stdout may take run_tests away but never grant it (dispatch-unsettled).
@@ -279,6 +281,7 @@ try {
     hasProvenance: t.hasProvenance,
     reason,
     unsettledStem: dispatch.unsettledStem,
+    unsettledStems: dispatch.unsettledStems || [],
     stampRisk: true,
   });
   done(message || dispatch.message);
