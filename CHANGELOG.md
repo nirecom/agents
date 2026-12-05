@@ -432,3 +432,7 @@ Changes: PM sessions now have a fixed PM id separate from their display name, so
 ### FEATURE: PR #3237 (2026-12-05)
 Background: fix(#3205): keep non-session JSON records in the SessionStart sweep
 Changes: Starting a session no longer deletes the records of finished migrations and saved choices, so `/migrate` stops asking for a migration you already ran. If your record was already deleted, run `/migrate` once more.
+
+### FEATURE: PR #3238 (2026-12-05)
+Background: fix(#3236, #1637, #1840): stop spawning one git per subdirectory in enforce-worktree and unify MSYS path handling
+Changes: Edits and writes are much faster when ENFORCE_WORKTREE_ADDITIONAL_REPOS lists a plain folder with many subfolders.;On Windows, write targets spelled as MSYS mount paths such as /tmp/... are now blocked with a hint to use the drive-letter path instead.
