@@ -436,3 +436,7 @@ Changes: Starting a session no longer deletes the records of finished migrations
 ### FEATURE: PR #3238 (2026-12-05)
 Background: fix(#3236, #1637, #1840): stop spawning one git per subdirectory in enforce-worktree and unify MSYS path handling
 Changes: Edits and writes are much faster when ENFORCE_WORKTREE_ADDITIONAL_REPOS lists a plain folder with many subfolders.;On Windows, write targets spelled as MSYS mount paths such as /tmp/... are now blocked with a hint to use the drive-letter path instead.
+
+### FEATURE: PR #3239 (2026-12-06)
+Background: fix(#3119): settle dead test-runner dispatches and keep older results from covering a newer red
+Changes: A test run that died no longer blocks the workflow until a full suite run: it is settled automatically once its owner process is gone, or by your approval when that cannot be determined. An older passing result can no longer replace a newer failure.
