@@ -47,7 +47,7 @@ else
     te_run_case "R_Q2: double-quoted non-repo path with space → allow" \
         allow "rm \"${TE_NON_REPO_BASE}/quoted file.md\""
     te_run_case "R_Q3: single-quoted non-repo path → allow" \
-        allow "rm '/tmp/claude-rm-test-single/path.md'"
+        allow "rm '${TE_NON_REPO_BASE}/single-quoted/path.md'"
     te_run_case "R_Q4: flag + double-quoted non-repo path with space → allow" \
         allow "rm -rf \"${TE_NON_REPO_BASE}/sub dir\""
     te_run_case "R_Q5: mixed unquoted + quoted non-repo targets → allow" \
@@ -85,16 +85,17 @@ te_fake_script_checkout_root() {
     echo "$d"
 }
 
-# T1: target /tmp/sup-output.jsonl is outside every session repo → universal
-# target-allow fires even though CWD is a main checkout.
+# T1: the redirect target (a fixture temp path, native on every OS) is outside every session
+# repo → universal target-allow fires even though CWD is a main checkout. A /tmp/... spelling
+# would be an MSYS mount on win32 and block (#1840; pinned in fix-1840-*-notation-parity.js).
 te_repo="$(setup_main_checkout "sup-rc-main")"
 te_out="$(run_bash_guard \
-    'bash "$AGENTS_MAIN_ROOT/bin/supervisor-findings-codex" --mode alert > /tmp/sup-output.jsonl' \
+    "bash \"\$AGENTS_MAIN_ROOT/bin/supervisor-findings-codex\" --mode alert > ${TE_NON_REPO_BASE}/sup-output.jsonl" \
     "$te_repo" ENFORCE_WORKTREE=on "AGENTS_MAIN_ROOT=$(te_fake_script_checkout_root t1)")"
 if guard_decision "$te_out"; then
-    pass "T1: bash supervisor-findings-codex --mode alert >/tmp/out.jsonl from main worktree: allow"
+    pass "T1: bash supervisor-findings-codex --mode alert > <non-repo temp>/out.jsonl from main worktree: allow"
 else
-    fail "T1: bash supervisor-findings-codex --mode alert >/tmp/out.jsonl should allow (target outside session), got: $te_out"
+    fail "T1: bash supervisor-findings-codex --mode alert > <non-repo temp>/out.jsonl should allow (target outside session), got: $te_out"
 fi
 
 # T2: node invocation with no redirect — no write target is visible to the hook,

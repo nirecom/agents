@@ -9,11 +9,13 @@
 // drive-letter form (e.g. drive letter X with separator).
 // on win32, leaves other shapes untouched, and is a no-op on non-Windows.
 
+const path = require("path");
+
 function normalizeCwd(p) {
   if (typeof p !== "string" || !p) return undefined;
   if (process.platform === "win32") {
     if (/^\/[a-zA-Z]\//.test(p)) {
-      // /<drive>/path/to/repo -> C:\git\dotfiles
+      // /<drive>/path/to/repo -> <DRIVE>:\path\to\repo
       return p.charAt(1).toUpperCase() + ":" + p.slice(2).replace(/\//g, "\\");
     }
     if (/^[a-zA-Z]:\//.test(p)) {
@@ -33,25 +35,11 @@ function extractDashCPath(command) {
 }
 
 /**
- * Resolve the user repo's cwd from multiple sources, in priority order:
- *   0. `input.cwd` when it differs from `CLAUDE_PROJECT_DIR` (linked-worktree signal)
- *   1. `-C <path>` argument in the command (explicit user intent)
- *   2. `process.env.CLAUDE_PROJECT_DIR` (set by Claude Code per hook)
- *   3. `input.cwd` from the hook's stdin payload (if present)
- *   4. caller-supplied `stateCwd` (typically `state.cwd` saved at session-start)
- *   5. `process.cwd()` (last resort — usually the hook lib repo, often wrong)
- *
- * All non-empty candidates are passed through `normalizeCwd` for Windows
- * Unix-style → drive-letter conversion.
- *
- * Priority 0 is applied when input.cwd exists and differs from CLAUDE_PROJECT_DIR
- * — this signals a linked worktree context where staged changes are in input.cwd's
- * git index, not CLAUDE_PROJECT_DIR's.
- *
- * Why this chain matters: in production, PostToolUse stdin does not always
- * include `cwd`, and `process.cwd()` is wherever the hook process started
- * (typically the agents repo). Without this resolution, hooks operate on the
- * wrong repo's HEAD. See history.md "F4: workflow-mark cwd resolution".
+ * Resolve the user repo's cwd, in priority order: 0. `input.cwd` when it differs from
+ * `CLAUDE_PROJECT_DIR` (linked-worktree signal, no -C), 1. `git -C <path>`, 2. `CLAUDE_PROJECT_DIR`,
+ * 3. `input.cwd`, 4. `stateCwd`, 5. `process.cwd()`. Candidates pass through `normalizeCwd`.
+ * Why the chain: PostToolUse stdin may lack `cwd` and `process.cwd()` is the hook's own start
+ * directory; see history.md "F4: workflow-mark cwd resolution".
  */
 function resolveRepoCwd({ command, input, stateCwd } = {}) {
   // Priority 0: linked-worktree signal — input.cwd differs from CLAUDE_PROJECT_DIR
@@ -82,4 +70,47 @@ function resolveRepoCwd({ command, input, stateCwd } = {}) {
   return process.cwd();
 }
 
-module.exports = { normalizeCwd, extractDashCPath, resolveRepoCwd };
+// classifyPathNotation(p) -> { kind, path } — the one entry point for path notation (#1840).
+// win32: /<drive>/... and X:/... are "normalized" (path = native X:\...); X:\..., UNC, relative,
+// ~ and $ values are "native"; any other POSIX absolute path (an MSYS mount such as /tmp/x) and
+// any non-string or empty value is "unnormalizable" (path undefined). Off win32: always native.
+function classifyPathNotation(p) {
+  if (typeof p !== "string" || !p) return { kind: "unnormalizable", path: undefined };
+  if (process.platform !== "win32") return { kind: "native", path: p };
+  const drive = p.match(/^\/([a-zA-Z])(\/.*)?$/);
+  if (drive) {
+    const rest = (drive[2] || "").slice(1).replace(/\//g, "\\");
+    return { kind: "normalized", path: `${drive[1].toUpperCase()}:\\${rest}` };
+  }
+  if (/^[a-zA-Z]:\//.test(p)) {
+    return { kind: "normalized", path: `${p.charAt(0).toUpperCase()}:\\${p.slice(3).replace(/\//g, "\\")}` };
+  }
+  if (p.startsWith("//") || p.startsWith("\\\\")) return { kind: "native", path: p };
+  if (p.startsWith("/")) return { kind: "unnormalizable", path: undefined };
+  return { kind: "native", path: p };
+}
+
+// toNativeOrNull(p) -> the native spelling of p, or null when p is unnormalizable.
+function toNativeOrNull(p) {
+  const r = classifyPathNotation(p);
+  return r.kind === "unnormalizable" ? null : r.path;
+}
+
+// comparablePathSpelling(p) -> a resolved spelling for path equality, or null for a non-string or
+// empty value. An unnormalizable spelling stays POSIX under a "mount:" tag: it can equal the same
+// mount spelling only, never a native path (#1840).
+function comparablePathSpelling(p) {
+  const r = classifyPathNotation(p);
+  if (r.kind !== "unnormalizable") return path.resolve(r.path);
+  return typeof p === "string" && p ? `mount:${path.posix.normalize(p)}` : null;
+}
+
+// isDeviceSink(p) -> true only for the exact POSIX device names a redirect may target. They stay
+// unnormalizable notation; callers exempt them from the unnormalizable-target block.
+function isDeviceSink(p) {
+  return typeof p === "string" && /^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(p);
+}
+
+module.exports = {
+  normalizeCwd, extractDashCPath, resolveRepoCwd, classifyPathNotation, toNativeOrNull, comparablePathSpelling, isDeviceSink,
+};

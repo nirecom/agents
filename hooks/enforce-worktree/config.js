@@ -5,6 +5,7 @@ const path = require("path");
 const { parseGitCPath, findRepoRoot } = require("./git-repo-detection");
 const { isCoveredByEntryList } = require("../lib/path-coverage-match");
 const { isOffValue } = require("../lib/off-value");
+const { classifyPathNotation } = require("../lib/path-normalize");
 
 // Default ON — only OFF for a recognised off value (padded values stay ON, fail-safe).
 function isEnforceWorktreeOn() {
@@ -73,6 +74,8 @@ function isRepoExcluded(repoDir) {
 function isCommandRepoExcluded(input, cwd) {
   const cmd = (input && input.tool_input && input.tool_input.command) || "";
   const cPath = cmd ? parseGitCPath(cmd) : null;
+  // #1840: an MSYS mount -C (/tmp/x on win32) would resolve to C:\tmp\x here; never exclude it.
+  if (cPath && classifyPathNotation(cPath).kind === "unnormalizable") return false;
   const repoRoot = cPath ? cPath : findRepoRoot(cwd);
   return !!(repoRoot && isRepoExcluded(repoRoot));
 }

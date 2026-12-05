@@ -10,7 +10,9 @@
 
 "use strict";
 
-const { getSessionRepoRoots } = require("./session-scope");
+const { createLazySessionRoots } = require("./session-scope");
+const { classifyPathNotation, toNativeOrNull, isDeviceSink } = require("../lib/path-normalize");
+const { describeUnnormalizableTargets } = require("./notation-hint");
 const { getExcludePatterns, isExcluded } = require("./shared-cmd-utils");
 const { isMainCheckout, findRepoRoot } = require("./git-repo-detection");
 const { isInSessionScope, targetsHitOtherSessionWorkflowState, OTHER_SESSION_STATE_REASON } = require("./bash-write-scope");
@@ -29,7 +31,21 @@ function handleEditWrite(ctx) {
     done({ block: true, reason: OTHER_SESSION_STATE_REASON });
   }
 
-  const sessionRoots = getSessionRepoRoots();
+  // #1840: a path the hook cannot convert to a Windows path (an MSYS mount such as /tmp/x on
+  // win32) cannot be proven outside the checkout, so it blocks before exclude / repo lookup can
+  // allow it. Drive-letter spellings are rewritten to native for every later check.
+  const placed = placeEditWritePaths(collectEditWritePaths(toolInput));
+  if (placed.unnormalizable.length > 0) {
+    done({
+      block: true,
+      reason: "ENFORCE_WORKTREE: write blocked. Reason: the write target notation cannot be placed.\n" +
+        describeUnnormalizableTargets(placed.unnormalizable.map((p) => ({ path: p, unnormalizable: true }))) +
+        "\nOr set ENFORCE_WORKTREE=off.",
+    });
+  }
+
+  // #3236: session roots are resolved only when a target reaches isInSessionScope.
+  const sessionRoots = createLazySessionRoots();
   const excludePatterns = getExcludePatterns();
 
   // The batch shape belongs to the CLASS, not to MultiEdit specifically —
@@ -42,13 +58,13 @@ function handleEditWrite(ctx) {
   // across top level + `edits[]` — the only correct source for a batch call.
   if (Array.isArray(toolInput.edits) && toolInput.edits.length > 0) {
     // Check every named target — a mixed-repo batch must not slip through.
-    for (const fp of collectEditWritePaths(toolInput)) {
+    for (const fp of placed.paths) {
       // Bug 1: EXCLUDE match → skip this edit (allow).
       if (isExcluded(fp, excludePatterns)) continue;
 
       const root = findRepoRoot(fp);
       // Bug 2: non-git path or outside session scope → skip (allow).
-      if (!root || !isInSessionScope(root, sessionRoots)) continue;
+      if (!root || !isInSessionScope(root, sessionRoots())) continue;
 
       const isMC = isMainCheckout(root);
       const branch = getCurrentBranch(root);
@@ -80,8 +96,9 @@ function handleEditWrite(ctx) {
   }
   // NotebookEdit names its target `notebook_path` — same key set
   // hooks/lib/write-tools.js collects for the rest of the class.
-  const filePath = toolInput.file_path || toolInput.path || toolInput.notebook_path;
-  if (!filePath || typeof filePath !== "string") done();
+  const rawPath = toolInput.file_path || toolInput.path || toolInput.notebook_path;
+  if (!rawPath || typeof rawPath !== "string") done();
+  const filePath = toNativeOrNull(rawPath) || rawPath;
 
   // Bug 1: EXCLUDE match → allow.
   if (isExcluded(filePath, excludePatterns)) done();
@@ -89,9 +106,21 @@ function handleEditWrite(ctx) {
   const repoRoot = findRepoRoot(filePath);
 
   // Bug 2: non-git path or outside session scope → allow.
-  if (!repoRoot || !isInSessionScope(repoRoot, sessionRoots)) done();
+  if (!repoRoot || !isInSessionScope(repoRoot, sessionRoots())) done();
 
   return repoRoot;
+}
+
+// → { paths: native-or-raw paths, unnormalizable: raw paths the hook cannot place }.
+// Device sinks are never flagged; off win32 every path is native (classifyPathNotation).
+function placeEditWritePaths(paths) {
+  const out = { paths: [], unnormalizable: [] };
+  for (const p of paths) {
+    const r = classifyPathNotation(p);
+    if (r.kind === "unnormalizable" && !isDeviceSink(p)) out.unnormalizable.push(p);
+    else out.paths.push(r.kind === "normalized" ? r.path : p);
+  }
+  return out;
 }
 
 module.exports = { handleEditWrite };

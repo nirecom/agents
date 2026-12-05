@@ -9,6 +9,7 @@ const { isGitWriteIR } = require("../../lib/bash-write-patterns/patterns");
 const { extractFileOpTargets } = require("../../lib/bash-write-targets/file-op");
 const { extractGitWriteTargets } = require("../../lib/bash-write-targets/git");
 const { isPkgMgrWriteIR, extractPkgMgrWriteTargets } = require("../../lib/bash-write-targets/pkg-mgr");
+const { placeBashTarget } = require("./target-normalize");
 
 // Collect write targets from all applicable extractors (redirect, tee, PS cmdlets,
 // cp/mv/rm) plus — when repoRoot is supplied and the command is a git write — the
@@ -18,7 +19,15 @@ const { isPkgMgrWriteIR, extractPkgMgrWriteTargets } = require("../../lib/bash-w
 // repoRoot (optional): when provided AND isGitWriteIR(ir), merge the git
 // self-target. When omitted, git extraction is skipped and only the green
 // ancestor targets are returned (back-compat for per-segment callers).
+// Every returned target list passes placeBashTarget (#1840), so the flat list and each per-segment
+// collection carry native paths and the `unnormalizable` flag alike.
 function collectBashWriteTargets(ir, repoRoot) {
+  const r = collectUnplaced(ir, repoRoot);
+  if (Array.isArray(r.targets)) r.targets = r.targets.map(placeBashTarget);
+  return r;
+}
+
+function collectUnplaced(ir, repoRoot) {
   // Backward compat: accept raw string — parse it into IR.
   if (typeof ir === "string") ir = parse(ir);
 

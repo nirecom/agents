@@ -6,9 +6,10 @@
 
 const path = require("path");
 const { spawnSync } = require("../../lib/limited-child-process");
-const { normalizeCwd } = require("../../lib/path-normalize");
+const { toNativeOrNull } = require("../../lib/path-normalize");
 const { normalizeForCompare } = require("../git-repo-detection");
 const { collectBashWriteTargets } = require("../bash-write-scope");
+const { isUnplaceableTarget } = require("../bash-write-scope/target-normalize");
 const { matchWorkerDispatchOverlay } = require("./worker-dispatch-overlay");
 const { foldNewlinesInSpans } = require("../../lib/quote-spans");
 const { resolveScriptCheckoutRoot } = require("../../lib/script-checkout-root");
@@ -105,13 +106,17 @@ function isSanctionedSingleInvocation(seg, repoRoot) {
 
   let normScript;
   try {
-    normScript = path.resolve(normalizeCwd(scriptPath) || scriptPath).toLowerCase();
+    const nativeScript = toNativeOrNull(scriptPath); // #1840: unplaceable spelling → no allow
+    if (nativeScript === null) return false;
+    normScript = path.resolve(nativeScript).toLowerCase();
   } catch (e) { return false; }
 
   const matched = SANCTIONED.some((rel) => {
     try {
       const expected = path.join(SCRIPT_CHECKOUT_ROOT, rel);
-      const norm = path.resolve(normalizeCwd(expected) || expected).toLowerCase();
+      const nativeExpected = toNativeOrNull(expected);
+      if (nativeExpected === null) return false;
+      const norm = path.resolve(nativeExpected).toLowerCase();
       return normScript === norm;
     } catch (e) { return false; }
   });
@@ -206,6 +211,8 @@ function writeTargetsAllInLinkedWorktrees(cmd, repoRoot) {
   const { targets, parseFailure } = collectBashWriteTargets(cmd);
   if (parseFailure) return false;
   if (targets === null || targets.length === 0) return true; // no write targets → no main-wt write
+  // A spelling the hook cannot place (#1840) cannot be proven inside a linked worktree.
+  if (targets.some(isUnplaceableTarget)) return false;
 
   // (d) All targets must be inside registered linked worktrees (not repoRoot itself)
   try {

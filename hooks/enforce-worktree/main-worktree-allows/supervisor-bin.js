@@ -4,7 +4,7 @@
 // redirects are fd duplication or literal /tmp/ files only (#2589).
 
 const path = require("path");
-const { normalizeCwd } = require("../../lib/path-normalize");
+const { toNativeOrNull, comparablePathSpelling } = require("../../lib/path-normalize");
 const { resolveScriptCheckoutRoot } = require("../../lib/script-checkout-root");
 const { rejectsUnsafeArgTail } = require("../arg-tail-guard");
 const { singleInvocation, leadingAssignments, redirectsUnderTmp, CASE_INSENSITIVE_FS } = require("./command-shape");
@@ -14,8 +14,11 @@ const SUPERVISOR_INTERPRETERS = new Set(["bash", "node"]);
 
 // On a case-sensitive filesystem bin/SUPERVISOR-WRITE-ALERT is a different file
 // from the allow-listed script; CASE_INSENSITIVE_FS (command-shape) owns the fold.
+// A spelling the hook cannot place (#1840: an MSYS mount on win32) never matches a native path.
 function comparablePath(p, foldCase = CASE_INSENSITIVE_FS) {
-  const resolved = path.resolve(normalizeCwd(p) || p).replace(/\\/g, "/");
+  const spelled = comparablePathSpelling(p);
+  if (spelled === null) return null;
+  const resolved = spelled.replace(/\\/g, "/");
   return foldCase ? resolved.toLowerCase() : resolved;
 }
 
@@ -32,6 +35,7 @@ function isAllowedSupervisorBinTool(cmd) {
   if (/[$`]/.test(script) || /[$`]/.test(seg.argvRaw[0] || "")) return false;
   // A relative path would resolve against the hook's cwd, not the Bash tool's.
   if (!path.isAbsolute(script) && !/^\/[A-Za-z]\//.test(script)) return false;
+  if (toNativeOrNull(script) === null) return false;
   let target;
   try { target = comparablePath(script); } catch (_) { return false; }
   const known = SUPERVISOR_BIN_TOOLS.some((rel) => {
