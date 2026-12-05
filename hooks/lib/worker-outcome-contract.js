@@ -20,6 +20,7 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 
 const outcomeFileName = (stem) => `${stem}.outcome.json`;
 const ingestedMarkerName = (stem) => `${stem}.ingested`;
+const abandonedMarkerName = (stem) => `${stem}.abandoned`;
 
 function payloadDigest(bytes) {
   return crypto.createHash("sha256").update(bytes).digest("hex");
@@ -151,6 +152,7 @@ module.exports = {
   MAX_OUTCOME_SUMMARY,
   outcomeFileName,
   ingestedMarkerName,
+  abandonedMarkerName,
   payloadDigest,
   buildOutcome,
   validateOutcome,

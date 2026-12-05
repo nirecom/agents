@@ -2,7 +2,7 @@
 # tests/hooks/feature-2544-dispatch-outcome/f-path-notation.sh
 # Tests: hooks/workflow-run-tests.js, hooks/workflow-run-tests/dispatch-outcome.js
 # Tags: workflow, run-tests, worker-dispatch, outcome-file, hook, regression, windows-path, tl2, scope:issue-specific
-# Sourced by ../feature-2544-dispatch-outcome.sh — helpers come from common.sh.
+# Sourced by ../feature-2544-dispatch-outcome-notation.sh —helpers come from common.sh.
 # #2486 regression: a payload path written double-quoted with backslash separators was
 # not matched by the hook, so the dispatch result was never recorded. Recording must
 # not depend on how the command spells the path, nor on the command being recognised.

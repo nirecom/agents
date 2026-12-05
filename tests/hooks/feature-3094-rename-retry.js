@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-state/state-io/core.js, hooks/workflow-state/state-io/rename-retry.js
-// Tags: TL1, workflow-state, rename-retry, regression-3094, scope:issue-specific, pwsh-not-required
+// Tags: TL1, workflow-state, rename-retry, regression-3094, scope:issue-specific, pwsh-not-required, regression-3119, state-lock-fencing
 // #3094: on Windows a state-file rename can fail with a transient EPERM; renameWithRetry retries EPERM
 // (win32 only) within RENAME_EPERM_RETRY_MS and rethrows the last original error, and writeStateLocked uses it.
 // TL3 gap: a real reader holding the rename target open is not reproduced here; EPERM is injected via a stubbed fs.renameSync.
@@ -172,5 +172,58 @@ check("W2 win32: persistent EPERM -> error propagates after retrying, tmp cleane
   eq(r.error.code, "EPERM", "code");
   if (r.calls < 2) throw new Error(`not retried: ${r.calls} calls`);
   eq([read(sp), tmpLeft(sp)], [before, []], "state file / tmp files left");
+});
+caseEnd();
+
+// #3119: opts.beforeAttempt runs before every rename attempt; what it throws ends the retry.
+caseBegin("before-attempt-runs-before-every-rename", "hooks/workflow-state/state-io/rename-retry.js");
+check("R7 win32: EPERM twice then success -> beforeAttempt precedes each of the 3 renames", () => {
+  const { from, to } = pair("new");
+  const log = [];
+  const plan = (i) => { log.push(`rename${i}`); return i <= 2 ? errno("EPERM") : null; };
+  const beforeAttempt = () => log.push(`before${log.filter((x) => x.startsWith("before")).length + 1}`);
+  const r = stubRename({ platform: "win32", plan }, () => retry().renameWithRetry(from, to, { beforeAttempt }));
+  if (r.error) throw r.error;
+  eq([log, read(to)], [["before1", "rename1", "before2", "rename2", "before3", "rename3"], "new"], "call order / target");
+});
+caseEnd();
+
+caseBegin("before-attempt-throw-stops-retry", "hooks/workflow-state/state-io/rename-retry.js");
+check("R8 win32: beforeAttempt throws an EPERM-coded error before the 2nd attempt -> that error, no retry, 1 rename", () => {
+  const { from, to } = pair("new");
+  const fence = errno("EPERM");
+  let k = 0;
+  const beforeAttempt = () => { k += 1; if (k === 2) throw fence; };
+  const r = stubRename({ platform: "win32", plan: always("EPERM") }, () => retry().renameWithRetry(from, to, { beforeAttempt }));
+  if (r.error !== fence) throw new Error(`not the beforeAttempt error: ${r.error && r.error.message}`);
+  eq([r.calls, k, read(from), read(to)], [1, 2, "new", "old"], "renames / beforeAttempt calls / source / target");
+});
+check("R8b win32: beforeAttempt throws before the 1st attempt -> that error, no rename at all", () => {
+  const { from, to } = pair("new");
+  const fence = new Error("lost");
+  const r = stubRename({ platform: "win32", plan: () => null }, () => retry().renameWithRetry(from, to, { beforeAttempt: () => { throw fence; } }));
+  eq([r.error === fence, r.calls, read(to)], [true, 0, "old"], "identity / renames / target");
+});
+caseEnd();
+
+caseBegin("write-state-locked-refuses-after-lock-takeover", "hooks/workflow-state/state-io/core.js");
+check("W3 win32: 1st rename EPERM, lock taken over before the retry -> StateLockLostError, successor state kept", () => {
+  const sid = sidOf(3);
+  const sp = core.getStatePath(sid);
+  const lockPath = `${sp}.lock`;
+  const successor = JSON.stringify(core.createInitialState(sid, { cwd: SCRATCH, git_branch: "successor" }));
+  const mine = core.createInitialState(sid, { cwd: SCRATCH, git_branch: "stalled" });
+  const plan = (i) => {
+    if (i === 1) {
+      fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date().toISOString(), token: "successor-token" }));
+      fs.writeFileSync(sp, successor);
+    }
+    return i === 1 ? errno("EPERM") : null;
+  };
+  const r = stubRename({ platform: "win32", plan }, () => withStateLock(sid, () => core.writeStateLocked(sid, mine)));
+  fs.rmSync(lockPath, { force: true });
+  if (!r.error) throw new Error("did not throw");
+  eq([r.error.name, r.calls], ["StateLockLostError", 1], "error / rename calls");
+  eq([read(sp), tmpLeft(sp)], [successor, []], "successor state / tmp files left");
 });
 caseEnd();

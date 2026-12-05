@@ -12,6 +12,10 @@ const WORKER_PASS_STATUS = "pass";
 
 const WORKER_FAILURE_STATUSES = RUN_OUTCOME_VALUES.filter((v) => v !== WORKER_PASS_STATUS);
 
+// The outcomes that name a code defect. "unrunnable" is excluded: a missing runtime is fixed
+// by installing it, never by a baseline or a fix.
+const FAILING_OUTCOMES = ["fail", "timeout", "runner-error"];
+
 // The single parse site for the veto and the outcome (R7). Line-anchored: an
 // indented `  status: pass` is block-scalar text, not a verdict line.
 const STATUS_LINE_RE = /^status:[ \t]*(\S+)/m;
@@ -49,6 +53,12 @@ function isContractTrusted(input) {
     && c !== null && c !== undefined
     && c.executed > 0
     && (c.pass + c.fail) > 0;
+}
+
+// Green needs a trusted current-shape contract with no failure, no unrunnable test and no hit.
+function isGreen(input, contract) {
+  return isContractTrusted(input) && contract.shape === "current"
+    && contract.fail === 0 && contract.unrunnable === 0 && !(contract.hits > 0);
 }
 
 // The one untrusted contract that still names its own verdict: the same emitter
@@ -97,8 +107,10 @@ module.exports = {
   RUN_OUTCOME_VALUES,
   WORKER_PASS_STATUS,
   WORKER_FAILURE_STATUSES,
+  FAILING_OUTCOMES,
   parseWorkerVerdict,
   workerVerdictVetoes,
   isContractTrusted,
+  isGreen,
   resolveRunOutcome,
 };

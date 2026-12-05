@@ -68,6 +68,8 @@ function publish(sid, names, work, r, afterCommit) {
   let committed = false;
   const commit = () => {
     if (fault() === "json-rename" || fault() === "rollback") throw new RelocationError("json-rename");
+    // A new-root lock taken over since moveLocked acquired it refuses the commit (#3119).
+    stateLock.assertLockOwnedAt(`${path.join(r.newRoot, json)}.lock`);
     if (names.includes(json)) fs.renameSync(path.join(work, json), path.join(r.newRoot, json));
     committed = true;
     rmQuiet(work);

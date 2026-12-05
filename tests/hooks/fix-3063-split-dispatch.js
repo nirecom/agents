@@ -43,12 +43,12 @@ caseBegin("late-outcome-adds-its-failure", "hooks/workflow-run-tests/dispatch-ou
 test("late-outcome-adds-its-failure", () => noNewFailures(fails, concurrent.lateOutcomeAddsItsFailure));
 caseEnd();
 
-caseBegin("full-run-supersedes-absent-stem", "hooks/workflow-run-tests/dispatch-outcome.js");
-test("full-run-supersedes-absent-stem", () => noNewFailures(fails, concurrent.fullRunSupersedesAbsentStem));
+caseBegin("full-run-does-not-settle-absent-stem", "hooks/workflow-run-tests/dispatch-outcome.js");
+test("full-run-does-not-settle-absent-stem", () => noNewFailures(fails, concurrent.fullRunDoesNotSettleAbsentStem));
 caseEnd();
 
-caseBegin("full-red-run-supersedes-absent-stem", "hooks/workflow-run-tests/dispatch-outcome.js");
-test("full-red-run-supersedes-absent-stem", () => noNewFailures(fails, concurrent.fullRedRunSupersedesAbsentStem));
+caseBegin("full-red-run-does-not-settle-absent-stem", "hooks/workflow-run-tests/dispatch-outcome.js");
+test("full-red-run-does-not-settle-absent-stem", () => noNewFailures(fails, concurrent.fullRedRunDoesNotSettleAbsentStem));
 caseEnd();
 
 caseBegin("late-full-green-does-not-rebuild-run-parts", "hooks/workflow-run-tests/run-parts.js");

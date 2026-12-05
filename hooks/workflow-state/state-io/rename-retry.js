@@ -23,22 +23,26 @@ function backoffMs() {
 
 const retryable = (e) => process.platform === "win32" && e && e.code === RETRY_ERRNO;
 
-function renameWithRetry(from, to) {
-  try {
-    fs.renameSync(from, to);
-    return;
-  } catch (e) {
-    if (!retryable(e)) throw e;
-  }
+// opts.beforeAttempt runs right before every renameSync; whatever it throws propagates unretried.
+function renameWithRetry(from, to, { beforeAttempt } = {}) {
+  const attempt = () => {
+    if (beforeAttempt) beforeAttempt();
+    try {
+      fs.renameSync(from, to);
+      return null;
+    } catch (e) {
+      return e;
+    }
+  };
+  let err = attempt();
+  if (err === null) return;
+  if (!retryable(err)) throw err;
   const deadline = Date.now() + RENAME_EPERM_RETRY_MS;
   for (;;) {
     sleepSync(backoffMs());
-    try {
-      fs.renameSync(from, to);
-      return;
-    } catch (e) {
-      if (!retryable(e) || Date.now() >= deadline) throw e;
-    }
+    err = attempt();
+    if (err === null) return;
+    if (!retryable(err) || Date.now() >= deadline) throw err;
   }
 }
 

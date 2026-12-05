@@ -20,6 +20,7 @@
     { "kind": "worker-dispatched", "source": "%WORKER%\\.dispatched", "retention": "non-plan" },
     { "kind": "worker-outcome", "source": "%WORKER%\\.outcome\\.json", "retention": "non-plan" },
     { "kind": "worker-ingested", "source": "%WORKER%\\.ingested", "retention": "non-plan" },
+    { "kind": "worker-abandoned", "source": "%WORKER%\\.abandoned", "retention": "non-plan" },
     { "kind": "codex-context", "source": "(?:%FORMAT%-)?codex-context\\.md", "retention": "non-plan", "note": "<fmt>-codex-context.md per review format (#1993); the format-less name is the legacy one." },
     { "kind": "codex-context-built", "source": "codex-context\\.%FORMAT%\\.built", "retention": "non-plan" },
     { "kind": "plan-log", "source": "plan\\.jsonl", "retention": "non-plan" },

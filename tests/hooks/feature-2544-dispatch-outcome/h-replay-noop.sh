@@ -2,7 +2,7 @@
 # tests/hooks/feature-2544-dispatch-outcome/h-replay-noop.sh
 # Tests: hooks/workflow-run-tests/dispatch-outcome.js, hooks/workflow-run-tests/record-run.js
 # Tags: workflow, run-tests, worker-dispatch, outcome-file, hook, idempotency, replay, tl2, scope:issue-specific
-# Sourced by ../feature-2544-dispatch-outcome.sh — helpers come from common.sh.
+# Sourced by ../feature-2544-dispatch-outcome-notation.sh —helpers come from common.sh.
 # The hook writes state first and the .ingested marker second. A stop in between
 # leaves the marker missing; the next call must see outcome_source already naming
 # the same stem and outcome bytes, rebuild the marker and write no state, or it

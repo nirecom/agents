@@ -1,9 +1,9 @@
 "use strict";
 // The PC-wide PM lock (#2942): every PM write path (init, add, remove, inherit, rename, set-sequence,
 // set-reason) runs inside withPmLock, so two writers never interleave their checks and writes.
-// The file <state root>/pm.lock holds {pid, start_ms, token, host, at}. A holder is stolen only when it
-// is provably gone: its pid is dead, or the pid is alive with a start time more than START_SLACK_MS
-// away from start_ms (pid reuse). An unreadable start time counts as live. A live holder older than
+// The file <state root>/pm.lock holds {pid, start_ms, token, host, at}. A holder is stolen only when
+// owner-liveness proves it dead: its pid is dead, or the pid is alive with a start time away from
+// start_ms (pid reuse). An unreadable start time counts as live. A live holder older than
 // PM_LOCK_STALE_MS is refused at once with the manual release steps; a fresh one is waited for.
 
 const fs = require("fs");
@@ -12,12 +12,11 @@ const path = require("path");
 const crypto = require("crypto");
 const { listStateRoots } = require("../workflow-state/state-io/state-root");
 const PST = require("../lib/process-start-time");
+const { ownerLiveness } = require("../lib/owner-liveness");
 
 const PM_LOCK_STALE_MS = 15000;
 const PM_LOCK_WAIT_MS = 1500;
-const START_SLACK_MS = 2000;
 const POLL_MS = 50;
-const START_TIME_TIMEOUT_MS = 1000;
 
 class PmLockBusy extends Error {
   constructor(message) { super(`pm-lock-busy: ${message}`); this.reason = "pm-lock-busy"; }
@@ -42,19 +41,8 @@ function tryCreate(file, payload) {
   return true;
 }
 
-function pidAlive(pid) {
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
-}
-
 // gone(payload, startTimeOf) -> true only when the holder is provably not running any more.
-function gone(p, startTimeOf) {
-  if (!p || !Number.isInteger(p.pid) || p.pid <= 0) return false;
-  if (p.host && p.host !== os.hostname()) return false;
-  if (!pidAlive(p.pid)) return true;
-  if (!Number.isFinite(p.start_ms)) return false;
-  const st = startTimeOf(p.pid, { timeoutMs: START_TIME_TIMEOUT_MS });
-  return Boolean(st && st.ok && Math.abs(st.ms - p.start_ms) > START_SLACK_MS);
-}
+const gone = (p, startTimeOf) => ownerLiveness(p, { startTimeOf }) === "dead";
 
 function ageOf(file, p) {
   const at = p && Date.parse(p.at);

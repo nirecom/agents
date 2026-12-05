@@ -5,8 +5,8 @@
 // Trust model: docs/architecture/claude-code/settings/hooks.md.
 
 const { markStep, readState } = require("../workflow-state");
-const { isContractTrusted, resolveRunOutcome } = require("./outcome");
-const { demotionReason, demotionMessage } = require("./demotion");
+const { isGreen, resolveRunOutcome } = require("./outcome");
+const { demotionReason, demotionMessage, dispatchUnsettledMessage } = require("./demotion");
 const { stampTestFailureRisk } = require("./test-failure-risk");
 const { holdsCompleteRunTests, heldMessage } = require("./provenance-gate");
 const { boundHits } = require("./hit-summary");
@@ -115,8 +115,9 @@ function recordPass(r) {
 }
 
 // A dispatch is in flight: no earlier result may stand for it until its outcome lands.
-function recordUnsettled({ sessionId, stem, triggerCommand }) {
-  return recordDemotion({
+// message (dispatchUnsettledMessage) replaces the default one when the caller names the stems.
+function recordUnsettled({ sessionId, stem, triggerCommand, message }) {
+  const shown = recordDemotion({
     sessionId,
     exitCode: null,
     contract: null,
@@ -133,6 +134,7 @@ function recordUnsettled({ sessionId, stem, triggerCommand }) {
     unsettledStem: stem,
     reason: "dispatch-unsettled",
   });
+  return message || shown;
 }
 
 // Only a current-shape contract can say how many selected tests never ran: a legacy one
@@ -146,12 +148,6 @@ function hitCountOf(input, contract) {
   const readable = input.ambiguous !== true && input.attributed === true && contract !== null;
   if (!readable) return null;
   return Number.isInteger(contract.hits) ? contract.hits : 0;
-}
-
-// Green needs a trusted current-shape contract with no failure, no unrunnable test and no hit.
-function isGreen(input, contract) {
-  return isContractTrusted(input) && contract.shape === "current"
-    && contract.fail === 0 && contract.unrunnable === 0 && !(contract.hits > 0);
 }
 
 // The merge could not run: the earlier failures stay on this record so none is dropped (#3063).
@@ -175,7 +171,7 @@ function applyRunParts(base, part, input) {
   // A readable current-shape contract; a worker's failure word vetoes green, not the counts.
   const trusted = base.hitCount !== null && c.shape === "current" && input.workerStatus !== "timeout";
   try {
-    const { runParts, merged, selection } = recordParts({
+    const { runParts, merged } = recordParts({
       sessionId: base.sessionId,
       part,
       run: {
@@ -189,8 +185,6 @@ function applyRunParts(base, part, input) {
       },
     });
     base.runParts = runParts;
-    // Read back by dispatch-outcome.js: only a recorded full run supersedes older dispatches.
-    part.provenSelection = selection;
     if (merged === null) return false;
     const { open, ...values } = merged;
     if (values.failingTests === undefined) return open === true;
@@ -258,8 +252,13 @@ function recordObservation(r) {
 // steps is a handoff risk; never throws).
 function recordRun(r) {
   const failedExit = r.exitCode !== 0 && r.exitCode !== 77;
-  const message = holdsCompleteRunTests(r) ? heldMessage(failedExit) : recordObservation(r);
+  const held = holdsCompleteRunTests(r);
+  const message = held ? heldMessage(failedExit) : recordObservation(r);
   if (failedExit && r.stampRisk === true) stampTestFailureRisk(r.sessionId);
+  // The dispatch-unsettled demotion names every unsettled stem and how to settle them (#3119).
+  if (!held && !failedExit && r.unsettledStem && Array.isArray(r.unsettledStems) && r.unsettledStems.length > 0) {
+    return dispatchUnsettledMessage(r.unsettledStems);
+  }
   return message;
 }
 

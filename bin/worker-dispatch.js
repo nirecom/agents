@@ -22,6 +22,8 @@ const fsguard = require("./worker-dispatch/fsguard");
 const emit = require("./worker-dispatch/emit");
 const { recordOutcome } = require("./worker-dispatch/outcome-record");
 const { recordsOutcome } = require("../hooks/lib/worker-dispatch-registry");
+const { ownerRecord } = require("../hooks/lib/owner-liveness");
+const { probeDeadStems, writeAbandoned } = require("../hooks/workflow-state/dispatch-abandon");
 const {
   controlPath,
   getSessionControlDir,
@@ -81,22 +83,33 @@ function resolveLogDir(sid) {
 }
 
 // One-shot marker: `wx` makes the second dispatch of the same payload lose the race.
-function markDispatched(sid, stem) {
+// Its body is the owner record; its mtime stays the dispatch order.
+function markDispatched(sid, stem, timeoutSeconds) {
   const marker = controlPath(sid, `${stem}.dispatched`, { forWrite: true });
-  fs.writeFileSync(marker, `${new Date().toISOString()}\n`, { flag: "wx" });
+  fs.writeFileSync(marker, `${JSON.stringify(ownerRecord({ timeoutSeconds }))}\n`, { flag: "wx" });
+}
+
+// Earlier dispatches whose owner is dead are settled before this marker, so this run is newer than
+// every settlement. A failure here never blocks the dispatch: the stems just stay unsettled.
+function settleDeadDispatches(sid) {
+  try {
+    const dir = getSessionControlDir(sid);
+    for (const stem of probeDeadStems(dir)) writeAbandoned(dir, stem, "worker-dispatch");
+  } catch (_e) { /* left for the hook or the user's approval */ }
 }
 
 const REPEAT = "this payload was already dispatched; publish a new one with a new --seq";
 
 // Returns true when this process now owns the dispatch; otherwise reports and returns false.
-function claimDispatch(entry, located) {
+function claimDispatch(entry, located, payload) {
   try {
     if (fs.existsSync(controlPath(located.sid, `${located.stem}.dispatched`))) {
       emit.failure(entry, `payload: ${REPEAT}`);
       process.exitCode = 1;
       return false;
     }
-    markDispatched(located.sid, located.stem);
+    settleDeadDispatches(located.sid);
+    markDispatched(located.sid, located.stem, payload.timeout_seconds);
     return true;
   } catch (e) {
     if (e && e.code === "EEXIST") {
@@ -147,7 +160,7 @@ function main() {
 
   // Step 5 — one-shot dispatch marker, written before any worker code runs. A legacy
   // PLANS_DIR payload without a <sid>-worker- name has no session to mark (temporary shim).
-  if (located.sid !== null && !claimDispatch(entry, located)) return;
+  if (located.sid !== null && !claimDispatch(entry, located, payload)) return;
 
   // Every exit after the claim goes through finish(): a recording worker's outcome is
   // written first, and a result no outcome backs is never printed as one (#2544).

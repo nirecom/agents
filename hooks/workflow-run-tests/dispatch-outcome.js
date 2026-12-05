@@ -19,9 +19,11 @@ const {
 const { normalizeCwd } = require("../lib/path-normalize");
 const { parseContractLine, formatContract, runtimeLabels } = require("../lib/run-contract");
 const { SUMMARY_MISSING_RE, readSummaryToken } = require("../lib/missing-test-files");
-const { workerVerdictVetoes } = require("./outcome");
+const { probeDeadStems, writeAbandoned } = require("../workflow-state/dispatch-abandon");
+const { workerVerdictVetoes, isGreen, FAILING_OUTCOMES } = require("./outcome");
 const { validateFailingNames, filterFailingExits } = require("./failing-list");
 const { recordRun, recordUnsettled } = require("./record-run");
+const { dispatchUnsettledMessage } = require("./demotion");
 const { boundHits } = require("./hit-summary");
 const { withStateLock } = require("../workflow-state/state-io/state-lock");
 
@@ -134,8 +136,9 @@ function buildIngest(stem, trusted, late) {
 }
 
 // -> { ingests, unsettled, unsettledStem, reason }, every unconsumed dispatch in dispatch order (#3063).
-// ingests: the trusted outcomes, each with the unusable stems older than it (olderUnsettled);
-// unsettled: the stems whose outcome is absent or untrusted, unsettledStem the oldest of them.
+// ingests: the trusted outcomes; one that is not grantable (late, or dispatched before a settlement)
+// is an add-only part (#3119). unsettled: the stems whose outcome is absent or untrusted, a settled
+// stem's included, unsettledStem the oldest of them.
 // A scan failure is never "no dispatch": unsettledStem is SCAN_FAILED_STEM and reason says why.
 function settleDispatchOutcome(sessionId) {
   const u = listUnconsumed({ sessionId, worker: WORKER });
@@ -148,7 +151,7 @@ function settleDispatchOutcome(sessionId) {
       unsettled.push(d.stem);
       continue;
     }
-    ingests.push(Object.assign(buildIngest(d.stem, trusted, d.late), { olderUnsettled: unsettled.slice() }));
+    ingests.push(Object.assign(buildIngest(d.stem, trusted, !d.grantable), { grantable: d.grantable }));
   }
   return { ingests, unsettled, unsettledStem: unsettled.length > 0 ? unsettled[0] : null, reason: null };
 }
@@ -184,6 +187,13 @@ function holdsStaleResult(entry) {
   return entry.status === "pending" && (present(entry.run_outcome) || present(entry.failing_tests));
 }
 
+// A pending failure recorded from an outcome file can only block, never complete: demoting it
+// would wipe the failing_tests that a later non-ingesting call must still see.
+function holdsFileFailure(entry) {
+  return entry.status === "pending" && present(entry.outcome_source)
+    && (FAILING_OUTCOMES.includes(entry.run_outcome) || (Array.isArray(entry.failing_tests) && entry.failing_tests.length > 0));
+}
+
 function recordIngest(sessionId, ingest) {
   const entry = runTestsEntry(sessionId);
   let message = null;
@@ -207,45 +217,73 @@ function recordIngest(sessionId, ingest) {
   return message;
 }
 
-// A full green-or-red run recorded from this ingest settles every older unusable dispatch:
-// the only exit for a dispatch killed before it left an outcome (ARP-EXBG).
-function supersedeOlder(sessionId, ingest, superseded) {
-  if (ingest.part.late || ingest.part.provenSelection !== "full") return;
-  for (const stem of ingest.olderUnsettled) {
-    if (markIngested(sessionId, stem)) superseded.add(stem);
+// A green outcome that may not grant completion is consumed and nothing else (#3119): its pass
+// cannot stand for a settled dispatch. Any other outcome is recorded as an add-only part.
+function ingestOne(sessionId, ingest) {
+  if (!ingest.grantable && ingest.outcome.exit_code === 0 && isGreen(ingest.outcomeInput, ingest.outcomeInput.contract)) {
+    markIngested(sessionId, ingest.stem);
+    return null;
   }
+  return recordIngest(sessionId, ingest);
 }
 
 function withScanReason(message, reason) {
   return message === null ? null : Object.assign({}, message, { detail: `${message.detail}\n${reason}` });
 }
 
-// -> { ingested, unsettledStem, message }. Every trusted outcome is recorded in dispatch order;
-// a stale result of a still-unsettled dispatch is then demoted here — by a test call too once
-// this call ingested something, since the stdout route stops there. Otherwise a test call leaves
-// it to recordRun.
-// One state lock spans scan -> record -> mark (#3063): a concurrent hook waits, then re-scans and
-// sees the .ingested markers. A lock timeout throws before the scan, so nothing is consumed.
-function applyDispatchOutcome(args) {
-  return withStateLock(args.sessionId, () => applyLocked(args));
+// -> { ingested, unsettledStem, unsettledStems, message }. Every trusted outcome is recorded in
+// dispatch order; a stale result of a still-unsettled dispatch (not a holdsFileFailure one) is demoted here — by a test
+// call too once this call ingested something, since the stdout route stops there. Otherwise a
+// test call leaves it to recordRun. opts: { startTimeOf, budgetMs } for the owner probe, which runs
+// before the lock and writes nothing; a dead owner's stem is settled under the lock (#3119).
+// One state lock spans settle -> scan -> record -> mark (#3063): a concurrent hook waits, then
+// re-scans and sees the markers. A lock timeout throws before the scan, so nothing is consumed.
+function applyDispatchOutcome(args, opts) {
+  const o = opts || {};
+  let dead = [];
+  try {
+    dead = probeDeadStems(getSessionControlDir(args.sessionId), { budgetMs: o.budgetMs, startTimeOf: o.startTimeOf });
+  } catch {
+    dead = [];
+  }
+  return withStateLock(args.sessionId, () => applyLocked(args, dead));
 }
 
-function applyLocked({ sessionId, triggerCommand, isTest }) {
+function applyLocked({ sessionId, triggerCommand, isTest }, dead) {
+  if (dead.length > 0) {
+    const dir = getSessionControlDir(sessionId);
+    for (const stem of dead) {
+      try {
+        writeAbandoned(dir, stem, "workflow-run-tests");
+      } catch {
+        // the stem stays unsettled; the next call probes it again
+      }
+    }
+  }
   const s = settleDispatchOutcome(sessionId);
   let message = null;
-  const superseded = new Set();
-  for (const ingest of s.ingests) {
-    message = recordIngest(sessionId, ingest) || message;
-    supersedeOlder(sessionId, ingest, superseded);
-  }
-  const rest = s.unsettled.filter((stem) => !superseded.has(stem));
-  const unsettledStem = superseded.size > 0 ? (rest.length > 0 ? rest[0] : null) : s.unsettledStem;
+  for (const ingest of s.ingests) message = ingestOne(sessionId, ingest) || message;
+  const unsettledStem = s.unsettledStem;
+  const unsettledStems = s.unsettled.slice();
   const ingested = s.ingests.length > 0;
-  if (unsettledStem !== null && (!isTest || ingested) && holdsStaleResult(runTestsEntry(sessionId))) {
-    const m = recordUnsettled({ sessionId, stem: unsettledStem, triggerCommand });
-    message = (s.reason ? withScanReason(m, s.reason) : m) || message;
+  const entry = runTestsEntry(sessionId);
+  if (unsettledStem !== null && (!isTest || ingested) && holdsStaleResult(entry)) {
+    if (s.reason) {
+      message = withScanReason(recordUnsettled({ sessionId, stem: unsettledStem, triggerCommand }), s.reason) || message;
+    } else if (ingested && entry.status === "pending") {
+      // This call just recorded a failing part: demoting again would wipe its failing_tests.
+      message = withUnsettled(message, unsettledStems);
+    } else if (!holdsFileFailure(entry)) {
+      message = recordUnsettled({ sessionId, stem: unsettledStem, triggerCommand, message: dispatchUnsettledMessage(unsettledStems) });
+    }
   }
-  return { ingested, unsettledStem, message };
+  return { ingested, unsettledStem, unsettledStems, message };
+}
+
+// The ingest's own message, followed by the unsettled-dispatch detail.
+function withUnsettled(message, stems) {
+  const u = dispatchUnsettledMessage(stems);
+  return message === null ? u : Object.assign({}, message, { detail: `${message.detail}\n${u.detail}` });
 }
 
 module.exports = {

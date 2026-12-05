@@ -2,7 +2,7 @@
 # tests/hooks/feature-2544-dispatch-outcome/i-publication-order.sh
 # Tests: hooks/workflow-run-tests/dispatch-outcome.js, hooks/workflow-state/dispatch-settlement.js
 # Tags: workflow, run-tests, worker-dispatch, publication-order, race, hook, tl2, scope:issue-specific
-# Sourced by ../feature-2544-dispatch-outcome.sh — helpers come from common.sh.
+# Sourced by ../feature-2544-dispatch-outcome-notation.sh —helpers come from common.sh.
 # Two dispatches overlap: 11 and 12 are both claimed, and 11 finishes first with a pass.
 # Every unconsumed dispatch is ingested in dispatch order (#3063): 11's pass is ingested at
 # once, but run_tests stays pending while 12 runs, and 12's later failure is recorded on top.

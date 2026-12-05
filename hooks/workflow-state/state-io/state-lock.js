@@ -3,13 +3,16 @@
 // Advisory cross-process lock for a single workflow state file (#1733).
 //
 // The lock is an O_EXCL-created sidecar file `<statefile>.lock` holding
-// `{ pid, host, at }`. Every mutation of the state file must happen inside
+// `{ pid, host, at, token }`. Every mutation of the state file must happen inside
 // `withStateLock`, so a reader/writer pair from two processes can never
-// interleave a read-modify-write.
+// interleave a read-modify-write. The token fences a holder that stalled past
+// STALE_MS (#3119): assertLockOwnedAt refuses its writes, and its release leaves
+// the successor's lock in place.
 
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const crypto = require("crypto");
 
 // A lock older than this is considered abandoned regardless of what its
 // payload says. PID reuse means `process.kill(pid, 0)` can report "live" for a
@@ -31,7 +34,14 @@ class StateLockTimeoutError extends Error {
   }
 }
 
-// Per-process re-entrancy: resolved lock path -> depth counter. A nested
+class StateLockLostError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "StateLockLostError";
+  }
+}
+
+// Per-process re-entrancy: resolved lock path -> { depth, token }. A nested
 // `withStateLock` for the same state file reuses the already-held lock instead
 // of self-deadlocking on its own O_EXCL file.
 const heldLocks = new Map();
@@ -100,10 +110,12 @@ function staleReason(lockPath) {
   return null;
 }
 
+// acquire(lockPath, timeoutMs) -> the token written into the lock.
 function acquire(lockPath, timeoutMs) {
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
   const deadline = Date.now() + timeoutMs;
-  const payload = JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date().toISOString() });
+  const token = crypto.randomUUID();
+  const payload = JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date().toISOString(), token });
   let epermDeadline = null;
   for (;;) {
     let fd;
@@ -129,7 +141,7 @@ function acquire(lockPath, timeoutMs) {
       } finally {
         fs.closeSync(fd);
       }
-      return;
+      return token;
     }
     const stale = staleReason(lockPath);
     if (stale) {
@@ -158,52 +170,74 @@ function acquire(lockPath, timeoutMs) {
 // The lock is always released, including when `fn` throws.
 function withStateLock(sessionId, fn, opts = {}) {
   const lockPath = lockPathFor(sessionId);
-  const depth = heldLocks.get(lockPath);
-  if (depth !== undefined) {
-    heldLocks.set(lockPath, depth + 1);
+  const entry = heldLocks.get(lockPath);
+  if (entry !== undefined) {
+    entry.depth += 1;
     try {
       return fn();
     } finally {
-      const next = heldLocks.get(lockPath) - 1;
-      if (next <= 0) heldLocks.delete(lockPath);
-      else heldLocks.set(lockPath, next);
+      entry.depth -= 1;
+      if (entry.depth <= 0) heldLocks.delete(lockPath);
     }
   }
 
   const timeoutMs =
     typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_TIMEOUT_MS;
   let held = lockPath;
-  acquire(held, timeoutMs);
+  let token = acquire(held, timeoutMs);
   // --- BEGIN temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration added 2026-10-04 ---
   // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete skills/session-close SC-9; review by 2027-01-04
   // A relocation that committed while we waited moves the state: re-take the lock at the new path.
   for (let retry = 0; ; retry++) {
     const now = lockPathFor(sessionId);
     if (now === held) break;
-    releaseLockFile(held);
+    releaseLockFile(held, token);
     if (retry >= MAX_REACQUIRE) {
       throw new StateLockTimeoutError(`workflow state lock moved more than ${MAX_REACQUIRE} times: ${now}`);
     }
     held = now;
-    acquire(held, timeoutMs);
+    token = acquire(held, timeoutMs);
   }
   // --- END temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration ---
-  heldLocks.set(held, 1);
+  heldLocks.set(held, { depth: 1, token });
   try {
     return fn();
   } finally {
     heldLocks.delete(held);
-    releaseLockFile(held);
+    releaseLockFile(held, token);
   }
 }
 
-function releaseLockFile(lockPath) {
+const tokenOnDisk = (lockPath) => {
+  try {
+    const payload = parseLockPayload(fs.readFileSync(lockPath, "utf8"));
+    return payload ? payload.token : undefined;
+  } catch (e) {
+    return undefined;
+  }
+};
+
+// Unlinks only a lock that still carries this holder's token: a successor's lock stays.
+function releaseLockFile(lockPath, token) {
+  if (tokenOnDisk(lockPath) !== token) return;
   try {
     fs.unlinkSync(lockPath);
   } catch (e) {
     /* already reclaimed */
   }
 }
+
+// Throws StateLockLostError when this process holds lockPath but the file no longer carries its
+// token (taken over after STALE_MS, or gone). A path this process does not hold is not checked.
+function assertLockOwnedAt(lockPath) {
+  const entry = heldLocks.get(lockPath);
+  if (entry === undefined) return;
+  if (tokenOnDisk(lockPath) !== entry.token) {
+    throw new StateLockLostError(`workflow state lock was taken over by another holder: ${lockPath}`);
+  }
+}
+
+const assertLockOwned = (sessionId) => assertLockOwnedAt(lockPathFor(sessionId));
 
 // --- BEGIN temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration added 2026-10-04 ---
 // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete skills/session-close SC-9; review by 2027-01-04
@@ -213,17 +247,20 @@ function withStateLockAt(lockPath, fn, opts = {}) {
   const timeoutMs =
     typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_TIMEOUT_MS;
   if (heldLocks.has(lockPath)) throw new Error(`state lock already held: ${lockPath}`);
-  acquire(lockPath, timeoutMs);
-  heldLocks.set(lockPath, 1);
+  const token = acquire(lockPath, timeoutMs);
+  heldLocks.set(lockPath, { depth: 1, token });
   try {
     return fn();
   } finally {
     heldLocks.delete(lockPath);
-    releaseLockFile(lockPath);
+    releaseLockFile(lockPath, token);
   }
 }
 // --- END temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration ---
 
 const anyHeld = () => heldLocks.size > 0;
 
-module.exports = { withStateLock, withStateLockAt, StateLockTimeoutError, STALE_MS, anyHeld };
+module.exports = {
+  withStateLock, withStateLockAt, assertLockOwned, assertLockOwnedAt,
+  StateLockTimeoutError, StateLockLostError, STALE_MS, anyHeld,
+};

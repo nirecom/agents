@@ -3,7 +3,7 @@
 // Tags: TL2, hooks, run-tests, dispatch-outcome, state-lock, concurrency, fail-closed, scope:issue-specific
 // #3073 C1: applyDispatchOutcome runs scan -> record -> mark -> supersede under one state lock.
 // A second process holding the lock (lock-child.js hold) makes a real applyDispatchOutcome child
-// wait before it scans, so it re-scans after the wait and never records a stem twice nor an
+// wait, so it scans again once it holds the lock and never records a stem twice nor an
 // older green over a newer failure; a lock it cannot keep leaves no partial ingest.
 
 const fs = require("fs");
@@ -143,11 +143,12 @@ async function lockWaitDefersScan() {
     eq(s.eventsWhileHeld, s.eventsBefore, "event count while held");
     eq(s.ingestedWhileHeld, false, ".ingested while held");
   });
-  check("C1 wait: the applier scans the control dir only after it holds the lock", () => {
-    const scan = s.log.indexOf("scan");
+  // The owner probe (#3119) may scan before the lock; it writes nothing. The scan the ingest
+  // records from must be a fresh one taken under the lock.
+  check("C1 wait: the applier scans the control dir again after it holds the lock", () => {
     const acquired = s.log.indexOf("lock-acquired");
-    if (scan === -1 || acquired === -1) return `log lacks scan or lock-acquired: ${show(s.log)}`;
-    return scan > acquired ? null : `scan before the lock: ${show(s.log)}`;
+    if (acquired === -1) return `log lacks lock-acquired: ${show(s.log)}`;
+    return s.log.lastIndexOf("scan") > acquired ? null : `no scan under the lock: ${show(s.log)}`;
   });
   check("C1 wait: the waiting applier completes once the lock is released", () => applierOk(s));
 }
@@ -238,6 +239,12 @@ async function lockLossMidIngestLeavesNoPartial() {
   });
   check("C1 partial: run_tests is not complete while the newer failing outcome exists", () => {
     if (entry.status === "complete") return `complete on the older green; applier ${show(applier.result)}`;
+    return undefined;
+  });
+  check("C1 partial: a full ingest keeps the newer failure's record", () => {
+    if (!(marks[0] && marks[1])) return null;
+    eq(entry.failing_tests, [A], "failing_tests");
+    eq(entry.outcome_source && entry.outcome_source.stem, newer, "outcome_source.stem");
     return undefined;
   });
 }

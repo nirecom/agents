@@ -83,6 +83,7 @@ const STEP_ANNOTATION_KEYS = [
   "run_parts",
   "baseline_note",
   "baseline_unobserved_accept",
+  "dispatch_abandon_accepts",
 ];
 
 // Step-entry fields that are STRUCTURE, never annotation. An annotation named

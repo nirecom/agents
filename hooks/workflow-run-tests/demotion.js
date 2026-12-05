@@ -58,7 +58,19 @@ function demotionMessage(reason, contract) {
     "and exactly one valid RUN_CONTRACT line in its output." };
 }
 
+const DISPATCH_ABANDON_SENTINEL_FORM = "echo \"<<WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED: <stem> [<stem>...] {reason}>>\"";
+
+// dispatchUnsettledMessage(stems) -> { head, detail } naming every unsettled stem and both ways out (#3119).
+function dispatchUnsettledMessage(stems) {
+  const reason = "dispatch-unsettled";
+  return { head: `[run_tests] pending (${reason})`, detail: `run_tests demoted to pending (${reason}). ` +
+    `Unsettled test-runner dispatches: ${stems.join(", ")}. ` +
+    "Each settles by itself once its outcome arrives, or once its owner session is seen dead. " +
+    `To give up on a dispatch whose owner is not alive, ask the user to approve ${DISPATCH_ABANDON_SENTINEL_FORM} ` +
+    "(the ask prompt). It never completes run_tests: re-run /run-tests after every dispatch is settled." };
+}
+
 module.exports = {
-  demotionReason, demotionMessage, isUnrunnableOnly,
-  UNRUNNABLE_ACCEPT_SENTINEL_FORM,
+  demotionReason, demotionMessage, dispatchUnsettledMessage, isUnrunnableOnly,
+  UNRUNNABLE_ACCEPT_SENTINEL_FORM, DISPATCH_ABANDON_SENTINEL_FORM,
 };
