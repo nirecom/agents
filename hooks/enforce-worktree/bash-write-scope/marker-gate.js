@@ -16,7 +16,7 @@ const {
 function hitsAnyProtectedBasename(basename, opts) {
   return hitsProtectedMarkerBasename(basename, opts) || hitsTokenBasename(basename, opts);
 }
-const { isContainedUnder, normalizeTarget } = require("./target-normalize");
+const { isContainedUnder, normalizeTarget, isUnplaceableTarget } = require("./target-normalize");
 const { realResolve } = require("./realpath-resolve");
 
 // Every state root, realpath'd (#2511: a legacy-routed session still writes under
@@ -62,7 +62,7 @@ function areAllBashTargetsUnderWorkflowDir(targets, opts) {
     // case-sensitive volume, an allow for a path outside the workflow dir.
     const isUnder = (rawT) => {
       const t = normalizeTarget(rawT);
-      if (t.malformed === true) return false;           // fail-closed
+      if (t.malformed === true || isUnplaceableTarget(t)) return false; // fail-closed
       const raw = String(t.path).replace(/^["']|["']$/g, "");
       let resolved = raw;
       if (raw.includes("$") || raw.includes("~")) {

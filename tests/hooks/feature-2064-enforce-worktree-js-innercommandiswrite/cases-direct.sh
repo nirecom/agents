@@ -120,6 +120,7 @@ S8a isEverySegmentExcluded :30 newline bail        | everyExcl    | N2a | false
 S8b isEverySegmentExcluded :54 exotic-exec         | everyExcl    | S8b | false
 S8c isEverySegmentExcluded :61 command-subst       | everyExcl    | S8c | false
 S8i isEverySegmentExcluded positive (excluded tgt) | everyExcl    | S8i | true
+S8o isEverySegmentExcluded mount tgt (win32 false) | everyExclMount | S8o | as-spec
 S8d outsideSessionScope has NO newline bail        | outsideScope | N2a | true
 S8e outsideSessionScope :111 exotic-exec           | outsideScope | S8b | false
 S8f outsideSessionScope :119 command-subst         | outsideScope | S8c | false

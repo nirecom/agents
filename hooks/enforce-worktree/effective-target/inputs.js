@@ -9,6 +9,7 @@ const path = require("path");
 const { resolveGitArgvForSegment, isGitWriteArgv, resolveGitSubArgv } = require("../../lib/bash-write-patterns/git-write-ir");
 const { extractGitScopeFlagsFromArgv } = require("../../lib/parse-git-args");
 const { toWindowsPath } = require("../../lib/branch-diff");
+const { classifyPathNotation } = require("../../lib/path-normalize");
 const { resolveScopeValue, AMBIGUOUS_SCOPE } = require("../git-repo-detection");
 const { homeDiverges, hasWriteRedirect, C_CONFINED_WRITE_SUBCOMMANDS } = require("../git-c-write-scope");
 
@@ -39,6 +40,9 @@ function literalValue(raw) {
   if (raw.startsWith("~")) {
     if (!/^~(?:[\\/]|$)/.test(raw)) return { reason: `${raw} names another user's home` };
     if (homeDiverges()) return { reason: "HOME differs from the user profile, so ~ is ambiguous" };
+  }
+  if (!raw.startsWith("~") && classifyPathNotation(raw).kind === "unnormalizable") {
+    return { reason: `${raw} is an MSYS mount path the hook cannot convert to a Windows path` };
   }
   const abs = resolveScopeValue(raw);
   return { value: abs === AMBIGUOUS_SCOPE ? raw : abs };

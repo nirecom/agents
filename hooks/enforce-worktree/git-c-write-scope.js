@@ -17,6 +17,7 @@ const { getProtectedBranches, getCurrentBranch } = require("./config");
 const { extractGitScopeFlagsFromArgv } = require("../lib/parse-git-args");
 const { getGitCommonDir, resolveRepoRoot, isMainCheckout, normalizeForCompare, resolveScopeValue, AMBIGUOUS_SCOPE } = require("./git-repo-detection");
 const { getNarrowedSessionRoots } = require("./session-scope");
+const { classifyPathNotation } = require("../lib/path-normalize");
 
 const READ_REDIRECT_OPS = new Set(["<", "<<", "<<<", "<&"]);
 
@@ -44,6 +45,9 @@ function homeDiverges() {
 // "legacy" = an existing relative path; its behaviour is outside #2649 and stays as-is.
 function resolveCTarget(raw, toolCwd) {
   if (typeof raw !== "string" || raw === "") return { kind: "ambiguous" };
+  // #1840: an MSYS mount spelling (/tmp/x on win32) names a directory the hook cannot place;
+  // the existsSync fallback below would read it as C:\tmp\x.
+  if (!raw.startsWith("~") && classifyPathNotation(raw).kind === "unnormalizable") return { kind: "ambiguous" };
   const v = resolveScopeValue(raw);
   if (v === AMBIGUOUS_SCOPE) {
     if (/\$/.test(raw) || raw.startsWith("~")) return { kind: "ambiguous" };

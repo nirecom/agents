@@ -4,7 +4,8 @@
 // extraction, the protected-marker gate, the universal target-aware allow,
 // Bug1/Bug2 checks, and the gh-write session-scope gate.
 //
-// Returns { repoRoot, writeDetector } on natural fall-through so the entrypoint
+// Returns { repoRoot, writeDetector, _unplaceableHit, unplaceableTargets } on natural
+// fall-through (the last two: #1840 notation gate, for the entrypoint) so the entrypoint
 // can continue its post-dispatch checks. Calls `done()` (via ctx) for every
 // allow/block exit — `done()` exits the process, so control never returns past it.
 
@@ -13,7 +14,8 @@
 const { detectWritePredicate } = require("./write-detector");
 const { parse } = require("../lib/command-ir");
 const { findRepoRootForBash, isMainCheckout, normalizeForCompare, findRepoRoot, parseGitCPath, getGitCommonDir, resolveRepoRoot } = require("./git-repo-detection");
-const { getSessionRepoRoots } = require("./session-scope");
+const { createLazySessionRoots } = require("./session-scope");
+const { describeUnnormalizableTargets } = require("./notation-hint");
 const { hasGitHooksBypass } = require("./git-hooks-bypass");
 const { hasCommandSequencing, hasHeredoc, getExcludePatterns, hasWorktreeEndSkillPrefix, stripWorktreeEndSkillPrefix } = require("./shared-cmd-utils");
 const { isBranchDeleteCommand, isAllowedBranchDeleteWhenNotCheckedOut } = require("./branch-delete-guard");
@@ -48,7 +50,10 @@ function isLinkedCwdTargetingOwnMain(cmd, cwdRoot) {
 // allow paths when any target hits a protected marker basename, falling
 // through to fail-closed enforcement (same idiom as parseFailure below).
 function handleBashWrite(ctx) {
-  const { toolName, toolInput, _toolCwd, done, reportContext, sessionCtx } = ctx;
+  const { toolName, toolInput, _toolCwd, reportContext, sessionCtx } = ctx;
+  // #1840: once an unplaceable target is known, every block reason issued here names it and the fix.
+  let _notationHint = "";
+  const done = (d) => ctx.done(d && d.block && _notationHint ? { ...d, reason: `${d.reason}\n${_notationHint}` } : d);
   // #2108: `{ sessionId, transcriptPath }` from the hook's stdin, forwarded to
   // every protected-basename decision so a stem can be tested against the ids a
   // clearance reader is actually keyed on. Absent means "cannot observe", which
@@ -85,6 +90,13 @@ function handleBashWrite(ctx) {
     done({ block: true, reason: OTHER_SESSION_STATE_REASON });
   }
   const _markerHit = parseFailure || bashTargetsHitProtectedMarker(targets, _stemOpts);
+  // #1840: a target spelled in a notation the hook cannot place (an MSYS mount on win32) can
+  // never be vouched for, so it stops every allow below exactly as a marker hit does.
+  const unplaceableTargets = parseFailure ? [] : (targets || []).filter((t) => t && t.unnormalizable === true);
+  const _unplaceableHit = unplaceableTargets.length > 0;
+  const _allowGate = _markerHit || _unplaceableHit;
+  _notationHint = describeUnnormalizableTargets(unplaceableTargets);
+  const sessionRoots = createLazySessionRoots();
 
   // Early-exit for git worktree remove/prune (write confirmed above): the CWD
   // checkout type drives the decision; a linked CWD is allowed only via
@@ -93,7 +105,7 @@ function handleBashWrite(ctx) {
   // through to fail-closed enforcement below rather than being answered by
   // either arm here (which would report a worktree-shaped reason for a
   // marker-shaped cause).
-  if (!_markerHit && /\bgit\b/.test(cmd) && /\bworktree\s+(?:remove|prune)\b/.test(cmd)) {
+  if (!_allowGate && /\bgit\b/.test(cmd) && /\bworktree\s+(?:remove|prune)\b/.test(cmd)) {
     if (removePruneArmsAllowed(cmd, eff, naturalIdentity(_toolCwd || process.cwd()), isLinkedCwdTargetingOwnMain)) done();
     done({
       block: true,
@@ -113,7 +125,7 @@ function handleBashWrite(ctx) {
   // hit it falls through to this block's own block reason instead (imprecise
   // wording, but the invariant that `_markerHit` never produces an ALLOW holds).
   if (isBranchDeleteCommand(cmd)) {
-    const _bd = _markerHit ? "block" : branchDeleteVerdict(eff, cmd);
+    const _bd = _allowGate ? "block" : branchDeleteVerdict(eff, cmd);
     if (_bd === null && !repoRoot) done(); // not in a git repo — allow (matches policy below)
     if (_bd === "allow" || (_bd === null && isAllowedBranchDeleteWhenNotCheckedOut(cmd, repoRoot))) done();
     done({
@@ -148,7 +160,7 @@ function handleBashWrite(ctx) {
     });
   }
 
-  const _effVerdict = decideEffectiveTarget(eff, _markerHit);
+  const _effVerdict = decideEffectiveTarget(eff, _allowGate);
   if (_effVerdict) done(_effVerdict.block ? _effVerdict : undefined);
 
   // isGhWriteIR() classifies the WHOLE command as gh-write as soon as ANY segment
@@ -160,7 +172,7 @@ function handleBashWrite(ctx) {
   // standard main/worktree enforcement below. The whitelist defines the repos this
   // session manages; gh writes outside the set are blocked even from a worktree,
   // since out-of-session repos are not the current task's concern.
-  if (!_markerHit && isGhWriteCommand(ir)) {
+  if (!_allowGate && isGhWriteCommand(ir)) {
     // gh issue create skill-context gate: from the main worktree, require the
     // ISSUE_CREATE_SKILL=1 inline prefix so /issue-create (survey-first +
     // duplicate check) is used instead of a bare call. Linked worktrees are
@@ -171,7 +183,7 @@ function handleBashWrite(ctx) {
     if (hasGhIssueCreate(ir, cmd)) {
       const mainCheckoutResultGate = repoRoot ? isMainCheckout(repoRoot) : false;
       const crossRepoRoot = mainCheckoutResultGate !== false
-        ? resolveCrossRepoIssueCreateRoot(ir, getSessionRepoRoots(), repoRoot) : null;
+        ? resolveCrossRepoIssueCreateRoot(ir, sessionRoots(), repoRoot) : null;
       if (mainCheckoutResultGate !== false && crossRepoRoot === null) {
         const SANCTIONED_RE =
           /^[ \t]*(?:MSYS_NO_PATHCONV=1[ \t]+)?ISSUE_CREATE_SKILL=1[ \t]+gh[ \t]+issue[ \t]+create\b/;
@@ -193,7 +205,6 @@ function handleBashWrite(ctx) {
       // Linked worktree: fall through to session-scope check below.
     }
 
-    const sessionRoots = getSessionRepoRoots();
     const detected = repoRoot ? normalizeForCompare(repoRoot) : null;
 
     if (!detected) {
@@ -205,7 +216,7 @@ function handleBashWrite(ctx) {
           (writeDetector ? `\nDetected by: ${writeDetector.detail} (${writeDetector.name})` : ""),
       });
     }
-    if (!sessionRoots.has(detected)) {
+    if (!sessionRoots().has(detected)) {
       done({
         block: true,
         reason:
@@ -219,12 +230,10 @@ function handleBashWrite(ctx) {
     done();
   }
 
-  const sessionRoots = getSessionRepoRoots();
-
   // #2649: a command made only of `git -C <path>` writes is judged by git common dir
   // against the narrowed roots (git-c-write-scope.js) and bypasses the three
   // legacy session-scope allows below, whose root set already holds the -C path.
-  const _gitC = _markerHit || eff.kind !== "none" ? null : classifyGitCWrite(ir, _toolCwd);
+  const _gitC = _allowGate || eff.kind !== "none" ? null : classifyGitCWrite(ir, _toolCwd);
   if (_gitC) decideGitCWrite(_gitC, repoRoot, done);
   const _scoped = Boolean(_gitC) || eff.kind !== "none";
 
@@ -236,13 +245,13 @@ function handleBashWrite(ctx) {
   // Universal target-aware allow: allow if all extracted write targets are
   // outside the session scope, before shape-based predicate checks. Sequenced
   // commands and parse failures abstain (fail-closed).
-  if (!_markerHit && !_scoped) {
-    const _ur = checkUniversalTargetAllow(toolName, toolInput, sessionRoots, repoRoot, ir);
+  if (!_allowGate && !_scoped) {
+    const _ur = checkUniversalTargetAllow(toolName, toolInput, sessionRoots(), repoRoot, ir);
     if (_ur.verdict === "allow") done();
   }
 
   // Bug 2 + Bug 1: non-gh Bash writes — check actual write targets.
-  if (!_markerHit) {
+  if (!_allowGate) {
     // sessionRoots and targets/parseFailure are already in scope (hoisted above
     // for the marker gate and universal-rule reuse).
     const excludePatterns = getExcludePatterns();
@@ -270,7 +279,7 @@ function handleBashWrite(ctx) {
         // Heredoc commands skip this broader gate and fall through to the
         // narrower #2121 block below.
         if (!_scoped && !hasHeredoc(cmd) &&
-            areAllBashTargetsOutsideSessionScope(targets, sessionRoots) &&
+            areAllBashTargetsOutsideSessionScope(targets, sessionRoots()) &&
             (repoRoot !== null ||
              areAllBashTargetsUnderPlansDir(targets) ||
              areAllBashTargetsUnderClaude(targets) ||
@@ -309,7 +318,7 @@ function handleBashWrite(ctx) {
     // evaluated against `isInSessionScope`, which never contains the main
     // worktree by design — silently ALLOWing every one of them from main.
     if (!_scoped && !targets && !parseFailure && repoRoot && isGitWriteIR(ir)) {
-      if (!isInSessionScope(repoRoot, sessionRoots)) done();
+      if (!isInSessionScope(repoRoot, sessionRoots())) done();
     }
     // parseFailure → fail-closed: fall through to main-checkout block below.
   }
@@ -321,7 +330,7 @@ function handleBashWrite(ctx) {
   // named rather than left implicit (CPR-UNV).
   if (parseFailure && hasWorktreeEndSkillPrefix(cmd) && /^cp\s/.test(stripWorktreeEndSkillPrefix(cmd)) && /\.worktree-backup/.test(cmd)) done();
 
-  return { repoRoot, writeDetector };
+  return { repoRoot, writeDetector, _unplaceableHit, unplaceableTargets };
 }
 
 module.exports = { handleBashWrite };

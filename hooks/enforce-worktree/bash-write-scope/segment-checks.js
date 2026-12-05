@@ -12,6 +12,7 @@ const { isPkgMgrWriteIR } = require("../../lib/bash-write-targets/pkg-mgr");
 const { collectBashWriteTargets } = require("./collect-targets");
 const { areAllBashTargetsOutsideSessionScope } = require("./scope-checks");
 const { areAllBashTargetsUnderWorkflowDir } = require("./marker-gate");
+const { isUnplaceableTarget } = require("./target-normalize");
 
 // Per-segment EXCLUDE check for sequenced commands (#739).
 // Accepts an IR object (post-#1294) or a raw command string (backward compat).
@@ -83,6 +84,7 @@ function isEverySegmentExcluded(ir, repoRoot, patterns) {
       // Fail-closed: a self-target is never exclude-satisfiable here → the
       // segment is not-all-excluded → return false → block.
       if (target.resolveVia === "self") return false;
+      if (isUnplaceableTarget(target)) return false; // #1840: never EXCLUDE-satisfiable
       if (!isExcluded(target.path, patterns)) return false;
     }
   }

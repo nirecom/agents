@@ -3,6 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { resolveRepoRoot } = require("./git-repo-detection");
+const { probeSubdir } = require("./subdir-repo-probe");
 
 // Cache for payload-derived absolute paths for the CURRENT hook invocation.
 // Populated once at the dispatch site by setPayloadDerivedPaths(); read by
@@ -38,8 +39,18 @@ function getSessionRepoRoots() {
     const r = resolveRepoRoot(p);
     if (r) roots.add(r);
   }
-  addAdditionalRepoRoots(roots);
+  addAdditionalRepoRoots(roots, resolveRepoRoot, { trustFs: true });
   return roots;
+}
+
+// createLazySessionRoots() -> a getter that computes getSessionRepoRoots() on its first call and
+// returns that same Set afterwards. Valid for one hook invocation only; nothing is persisted.
+function createLazySessionRoots() {
+  let roots = null;
+  return () => {
+    if (roots === null) roots = getSessionRepoRoots();
+    return roots;
+  };
 }
 
 // #2649 policy (A): the roots a `git -C <path>` write verdict is judged against —
@@ -50,11 +61,17 @@ function getNarrowedSessionRoots(resolve = resolveRepoRoot) {
   const roots = new Set();
   const cwdRoot = resolve(process.cwd());
   if (cwdRoot) roots.add(cwdRoot);
-  addAdditionalRepoRoots(roots, resolve);
+  addAdditionalRepoRoots(roots, resolve, { trustFs: false });
   return roots;
 }
 
-function addAdditionalRepoRoots(roots, resolve = resolveRepoRoot) {
+// Adds each ENFORCE_WORKTREE_ADDITIONAL_REPOS entry's root (one resolve call per entry). An entry
+// that is not a repo has its immediate subdirectories classified by probeSubdir (#3236):
+//   none        — skipped with no resolve call (fs proved git would find no repo there);
+//   repo        — trustFs true (session roots): added from the fs; trustFs false (narrowed
+//                 roots): handed to resolve, whose own semantics decide;
+//   undecidable — always handed to resolve.
+function addAdditionalRepoRoots(roots, resolve = resolveRepoRoot, { trustFs = false } = {}) {
   const extra = (process.env.ENFORCE_WORKTREE_ADDITIONAL_REPOS || "")
     .split(";").map((s) => s.trim()).filter(Boolean);
   for (const dir of extra) {
@@ -69,12 +86,25 @@ function addAdditionalRepoRoots(roots, resolve = resolveRepoRoot) {
       try {
         for (const entry of fs.readdirSync(resolved, { withFileTypes: true })) {
           if (!entry.isDirectory()) continue;
-          const sub = resolve(path.join(resolved, entry.name));
-          if (sub) roots.add(sub);
+          addSubdirRoot(roots, path.join(resolved, entry.name), resolve, trustFs);
         }
       } catch (e) { /* skip non-readable dirs */ }
     }
   }
 }
 
-module.exports = { setPayloadDerivedPaths, _getPayloadDerivedPaths, getSessionRepoRoots, getNarrowedSessionRoots };
+function addSubdirRoot(roots, subdir, resolve, trustFs) {
+  const probe = probeSubdir(subdir);
+  if (probe === "none") return;
+  if (trustFs && probe && probe.kind === "repo") {
+    roots.add(probe.root);
+    return;
+  }
+  const sub = resolve(subdir);
+  if (sub) roots.add(sub);
+}
+
+module.exports = {
+  setPayloadDerivedPaths, _getPayloadDerivedPaths, getSessionRepoRoots, getNarrowedSessionRoots,
+  addAdditionalRepoRoots, createLazySessionRoots,
+};

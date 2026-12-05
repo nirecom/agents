@@ -2,7 +2,13 @@
 
 const path = require("path");
 const { spawnSync } = require("../../lib/limited-child-process");
-const { normalizeCwd } = require("../../lib/path-normalize");
+const { toNativeOrNull } = require("../../lib/path-normalize");
+
+// #1840: the resolved native path, or null for a spelling the hook cannot place (no allow).
+function resolveNativeOrNull(p) {
+  const n = toNativeOrNull(p);
+  return n === null ? null : path.resolve(n);
+}
 const { isExcluded, rejectRceGitFlags } = require("../shared-cmd-utils");
 const { collectBashWriteTargets } = require("../bash-write-scope");
 const { rejectsUnsafeArgTail } = require("../arg-tail-guard");
@@ -166,9 +172,10 @@ function isAllowedPushAllExcluded(cmd, repoRoot, excludePatterns) {
       .split("\n")
       .map((f) => f.trim())
       .filter(Boolean)
-      .map((f) => path.resolve(repoRoot, normalizeCwd(f) || f));
+      .map(toNativeOrNull);
     if (files.length === 0) return true; // no outgoing commits → allow
-    return files.every((f) => isExcluded(f, excludePatterns));
+    if (files.some((f) => f === null)) return false; // #1840: unplaceable spelling → no allow
+    return files.every((f) => isExcluded(path.resolve(repoRoot, f), excludePatterns));
   } catch (e) { return false; }
 }
 
@@ -305,9 +312,10 @@ function isAllowedComposeDocAppend(cmd, repoRoot) {
   let normScript, normTarget;
   try {
     const expectedTarget = path.join(SCRIPT_CHECKOUT_ROOT, "bin", "compose-doc-append-entry");
-    normScript = path.resolve(normalizeCwd(scriptPath) || scriptPath);
-    normTarget = path.resolve(normalizeCwd(expectedTarget) || expectedTarget);
+    normScript = resolveNativeOrNull(scriptPath);
+    normTarget = resolveNativeOrNull(expectedTarget);
   } catch (e) { return false; }
+  if (normScript === null || normTarget === null) return false;
   if (normScript.toLowerCase() !== normTarget.toLowerCase()) return false;
 
   // Span-aware argTail scan (`sanctioned-bin`: no redirect of any form, no bare
@@ -341,9 +349,10 @@ function isAllowedClarifyGuardLoop(cmd, repoRoot) {
   let normScript, normTarget;
   try {
     const expectedTarget = path.join(SCRIPT_CHECKOUT_ROOT, "bin", "github-issues", "clarify-guard-loop.sh");
-    normScript = path.resolve(normalizeCwd(scriptPath) || scriptPath);
-    normTarget = path.resolve(normalizeCwd(expectedTarget) || expectedTarget);
+    normScript = resolveNativeOrNull(scriptPath);
+    normTarget = resolveNativeOrNull(expectedTarget);
   } catch (e) { return false; }
+  if (normScript === null || normTarget === null) return false;
   if (normScript.toLowerCase() !== normTarget.toLowerCase()) return false;
 
   // Span-aware argTail scan — same `sanctioned-bin` profile as isAllowedComposeDocAppend (CPR-ORTH).
