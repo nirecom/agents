@@ -9,7 +9,7 @@
 # worktree + a workflow state file whose cwd points at it.
 
 # shellcheck source=../../lib/harness.sh
-if ! declare -f case_begin >/dev/null 2>&1; then
+if ! declare -f pass >/dev/null 2>&1; then
   AGENTS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
   source "$AGENTS_ROOT/tests/lib/harness.sh"
 fi
@@ -86,15 +86,15 @@ else
     # ── W1 default output path: the resolved worktree, unfiltered ───────────
     case_ran W1
     run_wselect
-    assert_eq "W1 default exit code on the resolved-worktree path" "0" "$WSEL_RC"
-    assert_eq "W1 default lists the added and the modified path of the LINKED worktree" \
+    check_eq "W1 default exit code on the resolved-worktree path" "0" "$WSEL_RC"
+    check_eq "W1 default lists the added and the modified path of the LINKED worktree" \
         "tests/added.sh tests/tracked.sh" "$WSEL_OUT"
 
     # ── W2 the same path with --added-only ─────────────────────────────────
     case_ran W2
     run_wselect --added-only
-    assert_eq "W2 --added-only exit code on the resolved-worktree path" "0" "$WSEL_RC"
-    assert_eq "W2 --added-only drops the modified path" "tests/added.sh" "$WSEL_OUT"
+    check_eq "W2 --added-only exit code on the resolved-worktree path" "0" "$WSEL_RC"
+    check_eq "W2 --added-only drops the modified path" "tests/added.sh" "$WSEL_OUT"
     case " $WSEL_OUT " in
         *" tests-main-decoy.sh "*)
             fail "W2 the main worktree's staged file leaked in — the filter ran against the wrong repo" ;;

@@ -1,6 +1,6 @@
 # --with-language column 10: the new file name shape of each language, in both query forms,
 # and its order in a query of several languages (#2411). Sourced by
-# tests/bin/feature-2411-route-language.sh, which builds SHAPE_Q, SHAPE_LANG and the fixtures.
+# tests/bin/feature-2411-route-language-shapes.sh; common.sh builds SHAPE_Q, SHAPE_LANG and the fixtures.
 # Each language is held to its literal shape string, and to the properties a shape has:
 # one element, a name the language's own patterns match, distinct from the others.
 # shellcheck shell=bash

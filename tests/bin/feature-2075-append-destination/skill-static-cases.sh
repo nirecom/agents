@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Tests: skills/write-tests/SKILL.md, skills/review-tests/SKILL.md, skills/_shared/test-design.md, skills/_shared/test-design/append-vs-new.md, install/settings-allow-commands.txt, skills/review-tests/scripts/select-staged-files.sh, skills/run-tests/SKILL.md, bin/lib/test-frontmatter-fix.sh
 # Tags: scope:issue-specific
-# Part of tests/bin/feature-2075-append-destination.sh (rules/coding/file-split.md).
+# Part of tests/bin/feature-2075-append-destination-skill-static.sh (rules/coding/file-split.md).
 # Cases S1-S13: the static / script-level half of the contract. The reviewer LLM
 # actually raising the gap is TL4 and stays out of scope (plan: Confirmed non-goals),
 # so these pin the SHAPE RT-1a and WT-5 must keep for that judgement to be possible.
 
 # shellcheck source=../../lib/harness.sh
-if ! declare -f case_begin >/dev/null 2>&1; then
+if ! declare -f pass >/dev/null 2>&1; then
   AGENTS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
   source "$AGENTS_ROOT/tests/lib/harness.sh"
 fi
@@ -80,7 +80,7 @@ else
     fail "S6 RT-1a has $S6_COUNT backticked bash command spans, expected at least 2"
 fi
 S6_BAD="$(printf '%s\n' "$S6_SPANS" | grep -cE '&&|\||;' || true)"
-assert_eq "S6 no RT-1a command span chains or pipes" "0" "$S6_BAD"
+check_eq "S6 no RT-1a command span chains or pipes" "0" "$S6_BAD"
 
 # ── S7 the shared prompt gained the pointer and stayed under its HARD limit ─
 case_ran S7
@@ -130,11 +130,11 @@ run_select() {
 }
 
 run_select
-assert_eq "S10 default selection exit code" "0" "$SRC"
-assert_eq "S10 default selection lists the added and the modified file" "added.txt tracked.txt" "$SOUT"
+check_eq "S10 default selection exit code" "0" "$SRC"
+check_eq "S10 default selection lists the added and the modified file" "added.txt tracked.txt" "$SOUT"
 run_select --added-only
-assert_eq "S10 --added-only exit code" "0" "$SRC"
-assert_eq "S10 --added-only lists the added file alone" "added.txt" "$SOUT"
+check_eq "S10 --added-only exit code" "0" "$SRC"
+check_eq "S10 --added-only lists the added file alone" "added.txt" "$SOUT"
 
 # ── S11 the gap predicate reads `viable`, never `verdict` (C1 regression) ──
 case_ran S11
@@ -152,14 +152,14 @@ else
     fail "S12 append-vs-new.md never mentions cross-hook / distinct-layer, so it never rules them out"
 fi
 S12_LOOSE="$(printf '%s\n' "$TDA_TEXT" | grep -E 'cross-hook|distinct-layer' | grep -cvE 'not|never|Not|NOT|only' || true)"
-assert_eq "S12 every cross-hook / distinct-layer mention is a negation" "0" "$S12_LOOSE"
+check_eq "S12 every cross-hook / distinct-layer mention is a negation" "0" "$S12_LOOSE"
 assert_match "S12 RT-1a denies any dup-group-keep waiver" \
     'dup-group-keep.*(NOT|not|never)|(NOT|not|never).*dup-group-keep' "$RT1A_BLOCK"
 assert_match "S12 RT-1a validates the tag against the excluded column" 'excluded' "$RT1A_BLOCK"
 assert_match "S12 RT-1a validates the tag against the reason column" 'reason' "$RT1A_BLOCK"
 # #2685 S12: the tag validation covers time only; size is caught by the viable-gap predicate.
 assert_match "S12 RT-1a names the time-hard-limit claim it validates" 'time-hard-limit' "$RT1A_BLOCK"
-assert_eq "S12 RT-1a no longer validates a size-hard-limit claim against excluded" "0" \
+check_eq "S12 RT-1a no longer validates a size-hard-limit claim against excluded" "0" \
     "$(printf '%s\n' "$RT1A_BLOCK" | grep -E 'size-hard-limit' | grep -c 'excluded' || true)"
 
 # ── S13 both listing call sites go through the CLI and honour added-only ───
@@ -171,7 +171,7 @@ case_ran S13
 SEL_TEXT="$(cat "$SELECT_SH" 2>/dev/null)"
 LIST_CLI="$AGENTS_ROOT/bin/list-staged-review-paths.js"
 S13_RAW="$(printf '%s\n' "$SEL_TEXT" | grep -c 'diff --cached' || true)"
-assert_eq "S13 select-staged-files.sh no longer runs git diff --cached itself" "0" "$S13_RAW"
+check_eq "S13 select-staged-files.sh no longer runs git diff --cached itself" "0" "$S13_RAW"
 S13_SITES="$(printf '%s\n' "$SEL_TEXT" | grep -c 'list-staged-review-paths\.js' || true)"
 S13_FILTERED="$(printf '%s\n' "$SEL_TEXT" | grep 'list-staged-review-paths\.js' | grep -cE 'added-only|ADDED' || true)"
 if [[ "$S13_SITES" -ge 2 ]]; then
@@ -179,7 +179,7 @@ if [[ "$S13_SITES" -ge 2 ]]; then
 else
     fail "S13 expected at least 2 list-staged-review-paths.js call sites, found $S13_SITES"
 fi
-assert_eq "S13 every call site passes the added-only flag" "$S13_SITES" "$S13_FILTERED"
+check_eq "S13 every call site passes the added-only flag" "$S13_SITES" "$S13_FILTERED"
 assert_match "S13 the script accepts the --added-only flag" '\-\-added-only' "$SEL_TEXT"
 assert_match "S13 bin/list-staged-review-paths.js knows the --diff-filter=A spelling" \
     '\-\-diff-filter=A' "$(cat "$LIST_CLI" 2>/dev/null)"
@@ -214,14 +214,14 @@ else
     fail "S24 fixture did not reach a merge in progress"
 fi
 run_select
-assert_eq "S24 merging: default output drops main's test and impl, keeps the branch test" "tests/branch-new.sh" "$SOUT"
+check_eq "S24 merging: default output drops main's test and impl, keeps the branch test" "tests/branch-new.sh" "$SOUT"
 run_select --added-only
-assert_eq "S24 merging: --added-only drops main's added test too" "tests/branch-new.sh" "$SOUT"
+check_eq "S24 merging: --added-only drops main's added test too" "tests/branch-new.sh" "$SOUT"
 # undecidable (octopus-shaped MERGE_HEAD): nothing is dropped, the old behaviour.
 S24_HEAD="$(head -n 1 "$S24REPO/.git/MERGE_HEAD")"
 printf '%s\n%s\n' "$S24_HEAD" "$S24_HEAD" > "$S24REPO/.git/MERGE_HEAD"
 run_select
-assert_eq "S24 undecidable merge state excludes nothing" "impl.js tests/branch-new.sh tests/main-a.sh" "$SOUT"
+check_eq "S24 undecidable merge state excludes nothing" "impl.js tests/branch-new.sh tests/main-a.sh" "$SOUT"
 
 # ── S14-S19 the RULES the steps must carry, not merely their labels ────────
 # S1-S13 pin that WT-5 / RT-1a exist and which COLUMNS they read. The rules a
@@ -300,9 +300,9 @@ if [[ -f "$S20_LIB" ]]; then
         printf '%s\n' "${#TFM_TOKENS[@]}"
         printf '%s\n' "${TFM_TOKENS[2]-}"
     ) > "$TMPDIR_BASE/s20.out" 2>/dev/null
-    assert_eq "S20 the shared tokenizer exposes all three tokens" "3" \
+    check_eq "S20 the shared tokenizer exposes all three tokens" "3" \
         "$(sed -n 1p "$TMPDIR_BASE/s20.out")"
-    assert_eq "S20 a NON-first source token is still reachable for Tier 2 overlap" \
+    check_eq "S20 a NON-first source token is still reachable for Tier 2 overlap" \
         "src/c.js" "$(sed -n 2p "$TMPDIR_BASE/s20.out")"
 else
     fail "S20 bin/lib/test-frontmatter-fix.sh is missing — the Tier 2 token axis cannot be checked"
@@ -325,7 +325,7 @@ assert_no_match "S22 the per-source invocation wording is gone" 'once per distin
 # ── S23 the split size 50 lives once, in append-vs-new.md (CPR-SSOT) ───────
 case_ran S23
 S23_COUNT="$(grep -cwE '50' "$TD_APPEND" 2>/dev/null || true)"
-assert_eq "S23 append-vs-new.md states the split size 50 on exactly one line" "1" "${S23_COUNT:-0}"
+check_eq "S23 append-vs-new.md states the split size 50 on exactly one line" "1" "${S23_COUNT:-0}"
 assert_match "S23 RT-1a points at append-vs-new.md for the split rule" 'append-vs-new\.md' "$RT1A_BLOCK"
 assert_match "S23 WT-5 points at append-vs-new.md for the split rule" 'append-vs-new\.md' "$WT5_BLOCK"
 assert_no_match "S23 RT-1a does not copy the number 50" '(^|[^0-9])50([^0-9]|$)' "$RT1A_BLOCK"
