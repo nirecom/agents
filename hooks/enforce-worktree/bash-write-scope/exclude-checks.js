@@ -4,10 +4,14 @@ const { isExcluded } = require("../shared-cmd-utils");
 const { isGhWriteIR } = require("../../lib/bash-write-patterns");
 const { parse } = require("../../lib/command-ir");
 const { extractStagedFiles } = require("../../lib/bash-write-targets");
+const { isUnplaceableTarget } = require("./target-normalize");
 
 // EXCLUDE check for file-target writes and git commit (staged files).
 function isWriteTargetAllExcluded(cmd, targets, repoRoot, patterns) {
   if (!patterns || patterns.length === 0) return false;
+  // An unplaceable spelling (#1840) is never EXCLUDE-satisfiable: the glob would match the
+  // spelling, not the file the shell writes.
+  if (Array.isArray(targets) && targets.some(isUnplaceableTarget)) return false;
   const isGitCommit = /\bgit\s+(?:-\S+(?:\s+[^-|;&\s]\S*)?\s+)*commit\b/.test(cmd);
 
   if (isGitCommit) {

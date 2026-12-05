@@ -186,11 +186,13 @@ run_C4_session_ctx_trace() {
 
     # Route 3 - handle-bash-write.js:239, the outside-scope branch. Target is outside
     # both the repo and the workflow dir, so the ALLOW here comes from a different
-    # disjunct than routes 1/2 — which is why it gets its own row.
+    # disjunct than routes 1/2 — which is why it gets its own row. The target is a sibling of
+    # the workflow dir in node notation, native on every OS (a /elsewhere/... spelling is an
+    # MSYS mount on win32 and blocks with the notation hint, #1840).
     _c4_route "route3 outside-scope write (enforce-worktree)" "$EW_HOOK" \
-        "$(_c4_bash "cp a.txt /elsewhere/plain-note.txt")" \
-        "$(_c4_bash "cp a.txt /elsewhere/wsid.off-clearance")" \
-        "$(_c4_bash "cp a.txt /elsewhere/issue-2108-survey.off-clearance")"
+        "$(_c4_bash "cp a.txt ${w%/*}/c4-elsewhere/plain-note.txt")" \
+        "$(_c4_bash "cp a.txt ${w%/*}/c4-elsewhere/wsid.off-clearance")" \
+        "$(_c4_bash "cp a.txt ${w%/*}/c4-elsewhere/issue-2108-survey.off-clearance")"
 
     # Route 4 - block-clearance-token-write/dispatch.js:90, the Edit/Write path.
     tp='{"session_id":"wsid","tool_name":"Write","tool_input":{"file_path":"/tmp/wsid.off-clearance","content":"x"}}'

@@ -4,22 +4,25 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("../lib/limited-child-process");
-const { normalizeCwd } = require("../lib/path-normalize");
+const { classifyPathNotation, toNativeOrNull } = require("../lib/path-normalize");
 const { parseCdCommand, parseCdCommandInInterpreter, extractGitScopeFlagsFromArgv } = require("../lib/parse-git-args");
 const { parse } = require("../lib/command-ir");
 const { resolveGitArgvForSegment, isGitWriteArgv } = require("../lib/bash-write-patterns/git-write-ir");
 
-// Normalize a path to Windows form when possible. Handles Git Bash style
-// `/<drive>/path` → `<DRIVE>:\path` and `<drive>:/path` → `<drive>:\path` on win32.
+// The native spelling of raw when the path-notation entry point can place it; an unnormalizable
+// value (an MSYS mount such as /tmp/x on win32) comes back unchanged for the caller to classify.
 function toWindowsPath(raw) {
   if (!raw) return raw;
-  const driveMatch = raw.match(/^\/([a-zA-Z])(\/.*)?$/);
-  if (driveMatch) {
-    return driveMatch[1].toUpperCase() + ":\\" +
-      (driveMatch[2] || "").replace(/\//g, "\\").replace(/^\\/, "");
-  }
-  if (process.platform === "win32" && /^[a-zA-Z]:\//.test(raw)) return raw.replace(/\//g, "\\");
-  return raw;
+  const r = classifyPathNotation(raw);
+  return r.kind === "unnormalizable" ? raw : r.path;
+}
+
+// spawnDirOf(p) -> the directory to hand git as cwd: the native form of a non-empty string, null
+// when that string is unnormalizable (no spawn: git would read /tmp/x as <drive>:\tmp\x, #1840),
+// and p itself otherwise so each caller keeps its own handling of a missing value.
+function spawnDirOf(p) {
+  if (typeof p !== "string" || p === "") return p;
+  return toNativeOrNull(p);
 }
 
 // Trivalue (#885 Axis A):
@@ -29,14 +32,10 @@ function toWindowsPath(raw) {
 //   null  → indeterminate: git rev-parse ran but returned non-zero
 //           (non-git CWD, broken repo, etc.). Callers should treat null as
 //           "checked but unresolved" — by convention block-side under
-//           enforce-worktree (see #885 plan).
-function isMainCheckout(repoCwd) {
-  // Normalize POSIX-form paths (e.g. /<drive>/git/agents from Git Bash) so
-  // spawnSync cwd resolves correctly on Windows. Symmetric with
-  // findRepoRootForBash lines 201-203; toWindowsPath is a no-op on POSIX.
-  if (typeof repoCwd === "string" && /^\/[a-zA-Z]\//.test(repoCwd)) {
-    repoCwd = toWindowsPath(repoCwd);
-  }
+//           enforce-worktree (see #885 plan). An unnormalizable path is null too.
+function isMainCheckout(rawCwd) {
+  const repoCwd = spawnDirOf(rawCwd);
+  if (repoCwd === null) return null;
   try {
     const common = spawnSync("git", ["rev-parse", "--git-common-dir"], {
       cwd: repoCwd, encoding: "utf8", timeout: 2000,
@@ -107,7 +106,8 @@ function resolveScopeValue(raw) {
     if (!home) return AMBIGUOUS_SCOPE;
     value = home + value.slice(1);
   }
-  const win = toWindowsPath(value);
+  const win = toNativeOrNull(value);
+  if (win === null) return AMBIGUOUS_SCOPE;        // unnormalizable notation (#1840)
   const isAbsolute = win.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(win);
   if (!isAbsolute) return AMBIGUOUS_SCOPE;         // relative → cannot resolve safely
   return win;
@@ -196,12 +196,10 @@ function findRepoRootForBash(cmd, toolCwd) {
   // Prefer the Bash tool's explicit cwd (#286) over process.cwd() when neither a
   // git write-scope selector nor a leading cd names a start directory. Under
   // fail-closed, force the CWD repo (never the ambiguous redirected path).
-  let startDir = failClosed
+  const startDir = spawnDirOf(failClosed
     ? (toolCwd || process.cwd())
-    : (cArg || cdArg || toolCwd || process.cwd());
-  if (typeof startDir === "string" && /^\/[a-zA-Z]\//.test(startDir)) {
-    startDir = toWindowsPath(startDir);
-  }
+    : (cArg || cdArg || toolCwd || process.cwd()));
+  if (startDir === null) return null;
   try {
     const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd: startDir, encoding: "utf8", timeout: 2000,
@@ -226,9 +224,11 @@ function normalizeForCompare(p) {
 
 // Resolve a directory to its containing git repo root, with normalization for compare.
 function resolveRepoRoot(startDir) {
+  const cwd = spawnDirOf(startDir);
+  if (cwd === null) return null;
   try {
     const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd: startDir, encoding: "utf8", timeout: 2000,
+      cwd, encoding: "utf8", timeout: 2000,
     });
     if (r.status !== 0) return null;
     const out = (r.stdout || "").trim();
@@ -240,8 +240,9 @@ function resolveRepoRoot(startDir) {
 
 function findRepoRoot(filePath) {
   let dir;
+  const normalized = spawnDirOf(filePath);
+  if (normalized === null) return null;
   try {
-    const normalized = normalizeCwd(filePath) || filePath;
     dir = path.dirname(path.resolve(normalized));
   } catch (e) {
     return null;
@@ -276,8 +277,9 @@ function findRepoRoot(filePath) {
 // Shared object store of the repo containing `dir` (identical for a main checkout
 // and all its linked worktrees), normalized for compare; null when unresolvable.
 function getGitCommonDir(dir) {
+  const cwd = spawnDirOf(dir);
+  if (cwd === null) return null;
   try {
-    const cwd = toWindowsPath(dir);
     const r = spawnSync("git", ["rev-parse", "--git-common-dir"], { cwd, encoding: "utf8", timeout: 2000 });
     if (r.error || r.status !== 0) return null;
     const out = (r.stdout || "").trim();

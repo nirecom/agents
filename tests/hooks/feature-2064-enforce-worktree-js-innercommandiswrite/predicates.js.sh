@@ -59,10 +59,10 @@ if (pred === "prov" || pred === "kind") {
   const { detectWritePredicate } = require(A + "/hooks/enforce-worktree/write-detector");
   const r = detectWritePredicate(parse(FIX[id]));
   out = r ? r.name : "null";
-} else if (pred === "everyExcl" || pred === "outsideScope" || pred === "underWf") {
+} else if (pred === "everyExcl" || pred === "everyExclMount" || pred === "outsideScope" || pred === "underWf") {
   const SC = require(A + "/hooks/enforce-worktree/bash-write-scope/segment-checks");
   const ir = parse(FIX[id]);
-  if (pred === "everyExcl") out = b(SC.isEverySegmentExcluded(ir, "/tmp/repo", ["/tmp/**", "**/tmp/**"]));
+  if (pred.startsWith("everyExcl")) { const r = SC.isEverySegmentExcluded(ir, "/tmp/repo", ["/tmp/**", "**/tmp/**", NATIVE_TMP]); out = pred === "everyExcl" ? b(r) : (r === (process.platform !== "win32") ? "as-spec" : "off-spec:" + b(r)); } // everyExclMount: win32 fails closed (#1840), elsewhere /tmp is excluded
   else if (pred === "outsideScope") out = b(SC.areAllWriteSegmentsOutsideSessionScope(ir, "/tmp/repo", ["/tmp/session"]));
   else out = b(SC.areAllWriteSegmentsUnderWorkflowDir(ir, "/tmp/repo"));
 } else {

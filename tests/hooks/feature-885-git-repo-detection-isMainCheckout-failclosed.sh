@@ -127,10 +127,12 @@ else
 fi
 
 # --- G4: spawnSync exception path → false (existing behavior) ---------------
-# Trigger via a cwd that doesn't exist: spawnSync throws ENOENT.
+# Trigger via a cwd that doesn't exist: spawnSync throws ENOENT. The path is native on every OS
+# (a path under G3's already-removed temp dir, node notation): a POSIX-only spelling such as /nonexistent/...
+# is an unnormalizable MSYS mount on win32 and returns null without spawning (#1840).
 out=$(run_with_timeout 8 node -e "
 const m = require('$MODULE_NODE');
-const r = m.isMainCheckout('/nonexistent/path/that/should/not/exist/zzz');
+const r = m.isMainCheckout('$TMPDIR_NODE/missing/path/zzz');
 if (r !== false) { console.error('expected false on exception, got: '+JSON.stringify(r)); process.exit(2); }
 console.log('OK');
 " 2>&1)

@@ -3,7 +3,7 @@
 const { findRepoRoot, normalizeForCompare } = require("../git-repo-detection");
 const { isAllowedScratchpadTarget } = require("../../lib/claude-scratchpad-base");
 const { expandStaticShellTokens } = require("../../lib/bash-write-targets/helpers");
-const { isContainedUnder, normalizeTarget } = require("./target-normalize");
+const { isContainedUnder, normalizeTarget, isUnplaceableTarget } = require("./target-normalize");
 
 function isInSessionScope(repoRoot, sessionRoots) {
   if (!repoRoot) return false;
@@ -19,7 +19,7 @@ function areAllBashTargetsOutsideSessionScope(targets, sessionRoots) {
     const t = normalizeTarget(rawT);
     // Malformed target → fail-closed: treat as in-session (not outside scope) so
     // the command is not silently allowed. Return false = "not all outside".
-    if (t.malformed === true) return false;
+    if (t.malformed === true || isUnplaceableTarget(t)) return false;
     // Strip surrounding shell quotes from the path (some extractors return raw
     // token strings that include the original quotes) — the quote-strip that used
     // to live in universal-target-allow's caller is centralized here (CPR-SSOT).
@@ -59,7 +59,7 @@ function areAllBashTargetsUnderPlansDir(targets) {
     const normDefaultPlans = nodePath.resolve(nodePath.join(os.homedir(), ".workflow-plans"));
     const isUnder = (rawT) => {
       const t = normalizeTarget(rawT);
-      if (t.malformed === true) return false; // fail-closed: not provably under plans-dir
+      if (t.malformed === true || isUnplaceableTarget(t)) return false; // fail-closed: not provably under plans-dir
       const raw = String(t.path).replace(/^["']|["']$/g, ""); // strip surrounding quotes
       let resolved = raw;
       if (raw.includes("$") || raw.includes("~")) {
@@ -88,7 +88,7 @@ function areAllBashTargetsUnderClaude(targets) {
     const nodePath = require("path");
     const isUnder = (rawT) => {
       const t = normalizeTarget(rawT);
-      if (t.malformed === true) return false;
+      if (t.malformed === true || isUnplaceableTarget(t)) return false;
       const raw = String(t.path).replace(/^["']|["']$/g, "");
       let resolved = raw;
       if (raw.includes("$") || raw.includes("~")) {

@@ -6,12 +6,11 @@
 // separator, inside a substitution, or after a non-leading head.
 // cdTailInvocation is the one named exception (#982, worktree-command.js only).
 
-const path = require("path");
 const { parse, analysisOf } = require("../../lib/command-ir");
 const { ASSIGN_RE } = require("../../lib/command-ir/effective");
 const { syncRaw } = require("../../lib/command-ir/segments");
 const { stripQuotedArgs } = require("../../lib/strip-quoted-args");
-const { normalizeCwd } = require("../../lib/path-normalize");
+const { comparablePathSpelling } = require("../../lib/path-normalize");
 
 function parseWithoutNesting(cmd) {
   if (!cmd || typeof cmd !== "string") return null;
@@ -118,9 +117,11 @@ const CASE_INSENSITIVE_FS = process.platform === "win32" || process.platform ===
 function gitCDirIsRepo(cDirs, repoRoot, foldCase = CASE_INSENSITIVE_FS) {
   if (!Array.isArray(cDirs) || cDirs.length === 0) return true;
   if (cDirs.length > 1 || !repoRoot) return false;
+  // #1840: a spelling the hook cannot place (an MSYS mount on win32) never matches a native root.
   try {
-    const normC = path.resolve(normalizeCwd(cDirs[0]) || cDirs[0]);
-    const normBase = path.resolve(normalizeCwd(repoRoot) || repoRoot);
+    const normC = comparablePathSpelling(cDirs[0]);
+    const normBase = comparablePathSpelling(repoRoot);
+    if (normC === null || normBase === null) return false;
     return foldCase ? normC.toLowerCase() === normBase.toLowerCase() : normC === normBase;
   } catch (_) { return false; }
 }

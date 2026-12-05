@@ -99,6 +99,25 @@ or parent directories treated as in-scope for gh write scope checks. If an entry
 is not itself a git repo, its immediate subdirectories are scanned (depth 1)
 and any git repos found are added. The CWD repo is always included.
 
+The subdirectory scan judges each entry from the filesystem first (`subdir-repo-probe.js`,
+`lstat` only), because one git spawn per subdirectory exhausted the decision time limit (#3236).
+No `.git`, or a `.git` directory missing `HEAD` / `objects` / `refs`, is "none" and spawns no git.
+A plain `.git` directory, or a `.git` file whose registration round-trips, is "repo". Every other
+layout — a symlinked `.git`, a `commondir`, core `worktree` / true `bare` / `[include` /
+`extensions.worktreeConfig` in the config (the common config for a linked worktree), a
+`config.worktree` in the git dir or (linked worktree) its registered gitdir, a gitlink, an `lstat` error, or any `GIT_DIR`-style discovery variable in the env — is "undecidable"
+and goes to git, so the scan never decides a layout git could read differently. Session roots
+(gh write scope) trust a "repo" result; narrowed roots (`git -C` policy) send it to their own
+resolver too, so the GIT_*-free resolution keeps the final say. Roots are resolved lazily, only
+when a target reaches the session-scope check.
+
+Path notation (#1840, win32 only): a Bash write target or an Edit/Write path spelled as an MSYS
+mount (`/tmp/...`, any POSIX absolute path other than `/<drive>/...`) cannot be converted to a
+Windows path, so the hook cannot prove it lies outside the checkout. Such a target stops every
+allow and blocks with a hint naming the drive-letter rewrite; `/<drive>/...` and `C:/...` are
+converted and judged like the native spelling. Device sinks (`/dev/null` ...) are the one
+exception. POSIX hosts are unchanged.
+
 ## Quote-span analysis (SSOT)
 
 Every predicate that needs to know whether a character sits

@@ -303,9 +303,13 @@ assert_guard() {
 case_begin "e2e-supervisor-observed-allow" "hooks/enforce-worktree.js"
 assert_guard "E2E S2-1 variable root, no redirect: allow"   allow "node \"$AMR_REF/bin/supervisor-write-alert\" --session s"
 assert_guard "E2E S2-1 variable root, 2>&1: allow"          allow "node \"$AMR_REF/bin/supervisor-write-alert\" --session s 2>&1"
-assert_guard "E2E S2-1 variable root, > /tmp/x: allow"      allow "bash \"$AMR_REF/bin/supervisor-findings-codex\" --session s > /tmp/x 2>&1"
+# #1840: on win32 /tmp/x is an MSYS mount spelling the hook cannot turn into a Windows path, so
+# the two /tmp/x rows block there (POSIX keeps allow). The notation hint in the reason and the
+# native-sink twins (same calls, drive-letter sink, allowed) are pinned in
+# tests/hooks/fix-1840-enforce-worktree-notation-parity.js.
+assert_guard "E2E S2-1 variable root, > /tmp/x: allow (win32: block)" "$(node -p "process.platform==='win32'?'block':'allow'")" "bash \"$AMR_REF/bin/supervisor-findings-codex\" --session s > /tmp/x 2>&1"
 assert_guard "E2E S2-1 literal root, no redirect: allow"    allow "node \"$ROOT_NODE/bin/supervisor-write-alert\" --session s"
-assert_guard "E2E S2-1 literal root, > /tmp/x: allow"       allow "bash \"$ROOT_NODE/bin/supervisor-findings-codex\" --session s > /tmp/x 2>&1"
+assert_guard "E2E S2-1 literal root, > /tmp/x: allow (win32: block)" "$(node -p "process.platform==='win32'?'block':'allow'")" "bash \"$ROOT_NODE/bin/supervisor-findings-codex\" --session s > /tmp/x 2>&1"
 case_end
 
 # Security rows: an in-repo write target keeps Bug 2 out, so the predicate decides.
@@ -330,7 +334,9 @@ case_end
 # row to block; the twins pin that the predicate, not some earlier path, decides.
 case_begin "e2e-supervisor-wiring" "hooks/enforce-worktree.js"
 HD_ARG="--note 'see <<EOF'"
-assert_guard "E2E wiring: literal-root call reaching the predicate is allowed" allow \
+# #1840: on win32 /tmp/a is an MSYS mount spelling the hook cannot place, so this row blocks
+# there; the predicate wiring is pinned by the POSIX allow and by the twins below.
+assert_guard "E2E wiring: literal-root call reaching the predicate is allowed (win32: blocked)" "$(node -p "process.platform==='win32'?'block':'allow'")" \
     "node \"$ROOT_NODE/bin/supervisor-write-alert\" $HD_ARG > /tmp/a 2>&1"
 assert_guard "E2E wiring twin: variable-root call reaching the predicate is blocked" block \
     "node \"$AMR_REF/bin/supervisor-write-alert\" $HD_ARG > /tmp/a"

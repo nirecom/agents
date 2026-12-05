@@ -9,7 +9,7 @@ const { parse } = require(A + "/hooks/lib/command-ir");
 const T = require(A + "/hooks/lib/bash-write-targets");
 const NL = "\n";
 const BS = String.fromCharCode(92);
-const GT = ">";
+const GT = ">"; const NATIVE_TMP = require("os").tmpdir().split(BS).join("/"); // placeable on every OS (#1840)
 
 const DISPATCH = 'bash "$AGENTS_MAIN_ROOT/bin/github-issues/issue-create-dispatch.sh"';
 const EVIL     = 'bash /tmp/evil.sh';
@@ -90,7 +90,7 @@ const FIX = {
   // Section 8 — consumer level
   S8b: 'echo hi && eval "cat <<' + "'EOF'" + '"',
   S8c: 'echo hi && echo "$(cat <<' + "'EOF'" + ')"',
-  S8i: 'echo hi ' + GT + ' /tmp/o.txt',
+  S8i: 'echo hi ' + GT + ' "' + NATIVE_TMP + '/o.txt"', S8o: 'echo hi ' + GT + ' /tmp/o.txt', // S8o: an MSYS mount spelling on win32
   S8j: DISPATCH + TRUNC_SUBST + ' && echo ok',
   S8l: 'rm -rf /tmp/pwn',
   S8m: DISPATCH + ' --title x' + NL + 'rm -rf /tmp/pwn',

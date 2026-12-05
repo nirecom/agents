@@ -42,6 +42,12 @@ const { handleEditWrite } = require("./enforce-worktree/handle-edit-write");
 // SSOT for both classes and the settings.json matcher string.
 const { isEditWriteTool, isCommandTool, collectEditWritePaths } = require("./lib/write-tools");
 const { scannableCommandListOf } = require("./lib/scannable-command-list");
+const { toNativeOrNull } = require("./lib/path-normalize");
+const { describeUnnormalizableTargets } = require("./enforce-worktree/notation-hint");
+
+function isExistingDir(p) {
+  try { return fs.statSync(p).isDirectory(); } catch (_) { return false; }
+}
 
 // Hook input comes from the shared reader hooks/lib/read-stdin.js.
 const { readHookInput, readFailureReason, readFailOpenDiagnostic } = require("./lib/read-stdin");
@@ -204,11 +210,17 @@ const _toolCwd = getEffectiveCwd(toolInput.cwd, input.session_id);
       if (path.isAbsolute(fp)) derived.push(fp);
     }
   }
-  setPayloadDerivedPaths(derived);
+  // #1840 / #3236: an unnormalizable spelling never reaches the resolver, and only an existing
+  // directory can be a git cwd (a file or missing path would spawn git only to fail).
+  setPayloadDerivedPaths(derived.map(toNativeOrNull).filter((p) => p && isExistingDir(p)));
 }
 
 let repoRoot = null;
 let _writeDetector = null;
+// #1840: a Bash target the hook cannot place stops every main-checkout shape allow below,
+// and each block reason then names the target and the fix.
+let _unplaceableHit = false;
+let _notationHint = "";
 
 // Bash-tool and Edit/Write/MultiEdit-tool write-target analysis are extracted
 // into sibling modules (file-split, rules/coding/file-split.md). Each helper
@@ -223,6 +235,9 @@ if (isCommandTool(toolName)) {
   });
   repoRoot = result.repoRoot;
   _writeDetector = result.writeDetector;
+  _unplaceableHit = result._unplaceableHit === true;
+  _notationHint = describeUnnormalizableTargets(result.unplaceableTargets);
+  if (_notationHint) _notationHint = "\n" + _notationHint;
 } else if (isEditWriteTool(toolName)) {
   repoRoot = handleEditWrite({
     input, toolName, toolInput, _toolCwd, done, reportContext: _reportContext, resolveSessionId,
@@ -247,7 +262,7 @@ if (!repoRoot) {
       reason:
         "ENFORCE_WORKTREE: Bash write blocked. Reason: cannot determine repo root\n" +
         "(non-git CWD or parseFailure). If this is a legitimate non-repo write,\n" +
-        "use Edit/Write tools or set ENFORCE_WORKTREE=off." + (_writeDetector ? `\nDetected by: ${_writeDetector.detail} (${_writeDetector.name})` : ""),
+        "use Edit/Write tools or set ENFORCE_WORKTREE=off." + (_writeDetector ? `\nDetected by: ${_writeDetector.detail} (${_writeDetector.name})` : "") + _notationHint,
     });
   }
   done(); // Edit/Write/MultiEdit: fail-open maintained (staging dir writes)
@@ -266,7 +281,7 @@ if (mainCheckout !== false) {
   // Allow isolated worktree lifecycle commands (Bash only).
   // These operate on .git/worktrees/ metadata or external paths, not tracked files,
   // and must be invoked from the main worktree.
-  if (isCommandTool(toolName)) {
+  if (isCommandTool(toolName) && !_unplaceableHit) {
     const cmd = _cmdText;
     if (isAllowedWorktreeCommand(cmd, repoRoot)) done();
     if (isAllowedFastForwardMerge(cmd, repoRoot)) done();
@@ -292,7 +307,7 @@ if (mainCheckout !== false) {
       _remedy +
       buildAltTargetRemedy() + "\n" +
       "Or set ENFORCE_WORKTREE=off in agents config to allow direct main work." +
-      (isCommandTool(toolName) ? describeVariableScriptPath(_cmdText) : "") + (_writeDetector ? `\nDetected by: ${_writeDetector.detail} (${_writeDetector.name})` : ""),
+      (isCommandTool(toolName) ? describeVariableScriptPath(_cmdText) : "") + (_writeDetector ? `\nDetected by: ${_writeDetector.detail} (${_writeDetector.name})` : "") + _notationHint,
   });
 }
 
@@ -305,7 +320,7 @@ if (currentBranch && protectedBranches.includes(currentBranch)) {
       "Switch to a feature branch before writing.\n" +
       "Run: git switch -c feature/<task-name>\n" +
       buildAltTargetRemedy() + "\n" +
-      "Or set ENFORCE_WORKTREE=off in agents config." + (_writeDetector ? `\nDetected by: ${_writeDetector.detail} (${_writeDetector.name})` : ""),
+      "Or set ENFORCE_WORKTREE=off in agents config." + (_writeDetector ? `\nDetected by: ${_writeDetector.detail} (${_writeDetector.name})` : "") + _notationHint,
   });
 }
 

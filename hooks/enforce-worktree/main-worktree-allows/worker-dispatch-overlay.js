@@ -11,7 +11,7 @@
 
 const path = require("path");
 const { spawnSync } = require("../../lib/limited-child-process");
-const { normalizeCwd } = require("../../lib/path-normalize");
+const { toNativeOrNull } = require("../../lib/path-normalize");
 const { normalizeForCompare } = require("../git-repo-detection");
 const { getSessionRepoRoots } = require("../session-scope");
 const {
@@ -36,8 +36,21 @@ const GIT_TIMEOUT_MS = 2000;
 const CONTROL_SEG_RE = /^[a-z0-9_-]+\.control$/i;
 const PAYLOAD_NAME_RE = /^worker-[a-z0-9]+(?:-[a-z0-9]+)*\.json$/i;
 
+// #1840: a spelling the hook cannot place (an MSYS mount on win32) throws; every caller sits in a
+// try whose catch is the fail-closed exit.
+function nativeOf(p) {
+  const n = toNativeOrNull(p);
+  if (n === null) throw new Error(`unplaceable path notation: ${p}`);
+  return n;
+}
+
 function normLower(p) {
-  return path.resolve(normalizeCwd(p) || p).toLowerCase();
+  return path.resolve(nativeOf(p)).toLowerCase();
+}
+
+function compareFormOrNull(p) {
+  const n = toNativeOrNull(p);
+  return n === null ? null : normalizeForCompare(n);
 }
 
 /**
@@ -86,10 +99,10 @@ function isSafeValue(v) {
 function isControlDirPayload(token) {
   try {
     if (!isSafeValue(token)) return false;
-    const normTok = normalizeForCompare(normalizeCwd(token) || token);
+    const normTok = compareFormOrNull(token);
     if (!normTok) return false;
     return listStateRoots().some((wf) => {
-      const normWf = wf ? normalizeForCompare(normalizeCwd(wf) || wf) : null;
+      const normWf = wf ? compareFormOrNull(wf) : null;
       if (!normWf || !normTok.startsWith(normWf + path.sep)) return false;
       const segs = normTok.slice(normWf.length + 1).split(/[\\/]/);
       return segs.length === 2 && CONTROL_SEG_RE.test(segs[0]) && PAYLOAD_NAME_RE.test(segs[1]);
@@ -114,7 +127,7 @@ function targetMainRootOf(root) {
       if (!m) continue;
       const raw = m[1].trim();
       if (!raw) return null;
-      return normalizeForCompare(normalizeCwd(raw) || raw);
+      return compareFormOrNull(raw);
     }
     return null;
   } catch (_e) {
@@ -204,8 +217,8 @@ function matchWorkerDispatchOverlay(cmd, repoRoot) {
   if (!WORKER_NAMES.includes(worker)) return null;
 
   // (10) Lock 2 — argv <target-main-root> is the repo under judgement.
-  const argRoot = normalizeForCompare(normalizeCwd(toks[3].value) || toks[3].value);
-  const judgedRoot = normalizeForCompare(normalizeCwd(repoRoot) || repoRoot);
+  const argRoot = compareFormOrNull(toks[3].value);
+  const judgedRoot = compareFormOrNull(repoRoot);
   if (!argRoot || !judgedRoot) return null;
   if (argRoot !== judgedRoot) return null;
 
