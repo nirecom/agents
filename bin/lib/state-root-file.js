@@ -2,6 +2,7 @@
 // One JSON file directly under the first state root (listStateRoots()[0]), read and written whole.
 //   stateRootFile(name) -> absolute path; readJsonFile(p) -> the parsed value, or null when absent or unparsable;
 //   writeJsonAtomic(p, value) -> writes a temp sibling, then renames it over p (a reader never sees a partial file).
+// A record meant to last keeps a dot out of its name: zombie-cleanup reaps a dotted .json by its 30-day mtime.
 
 const fs = require("fs");
 const path = require("path");

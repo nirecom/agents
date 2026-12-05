@@ -6,6 +6,7 @@
 // activity time, and every other `*.json` as a sidecar it never reads: kept while `<owner>.json`
 // exists, else removed only after CONTROL_RETENTION_DAYS (30) of mtime. Before #2804 a receipt
 // (no created_at / events) was age 0 and removed by the next SessionStart of any session.
+// #3205: a `<sid>.json` whose raw parse is not session state shaped (`{}`) is kept, not judged by time.
 // TL3 gap: the real SessionStart call (hooks/session-start.js cleanupZombies(7)); the debris here is
 // fabricated with fs + utimes. Mitigation: bin/check-verification-gate.sh category hook-registration.
 "use strict";
@@ -165,16 +166,16 @@ caseEnd();
 
 caseBegin("state-without-activity-time", "hooks/workflow-state/state-io/zombie-cleanup.js");
 {
-  // A `<sid>.json` is state by name: lastActivityMs() is 0 when no created_at / events[].at parses,
-  // so a parseable state with no activity time is reclaimed at once (mtime is never consulted).
-  // An unparseable `<sid>.json` throws in JSON.parse and is skipped, i.e. kept, without stopping the sweep.
+  // Only a `<sid>.json` with the session state shape is judged by its retention (#3205); any other shape (`{}`)
+  // is kept. lastActivityMs() is 0 when no created_at / events[].at of a shaped state parses, so it is reclaimed
+  // at once (mtime is never consulted). An unparseable `<sid>.json` is skipped, i.e. kept, without stopping the sweep.
   put("z17-recent.json", v2("z17-recent", 1, 0.1));
   put("z17-empty.json", {});
   put("z17-badtime.json", { version: 2, session_id: "z17-badtime", created_at: "not a date", events: [{ seq: 1, at: "never" }] });
   put("z17-corrupt.json", "{ not json");
   const threw = sweep();
   check("no-activity: the sweep does not throw", threw === null, threw);
-  check("no-activity: a state with no created_at / events (fresh mtime) is reclaimed", !exists("z17-empty.json"), "z17-empty.json kept");
+  check("no-activity: a `{}` file, not session state shaped, is kept (#3205)", exists("z17-empty.json"), "z17-empty.json removed");
   check("no-activity: a state whose times do not parse (fresh mtime) is reclaimed", !exists("z17-badtime.json"), "z17-badtime.json kept");
   check("no-activity: an unparseable state is skipped and kept", exists("z17-corrupt.json"), "z17-corrupt.json removed");
   check("no-activity: a recent valid sibling state is kept in the same run", exists("z17-recent.json"), "z17-recent.json removed");

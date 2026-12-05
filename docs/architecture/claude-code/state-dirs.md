@@ -332,11 +332,19 @@ renaming it needs a migration. Rule:
   the session ended counts as the newest file, so it restarts the 30 days.
 - `zombie-cleanup` judges `<wf>/<sid>.json` state files by 30 days since their
   last activity (`STATE_RETENTION_DAYS`, equal to the control-dir retention,
-  because the state file holds the state handoff records); markers keep 7 days. A
+  because the state file holds the state handoff records); markers keep 7 days.
+  It deletes only a file whose stem has the session id form and whose raw
+  parse has the session state shape (a string `session_id`, plus an `events`
+  array or a `steps` object). A `.json` of another shape, such as a completion
+  record directly under the state root (`pm-id-migration.json`,
+  `tracker-pm-field-kept.json`), cannot be judged, so it is kept and never
+  cleaned up automatically. Before #3205 the sweep read such a record as an
+  expired state and deleted it, so `/migrate` asked for the migration again. A
   `.json` whose stem is not a session id (a sidecar such as
   `<sid>.confirm-plan-receipt-<stage>.json`) is never read as state: it is kept
   while `<owner>.json` exists (owner = the stem before the first dot), and
-  removed after 30 days by mtime otherwise. Before #2804 a SessionStart in any
+  removed after 30 days by mtime otherwise. A record meant to last therefore
+  keeps a dot out of its name: with a dot it falls under this mtime rule. Before #2804 a SessionStart in any
   session, a subagent compact included, deleted a live presentation receipt.
 - `zombie-cleanup` removes regular files directly under `<wf>/worker-logs/`
   older than 30 days. It uses `lstat`: a symlinked `worker-logs` or entry is

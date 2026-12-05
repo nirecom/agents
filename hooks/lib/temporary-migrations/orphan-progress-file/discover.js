@@ -7,6 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const { SESSION_ID_VALID_RE } = require("../../../workflow-state/state-io/core");
 const { listStateRoots } = require("../../../workflow-state/state-io/state-root");
+const { isSessionStateShape } = require("../../../workflow-state/state-io/state-shape");
 const { stateAncestors, resolveFirstSid } = require("../../../workflow-state/state-ancestry");
 const { getPlansArtifactPath } = require("../../plans-artifact-registry");
 const { getWorkflowPlansDir } = require("../../workflow-plans-dir");
@@ -34,6 +35,14 @@ function readDir(dir, required) {
   }
 }
 
+// A parsable .json without the session state shape (a record such as pm-id-migration.json) is no state;
+// one that cannot be read or parsed is left to readState, which reports it as unreadable.
+function isNonSessionJson(p) {
+  let v;
+  try { v = JSON.parse(fs.readFileSync(p, "utf8")); } catch (_) { return false; }
+  return !isSessionStateShape(v);
+}
+
 // readStates() -> { states, unreadable }; a state that exists but cannot be read is reported, never
 // dropped silently, since its orphan progress file would otherwise look like one past the state's lifetime.
 function readStates() {
@@ -47,6 +56,8 @@ function readStates() {
       if (!name.endsWith(".json")) continue;
       const sid = name.slice(0, -5);
       if (!SESSION_ID_VALID_RE.test(sid) || states.has(sid) || !isFile(getStatePath(sid))) continue;
+      // Judge the file listed in THIS root: getStatePath(sid) may name another root's file (#3205).
+      if (isNonSessionJson(path.join(root, name))) continue;
       let st;
       try { st = readState(sid); } catch (_) { st = null; }
       if (st && typeof st === "object") states.set(sid, st);

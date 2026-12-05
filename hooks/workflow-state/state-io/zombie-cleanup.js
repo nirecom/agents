@@ -9,6 +9,7 @@ const { listStateRoots } = require("./state-root");
 const { RECEIPT_DIR_SUFFIX } = require("../../lib/instructions-loaded-receipt");
 const { WORKER_LOGS_DIRNAME } = require("./control-dir");
 const { hasPmMark } = require("../../pm-session/schema");
+const { isSessionStateShape } = require("./state-shape");
 
 // Last moment this session showed a sign of life. Since #1733 that is `created_at`
 // plus the newest `events[].at` — reading the retired `steps[*].updated_at` would
@@ -170,6 +171,8 @@ function cleanupRoot(workflowDir, maxAgeDays) {
       const state = JSON.parse(raw);
       // A PM file (archived included) is the tag and generation history: never swept (#2941).
       if (hasPmMark(state)) continue;
+      // A .json without the session state shape cannot be judged, so it is kept (fail-closed, #3205).
+      if (!isSessionStateShape(state)) continue;
       if (lastActivityMs(state) < stateCutoff) fs.unlinkSync(filePath);
     } catch (e) {
       // Unreadable, corrupt, or a subdirectory — skip THIS entry only. The sweep
