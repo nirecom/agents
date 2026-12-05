@@ -428,3 +428,7 @@ Changes: Fixed: acceptance and re-approval guidance no longer reads as if you mu
 ### FEATURE: PR #3232 (2026-12-04)
 Background: feat(#3205, #3180): split the PM name from the PM id and refuse an an...
 Changes: PM sessions now have a fixed PM id separate from their display name, so `/pm-rename` no longer rewrites the mailbox or notes. Run `/workflow-init` or `/migrate` once on each PC to migrate existing PM state.;`/pm-add` refuses an issue already covered by an assigned ancestor or descendant issue, so one issue tree never has two PMs.
+
+### FEATURE: PR #3237 (2026-12-05)
+Background: fix(#3205): keep non-session JSON records in the SessionStart sweep
+Changes: Starting a session no longer deletes the records of finished migrations and saved choices, so `/migrate` stops asking for a migration you already ran. If your record was already deleted, run `/migrate` once more.
