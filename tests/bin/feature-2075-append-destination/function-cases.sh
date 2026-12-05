@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests: bin/lib/test-route-destination.sh
 # Tags: scope:issue-specific
-# Part of tests/bin/feature-2075-append-destination.sh (rules/coding/file-split.md).
+# Part of tests/bin/feature-2075-append-destination-functions.sh (rules/coding/file-split.md).
 # Cases F1-F10 (TL1): direct calls into the source-only routing library, for the
 # boundaries the CLI's TSV cannot express — rejection statuses, key equality and
 # the rank/viable predicates as standalone functions.
@@ -30,24 +30,24 @@ else
     case_ran F1
     declare -a F1SET=()
     trd_canonicalize_set F1SET "./b.js" " a.js " "b.js" "./a.js"
-    assert_eq "F1 canonical set is deduplicated and sorted" "a.js,b.js" "$(f2075_join "${F1SET[@]}")"
+    check_eq "F1 canonical set is deduplicated and sorted" "a.js,b.js" "$(f2075_join "${F1SET[@]}")"
     declare -a F1SET2=()
     trd_canonicalize_set F1SET2 ".//./c.js"
-    assert_eq "F1 repeated ./ prefixes are all stripped" "c.js" "$(f2075_join "${F1SET2[@]}")"
+    check_eq "F1 repeated ./ prefixes are all stripped" "c.js" "$(f2075_join "${F1SET2[@]}")"
 
     # ── F2 trd_canonicalize_set / trd_normalize_token reject unsafe tokens ──
     case_ran F2
     f2075_rc() { "$@" >/dev/null 2>&1; if [[ "$?" -eq 0 ]]; then printf '0'; else printf '1'; fi; }
     declare -a F2SET=() F2SET2=()
-    assert_eq "F2 absolute path is rejected" "1" "$(f2075_rc trd_canonicalize_set F2SET "/etc/passwd")"
-    assert_eq "F2 parent-escaping token is rejected" "1" "$(f2075_rc trd_canonicalize_set F2SET2 "../outside.js")"
-    assert_eq "F2 a well-formed token is accepted" "0" "$(f2075_rc trd_normalize_token "src/ok.js")"
+    check_eq "F2 absolute path is rejected" "1" "$(f2075_rc trd_canonicalize_set F2SET "/etc/passwd")"
+    check_eq "F2 parent-escaping token is rejected" "1" "$(f2075_rc trd_canonicalize_set F2SET2 "../outside.js")"
+    check_eq "F2 a well-formed token is accepted" "0" "$(f2075_rc trd_normalize_token "src/ok.js")"
     # F2 extended: table-driven trd_normalize_token, accepted and rejected patterns (C4/#2290)
     for _f2tok in "src/ok.js" "a.ts" "lib/foo.rs"; do
-        assert_eq "F2 accept $_f2tok" "0" "$(f2075_rc trd_normalize_token "$_f2tok")"
+        check_eq "F2 accept $_f2tok" "0" "$(f2075_rc trd_normalize_token "$_f2tok")"
     done
     for _f2tok in "/etc/x" "../x" "src/a b.js"; do
-        assert_eq "F2 reject $_f2tok" "1" "$(f2075_rc trd_normalize_token "$_f2tok")"
+        check_eq "F2 reject $_f2tok" "1" "$(f2075_rc trd_normalize_token "$_f2tok")"
     done
 
     # ── F3 trd_is_in_corpus decides by canonical category allowlist (#2412) ──
@@ -64,7 +64,7 @@ else
             trd_is_in_corpus "$_p"
             _got=$?
             [[ "$_got" -ne 0 ]] && _got=1
-            assert_eq "F3 trd_is_in_corpus $_p" "$_want" "$_got"
+            check_eq "F3 trd_is_in_corpus $_p" "$_want" "$_got"
         done
     fi
     if declare -F trd_is_top_level_test >/dev/null 2>&1; then
@@ -75,7 +75,7 @@ else
 
     # ── F4 trd_set_key is order- and spelling-independent ───────────────────
     case_ran F4
-    assert_eq "F4 the same set spelled two ways yields one key" \
+    check_eq "F4 the same set spelled two ways yields one key" \
         "$(trd_set_key "a.js" "b.js")" "$(trd_set_key "./b.js" "a.js" "b.js")"
     if [[ "$(trd_set_key "a.js" "b.js")" == "$(trd_set_key "a.js" "c.js")" ]]; then
         fail "F4 different sets collapsed onto the same key"
@@ -87,12 +87,12 @@ else
     case_ran F5
     F5REPO="$(make_repo)"
     add_test_file "$F5REPO" "bin/a.sh" "a.js" "scope:common" 37
-    assert_eq "F5 line count of a known fixture" "37" "$(trd_file_lines "$F5REPO/tests/bin/a.sh")"
-    assert_eq "F5 unreadable file is a non-zero status" "1" \
+    check_eq "F5 line count of a known fixture" "37" "$(trd_file_lines "$F5REPO/tests/bin/a.sh")"
+    check_eq "F5 unreadable file is a non-zero status" "1" \
         "$(f2075_rc trd_file_lines "$F5REPO/tests/does-not-exist.sh")"
     TRD_FILE_LINES=""
     trd_file_lines "$F5REPO/tests/bin/a.sh" >/dev/null
-    assert_eq "F5 a bare call also sets the TRD_FILE_LINES global" "37" "${TRD_FILE_LINES-}"
+    check_eq "F5 a bare call also sets the TRD_FILE_LINES global" "37" "${TRD_FILE_LINES-}"
 
     # ── F9 (EQ4) trd_file_lines agrees with wc -l on every line-ending shape ─
     case_ran F9
@@ -106,10 +106,10 @@ else
     for _f9 in no-final-newline empty only-newlines crlf long-line single-char; do
         _f9want="$(wc -l < "$F9DIR/$_f9")"
         _f9want="${_f9want//[[:space:]]/}"
-        assert_eq "F9 $_f9 printed count equals wc -l" "$_f9want" "$(trd_file_lines "$F9DIR/$_f9")"
+        check_eq "F9 $_f9 printed count equals wc -l" "$_f9want" "$(trd_file_lines "$F9DIR/$_f9")"
         TRD_FILE_LINES=""
         trd_file_lines "$F9DIR/$_f9" >/dev/null
-        assert_eq "F9 $_f9 TRD_FILE_LINES equals wc -l" "$_f9want" "${TRD_FILE_LINES-}"
+        check_eq "F9 $_f9 TRD_FILE_LINES equals wc -l" "$_f9want" "${TRD_FILE_LINES-}"
     done
 
     # ── F10 (EQ5) trd_rank orders exactly like the sort pipeline it replaces ─
@@ -120,7 +120,7 @@ else
         declare -a F10ARR=("$@")
         want="$(printf '%s\n' "$@" | LC_ALL=C sort -t$'\t' -k1,1n -k2,2n -k3,3)"
         trd_rank F10ARR
-        assert_eq "F10 $name" "$want" "$(printf '%s\n' "${F10ARR[@]}")"
+        check_eq "F10 $name" "$want" "$(printf '%s\n' "${F10ARR[@]}")"
     }
     f10_check "ties on both numeric keys fall back to the path" \
         $'0\t10\ttests/bin/b.sh' $'0\t10\ttests/bin/a.sh' $'0\t10\ttests/bin/c.sh'
@@ -133,8 +133,8 @@ else
     f10_check "a single element is unchanged" $'3\t7\ttests/bin/only.sh'
     declare -a F10EMPTY=()
     trd_rank F10EMPTY; _f10rc=$?
-    assert_eq "F10 an empty array: trd_rank exits 0" "0" "$_f10rc"
-    assert_eq "F10 an empty array stays empty" "0" "${#F10EMPTY[@]}"
+    check_eq "F10 an empty array: trd_rank exits 0" "0" "$_f10rc"
+    check_eq "F10 an empty array stays empty" "0" "${#F10EMPTY[@]}"
     declare -a F10BIG=()
     for ((_i = 0; _i < 300; _i++)); do
         F10BIG+=("$(( (_i * 7) % 5 ))"$'\t'"$(( (_i * 13) % 17 ))"$'\t'"tests/bin/f$(( (_i * 31) % 300 ))_${_i}.sh")
@@ -158,11 +158,11 @@ else
     trd_rank F6RANKED2
 
     case_ran F6
-    assert_eq "F6 the fixture yields three candidates" "3" "${#F6CANDS[@]}"
-    assert_eq "F6 ranking is a permutation of the candidate set" \
+    check_eq "F6 the fixture yields three candidates" "3" "${#F6CANDS[@]}"
+    check_eq "F6 ranking is a permutation of the candidate set" \
         "$(printf '%s\n' "${F6CANDS[@]}" | LC_ALL=C sort)" \
         "$(printf '%s\n' "${F6RANKED[@]}" | LC_ALL=C sort)"
-    assert_eq "F6 ranking is idempotent" \
+    check_eq "F6 ranking is idempotent" \
         "$(printf '%s\n' "${F6RANKED[@]}")" "$(printf '%s\n' "${F6RANKED2[@]}")"
     if [[ "${F6RANKED[0]-}" == *"tests/bin/exact.sh"* ]]; then
         pass "F6 the exact match ranks first"
@@ -180,8 +180,8 @@ else
         declare -a F7OUT=()
         # shellcheck disable=SC2086  # an empty limit must pass no third argument at all
         trd_viable_candidates F7OUT F6RANKED $_f7limit
-        assert_eq "F7 limit '${_f7limit:-none}' keeps every ranked candidate" "${#F6RANKED[@]}" "${#F7OUT[@]}"
-        assert_eq "F7 limit '${_f7limit:-none}' keeps the ranked order" "$F7WANT" "$(printf '%s\n' "${F7OUT[@]}")"
+        check_eq "F7 limit '${_f7limit:-none}' keeps every ranked candidate" "${#F6RANKED[@]}" "${#F7OUT[@]}"
+        check_eq "F7 limit '${_f7limit:-none}' keeps the ranked order" "$F7WANT" "$(printf '%s\n' "${F7OUT[@]}")"
     done
     if [[ "$(printf '%s\n' "${F7OUT[@]}")" == *"tests/bin/exact.sh"* ]]; then
         pass "F7 the 40-line candidate stays viable under a 0-line limit"
@@ -228,7 +228,7 @@ else
         # Restore original by reverting the rename.
         eval "$(declare -f tdg_scan_corpus_f8_orig | sed 's/^tdg_scan_corpus_f8_orig ()/tdg_scan_corpus ()/')"
         unset -f tdg_scan_corpus_f8_orig
-        assert_eq "F8 tdg_scan_corpus called once despite 3 trd_candidates calls" "1" "$TDG_SCAN_COUNT"
+        check_eq "F8 tdg_scan_corpus called once despite 3 trd_candidates calls" "1" "$TDG_SCAN_COUNT"
         cd "$F8_OLD_PWD" || true
     fi
 
@@ -257,10 +257,10 @@ else
         [[ -n "$f11name" ]] || continue
         f11dir="$F11FLAT"; [[ "$f11root" == spec ]] && f11dir="$F11SPEC"
         cd "$f11dir" || fail "F11 $f11name could not enter the fixture repo"
-        assert_eq "F11 $f11name corpus" "$f11want" "$(f11_corpus "$f11dir")"
+        check_eq "F11 $f11name corpus" "$f11want" "$(f11_corpus "$f11dir")"
         tdg_use_root "$f11dir"
         for f11pair in $f11paths; do
-            assert_eq "F11 $f11name trd_is_in_corpus ${f11pair%%:*}" "${f11pair#*:}" "$(f11_in "${f11pair%%:*}")"
+            check_eq "F11 $f11name trd_is_in_corpus ${f11pair%%:*}" "${f11pair#*:}" "$(f11_in "${f11pair%%:*}")"
         done
     done <<'TABLE'
 flat|flat|tests/a.sh tests/b.sh |tests/a.sh:0 tests/b.sh:0 tests/run-all.sh:1 tests/lib/h.sh:1 spec/src/x.sh:1 other/a.sh:1

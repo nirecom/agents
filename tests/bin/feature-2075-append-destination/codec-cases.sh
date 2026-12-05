@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests: bin/lib/test-dup-group.sh
 # Tags: scope:issue-specific
-# Part of tests/bin/feature-2075-append-destination.sh (rules/coding/file-split.md).
+# Part of tests/bin/feature-2075-append-destination-functions.sh (rules/coding/file-split.md).
 # Cases K1-K5 (TL1): the reverse codec added next to tdg_escape_field. The whole
 # assertion harness of this suite decodes through these two functions, so a
 # silent decode bug would corrupt every other case's `got` side instead of
@@ -27,7 +27,7 @@ else
     case_ran K1
     while IFS='|' read -r k1_name k1_in k1_want; do
         [[ -z "$k1_name" ]] && continue
-        assert_eq "K1 unescape $k1_name" "$(printf '%b' "$k1_want")" "$(tdg_unescape_field "$k1_in")"
+        check_eq "K1 unescape $k1_name" "$(printf '%b' "$k1_want")" "$(tdg_unescape_field "$k1_in")"
     done <<'K1_TABLE'
 plain|src/x.js|src/x.js
 escaped-backslash|a\\b|a\\b
@@ -47,7 +47,7 @@ K1_TABLE
     while IFS='|' read -r k2_name k2_spec; do
         [[ -z "$k2_name" ]] && continue
         k2_raw="$(printf '%b' "$k2_spec")"
-        assert_eq "K2 round-trip $k2_name" "$k2_raw" \
+        check_eq "K2 round-trip $k2_name" "$k2_raw" \
             "$(tdg_unescape_field "$(tdg_escape_field "$k2_raw")")"
     done <<'K2_TABLE'
 comma|a,b
@@ -68,8 +68,8 @@ K2_TABLE
         [[ -z "$k3_name" ]] && continue
         declare -a K3OUT=()
         tdg_split_escaped_csv "$k3_in" K3OUT
-        assert_eq "K3 $k3_name element count" "$k3_count" "${#K3OUT[@]}"
-        assert_eq "K3 $k3_name elements" "$(printf '%b' "$k3_joined")" "$(k3_join "${K3OUT[@]}")"
+        check_eq "K3 $k3_name element count" "$k3_count" "${#K3OUT[@]}"
+        check_eq "K3 $k3_name elements" "$(printf '%b' "$k3_joined")" "$(k3_join "${K3OUT[@]}")"
     done <<'K3_TABLE'
 single-element|a|1|a
 plain-boundary|a,b|2|a~b
@@ -89,12 +89,12 @@ K3_TABLE
     K4_COL="$(tdg_escape_field "$K4_INNER"),$(tdg_escape_field "$(tdg_escape_field "tests/plain.sh"),31,0")"
     declare -a K4OUTER=() K4INNER=()
     tdg_split_escaped_csv "$K4_COL" K4OUTER
-    assert_eq "K4 the outer pass yields two entries" "2" "${#K4OUTER[@]}"
+    check_eq "K4 the outer pass yields two entries" "2" "${#K4OUTER[@]}"
     tdg_split_escaped_csv "${K4OUTER[0]}" K4INNER
-    assert_eq "K4 the inner pass yields three fields" "3" "${#K4INNER[@]}"
-    assert_eq "K4 a comma inside the path survives both passes" "tests/we,ird.sh" "${K4INNER[0]-}"
-    assert_eq "K4 the line count survives both passes" "20" "${K4INNER[1]-}"
-    assert_eq "K4 the extra_count survives both passes" "2" "${K4INNER[2]-}"
+    check_eq "K4 the inner pass yields three fields" "3" "${#K4INNER[@]}"
+    check_eq "K4 a comma inside the path survives both passes" "tests/we,ird.sh" "${K4INNER[0]-}"
+    check_eq "K4 the line count survives both passes" "20" "${K4INNER[1]-}"
+    check_eq "K4 the extra_count survives both passes" "2" "${K4INNER[2]-}"
 
     # ── K5 the escaped form is TSV-safe, and still decodes back ─────────────
     case_ran K5
@@ -105,7 +105,7 @@ K3_TABLE
     else
         pass "K5 the escaped form carries no raw TAB/LF/CR"
     fi
-    assert_eq "K5 the decoder recovers the original payload" "$K5_RAW" "$(tdg_unescape_field "$K5_ESC")"
+    check_eq "K5 the decoder recovers the original payload" "$K5_RAW" "$(tdg_unescape_field "$K5_ESC")"
 fi
 
 # ── A1-A6 tdg_scan_corpus canonical-category allowlist (#2396) ───────────────
@@ -226,7 +226,7 @@ else
         $'skip\tlate_header\ttests/install/d.sh' $'skip\tmalformed_header\ttests/install/m.sh' \
         $'full\tp.js\ttests/tests/t.sh' $'token\tp.js\ttests/tests/t.sh')"
     case_ran A7
-    assert_eq "A7 the awk-batch scan emits the fixture's expected rows" "$A7_WANT" "$(tdg_scan_corpus "$A7R")"
+    check_eq "A7 the awk-batch scan emits the fixture's expected rows" "$A7_WANT" "$(tdg_scan_corpus "$A7R")"
 
     case_ran A8
     if ! declare -F tfm_tests_line_matches >/dev/null 2>&1 || ! declare -F _tdg_batch_matches >/dev/null 2>&1; then
@@ -235,9 +235,9 @@ else
         declare -a A8FILES=()
         for _a8 in hooks/b.sh bin/a.sh skills/c.sh install/d.sh; do A8FILES+=("$A7R/tests/$_a8"); done
         _tdg_batch_matches "${A8FILES[@]}"
-        assert_eq "A8 the batch fills one TDG_MATCHES slot per file" "${#A8FILES[@]}" "${#TDG_MATCHES[@]}"
+        check_eq "A8 the batch fills one TDG_MATCHES slot per file" "${#A8FILES[@]}" "${#TDG_MATCHES[@]}"
         for _a8i in "${!A8FILES[@]}"; do
-            assert_eq "A8 batch matches equal the per-file matches for ${A8FILES[_a8i]#"$A7R"/}" \
+            check_eq "A8 batch matches equal the per-file matches for ${A8FILES[_a8i]#"$A7R"/}" \
                 "$(tfm_tests_line_matches "${A8FILES[_a8i]}")" "${TDG_MATCHES[_a8i]-}"
         done
         A8R="$(make_repo)"
@@ -246,7 +246,7 @@ else
             cp -R "$A7R/tests/." "$A8R/tests/"
             add_test_file "$A8R" "bin/n"$'\n'"l.sh" "nl.js" "scope:common" 5
             A8_OUT="$(tdg_scan_corpus "$A8R" | grep -v 'nl\.js')"
-            assert_eq "A8 the LF-path fallback emits the same rows for every other file" "$A7_WANT" "$A8_OUT"
+            check_eq "A8 the LF-path fallback emits the same rows for every other file" "$A7_WANT" "$A8_OUT"
         else
             skip "A8 this filesystem cannot hold an LF in a file name — the fallback scan is checked through _tdg_batch_matches only"
         fi
