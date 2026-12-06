@@ -440,3 +440,7 @@ Changes: Edits and writes are much faster when ENFORCE_WORKTREE_ADDITIONAL_REPOS
 ### FEATURE: PR #3239 (2026-12-06)
 Background: fix(#3119): settle dead test-runner dispatches and keep older results from covering a newer red
 Changes: A test run that died no longer blocks the workflow until a full suite run: it is settled automatically once its owner process is gone, or by your approval when that cannot be determined. An older passing result can no longer replace a newer failure.
+
+### FEATURE: PR #3244 (2026-12-06)
+Background: feat(#3026, #3203): keep session names within 200 chars and resolve peers through the sessions entry
+Changes: Session names no longer exceed 200 characters and always keep their ` sid-` suffix; cross-session messages now reach a peer by its Claude Code session entry even after a manual `/rename`, and `/resume-session --from` moves your in-progress issue markers to the new session.
