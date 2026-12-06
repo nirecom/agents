@@ -444,3 +444,7 @@ Changes: A test run that died no longer blocks the workflow until a full suite r
 ### FEATURE: PR #3244 (2026-12-06)
 Background: feat(#3026, #3203): keep session names within 200 chars and resolve peers through the sessions entry
 Changes: Session names no longer exceed 200 characters and always keep their ` sid-` suffix; cross-session messages now reach a peer by its Claude Code session entry even after a manual `/rename`, and `/resume-session --from` moves your in-progress issue markers to the new session.
+
+### FEATURE: PR #3245 (2026-12-06)
+Background: feat(#2488): run the test debt audit as a maintenance class, in batches, registered by the installer
+Changes: The installer now registers the daily test debt audit by default; set `AUDIT_TEST_DEBT_SCHEDULE=off` to unregister it.;The test debt audit finishes the suite across runs: batched with a deadline, not-run paths first next time, and a skip when the HEAD is already audited.;A test debt audit run takes a dedicated lane and yields the shared lanes to your own test runs (`TEST_MAX_JOBS_MAINTENANCE` caps it).
