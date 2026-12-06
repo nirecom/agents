@@ -1,9 +1,9 @@
 "use strict";
 // bin/pm-state (#2941): the read side of the `pm` state key and the one writer of pm.sequence.
-//   show --session <sid>                       {id, name, issues, archived, current, sequence} or {pm:null}
+//   show --session <sid>                       {id, name, issues, archived, current, sequence, level, scope} or {pm:null}
 //   owner --issue <ref>… [--timeout-ms <n>]    {id, name, session_id} | {pm:null}; 2+ --issue: {owners:[…]}
 //                                              (owner.js; several holders or undecidable: exit 1)
-//   list                                       {pms: [{id, name, archived}]} every PM, ended ones included
+//   list | pml2 [--repo <r> | --issue <ref>]   {pms: [{id, name, archived, level, scope}]} every PM | ./pml2.js
 //   set-sequence [--session <sid>] --file <f> | --revalidate   the caller's table, after the range check
 //   set-reason --text <reason>                 fills the caller's last unstated assignment_log entry
 // The caller is CLAUDE_CODE_SESSION_ID (deps.callerSessionId); writes touch only its PM, under the PM lock
@@ -27,6 +27,7 @@ const { refDisplay } = require("../../../hooks/lib/issue-identity");
 const SEQ = require("./sequence");
 const { forgeKindOf } = require("../forge-kind");
 const { withPmLock, PmLockBusy } = require(path.join(HOOKS, "pm-session", "pm-lock"));
+const PML2 = require("./pml2");
 
 const TOOL = "pm-state";
 class Exit extends Error { constructor(code, msg) { super(msg); this.code = code; } }
@@ -101,10 +102,20 @@ function show(argv) {
   try { st = io.readRawState(sid); } catch (_) { fail(1, `the state file of ${sid} cannot be read`); }
   if (!S.hasPmMark(st)) return { pm: null };
   const p = st.pm;
-  return {
-    id: typeof p.id === "string" ? p.id : null, name: S.nameOf(p), issues: p.issues || [], archived: Boolean(p.archived_at), current: scan.isCurrentGeneration(sid),
+  const entries = scan.listPmFiles();
+  const current = scan.isCurrentGeneration(sid, entries);
+  const lv = current ? PML2.levelFields({ id: p.id, pm: p, archived: Boolean(p.archived_at) }, scan.listActivePms(entries)) : {};
+  return Object.assign({
+    id: typeof p.id === "string" ? p.id : null, name: S.nameOf(p), issues: p.issues || [], archived: Boolean(p.archived_at), current,
     sequence: p.sequence === undefined ? null : p.sequence,
-  };
+  }, lv);
+}
+
+function list(argv) {
+  parseFlags(argv, []);
+  const pms = scan.listPms();
+  const active = pms.filter((p) => !p.archived);
+  return { pms: pms.map((p) => Object.assign({ id: p.id, name: p.name, archived: p.archived }, PML2.levelFields(p, active))) };
 }
 
 // owner: one --issue prints {id, name, session_id} | {pm:null} (the #2991 gate's contract); several print
@@ -126,7 +137,7 @@ function owner(argv, d) {
   // No memoized ancestry here: only the direct batch read carries the --timeout-ms deadline.
   const rs = resolveOwners(norm, Object.assign({}, ctx, { timeoutMs, forgeKind, ancestry: null, fetchAncestorChains: d.fetchAncestorChains }));
   rs.forEach((r, i) => {
-    if (!r.ok && Array.isArray(r.several)) fail(1, `${raws[i]} is held by several PMs (${r.several.map((w) => w.name || w.id).join(", ")}); remove it from all but one with /pm-remove`);
+    if (!r.ok && Array.isArray(r.several)) fail(1, `${raws[i]} is held by several PMs (${r.several.map((w) => w.name || w.id).join(", ")}); ask the user to type /pm-remove in all but one of those PM sessions`);
     if (!r.ok) fail(1, `the owner of ${raws[i]} could not be decided (${r.reason}); check \`gh auth status\` and retry`);
   });
   if (rs.length === 1) return rs[0].owner || { pm: null };
@@ -138,7 +149,7 @@ function owner(argv, d) {
 function sequenceRefusal(r, home) {
   const refs = r.issues.map((ref) => refDisplay(ref, home)).join(" ");
   if (r.kind === "structure") return `structure: ${r.reason}`;
-  if (r.kind === "out-of-range") return `out-of-range: ${refs} is outside the range of this PM; add it (or its meta) with /pm-add first, or drop it from the table`;
+  if (r.kind === "out-of-range") return `out-of-range: ${refs} is outside the range of this PM; ask the user to type /pm-add for it (or its meta) first, or drop it from the table`;
   if (r.kind === "unresolvable") {
     const exitReason = r.reason.split(",").includes("label-overflow") ? "label-overflow" : r.reason;
     return `unresolvable (${r.reason}): ${refs}; retrying will not fix it. ${unresolvableExit(exitReason, r.ancestor, home)}`;
@@ -234,7 +245,8 @@ function writeReason(caller, text) {
 const COMMANDS = {
   show,
   owner,
-  list: (argv) => { parseFlags(argv, []); return { pms: scan.listPms().map((p) => ({ id: p.id, name: p.name, archived: p.archived })) }; },
+  list,
+  pml2: (argv, d) => PML2.pml2Command(argv, { parseFlags, fail, homeRepo: homeRepoOf(d) }),
   "set-sequence": setSequence,
   "set-reason": setReason,
   // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
@@ -260,7 +272,7 @@ function main(argv, deps) {
   const err = d.err || ((s) => process.stderr.write(s));
   try {
     const cmd = COMMANDS[argv[0]];
-    if (!cmd) fail(2, `usage: ${TOOL} show|owner|list|set-sequence|set-reason|migrate-ids|migration-status …`);
+    if (!cmd) fail(2, `usage: ${TOOL} show|owner|list|pml2|set-sequence|set-reason|migrate-ids|migration-status …`);
     const res = cmd(argv.slice(1), d);
     if (res && Array.isArray(res.lines)) {
       out(`${res.lines.join("\n")}\n`);

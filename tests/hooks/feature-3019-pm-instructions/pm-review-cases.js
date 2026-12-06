@@ -34,6 +34,8 @@ function bundle(S) {
     const sec = require(SECTIONS);
     assert.deepStrictEqual([...sec.BUNDLES.workflow], ["issue-start"]);
     assert.deepStrictEqual([...sec.BUNDLES.pm], ["session-start"]);
+    // #3056 enables the pml2 bundle; the pm one stays as it is.
+    assert.deepStrictEqual([...(sec.BUNDLES.pml2 || [])], ["session-start"]);
     for (const t of REVIEW_TIMINGS) assert.ok(sec.TIMINGS.includes(t), `TIMINGS keeps ${t}`);
   });
   const w = makeWorld(S, "pm-review-bundle");

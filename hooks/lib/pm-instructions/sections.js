@@ -21,10 +21,11 @@ const CONTRACT = Object.freeze([
   { recipient: "workflow", timing: "after-final-report", h2: "Workflow session", h3: "After Final Report" },
 ]);
 
-// session-start is a bundle per recipient; pml2 joins no bundle until #3056 enables it.
+// session-start is a bundle per recipient; a PML2 PM is both the pm and the pml2 recipient (#3056).
 // The two review timings leave the workflow bundle (#3144): `## Review request` RR-1 fetches each at its checkpoint.
 const BUNDLES = Object.freeze({
   pm: ["session-start"],
+  pml2: ["session-start"],
   workflow: ["issue-start"],
 });
 
@@ -69,10 +70,13 @@ function loadSections() {
   return out;
 }
 
-// sectionsFor(recipient, timing, loaded) -> [{entry, body}] in contract order; [] when none apply.
-function sectionsFor(recipient, timing, loaded) {
-  const keys = timing === "session-start" ? (BUNDLES[recipient] || []) : [timing];
-  return keys.map((t) => loaded.get(`${recipient}/${t}`)).filter(Boolean);
+// sectionsFor(recipients, timing, loaded) -> [{entry, body}] in contract order; [] when none apply.
+// recipients is one recipient or a list of them.
+function sectionsFor(recipients, timing, loaded) {
+  const list = Array.isArray(recipients) ? recipients : [recipients];
+  const want = new Set();
+  for (const r of list) for (const t of timing === "session-start" ? (BUNDLES[r] || []) : [timing]) want.add(`${r}/${t}`);
+  return CONTRACT.map((c) => `${c.recipient}/${c.timing}`).filter((k) => want.has(k)).map((k) => loaded.get(k)).filter(Boolean);
 }
 
 module.exports = { MD_REL, MD_ENV, CONTRACT, BUNDLES, TIMINGS, SectionError, mdPath, parseSections, loadSections, sectionsFor };

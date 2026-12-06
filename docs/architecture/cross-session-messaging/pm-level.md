@@ -1,0 +1,63 @@
+# PM level: PML1 and PML2 per repo (#3056)
+
+Detail of [§8 PM notification points](../cross-session-messaging.md#8-pm-notification-points); the terms are in [glossary/user.md](../../glossary/user.md).
+The duties of each level are [skills/_shared/pm-supervisor-duties.md](../../../skills/_shared/pm-supervisor-duties.md) `## PM session` and `## PML2 delta`.
+
+## Why
+
+One PML2 per host made a PM supervising one repo the gateway of every other repo's PMs too.
+PMs of different repos rarely need a common arbiter, so the level is held per repo: each repo has at most one PML2, and every other PM is PML1 there.
+Only the user changes the level, so a PM cannot promote itself or strip another PM by its own decision.
+
+## Record
+
+Each PM state may carry `pm.pml2 = {repos: [{repo, at}], all: {at, excluded: [repo]} | null}`.
+`repos` are explicit records; `all` is a mark that covers every repo except `excluded`.
+No key, or an empty record, is PML1 everywhere; a new PM has none.
+`/resume-session --from` carries the key with its `at` values, so the new generation keeps the old one's rank.
+
+## Selection rule
+
+The rule's code is [hooks/pm-session/pml2.js](../../../hooks/pm-session/pml2.js); every reader (the injection, `bin/pm-state`, the writers) calls it.
+
+- Only active PMs take part; an ended PM's record never counts, and it never comes back when another PM's record is settled.
+- A PM is a candidate for repo R through its explicit record of R, else through its mark when R is not excluded.
+- The candidate time is that record's `at`; the later time wins, and an equal time goes to the larger PM id.
+- Repos compare case-insensitively.
+- A PM is PML2 when it wins at least one repo, or when it holds the mark no other mark beats.
+
+## Write order
+
+`/pm-promote` and `/pm-demote` run in the `UserPromptSubmit` writer inside the PM lock ([hooks/pm-session/promote.js](../../../hooks/pm-session/promote.js)).
+
+1. Settle: every record part that loses under the rule is written away (`losersOf`), the caller's own included, so stored records never contradict the rule.
+2. Strip: `/pm-promote` takes the named repos (or, with `--all`, every record) from each other PM, oldest record first; each strip leaves a notice.
+3. Own write last, with `at` later than every existing record, so the caller wins even with a skewed clock.
+
+Each write is one state update bounded by the hook's time budget.
+A spent budget or a PM that changed mid-run stops the command before its own write; the block names every PM already stripped by PM name and PM id, and asks the user to type the same command again.
+Retrying is safe: settling and stripping are idempotent, and the own write comes last.
+
+An ending `/pm-remove` settles first, then reports the repos that are left with no PML2 (`pml2_released=`).
+
+## Notices
+
+A stripped PM gets a `pm.pml2_notices` entry (`kind: "lost"`, the repos, the new PML2's name and id) in the same write, and a copy in its mailbox under the same id.
+`bin/pm-notify inbox` shows state notices first, drains them in its own state write, and keeps the mailbox copy within the seen window as the PML2's log.
+A missing mailbox copy loses nothing, since the state notice is the one shown.
+`/pm-add` and `/pm-remove` also send a `pm-assign` entry to the PML2 of each touched issue's repo, other than the caller.
+
+## Readers
+
+- `bin/pm-state pml2 [--repo <repo> | --issue <ref>]` prints `{repo, pml2: {id, name, session_id} | null}`; no flag is the home repo.
+  An `unreadable` key lists PM state files that could not be read, only when there is one: the answer may be wrong then, and an empty key would only add noise to every answer.
+- `bin/pm-state show` and `list` add `level` and `scope`.
+- The PM instructions block carries `level=pml1|pml2` in its header; a PML2 gets the `## PML2 delta` section and its record in the facts. A failed read injects PML1, the level with fewer duties.
+
+## Guard
+
+The state-changing PM skills (`PM_STATE_SKILLS` in [hooks/pm-session/names.js](../../../hooks/pm-session/names.js)) run only when the user types them.
+
+- Their `SKILL.md` carries `disable-model-invocation: true`.
+- [hooks/deny-llm-pm-command.js](../../../hooks/deny-llm-pm-command.js) denies a `Skill` tool call naming one, and denies input it cannot read (fail-closed); `WORKFLOW_OFF` does not bypass it.
+- Model-facing texts that name `/pm-add` or `/pm-remove` say the user types them.

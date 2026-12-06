@@ -74,7 +74,17 @@ function homeOf(cwd, deadline, reserveMs) {
   }
 }
 
-// resolveRole(sessionId, {issues, deadline, reserveMs, cwd}) -> {role:"pm", id, name, issues, home} |
+// levelOf(id, pm, entries) -> {level, scope} of the PM (#3056); a failed read is pml1, the level with fewer duties.
+function levelOf(id, pm, entries) {
+  try {
+    const R = require("../../pm-session/pml2");
+    return { level: R.levelOf(id, scan.listActivePms(entries)), scope: R.scopeOf(pm) };
+  } catch (_) {
+    return { level: "pml1", scope: null };
+  }
+}
+
+// resolveRole(sessionId, {issues, deadline, reserveMs, cwd}) -> {role:"pm", id, name, issues, level, scope, home} |
 // {role:"workflow", owners:[{issue, id, name, session_id}], home} | {role:null, reason?}. A pm mark holds the role
 // only in the current generation of its PM: the upstream of a hand-over keeps an active mark. reason is
 // set only when the one batched owner lookup failed (one undecidable issue fails the whole batch).
@@ -87,9 +97,11 @@ function resolveRole(sessionId, opts) {
   if (!S.isActivePm(own) && issues.length === 0) return { role: null };
   const cwd = typeof o.cwd === "string" && o.cwd ? o.cwd : process.cwd();
   if (S.isActivePm(own)) {
-    if (!scan.isCurrentGeneration(sessionId, scan.listPmFiles())) return { role: null };
+    const entries = scan.listPmFiles();
+    if (!scan.isCurrentGeneration(sessionId, entries)) return { role: null };
+    const id = typeof own.pm.id === "string" ? own.pm.id : null;
     const mine = Array.isArray(own.pm.issues) ? own.pm.issues : [];
-    return { role: "pm", id: typeof own.pm.id === "string" ? own.pm.id : null, name: S.nameOf(own.pm), issues: mine, home: homeOf(cwd, o.deadline, reserveMs) };
+    return Object.assign({ role: "pm", id, name: S.nameOf(own.pm), issues: mine }, levelOf(id, own.pm, entries), { home: homeOf(cwd, o.deadline, reserveMs) });
   }
   const r = spawnOwners(issues, o.deadline, reserveMs, cwd);
   if (!r.ok) return { role: null, reason: `owner lookup failed (${issues.map(S.refLabel).join(", ")} ${r.reason})` };

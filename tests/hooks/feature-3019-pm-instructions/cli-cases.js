@@ -98,7 +98,7 @@ function inputs(S) {
   test("cli-pm: a PM session gets the PM bundle", () => {
     const r = w.cli(["--timing", "session-start", "--session", sid.pm], md);
     code(r, 0);
-    assert.strictEqual(firstLine(r.out), "[pm-instructions role=pm timing=session-start]", brief(r));
+    assert.strictEqual(firstLine(r.out), "[pm-instructions role=pm level=pml1 timing=session-start]", brief(r));
     assert.ok(r.out.includes(mark(byKey("pm", "session-start"))), brief(r));
   });
 }

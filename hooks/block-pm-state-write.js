@@ -24,7 +24,7 @@ const HOOK_NAME = "block-pm-state-write";
 const BLOCK_MSG =
   "Direct writes to a PM session's state file (any file carrying the `pm` key) are blocked, as are " +
   "writing the `pm` key into any session state file and every shell write to one. " +
-  "Change the assignment with /pm-add or /pm-remove in the PM session, and the issue order with " +
+  "The assignment changes only when the user types /pm-add or /pm-remove in the PM session; the issue order with " +
   "`bin/pm-state set-sequence`. See docs/architecture/cross-session-messaging.md.";
 
 function approve() { console.log(JSON.stringify({ decision: "approve" })); process.exit(0); }

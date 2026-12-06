@@ -26,7 +26,8 @@ function buildInjection(sessionId, opts) {
     return null;
   }
   const loaded = loadSections();
-  return render(role, timing, sectionsFor(role.role, timing, loaded));
+  const recipients = role.role === "pm" && role.level === "pml2" ? ["pm", "pml2"] : [role.role];
+  return render(role, timing, sectionsFor(recipients, timing, loaded));
 }
 
 function getPmInstructionsInjection(sessionId, opts) {

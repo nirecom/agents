@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/pm-notify/cli.js, bin/workflow/lib/next-step/cli.js
-// Tags: TL2, scope:issue-specific, issue-3205, pm-id, pm-notify, next-step
+// Tags: TL2, scope:issue-specific, issue-3205, pm-id, pm-notify, next-step, pm-level
 // #3205: the CLI surfaces that name a PM take a PM id (or name), never the retired tag:
 // bin/pm-notify dispatches its verbs and turns a refusal into REASON= lines with exit 1/2 (check-header is retired, #3222);
 // next-step's usage names --audit-route pm[:<id|name>], which is only accepted with --gate.
@@ -52,6 +52,19 @@ test("C3 the retired check-header verb (#3222) is an unknown verb: usage refusal
   const r = notify(["check-header", "--pm-id", "pm-abcdefghij", "--pm-issues", "", "--closes", "o/r#1"]);
   assert.deepStrictEqual([r.code, r.out.trim()], [2, "REASON=usage"], JSON.stringify(r));
   assert.doesNotMatch(r.out, /^RESULT=/m, JSON.stringify(r));
+});
+caseEnd();
+
+// #3056: bin/pm-state gains the read-only pml2 subcommand; its usage refusal lists it among the subcommands.
+caseBegin("pm-state-cli-pml2-surface", "bin/lib/pm-state/cli.js");
+test("C4 bin/pm-state's usage refusal names pml2, and pml2 --repo answers JSON with exit 0 on an empty state root", () => {
+  const run = (args) => cp.spawnSync(process.execPath, [path.join(ROOT, "bin", "pm-state"), ...args], { cwd, env: process.env, encoding: "utf8", timeout: 60000, windowsHide: true });
+  const u = run(["no-such-command"]);
+  assert.strictEqual(u.status, 2, JSON.stringify(u.stderr));
+  assert.match(String(u.stderr), /\bpml2\b/);
+  const r = run(["pml2", "--repo", "o/x"]);
+  assert.strictEqual(r.status, 0, String(r.stderr));
+  assert.deepStrictEqual(JSON.parse(String(r.stdout).trim()), { repo: "o/x", pml2: null });
 });
 caseEnd();
 

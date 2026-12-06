@@ -83,7 +83,7 @@ function pmScan(state, sid) {
     return {
       blocked: true,
       reason: "multi-pm",
-      hint: `the selected issues are owned by more than one PM (${names}); have one PM own them all with /pm-remove and /pm-add, then rerun /workflow-init`,
+      hint: `the selected issues are owned by more than one PM (${names}); ask the user to type /pm-remove and /pm-add in those PM sessions so one PM owns them all, then rerun /workflow-init`,
     };
   } catch (_) {
     return { done: false };
