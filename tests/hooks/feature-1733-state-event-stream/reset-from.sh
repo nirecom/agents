@@ -71,18 +71,21 @@ console.log("n=" + ev.length + " from_step=" + r.from_step + " reason=" + r.reas
         "n=1 from_step=detail reason=rework the plan provenance=declared origin=reset-sentinel" "$NODE_OUT"
 fi
 
-echo "== R3: steps before from_step are declared complete; from_step onward are pending =="
+echo "== R3: prior steps keep complete (re-asserted) or skipped; from_step onward are pending =="
 if run_case "R3/status-partition"; then
     seed_restore
+    # #3038: the seed skips research; the reset keeps that skip instead of declaring it complete.
     nodejs "$SID" "$PRE$RESET_JS"'
 const st = S.readState(sid);
 const i = S.VALID_STEPS.indexOf("detail");
-const badF = S.VALID_STEPS.slice(0, i).filter((s) => st.steps[s].status !== "complete");
+const prior = S.VALID_STEPS.slice(0, i);
+const badF = prior.filter((s) => s !== "research" && st.steps[s].status !== "complete");
 const badB = S.VALID_STEPS.slice(i).filter((s) => st.steps[s].status !== "pending");
 console.log("before_not_complete=" + (badF.join(",") || "0") +
+            " research=" + st.steps.research.status +
             " from_onward_not_pending=" + (badB.join(",") || "0"));
 '
-    assert_eq "R3/status-partition" "before_not_complete=0 from_onward_not_pending=0" "$NODE_OUT"
+    assert_eq "R3/status-partition" "before_not_complete=0 research=skipped from_onward_not_pending=0" "$NODE_OUT"
 fi
 
 echo "== R4: annotations from from_step onward are explicitly cleared =="
@@ -256,9 +259,9 @@ echo "== R12: reset from the TERMINAL step is accepted and touches nothing upstr
 if run_case "R12/reset-from-terminal-step"; then
     seed_restore
     nodejs "$SID" "$PRE$GLOSSARY_JS"'
-// buildResetEvents (reset-handler.js) unconditionally re-asserts EVERY step before
-// from_step as "complete" (sanctioned #1133 behaviour), so it always re-stamps
-// updated_at even for a step that was already complete. SEED_JS alone leaves several
+// buildResetEvents (reset-handler.js) re-asserts every COMPLETE step before from_step
+// as "complete" (sanctioned #1133 behaviour) and keeps an allowed skipped step skipped
+// (#3038 S1-3), so it re-stamps updated_at even for a step that was already complete. SEED_JS alone leaves several
 // steps pending, so this case pre-completes every step except final_report itself —
 // otherwise the reset would flip pending -> complete on its own and the assertion
 // below would not be testing "no downstream effect", just "SEED_JS was incomplete".

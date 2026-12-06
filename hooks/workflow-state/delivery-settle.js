@@ -45,7 +45,7 @@ function settleMergeToMain(sessionId, opts) {
     }
     written = out.length;
     return out;
-  }, { cause: "reset", prefix: "delivery" }), o.lockOpts || {});
+  }, { cause: "reset", prefix: "delivery", sid: sessionId }), o.lockOpts || {});
   return { written };
 }
 

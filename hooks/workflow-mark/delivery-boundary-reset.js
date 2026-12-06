@@ -37,7 +37,7 @@ function resetUserVerificationForDelivery(sessionId, kind) {
         Object.assign({ kind: "step_status", status: "pending" }, base),
         Object.assign({ kind: "step_annotation", key: "reset_reason", value: reason }, base),
       ];
-    }, { cause: "reset", prefix: "delivery" }));
+    }, { cause: "reset", prefix: "delivery", sid: sessionId }));
   } catch (e) {
     return `workflow-mark: ${label} detected — user_verification reset FAILED: ${e.message}`;
   }

@@ -86,8 +86,34 @@ function make({ TMP, CFG, eq, ok, show }) {
     ok(msg.includes(gated) && msg.includes(code), `refusal names ${gated} and ${code}; got ${show(msg)}`);
   }
 
+  // skippedOutlineRows() — B4b (#3038 S1-2): a prior outline that is raw skipped without approval.
+  // Untrusted (no ground): refused with nothing written. Trusted (a recorded-verdict skip_reason):
+  // the reset applies and outline stays skipped.
+  function skippedOutlineRows() {
+    setConfig("on", "on", "on");
+    const { RECORDED_VERDICT_PREFIX } = mod("hooks/workflow-state/record-step-verdict.js");
+    for (const trusted of [false, true]) {
+      const sid = seedWf(trusted ? "b4t" : "b4u", ["clarify_intent", "detail"]);
+      const s = JSON.parse(rawState(sid));
+      const origin = trusted ? "next-step-recorded-verdict-skip" : "mark-step";
+      const add = [{ kind: "step_status", step: "outline", status: "skipped", provenance: "declared", origin }];
+      if (trusted) add.push({ kind: "step_annotation", step: "outline", key: "skip_reason", value: `${RECORDED_VERDICT_PREFIX} fixture met`, provenance: "observed", origin: "fixture-2709" });
+      for (const e of add) {
+        const seq = s.events.reduce((m, x) => Math.max(m, x.seq || 0), 0) + 1;
+        s.events.push(Object.assign({ at: new Date().toISOString() }, e, { seq }));
+      }
+      fs.writeFileSync(statePath(sid), JSON.stringify(s, null, 2));
+      const before = rawState(sid);
+      const count = events(sid).length;
+      const msg = reset(sid, "write_tests");
+      if (!trusted) { assertRefused(sid, "write_tests", "outline", "no-approval-record", msg, before, count); continue; }
+      eq(events(sid, "reset").length, 1, `trusted skip: reset applied (msg ${show(msg)})`);
+      eq(S.readState(sid).steps.outline.status, "skipped", "trusted skip: outline stays skipped");
+    }
+  }
+
   return { S, PAF, writer, nextSid, terminalRun, seedSup, supState, overrides, markHook,
-    setConfig, statePath, rawState, events, seedWf, reset, resetHook, resetSentinelApprovals, assertRefused };
+    setConfig, statePath, rawState, events, seedWf, reset, resetHook, resetSentinelApprovals, assertRefused, skippedOutlineRows };
 }
 
 module.exports = { make, mod, ROOT, FK, SENT };

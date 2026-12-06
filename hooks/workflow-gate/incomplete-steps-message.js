@@ -67,6 +67,11 @@ function buildIncompleteStepsMessage(incomplete, incompleteReasons, docsOnly) {
         "    (note: /review-tests reported coverage warnings — re-run /write-tests to address gaps, then /review-tests again)"
       );
     }
+    if (step === "run_tests" && incompleteReasons[step] === "skipped-not-docs-only") {
+      lines.push(
+        '    (note: run_tests is skipped, but the staged set is not docs-only — re-open it to run the tests: echo "<<WORKFLOW_RESET_FROM_run_tests: {reason}>>")'
+      );
+    }
     // #2529: glossary-record-checker reasons arrive as "<step>: glossary-<code>... — run: ...".
     const reason = incompleteReasons[step];
     if (typeof reason === "string" && reason.startsWith(`${step}: glossary-`)) {

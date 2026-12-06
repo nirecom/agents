@@ -52,7 +52,9 @@ const reentryEv = (step, cause, trigger) => ({
 const approvalEv = (step) => ({ kind: "reentry_approval", step, reason: "fixture approval", provenance: "declared", origin: "fixture-3143" });
 
 // history(current, targets) — F.history, where each past reset also carries one step_reentry per
-// step that was complete when it ran (the steps in [target, current)).
+// step that reentered (#3038 reentersOnReset: raw complete, or pending with a review row in the
+// current window). Here that is the steps in [target, current): complete, while the later pending
+// steps have no review row.
 function history(current, targets) {
   const ev = F.completeRange("workflow_init", current);
   for (const to of targets || []) {
@@ -70,6 +72,19 @@ function session(tag, current, targets, opts) {
   const sid = `f3143-${tag}-${++n}`;
   F.seed(sid, history(current, targets), Object.assign({}, opts || {}));
   return sid;
+}
+
+// reviewRow(sid, format, reentry) — one review-rounds row stamped now, so it sits in the step's
+// current window (#3038 S3-1: a pending step with such a row reenters on a reset).
+let rowN = 0;
+function reviewRow(sid, format, reentry) {
+  const p = F.mod("bin/lib/codex-review-loop/review-rounds-store.js").files(sid, format, { forWrite: true }).record;
+  rowN += 1;
+  fs.appendFileSync(p, JSON.stringify({
+    schema_version: 2, format, reentry, reentry_cause: reentry ? "reset" : "", round: 1, state_sid: sid, event_seq: 1,
+    fingerprint: null, fingerprint_changed: null, verdict: "NEEDS_REVISION", exit: 0, source: "codex",
+    run_id: `3143${rowN.toString(16).padStart(12, "0")}`, writer_sid: sid, at: new Date().toISOString(),
+  }) + "\n");
 }
 
 const events = (sid) => F.raw(sid).events;
@@ -139,6 +154,6 @@ function runNextStep(E, sid, cfg, extra) {
 }
 
 module.exports = {
-  F, env, childEnv, reentryEv, approvalEv, history, session, events, ofKind, reentries, asks,
+  F, env, childEnv, reentryEv, approvalEv, history, session, reviewRow, events, ofKind, reentries, asks,
   lastSeq, statusOf, reentry, resetCmd, runHandler, resetHandler, runGate, bash, runNextStep,
 };

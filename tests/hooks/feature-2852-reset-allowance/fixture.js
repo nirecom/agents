@@ -65,11 +65,17 @@ function completeRange(from, to, opts) {
   return out;
 }
 
-// resetEvents(target, reason) — the batch RESET_FROM_<target> leaves in the stream.
-function resetEvents(target, reason) {
+// resetEvents(target, reason, prior) — the batch RESET_FROM_<target> leaves in the stream. prior maps
+// a step before the target to its raw status (default complete); a skipped prior step keeps its skip
+// and gets no event (#3038 S1-3), every other prior step is re-asserted complete.
+function resetEvents(target, reason, prior) {
   const t = idx(target);
+  const before = prior || {};
   const out = [{ kind: "reset", from_step: target, reason, provenance: "declared", origin: "reset-sentinel" }];
-  for (let i = 0; i < t; i++) out.push(st(STEPS[i], "complete", "reset-sentinel"));
+  for (let i = 0; i < t; i++) {
+    if (before[STEPS[i]] === "skipped") continue;
+    out.push(st(STEPS[i], "complete", "reset-sentinel"));
+  }
   for (let i = t; i < STEPS.length; i++) {
     out.push({ kind: "step_annotations_cleared", step: STEPS[i], provenance: "declared", origin: "reset-sentinel" });
     out.push(st(STEPS[i], "pending", "reset-sentinel"));

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/gate-reset-from-sentinel.js, hooks/workflow-mark/reset-handler.js, hooks/workflow-state/reentry
-// Tags: TL2, step-reentry, reentry-limit, reset-from, pretooluse, fail-closed, scope:issue-specific, pwsh-not-required, empty-reset
+// Tags: TL2, step-reentry, reentry-limit, reset-from, pretooluse, fail-closed, scope:issue-specific, pwsh-not-required, empty-reset, issue-3038
 // #3143 S4/S8: the RESET_FROM gate asks (and records a reentry_ask with the PreToolUse tool_use_id)
-// only when this reset takes a complete step to 3 reentries; structural asks record nothing; the
+// only when this reset takes a reentering step (#3038: complete, or pending with a current-window review row) to 3 reentries; structural asks record nothing; the
 // reset handler applies a limit-reaching reset only on the latest unconsumed ask whose tool_use_id
 // equals its own, and otherwise writes nothing (reentry-limit: no ask recorded).
 // TL3 gap: the real PreToolUse -> Allow/Deny -> PostToolUse sequence of claude -p (tool_use_id
@@ -55,21 +55,35 @@ caseEnd();
 caseBegin("structural-asks-stay", "hooks/gate-reset-from-sentinel.js");
 test("structural asks remain and record no reentry_ask", () => {
   const sid = X.session("struct", CUR, ["write_code", "write_code"]);
+  // #3038 S2-1: a structural ask records no reentry_ask only while no step reaches the limit; the
+  // CONFIRM row runs on a session with no prior reset (the limit-reaching row is the next test).
+  const fresh = X.session("struct-fresh", CUR, []);
   const rows = [
     ["unknown step", () => gate(sid, "bogus_step", "toolu_s1")],
     ["target after current", () => gate(sid, "docs", "toolu_s2")],
     ["current step", () => gate(sid, CUR, "toolu_s3")],
-    ["CONFIRM_OUTLINE on", () => gate(sid, "outline", "toolu_s4", { cfg: E.cfg({ CONFIRM_OUTLINE: "on" }) })],
+    ["CONFIRM_OUTLINE on, under the limit", () => gate(fresh, "outline", "toolu_s4", { cfg: E.cfg({ CONFIRM_OUTLINE: "on" }) })],
     ["runInTerminal", () => X.runGate(E, sid, { tool_name: "runInTerminal", tool_input: { command: X.resetCmd("write_code") }, tool_use_id: "toolu_s5" })],
   ];
   for (const [label, run] of rows) {
     const got = run();
     assert.strictEqual(got.decision, "ask", `${label}: ${JSON.stringify(got)}`);
-    assert.deepStrictEqual(X.asks(sid), [], `${label}: a structural ask records no reentry_ask`);
+    assert.deepStrictEqual([X.asks(sid), X.asks(fresh)], [[], []], `${label}: a structural ask records no reentry_ask`);
   }
   const unreadable = "f3143l-unreadable";
   require("node:fs").writeFileSync(F.statePath(unreadable), "{ not json", "utf8");
   assert.strictEqual(gate(unreadable, "write_code", "toolu_s6").decision, "ask", "state unreadable");
+});
+test("a structural ask that also reaches the limit records the reentry_ask (#3038 S2-1/S2-2)", () => {
+  const sid = X.session("struct-limit", CUR, ["write_code", "write_code"]);
+  const got = gate(sid, "outline", "toolu_s7", { cfg: E.cfg({ CONFIRM_OUTLINE: "on" }) });
+  assert.strictEqual(got.decision, "ask", JSON.stringify(got));
+  assert.match(got.reason, /confirm-flag-not-off; reentry-limit: /, "both reasons, structural first");
+  assert.ok(got.reason.includes("write_code"), `the limit step is named: ${got.reason}`);
+  const asks = X.asks(sid);
+  assert.strictEqual(asks.length, 1, JSON.stringify(asks));
+  assert.deepStrictEqual([asks[0].target, asks[0].tool_use_id], ["outline", "toolu_s7"]);
+  assert.ok(asks[0].steps.includes("write_code"), JSON.stringify(asks[0]));
 });
 caseEnd();
 
@@ -169,10 +183,40 @@ test("(4) an allowed structural ask (no reentry_ask) is no basis for a limit-rea
 });
 caseEnd();
 
-// #3170 C6: a reset whose range holds no complete step, and a reset that writes nothing, never
-// leave a step_reentry behind (the count is what the C6 audit of empty resets reads).
+// #3038 S3-1: a step reenters on a reset when it is raw complete OR pending with a review row in its
+// current window (X.reviewRow writes one such row, stamped now, after the seed).
+const reviewRow = X.reviewRow;
+caseBegin("pending-row-reentry", "hooks/workflow-mark/reset-handler.js");
+test("a pending step with a review row in the current window reenters; without the row it does not (#3038)", () => {
+  for (const withRow of [true, false]) {
+    const sid = X.session(`pendrow-${withRow}`, CUR, []);
+    if (withRow) reviewRow(sid, "security-code", 0);
+    const r = reset(sid, "write_code", `toolu_p${withRow ? 1 : 0}`);
+    assert.deepStrictEqual(r.unapplied, [], r.unapplied.join("\n"));
+    const resetSeq = X.lastSeq(sid, (e) => e.kind === "reset");
+    const got = X.events(sid).filter((e) => e.kind === "step_reentry" && e.trigger_id === `reset:${resetSeq}`).map((e) => e.step);
+    assert.strictEqual(got.includes(CUR), withRow, `row=${withRow}: ${CUR} reenters only with a current-window row: ${JSON.stringify(got)}`);
+    for (const s of ["write_code", "run_tests"]) assert.ok(got.includes(s), `row=${withRow}: complete ${s} still reenters`);
+  }
+});
+test("the limit counts a pending step with a current-window row: its third reentry asks (#3038)", () => {
+  const sid = X.session("pendrow-limit", CUR, []);
+  F.append(sid, [X.reentryEv(CUR, "reset", "reset:fixture-p1"), X.reentryEv(CUR, "reset", "reset:fixture-p2")]);
+  reviewRow(sid, "security-code", 2);
+  const got = gate(sid, "write_code", "toolu_pl");
+  assert.strictEqual(got.decision, "ask", JSON.stringify(got));
+  assert.ok(got.reason.includes(CUR), `${CUR} named: ${got.reason}`);
+  const asks = X.asks(sid);
+  assert.strictEqual(asks.length, 1, JSON.stringify(asks));
+  assert.ok(asks[0].steps.includes(CUR), JSON.stringify(asks[0]));
+});
+caseEnd();
+
+// #3170 C6: a reset whose range holds no step that reenters (none complete, no pending step with a
+// current-window review row — #3038), and a reset that writes nothing, never leave a step_reentry
+// behind (the count is what the C6 audit of empty resets reads).
 caseBegin("empty-reset-no-reentry", "hooks/workflow-mark/reset-handler.js");
-test("a reset over a range with no complete step writes no step_reentry; the count does not grow", () => {
+test("a reset over a range with no reentering step writes no step_reentry; the count does not grow", () => {
   const sid = X.session("empty", CUR, []);
   const range = F.STEPS.slice(F.idx("write_code"), F.idx(CUR));
   F.append(sid, range.map((s) => F.st(s, "skipped")));
@@ -186,7 +230,7 @@ test("a reset over a range with no complete step writes no step_reentry; the cou
   assert.deepStrictEqual(got, [], JSON.stringify(got));
   assert.deepStrictEqual(range.map((s) => count(X.events(sid), s)), before);
 });
-test("a reset straight after a reset (range already pending) adds no reentry", () => {
+test("a reset straight after a reset (range already pending, no current-window row) adds no reentry", () => {
   const sid = X.session("empty2", CUR, []);
   assert.deepStrictEqual(reset(sid, "write_code", "toolu_e2").unapplied, []);
   const count = X.reentry("countReentries");

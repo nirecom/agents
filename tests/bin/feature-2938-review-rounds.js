@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/codex-review-loop/review-rounds.js, bin/lib/codex-review-loop/review-rounds-store.js, bin/review-rounds, hooks/workflow-state/reentry/index.js
-// Tags: feature-2938, feature-2478, feature-3143, review-rounds, review-record, reentry, no-park, has-run, scope:issue-specific, TL1
+// Tags: feature-2938, feature-2478, feature-3143, review-rounds, review-record, reentry, no-park, has-run, scope:issue-specific, TL1, issue-3038
 // #2938 T4: the review record writes one row per round through appendRow; the single writer,
 // has-run, --no-park and the torn tail. #3143: rows are schema v2 — reentry / reentry_cause come
 // from the state's step_reentry events, round is the loop's round; the dedup key is
@@ -223,6 +223,27 @@ test("t4-6-next-round-derives-the-round-from-the-record", () => {
   assert.strictEqual(u.status, 1, `an unreadable state derives no round: ${u.err}`);
   assert.match(u.err, /REASON=reentry-unreadable/);
   assert.doesNotMatch(u.out, /round=/, "no round is printed");
+});
+caseEnd();
+
+caseBegin("t4-6b-reset-of-a-pending-step-with-a-row-restarts-at-round-1", "bin/review-rounds");
+test("t4-6b-reset-of-a-pending-step-with-a-row-restarts-at-round-1 (#3038)", () => {
+  // #3038 S3-1: a pending step with a row in its current window reenters on a reset, so the loop that
+  // was mid-way (round 1 written) starts again at round 1 of the next reentry, not at round 2.
+  const X = require("../hooks/feature-3143-reentry/fixture");
+  const E = X.env("f2938r");
+  try {
+    const sid = X.session("rr", "review_security", []);
+    F.append(sid, "security-code", 1, 1, "NEEDS_REVISION", { fp: F.FP.a });
+    let n = F.nextRound(sid, "security-code");
+    assert.deepStrictEqual([n.round, n.reentry], ["2", "0"], "precondition: round 1 is written, review_security is pending");
+    const r = X.resetHandler(E, sid, "write_code", "toolu_2938_rr");
+    assert.deepStrictEqual(r.unapplied, [], `the reset applies: ${r.unapplied.join("\n")}`);
+    n = F.nextRound(sid, "security-code");
+    assert.deepStrictEqual([n.round, n.reentry], ["1", "1"], "the reset reentered the pending step: round 1 of reentry 1");
+  } finally {
+    E.cleanup();
+  }
 });
 caseEnd();
 

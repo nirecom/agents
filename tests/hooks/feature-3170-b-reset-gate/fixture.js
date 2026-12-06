@@ -1,8 +1,8 @@
 "use strict";
 // Shared fixture of ../feature-3170-b-reset-gate.js (#3170 S5). Not a test on its own. The caller runs
 // harness isolate() BEFORE requiring this file. A session is seeded at the step a format's review runs
-// in, with every CONFIRM_* flag on; B records (upstream_b_choice), review-rounds rows, the review cycle
-// and decisions.tsv rows are written straight into the stream / control dir, so no case depends on the
+// in, with every CONFIRM_* flag on; B records (upstream_b_choice), review-rounds rows, the step_reentry events
+// the review cycle is derived from (#3038) and decisions.tsv rows are written straight into the stream / control dir, so no case depends on the
 // B-record writer (S4) to exist.
 
 const assert = require("node:assert");
@@ -42,8 +42,26 @@ function row(sid, format, reentry, round, verdict) {
   };
   fs.appendFileSync(store().files(sid, format, { forWrite: true }).record, JSON.stringify(r) + "\n");
 }
-// cycle(sid, format, n) — the current review cycle of format.
-const cycle = (sid, format, n) => fs.writeFileSync(path.join(ctlDir(sid, format), `${format}-review-cycle.txt`), `${n}\n`);
+// cycle(sid, format, n) — makes the review cycle of format n. #3038 S3-5: the cycle is derived from the
+// stream (1 + the step's step_reentry events + the events opening the step's window), never read
+// from a cycle file, so the fixture seeds the missing step_reentry events of the format's step.
+const STEP = { "outline-plan": "outline", "detail-plan": "detail", "security-plan": "detail", "test-review": "review_tests" };
+const WINDOW_ORIGINS = ["cycle-boundary", "session-inherit"];
+let cycN = 0;
+function derivedCycle(sid, format) {
+  const step = STEP[format];
+  return 1 + X.events(sid).filter((e) => (e.kind === "step_reentry" && e.step === step) || e.kind === "cycle_boundary"
+    || (e.kind === "step_annotations_cleared" && e.step === step && WINDOW_ORIGINS.includes(e.origin))).length;
+}
+function cycle(sid, format, n) {
+  const have = derivedCycle(sid, format);
+  if (n < have) throw new Error(`fixture cycle: ${format} is already at cycle ${have}, cannot seed ${n}`);
+  const add = [];
+  for (let k = have; k < n; k++) add.push(X.reentryEv(STEP[format], "reset", `reset:fixture-cycle-${++cycN}`));
+  if (add.length) F.append(sid, add);
+}
+// legacyCycleFile(sid, format, n) — the `<format>-review-cycle.txt` an old version wrote; #3038 never reads it.
+const legacyCycleFile = (sid, format, n) => fs.writeFileSync(path.join(ctlDir(sid, format), `${format}-review-cycle.txt`), `${n}\n`);
 
 // bRecord(sid, run, id, step, kind) -> seq — appends one upstream_b_choice of run {format, cycle, reentry, round}.
 function bRecord(sid, run, id, step, kind) {
@@ -108,6 +126,6 @@ function expectApplied(sid, step, id, seq, label) {
 }
 
 module.exports = {
-  X, F, E, CFG_ON, STRUCTURAL, CURRENT, RETURNS, session, row, cycle, bRecord, runOf, withRun, consume, ctlDir,
+  X, F, E, CFG_ON, STRUCTURAL, CURRENT, RETURNS, session, row, cycle, derivedCycle, legacyCycleFile, bRecord, runOf, withRun, consume, ctlDir,
   gate, handler, resets, lastReset, expectSkip, expectStructural, expectApplied,
 };

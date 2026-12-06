@@ -23,4 +23,4 @@ function reentriesOf(events, step) {
   return (events || []).filter((e) => e && e.kind === "step_reentry" && e.step === step && e.seq > openSeq);
 }
 
-module.exports = { reentryWindow, reentriesOf };
+module.exports = { opensWindow, reentryWindow, reentriesOf };

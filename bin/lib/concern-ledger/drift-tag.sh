@@ -65,7 +65,7 @@ cl_accept() {
     # also carries the glossary-drift tag needs its grant as well (both decisions, either order).
     if cl_is_upstream_tagged "$rest"; then
         if cl_is_drift_tagged "$rest"; then _cl_drift_granted "$rest" "$f7" "$sid" "$format" || return 4; fi
-        cl_upstream_accept "$ledger" "$id" "$reason"; return $?
+        cl_upstream_accept "$ledger" "$id" "$reason" "$sid" "$format"; return $?
     fi
     cl_is_drift_tagged "$rest" || return 2
     _cl_drift_granted "$rest" "$f7" "$sid" "$format" || return 4

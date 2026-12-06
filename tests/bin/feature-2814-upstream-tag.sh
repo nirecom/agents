@@ -192,8 +192,9 @@ case_end
 case_begin "accept-cycle-mismatch-refused" "bin/review-loop-upstream"
 acc_setup a3
 acc_decide a3 "$ACC_HASH"
-mkdir -p "$(up_ctl a3)"
-printf '2\n' > "$(up_ctl a3)/$FMT-review-cycle.txt"
+# #3038 S3-7: cl_upstream_accept takes sid and format and reads the derived cycle (a detail step_reentry
+# makes it 2); the bin/concern-ledger accept call passes them, so the C row of cycle 1 no longer matches.
+up_reentry a3 detail
 up_ledger_r1 a3 "$FMT" "1|HIGH|$TAGGED"
 acc_refused "accept cycle-only mismatch" a3
 case_end

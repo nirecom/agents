@@ -47,7 +47,7 @@ function ok(cond, what) { if (!cond) throw new Error(what); }
 // ── fixtures (sibling module): supervisor state, workflow state, real-hook driver ──
 const {
   S, PAF, writer, nextSid, terminalRun, seedSup, supState, overrides, markHook,
-  setConfig, statePath, rawState, events, seedWf, reset, resetHook, resetSentinelApprovals, assertRefused,
+  setConfig, statePath, rawState, events, seedWf, reset, resetHook, resetSentinelApprovals, assertRefused, skippedOutlineRows,
 } = make({ TMP, CFG, eq, ok, show });
 const REASON = "verified manually with the reviewer; the BLOCK is a false positive";
 const sentinel = (body) => `echo "<<${SENT}: ${body}>>"`;
@@ -346,13 +346,13 @@ run("B4 reset with every prior gate approved synthesises no approval", () => {
   const sid = seedWf("b4", ["clarify_intent", "outline", "detail"]);
   const approvalsBefore = events(sid, "plan_approval").length;
   const msg = reset(sid, "write_tests");
-  eq(events(sid, "reset").length, 1, `reset applied (msg ${show(msg)})`);
-  eq(events(sid, "reset")[0].origin, "reset-sentinel", "reset anchor keeps its origin");
-  eq(resetSentinelApprovals(sid), 0, "reset-sentinel plan_approval events");
-  eq(events(sid, "plan_approval").length, approvalsBefore, "no new plan_approval events");
-  const st = S.readState(sid);
-  eq(CA.APPROVAL_GATED_STEPS.map((s) => CA.evaluateCompletionApproval(sid, s, st).approved), [true, true, true], "gates still verified");
+  eq([events(sid, "reset").map((e) => e.origin), resetSentinelApprovals(sid), events(sid, "plan_approval").length],
+    [["reset-sentinel"], 0, approvalsBefore], `one reset with its origin, no synthesised approval (msg ${show(msg)})`);
+  eq(CA.APPROVAL_GATED_STEPS.map((s) => CA.evaluateCompletionApproval(sid, s, S.readState(sid)).approved), [true, true, true], "gates still verified");
 });
+caseEnd();
+caseBegin("B4b a prior unapproved skipped outline is refused unless its skip is trusted (#3038)", "hooks/workflow-mark/reset-handler.js");
+run("B4b a prior unapproved skipped outline is refused unless its skip is trusted (#3038)", () => skippedOutlineRows());
 caseEnd();
 
 caseBegin("B5 CONFIRM_OUTLINE=off waives an unapproved outline as a confirm-flag-off record", "hooks/workflow-mark/reset-handler.js");

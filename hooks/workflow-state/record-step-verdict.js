@@ -254,7 +254,7 @@ function resetDownstreamOfWorkflowInit(sessionId, cycleClosed) {
     }
     return events;
   };
-  appendEvents(sessionId, cycleClosed ? build : withReentry(build, { cause: "reset", prefix: "workflow-init", origin: "workflow-init-downstream-reset" }));
+  appendEvents(sessionId, cycleClosed ? build : withReentry(build, { cause: "reset", prefix: "workflow-init", origin: "workflow-init-downstream-reset", sid: sessionId }));
 }
 
 // ---- the writer ------------------------------------------------------------

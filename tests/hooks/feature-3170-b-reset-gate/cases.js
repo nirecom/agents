@@ -121,6 +121,27 @@ function limitStillAsks() {
   G.expectApplied(sid, "outline", t, seq, "the approved limit ask applies and consumes the record");
 }
 
+// limitWithoutRecord — #3038 S2: a CONFIRM_* flag on, no B record, and the reset takes a step to the
+// limit: decideReset answers "limit" (not "ask"), carrying the structural why; the gate records the
+// reentry_ask, so the user-approved call applies.
+function limitWithoutRecord() {
+  const sid = G.session("limit-norec", "detail-plan", ["outline", "outline"]);
+  const r = withConfirm(() => F.need("hooks/gate-reset-from-sentinel/decide.js", "decideReset")(
+    { state: F.read(sid), sid, target: "outline", repoDir: G.E.REPO }));
+  assert.strictEqual(r.decision, "limit", JSON.stringify(r));
+  assert.match(r.why, G.STRUCTURAL, `the structural why is carried: ${r.why}`);
+  assert.match(r.why, /reentry-limit/, r.why);
+  const t = id("limit-norec");
+  const g = G.gate(sid, "outline", t);
+  assert.strictEqual(g.decision, "ask", JSON.stringify(g));
+  assert.match(g.reason, /reentry-limit/, g.reason);
+  const asks = X.asks(sid);
+  assert.strictEqual(asks.length, 1, `the limit decision records its reentry_ask: ${JSON.stringify(asks)}`);
+  assert.strictEqual(asks[0].tool_use_id, t);
+  G.expectApplied(sid, "outline", t, undefined, "the approved limit ask applies without a record");
+}
+const withConfirm = (fn) => require("../../lib/confirm-env-fixture").withConfirmEnv(G.CFG_ON, fn);
+
 // handlerFailsClosed — the record turns invalid between the gate and the handler: nothing is applied.
 function handlerFailsClosed() {
   const ROWS = [
@@ -206,6 +227,6 @@ function realRecorderToReset() {
 }
 
 module.exports = {
-  everyPair, userDecisionExample, latestOfTargetIsReturned, oneBreakKeepsAsk, runsAreSeparate, limitStillAsks,
+  everyPair, userDecisionExample, latestOfTargetIsReturned, oneBreakKeepsAsk, runsAreSeparate, limitStillAsks, limitWithoutRecord,
   handlerFailsClosed, plannerObjectionApproved, decisionsTsvIsNotARecord, regressionNoRecord, realRecorderToReset,
 };
