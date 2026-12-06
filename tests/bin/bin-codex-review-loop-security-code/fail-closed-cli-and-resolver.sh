@@ -1,17 +1,18 @@
 # tests/bin/bin-codex-review-loop-security-code/fail-closed-cli-and-resolver.sh
 # Tests: bin/concern-ledger, bin/run-codex-review-loop, bin/resolve-session-id
 # Tags: concern-ledger, fail-closed, error-injection, orthogonality, TL2, scope:common
-# Sourced by tests/bin/bin-codex-review-loop-security-code/fail-closed.sh.
-# isolation: inherits-from fail-closed.sh
+# Sourced by tests/bin/bin-codex-review-loop-security-code-fail-closed-2.sh
+# after _fc-lib.sh.
 # The two layers below the loop: the CLI's own silent stage failure, and a
 # session resolver that faults while the loop is deciding which session to file
-# the round under. Split out of fail-closed.sh for size (Pattern A).
+# the round under.
 
-# isolation (#2512): the dispatcher pins via its temp tree before sourcing this file.
-declare -F harness_assert_isolated >/dev/null || . "$AGENTS_ROOT/tests/lib/harness.sh"
+# isolation (#2512): this file execs bin entrypoints and a pin in _lib.sh does not
+# count for it, so it pins the same dirs itself.
+declare -F harness_assert_isolated >/dev/null || . "$AGENTS_ROOT/tests/lib/harness.sh" || exit 1
+harness_isolate "$TMPDIR_BASE"
 harness_assert_isolated
 
-case_begin "fail-closed-cli-and-resolver" "bin/run-codex-review-loop"
 echo ""
 echo "--- F6-F10: the sibling format, the CLI layer, the session resolver ---"
 
@@ -212,4 +213,3 @@ fc_no_sid_run() {
     assert_eq "F10: the two resolver faults are refused the same way (CPR-ORTH)" \
         "both-nonzero" "$(if [ "$FC_NRC" -ne 0 ]; then printf 'both-nonzero'; else printf 'diverged'; fi)"
 }
-case_end

@@ -1,7 +1,7 @@
 # Group C: verdicts must not depend on the caller's CWD (#1833)
 # Tests: bin/audit-tests.sh, bin/audit-tests-common.sh, bin/lib/test-retire-predicate.sh
 # Tags: TL2, audit-tests, retire, cwd-independence, scope:issue-specific
-# Sourced by tests/bin/fix-1833-audit-tests-survival-first.sh
+# Sourced by tests/bin/fix-1833-audit-tests-survival-first-gate-contract-2.sh
 #
 # classify_tests_header() tests `[[ -e "$eff" ]]` relative to CWD; audit-tests.sh
 # cd's to the repo root, common does not. Sharing one predicate without passing
@@ -59,6 +59,25 @@ if [[ -e "$C3_REPO/bin/alive.sh" ]]; then
 else
     fail "C3b repo-outside --apply removed bin/alive.sh"
 fi
+
+# C3c/C3d — audit-tests.sh's own write path, on its own fixture. Online with closed
+# issues: --offline holds issue-referencing deletes, which would make "the live file
+# survived" vacuous. The dead sibling (C3d) proves the delete gate was open.
+C3I_REPO="$(c_fixture)"
+add_test_file "$C3I_REPO" "feature-702-orphan.sh" "bin/gone-cwd-issue.sh" "TL2, scope:issue-specific"
+commit_repo "$C3I_REPO" "cwd issue-scope orphan"
+C3I_STUB="$TMPDIR_BASE/c-stub"
+install_gh_mock "$C3I_STUB"
+MOCK_ISSUES="701 closed 2019-01-01T00:00:00Z
+702 closed 2019-01-01T00:00:00Z" run_outside_repo "$C3I_REPO" "$C3I_STUB" "$AUDIT" --apply --format text
+C3I_OUT="$OUT"; C3I_RC="$RC"
+for c3_file in "tests/bin/cc-alive.sh" "tests/bin/feature-701-alive.sh"; do
+    assert_eq "C3c repo-outside audit-tests --apply keeps the live file and its index entry: $c3_file (rc=$C3I_RC)" \
+        "fs=kept status=" \
+        "fs=$(fs_of "$C3I_REPO" "$c3_file") status=$(git -C "$C3I_REPO" status --porcelain -- "$c3_file" || echo git-error)"
+done
+assert_eq "C3d repo-outside audit-tests --apply deletes the genuine issue-scope orphan (out=<<$C3I_OUT>>)" \
+    "gone" "$(fs_of "$C3I_REPO" "tests/bin/feature-702-orphan.sh")"
 
 # C4 — byte-identical output from inside and outside the repo.
 C4_REPO="$(c_fixture)"

@@ -1,7 +1,7 @@
 # tests/bin/bin-codex-review-loop-security-code/prompt-contract-wiring.sh
 # Tests: agents/security-scanner.md, skills/review-code-security/SKILL.md, bin/run-codex-review-loop
 # Tags: concern-ledger, security-scanner, prompt-contract, drift-guard, TL2, scope:common
-# Sourced by tests/bin/bin-codex-review-loop-security-code.sh.
+# Sourced by tests/bin/bin-codex-review-loop-security-code-chain-1.sh.
 #
 # Every other case retypes the scanner's report shape, so test and prompt file
 # become two copies of one contract and a reworded marker leaves them green
@@ -15,7 +15,9 @@ PCW_AGENT="$AGENTS_ROOT/agents/security-scanner.md"
 PCW_SKILL="$AGENTS_ROOT/skills/review-code-security/SKILL.md"
 
 pcw_delims() { grep -oE '\[PRIOR[^]]*\]' "$PCW_AGENT" 2>/dev/null | sort -u; }
-pcw_header() { grep -oE '`## [^`]+`' "$PCW_AGENT" 2>/dev/null | head -1 | tr -d '`'; }
+# The header is read off the instruction line carrying the line template: the
+# prompt names other `## ...` sections earlier.
+pcw_header() { grep -F '`[<SEV>]' "$PCW_AGENT" 2>/dev/null | head -1 | grep -oE '`## [^`]+`' | head -1 | tr -d '`'; }
 pcw_line_fmt() { grep -oE '`\[<SEV>\][^`]*`' "$PCW_AGENT" 2>/dev/null | head -1 | tr -d '`'; }
 
 PCW_START="$(pcw_delims | grep -F 'START' | head -1)"

@@ -1,46 +1,12 @@
 # tests/bin/bin-codex-review-loop-security-code/continuity.sh
 # Tests: bin/run-codex-review-loop, bin/concern-ledger, bin/review-loop-summarize-concerns
 # Tags: concern-ledger, review-code, id-continuity, shared-ledger, TL2, scope:common
-# Sourced by tests/bin/bin-codex-review-loop-security-code.sh.
-# ID continuity across rounds driven end-to-end through the loop, plus re-reading
-# the persisted ledger from a session that shares nothing but the file.
+# Sourced by tests/bin/bin-codex-review-loop-security-code-chain-2.sh after
+# _continuity-lib.sh: ID continuity across rounds driven end-to-end through the
+# loop, plus re-reading the persisted ledger from an unrelated session.
 
 echo ""
 echo "--- K: ID continuity across rounds, cross-session re-read ---"
-
-KPATH="bin/lib/concern-ledger.sh"
-KANCHOR="cl_bind"
-KCAT="correctness"
-KTEXT1="cl_bind must not inherit an ID from slot position alone"
-KTEXT2="binding by bucket position would re-attach C1 to an unrelated finding"
-KTEXT3="the round-3 restatement is worded differently again so each ID has one text"
-
-kwork() { mktemp -d "$TMPDIR_BASE/con-XXXXXX"; }
-
-# complete_round <round> — the scanner half of the round as the fallback path
-# performs it: the SAME loop re-entered with an explicitly empty report. Without
-# it the completeness gate (correctly) refuses to let absence resolve anything.
-complete_round() {
-    RL_EXTRA=(--prestaged-report "$SCAN_NONE" --prestaged-producer security-scanner
-              --prestaged-exec PERFORMED)
-    run_loop --round "$1"
-    RL_EXTRA=()
-}
-
-# k_round <workdir> <round> <ref> <text> — one full round: reviewer then scanner.
-k_round() {
-    mk_body "$1/b$2.txt" "$(anchored HIGH "$3" "$KPATH" "$KANCHOR" "$KCAT" "$4")"
-    RL_CODEX_BODY="$1/b$2.txt"
-    run_loop --round "$2"
-    complete_round "$2"
-}
-
-k_env() {
-    new_env
-    RL_CAP=5
-    RL_MAXEXT=0
-    LEDGER="$(ledger_file "$PLANS" "$SID")"
-}
 
 # ---------------------------------------------------------------------------
 # K7a. A declared reference ID survives a complete rewording of the text.
@@ -73,75 +39,10 @@ k_env() {
     assert_contains "K8: the rendered summary carries the concern text" "$KTEXT2" "$SUMMARY"
     assert_not_contains "K8: the ledger is not reported as unavailable" \
         "concern ledger not available" "$SUMMARY"
-}
 
-# ---------------------------------------------------------------------------
-# K7b. Verbatim-identical text binds with no reference ID at all.
-# ---------------------------------------------------------------------------
-{
-    KW=$(kwork)
-    k_env
-    k_round "$KW" 1 - "$KTEXT1"
-    ID1="$(id_for_text "$LEDGER" "$KTEXT1")"
-    assert_match "K7b: round 1 mints an ID (precondition)" '^C[0-9]+$' "$ID1"
-
-    k_round "$KW" 2 - "$KTEXT1"
-
-    assert_eq "K7b: a verbatim restatement binds to the same ID without a ref" \
-        "same" "$(id_is "$LEDGER" "$KTEXT1" "$ID1")"
-    assert_eq "K7b: no duplicate entry is created" "1" "$(entry_count "$LEDGER")"
-    assert_eq "K7b: the entry is not marked ambiguous when it bound cleanly" \
-        "absent" "$(flag_state "$LEDGER" "$ID1" ambiguous)"
-}
-
-# ---------------------------------------------------------------------------
-# K7c/K7d. No reference ID and reworded text: the same anchor triple must NOT
-# hand the old ID over (the positional-inheritance ban), and the next round's
-# reference ID must repair the split.
-# ---------------------------------------------------------------------------
-{
-    KW=$(kwork)
-    k_env
-    k_round "$KW" 1 - "$KTEXT1"
-    ID1="$(id_for_text "$LEDGER" "$KTEXT1")"
-    assert_match "K7c: round 1 mints an ID (precondition)" '^C[0-9]+$' "$ID1"
-
-    k_round "$KW" 2 - "$KTEXT2"
-
-    ID2="$(id_for_text "$LEDGER" "$KTEXT2")"
-    assert_eq "K7c: a same-slot line with no ref and new text gets a NEW ID" \
-        "new" "$(id_class "$ID2" "$ID1")"
-    assert_eq "K7c: the old entry is not resolved by the unbound line" \
-        "open" "$(entry_field "$LEDGER" "$ID1" $F_STATE)"
-    assert_eq "K7c: the old entry is flagged ambiguous instead" \
-        "has" "$(flag_state "$LEDGER" "$ID1" ambiguous)"
-    assert_eq "K7c: both entries are present after the split" "2" "$(entry_count "$LEDGER")"
-
-    # (d) Round 3 declares the reference ID: the binding is repaired. A third
-    # wording keeps one text per entry, so the lookup below is unambiguous.
-    k_round "$KW" 3 "$ID1" "$KTEXT3"
-
-    assert_eq "K7d: the declared reference ID binds the reworded concern back" \
-        "same" "$(id_is "$LEDGER" "$KTEXT3" "$ID1")"
-    assert_eq "K7d: the ambiguity flag is cleared once the binding is declared" \
-        "absent" "$(flag_state "$LEDGER" "$ID1" ambiguous)"
-    assert_eq "K7d: the duplicate minted in round 2 resolves" \
-        "resolved" "$(entry_field "$LEDGER" "$ID2" $F_STATE)"
-    assert_eq "K7d: no ID is reused or dropped from the ledger" \
-        "2" "$(entry_count "$LEDGER")"
-}
-
-# ---------------------------------------------------------------------------
-# K9. The counter and the ledger are two artifacts of one continuity: the round
-#     numbers the ledger recorded must be the ones the loop counted.
-# ---------------------------------------------------------------------------
-{
-    KW=$(kwork)
-    k_env
-    k_round "$KW" 1 - "$KTEXT1"
-    ID1="$(id_for_text "$LEDGER" "$KTEXT1")"
-    k_round "$KW" 2 "$ID1" "$KTEXT2"
-
+    # K9. The counter and the ledger are two artifacts of one continuity: the
+    # round numbers the ledger recorded must be the ones the loop counted. Read
+    # off the same two rounds as K7a; K8 above only reads.
     assert_eq "K9: the round counter agrees with the last round the ledger saw" \
         "counter=2 last=2" \
         "counter=$(trim "$(cat "$(round_file "$PLANS" "$SID")" 2>/dev/null || true)") last=$(entry_field "$LEDGER" "$ID1" $F_LAST)"

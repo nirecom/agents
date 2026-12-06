@@ -1,7 +1,7 @@
 # Group O: the marker-state decision extracted from trp_marker_conformance (#2372)
 # Tests: bin/lib/test-retire-predicate.sh
 # Tags: TL2, audit-tests, retire, case-markers, scope:issue-specific
-# Sourced by tests/bin/fix-1833-audit-tests-survival-first.sh
+# Sourced by tests/bin/fix-1833-audit-tests-survival-first-regression-2.sh
 
 # The state rule (none / conforming / malformed / uncertain) moves into
 # trp_marker_state_from_globals so crr_read can reuse it after a registry-routed parse.

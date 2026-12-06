@@ -1,7 +1,7 @@
 # tests/bin/bin-codex-review-loop-security-code/prior-producers.sh
 # Tests: bin/run-codex-review-loop, bin/concern-ledger, agents/security-scanner.md
 # Tags: concern-ledger, review-code, prior-concerns, shared-ledger, TL2, scope:common
-# Sourced by tests/bin/bin-codex-review-loop-security-code.sh.
+# Sourced by tests/bin/bin-codex-review-loop-security-code-producers-2.sh.
 # Prior-concern injection, the two-producer join into one ledger, the artifact
 # naming, and the ABSENT treatment of a report with no Concern Delta section.
 #
@@ -9,7 +9,6 @@
 # that is where the prior has to arrive for the reviewer to see it, and asserting
 # there keeps the real bin/review-code-codex inside the tested chain.
 
-case_begin "prior-producers" "bin/run-codex-review-loop"
 echo ""
 echo "--- N: prior injection, producer join, naming, ABSENT reports ---"
 
@@ -173,4 +172,3 @@ stage_scanner() {
     assert_eq "N4: the blocked entry is flagged stale" \
         "has" "$(flag_state "$LEDGER" "$ID_C" stale)"
 }
-case_end

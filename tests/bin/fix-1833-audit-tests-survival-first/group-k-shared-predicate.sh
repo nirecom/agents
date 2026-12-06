@@ -1,7 +1,7 @@
 # Group K: the shared predicate module is WIRED IN, not merely present (#1833)
 # Tests: bin/audit-tests.sh, bin/audit-tests-common.sh, bin/lib/test-retire-predicate.sh
 # Tags: TL2, audit-tests, retire, wiring, scope:issue-specific
-# Sourced by tests/bin/fix-1833-audit-tests-survival-first.sh
+# Sourced by tests/bin/fix-1833-audit-tests-survival-first-cli-predicate-3.sh
 # CPR-SSOT: both audit scripts must reach the SAME predicate + delete gate, not
 # keep inline copies (which pass "file exists" yet diverge on first fix). K1 =
 # static (source line + real call sites); K2 = runtime (an instrumented bin/
@@ -98,6 +98,7 @@ K_ROOT_COPY="$TMPDIR_BASE/k-root"
 K_BIN_COPY="$K_ROOT_COPY/bin"
 mkdir -p "$K_BIN_COPY"
 cp -R "$AGENTS_ROOT/bin/." "$K_BIN_COPY/" 2>/dev/null || true
+at_require "$AGENTS_ROOT/tests/lib/test-language-registry-fixture.sh"
 # shellcheck source=../../lib/test-language-registry-fixture.sh
 . "$AGENTS_ROOT/tests/lib/test-language-registry-fixture.sh"
 install_test_language_registry "$K_ROOT_COPY" "$AGENTS_ROOT"
@@ -108,7 +109,7 @@ K_CALL_LOG="$TMPDIR_BASE/k-calls.log"
 if [[ -f "$K_BIN_COPY/lib/test-retire-predicate.sh" ]]; then
     cat >> "$K_BIN_COPY/lib/test-retire-predicate.sh" <<'KEOF'
 
-# ── appended by tests/fix-1833-audit-tests-survival-first (runtime probe) ──
+# ── appended by group-k-shared-predicate.sh (runtime probe) ──
 for __trp_probe_fn in trp_survival_verdict trp_delete_gate trp_case_refcount_verdict trp_enumerate_cases trp_remove_orphan_cases; do
     if declare -F "$__trp_probe_fn" >/dev/null 2>&1; then
         eval "$(declare -f "$__trp_probe_fn" \
