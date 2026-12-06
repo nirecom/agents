@@ -42,9 +42,11 @@ if [[ "$NSG_OWNED_N" -ge "$NSG_MIN_OWNED" ]]; then
 else
     fail "G5n-a: the declare -F diff across the library load yielded $NSG_OWNED_N name(s), under the floor of $NSG_MIN_OWNED — every owned-name case below would then iterate an empty or near-empty list and pass under any implementation"
 fi
-_g5n_foreign="$(grep -vE '^(_?cl_|_?sp_)' "$NSG_OWNED" | tr '\n' ' ' || true)"
+# core.sh also loads defang-fences.sh, shared with the review CLIs (#2594): its one
+# function has no library prefix, so it is admitted by exact name only.
+_g5n_foreign="$(grep -vE '^(_?cl_|_?sp_)|^defang_fences$' "$NSG_OWNED" | tr '\n' ' ' || true)"
 if [[ -z "$_g5n_foreign" ]]; then
-    pass "G5n-b: every derived name carries a library prefix, so nothing foreign entered the owned set"
+    pass "G5n-b: every derived name carries a library prefix or is the shared defang_fences, so nothing foreign entered the owned set"
 else
     fail "G5n-b: the derivation collected name(s) the library does not own: $_g5n_foreign — the before/after capture is picking up the deriving shell's own functions, and the cases below would demand reports for them"
 fi

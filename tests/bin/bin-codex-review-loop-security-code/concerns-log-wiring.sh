@@ -1,7 +1,7 @@
 # tests/bin/bin-codex-review-loop-security-code/concerns-log-wiring.sh
 # Tests: skills/review-code-security/scripts/run-codex-review-loop.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/make-outline-plan/scripts/run-codex-review-loop.sh, skills/review-plan-security/scripts/run-codex-review-loop.sh, skills/review-tests/scripts/run-codex-review-loop.sh
 # Tags: CTX_CONCERNS_LOG, render-concerns-log, concerns-log, wiring, TL2, scope:issue-specific
-# Sourced by tests/bin/bin-codex-review-loop-security-code.sh.
+# Sourced by tests/bin/bin-codex-review-loop-security-code-chain-6.sh.
 # TL3 gap: real loop/codex/concern-ledger not exercised; copies of the skill wrappers
 # run from a stub checkout. Mitigation: full-chain-integration.sh + manual runs.
 
@@ -27,6 +27,7 @@ done
 # stubs are reached only by a copy of the wrapper launched from the stub checkout.
 # The wrappers and the libs they source are copied once; each case clones that.
 _EW_WRAPPER_TREE="$TMPDIR_BASE/ew-wrapper-tree"
+sc_require "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
 # shellcheck source=tests/lib/script-checkout-fixture.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
 script_checkout_fixture_copy "$_EW_WRAPPER_TREE" \

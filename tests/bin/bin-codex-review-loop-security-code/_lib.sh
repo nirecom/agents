@@ -1,29 +1,29 @@
-#!/usr/bin/env bash
-# tests/bin/bin-codex-review-loop-security-code.sh
-# Tests: bin/run-codex-review-loop, bin/review-code-codex, bin/concern-ledger, bin/lib/concern-ledger.sh, bin/lib/codex-review-loop/format-params.sh, bin/lib/codex-review-loop/ref-kind-input.sh, agents/security-scanner.md
+# tests/bin/bin-codex-review-loop-security-code/_lib.sh
+# Tests: bin/run-codex-review-loop
 # Tags: concern-ledger, review-code, security-code, shared-ledger, exec-label, TL2, scope:common, pwsh-not-required
-# TL2 dispatcher for the shared code-review ledger on its new carrier: the real
-# bin/run-codex-review-loop --format security-code chain in a throwaway git repo
-# with only `codex` mocked. Cases: tests/bin/bin-codex-review-loop-security-code/.
-# TL3 gap: the real codex CLI wording, the SKILL.md text, the security-scanner
-# subagent (replayed as its report). Mitigation: a manual /review-code-security run.
-set -uo pipefail
+# Shared preparation and fixtures of tests/bin/bin-codex-review-loop-security-code-*.sh;
+# sourced after tests/lib/harness.sh (not standalone).
 
-AGENTS_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SUITE_DIR="$(cd "$(dirname "$0")" && pwd)/bin-codex-review-loop-security-code"
+TMPDIR_BASE=$(mktemp -d)
+trap 'cd / 2>/dev/null; rm -rf "$TMPDIR_BASE"' EXIT
+unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
+export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow-state"
+export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
+export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPDIR_BASE/transcripts"
+mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DIR"
+cd "$TMPDIR_BASE" || exit 1
+
 LOOP_BIN="$AGENTS_ROOT/bin/run-codex-review-loop"
 CLI="$AGENTS_ROOT/bin/concern-ledger"
 LIB="$AGENTS_ROOT/bin/lib/concern-ledger.sh"
 CODEX_BIN="$AGENTS_ROOT/bin/review-code-codex"
 SUMMARIZE="$AGENTS_ROOT/bin/review-loop-summarize-concerns"
 WRAPPER="$AGENTS_ROOT/skills/review-code-security/scripts/run-codex-review-loop.sh"
-
-SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-. "$AGENTS_ROOT/tests/lib/harness.sh"
-PASS=0
-FAIL=0
+PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
+# sc_require <file> — a missing sourced file ends the entrypoint non-zero (no `set -e` here).
+sc_require() { [ -f "$1" ] || { fail "sourced file missing: $1"; exit 1; }; }
 
 trim() {
     local s="$1"
@@ -68,15 +68,6 @@ assert_contains_block() {
     if [ -n "$missing" ]; then fail "$name — missing line: $(printf '%q' "$missing")"
     else pass "$name"; fi
 }
-
-TMPDIR_BASE=$(mktemp -d)
-trap 'cd / 2>/dev/null; rm -rf "$TMPDIR_BASE"' EXIT
-unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
-export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow-state"
-export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
-export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPDIR_BASE/transcripts"
-mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DIR"
-cd "$TMPDIR_BASE" || exit 1
 
 # --- fixture git repos ------------------------------------------------------
 mk_repo() {
@@ -255,10 +246,9 @@ delta_file()   { printf '%s/%s-round-%s-delta-%s.txt' "$(ctl_dir "$2")" "$LEDGER
 json_file()    { printf '%s/%s-unresolved-concerns.json' "$(ctl_dir "$2")" "$LEDGER_FORMAT"; }
 staging_field() { grep -m1 '^#producer|' "$1" 2>/dev/null | cut -d'|' -f"$2"; }
 
-F_SEV=2; F_STATE=3; F_FIRST=4; F_LAST=5; F_SLOT=6; F_DISCRIM=7
-F_ORIGIN=8; F_PRODUCERS=9; F_FLAGS=10
+F_SEV=2; F_STATE=3; F_FIRST=4; F_LAST=5; F_SLOT=6; F_DISCRIM=7; F_ORIGIN=8; F_PRODUCERS=9; F_FLAGS=10
 
-entry_field() { grep -m1 -- "^$2|" "$1" 2>/dev/null | cut -d'|' -f"$3"; }
+entry_field(){ grep -m1 -- "^$2|" "$1" 2>/dev/null | cut -d'|' -f"$3"; }
 entry_count() { grep -cE '^C[0-9]+\|' "$1" 2>/dev/null || true; }
 id_for_text() {
     local f="$1" t="$2" line body
@@ -312,24 +302,11 @@ for _f in "$LOOP_BIN" "$CLI" "$LIB" "$CODEX_BIN" "$WRAPPER" \
     fi
 done
 
-case_begin "bin-codex-review-loop-security-code-suite" "bin/run-codex-review-loop"
-for _sec in exec-labels-stdout.sh prior-producers.sh prompt-contract-wiring.sh \
-            continuity.sh full-chain-integration.sh fail-closed.sh chain-failure-branches.sh \
-            concerns-log-wiring.sh; do
-    if [ -f "$SUITE_DIR/$_sec" ]; then
-        # shellcheck source=/dev/null
-        . "$SUITE_DIR/$_sec"
-    else
-        fail "case file missing: bin-codex-review-loop-security-code/$_sec"
-    fi
-done
-case_end
-
-echo ""
-echo "Results: $PASS passed, $FAIL failed"
-echo "=== Results: $PASS passed, $FAIL failed ==="
-if [ "$FAIL" -eq 0 ]; then
-    echo "All tests passed."
-    exit 0
-fi
-exit 1
+# sc_finish — the closing lines and exit status of every entrypoint.
+sc_finish() {
+    echo ""
+    echo "Results: $PASS passed, $FAIL failed"
+    echo "=== Results: $PASS passed, $FAIL failed ==="
+    if [ "$FAIL" -eq 0 ]; then echo "All tests passed."; exit 0; fi
+    exit 1
+}

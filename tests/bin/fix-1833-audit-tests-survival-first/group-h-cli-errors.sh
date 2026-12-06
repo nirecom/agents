@@ -1,7 +1,7 @@
 # Group H: CLI boundaries — bad argv, numeric edges, missing tests/, failed git rm (#1833)
 # Tests: bin/audit-tests.sh, bin/audit-tests-common.sh, bin/lib/test-retire-predicate.sh
 # Tags: TL2, audit-tests, retire, cli-errors, scope:issue-specific
-# Sourced by tests/bin/fix-1833-audit-tests-survival-first.sh
+# Sourced by tests/bin/fix-1833-audit-tests-survival-first-cli-predicate-1.sh
 #
 # Both scripts delete by default, so every path that ends in "I could not
 # understand the request" must end in exit 2 with nothing removed. The numeric
@@ -78,20 +78,35 @@ fi
 # cutoff = today - 30*N days; deletion needs closed_date STRICTLY older than it.
 # Three rows straddle that line by one day each way.
 
-H2_REPO="$(make_repo)"
-add_test_file "$H2_REPO" "feature-911-at-cutoff.sh" "bin/gone-h11.sh" "TL2, scope:issue-specific"
-add_test_file "$H2_REPO" "feature-912-past-cutoff.sh" "bin/gone-h12.sh" "TL2, scope:issue-specific"
-add_test_file "$H2_REPO" "feature-913-inside-cutoff.sh" "bin/gone-h13.sh" "TL2, scope:issue-specific"
-commit_repo "$H2_REPO" "cutoff-boundary fixture"
-
 H2_STUB="$TMPDIR_BASE/h2-stub"
 install_gh_mock "$H2_STUB"
-export MOCK_ISSUES="911 closed $(days_ago_iso 90)
+
+# apply_on_one_utc_day <build-fn> <stale-months> — the fixture dates and the
+# script's own "today" must share a UTC date. If it rolls over, retry once on a
+# fresh repo (--apply consumes it). <build-fn> sets FIXTURE_REPO and MOCK_ISSUES.
+apply_on_one_utc_day() {
+    local build="$1" months="$2" day_before
+    for _ in 1 2; do
+        day_before="$(date -u +%F)"
+        "$build"
+        run_in_repo "$FIXTURE_REPO" "$H2_STUB" "$AUDIT" --apply --stale-months "$months" --format text
+        [[ "$(date -u +%F)" == "$day_before" ]] && break
+    done
+}
+
+build_h2_fixture() {
+    FIXTURE_REPO="$(make_repo)"
+    add_test_file "$FIXTURE_REPO" "feature-911-at-cutoff.sh" "bin/gone-h11.sh" "TL2, scope:issue-specific"
+    add_test_file "$FIXTURE_REPO" "feature-912-past-cutoff.sh" "bin/gone-h12.sh" "TL2, scope:issue-specific"
+    add_test_file "$FIXTURE_REPO" "feature-913-inside-cutoff.sh" "bin/gone-h13.sh" "TL2, scope:issue-specific"
+    commit_repo "$FIXTURE_REPO" "cutoff-boundary fixture"
+    export MOCK_ISSUES="911 closed $(days_ago_iso 90)
 912 closed $(days_ago_iso 91)
 913 closed $(days_ago_iso 89)"
+}
 
-run_in_repo "$H2_REPO" "$H2_STUB" "$AUDIT" --apply --stale-months 3 --format text
-run_gate_table "H2-boundary" "$OUT" "$H2_REPO" <<'TABLE'
+apply_on_one_utc_day build_h2_fixture 3
+run_gate_table "H2-boundary" "$OUT" "$FIXTURE_REPO" <<'TABLE'
 # name          | fixture file                   | report    | gate         | fs
 exactly-at      | feature-911-at-cutoff.sh       | candidate | issue-active | kept
 one-day-older   | feature-912-past-cutoff.sh     | candidate | deleted      | gone
@@ -99,21 +114,22 @@ one-day-newer   | feature-913-inside-cutoff.sh   | candidate | issue-active | ke
 TABLE
 
 # H2d — --stale-months 0 is a legal value (cutoff = today), not an error.
-H2B_REPO="$(make_repo)"
-add_test_file "$H2B_REPO" "feature-921-yesterday.sh" "bin/gone-h21.sh" "TL2, scope:issue-specific"
-add_test_file "$H2B_REPO" "feature-922-today.sh" "bin/gone-h22.sh" "TL2, scope:issue-specific"
-commit_repo "$H2B_REPO" "zero-stale-months fixture"
-export MOCK_ISSUES="921 closed $(days_ago_iso 1)
+build_h2d_fixture() {
+    FIXTURE_REPO="$(make_repo)"
+    add_test_file "$FIXTURE_REPO" "feature-921-yesterday.sh" "bin/gone-h21.sh" "TL2, scope:issue-specific"
+    add_test_file "$FIXTURE_REPO" "feature-922-today.sh" "bin/gone-h22.sh" "TL2, scope:issue-specific"
+    commit_repo "$FIXTURE_REPO" "zero-stale-months fixture"
+    export MOCK_ISSUES="921 closed $(days_ago_iso 1)
 922 closed $(days_ago_iso 0)"
+}
 
-run_in_repo "$H2B_REPO" "$H2_STUB" "$AUDIT" --apply --stale-months 0 --format text
-H2B_OUT="$OUT"; H2B_RC="$RC"
-if [[ "$H2B_RC" -ne 2 ]]; then
-    pass "H2d --stale-months 0 is accepted (rc=$H2B_RC)"
+apply_on_one_utc_day build_h2d_fixture 0
+if [[ "$RC" -ne 2 ]]; then
+    pass "H2d --stale-months 0 is accepted (rc=$RC)"
 else
     fail "H2d --stale-months 0 must not be an argv error (err=<<$ERR>>)"
 fi
-run_gate_table "H2-zero-months" "$H2B_OUT" "$H2B_REPO" <<'TABLE'
+run_gate_table "H2-zero-months" "$OUT" "$FIXTURE_REPO" <<'TABLE'
 # name        | fixture file               | report    | gate         | fs
 closed-1d-ago | feature-921-yesterday.sh   | candidate | deleted      | gone
 closed-today  | feature-922-today.sh       | candidate | issue-active | kept

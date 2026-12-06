@@ -1,20 +1,9 @@
 # tests/bin/bin-codex-review-loop-security-code/exec-labels-stdout.sh
 # Tests: bin/run-codex-review-loop, bin/review-code-codex
 # Tags: concern-ledger, review-code, exec-label, stdout-contract, TL2, scope:common
-# Sourced by tests/bin/bin-codex-review-loop-security-code.sh.
-# The execution-label mapping, the verbatim-stdout contract, and the round the
-# loop opens on its own now that no skill script opens one for it.
-
-echo ""
-echo "--- L: exec labels, verbatim stdout, loop-owned round ---"
-
-LPATH="bin/run-codex-review-loop"
-LANCHOR="resolve_round"
-LCAT="correctness"
-LTEXT="the loop must stage the delta for the round it opened itself"
-LLINE="$(anchored HIGH - "$LPATH" "$LANCHOR" "$LCAT" "$LTEXT")"
-
-lwork() { mktemp -d "$TMPDIR_BASE/lab-XXXXXX"; }
+# Sourced by tests/bin/bin-codex-review-loop-security-code-producers-1.sh
+# after _exec-labels-lib.sh. The execution-label mapping (L1-L3); the stdout
+# contract and the loop-owned round are in exec-labels-round.sh.
 
 # ---------------------------------------------------------------------------
 # L1. Execution label mapping. Every row also asserts the stdout marker that
@@ -90,97 +79,4 @@ TABLE2
     assert_eq "L3: the staging header records the producer name" \
         "review-code-codex" "$(staging_field "$DF" 2)"
     assert_eq "L3: the staging header records the round" "1" "$(staging_field "$DF" 7)"
-}
-
-# ---------------------------------------------------------------------------
-# L4. The loop's stdout still carries the reviewer's own text. The loop adds a
-#     verdict of its own, so the requirement is containment, not byte equality —
-#     but nothing the reviewer said may be dropped on the way through.
-# ---------------------------------------------------------------------------
-{
-    LW=$(lwork)
-    new_env
-    mk_body "$LW/body.txt" "$LLINE"
-    RL_CODEX_BODY="$LW/body.txt"
-    run_loop
-    DIRECT_OUT="$(run_codex_direct)"
-
-    assert_contains "L4: the comparison baseline is a real review" \
-        "## Codex Review: PERFORMED" "$DIRECT_OUT"
-    assert_contains_block "L4: every line the reviewer printed reaches the caller" \
-        "$DIRECT_OUT" "$LAST_OUT"
-    assert_contains "L4: including the concern it raised" "$LTEXT" "$LAST_OUT"
-    NS_STATE=absent
-    printf '%s' "$LAST_OUT" | grep -Fq -- "NOT-STAGED" && NS_STATE=printed
-    OUT_STATE=empty
-    [ -n "$(trim "$LAST_OUT")" ] && OUT_STATE=present
-    assert_eq "L4: a resolvable session prints output and no NOT-STAGED notice" \
-        "stdout=present notice=absent" "stdout=$OUT_STATE notice=$NS_STATE"
-    assert_eq "L4: an unresolved HIGH at round 1 is a revision request, not an error" \
-        "1" "$LAST_RC"
-}
-
-# ---------------------------------------------------------------------------
-# L5. The round the loop opens. No open-concern-round.sh exists any more, so the
-#     loop is the only thing that can decide the number both producers share.
-# ---------------------------------------------------------------------------
-{
-    LW=$(lwork)
-    new_env
-    mk_body "$LW/body.txt" "$LLINE"
-    RL_CODEX_BODY="$LW/body.txt"
-    run_loop
-    assert_eq "L5a: the ledger is persisted without any external round opener" \
-        "present" "$(file_state "$(ledger_file "$PLANS" "$SID")")"
-    assert_eq "L5a: the round-number file is created at 1" \
-        "1" "$(trim "$(cat "$(round_file "$PLANS" "$SID")" 2>/dev/null || true)")"
-    assert_eq "L5a: the delta is staged under round 1" \
-        "present" "$(file_state "$(delta_file "$PLANS" "$SID" 1 review-code-codex)")"
-    assert_match "L5a: the concern reached the ledger" \
-        '^C[0-9]+$' "$(id_for_text "$(ledger_file "$PLANS" "$SID")" "$LTEXT")"
-}
-
-# (b) A counter left behind by a previous skill invocation is resumed, not reset.
-{
-    LW=$(lwork)
-    new_env
-    mk_body "$LW/body.txt" "$LLINE"
-    RL_CODEX_BODY="$LW/body.txt"
-    # #3143 S10: the review record, not the counter file, holds the previous round. Cap 3
-    # keeps round 2 below the cap, so round 2 is not terminal and keeps the counter this case reads.
-    RL_CAP=3
-    seed_row "$SID" "$LOOP_FORMAT" 1
-    run_loop
-    assert_eq "L5b: a recorded round is resumed as the next one, and staged into" \
-        "round=2 r2=present r3=missing" \
-        "round=$(trim "$(cat "$(round_file "$PLANS" "$SID")" 2>/dev/null || true)") r2=$(file_state "$(delta_file "$PLANS" "$SID" 2 review-code-codex)") r3=$(file_state "$(delta_file "$PLANS" "$SID" 3 review-code-codex)")"
-}
-
-# (c) An explicit --round pins the round instead of reading the counter.
-{
-    LW=$(lwork)
-    new_env
-    mk_body "$LW/body.txt" "$LLINE"
-    RL_CODEX_BODY="$LW/body.txt"
-    run_loop --round 1
-    assert_eq "L5c: an explicit --round is the round staged into" \
-        "present" "$(file_state "$(delta_file "$PLANS" "$SID" 1 review-code-codex)")"
-    assert_eq "L5c: and no neighbouring round is written" \
-        "missing" "$(file_state "$(delta_file "$PLANS" "$SID" 2 review-code-codex)")"
-}
-
-# (d) An unwritable plans dir is announced, never silently skipped.
-{
-    LW=$(lwork)
-    new_env
-    mk_body "$LW/body.txt" "$LLINE"
-    RL_CODEX_BODY="$LW/body.txt"
-    : > "$LW/notadir"
-    PLANS="$LW/notadir/sub"
-    run_loop
-    assert_eq "L5d: an unusable plans dir fails closed instead of reviewing silently" \
-        "nonzero" "$(nonzero_word "$LAST_RC")"
-    LD_SAID=no
-    case "$LAST_OUT$LAST_ERR" in *plans*|*NOT-STAGED*|*ledger*) LD_SAID=yes ;; esac
-    assert_eq "L5d: and says which resource it could not use" "yes" "$LD_SAID"
 }

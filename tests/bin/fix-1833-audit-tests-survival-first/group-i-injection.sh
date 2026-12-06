@@ -1,7 +1,7 @@
 # Group I: injection safety — hostile `# Tests:` tokens and hostile filenames (#1833)
 # Tests: bin/audit-tests.sh, bin/audit-tests-common.sh, bin/lib/test-retire-predicate.sh
 # Tags: TL2, audit-tests, retire, security, scope:issue-specific
-# Sourced by tests/bin/fix-1833-audit-tests-survival-first.sh
+# Sourced by tests/bin/fix-1833-audit-tests-survival-first-cli-predicate-1.sh
 #
 # Both the `# Tests:` token and the filename flow from repo content into code that
 # runs `git rm` — an eval, an unquoted expansion, or a `$(...)` turns a report-only
@@ -32,7 +32,9 @@ commit_repo "$I_REPO" "injection fixture"
 
 I_STUB="$TMPDIR_BASE/i-stub"
 install_gh_mock "$I_STUB"
-export MOCK_ISSUES="941 open "
+# Closed long ago: an open issue would hold feature-941-inj.sh by itself and make
+# its I1e survival assertion vacuous.
+export MOCK_ISSUES="941 closed 2019-01-01T00:00:00Z"
 
 # ORDER MATTERS: the JSON-escaping checks (I2) run FIRST, while every hostile
 # file is still on disk. Running --apply first would delete exactly the files
@@ -135,6 +137,15 @@ if [[ "$I_A_RC" -eq 0 || "$I_A_RC" -eq 1 ]] && [[ "$I_C_RC" -eq 0 || "$I_C_RC" -
 else
     fail "I1d hostile input broke a script (rc=$I_A_RC/$I_C_RC out=<<$I_A_OUT>> / <<$I_C_OUT>>)"
 fi
+
+# I1e — a hostile `# Tests:` value is malformed, never "orphan": both --apply
+# runs must leave each such file on disk with nothing staged against it.
+for i_file in cc-inj-semicolon.sh cc-inj-backtick.sh cc-inj-subshell.sh \
+    cc-inj-quote.sh cc-inj-glob.sh feature-941-inj.sh; do
+    assert_eq "I1e hostile-header file survives both --apply runs: $i_file" \
+        "fs=kept status=" \
+        "fs=$(fs_of "$I_REPO" "tests/bin/$i_file") status=$(git -C "$I_REPO" status --porcelain -- "tests/bin/$i_file" || echo git-error)"
+done
 
 # ── I3: hostile filenames are still handled correctly, not just safely ─────
 # Safety alone could be achieved by skipping them; these files carry dead

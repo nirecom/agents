@@ -1,7 +1,7 @@
 # Group E: scan range — exactly-one ownership, archive exclusion, cron wiring (#1833)
 # Tests: bin/audit-tests.sh, bin/audit-tests-common.sh, .github/workflows/sweep.yml
 # Tags: TL2, audit-tests, retire, scan-range, scope:issue-specific
-# Sourced by tests/bin/fix-1833-audit-tests-survival-first.sh
+# Sourced by tests/bin/fix-1833-audit-tests-survival-first-scan.sh
 #
 # The two scripts partition tests/ by filename scope. Once both apply the same
 # survival predicate, a gap in that partition means a dead test is invisible to
@@ -95,20 +95,35 @@ else
 fi
 
 # E3 (case 32) — the nightly sweep must stay report-only after apply-by-default.
+# e3_invocations <script> — command segments of sweep.yml that mention bin/<script>:
+# comments dropped, `\` continuations joined, redirect &/| removed, then split at ; & |.
+e3_invocations() {
+    tr -d '\r' < "$SWEEP_YML" \
+        | sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*$//' \
+        | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' \
+        | sed -e 's/>[&|]/>/g' -e 's/<&/</g' -e 's/&>/>/g' \
+        | tr ';&|' '[\n*]' \
+        | grep -F "bin/$1" || true
+}
+# e3_all_dry_run <segments> — at least one segment, and every one carries --dry-run.
+e3_all_dry_run() {
+    [[ -n "$1" ]] && ! printf '%s\n' "$1" | grep -qvE -- '--dry-run([[:space:]]|$)'
+}
+
 if [[ -f "$SWEEP_YML" ]]; then
-    E3_AUDIT_LINE="$(grep -E 'bin/audit-tests\.sh' "$SWEEP_YML" || true)"
-    E3_COMMON_LINE="$(grep -E 'bin/audit-tests-common\.sh' "$SWEEP_YML" || true)"
-    if [[ -n "$E3_AUDIT_LINE" && "$E3_AUDIT_LINE" == *"--dry-run"* ]]; then
+    E3_AUDIT_LINE="$(e3_invocations "audit-tests.sh")"
+    E3_COMMON_LINE="$(e3_invocations "audit-tests-common.sh")"
+    if e3_all_dry_run "$E3_AUDIT_LINE"; then
         pass "E3a sweep.yml invokes bin/audit-tests.sh with --dry-run"
     else
-        fail "E3a sweep.yml audit-tests step is not --dry-run (line=<<$E3_AUDIT_LINE>>)"
+        fail "E3a sweep.yml audit-tests step is missing or not --dry-run (lines=<<$E3_AUDIT_LINE>>)"
     fi
-    if [[ -n "$E3_COMMON_LINE" && "$E3_COMMON_LINE" == *"--dry-run"* ]]; then
+    if e3_all_dry_run "$E3_COMMON_LINE"; then
         pass "E3b sweep.yml invokes bin/audit-tests-common.sh with --dry-run"
     else
-        fail "E3b sweep.yml audit-tests-common step is not --dry-run (line=<<$E3_COMMON_LINE>>)"
+        fail "E3b sweep.yml audit-tests-common step is missing or not --dry-run (lines=<<$E3_COMMON_LINE>>)"
     fi
-    if echo "$E3_AUDIT_LINE$E3_COMMON_LINE" | grep -q -- "--apply"; then
+    if printf '%s\n%s\n' "$E3_AUDIT_LINE" "$E3_COMMON_LINE" | grep -q -- "--apply"; then
         fail "E3c sweep.yml must not pass --apply to either audit script"
     else
         pass "E3c sweep.yml passes --apply to neither audit script"
