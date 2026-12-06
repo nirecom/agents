@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# tests/install/feature-2488-audit-test-debt-installer-step.sh
+# Tests: install/linux/audit-test-debt.sh, install.sh
+# Tags: TL2, scope:issue-specific, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only
+# TL3 gap (what this test does NOT catch):
+# - install.sh running this step on a real Linux / macOS host and the real cron / systemd / launchd job firing
+# Closest-to-action mitigation: run install.sh once per OS, then list the job (crontab -l / systemctl --user list-timers / launchctl list).
+set -uo pipefail
+SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+
+# The installer step for the test debt audit schedule reads AUDIT_TEST_DEBT_SCHEDULE (default on) through
+# bin/get-config-var --is-off: off unregisters, on / unset registers, any other value warns naming the value
+# and exits 1 with neither, and a config failure fails the step. It registers the main checkout's
+# bin/audit-test-debt (AGENTS_MAIN_ROOT, else the parent of git's common dir), never a linked worktree's.
+# Every run goes through a copied tree with no .env, so the developer's own .env never picks the branch.
+
+ROOT="$(make_tmp)"
+readonly ROOT
+trap 'rm -rf "$ROOT"' EXIT
+harness_isolate "$ROOT/iso"
+export CLAUDE_TRANSCRIPT_BASE_DIR="$ROOT/transcripts"
+mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR"
+unset CLAUDE_CODE_SESSION_ID XDG_CONFIG_HOME AUDIT_TEST_DEBT_SCHEDULE GIT_DIR GIT_WORK_TREE
+export NO_LOG=true
+STEP_REL="install/linux/audit-test-debt.sh"
+SCHED_REL="install/linux/audit-test-debt-schedule.sh"
+NEUTRAL="$ROOT/neutral"
+mkdir -p "$NEUTRAL"
+
+# Stubs: uname says Linux and systemctl --user is unusable, so the schedule falls back to the crontab file.
+STUB="$ROOT/stub"
+mkdir -p "$STUB"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" Linux\n' >"$STUB/uname"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$STUB/systemctl"
+cat_crontab='#!/usr/bin/env bash
+case "${1:-}" in
+  -l) if [ -f "$STUB_CRON" ]; then cat "$STUB_CRON"; exit 0; fi; echo "no crontab for user" >&2; exit 1 ;;
+  -r) rm -f "$STUB_CRON"; exit 0 ;;
+  ""|-) cat >"$STUB_CRON"; exit 0 ;;
+  *) if [ -f "$1" ]; then cp "$1" "$STUB_CRON"; exit 0; fi; exit 1 ;;
+esac
+'
+printf '%s' "$cat_crontab" >"$STUB/crontab"
+chmod +x "$STUB"/*
+
+# tree <dir> — a checkout copy holding the step, the schedule script, the CLI and the config-flag chain.
+tree() {
+  local d="$1"
+  mkdir -p "$d/install/linux" "$d/bin" "$d/hooks"
+  cp "$SCRIPT_CHECKOUT_ROOT/$STEP_REL" "$d/$STEP_REL" 2>/dev/null
+  cp "$SCRIPT_CHECKOUT_ROOT/$SCHED_REL" "$d/$SCHED_REL"
+  cp "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" "$SCRIPT_CHECKOUT_ROOT/bin/audit-test-debt" "$d/bin/"
+  cp -r "$SCRIPT_CHECKOUT_ROOT/hooks/lib" "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state" "$d/hooks/"
+  rm -f "$d/.env" "$d/.env.local"
+}
+MAIN="$ROOT/main-tree"
+tree "$MAIN"
+
+# step <branch-dir> <step-path> [VAR=value ...] — runs the step from a neutral CWD; HOME and the crontab file are the branch's.
+step() {
+  local d="$1" s="$2"
+  shift 2
+  ( cd "$NEUTRAL" || exit 97
+    run_with_timeout 120 env "$@" "HOME=$d/home" "PATH=$STUB:$PATH" "STUB_CRON=$d/crontab" bash "$s" ) >"$d/out" 2>&1
+}
+branch() { mkdir -p "$ROOT/$1/home"; printf '%s' "$ROOT/$1"; }
+ck() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want=[$2] got=[$3] out=$(tr '\n' ' ' <"${D:-/dev/null}/out" 2>/dev/null)"; fi; }
+ready() { [ -f "$SCRIPT_CHECKOUT_ROOT/$STEP_REL" ] && return 0; fail "$1" "not implemented: $STEP_REL"; return 1; }
+jobs_in() { if [ -f "$1/crontab" ]; then grep -c 'audit-test-debt' "$1/crontab"; else printf '0'; fi; }
+# names <text> <dir> — 1 when <text> holds <dir>/bin/audit-test-debt in any of git-bash's path forms.
+names() {
+  local p="$2/bin/audit-test-debt" m u
+  m="$(command -v cygpath >/dev/null 2>&1 && cygpath -m "$p" || printf '%s' "$p")"
+  u="$(command -v cygpath >/dev/null 2>&1 && cygpath -u "$p" || printf '%s' "$p")"
+  local t="${1,,}" f
+  for f in "$p" "$m" "$u"; do [[ $t == *"${f,,}"* ]] && { echo 1; return; }; done
+  echo 0
+}
+MSTEP="$MAIN/$STEP_REL"
+
+case_begin "config-branches" "install/linux/audit-test-debt.sh"
+if ready "config branches"; then
+  D="$(branch unset)"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN"; ck "unset: exits 0" "0" "$?"
+  ck "unset: registers one job" "1" "$(jobs_in "$D")"
+  ck "unset: the job names the main checkout's bin/audit-test-debt" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$MAIN")"
+  D="$(branch on)"
+  printf '0 1 * * * /usr/bin/keep-me\n' >"$D/crontab"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=on; ck "on: first run exits 0" "0" "$?"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=on; ck "on: second run exits 0" "0" "$?"
+  ck "on: two runs leave one job" "1" "$(jobs_in "$D")"
+  ck "on: the job names the main checkout's bin/audit-test-debt" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$MAIN")"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=off; ck "off: exits 0" "0" "$?"
+  ck "off: removes the job" "0" "$(jobs_in "$D")"
+  ck "off: keeps the unrelated line" "1" "$(grep -c 'keep-me' "$D/crontab" 2>/dev/null)"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=off; ck "off with no job: exits 0" "0" "$?"
+fi
+case_end
+
+case_begin "invalid-value-warns" "install/linux/audit-test-debt.sh"
+if ready "invalid value"; then
+  BAD="maybe-$$"
+  D="$(branch bad-kept)"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=on
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" "AUDIT_TEST_DEBT_SCHEDULE=$BAD"; ck "an invalid value exits 1" "1" "$?"
+  ck "the warning names the value" "1" "$(grep -cF -- "$BAD" "$D/out" | awk '{print ($1 > 0)}')"
+  ck "an invalid value does not unregister" "1" "$(jobs_in "$D")"
+  D="$(branch bad-fresh)"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" "AUDIT_TEST_DEBT_SCHEDULE=$BAD"; ck "an invalid value on a fresh host exits 1" "1" "$?"
+  ck "an invalid value does not register" "0" "$(jobs_in "$D")"
+fi
+case_end
+
+case_begin "linked-worktree-registers-main" "install/linux/audit-test-debt.sh"
+if ready "linked worktree"; then
+  REPO="$ROOT/main-repo"
+  tree "$REPO"
+  harness_git_init "$REPO"
+  git -C "$REPO" add -A 2>/dev/null
+  git -C "$REPO" -c user.name=t -c user.email=t@example.invalid commit -qm fixture
+  WT="$ROOT/linked-wt"
+  git -C "$REPO" worktree add -q --detach "$WT" HEAD 2>/dev/null
+  D="$(branch linked)"
+  step "$D" "$WT/$STEP_REL" -u AGENTS_MAIN_ROOT AUDIT_TEST_DEBT_SCHEDULE=on; ck "the worktree's step exits 0" "0" "$?"
+  ck "it registers one job" "1" "$(jobs_in "$D")"
+  ck "the job names the main checkout's bin/audit-test-debt" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$REPO")"
+  ck "the job does not name the linked worktree" "0" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$WT")"
+fi
+case_end
+
+case_begin "config-failure-fails" "install/linux/audit-test-debt.sh"
+if ready "config failure"; then
+  BROKEN="$ROOT/broken-tree"
+  tree "$BROKEN"
+  rm -f "$BROKEN/hooks/lib/config-flag.js"
+  D="$(branch broken)"
+  step "$D" "$BROKEN/$STEP_REL" "AGENTS_MAIN_ROOT=$BROKEN" AUDIT_TEST_DEBT_SCHEDULE=on
+  RC=$?
+  if [ "$RC" -ne 0 ]; then pass "a config failure fails the step (rc=$RC)"; else fail "a config failure fails the step" "rc=0"; fi
+  ck "a config failure registers nothing" "0" "$(jobs_in "$D")"
+fi
+case_end
+
+# Static (text-only): running install.sh end to end installs real packages, so the entrypoint is read, not run.
+# The call must be a live command line (not a comment) and come after the symlink step, so the job
+# lands on a host whose bin/ is already linked.
+case_begin "install-sh-invokes-step" "install.sh"
+D=""
+ENTRY="$SCRIPT_CHECKOUT_ROOT/install.sh"
+CALL_RE='^[[:space:]]*"\$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt\.sh"'
+CALLS="$(grep -cE "$CALL_RE" "$ENTRY")"
+ck "install.sh calls install/linux/audit-test-debt.sh once as a command" "1" "$CALLS"
+CALL_AT="$(grep -nE "$CALL_RE" "$ENTRY" | head -1 | cut -d: -f1)"
+DOT_AT="$(grep -nE '^[[:space:]]*"\$SCRIPT_CHECKOUT_ROOT/install/linux/dotfileslink\.sh"' "$ENTRY" | head -1 | cut -d: -f1)"
+ORDER="step_line=[$CALL_AT] dotfileslink_line=[$DOT_AT]"
+if [ -n "$CALL_AT" ] && [ -n "$DOT_AT" ] && [ "$CALL_AT" -gt "$DOT_AT" ]; then ORDER="after"; fi
+ck "install.sh calls the step after dotfileslink.sh" "after" "$ORDER"
+case_end
+
+echo "Results: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

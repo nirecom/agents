@@ -23,8 +23,10 @@ function absTan(form) {
   const seen = { file: [] };
   const abs = (dir) => (form === "msys" ? dir.replace(/\\/g, "/").replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`) : dir);
   return { seen,
-    runSuite: (req) => ({ status: 1, stderr: "", stdout: [`PASS: ${abs(req.cwd)}/tests/b.sh`, `FAIL: ${abs(req.cwd)}/tests/a.sh (exit 1)`,
-      "Results: 1 passed, 1 failed"].join("\n") + "\n" }),
+    runSuite: (req) => (req.args.includes("--print-plan")
+      ? { status: 0, stderr: "", stdout: ["a", "b"].map((n, i) => `plan\t${i + 1}\t1\t${abs(req.cwd)}/tests/${n}.sh\tTL2`).join("\n") + "\n" }
+      : { status: 1, stderr: "", stdout: [`PASS: ${abs(req.cwd)}/tests/b.sh`, `FAIL: ${abs(req.cwd)}/tests/a.sh (exit 1)`,
+        "Results: 1 passed, 1 failed"].join("\n") + "\n" }),
     runFile: (req) => { seen.file.push(req.rel); return { status: 1 }; } };
 }
 

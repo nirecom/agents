@@ -1,26 +1,35 @@
 #!/bin/bash
 # audit-test-debt-schedule.sh - Register (or with --uninstall remove) the daily test debt audit job (#2488)
-# Usage: ./audit-test-debt-schedule.sh [--uninstall]
-# Opt-in: no bulk installer calls this. Scheduler by host: Darwin -> launchd LaunchAgent;
-# Linux with a usable `systemctl --user` -> systemd user timer; otherwise -> one user crontab line.
-# The job runs this checkout's bin/audit-test-debt by absolute path with the PATH of the registering
-# shell, so moving the checkout or changing the node install requires running this script again.
+# Usage: ./audit-test-debt-schedule.sh [--uninstall] [<agents-dir>]
+# Called by the installer step install/linux/audit-test-debt.sh (AUDIT_TEST_DEBT_SCHEDULE). Scheduler by
+# host: Darwin -> launchd LaunchAgent; Linux with a usable `systemctl --user` -> systemd user timer;
+# otherwise -> one user crontab line. The job runs <agents-dir>/bin/audit-test-debt (default: this
+# script's checkout) by absolute path with the PATH of the registering shell, so moving the checkout or
+# changing the node install requires running this script again.
 # Windows counterpart: install/win/audit-test-debt-schedule.ps1.
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+usage() { echo "Usage: $0 [--uninstall] [<agents-dir>]" >&2; exit 2; }
+
+UNINSTALL=false
+REPO_ROOT=""
+for arg in "$@"; do
+    case "$arg" in
+        --uninstall) UNINSTALL=true ;;
+        -*) usage ;;
+        *) [[ -z "$REPO_ROOT" ]] || usage; REPO_ROOT="$arg" ;;
+    esac
+done
+if [[ -z "$REPO_ROOT" ]]; then
+    REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+else
+    REPO_ROOT="$(cd "$REPO_ROOT" && pwd)"
+fi
 CLI_PATH="$REPO_ROOT/bin/audit-test-debt"
 JOB_NAME="audit-test-debt"
 CRON_MARKER="# agents:$JOB_NAME"
 HOME_DIR="${HOME:?HOME is not set}"
-
-UNINSTALL=false
-case "${1:-}" in
-    "") ;;
-    --uninstall) UNINSTALL=true ;;
-    *) echo "Usage: $0 [--uninstall]" >&2; exit 2 ;;
-esac
 
 detect_scheduler() {
     if [[ "$(uname -s)" == "Darwin" ]]; then

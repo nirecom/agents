@@ -146,6 +146,11 @@ echo ""
 printf -- "${C_BOLD}--- Configuring RTK ---${C_RESET}\n"
 "$SCRIPT_CHECKOUT_ROOT/install/linux/rtk.sh"
 
+# AUDIT_TEST_DEBT_SCHEDULE (default on) registers the daily test debt audit job; off removes it.
+echo ""
+printf -- "${C_BOLD}--- Test debt audit schedule ---${C_RESET}\n"
+"$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt.sh"
+
 echo ""
 printf "${C_GREEN}=== Done ===${C_RESET}\n"
 if [ "$_need_restart" = "true" ]; then

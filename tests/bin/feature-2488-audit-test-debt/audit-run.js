@@ -61,6 +61,10 @@ function durFacts(checkout) {
 function plantingTan(secs) {
   return { runFile: () => assert.fail("nothing failed, so nothing is re-run"),
     runSuite: (req) => {
+      if (req.args.includes("--print-plan")) {
+        const plan = Object.keys(secs).map((rel, i) => `plan\t${i + 1}\t1\t${req.cwd}/${rel}\tTL2`);
+        return { status: 0, stderr: "", stdout: plan.join("\n") + "\n" };
+      }
       const d = durFacts(req.cwd);
       const dir = req.env.RUN_ALL_DUR_DIR;
       fs.mkdirSync(dir, { recursive: true });
@@ -97,5 +101,107 @@ test("audit: heavy and long rows are dropped when no longer over HARD and keep r
   for (const p of ["tests/b.sh", "tests/m.sh"]) assert.match(lastOk, new RegExp(`^heavy\\t${p.replace(".", "\\.")}\\t${head}$`, "m"), lastOk);
   assert.doesNotMatch(lastOk, /^heavy\ttests\/h\.sh\t/m, "a HARD file is not recorded as heavy-ok");
   assert.match(fs.readFileSync(r.p.lastRun, "utf8"), new RegExp(head));
+});
+caseEnd();
+
+const os = require("node:os");
+const ledgerLib = require(path.join(S.ROOT, "bin", "lib", "test-debt-ledger.js"));
+const LEDGER_REL = "tests/test-debt-ledger.tsv";
+const HOST = os.hostname();
+const HOST_OK = HOST.length >= 4;
+// passTan — plans tests/a.sh only and reports it PASS, so every other ledger row is a not-run row nextOf keeps.
+const passTan = { runFile: () => assert.fail("nothing failed, so nothing is re-run"),
+  runSuite: (req) => (req.args.includes("--print-plan")
+    ? { status: 0, stderr: "", stdout: `plan\t1\t1\t${req.cwd}/tests/a.sh\tTL2\n` }
+    : { status: 0, stderr: "", stdout: `PASS: ${req.cwd}/tests/a.sh\nResults: 1 passed, 0 failed\n` }) };
+const xrow = (p, c) => S.entry({ path: p, case: c, flaky: "0" });
+const SAFE = [xrow("tests/safe.sh", "safe_case"), xrow("tests/file.sh", "(file)")];
+// publishRun(f, forge) -> {code, lines, ledger}: one published audit; ledger = the rows on origin's audit branch.
+function publishRun(f, forge) {
+  const p = statePaths(f);
+  const lines = [];
+  const saved = process.env.RUN_ALL_CACHE_DIR;
+  process.env.RUN_ALL_CACHE_DIR = f.cache;
+  try {
+    const code = S.lib("audit").audit({ repoDir: f.repo, node: "local", paths: p, dryRun: false, fileTimeout: 30, tan: passTan,
+      forgeOf: () => forge, out: (l) => lines.push(l) });
+    const ledger = ledgerLib.parse(S.sh(f.bare, "show", `audit-test-debt/local:${LEDGER_REL}`) + "\n");
+    return { code, lines, ledger };
+  } finally {
+    if (saved === undefined) delete process.env.RUN_ALL_CACHE_DIR; else process.env.RUN_ALL_CACHE_DIR = saved;
+  }
+}
+const droppedCount = (lines, p) => lines.filter((l) => l.trim() === `dropped unsafe case: ${p}`).length;
+// assertDropped(r, unsafe) — each unsafe row is absent from the published ledger and reported exactly once.
+function assertDropped(r, unsafe) {
+  const text = r.lines.join("\n");
+  assert.equal(r.code, 0, text);
+  for (const e of unsafe) {
+    assert.ok(!r.ledger.some((x) => x.path === e.path), `${e.path}: the unsafe row is not published`);
+    assert.equal(droppedCount(r.lines, e.path), 1, `${e.path}: one dropped line\n${text}`);
+  }
+}
+
+// rivalForge(f) — an open PR whose first lookup moves origin's audit branch (a rival push), so the publish retries.
+function rivalForge(f) {
+  const rival = path.join(S.tmpDir("rival"), "r");
+  const calls = [];
+  return { calls, createPullRequest: () => assert.fail("the open PR is reused"),
+    openPullRequestForBranch: () => {
+      calls.push("open");
+      if (calls.length === 1) {
+        S.sh(path.dirname(rival), "clone", "-q", "-b", "audit-test-debt/local", f.bare, rival);
+        S.sh(rival, "config", "core.hooksPath", "/dev/null");
+        const cur = ledgerLib.parse(fs.readFileSync(path.join(rival, LEDGER_REL), "utf8"));
+        S.commit(rival, { [LEDGER_REL]: ledgerLib.serialize(cur.concat([xrow("tests/rival.sh", "(file)")])) }, "rival");
+        S.sh(rival, "push", "-q", "origin", "audit-test-debt/local");
+      }
+      return { number: 7, url: "https://example.com/pr/7" };
+    } };
+}
+
+// One published audit serves every case below (a full audit costs tens of seconds): the base ledger on main
+// holds SAFE + BASE_*, the unmerged audit branch adds DELTA_*, and a rival push forces one lease retry.
+const BASE_HOST = HOST_OK ? [xrow("tests/host.sh", `c ${HOST.toUpperCase()} x`)] : [];
+const BASE_TABLE = [xrow("tests/ctl.sh", "a\u0001b"), xrow("tests/del.sh", "a\u007fb"), xrow("tests/posix.sh", "/x"),
+  xrow("tests/posix-mid.sh", "at /home/x"), xrow("tests/drive.sh", "C:\\x"), xrow("tests/drive-fwd.sh", "c:/x")];
+const DELTA_ABS = [xrow("tests/delta-abs.sh", "/x/y")];
+const DELTA_HOST = HOST_OK ? [xrow("tests/delta-host.sh", `c_${HOST}`)] : [];
+let shared = null;
+function sharedRun() {
+  if (shared) return shared;
+  try {
+    const base = SAFE.concat(BASE_HOST, BASE_TABLE);
+    const f = S.auditedRepo({ [LEDGER_REL]: ledgerLib.serialize(base) });
+    S.sh(f.repo, "checkout", "-q", "-b", "audit-test-debt/local");
+    S.commit(f.repo, { [LEDGER_REL]: ledgerLib.serialize(base.concat(DELTA_ABS, DELTA_HOST)) }, "an earlier audit");
+    S.sh(f.repo, "push", "-q", "origin", "audit-test-debt/local");
+    S.sh(f.repo, "checkout", "-q", "main");
+    const forge = rivalForge(f);
+    shared = { r: publishRun(f, forge), forge };
+  } catch (e) {
+    shared = { error: e };
+  }
+  return shared;
+}
+const got = () => { const s = sharedRun(); if (s.error) throw s.error; return s; };
+
+caseBegin("audit-next-ledger-drops-unsafe-case", "bin/lib/audit-test-debt/audit.js");
+test("audit: base and branch-delta rows whose case holds this host's name are dropped, reported once, not published",
+  { skip: !HOST_OK && "hostname under 4 chars" }, () => assertDropped(got().r, BASE_HOST.concat(DELTA_HOST)));
+test("audit: base ledger rows whose case holds a control char or an absolute path are dropped (table)", () => {
+  assertDropped(got().r, BASE_TABLE);
+});
+test("audit: safe case rows and (file) rows are published unchanged and never reported dropped", () => {
+  const { r } = got();
+  assert.equal(r.code, 0, r.lines.join("\n"));
+  for (const e of SAFE) assert.deepEqual(r.ledger.find((x) => x.path === e.path), e, `${e.path}: the safe row is kept as it was`);
+  assert.equal(droppedCount(r.lines, "tests/safe.sh") + droppedCount(r.lines, "tests/file.sh"), 0, "no safe row is reported dropped");
+});
+test("audit: an unsafe branch-delta row is dropped across a lease retry and reported once, not once per attempt", () => {
+  const { r, forge } = got();
+  assert.ok(forge.calls.length >= 2, `the publish was retried (open PR lookups: ${forge.calls.length})\n${r.lines.join("\n")}`);
+  assertDropped(r, DELTA_ABS);
+  assert.ok(r.ledger.some((x) => x.path === "tests/rival.sh"), "the rival's row is kept");
 });
 caseEnd();

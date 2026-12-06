@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/bin-test-heavy-judge.sh
 # Tests: bin/lib/test-heavy-judge.sh
-# Tags: TL2, scope:issue-specific, heavy-judge, ledger, durations, test-time
+# Tags: TL2, scope:issue-specific, heavy-judge, ledger, durations, test-time, maintenance-class
 # TL3 gap (what this test does NOT catch):
 # - a real ledger grown by many run-all invocations rather than planted v3 segments
 # - an awk other than this host's (the POSIX subset is assumed, not proven)
@@ -366,6 +366,33 @@ if declare -F thj_audit_heavy >/dev/null; then
     "$(tr -d '\r' <"$ROOT/audit.tsv" | awk -F '\t' 'NR > 1 { printf "%s%s", (NR > 2 ? " " : ""), $1 }')"
 else
   fail "audit-heavy" "thj_audit_heavy is not defined (not implemented: $JUDGE_REL)"
+fi
+case_end
+
+# #2488: a test debt audit runs as the maintenance class; its duration samples carry no class, and the rel
+# criterion compares against the same ledger's suite_median, so a uniform slowdown of every sample cancels.
+relof() { case "$(col "$1" 7)" in *rel*) echo rel ;; *) echo - ;; esac; }
+case_begin "maintenance-class-keeps-abs-rel-verdicts" "bin/lib/test-heavy-judge.sh"
+if ready "maintenance-class"; then
+  # load <k> — fillers at 10k s, t/a at 51k, t/b at 45k, t/c at 101k: every sample scaled by k.
+  load() {
+    fresh
+    for _i in 1 2 3 4 5 6 7; do pc 1 "t/q$_i.sh" $((10 * $1)) $((10 * $1)) $((10 * $1)); done
+    pc 1 t/a.sh $((51 * $1)) $((51 * $1)) $((51 * $1)); pc 1 t/b.sh $((45 * $1)) $((45 * $1)) $((45 * $1))
+    pc 1 t/c.sh $((101 * $1)) $((101 * $1)) $((101 * $1))
+  }
+  load 1
+  judge t/q1.sh t/a.sh t/b.sh t/c.sh
+  USER_OUT="$(tr -d '\r' <"$OUT" | tail -n +2)"
+  USER_REL="$(relof t/a.sh) $(relof t/b.sh) $(relof t/c.sh)"
+  (export TEST_LANES_CLASS=maintenance; judge t/q1.sh t/a.sh t/b.sh t/c.sh)
+  ck "TEST_LANES_CLASS=maintenance leaves every row unchanged" "$USER_OUT" "$(tr -d '\r' <"$OUT" | tail -n +2)"
+  ck "control: the unscaled ledger has rel verdicts to compare" "rel - rel" "$USER_REL"
+  load 2
+  judge t/q1.sh t/a.sh t/b.sh t/c.sh
+  ck "the suite median follows the uniform slowdown" "1" "$(hdr | grep -c " suite_median=$((10 * 2)) suite_files=10$")"
+  ck "a uniform slowdown keeps each path's rel verdict" "$USER_REL" "$(relof t/a.sh) $(relof t/b.sh) $(relof t/c.sh)"
+  ck "a uniform slowdown keeps the HARD tier the rel criterion gave" "HARD" "$(col t/c.sh 2)"
 fi
 case_end
 

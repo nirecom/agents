@@ -179,7 +179,7 @@ _thl_not_applied_note() {
 _thl_read_owner() {
     local d="$1" line k v
     _THL_O_PID=""; _THL_O_ENV=""; _THL_O_KIND=""; _THL_O_START=""; _THL_O_TOKEN=""; _THL_O_HB=""
-    _THL_O_MJPR=""; _THL_O_MJPH=""
+    _THL_O_MJPR=""; _THL_O_MJPH=""; _THL_O_CLASS=""
     [ -f "$d/owner" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         k="${line%%=*}"; v="${line#*=}"
@@ -191,6 +191,7 @@ _thl_read_owner() {
             token) [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && _THL_O_TOKEN="$v" ;;
             max_jobs_per_run) [[ $v =~ ^[1-9][0-9]{0,6}$ ]] && _THL_O_MJPR="$v" ;;
             max_jobs_per_host) [[ $v =~ ^[1-9][0-9]{0,6}$ ]] && _THL_O_MJPH="$v" ;;
+            class) [[ $v =~ ^[a-z]{1,16}$ ]] && _THL_O_CLASS="$v" ;;
         esac
     done 2>/dev/null < "$d/owner"
     if [ -f "$d/hb" ]; then
@@ -386,7 +387,7 @@ thl_release_all() {
         _thl_read_owner "$d" && [ "$_THL_O_TOKEN" = "$THL_TOKEN" ] && gone+=("$d")
     fi
     [ "${#gone[@]}" -gt 0 ] && rm -rf "${gone[@]}" 2>/dev/null
-    THL_SLOTS=""; THL_TOKEN=""; THL_PRESENCE_START=""; THL_LANES_DEGRADED=0
+    THL_SLOTS=""; THL_TOKEN=""; THL_PRESENCE_START=""; THL_LANES_DEGRADED=0; _THL_MAINT_LANE=""
     [ "${TEST_LANES_HELD:-}" = "$$" ] && unset TEST_LANES_HELD
     return 0
 }
@@ -439,3 +440,14 @@ _THL_LIB_DIR="${BASH_SOURCE[0]%/*}"
 . "$_THL_LIB_DIR/test-host-alloc.sh"
 # shellcheck source=bin/lib/test-host-lanes-status.sh
 . "$_THL_LIB_DIR/test-host-lanes-status.sh"
+# A partial copy of these libraries without the class file (a test fixture tree) runs every run as a user run.
+if [ -f "$_THL_LIB_DIR/test-host-lanes-class.sh" ]; then
+    # shellcheck source=bin/lib/test-host-lanes-class.sh
+    . "$_THL_LIB_DIR/test-host-lanes-class.sh"
+else
+    _THL_CLASS=""; _THL_MAINT_IDX=0; _THL_MAINT_LANE=""
+    _thl_lanes_class() { _THL_CLASS=""; }
+    _thl_ps_cap() { _thl_per_run_cap_all "$1" ${_THL_PS_DM[@]+"${_THL_PS_DM[@]}"}; }
+    _thl_maint_lane_index() { _THL_MAINT_IDX=0; printf '0\n'; }
+    _thl_maint_lease_start() { return 1; }
+fi

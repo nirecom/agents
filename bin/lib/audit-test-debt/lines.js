@@ -34,16 +34,17 @@ function relTo(root) {
 }
 
 // parseRunOutput(text, root?) -> {fail:[{path, exit}], xfail:[{path, case}], xpass:[{path, case}],
-// timeout:[path], unrunnable:[path], hits:[line]}; a file-form XFAIL/XPASS has case "(file)".
+// timeout:[path], unrunnable:[path], pass:[path], hits:[line]}; a file-form XFAIL/XPASS has case "(file)".
 // Every path is relative to root when root is given; hits stay the raw lines.
 function parseRunOutput(text, root) {
   const rel = relTo(root);
   const unit = (m) => ({ path: rel(m[1]), case: m[2] || "(file)" });
   const all = String(text || "").split(/\r?\n/);
-  const out = { fail: [], xfail: [], xpass: [], timeout: [], unrunnable: [], hits: [] };
+  const out = { fail: [], xfail: [], xpass: [], timeout: [], unrunnable: [], pass: [], hits: [] };
   for (const line of all) {
     let m;
-    if ((m = XFAIL_RE.exec(line))) out.xfail.push(unit(m));
+    if ((m = PASS_RE.exec(line))) out.pass.push(rel(m[1]));
+    else if ((m = XFAIL_RE.exec(line))) out.xfail.push(unit(m));
     else if ((m = XPASS_RE.exec(line))) out.xpass.push(unit(m));
     else if ((m = TIMEOUT_RE.exec(line))) out.timeout.push(rel(m[1]));
     else if ((m = UNRUNNABLE_RE.exec(line))) out.unrunnable.push(rel(m[1]));
@@ -67,4 +68,11 @@ function passPaths(text, root) {
   return String(text || "").split(/\r?\n/).map((l) => PASS_RE.exec(l)).filter(Boolean).map((m) => rel(m[1]));
 }
 
-module.exports = { parseRunOutput, passPaths };
+// observedPaths(parsed) — every path the run reported PASS, FAIL, XFAIL, XPASS, TIMEOUT or UNRUNNABLE
+// (column 0 only, as parseRunOutput reads them); a path once per report line.
+function observedPaths(parsed) {
+  return parsed.pass.concat(parsed.fail.map((f) => f.path), parsed.xfail.map((x) => x.path), parsed.xpass.map((x) => x.path),
+    parsed.timeout, parsed.unrunnable);
+}
+
+module.exports = { parseRunOutput, passPaths, observedPaths, relTo };

@@ -18,11 +18,13 @@ _THL_SHARE_POOL=1
 _THL_SHARE_RUNS=1
 _THL_SHARE_SCALE=0
 _THL_START_W=0
+_THL_WAIT_MAINT=0
 _THL_REB_ROW=0
 _THL_REB_AT=""
 _THL_PS_ST=()
 _THL_PS_TK=()
 _THL_PS_DM=()
+_THL_PS_CL=()
 _THL_PS_BASE=1
 
 # _thl_per_run_cap_all <pool> <demand...> — THL_PRC_ALLOC, every run's per-run lane cap in
@@ -71,15 +73,16 @@ thl_presence_enter() {
     _thl_now
     { printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_jobs_per_run=%s\nmax_jobs_per_host=%s\n' \
         "$$" "${OSTYPE:-}" "$THL_PRESENCE_START" "$THL_TOKEN" "$1" "$THL_MAX_JOBS_PER_HOST" > "$d/owner"; } 2>/dev/null
+    [ "${_THL_CLASS:-}" = maintenance ] && { printf 'class=maintenance\n' >> "$d/owner"; } 2>/dev/null
     { printf '%s\n' "$THL_NOW" > "$d/hb"; } 2>/dev/null
     return 0
 }
 
-# _thl_presence_scan — the live presence records in start order (_THL_PS_ST/TK/DM) and
+# _thl_presence_scan — the live presence records in start order (_THL_PS_ST/TK/DM/CL) and
 # _THL_PS_BASE (their smallest max jobs per host); stale records are reclaimed.
 _thl_presence_scan() {
-    local r="$THL_CACHE_ROOT/runs" d tok base="" i j n ts tt td
-    _THL_PS_ST=(); _THL_PS_TK=(); _THL_PS_DM=()
+    local r="$THL_CACHE_ROOT/runs" d tok base="" i j n ts tt td tc
+    _THL_PS_ST=(); _THL_PS_TK=(); _THL_PS_DM=(); _THL_PS_CL=()
     if [ -n "$THL_TOKEN" ] && [ ! -d "$r/run.$THL_TOKEN" ]; then thl_presence_enter "$_THL_OWN_DEMAND"; fi
     for d in "$r"/run.*; do
         [ -d "$d" ] || continue
@@ -92,19 +95,21 @@ _thl_presence_scan() {
         esac
         [ -n "$_THL_O_START" ] || continue
         _THL_PS_ST+=("$((10#$_THL_O_START))"); _THL_PS_TK+=("${_THL_O_TOKEN:-$tok}"); _THL_PS_DM+=("${_THL_O_MJPR:-1000}")
+        _THL_PS_CL+=("$_THL_O_CLASS")
         if [ -n "$_THL_O_MJPH" ] && { [ -z "$base" ] || [ "$_THL_O_MJPH" -lt "$base" ]; }; then base="$_THL_O_MJPH"; fi
     done
     n=${#_THL_PS_ST[@]}
     for ((i = 1; i < n; i++)); do
-        ts="${_THL_PS_ST[i]}"; tt="${_THL_PS_TK[i]}"; td="${_THL_PS_DM[i]}"
+        ts="${_THL_PS_ST[i]}"; tt="${_THL_PS_TK[i]}"; td="${_THL_PS_DM[i]}"; tc="${_THL_PS_CL[i]}"
         for ((j = i - 1; j >= 0; j--)); do
             if [ "${_THL_PS_ST[j]}" -gt "$ts" ] || { [ "${_THL_PS_ST[j]}" -eq "$ts" ] && [[ ${_THL_PS_TK[j]} > $tt ]]; }; then
                 _THL_PS_ST[j + 1]="${_THL_PS_ST[j]}"; _THL_PS_TK[j + 1]="${_THL_PS_TK[j]}"; _THL_PS_DM[j + 1]="${_THL_PS_DM[j]}"
+                _THL_PS_CL[j + 1]="${_THL_PS_CL[j]}"
             else
                 break
             fi
         done
-        _THL_PS_ST[j + 1]="$ts"; _THL_PS_TK[j + 1]="$tt"; _THL_PS_DM[j + 1]="$td"
+        _THL_PS_ST[j + 1]="$ts"; _THL_PS_TK[j + 1]="$tt"; _THL_PS_DM[j + 1]="$td"; _THL_PS_CL[j + 1]="$tc"
     done
     if [ -z "$base" ]; then
         [ -n "$THL_MAX_JOBS_PER_HOST" ] || thl_max_jobs_per_host
@@ -120,7 +125,7 @@ _thl_presence_scan() {
 # other live run-alls hold. With an own row in the fresh sample: min(its width, the lease's
 # want) instead. Also sets _THL_SHARE_RUNS/POOL.
 _thl_start_width() {
-    local pool t h=0 i prc own=0
+    local pool t h=0 i prc own=0 hr
     _thl_presence_scan
     _THL_SHARE_RUNS=${#_THL_PS_TK[@]}
     pool=1; [ "$_THL_PS_BASE" -ge 2 ] && pool=$((_THL_PS_BASE - 1))
@@ -136,26 +141,38 @@ _thl_start_width() {
         [ "$_THL_START_W" -ge 0 ] || _THL_START_W=0
         return 0
     fi
-    _thl_per_run_cap_all "$pool" ${_THL_PS_DM[@]+"${_THL_PS_DM[@]}"}
+    _thl_ps_cap "$pool"
+    hr="$pool"
     for ((i = 0; i < _THL_SHARE_RUNS; i++)); do
-        [ "${_THL_PS_TK[i]}" = "$THL_TOKEN" ] && { prc="${THL_PRC_ALLOC[i]:-0}"; break; }
+        [ "${_THL_PS_TK[i]}" = "$THL_TOKEN" ] || continue
+        prc="${THL_PRC_ALLOC[i]:-0}"
+        # A maintenance run's own dedicated lane lies outside the pool.
+        [ "${_THL_PS_CL[i]:-}" = maintenance ] && hr=$((pool + 1))
+        break
     done
     _thl_alloc_held "$_THL_LEASE_TOP"
     for t in $_THL_AH_TOKS; do [ "$t" = "$THL_TOKEN" ] || h=$((h + 1)); done
     _THL_START_W="$THL_SLOW_START_INIT"
     [ "$_THL_START_W" -le "$_THL_LEASE_WANT" ] || _THL_START_W="$_THL_LEASE_WANT"
     [ "$_THL_START_W" -le "$prc" ] || _THL_START_W="$prc"
-    [ "$_THL_START_W" -le $((pool - h)) ] || _THL_START_W=$((pool - h))
+    [ "$_THL_START_W" -le $((hr - h)) ] || _THL_START_W=$((hr - h))
     [ "$_THL_START_W" -ge 0 ] || _THL_START_W=0
     return 0
 }
 
 # _thl_wait_for_start <cap> — wait until the start width is at least 1; THL_EXIT_WAIT_CAP at the cap.
+# A maintenance run also retries the dedicated lane each round, since user runs may hold the whole
+# pool long after the other maintenance run has released it; _THL_WAIT_MAINT=1 when that start won.
 _thl_wait_for_start() {
     local cap="$1" start="$SECONDS" waited nap noticed=0 interval
+    _THL_WAIT_MAINT=0
     _thl_int "${TEST_LANES_WAIT_INTERVAL:-}" "$THL_WAIT_INTERVAL_DEFAULT"
     interval="$_THL_INT"
     while :; do
+        if [ "${_THL_CLASS:-}" = maintenance ] && _thl_maint_lease_start; then
+            _THL_WAIT_MAINT=1
+            return 0
+        fi
         _thl_start_width
         [ "$_THL_START_W" -gt 0 ] && return 0
         waited=$((SECONDS - start))
@@ -173,7 +190,8 @@ _thl_wait_for_start() {
 # thl_run_all_lease <desired-j> <remaining-deadline|0> [unlimited] — at least 1, at most
 # min(4, desired, headroom) lanes from 1..N-1 (1..1 when N=1); later growth follows the load
 # sample. Sets THL_GRANTED/THL_WIDTH/THL_NOTE. `unlimited` keeps the lane-pool bound when
-# lanes are not applied.
+# lanes are not applied. A maintenance run that wins the dedicated lane, at once or while waiting,
+# starts on it without thl_acquire, so a full pool never holds it back.
 thl_run_all_lease() {
     local desired="${1:-1}" deadline="${2:-0}" cap want t0 left rc top ss=""
     [[ $desired =~ ^[1-9][0-9]{0,4}$ ]] || desired=1
@@ -192,16 +210,25 @@ thl_run_all_lease() {
     THL_WAIT_CAP_USED="$cap"
     _thl_now
     THL_TOKEN="$$.$THL_NOW.$RANDOM"; THL_PRESENCE_START="$THL_NOW"
+    _thl_lanes_class
     thl_presence_enter "$desired"
     _thl_heartbeat_start
     t0="$SECONDS"
-    _thl_wait_for_start "$cap" || { rc=$?; THL_GRANTED=0; THL_WIDTH=0; return "$rc"; }
-    want="$_THL_START_W"
-    THL_PER_RUN_CAP="$want"
-    left=$((cap - (SECONDS - t0)))
-    [ "$left" -ge 1 ] || left=1
-    thl_acquire run-all "$want" 1 "$_THL_LEASE_TOP" asc "$left"
-    rc=$?
+    if _thl_maint_lease_start; then
+        rc=0
+    else
+        _thl_wait_for_start "$cap" || { rc=$?; THL_GRANTED=0; THL_WIDTH=0; return "$rc"; }
+        if [ "$_THL_WAIT_MAINT" = 1 ]; then
+            rc=0
+        else
+            want="$_THL_START_W"
+            THL_PER_RUN_CAP="$want"
+            left=$((cap - (SECONDS - t0)))
+            [ "$left" -ge 1 ] || left=1
+            thl_acquire run-all "$want" 1 "$_THL_LEASE_TOP" asc "$left"
+            rc=$?
+        fi
+    fi
     # The exit-4 message names the whole cap, not the remainder thl_acquire was given.
     # shellcheck disable=SC2034  # read by the run-all exit-4 message
     THL_WAIT_CAP_USED="$cap"
@@ -228,13 +255,16 @@ _thl_acquire_more() {
     return 0
 }
 
-# _thl_release_lanes <count> — drop the highest-numbered held lanes; a lane re-taken by
-# another token leaves THL_SLOTS but stays on disk.
+# _thl_release_lanes <count> — drop the highest-numbered held lanes, never the dedicated lane of
+# a maintenance run; a lane re-taken by another token leaves THL_SLOTS but stays on disk.
 _thl_release_lanes() {
     local k i top d rest
     for ((k = 0; k < $1; k++)); do
         top=""
-        for i in $THL_SLOTS; do { [ -z "$top" ] || [ "$i" -gt "$top" ]; } && top="$i"; done
+        for i in $THL_SLOTS; do
+            [ "$i" = "${_THL_MAINT_LANE:-}" ] && continue
+            { [ -z "$top" ] || [ "$i" -gt "$top" ]; } && top="$i"
+        done
         [ -n "$top" ] || break
         d="$THL_CACHE_ROOT/slots/lane.$top"
         _thl_read_owner "$d" && [ "$_THL_O_TOKEN" = "$THL_TOKEN" ] && rm -rf "$d" 2>/dev/null

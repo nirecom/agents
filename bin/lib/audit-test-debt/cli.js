@@ -1,24 +1,28 @@
 "use strict";
 // bin/lib/audit-test-debt/cli.js — bin/audit-test-debt's argument handling and run lock (#2488).
-// Usage: audit-test-debt [--node <name>] [--dry-run] [--file-timeout <s>] | --release-lock [--node <name>]
-// Exit: 0 audited, or a live run already holds the lock; 1 a stale lock, an invalid run, or a failure;
-// 2 usage.
+// Usage: audit-test-debt [--node <name>] [--dry-run] [--force] [--file-timeout <s>] | --release-lock [--node <name>]
+// Exit: 0 audited, origin's HEAD already audited completely (without --force), or a live run already
+// holds the lock; 1 a stale lock, an invalid run, a publish that did not land, or a failure; 2 usage.
 const path = require("node:path");
 const { statePaths, defaultCacheDir } = require("./state");
 const lock = require("./lock");
 
-const USAGE = "usage: audit-test-debt [--node <name>] [--dry-run] [--file-timeout <s>] | --release-lock [--node <name>]";
+const USAGE = "usage: audit-test-debt [--node <name>] [--dry-run] [--force] [--file-timeout <s>] | --release-lock [--node <name>]";
+// A maintenance-class run-all waits at most file timeout + 60 s for a lane; that must stay strictly under
+// the lane wait's 1800 s limit (past it run-all exits 4), so 1739 + 60 = 1799 is the largest file timeout.
+const MAX_FILE_TIMEOUT = 1739;
 
 function parseArgs(argv) {
-  const o = { node: null, dryRun: false, releaseLock: false, fileTimeout: undefined };
+  const o = { node: null, dryRun: false, force: false, releaseLock: false, fileTimeout: undefined };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--force") o.force = true;
     else if (a === "--release-lock") o.releaseLock = true;
     else if ((a === "--node" || a === "--file-timeout") && i + 1 < argv.length) {
       const v = argv[++i];
       if (a === "--node") o.node = v;
-      else if (/^[1-9]\d*$/.test(v)) o.fileTimeout = Number(v);
+      else if (/^[1-9]\d*$/.test(v) && Number(v) <= MAX_FILE_TIMEOUT) o.fileTimeout = Number(v);
       else return null;
     } else return null;
   }
@@ -67,7 +71,7 @@ function main(argv, { out = (l) => process.stdout.write(`${l}\n`), err = (l) => 
     return 1;
   }
   try {
-    return audit({ repoDir, node, paths: p, dryRun: o.dryRun, fileTimeout: o.fileTimeout, tan,
+    return audit({ repoDir, node, paths: p, dryRun: o.dryRun, force: o.force, fileTimeout: o.fileTimeout, tan,
       forgeOf: (dir) => forgeOf(dir, git), out });
   } catch (e) {
     err(`audit-test-debt: ${redact(e && e.message ? e.message : String(e), [repoDir, p.root])}`);
@@ -77,4 +81,4 @@ function main(argv, { out = (l) => process.stdout.write(`${l}\n`), err = (l) => 
   }
 }
 
-module.exports = { main, parseArgs };
+module.exports = { main, parseArgs, MAX_FILE_TIMEOUT };

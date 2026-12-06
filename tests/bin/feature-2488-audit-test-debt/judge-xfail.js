@@ -172,3 +172,29 @@ test("judge-xfail: no case record, or a failure outside a case (0 -), pins (file
   assert.deepEqual(out.entries.filter((e) => e.path === "tests/o.sh").map((e) => e.case), ["(file)"]);
 });
 caseEnd();
+
+caseBegin("judge-xfail-unsafe-case-export", "bin/lib/audit-test-debt/judge-xfail.js");
+test("judge-xfail: unsafeCase is exported and flags control chars, absolute paths and this host's name (table)", () => {
+  const { unsafeCase } = S.lib("judge-xfail");
+  assert.equal(typeof unsafeCase, "function", "unsafeCase is exported");
+  const host = require("node:os").hostname();
+  const table = [["(file)", false], ["safe_case", false], ["a/b relative", false], ["a\u0001b", true], ["a\u007fb", true],
+    ["/x", true], ["at /home/x", true], ["C:\\x", true], ["c:/x", true]];
+  if (host.length >= 4) table.push([`c ${host.toUpperCase()} x`, true], [`c_${host.toLowerCase()}`, true]);
+  for (const [name, want] of table) assert.equal(unsafeCase(name), want, JSON.stringify(name));
+});
+test("judge-xfail: unsafeCase ignores a hostname shorter than 4 chars and flags one of 4", () => {
+  const { unsafeCase } = S.lib("judge-xfail");
+  assert.equal(typeof unsafeCase, "function", "unsafeCase is exported");
+  const os = require("node:os");
+  const real = os.hostname;
+  try {
+    os.hostname = () => "abc";
+    assert.equal(unsafeCase("xabcx"), false, "a 3-char hostname is not matched");
+    os.hostname = () => "AbCd";
+    assert.equal(unsafeCase("x_abcd_x"), true, "a 4-char hostname is matched case-insensitively");
+  } finally {
+    os.hostname = real;
+  }
+});
+caseEnd();

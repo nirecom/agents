@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2687-test-host-lanes-share.sh
 # Tests: bin/lib/test-host-lanes-share.sh, bin/lib/test-host-lanes.sh, tests/run-all.sh
-# Tags: TL2, scope:issue-specific, lanes, fair-share, run-all, slow-start, per-run-cap, rebalance-on-sample
+# Tags: TL2, scope:issue-specific, lanes, fair-share, run-all, slow-start, per-run-cap, rebalance-on-sample, maintenance-class
 # Serial: concurrent run-all fixtures and heartbeat timing must not compete with other tests
 # Dispatcher for #2687 / #2506 stage 3: presence records, run-all per-run lane cap, per-entry-script rebalance.
 # TL3 gap (what this test does NOT catch):
@@ -90,6 +90,8 @@ case_end
 . "$GROUP_DIR/run-all-cases.sh"
 # shellcheck source=feature-2687-test-host-lanes-share/load-shrink-cases.sh
 . "$GROUP_DIR/load-shrink-cases.sh"
+# shellcheck source=feature-2687-test-host-lanes-share/maintenance-wait-cases.sh
+. "$GROUP_DIR/maintenance-wait-cases.sh"
 
 case_begin "suite-integrity" "bin/lib/test-host-lanes-share.sh"
 
@@ -117,8 +119,9 @@ fi
 
 # CASE1 — every planned case id reported at least once (FS15 = the max-jobs-per-host-1 floor;
 # FS17-FS20 = the #2692 start width, burst and width-line cases; FS21 = stale sample -> tick -> rebalance;
-# FS22-FS23 = thl_sample_new and the run-all rebalance on a new sample while every job runs).
-CASE_EXPECTED="FS1 FS2 FS3 FS4 FS5 FS6 FS7 FS8 FS9 FS10 FS11 FS12 FS13 FS14 FS15 FS16 FS17 FS18 FS19 FS20 FS21 FS22 FS23"
+# FS22-FS23 = thl_sample_new and the run-all rebalance on a new sample while every job runs;
+# FS24-FS26 = the maintenance class start wait on the dedicated lane, #2488).
+CASE_EXPECTED="FS1 FS2 FS3 FS4 FS5 FS6 FS7 FS8 FS9 FS10 FS11 FS12 FS13 FS14 FS15 FS16 FS17 FS18 FS19 FS20 FS21 FS22 FS23 FS24 FS25 FS26"
 CASE_MISSING=""
 for _c in $CASE_EXPECTED; do
     case " $CASE_RAN " in

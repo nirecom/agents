@@ -1,18 +1,20 @@
 # audit-test-debt-schedule.ps1 - Register (or with -Uninstall remove) the daily test debt audit task (#2488)
-# Usage: .\audit-test-debt-schedule.ps1 [-Uninstall]
-# Opt-in: no bulk installer calls this. The task runs this checkout's bin/audit-test-debt by absolute path,
-# so moving or deleting the checkout requires running this script again.
+# Usage: .\audit-test-debt-schedule.ps1 [-Uninstall] [-AgentsDir <dir>]
+# Called by the installer step install/win/audit-test-debt.ps1 (AUDIT_TEST_DEBT_SCHEDULE). The task runs
+# <AgentsDir>/bin/audit-test-debt (default: this script's checkout) by absolute path, so moving or
+# deleting the checkout requires running this script again.
 # POSIX counterpart: install/linux/audit-test-debt-schedule.sh.
 
 param(
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [string]$AgentsDir = ''
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $taskName = 'audit-test-debt'
-$agentsDir = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
+$agentsDir = if ($AgentsDir) { (Resolve-Path -LiteralPath $AgentsDir).Path } else { (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path }
 $cliPath = Join-Path $agentsDir 'bin' 'audit-test-debt'
 
 if ($Uninstall) {
