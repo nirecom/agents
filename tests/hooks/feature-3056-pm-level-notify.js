@@ -137,3 +137,22 @@ test("N5 a /pm-remove that ends the PM settles losing records first and keeps it
   assert.strictEqual(winner("o/x"), null, "the old record came back to life");
 }));
 caseEnd();
+
+caseBegin("pml2-ending-remove-settle-failure", "hooks/pm-session/writer.js");
+test("N7 an ending /pm-remove whose settle write fails is refused with a retry; the PM is not archived", () => world(() => {
+  const a = seed("PM-a", rec({ "o/x": 1 }));
+  const b = seed("PM-b", rec({ "o/x": 3 }));
+  const n = issueOf(b.sid);
+  const logLen = () => (pmOf(b.sid).assignment_log || []).length;
+  const before = logLen();
+  const inj = F.failingAt(b.sid, 0);
+  const r = F.run(b.sid, "pm-remove", `#${n} done`, inj.deps);
+  assert.ok(inj.writes.length >= 1, `the settle wrote to no other PM: ${W.brief(r)}`);
+  F.refused(r, /retry|again/i);
+  assert.strictEqual(r.context, undefined, W.brief(r));
+  assert.ok(!pmOf(b.sid).archived_at, "the PM was archived although its settle failed");
+  assert.deepStrictEqual(W.nums(pmOf(b.sid)), [n], "the issue was removed although the command failed");
+  assert.strictEqual(logLen(), before,"the failed remove was logged");
+  assert.ok(pml2Raw(a.sid), "the injected write was applied");
+}));
+caseEnd();

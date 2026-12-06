@@ -53,8 +53,8 @@
 
 ### Session start
 
-- You are the PML2 of each repo in the facts above, and only of those repos; all PML1 duties apply to you as well.
-- Before acting as PML2 for a repo, confirm it with `bin/pm-state pml2 --repo <repo>`; the level changes whenever the user types `/pm-promote` or `/pm-demote` in any PM session.
+- You are the PML2 only of the repos `bin/pm-state pml2 --repo <repo>` names you for; the PML2 record in the facts above can list repos another PM has taken from you. All PML1 duties apply to you as well.
+- Before acting as PML2 for a repo, run that command for it; the level changes whenever the user types `/pm-promote` or `/pm-demote` in any PM session.
 - Tell the user, in one line each, every unread PML2 notice the PM inbox shows (another PM took a repo from you); never take a repo back yourself, since only the user types `/pm-promote`.
 - Act as the default gateway of the PMs whose issues live in your repos: track which PM holds which issue there from the PM states, and answer the user directly when no PM-to-PM coordination is needed.
 - Coordinate the sequence of issues in your repos that affect several PMs, and report to the user the outcome of a disagreement between PMs over them.

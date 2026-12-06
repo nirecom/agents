@@ -8,7 +8,7 @@
 
 const path = require("path");
 const { classifyTypedSlashCommand } = require("../lib/typed-slash-command");
-const { NAMES } = require("./names");
+const { NAMES, PM_STATE_SKILLS, skillMdPath } = require("./names");
 const { parsePmInitArgs, parsePmAssignArgs } = require("../lib/session-name");
 const io = require("../workflow-state/state-io");
 const S = require("./schema");
@@ -217,6 +217,14 @@ function dispatch(hit, sid, nowMs, input, deps) {
   return {};
 }
 
+// withSkillGuidance(r, name) -> r with the SKILL.md line added for a successful PM state command: a pasted
+// command is recorded here but never expanded, and the model's Skill call is refused (#3056).
+function withSkillGuidance(r, name) {
+  if (!r || r.block || !r.context || !PM_STATE_SKILLS.includes(name)) return r;
+  const line = `If the Skill tool refuses /${name}, Read ${skillMdPath(name)} and follow its procedure: the state is already recorded, so never ask the user to type the command again.`;
+  return Object.assign({}, r, { context: `${r.context}\n${line}` });
+}
+
 // withInbox(sid, r) -> r with the PM's inbox (#2942) appended to its context, run after the PM lock is
 // released; fail-open, so a failed inbox never changes the command's result. /pm-rename skips it. The inbox
 // reads the forge of the writer's home origin (input.cwd's).
@@ -257,7 +265,8 @@ function runPmWriter(input, given) {
   try {
     const wait = deps && Number.isFinite(deps.pmLockWaitMs) ? deps.pmLockWaitMs : PM_LOCK_WAIT_MS;
     const waitMs = Math.min(wait, deps.budget.left());
-    return withInbox(sid, withPmLock(() => dispatch(hit, sid, nowMs, input, deps), { waitMs }), hit.name, input, deps);
+    const r = withSkillGuidance(withPmLock(() => dispatch(hit, sid, nowMs, input, deps), { waitMs }), hit.name);
+    return withInbox(sid, r, hit.name, input, deps);
   } catch (e) {
     const r = C.lockRefusal(e);
     if (r instanceof C.Refusal) return { block: `[pm-session] /${hit.name} refused: ${r.message}` };

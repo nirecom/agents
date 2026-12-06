@@ -56,8 +56,12 @@ A missing mailbox copy loses nothing, since the state notice is the one shown.
 
 ## Guard
 
-The state-changing PM skills (`PM_STATE_SKILLS` in [hooks/pm-session/names.js](../../../hooks/pm-session/names.js)) run only when the user types them.
+The state-changing PM skills (`PM_STATE_SKILLS` in [hooks/pm-session/names.js](../../../hooks/pm-session/names.js)) run only from a command the user gives, typed or pasted; the model never starts one.
 
 - Their `SKILL.md` carries `disable-model-invocation: true`.
 - [hooks/deny-llm-pm-command.js](../../../hooks/deny-llm-pm-command.js) denies a `Skill` tool call naming one, and denies input it cannot read (fail-closed); `WORKFLOW_OFF` does not bypass it.
+  A prefixed name (`userSettings:pm-promote`) is matched on its part after the last `:`, and the deny text names the bare `/pm-xxx`.
+- A pasted `/pm-*` line is recorded by the UserPromptSubmit writer but never expanded, so the model's `Skill` call is refused.
+  Why the model can still finish it: the writer's `[pm-session] op=<op>` context of a successful command points the model at the absolute `skills/<name>/SKILL.md` path (built from the hook's own directory, forward slashes) and says the state is already recorded.
+  The deny text sends the model to that `SKILL.md` only when that context is in the prompt; without it the model does nothing and asks the user to type the command.
 - Model-facing texts that name `/pm-add` or `/pm-remove` say the user types them.

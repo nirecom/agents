@@ -155,8 +155,8 @@ function runInbox(sid, opts) {
           const patch = { seen_notifications: [...seen].slice(-C.S.SEEN_NOTIFICATIONS_MAX) };
           if (meta) patch.meta_children = meta;
           if (drained.size > 0) {
-            const left = (Array.isArray(rec.pm.pml2_notices) ? rec.pm.pml2_notices : []).filter((n) => !(n && drained.has(n.id)));
-            if (left.length > 0) patch.pml2_notices = left;
+            const unread = (Array.isArray(rec.pm.pml2_notices) ? rec.pm.pml2_notices : []).filter((n) => !(n && drained.has(n.id)));
+            if (unread.length > 0) patch.pml2_notices = unread;
             else delete rec.pm.pml2_notices;
           }
           rec.pm = Object.assign({}, rec.pm, patch);

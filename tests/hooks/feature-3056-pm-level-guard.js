@@ -127,3 +127,42 @@ test("G7 settings.json registers the guard under the PreToolUse Skill matcher wi
   assert.strictEqual(mine[0].timeout, 15);
 });
 caseEnd();
+
+// A pasted /pm-* records the state in the UserPromptSubmit writer, but the model's Skill call is refused; the guard
+// text then sends the model to SKILL.md, only when the writer's `[pm-session] op=<op>` note is in the conversation.
+caseBegin("pm-level-guard-denies-prefixed", "hooks/deny-llm-pm-command.js");
+test("G8 a prefixed PM skill name is denied, matched on the part after the last ':', and the text names the bare /pm-xxx", () => {
+  const cases = [["userSettings:pm-promote", "pm-promote"], ["plugin:pm-add", "pm-add"], ["/userSettings:pm-init", "pm-init"],
+    ["a:b:pm-demote", "pm-demote"], ["UserSettings:PM-Rename", "pm-rename"]];
+  for (const [skill, name] of cases) {
+    const r = guard(skillInput(skill));
+    assertDeny(r, name);
+    assert.ok(!r.json.reason.includes(`/${skill}`), `${skill}: the deny text names the prefixed form: ${r.json.reason}`);
+  }
+});
+caseEnd();
+
+caseBegin("pm-level-guard-passes-prefixed-others", "hooks/deny-llm-pm-command.js");
+test("G9 a prefixed non-PM name passes: the part after the last ':' decides", () => {
+  for (const name of ["userSettings:run-tests", "pm-add:run-tests", "plugin:pm"]) assertPass(guard(skillInput(name)), name);
+});
+caseEnd();
+
+caseBegin("pm-level-guard-conditional-guidance", "hooks/deny-llm-pm-command.js");
+test("G10 the deny text of every listed skill is conditional guidance: run SKILL.md only when the writer's op note is present", () => {
+  for (const name of stateSkills()) {
+    const r = guard(skillInput(name));
+    assertDeny(r, name);
+    const why = r.json.reason;
+    const op = name.replace(/^pm-/, "");
+    assert.ok(why.includes(`[pm-session] op=${op}`), `${name}: no [pm-session] op=${op}: ${why}`);
+    const m = new RegExp(`([^\\s\`'"()]*skills/${name}/SKILL\\.md)`).exec(why);
+    assert.ok(m, `${name}: no forward-slash path ending skills/${name}/SKILL.md: ${why}`);
+    assert.ok(!m[1].includes("\\"), `${name}: the SKILL.md path carries a backslash: ${m[1]}`);
+    assert.match(why, /only when/i, `${name}: ${why}`);
+    assert.match(why, /do nothing/i, `${name}: ${why}`);
+    assert.match(why, /type/i, `${name}: the user-typed exit is gone: ${why}`);
+    assert.strictEqual(r.json.hookSpecificOutput.permissionDecisionReason, why);
+  }
+});
+caseEnd();

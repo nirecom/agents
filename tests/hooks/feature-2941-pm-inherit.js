@@ -195,7 +195,7 @@ function seedLevelled(fields) {
 
 caseBegin("pm-inherit-carries-pml2", "hooks/pm-session/inherit.js");
 test("L1 #3056 --from carries pml2 and pml2_notices unchanged; the new generation is the repo's PML2", () => {
-  const up = seedLevelled({ issues: [7111] });
+  const up = seedLevelled({ issues: [7121] });
   const down = W.nextSid();
   P.seedState(down);
   try {
@@ -215,7 +215,7 @@ caseEnd();
 
 caseBegin("pm-inherit-archived-pml2-inactive", "hooks/pm-session/inherit.js");
 test("L2 #3056 an archived PM's pml2 stays inactive, and a refused --from of it brings nothing back", () => {
-  const up = seedLevelled({ issues: [7112] });
+  const up = seedLevelled({ issues: [7122] });
   W.archive(up.sid);
   assert.strictEqual(pml2Winner("o/inh1"), null, "an archived PM's record is selected");
   const down = W.nextSid();

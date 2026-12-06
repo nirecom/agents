@@ -197,3 +197,32 @@ for (const seedN of [3056, 2026, 7]) {
     }
   }));
 }
+
+test("PR13 /pm-demote --repo x --repo y drops both records and keeps the PM's other repos", () => world(() => {
+  const a = seed("PM-a");
+  ok(promote(a.sid, "--repo x --repo y --repo z"));
+  const b = seed("PM-b");
+  ok(promote(b.sid, "--repo w"));
+  ok(demote(a.sid, "--repo x --repo y"));
+  assert.deepStrictEqual(reposOf(a.sid), ["o/z"]);
+  assert.strictEqual(winner("o/x"), null);
+  assert.strictEqual(winner("o/y"), null);
+  assert.strictEqual(winner("o/z"), a.id);
+  assert.strictEqual(winner("o/w"), b.id, "another PM's repo changed");
+  assert.strictEqual(levelOf(a.id), "pml2");
+}));
+
+test("PR14 re-running /pm-promote --repo x keeps exactly one record for o/x and adds no notice", () => world(() => {
+  const b = seed("PM-b");
+  ok(promote(b.sid, "--repo y"));
+  const c = seed("PM-c");
+  ok(promote(c.sid, "--repo x"));
+  const r = promote(c.sid, "--repo x");
+  ok(r);
+  assert.match(r.context, /stripped=-/, W.brief(r));
+  assert.deepStrictEqual(reposOf(c.sid), ["o/x"]);
+  assert.strictEqual(winner("o/x"), c.id);
+  assert.deepStrictEqual(notices(c.sid), [], "the re-run left the PM a notice of its own");
+  assert.deepStrictEqual(notices(b.sid), [], "the re-run notified another PM");
+  assert.deepStrictEqual(reposOf(b.sid), ["o/y"]);
+}));
