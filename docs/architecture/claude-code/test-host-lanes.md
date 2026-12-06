@@ -125,7 +125,8 @@ per-run computation; lane acquisition is atomic, so lanes are never double-held.
   needs several heartbeats to reach the full cap; the cost is accepted so that a start-up
   burst of sessions cannot promise lanes it cannot give.
 - **decided_by** names what set the width: `per-run-cap`, `cpu-load-limit` (load
-  scale-in), `memory-limit`, or `slow-start` (still growing). The run-all lanes log
+  scale-in), `memory-limit`, `slow-start` (still growing), or for the maintenance class
+  below `maintenance-yield` / `maintenance-cap`. The run-all lanes log
   (`per-run lane cap N among M runs, decided by <x>`) and the status line show the same
   token.
 - find-tests takes 1 lane, searching from the max jobs per host downward, so the last
@@ -145,6 +146,40 @@ per-run computation; lane acquisition is atomic, so lanes are never double-held.
 
 Running jobs are never stopped, so a run with long entry scripts holds more than its cap
 until they finish; later runs get less, or wait, meanwhile.
+
+### The maintenance class
+
+The test debt audit ([test-debt-audit.md](test-debt-audit.md)) runs the whole suite for
+hours; it must not slow the sessions' runs, yet must never starve. A run-all started with
+`TEST_LANES_CLASS=maintenance` is a maintenance class run and writes `class=maintenance`
+into its presence record; every other run is a user run (a value other than `maintenance`
+or `user` gives one warning). Code that predates the class ignores the key and counts the
+run as a user run.
+
+- **Cap.** User runs split the pool first, exactly as above without the audit. The first
+  maintenance run then gets min(mcap, its demand, max(1, pool minus the user caps)); a
+  later one gets min(mcap, demand, what is left), 0 once nothing is. mcap is
+  `TEST_MAX_JOBS_MAINTENANCE` (environment > `.env`); unset, or not a positive integer
+  (one warning), it is the pool. `decided_by` is `maintenance-yield` when the user caps
+  bound the run and `maintenance-cap` when mcap did, after the existing precedence.
+- **Dedicated lane.** One lane of that cap is lane max(logical CPU count, 1024) + 1:
+  outside the pool and outside the run-all and find-tests ranges for any max jobs per
+  host, and the same index for every run. The run takes it under its token before
+  waiting for a start width, so the audit always moves; the rest come from the pool. The
+  allocation counts it neither held nor free, re-evaluation never releases it, release at
+  exit does. A second maintenance run finds it held and waits like any run, but retries
+  the dedicated lane on every wait round and starts as soon as the first run releases it,
+  so it never runs out the wait cap behind a free lane. While user
+  runs fill the pool, the host therefore holds at most pool + 1 run-all lanes.
+- **Not inherited.** run-all unsets `TEST_LANES_CLASS` once it has its lease, so a child
+  test, or a run-all nested inside it, is never a maintenance class run.
+- **Wait bound.** When the maintenance run holds only its dedicated lane, a user run's
+  start width is the same as without the audit: no wait. When it holds pool lanes, the
+  next sample lowers its cap and it releases lanes as its running jobs end, so a user run
+  waits at most one file timeout plus one heartbeat: 900 + 60 = 960 s, under the run-all
+  wait cap of 1800 s. The audit's `--file-timeout` limit of 1739 keeps this bound under
+  1800 s.
+- `bin/test-lanes-status.sh` shows `class=maintenance` on the run's presence row.
 
 ### Why slots, and why load scale-in on top
 
@@ -241,6 +276,7 @@ under `load/`. Nothing is written in the repository.
 | `bin/lib/test-corpus-cache.sh` | Cache key, non-evaluating loader, atomic writer with retention |
 | `bin/lib/test-host-lanes.sh` | Max jobs per host, width rule, lease, reclaim, heartbeat, release, status listing |
 | `bin/lib/test-host-lanes-share.sh` | Presence records, run-all per-run lane cap, re-evaluation, waiting for a start width |
+| `bin/lib/test-host-lanes-class.sh` | The maintenance class: per-run lane cap by class, the dedicated lane's index and claim |
 | `bin/lib/test-host-alloc.sh` | Claim holder's allocation: memory limit, slow start, `decided_by` |
 | `bin/lib/test-host-load.sh` | Claim, hysteresis, the pure computation of external load |
 | `bin/lib/test-host-load-sample.sh` | Reader and writer of the run-all lane allocation sample (generation 2) |
@@ -249,3 +285,4 @@ under `load/`. Nothing is written in the repository.
 | `tests/bin/feature-2455-test-load-control/` | Cache, lanes, run-all lease and fork-count cases |
 | `tests/bin/feature-2687-test-host-lanes-share/`, `tests/bin/feature-2687-test-host-load/` | Cases for the run-all per-run lane cap, re-evaluation, claim and load scale-in |
 | `tests/bin/feature-2692-test-host-alloc/`, `tests/bin/feature-2692-test-lanes-status.sh` | Slow start, memory limit, stale sample, `decided_by` and status cases |
+| `tests/bin/feature-2488-test-host-lanes-maintenance.sh`, `tests/bin/feature-2488-test-host-alloc-maintenance.sh` | Cases for the maintenance class |

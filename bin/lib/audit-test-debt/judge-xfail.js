@@ -81,4 +81,4 @@ function judgeXfail({ ledger, node, run, rerun = {}, newRange, rangeFor = () => 
   return { invalid: false, entries: [...cur.values()], reports, newPins };
 }
 
-module.exports = { judgeXfail, pinCases };
+module.exports = { judgeXfail, pinCases, unsafeCase };

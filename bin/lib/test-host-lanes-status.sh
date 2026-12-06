@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The read-only lane listing for bin/test-lanes-status.sh (#2692): line 1 (the lane pool),
 # line 2 (the run-all lane allocation sample load/sample), line 3 (the label naming it), the lanes,
-# then the presence records with their allocation row.
+# then the presence records with their allocation row (and class=maintenance for the maintenance class).
 # Never reclaims, claims or writes. Sourced by test-host-lanes.sh only.
 
 # _thl_status_clean <value> — _THL_SC = <value> with every character outside [A-Za-z0-9._-] as `?`.
@@ -60,6 +60,7 @@ thl_status() {
         fi
         _thl_status_clean "$_THL_O_KIND"; kind="$_THL_SC"
         _thl_status_clean "$_THL_O_ENV"; env="$_THL_SC"
+        [ "$_THL_O_CLASS" = maintenance ] && alloc="$alloc"$'\tclass=maintenance'
         rows="${rows}run.$k"$'\t'"$kind"$'\t'"$_THL_O_PID"$'\t'"$env"$'\t'"$THL_AGE"$'\t'"$THL_STATE"$'\t'"$alloc"$'\n'
     done
     line="max_jobs_per_host=$THL_MAX_JOBS_PER_HOST source=$THL_MAX_JOBS_PER_HOST_SOURCE"

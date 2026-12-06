@@ -61,7 +61,7 @@ _thl_sample_read_1() {
         if [ "${k#alloc.}" != "$k" ]; then
             tok="${k#alloc.}"
             [[ $tok =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
-            [[ $v =~ ^[0-9]{1,4}\ [0-9]{1,4}\ [0-9]{1,4}\ (per-run-cap|cpu-load-limit|memory-limit|slow-start)$ ]] || return 1
+            [[ $v =~ ^[0-9]{1,4}\ [0-9]{1,4}\ [0-9]{1,4}\ (per-run-cap|cpu-load-limit|memory-limit|slow-start|maintenance-yield|maintenance-cap)$ ]] || return 1
             rows=$((rows + 1))
             [ "$rows" -le 256 ] || return 1
             _THL_S_ROWS="$_THL_S_ROWS$tok $v"$'\n'

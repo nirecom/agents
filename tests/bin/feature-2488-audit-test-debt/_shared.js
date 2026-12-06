@@ -63,7 +63,9 @@ function commit(dir, files, message) {
 }
 const lines = (n) => Array.from({ length: n }, (_, i) => `echo ${i}`).join("\n") + "\n";
 
-const RUN_ALL_STUB = "#!/usr/bin/env bash\necho \"FAIL: tests/a.sh (exit 1)\"\necho \"Results: 0 passed, 1 failed\"\nexit 1\n";
+const RUN_ALL_STUB = "#!/usr/bin/env bash\n" +
+  "if [ \"${1:-}\" = \"--print-plan\" ]; then printf 'plan\\t1\\t1\\ttests/a.sh\\tTL2\\n'; exit 0; fi\n" +
+  "echo \"FAIL: tests/a.sh (exit 1)\"\necho \"Results: 0 passed, 1 failed\"\nexit 1\n";
 const FAILING = "#!/usr/bin/env bash\necho \"failing at $0 in $PWD\"\nexit 1\n";
 // auditedRepo(files) — an audited repo pushed to a bare origin (default branch main); its run-all.sh is a
 // stub that reports one FAIL. files ({rel: content}) are added to the initial commit.

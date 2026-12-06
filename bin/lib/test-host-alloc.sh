@@ -31,12 +31,22 @@ _thl_alloc_mem() {
 }
 
 # _thl_alloc_held <top> — _THL_AH_TOKS (one token per live run-all lane), _THL_AH_N (their
-# count) and _THL_AH_FREE (lanes 1..<top> without a directory).
+# count) and _THL_AH_FREE (lanes 1..<top> without a directory); the maintenance class's
+# dedicated lane is neither held nor free, and _THL_AH_MTOK is the token of the run holding it.
 _thl_alloc_held() {
     local d i
-    _THL_AH_TOKS=""; _THL_AH_N=0; _THL_AH_FREE=0
+    _THL_AH_TOKS=""; _THL_AH_N=0; _THL_AH_FREE=0; _THL_AH_MTOK=""
+    _thl_maint_lane_index >/dev/null
     for d in "$THL_CACHE_ROOT"/slots/lane.*; do
         [ -d "$d" ] || continue
+        i="${d##*/lane.}"
+        if [ "$_THL_MAINT_IDX" -gt 0 ] && [[ $i =~ ^[0-9]{1,9}$ ]] && [ "$i" -ge "$_THL_MAINT_IDX" ]; then
+            if [ "$i" = "$_THL_MAINT_IDX" ]; then
+                _thl_lane_state "$d"
+                case "$THL_STATE" in alive|foreign) _THL_AH_MTOK="$_THL_O_TOKEN" ;; esac
+            fi
+            continue
+        fi
         _thl_lane_state "$d"
         case "$THL_STATE" in alive|foreign) ;; *) continue ;; esac
         [ "$_THL_O_KIND" = run-all ] || continue
@@ -61,7 +71,7 @@ _thl_alloc_count() {
 _thl_alloc_run() {
     local pf="$1" g1="${2:-0}" base top ncpu reserved=0 excess cpupool pool i n tok ht w ss prc prc0 nw db grow_ok=0 row
     local rows="" cap av tt rs sc free
-    local -a prca=() prc0a=()
+    local -a prca=() prc0a=() prcw=()
     _THL_LS_SCALE="$_THL_S_SCALE"; _THL_LS_ABOVE="$_THL_S_ABOVE"; _THL_LS_BELOW="$_THL_S_BELOW"
     if [ "$pf" != 1 ] || [ "$_THL_M_STATE" != ok ]; then _THL_LS_SCALE=0; _THL_LS_ABOVE=0; _THL_LS_BELOW=0; fi
     _thl_presence_scan
@@ -84,11 +94,12 @@ _thl_alloc_run() {
     # Growth needs a fresh previous sample; mode off grows without a measurement.
     case "$pf:$_THL_M_STATE" in 1:ok|1:off) grow_ok=1 ;; esac
     n=${#_THL_PS_TK[@]}
-    _thl_per_run_cap_all "$pool" ${_THL_PS_DM[@]+"${_THL_PS_DM[@]}"}; prca=(${THL_PRC_ALLOC[@]+"${THL_PRC_ALLOC[@]}"})
-    _thl_per_run_cap_all "$top" ${_THL_PS_DM[@]+"${_THL_PS_DM[@]}"}; prc0a=(${THL_PRC_ALLOC[@]+"${THL_PRC_ALLOC[@]}"})
+    _thl_ps_cap "$pool"; prca=(${THL_PRC_ALLOC[@]+"${THL_PRC_ALLOC[@]}"}); prcw=(${THL_PRC_WHY[@]+"${THL_PRC_WHY[@]}"})
+    _thl_ps_cap "$top"; prc0a=(${THL_PRC_ALLOC[@]+"${THL_PRC_ALLOC[@]}"})
     for ((i = 0; i < n; i++)); do
         tok="${_THL_PS_TK[i]}"; prc="${prca[i]:-0}"; prc0="${prc0a[i]:-0}"
-        _thl_alloc_count "$tok"; ht="$_THL_AC"
+        # The run holding the dedicated lane counts it in its width, never taken from the free lanes.
+        _thl_alloc_count "$tok"; ht="$_THL_AC"; [ -n "$_THL_AH_MTOK" ] && [ "$tok" = "$_THL_AH_MTOK" ] && ht=$((ht + 1))
         row=0
         if _thl_sample_row "$tok"; then row=1
         elif [ "$g1" = 1 ] && [ "$ht" -ge 1 ]; then _THL_SR_W="$ht"; _THL_SR_SS="$ht"; row=1; fi
@@ -118,7 +129,7 @@ _thl_alloc_run() {
             db=slow-start; [ "$row" = 1 ] && [ "$cap" != none ] && db=memory-limit
         elif [ "$prc" -lt "$prc0" ]; then
             db=cpu-load-limit; [ "$cap" != none ] && [ "$cap" -le "$cpupool" ] && db=memory-limit
-        else db='per-run-cap'; fi
+        else db="${prcw[i]:-per-run-cap}"; fi
         rows="$rows$tok $nw $ss $prc $db"$'\n'
     done
     _thl_now

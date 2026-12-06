@@ -154,6 +154,9 @@ try {
     Invoke-InstallStep "Configuring CodeGraph" "$SCRIPT_CHECKOUT_ROOT\install\win\codegraph.ps1"
 
     Invoke-InstallStep "Configuring RTK" "$SCRIPT_CHECKOUT_ROOT\install\win\rtk.ps1"
+
+    # AUDIT_TEST_DEBT_SCHEDULE (default on) registers the daily test debt audit task; off removes it.
+    Invoke-InstallStep "Test debt audit schedule" "$SCRIPT_CHECKOUT_ROOT\install\win\audit-test-debt.ps1"
 } finally {
     Remove-Item Env:WAIT_CC_RESULT -ErrorAction SilentlyContinue
 }

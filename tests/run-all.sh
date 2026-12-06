@@ -357,12 +357,12 @@ say "reap: $REAP"
 # --- scheduler -------------------------------------------------------------
 NEXT=0; REPORTED=0; HARVESTED=0; SAMPLE_NEW=0
 SERIAL_INFLIGHT=0; BARRIER_ANNOUNCED=0; DEADLINE_HIT=0; IDLE_SPINS=0; START_TS=$SECONDS
-# Host-wide lanes (#2455): the lease can only narrow RUN_JOBS, never widen it.
+# Host-wide lanes (#2455): the lease can only narrow RUN_JOBS; TEST_LANES_CLASS (#2488) is the lease's, never a child test's.
 if [ "$LANES_LIB_OK" -eq 1 ] && [ "$TOTAL" -gt 0 ]; then
   thl_init_dir; thl_run_all_lease "$RUN_JOBS" "$DEADLINE" "$RUN_UNLIMITED" || { cleanup_all
     echo "[run-all] no test lane freed within ${THL_WAIT_CAP_USED}s; inspect holders with: bash bin/test-lanes-status.sh" >&2; exit 4; }
   RUN_JOBS="$THL_WIDTH"; [ -n "$THL_NOTE" ] && say "lanes: $THL_NOTE"
-fi
+fi; unset TEST_LANES_CLASS
 
 LAUNCH_LIB="${RUN_ALL_LAUNCH_LIB:-$SCRIPT_CHECKOUT_ROOT/bin/lib/run-all-launch.sh}"
 # shellcheck source=/dev/null
