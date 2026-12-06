@@ -25,18 +25,19 @@ function check(tables, homeRepo, ownerIssues) {
   return Object.assign({ r }, seen);
 }
 
-function duplicateRefused(x, label) {
+// labels: the exact display list. A home-repo ref shows as "#N"; the exact match keeps "#5" from passing on "o/r#5".
+function duplicateRefused(x, labels) {
   assert.strictEqual(x.r.ok, false, JSON.stringify(x.r));
   assert.strictEqual(x.r.kind, "structure", JSON.stringify(x.r));
-  assert.ok(String(x.r.reason).startsWith("duplicate issue in the sequence"), JSON.stringify(x.r));
-  assert.ok(String(x.r.reason).includes(label), JSON.stringify(x.r));
+  assert.strictEqual(x.r.reason, `duplicate issue in the sequence: ${labels}`, JSON.stringify(x.r));
+  assert.ok(!/o\/r#/i.test(String(x.r.reason)), `a home-repo ref is shown in full form: ${JSON.stringify(x.r)}`);
   assert.deepStrictEqual([x.prefetch, x.holders], [0, 0], "a duplicate refusal asked the forge");
 }
 
 function duplicates(F) {
   test("D1 #5 in wave 1 and o/r#5 in wave 2 is a duplicate: structure, no forge call", () => {
     const x = check(waves([5], [{ number: 5, repo: HOME }]));
-    duplicateRefused(x, "o/r#5");
+    duplicateRefused(x, "#5");
     assert.deepStrictEqual(x.r.issues, [{ number: 5, repo: HOME }]);
   });
   test("D1 the repo of a duplicate is compared case-insensitively", () => {
@@ -46,19 +47,24 @@ function duplicates(F) {
   });
   test("D2 the same issue twice in one wave is a duplicate", () => {
     const x = check(waves([5, 6, 5]));
-    duplicateRefused(x, "o/r#5");
+    duplicateRefused(x, "#5");
     assert.deepStrictEqual(x.r.issues, [{ number: 5, repo: HOME }]);
   });
   test("D2 an issue named three times is reported once; every duplicated issue is reported", () => {
     const x = check(waves([5, 5, 5], [6, 6]));
-    duplicateRefused(x, "o/r#5");
+    duplicateRefused(x, "#5 #6");
     assert.deepStrictEqual(x.r.issues, [{ number: 5, repo: HOME }, { number: 6, repo: HOME }]);
-    assert.strictEqual(x.r.reason, "duplicate issue in the sequence: o/r#5 o/r#6", JSON.stringify(x.r));
   });
   test("D2 #5 in one table and o/r#5 in another table is a duplicate across tables", () => {
     const x = check([table("a", [5]), table("b", [{ number: 5, repo: HOME }])]);
-    duplicateRefused(x, "o/r#5");
+    duplicateRefused(x, "#5");
     assert.deepStrictEqual(x.r.issues, [{ number: 5, repo: HOME }]);
+  });
+  test("D2 a duplicate of a non-home repo is shown in full form owner/repo#N", () => {
+    const other = { number: 5, repo: "other/x" };
+    const x = check(waves([other], [other]));
+    duplicateRefused(x, "other/x#5");
+    assert.deepStrictEqual(x.r.issues, [other]);
   });
   test("D3 a repo-unknown ref is still repo-unknown, never reported as a duplicate", () => {
     const x = check(waves([5], [5]), null);

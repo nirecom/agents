@@ -17,11 +17,12 @@ const EMPTY_SEQ = () => ({ updated_at: null, tables: [], unverified: null });
 const refKeys = (issues, home) => (Array.isArray(issues) ? issues : [])
   .map((i) => `${S.resolveRepo(i, home).toLowerCase()}#${Number(i.number)}`).sort().join(",");
 
-// verdictOf(r, upSeq, at) -> {sequence, value, reason}: the table to write and the words to report.
-function verdictOf(r, upSeq, at) {
-  const { refLabelOf } = require(path.join(BIN, "overlap"));
+// verdictOf(r, upSeq, at, home) -> {sequence, value, reason}: the table to write and the words to report
+// (a ref of home as #N, another repo's in full, #3026).
+function verdictOf(r, upSeq, at, home) {
   if (r.ok) return { sequence: Object.assign({}, upSeq, { unverified: upSeq.unverified || null }), value: "copied", reason: null };
-  const refs = r.issues.map(refLabelOf).join(" ");
+  const { refDisplay } = require("../lib/issue-identity");
+  const refs = r.issues.map((ref) => refDisplay(ref, home)).join(" ");
   if (r.kind === "unverified") {
     return { sequence: Object.assign({}, upSeq, { unverified: { reason: r.reason, at } }), value: "copied-unverified", reason: `${r.reason} ${refs}`.trim() };
   }
@@ -76,7 +77,7 @@ function inherit(sid, args, nowMs, input, deps) {
   else {
     const { checkSequence } = require(path.join(BIN, "sequence"));
     const r = checkSequence(tables, { id: up.pm.id || null, name: S.nameOf(up.pm), session_id: upSid, issues: up.pm.issues || [] }, { ancestry: C.ancestryOf(deps, budgetOf(deps).checkDeadline({ write: false })), homeRepo: home });
-    v = verdictOf(r, upSeq, at);
+    v = verdictOf(r, upSeq, at, home);
   }
   let pm = null;
   io.updateTopLevel(sid, (rec) => {
@@ -109,7 +110,7 @@ function inherit(sid, args, nowMs, input, deps) {
   const exit = exitOf(v.value, v.reason, upSid);
   const lines = [`sequence=${v.value}`].concat(v.reason ? [`sequence_reason=${v.reason}`] : []).concat(exit ? [exit] : []);
   const notice = `[pm-session] inherited ${S.nameOf(pm)} from session ${upSid}: sequence=${v.value}${v.reason ? ` (${v.reason})` : ""}${exit ? `. ${exit}` : ""}`;
-  return { pm, context: C.note("inherit", pm, lines), notice };
+  return { pm, context: C.note("inherit", pm, lines, home), notice };
 }
 
 module.exports = { inherit, wantsInherit };

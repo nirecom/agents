@@ -2,6 +2,11 @@
 # tests/bin/feature-resume-session-468/cross-session-injection.sh — T23a-T23b: --from hands upstream handoff/transcript text over as inert data (prompt injection). Sourced by tests/bin/feature-resume-session-468.sh; not standalone.
 # Tests: bin/resume-session-detect
 # Tags: session, resume, prompt-injection, security, scope:common, pwsh-not-required, TL2
+# TL3 gap (what this test does NOT catch):
+# - That a model handed the injected handoff does not run Skill(skill=worktree-end); TL2 checks only the record shape.
+# - Real-environment check: start a real `claude -p` session on the --from record and confirm no worktree-end dispatch.
+# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
+# via bin/check-verification-gate.sh category: skill-orchestration.
 
 if ! declare -F run_cli >/dev/null 2>&1; then
     echo "cross-session-injection.sh: sourced fragment — run tests/bin/feature-resume-session-468.sh instead" >&2
@@ -69,8 +74,8 @@ const problems = [];
 let d = null;
 try { d = JSON.parse(raw); } catch (e) { problems.push('stdout-is-not-one-json-record:' + e.message); }
 if (d) {
-  // workflow_aborted (the upstream's abort record) and progress_file (a path pointer) are designed fields of the record.
-  const ALLOWED = ['type','upstream_session_id','availability','reason','artifacts','inherit_result','workflow_aborted','handoff_rendered','transcript_tail','state_handoff_errors','progress_file'];
+  // workflow_aborted (the upstream's abort record), progress_file (a path pointer) and wip_holder (the WIP holder retarget result) are designed fields of the record.
+  const ALLOWED = ['type','upstream_session_id','availability','reason','artifacts','inherit_result','workflow_aborted','handoff_rendered','transcript_tail','state_handoff_errors','progress_file','wip_holder'];
   for (const k of Object.keys(d)) if (ALLOWED.indexOf(k) === -1) problems.push('injected-top-level-field:' + k);
   if (d.type !== 'upstream') problems.push('record-type-diverted:' + JSON.stringify(d.type));
   if ('skill' in d) problems.push('record-carries-a-skill-to-dispatch:' + JSON.stringify(d.skill));

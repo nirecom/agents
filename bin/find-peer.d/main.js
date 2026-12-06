@@ -3,12 +3,12 @@
 // session, or of a session id, and never guess (#2668; contract: docs/architecture/cross-session-messaging.md).
 //   find-peer --issue <N> [--role working|origin] [--repo <slug>] [--agents-file <path>]
 //   find-peer --session <sid|self> [--agents-file <path>]
-// Prints ROLE / SESSION_ID / DESTINATION / DESTINATION_KIND, or REASON=<token> with exit
+// Prints ROLE / SESSION_ID / DESTINATION / DESTINATION_KIND (kind "name" adds MATCHED_BY=entry|suffix), or REASON=<token> with exit
 // 2 usage | 3 no-holder | 4 no-origin | 5 not-in-list | 6 ambiguous | 7 forge-read-failed | 8 agents-list-required.
 
 const fs = require("fs");
 const path = require("path");
-const { parseAgentsList, resolveFromList, NOT_IN_LIST_HINT } = require("./agents-list");
+const { parseAgentsList, resolveFromList } = require("./agents-list");
 const { holderResult, readHolderViaWipState } = require("./holder");
 const { originResult, readIssueBodyViaForge } = require("./origin");
 
@@ -83,13 +83,25 @@ function run(argv, deps) {
   if (found.code !== undefined) return failure(found.code, found.reason);
 
   const sid = found.sessionId;
-  const dest = list ? resolveFromList(list.entries, kind, sid) : { destination: sid };
+  const sessions = kind === "name" ? sessionsOf(deps) : null;
+  const dest = list ? resolveFromList(list.entries, kind, sid, sessions) : { destination: sid };
   if (dest.code !== undefined) {
     const f = failure(dest.code, dest.reason);
-    if (kind === "name" && dest.reason === "not-in-list") f.stdout += `HINT=${NOT_IN_LIST_HINT}\n`;
+    if (dest.hint) f.stdout += `HINT=${dest.hint}\n`;
     return f;
   }
-  return { code: 0, stdout: `ROLE=${role}\nSESSION_ID=${sid}\nDESTINATION=${dest.destination}\nDESTINATION_KIND=${kind}\n` };
+  const by = dest.matchedBy ? `MATCHED_BY=${dest.matchedBy}\n` : "";
+  return { code: 0, stdout: `ROLE=${role}\nSESSION_ID=${sid}\nDESTINATION=${dest.destination}\nDESTINATION_KIND=${kind}\n${by}` };
+}
+
+// sessionsOf(deps) -> the sessions entries or "unavailable" (#3203). The real reader runs only when no deps are
+// injected (the CLI and peer-msg header); injected deps are the whole seam, so a missing reader there is
+// "unavailable" and a test never reads the developer's own sessions dir.
+function sessionsOf(deps) {
+  let read;
+  if (deps === undefined) read = require("./sessions-entry").readSessionsEntries;
+  else read = typeof deps.readSessionsEntries === "function" ? deps.readSessionsEntries : () => "unavailable";
+  try { return read(); } catch (_) { return "unavailable"; }
 }
 
 // selfResult(resolveSelf) -> {sessionId} | usage failure: no session to speak for is a caller error.

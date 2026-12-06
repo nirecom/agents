@@ -239,3 +239,31 @@ test("an overlap check whose deadline is spent words its refusal with nextAction
   assert.ok(text.includes(F.nextActionOf("budget-exhausted")), `refusal lacks nextActionOf(budget-exhausted): ${text}`);
 });
 caseEnd();
+
+// #3026 decision 1: the user-facing refusal shows a home-repo ref as #N (refDisplay) and keeps another repo's
+// ref in full; the `/pm-remove` argument stays full so it can be pasted. Assumed API: refusalText(r, home),
+// unresolvableExit(reason, ancestor, home); the refLabelOf export is gone. The r objects are synthetic (no forge).
+caseBegin("overlap-refusal-ref-display", "bin/lib/pm-state/overlap.js");
+test("an upward overlap reads #1011 overlaps #1000 under home o/r, and the /pm-remove argument stays o/r#1000", () => {
+  const r = { ok: false, kind: "overlap", ref: R(1011), other: R(1000), relation: "up", holder: { id: "pm-aaaaaaaaaa", name: "PM-oA", session_id: null, own: false } };
+  const text = O().refusalText(r, "o/r");
+  assert.ok(text.startsWith("#1011 overlaps #1000 (PM PM-oA)"), text);
+  assert.ok(text.includes("`/pm-remove o/r#1000`"), text);
+});
+test("a ref of another repo stays in full form under home o/r", () => {
+  const r = { ok: false, kind: "overlap", ref: R(1011), other: { number: 9, repo: "other/x" }, relation: "up", holder: { id: "pm-aaaaaaaaaa", name: "PM-oA", session_id: null, own: true } };
+  const text = O().refusalText(r, "o/r");
+  assert.ok(text.startsWith("#1011 overlaps other/x#9 (PM PM-oA)"), text);
+});
+test("an unresolvable label-overflow names #401 and ancestor #400 under home o/r", () => {
+  const r = { ok: false, kind: "unresolvable", ref: R(401), reason: "label-overflow", ancestor: R(400) };
+  const text = O().refusalText(r, "o/r");
+  assert.ok(text.includes("cannot verify the scope of #401 "), text);
+  assert.ok(text.includes("ancestor #400 ") && !text.includes("o/r#40"), text);
+  assert.ok(O().unresolvableExit("label-overflow", R(400), "o/r").includes("ancestor #400 "), "unresolvableExit does not take home");
+});
+test("overlap.js no longer exports refLabelOf (display goes through refDisplay)", () => {
+  const m = require(require("node:path").join(P.ROOT, "bin/lib/pm-state/overlap.js"));
+  assert.strictEqual(m.refLabelOf, undefined, "refLabelOf is still exported");
+});
+caseEnd();

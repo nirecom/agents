@@ -132,3 +132,43 @@ for (const reason of ["budget-exhausted", "spawn-failed"]) {
   });
 }
 caseEnd();
+
+// #3026 decision 1: the inherit's sequence reason shows a home-repo ref as #N (refDisplay with the home of
+// the cwd, o/r) and another repo's ref in full; the stored issues keep their repo.
+caseBegin("pm-inherit-reason-ref-display", "hooks/pm-session/inherit.js");
+// inheritRaw(issues, seq, deps) -> {r, pm}: like inheritFrom, with deps handed to runPmWriter.
+function inheritRaw(issues, seq, deps) {
+  const sid = W.nextSid();
+  const tag = W.nextTag("PM-inh");
+  P.seedPm(sid, P.pm({ tag, issues, sequence: seq }));
+  const down = W.nextSid();
+  P.seedState(down);
+  try {
+    const r = P.load(W.WRITER).runPmWriter({ session_id: down, hook_event_name: "UserPromptSubmit", prompt: P.wrapped("resume-session", `--from ${sid}`), cwd: W.home },
+      Object.assign({ now: () => Date.now() }, deps)) || {};
+    W.assertAccepted(r, "inherit", tag);
+    return { r, pm: P.readPm(down) };
+  } finally {
+    W.archive(sid);
+    if (P.readPm(down)) W.archive(down);
+  }
+}
+test("D1 an unverified reason names #7110 and other/x#7111, not o/r#7110", () => {
+  const x = inheritRaw([7110, R(7111, "other/x")], seqOf([7110], [R(7111, "other/x")]), { fetchAncestorChains: () => ({ ok: false, reason: "budget-exhausted" }) });
+  assert.match(String(x.r.context), /sequence=copied-unverified/, W.brief(x.r));
+  for (const k of ["context", "notice"]) {
+    const t = String(x.r[k]);
+    assert.ok(t.includes("other/x#7111"), `${k} lacks other/x#7111: ${t}`);
+    assert.ok(/(^|[^\w/])#7110\b/.test(t) && !t.includes("o/r#7110"), `${k} does not show #7110 alone: ${t}`);
+  }
+  assert.deepStrictEqual(x.pm.issues, [R(7110), R(7111, "other/x")]);
+});
+test("D2 a duplicate-issue reason names #7112, not o/r#7112", () => {
+  const x = inheritRaw([7112], seqOf([7112], [R(7112)]));
+  for (const k of ["context", "notice"]) {
+    const t = String(x.r[k]);
+    assert.ok(t.includes("duplicate issue in the sequence: #7112"), `${k}: ${t}`);
+    assert.ok(!t.includes("o/r#7112"), `${k} still shows o/r#7112: ${t}`);
+  }
+});
+caseEnd();

@@ -68,17 +68,18 @@ function makeFixtures(tmp) {
   const neutral = path.join(tmp, "neutral");
   const stubRoot = path.join(tmp, "agents-stub");
   const mockBin = path.join(tmp, "mock-bin");
-  for (const d of [neutral, stubRoot, mockBin, path.join(tmp, "transcripts")]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [neutral, stubRoot, mockBin, path.join(tmp, "transcripts"), path.join(tmp, "claude-config")]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(stubRoot, ".env"), "");
 
   // childEnv(extra) -> the environment of every spawned CLI: isolated workflow dirs (pinned by the
-  // dispatcher's isolate()), no inherited session id, an empty transcript base, a stub main root,
-  // the mock bin first on PATH. extra values win; a null value removes the key.
+  // dispatcher's isolate()), no inherited session id, an empty transcript base, an empty Claude config
+  // dir (never the real ~/.claude/sessions), a stub main root, the mock bin first on PATH. extra values
+  // win; a null value removes the key.
   fakeCliDir(mockBin);
   const cliLog = path.join(tmp, "cli.log");
   fs.writeFileSync(cliLog, "");
   function childEnv(extra = {}) {
-    const base = withEnv(process.env, { CLAUDE_CODE_SESSION_ID: null, CLAUDECODE: null, CLAUDE_PROJECT_DIR: null, AGENTS_MAIN_ROOT: stubRoot, CLAUDE_TRANSCRIPT_BASE_DIR: path.join(tmp, "transcripts") });
+    const base = withEnv(process.env, { CLAUDE_CODE_SESSION_ID: null, CLAUDECODE: null, CLAUDE_PROJECT_DIR: null, AGENTS_MAIN_ROOT: stubRoot, CLAUDE_TRANSCRIPT_BASE_DIR: path.join(tmp, "transcripts"), CLAUDE_CONFIG_DIR: path.join(tmp, "claude-config") });
     return withEnv(withEnv(base, fakeCliEnv(mockBin, cliLog, base)), extra);
   }
   // cliCalls(cmd) -> the logged gh / glab calls of every child so far (cmd filters by name).

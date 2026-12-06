@@ -89,7 +89,8 @@ function pmNames(F) {
         return cmd === "git" ? { status: 0, stdout: "https://gitlab.example.com/example/repo.git\n", stderr: "" } : { status: 1, stdout: "", stderr: "stub" };
       };
       const r = F.call(sid, F.wrapped("pm-init", "PM-name5 example/repo#55 theme"), d);
-      assert.strictEqual(nameOf(r), `[PM] PM-name5: example/repo#55 Title55${sfx(sid)}`, JSON.stringify(r));
+      // #3203: the GitLab origin example/repo is the home repo, so its ref is shown as #55.
+      assert.strictEqual(nameOf(r), `[PM] PM-name5: #55 Title55${sfx(sid)}`, JSON.stringify(r));
       assert.strictEqual(F.spawned(d, "gh").length, 0, F.cmds(d));
     });
   });

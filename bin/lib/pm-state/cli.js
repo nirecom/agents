@@ -22,7 +22,8 @@ const { resolveSessionId } = require(path.join(HOOKS, "workflow-state", "session
 const links = require("../forge-issue-links");
 const { createAncestry } = require("./ancestry");
 const { resolveOwners } = require("./owner");
-const { unresolvableExit, refLabelOf } = require("./overlap");
+const { unresolvableExit } = require("./overlap");
+const { refDisplay } = require("../../../hooks/lib/issue-identity");
 const SEQ = require("./sequence");
 const { forgeKindOf } = require("../forge-kind");
 const { withPmLock, PmLockBusy } = require(path.join(HOOKS, "pm-session", "pm-lock"));
@@ -132,14 +133,15 @@ function owner(argv, d) {
   return { owners: rs.map((r, i) => Object.assign({ issue: S.refLabel(norm[i]) }, r.owner || { pm: null })) };
 }
 
-// sequenceRefusal(r) -> the refusal text of a failed checkSequence: the kind, the issues, the reason, the exit.
-function sequenceRefusal(r) {
-  const refs = r.issues.map(refLabelOf).join(" ");
+// sequenceRefusal(r, home) -> the refusal text of a failed checkSequence: the kind, the issues, the reason, the exit.
+// A ref of home shows as #N, another repo's in full (#3026).
+function sequenceRefusal(r, home) {
+  const refs = r.issues.map((ref) => refDisplay(ref, home)).join(" ");
   if (r.kind === "structure") return `structure: ${r.reason}`;
   if (r.kind === "out-of-range") return `out-of-range: ${refs} is outside the range of this PM; add it (or its meta) with /pm-add first, or drop it from the table`;
   if (r.kind === "unresolvable") {
     const exitReason = r.reason.split(",").includes("label-overflow") ? "label-overflow" : r.reason;
-    return `unresolvable (${r.reason}): ${refs}; retrying will not fix it. ${unresolvableExit(exitReason, r.ancestor)}`;
+    return `unresolvable (${r.reason}): ${refs}; retrying will not fix it. ${unresolvableExit(exitReason, r.ancestor, home)}`;
   }
   return `unverified (${r.reason}): ${refs}; ${SEQ.RETRY}`;
 }
@@ -183,7 +185,7 @@ function setSequence(argv, d) {
     const me = ownPm(caller, ctx.entries);
     if (o.revalidate) tables = me.pm.sequence && Array.isArray(me.pm.sequence.tables) ? me.pm.sequence.tables : [];
     const r = SEQ.checkSequence(tables, { id: typeof me.pm.id === "string" ? me.pm.id : null, name: S.nameOf(me.pm), session_id: caller, issues: me.pm.issues || [] }, { ancestry: ctx.ancestry, homeRepo: ctx.homeRepo });
-    if (!r.ok) fail(1, `set-sequence refused: ${sequenceRefusal(r)}`);
+    if (!r.ok) fail(1, `set-sequence refused: ${sequenceRefusal(r, ctx.homeRepo)}`);
     const now = nowIso(d);
     try { SEQ.writeSequence(caller, tables, { io, S, now, checkedIssues: me.pm.issues || [], homeRepo: ctx.homeRepo }); } catch (e) {
       if (e instanceof SEQ.SeqRefusal) fail(1, `set-sequence refused: ${e.message}`);

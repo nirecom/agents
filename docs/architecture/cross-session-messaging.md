@@ -11,7 +11,7 @@ session from outside.
   repo derives the destination from the session id by convention and keeps no mapping table.
 - The forge records are the only source: the WIP holder ([wip-signaling.md](wip-signaling.md))
   names the working session, and the origin marker (§3) names the session that filed the issue.
-- No registry is added: an applied session-name suffix (§2) narrows the list to the target, and the
+- No registry is added: the Claude Code sessions entry, else the session-name suffix (§2, §5), narrows the list to the target, and the
   full-id ack confirms it (§5).
 - No resend queue is added: a missing or mismatched ack goes back to the caller, which decides (§6).
 - Sender authenticity (spoofing) is out of scope here and belongs to #2943; this doc covers
@@ -29,7 +29,10 @@ for a manual `/rename` of a workflow session.
 | `pm` with no issues, or archived | `[PM] <name>: <objective> sid-xxxxxxxx` |
 | `none` | `<repo name> sid-xxxxxxxx` |
 
-- `[ #B …]` marks optional extra issues; an issue of another repo shows as `repo#N`.
+- `[ #B …]` marks optional extra issues.
+- Display rule: each issue shows through `refDisplay` (`hooks/lib/issue-identity.js`): `#N` for an
+  issue of the home repo (the cwd's origin), the full `<owner/repo>#N` otherwise. The full form
+  `refLabel` is for machine use only (CLI arguments, JSON).
 - Issue numbers come before the title because plugins and apps show only the first characters
   of a name.
 - PM session: the PM name right after `[PM]` shows the PM to people; the PM id (§8) identifies it. The issues are its assigned list
@@ -41,18 +44,22 @@ for a manual `/rename` of a workflow session.
 - `none` name: the repo part of the origin URL, falling back to the cwd basename.
 - session-name suffix ` sid-xxxxxxxx`: a space, `sid-` and the lower-cased first 8 characters of
   the current session id, appended to every kind. It is not bracketed, because ListAgents reads a
-  trailing bracket as its `[ref]` (§8, Verification (b)). A session id that is not UUID-shaped gets no session-name suffix and is
+  trailing bracket as its `[ref]` (§9, Verification (b)). A session id that is not UUID-shaped gets no session-name suffix and is
   never matched.
-- The title is cleaned and cut like `cleanTitle` / `TITLE_MAX`; numbers, PM name and session-name
-  suffix are never cut.
-- Matching reads the session-name suffix only, through `SESSION_NAME_SUFFIX_RE`;
+- Length rule: a name is at most `NAME_MAX` (200) UTF-16 code units, since a longer name lost its
+  suffix (#3203); code units are never fewer than code points, so it holds for either count. Over
+  the limit it shrinks in this order: cut the title at a code point boundary and end it with `…`;
+  drop the title; fold the refs past the first ones that fit into ` +N`. `[PM]`, the PM name and
+  the session-name suffix are never cut.
+- Matching a name tries the Claude Code sessions entry first (§5); the session-name suffix, read
+  through `SESSION_NAME_SUFFIX_RE`, is the fallback when no entry names a listed row.
   `PM_NAME_PREFIX_RE` tells a PM session apart. Both regexes live only in
   `hooks/lib/session-name.js`.
 - The ListAgents ref, the 6-character bracket ListAgents appends when it shows a name, is not the
   session-name suffix; never copy it into a title.
 - When you `/rename` by hand, keep the session-name suffix `bin/session-name` prints. A session
-  whose session-name suffix was removed cannot be found by `find-peer` when the destination is a
-  name (§5).
+  whose session-name suffix was removed is found by `find-peer` only through its Claude Code
+  sessions entry, so not from another machine or when that entry cannot be read (§5).
 
 How and when the hook emits the name, including sessions without workflow state:
 [claude-code/settings/hooks.md](claude-code/settings/hooks.md) (`user-prompt-submit-issue-title.js`).
@@ -105,26 +112,12 @@ Failure prints `REASON=<token>` and never returns a guessed destination:
 
 ## 5. Destination branch
 
-`DESTINATION_KIND` is decided by verification (b) alone, never by whether a title is applied.
-The result is a constant in `bin/find-peer.d/destination-policy.js`, with the observed Claude
-Code version in a comment.
-
-1. SendMessage accepts a session id: `DESTINATION=<session id>`; no ListAgents file is used.
-2. Otherwise, it accepts `[ref]` and the list maps `[ref]` to a session id without the name:
-   return that `[ref]` from the list.
-3. Otherwise, it accepts names only: resolve the actual name from the list. Only this branch
-   depends on the name being applied.
-4. None works: not implemented; the gap is recorded on the issue and split off.
-
-In branch 3 only, a list entry is a candidate when its name ends with `SESSION_NAME_SUFFIX_RE` and
-the 8 characters equal the first 8 of the target id. One candidate succeeds, zero is
-`not-in-list`, two or more is `ambiguous`. A name without the suffix is never a candidate, even
-when its title text matches. Branches 1 and 2 ignore names, so `/rename` cannot break them.
-
-After a resume that changes the session id, the WIP holder and the name suffix may still carry
-the old id; `find-peer` then fails with `not-in-list` instead of guessing, and an ack mismatch
-(§6) also exposes it. The suffix only narrows the match: with v7 session ids the first 8
-characters change roughly every 65 seconds, so the full-id ack is what confirms delivery.
+`DESTINATION_KIND` (session id, `[ref]` or name) is a constant set by verification (b). For kind
+`name`, the Claude Code sessions entry names the row first and the ` sid-xxxxxxxx` suffix is the
+fallback (`MATCHED_BY=entry|suffix`); a failure adds a `HINT=` line with the way out, and a reply
+whose `reply-to` is not listed resolves again through `find-peer --session <from-session>`. The
+branches, the match rules and the reply rule:
+[cross-session-messaging/destination-resolution.md](cross-session-messaging/destination-resolution.md).
 
 ## 6. Ack convention
 
@@ -251,57 +244,7 @@ the hook timeout, and a command killed by it told the user nothing.
 
 ## 9. Verification observations
 
-Verification (a) and (b) ran on a real session on 2026-11-09; the full note is a comment on issue #2668.
-
-### Claude Code version
-
-2.1.319 (VS Code extension).
-
-### Verification (a) — title applied
-
-The hook recorded `last_emitted`, but the title shown on screen did not change. The cause is not
-identified, so the title is still renamed by hand; `find-peer` and the ack stay the primary path.
-
-### Verification (a) — default name vs title name
-
-ListAgents names a session by its title. A session never titled shows its default name.
-
-### Verification (b) — accepted destination shape
-
-Observed 2026-11-09 (Claude Code 2.1.319), with the bracketed session-name suffix of that time
-(` [xxxxxxxx]`): sending the bare title `PROBE-2668 [4845aca2]` to a peer was refused as unreachable,
-because the trailing bracket is read as a `[ref]`. Sending
-`PROBE-2668 [4845aca2] [ba91da]` (title plus the ListAgents ref) was delivered. Addressing one's own
-session that way is refused ("also addresses this session"). The destination kind is therefore `name`,
-the destination is `<title> [<ref6>]`, and a session id resolves through the session-name suffix of
-the title. Because a trailing bracket collides with the ListAgents `[ref]`, the suffix moved to the
-unbracketed ` sid-xxxxxxxx` form (§2).
-
-### Verification (b) — reply to `from` and ListAgents output format
-
-A ListAgents row reads `<name> [<ref 6 hex>]  ·  <kind>  ·  <state>  ·  …`, the bracket being the
-ListAgents ref; no session id is listed.
-A reply addressed to an incoming message's `from` attribute arrived end to end: a peer answered a ping
-with `pong`, and this session replied to that message's `from` (`uds:\\.\pipe\LOCAL\cc-msg-…`) with
-no name involved (`FROM_REPLY_VERIFIED` is true). Whether the peer then read that reply is not observed.
-
-The dump opens with the own-session line `This session is <name> [<ref6>] — <clause>`, followed by
-`Peer sessions (N):` and the rows. The name is unquoted (it never starts with `"`) and may contain spaces,
-brackets and the session-name suffix ` sid-xxxxxxxx`; the separator is the last ` [<ref6>] — ` (the
-ListAgents ref), because the clause
-holds no `[…]`. The older form `This session is "<name>" [<ref6>].` is still accepted. The real line was
-captured in a PM session.
-The own session appears only on that first line, never as a row, so `agents-list.js` reads it to resolve a
-`--session self` lookup. A `This session is` line matching neither form is not skipped: the parse fails
-with `agents-list-unparsable` (exit 2), so a format change surfaces at its cause instead of as
-`not-in-list`. Only `Peer sessions (N):` is skipped as a header. A name without the session-name suffix
-stays `not-in-list`; since #2941 the issue-title hook names every PM session with it (§2).
-A `header` self lookup failing with exit 5 or 8 falls back to `reply-kind=from` while `from` is verified (#3171).
-
-### Title reflection: minimal hook and known upstream bugs
-
-A minimal `sessionTitle` hook changed the shown title, while the repo's real hook did not visibly do so;
-the repo-side cause is still unidentified. Related open reports in anthropics/claude-code: #99335, #107722,
-#104749, #104362, #104154, #108052 (closed: #48868, #86607). Titles are not reliable, yet the
-current destination kind `name` depends on the session-name suffix being applied (§5, branch 3);
-without it `find-peer` fails with `not-in-list`, and a hand `/rename` with the suffix restores it (§2).
+Verification (a) and (b) ran on a real session on 2026-11-09 (Claude Code 2.1.319): titles set by the
+hook are not reliably shown, and SendMessage accepts a name only in the form `<name> [<ref6>]`. The
+observations, the ListAgents dump format and the upstream bug reports:
+[cross-session-messaging/destination-resolution.md](cross-session-messaging/destination-resolution.md) §4.

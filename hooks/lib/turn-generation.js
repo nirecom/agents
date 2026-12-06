@@ -5,17 +5,15 @@
 // The recorded path is file content, so it is trusted only as a .jsonl under Claude Code's projects/ directory.
 
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { PROMPT_TURN_FILE, readPromptTurn } = require("./prompt-turn-id");
 const { controlPath } = require("../workflow-state/state-io/control-dir");
 const { toWindowsPath } = require("./branch-diff");
+const claudeConfig = require("./claude-config-dir");
 
-// <CLAUDE_CONFIG_DIR, else ~/.claude>/projects, resolved.
+// <claudeConfigDir()>/projects, resolved (#3203: the Claude config dir has one owner).
 function transcriptRoot() {
-  const cfg = process.env.CLAUDE_CONFIG_DIR;
-  const base = typeof cfg === "string" && cfg !== "" ? toWindowsPath(cfg) : path.join(os.homedir(), ".claude");
-  return path.resolve(base, "projects");
+  return path.resolve(claudeConfig.claudeConfigDir(), "projects");
 }
 
 // True when tp ends in .jsonl and resolves strictly under transcriptRoot().

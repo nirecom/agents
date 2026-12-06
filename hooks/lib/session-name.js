@@ -5,41 +5,75 @@
 // through SESSION_NAME_SUFFIX_RE only. Design: docs/architecture/cross-session-messaging.md.
 
 const { parseIssueToken } = require("./parse-closes-issues");
+const { refDisplay } = require("./issue-identity");
 
 const TITLE_MAX = 200;
+// NAME_MAX counts .length (UTF-16 code units, never fewer than code points), so the name fits either count.
+const NAME_MAX = 200;
+const ELLIPSIS = "…";
 const SESSION_NAME_SUFFIX_RE = /\ssid-([0-9a-f]{8})$/;
 const PM_NAME_PREFIX_RE = /^\[PM\]\s/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = Object.freeze(["work", "pm", "none"]);
 
-// cleanTitle(raw) -> control characters and space runs collapsed, cut at TITLE_MAX; null when empty.
+// cleanTitle(raw) -> control characters and space runs collapsed, cut at TITLE_MAX code points; null when empty.
 function cleanTitle(raw) {
   if (typeof raw !== "string") return null;
   // eslint-disable-next-line no-control-regex
-  const t = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+  const t = Array.from(raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()).slice(0, TITLE_MAX).join("").trim();
   return t || null;
 }
-
-const refLabel = (ref) => (ref.repo ? `${ref.repo}#${ref.number}` : `#${ref.number}`);
 
 // sessionSuffix(sessionId) -> " sid-xxxxxxxx", or "" when the id is not a UUID.
 function sessionSuffix(sessionId) {
   return typeof sessionId === "string" && UUID_RE.test(sessionId) ? ` sid-${sessionId.slice(0, 8).toLowerCase()}` : "";
 }
 
-// composeSessionName({kind, name, refs, title, repo, sessionId}) -> the name; pure. The issue numbers
-// and the suffix are never cut, only the title. name is the PM name (display only).
-function composeSessionName(o) {
-  const { kind, name, refs, title, repo, sessionId } = o || {};
-  if (!KINDS.includes(kind)) throw new Error(`session-name: unknown kind ${JSON.stringify(kind)}`);
-  const parts = [];
-  if (kind === "none") {
-    parts.push(cleanTitle(repo));
-  } else {
-    if (kind === "pm") parts.push("[PM]", typeof name === "string" && name ? `${name}:` : null);
-    parts.push(...(Array.isArray(refs) ? refs : []).map(refLabel), cleanTitle(title));
+// cutTo(text, budget) -> text within budget code units: whole, or cut on a code point with a trailing "…";
+// null when not even one code point and the "…" fit.
+function cutTo(text, budget) {
+  if (text.length <= budget) return text;
+  let out = "";
+  for (const cp of text) {
+    if (out.length + cp.length + ELLIPSIS.length > budget) break;
+    out += cp;
   }
-  return parts.filter(Boolean).join(" ") + sessionSuffix(sessionId);
+  return out ? out + ELLIPSIS : null;
+}
+
+const joined = (parts) => parts.filter(Boolean).join(" ");
+
+// fitRefs(head, labels, room) -> head and the labels that fit from the start, the rest as "+N" (all "+N" at worst).
+function fitRefs(head, labels, room) {
+  const n = labels.length;
+  for (let k = n - 1; k > 0; k--) {
+    const s = joined([...head, ...labels.slice(0, k), `+${n - k}`]);
+    if (s.length <= room) return s;
+  }
+  return joined([...head, `+${n}`]);
+}
+
+// composeSessionName({kind, name, refs, title, repo, sessionId, home}) -> the name within NAME_MAX; pure.
+// Cut order: the title (code point cut, "…"), then the title dropped, then the refs past the first that fit
+// as "+N". "[PM]", the PM name and the suffix always stay; a ref is shown through refDisplay against home.
+function composeSessionName(o) {
+  const { kind, name, refs, title, repo, sessionId, home } = o || {};
+  if (!KINDS.includes(kind)) throw new Error(`session-name: unknown kind ${JSON.stringify(kind)}`);
+  const suffix = sessionSuffix(sessionId);
+  const room = NAME_MAX - suffix.length;
+  if (kind === "none") {
+    const r = cleanTitle(repo);
+    return (r ? cutTo(r, room) || "" : "") + suffix;
+  }
+  const head = kind === "pm" ? ["[PM]", typeof name === "string" && name ? `${name}:` : null] : [];
+  const labels = (Array.isArray(refs) ? refs : []).map((ref) => refDisplay(ref, home));
+  const base = joined([...head, ...labels]);
+  const t = cleanTitle(title);
+  if (t) {
+    const cut = cutTo(t, room - base.length - (base ? 1 : 0));
+    if (cut) return joined([base, cut]) + suffix;
+  }
+  return (base.length <= room ? base : fitRefs(head, labels, room)) + suffix;
 }
 
 const isRefWord = (w) => w.includes("#") && Boolean(parseIssueToken(w));
@@ -111,7 +145,7 @@ function takeResumeMark(sid) {
 }
 
 module.exports = {
-  TITLE_MAX, SESSION_NAME_SUFFIX_RE, PM_NAME_PREFIX_RE, KINDS, RESUME_MARK_FILE,
-  cleanTitle, refLabel, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
+  TITLE_MAX, NAME_MAX, SESSION_NAME_SUFFIX_RE, PM_NAME_PREFIX_RE, KINDS, RESUME_MARK_FILE,
+  cleanTitle, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
   armResumeMark, takeResumeMark,
 };

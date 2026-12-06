@@ -3,7 +3,7 @@
 // or each issue's assigned PM by name and id plus the owner lookup step), the source line and
 // the section bodies, capped at MAX_BYTES on a UTF-8 boundary.
 
-const S = require("../../pm-session/schema");
+const { refDisplay } = require("../issue-identity");
 const { capWithHeader } = require("../user-instructions");
 const { MD_REL } = require("./sections");
 
@@ -19,9 +19,11 @@ function pmLabel(x) {
 // session id points at the ended generation, so the block names the PM and tells how to look the session up.
 const OWNER_LOOKUP = "Before each contact, run `node \"$AGENTS_MAIN_ROOT/bin/pm-state\" owner --issue <N>` and use the session_id it prints now; never reuse an earlier one.";
 
+// A ref of role.home (the cwd's origin repo, #3026) shows as #N, another repo's in full.
 function factsOf(role) {
-  if (role.role === "pm") return [`${pmLabel(role)}; assigned issues: ${role.issues.map(S.refLabel).join(" ") || "(none)"}`];
-  return [...role.owners.map((o) => `Assigned PM of ${S.refLabel(o.issue)}: ${pmLabel(o)}`), OWNER_LOOKUP];
+  const show = (ref) => refDisplay(ref, role.home);
+  if (role.role === "pm") return [`${pmLabel(role)}; assigned issues: ${role.issues.map(show).join(" ") || "(none)"}`];
+  return [...role.owners.map((o) => `Assigned PM of ${show(o.issue)}: ${pmLabel(o)}`), OWNER_LOOKUP];
 }
 
 // render(role, timing, sections) -> the block, or null when no section applies.

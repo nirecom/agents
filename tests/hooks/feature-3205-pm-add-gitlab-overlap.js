@@ -127,3 +127,37 @@ test("K1 walksSubIssueParents is false only for gitlab (github and unknown walk 
   assert.deepStrictEqual(["github", "gitlab", "unknown"].map((k) => K.walksSubIssueParents(k)), [true, false, true]);
 });
 caseEnd();
+
+// #3026 decisions 1 and 2: on a nested GitLab home (grp/sub/proj) the writer resolves the home repo, and its
+// refusal, result refs and notice show a home ref as #N; another repo's ref stays full and the state keeps repos.
+caseBegin("nested-gitlab-home-ref-display", "hooks/pm-session/writer.js");
+const NESTED = "https://gitlab.com/grp/sub/proj.git";
+const NR = "grp/sub/proj";
+const seedIn = (id, name, refs) => { const sid = W.nextSid(); P.seedPm(sid, P.pm({ id, name, issues: refs })); return sid; };
+const addRaw = (sid, args) => run(sid, P.wrapped("pm-add", `${args} nested display`), { origin: NESTED });
+test("N1 another PM's holding of a home issue is refused as '#8201 is already assigned', never grp/sub/proj#8201", isolated(() => {
+  seedIn("pm-oooooooooo", "PM-oth", [{ number: 8201, repo: NR }]);
+  const sid = seedIn("pm-mmmmmmmmmm", "PM-me", [{ number: 8500, repo: NR }]);
+  const r = addRaw(sid, "#8201");
+  W.assertBlocked(r);
+  assert.ok(r.block.includes("#8201 is already assigned"), r.block);
+  assert.ok(!r.block.includes(`${NR}#8201`), r.block);
+  assert.strictEqual(r.calls, 0);
+}));
+test("N2 adding #8202 and o/r#8203 is accepted: refs=#8202 o/r#8203, and the state keeps grp/sub/proj", isolated(() => {
+  const sid = seedIn("pm-mmmmmmmmmm", "PM-me", [{ number: 8500, repo: NR }]);
+  const r = addRaw(sid, "#8202 o/r#8203");
+  assert.ok(accepted(r), W.brief(r));
+  assert.ok(String(r.context).includes("refs=#8202 o/r#8203"), String(r.context));
+  assert.ok(!String(r.notice).includes(`${NR}#8202`), String(r.notice));
+  const got = P.readPm(sid).issues.map((i) => `${i.repo}#${i.number}`).sort();
+  assert.deepStrictEqual(got, [`${NR}#8202`, `${NR}#8500`, "o/r#8203"].sort());
+}));
+test("N3 on the flat GitLab home o/r the same refusal reads '#8204 is already assigned', never o/r#8204", isolated(() => {
+  theirs([8204]);
+  const sid = mine([8500]);
+  const r = add(sid, "#8204");
+  W.assertBlocked(r);
+  assert.ok(r.block.includes("#8204 is already assigned") && !r.block.includes("o/r#8204"), r.block);
+}));
+caseEnd();

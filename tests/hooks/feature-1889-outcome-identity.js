@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/issue-identity.js, hooks/lib/final-report-schema.js, bin/render-final-report.js
-// Tags: feature-1889, feature-3043, final-report, issue-identity, outcome, scope:issue-specific, TL1, TL2, pwsh-not-required
+// Tags: feature-1889, feature-3043, final-report, issue-identity, outcome, scope:issue-specific, TL1, TL2, pwsh-not-required, issue-3026
 // #1889 / #3043: an outcome entry's identity is (issueNumber, repo normalized by the bag's homeRepo).
 // The pure functions of hooks/lib/issue-identity.js are table-driven (TL1); renderFinalReport takes
 // homeRepo as an input and lists only closed-state entries (TL1); the real renderer CLI reads the
@@ -57,7 +57,7 @@ test("normalize-home-accepts-only-owner-repo", () => {
     { name: "null", input: null, want: "" },
     { name: "number", input: 42, want: "" },
     { name: "repo without owner", input: "repo", want: "" },
-    { name: "three segments", input: "o/r/x", want: "" },
+    { name: "three segments (a nested group, #3026)", input: "o/r/x", want: "o/r/x" },
     { name: "empty owner", input: "/r", want: "" },
     { name: "empty repo", input: "o/", want: "" },
     { name: "embedded newline", input: "o/r\nx", want: "" },
@@ -136,6 +136,10 @@ test("is-valid-outcome-entry-both-verdicts", () => {
     assert.strictEqual(isValid(input), want, `${name}: isValidOutcomeEntry(${JSON.stringify(input)})`);
   }
 });
+caseEnd();
+
+caseBegin("nested-home-repo-normalize-resolve-key-display", "hooks/lib/issue-identity.js");
+require("./feature-1889-outcome-identity/home-cases.js").homeCases(id);
 caseEnd();
 
 caseBegin("closed-states-frozen", "hooks/lib/issue-identity.js");

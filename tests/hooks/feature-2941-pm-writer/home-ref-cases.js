@@ -30,14 +30,26 @@ function homeRefs() {
     assert.deepStrictEqual(W.lastLog(pm).issues, [R(7021), R(7022)]);
     W.archive(sid);
   });
-  test("H3 the context and notice show the qualified ref o/r#N", () => {
+  test("H3 the context and notice show the home-repo ref as #N (#3026)", () => {
     const sid = W.nextSid();
     P.seedState(sid);
     const tag = W.nextTag("PM-home");
     const r = W.write(sid, P.wrapped("pm-init", `${tag} #7031`));
     W.assertAccepted(r, "init", tag);
-    assert.ok(String(r.context).includes("refs=o/r#7031"), W.brief(r));
-    assert.ok(String(r.notice).includes(": o/r#7031 (reason="), W.brief(r));
+    assert.ok(String(r.context).includes("refs=#7031"), W.brief(r));
+    assert.ok(String(r.notice).includes(": #7031 (reason="), W.brief(r));
+    assert.ok(!String(r.context).includes("o/r#7031") && !String(r.notice).includes("o/r#7031"), W.brief(r));
+    W.archive(sid);
+  });
+  test("H4 the context and notice show a ref of another repo in full, other/x#N (#3026)", () => {
+    const sid = W.nextSid();
+    P.seedState(sid);
+    const tag = W.nextTag("PM-home");
+    const r = W.write(sid, P.wrapped("pm-init", `${tag} other/x#7032`));
+    W.assertAccepted(r, "init", tag);
+    assert.deepStrictEqual(P.readPm(sid).issues, [R(7032, "other/x")]);
+    assert.ok(String(r.context).includes("refs=other/x#7032"), W.brief(r));
+    assert.ok(String(r.notice).includes(": other/x#7032 (reason="), W.brief(r));
     W.archive(sid);
   });
 }

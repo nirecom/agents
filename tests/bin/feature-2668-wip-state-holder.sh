@@ -25,6 +25,11 @@ trap 'rm -rf "$TMPROOT"' EXIT
 harness_isolate "$TMPROOT"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPROOT/transcripts"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR"
+# An empty Claude config dir: find-peer's name kind never reads the real ~/.claude/sessions.
+CLAUDE_CONFIG_DIR="$TMPROOT/claude-config"
+mkdir -p "$CLAUDE_CONFIG_DIR"
+command -v cygpath >/dev/null 2>&1 && CLAUDE_CONFIG_DIR="$(cygpath -m "$CLAUDE_CONFIG_DIR")"
+export CLAUDE_CONFIG_DIR
 . "$SCRIPT_CHECKOUT_ROOT/tests/agents/feature-wip-state/setup.sh"
 
 HOLDER="b0de1234-0000-4000-8000-000000002668"
@@ -100,7 +105,7 @@ set_policy() { # <DESTINATION_KIND>
     printf '"use strict";\nmodule.exports = { DESTINATION_KIND: "%s", FROM_REPLY_VERIFIED: false };\n' "$1" > "$CO/bin/find-peer.d/destination-policy.js"
 }
 kv() { printf '%s\n' "$OUT" | tr -d '\r' | sed -n "s/^$1=//p" | head -n 1; }
-HOLDER_NAME="#42 T [${HOLDER:0:8}]"
+HOLDER_NAME="#42 T sid-${HOLDER:0:8}"
 case_begin "WH3 GitHub: bin/find-peer --issue reads the Projects v2 holder and prints a sendable DESTINATION" "bin/find-peer"
 # label|fingerprint|gh failure|branch|rc|ROLE|SESSION_ID|DESTINATION|DESTINATION_KIND|REASON
 for row in \

@@ -58,9 +58,22 @@ function emit(result) {
 
 // Exit 3 — not 1 — for an unknown session-upstream id: the caller must distinguish
 // "that session left nothing behind" from "this command was called wrongly".
+// After a hand-over that found the upstream, the WIP holder of each closes issue moves to this session
+// (#3026); its result rides in the same JSON as wip_holder, and a failure there never changes the exit.
 function runFrom(from) {
-  const { buildUpstreamView } = require("./lib/resume-session/session-upstream-view");
-  const view = buildUpstreamView({ downstreamSid: resolveSessionId(), upstreamSid: from });
+  const { buildUpstreamView, downstreamContextOf } = require("./lib/resume-session/session-upstream-view");
+  const downstreamSid = resolveSessionId();
+  const view = buildUpstreamView({ downstreamSid, upstreamSid: from });
+  if (view.availability !== "none" && downstreamSid) {
+    const { retargetWipHolders } = require("./lib/resume-session/wip-holder-retarget");
+    let cwd = null;
+    try { cwd = (downstreamContextOf({ downstreamSid }) || {}).cwd || null; } catch (_) { cwd = null; }
+    try {
+      view.wip_holder = retargetWipHolders({ downstreamSid, upstreamSid: from, cwd });
+    } catch (e) {
+      view.wip_holder = { retargeted: [], unchanged: [], failed: [{ issue: "(all)", reason: `retarget failed: ${e.message}` }] };
+    }
+  }
   emit(view);
   process.exit(view.availability === "none" ? 3 : 0);
 }

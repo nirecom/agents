@@ -284,3 +284,5 @@ for (const v of ["0", "3.2", "-1"]) {
   });
 }
 caseEnd();
+
+require("./feat-pm-repo-normalize-sequence-sync/ref-display-cases").run({ P, HOME, tmp, cliWithInbox, pmFor });

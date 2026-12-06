@@ -198,7 +198,8 @@ function overlap() {
   const notRetry = (b, ref, reason) => assert.ok(b.includes(`#${ref}`) && b.includes(reason) && b.includes("retrying will not fix it"), b);
   // #3180: the range is judged without labels, so a held ancestor whose labels overflow is a plain overlap.
   refusedInit("V4 a held ancestor with label overflow is refused as an overlap, not label-overflow (#3180)", 8201, [8200], (b, oth) => {
-    assert.ok(b.includes("o/r#8201 overlaps o/r#8200") && b.includes(`(PM ${oth.name})`) && !b.includes("label-overflow"), b);
+    assert.ok(b.includes("#8201 overlaps #8200") && !b.includes("o/r#8201 overlaps") && b.includes(`(PM ${oth.name})`) && !b.includes("label-overflow"), b);
+    assert.ok(b.includes("`/pm-remove o/r#8200`"), b);
   });
   test("V4 label overflow on an unheld ancestor does not refuse /pm-init (#3180)", () => {
     const oth = W.other([8400]);

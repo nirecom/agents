@@ -4,6 +4,7 @@
 // another add. Only ancestor chains are read; descendants are never enumerated.
 
 const { nextActionOf, RETRYABLE } = require("../forge-failure");
+const { refDisplay } = require("../../../hooks/lib/issue-identity");
 
 const label = (ref) => (ref && typeof ref === "object" ? `${ref.repo ? ref.repo : ""}#${ref.number}` : String(ref));
 const keyOf = (ref) => `${String(ref.repo).toLowerCase()}#${Number(ref.number)}`;
@@ -56,34 +57,39 @@ function findOverlapBoth(adds, held, chainOf) {
   return unresolvable || unverified || { ok: true };
 }
 
-// unresolvableExit(reason, ancestor?) -> the way out of a range that cannot be checked (shared with set-sequence).
-function unresolvableExit(reason, ancestor) {
+// show(ref, home) -> the user-facing form (#3026): a ref of home as #N, another repo's in full.
+const show = (ref, home) => (ref && typeof ref === "object" ? refDisplay(ref, home) : String(ref));
+
+// unresolvableExit(reason, ancestor?, home?) -> the way out of a range that cannot be checked (shared with set-sequence).
+function unresolvableExit(reason, ancestor, home) {
   if (reason === "label-overflow") {
-    const who = ancestor ? ` ${label(ancestor)}` : "";
+    const who = ancestor ? ` ${show(ancestor, home)}` : "";
     return `reduce the labels of ancestor${who} to 100 or fewer and retry, or drop that issue and retry (until its labels are 100 or fewer, that issue cannot be used for the scope check)`;
   }
   return "drop that issue and retry";
 }
 
-// overlapBothText(r) -> the sentence of a findOverlapBoth overlap: #<add> overlaps #<held> (PM <name>), one exit.
-function overlapBothText(r) {
-  const a = label(r.ref);
-  const o = label(r.other);
+// overlapBothText(r, home) -> the sentence of a findOverlapBoth overlap: #<add> overlaps #<held> (PM <name>), one exit.
+// The /pm-remove argument keeps the full form: it is pasted into another session, whose home may differ.
+function overlapBothText(r, home) {
+  const a = show(r.ref, home);
+  const o = show(r.other, home);
+  const oFull = label(r.other);
   if (r.relation === "among") return `${a} overlaps ${o} (both passed in this command). Drop the issue under the other (${a}) and retry`;
   const h = r.holder;
   const head = `${a} overlaps ${o} (PM ${h.name})`;
-  if (!h.own) return `${head}. Run \`/pm-remove ${o}\` in PM ${h.name} (session ${h.session_id || "unknown"}) first, then retry`;
-  if (r.relation === "down") return `${head}. Run \`/pm-remove ${o}\` first, then add ${a} again`;
+  if (!h.own) return `${head}. Run \`/pm-remove ${oFull}\` in PM ${h.name} (session ${h.session_id || "unknown"}) first, then retry`;
+  if (r.relation === "down") return `${head}. Run \`/pm-remove ${oFull}\` first, then add ${a} again`;
   return `${head}: this PM already covers it. Drop ${a} and retry`;
 }
 
-// refusalText(r) -> the user-facing sentence for a findOverlapBoth failure.
-function refusalText(r) {
-  if (r.kind === "overlap") return overlapBothText(r);
+// refusalText(r, home?) -> the user-facing sentence for a findOverlapBoth failure.
+function refusalText(r, home) {
+  if (r.kind === "overlap") return overlapBothText(r, home);
   if (r.kind === "unresolvable") {
-    return `cannot verify the scope of ${label(r.ref)} (${r.reason}); retrying will not fix it. ${nextActionOf(r.reason)} Or ${unresolvableExit(r.reason, r.ancestor)}`;
+    return `cannot verify the scope of ${show(r.ref, home)} (${r.reason}); retrying will not fix it. ${nextActionOf(r.reason)} Or ${unresolvableExit(r.reason, r.ancestor, home)}`;
   }
   return `could not verify the overlap on the forge (${r.reason}). ${nextActionOf(r.reason)} While the forge is unavailable, start with \`/pm-init\` without issues`;
 }
 
-module.exports = { findOverlapBoth, refusalText, unresolvableExit, refLabelOf: label };
+module.exports = { findOverlapBoth, refusalText, unresolvableExit };

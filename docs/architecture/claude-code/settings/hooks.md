@@ -371,10 +371,10 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   Fail-open throughout: a missing id only makes plan-sync append a commit instead of replacing one.
 - `user-prompt-submit-issue-title.js` (UserPromptSubmit) — names the session through `sessionTitle`
   (#299, #2668) built by `composeSessionName` from a typed `/workflow-init #N` or the intent's `## Issues`; format and
-  ` sid-xxxxxxxx` suffix: [cross-session-messaging.md §2](../../cross-session-messaging.md#2-session-name-format).
+  ` sid-xxxxxxxx` suffix, 200-unit length and `#N` display: [cross-session-messaging.md §2](../../cross-session-messaging.md#2-session-name-format).
   Titles come from the forge tracker (`issueTitle`), cached in `<first_session_id>.control/issue-title.json` (a session
-  without workflow state uses its own control dir). A `work`/`pm` name is emitted when it differs from `last_emitted`;
-  the `none` name of a session with no issue only while nothing was emitted, so a later `/rename` stays. Fail-open: errors emit `{}`.
+  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the last manual name (re-read past a hashed anchor, #3026). A `work`/`pm` name is emitted when it differs from `last_emitted`;
+  the `none` name of a session with no issue only while no manual name exists, so a later `/rename` stays. Fail-open: errors emit `{}`.
 - `record-off-skill-invocation.js` (UserPromptSubmit) — records PROVENANCE for the EMERGENCY OFF
   escape hatch (#1780). `UserPromptSubmit` is an event the model cannot trigger, so a marker written
   from it is evidence the human acted: a prompt invoking `/enforce-workflow-off` writes

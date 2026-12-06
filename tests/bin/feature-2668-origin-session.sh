@@ -26,6 +26,11 @@ trap 'rm -rf "$TMPROOT"' EXIT
 harness_isolate "$TMPROOT"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPROOT/transcripts"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR" "$TMPROOT/neutral" "$TMPROOT/mock-bin"
+# An empty Claude config dir: find-peer's name kind never reads the real ~/.claude/sessions.
+CLAUDE_CONFIG_DIR="$TMPROOT/claude-config"
+mkdir -p "$CLAUDE_CONFIG_DIR"
+command -v cygpath >/dev/null 2>&1 && CLAUDE_CONFIG_DIR="$(cygpath -m "$CLAUDE_CONFIG_DIR")"
+export CLAUDE_CONFIG_DIR
 export ISSUE_CREATE_SKIP_SCHEMA=1
 
 SID="5ca9b10c-0000-4000-8000-000000002668"
@@ -246,7 +251,7 @@ new_case
 GL_REPO="$TMPROOT/gl-repo"
 harness_git_init "$GL_REPO"
 git -C "$GL_REPO" remote add origin "git@gitlab.com:acme/widgets.git"
-printf -- '- [r1] #42 T [%s] session=%s\n' "${SID:0:8}" "$SID" > "$MOCK_LOG_DIR/agents.txt"
+printf -- '- [r1] #42 T sid-%s session=%s\n' "${SID:0:8}" "$SID" > "$MOCK_LOG_DIR/agents.txt"
 printf 'GitLab body\n\n%s\n' "$MARKER" > "$MOCK_LOG_DIR/glab-body"
 RC=0
 # Windows node spawns glab shell-less and resolves only .exe / .com, so the extensionless bash mock

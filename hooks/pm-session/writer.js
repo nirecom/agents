@@ -34,7 +34,7 @@ const samePm = (h, pm) => (h.id ? h.id === pm.id : S.sameTag(h.name, S.nameOf(pm
 function assertNoDirectHolder(refs, pm, entries, home) {
   for (const ref of refs) {
     const h = scan.directHoldersOf(ref, { entries, homeRepo: home }).find((x) => !samePm(x, pm));
-    if (h) refuse(`${S.refLabel(ref)} is already assigned to ${h.name} (session ${h.session_id}). Remove it there with /pm-remove first.`);
+    if (h) refuse(`${labels([ref], home)} is already assigned to ${h.name} (session ${h.session_id}). Remove it there with /pm-remove first.`);
   }
 }
 
@@ -68,7 +68,7 @@ function assertNoOverlap(adds, pm, ownIssues, home, ctx) {
     chainOf = ancestry.chainOf;
   }
   const r = findOverlapBoth(refs, held, chainOf);
-  if (!r.ok) refuse(refusalText(r));
+  if (!r.ok) refuse(refusalText(r, home));
 }
 
 // assertAddable(adds, pm, ownIssues, entries, home, ctx) — every check an issue new to pm passes before any write.
@@ -85,13 +85,14 @@ function dedupe(refs, home) {
 
 const reasonWord = (given) => (given ? "given" : "unstated");
 
-// result(op, pm, refs, given, warns?) -> {context, notice}: both carry the refs and reason=<given|unstated>.
-function result(op, pm, refs, given, warns) {
+// result(op, pm, refs, given, warns, home) -> {context, notice}: both carry the refs (a ref of home as #N, #3026)
+// and reason=<given|unstated>.
+function result(op, pm, refs, given, warns, home) {
   const w = warns || [];
-  const line = `refs=${labels(refs)} reason=${reasonWord(given)}`;
+  const line = `refs=${labels(refs, home)} reason=${reasonWord(given)}`;
   const ask = given ? [] : ["The reason is unstated: run `bin/pm-state set-reason --text \"<reason>\"` once only when the user's last message states it plainly; never guess."];
-  const notice = `[pm-session] /pm-${op} ${S.nameOf(pm)}: ${labels(refs)} (reason=${reasonWord(given)})${w.length ? ` ${w.join(" ")}` : ""}`;
-  return { context: C.note(op, pm, [line].concat(w, ask)), notice };
+  const notice = `[pm-session] /pm-${op} ${S.nameOf(pm)}: ${labels(refs, home)} (reason=${reasonWord(given)})${w.length ? ` ${w.join(" ")}` : ""}`;
+  return { context: C.note(op, pm, [line].concat(w, ask), home), notice };
 }
 
 function init(sid, args, now, ctx) {
@@ -116,7 +117,7 @@ function init(sid, args, now, ctx) {
   };
   assertAddable(issues, pm, [], entries, home, ctx);
   io.updateTopLevel(sid, (rec) => { if (S.hasPmMark(rec)) refuse("this session already has a PM."); rec.pm = pm; });
-  return result("init", pm, issues, Boolean(objective), warns);
+  return result("init", pm, issues, Boolean(objective), warns, home);
 }
 
 function assign(op, sid, args, now, ctx) {
@@ -134,11 +135,11 @@ function assign(op, sid, args, now, ctx) {
   const cur = own.pm.issues || [];
   if (op === "add") {
     const fresh = refs.filter((r) => !cur.some((i) => same(i, r)));
-    if (fresh.length === 0) refuse(`${labels(refs)} is already assigned to ${name}.`);
+    if (fresh.length === 0) refuse(`${labels(refs, home)} is already assigned to ${name}.`);
     assertAddable(fresh, own.pm, cur, entries, home, ctx);
   } else {
     const missing = refs.filter((r) => !cur.some((i) => same(i, r)));
-    if (missing.length) refuse(`${labels(missing)} is not assigned to ${name}.`);
+    if (missing.length) refuse(`${labels(missing, home)} is not assigned to ${name}.`);
   }
   const reason = parsed.reason || S.REASON_UNSTATED;
   const key = S.pmKeyOf(own.pm);
@@ -159,7 +160,7 @@ function assign(op, sid, args, now, ctx) {
     rec.pm = Object.assign({}, rec.pm, extra, { issues: next, assignment_log: log, archived_at: next.length === 0 ? now : null });
     out = rec.pm;
   });
-  return result(op, out, refs, Boolean(parsed.reason));
+  return result(op, out, refs, Boolean(parsed.reason), [], home);
 }
 
 // gate(sid, c) -> {block} | {st}: a PM command (hit or undecidable) on an unreadable state, or an

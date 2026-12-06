@@ -8,7 +8,6 @@
 // deps: {fetchTitle?(ref), now?(), spawnSync?, budget?, origin?} — test seams; fail-open, never throws. budget is the
 // hook's (hooks/pm-session/budget.js): the tracker read gets min(TRACKER_TIMEOUT_MS, left) and is skipped under GH_MIN_CALL_MS.
 
-const fs = require("fs");
 const path = require("path");
 const { targetFor, refKey } = require("./target");
 const { recordSid, readRecord, writeRecord, setNewest } = require("./record");
@@ -72,54 +71,47 @@ function titleFor(ref, rec, d, cwd, now) {
   return title;
 }
 
-// latestCustomTitle(file) -> the customTitle of the transcript's last custom-title record, or null
-// when the transcript is unreadable or carries none.
-function latestCustomTitle(file) {
-  let lines;
-  try { lines = fs.readFileSync(file, "utf8").split("\n"); } catch (_) { return null; }
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].includes("custom-title")) continue;
-    try {
-      const r = JSON.parse(lines[i]);
-      if (r && r.type === "custom-title" && typeof r.customTitle === "string") return r.customTitle;
-    } catch (_) { /* not a record */ }
-  }
-  return null;
-}
+// The transcript's latest custom-title, read incrementally through rec.manual (./custom-title.js).
+const latestCustomTitle = (rec, transcriptPath) => require("./custom-title").latestCustomTitleCached(rec, transcriptPath);
 
-// resumeName(sid, state, input, rec, toWindowsPath) -> the emitted name again (its suffix moved to this session id)
+// resumeName(sid, rec, transcriptPath) -> the emitted name again (its suffix moved to this session id)
 // when the transcript's latest custom-title still equals it and it ends in the sid- suffix; null
 // otherwise (a /rename wins; an old-form or suffix-less name has no reader and is not given again).
-function resumeName(sid, state, input, rec, toWindowsPath) {
+function resumeName(sid, rec, transcriptPath) {
   if (typeof rec.last_emitted !== "string") return null;
   const m = rec.last_emitted.match(SN.SESSION_NAME_SUFFIX_RE);
-  if (!m) return null;
-  const ctx = state && state.session_start_context;
-  const raw = typeof input.transcript_path === "string" && input.transcript_path ? input.transcript_path : ctx && ctx.transcript_path;
-  if (typeof raw !== "string" || !raw) return null;
-  if (latestCustomTitle(toWindowsPath(raw)) !== rec.last_emitted) return null;
+  if (!m || !transcriptPath) return null;
+  if (latestCustomTitle(rec, transcriptPath) !== rec.last_emitted) return null;
   return rec.last_emitted.slice(0, m.index) + SN.sessionSuffix(sid);
 }
 
-// candidateFor(target, rec, d, cwd, now, sid, transcriptPath) -> the name this prompt asks for, or null.
+// candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home) -> the name this prompt asks for, or null.
 // A transcript that already carries a custom-title (a /rename from before the record, even an empty one) is the user's: no none name.
-function candidateFor(target, rec, d, cwd, now, sid, transcriptPath) {
+// home (the cwd's home repo, #3026) makes its refs show as #N.
+function candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home) {
   if (target.kind === "none") {
     if (rec.last_emitted !== null) return null;
-    if (transcriptPath && latestCustomTitle(transcriptPath) !== null) return null;
+    if (transcriptPath && latestCustomTitle(rec, transcriptPath) !== null) return null;
     const repo = repoFor(cwd, d);
     return repo ? SN.composeSessionName({ kind: "none", repo, sessionId: sid }) : null;
   }
   if (target.kind === "pm") {
-    // No title for #A (none, or given up): the objective-only form, the same as with no ref.
+    // No title for #A (none, or given up): the refs stay, with the objective as the title (#3203), or none at all.
     const fetched = target.refs.length > 0 ? titleFor(target.refs[0], rec, d, cwd, now) : null;
-    const refs = fetched ? target.refs : [];
-    const title = fetched || target.objective;
-    return title ? SN.composeSessionName({ kind: "pm", name: target.name, refs, title, sessionId: sid }) : null;
+    const title = fetched || target.objective || null;
+    return SN.composeSessionName({ kind: "pm", name: target.name, refs: target.refs, title, sessionId: sid, home });
   }
   const title = titleFor(target.refs[0], rec, d, cwd, now);
   if (!title) return null;
-  return SN.composeSessionName({ kind: target.kind, refs: target.refs, title: target.objective || title, sessionId: sid });
+  return SN.composeSessionName({ kind: target.kind, refs: target.refs, title: target.objective || title, sessionId: sid, home });
+}
+
+// homeFor(rec, cwd, d, refs, given) -> the cwd's home repo through rec.home; an origin read here is kept in d.origin.
+// null without a read when no ref names its repo: a bare #N shows as #N whatever the home is.
+function homeFor(rec, cwd, d, refs, given) {
+  if (!(Array.isArray(refs) && refs.some((r) => r && r.repo))) return null;
+  const { homeRepoCached } = require("../lib/home-repo");
+  return homeRepoCached(rec, cwd, () => { const url = originOf(cwd, d); d.origin = url; return url; }, given);
 }
 
 // writerFailure(input, e) -> the refusal for a PM-command prompt (hit or undecidable) whose writer threw,
@@ -155,7 +147,8 @@ function run(input, deps) {
     const { readState, SESSION_ID_VALID_RE } = require("../workflow-state");
     const { toWindowsPath } = require("../lib/branch-diff");
     const cached = input && Object.prototype.hasOwnProperty.call(input, "__origin");
-    const d = cached ? Object.assign({}, deps, { origin: input.__origin }) : (deps || {});
+    // Always a copy: homeFor memoizes the origin in d.origin for this run only.
+    const d = cached ? Object.assign({}, deps, { origin: input.__origin }) : Object.assign({}, deps);
     const sid = input && input.session_id;
     if (typeof sid !== "string" || !SESSION_ID_VALID_RE.test(sid)) return null;
     const state = readState(sid);
@@ -171,9 +164,10 @@ function run(input, deps) {
     const ctx = state && state.session_start_context;
     const rawT = typeof input.transcript_path === "string" && input.transcript_path ? input.transcript_path : ctx && ctx.transcript_path;
     const transcriptPath = typeof rawT === "string" && rawT ? toWindowsPath(rawT) : null;
-    let name = candidateFor(target, rec, d, cwd, now, sid, transcriptPath);
+    const home = target.kind === "none" ? null : homeFor(rec, cwd, d, target.refs, cached ? input.__origin : undefined);
+    let name = candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home);
     if (name === rec.last_emitted) name = null;
-    if (!name && resumed) name = resumeName(sid, state, input, rec, toWindowsPath);
+    if (!name && resumed) name = resumeName(sid, rec, transcriptPath);
     if (!name) {
       if (JSON.stringify(rec) !== before) writeRecord(recSid, rec);
       return null;
@@ -185,4 +179,4 @@ function run(input, deps) {
   }
 }
 
-module.exports = { run, respond, titleFor, repoFor, candidateFor, ORIGIN_TIMEOUT_MS, TRACKER_TIMEOUT_MS, MAX_ATTEMPTS, COOLDOWN_MS, TITLE_MAX };
+module.exports = { run, respond, titleFor, repoFor, candidateFor, homeFor, ORIGIN_TIMEOUT_MS, TRACKER_TIMEOUT_MS, MAX_ATTEMPTS, COOLDOWN_MS, TITLE_MAX };

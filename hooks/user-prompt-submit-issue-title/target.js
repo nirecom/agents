@@ -5,7 +5,6 @@
 
 const { promptInvokesWfInit, wfInitPromptArgs } = require("../lib/step-in-flight-policy");
 const { parseIssueTokens } = require("../lib/parse-closes-issues");
-const { refLabel } = require("../lib/session-name");
 const { hasPmMark, isActivePm, nameOf } = require("../pm-session/schema");
 
 // refsFor(sid, state, prompt) -> Array<{number, repo?}>; empty when the session carries no issue.
@@ -33,4 +32,4 @@ function targetFor(sid, state, prompt) {
 
 const refKey = (ref) => `${ref.repo || ""}#${ref.number}`;
 
-module.exports = { refsFor, targetFor, refKey, refLabel };
+module.exports = { refsFor, targetFor, refKey };

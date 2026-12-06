@@ -5,16 +5,18 @@
 // `#42` and `o/r#42` are one issue when o/r is home. Without a home repo nothing is normalized.
 // Dependency-free: required by state-io's zombie sweep through the pm schema.
 
-const OWNER_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+// A home repo is 2+ segments (`owner/repo`, or a GitLab nested group `g/sub/repo`); "." and ".." are no segment.
+const OWNER_REPO_RE = /^(?!\.{1,2}(?:\/|$))[A-Za-z0-9_.-]+(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9_.-]+)+$/;
 const REPO_RE = /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?$/;
 const CLOSED_STATES = Object.freeze(["succeeded", "subsumed", "already_closed"]);
 
 // resolveRepo(ref, homeRepo) -> the repo a ref names: `#N` is in homeRepo (the cwd's origin
-// owner/repo), `r#N` in homeRepo's owner; "" when unknown. Without homeRepo a ref's repo is taken as given.
+// project path), `r#N` in homeRepo's namespace (all but its last segment); "" when unknown.
+// Without homeRepo a ref's repo is taken as given.
 function resolveRepo(ref, homeRepo) {
   const home = typeof homeRepo === "string" ? homeRepo : "";
   let r = ref && typeof ref.repo === "string" && ref.repo ? ref.repo : home;
-  if (r && !r.includes("/") && home.includes("/")) r = `${home.split("/")[0]}/${r}`;
+  if (r && !r.includes("/") && home.includes("/")) r = `${home.slice(0, home.lastIndexOf("/"))}/${r}`;
   return r;
 }
 
@@ -31,6 +33,7 @@ function toRef(ref) {
   return out;
 }
 
+// refLabel(ref) -> the machine-facing full form (as written). Display text uses refDisplay instead.
 const refLabel = (ref) => (ref.repo ? `${ref.repo}#${ref.number}` : `#${ref.number}`);
 
 const normalizeHome = (r) => (typeof r === "string" && OWNER_REPO_RE.test(r) ? r : "");
