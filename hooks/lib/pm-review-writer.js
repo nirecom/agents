@@ -91,7 +91,9 @@ function pmCandidatesOf(targetSid, opts) {
   if (valid.length > 0) {
     try { b = C.decidedOwnersOf(valid, timeoutMs, report); } catch { b = { ok: false, reason: "owner-error" }; }
   }
-  const refName = (ref) => `${ref.repo}#${ref.number}`;
+  // For people (#3026): a ref of the home repo as #N, another repo's in full.
+  const home = C.homeRepo();
+  const refName = (ref) => require("./issue-identity").refDisplay(ref, home);
   if (!b || !b.ok) {
     const reason = (b && b.reason) || "no answer";
     return { decided: false, cands: [], undecided: undecided.concat(valid.map((ref) => ({ ref: refName(ref), reason }))), reason };

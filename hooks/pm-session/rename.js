@@ -39,7 +39,7 @@ function rename(sid, args, now, ctx) {
     pm = next;
   });
   const notice = `[pm-session] /pm-rename ${from} -> ${to}${warns.length ? ` ${warns.join(" ")}` : ""}`;
-  return { context: C.note("rename", pm, [`renamed_from=${from}`].concat(warns)), notice };
+  return { context: C.note("rename", pm, [`renamed_from=${from}`].concat(warns), ctx.home), notice };
 }
 
 module.exports = { rename };

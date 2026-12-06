@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feat-user-prompt-submit-issue-title.js
 // Tests: hooks/user-prompt-submit-issue-title.js, hooks/user-prompt-submit-issue-title/target.js, hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/record.js, hooks/lib/session-name.js, bin/session-name, hooks/session-start.js
-// Tags: TL1, TL2, scope:common, user-prompt-submit, session-title, issue-title, pm-session, issue-3152
+// Tags: TL1, TL2, scope:common, user-prompt-submit, session-title, issue-title, pm-session, issue-3152, issue-3203, issue-3026
 // #299: a wf-init session gets "#N <issue title>" via hookSpecificOutput.sessionTitle. Assumed API:
 // run(input, deps) from the entry; deps = {fetchTitle(ref) -> string|null, now() -> ms, spawnSync};
 // without fetchTitle the hook runs originUrl + tracker.issueTitle with deps.spawnSync. Constants
@@ -32,6 +32,9 @@ const names = require(path.join(DIR, "name-cases.js"));
 const resume = require(path.join(DIR, "resume-cases.js"));
 const pmNames = require(path.join(DIR, "pm-name-cases.js"));
 const cliCases = require(path.join(DIR, "session-name-cli-cases.js"));
+const lengthCases = require(path.join(DIR, "length-cases.js"));
+const manualCases = require(path.join(DIR, "manual-title-cases.js"));
+const homeCases = require(path.join(DIR, "home-cache-cases.js"));
 const F = makeFixtures(tmp);
 // #2668 CLI cases share the fake gh / glab and child env of the find-peer tests.
 const P = require(path.join(__dirname, "..", "bin", "feature-2668-find-peer", "fixtures.js")).makeFixtures(path.join(tmp, "cli"));
@@ -116,6 +119,35 @@ caseEnd();
 
 caseBegin("PO1-PO3 the hook process wires the PM writer: block, context with title, fail-open", "hooks/user-prompt-submit-issue-title.js");
 pmNames.pmOutput(F);
+caseEnd();
+
+caseBegin("L1-L8 every session name stays within NAME_MAX and shows home-repo refs as #N", "hooks/lib/session-name.js");
+lengthCases.lengths(F);
+lengthCases.homeDisplay(F);
+caseEnd();
+
+caseBegin("L9 a PM name is never null: refs stay, the title falls back to the objective", "hooks/user-prompt-submit-issue-title/title.js");
+lengthCases.pmNoNull(F);
+caseEnd();
+
+caseBegin("L10 bin/session-name pm agrees with the hook and keeps its exit routes", "bin/session-name");
+lengthCases.cliAgrees(F, P);
+caseEnd();
+
+caseBegin("MT1-MT6 the manual name is read from the anchor, the window and the growth, else in full", "hooks/user-prompt-submit-issue-title/title.js");
+manualCases.manualTitle(F);
+caseEnd();
+
+caseBegin("MT7-MT8 the hook keeps a manual name and gives the none name once its anchor is gone", "hooks/user-prompt-submit-issue-title/title.js");
+manualCases.manualHook(F);
+caseEnd();
+
+caseBegin("MT9 readRecord drops a mistyped manual", "hooks/user-prompt-submit-issue-title/record.js");
+manualCases.manualRecord(F);
+caseEnd();
+
+caseBegin("HC1-HC6 the home repo is cached by the repo config's stat and refreshed when it changes", "hooks/user-prompt-submit-issue-title/title.js");
+homeCases.homeCache(F);
 caseEnd();
 
 caseBegin("N6 SessionStart new / resume give the name again only while it is still ours", "hooks/session-start.js");

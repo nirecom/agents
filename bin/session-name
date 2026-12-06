@@ -8,19 +8,23 @@
 //
 //   work  <args> are issue refs (#A #B …); the title of #A is fetched.
 //   pm    no <args> (they exit 2). The name is built from the session's PM state and its issue-title
-//         record the way the UserPromptSubmit hook builds it (the recorded title first); the record
-//         is never written. --session defaults to CLAUDE_CODE_SESSION_ID.
+//         record the way the UserPromptSubmit hook builds it (the recorded title first, else the
+//         objective, else the PM name and refs alone); the record is never written. --session defaults
+//         to CLAUDE_CODE_SESSION_ID.
 //   none  <args> are ignored; the repo name comes from the origin of the cwd (else its basename).
+// work / pm show a ref of the cwd origin's repo as #N, another repo's in full (#3026).
 // --session adds the " sid-xxxxxxxx" suffix of a UUID session id. Keep the suffix on a /rename:
-// find-peer matches the name by it.
+// find-peer matches the name by it. The name fits session-name's NAME_MAX.
 //
 // Prints the name on one line and exits 0. Exits 2 on a malformed request, 1 when no name can be
-// made (no ref, the title cannot be fetched, no PM mark, or no confirmed record); the reason goes to stderr.
+// made (work: no ref or the title cannot be fetched; pm: no PM mark, or no confirmed record); the reason
+// and the way out go to stderr.
 
 const path = require("path");
 const HOOKS = path.join(__dirname, "..", "hooks");
 const SN = require(path.join(HOOKS, "lib", "session-name"));
 const { parseIssueTokens } = require(path.join(HOOKS, "lib", "parse-closes-issues"));
+const { refLabel } = require(path.join(HOOKS, "lib", "issue-identity"));
 const { resolveSessionId } = require(path.join(HOOKS, "workflow-state", "session-id"));
 const TOOL = "session-name";
 
@@ -66,9 +70,11 @@ function main() {
   const refs = parseIssueTokens(o.rest.join(" "));
   if (refs.length === 0) fail(1, "no issue ref in the arguments");
   const rec = { v: 1, last_emitted: null, titles: {}, failures: {} };
-  const title = T.titleFor(refs[0], rec, {}, cwd, Date.now());
-  if (!title) fail(1, `the title of ${SN.refLabel(refs[0])} could not be fetched`);
-  process.stdout.write(`${SN.composeSessionName({ kind: "work", refs, title, sessionId: o.session })}\n`);
+  const d = {};
+  const title = T.titleFor(refs[0], rec, d, cwd, Date.now());
+  if (!title) fail(1, `the title of ${refLabel(refs[0])} could not be fetched`);
+  const home = T.homeFor(rec, cwd, d, refs);
+  process.stdout.write(`${SN.composeSessionName({ kind: "work", refs, title, sessionId: o.session, home })}\n`);
 }
 
 // pmName(sid, cwd, T) -> the hook's PM name for sid, from the same inputs as title.run; never writes.
@@ -78,12 +84,14 @@ function pmName(sid, cwd, T) {
   const { targetFor } = require(path.join(HOOKS, "user-prompt-submit-issue-title", "target"));
   const { recordSid, readRecord } = require(path.join(HOOKS, "user-prompt-submit-issue-title", "record"));
   const state = readState(sid);
-  if (!hasPmMark(state)) fail(1, `session ${sid} has no PM mark`);
+  if (!hasPmMark(state)) fail(1, `session ${sid} has no PM mark; run /pm-init in that session first`);
   const recSid = recordSid(sid, state);
-  if (!recSid) fail(1, `session ${sid} has no confirmed root, so the hook names it neither`);
-  const name = T.candidateFor(targetFor(sid, state, ""), readRecord(recSid), {}, cwd, Date.now(), sid);
-  if (!name) fail(1, "no name: the title of the first issue could not be fetched and there is no objective");
-  return name;
+  if (!recSid) fail(1, `session ${sid} has no confirmed root, so the hook names it neither; run the command in that session`);
+  const rec = readRecord(recSid);
+  const d = {};
+  const target = targetFor(sid, state, "");
+  const home = T.homeFor(rec, cwd, d, target.refs);
+  return T.candidateFor(target, rec, d, cwd, Date.now(), sid, null, home);
 }
 
 main();

@@ -20,6 +20,14 @@ Claude Code session id (#2925, with the narrowed field recovery of #2161).
   only when exactly one `wip-fp:*` label is present and exits 1 for two or more. `bin/find-peer`
   reads the working session through it
   ([cross-session-messaging.md](cross-session-messaging.md#4-find-peer-contract)).
+- Hand-over (#3026): `/resume-session --from <sid>` moves the holder of each closes issue to the new
+  session (`bin/lib/resume-session/wip-holder-retarget.js`). Why: the holder otherwise keeps naming
+  the old session, so `find-peer --role working` reaches a session that no longer runs. Only a
+  holder that is an id of the upstream's chain (the `--from` id, its earlier ids, its first id) is
+  replaced; another session's holder is left as is. Each issue is one `holder` read and, when old,
+  one `set`, with 20 s per call and 60 s in all. A failure never stops the hand-over: the result
+  (`wip_holder`: retargeted, unchanged, failed with reasons) is reported, and a failed issue is
+  fixed by hand with `set <N> --session-id <new sid>`. No closes issue means no forge call.
 
 ## 2. Why the raw id, not a digest
 

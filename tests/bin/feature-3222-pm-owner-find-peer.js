@@ -42,7 +42,9 @@ test("F1 owner's session_id after a generation change finds the new generation's
     fs.mkdirSync(repo);
     gitInit(repo);
     cp.spawnSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/o/r.git"], { encoding: "utf8", timeout: 20000 });
-    const env = Object.assign({}, process.env);
+    // An empty Claude config dir: find-peer's name kind never reads the real ~/.claude/sessions.
+    const env = Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: path.join(tmp, "claude-config") });
+    fs.mkdirSync(env.CLAUDE_CONFIG_DIR);
     delete env.CLAUDE_CODE_SESSION_ID;
     const bin = (name, args, cwd) => cp.spawnSync("bash", ["-c", '"$0" "$@"', P.fwd(path.join(P.ROOT, "bin", name)), ...args], { cwd, env, encoding: "utf8", timeout: 60000 });
     const o = bin("pm-state", ["owner", "--issue", "o/r#10111"], repo);

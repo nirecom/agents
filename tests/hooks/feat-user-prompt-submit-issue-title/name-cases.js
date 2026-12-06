@@ -39,9 +39,11 @@ function compose(F) {
   for (const [label, input, want] of rows) {
     test(`N1 composeSessionName ${label}`, () => assert.strictEqual(lib(F).composeSessionName(input), want));
   }
-  test("N1 composeSessionName cuts a 500-char title at 200 and keeps the number and the suffix", () => {
+  // #3203: the whole name stays within 200; the title is cut with "…", the number and the suffix stay.
+  test("N1 composeSessionName cuts a 500-char title so the whole name is 200 and keeps the number and the suffix", () => {
     const r = lib(F).composeSessionName({ kind: "work", refs: [{ number: 12 }], title: "x".repeat(500), sessionId: U });
-    assert.strictEqual(r, `#12 ${"x".repeat(200)} sid-1a2b3c4d`);
+    assert.strictEqual(r, `#12 ${"x".repeat(182)}… sid-1a2b3c4d`);
+    assert.strictEqual(r.length, 200);
   });
   test("N1 composeSessionName is pure: the input is not mutated and two calls agree", () => {
     const input = Object.freeze({ kind: "pm", name: "PM-a", refs:Object.freeze([Object.freeze({ number: 1 })]), title: "T", sessionId: U });

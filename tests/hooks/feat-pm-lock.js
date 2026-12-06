@@ -212,3 +212,25 @@ test("S5 selfStartTimeMs() is now - uptime and spawns nothing", () => {
   } finally { cp.spawnSync = real; }
 });
 caseEnd();
+
+// #3026 decisions 1 and 2: labels(refs, home) shows a home-repo ref as #N and another repo's ref in full;
+// homeRepoOf delegates to hooks/lib/home-repo.js homeRepoFromOrigin, which also reads a nested GitLab path.
+// The origin is handed as the already-read input.__origin, so no git or forge runs.
+caseBegin("writer-common-ref-display-and-home", "hooks/pm-session/writer-common.js");
+const WC = () => P.load("hooks/pm-session/writer-common.js");
+const withOrigin = (url) => { const input = { cwd: os.tmpdir() }; Object.defineProperty(input, "__origin", { value: url, enumerable: false }); return input; };
+test("H1 labels([acme/widgets#5, other/x#6], acme/widgets) is '#5 other/x#6'; an empty list stays (none)", () => {
+  assert.strictEqual(WC().labels([{ number: 5, repo: "acme/widgets" }, { number: 6, repo: "other/x" }], "acme/widgets"), "#5 other/x#6");
+  assert.strictEqual(WC().labels([], "acme/widgets"), "(none)");
+});
+test("H2 homeRepoOf reads a nested GitLab origin as grp/sub/proj and a GitHub origin as acme/widgets", () => {
+  assert.strictEqual(WC().homeRepoOf(withOrigin("https://gitlab.com/grp/sub/proj.git"), {}), "grp/sub/proj");
+  assert.strictEqual(WC().homeRepoOf(withOrigin("https://github.com/acme/widgets.git"), {}), "acme/widgets");
+});
+test("H3 homeRepoOf answers what home-repo.js homeRepoFromOrigin answers for the same origin", () => {
+  const H = P.load("hooks/lib/home-repo.js");
+  for (const url of ["https://gitlab.com/grp/sub/proj.git", "git@github.com:acme/widgets.git", "https://gitlab.com/o/r.git"]) {
+    assert.strictEqual(WC().homeRepoOf(withOrigin(url), {}), H.homeRepoFromOrigin(url), url);
+  }
+});
+caseEnd();

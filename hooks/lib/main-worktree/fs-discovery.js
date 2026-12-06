@@ -42,7 +42,9 @@ function commonOfGitlink(dotGitFile) {
   return common === "" ? null : path.resolve(admin, toNative(common));
 }
 
-function mainWorktreeOfByFs(dir) {
+// commonDirByFs(dir) -> the git common dir of the checkout holding <dir> (a linked worktree's `.git` file
+// followed through gitdir: and commondir), not realpath-ed; null for any layout it cannot read unaided.
+function commonDirByFs(dir) {
   if (DISCOVERY_ENV.some((name) => typeof process.env[name] === "string" && process.env[name] !== "")) return null;
   if (typeof dir !== "string" || dir.trim() === "") return null;
   const abs = path.normalize(toNative(dir.trim()));
@@ -57,13 +59,16 @@ function mainWorktreeOfByFs(dir) {
       st = null;
     }
     if (st !== null) {
-      if (st.isDirectory()) return acceptMainWorktree(dotGit);
-      if (!st.isFile()) return null;
-      const common = commonOfGitlink(dotGit);
-      return common === null ? null : acceptMainWorktree(common);
+      if (st.isDirectory()) return dotGit;
+      return st.isFile() ? commonOfGitlink(dotGit) : null;
     }
     if (path.dirname(cur) === cur) return null;
   }
 }
 
-module.exports = { mainWorktreeOfByFs };
+function mainWorktreeOfByFs(dir) {
+  const common = commonDirByFs(dir);
+  return common === null ? null : acceptMainWorktree(common);
+}
+
+module.exports = { mainWorktreeOfByFs, commonDirByFs };

@@ -60,8 +60,22 @@ function spawnOwners(refs, deadline, reserveMs, cwd) {
   return owners ? { ok: true, owners } : { ok: false, reason: "parse-failed" };
 }
 
-// resolveRole(sessionId, {issues, deadline, reserveMs, cwd}) -> {role:"pm", id, name, issues} |
-// {role:"workflow", owners:[{issue, id, name, session_id}]} | {role:null, reason?}. A pm mark holds the role
+// homeOf(cwd, deadline, reserveMs) -> the owner/repo of cwd's origin (render shows its refs as #N, #3026), or null.
+// One git read, capped at ORIGIN_TIMEOUT_MS and at what the deadline leaves.
+function homeOf(cwd, deadline, reserveMs) {
+  try {
+    const { ORIGIN_TIMEOUT_MS } = require("../../../bin/lib/forge-kind");
+    const t = deadline ? Math.floor(deadline.sliceMs(ORIGIN_TIMEOUT_MS, reserveMs)) : ORIGIN_TIMEOUT_MS;
+    if (t <= 0) return null;
+    const { originUrl } = require("../../workflow-gate/gh-detect");
+    return require("../home-repo").homeRepoFromOrigin(originUrl(toWindowsPath(cwd), { timeoutMs: t }));
+  } catch (_) {
+    return null;
+  }
+}
+
+// resolveRole(sessionId, {issues, deadline, reserveMs, cwd}) -> {role:"pm", id, name, issues, home} |
+// {role:"workflow", owners:[{issue, id, name, session_id}], home} | {role:null, reason?}. A pm mark holds the role
 // only in the current generation of its PM: the upstream of a hand-over keeps an active mark. reason is
 // set only when the one batched owner lookup failed (one undecidable issue fails the whole batch).
 function resolveRole(sessionId, opts) {
@@ -71,16 +85,17 @@ function resolveRole(sessionId, opts) {
   if (S.hasPmMark(own) && !S.isActivePm(own)) return { role: null };
   const issues = Array.isArray(o.issues) ? o.issues : [];
   if (!S.isActivePm(own) && issues.length === 0) return { role: null };
+  const cwd = typeof o.cwd === "string" && o.cwd ? o.cwd : process.cwd();
   if (S.isActivePm(own)) {
     if (!scan.isCurrentGeneration(sessionId, scan.listPmFiles())) return { role: null };
-    return { role: "pm", id: typeof own.pm.id === "string" ? own.pm.id : null, name: S.nameOf(own.pm), issues: Array.isArray(own.pm.issues) ? own.pm.issues : [] };
+    const mine = Array.isArray(own.pm.issues) ? own.pm.issues : [];
+    return { role: "pm", id: typeof own.pm.id === "string" ? own.pm.id : null, name: S.nameOf(own.pm), issues: mine, home: homeOf(cwd, o.deadline, reserveMs) };
   }
-  const cwd = typeof o.cwd === "string" && o.cwd ? o.cwd : process.cwd();
   const r = spawnOwners(issues, o.deadline, reserveMs, cwd);
   if (!r.ok) return { role: null, reason: `owner lookup failed (${issues.map(S.refLabel).join(", ")} ${r.reason})` };
   const owners = [];
   r.owners.forEach((w, i) => { if (w) owners.push({ issue: issues[i], id: w.id, name: w.name, session_id: w.session_id }); });
-  return owners.length > 0 ? { role: "workflow", owners } : { role: null };
+  return owners.length > 0 ? { role: "workflow", owners, home: homeOf(cwd, o.deadline, reserveMs) } : { role: null };
 }
 
 module.exports = { resolveRole, SPAWN_CAP_MS };

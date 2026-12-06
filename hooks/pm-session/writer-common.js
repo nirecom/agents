@@ -38,13 +38,11 @@ function homeOriginOf(input, deps) {
   return url;
 }
 
-// homeRepoOf(input, deps) -> the owner/repo of the cwd's origin, or null.
+// homeRepoOf(input, deps) -> the home repo of the cwd's origin (owner/repo or a nested project path), or null.
 function homeRepoOf(input, deps) {
   try {
-    const { parseOriginOwnerRepo } = require("../lib/parse-remote-url");
-    const url = homeOriginOf(input, deps);
-    const parsed = url ? parseOriginOwnerRepo(url) : null;
-    return parsed && parsed.ok ? parsed.ownerRepo : null;
+    const { homeRepoFromOrigin } = require("../lib/home-repo");
+    return homeRepoFromOrigin(homeOriginOf(input, deps));
   } catch (_) {
     return null;
   }
@@ -89,7 +87,11 @@ function lockRefusal(e) {
   return e instanceof PmLockBusy ? new Refusal(e.message) : e;
 }
 
-const labels = (refs) => refs.map(S.refLabel).join(" ") || "(none)";
+// labels(refs, home) -> the refs for people: a ref of home as #N, another repo's in full (#3026).
+const labels = (refs, home) => {
+  const { refDisplay } = require("../lib/issue-identity");
+  return refs.map((r) => refDisplay(r, home)).join(" ") || "(none)";
+};
 
 // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
 // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
@@ -133,13 +135,13 @@ function assertNameFree(name, entries, opts) {
   return clash ? [`warning: the name ${name} equals the PM id of PM ${S.nameOf(clash.pm)}; a reference to ${name} reaches that PM first, so name this PM by its PM id.`] : [];
 }
 
-// note(op, pm, extra) -> the `[pm-session]` note; its first line keeps the `tag=<PM name>` form readers parse.
-function note(op, pm, extra) {
+// note(op, pm, extra, home) -> the `[pm-session]` note; its first line keeps the `tag=<PM name>` form readers parse.
+function note(op, pm, extra, home) {
   const ended = Boolean(pm.archived_at);
   const name = S.nameOf(pm);
   return [
     `[pm-session] op=${op} tag=${name}`,
-    `pm_id=${pm.id || "(unmigrated)"} issues=${labels(pm.issues)} ended=${ended}`,
+    `pm_id=${pm.id || "(unmigrated)"} issues=${labels(pm.issues, home)} ended=${ended}`,
   ].concat(extra || []).concat([
     ended
       ? `This PM session has ended: it owns no issue any more, and its PM id ${pm.id || name} is never reused. Tell the user and do not run a workflow here.`

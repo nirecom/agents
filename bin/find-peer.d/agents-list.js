@@ -1,7 +1,8 @@
 "use strict";
 // The ListAgents dump given through --agents-file, and the destination it maps a session id to.
 // Observed real row (verification (b), 2026-11-09): "  <name> [<ref6hex>]  ·  <kind>  ·  <state>  ·  ..."
-// — no session id is listed, so a session id resolves only through the " sid-xxxxxxxx" name suffix.
+// — no session id is listed, so kind "name" maps a session id to a listed name through the Claude Code
+// sessions entry (./sessions-entry.js) first and the " sid-xxxxxxxx" name suffix second (#3203).
 // Observed real own row: "This session is <name> [<ref6hex>] — <clause without brackets>" (name unquoted); the quoted form is older.
 // The older placeholder "- [<ref>] <name>[ session=<id>]" is still accepted (test fixtures).
 
@@ -56,20 +57,44 @@ function nameMatches(name, sid) {
   return Boolean(m) && m[1] === sid.slice(0, 8).toLowerCase();
 }
 
-// resolveFromList(entries, kind, sid) -> {destination} | {code, reason}. Only "ref" and "name" read a list.
-// The "name" destination is "<name> [<ref6>]": a bare name was refused as unreachable (observed
+// The HINT= line of a kind "name" not-in-list: no sessions entry named a listed row and no row carries the suffix.
+const NOT_IN_LIST_HINT = "the peer's session name is not in the list by its sessions entry, and no listed name ends in its \" sid-xxxxxxxx\" suffix "
+  + "(a manual name, or a session on another machine); in that session, /rename it with the output of bin/session-name, or send to its ref instead.";
+// The HINT= line of a kind "name" ambiguous, found through the sessions entry or by the suffix.
+const AMBIGUOUS_HINT = "the peer's session name is not unique in the list (or its newest sessions entries disagree); "
+  + "/rename one of those sessions to a name ending in \" sid-xxxxxxxx\" (the output of bin/session-name), then retry.";
+
+const one = (hits, extra) => (hits.length === 1 ? Object.assign({ destination: hits[0] }, extra) : null);
+
+// byEntry(entries, sid, sessions) -> {destination, matchedBy:"entry"} | {code:6, ...} | null (fall back to the suffix).
+// The newest sessions entry of sid gives the name; it resolves only when that name is listed exactly once.
+function byEntry(entries, sid, sessions) {
+  if (!Array.isArray(sessions)) return null;
+  const own = sessions.filter((s) => s && s.sessionId === sid);
+  if (own.length === 0) return null;
+  const top = Math.max(...own.map((s) => s.updatedAt));
+  const names = [...new Set(own.filter((s) => s.updatedAt === top).map((s) => s.name))];
+  if (names.length > 1) return { code: 6, reason: "ambiguous", hint: AMBIGUOUS_HINT };
+  const hits = entries.filter((e) => e.name === names[0]).map((e) => `${e.name} [${e.ref}]`);
+  if (hits.length > 1) return { code: 6, reason: "ambiguous", hint: AMBIGUOUS_HINT };
+  return one(hits, { matchedBy: "entry" });
+}
+
+// resolveFromList(entries, kind, sid, sessions) -> {destination, matchedBy?} | {code, reason, hint?}. Only "ref"
+// and "name" read a list. "name" tries the sessions entry first (sessions: its entries, or "unavailable"), then
+// the suffix. Its destination is "<name> [<ref6>]": a bare name was refused as unreachable (observed
 // 2026-11-09, with the then " [xxxxxxxx]" suffix read as a [ref]), so the harness [ref] is always appended.
-function resolveFromList(entries, kind, sid) {
+function resolveFromList(entries, kind, sid, sessions) {
+  if (kind === "name") {
+    const viaEntry = byEntry(entries, sid, sessions);
+    if (viaEntry) return viaEntry;
+  }
   const hits = kind === "ref"
     ? entries.filter((e) => e.sessionId === sid).map((e) => e.ref)
     : entries.filter((e) => nameMatches(e.name, sid)).map((e) => `${e.name} [${e.ref}]`);
-  if (hits.length === 0) return { code: 5, reason: "not-in-list" };
-  if (hits.length > 1) return { code: 6, reason: "ambiguous" };
-  return { destination: hits[0] };
+  if (hits.length === 0) return Object.assign({ code: 5, reason: "not-in-list" }, kind === "name" ? { hint: NOT_IN_LIST_HINT } : {});
+  if (hits.length > 1) return Object.assign({ code: 6, reason: "ambiguous" }, kind === "name" ? { hint: AMBIGUOUS_HINT } : {});
+  return one(hits, kind === "name" ? { matchedBy: "suffix" } : {});
 }
 
-// The HINT= line of a kind "name" not-in-list: the peer's name may still carry the retired suffix.
-const NOT_IN_LIST_HINT = "the peer's session name may still end in the retired \" [xxxxxxxx]\" form or carry no suffix; "
-  + "in that session, /rename it with the output of bin/session-name (the current suffix is \" sid-xxxxxxxx\").";
-
-module.exports = { parseAgentsList, resolveFromList, nameMatches, NOT_IN_LIST_HINT };
+module.exports = { parseAgentsList, resolveFromList, nameMatches, NOT_IN_LIST_HINT, AMBIGUOUS_HINT };

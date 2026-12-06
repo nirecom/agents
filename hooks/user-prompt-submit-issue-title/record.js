@@ -1,6 +1,7 @@
 "use strict";
 // The chain record <WORKFLOW_STATE_DIR>/<first_sid>.control/issue-title.json:
-// {v:1, last_emitted, titles:{<key>:{title}}, failures:{<key>:{attempts,last_failed_at}}}.
+// {v:1, last_emitted, titles:{<key>:{title}}, failures:{<key>:{attempts,last_failed_at}}, manual?, home?}
+// (manual: ./custom-title.js; home: hooks/lib/home-repo.js homeRepoCached).
 // Where it lives, whether this session may use it, and its read / atomic write.
 
 const fs = require("fs");
@@ -42,12 +43,16 @@ function readRecord(sid) {
     return emptyRecord();
   }
   if (!isMap(body)) return emptyRecord();
-  return {
+  const rec = {
     v: 1,
     last_emitted: typeof body.last_emitted === "string" ? body.last_emitted : null,
     titles: isMap(body.titles) ? body.titles : {},
     failures: isMap(body.failures) ? body.failures : {},
   };
+  // A manual or home of the wrong shape is dropped: the next prompt rebuilds it.
+  if (require("./custom-title").isManual(body.manual)) rec.manual = body.manual;
+  if (require("../lib/home-repo").isHome(body.home)) rec.home = body.home;
+  return rec;
 }
 
 // setNewest(map, key, value) — re-inserts key as the newest entry and keeps the newest KEEP.

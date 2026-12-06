@@ -59,18 +59,19 @@ function cli(F, P) {
     assert.deepStrictEqual(r.views, ["123"]);
     assert.strictEqual(bytes(sid), null, "the CLI wrote the record");
   });
-  test("N5 --kind pm after MAX_ATTEMPTS failures falls back to the objective without a forge call", () => {
+  // #3203: a failed title keeps the refs and uses the objective as the title.
+  test("N5 --kind pm after MAX_ATTEMPTS failures keeps the refs and takes the objective without a forge call", () => {
     const sid = seedPmState(PS.pm({ issues: [123], objective: "objective" }), { failures: { "#123": { attempts: 3, last_failed_at: Date.now() } } });
     const r = run(["--kind", "pm", "--session", sid]);
     assert.strictEqual(r.code, 0, r.err);
-    assert.strictEqual(r.out.trim(), `[PM] PM-infra: objective${sfx(sid)}`, r.err);
+    assert.strictEqual(r.out.trim(), `[PM] PM-infra: #123 objective${sfx(sid)}`, r.err);
     assert.deepStrictEqual(r.views, []);
   });
-  test("N5 --kind pm with no fetchable title and no objective exits 1 and prints no name", () => {
+  test("N5 --kind pm with no fetchable title and no objective still prints the PM name with its refs", () => {
     const sid = seedPmState(PS.pm({ issues: [123], objective: null }), { failures: { "#123": { attempts: 3, last_failed_at: Date.now() } } });
     const r = run(["--kind", "pm", "--session", sid]);
-    assert.strictEqual(r.code, 1, `out=${r.out} err=${r.err}`);
-    assert.strictEqual(r.out, "");
+    assert.strictEqual(r.code, 0, `out=${r.out} err=${r.err}`);
+    assert.strictEqual(r.out.trim(), `[PM] PM-infra: #123${sfx(sid)}`);
     assert.deepStrictEqual(r.views, []);
   });
   test("N5 --kind pm with neither --session nor CLAUDE_CODE_SESSION_ID exits 2", () => {
@@ -105,10 +106,16 @@ function cli(F, P) {
     assert.strictEqual(r.out.trim(), "#123 #456 Fake title 123", r.err);
     assert.deepStrictEqual(r.views, ["123"]);
   });
-  test("N5 --kind work with an owner/repo#N ref first is unchanged", () => {
+  // #3203: the cwd's origin is o/r, so its owner/repo#N ref is shown as #N; another repo stays full.
+  test("N5 --kind work shows a home-repo owner/repo#N ref as #N", () => {
     const r = run(["--kind", "work", "--", "o/r#123", "#456"]);
     assert.strictEqual(r.code, 0, r.err);
-    assert.strictEqual(r.out.trim(), "o/r#123 #456 Fake title 123", r.err);
+    assert.strictEqual(r.out.trim(), "#123 #456 Fake title 123", r.err);
+  });
+  test("N5 --kind work keeps another repo's ref in the full form", () => {
+    const r = run(["--kind", "work", "--", "#123", "a/b#7"]);
+    assert.strictEqual(r.code, 0, r.err);
+    assert.strictEqual(r.out.trim(), "#123 a/b#7 Fake title 123", r.err);
   });
   test("N5 --kind work with zero refs still exits 1", () => {
     const r = run(["--kind", "work", "--", "PM-infra", "words"]);

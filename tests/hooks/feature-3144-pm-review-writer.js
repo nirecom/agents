@@ -226,3 +226,30 @@ test("C1 judgePmWrite pm-review: shell metacharacters or wrong types in the targ
   assert.strictEqual(!!(bad && bad.ok), false, `caller sid with && : ${show(bad)}`);
 });
 caseEnd();
+
+// #3026 decision 13: an undecided ref is shown with refDisplay(ref, common.homeRepo()): #N for the home repo,
+// owner/repo#N otherwise, in undecided[].ref and in the owner-undecidable reason. common.homeRepo is overridden
+// on the module object (the writer calls it through that object), then put back.
+caseBegin("C1 pmCandidatesOf undecided ref display", "hooks/lib/pm-review-writer.js");
+function withHome(home, fn) {
+  const common = X.mod("bin/lib/pm-notify/common.js");
+  const real = common.homeRepo;
+  common.homeRepo = () => home;
+  try { return fn(); } finally { common.homeRepo = real; }
+}
+test("C1 under home example-owner/example-repo an undecided #3930 reads #3930=timeout", () => {
+  F.setOwners({ 3930: "timeout" });
+  const sid = F.target([3930]);
+  const got = withHome("example-owner/example-repo", () => W().pmCandidatesOf(sid));
+  assert.strictEqual(got.decided, false, show(got));
+  assert.strictEqual(got.undecided[0] && got.undecided[0].ref, "#3930", show(got));
+  assert.ok(got.reason.includes("#3930=timeout") && !got.reason.includes("example-owner/example-repo#3930"), got.reason);
+});
+test("C1 under another home the undecided ref stays example-owner/example-repo#3931", () => {
+  F.setOwners({ 3931: "timeout" });
+  const sid = F.target([3931]);
+  const got = withHome("other/home", () => W().pmCandidatesOf(sid));
+  assert.strictEqual(got.undecided[0] && got.undecided[0].ref, "example-owner/example-repo#3931", show(got));
+  assert.ok(got.reason.includes("example-owner/example-repo#3931=timeout"), got.reason);
+});
+caseEnd();

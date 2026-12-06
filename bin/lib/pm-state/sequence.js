@@ -7,6 +7,7 @@
 const path = require("path");
 const S = require(path.join(__dirname, "..", "..", "..", "hooks", "pm-session", "schema"));
 const W = require(path.join(__dirname, "..", "..", "..", "hooks", "pm-session", "writer-common"));
+const { refDisplay } = require(path.join(__dirname, "..", "..", "..", "hooks", "lib", "issue-identity"));
 
 const RETRY = "check `gh auth status` and run set-sequence again";
 
@@ -84,7 +85,7 @@ function checkSequence(tables, owner, ctx) {
     else if (!dupKeys.has(key)) { dupKeys.add(key); dups.push(ref); }
   }
   if (dups.length > 0) {
-    return { ok: false, kind: "structure", issues: dups, reason: `duplicate issue in the sequence: ${dups.map(S.refLabel).join(" ")}` };
+    return { ok: false, kind: "structure", issues: dups, reason: `duplicate issue in the sequence: ${dups.map((r) => refDisplay(r, ctx.homeRepo)).join(" ")}` };
   }
   ctx.ancestry.prefetch(refs);
   const out = [];

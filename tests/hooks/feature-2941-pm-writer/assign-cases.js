@@ -180,14 +180,17 @@ function overlapAndReason() {
   for (const n of [8011, 8012]) {
     refusedAdd(`V1 under A's PM (meta #8000 > meta #8010), /pm-add #${n} is refused upward naming A's tag`, n, [8000], (b, oth) => assert.ok(b.includes(oth.tag), b));
   }
-  // #3180: the downward refusal reads "<added> overlaps <held descendant> (PM <name>)".
+  // #3180: the downward refusal reads "<added> overlaps <held descendant> (PM <name>)"; #3026: home refs read #N,
+  // while the /pm-remove argument stays owner/repo#N.
   refusedAdd("V2 B's PM holds the child meta #8010: /pm-add of its parent meta #8000 is refused downward naming B's PM", 8000, [8010], (b, oth) => {
-    assert.ok(b.includes(`(PM ${oth.name})`) && b.includes("o/r#8000 overlaps o/r#8010") && b.includes(oth.sid), b);
+    assert.ok(b.includes(`(PM ${oth.name})`) && b.includes("#8000 overlaps #8010") && !b.includes("o/r#8000 overlaps") && b.includes(oth.sid), b);
+    assert.ok(b.includes("`/pm-remove o/r#8010`"), b);
   });
   refusedAdd("V3 a forge failure refuses /pm-add: could not verify", 8406, [8400], (b) => assert.ok(b.includes("could not verify the overlap on the forge"), b), { before: () => W.G.mode("fail") });
   // #3180: the range is judged without labels, so a held ancestor whose labels overflow is a plain overlap.
   refusedAdd("V4 a held ancestor with label overflow refuses /pm-add as an overlap, not label-overflow (#3180)", 8201, [8200], (b, oth) => {
-    assert.ok(b.includes("o/r#8201 overlaps o/r#8200") && b.includes(`(PM ${oth.name})`) && !b.includes("label-overflow"), b);
+    assert.ok(b.includes("#8201 overlaps #8200") && !b.includes("o/r#8201 overlaps") && b.includes(`(PM ${oth.name})`) && !b.includes("label-overflow"), b);
+    assert.ok(b.includes("`/pm-remove o/r#8200`"), b);
   });
   test("V4 label overflow on an unheld ancestor does not refuse /pm-add (#3180)", () => {
     const oth = W.other([8400]);

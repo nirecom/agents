@@ -92,6 +92,11 @@ SELF_REL="tests/bin/feature-2561-root-names-residue.sh"
 # keep _main_worktree_dir
 # keep _main_worktree_node
 # keep _main_worktree_denies
+: "kept spellings, claude config"
+# keep claude-config-dir
+# keep claudeConfigDir
+# keep Claude config dir
+# keep claude config dir
 # retired-names:end
 
 # The retired spellings the sourced cases write into fixtures; they live here only.
@@ -133,6 +138,9 @@ hooks/ok-gh.js|accepted|const k = "GH_CONFIG_DIR";
 hooks/ok-glab.js|accepted|const k = "GLAB_CONFIG_DIR";
 hooks/ok-gh-words.js|accepted|// the child reads the same gh config dir
 docs/ok-glab-words.md|accepted|Point the glab config dir at a fixture.
+hooks/ok-claude-ccd.js|accepted|const { claudeConfigDir } = require("./claude-config-dir");
+docs/ok-claude-words.md|accepted|Resolve the Claude config dir first.
+hooks/ok-claude-lower.js|accepted|// the child reads the same claude config dir
 TABLE
 # Look-alikes: new names, unchanged names and longer words that match no entry at all.
 table LOOKALIKE_ROWS <<'TABLE'
@@ -228,9 +236,13 @@ keep|main_worktree_dir
 keep|_main_worktree_dir
 keep|_main_worktree_node
 keep|_main_worktree_denies
+keep|claude-config-dir
+keep|claudeConfigDir
+keep|Claude config dir
+keep|claude config dir
 TABLE
   expect "list: the fixed table names every keep entry" \
-    test "$(list_entries | grep -c '^keep|')" = 13
+    test "$(list_entries | grep -c '^keep|')" = 17
 }
 
 # c_rows <kit-name> <want-rc> <label> <table>... — seed the tables, run the check,
