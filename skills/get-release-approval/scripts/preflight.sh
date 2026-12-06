@@ -53,6 +53,10 @@ if [[ "$TP_RC" -ne 0 ]]; then
   finish blocked "this-pr findings could not be checked (rc=$TP_RC): $(printf '%s' "$TP_OUT" | head -n 1)"
 fi
 
+# #3229 S10: the merge condition (reproduction evidence for a bug-fix session) stops every route.
+MC_REASON="$(bash "$SCRIPT_CHECKOUT_ROOT/skills/get-release-approval/scripts/preflight-merge-conditions.sh" --session "$SID" --repo "$TARGET_CHECKOUT_ROOT")" \
+  || finish blocked "merge conditions unmet: ${MC_REASON:-the check could not run}"
+
 # Fail closed: only an exact known route line decides; a CLI failure or anything else blocks.
 ROUTE_LINE="$(node "$SCRIPT_CHECKOUT_ROOT/bin/session-close-detect-route.js" --session "$SID" 2>/dev/null)" \
   || finish blocked "delivery path could not be resolved (route CLI failed)"

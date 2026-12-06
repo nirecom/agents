@@ -46,13 +46,10 @@ Missing runtimes: Pester>=5.0 (2 files)
 Results: PASS=0  FAIL=0  SKIP=0  UNRUNNABLE=2  TIMEOUT=0
 RUN_CONTRACT: PASS=0 FAIL=0 SKIP=0 EXECUTED=0 UNRUNNABLE=2 TIMEOUT=0"
 
-# _k_sysmsg <hook-stdout-json> -> the systemMessage string, or (none).
+# _k_sysmsg <hook-stdout-json> -> the systemMessage head plus the additionalContext detail, or (none)
+# when there is no systemMessage. The demotion detail (count, install guidance) lives in additionalContext.
 _k_sysmsg() {
-    run_with_timeout 30 node -e '
-let o = null;
-try { o = JSON.parse(process.argv[1]); } catch (e) {}
-process.stdout.write(o && typeof o.systemMessage === "string" ? o.systemMessage : "(none)");
-' "$1" 2>/dev/null || echo "(none)"
+    hook_message_text "$1"
 }
 
 # _k_mentions_count <msg> <n> -> yes when the message names UNRUNNABLE with the
@@ -200,7 +197,7 @@ run_k_unrunnable_contract_cases() {
         sid="f1665-k9w-$k9_name"
         seed_step "$sid" write_tests complete
         out="$(drive_hook "$DISPATCH_CMD" 0 "$sid" "$(_wd_payload "$k9_line" pass 0)")"
-        msg_worker="$(_k_sysmsg "$out")"
+        msg_worker="$(_k_sysmsg "$out")"; local k9_worker_out="$out"
         sid="f1665-k9r-$k9_name"
         seed_step "$sid" write_tests complete
         k9_runall_msg="$(_k_sysmsg "$(drive_hook "$RUNALL_CMD" 0 "$sid" "Running tests/alpha.sh
@@ -209,7 +206,7 @@ PASS: alpha
 Results: PASS=1  FAIL=0  SKIP=0
 $k9_line")")"
         if [ "$k9_want" = accept ]; then
-            assert_eq "K9/$k9_name-worker-status-complete" "complete" "$(step_field "f1665-k9w-$k9_name" run_tests status)"
+            assert_green_status "K9/$k9_name-worker-status-complete" "f1665-k9w-$k9_name" "$k9_worker_out"
             assert_eq "K9/$k9_name-runall-status-complete" "complete" "$(step_field "$sid" run_tests status)"
         elif [ "$k9_want" = legacy ]; then
             assert_eq "K9/$k9_name-worker-status-pending" "pending" "$(step_field "f1665-k9w-$k9_name" run_tests status)"

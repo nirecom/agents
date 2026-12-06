@@ -84,17 +84,39 @@ function completionNote(entry) {
   return lines.length === 0 ? null : lines.join("\n");
 }
 
-// readCompletionNote(sessionId) — the same line from the session's state; null on any error.
+// #3229 S9: a waived reproduction run (WORKFLOW_REPRODUCTION_WAIVED) is disclosed in the same shape;
+// no later run_tests or reproduction run removes it.
+const REPRODUCTION_WAIVER_STEP = "write_code";
+const REPRODUCTION_WAIVER_KEY = "reproduction_waiver";
+
+// reproductionWaiverReason(state) — the recorded waiver reason, or null.
+function reproductionWaiverReason(state) {
+  const entry = state && state.steps && state.steps[REPRODUCTION_WAIVER_STEP];
+  const v = entry ? entry[REPRODUCTION_WAIVER_KEY] : null;
+  const reason = v && typeof v === "object" ? v.reason : v;
+  return typeof reason === "string" && reason.trim() !== "" ? oneLine(reason.trim()) : null;
+}
+
+function reproductionLine(reason) {
+  return `- Unverified reproduction: ${oneLine(reason)}`;
+}
+
+// readCompletionNote(sessionId) — the same lines from the session's state; null on any error.
 function readCompletionNote(sessionId) {
   try {
     const { readState } = require(path.join(__dirname, "..", "workflow-state", "state-io"));
     const state = readState(sessionId);
-    return completionNote(state && state.steps && state.steps.run_tests);
+    const lines = [completionNote(state && state.steps && state.steps.run_tests)];
+    const reason = reproductionWaiverReason(state);
+    if (reason !== null) lines.push(reproductionLine(reason));
+    const present = lines.filter((l) => l !== null);
+    return present.length === 0 ? null : present.join("\n");
   } catch {
     return null;
   }
 }
 
 module.exports = {
-  UNRUNNABLE_ACCEPT_BASIS, BASELINE_AUTO_BASIS, BASELINE_UNOBSERVED_BASIS, completionNote, readCompletionNote,
+  UNRUNNABLE_ACCEPT_BASIS, BASELINE_AUTO_BASIS, BASELINE_UNOBSERVED_BASIS, REPRODUCTION_WAIVER_STEP,
+  REPRODUCTION_WAIVER_KEY, completionNote, readCompletionNote, reproductionWaiverReason, reproductionLine,
 };

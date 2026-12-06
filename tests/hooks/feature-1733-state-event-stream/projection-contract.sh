@@ -85,7 +85,8 @@ console.log(verdict + " on_disk=" + cur().steps.run_tests.status);
 shared_case("P6/is-bugfix-derived", ({ sid }) => {
 const E = require("./hooks/workflow-state/state-io/events");
 S.writeState(sid, S.createInitialState(sid, { cwd: "C:\\git\\agents", git_branch: "main" }));
-const before = S.readState(sid);
+// #3229 S8: without the not-bugfix signal main reads as a bugfix too (fail-closed); the fix/ branch still wins over it.
+E.appendEvents(sid, [{ kind: "step_annotation", step: "branching_complete", key: "bugfix_signal", value: "not-bugfix", provenance: "observed", origin: "mark-step" }]); const before = S.readState(sid);
 E.appendEvents(sid, [{
   kind: "worktree", transition: "entered", git_branch: "fix/some-bug",
   cwd: "C:\\wt\\x", worktree_path: "C:\\wt\\x", path_source: "tool_input",

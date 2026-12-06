@@ -35,7 +35,8 @@ EOF
 # st.js <agents> <mode> <sid> ... — state reads/writes through the real workflow-state module.
 #   field <sid> <step> <key>          value | (absent)
 #   seed <sid> <step> <status> [k v]… values parsed as JSON when they parse, else strings
-#   seq <sid>                         workflow_init … write_code settled, as a real session leaves it
+#   seq <sid> <repo>                  workflow_init … write_code settled, as a real session leaves it:
+#                                     glossary records from <repo>, bugfix_signal "not-bugfix" (#3229 S8)
 #   resume <sid>                      write_code's effective status and resolved_from
 cat >"$T/st.js" <<'EOF'
 const [agents, mode, sid, ...a] = process.argv.slice(2);
@@ -54,7 +55,13 @@ if (mode === "field") {
   const seq = [["workflow_init", "complete"], ["clarify_intent", "complete"], ["research", "skipped"],
     ["outline", "skipped"], ["detail", "skipped"], ["branching_complete", "complete"],
     ["write_tests", "complete"], ["review_tests", "complete"], ["write_code", "complete"]];
-  for (const [step, status] of seq) S.markStep(sid, step, status);
+  const approve = require(agents + "/tests/lib/plan-approval-fixture.js").approveLive;
+  const G = require(agents + "/tests/lib/glossary-check-record.js");
+  for (const [step, status] of seq) {
+    if (step === "clarify_intent") approve(sid, step);
+    if (status === "complete" && G.GLOSSARY_STEPS.includes(step)) G.completeWithRecord(sid, step, a[0], S.markStep);
+    else S.markStep(sid, step, status, step === "branching_complete" ? { bugfix_signal: "not-bugfix" } : undefined);
+  }
 } else if (mode === "resume") {
   const { reconcileEffectiveState } = require(agents + "/hooks/workflow-state/effective-state");
   const eff = reconcileEffectiveState(S.readState(sid), sid, { resolveAll: true });

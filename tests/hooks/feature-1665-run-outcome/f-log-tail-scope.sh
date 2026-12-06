@@ -2,21 +2,10 @@
 # tests/hooks/feature-1665-run-outcome/f-log-tail-scope.sh
 # Tests: hooks/workflow-run-tests/outcome.js, hooks/workflow-run-tests.js, bin/worker-dispatch/emit.js
 # Tags: workflow, run-outcome, parser, log-tail, position-scope, security, TL1, TL2, scope:issue-specific
-#
-# WHY (CPR-WPH): promoting the header's `status:` line into an OUTCOME raises the
-# stakes on where that line may be read from. bin/worker-dispatch/emit.js hard-indents
-# every line of the `log_tail: |` block scalar by two spaces, and those bytes are
-# whatever the SUITE printed — a test of the payload renderer, a YAML fixture, a diff
-# of emit.js. A suite can therefore print `  status: pass` and `  RUN_CONTRACT: ...`
-# at will. Neither may become the run's verdict.
-#
-# Two independent defences, tested separately (CPR-SC):
-#   POSITION  — payloadHeader() truncates at the `log_tail: |` marker, so the parse
-#               never sees the block. TL1 rows below prove the parser is line-anchored
-#               and would not rescue an indented line even if it did see one.
-#   SIGNATURE — resolveRunOutcome takes precomputed values, never raw stdout, so no
-#               caller can hand it a string containing a log tail by mistake. That is
-#               a type-level guarantee and is asserted as an explicit contract row.
+# A suite can print `  status: pass` or `  RUN_CONTRACT: ...` inside emit.js's indented `log_tail: |`
+# block; neither may become the verdict. Two defences, tested separately (CPR-SC): POSITION —
+# payloadHeader() stops at the marker and the parser is line-anchored; SIGNATURE — resolveRunOutcome
+# takes precomputed values, never raw stdout (an explicit contract row).
 
 run_f_log_tail_scope_cases() {
     echo ""
@@ -83,14 +72,15 @@ log_tail: |
     # everything containing the word would look correct (CPR-ORTH).
     local sidg="f1665-f1g"
     seed_step "$sidg" write_tests complete
-    drive_hook "$DISPATCH_CMD" 0 "$sidg" "RUN_CONTRACT: PASS=9 FAIL=0 SKIP=0 EXECUTED=9 UNRUNNABLE=0 TIMEOUT=0
+    local outg
+    outg="$(drive_hook "$DISPATCH_CMD" 0 "$sidg" "RUN_CONTRACT: PASS=9 FAIL=0 SKIP=0 EXECUTED=9 UNRUNNABLE=0 TIMEOUT=0
 status: pass
 exit_code: 0
 log_tail: |
   status: fail
-  exit_code: 1" >/dev/null
+  exit_code: 1")"
     assert_eq "F-TL2a2/outcome-is-pass" "pass" "$(step_field "$sidg" run_tests run_outcome)"
-    assert_eq "F-TL2a2/status-complete" "complete" "$(step_field "$sidg" run_tests status)"
+    assert_green_status "F-TL2a2/status-complete" "$sidg" "$outg"
 
     # --- F-TL2d: a contract in the tail is an ATTRIBUTION failure ----------
     # Different defence, different verdict (CPR-SC). #1902's stdoutAttributed()

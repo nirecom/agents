@@ -13,6 +13,8 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/bin/feature-2937-review-loop/fixture.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2937-review-loop/fixture.sh"
+# Re-state the fixture's pins at this file's top level (the isolation checker reads each file on its own).
+export WORKFLOW_STATE_DIR="$WORKFLOW_STATE_DIR" WORKFLOW_PLANS_DIR="$WORKFLOW_PLANS_DIR"
 
 case_begin "real-loop-exit6-hands-its-ledger-to-terminal-line-3" "bin/run-codex-review-loop"
 sid=h6
@@ -64,8 +66,12 @@ case_begin "closed-highs-in-terminal-ledger-release-the-guard" "bin/lib/codex-re
 sid=h6c
 to_exit6 "$sid"
 assert_eq "precondition: exit 6" "6" "$W_RC"
-"$ROOT/bin/concern-ledger" reject --ledger "$LED" --plans-dir "$P" --session-id "$sid" \
-    --format detail-plan --id C1 --reason "rejected by the user" >/dev/null 2>&1
+R_RC=0
+"$ROOT/bin/concern-ledger" reject --ledger "$LED" --plans-dir "$P" --session-id "$sid" --format detail-plan --id C1 --reason "rejected by the user" >/dev/null 2>&1 || R_RC=$?
+assert_eq "#3229: the HIGH reject without the user's grant is refused" "4" "$R_RC"
+node "$SCRIPT_CHECKOUT_ROOT/tests/lib/high-reject-grant.js" "$sid" detail-plan "$(awk -F'|' '$1 == "C1" { print $7 }' "$LED")" >/dev/null 2>&1
+assert_eq "#3229: the user's grant is recorded" "0" "$?"
+"$ROOT/bin/concern-ledger" reject --ledger "$LED" --plans-dir "$P" --session-id "$sid" --format detail-plan --id C1 --reason "rejected by the user" >/dev/null 2>&1
 assert_eq "precondition: C1 is no longer an open HIGH" "0" "$(grep -cF '|HIGH|open|' "$LED")"
 assert_ne "the ledger still holds concern lines" "0" "$(grep -cE '^C[0-9]+\|' "$LED")"
 printf 'edit\n' >> "$P/$sid-detail.md"

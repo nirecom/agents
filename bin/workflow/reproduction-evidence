@@ -1,0 +1,258 @@
+#!/usr/bin/env node
+"use strict";
+// bin/workflow/reproduction-evidence
+// The post-fix reproduction run of a bug-fix session, its waiver and its PR disclosure (#3229 S9).
+//
+// Usage:
+//   reproduction-evidence run --session <sid> --script <path> [--timeout <seconds>]
+//   reproduction-evidence check --session <sid>
+//   reproduction-evidence disclose --session <sid>
+//
+// run: executes `bash <script>` itself in the session's worktree (default timeout 600 s) and appends
+//   the script body, stdout, stderr, exit code (124 on timeout), times, HEAD, the HEAD + worktree diff
+//   hash and the write_code updated_seq to <WORKFLOW_PLANS_DIR>/<sid>-reproduction-evidence.md. There
+//   is no way to pass output in. Exit 0 whatever the script's exit; it records, never judges.
+// check: 0 for a non-bugfix session, for a record bound to the current code, or for a waiver whose
+//   disclosure line is in the PR body (or no PR exists yet); 1 otherwise, an unreadable PR included.
+// disclose: adds the waiver's disclosure line to the open PR body once; no PR -> nothing to edit.
+// Exit 2 on a malformed request.
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const crypto = require("crypto");
+const { spawnSync } = require("child_process");
+
+const ROOT = path.join(__dirname, "..", "..");
+const HOOKS = path.join(ROOT, "hooks");
+const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
+const TOOL = "reproduction-evidence";
+const DEFAULT_TIMEOUT_S = 600;
+const MAX_TIMEOUT_S = 3600;
+const RECORD_KEY = "reproduction_evidence";
+const CMD_TIMEOUT_MS = 60000;
+const EXITS = "record a run with `reproduction-evidence run --session <sid> --script <path>`, " +
+  "or waive it through the reproduction-evidence.waive dialog and run `reproduction-evidence disclose --session <sid>`";
+
+const SIO = () => require(path.join(HOOKS, "workflow-state", "state-io"));
+const NOTE = () => require(path.join(HOOKS, "lib", "run-tests-completion-note"));
+const { toWindowsPath } = require(path.join(HOOKS, "lib", "branch-diff"));
+
+function die(code, message) {
+  process.stderr.write(`${TOOL}: ${message}\n`);
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const sub = argv[0];
+  if (!["run", "check", "disclose"].includes(sub)) die(2, "first argument must be run, check or disclose");
+  const opts = { sub, session: null, script: null, timeout: DEFAULT_TIMEOUT_S };
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--session") opts.session = argv[++i] || null;
+    else if (a === "--script" && sub === "run") opts.script = argv[++i] || null;
+    else if (a === "--timeout" && sub === "run") opts.timeout = Number(argv[++i]);
+    else die(2, `unknown argument for ${sub}: ${a}`);
+  }
+  if (!opts.session || !SESSION_ID_RE.test(opts.session)) die(2, "--session is required and must match /^[A-Za-z0-9_-]+$/");
+  if (sub === "run" && !opts.script) die(2, "run requires --script <path>");
+  if (!Number.isInteger(opts.timeout) || opts.timeout < 1 || opts.timeout > MAX_TIMEOUT_S) {
+    die(2, `--timeout must be an integer from 1 to ${MAX_TIMEOUT_S} seconds`);
+  }
+  return opts;
+}
+
+function readSession(sid) {
+  let state = null;
+  try { state = SIO().readState(sid); } catch (_) { state = null; }
+  if (!state || typeof state !== "object") die(1, `no workflow state for session ${sid}`);
+  const cur = state.current || state;
+  const repo = typeof cur.cwd === "string" && cur.cwd !== "" ? toWindowsPath(cur.cwd) : process.cwd();
+  return { state: cur, repo };
+}
+
+function git(repo, args) {
+  const r = spawnSync("git", ["-C", repo, ...args], { encoding: "buffer", timeout: CMD_TIMEOUT_MS, windowsHide: true, maxBuffer: 1 << 30 });
+  if (r.error || r.status !== 0) throw new Error(`git ${args.join(" ")} failed`);
+  return r.stdout;
+}
+
+// codeState(repo) -> { head, diffHash }: HEAD plus every tracked change and untracked file.
+function codeState(repo) {
+  const head = git(repo, ["rev-parse", "HEAD"]).toString("utf8").trim();
+  const h = crypto.createHash("sha256");
+  h.update(`${head}\n`);
+  h.update(git(repo, ["diff", "HEAD", "--binary"]));
+  const others = git(repo, ["ls-files", "--others", "--exclude-standard", "-z"]).toString("utf8").split("\0").filter(Boolean).sort();
+  for (const f of others) {
+    h.update(`\0${f}\0`);
+    try { h.update(fs.readFileSync(path.join(repo, f))); } catch (_) { h.update("<unreadable>"); }
+  }
+  return { head, diffHash: h.digest("hex") };
+}
+
+const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+const writeCodeSeq = (state) => ((state.steps || {}).write_code || {}).updated_seq;
+const recordPath = (sid) => path.join(require(path.join(HOOKS, "lib", "workflow-plans-dir")).getWorkflowPlansDir(), `${sid}-reproduction-evidence.md`);
+
+function fenced(text) {
+  const runs = String(text).match(/`+/g) || [];
+  const fence = "`".repeat(Math.max(3, ...runs.map((r) => r.length + 1)));
+  return `${fence}\n${String(text).replace(/\n$/, "")}\n${fence}`;
+}
+
+function cmdRun(opts) {
+  const scriptPath = path.resolve(toWindowsPath(opts.script));
+  let body;
+  try { body = fs.readFileSync(scriptPath, "utf8"); } catch (_) { die(2, `script not readable: ${opts.script}`); }
+  const { state, repo } = readSession(opts.session);
+  const seq = writeCodeSeq(state);
+  if (!Number.isInteger(seq)) die(1, "write_code has no recorded status — run the reproduction after the fix");
+  let code;
+  try { code = codeState(repo); } catch (e) { die(1, `${e.message} in ${repo}`); }
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "repro-ev-"));
+  const outFd = fs.openSync(path.join(tmp, "out"), "w");
+  const errFd = fs.openSync(path.join(tmp, "err"), "w");
+  const started = new Date().toISOString();
+  // Files, not pipes: a grandchild that outlives the timeout cannot hold the run open.
+  const r = spawnSync("bash", [scriptPath.replace(/\\/g, "/")], {
+    cwd: repo, stdio: ["ignore", outFd, errFd], timeout: opts.timeout * 1000, killSignal: "SIGKILL", windowsHide: true,
+  });
+  const ended = new Date().toISOString();
+  fs.closeSync(outFd);
+  fs.closeSync(errFd);
+  const stdout = fs.readFileSync(path.join(tmp, "out"), "utf8");
+  const stderr = fs.readFileSync(path.join(tmp, "err"), "utf8");
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const timedOut = Boolean(r.error && r.error.code === "ETIMEDOUT");
+  if (r.error && !timedOut) die(1, `bash could not run the script: ${r.error.message}`);
+  const exitCode = timedOut ? 124 : (Number.isInteger(r.status) ? r.status : 128);
+
+  const entry = [
+    `## Reproduction run ${started}`, "",
+    `- script: ${scriptPath}`, `- started: ${started}`, `- ended: ${ended}`,
+    `- exit_code: ${exitCode}`, `- timed_out: ${timedOut ? `yes (timeout ${opts.timeout}s)` : "no"}`,
+    `- head: ${code.head}`, `- diff_hash: ${code.diffHash}`, `- write_code_updated_seq: ${seq}`, "",
+    "### Script", "", fenced(body), "", "### stdout", "", fenced(stdout), "", "### stderr", "", fenced(stderr), "", "",
+  ].join("\n");
+  const file = recordPath(opts.session);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, entry);
+  SIO().appendEvents(opts.session, [{
+    kind: "step_annotation", step: "write_code", key: RECORD_KEY, provenance: "observed", origin: TOOL,
+    value: { file_sha256: sha256(fs.readFileSync(file)), write_code_seq: seq, head: code.head, diff_hash: code.diffHash, exit_code: exitCode, at: ended },
+  }]);
+  const tail = stdout.trimEnd().split("\n").slice(-5).join(" | ");
+  process.stdout.write(`REPRODUCTION_RECORDED=${file}\nEXIT_CODE=${exitCode}\nTIMED_OUT=${timedOut ? "yes" : "no"}\nSTDOUT_TAIL=${tail}\n`);
+}
+
+// recordMatches -> null when the record is bound to the current code, else the reason it is not.
+function recordMismatch(sid, state, repo) {
+  const rec = ((state.steps || {}).write_code || {})[RECORD_KEY];
+  if (!rec || typeof rec !== "object") return "no reproduction run is recorded";
+  let fileSha = null;
+  try { fileSha = sha256(fs.readFileSync(recordPath(sid))); } catch (_) {}
+  if (fileSha !== rec.file_sha256) return "the record file is missing or was changed after the run";
+  if (rec.write_code_seq !== writeCodeSeq(state)) return "write_code completed again after the recorded run";
+  let code;
+  try { code = codeState(repo); } catch (e) { return `${e.message}`; }
+  if (code.diffHash !== rec.diff_hash) return "the code (HEAD or worktree) changed after the recorded run";
+  return null;
+}
+
+// prView(repo) -> { none: true } | { pr: { state, body, number } } | { error }.
+function prView(repo) {
+  const r = spawnSync("gh", ["pr", "view", "--json", "state,body,number"], { cwd: repo, encoding: "utf8", timeout: CMD_TIMEOUT_MS, windowsHide: true });
+  if (r.error) return { error: `gh could not run: ${r.error.message}` };
+  if (r.status !== 0) {
+    const err = String(r.stderr || "").trim();
+    return /no (pull requests|open pull requests) found/i.test(err) ? { none: true } : { error: err.split("\n")[0] || `gh exit ${r.status}` };
+  }
+  try {
+    const pr = JSON.parse(r.stdout);
+    if (!pr || typeof pr.body !== "string") return { error: "the PR body could not be read" };
+    return { pr };
+  } catch (_) {
+    return { error: "the PR body could not be read" };
+  }
+}
+
+function forgeIsGithub(repo) {
+  try {
+    const url = git(repo, ["remote", "get-url", "origin"]).toString("utf8").trim();
+    const { readGitlabHostConfig } = require(path.join(HOOKS, "lib", "forge-router"));
+    const { resolveForgeTarget } = require(path.join(HOOKS, "lib", "parse-remote-url"));
+    return resolveForgeTarget(url, { gitlabHost: readGitlabHostConfig(repo) }).type === "github";
+  } catch (_) {
+    return false;
+  }
+}
+
+const disclosed = (body, reason) => body.includes(NOTE().reproductionLine(reason).replace(/^- /, ""));
+
+function cmdCheck(opts) {
+  const { state, repo } = readSession(opts.session);
+  if (state.is_bugfix === false) {
+    process.stdout.write("REPRODUCTION=not-required (not a bug-fix session)\n");
+    return;
+  }
+  const why = recordMismatch(opts.session, state, repo);
+  if (why === null) {
+    process.stdout.write("REPRODUCTION=recorded\n");
+    return;
+  }
+  const reason = NOTE().reproductionWaiverReason(state);
+  if (reason === null) die(1, `bug-fix session without reproduction evidence (${why}) — ${EXITS}`);
+  if (!forgeIsGithub(repo)) die(1, "waiver recorded but the PR body cannot be read on this forge — record a reproduction run instead");
+  const v = prView(repo);
+  if (v.none) {
+    process.stdout.write("REPRODUCTION=waived (no PR yet; the disclosure line goes into the PR body at creation)\n");
+    return;
+  }
+  if (v.error) die(1, `waiver recorded but the PR body could not be read (${v.error}) — re-run when gh answers`);
+  if (!disclosed(v.pr.body, reason)) die(1, "waiver recorded but the PR body lacks the disclosure line — run `reproduction-evidence disclose --session <sid>`");
+  process.stdout.write("REPRODUCTION=waived (disclosed in the PR body)\n");
+}
+
+function scanClean(text) {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "bin", "scan-outbound.d", "cli.js"), "--stdin", "reproduction-disclosure"],
+    { input: text, encoding: "utf8", timeout: CMD_TIMEOUT_MS, windowsHide: true });
+  return !r.error && r.status === 0;
+}
+
+function cmdDisclose(opts) {
+  const { state, repo } = readSession(opts.session);
+  const reason = NOTE().reproductionWaiverReason(state);
+  if (reason === null) die(1, "no reproduction waiver is recorded — nothing to disclose");
+  if (!forgeIsGithub(repo)) die(1, "disclose supports GitHub pull requests only — add the line by hand");
+  const v = prView(repo);
+  if (v.none) {
+    process.stdout.write("DISCLOSE=no-pr (the line goes into the PR body at creation)\n");
+    return;
+  }
+  if (v.error) die(1, `the PR body could not be read (${v.error})`);
+  if (disclosed(v.pr.body, reason)) {
+    process.stdout.write("DISCLOSE=already-present\n");
+    return;
+  }
+  if (v.pr.state !== "OPEN") die(1, `PR #${v.pr.number} is ${v.pr.state}, not OPEN — nothing edited`);
+  const line = NOTE().reproductionLine(reason);
+  if (!scanClean(line)) die(1, "the outbound scan rejected the disclosure line — edit the waiver reason");
+  const body = `${v.pr.body.replace(/\s+$/, "")}\n\n${line}\n`;
+  const args = ["pr", "edit"];
+  if (Number.isInteger(v.pr.number)) args.push(String(v.pr.number));
+  args.push("--body-file", "-");
+  const r = spawnSync("gh", args, { cwd: repo, input: body, encoding: "utf8", timeout: CMD_TIMEOUT_MS, windowsHide: true });
+  if (r.error || r.status !== 0) die(1, `gh pr edit failed: ${String((r.error && r.error.message) || r.stderr || "").trim()}`);
+  process.stdout.write("DISCLOSE=added\n");
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.sub === "run") cmdRun(opts);
+  else if (opts.sub === "check") cmdCheck(opts);
+  else cmdDisclose(opts);
+}
+
+main();

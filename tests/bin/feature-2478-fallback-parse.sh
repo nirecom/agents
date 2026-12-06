@@ -84,9 +84,14 @@ case_begin "rejected-concern-carried-over-into-next-fallback-round" "bin/lib/cod
 sid=t2c
 F=detail-plan
 seed_sid "$sid"
+# #3229 S3: a HIGH reject needs the user's grant. Granted before round 1: the grant seeds the
+# workflow state, and a state born after round 1 would drop that round from the reentry window.
+c1_d="$(set +u; . "$SCRIPT_CHECKOUT_ROOT/bin/lib/concern-ledger.sh" >/dev/null 2>&1; cl_discrim "the user rejects this concern")"
+node "$SCRIPT_CHECKOUT_ROOT/tests/lib/high-reject-grant.js" "$sid" "$F" "$c1_d" >/dev/null 2>&1 || fail "grant fixture failed: $sid $F $c1_d"
 report "$FX_TMP/$sid-r1.md" NEEDS_REVISION "C1. [HIGH] the user rejects this concern" "C2. [HIGH] the ledger is rewritten"
 fb "$sid" "$F" "$FX_TMP/$sid-r1.md" "${CAP[@]}"
 assert_eq "round 1: exit 1" "1" "$L_RC"
+assert_eq "the granted DISCRIM is C1's" "$c1_d" "$(ledger_rows "$sid" "$F" | awk -F'|' '$1 == "C1" { print $7 }')"
 rj_rc=0
 "$ROOT/bin/concern-ledger" reject --ledger "$(ledger_of "$sid" "$F")" --plans-dir "$P" --session-id "$sid" \
     --format "$F" --id C1 --reason "rejected by the user" >/dev/null 2>&1 || rj_rc=$?

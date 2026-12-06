@@ -206,7 +206,8 @@ S.updateTopLevel(sid, (st) => { st.deliverable_type = "wf-code"; st.closes_issue
  "review_security", "cleanup"].forEach((s) => S.markStep(sid, s, "skipped", { skip_reason: "fixture" }));
 glossary_record(sid, "review_docs");
 in_glossary_repo(() => ["workflow_init", "branching_complete", "write_code", "run_tests", "docs", "review_docs",
- "push_branch", "user_verification", "merge_to_main", "pre_final_report_gate"].forEach((s) => S.markStep(sid, s, "complete")));
+ "push_branch", "user_verification", "merge_to_main", "pre_final_report_gate"].forEach((s) => S.markStep(sid, s, "complete",
+ s === "branching_complete" ? { bugfix_signal: "not-bugfix" } : undefined)));  // #3229 S8: no signal = bugfix (fail-closed)
 console.log("SEEDED " + S.readState(sid).steps.final_report.status);
 '
 

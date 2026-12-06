@@ -180,6 +180,8 @@ read_step_field() {
 # Args: sid branch <step1> <status1> <step2> <status2> ...
 # Optional inline meta: pass `review_scope_manifest <json>` to set manifest on the
 # review_tests entry; pass `write_tests_skip_reason <str>` for skip_reason.
+# #3229 S8: branching_complete carries bugfix_signal "not-bugfix", so only a fix/ branch is a
+# bugfix — a signal-less session would read as one (fail-closed) and refuse the test skips.
 state_json_custom() {
     local sid="$1" branch="$2"; shift 2
     local branch_json
@@ -237,7 +239,7 @@ state_json_custom() {
     "research":              {"status": "$research", "updated_at": "$NOW_ISO"},
     "outline":               {"status": "$outline", "updated_at": "$NOW_ISO"},
     "detail":                {"status": "$detail", "updated_at": "$NOW_ISO"},
-    "branching_complete":    {"status": "$branching_complete", "updated_at": "$NOW_ISO"},
+    "branching_complete":    {"status": "$branching_complete", "updated_at": "$NOW_ISO", "bugfix_signal": "not-bugfix"},
     "write_tests":           {"status": "$write_tests", "updated_at": "$NOW_ISO"$wt_extra},
     "review_tests":          {"status": "$review_tests", "updated_at": "$NOW_ISO"$rt_extra},
     "review_security":       {"status": "$review_security", "updated_at": "$NOW_ISO"},

@@ -9,7 +9,7 @@
 # ---------------------------------------------------------------------------
 echo "--- D4: rejected DISCRIM persists in carrier after archive-clear ---"
 D4P="$TMPDIR_BASE/d4/plans"; mkdir -p "$D4P"
-D4S="sess-d4"; D4F="review-code-codex"
+D4S="sess-d4"; D4F="review-security-shared"  # a grantable ledger format (#3229 S3)
 D4L="$(ledger_path_for "$D4P" "$D4S" "$D4F")"
 
 D4_T="use after free in cleanup handler code"
@@ -20,7 +20,7 @@ add_entry "$D4L" "C1" "HIGH" "open" "1" "1" "$(slot_of "$D4_T")" "$D4_D" "test" 
 
 run_cli render-concerns-log --plans-dir "$D4P" --session-id "$D4S" --format "$D4F" >/dev/null 2>&1 || true
 
-D4_REJ_RC=0
+grant_high "$D4S" "$D4F" "$D4_D"; D4_REJ_RC=0
 run_cli reject --plans-dir "$D4P" --session-id "$D4S" --format "$D4F" --id "C1" --reason "not applicable" >/dev/null 2>&1 || D4_REJ_RC=$?
 assert_eq "D4: reject exits 0" "0" "$D4_REJ_RC"
 
@@ -62,7 +62,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "--- D5: ledger deleted; exit 3 when no reject; exit 0 when carrier has reject ---"
 D5P="$TMPDIR_BASE/d5/plans"; mkdir -p "$D5P"
-D5S="sess-d5"; D5F="review-code-codex"
+D5S="sess-d5"; D5F="review-security-shared"  # a grantable ledger format (#3229 S3)
 D5L="$(ledger_path_for "$D5P" "$D5S" "$D5F")"
 
 D5_T="integer overflow in size computation path"
@@ -72,6 +72,7 @@ mk_ledger "$D5L" "$D5F" "$D5S" "1"
 add_entry "$D5L" "C1" "HIGH" "open" "1" "1" "$(slot_of "$D5_T")" "$D5_D" "test" "codex" "-" "$D5_T"
 
 run_cli render-concerns-log --plans-dir "$D5P" --session-id "$D5S" --format "$D5F" >/dev/null 2>&1 || true
+grant_high "$D5S" "$D5F" "$D5_D"
 run_cli reject --plans-dir "$D5P" --session-id "$D5S" --format "$D5F" --id "C1" --reason "false positive" >/dev/null 2>&1 || true
 run_cli render-concerns-log --plans-dir "$D5P" --session-id "$D5S" --format "$D5F" >/dev/null 2>&1 || true
 

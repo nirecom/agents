@@ -258,6 +258,8 @@ case "$SUB" in
         LED="$(resolve_ledger)"
         [ -n "$LED" ] || { bad_path "the ledger path"; exit 2; }
         RJ_RC=0; cl_reject "$LED" "$REJECT_ID" "$REASON" || RJ_RC=$?
+        # 6: an ungranted HIGH — the guard printed its own message; the CLI contract stays exit 4.
+        [ "$RJ_RC" -eq 6 ] && exit 4
         if [ "$RJ_RC" -eq 4 ]; then
             printf 'concern-ledger: reject refused — the concern carries a [glossary-drift …] or [upstream-inconsistency …] tag; only accept closes it (under a WORKFLOW_GLOSSARY_ACCEPTED grant, or the user'"'"'s recorded C)\n' >&2
             exit 4

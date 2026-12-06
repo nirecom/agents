@@ -45,13 +45,13 @@ case_begin "accepted-run-does-not-reopen-write-code" "hooks/workflow-mark/run-te
 # "unrunnable" is not a code defect: it is outside FAILING_RUN_OUTCOMES, so accepting it must not
 # make write-code-resume reopen write_code. The fail control proves the probe can see a reopen.
 sid="f2501-acc-a5"
-st seq "$sid" >/dev/null
+st seq "$sid" "$(np "$FIXTURE_REPO")" >/dev/null
 run_hook "$sid" 0 "$OUT_UNRUN"
 mark "$sid" "$(acc_cmd "$REASON_OK")" >/dev/null
 assert_eq "accepted run_tests: $(st field "$sid" run_tests status)" "accepted run_tests: complete"
 assert_eq "after accept: $(st resume "$sid")" "after accept: write_code=complete from=state"
 sid="f2501-acc-a5-control"
-st seq "$sid" >/dev/null
+st seq "$sid" "$(np "$FIXTURE_REPO")" >/dev/null
 st seed "$sid" run_tests pending last_run_failed true run_outcome fail >/dev/null
 assert_eq "fail control: $(st resume "$sid")" "fail control: write_code=pending from=write-code-resumed"
 case_end

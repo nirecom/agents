@@ -285,6 +285,8 @@ if run_case "W-f2/repeat-entry-both-kept"; then
     mk_git_repo "$A" "fix/aaa" || fail "W-f2/fixture-a" "git init failed"
     mk_git_repo "$B" "feature/bbb" || fail "W-f2/fixture-b" "git init failed"
     A_JSON="$(json_path "$A")"; B_JSON="$(json_path "$B")"
+    # #3229 S8: with no signal feature/bbb reads as a bugfix too (fail-closed); record not-bugfix so only the branch decides.
+    nodejs "$SID" 'require("./hooks/workflow-state/state-io/events").appendEvents(process.env.SID, [{ kind: "step_annotation", step: "branching_complete", key: "bugfix_signal", value: "not-bugfix", provenance: "observed", origin: "mark-step" }]);'
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" "$(printf '{"path":"%s"}' "$A_JSON")"
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "ExitWorktree" "$(printf '{"path":"%s"}' "$A_JSON")"
     HOOK_CWD="$HOST_REPO" run_hook "$SID" "EnterWorktree" "$(printf '{"path":"%s"}' "$B_JSON")"

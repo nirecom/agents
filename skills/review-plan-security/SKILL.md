@@ -24,7 +24,7 @@ RPS-2. Invoke `"$AGENTS_MAIN_ROOT/skills/review-plan-security/scripts/run-codex-
 RPS-3. Triage — per `skills/_shared/priority-hierarchy.md`, reject a concern only when it directly contradicts a decision already settled in the approved intent.md / outline.md (including the merged Accepted Tradeoffs file `bin/resolve-accepted-tradeoffs-file` builds — in fallback, the path passed in the prompt).
 - Raising a topic the plan does not address is never grounds to reject.
 - Rejecting obliges naming the specific governing decision; a reject carrying no cited decision is a procedure violation.
-- Record each reject durably so it does not re-surface next round: `bash "$AGENTS_MAIN_ROOT/bin/concern-ledger" reject --plans-dir <PLANS_DIR> --session-id <session-id> --format security-plan --id C<N> --reason "<cited decision>"` (#2185).
+- Record each reject durably so it does not re-surface next round: `bash "$AGENTS_MAIN_ROOT/bin/concern-ledger" reject --plans-dir <PLANS_DIR> --session-id <session-id> --format security-plan --id C<N> --reason "<cited decision>"` (#2185). A HIGH reject exits 4 without the user's grant: ask AskUserQuestion (`metadata.source=codex-review-loop.high-reject`), emit `WORKFLOW_HIGH_REJECT_ACCEPTED` on approval; a fixed HIGH uses `bin/concern-ledger-confirm-fixed`, never reject (#3229).
 - A concern about the consequences or residual risk of a settled decision is no contradiction of it; only a demand to reverse the decision is.
 - Forward each surviving concern to RPS-4.
 - When every concern is rejected on a cited decision, treat the review as having no RISK items and go to RPS-5.

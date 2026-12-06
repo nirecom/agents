@@ -40,6 +40,8 @@ const dispatchAbandonHandler = require("./workflow-mark/dispatch-abandon-handler
 const glossaryAcceptHandler = require("./workflow-mark/glossary-accept-handler");
 const workflowAbortHandler = require("./workflow-mark/workflow-abort-handler");
 const thisPrAcceptHandler = require("./workflow-mark/this-pr-accept-handler");
+const highRejectHandler = require("./workflow-mark/high-reject-handler");
+const reproductionWaiveHandler = require("./workflow-mark/reproduction-waive-handler");
 const enforceOverrideHandlers = require("./workflow-mark/enforce-override-handlers");
 const supervisorBlockOverrideHandler = require("./workflow-mark/supervisor-block-override-handler");
 const conventionalAuditChosenHandler = require("./workflow-mark/conventional-audit-chosen-handler");
@@ -68,7 +70,7 @@ const HANDLERS = [
   // this-pr-accept before mark-step: a chained "ACCEPTED && MARK_STEP write_code" settles the key first.
   reviewTestsHandler, runTestsAcceptHandler, runTestsBaselineUnobservedHandler, glossaryAcceptHandler, workflowAbortHandler,
   dispatchAbandonHandler,
-  thisPrAcceptHandler, markStepHandler,
+  thisPrAcceptHandler, highRejectHandler, reproductionWaiveHandler, markStepHandler,
   enforceOverrideHandlers, supervisorBlockOverrideHandler, conventionalAuditChosenHandler, resetHandler, reentryApprovalHandler,
 ];
 

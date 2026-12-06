@@ -330,13 +330,13 @@ function projectState(state) {
   }
 
   // Lazy require avoids a cycle: is-bugfix-session → state-io → projection.
-  const { isBugfixBranch } = require("../is-bugfix-session");
+  const { isBugfixFromSignals } = require("../is-bugfix-session");
 
   return {
     complexity_evaluation,
     cwd,
     git_branch,
-    is_bugfix: isBugfixBranch(git_branch),
+    is_bugfix: isBugfixFromSignals(git_branch, steps.branching_complete && steps.branching_complete.bugfix_signal),
     plan_approvals,
     session_model,
     skip_judgment,

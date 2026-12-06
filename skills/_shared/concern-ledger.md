@@ -60,7 +60,7 @@ The review record's `reentry` is a third count, of the step's reentries (`step_r
 | `open` | Reported in the current round, or carried unresolved from an earlier one |
 | `reopened` | A `resolved` concern was reported again |
 | `resolved` | Absent from a round every declared producer completed |
-| `rejected` | Explicitly dismissed at triage via `concern-ledger reject`; terminal, distinct from `resolved` |
+| `rejected` | Explicitly dismissed at triage via `concern-ledger reject`; terminal, distinct from `resolved`. A HIGH is rejected only with the user's grant (AskUserQuestion `metadata.source=codex-review-loop.high-reject`, then `echo "<<WORKFLOW_HIGH_REJECT_ACCEPTED: fmt=<F> discrim=<D> <reason>>>"`), else exit 4; a fixed HIGH goes `resolved` via `bin/concern-ledger-confirm-fixed` (flag `confirmed-fixed`) |
 
 Resolution is by absence, and absence only counts when the round was complete — see the fail-closed rule below. A `rejected` concern is terminal: `reduce` never reopens it even when a producer re-reports it (the binding recognition #2185 depends on).
 

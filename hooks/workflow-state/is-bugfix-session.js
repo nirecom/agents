@@ -17,6 +17,13 @@ function isBugfixBranch(branchName) {
   return typeof branchName === "string" && branchName.length > 4 && branchName.startsWith("fix/");
 }
 
+// #3229 S8: the branch rule OR the issue-label signal bin/workflow/bugfix-signal records on
+// branching_complete.bugfix_signal. Only an explicit "not-bugfix" clears it: "unknown", no record
+// and any other value count as a bugfix (fail-closed).
+function isBugfixFromSignals(branchName, signal) {
+  return isBugfixBranch(branchName) || signal !== "not-bugfix";
+}
+
 // Returns true when the current session is a BUGFIX session.
 // opts may be an object {repoDir, sessionId, branchName} OR a plain sessionId string.
 // opts.repoDir: git repo root (used for runtime probe only).
@@ -59,4 +66,4 @@ function isBugfixSession(opts = {}) {
   return false;
 }
 
-module.exports = { isBugfixBranch, isBugfixSession };
+module.exports = { isBugfixBranch, isBugfixFromSignals, isBugfixSession };

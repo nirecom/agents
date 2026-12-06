@@ -96,6 +96,8 @@ slot_of() {
     set +u; cl_slot_body "$1"; set -u
 }
 run_cli() { bash "$CLI" "$@"; }
+# grant_high <sid> <fmt> <discrim> — #3229 S3: a HIGH reject needs the user's grant first.
+grant_high() { node "$AGENTS_ROOT/tests/lib/high-reject-grant.js" "$@" >/dev/null 2>&1 || fail "grant fixture failed: $*"; }
 
 # Implementation presence — missing file → FAIL, never absorbed into SKIP/PASS
 for _f in "$LIB" "$CLI"; do
@@ -207,8 +209,10 @@ add_entry "$C1_LED" C2 MEDIUM open 1 1 "$SLOT_OPEN" "$DISC_OPEN" "$TPROD" "$TPRO
 C1_C2_BEFORE="$(grep -m1 '^C2|' "$C1_LED" 2>/dev/null)"
 
 C1_RC=0
-run_cli reject --ledger "$C1_LED" --id C1 --reason "intentional test rejection" \
-    >/dev/null 2>&1 || C1_RC=$?
+run_cli reject --ledger "$C1_LED" --id C1 --reason "intentional test rejection" >/dev/null 2>&1 || C1_RC=$?
+assert_eq "C1: HIGH reject without the user's grant is refused (exit 4, stays open)" "4 open" "$C1_RC $(entry_field "$C1_LED" C1 $F_STATE)"
+grant_high "$TSID_MAIN" "$TFMT_MAIN" "$DISC_REJ"; C1_RC=0
+run_cli reject --ledger "$C1_LED" --id C1 --reason "intentional test rejection" >/dev/null 2>&1 || C1_RC=$?
 
 assert_eq "C1: exit 0 on success"        "0"          "$C1_RC"
 assert_eq "C1: STATE is rejected"        "rejected"   "$(entry_field "$C1_LED" C1 $F_STATE)"
@@ -355,8 +359,7 @@ C6_UNPARSED_BEFORE="$(grep '^#unparsed|' "$C6_LED" 2>/dev/null)"
 C6_MERGEDALT_BEFORE="$(grep '^#merged-alt|' "$C6_LED" 2>/dev/null)"
 
 C6_RC=0
-run_cli reject --ledger "$C6_LED" --id C1 --reason "meta preservation test" \
-    >/dev/null 2>&1 || C6_RC=$?
+run_cli reject --ledger "$C6_LED" --id C1 --reason "meta preservation test" >/dev/null 2>&1 || C6_RC=$?
 
 C6_UNPARSED_AFTER="$(grep '^#unparsed|' "$C6_LED" 2>/dev/null)"
 C6_MERGEDALT_AFTER="$(grep '^#merged-alt|' "$C6_LED" 2>/dev/null)"
@@ -365,10 +368,8 @@ if [ "$C6_RC" -eq 0 ]; then pass "C6: reject exit 0 (implementation present)"
 else pass "C6: reject did not exit 0 (rc=$C6_RC), verifying meta lines still intact"
 fi
 
-assert_eq "C6: #unparsed line byte-for-byte preserved" \
-    "$C6_UNPARSED_BEFORE"  "$C6_UNPARSED_AFTER"
-assert_eq "C6: #merged-alt line byte-for-byte preserved" \
-    "$C6_MERGEDALT_BEFORE" "$C6_MERGEDALT_AFTER"
+assert_eq "C6: #unparsed line byte-for-byte preserved" "$C6_UNPARSED_BEFORE"  "$C6_UNPARSED_AFTER"
+assert_eq "C6: #merged-alt line byte-for-byte preserved" "$C6_MERGEDALT_BEFORE" "$C6_MERGEDALT_AFTER"
 
 # After a successful reject, C1 STATE must be 'rejected' AND meta present
 if [ "$C6_RC" -eq 0 ]; then
@@ -392,8 +393,7 @@ mk_ledger "$C7_LED" "$C7_FMT" "$C7_SID" 1
 add_entry "$C7_LED" C1 HIGH rejected 1 1 "$SLOT_REJ" "$DISC_REJ" "$TPROD" "$TPROD" rejected "$TEXT_REJ"
 
 C7_RC=0; C7_OUT=""
-C7_OUT="$(run_cli finalize --plans-dir "$C7_P" --session-id "$C7_SID" --format "$C7_FMT" \
-    --round 1 --mode terminal --reason "loop ended" 2>/dev/null)" || C7_RC=$?
+C7_OUT="$(run_cli finalize --plans-dir "$C7_P" --session-id "$C7_SID" --format "$C7_FMT" --round 1 --mode terminal --reason "loop ended" 2>/dev/null)" || C7_RC=$?
 assert_eq "C7: finalize exits 0" "0" "$C7_RC"
 
 if [ "$C7_RC" -eq 0 ] && [ -n "$C7_OUT" ] && [ -f "$C7_OUT" ]; then
@@ -422,8 +422,7 @@ add_entry "$C8_LED" C1 HIGH   rejected 1 1 "$SLOT_REJ"  "$DISC_REJ"  "$TPROD" "$
 add_entry "$C8_LED" C2 MEDIUM open     1 1 "$SLOT_OPEN" "$DISC_OPEN" "$TPROD" "$TPROD" -        "$TEXT_OPEN"
 
 C8_RC=0; C8_OUT=""
-C8_OUT="$(run_cli finalize --plans-dir "$C8_P" --session-id "$C8_SID" --format "$C8_FMT" \
-    --round 1 --mode terminal --reason "loop ended" 2>/dev/null)" || C8_RC=$?
+C8_OUT="$(run_cli finalize --plans-dir "$C8_P" --session-id "$C8_SID" --format "$C8_FMT" --round 1 --mode terminal --reason "loop ended" 2>/dev/null)" || C8_RC=$?
 assert_eq "C8: finalize exits 0" "0" "$C8_RC"
 
 if [ "$C8_RC" -eq 0 ] && [ -n "$C8_OUT" ] && [ -f "$C8_OUT" ]; then
@@ -454,18 +453,16 @@ C9_D="$(discrim_of "$C9_T")"
 mk_ledger "$C9_L" "$C9_F" "$C9_S" "1"
 add_entry "$C9_L" "C1" "HIGH" "open" "1" "1" "$(slot_of "$C9_T")" "$C9_D" "test" "codex" "-" "$C9_T"
 run_cli render-concerns-log --plans-dir "$C9_P" --session-id "$C9_S" --format "$C9_F" >/dev/null 2>&1 || true
-run_cli reject --plans-dir "$C9_P" --session-id "$C9_S" --format "$C9_F" \
-    --id "C1" --reason "false positive — bounds verified" >/dev/null 2>&1 || true
+grant_high "$C9_S" "$C9_F" "$C9_D"
+run_cli reject --plans-dir "$C9_P" --session-id "$C9_S" --format "$C9_F" --id "C1" --reason "false positive — bounds verified" >/dev/null 2>&1 || true
 
 # Round 2: begin-round resets cycle, re-add same text (same DISCRIM)
-run_cli begin-round --plans-dir "$C9_P" --session-id "$C9_S" --format "$C9_F" \
-    --round 2 >/dev/null 2>&1 || true
+run_cli begin-round --plans-dir "$C9_P" --session-id "$C9_S" --format "$C9_F" --round 2 >/dev/null 2>&1 || true
 mk_ledger "$C9_L" "$C9_F" "$C9_S" "2"
 add_entry "$C9_L" "C1" "HIGH" "open" "2" "2" "$(slot_of "$C9_T")" "$C9_D" "test" "codex" "-" "$C9_T"
 
 C9_RC=0; C9_OUT=""
-C9_OUT="$(run_cli render-concerns-log --plans-dir "$C9_P" --session-id "$C9_S" \
-    --format "$C9_F" 2>/dev/null)" || C9_RC=$?
+C9_OUT="$(run_cli render-concerns-log --plans-dir "$C9_P" --session-id "$C9_S" --format "$C9_F" 2>/dev/null)" || C9_RC=$?
 
 if [[ "$C9_RC" -eq 0 ]] && [[ -n "$C9_OUT" ]] && [[ -f "$C9_OUT" ]]; then
     C9_CONTENT="$(cat "$C9_OUT")"

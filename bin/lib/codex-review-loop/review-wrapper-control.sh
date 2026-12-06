@@ -100,7 +100,7 @@ rwc_check_terminal() {
   fi
   if [[ "$prev_rc" == "6" && "$marker" != "-" ]]; then
     if ! _rwc_exit6_cleared "$label" "$marker" "$prev_fp"; then
-      echo "[$label] The input changed after an exit 6 terminal, but the residual HIGH findings are neither closed in the ledger nor accepted. Ask the user via AskUserQuestion; on acceptance run: node \"$(_rwc_root)/bin/accept-exit6-residual\" --session $SESSION_ID --format $afmt --reason \"<text>\", then re-run." >&2
+      echo "[$label] The input changed after an exit 6 terminal, but the residual HIGH findings are neither closed in the ledger nor accepted. If they are fixed, confirm them first: $(_rwc_confirm_cmd "$(sed -n '3p' "$TERMINAL_FILE" 2>/dev/null | tr -d '\r')"), then re-run. Only for a HIGH left unfixed on purpose, ask the user via AskUserQuestion; on acceptance run: node \"$(_rwc_root)/bin/accept-exit6-residual\" --session $SESSION_ID --format $afmt --reason \"<text>\", then re-run." >&2
       return 9
     fi
     rm -f "$CONTROL_DIR/$marker"
@@ -121,13 +121,24 @@ _rwc_publish() {
   fi
 }
 
+# _rwc_confirm_cmd <ledger-path> — #3229 S5: the confirm-fixed command for the open HIGHs of an
+# exit 6 ledger (the ledger format is its file name; the loop format when the path is unknown).
+_rwc_confirm_cmd() {
+  local lf="${1##*/}"
+  lf="${lf%-concern-ledger.txt}"
+  [[ -n "$lf" && "$lf" != "${1##*/}" ]] || lf="${RWC_FORMAT:-<format>}"
+  printf '"%s/bin/concern-ledger-confirm-fixed" --format %s --session %s --ids <C<N>,...>' "$(_rwc_root)" "$lf" "$SESSION_ID"
+}
+
 # rwc_arm_terminal <rc> <fingerprint> — atomic publish of the terminal file. An exit 6 also
-# names the ledger the loop published (line 3); any accept marker of an older terminal goes.
+# names the ledger the loop published (line 3) and points at confirm-fixed; any accept marker of an
+# older terminal goes.
 rwc_arm_terminal() {
   local ledger=""
   [[ -n "${RWC_MARKER:-}" ]] && rm -f "$CONTROL_DIR/$RWC_MARKER"
   if [[ "$1" == "6" ]]; then
     ledger="$(sed -n '1p' "$CONTROL_DIR/${RWC_FORMAT:-}-terminal-ledger.txt" 2>/dev/null | tr -d '\r')"
+    echo "Exit 6: HIGH findings remain open. Fix them, then confirm each fixed one without a full round: $(_rwc_confirm_cmd "$ledger"). Never reject a HIGH just because it is fixed." >&2
   fi
   _rwc_publish "$TERMINAL_FILE" "$1" "$2" "$ledger"
 }
