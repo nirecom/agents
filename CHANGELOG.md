@@ -448,3 +448,7 @@ Changes: Session names no longer exceed 200 characters and always keep their ` s
 ### FEATURE: PR #3245 (2026-12-06)
 Background: feat(#2488): run the test debt audit as a maintenance class, in batches, registered by the installer
 Changes: The installer now registers the daily test debt audit by default; set `AUDIT_TEST_DEBT_SCHEDULE=off` to unregister it.;The test debt audit finishes the suite across runs: batched with a deadline, not-run paths first next time, and a skip when the HEAD is already audited.;A test debt audit run takes a dedicated lane and yields the shared lanes to your own test runs (`TEST_MAX_JOBS_MAINTENANCE` caps it).
+
+### FEATURE: PR #3247 (2026-12-06)
+Background: fix(#3038): let a confirmed RESET_FROM exit instead of refusing for good
+Changes: Fixed: a `RESET_FROM` you confirm is no longer refused for good when an earlier step was skipped, when a CONFIRM prompt and the reentry cap apply together, or when a review resumes after going back upstream.
