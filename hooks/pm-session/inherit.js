@@ -49,8 +49,9 @@ function upstreamOf(sid, args) {
 // wantsInherit(sid, args) -> whether the writer takes the PM lock for this /resume-session at all.
 const wantsInherit = (sid, args) => upstreamOf(sid, args) !== null;
 
-// Carried to the new generation as they are (#2942, #3205): the PM id and name, and the notify-side bookkeeping.
-const CARRIED_KEYS = ["id", "name", "legacy_tags", "meta_children", "seen_notifications"];
+// Carried to the new generation as they are (#2942, #3205): the PM id and name, and the notify-side bookkeeping;
+// the PM level record keeps its at values (#3056), so the new generation holds the old one's rank.
+const CARRIED_KEYS = ["id", "name", "legacy_tags", "meta_children", "seen_notifications", "pml2", "pml2_notices"];
 
 // inherit(sid, args, nowMs, input, deps) -> {pm, context, notice} or null when there is nothing to
 // inherit. The caller holds the PM lock (#2942): the upstream state is read and checked inside it.

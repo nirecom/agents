@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-2941-pm-inherit.js
 // Tests: hooks/pm-session/inherit.js
-// Tags: TL1, scope:issue-specific, pm-session, user-prompt-submit, workflow-state
+// Tags: TL1, scope:issue-specific, pm-session, user-prompt-submit, workflow-state, pm-level
 // #2941: `/resume-session --from` stores each inherited issue with the home repo (the origin of the
 // cwd, o/r in the writer fixture) and refuses to copy an upstream table that names one issue twice.
 // Driven through runPmWriter with the fixture of ./feature-2941-pm-writer/ (fake gh on PATH).
@@ -169,6 +169,64 @@ test("D2 a duplicate-issue reason names #7112, not o/r#7112", () => {
     const t = String(x.r[k]);
     assert.ok(t.includes("duplicate issue in the sequence: #7112"), `${k}: ${t}`);
     assert.ok(!t.includes("o/r#7112"), `${k} still shows o/r#7112: ${t}`);
+  }
+});
+caseEnd();
+
+// #3056: the PM level record (pml2) and the unread notices (pml2_notices) are CARRIED_KEYS; the at values are
+// kept, so the selection rule picks the new generation in place of the old with the same rank.
+const PML2 = { repos: [{ repo: "o/inh1", at: "2026-11-01T00:00:05.000Z" }], all: { at: "2026-11-01T00:00:01.000Z", excluded: ["o/inh9"] } };
+const NOTICES = [{ id: "pml2-lost:pm-wraaazzzzz:2026-11-01T00:00:07.000Z", at: "2026-11-01T00:00:07.000Z", kind: "lost", repos: ["o/inh2"], all: false, by_id: "pm-wraaazzzzz", by_name: "PM-z" }];
+const pml2Winner = (repo) => {
+  const scan = P.load("hooks/pm-session/scan.js");
+  const w = P.load("hooks/pm-session/pml2.js").pml2Of(repo, scan.listActivePms(scan.listPmFiles()));
+  return w ? w.session_id : null;
+};
+// seedLevelled(fields) -> {sid, name}: an id-shaped PM holding PML2 and NOTICES.
+function seedLevelled(fields) {
+  const sid = W.nextSid();
+  const name = W.nextTag("PM-lvl");
+  W.seedNamed(sid, name, fields);
+  const st = P.raw(sid);
+  st.pm = Object.assign({}, st.pm, { pml2: PML2, pml2_notices: NOTICES });
+  P.writeRaw(sid, st);
+  return { sid, name };
+}
+
+caseBegin("pm-inherit-carries-pml2", "hooks/pm-session/inherit.js");
+test("L1 #3056 --from carries pml2 and pml2_notices unchanged; the new generation is the repo's PML2", () => {
+  const up = seedLevelled({ issues: [7121] });
+  const down = W.nextSid();
+  P.seedState(down);
+  try {
+    W.assertAccepted(W.write(down, P.wrapped("resume-session", `--from ${up.sid}`)), "inherit", up.name);
+    const pm = P.readPm(down);
+    assert.deepStrictEqual(pm.pml2, PML2);
+    assert.deepStrictEqual(pm.pml2_notices, NOTICES);
+    assert.strictEqual(pml2Winner("o/inh1"), down, "the old generation still wins o/inh1");
+    assert.strictEqual(pml2Winner("o/inh3"), down, "the mark did not come over");
+    assert.strictEqual(pml2Winner("o/inh9"), null);
+  } finally {
+    W.archive(up.sid);
+    if (P.readPm(down)) W.archive(down);
+  }
+});
+caseEnd();
+
+caseBegin("pm-inherit-archived-pml2-inactive", "hooks/pm-session/inherit.js");
+test("L2 #3056 an archived PM's pml2 stays inactive, and a refused --from of it brings nothing back", () => {
+  const up = seedLevelled({ issues: [7122] });
+  W.archive(up.sid);
+  assert.strictEqual(pml2Winner("o/inh1"), null, "an archived PM's record is selected");
+  const down = W.nextSid();
+  P.seedState(down);
+  try {
+    const r = W.write(down, P.wrapped("resume-session", `--from ${up.sid}`));
+    const pm = P.readPm(down);
+    if (!W.blocked(r) && pm && !pm.archived_at) assert.fail(`an archived PM was resumed with its PML2: ${W.brief(r)}`);
+    assert.strictEqual(pml2Winner("o/inh1"), null);
+  } finally {
+    if (P.readPm(down)) W.archive(down);
   }
 });
 caseEnd();

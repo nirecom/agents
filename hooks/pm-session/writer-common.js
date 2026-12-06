@@ -145,7 +145,7 @@ function note(op, pm, extra, home) {
   ].concat(extra || []).concat([
     ended
       ? `This PM session has ended: it owns no issue any more, and its PM id ${pm.id || name} is never reused. Tell the user and do not run a workflow here.`
-      : "This is a PM session: no workflow runs here. Order the work with bin/pm-state set-sequence; change the assignment with /pm-add and /pm-remove.",
+      : "This is a PM session: no workflow runs here. Order the work with bin/pm-state set-sequence; the assignment changes only when the user types /pm-add or /pm-remove.",
   ]).join("\n");
 }
 

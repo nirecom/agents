@@ -711,6 +711,11 @@
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/gate-plan-skill-advance.js\"",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/deny-llm-pm-command.js\"",
+            "timeout": 15
           }
         ]
       },

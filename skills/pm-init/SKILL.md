@@ -2,6 +2,7 @@
 name: pm-init
 description: Start a PM session under a PM name — the issue-title hook checks the name and the issues, assigns the PM id, and records the PM name, the assigned issue list and the theme; this skill reports the result and opens the consultation or the issue sequence table. Usage — /pm-init <name> [#A …] [theme]
 user-invocable: true
+disable-model-invocation: true
 ---
 
 A PM session oversees workflow sessions issue by issue and implements nothing itself.

@@ -58,7 +58,7 @@ function pmSession(sid) {
   const raw = require(HOOKS + "/workflow-state/state-io").readRawState(sid);
   if (!pm.hasPmMark(raw)) return null;
   const hint = pm.isActivePm(raw)
-    ? "This is a PM session: it has no workflow steps and no session-close. Take no workflow action; manage the issue list with /pm-add and /pm-remove."
+    ? "This is a PM session: it has no workflow steps and no session-close. Take no workflow action; the issue list changes only when the user types /pm-add or /pm-remove."
     : "This PM session has ended (archived). Take no workflow action; start new work in a new session.";
   return { action: "paused", skill: "", reason: "pm-session", hint };
 }

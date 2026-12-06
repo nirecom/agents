@@ -218,6 +218,7 @@ workflow. Notes the PM could not take land in its mailbox; `pm-notify close` rep
   matches `start_ms` within 2000 ms (an unreadable start time counts as alive). A live holder's
   lock is never taken, even past `PM_LOCK_STALE_MS`; the command refuses with `HOLDER_PID` and
   `HOLDER_AGE_MS` so the user can stop the holder. Serialising forge writes wins over availability.
+- PM level (#3056): the per-repo PML2, `/pm-promote`, `/pm-demote` and `bin/pm-state pml2` are [cross-session-messaging/pm-level.md](cross-session-messaging/pm-level.md).
 
 ### PM name, PM id and the owner (#3205)
 

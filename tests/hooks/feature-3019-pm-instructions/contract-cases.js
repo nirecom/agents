@@ -122,7 +122,9 @@ function realDuties(S) {
     test(`contract-duty ${recipient}/${timing}: ${label}`, () => {
       const r = render(recipient, timing);
       assert.strictEqual(typeof r.value, "string", brief(r));
-      assert.ok(r.value.startsWith(`[pm-instructions role=${recipient} timing=${timing}]`), brief(r));
+      // #3056: a PM header carries its level (this PM holds no PML2 record, so pml1).
+      const level = recipient === "pm" ? " level=pml1" : "";
+      assert.ok(r.value.startsWith(`[pm-instructions role=${recipient}${level} timing=${timing}]`), brief(r));
       assert.ok(re.test(r.value), `${re} not in the rendered block: ${brief(r)}`);
     });
   }

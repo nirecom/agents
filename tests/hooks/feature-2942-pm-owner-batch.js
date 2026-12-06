@@ -81,7 +81,7 @@ for (const [file, event] of HOOKS) {
     for (const s of ["PM-batchA", "pm-batchaaaaa", "PM-batchB", "pm-batchbbbbb"]) assert.ok(r.ctx.includes(s), `missing ${s}: ${bad(r)}`);
     const lookups = r.ctx.split(/\r?\n/).filter((l) => l.includes("use the session_id it prints now"));
     assert.strictEqual(lookups.length, 1, `owner lookup lines: ${bad(r)}`);
-    for (const s of [sidA, sidB]) assert.ok(!r.ctx.includes(s), `session id ${s} must not be in the block: ${bad(r)}`);
+    for (const s of [sidA, sidB]) assert.ok(!r.ctx.includes(s), `the PM session id ${s} was injected: ${bad(r)}`);
   });
 }
 caseEnd();
@@ -91,7 +91,8 @@ for (const [file, event] of HOOKS) {
   test(`B4 ${event}: the two issues are looked up by one bin/pm-state owner spawn carrying both`, () => {
     const { r, spawns } = hookCounted(file, event);
     assert.strictEqual(r.code, 0, bad(r));
-    for (const s of ["pm-batchaaaaa", "pm-batchbbbbb"]) assert.ok(r.ctx.includes(s), `missing ${s}: ${bad(r)}`);
+    for (const s of ["PM-batchA", "pm-batchaaaaa", "PM-batchB", "pm-batchbbbbb"]) assert.ok(r.ctx.includes(s), `missing ${s}: ${bad(r)}`);
+    for (const s of [sidA, sidB]) assert.ok(!r.ctx.includes(s), `the PM session id ${s} was injected: ${bad(r)}`);
     assert.strictEqual(spawns.length, 1, `owner spawns: ${JSON.stringify(spawns)}`);
     const refs = issueArgs(spawns[0]);
     assert.strictEqual(refs.length, 2, JSON.stringify(spawns[0]));

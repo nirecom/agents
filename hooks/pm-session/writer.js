@@ -1,6 +1,6 @@
 "use strict";
 // The only writer of the `pm` state key (#2941), run by the UserPromptSubmit issue-title hook
-// before naming. A typed /pm-init, /pm-add, /pm-remove, /pm-rename or /resume-session --from is
+// before naming. A typed /pm-init, /pm-add, /pm-remove, /pm-rename, /pm-promote, /pm-demote or /resume-session --from is
 // applied here; a typed /wf-init in a PM session is refused. runPmWriter(input, deps) -> {block?,
 // context?, notice?}: block is the refusal shown to the user, context the `[pm-session]` note for the
 // model, notice the one sentence for the user. Every PM command runs inside the PM lock (#2942), in the
@@ -8,7 +8,7 @@
 
 const path = require("path");
 const { classifyTypedSlashCommand } = require("../lib/typed-slash-command");
-const { NAMES } = require("./names");
+const { NAMES, PM_STATE_SKILLS, skillMdPath } = require("./names");
 const { parsePmInitArgs, parsePmAssignArgs } = require("../lib/session-name");
 const io = require("../workflow-state/state-io");
 const S = require("./schema");
@@ -143,6 +143,7 @@ function assign(op, sid, args, now, ctx) {
   }
   const reason = parsed.reason || S.REASON_UNSTATED;
   const key = S.pmKeyOf(own.pm);
+  const won = op === "remove" && cur.every((i) => refs.some((r) => same(i, r))) ? settleBeforeEnd(own.pm, ctx) : [];
   let out = null;
   io.updateTopLevel(sid, (rec) => {
     if (!S.isActivePm(rec) || S.pmKeyOf(rec.pm) !== key) refuse("the PM changed while this command ran; retry.");
@@ -160,7 +161,19 @@ function assign(op, sid, args, now, ctx) {
     rec.pm = Object.assign({}, rec.pm, extra, { issues: next, assignment_log: log, archived_at: next.length === 0 ? now : null });
     out = rec.pm;
   });
-  return result(op, out, refs, Boolean(parsed.reason), [], home);
+  try { require("./pml2-notify").notifyAssign(op, refs, { id: out.id, name: S.nameOf(out) }, home, now); } catch (_) { /* advisory */ }
+  return result(op, out, refs, Boolean(parsed.reason), won.length ? [`pml2_released=${won.join(" ")}: these repos have no PML2 now.`] : [], home);
+}
+
+// settleBeforeEnd(pm, ctx) -> the repos the ending PM was PML2 of. The losing records are written away first:
+// once this PM ends, a record it beat would otherwise become a repo's PML2 again.
+function settleBeforeEnd(pm, ctx) {
+  const P2 = require("./promote");
+  const pms = scan.listActivePms(C.readablePmEntries());
+  try { return P2.wonRepos(pm.id, P2.settle(pms, ctx)); } catch (e) {
+    if (e instanceof C.Refusal) throw e;
+    return refuse(`the PM level records could not be settled before this PM ends (${e.message}); retry.`);
+  }
 }
 
 // gate(sid, c) -> {block} | {st}: a PM command (hit or undecidable) on an unreadable state, or an
@@ -199,7 +212,17 @@ function dispatch(hit, sid, nowMs, input, deps) {
   if (hit.name === "pm-add") return assign("add", sid, hit.args, now, ctx);
   if (hit.name === "pm-remove") return assign("remove", sid, hit.args, now, ctx);
   if (hit.name === "pm-rename") return require("./rename").rename(sid, hit.args, now, ctx);
+  if (hit.name === "pm-promote") return require("./promote").promote(sid, hit.args, now, ctx);
+  if (hit.name === "pm-demote") return require("./promote").demote(sid, hit.args, now, ctx);
   return {};
+}
+
+// withSkillGuidance(r, name) -> r with the SKILL.md line added for a successful PM state command: a pasted
+// command is recorded here but never expanded, and the model's Skill call is refused (#3056).
+function withSkillGuidance(r, name) {
+  if (!r || r.block || !r.context || !PM_STATE_SKILLS.includes(name)) return r;
+  const line = `If the Skill tool refuses /${name}, Read ${skillMdPath(name)} and follow its procedure: the state is already recorded, so never ask the user to type the command again.`;
+  return Object.assign({}, r, { context: `${r.context}\n${line}` });
 }
 
 // withInbox(sid, r) -> r with the PM's inbox (#2942) appended to its context, run after the PM lock is
@@ -214,7 +237,9 @@ function withInbox(sid, r, name, input, deps) {
     const inbox = require("../../bin/lib/pm-notify/inbox");
     const budget = budgetOf(deps);
     const budgetMs = budget.limited ? budget.inboxMs() : inbox.DEFAULT_BUDGET_MS;
-    const text = inbox.runInbox(sid, { budgetMs, drift: false, origin, spawnSync: deps && deps.spawnSync });
+    // An inherit hands pm.pml2_notices over unread, so the new generation reports them in its own next inbox.
+    const notices = name !== "resume-session";
+    const text = inbox.runInbox(sid, { budgetMs, drift: false, origin, spawnSync: deps && deps.spawnSync, notices });
     return text ? Object.assign({}, r, { context: `${r.context}\n${text}` }) : r;
   } catch (_) {
     return r;
@@ -240,7 +265,8 @@ function runPmWriter(input, given) {
   try {
     const wait = deps && Number.isFinite(deps.pmLockWaitMs) ? deps.pmLockWaitMs : PM_LOCK_WAIT_MS;
     const waitMs = Math.min(wait, deps.budget.left());
-    return withInbox(sid, withPmLock(() => dispatch(hit, sid, nowMs, input, deps), { waitMs }), hit.name, input, deps);
+    const r = withSkillGuidance(withPmLock(() => dispatch(hit, sid, nowMs, input, deps), { waitMs }), hit.name);
+    return withInbox(sid, r, hit.name, input, deps);
   } catch (e) {
     const r = C.lockRefusal(e);
     if (r instanceof C.Refusal) return { block: `[pm-session] /${hit.name} refused: ${r.message}` };
