@@ -2,7 +2,7 @@
 # bin/review-loop-upstream — the upstream-inconsistency pause of the plan review loops (#2814).
 # list finds the tagged concerns of one review report; decide records the user's A/B/C/D or a
 # course-correction record; pick-upstream merges B return steps; return clears the review work
-# data at and after a step and bumps the cycle; accepted prints this cycle's C and
+# data at and after a step (the reset, not the return, moves the derived cycle); accepted prints this cycle's C and
 # course-correction rows. Tag owner: bin/lib/concern-ledger/upstream-tag.sh.
 # Procedure: skills/_shared/codex-review-loop/upstream-inconsistency-pause.md.
 #
@@ -86,7 +86,9 @@ resolve_ctl() {
     [ -n "$CTL" ] || die 1 "the session control dir could not be resolved"
     export CL_CONTROL_DIR="$CTL" CL_SESSION_ID="$SID"
 }
-ledger_of() { cl_ledger_path "${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}" "$SID" "$1"; }
+# plans_dir — the plans root every path builder and finalize share (WORKFLOW_PLANS_DIR or its default).
+plans_dir() { printf '%s' "${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}"; }
+ledger_of() { cl_ledger_path "$(plans_dir)" "$SID" "$1"; }
 ledger_max_round() { awk -F'|' '/^C[0-9]+\|/ {if ($5+0 > m) m = $5+0} END{if (m) print m}' "$1" 2>/dev/null; }
 
 # rm_given <path>... — remove each non-empty path.
@@ -124,7 +126,7 @@ cmd_decide() {
     [[ "$HASH" =~ ^[0-9a-f]{64}$ ]] || die 2 "--text-hash must be 64 lowercase hex"
     [ -n "$REASON" ] || die 2 "--reason is required"
     resolve_ctl
-    cyc="$(cl_upstream_cycle "$CTL" "$FMT")" || die 1 "the review cycle could not be read"
+    cyc="$(cl_upstream_cycle "$SID" "$FMT")" || die 1 "the review cycle could not be read"
     cl_upstream_is_listed "$CTL" "$FMT" "$cyc" "$ID" "$HASH" || die 2 "$ID with that text hash was not printed by the latest list of cycle $cyc"
     ledger="$(ledger_of "$FMT")" || die 2 "the ledger path could not be derived"
     presence=absent; [ -f "$ledger" ] && presence=present
@@ -190,12 +192,13 @@ jr_get() { awk -F'\t' -v k="$2" -v f="$3" '{sub(/\r$/,"")} $1==k && $2==f {print
 jr_has() { awk -F'\t' -v f="$2" -v s="$3" '{sub(/\r$/,"")} $1=="done" && $2==f && $3==s {x=1} END{exit !x}' "$1"; }
 
 # cmd_return — runs only once the workflow reset set --to back to pending, so a refused or failed
-# reset never leaves the step in place with its review state gone. The journal fixes the target cycle
-# of every format before any change; each stage of a format is marked done once it succeeds, and the
-# cycle reaching its target marks the format done, so a re-run after a partial failure resumes
-# without repeating a stage or bumping a cycle twice.
+# reset never leaves the step in place with its review state gone. It only clears: the review cycle
+# is derived from the workflow events (#3038), so the reset batch, not the return, moves it. Each
+# stage of a format is marked done in the journal once it succeeds, and a `returned` row marks the
+# format done, so a re-run after a partial failure resumes without repeating a stage. A journal from
+# the older version (with `target` rows) still resumes: those rows are ignored.
 cmd_return() {
-    local order ti f si ledger rnd rn last cyc tgt jr body st set=""
+    local order ti f si ledger rnd rn last jr st set=""
     need_fmt; resolve_ctl
     order="$(step_order)" || die 1 "VALID_STEPS could not be read"
     ti="$(step_index "$order" "$TO")"; [ -n "$ti" ] || die 2 "unknown step: ${TO:-<none>}"
@@ -207,32 +210,23 @@ cmd_return() {
     st="$(node "$SELF_DIR/workflow/read-step-status" --session "$SID" --step "$TO")" || die 1 "the workflow status of $TO could not be read"
     [ "${st%$'\r'}" = status=pending ] || die 3 "$TO is not reset ($st): emit <<WORKFLOW_RESET_FROM_$TO: …>> first, then re-run return"
     for f in $FORMATS; do
-        [ "$f" = "$FMT" ] || [ ! -e "$CTL/$f-upstream-return.tsv" ] || die 1 "an earlier return from $f did not finish: re-run it as recorded in $CTL/$f-upstream-return.tsv, or remove that file after checking each format's cycle"
+        [ "$f" = "$FMT" ] || [ ! -e "$CTL/$f-upstream-return.tsv" ] || die 1 "an earlier return from $f did not finish: re-run it as recorded in $CTL/$f-upstream-return.tsv, or remove that file after checking each format's work data"
     done
     jr="$CTL/$FMT-upstream-return.tsv"
     if [ -e "$jr" ]; then
         { [ -f "$jr" ] && [ -r "$jr" ]; } || die 1 "the return journal could not be read: $jr"
-        [ "$(jr_get "$jr" op "$FMT")" = "$TO" ] || die 1 "an earlier return did not finish: re-run it as recorded in $jr, or remove that file after checking each format's cycle"
+        [ "$(jr_get "$jr" op "$FMT")" = "$TO" ] || die 1 "an earlier return did not finish: re-run it as recorded in $jr, or remove that file after checking each format's work data"
     else
-        body="$(printf 'op\t%s\t%s' "$FMT" "$TO")"
-        for f in $set; do
-            cyc="$(cl_upstream_cycle "$CTL" "$f")" || die 1 "the review cycle of $f could not be read"
-            body+=$'\n'"$(printf 'target\t%s\t%s' "$f" "$((cyc + 1))")"
-        done
-        put_file "$jr" "$body" || die 1 "the return journal could not be written"
+        put_file "$jr" "$(printf 'op\t%s\t%s' "$FMT" "$TO")" || die 1 "the return journal could not be written"
     fi
     for f in $set; do
-        tgt="$(jr_get "$jr" target "$f")"
-        case "$tgt" in ''|*[!0-9]*) die 1 "the return journal has no target cycle for $f" ;; esac
-        cyc="$(cl_upstream_cycle "$CTL" "$f")" || die 1 "the review cycle of $f could not be read"
-        [ "$cyc" -eq "$tgt" ] && continue
-        [ "$((cyc + 1))" -eq "$tgt" ] || die 1 "the review cycle of $f changed since the return began ($cyc, target $tgt)"
+        jr_has "$jr" "$f" returned && continue
         ledger="$(ledger_of "$f")" || die 2 "the ledger path could not be derived"
-        rn="$(cl_round_path "${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}" "$SID" "$f")" || die 2 "the round path could not be derived"
+        rn="$(cl_round_path "$(plans_dir)" "$SID" "$f")" || die 2 "the round path could not be derived"
         rnd=""; [ -f "$ledger" ] && rnd="$(ledger_max_round "$ledger")"
         if [ -n "$rnd" ] && ! jr_has "$jr" "$f" finalized; then
             bash "$SELF_DIR/concern-ledger" finalize --session-id "$SID" --format "$f" --mode escalate \
-                --reason "upstream-return:$TO" --round "$rnd" >/dev/null || die 1 "finalize of $f failed"
+                --reason "upstream-return:$TO" --round "$rnd" --plans-dir "$(plans_dir)" >/dev/null || die 1 "finalize of $f failed"
             printf 'done\t%s\tfinalized\n' "$f" >> "$jr" || die 1 "the return journal could not be written"
         fi
         if ! jr_has "$jr" "$f" cleared; then
@@ -242,7 +236,9 @@ cmd_return() {
             rm -f -- "$ledger" "$rn" "$CTL/codex-context.$f.built" || die 1 "the work data of $f could not be removed"
             printf 'done\t%s\tcleared\n' "$f" >> "$jr" || die 1 "the return journal could not be written"
         fi
-        put_file "$CTL/$f-review-cycle.txt" "$tgt" || die 1 "the review cycle of $f could not be written"
+        # The pre-#3038 cycle file is never read; drop it so no stale copy outlives the return.
+        rm -f -- "$CTL/$f-review-cycle.txt" || die 1 "the old review cycle file of $f could not be removed"
+        printf 'done\t%s\treturned\n' "$f" >> "$jr" || die 1 "the return journal could not be written"
     done
     rm -f -- "$jr" || die 1 "the return journal could not be removed: $jr"
 }
@@ -250,7 +246,7 @@ cmd_return() {
 cmd_accepted() {
     local cyc f
     need_fmt; resolve_ctl
-    cyc="$(cl_upstream_cycle "$CTL" "$FMT")" || die 1 "the review cycle could not be read"
+    cyc="$(cl_upstream_cycle "$SID" "$FMT")" || die 1 "the review cycle could not be read"
     f="$CTL/$FMT-upstream-decisions.tsv"
     [ -f "$f" ] || return 0
     # --auto: only the automatic A rows `list` records; the default never prints them.

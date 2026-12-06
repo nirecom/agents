@@ -14,7 +14,8 @@ function sanctioned() {
     F.check(`session-inherit ${step}: no glossary refusal without a record`, res.ok === true, JSON.stringify(res));
     F.check(`session-inherit ${step}: ${step} is complete`, F.statusOf(s.sid, step) === "complete", F.statusOf(s.sid, step));
   }
-  // A RESET_FROM batch (its `reset` anchor) re-completes a prior step without a glossary record.
+  // A RESET_FROM batch (its `reset` anchor) re-asserts complete for a prior step that was not
+  // skipped, without a glossary record (#3038 S1-3: a skipped prior step gets no complete event).
   const { appendEvents } = require(path.join(F.ROOT, "hooks/workflow-state/state-io/events.js"));
   for (const step of F.GLOSSARY_STEPS) {
     const s = F.setupStep(`sanct-resetbatch-${step}`, step, F.VARIANT);
@@ -34,6 +35,23 @@ function sanctioned() {
     }
     F.check(`reset batch ${step}: no glossary refusal without a record`, res.ok === true, JSON.stringify(res));
     F.check(`reset batch ${step}: ${step} is complete`, F.statusOf(s.sid, step) === "complete", F.statusOf(s.sid, step));
+  }
+  // #3038 S1-3: a prior step that is raw skipped is kept skipped — the batch carries no complete
+  // event for it, so the glossary boundary has nothing to judge and the step is not promoted.
+  for (const step of F.GLOSSARY_STEPS) {
+    const s = F.setupStep(`sanct-resetskip-${step}`, step, F.VARIANT, { ownStatus: "skipped" });
+    const prev = process.cwd();
+    let res = { ok: true };
+    process.chdir(s.repo);
+    try {
+      appendEvents(s.sid, [{ kind: "reset", from_step: "pre_final_report_gate", reason: "fixture reset", provenance: "declared", origin: "reset-sentinel" }]);
+    } catch (e) {
+      res = { ok: false, code: e && e.code, message: String((e && e.message) || e) };
+    } finally {
+      process.chdir(prev);
+    }
+    F.check(`reset batch skipped ${step}: no glossary refusal`, res.ok === true, JSON.stringify(res));
+    F.check(`reset batch skipped ${step}: ${step} stays skipped`, F.statusOf(s.sid, step) === "skipped", F.statusOf(s.sid, step));
   }
   // #2709: "reset-sentinel" is no longer a caller-passable sanctioned token.
   const step = F.GLOSSARY_STEPS[0];

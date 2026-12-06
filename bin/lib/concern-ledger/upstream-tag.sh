@@ -116,11 +116,13 @@ cl_upstream_field() {
     return 0
 }
 
-# cl_upstream_cycle <ctl> <fmt> — the review cycle (file absent = 1); rc 1 when unreadable.
+# cl_upstream_cycle <sid> <fmt> — the review cycle derived from the workflow events (#3038 S3-6:
+# review-cycle.js); rc 1 when the state cannot be read. No cycle file is read, and no fallback to 1.
 cl_upstream_cycle() {
-    local f="$1/$2-review-cycle.txt" c
-    [ -e "$f" ] || { printf '1'; return 0; }
-    c="$(tr -d '\r\n ' < "$f" 2>/dev/null)" || return 1
+    local c
+    [ -n "$1" ] && [ -n "$2" ] || return 1
+    c="$(node "$CL_UPSTREAM_CHECKOUT/bin/lib/review-loop-upstream/review-cycle.js" --session "$1" --format "$2" 2>/dev/null)" || return 1
+    c="${c%$'\r'}"
     case "$c" in ''|*[!0-9]*) return 1 ;; esac
     printf '%s' "$c"
 }
@@ -191,14 +193,16 @@ cl_upstream_guard_reject() {
     return 0
 }
 
-# cl_upstream_accept <ledger> <id> <reason> — close a tagged concern when decisions.tsv beside
-# the ledger holds a C or course-correction for (current cycle, id, hash of the ledger body). 4 refused; 1 write failure.
+# cl_upstream_accept <ledger> <id> <reason> <sid> <fmt> — close a tagged concern when decisions.tsv
+# beside the ledger holds a C or course-correction for (current cycle of sid/fmt, id, hash of the ledger
+# body). Without sid or fmt the cycle cannot be derived: refused. 4 refused; 1 write failure.
 cl_upstream_accept() {
-    local ledger="$1" id="$2" reason="$3" row sev rest ctl fmt cyc h
+    local ledger="$1" id="$2" reason="$3" sid="${4:-}" fmt="${5:-}" row sev rest ctl cyc h
+    [ -n "$sid" ] && [ -n "$fmt" ] || return 4
     row="$(_cl_drift_row "$ledger" "$id")" || return 4
     IFS='|' read -r _ sev _ _ _ _ _ _ _ _ rest <<< "$row"
-    ctl="$(dirname "$ledger")"; fmt="$(basename "$ledger")"; fmt="${fmt%-concern-ledger.txt}"
-    cyc="$(cl_upstream_cycle "$ctl" "$fmt")" || return 4
+    ctl="$(dirname "$ledger")"
+    cyc="$(cl_upstream_cycle "$sid" "$fmt")" || return 4
     h="$(cl_upstream_text_hash "[$sev] $rest")"
     cl_upstream_is_resolved_choice "$(cl_upstream_prior_choice "$ctl" "$fmt" "$cyc" "$id" "$h")" || return 4
     _cl_dismiss_write "$ledger" "$id" "$reason" "$CL_UPSTREAM_ACCEPT_LABEL" "$CL_UPSTREAM_ACCEPT_LABEL" || return 1

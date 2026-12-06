@@ -1,5 +1,5 @@
 "use strict";
-// Wording of the RESET_FROM gate's answers (#2852, #3143). The ask block gives the user what the
+// Wording of the RESET_FROM gate's answers (#2852, #3143, #3038). The ask block gives the user what the
 // approval needs: this reset, why it asks, how many resets came before and the recent history.
 
 const { toDisplayLine: d } = require("../../lib/display-line");
@@ -26,6 +26,15 @@ function askReason(target, reason, result) {
     `why: ${d((result && result.why) || "unknown")}`,
     `reset count: ${rows.length} before this one`,
   ];
+  // #3038 S2-3: a structural ask that also hits the limit shows both; one approval crosses both.
+  if (result && result.structural) {
+    const limit = Array.isArray(result.limit) ? result.limit : [];
+    lines.push(
+      `structural reason: ${d(result.structural)}`,
+      `reentry limit (${REENTRY_LIMIT}) reached by this reset: ${d(limit.join(", "))}`,
+      "approving this ask approves both: the structural reason above and another reentry of those steps.",
+    );
+  }
   const recent = rows.slice(-RECENT_ROWS);
   if (recent.length > 0) {
     lines.push(`recent resets (last ${recent.length}):`);

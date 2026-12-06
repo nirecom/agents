@@ -58,16 +58,19 @@ function recordStepReentry(sessionId, step, o) {
   return appendEvents(sessionId, (events, view) => reentryEventFor(view, events, step, o) || [], { origin: o.origin });
 }
 
-// withReentry(batchOrBuilder, {cause, prefix, origin}) -> a builder that adds one step_reentry,
-// trigger `<prefix>:<seq of the pending step_status>`, per complete step the batch takes to pending.
+// withReentry(batchOrBuilder, {sid, cause, prefix, origin}) -> a builder that adds one step_reentry,
+// trigger `<prefix>:<seq of the pending step_status>`, per step the batch takes to pending that
+// reenters (#3038 reentersOnReset: complete, or a review row in the current window). o.sid is required.
 function withReentry(batchOrBuilder, o) {
+  if (!o || !o.sid) throw new Error("withReentry: o.sid is required");
+  const { reentersOnReset } = require("./reenters");
   return (events, view) => {
     let batch = typeof batchOrBuilder === "function" ? batchOrBuilder(events, view) : batchOrBuilder;
     if (batch === null || batch === undefined) batch = [];
     if (!Array.isArray(batch)) batch = [batch];
     const out = batch.slice();
     batch.forEach((e, i) => {
-      if (!e || e.kind !== "step_status" || e.status !== "pending" || !wasComplete(view, e.step)) return;
+      if (!e || e.kind !== "step_status" || e.status !== "pending" || !reentersOnReset(o.sid, events, view, e.step)) return;
       const r = reentryEventFor(view, events.concat(out), e.step, {
         cause: o.cause, triggerId: `${o.prefix}:${events.length + i + 1}`, origin: o.origin || e.origin, provenance: e.provenance,
       });

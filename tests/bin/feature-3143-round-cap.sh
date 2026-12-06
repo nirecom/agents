@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: bin/run-codex-review-loop, bin/review-loop-verdict, bin/lib/codex-review-loop/verdict-dispatch.sh
-# Tags: feature-3143, codex-review-loop, round-cap, review-record, cc-fallback, TL2, scope:issue-specific
+# Tags: feature-3143, codex-review-loop, round-cap, review-record, cc-fallback, TL2, scope:issue-specific, issue-3038, issue-3038
 #
 # #3143: a review loop's round is derived from the review record (review-rounds next-round),
 # not from the round-number file, and every loop is capped at CAP=2 with no extension round:
@@ -263,6 +263,36 @@ assert_not_contains "next-round on an unreadable state: no round is derived" "ro
 rr append --session "$sid" --format "$F" --counter-round 2 --exit 1 --verdict NEEDS_REVISION \
     --source codex --run-id 0fe10002
 assert_eq "append on an unreadable state: exit 1, no row" "1|1" "$R_RC|$(rows "$sid" "$F")"
+unset FX_ROUND_LOG
+case_end
+
+echo ""
+echo "=== E2 (#3038 S3-1): a reset of a pending step whose loop has a row restarts the loop at round 1 ==="
+# reset3038 <op> <sid> — seed: review_tests is the pending current step; reset: RESET_FROM_write_tests
+# through the real reset handler (3143 fixture), printing the unapplied messages, if any.
+reset3038() {
+    node -e '
+        const X = require(process.argv[1]);
+        const [op, sid] = process.argv.slice(2);
+        const E = op === "reset" ? X.env("f3143rc") : null;
+        const unapplied = E ? X.resetHandler(E, sid, "write_tests", "toolu_3143_rc").unapplied : [];
+        op === "seed" ? X.F.seed(sid, X.history("review_tests", []), {}) : E.cleanup();
+        process.stdout.write(unapplied.join(";"));
+    ' "$(np "$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-3143-reentry/fixture.js")" "$@"
+}
+case_begin "reset-of-pending-step-restarts-at-round-1" "bin/run-codex-review-loop"
+sid="e2"
+F=test-review
+seed_sid "$sid"
+reset3038 seed "$sid"
+export FX_ROUND_LOG="$FX_TMP/$sid-rounds.log"
+cap_loop "$sid" "$F"
+assert_eq "round 1 while review_tests is pending: exit 1, one row at round 1 reentry 0" "1|1|1|0" \
+    "$L_RC|$(rows "$sid" "$F")|$(row "$sid" "$F" -1 round)|$(row "$sid" "$F" -1 reentry)"
+assert_eq "the reset to write_tests applies" "" "$(reset3038 reset "$sid")"
+cap_loop "$sid" "$F"
+assert_eq "after the reset: the reviewer runs round 1 again, never round 2" "2|0" "$(launched "$F" 1)|$(launched "$F" 2)"
+assert_eq "after the reset: the new row is round 1 of reentry 1" "1|1" "$(row "$sid" "$F" -1 round)|$(row "$sid" "$F" -1 reentry)"
 unset FX_ROUND_LOG
 case_end
 

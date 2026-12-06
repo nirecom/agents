@@ -92,6 +92,8 @@ function collectIncompleteSteps({ state, commitSnapshot, sessionId, repoDir, doc
     // Worktree commits are intermediate: these steps are judged at the merge / worktree-end boundary.
     if (gate === "deferred-in-worktree" && worktree()) continue;
     if (step === "user_verification" && isWip) continue;
+    // #3038: a reset keeps a run_tests skip; outside a docs-only staged set the tests must run again.
+    if (step === "run_tests" && status === "skipped") incompleteReasons[step] = "skipped-not-docs-only";
     incomplete.push(step);
   }
   return { incomplete, incompleteReasons };

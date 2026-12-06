@@ -103,14 +103,20 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   `hooks/lib/sentinel-receipt.js` records each sentinel's receipt and outcome. The handler context keeps `signalFatal`
   as an alias of `pushUnapplied`; the other handlers were not renamed
 - `gate-reset-from-sentinel.js` (PreToolUse, matcher `Bash|runInTerminal|runCommands`, #2852) — lets a canonical
-  Bash `RESET_FROM` sentinel run without a prompt while no complete step in range reaches the step reentry limit
+  Bash `RESET_FROM` sentinel run without a prompt while no step it re-enters reaches the step reentry limit
   (#3143); `settings.json` has no static allow row for it. When the reset would take a step to the limit, it asks with
   `reentry-limit: <steps>` and records a `reentry_ask` bound to the call's `tool_use_id`; the reset handler applies
   the reset only when its own call carries that id, and otherwise writes nothing. A failed record or a missing
   `tool_use_id` denies. It also asks for a non-Bash tool, an unsafe sentinel body (`hasUnsafeSentinelBody`, shared
   with `scan-outbound.js`), a reset to a later step, a CONFIRM_* flag not off, or any error. The ask reason lists the
   past resets (`hooks/workflow-state/reentry/`). A valid B record of the user's upstream-inconsistency answer stands in
-  for the CONFIRM_* ask, and a reset that returns no step to pending is not counted (#3170): [../reset-gate-b-record.md](../reset-gate-b-record.md).
+  for the CONFIRM_* ask, and a reset that re-enters no step is not counted (#3170, #3038): [../reset-gate-b-record.md](../reset-gate-b-record.md).
+  `decideReset` (`hooks/gate-reset-from-sentinel/decide.js`, #3038) sorts every ask into three classes and judges
+  the limit between them: (c) an unreadable state, stream or reset rows asks before the limit is judged, and says so;
+  (b) an unknown step asks with the valid step names; (a) the structural asks above (later step, CONFIRM_* flag not
+  off, profile or checkpoint) are judged after the limit. When an (a) ask, or an error after the limit check, meets
+  a reached limit, the gate asks once with `<structural why>; reentry-limit: <steps>` and still records the
+  `reentry_ask`, so approving it approves both and the reset applies.
 - `record-upstream-b-answer.js` (PostToolUse, matcher: `AskUserQuestion`, #3170) — writes the `upstream_b_choice` events
   of a human B answer to the upstream-inconsistency dialog; fail-open. Contract: [../reset-gate-b-record.md](../reset-gate-b-record.md).
 - `stop-sentinel-unapplied-notice.js` (Stop) — backstop for #2877 / #2902: scans the transcript (`stop-sentinel-unapplied-notice/scan.js`)

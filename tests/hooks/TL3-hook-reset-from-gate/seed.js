@@ -39,11 +39,15 @@ function completeRange(from, to) {
   }
   return out;
 }
-// The batch hooks/workflow-mark/reset-handler.js writes for RESET_FROM_<target>.
-function resetEvents(target, reason) {
+// The batch hooks/workflow-mark/reset-handler.js writes for RESET_FROM_<target>. prior maps a step
+// before the target to its raw status (default complete); a skipped one keeps its skip (#3038 S1-3).
+function resetEvents(target, reason, prior) {
   const t = idx(target);
+  const before = prior || {};
   const out = [{ kind: "reset", from_step: target, reason, provenance: "declared", origin: "reset-sentinel" }];
-  for (let i = 0; i < t; i++) out.push(st(STEPS[i], "complete", "reset-sentinel"));
+  for (let i = 0; i < t; i++) {
+    if (before[STEPS[i]] !== "skipped") out.push(st(STEPS[i], "complete", "reset-sentinel"));
+  }
   for (let i = t; i < STEPS.length; i++) {
     out.push({ kind: "step_annotations_cleared", step: STEPS[i], provenance: "declared", origin: "reset-sentinel" });
     out.push(st(STEPS[i], "pending", "reset-sentinel"));
@@ -56,7 +60,9 @@ function seed(sid, cwd, prior) {
   const events = completeRange("workflow_init", CURRENT);
   for (let n = 1; n <= prior; n++) {
     events.push(...resetEvents(TARGET, `tl3 prior reset ${n}`));
-    // #3143: the reset handler also records one step_reentry per step that was complete.
+    // #3143 / #3038 S3-1: the reset handler records one step_reentry per step from the target on that
+    // reentersOnReset: raw complete, or pending with a review row in the current window. Here every
+    // step in [TARGET, CURRENT) is complete and the later steps are pending with no row.
     for (let i = idx(TARGET); i < idx(CURRENT); i++) {
       events.push({ kind: "step_reentry", step: STEPS[i], cause: "reset", trigger_id: `reset:tl3-${n}`, provenance: "declared", origin: ORIGIN });
     }

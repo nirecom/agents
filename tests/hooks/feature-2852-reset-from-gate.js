@@ -204,6 +204,15 @@ test("the hook reads the CONFIRM_* flags from AGENTS_MAIN_ROOT/.env", () => {
   expectDecision(runHook(sid, bash(sentinel("outline"))), "allow", "outline, all off");
   expectDecision(runHook(sid, bash(sentinel("outline")), { cfg: E.cfg({ CONFIRM_OUTLINE: "on" }) }), "ask", "outline, CONFIRM_OUTLINE=on");
 });
+test("#3038: a CONFIRM_* flag on no longer hides the reentry limit; the ask names both, the limit included", () => {
+  // decideReset judges the limit before the structural confirm ask returns, so a limit-reaching reset
+  // with a flag on answers "limit" with why "confirm-flag-not-off; reentry-limit: <steps>".
+  const sid = session([{ to: "outline", reason: "gamma-one" }, { to: "outline", reason: "gamma-two" }], "cfl");
+  const got = runHook(sid, bash(sentinel("outline")), { cfg: E.cfg({ CONFIRM_OUTLINE: "on" }) });
+  expectDecision(got, "ask", "third reset to outline, CONFIRM_OUTLINE=on");
+  assert.match(got.reason, /why: confirm-flag-not-off; reentry-limit: [^\n]*outline/, `why order: ${got.reason}`);
+  assert.match(got.reason, /RESET_FROM_outline needs your approval:/, got.reason);
+});
 caseEnd();
 
 caseBegin("ask-reason-block", "hooks/gate-reset-from-sentinel.js");

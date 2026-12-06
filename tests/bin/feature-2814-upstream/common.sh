@@ -92,6 +92,7 @@ UP_Q_TD="Every parser change needs a table-driven test."
 up_plan_path() { np "$(node "$UP_PAP" --stage "$1" --session "$2" 2>/dev/null)"; }
 up_write_plans() {
   local p
+  up_seed_state "$1"
   p="$(up_plan_path intent "$1")"; mkdir -p "$(dirname "$p")"
   printf '# Intent\n\n## Scope\n- %s\n- Every upstream conflict is reported with a tag. %s\n' "$UP_Q_LINE" "$UP_Q_SENT" > "$p"
   p="$(up_plan_path outline "$1")"; printf '# Outline\n\n## Approach\n- %s\n' "$UP_Q_OUTLINE" > "$p"
@@ -134,6 +135,27 @@ dec_lines() { if [ -f "$(dec_file "$1" "$2")" ]; then awk 'NF{n++} END{print n+0
 # dec_lines_manual — like dec_lines, minus the rows list records itself for auto-A (#3077 S3, reason auto-a).
 dec_lines_manual() { if [ -f "$(dec_file "$1" "$2")" ]; then awk -F'\t' 'NF{a=0; for(i=1;i<=NF;i++) if($i=="auto-a") a=1; if(!a) n++} END{print n+0}' "$(dec_file "$1" "$2")"; else printf 0; fi; }
 sum_of() { if [ -f "$1" ]; then cksum "$1" | cut -d' ' -f1,2; else printf 'absent'; fi; }
+# #3038 S3-5/S3-6: the review cycle is derived from the session's event stream (1 + the step's
+# step_reentry events + its window openers) and an unreadable state stops the CLI, so every fixture
+# session gets a state file (up_write_plans seeds it) and moves its cycle only through step_reentry.
+# up_seed_state <sid> — one workflow_init complete event, so the derived cycle reads 1.
+up_seed_state() {
+  run_with_timeout 30 node -e 'require(process.argv[1] + "/hooks/workflow-state/state-io/events").appendEvents(process.argv[2], [{ kind: "step_status", step: "workflow_init", status: "complete", provenance: "declared", origin: "fixture-2814" }]);' \
+    "$(np "$SCRIPT_CHECKOUT_ROOT")" "$1" >/dev/null 2>&1 || fail "up_seed_state $1" "appendEvents failed"
+}
+# up_reentry <sid> <step> — one step_reentry through the reentry module, as a reset batch records it.
+UP_REENTRY_N=0
+up_reentry() {
+  UP_REENTRY_N=$((UP_REENTRY_N + 1))
+  run_with_timeout 30 node -e 'const [m, sid, step, tr] = process.argv.slice(1); require(m).recordStepReentry(sid, step, { cause: "reset", triggerId: tr, origin: "fixture-2814" });' \
+    "$(np "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state/reentry")" "$1" "$2" "reset:fixture-2814-$UP_REENTRY_N" >/dev/null 2>&1 || fail "up_reentry $1 $2" "recordStepReentry failed"
+}
+# up_cycle <sid> <fmt> — the derived review cycle (bin/lib/review-loop-upstream/review-cycle.js), "rc=<n>" when it fails.
+up_cycle() {
+  local out rc=0
+  out="$(run_with_timeout 30 node "$(np "$SCRIPT_CHECKOUT_ROOT")/bin/lib/review-loop-upstream/review-cycle.js" --session "$1" --format "$2" 2>/dev/null)" || rc=$?
+  if [ "$rc" -eq 0 ]; then printf '%s' "${out%$'\r'}"; else printf 'rc=%s' "$rc"; fi
+}
 # up_mark <sid> <step> <status> — record a workflow step status in the pinned WORKFLOW_STATE_DIR.
 up_mark() {
   run_with_timeout 30 node -e 'require(process.argv[1] + "/hooks/workflow-state").markStep(process.argv[2], process.argv[3], process.argv[4]);' \

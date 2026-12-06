@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-state/reentry, hooks/workflow-state/state-io/events.js, hooks/workflow-mark/reset-handler.js, hooks/workflow-state/record-step-verdict.js, hooks/workflow-state/state-io/review-tests.js, hooks/workflow-state/delivery-settle.js, hooks/workflow-mark/delivery-boundary-reset.js, hooks/workflow-run-tests/record-run.js
-// Tags: TL2, step-reentry, workflow-state, event-stream, scope:issue-specific, pwsh-not-required
-// #3143 S1-S4: the three new event kinds validate; every path that takes a complete step back to
-// pending writes exactly one step_reentry in the same batch (trigger ids per S3), never twice for
-// one trigger and never for a step that was not complete; the excluded origins (workflow-init,
+// Tags: TL2, step-reentry, workflow-state, event-stream, scope:issue-specific, pwsh-not-required, issue-3038
+// #3143 S1-S4: the three new event kinds validate; every path that takes a reentering step back to
+// pending (#3038: complete, or pending with a current-window review row) writes exactly one
+// step_reentry in the same batch (trigger ids per S3), never twice for one trigger and never for any other step; the excluded origins (workflow-init,
 // cycle boundary, session-inherit) do not throw; any other unrecorded complete -> pending throws
 // reentry-unrecorded; the reentry window opens at a cycle boundary / session-inherit clear, and a
 // re-emitted workflow_init complete records reset reentries instead of reopening it.
@@ -58,7 +58,7 @@ test("step_reentry / reentry_approval / reentry_ask validate, malformed ones thr
 caseEnd();
 
 caseBegin("path-reset-handler", "hooks/workflow-mark/reset-handler.js");
-test("RESET_FROM writes one reset:<seq> reentry per step that was complete, none for pending steps", () => {
+test("RESET_FROM writes one reset:<seq> reentry per step that was complete, none for pending steps without a current-window row", () => {
   const sid = X.session("reset", "review_security", []);
   const before = X.events(sid).length;
   const r = X.resetHandler(E, sid, "write_code", "toolu_reset_path");
@@ -71,6 +71,15 @@ test("RESET_FROM writes one reset:<seq> reentry per step that was complete, none
     assert.strictEqual(e.trigger_id, `reset:${resetSeq}`);
     assert.ok(!("approved_by" in e), "no approval below the limit");
   }
+});
+test("RESET_FROM also writes a reset:<seq> reentry for a pending step with a review row in its current window (#3038)", () => {
+  const sid = X.session("reset-row", "review_security", []);
+  X.reviewRow(sid, "security-code", 0);
+  const before = X.events(sid).length;
+  const r = X.resetHandler(E, sid, "write_code", "toolu_reset_row");
+  assert.deepStrictEqual(r.unapplied, [], r.unapplied.join("\n"));
+  const got = newReentries(sid, before);
+  assert.deepStrictEqual(got.map((e) => e.step).sort(), ["review_security", "run_tests", "write_code"], JSON.stringify(got));
 });
 caseEnd();
 
@@ -86,7 +95,29 @@ test("a mark-step pending of a complete step writes one verdict:<seq> reentry; a
   assert.deepStrictEqual([got[0].step, got[0].cause, got[0].trigger_id], ["docs", "reset", `verdict:${pendingSeq(sid, "docs")}`]);
   before = X.events(sid).length;
   recordStepVerdict(sid, "push_branch", "pending", { gate: "sentinel" });
-  assert.deepStrictEqual(newReentries(sid, before), [], "push_branch was never complete");
+  assert.deepStrictEqual(newReentries(sid, before), [], "push_branch was never complete and has no review row");
+});
+test("a mark-step pending of a pending step with a current-window review row writes one verdict:<seq> reentry (#3038)", () => {
+  const { recordStepVerdict } = F.mod("hooks/workflow-state/record-step-verdict.js");
+  const sid = X.session("verdict-row", "review_security", []);
+  X.reviewRow(sid, "security-code", 0);
+  const before = X.events(sid).length;
+  const res = recordStepVerdict(sid, "review_security", "pending", { gate: "sentinel" });
+  assert.ok(res.ok, JSON.stringify(res));
+  const got = newReentries(sid, before);
+  assert.strictEqual(got.length, 1, JSON.stringify(got));
+  assert.deepStrictEqual([got[0].step, got[0].cause, got[0].trigger_id], ["review_security", "reset", `verdict:${pendingSeq(sid, "review_security")}`]);
+});
+test("re-emitting workflow_init complete records a reentry for a pending downstream step with a current-window row (#3038)", () => {
+  const { recordStepVerdict } = F.mod("hooks/workflow-state/record-step-verdict.js");
+  const sid = X.session("initrow", "review_security", []);
+  X.reviewRow(sid, "security-code", 0);
+  const before = X.events(sid).length;
+  const res = recordStepVerdict(sid, "workflow_init", "complete", { gate: "sentinel" });
+  assert.ok(res.ok, JSON.stringify(res));
+  const mine = newReentries(sid, before).filter((e) => e.step === "review_security");
+  assert.strictEqual(mine.length, 1, JSON.stringify(newReentries(sid, before)));
+  assert.match(mine[0].trigger_id, /^workflow-init:\d+$/);
 });
 test("re-emitting workflow_init complete records a reset reentry per complete downstream step and never restarts the count", () => {
   const { recordStepVerdict } = F.mod("hooks/workflow-state/record-step-verdict.js");

@@ -6,4 +6,5 @@ module.exports = Object.assign({},
   require("./format-step"),
   require("./window"),
   require("./count"),
+  require("./reenters"),
   require("./record"));

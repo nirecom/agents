@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2814-upstream-cli.sh
 # Tests: bin/review-loop-upstream, bin/lib/concern-ledger/upstream-tag.sh
-# Tags: TL2, review-loop, upstream-inconsistency, concern-ledger, security, idempotency, issue-2814, scope:issue-specific, pwsh-not-required, dup-group-keep:size-hard-limit
+# Tags: TL2, review-loop, upstream-inconsistency, concern-ledger, security, idempotency, issue-2814, scope:issue-specific, pwsh-not-required, dup-group-keep:size-hard-limit, issue-3038, review-cycle
 # #2814 T5 bin/review-loop-upstream. list: one TSV from the codex RAW and the three CC fallback
 # shapes, in every format; only tagged concerns; prior_choice keyed by cycle + id + exact body
 # (fallback ids remapped via seen.tsv); a codex-path candidate needs an open ledger ID AND its body
 # hash; an unreadable ledger fails closed; a tab or CR never shifts the 14 columns. decide records
 # A/B/C/D only for the latest listed pair (C alone accepts; a failed accept rolls it back); return
-# (exit 3 unless --to is pending) clears the work data at and after its step, bumps the cycle.
+# (exit 3 unless --to is pending) clears work data at and after its step; the cycle is #3038's derived one.
 # TL3 gap: live reviewers, AskUserQuestion and WORKFLOW_RESET_FROM_ are not driven; shapes are fixtures.
 set -uo pipefail
 
@@ -97,8 +97,8 @@ up_report raw "$UP_ROOT/pc-other.md" "1|HIGH|$T3"
 ls_run pc 1 "$UP_ROOT/pc-other.md"
 ck "prior: the chosen id with a different body carries no prior choice" "" "$(col_of "$UP_OUT" 1 9)"
 ck "prior: the different-body row is listed (precondition)" "1" "$(up_rows "$UP_OUT")"
-mkdir -p "$(up_ctl pc)"
-printf '2\n' > "$(up_ctl pc)/$FMT-review-cycle.txt"
+up_reentry pc detail
+ck "prior: one detail step_reentry derives cycle 2 (precondition)" "2" "$(up_cycle pc "$FMT")"
 ls_run pc 1 "$UP_ROOT/pc1.md"
 ck "prior: a C from the previous cycle no longer counts" "" "$(col_of "$UP_OUT" 1 9)"
 ck "prior: the cycle column shows the new cycle" "2" "$(up_col 1 "$UP_OUT")"
@@ -162,8 +162,7 @@ ck "fallback: round 2 lists only the hash seen in round 1" "1" "$(up_ids "$UP_OU
 up_write_plans fp
 up_report test "$UP_ROOT/fp1.md" "1|HIGH|$T1"
 ls_run fp 1 "$UP_ROOT/fp1.md"
-mkdir -p "$(up_ctl fp)"
-printf '2\n' > "$(up_ctl fp)/$FMT-review-cycle.txt"
+up_reentry fp detail
 ls_run fp 2 "$UP_ROOT/fp1.md"
 ck "fallback: a hash seen only in the previous cycle is not listed" "0|" "$UP_RC|$UP_OUT"
 case_end
@@ -291,16 +290,18 @@ for row in "${DEC_ROWS[@]}"; do
   if [ "$ch" = B ]; then
     up pick-upstream "$ret"
     ck "decide B: pick-upstream of the row's b_return_step gives clarify_intent" "0 clarify_intent" "$UP_RC $UP_OUT"
+    # #3038: the reset batch moves the cycle (a detail step_reentry); return only clears.
     up_mark "$sid" clarify_intent pending
+    up_reentry "$sid" detail
     up return --session "$sid" --to clarify_intent --from-format detail-plan
     ck "decide B: return to clarify_intent exits 0" "0" "$UP_RC"
-    ck "decide B: return bumps the cycle and clears the ledger" "2 yes" \
-      "$(f="$(up_ctl "$sid")/detail-plan-review-cycle.txt"; if [ -f "$f" ]; then tr -d '\r\n ' < "$f"; else printf 1; fi) $(yn test ! -e "$(up_ledger "$sid" detail-plan)")"
+    ck "decide B: the reset's cycle 2 stands, the ledger is cleared, no cycle file is written" "2 yes no" \
+      "$(up_cycle "$sid" detail-plan) $(yn test ! -e "$(up_ledger "$sid" detail-plan)") $(yn test -e "$(up_ctl "$sid")/detail-plan-review-cycle.txt")"
   else
     up list --session "$sid" --format detail-plan --round 2 --from-report "$UP_ROOT/$sid.md"
     ck "decide $ch: the next round lists the concern again with no prior choice" "0 1 " "$UP_RC $(up_rows "$UP_OUT") $(up_col 9 "$UP_OUT")"
-    ck "decide $ch: no return happened (cycle 1, ledger kept)" "no yes" \
-      "$(yn test -e "$(up_ctl "$sid")/detail-plan-review-cycle.txt") $(yn test -f "$(up_ledger "$sid" detail-plan)")"
+    ck "decide $ch: no return happened (derived cycle 1, ledger kept)" "1 yes" \
+      "$(up_cycle "$sid" detail-plan) $(yn test -f "$(up_ledger "$sid" detail-plan)")"
   fi
 done
 case_end
@@ -389,7 +390,8 @@ rt_seed() {
 }
 sums() { local f; for f in "$@"; do if [ -f "$f" ]; then cksum "$f" | cut -d' ' -f1,2; else printf 'absent\n'; fi; done; }
 cleared() { local c; c="$(up_ctl "$1")"; printf '%s %s %s' "$(yn test ! -e "$(up_ledger "$1" "$2")")" "$(yn test ! -e "$c/$2-round-number.txt")" "$(yn test ! -e "$c/codex-context.$2.built")"; }
-cycle_of() { local f; f="$(up_ctl "$1")/$2-review-cycle.txt"; if [ -f "$f" ]; then tr -d '\r\n ' < "$f"; else printf 1; fi; }
+# cycle_of <sid> <fmt> — the derived cycle (#3038); the reset batch's step_reentry moves it, return never does.
+cycle_of() { up_cycle "$1" "$2"; }
 
 case_begin "return-to-detail-clears-work-data" "bin/review-loop-upstream"
 up_write_plans rt
@@ -400,8 +402,11 @@ for f in outline-plan detail-plan test-review; do rt_seed rt "$f"; done
 SUM0="$(sums "${KEEP[@]}")"
 C="$(up_ctl rt)"
 up_mark rt detail pending
+up_reentry rt detail
+up_reentry rt review_tests
 up return --session rt --to detail --from-format detail-plan
 ck "return detail: exits 0" "0" "$UP_RC"
+ck "return detail: no cycle file is written" "no no" "$(yn test -e "$C/detail-plan-review-cycle.txt") $(yn test -e "$C/test-review-review-cycle.txt")"
 for f in detail-plan test-review; do
   ck "return detail: $f ledger, round counter and built marker are removed" "yes yes yes" "$(cleared rt "$f")"
   ck "return detail: $f keeps the escalate artifact" "yes" "$(yn test -f "$C/$f-unresolved-concerns.json")"
@@ -416,7 +421,7 @@ ck "return detail: plans, test files and test design are byte-identical" "$SUM0"
 ck "return detail: the kept-file sums are real (precondition)" "0" "$(printf '%s\n' "$SUM0" | grep -c absent || true)"
 up return --session rt --to detail --from-format detail-plan
 ck "return detail again: a second return still exits 0" "0" "$UP_RC"
-ck "return detail again: the cycle advances once more (one bump per return)" "3" "$(cycle_of rt detail-plan)"
+ck "return detail again: a return with no new reset leaves the cycle at 2 (the reset, not the return, moves it)" "2" "$(cycle_of rt detail-plan)"
 ck "return detail again: plans stay byte-identical" "$SUM0" "$(sums "${KEEP[@]}")"
 case_end
 
@@ -424,6 +429,7 @@ case_begin "return-to-write-tests-only-test-review" "bin/review-loop-upstream"
 up_write_plans rw
 for f in detail-plan test-review; do rt_seed rw "$f"; done
 up_mark rw write_tests pending
+up_reentry rw review_tests
 up return --session rw --to write_tests --from-format test-review
 ck "return write_tests: exits 0" "0" "$UP_RC"
 ck "return write_tests: test-review is cleared" "yes yes yes" "$(cleared rw test-review)"
@@ -441,9 +447,9 @@ for f in detail-plan test-review; do rt_seed rn "$f"; done
 C="$(up_ctl rn)"
 WORK=()
 for f in detail-plan test-review; do
-  WORK+=("$(up_ledger rn "$f")" "$C/$f-round-number.txt" "$C/codex-context.$f.built" "$C/$f-review-cycle.txt" "$C/$f-upstream-decisions.tsv")
+  WORK+=("$(up_ledger rn "$f")" "$C/$f-round-number.txt" "$C/codex-context.$f.built" "$C/$f-upstream-decisions.tsv")
 done
-W0="$(sums "${WORK[@]}")"
+W0="$(sums "${WORK[@]}") $(up_cycle rn detail-plan) $(up_cycle rn test-review)"
 ck "refused: the work data exists (precondition)" "8" "$(printf '%s\n' "$W0" | grep -vc absent)"
 while IFS='|' read -r label to ff st; do
   [ -n "$label" ] || continue
@@ -451,7 +457,7 @@ while IFS='|' read -r label to ff st; do
   up return --session rn --to "$to" --from-format "$ff" </dev/null
   ck "refused ($label): return exits 3" "3" "$UP_RC"
   ck_has "refused ($label): stderr asks for the reset first" "WORKFLOW_RESET_FROM_$to" "$UP_ERR"
-  ck "refused ($label): work data byte-identical, no return journal" "$W0|no" "$(sums "${WORK[@]}")|$(yn test -e "$C/$ff-upstream-return.tsv")"
+  ck "refused ($label): work data and derived cycles unchanged, no return journal" "$W0|no" "$(sums "${WORK[@]}") $(up_cycle rn detail-plan) $(up_cycle rn test-review)|$(yn test -e "$C/$ff-upstream-return.tsv")"
 done <<'TABLE'
 no recorded status (NONE)|detail|detail-plan|NONE
 complete|write_tests|test-review|complete
@@ -463,8 +469,7 @@ case_begin "accepted-current-cycle-only" "bin/review-loop-upstream"
 up_write_plans ac
 H="$(hash_for ac detail-plan 1 "$DT2")"
 up decide --session ac --format detail-plan --id C1 --text-hash "$H" --choice C --reason "reason-cycle-one"
-mkdir -p "$(up_ctl ac)"
-printf '2\n' > "$(up_ctl ac)/detail-plan-review-cycle.txt"
+up_reentry ac detail
 H="$(hash_for ac detail-plan 1 "$DT1")"
 up decide --session ac --format detail-plan --id C1 --text-hash "$H" --choice C --reason "reason-cycle-two"
 up accepted --session ac --format detail-plan

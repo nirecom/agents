@@ -69,7 +69,7 @@ B concerns are already recorded by `decide` (How to ask). Then:
 
 1. Pass every B concern's `b_return_step` to `review-loop-upstream pick-upstream <step>...`; it prints the most upstream step.
 2. The main conversation emits `<<WORKFLOW_RESET_FROM_<step>: upstream-inconsistency C<N>[,C<M>…]>>` once.
-3. Then run `review-loop-upstream return --session <sid> --to <step> --from-format <fmt>` once; it clears the loop work data (ledger, round count, built marker) of that step and every later format, and bumps the cycle. Plan files, test files and test design stay untouched.
+3. Only after that reset, run `review-loop-upstream return --session <sid> --to <step> --from-format <fmt>` once; it clears the loop work data (ledger, round count, built marker) of that step and every later format. The reset, not `return`, moves the cycle: the cycle is derived from the step's reentries. Plan files, test files and test design stay untouched.
    - `return` exits 3 and changes nothing while `<step>` is not pending (the reset was refused or failed); fix the reset, then re-run `return`.
 
 - When the skill of that step re-runs, pass it:
@@ -91,7 +91,7 @@ B concerns are already recorded by `decide` (How to ask). Then:
 ## Downstream after B
 
 - The steps the reset set back to pending also re-run as a diff revision of their existing artifacts; no downstream plan file is deleted.
-- Each revised downstream is reviewed from round 1 of the new cycle.
+- Each revised downstream is reviewed from round 1 of the new cycle; the reset's `step_reentry` record opens that round 1.
 - C records of an earlier cycle never apply to the new cycle's concerns.
 
 ## Approval screen

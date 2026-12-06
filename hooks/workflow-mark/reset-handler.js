@@ -11,82 +11,49 @@
 const { validateSkipReason } = require("./skip-reason");
 const { RESET_FROM_RE_DQ, RESET_FROM_LOOKSLIKE_RE } = require("../lib/sentinel-patterns");
 const { VALID_STEPS, readState, appendEvents, clearDeliveryProfile } = require("../workflow-state");
-const {
-  APPROVAL_GATED_STEPS,
-  UnapprovedCompletionError,
-  evaluateCompletionApproval,
-  recoveryFor,
-} = require("../workflow-state/completion-approval");
+const { UnapprovedCompletionError } = require("../workflow-state/completion-approval");
 const { recordRiskSignal } = require("../lib/risk-signal");
 const { NETWORK_EVIDENCE_STEPS } = require("../workflow-state/effective-state");
 const { upstreamBStamp } = require("./reset-handler/upstream-b");
+const { PriorStepNotSkippableError, assertPriorGatesApproved, priorStepEvents } = require("./reset-handler/prior-steps");
 
 const ORIGIN = "reset-sentinel";
 
-// The full event batch a reset from `fromStep` implies, in audit order.
-function buildResetEvents(fromStep, rawReason) {
+// The full event batch a reset from `fromStep` implies, in audit order. The prior steps are
+// re-asserted complete except a kept skip (#3038, prior-steps.js), judged on the pre-batch view and
+// events; a skip outside the skippable set throws PriorStepNotSkippableError.
+function buildResetEvents(fromStep, rawReason, view, events, sid) {
   const fromIndex = VALID_STEPS.indexOf(fromStep);
-  const events = [
+  const batch = [
     { kind: "reset", from_step: fromStep, reason: rawReason, provenance: "declared", origin: ORIGIN },
+    ...priorStepEvents(sid, fromStep, view, events, ORIGIN),
   ];
-
-  for (let i = 0; i < fromIndex; i++) {
-    events.push({
-      kind: "step_status",
-      step: VALID_STEPS[i],
-      status: "complete",
-      provenance: "declared",
-      origin: ORIGIN,
-    });
-  }
 
   // Everything from the target onward returns to a clean pending: the annotations
   // are cleared EXPLICITLY (a tombstone event) rather than by rebuilding the step
   // object, so the values they carried stay in the stream.
   for (let i = fromIndex; i < VALID_STEPS.length; i++) {
-    events.push({ kind: "step_annotations_cleared", step: VALID_STEPS[i], provenance: "declared", origin: ORIGIN });
-    events.push({
-      kind: "step_status",
-      step: VALID_STEPS[i],
-      status: "pending",
-      provenance: "declared",
-      origin: ORIGIN,
-    });
+    batch.push({ kind: "step_annotations_cleared", step: VALID_STEPS[i], provenance: "declared", origin: ORIGIN });
+    batch.push({ kind: "step_status", step: VALID_STEPS[i], status: "pending", provenance: "declared", origin: ORIGIN });
   }
-
-  return events;
+  return batch;
 }
 
-// resetReentries(fromStep, projection, events, toolUseId) -> {reentries} for the complete steps from
-// fromStep on (trigger reset:<seq of the reset event>), or {limit} when the reset takes a step to the
-// reentry limit and no valid reset-gate ask of this call approved it (#3143).
-function resetReentries(fromStep, projection, events, toolUseId) {
+// resetReentries(sid, fromStep, projection, events, toolUseId) -> {reentries} for the steps from fromStep
+// on that reenter (#3038 reentersOnReset: complete, or a review row in the current window; trigger
+// reset:<seq of the reset event>), or {limit} when the reset takes a step to the reentry limit and no
+// valid reset-gate ask of this call approved it (#3143).
+function resetReentries(sid, fromStep, projection, events, toolUseId) {
   const R = require("../workflow-state/reentry");
-  const limit = R.limitSteps(projection, events, fromStep);
+  const limit = R.limitSteps(projection, events, fromStep, sid);
   const ask = limit.length ? R.findValidResetAsk(events, fromStep, limit, toolUseId) : null;
   if (limit.length && !ask) return { limit };
   const triggerId = `reset:${events.length + 1}`;
-  const steps = (projection && projection.steps) || {};
-  const reentries = VALID_STEPS.slice(VALID_STEPS.indexOf(fromStep))
-    .filter((s) => (steps[s] || {}).status === "complete")
+  const reentries = R.stepsReenteringFrom(sid, events, projection, VALID_STEPS.indexOf(fromStep))
     .map((s) => R.reentryEventFor(projection, events, s, Object.assign({ cause: "reset", triggerId, origin: ORIGIN },
       limit.includes(s) ? { approvedBy: R.RESET_GATE_APPROVER, askSeq: ask.seq } : {})))
     .filter(Boolean);
   return { reentries };
-}
-
-// Approving the rollback is not approving the plans it re-completes (#2709): every gated step
-// before the target must already hold a verified approval, whatever its current status — a
-// complete step whose artifact changed since approval is refused too. Throws
-// UnapprovedCompletionError for the first one that does not; CONFIRM_<STAGE>=off waivers are
-// honoured here and stamped as confirm-flag-off by the ordinary completion boundary.
-function assertPriorGatesApproved(sessionId, fromStep, state) {
-  const fromIndex = VALID_STEPS.indexOf(fromStep);
-  for (const step of APPROVAL_GATED_STEPS) {
-    if (VALID_STEPS.indexOf(step) >= fromIndex) continue;
-    const verdict = evaluateCompletionApproval(sessionId, step, state);
-    if (!verdict.approved) throw new UnapprovedCompletionError(step, verdict.code, recoveryFor(step));
-  }
 }
 
 // #2795: a rollback to a plan step re-opens that stage and the later ones, so
@@ -148,7 +115,8 @@ function handle(ctx) {
     if (!VALID_STEPS.includes(fromStep)) {
       pushUnapplied(
         `workflow-mark: ERROR — unknown step "${fromStep}" for RESET_FROM; ` +
-        `state NOT changed. Valid steps: ${VALID_STEPS.join(", ")}.`
+        `state NOT changed. Valid steps: ${VALID_STEPS.join(", ")}. ` +
+        `Re-run with the correct name: echo "<<WORKFLOW_RESET_FROM_{step}: {reason}>>"`
       );
       return true;
     }
@@ -185,22 +153,31 @@ function handle(ctx) {
           // The evaluator resolves an ownerless inherited approval through upstream_session_id
           // and the event history, which the bare projection lacks.
           assertPriorGatesApproved(sessionId, fromStep,
-            Object.assign({}, readState(sessionId), { events: _events }, projection));
+            Object.assign({}, readState(sessionId), { events: _events }, projection), ctx.repoCwd);
+          // Built first: a prior skip outside the skippable set refuses before anything else is judged.
+          const batch = buildResetEvents(fromStep, rawReason, projection, _events, sessionId);
           const b = upstreamBStamp(sessionId, _events, fromStep, ctx.toolUseId);
           if (b.refused) {
             bRefused = true;
             return [];
           }
-          const r = resetReentries(fromStep, projection, _events, ctx.toolUseId);
+          const r = resetReentries(sessionId, fromStep, projection, _events, ctx.toolUseId);
           if (r.limit) {
             limitRefused = r.limit;
             return [];
           }
-          const batch = buildResetEvents(fromStep, rawReason);
           if (b.seq !== undefined) batch[0].upstream_b_seq = b.seq;
           return batch.concat(r.reentries);
         });
       } catch (e) {
+        if (e instanceof PriorStepNotSkippableError) {
+          pushUnapplied(
+            `workflow-mark: RESET_FROM_${fromStep} refused — prior-step-not-skippable: ${e.step} is skipped but outside ` +
+              `this session's skippable steps, so the reset cannot keep or complete it. Re-open it: ` +
+              `echo "<<WORKFLOW_RESET_FROM_${e.step}: {reason}>>"`
+          );
+          return true;
+        }
         if (!(e instanceof UnapprovedCompletionError)) throw e;
         pushUnapplied(
           `workflow-mark: RESET_FROM_${fromStep} refused — ${e.step} has no verified approval ` +

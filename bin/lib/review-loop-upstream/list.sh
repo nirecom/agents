@@ -128,7 +128,7 @@ cmd_list() {
     [ -f "$REPORT" ] || die 2 "--from-report does not exist: $REPORT"
     local cyc ledger seen line n text id h out="" rows="" prior restated t
     local -A open_hash=() open_text=() listed=()
-    cyc="$(cl_upstream_cycle "$CTL" "$FMT")" || die 1 "the review cycle could not be read"
+    cyc="$(cl_upstream_cycle "$SID" "$FMT")" || die 1 "the review cycle could not be read"
     ledger="$(ledger_of "$FMT")" || die 2 "the ledger path could not be derived"
     seen="$CTL/$FMT-upstream-seen.tsv"
     RLU_DEC="$CTL/$FMT-upstream-decisions.tsv"; RLU_PRESENCE=absent

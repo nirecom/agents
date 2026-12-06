@@ -19,12 +19,15 @@ function isReentryHeld(events, step) {
   return !(events || []).some((e) => e && e.kind === "reentry_approval" && e.step === step && e.seq > last.seq);
 }
 
-// limitSteps(view, events, target) -> the complete steps from target on that this reset takes to the limit.
-function limitSteps(view, events, target) {
+// limitSteps(view, events, target, sid) -> the steps from target on that this reset takes to the limit:
+// those that reenter (#3038 reentersOnReset — complete, or a review row in the current window). sid is
+// required: the review record is read by it, and a call without one throws rather than falling back.
+function limitSteps(view, events, target, sid) {
   const { VALID_STEPS } = require("../state-io/core");
-  const steps = (view && view.steps) || {};
+  const { reentersOnReset } = require("./reenters");
+  if (!sid) throw new Error("limitSteps: sid is required");
   return VALID_STEPS.slice(VALID_STEPS.indexOf(target)).filter((s) =>
-    (steps[s] || {}).status === "complete" && countReentries(events, s) + 1 >= REENTRY_LIMIT);
+    reentersOnReset(sid, events, view, s) && countReentries(events, s) + 1 >= REENTRY_LIMIT);
 }
 
 // findValidResetAsk — the latest reentry_ask, only when it is this call's, names target, covers
