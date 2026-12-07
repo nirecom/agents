@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+"use strict";
+// bin/jev-replay — replay past Jev inputs to measure the detail-skip rubric (#2985): mode rubric
+// compares two checkouts' rubric through Jev and `claude -p`; mode header checks that the
+// judgment header lines do not move Jev's p. Dispatch only: bin/lib/jev-replay/cli.js.
+require("./lib/jev-replay/cli").run(process.argv.slice(2));

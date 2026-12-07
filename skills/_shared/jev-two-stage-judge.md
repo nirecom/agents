@@ -15,6 +15,7 @@ Keep the caller's own `Model selected:` line unchanged.
 
 - Dispatch `subagent_type: <SUBAGENT>`; build its prompt per the Subagent Dispatch Prompts section of `rules/shell-commands.md`.
 - Pass the `JEV_INPUT_FILE` path and tell the subagent to read it first.
+- The judgment target is in the Jev input header (`point`, `target`); do not name it in the prompt.
 - Pass the `SOURCES_DIR` path: the header's `sources` lists file names only, because the Jev input is what Jev is sent.
 - Tell it to read the full copies listed under the header's `sources`, inside `SOURCES_DIR`, only when the Jev input marks a section truncated or absent, or the Jev input alone cannot decide; it reads no other file.
 - Tell it to answer undecidable when a section listed under `sources_unavailable` is truncated or absent and needed.

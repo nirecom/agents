@@ -173,9 +173,20 @@ function packBody(groups, texts, overCap, budget) {
   return { body: order.map((s) => parts[s] || "").join(""), states };
 }
 
+// The judgment target lines that follow `stage:` (#2985): the point, and on a skip point the
+// target whose checklist the subagent answers. The replay tool (bin/lib/jev-replay) builds the
+// same lines, so a replayed "with header" input has the production bytes.
+function judgmentHeaderLines(point, target) {
+  const lines = [];
+  if (point) lines.push(`point: ${point}`);
+  if (target) lines.push(`target: ${target}`);
+  return lines;
+}
+
 // buildJevInput(sid, stage, tid, required, opts) -> {file, text, sha256, sections, truncated,
 // included, copies, sources, sources_sha256, sources_dir, artifacts_sha256, sources_failed,
-// sources_failed_reasons}. opts.planSections: the stage's plan sections in priority order.
+// sources_failed_reasons}. opts.planSections: the stage's plan sections in priority order;
+// opts.point / opts.target: the judgment target named in the header.
 // artifacts_sha256 names every source artifact present at query time (null when it could not
 // be hashed whole): the fingerprint a settle re-checks.
 function buildJevInput(sid, stage, tid, required, opts = {}) {
@@ -205,6 +216,7 @@ function buildJevInput(sid, stage, tid, required, opts = {}) {
   // The Jev input leaves the machine: a copy is named by its file name only, and the caller
   // learns the directory from query's SOURCES_DIR line.
   const headerOf = (stateOf) => [`stage: ${stage}`]
+    .concat(judgmentHeaderLines(opts.point, opts.target))
     .concat(order.map((s) => `${s}: ${stateOf(s)}`))
     .concat(["sources:"], copied.map((s) => path.basename(copies[s].path)))
     .concat([`sources_unavailable: ${failed.length ? failed.join(",") : "-"}`]).join("\n");
@@ -226,4 +238,4 @@ function buildJevInput(sid, stage, tid, required, opts = {}) {
   };
 }
 
-module.exports = { MAX_JEV_INPUT_CHARS, jevInputPath, answerPath, buildJevInput };
+module.exports = { MAX_JEV_INPUT_CHARS, jevInputPath, answerPath, buildJevInput, judgmentHeaderLines };

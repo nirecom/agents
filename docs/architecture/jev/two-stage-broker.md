@@ -84,6 +84,14 @@ with its Steps blocks (English or Japanese heading) moved to the end so the cut 
 there, and the intent takes whatever remains. The input is sufficient when at
 least one plan section is full or truncated.
 
+The header also names the judgment target, right after `stage:`: `point:` always,
+and on a skip point `target:` (the plan stage whose checklist is answered). The
+subagent reads the Jev input first, so it takes its target from these lines
+instead of from its prompt: one input then fixes what both Jev and the subagent
+judge (#2985). A subagent finding another point named there declines rather than
+answering the wrong checklist; `bin/jev-replay header` measured that the added
+lines leave Jev's answers on earlier inputs unchanged.
+
 The Jev input is what Jev is sent, so it names the copies by file name only.
 `query` prints their directory separately (`SOURCES_DIR`), and the caller hands
 it to the subagent.
