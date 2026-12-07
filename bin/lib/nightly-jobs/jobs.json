@@ -1,0 +1,11 @@
+[
+  {
+    "name": "qcd-kpi",
+    "bin": "bin/qcd-kpi",
+    "args": ["measure"]
+  },
+  {
+    "name": "audit-test-debt",
+    "bin": "bin/audit-test-debt"
+  }
+]

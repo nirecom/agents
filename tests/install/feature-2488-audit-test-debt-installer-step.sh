@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/install/feature-2488-audit-test-debt-installer-step.sh
 # Tests: install/linux/audit-test-debt.sh, install.sh
-# Tags: TL2, scope:issue-specific, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only
+# Tags: TL2, scope:issue-specific, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only, nightly-jobs
 # TL3 gap (what this test does NOT catch):
 # - install.sh running this step on a real Linux / macOS host and the real cron / systemd / launchd job firing
 # Closest-to-action mitigation: run install.sh once per OS, then list the job (crontab -l / systemctl --user list-timers / launchctl list).
@@ -11,9 +11,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # The installer step for the test debt audit schedule reads AUDIT_TEST_DEBT_SCHEDULE (default on) through
 # bin/get-config-var --is-off: off unregisters, on / unset registers, any other value warns naming the value
-# and exits 1 with neither, and a config failure fails the step. It registers the main checkout's
-# bin/audit-test-debt (AGENTS_MAIN_ROOT, else the parent of git's common dir), never a linked worktree's.
-# Every run goes through a copied tree with no .env, so the developer's own .env never picks the branch.
+# and exits 1 with neither, and a config failure fails the step. Since #3228 the step calls
+# install/linux/nightly-jobs-schedule.sh (the #2488 schedule script is gone), so the job it registers runs the
+# main checkout's bin/nightly-jobs (AGENTS_MAIN_ROOT, else the parent of git's common dir), never a linked
+# worktree's. Every run goes through a copied tree with no .env, so the developer's own .env never picks the branch.
 
 ROOT="$(make_tmp)"
 readonly ROOT
@@ -24,7 +25,8 @@ mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR"
 unset CLAUDE_CODE_SESSION_ID XDG_CONFIG_HOME AUDIT_TEST_DEBT_SCHEDULE GIT_DIR GIT_WORK_TREE
 export NO_LOG=true
 STEP_REL="install/linux/audit-test-debt.sh"
-SCHED_REL="install/linux/audit-test-debt-schedule.sh"
+SCHED_REL="install/linux/nightly-jobs-schedule.sh"
+OLD_SCHED_REL="install/linux/audit-test-debt-schedule.sh"
 NEUTRAL="$ROOT/neutral"
 mkdir -p "$NEUTRAL"
 
@@ -50,7 +52,7 @@ tree() {
   mkdir -p "$d/install/linux" "$d/bin" "$d/hooks"
   cp "$SCRIPT_CHECKOUT_ROOT/$STEP_REL" "$d/$STEP_REL" 2>/dev/null
   cp "$SCRIPT_CHECKOUT_ROOT/$SCHED_REL" "$d/$SCHED_REL"
-  cp "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" "$SCRIPT_CHECKOUT_ROOT/bin/audit-test-debt" "$d/bin/"
+  cp "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" "$SCRIPT_CHECKOUT_ROOT/bin/nightly-jobs" "$SCRIPT_CHECKOUT_ROOT/bin/audit-test-debt" "$d/bin/"
   cp -r "$SCRIPT_CHECKOUT_ROOT/hooks/lib" "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state" "$d/hooks/"
   rm -f "$d/.env" "$d/.env.local"
 }
@@ -67,10 +69,11 @@ step() {
 branch() { mkdir -p "$ROOT/$1/home"; printf '%s' "$ROOT/$1"; }
 ck() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want=[$2] got=[$3] out=$(tr '\n' ' ' <"${D:-/dev/null}/out" 2>/dev/null)"; fi; }
 ready() { [ -f "$SCRIPT_CHECKOUT_ROOT/$STEP_REL" ] && return 0; fail "$1" "not implemented: $STEP_REL"; return 1; }
-jobs_in() { if [ -f "$1/crontab" ]; then grep -c 'audit-test-debt' "$1/crontab"; else printf '0'; fi; }
-# names <text> <dir> — 1 when <text> holds <dir>/bin/audit-test-debt in any of git-bash's path forms.
+jobs_in() { if [ -f "$1/crontab" ]; then grep -c '# agents:nightly-jobs' "$1/crontab"; else printf '0'; fi; }
+old_jobs_in() { if [ -f "$1/crontab" ]; then grep -c '# agents:audit-test-debt' "$1/crontab"; else printf '0'; fi; }
+# names <text> <dir> — 1 when <text> holds <dir>/bin/nightly-jobs in any of git-bash's path forms.
 names() {
-  local p="$2/bin/audit-test-debt" m u
+  local p="$2/bin/nightly-jobs" m u
   m="$(command -v cygpath >/dev/null 2>&1 && cygpath -m "$p" || printf '%s' "$p")"
   u="$(command -v cygpath >/dev/null 2>&1 && cygpath -u "$p" || printf '%s' "$p")"
   local t="${1,,}" f
@@ -81,16 +84,19 @@ MSTEP="$MAIN/$STEP_REL"
 
 case_begin "config-branches" "install/linux/audit-test-debt.sh"
 if ready "config branches"; then
+  ck "fixture: the tree holds no #2488 schedule script" "no" "$([ -e "$MAIN/$OLD_SCHED_REL" ] && echo yes || echo no)"
   D="$(branch unset)"
   step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN"; ck "unset: exits 0" "0" "$?"
   ck "unset: registers one job" "1" "$(jobs_in "$D")"
-  ck "unset: the job names the main checkout's bin/audit-test-debt" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$MAIN")"
+  ck "unset: the job names the main checkout's bin/nightly-jobs" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$MAIN")"
   D="$(branch on)"
   printf '0 1 * * * /usr/bin/keep-me\n' >"$D/crontab"
+  printf "0 3 * * * cd '/xroot' && '/xroot/bin/audit-test-debt' >>'/xroot/audit-test-debt.log' 2>&1 # agents:audit-test-debt\n" >>"$D/crontab"
   step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=on; ck "on: first run exits 0" "0" "$?"
   step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=on; ck "on: second run exits 0" "0" "$?"
   ck "on: two runs leave one job" "1" "$(jobs_in "$D")"
-  ck "on: the job names the main checkout's bin/audit-test-debt" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$MAIN")"
+  ck "on: the #2488 audit-test-debt job is gone" "0" "$(old_jobs_in "$D")"
+  ck "on: the job names the main checkout's bin/nightly-jobs" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$MAIN")"
   step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=off; ck "off: exits 0" "0" "$?"
   ck "off: removes the job" "0" "$(jobs_in "$D")"
   ck "off: keeps the unrelated line" "1" "$(grep -c 'keep-me' "$D/crontab" 2>/dev/null)"
@@ -124,7 +130,7 @@ if ready "linked worktree"; then
   D="$(branch linked)"
   step "$D" "$WT/$STEP_REL" -u AGENTS_MAIN_ROOT AUDIT_TEST_DEBT_SCHEDULE=on; ck "the worktree's step exits 0" "0" "$?"
   ck "it registers one job" "1" "$(jobs_in "$D")"
-  ck "the job names the main checkout's bin/audit-test-debt" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$REPO")"
+  ck "the job names the main checkout's bin/nightly-jobs" "1" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$REPO")"
   ck "the job does not name the linked worktree" "0" "$(names "$(cat "$D/crontab" 2>/dev/null)" "$WT")"
 fi
 case_end

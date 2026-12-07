@@ -352,8 +352,10 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   source consumed by `subagent-start.js` (which injects `PLAN_LANG` for every subagent type
   whenever the policy is not noop, so a mis-dispatched `general-purpose` planner still receives
   it). Fail-open: any error yields `{}`.
-  Wording SSOT, every injection point and the autonomous-run re-injection (`conv-lang-reinject.js`):
-  [lang-directives.md](../lang-directives.md).
+  Wording SSOT, every injection point and the autonomous-run re-injection (`conv-lang-reinject.js`,
+  which carries `CONV_LANG` and, in a PM session, the PM instructions + QCD-KPI block through the shared
+  `hooks/lib/periodic-reinject.js`; SessionStart and PostCompact reset its baseline):
+  [lang-directives.md](../lang-directives.md). QCD-KPI block: [qcd-kpi.md](../qcd-kpi.md#injection).
 - `codegraph-context-inject.js` (UserPromptSubmit) — forwards the upstream CodeGraph prompt-hook's
   OUTPUT as `additionalContext`, without ever running `codegraph install` (which would rewrite
   `~/.claude/CLAUDE.md` and register the hook itself). Gated three ways before it spawns anything:

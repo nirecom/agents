@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/lib/user-instructions.js, hooks/session-start.js, hooks/post-compact.js
-// Tags: TL2, hooks, user-instructions, session-start, post-compact, truncation, utf8, scope:issue-specific, lang, plan-lang, fail-open, html-comment, session-title, removal
+// Tags: TL2, hooks, user-instructions, session-start, post-compact, truncation, utf8, scope:issue-specific, lang, plan-lang, fail-open, html-comment, session-title, removal, pm-session, qcd-kpi, issue-3228
 // #2240 Change 4 (#2731 rename): user-instructions.md at the agents checkout root is injected under a
 // "[user-instructions]" header at SessionStart and PostCompact only — never at UserPromptSubmit or
 // SubagentStart. Absent, empty or blank -> nothing; over 4096 bytes -> cut on a UTF-8 boundary + marker.
@@ -326,5 +326,35 @@ test("capwithheader-and-stripcomments-exported", verdict(() => {
     eq([count(s, "あ"), String(s).includes("�"), /truncated at 10 bytes\]$/.test(String(s).trimEnd())], [3, false, true], `[chars, U+FFFD, marker] in ${show(s)}`);
   });
   check("E5: stripComments removes an inline <!-- --> comment", () => eq(L.stripComments("x<!-- y -->z"), "xz", "stripped"));
+}));
+caseEnd();
+
+// #3228 S8: a PM session gets the QCD-KPI block after the duties block from both hooks, and both hooks
+// move the reinject baseline to the transcript size (resetBaseline). The md is the real duties md.
+caseBegin("pm-session-gets-qcd-kpi-block", "hooks/session-start.js");
+test("pm-session-gets-qcd-kpi-block", verdict(() => {
+  const P = require("../lib/pm-state-fixture");
+  const sid = P.uuid(0x32283001);
+  P.seedPm(sid, P.pm({ id: "pm-uiqcd00001", name: "PM-ui", issues: [5301] }));
+  const state = path.join(TMP, "agents-state-qcd");
+  fs.mkdirSync(path.join(state, "logs"), { recursive: true });
+  fs.writeFileSync(path.join(state, "logs", "qcd-kpi-ledger.jsonl"), JSON.stringify({ kpi_id: "Q6", kpi_set_version: 1, definition_hash: "h", method: "deterministic", status: "measured", reason: null, value: 200, components: {}, unit: "h", measured_at: new Date().toISOString(), baseline: 24, soft: { breached: false, terms: [], reference: false }, hard: { breached: true, terms: ["abs"], reference: false }, owner_pm: "pm-uiqcd00001", priority: 1, cadence: "daily" }) + "\n");
+  fs.writeFileSync(path.join(TRANSCRIPTS, `${sid}.jsonl`), "x".repeat(200 * 1024));
+  const env = { AGENTS_STATE_DIR: state, PM_INSTRUCTIONS_MD_PATH: path.join(ROOT, "skills", "_shared", "pm-supervisor-duties.md") };
+  const base = () => (require(path.join(ROOT, "hooks", "lib", "control-sidecar")).readSidecar(sid, "conv-lang-reinject.json") || {}).baselineBytes;
+  for (const [hook, name] of [["session-start.js", "SessionStart"], ["post-compact.js", "PostCompact"]]) {
+    let ctx = "";
+    check(`Q1: ${name} gives the PM session the QCD-KPI block after the duties block`, () => {
+      ctx = run(hook, ev(sid, name), env);
+      const at = [ctx.indexOf("[pm-instructions role=pm "), ctx.indexOf("[qcd-kpi")];
+      eq([at[0] >= 0, at[1] > at[0], /^Q6 HARD /m.test(ctx)], [true, true, true], `[duties, qcd after duties, Q6 line] in ${show(ctx.slice(-500))}`);
+    });
+    check(`Q2: ${name} moves the reinject baseline to the transcript size`, () => {
+      fs.rmSync(path.join(TRANSCRIPTS, `${sid}.jsonl`));
+      fs.writeFileSync(path.join(TRANSCRIPTS, `${sid}.jsonl`), "y".repeat(name === "SessionStart" ? 150 * 1024 : 260 * 1024));
+      run(hook, ev(sid, name), env);
+      eq(base(), fs.statSync(path.join(TRANSCRIPTS, `${sid}.jsonl`)).size, "baselineBytes");
+    });
+  }
 }));
 caseEnd();

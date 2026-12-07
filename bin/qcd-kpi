@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+"use strict";
+// bin/qcd-kpi — measure the QCD-KPI set into the ledger, or show the latest rows. Dispatch only; the logic
+// is bin/lib/qcd-kpi/cli.js. Usage: qcd-kpi measure [--now ISO] [--set file] [--source-registry file]
+//                                  qcd-kpi show [--id KPI]
+// Exit 0 ok, 1 invalid set or runtime error, 2 usage.
+const path = require("path");
+const { main } = require(path.join(__dirname, "lib", "qcd-kpi", "cli.js"));
+
+main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {
+  process.stderr.write(`qcd-kpi: ${(e && e.stack) || e}\n`);
+  process.exitCode = 1;
+});

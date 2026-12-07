@@ -18,11 +18,13 @@ const { readHookInput } = require("./lib/read-stdin");
 
 let sessionId = null;
 let hookCwd = null;
+let transcriptPath = null;
 const hookInput = readHookInput();
 if (hookInput.kind === "ok") {
   try {
     sessionId = hookInput.input.session_id || null;
     hookCwd = typeof hookInput.input.cwd === "string" ? hookInput.input.cwd : null;
+    transcriptPath = typeof hookInput.input.transcript_path === "string" ? hookInput.input.transcript_path : null;
   } catch (e) {}
 }
 
@@ -123,6 +125,8 @@ try {
     const pmInstructions = require("./lib/pm-instructions").getPmInstructionsInjection(sessionId, { deadline: createDeadline({ hookTimeoutMs: 5000 }), cwd: hookCwd });
     if (pmInstructions) lines.push(pmInstructions);
   } catch (_e) { /* fail-open */ }
+  // #3228 S8: this turn already carries every reinject payload, so the growth count restarts here.
+  try { require("./lib/periodic-reinject").resetBaseline(sessionId, transcriptPath); } catch (_e) { /* fail-open */ }
 
   try {
     const userInstructions = require("./lib/user-instructions").getUserInstructionsInjection();

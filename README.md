@@ -370,29 +370,39 @@ The template documents every setting inline; the sections below cover only what 
   whose per-repo divergence would break the framework's own contract — `AGENTS_MAIN_ROOT`,
   `ENFORCE_WORKTREE`, `WORKFLOW_PLANS_DIR`, and similar — so those always resolve from the global `.env`.
 
-### Scheduled test debt audit
+### Scheduled nightly jobs
 
-The test debt audit runs the default branch's whole suite, pins tests that already fail, and opens a
-pull request against the test debt ledger, so one broken test does not block every session
-([details](docs/architecture/claude-code/test-debt-audit.md)). The installer registers it by default;
-set `AUDIT_TEST_DEBT_SCHEDULE=off` in `.env` and re-run the installer to remove it. The job runs daily
-at 03:00 as the maintenance class: it yields the host's test lanes to your own test runs and keeps one
-lane of its own (`TEST_MAX_JOBS_MAINTENANCE` caps it).
+One nightly task runs `bin/nightly-jobs`, which runs its jobs in order:
+
+- The test debt audit runs the default branch's whole suite, pins tests that already fail, and opens a
+  pull request against the test debt ledger, so one broken test does not block every session
+  ([details](docs/architecture/claude-code/test-debt-audit.md)). It runs as the maintenance class: it
+  yields the host's test lanes to your own test runs and keeps one lane of its own
+  (`TEST_MAX_JOBS_MAINTENANCE` caps it).
+- `bin/qcd-kpi measure` measures the QCD-KPI and records them in the QCD-KPI ledger, which PM sessions
+  read ([details](docs/architecture/claude-code/qcd-kpi.md)). Without the task, PM sessions show every
+  QCD-KPI as unmeasured.
+
+The installer registers the task by default, daily at 03:00; set `AUDIT_TEST_DEBT_SCHEDULE=off` in
+`.env` and re-run the installer to remove it.
 
 The installer calls these scripts; you can also run them by hand:
 
 ```bash
-install/linux/audit-test-debt-schedule.sh               # macOS: launchd; Linux: systemd user timer, else crontab
-install/linux/audit-test-debt-schedule.sh --uninstall
+install/linux/nightly-jobs-schedule.sh               # macOS: launchd; Linux: systemd user timer, else crontab
+install/linux/nightly-jobs-schedule.sh --uninstall
 ```
 
 ```powershell
-.\install\win\audit-test-debt-schedule.ps1              # Windows scheduled task "audit-test-debt"
-.\install\win\audit-test-debt-schedule.ps1 -Uninstall
+.\install\win\nightly-jobs-schedule.ps1              # Windows scheduled task "agents-nightly-jobs"
+.\install\win\nightly-jobs-schedule.ps1 -Uninstall
 ```
 
-The job runs the main checkout by absolute path, even when the installer runs from a linked worktree:
-after moving the checkout (or, on Linux and macOS, changing the Node install), run the installer again. Try one run first with `bin/audit-test-debt --dry-run`.
+A host that has the former `audit-test-debt` task moves over when the installer runs again: it removes
+the old task first, and registers nothing if that removal fails.
+The task runs the main checkout by absolute path, even when the installer runs from a linked worktree:
+after moving the checkout (or, on Linux and macOS, changing the Node install), run the installer again.
+Try one run first with `bin/audit-test-debt --dry-run`.
 
 ## Contributing
 

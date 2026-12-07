@@ -335,6 +335,8 @@ try {
   const pmInstructions = require("./lib/pm-instructions").getPmInstructionsInjection(sessionId, { deadline: dl, reserveMs: TAIL_RESERVE_MS, cwd: hookCwd });
   if (pmInstructions) lines.push(pmInstructions);
 } catch (_e) { /* fail-open */ }
+// #3228 S8: this turn already carries every reinject payload, so the growth count restarts here.
+try { require("./lib/periodic-reinject").resetBaseline(sessionId, transcriptPath); } catch (_e) { /* fail-open */ }
 try {
   const userInstructions = require("./lib/user-instructions").getUserInstructionsInjection();
   if (userInstructions) lines.push(userInstructions);
