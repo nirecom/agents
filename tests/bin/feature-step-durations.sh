@@ -56,11 +56,11 @@ out="$(node "$SD" --session aaaaaaaa)"
 rc=$?
 assert_eq "$rc" "0"
 case "$out" in
-  *"| aaaaaaaa | - | state | 1.0 | 1.0 | (0.0) | 1.0 |"*) pass "md summary row for state session" ;;
+  *"| aaaaaaaa | - | state | 1.0 | 1.0 | (0.0) | (0.0) | 1.0 |"*) pass "md summary row for state session" ;;
   *) fail "md summary row for state session" "$out" ;;
 esac
 case "$out" in
-  *"| outline | "*" | 20 | (0) | 20 |"*"| detail | "*" | 40 | (0) | 40 |"*) pass "md segments from complete events" ;;
+  *"| outline | "*" | 20 | (0) | (0) | 20 |"*"| detail | "*" | 40 | (0) | (0) | 40 |"*) pass "md segments from complete events" ;;
   *) fail "md segments from complete events" "$out" ;;
 esac
 case_end
@@ -72,8 +72,8 @@ case_end
 
 case_begin "transcript-user-wait-excluded" "bin/step-durations/sources.js"
 out="$(node "$SD" --session bbbbbbbb --format csv)"
-assert_eq "$(printf '%s\n' "$out" | tr -d '\r' | awk -F, '$1=="segment" && $5=="outline"{print $9"/"$10"/"$11}')" "35.0/30.0/5.0"
-assert_eq "$(printf '%s\n' "$out" | tr -d '\r' | awk -F, '$1=="session"{print $8"/"$9"/"$10"/"$11}')" "60.0/60.0/30.0/30.0"
+assert_eq "$(printf '%s\n' "$out" | tr -d '\r' | awk -F, '$1=="segment" && $5=="outline"{print $9"/"$10"/"$11"/"$12}')" "35.0/30.0/0.0/5.0"
+assert_eq "$(printf '%s\n' "$out" | tr -d '\r' | awk -F, '$1=="session"{print $8"/"$9"/"$10"/"$11"/"$12}')" "60.0/60.0/30.0/0.0/30.0"
 case_end
 
 case_begin "csv-header-and-rows" "bin/step-durations/render.js"
@@ -81,7 +81,7 @@ out="$(node "$SD" --format csv --session aaaaaaaa)"
 first="$(printf '%s\n' "$out" | head -n 1)"
 first="${first#"$BOM"}"
 first="${first%"$CR"}"
-assert_eq "$first" "kind,session,title,source,segment,start,end,wall_min,span_min,wait_min,net_min"
+assert_eq "$first" "kind,session,title,source,segment,start,end,wall_min,span_min,wait_min,peer_wait_min,net_min"
 assert_eq "$(printf '%s\n' "$out" | grep -c "^session,$SID_A,")" "1"
 assert_eq "$(printf '%s\n' "$out" | grep -c "^segment,$SID_A,")" "2"
 case_end

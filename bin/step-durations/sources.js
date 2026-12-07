@@ -1,5 +1,5 @@
 "use strict";
-// Per-session segments and user-wait intervals, read from the workflow state file
+// Per-session segments and user / peer wait intervals, read from the workflow state file
 // (<sid>.json events) when it exists and estimated from the transcript otherwise.
 const fs = require("fs");
 const path = require("path");
@@ -65,8 +65,11 @@ function isSentinelBash(c) {
   return c.name === "Bash" && !!c.input && typeof c.input.command === "string" && c.input.command.includes("<<WORKFLOW_");
 }
 
+// A meta resume sent by another Claude session ends a peer wait; any other meta resume stays a user wait.
+const waitKindOf = (rec) => (rec.origin && rec.origin.kind === "peer" ? "peer" : "user");
+
 async function scanTranscript(file) {
-  const r = { title: "", first: null, last: null, skills: [], waits: [] };
+  const r = { title: "", first: null, last: null, skills: [], waits: [], userWaitCount: 0 };
   const toolWaitOpen = new Map();
   let prevTs = null;
   // First stop_hook_summary since the last user/assistant record: the idle that a meta resume ends.
@@ -98,17 +101,17 @@ async function scanTranscript(file) {
     } else if (rec.type === "user") {
       for (const c of Array.isArray(content) ? content : []) {
         if (c && c.type === "tool_result" && toolWaitOpen.has(c.tool_use_id)) {
-          r.waits.push([toolWaitOpen.get(c.tool_use_id), ts]);
+          r.waits.push({ kind: "user", a: toolWaitOpen.get(c.tool_use_id), b: ts });
           toolWaitOpen.delete(c.tool_use_id);
         }
       }
       const t = textOf(content);
       if (rec.isMeta && rec.turnCompanion) continue;
       if (rec.isMeta && !isTaskNotification(rec, t)) {
-        if (stopTs !== null && ts > stopTs) r.waits.push([stopTs, ts]);
+        if (stopTs !== null && ts > stopTs) r.waits.push({ kind: waitKindOf(rec), a: stopTs, b: ts });
         stopTs = null;
       } else if (t !== null && !rec.isMeta && !rec.isCompactSummary && !NOT_HUMAN.test(t) && prevTs !== null && ts > prevTs) {
-        r.waits.push([prevTs, ts]);
+        r.waits.push({ kind: "user", a: prevTs, b: ts });
         stopTs = null;
       } else if (!rec.isMeta) {
         stopTs = null;
@@ -117,6 +120,7 @@ async function scanTranscript(file) {
     // Queue / attachment / system records written just before a prompt must not move the wait start.
     if (rec.type === "assistant" || (rec.type === "user" && textOf(content) === null)) prevTs = ts;
   }
+  r.userWaitCount = r.waits.filter((w) => w.kind === "user").length;
   r.waits = union(r.waits);
   return r;
 }
@@ -178,24 +182,46 @@ function transcriptSegments(t) {
   return collapseInstant(segs);
 }
 
-// Prompt waits, AskUserQuestion waits and duplicated branches overlap; count each instant once.
+// Prompt waits, AskUserQuestion waits and duplicated branches overlap; count each instant once per kind.
 function union(waits) {
   const merged = [];
-  for (const [a, b] of waits.slice().sort((x, y) => x[0] - y[0])) {
-    const last = merged[merged.length - 1];
-    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
-    else merged.push([a, b]);
+  const lastOf = new Map();
+  for (const { kind, a, b } of waits.slice().sort((x, y) => x.a - y.a)) {
+    const last = lastOf.get(kind);
+    if (last && a <= last.b) { last.b = Math.max(last.b, b); continue; }
+    const w = { kind, a, b };
+    merged.push(w);
+    lastOf.set(kind, w);
   }
   return merged;
 }
 
-function overlap(waits, s, e) {
+// Peer waits with every user-wait instant cut out (waits already merged per kind), so that
+// net = span - wait - peerWait deducts an instant covered by both kinds once.
+function peerOnly(waits) {
+  const user = waits.filter((w) => w.kind === "user").sort((x, y) => x.a - y.a);
+  const out = [];
+  for (const p of waits) {
+    if (p.kind !== "peer") continue;
+    let a = p.a;
+    for (const u of user) {
+      if (u.b <= a || u.a >= p.b) continue;
+      if (u.a > a) out.push({ kind: "peer", a, b: u.a });
+      a = Math.max(a, u.b);
+      if (a >= p.b) break;
+    }
+    if (a < p.b) out.push({ kind: "peer", a, b: p.b });
+  }
+  return out;
+}
+
+function overlap(waits, s, e, kind) {
   let sum = 0;
-  for (const [a, b] of waits) sum += Math.max(0, Math.min(b, e) - Math.max(a, s));
+  for (const w of waits) if (w.kind === kind) sum += Math.max(0, Math.min(w.b, e) - Math.max(w.a, s));
   return sum;
 }
 
-const EMPTY_TRANSCRIPT = Object.freeze({ title: "", first: null, last: null, skills: [], waits: [] });
+const EMPTY_TRANSCRIPT = Object.freeze({ title: "", first: null, last: null, skills: [], waits: [], userWaitCount: 0 });
 
 // One row per session that has at least one segment; the period filters on the first segment's start.
 // stateDirs: every state root in priority order; a sid present in several is read from the first.
@@ -216,14 +242,19 @@ async function collectSessions({ transcriptBase, stateDirs, sessionPrefix, from,
     if (!segs || segs.length === 0) continue;
     const start = segs[0].s;
     if (start < from || start >= to) continue;
-    for (const g of segs) g.w = overlap(t.waits, g.s, g.e);
+    const peer = peerOnly(t.waits);
+    for (const g of segs) {
+      g.w = overlap(t.waits, g.s, g.e, "user");
+      g.pw = overlap(peer, g.s, g.e, "peer");
+    }
     const gross = segs.reduce((a, g) => a + (g.e - g.s), 0);
     const wait = segs.reduce((a, g) => a + g.w, 0);
+    const peerWait = segs.reduce((a, g) => a + g.pw, 0);
     // Whole-session wall clock; without a transcript it falls back to the workflow span.
     const wall = t.first !== null ? t.last - t.first : gross;
-    rows.push({ sid, title: t.title, source, segs, gross, wait, wall, start });
+    rows.push({ sid, title: t.title, source, segs, gross, wait, peerWait, wall, start });
   }
   return rows.sort((a, b) => a.start - b.start);
 }
 
-module.exports = { collectSessions, findTranscripts, scanTranscript, stateSegments, transcriptSegments, union, overlap };
+module.exports = { collectSessions, findTranscripts, scanTranscript, stateSegments, transcriptSegments, union, overlap, peerOnly };

@@ -139,6 +139,33 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: A workflow step from `workflow_init` through detail, where what to build and how is decided.
 - **Related**: [workflow.md](../architecture/claude-code/workflow.md)
 
+### QCD-KPI
+
+- **Definition**: An indicator of the quality, cost or delivery of the agents workflow, defined in a QCD-KPI set and measured nightly; more are added over time, and aggregates such as `bin/step-durations` output count as QCD-KPI too.
+  A PM session sees the broken ones in its injected QCD-KPI block.
+- **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md)
+
+### QCD-KPI baseline
+
+- **Definition**: The reference value a ratio term of a QCD-KPI threshold is measured against; per QCD-KPI the QCD-KPI set fixes it or lets it follow the value in the good direction only, and the QCD-KPI ledger keeps it.
+- **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#qcd-kpi-baseline)
+
+### QCD-KPI ledger
+
+- **Definition**: The append-only record where `bin/qcd-kpi` writes one row per QCD-KPI per measurement, carrying the id, the QCD-KPI set version and the definition hash.
+  Readers follow an id across set versions; a change of the hash only marks where the definition changed.
+- **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#qcd-kpi-ledger)
+
+### QCD-KPI set
+
+- **Definition**: A versioned collection of QCD-KPI definitions holding, per QCD-KPI, its definition, unit, judgment method, QCD-KPI threshold and owning PM; `bin/qcd-kpi` and the PM injection read it.
+- **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#qcd-kpi-set)
+
+### QCD-KPI threshold
+
+- **Definition**: The two lines of one QCD-KPI: SOFT warns and HARD makes the countermeasure top priority; each line breaks when any of its terms breaks, and `.env` can override them.
+- **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#judgment)
+
 ### reset allowance
 - **Definition**: The number of `RESET_FROM` sentinels a session may still run without a permission prompt; it starts at 2, drops by 1 for each reset the hook allows, and returns to 2 when the user approves a reset to a pre-implementation step.
 - **Related**: [hooks.md](../architecture/claude-code/settings/hooks.md)

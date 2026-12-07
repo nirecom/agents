@@ -1,11 +1,11 @@
-# audit-test-debt.ps1 - installer step for the daily test debt audit task (#2488)
+# audit-test-debt.ps1 - installer step that registers or removes the nightly jobs task (#2488, #3228)
 # Usage: .\audit-test-debt.ps1
 # AUDIT_TEST_DEBT_SCHEDULE (default on) through bin\get-config-var.ps1 -IsOff: off removes the task; on or
-# unset registers it; any other value is named in a warning and the step exits 1 with neither, so a
-# mistyped value surfaces at install time instead of silently picking a branch; a config failure fails
-# the step. The task runs the main checkout's bin/audit-test-debt ($env:AGENTS_MAIN_ROOT, else the parent
-# of git's common dir), never a linked worktree's. The schedule script runs in this process, never in a
-# child shell, so Invoke-InstallStep reads its outcome directly.
+# unset registers it through nightly-jobs-schedule.ps1; any other value is named in a warning and the step
+# exits 1 with neither, so a mistyped value surfaces at install time; a config failure fails the step.
+# The task runs the main checkout's bin/nightly-jobs (test debt audit, QCD-KPI measurement;
+# $env:AGENTS_MAIN_ROOT, else the parent of git's common dir), never a linked worktree's. The schedule
+# script runs in this process, never in a child shell, so Invoke-InstallStep reads its outcome directly.
 # POSIX counterpart: install/linux/audit-test-debt.sh.
 
 Set-StrictMode -Version Latest
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 
 $name = 'AUDIT_TEST_DEBT_SCHEDULE'
 $checkout = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
-$schedule = Join-Path $PSScriptRoot 'audit-test-debt-schedule.ps1'
+$schedule = Join-Path $PSScriptRoot 'nightly-jobs-schedule.ps1'
 $getConfigVar = Join-Path $checkout 'bin' 'get-config-var.ps1'
 
 function Get-MainRoot {
@@ -51,7 +51,7 @@ switch ($kind.Code) {
     }
     3 {
         $value = (Invoke-GetConfigVar -Name $name).Out
-        Write-Warning "audit-test-debt: $name='$value' is neither on nor off; the test debt audit task is left as it is"
+        Write-Warning "audit-test-debt: $name='$value' is neither on nor off; the nightly jobs task is left as it is"
         exit 1
     }
     default {

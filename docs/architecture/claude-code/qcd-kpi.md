@@ -1,0 +1,194 @@
+# QCD-KPI
+
+The agents workflow is judged by ten QCD-KPI agreed in #3218: quality (Q1-Q7), delivery (D1) and cost (C1, C2).
+Without standing measurement nobody notices when one gets worse, and nobody knows who acts or when.
+This document owns how a QCD-KPI is defined, measured, judged, recorded and delivered to the PM sessions (#3228).
+The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-supervisor-duties.md` (`## PM session`); this document does not repeat them.
+
+## Flow
+
+| Stage | Who | Reads | Writes |
+|---|---|---|---|
+| Measure | `bin/qcd-kpi measure`, run nightly by `bin/nightly-jobs` | QCD-KPI set, sources, `.env` | QCD-KPI ledger |
+| Deliver | PM injection at SessionStart, PostCompact and the periodic re-injection | QCD-KPI ledger only | `additionalContext` of a PM session |
+| Act | PML2 and the owning PM | the injected QCD-KPI block | `bin/peer-msg` (`bin/pm-notify` carries only workflow-session notification points) |
+
+Every QCD-KPI of set v1 is measured by the nightly job, never by a hook: a hook misses sessions that never reach session close, and with `AUTO_MERGE_PR=off` a human merges on the web, so no local hook sees the merge.
+Hooks only read the QCD-KPI ledger, which keeps PostCompact inside its 5000 ms deadline.
+A PM never runs `bin/qcd-kpi`.
+
+## QCD-KPI set
+
+A QCD-KPI set is a versioned JSON file `bin/lib/qcd-kpi/sets/v<N>.json` with `version`, `adopted_at` and `kpis`.
+`bin/qcd-kpi` measures with the newest shipped version.
+Adding a QCD-KPI takes a new set version and, when needed, a new source in the registry; the QCD-KPI ledger, the judge and the injection stay untouched.
+
+| Field | Meaning |
+|---|---|
+| `id` | Stable id (`Q1`). Never reused for another meaning |
+| `title`, `unit`, `subject`, `window`, `formula` | What is measured; `unit`, `subject`, `window`, `formula` are the meaning fields |
+| `method` | `deterministic` or `jev` |
+| `jev_part` | Optional `{method: "jev", desc}`: the part of a deterministic row that Jev would judge |
+| `cadence` | `daily` or `weekly` |
+| `source` | Name of a source in `bin/lib/qcd-kpi/sources/registry.js` |
+| `owner_pm` | PM id of the owning PM (a PM name can change; #3205) |
+| `priority` | Order of the QCD-KPI in the injection and in the PML2 slot assignment (1 first) |
+| `good` | `down` or `up`: the good direction of the value |
+| `baseline` | `{mode: "fixed", value}` or `{mode: "tracking"}` (QCD-KPI baseline, below) |
+| `soft`, `hard` | The two lines of the QCD-KPI threshold, each an array of terms |
+| `activation` | Optional `{soft?, hard?}` condition lists (below) |
+
+Set v1 holds the ten QCD-KPI of #3218 v3.1; `bin/lib/qcd-kpi/sets/v1.json` is the only place their values (title, baseline, SOFT/HARD terms, cadence, owner, priority) are written, and `bin/qcd-kpi show` prints the latest row of each.
+
+C1's token weights live only in its `formula` in `v1.json`; they assume the ratio of Anthropic's standard prices, and a change of weights is a change of meaning.
+The dismissal line of the user's operating rules (an open-issue count) is kept outside the QCD-KPI set; Q1's HARD line in `v1.json` is set to break before it.
+
+### Id stability
+
+`bin/qcd-kpi` refuses to measure, writes nothing to the QCD-KPI ledger and exits 1 when a shipped set fails validation:
+
+1. One version holds an id once.
+2. An id keeps the meaning it had in every earlier version, so cross-version aggregation needs only the id.
+3. An id may return after a version without it, with the same meaning.
+
+`definition_hash` is the sha256 of the canonical JSON of the meaning fields.
+It is recorded in every row and never filters an aggregation; a reader marks the point where it changes within an id's series as a definition change (`bin/qcd-kpi show`).
+
+## Judgment
+
+One judge (`bin/lib/qcd-kpi/judge.js`) serves every QCD-KPI.
+A line (SOFT or HARD) breaks when any one of its terms breaks (OR).
+The boundary is strict: a value equal to the line never breaks.
+One line holds at most one term of each kind, so each term has exactly one `.env` name.
+
+| Term | Breaks when (`good=down`; `up` mirrors it) |
+|---|---|
+| `{kind: "abs", value}` | value > `value` |
+| `{kind: "ratio", tolerance}` | value > QCD-KPI baseline × (1 + `tolerance`); `tolerance` 0 is allowed |
+| `{kind: "target", value, due, shape: "deadline"}` | at or after `due`, value > `value` |
+| `{kind: "target", value, due, shape: "linear", start?}` | value > the straight line from `start` (`{date, value}`, default `adopted_at` and the QCD-KPI baseline) to `value` at `due` |
+
+A term reads the component named by its optional `on`, else the value.
+A missing component never breaks the term; the reason is kept on the row.
+Q4 uses this: its source returns the merges with an open MEDIUM-or-higher concern as the value and those with an open HIGH as `components.high`, and the HARD term carries `on: "high"`.
+
+### QCD-KPI baseline
+
+- `fixed`: the value written in the QCD-KPI set.
+- `tracking`: restored from the newest measured row of the same id and set version, then moved only in the good direction (`min` for `good=down`). With no such row, the current value becomes the QCD-KPI baseline, so the first measurement of a version never breaks a ratio term.
+- Only a new set version moves a QCD-KPI baseline in the bad direction. Deleting the QCD-KPI ledger restarts tracking from the next value.
+
+Q2 reads "grew since last time" as "grew above the minimum so far": once worse, its HARD line stays broken until the value returns to that minimum.
+
+### Activation and reference lines
+
+`activation.soft` / `activation.hard` list conditions that must all hold before that line counts.
+Until then the line is still judged and recorded, with `reference: true`; the injection labels it as a reference line and PML2 takes no HARD action on it.
+Conditions are evaluated at measurement time by the registry in `bin/lib/qcd-kpi/activation.js`; v1 knows only `{kind: "issue-closed", issue}`.
+A failed or unknown evaluation counts as unmet (the safe side) and its reason is kept on the row.
+
+In v1 only Q4's HARD line has a condition (`v1.json` names the issue): it stays a reference line until the issue that clears stale open rows from the concern-ledger records Q4 reads closes. Q4's SOFT line has no condition.
+
+### `.env` overrides
+
+`QCD_<ID>_<SOFT|HARD>_<ABS|RATIO|TARGET>=<number>` replaces the number of that term: the tolerance of a ratio term, the value of an abs or target term (`QCD_Q1_HARD_RATIO=0.03`).
+Overrides are read from the config `.env` at the agents checkout root only; `.env.local` and the process environment are not read, because the nightly run has no project context.
+An empty or non-numeric value leaves the set's number in place.
+`QCD_MAX_SESSIONS` (default 5) is read by the injection, not by the judge: it is the number of session slots PML2 assigns to the owning PMs of broken HARD lines.
+
+## Sources
+
+A source is `measure(ctx) -> {value, components?, reason?} | {unmeasured: reason}`, where `ctx` is `{now, window, formula, gh, git, roots}`.
+Each source has one deadline, the source timeout (default `DEFAULT_TIMEOUT_MS` in `bin/lib/qcd-kpi/cli.js`; `QCD_KPI_SOURCE_TIMEOUT_MS` overrides it).
+Sources call `gh` and `git` synchronously, which blocks the event loop, so each call is killed at the time left before the deadline and a source that returns after it counts as timed out.
+A source that throws, hangs, times out, is unknown or returns no number becomes an `unmeasured` row with the reason, and the run goes on.
+
+| Source | Ids | Reads |
+|---|---|---|
+| `gh-issues.js` | Q1, Q3, Q5, Q6, D1 | GitHub issues and merged PRs through `gh`; Q3 and Q6 match issue and PR references on repo and number (`gh repo view` gives the measured repo) |
+| `test-debt.js` | Q2 | `tests/test-debt-ledger.tsv` on `origin/main`, as left by the audit-test-debt job that completed by the previous night; with no completed audit run, or the newest one older than 30 h, Q2 is unmeasured |
+| `merge-review.js` | Q4 | merged PRs → closing issues → sessions holding them (matched on repo and number; a bare `#N` is the measured repo) → `<format>-concern-ledger.txt` rows with `STATE=open`; unmatched PRs are counted in `reason` (`unmatched=<n>`) |
+| `user-waits.js` | Q7 | `bin/step-durations` user waits minus the AskUserQuestion dialogs Jev answered (`askuser-routes.jsonl`), per session, floored at 0 |
+| `token-share.js` | C1 | usage of the main and subagent transcripts, each `message.id` once |
+| `step-reentry.js` | C2 | review_tests segments of the workflow state, minus one, per session |
+
+The Jev parts of Q3 (whether a candidate really fixed the PR) and Q5 (sampling of issues closed without a PR) are not implemented: those rows carry `jev_part: "unmeasured"` and the injection lists them as unmeasured, rather than a stub value.
+
+## QCD-KPI ledger
+
+`<resolveLogDir()>/qcd-kpi-ledger.jsonl` (`~/.agents/logs`, or `$AGENTS_STATE_DIR/logs`), append-only and rotated by `hooks/lib/jsonl-rotating-log.js`.
+One row is one measurement of one QCD-KPI:
+
+| Field | Content |
+|---|---|
+| `kpi_id`, `kpi_set_version`, `definition_hash` | Identity; `kpi_id` is never null |
+| `method`, `status`, `reason` | `status` is `measured` or `unmeasured` |
+| `value`, `components`, `unit` | The measurement |
+| `jev_part` | `"unmeasured"`, only on rows whose set row has a `jev_part` |
+| `measured_at`, `baseline` | When, and the QCD-KPI baseline used |
+| `soft`, `hard` | `{breached, terms, reference}` each |
+| `owner_pm`, `priority`, `cadence` | Copied from the set so the injection never reads the set |
+
+The reader (`hooks/lib/qcd-kpi/ledger.js`) reads `.3`, `.2`, `.1`, then the live file, skips blank lines and counts corrupt ones.
+`latestById()` keeps the last row per id, unmeasured rows included; `series(id)` marks each row whose `definition_hash` differs from the one before.
+Aggregation keys on `kpi_id` alone, across set versions.
+
+## Cadence
+
+`hooks/lib/qcd-kpi/cadence.js` holds both rules as pure functions, shared by the CLI and the injection.
+A nightly run is not exactly 24 h apart, so "due" leaves slack and "stale" waits for two missed periods.
+
+| Cadence | Measured again after | Stale after |
+|---|---|---|
+| `daily` | 20 h | 48 h |
+| `weekly` | 156 h (6 days 12 h) | 14 days |
+
+A stale QCD-KPI shows as unmeasured in the injection: the nightly job is not installed, failed, or stopped measuring it.
+
+## Injection
+
+For a PM session, `hooks/lib/pm-instructions/inject.js` appends the QCD-KPI block (`hooks/lib/qcd-kpi/inject.js`) after the duties block.
+The events that carry it are rows of the injection points table in [lang-directives.md](lang-directives.md#injection-points); no other timing exists.
+
+```
+[qcd-kpi QCD_MAX_SESSIONS=<n>]
+Q1 HARD value=<value><unit> baseline=<baseline> line=ratio owner=<pm id> measured=<date>
+Q4 SOFT value=<value><unit> baseline=<baseline> line=abs owner=<pm id> measured=<date>
+unmeasured: Q3(jev), Q5(jev), C1(stale)
+```
+
+- A broken line per QCD-KPI in priority order; HARD wins over SOFT. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
+- One `unmeasured:` line lists the latest-unmeasured, stale and Jev-part ids with their reasons.
+- No QCD-KPI ledger at all gives `no QCD-KPI ledger (nightly jobs not installed)`.
+- Nothing broken and nothing unmeasured gives no block.
+- The block has its own 2048-byte cap: the lowest-priority broken lines drop first and a last line counts them. An over-long `unmeasured:` line keeps at most a quarter of the cap as whole leading ids plus `+N more`, so the count always survives.
+- It is left out when the block fails (fail-open) or when the duties block was already cut at its own cap.
+
+## Nightly runner
+
+`bin/nightly-jobs [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, then `audit-test-debt`, so the measurement never waits for the audit.
+Each job runs as `node <bin> <args…>` from the checkout root; a failed job does not stop the next.
+Each job appends `{ts, name, exit_code, duration_ms, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
+The runner exits 1 when any job failed or a log row could not be appended, so the scheduler shows the failure.
+A new nightly job is one more entry in the list; no new scheduler entry is needed.
+
+The installers `install/win/nightly-jobs-schedule.ps1` and `install/linux/nightly-jobs-schedule.sh` register the runner daily at 03:00; `install.sh` / `install.ps1` call them by default, and `AUDIT_TEST_DEBT_SCHEDULE=off` removes the task.
+Run them by hand with `install/linux/nightly-jobs-schedule.sh [--uninstall]` (macOS: launchd; Linux: systemd user timer, else crontab) or `.\install\win\nightly-jobs-schedule.ps1 [-Uninstall]` (Windows scheduled task `agents-nightly-jobs`).
+The task runs the main checkout by absolute path, even when installed from a linked worktree: after moving the checkout (or, on Linux and macOS, changing the Node install), run the installer again.
+Without the task, PM sessions show every QCD-KPI as unmeasured. Try the audit once first with `bin/audit-test-debt --dry-run`.
+They replace the #2488 `audit-test-debt` task: an existing old task, plist, systemd unit or crontab line is removed before the new one is registered; if that removal fails, nothing is registered and the script exits non-zero, so the old job keeps running alone until a rerun completes the move.
+The POSIX installer clears both jobs from every scheduler available on the host (launchd on Darwin, a usable systemd `--user`, crontab), not only the one it registers with, so a scheduler switch never leaves two runners.
+Uninstall removes both.
+
+## CLI
+
+`bin/qcd-kpi measure [--now <ISO>] [--set <file>] [--source-registry <file>]` measures every due QCD-KPI and appends one row each.
+`--set` and `--source-registry` are test seams.
+`bin/qcd-kpi show [--id <id>]` prints each id's latest row, its definition changes and the corrupt-line count, for a human.
+
+| Exit | Meaning |
+|---|---|
+| 0 | measured (unmeasured rows included), or shown |
+| 1 | invalid QCD-KPI set or unloadable source registry; the QCD-KPI ledger is not touched |
+| 2 | usage |
+| 3 | a QCD-KPI ledger append failed; the other rows are still written and stderr names the failed ids |

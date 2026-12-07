@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// step-durations — per-session workflow step durations, with user-wait time excluded. Read-only.
+// step-durations — per-session workflow step durations, with user-wait and peer-wait time excluded. Read-only.
 // Usage: node bin/step-durations.js [--since YYYY-MM-DD] [--until YYYY-MM-DD | --days N]
 //                                   [--format md|csv] [--out <path>] [--session <sid-prefix>]
 //   no period option : every session on disk

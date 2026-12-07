@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# audit-test-debt.sh - installer step for the daily test debt audit job (#2488)
+# audit-test-debt.sh - installer step that registers or removes the nightly jobs job (#2488, #3228)
 # Usage: ./audit-test-debt.sh
 # AUDIT_TEST_DEBT_SCHEDULE (default on) through bin/get-config-var --is-off: off removes the job; on or
-# unset registers it; any other value is named in a warning and the step exits 1 with neither, so a
-# mistyped value surfaces at install time instead of silently picking a branch; a config failure fails
-# the step. The job runs the main checkout's bin/audit-test-debt (AGENTS_MAIN_ROOT, else the parent of
-# git's common dir), never a linked worktree's, so an install from a worktree still names the main one.
+# unset registers it through nightly-jobs-schedule.sh; any other value is named in a warning and the step
+# exits 1 with neither, so a mistyped value surfaces at install time; a config failure fails the step.
+# The job runs the main checkout's bin/nightly-jobs (test debt audit, QCD-KPI measurement; AGENTS_MAIN_ROOT,
+# else the parent of git's common dir), never a linked worktree's, so a worktree install names the main one.
 # Windows counterpart: install/win/audit-test-debt.ps1.
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
-SCHEDULE="$HERE/audit-test-debt-schedule.sh"
+SCHEDULE="$HERE/nightly-jobs-schedule.sh"
 GET_CONFIG_VAR="$CHECKOUT/bin/get-config-var"
 NAME="AUDIT_TEST_DEBT_SCHEDULE"
 
@@ -42,7 +42,7 @@ case "$rc" in
         ;;
     3)
         value="$(bash "$GET_CONFIG_VAR" "$NAME" || true)"
-        echo "audit-test-debt: $NAME='$value' is neither on nor off; the test debt audit job is left as it is" >&2
+        echo "audit-test-debt: $NAME='$value' is neither on nor off; the nightly jobs job is left as it is" >&2
         exit 1
         ;;
     *)

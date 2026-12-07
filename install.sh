@@ -146,9 +146,9 @@ echo ""
 printf -- "${C_BOLD}--- Configuring RTK ---${C_RESET}\n"
 "$SCRIPT_CHECKOUT_ROOT/install/linux/rtk.sh"
 
-# AUDIT_TEST_DEBT_SCHEDULE (default on) registers the daily test debt audit job; off removes it.
+# AUDIT_TEST_DEBT_SCHEDULE (default on) registers the nightly jobs job (test debt audit, QCD-KPI measurement); off removes it.
 echo ""
-printf -- "${C_BOLD}--- Test debt audit schedule ---${C_RESET}\n"
+printf -- "${C_BOLD}--- Nightly jobs schedule (test debt audit, QCD-KPI) ---${C_RESET}\n"
 "$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt.sh"
 
 echo ""

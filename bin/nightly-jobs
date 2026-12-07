@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+"use strict";
+// bin/nightly-jobs — the nightly runner (#3228): runs every job of bin/lib/nightly-jobs/jobs.json in order,
+// keeps going after a failed job, and appends one row per job to <log dir>/nightly-jobs.jsonl.
+// The OS scheduler runs this one bin (install/{win,linux}/nightly-jobs-schedule.*). Usage: bin/lib/nightly-jobs/run.js.
+const { main } = require("./lib/nightly-jobs/run");
+
+process.exitCode = main(process.argv.slice(2));

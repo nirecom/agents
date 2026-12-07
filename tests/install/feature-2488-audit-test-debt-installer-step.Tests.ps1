@@ -1,9 +1,10 @@
 # Tests: install/win/audit-test-debt.ps1, install.ps1
-# Tags: TL2, scope:issue-specific, pwsh-required, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only
+# Tags: TL2, scope:issue-specific, pwsh-required, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only, nightly-jobs
 # #2488: the install.ps1 step for the test debt audit schedule; mirror of feature-2488-audit-test-debt-installer-step.sh.
-# Assumed interface: no argument; runs the schedule script in this process; success is what Invoke-InstallStep reads
-# (no throw, $LASTEXITCODE 0). AUDIT_TEST_DEBT_SCHEDULE off -> unregister, on / unset -> register, other -> names the
-# value and exit 1. The task names the main checkout ($env:AGENTS_MAIN_ROOT, else the parent of git's common dir).
+# Assumed interface: no argument; runs install/win/nightly-jobs-schedule.ps1 (#3228; the #2488 schedule script is gone)
+# in this process; success is what Invoke-InstallStep reads (no throw, $LASTEXITCODE 0). AUDIT_TEST_DEBT_SCHEDULE
+# off -> unregister, on / unset -> register, other -> names the value and exit 1. The task runs the main checkout's
+# bin/nightly-jobs ($env:AGENTS_MAIN_ROOT, else the parent of git's common dir).
 # ScheduledTasks cmdlets are mocked; every run goes through a copied tree with no .env.
 # TL3 gap: the real Task Scheduler and install.ps1 running this step end to end.
 # Closest-to-action: run install.ps1 on a Windows host and check `Get-ScheduledTask audit-test-debt`.
@@ -51,7 +52,7 @@ BeforeAll {
         foreach ($d in 'install/win', 'bin', 'hooks') { New-Item -ItemType Directory -Path (Join-Path $Dir $d) -Force | Out-Null }
         $step = Join-Path $script:AgentsDir $script:StepRel
         if (Test-Path -LiteralPath $step) { Copy-Item -LiteralPath $step -Destination (Join-Path $Dir $script:StepRel) }
-        foreach ($rel in 'install/win/audit-test-debt-schedule.ps1', 'bin/get-config-var.ps1', 'bin/get-config-var', 'bin/audit-test-debt') {
+        foreach ($rel in 'install/win/nightly-jobs-schedule.ps1', 'bin/get-config-var.ps1', 'bin/get-config-var', 'bin/nightly-jobs', 'bin/audit-test-debt') {
             Copy-Item -LiteralPath (Join-Path $script:AgentsDir $rel) -Destination (Join-Path $Dir $rel)
         }
         foreach ($rel in 'hooks/lib', 'hooks/workflow-state') {
@@ -80,9 +81,9 @@ BeforeAll {
         [pscustomobject]@{ Code = $global:LASTEXITCODE; Threw = $threw; Out = $out }
     }
 
-    # Get-Naming2488 <dir> — the recorded actions that name <dir>/bin/audit-test-debt, compared case-insensitively.
+    # Get-Naming2488 <dir> — the recorded actions that name <dir>/bin/nightly-jobs, compared case-insensitively.
     function script:Get-Naming2488([string]$Dir) {
-        $want = (Join-Path $Dir 'bin' 'audit-test-debt').Replace('\', '/').ToLowerInvariant()
+        $want = (Join-Path $Dir 'bin' 'nightly-jobs').Replace('\', '/').ToLowerInvariant()
         @($global:StepTest2488.Actions | Where-Object { $_.Replace('\', '/').ToLowerInvariant().Contains($want) })
     }
 
@@ -144,12 +145,13 @@ Describe 'audit-test-debt installer step' -Tag 'target:install/win/audit-test-de
         Test-Path -LiteralPath (Join-Path $script:AgentsDir $script:StepRel) | Should -BeTrue -Because "not implemented: $script:StepRel"
     }
 
-    It 'unset registers one task naming the main checkout''s bin/audit-test-debt' {
+    It 'unset registers one agents-nightly-jobs task naming the main checkout''s bin/nightly-jobs' {
         Test-Path -LiteralPath $script:MainStep | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $script:Main 'install/win/audit-test-debt-schedule.ps1') | Should -BeFalse -Because 'fixture: the #2488 schedule script is gone'
         $r = Invoke-Step2488 $script:MainStep @{ AGENTS_MAIN_ROOT = $script:Main; AUDIT_TEST_DEBT_SCHEDULE = $null }
         $r.Threw | Should -BeNullOrEmpty
         $r.Code | Should -Be 0 -Because $r.Out
-        @($global:StepTest2488.Tasks.Keys) | Should -HaveCount 1
+        @($global:StepTest2488.Tasks.Keys) | Should -Be @('agents-nightly-jobs')
         @(Get-Naming2488 $script:Main) | Should -Not -BeNullOrEmpty -Because ($global:StepTest2488.Actions -join ' | ')
     }
 

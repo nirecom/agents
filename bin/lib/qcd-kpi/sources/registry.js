@@ -1,0 +1,17 @@
+"use strict";
+// QCD-KPI source registry: a set row's `source` names one entry here; each entry's measure(ctx) returns
+// {value, components?, reason?} or {unmeasured: reason}. ctx = {now, window, formula, gh, git, roots}.
+const gh = require("./gh-issues");
+
+module.exports = {
+  "gh-open-issues": { measure: gh.openIssues },
+  "gh-pr-rework": { measure: gh.prRework },
+  "gh-reopen-rate": { measure: gh.reopenRate },
+  "gh-incident-lead-time": { measure: gh.incidentLeadTime },
+  "gh-pr-lead-time": { measure: gh.prLeadTime },
+  "test-debt-xfail": require("./test-debt"),
+  "merge-review": require("./merge-review"),
+  "user-waits": require("./user-waits"),
+  "token-share": require("./token-share"),
+  "step-reentry": require("./step-reentry"),
+};
