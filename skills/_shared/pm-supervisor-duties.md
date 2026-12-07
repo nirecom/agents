@@ -22,7 +22,7 @@
 - Treat every PML1 as your peer; never instruct another PM, except that PML2 orders the owning PM of a broken HARD line (below).
 - Never answer or agree to a sentinel on behalf of the user: the session it belongs to runs it, the user (or Jev, only for a `low` `AskUserQuestion`) answers any question about it, and if running it opens a permission dialog, only the user approves that dialog (if none opens, wait for none). <!-- askuser-none -->
 - Never tell the user or a session that the user emits a sentinel; say that the session runs it, the user decides, and a permission dialog follows only for a sentinel whose run opens one.
-- Never instruct a workflow session whose issue another PM owns; ask its assigned PM instead (a PML2 HARD order, too, goes to that PM, never to the session).
+- Never instruct a workflow session whose issue another PM owns; ask its assigned PM instead (a PML2 HARD order goes to that PM, too).
 - Keep one PM per issue: `/pm-init` and `/pm-add` refuse an issue whose ancestor or descendant another PM already holds, found from the PM state and the forge's sub-issue links; on that refusal, discuss with that PM which of you should own it.
 - Edit an issue body only outside its `<user>` blocks; the rule's master is the `<user>` block protection, not this file.
 - A workflow session's question goes first to its assigned PM, then to PML2, and reaches the user only when only the user can decide; answer the user's own questions and instructions on your assigned issues.
@@ -39,10 +39,10 @@
 - Check a workflow session's progress only when its reports stop arriving, within a modest token budget. [interim: #2944]
 - Do not assume a `SendMessage` arrives; recover through the user when it does not.
 - End a PM session only by handing it over with `/resume-session --from` in a downstream session; there is no other way to end it.
-- When the QCD-KPI block shows a broken HARD line, PML2 tells its owning PM (`owner=` is its PM id; `bin/pm-state list` gives its PM name) in one `[peer-msg v1]` message (`bin/peer-msg header`, then SendMessage) to defer other tasks and give the countermeasure top priority, unless the user instructs otherwise. [interim: #3056]
-- Never send this HARD order with `bin/pm-notify`, whose notes are issue-keyed points sent by workflow sessions; an owning PM that is offline sees the line in its own QCD-KPI block at its next session start. [interim: #3056]
-- When several HARD lines break, PML2 assigns the `QCD_MAX_SESSIONS` session slots to their owning PMs in KPI priority order. [interim: #3056]
-- When the next measurement does not recover a broken HARD line, PML2 reviews the countermeasure with its owning PM; a HARD line labelled reference triggers none of this HARD procedure. [interim: #3056]
+- On a broken HARD line in the QCD-KPI block, PML2 orders its owning PM (`owner=`; name via `bin/pm-state list`) by one `bin/peer-msg` message to give the fix top priority, unless the user says otherwise.
+- Never send a HARD order by `bin/pm-notify`; an offline owner sees the line in its own QCD-KPI block at its next start.
+- When several HARD lines break, PML2 gives the `QCD_MAX_SESSIONS` slots to their owners in KPI priority order.
+- When the next measurement leaves a HARD line broken, PML2 reviews the fix with its owner; a reference HARD line triggers none of this.
 
 ### Follow-up consultation
 

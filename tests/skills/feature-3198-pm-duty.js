@@ -94,7 +94,7 @@ test("3198 K: sections.js CONTRACT is unchanged", () => {
 caseEnd();
 
 // #3228 S9: the HARD procedure sits at the end of `## PM session` / `### Session start`, one directive
-// per line, each tagged [interim: #3056], plus one line saying a reference row does not trigger it.
+// per line, with no interim marker since #3056 merged, plus one line saying a reference row does not trigger it.
 // The PM session-start body (header room included) must still fit the 8192-byte pm-instructions cap.
 caseBegin("pm-duty-qcd-kpi-hard-procedure", "skills/_shared/pm-supervisor-duties.md");
 const start = (() => {
@@ -107,9 +107,9 @@ const hard = start.filter((l) => /\bHARD\b/.test(l) && !/instruct another PM|ano
 test("3228 S9: ### Session start under ## PM session carries HARD procedure lines", () => {
   assert.ok(hard.length >= 1, "no HARD line under ## PM session / ### Session start");
 });
-test("3228 S9: every HARD line carries [interim: #3056]", () => {
-  const bare = hard.filter((l) => !l.includes("[interim: #3056]"));
-  assert.deepStrictEqual(bare, []);
+test("3228 S9: no HARD line carries [interim: #3056] (#3056 merged)", () => {
+  const tagged = hard.filter((l) => l.includes("[interim: #3056]"));
+  assert.deepStrictEqual(tagged, []);
 });
 test("3228 S9: one HARD line says a reference row does not trigger the procedure", () => {
   assert.ok(hard.some((l) => /reference|参考値/.test(l)), hard.join("\n"));
