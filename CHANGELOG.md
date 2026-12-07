@@ -460,3 +460,7 @@ Changes: PM supervisors now hold PML2 per repo: use `/pm-promote` and `/pm-demot
 ### FEATURE: PR #3250 (2026-12-07)
 Background: feat(#3228): measure QCD-KPIs nightly, tell PM sessions about breache...
 Changes: QCD-KPI are now measured nightly: `bin/nightly-jobs` (installed by `install/*/nightly-jobs-schedule.*`, replacing the audit-test-debt schedule) runs `bin/qcd-kpi measure`, and PM sessions see broken SOFT/HARD lines and unmeasured QCD-KPI in their injected context.
+
+### FEATURE: PR #3251 (2026-12-07)
+Background: fix(#3243): pin the model of every TL3 claude -p launch instead of inheriting the launching session's
+Changes: TL3 tests that start real `claude -p` sessions now always use a fixed model (`TL3_MODEL`, default `haiku`) instead of whatever model your current Claude Code session runs on, so their results are reproducible. Set `TL3_MODEL` in your agents `.env` to run them on another model.
