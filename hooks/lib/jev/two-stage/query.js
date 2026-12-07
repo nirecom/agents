@@ -140,7 +140,7 @@ async function query(args, optsArg = {}) {
     takeOwnerAtQuery(sid, a.stage, entry, { id: tid, created_ms: createdMs });
     jevInput = buildJevInput(sid, a.stage, tid, required, {
       maxArtifactBytes: opts.maxArtifactBytes, failCopyFor: opts.failCopyFor, afterCopy: opts.afterCopy, repoRoot: a.repoRoot,
-      planSections,
+      planSections, point: a.point, target: entry.target,
     });
   } catch (_e) {
     removeSources(sid, tid);
