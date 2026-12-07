@@ -464,3 +464,7 @@ Changes: QCD-KPI are now measured nightly: `bin/nightly-jobs` (installed by `ins
 ### FEATURE: PR #3251 (2026-12-07)
 Background: fix(#3243): pin the model of every TL3 claude -p launch instead of inheriting the launching session's
 Changes: TL3 tests that start real `claude -p` sessions now always use a fixed model (`TL3_MODEL`, default `haiku`) instead of whatever model your current Claude Code session runs on, so their results are reproducible. Set `TL3_MODEL` in your agents `.env` to run them on another model.
+
+### FEATURE: PR #3252 (2026-12-08)
+Background: feat(#2985): carry the judgment target in the Jev input header and add bin/jev-replay
+Changes: Jev judgments now carry their judgment target in the input itself, so the backup subagent always answers the checklist Jev was asked about. New `bin/jev-replay` replays recorded judgments to measure a rubric or input change before it ships.
