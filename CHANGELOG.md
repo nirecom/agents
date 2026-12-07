@@ -456,3 +456,7 @@ Changes: Fixed: a `RESET_FROM` you confirm is no longer refused for good when an
 ### FEATURE: PR #3242 (2026-12-07)
 Background: feat(#3056): hold the PM level per repo; add /pm-promote and /pm-demote
 Changes: PM supervisors now hold PML2 per repo: use `/pm-promote` and `/pm-demote` to change the level. Only commands you type can change PM state.
+
+### FEATURE: PR #3250 (2026-12-07)
+Background: feat(#3228): measure QCD-KPIs nightly, tell PM sessions about breache...
+Changes: QCD-KPI are now measured nightly: `bin/nightly-jobs` (installed by `install/*/nightly-jobs-schedule.*`, replacing the audit-test-debt schedule) runs `bin/qcd-kpi measure`, and PM sessions see broken SOFT/HARD lines and unmeasured QCD-KPI in their injected context.
