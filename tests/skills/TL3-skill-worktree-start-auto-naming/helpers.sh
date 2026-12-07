@@ -12,6 +12,8 @@ set +e
 
 WS_SCRIPT="$SCRIPT_CHECKOUT_ROOT/skills/worktree-start/scripts/derive-worktree-name.sh"
 WS_CLEANUP=""
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 # shellcheck disable=SC2064  # expand WS_CLEANUP at trap time, not at set time
 trap 'for d in $WS_CLEANUP; do rm -rf "$d"; done' EXIT
 
@@ -113,10 +115,8 @@ ws_claude() {
     WS_OUT="$(
         cd "$WS_REPO" &&
         unset CLAUDECODE &&
-        CLAUDE_CODE_SESSION_ID="$sid" \
-        run_with_timeout 180 claude -p "$prompt" \
+        tl3_claude --timeout 180 -- -p "$prompt" \
             --session-id "$sid" \
-            --setting-sources project \
             --dangerously-skip-permissions \
             --output-format text \
         2>&1

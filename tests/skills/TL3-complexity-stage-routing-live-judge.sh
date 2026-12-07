@@ -77,9 +77,13 @@ fi
 # derives a valid level. Past the top RUN_TL3/claude gates this must not skip.
 # ---------------------------------------------------------------------------
 unset CLAUDECODE
+# Exception: a stripped tree with no launch door (tl3-gate-cases.sh GATE-10 copies this lane alone
+# beside a `claude` stub) cannot resolve the tl3 role, so tl3_claude there still passes an explicit --model:
+# the caller's --model, else TL3_MODEL, else haiku (the tl3 role default in hooks/lib/role-model.js).
+# shellcheck source=tests/lib/tl3-claude.sh
+if [ -f "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh" ]; then . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"; else tl3_claude() { local m="${TL3_MODEL:-haiku}"; while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do if [ "$1" = "--model" ]; then m="$2"; shift; fi; shift; done; shift; claude --model "$m" "$@"; }; fi
 NORMALIZE_CLI="$SCRIPT_CHECKOUT_ROOT/bin/workflow/normalize-judge-signals"
 DERIVE_CLI="$SCRIPT_CHECKOUT_ROOT/bin/workflow/derive-complexity-level"
-RUN_TO="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 if [ ! -f "$NORMALIZE_CLI" ] || [ ! -f "$DERIVE_CLI" ]; then
     fail "T-LIVE-CJ-1 — normalize/derive CLI missing; scope 4 not implemented"
 else
@@ -95,11 +99,7 @@ else
     CJ_SIGNALS="$CJ_WF/$CJ_SID.control/detail-signals.txt"
     CJ_PROMPT="Judge the complexity signals for the intent in $CJ_INTENT. Emit only the single SIGNALS: line."
     cj_rc=0
-    if [ -x "$RUN_TO" ]; then
-        bash "$RUN_TO" 180 claude -p --subagent complexity-judge "$CJ_PROMPT" > "$CJ_RAW" 2>/dev/null || cj_rc=$?
-    else
-        claude -p --subagent complexity-judge "$CJ_PROMPT" > "$CJ_RAW" 2>/dev/null || cj_rc=$?
-    fi
+    tl3_claude --agent-model complexity-judge -- -p --subagent complexity-judge --setting-sources user,project,local "$CJ_PROMPT" > "$CJ_RAW" 2>/dev/null || cj_rc=$?
     if [ "$cj_rc" -ne 0 ] || [ ! -s "$CJ_RAW" ]; then
         fail "T-LIVE-CJ-1 — complexity-judge spawn produced no output (rc=$cj_rc)"
     else

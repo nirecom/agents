@@ -105,11 +105,13 @@ unset CLAUDECODE
 p3_node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 AGENTS_NODE="$(p3_node_path "$SCRIPT_CHECKOUT_ROOT")"
 . "$SCRIPT_CHECKOUT_ROOT/tests/hooks/TL3-hook-skill-dispatch-payload/seed.sh"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 export TL3_RECORD_FILE="$RECORD_FILE"
 RESPONSE_FILE="$FIXTURE_DIR/response.json"
 # AGENTS_MAIN_ROOT is pinned to this checkout: the inherited decoy root would run its hooks instead.
-if ! (cd "$FIXTURE_DIR" && AGENTS_MAIN_ROOT="$AGENTS_NODE" "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 180 claude -p "Invoke the tl3-payload-probe skill, then stop." \
+if ! (cd "$FIXTURE_DIR" && AGENTS_MAIN_ROOT="$AGENTS_NODE" tl3_claude --timeout 180 -- -p "Invoke the tl3-payload-probe skill, then stop." \
         --output-format json \
         --session-id "9f2c1d3e-2279-4a7b-9c5d-0e1f2a3b4c5d" \
         --settings "$FIXTURE_DIR/settings.json" \
@@ -316,7 +318,8 @@ process.stdout.write(Object.keys(steps).sort().map((k) => k + '=' + steps[k].sta
 # #2279 scenario needs: a upstream that genuinely got as far as `research`, and an
 # untouched downstream shell for the live session to land in.
 r4_build_fixture() {
-    mkdir -p "$R4_STORE" "$R4_REPO"
+    # tl3_claude loads project settings only, so the skill under test must be a project skill of the fixture repo.
+    mkdir -p "$R4_STORE" "$R4_REPO/.claude/skills" && cp -R "$SCRIPT_CHECKOUT_ROOT/skills/resume-session" "$R4_REPO/.claude/skills/"
     R4_STORE_NODE="$(p3_node_path "$R4_STORE")"
     git -C "$R4_REPO" init -q >/dev/null 2>&1
     git -C "$R4_REPO" config core.hooksPath /dev/null >/dev/null 2>&1
@@ -383,10 +386,9 @@ run_R4() {
     fi
 
     # The live host. Only the launch itself may SKIP.
-    if ! ( cd "$R4_REPO" && env -u CLAUDE_CODE_SESSION_ID \
-            WORKFLOW_STATE_DIR="$R4_STORE_NODE" WORKFLOW_PLANS_DIR="$R4_STORE_NODE" AGENTS_MAIN_ROOT="$AGENTS_NODE" \
+    if ! ( cd "$R4_REPO" && WORKFLOW_STATE_DIR="$R4_STORE_NODE" WORKFLOW_PLANS_DIR="$R4_STORE_NODE" AGENTS_MAIN_ROOT="$AGENTS_NODE" \
             TL3_RECORD_FILE="$R4_RECORD" \
-            "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 180 claude -p \
+            tl3_claude --timeout 180 -- -p \
             "Invoke the resume-session skill with the argument --from $R4_UPSTREAM. It will refuse because this is a non-interactive session; that refusal is expected. Do not retry it, do not use any other tool, and stop." \
             --output-format json \
             --session-id "$R4_DOWNSTREAM" \

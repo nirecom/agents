@@ -21,6 +21,8 @@ git -C "$SS_REPO" config user.email "test@example.com"
 git -C "$SS_REPO" config user.name "Test"
 
 HOOK_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js")"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 # Minimal settings.json: only the SessionStart hook; no disableBypassPermissionsMode.
 cat > "$SS_REPO/.claude/settings.json" <<SETTINGS_EOF
@@ -77,10 +79,9 @@ SS_OUTPUT=$(
     WORKFLOW_STATE_DIR="$SS_WORKFLOW_DIR" \
     WORKFLOW_PLANS_DIR="$SS_PLANS_DIR" \
     CLAUDE_TRANSCRIPT_BASE_DIR="$(node_path "$SS_TBASE")" \
-    run_with_timeout 180 claude -p \
+    tl3_claude --timeout 180 -- -p \
         'Output the exact text: SESSION_START_CONFIRMED' \
         --session-id "$SS_SID" \
-        --setting-sources project \
         --dangerously-skip-permissions \
         --output-format json \
     2>&1

@@ -7,7 +7,7 @@
 # <logdir>/<i>.{state,timedout,unrunnable,unsupported,decoyhit,rc} markers, never from the exit
 # code alone: RTB_EXEC_STATE ("" from a launcher that predates #2501), RTB_EXEC_TIMEDOUT,
 # RTB_EXEC_UNRUNNABLE, RTB_EXEC_UNSUPPORTED (not launched), RTB_EXEC_DECOY (any decoy hit).
-# RUN_TL3 / RUN_TL4 reach the test via this checkout's run_all_carried_read, base old or new (#2997).
+# The carried keys (RUN_TL3, RUN_TL4, TL3_MODEL) reach the test via this checkout's run_all_carried_read, base old or new (#2997).
 
 case "${BASH_SOURCE[0]}" in
   */*) RTB_EXEC_LIB_DIR="${BASH_SOURCE[0]%/*}" ;;

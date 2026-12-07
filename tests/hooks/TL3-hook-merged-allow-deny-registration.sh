@@ -28,6 +28,8 @@ fi
 if ! command -v claude >/dev/null 2>&1; then
     echo "SKIP: claude CLI not found" >&2; exit 77
 fi
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 expect() { # <name> <want> <got> <why>
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want [$2] got [$3] -- $4"; fi
@@ -78,12 +80,10 @@ declare -A TURN_RC=()
 run_turn() { # <session-uuid> <prompt> [repo]; no --dangerously-skip-permissions: the decision is measured
     local rc=0 repo="${3:-$REPO}"
     ( cd "$repo" && \
-      unset CLAUDE_CODE_SESSION_ID; \
       PATH="$MOCKBIN:$PATH" \
       WORKFLOW_STATE_DIR="$WFDIR" WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      run_with_timeout 180 claude -p "$2" \
+      tl3_claude --timeout 180 -- -p "$2" \
         --session-id "$1" \
-        --setting-sources project \
         --output-format stream-json --verbose \
       >"$BASE/$1.out" 2>&1 ) || rc=$?
     TURN_RC["$1"]=$rc

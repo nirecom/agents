@@ -32,6 +32,8 @@ node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else 
 # Harness: provides pass/fail/skip/marker functions/run_with_timeout; overrides
 # run_with_timeout with the canonical bin/run-with-timeout.sh portable wrapper.
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 BASE="$(mktemp -d)"
 trap 'rm -rf "$BASE"' EXIT
@@ -108,15 +110,13 @@ declare -A TURN_RC=()
 run_turn() {
     local rc=0
     ( cd "$REPO" && \
-      unset CLAUDE_CODE_SESSION_ID; \
       PATH="$MOCKBIN:$PATH" \
       TMPDIR="$FTMP" TEMP="$FTMP" TMP="$FTMP" \
       SCRATCHPAD="$SP_M" \
       WORKFLOW_STATE_DIR="$WFDIR" \
       WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      run_with_timeout 180 claude -p "$2" \
+      tl3_claude --timeout 180 -- -p "$2" \
         --session-id "$1" \
-        --setting-sources project \
         --output-format json \
       >"$BASE/$1.out" 2>&1 ) || rc=$?
     TURN_RC["$1"]=$rc
@@ -282,7 +282,6 @@ if command -v cygpath >/dev/null 2>&1 && cygpath -u "C:/" 2>/dev/null | grep -q 
     run_turn_posix() {
         local rc=0
         ( cd "$REPO" && \
-          unset CLAUDE_CODE_SESSION_ID; \
           PATH="$MOCKBIN:$PATH" \
           TMPDIR="$FTMP" TEMP="$FTMP" TMP="$FTMP" \
           MSYS_NO_PATHCONV=1 \
@@ -290,9 +289,8 @@ if command -v cygpath >/dev/null 2>&1 && cygpath -u "C:/" 2>/dev/null | grep -q 
           SCRATCHPAD="$3" \
           WORKFLOW_STATE_DIR="$WFDIR" \
           WORKFLOW_PLANS_DIR="$PLANSDIR" \
-          run_with_timeout 180 claude -p "$2" \
+          tl3_claude --timeout 180 -- -p "$2" \
             --session-id "$1" \
-            --setting-sources project \
             --output-format json \
           >"$BASE/$1.out" 2>&1 ) || rc=$?
         TURN_RC["$1"]=$rc

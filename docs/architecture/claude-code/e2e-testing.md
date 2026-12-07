@@ -48,3 +48,38 @@ Stop-event, SubagentStop, or PostCompact paths.
 6. `post-compact.js` — TL3 gap documented; real coverage deferred to TL4 (#1543).
 7. `stop-enforce-worktree-on-warn.js` — future TL3 seam test.
 8. `stop-exit-worktree-warn.js` — future TL3 seam test (paired with the advisory sibling above; #1610).
+
+## TL3 model pinning (#3243)
+
+A TL3 test's `claude -p` must start on a known model, so its result does not depend on whoever launched the run.
+
+### Measured inheritance (CLI 2.1.337, model read from the stream-json init record)
+
+| Run | Factor | Init model |
+|---|---|---|
+| Nothing set | parent session on opus | the CC default (sonnet); the parent's model is not inherited |
+| `ANTHROPIC_MODEL=haiku` | env | haiku |
+| project settings `"model": "haiku"` | settings | haiku |
+| `--model haiku` with `ANTHROPIC_MODEL=opus` | flag vs env | haiku |
+| settings haiku, `ANTHROPIC_MODEL=opus`, `--model sonnet` | flag vs both | sonnet |
+| `CLAUDE_CODE_SUBAGENT_MODEL=haiku` + `_FORCE=1`, top level | subagent env | sonnet (no effect at top level) |
+| `--agent complexity-judge` (frontmatter opus) | agent frontmatter | opus |
+| `--agent complexity-judge`, subagent env haiku + FORCE | env vs frontmatter | opus (env does not override) |
+| `--agent complexity-judge`, `--model haiku` | flag vs frontmatter | haiku |
+
+- A child's model comes from `ANTHROPIC_MODEL`, the settings `model` (where `/model` persists), or the CC default; the parent session's model never reaches it.
+- `--model` beats every observed path: env, settings, subagent env, and agent frontmatter.
+- Subagent env took branch B: `CLAUDE_CODE_SUBAGENT_MODEL(_FORCE)` overrides neither the top level nor an `--agent` main thread's frontmatter. The helper still strips it, so the launcher's env cannot make a difference.
+- Not measured: a subagent inside the Agent tool, and two sessions differing only in `/model`.
+- CLI 2.1.337 has no `--subagent` option (`--agent` exists).
+
+### The launch door
+
+- Bash: `tl3_claude` in `tests/lib/tl3-claude.sh`; JS: `spawnTl3` / `spawnSyncTl3` in `tests/lib/tl3-claude.js`.
+- Both pass `--model`, add `--setting-sources project` when the caller gives none, strip `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SUBAGENT_MODEL(_FORCE)` and `ANTHROPIC_MODEL`, and run under `bin/run-with-timeout.sh` (180 s default).
+- The default model is `TL3_MODEL` (role `tl3` in `hooks/lib/role-model.js`, default haiku). `tests/run-all.sh` carries it past the decoy root as a carried key; a test run directly needs it exported.
+- A test that exercises judgment raises the model on its own launch: `--model <alias>`, or `--agent-model <name>` to read an agent's frontmatter model.
+
+### The guard
+
+`tests/lib/tl3-launch-scan.js` finds every `claude -p` launch under a `TL3-` path; `tests/tests/tl3-launch-model-guard.js` fails the ordinary suite when one bypasses the door without a `tl3-claude-direct: <reason>` marker and `--model`. It catches a regression early; a live TL3 run (`tests/tests/TL3-harness-claude-model-pin.sh`) is the backstop.

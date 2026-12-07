@@ -34,6 +34,8 @@ readonly BASE="$(mktemp -d)"
 trap 'rm -rf "$BASE"' EXIT
 export WORKFLOW_STATE_DIR="$BASE/workflow" WORKFLOW_PLANS_DIR="$BASE/plans"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$BASE/bin"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 expect() { # <name> <want> <got> <why>
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want [$2] got [$3] -- $4"; fi
@@ -98,11 +100,9 @@ run_turn() { # <repo> <session-uuid>; no --dangerously-skip-permissions: the dec
     local rc=0
     session_repo_fixture_attach "$CHECKOUT" "$1" || return 1
     ( cd "$1" && \
-      unset CLAUDE_CODE_SESSION_ID; \
       PATH="$BASE/bin:$PATH" AGENTS_MAIN_ROOT="$(node_path "$CHECKOUT")" \
-      run_with_timeout 180 claude -p "$PROMPT" \
+      tl3_claude --timeout 180 -- -p "$PROMPT" \
         --session-id "$2" \
-        --setting-sources project \
         --output-format stream-json --verbose \
       >"$BASE/$2.out" 2>&1 ) || rc=$?
     TURN_RC["$2"]=$rc

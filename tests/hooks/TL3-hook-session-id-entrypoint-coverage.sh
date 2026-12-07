@@ -23,6 +23,8 @@ trap 'rm -rf "$E_BASE"' EXIT
 harness_isolate "$E_BASE"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$E_BASE/transcripts"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 E_REPO="$E_BASE/repo"
 E_GITHOOKS="$E_BASE/githooks"
@@ -81,10 +83,9 @@ SETTINGS_EOF
 CLAUDE_RC=0
 CLAUDE_OUT=""
 run_claude() {
-  CLAUDE_OUT="$(cd "$E_REPO" && unset CLAUDECODE CLAUDE_CODE_SESSION_ID && \
-    run_with_timeout 180 claude -p "$2" \
+  CLAUDE_OUT="$(cd "$E_REPO" && unset CLAUDECODE && \
+    tl3_claude --timeout 180 -- -p "$2" \
       --session-id "$1" \
-      --setting-sources project \
       --dangerously-skip-permissions \
       --output-format json 2>&1)" && CLAUDE_RC=0 || CLAUDE_RC=$?
 }

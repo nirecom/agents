@@ -19,6 +19,8 @@ git -C "$SCP_REPO" config user.email "test@example.com"
 git -C "$SCP_REPO" config user.name "Test"
 
 HOOK_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/stop-confirm-plan-guard.js")"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 # Minimal settings.json: only the Stop hook; no disableBypassPermissionsMode.
 cat > "$SCP_REPO/.claude/settings.json" <<SETTINGS_EOF
@@ -61,10 +63,9 @@ SCP_OUTPUT=$(
     unset CLAUDECODE &&
     WORKFLOW_STATE_DIR="$SCP_WORKFLOW_DIR" \
     WORKFLOW_PLANS_DIR="$SCP_PLANS_DIR" \
-    run_with_timeout 180 claude -p \
+    tl3_claude --timeout 180 -- -p \
         'Output the exact text: DONE' \
         --session-id "$SCP_SID" \
-        --setting-sources project \
         --dangerously-skip-permissions \
         --output-format text \
     2>&1
@@ -104,10 +105,9 @@ SCP_OUTPUT3=$(
     WORKFLOW_PLANS_DIR="$SCP_PLANS_DIR" \
     AGENTS_MAIN_ROOT="$SCP_CFG3" \
     PLAN_SYNC_REMOTE_URL="" \
-    run_with_timeout 180 claude -p \
+    tl3_claude --timeout 180 -- -p \
         "Output the exact text: DONE $SCP_PLAN3" \
         --session-id "$SCP_SID3" \
-        --setting-sources project \
         --dangerously-skip-permissions \
         --output-format text \
     2>&1
@@ -234,17 +234,16 @@ scp_multi_run() {
     set +e
     SCP_M_OUT=$(
         cd "$SCP_REPO_M" &&
-        unset CLAUDECODE CLAUDE_CODE_SESSION_ID &&
+        unset CLAUDECODE &&
         WORKFLOW_STATE_DIR="$SCP_WORKFLOW_DIR" \
         WORKFLOW_PLANS_DIR="$SCP_PLANS_DIR" \
         AGENTS_MAIN_ROOT="$SCP_CFG_M" \
         PLAN_SYNC_REMOTE_URL="" \
         SCP_HOOK_JS="$HOOK_JS" \
         SCP_HOOK_LOG="$(node_path "$log")" \
-        run_with_timeout 180 claude -p \
+        tl3_claude --timeout 180 -- -p \
             "Output the exact text: $text" \
             --session-id "$sid" \
-            --setting-sources project \
             --dangerously-skip-permissions \
             --output-format text \
         2>&1

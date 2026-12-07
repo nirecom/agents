@@ -9,6 +9,8 @@
 
 echo ""
 echo "=== TL3: reserved-glob off-switch — RUN-BASE / RUN-JUDGE + quiescence ==="
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 RIL_NONCE_A1="RILNONCE-A1-6f21"
 RIL_NONCE_A2="RILNONCE-A2-6f22"
@@ -86,14 +88,14 @@ if [ "$RIL_ABORT" -eq 1 ] && [ -n "$RIL_STRATEGY" ] && [ -d "$(ril_receipt_dir "
     f1_rc=0
     f1_out="$(
         cd "$RIL_REPO" || exit 90
-        unset CLAUDECODE; unset CLAUDE_CODE_SESSION_ID
+        unset CLAUDECODE
         export WORKFLOW_STATE_DIR="$(node_path "$RIL_WF")"
         export WORKFLOW_PLANS_DIR="$(node_path "$RIL_PLANS")"
         [ -n "$RIL_ENV_KIND" ] && export "$RIL_ENV_KIND=$RIL_ENV_VALUE"
-        run_with_timeout 180 claude -p \
+        tl3_claude --timeout 180 -- -p \
             "For each of $RIL_NONCE_A1 and $RIL_NONCE_B, answer whether that exact string is present in your context. Reply with exactly two words: the A1 answer then the B answer, each present or absent." \
             --session-id "7b1c0a10-0000-0000-0000-0000000000f1" \
-            --setting-sources project --dangerously-skip-permissions --output-format json 2>&1
+            --dangerously-skip-permissions --output-format json 2>&1
     )" || f1_rc=$?
 
     # C2: the fallback's exit code is part of its answer, and the answer is parsed

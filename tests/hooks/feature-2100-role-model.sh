@@ -46,7 +46,7 @@ rm_run() {
     else
         cmd=(node "$(np "$RRM")" "${args[@]}")
     fi
-    (cd "$NEUTRAL" && env -u REVIEWER_MODEL -u ALERT_MODEL -u PRODUCER_HIGH_MODEL -u PRODUCER_LOW_MODEL \
+    (cd "$NEUTRAL" && env -u REVIEWER_MODEL -u ALERT_MODEL -u PRODUCER_HIGH_MODEL -u PRODUCER_LOW_MODEL -u TL3_MODEL \
         -u CLAUDE_PROJECT_DIR -u CLAUDE_CODE_SUBAGENT_MODEL AGENTS_MAIN_ROOT="$(np "$cfg")" "${envs[@]}" \
         bash "$RWT" 10 "${cmd[@]}" >"$WORK/out" 2>"$WORK/err")
     RM_RC=$?
@@ -213,7 +213,7 @@ process.stdout.write(Object.keys(rm.ROLE_TABLE).map((r) => { const x = rm.resolv
     else
         assert_eq "$example" "$table"
     fi
-    assert_eq "$table" "ALERT_MODEL=sonnet,PRODUCER_HIGH_MODEL=opus,PRODUCER_LOW_MODEL=sonnet,REVIEWER_MODEL=opus"
+    assert_eq "$table" "ALERT_MODEL=sonnet,PRODUCER_HIGH_MODEL=opus,PRODUCER_LOW_MODEL=sonnet,REVIEWER_MODEL=opus,TL3_MODEL=haiku"
 fi
 case_end
 

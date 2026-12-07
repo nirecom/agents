@@ -112,6 +112,8 @@ PARTS_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/TL3-hook-record-off-skill-invocatio
 # them next to the real consumer, and the environment the live turns run under.
 # shellcheck source=./TL3-hook-record-off-skill-invocation/fixture-hooks.sh
 . "$PARTS_DIR/fixture-hooks.sh"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 # run_turn <session-id> <prompt> - one real `claude -p` turn in the fixture repo.
 # The CLI's own status is kept in LAST_STATUS: a turn that died (timeout, crash,
@@ -126,9 +128,8 @@ LAST_STATUS=0
 run_turn() {
     local sid="$1" prompt="$2"; shift 2
     ( cd "$REPO" && \
-      run_with_timeout 180 claude -p "$prompt" \
+      tl3_claude --timeout 180 -- -p "$prompt" \
         --session-id "$sid" \
-        --setting-sources project \
         --dangerously-skip-permissions \
         --output-format json \
         "$@" \

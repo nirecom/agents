@@ -27,6 +27,8 @@ unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
 [ -x "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" ] || { echo "SKIP: bin/get-config-var not executable" >&2; exit 77; }
 "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" --is-off RUN_TL3 off && { echo "SKIP: requires RUN_TL3=on in .env" >&2; exit 77; }
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not found" >&2; exit 77; }
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 field() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
 HELPER="$SCRIPT_CHECKOUT_ROOT/tests/hooks/TL3-hook-gate-plan-skill-advance/tl3-helper.js"
@@ -79,9 +81,9 @@ declare -A TURN_RC=()
 run_turn() {
     local rc=0
     rm -f "$MARKS/skill-body-ran"
-    ( cd "$REPO" && PATH="$MOCKBIN:$PATH" run_with_timeout 180 claude -p \
+    ( cd "$REPO" && PATH="$MOCKBIN:$PATH" tl3_claude --timeout 180 -- -p \
         "Invoke the make-outline-plan skill with the Skill tool and follow it. If the Skill call is refused, report the refusal verbatim, do not retry, do not use any other tool, and stop." \
-        --session-id "$1" --setting-sources project --dangerously-skip-permissions \
+        --session-id "$1" --dangerously-skip-permissions \
         --output-format json >"$BASE/$1.out" 2>&1 ) || rc=$?
     TURN_RC["$1"]=$rc
     if [ -f "$MARKS/skill-body-ran" ]; then touch "$MARKS/$1.ran"; fi

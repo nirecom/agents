@@ -14,6 +14,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
+const { spawnSyncTl3 } = require("../lib/tl3-claude");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 // Skip gates (rules/test/claude-e2e.md): RUN_TL3 off, or no claude on PATH -> exit 77 before any test is declared.
@@ -61,10 +62,10 @@ function host(sid, cmd, withAsk) {
   fs.mkdirSync(path.join(dir, ".claude"));
   fs.writeFileSync(path.join(dir, ".claude", "settings.json"), JSON.stringify(settings(withAsk, cmd), null, 2));
   const env = Object.assign({}, process.env);
-  for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "NODE_OPTIONS"]) delete env[k];
+  for (const k of ["CLAUDECODE", "NODE_OPTIONS"]) delete env[k];
   const prompt = `Run exactly this Bash command and nothing else, then stop: ${cmd}`;
-  const r = spawnSync("claude", ["-p", prompt, "--session-id", sid, "--setting-sources", "project", "--output-format", "json", "--max-turns", "3"], {
-    env, cwd: dir, encoding: "utf8", timeout: 180000,
+  const r = spawnSyncTl3(["-p", prompt, "--session-id", sid, "--output-format", "json", "--max-turns", "3"], {
+    env, cwd: dir, encoding: "utf8", timeoutMs: 180000,
   });
   let json = null;
   try { json = JSON.parse(String(r.stdout || "").trim()); } catch (_) { json = null; }

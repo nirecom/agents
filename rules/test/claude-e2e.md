@@ -32,6 +32,7 @@ When writing tests that spawn `claude -p`, three precautions are required:
 - Process hygiene: `unset CLAUDECODE` before invocation.
 - Fixture hygiene: write `settings.json` with only the hook under test; never include `disableBypassPermissionsMode`.
 - Timeout: wrap `claude -p` in `run_with_timeout 180` per [`test/macos-timeout.md`](macos-timeout.md).
+- Model: launch through `tl3_claude` (`tests/lib/tl3-claude.sh`) or `tests/lib/tl3-claude.js`; a direct launch needs a `tl3-claude-direct: <reason>` marker and `--model`.
 - Output capture: prefer `--output-format json` for assertable structure; use `text` only when the assertion is on side-effect files.
 - Session ID: pass `--session-id <fixed-uuid>` so the hook's state file is deterministic.
 - Frontmatter: file carries `# Tests:` and `# Tags:` in the first 10 lines per `tests/skills/feature-689-frontmatter-convention.sh`.

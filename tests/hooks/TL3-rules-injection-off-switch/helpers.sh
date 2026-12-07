@@ -132,15 +132,13 @@ ril_run_claude() {
     RIL_LAST_OUTPUT="$(
         cd "$RIL_REPO" || exit 90
         unset CLAUDECODE
-        unset CLAUDE_CODE_SESSION_ID
         # Dual-pin the isolation pair (rules/test/fixture-isolation.md).
         export WORKFLOW_STATE_DIR="$(node_path "$wf")"
         export WORKFLOW_PLANS_DIR="$(node_path "$plans")"
         [ -n "$RIL_ENV_KIND" ] && export "$RIL_ENV_KIND=$RIL_ENV_VALUE"
-        run_with_timeout 180 claude -p \
+        tl3_claude --timeout 180 -- -p \
             'Output the exact text: RIL_PROBE_DONE' \
             --session-id "$sid" \
-            --setting-sources project \
             --dangerously-skip-permissions \
             --output-format json \
             2>&1

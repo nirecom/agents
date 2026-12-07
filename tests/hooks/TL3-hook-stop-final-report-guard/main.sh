@@ -19,6 +19,8 @@ git -C "$SFR_REPO" config user.email "test@example.com"
 git -C "$SFR_REPO" config user.name "Test"
 
 HOOK_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/stop-final-report-guard.js")"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 # Minimal settings.json: only the Stop hook; no disableBypassPermissionsMode.
 cat > "$SFR_REPO/.claude/settings.json" <<SETTINGS_EOF
@@ -50,10 +52,9 @@ SFR_OUTPUT=$(
     unset CLAUDECODE &&
     WORKFLOW_STATE_DIR="$SFR_WORKFLOW_DIR" \
     WORKFLOW_PLANS_DIR="$SFR_PLANS_DIR" \
-    run_with_timeout 180 claude -p \
+    tl3_claude --timeout 180 -- -p \
         'Output the exact text: DONE' \
         --session-id "$SFR_SID" \
-        --setting-sources project \
         --dangerously-skip-permissions \
         --output-format text \
     2>&1
