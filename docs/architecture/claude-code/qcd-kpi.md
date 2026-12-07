@@ -172,7 +172,10 @@ Each job appends `{ts, name, exit_code, duration_ms, stderr_tail}` to `<resolveL
 The runner exits 1 when any job failed or a log row could not be appended, so the scheduler shows the failure.
 A new nightly job is one more entry in the list; no new scheduler entry is needed.
 
-The installers `install/win/nightly-jobs-schedule.ps1` and `install/linux/nightly-jobs-schedule.sh` register the runner daily at 03:00; `install.sh` / `install.ps1` call them by default, and `AUDIT_TEST_DEBT_SCHEDULE=off` removes the task (setup: [README.md](../../../README.md) "Scheduled nightly jobs").
+The installers `install/win/nightly-jobs-schedule.ps1` and `install/linux/nightly-jobs-schedule.sh` register the runner daily at 03:00; `install.sh` / `install.ps1` call them by default, and `AUDIT_TEST_DEBT_SCHEDULE=off` removes the task.
+Run them by hand with `install/linux/nightly-jobs-schedule.sh [--uninstall]` (macOS: launchd; Linux: systemd user timer, else crontab) or `.\install\win\nightly-jobs-schedule.ps1 [-Uninstall]` (Windows scheduled task `agents-nightly-jobs`).
+The task runs the main checkout by absolute path, even when installed from a linked worktree: after moving the checkout (or, on Linux and macOS, changing the Node install), run the installer again.
+Without the task, PM sessions show every QCD-KPI as unmeasured. Try the audit once first with `bin/audit-test-debt --dry-run`.
 They replace the #2488 `audit-test-debt` task: an existing old task, plist, systemd unit or crontab line is removed before the new one is registered; if that removal fails, nothing is registered and the script exits non-zero, so the old job keeps running alone until a rerun completes the move.
 The POSIX installer clears both jobs from every scheduler available on the host (launchd on Darwin, a usable systemd `--user`, crontab), not only the one it registers with, so a scheduler switch never leaves two runners.
 Uninstall removes both.
