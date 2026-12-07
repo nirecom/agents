@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 "use strict";
-// bin/resolve-role-model — print the model alias a subagent role should run on.
+// bin/resolve-role-model — print the model alias a role (a subagent role, or tl3) should run on.
 //
 // Usage:
-//   resolve-role-model --role <reviewer|alert|producer-high|producer-low>
+//   resolve-role-model --role <role>   (role: any key of ROLE_TABLE in hooks/lib/role-model.js)
 //
 // stdout: model=<alias>\n. exit 0 on success (a disallowed .env value falls back
 // to the role default with a stderr warning that names the key, never the value).

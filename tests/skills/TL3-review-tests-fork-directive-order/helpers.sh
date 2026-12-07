@@ -9,6 +9,8 @@ run_with_timeout() {
     local secs="$1"; shift
     "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" "$secs" "$@"
 }
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
@@ -48,10 +50,8 @@ rfdo_run_claude() {
     (
         cd "$repo" || exit 90
         unset CLAUDECODE
-        unset CLAUDE_CODE_SESSION_ID
-        run_with_timeout 180 claude -p "$prompt" \
+        tl3_claude --timeout 180 -- -p "$prompt" \
             --session-id "$sid" \
-            --setting-sources project \
             --dangerously-skip-permissions \
             --output-format json \
             > "$out" 2>/dev/null

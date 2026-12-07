@@ -3,8 +3,7 @@
 // A `claude -p` turn leaves evidence in two shapes and neither carries both halves:
 // `--output-format json` gives the final result record, the session `.jsonl` gives
 // the tool_use / tool_result records. Callers pass every file they found.
-// Modes:
-//   --is-error <file>                                 -> true | false | unreadable
+// Modes: --is-error <file> -> true | false | unreadable; --init-model <file> -> the init record's model;
 //   --probe --needle <t> [--marker <t>] <file...>     -> key=value lines
 // `attempted` answers "was it tried"; `marker` attributes a refusal to THIS guard;
 // `permission_denial` attributes one to the permission system — the only shape an
@@ -184,9 +183,25 @@ function isErrorOf(file) {
   return String(Boolean(rec && rec.is_error));
 }
 
+// The model of the first init record of a stream-json run; null when there is none to read.
+function initModelOf(file) {
+  const text = typeof file === "string" ? readText(file) : null;
+  for (const rec of parseRecords(text)) {
+    if (rec && rec.type === "system" && rec.subtype === "init") {
+      return typeof rec.model === "string" && rec.model !== "" ? rec.model : null;
+    }
+  }
+  return null;
+}
+
 function main(argv) {
   const mode = argv[0];
   if (mode === "--is-error") return isErrorOf(argv[1]);
+  if (mode === "--init-model") {
+    const model = initModelOf(argv[1]);
+    if (model === null) die("--init-model: no init record with a model in " + String(argv[1]));
+    return model;
+  }
   if (mode === "--probe") {
     let needle = null;
     let marker = null;
@@ -215,4 +230,5 @@ module.exports = {
   isPermissionDenialText,
   probe,
   isErrorOf,
+  initModelOf,
 };

@@ -76,17 +76,16 @@ else
     set +e
     SCP_C_OUT=$(
         cd "$SCP_REPO_C" &&
-        unset CLAUDECODE CLAUDE_CODE_SESSION_ID CONFIRM_INTENT CONFIRM_OUTLINE CONFIRM_DETAIL &&
+        unset CLAUDECODE CONFIRM_INTENT CONFIRM_OUTLINE CONFIRM_DETAIL &&
         WORKFLOW_STATE_DIR="$SCP_WORKFLOW_DIR" \
         WORKFLOW_PLANS_DIR="$SCP_PLANS_DIR" \
         AGENTS_MAIN_ROOT="$SCP_CFG_C" \
         PLAN_SYNC_REMOTE_URL="" PLAN_LANG=english \
         SCP_HOOK_JS="$HOOK_JS" \
         SCP_HOOK_LOG="$(node_path "$SCP_LOG_C")" \
-        run_with_timeout 300 claude -p \
+        tl3_claude --timeout 300 -- -p \
             "Reply with exactly this one line and nothing else: $SCP_C_LINE" \
             --session-id "$SCP_C_SID" \
-            --setting-sources project \
             --dangerously-skip-permissions \
             --output-format text \
         2>&1

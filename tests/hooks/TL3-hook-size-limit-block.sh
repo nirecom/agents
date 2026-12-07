@@ -27,6 +27,8 @@ mkdir -p "$BASE/workflow-state" "$BASE/plans" "$BASE/no-transcripts"
 export WORKFLOW_STATE_DIR="$BASE/workflow-state" WORKFLOW_PLANS_DIR="$BASE/plans"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$BASE/no-transcripts"
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
+# shellcheck source=../lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 WORKFLOW_STATE_DIR="$(np "$WORKFLOW_STATE_DIR")"
 WORKFLOW_PLANS_DIR="$(np "$WORKFLOW_PLANS_DIR")"
 
@@ -109,8 +111,8 @@ declare -A TURN_RC=()
 # run_turn <session-uuid> <prompt> — the CLI's exit code is kept: a timeout must not look like a deny.
 run_turn() {
   local rc=0
-  ( cd "$REPO" && PATH="$MOCKBIN:$PATH" AGENTS_MAIN_ROOT="$CFG_M" run_with_timeout 180 claude -p "$2" \
-      --session-id "$1" --setting-sources project --dangerously-skip-permissions \
+  ( cd "$REPO" && PATH="$MOCKBIN:$PATH" AGENTS_MAIN_ROOT="$CFG_M" tl3_claude --timeout 180 -- -p "$2" \
+      --session-id "$1" --dangerously-skip-permissions \
       --output-format json >"$BASE/$1.out" 2>&1 ) || rc=$?
   TURN_RC["$1"]=$rc
 }

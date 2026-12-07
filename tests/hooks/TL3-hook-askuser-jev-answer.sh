@@ -32,6 +32,8 @@ fi
 XFAIL_ISSUE='#3113'
 # shellcheck source=tests/lib/xfail.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/xfail.sh"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 mock_start
 
 SEED_JS="$(np "$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-2764-askuser-jev/tl3-seed.js")"
@@ -62,9 +64,9 @@ run_case() {
   [[ "$RC" -eq 0 ]] || return 0
   (
     cd "$FX/proj" || exit 97
-    unset CLAUDECODE CLAUDE_CODE_SESSION_ID JEV_AUTO_SKIP_ASKUSER
+    unset CLAUDECODE JEV_AUTO_SKIP_ASKUSER
     export JEV=on JEV_AUTO_CLARIFICATIONS=on JEV_BASE_URL="$MOCK_URL" TYPESAFE_API_KEY="$SENTINEL_KEY"
-    run_with_timeout "$secs" claude -p --session-id "$sid" --setting-sources project \
+    tl3_claude --timeout "$secs" -- -p --session-id "$sid" \
       --input-format stream-json --output-format stream-json --verbose \
       --permission-prompt-tool stdio < "$FX/io/input.jsonl" > "$STREAM" 2> "$FX/io/claude.err"
   ) || RC=$?

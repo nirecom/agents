@@ -37,3 +37,5 @@ bin/github-issues/migration/commit-migration-artifacts.sh	*.sh)	case arm that se
 tests/lib/mewg-groups.sh	grep '\.sh$'	follows the MEWG fragment file naming convention; not a test-language decision
 tests/lib/mewg-groups.sh	"$SCRIPT_CHECKOUT_ROOT"/tests/hooks/main-enforce-worktree-guard-*.sh	follows the MEWG fragment file naming convention; not a test-language decision
 tests/lib/mewg-groups.sh	g="${g%.sh}"	follows the MEWG fragment file naming convention; not a test-language decision
+tests/lib/tl3-launch-scan.js	kind === "js" ? jsLaunches(String(text)) : shellLaunches(String(text))	picks the claude -p launch-call parser for the source syntax of a scanned TL3 file; not a launch per test language
+tests/lib/tl3-launch-scan.js	const kindOf = (rel) => (rel.endsWith(".js") ? "js" : "sh");	picks the launch-call parser for a scanned TL3 file by its extension; the language decides call syntax, not test discovery

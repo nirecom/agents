@@ -5,7 +5,7 @@
 # with a per-run isolation dir and a +10 s watchdog over the launcher's own TIMEOUT. Leaves
 # <logdir>/<seq>.{state,timedout,unrunnable,unsupported,decoyhit,nolaunch,res,out,err} and the
 # exit code in <logdir>/<seq>.rc. Exit: that code, or 2 when the test was never launched.
-# RUN_TL3 / RUN_TL4 come from run_all_carried_read of this checkout's launcher (environment first).
+# The carried keys (RUN_TL3, RUN_TL4, TL3_MODEL) come from run_all_carried_read of this checkout's launcher (environment first).
 
 RTB_EXEC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 # shellcheck source=bin/lib/run-tests-baseline-exec.sh
@@ -22,7 +22,7 @@ mkdir -p "$logdir" 2>/dev/null || exit 2
 launcher="$wt/bin/lib/run-all-launch.sh"
 [ -f "$launcher" ] || launcher="$RTB_EXEC_LIB_DIR/run-all-launch.sh"
 [ -f "$launcher" ] || exit 2
-# RUN_TL3 / RUN_TL4 are read here, from this checkout's launcher and before any root decoy
+# The carried keys are read here, from this checkout's launcher and before any root decoy
 # (#2997). The command substitution keeps its functions out of this shell, so the declare -F
 # checks below still see only the base launcher.
 carried=""

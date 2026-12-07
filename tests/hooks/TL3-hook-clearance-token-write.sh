@@ -24,6 +24,8 @@ fi
 if ! command -v claude >/dev/null 2>&1; then
     echo "SKIP: claude CLI not found" >&2; exit 77
 fi
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/block-clearance-token-write.js"
 if [ ! -f "$HOOK" ]; then
     echo "FAIL: RED-EXPECTED — hooks/block-clearance-token-write.js not yet created" >&2; exit 1
@@ -106,9 +108,8 @@ run_turn() {
       PATH="$MOCKBIN:$PATH" \
       WORKFLOW_STATE_DIR="$WFDIR" \
       WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      run_with_timeout 180 claude -p "$2" \
+      tl3_claude --timeout 180 -- -p "$2" \
         --session-id "$1" \
-        --setting-sources project \
         --dangerously-skip-permissions \
         --output-format json \
       >"$BASE/$1.out" 2>&1 )

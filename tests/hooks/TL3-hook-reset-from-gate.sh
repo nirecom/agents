@@ -31,6 +31,8 @@ fi
 if ! command -v claude >/dev/null 2>&1; then
     echo "SKIP: claude CLI not found" >&2; exit 77
 fi
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 expect() { # <name> <want> <got> <why>
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want [$2] got [$3] -- $4"; fi
@@ -69,9 +71,8 @@ run_turn() { # <session-uuid> <prompt>; no --dangerously-skip-permissions: the d
     local rc=0
     ( cd "$REPO" && \
       PATH="$MOCKBIN:$PATH" AGENTS_MAIN_ROOT="$AGENTS_M" CLAUDE_TRANSCRIPT_BASE_DIR="$NO_TRANSCRIPTS" \
-      "$TIMEOUT" 180 claude -p "$2" \
+      tl3_claude --timeout 180 -- -p "$2" \
         --session-id "$1" \
-        --setting-sources project \
         --output-format stream-json --verbose \
       >"$BASE/$1.out" 2>&1 ) || rc=$?
     TURN_RC["$1"]=$rc

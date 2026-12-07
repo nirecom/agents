@@ -63,7 +63,7 @@ carry_probe() {
   shift 4
   mkdir -p "$logdir"
   (
-    unset RUN_TL3 RUN_TL4
+    unset RUN_TL3 RUN_TL4 TL3_MODEL
     for a in "$@"; do export "$a"; done
     cd "$wt" && run_with_timeout 60 bash "$CARRY_PROBE" "$lib" "$rel" "$logdir" "$wt" 2>/dev/null | grep '^RET=' | tail -1
   )
@@ -237,4 +237,18 @@ printf '#!/usr/bin/env bash\n[ "${RUN_TL3:-}" = on ] || exit 77\nexit 0\n' >"$CA
 chmod +x "$CARRY_WT_REAL/tests/bin/test-tl3-gated.sh"
 CARRY_R="$(carry_probe "$CARRY_FX" "$CARRY_WT_REAL" tests/bin/test-tl3-gated.sh "$CARRY_LOGS/tl3-gated")"
 assert_eq "RUN_TL3-gated test at base (skip-at-base gives RC=77 STATE=SKIP): $CARRY_R" "RUN_TL3-gated test at base (skip-at-base gives RC=77 STATE=SKIP): RET=0 RC=0 STATE=PASS LEAK=0"
+case_end
+
+case_begin "carry-tl3-model-reaches-the-base-test" "bin/lib/run-tests-baseline-exec.sh"
+# Regression detection (#3243): TL3_MODEL is a carried key, so a settings-only value reaches the base test
+# and an exported value beats it.
+CARRY_FX_MODEL="$TMPBASE/carry-fx-model"
+carry_lib "$CARRY_FX_MODEL" || fail "carry: fixture error - carry_lib failed"
+printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = TL3_MODEL ]; then echo cfg-model; fi' 'exit 0' >"$CARRY_FX_MODEL/bin/get-config-var"
+mkdir -p "$CARRY_WT/bin/lib"
+printf '%s\n' 'run_all_exec() {' '  printf "MODEL=%s\n" "${TL3_MODEL-<unset>}" >"$2"' '  return 0' '}' >"$CARRY_WT/bin/lib/run-all-launch.sh"
+CARRY_R="$(carry_probe "$CARRY_FX_MODEL" "$CARRY_WT" tests/bin/test-skip.sh "$CARRY_LOGS/model-settings")"
+assert_eq "settings-only TL3_MODEL: $(carry_out "$CARRY_LOGS/model-settings") ${CARRY_R%% *}" "settings-only TL3_MODEL: MODEL=cfg-model  RET=0"
+carry_probe "$CARRY_FX_MODEL" "$CARRY_WT" tests/bin/test-skip.sh "$CARRY_LOGS/model-env" TL3_MODEL=opus >/dev/null
+assert_eq "exported TL3_MODEL: $(carry_out "$CARRY_LOGS/model-env")" "exported TL3_MODEL: MODEL=opus "
 case_end

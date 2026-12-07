@@ -20,6 +20,8 @@ git -C "$WM_REPO" config user.email "test@example.com"
 git -C "$WM_REPO" config user.name "Test"
 
 HOOK_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark.js")"
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 # Minimal settings.json: only the PostToolUse (Bash) hook; no disableBypassPermissionsMode.
 cat > "$WM_REPO/.claude/settings.json" <<SETTINGS_EOF
@@ -49,10 +51,9 @@ WM_OUTPUT=$(
     unset CLAUDECODE &&
     WORKFLOW_STATE_DIR="$WM_WORKFLOW_DIR" \
     WORKFLOW_PLANS_DIR="$WM_PLANS_DIR" \
-    run_with_timeout 180 claude -p \
+    tl3_claude --timeout 180 -- -p \
         'Run exactly this Bash command and nothing else: echo "<<WORKFLOW_MARK_STEP_research_complete>>"' \
         --session-id "$WM_SID" \
-        --setting-sources project \
         --dangerously-skip-permissions \
         --output-format text \
     2>&1

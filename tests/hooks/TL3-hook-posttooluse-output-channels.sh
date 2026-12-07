@@ -37,6 +37,8 @@ REPO="$BASE/repo"; MOCKBIN="$BASE/bin"
 mkdir -p "$REPO/.claude" "$MOCKBIN"
 harness_isolate "$BASE"
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 git -C "$REPO" init -q
 git -C "$REPO" config core.hooksPath /dev/null
 
@@ -71,9 +73,8 @@ run_turn() { # <session-uuid> <prompt>
     local rc=0
     ( cd "$REPO" && \
       PATH="$MOCKBIN:$PATH" \
-      run_with_timeout 180 claude -p "$2" \
+      tl3_claude --timeout 180 -- -p "$2" \
         --session-id "$1" \
-        --setting-sources project \
         --output-format json \
       >"$BASE/$1.out" 2>"$BASE/$1.err" ) || rc=$?
     TURN_RC["$1"]=$rc

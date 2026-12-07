@@ -50,10 +50,9 @@ node -e 'const [f,pre,post]=process.argv.slice(1);const h=(c)=>[{matcher:"AskUse
 # The driver: sends one user message, answers the AskUserQuestion control_request with PICK,
 # denies any other tool, and closes stdin on the result message.
 cat >"$BASE/io/driver.js" <<'DRIVER'
-const { spawn } = require("child_process");
 const fs = require("fs");
-const [sid, prompt, pick, outFile] = process.argv.slice(2);
-const c = spawn("claude", ["-p", "--session-id", sid, "--setting-sources", "project", "--input-format", "stream-json",
+const [sid, prompt, pick, outFile, tl3Lib] = process.argv.slice(2);
+const c = require(tl3Lib).spawnTl3(["-p", "--session-id", sid, "--input-format", "stream-json",
   "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"], { stdio: ["pipe", "pipe", "inherit"], shell: process.platform === "win32" });
 const out = fs.createWriteStream(outFile);
 const send = (o) => c.stdin.write(JSON.stringify(o) + "\n");
@@ -84,7 +83,7 @@ PROMPT="Use the AskUserQuestion tool exactly once with metadata {\"source\": \"$
 
 case_begin "human-answer-recorded-from-real-payload" "hooks/record-finding-approval-answer.js"
 RC=0
-(cd "$BASE/proj" && run_with_timeout 180 node "$(np "$BASE/io/driver.js")" "$SID" "$PROMPT" "$PICK" "$(np "$BASE/io/stream.jsonl")") 2>"$BASE/io/claude.err" || RC=$?
+(cd "$BASE/proj" && run_with_timeout 180 node "$(np "$BASE/io/driver.js")" "$SID" "$PROMPT" "$PICK" "$(np "$BASE/io/stream.jsonl")" "$REPO_N/tests/lib/tl3-claude.js") 2>"$BASE/io/claude.err" || RC=$?
 check_eq() { if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi; }
 check_eq "claude -p completed (rc)" "0" "$RC"
 # Controls: the model called AskUserQuestion with the dialog's source, so a missing record is the hook's.

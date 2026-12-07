@@ -31,6 +31,8 @@ tl3_skip() { skip "P1-P5: $1"; finish || exit 1; exit 77; }
 command -v claude >/dev/null 2>&1 || tl3_skip "claude CLI not found"
 command -v jq >/dev/null 2>&1 || tl3_skip "jq not found"
 [ -f "$HOOK_JS" ] || { fail "P0: hooks/subagent-dispatch-prompt.js exists" "missing"; finish; exit 1; }
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 FX="$TMPROOT/tl3"
 REPO_FX="$FX/proj"
@@ -116,8 +118,7 @@ run_case() {
   local d="$FX/$1"
   mkdir -p "$d"
   run_with_timeout 30 node "$(np "$FX/io/mk-settings.js")" "$(np "$d/settings.json")" "$(np "$2")" "$(np "$FX/io/record.js")" "$(np "$d")" "$3"
-  ( cd "$REPO_FX" && unset CLAUDECODE && env -u CLAUDE_CODE_SESSION_ID \
-      "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 180 claude -p "$4" \
+  ( cd "$REPO_FX" && unset CLAUDECODE && tl3_claude --timeout 180 -- -p "$4" \
       --output-format json --settings "$(np "$d/settings.json")" \
       > "$d/response.json" 2> "$d/claude.err" )
   printf '%s' "$?" > "$d/rc"

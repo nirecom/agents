@@ -75,17 +75,17 @@ write_settings_with_notice() {
 }
 
 unset CLAUDECODE
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 declare -A TURN_RC=()
 run_turn() { # <session-uuid> <prompt>; no --dangerously-skip-permissions: the decision is measured
     local rc=0
     ( cd "$REPO" && \
-      unset CLAUDE_CODE_SESSION_ID; \
       PATH="$MOCKBIN:$PATH" \
       WORKFLOW_STATE_DIR="$WFDIR" WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      run_with_timeout 180 claude -p "$2" \
+      tl3_claude --timeout 180 -- -p "$2" \
         --session-id "$1" \
-        --setting-sources project \
         --output-format stream-json --verbose \
       >"$BASE/$1.out" 2>&1 ) || rc=$?
     TURN_RC["$1"]=$rc
@@ -93,12 +93,10 @@ run_turn() { # <session-uuid> <prompt>; no --dangerously-skip-permissions: the d
 run_resume() { # <session-uuid> <prompt>: the next turn of that session; output in <sid>-notice.out
     local rc=0
     ( cd "$REPO" && \
-      unset CLAUDE_CODE_SESSION_ID; \
       PATH="$MOCKBIN:$PATH" \
       WORKFLOW_STATE_DIR="$WFDIR" WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      run_with_timeout 180 claude -p "$2" \
+      tl3_claude --timeout 180 -- -p "$2" \
         --resume "$1" \
-        --setting-sources project \
         --output-format stream-json --verbose \
       >"$BASE/$1-notice.out" 2>&1 ) || rc=$?
     TURN_RC["$1-notice"]=$rc

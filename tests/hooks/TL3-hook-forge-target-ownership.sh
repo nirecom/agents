@@ -28,6 +28,8 @@ fi
 if ! command -v claude >/dev/null 2>&1; then
     echo "SKIP: claude CLI not found" >&2; exit 77
 fi
+# shellcheck source=tests/lib/tl3-claude.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -322,21 +324,19 @@ else
 fi
 
 # run_turn <session-id> <token> <prompt> — sets TURN_RC and TURN_LOG.
-# C3: `env -u` strips every credential variable the developer's shell may export,
+# C3: the subshell's `unset` strips every credential variable the developer's shell may export,
 # and GH_CONFIG_DIR points at an empty temp dir, so no hosts.yml is readable.
 run_turn() {
     TURN_LOG="$BASE/hooks-$2.log"; : > "$TURN_LOG"
-    ( cd "$REPO" && \
-      run_with_timeout 180 env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
-          -u GH_HOST -u GH_REPO -u GH_PATH -u GH_FORCE_TTY \
+    ( cd "$REPO" || exit 1
+      unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GH_REPO GH_PATH GH_FORCE_TTY
       PATH="$TURN_PATH" \
       GH_CONFIG_DIR="$GHCONFIG" \
       WORKFLOW_STATE_DIR="$WFDIR" \
       WORKFLOW_PLANS_DIR="$PLANSDIR" \
       TL3_HOOK_LOG="$TURN_LOG" \
-      claude -p "$3" \
+      tl3_claude --timeout 180 -- -p "$3" \
         --session-id "$1" \
-        --setting-sources project \
         --dangerously-skip-permissions \
         --output-format json \
       >"$BASE/$2.out" 2>&1 )
