@@ -132,8 +132,8 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 ### PML2
 
-- **Definition**: PM level 2, the one PM session per host that ranks above every PML1.
-- **Related**: [architecture/cross-session-messaging.md](../architecture/cross-session-messaging.md)
+- **Definition**: PM level 2, at most one PM session per repo, ranking above every PML1 on that repo's issues; the user sets it with `/pm-promote`.
+- **Related**: [architecture/cross-session-messaging/pm-level.md](../architecture/cross-session-messaging/pm-level.md)
 
 ### pre-implementation step
 - **Definition**: A workflow step from `workflow_init` through detail, where what to build and how is decided.

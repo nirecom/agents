@@ -237,6 +237,10 @@ const ORACLE = {
     { label: "SendUserFile", want: "deny", input: call("SendUserFile", { file_path: "a.txt" }) },
     { label: "Read", want: "none", input: call("Read", { file_path: "a.txt" }) },
   ] },
+  "deny-llm-pm-command": { kind: "allow-deny", probes: [
+    { label: "Skill pm-promote", want: "deny", input: call("Skill", { skill: "pm-promote" }) },
+    { label: "Skill run-tests", want: "none", input: call("Skill", { skill: "run-tests" }) },
+  ] },
   "block-tests-direct": { kind: "allow-deny", probes: [
     { label: "Write under tests/ with write_tests pending", want: "deny", setup: (context) => testsWrite(context, {}) },
     { label: "the same Write from a subagent", want: "approve", setup: (context) => testsWrite(context, { agent_id: "agent-f2676" }) },

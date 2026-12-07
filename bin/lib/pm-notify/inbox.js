@@ -5,7 +5,8 @@
 //      (last SEEN_NOTIFICATIONS_MAX) and removed;
 //   2. unassigned.jsonl: own entries are taken and shown, ownerless ones dropped, the rest left and counted;
 //   3. meta_children: a child gone from its meta parent's sub-issues is shown as a detach once per issue.
-// runInbox(sid, {budgetMs?, origin?, spawnSync?}) -> the text to show ("" when there is nothing). Steps 2-3 read
+// runInbox(sid, {budgetMs?, origin?, spawnSync?, notices?}) -> the text to show ("" when there is nothing); notices
+// false leaves pm.pml2_notices unread. Steps 2-3 read
 // the forge only when the home origin (opts.origin when given, else the cwd's) is GitHub; otherwise
 // unassigned.jsonl is left as is and no gh call is made.
 
@@ -19,7 +20,9 @@ const DEFAULT_BUDGET_MS = 2000;
 const P = "[pm-inbox]";
 const CHILDREN = "number subIssues(first:50){nodes{number repository{nameWithOwner}} pageInfo{hasNextPage}}";
 
-const lineOf = (e) => `${P} ${e.point || "?"} ${e.issue || "?"} from=${e.from_session || "-"} at=${e.at || "-"}${e.reason ? ` (${e.reason})` : ""}`;
+const { isPml2Entry, lineOfPml2 } = require("./pml2-notices");
+
+const lineOf = (e) => (isPml2Entry(e) ? lineOfPml2(e, C.homeRepo) : `${P} ${e.point || "?"} ${e.issue || "?"} from=${e.from_session || "-"} at=${e.at || "-"}${e.reason ? ` (${e.reason})` : ""}`);
 const lc = (s) => String(s).toLowerCase();
 
 // takeOwn and takeUnassigned only collect: they push a mailbox rewrite onto `after`, run once seen_notifications
@@ -33,7 +36,26 @@ function takeOwn(id, seen, shown, lines, after) {
     shown.add(lc(e.issue));
     lines.push(lineOf(e));
   }
-  after.push(() => box.writeBox(id, []));
+  // A PM level entry stays in the box, already seen, as the PML2's log of other PMs' changes; it leaves with its id
+  // from the seen window, so it is never shown twice.
+  after.push(() => {
+    const window = new Set([...seen].slice(-C.S.SEEN_NOTIFICATIONS_MAX));
+    box.writeBox(id, entries.filter((e) => isPml2Entry(e) && window.has(e.id)));
+  });
+}
+
+// takeNotices(pm, seen, lines) -> the ids of the state notices shown now; they go before the mailbox, which holds
+// a copy of each under the same id, so a notice whose copy failed to deliver still shows.
+function takeNotices(pm, seen, lines) {
+  const drained = new Set();
+  for (const n of Array.isArray(pm.pml2_notices) ? pm.pml2_notices : []) {
+    if (!n || typeof n.id !== "string") continue;
+    drained.add(n.id);
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    lines.push(lineOf(n));
+  }
+  return drained;
 }
 
 function takeUnassigned(id, seen, shown, lines, left, after, forge, spawnSync) {
@@ -121,16 +143,22 @@ function runInbox(sid, opts) {
       const before = seen.size;
       const shown = new Set();
       const after = [];
+      const drained = o.notices === false ? new Set() : takeNotices(pm, seen, lines);
       takeOwn(id, seen, shown, lines, after);
       takeUnassigned(id, seen, shown, lines, left, after, forge, sp);
       const assigned = pm.archived_at ? [] : (Array.isArray(pm.issues) ? pm.issues : []).map((i) => `${C.S.resolveRepo(i, C.homeRepo())}#${i.number}`);
       const meta = forge && left() > 0 && (C.isObj(pm.meta_children) || assigned.length > 0)
         ? checkMeta(C.isObj(pm.meta_children) ? pm.meta_children : {}, assigned, shown, lines, deadlineAt, sp) : null;
-      if (seen.size !== before || meta) {
+      if (seen.size !== before || meta || drained.size > 0) {
         C.io.updateTopLevel(sid, (rec) => {
           if (!C.S.hasPmMark(rec)) return;
           const patch = { seen_notifications: [...seen].slice(-C.S.SEEN_NOTIFICATIONS_MAX) };
           if (meta) patch.meta_children = meta;
+          if (drained.size > 0) {
+            const unread = (Array.isArray(rec.pm.pml2_notices) ? rec.pm.pml2_notices : []).filter((n) => !(n && drained.has(n.id)));
+            if (unread.length > 0) patch.pml2_notices = unread;
+            else delete rec.pm.pml2_notices;
+          }
           rec.pm = Object.assign({}, rec.pm, patch);
         });
       }

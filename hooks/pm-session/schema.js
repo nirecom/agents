@@ -17,6 +17,8 @@ const PM_OPS = Object.freeze(["init", "add", "remove", "inherit"]);
 const REASON_UNSTATED = "reason not stated";
 const UNVERIFIED_REASONS = Object.freeze(["gh_exec_failed", "timeout", "budget-exhausted", "spawn-failed", "parse_failed", "removed"]);
 const SEEN_NOTIFICATIONS_MAX = 200;
+// pm.pml2?: {repos: [{repo, at}], all: {at, excluded} | null} and pm.pml2_notices?: [{id, at, kind, repos, all, by_id,
+// by_name}] are the PM level record and its unread notices (#3056); ./pml2.js owns the rule over them.
 
 function isValidPmName(name) {
   return typeof name === "string" && PM_NAME_RE.test(name);

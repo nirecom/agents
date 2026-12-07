@@ -9,7 +9,8 @@ const { test } = require("node:test");
 const W8 = require("./world");
 
 const { P, MD_ENV, CONTRACT, BUNDLE, mark, fixtureMd, makeWorld, brief, firstLine } = W8;
-const H_PM = "[pm-instructions role=pm timing=session-start]";
+// #3056: a PM header carries its level; a PM with no PML2 record is pml1.
+const H_PM = "[pm-instructions role=pm level=pml1 timing=session-start]";
 const H_WF = "[pm-instructions role=workflow timing=session-start]";
 const LOOKUP = "bin/pm-state\" owner --issue <N>` and use the session_id it prints now";
 const has = (r, s) => assert.ok(String(r.value).includes(s), `missing ${JSON.stringify(s)}: ${brief(r)}`);

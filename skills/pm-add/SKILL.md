@@ -2,6 +2,7 @@
 name: pm-add
 description: Add issues to the assigned list of this PM session — the issue-title hook records them with the reason; this skill reports the updated list. Usage — /pm-add #A … [reason]
 user-invocable: true
+disable-model-invocation: true
 ---
 
 The UserPromptSubmit hook is the only writer of the PM state; this skill never writes it.

@@ -2,6 +2,7 @@
 name: pm-rename
 description: Rename the PM name of this PM session — the issue-title hook checks the new name and rewrites it in the PM state; the PM id does not change; this skill reports the result. Usage — /pm-rename <new name>
 user-invocable: true
+disable-model-invocation: true
 ---
 
 The UserPromptSubmit hook is the only writer of the PM state; this skill never writes it.

@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3205-pm-add-gitlab-overlap.js
 // Tests: hooks/pm-session/writer.js, bin/lib/forge-kind.js
-// Tags: TL2, scope:issue-specific, issue-3205, issue-3180, pm-session, user-prompt-submit, forge, gitlab
+// Tags: TL2, scope:issue-specific, issue-3205, issue-3180, pm-session, user-prompt-submit, forge, gitlab, issue-3056, pm-level, skill-guidance
 // #3205 Step 14: on a GitLab home origin the /pm-add and /pm-init overlap check walks no sub-issue parent: the
 // forge is never called, an issue whose parent another PM holds is added (the outline's accepted tradeoff), and
 // what stays refused is another PM's direct holding, this PM's own issue, and an unreadable PM state.
@@ -159,5 +159,71 @@ test("N3 on the flat GitLab home o/r the same refusal reads '#8204 is already as
   const r = add(sid, "#8204");
   W.assertBlocked(r);
   assert.ok(r.block.includes("#8204 is already assigned") && !r.block.includes("o/r#8204"), r.block);
+}));
+caseEnd();
+
+// #3056: a PM state skill is refused to the model (disable-model-invocation, then the Skill guard), so a successful
+// writer run tells the model to read SKILL.md itself; the first line keeps the op the guard text names.
+const F = require("./feature-3056-pm-level/fixture");
+const pasted = (body) => `<pasted_content id="ab12">\n${body}\n</pasted_content id="ab12">`;
+// runRaw(sid, prompt) -> runPmWriter's result for a raw prompt from the home checkout (GitHub origin).
+function runRaw(sid, prompt) {
+  try { return W.writer()({ session_id: sid, hook_event_name: "UserPromptSubmit", prompt, cwd: W.home }, { now: () => Date.now() }) || {}; } catch (e) { return { threw: e.message }; }
+}
+// assertGuided(r, cmd, name) — accepted, first line op=<cmd without pm-> tag=<name>, and the SKILL.md guidance.
+function assertGuided(r, cmd, name) {
+  W.assertAccepted(r, cmd.replace(/^pm-/, ""), name);
+  const c = r.context;
+  assert.ok(c.includes("Skill tool"), `${cmd}: no "Skill tool": ${c}`);
+  assert.ok(c.includes(`/${cmd}`), `${cmd}: no /${cmd}: ${c}`);
+  const m = new RegExp(`([^\\s\`'"()]*skills/${cmd}/SKILL\\.md)`).exec(c);
+  assert.ok(m, `${cmd}: no forward-slash path ending skills/${cmd}/SKILL.md: ${c}`);
+  assert.ok(!m[1].includes("\\"), `${cmd}: the SKILL.md path carries a backslash: ${m[1]}`);
+  assert.ok(fs.existsSync(path.join(P.ROOT, "skills", cmd, "SKILL.md")), `skills/${cmd}/SKILL.md does not exist`);
+  if (path.isAbsolute(m[1])) assert.ok(fs.existsSync(m[1]), `${cmd}: the named SKILL.md does not exist: ${m[1]}`);
+  assert.match(c, /already recorded/i, `${cmd}: ${c}`);
+  assert.match(c, /never ask the user to type/i, `${cmd}: ${c}`);
+}
+const noGuidance = (r) => {
+  assert.ok(!String(r.context || "").includes("SKILL.md"), `the context carries SKILL.md guidance: ${W.brief(r)}`);
+  assert.ok(!String(r.block || "").includes("SKILL.md"), `the block carries SKILL.md guidance: ${W.brief(r)}`);
+};
+
+caseBegin("pm-writer-skill-guidance", "hooks/pm-session/writer.js");
+test("SG1 every successful PM state command names its op on the first line and points the model at its SKILL.md", () => F.world(() => {
+  const s = W.nextSid();
+  P.seedState(s);
+  assertGuided(F.run(s, "pm-init", "PM-sg1 #9811 theme"), "pm-init", "PM-sg1");
+  const a = F.seed("PM-sg2", undefined, { issues: [9821, 9822] });
+  assertGuided(F.run(a.sid, "pm-add", "#9823 reason"), "pm-add", a.name);
+  assertGuided(F.run(a.sid, "pm-remove", "#9823 reason"), "pm-remove", a.name);
+  assertGuided(F.run(a.sid, "pm-rename", "PM-sg2new"), "pm-rename", "PM-sg2new");
+  assertGuided(F.promote(a.sid, ""), "pm-promote", "PM-sg2new");
+  assertGuided(F.demote(a.sid, ""), "pm-demote", "PM-sg2new");
+}));
+test("SG2 a pasted /pm-promote records the PML2 state and carries the same guidance", () => F.world(() => {
+  const a = F.seed("PM-sg3");
+  assertGuided(runRaw(a.sid, pasted("/pm-promote")), "pm-promote", a.name);
+  assert.ok(F.pml2Raw(a.sid) && F.pml2Raw(a.sid).repos.some((x) => F.lc(x.repo) === "o/r"), JSON.stringify(F.pml2Raw(a.sid)));
+}));
+caseEnd();
+
+caseBegin("pm-writer-no-guidance-on-refusal", "hooks/pm-session/writer.js");
+test("SG3 a refused PM command carries no SKILL.md guidance, in neither its block nor a context", () => F.world(() => {
+  const s = W.nextSid();
+  P.seedState(s);
+  for (const r of [F.promote(s, ""), F.run(s, "pm-init", "bad!name #9831 theme"), runRaw(s, pasted("/pm-demote"))]) {
+    W.assertBlocked(r);
+    assert.strictEqual(r.context, undefined, W.brief(r));
+    noGuidance(r);
+  }
+}));
+test("SG4 /resume-session --from (op=inherit, no PM state skill) carries no SKILL.md guidance", () => F.world(() => {
+  const up = F.seed("PM-sg4");
+  const d = W.nextSid();
+  P.seedState(d);
+  const r = F.run(d, "resume-session", `--from ${up.sid}`);
+  W.assertAccepted(r, "inherit", up.name);
+  noGuidance(r);
 }));
 caseEnd();

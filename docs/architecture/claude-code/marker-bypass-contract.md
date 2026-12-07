@@ -51,6 +51,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/show-user-verified-context.js` | PreToolUse | **No** | **No** |
 | `hooks/confirm-checkpoint.js` (per check: the pre-confirm audit check honors WORKFLOW_OFF only; size and receipt checks honor neither) | PreToolUse | Partial (pre-confirm audit only) | **No** |
 | `hooks/gate-plan-skill-advance.js` | PreToolUse | **No** | **No** |
+| `hooks/deny-llm-pm-command.js` | PreToolUse | **No** | **No** |
 | `hooks/block-send-user-file.js` | PreToolUse | **No** | **No** |
 | `hooks/block-tests-direct.js` | PreToolUse | **No** | **No** |
 | `hooks/supervisor-off-proposal-shim.js` | PreToolUse | Yes | Yes (only when the OFF proposal's target is `worktree`) |

@@ -2,6 +2,7 @@
 name: pm-remove
 description: Remove issues from the assigned list of this PM session — the issue-title hook records the change with the reason, and an empty list ends the PM session; this skill reports it. Usage — /pm-remove #A … [reason]
 user-invocable: true
+disable-model-invocation: true
 ---
 
 The UserPromptSubmit hook is the only writer of the PM state; this skill never writes it.
