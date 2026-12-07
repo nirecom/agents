@@ -452,3 +452,7 @@ Changes: The installer now registers the daily test debt audit by default; set `
 ### FEATURE: PR #3247 (2026-12-06)
 Background: fix(#3038): let a confirmed RESET_FROM exit instead of refusing for good
 Changes: Fixed: a `RESET_FROM` you confirm is no longer refused for good when an earlier step was skipped, when a CONFIRM prompt and the reentry cap apply together, or when a review resumes after going back upstream.
+
+### FEATURE: PR #3242 (2026-12-07)
+Background: feat(#3056): hold the PM level per repo; add /pm-promote and /pm-demote
+Changes: PM supervisors now hold PML2 per repo: use `/pm-promote` and `/pm-demote` to change the level. Only commands you type can change PM state.
