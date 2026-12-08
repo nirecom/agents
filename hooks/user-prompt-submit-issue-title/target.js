@@ -4,13 +4,13 @@
 // begun mark (workflow_init not pending) and takes the refs from the intent's ## Issues.
 
 const { promptInvokesWfInit, wfInitPromptArgs } = require("../lib/step-in-flight-policy");
-const { parseIssueTokens } = require("../lib/parse-closes-issues");
+const { parseWfInitArgs } = require("../lib/parse-closes-issues");
 const { hasPmMark, isActivePm, nameOf } = require("../pm-session/schema");
 
 // refsFor(sid, state, prompt) -> Array<{number, repo?}>; empty when the session carries no issue.
 // state may be null (a session without workflow state): only a typed wf-init gives refs then.
 function refsFor(sid, state, prompt) {
-  if (promptInvokesWfInit(prompt)) return parseIssueTokens(wfInitPromptArgs(prompt));
+  if (promptInvokesWfInit(prompt)) return parseWfInitArgs(wfInitPromptArgs(prompt));
   const steps = state && state.current && state.current.steps;
   const wfInit = steps && steps.workflow_init;
   if ((wfInit ? wfInit.status : "pending") === "pending") return [];

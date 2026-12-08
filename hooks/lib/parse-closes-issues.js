@@ -1,8 +1,8 @@
 "use strict";
 
 // Single source of truth for ## Issues parsing (#548); legacy ## closes_issues only when
-// ## Issues is wholly absent. Consumers: bin/parse-closes-issues, bin/parse-issue-tokens,
-// hooks/user-prompt-submit-issue-title.
+// ## Issues is wholly absent. Consumers: bin/parse-closes-issues, bin/parse-issue-tokens (and through it
+// bin/workflow/workflow-init-driver), bin/session-name, hooks/user-prompt-submit-issue-title.
 // Return type: Array<{number: number, repo?: string}> — {number: 42} local, repo "r" short
 // cross-repo, repo "o/r" full cross-repo; stored as-received, resolved at the call site.
 
@@ -81,10 +81,21 @@ function parseIssueFlagValue(token) {
   return result;
 }
 
+function splitWords(text) {
+  return String(text || "").split(/[\s,\n]+/).filter(Boolean);
+}
+
 // Split free text on whitespace / commas, keep the words carrying '#', parse each in order.
 function parseIssueTokens(text) {
-  const tokens = String(text || "").split(/[\s,\n]+/).filter(Boolean).filter((tok) => /#/.test(tok));
-  return tokens.map(parseIssueToken).filter(Boolean);
+  return splitWords(text).filter((tok) => /#/.test(tok)).map(parseIssueToken).filter(Boolean);
+}
+
+// Read /wf-init arguments: when every word names one issue (bare N included), return them in order;
+// otherwise fall back to the free-text reading, where bare N is not an issue.
+function parseWfInitArgs(text) {
+  const refs = splitWords(text).map(parseIssueFlagValue);
+  if (refs.length > 0 && refs.every(Boolean)) return refs;
+  return parseIssueTokens(text);
 }
 
 function parseClosesIssues(intentMdPath) {
@@ -102,4 +113,4 @@ function parseClosesIssues(intentMdPath) {
   return collectEntries(lines, /^## closes_issues\s*$/);
 }
 
-module.exports = { parseClosesIssues, parseIssueToken, parseIssueFlagValue, parseIssueTokens, ISSUE_TOKEN_CLI_GUARD_RE };
+module.exports = { parseClosesIssues, parseIssueToken, parseIssueFlagValue, parseIssueTokens, parseWfInitArgs, ISSUE_TOKEN_CLI_GUARD_RE };

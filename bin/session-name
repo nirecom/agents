@@ -6,7 +6,7 @@
 //   session-name --kind work|none [--session <sid>] -- <args>
 //   session-name --kind pm [--session <sid>]
 //
-//   work  <args> are issue refs (#A #B …); the title of #A is fetched.
+//   work  <args> are issue refs (#A #B …, or bare A B … when every word is one); the title of A is fetched.
 //   pm    no <args> (they exit 2). The name is built from the session's PM state and its issue-title
 //         record the way the UserPromptSubmit hook builds it (the recorded title first, else the
 //         objective, else the PM name and refs alone); the record is never written. --session defaults
@@ -23,7 +23,7 @@
 const path = require("path");
 const HOOKS = path.join(__dirname, "..", "hooks");
 const SN = require(path.join(HOOKS, "lib", "session-name"));
-const { parseIssueTokens } = require(path.join(HOOKS, "lib", "parse-closes-issues"));
+const { parseWfInitArgs } = require(path.join(HOOKS, "lib", "parse-closes-issues"));
 const { refLabel } = require(path.join(HOOKS, "lib", "issue-identity"));
 const { resolveSessionId } = require(path.join(HOOKS, "workflow-state", "session-id"));
 const TOOL = "session-name";
@@ -67,7 +67,7 @@ function main() {
     process.stdout.write(`${pmName(o.session, cwd, T)}\n`);
     return;
   }
-  const refs = parseIssueTokens(o.rest.join(" "));
+  const refs = parseWfInitArgs(o.rest.join(" "));
   if (refs.length === 0) fail(1, "no issue ref in the arguments");
   const rec = { v: 1, last_emitted: null, titles: {}, failures: {} };
   const d = {};

@@ -10,12 +10,13 @@
  *   workflow-init-driver --resume <ckpt-path> --answer <answer> [#N ...]
  *   workflow-init-driver --phase <phase-name> [#N ...]
  *   workflow-init-driver --help
+ * Each token is '#N', 'N', 'repo#N', or 'owner/repo#N'.
  */
 
 const { spawnSync } = require("child_process");
 const path = require("path");
 
-const { ISSUE_TOKEN_CLI_GUARD_RE } = require("../../hooks/lib/parse-closes-issues.js");
+const { parseIssueFlagValue } = require("../../hooks/lib/parse-closes-issues.js");
 const { checkpointPath, makeInitialState, writeCheckpoint, readCheckpoint } = require("./lib/workflow-init/checkpoint");
 const { buildGhSpawn } = require("./lib/workflow-init/spawn-env");
 const directive = require("./lib/workflow-init/directive");
@@ -73,18 +74,14 @@ function validateTokens(tokens) {
         reason: "invalid_token_newline",
         nextHint:
           "raw-tokens must be issue number tokens like #15 — not the full user prompt." +
-          " Pass '#N' tokens only (e.g. workflow-init-driver '#15').",
+          " Pass '#N', 'N', 'repo#N', or 'owner/repo#N' tokens only (e.g. workflow-init-driver '#15').",
       };
     }
-    if (
-      !ISSUE_TOKEN_CLI_GUARD_RE.test(tok) ||
-      !/^[^#]*#\d+$/.test(tok) ||
-      tok.length > MAX_TOKEN_LEN
-    ) {
+    if (parseIssueFlagValue(tok) === null || tok.length > MAX_TOKEN_LEN) {
       return {
         reason: "invalid_token_format",
         nextHint:
-          "raw-tokens must be '#N', 'repo#N', or 'owner/repo#N' (e.g. '#15')." +
+          "raw-tokens must be '#N', 'N', 'repo#N', or 'owner/repo#N' (e.g. '#15' or '15')." +
           " Received: " + JSON.stringify(tok),
       };
     }
@@ -140,7 +137,8 @@ function parseArgs(argv) {
       process.stdout.write(
         "Usage: workflow-init-driver [#N ...]\n" +
           "       workflow-init-driver --resume <ckpt> --answer <answer> [#N ...]\n" +
-          "       workflow-init-driver --phase <phase> [#N ...]\n"
+          "       workflow-init-driver --phase <phase> [#N ...]\n" +
+          "Each token is '#N', 'N', 'repo#N', or 'owner/repo#N'.\n"
       );
       process.exit(0);
     } else if (a === "--resume" && i + 1 < args.length) {
