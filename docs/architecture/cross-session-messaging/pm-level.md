@@ -65,3 +65,5 @@ The state-changing PM skills (`PM_STATE_SKILLS` in [hooks/pm-session/names.js](.
   Why the model can still finish it: the writer's `[pm-session] op=<op>` context of a successful command points the model at the absolute `skills/<name>/SKILL.md` path (built from the hook's own directory, forward slashes) and says the state is already recorded.
   The deny text sends the model to that `SKILL.md` only when that context is in the prompt; without it the model does nothing and asks the user to type the command.
 - Model-facing texts that name `/pm-add` or `/pm-remove` say the user types them.
+- A prompt the harness wraps (`<task-notification>`, `<cross-session-message>`; the `TERMINAL` set of [hooks/lib/leading-wrapper.js](../../../hooks/lib/leading-wrapper.js)) is never recorded as a command, so a `/pm-*` line in a background task's output starts nothing and the PM session still receives the notice.
+  A prompt that opens with an unknown tag passes unless a PM command name sits at a line head; then the writer blocks it and asks the user to retype the command, since the hook input carries no origin to tell a new harness wrapper from a typed command (#2942).

@@ -58,11 +58,35 @@ test("PM session + undecidable prompt -> refused", () => {
   assert.ok(isRefusal(call(sid, UNDECIDABLE)));
   assert.deepStrictEqual(P.readPm(sid).issues, [{ number: 11 }], "a refusal must not change pm");
 });
-test("PM session + undecidable non-command prompt (unknown tag) -> refused", () => {
+// #2942 reopen: an unknown tag is undecidable only with a line-head PM command name; the case without one
+// (now none, passes) lives in tests/hooks/feature-2942-pm-session-harness-task-notification.js.
+test("PM session + unknown tag before a line-head /pm-add -> refused", () => {
   const sid = freshSid();
   P.seedPm(sid, P.pm({ tag: "PM-fs2", issues: [12] }));
-  assert.ok(isRefusal(call(sid, "<foo_bar>x</foo_bar>\nplease continue")));
+  assert.ok(isRefusal(call(sid, "<foo_bar>x</foo_bar>\n/pm-add #5")));
 });
+caseEnd();
+
+// #2942 reopen: an unreadable state refuses only a PM command (hit or undecidable); a task-notification and an
+// unknown tag without a line-head PM command name are none and pass.
+caseBegin("writer-unreadable-state-unknown-tag", "hooks/pm-session/writer.js");
+for (const [label, prompt, verdict] of [
+  ["recorded task-notification", P.recordedTaskNotification("agent"), "pass"],
+  ["unknown tag + prose", "<foo_bar>x</foo_bar>\nplease continue", "pass"],
+  ["unknown tag + line-head /pm-add", "<foo_bar>x</foo_bar>\n/pm-add #5", "refused"],
+]) {
+  test(`unreadable state + ${label} -> ${verdict}`, () => {
+    const sid = freshSid();
+    corrupt(sid);
+    let r;
+    assert.doesNotThrow(() => { r = call(sid, prompt); }, "the writer must not throw");
+    if (verdict === "pass") assert.deepStrictEqual(r, {}, JSON.stringify(r));
+    else {
+      assert.ok(isRefusal(r), JSON.stringify(r));
+      assert.match(r.block, /state file cannot be read/, r.block);
+    }
+  });
+}
 caseEnd();
 
 caseBegin("writer-passes-non-pm-prompts", "hooks/pm-session/writer.js");

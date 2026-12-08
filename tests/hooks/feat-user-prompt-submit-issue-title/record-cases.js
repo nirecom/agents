@@ -31,10 +31,15 @@ function unconfirmedRoots(F) {
   ]) {
     test(`H7 ${label}: /wf-init #12 ${label === "no state" ? "emits the work name and records it in its own control dir" : "is refused, naming nothing"}`, () => {
       const sid = F.newSid("h7s"); make(sid);
-      const d = F.deps(), want = label === "no state" ? "#12 Title12" : null;
-      const r = F.call(sid, "/wf-init #12", d);
-      assert.strictEqual(r, want, JSON.stringify(r));
-      assert.strictEqual((F.readRecord(sid) || {}).last_emitted, want || undefined, JSON.stringify(F.readRecord(sid)));
+      try {
+        const d = F.deps(), want = label === "no state" ? "#12 Title12" : null;
+        const r = F.call(sid, "/wf-init #12", d);
+        assert.strictEqual(r, want, JSON.stringify(r));
+        assert.strictEqual((F.readRecord(sid) || {}).last_emitted, want || undefined, JSON.stringify(F.readRecord(sid)));
+      } finally {
+        // A left-behind unreadable state makes every later /pm-init in the shared state dir refuse.
+        if (label === "corrupt state") fs.rmSync(F.WS.getStatePath(sid), { force: true });
+      }
     });
   }
   for (const [label, make] of [

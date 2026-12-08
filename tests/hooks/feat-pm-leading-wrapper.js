@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feat-pm-leading-wrapper.js
 // Tests: hooks/lib/leading-wrapper.js, hooks/lib/typed-slash-command.js, hooks/lib/supervisor-codex-input/rules.js, hooks/lib/step-in-flight-policy.js
-// Tags: TL1, scope:common, issue-2942, pm-session, user-prompt-submit, prompt, slash-command
+// Tags: TL1, scope:common, issue-2942, pm-session, user-prompt-submit, prompt, slash-command, task-notification, table-driven
 // #2942 S1: stripLeadingWrappers(prompt) -> {ok:true,text} | {ok:false,reason} removes the IDE / system
 // wrappers and unwraps <pasted_content ...> at the prompt start; classifyTypedSlashCommand(prompt, names)
 // -> {status: hit|none|undecidable, name, args, reason}; stripLeadingTags and wfInitPromptArgs share it.
@@ -114,7 +114,8 @@ const CLASSIFY = [
   ["cross-session message carrying /pm-init", P.crossSession(P.wrapped("pm-init", "PM-evil #1")), "none"],
   ["the recorded cross-session message", P.recordedCrossSession(), "none"],
   ["unclosed wrapper before /pm-init", "<ide_opened_file>opened\n/pm-init PM-a", "undecidable"],
-  ["unknown tag before /pm-add", "<foo_bar>x</foo_bar>\n/pm-add #5", "undecidable"],
+  ["unknown tag before a line-head /pm-add", "<foo_bar>x</foo_bar>\n/pm-add #5", "undecidable"],
+  ["unknown tag without a command name", "<foo_bar>x</foo_bar>\nplease continue", "none"],
   ["unclosed pasted_content carrying /pm-init", "<pasted_content id=\"9z\">\n/pm-init PM-a\n", "undecidable"],
 ];
 
@@ -162,6 +163,137 @@ for (const [label, prompt, want] of [
   ["wrapped /workflow-init after ide_opened_file", `${IDE}\n${P.wrapped("workflow-init", "#8 #9")}`, "#8 #9"],
   ["unclosed wrapper before /wf-init (undecidable)", "<ide_opened_file>x\n/wf-init #7", null],
   ["unknown tag before /wf-init (undecidable)", "<foo_bar>x</foo_bar>\n/wf-init #7", null],
+]) {
+  test(`${label} -> ${JSON.stringify(want)}`, () => {
+    const got = wfArgs(prompt);
+    assert.strictEqual(typeof got === "string" ? got.trim() : got, want);
+  });
+}
+caseEnd();
+
+// #2942 reopen: the harness sends <task-notification> as a prompt (a TERMINAL form: kept in place, never a
+// command); after any other unknown leading tag the verdict is undecidable only when a line of the rest starts
+// with a caller's command name, else none. An unknown tag never yields hit.
+const TN_AGENT = P.recordedTaskNotification("agent");
+const TN_COMMAND = P.recordedTaskNotification("command");
+const U = "<foo_bar>x</foo_bar>";
+
+caseBegin("leading-wrapper-terminal-task-notification", "hooks/lib/leading-wrapper.js");
+for (const [label, prompt, want] of [
+  ["recorded agent task-notification", TN_AGENT, TN_AGENT],
+  ["recorded background-command task-notification", TN_COMMAND, TN_COMMAND],
+  ["task-notification after system-reminder", `${SYS}\n${TN_AGENT}`, TN_AGENT],
+  ["task-notification whose body carries /pm-add", P.taskNotification("done\n/pm-add #1"), P.taskNotification("done\n/pm-add #1")],
+]) {
+  test(`${label} -> ok:true, kept in place`, () => {
+    const r = strip(prompt);
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.strictEqual(String(r.text).trim(), want.trim());
+  });
+}
+for (const [label, prompt, kind] of [["unknown tag + /pm-add", `${U}\n/pm-add #1`, "foo_bar"], ["unknown tag + prose", "<foo>hello", "foo"]]) {
+  test(`${label} stays ok:false unknown-leading-tag with rest`, () => {
+    const r = strip(prompt);
+    assert.deepStrictEqual(r, { ok: false, reason: `unknown-leading-tag:${kind}`, rest: prompt });
+  });
+}
+caseEnd();
+
+// [label, prompt, status] — "line head" boundaries after an unknown leading tag (and unchanged other failures).
+const LINE_HEAD = [
+  ["/pm-add on the next line", `${U}\n/pm-add #1`, "undecidable"],
+  ["/pm-add on a later line", `${U}\nfirst\nsecond\n/pm-add #1`, "undecidable"],
+  ["leading spaces before /pm-add", `${U}\n   /pm-add #1`, "undecidable"],
+  ["leading tab before /pm-add", `${U}\n\t/pm-add #1`, "undecidable"],
+  ["CRLF line endings", `${U}\r\n/pm-add #1\r\n`, "undecidable"],
+  ["CRLF without a command name", `${U}\r\nplease continue\r\n`, "none"],
+  ["directly after the open tag", "<foo>/pm-add #1", "undecidable"],
+  ["directly after the close tag", "<foo></foo>/pm-add #1", "undecidable"],
+  ["the wrapped form after an unknown tag", `${U}\n${P.wrapped("pm-add", "#1")}`, "undecidable"],
+  ["a line inside nested unknown tags", "<foo><bar>\n/pm-add #1\n</bar></foo>", "undecidable"],
+  ["upper case name", `${U}\n/PM-ADD #1`, "undecidable"],
+  ["plugin-prefixed name", `${U}\n/plug:pm-add #1`, "undecidable"],
+  ["known wrapper, then unknown tag + /pm-add", `${IDE}\n${U}\n/pm-add #1`, "undecidable"],
+  ["mention mid-line", `${U}\nplease run /pm-add later`, "none"],
+  ["mention mid-line inside the tag body", "<foo_bar>please run /pm-add later</foo_bar>", "none"],
+  ["non-caller name at line head", `${U}\n/other-cmd #1`, "none"],
+  ["longer name sharing the prefix", `${U}\n/pm-adder #1`, "none"],
+  ["a path mentioning the name", `${U}\nsee src/pm-add.js`, "none"],
+  ["tag named like a command, no slash", "<pm-add>x</pm-add>\nhello", "none"],
+  ["unknown tag and nothing else", U, "none"],
+  ["known wrapper, then unknown tag + prose", `${IDE}\n${U}\nhello`, "none"],
+  ["unclosed system-reminder without a command name", "<system-reminder>never closed\nplain text", "undecidable"],
+  ["unclosed pasted_content without a command name", "<pasted_content id=\"1\">\nplain text\n", "undecidable"],
+  ["pasted_content close mismatch without a command name", "<pasted_content id=\"aa\">\nplain\n</pasted_content id=\"bb\">", "undecidable"],
+];
+caseBegin("classify-unknown-tag-line-head", "hooks/lib/typed-slash-command.js");
+for (const [label, prompt, status] of LINE_HEAD) {
+  test(`${label} -> ${status}`, () => {
+    const r = classify(prompt);
+    assert.strictEqual(r.status, status, JSON.stringify(r));
+    if (status === "undecidable") assert.ok(typeof r.reason === "string" && r.reason.length > 0, JSON.stringify(r));
+  });
+}
+test("a line-head name outside the caller's list -> none", () => assert.strictEqual(classify(`${U}\n/pm-add #1`, ["wf-init"]).status, "none"));
+caseEnd();
+
+// [label, prompt] — prompt forms whose body is never a command invocation: always none.
+const TERMINAL_FORMS = [
+  ["recorded agent task-notification", TN_AGENT],
+  ["recorded background-command task-notification", TN_COMMAND],
+  ["task-notification carrying a line-head /pm-add", P.taskNotification("done\n/pm-add #1 reason")],
+  ["task-notification carrying /pm-init on its first body line", P.taskNotification("/pm-init PM-evil #1")],
+  ["task-notification carrying the wrapped /pm-add form", P.taskNotification(P.wrapped("pm-add", "#1"))],
+  ["task-notification after system-reminder", `${SYS}\n${P.taskNotification("done\n/pm-add #1")}`],
+  ["task-notification after leading blank lines", `\n\n  ${TN_AGENT}`],
+  ["local-command-stdout carrying /pm-add", "<local-command-stdout>out\n/pm-add #1</local-command-stdout>"],
+  ["bash-stdout carrying /pm-add", "<bash-stdout>/pm-add #1</bash-stdout>"],
+  ["cross-session message carrying a line-head /pm-add", P.crossSession("/pm-add #1")],
+  ["/pm-add on the line after the closing </task-notification>", `${TN_AGENT}\n/pm-add #1 reason`],
+  ["/pm-add directly after the closing </task-notification>", `${TN_AGENT}/pm-add #1 reason`],
+];
+caseBegin("classify-terminal-prompt-forms", "hooks/lib/typed-slash-command.js");
+for (const [label, prompt] of TERMINAL_FORMS) {
+  test(`${label} -> none`, () => {
+    const r = classify(prompt);
+    assert.strictEqual(r.status, "none", JSON.stringify(r));
+  });
+}
+caseEnd();
+
+// Commitment: an unknown-tag or task-notification input is never hit (an input that was none never becomes hit).
+const NEVER_HIT = [
+  ...LINE_HEAD.map(([l, p]) => [l, p]),
+  ...TERMINAL_FORMS,
+  ...CLASSIFY.filter(([, , s]) => s !== "hit").map(([l, p]) => [l, p]),
+  ["command name in an attribute of an unknown tag", "<foo data=\"/pm-add #1\">x</foo>"],
+  ["command name as the whole body of an unknown tag", "<foo_bar>/pm-add #1</foo_bar>"],
+  ["unknown tag wrapping a task-notification", `<foo>\n${P.taskNotification("/pm-add #1")}\n</foo>`],
+  ["wrapped /pm-add form after the closing </task-notification>", `${TN_AGENT}\n${P.wrapped("pm-add", "#1")}`],
+];
+caseBegin("classify-never-hit-invariant", "hooks/lib/typed-slash-command.js");
+for (const [label, prompt] of NEVER_HIT) {
+  test(`never hit: ${label}`, () => {
+    const r = classify(prompt);
+    assert.notStrictEqual(r.status, "hit", JSON.stringify(r));
+    assert.ok(["none", "undecidable"].includes(r.status), JSON.stringify(r));
+  });
+}
+caseEnd();
+
+caseBegin("strip-leading-tags-task-notification", "hooks/lib/supervisor-codex-input/rules.js");
+for (const [label, prompt] of [["recorded agent task-notification", TN_AGENT], ["task-notification after system-reminder", `${SYS}\n${TN_AGENT}`]]) {
+  test(`stripLeadingTags keeps the task-notification text: ${label}`, () => assert.strictEqual(stripTags(prompt), TN_AGENT.trim()));
+}
+caseEnd();
+
+caseBegin("wf-init-prompt-args-unknown-tag", "hooks/lib/step-in-flight-policy.js");
+for (const [label, prompt, want] of [
+  ["task-notification carrying a line-head /wf-init", P.taskNotification("done\n/wf-init #7"), null],
+  ["unknown tag + line-head /wf-init", `${U}\n/wf-init #7`, null],
+  ["unknown tag without a command name", `${U}\nplease continue`, null],
+  ["unclosed wrapper before /wf-init", "<system-reminder>never closed\n/wf-init #7", null],
+  ["plain typed /wf-init", "/wf-init x", "x"],
 ]) {
   test(`${label} -> ${JSON.stringify(want)}`, () => {
     const got = wfArgs(prompt);

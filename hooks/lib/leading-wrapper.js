@@ -5,13 +5,14 @@
 // processed in order. An unclosed wrapper or an unknown leading tag cannot be read safely, so the
 // result is ok:false and callers decide which side to fail to; `rest` is the text where reading stopped.
 // Tags in TERMINAL are prompt forms, not wrappers: reading stops there with ok:true and they stay in place
-// (a <cross-session-message> body is never unwrapped).
+// (a <cross-session-message> or harness <task-notification> body is never unwrapped). TERMINAL is the SSOT
+// of the prompt forms; typed-slash-command.js reads it from here.
 // DEPENDENCY-FREE ON PURPOSE: hooks/lib/typed-slash-command.js and step-in-flight-policy.js require it.
 
 const STRIP = new Set(["ide_opened_file", "ide_selection", "system-reminder"]);
 const UNWRAP = "pasted_content";
 const TERMINAL = new Set([
-  "command-message", "command-name", "cross-session-message",
+  "command-message", "command-name", "cross-session-message", "task-notification",
   "local-command-stdout", "local-command-stderr", "local-command-caveat",
   "bash-input", "bash-stdout", "bash-stderr",
 ]);
@@ -52,4 +53,4 @@ function stripLeadingWrappers(prompt) {
   return { ok: true, text };
 }
 
-module.exports = { stripLeadingWrappers };
+module.exports = { stripLeadingWrappers, TERMINAL };
