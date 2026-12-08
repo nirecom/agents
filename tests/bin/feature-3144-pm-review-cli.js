@@ -1,7 +1,7 @@
 "use strict";
 // tests/bin/feature-3144-pm-review-cli.js
 // Tests: bin/supervisor-write-audit-verdict, bin/review-rounds, bin/lib/codex-review-loop/review-rounds.js
-// Tags: scope:issue-specific, TL2, pm-session, supervisor-audit, pm-review, security, cli, fail-closed
+// Tags: scope:issue-specific, TL2, pm-session, supervisor-audit, pm-review, security, cli, fail-closed, issue-3225
 // #3144 C1 (S1-3, S1-4): the verdict CLI re-judges a caller whose sid differs from --session-id (the PM route),
 // stamps its findings pm:<caller> and strips route-only reporters on the other route; review-rounds append
 // --format pm-review writes the request row (round = max request/user round + 1, cap exit) and the PM verdict
@@ -295,6 +295,35 @@ test("C1 Parameters table: a pm-review column with CAP 2, MAX_EXTENSIONS 1, NON_
   assert.strictEqual(rows.CAP, "2");
   assert.strictEqual(rows.MAX_EXTENSIONS, undefined, "no MAX_EXTENSIONS row (#3143)");
   assert.strictEqual(String(rows.NON_APPROVED_VERDICT).replace(/:$/, ""), NON_APPROVED_VERDICT["pm-review"]);
+  // #3225: the pm-review CAP counts only the rounds not ended by a PM OK, so the prose no longer says "a total of 2 rounds".
+  const prose = md.find((l) => /^`pm-review` is not a codex loop/.test(l));
+  assert.ok(prose, "the pm-review CAP sentence exists");
+  assert.ok(!/total of 2 rounds/.test(prose), `pm-review CAP is no longer a total round count: ${prose}`);
+  assert.ok(/\bOK\b/.test(prose) && /not count|exclud|except/i.test(prose), `pm-review CAP excludes the rounds ended by OK: ${prose}`);
+});
+caseEnd();
+
+// #3225 decision 3: bin/review-rounds keeps its code; the new nextRoundAllowed decides the request row and exit 6.
+caseBegin("#3225 review-rounds request after OK rounds and cap exit after two NOT_OK rounds", "bin/review-rounds");
+test("#3225 review-rounds: round 1 OK and round 2 OK let round 3 be requested (exit 0, counter_round=3)", () => {
+  const w = world();
+  F.addRows(w.sid, [F.reqRow(1, w.A.session_id, 12, X.FP.a), F.pmRow(1, "OK", w.A.session_id, 12, X.FP.a),
+    F.reqRow(2, w.A.session_id, 12, X.FP.b), F.pmRow(2, "OK", w.A.session_id, 12, X.FP.b)]);
+  const r = request(w.sid, w.A.session_id, 12);
+  assert.strictEqual(r.status, 0, `request after two OK rounds: ${r.out} ${r.err}`);
+  assert.match(r.out, /counter_round=3\b/, r.out);
+  const q = F.readRows(w.sid).at(-1);
+  assert.deepStrictEqual([q.verdict, q.counter_round, q.fingerprint], ["REQUESTED", 3, HEAD], show(q));
+});
+test("#3225 review-rounds: two NOT_OK rounds -> exit 6 with the capUsed reason, no row", () => {
+  const w = world();
+  F.addRows(w.sid, [F.reqRow(1, w.A.session_id, 12, X.FP.a), F.pmRow(1, "NOT_OK", w.A.session_id, 12, X.FP.a),
+    F.reqRow(2, w.A.session_id, 12, X.FP.b), F.pmRow(2, "NOT_OK", w.A.session_id, 12, X.FP.b)]);
+  const n = F.readRows(w.sid).length;
+  const r = request(w.sid, w.A.session_id, 12);
+  assert.strictEqual(r.status, 6, `cap exit: ${r.out} ${r.err}`);
+  assert.match(r.out + r.err, /cap-reached: 2\/2 non-OK rounds \(current round 2\)/, r.out + r.err);
+  assert.strictEqual(F.readRows(w.sid).length, n, "the cap exit writes no row");
 });
 caseEnd();
 

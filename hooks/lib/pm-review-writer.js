@@ -124,23 +124,37 @@ const isRequest = (r) => typeof r.source === "string" && r.source.startsWith(SOU
 const isUser = (r) => r.source === SOURCE_USER || r.source === SOURCE_USER_PR_UNCONFIRMED;
 const destOfRequest = (r) => r.source.slice(SOURCE_REQUEST_PREFIX.length);
 
-// roundState(rows) -> {round, request, pmRow, userRow}: the current round (S3-4: the max
-// counter_round of the request and user rows) and the rows written on it.
+const isPmOk = (r) => Boolean(r) && r.source === SOURCE_PM && r.verdict === "OK";
+
+// capUsedOf(rows) -> the rounds counted toward the cap (#3225): each round with a request or user row,
+// except a round whose last row in file order is a PM OK.
+function capUsedOf(rows) {
+  const lastAt = new Map();
+  for (const r of rows) if (Number.isInteger(r.counter_round)) lastAt.set(r.counter_round, r);
+  const counted = new Set();
+  for (const r of rows) if ((isRequest(r) || isUser(r)) && Number.isInteger(r.counter_round)) counted.add(r.counter_round);
+  return [...counted].filter((n) => !isPmOk(lastAt.get(n))).length;
+}
+
+// roundState(rows) -> {round, capUsed, request, pmRow, userRow}: the current round (S3-4: the max
+// counter_round of the request and user rows), the rounds counted toward the cap and the rows written on it.
 function roundState(rows) {
   let round = 0;
   for (const r of rows) if ((isRequest(r) || isUser(r)) && Number.isInteger(r.counter_round)) round = Math.max(round, r.counter_round);
   const at = rows.filter((r) => r.counter_round === round);
   const last = (pred) => { const xs = at.filter(pred); return xs.length ? xs[xs.length - 1] : null; };
   return {
-    round, request: last(isRequest), pmRow: last((r) => r.source === SOURCE_PM), userRow: last(isUser),
+    round, capUsed: capUsedOf(rows), request: last(isRequest), pmRow: last((r) => r.source === SOURCE_PM), userRow: last(isUser),
   };
 }
 
-// nextRoundAllowed(rows) -> {ok, reason, round}: below CAP only; no extension round (#3143).
+// nextRoundAllowed(rows) -> {ok, reason, round, capUsed}: while the non-OK rounds stay below CAP; no extension round (#3143).
 function nextRoundAllowed(rows) {
   const { PM_REVIEW_CAP: CAP } = rounds();
   const st = roundState(rows);
-  return st.round < CAP ? { ok: true, reason: "", round: st.round } : { ok: false, reason: `cap-reached: round ${st.round}`, round: st.round };
+  const base = { round: st.round, capUsed: st.capUsed };
+  return st.capUsed < CAP ? { ok: true, reason: "", ...base }
+    : { ok: false, reason: `cap-reached: ${st.capUsed}/${CAP} non-OK rounds (current round ${st.round})`, ...base };
 }
 
 const posInt = (v) => (typeof v === "number" && Number.isInteger(v) && v > 0) || (typeof v === "string" && /^[1-9][0-9]*$/.test(v));

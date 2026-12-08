@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-gate/user-verified-pm-review.js, hooks/workflow-gate.js, hooks/workflow-mark/conventional-audit-chosen-handler.js
-// Tags: TL2, scope:issue-specific, issue-3168, pm-session, pm-review, user-verified, workflow-gate, sentinel, security, fail-closed
+// Tags: TL2, scope:issue-specific, issue-3168, pm-session, pm-review, user-verified, workflow-gate, sentinel, security, fail-closed, issue-3225, table-driven
 // #3144 C4 (S4): with an assigned PM, <<WORKFLOW_USER_VERIFIED>> passes only on the destination PM's OK in the last
 // requested round for the current HEAD and PR, or on the user's row; a forge that does not answer passes only the
 // user-pr-unconfirmed row tied to the last request's PR. The PR form of WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN writes that row.
@@ -243,5 +243,168 @@ test("3144 C4 handler: at round CAP without AUTO_EXTEND the user row keeps the r
   const n = F.readRows(w.sid).length;
   assert.notStrictEqual(requestCli(w.sid, w.A, 12), 0, "the following request is a cap exit");
   assert.strictEqual(F.readRows(w.sid).length, n, "the cap exit writes no row");
+});
+caseEnd();
+
+// #3225 decision 4: acceptPr's roundOf is unchanged; the new nextRoundAllowed (capUsed) decides where the user row goes.
+caseBegin("#3225 acceptPr roundOf under the OK-excluding cap", "hooks/workflow-mark/conventional-audit-chosen-handler.js");
+const capOf = (sid) => X.W().nextRoundAllowed(F.readRows(sid));
+test("#3225 handler (a): capUsed < CAP -> the user row takes the next round, and that round is counted", () => {
+  const w = world(false);
+  F.addRows(w.sid, [req(1, w.A, 12), pmr(1, "NOT_OK", w.A, 12)]);
+  mark(w.sid, `PR#12 ${REASON}`, OPEN(12));
+  const row = last(w.sid);
+  assert.deepStrictEqual([row.source, row.counter_round], ["user", 2], show(row));
+  const c = capOf(w.sid);
+  assert.deepStrictEqual([c.capUsed, c.ok], [2, false], `the user-row round counts toward the cap: ${show(c)}`);
+});
+test("#3225 handler (b): capUsed = CAP -> the user row stays on the current round", () => {
+  const w = world(false);
+  F.addRows(w.sid, [req(1, w.A, 12), pmr(1, "NOT_OK", w.A, 12), req(2, w.A, 12), pmr(2, "NOT_OK", w.A, 12)]);
+  assert.strictEqual(capOf(w.sid).capUsed, 2, "two NOT_OK rounds use the cap");
+  mark(w.sid, `PR#12 ${REASON}`, OPEN(12));
+  const row = last(w.sid);
+  assert.deepStrictEqual([row.source, row.counter_round], ["user", 2], show(row));
+  assert.strictEqual(capOf(w.sid).capUsed, 2, "the cap stays used");
+});
+test("#3225 handler (c): round 2 ended by OK -> the conventional audit's user row is written at round 3", () => {
+  const w = world(false);
+  F.addRows(w.sid, [req(1, w.A, 12, OLD), pmr(1, "OK", w.A, 12, OLD), req(2, w.A, 12), pmr(2, "OK", w.A, 12)]);
+  mark(w.sid, `PR#12 ${REASON}`, OPEN(12));
+  const row = last(w.sid);
+  assert.deepStrictEqual([row.source, row.run_id, row.fingerprint, row.counter_round], ["user", "pr:12", HEAD, 3], show(row));
+  const c = capOf(w.sid);
+  assert.deepStrictEqual([c.capUsed, c.ok, c.round], [1, true, 3], `only the user-row round counts: ${show(c)}`);
+  passes(judge(w.sid, OPEN(12)), "gate after the round-3 user row");
+});
+caseEnd();
+
+// #3225 decision 11: verdictOf(rows, head, pr, sameAs) lets a PM OK, a user row or a user-pr-unconfirmed row recorded on
+// an older SHA pass when sameAs says HEAD carries the same PR change; sameAs is asked only when every other condition
+// holds and the SHA alone differs. checkUserVerifiedPmReview wires hooks/lib/same-content-head.js in; the repos below
+// are real git fixtures (feature-3225-same-content-head/fixture.js).
+// TL3 gap: the real hook process and its decision time limit around these git calls; an old git on a real host
+// (the git-too-old message is driven through the gitVersion seam).
+const S = require("./feature-3225-same-content-head/fixture");
+const G = S.make(TMP);
+const UV = () => X.mod("hooks/workflow-gate/user-verified-pm-review.js");
+// judgeAt(sid, cwd, pr) -> {pass, blocked}: judge() run in a fixture repo of its own instead of REPO.
+function judgeAt(sid, cwd, pr) {
+  process.env.PM3144_PR_STUB = JSON.stringify(pr);
+  const STOP = {};
+  let blocked = null;
+  let approved = false;
+  let ret;
+  try {
+    ret = UV().checkUserVerifiedPmReview(sid, cwd, { blockFn: (m) => { blocked = String(m); throw STOP; }, approveFn: () => { approved = true; throw STOP; } });
+  } catch (e) { if (e !== STOP) throw e; }
+  if (blocked === null && ret && ret.ok === false) blocked = String(ret.reason || "blocked");
+  assert.ok(!approved, "approveFn never fires in the PM review check");
+  return { pass: blocked === null, blocked };
+}
+// BRANCHES[branch](pm, fp) -> the rows of one gate branch, recorded on fp for PR 12.
+const BRANCHES = {
+  pmOk: (pm, fp) => [F.reqRow(1, pm, 12, fp), F.pmRow(1, "OK", pm, 12, fp)],
+  user: (pm, fp) => [F.reqRow(1, pm, 12, fp), F.pmRow(1, "NOT_OK", pm, 12, fp), F.userRow(2, 12, fp)],
+  unconfirmed: (pm, fp) => [F.reqRow(1, pm, 12, fp), F.userRow(2, 12, fp, true)],
+};
+const PR_OF = { pmOk: OPEN(12), user: OPEN(12), unconfirmed: UNKNOWN };
+
+caseBegin("#3225 gate passes a same-content HEAD on every row branch (decision 11)", "hooks/workflow-gate/user-verified-pm-review.js");
+const GATE = [
+  ["message-only amend (PR #3248)", "amend", true],
+  ["R1 clean rebase", "r1", true],
+  ["M1 main merged in", "m1", true],
+  ["commit added after the OK (other content)", "t1", false, "tree-differs"],
+  ["whitespace-only change", "whitespace", false, "tree-differs"],
+  ["lines moved", "lineMove", false, "tree-differs"],
+  ["R3 hand-resolved conflict", "r3", false, "merge-conflict"],
+  ["G1 recorded SHA not in the repo", "g1", false, "unreadable"],
+];
+for (const branch of Object.keys(BRANCHES)) {
+  for (const [name, kind, want, reason] of GATE) {
+    test(`#3225 gate ${branch}: ${name} -> ${want ? "pass" : `block (${reason})`}`, () => {
+      const f = G.build(kind);
+      const A = F.pm("pm-a");
+      F.setOwners({ 3931: A });
+      const sid = F.target([3931], { cwd: f.dir });
+      F.addRows(sid, BRANCHES[branch](A.session_id, f.old));
+      const r = judgeAt(sid, f.dir, PR_OF[branch]);
+      assert.strictEqual(r.pass, want, `${branch} ${name}: ${show(r)}`);
+      if (!want) {
+        assert.ok(r.blocked.includes(reason), `the block names the reason ${reason}: ${r.blocked}`);
+        assert.ok(/Review request/.test(r.blocked) && r.blocked.includes(SENTINEL), `both exits stay: ${r.blocked}`);
+      }
+    });
+  }
+}
+caseEnd();
+
+caseBegin("#3225 verdictOf asks sameAs only when the SHA alone differs", "hooks/workflow-gate/user-verified-pm-review.js");
+const A0 = "11111111-2222-4333-8444-555555555555";
+const B0 = "66666666-7777-4888-9999-aaaaaaaaaaaa";
+const HEAD_FP = X.FP.b;
+// spy(answer) -> a sameAs seam recording the SHAs it is asked about.
+function spy(answer) {
+  const asked = [];
+  const fn = (sha) => { asked.push(sha); return answer; };
+  fn.asked = asked;
+  return fn;
+}
+test("#3225 verdictOf without sameAs keeps the SHA-only check (old callers unchanged)", () => {
+  assert.strictEqual(UV().verdictOf(BRANCHES.pmOk(A0, HEAD_FP), HEAD_FP, "12"), null, "same SHA passes");
+  assert.strictEqual(typeof UV().verdictOf(BRANCHES.pmOk(A0, OLD), HEAD_FP, "12"), "string", "other SHA blocks");
+});
+test("#3225 verdictOf: sameAs same=true lets each branch pass, asked once with the recorded SHA", () => {
+  for (const [branch, pr] of [["pmOk", "12"], ["user", "12"], ["unconfirmed", null]]) {
+    const s = spy({ same: true, reason: "tree-equal" });
+    assert.strictEqual(UV().verdictOf(BRANCHES[branch](A0, OLD), HEAD_FP, pr, s), null, `${branch} passes`);
+    assert.deepStrictEqual(s.asked, [OLD], `${branch}: asked about the recorded SHA only`);
+  }
+});
+test("#3225 verdictOf: sameAs is not asked when the SHA matches or another condition fails", () => {
+  const cases = [
+    ["SHA already equal", BRANCHES.pmOk(A0, HEAD_FP), "12", null],
+    ["PR differs (PM OK)", BRANCHES.pmOk(A0, OLD), "13", "string"],
+    ["PR differs (user row)", BRANCHES.user(A0, OLD), "13", "string"],
+    ["NOT_OK last", [F.reqRow(1, A0, 12, OLD), F.pmRow(1, "NOT_OK", A0, 12, OLD)], "12", "string"],
+    ["OK by a non-destination writer", [F.reqRow(1, A0, 12, OLD), F.pmRow(1, "OK", B0, 12, OLD)], "12", "string"],
+    ["OK fingerprint differs from the request", [F.reqRow(1, A0, 12, X.FP.c), F.pmRow(1, "OK", A0, 12, OLD)], "12", "string"],
+    ["unconfirmed row on another PR, forge silent", [F.reqRow(1, A0, 12, OLD), F.userRow(2, 13, OLD, true)], null, "string"],
+    ["forge silent, PM OK row", BRANCHES.pmOk(A0, OLD), null, "string"],
+  ];
+  for (const [name, rows, pr, want] of cases) {
+    const s = spy({ same: true, reason: "tree-equal" });
+    const got = UV().verdictOf(rows, HEAD_FP, pr, s);
+    assert.strictEqual(got === null ? null : typeof got, want, `${name}: ${show(got)}`);
+    assert.deepStrictEqual(s.asked, [], `${name}: sameAs not asked`);
+  }
+});
+test("#3225 verdictOf: sameAs same=false blocks with its reason and both exits", () => {
+  // Decision 7 (i): every fail-closed reason blocks, merge-error / no-merge-base / invalid-input included.
+  for (const reason of ["tree-differs", "merge-conflict", "unreadable", "timeout", "merge-error", "no-merge-base", "invalid-input"]) {
+    const msg = UV().verdictOf(BRANCHES.pmOk(A0, OLD), HEAD_FP, "12", spy({ same: false, reason }));
+    assert.strictEqual(typeof msg, "string", reason);
+    assert.ok(msg.includes(reason), `names ${reason}: ${msg}`);
+    assert.ok(/Review request/.test(msg) && msg.includes(SENTINEL), `both exits: ${msg}`);
+  }
+});
+test("#3225 verdictOf: git-too-old adds the 2.40 line with the host's git version (version carried in detail)", () => {
+  const msg = UV().verdictOf(BRANCHES.user(A0, OLD), HEAD_FP, "12", spy({ same: false, reason: "git-too-old", detail: "git version 2.39.5 (Apple Git-154)" }));
+  assert.strictEqual(typeof msg, "string");
+  assert.ok(msg.includes("2.40") && msg.includes("2.39.5"), `old-git line: ${msg}`);
+  assert.ok(/Review request/.test(msg) && msg.includes(SENTINEL), `both exits: ${msg}`);
+});
+test("#3225 verdictOf + the real sameContentHead on an old git: the block names 2.40 and the host's 2.39.5", () => {
+  // The lib's own git-too-old result (not a spy) feeds verdictOf, so the detail contract is checked end to end.
+  const f = G.build("r1");
+  const old = () => "git version 2.39.5 (Apple Git-154)";
+  const sameAs = (sha) => S.lib().sameContentHead(f.dir, sha, f.head, { gitVersion: old });
+  const res = sameAs(f.old);
+  assert.strictEqual(res.reason, "git-too-old", show(res));
+  const msg = UV().verdictOf(BRANCHES.pmOk(A0, f.old), f.head, "12", sameAs);
+  assert.strictEqual(typeof msg, "string", "an old git blocks");
+  assert.ok(msg.includes("2.40") && msg.includes("2.39.5"), `old-git line: ${msg}`);
+  assert.ok(/Review request/.test(msg) && msg.includes(SENTINEL), `both exits: ${msg}`);
 });
 caseEnd();

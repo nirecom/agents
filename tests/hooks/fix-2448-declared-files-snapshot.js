@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/audit-ledger.js, hooks/lib/branch-diff.js, hooks/lib/supervisor-state-writer/audit-run.js, hooks/workflow-gate/user-verified-audit.js
-// Tags: TL1, scope:issue-specific, supervisor, audit, scope-drift
+// Tags: TL1, scope:issue-specific, supervisor, audit, scope-drift, issue-3225
 // #2448: the declared_files snapshot keeps plan_files (first path token per "Files to modify"
 // line) and files (plan_files inside the diff, with diff_scope empty|unavailable|scoped).
 // Scope drift is judged against plan_files, so a file a line only mentions is drift.
@@ -191,5 +191,44 @@ test("capDeclaredFiles cuts plan_files at DECLARED_FILES_CAP and marks truncated
   const small = LEDGER.capDeclaredFiles({ plan_files: ["src/a.js"], files: ["src/a.js"] });
   assert.deepStrictEqual(small.plan_files, ["src/a.js"]);
   assert.strictEqual(small.truncated, false);
+});
+caseEnd();
+
+// #3225 decision 5: the target ref order (origin/<b> then <b>, per protected branch) is exported as
+// targetRefCandidates() so hooks/lib/same-content-head.js shares it; resolveMergeBase keeps using that order.
+function withBranches(value, fn) {
+  const had = Object.prototype.hasOwnProperty.call(process.env, "DEFAULT_BRANCHES");
+  const old = process.env.DEFAULT_BRANCHES;
+  if (value === undefined) delete process.env.DEFAULT_BRANCHES; else process.env.DEFAULT_BRANCHES = value;
+  try { return fn(); } finally { if (had) process.env.DEFAULT_BRANCHES = old; else delete process.env.DEFAULT_BRANCHES; }
+}
+caseBegin("3225-target-ref-candidates-order", "hooks/lib/branch-diff.js");
+test("#3225 targetRefCandidates: origin/<b> then <b> for each protected branch, in order", () => {
+  assert.strictEqual(typeof BD.targetRefCandidates, "function", "branch-diff exports targetRefCandidates");
+  assert.deepStrictEqual(withBranches(undefined, () => BD.targetRefCandidates()), ["origin/main", "main", "origin/master", "master"]);
+  assert.deepStrictEqual(withBranches("develop, main", () => BD.targetRefCandidates()), ["origin/develop", "develop", "origin/main", "main"]);
+});
+caseEnd();
+
+caseBegin("3225-resolve-merge-base-keeps-the-ref-order", "hooks/lib/branch-diff.js");
+test("#3225 resolveMergeBase: origin/main wins over main, main is the fallback, no ref gives null", () => {
+  const repo = makeRepo("rmb");
+  const id = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+  const init = git(repo, "rev-parse", "HEAD").stdout.trim();
+  git(repo, "update-ref", "refs/remotes/origin/main", init);
+  git(repo, "checkout", "-q", "main");
+  fs.writeFileSync(path.join(repo, "src", "m2.js"), "m2\n");
+  git(repo, "add", "-A");
+  git(repo, ...id, "commit", "-q", "-m", "m2");
+  const m2 = git(repo, "rev-parse", "HEAD").stdout.trim();
+  git(repo, "checkout", "-q", "-B", "feature", "main");
+  fs.writeFileSync(path.join(repo, "src", "f.js"), "f\n");
+  git(repo, "add", "-A");
+  git(repo, ...id, "commit", "-q", "-m", "f");
+  assert.notStrictEqual(init, m2);
+  assert.strictEqual(withBranches(undefined, () => BD.resolveMergeBase(repo)), init, "origin/main is tried before main");
+  git(repo, "update-ref", "-d", "refs/remotes/origin/main");
+  assert.strictEqual(withBranches(undefined, () => BD.resolveMergeBase(repo)), m2, "main is the fallback without origin/main");
+  assert.strictEqual(withBranches("no-such-branch", () => BD.resolveMergeBase(repo)), null, "no resolvable ref -> null");
 });
 caseEnd();

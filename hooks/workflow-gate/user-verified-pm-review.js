@@ -1,7 +1,8 @@
 "use strict";
 // hooks/workflow-gate/user-verified-pm-review.js — #3144 S4-1, the PM review in front of <<WORKFLOW_USER_VERIFIED>>.
 // With an assigned PM the sentinel passes only on the PM's OK in the last requested round, or on the user's
-// row (the PR form of the conventional-audit choice sentinel), each tied to the current HEAD and PR, so an OK on an older commit or a
+// row (the PR form of the conventional-audit choice sentinel), each tied to the current HEAD (or a same-content HEAD,
+// hooks/lib/same-content-head.js, #3225) and PR, so an OK on an older commit of other content or a
 // recreated PR never approves the release. A forge that does not answer passes only the user-pr-unconfirmed
 // row tied to the last request's PR. Passing means "go on to the TR5 audit": approveFn is never called here.
 // Record shapes and the round reader are owned by hooks/lib/pm-review-writer.js.
@@ -57,29 +58,68 @@ function unconfirmedReason(lastReq) {
   ].join("\n"));
 }
 
-// verdictOf(rows, head, pr) -> null (pass) or a block message. pr null means the forge did not answer.
-function verdictOf(rows, head, pr) {
+// Free text from git (the version, stderr) shown in the block message: printable ASCII, no markup, bounded.
+const plain = (s) => String(s == null ? "" : s).replace(/[^\x20-\x7E]|[<>`]/g, " ").trim().slice(0, 200);
+
+// sameContentWhy(sha, res) -> the block lines for a recorded SHA that is not a same-content HEAD (#3225).
+function sameContentWhy(sha, res) {
+  const r = res || {};
+  const lines = [`HEAD is not a same-content HEAD of the recorded ${safe(sha).slice(0, 12)} (${safe(r.reason || "unknown")}${r.detail ? `: ${plain(r.detail)}` : ""}).`];
+  if (r.reason === "git-too-old") {
+    lines.push(`This host's git (${plain(r.detail) || "unknown version"}) is older than 2.40, so a same-content HEAD cannot be judged; ` +
+      "ask the PM for a new review round (updating git lets the OK carry over).");
+  }
+  return lines.join("\n");
+}
+
+// verdictOf(rows, head, pr, sameAs?) -> null (pass) or a block message. pr null means the forge did not answer.
+// sameAs(sha) -> {same, reason, detail} is asked only when every other condition holds and the SHA alone differs;
+// without it only the SHA itself matches.
+function verdictOf(rows, head, pr, sameAs) {
   const w = W();
   const last = rows[rows.length - 1] || null;
   const reqs = rows.filter((r) => typeof r.source === "string" && r.source.startsWith(w.SOURCE_REQUEST_PREFIX));
   const lastReq = reqs[reqs.length - 1] || null;
   const prRun = pr ? w.PR_RUN_PREFIX + pr : null;
+  let asked = null;
+  const matches = (sha) => {
+    if (sha === head) return true;
+    if (typeof sameAs !== "function") return false;
+    asked = { sha, res: sameAs(sha) };
+    return Boolean(asked.res && asked.res.same === true);
+  };
   if (!head) return blockReason("the HEAD SHA of the worktree cannot be read (fail-closed).");
   if (last && last.source === w.SOURCE_USER_PR_UNCONFIRMED) {
     const want = pr === null ? (lastReq && lastReq.run_id) : prRun;
-    if (last.fingerprint === head && want && last.run_id === want) return null;
+    if (want && last.run_id === want && matches(last.fingerprint)) return null;
   } else if (pr === null) {
     return unconfirmedReason(lastReq);
   } else if (last && last.source === w.SOURCE_USER) {
-    if (last.fingerprint === head && prRun && last.run_id === prRun) return null;
+    if (prRun && last.run_id === prRun && matches(last.fingerprint)) return null;
   } else {
     const st = w.roundState(rows);
     const p = st.pmRow;
     if (st.request && p && p === last && p.verdict === "OK" && p.writer_sid === st.request.source.slice(w.SOURCE_REQUEST_PREFIX.length) &&
-      p.fingerprint === head && p.fingerprint === st.request.fingerprint && prRun && p.run_id === prRun &&
-      p.run_id === st.request.run_id) return null;
+      p.fingerprint === st.request.fingerprint && prRun && p.run_id === prRun &&
+      p.run_id === st.request.run_id && matches(p.fingerprint)) return null;
   }
-  return blockReason("no PM OK in the last requested round and no user's row match the current HEAD and PR.");
+  const why = "no PM OK in the last requested round and no user's row match the current HEAD and PR.";
+  return blockReason(asked ? `${why}\n${sameContentWhy(asked.sha, asked.res)}` : why);
+}
+
+// sameAsFor(dir, head) -> sameAs memoized per SHA; a throw is a not-same answer (fail-closed).
+function sameAsFor(dir, head) {
+  const memo = new Map();
+  return (sha) => {
+    if (!memo.has(sha)) {
+      let res;
+      try { res = require("../lib/same-content-head").sameContentHead(dir, sha, head); } catch (e) {
+        res = { same: false, reason: "merge-error", detail: e && e.message };
+      }
+      memo.set(sha, res);
+    }
+    return memo.get(sha);
+  };
 }
 
 // checkUserVerifiedPmReview(sessionId, cwd, {approveFn, blockFn}) -> {ok, route}. A block calls blockFn
@@ -96,7 +136,8 @@ function checkUserVerifiedPmReview(sessionId, cwd, opts) {
     return stop(blockReason(`the pm-review record cannot be read (${safe(e.message)}; fail-closed).`));
   }
   const dir = cwd || process.cwd();
-  const msg = verdictOf(rows, headOf(dir), currentPr(dir));
+  const head = headOf(dir);
+  const msg = verdictOf(rows, head, currentPr(dir), sameAsFor(dir, head));
   return msg ? stop(msg) : { ok: true, route: pc.decided ? "pm" : "ask" };
 }
 
