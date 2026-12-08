@@ -106,6 +106,33 @@ drive_hook() {
         | run_with_timeout 30 node "$entry" 2>/dev/null || true
 }
 
+# hook_message_text <hook-stdout-json> → systemMessage, then a newline and the
+# hookSpecificOutput.additionalContext when there is one; (none) with no systemMessage.
+# A demotion shows only its head in systemMessage; the guidance is in additionalContext.
+hook_message_text() {
+    run_with_timeout 30 node -e '
+let o = null;
+try { o = JSON.parse(process.argv[1]); } catch (e) {}
+const head = o && typeof o.systemMessage === "string" ? o.systemMessage : null;
+const h = o && o.hookSpecificOutput;
+const ctx = h && typeof h.additionalContext === "string" ? h.additionalContext : "";
+process.stdout.write(head === null ? "(none)" : (ctx ? `${head}\n${ctx}` : head));
+' "$1" 2>/dev/null || echo "(none)"
+}
+
+# assert_green_status <name> <sid> <hook-stdout-json> — a green run completes run_tests, or is held
+# pending by run-parts-open: the worker route's selection is unknown (#3063), so a lone green part
+# holds the merge window open. Any other status or reason fails.
+assert_green_status() {
+    local st msg
+    st="$(step_field "$2" run_tests status)"
+    msg="$(hook_message_text "$3")"
+    if [ "$st" = "complete" ]; then pass "$1"
+    elif [ "$st" = "pending" ] && case "$msg" in *"(run-parts-open)"*) true ;; *) false ;; esac; then
+        pass "$1 (held by run-parts-open: selection unknown)"
+    else fail "$1" "status=$st message=$(printf '%q' "$msg")"; fi
+}
+
 # --- state readers ----------------------------------------------------------
 
 # step_field <sid> <step> <field> → value | (absent)

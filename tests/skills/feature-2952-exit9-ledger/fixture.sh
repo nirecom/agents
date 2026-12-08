@@ -99,15 +99,15 @@ ledger_open_high() {
     mkdir -p "${f%/*}"
     {
         printf '#concern-ledger-v2|%s|%s|cycle=1\n' "$lf" "$sid"
-        for id in "$@"; do
-            printf '%s|HIGH|open|1|1|reviewed.txt#check_input:correctness|d%s|review-plan-codex|review-plan-codex|-|an unchecked input %s\n' "$id" "$id" "$id"
+        for id in "$@"; do  # discrim: 8 hex (C1 -> c1c1c1c1), the form a #3229 grant names
+            printf '%s|HIGH|open|1|1|reviewed.txt#check_input:correctness|%s|review-plan-codex|review-plan-codex|-|an unchecked input %s\n' "$id" "$(printf '%s' "$id$id$id$id" | tr 'A-Z' 'a-z')" "$id"
         done
     } > "$f"
 }
-# reject <ledger> <sid> <ledger-fmt> <id> — the real concern-ledger reject.
+# reject <ledger> <sid> <ledger-fmt> <id> — the user's #3229 grant, then the real concern-ledger reject.
 reject() {
-    "$ROOT/bin/concern-ledger" reject --ledger "$1" --plans-dir "$P" --session-id "$2" \
-        --format "$3" --id "$4" --reason "rejected by the user" >/dev/null 2>&1
+    node "$SCRIPT_CHECKOUT_ROOT/tests/lib/high-reject-grant.js" "$2" "$3" "$(awk -F'|' -v id="$4" '$1 == id { print $7 }' "$1")" >/dev/null 2>&1 || fail "grant fixture failed: $2 $3 $4"
+    "$ROOT/bin/concern-ledger" reject --ledger "$1" --plans-dir "$P" --session-id "$2" --format "$3" --id "$4" --reason "rejected by the user" >/dev/null 2>&1
 }
 # accept <sid> <fmt> — the real accept CLI. Sets A_RC / A_OUT.
 accept() {

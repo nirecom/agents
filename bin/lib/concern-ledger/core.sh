@@ -6,7 +6,7 @@
 # the very file this line locates, and ${BASH_SOURCE[0]} is bash's own answer
 # for where this script lives — not caller input (round 10 C2 exception 2).
 _CL_SAFE_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/safe-state-path.sh"
-for _cl_dep in "$_CL_SAFE_LIB" "${_CL_SAFE_LIB%/*}/concern-ledger/defang-fences.sh"; do
+for _cl_dep in "$_CL_SAFE_LIB" "${_CL_SAFE_LIB%/*}/concern-ledger/defang-fences.sh" "${_CL_SAFE_LIB%/*}/concern-ledger/high-reject.sh"; do
     if [ ! -f "$_cl_dep" ]; then
         printf 'concern-ledger: required library not found at %s — incomplete installation\n' "$_cl_dep" >&2
         return 1 2>/dev/null || exit 1
@@ -452,12 +452,12 @@ _cl_placehold_empty_concerns() {
 # ---------------------------------------------------------------------------
 # Rejection — a terminal triage verdict, preserved across cleanup by the carrier
 # ---------------------------------------------------------------------------
-# cl_reject <ledger> <id> <reason> — refuse (4) a concern cl_guard_reject (drift-tag.sh)
-# reserves, else dismiss it (#2185). _cl_dismiss_write <ledger> <id> <reason> <label>
-# rewrites only the target row's STATE (field 3) and FLAGS (field 10) line by line —
+# cl_reject <ledger> <id> <reason> — refuse (4) a concern a tag guard (drift-tag.sh) reserves,
+# refuse (6) an ungranted HIGH (high-reject.sh has printed why), else dismiss it (#2185).
+# _cl_dismiss_write <ledger> <id> <reason> <label> rewrites only the target row's STATE (field 3) and FLAGS (field 10) line by line —
 # aux lines stay verbatim, so reduce's serializer is never reused — and upserts the
 # reason, prefixed by <label> when set, into the carrier keyed by DISCRIM.
-cl_reject() { cl_guard_reject "$1" "$2" || return 4; cl_upstream_guard_reject "$1" "$2" || return 4; _cl_dismiss_write "$1" "$2" "$3" ""; }
+cl_reject() { cl_guard_reject "$1" "$2" || return 4; cl_upstream_guard_reject "$1" "$2" || return 4; cl_high_reject_guard "$1" "$2" || return 6; cl_high_reject_close "$1" "$2" "$3"; }
 _cl_dismiss_write() {
     # $5 (#2814): an extra row flag, so a user-accepted close stays visible in the ledger itself.
     local ledger="$1" id="$2" reason="$3" label="${4:-}" rowflag="${5:-}"

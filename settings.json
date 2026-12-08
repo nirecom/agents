@@ -238,6 +238,8 @@
       "Bash(echo \"<<WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: *>>\")",
       "Bash(echo \"<<WORKFLOW_THIS_PR_FINDING_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_REENTRY_APPROVED_*: *>>\")",
+      "Bash(echo \"<<WORKFLOW_HIGH_REJECT_ACCEPTED: *>>\")",
+      "Bash(echo \"<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: *>>\")",
       "Bash(uv run bin/doc-rotate.py *)",
       "Bash(node *bin/plan-sync-scan-skip*)",
       "Bash(node *\\bin\\plan-sync-scan-skip*)",

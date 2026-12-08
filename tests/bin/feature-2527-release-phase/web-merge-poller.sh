@@ -166,7 +166,8 @@ case_end
 # Resume: a session waiting on the web merge (pull_request, AUTO_MERGE_PR=off fixed, push_branch
 # complete, user_verification pending) re-enters through the preflight's PR check.
 RESUME_SPEC='"path":"pull_request","autoMerge":"off","entered":true,"upto":"user_verification","steps":"user_verification=pending"'
-pf() { (cd "$RP_TMP" && RUN_TL4=off run_with_timeout 120 bash "$PREFLIGHT_SH" "$@" 2>"$RP_TMP/pf.err"); }
+# pf runs inside the session's repo: #3145 `check --session` blocks a non-git cwd as repo-unresolved.
+pf() { (cd "$RP_REPO" && RUN_TL4=off run_with_timeout 120 bash "$PREFLIGHT_SH" "$@" 2>"$RP_TMP/pf.err"); }
 uv_complete_n() { ev_query "$1" 'e.filter((x) => x.kind === "step_status" && x.step === "user_verification" && x.status === "complete").length'; }
 
 case_begin "resume: MERGED -> web_merge_done, then next-step settles merge_to_main" "skills/get-release-approval/scripts/preflight.sh"

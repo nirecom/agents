@@ -74,6 +74,19 @@ done <<< "$skill_reasons"
 if [[ "$n" -ge 1 ]]; then pass "at least one reason was checked ($n)"; else fail "at least one reason was checked" "release-wait.js yielded no skill reason"; fi
 case_end
 
+case_begin "fix-3229 GA-2 names the renamed reproduction sentinel, never the retired one" "skills/get-release-approval/SKILL.md"
+if [[ -f "$LOCAL_SKILL_MD" ]] && grep -Fq '<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: ' "$LOCAL_SKILL_MD"; then
+  pass "SKILL.md names <<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: "
+else
+  fail "SKILL.md names <<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: " "not found in $LOCAL_SKILL_MD"
+fi
+if [[ -f "$LOCAL_SKILL_MD" ]] && ! grep -Fq 'WORKFLOW_REPRODUCTION_WAIVED' "$LOCAL_SKILL_MD"; then
+  pass "SKILL.md carries no retired WORKFLOW_REPRODUCTION_WAIVED"
+else
+  fail "SKILL.md carries no retired WORKFLOW_REPRODUCTION_WAIVED" "$(grep -nF 'WORKFLOW_REPRODUCTION_WAIVED' "$LOCAL_SKILL_MD" 2>/dev/null || echo "missing $LOCAL_SKILL_MD")"
+fi
+case_end
+
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 exit "$FAIL"

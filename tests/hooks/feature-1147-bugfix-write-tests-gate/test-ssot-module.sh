@@ -67,15 +67,17 @@ echo "=== C2: createInitialState — is_bugfix flag from git_branch ==="
 # never stored on the raw state createInitialState() returns (single source of truth:
 # git_branch is canonical, is_bugfix is folded from it -- see is-bugfix-session.js).
 # Route each raw state through projectState() to read the derived flag.
+# #3229 S8: with no bugfix signal recorded, every branch reads as a bugfix (fail-closed); only
+# branching_complete.bugfix_signal "not-bugfix" clears it, and never on a fix/ branch.
 C2_OUT="$(AGENTS_REQ="$WIN_SCRIPT_CHECKOUT_ROOT" run_with_timeout node -e "
 try {
-    const {createInitialState, projectState} = require(process.env.AGENTS_REQ + '/hooks/workflow-state/state-io');
+    const S = require(process.env.AGENTS_REQ + '/hooks/workflow-state/state-io'), {createInitialState, projectState} = S;
     const s1 = projectState(createInitialState('test-c2-fix', {git_branch: 'fix/x', cwd: '/tmp'}));
     const s2 = projectState(createInitialState('test-c2-main', {git_branch: 'main', cwd: '/tmp'}));
     const s3 = projectState(createInitialState('test-c2-null', {git_branch: null, cwd: '/tmp'}));
-    console.log('fix/x is_bugfix:', s1.is_bugfix);
-    console.log('main is_bugfix:', s2.is_bugfix);
-    console.log('null is_bugfix:', s3.is_bugfix);
+    const nb = (sid, br) => { S.writeState(sid, createInitialState(sid, {git_branch: br, cwd: '/tmp'})); S.appendEvents(sid, [{kind: 'step_annotation', step: 'branching_complete', key: 'bugfix_signal', value: 'not-bugfix', provenance: 'observed', origin: 'mark-step'}]); const r = S.readState(sid); return (r.current || r).is_bugfix; };
+    console.log('fix/x is_bugfix:', s1.is_bugfix, 'signal-less main is_bugfix:', s2.is_bugfix, 'signal-less null is_bugfix:', s3.is_bugfix);
+    console.log('not-bugfix main is_bugfix:', nb('test-c2-nbm', 'main'), 'not-bugfix fix/x is_bugfix:', nb('test-c2-nbf', 'fix/x'));
 } catch(e) {
     console.log('ERROR: ' + e.message);
 }
@@ -88,10 +90,10 @@ elif echo "$C2_OUT" | grep -q "ERROR"; then
 elif echo "$C2_OUT" | grep -q "is_bugfix: undefined"; then
     fail "C2: createInitialState does not set is_bugfix yet (expected — T0-A not yet implemented)"
 else
-    if echo "$C2_OUT" | grep -q "fix/x is_bugfix: true" && \
-       echo "$C2_OUT" | grep -q "main is_bugfix: false" && \
-       echo "$C2_OUT" | grep -q "null is_bugfix: false"; then
-        pass "C2: createInitialState sets is_bugfix correctly from git_branch"
+    if echo "$C2_OUT" | grep -q "fix/x is_bugfix: true signal-less main is_bugfix: true signal-less null is_bugfix: true" && \
+       echo "$C2_OUT" | grep -q "not-bugfix main is_bugfix: false" && \
+       echo "$C2_OUT" | grep -q "not-bugfix fix/x is_bugfix: true"; then
+        pass "C2: is_bugfix derives from git_branch OR a missing not-bugfix signal"
     else
         fail "C2: createInitialState is_bugfix flag unexpected: $C2_OUT"
     fi
@@ -105,6 +107,7 @@ echo "=== C3: isBugfixSession — stale stored is_bugfix flag is ignored ==="
 # source of truth). A v1 fixture carrying a stale is_bugfix:true field alongside
 # git_branch:"main" is migrated without that field surviving -- the projection recomputes
 # is_bugfix from git_branch alone, so the stale flag must NOT win.
+# #3229 S8: the fixture records the not-bugfix signal, without which main is a bugfix too.
 SID_C3="test-c3-$$"
 cat > "$WORKFLOW_STATE_DIR/${SID_C3}.json" <<EOF
 {
@@ -112,7 +115,7 @@ cat > "$WORKFLOW_STATE_DIR/${SID_C3}.json" <<EOF
   "is_bugfix": true, "git_branch": "main",
   "steps": {
     "workflow_init": {"status":"complete","updated_at":null},
-    "clarify_intent": {"status":"complete","updated_at":null},
+    "clarify_intent": {"status":"complete","updated_at":null}, "branching_complete": {"status":"complete","updated_at":null,"bugfix_signal":"not-bugfix"},
     "write_tests": {"status":"pending","updated_at":null},
     "review_tests": {"status":"pending","updated_at":null},
     "user_verification": {"status":"pending","updated_at":null}
@@ -150,7 +153,7 @@ cat > "$WORKFLOW_STATE_DIR/${SID_C4A}.json" <<EOF
 {"version":1,"session_id":"${SID_C4A}","created_at":"${NOW_ISO}","git_branch":"fix/x","steps":{"workflow_init":{"status":"complete","updated_at":null},"write_tests":{"status":"pending","updated_at":null},"review_tests":{"status":"pending","updated_at":null},"user_verification":{"status":"pending","updated_at":null}},"workflow_type":"wf-code"}
 EOF
 cat > "$WORKFLOW_STATE_DIR/${SID_C4B}.json" <<EOF
-{"version":1,"session_id":"${SID_C4B}","created_at":"${NOW_ISO}","git_branch":"main","steps":{"workflow_init":{"status":"complete","updated_at":null},"write_tests":{"status":"pending","updated_at":null},"review_tests":{"status":"pending","updated_at":null},"user_verification":{"status":"pending","updated_at":null}},"workflow_type":"wf-code"}
+{"version":1,"session_id":"${SID_C4B}","created_at":"${NOW_ISO}","git_branch":"main","steps":{"workflow_init":{"status":"complete","updated_at":null},"branching_complete":{"status":"complete","updated_at":null,"bugfix_signal":"not-bugfix"},"write_tests":{"status":"pending","updated_at":null},"review_tests":{"status":"pending","updated_at":null},"user_verification":{"status":"pending","updated_at":null}},"workflow_type":"wf-code"}
 EOF
 
 C4_OUT="$(AGENTS_REQ="$WIN_SCRIPT_CHECKOUT_ROOT" run_with_timeout node -e "

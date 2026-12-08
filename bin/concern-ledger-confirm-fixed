@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# bin/concern-ledger-confirm-fixed --format F --session S --ids C1,C3 (#3229 S1)
+# Asks codex whether the named open/reopened HIGH concerns are fixed in the current target (the
+# uncommitted diff for a code/test review, the plan artifact for a plan review) and closes each one
+# codex answers RESOLVED. Use it after an exit 6/9 instead of rejecting a fixed HIGH concern.
+# Exit: 0 every named ID resolved, 1 some stayed open, 2 usage / invalid or ineligible ID / no target,
+# 3 codex failed (nothing changed), 5 library load failure.
+set -uo pipefail
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=bin/lib/concern-ledger.sh
+if ! . "$SELF_DIR/lib/concern-ledger.sh"; then
+    printf 'concern-ledger-confirm-fixed: failed to load the concern-ledger library\n' >&2; exit 5
+fi
+# shellcheck source=bin/lib/concern-ledger/confirm-fixed.sh
+. "$SELF_DIR/lib/concern-ledger/confirm-fixed.sh" || exit 5
+# shellcheck source=bin/lib/codex-review-loop/boundary-journal.sh
+. "$SELF_DIR/lib/codex-review-loop/boundary-journal.sh" 2>/dev/null \
+    || printf 'concern-ledger-confirm-fixed: boundary-journal.sh not loaded; closes are not journaled\n' >&2
+
+usage() { printf 'usage: concern-ledger-confirm-fixed --format F --session S --ids C<N>[,C<N>...]\n' >&2; exit 2; }
+
+FORMAT=""; SID=""; IDS=""; HAVE_IDS=0
+while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$1" in
+        --format) FORMAT="$2" ;;
+        --session|--session-id) SID="$2" ;;
+        --ids) IDS="$2"; HAVE_IDS=1 ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+[ -n "$FORMAT" ] && [ -n "$SID" ] && [ "$HAVE_IDS" -eq 1 ] || usage
+_cl_reject_bad_tokens concern-ledger-confirm-fixed "$FORMAT" "$SID" || exit 2
+[[ "$IDS" =~ ^C[0-9]+(,C[0-9]+)*$ ]] || { printf 'concern-ledger-confirm-fixed: --ids must be C<N>[,C<N>...]\n' >&2; exit 2; }
+
+CTL="$(sp_control_dir "$SID")" || exit 2
+LEDGER="$CTL/$FORMAT-concern-ledger.txt"
+# security-code reviews keep their ledger under the shared format name.
+[ -f "$LEDGER" ] || [ "$FORMAT" != "security-code" ] || LEDGER="$CTL/review-security-shared-concern-ledger.txt"
+[ -f "$LEDGER" ] || { printf 'concern-ledger-confirm-fixed: no ledger at %s\n' "$LEDGER" >&2; exit 2; }
+export CL_SESSION_ID="$SID" CL_CONTROL_DIR="$CTL"
+
+declare -a ID_LIST=()
+IFS=',' read -r -a RAW <<< "$IDS"
+for id in "${RAW[@]}"; do
+    case " ${ID_LIST[*]-} " in *" $id "*) ;; *) ID_LIST+=("$id") ;; esac
+done
+cl_cf_check_ids "$LEDGER" "${ID_LIST[@]}" || exit 2
+
+WORK="$(mktemp -d)" || exit 2
+trap 'rm -rf "$WORK"' EXIT
+{ cl_cf_prompt "$LEDGER" "${ID_LIST[@]}" && cl_cf_target "$FORMAT" "$SID"; } > "$WORK/prompt.txt" || exit 2
+
+CODEX_RC=0
+if command -v timeout >/dev/null 2>&1; then
+    timeout "${CODEX_TIMEOUT_SECS:-600}" codex exec --sandbox read-only --skip-git-repo-check - \
+        < "$WORK/prompt.txt" > "$WORK/reply.txt" 2>"$WORK/codex.err" || CODEX_RC=$?
+else
+    codex exec --sandbox read-only --skip-git-repo-check - < "$WORK/prompt.txt" > "$WORK/reply.txt" 2>"$WORK/codex.err" || CODEX_RC=$?
+fi
+if [ "$CODEX_RC" -ne 0 ]; then
+    printf 'concern-ledger-confirm-fixed: codex exited %s; nothing changed\n' "$CODEX_RC" >&2
+    tail -n 5 "$WORK/codex.err" >&2 2>/dev/null
+    exit 3
+fi
+cl_cf_apply "$LEDGER" "$WORK/reply.txt" "${ID_LIST[@]}"

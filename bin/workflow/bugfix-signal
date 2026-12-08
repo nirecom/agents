@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+"use strict";
+// bin/workflow/bugfix-signal
+// Records whether the session's closes_issues mark it as a bug fix (#3229 S8).
+//
+// Usage:
+//   bugfix-signal --session <sid>
+//
+// Reads every closes_issues entry's labels with `gh issue view` and appends the step annotation
+// branching_complete.bugfix_signal: bugfix (any issue labelled type:incident or bug), not-bugfix
+// (all read, none labelled; also an empty closes_issues, without a gh call) or unknown (any gh
+// failure). hooks/workflow-state/is-bugfix-session.js isBugfixFromSignals reads it.
+// Prints BUGFIX_SIGNAL=<value>. Exit 0 once recorded; 1 malformed request; 2 state write failed.
+
+const path = require("path");
+const { spawnSync } = require("child_process");
+
+const HOOKS = path.join(__dirname, "..", "..", "hooks");
+const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
+const TOOL = "bugfix-signal";
+const BUGFIX_LABELS = ["type:incident", "bug"];
+const GH_TIMEOUT_MS = 30000;
+
+function usageError(message) {
+  process.stderr.write(`${TOOL}: ${message}\n`);
+  process.exit(1);
+}
+
+function parseArgs(argv) {
+  let session = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--session") session = argv[++i] || null;
+    else usageError(`unknown argument: ${argv[i]}`);
+  }
+  if (!session || !SESSION_ID_RE.test(session)) {
+    usageError("--session is required and must match /^[A-Za-z0-9_-]+$/");
+  }
+  return session;
+}
+
+// labelsOf(ref, cwd) -> string[] | null (null = gh could not answer).
+function labelsOf(ref, cwd) {
+  const args = ["issue", "view", String(ref.number), "--json", "labels"];
+  if (typeof ref.repo === "string" && ref.repo.includes("/")) args.push("--repo", ref.repo);
+  const r = spawnSync("gh", args, { cwd, encoding: "utf8", timeout: GH_TIMEOUT_MS, windowsHide: true });
+  if (r.error || r.status !== 0) return null;
+  try {
+    const parsed = JSON.parse(String(r.stdout || ""));
+    if (!parsed || !Array.isArray(parsed.labels)) return null;
+    return parsed.labels.map((l) => (l && typeof l === "object" ? l.name : l)).filter((n) => typeof n === "string");
+  } catch (_) {
+    return null;
+  }
+}
+
+function signalOf(refs, cwd) {
+  let bugfix = false;
+  for (const ref of refs) {
+    const labels = labelsOf(ref, cwd);
+    if (labels === null) return "unknown";
+    if (labels.some((l) => BUGFIX_LABELS.includes(l))) bugfix = true;
+  }
+  return bugfix ? "bugfix" : "not-bugfix";
+}
+
+function main() {
+  const session = parseArgs(process.argv.slice(2));
+  const { appendEvents, readState } = require(path.join(HOOKS, "workflow-state", "state-io"));
+  const { getClosesIssues } = require(path.join(HOOKS, "workflow-state", "session-facts"));
+  const { toWindowsPath } = require(path.join(HOOKS, "lib", "branch-diff"));
+
+  let refs = [];
+  try {
+    refs = getClosesIssues(session);
+  } catch (e) {
+    usageError(`closes_issues could not be read: ${e.message}`);
+  }
+  let cwd = process.cwd();
+  try {
+    const state = readState(session);
+    if (state && typeof state.cwd === "string" && state.cwd !== "") cwd = toWindowsPath(state.cwd);
+  } catch (_) {}
+  const value = refs.length === 0 ? "not-bugfix" : signalOf(refs, cwd);
+
+  try {
+    appendEvents(session, [{
+      kind: "step_annotation", step: "branching_complete", key: "bugfix_signal", value,
+      provenance: "observed", origin: TOOL,
+    }]);
+  } catch (e) {
+    process.stderr.write(`${TOOL}: state write failed: ${e.message}\n`);
+    process.exit(2);
+  }
+  process.stdout.write(`BUGFIX_SIGNAL=${value}\n`);
+}
+
+main();

@@ -57,6 +57,8 @@ mkdir -p "$TMPDIR_BASE/work"
 cd "$TMPDIR_BASE" || exit 1
 
 run_cli() { bash "$CLI" "$@"; }
+# grant_high <sid> <fmt> <discrim> — #3229 S3: a HIGH reject needs the user's grant first.
+grant_high() { node "$AGENTS_ROOT/tests/lib/high-reject-grant.js" "$@" >/dev/null 2>&1 || fail "grant fixture failed: $*"; }
 
 # Ledger-v2 fixture builders (schema: ID|SEV|STATE|FIRST|LAST|SLOT|DISCRIM|ORIGIN|PRODUCERS|FLAGS|TEXT).
 mk_ledger() { printf '#concern-ledger-v2|%s|%s|cycle=%s\n' "$2" "$3" "$4" > "$1"; }

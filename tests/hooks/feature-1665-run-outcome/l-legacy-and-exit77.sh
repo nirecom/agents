@@ -49,13 +49,10 @@ PASS: alpha
 Results: PASS=5  FAIL=0  SKIP=0  UNRUNNABLE=0  TIMEOUT=0
 RUN_CONTRACT: PASS=5 FAIL=0 SKIP=0 EXECUTED=5 UNRUNNABLE=0 TIMEOUT=0"
 
-# _l_sysmsg <hook-stdout-json> -> the systemMessage string, or (none).
+# _l_sysmsg <hook-stdout-json> -> the systemMessage head plus the additionalContext detail, or (none)
+# when there is no systemMessage. The rebase guidance lives in the additionalContext detail.
 _l_sysmsg() {
-    run_with_timeout 30 node -e '
-let o = null;
-try { o = JSON.parse(process.argv[1]); } catch (e) {}
-process.stdout.write(o && typeof o.systemMessage === "string" ? o.systemMessage : "(none)");
-' "$1" 2>/dev/null || echo "(none)"
+    hook_message_text "$1"
 }
 
 # _l_expect_legacy_pending <label> <sid> <hook-stdout-json>

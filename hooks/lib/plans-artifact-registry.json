@@ -56,6 +56,7 @@
     { "kind": "debug-log", "source": "%STAGE%-debug\\.log", "retention": "non-plan" },
     { "kind": "judge-raw", "source": "(?:complexity|outline|detail|write-tests|write-code)-judge-raw\\.txt", "retention": "non-plan" },
     { "kind": "write-code-files", "source": "write-code-files\\.txt", "retention": "non-plan" },
+    { "kind": "reproduction-evidence", "source": "reproduction-evidence\\.md", "retention": "non-plan", "note": "The bug-fix session's post-fix reproduction runs, appended by bin/workflow/reproduction-evidence run (#3229)." },
     { "kind": "jev-answer", "source": "jev-[0-9a-f]{16}-answer\\.txt", "retention": "non-plan" },
     { "kind": "finalize-diagnostic", "source": "%FORMAT%-finalize-diagnostic\\.txt", "retention": "non-plan" },
     { "kind": "worker-draft", "source": "%WORKER%\\.draft\\.json", "retention": "non-plan" },

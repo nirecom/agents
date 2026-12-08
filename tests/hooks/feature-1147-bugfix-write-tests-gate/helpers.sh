@@ -15,15 +15,17 @@ run_with_timeout() {
 
 # write_state <sid> [is_bugfix: true|false|absent] [git_branch]
 # Writes an all-pending-except-boilerplate state into WORKFLOW_STATE_DIR.
+# #3229 S8: a session without a bugfix signal is a bugfix (fail-closed), so is_bugfix=false
+# also records branching_complete.bugfix_signal "not-bugfix" — the only value that clears it.
 write_state() {
     local sid="$1"
     local is_bugfix="${2:-false}"
     local git_branch="${3:-main}"
-    local is_bugfix_field=""
+    local is_bugfix_field="" bc_signal=""
     if [ "$is_bugfix" = "true" ]; then
         is_bugfix_field='"is_bugfix": true,'
     elif [ "$is_bugfix" = "false" ]; then
-        is_bugfix_field='"is_bugfix": false,'
+        is_bugfix_field='"is_bugfix": false,' bc_signal=',"bugfix_signal":"not-bugfix"'
     fi
     cat > "$WORKFLOW_STATE_DIR/${sid}.json" <<EOF
 {
@@ -38,7 +40,7 @@ write_state() {
     "research":              {"status":"skipped","updated_at":null},
     "outline":               {"status":"skipped","updated_at":null},
     "detail":                {"status":"skipped","updated_at":null},
-    "branching_complete":    {"status":"complete","updated_at":null},
+    "branching_complete":    {"status":"complete","updated_at":null${bc_signal}},
     "write_tests":           {"status":"pending","updated_at":null},
     "review_tests":          {"status":"pending","updated_at":null},
     "run_tests":             {"status":"complete","updated_at":null},
@@ -62,8 +64,8 @@ approve_complete_gates() {
 # write_state_with_steps <sid> <is_bugfix> <git_branch> <write_tests_status> <review_tests_status> [user_verification_status=pending]
 write_state_with_steps() {
     local sid="$1" is_bugfix="$2" git_branch="$3" wt_status="$4" rt_status="$5" uv_status="${6:-pending}"
-    local is_bugfix_field='"is_bugfix": false,'
-    [ "$is_bugfix" = "true" ] && is_bugfix_field='"is_bugfix": true,'
+    local is_bugfix_field='"is_bugfix": false,' bc_signal=',"bugfix_signal":"not-bugfix"'
+    [ "$is_bugfix" = "true" ] && is_bugfix_field='"is_bugfix": true,' bc_signal=""
     cat > "$WORKFLOW_STATE_DIR/${sid}.json" <<EOF
 {
   "version": 1,
@@ -77,7 +79,7 @@ write_state_with_steps() {
     "research":              {"status":"skipped","updated_at":null},
     "outline":               {"status":"skipped","updated_at":null},
     "detail":                {"status":"skipped","updated_at":null},
-    "branching_complete":    {"status":"complete","updated_at":null},
+    "branching_complete":    {"status":"complete","updated_at":null${bc_signal}},
     "write_tests":           {"status":"${wt_status}","updated_at":null},
     "review_tests":          {"status":"${rt_status}","updated_at":null},
     "run_tests":             {"status":"complete","updated_at":null},

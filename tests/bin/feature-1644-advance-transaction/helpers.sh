@@ -82,14 +82,16 @@ run_with_timeout() {
 STEPS_ALL="workflow_init clarify_intent research outline detail branching_complete write_tests review_tests write_code run_tests review_security docs user_verification cleanup pre_final_report_gate final_report"
 
 # make_state <sid> "<space separated complete steps>" [extra-top-level-json]
+# #3229 S8: branching_complete carries bugfix_signal "not-bugfix" so only a fix/ branch is a
+# bugfix; a signal-less session reads as one (fail-closed) and refuses the write_tests skip.
 make_state() {
-  local sid="$1" complete="$2" extra="${3:-}" json='{"steps":{' first=1 s st
+  local sid="$1" complete="$2" extra="${3:-}" json='{"steps":{' first=1 s st sig
   for s in $STEPS_ALL; do
-    st="pending"
+    st="pending" sig=""; [ "$s" = branching_complete ] && sig=',"bugfix_signal":"not-bugfix"'
     case " $complete " in *" $s "*) st="complete" ;; esac
     [ $first -eq 1 ] || json="$json,"
     first=0
-    json="$json\"$s\":{\"status\":\"$st\"}"
+    json="$json\"$s\":{\"status\":\"$st\"$sig}"
   done
   json="$json},\"closes_issues\":[1644]$extra}"
   printf '%s' "$json" > "$WORKFLOW_DIR/${sid}.json"

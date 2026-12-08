@@ -2,19 +2,10 @@
 # tests/hooks/feature-1665-run-outcome/d-worker-route.sh
 # Tests: hooks/workflow-run-tests.js, hooks/workflow-run-tests/outcome.js, bin/worker-dispatch/emit.js
 # Tags: workflow, run-outcome, worker-dispatch, classifier, hook, TL2, scope:issue-specific
-#
-# TL2 — real hook process against real emit.js payload shapes.
-#
-# WHY (CPR-WPH): on the worker-dispatch route the OS exit code is 0 BY CONSTRUCTION
-# ("I produced a result"), never the suite verdict, so the non-zero fast path can
-# structurally never fire here. The header's `status:` line is the only place the
-# runner gets to say how the run went — and bin/worker-dispatch/workers/test-runner.js
-# is a plain script, not an LLM, so that line is a mechanical observation. That is
-# what makes it fit to become run_outcome verbatim.
-#
-# Every payload below is emit.js's real rendered shape: the contract (when present)
-# as the FIRST line at offset 0, the verdict fields unindented, then exactly one
-# `log_tail: |` marker whose block scalar runs to end of output.
+# TL2 — real hook process against real emit.js payload shapes. The worker route's OS exit is 0 by
+# construction, so the `status:` line of bin/worker-dispatch/workers/test-runner.js (a plain script)
+# is the only verdict and becomes run_outcome verbatim. Payloads are emit.js's rendered shape:
+# contract first, verdict fields unindented, then one `log_tail: |` block scalar to the end.
 
 _wd_payload() {
     # _wd_payload <contract-line-or-empty> <status> <exit_code>
@@ -108,7 +99,7 @@ log_tail: |
     sid="f1665-d-green"
     seed_step "$sid" write_tests complete
     out="$(_wd_payload "RUN_CONTRACT: PASS=7 FAIL=0 SKIP=0 EXECUTED=7 UNRUNNABLE=0 TIMEOUT=0" pass 0)"
-    drive_hook "$DISPATCH_CMD" 0 "$sid" "$out" >/dev/null
-    assert_eq "D7/green-status-complete" "complete" "$(step_field "$sid" run_tests status)"
+    out="$(drive_hook "$DISPATCH_CMD" 0 "$sid" "$out")"
+    assert_green_status "D7/green-status-complete" "$sid" "$out"
     assert_eq "D7/green-outcome-pass" "pass" "$(step_field "$sid" run_tests run_outcome)"
 }

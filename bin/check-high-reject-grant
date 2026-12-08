@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+"use strict";
+// bin/check-high-reject-grant --session <sid> --format <ledger format> --discrim <D>
+// (#3229 S3) — does the WORKFLOW_HIGH_REJECT_ACCEPTED grant {fmt, discrim} exist on the workflow
+// step that owns <format>? `concern-ledger reject` asks this CLI before closing a HIGH concern.
+// Exit 0 granted, 1 not granted (or the format has no owning step), 2 usage / invalid input / state read failure.
+
+const path = require("path");
+const { SESSION_ID_VALID_RE, readRawState, readState } = require(path.join(__dirname, "..", "hooks", "workflow-state", "state-io"));
+const { hasGrant, stepOfLedgerFormat } = require(path.join(__dirname, "..", "hooks", "workflow-mark", "high-reject-handler"));
+
+const USAGE = "usage: check-high-reject-grant --session <sid> --format <format> --discrim <D>";
+const fail = (code, msg) => {
+  process.stderr.write("check-high-reject-grant: " + msg + "\n");
+  process.exit(code);
+};
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const m = /^--(session|format|discrim)$/.exec(argv[i]);
+    if (!m || argv[i + 1] === undefined || out[m[1]] !== undefined) fail(2, USAGE);
+    out[m[1]] = argv[i + 1];
+  }
+  for (const k of ["session", "format", "discrim"]) if (!out[k]) fail(2, USAGE);
+  return out;
+}
+
+const a = parseArgs(process.argv.slice(2));
+if (!SESSION_ID_VALID_RE.test(a.session)) fail(2, "invalid session id: " + a.session);
+if (!/^[a-z][a-z-]*$/.test(a.format)) fail(2, "invalid format: " + a.format);
+if (!/^[0-9a-f]{8}$/.test(a.discrim)) fail(2, "invalid discrim: " + a.discrim);
+if (!stepOfLedgerFormat(a.format)) {
+  process.stdout.write("NOT_GRANTED (format " + a.format + " belongs to no workflow step)\n");
+  process.exit(1);
+}
+let state;
+try {
+  // readState folds a corrupt file into null; readRawState throws on it, so probe first.
+  readRawState(a.session);
+  state = readState(a.session);
+} catch (e) {
+  fail(2, "cannot read state of " + a.session + ": " + (e && e.message ? e.message : String(e)));
+}
+const hit = hasGrant(state, a.format, a.discrim);
+process.stdout.write((hit ? "GRANTED" : "NOT_GRANTED") + "\n");
+process.exit(hit ? 0 : 1);
