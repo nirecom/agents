@@ -4,7 +4,9 @@
 # Checks that a bug-fix session (an unknown or missing signal is re-fetched once, then still counts
 #   as bug fix) passes bin/workflow/reproduction-evidence check. --repo is accepted for the caller's
 #   contract and not consulted.
-# Exit 0 and no output when it holds; exit 1 with the one-line reason on stdout otherwise; 2 usage error.
+# Exit 0 when it holds, printing EXIT_CODE=<n> and STDOUT_TAIL=<text> only for a bound reproduction
+#   record (none for a waiver or a non-bugfix session); exit 1 with the one-line reason on stdout
+#   otherwise; 2 usage error.
 set -euo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -47,5 +49,10 @@ REPRO_RC=0
 REPRO_OUT="$(node "$SCRIPT_CHECKOUT_ROOT/bin/workflow/reproduction-evidence" check --session "$SID" 2>&1)" || REPRO_RC=$?
 if [[ "$REPRO_RC" -ne 0 ]]; then
   unmet "bug-fix session: $(first_line "$REPRO_OUT") — exits: (a) record the post-fix run with \`reproduction-evidence run --session $SID --script <path>\`, or (b) waive it through the reproduction-evidence.waive dialog, then \`reproduction-evidence disclose --session $SID\`"
+fi
+# S9: check never judges the run's output, so the user sees its exit code and stdout tail at release.
+if printf '%s\n' "$REPRO_OUT" | grep -qx 'REPRODUCTION=recorded'; then
+  node "$SCRIPT_CHECKOUT_ROOT/skills/get-release-approval/scripts/reproduction-run-note.js" --session "$SID" \
+    || printf 'EXIT_CODE=unknown\nSTDOUT_TAIL=\n'
 fi
 exit 0

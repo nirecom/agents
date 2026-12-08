@@ -1,24 +1,24 @@
 "use strict";
-// Issue #3229 S9 — WORKFLOW_REPRODUCTION_WAIVED: <reason>. Records the user's waiver of the post-fix
+// Issue #3229 S9 — WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: <reason>. Records the user's waiver of the post-fix
 // reproduction run on the step and key hooks/lib/run-tests-completion-note.js reads, so the PR body
 // discloses it; the message points at `reproduction-evidence disclose` for an already-open PR.
 // An empty or malformed form, or a missing session, is UNAPPLIED and writes nothing.
 
-const { REPRODUCTION_WAIVED_RE_DQ, REPRODUCTION_WAIVED_LOOKSLIKE } = require("../lib/sentinel-patterns");
+const { REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ, REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE } = require("../lib/sentinel-patterns");
 const { appendEvents } = require("../workflow-state/state-io");
 const { sanitizeLine } = require("../lib/output-sanitize");
 const { validateSkipReason } = require("./skip-reason");
 const { REPRODUCTION_WAIVER_STEP, REPRODUCTION_WAIVER_KEY } = require("../lib/run-tests-completion-note");
 
-const LABEL = "REPRODUCTION_WAIVED";
+const LABEL = "REPRODUCTION_UNVERIFIED_ACCEPTED";
 const ORIGIN = "workflow-mark-reproduction-waive";
-const FORM = "echo \"<<WORKFLOW_REPRODUCTION_WAIVED: <reason>>>\"";
+const FORM = "echo \"<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: <reason>>>\"";
 
 function handle(ctx) {
   const { cmd, sessionId, pushMessage, pushUnapplied } = ctx;
-  const m = cmd.match(REPRODUCTION_WAIVED_RE_DQ);
+  const m = cmd.match(REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ);
   if (!m) {
-    if (!REPRODUCTION_WAIVED_LOOKSLIKE.test(cmd)) return false;
+    if (!REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE.test(cmd)) return false;
     pushUnapplied(`workflow-mark: malformed WORKFLOW_${LABEL} — expected: ${FORM}; ` +
       "<reason> must not contain ( ) ; | & $ > or a backtick. Nothing recorded.");
     return true;

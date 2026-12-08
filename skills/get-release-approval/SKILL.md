@@ -22,7 +22,7 @@ GA-2. **Preflight:** run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/sc
    `PREFLIGHT=web_merge_*` → raise no `AskUserQuestion`; follow that file's "Web-merge channel" (the web merge is the only approval). <!-- askuser-none -->
    `PREFLIGHT=blocked` with `PREFLIGHT_REASON` naming `bug-fix session` → the reproduction-gap handling below.
       - **Reproduction gap:** write the reproduction steps to a scratchpad `.sh` and run `node "$AGENTS_MAIN_ROOT/bin/workflow/reproduction-evidence" run --session "<session-id>" --script <path>`, then rerun GA-2.
-      - No reproduction possible → ask `AskUserQuestion` (`metadata.source=reproduction-evidence.waive`) with the reason; on approval run `echo "<<WORKFLOW_REPRODUCTION_WAIVED: <reason>>>"` as its own Bash call, then `node "$AGENTS_MAIN_ROOT/bin/workflow/reproduction-evidence" disclose --session "<session-id>"`, then rerun GA-2; on Deny stop without the sentinel.
+      - No reproduction possible → ask `AskUserQuestion` (`metadata.source=reproduction-evidence.waive`) with the reason; on approval run `echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: <reason>>>"` as its own Bash call, then `node "$AGENTS_MAIN_ROOT/bin/workflow/reproduction-evidence" disclose --session "<session-id>"`, then rerun GA-2; on Deny stop without the sentinel.
    Any other `PREFLIGHT=blocked` → show `PREFLIGHT_REASON` and its recovery (settle the THIS_PR_OPEN findings, rebase or update the branch, resolve conflicts, wait for CI or reviews, mark the PR ready), then stop without the sentinel.
    `PREFLIGHT=merged_on_web` → the PR was merged outside this session; continue to GA-3 with a reason that says so.
    `PREFLIGHT=ok` → continue to GA-3.

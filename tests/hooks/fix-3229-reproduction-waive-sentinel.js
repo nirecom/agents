@@ -2,7 +2,7 @@
 // tests/hooks/fix-3229-reproduction-waive-sentinel.js
 // Tests: hooks/workflow-mark/reproduction-waive-handler.js, hooks/lib/sentinel-patterns.js, hooks/workflow-mark.js, settings.json, hooks/lib/askuser-dialog-levels.json
 // Tags: TL2, fix-3229, hooks, sentinel, workflow-mark, reproduction-waived, adversarial, ask-rule, scope:issue-specific, pwsh-not-required
-// #3229 D4 (plan S9): `echo "<<WORKFLOW_REPRODUCTION_WAIVED: <reason>>>"` records the reason as a
+// #3229 D4 (plan S9): `echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: <reason>>>"` records the reason as a
 // step annotation and points at `reproduction-evidence disclose`; an empty or malformed form is
 // UNAPPLIED with the state unchanged. The sentinel is an ask rule (never allow), and the dialog
 // that leads to it, `reproduction-evidence.waive`, is level high.
@@ -27,7 +27,7 @@ process.chdir(os.tmpdir());
 process.on("exit", () => { restore(); fs.rmSync(BASE, { recursive: true, force: true }); });
 
 const SP = () => require(F.rel("hooks/lib/sentinel-patterns.js"));
-const sentinel = (reason) => `echo "<<WORKFLOW_REPRODUCTION_WAIVED: ${reason}>>"`;
+const sentinel = (reason) => `echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: ${reason}>>"`;
 const REASON = "no lab hardware to reproduce the crash";
 let n = 0;
 function seed() {
@@ -47,21 +47,21 @@ function drive(sid, cmd) {
   });
   return { handled, msgs, unapplied };
 }
-const lookslike = (M) => M.REPRODUCTION_WAIVED_LOOKSLIKE || M.REPRODUCTION_WAIVED_LOOKSLIKE_RE;
+const lookslike = (M) => M.REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE || M.REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE_RE;
 
 caseBegin("DQ regex accepts the well-formed waiver and rejects malformed ones", "hooks/lib/sentinel-patterns.js");
-test("S9: REPRODUCTION_WAIVED_RE_DQ accept / reject table", () => {
+test("S9: REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ accept / reject table", () => {
   const M = SP();
-  const re = M.REPRODUCTION_WAIVED_RE_DQ;
-  assert.ok(re instanceof RegExp, "REPRODUCTION_WAIVED_RE_DQ is exported");
-  assert.ok(lookslike(M) instanceof RegExp, "a REPRODUCTION_WAIVED LOOKSLIKE regex is exported");
+  const re = M.REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ;
+  assert.ok(re instanceof RegExp, "REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ is exported");
+  assert.ok(lookslike(M) instanceof RegExp, "a REPRODUCTION_UNVERIFIED_ACCEPTED LOOKSLIKE regex is exported");
   const ok = sentinel(REASON);
   const m = re.exec(ok);
   assert.ok(m && m[1].trim() === REASON, `captures the reason: ${JSON.stringify(m)}`);
   assert.equal(M.isSentinel(ok), true, "isSentinel");
   assert.equal(M.isStrictSentinel(ok), true, "isStrictSentinel");
   const rejects = {
-    "no payload": 'echo "<<WORKFLOW_REPRODUCTION_WAIVED>>"',
+    "no payload": 'echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED>>"',
     "dollar paren": sentinel("$(evil)"),
     "backtick": sentinel("`evil`"),
     "semicolon": sentinel("a; rm -f b"),
@@ -75,8 +75,8 @@ test("S9: REPRODUCTION_WAIVED_RE_DQ accept / reject table", () => {
     assert.equal(re.test(cmd), false, `regex rejects: ${label}`);
     assert.equal(M.isStrictSentinel(cmd), false, `isStrictSentinel rejects: ${label}`);
   }
-  assert.equal(lookslike(M).test('echo "<<WORKFLOW_REPRODUCTION_WAIVED>>"'), true, "LOOKSLIKE catches the bare form");
-  assert.equal(M.isSentinel('echo "<<WORKFLOW_REPRODUCTION_WAIVED>>"'), true, "isSentinel sees the bare form (UNAPPLIED path)");
+  assert.equal(lookslike(M).test('echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED>>"'), true, "LOOKSLIKE catches the bare form");
+  assert.equal(M.isSentinel('echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED>>"'), true, "isSentinel sees the bare form (UNAPPLIED path)");
 });
 caseEnd();
 
@@ -95,9 +95,9 @@ caseEnd();
 caseBegin("an empty or malformed waiver is UNAPPLIED and writes nothing", "hooks/workflow-mark/reproduction-waive-handler.js");
 test("S9: bare, blank-reason and metacharacter forms leave the state unchanged", () => {
   const forms = {
-    "bare": 'echo "<<WORKFLOW_REPRODUCTION_WAIVED>>"',
-    "blank reason": 'echo "<<WORKFLOW_REPRODUCTION_WAIVED:    >>"',
-    "empty after colon": 'echo "<<WORKFLOW_REPRODUCTION_WAIVED: >>"',
+    "bare": 'echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED>>"',
+    "blank reason": 'echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED:    >>"',
+    "empty after colon": 'echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: >>"',
     "semicolon reason": sentinel("a; b"),
     "backtick reason": sentinel("`x`"),
   };
@@ -132,6 +132,20 @@ test("S9: the handler returns false for another sentinel", () => {
 });
 caseEnd();
 
+caseBegin("the retired WORKFLOW_REPRODUCTION_WAIVED form is not a sentinel and records nothing", "hooks/workflow-mark/reproduction-waive-handler.js");
+test("S9: the old waiver name is not claimed, not a sentinel, and writes no reproduction_waiver", () => {
+  const sid = seed();
+  const before = stepsOf(sid);
+  const old = `echo "<<WORKFLOW_REPRODUCTION_WAIVED: ${REASON}>>"`;
+  assert.equal(SP().isSentinel(old), false, "isSentinel rejects the old name");
+  const r = drive(sid, old);
+  assert.equal(r.handled, false, JSON.stringify(r));
+  assert.deepEqual(r.msgs, [], "no applied message");
+  assert.equal(stepsOf(sid), before, "state unchanged");
+  assert.ok(!stepsOf(sid).includes("reproduction_waiver"), "no reproduction_waiver annotation");
+});
+caseEnd();
+
 caseBegin("the waiver handler is registered before markStepHandler", "hooks/workflow-mark.js");
 test("S9: workflow-mark.js lists reproduction-waive-handler in HANDLERS before markStepHandler", () => {
   const src = fs.readFileSync(F.rel("hooks/workflow-mark.js"), "utf8");
@@ -148,10 +162,11 @@ caseEnd();
 
 caseBegin("settings.json asks for the waiver sentinel and never allows it", "settings.json");
 test("S9: the ask list carries the rule; the allow list does not", () => {
-  const rule = 'Bash(echo "<<WORKFLOW_REPRODUCTION_WAIVED: *>>")';
+  const rule = 'Bash(echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: *>>")';
   const perms = JSON.parse(fs.readFileSync(F.rel("settings.json"), "utf8")).permissions || {};
   assert.ok((perms.ask || []).includes(rule), "ask carries the rule");
-  assert.ok(!(perms.allow || []).some((r) => r.includes("WORKFLOW_REPRODUCTION_WAIVED")), "allow does not");
+  assert.ok(!(perms.allow || []).some((r) => r.includes("WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED")), "allow does not");
+  assert.ok(!(perms.ask || []).some((r) => r.includes("WORKFLOW_REPRODUCTION_WAIVED")), "ask carries no retired WORKFLOW_REPRODUCTION_WAIVED rule");
 });
 caseEnd();
 

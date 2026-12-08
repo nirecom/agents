@@ -84,7 +84,7 @@ function completionNote(entry) {
   return lines.length === 0 ? null : lines.join("\n");
 }
 
-// #3229 S9: a waived reproduction run (WORKFLOW_REPRODUCTION_WAIVED) is disclosed in the same shape;
+// #3229 S9: a waived reproduction run (WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED) is disclosed in the same shape;
 // no later run_tests or reproduction run removes it.
 const REPRODUCTION_WAIVER_STEP = "write_code";
 const REPRODUCTION_WAIVER_KEY = "reproduction_waiver";

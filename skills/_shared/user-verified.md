@@ -15,6 +15,7 @@ Run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/scripts/preflight.sh" -
 It first resolves TL4 readiness with the sanctioned reader `confirm-off RUN_TL4 off` and prints the verdict as `RUN_TL4=`.
 It then runs `bin/check-verification-gate.sh` and prints its exit as `GATE_RC=` followed by the classifier's `CATEGORY:` lines (`CATEGORY: <token>\tQUESTION: <text>`).
 It ends with `PREFLIGHT=` and `PREFLIGHT_REASON=` for the PR mergeability check.
+GA-3 shows every `PREFLIGHT_NOTE=` line (the reproduction run's exit code and stdout tail) to the user verbatim right before the sentinel; this is the one prelude the Protocol allows.
 
 ### RUN_TL4 gate (precedes all modes)
 
@@ -51,7 +52,7 @@ This gate runs after `check-unstaged-tracked.sh` and before the `WORKFLOW_USER_V
 
 ## Protocol
 
-**Emit the sentinel directly** as its own Bash call — no narrative prelude, no PR URL restated in chat:
+**Emit the sentinel directly** as its own Bash call — no narrative prelude beyond the `PREFLIGHT_NOTE=` lines, no PR URL restated in chat:
 
     echo "<<WORKFLOW_USER_VERIFIED: {reason}>>"
 

@@ -73,7 +73,7 @@ function waive(s, reason = REASON) {
   const msgs = [];
   const unapplied = [];
   const handled = handle({
-    cmd: `echo "<<WORKFLOW_REPRODUCTION_WAIVED: ${reason}>>"`, sessionId: s.sid, repoCwd: s.repo, toolCwd: s.repo,
+    cmd: `echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: ${reason}>>"`, sessionId: s.sid, repoCwd: s.repo, toolCwd: s.repo,
     pushMessage: (m) => msgs.push(m), pushUnapplied: (m) => unapplied.push(m),
   });
   assert.ok(handled === true && unapplied.length === 0, `waiver applied: ${JSON.stringify({ handled, msgs, unapplied })}`);
