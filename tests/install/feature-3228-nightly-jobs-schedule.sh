@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # tests/install/feature-3228-nightly-jobs-schedule.sh
 # Tests: install/linux/nightly-jobs-schedule.sh
-# Tags: TL2, scope:issue-specific, installer, scheduler, test-debt, nightly-jobs, migration, qcd-kpi
+# Tags: TL2, scope:issue-specific, installer, scheduler, test-debt, nightly-jobs, migration, qcd-kpi, node-resolution, fnm, install-marker
 # TL3 gap (what this test does NOT catch):
+# - a real fnm / nvm install surviving a reboot: the fnm layout here is wrapper scripts in temp dirs
 # - the real launchd / systemd --user / cron daemons loading and firing the job (all three are PATH stubs)
 # - a host where `systemctl --user` works but no user session bus is running at fire time
 # Closest-to-action mitigation: run the installer on each OS once and list the job (launchctl list / systemctl --user list-timers / crontab -l).
@@ -66,12 +67,28 @@ esac
 EOF
 chmod +x "$STUB"/*
 
+# #3228 reopen D6: the installer resolves node (NIGHTLY_JOBS_NODE first) and writes its install marker under
+# AGENTS_STATE_DIR; both are pinned here and per branch in sched, so no run reads the developer's real state dir.
+pmform() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+NODE_REAL="$(command -v node)"
+export NIGHTLY_JOBS_NODE="$NODE_REAL"
+export AGENTS_STATE_DIR
+AGENTS_STATE_DIR="$(pmform "$ROOT/agents-state")"
+
 # sched <branch-dir> <uname> <systemd-rc> [args...] — runs the installer with HOME and the stubs of that branch.
 # STUB_FAIL_OLD comes from the caller's environment (default 0); SCHED_RUN runs a copy of the script instead.
+# Node knobs from the caller: SCHED_NODE (default NODE_REAL; SCHED_NODE_UNSET=1 unsets NIGHTLY_JOBS_NODE),
+# SCHED_FNM_DIR / SCHED_FNM_MULTI (FNM_DIR / FNM_MULTISHELL_PATH, else unset), SCHED_PATH_HEAD (put first on PATH),
+# SCHED_STATE (AGENTS_STATE_DIR, default <branch-dir>/state).
 sched() {
   local d="$1" un="$2" sd="$3"
   shift 3
-  ( export HOME="$d/home" PATH="$STUB:$PATH" STUB_UNAME="$un" STUB_SYSTEMD="$sd" STUB_LOG="$d/log" STUB_CRON="$d/crontab" STUB_FAIL_OLD="${STUB_FAIL_OLD:-0}"
+  ( export HOME="$d/home" PATH="$STUB:${SCHED_PATH_HEAD:+$SCHED_PATH_HEAD:}$PATH" STUB_UNAME="$un" STUB_SYSTEMD="$sd" STUB_LOG="$d/log" STUB_CRON="$d/crontab" STUB_FAIL_OLD="${STUB_FAIL_OLD:-0}"
+    export AGENTS_STATE_DIR="${SCHED_STATE:-$(pmform "$d/state")}" NIGHTLY_JOBS_NODE="${SCHED_NODE:-$NODE_REAL}"
+    unset FNM_DIR FNM_MULTISHELL_PATH
+    if [ "${SCHED_NODE_UNSET:-0}" = 1 ]; then unset NIGHTLY_JOBS_NODE; fi
+    if [ -n "${SCHED_FNM_DIR:-}" ]; then export FNM_DIR="$SCHED_FNM_DIR"; fi
+    if [ -n "${SCHED_FNM_MULTI:-}" ]; then export FNM_MULTISHELL_PATH="$SCHED_FNM_MULTI"; fi
     run_with_timeout 120 bash "${SCHED_RUN:-$SCHED}" "$@" ) >>"$d/out" 2>&1
 }
 branch() { mkdir -p "$ROOT/$1/home"; : >"$ROOT/$1/log"; : >"$ROOT/$1/out"; printf '%s' "$ROOT/$1"; }
@@ -355,7 +372,9 @@ case_begin "cron-command-survives-a-quote-in-the-path" "install/linux/nightly-jo
 if ready "cron-quote"; then
   QD="$ROOT/it's checkout"
   mkdir -p "$QD/bin" "$QD/install/linux"
-  printf '#!/usr/bin/env bash\npwd >"$CRON_RUN_MARK"\n' >"$QD/bin/nightly-jobs"
+  # A bash/JS polyglot: cron runs it as bash (writes the mark); the installer's `node bin/nightly-jobs
+  # --mark-installed` (#3228 reopen D4) reads `true //...` as an expression plus a comment and exits 0.
+  printf '#!/usr/bin/env bash\ntrue //; pwd >"$CRON_RUN_MARK"; exit 0\n' >"$QD/bin/nightly-jobs"
   chmod +x "$QD/bin/nightly-jobs"
   D="$(branch cron-quote-arg)"
   sched "$D" Linux 1 "$QD"; ck "register with a quoted <agents-dir> exits 0" "0" "$?"
@@ -401,6 +420,26 @@ if ready "systemd-unusable-old"; then
   ck "the old unit files are left as they were" "2" "$(count "$U" "$OLD.*")"
   ck "the output names the old job" "1" "$(has "$D/out" "$OLD")"
 fi
+case_end
+
+# #3228 reopen: node resolution (D2) and the install marker (D4) — case bodies live in the sibling fragment dir.
+_SUBDIR="$SCRIPT_CHECKOUT_ROOT/tests/install/feature-3228-nightly-jobs-schedule"
+source "$_SUBDIR/node-lib.sh"
+
+case_begin "baked-path-leads-with-the-node-dir" "install/linux/nightly-jobs-schedule.sh"
+if ready "node-path"; then source "$_SUBDIR/node-path.sh"; fi
+case_end
+
+case_begin "fnm-multishell-node-baked-as-the-default-alias" "install/linux/nightly-jobs-schedule.sh"
+if ready "node-fnm"; then source "$_SUBDIR/node-fnm.sh"; fi
+case_end
+
+case_begin "unresolvable-node-touches-no-scheduler" "install/linux/nightly-jobs-schedule.sh"
+if ready "node-refusal"; then source "$_SUBDIR/node-refusal.sh"; fi
+case_end
+
+case_begin "install-marker-written-and-cleared" "install/linux/nightly-jobs-schedule.sh"
+if ready "install-marker"; then source "$_SUBDIR/install-marker.sh"; fi
 case_end
 
 echo "Results: $PASS passed, $FAIL failed"

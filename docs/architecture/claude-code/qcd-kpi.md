@@ -143,7 +143,7 @@ A nightly run is not exactly 24 h apart, so "due" leaves slack and "stale" waits
 | `daily` | 20 h | 48 h |
 | `weekly` | 156 h (6 days 12 h) | 14 days |
 
-A stale QCD-KPI shows as unmeasured in the injection: the nightly job is not installed, failed, or stopped measuring it.
+A stale QCD-KPI shows as unmeasured in the injection: the nightly job failed, stopped running, or stopped measuring it. With no QCD-KPI ledger at all, the no-ledger line below tells which of the three states the host is in.
 
 ## Injection
 
@@ -159,7 +159,11 @@ unmeasured: Q3(jev), Q5(jev), C1(stale)
 
 - A broken line per QCD-KPI in priority order; HARD wins over SOFT. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
 - One `unmeasured:` line lists the latest-unmeasured, stale and Jev-part ids with their reasons.
-- No QCD-KPI ledger at all gives `no QCD-KPI ledger (nightly jobs not installed)`.
+- No QCD-KPI ledger at all gives one no-ledger line, picked in this order (`hooks/lib/nightly-jobs-files.js` owns the file names):
+  - `nightly-jobs.jsonl` (or a rotated `.1`–`.3`) exists: `no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)`.
+  - else the nightly install marker `nightly-install.json` exists: `no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)`.
+  - else: `no QCD-KPI ledger (nightly jobs not installed)`.
+  - The job log is checked first, so a host installed before the marker existed, whose runner did run, is not shown as not installed.
 - Nothing broken and nothing unmeasured gives no block.
 - The block has its own 2048-byte cap: the lowest-priority broken lines drop first and a last line counts them. An over-long `unmeasured:` line keeps at most a quarter of the cap as whole leading ids plus `+N more`, so the count always survives.
 - It is left out when the block fails (fail-open) or when the duties block was already cut at its own cap.
@@ -168,14 +172,27 @@ unmeasured: Q3(jev), Q5(jev), C1(stale)
 
 `bin/nightly-jobs [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, then `audit-test-debt`, so the measurement never waits for the audit.
 Each job runs as `node <bin> <args…>` from the checkout root; a failed job does not stop the next.
+The job gets the runner's env with `dirname(process.execPath)` first on its PATH key (matched case-insensitively, created when absent), so a job that runs `node` by name finds the runner's own node under a scheduler's bare PATH.
 Each job appends `{ts, name, exit_code, duration_ms, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
 The runner exits 1 when any job failed or a log row could not be appended, so the scheduler shows the failure.
 A new nightly job is one more entry in the list; no new scheduler entry is needed.
 
 The installers `install/win/nightly-jobs-schedule.ps1` and `install/linux/nightly-jobs-schedule.sh` register the runner daily at 03:00; `install.sh` / `install.ps1` call them by default, and `AUDIT_TEST_DEBT_SCHEDULE=off` removes the task.
 Run them by hand with `install/linux/nightly-jobs-schedule.sh [--uninstall]` (macOS: launchd; Linux: systemd user timer, else crontab) or `.\install\win\nightly-jobs-schedule.ps1 [-Uninstall]` (Windows scheduled task `agents-nightly-jobs`).
-The task runs the main checkout by absolute path, even when installed from a linked worktree: after moving the checkout (or, on Linux and macOS, changing the Node install), run the installer again.
+The task runs the main checkout by absolute path, even when installed from a linked worktree: after moving the checkout or changing the Node install, run the installer again. A change of fnm's default alias needs no rerun.
 Without the task, PM sessions show every QCD-KPI as unmeasured. Try the audit once first with `bin/audit-test-debt --dry-run`.
+
+Node resolution: a scheduled task starts without the registering shell's version-manager setup, so the installer resolves node at install time, in this order:
+1. `NIGHTLY_JOBS_NODE`, when set, is used as given — the explicit way out when the automatic resolution is wrong.
+2. Otherwise the `node` on PATH (`Get-Command node` / `command -v node`).
+3. fnm exception: that node is fnm's per-shell copy, gone after a reboot, when it lies under `FNM_MULTISHELL_PATH` (or, with that unset and `FNM_DIR` set, its path has a `fnm_multishells` segment). It is swapped for the default alias, `$FNM_DIR\aliases\default\node.exe` on Windows and `$FNM_DIR/aliases/default/bin/node` on POSIX; without `FNM_DIR` or that file, resolution fails.
+4. The result must exist and exit 0 on `node -e "process.exit(0)"`.
+
+Resolution runs before any task is touched; a failure changes nothing and names both `NIGHTLY_JOBS_NODE` and `AUDIT_TEST_DEBT_SCHEDULE=off`.
+Windows registers the resolved absolute path as the task's program. POSIX bakes one PATH into every scheduler: the resolved node's dir first, then the registering shell's PATH without the entries under `FNM_MULTISHELL_PATH`.
+
+Nightly install marker: after a successful register the installer runs its own checkout's `bin/nightly-jobs --mark-installed <scheduler>` (`task-scheduler`, `cron`, `systemd` or `launchd`) with the resolved node, which writes `<resolveLogDir()>/nightly-install.json` `{ts, scheduler, node}`. Writing it in node keeps the log-dir rule in `resolveLogDir()` alone and proves the resolved node runs the repo's code. A marker that cannot be written fails the installer, with the task already registered; a rerun fixes it.
+Uninstall runs `--clear-install-marker` best-effort: an unresolvable node only warns, so a broken node never blocks the task's removal. The QCD-KPI block reads only whether the marker exists.
 They replace the #2488 `audit-test-debt` task: an existing old task, plist, systemd unit or crontab line is removed before the new one is registered; if that removal fails, nothing is registered and the script exits non-zero, so the old job keeps running alone until a rerun completes the move.
 The POSIX installer clears both jobs from every scheduler available on the host (launchd on Darwin, a usable systemd `--user`, crontab), not only the one it registers with, so a scheduler switch never leaves two runners.
 Uninstall removes both.

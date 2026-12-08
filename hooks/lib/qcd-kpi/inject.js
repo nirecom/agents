@@ -1,6 +1,7 @@
 "use strict";
 // QCD-KPI block of the PM injection (#3228 S8): reads only the QCD-KPI ledger and lists the broken
-// SOFT/HARD lines in priority order, one `unmeasured:` line, or the no-ledger line. Null when there is
+// SOFT/HARD lines in priority order, one `unmeasured:` line, or the no-ledger line (ran / installed but never
+// ran / not installed, from hooks/lib/nightly-jobs-files). Null when there is
 // nothing to say. At most MAX_BYTES; lowest-priority rows drop first and the last line counts them, and an
 // over-long `unmeasured:` line keeps its leading ids plus a `+N more` count instead of being dropped.
 // Throws on an unreadable ledger; the caller (pm-instructions/inject.js) fails open.
@@ -9,10 +10,13 @@ const { loadDefaultEnv } = require("../load-env");
 const { resolveConvLang } = require("../conv-lang");
 const { isStale } = require("./cadence");
 const { ledgerExists, readRows, latestById } = require("./ledger");
+const { logExists, markerExists } = require("../nightly-jobs-files");
 
 const MAX_BYTES = 2048;
 const DEFAULT_MAX_SESSIONS = 5;
 const NO_LEDGER = "no QCD-KPI ledger (nightly jobs not installed)";
+const NO_LEDGER_RAN = "no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)";
+const NO_LEDGER_NEVER_RAN = "no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)";
 // The only display table of the reference label; an unknown language falls back to `reference`.
 // lang-check: ignore -- the Japanese reference label is user-facing output pinned by tests (functional data).
 const REFERENCE_LABEL = { japanese: "参考値" };
@@ -93,14 +97,21 @@ function fit(header, body, unmeasured) {
   return [header, ...tail, note()];
 }
 
+// The job log is checked before the marker, so a host installed before the marker existed but whose runner ran
+// is not shown as not installed.
+function noLedgerLine() {
+  if (logExists()) return NO_LEDGER_RAN;
+  return markerExists() ? NO_LEDGER_NEVER_RAN : NO_LEDGER;
+}
+
 // renderQcdKpiBlock(now) -> string | null.
 function renderQcdKpiBlock(now) {
   const header = `[qcd-kpi QCD_MAX_SESSIONS=${maxSessions()}]`;
-  if (!ledgerExists()) return `${header}\n${NO_LEDGER}`;
+  if (!ledgerExists()) return `${header}\n${noLedgerLine()}`;
   const { breaches, unmeasured } = classify(latestById(readRows().rows), now || new Date());
   if (!breaches.length && !unmeasured.length) return null;
   const label = referenceLabel();
   return fit(header, breaches.map((r) => breachLine(r, label)), unmeasured).join("\n");
 }
 
-module.exports = { MAX_BYTES, NO_LEDGER, renderQcdKpiBlock };
+module.exports = { MAX_BYTES, NO_LEDGER, NO_LEDGER_RAN, NO_LEDGER_NEVER_RAN, renderQcdKpiBlock };

@@ -3,11 +3,12 @@
 # Usage: ./nightly-jobs-schedule.sh [--uninstall] [<agents-dir>]   (a bad argument exits 2, touching nothing)
 # Called by the installer step install/linux/audit-test-debt.sh. Scheduler by host: Darwin -> launchd;
 # Linux with a usable `systemctl --user` -> systemd user timer; otherwise -> one user crontab line.
-# The job runs <agents-dir>/bin/nightly-jobs (default: this script's checkout) by absolute path with the
-# registering shell's PATH, so moving the checkout or the node install requires running this script again.
-# Both modes first remove this job and the #2488 job `audit-test-debt` from every available scheduler, so a
-# scheduler switch leaves no second copy; if removing the old job fails nothing is registered (exit 1).
-# Windows counterpart: install/win/nightly-jobs-schedule.ps1.
+# The job runs <agents-dir>/bin/nightly-jobs (default: this checkout) by absolute path; its baked PATH leads with
+# the resolved node's dir, so moving the checkout or a node change needs a re-run (fnm's default alias change does
+# not). Install mode resolves node first and changes nothing if that fails. Both modes then remove this job and the
+# #2488 job `audit-test-debt` from every available scheduler; a failed old-job removal registers nothing (exit 1).
+# Then the install marker is written (failure: exit 1) or, on --uninstall, cleared best-effort. Node resolution
+# and the marker: docs/architecture/claude-code/qcd-kpi.md `## Nightly runner`. Windows: install/win/*.ps1.
 
 set -euo pipefail
 
@@ -22,8 +23,9 @@ for arg in "$@"; do
         *) [[ -z "$REPO_ROOT" ]] || usage; REPO_ROOT="$arg" ;;
     esac
 done
+SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if [[ -z "$REPO_ROOT" ]]; then
-    REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    REPO_ROOT="$SCRIPT_ROOT"
 else
     REPO_ROOT="$(cd "$REPO_ROOT" && pwd)" || { echo "nightly-jobs-schedule: cannot enter <agents-dir> '$REPO_ROOT'" >&2; exit 2; }
 fi
@@ -31,8 +33,51 @@ CLI_PATH="$REPO_ROOT/bin/nightly-jobs"
 JOB_NAME="nightly-jobs"
 OLD_JOB_NAME="audit-test-debt"
 HOME_DIR="${HOME:?HOME is not set}"
+NODE_WAY_OUT="Set NIGHTLY_JOBS_NODE to the absolute path of node, or set AUDIT_TEST_DEBT_SCHEDULE=off to skip the nightly jobs job."
 
 die() { echo "nightly-jobs-schedule: $*" >&2; exit 1; }
+
+# marker_cli <node> <args...> — this checkout's bin/nightly-jobs by a relative path, which no shell path conversion touches.
+marker_cli() { local node="$1"; shift; (cd "$SCRIPT_ROOT" && "$node" bin/nightly-jobs "$@"); }
+
+# under_dir <path> <dir> — 0 when <path> is <dir> or inside it.
+under_dir() { local d="${2%/}"; [[ "$1" == "$d" || "$1" == "$d"/* ]]; }
+
+# resolve_nightly_node — prints the node the job runs; on failure prints why to stderr and returns 1.
+resolve_nightly_node() {
+    local node
+    if [[ -n "${NIGHTLY_JOBS_NODE:-}" ]]; then
+        node="$NIGHTLY_JOBS_NODE"
+    else
+        node="$(command -v node || true)"
+        if [[ -z "$node" ]]; then echo "cannot find node on PATH. $NODE_WAY_OUT" >&2; return 1; fi
+        local per_shell=false
+        if [[ -n "${FNM_MULTISHELL_PATH:-}" ]]; then
+            if under_dir "$node" "$FNM_MULTISHELL_PATH"; then per_shell=true; fi
+        elif [[ -n "${FNM_DIR:-}" && "/$node/" == */fnm_multishells/* ]]; then
+            per_shell=true
+        fi
+        if [[ "$per_shell" == true ]]; then
+            if [[ -z "${FNM_DIR:-}" ]]; then echo "node '$node' is fnm's per-shell copy and FNM_DIR is not set. $NODE_WAY_OUT" >&2; return 1; fi
+            node="$FNM_DIR/aliases/default/bin/node"
+        fi
+    fi
+    if [[ ! -f "$node" ]]; then echo "node '$node' does not exist. $NODE_WAY_OUT" >&2; return 1; fi
+    if ! "$node" -e 'process.exit(0)' >/dev/null 2>&1; then echo "node '$node' does not run. $NODE_WAY_OUT" >&2; return 1; fi
+    printf '%s' "$node"
+}
+
+# baked_path <node> — <node>'s dir, then this shell's PATH without the entries under FNM_MULTISHELL_PATH.
+baked_path() {
+    local out entry entries
+    out="$(dirname "$1")"
+    IFS=: read -r -a entries <<<"$PATH"
+    for entry in ${entries[@]+"${entries[@]}"}; do
+        if [[ -n "${FNM_MULTISHELL_PATH:-}" ]] && under_dir "$entry" "$FNM_MULTISHELL_PATH"; then continue; fi
+        out="$out:$entry"
+    done
+    printf '%s' "$out"
+}
 
 old_removal_failed() {
     die "could not remove the old $OLD_JOB_NAME job ($1); nothing was registered. Fix the cause and run this script again."
@@ -110,7 +155,7 @@ install_launchd() {
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>$PATH</string>
+    <string>$BAKED_PATH</string>
   </dict>
   <key>StartCalendarInterval</key>
   <dict>
@@ -159,7 +204,7 @@ Description=Nightly jobs (agents)
 [Service]
 Type=oneshot
 WorkingDirectory=$REPO_ROOT
-Environment="PATH=$PATH"
+Environment="PATH=$BAKED_PATH"
 ExecStart="$CLI_PATH"
 EOF
     cat >"$dir/$JOB_NAME.timer" <<EOF
@@ -221,7 +266,7 @@ install_cron() {
     others="$(cron_without "$marker")"
     log_dir="$HOME_DIR/.cache"
     mkdir -p "$log_dir"
-    line="0 3 * * * cd '$(sq_escape "$REPO_ROOT")' && PATH='$(sq_escape "$PATH")' '$(sq_escape "$CLI_PATH")' >>'$(sq_escape "$log_dir/$JOB_NAME.log")' 2>&1 $marker"
+    line="0 3 * * * cd '$(sq_escape "$REPO_ROOT")' && PATH='$(sq_escape "$BAKED_PATH")' '$(sq_escape "$CLI_PATH")' >>'$(sq_escape "$log_dir/$JOB_NAME.log")' 2>&1 $marker"
     if [[ -n "$others" ]]; then
         printf '%s\n%s\n' "$others" "$line" | crontab -
     else
@@ -231,6 +276,11 @@ install_cron() {
 }
 
 SCHEDULER="$(detect_scheduler)"
+NODE="" BAKED_PATH=""
+if [[ "$UNINSTALL" == false ]]; then
+    NODE="$(resolve_nightly_node)" || die "no node for the nightly jobs job; nothing was changed."
+    BAKED_PATH="$(baked_path "$NODE")"
+fi
 # A read loop, not mapfile: macOS /bin/bash is 3.2. The ${a[@]+...} form keeps an empty list safe under set -u there.
 AVAILABLE=()
 while IFS= read -r sched; do AVAILABLE+=("$sched"); done < <(available_schedulers)
@@ -240,6 +290,13 @@ for name in "$OLD_JOB_NAME" "$JOB_NAME"; do
 done
 if [[ "$UNINSTALL" == true ]]; then
     if [[ "$REMOVED" == false ]]; then echo "No $JOB_NAME job to remove"; fi
+    if NODE="$(resolve_nightly_node)"; then
+        marker_cli "$NODE" --clear-install-marker || echo "nightly-jobs-schedule: warning: could not remove the nightly install marker" >&2
+    else
+        echo "nightly-jobs-schedule: warning: the nightly install marker was left in place" >&2
+    fi
 else
     "install_$SCHEDULER"
+    marker_cli "$NODE" --mark-installed "$SCHEDULER" \
+        || die "the $JOB_NAME job is registered, but the nightly install marker could not be written. Run this script again."
 fi
