@@ -27,20 +27,21 @@ function rubricParts(rubricRoot) {
   return { entry, adapter: require(entry.adapter), applyGate };
 }
 
-function readLabels(file) {
+function readLabels(file, allowed) {
   const bytes = fs.readFileSync(file);
-  return { rows: parseLabels(bytes.toString("utf8")), sha256: sha256(bytes) };
+  return { rows: parseLabels(bytes.toString("utf8"), allowed), sha256: sha256(bytes) };
 }
 
 // selectInputs(opts, {rebuild}) -> {items, counts}: the stage's labelled inputs. Undecidable
 // labels are counted and not run; a recorded input must match its sha256; stage complexity has
 // no record to match, so its input is rebuilt when `rebuild` is set and counted otherwise.
-function selectInputs(opts, labelRows, { rebuild }) {
+// `points`: the judgment points whose decisions may carry the input (mode complexity reads both).
+function selectInputs(opts, labelRows, { rebuild, points = [POINT] }) {
   const counts = { labelled: 0, undecidable: 0, sha256_mismatch: 0, missing: 0, no_record: 0, rebuilt: 0, rebuild_failed: 0, rebuild_pending: 0 };
   const items = [];
   const seen = new Set();
   const { decisions } = loadDecisions(opts.log);
-  const decisionOf = (l) => decisions.find((r) => r.point === POINT && r.stage === l.stage && r.ticket === l.ticket) || null;
+  const decisionOf = (l) => decisions.find((r) => points.includes(r.point) && r.stage === l.stage && r.ticket === l.ticket) || null;
   for (const l of labelRows) {
     if (l.stage !== opts.stage) continue;
     counts.labelled++;

@@ -4,11 +4,13 @@
 // run is the --rubric-root gate's adopted Jev values plus the LLM's values for the delegated
 // keys; across runs a skip-wrong input counts as skipped when any run skips (safe side), a
 // skip-right input by majority (intent "how the final replay verdict is formed").
+// `complexity --summary` (#2720 D4) lives here too: summarizeComplexity.
 
 const { readRows } = require("./results");
-const { labelIndex } = require("./labels");
+const { COMPLEXITY_LABELS, labelIndex } = require("./labels");
 const { CANDIDATES, thresholdMetrics, chooseThreshold } = require("./metrics");
 const { rubricParts, readLabels, selectInputs, VARIANT } = require("./rubric-mode");
+const { INPUT_POINTS } = require("./complexity-mode");
 
 const AGREEMENT_KEY = "sd_no_open_decision";
 const fmtT = (t) => t.toFixed(2);
@@ -120,4 +122,44 @@ function summarize(opts, out) {
   return 0;
 }
 
-module.exports = { runSkips, inputSkips, groupsOf, splitCounts, jevLlmAgreement, summarize };
+// `complexity --summary` (#2720 D4): S2 figures per run and per input from the output JSONL.
+const P_BUCKETS = Object.freeze([["00_30", 0, 0.3], ["30_50", 0.3, 0.5], ["50_70", 0.5, 0.7], ["70_100", 0.7, Infinity]]);
+const ADOPTERS = Object.freeze({ jev: "jev", llm: "llm", short_circuit_llm: "short-circuit-llm" });
+
+function summarizeComplexity(opts, out) {
+  const labels = readLabels(opts.labels, COMPLEXITY_LABELS);
+  const { counts } = selectInputs(opts, labels.rows, { rebuild: false, points: INPUT_POINTS });
+  const idx = labelIndex(labels.rows);
+  const groups = new Map();
+  for (const r of readRows(opts.out)) {
+    if (r.mode !== "complexity" || r.stage !== opts.stage) continue;
+    const l = idx.get(r.ticket, opts.stage);
+    if (!l || l.label === "undecidable") continue;
+    if (!groups.has(r.input_sha256)) groups.set(r.input_sha256, { label: l.label, rows: [] });
+    groups.get(r.input_sha256).rows.push(r);
+  }
+  const gs = [...groups.values()];
+  const runs = gs.flatMap((g) => g.rows);
+  const needed = gs.filter((g) => g.label === "s2-needed");
+  const missed = needed.filter((g) => g.rows.some((r) => r.s2 !== true));
+  out.kv("labels_sha256", labels.sha256);
+  out.kv("stage", opts.stage);
+  out.kv("labelled", counts.labelled);
+  out.kv("undecidable", counts.undecidable);
+  for (const k of ["sha256_mismatch", "missing", "rebuild_pending"]) out.kv(k, counts[k]);
+  out.kv("inputs", gs.length);
+  out.kv("runs", runs.length);
+  out.kv("s2_needed_replayed", needed.length);
+  out.kv("misses", missed.length);
+  out.kv("misses_unresolved", missed.filter((g) => g.rows.some((r) => r.s2 !== true && r.unresolved === true)).length);
+  out.kv("s0", runs.filter((r) => r.s0 === true).length);
+  out.kv("s2_rate", fmtRate(runs.length ? runs.filter((r) => r.s2 === true).length / runs.length : null));
+  out.kv("not_needed_undecidable", gs.filter((g) => g.label === "s2-not-needed" && g.rows.some((r) => r.s0 === true)).length);
+  for (const [k, v] of Object.entries(ADOPTERS)) out.kv(`adopted_${k}`, runs.filter((r) => r.adopted_by === v).length);
+  for (const [name, lo, hi] of P_BUCKETS) {
+    out.kv(`p_bucket_${name}`, runs.filter((r) => typeof r.jev_p_s2 === "number" && r.jev_p_s2 >= lo && r.jev_p_s2 < hi).length);
+  }
+  return 0;
+}
+
+module.exports = { runSkips, inputSkips, groupsOf, splitCounts, jevLlmAgreement, summarize, summarizeComplexity };
