@@ -38,7 +38,7 @@ ACCEPTED_TRADEOFFS_FILE is resolved by `bin/resolve-accepted-tradeoffs-file` fro
 | ACCEPTED_TRADEOFFS_FILE | merged file of `outline` → `intent` | merged file of `detail` → `outline` → `intent` | (none) |
 | NON_APPROVED_VERDICT | `NEEDS_REVISION` | `NEEDS_REVISION` | `NOT_OK` |
 
-`pm-review` is not a codex loop: its rounds are the request rows of `bin/review-rounds append --format pm-review`; CAP is a total of 2 rounds with no extension round (#3143).
+`pm-review` is not a codex loop: its rounds are the request rows of `bin/review-rounds append --format pm-review`; CAP is 2 non-OK rounds with no extension round (#3143); a round ended by the PM's OK does not count (#3225).
 
 ## Round-continuing review-only formats
 

@@ -1,6 +1,6 @@
 "use strict";
 // Tests: docs/architecture/claude-code/settings/hook-timeout.md, settings.json, hooks/scan-outbound.js, hooks/workflow-gate.js, hooks/enforce-worktree.js, hooks/confirm-forge-target-ownership.js, hooks/check-cross-platform.js
-// Tags: TL1, TL2, hooks, pretooluse, allow-deny-hook, non-allow-deny-hook, decision-time-limit, settings, docs, scope:issue-specific, subprocess, scan-outbound, workflow-gate, enforce-worktree, settings-registration, block-case-markers
+// Tags: TL1, TL2, hooks, pretooluse, allow-deny-hook, non-allow-deny-hook, decision-time-limit, settings, docs, scope:issue-specific, subprocess, scan-outbound, workflow-gate, enforce-worktree, settings-registration, block-case-markers, issue-3225
 // Serial: spawns every PreToolUse hook and real git commits; ~16 s alone (median of 5), kept serial because it spawns real git commits
 // #2676 / #2540 Step 6 (split from feature-2676-hook-classification.js): scan-outbound and
 // workflow-gate launched by the command string settings.json registers, deciding as before and
@@ -113,5 +113,21 @@ test("workflow-gate registration: at the limit -> ask in the fixed reason format
   const run = reg.runRegistered("workflow-gate", bash('echo "<<WORKFLOW_USER_VERIFIED: fixture>>"', linked),
     { env: { ENFORCE_WORKTREE: "on", F2540_LIMIT_MS: LIMIT_MS, F2540_SLOW: "^git (-C \\S+ )?rev-parse" } });
   limitAsk(run, "workflow-gate", /git (-C \S+ )?rev-parse/);
+});
+caseEnd();
+
+// #3225 decision 13: hooks/lib/same-content-head.js is a second failOpenOnTimeout declarer, and its
+// timeout makes the gate block, not pass — so the doc may no longer say code-size-gate is the only one.
+caseBegin("3225-fail-open-exception-declarers", "docs/architecture/claude-code/settings/hook-timeout.md");
+test("3225 hook-timeout.md: the fail-open exception names both declarers and that same-content-head's timeout blocks", () => {
+  const doc = fs.readFileSync(path.join(__dirname, "..", "..", "docs/architecture/claude-code/settings/hook-timeout.md"), "utf8");
+  const bullet = doc.split(/\r?\n/).find((l) => /\*\*Fail-open exception\*\*/.test(l)) || "";
+  assert.ok(bullet, "the Fail-open exception bullet is present");
+  assert.doesNotMatch(bullet, /Only `hooks\/workflow-gate\/code-size-gate\.js` declares it/, bullet);
+  assert.match(bullet, /`hooks\/workflow-gate\/code-size-gate\.js`/, bullet);
+  assert.match(bullet, /`hooks\/lib\/same-content-head\.js`/, bullet);
+  const tail = bullet.slice(bullet.indexOf("same-content-head"));
+  assert.match(tail, /block/i, `same-content-head's timeout is stated as a block: ${bullet}`);
+  assert.match(tail, /not (fail[- ]open|pass)|rather than (fail(ing)?[- ]open|pass)|instead of (fail(ing)?[- ]open|pass)/i, bullet);
 });
 caseEnd();

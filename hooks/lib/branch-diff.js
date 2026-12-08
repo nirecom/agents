@@ -22,13 +22,18 @@ function git(cwd, args, encoding) {
   return spawnSync("git", args, { cwd, encoding: encoding || "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
 
-function resolveMergeBase(cwd) {
+// targetRefCandidates() -> origin/<b> then <b> for each protected branch, read from DEFAULT_BRANCHES at call time.
+function targetRefCandidates() {
   const refs = [];
   for (const b of getProtectedBranches()) {
     refs.push(`origin/${b}`);
     refs.push(b);
   }
-  for (const ref of refs) {
+  return refs;
+}
+
+function resolveMergeBase(cwd) {
+  for (const ref of targetRefCandidates()) {
     const r = git(cwd, ["merge-base", ref, "HEAD"]);
     if (r.status === 0 && r.stdout && r.stdout.trim()) return r.stdout.trim();
   }
@@ -168,6 +173,7 @@ function computeScopeDrift(changedFiles, declaredFiles) {
 
 module.exports = {
   toWindowsPath,
+  targetRefCandidates,
   resolveMergeBase,
   computeWorkingTreeDiff,
   parseDetailFilesToModify,

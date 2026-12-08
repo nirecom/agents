@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: skills/_shared/pm-pre-pr-contact.md
-// Tags: TL2, scope:issue-specific, skills, pm-session, pm-review, dup-group-keep:time-hard-limit, issue-3168, issue-3205, issue-3222
+// Tags: TL2, scope:issue-specific, skills, pm-session, pm-review, dup-group-keep:time-hard-limit, issue-3168, issue-3205, issue-3222, issue-3225
 // #3168: RR-4's conventional-audit choice says who does what. The model runs the echo via Bash and the user only
 // approves it in the permission dialog; no RR-4 wording hands the echo to the user to run.
 // A file of its own: tests/hooks/feature-3019-pm-instructions.js, which also reads this md, is over its time budget.
@@ -93,5 +93,64 @@ test("3222 T4: PPC-2 judges presence by bin/find-peer --session <owner session_i
   assert.match(ask[0], /^- Only when .*`REASON=not-in-list`/, ask[0]);
   // Every other REASON stops and reports; it does not reach the pm-missing question.
   assert.match(s, /on any other `REASON` stop and report/, s);
+});
+caseEnd();
+
+// #3225 decisions 12-13: RR-6 says what to do when HEAD changes after the PM's OK (re-issue the sentinel first, request
+// a new round from RR-2 only when the gate blocks), and its cap counts only the rounds not ended by the PM's OK.
+function rrLines(n) {
+  const sec = section(read(CONTACT_MD), /^## Review request: no answer and findings\s*$/) || "";
+  const lines = sec.split(/\r?\n/);
+  const i = lines.findIndex((l) => new RegExp(`\\*\\*RR-${n}\\.\\*\\*`).test(l));
+  const j = lines.findIndex((l, k) => k > i && /^- \*\*RR-\d+\.\*\*/.test(l));
+  return i < 0 ? [] : lines.slice(i, j < 0 ? lines.length : j);
+}
+const sentences = (text) => text.split(/(?<=[.;])\s+/);
+caseBegin("3225-contact-rr6-change-after-ok", "skills/_shared/pm-pre-pr-contact.md");
+test("3225: RR-6 has HEAD changed after the PM's OK re-issue the sentinel first, then request a new round from RR-2 if blocked", () => {
+  const text = rrLines(6).join(" ");
+  assert.ok(text, "no RR-6 bullet");
+  const s = sentences(text).filter((x) => /\bOK\b/.test(x) && /HEAD/.test(x));
+  assert.ok(s.length > 0, `RR-6 covers HEAD changing after the PM's OK: ${text}`);
+  const at = (re) => text.search(re);
+  const reissue = at(/(re-?issue|issue .* again)[^.]*(sentinel|WORKFLOW_USER_VERIFIED)|(sentinel|WORKFLOW_USER_VERIFIED)[^.]*again/i);
+  assert.ok(reissue >= 0, `RR-6 says to re-issue the sentinel: ${text}`);
+  const blocked = text.slice(reissue).search(/block[^.;]*RR-2|RR-2[^.;]*block/i);
+  assert.ok(blocked >= 0, `after the re-issue, a block leads to a new round from RR-2: ${text}`);
+});
+test("3225: RR-6's cap counts only the rounds not ended by the PM's OK", () => {
+  const text = rrLines(6).join(" ");
+  assert.ok(/\bcap\b/i.test(text), `RR-6 names the cap: ${text}`);
+  assert.match(text, /non-OK rounds?|rounds? (that )?(did not|didn't) end (with|in|by) (an |the (PM's )?)?OK|not (counting|count) (the )?rounds? (ended|that ended) (with|in|by) (an |the (PM's )?)?OK|exclud\w* (the )?rounds? (ended|that ended) (with|in|by)/i, text);
+});
+caseEnd();
+
+// #3225 decision 13, the other PM documents of the same cap. No test file lists these two in its Tests line,
+// so they ride here with the RR-6 contract they mirror.
+const TOTAL_OF_2 = /total of 2|2 rounds in total|cap of 2 in total|2 in total/i;
+caseBegin("3225-cap-reached-dialog-shows-cap-count-and-round", "skills/_shared/pm-review-dialogs.md");
+test("3225 pm-review-dialogs.md: cap-reached shows the rounds counted toward the cap and the current round as separate items", () => {
+  const line = read(path.join(ROOT, "skills", "_shared", "pm-review-dialogs.md")).split(/\r?\n/).find((l) => l.includes("pm-review.cap-reached")) || "";
+  assert.ok(line, "the cap-reached dialog line is present");
+  const counted = line.search(/(non-OK|counted)[^.;]*rounds?|rounds?[^.;]*(counted|toward the cap)/i);
+  const current = line.search(/current round/i);
+  assert.ok(counted >= 0, `names the rounds counted toward the cap: ${line}`);
+  assert.ok(current >= 0, `names the current round number: ${line}`);
+  assert.notStrictEqual(counted, current, `two separate items: ${line}`);
+  assert.doesNotMatch(line, TOTAL_OF_2, line);
+});
+caseEnd();
+
+caseBegin("3225-cross-session-messaging-cap-and-gate", "docs/architecture/cross-session-messaging.md");
+test("3225 cross-session-messaging.md: no 'cap of 2 in total', and the USER_VERIFIED gate accepts a same-content HEAD", () => {
+  const doc = read(path.join(ROOT, "docs", "architecture", "cross-session-messaging.md"));
+  const bullets = doc.split(/\r?\n(?=- )/);
+  const review = bullets.find((b) => b.includes("pm-review-review-rounds.jsonl")) || "";
+  assert.ok(review, "the pm-review round bullet is present");
+  assert.doesNotMatch(review, TOTAL_OF_2, review);
+  assert.ok(/\bOK\b/.test(review) && /not count|exclud|except/i.test(review), `the cap excludes the rounds ended by OK: ${review}`);
+  const gate = bullets.find((b) => b.includes("hooks/workflow-gate/user-verified-pm-review.js")) || "";
+  assert.ok(gate, "the user-verified gate bullet is present");
+  assert.match(gate, /same-content HEAD/, gate);
 });
 caseEnd();

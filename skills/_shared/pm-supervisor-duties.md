@@ -86,7 +86,7 @@
 
 ### Before user verification
 
-- Have the assigned PM review the PR at its current HEAD before `USER_VERIFIED`; the gate passes only the PM's OK or the user's choice of the conventional audit (after the user chooses it, you run `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN`, and the user's Allow in the permission dialog that this run opens records it).
+- Have the assigned PM review the PR at its current HEAD before `USER_VERIFIED`; the gate passes only the PM's OK (also carried to a same-content HEAD) or the user's choice of the conventional audit (after the user chooses it, you run `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN`, and the user's Allow in the permission dialog that this run opens records it).
 - `/get-release-approval` runs `skills/_shared/pm-pre-pr-contact.md` `## Review request` for it.
 
 ### After Final Report

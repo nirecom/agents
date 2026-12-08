@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3144-pm-review-writer.js
 // Tests: hooks/lib/pm-review-writer.js
-// Tags: scope:issue-specific, TL2, pm-session, supervisor-audit, pm-review, security, table-driven, fail-closed, issue-3205
+// Tags: scope:issue-specific, TL2, pm-session, supervisor-audit, pm-review, security, table-driven, fail-closed, issue-3205, issue-3225
 // #3144 C1: who may write a review verdict for a workflow session. pmCandidatesOf asks the decided owner of
 // each closed issue; judgePmWrite admits only the candidate recorded as the destination, on a pending
 // pre-confirm run (audit) or on the round / HEAD / PR of the last request row (pm-review); judgeRequestWrite
@@ -251,5 +251,58 @@ test("C1 under another home the undecided ref stays example-owner/example-repo#3
   const got = withHome("other/home", () => W().pmCandidatesOf(sid));
   assert.strictEqual(got.undecided[0] && got.undecided[0].ref, "example-owner/example-repo#3931", show(got));
   assert.ok(got.reason.includes("example-owner/example-repo#3931=timeout"), got.reason);
+});
+caseEnd();
+
+// #3225: the cap counts only the rounds not settled by a PM OK. A round counts when it has a request or a
+// user row and its last row (file order) is not a pm OK row; nextRoundAllowed refuses at capUsed >= CAP.
+caseBegin("#3225 capUsed excludes rounds whose last row is a PM OK", "hooks/lib/pm-review-writer.js");
+test("#3225 nextRoundAllowed / roundState: capUsed truth table", () => {
+  const CAP = X.mod("bin/lib/codex-review-loop/review-rounds.js").PM_REVIEW_CAP;
+  assert.strictEqual(CAP, 2, "the table below is written for CAP 2");
+  const p = "11111111-2222-4333-8444-555555555555";
+  const q = (n, fp) => F.reqRow(n, p, 12, fp || X.FP.a);
+  const v = (n, verdict) => F.pmRow(n, verdict, p, 12, X.FP.a);
+  const u = (n) => F.userRow(n, 12, X.FP.a);
+  // [name, rows, capUsed, ok, round]
+  const t = [
+    ["no rows", [], 0, true, 0],
+    ["round 1 requested, no verdict yet", [q(1)], 1, true, 1],
+    ["round 1 OK", [q(1), v(1, "OK")], 0, true, 1],
+    ["round 1 NOT_OK", [q(1), v(1, "NOT_OK")], 1, true, 1],
+    ["round 1 OK, round 2 OK (change after an OK, twice)", [q(1), v(1, "OK"), q(2, X.FP.b), v(2, "OK")], 0, true, 2],
+    ["round 1 OK, round 2 requested", [q(1), v(1, "OK"), q(2, X.FP.b)], 1, true, 2],
+    ["round 1 OK, round 2 NOT_OK", [q(1), v(1, "OK"), q(2, X.FP.b), v(2, "NOT_OK")], 1, true, 2],
+    ["OK, OK, then round 3 NOT_OK", [q(1), v(1, "OK"), q(2), v(2, "OK"), q(3), v(3, "NOT_OK")], 1, true, 3],
+    ["round 1 NOT_OK, round 2 NOT_OK", [q(1), v(1, "NOT_OK"), q(2, X.FP.b), v(2, "NOT_OK")], 2, false, 2],
+    ["round 1 NOT_OK, round 2 requested", [q(1), v(1, "NOT_OK"), q(2, X.FP.b)], 2, false, 2],
+    ["NOT_OK, OK, then round 3 NOT_OK", [q(1), v(1, "NOT_OK"), q(2), v(2, "OK"), q(3), v(3, "NOT_OK")], 2, false, 3],
+    ["legacy AUTO_EXTEND counts like NOT_OK", [q(1), v(1, "AUTO_EXTEND"), q(2), v(2, "AUTO_EXTEND")], 2, false, 2],
+    ["a user row round counts", [q(1), u(2)], 2, false, 2],
+    ["round 1 OK, then a user row round 2", [q(1), v(1, "OK"), u(2)], 1, true, 2],
+    ["file order: OK written after a NOT_OK settles the round", [q(1), v(1, "NOT_OK"), v(1, "OK")], 0, true, 1],
+    ["file order: NOT_OK written after an OK unsettles the round", [q(1), v(1, "OK"), v(1, "NOT_OK")], 1, true, 1],
+    ["file order: a user row after the OK keeps the round counted", [q(1), v(1, "OK"), u(1)], 1, true, 1],
+    ["a pm row without a request or user row is no round", [v(1, "NOT_OK"), v(2, "NOT_OK")], 0, true, 0],
+  ];
+  for (const [name, rows, capUsed, ok, round] of t) {
+    const got = W().nextRoundAllowed(rows);
+    assert.strictEqual(got.capUsed, capUsed, `${name}: capUsed ${show(got)}`);
+    assert.strictEqual(got.ok, ok, `${name}: ok ${show(got)}`);
+    assert.strictEqual(got.round, round, `${name}: round ${show(got)}`);
+    assert.strictEqual(W().roundState(rows).capUsed, capUsed, `${name}: roundState carries the same capUsed`);
+    if (ok) assert.strictEqual(got.reason, "", `${name}: no reason on ok`);
+    else assert.match(got.reason, new RegExp(`^cap-reached: ${capUsed}/${CAP} non-OK rounds \\(current round ${round}\\)`), name);
+  }
+});
+test("#3225 judgeRequestWrite admits a round after two OK rounds and refuses after two NOT_OK rounds", () => {
+  const req = (w) => W().judgeRequestWrite({ callerSid: w.sid, targetSid: w.sid, pmSid: w.A.session_id });
+  let w = review((A) => [F.reqRow(1, A.session_id, 12, X.FP.a), F.pmRow(1, "OK", A.session_id, 12, X.FP.a), F.reqRow(2, A.session_id, 12, X.FP.b), F.pmRow(2, "OK", A.session_id, 12, X.FP.b)]);
+  let r = req(w);
+  assert.strictEqual(!!(r && r.ok), true, `two OK rounds leave the cap unused: ${show(r)}`);
+  w = review((A) => [F.reqRow(1, A.session_id, 12, X.FP.a), F.pmRow(1, "NOT_OK", A.session_id, 12, X.FP.a), F.reqRow(2, A.session_id, 12, X.FP.b), F.pmRow(2, "NOT_OK", A.session_id, 12, X.FP.b)]);
+  r = req(w);
+  assert.strictEqual(!!(r && r.ok), false, `two NOT_OK rounds use the cap: ${show(r)}`);
+  assert.match(String(r && r.reason), /cap-reached: 2\/2 non-OK rounds/, show(r));
 });
 caseEnd();

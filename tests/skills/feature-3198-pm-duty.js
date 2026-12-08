@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-3198-pm-duty.js
 // Tests: skills/_shared/pm-supervisor-duties.md
-// Tags: TL1, scope:issue-specific, pm-session, pm-instructions, follow-up-consultation, prompt-contract, static, issue-3198, dup-group-keep:time-hard-limit, qcd-kpi, issue-3228
+// Tags: TL1, scope:issue-specific, pm-session, pm-instructions, follow-up-consultation, prompt-contract, static, issue-3198, dup-group-keep:time-hard-limit, qcd-kpi, issue-3228, issue-3225
 // #3198 Step K: the SSOT md gains one `### Follow-up consultation` duty under `## PM session` (a 1..3-line
 // body pointing at severity.md and still answered after session-close), the file stays at or under 95
 // lines, and sections.js names no new heading (the duty rides the existing PM session-start bundle).
@@ -172,5 +172,14 @@ test("3228 :23: `never instruct another PM` names the PML2 HARD exception", () =
 test("3228 :26: `another PM owns` names the PML2 HARD exception", () => {
   const l = start.filter((x) => /another PM owns/i.test(x));
   assert.ok(l.length >= 1 && l.every((x) => /PML2/.test(x) && /\bHARD\b/.test(x)), l.join("\n"));
+});
+caseEnd();
+
+// #3225 decision 13: the before-user-verification duty says the gate also passes a same-content HEAD.
+caseBegin("pm-duty-3225-same-content-head", "skills/_shared/pm-supervisor-duties.md");
+test("3225: the before-user-verification PM review line names a same-content HEAD", () => {
+  const l = all.filter((x) => /review the PR at its current HEAD/i.test(x));
+  assert.ok(l.length === 1, `one PM review line: ${l.join("\n")}`);
+  assert.match(l[0], /same-content HEAD/, l[0]);
 });
 caseEnd();

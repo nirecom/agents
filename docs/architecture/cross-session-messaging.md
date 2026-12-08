@@ -175,13 +175,16 @@ The same procedure file carries `## Review request`: the assigned PM reviews the
   control dir's `pm-review-review-rounds.jsonl`). Before sending, the workflow session writes a
   request row (`source=request:<PM sid>`, verdict `REQUESTED`, `run_id=pr:<n>`, the HEAD SHA as
   fingerprint); the PM answers with one row per round (`source=pm`, `OK` / `NOT_OK`). Rounds stop at
-  the cap of 2 in total, with no extension round (#3143); a refused request row goes to the user. A legacy `AUTO_EXTEND` row is read like `NOT_OK`.
+  the cap of 2 non-OK rounds, with no extension round (#3143); a round whose last row is the PM's `OK` does not count,
+  so a change after an OK can still be reviewed (#3225). A refused request row goes to the user. A legacy `AUTO_EXTEND` row is read like `NOT_OK`.
 - After the user chooses the conventional audit, the workflow session runs `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: PR#<n> <reason>` (ask-gated); on the user's Allow in the permission dialog that this run opens, it writes a `source=user` row, or
   `user-pr-unconfirmed` when the forge does not answer and the last request named that PR; the
   TR5 audit then runs as before.
 - `hooks/workflow-gate/user-verified-pm-review.js` passes `USER_VERIFIED` only on the PM's `OK`
   in the last requested round or the user's row, each tied to the current HEAD and PR; a forge
-  that does not answer passes only the `user-pr-unconfirmed` row. A web merge emits no
+  that does not answer passes only the `user-pr-unconfirmed` row. A row recorded on an older SHA
+  also passes when HEAD is a same-content HEAD of it (`hooks/lib/same-content-head.js`: the same
+  tree, or the old PR change replayed cleanly on the moved merge base with `origin/<b>` only, since a local `<b>` can hold unpushed commits; anything else blocks, #3225). A web merge emits no
   `USER_VERIFIED`, so there `/get-release-approval` GA-1 (PM review) is the only enforcement.
 - The wait reuses the PPC-4 timer from the actual send; `resend-decision` reads the recorded verdict
   and allows one resend, then the user decides. No automatic fallback to the subagent.
