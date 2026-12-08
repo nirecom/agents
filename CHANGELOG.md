@@ -492,3 +492,7 @@ Changes: PM-review OK rounds no longer use up the 2-round cap; only non-OK round
 ### FEATURE: PR #3254 (2026-12-08)
 Background: feat(#3228): resolve node for the nightly task at install time and te...
 Changes: The nightly jobs task now finds `node` reliably on Windows and POSIX (set `NIGHTLY_JOBS_NODE` to override), and the QCD-KPI block says whether a missing ledger means "not installed" or "installed but never ran".
+
+### FEATURE: PR #3259 (2026-12-08)
+Background: feat(#1301): give artifact-writing agents a working report path
+Changes: `/review-code-security` now completes its fallback review when codex is unavailable: the security scanner's report is saved by the skill instead of being lost, and `/deep-research` researchers can write their reports.
