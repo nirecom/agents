@@ -37,8 +37,8 @@ const { checkWriteCodeThisPr, THIS_PR_GATES } = require("./record-step-verdict/t
 const GATES = ["sentinel", "advance", "mark", "reset", "recorded-verdict"];
 
 // `origin` records WHICH declaration route wrote a fact. Gate selection never reads
-// it (`gate` does). One policy reader exists: the reentry window opens on the
-// WINDOW_ORIGINS values (reentry/constants.js), which no declaring route sends.
+// it (`gate` does). One policy reader exists: the review cycle moves on the
+// REVIEW_CYCLE_ORIGINS values (reentry/constants.js), which no declaring route sends.
 const ADVANCE_ORIGINS = {
   "next-step": "next-step-advance",
   "record-skip-judgment": "record-skip-judgment-advance",

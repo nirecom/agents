@@ -1,12 +1,13 @@
 "use strict";
 // hooks/workflow-state/reentry/reenters.js — which steps a reset (or a withReentry batch) takes back
 // as a reentry, and the review cycle of a step (#3038). One rule for the reset handler, limitSteps and
-// withReentry: a step reenters when it was complete, or when its review record holds a row in the
-// current window — a pending step whose review already ran must start the next review at round 1.
+// withReentry: a step reenters when it was complete, or when its review record holds a row of its
+// current reentry inside the round range (#3249: from the last cycle_boundary) — a pending step whose
+// review already ran must start the next review at round 1.
 
 const path = require("path");
 const { STEP_OF_FORMAT } = require("./format-step");
-const { opensWindow } = require("./window");
+const { REVIEW_CYCLE_ORIGINS } = require("./constants");
 
 const STORE = path.join(__dirname, "..", "..", "..", "bin", "lib", "codex-review-loop", "review-rounds-store.js");
 const ROUNDS = path.join(__dirname, "..", "..", "..", "bin", "lib", "codex-review-loop", "review-rounds.js");
@@ -14,7 +15,7 @@ const ROUNDS = path.join(__dirname, "..", "..", "..", "bin", "lib", "codex-revie
 const formatsOf = (step) => Object.keys(STEP_OF_FORMAT).filter((f) => STEP_OF_FORMAT[f] === step);
 
 // One pass over the stream per events array (PM condition 8: never a scan per step or format).
-// Per step: the window-opening event, the step_reentry seqs and the count of window openings.
+// Per step: the step_reentry seqs and the count of REVIEW_CYCLE_ORIGINS clears of the step.
 // The cache is keyed on the array and checked against its length, so an appended array is re-indexed.
 const INDEX_CACHE = new WeakMap();
 function indexOf(events) {
@@ -25,17 +26,15 @@ function indexOf(events) {
   let boundaries = 0;
   const per = new Map();
   const slot = (step) => {
-    if (!per.has(step)) per.set(step, { clear: null, clears: 0, reentrySeqs: [] });
+    if (!per.has(step)) per.set(step, { cycleClears: 0, reentrySeqs: [] });
     return per.get(step);
   };
   for (const e of list) {
     if (!e || typeof e !== "object") continue;
     if (e.kind === "cycle_boundary") { lastBoundary = e; boundaries += 1; continue; }
     if (e.kind === "step_reentry" && typeof e.step === "string") slot(e.step).reentrySeqs.push(e.seq);
-    else if (e.kind === "step_annotations_cleared" && typeof e.step === "string" && opensWindow(e, e.step)) {
-      const s = slot(e.step);
-      s.clear = e;
-      s.clears += 1;
+    else if (e.kind === "step_annotations_cleared" && typeof e.step === "string" && REVIEW_CYCLE_ORIGINS.includes(e.origin)) {
+      slot(e.step).cycleClears += 1;
     }
   }
   const idx = { length: list.length, lastBoundary, boundaries, per };
@@ -43,12 +42,9 @@ function indexOf(events) {
   return idx;
 }
 
-// The open event of step's window: the later of the last cycle boundary and the last window clear.
-function windowOf(idx, step, createdAt) {
-  const s = idx.per.get(step);
-  const seqOf = (e) => (e && Number.isInteger(e.seq) ? e.seq : -1);
-  const clear = s ? s.clear : null;
-  const open = seqOf(clear) > seqOf(idx.lastBoundary) ? clear : idx.lastBoundary;
+// The round range: from the last cycle_boundary (as roundWindow), or the stream head.
+function windowOf(idx, createdAt) {
+  const open = idx.lastBoundary;
   if (!open) return { openSeq: 0, openAt: createdAt || null };
   return { openSeq: Number.isInteger(open.seq) ? open.seq : 0, openAt: open.at || null };
 }
@@ -56,9 +52,9 @@ function windowOf(idx, step, createdAt) {
 function hasRowInWindow(sid, idx, view, step, formats) {
   const store = require(STORE);
   const { roundsInReentry } = require(ROUNDS);
-  const { openSeq, openAt } = windowOf(idx, step, view && view.created_at);
+  const { openAt } = windowOf(idx, view && view.created_at);
   const s = idx.per.get(step);
-  const reentry = s ? s.reentrySeqs.filter((q) => q > openSeq).length : 0;
+  const reentry = s ? s.reentrySeqs.length : 0;
   for (const format of formats) {
     let rows;
     try {
@@ -94,12 +90,13 @@ function stepsReenteringFrom(sid, events, view, fromIndex) {
   return VALID_STEPS.slice(fromIndex).filter((s) => reentersOnReset(sid, events, view, s));
 }
 
-// reviewCycleOf(events, step) -> 1 + every step_reentry of step in the whole stream + every event that
-// opens step's window. Both terms only grow, so the cycle never repeats an older value.
+// reviewCycleOf(events, step) -> 1 + every step_reentry of step + every cycle_boundary + every
+// REVIEW_CYCLE_ORIGINS clear of step, over the whole stream. Every term only grows, so the cycle never
+// repeats an older value.
 function reviewCycleOf(events, step) {
   const idx = indexOf(events);
   const s = idx.per.get(step);
-  return 1 + (s ? s.reentrySeqs.length + s.clears : 0) + idx.boundaries;
+  return 1 + (s ? s.reentrySeqs.length + s.cycleClears : 0) + idx.boundaries;
 }
 
 module.exports = { reentersOnReset, stepsReenteringFrom, reviewCycleOf };

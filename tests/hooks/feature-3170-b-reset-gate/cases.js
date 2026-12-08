@@ -226,7 +226,20 @@ function realRecorderToReset() {
   }
 }
 
+// inheritExpiresRecord — #3249: a session-inherit clear of the review's step still moves the review
+// cycle by one (reviewCycleOf keeps its value), so an upstream B record expires and the reset asks.
+function inheritExpiresRecord() {
+  const ctl = basic("detail-plan", "outline", "inh-ctl");
+  const before = G.derivedCycle(ctl.sid, "detail-plan");
+  G.expectSkip(ctl.sid, "outline", id("inh"), "control: the record is valid before the inherit");
+  const { sid } = basic("detail-plan", "outline", "inh");
+  F.append(sid, [{ kind: "step_annotations_cleared", step: "detail", provenance: "declared", origin: "session-inherit" }]);
+  const cyc = F.need("hooks/workflow-state/reentry/reenters.js", "reviewCycleOf")(X.events(sid), "detail");
+  assert.strictEqual(cyc, before + 1, `the inherit clear moves the cycle by one: ${cyc}`);
+  G.expectStructural(sid, "outline", id("inh"), "after the inherit clear the upstream record has expired");
+}
+
 module.exports = {
-  everyPair, userDecisionExample, latestOfTargetIsReturned, oneBreakKeepsAsk, runsAreSeparate, limitStillAsks, limitWithoutRecord,
+  inheritExpiresRecord, everyPair, userDecisionExample, latestOfTargetIsReturned, oneBreakKeepsAsk, runsAreSeparate, limitStillAsks, limitWithoutRecord,
   handlerFailsClosed, plannerObjectionApproved, decisionsTsvIsNotARecord, regressionNoRecord, realRecorderToReset,
 };

@@ -39,8 +39,8 @@ clarify_intent, so only the reset to clarify_intent skips the ask; a reset to ou
 "Latest run" is checked in this order: R's cycle equals the format's current review cycle, then no
 review-rounds row of the format is later than R's run. The review cycle is derived from the events
 (#3038, `reviewCycleOf` in `hooks/workflow-state/reentry/reenters.js`): 1 plus the step's
-`step_reentry` events plus the events that open the step's reentry window (a `cycle_boundary`, or
-the step's own window-origin annotation clear), counted over the whole stream so the number never
+`step_reentry` events plus every `cycle_boundary` plus the step's own review-cycle-origin annotation
+clears, counted over the whole stream so the number never
 falls back and collides with an older run. A clear of another step's annotations is not counted;
 otherwise the cycle would move while the step's window and rounds did not, and a valid record would
 lapse. The retired `<format>-review-cycle.txt` is never read.
@@ -61,13 +61,15 @@ so one B answer approves one reset. The step reentry limit ask still applies to 
 A reset counts toward the step reentry limit only through the `step_reentry` events it writes
 (`hooks/workflow-mark/reset-handler.js` `resetReentries`). One is written per step in range that
 the reset re-enters (#3038, `reentersOnReset` in `hooks/workflow-state/reentry/reenters.js`): a
-complete step, or a pending step whose review loop already recorded a round in the current reentry
-window. The second case keeps a reset during a review (step still pending) from restarting the
-review at round 1 unnoticed. The gate's limit check and every other `withReentry` writer share the
-same rule. Not counted:
+complete step, or a pending step whose review loop already recorded a round in the current round
+range (from the last `cycle_boundary`; `roundWindow` in `hooks/workflow-state/reentry/window.js`).
+The second case keeps a reset during a review (step still pending) from restarting the review at
+round 1 unnoticed. The reentry count itself runs over the whole stream (#3249): no `cycle_boundary`,
+annotation clear or session inherit restarts it. The gate's limit check and every other
+`withReentry` writer share the same rule. Not counted:
 
 - a reset whose write failed (refused, or an unreadable state) leaves no event;
-- a reset that re-enters no step (every step in range pending with no review round in its window,
+- a reset that re-enters no step (every step in range pending with no review round in the round range,
   or skipped) writes its `reset` event but no `step_reentry`. A retry right after a reset is one:
   the first reset's `step_reentry` moved the step's reentry count, and no round carries the new count yet.
 

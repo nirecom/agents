@@ -187,6 +187,19 @@ test("record-prints-approval-hint", () => {
 });
 caseEnd();
 
+// #3249: the handler refuses a free-text reason, so the hint must route the approval through
+// bin/accept-approval-dialog and the answer=<seq> reason form instead of the old {reason} slot.
+caseBegin("approval-hint-routes-through-accept-dialog", "bin/workflow/lib/run-tests-baseline-evidence/approval.js");
+test("approval-hint-routes-through-accept-dialog", () => {
+  const { APPROVAL_SENTINEL_FORM } = approval();
+  assert.match(APPROVAL_SENTINEL_FORM, /answer=<seq>/, "sentinel form carries answer=<seq>");
+  assert.doesNotMatch(APPROVAL_SENTINEL_FORM, /\{reason\}/, "no free-text reason slot");
+  const r = record("hint-accept-dialog", [["tests/bin/t.sh", "undetermined", HINTED[0][1]]]);
+  assert.match(r.err, /accept-approval-dialog/, `stderr names the accept dialog CLI: ${r.err}`);
+  assert.match(r.err, /run-tests-baseline-unobserved/, `stderr names the accept kind: ${r.err}`);
+});
+caseEnd();
+
 // [name, rows, unrunnable, exit]
 const UNHINTED = [
   ["mixed-with-missing", [["tests/bin/a.sh", "undetermined", "unrunnable-at-base"], ["tests/bin/b.sh", "undetermined", "missing-at-base", "not-run"]], 0, 1],

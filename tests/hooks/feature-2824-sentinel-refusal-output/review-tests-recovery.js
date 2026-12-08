@@ -16,8 +16,11 @@ const O = require("../../lib/workflow-mark-output");
 
 const ROOT = path.resolve(__dirname, "..", "..", "..");
 const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
+const AA = require("../../lib/accept-answer-fixture");
 const S = (body) => `echo "<<WORKFLOW_${body}>>"`;
-const ACCEPT = S("REVIEW_TESTS_WARNINGS_ACCEPTED: user accepts remaining gaps");
+// accept(sid) — WARNINGS_ACCEPTED naming a freshly seeded review-tests-warnings answer (#3249).
+const accept = (sid) => AA.sentinelLine("WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED",
+  AA.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" }));
 
 const git = (d, ...a) => {
   const r = spawnSync("git", ["-C", d, ...a], { encoding: "utf8", timeout: 30000 });
@@ -78,8 +81,9 @@ function guard(X, label, fn) {
   try { X.record(label, fn()); } catch (e) { X.record(label, e.message); }
 }
 function expectRefused(X, label, sid, cwd, pattern) {
+  const cmd = accept(sid);
   const before = X.raw(sid);
-  const r = send(sid, cwd, ACCEPT);
+  const r = send(sid, cwd, cmd);
   if (X.raw(sid) !== before) X.record(label, "state changed by a refused WARNINGS_ACCEPTED");
   guard(X, label, () => O.unappliedFailure(r, pattern));
 }
@@ -120,7 +124,7 @@ function applied(X) {
   glossary(warned, d);
   const rw = send(warned, d, S(`REVIEW_TESTS_WARNINGS: fingerprint=${fp(d, warned)} warnings=1`));
   guard(X, "WARNINGS recorded", () => O.infoFailure(rw, /reported warnings/));
-  const ra = send(warned, d, ACCEPT);
+  const ra = send(warned, d, accept(warned));
   guard(X, "WARNINGS_CLEARED", () => O.infoFailure(ra, /warnings cleared/));
   X.check();
 }

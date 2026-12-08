@@ -21,7 +21,7 @@ rwc_resolve test-review review-tests
 rwc_parse_fallback_args review-tests "$@"
 EXIT_REINVOKE_AFTER_TERMINAL=8
 # #2636: the exit 8 stderr names the sentinel that leaves the loop.
-EXIT8_HINT_ACCEPT='Exit: emit echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: {reason}>>" — it restores review_tests to complete (exit-codes.md "Accepted-warning recovery"), or change the reviewed input and re-run.'
+EXIT8_HINT_ACCEPT='Exit: ask the user with the dialog of bin/accept-approval-dialog --session <sid> --step review_tests --accept review-tests-warnings; on approval read the seq with --latest and emit echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=<seq>>>" — it restores review_tests to complete (exit-codes.md "Accepted-warning recovery"), or change the reviewed input and re-run.'
 EXIT8_HINT_REVISE='Exit: change the reviewed input and re-run; WARNINGS_ACCEPTED does not clear this terminal state (exit-codes.md "Accepted-warning recovery").'
 # Only a terminal rc 2/6 reaches exit 8 and is recoverable by WARNINGS_ACCEPTED (reviewRecoveryEvidence);
 # any other rc (7) or an unreadable marker gets the re-run hint, so the hint never names a refused sentinel.
@@ -130,7 +130,7 @@ if [[ -f "$TERMINAL_FILE" ]] && ! rt_rc3_evidence_marker; then
     0) ;;
     8) echo "[review-tests] $(exit8_hint)" >&2
        record_codex_exit 8 "no-sentinel"; exit 8 ;;
-    *) echo "[review-tests] Equivalent accept path: emit WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED." >&2
+    *) echo "[review-tests] Equivalent accept path: emit WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED with answer=<seq> of bin/accept-approval-dialog." >&2
        exit "$TG_RC" ;;
   esac
 fi

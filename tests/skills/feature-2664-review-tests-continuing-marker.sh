@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/skills/feature-2664-review-tests-continuing-marker.sh
 # Tests: skills/review-tests/scripts/run-codex-review-loop.sh, bin/lib/codex-review-loop/review-wrapper-control.sh
-# Tags: review-tests, review-loop, continuing-marker, fingerprint, warnings-accepted, recovery, scope:issue-specific, pwsh-not-required, TL2, feature-2478
+# Tags: review-tests, review-loop, continuing-marker, fingerprint, warnings-accepted, accept-answer, recovery, scope:issue-specific, pwsh-not-required, TL2, feature-2478
 #
 # #2664: a review that ends on exit 1 (round continuing) leaves evidence for the
 # WARNINGS_ACCEPTED recovery: <sid>.control/test-review-continuing.txt, line 1 = rc,
@@ -237,7 +237,7 @@ accept_as() {
     ( cd "$repo" && pinned "$root" AGENTS_MAIN_ROOT="$(np "$cfg")" CLAUDE_TRANSCRIPT_BASE_DIR="$(np "$root/transcripts")" \
         CLAUDE_PROJECT_DIR="$(np "$repo")" "$RWT" 60 node "$SCRIPT_CHECKOUT_ROOT/bin/check-glossary-drift" \
         --session "$sid" --stage tests --record >/dev/null 2>&1 )
-    printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"echo \\"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: user accepts the unreviewed scope>>\\""},"cwd":"%s"}' "$sid" "$(np "$repo")" \
+    printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"echo \\"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=%s>>\\""},"cwd":"%s"}' "$sid" "$(pinned "$root" node "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/accept-answer-fixture.js")" --session "$sid" --step review_tests --accept review-tests-warnings)" "$(np "$repo")" \
         | ( cd "$repo" && pinned "$root" AGENTS_MAIN_ROOT="$(np "$cfg")" CLAUDE_TRANSCRIPT_BASE_DIR="$(np "$root/transcripts")" \
             "$RWT" 60 node "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark.js" 2>&1 )
 }
@@ -274,8 +274,8 @@ run_case_exit8_pointer() {
     root=$(mk_root); fake=$(build_fake_config); repo=$(build_repo); fp="$(expected_fp "$repo")"
     put_ctl "$root/wf/$WSID.control/test-review-terminal.txt" 2 "$fp"
     rc=$(run_wrapper "$root" "$fake" "$repo" 0 "$WSID" "$CCSID" "$root/plans" "$root/stub.log" "$root/err")
-    if [ "$rc" = "8" ] && grep -qF '<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: {reason}>>' "$root/err"; then
-        pass "(w-b) exit 8 after a terminal rc 2 names the WARNINGS_ACCEPTED sentinel as the exit"
+    if [ "$rc" = "8" ] && grep -qF '<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=' "$root/err" && grep -qF 'accept-approval-dialog' "$root/err"; then
+        pass "(w-b) exit 8 after a terminal rc 2 names the dialog CLI and the answer=<seq> WARNINGS_ACCEPTED exit (#3249)"
     else
         fail "(w-b) terminal rc 2, same input: rc=$rc (want 8), stderr lacks the sentinel exit: $(tr '\n' ' ' < "$root/err")"
     fi

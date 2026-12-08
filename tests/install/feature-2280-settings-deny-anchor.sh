@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/install/feature-2280-settings-deny-anchor.sh
 # Tests: settings.json
-# Tags: settings, permissions, deny, ssot, scope:issue-specific, pwsh-not-required, TL2, ask, unrunnable, sentinel, glossary, workflow-abort, regression-2920, this-pr-finding-accepted, regression-3145
+# Tags: settings, permissions, deny, ssot, scope:issue-specific, pwsh-not-required, TL2, ask, unrunnable, sentinel, glossary, workflow-abort, regression-2920, this-pr-finding-accepted, regression-3145, accept-answer
 #
 # Run wrapped: bin/run-with-timeout.sh 120 bash tests/install/feature-2280-settings-deny-anchor.sh
 #
@@ -218,7 +218,7 @@ t_retired_readonly_allow
 # re-homes permissions.allow / permissions.ask as `deny` arrays in fixture files so the
 # shared matcher (DENY_MATCH_JS) answers both questions, rather than a second copy of it.
 UA_RULE='Bash(echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: *>>")'
-UA_CMD='echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: Pester 5 missing here>>"'
+UA_CMD='echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: answer=12>>"'
 UA_SPLIT_JS='
 const fs = require("fs");
 const [settingsPath, outDir, rule] = process.argv.slice(-3);
@@ -257,7 +257,7 @@ t_unrunnable_accept_ask() { # <label> <sub> <rule> <cmd>
 }
 t_unrunnable_accept_ask "unrunnable-accept" "ua" "$UA_RULE" "$UA_CMD"
 UO_RULE='Bash(echo "<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: *>>")'
-UO_CMD='echo "<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: base worktree could not start the test>>"'
+UO_CMD='echo "<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: answer=7>>"'
 t_unrunnable_accept_ask "baseline-unobserved-accept" "uo" "$UO_RULE" "$UO_CMD"
 
 # #2688: the baseline accept sentinel (#2517) is retired -- run_tests completes from the recorded

@@ -10,12 +10,12 @@
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { BASELINE_UNOBSERVED_BASIS } = require("../lib/run-tests-completion-note");
-const { HEAD_RE, APPROVAL_SENTINEL_FORM } = require(path.join(
+const { HEAD_RE, APPROVAL_SENTINEL_FORM, DIALOG_STEP } = require(path.join(
   __dirname, "..", "..", "bin", "workflow", "lib", "run-tests-baseline-evidence", "approval"));
 
 const REAPPROVE = "Re-approve in the session's worktree: re-run /run-tests, then bin/run-tests-baseline, " +
-  "then ask the user whether they approve again. Once they reply that they do, " +
-  `run ${APPROVAL_SENTINEL_FORM} from the main conversation (the user does not run it); ` +
+  `then ask the user whether they approve again with the dialog of \`${DIALOG_STEP}\`. Once they reply that they do, ` +
+  `read the seq with \`${DIALOG_STEP} --latest\` and run ${APPROVAL_SENTINEL_FORM} from the main conversation (the user does not run it); ` +
   "the user's Allow in the permission dialog that this run opens records the approval.";
 
 function headOf(repoDir) {

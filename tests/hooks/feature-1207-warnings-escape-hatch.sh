@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests/hooks/feature-1207-warnings-escape-hatch.sh
 # Tests: hooks/workflow-gate/review-tests-checker.js, hooks/workflow-state/state-io.js
-# Tags: review-tests, warnings-escape-hatch, warnings-accepted, token-preservation, manifest-preservation, scope:issue-specific
+# Tags: review-tests, warnings-escape-hatch, warnings-accepted, token-preservation, manifest-preservation, accept-answer, scope:issue-specific
 # #1207: after clearReviewTestsWarnings(), gate must no longer block, but
 # review_scope_manifest must be PRESERVED so the stale-fingerprint guard still fires
 # on scope change. Cases 19-25 FAIL until clearReviewTestsWarnings() is implemented.
@@ -200,7 +200,7 @@ REPO20="$TMPDIR_BASE/repo20"
 mkdir -p "$REPO20/tests"
 git -C "$REPO20" init -q
 git -C "$REPO20" config core.hooksPath /dev/null
-git -C "$REPO20" config user.email t@test.com
+git -C "$REPO20" config user.email "test@example.com"
 git -C "$REPO20" config user.name T
 printf 'seed\n' > "$REPO20/README.md"
 git -C "$REPO20" add README.md
@@ -264,11 +264,11 @@ else
             session_id: sid,
             transcript_path: null,
             tool_input: {
-                command: "echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: all 3 warnings reviewed and accepted>>\""
+                command: "echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=" + process.argv[2].trim() + ">>\""
             },
             tool_response: { exit_code: 0, stdout: "" }
         }));
-    ' "$SID22")
+    ' "$SID22" "$(node "$SCRIPT_CHECKOUT_ROOT/tests/lib/accept-answer-fixture.js" --session "$SID22" --step review_tests --accept review-tests-warnings 2>/dev/null)")
 
     dispatch_out=""
     dispatch_rc=0

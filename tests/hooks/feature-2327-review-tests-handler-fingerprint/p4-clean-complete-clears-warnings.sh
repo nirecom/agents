@@ -12,9 +12,17 @@ if [ -z "${AGENTS_N:-}" ]; then
 fi
 
 P4_CHECKER_N="$AGENTS_N/hooks/workflow-gate/review-tests-checker.js"
-P4_REASON="user accepts remaining gaps"
+# #3249: ACCEPTED names a seeded human accept-dialog answer (answer=<seq>); the stored reason is
+# that answer's display text, which starts with "answer#<seq>: ". p4_send ACCEPTED sets P4_SEQ.
+P4_FIXTURE_N="$AGENTS_N/tests/lib/accept-answer-fixture.js"
+P4_SEQ=""
 
 p4_eq() { if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi; }
+# p4_reason_is_display <label> <sid>: warnings_accepted_reason is the display of answer P4_SEQ.
+p4_reason_is_display() {
+    local got; got="$(read_step_field "$2" warnings_accepted_reason)"
+    case "$got" in "\"answer#$P4_SEQ: "*) pass "$1" ;; *) fail "$1" "expected display of answer#$P4_SEQ got [$got]" ;; esac
+}
 
 # p4_stage_repo <name> -> prints repo path; stages one test file and one impl file.
 p4_stage_repo() {
@@ -30,7 +38,9 @@ p4_send() {
     case "$kind" in
         COMPLETE)  cmd="echo \"<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=$fp>>\"" ;;
         WARNINGS)  cmd="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS: fingerprint=$fp warnings=$n>>\"" ;;
-        ACCEPTED)  cmd="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: $P4_REASON>>\"" ;;
+        ACCEPTED)
+            P4_SEQ="$(run_with_timeout 30 node "$P4_FIXTURE_N" --session "$sid" --step review_tests --accept review-tests-warnings)"
+            cmd="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=$P4_SEQ>>\"" ;;
         *) fail "p4_send: unknown kind [$kind]"; return 1 ;;
     esac
     run_mark "$repo" "$(build_mark_json "$cmd" "$sid" "$(np "$repo")")" >/dev/null
@@ -81,7 +91,7 @@ else
     glossary_check_record "$P4_S2" "$P4_R2" tests
     p4_send "$P4_R2" "$P4_S2" WARNINGS "$P4_FP2"
     p4_send "$P4_R2" "$P4_S2" ACCEPTED
-    p4_eq "P4-2 premise: acceptance reason recorded" "\"$P4_REASON\"" "$(read_step_field "$P4_S2" warnings_accepted_reason)"
+    p4_reason_is_display "P4-2 premise: acceptance reason recorded" "$P4_S2"
     p4_send "$P4_R2" "$P4_S2" COMPLETE "$P4_FP2"
     p4_eq "P4-2 clean COMPLETE: warnings_accepted_reason cleared" "MISSING" "$(read_step_field "$P4_S2" warnings_accepted_reason)"
     p4_eq "P4-2 clean COMPLETE: warnings_summary cleared" "MISSING" "$(read_step_field "$P4_S2" warnings_summary)"
@@ -99,7 +109,7 @@ else
     glossary_check_record "$P4_S3" "$P4_R3" tests
     p4_send "$P4_R3" "$P4_S3" WARNINGS "$P4_FP3" 2
     p4_send "$P4_R3" "$P4_S3" ACCEPTED
-    p4_eq "P4-3 premise: acceptance reason recorded" "\"$P4_REASON\"" "$(read_step_field "$P4_S3" warnings_accepted_reason)"
+    p4_reason_is_display "P4-3 premise: acceptance reason recorded" "$P4_S3"
     p4_send "$P4_R3" "$P4_S3" WARNINGS "$P4_FP3" 5
     p4_eq "P4-3 new WARNINGS: warnings_summary is the new payload" "\"fingerprint=$P4_FP3 warnings=5\"" "$(read_step_field "$P4_S3" warnings_summary)"
     p4_eq "P4-3 new WARNINGS: gate blocks on warnings-pending" "block/warnings-pending" "$(p4_gate "$P4_R3" "$P4_S3")"
@@ -119,7 +129,7 @@ else
     p4_eq "P4-4 premise: WARNINGS records warnings_summary" "\"fingerprint=$P4_FP4 warnings=2\"" "$(read_step_field "$P4_S4" warnings_summary)"
     p4_send "$P4_R4" "$P4_S4" ACCEPTED
     p4_eq "P4-4 ACCEPTED: warnings_summary cleared" "MISSING" "$(read_step_field "$P4_S4" warnings_summary)"
-    p4_eq "P4-4 ACCEPTED: acceptance reason kept" "\"$P4_REASON\"" "$(read_step_field "$P4_S4" warnings_accepted_reason)"
+    p4_reason_is_display "P4-4 ACCEPTED: acceptance reason kept" "$P4_S4"
     P4_GATE4="$(p4_gate "$P4_R4" "$P4_S4")"
     p4_eq "P4-4 ACCEPTED: gate skips" "skip" "${P4_GATE4%%/*}"
 fi

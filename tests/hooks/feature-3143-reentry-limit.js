@@ -268,3 +268,52 @@ test("a reset on an unreadable state leaves the file untouched", () => {
   assert.strictEqual(fs.readFileSync(F.statePath(sid), "utf8"), "{ not json");
 });
 caseEnd();
+
+// #3249 S1: neither a session-inherit clear nor a cycle boundary restarts the reentry count, so the
+// third reset of a step still reaches the limit and a held step stays held.
+caseBegin("count-survives-inherit-and-boundary", "hooks/workflow-state/reentry");
+test("after a session-inherit clear or a cycle_boundary, the third reset still asks and the count is not reset", () => {
+  const { INHERIT_ORIGIN } = F.mod("hooks/workflow-state/inheritance/apply.js");
+  const count = X.reentry("countReentries");
+  const ROWS = [
+    ["session-inherit clear", [{ kind: "step_annotations_cleared", step: "write_code", provenance: "backfilled", origin: INHERIT_ORIGIN },
+      { kind: "step_annotations_cleared", step: "run_tests", provenance: "backfilled", origin: INHERIT_ORIGIN }]],
+    ["cycle_boundary", [F.cycleBoundary(1)]],
+  ];
+  for (const [label, opener] of ROWS) {
+    const sid = X.session(`carry-${label.replace(/[^a-z]/gi, "")}`, CUR, ["write_code", "write_code"]);
+    F.append(sid, opener);
+    assert.strictEqual(count(X.events(sid), "write_code"), 2, `${label}: the count stays 2`);
+    const got = gate(sid, "write_code", `toolu_carry_${label.length}`);
+    assert.strictEqual(got.decision, "ask", `${label}: ${JSON.stringify(got)}`);
+    assert.match(got.reason, /reentry-limit/, `${label}: the limit ask`);
+    assert.strictEqual(X.asks(sid).length, 1, `${label}: one reentry_ask`);
+  }
+});
+test("a held step stays held across a session-inherit clear and a cycle_boundary", () => {
+  const { INHERIT_ORIGIN } = F.mod("hooks/workflow-state/inheritance/apply.js");
+  const held = X.reentry("isReentryHeld");
+  const sid = X.session("carry-held", CUR, ["write_code", "write_code", "write_code"]);
+  assert.strictEqual(held(X.events(sid), "write_code"), true, "control: held at 3");
+  F.append(sid, [{ kind: "step_annotations_cleared", step: "write_code", provenance: "backfilled", origin: INHERIT_ORIGIN }]);
+  assert.strictEqual(held(X.events(sid), "write_code"), true, "held after a session-inherit clear");
+  F.append(sid, [F.cycleBoundary(1)]);
+  assert.strictEqual(held(X.events(sid), "write_code"), true, "held after a cycle_boundary");
+});
+test("RESET_FROM_cleanup re-completes merge_to_main (reset-sentinel) and the boundary that follows keeps the count", () => {
+  const { recordStepVerdict } = F.mod("hooks/workflow-state/record-step-verdict.js");
+  const count = X.reentry("countReentries");
+  const held = X.reentry("isReentryHeld");
+  const sid = X.session("cleanup", "cleanup", ["write_code", "write_code", "write_code"]);
+  const r = reset(sid, "cleanup", "toolu_cleanup");
+  assert.deepStrictEqual(r.unapplied, [], r.unapplied.join("\n"));
+  const resetSeq = X.lastSeq(sid, (e) => e.kind === "reset");
+  assert.ok(X.events(sid).some((e) => e.seq > resetSeq && e.kind === "step_status" && e.step === "merge_to_main"
+    && e.status === "complete" && e.origin === "reset-sentinel"), "control: merge_to_main re-completed by the reset");
+  const res = recordStepVerdict(sid, "workflow_init", "complete", { gate: "sentinel" });
+  assert.ok(res.ok, JSON.stringify(res));
+  assert.ok(X.events(sid).some((e) => e.seq > resetSeq && e.kind === "cycle_boundary"), "control: the cycle closed");
+  assert.strictEqual(count(X.events(sid), "write_code"), 3, "the count survives the boundary");
+  assert.strictEqual(held(X.events(sid), "write_code"), true, "and the hold");
+});
+caseEnd();

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-state/reentry/reenters.js, hooks/workflow-state/reentry/count.js, hooks/workflow-state/reentry/record.js, hooks/workflow-mark/reset-handler.js
-// Tags: TL2, reset-from, step-reentry, review-rounds, reentry-limit, fail-closed, table-driven, scope:issue-specific, pwsh-not-required
+// Tags: TL2, reset-from, step-reentry, review-rounds, reentry-limit, fail-closed, table-driven, scope:issue-specific, pwsh-not-required, review-cycle
 // #3038 path 3a (detail S3-1..S3-4): a step a reset takes back reenters when it was complete or when its
 // review record holds a row in the current window, so the next review starts at round 1. The same rule
 // drives the reset handler, limitSteps and withReentry (next-step --reset, the workflow_init downstream
@@ -203,6 +203,37 @@ test("PM 2: a batch over complete or format-less steps reads no record and works
   } finally {
     for (const f of Object.keys(FORMATS)) T.fixRecord(sid, f);
   }
+});
+caseEnd();
+
+// #3249: round rows are matched against roundWindow (the last cycle_boundary only) and the whole-stream
+// reentry number; an inherit clear no longer opens a window, and reviewCycleOf keeps today's value.
+// later() — an event time after every row stamped now (the fixture's event times are in the past).
+const later = () => new Date(Date.now() + 60000).toISOString();
+const cycleOf = (sid) => reenters("reviewCycleOf")(X.events(sid), "detail");
+caseBegin("round-window-is-cycle", "hooks/workflow-state/reentry/reenters.js");
+test("a previous cycle's rows match neither reentersOnReset nor readReentry; the reentry number is the whole stream's", () => {
+  const sid = sess("cyc", "detail", priorReentries("detail", 1));
+  T.rowNow(sid, "detail-plan", 1, 1);
+  assert.strictEqual(reenters("reentersOnReset")(sid, X.events(sid), F.read(sid), "detail"), true, "control: the row is in the window");
+  const before = cycleOf(sid);
+  F.append(sid, [Object.assign({ at: later() }, F.cycleBoundary(1))]);
+  assert.strictEqual(cycleOf(sid), before + 1, "reviewCycleOf: the boundary moves it by one, as today");
+  assert.strictEqual(reenters("reentersOnReset")(sid, X.events(sid), F.read(sid), "detail"), false, "the previous cycle's row is out");
+  const nr = T.store().nextRound({ sid, format: "detail-plan" });
+  assert.strictEqual(nr.round, 1, `the next cycle starts at round 1: ${JSON.stringify(nr)}`);
+  assert.strictEqual(nr.reentry, 1, `the reentry number spans the stream, not the cycle: ${JSON.stringify(nr)}`);
+});
+test("after a session-inherit clear the upstream rows stay visible; reviewCycleOf still moves by one", () => {
+  const sid = sess("inh", "detail");
+  T.rowNow(sid, "detail-plan", 0, 1);
+  const before = cycleOf(sid);
+  F.append(sid, [{ at: later(), kind: "step_annotations_cleared", step: "detail", provenance: "declared", origin: "session-inherit" }]);
+  assert.strictEqual(cycleOf(sid), before + 1, "reviewCycleOf: the inherit clear moves it by one, as today");
+  assert.strictEqual(reenters("reentersOnReset")(sid, X.events(sid), F.read(sid), "detail"), true, "the upstream row still counts");
+  const nr = T.store().nextRound({ sid, format: "detail-plan" });
+  assert.strictEqual(nr.round, 2, `the review continues after the upstream round: ${JSON.stringify(nr)}`);
+  assert.strictEqual(nr.reentry, 0, JSON.stringify(nr));
 });
 caseEnd();
 

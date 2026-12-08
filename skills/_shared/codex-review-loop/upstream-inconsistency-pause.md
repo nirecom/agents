@@ -29,7 +29,7 @@ CLI: `bin/review-loop-upstream` (`list` / `decide` / `pick-upstream` / `return` 
   - the main conversation runs the course-correction lookup of When to pause with `list-args`, then asks, following this procedure.
 - When every row ends C or course-correction after the decisions and N is 0, the main conversation does not re-run the skill:
   - security-plan: summarize in the RPS-5 APPROVED form;
-  - test-review: emit `<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: upstream-resolved C<N>[,C<M>…]>>` (acceptance: exit-codes.md "Accepted-warning recovery");
+  - test-review: tell the user the rows `upstream-resolved C<N>[,C<M>…]`, then take the WARNINGS_ACCEPTED exit of `skills/review-tests/SKILL.md` `## Rules` (accept dialog, then `answer=<seq>`; acceptance: exit-codes.md "Accepted-warning recovery");
   - for either format, show the user each record body.
 - Otherwise it re-runs the skill, as for A / D.
 

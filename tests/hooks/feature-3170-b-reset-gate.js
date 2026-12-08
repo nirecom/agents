@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/gate-reset-from-sentinel.js, hooks/gate-reset-from-sentinel/decide.js, hooks/gate-reset-from-sentinel/judge.js, hooks/workflow-mark/reset-handler.js, hooks/workflow-mark/reset-handler/upstream-b.js, hooks/workflow-state/upstream-b
-// Tags: TL2, upstream-inconsistency, upstream-b, b-record, reset-from, pretooluse, confirm-flag, step-reentry, fail-closed, table-driven, scope:issue-specific, pwsh-not-required, issue-3038, review-cycle
+// Tags: TL2, upstream-inconsistency, upstream-b, b-record, reset-from, pretooluse, confirm-flag, step-reentry, fail-closed, table-driven, scope:issue-specific, pwsh-not-required, issue-3038, review-cycle, reentry-limit
 // #3170 S5 (user decision 2026-11-30): with a CONFIRM_* flag on, RESET_FROM_<target> skips the structural
 // ask only when the target is the earliest return step E of the latest run's unconsumed B records; the
 // handler re-checks that record, stamps upstream_b_seq on the reset event, and applies nothing when it
@@ -35,6 +35,10 @@ caseEnd();
 caseBegin("reentry-limit-still-asks", "hooks/gate-reset-from-sentinel.js");
 test("a valid B record at the reentry limit still yields the reentry_ask", () => C.limitStillAsks());
 test("a CONFIRM_* flag on with no B record at the limit is a limit decision, not a plain ask (#3038)", () => C.limitWithoutRecord());
+caseEnd();
+
+caseBegin("inherit-expires-upstream-record", "hooks/gate-reset-from-sentinel.js");
+test("a session-inherit clear of the review step expires the upstream B record: the reset asks (#3249)", () => C.inheritExpiresRecord());
 caseEnd();
 
 caseBegin("handler-fails-closed", "hooks/workflow-mark/reset-handler.js");

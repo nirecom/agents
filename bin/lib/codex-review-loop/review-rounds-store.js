@@ -218,8 +218,9 @@ function refuseHeld(sid, format) {
   if (!step || readReentryOrRefuse(sid, format).state !== "present") return;
   const st = require(path.join(HOOKS, "workflow-state", "state-io")).readState(sid);
   if (st && Array.isArray(st.events) && R.isReentryHeld(st.events, step)) {
-    throw new StoreError(1, `REASON=reentry-limit: ${step} reached the reentry limit; ask the user, and on approval emit ` +
-      `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: {reason}>>" before the next review round`);
+    throw new StoreError(1, `REASON=reentry-limit: ${step} reached the reentry limit; ask the user with the dialog of ` +
+      `bin/accept-approval-dialog --session ${sid} --step ${step} --accept reentry-approval, and on approval read the seq with --latest ` +
+      `and emit echo "<<WORKFLOW_REENTRY_APPROVED_${step}: answer=<seq>>>" before the next review round`);
   }
 }
 

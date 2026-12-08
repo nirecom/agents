@@ -32,7 +32,11 @@ const {
   fingerprintOfScope,
 } = require("../workflow-gate/review-tests-evidence");
 
+const { parseAnswerRef, answerRefHint } = require("../workflow-state/reentry/accept-gate");
+
 const RESTART_HINT = "Re-run /review-tests from RT-5a (recompute the fingerprint, then re-emit).";
+const ANSWER_HINT = answerRefHint("review_tests", "review-tests-warnings");
+const ACCEPTED_FORM = "echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=<seq>>>\"";
 
 function extractFingerprint(payload) {
   const m = payload.match(/fingerprint=([0-9a-f]{16})/);
@@ -111,6 +115,8 @@ function acceptedMessage(outcome, manifest, refusalReason) {
     case CLEAR_OUTCOME.STALE_EVIDENCE:
       return "review_tests state unchanged — the review scope changed after the review, so its warnings cannot be accepted; " +
         "re-run /review-tests on the current scope.";
+    case CLEAR_OUTCOME.GATE_REFUSED:
+      return `review_tests state unchanged — the accept answer was refused: ${refusalReason || "unknown"}.`;
     case CLEAR_OUTCOME.WARNINGS_CLEARED:
       return "warnings cleared — /write-code unblocked.";
     case CLEAR_OUTCOME.MANIFEST_UNAVAILABLE:
@@ -141,7 +147,7 @@ function backfillWriteTests(sessionId, repoCwd, pushMessage) {
 
 // Outcomes that leave review_tests unchanged: the sentinel was not applied.
 const UNCHANGED_OUTCOMES = [CLEAR_OUTCOME.STALE_EVIDENCE, CLEAR_OUTCOME.MANIFEST_UNAVAILABLE,
-  CLEAR_OUTCOME.NOTHING_TO_CLEAR, CLEAR_OUTCOME.EVIDENCE_REFUSED];
+  CLEAR_OUTCOME.NOTHING_TO_CLEAR, CLEAR_OUTCOME.EVIDENCE_REFUSED, CLEAR_OUTCOME.GATE_REFUSED];
 
 // The reason of an EVIDENCE_REFUSED outcome, judged again on the same fingerprint (read-only).
 function refusalReasonOf(sessionId, fingerprint) {
@@ -203,13 +209,14 @@ function handle(ctx) {
   // in_progress with a terminal record (#2491), or with exit-1/5 / exit-3 fallback evidence
   // pinned to the current review scope (#2664), or with no review result at all (#2842: RT-2's
   // unreviewed marker, rc 3 without a fresh fallback-raw), is also restored to complete.
+  // #3249: the field names a human accept answer (answer=<seq>); acceptGate judges it in the lock.
   const acceptedMatch = cmd.match(REVIEW_TESTS_WARNINGS_ACCEPTED_RE_DQ);
   if (acceptedMatch) {
-    const reason = acceptedMatch[1];
-    if (reason.replace(/\s/g, "").length < 3) {
+    const answerSeq = parseAnswerRef(acceptedMatch[1]);
+    if (answerSeq === null) {
       pushUnapplied(
-        "workflow-mark: REVIEW_TESTS_WARNINGS_ACCEPTED rejected — reason too short. " +
-          "Re-emit: echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: {reason}>>\""
+        "workflow-mark: REVIEW_TESTS_WARNINGS_ACCEPTED rejected — the field must be exactly answer=<seq> of a human " +
+          `accept answer; state unchanged. ${ANSWER_HINT}. Form: ${ACCEPTED_FORM}`
       );
       return true;
     }
@@ -222,14 +229,15 @@ function handle(ctx) {
     try {
       const manifest = computeAcceptedManifest(sessionId, repoCwd);
       const fingerprint = manifest.ok ? fingerprintOfScope(manifest) : null;
-      const outcome = clearReviewTestsWarnings(sessionId, reason, manifest.ok ? manifest : null, { fingerprint });
+      const opts = { fingerprint, answerSeq };
+      const outcome = clearReviewTestsWarnings(sessionId, null, manifest.ok ? manifest : null, opts);
       // #1361: accepting the gap ends this review — drop the re-invoke guard marker.
       // must stay AFTER clearReviewTestsWarnings: the recovery branch reads the marker
-      // Kept on MANIFEST_UNAVAILABLE / STALE_EVIDENCE / NOTHING_TO_CLEAR (state unchanged) so a retry
+      // Kept on every UNCHANGED_OUTCOMES entry (GATE_REFUSED included) so a retry
       // or the next review can re-judge.
       const unchanged = UNCHANGED_OUTCOMES.includes(outcome);
       if (!unchanged) clearReviewTestsTerminalMarker(sessionId);
-      const refusal = outcome === CLEAR_OUTCOME.EVIDENCE_REFUSED ? refusalReasonOf(sessionId, fingerprint) : null;
+      const refusal = outcome === CLEAR_OUTCOME.EVIDENCE_REFUSED ? refusalReasonOf(sessionId, fingerprint) : opts.gateError;
       (unchanged ? pushUnapplied : pushMessage)(`[workflow] REVIEW_TESTS_WARNINGS_ACCEPTED: ${acceptedMessage(outcome, manifest, refusal)}`);
     } catch (e) {
       pushUnapplied(
@@ -243,8 +251,7 @@ function handle(ctx) {
   if (REVIEW_TESTS_WARNINGS_ACCEPTED_LOOKSLIKE_RE.test(cmd)) {
     pushUnapplied(
       "workflow-mark: malformed WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED — " +
-        "expected: echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: {reason}>>\" " +
-        "{reason} must not contain ( ) ; | & > or a backtick."
+        `expected: ${ACCEPTED_FORM}; the payload must not contain ( ) ; | & > or a backtick. ${ANSWER_HINT}.`
     );
     return true;
   }

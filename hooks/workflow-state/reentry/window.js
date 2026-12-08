@@ -1,26 +1,21 @@
 "use strict";
-// hooks/workflow-state/reentry/window.js — where the reentry count of a step restarts (#3143).
+// hooks/workflow-state/reentry/window.js — the reentry count of a step and the round range (#3143, #3249).
+// The count runs over the whole stream: no cycle boundary or session inherit restarts it. The round
+// range (which review round rows belong to the current cycle) opens at the last cycle_boundary.
 
-const { WINDOW_ORIGINS } = require("./constants");
-
-const opensWindow = (e, step) => e.kind === "cycle_boundary"
-  || (e.kind === "step_annotations_cleared" && e.step === step && WINDOW_ORIGINS.includes(e.origin));
-
-// reentryWindow(events, step, createdAt) -> {openSeq, openAt}: the last cycle boundary or
-// WINDOW_ORIGINS clear of step; with none, the window is the whole stream.
-function reentryWindow(events, step, createdAt) {
+// roundWindow(events, createdAt) -> {openSeq, openAt}: the last cycle_boundary; with none, the stream head.
+function roundWindow(events, createdAt) {
   let open = null;
   for (const e of events || []) {
-    if (e && typeof e === "object" && opensWindow(e, step)) open = e;
+    if (e && typeof e === "object" && e.kind === "cycle_boundary") open = e;
   }
   if (!open) return { openSeq: 0, openAt: createdAt || null };
   return { openSeq: Number.isInteger(open.seq) ? open.seq : 0, openAt: open.at || null };
 }
 
-// reentriesOf(events, step) -> the step_reentry events of step inside its window.
+// reentriesOf(events, step) -> every step_reentry event of step in the stream.
 function reentriesOf(events, step) {
-  const { openSeq } = reentryWindow(events, step);
-  return (events || []).filter((e) => e && e.kind === "step_reentry" && e.step === step && e.seq > openSeq);
+  return (events || []).filter((e) => e && e.kind === "step_reentry" && e.step === step);
 }
 
-module.exports = { opensWindow, reentryWindow, reentriesOf };
+module.exports = { roundWindow, reentriesOf };

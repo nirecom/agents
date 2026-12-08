@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-state/inheritance/apply.js, bin/workflow/lib/next-step/quiet-exits.js
-// Tags: workflow, inheritance, resume-session, session-start, next-step, workflow-abort, regression-3196, TL2, scope:issue-specific
+// Tags: workflow, inheritance, resume-session, session-start, next-step, workflow-abort, regression-3196, TL2, scope:issue-specific, step-reentry, reentry-limit
 // #3196: after the state copy `cleanup` is pending through both inheritance entry points, and the
 // inherited session is therefore still routed to /worktree-end (after an abort, and after delivery).
 // TL3 gap (what this test does NOT catch):
@@ -161,6 +161,27 @@ test("in a linked worktree, an inherited session that is then aborted is sent to
   F.rawAbort(down, "abort-sentinel");
   const got = nextStep(down, where);
   assert.deepStrictEqual([got.action, got.skill], ["invoke", "worktree-end"], got.out);
+});
+caseEnd();
+
+// #3249 S1: the session-inherit clear that returns cleanup to pending no longer resets its reentry count.
+caseBegin("inherit-keeps-cleanup-reentry-count", "hooks/workflow-state/inheritance/apply.js");
+test("the upstream's three cleanup reentries are still counted (and held) after the inherit clear", () => {
+  const up = seedUpstream("reentry-up", "complete");
+  const { appendEvents } = F.mod("hooks/workflow-state/state-io/events");
+  appendEvents(up, [1, 2, 3].map((i) => ({ kind: "step_reentry", step: "cleanup", cause: "reset",
+    trigger_id: `reset:f3196-${i}`, provenance: "declared", origin: "fixture-3196" })), { origin: "fixture-3196" });
+  const R = F.mod("hooks/workflow-state/reentry");
+  assert.strictEqual(R.countReentries(F.raw(up).events, "cleanup"), 3, "control: the upstream counts three");
+  const down = newSid("reentry-down");
+  S.writeState(down, S.createInitialState(down, context(MAIN)));
+  run("bin/workflow/adopt-session-state", ["--session", down, "--from", up]);
+  assertPendingCleanup({ up, down });
+  const events = F.raw(down).events;
+  assert.ok(events.some((e) => e.kind === "step_annotations_cleared" && e.step === "cleanup" && e.origin === "session-inherit"),
+    "control: the inherit clear of cleanup was written");
+  assert.strictEqual(R.countReentries(events, "cleanup"), 3, "the count survives the inherit clear");
+  assert.strictEqual(R.isReentryHeld(events, "cleanup"), true, "cleanup stays held");
 });
 caseEnd();
 

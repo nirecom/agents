@@ -1,6 +1,6 @@
 "use strict";
 // Tests: tests/lib/baseline-unobserved-fixture.js
-// Tags: test-infrastructure, shared-lib, run-tests, baseline, fixture, scope:issue-specific
+// Tags: test-infrastructure, shared-lib, run-tests, baseline, fixture, scope:issue-specific, accept-answer
 // Shared #3067 fixture for the tests/hooks/feature-3067-* entrypoints: a git fixture repo whose HEAD
 // the approval is bound to, run_tests states seeded straight into the pinned WORKFLOW_STATE_DIR
 // (pending with a classification, or already approved), and one in-process call of the
@@ -132,6 +132,18 @@ function seedApproved(id, o) {
   appendEvents(id, events);
 }
 
+// #3249: the sentinel names a human accept-dialog answer. answer(id, o) seeds one accept_answer for
+// this sentinel (o.accept overrides the kind, o.overLimit marks an over-limit answer) and returns
+// { seq, cmd, display }: the sentinel line and the reason text the gate records.
+const AA = require("./accept-answer-fixture");
+const ACCEPT_KIND = "run-tests-baseline-unobserved";
+function answer(id, o = {}) {
+  const accept = o.accept || ACCEPT_KIND;
+  const seq = AA.seedAnswer(id, { step: "run_tests", accept, overLimit: o.overLimit === true });
+  return { seq, cmd: AA.sentinelLine(SENTINEL_NAME, seq), display: AA.display(seq, AA.question("run_tests", accept, o.overLimit === true)) };
+}
+const usedAnswers = (id) => AA.ofKind(id, "accept_answer_used");
+
 // cli(args) — one run of bin/workflow/run-tests-baseline-evidence from a neutral cwd.
 function cli(args) {
   const r = spawnSync(process.execPath, [path.join(ROOT, "bin", "workflow", "run-tests-baseline-evidence"), ...args],
@@ -158,4 +170,5 @@ function handle(id, cmd, repoCwd, toolCwd) {
 module.exports = {
   ROOT, TMP, SENTINEL_NAME, BASIS, HANDLER, sentinel, cleanup, git, sid, repo, headOf, commit, stage,
   seedPending, seedApproved, dispatchUnsettled, nonGitDir, cli, runTests, handle, readState, appendEvents,
+  ACCEPT_KIND, answer, usedAnswers,
 };

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests: hooks/workflow-mark/review-tests-handler.js
-# Tags: scope:issue-specific integration review-tests backfill fingerprint
+# Tags: scope:issue-specific integration review-tests backfill fingerprint accept-answer
 #
 # Backfill integration tests B1-B6 (write_tests auto-complete on COMPLETE/WARNINGS).
 # B7-B8: WARNINGS_ACCEPTED fingerprint refresh (#2287 fix). See detail plan §2-7.
@@ -406,7 +406,7 @@ RT_B7_AFTER_WARN="$(read_state_step "$SID_B7" review_tests)"
 
 stage_test_file "$WT_B7" "tests/example.sh" "echo test B7 v2 revised"
 
-SENTINEL_B7_ACCEPTED="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: addressed coverage gap>>\""
+SENTINEL_B7_ACCEPTED="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=$(node "$SCRIPT_CHECKOUT_ROOT_N/tests/lib/accept-answer-fixture.js" --session "$SID_B7" --step review_tests --accept review-tests-warnings 2>/dev/null | tr -d '\r\n')>>\""
 run_mark "$WT_B7" "$(build_mark_json "$SENTINEL_B7_ACCEPTED" "$SID_B7" 0 "$WT_B7")"
 
 glossary_check_record "$SID_B7" "$WT_B7"

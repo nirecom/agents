@@ -4,7 +4,8 @@
 // The message is the same on both routes, so the reader's next action never depends on which
 // emitter ran the suite. Contract shapes: hooks/lib/run-contract.js.
 
-const UNRUNNABLE_ACCEPT_SENTINEL_FORM = "echo \"<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: {reason}>>\"";
+const UNRUNNABLE_ACCEPT_SENTINEL_FORM = "echo \"<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: answer=<seq>>>\"";
+const UNRUNNABLE_ACCEPT_DIALOG = "bin/accept-approval-dialog --session <sid> --step run_tests --accept run-tests-unrunnable";
 
 // The run's only defect is a missing runtime: a current-shape contract with no failure, and
 // either no veto or the worker's own `unrunnable` word (the pass-only allowlist vetoes it too).
@@ -41,7 +42,8 @@ function demotionMessage(reason, contract) {
     return { head, detail: lead + `Selected tests marked UNRUNNABLE: ${contract.unrunnable}. ` +
       "Install the runtimes listed on the `Missing runtimes:` output line and run again. " +
       "An `UNRUNNABLE: <path> (missing: test file)` line is a wrong test path and cannot be accepted: fix the path and run again. " +
-      `If a runtime cannot be installed, accept this run only with ${UNRUNNABLE_ACCEPT_SENTINEL_FORM}.` };
+      `If a runtime cannot be installed, run ${UNRUNNABLE_ACCEPT_DIALOG}, show its dialog with AskUserQuestion, ` +
+      `read the seq with --latest on approval, and accept this run only with ${UNRUNNABLE_ACCEPT_SENTINEL_FORM}.` };
   }
   if (reason === "run-parts-open") {
     return { head, detail: lead + "This rerun passed, but merged with the earlier runs (run_tests.run_parts) " +

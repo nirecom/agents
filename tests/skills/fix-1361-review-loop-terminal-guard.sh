@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/skills/fix-1361-review-loop-terminal-guard.sh
 # Tests: skills/review-tests/scripts/run-codex-review-loop.sh, hooks/workflow-state/state-io.js, hooks/workflow-mark/review-tests-handler.js, bin/workflow-control-dir, hooks/workflow-state/state-io/control-dir.js
-# Tags: review-tests, review-loop, terminal-guard, fingerprint, staged-tests, review-scope, exit9, scope:issue-specific, pwsh-not-required, TL2
+# Tags: review-tests, review-loop, terminal-guard, fingerprint, staged-tests, review-scope, exit9, accept-answer, scope:issue-specific, pwsh-not-required, TL2
 #
 # #1361: after a terminal exit (2/3/6/7), a caller that re-invokes the script with
 # tests UNCHANGED must be blocked (exit 8) instead of silently restarting ROUND=1.
@@ -136,12 +136,12 @@ run_loop() {
     printf '%s' "$ec"
 }
 
-# run_accept_handler <root> <sid> — the real WARNINGS_ACCEPTED call site.
+# run_accept_handler <root> <sid> — the real WARNINGS_ACCEPTED call site; a seeded answer (#3249) on a warned review_tests.
 run_accept_handler() {
     pinned "$1" "$RWT" 20 node -e "
 const handler = require('$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-mark/review-tests-handler.js');
 handler.handle({
-  cmd: 'echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: accept coverage gap for now>>\"',
+  cmd: (() => { const A = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/accept-answer-fixture.js'), fs = require('fs'), sid = process.argv[1]; if (!fs.existsSync(A.statePath(sid))) fs.writeFileSync(A.statePath(sid), JSON.stringify({ version: 1, session_id: sid, steps: { review_tests: { status: 'complete', warnings_summary: 'warnings=1' } } })); return A.sentinelLine('WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED', A.seedAnswer(sid, { step: 'review_tests', accept: 'review-tests-warnings' })); })(),
   sessionId: process.argv[1],
   pushMessage: () => {},
   signalFatal: () => {},
