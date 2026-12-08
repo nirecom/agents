@@ -96,3 +96,23 @@ test("control: the record and its unrecorded side file stay review-rounds", () =
   }
 });
 caseEnd();
+
+// #1301: review-code-security RCS-2 saves the security-scanner reply as <sid>-security-code-fallback-raw.md.
+caseBegin("security-code-fallback-raw-kind", "hooks/lib/plans-artifact-registry.json");
+test("security-code-fallback-raw.md is its own artifact kind", () => {
+  const p = REG.parsePlansEntry(`${SID}-security-code-fallback-raw.md`);
+  assert.deepStrictEqual(p && { sid: p.sid, kind: p.kind, verdict: p.verdict },
+    { sid: SID, kind: "security-code-fallback-raw", verdict: "artifact" });
+});
+test("it is not ambiguous: classifyPlansEntry gives artifact (an ambiguous match reads unknown)", () => {
+  assert.strictEqual(REG.classifyPlansEntry(`${SID}-security-code-fallback-raw.md`), "artifact");
+});
+test("control: security-plan-fallback-raw.md stays plan-fallback-raw", () => {
+  assert.strictEqual((REG.parsePlansEntry(`${SID}-security-plan-fallback-raw.md`) || {}).kind,
+    "plan-fallback-raw");
+});
+test("control: a near-miss name is not the security-code raw", () => {
+  const p = REG.parsePlansEntry(`${SID}-security-code-fallback-raw.txt`);
+  assert.ok(!p || p.kind !== "security-code-fallback-raw", JSON.stringify(p));
+});
+caseEnd();

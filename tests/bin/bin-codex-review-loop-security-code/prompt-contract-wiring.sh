@@ -60,7 +60,12 @@ pcw_report() {
     assert_contains "W1: the delta line still carries a <ref> field" "<ref>" "$W1_SRC"
     assert_match "W1: and <ref> still means the prior C<N>, or '-' when the finding is new" \
         '`<ref>` is the `C<N>`.*`-` when it is new' "$W1_SRC"
-    assert_contains "W1: the report still lands in artifact_dir for the caller to hand back" \
+    # #1301 reply-return form: the report comes back as the reply, status line first.
+    W1_OUT="$(printf '%s\n' "$W1_SRC" | sed -n '/^## Output contract/,$p')"
+    assert_match "W1: the Output contract puts status: complete|partial|failed on the first line" \
+        '((first|1st) line|line 1|[Bb]egin|[Ss]tart).*status: complete\|partial\|failed|status: complete\|partial\|failed.*((first|1st) line|line 1)' "$W1_OUT"
+    assert_contains "W1: and still says No other output" "No other output" "$W1_OUT"
+    assert_not_contains "W1: the prompt no longer names an artifact_dir to write into" \
         'artifact_dir' "$W1_SRC"
 
     assert_eq "W1: the prompt file names exactly two prior-concern markers" \
@@ -95,6 +100,20 @@ pcw_report() {
         "open-concern-round.sh" "$W2_SKILL"
     assert_not_contains "W2: nor the retired close-out" "close-concern-round.sh" "$W2_SKILL"
     assert_not_contains "W2: nor the retired ledger wrapper" "review-code-ledger" "$W2_SKILL"
+    # #1301: the orchestrator saves the scanner's reply itself, under the registered raw name.
+    W2_RCS2="$(grep -E '^RCS-2\.' "$PCW_SKILL" 2>/dev/null || true)"
+    assert_contains "W2: RCS-2 saves the scanner reply as <sid>-security-code-fallback-raw.md" \
+        "security-code-fallback-raw.md" "$W2_RCS2"
+    assert_match "W2: and saves it with the Write tool" 'Write tool' "$W2_RCS2"
+    # The reply's status line picks --prestaged-exec; a dropped mapping passes the wrong exec.
+    assert_contains "W2: RCS-2 re-runs with the saved reply as --prestaged-report" \
+        "--prestaged-report" "$W2_RCS2"
+    assert_contains "W2: and reads the scanner reply's status: line" "status:" "$W2_RCS2"
+    assert_match "W2: complete maps to COMPLETE" 'complete[^A-Za-z]*(→|->|=|to)[^A-Za-z]*COMPLETE' "$W2_RCS2"
+    assert_match "W2: partial maps to PARTIAL" 'partial[^A-Za-z]*(→|->|=|to)[^A-Za-z]*PARTIAL' "$W2_RCS2"
+    assert_match "W2: failed maps to ABSENT" 'failed[^A-Za-z]*(→|->|=|to)[^A-Za-z]*ABSENT' "$W2_RCS2"
+    assert_eq "W2: failed and ABSENT sit on one line of RCS-2" "1" \
+        "$(printf '%s\n' "$W2_RCS2" | grep -E 'failed' | grep -cE 'ABSENT')"
 }
 
 # ---------------------------------------------------------------------------
@@ -190,4 +209,81 @@ PCW_LED="$(ledger_file "$PCW_P" "$PCW_SID")"
         "6" "$LAST_RC"
     assert_eq "W4: the reviewer's id is unchanged too" \
         "same" "$(id_is "$PCW_LED" "$PCW_CODEX_TEXT" "$PCW_ID_C")"
+}
+
+# ---------------------------------------------------------------------------
+# W5. #1301 reply-return form: the saved reply opens with the status line and
+#     ends with the boundary echo. That leading line sits outside the Concern
+#     Delta section, so the ledger stages exactly what the bare report stages.
+# ---------------------------------------------------------------------------
+pcw_stage_once() {
+    local rep="$1" body="$TMPDIR_BASE/pcw5-body-$2.txt"
+    new_env
+    mk_body "$body" "$(anchored HIGH - "bin/retry.sh" "retry_once" "correctness" "$PCW_CODEX_TEXT")"
+    RL_CODEX_BODY="$body"
+    run_loop --round 1
+    RL_EXTRA=(--prestaged-report "$rep" --prestaged-producer security-scanner --prestaged-exec COMPLETE)
+    run_loop --round 1
+    RL_EXTRA=()
+    PCW5_LED="$(ledger_file "$PLANS" "$SID")"
+    PCW5_ID="$(id_for_text "$PCW5_LED" "$PCW_SCAN_TEXT")"
+    PCW5_LABEL="$(staging_field "$(delta_file "$PLANS" "$SID" 1 security-scanner)" 6)"
+    PCW5_SIG="$(entry_count "$PCW5_LED")|$(entry_field "$PCW5_LED" "$PCW5_ID" "$F_SEV")|$(entry_field "$PCW5_LED" "$PCW5_ID" "$F_STATE")|$(entry_field "$PCW5_LED" "$PCW5_ID" "$F_ORIGIN")"
+}
+{
+    PCW5_BARE="$TMPDIR_BASE/pcw5-bare.txt"
+    PCW5_REPLY="$TMPDIR_BASE/pcw5-reply.txt"
+    pcw_report "$PCW5_BARE" \
+        "$(pcw_render HIGH - "bin/auth.sh" "issue_token" "security" "$PCW_SCAN_TEXT")"
+    printf '## Boundary Version\n\nBOUNDARY_VERSION: v1\n' >> "$PCW5_BARE"
+    { printf 'status: complete\n'; cat "$PCW5_BARE"; } > "$PCW5_REPLY"
+    assert_eq "W5: the reply fixture opens with the status line" \
+        "status: complete" "$(head -1 "$PCW5_REPLY")"
+    assert_eq "W5: and its last line is the boundary echo" \
+        "BOUNDARY_VERSION: v1" "$(tail -1 "$PCW5_REPLY")"
+
+    pcw_stage_once "$PCW5_BARE" bare
+    PCW5_BARE_LABEL="$PCW5_LABEL"; PCW5_BARE_SIG="$PCW5_SIG"
+    pcw_stage_once "$PCW5_REPLY" reply
+    assert_eq "W5: the bare report parses as a real delta (control)" "COMPLETE" "$PCW5_BARE_LABEL"
+    assert_eq "W5: the status-led reply parses with the same label" "$PCW5_BARE_LABEL" "$PCW5_LABEL"
+    assert_match "W5: the scanner concern was minted an id from the reply" '^C[0-9]+$' "$PCW5_ID"
+    assert_eq_nz "W5: and staged the same ledger entry (count|sev|state|origin)" \
+        "$PCW5_BARE_SIG" "$PCW5_SIG"
+    assert_eq "W5: attributed to the scanner" "security-scanner" \
+        "$(entry_field "$PCW5_LED" "$PCW5_ID" "$F_ORIGIN")"
+    assert_eq "W5: the status line itself became no concern" "NONE" \
+        "$(id_for_text "$PCW5_LED" "status: complete")"
+}
+
+# W5b. RCS-2 failed path: a `status: failed` reply has no Concern Delta yet is never
+#      empty, so the re-run with --prestaged-exec ABSENT records the round.
+{
+    PCW5_FAILED="$TMPDIR_BASE/pcw5-failed.txt"
+    printf 'status: failed\nreason: the scan target could not be read\n' > "$PCW5_FAILED"
+    assert_eq "W5b: the failed reply fixture is non-empty and carries no delta section" \
+        "0" "$(grep -c '^## Concern Delta' "$PCW5_FAILED")"
+
+    new_env
+    mk_body "$TMPDIR_BASE/pcw5-body-failed.txt" \
+        "$(anchored HIGH - "bin/retry.sh" "retry_once" "correctness" "$PCW_CODEX_TEXT")"
+    RL_CODEX_BODY="$TMPDIR_BASE/pcw5-body-failed.txt"
+    run_loop --round 1
+    PCW5F_LED="$(ledger_file "$PLANS" "$SID")"
+    PCW5F_BEFORE="$(entry_count "$PCW5F_LED")"
+    RL_EXTRA=(--prestaged-report "$PCW5_FAILED" --prestaged-producer security-scanner --prestaged-exec ABSENT)
+    run_loop --round 1
+    RL_EXTRA=()
+
+    assert_not_contains "W5b: the wrapper does not reject the failed reply as empty" \
+        "prestaged report is empty" "$LAST_ERR"
+    assert_not_contains "W5b: nor as missing" "prestaged report does not exist" "$LAST_ERR"
+    PCW5F_SDF="$(delta_file "$PLANS" "$SID" 1 security-scanner)"
+    assert_eq "W5b: the scanner's round was staged" "present" "$(file_state "$PCW5F_SDF")"
+    assert_eq "W5b: and its label is ABSENT, agreeing with --prestaged-exec" \
+        "ABSENT" "$(staging_field "$PCW5F_SDF" 6)"
+    assert_eq_nz "W5b: the failed reply added no ledger entry" \
+        "$PCW5F_BEFORE" "$(entry_count "$PCW5F_LED")"
+    assert_eq "W5b: and its reason line became no concern" "NONE" \
+        "$(id_for_text "$PCW5F_LED" "the scan target could not be read")"
 }
