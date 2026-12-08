@@ -468,3 +468,7 @@ Changes: TL3 tests that start real `claude -p` sessions now always use a fixed m
 ### FEATURE: PR #3252 (2026-12-08)
 Background: feat(#2985): carry the judgment target in the Jev input header and add bin/jev-replay
 Changes: Jev judgments now carry their judgment target in the input itself, so the backup subagent always answers the checklist Jev was asked about. New `bin/jev-replay` replays recorded judgments to measure a rubric or input change before it ships.
+
+### FEATURE: PR #3248 (2026-12-08)
+Background: fix(#3229): require a user grant for a HIGH reject; add reproduction evidence and ledger confirm-fixed (PR 1/n)
+Changes: Rejecting a HIGH review concern now needs the user's grant (`WORKFLOW_HIGH_REJECT_ACCEPTED`, an ask rule); `concern-ledger confirm-fixed` asks codex whether a HIGH is fixed, with the diff or plan wrapped in a nonce-delimited data frame (#3229).;Bugfix sessions record a reproduction run (`reproduction-evidence`); release preflight shows the last run's exit code and output tail as `PREFLIGHT_NOTE=` lines (#3229).;The sentinel for releasing without a reproduction run is named `WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED` (the earlier `WORKFLOW_REPRODUCTION_WAIVED` was never merged and is not accepted). The internal `waive` wording (state key, dialog source, file names) is kept on purpose (#3229).
