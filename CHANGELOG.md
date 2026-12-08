@@ -488,3 +488,7 @@ Changes: Accept and reentry-approval sentinels must now name the human dialog an
 ### FEATURE: PR #3257 (2026-12-08)
 Background: fix(#3225): count only non-OK pm-review rounds toward the cap and carry an approval over a same-content HEAD
 Changes: PM-review OK rounds no longer use up the 2-round cap; only non-OK rounds count. A PM approval now carries over to a later HEAD with the same content (same commit, same tree, or the same change rebased cleanly onto `origin/<branch>`); anything else still needs a new review. Needs git 2.40 or later; an older git asks for a new review round.
+
+### FEATURE: PR #3254 (2026-12-08)
+Background: feat(#3228): resolve node for the nightly task at install time and te...
+Changes: The nightly jobs task now finds `node` reliably on Windows and POSIX (set `NIGHTLY_JOBS_NODE` to override), and the QCD-KPI block says whether a missing ledger means "not installed" or "installed but never ran".
