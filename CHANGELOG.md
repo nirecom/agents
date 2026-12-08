@@ -480,3 +480,7 @@ Changes: PM sessions now receive background-task completion notices (`<task-noti
 ### FEATURE: PR #3256 (2026-12-08)
 Background: feat(#2720): add a complexity replay mode to bin/jev-replay to measur...
 Changes: `bin/jev-replay complexity` replays past complexity-judge inputs against a changed S2-architecture criterion and reports missed S2-needed inputs, so a criterion change can be measured before it ships.
+
+### FEATURE: PR #3255 (2026-12-08)
+Background: feat(#3249): close the bypass routes around the step reentry limit
+Changes: Accept and reentry-approval sentinels must now name the human dialog answer that approved them (`answer=<seq>`); run `bin/accept-approval-dialog` to get the question to ask and the answer number. The old form without `answer=` is refused.
