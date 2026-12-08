@@ -104,7 +104,23 @@ function crossSession(body) {
   return `${lines[0]}\n${lines[1]}\n${body}\n${close}`;
 }
 
+// recordedTaskNotification(kind) — a harness <task-notification> prompt of kind "agent" or "command"
+// (fixtures/recorded-task-notification.json; its `source` says where the form was recorded).
+function recordedTaskNotification(kind = "agent") {
+  const p = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "recorded-task-notification.json"), "utf8"))[kind];
+  assert.ok(typeof p === "string" && p.startsWith("<task-notification>\n") && p.endsWith("\n</task-notification>"), `the recorded task-notification fixture lost its ${kind} form`);
+  return p;
+}
+
+// taskNotification(body) — the recorded agent form with its <result> body replaced; every other element stays as recorded.
+function taskNotification(body) {
+  const rec = recordedTaskNotification("agent");
+  const re = /<result>[\s\S]*?<\/result>/;
+  assert.ok(re.test(rec), "the recorded task-notification fixture lost its <result> element");
+  return rec.replace(re, () => `<result>${body}</result>`);
+}
+
 module.exports = {
   ROOT, fwd, io, CTX, load, uuid, suffix, statePath, exists, raw, writeRaw, pm, seedState, seedPm,
-  readPm, wfInitStatus, persistedKeys, wrapped, recordedCrossSession, crossSession,
+  readPm, wfInitStatus, persistedKeys, wrapped, recordedCrossSession, crossSession, recordedTaskNotification, taskNotification,
 };
