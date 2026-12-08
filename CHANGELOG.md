@@ -484,3 +484,7 @@ Changes: `bin/jev-replay complexity` replays past complexity-judge inputs agains
 ### FEATURE: PR #3255 (2026-12-08)
 Background: feat(#3249): close the bypass routes around the step reentry limit
 Changes: Accept and reentry-approval sentinels must now name the human dialog answer that approved them (`answer=<seq>`); run `bin/accept-approval-dialog` to get the question to ask and the answer number. The old form without `answer=` is refused.
+
+### FEATURE: PR #3257 (2026-12-08)
+Background: fix(#3225): count only non-OK pm-review rounds toward the cap and carry an approval over a same-content HEAD
+Changes: PM-review OK rounds no longer use up the 2-round cap; only non-OK rounds count. A PM approval now carries over to a later HEAD with the same content (same commit, same tree, or the same change rebased cleanly onto `origin/<branch>`); anything else still needs a new review. Needs git 2.40 or later; an older git asks for a new review round.
