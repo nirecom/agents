@@ -472,3 +472,7 @@ Changes: Jev judgments now carry their judgment target in the input itself, so t
 ### FEATURE: PR #3248 (2026-12-08)
 Background: fix(#3229): require a user grant for a HIGH reject; add reproduction evidence and ledger confirm-fixed (PR 1/n)
 Changes: Rejecting a HIGH review concern now needs the user's grant (`WORKFLOW_HIGH_REJECT_ACCEPTED`, an ask rule); `concern-ledger confirm-fixed` asks codex whether a HIGH is fixed, with the diff or plan wrapped in a nonce-delimited data frame (#3229).;Bugfix sessions record a reproduction run (`reproduction-evidence`); release preflight shows the last run's exit code and output tail as `PREFLIGHT_NOTE=` lines (#3229).;The sentinel for releasing without a reproduction run is named `WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED` (the earlier `WORKFLOW_REPRODUCTION_WAIVED` was never merged and is not accepted). The internal `waive` wording (state key, dialog source, file names) is kept on purpose (#3229).
+
+### FEATURE: PR #3253 (2026-12-08)
+Background: fix(#2942): let a PM session receive harness <task-notification> prom...
+Changes: PM sessions now receive background-task completion notices (`<task-notification>`) instead of refusing them; a `/pm-*` line inside such a notice still starts nothing. A prompt that opens with an unrecognised tag is refused only when it contains a PM command at the start of a line.
