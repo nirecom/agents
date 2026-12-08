@@ -11,7 +11,9 @@ const isP = (v) => v === null || (typeof v === "number" && Number.isFinite(v) &&
 
 // A run is done when `p` is an object of at least one key whose values are numbers in [0, 1]
 // or null, and, on a rubric line, `llm` is null (not asked) or an object with a string status.
+// A complexity line (#2720 D4) has no variant or p: it is done when it carries its final s2.
 function isDoneRow(o) {
+  if (isObj(o) && o.mode === "complexity") return typeof o.input_sha256 === "string" && Number.isSafeInteger(o.run) && typeof o.s2 === "boolean";
   if (!isObj(o) || typeof o.input_sha256 !== "string" || typeof o.variant !== "string" || !Number.isSafeInteger(o.run)) return false;
   if (!isObj(o.p) || Object.keys(o.p).length === 0 || !Object.values(o.p).every(isP)) return false;
   if (o.mode === "rubric" && !(o.llm === null || (isObj(o.llm) && typeof o.llm.status === "string"))) return false;

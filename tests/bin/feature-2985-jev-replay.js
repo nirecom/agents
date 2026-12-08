@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/jev-replay/labels.js, bin/lib/jev-replay/inputs.js, bin/lib/jev-replay/results.js
-// Tags: TL2, bin, jev, jev-replay, replay, labels, sha256, resume, judgment-header, table-driven, scope:issue-specific, pwsh-not-required
+// Tags: TL2, bin, jev, jev-replay, replay, labels, sha256, resume, judgment-header, table-driven, markdown-table, scope:issue-specific, pwsh-not-required
 // #2985 D5: the replay tool's module contract — the label file parser, the input checks (sha256,
 // an existing `point:` header line, the D1 header inserted after `stage:`), and the resume rule
 // (a run whose result is in the output JSONL is not called again). The CLI lives in
@@ -53,11 +53,68 @@ const LABEL_ERRORS = [
   ["a label in another case", `${T} | ${S} | outline | Skip-Right | x\n`],
   ["four fields", `${T} | ${S} | outline | skip-right\n`],
   ["an empty label", `${T} | ${S} | outline |  | x\n`],
+  ["an empty session", `${T} |  | outline | skip-right | x\n`],
 ];
 for (const [name, text] of LABEL_ERRORS) {
   test(`parseLabels throws on ${name}`, () => {
     const { parseLabels } = mod("labels"); // outside assert.throws: a missing module is not a pass
     assert.throws(() => parseLabels(text));
+  });
+}
+caseEnd();
+
+// #2720: a label file may be a markdown document. A `|`-led line is a table row; only a table whose
+// header starts ticket | session | stage | label holds labels, every other table is skipped.
+caseBegin("jev-replay-labels-markdown-tables", "bin/lib/jev-replay/labels.js");
+const H64 = "c".repeat(64);
+const HEAD = "| ticket | session | stage | label | reason | input sha256 |\n|---|---|---|---|---|---|\n";
+const md = (stage, label, reason) => `| ${T} | ${S} | ${stage} | ${label} | ${reason} | ${H64} |\n`;
+const COUNTS = "| stage | s2-needed | s2-not-needed | undecidable | 計 |\n|---|---|---|---|---|\n| complexity | 78 (67 session) | 1 (1 session) | 17 (17 session) | 96 |\n";
+const EXCERPT = "# #2720 complexity ラベル\n\n- 対象: complexity 段の入力 96 件\n- 判定者: 人手\n\n## 集計\n\n" + COUNTS +
+  "\n## ラベル\n\n" + HEAD + md("complexity", "s2-needed", "新しい hook の境界を決める") + md("complexity", "undecidable", "intent.md が欠落") + "\n";
+const MD_ROWS = [
+  ["a label table with an input sha256 column", HEAD + md("complexity", "s2-needed", "設計判断あり") + md("complexity", "s2-not-needed", "typo 修正"),
+    [["complexity", "s2-needed", "設計判断あり"], ["complexity", "s2-not-needed", "typo 修正"]]],
+  ["a counts table before the label table is skipped", COUNTS + "\n" + HEAD + md("complexity", "undecidable", "u"), [["complexity", "undecidable", "u"]]],
+  ["a header in another case with extra spaces and an aligned separator",
+    `|  Ticket |SESSION| Stage  | LABEL | Reason |\n|:---|---:|:---:|---|---|\n| ${T} | ${S} | complexity | s2-needed | r |\n`, [["complexity", "s2-needed", "r"]]],
+  ["two label tables separated by prose", HEAD + md("complexity", "s2-needed", "a") + "\nwrite-code の表:\n\n" + HEAD + md("write-code", "s2-not-needed", "b"),
+    [["complexity", "s2-needed", "a"], ["write-code", "s2-not-needed", "b"]]],
+  ["a counts table, a complexity table and a write-code table", COUNTS + "\n" + HEAD + md("complexity", "s2-needed", "a") + "\n" + HEAD + md("write-code", "undecidable", "b"),
+    [["complexity", "s2-needed", "a"], ["write-code", "undecidable", "b"]]],
+  ["a label table with a header only", HEAD, []],
+  ["a counts table alone", COUNTS, []],
+  ["plain rows still parse, a | in the reason intact", `${T} | ${S} | complexity | s2-needed | A | B を比較\n`, [["complexity", "s2-needed", "A | B を比較"]]],
+  ["a realistic excerpt of the #2720 label file", EXCERPT, [["complexity", "s2-needed", "新しい hook の境界を決める"], ["complexity", "undecidable", "intent.md が欠落"]]],
+  ["the realistic excerpt with CRLF line endings", EXCERPT.replace(/\n/g, "\r\n"), [["complexity", "s2-needed", "新しい hook の境界を決める"], ["complexity", "undecidable", "intent.md が欠落"]]],
+  // Label-looking rows outside a proper label header are skipped, never read as mis-columned rows.
+  ["label-looking rows with no header row", md("complexity", "s2-needed", "a") + md("complexity", "undecidable", "b") + md("write-code", "s2-not-needed", "c"), []],
+  ["a header with session before ticket", "| session | ticket | stage | label | reason |\n|---|---|---|---|---|\n" + md("complexity", "s2-needed", "a"), []],
+  ["a header led by a Japanese column", "| チケット | session | stage | label | reason |\n|---|---|---|---|---|\n" + md("complexity", "s2-needed", "a"), []],
+  ["a non-label table beside a label table", "| session | ticket | stage | label | reason |\n|---|---|---|---|---|\n" + md("complexity", "s2-needed", "x") + "\n" + HEAD + md("complexity", "undecidable", "y"),
+    [["complexity", "undecidable", "y"]]],
+];
+for (const [name, text, want] of MD_ROWS) {
+  test(`parseLabels(markdown): ${name}`, () => {
+    const { parseLabels, COMPLEXITY_LABELS } = mod("labels");
+    const got = parseLabels(text, COMPLEXITY_LABELS);
+    assert.deepStrictEqual(got.map((r) => [r.ticket, r.session, r.stage, r.label]), want.map(([stage, label]) => [T, S, stage, label]), name);
+    // Whether the reason also holds the trailing columns is left open; it starts with the reason cell.
+    want.forEach(([, , reason], i) => assert.ok(got[i].reason.startsWith(reason), `${name}: reason "${got[i].reason}"`));
+  });
+}
+const MD_ERRORS = [
+  ["an empty ticket cell", `|  | ${S} | complexity | s2-needed | r | ${H64} |\n`],
+  ["an empty session cell", `| ${T} |  | complexity | s2-needed | r | ${H64} |\n`],
+  ["an empty stage cell", `| ${T} | ${S} |  | s2-needed | r | ${H64} |\n`],
+  ["a label outside the allowed set", md("complexity", "skip-right", "r")],
+  ["a row of four cells", `| ${T} | ${S} | complexity | s2-needed |\n`],
+];
+for (const [name, bad] of MD_ERRORS) {
+  test(`parseLabels(markdown) throws with the line number on ${name}`, () => {
+    const { parseLabels, COMPLEXITY_LABELS } = mod("labels");
+    // Line 3 is the first data row after the header and the separator.
+    assert.throws(() => parseLabels(HEAD + bad, COMPLEXITY_LABELS), /line 3\b/, name);
   });
 }
 caseEnd();

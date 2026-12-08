@@ -54,15 +54,18 @@ while, let `run_direction` fill, then set it back to `"production"`.
 
 ```
 node bin/jev-replay rubric --rubric-root <checkout> --stage <outline|complexity> --labels <file> --out <jsonl> [--runs <n>]
+node bin/jev-replay complexity --rubric-root <checkout> --stage complexity --labels <file> --out <jsonl> [--runs <n>]
 node bin/jev-replay header --out <jsonl> [--runs <n>]
 node bin/jev-replay <mode> ... --summary
 ```
 
 - `rubric`: detail-skip inputs with a fixed correct label, judged by Jev and, for delegated keys, by `claude -p` (no tools), using the registry, adapter and rubric of `--rubric-root`. Run it once on a before checkout and once on an after checkout to compare.
+- `complexity`: complexity-judge inputs labelled `s2-needed`, `s2-not-needed` or `undecidable`, judged the same way against the S2-architecture criterion of `--rubric-root`. `--summary` prints `misses` (the `s2-needed` inputs that missed S2 in any run) and `s2_rate` (over all runs).
+- Labels file: either plain `ticket | session | stage | label | reason` lines, or a markdown table whose header starts `ticket | session | stage | label`; other tables and prose in the file are skipped, and extra columns after the reason are ignored.
 - `header`: earlier inputs sent to Jev without and with the judgment header lines; it calls no LLM.
 - `--runs` defaults to 3. Results append to `--out`, so a rerun resumes. Exit 1 means some call failed: rerun the same command. `--summary` prints the metrics from `--out` without sending anything.
 - It sends to Jev like a live judgment (see [jev.md](../architecture/jev.md#what-is-sent-to-jev)) and writes only hashes, ids and answers to `--out`.
-- To add a mode, give it its flags in `VALUE_FLAGS` and `REQUIRED` in `bin/lib/jev-replay/cli.js`, and route it in `main` (also `USAGE` there) to its own `<mode>-mode.js`, as `rubric` and `header` are. A new label kind is added to `LABELS` in `bin/lib/jev-replay/labels.js`; `parseLabels` keeps the five-field row.
+- To add a mode, give it its flags in `VALUE_FLAGS` and `REQUIRED` in `bin/lib/jev-replay/cli.js`, and route it in `main` (also `USAGE` there) to its own `<mode>-mode.js`, as `rubric`, `complexity` and `header` are. A mode's label set is a list in `bin/lib/jev-replay/labels.js` (`LABELS`, `COMPLEXITY_LABELS`) passed to `parseLabels`; both label file forms keep the five-field row.
 
 ## Rolling back
 
