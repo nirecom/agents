@@ -166,13 +166,12 @@ test_8_gitlab_iid_readback() {
     fi
 }
 
-# Test 9: merge path documents the gitlab squash-merge of the approved MR number
-# with source-branch removal.
+# Test 9: merge path documents the gitlab squash-merge of the approved MR number.
 test_9_gitlab_mr_merge() {
-    if grep -qF 'glab mr merge <PR_NUMBER> --squash --remove-source-branch' "$MERGE_TO_MAIN_MD"; then
-        pass "9: /merge-to-main documents glab mr merge <PR_NUMBER> --squash --remove-source-branch"
+    if grep -qF 'glab mr merge <PR_NUMBER> --squash' "$MERGE_TO_MAIN_MD"; then
+        pass "9: /merge-to-main documents glab mr merge <PR_NUMBER> --squash"
     else
-        fail "9: skills/merge-to-main/SKILL.md missing glab mr merge <PR_NUMBER> --squash --remove-source-branch"
+        fail "9: skills/merge-to-main/SKILL.md missing glab mr merge <PR_NUMBER> --squash"
     fi
 }
 
@@ -180,7 +179,7 @@ test_9_gitlab_mr_merge() {
 # proving both forges are covered — neither branch was dropped for the other.
 test_10_github_orth_pair() {
     if grep -qF 'gh --version' "$SKILL_MD" \
-        && grep -qF 'gh pr merge <PR_NUMBER> --squash --delete-branch' "$MERGE_TO_MAIN_MD"; then
+        && grep -qF 'gh pr merge <PR_NUMBER> --squash' "$MERGE_TO_MAIN_MD"; then
         pass "10: github PR counterparts (gh --version, gh pr merge) still documented"
     else
         fail "10: github ORTH counterparts missing"

@@ -1,25 +1,12 @@
 #!/bin/bash
-#
-# bin/sweep-branches/delete-passes.sh
-#
-# Sourced by bin/sweep-branches.sh. The three deletion passes, plus the two
-# helpers they share:
-#
-#   resolve_worktree_path_for_branch <branch>       — "(unknown)" when unmapped.
-#   delete_local_branch <branch> <label> <errtag>   — 0 = deleted; 1 = locked or
-#                                                     failed (counters updated).
-#   run_local_delete_pass    — merged-PR local candidates.
-#   run_no_pr_delete_pass    — no-PR local candidates (--delete-no-pr).
-#   run_remote_delete_pass   — merged-PR remote candidates.
-#
-# The local and no-PR passes previously carried byte-identical worktree-locked
-# recovery blocks; they now share delete_local_branch so the two can never
-# diverge (CPR-ORTH). The only per-pass differences are the WARN wording and the
-# `errors[]` tag, both of which are parameters.
-#
-# Must be `source`d, not executed directly — it reads and mutates caller-scope
-# state ($DRY_RUN, $APPLY, $DELETE_NO_PR, $TARGET_MAIN_ROOT, $TIMEOUT_SECONDS,
-# local_candidates, no_pr_branches, remote_candidates, and the counters).
+# bin/sweep-branches/delete-passes.sh — sourced by bin/sweep-branches.sh; the three deletion passes:
+#   resolve_worktree_path_for_branch <branch>      — "(unknown)" when unmapped.
+#   delete_local_branch <branch> <label> <errtag>  — 0 deleted; 1 locked or failed (counters updated).
+#   run_local_delete_pass / run_no_pr_delete_pass  — merged-PR / no-PR (--delete-no-pr) local candidates;
+#     both share delete_local_branch so their worktree-locked recovery never diverges (CPR-ORTH).
+#   run_remote_delete_pass — merged-PR remote candidates via remote_ref_delete (bin/lib/remote-ref-delete.sh).
+# Must be `source`d: it reads and mutates caller-scope state ($DRY_RUN, $APPLY, $DELETE_NO_PR,
+# $TARGET_MAIN_ROOT, $TIMEOUT_SECONDS, the candidate arrays, and the counters).
 
 # Print the worktree directory that has <branch> checked out, or "(unknown)".
 resolve_worktree_path_for_branch() {
@@ -115,7 +102,7 @@ run_no_pr_delete_pass() {
 run_remote_delete_pass() {
   local branch
   for branch in "${remote_candidates[@]+"${remote_candidates[@]}"}"; do
-    if ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+    if ! remote_ref_name_valid "$branch"; then
       printf 'WARN: skip invalid branch name: %s\n' "$branch" >&2
       errors+=("invalid-ref:$branch")
       continue
@@ -124,12 +111,7 @@ run_remote_delete_pass() {
       printf 'DRY-RUN: candidate branch=%s (remote)\n' "$branch"
       continue
     fi
-    if ! resolve_repo_identity; then
-      remote_delete_failed=$((remote_delete_failed + 1)) || true
-      errors+=("remote:$branch")
-      continue
-    fi
-    if gh api -X DELETE "repos/$REPO_OWNER/$REPO_NAME/git/refs/heads/$branch" 2>/dev/null; then
+    if remote_ref_delete "$branch"; then
       printf 'Deleted remote branch: %s\n' "$branch"
       remote_deleted=$((remote_deleted + 1)) || true
     else

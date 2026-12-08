@@ -20,6 +20,8 @@ source "$SCRIPT_DIR/lib/sweep-write-mode.sh"
 source "$SCRIPT_DIR/lib/main-worktree.sh"
 # shellcheck source=lib/sweep-numeric.sh
 source "$SCRIPT_DIR/lib/sweep-numeric.sh"
+# shellcheck source=lib/remote-ref-delete.sh
+source "$SCRIPT_DIR/lib/remote-ref-delete.sh"
 # shellcheck source=./sweep-branches/pr-state.sh
 source "$SCRIPT_DIR/sweep-branches/pr-state.sh"
 # shellcheck source=./sweep-branches/gates.sh
@@ -139,10 +141,6 @@ pr_state_unknown=0
 unmerged_pr_skipped=0
 no_pr_branches=()
 errors=()
-
-# Lazily resolved from gh repo view.
-REPO_OWNER=""
-REPO_NAME=""
 
 # Cached default-branch ref (e.g. "origin/main"); resolved on first use.
 DEFAULT_REMOTE_REF=""
