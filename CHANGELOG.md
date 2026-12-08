@@ -496,3 +496,7 @@ Changes: The nightly jobs task now finds `node` reliably on Windows and POSIX (s
 ### FEATURE: PR #3259 (2026-12-08)
 Background: feat(#1301): give artifact-writing agents a working report path
 Changes: `/review-code-security` now completes its fallback review when codex is unavailable: the security scanner's report is saved by the skill instead of being lost, and `/deep-research` researchers can write their reports.
+
+### FEATURE: PR #3260 (2026-12-09)
+Background: fix(#1669): delete the merged remote head through the GitHub API in /merge-to-main
+Changes: `/merge-to-main` no longer reports a failure when the PR merged but the local branch could not be deleted from a linked worktree; the remote head branch is now deleted through the GitHub API after a verified merge (GitLab: delete the remote branch manually).
