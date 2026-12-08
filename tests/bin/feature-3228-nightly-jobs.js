@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/nightly-jobs, bin/lib/nightly-jobs/run.js, bin/lib/nightly-jobs/jobs.json
-// Tags: TL1, scope:issue-specific, nightly-jobs, issue-3228, scheduler, job-log
+// Tags: TL1, scope:issue-specific, nightly-jobs, issue-3228, scheduler, job-log, install-marker, child-env-path
 // #3228 S6 (detail plan): bin/nightly-jobs spawns `node <bin>` for each job of jobs.json in order, runs the
 // rest after a failure, appends one row per job to resolveLogDir()/nightly-jobs.jsonl, exits 1 when any job or
 // log append failed.
@@ -116,5 +116,108 @@ test("3228 S6: without --jobs the runner reads its own jobs.json and runs qcd-kp
   const r = spawnSync(process.execPath, [path.join(COPY, "bin", "nightly-jobs")], { cwd: TMP, env, encoding: "utf8", timeout: 60000 });
   assert.deepStrictEqual([r.status, order()], [0, ["qcd-kpi", "audit-test-debt"]], String(r.stderr).slice(0, 300));
   assert.deepStrictEqual(F.readLines(LOG).map((x) => x.name), ["qcd-kpi", "audit-test-debt"], "the qcd-kpi log row comes first");
+});
+caseEnd();
+
+const baseEnv = () => {
+  const env = Object.assign({}, process.env, { AGENTS_STATE_DIR: STATE, WORKFLOW_STATE_DIR: path.join(TMP, "wf"), WORKFLOW_PLANS_DIR: path.join(TMP, "plans") });
+  delete env.CLAUDE_CODE_SESSION_ID;
+  return env;
+};
+const sameDir = (a, b) => (process.platform === "win32" ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
+
+caseBegin("child-env-path", "bin/lib/nightly-jobs/run.js");
+// #3228 reopen D3: the job child gets the runner's env with dirname(process.execPath) prepended to the PATH key,
+// found case-insensitively (Windows may spell it `Path`); with no such key a `PATH` is created.
+const ENV_OUT = path.join(TMP, "env.json");
+const FAKE_DIR = path.join(TMP, "fake-path-entry");
+function envJob() {
+  const file = path.join(TMP, "env-job.js");
+  fs.writeFileSync(file, "const e = process.env;\nconst keys = Object.keys(e).filter((k) => k.toLowerCase() === \"path\");\n"
+    + `require("fs").writeFileSync(${JSON.stringify(ENV_OUT)}, JSON.stringify({ keys, value: keys.length ? e[keys[0]] : null }));\n`);
+  return { name: "env", bin: file };
+}
+// runWithPathKey(key, value) -> {keys, value} the job child saw; key null runs the runner with no PATH-like key.
+function runWithPathKey(key, value) {
+  const jobsFile = path.join(TMP, "jobs.json");
+  fs.writeFileSync(jobsFile, JSON.stringify([envJob()]));
+  const env = {};
+  for (const [k, v] of Object.entries(baseEnv())) if (k.toLowerCase() !== "path") env[k] = v;
+  if (key) env[key] = value;
+  fs.rmSync(ENV_OUT, { force: true });
+  const r = spawnSync(process.execPath, [BIN, "--jobs", jobsFile], { cwd: TMP, env, encoding: "utf8", timeout: 60000 });
+  assert.strictEqual(r.status, 0, String(r.stderr).slice(0, 300));
+  return JSON.parse(fs.readFileSync(ENV_OUT, "utf8"));
+}
+const entries = (v) => String(v).split(path.delimiter);
+const ORIGINAL = `${FAKE_DIR}${path.delimiter}${process.env.PATH || process.env.Path || ""}`;
+test("3228 D3: with a PATH key the job's PATH starts with the runner node's dir and keeps the rest", () => {
+  const seen = runWithPathKey("PATH", ORIGINAL);
+  assert.deepStrictEqual(seen.keys, ["PATH"]);
+  assert.ok(sameDir(entries(seen.value)[0], path.dirname(process.execPath)), seen.value.slice(0, 300));
+  assert.strictEqual(entries(seen.value).slice(1).join(path.delimiter), ORIGINAL);
+});
+test("3228 D3: a key spelled `Path` is the one rewritten; no second PATH key appears", () => {
+  const seen = runWithPathKey("Path", ORIGINAL);
+  assert.deepStrictEqual(seen.keys, ["Path"]);
+  assert.ok(sameDir(entries(seen.value)[0], path.dirname(process.execPath)), seen.value.slice(0, 300));
+  assert.strictEqual(entries(seen.value).slice(1).join(path.delimiter), ORIGINAL);
+});
+test("3228 D3: no PATH-like key at all -> the job gets a PATH holding the runner node's dir", () => {
+  const seen = runWithPathKey(null);
+  assert.deepStrictEqual(seen.keys, ["PATH"]);
+  assert.ok(sameDir(entries(seen.value)[0], path.dirname(process.execPath)), String(seen.value).slice(0, 300));
+});
+caseEnd();
+
+caseBegin("install-marker-cli", "bin/nightly-jobs");
+// #3228 reopen D4: `--mark-installed <scheduler>` writes <log dir>/nightly-install.json {ts, scheduler, node};
+// `--clear-install-marker` removes it. Neither runs a job: they go through a checkout copy whose jobs are fixtures.
+const MARKER = path.join(STATE, "logs", "nightly-install.json");
+let markerCopy = null;
+function markerCheckout() {
+  if (markerCopy) return markerCopy;
+  const COPY = path.join(TMP, "marker-checkout");
+  for (const d of ["bin", "hooks"]) fs.cpSync(path.join(F.ROOT, d), path.join(COPY, d), { recursive: true, filter: (s) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(s) });
+  const raw = JSON.parse(fs.readFileSync(path.join(COPY, "bin", "lib", "nightly-jobs", "jobs.json"), "utf8"));
+  for (const j of Array.isArray(raw) ? raw : raw.jobs) fs.copyFileSync(job(j.name, 0).bin, path.join(COPY, j.bin));
+  markerCopy = path.join(COPY, "bin", "nightly-jobs");
+  return markerCopy;
+}
+const cli = (...args) => spawnSync(process.execPath, [markerCheckout(), ...args], { cwd: TMP, env: baseEnv(), encoding: "utf8", timeout: 60000 });
+const readMarker = () => JSON.parse(fs.readFileSync(MARKER, "utf8"));
+test("3228 D4: --mark-installed <scheduler> writes the marker under AGENTS_STATE_DIR with ts, scheduler and node", () => {
+  const r = cli("--mark-installed", "task-scheduler");
+  assert.strictEqual(r.status, 0, String(r.stderr).slice(0, 300));
+  const m = readMarker();
+  assert.strictEqual(m.scheduler, "task-scheduler");
+  assert.ok(typeof m.node === "string" && m.node.length > 0, JSON.stringify(m));
+  assert.ok(Number.isFinite(Date.parse(m.ts)), JSON.stringify(m));
+});
+test("3228 D4: --mark-installed runs no job and writes no nightly-jobs.jsonl row", () => {
+  cli("--mark-installed", "cron");
+  assert.deepStrictEqual([order(), fs.existsSync(LOG)], [[], false]);
+});
+test("3228 D4: marking again replaces the marker (one file, the latest scheduler)", () => {
+  assert.strictEqual(cli("--mark-installed", "cron").status, 0);
+  assert.strictEqual(cli("--mark-installed", "systemd").status, 0);
+  assert.strictEqual(readMarker().scheduler, "systemd");
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(MARKER)).filter((f) => f.startsWith("nightly-install")), ["nightly-install.json"]);
+});
+test("3228 D4: --clear-install-marker removes the marker and runs no job", () => {
+  assert.strictEqual(cli("--mark-installed", "launchd").status, 0);
+  const r = cli("--clear-install-marker");
+  assert.strictEqual(r.status, 0, String(r.stderr).slice(0, 300));
+  assert.deepStrictEqual([fs.existsSync(MARKER), order()], [false, []]);
+});
+test("3228 D4: --clear-install-marker with no marker succeeds (idempotent)", () => {
+  const r = cli("--clear-install-marker");
+  assert.strictEqual(r.status, 0, String(r.stderr).slice(0, 300));
+  assert.strictEqual(fs.existsSync(MARKER), false);
+});
+test("3228 D4: --mark-installed without a scheduler fails and writes no marker", () => {
+  const r = cli("--mark-installed");
+  assert.notStrictEqual(r.status, 0);
+  assert.deepStrictEqual([fs.existsSync(MARKER), order()], [false, []]);
 });
 caseEnd();

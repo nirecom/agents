@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/qcd-kpi/inject.js, hooks/lib/pm-instructions/inject.js, hooks/session-start.js, hooks/post-compact.js
-// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, pm-session, session-start, post-compact, fail-open, conv-lang
+// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, pm-session, session-start, post-compact, fail-open, conv-lang, install-marker, job-log
 // #3228 S8 (detail plan): renderQcdKpiBlock(now) reads only the QCD-KPI ledger: header [qcd-kpi] with
 // QCD_MAX_SESSIONS, one line per broken line, one `unmeasured:` line, a no-ledger line, null when nothing to say,
 // 2048 bytes at most. The PM role gets it after the duties block from both SessionStart and PostCompact.
@@ -95,6 +95,44 @@ test("3228 S8: a jev_part still unmeasured and a stale row join the same line", 
 });
 test("3228 S8: no ledger -> `no QCD-KPI ledger (nightly jobs not installed)`", () => {
   assert.match(String(block(null)), /no QCD-KPI ledger \(nightly jobs not installed\)/);
+});
+caseEnd();
+
+caseBegin("render-no-ledger-three-states", "hooks/lib/qcd-kpi/inject.js");
+// #3228 reopen D5: with no ledger, nightly-jobs.jsonl (or a rotated generation) wins, then the nightly install
+// marker logs/nightly-install.json; with neither the not-installed line stays as it was.
+const RAN = "no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)";
+const NEVER_RAN = "no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)";
+const NOT_INSTALLED = "no QCD-KPI ledger (nightly jobs not installed)";
+// noLedger(files) -> the block for a state dir with no ledger and the given logs/ files.
+function noLedger(files) {
+  const dir = stateWith(null);
+  for (const f of files) fs.writeFileSync(path.join(dir, "logs", f), f.startsWith("nightly-install") ? "{\"scheduler\":\"cron\"}\n" : "{\"name\":\"qcd-kpi\",\"exit_code\":1}\n");
+  return block(null, { AGENTS_STATE_DIR: dir }).split("\n").slice(1).join("\n");
+}
+test("3228 D5: no ledger, nightly-jobs.jsonl present -> the ran-but-wrote-none line", () => {
+  assert.strictEqual(noLedger(["nightly-jobs.jsonl"]), RAN);
+});
+test("3228 D5: no ledger, only the marker -> the installed-but-never-ran line", () => {
+  assert.strictEqual(noLedger(["nightly-install.json"]), NEVER_RAN);
+});
+test("3228 D5: no ledger, no jsonl, no marker -> the not-installed line, unchanged", () => {
+  assert.strictEqual(noLedger([]), NOT_INSTALLED);
+});
+test("3228 D5: only a rotated nightly-jobs.jsonl.1 still counts as ran", () => {
+  assert.strictEqual(noLedger(["nightly-jobs.jsonl.1"]), RAN);
+});
+test("3228 D5: jsonl and marker both present -> ran wins", () => {
+  assert.strictEqual(noLedger(["nightly-install.json", "nightly-jobs.jsonl"]), RAN);
+});
+test("3228 D5: a ledger present ignores the jsonl and the marker (no no-ledger line)", () => {
+  const dir = stateWith([F.ledgerRow({ kpi_id: "C2", measured_at: fresh })]);
+  for (const f of ["nightly-jobs.jsonl", "nightly-install.json"]) fs.writeFileSync(path.join(dir, "logs", f), "{}\n");
+  assert.ok(!/no QCD-KPI ledger/.test(String(block(null, { AGENTS_STATE_DIR: dir }))));
+});
+test("3228 D5: inject.js exports the three no-ledger texts", () => {
+  const m = require(path.join(F.ROOT, "hooks", "lib", "qcd-kpi", "inject.js"));
+  assert.deepStrictEqual([m.NO_LEDGER, m.NO_LEDGER_RAN, m.NO_LEDGER_NEVER_RAN], [NOT_INSTALLED, RAN, NEVER_RAN]);
 });
 caseEnd();
 

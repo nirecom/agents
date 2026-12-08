@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/install/feature-2488-audit-test-debt-installer-step.sh
 # Tests: install/linux/audit-test-debt.sh, install.sh
-# Tags: TL2, scope:issue-specific, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only, nightly-jobs
+# Tags: TL2, scope:issue-specific, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only, nightly-jobs, node-resolution, install-marker
 # TL3 gap (what this test does NOT catch):
 # - install.sh running this step on a real Linux / macOS host and the real cron / systemd / launchd job firing
 # Closest-to-action mitigation: run install.sh once per OS, then list the job (crontab -l / systemctl --user list-timers / launchctl list).
@@ -29,6 +29,12 @@ SCHED_REL="install/linux/nightly-jobs-schedule.sh"
 OLD_SCHED_REL="install/linux/audit-test-debt-schedule.sh"
 NEUTRAL="$ROOT/neutral"
 mkdir -p "$NEUTRAL"
+# #3228 reopen D6: the schedule script resolves node (NIGHTLY_JOBS_NODE first) and writes its install marker under
+# AGENTS_STATE_DIR; both are pinned here, and step gives each branch its own state dir.
+pmform() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+NIGHTLY_JOBS_NODE="$(command -v node)"
+AGENTS_STATE_DIR="$(pmform "$ROOT/agents-state")"
+export NIGHTLY_JOBS_NODE AGENTS_STATE_DIR
 
 # Stubs: uname says Linux and systemctl --user is unusable, so the schedule falls back to the crontab file.
 STUB="$ROOT/stub"
@@ -54,6 +60,9 @@ tree() {
   cp "$SCRIPT_CHECKOUT_ROOT/$SCHED_REL" "$d/$SCHED_REL"
   cp "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" "$SCRIPT_CHECKOUT_ROOT/bin/nightly-jobs" "$SCRIPT_CHECKOUT_ROOT/bin/audit-test-debt" "$d/bin/"
   cp -r "$SCRIPT_CHECKOUT_ROOT/hooks/lib" "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state" "$d/hooks/"
+  # The schedule script runs this tree's bin/nightly-jobs --mark-installed, which needs its bin/lib modules.
+  mkdir -p "$d/bin/lib"
+  cp -r "$SCRIPT_CHECKOUT_ROOT/bin/lib/nightly-jobs" "$d/bin/lib/"
   rm -f "$d/.env" "$d/.env.local"
 }
 MAIN="$ROOT/main-tree"
@@ -64,7 +73,7 @@ step() {
   local d="$1" s="$2"
   shift 2
   ( cd "$NEUTRAL" || exit 97
-    run_with_timeout 120 env "$@" "HOME=$d/home" "PATH=$STUB:$PATH" "STUB_CRON=$d/crontab" bash "$s" ) >"$d/out" 2>&1
+    run_with_timeout 120 env "$@" "HOME=$d/home" "PATH=$STUB:$PATH" "STUB_CRON=$d/crontab" "AGENTS_STATE_DIR=$(pmform "$d/state")" bash "$s" ) >"$d/out" 2>&1
 }
 branch() { mkdir -p "$ROOT/$1/home"; printf '%s' "$ROOT/$1"; }
 ck() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want=[$2] got=[$3] out=$(tr '\n' ' ' <"${D:-/dev/null}/out" 2>/dev/null)"; fi; }
@@ -81,6 +90,15 @@ names() {
   echo 0
 }
 MSTEP="$MAIN/$STEP_REL"
+# same_dir <value> <dir> — 1 when <value> equals <dir> in one of git-bash's path forms (case-insensitive), else 0.
+same_dir() {
+  local v="${1,,}" f
+  [ -n "$v" ] || { echo 0; return; }
+  for f in "$2" "$(command -v cygpath >/dev/null 2>&1 && cygpath -m "$2")" "$(command -v cygpath >/dev/null 2>&1 && cygpath -u "$2")"; do
+    [[ -n $f && $v == "${f,,}" ]] && { echo 1; return; }
+  done
+  echo 0
+}
 
 case_begin "config-branches" "install/linux/audit-test-debt.sh"
 if ready "config branches"; then
@@ -145,6 +163,26 @@ if ready "config failure"; then
   RC=$?
   if [ "$RC" -ne 0 ]; then pass "a config failure fails the step (rc=$RC)"; else fail "a config failure fails the step" "rc=0"; fi
   ck "a config failure registers nothing" "0" "$(jobs_in "$D")"
+fi
+case_end
+
+# #3228 reopen D1/D2/D4 through the step: a registered job leaves the install marker in the branch's state dir; a
+# node the schedule script cannot resolve fails the step and leaves the old #2488 line untouched.
+case_begin "node-resolution-through-the-step" "install/linux/audit-test-debt.sh"
+if ready "node resolution"; then
+  D="$(branch node-ok)"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=on; ck "on: exits 0" "0" "$?"
+  ck "on: the install marker is written" "yes" "$([ -f "$D/state/logs/nightly-install.json" ] && echo yes || echo no)"
+  BAKED="$(grep '# agents:nightly-jobs' "$D/crontab" 2>/dev/null | sed -n "s/^.* PATH='\([^']*\)'.*\$/\1/p")"
+  ck "on: the baked PATH leads with dirname of NIGHTLY_JOBS_NODE" "1" "$(same_dir "${BAKED%%:*}" "$(dirname "$NIGHTLY_JOBS_NODE")")"
+  D="$(branch node-bad)"
+  printf "0 3 * * * cd '/xroot' && '/xroot/bin/audit-test-debt' >>'/xroot/audit-test-debt.log' 2>&1 # agents:audit-test-debt\n" >"$D/crontab"
+  step "$D" "$MSTEP" "AGENTS_MAIN_ROOT=$MAIN" AUDIT_TEST_DEBT_SCHEDULE=on "NIGHTLY_JOBS_NODE=$ROOT/no-such-node"
+  RC=$?
+  if [ "$RC" -ne 0 ]; then pass "an unresolvable node fails the step (rc=$RC)"; else fail "an unresolvable node fails the step" "rc=0"; fi
+  ck "an unresolvable node registers nothing" "0" "$(jobs_in "$D")"
+  ck "an unresolvable node leaves the old line" "1" "$(old_jobs_in "$D")"
+  ck "the output names NIGHTLY_JOBS_NODE" "1" "$(grep -c 'NIGHTLY_JOBS_NODE' "$D/out" | awk '{print ($1 > 0)}')"
 fi
 case_end
 

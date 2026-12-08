@@ -1,5 +1,5 @@
 # Tests: install/win/audit-test-debt.ps1, install.ps1
-# Tags: TL2, scope:issue-specific, pwsh-required, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only, nightly-jobs
+# Tags: TL2, scope:issue-specific, pwsh-required, installer, scheduler, test-debt, config-flag, test-lang-exception:text-only, nightly-jobs, node-resolution, install-marker
 # #2488: the install.ps1 step for the test debt audit schedule; mirror of feature-2488-audit-test-debt-installer-step.sh.
 # Assumed interface: no argument; runs install/win/nightly-jobs-schedule.ps1 (#3228; the #2488 schedule script is gone)
 # in this process; success is what Invoke-InstallStep reads (no throw, $LASTEXITCODE 0). AUDIT_TEST_DEBT_SCHEDULE
@@ -18,9 +18,13 @@ BeforeAll {
     $script:Root = Join-Path ([System.IO.Path]::GetTempPath()) ('step2488-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $script:Root -Force | Out-Null
     $script:Saved = @{}
-    foreach ($n in 'AGENTS_MAIN_ROOT', 'AUDIT_TEST_DEBT_SCHEDULE', 'CLAUDE_TRANSCRIPT_BASE_DIR', 'PATH') {
+    foreach ($n in 'AGENTS_MAIN_ROOT', 'AUDIT_TEST_DEBT_SCHEDULE', 'CLAUDE_TRANSCRIPT_BASE_DIR', 'PATH',
+        'AGENTS_STATE_DIR', 'NIGHTLY_JOBS_NODE', 'FNM_DIR', 'FNM_MULTISHELL_PATH') {
         $script:Saved[$n] = [Environment]::GetEnvironmentVariable($n)
     }
+    # #3228 reopen D6: the schedule script resolves node (NIGHTLY_JOBS_NODE first) and writes its install marker under
+    # AGENTS_STATE_DIR; every case pins both (BeforeEach).
+    $script:RealNode = (Get-Command node -CommandType Application | Select-Object -First 1).Source
     $env:CLAUDE_TRANSCRIPT_BASE_DIR = Join-Path $script:Root 'transcripts'
     New-Item -ItemType Directory -Path $env:CLAUDE_TRANSCRIPT_BASE_DIR -Force | Out-Null
     Remove-Item Env:AUDIT_TEST_DEBT_SCHEDULE -ErrorAction SilentlyContinue
@@ -58,6 +62,9 @@ BeforeAll {
         foreach ($rel in 'hooks/lib', 'hooks/workflow-state') {
             Copy-Item -LiteralPath (Join-Path $script:AgentsDir $rel) -Destination (Join-Path $Dir 'hooks') -Recurse
         }
+        # The schedule script runs this tree's bin/nightly-jobs --mark-installed, which needs its bin/lib modules.
+        New-Item -ItemType Directory -Path (Join-Path $Dir 'bin/lib') -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $script:AgentsDir 'bin/lib/nightly-jobs') -Destination (Join-Path $Dir 'bin/lib') -Recurse
         if ($Drop) { Remove-Item -LiteralPath (Join-Path $Dir $Drop) -Force }
         $Dir
     }
@@ -101,11 +108,15 @@ AfterAll {
 Describe 'audit-test-debt installer step' -Tag 'target:install/win/audit-test-debt.ps1' {
     BeforeEach {
         $global:StepTest2488 = @{ Tasks = @{}; Faults = [System.Collections.Generic.List[string]]::new()
-            Actions = [System.Collections.Generic.List[string]]::new() }
+            Actions = [System.Collections.Generic.List[string]]::new(); Execute = [System.Collections.Generic.List[string]]::new() }
         Remove-Item -LiteralPath $script:ChildMarker -ErrorAction SilentlyContinue
+        $env:AGENTS_STATE_DIR = Join-Path $script:Root ('state-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $env:NIGHTLY_JOBS_NODE = $script:RealNode
+        Remove-Item Env:FNM_DIR, Env:FNM_MULTISHELL_PATH -ErrorAction SilentlyContinue
         Mock New-ScheduledTaskAction {
             $bound = @($PesterBoundParameters.Values | ForEach-Object { "$_" })
             $global:StepTest2488.Actions.Add($bound -join ' ')
+            $global:StepTest2488.Execute.Add("$Execute")
             New-StepTest2488Cim 'MSFT_TaskAction'
         }
         Mock New-ScheduledTaskTrigger { New-StepTest2488Cim 'MSFT_TaskTrigger' }
@@ -212,6 +223,29 @@ Describe 'audit-test-debt installer step' -Tag 'target:install/win/audit-test-de
         $r = Invoke-Step2488 (Join-Path $broken $script:StepRel) @{ AGENTS_MAIN_ROOT = $broken; AUDIT_TEST_DEBT_SCHEDULE = 'on' }
         ($null -ne $r.Threw -or $r.Code -ne 0) | Should -BeTrue -Because 'Invoke-InstallStep must see the failure'
         Should -Invoke Register-ScheduledTask -Scope It -Times 0 -Exactly
+    }
+
+    # #3228 reopen D1/D4 through the step: the task runs the resolved node by absolute path, the marker lands under
+    # AGENTS_STATE_DIR, and an unresolvable node fails the step before any task is touched.
+    It 'on registers a task whose -Execute is NIGHTLY_JOBS_NODE and writes the install marker' {
+        $r = Invoke-Step2488 $script:MainStep @{ AGENTS_MAIN_ROOT = $script:Main; AUDIT_TEST_DEBT_SCHEDULE = 'on' }
+        $r.Threw | Should -BeNullOrEmpty
+        $r.Code | Should -Be 0 -Because $r.Out
+        $norm = { param($p) ([IO.Path]::GetFullPath($p)).Replace('\', '/').ToLowerInvariant() }
+        $global:StepTest2488.Execute | Should -HaveCount 1
+        & $norm $global:StepTest2488.Execute[0] | Should -Be (& $norm $script:RealNode)
+        Test-Path -LiteralPath (Join-Path $env:AGENTS_STATE_DIR 'logs' 'nightly-install.json') | Should -BeTrue
+    }
+
+    It 'an unresolvable node fails the step, registers nothing and names the ways out' {
+        $global:StepTest2488.Tasks['audit-test-debt'] = [pscustomobject]@{ TaskName = 'audit-test-debt' }
+        $missing = Join-Path $script:Root 'no-such-node.exe'
+        $r = Invoke-Step2488 $script:MainStep @{ AGENTS_MAIN_ROOT = $script:Main; AUDIT_TEST_DEBT_SCHEDULE = 'on'; NIGHTLY_JOBS_NODE = $missing }
+        ($null -ne $r.Threw -or $r.Code -ne 0) | Should -BeTrue -Because 'Invoke-InstallStep must see the failure'
+        "$($r.Threw) $($r.Out)" | Should -Match 'AUDIT_TEST_DEBT_SCHEDULE=off'
+        Should -Invoke Register-ScheduledTask -Scope It -Times 0 -Exactly
+        Should -Invoke Unregister-ScheduledTask -Scope It -Times 0 -Exactly
+        $global:StepTest2488.Tasks.ContainsKey('audit-test-debt') | Should -BeTrue
     }
 }
 
