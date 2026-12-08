@@ -476,3 +476,7 @@ Changes: Rejecting a HIGH review concern now needs the user's grant (`WORKFLOW_H
 ### FEATURE: PR #3253 (2026-12-08)
 Background: fix(#2942): let a PM session receive harness <task-notification> prom...
 Changes: PM sessions now receive background-task completion notices (`<task-notification>`) instead of refusing them; a `/pm-*` line inside such a notice still starts nothing. A prompt that opens with an unrecognised tag is refused only when it contains a PM command at the start of a line.
+
+### FEATURE: PR #3256 (2026-12-08)
+Background: feat(#2720): add a complexity replay mode to bin/jev-replay to measur...
+Changes: `bin/jev-replay complexity` replays past complexity-judge inputs against a changed S2-architecture criterion and reports missed S2-needed inputs, so a criterion change can be measured before it ships.
