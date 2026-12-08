@@ -193,7 +193,8 @@ outline-fallback-raw.md                             | artifact:plan-fallback-raw
 detail-fallback-raw.md                              | artifact:plan-fallback-raw:__SID__
 security-plan-fallback-raw.md                       | artifact:plan-fallback-raw:__SID__
 test-review-fallback-raw.md                         | artifact:test-review-fallback-raw:__SID__
-codex-context.md                                    | control:codex-context:__SID__
+security-code-fallback-raw.md                       | artifact:security-code-fallback-raw:__SID__
+codex-context.md                                   | control:codex-context:__SID__
 test-review-codex-context.md                        | control:codex-context:__SID__
 security-code-codex-context.md                      | control:codex-context:__SID__
 TABLE

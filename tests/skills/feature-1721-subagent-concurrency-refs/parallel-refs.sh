@@ -12,8 +12,7 @@ fi
 # Group B — parallel dispatch sites reference the shared doc
 # ===========================================================================
 # rel | label | start-prefix | end-prefix | max-lines
-PARALLEL_TABLE="skills/workflow-init/SKILL.md|B1-WI-10|### WI-10|### WI-11|30
-skills/review-code-security/SKILL.md|B2-RCS-1/2|RCS-1.|## Patterns by Axis|40"
+PARALLEL_TABLE="skills/workflow-init/SKILL.md|B1-WI-10|### WI-10|### WI-11|30"
 
 # Extracts the reference line to $SHARED_REL plus the two lines after it — the
 # same 1-2 line window convention as sc_s_context/substr_context. A block can

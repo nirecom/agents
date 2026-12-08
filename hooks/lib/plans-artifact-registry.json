@@ -50,6 +50,7 @@
     { "kind": "issue-prefill", "source": "issue-prefill\\.md", "retention": "non-plan" },
     { "kind": "test-review", "source": "test-review\\.md", "retention": "non-plan", "note": "The review-tests RT-2 input, written by bin/assemble-test-review-input.js (#1993)." },
     { "kind": "test-review-fallback-raw", "source": "test-review-fallback-raw\\.md", "retention": "non-plan" },
+    { "kind": "security-code-fallback-raw", "source": "security-code-fallback-raw\\.md", "retention": "non-plan", "note": "The security-scanner reply, saved by review-code-security RCS-2 (#1301)." },
     { "kind": "plan-fallback-raw", "source": "(?:outline|detail|security-plan)-fallback-raw\\.md", "retention": "non-plan", "note": "The plan stages' CC-fallback report, kept by bin/run-codex-review-loop (#2478)." },
     { "kind": "concerns-log", "source": "(?:%STAGE%-)?concerns-log\\.md", "retention": "non-plan" },
     { "kind": "codex-round-raw", "source": "(?:%STAGE%-)?codex-round-[0-9]+-raw\\.md", "retention": "non-plan" },
