@@ -46,12 +46,13 @@ function row(sid, format, reentry, round, verdict) {
 // stream (1 + the step's step_reentry events + the events opening the step's window), never read
 // from a cycle file, so the fixture seeds the missing step_reentry events of the format's step.
 const STEP = { "outline-plan": "outline", "detail-plan": "detail", "security-plan": "detail", "test-review": "review_tests" };
-const WINDOW_ORIGINS = ["cycle-boundary", "session-inherit"];
+// The clear origins that move the review cycle (#3249 REVIEW_CYCLE_ORIGINS; the reentry window itself is gone).
+const REVIEW_CYCLE_ORIGINS = ["cycle-boundary", "session-inherit"];
 let cycN = 0;
 function derivedCycle(sid, format) {
   const step = STEP[format];
   return 1 + X.events(sid).filter((e) => (e.kind === "step_reentry" && e.step === step) || e.kind === "cycle_boundary"
-    || (e.kind === "step_annotations_cleared" && e.step === step && WINDOW_ORIGINS.includes(e.origin))).length;
+    || (e.kind === "step_annotations_cleared" && e.step === step && REVIEW_CYCLE_ORIGINS.includes(e.origin))).length;
 }
 function cycle(sid, format, n) {
   const have = derivedCycle(sid, format);

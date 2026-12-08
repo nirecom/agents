@@ -160,6 +160,9 @@ RULES="$(awk '/^## Rules/ { on = 1; next } on && /^## / { on = 0 } on' "$LOCAL_S
 # rx_has / rx_lacks <name> <ere> <text> — case-insensitive regex presence / absence.
 rx_has() { if printf '%s' "$3" | grep -qiE -- "$2"; then pass "$1"; else fail "$1" "nothing matches /$2/"; fi; }
 rx_lacks() { if printf '%s' "$3" | grep -qiE -- "$2"; then fail "$1" "/$2/ is still present"; else pass "$1"; fi; }
+# free_asks <text> — count of AskUserQuestion lines that are not the accept-approval dialog.
+free_asks() { printf '%s\n' "$1" | awk 'tolower($0) ~ /askuserquestion/ && index($0, "workflow.accept-approval~v1") == 0 { n++ } END { print n + 0 }'; }
+accept_ask_lines() { printf '%s\n' "$1" | awk 'tolower($0) ~ /askuserquestion/ && index($0, "workflow.accept-approval~v1") > 0'; }
 
 case_begin "rnt9-has-no-user-grant" "skills/run-tests/SKILL.md"
 # An empty section would make every rx_lacks below pass for free.
@@ -167,7 +170,13 @@ for _pair in "RNT-9:$RNT9" "RNT-10:$RNT10" "Rules:$RULES"; do
   if [ -n "${_pair#*:}" ]; then pass "#2688: ${_pair%%:*} section is found"; else fail "#2688: ${_pair%%:*} section is found" "empty"; fi
 done
 rx_lacks "#2688: RNT-9 no longer names the retired baseline accept sentinel" 'WORKFLOW_RUN_TESTS_BASELINE_ACCEPTED' "$RNT9"
-rx_lacks "#2688: RNT-9 asks the user nothing for a grant (no AskUserQuestion)" 'AskUserQuestion' "$RNT9"
+ck "#2688: RNT-9 asks no free user grant (every AskUserQuestion is the accept-approval dialog)" "0" "$(free_asks "$RNT9")"
+ACCEPT_ASK="$(accept_ask_lines "$RNT9")"
+if [ -n "$ACCEPT_ASK" ]; then pass "#3249: RNT-9 has an accept-approval AskUserQuestion line"; else fail "#3249: RNT-9 has an accept-approval AskUserQuestion line" "none"; fi
+rx_has "#3249: the RNT-9 accept dialog refuses a free-text reason" 'free-text reason (is )?refused' "$ACCEPT_ASK"
+SYNTH_FREE="$RNT9"$'\n''   - ask the user via AskUserQuestion whether to accept the failures.'
+ck "#3249: free_asks detects a non-accept AskUserQuestion line (negative control)" "1" "$(free_asks "$SYNTH_FREE")"
+ck "#3249: free_asks passes an accept-approval AskUserQuestion line (control)" "0" "$(free_asks '   - AskUserQuestion with metadata.source=workflow.accept-approval~v1;x')"
 rx_lacks "#2688: the Overwritten-sentinel recovery is gone from RNT-9" 'Overwritten-sentinel|read-step-status|Re-emit' "$RNT9"
 rx_lacks "#2688: Rules no longer offers the user's baseline accept sentinel" 'baseline accept sentinel|BASELINE_ACCEPTED' "$RULES"
 rx_lacks "#2688: RNT-10 no longer records the sentinel-recovery handoff key" 'run-tests:sentinel-recovery' "$RNT10"

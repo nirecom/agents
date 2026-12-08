@@ -34,7 +34,9 @@ function mixed(X) {
   const O = require("../../lib/workflow-mark-output");
   const { seedUnrunnable } = require("./run-tests-accept");
   const sid = seedUnrunnable(X, "dp-mix");
-  const ok = 'echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: Pester 5 cannot be installed on this host>>"';
+  const AA = require("../../lib/accept-answer-fixture");
+  const ok = AA.sentinelLine("WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED",
+    AA.seedAnswer(sid, { step: "run_tests", accept: "run-tests-unrunnable" }));
   const bad = 'echo "<<WORKFLOW_MARK_STEP_bogus_step_complete>>"';
   const r = X.mark(sid, `${ok} && ${bad}`);
   const label = "applied + refused in one command";

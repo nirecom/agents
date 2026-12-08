@@ -1,9 +1,9 @@
 "use strict";
 // Issue #2501 D5-7 — WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED.
 //
-//   echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: {reason}>>"
+//   echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: answer=<seq>>>"
 // Completes a run_tests left pending ONLY because selected tests could not run (current
-// contract, FAIL=0, UNRUNNABLE>0). The verdict is read from the annotations
+// contract, FAIL=0, UNRUNNABLE>0), once acceptGate (#3249) passes the named human answer. The verdict is read from the annotations
 // workflow-run-tests.js recorded (CPR-SSOT), never from stdout; check and write share one
 // appendEvents builder so a newer run cannot slip in between. The next run clears the accept.
 
@@ -13,9 +13,12 @@ const { appendEvents } = require("../workflow-state/state-io");
 const { sanitizeLine } = require("../lib/output-sanitize");
 const { UNRUNNABLE_ACCEPT_BASIS } = require("../lib/run-tests-completion-note");
 
+const { acceptGate, parseAnswerRef, answerRefHint, usedEventOf } = require("../workflow-state/reentry/accept-gate");
+
 const LABEL = "RUN_TESTS_UNRUNNABLE_ACCEPTED";
 const ORIGIN = "workflow-mark-run-tests-accept";
-const FORM = "echo \"<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: {reason}>>\"";
+const ACCEPT_KIND = "run-tests-unrunnable";
+const FORM = "echo \"<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: answer=<seq>>>\"";
 
 // Why `entry` cannot be accepted, or null when it can. Order: settled, failed, unread, legacy.
 function rejection(entry) {
@@ -47,17 +50,23 @@ function annotation(key, value) {
   return { kind: "step_annotation", step: "run_tests", key, value, provenance: "declared", origin: ORIGIN };
 }
 
-function accept(sessionId, reason) {
+function accept(sessionId, answerSeq) {
   const verdict = { why: "state was not examined", entry: null };
   appendEvents(sessionId, (_events, current) => {
+    const gate = acceptGate(_events, { step: "run_tests", accept: ACCEPT_KIND, answerSeq });
+    if (gate.error) {
+      verdict.why = gate.error;
+      return [];
+    }
     const entry = (current && current.steps && current.steps.run_tests) || null;
     verdict.why = rejection(entry);
     verdict.entry = entry;
     if (verdict.why !== null) return [];
     return [
       annotation("completion_basis", UNRUNNABLE_ACCEPT_BASIS),
-      annotation("unrunnable_accept_reason", reason),
+      annotation("unrunnable_accept_reason", sanitizeLine(gate.display)),
       { kind: "step_status", step: "run_tests", status: "complete", provenance: "declared", origin: ORIGIN },
+      usedEventOf(gate, ORIGIN),
     ];
   });
   return verdict;
@@ -67,9 +76,10 @@ function handle(ctx) {
   const { cmd, sessionId, pushMessage, pushUnapplied } = ctx;
   const m = cmd.match(RUN_TESTS_UNRUNNABLE_ACCEPTED_RE_DQ);
   if (m) {
-    const reason = sanitizeLine(m[1].trim());
-    if (reason.replace(/\s/g, "").length < 3) {
-      pushUnapplied(`workflow-mark: ${LABEL} rejected — reason too short; state unchanged. Re-emit: ${FORM}`);
+    const answerSeq = parseAnswerRef(m[1]);
+    if (answerSeq === null) {
+      pushUnapplied(`workflow-mark: ${LABEL} rejected — the field must be exactly answer=<seq> of a human accept answer; ` +
+        `state unchanged. ${answerRefHint("run_tests", ACCEPT_KIND)}. Form: ${FORM}`);
       return true;
     }
     if (!sessionId) {
@@ -77,7 +87,7 @@ function handle(ctx) {
       return true;
     }
     try {
-      const v = accept(sessionId, reason);
+      const v = accept(sessionId, answerSeq);
       if (v.why !== null) {
         pushUnapplied(`workflow-mark: ${LABEL} rejected — ${v.why}; state unchanged.`);
         return true;
@@ -94,8 +104,8 @@ function handle(ctx) {
   }
   if (RUN_TESTS_UNRUNNABLE_ACCEPTED_LOOKSLIKE_RE.test(cmd)) {
     pushUnapplied(
-      `workflow-mark: malformed WORKFLOW_${LABEL} — expected: ${FORM} ` +
-        "{reason} must not contain ( ) ; | & > or a backtick."
+      `workflow-mark: malformed WORKFLOW_${LABEL} — expected: ${FORM}; the payload must not contain ( ) ; | & > or a backtick. ` +
+        `${answerRefHint("run_tests", ACCEPT_KIND)}.`
     );
     return true;
   }

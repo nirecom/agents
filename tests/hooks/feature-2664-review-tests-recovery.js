@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-state/state-io/review-tests.js, hooks/workflow-mark/review-tests-handler.js
-// Tags: TL2, workflow, review-tests, warnings-accepted, recovery, fallback-raw, scope:issue-specific, unreviewed
+// Tags: TL2, workflow, review-tests, warnings-accepted, recovery, fallback-raw, scope:issue-specific, unreviewed, accept-answer
 // #2664 item 2 — WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED recovers an in_progress review_tests not
 // only after a terminal exit (rc 2/6) but also after exit 1/5 (continuing marker) and after an
 // exit 3 fallback (any verdict since #3123 D3) — each only while the review scope still matches the
@@ -34,8 +34,9 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const STATE = process.env.WORKFLOW_STATE_DIR;
 const PLANS = process.env.WORKFLOW_PLANS_DIR;
-const REASON = "user accepts remaining gaps";
-const ACCEPT = `echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: ${REASON}>>"`;
+const A = require("../lib/accept-answer-fixture");
+// accept(sid) -> the ACCEPTED sentinel naming a freshly seeded accept-dialog answer (#3249: answer=<seq>).
+const accept = (sid) => A.sentinelLine("WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED", A.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" }));
 const NOTHING = "nothing to accept";
 const UNREVIEWED = "test-review-unreviewed.txt";
 const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
@@ -104,8 +105,7 @@ function glossary(sid, d) {
   spawnSync(process.execPath, [path.join(ROOT, "bin", "check-glossary-drift"), "--session", sid, "--step", "review_tests", "--record"],
     { cwd: d, env, encoding: "utf8", timeout: 60000 });
 }
-// send(sid, d, wsid, opts) -> stdout+stderr of the real workflow-mark.js hook on opts.cmd (default: the
-// ACCEPTED sentinel); opts.ccSid exports CLAUDE_CODE_SESSION_ID.
+// send(sid, d, wsid, opts) -> stdout+stderr of workflow-mark.js on opts.cmd (default accept(sid)); opts.ccSid exports CLAUDE_CODE_SESSION_ID.
 function send(sid, d, wsid, opts = {}) {
   glossary(sid, d);
   if (wsid) glossary(wsid, d);
@@ -113,7 +113,7 @@ function send(sid, d, wsid, opts = {}) {
   delete env.CLAUDE_PROJECT_DIR;
   delete env.CLAUDE_CODE_SESSION_ID;
   if (opts.ccSid) env.CLAUDE_CODE_SESSION_ID = opts.ccSid;
-  const input = JSON.stringify({ session_id: sid, tool_name: "Bash", tool_input: { command: opts.cmd || ACCEPT }, cwd: d });
+  const input = JSON.stringify({ session_id: sid, tool_name: "Bash", tool_input: { command: opts.cmd || accept(sid) }, cwd: d });
   const r = spawnSync(process.execPath, [path.join(ROOT, "hooks", "workflow-mark.js")],
     { input, env, cwd: d, encoding: "utf8", timeout: 60000 });
   assert.ok(!r.error, `hook ran: ${r.error && r.error.message}`);
@@ -299,11 +299,11 @@ test("T-RT11 (C2): re-sending the ACCEPTED sentinel after a recovery changes nei
     seed(sid);
     ownWsid(wsid, sid);
     arrange(sid, d, wsid);
-    const out1 = send(sid, d, wsid);
+    const cmd = accept(sid); // the replay re-sends this same answer=<seq>
+    const out1 = send(sid, d, wsid, { cmd });
     assert.strictEqual(status(sid), "complete", `${label}: recovered (${out1})`);
-    const after1 = rawState(sid);
-    const after1RT = reviewTests(sid);
-    const out2 = send(sid, d, wsid);
+    const [after1, after1RT] = [rawState(sid), reviewTests(sid)];
+    const out2 = send(sid, d, wsid, { cmd });
     assert.strictEqual(status(sid), "complete", `${label}: still complete (${out2})`);
     // send() re-records the glossary_check itself (test helper), so those events are not the hook's.
     const hookEvents = (s) => (s.events || []).filter((e) => e && e.origin !== "check-glossary-drift");

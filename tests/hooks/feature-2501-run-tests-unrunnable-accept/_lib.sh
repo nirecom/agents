@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # tests/hooks/feature-2501-run-tests-unrunnable-accept/_lib.sh
 # Tests: hooks/workflow-mark/run-tests-accept-handler.js
-# Tags: TL2, hooks, workflow-mark, run-tests, unrunnable, helpers, scope:issue-specific
+# Tags: TL2, hooks, workflow-mark, run-tests, unrunnable, helpers, accept-answer, scope:issue-specific
 # Shared helpers for tests/hooks/feature-2501-run-tests-unrunnable-accept.sh, sourced after the
 # dispatcher's harness_isolate. Probes are files in $T, so no multi-line `node -e` precedes a marker.
 
@@ -67,6 +67,10 @@ if (mode === "field") {
   const eff = reconcileEffectiveState(S.readState(sid), sid, { resolveAll: true });
   const w = eff.steps.write_code || {};
   process.stdout.write(`write_code=${show(w.status)} from=${show(w.resolved_from)}`);
+} else if (mode === "used") {
+  const p = require("path").join(process.env.WORKFLOW_STATE_DIR, sid + ".json");
+  const ev = JSON.parse(require("fs").readFileSync(p, "utf8")).events || [];
+  process.stdout.write(String(ev.filter((e) => e.kind === "accept_answer_used").length));
 }
 EOF
 
@@ -95,6 +99,16 @@ mark() {
 }
 
 acc_cmd() { printf 'echo "<<%s: %s>>"' "$SENT" "$1"; }
+
+# #3249: the sentinel names a human accept-dialog answer as answer=<seq>; a free-text reason is refused.
+# seed_ans <sid> [--over-limit] — appends one run-tests-unrunnable accept_answer and prints its seq.
+ACC_FIXTURE="$AGENTS_N/tests/lib/accept-answer-fixture.js"
+seed_ans() {
+  run_with_timeout 30 node "$ACC_FIXTURE" --session "$1" --step run_tests --accept run-tests-unrunnable "${@:2}" \
+    2>/dev/null | tr -d '\r\n'
+}
+# want_reason <seq> — the display the gate writes as unrunnable_accept_reason (fixture question text).
+want_reason() { printf 'answer#%s: Approve run-tests-unrunnable for run_tests?' "$1"; }
 
 # msg_has <label> <ERE> <text> — case-insensitive.
 msg_has() {

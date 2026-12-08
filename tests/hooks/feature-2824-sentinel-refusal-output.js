@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-mark.js, hooks/workflow-mark/review-tests-handler.js, hooks/workflow-mark/mark-step-handler.js, hooks/workflow-mark/glossary-accept-handler.js, hooks/workflow-mark/run-tests-accept-handler.js, hooks/workflow-mark/reset-handler.js
-// Tags: TL2, hooks, workflow-mark, sentinel, output-channel, migrate, scope:issue-specific
+// Tags: TL2, hooks, workflow-mark, sentinel, output-channel, migrate, accept-answer, scope:issue-specific
 // #2824 Steps 1-2: a refused sentinel always reaches the main conversation on the strong channel
 // (exit 2 or {decision:"block"}, per emit.STRONG_CHANNEL) with a [NOT APPLIED] line and the state
 // unchanged; INFO stays on the normal channel. The real hooks/workflow-mark.js is spawned per case.

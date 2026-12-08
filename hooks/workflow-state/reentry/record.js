@@ -30,6 +30,7 @@ function reentryEventError(event) {
     if (typeof r !== "string" || r.replace(/\s/g, "").length < 3 || r.includes(">")) {
       return "event.reason must hold at least 3 non-space characters and no '>'";
     }
+    if (!Number.isInteger(event.answer_seq)) return "event.answer_seq must be an integer (the accept_answer it consumes)";
   }
   if (event.kind === "reentry_ask") {
     if (!VALID_STEPS.includes(event.target)) return "event.target is outside VALID_STEPS";

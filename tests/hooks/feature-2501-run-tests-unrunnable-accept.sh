@@ -2,8 +2,8 @@
 # tests/hooks/feature-2501-run-tests-unrunnable-accept.sh
 # Tests: hooks/workflow-mark/run-tests-accept-handler.js, hooks/lib/sentinel-patterns.js, hooks/workflow-mark.js
 # Tags: TL1, TL2, hooks, workflow-mark, run-tests, sentinel, unrunnable, escape-hatch, security, scope:issue-specific
-# The UNRUNNABLE escape hatch (#2501 D5-7): <<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: {reason}>>
-# completes a run_tests that is pending only because tests could not run, and nothing else.
+# The UNRUNNABLE escape hatch (#2501 D5-7): <<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: answer=<seq>>>
+# (#3249: the seq of a human accept-dialog answer; free text is refused) completes a run_tests that is pending only because tests could not run, and nothing else.
 # Real PostToolUse payloads drive the real workflow-run-tests.js and workflow-mark.js hooks.
 # Cases live in tests/hooks/feature-2501-run-tests-unrunnable-accept/*.sh.
 # TL3 gap: the settings.json ask prompt for the sentinel is checked by

@@ -1,16 +1,21 @@
 "use strict";
 // run-tests-accept-handler refusals (#2824 Step 2): short reason, no recorded run, malformed -> UNAPPLIED.
+// #3249: the accept names a recorded dialog answer (`answer=<seq>`); free text is refused toward the CLI.
 
+const AA = require("../../lib/accept-answer-fixture");
 const A = (body) => `echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED${body}>>"`;
+// answer(sid) -> ": answer=<seq>" for a freshly seeded run-tests-unrunnable answer.
+const answer = (sid) => `: answer=${AA.seedAnswer(sid, { step: "run_tests", accept: "run-tests-unrunnable" })}`;
 
 function refusals(X) {
   const sid = X.seedInit("rta");
-  X.expectUnapplied("reason too short", sid, A(": ab"), /too short/i);
-  X.expectUnapplied("no recorded run", sid, A(": Pester 5 cannot be installed on this host"), /rejected/i);
+  X.expectUnapplied("reason too short", sid, A(": ab"), /too short|accept-approval-dialog/i);
+  X.expectUnapplied("free-text reason", sid, A(": Pester 5 cannot be installed on this host"), /accept-approval-dialog/);
+  X.expectUnapplied("no recorded run", sid, A(answer(sid)), /rejected/i);
   X.expectUnapplied("malformed (paren)", sid, A(": Pester 5 (CI only)"), /malformed|must not contain/i);
   X.expectUnapplied("bare", sid, A(""), /malformed|must not contain/i);
   // The catch path: a state file that is not JSON makes appendEvents throw.
-  X.expectUnapplied("state write fails", X.corruptState("rta-corrupt"), A(": Pester 5 cannot be installed on this host"),
+  X.expectUnapplied("state write fails", X.corruptState("rta-corrupt"), A(": answer=1"),
     /failed to write state[\s\S]*NOT recorded/);
   X.check();
 }
@@ -24,7 +29,7 @@ function seedUnrunnable(X, tag) {
 
 function applied(X) {
   const sid = seedUnrunnable(X, "rta-ok");
-  X.expectInfo("accepted", sid, A(": Pester 5 cannot be installed on this host"), /RUN_TESTS_UNRUNNABLE_ACCEPTED: run_tests complete with 2/);
+  X.expectInfo("accepted", sid, A(answer(sid)), /RUN_TESTS_UNRUNNABLE_ACCEPTED: run_tests complete with 2/);
   const st = ((X.F.S.readState(sid) || {}).steps || {}).run_tests || {};
   if (st.status !== "complete") X.record("accepted", `run_tests is ${st.status}, expected complete`);
   X.check();
@@ -35,7 +40,7 @@ function applied(X) {
 function uninitializedRunnerError(X) {
   const sid = X.seedInit("rta-uninit");
   X.F.S.markStep(sid, "run_tests", "pending", { run_outcome: "runner-error" });
-  X.expectUnapplied("uninitialized runner-error", sid, A(": the repo has no tests section yet"),
+  X.expectUnapplied("uninitialized runner-error", sid, A(answer(sid)),
     /not pending on contract-unrunnable \(run_outcome=runner-error\)/);
   const st = ((X.F.S.readState(sid) || {}).steps || {}).run_tests || {};
   if (st.status !== "pending") X.record("uninitialized runner-error", `run_tests is ${st.status}, expected pending`);

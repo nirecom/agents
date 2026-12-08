@@ -11,8 +11,9 @@ const TABLE_PATH = path.join(__dirname, "askuser-dialog-levels.json");
 const DIALOG_ID_RE = /^[a-z0-9-]{1,40}\.[a-z0-9_-]{1,40}$/;
 const NUMBERED_SUFFIX_RE = /_\d+$/;
 const LEVELS = Object.freeze(["low", "high"]);
-// Dialog IDs whose metadata.source carries a `~<payload>` (hooks/lib/upstream-b-source.js).
-const PAYLOAD_DIALOG_IDS = Object.freeze(["codex-review-loop.upstream-inconsistency"]);
+// Dialog IDs whose metadata.source carries a `~<payload>` (hooks/lib/upstream-b-source.js,
+// hooks/lib/accept-answer-source.js).
+const PAYLOAD_DIALOG_IDS = Object.freeze(["codex-review-loop.upstream-inconsistency", "workflow.accept-approval"]);
 
 // normalizeDialogId(raw) -> the trimmed ID with a payload dialog's `~...` and one trailing _<digits>
 // dropped, or null when absent. A `~` after any other ID stays, so that ID reads malformed.

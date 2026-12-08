@@ -52,6 +52,7 @@ const CLEAR_OUTCOME = Object.freeze({
   STALE_EVIDENCE: "stale-evidence",
   EVIDENCE_REFUSED: "evidence-refused",
   NO_STATE: "no-state",
+  GATE_REFUSED: "gate-refused",
 });
 
 // The exit-3 fallback output, looked up under reviewControlSids (pointer wsid, owned ambient
@@ -152,15 +153,47 @@ function warningsTombstoneFields() {
 // without a manifest it stays reopened (fail-closed: the commit gate needs the manifest).
 // opts.fingerprint is the current manifest's digest, computed by the caller so state-io
 // never requires workflow-gate; reviewRecoveryEvidence pins the newer evidence to it.
+// opts.answerSeq (the sentinel path, #3249) runs acceptGate first: a refusal writes nothing
+// (GATE_REFUSED, reason in opts.gateError); a pass records the answer's display as the reason and
+// consumes the answer only when something is cleared.
 function clearReviewTestsWarnings(sessionId, reason, manifest, opts = {}) {
   assertValidSessionId(sessionId); // explicit guard: readState's try-catch swallows errors
   if (!readState(sessionId)) return CLEAR_OUTCOME.NO_STATE; // fail-open: nothing to clear
   const files = manifestFiles(manifest) ? manifest : null;
   const origin = "clear-review-tests-warnings";
   const ann = (key, value, provenance, o = origin) => ({ kind: "step_annotation", step: "review_tests", key, value, provenance, origin: o });
+  const gated = !!opts && Object.prototype.hasOwnProperty.call(opts, "answerSeq");
   let outcome = CLEAR_OUTCOME.NOTHING_TO_CLEAR;
   events.appendEvents(sessionId, (_events, current) => {
-    outcome = CLEAR_OUTCOME.NOTHING_TO_CLEAR;
+    const out = clearBatch(sessionId, _events, current, { reason, files, ann, opts, gated });
+    outcome = out.outcome;
+    return out.events;
+  });
+  return outcome;
+}
+
+function clearBatch(sessionId, _events, current, c) {
+  const { files, ann, opts } = c;
+  let reason = c.reason;
+  let used = [];
+  if (c.gated) {
+    const { acceptGate, usedEventOf } = require("../reentry/accept-gate");
+    const gate = acceptGate(_events, { step: "review_tests", accept: "review-tests-warnings", answerSeq: opts.answerSeq });
+    if (gate.error) {
+      opts.gateError = gate.error;
+      return { outcome: CLEAR_OUTCOME.GATE_REFUSED, events: [] };
+    }
+    reason = gate.display;
+    used = [usedEventOf(gate, "clear-review-tests-warnings")];
+  }
+  const r = clearBranch(sessionId, current, { reason, files, ann, opts });
+  return { outcome: r.outcome, events: r.events.length ? [...r.events, ...used] : [] };
+}
+
+function clearBranch(sessionId, current, c) {
+  const { reason, files, ann, opts } = c;
+  let outcome = CLEAR_OUTCOME.NOTHING_TO_CLEAR;
+  const run = () => {
     const existing = (current && current.steps && current.steps.review_tests) || {};
     if (existing.status === "pending" && REVIEW_TESTS_REOPEN_REASONS.includes(existing.reopen_reason)) {
       if (!files) {
@@ -200,8 +233,9 @@ function clearReviewTestsWarnings(sessionId, reason, manifest, opts = {}) {
     }
     outcome = CLEAR_OUTCOME.WARNINGS_CLEARED;
     return out;
-  });
-  return outcome;
+  };
+  const evs = run();
+  return { outcome, events: evs };
 }
 
 function normalizeReopenDecision(d) {

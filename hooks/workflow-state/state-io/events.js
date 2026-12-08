@@ -29,6 +29,8 @@ const EVENT_KINDS = [
   "reentry_ask",
   "upstream_b_choice",
   "upstream_b_ask_skip",
+  "accept_answer",
+  "accept_answer_used",
 ];
 
 const CYCLE_BOUNDARY_REASONS = ["reinit-entry", "workflow-init-complete"];
@@ -127,6 +129,8 @@ const REQUIRED_FIELDS = {
   reentry_ask: ["target", "steps", "tool_use_id"],
   upstream_b_choice: ["dialog_id", "format", "review_run", "concern", "return_step", "tool_use_id"],
   upstream_b_ask_skip: ["target", "upstream_b_seq", "tool_use_id"],
+  accept_answer: ["dialog_id", "step", "accept", "over_limit", "question", "tool_use_id"],
+  accept_answer_used: ["answer_seq", "step", "accept", "over_limit"],
 };
 
 class InvalidEventError extends Error {
@@ -234,6 +238,10 @@ function validateEvent(event) {
   if (["upstream_b_choice", "upstream_b_ask_skip", "reset"].includes(event.kind)) {
     const bError = require("../upstream-b/record").eventError(event);
     if (bError) throw new InvalidEventError(bError);
+  }
+  if (event.kind === "accept_answer" || event.kind === "accept_answer_used") {
+    const aError = require("../accept-answer/record").eventError(event);
+    if (aError) throw new InvalidEventError(aError);
   }
   if (event.kind === "workflow_aborted") validateWorkflowAborted(event);
   if (event.kind === "workflow_abort_handover") validateWorkflowAbortHandover(event);

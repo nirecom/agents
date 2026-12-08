@@ -6,8 +6,10 @@
 const REASON = "reentry-limit";
 
 function approvalHint(step) {
-  return step + " reached the reentry limit. Ask the user whether to run it once more; on approval, emit: echo " +
-    "<<WORKFLOW_REENTRY_APPROVED_" + step + ": {reason}>> and re-run next-step. Otherwise stop and report.";
+  return step + " reached the reentry limit. Run bin/accept-approval-dialog --session <sid> --step " + step +
+    " --accept reentry-approval and show its dialog with AskUserQuestion; on approval read the seq with" +
+    " --latest, emit: echo <<WORKFLOW_REENTRY_APPROVED_" + step + ": answer=<seq>>> and re-run next-step." +
+    " Otherwise stop and report.";
 }
 
 // heldVerdict(state, step) -> {reason, hint} | null. A read failure answers null (fail-open on navigation).

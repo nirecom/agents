@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-mark/run-tests-baseline-unobserved-handler.js, hooks/lib/sentinel-patterns.js, hooks/workflow-mark.js, hooks/workflow-state/state-io/events.js, hooks/workflow-run-tests/record-run.js, hooks/lib/run-tests-completion-note.js, settings.json
-// Tags: TL2, hooks, run-tests, baseline, approval, sentinel, workflow-mark, workflow-state, scope:issue-specific, step-reentry, reentry-limit
+// Tags: TL2, hooks, run-tests, baseline, approval, sentinel, workflow-mark, workflow-state, scope:issue-specific, step-reentry, reentry-limit, accept-answer
 // #3067 step 3: WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED completes a run_tests whose only
 // blockers are approvable rows, bound to the fixture repo's HEAD; every other state is refused.
 // TL3 gap (what this test does NOT catch):
@@ -32,32 +32,38 @@ const asTest = ([p, c, d]) => ({ path: p, class: c, detail: d });
 const pick = (e) => ({ status: e.status, completion_basis: e.completion_basis ?? null,
   run_outcome: e.run_outcome ?? null, accept: e.baseline_unobserved_accept ?? null });
 
-function assertApproved(id, head, tests, label) {
+// #3249: the reason is the consumed answer's display text, and the answer is consumed exactly once.
+function assertApproved(id, head, tests, label, ans) {
   const e = F.runTests(id);
   assert.equal(e.status, "complete", `${label}: status`);
   assert.equal(e.completion_basis, F.BASIS, `${label}: completion_basis`);
   assert.equal(e.run_outcome, "pass", `${label}: run_outcome`);
   const acc = e.baseline_unobserved_accept || {};
-  assert.equal(acc.reason, REASON, `${label}: accept.reason`);
+  assert.equal(acc.reason, ans.display, `${label}: accept.reason is the answer's display`);
   assert.equal(acc.head, head, `${label}: accept.head`);
   assert.deepEqual(structuredClone(acc.tests), tests, `${label}: accept.tests are the approvable rows only`);
+  const used = F.usedAnswers(id);
+  assert.deepEqual(used.map((u) => [u.answer_seq, u.step, u.accept, u.over_limit]),
+    [[ans.seq, "run_tests", F.ACCEPT_KIND, false]], `${label}: one accept_answer_used for the answer`);
 }
 
-// approve(label, extra) — a pending state of A, B, P bound to a fresh repo's HEAD, then the sentinel.
+// approve(label, extra) — a pending state of A, B, P bound to a fresh repo's HEAD, then the sentinel
+// naming a freshly seeded answer.
 function approve(label, extra = {}) {
   const repo = F.repo(label);
   const head = F.headOf(repo);
   const id = F.sid(label);
   F.seedPending(id, Object.assign({ rows: [A, B, P], head }, extra));
-  return { repo, head, id, res: F.handle(id, F.sentinel(REASON), repo) };
+  const ans = F.answer(id);
+  return { repo, head, id, ans, res: F.handle(id, ans.cmd, repo) };
 }
 
 caseBegin("approve-approvable-rows", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
 test("approve-approvable-rows", () => {
-  const { head, id, res } = approve("normal");
+  const { head, id, ans, res } = approve("normal");
   assert.equal(res.handled, true, "the handler claims the sentinel");
   assert.equal(res.unapplied, "", "nothing refused");
-  assertApproved(id, head, [asTest(A), asTest(B)], "normal");
+  assertApproved(id, head, [asTest(A), asTest(B)], "normal", ans);
   assert.match(res.info, /RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED/, "info names the sentinel");
 });
 caseEnd();
@@ -77,28 +83,36 @@ test("approve-after-real-record", () => {
   fs.writeFileSync(file, `${A.join("\t")}\t0\t[]\tnot-observed\n`);
   const rec = cli(["record", "--session", id, "--seq", seq, "--classification", file, "--head", head]);
   assert.equal(rec.rc, 1, `record leaves the approvable row pending (stderr=${rec.err})`);
-  const res = F.handle(id, F.sentinel(REASON), repo);
+  const ans = F.answer(id);
+  const res = F.handle(id, ans.cmd, repo);
   assert.equal(res.unapplied, "", "nothing refused");
-  assertApproved(id, head, [asTest(A)], "after real record");
+  assertApproved(id, head, [asTest(A)], "after real record", ans);
 });
 caseEnd();
 
 // [name, seed overrides, sentinel reason, refusal pattern, repoCwd]; the classification head is
 // always the fixture repo's HEAD; repoCwd "non-git" hands the handler a dir with no HEAD to read.
+// Reason ANSWER names a valid freshly seeded answer, so the state check (approvalRejection) refuses;
+// any other reason is the retired free-text form, refused before any state check (#3249).
+const ANSWER = Symbol("answer");
+const FREE_TEXT = /accept-approval-dialog/;
 const REFUSALS = [
-  ["mixed-with-missing", { rows: [A, M] }, REASON, /rejected/],
-  ["legacy-without-head", { head: undefined }, REASON, /rejected/],
-  ["no-classification", { classification: false }, REASON, /rejected/],
-  ["cover-gap", { failing: [A[0], B[0], P[0], "tests/bin/extra.sh"] }, REASON, /rejected/],
-  ["unrunnable-count-1", { unrunnable: 1 }, REASON, /UNRUNNABLE/],
-  ["unrunnable-count-null", { unrunnable: null }, REASON, /unrunnable_count/],
-  ["already-complete", { status: "complete" }, REASON, /rejected/],
-  ["reason-too-short", {}, "ab", /too short/],
-  ["head-unreadable", {}, REASON, /rejected|HEAD/, "non-git"],
-  ["unsettled-dispatch", { unsettledDispatch: true }, REASON, /has not settled/],
-  ["outcome-source-mismatch", { outcomeSource: { stem: "worker-test-runner", outcome_sha256: "0".repeat(64) } }, REASON, /outcome source/],
-  ["unattributed-hits", { hits: 2 }, REASON, /HITS>0/],
-  ["no-approvable-row", { rows: [P] }, REASON, /awaiting an approval/],
+  ["mixed-with-missing", { rows: [A, M] }, ANSWER, /rejected/],
+  ["legacy-without-head", { head: undefined }, ANSWER, /rejected/],
+  ["no-classification", { classification: false }, ANSWER, /rejected/],
+  ["cover-gap", { failing: [A[0], B[0], P[0], "tests/bin/extra.sh"] }, ANSWER, /rejected/],
+  ["unrunnable-count-1", { unrunnable: 1 }, ANSWER, /UNRUNNABLE/],
+  ["unrunnable-count-null", { unrunnable: null }, ANSWER, /unrunnable_count/],
+  ["already-complete", { status: "complete" }, ANSWER, /rejected/],
+  ["head-unreadable", {}, ANSWER, /rejected|HEAD/, "non-git"],
+  ["unsettled-dispatch", { unsettledDispatch: true }, ANSWER, /has not settled/],
+  ["outcome-source-mismatch", { outcomeSource: { stem: "worker-test-runner", outcome_sha256: "0".repeat(64) } }, ANSWER, /outcome source/],
+  ["unattributed-hits", { hits: 2 }, ANSWER, /HITS>0/],
+  ["no-approvable-row", { rows: [P] }, ANSWER, /awaiting an approval/],
+  ["free-text-reason", {}, REASON, FREE_TEXT],
+  ["free-text-three-chars", {}, "abc", FREE_TEXT],
+  ["free-text-short", {}, "ab", FREE_TEXT],
+  ["answer-not-a-number", {}, "answer=x1", FREE_TEXT],
 ];
 
 caseBegin("refusals-leave-state-unchanged", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
@@ -107,27 +121,73 @@ test("refusals-leave-state-unchanged", () => {
     const repo = F.repo(name);
     const id = F.sid(name);
     F.seedPending(id, Object.assign({ rows: [A, B, P], head: F.headOf(repo) }, extra));
+    const cmd = reason === ANSWER ? F.answer(id).cmd : F.sentinel(reason);
     const before = pick(F.runTests(id));
-    const res = F.handle(id, F.sentinel(reason), cwd === "non-git" ? F.nonGitDir() : repo);
+    const res = F.handle(id, cmd, cwd === "non-git" ? F.nonGitDir() : repo);
     assert.equal(res.handled, true, `${name}: handled`);
     assert.match(res.unapplied, pattern, `${name}: refused aloud (info=${res.info})`);
     assert.deepEqual(pick(F.runTests(id)), before, `${name}: state unchanged`);
     assert.notEqual(F.runTests(id).completion_basis, F.BASIS, `${name}: no approval basis`);
+    assert.equal(F.usedAnswers(id).length, 0, `${name}: no answer consumed`);
   }
 });
 caseEnd();
 
-// The shortest accepted reason: 3 characters ("ab" is refused in REFUSALS).
-caseBegin("approve-three-char-reason", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
-test("approve-three-char-reason", () => {
-  const repo = F.repo("abc");
-  const head = F.headOf(repo);
-  const id = F.sid("abc");
-  F.seedPending(id, { rows: [A, P], head });
-  const res = F.handle(id, F.sentinel("abc"), repo);
-  assert.equal(res.unapplied, "", `nothing refused (info=${res.info})`);
-  assert.equal((F.runTests(id).baseline_unobserved_accept || {}).reason, "abc", "accept.reason");
-  assert.equal(F.runTests(id).completion_basis, F.BASIS, "completion_basis");
+// #3249 S4-3: the gate runs before approvalRejection, so a bad answer on a state the state check
+// would also refuse is refused for the answer; a held run_tests needs an over-limit answer.
+// holdRunTests(id) — three run_tests reentries put the step at the reentry limit (control-checked).
+function holdRunTests(id) {
+  F.appendEvents(id, [1, 2, 3].map((i) => ({ kind: "step_reentry", step: "run_tests", cause: "reset",
+    trigger_id: `reset:fx-3067-${id}-${i}`, provenance: "declared", origin: "fixture-3067" })));
+  const events = require("../lib/accept-answer-fixture").eventsOf(id);
+  assert.equal(mod("hooks/workflow-state/reentry").isReentryHeld(events, "run_tests"), true, `control: ${id} is held`);
+}
+caseBegin("accept-gate-before-state-check", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
+test("accept-gate-before-state-check", () => {
+  const cases = [ // [name, seed overrides, answer opts or a raw seq, held]
+    ["held-plain-answer", {}, {}, true],
+    ["unknown-seq", { unsettledDispatch: true }, 999, false],
+    ["other-accept-kind", { unsettledDispatch: true }, { accept: "run-tests-unrunnable" }, false],
+  ];
+  for (const [name, extra, o, held] of cases) {
+    const repo = F.repo(name);
+    const id = F.sid(name);
+    F.seedPending(id, Object.assign({ rows: [A], head: F.headOf(repo) }, extra));
+    if (held) holdRunTests(id);
+    const cmd = typeof o === "number" ? `echo "<<${F.SENTINEL_NAME}: answer=${o}>>"` : F.answer(id, o).cmd;
+    const before = pick(F.runTests(id));
+    const res = F.handle(id, cmd, repo);
+    assert.notEqual(res.unapplied, "", `${name}: refused (info=${res.info})`);
+    assert.doesNotMatch(res.unapplied, /has not settled/, `${name}: the gate answers before the state check`);
+    assert.deepEqual(pick(F.runTests(id)), before, `${name}: state unchanged`);
+    assert.equal(F.usedAnswers(id).length, 0, `${name}: nothing consumed`);
+  }
+});
+caseEnd();
+
+// A consumed answer cannot be named twice; a held run_tests passes once with an over-limit answer.
+caseBegin("answer-consumed-once-and-over-limit", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
+test("answer-consumed-once-and-over-limit", () => {
+  const AA = require("../lib/accept-answer-fixture");
+  const repo = F.repo("consumed");
+  const id = F.sid("consumed");
+  F.seedPending(id, { rows: [A, B, P], head: F.headOf(repo) });
+  const ans = F.answer(id);
+  AA.appendRaw(id, [AA.usedEvent(ans.seq, { step: "run_tests", accept: F.ACCEPT_KIND })]);
+  const before = pick(F.runTests(id));
+  const again = F.handle(id, ans.cmd, repo);
+  assert.notEqual(again.unapplied, "", `a consumed answer is refused (info=${again.info})`);
+  assert.deepEqual(pick(F.runTests(id)), before, "consumed: state unchanged");
+  assert.equal(F.usedAnswers(id).length, 1, "still one use");
+  const held = F.repo("held");
+  const hid = F.sid("held");
+  F.seedPending(hid, { rows: [A], head: F.headOf(held) });
+  holdRunTests(hid);
+  const over = F.answer(hid, { overLimit: true });
+  const res = F.handle(hid, over.cmd, held);
+  assert.equal(res.unapplied, "", `an over-limit answer passes once (info=${res.info})`);
+  assert.equal(F.runTests(hid).completion_basis, F.BASIS, "held: approved");
+  assert.deepEqual(F.usedAnswers(hid).map((u) => u.over_limit), [true], "held: the use is over-limit");
 });
 caseEnd();
 
@@ -140,7 +200,7 @@ test("refuse-head-moved-after-record", () => {
   const h1 = F.commit(repo, "src2.txt");
   assert.notEqual(h1, h0, "control: the fixture commit moved HEAD");
   const before = pick(F.runTests(id));
-  const res = F.handle(id, F.sentinel(REASON), repo);
+  const res = F.handle(id, F.answer(id).cmd, repo);
   assert.match(res.unapplied, /rejected/, `refused (info=${res.info})`);
   assert.match(res.unapplied, /bin\/run-tests-baseline/, "names the re-run");
   assert.deepEqual(pick(F.runTests(id)), before, "state unchanged");
@@ -154,12 +214,13 @@ test("tool-cwd-wins-over-repo-cwd", () => {
   const head = F.headOf(repo);
   const id = F.sid("toolcwd");
   F.seedPending(id, { rows: [A], head });
-  const bad = F.handle(id, F.sentinel(REASON), repo, F.nonGitDir());
+  const ans = F.answer(id);
+  const bad = F.handle(id, ans.cmd, repo, F.nonGitDir());
   assert.match(bad.unapplied, /HEAD of the session's worktree cannot be read/, `toolCwd non-git refuses despite a valid repoCwd (info=${bad.info})`);
   assert.notEqual(F.runTests(id).completion_basis, F.BASIS, "no approval from the losing repoCwd");
-  const ok = F.handle(id, F.sentinel(REASON), F.nonGitDir(), repo);
-  assert.equal(ok.unapplied, "", `toolCwd repo approves despite a non-git repoCwd (info=${ok.info})`);
-  assertApproved(id, head, [asTest(A)], "toolCwd");
+  const ok = F.handle(id, ans.cmd, F.nonGitDir(), repo);
+  assert.equal(ok.unapplied, "", `toolCwd repo approves despite a non-git repoCwd; the refused answer was not consumed (info=${ok.info})`);
+  assertApproved(id, head, [asTest(A)], "toolCwd", ans);
 });
 caseEnd();
 
@@ -174,16 +235,17 @@ test("tool-cwd-fallback-and-msys", () => {
     const head = F.headOf(repo);
     const id = F.sid(`cwd-${name}`);
     F.seedPending(id, { rows: [A], head });
-    const res = F.handle(id, F.sentinel(REASON), repoSide ? repo : F.nonGitDir(), toolCwd === "msys" ? msys(repo) : toolCwd);
+    const ans = F.answer(id);
+    const res = F.handle(id, ans.cmd, repoSide ? repo : F.nonGitDir(), toolCwd === "msys" ? msys(repo) : toolCwd);
     assert.equal(res.unapplied, "", `${name}: nothing refused (info=${res.info})`);
-    assertApproved(id, head, [asTest(A)], `toolCwd ${name}`);
+    assertApproved(id, head, [asTest(A)], `toolCwd ${name}`, ans);
   }
 });
 caseEnd();
 
 caseBegin("refuse-without-session","hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
 test("refuse-without-session", () => {
-  const res = F.handle(null, F.sentinel(REASON), F.TMP);
+  const res = F.handle(null, F.sentinel("answer=1"), F.TMP);
   assert.equal(res.handled, true, "handled");
   assert.match(res.unapplied, /session/i, "refused for the missing session");
 });
@@ -218,10 +280,10 @@ caseBegin("completion-note-discloses-the-approval", "hooks/lib/run-tests-complet
 test("completion-note-discloses-the-approval", () => {
   const note = mod("hooks/lib/run-tests-completion-note.js");
   assert.equal(note.BASELINE_UNOBSERVED_BASIS, F.BASIS, "basis constant exported");
-  const { id } = approve("note");
+  const { id, ans } = approve("note");
   const line = String(note.completionNote(F.runTests(id)));
   assert.ok(line.startsWith("- Unverified tests: 2 failing test(s) accepted by the user without a base observation (details: "), line);
-  assert.ok(line.endsWith("; reason: `" + REASON + "`)"), `ends with the reason: ${line}`);
+  assert.ok(line.endsWith("; reason: `" + ans.display + "`)"), `ends with the answer's display: ${line}`);
   for (const d of [A[2], B[2]]) assert.ok(line.includes(d), `names ${d}: ${line}`);
   assert.ok(!line.includes(P[2]) && !line.includes("\n"), `one line, no proof row: ${line}`);
 });
@@ -298,9 +360,10 @@ test("workflow-mark-dispatches-the-sentinel", () => {
   const head = F.headOf(repo);
   const id = F.sid("hook");
   F.seedPending(id, { rows: [A], head });
-  const r = runMark(bashPayload(F.sentinel(REASON), { sid: id, cwd: repo }), { cwd: repo });
+  const ans = F.answer(id);
+  const r = runMark(bashPayload(ans.cmd, { sid: id, cwd: repo }), { cwd: repo });
   assert.doesNotMatch(r.stdout + r.stderr, /no handler for this sentinel/, "a handler is registered");
-  assertApproved(id, head, [asTest(A)], "via workflow-mark.js");
+  assertApproved(id, head, [asTest(A)], "via workflow-mark.js", ans);
 });
 caseEnd();
 
@@ -329,13 +392,14 @@ test("workflow-mark-cwd-priority-and-fallback", () => {
     seedFrom(dirs[procSide], id, { rows: [A], head });
     assert.equal(String(F.readState(id).cwd || "").replace(/\\/g, "/").toLowerCase(), dirs[procSide].toLowerCase(),
       `${name}: control: the session cwd is the process-cwd repo`);
+    const ans = F.answer(id);
     const before = pick(F.runTests(id));
-    const payload = bashPayload(F.sentinel(REASON), { sid: id });
+    const payload = bashPayload(ans.cmd, { sid: id });
     if (toolSide !== undefined) payload.tool_input.cwd = toolSide === "" ? "" : dirs[toolSide];
     const r = runMark(payload, { cwd: dirs[procSide], env: { CLAUDE_PROJECT_DIR: undefined } });
     if (approved) {
       assert.equal(infoFailure(r, /RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED/), null, `${name}: approval message`);
-      assertApproved(id, head, [asTest(A)], `workflow-mark ${name}`);
+      assertApproved(id, head, [asTest(A)], `workflow-mark ${name}`, ans);
     } else {
       assert.equal(unappliedFailure(r, /rejected/), null, `${name}: refused aloud`);
       assert.deepEqual(pick(F.runTests(id)), before, `${name}: state unchanged`);
@@ -360,6 +424,7 @@ caseEnd();
 const RA = (step, reason) => `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: ${reason}>>"`;
 const RA_CASES = [ // [name, command, strict match expected]
   ["valid", RA("run_tests", REASON), true],
+  ["valid-answer-form", RA("run_tests", "answer=12"), true],
   ["valid-plan-step", RA("outline", "abc"), true],
   ["step-upper-case", RA("RUN_TESTS", REASON), false],
   ["step-empty", RA("", REASON), false],
@@ -391,11 +456,15 @@ test("workflow-mark-dispatches-reentry-approved", () => {
     const sid = X.session("ra", "run_tests", []);
     X.F.append(sid, [1, 2, 3].map((i) => X.reentryEv("run_tests", "reset", `reset:fx-ra-${i}`)));
     assert.equal(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, "fixture: run_tests is held");
-    const r = runMark(bashPayload(RA("run_tests", REASON), { sid, cwd: E.REPO }), { cwd: E.REPO, env: X.childEnv(E) });
+    // #3249: the reason names an over-limit human answer; its display text is the recorded reason.
+    const AA = require("../lib/accept-answer-fixture");
+    const seq = AA.seedAnswer(sid, { step: "run_tests", accept: "reentry-approval", overLimit: true });
+    const r = runMark(bashPayload(RA("run_tests", `answer=${seq}`), { sid, cwd: E.REPO }), { cwd: E.REPO, env: X.childEnv(E) });
     assert.doesNotMatch(r.stdout + r.stderr, /no handler for this sentinel/, "a handler is registered");
     const rec = X.ofKind(sid, "reentry_approval", "run_tests");
     assert.equal(rec.length, 1, `one reentry_approval via workflow-mark.js: ${JSON.stringify(rec)} rc=${r.code} ${r.stdout}${r.stderr}`);
-    assert.equal(rec[0].reason, REASON, "the reason is recorded");
+    assert.equal(rec[0].reason, AA.display(seq, AA.question("run_tests", "reentry-approval", true)), "the answer's display is recorded");
+    assert.equal(rec[0].answer_seq, seq, "answer_seq is recorded");
     assert.equal(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), false, "the hold is released");
   } finally { E.cleanup(); }
 });

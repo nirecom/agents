@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # tests/hooks/feature-2501-run-tests-unrunnable-accept/missing-file.sh
 # Tests: hooks/workflow-mark/run-tests-accept-handler.js, hooks/workflow-run-tests.js, hooks/workflow-mark.js
-# Tags: TL2, hooks, workflow-mark, run-tests, unrunnable, missing-test-file, escape-hatch, test-lang-exception:e2e, scope:issue-specific
+# Tags: TL2, hooks, workflow-mark, run-tests, unrunnable, missing-test-file, escape-hatch, test-lang-exception:e2e, accept-answer, scope:issue-specific
 # #2646: an UNRUNNABLE caused by a missing test file is a broken test path, not a missing
 # runtime, so the accept sentinel refuses it. The run-tests hook records the count as
 # unrunnable_missing_files on a contract-unrunnable run; the handler reads only that field.
@@ -25,7 +25,7 @@ while IFS='|' read -r label kind want_missing want_runtimes; do
   assert_eq "$label recorded runtimes: $(st field "$sid" run_tests unrunnable_runtimes)" \
     "$label recorded runtimes: $want_runtimes"
   before="$(snap "$sid")"
-  out="$(mark "$sid" "$(acc_cmd "$REASON_OK")")"
+  out="$(mark "$sid" "$(acc_cmd "answer=$(seed_ans "$sid")")")"
   assert_eq "$label state unchanged: $(snap "$sid")" "$label state unchanged: $before"
   assert_eq "$label still pending: $(st field "$sid" run_tests status)" "$label still pending: pending"
   assert_eq "$label no accept recorded: $(st field "$sid" run_tests completion_basis)" \
@@ -44,7 +44,7 @@ sid="f2646-acc-runtime-only"
 setup_run "$sid" unrun
 assert_eq "runtime-only recorded missing files: $(st field "$sid" run_tests unrunnable_missing_files)" \
   "runtime-only recorded missing files: 0"
-mark "$sid" "$(acc_cmd "$REASON_OK")" >/dev/null
+mark "$sid" "$(acc_cmd "answer=$(seed_ans "$sid")")" >/dev/null
 assert_eq "runtime-only status: $(st field "$sid" run_tests status)" "runtime-only status: complete"
 assert_eq "runtime-only basis: $(st field "$sid" run_tests completion_basis)" \
   "runtime-only basis: unrunnable-accepted"
@@ -57,7 +57,7 @@ st seed "$sid" write_tests complete >/dev/null
 st seed "$sid" run_tests pending last_run_failed false contract_absent false run_outcome unrunnable \
   unrunnable_count 2 unrunnable_runtimes "Pester>=5.0" >/dev/null
 assert_eq "old-state key absent: $(st field "$sid" run_tests unrunnable_missing_files)" "old-state key absent: (absent)"
-mark "$sid" "$(acc_cmd "$REASON_OK")" >/dev/null
+mark "$sid" "$(acc_cmd "answer=$(seed_ans "$sid")")" >/dev/null
 assert_eq "old-state status: $(st field "$sid" run_tests status)" "old-state status: complete"
 assert_eq "old-state basis: $(st field "$sid" run_tests completion_basis)" "old-state basis: unrunnable-accepted"
 assert_eq "old-state key still absent: $(st field "$sid" run_tests unrunnable_missing_files)" \
@@ -71,7 +71,7 @@ st seed "$sid" write_tests complete >/dev/null
 st seed "$sid" run_tests pending last_run_failed false contract_absent false run_outcome unrunnable \
   unrunnable_count 3 unrunnable_runtimes "Pester>=5.0" unrunnable_missing_files 1 >/dev/null
 before="$(snap "$sid")"
-out="$(mark "$sid" "$(acc_cmd "$REASON_OK")")"
+out="$(mark "$sid" "$(acc_cmd "answer=$(seed_ans "$sid")")")"
 assert_eq "seeded state unchanged: $(snap "$sid")" "seeded state unchanged: $before"
 assert_eq "seeded no accept recorded: $(st field "$sid" run_tests completion_basis)" \
   "seeded no accept recorded: (absent)"
@@ -84,7 +84,7 @@ case_begin "next-run-tombstones-missing-files" "hooks/workflow-run-tests.js"
 sid="f2646-tomb"
 setup_run "$sid" allmissing
 assert_eq "tomb fixture count: $(st field "$sid" run_tests unrunnable_missing_files)" "tomb fixture count: 2"
-mark "$sid" "$(acc_cmd "$REASON_OK")" >/dev/null
+mark "$sid" "$(acc_cmd "answer=$(seed_ans "$sid")")" >/dev/null
 run_hook "$sid" 0 "$OUT_GREEN"
 assert_eq "tomb status after green: $(st field "$sid" run_tests status)" "tomb status after green: complete"
 assert_eq "tomb count after green: $(st field "$sid" run_tests unrunnable_missing_files)" \
@@ -99,6 +99,6 @@ setup_run "$sid" worker-missing
 assert_eq "worker status: $(st field "$sid" run_tests status)" "worker status: pending"
 assert_eq "worker missing files: $(st field "$sid" run_tests unrunnable_missing_files)" "worker missing files: 2"
 assert_eq "worker runtimes: $(st field "$sid" run_tests unrunnable_runtimes)" "worker runtimes: Pester>=5.0"
-mark "$sid" "$(acc_cmd "$REASON_OK")" >/dev/null
+mark "$sid" "$(acc_cmd "answer=$(seed_ans "$sid")")" >/dev/null
 assert_eq "worker accept refused: $(st field "$sid" run_tests status)" "worker accept refused: pending"
 case_end

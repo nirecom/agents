@@ -6,8 +6,8 @@
 // pending (#3038: complete, or pending with a current-window review row) writes exactly one
 // step_reentry in the same batch (trigger ids per S3), never twice for one trigger and never for any other step; the excluded origins (workflow-init,
 // cycle boundary, session-inherit) do not throw; any other unrecorded complete -> pending throws
-// reentry-unrecorded; the reentry window opens at a cycle boundary / session-inherit clear, and a
-// re-emitted workflow_init complete records reset reentries instead of reopening it.
+// reentry-unrecorded; the reentry count spans the whole stream (#3249), only the review round range
+// restarts at a cycle boundary, and a re-emitted workflow_init complete records reset reentries.
 // TL3 gap: post-push-workflow-reset.js (a script, not a module) is covered only by the backstop.
 
 const { test, after } = require("node:test");
@@ -36,7 +36,7 @@ test("step_reentry / reentry_approval / reentry_ask validate, malformed ones thr
     ev({ kind: "step_reentry", step: "outline", cause: "audit-block", trigger_id: "audit:run-0001" }),
     ev({ kind: "step_reentry", step: "review_tests", cause: "stale-test-review", trigger_id: "review_tests-complete:9" }),
     ev({ kind: "step_reentry", step: "docs", cause: "reset", trigger_id: "reset:4", approved_by: "reset-gate", ask_seq: 3 }),
-    ev({ kind: "reentry_approval", step: "docs", reason: "user said retry" }),
+    ev({ kind: "reentry_approval", step: "docs", reason: "user said retry", answer_seq: 7 }),
     ev({ kind: "reentry_ask", target: "write_code", steps: ["write_code", "run_tests"], tool_use_id: "toolu_1" }),
   ];
   for (const e of ok) assert.doesNotThrow(() => validateEvent(e), JSON.stringify(e));
@@ -47,8 +47,10 @@ test("step_reentry / reentry_approval / reentry_ask validate, malformed ones thr
     ev({ kind: "step_reentry", step: "docs", cause: "reset", trigger_id: "reset:4", approved_by: "reset-gate" }),
     ev({ kind: "step_reentry", step: "docs", cause: "reset", trigger_id: "reset:4", approved_by: "user", ask_seq: 3 }),
     { kind: "step_reentry", step: "docs", cause: "reset", trigger_id: "reset:4", origin: "fixture-3143" },
-    ev({ kind: "reentry_approval", step: "docs", reason: "a>" }),
-    ev({ kind: "reentry_approval", step: "docs", reason: " ab " }),
+    ev({ kind: "reentry_approval", step: "docs", reason: "a>", answer_seq: 7 }),
+    ev({ kind: "reentry_approval", step: "docs", reason: " ab ", answer_seq: 7 }),
+    ev({ kind: "reentry_approval", step: "docs", reason: "user said retry" }),
+    ev({ kind: "reentry_approval", step: "docs", reason: "user said retry", answer_seq: "7" }),
     ev({ kind: "reentry_ask", target: "write_code", steps: [], tool_use_id: "toolu_1" }),
     ev({ kind: "reentry_ask", target: "write_code", steps: ["bogus"], tool_use_id: "toolu_1" }),
     ev({ kind: "reentry_ask", target: "write_code", steps: ["write_code"], tool_use_id: "" }),
@@ -288,27 +290,29 @@ test("the excluded origins (workflow-init, cycle-boundary, session-inherit) do n
 });
 caseEnd();
 
-caseBegin("reentry-window", "hooks/workflow-state/reentry");
-test("the window opens at the last cycle boundary or session-inherit clear of the step, never at a workflow-init clear", () => {
-  const reentryWindow = X.reentry("reentryWindow");
+// #3249 S1: the reentry count spans the whole stream (no clear and no boundary restarts it); only the
+// review round range restarts, at the last cycle_boundary (roundWindow, no step argument).
+caseBegin("reentry-count-spans-stream", "hooks/workflow-state/reentry");
+test("no clear (reset, workflow-init, session-inherit) and no cycle boundary restarts the count; roundWindow opens at the last boundary only", () => {
+  const roundWindow = X.reentry("roundWindow");
   const countReentries = X.reentry("countReentries");
   const sid = X.session("win", "review_security", ["write_code", "write_code"]);
+  const createdAt = F.raw(sid).created_at;
   assert.strictEqual(countReentries(X.events(sid), "write_code"), 2);
-  assert.strictEqual(reentryWindow(X.events(sid), "write_code").openSeq, 0, "no boundary yet");
+  assert.deepStrictEqual(roundWindow(X.events(sid), createdAt), { openSeq: 0, openAt: createdAt }, "no boundary yet: the stream head");
   F.append(sid, [ev({ kind: "step_annotations_cleared", step: "write_code", origin: "reset-sentinel" })]);
-  assert.strictEqual(countReentries(X.events(sid), "write_code"), 2, "a reset clear does not open the window");
   F.append(sid, [ev({ kind: "step_annotations_cleared", step: "write_code", origin: "workflow-init-downstream-reset" })]);
-  assert.strictEqual(countReentries(X.events(sid), "write_code"), 2, "a workflow-init clear is repeatable, so it does not open the window");
   const { INHERIT_ORIGIN } = F.mod("hooks/workflow-state/inheritance/apply.js");
   F.append(sid, [ev({ kind: "step_annotations_cleared", step: "write_code", origin: INHERIT_ORIGIN })]);
-  const inheritSeq = X.lastSeq(sid, () => true);
-  assert.strictEqual(reentryWindow(X.events(sid), "write_code").openSeq, inheritSeq);
-  assert.strictEqual(countReentries(X.events(sid), "write_code"), 0);
-  assert.strictEqual(countReentries(X.events(sid), "run_tests"), 2, "another step's inherit clear does not open this step's window");
-  assert.strictEqual(reentryWindow(X.events(sid), "run_tests").openSeq, 0);
+  assert.strictEqual(countReentries(X.events(sid), "write_code"), 2, "a session-inherit clear keeps the count");
+  assert.strictEqual(roundWindow(X.events(sid), createdAt).openSeq, 0, "a session-inherit clear does not open the round range");
   F.append(sid, [X.reentryEv("run_tests", "reset", "reset:w1"), F.cycleBoundary(1)]);
-  const cbSeq = X.lastSeq(sid, (e) => e.kind === "cycle_boundary");
-  assert.strictEqual(reentryWindow(X.events(sid), "run_tests").openSeq, cbSeq);
-  assert.strictEqual(countReentries(X.events(sid), "run_tests"), 0);
+  const cb = X.events(sid).filter((e) => e.kind === "cycle_boundary").pop();
+  assert.deepStrictEqual(roundWindow(X.events(sid), createdAt), { openSeq: cb.seq, openAt: cb.at }, "the round range opens at the boundary");
+  assert.strictEqual(countReentries(X.events(sid), "run_tests"), 3, "a cycle boundary keeps the count");
+  assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, "and the hold");
+  const W = F.mod("hooks/workflow-state/reentry/window.js");
+  assert.strictEqual(W.reentryWindow, undefined, "reentryWindow is replaced by roundWindow");
+  assert.strictEqual(W.opensWindow, undefined, "opensWindow is gone");
 });
 caseEnd();

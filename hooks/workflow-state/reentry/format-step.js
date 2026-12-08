@@ -3,7 +3,7 @@
 // the reentry of that step as the review record reads it (#3143).
 
 const fs = require("fs");
-const { reentryWindow, reentriesOf } = require("./window");
+const { roundWindow, reentriesOf } = require("./window");
 
 // A format without a step (pm-review, code reviews outside a step) is always reentry 0.
 const STEP_OF_FORMAT = Object.freeze({
@@ -32,7 +32,7 @@ function readReentry(sid, format) {
   const last = list.length ? list[list.length - 1] : null;
   return {
     state: "present", reentry: list.length, cause: last ? last.cause : null, headSeq,
-    openAt: reentryWindow(st.events, step, st.created_at).openAt,
+    openAt: roundWindow(st.events, st.created_at).openAt,
   };
 }
 

@@ -1,7 +1,7 @@
 "use strict";
 // approval.js — the user approval of failing tests the base could not observe (#3067).
 // `record` prints approvalHint on exit 1 / 8; the workflow-mark handler for
-// WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED checks approvalRejection and writes
+// WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED runs acceptGate (#3249), checks approvalRejection and writes
 // approvalEvents inside one appendEvents builder. What is approvable lives in disposition.js;
 // a pre-#3072 row (no base_observation) or an unknown observation is refused first (preconditions.js).
 
@@ -11,7 +11,9 @@ const pre = require(path.join(__dirname, "preconditions"));
 const { BASELINE_UNOBSERVED_BASIS } =
   require(path.join(__dirname, "..", "..", "..", "..", "hooks", "lib", "run-tests-completion-note"));
 
-const APPROVAL_SENTINEL_FORM = "echo \"<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: {reason}>>\"";
+const APPROVAL_SENTINEL_FORM = "echo \"<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: answer=<seq>>>\"";
+const ACCEPT_KIND = "run-tests-baseline-unobserved";
+const DIALOG_STEP = "bin/accept-approval-dialog --session <sid> --step run_tests --accept run-tests-baseline-unobserved";
 const HEAD_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const RERUN_BASELINE = "re-run bin/run-tests-baseline in the session's worktree";
 
@@ -27,7 +29,8 @@ function approvalHint(entry, entries) {
   if (!a.ok) return null;
   const details = [...new Set(a.rows.map((e) => e.detail))].join(", ");
   return `\n${a.rows.length} failing test(s) were never observed at the base (${details}). ` +
-    `If the user approves them without a base observation, run: ${APPROVAL_SENTINEL_FORM}`;
+    `To ask the user to approve them without a base observation, show the dialog of \`${DIALOG_STEP}\` ` +
+    `with AskUserQuestion; once they approve, read the seq with \`${DIALOG_STEP} --latest\` and run: ${APPROVAL_SENTINEL_FORM}`;
 }
 
 // approvalRejection({ sessionId, entry, currentHead }) — why the approval is refused, or null.
@@ -74,4 +77,4 @@ function approvalEvents(entry, reason, origin) {
   ];
 }
 
-module.exports = { APPROVAL_SENTINEL_FORM, HEAD_RE, approvalHint, approvalRejection, approvalEvents };
+module.exports = { APPROVAL_SENTINEL_FORM, ACCEPT_KIND, DIALOG_STEP, HEAD_RE, approvalHint, approvalRejection, approvalEvents };

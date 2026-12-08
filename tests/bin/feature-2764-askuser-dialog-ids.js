@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tests/bin/feature-2764-askuser-dialog-ids.js
 // Tests: bin/check-askuser-dialog-ids, bin/lib/check-askuser-dialog-ids.js, hooks/lib/askuser-dialog-levels.js, hooks/lib/askuser-dialog-levels.json
-// Tags: TL2, bin, askuserquestion, dialog-id, auto-user-input-risk-level, classification-table, allowlist, table-driven, jev, scope:issue-specific, pwsh-not-required
+// Tags: TL2, bin, askuserquestion, dialog-id, auto-user-input-risk-level, classification-table, allowlist, table-driven, jev, accept-answer, scope:issue-specific, pwsh-not-required
 // #2764: every AskUserQuestion line of skills/ carries a dialog ID or an askuser-none note, every
 // ID is in the classification table, the low set is exactly the four reviewed dialogs, and the
 // checker reports each violation code on a fixture tree. TL3 gap: none; the checker reads files only.
@@ -404,5 +404,23 @@ test("upstream-copy.accept-unfixed is one high row, at the level of glossary-dri
   assert.ok(typeof mine[0].reason === "string" && mine[0].reason.trim() !== "", "the row carries a reason");
   const { classify } = require(path.join(REPO, "hooks", "lib", "askuser-dialog-levels.js"));
   assert.strictEqual((classify("upstream-copy.accept-unfixed") || {}).level, "high", "classify");
+});
+caseEnd();
+
+// #3249: the accept dialog that turns a human Approve into an `accept_answer` is a high approval
+// dialog whose metadata.source carries a `~v1;s=;a=;o=` payload, so its ID is a payload dialog ID.
+caseBegin("accept-approval-dialog-level", "hooks/lib/askuser-dialog-levels.json");
+test("workflow.accept-approval is one high row and a payload dialog ID", () => {
+  const ID = "workflow.accept-approval";
+  const mine = realRows().filter((r) => r.id === ID);
+  assert.strictEqual(mine.length, 1, `${ID} has exactly one row`);
+  assert.strictEqual(mine[0].level, "high");
+  assert.strictEqual(mine[0].steps, undefined, "a high row declares no steps");
+  assert.ok(typeof mine[0].reason === "string" && mine[0].reason.trim() !== "", "the row carries a reason");
+  const L = require(path.join(REPO, "hooks", "lib", "askuser-dialog-levels.js"));
+  assert.ok(L.PAYLOAD_DIALOG_IDS.includes(ID), "listed in PAYLOAD_DIALOG_IDS");
+  const raw = `${ID}~v1;s=run_tests;a=run-tests-unrunnable;o=0`;
+  assert.strictEqual(L.normalizeDialogId(raw), ID, "the payload is dropped on normalize");
+  assert.strictEqual((L.classify(L.normalizeDialogId(raw)) || {}).level, "high", "classify after normalize");
 });
 caseEnd();

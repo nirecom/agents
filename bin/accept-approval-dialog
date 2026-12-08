@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+"use strict";
+// bin/accept-approval-dialog — the accept dialog an accept sentinel names (#3249).
+//
+// Usage:
+//   accept-approval-dialog --session <sid> --step <step> --accept <kind>           print the dialog
+//   accept-approval-dialog --session <sid> --step <step> --accept <kind> --latest  print ANSWER_SEQ=<n>
+//
+// The dialog form prints DIALOG_SOURCE=<payload> (o=1 when the step is reentry-held), QUESTION=, and
+// one LABEL= per option. Issue one AskUserQuestion with that question and labels and metadata.source
+// set to the payload verbatim; hooks/record-accept-answer.js records a human Approve as accept_answer.
+// --latest prints the seq of the newest matching accept_answer, or exits 1 when there is none or it is
+// unusable (consumed, before the last cycle boundary, or before a later reentry of the step).
+// Exits 2 on a malformed request. Contract: docs/architecture/claude-code/accept-answer-gate.md.
+
+const path = require("path");
+const ROOT = path.join(__dirname, "..");
+const { readState, VALID_STEPS } = require(path.join(ROOT, "hooks", "workflow-state"));
+const { isReentryHeld, answerUnusableReason } = require(path.join(ROOT, "hooks", "workflow-state", "reentry"));
+const { ACCEPTS, encode, questionFor } = require(path.join(ROOT, "hooks", "lib", "accept-answer-source"));
+
+const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
+const TOOL = "accept-approval-dialog";
+
+function usageError(message) {
+  process.stderr.write(`${TOOL}: ${message}\n`);
+  process.exit(2);
+}
+
+function parseArgs(argv) {
+  const o = { session: null, step: null, accept: null, latest: false };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--session") o.session = argv[++i] || null;
+    else if (argv[i] === "--step") o.step = argv[++i] || null;
+    else if (argv[i] === "--accept") o.accept = argv[++i] || null;
+    else if (argv[i] === "--latest") o.latest = true;
+    else usageError(`unknown argument: ${argv[i]}`);
+  }
+  if (!o.session || !SESSION_ID_RE.test(o.session)) usageError("--session is required and must match /^[A-Za-z0-9_-]+$/");
+  if (!o.step || !VALID_STEPS.includes(o.step)) usageError(`--step must be one of: ${VALID_STEPS.join(", ")}`);
+  if (!o.accept || !ACCEPTS.includes(o.accept)) usageError(`--accept must be one of: ${ACCEPTS.join(", ")}`);
+  return o;
+}
+
+function eventsOf(session) {
+  let state;
+  try { state = readState(session); } catch { return null; }
+  return (state && Array.isArray(state.events)) ? state.events : null;
+}
+
+function main() {
+  const o = parseArgs(process.argv.slice(2));
+  const events = eventsOf(o.session);
+  if (!events) {
+    process.stderr.write(`${TOOL}: no workflow state for session ${o.session}\n`);
+    process.exit(1);
+  }
+  if (o.latest) {
+    const hit = events.filter((e) => e && e.kind === "accept_answer" && e.step === o.step && e.accept === o.accept).pop();
+    if (!hit) {
+      process.stderr.write(`${TOOL}: no accept_answer for ${o.accept} on ${o.step}; show the dialog first\n`);
+      process.exit(1);
+    }
+    const unusable = answerUnusableReason(events, hit);
+    if (unusable) {
+      process.stderr.write(`${TOOL}: no usable accept_answer for ${o.accept} on ${o.step} (${unusable}); show the dialog again\n`);
+      process.exit(1);
+    }
+    process.stdout.write(`ANSWER_SEQ=${hit.seq}\n`);
+    return;
+  }
+  const d = { step: o.step, accept: o.accept, over_limit: isReentryHeld(events, o.step) };
+  const q = questionFor(d);
+  process.stdout.write(`DIALOG_SOURCE=${encode(d)}\nQUESTION=${q.question}\n`);
+  for (const opt of q.options) process.stdout.write(`LABEL=${opt.label}\nDESCRIPTION=${opt.description}\n`);
+}
+
+main();

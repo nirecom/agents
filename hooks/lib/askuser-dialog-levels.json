@@ -22,6 +22,7 @@
     { "id": "codex-review-loop.review-record-exit", "level": "high", "reason": "Approval: a --reason exit of the review record (accept-gap)." },
     { "id": "codex-review-loop.unchanged-rerun", "level": "high", "reason": "Recovery: the artifact did not change between rounds." },
     { "id": "codex-review-loop.upstream-inconsistency", "level": "high", "reason": "Approval: the options include accepting the inconsistency." },
+    { "id": "workflow.accept-approval", "level": "high", "reason": "Approval: the human answer an accept or reentry-approval sentinel names to settle a step without a review." },
     { "id": "pm-pre-pr-contact.owner-unresolved", "level": "high", "reason": "Recovery: the owner of closes_issues is undecidable or more than one PM." },
     { "id": "pm-pre-pr-contact.pm-missing", "level": "high", "reason": "Recovery: the assigned PM is not in ListAgents." },
     { "id": "pm-pre-pr-contact.ack-failed", "level": "high", "reason": "Recovery: the PM ack timed out or did not verify." },

@@ -7,4 +7,5 @@ module.exports = Object.assign({},
   require("./window"),
   require("./count"),
   require("./reenters"),
-  require("./record"));
+  require("./record"),
+  require("./accept-gate"));

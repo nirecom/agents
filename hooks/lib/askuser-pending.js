@@ -1,7 +1,8 @@
 // hooks/lib/askuser-pending.js
 // The pending-entry file an AskUserQuestion PreToolUse hook leaves for its PostToolUse partner, paired
 // by tool_use_id: `<state dir>/<sid>.<kind>`, JSON {version:1, session_id, pending:[], records:[]}.
-// One file per kind (finding-filing-approval, upstream-b-pending), so no writer takes another's entry.
+// One file per kind (finding-filing-approval, upstream-b-pending, accept-answer-pending), so no writer
+// takes another's entry.
 // Every read-modify-write first claims the exact bytes it read with consumeExactFile, then recreates
 // the file with exclusive create (wx); a lost claim or EEXIST retries from a fresh read, never overwrites.
 "use strict";
@@ -12,6 +13,7 @@ const { consumeExactFile } = require("./consume-exact-file");
 
 const MUTATE_ATTEMPTS = 5;
 const UPSTREAM_B_PENDING_KIND = "upstream-b-pending";
+const ACCEPT_ANSWER_PENDING_KIND = "accept-answer-pending";
 
 function readRaw(file) {
   try { return fs.readFileSync(file, "utf8"); } catch (e) {
@@ -91,4 +93,4 @@ function pendingStore(kind) {
   return { kind, pathFor, emptyFile, parse, readRaw, mutate, addPending, takePendingAndRecord };
 }
 
-module.exports = { UPSTREAM_B_PENDING_KIND, pendingStore, readRaw };
+module.exports = { UPSTREAM_B_PENDING_KIND, ACCEPT_ANSWER_PENDING_KIND, pendingStore, readRaw };

@@ -232,6 +232,7 @@
       "Bash(echo \"<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED: *>>\")",
+      "Bash(echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_GLOSSARY_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_ABORT_ACCEPTED: *>>\")",
@@ -849,6 +850,11 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/record-upstream-b-answer.js\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/record-accept-answer.js\"",
             "timeout": 5
           }
         ]

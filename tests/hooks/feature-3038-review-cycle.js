@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-state/reentry/reenters.js, hooks/workflow-state/reentry/window.js, hooks/workflow-state/upstream-b/valid.js, bin/lib/review-loop-upstream/review-cycle.js
-// Tags: TL2, step-reentry, review-cycle, upstream-b, migration, table-driven, scope:issue-specific, pwsh-not-required
+// Tags: TL2, step-reentry, review-cycle, upstream-b, migration, table-driven, scope:issue-specific, pwsh-not-required, reentry-limit
 // #3038 path 3b, JS side (detail S3-5, S3-6, S3-9): the review cycle of a step is derived from the stream
 // (1 + its step_reentry events + the events that open its window), never read from <format>-review-cycle.txt.
 // Only the step's own window openers move it; isLatestRun compares with it; the CLI prints it and stops
@@ -35,7 +35,7 @@ let n = 0;
 const id = (tag) => `toolu_c_${tag}_${++n}`;
 
 caseBegin("cycle-monotonic", "hooks/workflow-state/reentry/reenters.js");
-test("reviewCycleOf: 1 + step_reentry (whole stream) + own window openers; monotonic, no collision after a boundary", () => {
+test("reviewCycleOf: 1 + step_reentry (whole stream) + boundaries + own cycle clears; monotonic, no collision after a boundary", () => {
   const events = [];
   const seen = [];
   const step = (label, add, want) => {
@@ -58,14 +58,41 @@ test("reviewCycleOf: 1 + step_reentry (whole stream) + own window openers; monot
 });
 caseEnd();
 
-caseBegin("opens-window-shared", "hooks/workflow-state/reentry/window.js");
-test("window.js exports opensWindow, the one predicate reentryWindow and reviewCycleOf share", () => {
+// #3249: the reentry window is gone (opensWindow / reentryWindow removed); the origins that move the
+// review cycle are pinned in their own constant so reviewCycleOf keeps the value cycle-monotonic checks.
+caseBegin("review-cycle-origins-pinned", "hooks/workflow-state/reentry/constants.js");
+test("constants.js pins REVIEW_CYCLE_ORIGINS; window.js no longer exports opensWindow", () => {
+  const C = F.mod("hooks/workflow-state/reentry/constants.js");
+  assert.deepStrictEqual(C.REVIEW_CYCLE_ORIGINS, ["cycle-boundary", "session-inherit"], "the cycle-moving origins");
+  assert.strictEqual(C.WINDOW_ORIGINS, undefined, "WINDOW_ORIGINS is removed");
   const W = F.mod("hooks/workflow-state/reentry/window.js");
-  assert.strictEqual(typeof W.opensWindow, "function", "opensWindow is exported");
-  assert.strictEqual(W.opensWindow({ kind: "cycle_boundary" }, "detail"), true);
-  assert.strictEqual(W.opensWindow({ kind: "step_annotations_cleared", step: "detail", origin: "session-inherit" }, "detail"), true);
-  assert.strictEqual(W.opensWindow({ kind: "step_annotations_cleared", step: "outline", origin: "session-inherit" }, "detail"), false);
-  assert.strictEqual(W.opensWindow({ kind: "step_annotations_cleared", step: "detail", origin: "workflow-init-downstream-reset" }, "detail"), false);
+  assert.strictEqual(W.opensWindow, undefined, "opensWindow is removed");
+  assert.strictEqual(W.reentryWindow, undefined, "reentryWindow is removed");
+});
+caseEnd();
+
+// #3249: the round range opens at the LAST cycle_boundary only; no other event moves it, and the reentry
+// count ignores it.
+caseBegin("round-window-last-boundary", "hooks/workflow-state/reentry/window.js");
+test("roundWindow: the last cycle_boundary's {seq, at}; none -> stream head; clears never open it; reentriesOf spans boundaries", () => {
+  const W = F.mod("hooks/workflow-state/reentry/window.js");
+  const at = (n) => F.isoAt(n);
+  const b1 = { kind: "cycle_boundary", seq: 1, at: at(1) };
+  const b2 = { kind: "cycle_boundary", seq: 2, at: at(2) };
+  assert.deepStrictEqual(W.roundWindow([b1, b2], "created"), { openSeq: 2, openAt: at(2) }, "two boundaries: the last one");
+  assert.deepStrictEqual(W.roundWindow([b1, { kind: "step_reentry", step: "detail", seq: 2 }], "created"),
+    { openSeq: 1, openAt: at(1) }, "a later non-boundary event does not move it");
+  assert.deepStrictEqual(W.roundWindow([], "created"), { openSeq: 0, openAt: "created" }, "no boundary: the stream head");
+  assert.deepStrictEqual(W.roundWindow(undefined), { openSeq: 0, openAt: null }, "no events, no createdAt");
+  assert.deepStrictEqual(W.roundWindow([null, 7, "x", b1], null), { openSeq: 1, openAt: at(1) }, "non-object entries are skipped");
+  assert.deepStrictEqual(W.roundWindow([{ kind: "cycle_boundary", seq: "3" }], "c"), { openSeq: 0, openAt: null },
+    "a boundary without an integer seq or at: 0 and null");
+  const clears = ["session-inherit", "cycle-boundary"].map((origin, i) =>
+    ({ kind: "step_annotations_cleared", step: "detail", origin, seq: 3 + i, at: at(3 + i) }));
+  assert.deepStrictEqual(W.roundWindow([b1, ...clears], "c"), { openSeq: 1, openAt: at(1) }, "a window-origin clear does not open it");
+  const re = (s) => ({ kind: "step_reentry", step: "detail", seq: s });
+  assert.strictEqual(W.reentriesOf([re(1), b2, re(3), re(4), { kind: "step_reentry", step: "outline", seq: 5 }], "detail").length, 3,
+    "reentriesOf counts the step's reentries on both sides of a boundary");
 });
 caseEnd();
 

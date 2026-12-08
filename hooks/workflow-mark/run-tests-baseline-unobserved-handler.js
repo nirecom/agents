@@ -1,7 +1,7 @@
 "use strict";
 // Issue #3067 — WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED.
 //
-//   echo "<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: {reason}>>"
+//   echo "<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: answer=<seq>>>"
 // Completes a run_tests whose only blockers are rows the base could not observe (approvable list:
 // bin/workflow/lib/run-tests-baseline-evidence/disposition.js), bound to the HEAD the baseline
 // classified; check and write share one appendEvents builder. The commit gate re-checks HEAD.
@@ -13,8 +13,9 @@ const { RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED_RE_DQ, RUN_TESTS_BASELINE_UNOBSER
 const { appendEvents } = require("../workflow-state/state-io");
 const { sanitizeLine } = require("../lib/output-sanitize");
 const { normalizeCwd } = require("../lib/path-normalize");
-const { APPROVAL_SENTINEL_FORM, approvalRejection, approvalEvents } = require(path.join(
+const { APPROVAL_SENTINEL_FORM, ACCEPT_KIND, approvalRejection, approvalEvents } = require(path.join(
   __dirname, "..", "..", "bin", "workflow", "lib", "run-tests-baseline-evidence", "approval"));
+const { acceptGate, parseAnswerRef, answerRefHint, usedEventOf } = require("../workflow-state/reentry/accept-gate");
 
 const LABEL = "RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED";
 const ORIGIN = "workflow-mark-run-tests-baseline-unobserved";
@@ -29,15 +30,21 @@ function currentHead(toolCwd, repoCwd) {
   return out === "" ? null : out;
 }
 
-function accept(sessionId, reason, head) {
+// acceptGate runs before approvalRejection, so a bad answer is refused for the answer (#3249).
+function accept(sessionId, answerSeq, head) {
   const verdict = { why: "state was not examined", count: 0 };
   appendEvents(sessionId, (_events, current) => {
+    const gate = acceptGate(_events, { step: "run_tests", accept: ACCEPT_KIND, answerSeq });
+    if (gate.error) {
+      verdict.why = gate.error;
+      return [];
+    }
     const entry = (current && current.steps && current.steps.run_tests) || null;
     verdict.why = approvalRejection({ sessionId, entry, currentHead: head });
     if (verdict.why !== null) return [];
-    const events = approvalEvents(entry, reason, ORIGIN);
+    const events = approvalEvents(entry, sanitizeLine(gate.display), ORIGIN);
     verdict.count = events.find((e) => e.key === "baseline_unobserved_accept").value.tests.length;
-    return events;
+    return [...events, usedEventOf(gate, ORIGIN)];
   });
   return verdict;
 }
@@ -46,9 +53,10 @@ function handle(ctx) {
   const { cmd, sessionId, repoCwd, toolCwd, pushMessage, pushUnapplied } = ctx;
   const m = cmd.match(RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED_RE_DQ);
   if (m) {
-    const reason = sanitizeLine(m[1].trim());
-    if (reason.replace(/\s/g, "").length < 3) {
-      pushUnapplied(`workflow-mark: ${LABEL} rejected — reason too short; state unchanged. Re-emit: ${APPROVAL_SENTINEL_FORM}`);
+    const answerSeq = parseAnswerRef(m[1]);
+    if (answerSeq === null) {
+      pushUnapplied(`workflow-mark: ${LABEL} rejected — the field must be exactly answer=<seq> of a human accept answer; ` +
+        `state unchanged. ${answerRefHint("run_tests", ACCEPT_KIND)}. Form: ${APPROVAL_SENTINEL_FORM}`);
       return true;
     }
     if (!sessionId) {
@@ -61,7 +69,7 @@ function handle(ctx) {
       return true;
     }
     try {
-      const v = accept(sessionId, reason, head);
+      const v = accept(sessionId, answerSeq, head);
       if (v.why !== null) {
         pushUnapplied(`workflow-mark: ${LABEL} rejected — ${v.why}; state unchanged.`);
         return true;
@@ -78,8 +86,9 @@ function handle(ctx) {
   }
   if (RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED_LOOKSLIKE_RE.test(cmd)) {
     pushUnapplied(
-      `workflow-mark: malformed WORKFLOW_${LABEL} — expected: ${APPROVAL_SENTINEL_FORM} ` +
-        "{reason} must not contain ( ) ; | & > or a backtick."
+      `workflow-mark: malformed WORKFLOW_${LABEL} — expected: ${APPROVAL_SENTINEL_FORM}; ` +
+        "the payload must not contain ( ) ; | & > or a backtick. " +
+        `${answerRefHint("run_tests", ACCEPT_KIND)}.`
     );
     return true;
   }

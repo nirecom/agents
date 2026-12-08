@@ -119,6 +119,8 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   `reentry_ask`, so approving it approves both and the reset applies.
 - `record-upstream-b-answer.js` (PostToolUse, matcher: `AskUserQuestion`, #3170) — writes the `upstream_b_choice` events
   of a human B answer to the upstream-inconsistency dialog; fail-open. Contract: [../reset-gate-b-record.md](../reset-gate-b-record.md).
+- `record-accept-answer.js` (PostToolUse, matcher: `AskUserQuestion`, #3249) — writes one `accept_answer` event for a human
+  Approve of the `workflow.accept-approval` dialog; fail-open. Contract: [../accept-answer-gate.md](../accept-answer-gate.md).
 - `stop-sentinel-unapplied-notice.js` (Stop) — backstop for #2877 / #2902: scans the transcript (`stop-sentinel-unapplied-notice/scan.js`)
   for sentinels emitted by the main conversation that have a receipt but no applied outcome, and tells the user once
   through `systemMessage` only; it never blocks the stop. Sentinels a fork or subagent could not emit are

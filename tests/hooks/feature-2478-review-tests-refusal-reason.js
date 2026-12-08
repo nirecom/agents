@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-mark/review-tests-handler.js, hooks/workflow-state/state-io/review-tests.js
-// Tags: TL2, feature-2478, feature-3123, workflow, review-tests, warnings-accepted, refusal-reason, scope:issue-specific
+// Tags: TL2, feature-2478, feature-3123, workflow, review-tests, warnings-accepted, refusal-reason, scope:issue-specific, accept-answer, table-driven
 // #3123 T9 (S5-b): a refused WARNINGS_ACCEPTED whose evidence names a reason (fallback-raw-unowned)
 // says that reason and the way forward instead of "nothing to accept"; no evidence at all keeps the
 // old message. The fallback-3 acceptance reports "exit 3, fallback ended without a recorded round".
@@ -30,8 +30,12 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const STATE = process.env.WORKFLOW_STATE_DIR;
 const PLANS = process.env.WORKFLOW_PLANS_DIR;
-const ACCEPT = 'echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: user accepts remaining gaps>>"';
-const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
+const A = require("../lib/accept-answer-fixture");
+const SENTINEL = "WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED";
+// #3249: the sentinel names a human accept-dialog answer; FREE_TEXT is the retired form.
+const FREE_TEXT = `echo "<<${SENTINEL}: user accepts remaining gaps>>"`;
+const answerCmd = (sid) => A.sentinelLine(SENTINEL, A.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" }));
+const ev =require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
 
 const git = (dir, ...a) => {
   const r = spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
@@ -83,13 +87,15 @@ function glossary(sid, d) {
   spawnSync(process.execPath, [path.join(ROOT, "bin", "check-glossary-drift"), "--session", sid, "--step", "review_tests", "--record"],
     { cwd: d, env: Object.assign({}, process.env, { CLAUDE_PROJECT_DIR: d }), encoding: "utf8", timeout: 60000 });
 }
-// send(sid, d) -> stdout+stderr of the real workflow-mark.js hook on the ACCEPTED sentinel.
-function send(sid, d) {
+// send(sid, d, cmd) -> stdout+stderr of the real workflow-mark.js hook on the ACCEPTED sentinel
+// (default: a freshly seeded answer named as answer=<seq>).
+function send(sid, d, cmd) {
   glossary(sid, d);
+  const command = cmd || answerCmd(sid);
   const env = Object.assign({}, process.env);
   delete env.CLAUDE_PROJECT_DIR;
   delete env.CLAUDE_CODE_SESSION_ID;
-  const input = JSON.stringify({ session_id: sid, tool_name: "Bash", tool_input: { command: ACCEPT }, cwd: d });
+  const input = JSON.stringify({ session_id: sid, tool_name: "Bash", tool_input: { command }, cwd: d });
   const r = spawnSync(process.execPath, [path.join(ROOT, "hooks", "workflow-mark.js")], { input, env, cwd: d, encoding: "utf8", timeout: 60000 });
   assert.ok(!r.error, `hook ran: ${r.error && r.error.message}`);
   return `${r.stdout || ""}${r.stderr || ""}`;
@@ -140,5 +146,94 @@ test("S5-b: rc 3 with an owned newer raw is accepted as 'exit 3, fallback ended 
   assert.strictEqual(status(sid), "complete", out);
   assert.ok(out.includes("exit 3, fallback ended without a recorded round"), `the new wording: ${out}`);
   assert.ok(!out.includes("exit 3, NEEDS_REVISION"), `the old wording is gone: ${out}`);
+});
+caseEnd();
+
+// #3249 S4-2: the acceptance names a human accept-dialog answer. Each recovering path consumes it once
+// (accept_answer_used) and records the display text as the reason; a refusal consumes nothing.
+const used = (sid) => A.ofKind(sid, "accept_answer_used");
+const reasonOf = (sid) => {
+  const s = require(path.join(ROOT, "hooks", "workflow-state")).readState(sid);
+  return ((s && s.steps && s.steps.review_tests) || {}).warnings_accepted_reason;
+};
+function expectConsumedOnce(sid, label) {
+  const u = used(sid);
+  assert.strictEqual(u.length, 1, `${label}: one accept_answer_used: ${JSON.stringify(u)}`);
+  const answer = A.ofKind(sid, "accept_answer").find((e) => e.seq === u[0].answer_seq);
+  assert.ok(answer, `${label}: the used event names the seeded answer`);
+  assert.deepStrictEqual([u[0].step, u[0].accept], ["review_tests", "review-tests-warnings"], label);
+  assert.strictEqual(reasonOf(sid), A.display(answer.seq, answer.question), `${label}: the reason is the display text`);
+}
+
+caseBegin("accept-answer-consumed-once", "hooks/workflow-mark/review-tests-handler.js");
+test("(b) in_progress fallback evidence: answer=<seq> completes review_tests and consumes the answer once", () => {
+  const d = repo();
+  const sid = sidOf("ab");
+  seed(sid);
+  fallbackRaw(sid, marker(sid, "3", fp(d, sid)));
+  const out = send(sid, d);
+  assert.strictEqual(status(sid), "complete", out);
+  expectConsumedOnce(sid, "(b)");
+});
+test("(c) a complete review_tests with warnings: answer=<seq> clears them and consumes the answer once", () => {
+  const d = repo();
+  const sid = sidOf("ac");
+  seed(sid);
+  const p = path.join(STATE, `${sid}.json`);
+  const s = JSON.parse(fs.readFileSync(p, "utf8"));
+  s.steps.review_tests = { status: "complete", warnings_summary: "fingerprint=0000000000000000 warnings=2" };
+  fs.writeFileSync(p, JSON.stringify(s));
+  const out = send(sid, d);
+  const st = require(path.join(ROOT, "hooks", "workflow-state")).readState(sid).steps.review_tests;
+  assert.ok(!st.warnings_summary, `warnings cleared: ${out}`);
+  expectConsumedOnce(sid, "(c)");
+});
+test("no recovering path (no evidence): the answer is not consumed", () => {
+  const d = repo();
+  const sid = sidOf("an");
+  seed(sid);
+  const out = send(sid, d);
+  assert.strictEqual(status(sid), "in_progress", out);
+  assert.deepStrictEqual(used(sid), [], `nothing consumed: ${out}`);
+});
+caseEnd();
+
+caseBegin("free-text-and-gate-refusals-keep-state", "hooks/workflow-mark/review-tests-handler.js");
+test("the retired free-text reason is refused, points at bin/accept-approval-dialog, and keeps state and the #1361 marker", () => {
+  const d = repo();
+  const sid = sidOf("ft");
+  seed(sid);
+  const m = marker(sid, "3", fp(d, sid));
+  fallbackRaw(sid, m);
+  const out = send(sid, d, FREE_TEXT);
+  assert.strictEqual(status(sid), "in_progress", out);
+  assert.match(out, /accept-approval-dialog/, `names the dialog CLI: ${out}`);
+  assert.match(out, /answer=/, `names the new form: ${out}`);
+  assert.ok(fs.existsSync(m), "the marker is kept");
+});
+test("GATE_REFUSED (unknown seq, another accept kind, a consumed answer): state, marker and answers unchanged", () => {
+  const ROWS = [
+    ["unknown seq", () => A.sentinelLine(SENTINEL, 999)],
+    ["another accept kind", (sid) => A.sentinelLine(SENTINEL, A.seedAnswer(sid, { step: "run_tests", accept: "run-tests-unrunnable" }))],
+    ["a consumed answer", (sid) => {
+      const seq = A.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" });
+      A.appendRaw(sid, [A.usedEvent(seq, { step: "review_tests", accept: "review-tests-warnings" })]);
+      return A.sentinelLine(SENTINEL, seq);
+    }],
+  ];
+  for (const [label, cmdOf] of ROWS) {
+    const d = repo();
+    const sid = sidOf("gr");
+    seed(sid);
+    const m = marker(sid, "3", fp(d, sid));
+    fallbackRaw(sid, m);
+    const cmd = cmdOf(sid);
+    const usedBefore = used(sid).length;
+    const out = send(sid, d, cmd);
+    assert.strictEqual(status(sid), "in_progress", `${label}: ${out}`);
+    assert.ok(fs.existsSync(m), `${label}: the #1361 marker is kept`);
+    assert.strictEqual(used(sid).length, usedBefore, `${label}: nothing consumed`);
+    assert.ok(!out.includes("restored to complete"), `${label}: not reported as accepted: ${out}`);
+  }
 });
 caseEnd();

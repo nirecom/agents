@@ -39,7 +39,7 @@ function isBootstrapDelivered(repoDir) {
 // The first recorded fact that shows the workflow is unfinished, else null. merge_to_main
 // completes only on evidence, so it stands for the whole delivery; a deliverable type
 // without it needs every required step before final_report settled. A complete merge_to_main
-// already closed the cycle (cycle-state.js TERMINAL_STEPS), so a pending later step moves no reentry window.
+// already closed the cycle (cycle-state.js TERMINAL_STEPS), so a pending later step moves no round range.
 function unfinishedBeforeFinalReport(sessionId, opts) {
   const state = readRecorded(sessionId);
   const steps = (state && state.steps) || {};
@@ -54,8 +54,8 @@ function unfinishedBeforeFinalReport(sessionId, opts) {
 
 // resolveTrusted: the advance gate's H2 repo resolver (never opts.repoDir there).
 function checkReleaseCompletion(sessionId, step, status, gate, opts, resolveTrusted) {
-  // #3143: final_report closes the cycle (the next cycle_boundary opens fresh reentry
-  // windows), so it can never be declared mid-workflow.
+  // #3143: final_report closes the cycle (the next cycle_boundary opens a fresh round range;
+  // reentry counts never restart, #3249), so it can never be declared mid-workflow.
   if (step === "final_report" && status === "complete" && RELEASE_GATES.indexOf(gate) !== -1) {
     const open = unfinishedBeforeFinalReport(sessionId, opts);
     return open ? refuse(step, `${open} is not settled, so the workflow is not finished`) : null;
