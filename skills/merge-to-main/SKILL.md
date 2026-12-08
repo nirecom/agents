@@ -21,23 +21,29 @@ MM-2. **Read the delivery path:** run `node "$AGENTS_MAIN_ROOT/bin/session-close
 ## Pull request delivery
 
 MM-3. **Merge the PR (pull_request):** run `node "$AGENTS_MAIN_ROOT/bin/workflow/pr-state"` and read `PR_STATE=` / `PR_NUMBER=`.
-   `MERGED` → already delivered; go to MM-5.
+   `MERGED` → already delivered; run MM-3c, then go to MM-5.
    `OPEN` with release-channel `CHANNEL=web-merge` → the human merges on the web; never merge here — stop and run `/get-release-approval`.
    `OPEN` and `PR_NUMBER` differs from the PR number in the `/get-release-approval` GA-3 approval reason → stop and re-run `/get-release-approval` instead of merging.
    `OPEN` → issue the merge as one direct Bash call, never wrapped in a helper:
-   github: `gh pr merge <PR_NUMBER> --squash --delete-branch`
-   gitlab: `glab mr merge <PR_NUMBER> --squash --remove-source-branch`
-   Merge failure → surface the error and stop; on success go to MM-3a.
-
-MM-3a. **Notify the PM (fail-open):** run `node "$AGENTS_MAIN_ROOT/bin/pm-notify" record --point merge --issue <ref>` once per `closes_issues` ref, send per `skills/_shared/pm-notify.md`, then go to MM-5.
+   github: `gh pr merge <PR_NUMBER> --squash`
+   gitlab: `glab mr merge <PR_NUMBER> --squash`
+   Merge exits 0 → MM-3c, then MM-3a.
+   Merge exits non-zero → re-run pr-state; MERGED → MM-3c, then MM-3a; any other state → surface the error and stop.
    `NONE` → run `bash "$AGENTS_MAIN_ROOT/bin/probe-remote-bootstrap.sh" "<WORKTREE_PATH>"`; `preBootstrap` true with `classification` `empty-repo` (the `/commit-push` outcome was `bootstrap_pending`) → MM-3b; otherwise go to MM-5, which accepts an earlier bootstrap push and refuses when `/commit-push` never opened the PR.
    `CLOSED` or `UNKNOWN` → surface the state and stop.
+
+MM-3a. **Notify the PM (fail-open):** run `node "$AGENTS_MAIN_ROOT/bin/pm-notify" record --point merge --issue <ref>` once per `closes_issues` ref, send per `skills/_shared/pm-notify.md`, then go to MM-5.
 
 MM-3b. **Bootstrap push (empty remote):** run `bash "$AGENTS_MAIN_ROOT/skills/merge-to-main/scripts/bootstrap-complete.sh" "<WORKTREE_PATH>" "<BRANCH>" "<OWNER_REPO>" "<session-id>"` as one standalone call.
    Exit 0 → read `bootstrap_commit_sha`, `default_branch_set`, and `pushed_ref` from its JSON; warn when `default_branch_set` is false; go to MM-5.
    Exit 2 → the remote is no longer empty; surface stderr, re-run `/commit-push`, and stop.
    Exit 4 → user_verification is not complete; stop and run `/get-release-approval` (never emit USER_VERIFIED here).
    Exit 1 or 3 → surface stderr and stop.
+
+## Remote head cleanup
+
+MM-3c. **Delete the remote head (fail-open):** run `bash "$AGENTS_MAIN_ROOT/skills/merge-to-main/scripts/delete-remote-head.sh" "<WORKTREE_PATH>" <PR_NUMBER>` as one standalone call, then continue to the step the calling line names.
+   `REMOTE_HEAD` other than `deleted` → show its WARN and continue; exit 2 → report via `/supervisor-report` and continue; either way, never treat the merge as failed.
 
 ## Direct delivery
 

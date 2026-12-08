@@ -169,8 +169,11 @@ Neither sibling currently has branch protection, so the direct push succeeds tod
 The release phase is `push_branch` → `user_verification` → `merge_to_main` → `cleanup`, one skill each
 (step list: [workflow.md](architecture/claude-code/workflow.md)). `/commit-push` stops at the PR;
 `/get-release-approval` issues the single USER_VERIFIED dialog; `/merge-to-main` performs the squash-merge
-of that PR by number (`gh pr merge <PR number> --squash --delete-branch`, or `glab mr merge` on
+of that PR by number (`gh pr merge <PR number> --squash`, or `glab mr merge` on
 GitLab); `/worktree-end` only cleans up and never merges.
+On GitHub, MM-3c deletes the remote head branch through the API, and `/sweep-branches` collects any it
+leaves behind; on GitLab, delete the remote branch manually.
+The `gh api` call inside the delete script is visible to PreToolUse hooks only as the script's own invocation.
 
 `/merge-to-main` reads the PR state with `bin/workflow/pr-state` first. A PR already `MERGED` completes the
 step without a second merge, so pressing the GitHub UI merge button before `/merge-to-main` is safe:

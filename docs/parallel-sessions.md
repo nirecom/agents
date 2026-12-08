@@ -91,7 +91,8 @@ C:\src\worktrees\
 │  USER_VERIFIED dialog — the one user confirmation
 │
 /merge-to-main            (merge_to_main)
-│  gh pr merge <PR number> --squash --delete-branch
+│  gh pr merge <PR number> --squash
+│  remote head delete (GitHub; merged, non-fork, worktree branch + SHA match; fail-open)
 │
 /worktree-end             (cleanup; never merges)
    gh pr view → PR number, bootstrap check
@@ -99,7 +100,7 @@ C:\src\worktrees\
      git worktree remove <path>
      git worktree prune
      rmdir <base>/<task> (if empty)
-     git branch -d <branch>
+     git branch -D <branch>
      git fetch --prune
 ```
 

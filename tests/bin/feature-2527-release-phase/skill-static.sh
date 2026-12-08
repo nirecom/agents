@@ -48,8 +48,8 @@ case_end
 
 case_begin "/merge-to-main: merges are direct commands, not wrapped" "skills/merge-to-main/SKILL.md"
 mm="$(body "$MM_MD")"
-check_contains "gh merge command names the PR number" "$mm" "gh pr merge <PR_NUMBER> --squash --delete-branch"
-check_contains "glab merge command names the MR number" "$mm" "glab mr merge <PR_NUMBER> --squash --remove-source-branch"
+check_contains "gh merge command names the PR number" "$mm" "gh pr merge <PR_NUMBER> --squash"
+check_contains "glab merge command names the MR number" "$mm" "glab mr merge <PR_NUMBER> --squash"
 check_not_contains "no number-less gh merge (would merge whatever PR the branch has)" "$mm" "gh pr merge --squash"
 check_not_contains "no number-less glab merge" "$mm" "glab mr merge --squash"
 wrapped="$( [ -f "$MM_MD" ] && grep -E 'gh pr merge|glab mr merge' "$MM_MD" | grep -cE 'bin/|scripts/' || true)"

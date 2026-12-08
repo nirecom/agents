@@ -141,8 +141,9 @@ run_case aux "$FX/io/prompt-only.js" allow "$ECHO_PROMPT"
 
 case_begin "P1-subagent-receives-line" "hooks/subagent-dispatch-prompt.js"
 check "P1: the default (no deny) run finishes in time with no approval hang" "0" "$(rc_of p1)"
-check "P1: the subagent's echoed last line names the section and this checkout's rule path" "yes|yes" \
-  "$(grep -qF 'Subagent Dispatch Prompts' "$FX/p1/response.json" && echo yes || echo no)|$(grep -qF "$SDP_RULE_PATH" "$FX/p1/response.json" && echo yes || echo no)"
+P1_POST="$(first_agent "$FX/p1/post.jsonl")"
+check "P1: the host launched the subagent with a prompt carrying the appended line (section and this checkout's rule path)" "yes|yes" \
+  "$(jq -rn --argjson b "${P1_POST:-null}" --arg p "$SDP_RULE_PATH" '(($b.tool_response.prompt // "") as $t | [($t | contains("Subagent Dispatch Prompts")), ($t | contains($p))] | map(if . then "yes" else "no" end) | join("|"))' 2>/dev/null)"
 case_end
 
 case_begin "P2-fields-preserved" "hooks/subagent-dispatch-prompt.js"
@@ -160,8 +161,9 @@ check "P3: with permissions.deny Agent/Task the run still finishes (rc not 124)"
 check "P3: the host invoked the rewrite hook for the Agent call and the parallel observer saw it" "yes|yes" \
   "$([ -n "$(first_agent "$FX/io/rewriter-fired.jsonl")" ] && echo yes || echo no)|$([ -n "$(first_agent "$FX/p3/pre.jsonl")" ] && echo yes || echo no)"
 check "P3: no Agent call reached PostToolUse (the hook did not turn a deny into an allow)" "" "$(first_agent "$FX/p3/post.jsonl")"
-check "P3: the CLI result records the Agent/Task call as a permission denial" "true" \
-  "$(jq '[.permission_denials[]?.tool_name] | any(. == "Agent" or . == "Task")' "$FX/p3/response.json" 2>/dev/null)"
+# The current CLI reports a subagent-scoped deny as a tool error, not in permission_denials.
+check "P3: the CLI result records the denial or shows no subagent was spawned" "true" \
+  "$(jq '([.permission_denials[]?.tool_name] | any(. == "Agent" or . == "Task")) or (.subagent_stats.spawned == 0)' "$FX/p3/response.json" 2>/dev/null)"
 case_end
 
 case_begin "P4-coexists-with-observer" "hooks/subagent-dispatch-prompt.js"

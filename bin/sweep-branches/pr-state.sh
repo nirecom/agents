@@ -1,18 +1,9 @@
 #!/bin/bash
-#
-# bin/sweep-branches/pr-state.sh
-#
-# Sourced by bin/sweep-branches.sh. Everything that asks GitHub "what is the PR
-# state of this branch?" lives here, so the deletion passes never talk to `gh`
-# directly.
-#
-#   is_pr_merged <branch>        — boolean gate used by the remote pass.
-#   classify_pr_state <branch>   — tri-state (merged|open|none|unknown) used by
-#                                  the local pass. Reads $SKIP_GH.
-#   resolve_repo_identity        — lazily fills REPO_OWNER / REPO_NAME.
-#
-# Must be `source`d, not executed directly — it reads and mutates caller-scope
-# variables ($SKIP_GH, REPO_OWNER, REPO_NAME).
+# bin/sweep-branches/pr-state.sh — sourced by bin/sweep-branches.sh; every "what is the PR state
+# of this branch?" query to `gh` lives here.
+#   is_pr_merged <branch>       — boolean gate used by the remote pass.
+#   classify_pr_state <branch>  — tri-state (merged|open|none|unknown) used by the local pass.
+# Must be `source`d: it reads caller-scope $SKIP_GH.
 
 # True (return 0) if a PR with head == branch is merged AND no open PR exists
 # for the same head. Branch-name reuse (old merged + new open) must NOT report
@@ -87,20 +78,5 @@ classify_pr_state() {
     printf 'merged\n'
   else
     printf 'none\n'
-  fi
-}
-
-# Resolve REPO_OWNER and REPO_NAME lazily (only when a remote candidate exists).
-resolve_repo_identity() {
-  if [[ -n "$REPO_OWNER" ]]; then
-    return 0
-  fi
-  local out
-  out=$(gh repo view --json owner,name --jq '.owner.login + " " + .name' 2>/dev/null) || return 1
-  REPO_OWNER="${out%% *}"
-  REPO_NAME="${out##* }"
-  if [[ -z "$REPO_OWNER" || -z "$REPO_NAME" ]]; then
-    printf 'WARN: could not parse repo owner/name from gh repo view\n' >&2
-    return 1
   fi
 }

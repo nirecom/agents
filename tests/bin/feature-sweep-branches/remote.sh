@@ -1,6 +1,7 @@
 #!/bin/bash
 # tests/bin/feature-sweep-branches/remote.sh
-# Remote-branch sweep tests: merged-remote delete, non-GitHub remote, delete failure.
+# Remote-branch sweep tests: merged-remote delete, non-GitHub remote, delete failure,
+# unresolved repo identity, and the single shared delete path.
 # Tests: T5, T6, T9
 #
 # Sourced helpers come from _lib.sh. Runnable standalone:
@@ -210,12 +211,105 @@ GHSTUB
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# T10 — stub gh repo view exits 1 (repo identity unresolved) → exit 0,
+#       remote_delete_failed>=1, remote_deleted=0, errors carries remote:<branch>, no DELETE
+# ─────────────────────────────────────────────────────────────────────────────
+
+T10_repo_unresolved_counts_as_failed() {
+    local repo="$TMPDIR_BASE/t10-repo"
+    local stubdir="$TMPDIR_BASE/t10-stub"
+    local stale_epoch="1577836800"  # 2020-01-01 00:00:00 UTC
+    local branch="feature/remote-t10"
+    init_repo "$repo"
+    make_stub_checkout "$stubdir"
+
+    local remote="$TMPDIR_BASE/t10-remote"
+    init_repo "$remote"
+    (cd "$repo" && git remote add origin "$remote")
+    make_branch_with_date "$repo" "$branch" "$stale_epoch"
+    (cd "$repo" && git push -q origin "$branch" && git branch -D "$branch")
+
+    # Stub gh: pr list → merged; repo view → failure; any DELETE is logged.
+    local ghstubdir="$TMPDIR_BASE/t10-gh"
+    local deletelog="$TMPDIR_BASE/t10-delete.log"
+    mkdir -p "$ghstubdir"
+    : > "$deletelog"
+    cat > "$ghstubdir/gh" <<'GHSTUB'
+#!/bin/bash
+case "$*" in
+    *"pr list"*|*"pr view"*)
+        echo "true"
+        exit 0
+        ;;
+    *"repo view"*)
+        echo "could not resolve repo" >&2
+        exit 1
+        ;;
+    *"DELETE"*)
+        printf '%s\n' "$*" >> "$T10_DELETE_LOG"
+        exit 0
+        ;;
+    *)
+        echo "[]"
+        exit 0
+        ;;
+esac
+GHSTUB
+    chmod +x "$ghstubdir/gh"
+
+    local out exit_code
+    out="$(cd "$repo" && T10_DELETE_LOG="$deletelog" PATH="$ghstubdir:$PATH" \
+        run_with_timeout bash "$stubdir/bin/sweep-branches.sh" --apply --ci-mode 2>&1)"
+    exit_code=$?
+
+    if [ "$exit_code" -ne 0 ]; then
+        fail "T10 repo_unresolved_counts_as_failed: exit=$exit_code (expected 0), out=$out"
+        return
+    fi
+
+    local failed deleted errs
+    failed="$(ci_field "$out" remote_delete_failed)"
+    deleted="$(ci_field "$out" remote_deleted)"
+    errs="$(ci_field "$out" errors)"
+
+    if [ "${failed:-0}" -ge 1 ] 2>/dev/null && [ "${deleted:-x}" = "0" ] \
+        && [[ "$errs" == *"remote:$branch"* ]] && [ ! -s "$deletelog" ]; then
+        pass "T10 repo_unresolved_counts_as_failed (remote_delete_failed>=1, remote_deleted=0, errors has remote:, no DELETE)"
+    else
+        fail "T10 repo_unresolved_counts_as_failed: failed=${failed:-?} deleted=${deleted:-?} errors=[${errs}] deletes=[$(cat "$deletelog")], out=$out"
+    fi
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# T11 — one delete path (#1669 D2): delete-passes.sh deletes through the shared
+#       remote_ref_delete primitive and carries no gh api DELETE of its own
+# ─────────────────────────────────────────────────────────────────────────────
+
+T11_remote_pass_uses_shared_primitive() {
+    local passes="$__LIB_SCRIPT_CHECKOUT_ROOT/bin/sweep-branches/delete-passes.sh"
+    local code own
+    if [ ! -f "$passes" ]; then
+        fail "T11 remote_pass_uses_shared_primitive: missing $passes"
+        return
+    fi
+    code="$(grep -vE '^[[:space:]]*#' "$passes")"
+    own="$(printf '%s\n' "$code" | grep -cE 'git/refs/heads|(-X|--method)[ =]?DELETE' || true)"
+    if printf '%s\n' "$code" | grep -qE '(^|[^_[:alnum:]])remote_ref_delete([^_[:alnum:]]|$)' && [ "${own:-0}" = "0" ]; then
+        pass "T11 remote_pass_uses_shared_primitive (calls remote_ref_delete, no own DELETE)"
+    else
+        fail "T11 remote_pass_uses_shared_primitive: remote_ref_delete call missing or own DELETE lines=$own"
+    fi
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Run all tests in this group
 # ─────────────────────────────────────────────────────────────────────────────
 
 T5_remote_branch_deleted_when_merged
 T6_non_github_remote_exits_zero_no_deletes
 T9_remote_delete_failure_non_fatal
+T10_repo_unresolved_counts_as_failed
+T11_remote_pass_uses_shared_primitive
 
 echo ""
 echo "─────────────────────────────────────────"
