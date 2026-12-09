@@ -121,6 +121,17 @@ function cli(F, P) {
     const r = run(["--kind", "work", "--", "PM-infra", "words"]);
     assert.strictEqual(r.code, 1, `out=${r.out} err=${r.err}`);
   });
+  // #3258: work refs follow the /wf-init reading — bare N counts only when every word is an issue word.
+  test("N5 --kind work -- 123 456 takes bare N as refs", () => {
+    const r = run(["--kind", "work", "--", "123", "456"]);
+    assert.strictEqual(r.code, 0, r.err);
+    assert.strictEqual(r.out.trim(), "#123 #456 Fake title 123", r.err);
+    assert.deepStrictEqual(r.views, ["123"]);
+  });
+  test("N5 --kind work -- 123 words has no ref and exits 1", () => {
+    const r = run(["--kind", "work", "--", "123", "words"]);
+    assert.strictEqual(r.code, 1, `out=${r.out} err=${r.err}`);
+  });
   test("N5 bin/session-name --kind bogus exits 2", () => {
     assert.ok(fs.existsSync(path.join(F.ROOT, "bin", "session-name")), "bin/session-name is missing");
     const r = P.runBin("bin/session-name", ["--kind", "bogus", "--", "x"]);

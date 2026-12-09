@@ -60,6 +60,15 @@ for a manual `/rename` of a workflow session.
 - When you `/rename` by hand, keep the session-name suffix `bin/session-name` prints. A session
   whose session-name suffix was removed is found by `find-peer` only through its Claude Code
   sessions entry, so not from another machine or when that entry cannot be read (§5).
+- Title in the Claude app (#3258): in a session hosted by the VS Code extension and reached through
+  Remote Control, the `sessionTitle` the hook returns names the local session only; the Claude
+  app list keeps its own title. Checked on Claude Code 2.1.339. Upstream sources: anthropics/claude-code
+  issues #114456 (UserPromptSubmit `sessionTitle` not reaching the app, 2.1.337, no fix) and #104473
+  (open; a VS Code host ignores SessionStart `sessionTitle` too, while `/rename` reaches the app);
+  the CHANGELOG 2.1.336 SessionStart title fix covers `claude remote-control` only, and SessionStart
+  runs before `/wf-init`, so it cannot carry the issue title. Hook output contract:
+  <https://code.claude.com/docs/en/hooks>, <https://code.claude.com/docs/en/remote-control>.
+  Workaround: run `bin/session-name --kind work --session <sid> -- <N>` and pass its output to `/rename`.
 
 How and when the hook emits the name, including sessions without workflow state:
 [claude-code/settings/hooks.md](claude-code/settings/hooks.md) (`user-prompt-submit-issue-title.js`).

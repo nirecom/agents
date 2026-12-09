@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feat-parse-issue-tokens-lib.js
 // Tests: hooks/lib/parse-closes-issues.js
-// Tags: TL1, TL2, scope:common, issue-tokens, parse, issue-2942
+// Tags: TL1, TL2, scope:common, issue-tokens, parse, issue-2942, issue-3258, wf-init-args
 // #299: the token-splitting rule of bin/parse-issue-tokens moves into parseIssueTokens(text) in
 // hooks/lib/parse-closes-issues.js; the CLI only calls it, so both answer the same for one table.
 
@@ -107,5 +107,47 @@ for (const [label, value] of [["bare N", "3127"], ["bare N with spaces", " 42 "]
 }
 test("parseIssueTokens free text keeps only #-carrying words", () => {
   assert.strictEqual(show(LIB().parseIssueTokens("fix 3127 and #12")), show([{ number: 12 }]));
+});
+caseEnd();
+
+// #3258: /wf-init args made only of issue words (bare N included) are read as refs; any other word
+// makes the whole text free text again, where only #-carrying words count.
+function parseWfInitArgs() {
+  const fn = LIB().parseWfInitArgs;
+  assert.strictEqual(typeof fn, "function", "parseWfInitArgs is not exported as a function");
+  return fn;
+}
+// [label, args text, expected refs]
+const WF_INIT_ARGS_TABLE = [
+  ["bare N", "1234", [{ number: 1234 }]],
+  ["#N", "#1234", [{ number: 1234 }]],
+  ["repo#N", "repo#5", [{ number: 5, repo: "repo" }]],
+  ["owner/repo#N", "o/r#7", [{ number: 7, repo: "o/r" }]],
+  ["two bare N keep order", "12 34", [{ number: 12 }, { number: 34 }]],
+  ["bare N then #N", "12 #34", [{ number: 12 }, { number: 34 }]],
+  ["comma-separated bare N and #N", "12, #34", [{ number: 12 }, { number: 34 }]],
+  ["surrounding newlines", "\n12\n", [{ number: 12 }]],
+  ["bare N then prose is free text", "1234 \u{3092}\u{76f4}\u{3059}", []],
+  ["#N then prose keeps the #N", "#12 \u{3092}\u{76f4}\u{3059}", [{ number: 12 }]],
+  ["prose with bare N and #N keeps only the #N", "fix 3127 and #12", [{ number: 12 }]],
+  ["digits then letters", "12abc", []],
+  ["leading zero", "012", []],
+  ["zero", "0", []],
+  ["empty string", "", []],
+  ["whitespace only", "  \n\t ", []],
+  ["undefined", undefined, []],
+];
+
+caseBegin("parse-wf-init-args-table", "hooks/lib/parse-closes-issues.js");
+test("parseWfInitArgs is exported as a function", () => parseWfInitArgs());
+for (const [label, text, want] of WF_INIT_ARGS_TABLE) {
+  test(`wf-init args ${label} (${show(text)}) -> ${show(want)}`, () => assert.strictEqual(show(parseWfInitArgs()(text)), show(want), label));
+}
+test("wf-init args: bare 1234 and #1234 give identical refs", () => {
+  assert.deepStrictEqual(parseWfInitArgs()("1234"), parseWfInitArgs()("#1234"));
+});
+test("parseIssueTokens still drops a bare N (its free-text reading is unchanged)", () => {
+  assert.strictEqual(show(LIB().parseIssueTokens("1234")), show([]));
+  assert.strictEqual(show(LIB().parseIssueTokens("12 #34")), show([{ number: 34 }]));
 });
 caseEnd();

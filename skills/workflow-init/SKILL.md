@@ -26,7 +26,7 @@ Invoke `/migrate` via the Skill tool on every run with `ROOT` = `git rev-parse -
 The driver (`bin/workflow/workflow-init-driver`) handles WI-3..WI-9: token detection, `gh issue view` fetch for each N in `ISSUES`, CLOSED detection, label extraction, meta classification (meta strip / open sub-issue guard), Aggregate WIP check (all N: all_same / all_none / any_other), route decision, and context.md write. The driver writes the checkpoint and `<SID>-context.md` directly under PLANS_DIR (outside git repos → ENFORCE_WORKTREE does not apply).
 
 Invocation: `node "$AGENTS_MAIN_ROOT/bin/workflow/workflow-init-driver" <raw-tokens> 2>/dev/null`
-(`<raw-tokens>` = issue number tokens like `#15` or `#15 #22` — not the full user prompt)
+(`<raw-tokens>` = the issue words the user passed to `/wf-init`, like `#15`, `15`, or `repo#15` — not the full user prompt)
 
 On resume (after `ask_user`): `node "$AGENTS_MAIN_ROOT/bin/workflow/workflow-init-driver" --resume <CHECKPOINT> --answer '<token>'`
 

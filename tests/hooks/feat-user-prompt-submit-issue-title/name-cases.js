@@ -197,6 +197,34 @@ function hookNames(F) {
     assert.strictEqual(F.call(sid, "/wf-init #12 #34", d), `#12 #34 Title12${sfx(sid)}`);
     assert.deepStrictEqual(d.fetchCalls.map((r) => r.number), [12]);
   });
+  // #3258: args made only of issue words take a bare N as a ref; any prose word keeps the #N-only reading.
+  test("N4 /wf-init 12 gets the same work name as /wf-init #12", () => {
+    const sid = seeded();
+    const other = seeded();
+    const got = F.call(sid, "/wf-init 12", F.deps());
+    assert.strictEqual(got, `#12 Title12${sfx(sid)}`);
+    assert.strictEqual(F.call(other, "/wf-init #12", F.deps()), `#12 Title12${sfx(other)}`);
+  });
+  test("N4 /wf-init 12 34 names #12 #34 and fetches #12 only", () => {
+    const sid = seeded();
+    const d = F.deps();
+    assert.strictEqual(F.call(sid, "/wf-init 12 34", d), `#12 #34 Title12${sfx(sid)}`);
+    assert.deepStrictEqual(d.fetchCalls.map((r) => r.number), [12]);
+  });
+  test("N4 /workflow-init 12 gets the work name", () => {
+    const sid = seeded();
+    assert.strictEqual(F.call(sid, "/workflow-init 12", F.deps()), `#12 Title12${sfx(sid)}`);
+  });
+  test("N4 /wf-init 12 followed by non-ASCII prose is prose: the bare N is no ref, the none name is given", () => {
+    const sid = seeded();
+    const d = F.deps();
+    assert.strictEqual(F.call(sid, "/wf-init 12 \u{3092}\u{76f4}\u{3059}", d), `neutral${sfx(sid)}`);
+    assert.deepStrictEqual(d.fetchCalls, []);
+  });
+  test("N4 /wf-init other#5 keeps the other repo's ref", () => {
+    const sid = seeded();
+    assert.strictEqual(F.call(sid, "/wf-init other#5", F.deps()), `other#5 Title5${sfx(sid)}`);
+  });
 }
 
 module.exports = { compose, regexes, pmArgs, hookNames, sfx };

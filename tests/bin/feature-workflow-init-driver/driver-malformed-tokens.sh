@@ -3,8 +3,8 @@
 # Tests: bin/workflow/workflow-init-driver, bin/workflow/lib/workflow-init/directive.js
 # Tags: workflow-init, driver, validation, scope:issue-specific
 
-# Raw-token CLI guard: newline → invalid_token_newline; shape (ISSUE_TOKEN_CLI_GUARD_RE
-# plus the /^[^#]*#\d+$/ end-anchor) and length (MAX_TOKEN_LEN) → invalid_token_format.
+# Raw-token CLI guard: newline → invalid_token_newline; shape (parseIssueFlagValue returns
+# null) and length (MAX_TOKEN_LEN) → invalid_token_format.
 # Stage definitions are inline in bin/workflow/workflow-init-driver.
 
 # TL3 gap: no real `claude -p` driver loop (ACTION= dispatch, AskUserQuestion,
@@ -71,7 +71,6 @@ AT65="$(printf 'a%.0s' $(seq 62))#15"   # one over: the first rejected length
 # Array: (description | token)  — IFS='|'
 INVALID_FMT_CASES=(
     "no '#' prefix|hello"
-    "bare digit|42"
     "trailing non-digit junk after #N|#1488abc"
     "trailing non-digit junk after repo#N|repo#15suffix"
     "trailing non-digit junk after owner/repo#N|owner/repo#15x"

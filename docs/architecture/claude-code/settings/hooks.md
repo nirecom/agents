@@ -381,7 +381,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   file before writing, so a failed write leaves no id rather than the previous prompt's. No network.
   Fail-open throughout: a missing id only makes plan-sync append a commit instead of replacing one.
 - `user-prompt-submit-issue-title.js` (UserPromptSubmit) — names the session through `sessionTitle`
-  (#299, #2668) built by `composeSessionName` from a typed `/workflow-init #N` or the intent's `## Issues`; format and
+  (#299, #2668) built by `composeSessionName` from a typed `/workflow-init` whose arguments are issue tokens (`#N`, or a bare `N` when every word is one) or the intent's `## Issues`; format and
   ` sid-xxxxxxxx` suffix, 200-unit length and `#N` display: [cross-session-messaging.md §2](../../cross-session-messaging.md#2-session-name-format).
   Titles come from the forge tracker (`issueTitle`), cached in `<first_session_id>.control/issue-title.json` (a session
   without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the last manual name (re-read past a hashed anchor, #3026). A `work`/`pm` name is emitted when it differs from `last_emitted`;

@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feat-user-prompt-submit-issue-title.js
 // Tests: hooks/user-prompt-submit-issue-title.js, hooks/user-prompt-submit-issue-title/target.js, hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/record.js, hooks/lib/session-name.js, bin/session-name, hooks/session-start.js
-// Tags: TL1, TL2, scope:common, user-prompt-submit, session-title, issue-title, pm-session, issue-3152, issue-3203, issue-3026
+// Tags: TL1, TL2, scope:common, user-prompt-submit, session-title, issue-title, pm-session, issue-3152, issue-3203, issue-3026, issue-3258
 // #299: a wf-init session gets "#N <issue title>" via hookSpecificOutput.sessionTitle. Assumed API:
 // run(input, deps) from the entry; deps = {fetchTitle(ref) -> string|null, now() -> ms, spawnSync};
 // without fetchTitle the hook runs originUrl + tracker.issueTitle with deps.spawnSync. Constants

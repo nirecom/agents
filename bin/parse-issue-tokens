@@ -2,10 +2,13 @@
 'use strict';
 const path = require('path');
 try {
-  const { parseIssueTokens } = require(
+  const { parseIssueTokens, parseWfInitArgs } = require(
     path.join(path.dirname(__dirname), 'hooks', 'lib', 'parse-closes-issues.js')
   );
-  console.log(JSON.stringify(parseIssueTokens(process.argv.slice(2).join(' '))));
+  // --wf-init-args (first argument only): read the rest as /wf-init arguments, where bare N counts.
+  const wfInit = process.argv[2] === '--wf-init-args';
+  const text = process.argv.slice(wfInit ? 3 : 2).join(' ');
+  console.log(JSON.stringify(wfInit ? parseWfInitArgs(text) : parseIssueTokens(text)));
 } catch (e) {
   process.stderr.write('[parse-issue-tokens] ' + e.message + '\n');
   console.log('[]');
