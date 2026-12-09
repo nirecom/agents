@@ -500,3 +500,7 @@ Changes: `/review-code-security` now completes its fallback review when codex is
 ### FEATURE: PR #3260 (2026-12-09)
 Background: fix(#1669): delete the merged remote head through the GitHub API in /merge-to-main
 Changes: `/merge-to-main` no longer reports a failure when the PR merged but the local branch could not be deleted from a linked worktree; the remote head branch is now deleted through the GitHub API after a verified merge (GitLab: delete the remote branch manually).
+
+### FEATURE: PR #3261 (2026-12-10)
+Background: feat(#3258): name /wf-init sessions from a bare issue number
+Changes: `/wf-init 1234` (a bare issue number, without `#`) now works like `/wf-init #1234`: the session is named after the issue title and the workflow starts normally. A bare number counts as an issue only when every argument is an issue reference, so free text such as `bash 3.2` is still not read as an issue.
