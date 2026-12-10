@@ -5,11 +5,15 @@
 // an objection written there is not lost. The output run through it again is unchanged.
 // Exit 0 (an empty body when the reply holds only markers), 3 with REASON=no-ack, 2 on a usage error.
 
+const path = require("path");
 const C = require("./common");
+const { PM_HEAD_SOURCE } = require(path.join(C.HOOKS, "lib", "session-name"));
 
 const MARKER_RE = /^\s*\[peer-(ack|msg)/;
 const WRAPPER_RE = /<\/?cross-session-message\b[^>]*>/g;
-const SIGNATURE_RE = /(?:\s*[—–]\s*)?\[PM\][^\n]*?\bsid-[0-9a-f]{8}\b(?:\s*\[[0-9a-f]{6}\])?/g;
+// The signature and the bare tag take every PM level head ("[PM]", "[PML2]", #3056).
+const SIGNATURE_RE = new RegExp(String.raw`(?:\s*[—–]\s*)?(?:${PM_HEAD_SOURCE})[^\n]*?\bsid-[0-9a-f]{8}\b(?:\s*\[[0-9a-f]{6}\])?`, "g");
+const HEAD_TAG_RE = new RegExp(String.raw`(?:${PM_HEAD_SOURCE})\s*`, "g");
 const PATH_START = String.raw`(?:[A-Za-z]:[\\/]|\/(?:mnt|cygdrive)\/[a-zA-Z]\/|\/[a-zA-Z]\/|[\\/](?:home|Users)[\\/]|~\/|\\\\|file:\/\/)`;
 const QUOTED_PATH_RE = new RegExp(String.raw`(["'\x60])${PATH_START}[^\n]*?\1`, "g");
 const B = String.raw`(?<![A-Za-z0-9_.\/~-])`;
@@ -51,7 +55,7 @@ function scrub(line, ack) {
   const indent = /^\s*/.exec(line)[0];
   let s = line.slice(indent.length)
     .replace(SIGNATURE_RE, "")
-    .replace(/\[PM\]\s*/g, "")
+    .replace(HEAD_TAG_RE, "")
     .replace(/\bPM-[A-Za-z0-9_.-]+/g, "PM")
     .replace(/\bpm-[a-z2-7]{10}\b/g, "PM")
     .replace(QUOTED_PATH_RE, "$1<path>$1");

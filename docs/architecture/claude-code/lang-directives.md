@@ -55,10 +55,11 @@ in bash.
 | UserPromptSubmit | `lang-inject.js` | `CONV_LANG` every turn; `PLAN_LANG` while `isPlanning()` | Counters lost-in-the-middle per turn |
 | PostCompact | `post-compact.js` | `CONV_LANG`, `PLAN_LANG` (gated by `isPlanning()`), `VERBOSE_PROMPT`, PM instructions and QCD-KPI block (PM role), user instructions | Compaction drops earlier injections |
 | SubagentStart | `subagent-start.js` | `CONV_LANG`, `PLAN_LANG`, `VERBOSE_PROMPT` (parent session's flag) | A subagent starts with an empty context |
-| UserPromptSubmit + PostToolUse | `conv-lang-reinject.js` | `CONV_LANG` and PM instructions + QCD-KPI block (PM role), once per 128 KB of transcript growth | Long autonomous tool runs (below) |
+| UserPromptSubmit + PostToolUse | `conv-lang-reinject.js` | `CONV_LANG` once per 128 KB of transcript growth; PM instructions + QCD-KPI block (PM role) once, on the first prompt or tool use after a compaction | Long autonomous tool runs (below) |
 
 PM instructions are the duties of `skills/_shared/pm-supervisor-duties.md` for the session's PM role (`hooks/lib/pm-instructions/`); the QCD-KPI block follows them in a PM session only ([qcd-kpi.md](qcd-kpi.md#injection)).
 User instructions (#2774) ride SessionStart and PostCompact only, so no event carries any content twice.
+In a PM session the whole SessionStart / PostCompact output stays within 8192 bytes (`hooks/lib/hook-output-budget.js`, #3056): the fixed lines, then the PM block's minimal form, then user instructions up to 4096 bytes, then the rest of the PM block; a cut PM block ends with a pointer to `bin/pm-instructions`. Any other session's output is unchanged.
 
 `isPlanning()` lives in `hooks/lib/planning-phase.js` (any of `clarify_intent`/`outline`/`detail`
 not complete or skipped; fails open to false) and is shared by `lang-inject.js` and
@@ -70,18 +71,22 @@ Between human prompts the per-turn injection never fires, and drift concentrates
 session's duties and QCD-KPI block fade the same way. The hook only names its payloads; the growth
 rule is the shared `hooks/lib/periodic-reinject.js`. Each payload is `{name, active(sid), render(sid)}`:
 - `conv-lang`: active when `getConvLangInjection()` is not null (a noop policy — english/any/unset — is inactive).
-- `pm`: active when `resolveRole()` gives the `pm` role (read from the session's own state, no spawn);
-  renders the same PM instructions + QCD-KPI block as SessionStart and PostCompact.
+- `pm` (`once`): active when `resolveRole()` gives the `pm` role (read from the session's own state, no spawn);
+  renders the same PM instructions + QCD-KPI block as SessionStart and PostCompact. It never rides the
+  periodic output (#3056): PostCompact and a `source=compact` SessionStart arm it (`armOnce`, the
+  sidecar's `pendingOnce`), and the next PostToolUse or UserPromptSubmit emits it once, in case the
+  compaction-time injection did not reach the model.
 
 The shared part keeps a per-session baseline (`conv-lang-reinject.json` sidecar via
 `hooks/lib/control-sidecar.js`; the hook and sidecar names are kept from #2731) of the transcript size:
 - Subagent calls, no active payload, and any error yield `{}`; with no active payload the transcript
   is not even stat'ed and the sidecar is not touched.
 - UserPromptSubmit resets the baseline (`lang-inject.js` already injected for this turn).
-- SessionStart and PostCompact reset it after their own injection (`resetBaseline`), so the next
-  PostToolUse does not repeat what they just injected.
+- SessionStart resets it after its own injection (`resetBaseline`), so the next PostToolUse does not
+  repeat what it just injected; PostCompact and a `source=compact` SessionStart reset it the same way
+  and arm the `once` payloads (`armOnce`). Every baseline write keeps `pendingOnce`.
 - PostToolUse stats the transcript; once growth since the baseline reaches
-  `REINJECT_BYTES = 128 * 1024`, it renders every active payload, joins the non-empty ones, moves the
+  `REINJECT_BYTES = 128 * 1024`, it renders every active periodic payload, joins the non-empty ones, moves the
   baseline and emits them as `additionalContext` (only when the baseline write succeeded, so a write
   failure cannot cause an injection on every tool call). When every render is empty the baseline
   stays. A shrunken or unknown baseline is reset.
@@ -90,8 +95,7 @@ The 128 KB constant (not an environment variable) is chosen for three reasons:
 - **Drift position:** measured English rate rises to 22.0% 5-19 turns after a human prompt; at
   roughly 5-20 KB of transcript per tool call, 128 KB is 7-25 tool calls, overlapping that band.
 - **Cost:** one injection is about 120 tokens against about 32k tokens of growth — roughly 0.4%.
-  A PM session also re-receives its whole duties block (up to about 8 KB, roughly 6%): the section
-  contract cannot carve out the HARD procedure alone.
+  A PM session's duties block (up to about 8 KB) is no longer part of this periodic cost (#3056).
 - **Cheap check:** throttling by bytes, not by counting, means each PostToolUse costs one `stat`
   and one small read; state is written only on injection and on UserPromptSubmit.
 

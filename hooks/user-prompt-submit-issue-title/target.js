@@ -18,12 +18,13 @@ function refsFor(sid, state, prompt) {
   return getClosesIssues(sid);
 }
 
-// targetFor(sid, state, prompt) -> {kind: "pm"|"work"|"none", name?, refs, objective}. A session with
-// the PM mark (#2941) is named by its PM name and assignment; an archived one by its objective alone.
-function targetFor(sid, state, prompt) {
+// targetFor(sid, state, prompt, rec?) -> {kind: "pm"|"work"|"none", name?, level?, refs, objective}. A session with
+// the PM mark (#2941) is named by its PM name, level (#3056, cached through rec) and assignment; an archived one by its objective alone.
+function targetFor(sid, state, prompt, rec) {
   if (hasPmMark(state)) {
     const issues = isActivePm(state) && Array.isArray(state.pm.issues) ? state.pm.issues : [];
-    return { kind: "pm", name: nameOf(state.pm), refs: issues, objective: state.pm.objective || null };
+    const level = require("./level").levelFor(sid, state, rec, Date.now());
+    return { kind: "pm", name: nameOf(state.pm), level, refs: issues, objective: state.pm.objective || null };
   }
   const refs = refsFor(sid, state, prompt);
   const list = Array.isArray(refs) ? refs : [];

@@ -133,7 +133,9 @@ function promote(sid, args, now, ctx) {
   const at = new Date(Math.max(Date.parse(now), ...all.filter(Number.isFinite).map((t) => t + 1))).toISOString();
   const by = { id: me.id, name: me.name };
   const stripped = [];
+  const before = R.levelOf(me.id, pms);
   let ownRec;
+  let after;
   try {
     const settled = settle(pms, ctx);
     const plan = [];
@@ -145,18 +147,22 @@ function promote(sid, args, now, ctx) {
       plan.push({ p, s, order: minAt(r) });
     }
     plan.sort((a, b) => a.order - b.order || (a.p.id < b.p.id ? -1 : 1));
-    for (const { p, s } of plan) {
-      const notice = N.lostNotice(by, at, s.lost);
-      writePml2(p.session_id, p.id, s.pml2, ctx, notice);
-      stripped.push(p);
-      N.mail(p.id, notice);
-    }
     const mine = recOf(settled.find((p) => p.id === me.id)) || { repos: [], all: null };
     if (want.all) ownRec = { repos: [], all: { at, excluded: [] } };
     else {
       const repos = mine.repos.filter((x) => !has(want.repos, x.repo)).concat(want.repos.map((repo) => ({ repo, at })));
       const allRec = mine.all ? { at: mine.all.at, excluded: mine.all.excluded.filter((x) => !has(want.repos, x)) } : null;
       ownRec = { repos, all: allRec };
+    }
+    const next = new Map(plan.map(({ p, s }) => [p.id, s.pml2]));
+    const world = settled.map((p) => (p.id === me.id ? withPml2(p, ownRec) : next.has(p.id) ? withPml2(p, next.get(p.id)) : p));
+    after = R.levelOf(me.id, world);
+    for (const { p, s } of plan) {
+      const dropped = R.levelOf(p.id, settled) === "pml2" && R.levelOf(p.id, world) === "pml1";
+      const notice = Object.assign(N.lostNotice(by, at, s.lost), dropped ? { level: "pml1" } : {});
+      writePml2(p.session_id, p.id, s.pml2, ctx, notice);
+      stripped.push(p);
+      N.mail(p.id, notice);
     }
     writePml2(sid, me.id, ownRec, ctx);
   } catch (e) {
@@ -166,7 +172,23 @@ function promote(sid, args, now, ctx) {
   const pm = Object.assign({}, me.pm, { pml2: ownRec });
   const extra = [scopeLine(ownRec), `stripped=${stripped.map(labelOf).join(", ") || "-"}`];
   const notice = `[pm-session] /pm-promote ${me.name}: PML2 of ${want.all ? "all repos" : want.repos.join(" ")}`;
-  return { context: C.note("promote", pm, extra, ctx.home), notice };
+  const face = before === "pml1" && after === "pml2" ? deltaFace(me, pm, ctx) : null;
+  return Object.assign({ context: C.note("promote", pm, extra, ctx.home), notice }, face ? { pmFace: face } : {});
+}
+
+// deltaFace(me, pm, ctx) -> the PML2 delta block as a budget face ({minimalBytes, renderWithin}) for a PM that a
+// promote takes from PML1 to PML2 (#3056): no QCD-KPI block; null when the md or its delta section is unreadable.
+function deltaFace(me, pm, ctx) {
+  try {
+    const { loadSections, sectionsFor } = require("../lib/pm-instructions/sections");
+    const { render, minimalBytes } = require("../lib/pm-instructions/render");
+    const sections = sectionsFor(["pml2"], "session-start", loadSections());
+    if (sections.length === 0) return null;
+    const role = { role: "pm", level: "pml2", id: me.id, name: me.name, issues: Array.isArray(pm.issues) ? pm.issues : [], scope: R.scopeOf(pm), home: ctx.home || null };
+    return { role: "pm", minimalBytes: minimalBytes(role, "session-start", sections, null), renderWithin: (b) => render(role, "session-start", sections, b) };
+  } catch {
+    return null;
+  }
 }
 
 function demote(sid, args, now, ctx) {
@@ -180,8 +202,9 @@ function demote(sid, args, now, ctx) {
     if (out.length) refuse(`the PM ${me.name} is not the PML2 of ${out.join(" ")}; its scope: ${scopeLine(settledMine)}.`);
     next = without(settledMine, want.repos).pml2;
   }
+  let world;
   try {
-    settle(pms, ctx);
+    world = settle(pms, ctx);
     writePml2(sid, me.id, next, ctx);
   } catch (e) {
     if (e instanceof C.Refusal) throw e;
@@ -190,7 +213,9 @@ function demote(sid, args, now, ctx) {
   const left = want.all ? "all repos the PM covered" : want.repos.join(" ");
   const pm = Object.assign({}, me.pm, next ? { pml2: next } : {});
   if (!next) delete pm.pml2;
-  return { context: C.note("demote", pm, [scopeLine(next), `no_pml2_now=${left}`], ctx.home), notice: `[pm-session] /pm-demote ${me.name}: ${left} now has no PML2` };
+  const dropped = R.levelOf(me.id, pms) === "pml2" && R.levelOf(me.id, world.map((p) => (p.id === me.id ? withPml2(p, next) : p))) === "pml1";
+  const note = C.note("demote", pm, [scopeLine(next), `no_pml2_now=${left}`], ctx.home);
+  return { context: dropped ? `${note}\n${R.PML1_NOW}` : note, notice: `[pm-session] /pm-demote ${me.name}: ${left} now has no PML2` };
 }
 
 // wonRepos(id, pms) -> the repos the PM is PML2 of, for an ending /pm-remove's note.

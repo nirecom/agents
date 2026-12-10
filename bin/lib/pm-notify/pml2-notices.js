@@ -2,9 +2,11 @@
 // The inbox lines of the PM level notices (#3056): a `lost` notice (another PM's /pm-promote took this PM's PML2
 // record) and a `pm-assign` entry (another PM's /pm-add or /pm-remove on an issue of a repo this PM is PML2 of).
 //   isPml2Entry(e) -> whether lineOfPml2 formats e; lineOfPml2(e, homeOf?) -> the one inbox line.
+// A lost notice marked level:"pml1" (its PM dropped to PML1) ends with PML1_NOW.
 // A pm-assign entry stores its issues in full (owner/repo#N); the line shows a ref of homeOf() as #N (#3026).
 
 const { refDisplay } = require("../../../hooks/lib/issue-identity");
+const { PML1_NOW } = require("../../../hooks/pm-session/pml2");
 
 const P = "[pm-inbox]";
 const KINDS = new Set(["lost", "pm-assign"]);
@@ -23,7 +25,8 @@ function shownRef(s, home) {
 function lineOfPml2(e, homeOf) {
   if (e.kind === "lost") {
     const what = e.all ? "all repos" : listOf(e.repos);
-    return `${P} pml2-lost: ${byOf(e)} became the PML2 of ${what} at=${e.at || "-"}; this PM no longer is. Tell the user; to take it back, the user types /pm-promote.`;
+    const now = e.level === "pml1" ? ` ${PML1_NOW}` : "";
+    return `${P} pml2-lost: ${byOf(e)} became the PML2 of ${what} at=${e.at || "-"}; this PM no longer is. Tell the user; to take it back, the user types /pm-promote.${now}`;
   }
   let home = null;
   try { home = typeof homeOf === "function" ? homeOf() : null; } catch (_) { home = null; }

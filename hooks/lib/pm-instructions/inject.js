@@ -8,15 +8,15 @@ const { createDeadline } = require("../hook-deadline");
 const { getClosesIssues } = require("../../workflow-state/session-facts");
 const { TIMINGS, SectionError, loadSections, sectionsFor } = require("./sections");
 const { resolveRole } = require("./role");
-const { render } = require("./render");
+const { render, minimalBytes } = require("./render");
 
 const CLI_BUDGET_MS = 20000;
 
-// compose(sessionId, opts) -> {role, text}; text is the duties block or null.
-function compose(sessionId, opts) {
+// resolve(sessionId, opts) -> {role, timing, sections}; role is the resolved role object or null.
+function resolve(sessionId, opts) {
   const o = opts || {};
   const timing = o.timing || "session-start";
-  if (!TIMINGS.includes(timing)) return { role: null, text: null };
+  if (!TIMINGS.includes(timing)) return { role: null };
   const issues = Array.isArray(o.issues) ? o.issues : getClosesIssues(sessionId);
   const deadline = o.deadline || createDeadline({ hookTimeoutMs: CLI_BUDGET_MS });
   const role = resolveRole(sessionId, { issues, deadline, reserveMs: o.reserveMs, cwd: o.cwd });
@@ -24,41 +24,51 @@ function compose(sessionId, opts) {
     if (role.reason) {
       try { process.stderr.write(`pm-instructions: ${role.reason}\n`); } catch (_) { /* fail-open */ }
     }
-    return { role: null, text: null };
+    return { role: null };
   }
   const loaded = loadSections();
   const recipients = role.role === "pm" && role.level === "pml2" ? ["pm", "pml2"] : [role.role];
-  return { role: role.role, text: render(role, timing, sectionsFor(recipients, timing, loaded)) };
+  return { role, timing, sections: sectionsFor(recipients, timing, loaded) };
 }
 
 // buildInjection(sessionId, {timing, issues, deadline, reserveMs, cwd}) -> string | null (duties only).
 function buildInjection(sessionId, opts) {
-  return compose(sessionId, opts).text;
+  const r = resolve(sessionId, opts);
+  return r.role ? render(r.role, r.timing, r.sections) : null;
 }
 
-// wasCut(text) -> true when capWithHeader cut the duties block: its last line is the header's truncation marker.
-function wasCut(text) {
-  const lines = text.split("\n");
-  return lines.length > 1 && lines[lines.length - 1].startsWith(`${lines[0].slice(0, -1)} truncated at `);
-}
-
-// withQcdKpi(text) -> text followed by the QCD-KPI block (#3228 S8); text alone when that block fails, or
-// when the duties block was cut, because a cut block has already used the whole MAX_BYTES budget.
-function withQcdKpi(text) {
-  if (wasCut(text)) return text;
+// qcdKpi(opts) -> the QCD-KPI block (#3228 S8), or null when it fails or has nothing to say.
+function qcdKpi(opts) {
   try {
-    const block = require("../qcd-kpi/inject").renderQcdKpiBlock(new Date());
-    return block ? `${text}\n${block}` : text;
+    return require("../qcd-kpi/inject").renderQcdKpiBlock(new Date(), opts);
   } catch {
-    return text;
+    return null;
   }
 }
 
-// getPmInstructionsInjection — the hooks' face: duties (+ QCD-KPI for the PM role), null on failure.
-function getPmInstructionsInjection(sessionId, opts) {
+// pmFace(r) -> {role: "pm", minimalBytes, renderWithin(budget)}: the PM block is the duties then the QCD-KPI
+// block. The minimal form (QCD-KPI HARD lines and the PML2 delta included) goes first, then the QCD-KPI rest,
+// then the PM session body (render.js).
+function pmFace(r) {
+  const full = qcdKpi();
+  const min = qcdKpi({ maxBytes: 0, keepHard: true });
+  const minimal = minimalBytes(r.role, r.timing, r.sections, min);
+  const bare = minimalBytes(r.role, r.timing, r.sections, null);
+  const renderWithin = (budget) => {
+    const room = budget - bare - 1;
+    const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : (qcdKpi({ maxBytes: room, keepHard: true }) || min);
+    return render(r.role, r.timing, r.sections, budget, qcd);
+  };
+  return { role: "pm", minimalBytes: minimal, renderWithin };
+}
+
+// preparePmInjection(sessionId, opts) -> the PM face (pmFace) for a PM, the duties string for a workflow
+// session, null on failure or when no role applies.
+function preparePmInjection(sessionId, opts) {
   try {
-    const { role, text } = compose(sessionId, opts);
-    return role === "pm" && text ? withQcdKpi(text) : text;
+    const r = resolve(sessionId, opts);
+    if (!r.role || r.sections.length === 0) return null;
+    return r.role.role === "pm" ? pmFace(r) : render(r.role, r.timing, r.sections);
   } catch (e) {
     if (e instanceof SectionError) {
       try { process.stderr.write(`pm-instructions: ${e.reason}\n`); } catch (_) { /* fail-open */ }
@@ -67,4 +77,27 @@ function getPmInstructionsInjection(sessionId, opts) {
   }
 }
 
-module.exports = { buildInjection, getPmInstructionsInjection };
+// wasCut(text) -> true when capWithHeader cut the duties block: its last line is the header's truncation marker.
+function wasCut(text) {
+  const lines = text.split("\n");
+  return lines.length > 1 && lines[lines.length - 1].startsWith(`${lines[0].slice(0, -1)} truncated at `);
+}
+
+// getPmInstructionsInjection — the one-string face (the periodic reinject, the library probes): duties
+// (+ the QCD-KPI block for the PM role unless the duties block was cut to MAX_BYTES), null on failure.
+function getPmInstructionsInjection(sessionId, opts) {
+  try {
+    const r = resolve(sessionId, opts);
+    const text = r.role ? render(r.role, r.timing, r.sections) : null;
+    if (!text || r.role.role !== "pm" || wasCut(text)) return text;
+    const block = qcdKpi();
+    return block ? `${text}\n${block}` : text;
+  } catch (e) {
+    if (e instanceof SectionError) {
+      try { process.stderr.write(`pm-instructions: ${e.reason}\n`); } catch (_) { /* fail-open */ }
+    }
+    return null;
+  }
+}
+
+module.exports = { buildInjection, preparePmInjection, getPmInstructionsInjection };

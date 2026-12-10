@@ -2,7 +2,7 @@
 // QCD-KPI block of the PM injection (#3228 S8): reads only the QCD-KPI ledger and lists the broken
 // SOFT/HARD lines in priority order, one `unmeasured:` line, or the no-ledger line (ran / installed but never
 // ran / not installed, from hooks/lib/nightly-jobs-files). Null when there is
-// nothing to say. At most MAX_BYTES; lowest-priority rows drop first and the last line counts them, and an
+// nothing to say. At most MAX_BYTES; SOFT rows, then HARD ones, drop lowest priority first and the last line counts them, and an
 // over-long `unmeasured:` line keeps its leading ids plus a `+N more` count instead of being dropped.
 // Throws on an unreadable ledger; the caller (pm-instructions/inject.js) fails open.
 
@@ -79,22 +79,32 @@ function cutUnmeasured(ids, limit) {
   return unmeasuredLine(ids, k);
 }
 
-// fit(header, body, unmeasured) -> lines within MAX_BYTES. The `unmeasured:` line keeps at most a quarter of
-// the budget (cut at id boundaries), then body lines drop from the end and the last line counts them.
-function fit(header, body, unmeasured) {
+// lastIndex(rows, pred) -> the index of the last row matching pred, or -1.
+function lastIndex(rows, pred) {
+  for (let i = rows.length - 1; i >= 0; i--) if (pred(rows[i])) return i;
+  return -1;
+}
+
+// fit(header, body, unmeasured, max, keepHard) -> lines within max bytes; body is [{line, hard}] by priority.
+// The `unmeasured:` line keeps at most a quarter of max (cut at id boundaries), then SOFT lines drop from the
+// end before HARD ones (#3056) and the last line counts them; keepHard never drops a HARD line.
+function fit(header, body, unmeasured, max, keepHard) {
+  const text = (rows) => rows.map((r) => r.line);
   const full = unmeasured.length ? [unmeasuredLine(unmeasured, unmeasured.length)] : [];
-  if (bytes([header, ...body, ...full]) <= MAX_BYTES) return [header, ...body, ...full];
-  const tail = unmeasured.length ? [cutUnmeasured(unmeasured, MAX_BYTES / 4)] : [];
-  if (bytes([header, ...body, ...tail]) <= MAX_BYTES) return [header, ...body, ...tail];
+  if (bytes([header, ...text(body), ...full]) <= max) return [header, ...text(body), ...full];
+  const tail = unmeasured.length ? [cutUnmeasured(unmeasured, max / 4)] : [];
+  if (bytes([header, ...text(body), ...tail]) <= max) return [header, ...text(body), ...tail];
   const kept = body.slice();
   let dropped = 0;
   const note = () => `(${dropped} more broken lines dropped)`;
-  while (kept.length) {
-    kept.pop();
+  for (;;) {
+    const soft = lastIndex(kept, (r) => !r.hard);
+    const i = soft >= 0 ? soft : (keepHard ? -1 : kept.length - 1);
+    if (i < 0) return [header, ...text(kept), ...tail, ...(dropped ? [note()] : [])];
+    kept.splice(i, 1);
     dropped += 1;
-    if (bytes([header, ...kept, ...tail, note()]) <= MAX_BYTES) return [header, ...kept, ...tail, note()];
+    if (bytes([header, ...text(kept), ...tail, note()]) <= max) return [header, ...text(kept), ...tail, note()];
   }
-  return [header, ...tail, note()];
 }
 
 // The job log is checked before the marker, so a host installed before the marker existed but whose runner ran
@@ -104,14 +114,17 @@ function noLedgerLine() {
   return markerExists() ? NO_LEDGER_NEVER_RAN : NO_LEDGER;
 }
 
-// renderQcdKpiBlock(now) -> string | null.
-function renderQcdKpiBlock(now) {
+// renderQcdKpiBlock(now, {maxBytes, keepHard}) -> string | null. maxBytes defaults to MAX_BYTES; keepHard keeps
+// every HARD line even past maxBytes (the PM block's minimal form, #3056).
+function renderQcdKpiBlock(now, opts) {
+  const o = opts || {};
+  const max = Number.isFinite(o.maxBytes) ? Math.max(0, o.maxBytes) : MAX_BYTES;
   const header = `[qcd-kpi QCD_MAX_SESSIONS=${maxSessions()}]`;
   if (!ledgerExists()) return `${header}\n${noLedgerLine()}`;
   const { breaches, unmeasured } = classify(latestById(readRows().rows), now || new Date());
   if (!breaches.length && !unmeasured.length) return null;
   const label = referenceLabel();
-  return fit(header, breaches.map((r) => breachLine(r, label)), unmeasured).join("\n");
+  return fit(header, breaches.map((r) => ({ line: breachLine(r, label), hard: broken(r.hard) })), unmeasured, max, !!o.keepHard).join("\n");
 }
 
 module.exports = { MAX_BYTES, NO_LEDGER, NO_LEDGER_RAN, NO_LEDGER_NEVER_RAN, renderQcdKpiBlock };

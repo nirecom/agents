@@ -89,7 +89,7 @@ function pmName(sid, cwd, T) {
   if (!recSid) fail(1, `session ${sid} has no confirmed root, so the hook names it neither; run the command in that session`);
   const rec = readRecord(recSid);
   const d = {};
-  const target = targetFor(sid, state, "");
+  const target = targetFor(sid, state, "", rec);
   const home = T.homeFor(rec, cwd, d, target.refs);
   return T.candidateFor(target, rec, d, cwd, Date.now(), sid, null, home);
 }

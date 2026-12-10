@@ -246,6 +246,16 @@ function withInbox(sid, r, name, input, deps) {
   }
 }
 
+// withDuties(r) -> r with its PM duties block (r.pmFace, a promote to PML2's delta, #3056) added after the context,
+// the whole within the hook output budget (hooks/lib/hook-output-budget.js); pmFace never leaves the writer.
+function withDuties(r) {
+  if (!r || !r.pmFace) return r;
+  const { pmFace, ...rest } = r;
+  if (rest.block || !rest.context) return rest;
+  const { assembleWithinBudget } = require("../lib/hook-output-budget");
+  return Object.assign(rest, { context: assembleWithinBudget({ anchor: [], head: [rest.context], pm: pmFace }) });
+}
+
 // A call without deps.budget is one hook run that starts now; the hook entry hands its process-start budget.
 function runPmWriter(input, given) {
   const deps = given && given.budget ? given : Object.assign({}, given, { budget: createHookBudget({ startedAt: Date.now() }) });
@@ -266,7 +276,7 @@ function runPmWriter(input, given) {
     const wait = deps && Number.isFinite(deps.pmLockWaitMs) ? deps.pmLockWaitMs : PM_LOCK_WAIT_MS;
     const waitMs = Math.min(wait, deps.budget.left());
     const r = withSkillGuidance(withPmLock(() => dispatch(hit, sid, nowMs, input, deps), { waitMs }), hit.name);
-    return withInbox(sid, r, hit.name, input, deps);
+    return withDuties(withInbox(sid, r, hit.name, input, deps));
   } catch (e) {
     const r = C.lockRefusal(e);
     if (r instanceof C.Refusal) return { block: `[pm-session] /${hit.name} refused: ${r.message}` };

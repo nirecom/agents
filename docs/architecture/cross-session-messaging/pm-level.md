@@ -53,6 +53,9 @@ A missing mailbox copy loses nothing, since the state notice is the one shown.
   An `unreadable` key lists PM state files that could not be read, only when there is one: the answer may be wrong then, and an empty key would only add noise to every answer.
 - `bin/pm-state show` and `list` add `level` and `scope`.
 - The PM instructions block carries `level=pml1|pml2` in its header; a PML2 gets the `## PML2 delta` section and its record in the facts. A failed read injects PML1, the level with fewer duties.
+  It is injected once per trigger (session start, after compaction, and the first prompt or tool use after a compaction), within the 8192-byte hook output budget ([hooks/lib/hook-output-budget.js](../../../hooks/lib/hook-output-budget.js)); no periodic reinjection repeats it.
+  A level change rides the command's own context: a promote from PML1 to PML2 adds the PML2 delta block alone, and a demote to PML1, or a lost notice that leaves the PM PML1 (`level: "pml1"`), adds the fixed sentence `PML1_NOW` ([hooks/pm-session/pml2.js](../../../hooks/pm-session/pml2.js)).
+- The session name heads `[PML2]` while the PM is the PML2 of some repo and `[PM]` otherwise; the issue-title hook follows a level change on the PM's next prompt ([cross-session-messaging.md](../cross-session-messaging.md) §2).
 
 ## Guard
 

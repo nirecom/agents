@@ -103,8 +103,11 @@ function duties() {
     const body = section(section(read(SSOT_MD), /^## PM session\s*$/), /^### Session start\s*$/);
     const line = bodyLines(body).find((l) => /review request/i.test(l));
     assert.ok(line, `no review-request line: ${body}`);
-    for (const re of [/RR-5/, /--format pm-review/, /peer-msg[^\n]*\back\b/, /heading/i]) assert.ok(re.test(line), `${re}: ${line}`);
+    for (const re of [/RR-5/, /--format pm-review/, /\back\b/, /--timing/, /heading/i]) assert.ok(re.test(line), `${re}: ${line}`);
     assert.ok(!/--high/.test(line), `--high remains: ${line}`);
+    // #3056: the peer-msg ack command lives on its own line of the same section.
+    const ack = bodyLines(body).find((l) => /peer-msg[^\n]*\back\b/.test(l) && /--msg-id/.test(l));
+    assert.ok(ack, `no peer-msg ack --msg-id line: ${body}`);
   });
 }
 

@@ -52,9 +52,10 @@ first 8 characters change roughly every 65 seconds, so the full-id ack is what c
 
 ## 3. Reply rule
 
-A receiver replies to the header's `reply-to`. When `reply-to` is not in its own ListAgents list (the
-sender renamed or restarted), it resolves again with `find-peer --session <from-session>` and sends to
-that result; it never guesses from a similar name.
+A receiver replies to the DESTINATION that `find-peer --session <from-session>` prints now; when that
+lookup fails, it sends to the header's `from`. The header's `reply-to` is only the sender's name at send
+time: a rename, a restart, or a PM level change (`[PM]` ↔ `[PML2]`, #3056) since then makes it stale. It never
+guesses from a similar name. The model reads this rule in the PM session duties (`skills/_shared/pm-supervisor-duties.md`).
 
 ## 4. Verification observations
 

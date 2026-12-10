@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-3198-pm-duty.js
 // Tests: skills/_shared/pm-supervisor-duties.md
-// Tags: TL1, scope:issue-specific, pm-session, pm-instructions, follow-up-consultation, prompt-contract, static, issue-3198, dup-group-keep:time-hard-limit, qcd-kpi, issue-3228, issue-3225
+// Tags: TL1, scope:issue-specific, pm-session, pm-instructions, follow-up-consultation, prompt-contract, static, issue-3198, dup-group-keep:time-hard-limit, qcd-kpi, issue-3228, issue-3225, issue-3056
 // #3198 Step K: the SSOT md gains one `### Follow-up consultation` duty under `## PM session` (a 1..3-line
 // body pointing at severity.md and still answered after session-close), the file stays at or under 95
 // lines, and sections.js names no new heading (the duty rides the existing PM session-start bundle).
@@ -93,19 +93,44 @@ test("3198 K: sections.js CONTRACT is unchanged", () => {
 });
 caseEnd();
 
-// #3228 S9: the HARD procedure sits at the end of `## PM session` / `### Session start`, one directive
-// per line, with no interim marker since #3056 merged, plus one line saying a reference row does not trigger it.
+// #3228 S9, moved by #3056: the HARD procedure sits at the end of `## PML2 delta` / `### Session start`
+// (only the ordering PML2 reads it), one directive per line, with no interim marker since #3056 merged, plus
+// one line saying a reference row does not trigger it. `## PM session` keeps the receiving side's one line.
 // The PM session-start body (header room included) must still fit the 8192-byte pm-instructions cap.
 caseBegin("pm-duty-qcd-kpi-hard-procedure", "skills/_shared/pm-supervisor-duties.md");
-const start = (() => {
-  const i = inside.indexOf("### Session start");
-  const j = inside.findIndex((l, k) => k > i && /^### /.test(l));
-  return inside.slice(i + 1, j < 0 ? inside.length : j);
-})();
+// sessionStart(section) -> the lines under the section's `### Session start` up to its next H3.
+const sessionStart = (section) => {
+  const i = section.indexOf("### Session start");
+  if (i < 0) return [];
+  const j = section.findIndex((l, k) => k > i && /^### /.test(l));
+  return section.slice(i + 1, j < 0 ? section.length : j);
+};
+// h2Lines(h2) -> the lines under the H2 up to the next H2.
+const h2Lines = (h2) => {
+  const i = all.indexOf(h2);
+  if (i < 0) return [];
+  const j = all.findIndex((l, k) => k > i && /^## /.test(l));
+  return all.slice(i + 1, j < 0 ? all.length : j);
+};
+const start = sessionStart(inside);
+const deltaStart = sessionStart(h2Lines("## PML2 delta"));
 // The HARD procedure lines; the :23 / :26 exception lines also say HARD but are not part of it.
-const hard = start.filter((l) => /\bHARD\b/.test(l) && !/instruct another PM|another PM owns/i.test(l));
-test("3228 S9: ### Session start under ## PM session carries HARD procedure lines", () => {
-  assert.ok(hard.length >= 1, "no HARD line under ## PM session / ### Session start");
+const hard = deltaStart.filter((l) => /\bHARD\b/.test(l) && !/instruct another PM|another PM owns/i.test(l));
+test("3056: ## PML2 delta / ### Session start carries the HARD procedure lines", () => {
+  assert.ok(hard.length >= 1, "no HARD line under ## PML2 delta / ### Session start");
+});
+test("3056: the HARD procedure lines are the last lines of ## PML2 delta / ### Session start", () => {
+  const body = deltaStart.filter((l) => l.trim() !== "");
+  assert.ok(hard.length >= 1, "no HARD line under ## PML2 delta / ### Session start");
+  const tail = body.slice(body.length - hard.length);
+  assert.deepStrictEqual(tail, hard, body.join("\n"));
+});
+test("3056: ## PM session / ### Session start says PML2's HARD order comes first unless the user says otherwise", () => {
+  const line = "- Give PML2's order to fix a broken HARD line you own top priority, unless the user says otherwise.";
+  assert.strictEqual(start.filter((l) => l === line).length, 1, start.filter((l) => /top priority/i.test(l)).join("\n"));
+});
+test("3056: no ## PM session / ### Session start line names QCD_MAX_SESSIONS (the slot split is PML2's)", () => {
+  assert.deepStrictEqual(start.filter((l) => l.includes("QCD_MAX_SESSIONS")), []);
 });
 test("3228 S9: no HARD line carries [interim: #3056] (#3056 merged)", () => {
   const tagged = hard.filter((l) => l.includes("[interim: #3056]"));
@@ -160,6 +185,18 @@ test("3228 Change 8: the PM side ranks who runs /issue-create: the session, PML1
 });
 test("3228 Change 8: the workflow side (:77) ranks /issue-create in the same order", () => {
   assert.ok(filing(issueStart).some((l) => ordered(l, [/session/, /\bPML1\b/, /\bPML2\b/])), filing(issueStart).join("\n"));
+});
+// #3056: the issue-write order line also forbids a double write and limits when PML2 writes itself.
+const writeLine = () => filing(start).filter((l) => /issue writes/i.test(l));
+test("3056: the PM-side issue-write line says never also write what you asked a session to write", () => {
+  const l = writeLine();
+  assert.ok(l.length === 1 && /never also write what you asked a session to write/i.test(l[0]), l.join("\n") || filing(start).join("\n"));
+});
+test("3056: the PM-side issue-write line says when PML2 writes (no workflow session nor PML1, or a new task given directly)", () => {
+  const l = writeLine();
+  assert.ok(l.length === 1, l.join("\n") || filing(start).join("\n"));
+  assert.ok(/PML2, which writes only when neither a workflow session nor a PML1 exists/i.test(l[0]), l[0]);
+  assert.ok(/or when the user gives PML2 a new task directly/i.test(l[0]), l[0]);
 });
 test("3228 Change 8: `never ask the user whether to file` stays and `Never file an issue yourself` is gone", () => {
   assert.ok(start.some((l) => /ask the user whether to file/i.test(l)), "the never-ask part was dropped");

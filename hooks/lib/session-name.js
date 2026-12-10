@@ -1,6 +1,6 @@
 "use strict";
 // The session names find-peer looks up (#2668): work "#A[ #B …] <title> sid-xxxxxxxx",
-// pm "[PM] <PM name>: [#A …] <title of #A | objective> sid-xxxxxxxx" (#2941), none "<repo> sid-xxxxxxxx". The suffix is the first 8
+// pm "[PM] <PM name>: [#A …] <title of #A | objective> sid-xxxxxxxx" (#2941; "[PML2]" for a PML2, #3056), none "<repo> sid-xxxxxxxx". The suffix is the first 8
 // hex digits of a UUID session id, lower-cased; a non-UUID id gets none. Matching reads the suffix
 // through SESSION_NAME_SUFFIX_RE only. Design: docs/architecture/cross-session-messaging.md.
 
@@ -12,7 +12,12 @@ const TITLE_MAX = 200;
 const NAME_MAX = 200;
 const ELLIPSIS = "…";
 const SESSION_NAME_SUFFIX_RE = /\ssid-([0-9a-f]{8})$/;
-const PM_NAME_PREFIX_RE = /^\[PM\]\s/;
+// The PM session name's head per PM level (#3056); an unknown or missing level heads "[PM]".
+const LEVEL_HEAD = Object.freeze({ pml1: "[PM]", pml2: "[PML2]" });
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// PM_HEAD_SOURCE: a RegExp source matching exactly one head of LEVEL_HEAD (bin/peer-msg.d/remarks.js builds on it).
+const PM_HEAD_SOURCE = [...new Set(Object.values(LEVEL_HEAD))].map(escapeRe).join("|");
+const PM_NAME_PREFIX_RE = new RegExp(`^(?:${PM_HEAD_SOURCE})\\s`);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = Object.freeze(["work", "pm", "none"]);
 
@@ -53,11 +58,11 @@ function fitRefs(head, labels, room) {
   return joined([...head, `+${n}`]);
 }
 
-// composeSessionName({kind, name, refs, title, repo, sessionId, home}) -> the name within NAME_MAX; pure.
+// composeSessionName({kind, level, name, refs, title, repo, sessionId, home}) -> the name within NAME_MAX; pure.
 // Cut order: the title (code point cut, "…"), then the title dropped, then the refs past the first that fit
-// as "+N". "[PM]", the PM name and the suffix always stay; a ref is shown through refDisplay against home.
+// as "+N". The level head (LEVEL_HEAD), the PM name and the suffix always stay; a ref is shown through refDisplay against home.
 function composeSessionName(o) {
-  const { kind, name, refs, title, repo, sessionId, home } = o || {};
+  const { kind, level, name, refs, title, repo, sessionId, home } = o || {};
   if (!KINDS.includes(kind)) throw new Error(`session-name: unknown kind ${JSON.stringify(kind)}`);
   const suffix = sessionSuffix(sessionId);
   const room = NAME_MAX - suffix.length;
@@ -65,7 +70,7 @@ function composeSessionName(o) {
     const r = cleanTitle(repo);
     return (r ? cutTo(r, room) || "" : "") + suffix;
   }
-  const head = kind === "pm" ? ["[PM]", typeof name === "string" && name ? `${name}:` : null] : [];
+  const head = kind === "pm" ? [Object.hasOwn(LEVEL_HEAD, level) ? LEVEL_HEAD[level] : LEVEL_HEAD.pml1, typeof name === "string" && name ? `${name}:` : null] : [];
   const labels = (Array.isArray(refs) ? refs : []).map((ref) => refDisplay(ref, home));
   const base = joined([...head, ...labels]);
   const t = cleanTitle(title);
@@ -145,7 +150,7 @@ function takeResumeMark(sid) {
 }
 
 module.exports = {
-  TITLE_MAX, NAME_MAX, SESSION_NAME_SUFFIX_RE, PM_NAME_PREFIX_RE, KINDS, RESUME_MARK_FILE,
+  TITLE_MAX, NAME_MAX, SESSION_NAME_SUFFIX_RE, PM_NAME_PREFIX_RE, PM_HEAD_SOURCE, LEVEL_HEAD, KINDS, RESUME_MARK_FILE,
   cleanTitle, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
   armResumeMark, takeResumeMark,
 };
