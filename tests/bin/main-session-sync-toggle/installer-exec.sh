@@ -49,7 +49,7 @@ make_install_sh_sandbox() {
     # so one unstubbed name aborts the whole run at exit 127.
     local s
     for s in dotfileslink claude-code codex session-sync-init vscode-settings \
-             global-gitignore npm gh glab jq shellcheck pwsh codegraph rtk; do
+             global-gitignore npm gh glab jq shellcheck pwsh codegraph rtk audit-test-debt; do
         cat > "$sb/agents/install/linux/$s.sh" <<EOF
 #!/bin/bash
 printf 'was-called %s\n' "\$*" >> "$sb/calls/$s"

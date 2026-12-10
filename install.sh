@@ -23,6 +23,32 @@ unset _uname_s
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+FAILED_STEPS=()
+LAST_STEP_RC=0
+# run_step <name> <path> — runs an optional step; a failure is recorded, not fatal, so later steps still run.
+run_step() {
+    local name="$1" path="$2" rc=0
+    echo ""
+    printf -- "${C_BOLD}--- %s ---${C_RESET}\n" "$name"
+    "$path" || rc=$?
+    LAST_STEP_RC=$rc
+    if [ "$rc" -ne 0 ]; then
+        printf "${C_YELLOW}%s failed (exit code: %s).${C_RESET}\n" "$name" "$rc" >&2
+        FAILED_STEPS+=("$name")
+    fi
+}
+
+NIGHTLY_STATUS="not run (install.sh stopped before this step)"
+SUMMARY_PRINTED=false
+# A required step failing under set -e skips the final report; the nightly status must still be shown.
+_report_nightly_on_early_exit() {
+    if [ "$SUMMARY_PRINTED" != "true" ]; then
+        echo ""
+        echo "Nightly jobs schedule: $NIGHTLY_STATUS"
+    fi
+}
+trap '_report_nightly_on_early_exit' EXIT
+
 printf "${C_CYAN}=== agents installer ===${C_RESET}\n"
 
 echo ""
@@ -61,21 +87,19 @@ printf -- "${C_BOLD}--- Installing Claude Code ---${C_RESET}\n"
 "$SCRIPT_CHECKOUT_ROOT/install/linux/claude-code.sh"
 export PATH="$HOME/.local/bin:$PATH"
 
-echo ""
-printf -- "${C_BOLD}--- Installing Codex ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/codex.sh"
+run_step "Installing Codex" "$SCRIPT_CHECKOUT_ROOT/install/linux/codex.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Initializing Claude Code session sync ---${C_RESET}\n"
 # --- BEGIN session-sync gate ---
 # One-time idempotent bootstrap (git init, .gitattributes/.gitignore write, remote
 # add/set-url) — runs unconditionally whenever Claude Code is present, independent of
 # the SESSION_SYNC toggle, which gates only *automatic* sync (see profile-snippet.sh).
 # Manual `session-sync push/pull/status/reset` depends on this bootstrap having run.
 if ! type claude >/dev/null 2>&1; then
+    echo ""
+    printf -- "${C_BOLD}--- Initializing Claude Code session sync ---${C_RESET}\n"
     printf "${C_YELLOW}Claude Code not found. Session sync skipped.${C_RESET}\n"
 else
-    "$SCRIPT_CHECKOUT_ROOT/install/linux/session-sync-init.sh"
+    run_step "Initializing Claude Code session sync" "$SCRIPT_CHECKOUT_ROOT/install/linux/session-sync-init.sh"
 fi
 # --- END session-sync gate ---
 
@@ -110,49 +134,49 @@ fi
 _rc_file_msg="$_rc_file"
 unset _rc_file _snippet_path _marker
 
-echo ""
-printf -- "${C_BOLD}--- Configuring VS Code settings (GitHub Copilot / Claude Code) ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/vscode-settings.sh"
+run_step "Configuring VS Code settings (GitHub Copilot / Claude Code)" "$SCRIPT_CHECKOUT_ROOT/install/linux/vscode-settings.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Setting up global gitignore (WORKTREE_NOTES.md) ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/global-gitignore.sh"
+run_step "Setting up global gitignore (WORKTREE_NOTES.md)" "$SCRIPT_CHECKOUT_ROOT/install/linux/global-gitignore.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Installing gh (GitHub CLI) ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/gh.sh"
+run_step "Installing gh (GitHub CLI)" "$SCRIPT_CHECKOUT_ROOT/install/linux/gh.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Installing glab (GitLab CLI) [GITLAB=on to enable] ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/glab.sh"
+run_step "Installing glab (GitLab CLI) [GITLAB=on to enable]" "$SCRIPT_CHECKOUT_ROOT/install/linux/glab.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Installing jq ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/jq.sh"
+run_step "Installing jq" "$SCRIPT_CHECKOUT_ROOT/install/linux/jq.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Installing shellcheck ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/shellcheck.sh"
+run_step "Installing shellcheck" "$SCRIPT_CHECKOUT_ROOT/install/linux/shellcheck.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Installing pwsh (PowerShell) and Pester ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/pwsh.sh"
+run_step "Installing pwsh (PowerShell) and Pester" "$SCRIPT_CHECKOUT_ROOT/install/linux/pwsh.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Configuring CodeGraph ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/codegraph.sh"
+run_step "Configuring CodeGraph" "$SCRIPT_CHECKOUT_ROOT/install/linux/codegraph.sh"
 
-echo ""
-printf -- "${C_BOLD}--- Configuring RTK ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/rtk.sh"
+run_step "Configuring RTK" "$SCRIPT_CHECKOUT_ROOT/install/linux/rtk.sh"
 
 # AUDIT_TEST_DEBT_SCHEDULE (default on) registers the nightly jobs job (test debt audit, QCD-KPI measurement); off removes it.
-echo ""
-printf -- "${C_BOLD}--- Nightly jobs schedule (test debt audit, QCD-KPI) ---${C_RESET}\n"
-"$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt.sh"
+run_step "Nightly jobs schedule (test debt audit, QCD-KPI)" "$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt.sh"
+if [ "$LAST_STEP_RC" -eq 0 ]; then
+    NIGHTLY_STATUS="ran"
+else
+    NIGHTLY_STATUS="failed (see the list below)"
+fi
 
+SUMMARY_PRINTED=true
 echo ""
-printf "${C_GREEN}=== Done ===${C_RESET}\n"
+echo "Nightly jobs schedule: $NIGHTLY_STATUS"
+echo ""
+if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
+    printf "${C_YELLOW}=== Failed (%s step(s)) ===${C_RESET}\n" "${#FAILED_STEPS[@]}"
+    for _step in "${FAILED_STEPS[@]}"; do
+        printf "${C_YELLOW}  - %s${C_RESET}\n" "$_step"
+    done
+    printf "${C_YELLOW}Fix the cause and re-run install.sh; every step is idempotent.${C_RESET}\n"
+else
+    printf "${C_GREEN}=== Done ===${C_RESET}\n"
+fi
+# Shown on a failed run too: the re-run finds the marker already present and would never print it.
 if [ "$_need_restart" = "true" ]; then
     echo "Restart your shell or run: source $_rc_file_msg"
+fi
+if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
+    exit 1
 fi
