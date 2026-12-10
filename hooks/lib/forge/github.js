@@ -170,6 +170,14 @@ const codehostGithub = {
   // The test debt audit's ledger-update PR (#2488): github-pr.js owns both.
   createPullRequest(repoDir, req, opts) { return require("./github-pr").createPullRequest(repoDir, req, opts); },
   openPullRequestForBranch(repoDir, branch, opts) { return require("./github-pr").openPullRequestForBranch(repoDir, branch, opts); },
+  // gitHttpsAccess(remoteUrl) -> {httpsUrl, credentialBase, helper} | null: the HTTPS origin and gh's credential
+  // helper the test debt audit's git uses instead of SSH (#2488). Pure: no spawn.
+  gitHttpsAccess(remoteUrl) {
+    const { resolveRemoteTarget } = require("../plan-sync/remote-url");
+    const t = resolveRemoteTarget(remoteUrl, { gitlabHost: "", gitlabSshHost: "" });
+    if (t.type !== "github" || t.host !== "github.com") return null;
+    return { httpsUrl: `https://github.com/${t.project}.git`, credentialBase: "https://github.com", helper: "!gh auth git-credential" };
+  },
 };
 
 function timeoutOf(opts) {

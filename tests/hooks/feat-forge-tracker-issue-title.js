@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feat-forge-tracker-issue-title.js
 // Tests: hooks/lib/forge/github.js, hooks/lib/forge/gitlab.js, hooks/lib/forge/stub.js, hooks/lib/forge-router.js
-// Tags: TL1, scope:common, forge, tracker, issue-title
+// Tags: TL1, scope:common, forge, tracker, issue-title, codehost, git-https-access, test-debt
 // #299: every tracker descriptor gains issueTitle(remoteUrl, ref, opts) -> string | null.
 // Assumed signature: ref = {number, repo?} (parseIssueToken shape); opts = {timeoutMs, projectRoot,
 // spawnSync} where opts.spawnSync replaces the real child_process call (the test injects it).
@@ -179,5 +179,58 @@ test("T5 stub -> null, 0 spawns", () => {
   const r = trackerStub.issueTitle("https://example.org/a/b.git", { number: 1 }, OPTS(sp));
   assert.strictEqual(sp.calls.length, 0);
   assert.strictEqual(r, null);
+});
+caseEnd();
+
+// #2488: codehost.gitHttpsAccess(remoteUrl, settings?) -> {httpsUrl, credentialBase, helper} | null — the HTTPS
+// origin and credential helper the nightly audit's git uses instead of SSH. Pure: no spawn, no network.
+// TL3 gap: a real `gh auth git-credential` / `glab auth git-credential` login is not used here (Steps 9 and 10).
+const pick3 = (a) => (a ? { httpsUrl: a.httpsUrl, credentialBase: a.credentialBase, helper: a.helper } : a);
+const GH_ACCESS = { httpsUrl: "https://github.com/o/r.git", credentialBase: "https://github.com", helper: "!gh auth git-credential" };
+const GL_SETTINGS = { gitlabHost: "git.corp.example", gitlabSshHost: "ssh.corp.example" };
+
+caseBegin("github-git-https-access-from-ssh-alias-and-https", "hooks/lib/forge/github.js");
+for (const url of ["git@github.com:o/r.git", "ssh://git@ssh.github.com:443/o/r.git", "https://github.com/o/r.git"]) {
+  test(`T6 github gitHttpsAccess(${url}) -> https url, github.com base, gh helper`, () => {
+    const { codehostGithub } = mod("hooks/lib/forge/github.js");
+    assert.strictEqual(typeof codehostGithub.gitHttpsAccess, "function", "codehostGithub.gitHttpsAccess");
+    assert.deepStrictEqual(pick3(codehostGithub.gitHttpsAccess(url)), GH_ACCESS);
+  });
+}
+test("T6 github gitHttpsAccess of an unparseable or non-GitHub URL -> null", () => {
+  const { codehostGithub } = mod("hooks/lib/forge/github.js");
+  assert.strictEqual(typeof codehostGithub.gitHttpsAccess, "function", "codehostGithub.gitHttpsAccess");
+  for (const url of ["not a url", "git@example.org:o/r.git"]) assert.strictEqual(codehostGithub.gitHttpsAccess(url), null, url);
+});
+caseEnd();
+
+caseBegin("gitlab-git-https-access-maps-ssh-alias-to-web-host", "hooks/lib/forge/gitlab.js");
+test("T7 gitlab gitHttpsAccess maps the GITLAB_SSH_HOSTNAME alias to the GITLAB_HOSTNAME web host", () => {
+  const { codehostGitlab } = mod("hooks/lib/forge/gitlab.js");
+  assert.strictEqual(typeof codehostGitlab.gitHttpsAccess, "function", "codehostGitlab.gitHttpsAccess");
+  assert.deepStrictEqual(pick3(codehostGitlab.gitHttpsAccess("git@ssh.corp.example:grp/sub/p.git", GL_SETTINGS)),
+    { httpsUrl: "https://git.corp.example/grp/sub/p.git", credentialBase: "https://git.corp.example", helper: "!glab auth git-credential" });
+});
+test("T7 gitlab gitHttpsAccess of a gitlab.com SSH origin -> https://gitlab.com", () => {
+  const { codehostGitlab } = mod("hooks/lib/forge/gitlab.js");
+  assert.strictEqual(typeof codehostGitlab.gitHttpsAccess, "function", "codehostGitlab.gitHttpsAccess");
+  assert.deepStrictEqual(pick3(codehostGitlab.gitHttpsAccess("git@gitlab.com:g/p.git", { gitlabHost: "", gitlabSshHost: "" })),
+    { httpsUrl: "https://gitlab.com/g/p.git", credentialBase: "https://gitlab.com", helper: "!glab auth git-credential" });
+});
+test("T7 gitlab gitHttpsAccess of a host the settings do not name -> null", () => {
+  const { codehostGitlab } = mod("hooks/lib/forge/gitlab.js");
+  assert.strictEqual(typeof codehostGitlab.gitHttpsAccess, "function", "codehostGitlab.gitHttpsAccess");
+  assert.strictEqual(codehostGitlab.gitHttpsAccess("git@other.example:g/p.git", GL_SETTINGS), null);
+});
+caseEnd();
+
+caseBegin("unknown-host-git-https-access-is-stub-null", "hooks/lib/forge/stub.js");
+test("T8 stub gitHttpsAccess -> null; an unknown host resolves to it (no silent GitHub fallback)", () => {
+  const { codehostStub } = mod("hooks/lib/forge/stub.js");
+  assert.strictEqual(typeof codehostStub.gitHttpsAccess, "function", "codehostStub.gitHttpsAccess");
+  assert.strictEqual(codehostStub.gitHttpsAccess("https://github.com/o/r.git"), null);
+  const d = mod("hooks/lib/forge-router.js").resolveCodehostDescriptor("git@example.org:a/b.git", neutral);
+  assert.strictEqual(d.type, "unknown");
+  assert.strictEqual(d.gitHttpsAccess("git@example.org:a/b.git"), null);
 });
 caseEnd();

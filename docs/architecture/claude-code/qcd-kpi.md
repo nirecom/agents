@@ -170,7 +170,7 @@ unmeasured: Q3(jev), Q5(jev), C1(stale)
 
 ## Nightly runner
 
-`bin/nightly-jobs [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, then `audit-test-debt`, so the measurement never waits for the audit.
+`bin/nightly-jobs [--bash <path>] [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, then `audit-test-debt`, so the measurement never waits for the audit.
 Each job runs as `node <bin> <args…>` from the checkout root; a failed job does not stop the next.
 The job gets the runner's env with `dirname(process.execPath)` first on its PATH key (matched case-insensitively, created when absent), so a job that runs `node` by name finds the runner's own node under a scheduler's bare PATH.
 Each job appends `{ts, name, exit_code, duration_ms, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
@@ -190,6 +190,15 @@ Node resolution: a scheduled task starts without the registering shell's version
 
 Resolution runs before any task is touched; a failure changes nothing and names both `NIGHTLY_JOBS_NODE` and `AUDIT_TEST_DEBT_SCHEDULE=off`.
 Windows registers the resolved absolute path as the task's program. POSIX bakes one PATH into every scheduler: the resolved node's dir first, then the registering shell's PATH without the entries under `FNM_MULTISHELL_PATH`.
+
+Bash resolution (#2488), symmetric with node: a scheduler's PATH may put a bash the tests cannot use first (System32's WSL `bash.exe` on Windows), so the installer runs `bin/nightly-jobs --resolve-bash` with the resolved node right after node resolution, in this order:
+1. `NIGHTLY_JOBS_BASH`, when set: an absolute path that exists, used as given.
+2. Otherwise, on Windows, Git for Windows' `bin\bash.exe` (`hooks/lib/git-for-windows-locate.js`: `CLAUDE_CODE_GIT_BASH_PATH`, then the Git root of a `cmd\git.exe` on PATH, then `%ProgramFiles%\Git`); on POSIX, `bash` on PATH.
+3. The result must exit 0 on `bash -c "uname -s"`, and on Windows print `MINGW` / `MSYS` / `CYGWIN`, so a WSL bash is refused even when named explicitly.
+
+A failure changes nothing and names `NIGHTLY_JOBS_BASH` and `AUDIT_TEST_DEBT_SCHEDULE=off`; `--uninstall` / `-Uninstall` never resolves bash.
+The installer bakes the path into the job as `bin/nightly-jobs --bash <path>` (task `-Argument`, launchd `ProgramArguments`, systemd `ExecStart`, the crontab line), and the runner hands it to each job as `AGENTS_BASH_PATH` (without `--bash` the variable is removed from the job's env, so a value inherited from a task installed before this change never selects the bash); `bin/audit-test-debt` and the local test compute node start that bash, falling back to `bash` on PATH when it is unset (an interactive run).
+After moving or reinstalling Git for Windows or the chosen bash, run the installer again.
 
 Nightly install marker: after a successful register the installer runs its own checkout's `bin/nightly-jobs --mark-installed <scheduler>` (`task-scheduler`, `cron`, `systemd` or `launchd`) with the resolved node, which writes `<resolveLogDir()>/nightly-install.json` `{ts, scheduler, node}`. Writing it in node keeps the log-dir rule in `resolveLogDir()` alone and proves the resolved node runs the repo's code. A marker that cannot be written fails the installer, with the task already registered; a rerun fixes it.
 Uninstall runs `--clear-install-marker` best-effort: an unresolvable node only warns, so a broken node never blocks the task's removal. The QCD-KPI block reads only whether the marker exists.

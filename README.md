@@ -374,7 +374,8 @@ The template documents every setting inline; the sections below cover only what 
 
 The installer registers one nightly task (03:00) that runs the test debt audit and measures the QCD-KPI;
 set `AUDIT_TEST_DEBT_SCHEDULE=off` in `.env` and re-run the installer to remove it.
-The installer resolves `node` for the task at install time; set `NIGHTLY_JOBS_NODE` to an absolute path when it picks the wrong one
+The installer resolves `node` for the task at install time; set `NIGHTLY_JOBS_NODE` to an absolute path when it picks the wrong one.
+It resolves the bash the jobs run the same way (Git Bash on Windows); set `NIGHTLY_JOBS_BASH` to an absolute path when it picks the wrong one
 ([details](docs/architecture/claude-code/qcd-kpi.md#nightly-runner)).
 
 ## Contributing

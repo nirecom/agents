@@ -15,6 +15,8 @@ const codehostStub = {
   // No forge, no PR: the test debt audit reports "no PR means" (#2488).
   createPullRequest(_repoDir, _req, _opts) { return null; },
   openPullRequestForBranch(_repoDir, _branch, _opts) { return null; },
+  // No forge, no HTTPS rewrite: the test debt audit's git uses origin as it is (#2488).
+  gitHttpsAccess(_remoteUrl, _settings) { return null; },
 };
 
 const trackerStub = {

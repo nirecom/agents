@@ -4,8 +4,8 @@
 # <AgentsDir>/bin/nightly-jobs (default: this script's checkout) by absolute path from <AgentsDir>, so moving
 # or deleting the checkout requires running this script again.
 # The task runs node by the absolute path Resolve-NightlyNode finds (NIGHTLY_JOBS_NODE, else node on PATH, with a
-# per-shell fnm node swapped for FNM_DIR\aliases\default\node.exe); it is resolved before any task is touched, and
-# if it fails nothing changes. The #2488 task 'audit-test-debt' is removed next; if that fails nothing is registered.
+# per-shell fnm node swapped for FNM_DIR\aliases\default\node.exe), then the --bash path Resolve-NightlyBash finds (#2488);
+# both resolve before any task is touched. The #2488 task 'audit-test-debt' is removed next; if that fails nothing is registered.
 # After registering, this checkout's bin/nightly-jobs --mark-installed writes the nightly install marker.
 # -Uninstall removes the new and the old task, then the marker (best-effort). POSIX: install/linux/nightly-jobs-schedule.sh.
 
@@ -70,6 +70,18 @@ function Resolve-NightlyNode {
     $node
 }
 
+# Resolve-NightlyBash <node> - the bash the task hands each job (#2488), from bin/nightly-jobs --resolve-bash
+# (NIGHTLY_JOBS_BASH, else Git for Windows' bash); throws with its reason, which names the ways out.
+function Resolve-NightlyBash([string]$Node) {
+    $global:LASTEXITCODE = 0
+    $lines = @(& $Node $markerCli --resolve-bash 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -ne 0) { throw "Cannot resolve bash for the nightly jobs task: $($lines -join ' ')" }
+    $global:LASTEXITCODE = 0
+    $bash = @($lines | Where-Object { $_ -ne '' } | Select-Object -Last 1)
+    if ($bash.Count -eq 0) { throw 'Cannot resolve bash for the nightly jobs task: no path was printed. Set NIGHTLY_JOBS_BASH.' }
+    $bash[0]
+}
+
 if ($Uninstall) {
     $removed = @(Remove-NightlyTask $taskName) + @(Remove-NightlyTask $oldTaskName)
     if ($removed.Count -eq 0) { Write-Output "No scheduled task to remove: $taskName" } else { $removed }
@@ -85,13 +97,14 @@ if ($Uninstall) {
 }
 
 $node = Resolve-NightlyNode
+$bash = Resolve-NightlyBash $node
 Remove-NightlyTask $oldTaskName
-$action = New-ScheduledTaskAction -Execute $node -Argument "`"$cliPath`"" -WorkingDirectory $agentsRoot
+$action = New-ScheduledTaskAction -Execute $node -Argument "`"$cliPath`" --bash `"$bash`"" -WorkingDirectory $agentsRoot
 $trigger = New-ScheduledTaskTrigger -Daily -At '03:00'
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
     -Description "Nightly jobs: $cliPath" -Force | Out-Null
-Write-Output "Registered daily scheduled task: $taskName -> $node $cliPath"
+Write-Output "Registered daily scheduled task: $taskName -> $node $cliPath --bash $bash"
 & $node $markerCli --mark-installed task-scheduler
 if ($LASTEXITCODE -ne 0) {
     throw "The task '$taskName' is registered, but the nightly install marker could not be written (exit $LASTEXITCODE). Run this script again."

@@ -71,8 +71,13 @@ function main(argv, { out = (l) => process.stdout.write(`${l}\n`), err = (l) => 
     return 1;
   }
   try {
+    const { resolveOriginAccess, withOriginAccess } = require("./origin-access");
+    const access = resolveOriginAccess({ repoDir, git });
+    const originGit = withOriginAccess(git, access);
+    const pre = require("./preflight").preflight({ git: originGit, access, cwd: repoDir });
+    if (!pre.ok) { for (const l of pre.lines) err(redact(l, [repoDir, p.root])); return 1; }
     return audit({ repoDir, node, paths: p, dryRun: o.dryRun, force: o.force, fileTimeout: o.fileTimeout, tan,
-      forgeOf: (dir) => forgeOf(dir, git), out });
+      forgeOf: (dir) => forgeOf(dir, git), out, git: originGit });
   } catch (e) {
     err(`audit-test-debt: ${redact(e && e.message ? e.message : String(e), [repoDir, p.root])}`);
     return 1;

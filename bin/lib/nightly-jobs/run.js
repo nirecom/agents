@@ -1,40 +1,64 @@
 "use strict";
-// Nightly runner (#3228 S6). Usage: bin/nightly-jobs [--jobs <path> | --mark-installed <scheduler> | --clear-install-marker]
+// Nightly runner (#3228 S6). Usage: bin/nightly-jobs [--bash <path>] [--jobs <path>] | --mark-installed <scheduler>
+//   | --clear-install-marker | --resolve-bash
 // A job list is [{name, bin, args?}] or {jobs: [...]}; a relative bin resolves against this checkout's root.
-// Each job runs as `node <bin> <args...>` from the checkout root, one after another; a failed job does not
-// stop the next one. The job gets this env with this node's dir first on PATH, so a scheduler's bare PATH
-// still finds the node that runs the runner. Exit: 0 every job succeeded and was logged, 1 a job failed, a log
-// row could not be appended (the next jobs still run) or the list could not be read, 2 usage.
-// --mark-installed / --clear-install-marker write / remove the nightly install marker (the installers call
-// them after registering / on uninstall) and run no job; exit 1 when the marker cannot be written or removed.
+// Each job runs as `node <bin> <args...>` from the checkout root, one after another; a failed job does not stop
+// the next one. The job's env puts this node's dir first on PATH, plus AGENTS_BASH_PATH=<path> with --bash (#2488).
+// Exit: 0 every job succeeded and was logged, 1 a job failed, a log row could not be appended (the next jobs
+// still run) or the list could not be read, 2 usage. --mark-installed / --clear-install-marker write / remove
+// the nightly install marker and run no job (exit 1 when that fails). --resolve-bash prints the bash the
+// installers pass as --bash (bash.js), or exits 1 naming the ways out.
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { toWindowsPath } = require("../../../hooks/lib/branch-diff");
 const { appendJsonlRotating } = require("../../../hooks/lib/jsonl-rotating-log");
 const { logPath, markerPath, writeMarker, clearMarker } = require("../../../hooks/lib/nightly-jobs-files");
+const { BASH_PATH_ENV } = require("../bash-path");
 
 const CHECKOUT_ROOT = path.resolve(__dirname, "..", "..", "..");
 const DEFAULT_JOBS = path.join(__dirname, "jobs.json");
 const TAIL_LINES = 20;
 const TAIL_CHARS = 4000;
-const USAGE = "Usage: nightly-jobs [--jobs <path> | --mark-installed <scheduler> | --clear-install-marker]\n";
+const USAGE = "Usage: nightly-jobs [--bash <path>] [--jobs <path>] | --mark-installed <scheduler> | --clear-install-marker"
+  + " | --resolve-bash\n";
 
 function parseArgs(argv) {
-  if (argv.length === 0) return { jobsPath: DEFAULT_JOBS };
-  if (argv.length === 2 && argv[0] === "--jobs" && argv[1]) return { jobsPath: toWindowsPath(argv[1]) };
   if (argv.length === 2 && argv[0] === "--mark-installed" && argv[1]) return { markInstalled: argv[1] };
   if (argv.length === 1 && argv[0] === "--clear-install-marker") return { clearMarker: true };
-  return null;
+  if (argv.length === 1 && argv[0] === "--resolve-bash") return { resolveBash: true };
+  const o = { jobsPath: DEFAULT_JOBS, bash: null };
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i += 2) {
+    const [flag, v] = [argv[i], argv[i + 1]];
+    if ((flag !== "--jobs" && flag !== "--bash") || seen.has(flag) || !v) return null;
+    seen.add(flag);
+    if (flag === "--jobs") o.jobsPath = toWindowsPath(v);
+    else o.bash = toWindowsPath(v);
+  }
+  return o;
 }
 
-// childEnv() — process.env with dirname(process.execPath) prepended to its PATH key (matched case-insensitively).
-function childEnv() {
+// childEnv(bash) — process.env with dirname(process.execPath) prepended to its PATH key (matched
+// case-insensitively), and AGENTS_BASH_PATH=<bash> only when --bash was given (an inherited one is dropped).
+function childEnv(bash) {
   const env = Object.assign({}, process.env);
   const key = Object.keys(env).find((k) => k.toLowerCase() === "path") || "PATH";
   const dir = path.dirname(process.execPath);
   env[key] = env[key] ? `${dir}${path.delimiter}${env[key]}` : dir;
+  for (const k of Object.keys(env)) if (k.toUpperCase() === BASH_PATH_ENV) delete env[k];
+  if (bash) env[BASH_PATH_ENV] = bash;
   return env;
+}
+
+function resolveBashCommand() {
+  const r = require("./bash").resolveNightlyBash();
+  if (!r.ok) {
+    process.stderr.write(`${r.reason}\n`);
+    return 1;
+  }
+  process.stdout.write(`${r.path}\n`);
+  return 0;
 }
 
 // markerCommand(opts) — runs --mark-installed / --clear-install-marker; returns the exit code.
@@ -62,14 +86,14 @@ function tail(text) {
 }
 
 // runJob(job) — {exit_code, stderr_tail}; exit_code is null when the job never ran.
-function runJob(job) {
+function runJob(job, bash) {
   if (!job || typeof job.bin !== "string" || job.bin === "") return { exit_code: null, stderr_tail: "job has no bin" };
   const args = Array.isArray(job.args) ? job.args.map(String) : [];
   const rel = toWindowsPath(job.bin);
   const bin = toWindowsPath(path.isAbsolute(rel) ? rel : path.join(CHECKOUT_ROOT, rel));
   if (!fs.existsSync(bin)) return { exit_code: null, stderr_tail: `bin not found: ${bin}` };
   const r = spawnSync(process.execPath, [bin, ...args], {
-    cwd: CHECKOUT_ROOT, env: childEnv(), encoding: "utf8", stdio: ["ignore", "inherit", "pipe"], maxBuffer: 64 * 1024 * 1024, windowsHide: true,
+    cwd: CHECKOUT_ROOT, env: childEnv(bash), encoding: "utf8", stdio: ["ignore", "inherit", "pipe"], maxBuffer: 64 * 1024 * 1024, windowsHide: true,
   });
   if (r.stderr) process.stderr.write(r.stderr);
   if (r.error) return { exit_code: null, stderr_tail: tail(`${r.stderr || ""}\n${r.error.message}`) };
@@ -83,6 +107,7 @@ function main(argv) {
     return 2;
   }
   if (opts.markInstalled || opts.clearMarker) return markerCommand(opts);
+  if (opts.resolveBash) return resolveBashCommand();
   let jobs;
   try {
     jobs = loadJobs(opts.jobsPath);
@@ -95,7 +120,7 @@ function main(argv) {
   for (const job of jobs) {
     const name = job && typeof job.name === "string" ? job.name : String(job && job.bin);
     const started = Date.now();
-    const result = runJob(job);
+    const result = runJob(job, opts.bash);
     if (result.exit_code !== 0) failed++;
     const row = { ts: new Date().toISOString(), name, exit_code: result.exit_code,
       duration_ms: Date.now() - started, stderr_tail: result.stderr_tail };

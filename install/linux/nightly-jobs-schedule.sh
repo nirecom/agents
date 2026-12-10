@@ -5,7 +5,7 @@
 # Linux with a usable `systemctl --user` -> systemd user timer; otherwise -> one user crontab line.
 # The job runs <agents-dir>/bin/nightly-jobs (default: this checkout) by absolute path; its baked PATH leads with
 # the resolved node's dir, so moving the checkout or a node change needs a re-run (fnm's default alias change does
-# not). Install mode resolves node first and changes nothing if that fails. Both modes then remove this job and the
+# not). Install mode resolves node, then the --bash path (#2488), and changes nothing if either fails. Both modes then remove this job and the
 # #2488 job `audit-test-debt` from every available scheduler; a failed old-job removal registers nothing (exit 1).
 # Then the install marker is written (failure: exit 1) or, on --uninstall, cleared best-effort. Node resolution
 # and the marker: docs/architecture/claude-code/qcd-kpi.md `## Nightly runner`. Windows: install/win/*.ps1.
@@ -120,6 +120,8 @@ available_schedulers() {
 # --- launchd ---
 plist_path() { printf '%s' "$HOME_DIR/Library/LaunchAgents/agents.${1:?job name}.plist"; }
 
+xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
 remove_launchd() {
     local name="${1:?job name}" plist
     plist="$(plist_path "$name")"
@@ -148,14 +150,16 @@ install_launchd() {
   <string>agents.$JOB_NAME</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$CLI_PATH</string>
+    <string>$(xml_escape "$CLI_PATH")</string>
+    <string>--bash</string>
+    <string>$(xml_escape "$NIGHTLY_BASH")</string>
   </array>
   <key>WorkingDirectory</key>
-  <string>$REPO_ROOT</string>
+  <string>$(xml_escape "$REPO_ROOT")</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>$BAKED_PATH</string>
+    <string>$(xml_escape "$BAKED_PATH")</string>
   </dict>
   <key>StartCalendarInterval</key>
   <dict>
@@ -165,9 +169,9 @@ install_launchd() {
     <integer>0</integer>
   </dict>
   <key>StandardOutPath</key>
-  <string>$log_dir/$JOB_NAME.log</string>
+  <string>$(xml_escape "$log_dir/$JOB_NAME.log")</string>
   <key>StandardErrorPath</key>
-  <string>$log_dir/$JOB_NAME.log</string>
+  <string>$(xml_escape "$log_dir/$JOB_NAME.log")</string>
 </dict>
 </plist>
 EOF
@@ -205,7 +209,7 @@ Description=Nightly jobs (agents)
 Type=oneshot
 WorkingDirectory=$REPO_ROOT
 Environment="PATH=$BAKED_PATH"
-ExecStart="$CLI_PATH"
+ExecStart="$CLI_PATH" --bash "$NIGHTLY_BASH"
 EOF
     cat >"$dir/$JOB_NAME.timer" <<EOF
 [Unit]
@@ -266,7 +270,7 @@ install_cron() {
     others="$(cron_without "$marker")"
     log_dir="$HOME_DIR/.cache"
     mkdir -p "$log_dir"
-    line="0 3 * * * cd '$(sq_escape "$REPO_ROOT")' && PATH='$(sq_escape "$BAKED_PATH")' '$(sq_escape "$CLI_PATH")' >>'$(sq_escape "$log_dir/$JOB_NAME.log")' 2>&1 $marker"
+    line="0 3 * * * cd '$(sq_escape "$REPO_ROOT")' && PATH='$(sq_escape "$BAKED_PATH")' '$(sq_escape "$CLI_PATH")' --bash '$(sq_escape "$NIGHTLY_BASH")' >>'$(sq_escape "$log_dir/$JOB_NAME.log")' 2>&1 $marker"
     if [[ -n "$others" ]]; then
         printf '%s\n%s\n' "$others" "$line" | crontab -
     else
@@ -276,10 +280,12 @@ install_cron() {
 }
 
 SCHEDULER="$(detect_scheduler)"
-NODE="" BAKED_PATH=""
+NODE="" BAKED_PATH="" NIGHTLY_BASH=""
 if [[ "$UNINSTALL" == false ]]; then
     NODE="$(resolve_nightly_node)" || die "no node for the nightly jobs job; nothing was changed."
     BAKED_PATH="$(baked_path "$NODE")"
+    # The bash each job runs (#2488): NIGHTLY_JOBS_BASH, else bash on PATH; the reason goes to stderr on failure.
+    NIGHTLY_BASH="$(marker_cli "$NODE" --resolve-bash)" || die "no bash for the nightly jobs job; nothing was changed."
 fi
 # A read loop, not mapfile: macOS /bin/bash is 3.2. The ${a[@]+...} form keeps an empty list safe under set -u there.
 AVAILABLE=()

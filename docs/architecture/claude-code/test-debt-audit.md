@@ -22,6 +22,19 @@ The test compute node is the one the test abstract node resolves from `TEST_COMP
 
 **Skip.** Right after taking the lock, before any checkout, the audit fetches origin and reads the trailers of the tip of `origin/audit-test-debt/<node>`. When `Audit-Head` is the current `origin/HEAD` sha and `Audit-Complete` is `yes`, the run prints `already audited <sha12>; nothing to do` and exits 0. A tip without the trailers never skips.
 
+## Origin access
+
+A run that a scheduler starts has no ssh-agent and no terminal, so an SSH origin would hang or fail at the first fetch. The audit's own git (fetch, push, `ls-remote`) therefore reaches origin as `bin/lib/audit-test-debt/origin-access.js` decides, right after the lock is taken:
+
+- **forge-https** (default): when origin is on a forge whose codehost descriptor answers `gitHttpsAccess` (GitHub at `github.com`; GitLab at `gitlab.com` or the host `GITLAB_HOSTNAME` / `GITLAB_SSH_HOSTNAME` name, read from the project's env files), every git call gets `-c url.<https>.insteadOf=<url>` and `pushInsteadOf` for the configured fetch and push URLs, `credential.helper=` (clearing the user's helpers) then the forge CLI's helper (`gh auth git-credential` / `glab auth git-credential`) for that host, and `GIT_TERMINAL_PROMPT=0`. Keying the rewrite by the whole URL makes it longer than any user prefix rule, so it wins over those. When origin has several `pushurl` values (a mirror setup), the list is reset and replaced by the one expected HTTPS URL (git 2.46 or later), so a push never goes to the same destination twice.
+- **as-is**: `AUDIT_TEST_DEBT_FORGE_HTTPS=off` (read from `.env`, default `on`), or an origin on no such forge, leaves origin as configured; SSH then needs the ssh-agent pass-through.
+
+The forge lookups for pull requests keep the unwrapped git. Before any fetch, `bin/lib/audit-test-debt/preflight.js` checks, in order, and exits 1 on the first failure with its ways out:
+
+1. When `AGENTS_BASH_PATH` is set, that bash runs `uname -s` (a Git Bash on Windows) — else it names `NIGHTLY_JOBS_BASH` ([qcd-kpi.md](qcd-kpi.md#nightly-runner)).
+2. In forge-https, the wrapped git reads the expected HTTPS URL for both fetch and push, and `remote get-url --push --all` must return that URL alone (an older git that cannot reset a multi-value `pushurl` stops here, before any push). A global `insteadOf` keyed by the same whole URL is read first and wins, so a mismatch names that rule and `AUDIT_TEST_DEBT_FORGE_HTTPS=off`.
+3. `git ls-remote -q origin HEAD` answers within 60 s — else it names `gh auth login` / `glab auth login` and the off switch (forge-https), or the ssh-agent pass-through (as-is), and the installer re-run.
+
 ## Where state lives
 
 `<RUN_ALL_CACHE_DIR, default $HOME/.claude/run-all>/test-debt-audit/<node>/`, one directory per test compute node (a node name must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`):
