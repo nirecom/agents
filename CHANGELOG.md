@@ -504,3 +504,7 @@ Changes: `/merge-to-main` no longer reports a failure when the PR merged but the
 ### FEATURE: PR #3261 (2026-12-10)
 Background: feat(#3258): name /wf-init sessions from a bare issue number
 Changes: `/wf-init 1234` (a bare issue number, without `#`) now works like `/wf-init #1234`: the session is named after the issue title and the workflow starts normally. A bare number counts as an issue only when every argument is an issue reference, so free text such as `bash 3.2` is still not read as an issue.
+
+### FEATURE: PR #3264 (2026-12-10)
+Background: feat(#3056): deliver PML2 duties at promote and show PM level in session name
+Changes: PM sessions at level 2 are now named `[PML2]`, and promoting or demoting a PM session tells it right away which duties apply. PM duties are delivered once per session start, compaction or level change instead of periodically.
