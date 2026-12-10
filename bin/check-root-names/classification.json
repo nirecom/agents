@@ -212,6 +212,8 @@
     {"file":"hooks/lib/lint-commit-lang.js","allow":["AGENTS_MAIN_ROOT"],"forms":["set-agents-root"],"reason":"sets the variable for the span of one call so the language config is read from the directory the caller names"},
     {"file":"hooks/lib/load-env.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"reads the .env of the agents main worktree"},
     {"file":"hooks/lib/load-env.sh","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"reads the .env of the agents main worktree"},
+    {"file":"hooks/lib/hook-output-budget.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"an instruction a PM session reads, which names the tool of the agents main checkout"},
+    {"file":"tests/hooks/feature-3056-pm-level/budget-world.js","allow":[],"forms":["agents-root-subpath"],"reason":"asserts the instruction a PM session reads, which names a tool of the agents main worktree"},
     {"file":"hooks/lib/local-env.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"lists the variable among the keys a local .env may not override"},
     {"file":"hooks/lib/off-clearance-invocation.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"holds the command line shown to the user, which names the tool of the agents main worktree"},
     {"file":"hooks/lib/plan-link.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the user runs, which names the tool of the agents main worktree"},

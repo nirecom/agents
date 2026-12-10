@@ -1,9 +1,9 @@
 "use strict";
 // Tests: hooks/lib/periodic-reinject.js, hooks/conv-lang-reinject.js, hooks/post-compact.js
 // Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, reinject, pm-session, post-tool-use, post-compact, sidecar, conv-lang
-// #3228 S7/S8 (detail plan): the reinject hook carries two payloads, conv-lang and PM (duties + QCD-KPI
-// block). A PM session gets its payload after 128 KB of growth even with a noop CONV_LANG; SessionStart and
-// PostCompact reset the baseline (resetBaseline) so the next PostToolUse does not inject again; a session
+// #3228 S7/S8 (detail plan), as changed by #3056 branch B: the reinject hook carries two payloads, conv-lang
+// and PM (duties + QCD-KPI block). The PM payload is once-only: 128 KB of growth no longer brings it back;
+// PostCompact moves the baseline and arms it, so the next PostToolUse carries it exactly once; a session
 // with no active payload never touches the sidecar.
 // TL3 gap: a real Claude Code host firing PostToolUse / PostCompact in one session.
 
@@ -45,8 +45,8 @@ function pmSession() {
   return sid;
 }
 
-caseBegin("pm-payload-after-growth", "hooks/lib/periodic-reinject.js");
-test("3228 S8: a PM session with a noop CONV_LANG gets duties + QCD-KPI after 128 KB of growth", () => {
+caseBegin("pm-payload-not-periodic", "hooks/lib/periodic-reinject.js");
+test("3228 S8 (#3056 inverted): a PM session with a noop CONV_LANG gets nothing after 128 KB of growth", () => {
   const sid = pmSession();
   const first = post(sid, "english");
   assert.strictEqual(first.ctx, "", first.ctx);
@@ -54,18 +54,16 @@ test("3228 S8: a PM session with a noop CONV_LANG gets duties + QCD-KPI after 12
   grow(sid, KB128 + 10);
   const r = post(sid, "english");
   assert.strictEqual(r.code, 0, r.err);
-  assert.ok(r.ctx.includes("[pm-instructions role=pm "), r.ctx.slice(0, 300));
-  assert.ok(r.ctx.includes("[qcd-kpi") && /^Q6 HARD /m.test(r.ctx), r.ctx.slice(-400));
-  assert.ok(!r.ctx.includes(CONV_HEAD), "a noop CONV_LANG must add no directive");
-  assert.strictEqual(baseline(sid), size(sid));
+  assert.strictEqual(r.ctx, "", `the growth run must not carry the PM payload: ${r.ctx.slice(0, 300)}`);
 });
-test("3228 S8: a PM session with CONV_LANG=japanese gets both payloads in one output", () => {
+test("3228 S8 (#3056 inverted): a PM session with CONV_LANG=japanese gets only the CONV_LANG directive", () => {
   const sid = pmSession();
   post(sid, "japanese");
   grow(sid, KB128 + 10);
   const r = post(sid, "japanese");
   assert.ok(r.ctx.includes(CONV_HEAD), r.ctx.slice(0, 300));
-  assert.ok(r.ctx.includes("[pm-instructions role=pm ") && r.ctx.includes("[qcd-kpi"), r.ctx.slice(0, 300));
+  assert.ok(!r.ctx.includes("[pm-instructions role=pm ") && !r.ctx.includes("[qcd-kpi"), r.ctx.slice(0, 300));
+  assert.strictEqual(baseline(sid), size(sid));
 });
 test("3228 S8: below 128 KB of growth a PM session gets nothing", () => {
   const sid = pmSession();
@@ -84,12 +82,15 @@ test("3228 S8: PostCompact moves the baseline to the transcript size", () => {
   assert.strictEqual(r.code, 0, r.err);
   assert.strictEqual(baseline(sid), size(sid));
 });
-test("3228 S8: the PostToolUse right after PostCompact does not inject again", () => {
+test("3228 S8 (#3056 branch B): the PostToolUse right after PostCompact carries the PM payload once", () => {
   const sid = pmSession();
   post(sid, "japanese");
   grow(sid, KB128 + 10);
   w.hook("post-compact.js", sid, "PostCompact", ENV("japanese"));
-  assert.strictEqual(post(sid, "japanese").ctx, "");
+  const r = post(sid, "japanese");
+  assert.strictEqual(r.ctx.split("[pm-instructions role=pm ").length - 1, 1, r.ctx.slice(0, 300));
+  assert.ok(r.ctx.includes("[qcd-kpi") && /^Q6 HARD /m.test(r.ctx), r.ctx.slice(-400));
+  assert.strictEqual(post(sid, "japanese").ctx, "", "the PM payload must not come twice");
 });
 caseEnd();
 

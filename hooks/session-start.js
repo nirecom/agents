@@ -274,6 +274,7 @@ function buildWorkflowStatus(sessionId) {
 
 // SessionStart hooks must output valid JSON
 const lines = [];
+let anchorCount = 0;
 if (sessionId) {
   // The routed path (#2511): a legacy-root session's file is named where it really lives.
   let statePath = null;
@@ -283,6 +284,7 @@ if (sessionId) {
   // ancestor when no forkedFrom row exists. SSOT for the wording: lib/session-announce.
   lines.push(`${SESSION_ID_ANNOUNCE_PREFIX}${sessionId}`);
   if (statePath) lines.push(`State file: ${statePath}`);
+  anchorCount = lines.length;
   const { buildInheritanceNotice } = require("./session-start/inheritance-notice");
   for (const line of buildInheritanceNotice({
     sessionId, sessionSource, inheritedFromSessionId, inheritanceResult,
@@ -331,14 +333,9 @@ try {
   const verbosePrompt = getVerbosePromptInjection(sessionId);
   if (verbosePrompt) lines.push(verbosePrompt);
 } catch (_e) { /* fail-open */ }
-try {
-  const pmInstructions = require("./lib/pm-instructions").getPmInstructionsInjection(sessionId, { deadline: dl, reserveMs: TAIL_RESERVE_MS, cwd: hookCwd });
-  if (pmInstructions) lines.push(pmInstructions);
-} catch (_e) { /* fail-open */ }
-// #3228 S8: this turn already carries every reinject payload, so the growth count restarts here.
-try { require("./lib/periodic-reinject").resetBaseline(sessionId, transcriptPath); } catch (_e) { /* fail-open */ }
-try {
-  const userInstructions = require("./lib/user-instructions").getUserInstructionsInjection();
-  if (userInstructions) lines.push(userInstructions);
-} catch (_e) { /* fail-open */ }
-console.log(JSON.stringify({ additionalContext: lines.join("\n") }));
+let pm = null;
+try { pm = require("./lib/pm-instructions").preparePmInjection(sessionId, { deadline: dl, reserveMs: TAIL_RESERVE_MS, cwd: hookCwd }); } catch (_e) { /* fail-open */ }
+// #3228 S8: this turn already carries every reinject payload, so the growth count restarts here; after
+// /compact the PM block is also armed to ride the next turn once (#3056).
+try { require("./lib/periodic-reinject")[sessionSource === "compact" ? "armOnce" : "resetBaseline"](sessionId, transcriptPath, ["pm"]); } catch (_e) { /* fail-open */ }
+console.log(JSON.stringify({ additionalContext: require("./lib/hook-output-budget").finishOutput(lines, anchorCount, pm) }));

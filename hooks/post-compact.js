@@ -68,6 +68,7 @@ try {
   ];
   // The routed path (#2511): a legacy-root session's file is named where it really lives.
   try { lines.push(`State file: ${getStatePath(sessionId)}`); } catch (_e) { /* invalid sid: omit */ }
+  const anchorCount = lines.length;
   try {
     const state = readState(sessionId);
     lines.push("");
@@ -120,20 +121,16 @@ try {
     if (verbosePrompt) lines.push(verbosePrompt);
   } catch (_e) { /* fail-open */ }
 
+  let pm = null;
   try {
     const { createDeadline } = require("./lib/hook-deadline");
-    const pmInstructions = require("./lib/pm-instructions").getPmInstructionsInjection(sessionId, { deadline: createDeadline({ hookTimeoutMs: 5000 }), cwd: hookCwd });
-    if (pmInstructions) lines.push(pmInstructions);
+    pm = require("./lib/pm-instructions").preparePmInjection(sessionId, { deadline: createDeadline({ hookTimeoutMs: 5000 }), cwd: hookCwd });
   } catch (_e) { /* fail-open */ }
-  // #3228 S8: this turn already carries every reinject payload, so the growth count restarts here.
-  try { require("./lib/periodic-reinject").resetBaseline(sessionId, transcriptPath); } catch (_e) { /* fail-open */ }
+  // #3228 S8: this turn already carries every reinject payload, so the growth count restarts here; the PM block
+  // is also armed to ride the next turn once, in case this output does not reach the model (#3056).
+  try { require("./lib/periodic-reinject").armOnce(sessionId, transcriptPath, ["pm"]); } catch (_e) { /* fail-open */ }
 
-  try {
-    const userInstructions = require("./lib/user-instructions").getUserInstructionsInjection();
-    if (userInstructions) lines.push(userInstructions);
-  } catch (_e) { /* fail-open */ }
-
-  console.log(JSON.stringify({ additionalContext: lines.join("\n") }));
+  console.log(JSON.stringify({ additionalContext: require("./lib/hook-output-budget").finishOutput(lines, anchorCount, pm) }));
 } catch (e) {
   console.log("{}");
 }

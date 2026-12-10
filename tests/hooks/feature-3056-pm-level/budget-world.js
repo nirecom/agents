@@ -1,0 +1,119 @@
+"use strict";
+// Fixture of tests/hooks/feature-3056-pm-level-output-budget.js (#3056 T2-T5). No case markers.
+// Builds on the #3019 world (fixture repo with origin github.com/o/r, fake gh first on PATH, pinned state per world).
+// hooks/ and bin/ are copied into a temp checkout, because user-instructions.md sits at the checkout root and no env
+// var replaces it; the hooks run from that copy with the real SSOT md through PM_INSTRUCTIONS_MD_PATH.
+// The QCD-KPI ledger sits under AGENTS_STATE_DIR/logs (hooks/lib/jsonl-rotating-log.js resolveLogDir).
+const cp = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const W8 = require("../feature-3019-pm-instructions/world");
+
+const { P, MD_ENV, SSOT_MD } = W8;
+const LIMIT = 8192;
+const POINTER = "Run `node \"$AGENTS_MAIN_ROOT/bin/pm-instructions\" --timing session-start` now and read and follow the full duties it prints; the PM block above was cut to fit the hook output budget.";
+const OVER_RE = /^\[hook-output over budget: (\d+) bytes > 8192; PM block cut to its minimal form\] Run `node "\$AGENTS_MAIN_ROOT\/bin\/pm-instructions" --timing session-start` now and read and follow the full duties it prints\.$/;
+const T = (n) => new Date(Date.UTC(2026, 10, 1) + n * 1000).toISOString();
+const bytes = (s) => Buffer.byteLength(String(s), "utf8");
+const H = (level) => `[pm-instructions role=pm level=${level} timing=session-start]`;
+
+// sectionLines(h2, h3) -> the non-blank, comment-free body lines of one section of the real SSOT md.
+function sectionLines(h2, h3) {
+  const lines = fs.readFileSync(SSOT_MD, "utf8").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/);
+  const a = lines.indexOf(`## ${h2}`);
+  if (a < 0) throw new Error(`the SSOT md has no ## ${h2}`);
+  const b = lines.indexOf(`### ${h3}`, a);
+  const out = [];
+  for (let i = b + 1; i < lines.length && !/^#{2,3} /.test(lines[i]); i++) if (lines[i].trim()) out.push(lines[i].trimEnd());
+  return out;
+}
+
+// ledgerRows(spec) -> QCD-KPI rows measured now: spec is [[id, "HARD"|"SOFT", priority], ...].
+function ledgerRows(spec) {
+  const now = new Date().toISOString();
+  return spec.map(([id, kind, priority]) => ({
+    kpi_id: id, priority, status: "measured", cadence: "daily", measured_at: now, value: 42, unit: "ms", baseline: 10,
+    owner_pm: "pm-ownerkpi01",
+    hard: { breached: kind === "HARD", terms: ["value>40", "trend-up-3d"] },
+    soft: { breached: true, terms: ["value>20"] },
+  }));
+}
+// bigLedgerSpec() -> 30 broken rows (6 HARD first by priority, then 24 SOFT): far over the 2048-byte block.
+function bigLedgerSpec() {
+  const out = [];
+  for (let i = 0; i < 6; i++) out.push([`kpi-hard-${String(i).padStart(2, "0")}`, "HARD", i]);
+  for (let i = 0; i < 24; i++) out.push([`kpi-soft-${String(i).padStart(2, "0")}`, "SOFT", 10 + i]);
+  return out;
+}
+
+// notices(n) -> n `lost` PML2 notices (each one inbox line of about 200 bytes).
+function notices(n) {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push({ id: `nt-3056-${String(i).padStart(4, "0")}`, kind: "lost", by_name: "PM-other", by_id: "pm-otheraaaaa", repos: [`o/r${i}`], all: null, at: T(i) });
+  return out;
+}
+
+function make(TMP) {
+  const S = W8.makeShared(TMP);
+  const COPY = path.join(TMP, "agents");
+  for (const d of ["hooks", "bin"]) fs.cpSync(path.join(W8.ROOT, d), path.join(COPY, d), { recursive: true, filter: (src) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(src) });
+  const UI_FILE = path.join(COPY, "user-instructions.md");
+  let n = 0;
+
+  // scenario({level, issues, ledger, ui, uiKind, inbox, planLang}) -> {w, sid, name, id, env, stateDir}: one PM in a
+  // world of its own. level "pml2" gives an all=yes mark excluding o/q and o/x; ledger null = no ledger; ui = byte count
+  // of the file (0 = no file), uiKind its text (setUi); inbox = the number of lost notices waiting in the PM state;
+  // planLang = the PLAN_LANG env value (unset when absent).
+  function scenario(o) {
+    n += 1;
+    const w = W8.makeWorld(S, `budget-${n}`);
+    const stateDir = path.join(TMP, `agents-state-${n}`);
+    fs.mkdirSync(path.join(stateDir, "logs"), { recursive: true });
+    if (o.ledger) fs.writeFileSync(path.join(stateDir, "logs", "qcd-kpi-ledger.jsonl"), ledgerRows(o.ledger).map((r) => JSON.stringify(r)).join("\n") + "\n");
+    const sid = P.uuid(0x30562000 + n);
+    const id = `pm-budget${String(n).padStart(4, "0")}`;
+    const name = `PM-budget-${n}`;
+    const issues = [];
+    for (let i = 0; i < (o.issues || 4); i++) issues.push(7300 + n * 10 + i);
+    const value = Object.assign(P.pm({ id, name, issues }), o.level === "pml2" ? { pml2: { repos: [], all: { at: T(9), excluded: ["o/q", "o/x"] } } } : {});
+    const seedState = () => w.pm(sid, Object.assign({}, value, o.inbox ? { pml2_notices: notices(o.inbox) } : {}));
+    seedState();
+    const env = { [MD_ENV]: SSOT_MD, AGENTS_STATE_DIR: stateDir, CONV_LANG: "english", PLAN_LANG: o.planLang || null, QCD_MAX_SESSIONS: null };
+    return { w, sid, id, name, env, stateDir, seedState, ui: o.ui || 0, uiKind: o.uiKind || "ascii" };
+  }
+
+  // setUi(bytesWanted, kind) — user-instructions.md of about that many bytes (0 removes it): kind "ascii" (default)
+  // repeats an ASCII line; kind "ja" repeats the 3-byte character U+3042, bytesWanted / 3 of them, one line.
+  function setUi(k, kind) {
+    fs.rmSync(UI_FILE, { force: true });
+    if (!k) return;
+    if (kind === "ja") { fs.writeFileSync(UI_FILE, String.fromCodePoint(0x3042).repeat(Math.ceil(k / 3)) + "\n"); return; }
+    const line = "UI-3056 keep the reply short and lead with the user-visible impact.\n";
+    fs.writeFileSync(UI_FILE, line.repeat(Math.ceil(k / line.length)).slice(0, k));
+  }
+
+  // hook(sc, file, event) -> {code, err, ctx, lines}: the copied hook run once for the scenario's PM session; the PM
+  // state (and its inbox) is reseeded first, since the inbox drains what it shows.
+  function hook(sc, file, event) {
+    sc.seedState();
+    setUi(sc.ui, sc.uiKind);
+    const input = JSON.stringify({ session_id: sc.sid, hook_event_name: event, source: event === "SessionStart" ? "resume" : undefined, cwd: S.repo, transcript_path: path.join(S.transcripts, `${sc.sid}.jsonl`) });
+    const r = cp.spawnSync(process.execPath, [path.join(COPY, "hooks", file)], { cwd: S.repo, env: sc.w.env(sc.env), input, encoding: "utf8", timeout: 90000 });
+    let ctx = "";
+    try { const j = JSON.parse(String(r.stdout).trim() || "{}"); const h = j.hookSpecificOutput || j; ctx = typeof h.additionalContext === "string" ? h.additionalContext : ""; } catch (_) { ctx = ""; }
+    return { code: r.status, err: `${r.stderr || ""}${r.error ? String(r.error) : ""}`, ctx, lines: ctx.split("\n") };
+  }
+  return { S, COPY, UI_FILE, scenario, setUi, hook };
+}
+
+// pmBlock(ctx) -> the PM block: from its header line up to the next block header ([user-instructions]) or the end.
+function pmBlock(ctx) {
+  const i = ctx.indexOf("[pm-instructions ");
+  if (i < 0) return "";
+  const rest = ctx.slice(i);
+  const j = rest.indexOf("\n[user-instructions]");
+  return j < 0 ? rest : rest.slice(0, j);
+}
+const brief = (r) => `code=${r.code} bytes=${bytes(r.ctx)} err=${String(r.err).slice(0, 200)} head=${JSON.stringify(r.ctx.slice(0, 300))}`;
+
+module.exports = { W8, P, LIMIT, POINTER, OVER_RE, T, H, bytes, sectionLines, ledgerRows, bigLedgerSpec, notices, make, pmBlock, brief };

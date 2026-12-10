@@ -1,7 +1,7 @@
 "use strict";
 // The chain record <WORKFLOW_STATE_DIR>/<first_sid>.control/issue-title.json:
-// {v:1, last_emitted, titles:{<key>:{title}}, failures:{<key>:{attempts,last_failed_at}}, manual?, home?}
-// (manual: ./custom-title.js; home: hooks/lib/home-repo.js homeRepoCached).
+// {v:1, last_emitted, titles:{<key>:{title}}, failures:{<key>:{attempts,last_failed_at}}, manual?, home?, level?}
+// (manual: ./custom-title.js; home: hooks/lib/home-repo.js homeRepoCached; level: ./level.js).
 // Where it lives, whether this session may use it, and its read / atomic write.
 
 const fs = require("fs");
@@ -31,6 +31,7 @@ function emptyRecord() {
 }
 
 const isMap = (v) => v && typeof v === "object" && !Array.isArray(v);
+const isLevel = (v) => isMap(v) && typeof v.sid === "string" && typeof v.key === "string" && (v.level === "pml1" || v.level === "pml2");
 
 // readRecord(sid) -> the record (empty when absent or malformed); throws when the control dir is unusable.
 function readRecord(sid) {
@@ -52,6 +53,7 @@ function readRecord(sid) {
   // A manual or home of the wrong shape is dropped: the next prompt rebuilds it.
   if (require("./custom-title").isManual(body.manual)) rec.manual = body.manual;
   if (require("../lib/home-repo").isHome(body.home)) rec.home = body.home;
+  if (isLevel(body.level)) rec.level = body.level;
   return rec;
 }
 

@@ -105,7 +105,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 ### PM name
 
 - **Definition**: The changeable display name the user gives a PM session, written with letters, digits and `-`; it is unique case-insensitively among the unfinished PMs on one PC, and free for another PM once its PM ends.
-  It appears as `<name>:` right after `[PM]` in the session name.
+  It appears as `<name>:` right after the session name's head, `[PML2]` while the PM is a PML2 and `[PM]` otherwise.
 - **Related**: [skills/pm-init/SKILL.md](../../skills/pm-init/SKILL.md)
 
 ### PM session

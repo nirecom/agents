@@ -99,7 +99,7 @@ function candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home) {
     // No title for #A (none, or given up): the refs stay, with the objective as the title (#3203), or none at all.
     const fetched = target.refs.length > 0 ? titleFor(target.refs[0], rec, d, cwd, now) : null;
     const title = fetched || target.objective || null;
-    return SN.composeSessionName({ kind: "pm", name: target.name, refs: target.refs, title, sessionId: sid, home });
+    return SN.composeSessionName({ kind: "pm", name: target.name, level: target.level, refs: target.refs, title, sessionId: sid, home });
   }
   const title = titleFor(target.refs[0], rec, d, cwd, now);
   if (!title) return null;
@@ -156,9 +156,9 @@ function run(input, deps) {
     const recSid = state ? recordSid(sid, state) : sid;
     if (!recSid) return null;
     const resumed = SN.takeResumeMark(sid);
-    const target = targetFor(sid, state, input.prompt);
     const rec = readRecord(recSid);
     const before = JSON.stringify(rec);
+    const target = targetFor(sid, state, input.prompt, rec);
     const now = typeof d.now === "function" ? d.now() : Date.now();
     const cwd = toWindowsPath(typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd());
     const ctx = state && state.session_start_context;

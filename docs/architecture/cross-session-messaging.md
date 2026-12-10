@@ -27,6 +27,7 @@ for a manual `/rename` of a workflow session.
 | `work` | `#A[ #B …] <title of #A> sid-xxxxxxxx` |
 | `pm` | `[PM] <name>: #A[ #B #C …] <title> sid-xxxxxxxx` |
 | `pm` with no issues, or archived | `[PM] <name>: <objective> sid-xxxxxxxx` |
+| `pm` that is the PML2 of some repo | `[PML2] <name>: …` (the `[PM]` forms above with the `[PML2]` head) |
 | `none` | `<repo name> sid-xxxxxxxx` |
 
 - `[ #B …]` marks optional extra issues.
@@ -49,11 +50,14 @@ for a manual `/rename` of a workflow session.
 - Length rule: a name is at most `NAME_MAX` (200) UTF-16 code units, since a longer name lost its
   suffix (#3203); code units are never fewer than code points, so it holds for either count. Over
   the limit it shrinks in this order: cut the title at a code point boundary and end it with `…`;
-  drop the title; fold the refs past the first ones that fit into ` +N`. `[PM]`, the PM name and
-  the session-name suffix are never cut.
+  drop the title; fold the refs past the first ones that fit into ` +N`. The head (`[PM]`/`[PML2]`),
+  the PM name and the session-name suffix are never cut.
+- PM level head (#3056): `[PML2]` while the PM is the PML2 of some repo, `[PM]` otherwise (an old
+  generation and an archived PM included); the name follows a level change on the PM's next prompt.
 - Matching a name tries the Claude Code sessions entry first (§5); the session-name suffix, read
   through `SESSION_NAME_SUFFIX_RE`, is the fallback when no entry names a listed row.
-  `PM_NAME_PREFIX_RE` tells a PM session apart. Both regexes live only in
+  `PM_NAME_PREFIX_RE` tells a PM session apart; it is built from the heads of the table above
+  (`LEVEL_HEAD`, `PM_HEAD_SOURCE`), so a new head needs no second edit. Both regexes live only in
   `hooks/lib/session-name.js`.
 - The ListAgents ref, the 6-character bracket ListAgents appends when it shows a name, is not the
   session-name suffix; never copy it into a title.
@@ -114,8 +118,8 @@ Failure prints `REASON=<token>` and never returns a guessed destination:
 
 `DESTINATION_KIND` (session id, `[ref]` or name) is a constant set by verification (b). For kind
 `name`, the Claude Code sessions entry names the row first and the ` sid-xxxxxxxx` suffix is the
-fallback (`MATCHED_BY=entry|suffix`); a failure adds a `HINT=` line with the way out, and a reply
-whose `reply-to` is not listed resolves again through `find-peer --session <from-session>`. The
+fallback (`MATCHED_BY=entry|suffix`); a failure adds a `HINT=` line with the way out. A reply goes
+to what `find-peer --session <from-session>` resolves now (the reply rule, §3 of the file below). The
 branches, the match rules and the reply rule:
 [cross-session-messaging/destination-resolution.md](cross-session-messaging/destination-resolution.md).
 

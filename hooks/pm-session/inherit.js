@@ -108,6 +108,10 @@ function inherit(sid, args, nowMs, input, deps) {
     // --- END temporary: pm.tag → pm.id migration ---
     rec.pm = pm;
   });
+  // The old generation's name reads its level through a cache keyed on this field (#3056): it heads [PM] from its next prompt.
+  try {
+    io.updateTopLevel(upSid, (rec) => { if (S.hasPmMark(rec)) rec.pm.successor_session_id = sid; });
+  } catch (_) { /* fail-open: the name only lags */ }
   const exit = exitOf(v.value, v.reason, upSid);
   const lines = [`sequence=${v.value}`].concat(v.reason ? [`sequence_reason=${v.reason}`] : []).concat(exit ? [exit] : []);
   const notice = `[pm-session] inherited ${S.nameOf(pm)} from session ${upSid}: sequence=${v.value}${v.reason ? ` (${v.reason})` : ""}${exit ? `. ${exit}` : ""}`;

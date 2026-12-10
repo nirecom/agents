@@ -122,4 +122,7 @@ function scopeOf(pm) {
   return { repos: r.repos.map((x) => x.repo), all: Boolean(r.all), excluded: r.all ? r.all.excluded : [] };
 }
 
-module.exports = { pml2Of, levelOf, losersOf, scopeOf, topMark, candidateOf, beats, msOf, lc };
+// The sentence a PM that drops from PML2 to PML1 reads, on its own demote and on the lost notice of another's promote.
+const PML1_NOW = "PML2 duties no longer apply: you are PML1 now (level=pml1); follow only the PM session duties.";
+
+module.exports = { pml2Of, levelOf, losersOf, scopeOf, topMark, candidateOf, beats, msOf, lc, PML1_NOW };
