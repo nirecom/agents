@@ -23,18 +23,21 @@ const { prsForRange, initialRange, short } = require("./attribution");
 const { fingerprintOf, assignGroups } = require("./group");
 const { nextLedger, ledgerDiff } = require("./update");
 const { publishAudit, readAuditMarker } = require("./pr");
+const { bashPath } = require("../bash-path");
 
 const LEDGER_REL = "tests/test-debt-ledger.tsv";
 const MAX_BUFFER = 512 * 1024 * 1024;
 
-function git(args, { cwd } = {}) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: MAX_BUFFER, windowsHide: true });
+// git(args, {cwd, env}) — env is laid over process.env (origin-access.js adds GIT_TERMINAL_PROMPT=0).
+function git(args, { cwd, env, timeout } = {}) {
+  const r = spawnSync("git", args, { cwd, env: env ? Object.assign({}, process.env, env) : undefined, encoding: "utf8",
+    maxBuffer: MAX_BUFFER, windowsHide: true, timeout });
   return { status: r.status, stdout: r.stdout || "", stderr: r.stderr || String(r.error || "") };
 }
 
 // launch — the local test compute node's spawn of tests/run-all.sh; output is captured, never echoed.
 function launch(req) {
-  return spawnSync("bash", [req.script].concat(req.args || []), { cwd: req.cwd, env: Object.assign({}, process.env, req.env),
+  return spawnSync(bashPath(), [req.script].concat(req.args || []), { cwd: req.cwd, env: Object.assign({}, process.env, req.env),
     encoding: "utf8", maxBuffer: MAX_BUFFER, timeout: req.timeoutMs, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 }
 
@@ -69,14 +72,14 @@ function heavyRowsFor(p, run, text) {
   if (all.size === 0) return [];
   const pf = path.join(p.root, "heavy-paths.txt");
   fs.writeFileSync(pf, [...all].sort().join("\n") + "\n");
-  const r = spawnSync("bash", [path.join(__dirname, "heavy.sh").replace(/\\/g, "/"), p.checkout, p.durations, pf],
+  const r = spawnSync(bashPath(), [path.join(__dirname, "heavy.sh").replace(/\\/g, "/"), p.checkout, p.durations, pf],
     { encoding: "utf8", maxBuffer: MAX_BUFFER, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   return r.status === 0 ? parseHeavyJudge(r.stdout) : [];
 }
 
-// auditedHead(repoDir, node) — origin's HEAD sha when the tip of origin/audit-test-debt/<node> marks it
+// auditedHead(repoDir, node, git) — origin's HEAD sha when the tip of origin/audit-test-debt/<node> marks it
 // audited completely (Audit-Head = that sha, Audit-Complete: yes), else null. Fetches origin first.
-function auditedHead(repoDir, node) {
+function auditedHead(repoDir, node, git) {
   const f = git(["fetch", "-q", "--prune", "origin"], { cwd: repoDir });
   if (f.status !== 0) throw new Error(`audit-test-debt: git fetch failed: ${String(f.stderr).trim().split(/\r?\n/)[0] || ""}`);
   const h = git(["rev-parse", "--verify", "refs/remotes/origin/HEAD^{commit}"], { cwd: repoDir });
@@ -99,9 +102,9 @@ function listPlan(p, fileTimeout, tan) {
   return { paths: [...new Set(parsePlan(text).map(rel))], hits };
 }
 
-// ensureIdentity(checkoutDir) — the audit commit needs a committer; a scheduled run may have none (no
+// ensureIdentity(checkoutDir, git) — the audit commit needs a committer; a scheduled run may have none (no
 // global git identity), so the audit's own checkout then gets a local one. A configured identity is kept.
-function ensureIdentity(checkoutDir) {
+function ensureIdentity(checkoutDir, git) {
   for (const v of ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]) {
     if (git(["var", v], { cwd: checkoutDir }).status === 0) continue;
     git(["config", "user.name", "test debt audit"], { cwd: checkoutDir });
@@ -116,11 +119,12 @@ function invalidRun(hits, dirs, out) {
   return 1;
 }
 
-// audit({repoDir, node, paths, dryRun, fileTimeout, force, tan, forgeOf, out}) -> exit code.
-function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, tan, forgeOf, out }) {
+// audit({repoDir, node, paths, dryRun, fileTimeout, force, tan, forgeOf, out, git}) -> exit code; git (default
+// the module's own) runs every git call of the run.
+function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, tan, forgeOf, out, git = gitDefault }) {
   const startedAt = Date.now();
   if (!force) {
-    const done = auditedHead(repoDir, node);
+    const done = auditedHead(repoDir, node, git);
     if (done) { out(`already audited ${short(done)}; nothing to do`); return 0; }
   }
   const { sha: head, base } = prepare({ repoDir, stateCheckout: p.checkout, git });
@@ -198,7 +202,7 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, tan, forge
     writeState(p, head, text, heavyRows, lastOk, run);
     return 0;
   }
-  ensureIdentity(p.checkout);
+  ensureIdentity(p.checkout, git);
   const r = publishAudit({ checkoutDir: p.checkout, node, base, ledgerRel: LEDGER_REL, head, complete,
     notRun: batches.notRun.length, nextOf, forge: forgeOf(repoDir), git });
   out(r.message);
@@ -225,5 +229,7 @@ function writeState(p, head, text, heavyRows, lastOk, run) {
   fs.writeFileSync(p.lastOk, rows.length ? rows.join("\n") + "\n" : "");
   fs.writeFileSync(p.lastRun, `${head}\n`);
 }
+
+const gitDefault = git;
 
 module.exports = { audit, git, redact, LEDGER_REL };

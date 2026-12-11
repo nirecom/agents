@@ -248,6 +248,19 @@ const codehostGitlab = {
   // The test debt audit's ledger-update MR (#2488): gitlab-pr.js owns both.
   createPullRequest(repoDir, req, opts) { return require("./gitlab-pr").createPullRequest(repoDir, req, opts); },
   openPullRequestForBranch(repoDir, branch, opts) { return require("./gitlab-pr").openPullRequestForBranch(repoDir, branch, opts); },
+  // gitHttpsAccess(remoteUrl, settings?) -> {httpsUrl, credentialBase, helper} | null (#2488): the web host's
+  // HTTPS URL (an SSH alias mapped through settings, as repoVisibility does) and glab's credential helper.
+  gitHttpsAccess(remoteUrl, settings) {
+    try {
+      const t = require("../plan-sync/remote-url").resolveRemoteTarget(remoteUrl, glabSettings(settings));
+      if (t.type !== "gitlab" || !t.project || !GLAB_HOSTNAME_SHAPE.test(t.host || "")) return null;
+      const port = t.scheme === "https" && typeof t.port === "number" && t.port !== 443 ? `:${t.port}` : "";
+      const base = `https://${t.host}${port}`;
+      return { httpsUrl: `${base}/${t.project}.git`, credentialBase: base, helper: "!glab auth git-credential" };
+    } catch (e) {
+      return null;
+    }
+  },
 };
 
 // glab exits 1 both for "no MR" and for an API failure, so only the no-MR message reads as NONE.

@@ -65,6 +65,9 @@ BeforeAll {
         # The schedule script runs this tree's bin/nightly-jobs --mark-installed, which needs its bin/lib modules.
         New-Item -ItemType Directory -Path (Join-Path $Dir 'bin/lib') -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $script:AgentsDir 'bin/lib/nightly-jobs') -Destination (Join-Path $Dir 'bin/lib') -Recurse
+        # #2488: bin/lib/nightly-jobs/{run,bash}.js require ../bash-path (--resolve-bash); without it the schedule script
+        # finds no bash and registers nothing. git-for-windows-locate.js comes with the hooks/lib copy above.
+        Copy-Item -LiteralPath (Join-Path $script:AgentsDir 'bin/lib/bash-path.js') -Destination (Join-Path $Dir 'bin/lib')
         if ($Drop) { Remove-Item -LiteralPath (Join-Path $Dir $Drop) -Force }
         $Dir
     }

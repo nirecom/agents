@@ -63,6 +63,9 @@ tree() {
   # The schedule script runs this tree's bin/nightly-jobs --mark-installed, which needs its bin/lib modules.
   mkdir -p "$d/bin/lib"
   cp -r "$SCRIPT_CHECKOUT_ROOT/bin/lib/nightly-jobs" "$d/bin/lib/"
+  # #2488: bin/lib/nightly-jobs/{run,bash}.js require ../bash-path (--resolve-bash); without it the schedule script
+  # finds no bash and registers nothing. git-for-windows-locate.js comes with the hooks/lib copy above.
+  cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/bash-path.js" "$d/bin/lib/"
   rm -f "$d/.env" "$d/.env.local"
 }
 MAIN="$ROOT/main-tree"

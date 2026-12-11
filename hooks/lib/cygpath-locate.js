@@ -8,38 +8,27 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { MSYS_HEAD_CANDIDATES } = require("./shell-snapshot-path");
+const { gitForWindowsRoots, pathElements } = require("./git-for-windows-locate");
 
 const w = path.win32;
 
-function pathElements(env) {
-  const raw = env.PATH !== undefined ? env.PATH : (env.Path !== undefined ? env.Path : "");
-  return String(raw || "").split(";").map((s) => s.trim().replace(/^"(.*)"$/, "$1")).filter((s) => s !== "");
-}
-
-// Candidates in order: CLAUDE_CODE_GIT_BASH_PATH, cygpath.exe on PATH, <git>\cmd\git.exe
+// Candidates in order: CLAUDE_CODE_GIT_BASH_PATH's root, cygpath.exe on PATH, <git>\cmd\git.exe
 // on PATH, %ProgramFiles%\Git. The first that exists wins.
 function resolveCygpath({ env = process.env, platform = process.platform, existsSync = fs.existsSync } = {}) {
   if (platform !== "win32") return null;
   const tryOne = (p) => { try { return existsSync(p) ? p : null; } catch (_) { return null; } };
-  const gb = env.CLAUDE_CODE_GIT_BASH_PATH;
-  if (gb) {
-    const d = w.dirname(String(gb));
-    const hit = /[\\/]usr[\\/]bin$/i.test(d) ? tryOne(w.join(d, "cygpath.exe"))
-      : (/[\\/]bin$/i.test(d) ? tryOne(w.join(w.dirname(d), "usr", "bin", "cygpath.exe")) : null);
+  const atRoot = (r) => tryOne(w.join(r.root, "usr", "bin", "cygpath.exe"));
+  const roots = gitForWindowsRoots({ env, existsSync });
+  for (const r of roots.filter((x) => x.source === "override")) {
+    const hit = atRoot(r);
     if (hit) return hit;
   }
-  const els = pathElements(env);
-  for (const e of els) {
+  for (const e of pathElements(env)) {
     const hit = tryOne(w.join(e, "cygpath.exe"));
     if (hit) return hit;
   }
-  for (const e of els) {
-    if (!/[\\/]cmd[\\/]?$/i.test(e) || !tryOne(w.join(e, "git.exe"))) continue;
-    const hit = tryOne(w.join(w.dirname(e.replace(/[\\/]+$/, "")), "usr", "bin", "cygpath.exe"));
-    if (hit) return hit;
-  }
-  if (env.ProgramFiles) {
-    const hit = tryOne(w.join(String(env.ProgramFiles), "Git", "usr", "bin", "cygpath.exe"));
+  for (const r of roots.filter((x) => x.source !== "override")) {
+    const hit = atRoot(r);
     if (hit) return hit;
   }
   return null;
