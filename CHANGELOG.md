@@ -508,3 +508,7 @@ Changes: `/wf-init 1234` (a bare issue number, without `#`) now works like `/wf-
 ### FEATURE: PR #3264 (2026-12-10)
 Background: feat(#3056): deliver PML2 duties at promote and show PM level in session name
 Changes: PM sessions at level 2 are now named `[PML2]`, and promoting or demoting a PM session tells it right away which duties apply. PM duties are delivered once per session start, compaction or level change instead of periodically.
+
+### FEATURE: PR #3263 (2026-12-12)
+Background: feat(#2488): make the nightly audit-test-debt run complete on a real ...
+Changes: The nightly test debt audit now runs under Git Bash instead of WSL bash on Windows, and reaches a GitHub / GitLab origin over HTTPS on macOS / Linux, so it no longer needs an ssh-agent. The installer picks the bash itself (set `NIGHTLY_JOBS_BASH` to choose one). Set `AUDIT_TEST_DEBT_FORGE_HTTPS=off` to keep origin on SSH.
