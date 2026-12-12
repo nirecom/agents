@@ -177,15 +177,23 @@ function promote(sid, args, now, ctx) {
 }
 
 // deltaFace(me, pm, ctx) -> the PML2 delta block as a budget face ({minimalBytes, renderWithin}) for a PM that a
-// promote takes from PML1 to PML2 (#3056): no QCD-KPI block; null when the md or its delta section is unreadable.
+// promote takes from PML1 to PML2 (#3056): no QCD-KPI ledger rows, only the KPI list line after the delta (#3228
+// p3-9), left out when the KPI set is unreadable; null when the md or its delta section is unreadable.
 function deltaFace(me, pm, ctx) {
   try {
     const { loadSections, sectionsFor } = require("../lib/pm-instructions/sections");
     const { render, minimalBytes } = require("../lib/pm-instructions/render");
+    const { kpiListLine } = require("../lib/qcd-kpi/kpi-list");
     const sections = sectionsFor(["pml2"], "session-start", loadSections());
     if (sections.length === 0) return null;
     const role = { role: "pm", level: "pml2", id: me.id, name: me.name, issues: Array.isArray(pm.issues) ? pm.issues : [], scope: R.scopeOf(pm), home: ctx.home || null };
-    return { role: "pm", minimalBytes: minimalBytes(role, "session-start", sections, null), renderWithin: (b) => render(role, "session-start", sections, b) };
+    const list = kpiListLine();
+    const extra = list ? Buffer.byteLength(list, "utf8") + 1 : 0;
+    const renderWithin = (b) => {
+      const text = render(role, "session-start", sections, b - extra);
+      return list && text ? `${text}\n${list}` : text;
+    };
+    return { role: "pm", minimalBytes: minimalBytes(role, "session-start", sections, null) + extra, renderWithin };
   } catch {
     return null;
   }

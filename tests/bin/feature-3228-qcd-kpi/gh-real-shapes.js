@@ -5,9 +5,14 @@
 // commits are {authoredDate, authors, committedDate, messageBody, messageHeadline, oid}. `api graphql --paginate`
 // pages only when the query declares $endCursor and selects pageInfo {hasNextPage endCursor}; without --slurp the
 // pages print as concatenated objects (not one JSON value), with --slurp as one array of page objects.
+// #3228 p3: timelineItems is a union, so a query selecting createdAt outside `... on ReopenedEvent { }` fails as the
+// GitHub API does. A PR search (`... on PullRequest`) pages PRs and, inside each PR, commits 100 at a time
+// (commits {pageInfo, nodes {commit {authoredDate committedDate}}}); `pullRequest(number:)` pages one PR's commits,
+// starting at an `endCursor=c<offset>` arg when one is given.
 
 const REPO = "example-owner/agents";
 const PAGE = 2;
+const PR_PAGE = 100;
 const ISSUE_FIELDS = new Set(["assignees", "author", "body", "closed", "closedAt", "closedByPullRequestsReferences", "comments",
   "createdAt", "id", "isPinned", "labels", "milestone", "number", "projectCards", "projectItems", "reactionGroups", "state",
   "stateReason", "title", "updatedAt", "url"]);
@@ -33,13 +38,14 @@ function ghIssue(n, o = {}) {
     reopenedAt: o.reopenedAt || [] };
 }
 
-// ghPr(n, {mergedAt, closes: [number | {number, repo}], commitDates: [iso]})
+// ghPr(n, {mergedAt, closes: [number | {number, repo}], commitDates: [iso], repo})
 function ghPr(n, o = {}) {
   const closes = (o.closes || []).map((c) => refOf(c, "issues"));
   const commits = (o.commitDates || []).map((d, i) => ({ authoredDate: d, committedDate: d, messageBody: "", messageHeadline: `c${i}`,
     oid: `0000${n}${i}`, authors: [{ email: "dev@example.com", id: "U_dev", login: "dev", name: "Dev" }] }));
   return { id: `PR_k${n}`, number: n, title: `fixture pr ${n}`, state: o.mergedAt ? "MERGED" : "OPEN", mergedAt: o.mergedAt || null,
-    closed: !!o.mergedAt, url: `https://github.com/${REPO}/pull/${n}`, closingIssuesReferences: closes, commits };
+    closed: !!o.mergedAt, url: `https://github.com/${REPO}/pull/${n}`, closingIssuesReferences: closes, commits,
+    commitDates: o.commitDates || [], repo: o.repo || REPO };
 }
 
 const argOf = (a, flag) => { const i = a.indexOf(flag); return i >= 0 ? a[i + 1] : null; };
@@ -53,8 +59,72 @@ function pick(items, a, known) {
 
 const reopenNodes = (i) => i.reopenedAt.map((createdAt) => ({ __typename: "ReopenedEvent", createdAt }));
 
-function graphql(a, issues) {
+const REOPEN_FRAGMENT = /nodes\s*\{\s*__typename\s+\.\.\.\s*on\s+ReopenedEvent\s*\{\s*createdAt\s*\}\s*\}/;
+
+// braceBody(s, from) -> the text inside the first balanced { } at or after from.
+function braceBody(s, from) {
+  const i = s.indexOf("{", from);
+  if (i < 0) return "";
+  for (let j = i, d = 0; j < s.length; j++) {
+    if (s[j] === "{") d++;
+    else if (s[j] === "}" && --d === 0) return s.slice(i + 1, j);
+  }
+  return s.slice(i + 1);
+}
+// bareOnUnion(query) -> true when a timelineItems selection, its inline fragments taken out, still names createdAt.
+function bareOnUnion(query) {
+  for (let at = query.indexOf("timelineItems"); at >= 0; at = query.indexOf("timelineItems", at + 1)) {
+    let body = braceBody(query, at);
+    for (let m = /\.\.\.\s*on\s+\w+\s*\{/.exec(body); m; m = /\.\.\.\s*on\s+\w+\s*\{/.exec(body)) {
+      const inner = braceBody(body, m.index);
+      body = body.slice(0, m.index) + body.slice(m.index + m[0].length + inner.length + 1);
+    }
+    if (/\bcreatedAt\b/.test(body)) return true;
+  }
+  return false;
+}
+const canPageOf = (a, query) => a.includes("--paginate") && query.includes("$endCursor") && /pageInfo\s*\{[^}]*hasNextPage[^}]*endCursor/.test(query);
+const startOf = (a) => { const c = fieldArgs(a, "endCursor=")[0]; return c ? Number(c.slice("endCursor=c".length)) || 0 : 0; };
+
+// pagesOf(a, query, total, start, build(from, more, cursor)) -> stdout of one page, concatenated pages, or a slurped array.
+function pagesOf(a, query, total, start, build) {
+  const pages = [];
+  for (let s = start; s === start || (canPageOf(a, query) && s < total); s += PR_PAGE) {
+    const more = s + PR_PAGE < total;
+    pages.push(build(s, more, more ? `c${s + PR_PAGE}` : null));
+  }
+  if (!a.includes("--paginate")) return JSON.stringify(pages[0]);
+  return a.includes("--slurp") ? JSON.stringify(pages) : pages.map((p) => JSON.stringify(p)).join("");
+}
+
+function commitConn(p, from) {
+  const more = from + PR_PAGE < p.commitDates.length;
+  return { pageInfo: { hasNextPage: more, endCursor: more ? `c${from + PR_PAGE}` : null },
+    nodes: p.commitDates.slice(from, from + PR_PAGE).map((d) => ({ commit: { authoredDate: d, committedDate: d } })) };
+}
+
+function prGraphql(a, query, prs) {
+  if (/pullRequest\s*\(/.test(query)) {
+    const num = Number((fieldArgs(a, "number=")[0] || "").slice("number=".length));
+    const p = prs.find((x) => x.number === num);
+    return pagesOf(a, query, p ? p.commitDates.length : 0, startOf(a), (s) => ({ data: { repository: { pullRequest: p ? { number: p.number, commits: commitConn(p, s) } : null } } }));
+  }
+  // The search honors the `-f q=` terms it is given (repo:, is:merged, merged:>=<date>); a term left out filters nothing.
+  const q = (fieldArgs(a, "q=")[0] || "").slice("q=".length);
+  const repo = (/(?:^|\s)repo:(\S+)/.exec(q) || [])[1];
+  const since = (/(?:^|\s)merged:>=(\S+)/.exec(q) || [])[1];
+  const merged = prs.filter((p) => (!/(?:^|\s)is:merged\b/.test(q) || p.mergedAt) && (!repo || p.repo === repo)
+    && (!since || (p.mergedAt && Date.parse(p.mergedAt) >= Date.parse(since))));
+  return pagesOf(a, query, merged.length, startOf(a), (s, more, cursor) => ({ data: { search: { pageInfo: { hasNextPage: more, endCursor: cursor },
+    nodes: merged.slice(s, s + PR_PAGE).map((p) => ({ number: p.number, mergedAt: p.mergedAt, commits: commitConn(p, 0) })) } } }));
+}
+
+function graphql(a, issues, prs = []) {
   const query = (fieldArgs(a, "query=")[0] || "").slice("query=".length);
+  if (query.includes("timelineItems") && (!REOPEN_FRAGMENT.test(query) || bareOnUnion(query))) {
+    throw new Error("GraphQL: Selections can't be made directly on unions (see selections on ReopenedEvent) (fixture)");
+  }
+  if (/on\s+PullRequest|pullRequest\s*\(/.test(query)) return prGraphql(a, query, prs);
   const num = fieldArgs(a, "number=")[0];
   if (num) {
     const i = issues.find((x) => x.number === Number(num.slice("number=".length)));
@@ -93,11 +163,11 @@ function realGh(data = {}) {
       const hit = prs.filter((p) => state === "all" || (state === "merged" ? !!p.mergedAt : !p.mergedAt));
       return JSON.stringify(pick(hit.slice(0, limit), a, PR_FIELDS));
     }
-    if (a[0] === "api" && a[1] === "graphql") return graphql(a, issues);
+    if (a[0] === "api" && a[1] === "graphql") return graphql(a, issues, prs);
     throw new Error(`gh fixture: unhandled ${a.join(" ")}`);
   };
   fn.calls = [];
   return fn;
 }
 
-module.exports = { REPO, PAGE, ghIssue, ghPr, realGh };
+module.exports = { REPO, PAGE, PR_PAGE, REOPEN_FRAGMENT, bareOnUnion, ghIssue, ghPr, realGh };

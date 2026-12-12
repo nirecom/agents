@@ -17,7 +17,10 @@ const LOCK_HARD_STALE_MS = 10000;
 function resolveLogDir(opts = {}) {
   if (opts.logDir) return opts.logDir;
   const stateDir = process.env.AGENTS_STATE_DIR;
-  return stateDir ? path.join(stateDir, "logs") : path.join(os.homedir(), ".agents", "logs");
+  if (!stateDir) return path.join(os.homedir(), ".agents", "logs");
+  // Lazy: keeps branch-diff and its dependencies out of this module's load graph (no require cycle).
+  const { toWindowsPath } = require("./branch-diff");
+  return path.join(toWindowsPath(stateDir), "logs");
 }
 
 function sleepSync(ms) {

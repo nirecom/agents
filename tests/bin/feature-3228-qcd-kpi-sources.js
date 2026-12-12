@@ -293,6 +293,126 @@ test("3228 S5: D1 reads commits {authoredDate, committedDate, ...} of `gh pr lis
 });
 caseEnd();
 
+caseBegin("gh-issues-reopen-inline-fragment", "bin/lib/qcd-kpi/sources/gh-issues.js");
+// #3228 p3-1: timelineItems is a union; createdAt is selectable only inside `... on ReopenedEvent { }`.
+const queryOf = (call) => String(call.find((x, i) => i > 0 && call[i - 1] === "-f" && x.startsWith("query=")) || "").slice("query=".length);
+const graphqlCalls = (gh) => gh.calls.filter((a) => a[0] === "api" && a[1] === "graphql");
+test("3228 p3-1: Q5's closed-issue query selects createdAt through the ReopenedEvent inline fragment", async () => {
+  const issues = [G.ghIssue(1, { state: "CLOSED", createdAt: ago(9 * D), closedAt: ago(D), reopenedAt: [ago(2 * D)] }), G.ghIssue(2, { state: "CLOSED", createdAt: ago(9 * D), closedAt: ago(D) })];
+  const gh = G.realGh({ issues });
+  const r = await W.measure("Q5", { gh });
+  const q = queryOf(graphqlCalls(gh)[0] || []);
+  assert.match(q, G.REOPEN_FRAGMENT, q);
+  assert.ok(!G.bareOnUnion(q), `createdAt selected on the union outside the fragment: ${q}`);
+  assert.ok(W.pct(r.value, 0.5), `want 50 (%) measured: ${JSON.stringify(r)}`);
+});
+test("3228 p3-1: Q3's per-issue reopen query selects createdAt through the ReopenedEvent inline fragment", async () => {
+  const t = (d) => ago(d * D);
+  const prs = [G.ghPr(41, { mergedAt: t(5), closes: [302] }), G.ghPr(42, { mergedAt: t(5), closes: [304] })];
+  const issues = [G.ghIssue(302, { state: "CLOSED", closedAt: t(1), reopenedAt: [t(4)] }), G.ghIssue(304, { state: "CLOSED", closedAt: t(5) })];
+  const gh = G.realGh({ issues, prs });
+  const r = await W.measure("Q3", { gh });
+  const asks = graphqlCalls(gh).filter((a) => a.some((x) => /^number=\d+$/.test(x)));
+  assert.ok(asks.length >= 1, "a reopen query per closing issue");
+  for (const a of asks) assert.ok(G.REOPEN_FRAGMENT.test(queryOf(a)) && !G.bareOnUnion(queryOf(a)), queryOf(a));
+  assert.ok(W.pct(r.value, 0.5), `want 50 (%), PR 41 of 2: ${JSON.stringify(r)}`);
+});
+test("3228 p3-1: counterpart — the fixture rejects a bare createdAt on the union, as GitHub does", () => {
+  const gh = G.realGh({ issues: [G.ghIssue(1, { state: "CLOSED", closedAt: ago(D) })] });
+  assert.throws(() => gh(["api", "graphql", "-f", "query=query { repository { issue(number: 1) { timelineItems(first: 1) { nodes { __typename createdAt } } } } }"]), /unions/);
+});
+// The fragment is present, yet createdAt is also selected on the union itself (on timelineItems, or beside the fragment).
+const ask = (sel) => ["api", "graphql", "-f", `query=query { repository { issue(number: 1) { timelineItems(first: 1) { ${sel} } } } }`, "-F", "number=1"];
+test("3228 p3-1: counterpart — the fixture rejects a bare createdAt on the union even next to the ReopenedEvent fragment", () => {
+  const gh = G.realGh({ issues: [G.ghIssue(1, { state: "CLOSED", closedAt: ago(D), reopenedAt: [ago(2 * D)] })] });
+  const frag = "nodes { __typename ... on ReopenedEvent { createdAt } }";
+  assert.throws(() => gh(ask(`createdAt ${frag}`)), /unions/);
+  assert.throws(() => gh(ask(frag.replace("__typename", "__typename createdAt"))), /unions/);
+  const ok = JSON.parse(gh(ask(frag)));
+  assert.deepStrictEqual(ok.data.repository.issue.timelineItems.nodes.map((x) => x.__typename), ["ReopenedEvent"]);
+});
+caseEnd();
+
+caseBegin("gh-issues-d1-graphql-search", "bin/lib/qcd-kpi/sources/gh-issues.js");
+// #3228 p3-2: D1 asks a graphql PR search (no `authors`), paged by pageInfo/$endCursor, and pages a PR's commits past 100.
+const before = (merged, h) => new Date(Date.parse(merged) - h * H).toISOString();
+function d1Query(gh) {
+  const outer = graphqlCalls(gh).map(queryOf).find((q) => /on\s+PullRequest/.test(q));
+  assert.ok(outer, `D1 asks a graphql PR search: ${JSON.stringify(gh.calls)}`);
+  return outer;
+}
+test("3228 p3-2: D1's query selects no authors and pages by pageInfo {hasNextPage endCursor} and $endCursor", async () => {
+  const merged = ago(D);
+  const gh = G.realGh({ prs: [G.ghPr(31, { mergedAt: merged, commitDates: [before(merged, 6)] })] });
+  const r = await W.measure("D1", { gh });
+  const q = d1Query(gh);
+  assert.doesNotMatch(q, /authors/);
+  assert.match(q, /\$endCursor/);
+  assert.match(q, /pageInfo\s*\{\s*hasNextPage\s+endCursor\s*\}/);
+  assert.ok(!gh.calls.some((a) => a[0] === "pr" && a.includes("commits")), "no `gh pr list --json commits`");
+  assert.strictEqual(r.value, 6, JSON.stringify(r));
+});
+test("3228 p3-2: D1 counts all 101 merged PRs across two search pages (median 51, not 50.5)", async () => {
+  const merged = ago(D);
+  const prs = Array.from({ length: 101 }, (_, i) => G.ghPr(1000 + i, { mergedAt: merged, commitDates: [before(merged, i + 1)] }));
+  const gh = G.realGh({ prs });
+  const r = await W.measure("D1", { gh });
+  d1Query(gh);
+  assert.ok(prs.length > G.PR_PAGE, "the fixture spans two pages");
+  assert.strictEqual(r.value, 51, JSON.stringify(r));
+});
+test("3228 p3-2: D1 takes the oldest commit from the second commit page of a 101-commit PR", async () => {
+  const merged = ago(D);
+  const dates = Array.from({ length: 100 }, (_, i) => before(merged, i + 1)).concat([before(merged, 500)]);
+  const gh = G.realGh({ prs: [G.ghPr(77, { mergedAt: merged, commitDates: dates })] });
+  const r = await W.measure("D1", { gh });
+  assert.strictEqual(r.value, 500, `the 101st commit (500h) is the first: ${JSON.stringify(r)}`);
+  assert.ok(graphqlCalls(gh).some((a) => /pullRequest\s*\(/.test(queryOf(a))), "the remaining commits are asked of the PR");
+});
+test("3228 p3-2: D1's search $q names the repo, is:pr, is:merged and merged:>=<window start>; other PRs stay out", async () => {
+  const merged = ago(D);
+  const prs = [4, 6, 8].map((h, i) => G.ghPr(51 + i, { mergedAt: merged, commitDates: [before(merged, h)] }));
+  prs.push(G.ghPr(60, { mergedAt: ago((W.v1Row("D1").window.days + 30) * D), commitDates: [before(merged, 1000)] }));
+  prs.push(G.ghPr(61, { mergedAt: merged, commitDates: [before(merged, 2000)], repo: "other-owner/elsewhere" }));
+  const gh = G.realGh({ prs });
+  const r = await W.measure("D1", { gh });
+  const call = graphqlCalls(gh).find((a) => /on\s+PullRequest/.test(queryOf(a))) || [];
+  const q = String(call.find((x, i) => i > 0 && /^-[fF]$/.test(call[i - 1]) && x.startsWith("q=")) || "").slice(2);
+  for (const term of [`repo:${G.REPO}`, "is:pr", "is:merged"]) assert.ok(q.split(/\s+/).includes(term), `${term} missing from $q: ${q}`);
+  const since = (/(?:^|\s)merged:>=(\S+)/.exec(q) || [])[1];
+  const start = NOW.getTime() - W.v1Row("D1").window.days * D;
+  assert.ok(since && Math.abs(Date.parse(since) - start) <= D, `merged:>= is not the window start (${new Date(start).toISOString()}): ${q}`);
+  assert.strictEqual(r.value, 6, `the median of PRs 51-53 only: ${JSON.stringify(r)}`);
+});
+caseEnd();
+
+caseBegin("gh-issues-empty-window", "bin/lib/qcd-kpi/sources/gh-issues.js");
+// #3228 p3-5: zero items in the window is {empty: reason}, not unmeasured; a gh failure stays unmeasured.
+const isEmpty = (r) => typeof r.empty === "string" && r.empty !== "" && r.unmeasured === undefined && r.value === undefined;
+test("3228 p3-5: Q5 with no issue closed in the window -> {empty}", async () => {
+  const r = await W.measure("Q5", { gh: W.gh({ issues: [issue(1)] }) });
+  assert.ok(isEmpty(r), JSON.stringify(r));
+});
+test("3228 p3-5: Q3 with no PR merged in the window -> {empty}", async () => {
+  const r = await W.measure("Q3", { gh: W.gh({ prs: [pr(1, { mergedAt: ago(400 * D) }), pr(2)] }) });
+  assert.ok(isEmpty(r), JSON.stringify(r));
+});
+test("3228 p3-5: Q6 with no incident closed by a PR in the window -> {empty}", async () => {
+  const r = await W.measure("Q6", { gh: W.gh({ issues: [issue(1)] }) });
+  assert.ok(isEmpty(r), JSON.stringify(r));
+});
+test("3228 p3-5: D1 with no PR merged in the window -> {empty}", async () => {
+  const r = await W.measure("D1", { gh: W.gh({ prs: [pr(1)] }) });
+  assert.ok(isEmpty(r), JSON.stringify(r));
+});
+test("3228 p3-5: counterpart — a gh failure of Q3 / Q5 / Q6 / D1 stays unmeasured, never empty", async () => {
+  for (const id of ["Q3", "Q5", "Q6", "D1"]) {
+    const r = await W.measure(id, { gh: W.gh({ fail: true }) });
+    assert.ok(typeof r.unmeasured === "string" && r.empty === undefined, `${id}: ${JSON.stringify(r)}`);
+  }
+});
+caseEnd();
+
 caseBegin("user-waits-q7", "bin/lib/qcd-kpi/sources/user-waits.js");
 test("3228 S5: Q7 is the median over sessions of userWaitCount minus answered routes, never below 0", async () => {
   const a = session(11, { records: W.prompts(4, ago(D)) });

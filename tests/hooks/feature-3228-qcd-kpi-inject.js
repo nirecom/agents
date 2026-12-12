@@ -1,9 +1,10 @@
 "use strict";
 // Tests: hooks/lib/qcd-kpi/inject.js, hooks/lib/pm-instructions/inject.js, hooks/session-start.js, hooks/post-compact.js
-// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, pm-session, session-start, post-compact, fail-open, conv-lang, install-marker, job-log
+// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, pm-session, session-start, post-compact, fail-open, conv-lang, install-marker, job-log, pm-level
 // #3228 S8 (detail plan): renderQcdKpiBlock(now) reads only the QCD-KPI ledger: header [qcd-kpi] with
 // QCD_MAX_SESSIONS, one line per broken line, one `unmeasured:` line, a no-ledger line, null when nothing to say,
 // 2048 bytes at most. The PM role gets it after the duties block from both SessionStart and PostCompact.
+// The #3228 p3-5/6/7/9 render cases (opts.level, empty rows, value unit) live in feature-3228-qcd-kpi/inject-p3-cases.js.
 // Assumed: the child env's CONV_LANG picks the reference label (japanese -> the Japanese label, english/noop -> reference).
 // TL3 gap: a real Claude Code host feeding the injected text to the model.
 // lang-check: ignore -- the Japanese reference label is user-facing output pinned by tests (functional data).
@@ -58,11 +59,12 @@ test("3228 S8: the block starts with [qcd-kpi] and shows QCD_MAX_SESSIONS", () =
   assert.ok(typeof out === "string" && out.startsWith("[qcd-kpi"), String(out));
   assert.match(out.split("\n")[0], /\b7\b/);
 });
-test("3228 S8: a broken HARD line -> `<id> HARD value=<v><unit> baseline=<b> line=<term> owner=<pm> measured=<date>`", () => {
-  assert.match(block(BREACH), /^Q6 HARD value=200h baseline=24 line=.*abs.* owner=pm-ownera0001 measured=2026-12-05/m);
+// #3228 p3-7: a space separates the value from its unit (`value=200 h`), was `value=200h`.
+test("3228 S8: a broken HARD line -> `<id> HARD value=<v> <unit> baseline=<b> line=<term> owner=<pm> measured=<date>`", () => {
+  assert.match(block(BREACH), /^Q6 HARD value=200 h baseline=24 line=.*abs.* owner=pm-ownera0001 measured=2026-12-05/m);
 });
 test("3228 S8: a broken SOFT line is shown with its own term", () => {
-  assert.match(block(BREACH), /^Q1 SOFT value=690\S* baseline=680 line=.*ratio.* owner=pm-ownerb0001 measured=2026-12-05/m);
+  assert.match(block(BREACH), /^Q1 SOFT value=690 count baseline=680 line=.*ratio.* owner=pm-ownerb0001 measured=2026-12-05/m);
 });
 test("3228 S8: a measured row with no broken line is not shown", () => {
   assert.ok(!/^C2\b/m.test(block(BREACH)), block(BREACH));
@@ -213,6 +215,23 @@ test("3228 C6: the broken rows still get the room the `unmeasured:` line leaves"
   assert.match(out, /^B0 HARD/m);
   assert.match(out.split("\n").filter(Boolean).pop(), /dropped/);
 });
+caseEnd();
+
+const P3 = require("./feature-3228-qcd-kpi/inject-p3-cases")({ TMP, CFG, NOW, stateWith });
+caseBegin("render-empty-rows", "hooks/lib/qcd-kpi/inject.js");
+P3.emptyRows();
+caseEnd();
+caseBegin("render-one-line-per-kpi", "hooks/lib/qcd-kpi/inject.js");
+P3.oneLinePerKpi();
+caseEnd();
+caseBegin("render-value-unit", "hooks/lib/qcd-kpi/inject.js");
+P3.valueUnit();
+caseEnd();
+caseBegin("render-level-pml2", "hooks/lib/qcd-kpi/inject.js");
+P3.levelPml2();
+caseEnd();
+caseBegin("render-level-pml2-list-unreadable", "hooks/lib/qcd-kpi/inject.js");
+P3.levelPml2ListUnreadable();
 caseEnd();
 
 caseBegin("pm-hooks-carry-block", "hooks/lib/pm-instructions/inject.js");

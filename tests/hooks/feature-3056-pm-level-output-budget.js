@@ -1,13 +1,14 @@
 "use strict";
 // tests/hooks/feature-3056-pm-level-output-budget.js
 // Tests: hooks/lib/hook-output-budget.js, hooks/session-start.js, hooks/post-compact.js, hooks/lib/pm-instructions/inject.js, hooks/lib/pm-instructions/render.js, hooks/lib/qcd-kpi/inject.js, hooks/lib/user-instructions.js
-// Tags: TL2, scope:issue-specific, pm-instructions, pm-level, hook-output-budget, issue-3056
+// Tags: TL2, scope:issue-specific, pm-instructions, pm-level, hook-output-budget, issue-3056, qcd-kpi, issue-3228
 // #3056 T2-T5: in a PM session the whole session-start / post-compact hook output stays within 8192 bytes. The budget
 // goes anchor + head + non-PM blocks first, then the PM block's minimal form, then user-instructions (min(4096, rest)),
 // then the rest of the PM block (QCD-KPI rest -> PML2 delta -> body lines, the cut tail replaced by one pointer line);
 // still over 8192, an over-budget marker goes in as line 3, right after the fixed anchor lines.
 // TL3 gap: a real Claude Code host delivering additionalContext after /compact (and its 10,000-character spill to a
 // file with a 2,000-character preview) is not exercised here; mitigated by the plan's Step 8 E2E.
+// The #3228 p3-10 PML2 floor / margin cases live in feature-3056-pm-level/pml2-p3-cases.js.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after } = require("node:test");
@@ -27,6 +28,7 @@ after(() => { process.chdir(savedCwd); fs.rmSync(TMP, { recursive: true, force: 
 const B = require(path.join(__dirname, "feature-3056-pm-level", "budget-world.js"));
 const { W8, LIMIT, POINTER, OVER_RE, H, bytes, sectionLines, bigLedgerSpec, ledgerRows, pmBlock, brief } = B;
 const X = B.make(TMP);
+after(() => X.cleanup());
 const lib = (rel) => {
   const f = path.join(W8.ROOT, rel);
   if (!fs.existsSync(f)) throw new Error(`cannot load ${rel}: the module does not exist`);
@@ -237,4 +239,12 @@ test("T3 preparePmInjection: a PM gets {role, minimalBytes, renderWithin}; the m
     for (const [k, v] of [[W8.MD_ENV, saved.md], ["AGENTS_STATE_DIR", saved.st]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
+caseEnd();
+
+const P3 = require(path.join(__dirname, "feature-3056-pm-level", "pml2-p3-cases.js"))({ X, B });
+caseBegin("pml2-budget-floor", "hooks/session-start.js");
+P3.floor();
+caseEnd();
+caseBegin("pml2-budget-margin", "hooks/post-compact.js");
+P3.margin();
 caseEnd();

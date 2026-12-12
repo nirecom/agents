@@ -46,6 +46,24 @@ function argValue(args, flag) {
 }
 const hasLabel = (it, name) => (Array.isArray(it.labels) ? it.labels : (it.labels && it.labels.nodes) || []).some((l) => l.name === name);
 
+// #3228 p3: a graphql PR search (`... on PullRequest`) answers the merged PRs as one page, commits in
+// {pageInfo, nodes {commit}}; `pullRequest(number:)` answers that PR's commits. --slurp wraps the page in an array.
+const commitConn = (cs) => ({ pageInfo: { hasNextPage: false, endCursor: null },
+  nodes: (cs || []).map((c) => ({ commit: { authoredDate: c.authoredDate, committedDate: c.committedDate } })) });
+function prSearch(a, prs) {
+  const q = a.join(" ");
+  let page;
+  if (/pullRequest\s*\(/.test(q)) {
+    const m = q.match(/number[:=]\s*(\d+)/);
+    const p = m ? prs.find((x) => x.number === Number(m[1])) : null;
+    page = { data: { repository: { pullRequest: p ? { number: p.number, commits: commitConn(p.commits) } : null } } };
+  } else {
+    page = { data: { search: { pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: prs.filter((p) => p.mergedAt).map((p) => ({ number: p.number, mergedAt: p.mergedAt, commits: commitConn(p.commits) })) } } };
+  }
+  return JSON.stringify(a.includes("--slurp") ? [page] : page);
+}
+
 // gh({issues, prs, fail}) -> fn(args) returning stdout; fn.calls keeps every args array.
 function gh(data = {}) {
   const issues = data.issues || [];
@@ -66,6 +84,7 @@ function gh(data = {}) {
       const want = state || "open";
       return JSON.stringify(prs.filter((p) => want === "all" || (want === "merged" ? !!p.mergedAt : !p.mergedAt)));
     }
+    if (a[0] === "api" && a[1] === "graphql" && /on\s+PullRequest|pullRequest\s*\(/.test(a.join(" "))) return prSearch(a, prs);
     if (a[0] === "api" && a[1] === "graphql") {
       const m = a.join(" ").match(/number[:=]\s*(\d+)/);
       const one = m ? issues.find((i) => i.number === Number(m[1])) : null;

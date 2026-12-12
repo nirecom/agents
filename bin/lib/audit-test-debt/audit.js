@@ -97,9 +97,21 @@ function listPlan(p, fileTimeout, tan) {
   const text = String(res.stdout || "");
   const hits = parseRunOutput(text).hits;
   if (hits.length > 0) return { paths: [], hits };
-  if (res.status !== 0) throw new Error(`the plan listing failed: run-all --print-plan exited ${res.status}`);
+  if (res.status !== 0) {
+    const tail = stderrTail(redact(String(res.stderr || ""), [p.checkout, p.root]));
+    throw new Error(`the plan listing failed: run-all --print-plan exited ${res.status}${tail ? `; stderr tail: ${tail}` : ""}`);
+  }
   const rel = relTo(p.checkout);
   return { paths: [...new Set(parsePlan(text).map(rel))], hits };
+}
+
+const TAIL_LINES = 10;
+const TAIL_CHARS = 1500;
+// stderrTail(text) -> its last 10 non-trailing lines, cut to the last 1500 characters; "" when blank.
+function stderrTail(text) {
+  const lines = String(text).replace(/\s+$/, "").split(/\r?\n/);
+  const tail = lines.slice(-TAIL_LINES).join("\n");
+  return tail.length > TAIL_CHARS ? tail.slice(-TAIL_CHARS) : tail;
 }
 
 // ensureIdentity(checkoutDir, git) — the audit commit needs a committer; a scheduled run may have none (no

@@ -98,6 +98,7 @@ async function measureOne(row, registry, ctx, ms) {
     return { unmeasured: `${row.source}: ${String((e && e.message) || e).split("\n")[0]}` };
   }
   if (m && typeof m.unmeasured === "string") return { unmeasured: m.unmeasured || `${row.source}: unmeasured` };
+  if (m && typeof m.empty === "string") return { empty: m.empty || `${row.source}: empty window` };
   if (!m || typeof m.value !== "number" || !Number.isFinite(m.value)) return { unmeasured: `${row.source}: no numeric value` };
   return m;
 }
@@ -132,13 +133,14 @@ async function measure(opts, io) {
   const failed = [];
   for (const raw of set.kpis) {
     const past = ledger.series(raw.id, rows);
-    const last = past.length ? past[past.length - 1] : null;
+    const last = past.filter((r) => r.status === "measured" || r.status === "empty").pop() || null;
     if (!isDue(raw.cadence, last && last.measured_at, now)) continue;
     const row = applyEnvOverrides(raw, env);
     const prev = past.filter((r) => r.status === "measured" && r.kpi_set_version === set.version).pop() || null;
     const ctx = { now, window: row.window, formula: row.formula, roots };
     const m = await measureOne(row, registry, ctx, ms);
-    const measured = !m.unmeasured;
+    const empty = typeof m.empty === "string";
+    const measured = !m.unmeasured && !empty;
     const baseline = resolveBaseline(row, prev, measured ? m.value : null, set.version);
     const reasons = [];
     let soft = NOT_JUDGED;
@@ -151,13 +153,13 @@ async function measure(opts, io) {
       hard = lineOf(j.hard);
       if (m.reason) reasons.push(m.reason);
       reasons.push(...j.soft.reasons.map((r) => `soft ${r}`), ...j.hard.reasons.map((r) => `hard ${r}`));
-    } else reasons.push(m.unmeasured);
+    } else reasons.push(empty ? m.empty : m.unmeasured);
     const out = {
       kpi_id: row.id, kpi_set_version: set.version, definition_hash: SET.definitionHash(row), method: row.method,
-      status: measured ? "measured" : "unmeasured", reason: reasons.length ? reasons.join("; ") : null,
+      status: measured ? "measured" : empty ? "empty" : "unmeasured", reason: reasons.length ? reasons.join("; ") : null,
       value: measured ? m.value : null, components: (measured && m.components) || {},
     };
-    if (row.jev_part) out.jev_part = "unmeasured";
+    if (row.jev_part && !empty) out.jev_part = "unmeasured";
     Object.assign(out, {
       unit: row.unit, measured_at: now.toISOString(), baseline, soft, hard,
       owner_pm: row.owner_pm, priority: row.priority, cadence: row.cadence,
@@ -174,6 +176,7 @@ async function measure(opts, io) {
 
 const fmt = (v) => (v === null || v === undefined ? "-" : String(v));
 function lineMark(r) {
+  if (r.status === "empty") return `EMPTY (${fmt(r.reason)})`;
   if (r.status !== "measured") return `UNMEASURED (${fmt(r.reason)})`;
   if (r.hard && r.hard.breached) return `HARD${r.hard.reference ? " (reference)" : ""}`;
   if (r.soft && r.soft.breached) return `SOFT${r.soft.reference ? " (reference)" : ""}`;

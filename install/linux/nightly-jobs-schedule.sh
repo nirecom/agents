@@ -48,6 +48,7 @@ resolve_nightly_node() {
     local node
     if [[ -n "${NIGHTLY_JOBS_NODE:-}" ]]; then
         node="$NIGHTLY_JOBS_NODE"
+        if [[ "$node" != /* ]]; then echo "NIGHTLY_JOBS_NODE '$node' is not an absolute path. Give an absolute path, or unset NIGHTLY_JOBS_NODE to use node on PATH. $NODE_WAY_OUT" >&2; return 1; fi
     else
         node="$(command -v node || true)"
         if [[ -z "$node" ]]; then echo "cannot find node on PATH. $NODE_WAY_OUT" >&2; return 1; fi

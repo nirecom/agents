@@ -6,6 +6,7 @@
 // The QCD-KPI ledger sits under AGENTS_STATE_DIR/logs (hooks/lib/jsonl-rotating-log.js resolveLogDir).
 const cp = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const W8 = require("../feature-3019-pm-instructions/world");
 
@@ -28,15 +29,34 @@ function sectionLines(h2, h3) {
   return out;
 }
 
-// ledgerRows(spec) -> QCD-KPI rows measured now: spec is [[id, "HARD"|"SOFT", priority], ...].
+// ledgerRows(spec) -> QCD-KPI rows measured now: spec is [[id, kind, priority, over?], ...]. kind "HARD"|"SOFT" break
+// that line; "REF" (#3228 p3-10) breaks a reference HARD line and the SOFT line; "OK" breaks none; "EMPTY" is a row with
+// nothing to measure; "UNMEASURED" a failed measurement. over (an object) replaces fields of the row.
+const NOT_JUDGED = () => ({ breached: false, terms: [], reference: false });
 function ledgerRows(spec) {
   const now = new Date().toISOString();
-  return spec.map(([id, kind, priority]) => ({
-    kpi_id: id, priority, status: "measured", cadence: "daily", measured_at: now, value: 42, unit: "ms", baseline: 10,
-    owner_pm: "pm-ownerkpi01",
-    hard: { breached: kind === "HARD", terms: ["value>40", "trend-up-3d"] },
-    soft: { breached: true, terms: ["value>20"] },
-  }));
+  return spec.map(([id, kind, priority, over]) => {
+    const row = {
+      kpi_id: id, priority, status: "measured", cadence: "daily", measured_at: now, value: 42, unit: "ms", baseline: 10,
+      owner_pm: "pm-ownerkpi01",
+      hard: { breached: kind === "HARD" || kind === "REF", terms: ["value>40", "trend-up-3d"] },
+      soft: { breached: kind !== "OK", terms: ["value>20"] },
+    };
+    if (kind === "REF") row.hard.reference = true;
+    if (kind === "OK") row.hard.breached = false;
+    if (kind === "EMPTY" || kind === "UNMEASURED") Object.assign(row, { status: kind === "EMPTY" ? "empty" : "unmeasured", value: null, reason: kind === "EMPTY" ? "no-data" : "gh-failed", hard: NOT_JUDGED(), soft: NOT_JUDGED() });
+    return Object.assign(row, over || {});
+  });
+}
+// ledger1208Spec() -> the ledger shape of 2026-12-08 after p3 (#3228 p3-10): Q4 a reference HARD line plus a broken
+// SOFT line, Q6 empty, every other v1 KPI measured and within its lines.
+function ledger1208Spec() {
+  const w = (unit) => ({ unit, cadence: "weekly" });
+  return [
+    ["Q1", "OK", 1, { unit: "count" }], ["Q2", "OK", 2, { unit: "files" }], ["Q3", "OK", 3, w("%")],
+    ["Q4", "REF", 4, { unit: "count", value: 21, baseline: 20, owner_pm: "pm-ownerp3001" }], ["Q5", "OK", 5, w("%")],
+    ["Q6", "EMPTY", 6, w("h")], ["Q7", "OK", 7, w("count")], ["D1", "OK", 8, w("h")], ["C1", "OK", 9, w("%")], ["C2", "OK", 10, w("count")],
+  ];
 }
 // bigLedgerSpec() -> 30 broken rows (6 HARD first by priority, then 24 SOFT): far over the 2048-byte block.
 function bigLedgerSpec() {
@@ -59,6 +79,19 @@ function make(TMP) {
   for (const d of ["hooks", "bin"]) fs.cpSync(path.join(W8.ROOT, d), path.join(COPY, d), { recursive: true, filter: (src) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(src) });
   const UI_FILE = path.join(COPY, "user-instructions.md");
   let n = 0;
+  // shortStateDir(k) -> a short, TEMP-length-independent state dir: <drive root or /tmp>/pb<rand>/<k>. Falls back to the
+  // world's own dir when that root is not writable. cleanup() removes every one made.
+  const shortDirs = [];
+  function shortStateDir(k) {
+    const base = process.platform === "win32" ? path.parse(os.tmpdir()).root : "/tmp";
+    try {
+      if (!shortDirs.length) shortDirs.push(fs.mkdtempSync(path.join(base, "pb")));
+      const d = path.join(shortDirs[0], String(k));
+      fs.mkdirSync(d, { recursive: true });
+      return d;
+    } catch (_) { return null; }
+  }
+  const cleanup = () => { for (const d of shortDirs) fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); };
 
   // scenario({level, issues, ledger, ui, uiKind, inbox, planLang}) -> {w, sid, name, id, env, stateDir}: one PM in a
   // world of its own. level "pml2" gives an all=yes mark excluding o/q and o/x; ledger null = no ledger; ui = byte count
@@ -67,6 +100,9 @@ function make(TMP) {
   function scenario(o) {
     n += 1;
     const w = W8.makeWorld(S, `budget-${n}`);
+    // The hook output embeds `State file: <state dir>/<sid>.json`; a state dir under os.tmpdir() would make the body-line
+    // margin depend on the length of TEMP (run-all.sh nests it deeper). Pin it to a short root-level path instead.
+    w.state = shortStateDir(n) || w.state;
     const stateDir = path.join(TMP, `agents-state-${n}`);
     fs.mkdirSync(path.join(stateDir, "logs"), { recursive: true });
     if (o.ledger) fs.writeFileSync(path.join(stateDir, "logs", "qcd-kpi-ledger.jsonl"), ledgerRows(o.ledger).map((r) => JSON.stringify(r)).join("\n") + "\n");
@@ -103,7 +139,7 @@ function make(TMP) {
     try { const j = JSON.parse(String(r.stdout).trim() || "{}"); const h = j.hookSpecificOutput || j; ctx = typeof h.additionalContext === "string" ? h.additionalContext : ""; } catch (_) { ctx = ""; }
     return { code: r.status, err: `${r.stderr || ""}${r.error ? String(r.error) : ""}`, ctx, lines: ctx.split("\n") };
   }
-  return { S, COPY, UI_FILE, scenario, setUi, hook };
+  return { S, COPY, UI_FILE, scenario, setUi, hook, cleanup };
 }
 
 // pmBlock(ctx) -> the PM block: from its header line up to the next block header ([user-instructions]) or the end.
@@ -116,4 +152,4 @@ function pmBlock(ctx) {
 }
 const brief = (r) => `code=${r.code} bytes=${bytes(r.ctx)} err=${String(r.err).slice(0, 200)} head=${JSON.stringify(r.ctx.slice(0, 300))}`;
 
-module.exports = { W8, P, LIMIT, POINTER, OVER_RE, T, H, bytes, sectionLines, ledgerRows, bigLedgerSpec, notices, make, pmBlock, brief };
+module.exports = { W8, P, LIMIT, POINTER, OVER_RE, T, H, bytes, sectionLines, ledgerRows, bigLedgerSpec, ledger1208Spec, notices, make, pmBlock, brief };
