@@ -512,3 +512,7 @@ Changes: PM sessions at level 2 are now named `[PML2]`, and promoting or demotin
 ### FEATURE: PR #3263 (2026-12-12)
 Background: feat(#2488): make the nightly audit-test-debt run complete on a real ...
 Changes: The nightly test debt audit now runs under Git Bash instead of WSL bash on Windows, and reaches a GitHub / GitLab origin over HTTPS on macOS / Linux, so it no longer needs an ssh-agent. The installer picks the bash itself (set `NIGHTLY_JOBS_BASH` to choose one). Set `AUDIT_TEST_DEBT_FORGE_HTTPS=off` to keep origin on SSH.
+
+### FEATURE: PR #3265 (2026-12-12)
+Background: fix(#2007): keep install.sh going after an optional step fails and re...
+Changes: The installers now keep going when an optional step fails and list the failed steps at the end. A failed PowerShell install on Linux/macOS keeps its log and shows the last lines.
