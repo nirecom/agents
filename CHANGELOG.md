@@ -516,3 +516,7 @@ Changes: The nightly test debt audit now runs under Git Bash instead of WSL bash
 ### FEATURE: PR #3265 (2026-12-12)
 Background: fix(#2007): keep install.sh going after an optional step fails and re...
 Changes: The installers now keep going when an optional step fails and list the failed steps at the end. A failed PowerShell install on Linux/macOS keeps its log and shows the last lines.
+
+### FEATURE: PR #3269 (2026-12-12)
+Background: fix(#3228): close the 12 p3 gaps in QCD-KPI measurement, PM delivery and nightly jobs
+Changes: The nightly QCD-KPI measurement now reports "empty" instead of a wrong number when a source has no data, and the PML2 session start lists the KPIs of the newest set.;The nightly job installers reject a relative node path and the audit-test-debt run reports why a plan failed.
