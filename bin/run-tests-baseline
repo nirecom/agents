@@ -15,7 +15,8 @@
 #     stderr gives the steps for a branch with no own commits),
 #   6 unattributed hits: `BASELINE_HITS: count=N` then `HIT: <line>` lines,
 #   8 re-run requested (re-run the same command only; classified results are kept until /run-tests runs again),
-#   10 no progress: the same interval left at least as many re-run requests as the previous run; see stderr.
+#   10 no progress: the same interval (an unresolved base on both runs included) left at least as many
+#      re-run requests as the previous run; see stderr.
 #   On 1 / 8 / 10, stderr may offer the user approval sentinel when every blocker is approvable (#3067);
 #   the classification is bound to HEAD (`--head`), so a checkout whose HEAD cannot be read exits 2.
 # Child test output goes to log files only, never to stdout.

@@ -6,7 +6,7 @@
 # one session — the second run makes no progress and stops with exit 10 and NO_PROGRESS lines.
 # C6 / C6-base: a new HEAD, or a new merge base under the same HEAD, between two runs discards the
 # carried classification with one stderr line; every test launches again and exit 10 never fires.
-# R5: with no usable merge base nothing is carried and exit 10 never fires.
+# R5: with no usable merge base nothing is carried; unresolved on both runs, it stops with exit 10.
 # Sourced by the entrypoint after _lib.sh; one function per case.
 
 crb_noprog() {
@@ -88,7 +88,8 @@ crb_discard_base() {
 
 # R5: no usable merge base (no origin/main, no main: HEAD~1 FALLBACK, MB_KEY_BASE empty). Both rows
 # settle on the branch (exec-setup-failed, ambiguous-exit-137), so REST=0 and the CLI runs; no carry
-# applies, both launch again in run 2, and exit 10 never fires.
+# applies and both launch again in run 2, but the base is unresolved on both runs of the same interval
+# and the re-run count did not drop, so run 2 stops (exit 10) with merge-base guidance naming RNT-1.
 crb_unresolved() {
   local repo="$TMPROOT/repo-unres" ctl="$TMPROOT/ctl-unres" cache sid="crb-un-$$" bf="tests/bin/u-brfail.sh" kl="tests/bin/u-kill.sh"
   cache="$(cli_case_cache crb-unres)"
@@ -110,6 +111,12 @@ crb_unresolved() {
     "$bf|$kl|"|"$kl|$bf|") pass "R5 run 2: no carry without a usable base, both tests launch again" ;;
     *) fail "R5 run 2: want both tests re-run on the branch, got [$(crb_rerun_lines)]" ;;
   esac
-  crb_rc "R5 run 2: an unresolved base is never a no-progress stop (exit 8)" 8
-  crb_lacks "R5 run 2: no NO_PROGRESS line" "NO_PROGRESS:"
+  crb_rc "R5 run 2: an unresolved base on both runs with no fewer re-runs stops (exit 10)" 10
+  crb_has "R5 run 2: stderr names the stuck setup failure on a NO_PROGRESS line" "NO_PROGRESS: $bf"
+  crb_has "R5 run 2: stderr points to /run-tests RNT-1" "RNT-1"
+  if printf '%s\n' "$RTB_CLI_OUT" | grep -qi "merge base"; then
+    pass "R5 run 2: stderr names the unresolved merge base"
+  else
+    fail "R5 run 2: want a merge-base guidance line; rc=$RTB_CLI_RC out(tail): ${RTB_CLI_OUT: -600}"
+  fi
 }

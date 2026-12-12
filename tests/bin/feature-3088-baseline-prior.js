@@ -90,18 +90,37 @@ const BUDGET_A = [PA, "undetermined", "budget-exhausted"];
 const BUDGET_B = [PB, "undetermined", "budget-exhausted"];
 const PRE_B = [PB, "preexisting", "base-fail"];
 
+// The six leading columns of a TSV line; the 7th (attempted) column is the case input.
+const SIX = [PA, "preexisting", "base-fail", "0", "[]", "not-observed"];
+const MALFORMED = /malformed classification line/;
+// { name, input: the whole TSV line, want: the parsed attempted mark, or MALFORMED }
+const TSV_SHAPE = [
+  { name: "attempted-1", input: [...SIX, "1"].join("\t"), want: true },
+  { name: "attempted-0", input: [...SIX, "0"].join("\t"), want: false },
+  { name: "attempted-empty", input: [...SIX, ""].join("\t"), want: MALFORMED },
+  { name: "attempted-2", input: [...SIX, "2"].join("\t"), want: MALFORMED },
+  { name: "attempted-minus-1", input: [...SIX, "-1"].join("\t"), want: MALFORMED },
+  { name: "attempted-yes", input: [...SIX, "yes"].join("\t"), want: MALFORMED },
+  { name: "attempted-true", input: [...SIX, "true"].join("\t"), want: MALFORMED },
+  { name: "attempted-leading-space", input: [...SIX, " 1"].join("\t"), want: MALFORMED },
+  { name: "attempted-leading-zero", input: [...SIX, "01"].join("\t"), want: MALFORMED },
+  { name: "missing-column-pre-3088", input: SIX.join("\t"), want: MALFORMED },
+  { name: "extra-column", input: [...SIX, "1", "extra"].join("\t"), want: MALFORMED },
+];
+
 caseBegin("seven-column-tsv-shape", "bin/workflow/lib/run-tests-baseline-evidence.js");
 test("seven-column-tsv-shape", () => {
   const { parseClassification } = evidence();
-  const ok = parseClassification([line([PA, "preexisting", "base-fail", "1"]), line([PB, "preexisting", "base-fail", "0"])].join("\n"));
-  assert.deepEqual(ok.map((e) => e.attempted), [true, false], "attempted 1 / 0 parse to true / false");
-  const six = [PA, "preexisting", "base-fail", "0", "[]", "not-observed"].join("\t");
-  assert.throws(() => parseClassification(six), /malformed classification line/, "6 columns (pre-#3088) is malformed");
-  for (const bad of ["", "2", "true", " 1", "01", "yes"]) {
-    const l = [PA, "preexisting", "base-fail", "0", "[]", "not-observed", bad].join("\t");
-    assert.throws(() => parseClassification(l), /malformed classification line/, `attempted=${JSON.stringify(bad)}`);
+  for (const { name, input, want } of TSV_SHAPE) {
+    if (want instanceof RegExp) {
+      assert.throws(() => parseClassification(input), want, `${name}: rejected`);
+    } else {
+      const got = parseClassification(input);
+      assert.deepEqual(got.map((e) => [e.path, e.attempted]), [[PA, want]], `${name}: accepted`);
+    }
   }
-  assert.throws(() => parseClassification(`${line([PA, "preexisting", "base-fail"])}\textra`), /malformed classification line/, "8 columns");
+  const both = parseClassification([line([PA, "preexisting", "base-fail", "1"]), line([PB, "preexisting", "base-fail", "0"])].join("\n"));
+  assert.deepEqual(both.map((e) => e.attempted), [true, false], "two lines: attempted kept per line");
 });
 caseEnd();
 
@@ -181,7 +200,9 @@ const PROGRESS = [
   ["fewer-requests-continues", [BUDGET_A, BUDGET_B], [BUDGET_A, PRE_B], {}, null, 8],
   ["head-changed-continues", [BUDGET_A], [BUDGET_A], { head: HEAD2 }, null, 8],
   ["base-changed-continues", [BUDGET_A], [BUDGET_A], { base: BASE2 }, null, 8],
-  ["base-null-continues", [BUDGET_A], [BUDGET_A], { base: null, firstBase: null }, null, 8],
+  ["base-null-both-stops", [BUDGET_A], [BUDGET_A], { base: null, firstBase: null }, null, 10],
+  ["base-null-then-sha-continues", [BUDGET_A], [BUDGET_A], { firstBase: null }, null, 8],
+  ["base-sha-then-null-continues", [BUDGET_A], [BUDGET_A], { base: null }, null, 8],
   ["seq-moved-continues", [BUDGET_A], [BUDGET_A], {}, (id) => appendEvents(id, [pending()]), 8],
 ];
 
@@ -189,14 +210,32 @@ caseBegin("no-progress-exit-boundary", "bin/workflow/lib/run-tests-baseline-evid
 test("no-progress-exit-boundary", () => {
   for (const [name, first, second, opts, mutate, want] of PROGRESS) {
     const id = fresh(name, [PA, PB].slice(0, Math.max(first.length, second.length)));
-    const r1 = recordRun(id, first, opts.firstBase === null ? { base: null } : {});
+    const r1 = recordRun(id, first, "firstBase" in opts ? { base: opts.firstBase } : {});
     assert.equal(r1.rc, 8, `${name}: the first run has no prior, so exit 8 (stderr=${r1.err})`);
     if (mutate) mutate(id);
     const r2 = recordRun(id, second, opts);
     assert.equal(r2.rc, want, `${name}: second run (stderr=${r2.err})`);
     assert.equal(entry(id).status, "pending", `${name}: run_tests stays pending`);
     assert.equal((entry(id).baseline_classification || {}).seq, Number(seqOf(id)), `${name}: the classification is still written`);
+    if (opts.base === null) assert.equal(entry(id).baseline_classification.base, null, `${name}: base recorded as null`);
   }
+});
+caseEnd();
+
+caseBegin("no-progress-unresolved-base-guidance", "bin/workflow/lib/run-tests-baseline-evidence.js");
+test("no-progress-unresolved-base-guidance", () => {
+  const id = fresh("np-null-base", [PA]);
+  assert.equal(recordRun(id, [BUDGET_A], { base: null }).rc, 8, "first record without a base");
+  const r = recordRun(id, [BUDGET_A], { base: null });
+  assert.equal(r.rc, 10, `no base on both sides is the same interval (stderr=${r.err})`);
+  assert.match(r.err, /merge base/i, "names the unresolved merge base");
+  assert.match(r.err, /RNT-1/, "points to /run-tests RNT-1");
+  assert.ok(r.err.includes(`NO_PROGRESS: ${PA} detail=budget-exhausted attempted=1`), r.err);
+  const shaId = fresh("np-sha-base", [PA]);
+  assert.equal(recordRun(shaId, [BUDGET_A]).rc, 8);
+  const s = recordRun(shaId, [BUDGET_A]);
+  assert.equal(s.rc, 10, `sha-base stop (stderr=${s.err})`);
+  assert.doesNotMatch(s.err, /RNT-1/, "a resolved base gets no merge-base guidance");
 });
 caseEnd();
 
@@ -266,6 +305,18 @@ test("no-progress-guidance-is-per-detail", () => {
 });
 caseEnd();
 
+caseBegin("no-progress-guidance-unresolved-base", "bin/workflow/lib/run-tests-baseline-evidence/prior.js");
+test("no-progress-guidance-unresolved-base", () => {
+  const { noProgressReason } = prior();
+  const unresolved = noProgressReason([row("budget-exhausted")], { baseUnresolved: true });
+  assert.match(unresolved, /merge base/i, "baseUnresolved: names the merge base");
+  assert.match(unresolved, /RNT-1/, "baseUnresolved: points to /run-tests RNT-1");
+  assert.match(unresolved, /NO_PROGRESS: tests\/bin\/budget-exhausted\.sh/, "baseUnresolved: NO_PROGRESS lines stay");
+  assert.doesNotMatch(noProgressReason([row("budget-exhausted")]), /RNT-1/, "no opts: no RNT-1 line");
+  assert.doesNotMatch(noProgressReason([row("budget-exhausted")], { baseUnresolved: false }), /RNT-1/, "false: no RNT-1 line");
+});
+caseEnd();
+
 caseBegin("rerun-count-counts-rerun-dispositions", "bin/workflow/lib/run-tests-baseline-evidence/prior.js");
 test("rerun-count-counts-rerun-dispositions", () => {
   const { rerunCount } = prior();
@@ -285,6 +336,7 @@ const COMPARABLE = [
   ["seq-differs", P(), 6, HEAD, BASE, false],
   ["head-differs", P(), 5, HEAD2, BASE, false],
   ["base-differs", P(), 5, HEAD, BASE2, false],
+  // Carry needs a sha base, so a null base on both sides is not comparable (sameInterval covers it).
   ["base-null-both", P({ base: null }), 5, HEAD, null, false],
   ["no-seq", P({ seq: undefined }), 5, HEAD, BASE, false],
   ["no-prior", null, 5, HEAD, BASE, false],
@@ -295,6 +347,31 @@ test("comparable-interval-key", () => {
   const { comparable } = prior();
   for (const [name, p, seq, head, base, want] of COMPARABLE) {
     assert.equal(Boolean(comparable(p, seq, head, base)), want, name);
+  }
+});
+caseEnd();
+
+// [name, prior, seq, head, base, want]
+const SAME_INTERVAL = [
+  ["same-interval", P(), 5, HEAD, BASE, true],
+  ["base-null-both", P({ base: null }), 5, HEAD, null, true],
+  ["base-absent-prior", P({ base: undefined }), 5, HEAD, null, true],
+  ["prior-null-base-current-sha", P({ base: null }), 5, HEAD, BASE, false],
+  ["prior-sha-current-null", P(), 5, HEAD, null, false],
+  ["head-differs", P({ base: null }), 5, HEAD2, null, false],
+  ["head-null", P({ base: null, head: null }), 5, null, null, false],
+  ["seq-differs", P({ base: null }), 6, HEAD, null, false],
+  ["no-seq", P({ base: null, seq: undefined }), 5, HEAD, null, false],
+  ["no-entries", { seq: 5, head: HEAD, base: null }, 5, HEAD, null, false],
+  ["no-prior", null, 5, HEAD, null, false],
+];
+
+caseBegin("same-interval-key", "bin/workflow/lib/run-tests-baseline-evidence/prior.js");
+test("same-interval-key", () => {
+  const { sameInterval } = prior();
+  assert.equal(typeof sameInterval, "function", "prior.js exports sameInterval");
+  for (const [name, p, seq, head, base, want] of SAME_INTERVAL) {
+    assert.equal(Boolean(sameInterval(p, seq, head, base)), want, name);
   }
 });
 caseEnd();

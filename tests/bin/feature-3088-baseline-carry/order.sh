@@ -55,6 +55,61 @@ crb_order_run2() {
   crb_att_is "C4 run 2: t-y still never launched is recorded attempted=false" "$CRB_O_SID" "$CRB_TY" false
 }
 
+crb_assert_eq() {
+  if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: want=$(printf '%q' "$2") got=$(printf '%q' "$3")"; fi
+}
+
+# crb_parse_dump <input> — sources the carry lib in a subshell, feeds each <NL>-separated line of
+# <input> (<TAB> = a tab) to rtb_carry_parse_line, and prints `H=..;B=..;` then one
+# `<path>=disp,att,cls,det,nc,nh,obs;` per kept path, sorted; a tab in the output prints as <TAB>.
+crb_parse_dump() {
+  (
+    . "$SCRIPT_CHECKOUT_ROOT/bin/lib/run-tests-baseline-carry.sh" || exit 98
+    local in="${1//<TAB>/$'\t'}" l p out
+    while IFS= read -r l; do rtb_carry_parse_line "$l" || exit 97; done <<<"${in//<NL>/$'\n'}"
+    out="H=$RTB_PRIOR_HEAD;B=$RTB_PRIOR_BASE;"
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      out+="$p=${RTB_PRIOR_DISP[$p]},${RTB_PRIOR_A[$p]},${RTB_PRIOR_CLS[$p]},${RTB_PRIOR_DET[$p]},${RTB_PRIOR_NC[$p]},${RTB_PRIOR_NH[$p]},${RTB_PRIOR_OBS[$p]};"
+    done < <(printf '%s\n' "${!RTB_PRIOR_DISP[@]}" | LC_ALL=C sort)
+    printf '%s' "${out//$'\t'/<TAB>}"
+  )
+}
+
+# rtb_carry_parse_line over one table of PRIOR_KEY / PRIOR lines: name | input | want.
+crb_parse_line_table() {
+  local name input want got
+  while IFS='|' read -r name input want; do
+    [[ -z "$name" || "$name" =~ ^[[:space:]]*# ]] && continue
+    name="${name//[[:space:]]/}"
+    want="${want//[[:space:]]/}"
+    input="${input#"${input%%[![:space:]]*}"}"; input="${input%"${input##*[![:space:]]}"}"
+    got="$(crb_parse_dump "$input")"
+    crb_assert_eq "parse-line $name" "$want" "$got"
+  done <<'TABLE'
+# PRIOR_KEY: the head and the base columns.
+key-head-and-base   | PRIOR_KEY<TAB>h1<TAB>b1 | H=h1;B=b1;
+key-empty-base      | PRIOR_KEY<TAB>h1<TAB> | H=h1;B=;
+key-then-prior      | PRIOR_KEY<TAB>h1<TAB>b1<NL>PRIOR<TAB>carry<TAB>1<TAB>preexisting<TAB>base-fail<TAB>0<TAB>[]<TAB>observed<TAB>tests/bin/a.sh | H=h1;B=b1;tests/bin/a.sh=carry,1,preexisting,base-fail,0,[],observed;
+# PRIOR: seven columns, then the path (the rest of the line).
+prior-carry-row     | PRIOR<TAB>carry<TAB>1<TAB>preexisting<TAB>base-fail<TAB>2<TAB>["x"]<TAB>observed<TAB>tests/bin/a.sh | H=;B=;tests/bin/a.sh=carry,1,preexisting,base-fail,2,["x"],observed;
+prior-rerun-row     | PRIOR<TAB>rerun<TAB>0<TAB>undetermined<TAB>budget-exhausted<TAB>0<TAB>[]<TAB>not-observed<TAB>tests/bin/b.sh | H=;B=;tests/bin/b.sh=rerun,0,undetermined,budget-exhausted,0,[],not-observed;
+prior-empty-columns | PRIOR<TAB>rerun<TAB><TAB>undetermined<TAB><TAB>0<TAB><TAB>not-observed<TAB>tests/bin/c.sh | H=;B=;tests/bin/c.sh=rerun,,undetermined,,0,,not-observed;
+prior-all-empty     | PRIOR<TAB><TAB><TAB><TAB><TAB><TAB><TAB><TAB>tests/bin/d.sh | H=;B=;tests/bin/d.sh=,,,,,,;
+prior-tab-in-path   | PRIOR<TAB>carry<TAB>1<TAB>preexisting<TAB>base-fail<TAB>0<TAB>[]<TAB>observed<TAB>tests/bin/e<TAB>f.sh | H=;B=;tests/bin/e<TAB>f.sh=carry,1,preexisting,base-fail,0,[],observed;
+prior-last-wins     | PRIOR<TAB>rerun<TAB>0<TAB>u<TAB>d1<TAB>0<TAB>[]<TAB>o<TAB>tests/bin/a.sh<NL>PRIOR<TAB>carry<TAB>1<TAB>p<TAB>d2<TAB>0<TAB>[]<TAB>o<TAB>tests/bin/a.sh | H=;B=;tests/bin/a.sh=carry,1,p,d2,0,[],o;
+# Rejected: too few columns, an empty path, or another prefix keeps nothing.
+prior-six-columns   | PRIOR<TAB>carry<TAB>1<TAB>preexisting<TAB>base-fail<TAB>0<TAB>[]<TAB>tests/bin/a.sh | H=;B=;
+prior-no-path       | PRIOR<TAB>carry<TAB>1<TAB>preexisting<TAB>base-fail<TAB>0<TAB>[]<TAB>observed | H=;B=;
+prior-empty-path    | PRIOR<TAB>carry<TAB>1<TAB>preexisting<TAB>base-fail<TAB>0<TAB>[]<TAB>observed<TAB> | H=;B=;
+prior-bare          | PRIOR | H=;B=;
+prior-space-sep     | PRIOR carry 1 preexisting base-fail 0 [] observed tests/bin/a.sh | H=;B=;
+other-prefix        | PRIORS<TAB>carry<TAB>1<TAB>p<TAB>d<TAB>0<TAB>[]<TAB>o<TAB>tests/bin/a.sh | H=;B=;
+seq-line            | SEQ=3 | H=;B=;
+key-other-prefix    | PRIOR_KEYS<TAB>h1<TAB>b1 | H=;B=;
+TABLE
+}
+
 # C2 for the base stage (`for i in $(rtb_carry_order "${RERUN[@]}")`): keys prior attempted (0
 # first), measured seconds ascending, index. Three tests on the split fixture, ledger-seeded
 # o-a 20s, o-b 50s, o-c 5s; every one that reaches the base reports state-ODD-at-base.

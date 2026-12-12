@@ -4,7 +4,7 @@
 # Tags: run-tests, baseline, carry, no-progress, cli, scope:issue-specific, pwsh-not-required, TL2
 # #3088 C5 / C-noprog: the feature-2431 C9 fixture run twice on one session; the second run makes no
 # progress and stops with exit 10 and a NO_PROGRESS line. R5: with no usable merge base nothing is
-# carried and exit 10 never fires.
+# carried; unresolved on both runs, the second run stops with exit 10 and merge-base guidance (RNT-1).
 # Case bodies: feature-3088-baseline-carry/stop.sh; siblings: feature-3088-baseline-carry-*.sh.
 
 set -uo pipefail
@@ -29,7 +29,7 @@ case_begin "no-progress-stops" "bin/run-tests-baseline"
 crb_noprog
 case_end
 
-case_begin "unresolved-base-never-stops" "bin/lib/run-tests-baseline-carry.sh"
+case_begin "unresolved-base-stops-with-guidance" "bin/lib/run-tests-baseline-carry.sh"
 crb_unresolved
 case_end
 

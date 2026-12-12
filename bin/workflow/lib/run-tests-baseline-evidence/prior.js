@@ -2,7 +2,8 @@
 // prior.js — the kept classification of the same interval (#3088). An interval is one run_tests seq on
 // one HEAD against one merge base: `failing` hands its classification back (PRIOR_KEY / PRIOR lines) so
 // the CLI carries the classified rows, and `record` stops with exit 10 when a re-run of the interval
-// leaves at least as many re-run requests as the run before it.
+// leaves at least as many re-run requests as the run before it. A base that could not be resolved on
+// both runs of the same seq and HEAD is the same interval for that stop (sameInterval), but never carries.
 
 const path = require("path");
 const { dispositionOf } = require(path.join(__dirname, "disposition"));
@@ -19,6 +20,14 @@ function comparable(prior, seq, head, base) {
   if (!prior || typeof prior !== "object" || !Array.isArray(prior.entries)) return false;
   if (!Number.isInteger(prior.seq) || prior.seq !== seq) return false;
   return isSha(head) && isSha(base) && prior.head === head && prior.base === base;
+}
+
+// sameInterval(prior, seq, head, base) — comparable, or the same seq and HEAD with no base on either side.
+function sameInterval(prior, seq, head, base) {
+  if (comparable(prior, seq, head, base)) return true;
+  if (!prior || typeof prior !== "object" || !Array.isArray(prior.entries)) return false;
+  if (!Number.isInteger(prior.seq) || prior.seq !== seq) return false;
+  return isSha(head) && prior.head === head && prior.base == null && base == null;
 }
 
 function rerunCount(entries) {
@@ -39,12 +48,16 @@ function priorLines(entry) {
   return [`PRIOR_KEY\t${bc.head}\t${bc.base}`].concat(rows);
 }
 
-// noProgressReason(entries) — the exit-10 text: one NO_PROGRESS line per re-run row, then the way out per detail.
-function noProgressReason(entries) {
+// noProgressReason(entries, opts) — the exit-10 text: one NO_PROGRESS line per re-run row, then the way out
+// per detail; opts.baseUnresolved adds the merge-base guidance.
+function noProgressReason(entries, opts) {
   const rerun = (Array.isArray(entries) ? entries : []).filter((e) => dispositionOf(e) === "rerun");
   const details = rerun.map((e) => String(e.detail).replace(RENAME_SUFFIX_RE, ""));
   const lines = [`${rerun.length} failing test(s) still could not be classified, no fewer than the previous run on the same HEAD, merge base and /run-tests result; stopped (no progress)`];
   rerun.forEach((e) => lines.push(`NO_PROGRESS: ${e.path} detail=${e.detail} attempted=${e.attempted === true ? 1 : 0}`));
+  if (opts && opts.baseUnresolved === true) {
+    lines.push("The merge base could not be resolved, so no classification could be carried and the base side could not run: confirm the merge base (see /run-tests RNT-1; bin/workflow/record-merge-base-baseline), then re-run bin/run-tests-baseline.");
+  }
   if (details.some((d) => BUDGET_DETAILS.has(d))) {
     lines.push("budget-exhausted: run /run-tests to completion so the duration is measured, or pass --per-test-timeout at or under the branch limit so a hang is recorded as a timeout, or fix or split the test.");
     lines.push("A row with attempted=0 was not launched this run; to reach it, apply one of the above to the attempted=1 rows, then re-run bin/run-tests-baseline.");
@@ -56,4 +69,4 @@ function noProgressReason(entries) {
   return lines.join("\n");
 }
 
-module.exports = { comparable, rerunCount, priorLines, noProgressReason };
+module.exports = { comparable, sameInterval, rerunCount, priorLines, noProgressReason };

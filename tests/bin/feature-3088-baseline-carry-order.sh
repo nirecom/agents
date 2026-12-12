@@ -3,7 +3,8 @@
 # Tests: bin/run-tests-baseline, bin/lib/run-tests-baseline-carry.sh, bin/lib/run-tests-baseline-branch.sh
 # Tags: run-tests, baseline, carry, order, cli, scope:issue-specific, pwsh-not-required, TL2
 # #3088 C2/C3/C4: a row never launched last run goes first on the branch, a setup failure is not an
-# attempt, and a row launched last run but not this one is recorded attempted=false.
+# attempt, and a row launched last run but not this one is recorded attempted=false; the PRIOR_KEY /
+# PRIOR line parser (rtb_carry_parse_line) is checked over a table.
 # Case bodies: feature-3088-baseline-carry/order.sh; the base stage: ...-carry-base-order.sh.
 
 set -uo pipefail
@@ -23,6 +24,10 @@ CRB_DIR="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-3088-baseline-carry"
 . "$CRB_DIR/_lib.sh"
 # shellcheck source=./feature-3088-baseline-carry/order.sh
 . "$CRB_DIR/order.sh"
+
+case_begin "parse-line-table" "bin/lib/run-tests-baseline-carry.sh"
+crb_parse_line_table
+case_end
 
 crb_order_setup
 

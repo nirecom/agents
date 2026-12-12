@@ -24,7 +24,8 @@ const VALID_CLASSES = ["preexisting", "preexisting-inherited", "broken", "undete
 // completion, 2 usage error, 3 state is not in the expected shape (or moved),
 // 7 `failing` found a run with unattributed hits (#2669; the CLI reports it as its own exit 6),
 // 8 the classification did not finish (budget, worktree, setup); re-run bin/run-tests-baseline only,
-// 10 no progress: the same interval left at least as many re-run requests as the run before (prior.js).
+// 10 no progress: the same interval (an unresolved base on both runs included) left at least as many
+// re-run requests as the run before (prior.js).
 const EXIT = { OK: 0, UNMET: 1, USAGE: 2, STATE: 3, HITS: 7, RERUN: 8, NO_PROGRESS: 10 };
 
 function stateIo() {
@@ -155,9 +156,9 @@ function record(sessionId, seq, entries, base, note, head) {
       return classification;
     }
     if (agg.verdict === "rerun") {
-      const stuck = prior.comparable(kept, seq, head || null, base || null) && prior.rerunCount(entries) >= prior.rerunCount(kept.entries);
+      const stuck = prior.sameInterval(kept, seq, head || null, base || null) && prior.rerunCount(entries) >= prior.rerunCount(kept.entries);
       verdict.code = stuck ? EXIT.NO_PROGRESS : EXIT.RERUN;
-      verdict.reason = (stuck ? prior.noProgressReason(entries)
+      verdict.reason = (stuck ? prior.noProgressReason(entries, { baseUnresolved: !base })
         : `${agg.count} failing test(s) could not be classified this time; re-run bin/run-tests-baseline only (re-running /run-tests discards the kept classification)`) +
         (approvalHint(entry, entries) || "");
       return classification;
