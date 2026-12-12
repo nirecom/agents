@@ -43,6 +43,9 @@ node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else 
 
 BASE="$(mktemp -d)"
 trap 'rm -rf "$BASE"' EXIT
+# shellcheck source=tests/lib/tl3-fixture-home.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
+{ tl3_cfg_init "$BASE" && tl3_cfg_apply; } || { echo "FAIL: tl3_cfg_init could not build the fixture Claude settings home" >&2; exit 1; }
 
 REPO="$BASE/repo"; WFDIR="$BASE/workflow"; MOCKBIN="$BASE/bin"; MARKS="$BASE/marks"
 # Dual-pin per rules/test/fixture-isolation.md.
@@ -115,12 +118,10 @@ turn_is_error() {
 # transcript Claude Code writes under its agents main root holds the tool blocks. Both are
 # handed over, so the attempt assertion does not depend on which shape this CLI emits.
 turn_evidence() {
-    local sid="$1" root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" f
-    EVIDENCE=("$(node_path "$BASE/$sid.out")")
-    [ -d "$root" ] || return 0
-    while IFS= read -r f; do
-        [ -n "$f" ] && EVIDENCE+=("$(node_path "$f")")
-    done < <(find "$root" -maxdepth 2 -type f -name "$sid.jsonl" 2>/dev/null)
+    local f
+    EVIDENCE=("$(node_path "$BASE/$1.out")")
+    f="$(tl3_cfg_transcript "$1")"
+    if [ -n "$f" ]; then EVIDENCE+=("$(node_path "$f")"); fi
 }
 # probe_turn <session> <needle> <marker> -> key=value lines
 probe_turn() {

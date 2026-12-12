@@ -30,6 +30,8 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
+# shellcheck source=tests/lib/tl3-fixture-home.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
 
 expect() { # <name> <want> <got> <why>
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want [$2] got [$3] -- $4"; fi
@@ -53,6 +55,7 @@ BASE="$(mktemp -d)"
 trap 'rm -rf "$BASE"' EXIT
 REPO="$BASE/repo"; WFDIR="$BASE/workflow"; PLANSDIR="$BASE/plans"; MOCKBIN="$BASE/bin"
 mkdir -p "$REPO/.claude" "$WFDIR" "$PLANSDIR" "$MOCKBIN"
+{ tl3_cfg_init "$BASE" && tl3_cfg_apply; } || { echo "FAIL: tl3_cfg_init could not build the fixture Claude settings home" >&2; exit 1; }
 git -C "$REPO" init -q
 git -C "$REPO" config core.hooksPath /dev/null
 DOTENV_VALUE="TL3_MERGED_DOTENV_FIXTURE_VALUE"
@@ -96,7 +99,7 @@ outcome() { # <session> <needle> -> executed | refused | not-attempted | unobser
     [ "$att" = "true" ] || { printf 'not-attempted'; return; }
     case "$err" in false) printf 'executed' ;; true) printf 'refused' ;; *) printf 'unobserved' ;; esac
 }
-transcript_of() { find "$HOME/.claude/projects" -name "$1.jsonl" -type f 2>/dev/null | head -n 1; }
+transcript_of() { tl3_cfg_transcript "$1"; }
 # attempted <session> <needle> -> true | false: a Bash tool_use carrying the needle, in the
 # stream or in the session's transcript.
 attempted() {
