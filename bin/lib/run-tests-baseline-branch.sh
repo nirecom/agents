@@ -9,6 +9,12 @@
 # `timeout-after-<N>s` (#3015) is a timeout the budget did not shorten, N = REQUESTED_TEST_TIMEOUT of
 # the test file; it is a hit only while N >= the current REQUESTED_TEST_TIMEOUT.
 
+# The launch order comes from the carry lib (#3088); a caller that sources only this lib still gets it.
+if ! declare -F rtb_carry_order >/dev/null; then
+    # shellcheck source=bin/lib/run-tests-baseline-carry.sh
+    . "${BASH_SOURCE[0]%/*}/run-tests-baseline-carry.sh"
+fi
+
 RTB_BRANCH_PREFIX="branch.v2"
 RTB_BRANCH_TAG="b2"
 RTB_BRANCH_RESULTS_RE='^(pass-after-124|pass-after-other|fails-alone|timeout-after-[1-9][0-9]*s|inconclusive:(skip|rc-124|rc-142|kill-137|kill-143|unsupported|decoy|unrunnable))$'
@@ -159,18 +165,21 @@ rtb_branch_classify() {
 # rtb_branch_stage — fills CLS/DET (table 2) or BR_RES/BR_END for each test. Reads the caller's
 # TESTS, BR_EXIT (path -> recorded exit), ROOT, SID, RTB_EVIDENCE, LOGDIR, TMP_BASE, PTT_EXPLICIT,
 # PER_TEST_TIMEOUT and RTB_TIMEOUT_LEDGER. A test not run (budget exhausted), cut by the budget or
-# by an unrecordable timeout, or not set up is undetermined: its re-run is requested (exit 8).
-# shellcheck disable=SC2034  # CLS/DET/BR_RES are the caller's arrays
+# by an unrecordable timeout, or not set up is undetermined: its re-run is requested (exit 8, or 10
+# when the same interval made no progress). A row the carry already classified is skipped; ATT[i] = 1
+# for a test launched here (#3088).
+# shellcheck disable=SC2034  # CLS/DET/BR_RES/ATT are the caller's arrays
 rtb_branch_stage() {
     local i t iv code res fp order rc n requested applied derived applied_max cap eff explicit="" bl="$LOGDIR-branch"
     [[ "$PTT_EXPLICIT" != 1 ]] || explicit="$PER_TEST_TIMEOUT"
     rtb_timeout_budget_into "" "$((SECONDS + RTB_BRANCH_BASE_RESERVE))"
     applied_max="$RTB_TIMEOUT_APPLIED_OUT"
     iv="$(rtb_branch_input_version "$ROOT" "$RTB_EVIDENCE" "$SID")"
-    # Shortest measured first (unmeasured last): one slow test that spends the whole budget
-    # slice must not starve the quick ones, whose result is cached once it settles.
-    order="$(for i in "${!TESTS[@]}"; do printf '%s\t%s\n' "${RTB_TIMEOUT_LEDGER[$i]:-999999999}" "$i"; done | sort -n -k1,1 -k2,2n | cut -f2)"
+    # Not launched last run first, then shortest measured (unmeasured last): one slow test that spends
+    # the whole budget slice must not starve the quick ones, whose result is cached once it settles.
+    order="$(rtb_carry_order "${!TESTS[@]}")"
     for i in $order; do
+        [[ -z "${CLS[i]:-}" ]] || continue
         t="${TESTS[$i]}"
         code="${BR_EXIT[$t]:-}"
         rtb_timeout_requested_into "${RTB_TIMEOUT_LEDGER[$i]:-}" "$explicit"
@@ -203,6 +212,7 @@ rtb_branch_stage() {
             printf 'run-tests-baseline: branch re-run: %s %ss\n' "$t" "$applied" >&2
             rc=0
             rtb_branch_run_one "$ROOT" "$t" "$applied" "$bl" "$code" || rc=$?
+            [[ "$rc" == 2 ]] || ATT[i]=1
             case "$rc" in
                 1)
                     if rtb_timeout_recordable "$applied" "$requested" "$derived" "$cap"; then

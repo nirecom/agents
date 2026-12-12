@@ -10,6 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const disposition = require(path.join(__dirname, "run-tests-baseline-evidence", "disposition"));
 const { approvalHint } = require(path.join(__dirname, "run-tests-baseline-evidence", "approval"));
+const prior = require(path.join(__dirname, "run-tests-baseline-evidence", "prior"));
 const {
   NO_LIST, HITS_WHY, BASE_OBSERVATIONS, hitCount, failingPrecondition, dispatchPrecondition, unrunnablePrecondition, coverStatus,
 } = require(path.join(__dirname, "run-tests-baseline-evidence", "preconditions"));
@@ -22,8 +23,10 @@ const VALID_CLASSES = ["preexisting", "preexisting-inherited", "broken", "undete
 // Exit codes: 0 completed / listed, 1 classification does not authorize
 // completion, 2 usage error, 3 state is not in the expected shape (or moved),
 // 7 `failing` found a run with unattributed hits (#2669; the CLI reports it as its own exit 6),
-// 8 the classification did not finish (budget, worktree, setup); re-run /run-tests.
-const EXIT = { OK: 0, UNMET: 1, USAGE: 2, STATE: 3, HITS: 7, RERUN: 8 };
+// 8 the classification did not finish (budget, worktree, setup); re-run bin/run-tests-baseline only,
+// 10 no progress: the same interval (an unresolved base on both runs included) left at least as many
+// re-run requests as the run before (prior.js).
+const EXIT = { OK: 0, UNMET: 1, USAGE: 2, STATE: 3, HITS: 7, RERUN: 8, NO_PROGRESS: 10 };
 
 function stateIo() {
   return require(STATE_IO);
@@ -61,7 +64,7 @@ function failing(sessionId) {
   if (why !== null) return { code: EXIT.STATE, stderr: why + listlessHint(entry, pre) };
   const seq = entry.updated_seq;
   if (!Number.isInteger(seq)) return { code: EXIT.STATE, stderr: "run_tests has no updated_seq" };
-  return { code: EXIT.OK, stdout: [`SEQ=${seq}`].concat(entry.failing_tests, exitLines(entry)).join("\n") + "\n" };
+  return { code: EXIT.OK, stdout: [`SEQ=${seq}`].concat(entry.failing_tests, exitLines(entry), prior.priorLines(entry)).join("\n") + "\n" };
 }
 
 // `EXIT\t<code>\t<path>` for each failing path whose own exit was recorded (#2688 branch stage).
@@ -87,18 +90,20 @@ function parseHead(text) {
   return head;
 }
 
-// `<rel-path>\t<class>\t<detail>\t<new-count>\t<new-head-json>\t<base_observation>` per line
-// (#2956 S8, #3072); blank lines ignored, bad lines (the pre-#3072 5-column form included) are errors.
+// `<rel-path>\t<class>\t<detail>\t<new-count>\t<new-head-json>\t<base_observation>\t<attempted 0|1>` per
+// line (#2956 S8, #3072, #3088); blank lines ignored, bad lines (older 5/6-column forms included) are errors.
 function parseClassification(text) {
   const entries = [];
   for (const raw of String(text).replace(/\r\n/g, "\n").split("\n")) {
     if (raw.trim() === "") continue;
     const cols = raw.split("\t");
-    const [p, cls, detail, count, head, obs] = cols;
-    if (cols.length !== 6 || !p || !VALID_CLASSES.includes(cls)) throw new Error("malformed classification line");
+    const [p, cls, detail, count, head, obs, att] = cols;
+    if (cols.length !== 7 || !p || !VALID_CLASSES.includes(cls)) throw new Error("malformed classification line");
     if (!/^(0|[1-9][0-9]*)$/.test(count)) throw new Error("malformed classification line (new-lines count)");
     if (!BASE_OBSERVATIONS.includes(obs)) throw new Error("malformed classification line (base_observation)");
-    entries.push({ path: p, class: cls, detail, new_lines: { count: Number(count), head: parseHead(head) }, base_observation: obs });
+    if (att !== "0" && att !== "1") throw new Error("malformed classification line (attempted)");
+    entries.push({ path: p, class: cls, detail, new_lines: { count: Number(count), head: parseHead(head) },
+      base_observation: obs, attempted: att === "1" });
   }
   return entries;
 }
@@ -134,7 +139,8 @@ function record(sessionId, seq, entries, base, note, head) {
       verdict.reason = why;
       return [];
     }
-    const classification = [annotation("baseline_classification", Object.assign({ base: base || null }, head ? { head } : {}, { entries }))]
+    const kept = entry.baseline_classification;
+    const classification = [annotation("baseline_classification", Object.assign({ base: base || null }, head ? { head } : {}, { seq, entries }))]
       .concat(newLinesSeen(entry, entries));
     const cover = coverStatus(entry.failing_tests, entries);
     if (!cover.covered) {
@@ -150,8 +156,10 @@ function record(sessionId, seq, entries, base, note, head) {
       return classification;
     }
     if (agg.verdict === "rerun") {
-      verdict.code = EXIT.RERUN;
-      verdict.reason = `${agg.count} failing test(s) could not be classified this time; re-run /run-tests, then bin/run-tests-baseline` +
+      const stuck = prior.sameInterval(kept, seq, head || null, base || null) && prior.rerunCount(entries) >= prior.rerunCount(kept.entries);
+      verdict.code = stuck ? EXIT.NO_PROGRESS : EXIT.RERUN;
+      verdict.reason = (stuck ? prior.noProgressReason(entries, { baseUnresolved: !base })
+        : `${agg.count} failing test(s) could not be classified this time; re-run bin/run-tests-baseline only (re-running /run-tests discards the kept classification)`) +
         (approvalHint(entry, entries) || "");
       return classification;
     }

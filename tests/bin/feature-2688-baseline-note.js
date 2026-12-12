@@ -55,7 +55,7 @@ function recordAuto(label, extra) {
   const m = /^SEQ=(\S+)/m.exec(cli(["failing", "--session", id]).out);
   const file = path.join(TMP, `${id}.tsv`);
   // #3072 6th column observed: skip-at-base auto-accepts on its own, independent of base_observation.
-  fs.writeFileSync(file, "tests/bin/s.sh\tundetermined\tskip-at-base\t0\t[]\tobserved\n");
+  fs.writeFileSync(file, "tests/bin/s.sh\tundetermined\tskip-at-base\t0\t[]\tobserved\t1\n");
   const r = cli(["record", "--session", id, "--seq", m ? m[1] : "1", "--classification", file, ...extra]);
   return Object.assign(r, { id });
 }
@@ -185,7 +185,7 @@ test("new-lines-disclosed-after-pending-then-green", () => {
     ann("run_outcome", "fail"), ann("failing_tests", [p]), ann("unrunnable_count", 0)]);
   const m = /^SEQ=(\S+)/m.exec(cli(["failing", "--session", id]).out);
   const file = path.join(TMP, `${id}.tsv`);
-  fs.writeFileSync(file, `${p}\tnew-case-failure-on-branch\tfails-at-base-exit-1-new-lines\t1\t["violation Z"]\tobserved\n`);
+  fs.writeFileSync(file, `${p}\tnew-case-failure-on-branch\tfails-at-base-exit-1-new-lines\t1\t["violation Z"]\tobserved\t1\n`);
   const r = cli(["record", "--session", id, "--seq", m ? m[1] : "1", "--classification", file]);
   assert.equal(r.rc, 1, `a new failure on the branch stays pending, stderr=${r.err}`);
   assert.equal(NOTE.readCompletionNote(id), null, "no completion note while pending");

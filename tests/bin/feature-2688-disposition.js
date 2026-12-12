@@ -53,14 +53,14 @@ function entry(id) {
   return (s && s.steps && s.steps.run_tests) || {};
 }
 
-// record - rows are [path, class, detail], written as the #3072 6-column TSV (new_count 0, empty head,
+// record - rows are [path, class, detail], written as the #3088 7-column TSV (new_count 0, empty head,
 // base_observation=observed: the base ran to completion, so no row turns approvable and every exit /
-// basis below stays as before). seed, then get seq via failing, then record.
-const OBSERVED = "\tobserved";
+// basis below stays as before; attempted=1). seed, then get seq via failing, then record.
+const OBSERVED = "\tobserved\t1";
 function record(label, rows, unrunnable = 0) {
   const id = sid(label);
   seed(id, rows.map((r) => r[0]), unrunnable);
-  return recordTsv(id, rows.map((r) => [...r, "0", "[]", "observed"].join("\t")).join("\n") + "\n");
+  return recordTsv(id, rows.map((r) => [...r, "0", "[]", "observed", "1"].join("\t")).join("\n") + "\n");
 }
 
 // recordTsv - record an already seeded session with the TSV text as given (no padding).

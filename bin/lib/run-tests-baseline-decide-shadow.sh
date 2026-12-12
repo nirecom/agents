@@ -104,6 +104,9 @@ _rtb_decide_shadow_prepare() {
         -exec rm -f {} + 2>/dev/null || :
     { for i in "${!TESTS[@]}"; do
         _rtb_decide_shadow_escape t "${TESTS[$i]}"
+        # A row carried from the previous run of the interval (#3088) was not decided this run: main.js logs it
+        # as no comparison under its own reason, so every failing test still has one log line.
+        if [[ "${RTB_CARRY[i]:-}" == 1 ]]; then printf 'carried:%s\t%s\n' "$i" "$t"; continue; fi
         _rtb_decide_shadow_escape r "${RUN_REL[i]:-}"
         _rtb_decide_shadow_escape o "${RUN_OLD[i]:-}"
         _rtb_decide_shadow_escape od "${RTB_LIVE_BR_OLD_DET[i]:-}"

@@ -13,15 +13,18 @@
 #   2 usage, 3 no hook-recorded failing list (or state moved), 4 merge base not trustworthy,
 #   5 no baseline (base predates the root names or the case details: merge main and re-run;
 #     stderr gives the steps for a branch with no own commits),
-#   6 unattributed hits: `BASELINE_HITS: count=N` then `HIT: <line>` lines, 8 re-run requested.
-#   On 1 / 8, stderr may offer the user approval sentinel when every blocker is approvable (#3067);
+#   6 unattributed hits: `BASELINE_HITS: count=N` then `HIT: <line>` lines,
+#   8 re-run requested (re-run the same command only; classified results are kept until /run-tests runs again),
+#   10 no progress: the same interval (an unresolved base on both runs included) left at least as many
+#      re-run requests as the previous run; see stderr.
+#   On 1 / 8 / 10, stderr may offer the user approval sentinel when every blocker is approvable (#3067);
 #   the classification is bound to HEAD (`--head`), so a checkout whose HEAD cannot be read exits 2.
 # Child test output goes to log files only, never to stdout.
 
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-for _lib in ledger timeout worktree exec homeref branch rename compare classify; do
+for _lib in ledger timeout worktree exec homeref carry mergebase branch rename compare classify; do
   # shellcheck source=/dev/null
   . "$SCRIPT_CHECKOUT_ROOT/bin/lib/run-tests-baseline-$_lib.sh"
 done
@@ -32,6 +35,7 @@ rtb_decide_shadow_install
 rtb_live_install
 
 RTB_EVIDENCE="$SCRIPT_CHECKOUT_ROOT/bin/workflow/run-tests-baseline-evidence"
+# shellcheck disable=SC2034  # read by rtb_mb_resolve
 RTB_RESOLVE="$SCRIPT_CHECKOUT_ROOT/bin/resolve-merge-base.sh"
 
 die() { printf 'run-tests-baseline: %s\n' "$2" >&2; exit "$1"; }
@@ -54,7 +58,7 @@ while [ "$#" -gt 0 ]; do
     --worktree) [ "$#" -ge 2 ] || die 2 "--worktree needs a value"; WT_ARG="$2"; shift 2 ;;
     --per-test-timeout) [ "$#" -ge 2 ] || die 2 "--per-test-timeout needs a value"; PER_TEST_TIMEOUT="$2"; PTT_EXPLICIT=1; shift 2 ;;
     --note) [ "$#" -ge 2 ] || die 2 "--note needs a value"; NOTE="$2"; HAS_NOTE=1; shift 2 ;;
-    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die 2 "unknown argument: $1" ;;
   esac
 done
@@ -86,6 +90,7 @@ while IFS= read -r line; do
   case "$line" in
     '') ;;
     EXIT$'\t'*) _rest="${line#EXIT$'\t'}"; BR_EXIT["${_rest#*$'\t'}"]="${_rest%%$'\t'*}" ;;
+    PRIOR_KEY$'\t'*|PRIOR$'\t'*) rtb_carry_parse_line "$line" ;;
     *) TESTS+=("$line") ;;
   esac
 done < <(printf '%s\n' "$FAILING_OUT" | sed '1d')
@@ -113,11 +118,15 @@ for i in "${!TESTS[@]}"; do ledger_args+=("$i:${TESTS[$i]}"); done
 rtb_timeout_load_ledger "$ROOT" "$TMP_BASE" "${ledger_args[@]}"
 
 # shellcheck disable=SC2034  # BR_* are filled by the branch stage, RUN_REL/RUN_OLD by the ledger stage
-declare -a CLS=() DET=() RERUN=() NEWC=() NEWH=() BR_RES=() BR_END=() BR_NOREC=() BR_DECOY=() BR_TIMEOUT=() RUN_REL=() RUN_OLD=()
+declare -a CLS=() DET=() RERUN=() NEWC=() NEWH=() BR_RES=() BR_END=() BR_NOREC=() BR_DECOY=() BR_TIMEOUT=() RUN_REL=() RUN_OLD=() ATT=()
 # This checkout's registry: it normalizes names and gives each language's timeout cap (#3035)
 # before the branch stage records a timeout (the base launches its own tests).
 # shellcheck source=bin/lib/test-language-registry.sh
 { . "$SCRIPT_CHECKOUT_ROOT/bin/lib/test-language-registry.sh" && tlr_load; } || die 2 "test language registry not readable"
+
+# The merge base keys the kept classification of this interval (#3088): a row it carries is skipped below.
+rtb_mb_resolve
+rtb_carry_apply
 
 # 2. Each failing test alone on the branch: one that passes there is no base question.
 rtb_branch_stage
@@ -127,29 +136,7 @@ for i in "${!TESTS[@]}"; do [ -n "${CLS[i]:-}" ] || REST=$((REST + 1)); done
 
 # 3. The merge base, needed only for what the branch left; short of trustworthy goes to the user.
 B2=""
-if [ "$REST" -gt 0 ]; then
-  MB_ERR_FILE="$(mktemp)"
-  MB_OUT="$(bash "$RTB_RESOLVE" -C "$ROOT" --session "$SID" --format kv --no-fetch 2>"$MB_ERR_FILE")"
-  MB_RC=$?
-  MB_ERR="$(cat "$MB_ERR_FILE" 2>/dev/null)"
-  rm -f "$MB_ERR_FILE"
-  MB_BASE="$(printf '%s\n' "$MB_OUT" | sed -n 's/^base=//p' | head -n 1)"
-  MB_STATE="$(printf '%s\n' "$MB_OUT" | sed -n 's/^state=//p' | head -n 1)"
-  case "$MB_STATE" in
-    RECORDED|RESOLVED) ;;
-    *)
-      [ -z "$MB_ERR" ] || printf '%s\n' "$MB_ERR" >&2
-      die 4 "merge base is ${MB_STATE:-UNRESOLVED} (resolve-merge-base exit $MB_RC); confirm the base (see /run-tests RNT-1) before classifying" ;;
-  esac
-  [ "$MB_RC" -eq 0 ] || die 4 "resolve-merge-base exited $MB_RC"
-  B2="$(git -C "$ROOT" rev-parse --verify --quiet "$MB_BASE^{commit}")" || die 4 "merge base $MB_BASE is not a local commit"
-  # Decided before the ledger: a cached verdict for such a base would be just as unusable.
-  if rtb_base_predates_root_names "$ROOT" "$B2"; then
-    rtb_exit5_no_commit_steps
-    die 5 "no baseline, rebase needed: merge base $B2 predates the root names this checkout's tests run under"
-  fi
-  rtb_wt_sweep_stale "$ROOT"
-fi
+[ "$REST" -eq 0 ] || rtb_mb_require
 
 # 4. Ledger: (a) same base, then (b) inheritance from an ancestor base (run-tests-baseline-classify.sh).
 [ -z "$B2" ] || printf 'run-tests-baseline: merge-base resolved rest=%s\n' "$REST" >&2
@@ -167,7 +154,8 @@ if [ "${#RERUN[@]}" -gt 0 ]; then
   fi
   EXPLICIT=""
   [ "$PTT_EXPLICIT" != 1 ] || EXPLICIT="$PER_TEST_TIMEOUT"
-  for i in "${RERUN[@]}"; do
+  # Same order as the branch stage: not launched last run first, then shortest measured (#3088).
+  for i in $(rtb_carry_order "${RERUN[@]}"); do
     t="${TESTS[$i]}" run="${RUN_REL[i]:-}" old="${RUN_OLD[i]:-}"
     if [ -z "$WT" ]; then
       CLS[i]="undetermined"; DET[i]="worktree-create-failed"; continue
@@ -194,6 +182,7 @@ if [ "${#RERUN[@]}" -gt 0 ]; then
     if ! rtb_exec_one "$WT" "$run" "$APPLIED_TEST_TIMEOUT" "$LOGDIR"; then
       CLS[i]="undetermined"; DET[i]="exec-setup-failed"; continue
     fi
+    ATT[i]=1
     if [ "$RTB_EXEC_TIMEDOUT" = "1" ]; then
       rtb_cls_base_timeout "$i" "$run" "$APPLIED_TEST_TIMEOUT" "$REQUESTED_TEST_TIMEOUT" "$DERIVED"
     elif [ "$RTB_EXEC_UNSUPPORTED" = "1" ]; then
@@ -239,7 +228,8 @@ CLS_FILE="$TMP_BASE/classification-$(date +%s)-$$.tsv"
 N_PRE=0 N_INH=0 N_BRK=0 N_UND=0 N_FV=0 N_NEW=0
 for i in "${!TESTS[@]}"; do
   rtb_live_obs_into "${TESTS[$i]}"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${TESTS[$i]}" "${CLS[i]}" "${DET[i]}" "${NEWC[i]:-0}" "${NEWH[i]:-[]}" "$RTB_LIVE_OBS_OUT" >>"$CLS_FILE"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${TESTS[$i]}" "${CLS[i]}" "${DET[i]}" "${NEWC[i]:-0}" "${NEWH[i]:-[]}" \
+    "$RTB_LIVE_OBS_OUT" "${ATT[i]:-0}" >>"$CLS_FILE"
   case "${CLS[i]}" in
     preexisting) N_PRE=$((N_PRE + 1)) ;;
     preexisting-inherited) N_INH=$((N_INH + 1)) ;;
@@ -251,7 +241,8 @@ for i in "${!TESTS[@]}"; do
 done
 rtb_decide_shadow_compare_before_handoff
 rec_args=(record --session "$SID" --seq "$SEQ" --classification "$(rtb_wt_native "$CLS_FILE")" --head "$HEAD_SHA")
-[ -z "$B2" ] || rec_args+=(--base "$B2")
+# The resolved base even when the branch left no base work: it keys the kept classification (#3088).
+[ -z "$MB_KEY_BASE" ] || rec_args+=(--base "$MB_KEY_BASE")
 [ "$HAS_NOTE" = 0 ] || rec_args+=(--note "$NOTE")
 node "$(rtb_wt_native "$RTB_EVIDENCE")" "${rec_args[@]}" >&2
 REC_RC=$?
@@ -269,7 +260,7 @@ printf 'BASELINE_SUMMARY: preexisting=%s inherited=%s broken=%s undetermined=%s 
 
 # 8. The state side's verdict is the exit: it alone applies the #2688 allow-list.
 case "$REC_RC" in
-  0|8) exit "$REC_RC" ;;
+  0|8|10) exit "$REC_RC" ;;
   3) die 3 "run_tests changed while classifying; re-run /run-tests" ;;
   *) die 1 "run_tests was not completed (evidence exit $REC_RC; its reason is above)" ;;
 esac

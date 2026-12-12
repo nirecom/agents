@@ -2,7 +2,8 @@
 // disposition.js — the #2688 allow-list: what `record` does with each classified failing test.
 // proof: a base copy failed too; auto: a known cause that is no evidence against the change
 // (completes, disclosed in the PR body); rerun: the classification itself did not finish
-// (exit 8); pending: anything else, unknown details included (fail-closed).
+// (exit 8, or 10 when the same interval made no progress: prior.js); pending: anything else,
+// unknown details included (fail-closed).
 
 const PROOF_CLASSES = ["preexisting", "preexisting-inherited"];
 const AUTO_CLASSES = ["flaky-timeout-on-branch"];

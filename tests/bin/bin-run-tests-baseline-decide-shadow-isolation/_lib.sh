@@ -61,7 +61,7 @@ SI_STDOUT[expect]="$(printf '%s\n' \
   'BASELINE: preexisting tests/bin/test-preexisting.sh fails-at-base-exit-1' \
   'BASELINE: broken tests/bin/test-broken.sh passes-at-base' \
   'BASELINE_SUMMARY: preexisting=1 inherited=0 broken=1 undetermined=0 file_verdict=0 new_on_branch=0')"
-SI_STATE[expect]="{\"base\":\"$SI_B2\",\"head\":\"$SI_HEAD\",\"entries\":[{\"path\":\"tests/bin/test-preexisting.sh\",\"class\":\"preexisting\",\"detail\":\"fails-at-base-exit-1\",\"new_lines\":{\"count\":0,\"head\":[]},\"base_observation\":\"observed\"},{\"path\":\"tests/bin/test-broken.sh\",\"class\":\"broken\",\"detail\":\"passes-at-base\",\"new_lines\":{\"count\":0,\"head\":[]},\"base_observation\":\"observed\"}]}"
+SI_STATE[expect]="{\"base\":\"$SI_B2\",\"head\":\"$SI_HEAD\",\"seq\":1,\"entries\":[{\"path\":\"tests/bin/test-preexisting.sh\",\"class\":\"preexisting\",\"detail\":\"fails-at-base-exit-1\",\"new_lines\":{\"count\":0,\"head\":[]},\"base_observation\":\"observed\",\"attempted\":true},{\"path\":\"tests/bin/test-broken.sh\",\"class\":\"broken\",\"detail\":\"passes-at-base\",\"new_lines\":{\"count\":0,\"head\":[]},\"base_observation\":\"observed\",\"attempted\":true}]}"
 SI_STDERR[expect]=""
 
 # si_run <label> [VAR=val...] — runs the CLI once with a new cache and session (so variants do not share

@@ -85,6 +85,8 @@ The shadow is two insertions into `bin/run-tests-baseline`, both in `bin/lib/run
 4. the capture line cannot be read: `capture-unreadable`;
 5. otherwise the test is COMPARED: `match`, `recorded:<id>`, or `unrecorded`.
 
+Before these steps, a row carried from the previous run of the same interval (#3088, `RTB_CARRY`) is `carried-from-previous-run`: this run launched nothing for it, and without its own reason step 2 would name a cache reuse that did not happen. It still gets its log line, so every failing test has one.
+
 **Replaced branch word.** Where layer 2 replaced the old path's branch word, `rtb_live_branch_apply` keeps the old word and the old `CLS` / `DET` in `RTB_LIVE_BR_OLD_*`, apart from `ORACLE_*` (which `rtb_live_base_apply` writes back when the base batch fails). Why: the re-classification leaves no old reading to compare, so a comparison would set the new reading against itself. Such a test is always a COMPARED `unrecorded` row whose live detail ends in `branch-word=<old word>`, before and instead of the five steps above, and also in a run-level skip log; `--check` therefore fails for that run whatever its direction.
 
 The case comparison uses the same `run-tests-baseline-compare/` modules as the live path; `run-tests-baseline-lines.js` row files only feed the reuse paths, which are never compared.
