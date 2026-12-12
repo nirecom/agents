@@ -159,6 +159,10 @@ case_begin "install-marker-written-and-cleared" "install/linux/nightly-jobs-sche
 if ready "install-marker"; then source "$_SUBDIR/install-marker.sh"; fi
 case_end
 
+case_begin "relative-nightly-jobs-node-is-refused" "install/linux/nightly-jobs-schedule.sh"
+if ready "node-relative"; then source "$_SUBDIR/node-relative.sh"; fi
+case_end
+
 # #2488: bash resolution baked as --bash into every scheduler — case bodies live in the sibling fragment dir.
 source "$_SUBDIR/bash-arg.sh"
 

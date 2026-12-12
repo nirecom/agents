@@ -1,0 +1,179 @@
+"use strict";
+// #3228 p3 render cases of tests/hooks/feature-3228-qcd-kpi-inject.js (No case markers: the dispatcher wraps each
+// exported function in caseBegin/caseEnd). renderQcdKpiBlock(now, opts) per the detail plan, stage 2:
+//   p3-5 an `empty` row is never shown (not unmeasured, not Jev); a stale one is `<id>(stale)`.
+//   p3-6 one line per KPI, chosen non-reference HARD > SOFT > reference HARD; keepHard keeps only non-reference
+//        HARD lines and the drop order is reference HARD -> SOFT -> non-reference HARD.
+//   p3-7 a space between the value and its unit.
+//   p3-9 opts.level "pml2": the KPI list line right after the header, outside fit, even with no ledger or an empty
+//        block; with the list unreadable the old output (null included) comes back; other levels unchanged.
+const { test } = require("node:test");
+const assert = require("node:assert");
+const cp = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const F = require("../../bin/feature-3228-qcd-kpi/fixture");
+
+const PROBE = path.join(__dirname, "render-probe.js");
+const STUB = path.join(__dirname, "sets-stub.js");
+const V1 = JSON.parse(fs.readFileSync(path.join(F.ROOT, "bin", "lib", "qcd-kpi", "sets", "v1.json"), "utf8"));
+const LIST = `KPIs (v1): ${V1.kpis.map((k) => k.id).join(" ")} — read with \`bin/qcd-kpi show\``;
+const HEADER = "[qcd-kpi QCD_MAX_SESSIONS=7]";
+const NO_LEDGER = "no QCD-KPI ledger (nightly jobs not installed)";
+const broke = (terms, reference = false) => ({ breached: true, terms, reference });
+const NOT_JUDGED = { breached: false, terms: [], reference: false };
+const fresh = "2026-12-05T02:00:00.000Z";
+const linesOf = (out) => String(out).split("\n");
+const row = (over) => F.ledgerRow(Object.assign({ owner_pm: "pm-ownerp3001", measured_at: fresh, baseline: 20 }, over));
+const empty = (over) => row(Object.assign({ status: "empty", value: null, reason: "no PR merged in the window", soft: NOT_JUDGED, hard: NOT_JUDGED }, over));
+
+// cases({TMP, CFG, NOW, stateWith}) -> one function per case; block(rows, opts, env) runs renderQcdKpiBlock(NOW, opts)
+// in a child (opts undefined -> no opts argument); env QCD_TEST_SETS_MODE breaks the KPI set dir via sets-stub.js.
+module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
+  function block(rows, opts, env = {}) {
+    const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", QCD_MAX_SESSIONS: "7", QCD_TEST_SETS_MODE: "", QCD_TEST_SETS_DIR: "" }, env);
+    delete e.CLAUDE_CODE_SESSION_ID;
+    const args = ["--require", STUB, PROBE, NOW, ...(opts === undefined ? [] : [JSON.stringify(opts)])];
+    const r = cp.spawnSync(process.execPath, args, { cwd: TMP, env: e, encoding: "utf8", timeout: 30000 });
+    if (r.status !== 0) throw new Error(`probe exit=${r.status}: ${String(r.stderr).split("\n").find((l) => /Error|Cannot find/.test(l)) || r.stderr}`);
+    return JSON.parse(r.stdout).out;
+  }
+  const BROKEN = [row({ kpi_id: "Q6", unit: "h", value: 200, hard: broke(["abs"]) })];
+  const QUIET = [row({ kpi_id: "C2" })];
+
+  function emptyRows() {
+    test("3228 p3-5: a fresh empty row alone -> null (nothing to say)", () => {
+      assert.strictEqual(block([empty({ kpi_id: "Q6", cadence: "weekly" })]), null);
+    });
+    test("3228 p3-5: a fresh empty row is not on the `unmeasured:` line next to a real unmeasured row", () => {
+      const out = block([empty({ kpi_id: "Q6", cadence: "weekly" }), row({ kpi_id: "Q3", status: "unmeasured", value: null, reason: "gh failed" })]);
+      const line = linesOf(out).find((l) => l.startsWith("unmeasured:")) || "";
+      assert.match(line, /\bQ3\(gh failed\)/, out);
+      assert.ok(!/\bQ6\(/.test(line), out);
+    });
+    test("3228 p3-5: an empty row carrying jev_part unmeasured is not shown as unmeasured (Jev)", () => {
+      const out = block([empty({ kpi_id: "Q6", cadence: "weekly", jev_part: "unmeasured" })]);
+      assert.ok(out === null || !/\bQ6\(/.test(out), String(out));
+    });
+    test("3228 p3-5: a stale empty row -> `<id>(stale)`", () => {
+      const out = block([empty({ kpi_id: "Q6", cadence: "daily", measured_at: "2026-12-01T03:00:00.000Z" })]);
+      assert.match(String(out), /^unmeasured: .*\bQ6\(stale\)/m);
+    });
+    test("3228 p3-5: counterpart — a fresh unmeasured row is still `<id>(<reason>)`", () => {
+      const out = block([row({ kpi_id: "Q6", cadence: "weekly", status: "unmeasured", value: null, reason: "gh failed" })]);
+      assert.match(String(out), /^unmeasured: .*\bQ6\(gh failed\)/m);
+    });
+  }
+
+  function oneLinePerKpi() {
+    // The 12-08 Q4: its HARD line is a reference (#3229 pending) and its SOFT line is really broken.
+    const Q4_1208 = row({ kpi_id: "Q4", unit: "count", value: 21, priority: 4, hard: broke(["abs"], true), soft: broke(["ratio"]) });
+    test("3228 p3-6: the 12-08 Q4 (reference HARD + broken SOFT) shows one SOFT line, `value=21 count`", () => {
+      const out = block([Q4_1208]);
+      const q4 = linesOf(out).filter((l) => /^Q4 /.test(l));
+      assert.strictEqual(q4.length, 1, out);
+      assert.match(q4[0], /^Q4 SOFT value=21 count baseline=20 line=ratio owner=pm-ownerp3001 measured=2026-12-05$/);
+    });
+    test("3228 p3-6: counterpart — a non-reference HARD with a broken SOFT shows the HARD line only", () => {
+      const out = block([row({ kpi_id: "Q6", unit: "h", value: 200, hard: broke(["abs"]), soft: broke(["ratio"]) })]);
+      assert.deepStrictEqual(linesOf(out).filter((l) => /^Q6 /.test(l)).map((l) => l.split(" ")[1]), ["HARD"], out);
+    });
+    test("3228 p3-6: counterpart — a reference HARD with no broken SOFT still shows as `HARD reference`", () => {
+      const out = block([row({ kpi_id: "Q4", value: 1, hard: broke(["abs"], true) })]);
+      assert.match(String(out), /^Q4 HARD reference value=1 count /m);
+    });
+    test("3228 p3-6: maxBytes 0 + keepHard keeps the non-reference HARD line only, not the reference HARD", () => {
+      const rows = [
+        row({ kpi_id: "H1", priority: 3, hard: broke(["abs"]) }),
+        row({ kpi_id: "S1", priority: 1, soft: broke(["ratio"]) }),
+        row({ kpi_id: "R1", priority: 2, hard: broke(["abs"], true) }),
+      ];
+      const lines = linesOf(block(rows, { maxBytes: 0, keepHard: true }));
+      assert.ok(lines.some((l) => /^H1 HARD /.test(l)), lines.join("\n"));
+      assert.ok(!lines.some((l) => /^R1 /.test(l)), `the reference HARD stayed: ${lines.join("\n")}`);
+      assert.ok(!lines.some((l) => /^S1 /.test(l)), lines.join("\n"));
+      assert.strictEqual(lines[lines.length - 1], "(2 more broken lines dropped)");
+    });
+    test("3228 p3-6: over maxBytes the reference HARD drops before a SOFT, the SOFT before a non-reference HARD", () => {
+      const rows = [
+        row({ kpi_id: "S1", priority: 1, soft: broke(["ratio"]) }),
+        row({ kpi_id: "R1", priority: 2, hard: broke(["abs"], true) }),
+        row({ kpi_id: "H1", priority: 3, hard: broke(["abs"]) }),
+      ];
+      const full = linesOf(block(rows));
+      const keep = full.filter((l) => !/^R1 /.test(l));
+      assert.strictEqual(keep.length, 3, full.join("\n"));
+      const max = Buffer.byteLength([...keep, "(1 more broken lines dropped)"].join("\n"), "utf8");
+      const one = linesOf(block(rows, { maxBytes: max }));
+      assert.deepStrictEqual(one, [...keep, "(1 more broken lines dropped)"]);
+      const two = linesOf(block(rows, { maxBytes: max - 1 }));
+      assert.ok(two.some((l) => /^H1 HARD /.test(l)) && !two.some((l) => /^(S1|R1) /.test(l)), two.join("\n"));
+    });
+  }
+
+  function valueUnit() {
+    test("3228 p3-7: a unit is set off by one space — `value=200 h`", () => {
+      assert.match(String(block([row({ kpi_id: "Q6", unit: "h", value: 200, hard: broke(["abs"]) })])), /^Q6 HARD value=200 h baseline=20 /m);
+    });
+    test("3228 p3-7: a % unit too — `value=50 %`", () => {
+      assert.match(String(block([row({ kpi_id: "Q5", unit: "%", value: 50, soft: broke(["ratio"]) })])), /^Q5 SOFT value=50 % baseline=20 /m);
+    });
+    test("3228 p3-7: no unit -> no trailing space — `value=3 baseline=`", () => {
+      for (const unit of [null, ""]) assert.match(String(block([row({ kpi_id: "Z1", unit, value: 3, soft: broke(["ratio"]) })])), /^Z1 SOFT value=3 baseline=20 /m);
+    });
+    test("3228 p3-7: a null value with a unit -> `value=n/a <unit>`", () => {
+      assert.match(String(block([row({ kpi_id: "Z2", unit: "h", value: null, soft: broke(["ratio"]) })])), /^Z2 SOFT value=n\/a h baseline=20 /m);
+    });
+  }
+
+  function levelPml2() {
+    test("3228 p3-9: pml2 with no ledger -> header, the list line, the no-ledger line", () => {
+      assert.deepStrictEqual(linesOf(block(null, { level: "pml2" })), [HEADER, LIST, NO_LEDGER]);
+    });
+    test("3228 p3-9: pml2 with nothing broken -> header and the list line, not null", () => {
+      assert.strictEqual(block(QUIET, { level: "pml2" }), `${HEADER}\n${LIST}`);
+    });
+    test("3228 p3-9: pml2 with only a fresh empty row -> header and the list line", () => {
+      assert.strictEqual(block([empty({ kpi_id: "Q6", cadence: "weekly" })], { level: "pml2" }), `${HEADER}\n${LIST}`);
+    });
+    test("3228 p3-9: pml2 with a broken line -> the list line right after the header, then the broken line", () => {
+      const lines = linesOf(block(BROKEN, { level: "pml2" }));
+      assert.deepStrictEqual(lines.slice(0, 2), [HEADER, LIST]);
+      assert.match(lines[2] || "", /^Q6 HARD value=200 h /);
+    });
+    test("3228 p3-9: pml2 keeps the list line under maxBytes 0 + keepHard (outside fit)", () => {
+      const lines = linesOf(block(BROKEN, { level: "pml2", maxBytes: 0, keepHard: true }));
+      assert.deepStrictEqual(lines.slice(0, 2), [HEADER, LIST]);
+      assert.ok(lines.some((l) => /^Q6 HARD /.test(l)), lines.join("\n"));
+    });
+    test("3228 p3-9: pml2 with a SOFT line under maxBytes 0 keeps the list line and counts the dropped SOFT", () => {
+      const lines = linesOf(block([row({ kpi_id: "S1", soft: broke(["ratio"]) })], { level: "pml2", maxBytes: 0, keepHard: true }));
+      assert.deepStrictEqual(lines, [HEADER, LIST, "(1 more broken lines dropped)"]);
+    });
+    test("3228 p3-9: counterpart — no level, pml1 and pm give byte-identical output with no list line", () => {
+      for (const rows of [null, QUIET, BROKEN]) {
+        const plain = block(rows);
+        for (const level of ["pml1", "pm"]) assert.strictEqual(block(rows, { level }), plain, `level=${level}`);
+        assert.ok(plain === null || !plain.includes("KPIs ("), String(plain));
+      }
+      assert.strictEqual(block(QUIET, { level: "pml1" }), null);
+    });
+  }
+
+  function levelPml2ListUnreadable() {
+    test("3228 p3-9: pml2 with the KPI set unreadable and nothing broken -> null, as before", () => {
+      assert.strictEqual(block(QUIET, { level: "pml2" }, { QCD_TEST_SETS_MODE: "throw" }), null);
+    });
+    test("3228 p3-9: pml2 with the KPI set unreadable and no ledger -> header + no-ledger line, as before", () => {
+      assert.deepStrictEqual(linesOf(block(null, { level: "pml2" }, { QCD_TEST_SETS_MODE: "throw" })), [HEADER, NO_LEDGER]);
+    });
+    test("3228 p3-9: pml2 with no shipped set and a broken line -> the block without a list line", () => {
+      const lines = linesOf(block(BROKEN, { level: "pml2" }, { QCD_TEST_SETS_MODE: "empty" }));
+      assert.strictEqual(lines[0], HEADER);
+      assert.match(lines[1] || "", /^Q6 HARD /);
+      assert.ok(!lines.some((l) => l.startsWith("KPIs (")), lines.join("\n"));
+    });
+  }
+
+  return { emptyRows, oneLinePerKpi, valueUnit, levelPml2, levelPml2ListUnreadable };
+};

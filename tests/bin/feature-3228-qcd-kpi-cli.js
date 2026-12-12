@@ -158,6 +158,71 @@ test("3228 S3: a weekly KPI is skipped a day later and measured again a week lat
 });
 caseEnd();
 
+caseBegin("measure-due-after-unmeasured-or-empty", "bin/lib/qcd-kpi/cli.js");
+// #3228 p3-4: the cadence counts only a measured or empty row as done; an unmeasured row is retried the next run.
+const plusHours = (iso, h) => new Date(Date.parse(iso) + h * 3600000).toISOString();
+const countOf = (id) => rows().filter((r) => r.kpi_id === id).length;
+const weekly = () => F.set(1, [fx("W1", "fx-value", { cadence: "weekly" })]);
+test("3228 p3-4: a weekly KPI whose last row is unmeasured is measured again the next day", () => {
+  assert.strictEqual(measure(weekly(), { W1: { unmeasured: "gh failed: HTTP 502" } }, NOW).status, 0);
+  assert.strictEqual(rowOf("W1").status, "unmeasured");
+  assert.strictEqual(measure(weekly(), { W1: { value: 1 } }, plusDays(NOW, 1)).status, 0);
+  assert.deepStrictEqual([countOf("W1"), rowOf("W1").status, rowOf("W1").value], [2, "measured", 1]);
+});
+test("3228 p3-4: a weekly KPI whose last row is empty is not measured again before 156h, and is at 157h", () => {
+  assert.strictEqual(measure(weekly(), { W1: { empty: "no PR merged in the window" } }, NOW).status, 0);
+  assert.strictEqual(measure(weekly(), { W1: { value: 1 } }, plusDays(NOW, 1)).status, 0);
+  assert.strictEqual(measure(weekly(), { W1: { value: 1 } }, plusHours(NOW, 155)).status, 0);
+  assert.strictEqual(countOf("W1"), 1, JSON.stringify(rows()));
+  assert.strictEqual(measure(weekly(), { W1: { value: 1 } }, plusHours(NOW, 157)).status, 0);
+  assert.deepStrictEqual([countOf("W1"), rowOf("W1").status], [2, "measured"]);
+});
+test("3228 p3-4: counterpart — an unmeasured row after a recent measured row does not make the KPI due early", () => {
+  F.writeLines(LEDGER, [F.ledgerRow({ kpi_id: "W1", cadence: "weekly", measured_at: plusDays(NOW, -1) }),
+    F.ledgerRow({ kpi_id: "W1", cadence: "weekly", status: "unmeasured", value: null, reason: "gh failed", measured_at: NOW })]);
+  assert.strictEqual(measure(weekly(), { W1: { value: 1 } }, plusDays(NOW, 1)).status, 0);
+  assert.strictEqual(countOf("W1"), 2, "the measured row 2 days back still holds the week");
+});
+test("3228 p3-4: a weekly KPI with no row yet is measured", () => {
+  assert.strictEqual(measure(weekly(), { W1: { value: 3 } }, NOW).status, 0);
+  assert.deepStrictEqual([countOf("W1"), rowOf("W1").value], [1, 3]);
+});
+caseEnd();
+
+caseBegin("measure-empty-row-shape", "bin/lib/qcd-kpi/cli.js");
+// #3228 p3-5: a source's {empty: reason} is a row of status "empty": no value, lines not judged, baseline carried.
+const tracking = (over) => F.set(1, [fx("E1", "fx-value", Object.assign({ baseline: { mode: "tracking" }, soft: [{ kind: "abs", value: 0 }],
+  hard: [{ kind: "abs", value: 0 }], jev_part: { method: "jev", desc: "sample" } }, over || {}))]);
+test("3228 p3-5: an empty result is written as status empty, value null, the reason, NOT_JUDGED lines and no jev_part", () => {
+  assert.strictEqual(measure(tracking(), { E1: { value: 10 } }, NOW).status, 0);
+  assert.strictEqual(measure(tracking(), { E1: { empty: "no PR merged in the window" } }, plusDays(NOW, 1)).status, 0);
+  const e = rowOf("E1");
+  assert.deepStrictEqual([e.status, e.value, e.reason], ["empty", null, "no PR merged in the window"], JSON.stringify(e));
+  const NJ = { breached: false, terms: [], reference: false };
+  assert.deepStrictEqual([e.soft, e.hard], [NJ, NJ]);
+  assert.strictEqual(e.baseline, 10, "the baseline is carried from the last measured row, never 0");
+  assert.ok(!Object.prototype.hasOwnProperty.call(e, "jev_part"), `no jev_part: ${JSON.stringify(e)}`);
+});
+test("3228 p3-5: the next measured row takes its baseline from the measured row before the empty one", () => {
+  assert.strictEqual(measure(tracking(), { E1: { value: 10 } }, NOW).status, 0);
+  assert.strictEqual(measure(tracking(), { E1: { empty: "no PR merged in the window" } }, plusDays(NOW, 1)).status, 0);
+  assert.strictEqual(measure(tracking(), { E1: { value: 12 } }, plusDays(NOW, 2)).status, 0);
+  assert.deepStrictEqual([rowOf("E1").status, rowOf("E1").baseline], ["measured", 10], JSON.stringify(rowOf("E1")));
+});
+test("3228 p3-5: counterpart — an unmeasured result is still status unmeasured with jev_part", () => {
+  assert.strictEqual(measure(tracking(), { E1: { unmeasured: "gh failed" } }, NOW).status, 0);
+  assert.deepStrictEqual([rowOf("E1").status, rowOf("E1").jev_part], ["unmeasured", "unmeasured"]);
+});
+test("3228 p3-5: show prints EMPTY (<reason>) for an empty row and UNMEASURED for an unmeasured one", () => {
+  F.writeLines(LEDGER, [F.ledgerRow({ kpi_id: "E1", status: "empty", value: null, reason: "no PR merged in the window" }),
+    F.ledgerRow({ kpi_id: "U1", status: "unmeasured", value: null, reason: "gh failed" })]);
+  const out = cli(["show"]);
+  assert.strictEqual(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^E1 v1 EMPTY \(no PR merged in the window\) /m);
+  assert.match(out.stdout, /^U1 v1 UNMEASURED \(gh failed\) /m);
+});
+caseEnd();
+
 caseBegin("measure-invalid-set-exit-1", "bin/lib/qcd-kpi/cli.js");
 const seeded = () => {
   F.writeLines(LEDGER, [F.ledgerRow({ kpi_id: "A1" })]);

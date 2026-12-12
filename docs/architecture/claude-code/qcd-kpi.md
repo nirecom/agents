@@ -98,10 +98,11 @@ An empty or non-numeric value leaves the set's number in place.
 
 ## Sources
 
-A source is `measure(ctx) -> {value, components?, reason?} | {unmeasured: reason}`, where `ctx` is `{now, window, formula, gh, git, roots}`.
+A source is `measure(ctx) -> {value, components?, reason?} | {unmeasured: reason} | {empty: reason}`, where `ctx` is `{now, window, formula, gh, git, roots}`.
 Each source has one deadline, the source timeout (default `DEFAULT_TIMEOUT_MS` in `bin/lib/qcd-kpi/cli.js`; `QCD_KPI_SOURCE_TIMEOUT_MS` overrides it).
 Sources call `gh` and `git` synchronously, which blocks the event loop, so each call is killed at the time left before the deadline and a source that returns after it counts as timed out.
 A source that throws, hangs, times out, is unknown or returns no number becomes an `unmeasured` row with the reason, and the run goes on.
+`{empty: reason}` means the source ran but the window held nothing to measure (no closed issue, no merged PR): an `empty` row with no value, not judged, and not shown by the injection unless it goes stale.
 
 | Source | Ids | Reads |
 |---|---|---|
@@ -122,7 +123,7 @@ One row is one measurement of one QCD-KPI:
 | Field | Content |
 |---|---|
 | `kpi_id`, `kpi_set_version`, `definition_hash` | Identity; `kpi_id` is never null |
-| `method`, `status`, `reason` | `status` is `measured` or `unmeasured` |
+| `method`, `status`, `reason` | `status` is `measured`, `unmeasured` or `empty` (nothing to measure in the window) |
 | `value`, `components`, `unit` | The measurement |
 | `jev_part` | `"unmeasured"`, only on rows whose set row has a `jev_part` |
 | `measured_at`, `baseline` | When, and the QCD-KPI baseline used |
@@ -130,7 +131,7 @@ One row is one measurement of one QCD-KPI:
 | `owner_pm`, `priority`, `cadence` | Copied from the set so the injection never reads the set |
 
 The reader (`hooks/lib/qcd-kpi/ledger.js`) reads `.3`, `.2`, `.1`, then the live file, skips blank lines and counts corrupt ones.
-`latestById()` keeps the last row per id, unmeasured rows included; `series(id)` marks each row whose `definition_hash` differs from the one before.
+`latestById()` keeps the last row per id, unmeasured and empty rows included; `series(id)` marks each row whose `definition_hash` differs from the one before.
 Aggregation keys on `kpi_id` alone, across set versions.
 
 ## Cadence
@@ -152,19 +153,21 @@ The events that carry it are rows of the injection points table in [lang-directi
 
 ```
 [qcd-kpi QCD_MAX_SESSIONS=<n>]
-Q1 HARD value=<value><unit> baseline=<baseline> line=ratio owner=<pm id> measured=<date>
-Q4 SOFT value=<value><unit> baseline=<baseline> line=abs owner=<pm id> measured=<date>
+KPIs (v<n>): Q1 Q2 ... — read with `bin/qcd-kpi show`
+Q1 HARD value=<value> <unit> baseline=<baseline> line=ratio owner=<pm id> measured=<date>
+Q4 SOFT value=<value> <unit> baseline=<baseline> line=abs owner=<pm id> measured=<date>
 unmeasured: Q3(jev), Q5(jev), C1(stale)
 ```
 
-- A broken line per QCD-KPI in priority order; HARD wins over SOFT. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
-- One `unmeasured:` line lists the latest-unmeasured, stale and Jev-part ids with their reasons.
+- PML2 only: the `KPIs (v<n>)` list line of the newest shipped set follows the header; its length is subtracted from the block's byte cap before the KPI lines are filled; it is left out when the set cannot be read.
+- One broken line per QCD-KPI in priority order: a non-reference HARD wins over SOFT, and SOFT wins over a reference HARD. Over the cap, reference HARD lines drop first, then SOFT, then HARD. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
+- One `unmeasured:` line lists the latest-unmeasured, stale and Jev-part ids with their reasons; a fresh `empty` row is not listed.
 - No QCD-KPI ledger at all gives one no-ledger line, picked in this order (`hooks/lib/nightly-jobs-files.js` owns the file names):
   - `nightly-jobs.jsonl` (or a rotated `.1`–`.3`) exists: `no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)`.
   - else the nightly install marker `nightly-install.json` exists: `no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)`.
   - else: `no QCD-KPI ledger (nightly jobs not installed)`.
   - The job log is checked first, so a host installed before the marker existed, whose runner did run, is not shown as not installed.
-- Nothing broken and nothing unmeasured gives no block.
+- Nothing broken and nothing unmeasured gives no block (for PML2, the header and the list line).
 - The block has its own 2048-byte cap: the lowest-priority broken lines drop first and a last line counts them. An over-long `unmeasured:` line keeps at most a quarter of the cap as whole leading ids plus `+N more`, so the count always survives.
 - It is left out when the block fails (fail-open) or when the duties block was already cut at its own cap.
 
@@ -183,7 +186,7 @@ The task runs the main checkout by absolute path, even when installed from a lin
 Without the task, PM sessions show every QCD-KPI as unmeasured. Try the audit once first with `bin/audit-test-debt --dry-run`.
 
 Node resolution: a scheduled task starts without the registering shell's version-manager setup, so the installer resolves node at install time, in this order:
-1. `NIGHTLY_JOBS_NODE`, when set, is used as given — the explicit way out when the automatic resolution is wrong.
+1. `NIGHTLY_JOBS_NODE`, when set, is used as given — the explicit way out when the automatic resolution is wrong. A relative value (a bare `node` included) is refused before any check, since the task does not run from the installer's directory.
 2. Otherwise the `node` on PATH (`Get-Command node` / `command -v node`).
 3. fnm exception: that node is fnm's per-shell copy, gone after a reboot, when it lies under `FNM_MULTISHELL_PATH` (or, with that unset and `FNM_DIR` set, its path has a `fnm_multishells` segment). It is swapped for the default alias, `$FNM_DIR\aliases\default\node.exe` on Windows and `$FNM_DIR/aliases/default/bin/node` on POSIX; without `FNM_DIR` or that file, resolution fails.
 4. The result must exist and exit 0 on `node -e "process.exit(0)"`.

@@ -37,26 +37,27 @@ function buildInjection(sessionId, opts) {
   return r.role ? render(r.role, r.timing, r.sections) : null;
 }
 
-// qcdKpi(opts) -> the QCD-KPI block (#3228 S8), or null when it fails or has nothing to say.
-function qcdKpi(opts) {
+// qcdKpi(level, opts) -> the QCD-KPI block (#3228 S8) for that PM level, or null when it fails or has nothing to say.
+function qcdKpi(level, opts) {
   try {
-    return require("../qcd-kpi/inject").renderQcdKpiBlock(new Date(), opts);
+    return require("../qcd-kpi/inject").renderQcdKpiBlock(new Date(), Object.assign({ level }, opts));
   } catch {
     return null;
   }
 }
 
 // pmFace(r) -> {role: "pm", minimalBytes, renderWithin(budget)}: the PM block is the duties then the QCD-KPI
-// block. The minimal form (QCD-KPI HARD lines and the PML2 delta included) goes first, then the QCD-KPI rest,
-// then the PM session body (render.js).
+// block. The minimal form (QCD-KPI HARD lines, the PML2 KPI list line and the PML2 delta included) goes first,
+// then the QCD-KPI rest, then the PM session body (render.js).
 function pmFace(r) {
-  const full = qcdKpi();
-  const min = qcdKpi({ maxBytes: 0, keepHard: true });
+  const level = r.role.level;
+  const full = qcdKpi(level);
+  const min = qcdKpi(level, { maxBytes: 0, keepHard: true });
   const minimal = minimalBytes(r.role, r.timing, r.sections, min);
   const bare = minimalBytes(r.role, r.timing, r.sections, null);
   const renderWithin = (budget) => {
     const room = budget - bare - 1;
-    const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : (qcdKpi({ maxBytes: room, keepHard: true }) || min);
+    const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : (qcdKpi(level, { maxBytes: room, keepHard: true }) || min);
     return render(r.role, r.timing, r.sections, budget, qcd);
   };
   return { role: "pm", minimalBytes: minimal, renderWithin };
@@ -90,7 +91,7 @@ function getPmInstructionsInjection(sessionId, opts) {
     const r = resolve(sessionId, opts);
     const text = r.role ? render(r.role, r.timing, r.sections) : null;
     if (!text || r.role.role !== "pm" || wasCut(text)) return text;
-    const block = qcdKpi();
+    const block = qcdKpi(r.role.level);
     return block ? `${text}\n${block}` : text;
   } catch (e) {
     if (e instanceof SectionError) {

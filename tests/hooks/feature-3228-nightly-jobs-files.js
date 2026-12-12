@@ -46,8 +46,7 @@ test("3228 D4: logPath/markerPath sit under AGENTS_STATE_DIR/logs", () => {
   assert.strictEqual(N.logPath(), path.join(logs, "nightly-jobs.jsonl"));
   assert.strictEqual(N.markerPath(), path.join(logs, "nightly-install.json"));
 });
-// todo: resolveLogDir() path.join()s "/c/..." into "\c\..." before toWindowsPath() sees it, so this fails on win32.
-const MSYS_OPTS = process.platform !== "win32" ? { skip: "win32 only" } : { todo: "source defect: MSYS AGENTS_STATE_DIR is joined before toWindowsPath" };
+const MSYS_OPTS = process.platform !== "win32" ? { skip: "win32 only" } : {};
 test("3228 D4: an MSYS-style /c/... AGENTS_STATE_DIR is normalized on win32", MSYS_OPTS, () => {
   const logs = freshState();
   const state = path.dirname(logs);

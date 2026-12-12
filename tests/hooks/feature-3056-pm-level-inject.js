@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3056-pm-level-inject.js
 // Tests: hooks/lib/pm-instructions/inject.js
-// Tags: TL2, scope:issue-specific, pm-instructions, pm-level
+// Tags: TL2, scope:issue-specific, pm-instructions, pm-level, qcd-kpi, issue-3228, fail-open
 // #3056 plan step 7: through the three callers (session-start.js, post-compact.js, bin/pm-instructions) a PML2 PM gets
 // the pm and pml2 sections under a level=pml2 header with its scope in the facts; a PML1 PM and a PM holding only
 // a losing record get the pm section alone under level=pml1; the real md's PML2 block stays within MAX_BYTES.
@@ -110,4 +110,43 @@ test("I5 the injected PML2 delta is per repo: it names the repo duty, bin/pm-sta
   assert.ok(body.includes("bin/pm-state pml2 --repo"), `no bin/pm-state pml2 --repo: ${body}`);
   assert.ok(bullets.some((b) => /\b(unread|notices?)\b/i.test(b) && /\buser\b/i.test(b)), `no unread-notice duty: ${body}`);
   assert.ok(!/\bthe one PML2\b/.test(body) && !/\ball PMs on this host\b/.test(body), `the host-wide wording remains: ${body}`);
+});
+
+// #3228 p3-9: the hook faces pass the level to the QCD-KPI block, so a PML2 PM gets the KPI list line right after the
+// block header (no ledger here, so the block is header + list + no-ledger line); PML1 gets no list line. With the KPI
+// set unreadable (sets-stub.js through NODE_OPTIONS) the list line is left out and the hook still ends 0.
+const LATEST = require(path.join(W8.ROOT, "bin", "lib", "qcd-kpi", "set")).shippedSets().pop();
+const LIST = `KPIs (v${LATEST.version}): ${LATEST.kpis.map((k) => k.id).join(" ")} — read with \`bin/qcd-kpi show\``;
+const STUB = path.join(__dirname, "feature-3228-qcd-kpi", "sets-stub.js");
+const NO_LEDGER_STATE = path.join(TMP, "agents-state-no-ledger");
+fs.mkdirSync(path.join(NO_LEDGER_STATE, "logs"), { recursive: true });
+const qcd = (extra) => Object.assign({}, md, { AGENTS_STATE_DIR: NO_LEDGER_STATE, QCD_TEST_SETS_MODE: null, QCD_TEST_SETS_DIR: null }, extra || {});
+const qcdLines = (text) => { const s = String(text); const i = s.indexOf("[qcd-kpi "); return i < 0 ? [] : s.slice(i).split("\n"); };
+for (const name of ["session-start.js", "post-compact.js"]) {
+  test(`I6 ${name}: a PML2 PM's QCD-KPI block has the KPI list line right after its header (#3228 p3-9)`, () => {
+    const r = CALLERS[name](SID.two, qcd());
+    assert.strictEqual(r.code, 0, brief(r));
+    const q = qcdLines(r.ctx);
+    assert.ok(q.length > 0, `no QCD-KPI block: ${brief(r)}`);
+    assert.strictEqual(q[1], LIST, q.slice(0, 3).join("\n"));
+    assert.strictEqual(r.ctx.split(LIST).length - 1, 1, "the list line is not there exactly once");
+  });
+  test(`I6 ${name}: a PML1 PM gets no KPI list line (#3228 p3-9 counterpart)`, () => {
+    const r = CALLERS[name](SID.one, qcd());
+    assert.strictEqual(r.code, 0, brief(r));
+    assert.ok(qcdLines(r.ctx).length > 0, `no QCD-KPI block: ${brief(r)}`);
+    assert.ok(!r.ctx.includes("KPIs ("), qcdLines(r.ctx).slice(0, 3).join("\n"));
+  });
+  test(`I6 ${name}: an unreadable KPI set drops the list line only; the hook ends 0 with the PML2 block (#3228 p3-9)`, () => {
+    const r = CALLERS[name](SID.two, qcd({ NODE_OPTIONS: `--require ${STUB}`, QCD_TEST_SETS_MODE: "throw" }));
+    assert.strictEqual(r.code, 0, brief(r));
+    assert.ok(block(r.ctx).startsWith(H("pml2")), brief(r));
+    assert.ok(!r.ctx.includes("KPIs ("), "a list line from an unreadable set");
+    assert.ok(qcdLines(r.ctx).includes("no QCD-KPI ledger (nightly jobs not installed)"), qcdLines(r.ctx).join("\n"));
+  });
+}
+test("I6 bin/pm-instructions stays duties-only: no QCD-KPI block, no list line (#3228 p3-9 counterpart)", () => {
+  const r = CALLERS["bin/pm-instructions"](SID.two, qcd());
+  assert.strictEqual(r.code, 0, brief(r));
+  assert.ok(!r.out.includes("[qcd-kpi ") && !r.out.includes("KPIs ("), brief(r));
 });

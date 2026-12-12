@@ -431,38 +431,7 @@ Describe 'nightly-jobs-schedule' -Tag 'target:install/win/nightly-jobs-schedule.
         }
     }
 
-    # #2488 (detail plan, installer step): Resolve-NightlyBash runs `bin/nightly-jobs --resolve-bash` right after node
-    # resolves and before any task is touched; the action's -Argument becomes `"<cli>" --bash "<bash>"`.
-    # -Uninstall never resolves bash.
-    Context 'bash resolution (#2488)' {
-        It 'the action Argument passes --bash with the quoted NIGHTLY_JOBS_BASH path' {
-            $r = Invoke-Sched3228
-            $r.Failed | Should -BeFalse -Because $r.Text
-            $want = ('--bash "' + $env:NIGHTLY_JOBS_BASH + '"').Replace('\', '/').ToLowerInvariant()
-            $actions = @($global:SchedTest3228.Actions | ForEach-Object { $_.Replace('\', '/').ToLowerInvariant() })
-            $actions | Should -HaveCount 1
-            $actions[0].Contains($want) | Should -BeTrue -Because "the action is [$($actions[0])], want [$want]"
-        }
-
-        It 'an unresolvable NIGHTLY_JOBS_BASH fails before touching any task' {
-            $global:SchedTest3228.Tasks[$script:Old] = [pscustomobject]@{ TaskName = $script:Old }
-            $env:NIGHTLY_JOBS_BASH = Join-Path $TestDrive 'no-such-bash.exe'
-            $r = Invoke-Sched3228
-            $r.Failed | Should -BeTrue -Because 'no bash could be resolved'
-            $r.Text | Should -Match 'NIGHTLY_JOBS_BASH'
-            Should -Invoke Unregister-ScheduledTask -Scope It -Times 0 -Exactly
-            Should -Invoke Register-ScheduledTask -Scope It -Times 0 -Exactly
-            $global:SchedTest3228.Tasks.ContainsKey($script:Old) | Should -BeTrue -Because 'the old task is removed only after bash resolves'
-            $global:SchedTest3228.Tasks.ContainsKey($script:New) | Should -BeFalse
-        }
-
-        It '-Uninstall with an unresolvable NIGHTLY_JOBS_BASH still removes the tasks' {
-            $global:SchedTest3228.Tasks[$script:New] = [pscustomobject]@{ TaskName = $script:New }
-            $global:SchedTest3228.Tasks[$script:Old] = [pscustomobject]@{ TaskName = $script:Old }
-            $env:NIGHTLY_JOBS_BASH = Join-Path $TestDrive 'no-such-bash.exe'
-            $r = Invoke-Sched3228 -Uninstall
-            $r.Failed | Should -BeFalse -Because $r.Text
-            $global:SchedTest3228.Tasks.Count | Should -Be 0
-        }
-    }
+    # Pattern A split: the bash resolution (#2488) and relative NIGHTLY_JOBS_NODE (#3228 p3-11) Contexts live in the
+    # sibling fragment dir; dot-sourced during discovery, so they register inside this Describe (one case, one target).
+    . (Join-Path $PSScriptRoot 'feature-3228-nightly-jobs-schedule' 'resolution.ps1')
 }

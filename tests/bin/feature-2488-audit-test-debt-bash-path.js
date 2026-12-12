@@ -136,6 +136,111 @@ test("audit: an injected git runs fetch, rev-parse, var, ls-tree, log and push o
 });
 caseEnd();
 
+// #3228 p3-3: a failing run-all --print-plan names its stderr tail (at most 10 lines and 1500 characters, the
+// checkout and state root redacted) in the thrown error. planFailure(stderrOf) -> {msg, p}: one audit() whose
+// fake run-all prints stderrOf(req, p) and exits 5 on --print-plan; msg is the thrown message ("" when none).
+function planFailure(stderrOf) {
+  const f = S.auditedRepo();
+  const p = S.lib("state").statePaths({ cacheDir: f.cache, node: "local" });
+  const tan = { runFile: () => assert.fail("no file is re-run"),
+    runSuite: (req) => (req.args.includes("--print-plan")
+      ? { status: 5, stdout: "", stderr: stderrOf(req, p) }
+      : assert.fail("the run must stop at the failed plan listing")) };
+  const forge = { openPullRequestForBranch: () => null, createPullRequest: () => assert.fail("nothing is published") };
+  const saved = process.env.RUN_ALL_CACHE_DIR;
+  process.env.RUN_ALL_CACHE_DIR = f.cache;
+  let msg = "";
+  try {
+    S.lib("audit").audit({ repoDir: f.repo, node: "local", paths: p, dryRun: true, fileTimeout: 30, force: true, tan,
+      forgeOf: () => forge, out: () => {} });
+  } catch (e) {
+    msg = String(e && e.message);
+  } finally {
+    if (saved === undefined) delete process.env.RUN_ALL_CACHE_DIR; else process.env.RUN_ALL_CACHE_DIR = saved;
+  }
+  return { msg, p };
+}
+const TAIL_RE = /run-all --print-plan exited 5; stderr tail: ([\s\S]*)$/;
+
+caseBegin("print-plan-failure-names-stderr-tail", "bin/lib/audit-test-debt/audit.js");
+test("3228 p3-3 audit: run-all --print-plan exiting 5 throws with its stderr tail", () => {
+  const { msg } = planFailure(() => "bash: tests/run-all.sh: line 12: registry: unbound variable\n");
+  const m = TAIL_RE.exec(msg);
+  assert.ok(m, `no stderr tail in: ${msg}`);
+  assert.match(m[1], /registry: unbound variable/);
+});
+test("3228 p3-3 audit: the stderr tail keeps the last 10 lines only", () => {
+  const lines = Array.from({ length: 15 }, (_, i) => `ERR-LINE-${String(i).padStart(2, "0")}`);
+  const { msg } = planFailure(() => lines.join("\n") + "\n");
+  const m = TAIL_RE.exec(msg);
+  assert.ok(m, `no stderr tail in: ${msg}`);
+  for (let i = 5; i < 15; i++) assert.ok(m[1].includes(lines[i]), `${lines[i]} missing from the tail: ${m[1]}`);
+  for (let i = 0; i < 5; i++) assert.ok(!m[1].includes(lines[i]), `${lines[i]} is older than the last 10 lines: ${m[1]}`);
+});
+test("3228 p3-3 audit: the stderr tail is at most 1500 characters and keeps the end", () => {
+  const lines = Array.from({ length: 8 }, (_, i) => `L${i} ${"y".repeat(600)}`);
+  lines.push("FINAL-STDERR-LINE");
+  const { msg } = planFailure(() => lines.join("\n"));
+  const m = TAIL_RE.exec(msg);
+  assert.ok(m, `no stderr tail in: ${msg.slice(0, 300)}`);
+  assert.ok(m[1].length <= 1500, `tail is ${m[1].length} characters`);
+  assert.ok(m[1].includes("FINAL-STDERR-LINE"), "the tail lost its last line");
+});
+test("3228 p3-3 audit: the checkout and state root paths in the stderr tail are redacted", () => {
+  const { msg, p } = planFailure((req, paths) => [
+    `cannot open ${req.cwd}/tests/run-all.sh`,
+    `cache at ${paths.root.replace(/\\/g, "/")}/durations`,
+    `win form ${paths.checkout}\\tests`,
+  ].join("\n"));
+  const m = TAIL_RE.exec(msg);
+  assert.ok(m, `no stderr tail in: ${msg}`);
+  for (const d of [p.checkout, p.checkout.replace(/\\/g, "/"), p.root, p.root.replace(/\\/g, "/")]) {
+    assert.ok(!m[1].includes(d), `unredacted path ${d} in: ${m[1]}`);
+  }
+  assert.ok(m[1].includes("<dir>"), `no redaction mark: ${m[1]}`);
+});
+test("3228 p3-3 audit: an empty stderr leaves the message unchanged (no tail clause)", () => {
+  const { msg } = planFailure(() => "");
+  assert.strictEqual(msg, "the plan listing failed: run-all --print-plan exited 5");
+});
+caseEnd();
+
+// #3228 p3-3 end to end: bin/nightly-jobs runs the real bin/audit-test-debt (a job wrapper cds into the fixture
+// repo) whose run-all prints 15 long stderr lines plus its cwd and exits 5 on --print-plan; the runner's
+// nightly-jobs.jsonl row must carry the redacted, capped tail in stderr_tail.
+const PLAN_FAIL_RUN_ALL = "#!/usr/bin/env bash\nif [ \"${1:-}\" = \"--print-plan\" ]; then\n" +
+  "  for i in $(seq -w 0 14); do echo \"ERR-LINE-$i $(printf 'z%.0s' $(seq 1 200))\" >&2; done\n" +
+  "  echo \"CWD-LINE $(cygpath -m \"$PWD\" 2>/dev/null || echo \"$PWD\")\" >&2\n  exit 5\nfi\nexit 0\n";
+caseBegin("nightly-row-carries-print-plan-stderr-tail", "bin/lib/audit-test-debt/audit.js");
+test("3228 p3-3 nightly: the audit-test-debt row's stderr_tail holds the redacted tail (10 lines, 1500 chars)", () => {
+  const f = S.auditedRepo({ "tests/run-all.sh": PLAN_FAIL_RUN_ALL });
+  const work = S.tmpDir("nightly-tail");
+  const wrapper = path.join(work, "atd-job.js");
+  fs.writeFileSync(wrapper, `process.chdir(${JSON.stringify(f.repo)});\nprocess.argv = [process.argv[0], ${JSON.stringify(S.CLI)},`
+    + ` "--node", "local", "--dry-run"];\nrequire(${JSON.stringify(S.CLI)});\n`);
+  const jobs = path.join(work, "jobs.json");
+  fs.writeFileSync(jobs, JSON.stringify([{ name: "audit-test-debt", bin: wrapper }]));
+  const state = path.join(work, "agents-state");
+  const env = Object.assign({}, process.env, { RUN_ALL_CACHE_DIR: f.cache, HOME: f.home, AGENTS_STATE_DIR: state,
+    GIT_CEILING_DIRECTORIES: path.dirname(f.repo), WORKFLOW_STATE_DIR: path.join(work, "wf"), WORKFLOW_PLANS_DIR: path.join(work, "plans") });
+  for (const k of ["AGENTS_BASH_PATH", "NIGHTLY_JOBS_BASH", "CLAUDE_CODE_SESSION_ID", "TEST_COMPUTE_NODE"]) delete env[k];
+  const r = spawnSync(process.execPath, [path.join(S.ROOT, "bin", "nightly-jobs"), "--jobs", jobs, "--bash", realBash()],
+    { cwd: work, env, encoding: "utf8", timeout: 120000 });
+  const log = path.join(state, "logs", "nightly-jobs.jsonl");
+  assert.ok(fs.existsSync(log), `no nightly-jobs.jsonl; runner stderr: ${String(r.stderr).slice(-800)}`);
+  const row = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).pop();
+  assert.equal(row.name, "audit-test-debt");
+  assert.notEqual(row.exit_code, 0, "the failed plan listing must fail the job");
+  const m = TAIL_RE.exec(row.stderr_tail);
+  assert.ok(m, `no stderr tail in stderr_tail: ${row.stderr_tail.slice(-600)}`);
+  assert.ok(m[1].length <= 1500, `tail is ${m[1].length} characters`);
+  assert.ok(m[1].split(/\r?\n/).length <= 10, `tail has ${m[1].split(/\r?\n/).length} lines`);
+  assert.match(m[1], /CWD-LINE <dir>/, `the last line (redacted cwd) is missing: ${m[1].slice(-300)}`);
+  for (let i = 0; i < 5; i++) assert.ok(!m[1].includes(`ERR-LINE-0${i}`), `ERR-LINE-0${i} is older than the last 10 lines`);
+  for (const d of [f.repo, f.cache]) for (const v of [d, d.replace(/\\/g, "/")]) assert.ok(!row.stderr_tail.includes(v), `unredacted ${v}`);
+});
+caseEnd();
+
 // C5 / detail plan: bashPath(env) answers AGENTS_BASH_PATH only when it is a non-empty absolute path, else "bash".
 caseBegin("bash-path-answers-only-an-absolute-override", "bin/lib/bash-path.js");
 test("bashPath: unset, empty and bare-name values answer \"bash\"; an absolute path answers itself (table)", () => {

@@ -16,7 +16,10 @@ function isValidId(id) {
 
 function jevStateDir() {
   const stateDir = process.env.AGENTS_STATE_DIR;
-  return stateDir ? path.join(stateDir, "jev") : path.join(os.homedir(), ".agents", "jev");
+  if (!stateDir) return path.join(os.homedir(), ".agents", "jev");
+  // Lazy, as in jsonl-rotating-log.js: keeps branch-diff out of this module's load graph.
+  const { toWindowsPath } = require("../branch-diff");
+  return path.join(toWindowsPath(stateDir), "jev");
 }
 
 function sessionDir(sid) {

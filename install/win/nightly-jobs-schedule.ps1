@@ -50,6 +50,10 @@ function Resolve-NightlyNode {
     $wayOut = 'Set NIGHTLY_JOBS_NODE to the absolute path of node.exe, or set AUDIT_TEST_DEBT_SCHEDULE=off to skip the nightly jobs task.'
     if ($env:NIGHTLY_JOBS_NODE) {
         $node = $env:NIGHTLY_JOBS_NODE
+        # IsPathRooted accepts 'C:rel' and '\rel', which still resolve against the current directory or drive.
+        if (-not [System.IO.Path]::IsPathRooted($node) -or $node -match '^[A-Za-z]:(?![\\/])' -or $node -match '^[\\/](?![\\/])') {
+            throw "NIGHTLY_JOBS_NODE '$node' is not an absolute path. Give an absolute path, or unset NIGHTLY_JOBS_NODE to use node on PATH. $wayOut"
+        }
     } else {
         $cmd = Get-Command -Name node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $cmd) { throw "Cannot find node on PATH for the nightly jobs task. $wayOut" }
