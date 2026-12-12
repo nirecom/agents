@@ -71,7 +71,8 @@ function record(label, rows, opts = {}) {
   const m = /^SEQ=(\S+)/m.exec(f.out);
   const before = entry(id);
   const file = path.join(TMP, `${id}.tsv`);
-  const line = ([p, cls, detail, obs]) => [p, cls, detail, "0", "[]", obs || "not-observed"].join("\t");
+  // #3088: the 7th column is `attempted` (0|1).
+  const line = ([p, cls, detail, obs]) => [p, cls, detail, "0", "[]", obs || "not-observed", "1"].join("\t");
   // opts.lines — raw TSV lines as column arrays, written verbatim in place of the rows (shape rejections).
   fs.writeFileSync(file, (opts.lines ? opts.lines.map((c) => c.join("\t")) : rows.map(line)).join("\n") + "\n");
   const r = cli(["record", "--session", id, "--seq", m ? m[1] : "1", "--classification", file,
@@ -400,7 +401,7 @@ caseBegin("BO-record-keeps-6th-column", "bin/workflow/run-tests-baseline-evidenc
 test("BO-record-keeps-6th-column", () => {
   const r = record("bo-record6", [["tests/bin/a.sh", "undetermined", "unrunnable-at-base", "not-observed"]]);
   const entries = (entry(r.id).baseline_classification || {}).entries || [];
-  assert.equal(entries.length, 1, `record stored the 6-column row (rc=${r.rc} err=${r.err.trim()})`);
+  assert.equal(entries.length, 1, `record stored the 7-column row (rc=${r.rc} err=${r.err.trim()})`);
   assert.equal(entries[0].base_observation, "not-observed", "base_observation is kept");
 });
 caseEnd();
@@ -410,26 +411,28 @@ caseEnd();
 const { EXIT } = require(path.join(ROOT, "bin", "workflow", "lib", "run-tests-baseline-evidence.js"));
 const PA = "tests/bin/a.sh";
 const PB = "tests/bin/b.sh";
-const ok6 = (p, obs = "not-observed") => [p, "preexisting", "base-fail", "0", "[]", obs];
+// #3088: a well-formed line has 7 columns (the 7th is `attempted`).
+const okRow =(p, obs = "not-observed") => [p, "preexisting", "base-fail", "0", "[]", obs, "1"];
 const WHY_COLS = /cannot read classification: malformed classification line$/m;
 const WHY_OBS = /cannot read classification: malformed classification line \(base_observation\)$/m;
 // [name, lines, stderr tail]
 const BAD_LINES = [
-  ["cols-5-pre-3072", [ok6(PA).slice(0, 5)], WHY_COLS],
-  ["cols-7", [[...ok6(PA), "extra"]], WHY_COLS],
-  ["cols-7-empty-trailing", [[...ok6(PA), ""]], WHY_COLS],
-  ["obs-empty", [ok6(PA, "")], WHY_OBS],
-  ["obs-unknown-word", [ok6(PA, "seen")], WHY_OBS],
-  ["obs-wrong-case", [ok6(PA, "Not-Observed")], WHY_OBS],
-  ["obs-padded", [ok6(PA, " observed")], WHY_OBS],
-  ["batch-valid-then-bad-obs", [ok6(PA), ok6(PB, "bogus")], WHY_OBS],
-  ["batch-valid-then-5-cols", [ok6(PA), ok6(PB).slice(0, 5)], WHY_COLS],
+  ["cols-5-pre-3072", [okRow(PA).slice(0, 5)], WHY_COLS],
+  ["cols-6-pre-3088", [okRow(PA).slice(0, 6)], WHY_COLS],
+  ["cols-8", [[...okRow(PA), "extra"]], WHY_COLS],
+  ["cols-8-empty-trailing", [[...okRow(PA), ""]], WHY_COLS],
+  ["obs-empty", [okRow(PA, "")], WHY_OBS],
+  ["obs-unknown-word", [okRow(PA, "seen")], WHY_OBS],
+  ["obs-wrong-case", [okRow(PA, "Not-Observed")], WHY_OBS],
+  ["obs-padded", [okRow(PA, " observed")], WHY_OBS],
+  ["batch-valid-then-bad-obs", [okRow(PA), okRow(PB, "bogus")], WHY_OBS],
+  ["batch-valid-then-5-cols", [okRow(PA), okRow(PB).slice(0, 5)], WHY_COLS],
 ];
 
 caseBegin("BO-record-rejects-bad-line-shape", "bin/workflow/lib/run-tests-baseline-evidence.js");
 test("BO-record-rejects-bad-line-shape", () => {
-  const control = record("bo-shape-control", [[PA], [PB]], { lines: [ok6(PA), ok6(PB, "observed")] });
-  assert.equal(control.rc, EXIT.OK, `control: well-formed 6-column lines complete (stderr=${control.err})`);
+  const control = record("bo-shape-control", [[PA], [PB]], { lines: [okRow(PA), okRow(PB, "observed")] });
+  assert.equal(control.rc, EXIT.OK, `control: well-formed 7-column lines complete (stderr=${control.err})`);
   assert.equal(entry(control.id).baseline_classification.entries.length, 2, "control: both rows recorded");
   assert.equal(EXIT.USAGE, 2, "the usage exit code");
   for (const [name, lines, why] of BAD_LINES) {

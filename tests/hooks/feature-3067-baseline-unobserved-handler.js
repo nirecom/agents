@@ -80,7 +80,7 @@ test("approve-after-real-record", () => {
   const seq = (/^SEQ=(\S+)/m.exec(cli(["failing", "--session", id]).out) || [])[1];
   assert.ok(seq, "failing printed SEQ=");
   const file = path.join(F.TMP, `${id}.tsv`);
-  fs.writeFileSync(file, `${A.join("\t")}\t0\t[]\tnot-observed\n`);
+  fs.writeFileSync(file, `${A.join("\t")}\t0\t[]\tnot-observed\t1\n`);
   const rec = cli(["record", "--session", id, "--seq", seq, "--classification", file, "--head", head]);
   assert.equal(rec.rc, 1, `record leaves the approvable row pending (stderr=${rec.err})`);
   const ans = F.answer(id);

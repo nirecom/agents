@@ -1,6 +1,6 @@
 "use strict";
 // approval.js — the user approval of failing tests the base could not observe (#3067).
-// `record` prints approvalHint on exit 1 / 8; the workflow-mark handler for
+// `record` prints approvalHint on exit 1 / 8 / 10; the workflow-mark handler for
 // WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED runs acceptGate (#3249), checks approvalRejection and writes
 // approvalEvents inside one appendEvents builder. What is approvable lives in disposition.js;
 // a pre-#3072 row (no base_observation) or an unknown observation is refused first (preconditions.js).

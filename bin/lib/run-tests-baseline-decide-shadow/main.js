@@ -17,6 +17,8 @@ const DIRECTIONS = ["decide-vs-old", "old-vs-decide"];
 const OUTSIDE = [...DETAILS_DECIDED_OUTSIDE_DECIDE, ...DETAILS_FROM_REUSE_PATH];
 const TFC = { 0: "changed", 1: "unchanged", 2: "unknown" };
 const INPUT_COLS = 11;
+// Column 1 of a carried row (`carried:<i>`, two columns only; _rtb_decide_shadow_prepare writes it).
+const CARRIED_PREFIX = "carried:";
 
 function parseArgs(argv) {
   const o = {};
@@ -59,6 +61,8 @@ function compareTest(t, ctx) {
   const [, rel, runRel, old, liveClass, liveDet, newc, newh] = t.cols;
   const liveDetail = `${liveDet}${newSuffix(newc, newh)}`;
   const noLine = (reason) => ({ line: `NO_COMPARISON\t${rel}\t${reason}`, kind: "NO_COMPARISON" });
+  // A row the previous run of the interval classified (#3088): this run never launched it, so nothing to compare.
+  if (String(t.cols[0]).startsWith(CARRIED_PREFIX)) return noLine("carried-from-previous-run");
   if (inOutside(OUTSIDE, liveClass, String(liveDet).replace(/-via-rename:.*$/, ""))) return noLine("outside-decide");
   const brRow = lastCapture(ctx.captures, "branch", rel);
   if (!brRow) return noLine("branch-result-reused-from-cache");
