@@ -195,7 +195,7 @@ case_end
 case_begin "install-sh-invokes-step" "install.sh"
 D=""
 ENTRY="$SCRIPT_CHECKOUT_ROOT/install.sh"
-CALL_RE='^[[:space:]]*"\$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt\.sh"'
+CALL_RE='^[[:space:]]*run_step .*"\$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt\.sh"'
 CALLS="$(grep -cE "$CALL_RE" "$ENTRY")"
 ck "install.sh calls install/linux/audit-test-debt.sh once as a command" "1" "$CALLS"
 CALL_AT="$(grep -nE "$CALL_RE" "$ENTRY" | head -1 | cut -d: -f1)"

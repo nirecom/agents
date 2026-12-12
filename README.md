@@ -159,6 +159,9 @@ The installer appends the profile sourcing to your PowerShell `$PROFILE` automat
 new terminal afterward to load it. It also enables git long-path support (`core.longpaths`) so
 deep worktree paths don't hit the Windows `Filename too long` limit.
 
+If an optional step fails, either installer carries on with the remaining steps, lists the failed
+ones at the end, and exits non-zero. Fix the cause and re-run it.
+
 If Claude Code is running when the installer starts, the installer waits once (up to 30 s) and
 lists the PID and path of each process it is waiting on; the Claude Desktop app itself is not
 waited on. On timeout the install continues but skips the `~/.claude/settings.json` write and the
@@ -352,6 +355,7 @@ The installer brings in everything marked **✓** automatically; the rest must a
 
 | Tool | Used by | Installed by the installer |
 |------|---------|:--:|
+| PowerShell 7 (`pwsh`) + Pester 5 | Running and testing the repo's `.ps1` scripts, including on Linux / macOS | ✓ (`brew` on macOS, `apt` on Linux; on failure the install log is kept and its path printed) |
 | [uv](https://github.com/astral-sh/uv) + Python 3 | `doc-append`, `doc-rotate.py`, `sort-history.py`, `convert-history-table.py` | — |
 | [CodeGraph](https://www.npmjs.com/package/@colbymchenry/codegraph) | Third-party code-intelligence: a pre-built symbol graph agents query instead of a Read/Grep sweep | ✓ wired in, but off by default — set `CODEGRAPH=on` in `.env` and re-run the installer ([docs](docs/codegraph.md)) |
 | [RTK (Rust Token Killer)](https://github.com/rtk-ai/rtk) | Compresses Bash command output before it reaches the model to reduce LLM token usage; set `RTK=on` in `.env` to enable | ✓ installed, upgraded, and configured when `RTK=on`; off by default |

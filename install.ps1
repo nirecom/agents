@@ -12,6 +12,8 @@ $ErrorActionPreference = "Stop"
 $SCRIPT_CHECKOUT_ROOT = $PSScriptRoot
 
 $script:FailedSteps = @()
+$script:NightlyStatus = "not run (install.ps1 stopped before this step)"
+$_needRestart = $false
 
 # Sub-scripts signal failure two ways, and neither reaches the caller on its own:
 # `exit N` is not a terminating error, so $ErrorActionPreference="Stop" never sees
@@ -116,7 +118,6 @@ try {
 
     Write-Host ""
     Write-Host "--- Adding profile sourcing ---"
-    $_needRestart = $false
     try {
         $_snippetPath = "$SCRIPT_CHECKOUT_ROOT\profile-snippet.ps1"
         $_marker = "# --- BEGIN agents profile sourcing ---"
@@ -156,9 +157,14 @@ try {
     Invoke-InstallStep "Configuring RTK" "$SCRIPT_CHECKOUT_ROOT\install\win\rtk.ps1"
 
     # AUDIT_TEST_DEBT_SCHEDULE (default on) registers the nightly jobs task (test debt audit, QCD-KPI measurement); off removes it.
+    $_failedBefore = $script:FailedSteps.Count
     Invoke-InstallStep "Nightly jobs schedule (test debt audit, QCD-KPI)" "$SCRIPT_CHECKOUT_ROOT\install\win\audit-test-debt.ps1"
+    $script:NightlyStatus = if ($script:FailedSteps.Count -gt $_failedBefore) { "failed (see the list below)" } else { "ran" }
 } finally {
     Remove-Item Env:WAIT_CC_RESULT -ErrorAction SilentlyContinue
+    # Runs on the early `exit 1` (fnm missing) and on throw too, so every run reports the nightly status.
+    Write-Host ""
+    Write-Host "Nightly jobs schedule: $script:NightlyStatus"
 }
 
 Write-Host ""
@@ -166,6 +172,9 @@ if ($script:FailedSteps.Count -gt 0) {
     Write-Host "=== Failed ($($script:FailedSteps.Count) step(s)) ===" -ForegroundColor Red
     foreach ($_step in $script:FailedSteps) { Write-Host "  - $_step" -ForegroundColor Red }
     Write-Host "Fix the cause and re-run install.ps1; every step is idempotent." -ForegroundColor Yellow
+    if ($_needRestart) {
+        Write-Host "Restart PowerShell to apply profile changes." -ForegroundColor Yellow
+    }
     exit 1
 }
 Write-Host "=== Done ===" -ForegroundColor Cyan

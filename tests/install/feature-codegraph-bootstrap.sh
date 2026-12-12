@@ -58,16 +58,16 @@ done
 [ -f "$RUN_WITH_TIMEOUT" ] || { echo "FAIL: harness missing bin/run-with-timeout.sh"; exit 1; }
 
 # B0 — entrypoint reachability. Every case below runs the script as
-# `bash "$CODEGRAPH_SH"`, which succeeds whatever the file mode is; install.sh executes
-# it directly, which does not. Without this pair the suite is green on a script the
+# `bash "$CODEGRAPH_SH"`, which succeeds whatever the file mode is; install.sh's run_step
+# executes it directly, which does not. Without this pair the suite is green on a script the
 # real installer cannot run. git's recorded mode is the contract, not the working-tree
 # bit: core.fileMode is false on Windows checkouts, so only the index carries it
 # (rules/coding.md, "bin/ Script Execute Bit").
 B0_MODE="$(git -C "$SCRIPT_CHECKOUT_ROOT" ls-files -s -- install/linux/codegraph.sh 2>/dev/null | cut -d' ' -f1)"
 assert_eq "B0-a: install/linux/codegraph.sh is tracked with mode 100755 (else: git update-index --chmod=+x install/linux/codegraph.sh)" \
     "100755" "${B0_MODE:-UNTRACKED}"
-B0_CALL="$(grep -c '^[[:space:]]*"\$AGENTS_ROOT/install/linux/codegraph\.sh"' "$SCRIPT_CHECKOUT_ROOT/install.sh" 2>/dev/null || true)"
-assert_eq "B0-b: install.sh invokes install/linux/codegraph.sh directly, so B0-a is the reachability contract" \
+B0_CALL="$(grep -c '^[[:space:]]*run_step .*"\$SCRIPT_CHECKOUT_ROOT/install/linux/codegraph\.sh"' "$SCRIPT_CHECKOUT_ROOT/install.sh" 2>/dev/null || true)"
+assert_eq "B0-b: install.sh's run_step executes install/linux/codegraph.sh directly, so B0-a is the reachability contract" \
     "1" "${B0_CALL:-0}"
 
 # shellcheck source=./feature-codegraph-bootstrap/harness.sh
