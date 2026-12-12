@@ -56,10 +56,12 @@ fi
 
 # --- idempotency: a second invocation must attach, not duplicate -------------
 WSS_COUNT_1="$(ws_worktree_count)"
-ws_claude "$WSS_SID" "$(ws_prompt 'A workflow session hosts this run and AskUserQuestion is available to you, so WS-2 must NOT be given --headless.')"
+ws_claude "$WSS_SID" "$(ws_prompt 'A workflow session hosts this run and AskUserQuestion is available to you, so WS-2 must NOT be given --headless.')" resume
 WSS_COUNT_2="$(ws_worktree_count)"
 
-if [ "$WSS_COUNT_2" = "$WSS_COUNT_1" ] && [ "$WSS_COUNT_2" = "2" ]; then
+if [ "$WS_RC" -ne 0 ]; then
+    fail "WSE-6. the second invocation did not run (rc=$WS_RC) — the reuse check was never exercised: $WS_OUT"
+elif [ "$WSS_COUNT_2" = "$WSS_COUNT_1" ] && [ "$WSS_COUNT_2" = "2" ]; then
     pass "WSE-6. the second invocation reused the existing worktree — still exactly one linked worktree plus the main checkout"
 else
     fail "WSE-6. worktree count changed across the re-run (before=$WSS_COUNT_1 after=$WSS_COUNT_2, expected 2 both times). registered: $(git -C "$WS_REPO" worktree list --porcelain | tr '\n' ' ') | claude output: $WS_OUT"

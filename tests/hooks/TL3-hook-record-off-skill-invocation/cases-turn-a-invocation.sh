@@ -78,6 +78,7 @@ elif [ ! -s "$PROD_PAYLOAD" ]; then
 else
     ( WORKFLOW_STATE_DIR="$(node_path "$PROD_WFDIR")" \
       WORKFLOW_PLANS_DIR="$(node_path "$PLANSDIR")" \
+      AGENTS_MAIN_ROOT="$(node_path "$SCRIPT_CHECKOUT_ROOT")" \
       run_with_timeout 20 bash -c "$PROD_CMD" <"$PROD_PAYLOAD" >"$PROD_OUT" 2>&1 )
     PROD_STATUS=$?
     if [ "$PROD_STATUS" -eq 0 ]; then

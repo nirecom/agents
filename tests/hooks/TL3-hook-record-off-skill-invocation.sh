@@ -13,7 +13,7 @@
 set -uo pipefail
 
 # isolation (#2512): pin state and plans dirs once for this file
-_ISOLATION_TMP_ROOT="$(mktemp -d)"; readonly _ISOLATION_TMP_ROOT
+_ISOLATION_TMP_ROOT="$(mktemp -d)"; readonly _ISOLATION_TMP_ROOT; trap 'rm -rf "$_ISOLATION_TMP_ROOT"' EXIT
 mkdir -p "$_ISOLATION_TMP_ROOT/workflow-state" "$_ISOLATION_TMP_ROOT/plans"
 export WORKFLOW_STATE_DIR="$_ISOLATION_TMP_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$_ISOLATION_TMP_ROOT/plans"
 
@@ -54,7 +54,7 @@ BASE="$(mktemp -d)"
 if [ -z "$BASE" ] || [ ! -d "$BASE" ]; then
     echo "FAIL: mktemp -d failed - refusing to derive fixture paths from an empty BASE" >&2; exit 1
 fi
-trap 'rm -rf "$BASE"' EXIT
+trap 'rm -rf "$BASE" "$_ISOLATION_TMP_ROOT"' EXIT
 
 # Dual-pin (rules/test/fixture-isolation.md): without WORKFLOW_PLANS_DIR the
 # supervisor emitter still resolves the developer's real ~/.workflow-plans/.
@@ -128,7 +128,7 @@ LAST_STATUS=0
 run_turn() {
     local sid="$1" prompt="$2"; shift 2
     ( cd "$REPO" && \
-      tl3_claude --timeout 180 -- -p "$prompt" \
+      tl3_claude --timeout 90 -- -p "$prompt" \
         --session-id "$sid" \
         --dangerously-skip-permissions \
         --output-format json \

@@ -33,6 +33,9 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
+# shellcheck source=tests/lib/tl3-fixture-home.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
+{ tl3_cfg_init "$BASE" && tl3_cfg_apply; } || { echo "FAIL: tl3_cfg_init could not build the fixture Claude settings home" >&2; exit 1; }
 
 expect() { # <name> <want> <got> <why>
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want [$2] got [$3] -- $4"; fi
@@ -77,7 +80,7 @@ run_turn() { # <session-uuid> <prompt>; no --dangerously-skip-permissions: the d
       >"$BASE/$1.out" 2>&1 ) || rc=$?
     TURN_RC["$1"]=$rc
 }
-transcript_of() { find "$HOME/.claude/projects" -name "$1.jsonl" -type f 2>/dev/null | head -n 1; }
+transcript_of() { tl3_cfg_transcript "$1"; }
 probe_key() { # <session> <needle> <key> [marker] -> the probe's value for <key>, stream and transcript
     local tr
     tr="$(transcript_of "$1")"

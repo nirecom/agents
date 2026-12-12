@@ -21,6 +21,8 @@ set -u
 # Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight
 # via bin/check-verification-gate.sh.
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Harness supplies pass/fail/skip, run_with_timeout and the case records; this file's own counters follow.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 # A real, stable, public repository that has no docs/history.md. The arms need a
 # reachable remote whose read succeeds and whose history file is absent.
@@ -28,14 +30,10 @@ PROBE_REPO="octocat/Hello-World"
 PROBE_URL="https://github.com/octocat/Hello-World.git"
 
 # Exit contract: FAIL>0 -> 1; INCONCLUSIVE!=0 or PROVEN<REQUIRED -> 77; else 0.
-# A gated-out host must answer 77, never 0 — "nothing was proved" printing as
-# green is the failure mode this file's structure exists to prevent.
+# A gated-out host (RUN_TL3 off, a tool missing) answers 77, never 0; a failed
+# token/network/discriminator premise is a FAIL, not a skip.
 PASS=0; FAIL=0; SKIP=0; PROVEN=0; INCONCLUSIVE=0
 REQUIRED=8
-
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
-skip() { echo "SKIP: $1"; SKIP=$((SKIP + 1)); }
 
 assert_eq() {
     local name="$1" want="$2" got="$3"
@@ -58,24 +56,20 @@ exit_verdict() {
     else echo 0; fi
 }
 
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-    else perl -e 'alarm shift; exec @ARGV' "$secs" "$@"; fi
-}
-
 nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
-GATE_OK=1; GATE_REASON=""
-gate_unmet() { GATE_OK=0; [ -n "$GATE_REASON" ] || GATE_REASON="$1"; }
+GATE_OK=1; GATE_REASON=""; GATE_CASE=""
+gate_unmet() { GATE_OK=0; [ -n "$GATE_REASON" ] || { GATE_REASON="$1"; GATE_CASE="${2:-}"; }; }
 
 if [ -x "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" ]; then
     if "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" --is-off RUN_TL3 off; then gate_unmet "RUN_TL3 is off"; fi
 else
     gate_unmet "bin/get-config-var is not executable"
 fi
+# Same order as TL3-worker-dispatch-gh-contract.sh: harness's exit-97 gh stub must not pass the gate.
+command_guard_use_real
 for c in node git bash gh uv; do
-    command -v "$c" >/dev/null 2>&1 || gate_unmet "$c is not on PATH"
+    command -v "$c" >/dev/null 2>&1 || gate_unmet "$c is not on PATH" "skip-tool-not-on-path"
 done
 
 TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/wd-composee2e-$$")"
@@ -98,11 +92,13 @@ PART_DIR="$(dirname "${BASH_SOURCE[0]}")/TL3-worker-dispatch-doc-append-compose"
 . "$PART_DIR/arms.sh"
 
 finish_unmet() {
-    echo "SKIP: $1"
+    [ -z "$GATE_CASE" ] || case_begin "$GATE_CASE" "bin/compose-doc-append-entry"
+    skip "$1"; case_end
     echo ""
     echo "Total: PASS=$PASS FAIL=$FAIL SKIP=$SKIP PROVEN=$PROVEN/$REQUIRED (gate unmet)"
     exit "$(exit_verdict "$FAIL" 1 "$PROVEN" "$REQUIRED")"
 }
+finish_failed() { fail "premise/$1"; echo ""; echo "Total: PASS=$PASS FAIL=$FAIL SKIP=$SKIP PROVEN=$PROVEN/$REQUIRED (premise failed)"; exit 1; }
 
 # Stage 0 — the exit arithmetic, before anything can depend on it.
 assert_eq "exitcode/failure-outranks-everything" "1" "$(exit_verdict 1 0 8 8)"
@@ -116,7 +112,7 @@ PROVEN=0
 # Stage 1 premise — established WITHOUT the dispatcher, so an arm's verdict is a
 # statement about the dispatcher rather than about this host's gh.
 PROBE_TOKEN="$(run_with_timeout 60 gh auth token 2>/dev/null || true)"
-[ -n "$PROBE_TOKEN" ] || finish_unmet "no gh token is available on this host"
+[ -n "$PROBE_TOKEN" ] || finish_failed "no gh token is available on this host"
 
 # Same argv-hygiene contract as run_worker: the pairs are exported inside a
 # subshell so the live token never reaches a process command line, and the
@@ -130,18 +126,18 @@ direct_gh() { (
 ); }
 
 if [ "$(direct_gh "GH_TOKEN=$PROBE_TOKEN")" != "Hello-World" ]; then
-    finish_unmet "a token-only gh cannot reach $PROBE_REPO from this host (network or token scope)"
+    finish_failed "a token-only gh cannot reach $PROBE_REPO from this host (network or token scope)"
 fi
 pass "gate/a-token-only-gh-reaches-the-probe-repo-without-any-config"
 
 # The discriminator's own premise: with the same empty config and NO token, gh
 # must fail. Without this, arm C could pass for the wrong reason.
 if [ "$(direct_gh)" = "Hello-World" ]; then
-    finish_unmet "gh authenticates with an empty config and no token — the arms cannot discriminate"
+    finish_failed "gh authenticates with an empty config and no token — the arms cannot discriminate"
 fi
 pass "gate/the-same-gh-fails-when-no-token-is-in-the-environment"
 
-build_fixture || finish_unmet "the compose fixture repository could not be built"
+build_fixture || finish_failed "the compose fixture repository could not be built"
 
 arm_gh_token
 arm_github_token

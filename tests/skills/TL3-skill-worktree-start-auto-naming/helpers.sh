@@ -110,13 +110,19 @@ SETTINGS_EOF
 
 # ws_claude <session-id> <prompt> — one real `claude -p` turn in the fixture repo.
 # Sets WS_OUT and WS_RC.
+# SKILL.md runs derive-worktree-name.sh through $AGENTS_MAIN_ROOT, which tests/lib/harness.sh
+# (and run-all) point at a decoy; the turn gets this checkout so it runs the script under test.
+# A third argument `resume` continues that session: claude refuses a second --session-id run of
+# an id already used ("Session ID ... is already in use"), while the session id must stay the same.
 ws_claude() {
-    local sid="$1" prompt="$2"
+    local sid="$1" prompt="$2" sid_flag="--session-id"
+    [[ "${3:-}" == "resume" ]] && sid_flag="--resume"
     WS_OUT="$(
         cd "$WS_REPO" &&
         unset CLAUDECODE &&
+        AGENTS_MAIN_ROOT="$(native_path "$SCRIPT_CHECKOUT_ROOT")" \
         tl3_claude --timeout 180 -- -p "$prompt" \
-            --session-id "$sid" \
+            "$sid_flag" "$sid" \
             --dangerously-skip-permissions \
             --output-format text \
         2>&1

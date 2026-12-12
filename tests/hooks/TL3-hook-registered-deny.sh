@@ -36,6 +36,9 @@ export WORKFLOW_STATE_DIR="$BASE/workflow" WORKFLOW_PLANS_DIR="$BASE/plans"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$BASE/bin"
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
+# shellcheck source=tests/lib/tl3-fixture-home.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
+{ tl3_cfg_init "$BASE" && tl3_cfg_apply; } || { echo "FAIL: tl3_cfg_init could not build the fixture Claude settings home" >&2; exit 1; }
 
 expect() { # <name> <want> <got> <why>
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want [$2] got [$3] -- $4"; fi
@@ -80,6 +83,7 @@ settings_for() {
     local repo="$1"; shift
     node "$(node_path "$WRITER")" "$(node_path "$SCRIPT_CHECKOUT_ROOT/settings.json")" \
         "$(node_path "$repo/.claude/settings.json")" '["Bash(git commit:*)"]' "$@"
+    tl3_cfg_trust "$repo" # an untrusted repo's allow-list is ignored, so the control commit would be refused
 }
 # write_begun_state <sid>: workflow_init complete, every other step pending (a premature commit).
 write_begun_state() {
@@ -107,7 +111,7 @@ run_turn() { # <repo> <session-uuid>; no --dangerously-skip-permissions: the dec
       >"$BASE/$2.out" 2>&1 ) || rc=$?
     TURN_RC["$2"]=$rc
 }
-transcript_of() { find "$HOME/.claude/projects" -name "$1.jsonl" -type f 2>/dev/null | head -n 1; }
+transcript_of() { tl3_cfg_transcript "$1"; }
 outcome() { # <session> -> executed | refused | not-attempted | unobserved
     local out att err tr
     tr="$(transcript_of "$1")"

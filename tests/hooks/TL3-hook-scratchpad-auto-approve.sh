@@ -34,9 +34,12 @@ node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else 
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
+# shellcheck source=tests/lib/tl3-fixture-home.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
 
 BASE="$(mktemp -d)"
 trap 'rm -rf "$BASE"' EXIT
+{ tl3_cfg_init "$BASE" && tl3_cfg_apply; } || { echo "FAIL: tl3_cfg_init could not build the fixture Claude settings home" >&2; exit 1; }
 
 REPO="$BASE/repo"; WFDIR="$BASE/workflow"; MOCKBIN="$BASE/bin"; MARKS="$BASE/marks"
 # Dual-pin per rules/test/fixture-isolation.md.
@@ -137,12 +140,10 @@ turn_is_error() {
 # transcript Claude Code writes under its agents main root holds the tool blocks. Both are
 # handed over, so the attempt assertion does not depend on which shape this CLI emits.
 turn_evidence() {
-    local sid="$1" root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" f
-    EVIDENCE=("$(node_path "$BASE/$sid.out")")
-    [ -d "$root" ] || return 0
-    while IFS= read -r f; do
-        [ -n "$f" ] && EVIDENCE+=("$(node_path "$f")")
-    done < <(find "$root" -maxdepth 2 -type f -name "$sid.jsonl" 2>/dev/null)
+    local f
+    EVIDENCE=("$(node_path "$BASE/$1.out")")
+    f="$(tl3_cfg_transcript "$1")"
+    if [ -n "$f" ]; then EVIDENCE+=("$(node_path "$f")"); fi
 }
 # probe_turn <session> <needle> -> key=value lines
 probe_turn() {
@@ -301,7 +302,11 @@ if command -v cygpath >/dev/null 2>&1 && cygpath -u "C:/" 2>/dev/null | grep -q 
     else
         fail "posix-path-scratchpad-script-ran" "posix.sh was not executed — hook did not normalize the POSIX path"
     fi
-    P3_PROBE="$(probe_turn "$T3" "$SP_POSIX/posix.sh")"
+    # The needle is a /c/... path: without these, Git Bash rewrites it to C:/... on the way into
+    # node, and it no longer matches the POSIX-form command the turn ran. Every other argument is
+    # given already in native form, since nothing is converted under MSYS_NO_PATHCONV.
+    turn_evidence "$T3"
+    P3_PROBE="$(MSYS_NO_PATHCONV=1 node "$(node_path "$PROBE")" --probe --needle "$SP_POSIX/posix.sh" "${EVIDENCE[@]}" 2>/dev/null)"
     got="$(field "$P3_PROBE" attempted)"
     if [ "$got" = "true" ]; then
         pass "posix-path-turn-attempted-the-script"

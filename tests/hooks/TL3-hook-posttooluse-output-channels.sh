@@ -39,6 +39,9 @@ harness_isolate "$BASE"
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
+# shellcheck source=tests/lib/tl3-fixture-home.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
+{ tl3_cfg_init "$BASE" && tl3_cfg_apply; } || { echo "FAIL: tl3_cfg_init could not build the fixture Claude settings home" >&2; exit 1; }
 git -C "$REPO" init -q
 git -C "$REPO" config core.hooksPath /dev/null
 
@@ -79,7 +82,7 @@ run_turn() { # <session-uuid> <prompt>
       >"$BASE/$1.out" 2>"$BASE/$1.err" ) || rc=$?
     TURN_RC["$1"]=$rc
 }
-transcript_of() { find "$HOME/.claude/projects" -name "$1.jsonl" -type f 2>/dev/null | head -n 1; }
+transcript_of() { tl3_cfg_transcript "$1"; }
 # reached <session> <nonce> -> yes | no: the nonce is in the final result the model wrote.
 reached() {
     local res

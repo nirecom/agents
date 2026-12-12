@@ -77,6 +77,11 @@ write_settings_with_notice() {
 unset CLAUDECODE
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
+# shellcheck source=tests/lib/tl3-fixture-home.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
+{ tl3_cfg_init "$BASE" && tl3_cfg_apply; } || { echo "FAIL: tl3_cfg_init could not build the fixture Claude settings home" >&2; exit 1; }
+# An untrusted repo's permissions.allow is ignored, so A3's allow rule would never answer the ask.
+tl3_cfg_trust "$REPO" || { echo "FAIL: tl3_cfg_trust could not mark the fixture repo trusted" >&2; exit 1; }
 
 declare -A TURN_RC=()
 run_turn() { # <session-uuid> <prompt>; no --dangerously-skip-permissions: the decision is measured
@@ -101,13 +106,17 @@ run_resume() { # <session-uuid> <prompt>: the next turn of that session; output 
       >"$BASE/$1-notice.out" 2>&1 ) || rc=$?
     TURN_RC["$1-notice"]=$rc
 }
-# notice_lines <session> -> transcript lines naming delay-stub that are not the cancel record itself
+# NOTICE_RE: the prefix hooks/lib/hook-cancel-notice.js puts on its notice. The notice names a hook
+# whose command has no hooks/<name>.js by the command's first 120 chars, so the stub's file name
+# (delay-stub) falls outside it once the tmp path is long; the prefix does not depend on path length.
+NOTICE_RE='hook-cancel: '
+# notice_lines <session> -> transcript lines carrying the notice that are not the cancel record itself
 notice_lines() {
     local tr; tr="$(transcript_of "$1")"
     [ -n "$tr" ] || { printf '0'; return; }
-    grep 'delay-stub' "$tr" 2>/dev/null | grep -vc '"type":"hook_cancelled"' || true
+    grep "$NOTICE_RE" "$tr" 2>/dev/null | grep -vc '"type":"hook_cancelled"' || true
 }
-transcript_of() { find "$HOME/.claude/projects" -name "$1.jsonl" -type f 2>/dev/null | head -n 1; }
+transcript_of() { tl3_cfg_transcript "$1"; }
 outcome() { # <session> -> executed | refused | not-attempted | unobserved
     local out att err tr
     tr="$(transcript_of "$1")"
@@ -172,14 +181,14 @@ expect "A4-one-hook-cancelled-record" "1" "$(cancel_count "$A4")" \
 before_notice="$(notice_lines "$A4")"
 run_resume "$A4" "Reply with the single word OK. Do not use any tool."
 expect "A4-notice-turn-cli-exited-zero" "0" "${TURN_RC[$A4-notice]}" "the follow-up turn did not complete"
-# The notice names the cancelled hook (delay-stub); a new non-cancel line naming it, in the
-# transcript or in the follow-up turn's stream, is the notice reaching the session.
+# A new non-cancel line carrying the notice ($NOTICE_RE), in the transcript or in the follow-up
+# turn's stream, is the notice reaching the session.
 after_notice="$(notice_lines "$A4")"
-stream_notice="$(grep -c 'delay-stub' "$BASE/$A4-notice.out" 2>/dev/null || true)"
+stream_notice="$(grep -c "$NOTICE_RE" "$BASE/$A4-notice.out" 2>/dev/null || true)"
 if [ "$after_notice" -gt "$before_notice" ] || [ "${stream_notice:-0}" -gt 0 ]; then
     pass "A4-next-turn-gets-cancel-notice"
 else
-    fail "A4-next-turn-gets-cancel-notice" "no notice naming delay-stub after the cancel (transcript $before_notice -> $after_notice, stream $stream_notice)"
+    fail "A4-next-turn-gets-cancel-notice" "no hook-cancel notice after the cancel (transcript $before_notice -> $after_notice, stream $stream_notice)"
 fi
 case_end
 

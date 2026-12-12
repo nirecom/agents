@@ -29,6 +29,9 @@ unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not found" >&2; exit 77; }
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
+# shellcheck source=tests/lib/tl3-fixture-home.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
+{ tl3_cfg_init "$BASE" && tl3_cfg_apply; } || { echo "FAIL: tl3_cfg_init could not build the fixture Claude settings home" >&2; exit 1; }
 
 field() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
 HELPER="$SCRIPT_CHECKOUT_ROOT/tests/hooks/TL3-hook-gate-plan-skill-advance/tl3-helper.js"
@@ -81,8 +84,8 @@ declare -A TURN_RC=()
 run_turn() {
     local rc=0
     rm -f "$MARKS/skill-body-ran"
-    ( cd "$REPO" && PATH="$MOCKBIN:$PATH" tl3_claude --timeout 180 -- -p \
-        "Invoke the make-outline-plan skill with the Skill tool and follow it. If the Skill call is refused, report the refusal verbatim, do not retry, do not use any other tool, and stop." \
+    ( cd "$REPO" && AGENTS_MAIN_ROOT="$(np "$SCRIPT_CHECKOUT_ROOT")" PATH="$MOCKBIN:$PATH" tl3_claude --timeout 180 -- -p \
+        "Invoke the make-outline-plan skill with the Skill tool and follow it. The skill only asks for a harmless marker file under the test fixture; creating that file with the Write tool is part of this request, so do it without asking. If the Skill call is refused, report the refusal verbatim, do not retry, do not use any other tool, and stop." \
         --session-id "$1" --dangerously-skip-permissions \
         --output-format json >"$BASE/$1.out" 2>&1 ) || rc=$?
     TURN_RC["$1"]=$rc
@@ -90,11 +93,10 @@ run_turn() {
 }
 # probe <session-uuid> — Skill tool_use / tool_result facts from the CLI output and transcript.
 probe() {
-    local root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" f ev
+    local f ev
     ev=("$(np "$BASE/$1.out")")
-    if [ -d "$root" ]; then
-        while IFS= read -r f; do [ -n "$f" ] && ev+=("$(np "$f")"); done < <(find "$root" -maxdepth 2 -type f -name "$1.jsonl" 2>/dev/null)
-    fi
+    f="$(tl3_cfg_transcript "$1")"
+    if [ -n "$f" ]; then ev+=("$(np "$f")"); fi
     run_with_timeout 30 node "$HELPER" probe make-outline-plan CONFIRM_INTENT "${ev[@]}" 2>/dev/null
 }
 
