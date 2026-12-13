@@ -6,8 +6,9 @@ The `anthropic.claude-code` VS Code extension hardcodes `includeWorktrees:!1` in
 session-list call, so sessions whose cwd is inside a linked git worktree never appear in
 the extension's session list — and every extension auto-upgrade overwrites a manual fix.
 
-Launching VS Code with `codes` re-applies the patch automatically (`--prune-stub-sessions`,
-best-effort; see `bin/codes-launch.sh` / `bin/codes-launch.ps1`). To run it by hand, use `bin/vscode-cc-repair/index.js`:
+Launching VS Code with `codes` re-applies the patch automatically (best-effort; see
+`bin/codes-launch.sh` / `bin/codes-launch.ps1`). That one Node.js start also prunes stub
+sessions incrementally and prints the launcher's config block (see below). To run it by hand, use `bin/vscode-cc-repair/index.js`:
 
 ```sh
 node bin/vscode-cc-repair/index.js           # apply for real (writes to disk)
@@ -47,7 +48,7 @@ patch, run VS Code's **Developer: Reload Window** before worktree sessions becom
 
 ## Stub session cleanup
 
-`codes` runs stub session cleanup automatically after each session push. To run it manually:
+`codes` runs stub session cleanup automatically on every launch, before VS Code starts. To run it manually:
 
 ```sh
 node bin/vscode-cc-repair/index.js --prune-stub-sessions --dry-run  # preview
@@ -64,3 +65,39 @@ says `prune-skipped: the extension patch refused or failed — stub sessions lef
 the exit code is 1. `absent` and `already` directories do not stop the prune.
 
 `--prune-stub-sessions` is **destructive by default** — always run `--dry-run` first.
+
+### Incremental prune
+
+`--prune-incremental` (requires `--prune-stub-sessions`) classifies only the session files
+changed since the last successful incremental run; for each of them classified as a stub,
+every copy of the same session found by name in any projects root joins its group. `--launch-folder <abs dir>` (requires `--prune-incremental`) also classifies
+the whole project directory of the folder `codes` opened (for a linked worktree, its main
+checkout). One line before `prune-summary:` reports the run:
+`prune-mode: <full|incremental> reason=<r> changed-dirs=<n> launch-dir=<none|found|not-found> searched=<m>`.
+
+The stamp lives at `~/.claude/vscode-cc-repair/prune-stamp.json` (one entry per projects
+root) and advances only after a run with no failure (a scan error included), outside
+`--dry-run`. A run falls back to a full scan of every root when, for any root:
+
+- the stamp is missing, unreadable, or invalid, or has no entry for the root (`no-stamp` / `no-root-entry`);
+- `VSCODE_CC_PRUNE_FULL_SCAN_HOURS` hours passed since the last full scan (`interval`; default 24);
+- `VSCODE_CC_PRUNE_FULL_SCAN_HOURS=0` (`always-full`).
+
+Deleting the stamp file forces the next run to be a full scan.
+
+### Config block
+
+`--config-var <spec>` (repeatable; `NAME` or `NAME=<enc default>`) prints a block first,
+before any report line, so the launcher reads its settings without another Node.js start:
+
+```text
+@@config-block v1 begin
+var <NAME> <kind> =<enc value>
+@@config-block v1 end <count>
+```
+
+`<enc>` percent-encodes every UTF-8 byte outside `[A-Za-z0-9._~-]` as `%XX`; `<kind>` is
+`on`, `off`, `unset`, `unrecognized`, or `failed`. `bin/get-config-var --multi SPEC...` (`-Multi` in PowerShell)
+prints the same block and is the launcher's fallback when the block is missing or invalid.
+A bad spec exits 2 (64 for `get-config-var`) before anything is written; so does a repair run
+whose `hooks/lib/config-flag.js` cannot be loaded to validate the specs.

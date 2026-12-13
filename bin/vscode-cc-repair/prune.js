@@ -1,16 +1,11 @@
 // The prune pass: find title-only stub session files under ~/.claude/projects and
 // displace only those whose entire content is provably already carried by a surviving
 // real copy of the same session.
-//
-// The pass is split in two on purpose. This file only READS — it walks the roots,
-// classifies, and decides what a deletion would have to be justified by. prune/execute.js
-// holds the acting half, and it re-establishes every fact the plan rested on immediately
-// beforehand: the tree is live (Claude Code writes to these files while this tool runs),
-// so a decision made during the walk is a decision made about a past state of the disk.
-//
-// The stub is displaced to `<uuid>.jsonl.bak` rather than destroyed, so a wrong decision
-// is an inconvenience rather than data loss — but that is a backstop, not a licence: a
-// stub with no real counterpart is still never touched under any circumstance.
+// This file only READS (walk, classify, decide); prune/execute.js acts, and re-establishes
+// every fact the plan rested on right before it does: the tree is live, so a decision made
+// during the walk is about a past state of the disk.
+// The stub is displaced to `<uuid>.jsonl.bak` rather than destroyed — a backstop, not a
+// licence: a stub with no real counterpart is never touched under any circumstance.
 'use strict';
 
 const fs = require('fs');
@@ -297,9 +292,15 @@ function planPruneRoots(options) {
     groups.get(name).push(entry);
   }
 
+  const planned = planGroups(Array.from(groups.values()));
+  return { roots, plan: planned.plan, scanErrors, scanned: entries.length, groups: planned.groups };
+}
+
+// Classifies and decides each basename group ([{file, root}, ...]); shared with prune/incremental.js.
+function planGroups(groupList) {
   const plan = [];
   let groupCount = 0;
-  for (const members of groups.values()) {
+  for (const members of Array.isArray(groupList) ? groupList : []) {
     // A basename that occurs once has no counterpart by construction, so it is never
     // even read: classification is the expensive half, and it could only ever conclude
     // "keep".
@@ -315,8 +316,7 @@ function planPruneRoots(options) {
       if (decision.action !== 'none') plan.push(decision);
     }
   }
-
-  return { roots, plan, scanErrors, scanned: entries.length, groups: groupCount };
+  return { plan, groups: groupCount };
 }
 
 // Picks the counterpart that justifies deleting this stub, trying every candidate in
@@ -371,6 +371,8 @@ module.exports = {
   classifySessionFile,
   planPrune,
   planPruneRoots,
+  planGroups,
+  dedupRoots,
   pruneRoots,
   sessionIdOf,
   verifyCounterpart,

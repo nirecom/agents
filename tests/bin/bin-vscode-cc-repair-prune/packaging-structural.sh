@@ -119,7 +119,9 @@ const root=process.env.G_LIB;
 const ALLOW=["patch/apply.js:rmSync",
              "patch/apply.js:writeFileSync",
              "patch/apply.js:renameSync",
-             "prune/execute.js:renameSync"];
+             "prune/execute.js:renameSync",
+             "prune/stamp.js:writeFileSync",
+             "prune/stamp.js:renameSync"];
 const PRIMS=["unlink","unlinkSync","rm","rmSync","rename","renameSync",
              "truncate","truncateSync","writeFileSync","createWriteStream"];
 const RE=new RegExp("(?:fs\\s*\\.\\s*("+PRIMS.join("|")+")|\\b(unlinkSync|rmSync|renameSync|truncateSync|writeFileSync|createWriteStream))\\s*\\(","g");

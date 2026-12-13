@@ -16,6 +16,7 @@ const { parseArgs } = require('util');
 const { warn, normalizeInputPath } = require('./primitives');
 const { runPatch } = require('./patch');
 const { resolvePruneRoots, pruneRoots } = require('./prune');
+const launchConfig = require('./launch-config');
 
 const USAGE = [
   'Usage: vscode-cc-repair [options]',
@@ -31,6 +32,14 @@ const USAGE = [
   '                           Session-store root to scan (absolute, repeatable).',
   '                           Requires --prune-stub-sessions. When given, the default',
   '                           ~/.claude/projects root is not scanned.',
+  '  --prune-incremental      Requires --prune-stub-sessions. Classify only the session',
+  '                           files changed since the last successful run (stamp:',
+  '                           ~/.claude/vscode-cc-repair/prune-stamp.json); a full scan',
+  '                           still runs every VSCODE_CC_PRUNE_FULL_SCAN_HOURS (default 24).',
+  '  --launch-folder <path>   Requires --prune-incremental. The folder `codes` opened; its',
+  '                           session-store directory is classified in full on every run.',
+  '  --config-var <spec>      NAME or NAME=<enc default> (repeatable). Writes the config',
+  '                           block for these variables first, before every report line.',
   '  --legacy-single-literal  Fallback: patch the single includeWorktrees:!1 literal in',
   '                           the bundle instead of the one inside sessionListOptions().',
   '                           No guarantee it targets the right site on newer bundles.',
@@ -114,6 +123,9 @@ function runPrune(options) {
   const roots = resolvePruneRoots({ home: options.home, overrides: options.overrides });
   if (roots.length === 0) {
     process.stdout.write('no Claude projects root found — nothing to prune\n');
+    if (options.incremental) {
+      process.stdout.write('prune-mode: full reason=no-root changed-dirs=0 launch-dir=none searched=0\n');
+    }
     process.stdout.write(
       pruneSummaryLine(0, 0, 0, {
         pruned: 0, wouldPrune: 0, kept: 0, changed: 0, unreadable: 0, unclassified: 0, failed: 0,
@@ -124,7 +136,10 @@ function runPrune(options) {
 
   for (const root of roots) process.stdout.write('prune-root: ' + root + '\n');
 
-  const result = pruneRoots({
+  const run = options.incremental
+    ? (o) => require('./prune/incremental').runIncremental(Object.assign({ home: options.home, launchFolder: options.launchFolder }, o))
+    : pruneRoots;
+  const result = run({
     roots,
     dryRun: options.dryRun,
     onEntry: (entry) => {
@@ -151,16 +166,17 @@ function runPrune(options) {
   }
 
   const tally = result.tally;
+  if (options.incremental) process.stdout.write(require('./prune/incremental').modeLine(result) + '\n');
   process.stdout.write(
     pruneSummaryLine(
       result.roots.length, result.scanned, result.groups, tally, result.scanErrors.length
     ) + '\n'
   );
 
-  return {
-    failed:
-      tally.failed + tally.unreadable + tally.unclassified + result.scanErrors.length > 0,
-  };
+  const failed = tally.failed + tally.unreadable + tally.unclassified + result.scanErrors.length > 0;
+  // The stamp advances only past a run that observed everything it planned to.
+  if (!failed && !options.dryRun && typeof result.commit === 'function') result.commit();
+  return { failed };
 }
 
 function main() {
@@ -173,6 +189,9 @@ function main() {
         'claude-projects-dir': { type: 'string', multiple: true },
         'legacy-single-literal': { type: 'boolean' },
         'dry-run': { type: 'boolean' },
+        'prune-incremental': { type: 'boolean' },
+        'launch-folder': { type: 'string' },
+        'config-var': { type: 'string', multiple: true },
         help: { type: 'boolean' },
       },
       strict: true,
@@ -209,10 +228,30 @@ function main() {
   const rejectedPrune = rejectBadPruneDirs(pruneDirs);
   if (rejectedPrune !== null) return rejectedPrune;
 
+  const incremental = parsed.values['prune-incremental'] === true;
+  if (incremental && !prune) {
+    warn('--prune-incremental requires --prune-stub-sessions');
+    return 2;
+  }
+  const rawLaunch = parsed.values['launch-folder'];
+  const launchFolder = rawLaunch === undefined ? null : normalizeInputPath(String(rawLaunch));
+  if (launchFolder !== null) {
+    if (!incremental) {
+      warn('--launch-folder requires --prune-incremental');
+      return 2;
+    }
+    const rejectedLaunch = rejectBadPaths('--launch-folder', [launchFolder]);
+    if (rejectedLaunch !== null) return rejectedLaunch;
+  }
+  const specs = (parsed.values['config-var'] || []).map(String);
+  if (specs.length > 0 && launchConfig.validateSpecs(specs) === 2) return 2;
+
   const dryRun = parsed.values['dry-run'] === true;
   const home = os.homedir();
 
   const method = parsed.values['legacy-single-literal'] === true ? 'legacy' : 'anchor';
+
+  if (specs.length > 0) launchConfig.writeConfigBlock(specs);
 
   const patched = runPatch({ home, overrides, dryRun, method });
   if (patched.failed) {
@@ -223,7 +262,7 @@ function main() {
     }
     return 1;
   }
-  const pruned = prune ? runPrune({ home, overrides: pruneDirs, dryRun }) : { failed: false };
+  const pruned = prune ? runPrune({ home, overrides: pruneDirs, dryRun, incremental, launchFolder }) : { failed: false };
 
   return pruned.failed ? 1 : 0;
 }

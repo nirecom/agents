@@ -370,3 +370,6 @@ test("sync-and-async-probe-agree", () => noNewFailures(failures, async () => {
   }
 }));
 caseEnd();
+
+// #2508 S1 (encoding, spec grammar, config block, source); their markers sit in the module.
+require("./feature-2681-config-flag/block-encoding-cases").run({ CF, F, check, failures, writeEnv });
