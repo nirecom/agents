@@ -28,8 +28,10 @@ module.exports = { BLOCK_MESSAGE, DRIVER_BLOCK_MESSAGE };
 
 const HOOK_NAME = "block-subagent-sentinels";
 
+// #3262: guarded by the hook input — none when the call carries an ask-protected sentinel.
+let hookInput;
 function approve() {
-  console.log(JSON.stringify({ decision: "approve" }));
+  console.log(JSON.stringify(require("./lib/permission-decision-output").approve({ input: hookInput })));
   process.exit(0);
 }
 
@@ -54,6 +56,7 @@ if (require.main === module) {
     approve();
   }
   const input = r.input;
+  hookInput = input;
 
   // Step 1: only intercept the three command-executing tools
   if (!isCommandTool(input.tool_name)) approve();

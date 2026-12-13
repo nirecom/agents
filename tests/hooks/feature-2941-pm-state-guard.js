@@ -116,10 +116,13 @@ test("the regular writer (Bash bin/pm-state set-sequence) on an own PM passes", 
   const r = runHook({ session_id: self, tool_name: "Bash", tool_input: { command } });
   assert.strictEqual(r.decision, "approve", `code=${r.code} out=${r.out} err=${r.err}`);
 });
-test("a non-JSON stdin approves with a diagnostic, as block-history-direct.js does", () => {
+// #3262: a malformed stdin is never approved; the hook prints no decision ({}) and still exits 0.
+test("a non-JSON stdin prints no decision with a diagnostic, as block-history-direct.js does", () => {
   assert.ok(fs.existsSync(HOOK), HOOK);
   const r = runHook(null, "not json {");
-  assert.strictEqual(r.decision, "approve", `code=${r.code} out=${r.out} err=${r.err}`);
+  assert.strictEqual(r.decision, undefined, `code=${r.code} out=${r.out} err=${r.err}`);
+  assert.strictEqual(String(r.out).replace(/\s/g, ""), "{}", `code=${r.code} out=${r.out}`);
+  assert.strictEqual(r.code, 0, `exit code: ${r.code}`);
   assert.ok(r.err.length > 0, "the fail-open path must leave a stderr diagnostic");
 });
 caseEnd();

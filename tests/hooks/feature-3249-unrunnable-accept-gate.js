@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-mark/run-tests-accept-handler.js
-// Tags: TL2, accept-answer, reentry, accept-gate, run-tests, unrunnable, sentinel, in-process, scope:issue-specific, pwsh-not-required, dup-group-keep:time-hard-limit
-// #3249 S4-4: WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED names a human accept-dialog answer as
-// `answer=<seq>`. The handler runs acceptGate (step run_tests, accept run-tests-unrunnable) inside its
-// builder: a pass writes the display as unrunnable_accept_reason plus one accept_answer_used; a free
-// text reason is refused with a pointer to bin/accept-approval-dialog; a held run_tests needs an
-// over-limit answer. A refusal leaves the state unchanged.
+// Tags: TL2, accept-sentinel, reentry, accept-gate, run-tests, unrunnable, sentinel, in-process, scope:issue-specific, pwsh-not-required, dup-group-keep:time-hard-limit
+// #3262 (was #3249 S4-4): WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED carries
+// `step=run_tests kind=run-tests-unrunnable[ over-limit] <text>`; the user's approval is the permissions.ask
+// prompt on the echo itself. The handler runs acceptGate (step run_tests, kind run-tests-unrunnable) inside
+// its builder: a pass records the explanation in unrunnable_accept_reason; a free-text or retired
+// answer=<seq> reason is refused with the accept reason form; a held run_tests needs the over-limit marker
+// and leaves one over-limit mark. A refusal leaves the state unchanged.
 
 const { test, after } = require("node:test");
 const assert = require("node:assert");
@@ -26,10 +27,11 @@ after(() => {
 });
 
 const F = require("./feature-2852-reset-allowance/fixture");
-const A = require("../lib/accept-answer-fixture");
+const A = require("../lib/accept-sentinel-fixture");
 const HANDLER = "hooks/workflow-mark/run-tests-accept-handler.js";
 const NAME = "WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED";
 const ACC = "run-tests-unrunnable";
+const TEXT = "pwsh cannot be installed on this host";
 const RE = () => ({ kind: "step_reentry", step: "run_tests", cause: "reset", trigger_id: "reset:f3249u", provenance: "declared", origin: "fixture-3249" });
 const ann = (key, value) => ({ kind: "step_annotation", step: "run_tests", key, value, provenance: "observed", origin: "run-tests-hook" });
 
@@ -49,59 +51,50 @@ function handle(sid, cmd) {
     signalFatal: (m) => out.unapplied.push(String(m)) });
   return { handled: out.handled, info: out.info.join("\n"), unapplied: out.unapplied.join("\n") };
 }
+const line = (step, kind, o) => A.sentinelLine(NAME, step, kind, Object.assign({ text: TEXT }, o || {}));
 const status = (sid) => (F.read(sid).steps.run_tests || {}).status;
 const reasonOf = (sid) => (F.read(sid).steps.run_tests || {}).unrunnable_accept_reason;
-const used = (sid) => A.ofKind(sid, "accept_answer_used");
+const marks = (sid) => A.overLimitMarks(sid, "run_tests");
 const unchanged = (sid, before, label) => assert.deepStrictEqual(F.raw(sid).events, before, `${label}: state unchanged`);
 
-caseBegin("answer-seq-completes-with-display", "hooks/workflow-mark/run-tests-accept-handler.js");
-test("answer=<seq> of a matching accept_answer completes run_tests; reason is the display; one used event", () => {
+caseBegin("accept-reason-completes-run-tests", "hooks/workflow-mark/run-tests-accept-handler.js");
+test("step=run_tests kind=run-tests-unrunnable completes run_tests; the explanation is recorded; no over-limit mark", () => {
   const sid = session("ok");
-  const seq = A.seedAnswer(sid, { step: "run_tests", accept: ACC });
-  const q = A.ofKind(sid, "accept_answer")[0].question;
-  const r = handle(sid, A.sentinelLine(NAME, seq));
+  const r = handle(sid, line("run_tests", ACC));
   assert.strictEqual(r.handled, true);
   assert.strictEqual(r.unapplied, "", r.unapplied);
   assert.strictEqual(status(sid), "complete", r.info);
-  assert.strictEqual(reasonOf(sid), A.display(seq, q), "unrunnable_accept_reason is the display text");
-  const u = used(sid);
-  assert.strictEqual(u.length, 1, JSON.stringify(u));
-  assert.deepStrictEqual([u[0].answer_seq, u[0].step, u[0].accept, u[0].over_limit], [seq, "run_tests", ACC, false]);
+  assert.ok(String(reasonOf(sid) || "").includes(TEXT), `unrunnable_accept_reason carries the explanation: ${reasonOf(sid)}`);
+  assert.deepStrictEqual(marks(sid), [], "a step that is not held leaves no over-limit mark");
 });
 caseEnd();
 
 caseBegin("free-text-reason-refused", "hooks/workflow-mark/run-tests-accept-handler.js");
-test("the old free-text reason is refused, points at bin/accept-approval-dialog and leaves the state unchanged", () => {
-  for (const reason of ["pwsh is not installed on this host", "answer=abc", "answer=", "answer=12 extra"]) {
+test("free text and the retired answer=<seq> form are refused with the accept reason form; state unchanged", () => {
+  for (const reason of ["pwsh is not installed on this host", "answer=12", "step=run_tests ab", "kind=run-tests-unrunnable no step"]) {
     const sid = session("free");
-    A.seedAnswer(sid, { step: "run_tests", accept: ACC });
     const before = F.raw(sid).events;
     const r = handle(sid, `echo "<<${NAME}: ${reason}>>"`);
     assert.strictEqual(r.handled, true, reason);
-    assert.match(r.unapplied, /accept-approval-dialog/, `${reason}: points at the dialog CLI: ${r.unapplied}`);
-    assert.match(r.unapplied, /answer=/, `${reason}: names the answer=<seq> form`);
+    assert.match(r.unapplied, /step=run_tests kind=run-tests-unrunnable/, `${reason}: names the accept reason form: ${r.unapplied}`);
+    assert.doesNotMatch(r.unapplied, /accept-approval-dialog/, `${reason}: the retired dialog CLI is not named`);
     unchanged(sid, before, reason);
   }
 });
 caseEnd();
 
 caseBegin("gate-refusals-leave-state", "hooks/workflow-mark/run-tests-accept-handler.js");
-test("a gate refusal (wrong accept, consumed answer, unknown seq) leaves the state unchanged", () => {
+test("a gate refusal (wrong kind, wrong step, over-limit while not held, short text) leaves the state unchanged", () => {
   const ROWS = [
-    ["wrong accept kind", (sid) => A.seedAnswer(sid, { step: "run_tests", accept: "run-tests-baseline-unobserved" })],
-    ["wrong step", (sid) => A.seedAnswer(sid, { step: "review_tests", accept: ACC })],
-    ["consumed", (sid) => {
-      const s = A.seedAnswer(sid, { step: "run_tests", accept: ACC });
-      A.appendRaw(sid, [A.usedEvent(s, { step: "run_tests", accept: ACC })]);
-      return s;
-    }],
-    ["no such seq", () => 999],
+    ["wrong accept kind", line("run_tests", "run-tests-baseline-unobserved")],
+    ["wrong step", line("review_tests", ACC)],
+    ["over-limit while not held", line("run_tests", ACC, { overLimit: true })],
+    ["explanation too short", line("run_tests", ACC, { text: "ab" })],
   ];
-  for (const [label, seed] of ROWS) {
+  for (const [label, cmd] of ROWS) {
     const sid = session(label.replace(/[^a-z]/gi, "-"));
-    const seq = seed(sid);
     const before = F.raw(sid).events;
-    const r = handle(sid, A.sentinelLine(NAME, seq));
+    const r = handle(sid, cmd);
     assert.strictEqual(r.handled, true, label);
     assert.ok(r.unapplied.length > 0, `${label}: refused`);
     unchanged(sid, before, label);
@@ -110,20 +103,21 @@ test("a gate refusal (wrong accept, consumed answer, unknown seq) leaves the sta
 });
 caseEnd();
 
-caseBegin("held-run-tests-needs-over-limit-answer", "hooks/workflow-mark/run-tests-accept-handler.js");
-test("a reentry-held run_tests refuses an o=0 answer and takes an o=1 answer as one over-limit use", () => {
+caseBegin("held-run-tests-needs-over-limit-marker", "hooks/workflow-mark/run-tests-accept-handler.js");
+test("a reentry-held run_tests refuses a reason without over-limit and takes one with it as one over-limit use", () => {
   const sid = session("held", [RE(), RE(), RE()]);
-  const plain = A.seedAnswer(sid, { step: "run_tests", accept: ACC, overLimit: false });
   const before = F.raw(sid).events;
-  const r0 = handle(sid, A.sentinelLine(NAME, plain));
-  assert.ok(r0.unapplied.length > 0, "o=0 on a held step is refused");
-  unchanged(sid, before, "o=0 held");
-  const over = A.seedAnswer(sid, { step: "run_tests", accept: ACC, overLimit: true });
-  const r1 = handle(sid, A.sentinelLine(NAME, over));
+  const r0 = handle(sid, line("run_tests", ACC));
+  assert.ok(r0.unapplied.length > 0, "no over-limit marker on a held step is refused");
+  assert.match(r0.unapplied, /over-limit/, `names the over-limit marker: ${r0.unapplied}`);
+  unchanged(sid, before, "plain held");
+  const r1 = handle(sid, line("run_tests", ACC, { overLimit: true }));
   assert.strictEqual(r1.unapplied, "", r1.unapplied);
   assert.strictEqual(status(sid), "complete");
-  const u = used(sid);
-  assert.strictEqual(u.length, 1, JSON.stringify(u));
-  assert.strictEqual(u[0].over_limit, true, "an over-limit use");
+  const m = marks(sid);
+  assert.strictEqual(m.length, 1, JSON.stringify(m));
+  assert.strictEqual(m[0].accept, ACC, "the mark names the accept kind");
+  const last = A.eventsOf(sid).slice(-1)[0];
+  assert.strictEqual(last.over_limit, true, `the mark sits on the batch's last event: ${JSON.stringify(last)}`);
 });
 caseEnd();

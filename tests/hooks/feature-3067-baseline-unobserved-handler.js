@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-mark/run-tests-baseline-unobserved-handler.js, hooks/lib/sentinel-patterns.js, hooks/workflow-mark.js, hooks/workflow-state/state-io/events.js, hooks/workflow-run-tests/record-run.js, hooks/lib/run-tests-completion-note.js, settings.json
-// Tags: TL2, hooks, run-tests, baseline, approval, sentinel, workflow-mark, workflow-state, scope:issue-specific, step-reentry, reentry-limit, accept-answer
+// Tags: TL2, hooks, run-tests, baseline, approval, sentinel, workflow-mark, workflow-state, scope:issue-specific, step-reentry, reentry-limit, accept-sentinel
 // #3067 step 3: WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED completes a run_tests whose only
 // blockers are approvable rows, bound to the fixture repo's HEAD; every other state is refused.
 // TL3 gap (what this test does NOT catch):
@@ -32,23 +32,22 @@ const asTest = ([p, c, d]) => ({ path: p, class: c, detail: d });
 const pick = (e) => ({ status: e.status, completion_basis: e.completion_basis ?? null,
   run_outcome: e.run_outcome ?? null, accept: e.baseline_unobserved_accept ?? null });
 
-// #3249: the reason is the consumed answer's display text, and the answer is consumed exactly once.
+// #3262: the recorded reason carries the sentinel's explanation; a step that is not held leaves no
+// over-limit mark.
 function assertApproved(id, head, tests, label, ans) {
   const e = F.runTests(id);
   assert.equal(e.status, "complete", `${label}: status`);
   assert.equal(e.completion_basis, F.BASIS, `${label}: completion_basis`);
   assert.equal(e.run_outcome, "pass", `${label}: run_outcome`);
   const acc = e.baseline_unobserved_accept || {};
-  assert.equal(acc.reason, ans.display, `${label}: accept.reason is the answer's display`);
+  assert.ok(String(acc.reason || "").includes(ans.text), `${label}: accept.reason carries the explanation (${acc.reason})`);
   assert.equal(acc.head, head, `${label}: accept.head`);
   assert.deepEqual(structuredClone(acc.tests), tests, `${label}: accept.tests are the approvable rows only`);
-  const used = F.usedAnswers(id);
-  assert.deepEqual(used.map((u) => [u.answer_seq, u.step, u.accept, u.over_limit]),
-    [[ans.seq, "run_tests", F.ACCEPT_KIND, false]], `${label}: one accept_answer_used for the answer`);
+  assert.equal(F.overLimitMarks(id).length, 0, `${label}: no over-limit mark when run_tests is not held`);
 }
 
-// approve(label, extra) — a pending state of A, B, P bound to a fresh repo's HEAD, then the sentinel
-// naming a freshly seeded answer.
+// approve(label, extra) — a pending state of A, B, P bound to a fresh repo's HEAD, then the accept
+// sentinel in the #3262 reason form.
 function approve(label, extra = {}) {
   const repo = F.repo(label);
   const head = F.headOf(repo);
@@ -92,10 +91,10 @@ caseEnd();
 
 // [name, seed overrides, sentinel reason, refusal pattern, repoCwd]; the classification head is
 // always the fixture repo's HEAD; repoCwd "non-git" hands the handler a dir with no HEAD to read.
-// Reason ANSWER names a valid freshly seeded answer, so the state check (approvalRejection) refuses;
-// any other reason is the retired free-text form, refused before any state check (#3249).
+// Reason ANSWER is a valid #3262 accept reason, so the state check (approvalRejection) refuses;
+// any other reason lacks the `step=… kind=…` form and is refused before any state check.
 const ANSWER = Symbol("answer");
-const FREE_TEXT = /accept-approval-dialog/;
+const FREE_TEXT = /step=run_tests kind=run-tests-baseline-unobserved/;
 const REFUSALS = [
   ["mixed-with-missing", { rows: [A, M] }, ANSWER, /rejected/],
   ["legacy-without-head", { head: undefined }, ANSWER, /rejected/],
@@ -112,7 +111,7 @@ const REFUSALS = [
   ["free-text-reason", {}, REASON, FREE_TEXT],
   ["free-text-three-chars", {}, "abc", FREE_TEXT],
   ["free-text-short", {}, "ab", FREE_TEXT],
-  ["answer-not-a-number", {}, "answer=x1", FREE_TEXT],
+  ["retired-answer-form", {}, "answer=12", FREE_TEXT],
 ];
 
 caseBegin("refusals-leave-state-unchanged", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
@@ -128,25 +127,27 @@ test("refusals-leave-state-unchanged", () => {
     assert.match(res.unapplied, pattern, `${name}: refused aloud (info=${res.info})`);
     assert.deepEqual(pick(F.runTests(id)), before, `${name}: state unchanged`);
     assert.notEqual(F.runTests(id).completion_basis, F.BASIS, `${name}: no approval basis`);
-    assert.equal(F.usedAnswers(id).length, 0, `${name}: no answer consumed`);
+    assert.equal(F.overLimitMarks(id).length, 0, `${name}: no over-limit mark`);
   }
 });
 caseEnd();
 
-// #3249 S4-3: the gate runs before approvalRejection, so a bad answer on a state the state check
-// would also refuse is refused for the answer; a held run_tests needs an over-limit answer.
+// #3262: the accept gate runs before approvalRejection, so a bad reason on a state the state check
+// would also refuse is refused for the reason; a held run_tests needs the over-limit marker, and a
+// run_tests that is not held refuses it.
 // holdRunTests(id) — three run_tests reentries put the step at the reentry limit (control-checked).
 function holdRunTests(id) {
   F.appendEvents(id, [1, 2, 3].map((i) => ({ kind: "step_reentry", step: "run_tests", cause: "reset",
     trigger_id: `reset:fx-3067-${id}-${i}`, provenance: "declared", origin: "fixture-3067" })));
-  const events = require("../lib/accept-answer-fixture").eventsOf(id);
+  const events = require("../lib/accept-sentinel-fixture").eventsOf(id);
   assert.equal(mod("hooks/workflow-state/reentry").isReentryHeld(events, "run_tests"), true, `control: ${id} is held`);
 }
 caseBegin("accept-gate-before-state-check", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
 test("accept-gate-before-state-check", () => {
-  const cases = [ // [name, seed overrides, answer opts or a raw seq, held]
-    ["held-plain-answer", {}, {}, true],
-    ["unknown-seq", { unsettledDispatch: true }, 999, false],
+  const cases = [ // [name, seed overrides, answer opts, held]
+    ["held-without-over-limit", {}, {}, true],
+    ["over-limit-while-not-held", { unsettledDispatch: true }, { overLimit: true }, false],
+    ["wrong-step", { unsettledDispatch: true }, { step: "review_tests" }, false],
     ["other-accept-kind", { unsettledDispatch: true }, { accept: "run-tests-unrunnable" }, false],
   ];
   for (const [name, extra, o, held] of cases) {
@@ -154,40 +155,28 @@ test("accept-gate-before-state-check", () => {
     const id = F.sid(name);
     F.seedPending(id, Object.assign({ rows: [A], head: F.headOf(repo) }, extra));
     if (held) holdRunTests(id);
-    const cmd = typeof o === "number" ? `echo "<<${F.SENTINEL_NAME}: answer=${o}>>"` : F.answer(id, o).cmd;
     const before = pick(F.runTests(id));
-    const res = F.handle(id, cmd, repo);
+    const res = F.handle(id, F.answer(id, o).cmd, repo);
     assert.notEqual(res.unapplied, "", `${name}: refused (info=${res.info})`);
     assert.doesNotMatch(res.unapplied, /has not settled/, `${name}: the gate answers before the state check`);
     assert.deepEqual(pick(F.runTests(id)), before, `${name}: state unchanged`);
-    assert.equal(F.usedAnswers(id).length, 0, `${name}: nothing consumed`);
+    assert.equal(F.overLimitMarks(id).length, 0, `${name}: no over-limit mark`);
   }
 });
 caseEnd();
 
-// A consumed answer cannot be named twice; a held run_tests passes once with an over-limit answer.
-caseBegin("answer-consumed-once-and-over-limit", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
-test("answer-consumed-once-and-over-limit", () => {
-  const AA = require("../lib/accept-answer-fixture");
-  const repo = F.repo("consumed");
-  const id = F.sid("consumed");
-  F.seedPending(id, { rows: [A, B, P], head: F.headOf(repo) });
-  const ans = F.answer(id);
-  AA.appendRaw(id, [AA.usedEvent(ans.seq, { step: "run_tests", accept: F.ACCEPT_KIND })]);
-  const before = pick(F.runTests(id));
-  const again = F.handle(id, ans.cmd, repo);
-  assert.notEqual(again.unapplied, "", `a consumed answer is refused (info=${again.info})`);
-  assert.deepEqual(pick(F.runTests(id)), before, "consumed: state unchanged");
-  assert.equal(F.usedAnswers(id).length, 1, "still one use");
+// A held run_tests passes with the over-limit marker and leaves exactly one over-limit mark.
+caseBegin("held-over-limit-accept-marks-once", "hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
+test("held-over-limit-accept-marks-once", () => {
   const held = F.repo("held");
   const hid = F.sid("held");
   F.seedPending(hid, { rows: [A], head: F.headOf(held) });
   holdRunTests(hid);
   const over = F.answer(hid, { overLimit: true });
   const res = F.handle(hid, over.cmd, held);
-  assert.equal(res.unapplied, "", `an over-limit answer passes once (info=${res.info})`);
+  assert.equal(res.unapplied, "", `an over-limit accept passes on a held step (info=${res.info})`);
   assert.equal(F.runTests(hid).completion_basis, F.BASIS, "held: approved");
-  assert.deepEqual(F.usedAnswers(hid).map((u) => u.over_limit), [true], "held: the use is over-limit");
+  assert.deepEqual(F.overLimitMarks(hid).map((u) => u.accept), [F.ACCEPT_KIND], "held: one over-limit mark of this kind");
 });
 caseEnd();
 
@@ -245,7 +234,7 @@ caseEnd();
 
 caseBegin("refuse-without-session","hooks/workflow-mark/run-tests-baseline-unobserved-handler.js");
 test("refuse-without-session", () => {
-  const res = F.handle(null, F.sentinel("answer=1"), F.TMP);
+  const res = F.handle(null, F.answer(null).cmd, F.TMP);
   assert.equal(res.handled, true, "handled");
   assert.match(res.unapplied, /session/i, "refused for the missing session");
 });
@@ -283,7 +272,7 @@ test("completion-note-discloses-the-approval", () => {
   const { id, ans } = approve("note");
   const line = String(note.completionNote(F.runTests(id)));
   assert.ok(line.startsWith("- Unverified tests: 2 failing test(s) accepted by the user without a base observation (details: "), line);
-  assert.ok(line.endsWith("; reason: `" + ans.display + "`)"), `ends with the answer's display: ${line}`);
+  assert.ok(line.endsWith("`)") && line.includes(ans.text), `ends with the recorded reason, carrying the explanation: ${line}`);
   for (const d of [A[2], B[2]]) assert.ok(line.includes(d), `names ${d}: ${line}`);
   assert.ok(!line.includes(P[2]) && !line.includes("\n"), `one line, no proof row: ${line}`);
 });
@@ -424,7 +413,7 @@ caseEnd();
 const RA = (step, reason) => `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: ${reason}>>"`;
 const RA_CASES = [ // [name, command, strict match expected]
   ["valid", RA("run_tests", REASON), true],
-  ["valid-answer-form", RA("run_tests", "answer=12"), true],
+  ["valid-accept-reason-form", RA("run_tests", "step=run_tests kind=reentry-approval over-limit user ok"), true],
   ["valid-plan-step", RA("outline", "abc"), true],
   ["step-upper-case", RA("RUN_TESTS", REASON), false],
   ["step-empty", RA("", REASON), false],
@@ -456,15 +445,18 @@ test("workflow-mark-dispatches-reentry-approved", () => {
     const sid = X.session("ra", "run_tests", []);
     X.F.append(sid, [1, 2, 3].map((i) => X.reentryEv("run_tests", "reset", `reset:fx-ra-${i}`)));
     assert.equal(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, "fixture: run_tests is held");
-    // #3249: the reason names an over-limit human answer; its display text is the recorded reason.
-    const AA = require("../lib/accept-answer-fixture");
-    const seq = AA.seedAnswer(sid, { step: "run_tests", accept: "reentry-approval", overLimit: true });
-    const r = runMark(bashPayload(RA("run_tests", `answer=${seq}`), { sid, cwd: E.REPO }), { cwd: E.REPO, env: X.childEnv(E) });
+    // #3262: a held step's reason carries the over-limit marker; the explanation is recorded and the
+    // reentry_approval itself carries the over-limit mark (no answer_seq any more).
+    const AS = require("../lib/accept-sentinel-fixture");
+    const text = "the user approved one more run_tests pass";
+    const reason = AS.reason("run_tests", "reentry-approval", { overLimit: true, text });
+    const r = runMark(bashPayload(RA("run_tests", reason), { sid, cwd: E.REPO }), { cwd: E.REPO, env: X.childEnv(E) });
     assert.doesNotMatch(r.stdout + r.stderr, /no handler for this sentinel/, "a handler is registered");
     const rec = X.ofKind(sid, "reentry_approval", "run_tests");
     assert.equal(rec.length, 1, `one reentry_approval via workflow-mark.js: ${JSON.stringify(rec)} rc=${r.code} ${r.stdout}${r.stderr}`);
-    assert.equal(rec[0].reason, AA.display(seq, AA.question("run_tests", "reentry-approval", true)), "the answer's display is recorded");
-    assert.equal(rec[0].answer_seq, seq, "answer_seq is recorded");
+    assert.ok(String(rec[0].reason || "").includes(text), `the explanation is recorded: ${rec[0].reason}`);
+    assert.equal(rec[0].answer_seq, undefined, "no answer_seq is recorded");
+    assert.equal(rec[0].over_limit, true, "the reentry_approval carries the over-limit mark");
     assert.equal(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), false, "the hold is released");
   } finally { E.cleanup(); }
 });

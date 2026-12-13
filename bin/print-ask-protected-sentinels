@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+"use strict";
+// bin/print-ask-protected-sentinels — stamp the ask-protected sentinel set out of its SSOT (#3262).
+//
+// settings.json permissions.ask holds one `<<WORKFLOW_` row per ask-protected sentinel, and the
+// hooks refuse to approve exactly that set; when the two drift, a sentinel either loses its prompt or
+// a hook guards a sentinel the user is never asked about. Both are derived from
+// hooks/lib/sentinel-patterns/ask-protected.js. --settings-ask-rows prints the rows as JSON string
+// literals (one per line, ready for settings.json); --names prints the sentinel names one per line.
+
+const path = require("path");
+const { ASK_PROTECTED } = require(
+  path.join(__dirname, "..", "hooks", "lib", "sentinel-patterns", "ask-protected.js")
+);
+
+const USAGE = "usage: print-ask-protected-sentinels --settings-ask-rows | --names";
+
+function main(argv) {
+  const mode = argv[0];
+  if (mode === "--settings-ask-rows") {
+    process.stdout.write(ASK_PROTECTED.map((e) => JSON.stringify(e.askRow) + ",").join("\n") + "\n");
+    return 0;
+  }
+  if (mode === "--names") {
+    process.stdout.write(ASK_PROTECTED.map((e) => "WORKFLOW_" + e.name + (e.prefix ? "*" : "")).join("\n") + "\n");
+    return 0;
+  }
+  process.stderr.write(USAGE + "\n");
+  return 2;
+}
+
+process.exit(main(process.argv.slice(2)));

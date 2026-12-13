@@ -153,16 +153,16 @@ function warningsTombstoneFields() {
 // without a manifest it stays reopened (fail-closed: the commit gate needs the manifest).
 // opts.fingerprint is the current manifest's digest, computed by the caller so state-io
 // never requires workflow-gate; reviewRecoveryEvidence pins the newer evidence to it.
-// opts.answerSeq (the sentinel path, #3249) runs acceptGate first: a refusal writes nothing
-// (GATE_REFUSED, reason in opts.gateError); a pass records the answer's display as the reason and
-// consumes the answer only when something is cleared.
+// opts.acceptReason (the sentinel path, #3262) runs acceptGate first: a refusal writes nothing
+// (GATE_REFUSED, reason in opts.gateError); a pass records the reason's text and, at the reentry
+// limit, stamps the over-limit mark on the batch only when something is cleared.
 function clearReviewTestsWarnings(sessionId, reason, manifest, opts = {}) {
   assertValidSessionId(sessionId); // explicit guard: readState's try-catch swallows errors
   if (!readState(sessionId)) return CLEAR_OUTCOME.NO_STATE; // fail-open: nothing to clear
   const files = manifestFiles(manifest) ? manifest : null;
   const origin = "clear-review-tests-warnings";
   const ann = (key, value, provenance, o = origin) => ({ kind: "step_annotation", step: "review_tests", key, value, provenance, origin: o });
-  const gated = !!opts && Object.prototype.hasOwnProperty.call(opts, "answerSeq");
+  const gated = !!opts && Object.prototype.hasOwnProperty.call(opts, "acceptReason");
   let outcome = CLEAR_OUTCOME.NOTHING_TO_CLEAR;
   events.appendEvents(sessionId, (_events, current) => {
     const out = clearBatch(sessionId, _events, current, { reason, files, ann, opts, gated });
@@ -175,19 +175,20 @@ function clearReviewTestsWarnings(sessionId, reason, manifest, opts = {}) {
 function clearBatch(sessionId, _events, current, c) {
   const { files, ann, opts } = c;
   let reason = c.reason;
-  let used = [];
+  let gate = null;
   if (c.gated) {
-    const { acceptGate, usedEventOf } = require("../reentry/accept-gate");
-    const gate = acceptGate(_events, { step: "review_tests", accept: "review-tests-warnings", answerSeq: opts.answerSeq });
+    const { acceptGate } = require("../reentry/accept-gate");
+    gate = acceptGate(_events, { step: "review_tests", kind: "review-tests-warnings", reason: opts.acceptReason });
     if (gate.error) {
       opts.gateError = gate.error;
       return { outcome: CLEAR_OUTCOME.GATE_REFUSED, events: [] };
     }
     reason = gate.display;
-    used = [usedEventOf(gate, "clear-review-tests-warnings")];
   }
   const r = clearBranch(sessionId, current, { reason, files, ann, opts });
-  return { outcome: r.outcome, events: r.events.length ? [...r.events, ...used] : [] };
+  if (!r.events.length) return { outcome: r.outcome, events: [] };
+  const { stampOverLimit } = require("../reentry/accept-gate");
+  return { outcome: r.outcome, events: gate ? stampOverLimit(r.events, gate) : r.events };
 }
 
 function clearBranch(sessionId, current, c) {

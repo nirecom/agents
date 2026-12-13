@@ -20,11 +20,16 @@ const {
   formatStructureViolations,
 } = require("./lib/plan-artifact-lang");
 
+// #3262: the parsed input outlives main() so the fail-open catch path still hands the
+// guard its ctx — a throw after a good parse approves unless an ask sentinel is present.
+let parsedInput;
+
 function main() {
   const input = readStdinJson();
-  if (!input || typeof input !== "object") return approve();
+  parsedInput = input;
+  if (!input || typeof input !== "object") return approve(input);
   const targets = collectEditTargets(input.tool_name, input.tool_input);
-  if (targets.length === 0) return approve();
+  if (targets.length === 0) return approve(input);
 
   // Do not early-return on a non-strict policy: canonical-heading checks run
   // regardless of policy (#2338). lintPlanArtifactText only runs body-language
@@ -48,7 +53,7 @@ function main() {
     total += violations.length;
     hits.push({ base: path.basename(resolved), editIndex: t.editIndex, violations });
   }
-  if (hits.length === 0 && structureHits.length === 0) return approve();
+  if (hits.length === 0 && structureHits.length === 0) return approve(input);
 
   const sections = [];
   if (hits.length > 0) {
@@ -77,5 +82,5 @@ function main() {
 try {
   main();
 } catch (e) {
-  approve();
+  approve(parsedInput);
 }

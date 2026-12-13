@@ -17,17 +17,19 @@ function joinField(results, field) {
 /**
  * @param {Array<{decision: string, reason?: string, systemMessage?: string,
  *                additionalContext?: string, omitOutput?: boolean}>} results
+ * @param {object} [input] the hook input; allow / approve go through the ask-protected guard with it,
+ *   so a missing input turns them into none (#3262)
  * @returns {object|null} the output object, or null when nothing is to be printed
  */
-function mergeResults(results) {
+function mergeResults(results, input) {
   const list = (results || []).filter(Boolean);
   const winner = list.reduce((best, result) => (rankOf(result) > rankOf(best) ? result : best), { decision: "none" });
   if (winner.decision === "deny") return output.deny(winner.reason);
   const extras = { systemMessage: joinField(list, "systemMessage"), additionalContext: joinField(list, "additionalContext") };
   switch (winner.decision) {
     case "ask": return output.ask(winner.reason, extras);
-    case "allow": return output.allow(winner.reason, extras);
-    case "approve": return output.approve(extras);
+    case "allow": return output.allow({ input }, winner.reason, extras);
+    case "approve": return output.approve({ input }, extras);
     default:
       if (list.length > 0 && list.every((result) => result.omitOutput === true)) return null;
       return output.none(extras);

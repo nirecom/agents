@@ -56,17 +56,20 @@ function assertReapprovalReason(reason, approvalHead, currentHead, label) {
   }
 }
 
-// #3183: the main conversation runs the sentinel after the user's reply, and the dialog Allow records it.
+// #3183: the main conversation runs the sentinel, never the user, and the dialog Allow records it.
+// #3262: that Allow is the one approval, so no reply is awaited before the run.
 function assertExecutorWording(reason, label) {
   const { APPROVAL_SENTINEL_FORM } = mod("bin/workflow/lib/run-tests-baseline-evidence/approval.js");
   assert.ok(reason.includes("main conversation"), `${label}: names the main conversation as the runner: ${reason}`);
   assert.ok(reason.includes("permission dialog"), `${label}: names the permission dialog: ${reason}`);
   assert.ok(!reason.includes("ask the user to approve again with"), `${label}: no user-emits wording: ${reason}`);
-  const reply = reason.indexOf("reply that they do");
+  assert.ok(reason.includes("the user does not run it"), `${label}: says the user does not run it: ${reason}`);
+  assert.ok(!reason.includes("reply that they do"), `${label}: awaits no user reply: ${reason}`);
+  const explain = reason.indexOf("in CONV_LANG why the approval is needed again");
   const run = reason.indexOf(`run ${APPROVAL_SENTINEL_FORM}`);
   const allow = reason.indexOf("Allow in the permission dialog");
-  assert.ok(reply >= 0 && run > reply && allow > run,
-    `${label}: the user's reply, then the run of the sentinel, then the dialog Allow (${reply}, ${run}, ${allow}): ${reason}`);
+  assert.ok(explain >= 0 && run > explain && allow > run,
+    `${label}: the explanation, then the run of the sentinel, then the dialog Allow (${explain}, ${run}, ${allow}): ${reason}`);
 }
 
 caseBegin("head-moved-after-approval-blocks","hooks/workflow-gate/commit-gate-steps.js");

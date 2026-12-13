@@ -15,6 +15,8 @@ const { isUnderPath } = require("./lib/path-match");
 const { recordGuardReject } = require("./lib/rtk-guard-audit");
 const { isUnderNativeIsolation } = require("./lib/native-isolation");
 const { readHookInput } = require("./lib/read-stdin");
+const output = require("./lib/permission-decision-output");
+const { askProtectedNamesIn } = require("./lib/sentinel-patterns/ask-protected");
 
 const DELEGATE_TIMEOUT_MS = 3000;
 
@@ -352,7 +354,16 @@ function delegateToRtkHook(rtkBin, input, opts = {}) {
   if (hso.updatedInput && typeof hso.updatedInput.command === "string") {
     hso.updatedInput.command = substituteRtkHead(hso.updatedInput.command, rtkBin);
   }
-  return out;
+  // #3262: the legacy top-level approve is a working allow too, so it takes the same guard.
+  if (hso.permissionDecision !== "allow" && out.decision !== "approve") return out;
+  // #3262: an allow must not cover a rewrite that introduces an ask-protected sentinel.
+  if (askProtectedNamesIn((hso.updatedInput && hso.updatedInput.command) || "").length > 0) return passthrough();
+  // An approve beside an explicit ask/deny stays as is: never widened to an allow.
+  if (hso.permissionDecision !== undefined && hso.permissionDecision !== "allow") return out;
+  // #3262: the delegate's allow is rebuilt through the guarded builder, like every PreToolUse allow.
+  return output.allow({ input }, hso.permissionDecisionReason || out.reason, {
+    updatedInput: hso.updatedInput, systemMessage: out.systemMessage, additionalContext: hso.additionalContext,
+  });
 }
 
 function loadReadState() {
@@ -364,6 +375,8 @@ function decide(input, opts = {}) {
     if (!input || input.tool_name !== "Bash") return passthrough();
     const cmd = input.tool_input && input.tool_input.command;
     if (typeof cmd !== "string" || !cmd.trim()) return passthrough();
+    // #3262: an ask-protected sentinel never reaches the delegate, so its allow cannot skip the prompt.
+    if (askProtectedNamesIn(cmd).length > 0) return passthrough();
     const rtkOn = opts.rtkOn !== undefined ? opts.rtkOn : isRtkEnabled();
     if (!rtkOn) return passthrough();
     const rtkBin = opts.rtkBin !== undefined

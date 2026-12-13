@@ -45,25 +45,6 @@ function recordUpstreamBPending(input, toolInput, dialogId, route) {
   } catch (_e) { /* no pending entry means no B record */ }
 }
 
-// #3249 S2-2: for the accept dialog, leave a pending entry (its own file) that record-accept-answer.js
-// pairs by tool_use_id; the payload is decoded there.
-function recordAcceptAnswerPending(input, toolInput, dialogId, route) {
-  try {
-    const src = require("./lib/accept-answer-source");
-    const sid = typeof input.session_id === "string" ? input.session_id : "";
-    if (dialogId !== src.DIALOG_ID || !/^[A-Za-z0-9_-]+$/.test(sid)) return;
-    if (typeof input.tool_use_id !== "string" || !input.tool_use_id) return;
-    const meta = toolInput.metadata && typeof toolInput.metadata === "object" ? toolInput.metadata : {};
-    const ap = require("./lib/askuser-pending");
-    const store = ap.pendingStore(ap.ACCEPT_ANSWER_PENDING_KIND);
-    store.addPending(sid, {
-      tool_use_id: input.tool_use_id, dialog_id: dialogId, payload: typeof meta.source === "string" ? meta.source : null,
-      questions: Array.isArray(toolInput.questions) ? toolInput.questions : [], route: String(route),
-      input_had_answers: toolInput.answers != null, at: new Date().toISOString(),
-    });
-  } catch (_e) { /* no pending entry means no accept answer */ }
-}
-
 async function main() {
   const r = require("./lib/read-stdin").readHookInput();
   if (r.kind !== "ok" || !r.input || r.input.tool_name !== "AskUserQuestion") return;
@@ -89,16 +70,13 @@ async function main() {
   });
   recordApprovalPending(input, toolInput, d.route);
   recordUpstreamBPending(input, toolInput, d.dialogId, d.route);
-  recordAcceptAnswerPending(input, toolInput, d.dialogId, d.route);
   if (d.route !== "answered" || !d.answers) return;
-  process.stdout.write(JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "allow",
-      permissionDecisionReason: "Jev answered the dialog from the conversation (pre-tool-use-askuser-jev.js)",
-      updatedInput: Object.assign({}, toolInput, { answers: d.answers }),
-    },
-  }) + "\n");
+  // #3262: allow goes through the guarded builder, like every PreToolUse allow.
+  process.stdout.write(JSON.stringify(require("./lib/permission-decision-output").allow(
+    { input },
+    "Jev answered the dialog from the conversation (pre-tool-use-askuser-jev.js)",
+    { updatedInput: Object.assign({}, toolInput, { answers: d.answers }) },
+  )) + "\n");
 }
 
 main().then(() => process.exit(0), () => process.exit(0));

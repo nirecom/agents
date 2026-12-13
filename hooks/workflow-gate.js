@@ -16,9 +16,11 @@ const { isCommitCommand, extractCommitSegmentText } = require("./lib/commit-dete
 const { parse } = require("./lib/command-ir");
 // #2256 S5-a1: command-tool normalization + sentinel decomposition shared with
 // workflow-mark.js (SSOT: hooks/lib/tool-command-text.js, sentinel-command.js).
-const { isCommandTool, commandListOf } = require("./lib/tool-command-text");
+const { isCommandTool, isShellTool, commandListOf } = require("./lib/tool-command-text");
 const { scannableCommandListOf } = require("./lib/scannable-command-list");
 const { analyzeSentinelCommand } = require("./lib/sentinel-command");
+const { acceptedFormViolation } = require("./lib/sentinel-patterns/ask-protected");
+const { nonCommandShellViolation } = require("./lib/sentinel-patterns/launch-form");
 const { isBaselineEvidenceInternalCommand } = require("./lib/workflow-driver-commands");
 
 // Which steps the commit gate checks: workflow-gate/commit-gate-steps.js (SSOT: step-table.js).
@@ -55,8 +57,11 @@ function emitDecision(out) {
   process.exit(0);
 }
 
+// #3262: approve is guarded by the hook input, so a call carrying an ask-protected sentinel
+// (USER_VERIFIED included, after the TR5 / PM review pass) yields none and the ask prompt shows.
+let _gateInput;
 function approve() {
-  emitDecision({ decision: "approve" });
+  emitDecision(require("./lib/permission-decision-output").approve({ input: _gateInput }));
 }
 
 function block(reason, extras = undefined) {
@@ -127,6 +132,7 @@ if (require.main === module) {
     block("workflow-gate: failed to parse hook input — commit blocked (fail-safe).");
   }
 
+  _gateInput = input;
   const toolName = input.tool_name;
   const toolInput = input.tool_input || {};
   const sessionId = input.session_id;
@@ -137,6 +143,14 @@ if (require.main === module) {
     cwd: typeof toolInput.cwd === "string" ? toolInput.cwd : undefined,
     repoResolved: undefined,
   };
+
+  // NON-COMMAND SHELL TOOLS (#3262): PowerShell / Monitor get only the sentinel refusal, above WORKFLOW_OFF.
+  // No other gate runs for them yet (#2551); a plain call gets no output, since an approve skips the prompt.
+  if (isShellTool(toolName) && !isCommandTool(toolName)) {
+    const shellViolation = nonCommandShellViolation(toolName, toolInput);
+    if (shellViolation) block(`workflow-gate: ${shellViolation}`);
+    process.exit(0);
+  }
 
   // RELEASE REFUSAL (#2527 4-3, J-1): AUTO_MERGE_PR=off + pull_request refuses Claude's own
   // merge to a protected branch. It MUST stay above the WORKFLOW_OFF approve below so no
@@ -182,6 +196,17 @@ if (require.main === module) {
     block("workflow-gate: `run-tests-baseline-evidence record` is internal to bin/run-tests-baseline — run bin/run-tests-baseline instead.");
   }
 
+  // ASK-PROTECTED FORM GUARD (#3262): an ask-protected sentinel takes effect only as a standalone
+  // Bash echo, the one form its permissions.ask row matches. workflow-mark.js is the backstop.
+  const askFormViolation = acceptedFormViolation(toolName, toolInput);
+  if (askFormViolation) {
+    block(
+      `workflow-gate: ${askFormViolation}\n` +
+      "Fix: re-emit the same sentinel on its own, as a standalone Bash call whose whole command is the echo;\n" +
+      "run any other command in a separate call."
+    );
+  }
+
   // SENTINEL GUARD (#382): block exactly what workflow-mark.js (PostToolUse) would
   // silently drop. analyzeSentinelCommand decomposes the call identically for both
   // layers — Bash/runInTerminal `&&` chains stay order-independent all-or-nothing,
@@ -198,7 +223,8 @@ if (require.main === module) {
     if (!sentinelAnalysis.clean) {
       block(
         "workflow-gate: sentinel command chained with non-sentinel via `&&` is blocked.\n" +
-        "Sentinel echoes must be standalone Bash calls (or chained only with other sentinels).\n" +
+        "Sentinel echoes must be standalone Bash calls; only sentinels that are not ask-protected\n" +
+        "may be chained with other such sentinels (ask-protected ones are always standalone).\n" +
         "Without this guard, workflow-mark.js (PostToolUse) splits on `&&` and applies\n" +
         "all-or-nothing dispatch (issue #110): when even one part is not a recognized\n" +
         "sentinel, ALL state updates are silently dropped. This includes the case where\n" +
@@ -257,7 +283,7 @@ if (require.main === module) {
         .some((el) => isMergeToProtectedCommand(el).hit);
       if (hasMergeInCall) {
         block(
-          "workflow-gate: a merge command in the same runCommands as <<WORKFLOW_USER_VERIFIED>> is blocked.\n" +
+          "workflow-gate: a merge command in the same call as <<WORKFLOW_USER_VERIFIED>> is blocked.\n" +
           "Emit the sentinel in a separate Bash call before the merge."
         );
       }

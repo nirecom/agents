@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-state/state-io/review-tests.js, hooks/workflow-mark/review-tests-handler.js
-// Tags: TL2, workflow, review-tests, warnings-accepted, recovery, fallback-raw, scope:issue-specific, unreviewed, accept-answer
+// Tags: TL2, workflow, review-tests, warnings-accepted, recovery, fallback-raw, scope:issue-specific, unreviewed, accept-sentinel
 // #2664 item 2 — WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED recovers an in_progress review_tests not
 // only after a terminal exit (rc 2/6) but also after exit 1/5 (continuing marker) and after an
 // exit 3 fallback (any verdict since #3123 D3) — each only while the review scope still matches the
@@ -34,9 +34,9 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const STATE = process.env.WORKFLOW_STATE_DIR;
 const PLANS = process.env.WORKFLOW_PLANS_DIR;
-const A = require("../lib/accept-answer-fixture");
-// accept(sid) -> the ACCEPTED sentinel naming a freshly seeded accept-dialog answer (#3249: answer=<seq>).
-const accept = (sid) => A.sentinelLine("WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED", A.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" }));
+const A = require("../lib/accept-sentinel-fixture");
+// accept(_sid) -> the ACCEPTED sentinel with its accept reason (#3262: the user approves it in the ask prompt).
+const accept = (_sid) => A.sentinelLine("WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED", "review_tests", "review-tests-warnings");
 const NOTHING = "nothing to accept";
 const UNREVIEWED = "test-review-unreviewed.txt";
 const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
@@ -299,7 +299,7 @@ test("T-RT11 (C2): re-sending the ACCEPTED sentinel after a recovery changes nei
     seed(sid);
     ownWsid(wsid, sid);
     arrange(sid, d, wsid);
-    const cmd = accept(sid); // the replay re-sends this same answer=<seq>
+    const cmd = accept(sid); // the replay re-sends this same sentinel
     const out1 = send(sid, d, wsid, { cmd });
     assert.strictEqual(status(sid), "complete", `${label}: recovered (${out1})`);
     const [after1, after1RT] = [rawState(sid), reviewTests(sid)];

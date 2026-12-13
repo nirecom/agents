@@ -118,10 +118,12 @@ assert_eq "$HK_RC" "0"
 assert_eq "$(printf '%s\n' "$HK_ERR" | grep -c .)" "1"
 case_end
 
-case_begin "malformed-stdin-approves" "hooks/block-case-markers.js"
+# #3262: unreadable stdin gives no decision (an approve could skip a permissions.ask row), never a block.
+case_begin "malformed-stdin-no-decision" "hooks/block-case-markers.js"
 printf 'not json {' > "$PAYLOAD_FILE"
 hk_run
-assert_decision "malformed-stdin-approves" approve
+assert_decision "malformed-stdin-no-decision" none
+assert_eq "${HK_OUT//[[:space:]]/}" "{}"
 assert_eq "$HK_RC" "0"
 case_end
 

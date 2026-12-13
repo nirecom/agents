@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-state/record-step-verdict.js
-// Tags: TL2, hooks, run-tests, workflow-state, exit-paths, accept-answer, scope:issue-specific
+// Tags: TL2, hooks, run-tests, workflow-state, exit-paths, accept-sentinel, scope:issue-specific
 // #2472 T5 (ARP-EXBG): the refusal of a run_tests completion leaves every exit open. A skipped
 // transition still writes the run_outcome=null tombstone; the docs-only RUN_TESTS_NOT_NEEDED
 // skip and a WORKFLOW_OFF commit both still pass after a refusal.
@@ -9,7 +9,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const F = require("../../lib/run-tests-outcome-fixture");
-const A = require("../../lib/accept-answer-fixture");
+const A = require("../../lib/accept-sentinel-fixture");
 const { check, eq, show, errText, seedPrefix, seed, status, note, runTests, mod } = F;
 
 const verdict = () => mod("hooks/workflow-state/record-step-verdict.js");
@@ -131,10 +131,9 @@ function unrunnableAcceptedAfterRefusal() {
     seedUnrunnablePending(sid);
     seen.pre = runTests(sid);
     seen.first = refuse(sid);
-    // #3249: the sentinel names a human accept-dialog answer (answer=<seq>), seeded by the fixture.
-    const answerSeq = A.seedAnswer(sid, { step: "run_tests", accept: "run-tests-unrunnable" });
+    // #3262: the sentinel carries the accept reason; the user approves it in the permissions.ask prompt.
     mod("hooks/workflow-mark/run-tests-accept-handler.js").handle({
-      cmd: A.sentinelLine("WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED", answerSeq), sessionId: sid, repoCwd: F.tmp(),
+      cmd: A.sentinelLine("WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED", "run_tests", "run-tests-unrunnable"), sessionId: sid, repoCwd: F.tmp(),
       pushMessage: (m) => msgs.push(m), pushUnapplied: (m) => msgs.push(`FATAL ${m}`), signalFatal: (m) => msgs.push(`FATAL ${m}`),
     });
     seen.accepted = runTests(sid);

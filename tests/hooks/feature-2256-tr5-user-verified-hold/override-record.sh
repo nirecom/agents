@@ -65,8 +65,9 @@ assert_ne "7: the record is timestamped" "$(state_field audit.block_overrides.0.
 assert_match "8: a warning finding records the override" "$(findings_json)" '"severity":"warning"'
 
 # --- 9-10: with the override in place the hold is released ---
+# #3262: USER_VERIFIED is ask-protected, so a released / passing sentinel is 'none' (the ask row decides), not approve.
 out="$(gate "$SENTINEL_UV")"
-assert_eq "9: the recorded override releases the TR5 hold" "$(decision_of "$out")" "approve"
+assert_eq "9: the recorded override releases the TR5 hold" "$(decision_of "$out")" "none"
 assert_eq "10: releasing the hold arms no audit run" "$(state_field audit.audit_phase)" "null"
 
 # --- 11-13: a reason under 20 characters is refused ---
@@ -92,7 +93,7 @@ printf 'changed by the developer after the override\n' > "$REPO/seed.txt"
 assert_ne "18: the code change moves the freshness key" \
     "$(fresh_key)" "$(state_field audit.block_overrides.0.freshness_key)"
 out="$(gate "$SENTINEL_UV")"
-assert_ne "19: a code diff invalidates the override" "$(decision_of "$out")" "approve"
+assert_ne "19: a code diff invalidates the override" "$(decision_of "$out")" "none"
 assert_match "20: the invalidated override re-arms an audit run" \
     "$(state_field audit.audit_run_id)" '^run-[0-9]{4}$'
 printf 'seed\n' > "$REPO/seed.txt"
@@ -101,12 +102,12 @@ printf 'seed\n' > "$REPO/seed.txt"
 seed_state "$(terminal_run BLOCK "$(fresh_key)")" >/dev/null
 record run-0011 "$REASON_OK" >/dev/null
 assert_eq "21: the override holds while nothing has moved" \
-    "$(decision_of "$(gate "$SENTINEL_UV")")" "approve"
+    "$(decision_of "$(gate "$SENTINEL_UV")")" "none"
 write_plans i1 o1 "$DETAIL_BODY
 - override-invalidator.txt
 "
 out="$(gate "$SENTINEL_UV")"
-assert_ne "22: a detail.md-only edit invalidates the override (C1)" "$(decision_of "$out")" "approve"
+assert_ne "22: a detail.md-only edit invalidates the override (C1)" "$(decision_of "$out")" "none"
 assert_match "23: the plan edit re-arms an audit run" \
     "$(state_field audit.audit_run_id)" '^run-[0-9]{4}$'
 write_plans
@@ -126,7 +127,7 @@ OV="$(state_field audit.block_overrides)"
 seed_state "$(two_terminal_runs BLOCK "$FK_OV" BLOCK "$OV")" >/dev/null
 out="$(gate "$SENTINEL_UV")"
 assert_ne "24: a TR5-scoped override does not release a later TR6 BLOCK" \
-    "$(decision_of "$out")" "approve"
+    "$(decision_of "$out")" "none"
 assert_match "25: the override is preserved in state (the guard, not a lost record, blocks)" \
     "$OV" '"run_id":"run-0011"'
 assert_match "26: the deny cites the unresolved BLOCK, not a missing override" \

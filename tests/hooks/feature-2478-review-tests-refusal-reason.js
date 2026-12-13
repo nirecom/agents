@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-mark/review-tests-handler.js, hooks/workflow-state/state-io/review-tests.js
-// Tags: TL2, feature-2478, feature-3123, workflow, review-tests, warnings-accepted, refusal-reason, scope:issue-specific, accept-answer, table-driven
+// Tags: TL2, feature-2478, feature-3123, workflow, review-tests, warnings-accepted, refusal-reason, scope:issue-specific, accept-sentinel, table-driven
 // #3123 T9 (S5-b): a refused WARNINGS_ACCEPTED whose evidence names a reason (fallback-raw-unowned)
 // says that reason and the way forward instead of "nothing to accept"; no evidence at all keeps the
 // old message. The fallback-3 acceptance reports "exit 3, fallback ended without a recorded round".
@@ -30,11 +30,13 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const STATE = process.env.WORKFLOW_STATE_DIR;
 const PLANS = process.env.WORKFLOW_PLANS_DIR;
-const A = require("../lib/accept-answer-fixture");
+const A = require("../lib/accept-sentinel-fixture");
 const SENTINEL = "WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED";
-// #3249: the sentinel names a human accept-dialog answer; FREE_TEXT is the retired form.
+// #3262: the sentinel carries `step=review_tests kind=review-tests-warnings <text>`, approved by the user
+// in the permissions.ask prompt; FREE_TEXT has no step=/kind= and is refused.
 const FREE_TEXT = `echo "<<${SENTINEL}: user accepts remaining gaps>>"`;
-const answerCmd = (sid) => A.sentinelLine(SENTINEL, A.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" }));
+const ACCEPT_TEXT = "user accepts the remaining review gaps";
+const answerCmd = () => A.sentinelLine(SENTINEL, "review_tests", "review-tests-warnings", { text: ACCEPT_TEXT });
 const ev =require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
 
 const git = (dir, ...a) => {
@@ -88,7 +90,7 @@ function glossary(sid, d) {
     { cwd: d, env: Object.assign({}, process.env, { CLAUDE_PROJECT_DIR: d }), encoding: "utf8", timeout: 60000 });
 }
 // send(sid, d, cmd) -> stdout+stderr of the real workflow-mark.js hook on the ACCEPTED sentinel
-// (default: a freshly seeded answer named as answer=<seq>).
+// (default: a well-formed accept reason).
 function send(sid, d, cmd) {
   glossary(sid, d);
   const command = cmd || answerCmd(sid);
@@ -149,33 +151,29 @@ test("S5-b: rc 3 with an owned newer raw is accepted as 'exit 3, fallback ended 
 });
 caseEnd();
 
-// #3249 S4-2: the acceptance names a human accept-dialog answer. Each recovering path consumes it once
-// (accept_answer_used) and records the display text as the reason; a refusal consumes nothing.
-const used = (sid) => A.ofKind(sid, "accept_answer_used");
+// #3262: each recovering path records the accept reason text; review_tests is not held here, so the
+// accept leaves no over-limit mark; a refusal records nothing.
+const marks = (sid) => A.overLimitMarks(sid, "review_tests");
 const reasonOf = (sid) => {
   const s = require(path.join(ROOT, "hooks", "workflow-state")).readState(sid);
   return ((s && s.steps && s.steps.review_tests) || {}).warnings_accepted_reason;
 };
-function expectConsumedOnce(sid, label) {
-  const u = used(sid);
-  assert.strictEqual(u.length, 1, `${label}: one accept_answer_used: ${JSON.stringify(u)}`);
-  const answer = A.ofKind(sid, "accept_answer").find((e) => e.seq === u[0].answer_seq);
-  assert.ok(answer, `${label}: the used event names the seeded answer`);
-  assert.deepStrictEqual([u[0].step, u[0].accept], ["review_tests", "review-tests-warnings"], label);
-  assert.strictEqual(reasonOf(sid), A.display(answer.seq, answer.question), `${label}: the reason is the display text`);
+function expectAccepted(sid, label) {
+  assert.ok(String(reasonOf(sid) || "").includes(ACCEPT_TEXT), `${label}: the reason keeps the accept text: ${reasonOf(sid)}`);
+  assert.deepStrictEqual(marks(sid), [], `${label}: not held, no over-limit mark`);
 }
 
-caseBegin("accept-answer-consumed-once", "hooks/workflow-mark/review-tests-handler.js");
-test("(b) in_progress fallback evidence: answer=<seq> completes review_tests and consumes the answer once", () => {
+caseBegin("accept-sentinel-recovers", "hooks/workflow-mark/review-tests-handler.js");
+test("(b) in_progress fallback evidence: the accept reason completes review_tests", () => {
   const d = repo();
   const sid = sidOf("ab");
   seed(sid);
   fallbackRaw(sid, marker(sid, "3", fp(d, sid)));
   const out = send(sid, d);
   assert.strictEqual(status(sid), "complete", out);
-  expectConsumedOnce(sid, "(b)");
+  expectAccepted(sid, "(b)");
 });
-test("(c) a complete review_tests with warnings: answer=<seq> clears them and consumes the answer once", () => {
+test("(c) a complete review_tests with warnings: the accept reason clears them", () => {
   const d = repo();
   const sid = sidOf("ac");
   seed(sid);
@@ -186,20 +184,20 @@ test("(c) a complete review_tests with warnings: answer=<seq> clears them and co
   const out = send(sid, d);
   const st = require(path.join(ROOT, "hooks", "workflow-state")).readState(sid).steps.review_tests;
   assert.ok(!st.warnings_summary, `warnings cleared: ${out}`);
-  expectConsumedOnce(sid, "(c)");
+  expectAccepted(sid, "(c)");
 });
-test("no recovering path (no evidence): the answer is not consumed", () => {
+test("no recovering path (no evidence): nothing recorded", () => {
   const d = repo();
   const sid = sidOf("an");
   seed(sid);
   const out = send(sid, d);
   assert.strictEqual(status(sid), "in_progress", out);
-  assert.deepStrictEqual(used(sid), [], `nothing consumed: ${out}`);
+  assert.deepStrictEqual(marks(sid), [], `no over-limit mark: ${out}`);
 });
 caseEnd();
 
 caseBegin("free-text-and-gate-refusals-keep-state", "hooks/workflow-mark/review-tests-handler.js");
-test("the retired free-text reason is refused, points at bin/accept-approval-dialog, and keeps state and the #1361 marker", () => {
+test("a reason without step=/kind= is refused, shows the accept reason form, and keeps state and the #1361 marker", () => {
   const d = repo();
   const sid = sidOf("ft");
   seed(sid);
@@ -207,32 +205,27 @@ test("the retired free-text reason is refused, points at bin/accept-approval-dia
   fallbackRaw(sid, m);
   const out = send(sid, d, FREE_TEXT);
   assert.strictEqual(status(sid), "in_progress", out);
-  assert.match(out, /accept-approval-dialog/, `names the dialog CLI: ${out}`);
-  assert.match(out, /answer=/, `names the new form: ${out}`);
+  assert.match(out, /step=review_tests kind=review-tests-warnings/, `shows the accept reason form: ${out}`);
+  assert.doesNotMatch(out, /accept-approval-dialog/, `no longer points at the dialog CLI: ${out}`);
   assert.ok(fs.existsSync(m), "the marker is kept");
 });
-test("GATE_REFUSED (unknown seq, another accept kind, a consumed answer): state, marker and answers unchanged", () => {
+test("GATE_REFUSED (retired answer=<seq>, wrong step, wrong kind, over-limit while not held): state and marker unchanged", () => {
   const ROWS = [
-    ["unknown seq", () => A.sentinelLine(SENTINEL, 999)],
-    ["another accept kind", (sid) => A.sentinelLine(SENTINEL, A.seedAnswer(sid, { step: "run_tests", accept: "run-tests-unrunnable" }))],
-    ["a consumed answer", (sid) => {
-      const seq = A.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" });
-      A.appendRaw(sid, [A.usedEvent(seq, { step: "review_tests", accept: "review-tests-warnings" })]);
-      return A.sentinelLine(SENTINEL, seq);
-    }],
+    ["retired answer=<seq>", `echo "<<${SENTINEL}: answer=12>>"`],
+    ["wrong step", A.sentinelLine(SENTINEL, "run_tests", "review-tests-warnings", { text: ACCEPT_TEXT })],
+    ["wrong kind", A.sentinelLine(SENTINEL, "review_tests", "run-tests-unrunnable", { text: ACCEPT_TEXT })],
+    ["over-limit while not held", A.sentinelLine(SENTINEL, "review_tests", "review-tests-warnings", { overLimit: true, text: ACCEPT_TEXT })],
   ];
-  for (const [label, cmdOf] of ROWS) {
+  for (const [label, cmd] of ROWS) {
     const d = repo();
     const sid = sidOf("gr");
     seed(sid);
     const m = marker(sid, "3", fp(d, sid));
     fallbackRaw(sid, m);
-    const cmd = cmdOf(sid);
-    const usedBefore = used(sid).length;
     const out = send(sid, d, cmd);
     assert.strictEqual(status(sid), "in_progress", `${label}: ${out}`);
     assert.ok(fs.existsSync(m), `${label}: the #1361 marker is kept`);
-    assert.strictEqual(used(sid).length, usedBefore, `${label}: nothing consumed`);
+    assert.deepStrictEqual(marks(sid), [], `${label}: no over-limit mark`);
     assert.ok(!out.includes("restored to complete"), `${label}: not reported as accepted: ${out}`);
   }
 });

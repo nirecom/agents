@@ -9,7 +9,14 @@ const { hasCJK } = require("./lib/detect-cjk");
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
 const { armDecisionTimeLimit } = require("./lib/decision-time-limit");
 
-function approve() { console.log(JSON.stringify({ decision: "approve" })); process.exit(0); }
+const output = require("./lib/permission-decision-output");
+
+// Guarded by the parsed input (#3262: none when unread or ask-protected). Only called after the read.
+function approve() {
+  const input = hookInput.kind === "ok" ? hookInput.input : undefined;
+  console.log(JSON.stringify(output.approve({ input })));
+  process.exit(0);
+}
 function block(reason) { console.log(JSON.stringify({ decision: "block", reason })); process.exit(0); }
 
 const hookInput = readHookInput();

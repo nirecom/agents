@@ -280,7 +280,7 @@ EOF
 assert_block "B13" "empty steps map → block (projection materialises write_tests as pending)" \
     '{"tool_name":"Write","tool_input":{"file_path":"tests/foo.sh"},"session_id":"sess-b13","agent_id":""}'
 
-# B14: stdin malformed JSON → approve (fail-open)
+# B14: stdin malformed JSON → no decision {} (fail-open; #3262: an approve could skip a permissions.ask row)
 set_session_id "sess-b14"
 make_state "sess-b14" "pending"
 b14_input_file="$(mktemp "$TMPDIR_ROOT/b14_input.XXXXXX")"
@@ -296,12 +296,11 @@ b14_result=$(
 )
 b14_rc=$?
 rm -f "$b14_input_file"
-b14_decision=$(decision_of "$b14_result")
 b14_problems=""
-[ "$b14_decision" = "approve" ] || b14_problems="$b14_problems [decision='${b14_decision:-<none>}', expected approve]"
+[ "${b14_result//[[:space:]]/}" = "{}" ] || b14_problems="$b14_problems [stdout is not {}, expected no decision]"
 [ "$b14_rc" -eq 0 ] || b14_problems="$b14_problems [hook exited ${b14_rc}, expected 0]"
 if [ -z "$b14_problems" ]; then
-    pass "B14. stdin malformed JSON → approve (fail-open), hook exits 0"
+    pass "B14. stdin malformed JSON → no decision (fail-open), hook exits 0"
 else
     fail "B14. stdin malformed JSON —${b14_problems} raw: ${b14_result}"
 fi

@@ -48,17 +48,22 @@ function lintPath(filePath, targets, toolInput, config, isPriv, isWrite) {
   return violations;
 }
 
+// #3262: the parsed input outlives main() so the fail-open catch path still hands the
+// guard its ctx — a throw after a good parse approves unless an ask sentinel is present.
+let parsedInput;
+
 function main() {
   const input = readStdinJson();
+  parsedInput = input;
   armDecisionTimeLimit({ hookName: "gate-worktree-notes-lang" });
-  if (!input || typeof input !== "object") return approve();
+  if (!input || typeof input !== "object") return approve(input);
   const targets = collectEditTargets(input.tool_name, input.tool_input)
     .filter((t) => path.basename(t.filePath) === TARGET_BASENAME);
-  if (targets.length === 0) return approve();
+  if (targets.length === 0) return approve(input);
 
   const config = loadDocsLangConfig();
   const isPriv = safeIsPrivateRepo(process.cwd());
-  if (classifyPolicy(enforcementFor(config, isPriv)) !== "strict") return approve();
+  if (classifyPolicy(enforcementFor(config, isPriv)) !== "strict") return approve(input);
 
   const isWrite = input.tool_name === "Write" && !Array.isArray(input.tool_input.edits);
   const byPath = new Map();
@@ -73,7 +78,7 @@ function main() {
   for (const [filePath, group] of byPath) {
     violations.push(...lintPath(filePath, group, input.tool_input, config, isPriv, isWrite));
   }
-  if (violations.length === 0) return approve();
+  if (violations.length === 0) return approve(input);
 
   const body = violations
     .slice(0, 5)
@@ -89,5 +94,5 @@ function main() {
 try {
   main();
 } catch (e) {
-  approve();
+  approve(parsedInput);
 }

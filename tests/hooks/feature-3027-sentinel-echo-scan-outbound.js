@@ -82,12 +82,15 @@ function runHook(command) {
   const r = spawnSync(process.execPath, ["-r", RECORDER, HOOK], { input, cwd: REPO, env, encoding: "utf8", timeout: 60000 });
   assert.ok(!r.error, `hook spawn error: ${r.error && r.error.message}`);
   const lines = String(r.stdout || "").trim().split("\n").filter(Boolean);
-  let out = {};
-  try { out = JSON.parse(lines[lines.length - 1]); } catch { out = {}; }
-  assert.ok(out.decision, `hook printed a decision (stdout=${r.stdout} stderr=${r.stderr})`);
+  let out = null;
+  try { out = JSON.parse(lines[lines.length - 1]); } catch { out = null; }
+  // #3262: an ask-protected sentinel prints no decision ({}), so require a JSON object, not a decision.
+  assert.ok(out && typeof out === "object", `hook printed a JSON object (stdout=${r.stdout} stderr=${r.stderr})`);
   return { decision: out.decision, reason: String(out.reason || ""), log: fs.readFileSync(log, "utf8") };
 }
 
+// #3262: an ask-protected sentinel (USER_VERIFIED here) ends with no decision; the rest are approved.
+const askProtected = (command) => command.includes("<<WORKFLOW_USER_VERIFIED:");
 const EARLY_APPROVED = [
   { name: "dq-mark-step", command: 'echo "<<WORKFLOW_MARK_STEP_write_tests_complete>>"' },
   { name: "sq-mark-step", command: "echo '<<WORKFLOW_MARK_STEP_write_tests_complete>>'" },
@@ -100,7 +103,7 @@ caseBegin("sentinel-echo-early-approved-without-network", "hooks/scan-outbound.j
 for (const { name, command } of EARLY_APPROVED) {
   test(`${name}: a standalone sentinel echo is approved with no gh spawn and no visibility lookup`, () => {
     const { decision, log } = runHook(command);
-    assert.strictEqual(decision, "approve", `${name}: decision`);
+    assert.strictEqual(decision, askProtected(command) ? undefined : "approve", `${name}: decision`);
     assert.strictEqual(log, "", `${name}: no gh spawn / isPrivateRepo / listPrivateRepoNames (log: ${log.trim()})`);
   });
 }
@@ -118,7 +121,8 @@ caseBegin("sentinel-reason-forge-leak-early-approved", "hooks/scan-outbound.js")
 for (const { name, command } of FORGE_LEAK_REASONS) {
   test(`${name}: a strict sentinel quoting a leaking forge write is approved before any lookup`, () => {
     const { decision, reason, log } = runHook(command);
-    assert.strictEqual(decision, "approve", `${name}: decision (reason: ${reason})`);
+    // USER_VERIFIED is ask-protected (#3262): no decision ({}), never a block, and still no lookup.
+    assert.strictEqual(decision, undefined, `${name}: decision (reason: ${reason})`);
     assert.strictEqual(log, "", `${name}: no gh spawn / visibility lookup (log: ${log.trim()})`);
   });
 }

@@ -32,11 +32,10 @@ const {
   fingerprintOfScope,
 } = require("../workflow-gate/review-tests-evidence");
 
-const { parseAnswerRef, answerRefHint } = require("../workflow-state/reentry/accept-gate");
+const { parseAcceptReason, acceptSentinelHint } = require("../workflow-state/reentry/accept-gate");
 
 const RESTART_HINT = "Re-run /review-tests from RT-5a (recompute the fingerprint, then re-emit).";
-const ANSWER_HINT = answerRefHint("review_tests", "review-tests-warnings");
-const ACCEPTED_FORM = "echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=<seq>>>\"";
+const ACCEPT_HINT = acceptSentinelHint("review-tests-warnings", "review_tests");
 
 function extractFingerprint(payload) {
   const m = payload.match(/fingerprint=([0-9a-f]{16})/);
@@ -116,7 +115,7 @@ function acceptedMessage(outcome, manifest, refusalReason) {
       return "review_tests state unchanged — the review scope changed after the review, so its warnings cannot be accepted; " +
         "re-run /review-tests on the current scope.";
     case CLEAR_OUTCOME.GATE_REFUSED:
-      return `review_tests state unchanged — the accept answer was refused: ${refusalReason || "unknown"}.`;
+      return `review_tests state unchanged — the accept reason was refused: ${refusalReason || "unknown"}.`;
     case CLEAR_OUTCOME.WARNINGS_CLEARED:
       return "warnings cleared — /write-code unblocked.";
     case CLEAR_OUTCOME.MANIFEST_UNAVAILABLE:
@@ -209,14 +208,14 @@ function handle(ctx) {
   // in_progress with a terminal record (#2491), or with exit-1/5 / exit-3 fallback evidence
   // pinned to the current review scope (#2664), or with no review result at all (#2842: RT-2's
   // unreviewed marker, rc 3 without a fresh fallback-raw), is also restored to complete.
-  // #3249: the field names a human accept answer (answer=<seq>); acceptGate judges it in the lock.
+  // #3262: the field is the accept reason (step= kind= [over-limit] text); acceptGate judges it in the lock.
   const acceptedMatch = cmd.match(REVIEW_TESTS_WARNINGS_ACCEPTED_RE_DQ);
   if (acceptedMatch) {
-    const answerSeq = parseAnswerRef(acceptedMatch[1]);
-    if (answerSeq === null) {
+    if (parseAcceptReason(acceptedMatch[1]) === null) {
       pushUnapplied(
-        "workflow-mark: REVIEW_TESTS_WARNINGS_ACCEPTED rejected — the field must be exactly answer=<seq> of a human " +
-          `accept answer; state unchanged. ${ANSWER_HINT}. Form: ${ACCEPTED_FORM}`
+        "workflow-mark: REVIEW_TESTS_WARNINGS_ACCEPTED rejected — the reason must be " +
+          "`step=review_tests kind=review-tests-warnings <reason>` (add over-limit when review_tests is at its " +
+          `reentry limit); state unchanged. ${ACCEPT_HINT}.`
       );
       return true;
     }
@@ -229,7 +228,7 @@ function handle(ctx) {
     try {
       const manifest = computeAcceptedManifest(sessionId, repoCwd);
       const fingerprint = manifest.ok ? fingerprintOfScope(manifest) : null;
-      const opts = { fingerprint, answerSeq };
+      const opts = { fingerprint, acceptReason: acceptedMatch[1] };
       const outcome = clearReviewTestsWarnings(sessionId, null, manifest.ok ? manifest : null, opts);
       // #1361: accepting the gap ends this review — drop the re-invoke guard marker.
       // must stay AFTER clearReviewTestsWarnings: the recovery branch reads the marker
@@ -251,7 +250,7 @@ function handle(ctx) {
   if (REVIEW_TESTS_WARNINGS_ACCEPTED_LOOKSLIKE_RE.test(cmd)) {
     pushUnapplied(
       "workflow-mark: malformed WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED — " +
-        `expected: ${ACCEPTED_FORM}; the payload must not contain ( ) ; | & > or a backtick. ${ANSWER_HINT}.`
+        `the payload must not contain ( ) ; | & > or a backtick. ${ACCEPT_HINT}.`
     );
     return true;
   }

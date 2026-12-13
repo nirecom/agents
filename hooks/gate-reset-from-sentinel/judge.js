@@ -49,7 +49,8 @@ function recordAsk(sid, result, toolUseId) {
 
 // allowAnswer(c, sid, result, words) — allow; a B-record skip is recorded first, or the structural ask stands.
 function allowAnswer(c, sid, result, words) {
-  if (!Number.isInteger(result.bSeq)) return allow(words.allowReason(c.target));
+  // #3262: allow is guarded by this call's input — an ask-protected sentinel in the same call yields none.
+  if (!Number.isInteger(result.bSeq)) return allow({ input: c.input }, words.allowReason(c.target));
   const structural = () => ask(words.askReason(c.target, c.reason, { why: "confirm-flag-not-off", rows: result.rows }));
   const toolUseId = toolUseIdOf(c);
   if (!toolUseId) return structural();
@@ -59,7 +60,7 @@ function allowAnswer(c, sid, result, words) {
     try { process.stderr.write(`${HOOK_NAME}: upstream_b_ask_skip not recorded: ${(e && e.stack) || e}\n`); } catch { /* ask stands */ }
     return structural();
   }
-  return allow(words.allowReason(c.target));
+  return allow({ input: c.input }, words.allowReason(c.target));
 }
 
 // limitAnswer(c, sid, result, words) — ask after recording the reentry_ask, or deny when it cannot be recorded.

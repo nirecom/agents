@@ -31,7 +31,8 @@ const GROUPS = Object.freeze({ primary: DOTENV_SET, monitor: ["Monitor"] });
 const FAILURE = Object.freeze({
   "read-error": { "block-dotenv": "deny", "block-credentials": "deny", "bash-guard": "deny",
     "block-capture-echo": "none", "preuse-auto-approve": "none" },
-  "json-invalid": { "block-dotenv": "approve", "block-credentials": "approve", "bash-guard": "silent",
+  // #3262: a malformed stdin is never approved — the approve() path prints no decision ({}).
+  "json-invalid": { "block-dotenv": "none", "block-credentials": "none", "bash-guard": "silent",
     "block-capture-echo": "none", "preuse-auto-approve": "none" },
 });
 

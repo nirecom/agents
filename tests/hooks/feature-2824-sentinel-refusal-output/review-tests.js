@@ -1,9 +1,11 @@
 "use strict";
 // review-tests-handler refusals (#2824 Step 2): every path that leaves review_tests unrecorded is UNAPPLIED.
-// #3249: WARNINGS_ACCEPTED names a recorded dialog answer; free text is refused toward the CLI.
+// #3262: WARNINGS_ACCEPTED carries `step=<step> kind=<kind>[ over-limit] <text>`; free text is refused with
+// the accept reason form (the permission prompt on the echo itself is the user's approval).
 
-const AA = require("../../lib/accept-answer-fixture");
+const A = require("../../lib/accept-sentinel-fixture");
 const S = (body) => `echo "<<WORKFLOW_${body}>>"`;
+const FORM = /step=review_tests kind=review-tests-warnings/;
 
 function refusals(X) {
   const sid = X.seedInit("rt");
@@ -12,12 +14,12 @@ function refusals(X) {
   X.expectUnapplied("COMPLETE LOOKSLIKE (bare)", sid, S("REVIEW_TESTS_COMPLETE"), /malformed/i);
   X.expectUnapplied("WARNINGS LOOKSLIKE (bare)", sid, S("REVIEW_TESTS_WARNINGS"), /malformed/i);
   X.expectUnapplied("WARNINGS_ACCEPTED LOOKSLIKE (paren)", sid, S("REVIEW_TESTS_WARNINGS_ACCEPTED: gap (known)"), /malformed/i);
-  X.expectUnapplied("WARNINGS_ACCEPTED reason too short", sid, S("REVIEW_TESTS_WARNINGS_ACCEPTED: ab"), /too short|accept-approval-dialog/i);
+  X.expectUnapplied("WARNINGS_ACCEPTED reason too short", sid, S("REVIEW_TESTS_WARNINGS_ACCEPTED: ab"), FORM);
   X.expectUnapplied("WARNINGS_ACCEPTED free text", sid,
-    S("REVIEW_TESTS_WARNINGS_ACCEPTED: coverage gap accepted by the user"), /accept-approval-dialog/);
-  const seq = AA.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" });
+    S("REVIEW_TESTS_WARNINGS_ACCEPTED: coverage gap accepted by the user"), FORM);
   X.expectUnapplied("WARNINGS_ACCEPTED with nothing to accept", sid,
-    S(`REVIEW_TESTS_WARNINGS_ACCEPTED: answer=${seq}`), /state unchanged|nothing to accept/i);
+    A.sentinelLine("WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED", "review_tests", "review-tests-warnings"),
+    /state unchanged|nothing to accept/i);
   X.check();
 }
 

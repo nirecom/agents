@@ -54,8 +54,10 @@ function targetPathsOf(targets) {
   return [...new Set(targets.map((t) => (isObject(t) ? t.filePath : null)).filter((p) => typeof p === "string"))];
 }
 
-function approve() {
-  process.stdout.write(JSON.stringify({ decision: "approve" }) + "\n");
+// approve(input) — #3262: guarded by the hook input; a missing input (crash path) or a call
+// carrying an ask-protected sentinel yields none, so the permissions.ask prompt still shows.
+function approve(input) {
+  process.stdout.write(JSON.stringify(require("./permission-decision-output").approve({ input })) + "\n");
   process.exit(0);
 }
 

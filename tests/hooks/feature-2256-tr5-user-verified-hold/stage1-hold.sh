@@ -32,12 +32,13 @@ assert_match "5: the mismatching BLOCK arms a fresh audit run" "$(state_field au
 assert_match "6: the re-armed run is pending or in_progress" "$(state_field audit.audit_phase)" '^(pending|in_progress)$'
 
 # --- 7-9: non-BLOCK terminal run with a matching key ⇒ the sentinel passes untouched ---
+# #3262: USER_VERIFIED is ask-protected, so "passes" is no decision ('none') and the settings.json ask row decides.
 seed_state "$(terminal_run CONTINUE "$FK0")" >/dev/null
 out="$(gate "$SENTINEL_UV")"
-assert_eq "7: a fresh CONTINUE verdict lets the sentinel through" "$(decision_of "$out")" "approve"
+assert_eq "7: a fresh CONTINUE verdict lets the sentinel through" "$(decision_of "$out")" "none"
 assert_eq "8: passing stage 1 arms nothing" "$(state_field audit.audit_phase)" "null"
 seed_state "$(terminal_run WARN "$FK0")" >/dev/null
-assert_eq "9: a fresh WARN verdict also lets the sentinel through" "$(decision_of "$(gate "$SENTINEL_UV")")" "approve"
+assert_eq "9: a fresh WARN verdict also lets the sentinel through" "$(decision_of "$(gate "$SENTINEL_UV")")" "none"
 
 # --- 10-12: freshness_key uncomputable ⇒ full re-audit, never a silent pass ---
 seed_state "$(terminal_run BLOCK "$FK0")" >/dev/null
@@ -45,7 +46,7 @@ mv "$WORK/plans/$SID-detail.md" "$WORK/plans/$SID-detail.md.bak"
 nokey="$(fresh_key)"
 assert_eq "10: removing detail.md makes the freshness key uncomputable" "$nokey" "null"
 out="$(gate "$SENTINEL_UV")"
-assert_ne "11: an uncomputable key never yields a bare approve" "$(decision_of "$out")" "approve"
+assert_ne "11: an uncomputable key never yields a bare pass-through" "$(decision_of "$out")" "none"
 assert_match "12: an uncomputable key forces a full re-audit run" "$(state_field audit.audit_run_id)" '^run-[0-9]{4}$'
 mv "$WORK/plans/$SID-detail.md.bak" "$WORK/plans/$SID-detail.md"
 
@@ -53,8 +54,8 @@ mv "$WORK/plans/$SID-detail.md.bak" "$WORK/plans/$SID-detail.md"
 seed_state "$(terminal_run CONTINUE "$(fresh_key)")" >/dev/null
 first="$(gate "$SENTINEL_UV")"
 second="$(gate "$SENTINEL_UV")"
-assert_eq "13: the first attempt passes" "$(decision_of "$first")" "approve"
-assert_eq "14: an untouched second attempt passes too" "$(decision_of "$second")" "approve"
+assert_eq "13: the first attempt passes" "$(decision_of "$first")" "none"
+assert_eq "14: an untouched second attempt passes too" "$(decision_of "$second")" "none"
 assert_eq "15: neither attempt armed an audit run" "$(state_field audit.audit_run_id)" "none"
 
 # --- 16-18: a detail.md edit under a standing BLOCK re-arms instead of denying forever ---

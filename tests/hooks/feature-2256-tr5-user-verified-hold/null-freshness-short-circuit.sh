@@ -143,16 +143,17 @@ assert_eq "0a: the null-repo fixture has a null input_version" "$(input_version_
 assert_eq "0b: the null-repo fixture has a null freshness_key" "$(fresh_key_at "$REPO_NULL")" "null"
 
 # --- 1-3: primary regression — CONTINUE terminal + null code side approves and never
-# loops. FAIL-BEFORE-FIX: current code arms (blocks) on !currentFk. ---
+# loops. FAIL-BEFORE-FIX: current code arms (blocks) on !currentFk.
+# #3262: USER_VERIFIED is ask-protected, so the sentinel's "approve" is 'none' (the ask row decides). ---
 seed_state "$(terminal_null CONTINUE)" >/dev/null
 out1="$(gate_at "$SENTINEL_UV" "$REPO_NULL")"
 assert_eq "1: a CONTINUE terminal with a null code side is approved (self-recovering)" \
-    "$(decision_of "$out1")" "approve"
+    "$(decision_of "$out1")" "none"
 assert_eq "2: the self-recovering approve arms no audit run" \
     "$(state_field audit.audit_phase)" "null"
 out1b="$(gate_at "$SENTINEL_UV" "$REPO_NULL")"
 assert_eq "3: re-issuing the sentinel still approves — no arm/deny loop" \
-    "$(decision_of "$out1b")" "approve"
+    "$(decision_of "$out1b")" "none"
 
 # --- 4: WARN terminal + null code side stays fail-closed (allow-list is CONTINUE-only) ---
 seed_state "$(terminal_null WARN)" >/dev/null
@@ -242,7 +243,7 @@ rm -f "$WORK/plans/$SID-outline.md"
 IV_11="$(input_version)"
 seed_state "$(terminal_null_artifact CONTINUE "$IV_11")" >/dev/null
 assert_eq "11: CONTINUE + artifact-side null + matching trigger_input_keys.TR5 → approved" \
-    "$(decision_of "$(gate "$SENTINEL_UV")")" "approve"
+    "$(decision_of "$(gate "$SENTINEL_UV")")" "none"
 write_plans
 
 # --- 11b-11e: inputVersionMatches fail-closed cases — block regardless of fix ---
@@ -287,7 +288,7 @@ write_plans
 FK_REPO="$(fresh_key)"
 seed_state "$(terminal_run CONTINUE "$FK_REPO")" >/dev/null
 assert_eq "12: a fresh (non-null) settled CONTINUE run still approves" \
-    "$(decision_of "$(gate "$SENTINEL_UV")")" "approve"
+    "$(decision_of "$(gate "$SENTINEL_UV")")" "none"
 printf 'code moved after the verdict\n' > "$REPO/seed.txt"
 assert_eq "13: a moved code side (non-null) still arms — not waved through" \
     "$(decision_of "$(gate "$SENTINEL_UV")")" "block"
@@ -301,7 +302,7 @@ REPO3="$(mk_null_repo "$WORK/repo3")"
 seed_state "$(terminal_null CONTINUE)" >/dev/null
 out="$(gate_at "$SENTINEL_UV" "$REPO3")"
 assert_eq "14: (i) the WE-8 loop stops — CONTINUE + null code side approves" \
-    "$(decision_of "$out")" "approve"
+    "$(decision_of "$out")" "none"
 assert_eq "15: (i) checkUserVerifiedAudit arms nothing — the ledger's terminal run is unchanged" \
     "$(state_field audit.last_terminal_run_id)" "run-0011"
 # (i-supplementary) #2400 symmetry: the merge gate certifies the same run via the shared predicate.
@@ -338,12 +339,12 @@ PRIOR_FK="abc123def456abc1abc123def456abc1abc123def456abc1abc123def456abc1"
 seed_state "$(terminal_run_with_artifacts CONTINUE "$PRIOR_FK")" >/dev/null
 out20="$(gate_at "$SENTINEL_UV" "$REPO_NULL")"
 assert_eq "20: prior CONTINUE (non-null stored key) + null code side (stale AGENTS_MAIN_ROOT) is approved" \
-    "$(decision_of "$out20")" "approve"
+    "$(decision_of "$out20")" "none"
 assert_eq "21: the self-recovering approve arms no audit run" \
     "$(state_field audit.audit_phase)" "null"
 out20b="$(gate_at "$SENTINEL_UV" "$REPO_NULL")"
 assert_eq "22: re-issuing the sentinel still approves — no arm/deny loop" \
-    "$(decision_of "$out20b")" "approve"
+    "$(decision_of "$out20b")" "none"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

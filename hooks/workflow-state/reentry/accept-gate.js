@@ -1,74 +1,70 @@
 "use strict";
-// hooks/workflow-state/reentry/accept-gate.js — the gate every accept sentinel and reentry_approval
-// passes (#3249 S3): it names a human accept_answer of the same step and accept kind, recorded inside
-// the round range and not yet consumed; a reentry-held step further needs an over-limit answer and an
-// unused over-limit allowance (OVER_LIMIT_PER_STEP, summed over accepts, reentry_approval and the reset
-// gate, over the whole stream). Pure: callers run it inside their lock builder.
-// Contract: docs/architecture/claude-code/accept-answer-gate.md.
+// hooks/workflow-state/reentry/accept-gate.js — the gate every accept sentinel passes (#3262). The user's
+// approval is the permissions.ask prompt on the standalone echo itself; the gate checks only the reason
+// `step=<step> kind=<kind>[ over-limit] <explanation>`: the step and kind match the handler's, and a
+// reentry-held step needs the over-limit marker and an unused over-limit allowance (OVER_LIMIT_PER_STEP,
+// summed over the whole stream). Whether the step's state can take the accept stays with each handler.
+// Pure: callers run it inside their lock builder. Contract: docs/architecture/claude-code/accept-sentinel-gate.md.
 
 const { OVER_LIMIT_PER_STEP, RESET_GATE_APPROVER } = require("./constants");
-const { roundWindow } = require("./window");
 const { isReentryHeld } = require("./count");
+const { ASK_PROTECTED } = require("../../lib/sentinel-patterns/ask-protected");
 
-const DIALOG_CLI = "bin/accept-approval-dialog";
-const ANSWER_REF_RE = /^answer=(\d+)$/;
+const ACCEPT_KINDS = Object.freeze(ASK_PROTECTED.filter((e) => e.acceptKind).map((e) => e.acceptKind));
+// The explanation follows the sentinel regexes' charset and carries no `>` (the reentry_approval reason rule).
+const REASON_RE = /^step=([a-z_]+) kind=([a-z-]+)( over-limit)? ([^>"\\`$()|;&\r\n]+)$/;
 
-// parseAnswerRef(text) -> the seq of a sentinel field that is exactly `answer=<digits>`, else null.
-function parseAnswerRef(text) {
-  const m = ANSWER_REF_RE.exec(String(text === undefined || text === null ? "" : text).trim());
-  return m ? Number(m[1]) : null;
+// parseAcceptReason(text) -> {step, kind, overLimit, text} or null; the explanation needs 3 non-space chars.
+function parseAcceptReason(text) {
+  const m = REASON_RE.exec(String(text === undefined || text === null ? "" : text).trim());
+  if (!m || m[4].replace(/\s/g, "").length < 3) return null;
+  return { step: m[1], kind: m[2], overLimit: m[3] !== undefined, text: m[4].trim() };
 }
 
-// The re-issue procedure a refused accept sentinel prints.
-function answerRefHint(step, accept) {
-  return `run \`${DIALOG_CLI} --session <sid> --step ${step} --accept ${accept}\`, show its dialog with AskUserQuestion, `
-    + `read the seq with \`${DIALOG_CLI} --session <sid> --step ${step} --accept ${accept} --latest\`, then re-emit with answer=<seq>`;
+// acceptSentinelForm(kind, step, {overLimit}) -> the echo line of the accept sentinel, `<reason>` a placeholder.
+function acceptSentinelForm(kind, step, o) {
+  const entry = ASK_PROTECTED.find((e) => e.acceptKind === kind);
+  const name = entry ? `WORKFLOW_${entry.name}${entry.prefix ? step : ""}` : `WORKFLOW_<accept sentinel of ${kind}>`;
+  return `echo "<<${name}: step=${step} kind=${kind}${o && o.overLimit ? " over-limit" : ""} <reason>>>"`;
 }
 
-// usedEventOf(gate, origin) -> the accept_answer_used record of a passed gate, with its provenance.
-function usedEventOf(gate, origin) {
-  return Object.assign({ provenance: "declared", origin }, gate.usedEvent);
+// The <reason> rule in words, without quote characters so next-step hints can carry it.
+const REASON_RULE = "(<reason>: at least 3 characters, no > ( ) ; | & $ backslash backtick or quotes)";
+
+// For a message that names the sentinel form without knowing whether the step is held.
+const OVER_LIMIT_CONDITION = "with over-limit after the kind only when the step is held at the reentry limit";
+
+// acceptSentinelHint(kind, step, {overLimit, noQuotes}) -> the one re-issue procedure every accept message prints.
+// A caller that does not know whether the step is held omits the third argument and gets the condition.
+// noQuotes is for a writer that wraps the hint in quotes itself.
+function acceptSentinelHint(kind, step, o) {
+  const held = o ? "" : `, ${OVER_LIMIT_CONDITION}`;
+  const form = acceptSentinelForm(kind, step, o);
+  const call = o && o.noQuotes ? `the double-quoted echo of ${form.slice('echo "'.length, -1)}` : form;
+  return `explain the reason to the user in CONV_LANG, then run as a standalone Bash call ${call} ` +
+    `${REASON_RULE}${held}; the user approves it in the ask dialog`;
 }
 
-// overLimitUses(events, step) -> over-limit accept_answer_used + reset-gate step_reentry of step, whole stream.
+// overLimitUses(events, step) -> over-limit uses of step over the whole stream: events the gate marked
+// ({over_limit: true, accept: <accept kind>}, a legacy accept_answer_used included; accept_answer never
+// counts) plus reset-gate step_reentry approvals.
 function overLimitUses(events, step) {
   return (events || []).filter((e) => e && e.step === step && (
-    (e.kind === "accept_answer_used" && e.over_limit === true)
+    (e.over_limit === true && e.kind !== "accept_answer" && ACCEPT_KINDS.includes(e.accept))
     || (e.kind === "step_reentry" && e.approved_by === RESET_GATE_APPROVER))).length;
 }
 
-// answerUnusableReason(events, answer) -> why an accept_answer can no longer approve anything, or null:
-// it predates the last cycle boundary, is consumed, its step re-entered after it, or a newer answer of
-// the same step and accept supersedes it. Shared by acceptGate and the dialog CLI's --latest.
-function answerUnusableReason(events, answer) {
-  const list = events || [];
-  const n = answer.seq;
-  if (n <= roundWindow(list).openSeq) return `answer #${n} predates the last cycle boundary`;
-  if (list.some((e) => e && e.kind === "accept_answer_used" && e.answer_seq === n)) return `answer #${n} is already used`;
-  const later = list.filter((e) => e && e.step === answer.step && Number.isInteger(e.seq) && e.seq > n);
-  const reentry = later.find((e) => e.kind === "step_reentry");
-  if (reentry) return `answer #${n} is stale: step ${answer.step} re-entered after it (seq ${reentry.seq})`;
-  const newer = later.find((e) => e.kind === "accept_answer" && e.accept === answer.accept);
-  if (newer) return `answer #${n} is superseded by the newer answer #${newer.seq}`;
-  return null;
-}
-
-// acceptGate(events, {step, accept, answerSeq}) -> {answer, usedEvent, display} or {error}.
+// acceptGate(events, {step, kind, reason}) -> {display, mark} or {error}. mark is {over_limit, accept}
+// when the step is held, {} otherwise.
 function acceptGate(events, o) {
   const list = events || [];
-  const { step, accept, answerSeq } = o || {};
-  const reissue = answerRefHint(step, accept);
-  if (!Number.isInteger(answerSeq)) return { error: `answer=<seq> must name an integer seq; ${reissue}` };
-  const answer = list.find((e) => e && e.seq === answerSeq);
-  if (!answer || answer.kind !== "accept_answer") {
-    return { error: `seq ${answerSeq} is not an accept_answer; ${reissue}` };
-  }
-  if (answer.step !== step || answer.accept !== accept) {
-    return { error: `answer #${answerSeq} approved ${answer.accept} for ${answer.step}, not ${accept} for ${step}; ${reissue}` };
-  }
-  const unusable = answerUnusableReason(list, answer);
-  if (unusable) return { error: `${unusable}; ${reissue}` };
+  const { step, kind, reason } = o || {};
   const held = isReentryHeld(list, step);
+  const hint = acceptSentinelHint(kind, step, { overLimit: held });
+  const parsed = parseAcceptReason(reason);
+  if (!parsed) return { error: `the reason must be \`step=${step} kind=${kind}${held ? " over-limit" : ""} <reason>\`; ${hint}` };
+  if (parsed.step !== step) return { error: `the reason names step ${parsed.step}, not ${step}; ${hint}` };
+  if (parsed.kind !== kind) return { error: `the reason names kind ${parsed.kind}, not ${kind}; ${hint}` };
   if (held) {
     if (overLimitUses(list, step) >= OVER_LIMIT_PER_STEP) {
       return {
@@ -76,15 +72,21 @@ function acceptGate(events, o) {
           + "split the rest into another PR, or abort the workflow",
       };
     }
-    if (answer.over_limit !== true) {
-      return { error: `${step} is at its reentry limit and answer #${answerSeq} is not an over-limit approval; ${reissue}` };
-    }
+    if (!parsed.overLimit) return { error: `${step} is at its reentry limit, so the reason needs the over-limit marker; ${hint}` };
+  } else if (parsed.overLimit) {
+    return { error: `${step} is not at its reentry limit, so the reason must not carry over-limit; ${hint}` };
   }
-  return {
-    answer,
-    usedEvent: { kind: "accept_answer_used", answer_seq: answerSeq, step, accept, over_limit: held },
-    display: `answer#${answerSeq}: ${answer.question}`,
-  };
+  return { display: parsed.text, mark: held ? { over_limit: true, accept: kind } : {} };
 }
 
-module.exports = { acceptGate, answerUnusableReason, overLimitUses, parseAnswerRef, answerRefHint, usedEventOf };
+// stampOverLimit(batch, gate) -> the batch with gate.mark on its last event; an empty batch or mark is left alone.
+function stampOverLimit(batch, gate) {
+  const mark = (gate && gate.mark) || {};
+  if (!Array.isArray(batch) || batch.length === 0 || Object.keys(mark).length === 0) return batch;
+  return [...batch.slice(0, -1), Object.assign({}, batch[batch.length - 1], mark)];
+}
+
+module.exports = {
+  ACCEPT_KINDS, REASON_RULE, OVER_LIMIT_CONDITION, parseAcceptReason, acceptSentinelForm, acceptSentinelHint,
+  overLimitUses, acceptGate, stampOverLimit,
+};

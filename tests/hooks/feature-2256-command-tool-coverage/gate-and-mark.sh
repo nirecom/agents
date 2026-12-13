@@ -64,11 +64,13 @@ p="$(payload rc1 "$SENTINEL_UV" "$repo" "$SID")"
 reason="$(jfield "$(run_hook workflow-gate.js "$p")" reason)"
 assert_match "5: the rc1 deny reason names the BLOCK hold" "$reason" 'BLOCK|USER_VERIFIED|TR5'
 
-# --- 6-9: a settled non-BLOCK run lets the sentinel through in every shape ---
+# --- 6-9 (#3262): a settled non-BLOCK run leaves the Bash sentinel to its ask row (no decision); USER_VERIFIED is
+# ask-protected, so every other shape is blocked as not a standalone Bash echo ---
 seed_audit CONTINUE "$FK" >/dev/null
 for s in $SHAPES; do
-    assert_eq "6-9 ($s): a fresh non-BLOCK TR5 run approves the USER_VERIFIED sentinel" \
-        "$(gate_decision "$s" "$SENTINEL_UV")" "approve"
+    p="$(payload "$s" "$SENTINEL_UV" "$repo" "$SID")"; out="$(run_hook workflow-gate.js "$p")"; want=block; [ "$s" = bash ] && want=none
+    assert_eq "6-9 ($s): a fresh non-BLOCK TR5 run gives the USER_VERIFIED sentinel '$want'" "$(jfield "$out" decision)" "$want"
+    [ "$s" = bash ] || assert_match "6-9 ($s): the block names the standalone-Bash-echo rule" "$(jfield "$out" reason)" 'ask-protected.*standalone Bash echo'
 done
 
 # --- 10-13: the sentinel chain guard fires identically in every shape ---
@@ -104,7 +106,8 @@ p="$(payload write "$WORK_NODE/gate/note.txt" "$repo" "$SID" "" "$SENTINEL_UV")"
 assert_nomatch "21: a Write carrying sentinel text in content never enters the sentinel path" \
     "$(run_hook workflow-gate.js "$p")" 'USER_VERIFIED'
 
-# --- 22-25: workflow-mark records user_verification from every shape ---
+# --- 22-25 (#3262): workflow-mark records user_verification from the standalone Bash echo only;
+# the ask-protected sentinel through any other command tool records nothing ---
 mark_status() {
     local sid="$1"
     PROBE_SID="$sid" PROBE_STEP="user_verification" PROBE_FIELD="status" \
@@ -116,8 +119,8 @@ for s in $SHAPES; do
     msid="ctmark$i"
     p="$(payload "$s" "$SENTINEL_UV" "$repo" "$msid" 0)"
     run_hook workflow-mark.js "$p" >/dev/null
-    assert_match "22-25 ($s): workflow-mark records user_verification as complete" \
-        "$(mark_status "$msid")" '"complete"'
+    if [ "$s" = bash ]; then assert_match "22-25 ($s): workflow-mark records user_verification as complete" "$(mark_status "$msid")" '"complete"'
+    else assert_nomatch "22-25 ($s): a non-Bash form records no user_verification" "$(mark_status "$msid")" '"complete"'; fi
 done
 
 # --- 26: a non-zero exit code records nothing, in the rc1 shape too ---
@@ -144,8 +147,9 @@ p="$(payload rc1 "$SENTINEL_UV" "$repo" "$SID" "" "gh pr merge 123 --squash")"
 out="$(run_hook workflow-gate.js "$p")"
 assert_eq "28: a merge command in the same runCommands as the sentinel is blocked" \
     "$(jfield "$out" decision)" "block"
-assert_match "29: the block names the merge-command-in-same-runCommands condition" \
-    "$(jfield "$out" reason)" 'merge command in the same runCommands'
+# #3262: the ask-protected form guard now refuses any runCommands carrying USER_VERIFIED before the merge check.
+assert_match "29: the block names the not-through-runCommands condition" \
+    "$(jfield "$out" reason)" 'ask-protected.*not through runCommands'
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

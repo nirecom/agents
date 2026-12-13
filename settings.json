@@ -598,7 +598,7 @@
         ]
       },
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|editFiles|NotebookEdit|runInTerminal|runCommands",
+        "matcher": "Bash|Edit|Write|MultiEdit|editFiles|NotebookEdit|runInTerminal|runCommands|PowerShell|Monitor",
         "hooks": [
           {
             "type": "command",
@@ -850,11 +850,6 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/record-upstream-b-answer.js\"",
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "node \"$AGENTS_MAIN_ROOT/hooks/record-accept-answer.js\"",
             "timeout": 5
           }
         ]

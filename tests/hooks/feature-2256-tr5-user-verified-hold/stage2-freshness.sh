@@ -49,9 +49,10 @@ process.stdout.write(JSON.stringify({
 subchecks_of_armed() { state_field audit.pending_sub_checks; }
 
 # --- 1-3: both axes settled ⇒ the sentinel passes with no re-audit at all ---
+# #3262: USER_VERIFIED is ask-protected — a pass is 'none' (the ask row decides), so "waved through" below means 'none'.
 seed_state "$(settled_run)" >/dev/null
 out="$(gate "$SENTINEL_UV")"
-assert_eq "1: a fully settled run lets the sentinel through" "$(decision_of "$out")" "approve"
+assert_eq "1: a fully settled run lets the sentinel through" "$(decision_of "$out")" "none"
 assert_eq "2: nothing is re-armed when both axes match" "$(state_field audit.audit_phase)" "null"
 assert_eq "3: no new ledger entry is appended" "$(state_field audit.last_terminal_run_id)" "run-0021"
 
@@ -59,7 +60,7 @@ assert_eq "3: no new ledger entry is appended" "$(state_field audit.last_termina
 seed_state "$(settled_run)" >/dev/null
 printf 'code moved after the audit settled\n' > "$REPO/seed.txt"
 out="$(gate "$SENTINEL_UV")"
-assert_ne "4: a code diff is not waved through" "$(decision_of "$out")" "approve"
+assert_ne "4: a code diff is not waved through" "$(decision_of "$out")" "none"
 assert_match "5: the code diff arms a re-audit" "$(state_field audit.audit_run_id)" '^run-[0-9]{4}$'
 assert_match "6: the re-armed run covers the code sub-check" \
     "$(subchecks_of_armed)" 'detail-code'
@@ -71,7 +72,7 @@ write_plans i1 o1 "$DETAIL_BODY
 - detail-moved.txt
 "
 out="$(gate "$SENTINEL_UV")"
-assert_ne "7: a detail.md edit is not waved through" "$(decision_of "$out")" "approve"
+assert_ne "7: a detail.md edit is not waved through" "$(decision_of "$out")" "none"
 assert_match "8: the detail edit brings back outline-detail" "$(subchecks_of_armed)" 'outline-detail'
 assert_eq "9: the code side stays settled when only detail.md moved" \
     "$(input_version)" "$(state_field audit.ledger.0.input_version)"
@@ -81,7 +82,7 @@ write_plans
 seed_state "$(settled_run)" >/dev/null
 write_plans i1 "o1 revised after the audit"
 out="$(gate "$SENTINEL_UV")"
-assert_ne "10: an outline.md edit is not waved through" "$(decision_of "$out")" "approve"
+assert_ne "10: an outline.md edit is not waved through" "$(decision_of "$out")" "none"
 assert_match "11: the outline edit brings back intent-outline" "$(subchecks_of_armed)" 'intent-outline'
 write_plans
 
@@ -89,7 +90,7 @@ write_plans
 seed_state "$(settled_run)" >/dev/null
 write_plans "i1 revised after the audit"
 out="$(gate "$SENTINEL_UV")"
-assert_ne "12: an intent.md edit is not waved through" "$(decision_of "$out")" "approve"
+assert_ne "12: an intent.md edit is not waved through" "$(decision_of "$out")" "none"
 assert_match "13: the intent edit brings back intent-internal" "$(subchecks_of_armed)" 'intent-internal'
 write_plans
 
@@ -100,7 +101,7 @@ write_plans i1 o1 "$DETAIL_BODY
 - both-axes.txt
 "
 armed="$(gate "$SENTINEL_UV")"
-assert_ne "14: both axes moving is not waved through" "$(decision_of "$armed")" "approve"
+assert_ne "14: both axes moving is not waved through" "$(decision_of "$armed")" "none"
 assert_match "15: the code sub-check returns" "$(subchecks_of_armed)" 'detail-code'
 assert_match "16: the plan sub-check returns" "$(subchecks_of_armed)" 'outline-detail'
 printf 'seed\n' > "$REPO/seed.txt"
@@ -115,7 +116,7 @@ write_plans i1 o1 '# detail
 - seed.txt
 '
 out="$(gate "$SENTINEL_UV")"
-assert_ne "17: narrowing the declared files is not waved through" "$(decision_of "$out")" "approve"
+assert_ne "17: narrowing the declared files is not waved through" "$(decision_of "$out")" "none"
 assert_eq "18: the declared-files snapshot is refreshed to the narrowed set" \
     "$(state_field audit.declared_files.plan_files)" '["seed.txt"]'
 assert_eq "19: the narrowing is recorded on the armed run" \
@@ -129,9 +130,9 @@ seed_state "$(settled_run)" >/dev/null
 first="$(gate "$SENTINEL_UV")"
 second="$(gate "$SENTINEL_UV")"
 third="$(gate "$SENTINEL_UV")"
-assert_eq "21: the first re-issue passes" "$(decision_of "$first")" "approve"
-assert_eq "22: the second re-issue passes" "$(decision_of "$second")" "approve"
-assert_eq "23: the third re-issue passes — no arm/deny ping-pong" "$(decision_of "$third")" "approve"
+assert_eq "21: the first re-issue passes" "$(decision_of "$first")" "none"
+assert_eq "22: the second re-issue passes" "$(decision_of "$second")" "none"
+assert_eq "23: the third re-issue passes — no arm/deny ping-pong" "$(decision_of "$third")" "none"
 
 # --- 24-25: a truncated declared-files snapshot always forces the full re-audit ---
 seed_state "$(SR="$(settled_run)" node -e "
@@ -141,7 +142,7 @@ process.stdout.write(JSON.stringify(s));
 ")" >/dev/null
 out="$(gate "$SENTINEL_UV")"
 assert_ne "24: a truncated declared-files snapshot is not waved through" \
-    "$(decision_of "$out")" "approve"
+    "$(decision_of "$out")" "none"
 assert_match "25: the truncated snapshot forces a full re-audit" \
     "$(subchecks_of_armed)" 'recurrence-patterns'
 

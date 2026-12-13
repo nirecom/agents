@@ -16,8 +16,10 @@ const { armDecisionTimeLimit } = require("./lib/decision-time-limit");
 
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
 
+// #3262: guarded by the hook input — none when the call carries an ask-protected sentinel.
 function approve() {
-  console.log(JSON.stringify({ decision: "approve" }));
+  const input = hookInput.kind === "ok" ? hookInput.input : undefined;
+  console.log(JSON.stringify(require("./lib/permission-decision-output").approve({ input })));
   process.exit(0);
 }
 

@@ -25,6 +25,13 @@ function isPowerShellTool(toolName) {
   return POWERSHELL_TOOL_NAMES.indexOf(toolName) !== -1;
 }
 
+// Every tool that runs a shell command line (#3262); settings.json's workflow-gate matcher covers each.
+const SHELL_TOOL_NAMES = Object.freeze([...COMMAND_TOOL_NAMES, ...POWERSHELL_TOOL_NAMES, "Monitor"]);
+
+function isShellTool(toolName) {
+  return SHELL_TOOL_NAMES.indexOf(toolName) !== -1;
+}
+
 // commandTextOf(toolName, toolInput) -> string
 // Mirrors hooks/enforce-system-ops.js's long-standing contract exactly:
 // runCommands joins its array with "\n"; a non-array `commands` degrades via
@@ -58,8 +65,10 @@ function commandListOf(toolName, toolInput) {
 module.exports = {
   COMMAND_TOOL_NAMES,
   POWERSHELL_TOOL_NAMES,
+  SHELL_TOOL_NAMES,
   isCommandTool,
   isPowerShellTool,
+  isShellTool,
   commandTextOf,
   commandListOf,
 };

@@ -1,21 +1,23 @@
 "use strict";
 // run-tests-accept-handler refusals (#2824 Step 2): short reason, no recorded run, malformed -> UNAPPLIED.
-// #3249: the accept names a recorded dialog answer (`answer=<seq>`); free text is refused toward the CLI.
+// #3262: the accept carries `step=run_tests kind=run-tests-unrunnable[ over-limit] <text>`; free text is
+// refused with that reason form (the permission prompt on the echo itself is the user's approval).
 
-const AA = require("../../lib/accept-answer-fixture");
+const AS = require("../../lib/accept-sentinel-fixture");
 const A = (body) => `echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED${body}>>"`;
-// answer(sid) -> ": answer=<seq>" for a freshly seeded run-tests-unrunnable answer.
-const answer = (sid) => `: answer=${AA.seedAnswer(sid, { step: "run_tests", accept: "run-tests-unrunnable" })}`;
+// answer() -> ": step=run_tests kind=run-tests-unrunnable <text>" (the sid argument is kept for call sites).
+const answer = () => `: ${AS.reason("run_tests", "run-tests-unrunnable")}`;
+const FORM = /step=run_tests kind=run-tests-unrunnable/;
 
 function refusals(X) {
   const sid = X.seedInit("rta");
-  X.expectUnapplied("reason too short", sid, A(": ab"), /too short|accept-approval-dialog/i);
-  X.expectUnapplied("free-text reason", sid, A(": Pester 5 cannot be installed on this host"), /accept-approval-dialog/);
+  X.expectUnapplied("reason too short", sid, A(": ab"), FORM);
+  X.expectUnapplied("free-text reason", sid, A(": Pester 5 cannot be installed on this host"), FORM);
   X.expectUnapplied("no recorded run", sid, A(answer(sid)), /rejected/i);
   X.expectUnapplied("malformed (paren)", sid, A(": Pester 5 (CI only)"), /malformed|must not contain/i);
   X.expectUnapplied("bare", sid, A(""), /malformed|must not contain/i);
   // The catch path: a state file that is not JSON makes appendEvents throw.
-  X.expectUnapplied("state write fails", X.corruptState("rta-corrupt"), A(": answer=1"),
+  X.expectUnapplied("state write fails", X.corruptState("rta-corrupt"), A(answer()),
     /failed to write state[\s\S]*NOT recorded/);
   X.check();
 }

@@ -28,14 +28,12 @@ try {
 
 function passThrough() { console.log("{}"); process.exit(0); }
 
-function allow(reason) {
-  console.log(JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "allow",
-      permissionDecisionReason: reason,
-    },
-  }));
+// #3262: allow goes through the guarded builder. ctx.release names the declared release
+// (hooks/lib/sentinel-patterns/ask-protected.js); without it, or outside its accepted form,
+// an ask-protected sentinel yields none and the permissions.ask prompt still shows.
+const output = require("./lib/permission-decision-output");
+function allow(ctx, reason) {
+  console.log(JSON.stringify(output.allow(ctx, reason)));
   process.exit(0);
 }
 
@@ -78,17 +76,17 @@ try {
 // skip owner lock when the skip is recorded (workflow-mark/not-needed-handlers.js).
 if (anyElement(OUTLINE_NOT_NEEDED_RE_DQ)) {
   if (hasRecord(resolvedSessionId, "outline"))
-    allow("recorded-verdict: outline skip_judgment orchestrator+all_conditions_met — outline skip auto-approved.");
+    allow({ input }, "recorded-verdict: outline skip_judgment orchestrator+all_conditions_met — outline skip auto-approved.");
   if (isOff("outline"))
-    allow("CONFIRM_OUTLINE=off — outline skip auto-approved.");
+    allow({ input }, "CONFIRM_OUTLINE=off — outline skip auto-approved.");
 }
 if (anyElement(DETAIL_NOT_NEEDED_RE_DQ)) {
   if (hasRecord(resolvedSessionId, "detail"))
-    allow("recorded-verdict: detail skip_judgment orchestrator+all_conditions_met — detail skip auto-approved.");
+    allow({ input }, "recorded-verdict: detail skip_judgment orchestrator+all_conditions_met — detail skip auto-approved.");
   if (isOff("detail"))
-    allow("CONFIRM_DETAIL=off — detail skip auto-approved.");
+    allow({ input }, "CONFIRM_DETAIL=off — detail skip auto-approved.");
 }
 if (anyElement(WRITE_TESTS_NOT_NEEDED_RE_DQ) && isOff("write_tests"))
-  allow("CONFIRM_TESTS=off — write-tests skip auto-approved.");
+  allow({ input, release: "confirm-tests-off" }, "CONFIRM_TESTS=off — write-tests skip auto-approved.");
 
 passThrough();

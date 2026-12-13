@@ -116,15 +116,16 @@ case_begin "block-clearance-token-write-read-error-blocks" "hooks/block-clearanc
 expect_decision_block block-clearance-token-write
 case_end
 
-case_begin "block-clearance-token-write-json-invalid-approves" "hooks/block-clearance-token-write.js"
+# #3262: fail-open is no decision ({}), never an approve that could skip a permissions.ask row.
+case_begin "block-clearance-token-write-json-invalid-no-decision" "hooks/block-clearance-token-write.js"
 OUT="$(printf 'not json' | run_with_timeout 60 node "$HOOKS/block-clearance-token-write.js" 2>"$TMPD/r.err")"
 RC=$?
 ERR="$(cat "$TMPD/r.err")"
 want="[block-clearance-token-write] stdin json-invalid (8 bytes, SyntaxError): check skipped (fail-open)"
-if [[ "$RC" == 0 && "$OUT" == *'"decision":"approve"'* && "$ERR" == "$want" ]]; then
-    pass "block-clearance-token-write/json-invalid-approves"
+if [[ "$RC" == 0 && "${OUT//[[:space:]]/}" == '{}' && "$ERR" == "$want" ]]; then
+    pass "block-clearance-token-write/json-invalid-no-decision"
 else
-    fail "block-clearance-token-write/json-invalid-approves" "$(ctx)"
+    fail "block-clearance-token-write/json-invalid-no-decision" "$(ctx)"
 fi
 case_end
 
