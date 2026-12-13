@@ -132,17 +132,23 @@ function seedApproved(id, o) {
   appendEvents(id, events);
 }
 
-// #3249: the sentinel names a human accept-dialog answer. answer(id, o) seeds one accept_answer for
-// this sentinel (o.accept overrides the kind, o.overLimit marks an over-limit answer) and returns
-// { seq, cmd, display }: the sentinel line and the reason text the gate records.
-const AA = require("./accept-answer-fixture");
+// #3262: the sentinel reason is `step=run_tests kind=<kind>[ over-limit] <text>`; the user's approval is
+// the permission prompt on the echo itself. answer(id, o) builds that line (o.accept overrides the kind,
+// o.step the step, o.overLimit adds the over-limit marker, o.text the explanation) and returns
+// { cmd, text }: the sentinel line and the explanation the recorded reason must carry. id is unused
+// (kept for call sites): nothing is seeded.
+const AS = require("./accept-sentinel-fixture");
 const ACCEPT_KIND = "run-tests-baseline-unobserved";
+const ACCEPT_TEXT = "the user approved the unobserved baseline rows";
 function answer(id, o = {}) {
-  const accept = o.accept || ACCEPT_KIND;
-  const seq = AA.seedAnswer(id, { step: "run_tests", accept, overLimit: o.overLimit === true });
-  return { seq, cmd: AA.sentinelLine(SENTINEL_NAME, seq), display: AA.display(seq, AA.question("run_tests", accept, o.overLimit === true)) };
+  const text = o.text || ACCEPT_TEXT;
+  return {
+    cmd: AS.sentinelLine(SENTINEL_NAME, o.step || "run_tests", o.accept || ACCEPT_KIND, { overLimit: o.overLimit === true, text }),
+    text,
+  };
 }
-const usedAnswers = (id) => AA.ofKind(id, "accept_answer_used");
+// overLimitMarks(id) — run_tests events the accept gate marked as one over-limit use.
+const overLimitMarks = (id) => AS.overLimitMarks(id, "run_tests");
 
 // cli(args) — one run of bin/workflow/run-tests-baseline-evidence from a neutral cwd.
 function cli(args) {
@@ -170,5 +176,5 @@ function handle(id, cmd, repoCwd, toolCwd) {
 module.exports = {
   ROOT, TMP, SENTINEL_NAME, BASIS, HANDLER, sentinel, cleanup, git, sid, repo, headOf, commit, stage,
   seedPending, seedApproved, dispatchUnsettled, nonGitDir, cli, runTests, handle, readState, appendEvents,
-  ACCEPT_KIND, answer, usedAnswers,
+  ACCEPT_KIND, ACCEPT_TEXT, answer, overLimitMarks,
 };

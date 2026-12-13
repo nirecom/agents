@@ -96,7 +96,8 @@ test("A-new2: a subagent emitting the new or the retired name is blocked; the ma
     for (const body of [`run-0011 ${REASON}`, "run-0011"]) {
       const cmd = echo(name, body);
       assert.strictEqual(subagentHook(cmd, "agent-1"), "block", `subagent: ${cmd}`);
-      assert.strictEqual(subagentHook(cmd, null), "approve", `main conversation: ${cmd}`);
+      // #3262: the ask-protected NEW name gets no hook decision (its settings.json ask row decides); the retired name is still approved.
+      assert.strictEqual(subagentHook(cmd, null), name === NEW ? undefined : "approve", `main conversation: ${cmd}`);
     }
     assert.strictEqual(subagentHook(`echo "<<${name}>>"`, "agent-1"), "block", `subagent bare ${name}`);
   }
@@ -136,7 +137,8 @@ test("3144: a subagent cannot emit WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN; the main 
   for (const body of [`outline ${PMR_REASON}`, `PR#12 ${PMR_REASON}`]) {
     const cmd = echo(PMR, body);
     assert.strictEqual(subagentHook(cmd, "agent-1"), "block", `subagent: ${cmd}`);
-    assert.strictEqual(subagentHook(cmd, null), "approve", `main conversation: ${cmd}`);
+    // #3262: ask-protected, so the main conversation gets no hook decision ({}): not blocked, and the ask row still fires.
+    assert.strictEqual(subagentHook(cmd, null), undefined, `main conversation: ${cmd}`);
   }
   assert.strictEqual(subagentHook(`echo "<<${PMR}>>"`, "agent-1"), "block", "subagent bare form");
 });

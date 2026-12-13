@@ -155,8 +155,9 @@ function judge(raw, input, subagent) {
   return mainVerdict(command, input.session_id);
 }
 
-function approve() {
-  console.log(JSON.stringify({ decision: "approve" }));
+// #3262: guarded by the hook input — none when the call carries an ask-protected sentinel.
+function approve(input) {
+  console.log(JSON.stringify(require("./lib/permission-decision-output").approve({ input })));
   process.exit(0);
 }
 
@@ -173,7 +174,7 @@ if (require.main === module) {
   if (r.kind === "json-invalid") block(`[${HOOK_NAME}] hook input is not valid JSON, so the call is blocked (fail-closed).`);
   const input = r.input || {};
 
-  if (!isCommandTool(input.tool_name) && !isPowerShellTool(input.tool_name)) approve();
+  if (!isCommandTool(input.tool_name) && !isPowerShellTool(input.tool_name)) approve(input);
   const subagent = isSubagentCall(input);
 
   for (const raw of commandListOf(input.tool_name, input.tool_input)) {
@@ -181,5 +182,5 @@ if (require.main === module) {
     try { reason = judge(raw, input, subagent); } catch (e) { reason = `[${HOOK_NAME}] the judgment failed (${codeOf(e.message)}), so the call is blocked (fail-closed).`; }
     if (reason) block(reason);
   }
-  approve();
+  approve(input);
 }

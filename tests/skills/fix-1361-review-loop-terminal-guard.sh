@@ -136,12 +136,12 @@ run_loop() {
     printf '%s' "$ec"
 }
 
-# run_accept_handler <root> <sid> — the real WARNINGS_ACCEPTED call site; a seeded answer (#3249) on a warned review_tests.
+# run_accept_handler <root> <sid> — the real WARNINGS_ACCEPTED call site; an accept reason (#3262) on a warned review_tests.
 run_accept_handler() {
     pinned "$1" "$RWT" 20 node -e "
 const handler = require('$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-mark/review-tests-handler.js');
 handler.handle({
-  cmd: (() => { const A = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/accept-answer-fixture.js'), fs = require('fs'), sid = process.argv[1]; if (!fs.existsSync(A.statePath(sid))) fs.writeFileSync(A.statePath(sid), JSON.stringify({ version: 1, session_id: sid, steps: { review_tests: { status: 'complete', warnings_summary: 'warnings=1' } } })); return A.sentinelLine('WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED', A.seedAnswer(sid, { step: 'review_tests', accept: 'review-tests-warnings' })); })(),
+  cmd: (() => { const A = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/accept-sentinel-fixture.js'), fs = require('fs'), sid = process.argv[1]; if (!fs.existsSync(A.statePath(sid))) fs.writeFileSync(A.statePath(sid), JSON.stringify({ version: 1, session_id: sid, steps: { review_tests: { status: 'complete', warnings_summary: 'warnings=1' } } })); return A.sentinelLine('WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED', 'review_tests', 'review-tests-warnings'); })(),
   sessionId: process.argv[1],
   pushMessage: () => {},
   signalFatal: () => {},

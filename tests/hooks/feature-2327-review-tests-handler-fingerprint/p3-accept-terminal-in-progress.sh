@@ -32,8 +32,8 @@ make_repo "$T1"
 seed_state ti1sid "$STALE_RT" complete
 write_terminal_marker ti1sid 6 fp1
 TI1F_OUT="$(send_cmd_glossary ti1sid "$T1_N" "$(free_cmd "$REASON")")"
-check "TI1F: free-text reason is refused, step and #1361 marker kept (#3249)" "in_progress:present:0" "$(sv ti1sid status):$(marker_state ti1sid):$(used_count ti1sid)"
-check_contains "TI1F: refusal names the answer form" "answer=" "$TI1F_OUT"
+check "TI1F: reason without step=/kind= is refused, step and #1361 marker kept (#3262)" "in_progress:present:0" "$(sv ti1sid status):$(marker_state ti1sid):$(used_count ti1sid)"
+check_contains "TI1F: refusal names the accept reason form" "step=review_tests kind=review-tests-warnings" "$TI1F_OUT"
 TI1_OUT="$(send_cmd_glossary ti1sid "$T1_N" "$(accept_cmd ti1sid)")"
 check "TI1: status complete" "complete" "$(sv ti1sid status)"
 check "TI1: reopen_reason cleared" "none" "$(sv ti1sid reopen)"
@@ -42,8 +42,8 @@ check_contains "TI1: output says terminal review accepted" "terminal review acce
 check "TI1: marker deleted" "deleted" "$(marker_state ti1sid)"
 check "TI1: manifest records current tests oid" "$TESTS_OID" "$(sv ti1sid tests)"
 check "TI1: freshness is fresh after accept" "true:match" "$(fresh ti1sid "$T1_N")"
-check_contains "TI1: the answer's display text is stored" "answer#" "$(sv ti1sid reason)"
-check "TI1: the answer is consumed once" "1" "$(used_count ti1sid)"
+check_contains "TI1: the accept reason text is stored" "$REASON" "$(sv ti1sid reason)"
+check "TI1: not held, no over-limit mark (#3262)" "0" "$(used_count ti1sid)"
 TI1_NS="$(cd "$T1_N" && CLAUDE_PROJECT_DIR="$T1_N" run_with_timeout 60 node "$NEXT_STEP_N" --session ti1sid 2>/dev/null)"
 check_not_contains "TI1: next skill is no longer review-tests" "NEXT_SKILL=review-tests" "$TI1_NS"
 case_end
@@ -66,7 +66,7 @@ send_cmd_glossary ti3sid "$T3_N" "$(accept_cmd ti3sid)" >/dev/null
 check "TI3: status complete without reopen_reason" "complete" "$(sv ti3sid status)"
 check "TI3: manifest records current tests oid" "$TESTS_OID" "$(sv ti3sid tests)"
 check "TI3: freshness is fresh after accept" "true:match" "$(fresh ti3sid "$T3_N")"
-check_contains "TI3: the answer's display text is stored" "answer#" "$(sv ti3sid reason)"
+check_contains "TI3: the accept reason text is stored" "$REASON" "$(sv ti3sid reason)"
 case_end
 
 case_begin "ti4-in-progress-no-marker-nothing-to-accept" "hooks/workflow-mark/review-tests-handler.js"

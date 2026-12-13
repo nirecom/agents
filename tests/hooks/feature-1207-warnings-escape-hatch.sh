@@ -264,11 +264,11 @@ else
             session_id: sid,
             transcript_path: null,
             tool_input: {
-                command: "echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=" + process.argv[2].trim() + ">>\""
+                command: "echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: " + process.argv[2].trim() + ">>\""
             },
             tool_response: { exit_code: 0, stdout: "" }
         }));
-    ' "$SID22" "$(node "$SCRIPT_CHECKOUT_ROOT/tests/lib/accept-answer-fixture.js" --session "$SID22" --step review_tests --accept review-tests-warnings 2>/dev/null)")
+    ' "$SID22" "$(node "$SCRIPT_CHECKOUT_ROOT/tests/lib/accept-sentinel-fixture.js" --step review_tests --accept review-tests-warnings 2>/dev/null)")
 
     dispatch_out=""
     dispatch_rc=0

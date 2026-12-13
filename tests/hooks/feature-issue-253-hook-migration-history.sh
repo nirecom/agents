@@ -118,13 +118,13 @@ expect_approve "B10: Edit docs/history-notes.md" \
 expect_approve "B11: Edit docs/some-history.md" \
     '{"tool_name":"Edit","tool_input":{"file_path":"docs/some-history.md","old_string":"a","new_string":"b"}}'
 
-# B12: Malformed JSON on stdin → approve (fail-open)
-expect_approve "B12: malformed JSON" \
-    'NOT JSON AT ALL'
+# B12: Malformed JSON on stdin → no decision {} (fail-open; #3262: never an approve without input)
+r12="$(run_hook 'NOT JSON AT ALL')"
+if [ "$r12" = "{}" ]; then pass "B12: malformed JSON → {}"; else fail "B12: malformed JSON — expected {}, got: $r12"; fi
 
-# B12a: JSON null on stdin → approve (null-input guard)
-expect_approve "B12a: JSON null" \
-    'null'
+# B12a: JSON null on stdin → no decision {} (null-input guard)
+r12a="$(run_hook 'null')"
+if [ "$r12a" = "{}" ]; then pass "B12a: JSON null → {}"; else fail "B12a: JSON null — expected {}, got: $r12a"; fi
 
 # B13: Unknown tool_name → approve
 expect_approve "B13: unknown tool (Task)" \

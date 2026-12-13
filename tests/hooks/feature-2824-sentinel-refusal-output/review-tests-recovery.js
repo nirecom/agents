@@ -16,11 +16,10 @@ const O = require("../../lib/workflow-mark-output");
 
 const ROOT = path.resolve(__dirname, "..", "..", "..");
 const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
-const AA = require("../../lib/accept-answer-fixture");
+const AS = require("../../lib/accept-sentinel-fixture");
 const S = (body) => `echo "<<WORKFLOW_${body}>>"`;
-// accept(sid) — WARNINGS_ACCEPTED naming a freshly seeded review-tests-warnings answer (#3249).
-const accept = (sid) => AA.sentinelLine("WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED",
-  AA.seedAnswer(sid, { step: "review_tests", accept: "review-tests-warnings" }));
+// accept() — WARNINGS_ACCEPTED carrying the #3262 reason form (the sid argument is kept for call sites).
+const accept = () => AS.sentinelLine("WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED", "review_tests", "review-tests-warnings");
 
 const git = (d, ...a) => {
   const r = spawnSync("git", ["-C", d, ...a], { encoding: "utf8", timeout: 30000 });

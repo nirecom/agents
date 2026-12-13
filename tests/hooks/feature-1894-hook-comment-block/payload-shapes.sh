@@ -190,17 +190,20 @@ w5_unreconstructable_tools_approve() {
 #
 # A PreToolUse hook that throws on an unexpected payload turns into an error on
 # every tool call. Fail-open is the contract (detail plan S3-1 step 11), and it
-# has to be an APPROVE verdict, not a non-zero exit.
+# is a clean exit, not a non-zero one. Unreadable stdin gives no decision at all
+# (#3262): with no input to inspect, an approve could skip a permissions.ask row.
 # ============================================================================
 w6_degenerate_payloads_approve() {
     printf 'not json at all' > "$PAYLOAD_FILE"
     hk_run
-    assert_decision "W6/malformed-stdin-approves" "approve"
+    assert_decision "W6/malformed-stdin-no-decision" "none"
+    assert_eq "W6/malformed-stdin-empty-object" "{}" "${HK_OUT//[[:space:]]/}"
     assert_clean_exit "W6/malformed-stdin-exits-0"
 
     : > "$PAYLOAD_FILE"
     hk_run
-    assert_decision "W6/empty-stdin-approves" "approve"
+    assert_decision "W6/empty-stdin-no-decision" "none"
+    assert_eq "W6/empty-stdin-empty-object" "{}" "${HK_OUT//[[:space:]]/}"
     assert_clean_exit "W6/empty-stdin-exits-0"
 
     printf '{"tool_name":"Write"}' > "$PAYLOAD_FILE"

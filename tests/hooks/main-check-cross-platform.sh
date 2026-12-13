@@ -48,7 +48,7 @@ echo ""
 echo "=== Edge cases: invalid input ==="
 expect_approve "missing tool_input" '{"tool_name":"Bash"}'
 expect_approve "empty command" '{"tool_name":"Bash","tool_input":{"command":""}}'
-expect_approve "invalid JSON" 'NOT JSON'
+r_inv=$(run_hook 'NOT JSON'); if [ "${r_inv//[[:space:]]/}" = "{}" ]; then pass "invalid JSON -> no decision {} (#3262)"; else fail "invalid JSON — expected {}, got: $r_inv"; fi
 
 # --- Integration tests: real git repo with staging ---
 

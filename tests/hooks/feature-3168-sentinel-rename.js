@@ -1,6 +1,6 @@
 "use strict";
-// Tests: hooks/lib/sentinel-patterns.js, hooks/workflow-mark/conventional-audit-chosen-handler.js, hooks/workflow-mark.js
-// Tags: TL2, scope:issue-specific, issue-3168, pm-session, pre-confirm-audit, sentinel, workflow-mark
+// Tests: hooks/lib/sentinel-patterns.js, hooks/lib/sentinel-patterns/ask-protected.js, hooks/workflow-mark/conventional-audit-chosen-handler.js, hooks/workflow-mark.js
+// Tags: TL2, scope:issue-specific, issue-3168, pm-session, pre-confirm-audit, sentinel, workflow-mark, ask-protected, permissions, workflow-gate, subprocess
 // #3168: the user's choice of the conventional supervisor audit is WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN. Its plan form
 // names the gate's step (clarify_intent / outline / detail), the stage set is derived from the pre-confirm rows of
 // audit-triggers TRIGGERS, and sentinel-patterns owns the name that the handler and the gate hint read.
@@ -87,3 +87,7 @@ test("T10 the handler and gate hint read the name from sentinel-patterns (holdin
   }
 });
 caseEnd();
+
+// #3262: an ask-protected sentinel takes effect only in a form the permissions.ask row matches (the
+// cases live in the fragment).
+require("./feature-3168-sentinel-rename/ask-rule-match").register();

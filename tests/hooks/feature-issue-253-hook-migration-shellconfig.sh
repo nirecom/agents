@@ -133,13 +133,13 @@ expect_block "S14c: Bash cp src ~/.profile" \
 expect_approve "S14d: Bash echo >> ~/notes.md" \
     '{"tool_name":"Bash","tool_input":{"command":"echo foo >> ~/notes.md"}}'
 
-# S17: Malformed JSON → approve (fail-open)
-expect_approve "S17: malformed JSON" \
-    'NOT JSON AT ALL'
+# S17: Malformed JSON → no decision {} (fail-open; #3262: never an approve without input)
+r17="$(run_hook 'NOT JSON AT ALL')"
+if [ "$r17" = "{}" ]; then pass "S17: malformed JSON → {}"; else fail "S17: malformed JSON — expected {}, got: $r17"; fi
 
-# S17a: JSON null → approve (null-input guard)
-expect_approve "S17a: JSON null" \
-    'null'
+# S17a: JSON null → no decision {} (null-input guard)
+r17a="$(run_hook 'null')"
+if [ "$r17a" = "{}" ]; then pass "S17a: JSON null → {}"; else fail "S17a: JSON null — expected {}, got: $r17a"; fi
 
 echo ""
 echo "=== Results ==="

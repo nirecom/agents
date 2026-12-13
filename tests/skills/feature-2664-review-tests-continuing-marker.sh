@@ -237,7 +237,7 @@ accept_as() {
     ( cd "$repo" && pinned "$root" AGENTS_MAIN_ROOT="$(np "$cfg")" CLAUDE_TRANSCRIPT_BASE_DIR="$(np "$root/transcripts")" \
         CLAUDE_PROJECT_DIR="$(np "$repo")" "$RWT" 60 node "$SCRIPT_CHECKOUT_ROOT/bin/check-glossary-drift" \
         --session "$sid" --stage tests --record >/dev/null 2>&1 )
-    printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"echo \\"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=%s>>\\""},"cwd":"%s"}' "$sid" "$(pinned "$root" node "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/accept-answer-fixture.js")" --session "$sid" --step review_tests --accept review-tests-warnings)" "$(np "$repo")" \
+    printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"echo \\"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: %s>>\\""},"cwd":"%s"}' "$sid" "$(node "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/accept-sentinel-fixture.js")" --step review_tests --kind review-tests-warnings | tr -d '\r\n')" "$(np "$repo")" \
         | ( cd "$repo" && pinned "$root" AGENTS_MAIN_ROOT="$(np "$cfg")" CLAUDE_TRANSCRIPT_BASE_DIR="$(np "$root/transcripts")" \
             "$RWT" 60 node "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark.js" 2>&1 )
 }
@@ -274,8 +274,9 @@ run_case_exit8_pointer() {
     root=$(mk_root); fake=$(build_fake_config); repo=$(build_repo); fp="$(expected_fp "$repo")"
     put_ctl "$root/wf/$WSID.control/test-review-terminal.txt" 2 "$fp"
     rc=$(run_wrapper "$root" "$fake" "$repo" 0 "$WSID" "$CCSID" "$root/plans" "$root/stub.log" "$root/err")
-    if [ "$rc" = "8" ] && grep -qF '<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=' "$root/err" && grep -qF 'accept-approval-dialog' "$root/err"; then
-        pass "(w-b) exit 8 after a terminal rc 2 names the dialog CLI and the answer=<seq> WARNINGS_ACCEPTED exit (#3249)"
+    # #3262: the exit gives the accept reason form; the retired dialog CLI and answer=<seq> are gone.
+    if [ "$rc" = "8" ] && grep -qF '<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: step=review_tests kind=review-tests-warnings' "$root/err" && ! grep -qE 'accept-approval-dialog|answer=<seq>' "$root/err"; then
+        pass "(w-b) exit 8 after a terminal rc 2 names the step=/kind= accept reason WARNINGS_ACCEPTED exit, no dialog CLI (#3262)"
     else
         fail "(w-b) terminal rc 2, same input: rc=$rc (want 8), stderr lacks the sentinel exit: $(tr '\n' ' ' < "$root/err")"
     fi

@@ -65,35 +65,18 @@ write_state() {
     printf '%s' "$json" > "$WORKFLOW_DIR/${sid}.json"
 }
 
-read_state_status() {
-    local sid="$1" step="$2"
-    local state_file="$WORKFLOW_DIR/${sid}.json"
-    if [ ! -f "$state_file" ]; then echo "MISSING"; return; fi
-    node -e "
-      try {
-        const s = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
-        const step = s.steps && s.steps['$step'];
-        console.log(step && step.status ? step.status : 'MISSING');
-      } catch (e) { console.log('MISSING'); }
-    " "$state_file" 2>/dev/null || echo "MISSING"
+# Reads through the workflow-state SSOT: a written state file is an event stream with no raw `steps`.
+# Prints MISSING for an absent state/step/field and READ_ERROR when the reader itself fails.
+read_state_field() {
+    node -e '
+      const [root, sid, step, field] = process.argv.slice(1);
+      const s = require(root + "/hooks/workflow-state").readState(sid);
+      const v = s && s.steps && s.steps[step] && s.steps[step][field];
+      console.log(v === undefined || v === null ? "MISSING" : v);
+    ' "$(to_node_path "$DOTFILES_DIR")" "$1" "$2" "$3" 2>/dev/null || echo "READ_ERROR"
 }
 
-read_state_field() {
-    local sid="$1" step="$2" field="$3"
-    local state_file="$WORKFLOW_DIR/${sid}.json"
-    if [ ! -f "$state_file" ]; then echo "MISSING"; return; fi
-    node -e "
-      try {
-        const s = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
-        const step = s.steps && s.steps['$step'];
-        if (!step || step['$field'] === undefined || step['$field'] === null) {
-          console.log('MISSING');
-        } else {
-          console.log(step['$field']);
-        }
-      } catch (e) { console.log('MISSING'); }
-    " "$state_file" 2>/dev/null || echo "MISSING"
-}
+read_state_status() { read_state_field "$1" "$2" status; }
 
 expect_state_step() {
     local desc="$1" sid="$2" step="$3" expected="$4"
@@ -168,9 +151,8 @@ run_gate() {
     echo "$json" | WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$GATE_HOOK" 2>/dev/null
 }
 
-run_mark() {
-    local json="$1"
-    echo "$json" | WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$MARK_HOOK" 2>/dev/null || true
+run_mark() { # 2>&1: a refusal arrives on stderr (exit 2)
+    echo "$1" | WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$MARK_HOOK" 2>&1 || true
 }
 
 build_mark_json() {
@@ -293,28 +275,22 @@ write_state "$SID" "$(ALL_PENDING_EXCEPT_LATER "$SID")"
 MARK_JSON=$(build_mark_json 'echo "<<WORKFLOW_RESEARCH_NOT_NEEDED: single file change>>" && echo "<<WORKFLOW_DETAIL_NOT_NEEDED: trivial typo fix>>" && echo "<<WORKFLOW_WRITE_TESTS_NOT_NEEDED: pure config change>>"' "$SID")
 MARK_OUT=$(run_mark "$MARK_JSON")
 
-expect_state_step "WS-AND-H2a. research=skipped after 3-way chain" "$SID" "research" "skipped"
-H2_R=$(read_state_field "$SID" "research" "skip_reason")
-if [ "$H2_R" = "single file change" ]; then
-    pass "WS-AND-H2b. research.skip_reason='single file change'"
-else
-    fail "WS-AND-H2b. expected 'single file change', got: $H2_R"
-fi
+# #3262: WRITE_TESTS_NOT_NEEDED is ask-protected, so the chain applies none of its sentinels.
+for h2 in a:b:research c:d:detail e:f:write_tests; do
+    IFS=: read -r status_id reason_id step <<<"$h2"
+    expect_state_step "WS-AND-H2$status_id. $step stays pending (3-way chain rejected)" "$SID" "$step" "pending"
+    H2_REASON=$(read_state_field "$SID" "$step" "skip_reason")
+    if [ "$H2_REASON" = "MISSING" ]; then
+        pass "WS-AND-H2$reason_id. $step.skip_reason not recorded"
+    else
+        fail "WS-AND-H2$reason_id. expected no $step.skip_reason, got: $H2_REASON"
+    fi
+done
 
-expect_state_step "WS-AND-H2c. detail=skipped after 3-way chain" "$SID" "detail" "skipped"
-H2_P=$(read_state_field "$SID" "detail" "skip_reason")
-if [ "$H2_P" = "trivial typo fix" ]; then
-    pass "WS-AND-H2d. detail.skip_reason='trivial typo fix'"
+if echo "$MARK_OUT" | grep -q "WORKFLOW_WRITE_TESTS_NOT_NEEDED is ask-protected.*NOT applied (the whole call is rejected)"; then
+    pass "WS-AND-H2g. workflow-mark reports the whole-call rejection"
 else
-    fail "WS-AND-H2d. expected 'trivial typo fix', got: $H2_P"
-fi
-
-expect_state_step "WS-AND-H2e. write_tests=skipped after 3-way chain" "$SID" "write_tests" "skipped"
-H2_W=$(read_state_field "$SID" "write_tests" "skip_reason")
-if [ "$H2_W" = "pure config change" ]; then
-    pass "WS-AND-H2f. write_tests.skip_reason='pure config change'"
-else
-    fail "WS-AND-H2f. expected 'pure config change', got: $H2_W"
+    fail "WS-AND-H2g. expected ask-protected whole-call rejection, got: $MARK_OUT"
 fi
 
 echo ""

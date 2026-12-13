@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Claude Code PostToolUse hook: intercept workflow markers from skill completions.
-// Markers are standalone `echo "<<WORKFLOW_...>>"` sentinels; multiple may be chained
-// with ` && ` (each part evaluated independently). Families: MARK_STEP, RESET_FROM,
+// Markers are standalone `echo "<<WORKFLOW_...>>"` sentinels; sentinels that are not
+// ask-protected may be chained with ` && ` (each part evaluated independently), while an
+// ask-protected one applies only as a standalone Bash echo (#3262). Families: MARK_STEP, RESET_FROM,
 // USER_VERIFIED, {RESEARCH,OUTLINE,DETAIL,WRITE_TESTS}_NOT_NEEDED, and
 // ENFORCE_{WORKTREE,WORKFLOW}_{OFF,ON} (session-scoped bypass; reasons mandatory;
 // reads session_id from hook stdin, not from the Bash env). Dispatch is split across
@@ -24,6 +25,7 @@ const { resolveRepoCwd } = require("./lib/path-normalize");
 // workflow-gate.js (SSOT: hooks/lib/tool-command-text.js, sentinel-command.js).
 const { isCommandTool, commandTextOf, commandListOf } = require("./lib/tool-command-text");
 const { analyzeSentinelCommand } = require("./lib/sentinel-command");
+const { acceptedFormViolation } = require("./lib/sentinel-patterns/ask-protected");
 const { hasLineSentinel } = require("./workflow-mark/line-sentinel");
 const { isSubagentCall } = require("./lib/subagent-detect");
 
@@ -62,12 +64,12 @@ const HANDLERS = [
   // bypass via WORKFLOW_MARK_STEP_user_verification.
   notNeededHandlers, clarifyIntentCompleteHandler, branchingHandler,
   // CONFIRM_INTENT / _OUTLINE / _DETAIL record the plan approval that the
-  // completion-boundary invariant requires; must precede mark-step-handler so a
-  // chained "CONFIRM && MARK_STEP" records the approval before the completion.
+  // completion-boundary invariant requires; must precede mark-step-handler so the
+  // approval handler owns its sentinel before the MARK_STEP family is tried.
   confirmApprovalHandler, userVerifiedHandler,
   // review-tests-handler must run BEFORE mark-step-handler so the dedicated
   // REVIEW_TESTS_COMPLETE / REVIEW_TESTS_WARNINGS sentinels reach their owner.
-  // this-pr-accept before mark-step: a chained "ACCEPTED && MARK_STEP write_code" settles the key first.
+  // this-pr-accept before mark-step: the accept sentinel reaches its own handler first.
   reviewTestsHandler, runTestsAcceptHandler, runTestsBaselineUnobservedHandler, glossaryAcceptHandler, workflowAbortHandler,
   dispatchAbandonHandler,
   thisPrAcceptHandler, highRejectHandler, reproductionWaiveHandler, markStepHandler,
@@ -179,6 +181,15 @@ if (lineSentinel) {
   );
 }
 if (!analysis.sentinelPresent) done(); // no sentinel content — nothing to record
+// #3262: an ask-protected sentinel outside its accepted form (a standalone Bash echo — the only form
+// its permissions.ask row matches) never reached the prompt, so the whole call is left unapplied.
+const askFormViolation = acceptedFormViolation(input.tool_name, input.tool_input);
+if (askFormViolation) {
+  refuseAll(
+    `workflow-mark: ${askFormViolation} NOT applied (the whole call is rejected). ` +
+      'Re-emit the same sentinel as its own standalone Bash call: echo "<<WORKFLOW_...: {reason}>>"'
+  );
+}
 if (!analysis.clean) {
   refuseAll(
     "workflow-mark: a sentinel mixed with other commands is NOT applied (the whole command is rejected). " +

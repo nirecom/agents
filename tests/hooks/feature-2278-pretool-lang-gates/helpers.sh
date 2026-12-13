@@ -75,6 +75,17 @@ assert_approve() {
     fi
 }
 
+# assert_no_decision <label> — rc 0 and stdout exactly {} (#3262: unreadable stdin
+# is fail-open without an approve, so a permissions.ask row still prompts).
+assert_no_decision() {
+    local label="$1"
+    if [ "$GATE_RC" -eq 0 ] && [ "$GATE_STDOUT" = '{}' ]; then
+        pass "$label"
+    else
+        fail "$label — expected rc=0 stdout={}, got rc=$GATE_RC stdout='$GATE_STDOUT' stderr='$GATE_STDERR'"
+    fi
+}
+
 # assert_block_prefix <label> <prefix>
 # stdout must parse as a block whose reason starts with <prefix>; rc 0 (gate
 # blocks via JSON decision, not via exit code).

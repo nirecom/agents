@@ -16,7 +16,11 @@ const { readHookInput, readFailureReason, readFailOpenDiagnostic } = require("./
 
 const HOOK_NAME = "block-memory-direct";
 
-function approve() { console.log(JSON.stringify({ decision: "approve" })); process.exit(0); }
+const output = require("./lib/permission-decision-output");
+
+// Set once stdin parses; approve() is guarded by it (#3262: none when unread or ask-protected).
+let hookInput;
+function approve() { console.log(JSON.stringify(output.approve({ input: hookInput }))); process.exit(0); }
 function block(reason) { console.log(JSON.stringify({ decision: "block", reason })); process.exit(0); }
 
 const BLOCK_MSG =
@@ -31,6 +35,7 @@ if (r.kind === "json-invalid") {
   approve();
 }
 const input = r.input;
+hookInput = input;
 if (!input || typeof input !== "object") approve();
 
 const toolName = input.tool_name;

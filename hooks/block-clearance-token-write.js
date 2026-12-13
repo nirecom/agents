@@ -20,7 +20,11 @@ const { armDecisionTimeLimit } = require("./lib/decision-time-limit");
 
 const HOOK_NAME = "block-clearance-token-write";
 
-function approve() { console.log(JSON.stringify({ decision: "approve" })); process.exit(0); }
+const output = require("./lib/permission-decision-output");
+
+// Set once stdin parses; approve() is guarded by it (#3262: none when unread or ask-protected).
+let hookInput;
+function approve() { console.log(JSON.stringify(output.approve({ input: hookInput }))); process.exit(0); }
 function block(reason) { console.log(JSON.stringify({ decision: "block", reason })); process.exit(0); }
 
 if (require.main === module) {
@@ -32,6 +36,7 @@ if (require.main === module) {
     approve();
   }
   const input = r.input;
+  hookInput = input;
   if (!input || typeof input !== "object") approve();
 
   let verdict = null;

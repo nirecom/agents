@@ -407,20 +407,16 @@ test("upstream-copy.accept-unfixed is one high row, at the level of glossary-dri
 });
 caseEnd();
 
-// #3249: the accept dialog that turns a human Approve into an `accept_answer` is a high approval
-// dialog whose metadata.source carries a `~v1;s=;a=;o=` payload, so its ID is a payload dialog ID.
-caseBegin("accept-approval-dialog-level", "hooks/lib/askuser-dialog-levels.json");
-test("workflow.accept-approval is one high row and a payload dialog ID", () => {
+// #3262: the accept sentinel's approval is the ask rule's own permission dialog, so the #3249
+// AskUserQuestion accept dialog is retired: no level row and no payload dialog ID remain for it.
+// The upstream-inconsistency payload dialog is a separate use and stays.
+caseBegin("accept-approval-dialog-retired", "hooks/lib/askuser-dialog-levels.json");
+test("workflow.accept-approval has no row and is not a payload dialog ID; upstream-inconsistency stays", () => {
   const ID = "workflow.accept-approval";
-  const mine = realRows().filter((r) => r.id === ID);
-  assert.strictEqual(mine.length, 1, `${ID} has exactly one row`);
-  assert.strictEqual(mine[0].level, "high");
-  assert.strictEqual(mine[0].steps, undefined, "a high row declares no steps");
-  assert.ok(typeof mine[0].reason === "string" && mine[0].reason.trim() !== "", "the row carries a reason");
+  assert.strictEqual(realRows().filter((r) => r.id === ID).length, 0, `${ID} has no row`);
   const L = require(path.join(REPO, "hooks", "lib", "askuser-dialog-levels.js"));
-  assert.ok(L.PAYLOAD_DIALOG_IDS.includes(ID), "listed in PAYLOAD_DIALOG_IDS");
-  const raw = `${ID}~v1;s=run_tests;a=run-tests-unrunnable;o=0`;
-  assert.strictEqual(L.normalizeDialogId(raw), ID, "the payload is dropped on normalize");
-  assert.strictEqual((L.classify(L.normalizeDialogId(raw)) || {}).level, "high", "classify after normalize");
+  assert.ok(!L.PAYLOAD_DIALOG_IDS.includes(ID), "not listed in PAYLOAD_DIALOG_IDS");
+  assert.ok(L.PAYLOAD_DIALOG_IDS.includes("codex-review-loop.upstream-inconsistency"), "the upstream-inconsistency payload ID stays");
+  assert.strictEqual(L.classify(ID), null, "classify finds no row");
 });
 caseEnd();

@@ -121,8 +121,9 @@ assert_eq "R3: the sanctioned writer finalizes the armed run CONTINUE" "$(finali
 case_end
 
 case_begin "artifact-side-finalized-run-certifies-sentinel-without-loop" "hooks/workflow-gate/user-verified-audit.js"
-assert_eq "R4: the finalized run certifies the sentinel" "$(decision_of "$(gate "$SENTINEL_UV")")" "approve"
-assert_eq "R5: re-issuing the sentinel still approves (no re-arm loop)" "$(decision_of "$(gate "$SENTINEL_UV")")" "approve"
+# #3262: USER_VERIFIED is ask-protected — a certified sentinel is 'none' (the ask row decides); merges stay approve.
+assert_eq "R4: the finalized run certifies the sentinel" "$(decision_of "$(gate "$SENTINEL_UV")")" "none"
+assert_eq "R5: re-issuing the sentinel still passes (no re-arm loop)" "$(decision_of "$(gate "$SENTINEL_UV")")" "none"
 assert_eq "R5b: no new run was armed" "$(state_field audit.audit_run_id)" "$RID"
 assert_eq "R5c: the audit phase stays done" "$(state_field audit.audit_phase)" "done"
 case_end
@@ -154,8 +155,8 @@ assert_eq "R8: the sanctioned writer finalizes the armed run CONTINUE" "$(finali
 case_end
 
 case_begin "code-side-finalized-run-certifies-sentinel-without-loop" "hooks/workflow-gate/user-verified-audit.js"
-assert_eq "R9: code side certifies without a trigger key" "$(decision_of "$(gate_at "$SENTINEL_UV" "$REPO_NULL")")" "approve"
-assert_eq "R9b: re-issuing the sentinel still approves" "$(decision_of "$(gate_at "$SENTINEL_UV" "$REPO_NULL")")" "approve"
+assert_eq "R9: code side certifies without a trigger key" "$(decision_of "$(gate_at "$SENTINEL_UV" "$REPO_NULL")")" "none"
+assert_eq "R9b: re-issuing the sentinel still passes" "$(decision_of "$(gate_at "$SENTINEL_UV" "$REPO_NULL")")" "none"
 assert_eq "R9c: no new run was armed" "$(state_field audit.audit_run_id)" "$RID2"
 case_end
 
@@ -198,7 +199,7 @@ case_end
 case_begin "code-side-finalized-newer-run-releases-both-gates" "hooks/workflow-gate/supervisor-check.js"
 assert_eq "N3: the writer finalizes run-0012 CONTINUE" "$(finalize_continue run-0012)" "true"
 assert_eq "N3b: the merge is approved once the TR6 run settles CONTINUE" "$(decision_of "$(gate_at "$MERGE_CMD" "$REPO_NULL")")" "approve"
-assert_eq "N4: the sentinel is approved (no self-block, no deadlock)" "$(decision_of "$(gate_at "$SENTINEL_UV" "$REPO_NULL")")" "approve"
+assert_eq "N4: the sentinel passes (no self-block, no deadlock)" "$(decision_of "$(gate_at "$SENTINEL_UV" "$REPO_NULL")")" "none"
 case_end
 
 case_begin "code-side-in-progress-and-frozen-runs-hold-merge" "hooks/workflow-gate/supervisor-check.js"
@@ -215,7 +216,7 @@ assert_eq "N7: the sentinel over a frozen run blocks" "$(decision_of "$(gate_at 
 assert_eq "N7b: it arms a fresh run" "$(state_field audit.audit_run_id)" "run-0013"
 assert_eq "N7c: the fresh run is pending" "$(state_field audit.audit_phase)" "pending"
 assert_eq "N8: the writer finalizes run-0013 CONTINUE" "$(finalize_continue run-0013)" "true"
-assert_eq "N8b: the sentinel is approved" "$(decision_of "$(gate_at "$SENTINEL_UV" "$REPO_NULL")")" "approve"
+assert_eq "N8b: the sentinel passes" "$(decision_of "$(gate_at "$SENTINEL_UV" "$REPO_NULL")")" "none"
 assert_eq "N8c: the merge is approved" "$(decision_of "$(gate_at "$MERGE_CMD" "$REPO_NULL")")" "approve"
 case_end
 

@@ -267,10 +267,11 @@ printf '%d' "$?" > "$HOOK_RC_FILE"
 rm -f "$b10_input_file"
 b10_rc=$(cat "$HOOK_RC_FILE" 2>/dev/null || echo "1")
 b10_decision=$(node -e "try{const d=JSON.parse(process.argv[1]);process.stdout.write(d.decision||'')}catch(e){}" -- "$b10_result" 2>/dev/null || true)
-if [ "$b10_rc" = "0" ] && [ "$b10_decision" = "approve" ]; then
-    pass "B10. Malformed JSON stdin → approve (fail-open)"
+# #3262: a malformed stdin is never approved — the hook prints no decision ({}) and exits 0.
+if [ "$b10_rc" = "0" ] && [ -z "$b10_decision" ] && [ "${b10_result//[[:space:]]/}" = "{}" ]; then
+    pass "B10. Malformed JSON stdin → no decision {} (fail-open, not approve)"
 else
-    fail "B10. Malformed JSON stdin — expected approve rc=0, got: rc=${b10_rc} decision=${b10_decision} result=${b10_result}"
+    fail "B10. Malformed JSON stdin — expected {} rc=0, got: rc=${b10_rc} decision=${b10_decision} result=${b10_result}"
 fi
 case_end
 

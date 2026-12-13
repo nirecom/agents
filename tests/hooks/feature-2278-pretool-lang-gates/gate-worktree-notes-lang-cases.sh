@@ -81,9 +81,9 @@ assert_approve "WNG-T10: DOCS_LANG_PRIVATE=french (hint tier) → approve withou
 run_gate "$NOTES_GATE" "$(mk_payload Write "$PRIV_REPO/NOTES.md" content "$DOC_HIST_EN")" "$CFG_NOTES_PRIV_JA" "$PRIV_REPO"
 assert_approve "WNG-T11: basename NOTES.md → approve (not targeted)"
 
-# WNG-T12: non-JSON stdin → approve
+# WNG-T12: non-JSON stdin → no decision (fail-open; #3262 no approve without input)
 run_gate "$NOTES_GATE" 'not-json' "$CFG_NOTES_PRIV_JA" "$PRIV_REPO"
-assert_approve "WNG-T12: non-JSON stdin → approve (fail-open)"
+assert_no_decision "WNG-T12: non-JSON stdin → no decision (fail-open)"
 
 # WNG-T13 (C2): innocent top-level path, notes path on the element → block
 _wng13_el="$(mk_edit_elem file_path "$PRIV_NOTES" "- (none)" $'## History Notes\n- '"$EN_BULLET")"

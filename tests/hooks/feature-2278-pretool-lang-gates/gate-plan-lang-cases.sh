@@ -93,9 +93,9 @@ assert_approve "PLG-T12b: PLAN_LANG=any → approve without additionalContext"
 run_gate "$PLAN_GATE" "$(mk_payload Write "$INTENT_TS" content "$INTENT_SKEL$EN_PROSE")" "$CFG_PLAN_FR"
 assert_approve "PLG-T13: PLAN_LANG=french (hint tier) → silent approve, no additionalContext"
 
-# PLG-T14: non-JSON stdin → approve, rc 0 (fail-open)
+# PLG-T14: non-JSON stdin → no decision, rc 0 (fail-open; #3262 no approve without input)
 run_gate "$PLAN_GATE" 'not-json' "$CFG_PLAN_JA"
-assert_approve "PLG-T14: non-JSON stdin → approve rc 0 (fail-open)"
+assert_no_decision "PLG-T14: non-JSON stdin → no decision rc 0 (fail-open)"
 
 # PLG-T15: relative WORKFLOW_PLANS_DIR makes getWorkflowPlansDir throw → approve (fail-open)
 WORKFLOW_PLANS_DIR="relative/plans" run_gate "$PLAN_GATE" "$(mk_payload Write "$INTENT_TS" content "$EN_PROSE")" "$CFG_PLAN_JA"

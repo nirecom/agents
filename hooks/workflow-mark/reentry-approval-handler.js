@@ -1,32 +1,29 @@
 "use strict";
-// Handles <<WORKFLOW_REENTRY_APPROVED_<step>: answer=<seq>>> (#3143, #3249): the user approved one more
-// round of a step held at the reentry limit in the accept dialog, so acceptGate passes the named
-// over-limit answer and a reentry_approval {reason: display, answer_seq} is appended with the answer's
-// accept_answer_used. Nothing is written for a step that is not held or an answer the gate refuses.
+// Handles <<WORKFLOW_REENTRY_APPROVED_<step>: step=<step> kind=reentry-approval over-limit <reason>>> (#3143,
+// #3262): the user approved one more round of a step held at the reentry limit in the ask dialog of the
+// echo itself, so acceptGate passes the reason and one reentry_approval {reason: explanation} carrying the
+// over-limit mark is appended. Nothing is written for a step that is not held or a reason the gate refuses.
 
 const ORIGIN = "reentry-approval-sentinel";
 const ACCEPT_KIND = "reentry-approval";
 
-// recordReentryApproval(sid, step, answerSeq) -> null when appended, else why it was not.
-function recordReentryApproval(sessionId, step, answerSeq) {
+// recordReentryApproval(sid, step, reason) -> null when appended, else why it was not.
+function recordReentryApproval(sessionId, step, reason) {
   const { appendEvents } = require("../workflow-state/state-io/events");
-  const { isReentryHeld, acceptGate, usedEventOf } = require("../workflow-state/reentry");
+  const { isReentryHeld, acceptGate, stampOverLimit } = require("../workflow-state/reentry");
   let why = "state was not examined";
   appendEvents(sessionId, (events) => {
     if (!isReentryHeld(events, step)) {
       why = `${step} is not held at the reentry limit`;
       return [];
     }
-    const gate = acceptGate(events, { step, accept: ACCEPT_KIND, answerSeq });
+    const gate = acceptGate(events, { step, kind: ACCEPT_KIND, reason });
     if (gate.error) {
       why = gate.error;
       return [];
     }
     why = null;
-    return [
-      { kind: "reentry_approval", step, reason: gate.display, answer_seq: answerSeq, provenance: "declared", origin: ORIGIN },
-      usedEventOf(gate, ORIGIN),
-    ];
+    return stampOverLimit([{ kind: "reentry_approval", step, reason: gate.display, provenance: "declared", origin: ORIGIN }], gate);
   });
   return why;
 }
@@ -34,17 +31,17 @@ function recordReentryApproval(sessionId, step, answerSeq) {
 function handle(ctx) {
   const { cmd, sessionId, pushMessage, pushUnapplied } = ctx;
   const { REENTRY_APPROVED_RE_DQ, REENTRY_APPROVED_LOOKSLIKE_RE } = require("../lib/sentinel-patterns");
-  const { parseAnswerRef, answerRefHint } = require("../workflow-state/reentry");
+  const { parseAcceptReason, acceptSentinelHint } = require("../workflow-state/reentry");
   const m = cmd.match(REENTRY_APPROVED_RE_DQ);
   if (!m) {
     if (!REENTRY_APPROVED_LOOKSLIKE_RE.test(cmd)) return false;
-    pushUnapplied(`workflow-mark: malformed REENTRY_APPROVED — expected: echo "<<WORKFLOW_REENTRY_APPROVED_<step>: answer=<seq>>>". ${answerRefHint("<step>", ACCEPT_KIND)}.`);
+    pushUnapplied(`workflow-mark: malformed REENTRY_APPROVED — ${acceptSentinelHint(ACCEPT_KIND, "<step>", { overLimit: true })}.`);
     return true;
   }
   const [, step, field] = m;
-  const answerSeq = parseAnswerRef(field);
-  if (answerSeq === null) {
-    pushUnapplied(`workflow-mark: reentry approval of "${step}" NOT applied — the field must be exactly answer=<seq> of a human accept answer. ${answerRefHint(step, ACCEPT_KIND)}.`);
+  if (parseAcceptReason(field) === null) {
+    pushUnapplied(`workflow-mark: reentry approval of "${step}" NOT applied — the reason must be ` +
+      `\`step=${step} kind=${ACCEPT_KIND} over-limit <reason>\`; ${acceptSentinelHint(ACCEPT_KIND, step, { overLimit: true })}.`);
     return true;
   }
   if (!sessionId) {
@@ -52,7 +49,7 @@ function handle(ctx) {
     return true;
   }
   try {
-    const why = recordReentryApproval(sessionId, step, answerSeq);
+    const why = recordReentryApproval(sessionId, step, field);
     if (why === null) pushMessage(`[workflow] reentry approval recorded: ${step} may run one more round.`);
     else pushUnapplied(`workflow-mark: reentry approval of "${step}" NOT applied — ${why}.`);
   } catch (e) {

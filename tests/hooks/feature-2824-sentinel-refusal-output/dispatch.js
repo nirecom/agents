@@ -29,16 +29,13 @@ function info(X) {
 
 // mixed: one && chain whose first sentinel is applied (INFO) and whose second is refused (UNAPPLIED).
 // Through handler -> flush both reach the strong channel, told apart by the prefix: the refused line
-// carries [NOT APPLIED], the applied line does not, and the applied part stays recorded.
+// carries [NOT APPLIED], the applied line does not, and the applied part stays recorded. #3262: an
+// ask-protected sentinel cannot sit in a chain, so the applied part is the allow-listed MARK_STEP.
 function mixed(X) {
   const O = require("../../lib/workflow-mark-output");
-  const { seedUnrunnable } = require("./run-tests-accept");
-  const sid = seedUnrunnable(X, "dp-mix");
-  const AA = require("../../lib/accept-answer-fixture");
-  const ok = AA.sentinelLine("WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED",
-    AA.seedAnswer(sid, { step: "run_tests", accept: "run-tests-unrunnable" }));
+  const sid = X.seedInit("dp-mix");
   const bad = 'echo "<<WORKFLOW_MARK_STEP_bogus_step_complete>>"';
-  const r = X.mark(sid, `${ok} && ${bad}`);
+  const r = X.mark(sid, `${MARK_RESEARCH} && ${bad}`);
   const label = "applied + refused in one command";
   try {
     const why = O.unappliedFailure(r, /unknown step "bogus_step"/);
@@ -47,14 +44,36 @@ function mixed(X) {
       const body = O.strongChannel() === "exit2" ? String(r.stderr) : O.parseStdout(r.stdout).reason;
       const line = (needle) => body.split("\n").find((l) => l.includes(needle)) || "";
       const refused = line("bogus_step");
-      const accepted = line("RUN_TESTS_UNRUNNABLE_ACCEPTED: run_tests complete");
+      // An applied MARK_STEP writes no message (mark-step.js applied), so only a prefix on a research
+      // line would be wrong; the kept state below is the proof that it applied.
+      const accepted = line("research");
       if (!refused.includes(O.PREFIX)) X.record(label, `refused line lacks ${O.PREFIX}: ${JSON.stringify(body)}`);
-      if (accepted === "" || accepted.includes(O.PREFIX)) X.record(label, `applied line missing or prefixed: ${JSON.stringify(body)}`);
+      if (accepted.includes(O.PREFIX)) X.record(label, `applied line prefixed: ${JSON.stringify(body)}`);
     }
   } catch (e) { X.record(label, e.message); }
-  const st = ((X.F.S.readState(sid) || {}).steps || {}).run_tests || {};
-  if (st.status !== "complete") X.record(label, `the applied part was not kept: run_tests is ${st.status}`);
+  const st = ((X.F.S.readState(sid) || {}).steps || {}).research || {};
+  if (st.status !== "complete") X.record(label, `the applied part was not kept: research is ${st.status}`);
   X.check();
 }
 
-module.exports = { unapplied, info, mixed };
+// askProtectedChain (#3262): an ask-protected accept sentinel chained with another command is not the
+// accepted form (one standalone Bash echo), so the whole call is UNAPPLIED and nothing in it is recorded.
+function askProtectedChain(X) {
+  const O = require("../../lib/workflow-mark-output");
+  const AS = require("../../lib/accept-sentinel-fixture");
+  const { seedUnrunnable } = require("./run-tests-accept");
+  const sid = seedUnrunnable(X, "dp-askchain");
+  const acc = AS.sentinelLine("WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED", "run_tests", "run-tests-unrunnable");
+  const r = X.mark(sid, `${acc} && ${MARK_RESEARCH}`);
+  const label = "ask-protected sentinel in a chain";
+  try {
+    const why = O.unappliedFailure(r, /standalone|\u5358\u72ec/i);
+    if (why) X.record(label, why);
+  } catch (e) { X.record(label, e.message); }
+  const steps = (X.F.S.readState(sid) || {}).steps || {};
+  if ((steps.run_tests || {}).status !== "pending") X.record(label, `run_tests changed: ${(steps.run_tests || {}).status}`);
+  if ((steps.research || {}).status === "complete") X.record(label, "the chained MARK_STEP was applied");
+  X.check();
+}
+
+module.exports = { unapplied, info, mixed, askProtectedChain };

@@ -17,8 +17,10 @@ const DENY_MESSAGE =
 
 module.exports = { DENY_MESSAGE };
 
+// #3262: guarded by the hook input — none when the call carries an ask-protected sentinel.
+let hookInput;
 function approve() {
-  console.log(JSON.stringify({ decision: "approve" }));
+  console.log(JSON.stringify(require("./lib/permission-decision-output").approve({ input: hookInput })));
   process.exit(0);
 }
 
@@ -54,6 +56,7 @@ if (require.main === module) {
     approve(); // B14: malformed stdin
   }
   const input = r.input;
+  hookInput = input;
 
   // Step 1: only intercept Write / Edit / MultiEdit
   const WATCHED = new Set(["Write", "Edit", "MultiEdit"]);

@@ -20,5 +20,7 @@ const record = {
 const logPath = require("path").join(require("os").homedir(), ".claude", "block-tests-direct-stub.log");
 require("fs").appendFileSync(logPath, new Date().toISOString() + " " + JSON.stringify(record) + "\n", "utf8");
 
-// Observation complete — always approve.
-console.log(JSON.stringify({ decision: "approve" }));
+// Observation complete — approve through the guarded builder (#3262): an unread input or an
+// ask-protected sentinel call yields none, so the permissions.ask prompt still shows.
+const guardedInput = r.kind === "ok" ? r.input : undefined;
+console.log(JSON.stringify(require("./lib/permission-decision-output").approve({ input: guardedInput })));

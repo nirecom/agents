@@ -12,16 +12,16 @@ if [ -z "${AGENTS_N:-}" ]; then
 fi
 
 P4_CHECKER_N="$AGENTS_N/hooks/workflow-gate/review-tests-checker.js"
-# #3249: ACCEPTED names a seeded human accept-dialog answer (answer=<seq>); the stored reason is
-# that answer's display text, which starts with "answer#<seq>: ". p4_send ACCEPTED sets P4_SEQ.
-P4_FIXTURE_N="$AGENTS_N/tests/lib/accept-answer-fixture.js"
-P4_SEQ=""
+# #3262: ACCEPTED carries the accept reason `step=<step> kind=<kind> <text>` (the user approves it in
+# the permissions.ask prompt); the stored reason keeps that text. p4_send ACCEPTED sets P4_TEXT.
+P4_FIXTURE_N="$AGENTS_N/tests/lib/accept-sentinel-fixture.js"
+P4_TEXT="p4 user accepts the remaining review gaps"
 
 p4_eq() { if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi; }
-# p4_reason_is_display <label> <sid>: warnings_accepted_reason is the display of answer P4_SEQ.
+# p4_reason_is_display <label> <sid>: warnings_accepted_reason keeps the accept reason text P4_TEXT.
 p4_reason_is_display() {
     local got; got="$(read_step_field "$2" warnings_accepted_reason)"
-    case "$got" in "\"answer#$P4_SEQ: "*) pass "$1" ;; *) fail "$1" "expected display of answer#$P4_SEQ got [$got]" ;; esac
+    case "$got" in *"$P4_TEXT"*) pass "$1" ;; *) fail "$1" "expected the accept reason text [$P4_TEXT] got [$got]" ;; esac
 }
 
 # p4_stage_repo <name> -> prints repo path; stages one test file and one impl file.
@@ -39,8 +39,7 @@ p4_send() {
         COMPLETE)  cmd="echo \"<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=$fp>>\"" ;;
         WARNINGS)  cmd="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS: fingerprint=$fp warnings=$n>>\"" ;;
         ACCEPTED)
-            P4_SEQ="$(run_with_timeout 30 node "$P4_FIXTURE_N" --session "$sid" --step review_tests --accept review-tests-warnings)"
-            cmd="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=$P4_SEQ>>\"" ;;
+            cmd="echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: $(run_with_timeout 30 node "$P4_FIXTURE_N" --step review_tests --kind review-tests-warnings --text "$P4_TEXT" | tr -d '\r\n')>>\"" ;;
         *) fail "p4_send: unknown kind [$kind]"; return 1 ;;
     esac
     run_mark "$repo" "$(build_mark_json "$cmd" "$sid" "$(np "$repo")")" >/dev/null

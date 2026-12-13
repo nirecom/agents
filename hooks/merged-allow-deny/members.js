@@ -37,18 +37,18 @@ function judgeBashGuard(input) {
   }
 }
 
-// failure: what the member answers per unreadable-input kind ("deny" | "approve" | "none" |
-// "omit" = print nothing). diagnose: the kinds on which it writes the one stderr diagnostic.
+// failure: what the member answers per unreadable-input kind ("deny" | "none" | "omit" = print
+// nothing). approve is not in the vocabulary: an unreadable call cannot be approved (#3262). diagnose: the kinds on which it writes the one stderr diagnostic.
 // failClosed: a judge that throws asks instead of being skipped. needsEnv: load the default .env.
 const MEMBERS = Object.freeze([
   {
     name: "block-dotenv", tools: PRIMARY_TOOLS, failClosed: true, needsEnv: false,
-    failure: { "read-error": "deny", "json-invalid": "approve" }, diagnose: ["json-invalid"],
+    failure: { "read-error": "deny", "json-invalid": "none" }, diagnose: ["json-invalid"],
     judge: (input) => dotenvJudge.judgeDotenv(input),
   },
   {
     name: "block-credentials", tools: PRIMARY_TOOLS, failClosed: true, needsEnv: false,
-    failure: { "read-error": "deny", "json-invalid": "approve" }, diagnose: ["json-invalid"],
+    failure: { "read-error": "deny", "json-invalid": "none" }, diagnose: ["json-invalid"],
     judge: (input) => credentialsJudge.judgeCredentials(input),
   },
   {

@@ -4,6 +4,8 @@ Per-hook behavior contracts for the hooks registered in `settings.json`. This is
 
 PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and the decision time limit: [hook-timeout.md](hook-timeout.md).
 
+**Output guard (#3262)**: a PreToolUse `approve` or `allow` skips the `permissions.ask` prompt, so every hook builds them through `hooks/lib/permission-decision-output.js`, which passes the call to `hooks/lib/ask-protected-guard.js` first. A call whose command text carries an ask-protected sentinel (the list, accepted forms and declared releases live in `hooks/lib/sentinel-patterns/ask-protected.js`, the SSOT) gets no decision unless the caller names a declared release that applies; a missing call context also gets no decision, so the user still sees the ask dialog. An `updatedInput` is dropped together with the refused decision, so a hook never hands on a rewritten command without an approval. `deny` and `ask` are never filtered. The accept sentinels it protects: [../accept-sentinel-gate.md](../accept-sentinel-gate.md).
+
 **Hooks**:
 - `merged-allow-deny.js` (PreToolUse, registered twice: `--matcher-group primary` and `--matcher-group monitor`) — runs `block-dotenv`, `block-credentials`, `bash-guard`, `block-capture-echo` and `preuse-auto-approve` in one process; each member judges only its own tools (`hooks/merged-allow-deny/members.js`). Contract (routing, merge order, no-decision vs approve, fail-open / fail-closed): [hook-timeout.md](hook-timeout.md) "Merged allow-deny hook".
 - `scan-outbound.js` (PreToolUse, matcher: `Bash`) — scans commands for private info patterns
@@ -119,8 +121,6 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   `reentry_ask`, so approving it approves both and the reset applies.
 - `record-upstream-b-answer.js` (PostToolUse, matcher: `AskUserQuestion`, #3170) — writes the `upstream_b_choice` events
   of a human B answer to the upstream-inconsistency dialog; fail-open. Contract: [../reset-gate-b-record.md](../reset-gate-b-record.md).
-- `record-accept-answer.js` (PostToolUse, matcher: `AskUserQuestion`, #3249) — writes one `accept_answer` event for a human
-  Approve of the `workflow.accept-approval` dialog; fail-open. Contract: [../accept-answer-gate.md](../accept-answer-gate.md).
 - `stop-sentinel-unapplied-notice.js` (Stop) — backstop for #2877 / #2902: scans the transcript (`stop-sentinel-unapplied-notice/scan.js`)
   for sentinels emitted by the main conversation that have a receipt but no applied outcome, and tells the user once
   through `systemMessage` only; it never blocks the stop. Sentinels a fork or subagent could not emit are

@@ -21,8 +21,14 @@ const SCRIPT_CHECKOUT_ROOT = path.resolve(__dirname, "..");
 
 const HOOK_NAME = "scan-outbound";
 
+const output = require("./lib/permission-decision-output");
+
+// The hook input once read; approve() goes through the ask-protected guard with it (#3262), so an
+// unread input or a call carrying an ask-protected sentinel prints none instead of approve.
+let hookInput;
+
 function approve() {
-  console.log(JSON.stringify({ decision: "approve" }));
+  console.log(JSON.stringify(output.approve({ input: hookInput })));
   process.exit(0);
 }
 
@@ -74,6 +80,7 @@ const OFFENSIVE_SCANNER = path.join(SCRIPT_CHECKOUT_ROOT, "bin", "scan-offensive
     approve();
   }
   const input = r.input;
+  hookInput = input;
 
   const toolName = input.tool_name;
   const toolInput = input.tool_input || {};
@@ -357,7 +364,6 @@ const OFFENSIVE_SCANNER = path.join(SCRIPT_CHECKOUT_ROOT, "bin", "scan-offensive
     approve();
   }
 })().catch(function (e) {
-  // Fail-open on unexpected async errors
-  console.log(JSON.stringify({ decision: "approve" }));
-  process.exit(0);
+  // Fail-open on unexpected async errors (approve() still goes through the ask-protected guard).
+  approve();
 });

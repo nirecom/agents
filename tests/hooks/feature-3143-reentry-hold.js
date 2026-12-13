@@ -7,6 +7,7 @@
 // in NEXT_HINT; a reentry_approval releases it. `next-step --gate` puts reentry-limit before the
 // audit hint. The approval sentinel writes nothing when no step is held.
 // The review-rounds preflight refusal of a held step is tests/bin/feature-2938-review-rounds.js t4-7.
+// #3262: the approval is the permissions.ask prompt on the sentinel echo; the reason names step and kind.
 // TL3 gap: a live model reading NEXT_HINT and asking the user is not exercised.
 
 const { test, after } = require("node:test");
@@ -20,14 +21,16 @@ const { F } = X;
 const E = X.env("f3143h");
 after(() => { E.cleanup(); restore(); });
 
-const A = require("../lib/accept-answer-fixture");
-// approve(sid, step, opts) — #3249: a human over-limit accept-dialog answer, then the sentinel naming it.
-// opts.reason sends that text instead of answer=<seq>; opts.overLimit (default true) sets the answer's o.
+const A = require("../lib/accept-sentinel-fixture");
+const TEXT = "the user approved one more pass";
+// approve(sid, step, opts) — #3262: the sentinel with `step=<step> kind=reentry-approval[ over-limit] <text>`.
+// opts.reason sends that text verbatim; opts.overLimit (default true) adds the over-limit marker.
 function approve(sid, step, opts) {
   const o = opts || {};
-  const cmd = o.reason !== undefined ? `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: ${o.reason}>>"`
-    : `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: answer=${A.seedAnswer(sid, { step, accept: "reentry-approval", overLimit: o.overLimit !== false })}>>"`;
-  return X.runHandler(E, "hooks/workflow-mark/reentry-approval-handler.js", sid, cmd);
+  const reason = o.reason !== undefined ? o.reason
+    : A.reason(step, "reentry-approval", { overLimit: o.overLimit !== false, text: TEXT });
+  return X.runHandler(E, "hooks/workflow-mark/reentry-approval-handler.js", sid,
+    `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: ${reason}>>"`);
 }
 const where = (r) => `rc=${r.status} stdout=${r.stdout.slice(0, 600)} stderr=${r.stderr.slice(0, 300)}`;
 
@@ -60,8 +63,8 @@ test("three failures hold run_tests: ACTION=blocked, REASON=reentry-limit, appro
   const r = X.runNextStep(E, sid);
   assert.strictEqual(r.kv.ACTION, "blocked", where(r));
   assert.strictEqual(r.kv.REASON, "reentry-limit", where(r));
-  assert.match(r.kv.NEXT_HINT || "", /<<WORKFLOW_REENTRY_APPROVED_run_tests: answer=<seq>>>/, where(r));
-  assert.match(r.kv.NEXT_HINT || "", /accept-approval-dialog/, `the hint names the dialog CLI (#3249): ${where(r)}`);
+  assert.match(r.kv.NEXT_HINT || "", /<<WORKFLOW_REENTRY_APPROVED_run_tests: step=run_tests kind=reentry-approval over-limit /, where(r));
+  assert.doesNotMatch(r.kv.NEXT_HINT || "", /accept-approval-dialog|answer=<seq>/, `the retired dialog CLI is gone (#3262): ${where(r)}`);
 });
 test("the approval sentinel records reentry_approval and releases the hold", () => {
   const sid = runTestsSession("approve", 3);
@@ -79,9 +82,8 @@ caseEnd();
 caseBegin("approval-with-nothing-held", "hooks/workflow-mark/reentry-approval-handler.js");
 test("the approval sentinel writes nothing when the step is not held", () => {
   const sid = runTestsSession("noheld", 1);
-  const seq = A.seedAnswer(sid, { step: "run_tests", accept: "reentry-approval", overLimit: false });
   const before = X.events(sid).length;
-  const h = X.runHandler(E, "hooks/workflow-mark/reentry-approval-handler.js", sid, `echo "<<WORKFLOW_REENTRY_APPROVED_run_tests: answer=${seq}>>"`);
+  const h = approve(sid, "run_tests", { overLimit: false });
   assert.strictEqual(h.handled, true, "the handler owns the sentinel");
   assert.ok(h.unapplied.length > 0, `pushUnapplied expected: ${JSON.stringify(h)}`);
   assert.strictEqual(X.events(sid).length, before, "nothing written");
@@ -127,28 +129,29 @@ test("a reset-gate-approved reentry is released, and an unapproved one after it 
 });
 caseEnd();
 
-// #3249 S5: REENTRY_APPROVED names a human over-limit accept-dialog answer (answer=<seq>); the
-// approval carries that seq and consumes the answer; a step gets one over-limit approval.
-caseBegin("approval-needs-answer-seq", "hooks/workflow-mark/reentry-approval-handler.js");
-test("answer=<seq> writes reentry_approval {answer_seq, reason: display} and one over-limit accept_answer_used", () => {
+// #3262: REENTRY_APPROVED carries `step=<step> kind=reentry-approval over-limit <text>`; the user's
+// approval is the permission prompt on the echo. The approval carries the over-limit mark (no
+// answer_seq); a step gets one over-limit approval.
+caseBegin("approval-needs-accept-reason", "hooks/workflow-mark/reentry-approval-handler.js");
+test("the accept reason writes one reentry_approval carrying the explanation and the over-limit mark", () => {
   const sid = runTestsSession("ans", 3);
   const h = approve(sid, "run_tests");
   assert.deepStrictEqual(h.unapplied, [], h.unapplied.join("\n"));
-  const answer = A.ofKind(sid, "accept_answer").pop();
   const rec = X.ofKind(sid, "reentry_approval", "run_tests");
   assert.strictEqual(rec.length, 1, JSON.stringify(rec));
-  assert.strictEqual(rec[0].answer_seq, answer.seq, "the approval names the answer");
-  assert.strictEqual(rec[0].reason, A.display(answer.seq, answer.question), "the reason is the display text");
-  const used = A.ofKind(sid, "accept_answer_used");
-  assert.strictEqual(used.length, 1, JSON.stringify(used));
-  assert.deepStrictEqual([used[0].answer_seq, used[0].step, used[0].accept, used[0].over_limit],
-    [answer.seq, "run_tests", "reentry-approval", true]);
+  assert.ok(String(rec[0].reason || "").includes(TEXT), `the explanation is recorded: ${rec[0].reason}`);
+  assert.strictEqual(rec[0].answer_seq, undefined, "no answer_seq is written");
+  assert.deepStrictEqual(A.overLimitMarks(sid, "run_tests").map((e) => [e.kind, e.accept]),
+    [["reentry_approval", "reentry-approval"]], "exactly one over-limit mark, on the approval");
 });
-test("a free-text reason, an o=0 answer and an unknown seq are refused and write nothing", () => {
+test("free text, a retired answer=<seq>, no over-limit marker, wrong step and wrong kind are refused and write nothing", () => {
+  const FORM = /step=run_tests kind=reentry-approval/;
   const ROWS = [
-    ["free text", { reason: "user agreed to retry" }, /accept-approval-dialog/],
-    ["o=0 answer", { overLimit: false }, /accept-approval-dialog/],
-    ["unknown seq", { reason: "answer=999" }, null],
+    ["free text", { reason: "user agreed to retry" }, FORM],
+    ["retired answer", { reason: "answer=12" }, FORM],
+    ["no over-limit", { overLimit: false }, /over-limit/],
+    ["wrong step", { reason: A.reason("review_tests", "reentry-approval", { overLimit: true }) }, null],
+    ["wrong kind", { reason: A.reason("run_tests", "run-tests-unrunnable", { overLimit: true }) }, null],
   ];
   for (const [label, opts, re2] of ROWS) {
     const sid = runTestsSession(`ref-${label.replace(/[^a-z]/gi, "")}`, 3);
@@ -156,7 +159,7 @@ test("a free-text reason, an o=0 answer and an unknown seq are refused and write
     assert.ok(h.unapplied.length > 0, `${label}: refused: ${JSON.stringify(h)}`);
     if (re2) assert.match(h.unapplied.join("\n"), re2, label);
     assert.deepStrictEqual(X.ofKind(sid, "reentry_approval"), [], `${label}: no approval`);
-    assert.deepStrictEqual(A.ofKind(sid, "accept_answer_used"), [], `${label}: nothing consumed`);
+    assert.deepStrictEqual(A.overLimitMarks(sid, "run_tests"), [], `${label}: no over-limit mark`);
     assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, `${label}: still held`);
   }
 });
@@ -173,16 +176,14 @@ test("a second over-limit approval of the same step is refused with the split-or
 });
 caseEnd();
 
-caseBegin("reentry-event-error-answer-seq", "hooks/workflow-state/reentry/record.js");
-test("reentryEventError refuses a reentry_approval without an integer answer_seq", () => {
+// #3262: answer_seq is no longer required on a reentry_approval; a legacy (#3249) one that carries it
+// still passes.
+caseBegin("reentry-event-error-answer-seq-optional", "hooks/workflow-state/reentry/record.js");
+test("reentryEventError accepts a reentry_approval with or without answer_seq", () => {
   const err = F.need("hooks/workflow-state/reentry/record.js", "reentryEventError");
-  const base = { kind: "reentry_approval", step: "run_tests", reason: "answer#4: approve", answer_seq: 4, provenance: "declared", origin: "reentry-approval-sentinel" };
-  assert.strictEqual(err(base), null, "control: a whole approval passes");
-  const missing = Object.assign({}, base);
-  delete missing.answer_seq;
-  for (const [label, ev] of [["missing", missing], ["string", Object.assign({}, base, { answer_seq: "4" })],
-    ["float", Object.assign({}, base, { answer_seq: 4.5 })], ["null", Object.assign({}, base, { answer_seq: null })]]) {
-    assert.ok(typeof err(ev) === "string" && err(ev).length > 0, `${label} answer_seq is refused`);
-  }
+  const base = { kind: "reentry_approval", step: "run_tests", reason: "step=run_tests kind=reentry-approval over-limit ok",
+    over_limit: true, accept: "reentry-approval", provenance: "declared", origin: "reentry-approval-sentinel" };
+  assert.strictEqual(err(base), null, "an approval without answer_seq passes");
+  assert.strictEqual(err(Object.assign({}, base, { answer_seq: 4 })), null, "a legacy approval with answer_seq passes");
 });
 caseEnd();

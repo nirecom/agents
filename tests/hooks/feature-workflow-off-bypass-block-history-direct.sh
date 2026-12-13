@@ -7,7 +7,7 @@
 # protected hit coincides with the session's shared WORKFLOW_OFF marker
 # (<workflowDir>/<sid>.workflow-off). Contract: no marker → still blocks; marker →
 # approves in both lanes with a stderr notice; no hit → approve, no notice;
-# unresolvable/traversal/missing sid → fail-closed; malformed stdin → approve.
+# unresolvable/traversal/missing sid → fail-closed; malformed stdin → no decision {} (#3262).
 # TL3 gap: live dispatch/sid/stderr/marker wiring — see bin/check-verification-gate.sh.
 
 set -uo pipefail
@@ -299,8 +299,8 @@ test_E01() {
     local wfdir; wfdir="$(fresh_workflow_dir e01)"
     write_marker_file "$wfdir" "$SID"
     run_hook 'not json at all {{{' "$wfdir"
-    if [ "$HOOK_RC" -ne 0 ]; then fail "E01-malformed-json-approves" "expected rc=0, got rc=$HOOK_RC err=$HOOK_ERR"; return; fi
-    assert_eq "E01-malformed-json-approves" "approve" "$(verdict)"
+    if [ "$HOOK_RC" -ne 0 ]; then fail "E01-malformed-json-no-decision" "expected rc=0, got rc=$HOOK_RC err=$HOOK_ERR"; return; fi
+    assert_eq "E01-malformed-json-no-decision" "{}" "${HOOK_OUT//[[:space:]]/}"  # #3262: fail-open without an approve
 }
 
 test_E01

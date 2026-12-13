@@ -235,7 +235,7 @@ case_end
 case_begin "sentinel-approves-continue-with-unchanged-artifacts" "hooks/workflow-gate/user-verified-audit.js"
 artifact_side
 seed_state "$(null_run CONTINUE "$IV" yes)" >/dev/null
-assert_eq "U1: the M1 seed approves the sentinel too" "$(decision_of "$(gate "$SENTINEL_UV")")" "approve"
+assert_eq "U1: the M1 seed passes the sentinel too (#3262: ask-protected, so 'none')" "$(decision_of "$(gate "$SENTINEL_UV")")" "none"
 assert_eq "U1b: the approve arms nothing" "$(state_field audit.audit_phase)" "null"
 case_end
 

@@ -188,16 +188,17 @@ test("record-prints-approval-hint", () => {
 });
 caseEnd();
 
-// #3249: the handler refuses a free-text reason, so the hint must route the approval through
-// bin/accept-approval-dialog and the answer=<seq> reason form instead of the old {reason} slot.
-caseBegin("approval-hint-routes-through-accept-dialog", "bin/workflow/lib/run-tests-baseline-evidence/approval.js");
-test("approval-hint-routes-through-accept-dialog", () => {
+// #3262: the handler refuses a reason without `step=… kind=…`, so the hint must give the accept reason
+// form (the permissions.ask prompt on the standalone echo is the approval), not the retired dialog CLI.
+caseBegin("approval-hint-gives-accept-reason-form", "bin/workflow/lib/run-tests-baseline-evidence/approval.js");
+test("approval-hint-gives-accept-reason-form", () => {
   const { APPROVAL_SENTINEL_FORM } = approval();
-  assert.match(APPROVAL_SENTINEL_FORM, /answer=<seq>/, "sentinel form carries answer=<seq>");
-  assert.doesNotMatch(APPROVAL_SENTINEL_FORM, /\{reason\}/, "no free-text reason slot");
-  const r = record("hint-accept-dialog", [["tests/bin/t.sh", "undetermined", HINTED[0][1]]]);
-  assert.match(r.err, /accept-approval-dialog/, `stderr names the accept dialog CLI: ${r.err}`);
-  assert.match(r.err, /run-tests-baseline-unobserved/, `stderr names the accept kind: ${r.err}`);
+  assert.match(APPROVAL_SENTINEL_FORM, /step=run_tests kind=run-tests-baseline-unobserved/, "sentinel form carries step= and kind=");
+  assert.doesNotMatch(APPROVAL_SENTINEL_FORM, /answer=<seq>/, "no retired answer=<seq> slot");
+  const r = record("hint-accept-reason", [["tests/bin/t.sh", "undetermined", HINTED[0][1]]]);
+  assert.doesNotMatch(r.err, /accept-approval-dialog/, `stderr no longer names the dialog CLI: ${r.err}`);
+  assert.match(r.err, /step=run_tests kind=run-tests-baseline-unobserved/, `stderr gives the accept reason form: ${r.err}`);
+  assert.equal(approval().DIALOG_STEP, undefined, "DIALOG_STEP is removed");
 });
 caseEnd();
 

@@ -313,11 +313,13 @@ case_begin "rt1c-exit-warnings-accepted" "skills/review-tests/SKILL.md"
 rt_has "P9d RT-1c's exit is WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED" "$RT1C" 'WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED'
 case_end
 
-# #3249: the WARNINGS_ACCEPTED exit names a recorded accept-dialog answer, never a free-text reason.
-case_begin "rules-exit-names-the-accept-dialog-answer" "skills/review-tests/SKILL.md"
+# #3262: the WARNINGS_ACCEPTED exit carries the step=/kind= accept reason (the ask rule's dialog is the
+# approval); the #3249 dialog CLI and answer=<seq> are retired, and no free-text reason form remains.
+case_begin "rules-exit-names-the-accept-reason-form" "skills/review-tests/SKILL.md"
 SKILL_ALL="$(cat "$SKILL")"
-rt_has "P9g the WARNINGS_ACCEPTED exit runs bin/accept-approval-dialog" "$SKILL_ALL" 'accept-approval-dialog'
-rt_has "P9g the WARNINGS_ACCEPTED exit is emitted as answer=<seq>" "$SKILL_ALL" 'WARNINGS_ACCEPTED: answer=<seq>'
+rt_has "P9g the WARNINGS_ACCEPTED exit is emitted with step=review_tests kind=review-tests-warnings" "$SKILL_ALL" 'WARNINGS_ACCEPTED: step=review_tests kind=review-tests-warnings'
+if printf '%s\n' "$SKILL_ALL" | grep -qE 'accept-approval-dialog|answer=<seq>'; then fail "P9g the retired dialog CLI / answer=<seq> form is gone" "found accept-approval-dialog or answer=<seq>"
+else pass "P9g the retired dialog CLI / answer=<seq> form is gone"; fi
 if printf '%s\n' "$SKILL_ALL" | grep -qF 'WARNINGS_ACCEPTED: {reason}'; then fail "P9g no free-text {reason} form remains" "found WARNINGS_ACCEPTED: {reason}"
 else pass "P9g no free-text {reason} form remains"; fi
 case_end

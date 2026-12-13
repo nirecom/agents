@@ -116,21 +116,22 @@ send_cmd_glossary() {
 }
 sv() { run_with_timeout 60 node -e "$SV_JS" "$1" "$2"; }
 fresh() { run_with_timeout 60 node -e "$FRESH_JS" "$1" "$2"; }
-# #3249: the sentinel names a human accept-dialog answer. accept_cmd <sid> seeds one accept_answer
-# (tests/lib/accept-answer-fixture.js) and prints the answer=<seq> sentinel; free_cmd <text> is the
-# retired free-text form; used_count <sid> counts accept_answer_used events.
-ACCEPT_FIXTURE_N="$SCRIPT_CHECKOUT_ROOT_N/tests/lib/accept-answer-fixture.js"
+# #3262: the user approves the accept sentinel in its permissions.ask prompt; the reason is
+# `step=review_tests kind=review-tests-warnings <text>`. accept_cmd <sid> prints that sentinel
+# (tests/lib/accept-sentinel-fixture.js, text $REASON); free_cmd <text> is a reason without step=/kind=;
+# used_count <sid> counts over-limit marks (only a held step's accept leaves one).
+REASON="user accepts remaining gaps"
+ACCEPT_FIXTURE_N="$SCRIPT_CHECKOUT_ROOT_N/tests/lib/accept-sentinel-fixture.js"
 accept_cmd() {
-  local seq
-  seq="$(run_with_timeout 60 node "$ACCEPT_FIXTURE_N" --session "$1" --step review_tests --accept review-tests-warnings)"
-  printf 'echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=%s>>"' "$seq"
+  local r
+  r="$(run_with_timeout 60 node "$ACCEPT_FIXTURE_N" --step review_tests --kind review-tests-warnings --text "$REASON" | tr -d '\r\n')"
+  printf 'echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: %s>>"' "$r"
 }
 free_cmd() { printf 'echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: %s>>"' "$1"; }
 used_count() {
-  run_with_timeout 60 node -e 'const p=require("path").join(process.env.WORKFLOW_STATE_DIR,process.argv[1]+".json");const s=JSON.parse(require("fs").readFileSync(p,"utf8"));process.stdout.write(String((s.events||[]).filter((e)=>e.kind==="accept_answer_used").length))' "$1"
+  run_with_timeout 60 node -e 'const p=require("path").join(process.env.WORKFLOW_STATE_DIR,process.argv[1]+".json");const s=JSON.parse(require("fs").readFileSync(p,"utf8"));process.stdout.write(String((s.events||[]).filter((e)=>e.over_limit===true&&e.step==="review_tests"&&e.kind!=="accept_answer").length))' "$1"
 }
 WC_CMD='echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"'
-REASON="user accepts remaining gaps"
 OLD_MANIFEST="{\"v\":2,\"files\":{\"tests/x.sh\":\"oldoid\"},\"detail\":\"$DETAIL_HASH\"}"
 
 # make_repo <dir>: repo with tests/x.sh and hooks/impl.js staged; sets TESTS_OID.
@@ -158,9 +159,10 @@ check "AR1-pre: write_code completion reopened review_tests" "pending" "$(sv ar1
 check "AR1-pre: reopen_reason is write-code-stale" "write-code-stale" "$(sv ar1sid reopen)"
 check "AR1b-pre: freshness is stale right after the reopen" "false:stale" "$(fresh ar1sid "$R1_N")"
 AR1F_OUT="$(send_cmd_glossary ar1sid "$R1_N" "$(free_cmd "$REASON")")"
-check "AR1F: free-text reason is refused, review_tests stays reopened (#3249)" "pending:write-code-stale" "$(sv ar1sid status):$(sv ar1sid reopen)"
-check_contains "AR1F: refusal points at the accept dialog" "accept-approval-dialog" "$AR1F_OUT"
-check "AR1F: nothing consumed on refusal" "0" "$(used_count ar1sid)"
+check "AR1F: reason without step=/kind= is refused, review_tests stays reopened (#3262)" "pending:write-code-stale" "$(sv ar1sid status):$(sv ar1sid reopen)"
+check_contains "AR1F: refusal shows the accept sentinel reason form" "step=review_tests kind=review-tests-warnings" "$AR1F_OUT"
+check_not_contains "AR1F: refusal no longer points at the accept dialog" "accept-approval-dialog" "$AR1F_OUT"
+check "AR1F: no over-limit mark on refusal" "0" "$(used_count ar1sid)"
 AR1_OUT="$(send_cmd_glossary ar1sid "$R1_N" "$(accept_cmd ar1sid)")"
 check "AR1: status restored to complete" "complete" "$(sv ar1sid status)"
 check "AR1: reopen_reason cleared" "none" "$(sv ar1sid reopen)"
@@ -168,8 +170,8 @@ check "AR1: manifest present" "present" "$(sv ar1sid manifest)"
 check_contains "AR1: output says restored to complete" "restored to complete" "$AR1_OUT"
 check "AR1b: manifest records the current tests oid" "$TESTS_OID" "$(sv ar1sid tests)"
 check "AR1b-post: freshness is fresh after accept" "true:match" "$(fresh ar1sid "$R1_N")"
-check_contains "AR3: the answer's display text is stored as warnings_accepted_reason" "answer#" "$(sv ar1sid reason)"
-check "AR3b: the answer is consumed once (#3249)" "1" "$(used_count ar1sid)"
+check_contains "AR3: the accept reason text is stored as warnings_accepted_reason" "$REASON" "$(sv ar1sid reason)"
+check "AR3b: a step that is not held leaves no over-limit mark (#3262)" "0" "$(used_count ar1sid)"
 check "AR1: warnings_summary cleared" "gone" "$(sv ar1sid summary)"
 AR2_OUT="$(cd "$R1_N" && CLAUDE_PROJECT_DIR="$R1_N" run_with_timeout 60 node "$NEXT_STEP_N" --session ar1sid 2>/dev/null)"
 check_contains "AR2: next-step returns an ACTION" "ACTION=" "$AR2_OUT"
@@ -213,7 +215,7 @@ make_repo "$R6"
 seed_state ar6sid '{"status":"pending"}' complete
 AR6_OUT="$(send_cmd ar6sid "$R6_N" "$(accept_cmd ar6sid)")"
 check "AR6: stays pending" "pending" "$(sv ar6sid status)"
-check "AR6: no recovering path, the answer is not consumed (#3249)" "0" "$(used_count ar6sid)"
+check "AR6: no recovering path, no over-limit mark (#3262)" "0" "$(used_count ar6sid)"
 check "AR6: manifest still absent" "absent" "$(sv ar6sid manifest)"
 check_contains "AR6: output says nothing to accept" "nothing to accept" "$AR6_OUT"
 case_end
@@ -232,10 +234,12 @@ case_begin "metachar-reason-rejected-state-unchanged" "hooks/workflow-mark/revie
 R8="$TMPDIR_BASE/r8"; R8_N="$(np "$R8")"
 make_repo "$R8"
 seed_state ar8sid "{\"status\":\"pending\",\"reopen_reason\":\"write-code-stale\",\"review_scope_manifest\":$OLD_MANIFEST}" complete
-AR8_OUT="$(send_cmd ar8sid "$R8_N" "$(free_cmd "accept (see notes)")")"
+# #3262: the metacharacters sit in the explanation of an otherwise well-formed accept reason.
+AR8_PFX="step=review_tests kind=review-tests-warnings"
+AR8_OUT="$(send_cmd ar8sid "$R8_N" "$(free_cmd "$AR8_PFX accept (see notes)")")"
 check_contains "AR8: advisory explains forbidden characters" "must not contain" "$AR8_OUT"
 for AR8_BAD in "accept; rm" "accept | tee" "accept & more"; do
-  check_contains "AR8: advisory for [$AR8_BAD]" "must not contain" "$(send_cmd ar8sid "$R8_N" "$(free_cmd "$AR8_BAD")")"
+  check_contains "AR8: advisory for [$AR8_BAD]" "must not contain" "$(send_cmd ar8sid "$R8_N" "$(free_cmd "$AR8_PFX $AR8_BAD")")"
 done
 check "AR8: still pending" "pending" "$(sv ar8sid status)"
 check "AR8: reopen_reason kept" "write-code-stale" "$(sv ar8sid reopen)"

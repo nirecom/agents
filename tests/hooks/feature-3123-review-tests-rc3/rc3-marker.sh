@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-3123-review-tests-rc3/rc3-marker.sh — fragment run by ../feature-3123-review-tests-rc3.sh
 # Tests: skills/review-tests/scripts/run-codex-review-loop.sh
-# Tags: feature-3123, feature-2478, review-tests, warnings-accepted, accept-answer, codex-review-loop, cc-fallback, scope:issue-specific, TL2
+# Tags: feature-3123, feature-2478, review-tests, warnings-accepted, accept-sentinel, codex-review-loop, cc-fallback, scope:issue-specific, TL2
 #
 # #3123 T8 / T10 (S5-a, S5-b): the review-tests rc 3 marker is accept evidence, not an exit 8
 # guard. A rerun on the same input enters the loop; WARNINGS_ACCEPTED (real workflow-mark.js,
@@ -60,10 +60,11 @@ steps.review_tests = { status: "in_progress" };
 for (const s of ["run_tests", "review_security", "docs", "review_docs", "user_verification", "cleanup", "pre_final_report_gate", "final_report"]) steps[s] = { status: "pending" };
 fs.writeFileSync(file, JSON.stringify({ version: 1, session_id: sid, steps, closes_issues: [3123] }));
 JS
-# input.js <sid> <cwd> <seq> — the PostToolUse input of the WARNINGS_ACCEPTED sentinel (#3249: answer=<seq>).
+# input.js <sid> <cwd> <reason> — the PostToolUse input of the WARNINGS_ACCEPTED sentinel
+# (#3262: reason `step=review_tests kind=review-tests-warnings <text>`).
 cat > "$FX_TMP/input.js" <<'JS'
-const [sid, cwd, seq] = process.argv.slice(2);
-const command = 'echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: answer=' + seq + '>>"';
+const [sid, cwd, reason] = process.argv.slice(2);
+const command = 'echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: ' + reason.trim() + '>>"';
 process.stdout.write(JSON.stringify({ session_id: sid, tool_name: "Bash", tool_input: { command }, cwd }));
 JS
 
@@ -91,7 +92,7 @@ accept() {
     local in
     ( cd "$REPO" || exit 1; CLAUDE_PROJECT_DIR="$(np "$REPO")" node "$SCRIPT_CHECKOUT_ROOT/bin/check-glossary-drift" \
         --session "$1" --step review_tests --record ) >/dev/null 2>&1
-    in="$(node "$(np "$FX_TMP/input.js")" "$1" "$(np "$REPO")" "$(node "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/accept-answer-fixture.js")" --session "$1" --step review_tests --accept review-tests-warnings)")"
+    in="$(node "$(np "$FX_TMP/input.js")" "$1" "$(np "$REPO")" "$(node "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/accept-sentinel-fixture.js")" --step review_tests --kind review-tests-warnings)")"
     A_OUT="$( cd "$REPO" || exit 1; printf '%s' "$in" | env -u CLAUDE_PROJECT_DIR node "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark.js" 2>&1 )"
 }
 # trace <sid> — ROUND_FILE | rows | ledger rows, as one comparable line.

@@ -2,17 +2,9 @@
 # Tests: hooks/lib/subagent-detect.js, hooks/block-subagent-sentinels.js
 # Tags: scope:issue-specific
 # L2 integration tests for the subagent-sentinel block hook and its detect lib.
-# Pre-implementation: hooks/lib/subagent-detect.js and hooks/block-subagent-sentinels.js
-# do not exist yet — tests that exercise them are EXPECTED to FAIL until the
-# implementation lands. The suite itself being runnable is the success criterion.
-#
-# L3 gap: hook registration ORDER (that block-subagent-sentinels.js fires before
-# show-user-verified-context.js and confirm-checkpoint.js in the PreToolUse chain,
-# so the ask dialog is suppressed for subagent-issued sentinels) is only verifiable
-# in a real `claude -p` session where a subagent actually issues the Bash command
-# and the ask dialog would otherwise materialize. These L2 tests verify the hook's
-# decision:block / decision:approve output but cannot confirm end-to-end dialog
-# suppression nor cross-hook ordering.
+# L3 gap: PreToolUse registration order and end-to-end ask-dialog suppression for
+# subagent-issued sentinels need a real `claude -p` session; these tests see only
+# the hook's own output (block / approve / no decision).
 set -uo pipefail
 
 # isolation (#2512): pin state and plans dirs once for this file
@@ -66,11 +58,13 @@ decision_of() {
     node -e "try{const d=JSON.parse(process.argv[1]);process.stdout.write(d.decision||'')}catch(e){}" -- "$1" 2>/dev/null || true
 }
 
+# expected "none": stdout is exactly {} — no block and no approve (#3262: a call carrying an
+# ask-protected sentinel such as CONFIRM_INTENT is never approved, so its permissions.ask row prompts).
 assert_decision() {
     local id="$1" desc="$2" json="$3" expected="$4"
     local result decision
     result=$(run_hook "$json")
-    decision=$(decision_of "$result")
+    if [ "$expected" = "none" ] && [ "${result//[[:space:]]/}" = "{}" ]; then decision="none"; else decision=$(decision_of "$result"); fi
     if [ "$decision" = "$expected" ]; then
         pass "${id}. ${desc}"
     else
@@ -153,17 +147,17 @@ assert_decision "TC5" "subagent + sentinel-like substring in grep args → appro
     '{"tool_name":"Bash","tool_input":{"command":"grep '"'"'<<WORKFLOW_'"'"' file && wc -l"},"agent_id":"a1","session_id":"s1"}' \
     "approve"
 
-# TC6: main conversation (no agent_id) + single sentinel → approve
-assert_decision "TC6" "main (agent_id absent) + single sentinel → approve (orchestrator allowed)" \
+# TC6: main conversation (no agent_id) + single sentinel → not blocked, no decision (ask row prompts)
+assert_decision "TC6" "main (agent_id absent) + single sentinel → not blocked, no decision (orchestrator allowed)" \
     '{"tool_name":"Bash","tool_input":{"command":"echo \"<<WORKFLOW_CONFIRM_INTENT: x>>\""},"session_id":"s1"}' \
-    "approve"
+    "none"
 
-# TC7: main + sentinel with && in reason → approve
-assert_decision "TC7" "main (agent_id absent) + sentinel with && in reason → approve" \
+# TC7: main + sentinel with && in reason → not blocked, no decision
+assert_decision "TC7" "main (agent_id absent) + sentinel with && in reason → not blocked, no decision" \
     '{"tool_name":"Bash","tool_input":{"command":"echo \"<<WORKFLOW_CONFIRM_INTENT: a && b>>\""},"session_id":"s1"}' \
-    "approve"
+    "none"
 
-# TC8: malformed stdin (non-JSON) → fail-open approve
+# TC8: malformed stdin (non-JSON) → fail-open with no decision ({}; #3262)
 echo ""
 echo "--- TC8: malformed stdin (fail-open) ---"
 tc8_input_file="$(mktemp "$TMPDIR_ROOT/tc8.XXXXXX")"
@@ -171,31 +165,31 @@ printf '%s' 'NOT VALID JSON {{{' > "$tc8_input_file"
 tc8_result=$(run_with_timeout node "$HOOK" < "$tc8_input_file" 2>/dev/null) || true
 rm -f "$tc8_input_file"
 tc8_decision=$(decision_of "$tc8_result")
-if [ "$tc8_decision" = "approve" ]; then
-    pass "TC8. malformed stdin → approve (fail-open)"
+if [ -z "$tc8_decision" ] && [ "${tc8_result//[[:space:]]/}" = "{}" ]; then
+    pass "TC8. malformed stdin → no decision {} (fail-open)"
 else
-    fail "TC8. malformed stdin — expected approve, got: ${tc8_result}"
+    fail "TC8. malformed stdin — expected {}, got: ${tc8_result}"
 fi
 
-# TC9: tool_name Edit (not Bash) + agent_id + sentinel → approve (Bash-only)
-assert_decision "TC9" "tool_name Edit + agent_id + sentinel → approve (Bash-only)" \
+# TC9: tool_name Edit (not Bash) + agent_id + sentinel → not blocked (Bash-only), no decision
+assert_decision "TC9" "tool_name Edit + agent_id + sentinel → not blocked (Bash-only), no decision" \
     '{"tool_name":"Edit","tool_input":{"command":"echo \"<<WORKFLOW_CONFIRM_INTENT: x>>\""},"agent_id":"a1","session_id":"s1"}' \
-    "approve"
+    "none"
 
 # TC10: empty command + agent_id → approve
 assert_decision "TC10" "empty command + agent_id → approve" \
     '{"tool_name":"Bash","tool_input":{"command":""},"agent_id":"a1","session_id":"s1"}' \
     "approve"
 
-# TC11: subagent + sentinel text inside variable assignment (not literal echo) → approve
-assert_decision "TC11" "subagent + sentinel in var assignment → approve (no detector matches)" \
+# TC11: subagent + sentinel text inside variable assignment (not literal echo) → not blocked, no decision
+assert_decision "TC11" "subagent + sentinel in var assignment → not blocked (no detector matches), no decision" \
     '{"tool_name":"Bash","tool_input":{"command":"FOO=\"<<WORKFLOW_CONFIRM_INTENT: x>>\"; echo \"$FOO\""},"agent_id":"a1","session_id":"s1"}' \
-    "approve"
+    "none"
 
-# TC12: subagent + sentinel text inside a comment → approve
-assert_decision "TC12" "subagent + sentinel in comment → approve (no detector fires)" \
+# TC12: subagent + sentinel text inside a comment → not blocked, no decision
+assert_decision "TC12" "subagent + sentinel in comment → not blocked (no detector fires), no decision" \
     '{"tool_name":"Bash","tool_input":{"command":"git status # <<WORKFLOW_CONFIRM_INTENT: x>>"},"agent_id":"a1","session_id":"s1"}' \
-    "approve"
+    "none"
 
 # TC13: subagent with malicious agent_id value + literal sentinel → block (agent_id never evaluated)
 assert_decision "TC13" "subagent + malicious agent_id value + sentinel → block (agent_id boolean-only)" \

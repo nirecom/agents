@@ -298,3 +298,85 @@ test("isRtkSelf integrity", () => noNewFailures(failures, () => {
   check("isRtkSelf: re-feeding an rtk-headed command → passthrough (no double wrap)", () => expectPass("rtk git status"));
 }));
 caseEnd();
+
+// #3262: the delegate's allow is rebuilt through the guarded output layer, so the rewritten command
+// survives; a command carrying an ask-protected sentinel never reaches the delegate (passthrough {}).
+caseBegin("approval-protected-sentinel-guard-3262", "hooks/rtk-rewrite.js");
+test("#3262 rebuilt allow keeps updatedInput; ask-protected sentinel skips the delegate", () => noNewFailures(failures, () => {
+  const RTK = { hookSpecificOutput: { permissionDecision: "allow", updatedInput: { command: "rtk git status" } }, systemMessage: "rtk note" };
+  check("#3262: rebuilt allow keeps the substituted updatedInput and systemMessage", () => {
+    const { fn } = makeSpawnFake(RTK);
+    const out = decide({ tool_name: "Bash", tool_input: { command: "git status" } },
+      { rtkOn: true, rtkBin: "/fake/rtk", spawnFn: fn, auditOn: false });
+    assert.strictEqual(out.hookSpecificOutput.permissionDecision, "allow");
+    assert.strictEqual(out.hookSpecificOutput.updatedInput.command, substituteRtkHead("rtk git status", "/fake/rtk"));
+    assert.strictEqual(out.systemMessage, "rtk note");
+  });
+  check("#3262: an ask-protected sentinel in the command → {} and no delegate spawn", () => {
+    const { fn, calls } = makeSpawnFake(CANNED_WRAP);
+    const out = decide({ tool_name: "Bash", tool_input: { command: 'git log --grep "<<WORKFLOW_USER_VERIFIED: x>>"' } },
+      { rtkOn: true, rtkBin: "/fake/rtk", spawnFn: fn, auditOn: false });
+    assert.strictEqual(calls.length, 0, "delegate must not be spawned");
+    assert.deepStrictEqual(out, {});
+  });
+  check("#3262: a longer non-ask sentinel name still delegates (control)", () => {
+    const { calls, fn } = makeSpawnFake(CANNED_WRAP);
+    decide({ tool_name: "Bash", tool_input: { command: 'git log --grep "<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END: x>>"' } },
+      { rtkOn: true, rtkBin: "/fake/rtk", spawnFn: fn, auditOn: false });
+    assert.strictEqual(calls.length, 1, "non-ask sentinel name is not guarded");
+  });
+  // Only an allow is dropped: any other decision cannot skip the ask prompt, so it is returned as is.
+  const SENTINEL_CMD = 'echo "<<WORKFLOW_CONFIRM_INTENT: x>>"';
+  const REWRITES = [
+    { name: "allow", decision: { permissionDecision: "allow" }, dropped: true },
+    { name: "ask", decision: { permissionDecision: "ask" }, dropped: false },
+    { name: "no-decision", decision: {}, dropped: false },
+  ];
+  for (const row of REWRITES) {
+    check(`#3262: a delegate ${row.name} rewriting to an ask-protected sentinel → ${row.dropped ? "{}" : "returned as is"}`, () => {
+      const canned = { hookSpecificOutput: { ...row.decision, updatedInput: { command: SENTINEL_CMD } } };
+      const { fn, calls } = makeSpawnFake(canned);
+      const out = decide({ tool_name: "Bash", tool_input: { command: "git status" } },
+        { rtkOn: true, rtkBin: "/fake/rtk", spawnFn: fn, auditOn: false });
+      assert.strictEqual(calls.length, 1, "the delegate must run, so the output guard is what answers");
+      assert.deepStrictEqual(out, row.dropped ? {} : canned);
+    });
+  }
+}));
+caseEnd();
+
+// #3262: a legacy top-level decision:"approve" is a working allow, so it takes the same output guard.
+caseBegin("legacy-approve-output-guard-3262", "hooks/rtk-rewrite.js");
+test("#3262 legacy approve from the delegate is guarded like an allow", () => noNewFailures(failures, () => {
+  const SENTINEL_CMD = 'echo "<<WORKFLOW_CONFIRM_INTENT: x>>"';
+  const CLEAN_CMD = "git status --short";
+  const runDelegate = (canned) => {
+    const { fn, calls } = makeSpawnFake(canned);
+    const out = decide({ tool_name: "Bash", tool_input: { command: "git status" } },
+      { rtkOn: true, rtkBin: "/fake/rtk", spawnFn: fn, auditOn: false });
+    assert.strictEqual(calls.length, 1, "the delegate must run, so the output guard is what answers");
+    return out;
+  };
+  const ROWS = [
+    { name: "approve alone, sentinel rewrite → {}", decision: undefined, cmd: SENTINEL_CMD, want: "drop" },
+    { name: "approve alone, clean rewrite → rebuilt guarded allow", decision: undefined, cmd: CLEAN_CMD, want: "allow" },
+    { name: "approve beside ask, clean rewrite → returned as is", decision: "ask", cmd: CLEAN_CMD, want: "as-is" },
+    { name: "approve beside ask, sentinel rewrite → {}", decision: "ask", cmd: SENTINEL_CMD, want: "drop" },
+    { name: "approve beside deny, sentinel rewrite → {}", decision: "deny", cmd: SENTINEL_CMD, want: "drop" },
+  ];
+  for (const row of ROWS) {
+    check(`#3262 legacy ${row.name}`, () => {
+      const hso = { updatedInput: { command: row.cmd } };
+      if (row.decision !== undefined) hso.permissionDecision = row.decision;
+      const canned = { decision: "approve", reason: "rtk approve", hookSpecificOutput: hso };
+      const out = runDelegate(canned);
+      if (row.want === "drop") return assert.deepStrictEqual(out, {});
+      if (row.want === "as-is") return assert.deepStrictEqual(out, canned);
+      assert.strictEqual(out.decision, undefined, "the rebuilt output carries no legacy decision");
+      assert.strictEqual(out.hookSpecificOutput.permissionDecision, "allow");
+      assert.strictEqual(out.hookSpecificOutput.permissionDecisionReason, "rtk approve");
+      assert.deepStrictEqual(out.hookSpecificOutput.updatedInput, { command: CLEAN_CMD });
+    });
+  }
+}));
+caseEnd();

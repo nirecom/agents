@@ -85,11 +85,11 @@ function warnContext(warns) {
   return ["[block-case-markers] Not checked (the edit is allowed):"].concat(warns.map((w) => `  ${w}`)).join("\n");
 }
 
+// #3262: guarded by the hook input — none (warnings kept) when the call carries an ask-protected sentinel.
+let hookInput;
 function approve(warns) {
-  const out = { decision: "approve" };
-  if (warns && warns.length > 0) {
-    out.hookSpecificOutput = { hookEventName: "PreToolUse", additionalContext: warnContext(warns) };
-  }
+  const extras = warns && warns.length > 0 ? { additionalContext: warnContext(warns) } : undefined;
+  const out = require("./lib/permission-decision-output").approve({ input: hookInput }, extras);
   process.stdout.write(JSON.stringify(out) + "\n");
   process.exit(0);
 }
@@ -207,6 +207,7 @@ function main() {
     return;
   }
   const input = r.input;
+  hookInput = input;
   if (!input || typeof input !== "object") approve();
   const toolName = input.tool_name;
   if (!EDIT_TOOLS.has(toolName)) approve();

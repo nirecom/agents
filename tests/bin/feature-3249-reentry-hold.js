@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/workflow/lib/next-step/reentry-hold.js
-// Tags: TL1, next-step, reentry-limit, step-reentry, accept-answer, fail-open, pure-function, table-driven, scope:issue-specific, pwsh-not-required
+// Tags: TL1, next-step, reentry-limit, step-reentry, accept-sentinel, fail-open, pure-function, table-driven, scope:issue-specific, pwsh-not-required
 // #3143 S8 / #3249: heldVerdict(state, step) answers {reason: "reentry-limit", hint} for a step held at
-// the reentry limit and null otherwise, fail-open on a missing or unreadable state. The hint names
-// bin/accept-approval-dialog and an answer=<seq> sentinel the reentry-approval handler parses; it
-// carries no quote, since next-step wraps it in quotes. The CLI wiring is tests/hooks/feature-3143-reentry-hold.js's.
+// the reentry limit and null otherwise, fail-open on a missing or unreadable state. #3262: the hint
+// gives a sentinel in the accept reason form the reentry-approval handler parses; it carries no quote,
+// since next-step wraps it in quotes. The CLI wiring is tests/hooks/feature-3143-reentry-hold.js's.
 
 const { test, after } = require("node:test");
 const assert = require("node:assert");
@@ -69,22 +69,23 @@ test("no step, no state, no events array, junk entries, or a throwing read: null
 });
 caseEnd();
 
+// #3262: the hint gives the accept reason form `step=<step> kind=reentry-approval over-limit <reason>`
+// (the permissions.ask prompt on the standalone echo is the approval); the retired dialog CLI is gone.
 caseBegin("hint-round-trips-to-handler", "bin/workflow/lib/next-step/reentry-hold.js");
-test("the hint names the dialog CLI and an answer=<seq> sentinel the handler's pattern and parser accept; no quotes", () => {
+test("the hint carries an accept-reason sentinel the handler's pattern and parseAcceptReason accept; no quotes, no dialog CLI", () => {
   const hint = H.approvalHint(STEP);
   assert.doesNotMatch(hint, /["'`]/, "no quote characters: next-step wraps the hint in quotes");
-  assert.ok(hint.includes(`bin/accept-approval-dialog --session <sid> --step ${STEP} --accept reentry-approval`), hint);
-  assert.match(hint, /AskUserQuestion/);
-  assert.match(hint, /--latest/);
-  const { ACCEPTS } = mod("hooks/lib/accept-answer-source.js");
-  assert.ok(ACCEPTS.includes("reentry-approval"), "the accept kind the hint names is one the dialog knows");
-  const m = /<<WORKFLOW_REENTRY_APPROVED_[a-z_]+: answer=<seq>>>/.exec(hint);
-  assert.ok(m, `the hint carries the sentinel: ${hint}`);
-  const cmd = `echo "${m[0].replace("<seq>", "42")}"`;
+  assert.doesNotMatch(hint, /accept-approval-dialog|answer=<seq>|--latest/, `the retired dialog route is gone: ${hint}`);
+  // The prefix up to the explanation placeholder; the test fills the explanation itself.
+  const m = /<<WORKFLOW_REENTRY_APPROVED_[a-z_]+: step=[a-z_]+ kind=reentry-approval over-limit /.exec(hint);
+  assert.ok(m, `the hint carries the sentinel with the accept reason form: ${hint}`);
+  const cmd = `echo "${m[0]}the user approved one more pass>>"`;
   const { REENTRY_APPROVED_RE_DQ } = mod("hooks/lib/sentinel-patterns.js");
   const parsed = REENTRY_APPROVED_RE_DQ.exec(cmd);
   assert.ok(parsed, `the handler pattern matches ${cmd}`);
   assert.strictEqual(parsed[1], STEP, "the step round-trips");
-  assert.strictEqual(mod("hooks/workflow-state/reentry").parseAnswerRef(parsed[2]), 42, "the answer seq round-trips");
+  const r = mod("hooks/workflow-state/reentry/accept-gate.js").parseAcceptReason(parsed[2]);
+  assert.ok(r, `parseAcceptReason reads ${parsed[2]}`);
+  assert.deepStrictEqual([r.step, r.kind, r.overLimit], [STEP, "reentry-approval", true], "step, kind and over-limit round-trip");
 });
 caseEnd();

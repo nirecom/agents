@@ -409,4 +409,6 @@ module.exports = {
   REENTRY_APPROVED_RE_DQ, REENTRY_APPROVED_LOOKSLIKE_RE,
   HIGH_REJECT_ACCEPTED_RE_DQ, HIGH_REJECT_ACCEPTED_LOOKSLIKE,
   REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ, REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE,
+  // #3262: the ask-protected set is owned by sentinel-patterns/ask-protected.js; re-exported only.
+  ...require("./sentinel-patterns/ask-protected"),
 };

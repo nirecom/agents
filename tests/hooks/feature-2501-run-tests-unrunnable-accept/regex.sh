@@ -34,6 +34,7 @@ while IFS='~' read -r label cmd want; do
 done <<'ROWS'
 valid~echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: Pester 5 cannot be installed here>>"~dq=1 look=1 sent=1 strict=1
 answer-form~echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: answer=12>>"~dq=1 look=1 sent=1 strict=1
+accept-reason-form~echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable over-limit Pester 5 missing>>"~dq=1 look=1 sent=1 strict=1
 valid-runtime-label~echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: no Pester=5.0 on this host, uv too>>"~dq=1 look=1 sent=1 strict=1
 gt~echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: Pester>=5.0 missing>>"~dq=0 look=1 sent=1 strict=0
 open-paren~echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: Pester 5 (CI only)>>"~dq=0 look=1 sent=1 strict=0

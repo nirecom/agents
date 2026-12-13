@@ -36,7 +36,6 @@ function failureResults(members, read, entryName, matcherGroup) {
   return answering.map((member) => {
     switch (member.failure[read.kind]) {
       case "deny": return { decision: "deny", reason: readFailureReason(entryName, read.error) };
-      case "approve": return { decision: "approve" };
       case "omit": return { decision: "none", omitOutput: true };
       default: return { decision: "none" };
     }
@@ -80,7 +79,8 @@ function runMembers(names, opts = {}) {
   const results = read.kind === "ok"
     ? judgeResults(members, read.input, opts.routeByTool === true)
     : failureResults(members, read, entryName, opts.matcherGroup);
-  const out = mergeResults(results);
+  // An unreadable input has no call to inspect, so the guard turns any approve into none (#3262).
+  const out = mergeResults(results, read.kind === "ok" ? read.input : undefined);
   if (out) process.stdout.write(JSON.stringify(out) + "\n");
 }
 
