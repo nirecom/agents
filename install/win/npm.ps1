@@ -50,9 +50,33 @@ function Update-NodeForNpm([string]$Range) {
     return $true
 }
 
+# Old fnm_multishells entries left on PATH point at the previous Node; later steps would resolve its shims.
+function Remove-StaleFnmMultishellPath([string]$Current) {
+    $sep = [IO.Path]::PathSeparator
+    $currentTrimmed = $Current.TrimEnd('\', '/')
+    $kept = foreach ($entry in ($env:PATH -split [regex]::Escape([string]$sep))) {
+        $trimmed = $entry.TrimEnd('\', '/')
+        $isStale = $false
+        if ($trimmed) {
+            try {
+                $parentName = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($trimmed))
+                $isStale = ($parentName -eq 'fnm_multishells') -and ($trimmed -ne $currentTrimmed)
+            } catch {
+                $isStale = $false
+            }
+        }
+        if (-not $isStale) { $entry }
+    }
+    $env:PATH = @($kept) -join $sep
+}
+
 try {
     if (Get-Command fnm -ErrorAction SilentlyContinue) {
+        $_oldMultishell = $env:FNM_MULTISHELL_PATH
         try { fnm env --shell powershell | Out-String | Invoke-Expression } catch { Write-Warning "fnm env failed: $($_.Exception.Message)" }
+        if ($env:FNM_MULTISHELL_PATH -and $env:FNM_MULTISHELL_PATH -ne $_oldMultishell) {
+            Remove-StaleFnmMultishellPath $env:FNM_MULTISHELL_PATH
+        }
     }
     if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
         Write-Warning "npm not found. $_npmNotLatest npm update skipped."

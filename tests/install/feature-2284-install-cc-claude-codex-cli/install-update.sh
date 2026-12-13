@@ -78,11 +78,11 @@ _skip_between() {
         | grep -Eq '(exit[[:space:]]+0|(^|[[:space:]]|;|\{)return([[:space:]]|;|\}|$))'
 }
 
-# Soft-fail: `cli update … || true|:` pattern.
+# Soft-fail: `cli update … || true|:|printf` pattern (printf = warn, then continue).
 sh_update_soft_fails() {
     local file="$1" cli="$2"
     [ -f "$file" ] || return 1
-    grep -Eq "${cli}[[:space:]]+update.*\|\|[[:space:]]*(true|:)" "$file"
+    grep -Eq "${cli}[[:space:]]+update.*\|\|[[:space:]]*(true|:|printf)" "$file"
 }
 
 # PowerShell soft-fail: failure caught ($LASTEXITCODE / try-catch) + warning, no throw.
