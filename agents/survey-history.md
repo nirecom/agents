@@ -44,10 +44,7 @@ Produce a `<session-id>-survey-history.md` artifact with:
   `bin/workflow-plans-dir`) lives outside any git repository, so the Write tool
   is permitted there and the "do not modify project files" rule does NOT apply
   to the artifact path.
-- You MUST NOT emit any `<<WORKFLOW_*>>` sentinels. Sentinel emission (including
-  `WORKFLOW_RESEARCH_NOT_NEEDED`) is handled exclusively by the orchestrator
-  (the main agent's SKILL procedure), not by this subagent.
-  If you output sentinel text, it will be ignored and may cause duplicate state writes.
+- Emit no `<<WORKFLOW_*>>` sentinel, including `WORKFLOW_RESEARCH_NOT_NEEDED`, as a command or as reply text: the orchestrator (the main agent's SKILL procedure) emits them all; a hook blocks your `echo`, and a sentinel line in your reply may get run a second time.
 - gh CLI failures are non-fatal — log them in the artifact under `## Data gaps`.
 - When invoked as a parallel Agent subagent by workflow-init:
   Do NOT invoke make-outline-plan. workflow-init orchestrates the next stage.

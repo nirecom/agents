@@ -42,7 +42,6 @@ Follow the procedure in `skills/survey-code/SKILL.md`. Produce a `<session-id>-s
   `bin/workflow-plans-dir`) lives outside any git repository, so the Write tool
   is permitted there and the "do not modify project files" rule does NOT apply
   to the artifact path.
-- You MUST NOT emit any `<<WORKFLOW_*>>` sentinels. Sentinel emission is handled
-  exclusively by the orchestrator, not by this subagent.
+- Emit no `<<WORKFLOW_*>>` sentinel, as a command or as reply text: the orchestrator emits them all; a hook blocks your `echo`, and a sentinel line in your reply may get run a second time.
 - gh CLI failures are non-fatal — log them in the artifact under `## Data gaps`.
 - Before a Read/Grep sweep of unfamiliar code, try `mcp__codegraph__codegraph_explore` first — usage and the projectPath caveat: skills/_shared/codegraph-usage.md
