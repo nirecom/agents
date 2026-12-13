@@ -22,6 +22,14 @@ Options:
   --test-cmd    Test command to run (default: auto-detect from # Tests: header)
   --threshold   Pass threshold in % (default: 80)
 
+Each mutant is written to a copy under a temp root (mktemp -d); the checkout is only read.
+--test-cmd runs with cwd = the temp root and these exported variables:
+  MUTATION_PROBE_ROOT    the temp root
+  MUTATION_PROBE_TARGET  the mutated copy (<root>/<path in checkout>, or <root>/<basename>
+                         for a target outside the checkout)
+Auto-detect copies the checkout (minus .git and .worktree-backup) and runs the found test
+from the same relative path under the temp root; the target must be inside the checkout.
+
 Exit codes:
   0 = mutation score meets threshold
   1 = mutation score below threshold or no regex constants found
@@ -36,6 +44,7 @@ HELP
 TARGET=""
 TEST_CMD=""        # --test-cmd: trusted operator string, executed via bash -c
 TEST_CMD_ARGV=()   # auto-detect: safe array, executed directly
+TEST_REL=""        # auto-detect: the found test, relative to the checkout
 USE_ARGV=false
 VIA_EXEC=false     # auto-detected test launched through run_all_exec (bin/lib/run-all-launch.sh)
 THRESHOLD=80
@@ -85,7 +94,21 @@ if [[ ! -f "$TARGET" ]]; then
     exit 2
 fi
 
+# shellcheck source=lib/mutation-probe-copy.sh
+if ! . "$SCRIPT_CHECKOUT_ROOT/bin/lib/mutation-probe-copy.sh" 2>/dev/null; then
+    echo "ERROR: cannot read $SCRIPT_CHECKOUT_ROOT/bin/lib/mutation-probe-copy.sh" >&2
+    exit 2
+fi
+
 basename_target="$(basename "$TARGET")"
+TARGET_REAL="$(cd "$(dirname "$TARGET")" && pwd -P)/$basename_target"
+CHECKOUT_REAL="$(cd "$SCRIPT_CHECKOUT_ROOT" && pwd -P)"
+TARGET_REL=""
+[[ "$TARGET_REAL" == "$CHECKOUT_REAL"/* ]] && TARGET_REL="${TARGET_REAL#"$CHECKOUT_REAL"/}"
+if [[ -z "$TEST_CMD" && -z "$TARGET_REL" ]]; then
+    echo "ERROR: auto-detect needs a target inside the checkout; use --test-cmd" >&2
+    exit 2
+fi
 
 # Emit partial coverage warnings for known files
 case "$basename_target" in
@@ -104,7 +127,7 @@ esac
 if [[ -z "$TEST_CMD" ]]; then
     bname_noext="${basename_target%.js}"
     if [[ -f "$SCRIPT_CHECKOUT_ROOT/tests/lib/test-${bname_noext}.js" ]]; then
-        TEST_CMD_ARGV=(node "$SCRIPT_CHECKOUT_ROOT/tests/lib/test-${bname_noext}.js")
+        TEST_REL="tests/lib/test-${bname_noext}.js"
         USE_ARGV=true
     else
         # shellcheck source=lib/test-language-registry.sh
@@ -133,7 +156,7 @@ if [[ -z "$TEST_CMD" ]]; then
             # shellcheck source=lib/run-all-launch.sh
             [[ -f "$SCRIPT_CHECKOUT_ROOT/bin/lib/run-all-launch.sh" ]] && . "$SCRIPT_CHECKOUT_ROOT/bin/lib/run-all-launch.sh"
             declare -F run_all_exec >/dev/null || run_all_exec() { tlr_exec_plain "$@"; }
-            TEST_CMD_ARGV=(run_all_exec "$found_test" /dev/null /dev/null)
+            TEST_REL="${found_test#"$SCRIPT_CHECKOUT_ROOT"/}"
             USE_ARGV=true
             VIA_EXEC=true
         else
@@ -145,10 +168,22 @@ if [[ -z "$TEST_CMD" ]]; then
 fi
 
 TARGET_ABS="$TARGET"
-BACKUP="${TARGET_ABS}.probe-backup"
 
-# Safety trap: always restore backup on exit
-trap 'rc=$?; if [[ -f "$BACKUP" ]]; then mv "$BACKUP" "$TARGET_ABS"; fi; exit $rc' EXIT INT TERM
+MP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/mutation-probe.XXXXXX")" || { echo "ERROR: cannot create a temp root" >&2; exit 2; }
+trap 'rc=$?; rm -rf "${MP_ROOT:?}"; exit $rc' EXIT INT TERM
+MP_COPY="$MP_ROOT/${TARGET_REL:-$basename_target}"
+if [[ -z "$TEST_CMD" ]]; then
+    mp_copy_tree "$SCRIPT_CHECKOUT_ROOT" "$MP_ROOT" || { echo "ERROR: cannot copy the checkout to $MP_ROOT" >&2; exit 2; }
+    if $VIA_EXEC; then
+        TEST_CMD_ARGV=(run_all_exec "$MP_ROOT/$TEST_REL" /dev/null /dev/null)
+    else
+        TEST_CMD_ARGV=(node "$MP_ROOT/$TEST_REL")
+    fi
+fi
+mp_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+MUTATION_PROBE_ROOT="$(mp_path "$MP_ROOT")"
+MUTATION_PROBE_TARGET="$(mp_path "$MP_COPY")"
+export MUTATION_PROBE_ROOT MUTATION_PROBE_TARGET
 
 TOTAL=0
 KILLED=0
@@ -173,11 +208,10 @@ for match in "${MATCHES[@]}"; do
 
     TOTAL=$((TOTAL + 1))
 
-    # Backup original
-    cp "$TARGET_ABS" "$BACKUP"
+    mp_copy_target "$TARGET_ABS" "$MP_COPY" || { echo "ERROR: cannot copy $TARGET_ABS to $MP_COPY" >&2; exit 2; }
 
     # Replace the matching line with a never-match mutation (use | as sed delimiter)
-    sed -i "${lineno}s|.*|const ${const_name} = /(?!)/; // MUTATED by mutation-probe.sh|" "$TARGET_ABS"
+    sed -i "${lineno}s|.*|const ${const_name} = /(?!)/; // MUTATED by mutation-probe.sh|" "$MP_COPY"
 
     # Run test and capture exit code
     # Auto-detect case: use array to avoid quote-injection (M1 security fix)
@@ -187,11 +221,8 @@ for match in "${MATCHES[@]}"; do
     if $USE_ARGV; then
         "${TEST_CMD_ARGV[@]}" >/dev/null 2>&1 || test_rc=$?
     else
-        bash -c "$TEST_CMD" >/dev/null 2>&1 || test_rc=$?
+        (cd "$MP_ROOT" && bash -c "$TEST_CMD") >/dev/null 2>&1 || test_rc=$?
     fi
-
-    # Restore from backup
-    mv "$BACKUP" "$TARGET_ABS"
 
     # Via the launcher its state decides: PASS -> LIVE, FAIL / TIMEOUT -> KILLED, anything
     # else (SKIP, UNRUNNABLE, UNSUPPORTED, not launched) -> NOT RUN. A launcher that sets no

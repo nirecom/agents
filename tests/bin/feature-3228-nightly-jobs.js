@@ -82,6 +82,57 @@ test("3228 S6: a log row that cannot be appended -> exit 1 even when every job s
 });
 caseEnd();
 
+caseBegin("job-stdout-tail", "bin/lib/nightly-jobs/run.js");
+// #2488 D13: the job's stdout is piped, relayed to the runner's stdout and kept as the row's stdout_tail; both
+// tails pass redactSecrets before they reach the jsonl. The token is built at run time (no literal in this file).
+const FAKE_TOKEN = ["gh", "p_", require("node:crypto").randomBytes(18).toString("hex")].join("");
+function loudJob(name) {
+  const file = path.join(TMP, `${name}.js`);
+  fs.writeFileSync(file, `process.stdout.write("out first\\n${name}-out-tail leak ${FAKE_TOKEN}\\n");\n`
+    + `process.stderr.write("${name}-err-tail leak ${FAKE_TOKEN}\\n");\n`);
+  return { name, bin: file };
+}
+test("2488 D13: a job's stdout line is in the row's stdout_tail and relayed to the runner's stdout", () => {
+  const r = run([loudJob("loud")]);
+  const row = F.readLines(LOG)[0];
+  assert.match(String(row && row.stdout_tail), /loud-out-tail/, JSON.stringify(row));
+  assert.match(String(r.stdout), /^loud-out-tail/m);
+  // Every line arrives whole and in order: relayed as written, kept in the tail with only the token redacted.
+  assert.ok(String(r.stdout).includes(`out first\nloud-out-tail leak ${FAKE_TOKEN}\n`), String(r.stdout).slice(0, 300));
+  assert.strictEqual(row.stdout_tail, "out first\nloud-out-tail leak <redacted>");
+});
+// printJob(name, text) — a fixture job that writes text to stdout as-is.
+function printJob(name, text) {
+  const file = path.join(TMP, `${name}.js`);
+  fs.writeFileSync(file, `process.stdout.write(${JSON.stringify(text)});\n`);
+  return { name, bin: file };
+}
+test("2488 D13: a job printing 25 lines keeps only the last 20 in stdout_tail", () => {
+  const lines = Array.from({ length: 25 }, (_, i) => `L${String(i + 1).padStart(2, "0")}`);
+  run([printJob("many", lines.join("\n") + "\n")]);
+  const row = F.readLines(LOG)[0];
+  assert.strictEqual(row && row.stdout_tail, lines.slice(-20).join("\n"), JSON.stringify(row));
+});
+test("2488 D13: a job printing over 4000 chars keeps only the last 4000 in stdout_tail", () => {
+  run([printJob("wide", "a".repeat(4500) + "END\n")]);
+  const row = F.readLines(LOG)[0];
+  assert.strictEqual(row && row.stdout_tail, "a".repeat(3997) + "END", JSON.stringify(row).slice(0, 300));
+});
+test("2488 D13: a ghp_-shaped token becomes <redacted> in both stdout_tail and stderr_tail", () => {
+  run([loudJob("loud")]);
+  const row = F.readLines(LOG)[0];
+  for (const k of ["stdout_tail", "stderr_tail"]) {
+    assert.strictEqual(typeof row[k], "string", `${k} missing: ${JSON.stringify(Object.keys(row))}`);
+    assert.ok(!row[k].includes(FAKE_TOKEN), `${k} keeps the token`);
+    assert.match(row[k], /loud-(out|err)-tail leak <redacted>/, k);
+  }
+});
+test("2488 D13: the log file itself never holds the token", () => {
+  run([loudJob("loud")]);
+  assert.ok(!fs.readFileSync(LOG, "utf8").includes(FAKE_TOKEN));
+});
+caseEnd();
+
 caseBegin("real-job-list", "bin/lib/nightly-jobs/jobs.json");
 // PM (PML2): audit-test-debt runs run-all --all under a 6h watchdog, so qcd-kpi measure runs first and never
 // waits for it (Q2 reads audit's last-run instead).
