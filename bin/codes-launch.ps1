@@ -11,62 +11,113 @@ $SCRIPT_CHECKOUT_ROOT = Split-Path -Parent $PSScriptRoot
 # code in the hidden window.
 function _codesQuote([string]$s) { "'" + ($s -replace "'", "''") + "'" }
 
-# Re-apply the VS Code extension's worktree-visibility patch (every extension
-# auto-upgrade overwrites it) and prune stale stub sessions before the extension
-# host loads — best-effort: a repair failure must never block a `codes` launch.
-$_repairScript = Join-Path $SCRIPT_CHECKOUT_ROOT 'bin\vscode-cc-repair'
-if (Test-Path $_repairScript) {
-    try { & node $_repairScript --prune-stub-sessions } catch {}
-}
 $syncScript = "$SCRIPT_CHECKOUT_ROOT\bin\session-sync.ps1"
 $waitScript = "$SCRIPT_CHECKOUT_ROOT\bin\wait-vscode-window.ps1"
 # Default to current directory when no argument is given — mirrors `code` bare behaviour.
-$_effectiveArgs = if ($args.Count -gt 0) { $args } else { @('.') }
+$_effectiveArgs = @(if ($args.Count -gt 0) { $args } else { '.' })
 $target = $_effectiveArgs[0]
-if ($target -match '\.code-workspace$') {
+$_isWorkspace = $target -match '\.code-workspace$'
+if ($_isWorkspace) {
     $name = [IO.Path]::GetFileNameWithoutExtension((Resolve-Path $target).Path)
 } else {
     $name = Split-Path -Leaf (Resolve-Path $target).Path
 }
-$_ssOn = $false
-$_getCfg = Join-Path $SCRIPT_CHECKOUT_ROOT 'bin\get-config-var.ps1'
-# Save the pre-existing $LASTEXITCODE so it can be restored once the gate is finalized —
-# `codes` must not leave 0/1 behind for a caller inspecting $LASTEXITCODE for an
-# unrelated prior command.
+# `codes` must not leave a node or resolver exit code behind for a caller inspecting
+# $LASTEXITCODE for an unrelated prior command: saved here, restored once below.
 $_preLastExitCode = $global:LASTEXITCODE
-if (Test-Path $_getCfg) {
-    try {
-        # Reset first so a stale exit code cannot read as "on". *> (all streams)
-        # keeps a resolver diagnostic from leaking on every `codes` invocation,
-        # matching the bash sibling's stderr suppression at this call site.
-        $global:LASTEXITCODE = 0
-        & $_getCfg -IsOff SESSION_SYNC off *> $null
-        if ($LASTEXITCODE -eq 1) { $_ssOn = $true }
-    } catch { $_ssOn = $false }
+
+# The config the launch needs, SESSION_SYNC first, then the pins in [CC_NATIVE] order.
+$_cbNames = @('SESSION_SYNC', 'ANTHROPIC_DEFAULT_FABLE_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL',
+    'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL')
+$_cbSpecs = @('SESSION_SYNC=off') + $_cbNames[1..5]
+# The kinds are hooks/lib/config-flag.js KINDS, the only ones formatConfigBlock emits.
+$_cbVarRe = '^var ([A-Za-z_][A-Za-z0-9_]*) (off|on|unset|unrecognized|failed) =((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})*)$'
+
+function _cbNew { @{ State = 'none'; Bad = $false; Count = 0; Kinds = @{}; Encs = @{} } }
+# A block counts only when begin/end are present, the end count matches, every expected
+# name appears exactly once and every line holds the grammar.
+function _cbFeed($cb, [string]$line, [bool]$passThrough) {
+    if ($line -ceq '@@config-block v1 begin') {
+        $cb.State = 'open'; $cb.Bad = $false; $cb.Count = 0; $cb.Kinds = @{}; $cb.Encs = @{}
+        return
+    }
+    if ($cb.State -eq 'open') {
+        if ($line -cmatch '^@@config-block v1 end (\d+)$') {
+            if ([int]$Matches[1] -ne $cb.Count) { $cb.Bad = $true }
+            $cb.State = 'closed'
+        } elseif ($line -cmatch $_cbVarRe) {
+            $cb.Count++
+            $n = $Matches[1]
+            if ($_cbNames -ccontains $n -and -not $cb.Kinds.ContainsKey($n)) {
+                $cb.Kinds[$n] = $Matches[2]; $cb.Encs[$n] = $Matches[3]
+            } else { $cb.Bad = $true }
+        } else { $cb.Bad = $true }
+        return
+    }
+    if ($passThrough) { Write-Host $line }
+}
+function _cbValid($cb) {
+    ($cb.State -eq 'closed') -and -not $cb.Bad -and @($_cbNames | Where-Object { -not $cb.Kinds.ContainsKey($_) }).Count -eq 0
+}
+
+# One node start: re-apply the VS Code extension's worktree-visibility patch (every extension
+# auto-upgrade overwrites it), prune stale stub sessions incrementally, and print the config
+# block — best-effort: a repair failure must never block a `codes` launch.
+$_cb = _cbNew
+$_repairScript = Join-Path $SCRIPT_CHECKOUT_ROOT 'bin\vscode-cc-repair'
+if (Test-Path $_repairScript) {
+    $_repairArgs = @('--prune-stub-sessions', '--prune-incremental')
+    if (-not $_isWorkspace -and (Test-Path -LiteralPath $target -PathType Container)) {
+        $_repairArgs += @('--launch-folder', (Resolve-Path -LiteralPath $target).ProviderPath)
+    }
+    foreach ($_s in $_cbSpecs) { $_repairArgs += @('--config-var', $_s) }
+    $_feedShown = { _cbFeed $_cb "$_" $true }
+    try { & node $_repairScript @_repairArgs | ForEach-Object -Process $_feedShown } catch {}
+}
+if (-not (_cbValid $_cb)) {
+    $_cb = _cbNew
+    $_getCfg = Join-Path $SCRIPT_CHECKOUT_ROOT 'bin\get-config-var.ps1'
+    if (Test-Path $_getCfg) {
+        $_feedQuiet = { _cbFeed $_cb "$_" $false }
+        try { & $_getCfg -Multi ($_cbSpecs -join ' ') 2>$null | ForEach-Object -Process $_feedQuiet } catch {}
+    }
+    if (-not (_cbValid $_cb)) { $_cb = _cbNew }
 }
 $global:LASTEXITCODE = $_preLastExitCode
-# Inject pinned CC model versions from .env into the child window.
-# Variables match the official CC env var names, so no mapping is needed.
-$_prevEc = $global:LASTEXITCODE
+
+# Inject pinned CC model versions into the child window; the names are the official CC
+# env var names, so no mapping is needed. Values arrive %XX-encoded UTF-8.
+$_ssOn = $_cb.Kinds['SESSION_SYNC'] -ceq 'on'
 $_nativePins = [ordered]@{}
-if (Test-Path $_getCfg) {
-    try {
-        foreach ($_cv in @("ANTHROPIC_DEFAULT_FABLE_MODEL","ANTHROPIC_DEFAULT_OPUS_MODEL","ANTHROPIC_DEFAULT_SONNET_MODEL","ANTHROPIC_DEFAULT_HAIKU_MODEL","CLAUDE_CODE_SUBAGENT_MODEL")) {
-            $_val = & $_getCfg $_cv
-            if ($_val) {
-                Write-Host "[CC_NATIVE] ${_cv}=$_val"
-                $_nativePins[$_cv] = $_val
-            }
-        }
-    } catch {}
+foreach ($_cv in $_cbNames[1..5]) {
+    $_val = if ($_cb.Encs.ContainsKey($_cv)) { [Uri]::UnescapeDataString($_cb.Encs[$_cv]) } else { '' }
+    if ($_val) {
+        Write-Host "[CC_NATIVE] ${_cv}=$_val"
+        $_nativePins[$_cv] = $_val
+    }
 }
-$global:LASTEXITCODE = $_prevEc
 $codeArgs = ($_effectiveArgs | ForEach-Object { _codesQuote "$_" }) -join ' '
 # Clear gateway env vars in the CHILD pwsh only (not $env: here, which would also wipe
 # the caller's shell) — prevents a leftover code-ccgw.ps1 session from misrouting a
 # native `codes` launch. #2083
 $_envClear = 'Remove-Item Env:ANTHROPIC_* -ErrorAction SilentlyContinue; Remove-Item Env:NODE_EXTRA_CA_CERTS -ErrorAction SilentlyContinue; '
-foreach ($_k in $_nativePins.Keys) { $_envClear += '$env:' + $_k + ' = ' + (_codesQuote $_nativePins[$_k]) + '; ' }
+# Pin values travel to the child through inherited CODES_LAUNCH_PIN_* env vars, never inside
+# $cmd: Windows command-line parsing strips a bare '"' from -Command whatever PowerShell quoting
+# wraps it. Only the fixed names appear in $cmd; the parent's own env is restored right after.
+$_pinPrefix = 'CODES_LAUNCH_PIN_'
+foreach ($_k in $_nativePins.Keys) {
+    $_envClear += '$env:' + $_k + ' = $env:' + $_pinPrefix + $_k + '; '
+}
+$_envClear += "Remove-Item Env:$($_pinPrefix)* -ErrorAction SilentlyContinue; "
 $cmd = "$_envClear" + "code.cmd --new-window $codeArgs"
 if ($_ssOn) { $cmd += "; & $(_codesQuote $waitScript) $(_codesQuote $name); & $(_codesQuote $syncScript) push -Quiet" }
-Start-Process pwsh -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-Command", $cmd -WindowStyle Hidden
+$_pinSaved = @{}
+foreach ($_k in $_nativePins.Keys) {
+    $_pinSaved[$_k] = [Environment]::GetEnvironmentVariable($_pinPrefix + $_k)
+    [Environment]::SetEnvironmentVariable($_pinPrefix + $_k, $_nativePins[$_k])
+}
+try {
+    Start-Process pwsh -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-Command", $cmd -WindowStyle Hidden
+} finally {
+    foreach ($_k in $_pinSaved.Keys) { [Environment]::SetEnvironmentVariable($_pinPrefix + $_k, $_pinSaved[$_k]) }
+}

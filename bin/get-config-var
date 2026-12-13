@@ -26,7 +26,15 @@ AGENTS_NODE_GUARD
 #       fail-safe-OFF instead should check $? explicitly and treat ONLY exit code 1
 #       as ON, every other code as OFF. This repo's SESSION_SYNC call sites use the
 #       fail-safe-OFF pattern deliberately.
+#   get-config-var --multi SPEC...
+#       SPEC is NAME or NAME=<enc default>. Prints the config block (#2508):
+#       "@@config-block v1 begin", one "var <NAME> <kind> =<enc value>" per SPEC in
+#       order, "@@config-block v1 end <count>". <enc> keeps [A-Za-z0-9._~-] and writes
+#       every other UTF-8 byte as %XX. Exit 0; exit 64 on a bad SPEC; prints nothing
+#       when hooks/lib/config-flag.js cannot be loaded.
 #   Usage error (missing NAME arg): exit 64.
+#   A variable resolved from its default while the config .env is missing in a linked
+#   worktree gets one stderr WARNING line (#2361); stdout and the exit code do not change.
 #
 # The resolution and the on/off classification are owned by hooks/lib/config-flag.js,
 # always the one beside this script (symlinks followed); bin/confirm-off is a sibling
@@ -42,6 +50,7 @@ CF_REPO_ROOT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --is-off) CF_MODE="kind"; shift ;;
+    --multi) CF_MODE="block"; shift; break ;;
     --repo-root)
       if [ $# -lt 2 ]; then
         printf 'usage: get-config-var [--is-off] [--repo-root <path>] <NAME> [<default>]\n' >&2
@@ -54,6 +63,22 @@ done
 
 CF_NAME="${1:-}"
 CF_DEFAULT="${2:-}"
+
+if [ "$CF_MODE" = "block" ]; then
+  if [ $# -eq 0 ]; then
+    printf 'usage: get-config-var --multi SPEC...\n' >&2
+    exit 64
+  fi
+  cf_spec_re='^[A-Za-z_][A-Za-z0-9_]*(=([A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})*)?$'
+  for cf_spec in "$@"; do
+    if ! [[ "$cf_spec" =~ $cf_spec_re ]]; then
+      printf 'get-config-var: invalid config spec: %s\n' "$cf_spec" >&2
+      exit 64
+    fi
+  done
+  CF_NAME="$*"
+  CF_DEFAULT=""
+fi
 
 if [ -z "$CF_NAME" ]; then
   printf 'usage: get-config-var [--is-off] <NAME> [<default>]\n' >&2
@@ -96,6 +121,12 @@ if [ "$CF_MODE" = "kind" ]; then
     unrecognized) exit 3 ;;
     *) exit 4 ;;
   esac
+fi
+
+if [ "$CF_MODE" = "block" ]; then
+  # Command substitution dropped the block's final newline; an empty answer stays empty.
+  if [ -n "$CF_OUT" ]; then printf '%s\n' "$CF_OUT"; fi
+  exit 0
 fi
 
 printf '%s' "$CF_OUT"

@@ -6,11 +6,8 @@
 // `includeWorktrees:!1`, so sessions whose cwd is inside a linked git worktree never
 // appear in its session list. Flipping `!1` to `!0` is byte-length preserving. Every
 // extension auto-upgrade overwrites the fix, so this tool re-applies it on demand.
-// Safety posture: refuse rather than guess — the bundle is minified third-party code,
-// so anything the classifier does not recognise verbatim is reported and left alone.
-//
-// This file is dispatch and re-export only; the implementation lives in the
-// sibling modules of this directory.
+// Safety posture: refuse rather than guess — anything not recognised verbatim is left alone.
+// Dispatch and re-export only; the implementation lives in the sibling modules.
 'use strict';
 
 const { main } = require('./cli');
@@ -35,6 +32,7 @@ module.exports = {
   isOwnTitleRecord: prune.isOwnTitleRecord,
   planPrune: prune.planPrune,
   planPruneRoots: prune.planPruneRoots,
+  planGroups: prune.planGroups,
   executePrunePlan: prune.executePrunePlan,
   pruneRoots: prune.pruneRoots,
   resolvePruneRoots: prune.resolvePruneRoots,

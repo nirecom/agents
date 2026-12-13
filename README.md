@@ -316,7 +316,8 @@ See [docs/architecture/claude-code/rules-injection.md](docs/architecture/claude-
 
 ### VS Code worktree session visibility
 
-Sessions that entered a worktree show up again in the VS Code Claude Code session list.
+Sessions that entered a worktree show up again in the VS Code Claude Code session list,
+and `codes` runs `bin/vscode-cc-repair --prune-stub-sessions` to clean up the title-only stub copies they leave behind.
 See [docs/vscode-worktree-repair.md](docs/vscode-worktree-repair.md).
 
 ## Directory Structure

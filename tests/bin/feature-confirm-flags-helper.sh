@@ -451,6 +451,10 @@ else
     fail "settings-e2e: [ -x ] guard missing"  # pre-implementation
 fi
 
+# #2508 --multi and #2361 provenance cases live in their own part.
+# shellcheck source=./feature-confirm-flags-helper/multi-and-provenance.sh
+. "$(dirname "$0")/feature-confirm-flags-helper/multi-and-provenance.sh"
+
 # ---------------------------------------------------------------------------
 echo
 if [ "$ERRORS" -eq 0 ]; then

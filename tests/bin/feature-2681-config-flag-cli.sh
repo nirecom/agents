@@ -30,9 +30,11 @@ CO_SRC="$SCRIPT_CHECKOUT_ROOT/bin/confirm-off"
 # mk_tree <dir>: bin/get-config-var + bin/confirm-off + a copy of hooks/lib (cp, so a module
 # that is not yet tracked still lands in the tree).
 mk_tree() {
-  mkdir -p "$1/bin" "$1/hooks"
+  mkdir -p "$1/bin" "$1/hooks/workflow-state"
   cp "$GCV_SRC" "$CO_SRC" "$1/bin/"
   cp -R "$SCRIPT_CHECKOUT_ROOT/hooks/lib" "$1/hooks/lib"
+  # config-flag.js requires ../workflow-state/plan-step-table (dependency-free).
+  cp "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state/plan-step-table.js" "$1/hooks/workflow-state/"
 }
 TREE="$BASE/tree"; mk_tree "$TREE"
 NOLIB="$BASE/nolib"; mk_tree "$NOLIB"; rm -f "$NOLIB/hooks/lib/config-flag.js"

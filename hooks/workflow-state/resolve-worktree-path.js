@@ -112,14 +112,10 @@ function classifyWorktreeLeftover(dir) {
 // in `dir` cannot alter the command. Fail-close: any error → true (reject).
 function isMainWorktree(dir) {
   try {
-    const gitDir = execFileSync("git", ["-C", dir, "rev-parse", "--git-dir"], {
-      encoding: "utf8",
-      timeout: 5000,
-    });
-    const gitCommonDir = execFileSync("git", ["-C", dir, "rev-parse", "--git-common-dir"], {
-      encoding: "utf8",
-      timeout: 5000,
-    });
+    // git's own "not a git repository" stays off the caller's stderr; the answer is the exit code.
+    const quiet = { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] };
+    const gitDir = execFileSync("git", ["-C", dir, "rev-parse", "--git-dir"], quiet);
+    const gitCommonDir = execFileSync("git", ["-C", dir, "rev-parse", "--git-common-dir"], quiet);
     return path.resolve(gitDir.trim()) === path.resolve(gitCommonDir.trim());
   } catch (_e) {
     return true;
