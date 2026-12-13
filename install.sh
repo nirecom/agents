@@ -38,6 +38,19 @@ run_step() {
     fi
 }
 
+_default_bin=""
+# Runs the step once more against the default Node; the installer's own PATH is restored after.
+run_step_on_default() {
+    [ -n "$_default_bin" ] || return 0
+    PATH="$_default_bin:$PATH" run_step "$1 (default Node)" "$2"
+}
+
+# nvm is not errexit/nounset-clean, and a fake or partial nvm.sh may define no function.
+_nvm_query() {
+    [ "$(type -t nvm)" = "function" ] || return 0
+    ( set +euo pipefail; nvm "$@" 2>/dev/null ) || true
+}
+
 NIGHTLY_STATUS="not run (install.sh stopped before this step)"
 SUMMARY_PRINTED=false
 # A required step failing under set -e skips the final report; the nightly status must still be shown.
@@ -80,7 +93,32 @@ printf -- "${C_BOLD}--- Creating symlinks ---${C_RESET}\n"
 
 echo ""
 printf -- "${C_BOLD}--- Updating npm ---${C_RESET}\n"
+_default_before="$(_nvm_query version default)"
 "$SCRIPT_CHECKOUT_ROOT/install/linux/npm.sh"
+_default_after="$(_nvm_query version default)"
+
+if [[ -n "$_default_before" && -n "$_default_after" && "$_default_after" != "N/A" && "$_default_after" != "$_default_before" ]]; then
+    # Not a subshell: the PATH change must stay in this process for the later steps.
+    set +euo pipefail
+    nvm use default >/dev/null 2>&1
+    _use_rc=$?
+    set -euo pipefail
+    if [ "$_use_rc" -eq 0 ]; then
+        printf "install.sh: Node raised from %s to %s; the following steps use %s.\n" "$_default_before" "$_default_after" "$_default_after"
+    else
+        printf "${C_YELLOW}install.sh: nvm use default failed (exit code: %s); the following steps keep the current Node.${C_RESET}\n" "$_use_rc" >&2
+    fi
+fi
+
+_current_node="$(_nvm_query current)"
+if [[ -n "$_current_node" && -n "$_default_after" && "$_default_after" != "N/A" && "$_current_node" != "$_default_after" ]]; then
+    _default_node="$(_nvm_query which default)"
+    if [[ -n "$_default_node" && -x "$_default_node" ]]; then
+        _default_bin="$(dirname "$_default_node")"
+    else
+        printf "${C_YELLOW}install.sh: the default Node (%s) could not be resolved; Codex and CodeGraph are installed only for the current Node (%s).${C_RESET}\n" "$_default_after" "$_current_node" >&2
+    fi
+fi
 
 echo ""
 printf -- "${C_BOLD}--- Installing Claude Code ---${C_RESET}\n"
@@ -88,6 +126,7 @@ printf -- "${C_BOLD}--- Installing Claude Code ---${C_RESET}\n"
 export PATH="$HOME/.local/bin:$PATH"
 
 run_step "Installing Codex" "$SCRIPT_CHECKOUT_ROOT/install/linux/codex.sh"
+run_step_on_default "Installing Codex" "$SCRIPT_CHECKOUT_ROOT/install/linux/codex.sh"
 
 # --- BEGIN session-sync gate ---
 # One-time idempotent bootstrap (git init, .gitattributes/.gitignore write, remote
@@ -149,10 +188,13 @@ run_step "Installing shellcheck" "$SCRIPT_CHECKOUT_ROOT/install/linux/shellcheck
 run_step "Installing pwsh (PowerShell) and Pester" "$SCRIPT_CHECKOUT_ROOT/install/linux/pwsh.sh"
 
 run_step "Configuring CodeGraph" "$SCRIPT_CHECKOUT_ROOT/install/linux/codegraph.sh"
+run_step_on_default "Configuring CodeGraph" "$SCRIPT_CHECKOUT_ROOT/install/linux/codegraph.sh"
 
 run_step "Configuring RTK" "$SCRIPT_CHECKOUT_ROOT/install/linux/rtk.sh"
 
 # AUDIT_TEST_DEBT_SCHEDULE (default on) registers the nightly jobs job (test debt audit, QCD-KPI measurement); off removes it.
+# The single nightly job registers the default Node, not a temporarily active one.
+if [ -n "$_default_bin" ]; then PATH="$_default_bin:$PATH"; fi
 run_step "Nightly jobs schedule (test debt audit, QCD-KPI)" "$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt.sh"
 if [ "$LAST_STEP_RC" -eq 0 ]; then
     NIGHTLY_STATUS="ran"
