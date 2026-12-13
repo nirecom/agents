@@ -44,7 +44,7 @@ WT-7. **Launch a subagent** (Agent tool, `mode: "default"`, `model: <model alias
    WT-7c. Fix failures and re-run until green.
    WT-7d. Review test coverage against `skills/_shared/test-design.md` categories — fix gaps.
    WT-7e. Re-run tests until green.
-   The subagent prompt MUST include these structured fields so verbose output stays in the subagent context:
+   Include these structured fields in the subagent prompt so verbose output stays in the subagent context:
    - `task_complexity_signals`: the `signals=` line from WT-6 verbatim (comma-separated IDs, or "none")
    - `source_files`: list of source file paths from WT-2
    - `planned_cases`: list of planned test cases from WT-4 — each entry states the source set it protects
