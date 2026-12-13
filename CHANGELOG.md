@@ -532,3 +532,7 @@ Changes: `codes` starts faster: stub session cleanup now scans only what changed
 ### FEATURE: PR #3277 (2026-12-13)
 Background: fix(#3272): keep install.sh on the default Node after npm raises it
 Changes: When the installer moves you to a newer Node, Codex and CodeGraph are now installed for that version too. Re-running the installer repairs a setup already broken this way, and a failed Codex update or install now shows a warning.
+
+### FEATURE: PR #3279 (2026-12-13)
+Background: test(#3262): expect the whole chain to be rejected in WS-AND-H2
+Changes: Accept approvals now appear as the ordinary permission prompt on the sentinel command instead of a separate dialog;Fixed: protected workflow sentinels can no longer be applied without the permission prompt, through other shell tools or through a hook's automatic approval
