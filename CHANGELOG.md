@@ -524,3 +524,7 @@ Changes: The nightly QCD-KPI measurement now reports "empty" instead of a wrong 
 ### FEATURE: PR #3270 (2026-12-13)
 Background: fix(#3088): make run-tests-baseline progress on every re-run instead ...
 Changes: `run-tests-baseline` now makes progress on every re-run: already-classified failures are kept instead of re-run, untried tests run first, and when a re-run classifies nothing new it stops with exit 10 and tells you what to do, instead of asking for the same re-run (exit 8) indefinitely.
+
+### FEATURE: PR #3273 (2026-12-13)
+Background: feat(#2508): speed up codes launch with incremental stub prune and one-start config read
+Changes: `codes` starts faster: stub session cleanup now scans only what changed since the last launch (full scan every 24 hours, tunable with `VSCODE_CC_PRUNE_FULL_SCAN_HOURS`), and launcher settings are read in a single Node.js start instead of one per setting.;`get-config-var` now warns when a setting silently fell back to its default because the linked worktree has no config `.env`.
