@@ -540,3 +540,7 @@ Changes: Accept approvals now appear as the ordinary permission prompt on the se
 ### FEATURE: PR #3281 (2026-12-14)
 Background: fix(#2488): run mutation-probe on a temp copy so the nightly audit no longer rewrites the checkout
 Changes: The mutation probe now works on a temporary copy and never modifies your checkout; a custom test command reads the copy through MUTATION_PROBE_ROOT and MUTATION_PROBE_TARGET.;Nightly job logs now include the end of each job's standard output, with secrets redacted.
+
+### FEATURE: PR #3278 (2026-12-14)
+Background: refactor(#3276): fix prompt-audit findings in rules, agents and skills
+Changes: Prompt files no longer point to a nonexistent `skills/<name>/lib/` directory, and their instructions drop emphasis words and migration history.
