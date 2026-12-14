@@ -25,16 +25,26 @@ else
 fi
 
 ws_derive "$WSH_SID" --headless "$WSH_LABEL"
-if [ "$WS_DERIVE_RC" -eq 0 ] && [ -n "$WS_TASK" ]; then
-    pass "WSE-9. the oracle --headless run derived TASK_NAME=$WS_TASK BRANCH_TYPE=$WS_BRANCH_TYPE REPO_NAME=$WS_REPO_NAME"
+if [ "$WS_DERIVE_RC" -eq 0 ] && [ -n "$WS_TASK" ] && ws_derived_path_ok; then
+    pass "WSE-9. the oracle --headless run derived TASK_NAME=$WS_TASK BRANCH_TYPE=$WS_BRANCH_TYPE REPO_NAME=$WS_REPO_NAME WORKTREE_PATH=$WS_WORKTREE_PATH (base = pinned WORKTREE_BASE_DIR)"
 else
-    fail "WSE-9. oracle --headless derive run failed (rc=$WS_DERIVE_RC) — the rest of this case cannot be judged. output: $WS_DERIVE_OUT"
+    fail "WSE-9. oracle --headless derive run failed or emitted no WORKTREE_PATH=<WORKTREE_BASE>/<TASK_NAME>/<REPO_NAME> under WORKTREE_BASE_DIR='$WORKTREE_BASE_DIR' (rc=$WS_DERIVE_RC) — the rest of this case cannot be judged. output: $WS_DERIVE_OUT"
 fi
 
 # Strip the 14-digit UTC disambiguator: everything before it is reproducible.
 WSH_SLUG="${WS_TASK%-*}"
 WSH_BT="$WS_BRANCH_TYPE"
 WSH_RN="$WS_REPO_NAME"
+
+# WSE-9a — the copy the model runs (.claude/skills/...) resolves the base through the fixture's own
+# bin/worktree-base; a broken require closure there leaves WORKTREE_PATH out and fails this case.
+WS_DERIVE_WITH="$WS_REPO/.claude/skills/worktree-start/scripts/derive-worktree-name.sh" \
+    ws_derive "$WSH_SID" --headless "$WSH_LABEL"
+if [ "$WS_DERIVE_RC" -eq 0 ] && ws_derived_path_ok; then
+    pass "WSE-9a. the fixture's copied derive script emitted WORKTREE_PATH=$WS_WORKTREE_PATH under the pinned WORKTREE_BASE_DIR"
+else
+    fail "WSE-9a. the fixture's copied derive script emitted no WORKTREE_PATH=<WORKTREE_BASE>/<TASK_NAME>/<REPO_NAME> under WORKTREE_BASE_DIR='$WORKTREE_BASE_DIR' (rc=$WS_DERIVE_RC). output: $WS_DERIVE_OUT"
+fi
 
 ws_claude "$WSH_SID" "$(ws_prompt "You are running as a forked subagent: no workflow session hosts this run and AskUserQuestion is unreachable, so WS-2 must be given --headless with the label: $WSH_LABEL")"
 if [ "$WS_RC" -eq 0 ]; then

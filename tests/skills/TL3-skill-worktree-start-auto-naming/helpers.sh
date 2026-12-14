@@ -14,6 +14,8 @@ WS_SCRIPT="$SCRIPT_CHECKOUT_ROOT/skills/worktree-start/scripts/derive-worktree-n
 WS_CLEANUP=""
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
+# shellcheck source=tests/lib/node-entry-sandbox.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/node-entry-sandbox.sh"
 # shellcheck disable=SC2064  # expand WS_CLEANUP at trap time, not at set time
 trap 'for d in $WS_CLEANUP; do rm -rf "$d"; done' EXIT
 
@@ -68,6 +70,13 @@ ws_setup() {
     git -C "$WS_REPO" commit -qm "init"
 
     cp -r "$SCRIPT_CHECKOUT_ROOT/skills/worktree-start" "$WS_REPO/.claude/skills/worktree-start"
+    # The copied derive script runs these copies under $WS_REPO/.claude (its own root); the helper copies their require closure.
+    node_entry_sandbox_copy "$WS_REPO/.claude" bin/worktree-base bin/scan-outbound.sh bin/check-private-repo-name.js \
+        || fail "WS-setup ($tag). node_entry_sandbox_copy could not copy the derive script's bin entries into the fixture"
+    # The copied scanner reads its blocklist from the main worktree of the repo holding it (hooks/lib/outbound-scan/lists.js):
+    # a fixture-only list, kept out of git status. Without one the scan fails closed and the derive emits nothing.
+    printf 'ws-fixture-blocked-token\n' > "$WS_REPO/.private-info-blocklist"
+    printf '.private-info-blocklist\n' >> "$WS_REPO/.git/info/exclude"
 
     # AskUserQuestion probe: a PreToolUse hook that records the call and denies
     # it. Absence of the log file is the assertion "the model never asked".
@@ -132,16 +141,27 @@ ws_claude() {
 
 # ws_derive <session-id> [args...] — the oracle: the very script WS-2 runs,
 # invoked directly with the same repo, same session id and same pinned env.
-# Sets WS_TASK, WS_BRANCH_TYPE, WS_REPO_NAME, WS_DERIVE_RC.
+# Sets WS_TASK, WS_BRANCH_TYPE, WS_REPO_NAME, WS_WORKTREE_BASE, WS_WORKTREE_PATH, WS_DERIVE_RC.
+# WS_DERIVE_WITH=<script> runs that script instead (the fixture's copy); unset = this checkout's.
 ws_derive() {
     local sid="$1"; shift
     local out
-    out="$(cd "$WS_REPO" && CLAUDE_CODE_SESSION_ID="$sid" bash "$WS_SCRIPT" "$@" </dev/null 2>&1)"
+    out="$(cd "$WS_REPO" && CLAUDE_CODE_SESSION_ID="$sid" bash "${WS_DERIVE_WITH:-$WS_SCRIPT}" "$@" </dev/null 2>&1)"
     WS_DERIVE_RC=$?
     WS_TASK="$(printf '%s\n' "$out" | sed -n 's/^TASK_NAME=//p' | head -1)"
     WS_BRANCH_TYPE="$(printf '%s\n' "$out" | sed -n 's/^BRANCH_TYPE=//p' | head -1)"
     WS_REPO_NAME="$(printf '%s\n' "$out" | sed -n 's/^REPO_NAME=//p' | head -1)"
+    WS_WORKTREE_BASE="$(printf '%s\n' "$out" | sed -n 's/^WORKTREE_BASE=//p' | head -1)"
+    WS_WORKTREE_PATH="$(printf '%s\n' "$out" | sed -n 's/^WORKTREE_PATH=//p' | head -1)"
     WS_DERIVE_OUT="$out"
+}
+
+# ws_derived_path_ok — the last ws_derive emitted WORKTREE_PATH=<WORKTREE_BASE>/<TASK_NAME>/<REPO_NAME>
+# and its WORKTREE_BASE is the pinned fixture base (WORKTREE_BASE_DIR), compared normalized.
+ws_derived_path_ok() {
+    [ -n "$WS_WORKTREE_PATH" ] && [ -n "$WS_WORKTREE_BASE" ] \
+        && [ "$WS_WORKTREE_PATH" = "$WS_WORKTREE_BASE/$WS_TASK/$WS_REPO_NAME" ] \
+        && [ "$(norm_path "$(native_path "$WS_WORKTREE_BASE")")" = "$(norm_path "$(native_path "$WORKTREE_BASE_DIR")")" ]
 }
 
 # ws_worktree_count — registered worktrees, main checkout included.

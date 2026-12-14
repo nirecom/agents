@@ -13,6 +13,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { toWindowsPath } = require("../../../hooks/lib/branch-diff");
 const { appendJsonlRotating } = require("../../../hooks/lib/jsonl-rotating-log");
+const { redactSecrets } = require("../../../hooks/lib/output-sanitize");
 const { logPath, markerPath, writeMarker, clearMarker } = require("../../../hooks/lib/nightly-jobs-files");
 const { BASH_PATH_ENV } = require("../bash-path");
 
@@ -85,19 +86,21 @@ function tail(text) {
   return lines.slice(-TAIL_LINES).join("\n").slice(-TAIL_CHARS);
 }
 
-// runJob(job) — {exit_code, stderr_tail}; exit_code is null when the job never ran.
+// runJob(job) — {exit_code, stdout_tail, stderr_tail}; exit_code is null when the job never ran.
 function runJob(job, bash) {
-  if (!job || typeof job.bin !== "string" || job.bin === "") return { exit_code: null, stderr_tail: "job has no bin" };
+  if (!job || typeof job.bin !== "string" || job.bin === "") return { exit_code: null, stdout_tail: "", stderr_tail: "job has no bin" };
   const args = Array.isArray(job.args) ? job.args.map(String) : [];
   const rel = toWindowsPath(job.bin);
   const bin = toWindowsPath(path.isAbsolute(rel) ? rel : path.join(CHECKOUT_ROOT, rel));
-  if (!fs.existsSync(bin)) return { exit_code: null, stderr_tail: `bin not found: ${bin}` };
+  if (!fs.existsSync(bin)) return { exit_code: null, stdout_tail: "", stderr_tail: `bin not found: ${bin}` };
   const r = spawnSync(process.execPath, [bin, ...args], {
-    cwd: CHECKOUT_ROOT, env: childEnv(bash), encoding: "utf8", stdio: ["ignore", "inherit", "pipe"], maxBuffer: 64 * 1024 * 1024, windowsHide: true,
+    cwd: CHECKOUT_ROOT, env: childEnv(bash), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, windowsHide: true,
   });
+  if (r.stdout) process.stdout.write(r.stdout);
   if (r.stderr) process.stderr.write(r.stderr);
-  if (r.error) return { exit_code: null, stderr_tail: tail(`${r.stderr || ""}\n${r.error.message}`) };
-  return { exit_code: r.status === null ? null : r.status, stderr_tail: tail(r.stderr) };
+  const stdoutTail = tail(r.stdout);
+  if (r.error) return { exit_code: null, stdout_tail: stdoutTail, stderr_tail: tail(`${r.stderr || ""}\n${r.error.message}`) };
+  return { exit_code: r.status === null ? null : r.status, stdout_tail: stdoutTail, stderr_tail: tail(r.stderr) };
 }
 
 function main(argv) {
@@ -123,7 +126,8 @@ function main(argv) {
     const result = runJob(job, opts.bash);
     if (result.exit_code !== 0) failed++;
     const row = { ts: new Date().toISOString(), name, exit_code: result.exit_code,
-      duration_ms: Date.now() - started, stderr_tail: result.stderr_tail };
+      duration_ms: Date.now() - started, stdout_tail: redactSecrets(result.stdout_tail),
+      stderr_tail: redactSecrets(result.stderr_tail) };
     const logged = appendJsonlRotating(logFile, row);
     if (!logged.ok) {
       failed++;

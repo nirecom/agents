@@ -15,6 +15,8 @@ set -u
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 LIB_JS="$SCRIPT_CHECKOUT_ROOT/hooks/lib/worktree-notes-sections.js"
+# The probe mutates a copy, not the checkout; only its own child (MP_CHILD=1) reads that copy.
+if [ "${MP_CHILD:-0}" = "1" ] && [ -n "${MUTATION_PROBE_TARGET:-}" ]; then LIB_JS="$MUTATION_PROBE_TARGET"; fi
 
 PASS=0
 FAIL=0
@@ -406,11 +408,12 @@ TABLE
 MP_THRESHOLD=100
 
 mutation_probe() {
-    local probe="$SCRIPT_CHECKOUT_ROOT/bin/mutation-probe.sh" out rc score missing=""
+    local probe="$SCRIPT_CHECKOUT_ROOT/bin/mutation-probe.sh" out rc score missing="" before
     if [ ! -f "$probe" ]; then
         fail "MP: bin/mutation-probe.sh missing" "expected at $probe"
         return
     fi
+    before="$(cksum < "$LIB_JS")"
 
     out="$(MP_CHILD=1 bash "$probe" --threshold "$MP_THRESHOLD" \
             --test-cmd "MP_CHILD=1 bash '$SCRIPT_CHECKOUT_ROOT/tests/hooks/unit-worktree-notes-sections-table.sh'" \
@@ -434,9 +437,8 @@ mutation_probe() {
     fi
     [ "$rc" = "0" ] || missing="$missing probe-rc=$rc"
 
-    # The probe restores the file from its backup; a leftover backup means it
-    # died mid-run and the working tree is not what it was.
-    [ -e "$LIB_JS.probe-backup" ] && missing="$missing backup-left-behind"
+    # The probe never writes the checkout: the real module is byte-identical after the run.
+    [ "$(cksum < "$LIB_JS")" = "$before" ] || missing="$missing target-changed"
 
     if [ -z "$missing" ]; then
         pass "MP: bin/mutation-probe.sh scores ${score}% (>= ${MP_THRESHOLD}%) against this table — every regex constant in the target has a case that dies with it"

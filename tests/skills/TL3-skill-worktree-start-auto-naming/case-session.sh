@@ -23,10 +23,10 @@ ws_setup "session"
 } > "$WORKFLOW_PLANS_DIR/$WSS_SID-intent.md"
 
 ws_derive "$WSS_SID"
-if [ "$WS_DERIVE_RC" -eq 0 ] && [ -n "$WS_TASK" ] && [ -n "$WS_BRANCH_TYPE" ] && [ -n "$WS_REPO_NAME" ]; then
-    pass "WSE-1. the oracle run of derive-worktree-name.sh resolved the session intent: TASK_NAME=$WS_TASK BRANCH_TYPE=$WS_BRANCH_TYPE REPO_NAME=$WS_REPO_NAME"
+if [ "$WS_DERIVE_RC" -eq 0 ] && [ -n "$WS_TASK" ] && [ -n "$WS_BRANCH_TYPE" ] && [ -n "$WS_REPO_NAME" ] && ws_derived_path_ok; then
+    pass "WSE-1. the oracle run of derive-worktree-name.sh resolved the session intent: TASK_NAME=$WS_TASK BRANCH_TYPE=$WS_BRANCH_TYPE REPO_NAME=$WS_REPO_NAME WORKTREE_PATH=$WS_WORKTREE_PATH (base = pinned WORKTREE_BASE_DIR)"
 else
-    fail "WSE-1. oracle derive run failed (rc=$WS_DERIVE_RC) — the rest of this case cannot be judged. output: $WS_DERIVE_OUT"
+    fail "WSE-1. oracle derive run failed or emitted no WORKTREE_PATH=<WORKTREE_BASE>/<TASK_NAME>/<REPO_NAME> under WORKTREE_BASE_DIR='$WORKTREE_BASE_DIR' (rc=$WS_DERIVE_RC) — the rest of this case cannot be judged. output: $WS_DERIVE_OUT"
 fi
 
 WSS_WANT_PATH="$(norm_path "$(native_path "$WORKTREE_BASE_DIR/$WS_TASK/$WS_REPO_NAME")")"

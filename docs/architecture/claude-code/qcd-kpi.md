@@ -176,7 +176,8 @@ unmeasured: Q3(jev), Q5(jev), C1(stale)
 `bin/nightly-jobs [--bash <path>] [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, then `audit-test-debt`, so the measurement never waits for the audit.
 Each job runs as `node <bin> <args…>` from the checkout root; a failed job does not stop the next.
 The job gets the runner's env with `dirname(process.execPath)` first on its PATH key (matched case-insensitively, created when absent), so a job that runs `node` by name finds the runner's own node under a scheduler's bare PATH.
-Each job appends `{ts, name, exit_code, duration_ms, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
+Each job appends `{ts, name, exit_code, duration_ms, stdout_tail, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
+The runner writes each job's stdout and stderr to its own streams after the job ends; only the logged tails have secrets redacted.
 The runner exits 1 when any job failed or a log row could not be appended, so the scheduler shows the failure.
 A new nightly job is one more entry in the list; no new scheduler entry is needed.
 
