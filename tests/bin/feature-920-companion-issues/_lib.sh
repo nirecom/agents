@@ -2,8 +2,8 @@
 # tests/bin/feature-920-companion-issues/_lib.sh
 # Shared helpers for the feature-920-companion-issues split suite; sourced by each
 # split file (a-series.sh / b-series.sh / c-d-series.sh) so they also run standalone.
-# Provides: __LIB_SCRIPT_CHECKOUT_ROOT / FIND_SCRIPT / WORKFLOW_INIT_SKILL /
-#   CLARIFY_INTENT_SKILL / ENV_EXAMPLE path constants; PASS / FAIL counters and helpers;
+# Provides: __LIB_SCRIPT_CHECKOUT_ROOT / FIND_SCRIPT / ENV_EXAMPLE path
+#   constants; PASS / FAIL counters and helpers;
 #   run_with_timeout; setup_mock / teardown_mock (gh dispatcher mock + identifier-namespace
 #   fixture for find-companion-issues.sh); reason_col3 (reason from the first TSV line).
 # Idempotent — guarded so multiple sources do not redefine state.
@@ -18,8 +18,6 @@ set -u
 __LIB_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 REAL_FIND_SCRIPT="$__LIB_SCRIPT_CHECKOUT_ROOT/bin/github-issues/find-companion-issues.sh"
 FIND_SCRIPT="$REAL_FIND_SCRIPT"
-WORKFLOW_INIT_SKILL="$__LIB_SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
-CLARIFY_INTENT_SKILL="$__LIB_SCRIPT_CHECKOUT_ROOT/skills/clarify-intent/SKILL.md"
 ENV_EXAMPLE="$__LIB_SCRIPT_CHECKOUT_ROOT/.env.example"
 
 PASS=0

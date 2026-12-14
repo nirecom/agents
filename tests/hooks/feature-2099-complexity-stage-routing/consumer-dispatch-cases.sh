@@ -40,16 +40,14 @@ d2099_dispatch_model() {
 d2099_documented_mapping() {
     local f label has_table has_model_ref
     for f in "$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/SKILL.md" \
-             "$SCRIPT_CHECKOUT_ROOT/skills/write-tests/SKILL.md" \
              "$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md"; do
         label="$(basename "$(dirname "$f")")"
         has_table=$(grep -qE '→ (opus|sonnet)' "$f" 2>/dev/null && echo yes || echo no)
         has_model_ref=$(grep -q 'model=' "$f" 2>/dev/null && echo yes || echo no)
         assert_eq "CD-1 $label no longer documents a hardcoded model table (→ opus/→ sonnet)" \
             "no" "$has_table"
-        # Only make-detail-plan reads a model= line itself; write-tests takes
-        # COMPLEXITY_MODEL_write_tests and both NONE branches get model= inside
-        # the shared judge procedure (JJ-4, #2460).
+        # Only make-detail-plan reads a model= line itself; write-code gets
+        # model= inside the shared judge procedure (JJ-4, #2460).
         [ "$label" = "make-detail-plan" ] || continue
         assert_eq "CD-1b $label references the model= line from the CLI" \
             "yes" "$has_model_ref"
@@ -113,7 +111,7 @@ d2099_recorded_verdict_selects_model() {
 
 # CD-10..: the NONE branch. With nothing recorded the CLI must say NONE (exit 0),
 # which is the ONLY thing that routes a consumer into the shared judge procedure
-# (its wording: consumers-static.sh CS-2/5/9). A CLI that guessed a level here
+# (its wording: consumers-static.sh CS-2/9). A CLI that guessed a level here
 # would silently retire that branch. write_code rows are CLI-level (see CD-4).
 d2099_none_selects_fallback() {
     local mdp="$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/SKILL.md"

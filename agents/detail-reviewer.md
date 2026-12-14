@@ -23,7 +23,7 @@ Critically review the plan produced by the **planner**. Report only concerns tha
 - **SKILL.md compactness** — if the plan modifies any `**/SKILL.md`, verify the planned changes follow:
   - Write directives, not prose.
   - Keep each directive to one line.
-  - Move multi-step procedures into bin/ or skills/<name>/lib/.
+  - Move multi-step procedures into `bin/` or `skills/<name>/scripts/<verb>.sh`.
   Flag the plan when it adds prose explanations, multi-line directives, or inlined procedural logic.
 - **Citation integrity** — if the plan contains `[research: <tag>]` tags (tag format: `[a-z0-9-]+`), verify each tag resolves to a bullet in the plan's `## Research Findings (from this session)` section. If a claim appears to rely on external knowledge but has no citation, include in `NEEDS_REVISION`: `show research finding for: <claim>`
 - **Core principles** — verify the plan applies `rules/core-principles.md`.

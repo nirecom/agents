@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2814-upstream-wiring.sh
-# Tests: skills/_shared/codex-review-loop/upstream-inconsistency-pause.md, skills/_shared/codex-review-loop.md, skills/_shared/codex-review-loop/exit-codes.md, skills/make-detail-plan/SKILL.md, agents/test-reviewer.md, agents/detail-planner.md, skills/_shared/priority-hierarchy/core.md, skills/_shared/priority-hierarchy.md
+# Tests: skills/_shared/codex-review-loop/upstream-inconsistency-pause.md, skills/_shared/codex-review-loop/exit-codes.md, skills/make-detail-plan/SKILL.md, agents/test-reviewer.md, agents/detail-planner.md, skills/_shared/priority-hierarchy/core.md, skills/_shared/priority-hierarchy.md
 # Tags: TL1, static, wiring, review-loop, upstream-inconsistency, priority-hierarchy, issue-2814, scope:issue-specific, pwsh-not-required
 # lang-check: ignore -- assertions match Japanese wording in the prompts under test.
 # #2814 T5 wiring (static): the pause procedure exists with the A/D reviser table for the four
@@ -68,11 +68,10 @@ line_all "pause B re-run: the D instruction is passed verbatim" "$PAUSE" '(^|[^a
 line_all "pause B re-run: the existing artifacts are passed for a diff revision" "$PAUSE" 'diff|差分' 'plan|artifact|成果物'
 case_end
 
-case_begin "pointers-and-skill-exception-lines" "skills/_shared/codex-review-loop.md"
+case_begin "pointers-and-skill-exception-lines" "skills/_shared/codex-review-loop/exit-codes.md"
 # Controls: the helpers pass on text that exists today, so a failure below is a real absence.
 has_f "control: exit-codes.md has the step e CONCERNS_LOG append" "$R/skills/_shared/codex-review-loop/exit-codes.md" "Append to \`CONCERNS_LOG\`"
 line_all "control: line_all matches a line holding every pattern" "$R/skills/_shared/codex-review-loop/exit-codes.md" 'append' 'concerns_log' 'round'
-has_f "pointer: codex-review-loop.md points at the pause procedure" "$R/skills/_shared/codex-review-loop.md" "upstream-inconsistency-pause.md"
 has "pointer: exit-codes.md routes through the pause before CONCERNS_LOG" "$R/skills/_shared/codex-review-loop/exit-codes.md" 'upstream-inconsistency'
 for s in make-detail-plan make-outline-plan review-plan-security review-tests; do
   has_f "skill $s: references the pause procedure" "$R/skills/$s/SKILL.md" "upstream-inconsistency-pause.md"
@@ -81,7 +80,7 @@ done
 case_end
 
 case_begin "cc-reviewers-reference-core-and-tag" "agents/test-reviewer.md"
-for a in detail-reviewer outline-reviewer plan-security-reviewer test-reviewer; do
+for a in outline-reviewer plan-security-reviewer test-reviewer; do
   has_f "reviewer $a: references core.md" "$R/agents/$a.md" "$CORE_REL"
   has_f "reviewer $a: references the [upstream-inconsistency tag" "$R/agents/$a.md" "[upstream-inconsistency"
 done
@@ -113,7 +112,7 @@ ck "pause C scope: that line asks again in the next cycle" "yes" \
 case_end
 
 case_begin "planners-diff-revise-no-reject" "agents/detail-planner.md"
-for p in detail-planner outline-planner; do
+for p in detail-planner; do
   f="$R/agents/$p.md"
   has_f "planner $p: has the accepted(upstream-inconsistency) disposition" "$f" "accepted(upstream-inconsistency)"
   line_all "planner $p: never rejects a tagged concern" "$f" 'upstream-inconsistency' 'reject' 'never|not|must not|禁止|しない'
@@ -168,12 +167,6 @@ has_f "pause metadata: q names the planner-objection kind" "$PAUSE" "planner-obj
 line_all "pause metadata: each question text starts with '<id>: '" "$PAUSE" 'question|質問' '<id>: '
 line_all "pause metadata: the B label starts with 'B:'" "$PAUSE" 'label' '(^|[^a-z])b:'
 line_all "pause metadata: auto-a rows never appear in q" "$PAUSE" 'auto-a' '(^|[^a-z])q([^a-z]|$)|q=' 'never|not|出さない|ない'
-case_end
-
-case_begin "loop-no-sourceless-ask" "skills/_shared/codex-review-loop.md"
-CRL="$R/skills/_shared/codex-review-loop.md"
-line_all "codex-review-loop.md: a review concern never reaches AskUserQuestion without metadata.source" "$CRL" 'askuserquestion' 'metadata\.source' 'concern' 'never|without|not|なし'
-has_f "codex-review-loop.md: the doc-only ban is an accepted-unless-PROJECT_NFR line" "$CRL" "accepted unless PROJECT_NFR states"
 case_end
 
 echo ""

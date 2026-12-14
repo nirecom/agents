@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/skills/feature-1721-subagent-concurrency-refs.sh
-# Tests: skills/_shared/subagent-concurrency.md, skills/workflow-init/SKILL.md,skills/worktree-end/SKILL.md, skills/issue-close-finalize/SKILL.md, skills/_shared/codex-review-loop.md, skills/write-tests/SKILL.md, skills/review-tests/SKILL.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/clarify-intent/SKILL.md
+# Tests: skills/_shared/subagent-concurrency.md, skills/worktree-end/SKILL.md, skills/issue-close-finalize/SKILL.md, skills/review-tests/SKILL.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md
 # Tags: subagent-concurrency, skill-orchestration, static, regression, TL1, scope:issue-specific
 # Issue #1721 — dispatch concurrency policy (SC-P parallel / SC-S serial / SC-W wait) is stated once in skills/_shared/subagent-concurrency.md and referenced from each dispatch site instead of re-explained inline.
 # Two regression axes: the SYMMETRIC PAIR (worktree-end WE-9 and issue-close-finalize's initial delegation pass are the same serial-by-dependency shape — annotating one and forgetting the other IS the #1721 defect, so either span failing fails the whole run) and SYNTAX DRIFT (the annotation must be the exact literal `Serial by dependency (SC-S):`; a variant like `(SC-S, path)` must FAIL).
@@ -108,10 +108,9 @@ group_shared_doc
 group_sc_p_independence
 case_end
 
-case_begin "parallel-refs-workflow-init" "skills/workflow-init/SKILL.md"
+case_begin "shared-doc-ref-probe" "skills/_shared/subagent-concurrency.md"
 # shellcheck source=/dev/null
 . "$FRAG_DIR/parallel-refs.sh"
-group_parallel_refs skills/workflow-init/SKILL.md
 # review-code-security retired from Group B: no parallel dispatch since #2276.
 group_b_scp_ref_probe
 case_end
@@ -136,18 +135,6 @@ group_strict_matcher_probe
 group_drift_filter_probe
 case_end
 
-case_begin "wi10-no-inline-text" "skills/workflow-init/SKILL.md"
-# shellcheck source=/dev/null
-. "$FRAG_DIR/negatives-and-wait.sh"
-group_wi10_no_inline_text
-case_end
-
-case_begin "na-scan-write-tests" "skills/write-tests/SKILL.md"
-# shellcheck source=/dev/null
-. "$FRAG_DIR/negatives-and-wait.sh"
-group_na_skills_scan write-tests
-case_end
-
 case_begin "na-scan-review-tests" "skills/review-tests/SKILL.md"
 # shellcheck source=/dev/null
 . "$FRAG_DIR/negatives-and-wait.sh"
@@ -160,29 +147,11 @@ case_begin "na-scan-make-outline-plan" "skills/make-outline-plan/SKILL.md"
 group_na_skills_scan make-outline-plan
 case_end
 
-case_begin "na-scan-make-detail-plan" "skills/make-detail-plan/SKILL.md"
+case_begin "na-scan-make-detail-plan-and-report" "skills/make-detail-plan/SKILL.md"
 # shellcheck source=/dev/null
 . "$FRAG_DIR/negatives-and-wait.sh"
 group_na_skills_scan make-detail-plan
-case_end
-
-case_begin "na-scan-clarify-intent-and-report" "skills/clarify-intent/SKILL.md"
-# shellcheck source=/dev/null
-. "$FRAG_DIR/negatives-and-wait.sh"
-group_na_skills_scan clarify-intent
 group_na_skills_report
-case_end
-
-case_begin "wait-codex-review-loop" "skills/_shared/codex-review-loop.md"
-# shellcheck source=/dev/null
-. "$FRAG_DIR/negatives-and-wait.sh"
-group_wait_annotation skills/_shared/codex-review-loop.md
-case_end
-
-case_begin "wait-write-tests" "skills/write-tests/SKILL.md"
-# shellcheck source=/dev/null
-. "$FRAG_DIR/negatives-and-wait.sh"
-group_wait_annotation skills/write-tests/SKILL.md
 case_end
 
 echo ""

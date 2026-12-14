@@ -12,9 +12,6 @@ __LIB_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pw
 nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 SKILL="$__LIB_SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
 GOLDEN="$__LIB_SCRIPT_CHECKOUT_ROOT/tests/fixtures/issue-prefill-with-comments.expected.md"
-# The suite spans a dispatcher plus this folder, so W7 excludes both by name
-# rather than by "the one file I live in" (which no longer identifies the suite).
-SUITE_NAME="feature-2063-prefill-comments-contract"
 
 PASS=0
 FAIL=0
@@ -197,8 +194,7 @@ fs.writeFileSync(process.env.PF_OUT, parts.length ? parts.join(sep) + "\n" : "")
 }
 
 B1_LINE="$(skill_line B1)"
-B2_LINE="$(skill_line B2)"
 
-# Extracted once here: five of the eleven cases below are gated on it, and each
+# Extracted once here: several cases are gated on it, and each
 # reports its own "no command to execute" fallback when the extraction came back empty.
 CMD_TEMPLATE="$(extract_cmd "$B1_LINE")"

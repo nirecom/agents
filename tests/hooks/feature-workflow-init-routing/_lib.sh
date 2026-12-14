@@ -169,12 +169,6 @@ assert_contains() {
     if grep -qE "$pattern" "$file"; then pass "$desc"; else fail "$desc (pattern not found: $pattern in $file)"; fi
 }
 
-assert_absent_local() {
-    local file="$1" pattern="$2" desc="$3"
-    if [ ! -f "$file" ]; then fail "$desc (file not found)"; return 1; fi
-    if grep -qF "$pattern" "$file"; then fail "$desc (unexpected literal '$pattern' present)"; else pass "$desc"; fi
-}
-
 input_edit()  { local sid="$1" fp="$2"; printf '{"session_id":"%s","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"x","new_string":"y"}}' "$sid" "$fp"; }
 input_write() { local sid="$1" fp="$2"; printf '{"session_id":"%s","tool_name":"Write","tool_input":{"file_path":"%s","content":"hello"}}' "$sid" "$fp"; }
 

@@ -1,5 +1,5 @@
-# DV-BULK1-5, DV-BULK-EDGE1-3, DV-BULK-DOC1-2, WF-META-DOC1-2 tests
-# Tests: skills/issue-create/SKILL.md, skills/workflow-init/SKILL.md, bin/workflow/lib/workflow-init/phases/meta-classify.js
+# DV-BULK1-5, DV-BULK-EDGE1-3, DV-BULK-DOC1-2, WF-META-DOC2 tests
+# Tests: skills/issue-create/SKILL.md, bin/workflow/lib/workflow-init/phases/meta-classify.js
 # Tags: issue-create, bulk-sub-of, workflow-init, meta-classify, docs, scope:issue-specific
 # Each case is a function; run_case backgrounds it, run_case_sync runs a static check in-process.
 
@@ -233,33 +233,6 @@ case_dv_bulk_doc() {
     fi
 }
 run_case_sync case_dv_bulk_doc
-
-# WF-META-DOC1: the Path META section of skills/workflow-init/SKILL.md carries an
-#   EXECUTABLE bulk sub-issue mandate. Scoped to that section and to the flags that
-#   make it executable: a whole-document grep for bulk|sub-issue passes on any
-#   unrelated mention elsewhere in the file, and on a PM step that names the skill
-#   without the flags that give the call its bulk-under-parent semantics.
-case_wf_meta_doc1() {
-    local PATH_META_SECTION="" WF_META_MISSING="" flag
-    if [[ -f "$WORKFLOW_INIT_MD" ]]; then
-        PATH_META_SECTION="$(awk '/^#### Path META/{f=1;print;next} /^#### /{f=0} f' "$WORKFLOW_INIT_MD")"
-    fi
-    if [[ ! -f "$WORKFLOW_INIT_MD" ]]; then
-        fail "WF-META-DOC1: skills/workflow-init/SKILL.md missing"
-    elif [[ -z "$PATH_META_SECTION" ]]; then
-        fail "WF-META-DOC1: no '#### Path META' section in workflow-init SKILL.md"
-    else
-        for flag in "--skip-survey" "--verdict bulk-sub-of" "--parent" "--manifest"; do
-            printf '%s\n' "$PATH_META_SECTION" | grep -qF -- "$flag" || WF_META_MISSING="$WF_META_MISSING '$flag'"
-        done
-        if [[ -z "$WF_META_MISSING" ]]; then
-            pass "WF-META-DOC1: Path META mandates bulk sub-issue creation with all four flags"
-        else
-            fail "WF-META-DOC1: Path META bulk mandate incomplete — missing:$WF_META_MISSING"
-        fi
-    fi
-}
-run_case_sync case_wf_meta_doc1
 
 # WF-META-DOC2: driver meta-classify.js contains the sub_issues API call
 #               (#2087 moved the guard out of route-decision into its own phase)

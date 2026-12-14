@@ -146,12 +146,12 @@ EOF
 }
 
 # CO-9/CO-10: the last link. Without this a skill could compute the right model
-# and then dispatch a hardcoded one. All three consumers, write-code included:
-# WCD-4 still takes its model from WCD-3.
+# and then dispatch a hardcoded one. write-code included: WCD-4 still takes its
+# model from WCD-3. write-tests is covered by CO-11..CO-15 only.
 d2099_orch_agent_handoff() {
     local name step launch f
     while IFS='|' read -r name _ step launch; do
-        [ -n "$name" ] || continue
+        [ -n "$name" ] && [ "$name" != "write-tests" ] || continue
         f=$(d2099_skill_file "$name")
         assert_eq "CO-9 $launch passes the model computed in $step to the Agent tool" "yes" \
             "$(d2099_section_has_re "$f" "$launch" "model: <[^>]*$step[^>]*>")"

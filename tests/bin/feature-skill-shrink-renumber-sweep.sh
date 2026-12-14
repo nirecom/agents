@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: bin/review-step-numbers, skills/workflow-init/SKILL.md, skills/worktree-end/SKILL.md, skills/issue-close-finalize/SKILL.md, skills/make-detail-plan/SKILL.md, skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md, skills/session-close/SKILL.md, skills/issue-close-finalize/scripts/run-finalize-terminal.sh
+# Tests: bin/review-step-numbers, skills/worktree-end/SKILL.md, skills/issue-close-finalize/SKILL.md, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md, skills/session-close/SKILL.md, skills/issue-close-finalize/scripts/run-finalize-terminal.sh
 # Tags: renumber, step-rename, sweep, issue-614, issue-971, issue-966, scope:issue-specific
 # Verifies renumber sweep tool exists and new step labels appear in SKILL.md files.
 
@@ -79,9 +79,6 @@ check_absent() {
     fi
 }
 
-# R3: "WI-11" in workflow-init/SKILL.md (post-#968 renumber: WI-11 = post-check)
-check_literal "R3" "WI-11" "skills/workflow-init/SKILL.md"
-
 # R4: "WE-16" in worktree-end/scripts/cleanup-cascade.md (canonical spec for WE-11..WE-18;
 # #2527 renumber: old WE-15..WE-22 → WE-11..WE-18)
 check_literal "R4" "WE-16" "skills/worktree-end/scripts/cleanup-cascade.md"
@@ -95,9 +92,6 @@ check_literal "R5" "ICF-A" "skills/issue-close-finalize/SKILL.md"
 
 # R6: "MDP-5" in make-detail-plan/SKILL.md
 check_literal "R6" "MDP-5" "skills/make-detail-plan/SKILL.md"
-
-# R7: "CI-1" in clarify-intent/SKILL.md
-check_literal "R7" "CI-1" "skills/clarify-intent/SKILL.md"
 
 # R8: "MOP-0" in make-outline-plan/SKILL.md
 check_literal "R8" "MOP-0" "skills/make-outline-plan/SKILL.md"

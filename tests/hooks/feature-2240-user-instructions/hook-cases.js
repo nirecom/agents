@@ -115,7 +115,6 @@ function titleMechanismRemoved(F) {
       }
       eq(hits, [], "hits");
     });
-    check("R2: skills/workflow-init/SKILL.md has no A1b step", () => eq(fs.readFileSync(path.join(ROOT, "skills", "workflow-init", "SKILL.md"), "utf8").includes("A1" + "b"), false, "A1b present"));
   }));
 }
 

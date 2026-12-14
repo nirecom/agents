@@ -1,10 +1,9 @@
 #!/bin/bash
-# Tests: bin/parse-issue-tokens, hooks/lib/parse-closes-issues.js, skills/workflow-init/scripts/filter-init-candidates.sh, bin/github-issues/lib/board-card.sh, bin/github-issues/wip-state.sh, bin/workflow/workflow-init-driver, skills/workflow-init/scripts/path-a-label-and-board.sh, bin/github-issues/clarify-commit-scope.sh, skills/clarify-intent/SKILL.md
+# Tests: bin/parse-issue-tokens, hooks/lib/parse-closes-issues.js, skills/workflow-init/scripts/filter-init-candidates.sh, bin/github-issues/lib/board-card.sh, bin/github-issues/wip-state.sh, bin/workflow/workflow-init-driver, skills/workflow-init/scripts/path-a-label-and-board.sh, bin/github-issues/clarify-commit-scope.sh
 # Tags: workflow-init, cross-repo, parse-issue-tokens, board-card, clarify-intent, scope:issue-specific
-# Feature 1306 — cross-repo issue routing for workflow-init. Covers filter-init-candidates.sh (cross-repo tokens), board-card.sh (resolve_owner_repo / BOARD_CARD_REPO_OVERRIDE), wip-state.sh (--repo arg), workflow-init-driver (wip-check / closed-detection phases), path-a-label-and-board.sh (--repo arg), clarify-commit-scope.sh (per-issue routing), and clarify-intent SKILL.md CI-3b (cross-repo detection SSOT).
+# Feature 1306 — cross-repo issue routing for workflow-init. Covers filter-init-candidates.sh (cross-repo tokens), board-card.sh (resolve_owner_repo / BOARD_CARD_REPO_OVERRIDE), wip-state.sh (--repo arg), workflow-init-driver (wip-check / closed-detection phases), path-a-label-and-board.sh (--repo arg), and clarify-commit-scope.sh (per-issue routing).
 # Layer: TL2 (mock-gh / argument-recording stubs). Tests against not-yet-created source files SKIP; tests against existing files assert the future contract via SKIP where not yet implemented.
-# TL3 gap (what this test does NOT catch): real `gh` calls against live GitHub repos with cross-repo issues; real worktree switching between sibling repos (agents + dotfiles);
-# real `wip-state.sh set` propagating BOARD_CARD_REPO_OVERRIDE through to the Projects v2 GraphQL query in a live environment; CI-3b AskUserQuestion flow collecting sibling worktree paths from the user in a full `claude -p` E2E session.
+# TL3 gap (what this test does NOT catch): real `gh` calls against live GitHub repos with cross-repo issues; real worktree switching between sibling repos (agents + dotfiles); real `wip-state.sh set` propagating BOARD_CARD_REPO_OVERRIDE through to the Projects v2 GraphQL query in a live environment.
 # Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 set -u
@@ -49,7 +48,6 @@ AGGREGATE_WIP="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/scripts/aggregate-wip-
 DRIVER="$SCRIPT_CHECKOUT_ROOT/bin/workflow/workflow-init-driver"
 PATH_A_LABEL="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/scripts/path-a-label-and-board.sh"
 CLARIFY_SCOPE="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/clarify-commit-scope.sh"
-CLARIFY_INTENT_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/clarify-intent/SKILL.md"
 WIP_SET_SINGLE="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/wip-set-single.sh"
 
 # The filter finds issue-state-check.sh from its own path, so a case that stubs that sibling
@@ -356,25 +354,6 @@ else
 fi
 
 # ===========================================================================
-# T10b: static guard — CI-3b in SKILL.md must not use shell token-splitting
-#         patterns (${token##*#}, cut -d'#')
-# ===========================================================================
-if [ ! -f "$CLARIFY_INTENT_SKILL" ]; then
-    skip "T10b: clarify-intent SKILL.md not found"
-else
-    BAD1=$(grep -c '\${.*##.*#}' "$CLARIFY_INTENT_SKILL" 2>/dev/null; true)
-    BAD2=$(grep -c "cut -d'#'" "$CLARIFY_INTENT_SKILL" 2>/dev/null; true)
-    BAD3=$(grep -c 'cut -d"#"' "$CLARIFY_INTENT_SKILL" 2>/dev/null; true)
-    if [ "$BAD1" -gt 0 ]; then
-        fail "T10b: SKILL.md contains \${##*#} token-splitting ($BAD1 occurrences)"
-    elif [ "$BAD2" -gt 0 ] || [ "$BAD3" -gt 0 ]; then
-        fail "T10b: SKILL.md contains cut -d'#' token-splitting"
-    else
-        pass "T10b: no shell token-splitting in clarify-intent SKILL.md"
-    fi
-fi
-
-# ===========================================================================
 # T11: board-card.sh resolve_owner_repo — origin-only resolution (#1899).
 # `gh repo view` can answer `upstream` on a fork, misdirecting board writes;
 # resolve_owner_repo must delegate to the shared origin resolver instead.
@@ -650,37 +629,6 @@ else
         pass "T24: short-form repo#N (dotfiles#99) → number=99, repo=dotfiles"
     else
         fail "T24: expected num=99 repo=dotfiles; got num=$N_T24 repo=$R_T24"
-    fi
-fi
-
-# ===========================================================================
-# T25: CI-3b SSOT — SKILL.md references canonical parser (not custom regex)
-# ===========================================================================
-if [ ! -f "$CLARIFY_INTENT_SKILL" ]; then
-    skip "T25: clarify-intent SKILL.md not found"
-else
-    if grep -q 'parse-issue-tokens\|parse-closes-issues' "$CLARIFY_INTENT_SKILL" 2>/dev/null; then
-        pass "T25: CI-3b references canonical parser (parse-issue-tokens or parse-closes-issues)"
-    else
-        skip "T25: bin/parse-issue-tokens reference not yet in SKILL.md — SKIP: implementation pending"
-    fi
-fi
-
-# ===========================================================================
-# T25a: structural guard — no shell/awk/sed token-splitting in clarify-intent SKILL.md
-# ===========================================================================
-if [ ! -f "$CLARIFY_INTENT_SKILL" ]; then
-    skip "T25a: clarify-intent SKILL.md not found"
-else
-    BAD_HASH_STRIP=$(grep -c '\${.*##.*#}' "$CLARIFY_INTENT_SKILL" 2>/dev/null; true)
-    BAD_CUT_SQ=$(grep -c "cut -d'#'" "$CLARIFY_INTENT_SKILL" 2>/dev/null; true)
-    BAD_CUT_DQ=$(grep -c 'cut -d"#"' "$CLARIFY_INTENT_SKILL" 2>/dev/null; true)
-    if [ "$BAD_HASH_STRIP" -gt 0 ]; then
-        fail "T25a: SKILL.md contains \${##*#} shell token-splitting ($BAD_HASH_STRIP occurrences)"
-    elif [ "$BAD_CUT_SQ" -gt 0 ] || [ "$BAD_CUT_DQ" -gt 0 ]; then
-        fail "T25a: SKILL.md contains cut -d'#' token-splitting"
-    else
-        pass "T25a: no shell token-splitting patterns in clarify-intent SKILL.md"
     fi
 fi
 

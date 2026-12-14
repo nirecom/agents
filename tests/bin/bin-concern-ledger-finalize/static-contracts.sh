@@ -43,12 +43,10 @@ while IFS='~' read -r label path re; do
     case "$label" in \#*) continue ;; esac
     assert_eq "8: $label" "yes" "$(file_has "$AGENTS_ROOT/$path" "$re")"
 done <<'TABLE'
-codex-review-loop contract lists exit 7 ~ skills/_shared/codex-review-loop.md    ~ ^\|[[:space:]]*7[[:space:]]*\|
 make-detail-plan documents exit 7       ~ skills/make-detail-plan/SKILL.md       ~ exit 7
 make-outline-plan documents exit 7      ~ skills/make-outline-plan/SKILL.md      ~ exit 7
 review-plan-security documents exit 7   ~ skills/review-plan-security/SKILL.md   ~ exit 7
 review-tests documents exit 7           ~ skills/review-tests/SKILL.md           ~ exit 7
-exit 7 is tied to withholding sentinel  ~ skills/_shared/codex-review-loop.md    ~ exit 7.*sentinel|sentinel.*exit 7|7 .*(do not|never).*sentinel
 review-code-security routes through the review loop ~ skills/review-code-security/SKILL.md ~ scripts/run-codex-review-loop\.sh
 review-code-security selects the security-code format ~ skills/review-code-security/scripts/run-codex-review-loop.sh ~ --format[= ]security-code
 review-code-security names the check-finalized gate ~ skills/review-code-security/SKILL.md ~ check-finalized

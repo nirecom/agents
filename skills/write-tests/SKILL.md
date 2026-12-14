@@ -44,7 +44,7 @@ WT-7. **Launch a subagent** (Agent tool, `mode: "default"`, `model: <model alias
    WT-7c. Fix failures and re-run until green.
    WT-7d. Review test coverage against `skills/_shared/test-design.md` categories — fix gaps.
    WT-7e. Re-run tests until green.
-   The subagent prompt MUST include these structured fields so verbose output stays in the subagent context:
+   Include these structured fields in the subagent prompt so verbose output stays in the subagent context:
    - `task_complexity_signals`: the `signals=` line from WT-6 verbatim (comma-separated IDs, or "none")
    - `source_files`: list of source file paths from WT-2
    - `planned_cases`: list of planned test cases from WT-4 — each entry states the source set it protects
@@ -52,20 +52,20 @@ WT-7. **Launch a subagent** (Agent tool, `mode: "default"`, `model: <model alias
      Each source set's `new` verdict generates its own independent new file — one new file per source set.
      Place a `new` file per the target repo's `tests` section (`node "$AGENTS_MAIN_ROOT/bin/repo-settings" --root <repo> --format json`): flat → `<dir>/<file>`; by-target → `<dir>/<category dir>/<file>`, the category whose `covers` holds the protected source; by-type → `<dir>/<category dir>/<file>`, the category naming the test's kind. The commit gate checks placement (#1834, #2392).
      Name a `new` file by a `supported` entry's `patterns` in `hooks/lib/test-language-registry.json`.
-     Follow the language column of the WT-5 output; when `testHarness` is on, a new test file MUST load that registry entry's `helperLibrary` — `bin/check-test-frontmatter.sh` rejects new files without it.
-     If that entry declares `newEntrypointRunner`, every test file (new or appended) MUST run under that runner, written per the entry's `notationDoc`; the edit-time and commit-time gates refuse it otherwise.
-     When `caseMarker` is on and the `Tests:` header lists 2 or more paths, every case MUST carry a case marker written per that entry's `notationDoc`; `bin/check-case-markers.sh` flags multi-path files without markers as HIGH.
+     Follow the language column of the WT-5 output; when `testHarness` is on, load that registry entry's `helperLibrary` in every new test file — `bin/check-test-frontmatter.sh` rejects new files without it.
+     If that entry declares `newEntrypointRunner`, run every test file (new or appended) under that runner, written per the entry's `notationDoc`; the edit-time and commit-time gates refuse it otherwise.
+     When `caseMarker` is on and the `Tests:` header lists 2 or more paths, give every case a case marker written per that entry's `notationDoc`; `bin/check-case-markers.sh` flags multi-path files without markers as HIGH.
      On `append`: never rewrite the target's `# Tests:` line; `# Tags:` may only be added to.
      `append` is mandatory when the verdict is `append`; `skills/_shared/test-design/append-vs-new.md` is the SSOT for when a new file is warranted instead.
-   The subagent prompt MUST instruct: edit only test files, never modify source code.
-   The subagent prompt MUST instruct: Read `rules/shell-commands.md` before the first Bash command, or before writing a file — general-purpose dispatch does not inherit auto-injected rules.
-   The subagent prompt MUST include the canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section, verbatim as a standalone line, with `<AGENTS_MAIN_ROOT>` replaced by the literal absolute path.
-   The subagent prompt MUST instruct: Read `rules/user-escalation.md` before any system-state-changing command — general-purpose dispatch does not inherit auto-injected rules.
-   The subagent prompt MUST instruct: Read `rules/coding.md` (the hub — on-demand-only, so it does not reach you otherwise) and `rules/coding/<lang>.md` for each language present, before the first Edit.
-   The subagent prompt MUST instruct: for Bash, PowerShell, JSON, or YAML test files (no `rules/coding/<lang>.md` B-layer exists for these), apply the A-layer language essence from `skills/write-code/SKILL.md`'s "A-layer language essence" section before the first Edit.
-   The subagent prompt MUST instruct: Read `rules/test.md` before writing or running tests — on-demand-only, so it does not reach you otherwise; general-purpose dispatch does not inherit auto-injected rules.
+   Tell the subagent: edit only test files, never modify source code.
+   Tell the subagent: Read `rules/shell-commands.md` before the first Bash command, or before writing a file — general-purpose dispatch does not inherit auto-injected rules.
+   Put the canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section into the subagent prompt, verbatim as a standalone line, with `<AGENTS_MAIN_ROOT>` replaced by the literal absolute path — the subagent cannot expand `$VAR`.
+   Tell the subagent: Read `rules/user-escalation.md` before any system-state-changing command — general-purpose dispatch does not inherit auto-injected rules.
+   Tell the subagent: Read `rules/coding.md` (the hub — on-demand-only, so it does not reach you otherwise) and `rules/coding/<lang>.md` for each language present, before the first Edit.
+   Tell the subagent: for Bash, PowerShell, JSON, or YAML test files (no `rules/coding/<lang>.md` B-layer exists for these), apply the A-layer language essence from `skills/write-code/SKILL.md`'s "A-layer language essence" section before the first Edit.
+   Tell the subagent: Read `rules/test.md` before writing or running tests — on-demand-only, so it does not reach you otherwise; general-purpose dispatch does not inherit auto-injected rules.
    Note: the Stop-guard silence during dispatch is automatic (PostToolUse marks the step `in_progress`). Do not emit `NEXT_STEP_PAUSE`.
-   The subagent prompt MUST also include: "NEVER present diffs for approval. NEVER wait for user confirmation. Edit and run autonomously until tests pass."
+   Also put this in the subagent prompt, since the subagent has no user to ask: "Do not present diffs for approval or wait for user confirmation. Edit and run autonomously until tests pass."
    - (Optional) Follow `skills/_shared/nfr-severity-calibration.md` to obtain the PROJECT NFR block and use it as a test constraint when relevant.
 
 While the subagent runs, the orchestrator MAY run the WT-8 `CONFIRM_TESTS` gate check (`next-step --gate`) — never read the test files the subagent is still writing (SC-W — `skills/_shared/subagent-concurrency.md`).

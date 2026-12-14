@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/hooks/feature-2460-jev-call-sites-static.sh
-# Tests: skills/_shared/jev-two-stage-judge.md, skills/_shared/complexity-and-outline-skip.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/write-tests/SKILL.md, skills/write-code/SKILL.md, skills/clarify-intent/SKILL.md, skills/workflow-init/SKILL.md
+# Tests: skills/_shared/jev-two-stage-judge.md, skills/_shared/complexity-and-outline-skip.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/write-code/SKILL.md
 # Tags: complexity, prompt-static, consumers, producers, jev, shared-procedure, call-sites, stage-5, scope:issue-specific
 # Issue #2460 stage 5 (detail plan L856-891): every judge point in the skills is a
 # 1-line reference to skills/_shared/jev-two-stage-judge.md, the shared procedure's

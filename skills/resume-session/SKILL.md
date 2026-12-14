@@ -5,7 +5,7 @@ model: sonnet
 user-invocable: true
 ---
 
-IMPORTANT: Interactive session required. Hard-fail in non-interactive contexts (claude -p, /loop, subagents). RSM-1 performs this check before any detection runs.
+Resuming is confirmed with the user, so this skill needs an interactive session: hard-fail in non-interactive contexts (claude -p, /loop, subagents). RSM-1 performs this check before any detection runs.
 
 ## Purpose
 

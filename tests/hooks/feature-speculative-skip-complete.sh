@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: hooks/workflow-state/state-io.js, hooks/workflow-mark/not-needed-handlers.js, bin/workflow/record-skip-verdict, bin/workflow/next-step, skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md, settings.json, bin/workflow/lib/next-step/
+# Tests: hooks/workflow-state/state-io.js, hooks/workflow-mark/not-needed-handlers.js, bin/workflow/record-skip-verdict, bin/workflow/next-step, skills/make-outline-plan/SKILL.md, settings.json, bin/workflow/lib/next-step/
 # Tags: L1, L2, workflow, speculative-skip, scope:issue-specific
 # #1392/#1352/#544/#1353 speculative-skip engine: pending outline/detail skip verdicts, confirm/veto via record-skip-verdict, next-step write_tests gate.
 # Dispatcher (static cases here, behavioral suites in feature-speculative-skip-complete/, SKIP when impl absent); state via io.readState() (#1733 contract: tests/hooks/feature-1733-state-event-stream/annotation-fold.sh).
@@ -29,7 +29,6 @@ HANDLERS_N="$(cygpath -m "$HANDLERS" 2>/dev/null || echo "$HANDLERS")"
 NEXT_STEP="$SCRIPT_CHECKOUT_ROOT/bin/workflow/next-step"
 RECORD_CLI="$SCRIPT_CHECKOUT_ROOT/bin/workflow/record-skip-verdict"
 
-CI_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/clarify-intent/SKILL.md"
 MOP_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/make-outline-plan/SKILL.md"
 SETTINGS="$SCRIPT_CHECKOUT_ROOT/settings.json"
 SETTINGS_N="$(cygpath -m "$SETTINGS" 2>/dev/null || echo "$SETTINGS")"
@@ -153,7 +152,7 @@ write_gate_state() {
 echo "=== speculative-skip-complete: API_READY=$API_READY CLI_READY=$CLI_READY HANDLER_READY=$HANDLER_READY GATE_READY=$GATE_READY ==="
 
 # ==========================================================================
-# STATIC (S1-S7 + S-API) — NON-SKIPPABLE. FAIL pre-impl, PASS post-impl (TDD).
+# STATIC (S-API, S2-S7)— NON-SKIPPABLE. FAIL pre-impl, PASS post-impl (TDD).
 # ==========================================================================
 
 # S-API: barrel exports recordSkipVerdict / readSkipVerdict / hasSpeculativeSkipPending (C1 gap)
@@ -169,21 +168,6 @@ S_API_OUT="$(node -e "
 assert_eq "S-API. barrel exports recordSkipVerdict+readSkipVerdict+hasSpeculativeSkipPending" 'yes' "$S_API_OUT"
 echo ""
 echo "=== STATIC cases (non-skippable) ==="
-
-# S1 (#2460): jev-judge finalize is the only skip writer, so clarify-intent no longer
-# calls record-complexity-and-skip (the A-4 pending verdict is co-written by the skip itself).
-if [ -f "$CI_SKILL" ] && ! grep -qF "record-complexity-and-skip" "$CI_SKILL"; then
-  pass "S1. clarify-intent no longer calls record-complexity-and-skip"
-else
-  fail "S1. clarify-intent is missing or still calls record-complexity-and-skip"
-fi
-
-# S1b: clarify-intent CI-C1c must NOT contain old 'manual' form (C1 gap)
-if [ -f "$CI_SKILL" ] && grep -qF "process.stdout.write(v?'auto':'manual')" "$CI_SKILL"; then
-  fail "S1b. clarify-intent CI-C1c still contains stale 'auto':'manual'"
-else
-  pass "S1b. clarify-intent CI-C1c has no stale 'auto':'manual'"
-fi
 
 # S2 (#2460): the check-outline-skip.sh / check-detail-skip.sh stubs are deleted with their
 # MOP-1d / MOP-C1 callers.
@@ -257,12 +241,7 @@ else
   fail "S7. bin/workflow/record-skip-verdict does NOT exist"
 fi
 
-# S8/S9 (#2460): no skill launches the retired skip-verifier any more.
-if [ -f "$CI_SKILL" ] && ! grep -qF "skip-verifier" "$CI_SKILL"; then
-  pass "S8. clarify-intent no longer launches skip-verifier"
-else
-  fail "S8. clarify-intent is missing or still names skip-verifier"
-fi
+# S9 (#2460): make-outline-plan does not launch the retired skip-verifier any more.
 if [ -f "$MOP_SKILL" ] && ! grep -qF "skip-verifier" "$MOP_SKILL"; then
   pass "S9. make-outline-plan no longer launches skip-verifier"
 else

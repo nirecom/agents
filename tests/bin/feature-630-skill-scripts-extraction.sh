@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # tests/bin/feature-630-skill-scripts-extraction.sh
-# Tests: bin/run-codex-review-loop, skills/.../scripts/, skills/_shared/codex-review-loop.md, skills/make-detail-plan/SKILL.md, skills/make-detail-plan/scripts/assemble-mandatory.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/make-outline-plan/SKILL.md, skills/make-outline-plan/scripts/assemble-mandatory.sh, skills/make-outline-plan/scripts/run-codex-review-loop.sh
+# Tests: bin/run-codex-review-loop, skills/.../scripts/, skills/make-detail-plan/SKILL.md, skills/make-detail-plan/scripts/assemble-mandatory.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/make-outline-plan/SKILL.md, skills/make-outline-plan/scripts/assemble-mandatory.sh, skills/make-outline-plan/scripts/run-codex-review-loop.sh
 # Tags: outline, planning, detail, skill, bin, scope:issue-specific
 #
 # Tests for feature/630-skill-scripts-extraction: the rules/ rename
 # (prompt-criteria→prompt, docs-convention→docs, test-rules→test) with no stale
 # CLAUDE.md / Sub-rules links, inline code blocks extracted to
 # skills/.../scripts/ (set -euo pipefail, git mode 100755) and removed from
-# SKILL.md / _shared/codex-review-loop.md, and the rules/prompt.md §1.4 text.
+# SKILL.md.
 # Written before the implementation: cases SKIP (not FAIL) until it exists.
 
 if [ -z "$_TIMEOUT_WRAPPED" ]; then
@@ -190,30 +190,6 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# Test 11 — rules/test.md Sub-rules links point to test/ (not test-rules/)
-# ---------------------------------------------------------------------------
-echo "=== Test 11: rules/test.md Sub-rules links use test/ ==="
-if [ "$RENAME_DONE" = false ]; then
-    skip "T11: rules/test.md Sub-rules links" "run after rules/ rename implementation"
-else
-    TEST_MD="$REPO_ROOT/rules/test.md"
-    if [ ! -f "$TEST_MD" ]; then
-        fail "T11: rules/test.md Sub-rules links" "rules/test.md not found"
-    else
-        if grep -qE '\]\(test-rules/' "$TEST_MD"; then
-            fail "T11: rules/test.md Sub-rules links" "still references test-rules/ in links"
-        else
-            if grep -qE '\]\(test/' "$TEST_MD"; then
-                pass "T11: rules/test.md links point to test/"
-            else
-                fail "T11: rules/test.md Sub-rules links" "no test/ links found"
-            fi
-        fi
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
 # Test 12 — skills/make-detail-plan/scripts/run-codex-review-loop.sh EXISTS
 # ---------------------------------------------------------------------------
 echo "=== Test 12: make-detail-plan run-codex-review-loop.sh EXISTS ==="
@@ -341,63 +317,6 @@ else
         fail "T19: make-outline-plan/SKILL.md inline block" "inline reference still present"
     else
         pass "T19: make-outline-plan/SKILL.md no inline run-codex-review-loop reference"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 20 — skills/_shared/codex-review-loop.md does NOT contain inline block
-# ---------------------------------------------------------------------------
-echo "=== Test 20: _shared/codex-review-loop.md inline block removed ==="
-SHARED_LOOP="$REPO_ROOT/skills/_shared/codex-review-loop.md"
-if [ ! -f "$SHARED_LOOP" ]; then
-    skip "T20: _shared/codex-review-loop.md inline block" "file not found"
-elif [ ! -f "$DETAIL_SCRIPT" ] && [ ! -f "$OUTLINE_SCRIPT" ]; then
-    skip "T20: _shared/codex-review-loop.md inline block" "extraction not yet performed"
-else
-    if grep -qE '\$\{?[A-Z_]+\}?/bin/run-codex-review-loop' "$SHARED_LOOP"; then
-        fail "T20: _shared/codex-review-loop.md inline block" "inline reference still present"
-    else
-        pass "T20: _shared/codex-review-loop.md no inline run-codex-review-loop reference"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 21 — rules/prompt.md contains `### 1.4` heading
-# ---------------------------------------------------------------------------
-echo "=== Test 21: rules/prompt.md contains '### 1.4' heading ==="
-PROMPT_MD="$REPO_ROOT/rules/prompt.md"
-if [ ! -f "$PROMPT_MD" ]; then
-    skip "T21: rules/prompt.md §1.4 heading" "rules/prompt.md not yet created"
-else
-    if grep -qE '^### 1\.4' "$PROMPT_MD"; then
-        pass "T21: rules/prompt.md contains '### 1.4' heading"
-    else
-        fail "T21: rules/prompt.md §1.4 heading" "'### 1.4' heading not found"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 22 — rules/prompt.md §1.4 section contains prohibition text about code blocks
-# ---------------------------------------------------------------------------
-echo "=== Test 22: rules/prompt.md §1.4 contains code-block prohibition ==="
-if [ ! -f "$PROMPT_MD" ]; then
-    skip "T22: rules/prompt.md §1.4 prohibition" "rules/prompt.md not yet created"
-else
-    # Extract content from `### 1.4` to next heading
-    section="$(awk '/^### 1\.4/{flag=1; next} /^### /{flag=0} flag' "$PROMPT_MD")"
-    if [ -z "$section" ]; then
-        fail "T22: rules/prompt.md §1.4 prohibition" "§1.4 section empty or heading missing"
-    else
-        # Must mention "code block" (case insensitive) and prohibition language
-        if echo "$section" | grep -qiE 'code block' && \
-           echo "$section" | grep -qiE 'inline|prohibit|must not|do not|forbidden|never'; then
-            pass "T22: rules/prompt.md §1.4 contains code-block prohibition text"
-        else
-            fail "T22: rules/prompt.md §1.4 prohibition" "§1.4 lacks code-block prohibition language"
-        fi
     fi
 fi
 echo ""

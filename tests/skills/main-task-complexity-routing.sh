@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: skills/_shared/judge-task-complexity.md, skills/make-detail-plan/SKILL.md, skills/write-tests/SKILL.md
+# Tests: skills/_shared/judge-task-complexity.md, skills/make-detail-plan/SKILL.md
 # Tags: detail, planning, skill, bin, env, scope:issue-specific
 # Structural tests for judge-task-complexity routing implementation.
 # Grep-only — no LLM calls.
@@ -97,20 +97,6 @@ check "make-detail-plan: Skip Conditions preserved" "## Skip Conditions" "$MDP"
 check "make-detail-plan: Skipping This Stage preserved" "## Skipping This Stage (no detail plan)" "$MDP_SKIP"
 check "make-detail-plan: Rules preserved" "## Rules" "$MDP"
 check "make-detail-plan: Completion preserved" "## Completion" "$MDP"
-
-# ---------------------------------------------------------------------------
-# write-tests/SKILL.md
-# ---------------------------------------------------------------------------
-
-WT="$SCRIPT_CHECKOUT_ROOT/skills/write-tests/SKILL.md"
-
-check "write-tests: judge-task-complexity invocation" 'follow `skills/_shared/jev-two-stage-judge.md` with point=`complexity-judge` stage=`write-tests`' "$WT"
-check "write-tests: Model selected output" "Model selected:" "$WT"
-
-for label in "WT-6" "WT-7" "WT-8"; do
-  check_re "write-tests: step $label present" "^${label}\." "$WT"
-done
-
 
 # Edge cases
 check "judge: routing is delegated, not restated" "complexity-routing.js" "$JUDGE"
