@@ -536,3 +536,7 @@ Changes: When the installer moves you to a newer Node, Codex and CodeGraph are n
 ### FEATURE: PR #3279 (2026-12-13)
 Background: test(#3262): expect the whole chain to be rejected in WS-AND-H2
 Changes: Accept approvals now appear as the ordinary permission prompt on the sentinel command instead of a separate dialog;Fixed: protected workflow sentinels can no longer be applied without the permission prompt, through other shell tools or through a hook's automatic approval
+
+### FEATURE: PR #3281 (2026-12-14)
+Background: fix(#2488): run mutation-probe on a temp copy so the nightly audit no longer rewrites the checkout
+Changes: The mutation probe now works on a temporary copy and never modifies your checkout; a custom test command reads the copy through MUTATION_PROBE_ROOT and MUTATION_PROBE_TARGET.;Nightly job logs now include the end of each job's standard output, with secrets redacted.
