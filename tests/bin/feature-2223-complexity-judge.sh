@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2223-complexity-judge.sh
-# Tests: bin/workflow/normalize-judge-signals, agents/complexity-judge.md, skills/_shared/complexity-and-outline-skip.md, skills/make-detail-plan/SKILL.md, skills/write-code/SKILL.md, skills/write-tests/SKILL.md
+# Tests: bin/workflow/normalize-judge-signals, agents/complexity-judge.md, skills/_shared/complexity-and-outline-skip.md, skills/make-detail-plan/SKILL.md, skills/write-code/SKILL.md
 # Tags: scope:issue-specific, TL2, complexity, normalize, static, pwsh-not-required
 
 # scope 4: the opus-fixed complexity-judge static contract, the dispatch wiring at
@@ -125,7 +125,6 @@ assert_has "T2223CJ-7-judge-output-single-signals-line" "$JUDGE_DOC" "SIGNALS:"
 SKIP_DOC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/complexity-and-outline-skip.md"
 MDP_DOC="$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/SKILL.md"
 WCODE_DOC="$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md"
-WTESTS_DOC="$SCRIPT_CHECKOUT_ROOT/skills/write-tests/SKILL.md"
 assert_lacks() {
     local name="$1" file="$2" needle="$3"
     if [[ ! -f "$file" ]]; then fail "$name — $(basename "$file") missing"; return; fi
@@ -135,11 +134,9 @@ assert_lacks() {
 assert_cooccur "T2223CJ-8-skip-doc-refs-shared-procedure"    "$SKIP_DOC"   "jev-two-stage-judge.md" "complexity-judge" 3
 assert_cooccur "T2223CJ-9-mdp-refs-shared-procedure"         "$MDP_DOC"    "jev-two-stage-judge.md" "complexity-judge" 3
 assert_cooccur "T2223CJ-10-write-code-refs-shared-procedure" "$WCODE_DOC"  "jev-two-stage-judge.md" "complexity-judge" 3
-assert_cooccur "T2223CJ-11-write-tests-refs-shared-procedure" "$WTESTS_DOC" "jev-two-stage-judge.md" "complexity-judge" 3
 assert_lacks "T2223CJ-8b-skip-doc-no-direct-normalize"    "$SKIP_DOC"   "normalize-judge-signals"
 assert_lacks "T2223CJ-9b-mdp-no-direct-normalize"         "$MDP_DOC"    "normalize-judge-signals"
 assert_lacks "T2223CJ-10b-write-code-no-direct-normalize" "$WCODE_DOC"  "normalize-judge-signals"
-assert_lacks "T2223CJ-11b-write-tests-no-direct-normalize" "$WTESTS_DOC" "normalize-judge-signals"
 
 # ---------------------------------------------------------------------------
 # Part C — normalize-judge-signals strict contract (table-driven).

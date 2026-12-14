@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/feat-2529-intent-glossary-hooks.sh
-# Tests: hooks/gate-plan-lang.js, hooks/check-plan-lang.js, hooks/lib/plan-artifact-lang.js, skills/workflow-init/SKILL.md
+# Tests: hooks/gate-plan-lang.js, hooks/check-plan-lang.js, hooks/lib/plan-artifact-lang.js
 # Tags: glossary, intent, hook, pretooluse, posttooluse, plans, scope:issue-specific, TL2, regression-2529
 # lang-check: ignore -- the japanese-policy fixture carries CJK prose
 # #2529: the plan-lang hooks run the intent `## Glossary` structure check beside the language lint.
@@ -23,7 +23,6 @@ CFG_JA="$(np "$TMP_ROOT/cfg-ja")"; CFG_NONE="$(np "$TMP_ROOT/cfg-none")"; CFG_EN
 
 GATE="$SCRIPT_CHECKOUT_ROOT/hooks/gate-plan-lang.js"
 CHECK="$SCRIPT_CHECKOUT_ROOT/hooks/check-plan-lang.js"
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
 INTENT="$WORKFLOW_PLANS_DIR/20260625-120000-intent.md"
 OUTLINE="$WORKFLOW_PLANS_DIR/20260625-120000-outline.md"
 DETAIL="$WORKFLOW_PLANS_DIR/20260625-120000-detail.md"
@@ -128,20 +127,6 @@ case_end
 case_begin "check-structure-runs-without-plan-lang" "hooks/check-plan-lang.js"
 run_hook "$CHECK" "$(payload Write "$INTENT" "$NO_GLOSSARY$JA_BODY")" "$CFG_NONE"
 expect_block "check: PLAN_LANG unset still blocks an intent lacking ## Glossary" "intent structure"
-case_end
-
-# ---- Skill prose: workflow-init A1 lists ## Glossary right after ## Issues
-case_begin "workflow-init-a1-lists-glossary-after-issues" "skills/workflow-init/SKILL.md"
-_a1="$(grep -m1 -E '^- A1\.' "$SKILL_MD" 2>/dev/null)"
-_heads="$(printf '%s' "$_a1" | grep -oE '`## [^`]+`' | tr -d '`')"
-_after="$(printf '%s\n' "$_heads" | grep -A1 -xF '## Issues' | sed -n '2p')"
-if [ -z "$_a1" ]; then
-  fail "A1 line" "no '- A1.' line in $SKILL_MD"
-elif [ "$_after" = "## Glossary" ]; then
-  pass "workflow-init A1: ## Glossary follows ## Issues"
-else
-  fail "workflow-init A1" "heading after ## Issues is '$_after'"
-fi
 case_end
 
 echo ""

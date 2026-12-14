@@ -1,19 +1,10 @@
 #!/bin/bash
-# Tests: skills/make-detail-plan/SKILL.md, skills/write-tests/SKILL.md, hooks/workflow-state.js
+# Tests: skills/make-detail-plan/SKILL.md, hooks/workflow-state.js
 # Tags: skill, static, complexity-evaluation, scope:issue-specific
 #
-# Issue #1350 — make-detail-plan (MDP-3) and write-tests (WT-5) become READERS
-# of the persisted complexity verdict instead of re-evaluating S1..S6.
-#
-# Verifies:
-# - both SKILL.md files invoke bin/workflow/read-complexity-evaluation;
-# - the read call precedes any judge-task-complexity fallback reference (read-first);
-# - the workflow-state.js barrel re-exports the complexity-evaluation API (static
-#   spread + runtime require probe).
-#
-# Pre-implementation: reader/barrel assertions FAIL until the rewrites and the
-# state-io/skip-signal-resolver APIs land. The runtime barrel probe SKIPs (not
-# FAIL) while the API is absent so the file stays green before implementation.
+# Issue #1350 — make-detail-plan reads the persisted complexity verdict
+# (read-first), and the workflow-state.js barrel re-exports that API.
+# The runtime barrel probe SKIPs (not FAIL) while the API is absent.
 # The script does not abort on individual assertion failures.
 set -u
 
@@ -54,7 +45,6 @@ assert_read_first() {
 }
 
 MDP_SKILL="$REPO_ROOT/skills/make-detail-plan/SKILL.md"
-WT_SKILL="$REPO_ROOT/skills/write-tests/SKILL.md"
 BARREL="$REPO_ROOT/hooks/workflow-state.js"
 BARREL_N="$(cygpath -m "$BARREL" 2>/dev/null || echo "$BARREL")"
 
@@ -71,28 +61,11 @@ if require_file "$MDP_SKILL"; then
 fi
 
 # ---------------------------------------------------------------------------
-# WT-READ-1: write-tests/SKILL.md invokes read-complexity-evaluation
-# ---------------------------------------------------------------------------
-echo "=== WT-READ-1: write-tests reads persisted verdict ==="
-if require_file "$WT_SKILL"; then
-  if has_fixed "read-complexity-evaluation" "$WT_SKILL"; then
-    pass "WT-READ-1. write-tests/SKILL.md contains 'read-complexity-evaluation'"
-  else
-    fail "WT-READ-1. write-tests/SKILL.md missing 'read-complexity-evaluation'"
-  fi
-fi
-
-# ---------------------------------------------------------------------------
-# MDP-READ-2 / WT-READ-2: read precedes any judge-task-complexity fallback (C5)
+# MDP-READ-2: read precedes any judge-task-complexity fallback (C5)
 # ---------------------------------------------------------------------------
 echo "=== MDP-READ-2: make-detail-plan read-first ordering ==="
 if require_file "$MDP_SKILL"; then
   assert_read_first "MDP-READ-2" "$MDP_SKILL"
-fi
-
-echo "=== WT-READ-2: write-tests read-first ordering ==="
-if require_file "$WT_SKILL"; then
-  assert_read_first "WT-READ-2" "$WT_SKILL"
 fi
 
 # ---------------------------------------------------------------------------

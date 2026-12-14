@@ -342,15 +342,6 @@ test("keep-per-series", () => noNewFailures(F.failureCount, () => F.run("keep-pe
 })));
 caseEnd();
 
-// Stage 6: rules/test.md points at the test-time row; the budget numbers stay in the SSOT only.
-caseBegin("rules-test-md-no-budget-number", "rules/coding/file-split.md");
-test("rules/test.md", () => noNewFailures(F.failureCount, () => F.run("rules/test.md", () => {
-  const src = fs.readFileSync(path.join(F.ROOT, "rules", "test.md"), "utf8").replace(/\r\n/g, "\n");
-  const stray = src.split("\n").filter((l) => /(WARN|HARD)[^\n]*\b\d{3}\b/.test(l));
-  F.check("rules/test.md states no WARN/HARD threshold number", stray.length === 0, stray.join(" | "));
-})));
-caseEnd();
-
 caseBegin("L8-progress-template-within-warn", "templates/progress.md");
 test("template", () => noNewFailures(F.failureCount, () => F.run("template", () => {
   const { currentStateChars, LIMITS } = SL();

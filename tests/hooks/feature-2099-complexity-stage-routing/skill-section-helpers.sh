@@ -20,8 +20,7 @@ d2099_has_re() {
 # `<start regex>|<regex that ENDS the section>` per step id, read off the real
 # structure of each SKILL.md: make-detail-plan uses `### MDP-n —` headings,
 # write-tests/write-code bare `WT-n.` / `WCD-n.` labels at column 0 (their
-# sub-steps are indented, so they do not terminate the section), clarify-intent
-# `CI-Cn.` labels and workflow-init `- An.` bullets.
+# sub-steps are indented, so they do not terminate the section).
 d2099_step_anchors() {
     case "$1" in
         MDP-3)  echo '^### MDP-3 |^### ' ;;
@@ -33,8 +32,6 @@ d2099_step_anchors() {
         WCD-0)  echo '^WCD-0\.|^WCD-[0-9]' ;;
         WCD-3)  echo '^WCD-3\.|^WCD-[0-9]' ;;
         WCD-4)  echo '^WCD-4\.|^WCD-[0-9]' ;;
-        CI-C1b) echo '^CI-C1b\.|^CI-C[0-9]' ;;
-        A3a)    echo '^- A3a\.|^- A[0-9]' ;;
         *) echo "" ;;
     esac
 }
@@ -51,13 +48,6 @@ d2099_skill_section() {
         inside && $0 ~ e { exit }
         inside { print }
     ' "$f" 2>/dev/null
-}
-
-# One step's OWN section, not the whole file: workflow-init's PM3 bullet names an
-# unrelated `/issue-create --verdict`, which a whole-file grep reads as A3a still
-# passing a verdict.
-d2099_step_has() {
-    if d2099_skill_section "$1" "$2" | grep -qF -- "$3"; then echo "yes"; else echo "no"; fi
 }
 
 # A step's own section for ids the anchor registry has no entry for (MOP-1d,
@@ -87,8 +77,6 @@ d2099_md_items() {
         END { if (buf != "") print buf }
     '
 }
-
-d2099_nonblank_count() { printf '%s\n' "$1" | grep -c '[^[:space:]]'; }
 
 # --- #2460 shared-procedure reference -----------------------------------------
 D2099_JJ_FILE="$SCRIPT_CHECKOUT_ROOT/skills/_shared/jev-two-stage-judge.md"

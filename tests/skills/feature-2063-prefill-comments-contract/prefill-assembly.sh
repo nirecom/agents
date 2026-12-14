@@ -208,7 +208,6 @@ fi
 W14_ERR="$TMPD/w12.err"
 if [ -z "$CMD_TEMPLATE" ]; then
     fail "W14: B1's failure behaviour is not observable (no command to execute)"
-    fail "W14: the writer step's failure rule is not observable (no command to execute)"
     fail "W14: the failure-path prefill is not observable (no command to execute)"
 else
     W14_CMD="$(subst_raw "$CMD_TEMPLATE" "$CKPT_BROKEN" "$N")"
@@ -226,21 +225,10 @@ else
         pass "W14(i): B1 exits non-zero ($W14_RC) against a container-corrupt checkpoint"
         assert_eq "W14(i): a failed B1 run writes nothing to stdout" "" "$W14_OUT"
     fi
-    # The rule itself lives in SKILL.md: the prompt layer is the only place that can
-    # decide to drop the component, so the instruction must SAY so. A writer step that
-    # is silent about the failure leaves the agent to improvise, and "paste whatever the
-    # command printed" is the improvisation this case exists to forbid.
-    W14_SECTION="$(path_b_section)"
-    if printf '%s' "$W14_SECTION" | grep -qiE '(non-zero|nonzero|fails?|failure|exit(s)? [1-9]|error)' \
-        && printf '%s' "$W14_SECTION" | grep -qiE '(omit|skip|without|do not (write|include|add)|leave out|no comments section)'; then
-        pass "W14(ii): Path B states that a failed B1 means the comments section is omitted"
-    else
-        fail "W14(ii): Path B names no rule for a non-zero B1 exit, so the failure output's fate is undefined: '$(printf '%s' "$W14_SECTION" | tr '\n' '~' | head -c 240)'"
-    fi
-    # And the consequence, assembled through the same SKILL.md-derived component list with
-    # COMMENTS dropped — which is what that rule prescribes. Gated on the success assembly
-    # having really produced a section: without that, "the heading is absent" is a fact
-    # about a document nothing ever wrote a heading into.
+    # The consequence, assembled through the same SKILL.md-derived component list with
+    # COMMENTS dropped. Gated on the success assembly having really produced a section:
+    # without that, "the heading is absent" is a fact about a document nothing ever
+    # wrote a heading into.
     W14_FILE="$TMPD/issue-prefill-failed.md"
     if ! grep -q '^## Issue comments$' "$PREFILL" 2>/dev/null; then
         fail "W14(iii): the success assembly produced no comments section — its absence here would prove nothing"

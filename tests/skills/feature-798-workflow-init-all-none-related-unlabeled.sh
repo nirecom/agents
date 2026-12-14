@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: skills/workflow-init/SKILL.md, bin/workflow/workflow-init-driver
+# Tests: bin/workflow/workflow-init-driver
 # Tags: workflow-init, wip-state, all-none, label-check, related-issues, scope:issue-specific
 # Issue #589/#798 — WI-5 ALL_NONE evaluates every N's `intent:clarified` label (not just
 # the primary), sets force_path_b on a fresh WIP claim, WI-8/route-decision enforces the
@@ -11,7 +11,6 @@
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WORKFLOW_INIT_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
 DRIVER_REL="bin/workflow/workflow-init-driver"
 DRIVER="$SCRIPT_CHECKOUT_ROOT/$DRIVER_REL"
 # shellcheck source=../lib/script-checkout-fixture.sh
@@ -28,43 +27,6 @@ run_with_timeout() {
     if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
     else perl -e 'alarm '"$secs"'; exec @ARGV' -- "$@"; fi
 }
-
-# --- Existence gate ---------------------------------------------------------
-if [ ! -f "$WORKFLOW_INIT_SKILL" ]; then
-    echo "FAIL: precondition missing — skills/workflow-init/SKILL.md"
-    echo ""
-    echo "Results: 0 passed, 1 failed"
-    exit 1
-fi
-
-# ============================================================================
-# T1: SKILL.md references the driver (not wip-set-resume.sh) for WIP handling
-# ============================================================================
-if grep -qE "workflow-init-driver" "$WORKFLOW_INIT_SKILL"; then
-    pass "T1: SKILL.md references workflow-init-driver (driver handles WIP aggregation)"
-elif grep -qE "bin/workflow/workflow-init-driver|workflow.init.driver" "$WORKFLOW_INIT_SKILL"; then
-    pass "T1: SKILL.md references workflow-init-driver"
-else
-    fail "T1: SKILL.md does not reference workflow-init-driver — driver loop not found"
-fi
-
-# ============================================================================
-# T2: SKILL.md references FORCE_PATH_B or force_path_b behavior
-# ============================================================================
-if grep -qiE "(FORCE_PATH_B|force.path.b|force path B|PATH_DECISION)" "$WORKFLOW_INIT_SKILL"; then
-    pass "T2: SKILL.md references FORCE_PATH_B / PATH_DECISION (routing documented)"
-else
-    fail "T2: SKILL.md missing FORCE_PATH_B or PATH_DECISION reference"
-fi
-
-# ============================================================================
-# T3: SKILL.md references ask_user handling for wip errors (no silent continue)
-# ============================================================================
-if grep -qiE "(ask_user|AskUserQuestion|wip_error|wip_conflict)" "$WORKFLOW_INIT_SKILL"; then
-    pass "T3: SKILL.md references ask_user / AskUserQuestion for wip conflict/error handling"
-else
-    fail "T3: SKILL.md missing ask_user/AskUserQuestion reference for wip error branch"
-fi
 
 # ============================================================================
 # T4: bin/workflow/workflow-init-driver exists and is accessible

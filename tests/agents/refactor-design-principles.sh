@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/agents/refactor-design-principles.sh
-# Tests: agents/detail-reviewer.md, agents/outline-reviewer.md, hooks/workflow-mark.js, skills/make-detail-plan/SKILL.md, skills/survey-code/SKILL.md
+# Tests: agents/outline-reviewer.md, hooks/workflow-mark.js, skills/make-detail-plan/SKILL.md, skills/survey-code/SKILL.md
 # Tags: workflow, outline, planning, detail, survey, scope:common
 #
 # Integration tests for the refactor/design-principles branch.
@@ -35,7 +35,6 @@ run_all() {
     test_B6_make_detail_plan_references_core_principles
     test_B7_survey_code_references_core_principles
     test_B11_outline_reviewer_references_core_principles
-    test_B12_detail_reviewer_references_core_principles
 }
 
 if command -v timeout >/dev/null 2>&1; then

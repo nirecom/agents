@@ -1,9 +1,9 @@
 "use strict";
 // tests/skills/feature-2853-gate-action-audit-branches.js
-// Tests: skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/_shared/confirm-plan.md, bin/workflow/lib/next-step/gate-mode.js, docs/glossary/internal.md
+// Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/_shared/confirm-plan.md, bin/workflow/lib/next-step/gate-mode.js, docs/glossary/internal.md
 // Tags: scope:issue-specific, TL1, pre-confirm-audit, next-step-gate, confirm-gate, test-lang-exception:text-only, issue-3183
-// #2853: the plan-stage gate gains audit-wait / audit-block; every place that states the GATE_ACTION
-// vocabulary (gate-mode.js, CPA-3, the three plan skills, the glossary) names the same values.
+// #2853: the plan-stage gate gains audit-wait / audit-block; the places that state the GATE_ACTION
+// vocabulary (gate-mode.js, CPA-3, the two planner skills, the glossary) name the same values.
 // TL3 gap: text-only; whether a live model takes these branches needs a real Claude Code session.
 
 const { caseBegin, caseEnd } = require("../lib/harness");
@@ -45,10 +45,6 @@ function gateVocabulary() {
   for (const k of m[1].matchAll(/^\s{2}(?:"([a-z-]+)"|([a-z]+)):/gm)) keys.push(k[1] || k[2]);
   return keys.sort();
 }
-
-caseBegin("(a) clarify-intent names both audit branches", "skills/clarify-intent/SKILL.md");
-test("(a) clarify-intent names both audit branches", checked(() => skillNamesBoth("skills/clarify-intent/SKILL.md")));
-caseEnd();
 
 caseBegin("(a) make-outline-plan names both audit branches", "skills/make-outline-plan/SKILL.md");
 test("(a) make-outline-plan names both audit branches", checked(() => skillNamesBoth("skills/make-outline-plan/SKILL.md")));

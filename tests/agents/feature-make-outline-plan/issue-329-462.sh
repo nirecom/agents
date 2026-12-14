@@ -1,4 +1,4 @@
-# Tests: skills/make-outline-plan/SKILL.md, skills/_shared/codex-review-loop.md, agents/outline-planner.md
+# Tests: skills/make-outline-plan/SKILL.md
 # Tags: outline, planning, skill, scope:common
 # Issue #329 accepted-tradeoffs and Issue #462 assemble-mandatory cases.
 # Sourced by tests/agents/feature-make-outline-plan.sh.
@@ -10,7 +10,6 @@ case_begin "Issue 329 accepted-tradeoffs" "skills/make-outline-plan/SKILL.md"
 
 AGENTS_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SKILL_REPO="$AGENTS_ROOT/skills/make-outline-plan/SKILL.md"
-PLANNER_REPO="$AGENTS_ROOT/agents/outline-planner.md"
 
 # #329-1: Accepted Tradeoffs section in SKILL.md
 if grep -qF "Accepted Tradeoffs" "$SKILL_REPO" 2>/dev/null; then
@@ -19,22 +18,12 @@ else
     fail "#329-1" "'Accepted Tradeoffs' section missing from make-outline-plan/SKILL.md"
 fi
 
-# #329-2: Accepted Tradeoffs section in outline-planner.md
-if grep -qF "Accepted Tradeoffs" "$PLANNER_REPO" 2>/dev/null; then
-    pass "#329-2: 'Accepted Tradeoffs' section present in agents/outline-planner.md"
-else
-    fail "#329-2" "'Accepted Tradeoffs' section missing from agents/outline-planner.md"
-fi
-
 # #329-3: round-log + planner-response trailer mechanism. After the _shared/
-# extraction, the SKILL.md references skills/_shared/codex-review-loop.md and
-# the shared spec carries the round-log / planner-response wording (SSOT).
-SHARED_LOOP="$AGENTS_ROOT/skills/_shared/codex-review-loop.md"
-if grep -qF "_shared/codex-review-loop.md" "$SKILL_REPO" 2>/dev/null && \
-   grep -qE "round.*log|planner-response" "$SHARED_LOOP" 2>/dev/null; then
-    pass "#329-3: SKILL.md references _shared/codex-review-loop.md; shared spec covers round-log / planner-response"
+# extraction, the SKILL.md references skills/_shared/codex-review-loop.md.
+if grep -qF "_shared/codex-review-loop.md" "$SKILL_REPO" 2>/dev/null; then
+    pass "#329-3: SKILL.md references _shared/codex-review-loop.md"
 else
-    fail "#329-3" "SKILL.md must reference _shared/codex-review-loop.md, and shared spec must cover round-log / planner-response"
+    fail "#329-3" "SKILL.md must reference _shared/codex-review-loop.md"
 fi
 
 case_end

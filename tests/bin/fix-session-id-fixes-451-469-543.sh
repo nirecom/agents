@@ -1,8 +1,8 @@
 #!/bin/bash
 # tests/bin/fix-session-id-fixes-451-469-543.sh
-# Tests: bin/github-issues/wip-state.sh, bin/github-issues/wip-set-single.sh, bin/workflow/workflow-init-driver, hooks/workflow-state/state-io.js, skills/clarify-intent/SKILL.md, skills/workflow-init/SKILL.md
+# Tests: bin/github-issues/wip-state.sh, bin/github-issues/wip-set-single.sh, bin/workflow/workflow-init-driver, hooks/workflow-state/state-io.js
 # Tags: session-id, wip-state, cleanup-zombies, scope:issue-specific
-# #451 SKILL.md session-id recovery hint; #469 cleanupZombies deletes stale off-markers;
+# #469 cleanupZombies deletes stale off-markers;
 # #543 wip-state CLIs accept and propagate --session-id.
 # Dispatcher only: helpers + sourcing of fix-session-id-fixes-451-469-543/ sub-files.
 
@@ -21,8 +21,6 @@ WIP_SET_RESUME="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/scripts/wip-set-resum
 AGG_WIP_CHECK="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/scripts/aggregate-wip-check.sh"
 DRIVER="$SCRIPT_CHECKOUT_ROOT/bin/workflow/workflow-init-driver"
 STATE_IO_JS="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state/state-io.js"
-CLARIFY_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/clarify-intent/SKILL.md"
-WI_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
 
 PASS=0
 FAIL=0
@@ -43,8 +41,6 @@ SCRIPT_DIR="$(dirname "${BASH_SOURCE[0]}")/fix-session-id-fixes-451-469-543"
 # shellcheck source=../lib/script-checkout-fixture.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
 
-# shellcheck source=./fix-session-id-fixes-451-469-543/skill-hints-451.sh
-. "$SCRIPT_DIR/skill-hints-451.sh"
 # shellcheck source=./fix-session-id-fixes-451-469-543/cleanup-zombies-469.sh
 . "$SCRIPT_DIR/cleanup-zombies-469.sh"
 # shellcheck source=./fix-session-id-fixes-451-469-543/wip-session-id-543.sh

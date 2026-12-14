@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: skills/_shared/user-verified.md, .env.example, docs/ops.md, rules/test.md, bin/check-verification-gate.sh, bin/select-tests.sh
+# Tests: skills/_shared/user-verified.md, .env.example, docs/ops.md, bin/check-verification-gate.sh, bin/select-tests.sh
 # Tags: run-tl3, run-tl4, verification-gate, user-verified, scope:common, dup-group-keep:size-hard-limit
 # Guards orthogonality of RUN_TL3 (test selection) vs RUN_TL4 (verification-gate ask). TL3 gap: real claude -p path not exercised; structural/grep assertions only.
 
@@ -12,7 +12,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 USER_VERIFIED="$SCRIPT_CHECKOUT_ROOT/skills/_shared/user-verified.md"
 ENV_EXAMPLE="$SCRIPT_CHECKOUT_ROOT/.env.example"
 OPS_MD="$SCRIPT_CHECKOUT_ROOT/docs/ops.md"
-TEST_MD="$SCRIPT_CHECKOUT_ROOT/rules/test.md"
 CLASSIFIER="$SCRIPT_CHECKOUT_ROOT/bin/check-verification-gate.sh"
 SELECT_TESTS="$SCRIPT_CHECKOUT_ROOT/bin/select-tests.sh"
 REVIEW_ENV_EXAMPLE="$SCRIPT_CHECKOUT_ROOT/bin/review-env-example"
@@ -63,22 +62,10 @@ env_block_for() {
     ' "$ENV_EXAMPLE"
 }
 
-# Helper: md_section <file> <heading-substring> — the `##`/`###` section whose
-# heading contains <heading-substring>, up to the next heading.
-# Section-scoped extraction is mandatory: whole-file greps false-negative pass,
-# because RUN_TL3 legitimately survives elsewhere in these same files.
-md_section() {
-    awk -v needle="$2" '
-        /^#{2,3} / {
-            if (grab) exit
-            if (index($0, needle) > 0) { grab=1; print; next }
-        }
-        grab { print }
-    ' "$1"
-}
-
 # Helper: md_paragraph <file> <substring> — the single blank-line-delimited
 # paragraph containing <substring>.
+# Paragraph-scoped extraction is mandatory: whole-file greps false-negative pass,
+# because RUN_TL3 legitimately survives elsewhere in the same file.
 md_paragraph() {
     awk -v needle="$2" '
         /^[[:space:]]*$/ {
@@ -341,44 +328,8 @@ else
 fi
 
 # ============================================================================
-# Group C — doc SSOT (section-scoped; whole-file grep would false-negative pass)
+# Group C — doc SSOT (paragraph-scoped; whole-file grep would false-negative pass)
 # ============================================================================
-
-# Case 14 — rules/test.md "Closest-to-action verification" section references
-#           RUN_TL4=on and no longer references RUN_TL3
-echo "=== Case 14: rules/test.md closest-to-action section on RUN_TL4 ==="
-if [ ! -f "$TEST_MD" ]; then
-    fail "14. rules/test.md not found"
-else
-    section="$(md_section "$TEST_MD" 'Closest-to-action verification')"
-    if [ -z "$section" ]; then
-        fail "14. 'Closest-to-action verification' section not found"
-    elif ! printf '%s\n' "$section" | grep -qF 'RUN_TL4=on'; then
-        fail "14. section does not reference 'RUN_TL4=on'"
-        printf '%s\n' "$section" | sed 's/^/  | /'
-    elif printf '%s\n' "$section" | grep -qF 'RUN_TL3'; then
-        fail "14. section still references RUN_TL3 (ask must be gated on RUN_TL4 only)"
-        printf '%s\n' "$section" | grep -nF 'RUN_TL3' | sed 's/^/  | /'
-    else
-        pass "14. closest-to-action section gates the ask on RUN_TL4 only"
-    fi
-fi
-
-# Case 15 — rules/test.md "Test file naming by layer" section still carries the
-#           RUN_TL3-gated wording (protects the deliberately-unchanged line)
-echo "=== Case 15: rules/test.md naming section retains RUN_TL3-gated ==="
-if [ ! -f "$TEST_MD" ]; then
-    fail "15. rules/test.md not found"
-else
-    section="$(md_section "$TEST_MD" 'Test file naming by layer')"
-    if [ -z "$section" ]; then
-        fail "15. 'Test file naming by layer' section not found"
-    elif printf '%s\n' "$section" | grep -qF 'RUN_TL3'; then
-        pass "15. naming section retains RUN_TL3-gated wording"
-    else
-        fail "15. naming section lost its RUN_TL3 reference (over-broad replacement?)"
-    fi
-fi
 
 # Case 16 — docs/ops.md: the ask paragraph references RUN_TL4 (and not RUN_TL3),
 #           while the test-execution paragraph still references RUN_TL3

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: agents/outline-planner.md, agents/outline-reviewer.md, skills/_shared/codex-review-loop.md, skills/make-outline-plan/SKILL.md, hooks/stop-confirm-plan-guard.js
+# Tests: agents/outline-reviewer.md, skills/make-outline-plan/SKILL.md, hooks/stop-confirm-plan-guard.js
 # Tags: outline, planning, sentinel, workflow, skill, scope:common
 # Contract tests for make-outline-plan skill (Stage 2: outline-planner + outline-reviewer)
 # L3 gap: live MOP-8 sentinel auto-selection and VS Code prose-summary rendering are
@@ -17,7 +17,6 @@ if [ -z "$_TIMEOUT_WRAPPED" ]; then
 fi
 
 SKILL_MD="$HOME/.claude/skills/make-outline-plan/SKILL.md"
-PLANNER_MD="$HOME/.claude/agents/outline-planner.md"
 REVIEWER_MD="$HOME/.claude/agents/outline-reviewer.md"
 
 # LOCAL_* point at the worktree copies (rules/test/fixture-isolation.md).
@@ -79,7 +78,7 @@ echo ""
 
 _PARTS_DIR="$(dirname "$0")/feature-make-outline-plan"
 
-case_begin "normal-and-error-cases" "agents/outline-planner.md"
+case_begin "normal-and-error-cases" "skills/make-outline-plan/SKILL.md"
 # shellcheck source=./feature-make-outline-plan/normal-and-error-cases.sh
 . "$_PARTS_DIR/normal-and-error-cases.sh"
 case_end
@@ -94,7 +93,7 @@ case_begin "issue-789" "hooks/stop-confirm-plan-guard.js"
 . "$_PARTS_DIR/issue-789.sh"
 case_end
 
-case_begin "issue-1384-1287" "agents/outline-planner.md"
+case_begin "issue-1384-1287" "agents/outline-planner/output-format.md"
 # shellcheck source=./feature-make-outline-plan/issue-1384-1287.sh
 . "$_PARTS_DIR/issue-1384-1287.sh"
 case_end

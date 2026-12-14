@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, hooks/stop-confirm-plan-guard.js, hooks/lib/sentinel-patterns.js, skills/commit-push/SKILL.md, hooks/lib/presentation-turn/block-reasons.js, hooks/stop-confirm-plan-guard/undecidable.js
+# Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, hooks/stop-confirm-plan-guard.js, hooks/lib/sentinel-patterns.js, skills/commit-push/SKILL.md, hooks/lib/presentation-turn/block-reasons.js, hooks/stop-confirm-plan-guard/undecidable.js
 # Tags: confirm-plan, sentinel, outline, detail, intent, structural-fallback, stop-guard, scope:common, test-lang-exception:text-only
 # Static wiring: outline/detail mark-step emission order, the shared confirm-plan.md
 # protocol, CONFIRM_<STAGE>_RE_DQ for all three stages across stop-confirm-plan-guard.js
@@ -24,7 +24,6 @@ has() {
     grep -E -- "$1" "$2" >/dev/null 2>&1
 }
 
-CLARIFY_INTENT_SKILL="$REPO_ROOT/skills/clarify-intent/SKILL.md"
 OUTLINE_SKILL="$REPO_ROOT/skills/make-outline-plan/SKILL.md"
 DETAIL_SKILL="$REPO_ROOT/skills/make-detail-plan/SKILL.md"
 
@@ -97,7 +96,7 @@ fi
 #    no per-caller "Step 3" pointer required — protocol handles it internally)
 # ---------------------------------------------------------------------------
 echo "=== 5. Each caller invokes skills/_shared/confirm-plan.md protocol ==="
-for skill_file in "$CLARIFY_INTENT_SKILL" "$OUTLINE_SKILL" "$DETAIL_SKILL"; do
+for skill_file in "$OUTLINE_SKILL" "$DETAIL_SKILL"; do
     skill_name="$(basename "$(dirname "$skill_file")")"
     if require_file "$skill_file"; then
         if has_fixed "skills/_shared/confirm-plan.md" "$skill_file"; then
@@ -210,9 +209,8 @@ fi
 # ---------------------------------------------------------------------------
 # 13. Per-site co-emit reminders at each CONFIRM_<STAGE> emission point.
 # ---------------------------------------------------------------------------
-echo "=== 13. clarify-intent / make-outline-plan / make-detail-plan: co-emit reminders ==="
+echo "=== 13. make-outline-plan / make-detail-plan: co-emit reminders ==="
 for skill_pair in \
-    "$CLARIFY_INTENT_SKILL:CONFIRM_INTENT" \
     "$OUTLINE_SKILL:CONFIRM_OUTLINE" \
     "$DETAIL_SKILL:CONFIRM_DETAIL"; do
     skill_file="${skill_pair%%:*}"
