@@ -22,7 +22,7 @@ the desktop. The earlier answer was to auto-open the file in a VS Code window; t
 needed a VS Code session on the same machine and was removed. A forge blob URL works on
 every device that can sign in to the forge, so the model writes that URL in its response
 text, where the iOS/Android Remote Control apps show it (a hook `systemMessage` is shown
-on the PC only).
+on the PC only, and the VS Code UI does not show a PostToolUse hook's `systemMessage` at all).
 
 A plan carries the design of the project it was written for, so it is sent only to a
 remote on the same host as that project: a plan for a project hosted on one forge never
@@ -190,6 +190,11 @@ reason, with a hint to run `bin/plan-sync-init`.
   undecidable tail it forms one only when every version of the turn is identical.
   Not live-verified (#2791 Changes 3): the order of the plan-link write and the closing text was
   checked only against transcript fixtures in tests, not in a live session.
+  The VS Code UI does not show a PostToolUse hook's `systemMessage` (checked live), so
+  `pr-created-link.js` puts the `pr:` line (on failure the bare URL, with the reason on another
+  line) in `additionalContext` and asks the model to write it as its reply's last line, on a line
+  of its own; the model is not guaranteed to follow. Whether that UI shows a Stop hook's notice is
+  not checked.
 - **Breadcrumb `systemMessage`.** `show-plan-link.js` shows the user `[plan-file]` plus a
   `[plan-sync]` status line only when something needs attention: no URL for a reason other
   than the project-host verdict. A published plan or a held-back plan shows nothing extra.

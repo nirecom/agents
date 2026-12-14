@@ -15,6 +15,9 @@ const URL_IN_TEXT_RE = /https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[A-Za-z0-9._~%/-]+\/(
 const SHA_RE = /^[0-9a-f]{7,64}$/;
 
 const isUuid = (sid) => typeof sid === "string" && UUID_RE.test(sid);
+// untrustedText(x) -> one printable line of at most 200 chars with no bracket or angle character, so
+// forge text inside a reason can forge neither a marker such as `[user-verified]` nor a `<<...>>` sentinel.
+const untrustedText = (x) => String(x).replace(/[^\x20-\x7e]+/g, " ").replace(/[[\]<>]+/g, " ").slice(0, 200);
 const safeUrl = (u) => (typeof u === "string" && SAFE_URL_RE.test(u) ? u : null);
 
 // urlInText(text) -> the first PR/MR URL in untrusted text (e.g. `gh pr create` stdout), or null.
@@ -41,7 +44,7 @@ function awaitsSentinel(sid) {
 function readHead(cwd, url) {
   const ms = require("./forge/merge-state").mergeStateForBranch(cwd);
   if (!ms || ms.state !== "OPEN") {
-    const why = ms && ms.error ? String(ms.error).replace(/[^\x20-\x7e]+/g, " ").slice(0, 200) : `PR state ${ms ? ms.state : "UNKNOWN"}`;
+    const why = untrustedText(ms && ms.error ? ms.error : `PR state ${ms ? ms.state : "UNKNOWN"}`);
     return { ok: false, reason: `no open PR readable for this branch (${why})` };
   }
   const headSha = typeof ms.headSha === "string" ? ms.headSha.toLowerCase() : "";
@@ -69,7 +72,7 @@ function presentPr({ sid, cwd, url, writer } = {}) {
     if (!record) return { ok: false, reason: "the PR presentation could not be recorded" };
     return { ok: true, line, record, headSha: head.headSha, url: head.url, number: head.number };
   } catch (e) {
-    return { ok: false, reason: `the PR could not be presented (${String((e && e.message) || e).replace(/[^\x20-\x7e]+/g, " ").slice(0, 200)})` };
+    return { ok: false, reason: `the PR could not be presented (${untrustedText((e && e.message) || e)})` };
   }
 }
 
