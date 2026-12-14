@@ -282,11 +282,10 @@ precaution list and acceptance criteria.
 
 ## Test parallelism calibration
 
-With `AUTO_CONFIG_TEST_MAX_JOBS=on` (the default) an uncalibrated host runs tests at the
-default max jobs per host (4), and the measured record, the calibration offer and load
-scale-in apply. With `off` the host is fully manual: only `TEST_MAX_JOBS_PER_HOST` (4
-when empty) and `TEST_MAX_JOBS_PER_RUN` count. Measure the real knee once per host, from
-the repo root:
+With `TEST_MAX_JOBS_PER_HOST` empty, max jobs per host is automatic: the measured
+record, or 4 on an uncalibrated host. With a value, that value is used. Load scale-in
+and the memory limit apply either way. Measure the real knee once per host, from the
+repo root:
 
 - bash: `RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh`
 - PowerShell: `$env:RUN_CALIBRATION = "1"; bash bin/calibrate-test-parallelism.sh`
@@ -296,13 +295,13 @@ the plan and its cost without measuring, and `--print` to show the current recor
 
 /run-tests asks once per session on an uncalibrated host: calibrate now, or not now.
 Choosing "calibrate now" first prints the estimated minutes. To stop the question for
-good, set `AUTO_CONFIG_TEST_MAX_JOBS=off` in `.env`. A leftover
+good, set `TEST_MAX_JOBS_PER_HOST` in `.env`. A leftover
 `calibration-never-ask.conf` under `~/.claude/run-all` (or `RUN_ALL_CACHE_DIR`) is no
 longer read and may be deleted.
 
-To pin a value, set `TEST_MAX_JOBS_PER_HOST` in `.env`. In mode `on` a pin is a ceiling
-on the measured record, so calibrating leaves the effective value unchanged when the pin
-is lower, and /run-tests reports `source=dotenv` (or `env`) after the run. The order in
+To pin a value, set `TEST_MAX_JOBS_PER_HOST` in `.env`. The pinned value is used as is
+(up to the logical CPU count), so calibrating does not change it, and /run-tests reports
+`source=dotenv` (or `env`) after the run. The order in
 which the layers resolve is owned by
 [test-host-lanes.md](architecture/claude-code/test-host-lanes.md) ("Resolution order of
 max jobs per host").
@@ -311,7 +310,7 @@ max jobs per host").
 
 `bash bin/test-lanes-status.sh` is read-only and prints, in order:
 
-1. The lane pool line: `max_jobs_per_host`, `source`, `mode`, `runs`, plus any
+1. The lane pool line: `max_jobs_per_host`, `source`, `runs`, plus any
    `record=`, `recalibrate=` or `capped=` notes.
 2. The `load` line, the run-all lane allocation sample (`~/.claude/run-all/load/sample`):
    `state`, `age_s`, `external_centicores`, `reserved_cores`, `scale_in`,

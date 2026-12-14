@@ -39,7 +39,7 @@ export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPDIR_BASE/transcripts"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DIR"
 unset CLAUDE_CODE_SESSION_ID
 unset TEST_LANES_HELD TEST_LANES TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL \
-    TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN AUTO_CONFIG_TEST_MAX_JOBS \
+    TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN \
     TEST_LANES_LOAD_PROBE_CMD RUN_ALL_LANES_LIB GIT_DIR GIT_WORK_TREE
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/default-cache"
 export RUN_ALL_CONFIG_VAR_CMD="$TMPDIR_BASE/no-such-config-var-cmd"
@@ -76,7 +76,7 @@ run_status() {
     (
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 60 env "RUN_ALL_CACHE_DIR=$cache" "PATH=$CPU_SHIM_DIR:$PATH" \
-            TEST_MAX_JOBS_PER_HOST=5 AUTO_CONFIG_TEST_MAX_JOBS=off "$@" bash "$STATUS_CLI"
+            TEST_MAX_JOBS_PER_HOST=5 "$@" bash "$STATUS_CLI"
     ) >"$TMPDIR_BASE/st.out" 2>"$TMPDIR_BASE/st.err"
     RC=$?
     OUT="$(cat "$TMPDIR_BASE/st.out")"
@@ -106,9 +106,11 @@ run_status "$C1"
 expect_eq "ST1 status exits 0" "0" "$RC"
 L1_BARE="$(line_n 1)"
 case " $L1_BARE " in
-    " max_jobs_per_host=5 "*"source=env "*"mode=off runs=1 ") pass "ST1 line 1 keeps max_jobs_per_host/source/mode/runs" ;;
+    " max_jobs_per_host=5 "*"source=env "*"runs=1 ") pass "ST1 line 1 keeps max_jobs_per_host/source/runs" ;;
     *) fail "ST1 line 1 changed" "line=$(printf '%q' "$L1_BARE")" ;;
 esac
+# #2687: the automatic-configuration switch is gone, so line 1 names no mode.
+case " $L1_BARE " in *" mode="*) fail "ST1 line 1 carries a mode= token" "line=$(printf '%q' "$L1_BARE")" ;; *) pass "ST1 line 1 carries no mode= token" ;; esac
 case " $L1_BARE " in *" load "*|*" state="*|*" pool="*) fail "ST1 line 1 carries load keys" "line=$(printf '%q' "$L1_BARE")" ;; *) pass "ST1 line 1 carries no load key" ;; esac
 ls2_write "$C1" 0 external_centicores=300 -- "$TOK1=3 4 3 cpu-load-limit"
 run_status "$C1"

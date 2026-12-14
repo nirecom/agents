@@ -182,6 +182,10 @@ ha_setup() {
   HA_REAL="$TMP_ROOT/pretend real"
   HA_FX="$TMP_ROOT/fixture tests"
   mkdir -p "$HA_CACHE" "$HA_REAL" "$TMP_ROOT/neutral" "$TMP_ROOT/home" || return 1
+  # #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+  . "$ROOT_N/tests/lib/load-sample2-fixture.sh" || return 1
+  ls2_idle_probe "$TMP_ROOT/idle-probe"
+  export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
   printf 'RUN_TL3=off\nRUN_TL4=off\nROOT_DECOY_MARKER=pretend-real\n' >"$HA_REAL/.env" || return 1
   local list name
   list="$(node "$ROOT_N/tests/lib/root-decoy-build.js" --print-retired-env-names)" || return 1

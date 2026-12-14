@@ -27,6 +27,10 @@ assert_eq() {
 TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/ra-serial-prefix-$$")"
 mkdir -p "$TMPD"
 trap 'rm -rf "$TMPD"' EXIT
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPD/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 
 # --- fixture isolation (rules/test/fixture-isolation.md) --------------------
 # Pinned before run_with_timeout below: a function that execs counts as running at its definition.

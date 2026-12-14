@@ -56,7 +56,6 @@ record=""
 have_record=0
 measured_on=""
 now=""
-mode=""
 recalibrate=""
 set -f
 # shellcheck disable=SC2206  # word splitting with globbing off is the tokenizer
@@ -73,14 +72,11 @@ for tok in ${tokens[@]+"${tokens[@]}"}; do
         record=*) record="${tok#record=}"; have_record=1 ;;
         measured_on=*) measured_on="${tok#measured_on=}" ;;
         now=*) now="${tok#now=}" ;;
-        mode=*) mode="${tok#mode=}" ;;
         recalibrate=*) recalibrate="${tok#recalibrate=}" ;;
     esac
 done
 
 os_match="na"
-# AUTO_CONFIG_TEST_MAX_JOBS=off: the measured record is not used, so nothing is offered.
-[ "$mode" = "off" ] && emit none auto-config-off "" "$source" "$max_jobs" "$os_match"
 case "$source" in
     env|dotenv) emit none pinned "" "$source" "$max_jobs" "$os_match" ;;
     unknown) emit none status-unrecognized "" "$source" "$max_jobs" "$os_match" ;;

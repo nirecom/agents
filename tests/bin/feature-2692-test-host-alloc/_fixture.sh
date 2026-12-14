@@ -51,7 +51,7 @@ al_prev() { local c="$1"; shift; ls2_write "$c" "$AL_HB" "$@"; }
 # row <n> <w> <ss> <fs> <decided_by> — one alloc row argument for al_prev.
 row() { printf '%s=%s %s %s %s' "$(tok "$1")" "$2" "$3" "$4" "$5"; }
 
-# mk_record <cache> — a schema-3 record of max jobs per host 16 at 16 CPUs (mode on).
+# mk_record <cache> — a schema-3 record of max jobs per host 16 at 16 CPUs.
 mk_record() {
     local hid os
     hid="$(bash -c '. "$1"; run_all_host_id' _ "$PAR_LIB" 2>/dev/null)"
@@ -60,7 +60,7 @@ mk_record() {
         "$hid" "$os" > "$1/parallelism.conf"
 }
 
-# al_snaps <cache> <snap-dir> <spec> ... — mode on: the record, the previous snapshot
+# al_snaps <cache> <snap-dir> <spec> ... — for SNAP_PROBE: the record, the previous snapshot
 # (load/snapshot.2, memory per AL_PREV_MEM) and the stub's snap.<k> per spec: FAIL, or
 # `<ext-centicores> [<avail_kb> <total_kb> <scope>]`.
 al_snaps() {
@@ -131,27 +131,31 @@ printf '%s\n' '#!/usr/bin/env bash' 'set -u' \
 OUT=""
 ERR=""
 RC=0
-# al_drv <cache> <snap-dir> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC. Defaults: mode
-# off, max jobs per host 16, 16 CPUs, heartbeat AL_HB, the probe stub.
+ls2_idle_probe "$TMPDIR_BASE"
+# al_drv <cache> <snap-dir> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC. Defaults: the idle
+# probe (seeded snapshot.2 unless al_snaps placed one or AL_NO_SEED is set), max jobs per host 16,
+# 16 CPUs, heartbeat AL_HB.
 al_drv() {
     local cache="$1" snaps="$2"; shift 2
     local -a envs=()
     while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done
     [ "$#" -gt 0 ] && shift
     local outf="$TMPDIR_BASE/drv.out" errf="$TMPDIR_BASE/drv.err"
+    [ -n "${AL_NO_SEED:-}" ] || ls2_idle_seed "$cache"
     (
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 90 env "DRV_PAR_LIB=$PAR_LIB" "DRV_LANES_LIB=$LANES_LIB" "DRV_SAMPLE_LIB=$SAMPLE_LIB" \
             "DRV_ALLOC_LIB=$ALLOC_LIB" "DRV_HELPERS=$DRV_HELPERS" "RUN_ALL_CACHE_DIR=$cache" "LS_SNAP_DIR=$snaps" \
-            AUTO_CONFIG_TEST_MAX_JOBS=off TEST_MAX_JOBS_PER_HOST=16 "TEST_LANES_HEARTBEAT=$AL_HB" TEST_LANES_WAIT_INTERVAL=1 \
-            TEST_LANES_WAIT_CAP=3 "TEST_LANES_LOAD_PROBE_CMD=$PROBE_STUB" "LIVE=$LIVE_SLEEP" "PATH=$CPU16:$PATH" \
+            TEST_MAX_JOBS_PER_HOST=16 "TEST_LANES_HEARTBEAT=$AL_HB" TEST_LANES_WAIT_INTERVAL=1 \
+            TEST_LANES_WAIT_CAP=3 "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE" "LIVE=$LIVE_SLEEP" "PATH=$CPU16:$PATH" \
             ${envs[@]+"${envs[@]}"} bash "$ALLOC_DRV" "$1"
     ) >"$outf" 2>"$errf"
     RC=$?
     OUT="$(cat "$outf")"
     ERR="$(cat "$errf")"
 }
-ON="AUTO_CONFIG_TEST_MAX_JOBS=on"
+# The snapshot probe stub (al_snaps); a later env entry wins over the idle default.
+SNAP_PROBE="TEST_LANES_LOAD_PROBE_CMD=$PROBE_STUB"
 
 # kv_of <text> <key> — value of the first `key=value` line (key is a literal).
 kv_of() { printf '%s\n' "$1" | awk -v k="$2=" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }'; }

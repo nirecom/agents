@@ -64,8 +64,8 @@ done
 case_ran R11
 
 # ── R12 partial grant: lane.1 busy, N=4 -j 8 runs on the two free lanes ─────
-# Mode off pins the env layer as the source: under on, a pin equal to the default 4 reports `default`.
-r_reset; TEST_MAX_JOBS_PER_HOST=4; AUTO_CONFIG_TEST_MAX_JOBS=off; TEST_LANES_WAIT_CAP=3; TEST_LANES_WAIT_INTERVAL=1
+# A pin equal to the default 4 still reports the env layer as the source.
+r_reset; TEST_MAX_JOBS_PER_HOST=4; TEST_LANES_WAIT_CAP=3; TEST_LANES_WAIT_INTERVAL=1
 mk_slot "$FX_CACHE_DIR" 1 "$$"
 R12="$(r_root 6 --peak --sleep 1)"
 fx_exec "$R12" 120 "$R_OUT" "$R_ERR" -j 8 --all; _rc=$?

@@ -55,6 +55,10 @@ has_fixed() { printf '%s\n' "$2" | grep -qF "$1"; }
 
 TMPROOT="$(mktemp -d)"
 trap 'rm -rf "$TMPROOT"' EXIT
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPROOT/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 
 # Fixture isolation (rules/test/fixture-isolation.md): pin the workflow dir and
 # the plans dir as a pair, and drop inherited session ids.

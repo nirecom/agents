@@ -2,6 +2,16 @@
 # tests/bin/feature-2687-test-host-lanes-share/_fixture.sh — shared helpers, the lib
 # driver and the run-all fixture setup. Sourced FIRST by the dispatcher.
 
+# assert_eq <name> <want> <got> — the harness's fail() keeps the case record honest.
+assert_eq() {
+    local name="$1" want="$2" got="$3"
+    if [[ "$want" == "$got" ]]; then
+        pass "$name"
+    else
+        fail "$name" "want=$(printf '%q' "$want") got=$(printf '%q' "$got")"
+    fi
+}
+
 now_epoch() { printf '%(%s)T' -1; }
 
 # dead_pid — a pid that has already exited.
@@ -104,6 +114,9 @@ row_sum() {
 
 # shellcheck source=../../lib/load-sample2-fixture.sh
 . "$AGENTS_ROOT/tests/lib/load-sample2-fixture.sh"
+# The idle probe (LS2_IDLE_PROBE): every driver and run-all here measures no outside load,
+# never the real host.
+ls2_idle_probe "$TMPDIR_BASE"
 
 DRV_HELPERS="$TMPDIR_BASE/share-drv-helpers.sh"
 { declare -p LS2_KEYS; declare -f now_epoch mk_slot mk_presence own_lanes drv_inv fs_row ls2_write; } > "$DRV_HELPERS"
@@ -134,7 +147,8 @@ printf '%s\n' '#!/usr/bin/env bash' 'set -u' \
 OUT=""
 ERR=""
 RC=0
-# lanes_drv <cache> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC. Mode off: no load scale-in.
+# lanes_drv <cache> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC. The idle probe by default;
+# the scale-in the reader sees is the one the case's own ls2_write sample carries.
 lanes_drv() {
     local cache="$1"; shift
     local -a envs=()
@@ -145,7 +159,7 @@ lanes_drv() {
     (
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 60 env "DRV_PAR_LIB=$PAR_LIB" "DRV_LANES_LIB=$LANES_LIB" "DRV_HELPERS=$DRV_HELPERS" \
-            "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 AUTO_CONFIG_TEST_MAX_JOBS=off \
+            "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE" \
             "PATH=$CPU_SHIM_DIR:$PATH" ${envs[@]+"${envs[@]}"} bash "$LANES_DRV" "$1"
     ) >"$outf" 2>"$errf"
     RC=$?
@@ -163,7 +177,7 @@ lanes_drv_bg() {
     (
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 60 env "DRV_PAR_LIB=$PAR_LIB" "DRV_LANES_LIB=$LANES_LIB" "DRV_HELPERS=$DRV_HELPERS" \
-            "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 AUTO_CONFIG_TEST_MAX_JOBS=off \
+            "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE" \
             "PATH=$CPU_SHIM_DIR:$PATH" ${envs[@]+"${envs[@]}"} bash "$LANES_DRV" "$1"
     ) >"$outf" 2>"$errf" &
     BG_PID=$!
@@ -188,7 +202,7 @@ export RUN_ALL_CONFIG_VAR_CMD="$NO_CONFIG_VAR_CMD"
 export RUN_ALL_REGISTRY_LIB="$FX_REPO_ROOT/bin/lib/test-language-registry.sh"
 mkdir -p "$FX_CACHE_DIR"
 FX_PATH_PREFIX="$CPU_SHIM_DIR"
-R_LANE_VARS="TEST_LANES TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP AUTO_CONFIG_TEST_MAX_JOBS"
+R_LANE_VARS="TEST_LANES TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_LANES_LOAD_PROBE_CMD"
 
 r_reset() {
     # shellcheck disable=SC2086

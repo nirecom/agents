@@ -33,6 +33,10 @@ SUB_2431="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2431-run-tests-baseline"
 source "$SUB_2431/helpers.sh"
 rm -rf "$ISO_FIRST"
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPROOT/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 
 T_PRE="tests/bin/test-preexisting.sh"
 

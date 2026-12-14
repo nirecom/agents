@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/bin/feature-2687-test-host-lanes-share/rebalance-cases.sh — FS5-FS7, FS9-FS11, FS16,
+# tests/bin/feature-2687-test-host-lanes-share-rebalance/rebalance-cases.sh — FS5-FS7, FS9-FS11, FS16,
 # FS20, FS21: thl_rebalance following the own load/sample row (#2692), the width line, the
 # heartbeat over grown lanes, the disabled paths, the held-set invariant of _thl_acquire_more /
 # _thl_release_lanes (library sourced directly), a stale sample -> tick -> rebalance chain and

@@ -6,7 +6,7 @@
 # WHY (CPR-WPH): g-calibrator.sh only greps the calibrator's literal filename, which passes for
 # any indirect invocation; four layered sentinels (L1 measure-cmd seam, L2 BASH_ENV script-path
 # log, L3 PATH shim, L4 cache byte-diff) prove it behaviourally instead, over absent/corrupt/
-# host/v1/os-version-stale, v3, legacy-v2, never-ask-file, mode-off and RUN_CALIBRATION=1. Temp fixtures isolate the cache
+# host/v1/os-version-stale, v3, legacy-v2, never-ask-file, host-pin and RUN_CALIBRATION=1. Temp fixtures isolate the cache
 # dir and TESTS_DIR; the closing case re-checks the real ~/.claude/run-all. TL3 gap: a real CI
 # wrapper outside tests/run-all.sh, mitigated by bin/check-verification-gate.sh.
 
@@ -50,6 +50,9 @@ unset CLAUDE_CODE_SESSION_ID
 CACHE_DIR="$TMPD/cache"; mkdir -p "$CACHE_DIR"
 CACHE_FILE="$CACHE_DIR/parallelism.conf"
 GOLDEN="$TMPD/golden.conf"
+# #2687: the load sampler always runs; every run gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPD/idle-probe"
 
 REAL_RUN_ALL="${HOME:-/nonexistent}/.claude/run-all"
 REAL_PRE=0; [ -e "$REAL_RUN_ALL" ] && REAL_PRE=1
@@ -96,14 +99,15 @@ chmod +x "$SENT_MEASURE" "$SENT_SHIM" "$SHIM_DIR/nproc" "$SHIM_DIR/getconf" 2>/d
 
 # --- drivers ----------------------------------------------------------------
 R_OUT=""; R_ERR=""; R_RC=0
-# run_runner <cal-env-mode> [auto-config on|off] — a normal `-j auto` run with all sentinels
-# armed; AUTO_CONFIG_TEST_MAX_JOBS is always pinned (default on) so no host .env decides it.
+# run_runner <cal-env-mode> [host-pin|-] — a normal `-j auto` run with all sentinels armed;
+# `-` (default) leaves TEST_MAX_JOBS_PER_HOST unset, so the record is read (#2687).
 run_runner() {
-    local mode="$1" auto="${2:-on}"
+    local mode="$1" pin="${2:--}"
     local envs
     envs=("RUN_ALL_CACHE_DIR=$CACHE_DIR" "TESTS_DIR=$FX"
           "RUN_ALL_CALIBRATION_MEASURE_CMD=$SENT_MEASURE"
-          "BASH_ENV=$PROBE" "PATH=$SHIM_DIR:$PATH" "AUTO_CONFIG_TEST_MAX_JOBS=$auto")
+          "BASH_ENV=$PROBE" "PATH=$SHIM_DIR:$PATH" "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE")
+    [ "$pin" = "-" ] || envs+=("TEST_MAX_JOBS_PER_HOST=$pin")
     [ "$mode" = "forced" ] && envs+=("RUN_CALIBRATION=1")
     R_RC=0
     : > "$TMPD/stderr.txt"
@@ -189,12 +193,12 @@ case_static_augment() {
 # ===========================================================================
 NEVER_ASK_FILE="$CACHE_DIR/calibration-never-ask.conf"
 case_no_auto_calibration() {
-    local name state want auto mode row had inv na_sig
-    while IFS='|' read -r name state want auto; do
+    local name state want pin mode row had inv na_sig
+    while IFS='|' read -r name state want pin; do
         name="$(trim "$name")"
         [ -z "$name" ] && continue
         case "$name" in \#*) continue ;; esac
-        state="$(trim "$state")"; want="$(trim "$want")"; auto="$(trim "$auto")"
+        state="$(trim "$state")"; want="$(trim "$want")"; pin="$(trim "$pin")"
 
         for mode in neutral forced; do
             row="g3-cal/no-auto/$name/$mode"
@@ -226,7 +230,7 @@ case_no_auto_calibration() {
             na_sig="absent"; [ -e "$NEVER_ASK_FILE" ] && na_sig="$(cksum < "$NEVER_ASK_FILE")"
 
             arm_sentinels
-            run_runner "$mode" "$auto"
+            run_runner "$mode" "$pin"
 
             assert_eq "$row/sentinel-never-fired" "0" "$(calibrator_traces)"
             if [ "$want" = "measured" ]; then
@@ -235,15 +239,15 @@ case_no_auto_calibration() {
                     *"max jobs per host 6, source measured"*) pass "$row/source" ;;
                     *) fail "$row/source" "want 'max jobs per host 6, source measured', got [$(lanes_line)]" ;;
                 esac
-            elif [ "$want" = "off" ]; then
-                # AUTO_CONFIG_TEST_MAX_JOBS=off: the record is not read, and no calibration hint.
+            elif [ "$want" = "pinned" ]; then
+                # A host pin wins: the record is not read, and no calibration hint (#2687).
                 case "$(lanes_line)" in
-                    *"RUN_CALIBRATION=1"*) fail "$row/reason" "mode off must not hint calibration: [$(lanes_line)]" ;;
+                    *"RUN_CALIBRATION=1"*) fail "$row/reason" "a host pin must not hint calibration: [$(lanes_line)]" ;;
                     *) pass "$row/reason" ;;
                 esac
                 case "$(lanes_line)" in
-                    *"max jobs per host 4, source default"*) pass "$row/source" ;;
-                    *) fail "$row/source" "want 'max jobs per host 4, source default' under mode off, got [$(lanes_line)]" ;;
+                    *"max jobs per host $pin, source env"*) pass "$row/source" ;;
+                    *) fail "$row/source" "want 'max jobs per host $pin, source env' under a host pin, got [$(lanes_line)]" ;;
                 esac
             elif [ "$want" = "missing-hint" ]; then
                 assert_eq "$row/reason" "missing" "$(reason_token)"
@@ -282,17 +286,17 @@ case_no_auto_calibration() {
             else pass "$row/cache-not-self-healed"; fi
         done
     done <<'TABLE'
-# name             | cache state | want reason token / outcome | AUTO_CONFIG_TEST_MAX_JOBS
-no-cache           | absent      | missing                     | on
-corrupt-cache      | corrupt     | malformed                   | on
-stale-host         | host        | host-mismatch               | on
-v1-schema          | v1          | schema-mismatch             | on
-os-version         | osdiff      | advice                      | on
-v3-record          | v3          | measured                    | on
-legacy-v2-record   | legacy      | measured                    | on
-auto-config-off    | v3          | off                         | off
-auto-config-off-nc | absent      | off                         | off
-never-ask-ignored  | neverask    | missing-hint                | on
+# name             | cache state | want reason token / outcome | host pin (- = unset)
+no-cache           | absent      | missing                     | -
+corrupt-cache      | corrupt     | malformed                   | -
+stale-host         | host        | host-mismatch               | -
+v1-schema          | v1          | schema-mismatch             | -
+os-version         | osdiff      | advice                      | -
+v3-record          | v3          | measured                    | -
+legacy-v2-record   | legacy      | measured                    | -
+host-pin           | v3          | pinned                      | 5
+host-pin-nc        | absent      | pinned                      | 5
+never-ask-ignored  | neverask    | missing-hint                | -
 TABLE
 }
 

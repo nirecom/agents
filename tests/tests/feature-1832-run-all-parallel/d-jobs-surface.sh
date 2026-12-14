@@ -294,12 +294,11 @@ else
     fx_fail "D7-notice-dotenv. want stderr 'max jobs per run: 2 (.env)'"
 fi
 
-# --- AC6 (#2687): no per-run layer (or .env=auto) = unlimited, in both modes --------
+# --- AC6 (#2687): no per-run layer (or .env=auto) = unlimited --------
 # No per-run cap (unlimited) is checked through the notice line; the progress `(j=` shows the
 # start width, which #2692's slow start caps at 4 (the 6 tests and a pool of 7 would allow more),
 # while the lane-pool rows (max jobs per host - 1 = 3) stay below that start width.
-# Max jobs per host is made mode-independent on purpose — pin 8 plus a measured 8 gives 8 under
-# on (min) and under off (pin only) — so one expectation covers both modes. nproc answers 1024
+# The host pin wins over the measured record 8 (the record is not read); nproc answers 1024
 # so the logical-CPU ceiling never trims the pin.
 AC6_CPU="$FX_TMP_ROOT/ac6-cpu"; mkdir -p "$AC6_CPU"
 printf '#!/bin/sh\nprintf "%%s\\n" 1024\n' > "$AC6_CPU/nproc"; chmod +x "$AC6_CPU/nproc"
@@ -311,11 +310,11 @@ AC6_HID="$(ac6_lib run_all_host_id)"; AC6_OS="$(ac6_lib run_all_os_attr)"
 printf 'schema=3\nhost_id=%s\nos=%s\nmax_jobs_per_host=8\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=24\nrepeat=3\nlogical_cpu_count=1024\nmax_width_measured=16\nwidth_limit=candidates\n' \
     "$AC6_HID" "$AC6_OS" > "$FX_CACHE_DIR/parallelism.conf"
 
-# ac6_row <name> <mode> <host-pin> <envspec> <want-j>
+# ac6_row <name> <host-pin> <envspec> <want-j>
 ac6_row() {
-    local name="$1" mode="$2" pin="$3" envspec="$4" want="$5" rc=0 j ex
+    local name="$1" pin="$2" envspec="$3" want="$4" rc=0 j ex
     local out="$FX_TMP_ROOT/ac6-$name.out" err="$FX_TMP_ROOT/ac6-$name.err"
-    eval "AUTO_CONFIG_TEST_MAX_JOBS=$mode TEST_MAX_JOBS_PER_HOST=$pin FX_PATH_PREFIX=\$AC6_CPU $envspec fx_exec \"\$AC6_ROOT\" 60 \"\$out\" \"\$err\" --all" || rc=$?
+    eval "TEST_MAX_JOBS_PER_HOST=$pin FX_PATH_PREFIX=\$AC6_CPU $envspec fx_exec \"\$AC6_ROOT\" 60 \"\$out\" \"\$err\" --all" || rc=$?
     j="$(grep -oE '\(j=[0-9]+' "$err" | head -n 1 | tr -dc '0-9')"
     ex="$(fx_contract_field "$out" EXECUTED)"
     assert_eq "AC6/$name" "EXECUTED=6 j=$want" "EXECUTED=$ex j=${j:-none}"
@@ -325,17 +324,14 @@ ac6_row() {
         fx_fail "AC6/$name/notice. want stderr 'max jobs per run: unlimited (default)'"
     fi
 }
-while IFS='|' read -r name mode pin envspec want; do
+while IFS='|' read -r name pin envspec want; do
     case "$name" in ''|\#*) continue ;; esac
-    ac6_row "$(trim "$name")" "$(trim "$mode")" "$(trim "$pin")" "$(trim "$envspec")" "$(trim "$want")"
+    ac6_row "$(trim "$name")" "$(trim "$pin")" "$(trim "$envspec")" "$(trim "$want")"
 done <<'TABLE'
-# name               | mode | host pin | envspec                          | want j
-no-layer-on          | on   | 8        |                                  | 4
-no-layer-off         | off  | 8        |                                  | 4
-dotenv-auto-on       | on   | 8        | RUN_ALL_CONFIG_VAR_CMD=$DOT_AUTO | 4
-dotenv-auto-off      | off  | 8        | RUN_ALL_CONFIG_VAR_CMD=$DOT_AUTO | 4
-lane-pool-bound-on   | on   | 4        |                                  | 3
-lane-pool-bound-off  | off  | 4        |                                  | 3
+# name            | host pin | envspec                          | want j
+no-layer        | 8        |                                  | 4
+dotenv-auto     | 8        | RUN_ALL_CONFIG_VAR_CMD=$DOT_AUTO | 4
+lane-pool-bound | 4        |                                  | 3
 TABLE
 rm -f "$FX_CACHE_DIR/parallelism.conf"
 

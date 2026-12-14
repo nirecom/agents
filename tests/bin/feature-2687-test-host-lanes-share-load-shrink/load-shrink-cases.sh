@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/bin/feature-2687-test-host-lanes-share/load-shrink-cases.sh — FS14: a load scale-in
+# tests/bin/feature-2687-test-host-lanes-share-load-shrink/load-shrink-cases.sh — FS14: a load scale-in
 # shrinks the pool to 1 mid-run, so the later of two run-alls drops to per-run lane cap 0 and waits.
 # Running jobs are never stopped, so only two things are asserted: (a) starts after a shrink
 # obey the latest width, (b) once every pre-shrink job ended, the combined inflight <= pool 1.
@@ -7,9 +7,9 @@
 case_begin "run-all-load-shrink" "tests/run-all.sh"
 
 # Heartbeat 3: at 1 a loaded host misses the 2-heartbeat freshness window for the previous sample.
-r_reset; TEST_MAX_JOBS_PER_HOST=4; AUTO_CONFIG_TEST_MAX_JOBS=on; TEST_LANES_HEARTBEAT=3
+r_reset; TEST_MAX_JOBS_PER_HOST=4; TEST_LANES_HEARTBEAT=3
 TEST_LANES_WAIT_CAP=60; TEST_LANES_WAIT_INTERVAL=1
-# A valid schema-3 record for this host, so mode on never starts a calibration in the fixture.
+# A valid schema-3 record for this host, so the run never starts a calibration in the fixture.
 FS14_HID="$(bash -c '. "$1"; run_all_host_id' _ "$PAR_LIB")"
 FS14_OS="$(bash -c '. "$1"; command -v run_all_os_attr >/dev/null 2>&1 && run_all_os_attr' _ "$PAR_LIB")"
 printf 'schema=3\nhost_id=%s\nos=%s\nmax_jobs_per_host=4\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=4\nmax_width_measured=4\nwidth_limit=logical-cpu-count\n' \
@@ -71,6 +71,13 @@ else
 fi
 FS14_TSEEN="$(fx_now_ms)"
 sleep 6
+# The combined inflight alone cannot show that run B really waits at cap 0.
+if [ "$FS14_SHRUNK" -eq 1 ]; then
+    wait_grep 20 "$FS14_EB" "per-run lane cap 0 among 2 runs (pool 1 lanes); waiting for a lane" \
+        && pass "FS14 the later run waits for a lane at per-run lane cap 0" \
+        || fail "FS14 no 'per-run lane cap 0 among 2 runs (pool 1 lanes); waiting for a lane' line in run B" \
+            "b=$(printf '%q' "$(grep 'lanes' "$FS14_EB" 2>/dev/null)")"
+fi
 FS14_TRESTORE="$(fx_now_ms)"
 printf 'idle\n' > "$FS14_MODE_FILE"
 fx_wait_gone 150 "$FS14_PA" "$FS14_PB" || { fx_kill_tree "$FS14_PA"; fx_kill_tree "$FS14_PB"; }

@@ -163,7 +163,7 @@ signal_tree() {
 cleanup_all() {
   local i pid pids=""
   [ "$CLEANUP_DONE" -eq 1 ] && return 0
-  CLEANUP_DONE=1
+  CLEANUP_DONE=1; trap '' INT TERM # a second Ctrl-C must not skip the lane release
   for i in ${INFLIGHT[@]+"${INFLIGHT[@]}"}; do
     pid="${JOB_PID[$i]:-}"
     [ -n "$pid" ] && pids="$pids $pid"

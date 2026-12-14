@@ -48,7 +48,7 @@ mk_sample1() {
 }
 
 # mk_record <cache> <max-jobs-per-host> [logical-cpus] — a valid schema-3 parallelism.conf for
-# this host, so mode on never starts a calibration and the measured layer supplies the limit.
+# this host, so the driver never starts a calibration and the measured layer supplies the limit.
 mk_record() {
     local hid os cpus="${3:-64}"
     hid="$(bash -c '. "$1"; run_all_host_id' _ "$PAR_LIB" 2>/dev/null)"
@@ -175,7 +175,7 @@ OUT=""
 ERR=""
 RC=0
 # load_drv <cache> <snap-dir> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC.
-# Defaults: mode on, heartbeat 2s, the probe stub, 12 logical CPUs (with max jobs per host 12
+# Defaults: heartbeat 2s, the probe stub, 12 logical CPUs (with max jobs per host 12
 # that reserves 0 cores, so the external load counts in full).
 load_drv() {
     local cache="$1" snaps="$2"; shift 2
@@ -187,7 +187,7 @@ load_drv() {
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 90 env "DRV_PAR_LIB=$PAR_LIB" "DRV_LANES_LIB=$LANES_LIB" "DRV_LOAD_LIB=$LOAD_LIB" \
             "DRV_PROBE_LIB=$PROBE_LIB" "DRV_SAMPLE_LIB=$SAMPLE_LIB" "DRV_ALLOC_LIB=$ALLOC_LIB" "DRV_HELPERS=$DRV_HELPERS" "RUN_ALL_CACHE_DIR=$cache" "LS_SNAP_DIR=$snaps" \
-            AUTO_CONFIG_TEST_MAX_JOBS=on TEST_LANES_HEARTBEAT=2 TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 \
+            TEST_LANES_HEARTBEAT=2 TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 \
             "TEST_LANES_LOAD_PROBE_CMD=$PROBE_STUB" "PATH=$CPU12:$PATH" ${envs[@]+"${envs[@]}"} bash "$LOAD_DRV" "$1"
     ) >"$outf" 2>"$errf"
     RC=$?

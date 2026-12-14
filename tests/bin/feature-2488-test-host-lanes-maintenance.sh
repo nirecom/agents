@@ -37,7 +37,7 @@ unset CLAUDE_CODE_SESSION_ID TEST_LANES_CLASS TEST_MAX_JOBS_MAINTENANCE
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/run-all-cache"
 unset TEST_LANES_HELD TEST_LANES FIND_TESTS_CORPUS_CACHE TEST_LANES_TTL TEST_LANES_HEARTBEAT \
     TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN \
-    RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE AUTO_CONFIG_TEST_MAX_JOBS \
+    RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE \
     TEST_LANES_LOAD_PROBE_CMD
 # A nonexistent resolver skips the .env layer, so the developer's real .env never decides a limit.
 NO_CONFIG_VAR_CMD="$TMPDIR_BASE/no-such-config-var-cmd"
@@ -187,7 +187,7 @@ RL_ROOT="$(FX_WITH_LANES=1 fx_new_root)"
 [ -f "$CLASS_LIB" ] && cp "$CLASS_LIB" "$RL_ROOT/bin/lib/"
 RL_SEEN="$FX_TMP_ROOT/leak.seen"
 printf '#!/usr/bin/env bash\n# Tests: tests/run-all.sh\n# Tags: fixture, scope:issue-specific\nprintf "%%s\\n" "${TEST_LANES_CLASS-unset}" > %q\nexit 0\n' "$RL_SEEN" > "$RL_ROOT/tests/bin/leak.sh"
-( export TEST_LANES_CLASS=maintenance TEST_MAX_JOBS_PER_HOST=4 AUTO_CONFIG_TEST_MAX_JOBS=off TEST_LANES_WAIT_CAP=30
+( export TEST_LANES_CLASS=maintenance TEST_MAX_JOBS_PER_HOST=4 TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE" TEST_LANES_WAIT_CAP=30
   fx_exec "$RL_ROOT" 120 "$FX_TMP_ROOT/leak.out" "$FX_TMP_ROOT/leak.err" --all )
 RL_RC=$?
 expect_eq "run-all with TEST_LANES_CLASS=maintenance exits 0" "0" "$RL_RC"

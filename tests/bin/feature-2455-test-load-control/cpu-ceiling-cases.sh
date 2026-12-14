@@ -57,39 +57,39 @@ case "$(kv_of "$OUT" note)" in
 esac
 run_status "$_c" "PATH=$(cc_cpu 8):$PATH"
 assert_tokens "CPU2 status line 1 names the cap" "max_jobs_per_host=8 source=measured capped=logical-cpu-count" "$(first_line "$OUT")" logical_cpus
-# A pin is capped in both modes; on mode takes min(pin, base) first.
+# A pin is capped too; with a record present the pin still wins (the record is never read).
 _e="$(cc_dir)"; mkdir -p "$_e"
-lanes_drv "$_e" "PATH=$(cc_cpu 20):$PATH" "$CC_OFF" TEST_MAX_JOBS_PER_HOST=32 -- "$CC_MAX"
-assert_eq "CPU2 off: env pin 32 at 20 CPUs -> 20/env" "20/env" "$(kv_of "$OUT" b)"
-assert_eq "CPU2 off: env pin 32 at 20 CPUs: THL_CAP_NOTE" "capped at logical CPU count 20" "$(kv_of "$OUT" cap)"
+lanes_drv "$_e" "PATH=$(cc_cpu 20):$PATH" TEST_MAX_JOBS_PER_HOST=32 -- "$CC_MAX"
+assert_eq "CPU2 env pin 32 at 20 CPUs -> 20/env" "20/env" "$(kv_of "$OUT" b)"
+assert_eq "CPU2 env pin 32 at 20 CPUs: THL_CAP_NOTE" "capped at logical CPU count 20" "$(kv_of "$OUT" cap)"
 _c="$(cc_dir)"; cc_rec "$_c" max_jobs_per_host=40 logical_cpu_count=40 max_width_measured=40
-lanes_drv "$_c" "PATH=$(cc_cpu 20):$PATH" AUTO_CONFIG_TEST_MAX_JOBS=on TEST_MAX_JOBS_PER_HOST=32 -- "$CC_MAX"
-assert_eq "CPU2 on: min(pin 32, record 40) = 32 at 20 CPUs -> 20/env" "20/env" "$(kv_of "$OUT" b)"
-assert_eq "CPU2 on: THL_CAP_NOTE" "capped at logical CPU count 20" "$(kv_of "$OUT" cap)"
+lanes_drv "$_c" "PATH=$(cc_cpu 20):$PATH" TEST_MAX_JOBS_PER_HOST=32 -- "$CC_MAX"
+assert_eq "CPU2 pin 32 wins over record 40, capped at 20 CPUs -> 20/env" "20/env" "$(kv_of "$OUT" b)"
+assert_eq "CPU2 pin over record: THL_CAP_NOTE" "capped at logical CPU count 20" "$(kv_of "$OUT" cap)"
 dotenv_stub TEST_MAX_JOBS_PER_HOST 32
-lanes_drv "$_e" "PATH=$(cc_cpu 20):$PATH" "$CC_OFF" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$CC_MAX"
-assert_eq "CPU2 off: .env pin 32 at 20 CPUs -> 20/dotenv" "20/dotenv" "$(kv_of "$OUT" b)"
-lanes_drv "$_e" "PATH=$(cc_cpu 20):$PATH" "$CC_OFF" TEST_MAX_JOBS_PER_HOST=7 -- "$CC_MAX"
+lanes_drv "$_e" "PATH=$(cc_cpu 20):$PATH" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$CC_MAX"
+assert_eq "CPU2 .env pin 32 at 20 CPUs -> 20/dotenv" "20/dotenv" "$(kv_of "$OUT" b)"
+lanes_drv "$_e" "PATH=$(cc_cpu 20):$PATH" TEST_MAX_JOBS_PER_HOST=7 -- "$CC_MAX"
 assert_eq "CPU2 pin 7 at 20 CPUs stays 7 (never rounded)" "7/env" "$(kv_of "$OUT" b)"
 assert_eq "CPU2 pin 7 at 20 CPUs: no cap note" "" "$(kv_of "$OUT" cap)"
 for _p in 8 1024; do
-    lanes_drv "$_e" "PATH=$(cc_cpu "$_p"):$PATH" "$CC_OFF" "TEST_MAX_JOBS_PER_HOST=$_p" -- "$CC_MAX"
+    lanes_drv "$_e" "PATH=$(cc_cpu "$_p"):$PATH" "TEST_MAX_JOBS_PER_HOST=$_p" -- "$CC_MAX"
     assert_eq "CPU2 pin $_p at $_p CPUs: equal is not over the ceiling" "$_p/env/" "$(kv_of "$OUT" b)/$(kv_of "$OUT" cap)"
 done
-run_status "$_e" "PATH=$(cc_cpu 20):$PATH" "$CC_OFF" TEST_MAX_JOBS_PER_HOST=7
-assert_tokens "CPU2 pin under the ceiling: status line 1 has no cap token" "max_jobs_per_host=7 source=env mode=off" "$(first_line "$OUT")" capped logical_cpus
+run_status "$_e" "PATH=$(cc_cpu 20):$PATH" TEST_MAX_JOBS_PER_HOST=7
+assert_tokens "CPU2 pin under the ceiling: status line 1 has no cap token and no mode" "max_jobs_per_host=7 source=env" "$(first_line "$OUT")" capped logical_cpus mode
 case_ran CPU2
 
 # ── CPU3 unknown logical CPU count: not capped, said so ─────────────────────
-lanes_drv "$_e" "${CC_UNKNOWN[@]}" "$CC_OFF" TEST_MAX_JOBS_PER_HOST=32 -- "$CC_MAX"
+lanes_drv "$_e" "${CC_UNKNOWN[@]}" TEST_MAX_JOBS_PER_HOST=32 -- "$CC_MAX"
 assert_eq "CPU3 unknown count: pin 32 is not capped" "32/env" "$(kv_of "$OUT" b)"
 assert_eq "CPU3 unknown count: THL_CAP_NOTE" "logical CPU count unknown; not capped" "$(kv_of "$OUT" cap)"
-lanes_drv "$_e" "${CC_UNKNOWN[@]}" "$CC_OFF" TEST_MAX_JOBS_PER_HOST=32 -- "$CC_PLAN"
+lanes_drv "$_e" "${CC_UNKNOWN[@]}" TEST_MAX_JOBS_PER_HOST=32 -- "$CC_PLAN"
 case "$(kv_of "$OUT" note)" in
     *"logical CPU count unknown; not capped"*) pass "CPU3 the plan note says the count is unknown" ;;
     *) fail "CPU3 the plan note lacks the unknown-count phrase — note=$(printf '%q' "$(kv_of "$OUT" note)")" ;;
 esac
-run_status "$_e" "${CC_UNKNOWN[@]}" "$CC_OFF" TEST_MAX_JOBS_PER_HOST=32
+run_status "$_e" "${CC_UNKNOWN[@]}" TEST_MAX_JOBS_PER_HOST=32
 assert_tokens "CPU3 status line 1 carries logical_cpus=unknown" "max_jobs_per_host=32 source=env logical_cpus=unknown" "$(first_line "$OUT")" capped
 case_ran CPU3
 

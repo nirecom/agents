@@ -22,6 +22,10 @@ jt_setup() {
   JT_N=0
   JT_ENVV=()
   mkdir -p "$JT_WORK" || return 1
+  # #2687: the load sampler always runs, so every jailed child gets an idle stub probe, never the real one.
+  . "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh" || return 1
+  ls2_idle_probe "$TMP_ROOT/idle-probe"
+  export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
   IFS=: read -r -a parts <<<"$PATH"
   for d in "${parts[@]}"; do
     [[ -n "$d" ]] || continue

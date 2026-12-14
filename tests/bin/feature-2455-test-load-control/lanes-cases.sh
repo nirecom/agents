@@ -156,20 +156,19 @@ l12_case() {  # l12_case <label> <cache> <want-N> <want-source> [NAME=VAL...]
     assert_eq "L12 $label: find-tests side (no TESTS_DIR)" "$wn/$ws" "$a"
     assert_eq "L12 $label: run-all side (TESTS_DIR exported)" "$wn/$ws" "$b"
 }
-# Pin-over-record ordering is the AUTO_CONFIG_TEST_MAX_JOBS=off contract (pins only, the
-# record unread); the on-mode min(pin, base) rows live in auto-config-cases.sh (AC3).
-L12_OFF=AUTO_CONFIG_TEST_MAX_JOBS=off
+# A pin wins over the record, which is then never read; the full resolution table lives in
+# auto-config-cases.sh (AC3).
 l12_conf "$TMPDIR_BASE/l12-b" 5
 dotenv_stub TEST_MAX_JOBS_PER_HOST 6; L12_STUB_FIRST="$DOTENV_STUB"
-l12_case "off: env 7 beats .env 6 and record 5" "$TMPDIR_BASE/l12-b" 7 env "$L12_OFF" TEST_MAX_JOBS_PER_HOST=7 "RUN_ALL_CONFIG_VAR_CMD=$L12_STUB_FIRST"
+l12_case "env 7 beats .env 6 and record 5" "$TMPDIR_BASE/l12-b" 7 env TEST_MAX_JOBS_PER_HOST=7 "RUN_ALL_CONFIG_VAR_CMD=$L12_STUB_FIRST"
 [ ! -e "$L12_STUB_FIRST.called" ] && pass "L12 valid env values launch no .env resolver" || fail "L12 the .env resolver was launched although the env values are valid"
-l12_case "off: env" "$TMPDIR_BASE/l12-a" 7 env "$L12_OFF" TEST_MAX_JOBS_PER_HOST=7
+l12_case "env" "$TMPDIR_BASE/l12-a" 7 env TEST_MAX_JOBS_PER_HOST=7
 dotenv_stub TEST_MAX_JOBS_PER_HOST 6
-l12_case "off: .env stub" "$TMPDIR_BASE/l12-e" 6 dotenv "$L12_OFF" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB"
+l12_case ".env stub" "$TMPDIR_BASE/l12-e" 6 dotenv "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB"
 [ -e "$DOTENV_STUB.called" ] && pass "L12 the .env resolver stub was launched (positive control)" || fail "L12 RUN_ALL_CONFIG_VAR_CMD stub never launched"
-l12_case "off: .env 6 beats record 5" "$TMPDIR_BASE/l12-b" 6 dotenv "$L12_OFF" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB"
-l12_case "on (default): schema-3 measured record" "$TMPDIR_BASE/l12-b" 5 measured
-l12_case "on (default): no record" "$TMPDIR_BASE/l12-d" 4 default
+l12_case ".env 6 beats record 5" "$TMPDIR_BASE/l12-b" 6 dotenv "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB"
+l12_case "no pin: schema-3 measured record" "$TMPDIR_BASE/l12-b" 5 measured
+l12_case "no pin: no record" "$TMPDIR_BASE/l12-d" 4 default
 case_ran L12
 
 # ── L13 the find-tests CLI releases its lane on every exit path ─────────────

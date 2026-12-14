@@ -40,7 +40,7 @@ assert_eq() {
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/run-all-cache"
 unset TEST_LANES_HELD TEST_LANES FIND_TESTS_CORPUS_CACHE TEST_LANES_TTL TEST_LANES_HEARTBEAT \
     TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN \
-    RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE AUTO_CONFIG_TEST_MAX_JOBS
+    RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE
 # A nonexistent resolver skips the .env layer, so the developer's real .env never
 # decides a limit; cases that test that layer pass their own stub per call.
 NO_CONFIG_VAR_CMD="$TMPDIR_BASE/no-such-config-var-cmd"

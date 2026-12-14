@@ -131,7 +131,6 @@ When in doubt, the call goes to the serial side.
 | `-j` | `-j <N>`, `-j auto`, `--jobs <N>`, `--jobs=<N>` | Max jobs per run. `-j 1` is the retreat to the previous sequential behaviour; `-j auto` defers to the next layer. |
 | `TEST_MAX_JOBS_PER_RUN` | Integer 1-1024 or `auto`, in the environment or `.env` | Same limit without a flag. |
 | `TEST_MAX_JOBS_PER_HOST` | Integer 1-1024, in the environment or `.env` | Limit shared by every run on the host (`test-host-lanes.md`). |
-| `AUTO_CONFIG_TEST_MAX_JOBS` | `on` (default) or `off`, in the environment or `.env` | Automatic max jobs per host and load scale-in, or fully manual. |
 | `--deadline` | `--deadline <secs>`, `--deadline=<secs>`, `RUN_ALL_DEADLINE` | Whole-run wall-clock ceiling. |
 | `RUN_ALL_PROGRESS` | `off` | Suppresses the stderr progress lines. |
 | `RUN_ALL_REAP` | `auto` (default), `waitn`, `fifo` | Selects the slot-reaping mechanism. |
@@ -140,7 +139,7 @@ When in doubt, the call goes to the serial side.
 **Two limits bound the width.** The **max jobs per run** is what one invocation asks
 for: `-j` > environment > `.env`. `-j auto` or the value `auto` passes to the next
 layer, an empty environment value counts as unset, and an empty or `auto` result means
-no per-run cap in both modes: the **run-all per-run lane cap** (inside it, slow start decides the current width) is then the
+no per-run cap: the **run-all per-run lane cap** (inside it, slow start decides the current width) is then the
 effective limit. The **max jobs per host** caps all runs on the machine together
 through the host lane lease; its resolution order, the run-all per-run lane cap, slow start, the lease and the
 `TEST_LANES*` knobs are owned by `test-host-lanes.md` ("Resolution order of max jobs
@@ -203,8 +202,8 @@ guessing the knee.
 
 The knee is **measured once, deliberately, by a separate tool** —
 `bin/calibrate-test-parallelism.sh` — and recorded as the `measured` layer of the
-max jobs per host (Section 4). Only the host limit reads the record, and only in mode
-`on`; the per-run width never does, so a stale or missing record can change how many
+max jobs per host (Section 4). Only the host limit reads the record, and only while no pin
+is set; the per-run width never does, so a stale or missing record can change how many
 lanes the host offers, never what a run asks for.
 
 The hard rule is that a **normal run never falls through into measurement**
@@ -217,7 +216,7 @@ Two paths surface calibration: the runner's hint (the whole command) and the /ru
 consent dialog (`skills/run-tests` RNT-6a). Only an explicit "calibrate now" starts it, and
 `run-all.sh` still has no path to the calibrator, so invariant 4 holds. The load sample
 taken during a run (`test-host-lanes.md`) is not a calibration and writes no record.
-There is no "never ask again" choice: `AUTO_CONFIG_TEST_MAX_JOBS=off` is the way to stop
+There is no "never ask again" choice: a value in `TEST_MAX_JOBS_PER_HOST` stops
 the offer, and a leftover `calibration-never-ask.conf` is never read.
 Choosing "calibrate now" prints the calibrator's `--dry-run` estimate before measuring.
 

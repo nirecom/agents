@@ -27,17 +27,15 @@ l14_notice() {
         pass "L14 $1: $3 fixed notice line(s) on stderr"
     fi
 }
-# Column 6 pins AUTO_CONFIG_TEST_MAX_JOBS for the row (empty: unset, the on default).
-while IFS='|' read -r _var _val _cache _want _nl _am; do
+while IFS='|' read -r _var _val _cache _want _nl; do
     [ -n "$_var" ] || continue
-    _m=(); [ -z "$_am" ] || _m=("AUTO_CONFIG_TEST_MAX_JOBS=$_am")
     if [ "$_var" = "TEST_MAX_JOBS_PER_HOST" ]; then
-        lanes_drv "$_cache" ${_m[@]+"${_m[@]}"} "$_var=$_val" -- "$L12_SNIP" </dev/null
+        lanes_drv "$_cache" "$_var=$_val" -- "$L12_SNIP" </dev/null
         assert_eq "L14 $_var=$_val: resolves to $_want" "$_want" "$(kv_of "$OUT" b)"
         l14_notice "$_var=$_val" "$_val" "$_nl"
     elif [ "$_var" = "DOTENV" ]; then
         dotenv_stub TEST_MAX_JOBS_PER_HOST "$_val"
-        lanes_drv "$_cache" ${_m[@]+"${_m[@]}"} "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$L12_SNIP" </dev/null
+        lanes_drv "$_cache" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$L12_SNIP" </dev/null
         assert_eq "L14 .env TEST_MAX_JOBS_PER_HOST=$(printf '%q' "$_val"): resolves to $_want" "$_want" "$(kv_of "$OUT" b)"
         l14_notice ".env value $(printf '%q' "$_val")" "$_val" "$_nl"
     else
@@ -58,13 +56,13 @@ TEST_MAX_JOBS_PER_HOST|abc|$L14K|5/measured|1
 TEST_MAX_JOBS_PER_HOST|-1|$L14K|5/measured|1
 TEST_MAX_JOBS_PER_HOST|1025|$L14K|5/measured|1
 TEST_MAX_JOBS_PER_HOST|1|$L14K|1/env|0
-TEST_MAX_JOBS_PER_HOST|1024|$L14N|1024/env|0|off
-TEST_MAX_JOBS_PER_HOST|1024|$L14N|4/default|0|on
+TEST_MAX_JOBS_PER_HOST|1024|$L14N|1024/env|0
+TEST_MAX_JOBS_PER_HOST|1024|$L14K|1024/env|0
 DOTENV|abc|$L14K|5/measured|1
 DOTENV|0|$L14K|5/measured|1
 DOTENV|1025|$L14N|4/default|1
 DOTENV|\$(touch $L14M)|$L14K|5/measured|1
-DOTENV|1024|$L14N|1024/dotenv|0|off
+DOTENV|1024|$L14N|1024/dotenv|0
 TEST_LANES_WAIT_CAP|abc|$L14N|-|-
 TEST_LANES_WAIT_INTERVAL|abc|$L14N|-|-
 TEST_LANES_TTL|abc|$L14N|-|-
@@ -154,14 +152,14 @@ if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'no test lanes held'; then
 else
     fail "LS1 empty status — rc=$RC out=$(printf '%q' "$OUT")"
 fi
-# On mode (the default): a pin below the default 4 wins as the min, so its layer is the source.
-assert_tokens "LS1 env source: first line" "max_jobs_per_host=2 source=env mode=on" "$(first_line "$OUT")" record capped logical_cpus
+# A pin is the value and its layer the source; status line 1 carries no mode token (#2687).
+assert_tokens "LS1 env source: first line" "max_jobs_per_host=2 source=env" "$(first_line "$OUT")" record capped logical_cpus mode
 run_status "$TMPDIR_BASE/ls1-default"
 assert_tokens "LS1 no record: first line names the default and the record's reason" \
-    "max_jobs_per_host=4 source=default record=missing mode=on" "$(first_line "$OUT")" capped logical_cpus
+    "max_jobs_per_host=4 source=default record=missing" "$(first_line "$OUT")" capped logical_cpus mode
 dotenv_stub TEST_MAX_JOBS_PER_HOST 3
 run_status "$TMPDIR_BASE/ls1-dotenv" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB"
-assert_tokens "LS1 .env source: first line" "max_jobs_per_host=3 source=dotenv mode=on" "$(first_line "$OUT")" record capped
+assert_tokens "LS1 .env source: first line" "max_jobs_per_host=3 source=dotenv" "$(first_line "$OUT")" record capped mode
 case_ran LS1
 
 # ── LS2 every state, read-only ──────────────────────────────────────────────
@@ -173,9 +171,9 @@ mk_slot "$LS2C" 4 "$(dead_pid)" other-env
 mk_slot "$LS2C" 5 ""
 # #2692: a presence row has 10 columns (allocation columns `-` with no sample); lane rows keep 6.
 _r="$LS2C/runs/run.$LIVE_PID.1.1"; mkdir -p "$_r"; now_epoch > "$_r/hb"; printf 'pid=%s\nenv=%s\nkind=run-all\nstart=1\ntoken=%s.1.1\n' "$LIVE_PID" "$OSTYPE" "$LIVE_PID" > "$_r/owner"
-run_status "$LS2C" TEST_MAX_JOBS_PER_HOST=5 AUTO_CONFIG_TEST_MAX_JOBS=off
+run_status "$LS2C" TEST_MAX_JOBS_PER_HOST=5
 assert_eq "LS2 status exits 0" "0" "$RC"
-assert_tokens "LS2 first line is max_jobs_per_host=<N> source=<...>" "max_jobs_per_host=5 source=env mode=off" "$(first_line "$OUT")"
+assert_tokens "LS2 first line is max_jobs_per_host=<N> source=<...>" "max_jobs_per_host=5 source=env" "$(first_line "$OUT")" mode
 _i=0
 for _st in alive stale-dead-pid stale-ttl foreign ownerless; do
     _i=$((_i + 1))
@@ -224,7 +222,7 @@ LS5D="$TMPDIR_BASE/ls5-diff"
 l12_conf "$LS5D" 5 "$LS5_OLD"
 run_status "$LS5D"
 assert_tokens "LS5 os differs: status first line keeps the record and names both versions" \
-    "max_jobs_per_host=5 source=measured measured_on=$LS5_OLD now=$L_OS_NOW mode=on" "$(first_line "$OUT")" recalibrate
+    "max_jobs_per_host=5 source=measured measured_on=$LS5_OLD now=$L_OS_NOW" "$(first_line "$OUT")" recalibrate mode
 lanes_drv "$LS5D" -- "$LS5_LEASE"
 assert_eq "LS5 os differs: the lease succeeds" "0" "$(kv_of "$OUT" rc)"
 assert_eq "LS5 os differs: the limit is the record's value, not invalidated" "5/measured" "$(kv_of "$OUT" b)"
@@ -237,7 +235,7 @@ esac
 LS5S="$TMPDIR_BASE/ls5-same"
 l12_conf "$LS5S" 5
 run_status "$LS5S"
-assert_tokens "LS5 same os: status first line carries no measured_on/now" "max_jobs_per_host=5 source=measured mode=on" "$(first_line "$OUT")" measured_on now recalibrate capped
+assert_tokens "LS5 same os: status first line carries no measured_on/now" "max_jobs_per_host=5 source=measured" "$(first_line "$OUT")" measured_on now recalibrate capped mode
 lanes_drv "$LS5S" -- "$LS5_LEASE"
 assert_eq "LS5 same os: the limit is the record's value" "5/measured" "$(kv_of "$OUT" b)"
 _note="$(kv_of "$OUT" note)"

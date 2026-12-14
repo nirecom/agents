@@ -52,25 +52,21 @@ environment, kind, start, token) and a heartbeat epoch.
 ### Resolution order of max jobs per host
 
 This subsection is the single owner of how max jobs per host is resolved; every other
-document refers here (CPR-SSOT). The mode comes first: `AUTO_CONFIG_TEST_MAX_JOBS`
-resolves environment > `.env` > `on`, case-insensitively, and a value that is neither
-`on` nor `off` prints one fixed notice (never the value) and counts as `on`.
+document refers here (CPR-SSOT). `TEST_MAX_JOBS_PER_HOST` (environment > `.env`) decides:
 
-| Mode | Value | `source` |
-|---|---|---|
-| `off` | The pin (`TEST_MAX_JOBS_PER_HOST`, environment > `.env`), else the default 4. The measured record is never read. | `env`, `dotenv` or `default` |
-| `on` | The base is the measured record (schema 3, or schema 2 read as legacy), else the default 4. A pin makes the value min(pin, base). | The layer that decided: the pin when it is lower, else `measured` or `default` |
+| `TEST_MAX_JOBS_PER_HOST` | Value | `source` | Calibration offer | Load scale-in |
+|---|---|---|---|---|
+| Empty | The measured record (schema 3, or schema 2 read as legacy), else the default 4 | `measured` or `default` | Yes, while the record is missing or warrants a new calibration | Yes |
+| N | N; the measured record is never read | `env` or `dotenv` | No | Yes |
 
-After either row the value is capped at the **logical CPU count** — never rounded up
+The value is then capped at the **logical CPU count** — never rounded up
 and never otherwise transformed, so a pin of 7 stays 7. The lanes line then appends
 `capped at logical CPU count <n>` (status line: `capped=logical-cpu-count`). When the
 count cannot be read, nothing is capped and the line says `logical CPU count unknown;
 not capped` (status: `logical_cpus=unknown`). An invalid pin skips its layer with one
 fixed notice; a missing or rejected record shows its reason token and the calibrator
-hint. The status line also carries `mode=on|off` and `runs=<active run count>`.
-
-The mode switches only the automatic parts: the measured record, the calibration
-offer and load scale-in. The run-all per-run lane cap below applies in both modes.
+hint. The status line also carries `runs=<active run count>`.
+Load scale-in, the memory limit and the load probe always run while a run holds lanes, and no setting of their own stops them; `TEST_LANES=off` takes no lease, so such a run has none of them. The run-all per-run lane cap below always applies.
 
 When the measured record warrants a new calibration, the lanes, plan and status lines
 add advice (`re-run RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh`,
@@ -197,10 +193,20 @@ substring match once misclassified third-party tools). Short-lived processes are
 counted, so external load can read low (accepted: the earlier overestimate, which counted
 Claude Code and test children as load, shrank the pool far more often). Host-wide CPU is
 used only to sanity-check a sample and for the status display. **Reserved cores** are the
-logical CPUs minus the calibrated max jobs per host (4 on the reference host); the tests
+logical CPUs minus the max jobs per host, measured or pinned (4 on the reference host); the tests
 may run at full width while that many cores stay free for other applications. Load
 scale-in therefore ignores external load up to the reserved cores and removes one lane
-per whole core above them (1 lane back per core when it falls again).
+per whole core above them (1 lane back per core when it falls again). A pin near the
+logical CPU count brings the reserved cores near 0, so the steady external load alone shrinks the pool.
+
+**Defender (decided 2026-12, #2687).** The internal set is only the run-all roots and `claude`
+trees, so `MsMpEng.exe` counts in full as external load. Measured on one 20-logical-CPU host:
+median 2.75 cores while tests ran (30 samples, 1.63-4.41) against 2.10 without run-all
+(10 samples, 1.93-2.71), so tests add about 0.65 core. A fixed load at width 2 and 8 (about 1720
+and 5480 executions in 60 s) gave 3.96 / 3.02 and 3.66 / 3.24 cores: no scaling with lanes or
+executions. 2000 writes made a 2 s burst of 7.70 / 6.78 cores, invisible in the 60 s average. Without
+run-all, external load was already about 4.55-6.33 cores (Defender 2.2, `vmmemWSL` 1.15, `svchost.exe`),
+above the 4 reserved cores. Decision: count all of it; no scanner class, baseline or subtraction.
 
 **Who measures.** The claim holder takes one snapshot per heartbeat (atomic `load/.claim`
 directory, reclaimed after 3 heartbeats; the claim records its holder's heartbeat, which
@@ -241,7 +247,7 @@ capacity from other users.
 
 **Heartbeat.** Only run-all, whose lease can outlive the TTL, runs a background
 heartbeat. It refreshes every lane and presence record that carries the run's token, so
-lanes taken after it started are covered, and in mode `on` the claim holder also
+lanes taken after it started are covered, and the claim holder also
 drives the run-all lane allocation sample. It holds no fd to the parent, so a worker's `spawnSync` still ends, and it is
 stopped on every exit path.
 
@@ -283,6 +289,6 @@ under `load/`. Nothing is written in the repository.
 | `bin/lib/test-host-load-probe.sh` | Per-OS process table (name, CPU, memory) and host quantities |
 | `bin/lib/test-host-lanes-status.sh`, `bin/test-lanes-status.sh` | Read-only listing of the pool, the sample, lane holders and presence records |
 | `tests/bin/feature-2455-test-load-control/` | Cache, lanes, run-all lease and fork-count cases |
-| `tests/bin/feature-2687-test-host-lanes-share/`, `tests/bin/feature-2687-test-host-load/` | Cases for the run-all per-run lane cap, re-evaluation, claim and load scale-in |
+| `tests/bin/feature-2687-test-host-lanes-share*/`, `tests/bin/feature-2687-test-host-load/` | Cases for the run-all per-run lane cap, re-evaluation, claim and load scale-in |
 | `tests/bin/feature-2692-test-host-alloc/`, `tests/bin/feature-2692-test-lanes-status.sh` | Slow start, memory limit, stale sample, `decided_by` and status cases |
 | `tests/bin/feature-2488-test-host-lanes-maintenance.sh`, `tests/bin/feature-2488-test-host-alloc-maintenance.sh` | Cases for the maintenance class |

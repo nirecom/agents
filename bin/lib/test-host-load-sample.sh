@@ -22,6 +22,7 @@ _thl_sample_val() {
     case "$1" in
         schema) [ "$v" = 2 ] ;;
         measured_at) [[ $v =~ ^[0-9]{1,12}$ ]] && _THL_S_AT="$v" ;;
+        # off: written only by an older version; the tick reads it as not measured (#2687).
         state) case "$v" in ok|unmeasurable|off) _THL_S_STATE="$v" ;; *) return 1 ;; esac ;;
         host_counter) case "$v" in node|'') _THL_S_COUNTER="$v" ;; *) return 1 ;; esac ;;
         host_busy_centicores) [[ $v =~ $n ]] && _THL_S_HOSTBUSY="$((10#$v))" ;;

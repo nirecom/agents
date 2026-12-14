@@ -9,7 +9,7 @@
 # file verdict each and a contract that counts all three.
 
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/_fx.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../feature-2501-run-all-report/_fx.sh"
 # shellcheck source=../../lib/harness.sh
 . "$FX_REPO_ROOT/tests/lib/harness.sh"
 
@@ -30,8 +30,8 @@ REAL_NODE_TESTS="feature-2326-resolve-rtk-bin.js feature-2326-rtk-guard-audit.js
 # real_exec <timeout> <out> <err> [runner-args] — the worktree runner over the worktree's tests/.
 real_exec() {
     local to="$1" out="$2" err="$3" rc=0; shift 3
-    # shellcheck disable=SC2046  # word-splitting into env argv items is the point (see fx_exec)
-    run_with_timeout "$to" env $(fx_control_args) "RUN_ALL_CACHE_DIR=$FX_CACHE_DIR" \
+    fx_control_env
+    run_with_timeout "$to" env "${FX_ENV_ARGS[@]}" "RUN_ALL_CACHE_DIR=$FX_CACHE_DIR" \
         "RUN_ALL_REGISTRY_LIB=$FX_REPO_ROOT/bin/lib/test-language-registry.sh" \
         bash "$REAL_RUNNER" "$@" >"$out" 2>"$err" || rc=$?
     return "$rc"

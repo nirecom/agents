@@ -109,10 +109,10 @@ done
 CC_WANT_N=5
 cc_advice "legacy schema-2 record: legacy-record" 1024 legacy-record \
     schema=2 -logical_cpu_count -max_width_measured -width_limit
-# Under off the record is never read, so it can raise no advice.
+# Under a pin the record is never read, so it can raise no advice.
 _c="$(cc_dir)"; cc_rec "$_c" schema=2 -logical_cpu_count -max_width_measured -width_limit
-run_status "$_c" "$CC_OFF"
-assert_tokens "CPU7 off: a legacy record raises no advice" "max_jobs_per_host=4 source=default mode=off" "$(first_line "$OUT")" recalibrate measured_on
+run_status "$_c" TEST_MAX_JOBS_PER_HOST=6
+assert_tokens "CPU7 pin: a legacy record raises no advice" "max_jobs_per_host=6 source=env" "$(first_line "$OUT")" recalibrate measured_on mode
 case_ran CPU7
 
 case_end

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2687-test-host-lanes-share.sh
 # Tests: bin/lib/test-host-lanes-share.sh, bin/lib/test-host-lanes.sh, tests/run-all.sh
-# Tags: TL2, scope:issue-specific, lanes, fair-share, run-all, slow-start, per-run-cap, rebalance-on-sample, maintenance-class
+# Tags: TL2, scope:issue-specific, lanes, fair-share, run-all, slow-start, per-run-cap
 # Serial: concurrent run-all fixtures and heartbeat timing must not compete with other tests
-# Dispatcher for #2687 / #2506 stage 3: presence records, run-all per-run lane cap, per-entry-script rebalance.
+# #2687 / #2506 stage 3 (presence records, per-run lane cap, start width); siblings feature-2687-test-host-lanes-share-*.sh.
 # TL3 gap (what this test does NOT catch):
 # - real Windows PowerShell load counters and real external load (3D games, builds) on this host
 # - several real Claude sessions running full suites at once; the fixture runs only dummies
+# - a second Ctrl-C at an arbitrary point of cleanup; FS27 pins one point (the grace sleep) with a stub
 # Mitigation: WORKFLOW_USER_VERIFIED preflight with two concurrent run-all on this host.
 
 set -uo pipefail
@@ -20,16 +21,6 @@ LANES_LIB="$AGENTS_ROOT/bin/lib/test-host-lanes.sh"
 SHARE_LIB="$AGENTS_ROOT/bin/lib/test-host-lanes-share.sh"
 RUN_ALL="$AGENTS_ROOT/tests/run-all.sh"
 RUN_TIMEOUT="$AGENTS_ROOT/bin/run-with-timeout.sh"
-
-# assert_eq <name> <want> <got> — the harness's fail() keeps the case record honest.
-assert_eq() {
-    local name="$1" want="$2" got="$3"
-    if [[ "$want" == "$got" ]]; then
-        pass "$name"
-    else
-        fail "$name" "want=$(printf '%q' "$want") got=$(printf '%q' "$got")"
-    fi
-}
 
 TMPDIR_BASE="$(mktemp -d)"
 readonly TMPDIR_BASE
@@ -45,7 +36,7 @@ unset CLAUDE_CODE_SESSION_ID
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/run-all-cache"
 unset TEST_LANES_HELD TEST_LANES FIND_TESTS_CORPUS_CACHE TEST_LANES_TTL TEST_LANES_HEARTBEAT \
     TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN \
-    RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE AUTO_CONFIG_TEST_MAX_JOBS \
+    RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE \
     TEST_LANES_LOAD_PROBE_CMD
 # A nonexistent resolver skips the .env layer, so the developer's real .env never decides a limit.
 NO_CONFIG_VAR_CMD="$TMPDIR_BASE/no-such-config-var-cmd"
@@ -84,14 +75,8 @@ case_end
 . "$GROUP_DIR/_fixture.sh"
 # shellcheck source=feature-2687-test-host-lanes-share/share-cases.sh
 . "$GROUP_DIR/share-cases.sh"
-# shellcheck source=feature-2687-test-host-lanes-share/rebalance-cases.sh
-. "$GROUP_DIR/rebalance-cases.sh"
-# shellcheck source=feature-2687-test-host-lanes-share/run-all-cases.sh
-. "$GROUP_DIR/run-all-cases.sh"
-# shellcheck source=feature-2687-test-host-lanes-share/load-shrink-cases.sh
-. "$GROUP_DIR/load-shrink-cases.sh"
-# shellcheck source=feature-2687-test-host-lanes-share/maintenance-wait-cases.sh
-. "$GROUP_DIR/maintenance-wait-cases.sh"
+# shellcheck source=feature-2687-test-host-lanes-share/exit-paths-cases.sh
+. "$GROUP_DIR/exit-paths-cases.sh"
 
 case_begin "suite-integrity" "bin/lib/test-host-lanes-share.sh"
 
@@ -117,11 +102,9 @@ else
     fail "GRP2 case file completion mismatch" "sourced-but-unfinished: [${GRP_UNFINISHED:-none}] marked-but-not-sourced: [${GRP_UNEXPECTED:-none}]"
 fi
 
-# CASE1 — every planned case id reported at least once (FS15 = the max-jobs-per-host-1 floor;
-# FS17-FS20 = the #2692 start width, burst and width-line cases; FS21 = stale sample -> tick -> rebalance;
-# FS22-FS23 = thl_sample_new and the run-all rebalance on a new sample while every job runs;
-# FS24-FS26 = the maintenance class start wait on the dedicated lane, #2488).
-CASE_EXPECTED="FS1 FS2 FS3 FS4 FS5 FS6 FS7 FS8 FS9 FS10 FS11 FS12 FS13 FS14 FS15 FS16 FS17 FS18 FS19 FS20 FS21 FS22 FS23 FS24 FS25 FS26"
+# CASE1 — every planned case id of this file reported at least once (FS15 = the max-jobs-per-host-1
+# floor; FS17-FS19 = the #2692 start width and burst cases; FS12/13/16/27 = run-all exit paths).
+CASE_EXPECTED="FS1 FS2 FS3 FS4 FS12 FS13 FS15 FS16 FS17 FS18 FS19 FS27"
 CASE_MISSING=""
 for _c in $CASE_EXPECTED; do
     case " $CASE_RAN " in

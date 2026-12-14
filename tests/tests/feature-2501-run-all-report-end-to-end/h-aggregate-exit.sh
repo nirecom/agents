@@ -8,7 +8,7 @@
 # The real run-all contract line also round-trips byte for byte through run-contract.js.
 
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/_fx.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../feature-2501-run-all-report/_fx.sh"
 # shellcheck source=../../lib/harness.sh
 . "$FX_REPO_ROOT/tests/lib/harness.sh"
 

@@ -351,24 +351,6 @@ run_all_dotenv_value() {
     return 0
 }
 
-# --- AUTO_CONFIG_TEST_MAX_JOBS ----------------------------------------------
-
-# run_all_auto_config — RUN_ALL_AUTO_CONFIG = on|off from AUTO_CONFIG_TEST_MAX_JOBS (env,
-# else .env, else on; case-insensitive). A valid env value launches no .env resolver; an
-# invalid value is treated as on with one stderr note that never echoes it.
-RUN_ALL_AUTO_CONFIG="on"
-run_all_auto_config() {
-    local v="${AUTO_CONFIG_TEST_MAX_JOBS:-}"
-    if [ -z "$v" ]; then run_all_dotenv_value AUTO_CONFIG_TEST_MAX_JOBS; v="$RUN_ALL_DOTENV_VALUE"; fi
-    RUN_ALL_AUTO_CONFIG="on"
-    case "$v" in
-        ''|[Oo][Nn]) ;;
-        [Oo][Ff][Ff]) RUN_ALL_AUTO_CONFIG="off" ;;
-        *) printf '[lanes] AUTO_CONFIG_TEST_MAX_JOBS is not on or off; treated as on\n' >&2 ;;
-    esac
-    return 0
-}
-
 # --- max jobs per run -------------------------------------------------------
 
 # run_all_resolve_max_jobs_per_run — the .env TEST_MAX_JOBS_PER_RUN layer behind

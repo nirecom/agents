@@ -38,7 +38,7 @@ export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPDIR_BASE/transcripts"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DIR"
 unset CLAUDE_CODE_SESSION_ID TEST_LANES_CLASS TEST_MAX_JOBS_MAINTENANCE
 unset TEST_LANES_HELD TEST_LANES TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL
-unset TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN AUTO_CONFIG_TEST_MAX_JOBS
+unset TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN
 unset TEST_LANES_LOAD_PROBE_CMD RUN_ALL_LANES_LIB GIT_DIR GIT_WORK_TREE
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/default-cache"
 # A nonexistent resolver skips the .env layer, so the developer's real .env never decides a limit.
@@ -144,6 +144,22 @@ al_run "$TC" 1; maint "$TC" 1; al_run "$TC" 2
 al_drv "$TC" "$(new_snaps)" -- 'thl_status'
 expect_eq "the listing has both presence rows" "2" "$(printf '%s\n' "$OUT" | grep -c '^run\.')"
 expect_eq "exactly one presence row says class=maintenance" "1" "$(printf '%s\n' "$OUT" | grep '^run\.' | grep -c 'class=maintenance')"
+case_end
+
+# #2687: the automatic-configuration switch is gone, so status line 1 names no mode.
+case_begin "status-line-no-mode" "bin/lib/test-host-lanes-status.sh"
+NC="$(new_cache)"
+al_run "$NC" 1
+al_drv "$NC" "$(new_snaps)" -- 'thl_status'
+_l1="$(printf '%s\n' "$OUT" | head -n 1)"
+case "$_l1" in
+    "max_jobs_per_host=16 source=env"|"max_jobs_per_host=16 source=env "*) pass "status line 1 starts with the pin and its source" ;;
+    *) fail "status line 1 starts with the pin and its source" "line=$(printf '%q' "$_l1")" ;;
+esac
+case " $_l1" in
+    *" mode="*) fail "status line 1 carries no mode= token" "line=$(printf '%q' "$_l1")" ;;
+    *) pass "status line 1 carries no mode= token" ;;
+esac
 case_end
 
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"

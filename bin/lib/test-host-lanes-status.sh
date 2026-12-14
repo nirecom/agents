@@ -71,7 +71,7 @@ thl_status() {
         capped*) line="$line capped=logical-cpu-count" ;;
         ?*) line="$line logical_cpus=unknown" ;;
     esac
-    printf '%s mode=%s runs=%s\n' "$line" "$THL_AUTO_CONFIG" "$runs"
+    printf '%s runs=%s\n' "$line" "$runs"
     _thl_status_load
     printf 'load is the run-all lane allocation sample\n'
     for d in "$THL_CACHE_ROOT"/slots/lane.*; do

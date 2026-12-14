@@ -27,7 +27,6 @@ THL_OS_NOW=""
 THL_RECORD_ADVICE=""
 THL_RECALIBRATE=""
 THL_CAP_NOTE=""
-THL_AUTO_CONFIG="on"
 THL_PLAN_JOBS=0
 THL_STATE=""
 THL_AGE="-"
@@ -104,29 +103,21 @@ _thl_record_advice() {
     return 0
 }
 
-# thl_max_jobs_per_host — THL_MAX_JOBS_PER_HOST / _SOURCE (env|dotenv|measured|default) under
-# THL_AUTO_CONFIG. Off: the pin, else the default; the record is never read. On: min(pin,
-# base), base = the record, else the default; a tie reports the base, and the record's advice
-# survives only while it is the source. Either way capped at the logical CPU count (THL_CAP_NOTE).
+# thl_max_jobs_per_host — THL_MAX_JOBS_PER_HOST / _SOURCE (env|dotenv|measured|default). A pin
+# is used as is and the record is never read; else the record (with its advice), else the default
+# with the record's reason. Either way capped at the logical CPU count (THL_CAP_NOTE).
 thl_max_jobs_per_host() {
     THL_RECORD_REASON=""; THL_RECORD_OS=""; THL_OS_NOW=""; THL_RECORD_ADVICE=""; THL_RECALIBRATE=""; THL_CAP_NOTE=""
-    run_all_auto_config; THL_AUTO_CONFIG="$RUN_ALL_AUTO_CONFIG"
     run_all_logical_cpu_count
     _thl_pin
     THL_MAX_JOBS_PER_HOST="$RUN_ALL_DEFAULT_MAX_JOBS_PER_HOST"; THL_MAX_JOBS_PER_HOST_SOURCE=default
-    if [ "$THL_AUTO_CONFIG" = off ]; then
-        [ -n "$_THL_PIN" ] && { THL_MAX_JOBS_PER_HOST="$_THL_PIN"; THL_MAX_JOBS_PER_HOST_SOURCE="$_THL_PIN_SRC"; }
+    if [ -n "$_THL_PIN" ]; then
+        THL_MAX_JOBS_PER_HOST="$_THL_PIN"; THL_MAX_JOBS_PER_HOST_SOURCE="$_THL_PIN_SRC"
+    elif run_all_cache_read "$(run_all_cache_file)" 2>/dev/null; then
+        THL_MAX_JOBS_PER_HOST="$RUN_ALL_CACHE_MAX_JOBS_PER_HOST"; THL_MAX_JOBS_PER_HOST_SOURCE=measured
+        _thl_record_advice
     else
-        if run_all_cache_read "$(run_all_cache_file)" 2>/dev/null; then
-            THL_MAX_JOBS_PER_HOST="$RUN_ALL_CACHE_MAX_JOBS_PER_HOST"; THL_MAX_JOBS_PER_HOST_SOURCE=measured
-            _thl_record_advice
-        else
-            THL_RECORD_REASON="${RUN_ALL_CACHE_REASON:-missing}"
-        fi
-        if [ -n "$_THL_PIN" ] && [ "$_THL_PIN" -lt "$THL_MAX_JOBS_PER_HOST" ]; then
-            THL_MAX_JOBS_PER_HOST="$_THL_PIN"; THL_MAX_JOBS_PER_HOST_SOURCE="$_THL_PIN_SRC"
-            THL_RECORD_REASON=""; THL_RECORD_OS=""; THL_OS_NOW=""; THL_RECORD_ADVICE=""; THL_RECALIBRATE=""
-        fi
+        THL_RECORD_REASON="${RUN_ALL_CACHE_REASON:-missing}"
     fi
     if [ -z "$RUN_ALL_LOGICAL_CPU_COUNT" ]; then
         THL_CAP_NOTE="logical CPU count unknown; not capped"
@@ -150,7 +141,7 @@ _thl_lanes_for() {
 }
 
 # _thl_source_text — `max jobs per host <n>, source <s>[, <cap note>][, record <reason>;
-# calibrate with <hint>]`; the record part appears only when on mode fell back to the default.
+# calibrate with <hint>]`; the record part appears only when an unpinned host fell back to the default.
 _thl_source_text() {
     _THL_SRC="max jobs per host $THL_MAX_JOBS_PER_HOST, source $THL_MAX_JOBS_PER_HOST_SOURCE${THL_CAP_NOTE:+, $THL_CAP_NOTE}"
     if [ "$THL_MAX_JOBS_PER_HOST_SOURCE" = default ] && [ -n "$THL_RECORD_REASON" ]; then

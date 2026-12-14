@@ -48,7 +48,7 @@ export WORKFLOW_STATE_DIR="$TMPD/workflow-state"
 export WORKFLOW_PLANS_DIR="$TMPD/workflow-plans"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
 unset CLAUDE_CODE_SESSION_ID
-unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_LANES TEST_LANES_HELD AUTO_CONFIG_TEST_MAX_JOBS
+unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_LANES TEST_LANES_HELD
 export RUN_ALL_CACHE_DIR="$TMPD/cache"
 mkdir -p "$RUN_ALL_CACHE_DIR"
 CACHE_FILE="$RUN_ALL_CACHE_DIR/parallelism.conf"
@@ -72,18 +72,18 @@ lib_eval() {
 }
 
 S_OUT=""; S_RC=0; S_LINE=""
-# status_run — the read-only status tool, auto-config pinned on (the record is read only then);
-# S_LINE is line 1 without the tokens #2687 adds on every run (mode=on, runs=<n>).
+# status_run — the read-only status tool with no host pin, so the record is read (#2687);
+# S_LINE is line 1 without the token #2687 adds on every run (runs=<n>).
 status_run() {
     local -a toks=(); local t raw
     S_RC=0
     S_OUT="$(run_with_timeout 30 env "PATH=$TMPD/stubbin:$PATH" "RUN_ALL_CACHE_DIR=$RUN_ALL_CACHE_DIR" \
-        "RUN_ALL_CONFIG_VAR_CMD=$NO_CFG" "AUTO_CONFIG_TEST_MAX_JOBS=on" bash "$STATUS" 2>/dev/null)" || S_RC=$?
+        "RUN_ALL_CONFIG_VAR_CMD=$NO_CFG" bash "$STATUS" 2>/dev/null)" || S_RC=$?
     raw="$(printf '%s\n' "$S_OUT" | head -n 1)"
     read -r -a toks <<<"$raw"
     S_LINE=""
     for t in ${toks[@]+"${toks[@]}"}; do
-        case "$t" in mode=on|runs=[0-9]*) ;; *) S_LINE="${S_LINE:+$S_LINE }$t" ;; esac
+        case "$t" in runs=[0-9]*) ;; *) S_LINE="${S_LINE:+$S_LINE }$t" ;; esac
     done
 }
 

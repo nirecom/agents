@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/bin/feature-2687-test-host-lanes-share/maintenance-wait-cases.sh — FS24-FS26 (#2488): the start wait
+# tests/bin/feature-2687-test-host-lanes-share-rebalance/maintenance-wait-cases.sh — FS24-FS26 (#2488): the start wait
 # of a maintenance class run-all when another maintenance run holds the dedicated lane and user runs hold
 # the whole pool. Pool 1 (max jobs per host 2): a user run's presence record and lane 1 fill it.
 

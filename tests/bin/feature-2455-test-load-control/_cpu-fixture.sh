@@ -7,7 +7,6 @@
 . "$AGENTS_ROOT/tests/lib/tool-shim-path.sh"
 
 CC_HINT="RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh"
-CC_OFF=AUTO_CONFIG_TEST_MAX_JOBS=off
 # shellcheck disable=SC2016 # expanded by the driver
 CC_CPU='run_all_logical_cpu_count; echo "rc=$?"; echo "n=${RUN_ALL_LOGICAL_CPU_COUNT-unset}"'
 # shellcheck disable=SC2016

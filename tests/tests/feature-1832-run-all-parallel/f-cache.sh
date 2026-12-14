@@ -43,13 +43,17 @@ lib_missing() {
 TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/ra-cache-$$")"
 mkdir -p "$TMPD"
 trap 'rm -rf "$TMPD"' EXIT
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPD/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 
 # --- fixture isolation (rules/test/fixture-isolation.md) --------------------
 export WORKFLOW_STATE_DIR="$TMPD/workflow-state"
 export WORKFLOW_PLANS_DIR="$TMPD/workflow-plans"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
 unset CLAUDE_CODE_SESSION_ID
-unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_LANES TEST_LANES_HELD AUTO_CONFIG_TEST_MAX_JOBS
+unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_LANES TEST_LANES_HELD
 export RUN_ALL_CACHE_DIR="$TMPD/cache"
 mkdir -p "$RUN_ALL_CACHE_DIR"
 CACHE_FILE="$RUN_ALL_CACHE_DIR/parallelism.conf"
@@ -76,12 +80,12 @@ printf '%s\n' '#!/bin/sh' 'printf "%s\n" 16' > "$TMPD/stubbin/nproc"
 chmod +x "$TMPD/stubbin/nproc"
 W26300="MINGW64_NT-10.0-26300"
 STUB_S="$W26300"
-# stub_env — fills SE (an array, since an ambient PATH may itself hold newlines). Auto-config is
-# pinned on: the measured record is read only in that mode (#2687).
+# stub_env — fills SE (an array, since an ambient PATH may itself hold newlines). No host pin is
+# set, so the measured record is read (#2687).
 SE=()
 stub_env() {
     SE=("PATH=$TMPD/stubbin:$PATH" "HOSTNAME=stubhost" "F_STUB_S=$STUB_S"
-        "F_STUB_M=x86_64" "F_STUB_N=stubhost" "F_STUB_R=3.5.4-0.x86_64" "AUTO_CONFIG_TEST_MAX_JOBS=on")
+        "F_STUB_M=x86_64" "F_STUB_N=stubhost" "F_STUB_R=3.5.4-0.x86_64")
 }
 
 # lib_eval <snippet> → stdout of the snippet, library sourced, under the current stub.
@@ -93,13 +97,13 @@ lib_eval() {
         "$LIB" "$1" 2>/dev/null
 }
 
-# core_of <line> — line 1 without the tokens #2687 adds on every run (mode=on, runs=<n>), so the
+# core_of <line> — line 1 without the token #2687 adds on every run (runs=<n>), so the
 # rows below pin the record verdict exactly while line 1 grows. read -a never globs a token.
 core_of() {
     local -a toks=(); local t out=""
     read -r -a toks <<<"$1"
     for t in ${toks[@]+"${toks[@]}"}; do
-        case "$t" in mode=on|runs=[0-9]*) ;; *) out="${out:+$out }$t" ;; esac
+        case "$t" in runs=[0-9]*) ;; *) out="${out:+$out }$t" ;; esac
     done
     printf '%s' "$out"
 }
@@ -169,7 +173,7 @@ case_lib_surface() {
         "$(lib_eval 'printf "%s" "${RUN_ALL_CALIBRATOR_HINT:-(unset)}"')"
     assert_eq "f-cache/lib/calibration-time-limit" "90" \
         "$(lib_eval 'printf "%s" "${RUN_ALL_CALIBRATION_TIME_LIMIT_MIN:-(unset)}"')"
-    # #2687: never-ask is gone — AUTO_CONFIG_TEST_MAX_JOBS=off is the way to stop the question.
+    # #2687: never-ask is gone — a host pin (TEST_MAX_JOBS_PER_HOST) is the way to stop the question.
     assert_eq "f-cache/lib/never-ask-constants-removed" "(unset)/(unset)" \
         "$(lib_eval 'printf "%s/%s" "${RUN_ALL_NEVER_ASK_BASENAME:-(unset)}" "${RUN_ALL_NEVER_ASK_MAX_LINES:-(unset)}"')"
     got="$(lib_eval 'n=0; for f in run_all_never_ask_file run_all_never_ask_active run_all_never_ask_write; do declare -F "$f" >/dev/null && n=$((n + 1)); done; printf "%s" "$n"')"
@@ -294,12 +298,13 @@ injected-date      | injected | malformed
 pwn-dollar-subst   | pwnsubst | bad-max-jobs-per-host
 pwn-backtick       | pwntick  | bad-max-jobs-per-host
 TABLE
-    # The tokens core_of strips are pinned once here: the pinned mode shows on line 1 (#2687).
-    if ! lib_missing "f-cache/cache/line-1-mode-on"; then
+    # core_of strips no mode token: line 1 carries none since the mode was retired (#2687).
+    if ! lib_missing "f-cache/cache/line-1-no-mode"; then
         gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
         case " $S_LINE " in
-            *" mode=on "*) pass "f-cache/cache/line-1-mode-on" ;;
-            *) fail "f-cache/cache/line-1-mode-on" "line=$(printf '%q' "$S_LINE")" ;;
+            *" mode="*) fail "f-cache/cache/line-1-no-mode" "line=$(printf '%q' "$S_LINE")" ;;
+            *"max_jobs_per_host=6 source=measured"*) pass "f-cache/cache/line-1-no-mode" ;;
+            *) fail "f-cache/cache/line-1-no-mode" "line=$(printf '%q' "$S_LINE")" ;;
         esac
     fi
 }

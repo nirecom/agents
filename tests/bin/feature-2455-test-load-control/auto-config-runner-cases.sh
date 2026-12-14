@@ -16,14 +16,12 @@ ac7_plan() {
     assert_eq "AC7 $label: --print-plan exits 0" "0" "$_rc"
     assert_eq "AC7 $label: jobs=$want" "jobs=$want" "$(grep '^jobs=' "$R_OUT")"
 }
-for _mode in on off; do
-    r_reset; TEST_MAX_JOBS_PER_HOST=3; TEST_LANES=off; AUTO_CONFIG_TEST_MAX_JOBS="$_mode"
-    ac7_plan "TEST_LANES=off, $_mode" 2
-    grep -qF -- "jobs 2 $AC7_NOTE" "$R_ERR" && pass "AC7 TEST_LANES=off, $_mode: the plan says 'jobs 2 $AC7_NOTE'" \
-        || fail "AC7 TEST_LANES=off, $_mode: the bounded note is missing — err=$(printf '%q' "$(cat "$R_ERR")")"
-    grep -qF -- "max jobs per run: unlimited (default)" "$R_ERR" && pass "AC7 $_mode: max jobs per run is unlimited (default)" \
-        || fail "AC7 $_mode: no 'max jobs per run: unlimited (default)' — err=$(printf '%q' "$(cat "$R_ERR")")"
-done
+r_reset; TEST_MAX_JOBS_PER_HOST=3; TEST_LANES=off
+ac7_plan "TEST_LANES=off" 2
+grep -qF -- "jobs 2 $AC7_NOTE" "$R_ERR" && pass "AC7 TEST_LANES=off: the plan says 'jobs 2 $AC7_NOTE'" \
+    || fail "AC7 TEST_LANES=off: the bounded note is missing — err=$(printf '%q' "$(cat "$R_ERR")")"
+grep -qF -- "max jobs per run: unlimited (default)" "$R_ERR" && pass "AC7 max jobs per run is unlimited (default)" \
+    || fail "AC7 no 'max jobs per run: unlimited (default)' — err=$(printf '%q' "$(cat "$R_ERR")")"
 r_reset; TEST_MAX_JOBS_PER_HOST=3; TEST_LANES_HELD=123
 ac7_plan "nested holder" 2
 grep -qF -- "jobs 2 $AC7_NOTE" "$R_ERR" && pass "AC7 nested: the plan says 'jobs 2 $AC7_NOTE'" \

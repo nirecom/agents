@@ -91,8 +91,8 @@ _thl_alloc_run() {
     rs="$_THL_AM_RESERVE"; cap="$_THL_AM_CAP"
     pool="$cpupool"
     [ "$cap" != none ] && [ "$cap" -lt "$pool" ] && pool="$cap"
-    # Growth needs a fresh previous sample; mode off grows without a measurement.
-    case "$pf:$_THL_M_STATE" in 1:ok|1:off) grow_ok=1 ;; esac
+    # Growth needs a fresh previous sample and a measurement.
+    [ "$pf" = 1 ] && [ "$_THL_M_STATE" = ok ] && grow_ok=1
     n=${#_THL_PS_TK[@]}
     _thl_ps_cap "$pool"; prca=(${THL_PRC_ALLOC[@]+"${THL_PRC_ALLOC[@]}"}); prcw=(${THL_PRC_WHY[@]+"${THL_PRC_WHY[@]}"})
     _thl_ps_cap "$top"; prc0a=(${THL_PRC_ALLOC[@]+"${THL_PRC_ALLOC[@]}"})
