@@ -56,6 +56,8 @@ function stop(sid, tpath, lang, opts) {
 }
 
 const urlClose = (s) => "Here is the plan.\n\n" + s.urlLine;
+// #2935: a turn showing the plan-link line stands for plan-link having run, which records the presentation.
+const REC = { record: true };
 const pathLine = (s, reason) => `${s.stage}: \`${s.fwd}\` (no URL: ${reason})`;
 
 // Each scenario builds a fresh session and returns {res, body}: body is the bare-reason marker.
@@ -72,7 +74,7 @@ const SCENARIOS = {
   },
   "presented-plan-lang": (lang) => {
     const s = R.sessionAt("outline", { tag: 3, body: JA_OUTLINE });
-    return { res: stop(s.sid, R.presentTurn(s, ["outline"], urlClose(s)), lang), body: "[confirm-plan] Layer 2/plan-lang" };
+    return { res: stop(s.sid, R.presentTurn(s, ["outline"], urlClose(s), REC), lang), body: "[confirm-plan] Layer 2/plan-lang" };
   },
   "plan-link": (lang) => {
     const s = R.sessionAt("outline", { tag: 4 });
@@ -80,17 +82,17 @@ const SCENARIOS = {
   },
   "not-last": (lang) => {
     const s = R.sessionAt("outline", { tag: 5 });
-    const res = stop(s.sid, R.presentTurn(s, ["outline"], urlClose(s) + "\n\n" + QUESTION), lang);
+    const res = stop(s.sid, R.presentTurn(s, ["outline"], urlClose(s) + "\n\n" + QUESTION, REC), lang);
     return { res, body: "[confirm-plan] present the outline plan again (not-last)" };
   },
   unpublished: (lang) => {
     const s = R.sessionAt("outline", { tag: 6 });
-    const tp = R.presentTurn(s, ["outline"], "Here is the plan.\n\n" + pathLine(s, "not-published"));
+    const tp = R.presentTurn(s, ["outline"], "Here is the plan.\n\n" + pathLine(s, "not-published"), REC);
     return { res: stop(s.sid, tp, lang, { mode: "not-published" }), body: "[confirm-plan] present the outline plan again (unpublished)" };
   },
   continuation: (lang) => {
     const s = R.sessionAt("outline", { tag: 7 });
-    return { res: stop(s.sid, R.presentTurn(s, ["outline"], urlClose(s)), lang), body: "[confirm-plan] continue:" };
+    return { res: stop(s.sid, R.presentTurn(s, ["outline"], urlClose(s), REC), lang), body: "[confirm-plan] continue:" };
   },
 };
 

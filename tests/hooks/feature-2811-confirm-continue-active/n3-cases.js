@@ -56,7 +56,7 @@ function noticeWithContinue(check) {
   check("n: the same JSON carries a systemMessage naming intent only", H.names(H.sysMsg(n), "intent") && !H.names(H.sysMsg(n), "outline"), n.json);
   check("n: only the outline receipt exists, and it is marked", H.marked(s.sid, "outline") && !R.receiptExists(s.sid, "clarify_intent"), H.snap(s.sid));
 
-  const r = H.stopOf(s, H.decidable(s, ["intent", "outline"]).tp, Object.assign({ active: true, last: d.close }, failIntent));
+  const r = H.stopOf(s, H.decidable(s, ["intent", "outline"], { samePromptTurn: true }).tp,Object.assign({ active: true, last: d.close }, failIntent));
   check("r: the cap (mark already set) emits no continue: exit 0, no decision", r.rc === 0 && H.noDecision(r), { rc: r.rc, out: r.out });
   check("r: the cap still prints the systemMessage notice naming intent", H.names(H.sysMsg(r), "intent"), { rc: r.rc, out: r.out });
 

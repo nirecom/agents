@@ -111,6 +111,8 @@ function planLinkReason(ctx) {
     // keyed by the step, the stages here by the plan artifact name.
     const scope = gateFor(stepForSuffix(stage)) === "OFF" ? "turn" : "last";
     for (const absPath of filesOf(sid, markers, plansDir, stage)) {
+      // A marker with no plan file has nothing to present (#2513): no link duty.
+      if (!fs.existsSync(absPath)) continue;
       const verdict = tc.checkPlanUrlInTurn({
         stages: [stage], turnText: tail.lastTextBlock || "", entries: tail.entries, scope,
         resolve: () => linkFor(absPath),

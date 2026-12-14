@@ -1,4 +1,6 @@
 "use strict";
+// Tests: hooks/lib/confirm-gate/plan-gate.js, bin/workflow/lib/next-step/gate-mode.js, hooks/confirm-checkpoint.js, hooks/stop-confirm-plan-guard.js
+// Tags: confirm-checkpoint, confirm-plan, stop-guard, confirm-gate, presentation-receipt, TL2, scope:issue-specific
 // #2650 G1-G5: the shared gate predicate planGateState (hooks/lib/confirm-gate/plan-gate.js)
 // against the gate CLI (next-step --gate), confirm-checkpoint and the Stop hook.
 // Usage: node gate-driver.js <G1|G2|G3|G4|G5>. Prints PASS|name / FAIL|name|detail lines.
@@ -12,6 +14,7 @@ const PF = require("./probe-fault-preload");
 
 const X = require("./fixture");
 const PCAS = require("../../lib/pre-confirm-audit-settle");
+const { caseBegin, caseEnd } = require("../../lib/harness");
 const { A, T, U, W, TR, show, check } = X;
 const KEY = { intent: "CONFIRM_INTENT", outline: "CONFIRM_OUTLINE", detail: "CONFIRM_DETAIL" };
 const PG = X.tryRequire("hooks/lib/confirm-gate/plan-gate.js");
@@ -68,6 +71,7 @@ const skipped = (c) => c.rc === 0 && c.msg.startsWith("[confirm-skipped:");
 const mode = process.argv[2];
 
 if (mode === "G1") {
+caseBegin("G1-plan-gate-state-matches-gate-cli", "bin/workflow/lib/next-step/gate-mode.js");
   // 3 stages x (on / off / unset / unrecognized): planGateState and the CLI action agree.
   const VALUES = [["on", "on"], ["off", "off"], ["unset", null], ["unrecognized", "maybe"]];
   for (const stage of X.ARTIFACTS) {
@@ -84,18 +88,26 @@ if (mode === "G1") {
         (got === "OFF" ? "proceed" : got === "ON" ? "ask" : "?") === c.action, show([got, c.action]));
     }
   }
+caseEnd();
 } else if (mode === "G2") {
+caseBegin("G2-intent-off-stays-on-without-probe", "hooks/lib/confirm-gate/plan-gate.js");
   const before = PC.count();
   const got = withEnv({ CONFIRM_INTENT: "off" }, () => state("intent"));
   check("G2 intent off: planGateState is ON", got === "ON", show(got));
   check("G2 intent off: no probe runs", got === "ON" && PC.count() === before, show({ got, probes: PC.count() - before }));
+caseEnd();
 } else if (mode === "G3") {
+caseBegin("G3-probe-failure-fails-closed-through-stop-hook", "hooks/stop-confirm-plan-guard.js");
   // The in-process probe fails for real (load-env throws / reports loadFailed for CONFIRM_*),
   // with CONFIRM_OUTLINE=off pinned so a fail-open would read OFF. Every failure has a working twin.
   const OFF = { CONFIRM_OUTLINE: "off" };
   const presented = () => {
     const t = session("outline");
     X.turnMarker(t.sid, "outline", t.plan);
+    // #2935: plan-link records the presentation in this prompt turn; the Stop resolves no link itself.
+    const R = require("../feature-2729-presentation-receipt/fixture");
+    R.newPromptTurn(t.sid);
+    R.recordPresentation(t.sid, "outline", { link: R.recordLinkOf(t.sid, "outline", t.line) });
     return [t, X.writeTranscript(t.sid, [U("write the plan", "u-prompt"), A("a-write", W(t.plan)), TR("w1", "u-tr"), A("a-anchor", T("Here is the plan.\n\n" + t.line))])];
   };
   const healthy = withEnv(OFF, () => state("outline"));
@@ -141,7 +153,9 @@ if (mode === "G1") {
     check(`G3 probe failure (${fault}): the Stop hook treats the failed read as ON — continues and writes the receipt`,
       continued && off.rc === 2 && off.reason.startsWith("[confirm-plan] continue:") && X.receiptExists(u.sid, "outline"), show({ rc: off.rc, out: off.out }));
   }
+caseEnd();
 } else if (mode === "G4") {
+caseBegin("G4-off-with-trailing-blank-is-on-at-checkpoint", "hooks/confirm-checkpoint.js");
   // "off " (trailing blank) is not the off literal: ON everywhere. Quoted, so the .env parser keeps the blank.
   const OFF_BLANK = "\"off \"";
   const got = withEnv({ CONFIRM_OUTLINE: OFF_BLANK }, () => state("outline"));
@@ -152,7 +166,9 @@ if (mode === "G1") {
   X.seedReceipt(s.sid, "outline");
   const k = checkpoint(s.sid, "outline", { CONFIRM_OUTLINE: OFF_BLANK });
   check("G4 'off ': confirm-checkpoint shows the dialog, not [confirm-skipped]", dialog(k), show(k.json));
+caseEnd();
 } else if (mode === "G5") {
+caseBegin("G5-probe-timeout-bounds", "hooks/lib/confirm-gate/plan-gate.js");
   for (const ms of [0, -1]) {
     const before = PC.count();
     const got = withEnv({ CONFIRM_OUTLINE: "off" }, () => state("outline", { timeoutMs: ms }));
@@ -165,6 +181,7 @@ if (mode === "G1") {
     check(`G5 control: a positive timeout probes once and reads ${want} (CONFIRM_OUTLINE=${v})`,
       got === want && PC.count() - before === 1, show({ got, probes: PC.count() - before }));
   }
+caseEnd();
 } else {
   check("gate-driver mode", false, "unknown mode: " + mode);
 }

@@ -14,7 +14,8 @@ const s = R.sessionAt("outline", { tag: 900 });
 const p = s.plan;
 const url = { kind: "url", value: s.url };
 const sha = R.sha256(p);
-const fields = { absPath: p, link: url, contentSha: sha, anchorUuid: "a-1" };
+// #2935: a receipt binds the presentation record it was formed from (recordId) and the identity shown.
+const fields = { recordId: "rec-unit-1", identity: { contentSha: sha }, absPath: p, link: url, anchorUuid: "a-1" };
 
 check("receiptPath is <stateDir>/<sid>.confirm-plan-receipt-<step>.json",
   typeof PR.receiptPath === "function" && path.resolve(PR.receiptPath(s.sid, "outline")) === path.resolve(R.receiptPath(s.sid, "outline")),
@@ -22,10 +23,13 @@ check("receiptPath is <stateDir>/<sid>.confirm-plan-receipt-<step>.json",
 
 check("writeReceipt with a url link returns true", PR.writeReceipt(s.sid, "outline", fields) === true, "false");
 const raw = R.readReceiptRaw(s.sid, "outline");
-check("the written receipt carries absPath, link, contentSha, anchorUuid, writtenAt",
-  raw && raw.contentSha === sha && raw.anchorUuid === "a-1" && raw.link && raw.link.kind === "url" && typeof raw.writtenAt === "string", show(raw));
+check("the written receipt carries recordId, identity, absPath, link, anchorUuid, writtenAt",
+  raw && raw.recordId === "rec-unit-1" && raw.identity && raw.identity.contentSha === sha && raw.anchorUuid === "a-1" &&
+  raw.link && raw.link.kind === "url" && typeof raw.writtenAt === "string", show(raw));
 const rr = PR.readReceipt(s.sid, "outline");
-check("readReceipt -> {ok:true, receipt}", rr && rr.ok === true && rr.receipt && rr.receipt.contentSha === sha, show(rr));
+check("readReceipt -> {ok:true, receipt}", rr && rr.ok === true && rr.receipt && rr.receipt.identity && rr.receipt.identity.contentSha === sha, show(rr));
+check("writeReceipt refuses a write without recordId", PR.writeReceipt(s.sid, "clarify_intent", Object.assign({}, fields, { recordId: "" })) === false, "true");
+check("writeReceipt refuses a write without identity", PR.writeReceipt(s.sid, "clarify_intent", Object.assign({}, fields, { identity: {} })) === false, "true");
 
 check("writeReceipt refuses a url link that is not http(s)", PR.writeReceipt(s.sid, "clarify_intent", Object.assign({}, fields, { link: { kind: "url", value: "ftp://x" } })) === false, "true");
 check("writeReceipt refuses a path link that is not absPath", PR.writeReceipt(s.sid, "clarify_intent", Object.assign({}, fields, { link: { kind: "path", value: p + ".other" } })) === false, "true");
@@ -35,7 +39,9 @@ check("writeReceipt accepts a path link equal to absPath", PR.writeReceipt(s.sid
 check("readReceipt of a missing file -> absent", show(PR.readReceipt(s.sid, "clarify_intent")) === show({ ok: false, reason: "absent" }), show(PR.readReceipt(s.sid, "clarify_intent")));
 R.writeReceiptRaw(s.sid, "clarify_intent", "{ not json");
 check("readReceipt of non-JSON -> unreadable", show(PR.readReceipt(s.sid, "clarify_intent")) === show({ ok: false, reason: "unreadable" }), show(PR.readReceipt(s.sid, "clarify_intent")));
-R.writeReceiptRaw(s.sid, "clarify_intent", { absPath: p, link: url, anchorUuid: "a" });
+R.writeReceiptRaw(s.sid, "clarify_intent", { absPath: p, link: url, contentSha: sha, anchorUuid: "a", writtenAt: "x" });
+check("readReceipt of a pre-#2935 receipt (no recordId / identity) -> absent", show(PR.readReceipt(s.sid, "clarify_intent")) === show({ ok: false, reason: "absent" }), show(PR.readReceipt(s.sid, "clarify_intent")));
+R.writeReceiptRaw(s.sid, "clarify_intent", { recordId: "r", identity: { contentSha: sha }, absPath: p, link: url, anchorUuid: "a" });
 check("readReceipt with a missing field -> unreadable", PR.readReceipt(s.sid, "clarify_intent").reason === "unreadable", show(PR.readReceipt(s.sid, "clarify_intent")));
 R.writeReceiptRaw(s.sid, "clarify_intent", Object.assign({}, fields, { writtenAt: "x", link: { kind: "blob", value: s.url } }));
 check("readReceipt with a link of neither shape -> unreadable", PR.readReceipt(s.sid, "clarify_intent").reason === "unreadable", show(PR.readReceipt(s.sid, "clarify_intent")));
@@ -56,7 +62,8 @@ check("discardReceipt of a missing file does not throw", threw === null, threw);
 // #2771: nothing voids every receipt at once any more (a block or an exception keeps them).
 check("discardAllReceipts is no longer exported", typeof PR.discardAllReceipts === "undefined", typeof PR.discardAllReceipts);
 // #2820: the receipt is keyed by the workflow step; the artifact-named STAGES export is retired.
-check("RECEIPT_STEPS is clarify_intent, outline, detail", show(PR.RECEIPT_STEPS) === show(["clarify_intent", "outline", "detail"]), show(PR.RECEIPT_STEPS));
+// #2935: user_verification joins the plan steps as a receipt key.
+check("RECEIPT_STEPS is clarify_intent, outline, detail, user_verification", show(PR.RECEIPT_STEPS) === show(["clarify_intent", "outline", "detail", "user_verification"]), show(PR.RECEIPT_STEPS));
 check("the artifact-named STAGES export is retired", typeof PR.STAGES === "undefined", show(PR.STAGES));
 PR.discardReceipt(s.sid, "detail");
 

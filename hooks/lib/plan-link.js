@@ -182,8 +182,51 @@ function renderModelContext(entries, opts) {
   return lines.join("\n");
 }
 
+// awaitsSentinelOf(sid, step, entry) -> whether the shown plan now waits for its CONFIRM: the step's
+// gate is not OFF, its plan is unapproved and its readiness is presentable. entry.gate /
+// entry.readiness are reused when the caller already judged them; a throw reads false.
+function awaitsSentinelOf(sid, step, entry) {
+  try {
+    const e = entry || {};
+    const gate = e.gate || require("./confirm-gate/plan-gate").planGateState(step);
+    if (gate === "OFF") return false;
+    const RD = require("./presentation-readiness");
+    const readiness = e.readiness || RD.stageReadiness(sid, step, { gate }).state;
+    if (!RD.presentable(readiness)) return false;
+    return require("../workflow-state/plan-approval-check").checkPlanApproval(sid, step, { gate }).verdict === "unapproved";
+  } catch (_) {
+    return false;
+  }
+}
+
+// recordEntries(sid, entries, writer) -> the number of presentation records written (#2935 S4): one
+// per entry naming the session's own plan file, with the plan's contentSha hashed here, outside the
+// Stop hook, so the record holds the plan as it was when its line was shown. Never throws.
+function recordEntries(sid, entries, writer) {
+  let n = 0;
+  if (!isSessionId(sid)) return n;
+  for (const e of Array.isArray(entries) ? entries : []) {
+    try {
+      if (!e || !PLAN_ARTIFACT_NAMES.includes(e.stage) || typeof e.path !== "string" || !e.path) continue;
+      const RC = require("./presentation-receipt");
+      if (!RC.samePath(e.path, RC.approvalArtifactPath(sid, e.stage))) continue;
+      const contentSha = require("../workflow-state/completion-approval").computeContentSha(e.path);
+      if (!contentSha) continue;
+      const step = require("../workflow-state/plan-step-table").stepForSuffix(e.stage);
+      const rec = require("./presentation-record").writeRecord(sid, e.stage, {
+        link: { url: e.url, path: e.path, reason: e.reason }, identity: { contentSha }, writer,
+        awaitsSentinel: awaitsSentinelOf(sid, step, e),
+      });
+      if (rec) n += 1;
+    } catch (_) { /* a record not written reads as not presented: CONFIRM asks to present again */ }
+  }
+  return n;
+}
+
 module.exports = {
   REASONS,
+  recordEntries,
+  awaitsSentinelOf,
   REASON_TEXT,
   UNPUBLISHABLE_REASONS,
   PLAN_LINK_COMMAND,

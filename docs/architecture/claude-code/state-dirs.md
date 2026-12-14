@@ -341,7 +341,8 @@ renaming it needs a migration. Rule:
   cleaned up automatically. Before #3205 the sweep read such a record as an
   expired state and deleted it, so `/migrate` asked for the migration again. A
   `.json` whose stem is not a session id (a sidecar such as
-  `<sid>.confirm-plan-receipt-<stage>.json`) is never read as state: it is kept
+  `<sid>.confirm-plan-receipt-<member>.json`, or the presentation record
+  `<sid>.presentation-record-<member>.json` of `hooks/lib/presentation-record.js`, #2935) is never read as state: it is kept
   while `<owner>.json` exists (owner = the stem before the first dot), and
   removed after 30 days by mtime otherwise. A record meant to last therefore
   keeps a dot out of its name: with a dot it falls under this mtime rule. Before #2804 a SessionStart in any

@@ -42,7 +42,9 @@ function continueAndMark(check) {
 function limitAndCarry(check) {
   const s = R.sessionAt("outline", { tag: 8111 });
   const { close } = H.decidable(s, ["outline"]);
-  const run = (active) => H.stopOf(s, H.turn(s, ["outline"], [A("a-anchor", T(close))]), { active, last: close });
+  // #2935 b2: an active Stop continues the same prompt turn (no UserPromptSubmit), so the re-presentation
+  // is a new version of the same record and its receipt keeps the record's continuedAt.
+  const run = (active) => H.stopOf(s, H.turn(s, ["outline"], [A("a-anchor", T(close))], { samePromptTurn: active }), { active, last: close });
   const first = run(true);
   const mark = H.rcpt(s.sid, "outline") && H.rcpt(s.sid, "outline").continuedAt;
   let continues = H.isContinue(first, "outline") ? 1 : 0;
@@ -58,15 +60,19 @@ function limitAndCarry(check) {
   fs.appendFileSync(s.plan, "\nedited after the first continue\n");
   // #2961: settle the audit again on the changed plan, so the re-presentation stays presentable.
   require("../../lib/pre-confirm-audit-settle").trySettle(s.sid, "outline", "CONTINUE");
-  const st = run(true);
-  check("d: a changed plan (new contentSha) drops the mark: continues again", H.isContinue(st, "outline") && H.marked(s.sid, "outline"), { rc: st.rc, out: st.out });
+  // #2935 b2: the cap belongs to the record (one prompt turn), not to the contentSha. Inside the same
+  // prompt turn the changed plan stays capped; its presentation in a new prompt turn re-arms.
+  const same = run(true);
+  check("d: a changed plan inside the same prompt turn stays capped: exit 0, stdout empty", H.silent(same), { rc: same.rc, out: same.out });
+  const st = H.stopOf(s, H.turn(s, ["outline"], [A("a-anchor", T(close))]), { active: true, last: close });
+  check("d: a changed plan presented in a new prompt turn (a new record): continues again", H.isContinue(st, "outline") && H.marked(s.sid, "outline"), { rc: st.rc, out: st.out });
 
   const s2 = R.sessionAt("outline", { tag: 8112 });
   const d2 = H.decidable(s2, ["outline"]);
   const a = H.stopOf(s2, d2.tp, { active: true, last: d2.close });
   const b = H.stopOf(s2, H.turn(s2, ["outline"], [A("a-anchor", T(d2.close))]), { active: false, last: d2.close });
   check("f: active continue, then a new user turn (active=false) with the same plan: continues again", H.isContinue(a, "outline") && H.isContinue(b, "outline"), { a: a.rc, b: b.rc, out: b.out });
-  const c = H.stopOf(s2, H.turn(s2, ["outline"], [A("a-anchor", T(d2.close))]), { active: true, last: d2.close });
+  const c = H.stopOf(s2, H.turn(s2, ["outline"], [A("a-anchor", T(d2.close))], { samePromptTurn: true }), { active: true, last: d2.close });
   check("f: the active=false continue left a fresh mark: the next active Stop is capped", H.silent(c), { rc: c.rc, out: c.out });
 }
 
@@ -74,8 +80,7 @@ function limitAndCarry(check) {
 function activeBlock(check) {
   const s = R.sessionAt("outline", { tag: 8121 });
   const p = R.linesFor(s.sid, "outline");
-  const seeded = { absPath: p.plan, link: { kind: "url", value: p.url }, contentSha: R.sha256(p.plan), anchorUuid: "a-old", writtenAt: new Date().toISOString() };
-  R.writeReceiptRaw(s.sid, "outline", seeded);
+  R.writeReceiptRaw(s.sid, "outline", R.seededReceiptBody(s.sid, "outline"));
   const before = fs.readFileSync(R.receiptPath(s.sid, "outline"), "utf8");
   const last = H.closing(s, ["outline"]) + "\n\n" + H.QUESTION;
   const st = H.stopOf(s, H.turn(s, ["outline"], [A("a-anchor", T(last))]), { active: true, last });

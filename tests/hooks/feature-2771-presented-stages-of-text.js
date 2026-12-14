@@ -3,8 +3,8 @@
 // Tests: hooks/lib/confirm-continuation.js
 // Tags: TL1, hooks, confirm-plan, presentation-receipt, confirm-continuation, scope:issue-specific
 // #2771 D3b: presentedArtifactsOfText judges a given last text over the given stages only, and
-// presentedArtifacts keeps its textOnlyAnchor gate in front of it. gateFor / linkFor are injected,
-// so no gate probe and no git lookup runs.
+// presentedArtifacts keeps its textOnlyAnchor gate in front of it. gateFor is injected, so no gate
+// probe runs; the link comes from the presentation record (#2935), so no git lookup runs.
 "use strict";
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
@@ -55,6 +55,10 @@ X.F.writeState(sid, { workflow_init: "complete", clarify_intent: "complete", res
 // #2961: only a stage whose pre-confirm audit admits it is presentable; settle both on the plans as written.
 const PCAS = require("../lib/pre-confirm-audit-settle");
 for (const st of ["intent", "outline"]) assert.ok(PCAS.trySettle(sid, st, "CONTINUE"), `fixture: ${st} audit settled`);
+// #2935: a stage is presented only through the presentation record plan-link wrote in this prompt turn.
+const R = require("./feature-2729-presentation-receipt/fixture");
+R.newPromptTurn(sid);
+for (const st of ["intent", "outline"]) R.recordPresentation(sid, st);
 const L = { intent: X.linesFor(sid, "intent"), outline: X.linesFor(sid, "outline") };
 const BOTH = "Here are the plans.\n\n" + L.intent.urlLine + "\n" + L.outline.urlLine;
 const OUTLINE_ONLY = "Here is the plan.\n\n" + L.outline.urlLine;
@@ -73,8 +77,11 @@ caseBegin("presented-stages-of-text-normal", "hooks/lib/confirm-continuation.js"
   const r = ofText(OUTLINE_ONLY, ["outline"]);
   check("presentedArtifactsOfText: text closing on the outline line, stages [outline] -> [outline]", exactly(r, ["outline"]), r);
   const p = Array.isArray(r) ? r[0] : null;
-  check("presentedArtifactsOfText: the entry carries absPath, a url receiptLink and contentSha",
-    p && path.resolve(p.absPath) === path.resolve(L.outline.plan) && p.receiptLink && p.receiptLink.kind === "url" && typeof p.contentSha === "string" && p.contentSha !== "", p);
+  // #2935: the content identity lives in the entry's presentation record, not on the entry.
+  const sha = p && p.record && Array.isArray(p.record.versions) && p.record.versions.length
+    ? (p.record.versions[p.record.versions.length - 1].identity || {}).contentSha : undefined;
+  check("presentedArtifactsOfText: the entry carries absPath, a url receiptLink and its record's contentSha",
+    p && path.resolve(p.absPath) === path.resolve(L.outline.plan) && p.receiptLink && p.receiptLink.kind === "url" && typeof sha === "string" && sha !== "", p);
   const both = ofText(BOTH, ["intent", "outline"]);
   check("presentedArtifactsOfText: text closing on both lines, stages [intent, outline] -> both", exactly(both, ["intent", "outline"]), both);
 }
@@ -98,6 +105,8 @@ caseBegin("presented-stages-of-text-not-presented", "hooks/lib/confirm-continuat
   const r2 = ofText(OUTLINE_ONLY, ["outline"], { gateFor: () => "OFF" });
   check("presentedArtifactsOfText: the stage's gate is OFF -> []", exactly(r2, []), r2);
   const s = X.sessionAt("outline", { tag: 2772, approved: true });
+  R.newPromptTurn(s.sid);
+  R.recordPresentation(s.sid, "outline");
   const r3 = call("presentedArtifactsOfText", { sid: s.sid, lastText: "Here.\n\n" + s.urlLine, stages: ["outline"], gateFor: gateOn, linkFor });
   check("presentedArtifactsOfText: an approved stage -> []", exactly(r3, []), r3);
 }

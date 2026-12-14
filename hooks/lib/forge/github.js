@@ -135,7 +135,7 @@ const codehostGithub = {
       return { state: "UNKNOWN", number: "" };
     }
   },
-  // { state, number, mergeState, url, error } in one gh call (./merge-state.js). gh is
+  // { state, number, mergeState, url, headSha, error } in one gh call (./merge-state.js). gh is
   // spawned directly (no bash wrapper) so the timeout kills the gh process itself.
   mergeStateForBranch(repoDir, opts) {
     const ms = require("./merge-state");
@@ -150,7 +150,7 @@ const codehostGithub = {
     }
     const failure = ms.spawnFailure(r, "gh", timeoutMs);
     if (failure) return ms.unknownMergeState(failure);
-    if (isNoPrResult(r)) return { state: "NONE", number: "", mergeState: "", url: "", error: "" };
+    if (isNoPrResult(r)) return ms.noneMergeState();
     if (r.status !== 0) return ms.unknownMergeState(String(r.stderr || "").trim() || `gh exited ${r.status}`);
     try {
       const pr = JSON.parse(String(r.stdout || "").trim());
@@ -161,6 +161,7 @@ const codehostGithub = {
         number: Number.isInteger(pr.number) ? String(pr.number) : "",
         mergeState: String(pr.mergeStateStatus || "").toUpperCase(),
         url: typeof pr.url === "string" ? pr.url : "",
+        headSha: ms.headShaOf(pr.headRefOid),
         error: "",
       }, pr.headRefOid);
     } catch (e) {

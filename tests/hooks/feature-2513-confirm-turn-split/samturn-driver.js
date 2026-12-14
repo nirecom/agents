@@ -99,8 +99,11 @@ for (const [label, prev] of [["previous turn ends on the link", (s) => [A("a-anc
   ok(`${STAGE} C5 receipt, ${label} — the receipt is consumed`, w && !has(s.sid), "receipt left");
 }
 // C6 a broken receipt: deny, and the file is removed so a re-presentation can write it again.
-for (const [label, body] of [["not JSON", "{not json"], ["contentSha missing", { absPath: "x", link: { kind: "path", value: "x" }, anchorUuid: "a" }],
-  ["link not url/path", { absPath: "x", link: { kind: "other", value: "x" }, contentSha: "x", anchorUuid: "a" }]]) {
+// #2935 receipt shape: a body without recordId/identity is a legacy receipt (read as absent), so the
+// broken bodies keep both and break another field.
+const C6_BASE = { recordId: "r", identity: { contentSha: "x" }, absPath: "x", link: { kind: "path", value: "x" }, anchorUuid: "a", writtenAt: new Date().toISOString() };
+for (const [label, body] of [["not JSON", "{not json"], ["writtenAt missing", Object.assign({}, C6_BASE, { writtenAt: undefined })],
+  ["link not url/path", Object.assign({}, C6_BASE, { link: { kind: "other", value: "x" } })]]) {
   const s = fresh();
   writeRaw(s.sid, body);
   expectDeny(`${STAGE} C6 broken receipt (${label})`, runHook(s, sameTurn(s)), s);

@@ -60,7 +60,8 @@ const lastWriteAt = (sid, step) => {
 const lastFinding = (sid) => { const f = R.findings(sid); return f.length ? f[f.length - 1] : null; };
 const detailOf = (f) => (f && typeof f.detail === "string" ? f.detail : "");
 const ABSENT_RE = /absent|missing|not exist|exists[=:] ?false/i;
-const present = (s, stage, text) => R.stop(s.sid, R.presentTurn(s, [stage], (text || "Here is the plan.\n\n") + s.urlLine));
+// #2935: every presentation turn here ran bin/plan-link, so the Stop has a record to convert.
+const present = (s, stage, text) => R.stop(s.sid, R.presentTurn(s, [stage], (text || "Here is the plan.\n\n") + s.urlLine, { record: true }));
 // echo(sid, stage, opts): #2853 gates a plan CONFIRM on the stage's pre-confirm audit before the receipt
 // check this test is about, so the audit is settled CONTINUE on the current plan right before each echo.
 const PCAS = require("../lib/pre-confirm-audit-settle");
@@ -82,7 +83,7 @@ caseBegin("sweep-keeps-written-receipt", "hooks/confirm-checkpoint.js");
     { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "eb1", content: e1.reason || "denied", is_error: true }] }, uuid: "u-eb1" },
     { type: "user", origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification>agent done</task-notification>" }, uuid: "u-notif" },
   ]);
-  const tp = R.presentTurn(b, ["outline"], "Here is the outline again.\n\n" + b.urlLine, { before, anchorUuid: "a-anchor" });
+  const tp = R.presentTurn(b, ["outline"], "Here is the outline again.\n\n" + b.urlLine, { before, anchorUuid: "a-anchor", record: true });
   const st = R.stop(b.sid, tp);
   check("scenario: Stop continues for the CONFIRM echo", st.continued, show({ rc: st.rc, out: st.out }));
   check("scenario: Stop writes the outline receipt", R.receiptExists(b.sid, "outline"), "no receipt");
@@ -107,7 +108,14 @@ caseBegin("session-downstream-receipt-key", "hooks/confirm-checkpoint.js");
   R.F.writeState(downSid, steps, [], top);
   R.F.writeState(downSid, steps, [{ step: "clarify_intent" }], top);
   const L = R.linesFor(firstSid, "outline");
+  // #2961: the Stop presents a stage only once its pre-confirm audit is settled on the plan.
+  require("../lib/pre-confirm-audit-settle").trySettle(downSid, "outline", "CONTINUE");
   R.turnMarker(downSid, "outline", L.plan);
+  // #2935: plan-link run by the downstream session records the first_session_id-named plan under its own sid.
+  R.newPromptTurn(downSid);
+  require("../../hooks/lib/presentation-record").writeRecord(downSid, "outline", {
+    link: { url: L.url, path: L.plan }, identity: { contentSha: R.sha256(L.plan) }, writer: "fixture-plan-link", awaitsSentinel: true,
+  });
   const tp = R.writeTranscript(downSid, [U("write the plan", "u-d1"), A("a-dw", W(L.plan, "dw1")), TR("dw1", "u-dtr"), A("a-danchor", T("Here is the outline.\n\n" + L.urlLine))]);
   const st = R.stop(downSid, tp);
   check("downstream: Stop continues for the CONFIRM echo", st.continued, show({ rc: st.rc, out: st.out }));
@@ -250,7 +258,7 @@ caseEnd();
 
 const PLAN = path.join(SCRATCH, "unit-plan.md");
 fs.writeFileSync(PLAN, "# Outline\n");
-const FIELDS = { absPath: PLAN, link: { kind: "url", value: "https://example.invalid/test-owner/test-repo/blob/main/unit-plan.md" }, contentSha: "a".repeat(64), anchorUuid: "x" };
+const FIELDS = { absPath: PLAN, link: { kind: "url", value: "https://example.invalid/test-owner/test-repo/blob/main/unit-plan.md" }, recordId: "rec-unit", identity: { contentSha: "a".repeat(64) }, anchorUuid: "x" };
 
 caseBegin("receipt-log-lines", "hooks/lib/presentation-receipt.js");
 {

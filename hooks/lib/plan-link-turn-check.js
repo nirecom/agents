@@ -161,9 +161,11 @@ function stripFencedCode(text) {
   return out.join("\n");
 }
 
-// shown(link, text) -> null when the stage needs nothing, else whether the reply shows it outside a code fence.
+// shown(link, text) -> null when the stage needs nothing, else whether the reply shows it outside a code
+// fence. A link marked unrecorded (#2935: no presentation record) is never shown.
 function shown(link, text) {
   if (!link || typeof link !== "object") return null;
+  if (link.unrecorded === true) return false;
   const prose = stripFencedCode(text);
   if (typeof link.url === "string" && link.url) return containsLink(prose, link.url, { bareOnly: true });
   if (typeof link.path !== "string" || !link.path) return null;
@@ -176,10 +178,15 @@ const ARTIFACT_ALT = PLAN_ARTIFACT_NAMES.join("|");
 const URL_LINE_RE = new RegExp(`^(?:${ARTIFACT_ALT}): https?://\\S+(?: \\(\`[^\`]+\`\\))?$`);
 const NO_URL_LINE_RE = new RegExp(`^((?:${ARTIFACT_ALT}): (?:\`[^\`]+\` \\(no URL|\\(unavailable): ` +
   `(${Object.values(REASONS).join("|")})\\))(?: — (.*))?$`);
+// The member labels that are not plan artifact names (#2935: `pr`, the release's PR line
+// `pr: <url> (#<N> <headSha7>)`, hooks/lib/pr-link.js) close a link run the same way.
+const OTHER_LABELS = require("./presentation-members").LABELS.filter((l) => !PLAN_ARTIFACT_NAMES.includes(l));
+const PR_LINE_RE = /^pr: (https?:\/\/\S+) \(#(\d+) ([0-9a-f]{7})\)$/;
 
-// planLinkLineBare(line) -> the entryLine part of a plan-link output line, or null for anything else.
+// planLinkLineBare(line) -> the entryLine part of a link output line, or null for anything else.
 function planLinkLineBare(line) {
   if (URL_LINE_RE.test(line)) return line;
+  if (OTHER_LABELS.includes("pr") && PR_LINE_RE.test(line)) return line;
   const m = line.match(NO_URL_LINE_RE);
   if (!m || (m[3] !== undefined && m[3] !== REASON_TEXT[m[2]])) return null;
   return m[1];
@@ -189,7 +196,8 @@ function planLinkLineBare(line) {
 // run of plan-link lines (blank lines between them allowed) that holds the line of link.stage
 // (any spelling of its local path). Several stages presented together close on one run.
 function inTrailingLinkRun(lastText, link) {
-  if (!link || typeof link !== "object" || !PLAN_ARTIFACT_NAMES.includes(link.stage)) return false;
+  if (!link || typeof link !== "object") return false;
+  if (!PLAN_ARTIFACT_NAMES.includes(link.stage) && !(link.stage === "pr" && OTHER_LABELS.includes("pr"))) return false;
   const raw = trimmedLines(typeof lastText === "string" ? lastText : "");
   const block = new Set();
   let last = raw.length - 1;
@@ -204,6 +212,17 @@ function inTrailingLinkRun(lastText, link) {
   const prose = trimmedLines(stripFencedCode(raw.join("\n"))).join("\n");
   if (!tail || !(prose === tail || prose.endsWith("\n" + tail))) return false;
   const { stage, url, reason } = link;
+  if (stage === "pr") {
+    // The URL, the #<N> and the head SHA shown must all be the record's (link.number, link.headShas).
+    const number = String(link.number || "");
+    const shas = (Array.isArray(link.headShas) ? link.headShas : [])
+      .filter((s) => typeof s === "string" && /^[0-9a-f]{7,}$/.test(s)).map((s) => s.slice(0, 7));
+    if (typeof url !== "string" || url === "" || !/^\d+$/.test(number) || shas.length === 0) return false;
+    return [...block].some((b) => {
+      const m = b.match(PR_LINE_RE);
+      return !!m && m[1] === url && m[2] === number && shas.includes(m[3]);
+    });
+  }
   if (typeof url === "string" && url) {
     // The URL names the published plan on its own; the inline-code path after it is optional, but when
     // the link knows its path the path shown must be one of that path's spellings.
@@ -264,4 +283,5 @@ module.exports = {
   shown,
   shownInTurn,
   inTrailingLinkRun,
+  PR_LINE_RE,
 };

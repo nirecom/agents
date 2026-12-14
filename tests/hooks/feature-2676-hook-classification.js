@@ -35,7 +35,7 @@ const { loaded, armsLimit, LIMIT_MS, SESSION, limitAsk, decided } = require("./f
 
 // Fixed by the plan (Step 5 arms the heavy hooks; Step 2 names the rewrite / display-only hooks).
 const HEAVY = ["scan-outbound", "workflow-gate", "enforce-worktree", "confirm-forge-target-ownership", "check-cross-platform"];
-const NON_ALLOW_DENY = ["rtk-rewrite", "subagent-dispatch-prompt", "show-user-verified-context", "jev-shadow-pre"];
+const NON_ALLOW_DENY = ["rtk-rewrite", "subagent-dispatch-prompt", "jev-shadow-pre"];
 
 const registeredHooks = () => [...new Set(table.registrations().map((reg) => reg.hook))];
 

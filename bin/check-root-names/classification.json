@@ -206,6 +206,7 @@
     {"file":"hooks/enforce-worktree/main-worktree-allows/worker-script.js","allow":["AGENTS_MAIN_ROOT","TARGET_MAIN_ROOT"],"forms":["own-script-root-form"],"reason":"matches the variable name inside command text; handles the main worktree of the repository it works on; takes its checkout from the audited resolver instead of the standard form"},
     {"file":"hooks/enforce-worktree/worker-dispatch-write.js","allow":["TARGET_MAIN_ROOT"],"forms":[],"reason":"handles the main worktree of the repository it works on"},
     {"file":"hooks/lib/allow-command-list.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"matches the variable name inside command text"},
+    {"file":"hooks/lib/confirm-continuation.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
     {"file":"hooks/lib/comment-block-review/config.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"the standalone CLI reads its .env from the agents main worktree, as bash _load_env_resolve did"},
     {"file":"hooks/lib/lang-config.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"documents where the language config is read from"},
     {"file":"hooks/block-main-audit-verdict.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"matches the variable name inside command text"},

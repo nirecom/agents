@@ -12,9 +12,10 @@ const { isCommandTool, commandListOf } = require("../tool-command-text");
 
 const STANDALONE_BASH = Object.freeze([Object.freeze({ tool: "Bash", shape: "standalone-echo" })]);
 
-// [name, options] — name is the part after `WORKFLOW_`; prefix entries take a step suffix.
+// [name, options] — name is the part after `WORKFLOW_`; prefix entries take a step suffix. presents
+// names the presentation member the sentinel approves (hooks/lib/presentation-members.js, #2935).
 const ROWS = [
-  ["USER_VERIFIED"],
+  ["USER_VERIFIED", { presents: "user_verification" }],
   ["CLARIFY_INTENT_NOT_NEEDED"],
   ["WRITE_TESTS_NOT_NEEDED", { declaredReleases: [{ id: "confirm-tests-off", hook: "gate-plan-skip-sentinel" }] }],
   ["REVIEW_SECURITY_NOT_NEEDED"],
@@ -23,9 +24,9 @@ const ROWS = [
   ["ENFORCE_WORKTREE_OFF_EMERGENCY"],
   ["ENFORCE_WORKFLOW_OFF_EMERGENCY"],
   ["ISSUE_CLOSE_VERIFIED"],
-  ["CONFIRM_INTENT"],
-  ["CONFIRM_OUTLINE"],
-  ["CONFIRM_DETAIL"],
+  ["CONFIRM_INTENT", { presents: "intent" }],
+  ["CONFIRM_OUTLINE", { presents: "outline" }],
+  ["CONFIRM_DETAIL", { presents: "detail" }],
   ["RUN_TESTS_UNRUNNABLE_ACCEPTED", { acceptKind: "run-tests-unrunnable" }],
   ["RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED", { acceptKind: "run-tests-baseline-unobserved" }],
   ["RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED"],
@@ -50,6 +51,7 @@ function entryOf([name, opts = {}]) {
     declaredReleases: Object.freeze((opts.declaredReleases || []).map((r) => Object.freeze({ ...r }))),
   };
   if (opts.acceptKind) entry.acceptKind = opts.acceptKind;
+  if (opts.presents) entry.presents = opts.presents;
   return Object.freeze(entry);
 }
 

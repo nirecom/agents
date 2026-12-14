@@ -214,11 +214,6 @@ const ORACLE = {
       return { input: bash('doc-append "an English line"'), env: { CLAUDE_PROJECT_DIR: repo }, cwd: repo };
     } },
   ] },
-  "show-user-verified-context": { kind: "non-allow-deny", probes: [
-    { label: "USER_VERIFIED sentinel: context shown", want: NO_DECISION,
-      input: bash('echo "<<WORKFLOW_USER_VERIFIED: fixture>>"'), setup: () => ({ env: withFakeGh() }) },
-    { label: "ordinary command: nothing shown", want: NO_DECISION, input: bash("git status"), setup: () => ({ env: withFakeGh() }) },
-  ] },
   "confirm-checkpoint": { kind: "allow-deny", probes: [
     { label: "CONFIRM_INTENT without the plan-link line", want: "deny", setup: (context) => confirmProbe(context) },
     // #2724 made a CONFIRM echo without a session fail-closed (deny), so the permitted probe has no sentinel.

@@ -35,8 +35,9 @@ if (require.main === module) {
 
   let resolveSessionId, isWorkflowStarted, isWorkflowOff, readState, getStatePath, incrementAlertRetryCount, writeAuditState, writeAuditStateCas, writeAlertState;
   let formatCumSevErrorReason, formatL2ArmedReason, formatWorktreeOffProposalReason;
-  let arbitrate, formatIntegratedReason;
+  let arbitrate, formatIntegratedReason, runStopBlocks;
   try {
+    ({ runStopBlocks } = require("./supervisor-guard/stop-blocks"));
     ({ resolveSessionId, isWorkflowStarted } = require("./workflow-state"));
     ({ isWorkflowOff } = require("./lib/session-markers"));
     ({ readState, getStatePath, incrementAlertRetryCount, writeAuditState, writeAuditStateCas, writeAlertState } = require("./lib/supervisor-state-writer"));
@@ -86,6 +87,11 @@ if (require.main === module) {
   // #2920: an aborted session is quiet the same way; the alert state is left untouched.
   try {
     if (require("./workflow-state/workflow-abort").isWorkflowAborted(sessionId)) process.exit(0);
+  } catch (_) { /* fail-open */ }
+  // #2935 S8: the confirm guard's continue outranks every block below; the whole supervisor state is
+  // left as it was, so the deferred block fires on the first Stop after the presentation settles.
+  try {
+    if (require("./lib/stop-block-priority").yieldsToPresentation(sessionId)) process.exit(0);
   } catch (_) { /* fail-open */ }
 
   let state = null;
@@ -234,69 +240,12 @@ if (require.main === module) {
     // decision === "allow" or unrecognized: fall through to existing branches.
   }
 
-  // (2)
-  if (!userDialogTurn && cumSev === "error" && !TERMINAL_ALERT_PHASES.has(alertPhase)) {
-    if (tryIncrementFrozen()) process.exit(0);
-    const reason = withAuditLaunch(formatCumSevErrorReason(findings, sessionId, null, supervisorPath, stateFilePath, effectiveSupervisorStateSessionId));
-    try {
-      process.stdout.write(
-        JSON.stringify({ decision: "block", reason, systemMessage: `[EM Supervisor] block severity=error findings=${findings.length}` }) + "\n"
-      );
-    } catch (_) {}
-    process.exit(2);
-  }
-
-  // (3)
-  if (!userDialogTurn && (hangDetected || alertArmedAt) && !TERMINAL_ALERT_PHASES.has(alertPhase)) {
-    if (tryIncrementFrozen()) process.exit(0);
-    const cause = hangDetected ? "sentinel-hang" : "scheduled-review";
-    const reason = withAuditLaunch(formatL2ArmedReason(cause, sessionId, null, supervisorPath, stateFilePath, effectiveSupervisorStateSessionId));
-    try {
-      process.stdout.write(JSON.stringify({ decision: "block", reason }) + "\n");
-    } catch (_) {}
-    process.exit(2);
-  }
-
-  // Audit WARN surface (sub-step 2d): after alert blocking branches, before advisory branch (4).
-  // Precedence: audit BLOCK > C3 > alert BLOCK > audit WARN > alert advisory. Stash was set in Phase B above.
-  if (pendingAuditWarnContext !== null) {
-    try {
-      process.stdout.write(JSON.stringify({ additionalContext: pendingAuditWarnContext }) + "\n");
-    } catch (_) {}
-    process.exit(0);
-  }
-
-  // (4) advisory for cumSev=warning or cumSev=notice — legacy layer2 backward-compat only.
-  // New alert-format state (state.alert) skips this branch; only old layer2 state files trigger it.
-  if (!userDialogTurn && (cumSev === "warning" || cumSev === "notice") && !TERMINAL_ALERT_PHASES.has(alertPhase) &&
-      isLegacyLayer2State) {
-    const additionalContext = formatCumSevErrorReason(findings, sessionId, null, supervisorPath, stateFilePath, effectiveSupervisorStateSessionId);
-    try {
-      process.stdout.write(JSON.stringify({ additionalContext }) + "\n");
-    } catch (_) {}
-    process.exit(0);
-  }
-
-  // (audit) Phase A: shift-left arm (#2256 S3/S4/S6), delegated whole to
-  // supervisor-guard/audit-arm.js evaluatePhaseA (standalone mode, #2698 suppression window).
-  if (evaluatePhaseA) {
-    let reason = null;
-    try {
-      const result = evaluatePhaseA(effectiveSupervisorStateSessionId, state, {
-        ...phaseACtx(),
-        auditPhase,
-        mode: "standalone",
-      });
-      reason = result && result.reason ? result.reason : null;
-    } catch (_) { reason = null; }
-    if (reason) {
-      try {
-        process.stdout.write(JSON.stringify({ decision: "block", reason }) + "\n");
-      } catch (_) {}
-      process.exit(2);
-    }
-  }
-
-  // (5)
-  process.exit(0);
+  // (2) / (3) / audit WARN / (4) / audit Phase A / (5): hooks/supervisor-guard/stop-blocks.js.
+  runStopBlocks({
+    userDialogTurn, cumSev, findings, alertPhase, hangDetected, alertArmedAt, isLegacyLayer2State,
+    pendingAuditWarnContext, terminalPhases: TERMINAL_ALERT_PHASES,
+    reasonArgs: () => [sessionId, null, supervisorPath, stateFilePath, effectiveSupervisorStateSessionId],
+    formatCumSevErrorReason, formatL2ArmedReason, tryIncrementFrozen, withAuditLaunch, evaluatePhaseA,
+    phaseA: () => [effectiveSupervisorStateSessionId, state, { ...phaseACtx(), auditPhase, mode: "standalone" }],
+  });
 }

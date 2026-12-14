@@ -28,6 +28,10 @@ const grow = (...more) => {
 
 // 1. Plan presentation turn: the plan is written and the anchor text closes on the plan-link line.
 X.turnMarker(s.sid, STAGE, s.plan);
+// #2935: plan-link records the presentation in this prompt turn; the Stop resolves no link itself.
+const R = require("../feature-2729-presentation-receipt/fixture");
+R.newPromptTurn(s.sid);
+R.recordPresentation(s.sid, STAGE, { link: R.recordLinkOf(s.sid, STAGE, s.line) });
 grow(U("write the plan", "u-prompt"), A("a-write", W(s.plan)), TR("w1", "u-tr"), A("a-anchor", T("Here is the plan.\n\n" + s.line)));
 const first = X.runStop(s.sid, tp);
 check(`${L} — the first Stop blocks with the continue prompt`,

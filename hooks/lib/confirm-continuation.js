@@ -40,58 +40,64 @@ function gateForFrom(timeoutMsFor) {
   };
 }
 
-// presentedArtifactsOfText({sid, lastText, stages, plansDir, timeoutMsFor, gateFor, linkFor}) ->
-// [{stage, absPath, reason, receiptLink, contentSha}] among `stages` (plan artifact names; `stage` in
-// each entry is the artifact name too), judging `lastText` as the turn's last text block. gateFor
-// (step -> gate) and linkFor (absPath -> link) let the caller share one probe per step and one git
-// lookup per file; without gateFor the gate is probed within timeoutMsFor().
-// receiptLink is null when the plan has no link that may stand for it (not published).
-// readinessFor (sid, step -> state, #2961) drops a stage that is not presentable; without it, the
-// same stageReadiness is built from the gate lookup, so no caller judges a mid-turn differently.
-function presentedArtifactsOfText({ sid, lastText, stages, plansDir, timeoutMsFor, gateFor, linkFor, readinessFor } = {}) {
+// presentedArtifactsOfText({sid, lastText, stages, timeoutMsFor, gateFor, readinessFor}) ->
+// [{stage, absPath, reason, receiptLink, record}] among `stages` (plan artifact names, which are the
+// member names), judging `lastText` as the turn's last text block. A plan is presented when its
+// presentation record of the current prompt turn (#2935, written by bin/plan-link or the
+// after-write) is unspent and its line closes the text: the Stop hashes no file and resolves no
+// link (#2791). gateFor (step -> gate) shares one probe per step; without it the gate is probed
+// within timeoutMsFor(). receiptLink is null when the record's link may not stand for the plan.
+// readinessFor (sid, step -> state, #2961) drops a stage that is not presentable.
+function presentedArtifactsOfText({ sid, lastText, stages, timeoutMsFor, gateFor, readinessFor } = {}) {
   if (typeof lastText !== "string" || !lastText || !Array.isArray(stages)) return [];
   const gate = typeof gateFor === "function" ? gateFor : gateForFrom(timeoutMsFor);
-  const linkOf = typeof linkFor === "function" ? linkFor : (p) => PL.linkForFile(p, plansDir ? { plansDir } : {});
   const RD = require("./presentation-readiness");
   const readiness = typeof readinessFor === "function" ? readinessFor : RD.readinessForFrom(gate);
   const { checkPlanApproval } = require("../workflow-state/plan-approval-check");
-  const { computeContentSha } = require("../workflow-state/completion-approval");
+  const { readRecord } = require("./presentation-record");
+  const turn = require("./prompt-turn-id").readPromptTurn(sid);
+  const turnId = turn ? turn.turnId : null;
   const out = [];
   for (const artifact of PLAN_ARTIFACT_NAMES) {
     if (!stages.includes(artifact)) continue;
+    const record = readRecord(sid, artifact);
+    if (!record || (typeof record.spentAt === "string" && record.spentAt) || record.turnId !== turnId) continue;
     const absPath = approvalArtifactPath(sid, artifact);
     if (!absPath || !fs.existsSync(absPath)) continue;
-    const link = linkOf(absPath);
+    const link = record.link || {};
     if (!inTrailingLinkRun(lastText, Object.assign({ stage: artifact }, link))) continue;
     const step = stepForSuffix(artifact);
     const g = gate(step);
     if (g === "OFF") continue;
     if (checkPlanApproval(sid, step, { gate: g }).verdict !== "unapproved") continue;
     if (!RD.presentable(readiness(sid, step))) continue;
-    out.push({ stage: artifact, absPath, reason: link.reason || null, receiptLink: PL.receiptLinkOf(link), contentSha: computeContentSha(absPath) });
+    out.push({ stage: artifact, absPath, reason: link.reason || null, receiptLink: PL.receiptLinkOf(link), record });
   }
   return out;
 }
 
-// presentedArtifacts({sid, tail, plansDir, timeoutMsFor, gateFor, linkFor, readinessFor}):
-// presentedArtifactsOfText over every plan artifact, for a tail whose last assistant entry is its
-// text-only last text entry.
-function presentedArtifacts({ sid, tail, plansDir, timeoutMsFor, gateFor, linkFor, readinessFor } = {}) {
+// presentedArtifacts({sid, tail, timeoutMsFor, gateFor, readinessFor}): presentedArtifactsOfText over
+// every plan artifact, for a tail whose last assistant entry is its text-only last text entry.
+function presentedArtifacts({ sid, tail, timeoutMsFor, gateFor, readinessFor } = {}) {
   if (!textOnlyAnchor(tail)) return [];
-  return presentedArtifactsOfText({ sid, lastText: tail.lastTextBlock, stages: PLAN_ARTIFACT_NAMES, plansDir, timeoutMsFor, gateFor, linkFor, readinessFor });
+  return presentedArtifactsOfText({ sid, lastText: tail.lastTextBlock, stages: PLAN_ARTIFACT_NAMES, timeoutMsFor, gateFor, readinessFor });
 }
 
-// continuationArtifact(presented, currentArtifact) -> the plan artifact name the Stop hook asks to
-// echo, or null: among the plans that have a receipt link, the current step's, else the only one.
-function continuationArtifact(presented, currentArtifact) {
+// continuationArtifact(presented, current) -> the member the Stop hook asks to echo, or null: only
+// the current member (currentMember), and only when this turn formed its receipt (#2935 S6). A
+// receipt of another member keeps its one continue for the turn its member is current.
+function continuationArtifact(presented, current) {
   const linked = (Array.isArray(presented) ? presented : []).filter((p) => p && p.receiptLink);
-  if (linked.some((p) => p.stage === currentArtifact)) return currentArtifact;
-  return linked.length === 1 ? linked[0].stage : null;
+  return current && linked.some((p) => p.stage === current) ? current : null;
 }
 
-function continueReason(artifact) {
-  const S = String(artifact).toUpperCase();
-  return withConvLang(`[confirm-plan] continue: as your next message, emit only echo "<<WORKFLOW_CONFIRM_${S}: {one-line summary}>>" — the presentation is recorded, so the approval dialog follows.`);
+// continueReason(member) -> the continue asking for the member's sentinel (sentinelOf, the
+// ask-protected SSOT), or null when the member has none.
+function continueReason(member) {
+  const name = require("./presentation-members").sentinelOf(member);
+  if (!name) return null;
+  const what = member === "user_verification" ? "the release check" : "the presentation";
+  return withConvLang(`[confirm-plan] continue: as your next message, emit only echo "<<WORKFLOW_${name}: {one-line summary}>>" — ${what} is recorded, so the approval dialog follows.`);
 }
 
 const CAUSE_TEXT = {
@@ -107,10 +113,26 @@ const CAUSE_TEXT = {
   "unverifiable-link": "the plan's link cannot be resolved",
   "unverifiable-content": "the plan file cannot be read",
   "check-threw": "the presentation check could not complete",
+  "spend-failed": "its presentation record could not be marked spent, so the approval is refused",
 };
 
-// presentAgainReason(artifact, cause) -> the Stop block and the CONFIRM deny reason, shared.
+// The release's PR (member user_verification): the identity is the PR head SHA, presented by bin/pr-link.
+const PR_CAUSE_TEXT = {
+  content: "the PR head moved after it was presented (a new commit, amend or rebase)",
+  "no-receipt": "no presentation of the PR is on record",
+  "unverifiable-head": "the PR head cannot be read from the forge now",
+};
+const PR_LINK_COMMAND = 'node "$AGENTS_MAIN_ROOT/bin/pr-link" --session $CLAUDE_CODE_SESSION_ID';
+
+// presentAgainReason(member, cause) -> the Stop block and the CONFIRM / USER_VERIFIED deny reason, shared.
 function presentAgainReason(artifact, cause) {
+  if (artifact === "user_verification") {
+    const why = PR_CAUSE_TEXT[cause] || CAUSE_TEXT[cause] || PR_CAUSE_TEXT["no-receipt"];
+    return withConvLang(`[confirm-plan] present the release PR again (${cause}): ${why}. ` +
+      `Run ${PR_LINK_COMMAND}, end the last text block of the turn with its pr: line as-is, with no text after ` +
+      "the line, and close the turn. When the turn end then returns \"[confirm-plan] continue:\", emit only the " +
+      "USER_VERIFIED echo as your next message; without that prompt, echo it after the user's reply.");
+  }
   const why = CAUSE_TEXT[cause] || CAUSE_TEXT["no-receipt"];
   return withConvLang(`[confirm-plan] present the ${artifact} plan again (${cause}): ${why}. ` +
     `Run ${PL.PLAN_LINK_COMMAND.replace("<step>", stepForSuffix(artifact))}, end the last text block of the turn with its output as-is, ` +
@@ -118,4 +140,4 @@ function presentAgainReason(artifact, cause) {
     "emit only the CONFIRM echo as your next message; without that prompt, echo the CONFIRM after the user's reply.");
 }
 
-module.exports = { presentedArtifacts, presentedArtifactsOfText, continuationArtifact, continueReason, presentAgainReason };
+module.exports = { presentedArtifacts, presentedArtifactsOfText, continuationArtifact, continueReason, presentAgainReason, PR_LINK_COMMAND };

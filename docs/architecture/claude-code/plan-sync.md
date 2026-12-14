@@ -181,6 +181,15 @@ reason, with a hint to run `bin/plan-sync-init`.
   it cannot (plan-sync off, not provisioned, host mismatch, …), the local path is the
   presentation and the content sha still catches any later edit
   ([settings/hooks.md](settings/hooks.md)).
+- **Presentation record (#2935).** The writers of the line (`bin/plan-link --step`,
+  `show-plan-link.js`, and for the PR `bin/pr-link` / `pr-created-link.js`) record what they
+  showed, outside the Stop hook: `<sid>.presentation-record-<member>.json` (`hooks/lib/presentation-record.js`),
+  with one version (content sha, or PR head SHA) per write in the same prompt turn. The Stop hook
+  forms the receipt from the version written at or before the presenting text, so it never hashes
+  the file and an edit after the URL line is not what the user approves (#2791). With an
+  undecidable tail it forms one only when every version of the turn is identical.
+  Not live-verified (#2791 Changes 3): the order of the plan-link write and the closing text was
+  checked only against transcript fixtures in tests, not in a live session.
 - **Breadcrumb `systemMessage`.** `show-plan-link.js` shows the user `[plan-file]` plus a
   `[plan-sync]` status line only when something needs attention: no URL for a reason other
   than the project-host verdict. A published plan or a held-back plan shows nothing extra.

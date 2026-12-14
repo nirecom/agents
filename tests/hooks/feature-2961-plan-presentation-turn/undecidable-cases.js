@@ -19,13 +19,21 @@ function probesOf(s) {
 }
 const closing = (s) => "The outline is written.\n\n" + s.urlLine;
 const stagesOf = (list) => list.map((p) => p.stage);
+// #2935: a stage is presented only from plan-link's presentation record in the current prompt turn,
+// so every session (the not-ready one too, so its "not presented" stays non-trivial) carries one.
+const at = (o) => {
+  const s = C.at("outline", o);
+  R.newPromptTurn(s.sid);
+  R.recordPresentation(s.sid, "outline", { link: R.recordLinkOf(s.sid, "outline", closing(s)) });
+  return s;
+};
 
 // presentedArtifactsOfText / presentedArtifacts without readinessFor: not-ready is not pushed.
 function presentedFallback() {
-  const ctl = C.at("outline");
+  const ctl = at();
   const got = CC().presentedArtifactsOfText(Object.assign({ sid: ctl.sid, lastText: closing(ctl), stages: ["outline"] }, probesOf(ctl)));
   assert.deepEqual(stagesOf(got), ["outline"], `fixture: the settled stage is presented ${show(got)}`);
-  const open = C.at("outline", { audit: false });
+  const open = at({ audit: false });
   const none = CC().presentedArtifactsOfText(Object.assign({ sid: open.sid, lastText: closing(open), stages: ["outline"] }, probesOf(open)));
   assert.deepEqual(stagesOf(none), [], `unsettled, no readinessFor: not presented ${show(none)}`);
   const anchor = { uuid: "a-anchor", type: "assistant", message: { role: "assistant", content: [{ type: "text", text: closing(open) }] } };
@@ -41,11 +49,11 @@ function undecidableUnwritten() {
     sid: s.sid, input: { last_assistant_message: closing(s) }, tail: null,
     markers: [{ suffix: "outline", absPath: s.plan }], deadline: Date.now() + 60000, active: false, probes: probesOf(s),
   });
-  const ctl = C.at("outline");
+  const ctl = at();
   const a = run(ctl);
   assert.deepEqual(stagesOf(a.written), ["outline"], `fixture: the settled stage is recorded ${show(a)}`);
   assert.ok(R.receiptExists(ctl.sid, "outline"), "fixture: the settled stage's receipt");
-  const open = C.at("outline", { audit: false });
+  const open = at({ audit: false });
   const b = run(open);
   assert.deepEqual(stagesOf(b.written), [], `unsettled: nothing recorded ${show(b)}`);
   assert.ok(!b.unrecorded.includes("outline"), `unsettled: not reported unrecorded (unwritten filter) ${show(b)}`);

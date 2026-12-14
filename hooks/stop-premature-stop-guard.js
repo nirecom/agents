@@ -41,6 +41,9 @@ const C4_EXEMPTIONS = [
   { id: "workflow-aborted",  phase: "session", test: (c, d) => d.isWorkflowAborted(c.sid) === true },
   // #2941: a PM session (archived included) has no workflow to nudge toward.
   { id: "pm-session", phase: "session", test: (c, d) => typeof d.isPmSession === "function" && d.isPmSession(c.sid) },
+  // #2935 S8: the confirm guard's continue outranks C4 and Jev while a presentation awaits its sentinel.
+  { id: "pending-presentation", phase: "session",
+    test: (c, d) => typeof d.yieldsToPresentation === "function" && d.yieldsToPresentation(c.sid) === true },
   { id: "delegated-reason",  phase: "next-step-output",
     test: (c, _d) => DELEGATED_REASONS.has(c.reason) },
   // #2277/#2650: a plan presentation turn with no CONFIRM echo from its continuation, or after a Deny, waits for approval.
@@ -59,12 +62,9 @@ const C4_EXEMPTIONS = [
     test: (c, _d) => typeof c.reason === "string" && c.reason.startsWith("workflow-aborted") },
 ];
 
-// Per-finding exemptions that apply to the mechanism-failure lane only. The
-// condition mirrors hooks/user-prompt-submit-mechanism-check.js and rests on
-// the same EXEMPTION_MATRIX row (pre-workflow-init's c4 column) (#2213).
-// Deliberate duplication: intent.md keeps the #2169 side untouched as the
-// reference implementation; tests/feature-2169-.../p-wiring.sh cross-checks
-// that the two agree.
+// Per-finding exemptions for the mechanism-failure lane only; mirrors hooks/user-prompt-submit-mechanism-check.js
+// on the same EXEMPTION_MATRIX row (pre-workflow-init's c4 column) (#2213). Deliberate duplication: the
+// #2169 side stays the reference; tests/feature-2169-.../p-wiring.sh cross-checks that the two agree.
 const C4_MECHANISM_EXEMPTIONS = [
   { id: "pre-workflow-init",
     test: (sid, finding, d) =>
@@ -97,9 +97,11 @@ function buildExemptionDeps() {
     require("./workflow-state");
   const { isUserDialogTurn } = require("./lib/user-dialog-turn");
   const isPmSession = (sid) => require("./pm-session/schema").hasPmMark(require("./workflow-state/state-io").readRawState(sid));
+  const { yieldsToPresentation } = require("./lib/stop-block-priority");
   return {
     isWorkflowOff, isNextStepPaused, isWorkflowStarted,
     anyStepInFlight, isLookaheadOnlyInFlight, isUserDialogTurn, isWorkflowAborted, isPmSession,
+    yieldsToPresentation,
   };
 }
 

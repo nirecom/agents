@@ -32,7 +32,7 @@ const fakes = require("./feature-2676-hook-timeout-relation/fake-process");
 // (Step 6 changes only each allow-deny hook). KNOWN_NON_ALLOW_DENY keeps the check from passing on an
 // empty set.
 const NON_ALLOW_DENY_TIMEOUT = 15;
-const KNOWN_NON_ALLOW_DENY = ["rtk-rewrite", "subagent-dispatch-prompt", "show-user-verified-context", "jev-shadow-pre"];
+const KNOWN_NON_ALLOW_DENY = ["rtk-rewrite", "subagent-dispatch-prompt", "jev-shadow-pre"];
 
 function allowDenyNames() {
   const { rows, error } = table.readClassification();

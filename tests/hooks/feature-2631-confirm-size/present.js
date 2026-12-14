@@ -20,4 +20,7 @@ const contentSha = computeContentSha(absPath);
 if (!link || !contentSha) { console.log("skipped:no-link-or-file"); process.exit(0); }
 // The receipt is keyed by the workflow step (#2820); the plan path above stays keyed by the artifact.
 const STEP_OF = { intent: "clarify_intent", outline: "outline", detail: "detail" };
-console.log(PR.writeReceipt(sid, STEP_OF[stage], { absPath, link, contentSha, anchorUuid: "fixture" }) ? "written" : "skipped:write");
+// #2935: a receipt binds a presentation record (recordId) and the identity shown then; the fixture
+// recordId names no record file, so spending it at CONFIRM is a no-op.
+const recordId = `fixture-${require("crypto").randomBytes(8).toString("hex")}`;
+console.log(PR.writeReceipt(sid, STEP_OF[stage], { recordId, absPath, link, identity: { contentSha }, anchorUuid: "fixture" }) ? "written" : "skipped:write");

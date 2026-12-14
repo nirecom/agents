@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-2256-command-tool-coverage/sibling-hooks.sh
 # Tests: hooks/confirm-checkpoint.js, hooks/gate-plan-skip-sentinel.js
-# Tests: hooks/show-user-verified-context.js, hooks/supervisor-trigger.js
+# Tests: hooks/supervisor-trigger.js
 # Tags: supervisor, command-tool, sentinel, orthogonality, TL2, scope:issue-specific
-# #2256 S5-a2: the remaining four hooks move off the literal Bash tool-name test,
+# #2256 S5-a2: the remaining hooks move off the literal Bash tool-name test,
 # so each must answer identically when its own sentinel arrives as commands[1].
 
 # Parent: tests/hooks/feature-2256-command-tool-coverage.sh
@@ -50,17 +50,7 @@ assert_nomatch "10: a non-sentinel rc1 call is not auto-approved" \
     "$(jfield "$(run_hook gate-plan-skip-sentinel.js "$p")" hookSpecificOutput.permissionDecision)" '^allow$'
 confirm_env_set "$WORK/cfg"
 
-# --- 11-14: show-user-verified-context surfaces the context from every shape ---
-for s in $SHAPES; do
-    p="$(payload "$s" "$SENTINEL_UV" "$repo" "$SID")"
-    assert_match "11-14 ($s): the user-verification context message is emitted" \
-        "$(run_hook show-user-verified-context.js "$p")" '\[user-verified\] staged='
-done
-
-# --- 15: the same hook stays silent for a non-command tool ---
-p="$(payload write "$WORK_NODE/sib/note.txt" "$repo" "$SID" "" "$SENTINEL_UV")"
-assert_eq "15: a Write carrying the sentinel as content emits no context message" \
-    "$(run_hook show-user-verified-context.js "$p")" ""
+# Cases 11-15 (show-user-verified-context) were removed with that hook in #2935.
 
 # --- 16-19: supervisor-trigger emits its blocking-concern advisory from every shape ---
 TSID="cttrig"

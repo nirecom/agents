@@ -130,10 +130,11 @@ function cat(keys) {
 }
 const OUT_ASK_Q = ["user-dialog-turn", "jev-wait-on-invoke"];
 const OUT_NO_Q = ["delegated-reason", "awaiting-plan-approval", "human-web-merge-wait", "workflow-aborted-reason"];
-const SESSION_NO = ["workflow-off", "next-step-paused", "pre-workflow-init", "workflow-aborted", "pm-session"];
+// #2935 S8 pending-presentation: the confirm guard's continue outranks C4 and Jev, so no question either.
+const SESSION_NO = ["workflow-off", "next-step-paused", "pre-workflow-init", "workflow-aborted", "pm-session", "pending-presentation"];
 const r = (act, outputExemption = null) => ({ sessionExemption: null, action: act, outputExemption });
 const TABLE = [
-  ...["workflow-off", "next-step-paused", "workflow-aborted", "pm-session"].map((e) => [{ sessionExemption: e, inFlightStep: null }, ""]),
+  ...["workflow-off", "next-step-paused", "workflow-aborted", "pm-session", "pending-presentation"].map((e) => [{ sessionExemption: e, inFlightStep: null }, ""]),
   [{ sessionExemption: "step-in-flight", inFlightStep: "write_code" }, "QC"],
   ...DELEGATED.map((st) => [{ sessionExemption: "step-in-flight", inFlightStep: st }, ""]),
   ...OUT_ASK_Q.map((e) => [r("invoke", e), "Q"]),

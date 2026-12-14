@@ -103,8 +103,8 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 ### presentation receipt
 
-- **Definition**: The per-plan-step record the Stop hook writes when a turn closes on a plan's link line: the plan path, the link shown (URL, or the local path where none can be made) and the whole-file content hash.
-  The CONFIRM checkpoint lets the echo reach the dialog only when it still matches the plan and spends it; it proves the user was shown the plan, and is not an approval.
+- **Definition**: The record the Stop hook writes when a turn closes on the link line of a plan or a pull request: the link shown and the identity of what was shown, a plan content hash or a head commit.
+  The approval checkpoint lets the echo reach the dialog only while that identity still matches and spends it; it proves the user was shown the artifact, and is not an approval.
 - **Related**: [architecture/claude-code/settings/hooks.md](../architecture/claude-code/settings/hooks.md)
 
 ### prior-step decision

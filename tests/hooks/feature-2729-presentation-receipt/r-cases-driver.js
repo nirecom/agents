@@ -16,19 +16,21 @@ const samePath = (a, b) => typeof a === "string" && path.resolve(a).toLowerCase(
 const pathLine = (s, stage, reason) => `${stage}: \`${R.linesFor(s.sid, stage).fwd}\` (no URL: ${reason})`;
 const urlLine = (s, stage) => R.linesFor(s.sid, stage).urlLine;
 const QUESTION = "Does this look right?";
+// Every turn here stands for a write plus bin/plan-link in a new prompt turn (#2935 records).
+const presentTurn = (s, stages, closing, o) => R.presentTurn(s, stages, closing, Object.assign({ record: true }, o));
 
 // present(s, stage, opts) -> the Stop result of a turn that wrote the stage and closed on its link line.
 function present(s, stage, opts) {
   const o = opts || {};
   const line = o.line || urlLine(s, stage);
-  return R.stop(s.sid, R.presentTurn(s, [stage], "Here is the plan.\n\n" + line), o);
+  return R.stop(s.sid, presentTurn(s, [stage], "Here is the plan.\n\n" + line), o);
 }
 // seedReceipts(s) -> raw, well-formed receipts for every stage (a prior presentation's leftovers).
 function seedReceipts(s) {
   for (const st of ARTIFACTS) {
     const p = R.linesFor(s.sid, st);
     if (!fs.existsSync(p.plan)) R.F.writePlan(s.sid, st);
-    R.writeReceiptRaw(s.sid, STEP_OF[st], { absPath: p.plan, link: { kind: "url", value: p.url }, contentSha: R.sha256(p.plan), anchorUuid: "a-old", writtenAt: new Date().toISOString() });
+    R.writeReceiptRaw(s.sid, STEP_OF[st], R.seededReceiptBody(s.sid, st));
   }
 }
 const allGone = (sid) => ARTIFACTS.every((st) => !R.receiptExists(sid, STEP_OF[st]));
@@ -114,7 +116,7 @@ if (mode === "R3") {
   const s = R.sessionAt("outline", { tag: 6 });
   const intent = R.linesFor(s.sid, "intent");
   R.editIntent(s.sid);
-  const st = R.stop(s.sid, R.presentTurn(s, ["intent", "outline"], "Both plans.\n\n" + intent.urlLine + "\n" + s.urlLine));
+  const st = R.stop(s.sid, presentTurn(s, ["intent", "outline"], "Both plans.\n\n" + intent.urlLine + "\n" + s.urlLine));
   check("R6 two stages presented: both receipts are written", R.receiptExists(s.sid, "clarify_intent") &&R.receiptExists(s.sid, "outline"), show({ rc: st.rc, out: st.out }));
   check("R6 the continuation names only the current step's stage", st.continued && st.reason.includes("WORKFLOW_CONFIRM_OUTLINE") && !/\bintent\b|CONFIRM_INTENT/i.test(st.reason.replace(/[^\n]*plan-link[^\n]*/g, "")),st.reason || st.out);
   const eo = R.echo(s.sid, "outline");
@@ -132,10 +134,10 @@ if (mode === "R3") {
 } else if (mode === "R8") {
   const broken = (s) => {
     const p = R.linesFor(s.sid, "outline");
-    const good = { absPath: p.plan, link: { kind: "url", value: p.url }, contentSha: R.sha256(p.plan), anchorUuid: "a-x", writtenAt: new Date().toISOString() };
+    const good = R.seededReceiptBody(s.sid, "outline", { anchorUuid: "a-x" });
     return [
       ["not JSON", "{ not json"],
-      ["a missing field", Object.assign({}, good, { contentSha: undefined })],
+      ["a missing field", Object.assign({}, good, { writtenAt: undefined })],
       ["a link of neither shape", Object.assign({}, good, { link: { kind: "ftp", value: "ftp://x" } })],
       ["a path link that is not absPath", Object.assign({}, good, { link: { kind: "path", value: path.join(path.dirname(p.plan), "elsewhere.md") } })],
     ];
@@ -193,10 +195,10 @@ if (mode === "R3") {
   for (const m of ["published", "not-published"]) {
     const s = R.sessionAt("outline", { tag: 9 });
     const line = m === "published" ? s.urlLine : pathLine(s, "outline", "not-published");
-    const st = R.stop(s.sid, R.presentTurn(s, ["outline"], "Summary with the plan " + line + " and more prose after it."), { cfg: off, mode: m });
+    const st = R.stop(s.sid, presentTurn(s, ["outline"], "Summary with the plan " + line + " and more prose after it."), { cfg: off, mode: m });
     check(`R9 gate OFF (${m}): Stop does not block (no Gap 5, no unpublished)`, st.rc === 0 && !st.blocked, show({ rc: st.rc, out: st.out }));
     check(`R9 gate OFF (${m}): no receipt is written`, !R.receiptExists(s.sid, "outline"), show(R.readReceiptRaw(s.sid, "outline")));
-    const st2 = R.stop(s.sid, R.presentTurn(s, ["outline"], "Here is the plan.\n\n" + line), { cfg: off, mode: m });
+    const st2 = R.stop(s.sid, presentTurn(s, ["outline"], "Here is the plan.\n\n" + line), { cfg: off, mode: m });
     check(`R9 gate OFF (${m}): a link-line close writes no receipt either`, !st2.blocked && !R.receiptExists(s.sid, "outline"), show({ rc: st2.rc, out: st2.out }));
     const e = R.echo(s.sid, "outline", { cfg: off, mode: m });
     check(`R9 gate OFF (${m}): the echo is skipped`, e.skipped, show(e.json));
@@ -207,7 +209,7 @@ if (mode === "R3") {
     present(s, "outline");
     check("R10 setup: the outline receipt exists", R.receiptExists(s.sid, "outline"), "no receipt");
     const before = snap(s.sid);
-    const st = R.stop(s.sid, R.presentTurn(s, ["outline"], "I rewrote the outline; more to come."));
+    const st = R.stop(s.sid, presentTurn(s, ["outline"], "I rewrote the outline; more to come."));
     check("R10 plan-link missing (presented empty): Stop blocks", st.blocked && !st.continued, show({ rc: st.rc, out: st.out }));
     check("R10 plan-link missing: the earlier outline receipt is kept unchanged", keptAsIs(before, s.sid), show({ before, after: snap(s.sid) }));
     const e = R.echo(s.sid, "outline");
@@ -221,7 +223,7 @@ if (mode === "R3") {
     const s = R.sessionAt("outline", { tag: 107 });
     present(s, "outline");
     const before = snap(s.sid);
-    const st = R.stop(s.sid, R.presentTurn(s, ["outline"], "I rewrote the outline; more to come."));
+    const st = R.stop(s.sid, presentTurn(s, ["outline"], "I rewrote the outline; more to come."));
     check("R10 block before an edit: the earlier outline receipt is kept unchanged", keptAsIs(before, s.sid), show({ before, after: snap(s.sid) }));
     appendTo(s.plan, "\nedited after the blocked turn\n");
     const e = R.echo(s.sid, "outline");
@@ -230,14 +232,14 @@ if (mode === "R3") {
   }
   {
     const s = R.sessionAt("outline", { tag: 108 });
-    const st = R.stop(s.sid, R.presentTurn(s, ["outline"], "Here is the plan.\n\n" + s.urlLine + "\n\n" + QUESTION));
+    const st = R.stop(s.sid, presentTurn(s, ["outline"], "Here is the plan.\n\n" + s.urlLine + "\n\n" + QUESTION));
     check("R10 closeOnLink block without a seed: Stop blocks", st.blocked && presentAgain(st.reason, "outline"), show({ rc: st.rc, out: st.out }));
     check("R10 closeOnLink block without a seed: the blocked turn writes no receipt", allGone(s.sid), show(snap(s.sid)));
   }
   {
     const s = R.sessionAt("outline", { tag: 102 });
     const before = seeded(s);
-    const st = R.stop(s.sid, R.presentTurn(s, ["outline"], "Here is the plan.\n\n" + s.urlLine + "\n\n" + QUESTION));
+    const st = R.stop(s.sid, presentTurn(s, ["outline"], "Here is the plan.\n\n" + s.urlLine + "\n\n" + QUESTION));
     check("R10 closeOnLink block: Stop blocks", st.blocked && presentAgain(st.reason, "outline"), show({ rc: st.rc, out: st.out }));
     check("R10 closeOnLink block: every seeded stage's receipt is kept unchanged", keptAsIs(before, s.sid), show({ before, after: snap(s.sid) }));
   }
@@ -252,7 +254,7 @@ if (mode === "R3") {
   {
     const s = R.sessionAt("outline", { tag: 104 });
     const before = seeded(s);
-    const st = R.stop(s.sid, R.presentTurn(s, ["outline"], "Here is the plan.\n\n" + pathLine(s, "outline", "not-published")), { mode: "not-published" });
+    const st = R.stop(s.sid, presentTurn(s, ["outline"], "Here is the plan.\n\n" + pathLine(s, "outline", "not-published")), { mode: "not-published" });
     check("R10 unpublished block: Stop blocks", st.blocked && presentAgain(st.reason, "outline"), show({ rc: st.rc, out: st.out }));
     check("R10 unpublished block: every seeded stage's receipt is kept unchanged", keptAsIs(before, s.sid), show({ before, after: snap(s.sid) }));
   }
@@ -262,7 +264,7 @@ if (mode === "R3") {
     const s = R.sessionAt("outline", { tag: 109 });
     R.editIntent(s.sid);
     const close = "Both plans are ready.\n\n" + pathLine(s, "intent", "not-published") + "\n" + s.urlLine;
-    const st = R.stop(s.sid, R.presentTurn(s, ["intent", "outline"], close), { env: { CC_UNPUBLISHED_STAGE: "intent" } });
+    const st = R.stop(s.sid, presentTurn(s, ["intent", "outline"], close), { env: { CC_UNPUBLISHED_STAGE: "intent" } });
     check("R10 two stages, intent unpublished: Stop blocks (unpublished)", st.blocked && presentAgain(st.reason, "intent"), show({ rc: st.rc, out: st.out }));
     check("R10 two stages, intent unpublished: no receipt is written for either stage", allGone(s.sid), show(snap(s.sid)));
   }
@@ -271,14 +273,14 @@ if (mode === "R3") {
     const JA_BODY = String.fromCharCode(0x3053, 0x306e, 0x8a08, 0x753b, 0x306f, 0x65e5, 0x672c, 0x8a9e, 0x3067, 0x66f8, 0x304b, 0x308c, 0x305f, 0x672c, 0x6587, 0x3067, 0x3059, 0x3002, 0x82f1, 0x8a9e, 0x3067, 0x306f, 0x3042, 0x308a, 0x307e, 0x305b, 0x3093, 0x3002);
     const s = R.sessionAt("outline", { tag: 105, body: "# Outline\n\n## Approach\n\n" + JA_BODY + "\n\n## Issues\n\n- #1 fixture\n" });
     const before = seeded(s);
-    const st = R.stop(s.sid, R.presentTurn(s, ["outline"], "Here is the plan.\n\n" + s.urlLine));
+    const st = R.stop(s.sid, presentTurn(s, ["outline"], "Here is the plan.\n\n" + s.urlLine));
     check("R10 planLang block: Stop blocks", st.blocked && /plan-lang/i.test(st.reason), show({ rc: st.rc, out: st.out }));
     check("R10 planLang block: every seeded stage's receipt is kept unchanged", keptAsIs(before, s.sid), show({ before, after: snap(s.sid) }));
   }
   {
     const s = R.sessionAt("outline", { tag: 106 });
     const before = seeded(s);
-    const st = R.stop(s.sid, R.presentTurn(s, ["outline"], "Here is the plan.\n\n" + s.urlLine + "\n\n" + QUESTION), { input: { stop_hook_active: true } });
+    const st = R.stop(s.sid, presentTurn(s, ["outline"], "Here is the plan.\n\n" + s.urlLine + "\n\n" + QUESTION), { input: { stop_hook_active: true } });
     check("R10 stop_hook_active with a block condition: no block is emitted", st.rc === 0 && st.out.trim() === "", show({ rc: st.rc, out: st.out }));
     check("R10 stop_hook_active with a block condition: every seeded stage's receipt is kept unchanged", keptAsIs(before, s.sid), show({ before, after: snap(s.sid) }));
     const details = R.findings(s.sid).map((f) => String(f && f.detail));
@@ -293,7 +295,7 @@ if (mode === "R3") {
       check(`R11 ${reason} ${stage}: a path link-line close is not blocked by a plan-link reason`, !st.blocked || st.continued, show({ rc: st.rc, out: st.out }));
       const rc = R.readReceiptRaw(s.sid, STEP_OF[stage]);
       check(`R11 ${reason} ${stage}: a path receipt with the whole-file contentSha is written`,
-        rc !== null && rc.link && rc.link.kind === "path" && samePath(rc.link.value, s.plan) && rc.contentSha === R.sha256(s.plan), show(rc));
+        rc !== null && rc.link && rc.link.kind === "path" && samePath(rc.link.value, s.plan) && rc.identity && rc.identity.contentSha === R.sha256(s.plan), show(rc));
       const e = R.echo(s.sid, stage, { mode: reason });
       check(`R11 ${reason} ${stage}: the echo reaches the dialog`, e.dialog, show(e.json));
       const t = R.sessionAt(stage, { tag: 112 });

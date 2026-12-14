@@ -64,18 +64,32 @@ function noticeFor(stages) {
     "so it may need to be presented again before approval.";
 }
 
+const FLUSH_POLL_MS = 100;
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 // tailAllowsContinue(tail, input, deadline) -> true only when tail, extended by what was appended
-// since it was read (no whole re-read, no wait), holds the final message anchored on a text entry
-// with no tool_use and only thinking after it; the undecidable path's continue gate. A spent
-// deadline, an unreadable transcript or a throw reads false.
+// since it was read (no whole re-read), holds the final message anchored on a text entry with no
+// tool_use and only thinking after it; the undecidable path's continue gate. Until the final message
+// is flushed it polls every FLUSH_POLL_MS up to deadline - PROBE_RESERVE_MS (#2822, #2935 S7). A spent
+// deadline, an unreadable transcript, a message still unflushed at the bound, or a throw reads false.
 function tailAllowsContinue(tail, input, deadline) {
   try {
     const { PROBE_RESERVE_MS } = require("../lib/presentation-turn");
-    if (!tail || !input || deadline - Date.now() < PROBE_RESERVE_MS) return false;
+    if (!tail || !input || typeof input.last_assistant_message !== "string") return false;
     const TR = require("../lib/transcript-reader");
-    const now = TR.refreshTurnTail(tail, { input: { transcript_path: input.transcript_path }, deadlineAt: deadline - PROBE_RESERVE_MS });
-    if (now.undecidable || typeof input.last_assistant_message !== "string" || !TR.flushed(now.lastTextBlock, input.last_assistant_message)) return false;
-    return anchoredTailOf(now) !== null;
+    const bound = deadline - PROBE_RESERVE_MS;
+    for (;;) {
+      if (bound - Date.now() < 0) return false;
+      const now = TR.refreshTurnTail(tail, { input: { transcript_path: input.transcript_path }, deadlineAt: bound });
+      // Only an unflushed final message is worth waiting for; a flushed one decides now.
+      if (TR.flushed(now.lastTextBlock, input.last_assistant_message)) return !now.undecidable && anchoredTailOf(now) !== null;
+      const wait = Math.min(FLUSH_POLL_MS, bound - Date.now());
+      if (wait <= 0) return false;
+      sleepMs(wait);
+    }
   } catch (_) {
     return false;
   }
