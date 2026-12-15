@@ -552,3 +552,7 @@ Changes: The language directive is now repeated far less often: once every 10 to
 ### FEATURE: PR #3286 (2026-12-15)
 Background: feat(#3228): reserve QCD fixer sessions from a computed per-host limit
 Changes: `QCD_MAX_SESSIONS` is removed; set `MAX_SESSIONS_PER_HOST` (default 7) in `.env` to limit how many Claude Code sessions the host runs at once. The PM injection now shows how many more QCD fixer sessions may be assigned, computed from the sessions actually running.;New `bin/qcd-kpi reserve-fixer` / `release-fixer` reserve a QCD fixer session so two PM sessions cannot assign the same free session.;The injected QCD-KPI block and `bin/qcd-kpi show` now agree on the line class and the rounded values, and judge a QCD-KPI that has a value even when its Jev part is unmeasured.
+
+### FEATURE: PR #3282 (2026-12-16)
+Background: fix(#2935): share the presentation-to-approval flow between plan and ...
+Changes: Release approval now requires that the PR was shown to you at its current head; if the PR changed or could not be read, you are asked to view it again. During a forge outage a release cannot be approved.;The pull request link is shown in the conversation instead of opening a browser.;Fixed cases where an approval dialog was refused because the presented link had not been recorded.;Receipts written by the previous version are no longer accepted; the plan or PR is presented once more.
