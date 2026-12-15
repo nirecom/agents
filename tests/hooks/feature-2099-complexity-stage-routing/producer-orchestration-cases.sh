@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/hooks/feature-2099-complexity-stage-routing/producer-orchestration-cases.sh
-# Tests: skills/clarify-intent/SKILL.md, skills/workflow-init/SKILL.md, skills/_shared/complexity-and-outline-skip.md, bin/workflow/normalize-judge-signals, bin/workflow/record-complexity-evaluation,bin/workflow/read-complexity-evaluation
+# Tests: skills/_shared/complexity-and-outline-skip.md, bin/workflow/normalize-judge-signals, bin/workflow/record-complexity-evaluation,bin/workflow/read-complexity-evaluation
 # Tags: complexity, routing, producers, integration, skip-dispatch, jev, shared-procedure, scope:issue-specific
 # Sourced by the feature-2099-complexity-stage-routing-*.sh entrypoints — helpers come from there.
 # #2460: CI-C1b / A3a delegate to the COS procedure, which runs the shared judge
@@ -8,13 +8,8 @@
 # `record-complexity-evaluation --signals "<SIGNALS_CSV>"`, so the producers'
 # persisted shape is asserted through that one CLI.
 
-# skill dir | step label | write target
-D2099P_PRODUCERS="clarify-intent|CI-C1b|outline
-workflow-init|A3a|outline"
-
 D2099P_COS_REF="skills/_shared/complexity-and-outline-skip.md"
 
-d2099p_skill_file() { echo "$SCRIPT_CHECKOUT_ROOT/skills/$1/SKILL.md"; }
 d2099p_cos_file() { echo "$SCRIPT_CHECKOUT_ROOT/$D2099P_COS_REF"; }
 
 D2099P_PLANS=""
@@ -60,17 +55,8 @@ d2099p_stage_levels() {
     printf '%s' "$acc"
 }
 
-# PO-1/PO-2: both write points delegate to the ONE shared COS procedure (CPR-ORTH).
-d2099p_write_points_delegate() {
-    local name step target n acc=""
-    while IFS='|' read -r name step target; do
-        [ -n "$name" ] || continue
-        n=$(d2099_skill_section "$(d2099p_skill_file "$name")" "$step" | grep -cF -- "$D2099P_COS_REF")
-        acc="$acc${acc:+ }$n"
-    done <<EOF
-$D2099P_PRODUCERS
-EOF
-    assert_eq "PO-2 CI-C1b and A3a each reference the one shared COS procedure (CPR-ORTH)" "1 1" "$acc"
+# PO-2a: the ONE shared COS procedure both write points delegate to is present.
+d2099p_shared_procedure_exists() {
     assert_eq "PO-2a the shared COS procedure file exists" "yes" \
         "$( [ -f "$(d2099p_cos_file)" ] && echo yes || echo no )"
 }
@@ -147,8 +133,8 @@ RT
 # PO-10..14 (outline-stage call sites) and PO-20..23 (COS steps) are stage-5
 # checks: ../feature-2460-jev-call-sites-static/producer-call-sites.sh.
 
-case_begin "producer-write-points-delegate" "skills/clarify-intent/SKILL.md"
-d2099p_write_points_delegate
+case_begin "producer-shared-procedure-exists" "skills/_shared/complexity-and-outline-skip.md"
+d2099p_shared_procedure_exists
 case_end
 
 case_begin "producer-record-scenarios" "bin/workflow/read-complexity-evaluation"

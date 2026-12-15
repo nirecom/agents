@@ -89,7 +89,9 @@ function makeShared(tmp) {
   return S;
 }
 
-const PINS = ["WORKFLOW_STATE_DIR", "WORKFLOW_PLANS_DIR"];
+// HOME / USERPROFILE / CLAUDE_CONFIG_DIR: an in-process census (#3228) reads the sessions dir and
+// <os.homedir()>/.agents/session-reservations; never the developer's real ones.
+const PINS = ["WORKFLOW_STATE_DIR", "WORKFLOW_PLANS_DIR", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR"];
 
 function makeWorld(S, name) {
   const dir = path.join(S.tmp, `world-${name}`);
@@ -102,6 +104,9 @@ function makeWorld(S, name) {
     const saved = PINS.map((k) => process.env[k]);
     process.env.WORKFLOW_STATE_DIR = W.state;
     process.env.WORKFLOW_PLANS_DIR = W.plans;
+    process.env.HOME = S.home;
+    process.env.USERPROFILE = S.home;
+    process.env.CLAUDE_CONFIG_DIR = path.join(S.home, ".claude");
     try { return fn(); } finally { PINS.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
   };
   W.pm = (sid, value) => W.within(() => P.seedPm(sid, value));
@@ -124,6 +129,7 @@ function makeWorld(S, name) {
     const e = Object.assign({}, process.env, {
       WORKFLOW_STATE_DIR: W.state, WORKFLOW_PLANS_DIR: W.plans, CLAUDE_TRANSCRIPT_BASE_DIR: S.transcripts,
       HOME: S.home, USERPROFILE: S.home, AGENTS_MAIN_ROOT: S.cfg, CLAUDE_PROJECT_DIR: S.repo,
+      CLAUDE_CONFIG_DIR: path.join(S.home, ".claude"),
       PM_FAKE_GH_LOG: W.log, PM_FAKE_GH_MAP: W.map,
     });
     for (const k of ["CLAUDE_CODE_SESSION_ID", MD_ENV, "PM_FAKE_GH_SLEEP_MS", "PM_FAKE_GH_MODE", "PM_FAKE_GH_SIDE", "PM_FAKE_GH_PM_STORE"]) delete e[k];

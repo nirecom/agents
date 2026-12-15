@@ -50,7 +50,7 @@ test("T2 promote PML1 -> PML2: the context carries the PML2 delta block, no QCD-
   ok(r);
   assert.ok(r.context.split("\n").includes(DELTA_HEAD), `no delta header: ${r.context.slice(0, 500)}`);
   for (const l of DELTA) assert.ok(r.context.includes(l), `delta line missing: ${l.slice(0, 120)}`);
-  assert.ok(!r.context.includes("[qcd-kpi "), "a QCD-KPI block rode on the promote context");
+  assert.ok(!/^\[qcd-kpi[ \]]/m.test(r.context), "a QCD-KPI block rode on the promote context");
   assert.ok(!r.context.includes(PML1_NOW), "PML1_NOW on a promote");
   within(r);
 }));

@@ -1,20 +1,17 @@
 # shellcheck shell=bash
 # tests/skills/feature-2263-subagent-dispatch-prompts/inventory.sh
-# Tests: skills/write-code/SKILL.md, skills/write-tests/SKILL.md, agents/test-reviewer.md
+# Tests: skills/write-code/SKILL.md, agents/test-reviewer.md
 # Tags: TL2, skills, dispatch, inventory, scope:issue-specific, pwsh-not-required
-# The detail plan's 19-item dispatch inventory as DATA (the test-side SSOT). Items 3 and 10
-# carry two sites each, so 21 rows. Sites are found by anchor pattern, never by line number.
+# The dispatch inventory as DATA (the test-side SSOT). Items 3 and 10 carry two sites each.
+# Sites are found by anchor pattern, never by line number.
 
 # Row: id|file|anchor-ere|lo|hi|form   (form: plain | json | delegated:<id>)
 INV_ROWS=(
   '1|skills/write-code/SKILL.md|^WCD-4\. |0|12|plain'
-  '2|skills/write-tests/SKILL.md|^WT-7\. |0|25|plain'
   '3a|skills/make-outline-plan/SKILL.md|Delegate to \*\*outline-planner\*\*|0|3|plain'
   '3b|skills/make-outline-plan/SKILL.md|^MOP-C1\. |0|0|delegated:5'
   '4|skills/make-detail-plan/SKILL.md|Delegate to \*\*planner\*\*|0|3|plain'
   '5|skills/_shared/jev-two-stage-judge.md|^[-*#[:space:]]*JJ-2[^0-9]|0|10|plain'
-  '6|skills/_shared/codex-review-loop.md|^Every REVIEWER_AGENT .*launch passes|0|2|json'
-  '7|skills/_shared/codex-review-loop/exit-codes.md|silently launch .REVIEWER_AGENT. subagent|0|0|delegated:6'
   '8|skills/review-plan-codex/SKILL.md|before\*\* launching reviewer subagent|0|4|plain'
   '9|skills/review-plan-security/SKILL.md|launch .plan-security-reviewer. subagent|0|2|plain'
   '10a|skills/review-tests/SKILL.md|^RT-0\. |-4|-1|plain'
@@ -24,7 +21,6 @@ INV_ROWS=(
   '13|skills/deep-research/SKILL.md|^DR-1\. |0|8|json'
   '14|skills/refactor-prompts/SKILL.md|Resolve .<PLANS_DIR>.|0|2|plain'
   '15|skills/resume-session/scripts/summarize-transcript-tail.md|^## Brief|-5|12|plain'
-  '16|skills/workflow-init/SKILL.md|^### WI-10 |0|5|plain'
   '17|skills/sweep-tests/SKILL.md|^STE-4\. |0|2|plain'
   '18|skills/survey-code/SKILL.md|Use Explore subagents|-1|2|plain'
   '19|agents/test-reviewer.md|^Do not call Edit/Write|0|2|plain'

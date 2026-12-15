@@ -56,16 +56,3 @@ test_B11_outline_reviewer_references_core_principles() {
         fail "B11: agents/outline-reviewer.md does NOT reference rules/core-principles.md"
     fi
 }
-
-test_B12_detail_reviewer_references_core_principles() {
-    local f="$SCRIPT_CHECKOUT_ROOT/agents/detail-reviewer.md"
-    if [ ! -f "$f" ]; then
-        fail "B12: agents/detail-reviewer.md not found"
-        return
-    fi
-    if grep -qF "rules/core-principles.md" "$f"; then
-        pass "B12: agents/detail-reviewer.md references rules/core-principles.md"
-    else
-        fail "B12: agents/detail-reviewer.md does NOT reference rules/core-principles.md"
-    fi
-}

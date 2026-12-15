@@ -32,7 +32,7 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 | `cadence` | `daily` or `weekly` |
 | `source` | Name of a source in `bin/lib/qcd-kpi/sources/registry.js` |
 | `owner_pm` | PM id of the owning PM (a PM name can change; #3205) |
-| `priority` | Order of the QCD-KPI in the injection and in the PML2 slot assignment (1 first) |
+| `priority` | Order of the QCD-KPI in the injection and in the PML2 fix assignment (1 first) |
 | `good` | `down` or `up`: the good direction of the value |
 | `baseline` | `{mode: "fixed", value}` or `{mode: "tracking"}` (QCD-KPI baseline, below) |
 | `soft`, `hard` | The two lines of the QCD-KPI threshold, each an array of terms |
@@ -94,7 +94,9 @@ In v1 only Q4's HARD line has a condition (`v1.json` names the issue): it stays 
 `QCD_<ID>_<SOFT|HARD>_<ABS|RATIO|TARGET>=<number>` replaces the number of that term: the tolerance of a ratio term, the value of an abs or target term (`QCD_Q1_HARD_RATIO=0.03`).
 Overrides are read from the config `.env` at the agents checkout root only; `.env.local` and the process environment are not read, because the nightly run has no project context.
 An empty or non-numeric value leaves the set's number in place.
-`QCD_MAX_SESSIONS` (default 5) is read by the injection, not by the judge: it is the number of session slots PML2 assigns to the owning PMs of broken HARD lines.
+`MAX_SESSIONS_PER_HOST` (default 7; read from the global `.env` only, never the process environment nor a project-local `.env`, because the limit is one per host) is read by the PML2 injection, not by the judge: the most Claude Code sessions the host runs at once, from which the session census derives the QCD fixer-session max (see Injection).
+The census counts every live session whose `workflow_init` is complete and whose cycle is neither closed (`merge_to_main` or `final_report` complete after the last `cycle_boundary`) nor aborted by its own `workflow_aborted`, paused and WORKFLOW_OFF ones included, plus every one whose state cannot be read; a live active PM counts as 0.25.
+It then subtracts the session reservations no live session stands for yet (see Fixer reservations).
 
 ## Sources
 
@@ -113,7 +115,7 @@ A source that throws, hangs, times out, is unknown or returns no number becomes 
 | `token-share.js` | C1 | usage of the main and subagent transcripts, each `message.id` once |
 | `step-reentry.js` | C2 | review_tests segments of the workflow state, minus one, per session |
 
-The Jev parts of Q3 (whether a candidate really fixed the PR) and Q5 (sampling of issues closed without a PR) are not implemented: those rows carry `jev_part: "unmeasured"` and the injection lists them as unmeasured, rather than a stub value.
+The Jev parts of Q3 (whether a candidate really fixed the PR) and Q5 (sampling of issues closed without a PR) are not implemented: those rows carry `jev_part: "unmeasured"`, rather than a stub value. A row with no value is listed as `<id>(jev)` on the `unmeasured:` line; a row with a value is judged and shown like any other, ending with the ` jev=unmeasured` mark (injection and `show` alike).
 
 ## QCD-KPI ledger
 
@@ -152,16 +154,18 @@ For a PM session, `hooks/lib/pm-instructions/inject.js` appends the QCD-KPI bloc
 The events that carry it are rows of the injection points table in [lang-directives.md](lang-directives.md#injection-points); no other timing exists.
 
 ```
-[qcd-kpi QCD_MAX_SESSIONS=<n>]
+[qcd-kpi qcd_max_fixer_sessions=<n> max=<m> workflow=<w> pm=<p> reserved=<r>]
 KPIs (v<n>): Q1 Q2 ... — read with `bin/qcd-kpi show`
 Q1 HARD value=<value> <unit> baseline=<baseline> line=ratio owner=<pm id> measured=<date>
 Q4 SOFT value=<value> <unit> baseline=<baseline> line=abs owner=<pm id> measured=<date>
 unmeasured: Q3(jev), Q5(jev), C1(stale)
 ```
 
+- Header: `[qcd-kpi]` for every level but PML2. PML2 gets the session census of the host (`hooks/lib/session-census.js`, the only implementation of the formula): `qcd_max_fixer_sessions = max(0, floor(max − workflow − 0.25 × pm − reserved))`, where `workflow` and `pm` are the live sessions (pid alive in the Claude Code sessions dir, read through `hooks/lib/claude-sessions.js`) counted as in `.env` overrides above, `pm` is the unweighted count, and `reserved` is the subtracted fixer reservations; ` reserved=<r>` appears only when `r` is 1 or more. When the census cannot count (no sessions dir, an invalid reservations file, or its 500 ms budget passes) the header is `[qcd-kpi qcd_max_fixer_sessions=unknown max=<m>]`. The census runs at most once per assembled PM block (one holder shared by its full, minimal and budget forms) and afresh on every re-injection; PML2 reads `qcd_max_fixer_sessions` as the most HARD fixes it may assign.
 - PML2 only: the `KPIs (v<n>)` list line of the newest shipped set follows the header; its length is subtracted from the block's byte cap before the KPI lines are filled; it is left out when the set cannot be read.
 - One broken line per QCD-KPI in priority order: a non-reference HARD wins over SOFT, and SOFT wins over a reference HARD. Over the cap, reference HARD lines drop first, then SOFT, then HARD. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
-- One `unmeasured:` line lists the latest-unmeasured, stale and Jev-part ids with their reasons; a fresh `empty` row is not listed.
+- `value` and `baseline` are rounded for display (one decimal, or two significant digits below 1); the line choice, the rounding and the Jev mark live in `hooks/lib/qcd-kpi/display.js`, shared with `bin/qcd-kpi show`.
+- One `unmeasured:` line lists the latest-unmeasured, stale and valueless Jev-part ids with their reasons; a fresh `empty` row is not listed.
 - No QCD-KPI ledger at all gives one no-ledger line, picked in this order (`hooks/lib/nightly-jobs-files.js` owns the file names):
   - `nightly-jobs.jsonl` (or a rotated `.1`–`.3`) exists: `no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)`.
   - else the nightly install marker `nightly-install.json` exists: `no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)`.
@@ -171,12 +175,38 @@ unmeasured: Q3(jev), Q5(jev), C1(stale)
 - The block has its own 2048-byte cap: the lowest-priority broken lines drop first and a last line counts them. An over-long `unmeasured:` line keeps at most a quarter of the cap as whole leading ids plus `+N more`, so the count always survives.
 - It is left out when the block fails (fail-open) or when the duties block was already cut at its own cap.
 
+### Fixer reservations
+
+Two PML2 sessions reading the same header could both order a fix into one free session, so PML2 reserves one QCD fixer session with `bin/qcd-kpi reserve-fixer --issue <owner/repo#N>` before each order and assigns no fix when the reserve is refused.
+The store is `hooks/lib/session-reservations.js`: one host-wide file, `<os.homedir()>/.agents/session-reservations/reservations.json`, written only by tmp + rename under `<file>.lock`.
+It ignores `AGENTS_STATE_DIR` on purpose (the `RUN_ALL_CACHE_DIR` precedent): repos with different `.env` values would otherwise split the file and lose the one host-wide lock.
+The file is `{version: 1, reservations: [...]}`; each record holds `id`, `purpose` (`qcd-fixer`), `issue` (lower-case `owner/repo#N`), `holder_session`, `reserved_at`, `expires_at` (120 h later: about the 95th percentile of session wall time over 30 days, waits for the user and for peers included) and `claimed_by`.
+PML2 reserves before each order, and the owning PM that received the order reserves again just before it has the workflow session started, and does not start it when refused. The workflow session never reruns `reserve-fixer`: a non-PM caller is refused with `REASON=not-pm`, and its `/workflow-init` claim carries the reservation over.
+Reserving an issue already held renews `expires_at`, so a late start cannot run on an expired reservation whose capacity was granted again.
+Any other shape is invalid: the census turns unknown and reserve refuses, leaving the file as it is.
+
+When `/workflow-init` writes `context.md`, the new session claims the unexpired, unclaimed records of its issues (`claimed_by`; 2 s lock wait, fail-open).
+The census subtracts an unexpired record when:
+
+| Record | Subtracted |
+|---|---|
+| claimed by a live session whose `workflow_init` is pending | yes (it is not counted as `workflow` yet) |
+| claimed by a live counted workflow session | no (counted as `workflow` instead) |
+| claimed by a dead, unlisted or finished session | no; consumed, and the next reserve drops it |
+| unclaimed, its issue a key of a live workflow session's `pm_owner_records` | no (that session stands for it) |
+| unclaimed otherwise | yes; the holder PM being dead does not release it |
+
+Reserve, under the lock, refuses unless the caller (`CLAUDE_CODE_SESSION_ID`) is an active PM, drops expired and consumed records, answers `ALREADY=1` for an issue already reserved and unclaimed, and grants only while the census gives 1 or more.
+An issue whose record a live counted session has claimed is refused with `REASON=running`: a QCD fixer session already runs for it, so a 2nd one is not started; a dead claimer's record is consumed, so the reserve is a fresh one.
+`release-fixer --issue` drops the issue's records; any session may run it, and it is idempotent.
+
 ## Nightly runner
 
 `bin/nightly-jobs [--bash <path>] [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, then `audit-test-debt`, so the measurement never waits for the audit.
 Each job runs as `node <bin> <args…>` from the checkout root; a failed job does not stop the next.
 The job gets the runner's env with `dirname(process.execPath)` first on its PATH key (matched case-insensitively, created when absent), so a job that runs `node` by name finds the runner's own node under a scheduler's bare PATH.
-Each job appends `{ts, name, exit_code, duration_ms, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
+Each job appends `{ts, name, exit_code, duration_ms, stdout_tail, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
+The runner writes each job's stdout and stderr to its own streams after the job ends; only the logged tails have secrets redacted.
 The runner exits 1 when any job failed or a log row could not be appended, so the scheduler shows the failure.
 A new nightly job is one more entry in the list; no new scheduler entry is needed.
 
@@ -214,10 +244,15 @@ Uninstall removes both.
 `bin/qcd-kpi measure [--now <ISO>] [--set <file>] [--source-registry <file>]` measures every due QCD-KPI and appends one row each.
 `--set` and `--source-registry` are test seams.
 `bin/qcd-kpi show [--id <id>]` prints each id's latest row, its definition changes and the corrupt-line count, for a human.
+Its mark names the class the injection shows (`hooks/lib/qcd-kpi/display.js`): `HARD`, `SOFT`, `HARD (reference)` or `SOFT (reference)`, a SOFT row adding ` +HARD (reference)` when its reference HARD is broken too, `ok` when nothing is broken, `EMPTY (<reason>)` / `UNMEASURED (<reason>)` otherwise; a valued Jev-unmeasured row ends with ` jev=unmeasured`.
 
 | Exit | Meaning |
 |---|---|
 | 0 | measured (unmeasured rows included), or shown |
 | 1 | invalid QCD-KPI set or unloadable source registry; the QCD-KPI ledger is not touched |
 | 2 | usage |
-| 3 | a QCD-KPI ledger append failed; the other rows are still written and stderr names the failed ids |
+| 3 | a QCD-KPI ledger append failed (the other rows are still written and stderr names the failed ids), or a reservations write failed |
+| 4 | `reserve-fixer` refused: `REASON=not-pm`, `unknown`, `no-capacity`, `running` (these three list the valid records and a `release-fixer --issue` example) or `busy` (the lock stayed held past 15 s) |
+
+`bin/qcd-kpi reserve-fixer --issue <owner/repo#N> [--now <ISO>]` prints `RESERVED=<id> QCD_MAX_FIXER_SESSIONS=<n>` (the value after the grant) or `RESERVED=<id> ALREADY=1`; `--now` is a test seam for the reservation clock.
+`bin/qcd-kpi release-fixer --issue <owner/repo#N>` prints `RELEASED=<count>` (see Fixer reservations).

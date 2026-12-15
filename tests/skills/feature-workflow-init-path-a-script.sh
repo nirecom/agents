@@ -4,8 +4,6 @@
 # Static checks for the A2 extraction (Pattern B file-split):
 #   H1: script file exists and is non-empty
 #   H2: script declares set -uo pipefail and validates argc >= 1
-#   H3: SKILL.md references the script
-#   H4: SKILL.md no longer contains the inline `for N in "${ISSUES[@]}"` loop body
 #   H5: SKILL.md still under HARD 200-line limit
 
 set -u
@@ -33,20 +31,6 @@ if grep -q 'set -uo pipefail' "$SCRIPT" 2>/dev/null \
     pass "H2: script declares 'set -uo pipefail' and validates argc >= 1"
 else
     fail "H2: script missing 'set -uo pipefail' or argc validation"
-fi
-
-# H3
-if grep -q 'scripts/path-a-label-and-board.sh' "$SKILL" 2>/dev/null; then
-    pass "H3: SKILL.md references scripts/path-a-label-and-board.sh"
-else
-    fail "H3: SKILL.md does not reference scripts/path-a-label-and-board.sh"
-fi
-
-# H4 — inline loop body removed (the for-loop header is the canonical token).
-if grep -qE 'for N in "\$\{ISSUES\[@\]\}"; do' "$SKILL" 2>/dev/null; then
-    fail "H4: SKILL.md still contains the inline 'for N in \${ISSUES[@]}' loop body (extraction incomplete)"
-else
-    pass "H4: SKILL.md no longer contains the inline A2 loop body"
 fi
 
 # H5

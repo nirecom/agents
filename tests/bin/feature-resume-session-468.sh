@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: bin/resume-session-detect, skills/resume-session/SKILL.md
+# Tests: bin/resume-session-detect
 # Tags: session, resume, workflow, bin, tests, scope:common, pwsh-not-required, TL2, wi-10-lookahead, prompt-injection, security, regression-2279
 # Test suite for bin/resume-session-detect CLI.
 # Cases live in the sibling folder feature-resume-session-468/ (sourced below, never run standalone).
@@ -47,9 +47,6 @@ if [ -z "$REPO_ID" ] || [ "$REPO_ID" = "null" ]; then
     echo "FATAL: could not compute REPO_ID for $SCRIPT_CHECKOUT_ROOT"
     exit 2
 fi
-
-# Worktree copy of the skill under test (LOCAL_SKILL_MD per fixture-isolation.md).
-SKILL_MD_LOCAL="$SCRIPT_CHECKOUT_ROOT/skills/resume-session/SKILL.md"
 
 # Node-facing module paths for the cases that seed a real store through markStep.
 SCRIPT_CHECKOUT_ROOT_NODE="$SCRIPT_CHECKOUT_ROOT"
@@ -156,15 +153,6 @@ else
 fi
 case_end
 
-case_begin "skill-procedure-order" "skills/resume-session/SKILL.md"
-if [[ ! -f "$FRAG_DIR/skill-procedure-order.sh" ]]; then
-    fail "fragment missing: $FRAG_DIR/skill-procedure-order.sh"
-else
-    # shellcheck source=/dev/null
-    . "$FRAG_DIR/skill-procedure-order.sh"
-fi
-case_end
-
 case_begin "lookahead-origin" "bin/resume-session-detect"
 if [[ ! -f "$FRAG_DIR/lookahead-origin.sh" ]]; then
     fail "fragment missing: $FRAG_DIR/lookahead-origin.sh"
@@ -180,24 +168,6 @@ if [[ ! -f "$FRAG_DIR/cross-session-injection.sh" ]]; then
 else
     # shellcheck source=/dev/null
     . "$FRAG_DIR/cross-session-injection.sh"
-fi
-case_end
-
-case_begin "cross-session-skill-contract" "skills/resume-session/SKILL.md"
-if [[ ! -f "$FRAG_DIR/cross-session-skill-contract.sh" ]]; then
-    fail "fragment missing: $FRAG_DIR/cross-session-skill-contract.sh"
-else
-    # shellcheck source=/dev/null
-    . "$FRAG_DIR/cross-session-skill-contract.sh"
-fi
-case_end
-
-case_begin "ask-conv-lang" "skills/resume-session/SKILL.md"
-if [[ ! -f "$FRAG_DIR/ask-conv-lang.sh" ]]; then
-    fail "fragment missing: $FRAG_DIR/ask-conv-lang.sh"
-else
-    # shellcheck source=/dev/null
-    . "$FRAG_DIR/ask-conv-lang.sh"
 fi
 case_end
 

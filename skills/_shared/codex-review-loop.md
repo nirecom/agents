@@ -38,16 +38,16 @@ ACCEPTED_TRADEOFFS_FILE is resolved by `bin/resolve-accepted-tradeoffs-file` fro
 | ACCEPTED_TRADEOFFS_FILE | merged file of `outline` → `intent` | merged file of `detail` → `outline` → `intent` | (none) |
 | NON_APPROVED_VERDICT | `NEEDS_REVISION` | `NEEDS_REVISION` | `NOT_OK` |
 
-`pm-review` is not a codex loop: its rounds are the request rows of `bin/review-rounds append --format pm-review`; CAP is 2 non-OK rounds with no extension round (#3143); a round ended by the PM's OK does not count (#3225).
+`pm-review` is not a codex loop: its rounds are the request rows of `bin/review-rounds append --format pm-review`; CAP is 2 non-OK rounds with no extension round; a round ended by the PM's OK does not count.
 
 ## Round-continuing review-only formats
 
 `security-plan`, `test-review`, and `security-code` have no PLANNER_AGENT.
-CAP=2 — the same cap as the planner formats (#3143): a total of 2 rounds; a round-3 run stops with exit 2 before the reviewer is launched.
+CAP=2 — the same cap as the planner formats: a total of 2 rounds; a round-3 run stops with exit 2 before the reviewer is launched.
 A NON_APPROVED_VERDICT (exit 1) is round-continuing: the caller addresses the concerns, then re-invokes the skill for the next round. The round is derived from the review record, so the re-invocation is counted as round 2, never a fresh round 1.
 `review-tests` fires `WORKFLOW_REVIEW_TESTS_WARNINGS` on the terminal exits; `review-plan-security` presents concerns and proposes mitigations; `review-code-security` re-runs its reviewer.
 Exit 0 = APPROVED (review-tests fires `WORKFLOW_REVIEW_TESTS_COMPLETE`).
-Exit 2 / 6 CAN occur under the unified cap (ESCALATE, HIGH_UNRESOLVED); exit 5 (AUTO_EXTEND) no longer exists (#3143).
+Exit 2 = ESCALATE, exit 6 = HIGH_UNRESOLVED.
 Exit 3 = codex CLI unusable → the CC REVIEWER_AGENT fallback is one counted, capped round of the loop (`security-code` keeps its own `security-scanner` re-run via `--prestaged-report`), four standalone steps with the same exports (review-tests wraps them in `scripts/run-fallback-review.sh`):
 1. Run the stage wrapper with `--fallback-brief`; its stdout (`FALLBACK_ROUND`, and the prior findings from round 2) goes verbatim into the REVIEWER_AGENT prompt, with the `bin/resolve-accepted-tradeoffs-file` path of the format's chain as the Accepted Tradeoffs file.
 2. Silently launch REVIEWER_AGENT. 3. Write its output via the Write tool to `<PLANS_DIR>/<session-id>-{outline,detail,security-plan,test-review}-fallback-raw.md`.

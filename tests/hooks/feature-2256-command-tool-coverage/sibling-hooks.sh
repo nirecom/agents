@@ -2,7 +2,7 @@
 # tests/hooks/feature-2256-command-tool-coverage/sibling-hooks.sh
 # Tests: hooks/confirm-checkpoint.js, hooks/gate-plan-skip-sentinel.js
 # Tests: hooks/supervisor-trigger.js
-# Tags: supervisor, command-tool, sentinel, orthogonality, TL2, scope:issue-specific
+# Tags: supervisor, command-tool, sentinel, orthogonality, TL2, scope:issue-specific, issue-3280
 # #2256 S5-a2: the remaining hooks move off the literal Bash tool-name test,
 # so each must answer identically when its own sentinel arrives as commands[1].
 
@@ -53,8 +53,10 @@ confirm_env_set "$WORK/cfg"
 # Cases 11-15 (show-user-verified-context) were removed with that hook in #2935.
 
 # --- 16-19: supervisor-trigger emits its blocking-concern advisory from every shape ---
-TSID="cttrig"
-WR="$WRITER_NODE" SC="$SCHEMA_NODE" SESS="$TSID" node -e "
+# #3280: the advisory is emitted once per alert state and session, so each shape gets its own TSID.
+seed_trigger_state() {
+    local sess="${1:?seed_trigger_state: session id required}"
+    WR="$WRITER_NODE" SC="$SCHEMA_NODE" SESS="$sess" node -e "
 const writer = require(process.env.WR);
 const schema = require(process.env.SC);
 const fs = require('fs');
@@ -65,14 +67,19 @@ st.layer1.findings = [{
   severity: 'error', categories: ['workflow'], detail: 'blocking concern fixture',
 }];
 fs.writeFileSync(writer.getStatePath(process.env.SESS, { forWrite: true }), JSON.stringify(st));
-" 2>&1 || fail "16-19 seed: supervisor-state seed write failed"
+" 2>&1 || fail "16-19 seed ($sess): supervisor-state seed write failed"
+}
 for s in $SHAPES; do
+    TSID="cttrig-$s"
+    seed_trigger_state "$TSID"
     p="$(payload "$s" "$SENTINEL_UV" "$repo" "$TSID")"
     assert_match "16-19 ($s): the EM Supervisor advisory reaches the transcript" \
         "$(run_hook supervisor-trigger.js "$p")" 'EM Supervisor'
 done
 
-# --- 20: a non-command tool still gets no advisory ---
+# --- 20: a non-command tool still gets no advisory (a fresh TSID, so suppression cannot explain the silence) ---
+TSID="cttrig-edit"
+seed_trigger_state "$TSID"
 p="$(payload edit "$WORK_NODE/sib/seed.txt" "$repo" "$TSID" "" "$SENTINEL_UV")"
 assert_eq "20: an Edit tool call receives no supervisor advisory" \
     "$(run_hook supervisor-trigger.js "$p")" ""

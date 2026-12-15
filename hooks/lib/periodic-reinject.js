@@ -1,72 +1,58 @@
 "use strict";
-// Periodic re-injection on transcript growth (#2731 R1, #3228 S7): shared by every payload the reinject
-// hook carries. PostToolUse emits the active periodic payloads once the transcript has grown by REINJECT_BYTES
-// since the baseline; UserPromptSubmit and a shrunk or unknown baseline only reset it. A payload marked `once`
-// (#3056 branch B) never rides the periodic output: armOnce names it in pendingOnce, and the next PostToolUse or
-// UserPromptSubmit emits it once and clears the name. SessionStart calls resetBaseline after its own injection;
-// PostCompact (and SessionStart source=compact) call armOnce. Every baseline write keeps pendingOnce.
-// Baseline: <WORKFLOW_STATE_DIR>/<sid>.control/conv-lang-reinject.json (name kept from #2731).
+// Periodic re-injection on the tool-call count (#2731 R1, #3228 S7, #3280): shared by every payload the reinject
+// hook carries. The directive delivery ledger (directive-ledger.js) decides each PostToolUse; a due call emits
+// the active periodic payloads once (prefixed by CORRECTION_LINE when an English reply made it due), and
+// UserPromptSubmit only resets the count. A payload marked `once` (#3056 branch B) never rides the periodic
+// output: armOnce names it in pendingOnce, and the next PostToolUse or UserPromptSubmit emits it once. Its
+// active / render run outside the lock and only while it is pending. SessionStart calls resetCount after its
+// own injection; PostCompact (and SessionStart source=compact) call armOnce.
 
-const fs = require("fs");
-const { readSidecar, writeSidecar } = require("./control-sidecar");
+const L = require("./directive-ledger");
+const { readSidecar } = require("./control-sidecar");
 const { isSubagentCall } = require("./subagent-detect");
 
-const REINJECT_BYTES = 128 * 1024;
-const SIDECAR = "conv-lang-reinject.json";
+const { INTERVAL_CALLS, SIDECAR, resetCount, armOnce } = L;
 const EVENTS = ["UserPromptSubmit", "PostToolUse"];
 
-const pendingOf = (car) => (car && Array.isArray(car.pendingOnce) ? car.pendingOnce.filter((n) => typeof n === "string") : []);
-const sidecarOf = (baselineBytes, pending) => (pending.length ? { baselineBytes, pendingOnce: pending } : { baselineBytes });
-
-// writeBaseline(sid, transcriptPath, extraNames) -> true when the current size (and pendingOnce) was written.
-function writeBaseline(sid, transcriptPath, extraNames) {
-  try {
-    if (typeof sid !== "string" || !sid || typeof transcriptPath !== "string" || !transcriptPath) return false;
-    const size = fs.statSync(transcriptPath).size;
-    const pending = pendingOf(readSidecar(sid, SIDECAR));
-    for (const n of extraNames) if (typeof n === "string" && n && !pending.includes(n)) pending.push(n);
-    return writeSidecar(sid, SIDECAR, sidecarOf(size, pending));
-  } catch {
-    return false;
-  }
-}
-
-// resetBaseline(sid, transcriptPath) -> true when the current transcript size was written as the baseline.
-function resetBaseline(sid, transcriptPath) {
-  return writeBaseline(sid, transcriptPath, []);
-}
-
-// armOnce(sid, transcriptPath, names) -> true when the baseline and pendingOnce (+ names) were written at once.
-function armOnce(sid, transcriptPath, names) {
-  return writeBaseline(sid, transcriptPath, Array.isArray(names) ? names : []);
-}
-
 const renderAll = (list, sid) => list.map((p) => p.render(sid)).filter((t) => typeof t === "string" && t).join("\n");
+
+// onceState(payloads, pending, sid) -> {consume, texts}: rendered names (emit) and inactive names (drop
+// silently) are consumed; a throw or an empty text keeps the name pending for the next call.
+function onceState(payloads, pending, sid) {
+  const consume = [];
+  const texts = new Map();
+  for (const p of payloads) {
+    if (!p.once || !pending.includes(p.name)) continue;
+    try {
+      if (!p.active(sid)) { consume.push(p.name); continue; }
+      const t = p.render(sid);
+      if (typeof t === "string" && t) { consume.push(p.name); texts.set(p.name, t); }
+    } catch (_e) { /* held for the next call */ }
+  }
+  return { consume, texts };
+}
 
 // run(input, payloads) -> the additionalContext to emit, or null. payloads: [{name, once?, active(sid), render(sid)}].
 function run(input, payloads) {
   if (!input || typeof input !== "object") return null;
   const sid = input.session_id;
-  const transcriptPath = input.transcript_path;
-  if (typeof sid !== "string" || !sid || typeof transcriptPath !== "string" || !transcriptPath) return null;
+  if (typeof sid !== "string" || !sid) return null;
   if (!EVENTS.includes(input.hook_event_name)) return null;
   if (isSubagentCall(input)) return null;
-  const active = payloads.filter((p) => p.active(sid));
-  if (active.length === 0) return null;
+  const periodic = payloads.filter((p) => !p.once && p.active(sid));
+  const pending = L.pendingOf(readSidecar(sid, SIDECAR) || {});
+  if (periodic.length === 0 && pending.length === 0) return null;
 
-  const size = fs.statSync(transcriptPath).size;
-  const car = readSidecar(sid, SIDECAR) || {};
-  const pending = pendingOf(car);
-  const onceNames = new Set(payloads.filter((p) => p.once).map((p) => p.name));
-  const keep = pending.filter((n) => !onceNames.has(n));
-  const onceText = renderAll(active.filter((p) => p.once && pending.includes(p.name)), sid);
-  const baseline = car.baselineBytes;
-  const known = typeof baseline === "number" && Number.isFinite(baseline);
-  const reset = input.hook_event_name === "UserPromptSubmit" || !known || size < baseline;
-  const periodicText = !reset && size - baseline >= REINJECT_BYTES ? renderAll(active.filter((p) => !p.once), sid) : "";
-  if (!reset && !periodicText && keep.length === pending.length) return null;
-  if (!writeSidecar(sid, SIDECAR, sidecarOf(reset || periodicText ? size : baseline, keep))) return null;
-  return [periodicText, onceText].filter(Boolean).join("\n") || null;
+  const once = onceState(payloads, pending, sid);
+  const r = L.settleReinject(input, { consume: once.consume });
+  if (!r) return null;
+  const parts = [];
+  if (r.emit) {
+    const text = renderAll(periodic, sid);
+    if (text) parts.push(r.call.correction ? `${require("./english-reply-detect").CORRECTION_LINE}\n${text}` : text);
+  }
+  for (const n of r.onceEmitted) if (once.texts.has(n)) parts.push(once.texts.get(n));
+  return parts.join("\n") || null;
 }
 
-module.exports = { REINJECT_BYTES, SIDECAR, resetBaseline, armOnce, run };
+module.exports = { INTERVAL_CALLS, SIDECAR, resetCount, armOnce, run };

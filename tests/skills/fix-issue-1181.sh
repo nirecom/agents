@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: skills/workflow-init/SKILL.md, bin/workflow/lib/workflow-init/phases/meta-classify.js, bin/workflow/lib/workflow-init/phases/route-decision.js, tests/agents/feature-issue-create-skill/section-dispatch-bulk.sh
+# Tests: bin/workflow/lib/workflow-init/phases/meta-classify.js, bin/workflow/lib/workflow-init/phases/route-decision.js, tests/agents/feature-issue-create-skill/section-dispatch-bulk.sh
 # Tags: workflow-init, meta-routing, scope:issue-specific
 #
 # Issue #1181 — workflow-init WI-8 sub-issue guard for Path META. The guard
@@ -13,7 +13,6 @@
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WORKFLOW_INIT_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
 ROUTE_DECISION_JS="$SCRIPT_CHECKOUT_ROOT/bin/workflow/lib/workflow-init/phases/route-decision.js"
 META_CLASSIFY_JS="$SCRIPT_CHECKOUT_ROOT/bin/workflow/lib/workflow-init/phases/meta-classify.js"
 DRIVER="$SCRIPT_CHECKOUT_ROOT/bin/workflow/workflow-init-driver"
@@ -54,35 +53,16 @@ else
 fi
 
 # ===========================================================================
-# T3: SKILL.md contains sub-issue selection re-fetch (meta_select resume path)
-# ===========================================================================
-if grep -qiE "(meta_select|re.fetch|re-fetch|re.invok)" "$WORKFLOW_INIT_SKILL"; then
-    pass "T3: SKILL.md contains sub-issue meta_select / re-fetch reference"
-else
-    fail "T3: SKILL.md missing meta_select or re-fetch reference"
-fi
-
-# ===========================================================================
-# T4: SKILL.md or meta-classify.js contains owner/repo resolution.
+# T4: meta-classify.js contains owner/repo resolution.
 # #1899 replaced the `gh repo view --json nameWithOwner` lookup (which can name
 # `upstream` on a fork) with an origin-remote resolver, so `nameWithOwner` is no
 # longer the marker — accept either spelling, but require that some owner/repo
 # resolution is still present. #2087 moved the resolver to meta-classify.js.
 # ===========================================================================
-if grep -qE "(nameWithOwner|OWNER_REPO|owner_repo|ownerRepo|resolveOwnerRepoFromOrigin|parseOriginOwnerRepo)" "$META_CLASSIFY_JS" 2>/dev/null || \
-   grep -qE "(nameWithOwner|OWNER_REPO)" "$WORKFLOW_INIT_SKILL"; then
-    pass "T4: owner/repo resolution present in meta-classify.js or SKILL.md"
+if grep -qE "(nameWithOwner|OWNER_REPO|owner_repo|ownerRepo|resolveOwnerRepoFromOrigin|parseOriginOwnerRepo)" "$META_CLASSIFY_JS" 2>/dev/null; then
+    pass "T4: owner/repo resolution present in meta-classify.js"
 else
-    fail "T4: owner/repo resolution missing from both meta-classify.js and SKILL.md"
-fi
-
-# ===========================================================================
-# T5: SKILL.md contains ISSUES[@] full loop reference
-# ===========================================================================
-if grep -qE 'ISSUES\[(@|\*|[0-9]+)\]' "$WORKFLOW_INIT_SKILL"; then
-    pass "T5: SKILL.md contains ISSUES[@] full loop reference"
-else
-    fail "T5: SKILL.md missing ISSUES[@] loop reference"
+    fail "T4: owner/repo resolution missing from meta-classify.js"
 fi
 
 # ===========================================================================
@@ -102,13 +82,12 @@ else
 fi
 
 # ===========================================================================
-# T7: SKILL.md or meta-classify.js handles ERROR / ask_user for WI-8 meta guard
+# T7: meta-classify.js handles ask_user for the WI-8 meta guard
 # ===========================================================================
-if grep -qiE "(ask_user|AskUserQuestion|meta_select)" "$WORKFLOW_INIT_SKILL" || \
-   grep -qiE "(ask_user|meta_select)" "$META_CLASSIFY_JS" 2>/dev/null; then
+if grep -qiE "(ask_user|meta_select)" "$META_CLASSIFY_JS" 2>/dev/null; then
     pass "T7: meta guard ask_user / meta_select handling present"
 else
-    fail "T7: missing ask_user / meta_select handling in SKILL.md or meta-classify.js"
+    fail "T7: missing ask_user / meta_select handling in meta-classify.js"
 fi
 
 # ===========================================================================

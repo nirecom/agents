@@ -1,5 +1,5 @@
 "use strict";
-// SessionStart / PostCompact cases of tests/hooks/feature-3019-pm-instructions.js (#3019). No case markers.
+// SessionStart / PostCompact cases of tests/hooks/feature-3019-pm-instructions-cli-hooks.js (#3019). No case markers.
 // Both hooks append the library's output verbatim; a failing library never costs the session-id line.
 const assert = require("node:assert");
 const cp = require("node:child_process");

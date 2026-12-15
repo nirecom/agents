@@ -1,5 +1,5 @@
 "use strict";
-// Tests: hooks/workflow-state/inheritance/granularity.js, hooks/workflow-state/inheritance/adopt.js, hooks/session-start.js, bin/lib/resume-session/session-upstream-view.js, bin/lib/resume-session/session-upstream-cwd.js, bin/lib/resume-session/args.js, bin/resume-session-detect, bin/workflow/adopt-session-state, skills/resume-session/SKILL.md
+// Tests: hooks/workflow-state/inheritance/granularity.js, hooks/workflow-state/inheritance/adopt.js, hooks/session-start.js, bin/lib/resume-session/session-upstream-view.js, bin/lib/resume-session/session-upstream-cwd.js, bin/lib/resume-session/args.js, bin/resume-session-detect, bin/workflow/adopt-session-state
 // Tags: feature-2297, readopt, overwrite-protection, upstream-cwd, inheritance-granularity, resume-session, state-unreadable, scope:issue-specific, TL2, pwsh-not-required
 // #2297 (2c): granularity is a reported fact (SAME worktree -> full, anything else -> degraded), a
 // re-adopt from the same upstream is allowed only while the downstream holds no record of its own,
@@ -377,27 +377,6 @@ test("session-start-uses-decide-granularity", () => noNewFailures(failures, () =
 check("the automatic inheritance path decides granularity through decideInheritanceGranularity", () => {
   const src = fs.readFileSync(F.rel("hooks/session-start.js"), "utf8");
   assert.match(src, /decideInheritanceGranularity/);
-});
-}));
-caseEnd();
-
-caseBegin("skill-rsm2-classify-before-from", "skills/resume-session/SKILL.md");
-test("skill-rsm2-classify-before-from", () => noNewFailures(failures, () => {
-check("RSM-2 classifies, enters the worktree, warns about cd, explains recovery; no --verified-equivalent", () => {
-  const text = fs.readFileSync(F.rel("skills/resume-session/SKILL.md"), "utf8");
-  const m = /### RSM-2[\s\S]*?(?=\n### )/.exec(text);
-  assert.ok(m, "RSM-2 section not found");
-  const lines = m[0].split("\n");
-  const at = (re) => lines.findIndex((l) => re.test(l));
-  const classifyAt = at(/--classify-cwd/);
-  const fromAt = at(/resume-session-detect"? --from/);
-  assert.ok(classifyAt !== -1, "no --classify-cwd line");
-  assert.ok(fromAt === -1 || classifyAt < fromAt, "--classify-cwd must come before --from");
-  assert.ok(at(/live-linked-worktree/) !== -1 && at(/EnterWorktree/) !== -1 && at(/worktree_path/) !== -1, "no EnterWorktree line");
-  assert.ok(at(/worktree-gone/) !== -1 && at(/cwd-unknown/) !== -1, "no worktree-gone / cwd-unknown line");
-  assert.ok(at(/`cd`/) !== -1 && at(/state\.cwd/) !== -1, "no Bash cd warning");
-  assert.ok(lines.some((l) => /degraded/i.test(l) && /--from/.test(l) && /worktree/i.test(l)), "no recovery line");
-  assert.doesNotMatch(text, /--verified-equivalent/);
 });
 }));
 caseEnd();

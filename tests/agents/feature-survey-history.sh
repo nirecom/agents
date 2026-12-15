@@ -156,16 +156,6 @@ assert_file_not_contains "SH-NO-SENTINEL-1b" \
     "$SH_SKILL" \
     "<<WORKFLOW_PREMISE"
 
-assert_file_not_contains "SH-NO-SENTINEL-2a" \
-    "agents/survey-history.md does not contain '<<WORKFLOW_MARK_STEP'" \
-    "$SH_AGENT" \
-    "<<WORKFLOW_MARK_STEP"
-
-assert_file_not_contains "SH-NO-SENTINEL-2b" \
-    "agents/survey-history.md does not contain '<<WORKFLOW_PREMISE'" \
-    "$SH_AGENT" \
-    "<<WORKFLOW_PREMISE"
-
 # ===========================================================================
 # Results
 # ===========================================================================

@@ -4,7 +4,7 @@ description: Routing entry point for the Claude Code workflow. Inspects #N and t
 model: sonnet
 ---
 
-IMPORTANT: Interactive session required. Hard-fail in non-interactive contexts (`claude -p`, `/loop`, subagents).
+Routing may interview the user, so this skill needs an interactive session: hard-fail in non-interactive contexts (`claude -p`, `/loop`, subagents).
 
 ## Purpose
 

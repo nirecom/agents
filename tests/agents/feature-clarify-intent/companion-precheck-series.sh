@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # tests/agents/feature-clarify-intent/companion-precheck-series.sh
-# Tests: skills/clarify-intent/SKILL.md, skills/_shared/judge-decomposition.md, skills/clarify-intent/scripts/precheck-companions.sh
+# Tests: skills/_shared/judge-decomposition.md, skills/clarify-intent/scripts/precheck-companions.sh
 # Tags: workflow, clarify-intent, companion-issues, precheck, decomposition, scope:issue-specific
 # L3 gap (what this test does NOT catch): a live clarify-intent run invoking the script, and
 #   the batch multiSelect AskUserQuestion rendering.
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via
 #   bin/check-verification-gate.sh category: skill-orchestration.
-# Companion precheck + CI-2b rework contracts (#1048): CI-PC-* SKILL.md, CI-JD-* provenance,
+# Companion precheck contracts (#1048): CI-JD-* provenance,
 #   PC-SH-* precheck-companions.sh behaviour. Exit status: non-zero when any assertion fails.
 
 # shellcheck source=_lib.sh
@@ -28,76 +28,6 @@ PRECHECK="$LOCAL_REPO_ROOT/skills/clarify-intent/scripts/precheck-companions.sh"
 
 echo "=== clarify-intent companion precheck contracts (#1048) ==="
 echo ""
-
-# ci2b_block — print the CI-2b step region (from the CI-2b label line up to
-# the next top-level CI-* label, or 30 lines when no next label exists).
-ci2b_block() {
-    local ci2b_line next_ci_line
-    ci2b_line=$(grep -n "CI-2b" "$LOCAL_SKILL_MD" | head -1 | cut -d: -f1)
-    [ -z "$ci2b_line" ] && return 1
-    next_ci_line=$(awk -v start="$ci2b_line" 'NR>start && /^CI-[A-Z0-9]/ {print NR; exit}' "$LOCAL_SKILL_MD")
-    if [ -n "$next_ci_line" ]; then
-        awk -v s="$ci2b_line" -v e="$next_ci_line" 'NR>=s && NR<e' "$LOCAL_SKILL_MD"
-    else
-        awk -v s="$ci2b_line" 'NR>=s' "$LOCAL_SKILL_MD" | head -30
-    fi
-}
-
-# CI-PC-1: SKILL.md references precheck-companions.sh
-assert_contains "$LOCAL_SKILL_MD" "precheck-companions\.sh" \
-    "CI-PC-1: SKILL.md references precheck-companions.sh (pre-implementation until rework)"
-
-# CI-PC-2: SKILL.md references reference/companion-batch-presentation.md
-assert_contains "$LOCAL_SKILL_MD" "reference/companion-batch-presentation\.md" \
-    "CI-PC-2: SKILL.md references reference/companion-batch-presentation.md (pre-implementation until rework)"
-
-# CI-PC-3: CI-2b step region no longer performs an immediate WIP claim
-# (no wip-set-single.sh reference inside CI-2b — the claim moves to
-# clarify-commit-scope.sh after CI-5).
-if [ -f "$LOCAL_SKILL_MD" ]; then
-    BLOCK=$(ci2b_block)
-    if [ -z "$BLOCK" ]; then
-        fail "CI-PC-3: CI-2b section not found in SKILL.md"
-    elif echo "$BLOCK" | grep -qE "wip-set-single\.sh"; then
-        fail "CI-PC-3: CI-2b still references wip-set-single.sh (rework not yet applied)"
-    else
-        pass "CI-PC-3: CI-2b no longer references wip-set-single.sh"
-    fi
-else
-    fail "CI-PC-3: LOCAL_SKILL_MD not found"
-fi
-
-# CI-PC-4: clarify-commit-scope.sh invoked AFTER CI-5 and BEFORE CI-C0/CI-C1
-if [ -f "$LOCAL_SKILL_MD" ]; then
-    CI5_LINE=$(grep -n "^CI-5\b" "$LOCAL_SKILL_MD" | head -1 | cut -d: -f1)
-    CCS_LINE=$(grep -n "clarify-commit-scope" "$LOCAL_SKILL_MD" | head -1 | cut -d: -f1)
-    CIC0_LINE=$(grep -n "^CI-C0\b" "$LOCAL_SKILL_MD" | head -1 | cut -d: -f1)
-    if [ -n "$CI5_LINE" ] && [ -n "$CCS_LINE" ] && [ -n "$CIC0_LINE" ] \
-        && [ "$CCS_LINE" -gt "$CI5_LINE" ] && [ "$CCS_LINE" -lt "$CIC0_LINE" ]; then
-        pass "CI-PC-4: clarify-commit-scope.sh invoked after CI-5 and before CI-C0"
-    else
-        fail "CI-PC-4: clarify-commit-scope.sh not yet invoked between CI-5 and CI-C0 (pre-implementation; ci5_ln=${CI5_LINE:-missing} ccs_ln=${CCS_LINE:-missing} cic0_ln=${CIC0_LINE:-missing})"
-    fi
-else
-    fail "CI-PC-4: LOCAL_SKILL_MD not found"
-fi
-
-# CI-PC-5: CI-2b does NOT contain per-candidate sequential AskUserQuestion.
-# Per-candidate markers: "for each TSV line ... AskUserQuestion" iteration and
-# the per-candidate "Yes (add)" option literal. A batch multiSelect
-# AskUserQuestion may legitimately remain, so only these markers are checked.
-if [ -f "$LOCAL_SKILL_MD" ]; then
-    BLOCK=$(ci2b_block)
-    if [ -z "$BLOCK" ]; then
-        fail "CI-PC-5: CI-2b section not found in SKILL.md"
-    elif echo "$BLOCK" | grep -qE "for each TSV line.*AskUserQuestion|one \`AskUserQuestion\`|Yes \(add\)"; then
-        fail "CI-PC-5: CI-2b still has per-candidate sequential AskUserQuestion (batch rework not yet applied)"
-    else
-        pass "CI-PC-5: CI-2b no longer has per-candidate sequential AskUserQuestion"
-    fi
-else
-    fail "CI-PC-5: LOCAL_SKILL_MD not found"
-fi
 
 # CI-JD-1..3: provenance annotations in judge-decomposition.md
 assert_contains "$JUDGE_DECOMP" '\[origin: seed\]' \

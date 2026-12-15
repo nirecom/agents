@@ -1,17 +1,12 @@
 #!/bin/bash
 # tests/bin/feature-920-companion-issues.sh
-# Tests: bin/github-issues/find-companion-issues.sh, bin/github-issues/lib/companion-passes.sh, bin/workflow/workflow-init-driver, bin/workflow/lib/workflow-init/phases/wip-check.js, skills/workflow-init/SKILL.md, skills/clarify-intent/SKILL.md, .env.example
+# Tests: bin/github-issues/find-companion-issues.sh, bin/github-issues/lib/companion-passes.sh, bin/workflow/workflow-init-driver, bin/workflow/lib/workflow-init/phases/wip-check.js, skills/clarify-intent/scripts/companion-search.sh, .env.example
 # Tags: companion-issues, workflow-init, clarify-intent, find-companion-issues, scope:issue-specific
 #
-# Dispatch + aggregate entrypoint for the feature-920-companion-issues split
-# suite. All logic lives in tests/bin/feature-920-companion-issues/ per
-# rules/coding/file-split.md Pattern A. Each split group also runs standalone.
-#
-# L3 gap (what this test does NOT catch):
-# - Whether workflow-init and clarify-intent invoke find-companion-issues.sh
-#   at runtime in a live session, or whether AskUserQuestion fires correctly.
-# Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via
-# bin/check-verification-gate.sh category: skill-orchestration.
+# Dispatch + aggregate entrypoint; logic lives in the sibling folder
+# (rules/coding/file-split.md Pattern A). Each split group also runs standalone.
+# L3 gap: live invocation of find-companion-issues.sh and AskUserQuestion firing;
+# mitigated at WORKFLOW_USER_VERIFIED preflight (skill-orchestration).
 
 set -uo pipefail
 

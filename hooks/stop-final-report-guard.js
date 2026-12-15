@@ -25,10 +25,10 @@ function diagnoseControlFile(e) {
   } catch (_) { /* fail-open */ }
 }
 
+// #3280: the shared block-reason wrapper, so the directive leads the reason like every other hook's.
 function withConvLang(reason) {
   try {
-    const convLang = require("./lib/conv-lang").getConvLangInjection();
-    return convLang ? `${reason}\n\n${convLang}` : reason;
+    return require("./lib/conv-lang").withConvLang(reason);
   } catch (_) {
     return reason;
   }

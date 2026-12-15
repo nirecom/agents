@@ -209,7 +209,7 @@ function emitForArtifacts(filePaths, input, opts) {
   const diff = turnDiffBlock(runs.concat(Array.isArray(after) ? after : []));
   try {
     const { renderModelContext } = require("./lib/plan-link");
-    const { withConvLang } = require("./lib/conv-lang");
+    const { withConvLangForToolCall } = require("./lib/conv-lang-tool-call");
     const notes = runs.map((r) => explanationKey(r.result))
       .filter((k) => Object.prototype.hasOwnProperty.call(EXPLANATIONS, k)).map((k) => EXPLANATIONS[k])
       .concat(runs.map((r) => scanNote(r.result, r.absPath)).filter(Boolean));
@@ -220,7 +220,7 @@ function emitForArtifacts(filePaths, input, opts) {
     // #2935 S4: the written plan's link and content are recorded here, outside the Stop hook.
     if (sid) require("./lib/plan-link").recordEntries(sid, entries, "after-write");
     const rows = renderModelContext(entries, { when: "after-write" });
-    const ctx = withConvLang([rows, ...notes].join("\n"));
+    const ctx = withConvLangForToolCall([rows, ...notes].join("\n"), input);
     out.hookSpecificOutput = {
       hookEventName: "PostToolUse",
       additionalContext: diff ? `${ctx}\n\n${diff}` : ctx,

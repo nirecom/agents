@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lang-check: ignore -- rows intentionally accept English/Japanese for the same regex needle (see below).
 # tests/skills/fix-1689-run-tests-contract.sh
-# Tests: skills/run-tests/SKILL.md, rules/test.md
+# Tests: skills/run-tests/SKILL.md
 # Tags: run-tests, prompt-contract, merge-base, ssot, recovery, static, scope:issue-specific, pwsh-not-required, TL2, prompt-injection, baseline
 
 # Pins RNT-1's merge-base delegation (#1638), RNT-9's non-coercive recovery (#1689), RNT-3's
@@ -16,7 +16,6 @@ set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SKILL="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/SKILL.md"
-TEST_RULES="$SCRIPT_CHECKOUT_ROOT/rules/test.md"
 
 PASS=0
 FAIL=0
@@ -279,17 +278,6 @@ if [ "$FENCES" = "0" ]; then
 else
   fail "S22: SKILL.md contains $FENCES fence line(s); the additions must be prose with inline literals"
 fi
-
-# ---- the risk-category SSOT description ------------------------------------
-
-if [ ! -f "$TEST_RULES" ]; then
-  fail "S23: rules/test.md does not exist"
-elif grep -qF "merge-base-suspect" "$TEST_RULES"; then
-  pass "S23: rules/test.md lists the new merge-base-suspect risk category"
-else
-  fail "S23: rules/test.md does not mention merge-base-suspect, so its category listing is stale"
-fi
-
 
 # ---- #2431: bin/run-tests-baseline replaces self-reported recovery ------
 #

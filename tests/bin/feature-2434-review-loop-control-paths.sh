@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2434-review-loop-control-paths.sh
-# Tests: skills/make-outline-plan/scripts/run-codex-review-loop.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/review-plan-security/scripts/run-codex-review-loop.sh, skills/review-code-security/scripts/run-codex-review-loop.sh, skills/review-tests/scripts/run-codex-review-loop.sh, bin/run-codex-review-loop, skills/_shared/codex-review-loop/exit-codes.md, skills/_shared/codex-review-loop.md
+# Tests: skills/make-outline-plan/scripts/run-codex-review-loop.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/review-plan-security/scripts/run-codex-review-loop.sh, skills/review-code-security/scripts/run-codex-review-loop.sh, skills/review-tests/scripts/run-codex-review-loop.sh, bin/run-codex-review-loop, skills/_shared/codex-review-loop/exit-codes.md
 # Tags: feature-2434, control-dir, codex-review-loop, escalation-table, TL2, scope:issue-specific, pwsh-not-required
 #
 # #2434 Step 5-9 / Step 10: the five stage wrappers keep their control files in
@@ -48,7 +48,6 @@ case_end
 
 case_begin "escalation-by-format-table" "skills/_shared/codex-review-loop/exit-codes.md"
 EC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/codex-review-loop/exit-codes.md"
-CRL="$SCRIPT_CHECKOUT_ROOT/skills/_shared/codex-review-loop.md"
 row() { grep -E "^\| *$1( |$)" "$EC" | head -n 1; }
 assert_eq "exit-codes.md has an 'Escalation by format' heading" "1" \
     "$(grep -cE '^#+ .*Escalation by format' "$EC")"
@@ -65,9 +64,6 @@ assert_not_contains "no control path is spelled under PLANS_DIR" \
     "<PLANS_DIR>/<session-id>-<format>-" "$(cat "$EC")"
 assert_eq "exit-codes.md stays within the 100-line prompt WARN" "yes" \
     "$([ "$(wc -l < "$EC")" -le 100 ] && printf yes || printf no)"
-assert_contains "codex-review-loop.md defers to the table" "Escalation by format" "$(cat "$CRL")"
-assert_not_contains "codex-review-loop.md spells no PLANS_DIR round counter" \
-    "<PLANS_DIR>/<session-id>-<format>-round-number.txt" "$(cat "$CRL")"
 DUPS=""
 for f in "$SCRIPT_CHECKOUT_ROOT"/skills/*/SKILL.md; do
     grep -qE '^#+ .*Escalation by format' "$f" && DUPS="$DUPS ${f#"$SCRIPT_CHECKOUT_ROOT/"}"
@@ -117,24 +113,21 @@ for FMT_SKILL in "outline-plan:make-outline-plan" "detail-plan:make-detail-plan"
 done
 case_end
 
-case_begin "ask-user-question-instructions" "skills/_shared/codex-review-loop.md"
+case_begin "exit-codes-require-askuserquestion" "skills/_shared/codex-review-loop/exit-codes.md"
 # C9: the shared instructions must explicitly require AskUserQuestion for exit 8
 # (re-invoked after terminal) and for unresolved concerns after the 2+1 budget.
 # Grep for actual AskUserQuestion text, not just table headings.
-CRL="$SCRIPT_CHECKOUT_ROOT/skills/_shared/codex-review-loop.md"
 EC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/codex-review-loop/exit-codes.md"
 AUQ_FOUND=0
-grep -Fq 'AskUserQuestion' "$CRL" 2>/dev/null && AUQ_FOUND=1
 grep -Fq 'AskUserQuestion' "$EC"  2>/dev/null && AUQ_FOUND=1
 if [ "$AUQ_FOUND" = "1" ]; then
     pass "AskUserQuestion appears in shared review-loop instructions"
 else
-    fail "implementation missing: AskUserQuestion not yet in codex-review-loop.md or exit-codes.md"
+    fail "implementation missing: AskUserQuestion not yet in exit-codes.md"
 fi
 # Exit 8: context around exit 8 must require AskUserQuestion.
 AUQ_E8=0
 grep -A5 '| 8 ' "$EC" 2>/dev/null | grep -Fq 'AskUserQuestion' && AUQ_E8=1
-grep -A5 'exit 8' "$CRL" 2>/dev/null | grep -Fq 'AskUserQuestion' && AUQ_E8=1
 if [ "$AUQ_E8" = "1" ]; then
     pass "AskUserQuestion: exit-8 row/context names AskUserQuestion"
 else

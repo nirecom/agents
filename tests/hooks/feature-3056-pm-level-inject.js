@@ -120,14 +120,22 @@ const LIST = `KPIs (v${LATEST.version}): ${LATEST.kpis.map((k) => k.id).join(" "
 const STUB = path.join(__dirname, "feature-3228-qcd-kpi", "sets-stub.js");
 const NO_LEDGER_STATE = path.join(TMP, "agents-state-no-ledger");
 fs.mkdirSync(path.join(NO_LEDGER_STATE, "logs"), { recursive: true });
-const qcd = (extra) => Object.assign({}, md, { AGENTS_STATE_DIR: NO_LEDGER_STATE, QCD_TEST_SETS_MODE: null, QCD_TEST_SETS_DIR: null }, extra || {});
-const qcdLines = (text) => { const s = String(text); const i = s.indexOf("[qcd-kpi "); return i < 0 ? [] : s.slice(i).split("\n"); };
+// The W8 world's CLAUDE_CONFIG_DIR has no sessions dir, so the #3228 census of a PML2 PM is unknown.
+const QCD_HEADER_RE = /\[qcd-kpi[ \]]/;
+const UNKNOWN_HEADER = "[qcd-kpi qcd_max_fixer_sessions=unknown max=7]";
+// MAX_SESSIONS_PER_HOST comes from the world's AGENTS_MAIN_ROOT (S.cfg)/.env only; the child env never carries it.
+const CFG_ENV = path.join(S.cfg, ".env");
+const BASE_CFG_ENV = "MAX_SESSIONS_PER_HOST=7\n";
+fs.writeFileSync(CFG_ENV, BASE_CFG_ENV);
+const qcd = (extra) => Object.assign({}, md, { AGENTS_STATE_DIR: NO_LEDGER_STATE, QCD_TEST_SETS_MODE: null, QCD_TEST_SETS_DIR: null, MAX_SESSIONS_PER_HOST: null }, extra || {});
+const qcdLines = (text) => { const s = String(text); const i = s.search(QCD_HEADER_RE); return i < 0 ? [] : s.slice(i).split("\n"); };
 for (const name of ["session-start.js", "post-compact.js"]) {
   test(`I6 ${name}: a PML2 PM's QCD-KPI block has the KPI list line right after its header (#3228 p3-9)`, () => {
     const r = CALLERS[name](SID.two, qcd());
     assert.strictEqual(r.code, 0, brief(r));
     const q = qcdLines(r.ctx);
     assert.ok(q.length > 0, `no QCD-KPI block: ${brief(r)}`);
+    assert.strictEqual(q[0], UNKNOWN_HEADER, q.slice(0, 3).join("\n"));
     assert.strictEqual(q[1], LIST, q.slice(0, 3).join("\n"));
     assert.strictEqual(r.ctx.split(LIST).length - 1, 1, "the list line is not there exactly once");
   });
@@ -135,6 +143,7 @@ for (const name of ["session-start.js", "post-compact.js"]) {
     const r = CALLERS[name](SID.one, qcd());
     assert.strictEqual(r.code, 0, brief(r));
     assert.ok(qcdLines(r.ctx).length > 0, `no QCD-KPI block: ${brief(r)}`);
+    assert.strictEqual(qcdLines(r.ctx)[0], "[qcd-kpi]", "a PML1 header carries census fields");
     assert.ok(!r.ctx.includes("KPIs ("), qcdLines(r.ctx).slice(0, 3).join("\n"));
   });
   test(`I6 ${name}: an unreadable KPI set drops the list line only; the hook ends 0 with the PML2 block (#3228 p3-9)`, () => {
@@ -145,8 +154,30 @@ for (const name of ["session-start.js", "post-compact.js"]) {
     assert.ok(qcdLines(r.ctx).includes("no QCD-KPI ledger (nightly jobs not installed)"), qcdLines(r.ctx).join("\n"));
   });
 }
+// #3228 C4: the census reads MAX_SESSIONS_PER_HOST from the global AGENTS_MAIN_ROOT/.env (readDefaultEnvFile), never
+// from process.env, so a value in the hook's env cannot move the PML2 header.
+function withCfgEnv(text, fn) {
+  fs.writeFileSync(CFG_ENV, text);
+  try { return fn(); } finally { fs.writeFileSync(CFG_ENV, BASE_CFG_ENV); }
+}
+for (const name of ["session-start.js", "post-compact.js"]) {
+  test(`I7 ${name}: MAX_SESSIONS_PER_HOST in the config .env reaches the PML2 QCD header (#3228 C4)`, () => {
+    withCfgEnv("MAX_SESSIONS_PER_HOST=4\n", () => {
+      const r = CALLERS[name](SID.two, qcd());
+      assert.strictEqual(r.code, 0, brief(r));
+      assert.strictEqual(qcdLines(r.ctx)[0], "[qcd-kpi qcd_max_fixer_sessions=unknown max=4]", qcdLines(r.ctx).slice(0, 3).join("\n"));
+    });
+  });
+  test(`I7 ${name}: a MAX_SESSIONS_PER_HOST in the env is ignored; the config .env value is used (#3228 C4 counterpart)`, () => {
+    withCfgEnv("MAX_SESSIONS_PER_HOST=4\n", () => {
+      const r = CALLERS[name](SID.two, qcd({ MAX_SESSIONS_PER_HOST: "9" }));
+      assert.strictEqual(r.code, 0, brief(r));
+      assert.strictEqual(qcdLines(r.ctx)[0], "[qcd-kpi qcd_max_fixer_sessions=unknown max=4]", qcdLines(r.ctx).slice(0, 3).join("\n"));
+    });
+  });
+}
 test("I6 bin/pm-instructions stays duties-only: no QCD-KPI block, no list line (#3228 p3-9 counterpart)", () => {
   const r = CALLERS["bin/pm-instructions"](SID.two, qcd());
   assert.strictEqual(r.code, 0, brief(r));
-  assert.ok(!r.out.includes("[qcd-kpi ") && !r.out.includes("KPIs ("), brief(r));
+  assert.ok(!QCD_HEADER_RE.test(r.out) && !r.out.includes("KPIs ("), brief(r));
 });

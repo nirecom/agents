@@ -2,21 +2,11 @@
 # tests/bin/fix-issue-449-tracking-guard.sh
 # Tests: bin/github-issues/check-closes-issues-nonempty.sh, bin/github-issues/clarify-guard-loop.sh, hooks/lib/parse-closes-issues.js
 # Tags: workflow, clarify-intent, planning, github, issues, guard-loop, scope:issue-specific
-#
-# Dispatch + aggregate entrypoint for the fix-issue-449-tracking-guard split
-# suite. All logic lives in tests/bin/fix-issue-449-tracking-guard/ per
-# rules/coding/file-split.md Pattern A (file crossed the 500-line HARD cap
-# when the GGL-series was added). Each split group also runs standalone.
-#
-#   d-series.sh   — check-closes-issues-nonempty.sh guard (#449, D1–D16)
-#   ggl-series.sh — clarify-guard-loop.sh CI-C0 wrapper (#1198, GGL-1–7;
-#                   RED until /write-code lands the script)
-#
-# L3 gap (what this test does NOT catch):
-# - Whether clarify-intent CI-C0 actually invokes the guard loop at runtime
-#   in a live Claude Code session.
-# Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via
-# bin/check-verification-gate.sh category: skill-orchestration.
+# Split suite entrypoint (file-split.md Pattern A):
+#   d-series.sh   — check-closes-issues-nonempty.sh guard (#449, D1–D14)
+#   ggl-series.sh — clarify-guard-loop.sh CI-C0 wrapper (#1198, GGL-1–7)
+# L3 gap: whether clarify-intent CI-C0 invokes the guard loop in a live session.
+# Mitigation: bin/check-verification-gate.sh category: skill-orchestration.
 
 set -uo pipefail
 

@@ -374,23 +374,26 @@ assert_eq "T13.isStrictSentinel(bare-NOT-strict)" "NO" "$(eval_is_strict "$cmd13
 # Case 16 — reason containing > must NOT be a strict sentinel (reason text contains >).
 assert_eq "T15.isStrictSentinel(reason-with->)" "NO" "$(eval_is_strict 'echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: r>x>>"')"
 
-# Case 17 — mutation probe. The probe rewrites its target with `sed -i` in place, so probe and
-# target are copied under TMPDIR_BASE and the real checkout is never written (parallel run-all).
+# Case 17 — mutation probe on the real file: the probe mutates a copy in its temp root and the oracle
+# reads that copy via $MUTATION_PROBE_TARGET (expanded by the probe's bash -c), so the checkout is never written.
 # Oracle (--test-cmd): one positive sample per exported *_RE_DQ / *_LOOKSLIKE_RE / RE_*_DQ / LOOKSLIKE_*, checked on the
 # regex and on isStrictSentinel / isSentinel; this file covers only a few regexes, so re-running
 # it per mutant would leave most mutants LIVE. --threshold 100: every mutant must be KILLED.
+# No target handed over or unreadable -> exit 0 (LIVE), so a probe that gives no copy cannot score.
+# The --test-cmd copy holds only the target, so the oracle compiles the copy's text under the real
+# path (argv[3]): its relative requires resolve to the checkout, and a load failure is never a kill.
 MUTATION_PROBE="$SCRIPT_CHECKOUT_ROOT/bin/mutation-probe.sh"
 T17_ROOT="$TMPDIR_BASE/t17-probe"
-mkdir -p "$T17_ROOT/bin" "$T17_ROOT/hooks/lib" && cp "$MUTATION_PROBE" "$T17_ROOT/bin/" && cp "$SENTINEL_PATTERNS" "$T17_ROOT/hooks/lib/"
-printf '%s\n' 'const sp=require(process.argv[2]),q=String.fromCharCode(34);let n=0,bad=0;for(const[k,re]of Object.entries(sp)){const m=/^(.+?)_(RE_DQ|LOOKSLIKE_RE|LOOKSLIKE)$/.exec(k)||/^RE_(.+)_(DQ)$/.exec(k)||/^LOOKSLIKE_(.+)$/.exec(k);if(!m||!(re instanceof RegExp))continue;const dq=m[2]==="RE_DQ"||m[2]==="DQ",st=m[1].replace(/^WORKFLOW_/,"").replace(/_RETIRED$/,"").replace(/^REENTRY_APPROVED$/,"REENTRY_APPROVED_detail").replace(/^RESET_FROM$/,"RESET_FROM_x").replace(/^MARKER$/,"MARK_STEP_x_complete"),p=!dq||/^(CLARIFY_INTENT_COMPLETE|MARK_STEP_)/.test(st)?"":st==="GLOSSARY_ACCEPTED"?": term=t — r":st==="THIS_PR_FINDING_ACCEPTED"?": key=0a1b2c3d r":st==="PM_REVIEW_ACCEPTED"?": intent rrr":st.startsWith("REENTRY_APPROVED")?": rrr":st.startsWith("SUPERVISOR_")?": run-1 r":": r",s="echo "+q+"<<WORKFLOW_"+st+p+">>"+q;n++;if(!re.test(s)||!(dq?sp.isStrictSentinel(s):sp.isSentinel(s))){bad++;console.error("MISS "+k);}}process.exit(n>0&&bad===0?0:1);' > "$T17_ROOT/oracle.js"
-t17_cmd="node $(printf '%q' "$T17_ROOT/oracle.js") $(printf '%q' "$T17_ROOT/hooks/lib/sentinel-patterns.js")"
+mkdir -p "$T17_ROOT"
+printf '%s\n' 'const M=require("module"),fs=require("fs"),path=require("path"),real=process.argv[3];let src;try{src=fs.readFileSync(process.argv[2],"utf8")}catch(e){process.exit(0)}const md=new M(real,null);md.filename=real;md.paths=M._nodeModulePaths(path.dirname(real));try{md._compile(src,real)}catch(e){process.exit(0)}const sp=md.exports,q=String.fromCharCode(34);let n=0,bad=0;for(const[k,re]of Object.entries(sp)){const m=/^(.+?)_(RE_DQ|LOOKSLIKE_RE|LOOKSLIKE)$/.exec(k)||/^RE_(.+)_(DQ)$/.exec(k)||/^LOOKSLIKE_(.+)$/.exec(k);if(!m||!(re instanceof RegExp))continue;const dq=m[2]==="RE_DQ"||m[2]==="DQ",st=m[1].replace(/^WORKFLOW_/,"").replace(/_RETIRED$/,"").replace(/^REENTRY_APPROVED$/,"REENTRY_APPROVED_detail").replace(/^RESET_FROM$/,"RESET_FROM_x").replace(/^MARKER$/,"MARK_STEP_x_complete"),p=!dq||/^(CLARIFY_INTENT_COMPLETE|MARK_STEP_)/.test(st)?"":st==="GLOSSARY_ACCEPTED"?": term=t — r":st==="THIS_PR_FINDING_ACCEPTED"?": key=0a1b2c3d r":st==="PM_REVIEW_ACCEPTED"?": intent rrr":st==="CONVENTIONAL_AUDIT_CHOSEN"?": "+sp.PLAN_AUDIT_STAGES[0]+" r":st==="HIGH_REJECT_ACCEPTED"?": fmt=a discrim=0a1b2c3d r":st.startsWith("REENTRY_APPROVED")?": rrr":st.startsWith("SUPERVISOR_")?": run-1 r":": r",s="echo "+q+"<<WORKFLOW_"+st+p+">>"+q;n++;if(!re.test(s)||!(dq?sp.isStrictSentinel(s):sp.isSentinel(s))){bad++;console.error("MISS "+k);}}process.exit(n>0&&bad===0?0:1);' > "$T17_ROOT/oracle.js"
+t17_cmd="node $(printf '%q' "$T17_ROOT/oracle.js") \"\$MUTATION_PROBE_TARGET\" $(printf '%q' "$SENTINEL_PATTERNS")"
 t17_real_before=$(cksum < "$SENTINEL_PATTERNS")
-oracle_out=$(bash -c "$t17_cmd" 2>&1); oracle_rc=$?
-probe_out=$(bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 120 bash "$T17_ROOT/bin/mutation-probe.sh" --threshold 100 --test-cmd "$t17_cmd" "$T17_ROOT/hooks/lib/sentinel-patterns.js" 2>&1); probe_rc=$?
+oracle_out=$(node "$T17_ROOT/oracle.js" "$SENTINEL_PATTERNS" "$SENTINEL_PATTERNS" 2>&1); oracle_rc=$?
+probe_out=$(bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 120 bash "$MUTATION_PROBE" --threshold 100 --test-cmd "$t17_cmd" "$SENTINEL_PATTERNS" 2>&1); probe_rc=$?
 if [[ "$oracle_rc" -ne 0 ]]; then
-    fail "T17.mutation-probe: oracle rejects the unmutated copy, so a KILLED verdict would be meaningless: $oracle_out"
-elif [[ "$probe_rc" -eq 0 ]] && [[ "$(cksum < "$SENTINEL_PATTERNS")" == "$t17_real_before" ]] && [[ ! -e "$SENTINEL_PATTERNS.probe-backup" ]]; then
-    pass "T17.mutation-probe: every single-line regex mutant of a sentinel-patterns.js copy KILLED; real checkout untouched"
+    fail "T17.mutation-probe: oracle rejects the unmutated file, so a KILLED verdict would be meaningless: $oracle_out"
+elif [[ "$probe_rc" -eq 0 ]] && [[ "$(cksum < "$SENTINEL_PATTERNS")" == "$t17_real_before" ]]; then
+    pass "T17.mutation-probe: every single-line regex mutant of the probe's sentinel-patterns.js copy KILLED; real checkout untouched"
 else
     fail "T17.mutation-probe: rc=$probe_rc real-file-unchanged=$([[ "$(cksum < "$SENTINEL_PATTERNS")" == "$t17_real_before" ]] && echo yes || echo no): $(printf '%s\n' "$probe_out" | grep -v '^KILLED' | head -5)"
 fi

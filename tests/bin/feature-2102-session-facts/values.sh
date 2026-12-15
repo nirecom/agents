@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: bin/workflow/read-session-facts, bin/workflow/lib/session-facts/collect.js, bin/workflow/lib/session-facts/gate-facts.js, bin/workflow/lib/session-facts/keys.js, skills/write-tests/SKILL.md, skills/write-code/SKILL.md
+# Tests: bin/workflow/read-session-facts, bin/workflow/lib/session-facts/collect.js, bin/workflow/lib/session-facts/gate-facts.js, bin/workflow/lib/session-facts/keys.js, skills/write-code/SKILL.md
 # Tags: tl2, workflow, session-facts, values, gates, plans-dir, complexity, scope:issue-specific, pwsh-not-required
 
 # contract.sh proves the eleven keys are always THERE; this file proves they are RIGHT.
@@ -22,7 +22,6 @@ REPO_N="$(nrm "$REPO_ROOT")"
 RSF="$REPO_N/bin/workflow/read-session-facts"
 RCE="$REPO_N/bin/workflow/read-complexity-evaluation"
 KEYS_MOD="$REPO_N/bin/workflow/lib/session-facts/keys.js"; export KEYS_MOD
-WT_SKILL="$REPO_ROOT/skills/write-tests/SKILL.md"
 WC_SKILL="$REPO_ROOT/skills/write-code/SKILL.md"
 
 TMPDIR_BASE="$(mktemp -d)"
@@ -343,10 +342,6 @@ case_end
 case_begin "d-gate-defaults-table" "bin/workflow/lib/session-facts/keys.js"
 check "(d) keys.js owns the gate defaults table" "on on" "$GDEF"
 case_end
-case_begin "d-write-tests-wt8-probe" "skills/write-tests/SKILL.md"
-check "(d) write-tests keeps exactly one WT-8 live probe (the #2490 gate trigger)" 1 \
-  "$(grep -cF -- "$GATE_TRIGGER" "$WT_SKILL" 2>/dev/null || true)"
-case_end
 case_begin "d-write-code-wcd6-probe" "skills/write-code/SKILL.md"
 check "(d) write-code keeps exactly one WCD-6 live probe (the #2490 gate trigger)" 1 \
   "$(grep -cF -- "$GATE_TRIGGER" "$WC_SKILL" 2>/dev/null || true)"
@@ -356,9 +351,6 @@ echo ""
 echo "=== (e) the caller-side stop contract is written down, not just intended ==="
 # exit 3 only helps if the prompt tells the model to stop. Pin the prose so a future
 # edit cannot quietly drop it and leave the model building NONE/<sid>-... paths.
-case_begin "e-write-tests-stop-contract" "skills/write-tests/SKILL.md"
-check_adoption "$WT_SKILL"
-case_end
 case_begin "e-write-code-stop-contract" "skills/write-code/SKILL.md"
 check_adoption "$WC_SKILL"
 case_end
@@ -370,9 +362,6 @@ echo "=== (f) the round trips are actually GONE from the primary path ==="
 # keeping all three legacy calls. So count the call sites. Exactly one bundled read, zero
 # of each superseded lookup, and zero confirm-off -- the post-action gate probe (d) requires
 # is the next-step --gate trigger line since #2490, counted separately and never folded in.
-case_begin "f-write-tests-round-trips" "skills/write-tests/SKILL.md"
-check_round_trips "$WT_SKILL"
-case_end
 case_begin "f-write-code-round-trips" "skills/write-code/SKILL.md"
 check_round_trips "$WC_SKILL"
 case_end

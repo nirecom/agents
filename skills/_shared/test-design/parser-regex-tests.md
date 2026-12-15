@@ -58,6 +58,8 @@ bin/mutation-probe.sh <target-js-file>
 Probe behavior:
 1. Identifies regex constants in the target file (single-line `const NAME = /regex/;` form).
 2. Replaces each constant with `/(?!)/` (never-match) in a temporary copy and runs the tests.
+   The copy lives in a temp root (`mktemp -d`); the checkout is only read, never written.
+   `--test-cmd` runs with cwd = the temp root, `MUTATION_PROBE_ROOT` = the temp root and `MUTATION_PROBE_TARGET` = the mutated copy; read the copy through them.
 3. Records PASS and FAIL counts.
 4. Computes mutation score = (FAIL count / total) × 100% and reports it.
 

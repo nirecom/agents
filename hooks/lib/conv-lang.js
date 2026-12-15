@@ -21,8 +21,8 @@ function getConvLangInjection() {
   return lang ? renderDirective("CONV_LANG", lang) : null;
 }
 
-// withConvLang(text) — the single CONV_LANG wrapper for a block reason: prepends the injection
-// once, or returns text unchanged when none applies (#2699). Callers wrap a reason exactly once.
+// withConvLang(text) — the CONV_LANG wrapper for a block reason: prepends the injection once, or returns
+// text unchanged when none applies (#2699). PostToolUse additionalContext uses conv-lang-tool-call.js (#3280).
 function withConvLang(text) {
   const inj = getConvLangInjection();
   return inj ? `${inj}\n${text}` : text;

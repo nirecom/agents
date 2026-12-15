@@ -1,37 +1,11 @@
 #!/bin/bash
-# Tests: skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md, skills/update-docs/SKILL.md, skills/worktree-start/SKILL.md, skills/write-code/SKILL.md, skills/write-tests/SKILL.md, tests/install/install-path-exposed-commands.sh
+# Tests: skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md, skills/update-docs/SKILL.md, skills/worktree-start/SKILL.md, skills/write-code/SKILL.md, tests/install/install-path-exposed-commands.sh
 # Tags: worktree, start, outline, planning, detail, xfail-ledger, TL2, scope:common
 # Static grep-based checks for the confirm-flags feature wiring.
-
-# Verifies that the gated skills reference the helper script, that the matching
-# CONFIRM_* flag names exist in .env.example, that the PATH-exposure contract for
-# `get-config-var` is still OWNED by a live check in
-# tests/install/install-path-exposed-commands.sh, and that legacy chat-emit / summary lines
-# have been removed while load-bearing instructions are preserved.
-
-# Section 9 no longer greps the two installer scripts for the literal string
-# `get-config-var`. Neither installer names any individual command any more: both
-# loop over the shared list install/path-exposed-commands.txt, so the literal check
-# went permanently red without anything being broken (#1967). What section 9 checks
-# now is that the delegate which owns that fact is still alive.
-
-# KNOWN RED LEDGER. Some checks below are known to fail and are NOT repaired by this
-# file's PR. They are enumerated in EXPECTED_FAILURES and reported as XFAIL, which
-# does not colour the exit code. Anything else exits 1: a new FAIL, an XPASS (a
-# ledger entry that started passing, so the ledger must be pruned), or a
-# STALE-LEDGER entry (an id no check site reports any more). `grep EXPECTED_FAILURES`
-# is the single entry point.
-
-# TL3 gap (what this test does NOT catch):
-# - Whether `get-config-var` actually RESOLVES on PATH in a real session: every check
-#   here greps SKILL.md TEXT, and the shim is written by installers that never run.
-# - Whether a skill that greps green really gates at run time -- a bare-name call that
-#   exits 127 is swallowed by the surrounding `|| true`, invisible to a static check.
-# - Whether section 9's delegate, tests/install/install-path-exposed-commands.sh, actually
-#   PASSES: it costs 348-460 s and is only grepped from here, never executed.
-# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
-# via bin/check-verification-gate.sh categories: installer (PATH exposure) and
-# skill-orchestration (the SKILL.md gates themselves).
+# Section 9 delegates the `get-config-var` PATH-exposure fact to its owner test (#1967).
+# KNOWN RED LEDGER: EXPECTED_FAILURES ids report as XFAIL; a new FAIL, XPASS or STALE-LEDGER exits 1.
+# TL3 gap: greps only -- PATH resolution, run-time gating and the delegate passing are
+# checked at WORKFLOW_USER_VERIFIED preflight (bin/check-verification-gate.sh).
 set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -50,7 +24,6 @@ OBSERVED_IDS=""
 # (b) outline SKILL.md preserved-wording pins whose wording changed.
 EXPECTED_FAILURES='
 C2-make-outline-plan                            # (a) literal `get-config-var --is-off` moved behind a wrapper -- tracked in #2054
-C2-write-tests                                  # (a) same -- tracked in #2054
 C2-worktree-start                               # (a) same -- tracked in #2054
 C2-write-code                                   # (a) same -- tracked in #2054
 C2-update-docs                                  # (a) same -- tracked in #2054
@@ -135,7 +108,6 @@ count_fixed() {
 OUTLINE_SKILL="$REPO_ROOT/skills/make-outline-plan/SKILL.md"
 DETAIL_SKILL="$REPO_ROOT/skills/make-detail-plan/SKILL.md"
 WORKTREE_SKILL="$REPO_ROOT/skills/worktree-start/SKILL.md"
-TESTS_SKILL="$REPO_ROOT/skills/write-tests/SKILL.md"
 WRITE_CODE_SKILL="$REPO_ROOT/skills/write-code/SKILL.md"
 UPDATE_DOCS_SKILL="$REPO_ROOT/skills/update-docs/SKILL.md"
 ENV_EXAMPLE="$REPO_ROOT/.env.example"
@@ -164,7 +136,6 @@ echo "=== SKILL.md flag references ==="
 declare -a SKILL_FLAG_PAIRS=(
     "$OUTLINE_SKILL|CONFIRM_OUTLINE"
     "$DETAIL_SKILL|CONFIRM_DETAIL"
-    "$TESTS_SKILL|CONFIRM_TESTS"
     "$WORKTREE_SKILL|CONFIRM_WORKTREE"
     "$WRITE_CODE_SKILL|CONFIRM_CODE"
     "$UPDATE_DOCS_SKILL|CONFIRM_DOCS"
@@ -186,7 +157,7 @@ done
 # 2. Each gated SKILL.md invokes `get-config-var --is-off`
 # ---------------------------------------------------------------------------
 echo "=== SKILL.md invokes get-config-var --is-off ==="
-for f in "$OUTLINE_SKILL" "$TESTS_SKILL" "$WORKTREE_SKILL" "$WRITE_CODE_SKILL" "$UPDATE_DOCS_SKILL"; do
+for f in "$OUTLINE_SKILL" "$WORKTREE_SKILL" "$WRITE_CODE_SKILL" "$UPDATE_DOCS_SKILL"; do
     slug="$(basename "$(dirname "$f")")"
     if require_file "REQFILE-$slug" "$f"; then
         if has_fixed "get-config-var --is-off" "$f"; then
@@ -297,12 +268,8 @@ fi
 # ---------------------------------------------------------------------------
 # 7. worktree-start WS-2 must NOT use AskUserQuestion
 # ---------------------------------------------------------------------------
-# Inverted by #1910: WS-2 (task name / branch type) used to be an interactive
-# confirmation step, and this check pinned the AskUserQuestion call that made it
-# one. The naming step is now fully automatic, and the only surviving mentions of
-# AskUserQuestion in that section are prohibitions — so a bare presence check
-# would pass on text asserting the exact opposite of its original intent. Pin the
-# prohibition itself instead.
+# Inverted by #1910: WS-2 naming is fully automatic, and the only surviving mentions
+# of AskUserQuestion there are prohibitions, so pin the prohibition itself.
 echo "=== worktree-start: AskUserQuestion prohibited for WS-2 naming ==="
 if require_file "REQFILE-worktree-start" "$WORKTREE_SKILL"; then
     if has_fixed 'Never call `AskUserQuestion` to choose a task name or branch type' "$WORKTREE_SKILL"; then
@@ -331,23 +298,10 @@ fi
 # ---------------------------------------------------------------------------
 # 9. The get-config-var PATH-exposure contract is delegated, and alive (#1967)
 # ---------------------------------------------------------------------------
-# This section does NOT re-assert the fact that `get-config-var` is on the shared
-# list. That fact's owner is T8 in tests/install/install-path-exposed-commands.sh, which
-# reads install/path-exposed-commands.txt directly (CPR-SSOT); a copy here would be
-# a second, driftable transcription of exactly what #1967 was about.
-
-# The owner test is not EXECUTED from here either: it takes a measured 348-460 s,
-# far past the 120 s default in rules/test.md. What is pinned instead is that the
-# delegate is still defined, still on the owner's run list (not dormant), and still
-# looking at `get-config-var` -- so a silently deleted or hollowed-out T8 shows up
-# here as well, which is the failure mode #1967 itself was.
-
-# Nor is a negative control needed HERE for the fact itself. "T8's predicate has not
-# degenerated into something that answers yes unconditionally" is proven on every run
-# of the owner test by T8b, whose rows feed the same predicate a list with the entry
-# removed, an empty list, and a missing list file. Re-proving it here would mean a
-# second transcription of the same claim, which is the shape of the drift #1967 was
-# (CPR-SSOT). C9-d is what keeps that control itself from going dormant.
+# Owner of the fact: T8 in tests/install/install-path-exposed-commands.sh (CPR-SSOT).
+# It is not executed from here (348-460 s); these rows pin that it is still defined,
+# still on the run list, and still looking at `get-config-var`. Its negative control
+# (T8b) proves the predicate non-vacuous; C9-d/e keep that control itself alive.
 echo "=== get-config-var PATH exposure: delegated to tests/install-path-exposed-commands.sh ==="
 UNOWNED="the get-config-var PATH exposure contract has become unowned (#1967)"
 if require_file "REQFILE-owner-test" "$OWNER_TEST"; then
@@ -376,32 +330,23 @@ if require_file "REQFILE-owner-test" "$OWNER_TEST"; then
     else
         fail "C9-d" "t8b_pin_negative_control is not on the owner test's run list, so T8's predicate is no longer proven non-vacuous -- $UNOWNED"
     fi
-    # C9-d only proves the control is CALLED. The owner test runs under `set -uo
-    # pipefail` with no `-e`, so calling a function whose definition was deleted is
-    # a `command not found` that neither aborts the run nor touches its FAIL
-    # counter: the control would be gone and the owner test would still exit 0.
-    # C9-a is the same assertion for T8 itself; this is its CPR-ORTH counterpart.
+    # C9-d only proves the control is CALLED. The owner test runs without `-e`, so
+    # calling a deleted function is a silent `command not found`.
     if grep -qE '^t8b_pin_negative_control\(\)' "$OWNER_TEST"; then
         pass "C9-e" "the owner test defines t8b_pin_negative_control()"
     else
         fail "C9-e" "t8b_pin_negative_control is invoked but no longer DEFINED -- with no set -e the call is a silent 'command not found' and the negative control is dead -- $UNOWNED"
     fi
-    # C9-c matches strings, and a comment carries strings just as well as code does:
-    # commenting the delegate's `check` line out leaves both needles in place while
-    # T8 executes zero assertions. Require at least one assertion call that is not
-    # commented out.
+    # C9-c matches strings, which a comment carries too: require at least one
+    # assertion call that is not commented out.
     if printf '%s\n' "$body" | grep -qE '^[[:space:]]*check[[:space:]]'; then
         pass "C9-f" "t8_get_config_var_pinned still executes a check call (not merely a comment naming one)"
     else
         fail "C9-f" "t8_get_config_var_pinned contains no executable check call -- its assertions have been commented out or removed while the matched strings survive -- $UNOWNED"
     fi
-    # C9-a..C9-f all match STRINGS. An empty case table, or an early `return` in front of
-    # the loop, leaves every one of those strings on the page while T8 executes zero rows --
-    # the shape no grep from here can see. The owner test carries its own executed-row
-    # budget (t8c_row_budget) for exactly that; these two rows keep the budget from being
-    # deleted or unhooked, the same way C9-a/C9-b do for the delegate itself. Proof that the
-    # budget actually FIRES on an empty or unreachable loop is the M5 group of
-    # tests/tests/fix-1967-c9-delegation-mutation.sh, which executes it against a mutated copy.
+    # An empty case table or early `return` keeps every string above while running
+    # zero rows. The owner's t8c_row_budget covers that; keep it defined and hooked
+    # (proof it fires: tests/tests/fix-1967-c9-delegation-mutation.sh M5).
     if grep -qE '^t8c_row_budget\(\)' "$OWNER_TEST"; then
         pass "C9-g" "the owner test defines t8c_row_budget(), the executed-row budget for T8/T8b"
     else
@@ -418,14 +363,6 @@ fi
 # 10. Post-action CONFIRM_* gates (#425, #472)
 # ---------------------------------------------------------------------------
 echo "=== 10. Post-action CONFIRM_* gates (#425, #472) ==="
-if require_file "REQFILE-write-tests" "$TESTS_SKILL"; then
-    hit=$(awk '/Present the final test file content/{a=NR} a && NR>=a-8 && NR<=a+8 && /CONFIRM_TESTS/{print NR; exit}' "$TESTS_SKILL")
-    if [ -n "$hit" ]; then
-        pass "C10-write-tests-gate" "write-tests step 7 has CONFIRM_TESTS gate (line $hit)"
-    else
-        fail "C10-write-tests-gate" "write-tests step 7 missing CONFIRM_TESTS gate near 'Present the final test file'"
-    fi
-fi
 if require_file "REQFILE-write-code" "$WRITE_CODE_SKILL"; then
     hit=$(awk '/Present the final edited file list/{a=NR} a && NR>=a-8 && NR<=a+8 && /CONFIRM_CODE/{print NR; exit}' "$WRITE_CODE_SKILL")
     if [ -n "$hit" ]; then

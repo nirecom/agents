@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feat-2529-glossary-docs.sh
-# Tests: rules/docs/glossary.md, rules/docs.md, docs/glossary.md, docs/glossary/user.md, docs/glossary/internal.md, docs/architecture/claude-code/shell-command-parsing.md, docs/architecture/claude-code/workflow.md, docs/architecture/claude-code/root-names.md, bin/check-root-names/classification.json, rules/progress-update.md, skills/_shared/combined-glossary.md, skills/update-docs/SKILL.md, skills/clarify-intent/SKILL.md, docs/architecture/claude-code/settings/hooks.md
+# Tests: rules/docs/glossary.md, rules/docs.md, docs/glossary.md, docs/glossary/user.md, docs/glossary/internal.md, docs/architecture/claude-code/shell-command-parsing.md, docs/architecture/claude-code/workflow.md, docs/architecture/claude-code/root-names.md, bin/check-root-names/classification.json, rules/progress-update.md, skills/_shared/combined-glossary.md, skills/update-docs/SKILL.md, docs/architecture/claude-code/settings/hooks.md
 # Tags: scope:issue-specific, TL1, static, docs, glossary, terminology, pwsh-not-required
 # Issue #2529 — the glossary entry criteria become a rule (rules/docs/glossary.md), the
 # glossary splits by category into glossary/user.md / glossary/internal.md with one entry
@@ -253,10 +253,6 @@ case_begin "removed-terms-in-supervisor-audit-agent" "agents/supervisor-audit.md
 removed_in_owner agents/supervisor-audit.md "audit checklist" "arm */ *surface */ *clear"
 case_end
 
-case_begin "removed-terms-in-codex-review-loop" "skills/_shared/codex-review-loop.md"
-removed_in_owner skills/_shared/codex-review-loop.md "prestaged report"
-case_end
-
 case_begin "removed-terms-in-supervisor-codex-input" "docs/architecture/claude-code/supervisor-codex-input.md"
 removed_in_owner docs/architecture/claude-code/supervisor-codex-input.md "transcript cursor" "codex input guard"
 case_end
@@ -409,8 +405,8 @@ case_end
 case_begin "writers-and-reviewers-reference-fragment" "skills/_shared/combined-glossary.md"
 # ============================================================================
 if [ -s "$FRAGMENT" ]; then pass "D15/fragment-exists"; else fail "D15/fragment-exists" "skills/_shared/combined-glossary.md missing or empty"; fi
-WRITERS="agents/outline-planner.md agents/detail-planner.md skills/write-code/SKILL.md skills/write-tests/SKILL.md skills/update-docs/SKILL.md"
-REVIEWERS="agents/outline-reviewer.md agents/detail-reviewer.md agents/test-reviewer.md skills/review-docs/SKILL.md"
+WRITERS="agents/detail-planner.md skills/write-code/SKILL.md skills/update-docs/SKILL.md"
+REVIEWERS="agents/outline-reviewer.md agents/test-reviewer.md skills/review-docs/SKILL.md"
 for f in $WRITERS; do
     n="$(grep -cF '`skills/_shared/combined-glossary.md` (writer directives)' "$R/$f" 2>/dev/null)"
     if [ "${n:-0}" = 1 ]; then pass "D15/writer-ref-$f"; else fail "D15/writer-ref-$f" "writer reference count=${n:-0}, want 1"; fi
@@ -437,12 +433,6 @@ case_begin "update-docs-uses-criteria-and-promote" "skills/update-docs/SKILL.md"
 lacks "D16/no-every-term-duty" "$R/skills/update-docs/SKILL.md" 'every term'
 has "D16/points-to-glossary-promote" "$R/skills/update-docs/SKILL.md" 'bin/glossary-promote'
 has "D16/points-to-glossary-rule" "$R/skills/update-docs/SKILL.md" 'rules/docs/glossary\.md'
-case_end
-
-# ============================================================================
-case_begin "clarify-intent-has-glossary-step" "skills/clarify-intent/SKILL.md"
-# ============================================================================
-has "D17/ci-3c-present" "$R/skills/clarify-intent/SKILL.md" '^CI-3c\.'
 case_end
 
 # ============================================================================

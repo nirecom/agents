@@ -4,7 +4,7 @@ description: Conduct a decision-tree interview with the user to lock in requirem
 model: sonnet
 ---
 
-IMPORTANT: Interactive session required. Hard-fail (hard-fail with a diagnostic message) in non-interactive contexts (`claude -p`, `/loop`, subagents). Do not silently proceed — emit the diagnostic and stop.
+This skill interviews the user, so it needs an interactive session: in non-interactive contexts (`claude -p`, `/loop`, subagents), hard-fail with a diagnostic message. Do not silently proceed — emit the diagnostic and stop.
 
 ## Skip Conditions
 

@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/conv-lang.js, hooks/lib/supervisor-reason-registry.js, hooks/supervisor-guard/audit-arm.js, hooks/stop-premature-stop-guard.js, hooks/supervisor-guard/format-integrated.js, hooks/lib/supervisor-report-format.js, hooks/lib/supervisor-findings-render.js, hooks/supervisor-trigger.js, hooks/workflow-gate/user-verified-audit.js, agents/supervisor.md, agents/supervisor-audit.md
-// Tags: TL1, TL2, hooks, supervisor, conv-lang, static-sweep, agents, scope:issue-specific
+// Tags: TL1, TL2, hooks, supervisor, conv-lang, static-sweep, agents, scope:issue-specific, issue-3280, supervisor-trigger
 // #2699: every supervisor reason/context shown to the user carries the CONV_LANG injection.
 // (1) each "[EM Supervisor]"/"[C4 " literal sits in a registered generator or an injected formatter;
 // (2) every registry entry injects under japanese and not under english; (3) the integrated and
@@ -246,4 +246,27 @@ test("supervisor.md: the fixed English ack is replaced (no line added); supervis
   assert.ok(/CONV_LANG/.test(output), "the Output section instructs CONV_LANG for the verdict summary and final reply");
   assert.ok(aud.split("\n").length <= 201, "supervisor-audit.md stays within the Pattern B HARD limit");
 });
+caseEnd();
+
+// #3280 change 5: the supervisor-trigger advisory's output shape and once-per-alert-state suppression.
+const TA = require("./feature-2699-supervisor-reason-conv-lang/trigger-advisory");
+
+caseBegin("trigger-advisory-output-shape", "hooks/supervisor-trigger.js");
+test("supervisor-trigger: the advisory is hookSpecificOutput.additionalContext, prefixed once, no top-level key", () => TA.outputShape(ROOT));
+caseEnd();
+
+caseBegin("trigger-advisory-once-per-alert-state", "hooks/supervisor-trigger.js");
+test("supervisor-trigger: one advisory per alert state; last_run_at or count re-emits; non-error clears lastKey", () => TA.suppressPerAlertState(ROOT));
+caseEnd();
+
+caseBegin("trigger-advisory-quiet-layer-writes-nothing", "hooks/supervisor-trigger.js");
+test("supervisor-trigger: pause / workflow-off emit nothing and write no lastKey; after the pause it emits once", () => TA.quietLayerWritesNothing(ROOT));
+caseEnd();
+
+caseBegin("trigger-advisory-lock-failure-emits", "hooks/supervisor-trigger.js");
+test("supervisor-trigger: a held suppression lock fails open to emitting", () => TA.lockFailureEmits(ROOT));
+caseEnd();
+
+caseBegin("trigger-advisory-suppressed-call-keeps-later-prefix", "hooks/supervisor-trigger.js");
+test("supervisor-trigger: a suppressed call leaves no prefixed mark, so a later hook of that call is prefixed", () => TA.suppressedCallLeavesNoPrefixMark(ROOT));
 caseEnd();

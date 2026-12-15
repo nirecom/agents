@@ -1,6 +1,6 @@
 "use strict";
 // Child driver of tests/hooks/feature-3228-qcd-kpi-inject*.js (#3228 S8, p3). No case markers.
-// Calls renderQcdKpiBlock(new Date(argv[2]), opts) once in a fresh process, so CONV_LANG / QCD_MAX_SESSIONS /
+// Calls renderQcdKpiBlock(new Date(argv[2]), opts) once in a fresh process, so CONV_LANG /
 // AGENTS_STATE_DIR come from this child's env, and prints {out} as JSON. argv[3], when given, is the opts as JSON
 // ({level, maxBytes, keepHard}); without it the call passes no opts, as before.
 const path = require("node:path");

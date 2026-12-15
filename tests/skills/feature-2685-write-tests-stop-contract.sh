@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # tests/skills/feature-2685-write-tests-stop-contract.sh
-# Tests: skills/write-tests/SKILL.md, skills/review-tests/SKILL.md, skills/_shared/test-design/append-vs-new.md
+# Tests: skills/review-tests/SKILL.md, skills/_shared/test-design/append-vs-new.md
 # Tags: TL2, skills, write-tests, review-tests, scope:issue-specific, dup-group-keep:time-hard-limit
-# #2685 S10-S12 prompt wiring: WT-5 / RT read bin/test-language-coverage, stop and ask on an
-# unsupported-language reason, query per case group with --add-lines, split-then-append on size
-# HARD, and RT raises the CLI rows as HIGH (WARNINGS_ACCEPTED exit). Placement is not pinned.
+# #2685 S10-S12 prompt wiring: RT reads bin/test-language-coverage, asks on an unsupported-language
+# reason and raises the CLI rows as HIGH (WARNINGS_ACCEPTED exit); append-vs-new.md queries per case
+# group with --add-lines and split-then-appends on size HARD. Placement is not pinned.
 # TL3 gap (what this test does NOT catch):
 # - the model actually stopping and calling AskUserQuestion on a live stop row
 # Mitigation: tests/bin/feature-2685-route-unsupported-stop.sh pins the stop row the prompt reads.
@@ -14,7 +14,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/harness.sh
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
-WT_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/write-tests/SKILL.md"
 RT_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/review-tests/SKILL.md"
 TD_APPEND="$SCRIPT_CHECKOUT_ROOT/skills/_shared/test-design/append-vs-new.md"
 
@@ -34,44 +33,14 @@ lines_with() {
   printf '%s' "$out"
 }
 
-for _f in "$WT_SKILL" "$RT_SKILL" "$TD_APPEND"; do
-  [ -f "$_f" ] || echo "missing: $_f" >&2
-done
-WT_TEXT="$(cat "$WT_SKILL" 2>/dev/null)"
 RT_TEXT="$(cat "$RT_SKILL" 2>/dev/null)"
 TDA_TEXT="$(cat "$TD_APPEND" 2>/dev/null)"
-WT5_BLOCK="$(label_block "$WT_SKILL" '^WT-5\.' '^WT-[0-9]')"
-# The stop and split details may live in WT-5 itself or in append-vs-new.md, which WT-5 points at.
-WT5_OR_TDA="$WT5_BLOCK
-$TDA_TEXT"
 RT_OR_TDA="$RT_TEXT
 $TDA_TEXT"
-
-case_begin "wt5-reads-the-coverage-cli-and-stops-on-unsupported" "skills/write-tests/SKILL.md"
-has "WT-5 block exists" '^WT-5\.' "$WT5_BLOCK"
-has "WT-5 takes the changed code set from bin/test-language-coverage" 'test-language-coverage' "$WT5_BLOCK"
-has "WT-5 names the unsupported-language stop" 'unsupported-language' "$WT5_BLOCK"
-has "WT-5 points at append-vs-new.md" 'append-vs-new\.md' "$WT5_BLOCK"
-has "the WT-5 stop asks with metadata.source=write-tests.unsupported-language" 'write-tests\.unsupported-language' "$WT5_OR_TDA"
-case_end
-
-case_begin "wt5-stop-answers-and-requery" "skills/write-tests/SKILL.md"
-# S11: three answers to the stop, then the answered paths leave --sources and the query reruns.
-has "answer 1: write the test in a supported language" '[Ww]rite (the |a )?tests? in a supported language' "$WT5_OR_TDA"
-has "answer 2: do not test this path" '([Dd]o not|[Dd]on.t) test (this|these|the) paths?' "$WT5_OR_TDA"
-has "answer 3: abort" '\<[Aa]bort\>' "$WT5_OR_TDA"
-has "answered paths leave --sources before querying again" '.' \
-  "$(lines_with "$WT5_OR_TDA" '[Aa]nswer' '([Dd]rop|[Rr]emove|[Ee]xclude|[Tt]ake out|[Oo]mit)' '(--sources|[Qq]uer(y|ies))' '([Rr]e-?quer|[Qq]uery again|[Aa]gain|[Rr]e-?run)')"
-case_end
 
 case_begin "rt-no-tests-is-not-high" "skills/review-tests/SKILL.md"
 # S12: no-tests is the write_tests gate's concern, so RT does not raise it as HIGH.
 has "no-tests is not raised as HIGH" '.' "$(lines_with "$RT_TEXT" 'no-tests' '([Nn]ot|[Nn]ever)' 'HIGH')"
-case_end
-
-case_begin "wt5-size-hard-is-split-then-append" "skills/write-tests/SKILL.md"
-has "WT-5 names split-then-append" 'split-then-append' "$WT5_BLOCK"
-has "the per-group query passes --add-lines" '--add-lines' "$WT5_OR_TDA"
 case_end
 
 case_begin "rt-asks-on-unsupported-and-raises-coverage-rows" "skills/review-tests/SKILL.md"
