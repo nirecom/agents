@@ -58,7 +58,7 @@
 - A broken SOFT line in the QCD-KPI block is a warning, not a top-priority order: assign no fix, send no `bin/pm-notify`, look at it in routine work.
 - On a broken HARD line, PML2 orders its owning PM (`owner=`; name via `bin/pm-state list`) by one `bin/peer-msg` to give the fix top priority, unless the user says otherwise.
 - Never send a HARD order by `bin/pm-notify`; an offline owner sees it at its next start.
-- Every HARD fix (even one): assign owning PMs in KPI priority order, at most `qcd_max_fixer_sessions`, each after `bin/qcd-kpi reserve-fixer --issue <ref>`; the order has the fixer rerun it just before starting, not starting if refused (`release-fixer` if dropped); on 0 or unknown, or a refused reserve, assign no fix.
+- Every HARD fix (even one): assign owning PMs in KPI priority order, at most `qcd_max_fixer_sessions`, each after `bin/qcd-kpi reserve-fixer --issue <ref>`; the owning PM reruns it just before starting, not starting if refused (`release-fixer` if dropped); on 0 or unknown, or a refused reserve, assign no fix.
 - If the next measurement still breaks it, PML2 reviews the fix with its owner; a reference HARD line triggers none of this.
 
 ## Workflow session

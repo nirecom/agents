@@ -181,7 +181,7 @@ Two PML2 sessions reading the same header could both order a fix into one free s
 The store is `hooks/lib/session-reservations.js`: one host-wide file, `<os.homedir()>/.agents/session-reservations/reservations.json`, written only by tmp + rename under `<file>.lock`.
 It ignores `AGENTS_STATE_DIR` on purpose (the `RUN_ALL_CACHE_DIR` precedent): repos with different `.env` values would otherwise split the file and lose the one host-wide lock.
 The file is `{version: 1, reservations: [...]}`; each record holds `id`, `purpose` (`qcd-fixer`), `issue` (lower-case `owner/repo#N`), `holder_session`, `reserved_at`, `expires_at` (120 h later: about the 95th percentile of session wall time over 30 days, waits for the user and for peers included) and `claimed_by`.
-PML2 reserves before each order, and the order tells whoever starts the fix to reserve again just before starting and not to start when refused: that session may not read the duties file.
+PML2 reserves before each order, and the owning PM that received the order reserves again just before it has the workflow session started, and does not start it when refused. The workflow session never reruns `reserve-fixer`: a non-PM caller is refused with `REASON=not-pm`, and its `/workflow-init` claim carries the reservation over.
 Reserving an issue already held renews `expires_at`, so a late start cannot run on an expired reservation whose capacity was granted again.
 Any other shape is invalid: the census turns unknown and reserve refuses, leaving the file as it is.
 
