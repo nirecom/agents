@@ -50,10 +50,12 @@ function seedReceipt(sid, artifact, opts) {
   if (!fs.existsSync(absPath)) return null;
   const link = (opts && opts.link) || receiptLinkFor(absPath);
   if (!link) return null;
+  // #2935: a receipt binds a presentation record (recordId) and the identity shown then; a receipt
+  // without them reads as no receipt. The seeded recordId names no record file, so the spend is a no-op.
   const body = {
-    absPath, link,
-    contentSha: crypto.createHash("sha256").update(fs.readFileSync(absPath)).digest("hex"),
-    anchorUuid: "a-seeded", writtenAt: new Date().toISOString(),
+    recordId: `seeded-${crypto.randomBytes(8).toString("hex")}`, absPath, link,
+    identity: { contentSha: crypto.createHash("sha256").update(fs.readFileSync(absPath)).digest("hex") },
+    anchorUuid: "a-seeded", writtenAt: new Date().toISOString(), awaitsSentinel: false,
   };
   const p = receiptPath(sid, artifact);
   fs.mkdirSync(path.dirname(p), { recursive: true });

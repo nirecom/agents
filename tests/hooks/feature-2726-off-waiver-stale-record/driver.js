@@ -155,7 +155,8 @@ function modeIntent() {
   // #2961: the turn is a plan presentation turn only once the intent's pre-confirm audit is settled.
   PCAS.trySettle(pos, "intent", "CONTINUE");
   const lines = R.linesFor(pos, "intent");
-  const tp = R.presentTurn({ sid: pos }, ["intent"], "Here is the intent.\n\n" + lines.urlLine);
+  // #2935: the turn also stands for bin/plan-link having run, so it writes the presentation record.
+  const tp = R.presentTurn({ sid: pos }, ["intent"], "Here is the intent.\n\n" + lines.urlLine, { record: true });
   const st = R.stop(pos, tp, { cfg });
   check("intent off + stale record: the plan presentation turn makes Stop continue and write the receipt",
     st.continued && R.receiptExists(pos, "clarify_intent"), show({ rc: st.rc, out: st.out, receipt: R.readReceiptRaw(pos, "clarify_intent") }));

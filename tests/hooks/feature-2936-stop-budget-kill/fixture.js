@@ -73,6 +73,20 @@ function presentation(s, lastText, extra) {
   ];
 }
 
+// recordAt(s, iso, o) -> the presentation record bin/plan-link writes for s.stage (#2935), in a new
+// prompt turn, with the record and its every version stamped at iso: the recovery picks the version by
+// the anchor's time and stops its scan at the first version. o.link (default the URL line's
+// {url, path}); o.awaits false: the record of a plan that awaits no CONFIRM (approved, gate OFF).
+function recordAt(s, iso, o) {
+  const opt = o || {};
+  R.newPromptTurn(s.sid);
+  const rec = R.recordPresentation(s.sid, s.stage, { link: opt.link, awaitsSentinel: opt.awaits !== false });
+  if (!rec) throw new Error("fixture: the presentation record is not written");
+  const dated = Object.assign({}, rec, { recordedAt: iso, versions: rec.versions.map((v) => Object.assign({}, v, { recordedAt: iso })) });
+  fs.writeFileSync(path.join(R.stateDirOf(s.sid), `${s.sid}.presentation-record-${s.stage}.json`), JSON.stringify(dated));
+  return dated;
+}
+
 // killedPair(s, o) -> {entries, base, openerIso}: turn N (the presentation, or a plain turn with
 // o.plain) whose Stop never ran, then turn N+1 opening with the CONFIRM echo. Timestamps sit a
 // minute in the past: plan mtime < turn N prompt < anchor < turn N marker < N+1 opener.
@@ -83,6 +97,9 @@ function killedPair(s, o) {
   fs.utimesSync(s.plan, new Date(base - 10000), new Date(base - 10000));
   const TM = require(path.join(R.ROOT, "hooks/lib/turn-marker"));
   TM.writeTurnMarker(s.sid, { session_id: s.sid, absPath: s.plan, suffix: s.stage, ts: base + 1000, created_at: at(1000) });
+  // #2935: the presentation ran bin/plan-link, which recorded it between the prompt and the plan write;
+  // the record is backdated with the turn, since the recovery picks its version by the anchor's time.
+  if (!opt.plain) recordAt(s, at(-4500));
   const stamp = (e, ms) => Object.assign(e, { timestamp: at(ms) });
   const last = opt.plain ? "I am still working on the plan." : closingOf(s);
   const entries = [
@@ -95,4 +112,4 @@ function killedPair(s, o) {
 
 const markersOf = (sid) => require(path.join(R.ROOT, "hooks/lib/turn-marker")).peekTurnMarkers(sid);
 
-module.exports = { MB, LANG_ENV, bigPrefix, onPrefix, guard, closingOf, presentation, killedPair, markersOf };
+module.exports = { MB, LANG_ENV, bigPrefix, onPrefix, guard, closingOf, presentation, recordAt, killedPair, markersOf };

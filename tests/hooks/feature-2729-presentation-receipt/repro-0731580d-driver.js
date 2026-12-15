@@ -12,7 +12,7 @@ const s = R.sessionAt("outline", { tag: 731 });
 const intent = R.linesFor(s.sid, "intent");
 
 // 1-2: the plan presentation turn closes on the outline link line (published); Stop continues.
-const tp1 = R.presentTurn(s, ["outline"], "Here is the outline.\n\n" + s.urlLine);
+const tp1 = R.presentTurn(s, ["outline"], "Here is the outline.\n\n" + s.urlLine, { record: true });
 const st1 = R.stop(s.sid, tp1);
 check("R1 first presentation: Stop continues for the CONFIRM echo", st1.continued, show({ rc: st1.rc, out: st1.out }));
 
@@ -35,6 +35,10 @@ const notif = { type: "user", origin: { kind: "task-notification" }, message: { 
 R.editIntent(s.sid);
 R.turnMarker(s.sid, "intent", intent.plan);
 R.turnMarker(s.sid, "outline", s.plan);
+// #2935: the task notification opens a new prompt turn, whose plan-link run records both plans.
+R.newPromptTurn(s.sid);
+R.recordPresentation(s.sid, "intent");
+R.recordPresentation(s.sid, "outline");
 const turn3 = turn2.concat([
   { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "e1", content: "approved", is_error: false }] }, uuid: "u-e1" },
   notif,
@@ -68,7 +72,7 @@ const bBefore = bTurn1.concat([
   { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "eb1", content: be1.reason || "denied", is_error: true }] }, uuid: "u-b-eb1" },
   bNotif,
 ]);
-const bTp2 = R.presentTurn(b, ["outline"], "Here is the outline again.\n\n" + b.urlLine, { before: bBefore, anchorUuid: "a-b-anchor" });
+const bTp2 = R.presentTurn(b, ["outline"], "Here is the outline again.\n\n" + b.urlLine, { before: bBefore, anchorUuid: "a-b-anchor", record: true });
 const bst = R.stop(b.sid, bTp2);
 check("R1b re-presentation: Stop continues for the CONFIRM echo", bst.continued, show({ rc: bst.rc, out: bst.out }));
 check("R1b re-presentation: Stop writes the outline receipt", R.receiptExists(b.sid, "outline"), show(R.readReceiptRaw(b.sid, "outline")));

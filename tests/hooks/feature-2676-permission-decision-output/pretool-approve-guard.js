@@ -31,7 +31,7 @@ const INVENTORY = [
   "enforce-issue-close", "enforce-system-ops", "enforce-worktree", "gate-plan-lang", "gate-plan-skill-advance",
   "gate-plan-skip-sentinel", "gate-reset-from-sentinel", "gate-worktree-notes-lang", "jev-shadow-pre",
   "merged-allow-deny", "pre-bash-repo-ignore", "pre-tool-use-askuser-jev", "protect-user-block", "rtk-rewrite",
-  "scan-outbound", "show-user-verified-context", "subagent-dispatch-prompt", "supervisor-off-proposal-shim",
+  "scan-outbound", "subagent-dispatch-prompt", "supervisor-off-proposal-shim",
   "workflow-gate",
 ];
 const HOOK_RE = /^node "\$AGENTS_MAIN_ROOT\/(hooks\/[^"]+\.js)"((?: [^ ]+)*)$/;
@@ -119,7 +119,7 @@ delete process.env.CLAUDE_CODE_SESSION_ID;
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), "f3262p-"));
 fs.mkdirSync(path.join(SCRATCH, "transcripts"));
 after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }));
-// USER_VERIFIED makes workflow-gate / show-user-verified-context run `gh pr view`: answer "no PR" from a
+// USER_VERIFIED makes workflow-gate / confirm-checkpoint run `gh pr view`: answer "no PR" from a
 // stub so no case reaches the real gh (or the run-all command guard, which refuses it).
 const GH = makeStubGh(path.join(SCRATCH, "gh"), { fallback: { exit: 1, stderr: "no pull requests found" } });
 const ENV = { ...process.env, ...GH.env, AGENTS_MAIN_ROOT: ROOT, CLAUDE_PROJECT_DIR: SCRATCH, CONFIRM_TESTS: "off",

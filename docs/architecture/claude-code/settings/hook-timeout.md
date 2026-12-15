@@ -104,9 +104,9 @@ Traced by running each hook on a deny-side and a permitted-side input with every
 | `deny-llm-pm-command` | allow-deny hook | なし (none) | Skill-name match against a fixed list only; no state read, no child process |
 | `pre-tool-use-askuser-jev` | allow-deny hook | あり (with limit) | Reads the transcript and the session state file and sends one HTTP call to Jev (its own timeout); git, through the workflow session id resolver. On any error it prints nothing and the dialog reaches the user |
 | `block-post-edit-size`、`gate-plan-lang` | allow-deny hook | なし (none) | Reads only the content being written; no child process, no file scan |
-| `confirm-checkpoint` | allow-deny hook | なし (none) | Denies through `emitDeny`, so it is an allow-deny hook by definition; left out of #2676 by scope (classified only). No child process on the traced paths, except the no-receipt recovery (#2936): it reads gate state through `probesFor`, which can launch gate probes for steps other than the target, bounded by its own `CONFIRM_HOOK_TIMEOUT_MS` (15000) deadline |
+| `confirm-checkpoint` | allow-deny hook | なし (none) | Denies through `emitDeny`, so it is an allow-deny hook by definition; left out of #2676 by scope (classified only). No child process on the traced CONFIRM paths; the no-receipt recovery (#2935 b1) reads the transcript and the presentation records only. The `USER_VERIFIED` check (#2935) launches one forge read (`gh pr view`, 3 s) for the PR head and one `git diff --cached` for the dialog context, inside the hook's 15 s `timeout`, which `CONFIRM_HOOK_TIMEOUT_MS` (15000) mirrors; a failed read denies |
 | `rtk-rewrite`、`subagent-dispatch-prompt` | non-allow-deny hook | — | Rewrites the input through `updatedInput` only |
-| `show-user-verified-context`、`jev-shadow-pre` | non-allow-deny hook | — | Displays or records only; never a permission decision |
+| `jev-shadow-pre` | non-allow-deny hook | — | Displays or records only; never a permission decision |
 | `pre-bash-repo-ignore` | non-allow-deny hook | — | Registers the worktree base in each named repo's `info/exclude` (file reads and writes, no git); prints nothing and exits 0 |
 
 `tests/hooks/feature-2676-hook-classification.js` fails when a registered hook has no row, when a row's classification disagrees with what the hook prints, or when a "あり" row's entry point never arms the limit.

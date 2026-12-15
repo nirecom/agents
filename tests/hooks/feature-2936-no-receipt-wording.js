@@ -107,3 +107,22 @@ test("the guard entry still exports recordUndecidable after the split", () => {
   assert.equal(typeof G.recordUndecidable, "function");
 });
 caseEnd();
+
+// #2791: the receipt's identity is the plan as shown with its URL line, not as it is at Stop.
+const PT = require("./feature-2936-no-receipt-wording/present-time-cases");
+caseBegin("edit-after-url-line-is-denied", "hooks/stop-confirm-plan-guard.js");
+for (const mode of PT.MODES) test(`${mode}: an edit after the URL line, before the Stop, is denied at CONFIRM`, () => PT.editAfterDenied(mode));
+caseEnd();
+
+caseBegin("edit-before-url-line-passes", "hooks/stop-confirm-plan-guard.js");
+for (const mode of PT.MODES) test(`${mode}: an edit only before the URL line passes CONFIRM`, () => PT.editBeforePasses(mode));
+caseEnd();
+
+caseBegin("after-write-appends-a-version", "hooks/lib/confirm-continuation.js");
+test("the after-write of the edit after the URL line adds a second version with a new identity", PT.afterWriteAppendsVersion);
+caseEnd();
+
+caseBegin("stop-computes-no-hash-or-link", "hooks/lib/confirm-continuation.js");
+test("spy control: the preload logs both functions when a child calls them", () => PT.spyControl(SCRATCH));
+for (const mode of PT.MODES) test(`${mode}: the Stop calls neither computeContentSha nor linkForFile`, () => PT.stopComputesNothing(SCRATCH, mode));
+caseEnd();

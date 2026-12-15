@@ -4,6 +4,7 @@
 const fs = require("fs");
 const R = require("../feature-2729-presentation-receipt/fixture");
 const { U, A, T, W, TR, BASH } = R;
+const newPromptTurn = (sid) => require(require("path").join(R.ROOT, "hooks/lib/prompt-turn-id")).writePromptTurn(sid, null, null);
 // Plans, link lines and markers are named by the plan artifact; the receipt by the workflow step (#2820).
 const STEP_OF = { intent: "clarify_intent", outline: "outline", detail: "detail" };
 const ARTIFACTS = Object.keys(STEP_OF);
@@ -17,15 +18,24 @@ const STR = (uuid, text) => ({ type: "assistant", uuid, message: { role: "assist
 const closing = (s, stages) => "Here is the plan.\n\n" + stages.map((st) => R.linesFor(s.sid, st).urlLine).join("\n");
 
 // turn(s, stages, tail, opts) -> transcript of one turn that wrote `stages` (a marker each unless
-// opts.markers === false) and ends with the `tail` entries.
+// opts.markers === false; a presentation record each, as bin/plan-link writes it, unless
+// opts.records === false) and ends with the `tail` entries. The turn opens a new prompt turn first,
+// as UserPromptSubmit does: the records belong to it, and an earlier turn's records are not its own.
+// opts.recordLink(stage) -> a record link other than the published URL (e.g. a no-URL path link).
+// opts.samePromptTurn: the turn continues the current prompt turn (a stop_hook_active continuation,
+// which no UserPromptSubmit precedes), so its records are new versions of the same records.
 function turn(s, stages, tail, opts) {
   const o = opts || {};
+  if (o.samePromptTurn !== true) newPromptTurn(s.sid);
   const entries = [U("write the plan", "u-prompt")];
   stages.forEach((st, i) => {
     const p = R.linesFor(s.sid, st).plan;
     if (o.markers !== false) R.turnMarker(s.sid, st, p);
+    if (o.records !== false) R.recordPresentation(s.sid, st, o.recordLink ? { link: o.recordLink(st) } : {});
     entries.push(A(`a-w${i}`, W(p, `w${i}`)), TR(`w${i}`, `u-tr${i}`));
   });
+  // opts.alsoRecord: stages presented through bin/plan-link without being written this turn.
+  for (const st of o.alsoRecord || []) R.recordPresentation(s.sid, st);
   return R.writeTranscript(s.sid, entries.concat(tail));
 }
 const ustop = (s, tp, opts) => {
@@ -48,9 +58,8 @@ const noReceipt = (sid) => ARTIFACTS.every((st) => !R.receiptExists(sid, stepOf(
 const appendTo = (p, text) => fs.writeFileSync(p, fs.readFileSync(p, "utf8") + text);
 function seedReceipts(s) {
   for (const st of ARTIFACTS) {
-    const p = R.linesFor(s.sid, st);
-    if (!fs.existsSync(p.plan)) R.F.writePlan(s.sid, st);
-    R.writeReceiptRaw(s.sid, stepOf(st), { absPath: p.plan, link: { kind: "url", value: p.url }, contentSha: R.sha256(p.plan), anchorUuid: "a-old", writtenAt: new Date().toISOString() });
+    if (!fs.existsSync(R.linesFor(s.sid, st).plan)) R.F.writePlan(s.sid, st);
+    R.writeReceiptRaw(s.sid, stepOf(st), R.seededReceiptBody(s.sid, st));
   }
 }
 // snap(sid) -> every step's raw receipt; sameAs(before, sid) -> each one still there, byte-for-byte as seeded.
@@ -74,7 +83,18 @@ const anchoredLangStop = (s, stage, input, turnOpts, lang) =>
   ustop(s, turn(s, [stage], [A("a-anchor", T(closing(s, [stage]))), THINK("a-think")], turnOpts), pinLang(linked(closing(s, [stage]), input), lang));
 const d3bLangStop = (s, stage, lang) => ustop(s, turn(s, [stage], MID), pinLang({ input: { last_assistant_message: closing(s, [stage]) } }, lang));
 
+// The tally every file running #2771 undecidable cases reads through noNewFailures (one process per file):
+// feature-2771-undecidable-receipt.js, feature-2936-stop-budget-kill.js, feature-2820-receipt-step-boundary.js.
+let failures = 0;
+const failureCount = () => failures;
+function check(name, ok, detail) {
+  if (ok) { process.stdout.write(`PASS: ${name}\n`); return; }
+  failures += 1;
+  process.stdout.write(`FAIL: ${name} — ${typeof detail === "string" ? detail : R.show(detail)}\n`);
+}
+
 module.exports = {
   ARTIFACTS, STEP_OF, stepOf, MISMATCH, QUESTION, THINK, STR, closing, turn, ustop, relinked, linked, notice, names, silent,
   noReceipt, appendTo, seedReceipts, snap, sameAs, rawReceipts, JA, jaBody, pinLang, anchoredLangStop, d3bLangStop, MID,
+  check, failureCount,
 };

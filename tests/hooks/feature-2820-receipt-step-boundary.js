@@ -34,7 +34,7 @@ const { U, A, T, W, TR, BASH } = R;
 const req = (rel) => require(path.join(R.ROOT, rel));
 const LOG = (sid) => req("hooks/workflow-state/state-io/control-dir").controlPath(sid, "presentation-receipt-log.jsonl", { forWrite: true });
 const legacyFile = (sid) => path.join(R.stateDirOf(sid), `${sid}.confirm-plan-receipt-intent.json`);
-const receiptBody = (s) => ({ absPath: s.plan, link: { kind: "url", value: s.url }, contentSha: R.sha256(s.plan), anchorUuid: "a-x" });
+const receiptBody = (s) => ({ absPath: s.plan, link: { kind: "url", value: s.url }, recordId: "rec-x", identity: { contentSha: R.sha256(s.plan) }, anchorUuid: "a-x" });
 // spyGate(answer) -> a gateFor stub recording every key it is asked for.
 function spyGate(answer) {
   const seen = [];
@@ -48,7 +48,8 @@ const stepKeyed = (seen) => seen.length > 0 && seen.every((k) => k === "clarify_
 caseBegin("receipt-api-keyed-by-step", "hooks/lib/presentation-receipt.js");
 test("receipt-api-keyed-by-step", () => {
   const PR = req("hooks/lib/presentation-receipt");
-  assert.deepEqual(PR.RECEIPT_STEPS, ["clarify_intent", "outline", "detail"]);
+  // #2935: the release check's member keeps a receipt too.
+  assert.deepEqual(PR.RECEIPT_STEPS, ["clarify_intent", "outline", "detail", "user_verification"]);
   assert.equal(PR.STAGES, undefined, "STAGES is retired");
   const s = R.sessionAt("intent", { tag: 7001 });
   const want = path.join(R.stateDirOf(s.sid), `${s.sid}.confirm-plan-receipt-clarify_intent.json`);
@@ -142,7 +143,7 @@ caseEnd();
 caseBegin("stop-to-checkpoint-intent-round-trip", "hooks/stop-confirm-plan-guard.js");
 test("stop-to-checkpoint-intent-round-trip", () => {
   const s = R.sessionAt("intent", { tag: 7021 });
-  const st = R.stop(s.sid, R.presentTurn(s, ["intent"], "Here is the plan.\n\n" + s.urlLine), { input: { last_assistant_message: "Here is the plan.\n\n" + s.urlLine } });
+  const st = R.stop(s.sid, R.presentTurn(s, ["intent"], "Here is the plan.\n\n" + s.urlLine, { record: true }), { input: { last_assistant_message: "Here is the plan.\n\n" + s.urlLine } });
   assert.ok(st.continued && st.reason.includes("WORKFLOW_CONFIRM_INTENT"), JSON.stringify({ rc: st.rc, out: st.out }));
   assert.ok(R.receiptExists(s.sid, "clarify_intent"), "settleStop writes the clarify_intent receipt");
   assert.ok(!fs.existsSync(legacyFile(s.sid)), "no receipt named by the plan artifact");
@@ -207,6 +208,8 @@ test("close-on-link-reason-gate-key", () => {
 test("presented-artifacts-of-text-gate-key", () => {
   const CC = req("hooks/lib/confirm-continuation");
   const s = R.sessionAt("intent", { tag: 7033 });
+  R.newPromptTurn(s.sid);
+  R.recordPresentation(s.sid, "intent"); // #2935: only a current-turn record is presented
   const gateFor = spyGate("ON");
   const out = CC.presentedArtifactsOfText({ sid: s.sid, lastText: "Here.\n\n" + s.urlLine, stages: ["intent"], gateFor, linkFor: () => ({ url: s.url }) });
   assert.ok(stepKeyed(gateFor.seen), JSON.stringify(gateFor.seen));
@@ -218,6 +221,8 @@ caseBegin("confirm-outline-off-stop-verdicts", "hooks/stop-confirm-plan-guard.js
 // The OFF verdict and its ON counterpart for both Stop block reasons that read the gate.
 function earlierLinkTurn(s) {
   R.turnMarker(s.sid, "outline", s.plan);
+  R.newPromptTurn(s.sid);
+  R.recordPresentation(s.sid, "outline"); // #2935: the Stop reads the link plan-link recorded
   return R.writeTranscript(s.sid, [U("write the plan", "u-p"), A("a-w", W(s.plan, "w1")), TR("w1", "u-tr"),
     A("a-early", T("Here is the plan.\n\n" + s.urlLine)), A("a-last", T("Done for now."))]);
 }
@@ -231,7 +236,7 @@ test(`plan-link-turn-scope-confirm-outline-${gate}`, () => {
 test(`close-on-link-confirm-outline-${gate}`, () => {
   const s = R.sessionAt("outline", { tag: gate === "off" ? 7043 : 7044 });
   const last = "Here is the plan.\n\n" + s.urlLine + "\n\nDoes this look right?";
-  const st = R.stop(s.sid, R.presentTurn(s, ["outline"], last), { cfg: R.cfg({ CONFIRM_OUTLINE: gate }), input: { last_assistant_message: last } });
+  const st = R.stop(s.sid, R.presentTurn(s, ["outline"], last, { record: true }), { cfg: R.cfg({ CONFIRM_OUTLINE: gate }), input: { last_assistant_message: last } });
   if (gate === "off") assert.ok(!st.blocked && st.rc === 0, "OFF: prose after the link line does not block: " + st.out);
   else assert.ok(st.blocked && /not.last|close/i.test(st.reason), "ON: prose after the link line blocks: " + st.out);
 });
@@ -388,4 +393,24 @@ test("stepOfLegacyStageArg writes nothing to stderr when it returns null", () =>
     assert.equal(r.stderr, "", `${cli} ${String(v)}: no deprecation warning`);
   }
 });
+caseEnd();
+
+// #2771 undecidable-Stop cases moved out of feature-2771-undecidable-receipt.js (a time-HARD test):
+// r23 / r29 (the final text only in last_assistant_message) and r30 (a stage only the final message
+// presents). They tally through the 2771 helpers' counter; noNewFailures fails the case on a rise.
+const { noNewFailures } = require("../lib/case-verdict");
+const { check, failureCount } = require("./feature-2771-undecidable-receipt/helpers");
+const D3B = require("./feature-2771-undecidable-receipt/d3b-cases");
+const ANCH = require("./feature-2771-undecidable-receipt/anchored-cases");
+
+caseBegin("r23-unflushed-final-text-last-assistant-message", "hooks/stop-confirm-plan-guard.js");
+test("r23-unflushed-final-text-last-assistant-message", () => noNewFailures(failureCount, () => D3B.r23(check)));
+caseEnd();
+
+caseBegin("r29-undecidable-unpublished-keeps-receipt", "hooks/stop-confirm-plan-guard.js");
+test("r29-undecidable-unpublished-keeps-receipt", () => noNewFailures(failureCount, () => D3B.r29(check)));
+caseEnd();
+
+caseBegin("r30-anchored-final-only-stage", "hooks/stop-confirm-plan-guard.js");
+test("r30-anchored-final-only-stage", () => noNewFailures(failureCount, () => ANCH.r30(check)));
 caseEnd();

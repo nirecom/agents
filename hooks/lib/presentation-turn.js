@@ -14,7 +14,7 @@ const PROBE_RESERVE_MS = 500;
 // step within the budget (a spent budget reads ERROR, treated as ON), one git lookup per plan file
 // and one stageReadiness per sid and step (#2961), shared by every check. gateFor takes the workflow
 // step; seedGates ({step: gate}) are gates already known, not probed again.
-function probesFor(deadline, { seedGates } = {}) {
+function probesFor(deadline, { seedGates, sid } = {}) {
   const { getWorkflowPlansDir } = require("./workflow-plans-dir");
   const { planGateState } = require("./confirm-gate/plan-gate");
   const { NEXT_STEP_GATE_PROBE_TIMEOUT_MS } = require("../../bin/workflow/lib/next-step/gate-line");
@@ -27,13 +27,25 @@ function probesFor(deadline, { seedGates } = {}) {
     return gates[step];
   };
   const plansDir = getWorkflowPlansDir();
-  const links = new Map();
-  const linkFor = (absPath) => {
-    const key = path.resolve(absPath);
-    if (!links.has(key)) links.set(key, require("./plan-link").linkForFile(absPath, { plansDir }));
-    return links.get(key);
-  };
-  return { plansDir, gateFor, linkFor, readinessFor: readinessForFrom(gateFor) };
+  return { plansDir, gateFor, linkFor: (absPath) => recordLinkFor(sid, absPath), readinessFor: readinessForFrom(gateFor) };
+}
+
+// recordLinkFor(sid, absPath) -> the link of the presentation record of the plan member whose
+// approval artifact is absPath (#2935: the writer resolved it outside the Stop), {unrecorded: true}
+// when there is no such record: the Stop resolves no link itself, so an unrecorded plan reads as not
+// shown (plan-link-turn-check shown) and the plan-link reason asks for the line again.
+function recordLinkFor(sid, absPath) {
+  try {
+    const { PLAN_ARTIFACT_NAMES } = require("../workflow-state/plan-step-table");
+    const { approvalArtifactPath, samePath } = require("./presentation-receipt");
+    const { readRecord } = require("./presentation-record");
+    for (const member of PLAN_ARTIFACT_NAMES) {
+      if (!samePath(path.resolve(absPath), approvalArtifactPath(sid, member))) continue;
+      const rec = readRecord(sid, member);
+      if (rec && rec.link && typeof rec.link === "object") return Object.assign({}, rec.link);
+    }
+  } catch (_) { /* no record link */ }
+  return { unrecorded: true };
 }
 
 // judgePresentationTurn({sid, tail, markers, plansDir, gateFor, linkFor, readinessFor}) -> {block,

@@ -113,7 +113,7 @@ function r30(check) {
     fs.writeFileSync(path.join(blocked, "occupant"), "x");
     const PR = require(path.join(R.ROOT, "hooks/lib/presentation-receipt"));
     const dp = R.linesFor(s.sid, "detail");
-    const probe = PR.writeReceipt(s.sid, "detail", { absPath: dp.plan, link: { kind: "url", value: dp.url }, contentSha: "abc", anchorUuid: "a-probe" });
+    const probe = PR.writeReceipt(s.sid, "detail", { absPath: dp.plan, link: { kind: "url", value: dp.url }, recordId: "rec-probe", identity: { contentSha: "abc" }, anchorUuid: "a-probe" });
     check("r30 final-only write failure setup: a receipt write onto the occupied path fails", probe === false, "writeReceipt returned " + probe);
     const st = astop(s, ["detail"], outlineClose(s), relinked(closing(s, ["detail"])));
     check("r30 final-only write failure: rc 0, no decision", noDecision(st), { rc: st.rc, out: st.out });

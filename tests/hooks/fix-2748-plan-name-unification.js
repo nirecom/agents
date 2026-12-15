@@ -228,9 +228,11 @@ caseBegin("relint-resolves-first-session-artifact", "hooks/lib/plan-artifact-lan
 }
 caseEnd();
 
-// #2811 receipt mark API (continuedAt / carryMark / isContinued / markContinued).
+// #2811 receipt mark API (continuedAt / isContinued / markContinued). #2935 retired carryMark: a
+// receipt keeps continuedAt only when formed again from the same presentation record (recordId).
 const PRM = () => F.mod("hooks/lib/presentation-receipt");
-const markFields = (sha) => ({ absPath: path.join(SCRATCH, "plan-2811.md"), link: { kind: "url", value: "https://example.test/p" }, contentSha: sha || "sha-a", anchorUuid: "a1" });
+const markFields = (sha, recordId) => ({ absPath: path.join(SCRATCH, "plan-2811.md"), link: { kind: "url", value: "https://example.test/p" },
+  recordId: recordId || "rec-a", identity: { contentSha: sha || "sha-a" }, anchorUuid: "a1" });
 const rawReceipt = (sid) => JSON.parse(fs.readFileSync(PRM().receiptPath(sid, "outline"), "utf8"));
 const tmpLeft = (sid) => fs.readdirSync(path.dirname(PRM().receiptPath(sid, "outline"))).filter((n) => n.startsWith(`${sid}.confirm-plan-receipt-outline`) && n.endsWith(".tmp"));
 // Runs fn with fs.writeFileSync wrapped so that `after` fires once, right after the receipt tmp file is written.
@@ -271,28 +273,29 @@ caseBegin("receipt-continued-mark-api", "hooks/lib/presentation-receipt.js");
     const before = rawReceipt(sid);
     if (PRM().markContinued(sid, "outline") !== true) return "markContinued did not return true";
     const after = rawReceipt(sid);
-    const same = ["absPath", "contentSha", "anchorUuid", "writtenAt"].every((k) => after[k] === before[k]) && show(after.link) === show(before.link);
+    const same = ["absPath", "recordId", "anchorUuid", "writtenAt"].every((k) => after[k] === before[k]) &&
+      show(after.link) === show(before.link) && show(after.identity) === show(before.identity);
     return same && typeof after.continuedAt === "string" && after.continuedAt !== "" ? undefined : `after=${show(after)}`;
   });
   check("mark: markContinued on an absent receipt returns false and creates nothing", () => {
     const sid = crypto.randomUUID();
     return PRM().markContinued(sid, "outline") === false && !fs.existsSync(PRM().receiptPath(sid, "outline")) ? undefined : "created or true";
   });
-  const carried = (sid, sha, carry) => {
-    PRM().writeReceipt(sid, "outline", Object.assign(markFields(sha), { carryMark: carry }));
+  const carried = (sid, sha, recordId) => {
+    PRM().writeReceipt(sid, "outline", markFields(sha, recordId));
     return rawReceipt(sid).continuedAt;
   };
-  for (const [name, sha, carry, want] of [
-    ["carryMark=true with the same identity keeps continuedAt", "sha-a", true, true],
-    ["carryMark=false drops continuedAt", "sha-a", false, false],
-    ["carryMark=true with a changed contentSha drops continuedAt", "sha-b", true, false],
+  for (const [name, sha, recordId, want] of [
+    ["the same recordId and identity keeps continuedAt", "sha-a", "rec-a", true],
+    ["the same recordId with a changed contentSha keeps continuedAt (one prompt turn continues once)", "sha-b", "rec-a", true],
+    ["another recordId drops continuedAt", "sha-a", "rec-b", false],
   ]) {
     check(`carry: ${name}`, () => {
       const sid = crypto.randomUUID();
       PRM().writeReceipt(sid, "outline", markFields());
       PRM().markContinued(sid, "outline");
       const mark = rawReceipt(sid).continuedAt;
-      const got = carried(sid, sha, carry);
+      const got = carried(sid, sha, recordId);
       return (want ? got === mark && typeof mark === "string" : got === undefined) ? undefined : `mark=${show(mark)} got=${show(got)}`;
     });
   }
@@ -310,10 +313,11 @@ caseBegin("receipt-mark-race-with-consume-or-replace", "hooks/lib/presentation-r
   check("u: a receipt replaced with another contentSha is left as replaced (false, no tmp)", () => {
     const sid = crypto.randomUUID();
     PRM().writeReceipt(sid, "outline", markFields());
-    const swapped = Object.assign(rawReceipt(sid), { contentSha: "sha-swapped" });
+    // A rewrite from a newer version of the record: new identity and a new writtenAt.
+    const swapped = Object.assign(rawReceipt(sid), { identity: { contentSha: "sha-swapped" }, writtenAt: new Date(Date.now() + 1000).toISOString() });
     const got = afterTmpWrite(() => fs.writeFileSync(PRM().receiptPath(sid, "outline"), JSON.stringify(swapped)), () => PRM().markContinued(sid, "outline"));
     const now = rawReceipt(sid);
-    return got === false && now.contentSha === "sha-swapped" && now.continuedAt === undefined && tmpLeft(sid).length === 0 ? undefined : `got=${show(got)} now=${show(now)}`;
+    return got === false && now.identity && now.identity.contentSha === "sha-swapped" && now.continuedAt === undefined && tmpLeft(sid).length === 0 ? undefined : `got=${show(got)} now=${show(now)}`;
   });
 }
 caseEnd();

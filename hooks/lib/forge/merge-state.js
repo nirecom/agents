@@ -1,5 +1,5 @@
 "use strict";
-// One-query PR/MR merge readiness { state, number, mergeState, url, error } (#2527 4-5);
+// One-query PR/MR merge readiness { state, number, mergeState, url, headSha, error } (#2527 4-5, #2935);
 // owns the GitLab detailed_merge_status -> gh mergeStateStatus mapping (SSOT).
 // Per-forge spawns live on each codehost descriptor (mergeStateForBranch).
 
@@ -26,16 +26,27 @@ function gitlabMergeState(mr) {
 }
 
 function unknownMergeState(error) {
-  return { state: "UNKNOWN", number: "", mergeState: "", url: "", error: String(error || "unknown forge failure") };
+  return { state: "UNKNOWN", number: "", mergeState: "", url: "", headSha: null, error: String(error || "unknown forge failure") };
 }
 
-// mergeStateForLocalHead(repoDir, answer, headOid) -> answer, or its demotion when the PR/MR
-// was built from another commit than the local HEAD (rule: ./pr-state.js stateForLocalHead).
+// noneMergeState() -> the answer for a branch with no PR/MR.
+function noneMergeState() {
+  return { state: "NONE", number: "", mergeState: "", url: "", headSha: null, error: "" };
+}
+
+// headShaOf(oid) -> the PR/MR head commit as the answer's headSha (#2935), or null.
+function headShaOf(oid) {
+  return typeof oid === "string" && oid ? oid : null;
+}
+
+// mergeStateForLocalHead(repoDir, answer, headOid) -> answer itself, or its demotion (headSha null)
+// when the PR/MR was built from another commit than the local HEAD (rule: ./pr-state.js
+// stateForLocalHead). The caller puts headSha on answer (headShaOf).
 function mergeStateForLocalHead(repoDir, answer, headOid) {
   const state = require("./pr-state").stateForLocalHead(repoDir, answer.state, headOid);
   if (state === answer.state) return answer;
   if (state === "UNKNOWN") return unknownMergeState("PR head commit or local HEAD unreadable");
-  return { state, number: "", mergeState: "", url: "", error: "" };
+  return { state, number: "", mergeState: "", url: "", headSha: null, error: "" };
 }
 
 // spawnFailure(r, cli, timeoutMs) -> a one-line reason for a spawn that never produced an exit.
@@ -95,6 +106,8 @@ module.exports = {
   GITLAB_MERGE_STATUS_MAP,
   gitlabMergeState,
   unknownMergeState,
+  noneMergeState,
+  headShaOf,
   mergeStateForLocalHead,
   spawnFailure,
   mergeStateForBranch,

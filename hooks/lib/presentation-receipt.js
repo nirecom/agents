@@ -7,18 +7,25 @@
 // Receipts are keyed by the workflow step (#2820); approvalArtifactPath alone takes the plan
 // artifact name. A caller holding an artifact name converts it with stepForSuffix first.
 
+// #2935 S5: the receipt is formed from a presentation record (hooks/lib/presentation-record.js) and
+// carries its recordId and identity; the keys are the steps of the member table
+// (hooks/lib/presentation-members.js), user_verification included. Shape and match: ./presentation-receipt/match.js.
+
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { getSessionStateDir } = require("../workflow-state");
-const { normalizeSlashes } = require("./path-match");
 const { PLAN_STEP_TABLE } = require("../workflow-state/plan-step-table");
 const { controlPath } = require("../workflow-state/state-io/control-dir");
+const M = require("./presentation-receipt/match");
 
 const SID_RE = /^[A-Za-z0-9_-]+$/;
-const RECEIPT_STEPS = Object.freeze(Object.keys(PLAN_STEP_TABLE));
+const PLAN_STEPS = Object.freeze(Object.keys(PLAN_STEP_TABLE));
+const RECEIPT_STEPS = Object.freeze(PLAN_STEPS.concat(["user_verification"]));
 const validSid = (sid) => typeof sid === "string" && SID_RE.test(sid);
 const validKey = (sid, step) => validSid(sid) && RECEIPT_STEPS.includes(step);
+const isPlanStep = (step) => PLAN_STEPS.includes(step);
+const { samePath, matchReceipt } = M;
 
 // approvalArtifactPath(sid, artifact) -> <plans>/<first_session_id>-<artifact>.md, the file the
 // approval binds (#2748); null for an unusable sid or plan artifact name.
@@ -36,15 +43,6 @@ function linkKey(link) {
   if (typeof link.url === "string" && link.url) return link.url;
   if (typeof link.path === "string" && link.path) return link.path;
   return null;
-}
-
-function samePath(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
-  const norm = (p) => {
-    const r = normalizeSlashes(path.resolve(p));
-    return process.platform === "win32" ? r.toLowerCase() : r;
-  };
-  try { return norm(a) === norm(b); } catch (_) { return false; }
 }
 
 function receiptPath(sid, step) {
@@ -110,14 +108,6 @@ function readReceiptLog(sid) {
   }
 }
 
-// A link stands for the plan only as an http(s) URL, or as the plan's own local path.
-function validLink(link, absPath) {
-  if (!link || typeof link !== "object" || typeof link.value !== "string" || !link.value) return false;
-  if (link.kind === "url") return /^https?:\/\//.test(link.value);
-  if (link.kind === "path") return samePath(link.value, absPath);
-  return false;
-}
-
 // writeBody(file, body, verify) -> true when renamed into place; verify() runs just before the rename.
 function writeBody(file, body, verify) {
   const tmp = `${file}.${crypto.randomBytes(4).toString("hex")}.tmp`;
@@ -138,21 +128,38 @@ function writeBody(file, body, verify) {
 
 const isContinued = (receipt) => !!receipt && typeof receipt.continuedAt === "string" && receipt.continuedAt !== "";
 
-// writeReceipt(sid, step, {absPath, link, contentSha, anchorUuid, carryMark}) -> true when written.
-// carryMark keeps the existing continuedAt only while the receipt's path, link and content are unchanged.
+// owesContinue(sid, member) -> true when the member's receipt still owes its one continue (b3):
+// formed, awaiting its sentinel, not continued. Never throws.
+function owesContinue(sid, member) {
+  try {
+    const step = require("./presentation-members").stepForMember(member);
+    const r = step ? readReceipt(sid, step) : null;
+    return Boolean(r && r.ok && r.receipt.awaitsSentinel === true && !isContinued(r.receipt));
+  } catch (_) {
+    return false;
+  }
+}
+
+// writeReceipt(sid, step, {recordId, identity, absPath?, link, anchorUuid, awaitsSentinel}) -> true when
+// written. A plan step needs absPath; the user_verification receipt has none. continuedAt belongs to
+// the presentation record (one prompt turn): a receipt formed again from the same recordId keeps it,
+// so one prompt turn continues once; a receipt of a new record never inherits it (#2935 b2).
 function writeReceipt(sid, step, fields) {
   const f = fields || {};
   if (!validKey(sid, step)) return false;
-  if (typeof f.absPath !== "string" || !f.absPath || typeof f.contentSha !== "string" || !f.contentSha) return false;
-  if (!validLink(f.link, f.absPath)) return false;
+  const plan = isPlanStep(step);
+  const absPath = plan ? f.absPath : null;
+  if (plan && (typeof absPath !== "string" || !absPath)) return false;
+  if (typeof f.recordId !== "string" || !f.recordId || !M.identityValue(f.identity)) return false;
+  if (!M.validLink(f.link, absPath)) return false;
   const body = {
-    absPath: f.absPath, link: { kind: f.link.kind, value: f.link.value }, contentSha: f.contentSha,
+    recordId: f.recordId, identity: Object.assign({}, f.identity), link: { kind: f.link.kind, value: f.link.value },
     anchorUuid: typeof f.anchorUuid === "string" ? f.anchorUuid : "", writtenAt: new Date().toISOString(),
+    awaitsSentinel: f.awaitsSentinel === true,
   };
-  if (f.carryMark === true) {
-    const prev = readReceipt(sid, step);
-    if (prev.ok && isContinued(prev.receipt) && matchReceipt(prev.receipt, body).ok) body.continuedAt = prev.receipt.continuedAt;
-  }
+  if (plan) body.absPath = absPath;
+  const prev = readReceipt(sid, step);
+  if (prev.ok && prev.receipt.recordId === f.recordId && isContinued(prev.receipt)) body.continuedAt = prev.receipt.continuedAt;
   if (!writeBody(receiptPath(sid, step), body)) return false;
   // --- BEGIN temporary: workflow stage -> workflow step migration added 2026-11-02 ---
   // deletion-condition: remove with the legacy receipt name block above once 30 days have passed since merge
@@ -162,7 +169,7 @@ function writeReceipt(sid, step, fields) {
   return true;
 }
 
-const sameReceipt = (a, b) => matchReceipt(a, b).ok && a.anchorUuid === b.anchorUuid;
+const sameReceipt = (a, b) => a.recordId === b.recordId && a.writtenAt === b.writtenAt && a.anchorUuid === b.anchorUuid;
 
 // markContinued(sid, step) -> true when the receipt now carries continuedAt; false when it is absent,
 // unreadable, consumed or replaced before the rename, or the write fails. Never throws.
@@ -186,22 +193,20 @@ function markContinued(sid, step) {
   }
 }
 
-function wellFormed(r) {
-  if (!r || typeof r !== "object" || Array.isArray(r)) return false;
-  for (const k of ["absPath", "contentSha", "anchorUuid", "writtenAt"]) {
-    if (typeof r[k] !== "string") return false;
-  }
-  return r.absPath !== "" && r.contentSha !== "" && validLink(r.link, r.absPath);
-}
+// A parsed receipt of the schema before #2935: it binds no presentation record.
+const legacyShape = (r) => !!r && typeof r === "object" && !Array.isArray(r) &&
+  (typeof r.recordId !== "string" || !r.recordId || !r.identity || typeof r.identity !== "object");
 
-// readReceipt(sid, step) -> {ok:true, receipt} | {ok:false, reason:"absent"|"unreadable"}.
+// readReceipt(sid, step) -> {ok:true, receipt} | {ok:false, reason:"absent"|"unreadable"}. A receipt
+// of the schema before #2935 (no recordId or identity) reads as absent: it is no receipt (R1).
 function readReceipt(sid, step) {
   if (!validKey(sid, step)) return { ok: false, reason: "absent" };
   const file = receiptFileToRead(sid, step);
   if (!file) return { ok: false, reason: "absent" };
   let receipt;
   try { receipt = JSON.parse(fs.readFileSync(file, "utf8")); } catch (_) { return { ok: false, reason: "unreadable" }; }
-  return wellFormed(receipt) ? { ok: true, receipt } : { ok: false, reason: "unreadable" };
+  if (legacyShape(receipt)) return { ok: false, reason: "absent" };
+  return M.wellFormed(receipt, isPlanStep(step)) ? { ok: true, receipt } : { ok: false, reason: "unreadable" };
 }
 
 // discardReceipt(sid, step): both the consumption on pass and the invalidation; never throws.
@@ -228,20 +233,8 @@ function consumeReceipt(sid, step) {
   return true;
 }
 
-// matchReceipt(receipt, {absPath, link, contentSha}) -> {ok:true} | {ok:false, cause}.
-function matchReceipt(receipt, current) {
-  const r = receipt || {};
-  const c = current || {};
-  if (!samePath(r.absPath, c.absPath)) return { ok: false, cause: "path" };
-  const rl = r.link || {};
-  const cl = c.link || {};
-  if (rl.kind !== cl.kind || rl.value !== cl.value) return { ok: false, cause: "link" };
-  if (typeof r.contentSha !== "string" || !r.contentSha || r.contentSha !== c.contentSha) return { ok: false, cause: "content" };
-  return { ok: true };
-}
-
 module.exports = {
-  RECEIPT_STEPS, approvalArtifactPath, linkKey, samePath,
+  RECEIPT_STEPS, PLAN_STEPS, approvalArtifactPath, linkKey, samePath,
   receiptPath, writeReceipt, readReceipt, discardReceipt, consumeReceipt, matchReceipt, readReceiptLog,
-  isContinued, markContinued,
+  isContinued, markContinued, owesContinue,
 };

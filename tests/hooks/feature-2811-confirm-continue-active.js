@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2811-confirm-continue-active.js
 // Tests: hooks/stop-confirm-plan-guard.js, hooks/lib/presentation-receipt.js
-// Tags: TL2, hooks, confirm-plan, stop-guard, presentation-receipt, continue-mark, scope:issue-specific
+// Tags: TL2, hooks, confirm-plan, stop-guard, presentation-receipt, continue-mark, null-tail, scope:issue-specific
 // TL3 gap: the hook runs as a spawned node process with a synthetic stop_hook_active input, not under a
 // real claude -p; not covered: real Claude Code sending stop_hook_active=true after a continue, and the
 // host rendering the exit-2 JSON systemMessage. Receipt unit cases: fix-2748-plan-name-unification.js.
@@ -33,6 +33,7 @@ const N1 = require("./feature-2811-confirm-continue-active/n1-cases");
 const N2 = require("./feature-2811-confirm-continue-active/n2-cases");
 const N3 = require("./feature-2811-confirm-continue-active/n3-cases");
 const C1 = require("./feature-2811-confirm-continue-active/c1-cases");
+const NT = require("./feature-2811-confirm-continue-active/null-tail-cases");
 
 // check(name, ok, detail): one node:test test per verdict handed over by a case module.
 function check(name, ok, detail) {
@@ -89,4 +90,27 @@ caseEnd();
 
 caseBegin("block-continue-echo-chain-end-to-end", "hooks/stop-confirm-plan-guard.js");
 C1.chain(check);
+caseEnd();
+
+// #2741: the test named in the issue's close comment.
+caseBegin("null-tail-keeps-receipt-confirm-matches-plan", "hooks/lib/presentation-receipt.js");
+NT.nullTail(check);
+caseEnd();
+
+// #2935 b2: a presentation repeated in a later prompt turn continues again; one prompt turn stays capped.
+const RP = require("./feature-2811-confirm-continue-active/repeat-present-cases");
+caseBegin("first-presentation-continues", "hooks/stop-confirm-plan-guard.js");
+RP.firstContinues(check);
+caseEnd();
+
+caseBegin("later-prompt-turn-continues-again", "hooks/stop-confirm-plan-guard.js");
+RP.laterTurnContinuesAgain(check);
+caseEnd();
+
+caseBegin("same-prompt-turn-stays-capped", "hooks/lib/presentation-receipt.js");
+RP.samePromptTurnCapped(check);
+caseEnd();
+
+caseBegin("b2-cause-is-not-a-carried-mark", "hooks/lib/presentation-receipt.js");
+RP.causeNotCarriedMark(check);
 caseEnd();

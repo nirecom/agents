@@ -53,16 +53,28 @@ function gateOf(r) {
   return { action: "audit-block", reason };
 }
 
-// agree(rows): row = {label, sid, extra, state, action, reason, runId}. The readiness children run
-// first (an unsettled gate arms a run); the gate rows are asserted before any readiness result, so
+// splitRoute(reason) -> {audit, route}: the `, pm-route:<route>` tail an armed run appends (#3144) cut
+// off, so the audit REASON is still matched at the end.
+function splitRoute(reason) {
+  const m = /^(.*), pm-route:([a-z-]+)$/.exec(reason);
+  return m ? { audit: m[1], route: m[2] } : { audit: reason, route: null };
+}
+
+// agree(rows): row = {label, sid, extra, state, action, reason, route, runId}. The readiness children
+// run first (an unsettled gate arms a run); the gate rows are asserted before any readiness result, so
 // the pinned gate output is checked even while stageReadiness does not exist yet.
 function agree(rows) {
   const got = rows.map((row) => readChild(row.sid, row.extra));
-  const gates = rows.map((row) => D.gate(row.sid, FLAGS, row.extra));
+  const gates = rows.map((row) => {
+    const g = D.gate(row.sid, FLAGS, row.extra);
+    const s = splitRoute(String(g.reason));
+    return Object.assign({}, g, { reason: s.audit, route: s.route });
+  });
   rows.forEach((row, i) => {
     const g = gates[i];
     const tag = `${row.label} gate: ${g.out || g.err}`;
     assert.equal(g.action, row.action, tag);
+    assert.equal(g.route, row.route || null, `${tag} (pm-route)`);
     if (row.reason) assert.ok(g.reason.endsWith(", " + row.reason), `${tag} (REASON ends with ${row.reason})`);
     else assert.ok(!g.reason.includes("pre-confirm-audit"), `${tag} (no audit REASON)`);
     if (row.runId === true) assert.ok(g.lines.GATE_AUDIT_RUN_ID, `${tag} (GATE_AUDIT_RUN_ID)`);
@@ -87,7 +99,7 @@ function baseRows() {
   const off = C.at("outline", { audit: false });
   C.workflowOff(off.sid);
   return [
-    { label: "unsettled", sid: C.at("outline", { audit: false }).sid, state: "not-ready", action: "audit-wait", reason: "pre-confirm-audit:unsettled", runId: true },
+    { label: "unsettled", sid: C.at("outline", { audit: false }).sid, state: "not-ready", action: "audit-wait", reason: "pre-confirm-audit:unsettled", route: "subagent", runId: true },
     { label: "settled", sid: C.at("outline").sid, state: "ready", action: "ask", reason: "pre-confirm-audit:settled-continue", runId: true },
     { label: "settled BLOCK", sid: settledBlock(), state: "not-ready", action: "audit-block", reason: "pre-confirm-audit:settled-block", runId: true },
     { label: "workflow-off", sid: off.sid, state: "ready", action: "ask", reason: "pre-confirm-audit:skipped-workflow-off", runId: false },

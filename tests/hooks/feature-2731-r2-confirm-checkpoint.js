@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/confirm-checkpoint.js, hooks/lib/confirm-continuation.js
-// Tags: TL1, TL2, hooks, confirm-checkpoint, system-message-contract, conv-lang, scope:issue-specific, model-facing
+// Tags: TL1, TL2, hooks, confirm-checkpoint, system-message-contract, conv-lang, scope:issue-specific, model-facing, user-verified, forge, release-dialog
 // #2731 S3-3: the CONFIRM dialog systemMessage carries facts only ([<stage>] <url> (<abs>) / <abs> /
 // plan-file=none), while the explanation goes to the additionalContext, which carries the CONV_LANG
 // directive exactly once. The deny reason (#2729 present-again) is prefixed once.
@@ -198,4 +198,19 @@ test("deny fallback (outline, japanese, no receipt): the inline reason is prefix
   assert.ok(r.json.reason.includes("CONFIRM_OUTLINE denied (no-receipt)"), `fallback body:\n${r.json.reason}`);
   assert.ok(C.prefixedOnce(r.json.reason, "japanese"), `reason prefixed once:\n${r.json.reason}`);
 });
+caseEnd();
+
+// #2935 S10/S14: USER_VERIFIED is checked against the PR head now (scripted gh stand-in, never real gh).
+const UV = require("./feature-2731-r2-confirm-checkpoint/user-verified-routes");
+const UV_BASE = path.join(TMP, "uv");
+fs.mkdirSync(UV_BASE);
+caseBegin("user-verified-routes", "hooks/confirm-checkpoint.js");
+test("R1: the creation record awaits no sentinel; the GA-3 pr-link turn forms the receipt and passes", () => UV.r1Creation(UV_BASE));
+test("R2: a new commit after the presentation -> deny (content); presenting again passes", () => UV.r2NewCommit(UV_BASE));
+test("R3: an amend after the presentation -> deny (content); presenting again passes", () => UV.r3Amend(UV_BASE));
+test("fail-closed: the forge read fails -> deny pointing at pr-link; the record stays unspent", () => UV.forgeFailure(UV_BASE));
+test("an explicit user approval does not override a head mismatch", () => UV.approvalNoOverride(UV_BASE));
+test("no presentation -> deny pointing at pr-link", () => UV.noReceipt(UV_BASE));
+test("b1: a cut-short Stop + a notification turn -> USER_VERIFIED recovers the receipt from the unspent record and passes", () => UV.recoverAtConfirm(UV_BASE));
+test("delivery_path direct skips the PR check; delivery_path pull_request does not", () => UV.deliveryPathRoutes(UV_BASE));
 caseEnd();

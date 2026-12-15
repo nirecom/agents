@@ -19,7 +19,10 @@ const GATES = {
   ERROR: () => ({ env: Object.assign({ CC_PROBE_FAULT: "exception", NODE_OPTIONS: R.nodeOptions([R.PRELOAD, R.PROBE_FAULT_PRELOAD]) }, LANG) }),
   OFF: () => ({ cfg: R.cfg({ CONFIRM_INTENT: "on", CONFIRM_OUTLINE: "off", CONFIRM_DETAIL: "on" }), env: LANG }),
 };
-const stopOn = (gate, s, closing, stages) => R.stop(s.sid, R.presentTurn(s, stages || ["outline"], closing), GATES[gate]());
+const stopOn = (gate, s, closing, stages, o) => R.stop(s.sid, R.presentTurn(s, stages || ["outline"], closing, o), GATES[gate]());
+// #2935: a turn that closes on the link line stands for plan-link having run, which records the
+// presentation in that prompt turn; the Stop resolves no link of its own.
+const REC = { record: true };
 
 const NOT_LAST = (s) => "The outline is written.\n\n" + s.urlLine + "\n\nThe audit runs next.";
 const unsettled = () => C.at("outline", { audit: false });
@@ -38,7 +41,7 @@ function midTurn(gate) {
   ];
   for (const [label, make, close] of rows) {
     const s = make();
-    const st = stopOn(gate, s, close(s));
+    const st = stopOn(gate, s, close(s), null, REC);
     assert.ok(!st.blocked, `${gate} mid-turn (${label}): no block ${view(st)}`);
     assert.ok(!st.continued, `${gate} mid-turn (${label}): no continue ${view(st)}`);
     assert.ok(!R.receiptExists(s.sid, "outline"), `${gate} mid-turn (${label}): no receipt`);
@@ -46,16 +49,16 @@ function midTurn(gate) {
   if (gate === "OFF") return; // OFF owes the line once in the turn, so not-last does not apply
   // Control: the same not-last closing in a plan presentation turn is blocked as not-last.
   const p = C.at("outline");
-  const ctl = stopOn(gate, p, NOT_LAST(p));
+  const ctl = stopOn(gate, p, NOT_LAST(p), null, REC);
   assert.ok(ctl.blocked && ctl.reason.includes("(not-last)"), `${gate} plan presentation turn, link not last: not-last block ${view(ctl)}`);
 }
 
 // The plan presentation turn (audit settled CONTINUE) behaves as before.
 function presentationTurn(gate) {
   const a = C.at("outline");
-  const plain = stopOn(gate, a, PLAIN);
+  const plain = stopOn(gate, a, PLAIN, null, REC);
   const b = C.at("outline");
-  const linked = stopOn(gate, b, "The outline is ready for review.\n\n" + b.urlLine);
+  const linked = stopOn(gate, b, "The outline is ready for review.\n\n" + b.urlLine, null, REC);
   assert.ok(plain.blocked && !plain.continued, `${gate}: no link line -> block ${view(plain)}`);
   assert.ok(plain.reason.includes("[confirm-plan] plan-link:"), `${gate}: a plan-link reason ${view(plain)}`);
   if (gate === "OFF") {

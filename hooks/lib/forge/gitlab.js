@@ -209,7 +209,7 @@ const codehostGitlab = {
       return { state, number: "" };
     }
   },
-  // { state, number, mergeState, url, error } from one glab MR JSON read; the
+  // { state, number, mergeState, url, headSha, error } from one glab MR JSON read; the
   // detailed_merge_status mapping lives in ./merge-state.js (SSOT).
   mergeStateForBranch(repoDir, opts) {
     const ms = require("./merge-state");
@@ -225,7 +225,7 @@ const codehostGitlab = {
     const failure = ms.spawnFailure(r, "glab", timeoutMs);
     if (failure) return ms.unknownMergeState(failure);
     if (r.status !== 0) {
-      if (isNoMrStderr(r.stderr)) return { state: "NONE", number: "", mergeState: "", url: "", error: "" };
+      if (isNoMrStderr(r.stderr)) return ms.noneMergeState();
       return ms.unknownMergeState(String(r.stderr || "").trim() || `glab exited ${r.status}`);
     }
     try {
@@ -239,6 +239,7 @@ const codehostGitlab = {
         number: /^\d+$/.test(iid) ? iid : "",
         mergeState: ms.gitlabMergeState(mr),
         url: typeof mr.web_url === "string" ? mr.web_url : "",
+        headSha: ms.headShaOf(mr.sha),
         error: "",
       }, mr.sha);
     } catch (e) {

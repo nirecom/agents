@@ -29,6 +29,10 @@ const EXEMPTION_MATRIX = Object.freeze({
   // nextStep:true — next-step answers the non-resumable paused REASON=pm-session, never invoke
   // workflow-init. promptNotify:false — the pre-workflow-init row already quiets the notifier.
   "pm-session": { c4: true, c2: false, nextStep: true, promptNotify: false },
+  // #2935 S8: a presentation awaits its sentinel (hooks/lib/stop-block-priority.js); the confirm
+  // guard's continue outranks C4 (and Jev under it) and supervisor-guard. nextStep/promptNotify:false
+  // — the recommendation and the notifier are unchanged; only the Stop blockers yield.
+  "pending-presentation": { c4: true, c2: true, nextStep: false, promptNotify: false },
   // promptNotify:false — this primitive only exists once next-step has spoken;
   // the UserPromptSubmit notifier never invokes next-step, so it can't occur.
   "delegated-reason":  { c4: true,  c2: false, nextStep: false, promptNotify: false },

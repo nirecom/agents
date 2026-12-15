@@ -70,9 +70,10 @@ assert_match "13: the strict sentinel regex matches the sentinel element on its 
 assert_match "14: it does NOT match the joined two-element text (the rc1 trap)" "$anch" '^true,false,'
 assert_match "15: the regex carries no /m flag, so joining can never rescue it" "$anch" ',false$'
 
-# --- 16-21: the six migrated hooks must consult the shared accessor, not 'Bash' ---
+# --- 16-21: the migrated hooks must consult the shared accessor, not 'Bash' ---
+# (show-user-verified-context.js was deleted in #2935.)
 for h in workflow-gate.js workflow-mark.js confirm-checkpoint.js \
-         gate-plan-skip-sentinel.js show-user-verified-context.js supervisor-trigger.js; do
+         gate-plan-skip-sentinel.js supervisor-trigger.js; do
     src="$SCRIPT_CHECKOUT_ROOT/hooks/$h"
     if ! grep -q "tool-command-text" "$src" 2>/dev/null; then
         fail "16-21: $h uses the shared command-tool accessor" "no require of hooks/lib/tool-command-text.js"

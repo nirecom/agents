@@ -14,14 +14,14 @@ const presentAgain = (reason, step) => reason !== "" && !reason.startsWith("[con
 const closing = (s) => "Here is the intent.\n\n" + s.urlLine + "\n\nDoes this match what you want?";
 
 const s = R.sessionAt("intent", { tag: 1012 });
-const st = R.stop(s.sid, R.presentTurn(s, ["intent"], closing(s)));
+const st = R.stop(s.sid, R.presentTurn(s, ["intent"], closing(s), { record: true }));
 check("R2 link line then a question: Stop blocks", st.blocked, show({ rc: st.rc, out: st.out }));
 check("R2 the block reason is the present-again reason for intent", presentAgain(st.reason, "clarify_intent"), st.reason || st.out);
 check("R2 no intent receipt is written", !R.receiptExists(s.sid, "clarify_intent"), show(R.readReceiptRaw(s.sid, "clarify_intent")));
 
 const t = R.sessionAt("intent", { tag: 1013 });
 const before = R.findings(t.sid).length;
-const sa = R.stop(t.sid, R.presentTurn(t, ["intent"], closing(t)), { input: { stop_hook_active: true } });
+const sa = R.stop(t.sid, R.presentTurn(t, ["intent"], closing(t), { record: true }), { input: { stop_hook_active: true } });
 check("R2 stop_hook_active: no block is emitted", sa.rc === 0 && sa.out.trim() === "", show({ rc: sa.rc, out: sa.out }));
 check("R2 stop_hook_active: one supervisor finding is recorded", R.findings(t.sid).length === before + 1, show({ before, after: R.findings(t.sid) }));
 check("R2 stop_hook_active: no intent receipt is written", !R.receiptExists(t.sid, "clarify_intent"), show(R.readReceiptRaw(t.sid, "clarify_intent")));
