@@ -548,3 +548,7 @@ Changes: Prompt files no longer point to a nonexistent `skills/<name>/lib/` dire
 ### FEATURE: PR #3285 (2026-12-15)
 Background: fix(#3280): reinject CONV_LANG by tool-call count and correct English replies
 Changes: The language directive is now repeated far less often: once every 10 tool calls instead of on several hooks per call. With CONV_LANG=japanese, a reply written in English is followed by a single correction on the next tool call.
+
+### FEATURE: PR #3286 (2026-12-15)
+Background: feat(#3228): reserve QCD fixer sessions from a computed per-host limit
+Changes: `QCD_MAX_SESSIONS` is removed; set `MAX_SESSIONS_PER_HOST` (default 7) in `.env` to limit how many Claude Code sessions the host runs at once. The PM injection now shows how many more QCD fixer sessions may be assigned, computed from the sessions actually running.;New `bin/qcd-kpi reserve-fixer` / `release-fixer` reserve a QCD fixer session so two PM sessions cannot assign the same free session.;The injected QCD-KPI block and `bin/qcd-kpi show` now agree on the line class and the rounded values, and judge a QCD-KPI that has a value even when its Jev part is unmeasured.
