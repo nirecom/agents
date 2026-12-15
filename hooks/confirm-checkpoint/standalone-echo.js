@@ -13,10 +13,12 @@ function notStandaloneReason(name) {
     "or listed beside it; the presentation receipt is kept, so reissue only the echo.";
 }
 
-// denyUnlessStandalone(command, name, sid) -> returns when command is the standalone echo of name;
-// otherwise records a notice finding, writes the PreToolUse deny and exits the process.
-function denyUnlessStandalone(command, name, sid) {
-  if (standaloneEchoName(command) === name) return;
+// denyUnlessStandalone(command, name, sid, toolName) -> returns when command is the standalone echo of name
+// issued through the Bash tool; otherwise records a notice finding, writes the PreToolUse deny and exits the
+// process. Only Bash matches the settings.json permissions.ask row that shows the approval dialog, so any
+// other command tool (runInTerminal, runCommands) must not consume the receipt (#2935 C5).
+function denyUnlessStandalone(command, name, sid, toolName) {
+  if (toolName === "Bash" && standaloneEchoName(command) === name) return;
   if (sid) {
     try {
       require("../lib/supervisor-state-writer").appendFinding(sid, {

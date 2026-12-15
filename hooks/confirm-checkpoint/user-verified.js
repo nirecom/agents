@@ -105,7 +105,7 @@ function handleUserVerified({ input, sid }) {
   // The standalone check comes first: a compound command never reaches the dialog, direct push included.
   try {
     const command = require("../lib/tool-command-text").commandTextOf(input.tool_name, input.tool_input);
-    require("./standalone-echo").denyUnlessStandalone(command, "USER_VERIFIED", sid);
+    require("./standalone-echo").denyUnlessStandalone(command, "USER_VERIFIED", sid, input.tool_name);
   } catch (_) {
     deny("not-standalone");
   }

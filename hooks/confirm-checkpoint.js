@@ -227,7 +227,7 @@ function main() {
     process.stdout.write(JSON.stringify(skipped));
     process.exit(0);
   }
-  try { require("./confirm-checkpoint/standalone-echo").denyUnlessStandalone(command, flag, sid); } catch (_) {
+  try { require("./confirm-checkpoint/standalone-echo").denyUnlessStandalone(command, flag, sid, input.tool_name); } catch (_) {
     emitSizeDeny(`[confirm-plan] ${flag} denied (not-standalone): issue the echo as a standalone command.`);
   }
 

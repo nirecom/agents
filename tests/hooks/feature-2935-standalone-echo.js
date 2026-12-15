@@ -46,8 +46,12 @@ function presented() {
 // confirm(s, command, preload) -> {denied, dialog, reason, json}: confirm-checkpoint on a Bash command;
 // preload adds one more --require to the fixture's NODE_OPTIONS.
 function confirm(s, command, preload) {
+  return confirmTool(s, "Bash", { command }, preload);
+}
+// confirmTool(s, toolName, toolInput, preload): the same child run for any command tool's payload.
+function confirmTool(s, toolName, toolInput, preload) {
   PCAS.trySettle(s.sid, "outline", "CONTINUE");
-  const input = { session_id: s.sid, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } };
+  const input = { session_id: s.sid, hook_event_name: "PreToolUse", tool_name: toolName, tool_input: toolInput };
   const env = R.envFor({});
   if (preload) env.NODE_OPTIONS = `${env.NODE_OPTIONS || ""} --require "${preload.replace(/\\/g, "/")}"`;
   const r = spawnSync(process.execPath, [path.join(R.ROOT, "hooks/confirm-checkpoint.js")], {
@@ -92,6 +96,91 @@ test("the echo alone padded with whitespace reaches the dialog and consumes the 
   const c = confirm(s, `  ${ECHO}  \n`);
   assert.ok(c.dialog && !c.denied, `the padded standalone echo: ${show(c.json)}`);
   assert.ok(!R.receiptExists(s.sid, "outline"), "the dialog consumed the receipt");
+});
+caseEnd();
+
+// #2935 C5: only the Bash tool reaches the permissions.ask dialog row, so the same standalone echo issued
+// through runInTerminal or a one-item runCommands list is denied (not-standalone) with the receipt kept,
+// on both the CONFIRM_* and the USER_VERIFIED routes; Bash alone passes.
+const UV_ECHO = 'echo "<<WORKFLOW_USER_VERIFIED: the user verified the release>>"';
+const NON_BASH = [
+  ["runInTerminal", (e) => ({ command: e })],
+  ["runCommands (one item)", (e) => ({ commands: [e] })],
+];
+const toolNameOf = (label) => label.split(" ")[0];
+caseBegin("non-bash-tool-confirm-echo-denied-receipt-kept", "hooks/confirm-checkpoint.js");
+for (const [label, mk] of NON_BASH) {
+  test(`CONFIRM_OUTLINE standalone echo via ${label}: denied (not-standalone), the receipt is kept byte-for-byte`, () => {
+    const s = presented();
+    const before = fs.readFileSync(R.receiptPath(s.sid, "outline"), "utf8");
+    const c = confirmTool(s, toolNameOf(label), mk(ECHO));
+    assert.ok(c.denied && !c.dialog, `${label}: ${show(c.json)}`);
+    assert.match(c.reason, /CONFIRM_OUTLINE denied \(not-standalone\)/, c.reason);
+    assert.equal(fs.readFileSync(R.receiptPath(s.sid, "outline"), "utf8"), before, `${label}: the receipt changed or was consumed`);
+  });
+}
+caseEnd();
+
+caseBegin("non-bash-tool-user-verified-echo-denied-receipt-kept", "hooks/confirm-checkpoint/user-verified.js");
+for (const [label, mk] of NON_BASH) {
+  test(`USER_VERIFIED standalone echo via ${label}: denied (not-standalone), the receipt is kept byte-for-byte`, () => {
+    const s = presented();
+    const body = JSON.stringify({ marker: "uv-receipt-fixture" });
+    R.writeReceiptRaw(s.sid, "user_verification", body);
+    const c = confirmTool(s, toolNameOf(label), mk(UV_ECHO));
+    assert.ok(c.denied && !c.dialog, `${label}: ${show(c.json)}`);
+    assert.match(c.reason, /USER_VERIFIED denied \(not-standalone\)/, c.reason);
+    assert.equal(fs.readFileSync(R.receiptPath(s.sid, "user_verification"), "utf8"), body, `${label}: the receipt changed or was consumed`);
+  });
+}
+caseEnd();
+
+caseBegin("bash-standalone-echo-still-passes", "hooks/confirm-checkpoint/standalone-echo.js");
+test("regression: Bash standalone CONFIRM_OUTLINE echo reaches the dialog and consumes the receipt", () => {
+  const s = presented();
+  const c = confirmTool(s, "Bash", { command: ECHO });
+  assert.ok(c.dialog && !c.denied, show(c.json));
+  assert.ok(!R.receiptExists(s.sid, "outline"), "the dialog consumed the receipt");
+});
+test("regression: Bash standalone USER_VERIFIED echo passes the shape gate (any deny is not not-standalone)", () => {
+  const s = presented();
+  const c = confirmTool(s, "Bash", { command: UV_ECHO });
+  assert.doesNotMatch(c.reason, /not-standalone/, show(c.json));
+});
+caseEnd();
+
+// denyUnlessStandalone(command, name, sid, toolName) called directly: a missing toolName is not Bash.
+const { denyUnlessStandalone } = require(path.join(R.ROOT, "hooks/confirm-checkpoint/standalone-echo.js"));
+function callGate(args) {
+  const exit = process.exit;
+  const write = process.stdout.write;
+  let out = "";
+  let exited = null;
+  process.exit = (c) => { exited = c === undefined ? 0 : c; throw Object.assign(new Error("exit"), { gateExit: true }); };
+  process.stdout.write = (chunk) => { out += String(chunk); return true; };
+  try {
+    denyUnlessStandalone(...args);
+  } catch (e) {
+    if (!e || !e.gateExit) throw e;
+  } finally {
+    process.exit = exit;
+    process.stdout.write = write;
+  }
+  let json = {};
+  try { json = out ? JSON.parse(out) : {}; } catch (_) { json = { unparsed: out }; }
+  return { exited, denied: (json.hookSpecificOutput || {}).permissionDecision === "deny", reason: String(json.reason || "") };
+}
+caseBegin("deny-unless-standalone-requires-bash-tool-name", "hooks/confirm-checkpoint/standalone-echo.js");
+test("no toolName: the standalone echo is denied and the process exits", () => {
+  const g = callGate([ECHO, "CONFIRM_OUTLINE", null]);
+  assert.ok(g.denied && g.exited === 0, show(g));
+  assert.match(g.reason, /CONFIRM_OUTLINE denied \(not-standalone\)/, g.reason);
+});
+test("toolName undefined or runInTerminal: denied; toolName Bash: returns without output or exit", () => {
+  assert.ok(callGate([ECHO, "CONFIRM_OUTLINE", null, undefined]).denied, "undefined toolName");
+  assert.ok(callGate([ECHO, "CONFIRM_OUTLINE", null, "runInTerminal"]).denied, "runInTerminal");
+  const ok = callGate([ECHO, "CONFIRM_OUTLINE", null, "Bash"]);
+  assert.ok(!ok.denied && ok.exited === null, show(ok));
 });
 caseEnd();
 
