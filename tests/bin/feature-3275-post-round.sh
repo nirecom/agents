@@ -143,6 +143,16 @@ for rc in 0 3 7; do
 done
 case_end
 
+case_begin "stale-results-removed-on-early-return" "bin/lib/codex-review-loop/post-round.sh"
+mkdir -p "$(ctl pr-stale)"
+printf 'STALE\n' > "$(ctl pr-stale)/outline-plan-escalation-summary.txt"
+printf 'ok\n' > "$(ctl pr-stale)/outline-plan-finalize-check.txt"
+wrap make-outline-plan pr-stale 1
+check_passthrough pr-stale 1
+assert_eq "$(first_line "$(ctl pr-stale)/outline-plan-escalation-summary.txt")" "absent"
+assert_eq "$(first_line "$(ctl pr-stale)/outline-plan-finalize-check.txt")" "absent"
+case_end
+
 case_begin "finalize-failed-recorded" "bin/lib/codex-review-loop/post-round.sh"
 wrap make-outline-plan pr-ff 2 1
 check_passthrough pr-ff 2

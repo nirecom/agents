@@ -16,6 +16,8 @@ rwc_post_round() {
   local rc="$1" out="$2" root round_file round name raw ledger_fmt ledger_fn ledger sum_label=() check
   [[ "$rc" == 1 || "$rc" == 2 || "$rc" == 6 ]] || return 0
   [[ -n "${CONTROL_DIR:-}" && -n "${RWC_FORMAT:-}" && -n "${PLANS_DIR:-}" && -f "$out" ]] || return 0
+  # A previous round's results must never be read as this round's, whatever returns early below.
+  rm -f "$CONTROL_DIR/$RWC_FORMAT-escalation-summary.txt" "$CONTROL_DIR/$RWC_FORMAT-finalize-check.txt"
   root="$(_rwc_root)" || return 0
   if [[ "$rc" == 1 ]]; then round_file="$CONTROL_DIR/$RWC_FORMAT-round-number.txt"
   else round_file="$CONTROL_DIR/$RWC_FORMAT-last-round.txt"; fi
