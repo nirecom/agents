@@ -139,6 +139,14 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: A workflow step from `workflow_init` through detail, where what to build and how is decided.
 - **Related**: [workflow.md](../architecture/claude-code/workflow.md)
 
+### QCD fixer session
+- **Definition**: A workflow session that PML2 assigns to fix a QCD-KPI that broke its QCD-KPI threshold.
+- **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#fixer-reservations)
+
+### QCD max fixer sessions
+- **Definition**: The upper bound on the number of QCD fixer sessions that may be newly assigned now: `MAX_SESSIONS_PER_HOST` minus the live workflow sessions, the weighted number of PM sessions, and the QCD fixer sessions already assigned but not yet live.
+- **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#injection)
+
 ### QCD-KPI
 
 - **Definition**: An indicator of the quality, cost or delivery of the agents workflow, defined in a QCD-KPI set and measured nightly; more are added over time, and aggregates such as `bin/step-durations` output count as QCD-KPI too.

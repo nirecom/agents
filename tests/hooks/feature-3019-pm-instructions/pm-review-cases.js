@@ -1,5 +1,5 @@
 "use strict";
-// #3144 C3 cases of tests/hooks/feature-3019-pm-instructions.js: the two review timings leave the workflow
+// #3144 C3 cases of tests/hooks/feature-3019-pm-instructions-cli-hooks.js: the two review timings leave the workflow
 // session-start bundle and are fetched one by one through --timing; the split :83 checklist line, and the
 // RR-5 pointers of pm-pre-pr-contact.md (`## Review request` and its continuation) to both duty headings.
 // No case markers.

@@ -27,8 +27,9 @@ record is read first and the suffix is the fallback.
 
 - Claude Code sessions entry: `<Claude config dir>/sessions/*.json`, each with `sessionId`, `name` and
   `updatedAt`; the Claude config dir is `CLAUDE_CONFIG_DIR` when set, else `~/.claude`
-  (`hooks/lib/claude-config-dir.js`). `bin/find-peer.d/sessions-entry.js` reads only regular `.json`
-  files directly in that dir; any other file there is never opened.
+  (`hooks/lib/claude-config-dir.js`). The shared reader `hooks/lib/claude-sessions.js` (also used by the
+  QCD-KPI session census) reads only regular `.json` files directly in that dir; any other file there is
+  never opened. `bin/find-peer.d/sessions-entry.js` is its adapter for those three fields.
 - Entry match: the newest entry of the target id gives its name. Exactly one list row with that name
   resolves, with `MATCHED_BY=entry`. Two or more rows, or newest entries that disagree on the name,
   is `ambiguous`. No row with that name, or no entry for the id, falls back to the suffix match.
