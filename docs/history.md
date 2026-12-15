@@ -373,4 +373,8 @@ Changes: #2488 (second round, stays open until a scheduled run satisfies S14): t
 
 ### FEATURE: PR #3278 — feature/3276-prompt-path (2026-12-14, 44cda3291b38f1459a63d0e90f6c7f14aea6e464, #3278)
 Background: refactor(#3276): fix prompt-audit findings in rules, agents and skills
-Changes: #3276 (refactor): Fixed prompt-audit findings. Replaced the nonexistent `skills/<name>/lib/` path with `skills/<name>/scripts/<verb>.sh`, removed emphasis words and migration-history wording from the listed spots and from same-kind spots inside the target files. Same-kind wording in other files was left as is. <!-- compose-doc-append-sentinel: branch=feature/3276-prompt-path pr=#3278 -->
+Changes: #3276 (refactor): Fixed prompt-audit findings. Replaced the nonexistent `skills/<name>/lib/` path with `skills/<name>/scripts/<verb>.sh`, removed emphasis words and migration-history wording from the listed spots and from same-kind spots inside the target files. Same-kind wording in other files was left as is. <!-- compose-doc-append-sentinel: branch=feature/3276-prompt-path pr=#3278 -->
+
+### FEATURE: PR #3285 — feature/3280-hook-conv-lang (2026-12-15, b003341682971f4f02baebc5e08e7effae4932b2, #3285)
+Background: fix(#3280): reinject CONV_LANG by tool-call count and correct English replies
+Changes: #3280: hooks injected the CONV_LANG directive far more often than designed (re-injection by transcript bytes, plus several PostToolUse hooks prefixing the same tool call). Re-injection is now due every 10 tool calls through a per-session directive ledger, the directive leads at most one PostToolUse output per call, an English reply under CONV_LANG=japanese earns one correction, and supervisor-trigger.js emits its advisory in hookSpecificOutput once per alert state. Periodic and per-turn injection were kept based on transcript analysis. <!-- compose-doc-append-sentinel: branch=feature/3280-hook-conv-lang pr=#3285 -->

@@ -544,3 +544,7 @@ Changes: The mutation probe now works on a temporary copy and never modifies you
 ### FEATURE: PR #3278 (2026-12-14)
 Background: refactor(#3276): fix prompt-audit findings in rules, agents and skills
 Changes: Prompt files no longer point to a nonexistent `skills/<name>/lib/` directory, and their instructions drop emphasis words and migration history.
+
+### FEATURE: PR #3285 (2026-12-15)
+Background: fix(#3280): reinject CONV_LANG by tool-call count and correct English replies
+Changes: The language directive is now repeated far less often: once every 10 tool calls instead of on several hooks per call. With CONV_LANG=japanese, a reply written in English is followed by a single correction on the next tool call.
