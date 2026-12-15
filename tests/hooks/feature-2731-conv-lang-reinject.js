@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/conv-lang-reinject.js
-// Tags: TL2, hooks, conv-lang, reinject, post-tool-use, user-prompt-submit, sidecar, fail-open, scope:issue-specific
-// #2731 R1: in long autonomous stretches the CONV_LANG directive is re-injected at PostToolUse once
-// the transcript has grown by 128KB since the baseline. UserPromptSubmit resets the baseline;
-// subagent calls, a no-op CONV_LANG, a shrunk transcript and an unwritable sidecar emit {}.
+// Tags: TL2, hooks, conv-lang, reinject, post-tool-use, user-prompt-submit, sidecar, fail-open, issue-3280, scope:issue-specific
+// #2731 R1 on the #3280 count: in long autonomous stretches the CONV_LANG directive is re-injected on
+// every 10th main-session PostToolUse (one count per tool_use_id). UserPromptSubmit resets the count;
+// subagent calls, a no-op CONV_LANG, a legacy byte sidecar and an unwritable sidecar emit {}.
 // TL3 gap (what this test does NOT catch):
 // - the UserPromptSubmit / PostToolUse registrations firing under a real Claude Code host
 // Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via
@@ -37,7 +37,6 @@ const ROOT = path.join(__dirname, "..", "..");
 const HOOK = path.join(ROOT, "hooks", "conv-lang-reinject.js");
 const { readSidecar, sidecarPath } = require(path.join(ROOT, "hooks", "lib", "control-sidecar"));
 const SUFFIX = "conv-lang-reinject.json";
-const KB128 = 128 * 1024;
 const CONV_HEAD = "Respond to the user in japanese.";
 
 let passed = 0;
@@ -66,10 +65,19 @@ function eq(got, want, what) {
 }
 
 const tpath = (sid) => path.join(TRANSCRIPTS, `${sid}.jsonl`);
-const grow = (sid, n) => fs.appendFileSync(tpath(sid), "x".repeat(n));
-const size = (sid) => fs.statSync(tpath(sid)).size;
-const baseline = (sid) => (readSidecar(sid, SUFFIX) || {}).baselineBytes;
-const payload = (sid, event, extra) => Object.assign({ session_id: sid, transcript_path: tpath(sid), hook_event_name: event, tool_name: "Bash" }, extra || {});
+const touch = (sid) => fs.appendFileSync(tpath(sid), "");
+const car = (sid) => readSidecar(sid, SUFFIX) || {};
+const count = (sid) => car(sid).count;
+// seed(sid, obj) writes the sidecar directly: { count: 9 } makes the next PostToolUse the due 10th call.
+const seed = (sid, obj) => {
+  const f = sidecarPath(sid, SUFFIX);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(obj));
+};
+let tu = 0;
+const nextId = () => `toolu_2731_${++tu}`;
+const payload = (sid, event, extra) => Object.assign({ session_id: sid, transcript_path: tpath(sid), hook_event_name: event, tool_name: "Bash" },
+  event === "PostToolUse" ? { tool_use_id: nextId() } : {}, extra || {});
 
 // fire(input, env) -> parsed stdout of one hook run; throws unless it exits 0 with JSON on stdout.
 function fire(input, env) {
@@ -82,28 +90,25 @@ function fire(input, env) {
 const post = (sid, env, extra) => fire(payload(sid, "PostToolUse", extra), env);
 const isDirective = (out) => !!(out && out.hookSpecificOutput && out.hookSpecificOutput.hookEventName === "PostToolUse" && String(out.hookSpecificOutput.additionalContext).startsWith(CONV_HEAD));
 
-caseBegin("first-post-tool-use-writes-baseline", "hooks/conv-lang-reinject.js");
-test("first-post-tool-use-writes-baseline", verdict(() => {
+caseBegin("first-post-tool-use-counts", "hooks/conv-lang-reinject.js");
+test("first-post-tool-use-counts", verdict(() => {
   const sid = "rj-first";
-  grow(sid, 5000);
-  check("B1: no baseline -> first PostToolUse emits {}", () => eq(post(sid), {}, "output"));
-  check("B2: ... and writes the current transcript size as the baseline", () => eq(baseline(sid), 5000, "baselineBytes"));
+  touch(sid);
+  check("B1: no sidecar -> first PostToolUse emits {}", () => eq(post(sid), {}, "output"));
+  check("B2: ... and records count 1 with no byte baseline", () => eq([count(sid), car(sid).baselineBytes], [1, undefined], "[count, baselineBytes]"));
 }));
 caseEnd();
 
-caseBegin("growth-threshold", "hooks/conv-lang-reinject.js");
-test("growth-threshold", verdict(() => {
-  const sid = "rj-grow";
-  grow(sid, 1000);
-  let ok = true;
-  try { post(sid); } catch (_e) { ok = false; }
-  check("G0: fixture — the seeding PostToolUse set the baseline", () => eq([ok, baseline(sid)], [true, 1000], "[ran, baselineBytes]"));
-  grow(sid, KB128 - 1);
-  check("G1: growth of 128KB - 1 byte -> {}", () => eq(post(sid), {}, "output"));
-  check("G1: ... the baseline is left alone", () => eq(baseline(sid), 1000, "baselineBytes"));
-  grow(sid, 1);
+caseBegin("call-count-threshold", "hooks/conv-lang-reinject.js");
+test("call-count-threshold", verdict(() => {
+  const sid = "rj-count";
+  touch(sid);
+  const outs = [];
+  for (let i = 0; i < 9; i++) { try { outs.push(post(sid)); } catch (e) { outs.push(String(e.message)); } }
+  check("G1: calls 1-9 -> {} each", () => eq(outs, Array(9).fill({}), "outputs"));
+  check("G1: ... and the count is 9", () => eq(count(sid), 9, "count"));
   let out = null;
-  check("G2: growth of exactly 128KB -> the CONV_LANG directive as PostToolUse additionalContext", () => { out = post(sid); eq(isDirective(out), true, `output ${show(out)}`); });
+  check("G2: the 10th call -> the CONV_LANG directive as PostToolUse additionalContext", () => { out = post(sid); eq(isDirective(out), true, `output ${show(out)}`); });
   check("G3: ... the directive is the one conv-lang renders (identical text)", () => {
     const prev = process.env.CONV_LANG;
     process.env.CONV_LANG = "japanese";
@@ -113,67 +118,87 @@ test("growth-threshold", verdict(() => {
     if (prev === undefined) delete process.env.CONV_LANG; else process.env.CONV_LANG = prev;
     eq(out && out.hookSpecificOutput && out.hookSpecificOutput.additionalContext, want, "additionalContext");
   });
-  check("G4: ... the baseline moves to the current size", () => eq(baseline(sid), size(sid), "baselineBytes"));
-  grow(sid, 2000);
-  check("G5: the next small growth after an injection -> {} (emitted once)", () => eq(post(sid), {}, "output"));
-  grow(sid, KB128 * 2);
-  check("G6: a further 128KB+ stretch -> injected again", () => eq(isDirective(post(sid)), true, "directive"));
+  check("G4: ... the count returns to 0", () => eq(count(sid), 0, "count"));
+  check("G5: the next call after an injection -> {} (emitted once)", () => eq(post(sid), {}, "output"));
+  const more = [];
+  for (let i = 0; i < 8; i++) { try { more.push(post(sid)); } catch (e) { more.push(String(e.message)); } }
+  check("G6: calls 2-9 of the next stretch -> {} each", () => eq(more, Array(8).fill({}), "outputs"));
+  check("G7: the 10th call of the next stretch -> injected again", () => eq(isDirective(post(sid)), true, "directive"));
 }));
 caseEnd();
 
-caseBegin("user-prompt-submit-resets-baseline", "hooks/conv-lang-reinject.js");
-test("user-prompt-submit-resets-baseline", verdict(() => {
+caseBegin("same-tool-use-id-counts-once", "hooks/conv-lang-reinject.js");
+test("same-tool-use-id-counts-once", verdict(() => {
+  const sid = "rj-same-id";
+  touch(sid);
+  seed(sid, { count: 9, epoch: 0, calls: [] });
+  const id = { tool_use_id: "toolu_2731_dup" };
+  check("D1: the due call -> the directive", () => eq(isDirective(post(sid, {}, id)), true, "directive"));
+  check("D2: the same tool_use_id again -> {} (the call was settled once)", () => eq(post(sid, {}, id), {}, "output"));
+  check("D3: ... and the count is not advanced by the repeat", () => eq(count(sid), 0, "count"));
+}));
+caseEnd();
+
+caseBegin("user-prompt-submit-resets-count", "hooks/conv-lang-reinject.js");
+test("user-prompt-submit-resets-count", verdict(() => {
   const sid = "rj-ups";
-  grow(sid, 1000);
-  try { post(sid); } catch (_e) { /* G-cases already report a missing hook */ }
-  grow(sid, KB128 + 500);
+  touch(sid);
+  seed(sid, { count: 9, epoch: 4, calls: [], pendingOnce: ["pm"] });
   check("U1: UserPromptSubmit -> {} (lang-inject already carries this turn's directive)", () => eq(fire(payload(sid, "UserPromptSubmit", { prompt: "hi" })), {}, "output"));
-  check("U2: ... and the baseline is the current transcript size", () => eq(baseline(sid), size(sid), "baselineBytes"));
-  grow(sid, 3000);
-  check("U3: so the growth before the prompt no longer triggers -> {}", () => eq(post(sid), {}, "output"));
+  // This fixture session is not a PM session, so the hook drops the inactive pm once payload without emitting it.
+  check("U2: ... the count is 0, the epoch advanced, the inactive pm once payload consumed", () => eq([count(sid), car(sid).epoch, car(sid).pendingOnce], [0, 5, undefined], "[count, epoch, pendingOnce]"));
+  check("U3: so the call that was due before the prompt no longer triggers -> {}", () => eq(post(sid), {}, "output"));
+  const kept = "rj-ups-reset";
+  seed(kept, { count: 9, epoch: 4, calls: [], pendingOnce: ["pm"] });
+  check("U4: the reset itself (resetCount) keeps pendingOnce", () => {
+    const ok = require(path.join(ROOT, "hooks", "lib", "directive-ledger")).resetCount(kept);
+    eq([ok, count(kept), car(kept).epoch, car(kept).pendingOnce], [true, 0, 5, ["pm"]], "[written, count, epoch, pendingOnce]");
+  });
 }));
 caseEnd();
 
-caseBegin("shrunk-transcript-resets-baseline", "hooks/conv-lang-reinject.js");
-test("shrunk-transcript-resets-baseline", verdict(() => {
-  const sid = "rj-shrink";
-  grow(sid, 50000);
-  try { post(sid); } catch (_e) { /* reported elsewhere */ }
+caseBegin("legacy-byte-sidecar-reads-as-count-zero", "hooks/conv-lang-reinject.js");
+test("legacy-byte-sidecar-reads-as-count-zero", verdict(() => {
+  const sid = "rj-legacy";
   fs.writeFileSync(tpath(sid), "y".repeat(2000));
-  check("S1: transcript smaller than the baseline -> {}", () => eq(post(sid), {}, "output"));
-  check("S2: ... and the baseline is reset to the smaller size", () => eq(baseline(sid), 2000, "baselineBytes"));
+  seed(sid, { baselineBytes: 999999 });
+  check("S1: a legacy {baselineBytes} sidecar -> the first PostToolUse emits {}", () => eq(post(sid), {}, "output"));
+  check("S2: ... it counts as call 1 and the next write drops baselineBytes", () => eq([count(sid), car(sid).baselineBytes], [1, undefined], "[count, baselineBytes]"));
 }));
 caseEnd();
 
 caseBegin("no-op-conditions-emit-empty", "hooks/conv-lang-reinject.js");
 test("no-op-conditions-emit-empty", verdict(() => {
   const sid = "rj-noop";
-  grow(sid, 1000);
-  try { post(sid); } catch (_e) { /* reported elsewhere */ }
-  grow(sid, KB128 * 2);
-  check("N1: subagent call (agent_id set) after a 256KB growth -> {}", () => eq(post(sid, {}, { agent_id: "agent-1" }), {}, "output"));
-  check("N2: CONV_LANG unset after a 256KB growth -> {}", () => eq(post(sid, { CONV_LANG: "" }), {}, "output"));
-  check("N3: CONV_LANG=english after a 256KB growth -> {}", () => eq(post(sid, { CONV_LANG: "english" }), {}, "output"));
-  check("N4: CONV_LANG=any after a 256KB growth -> {}", () => eq(post(sid, { CONV_LANG: "any" }), {}, "output"));
+  touch(sid);
+  seed(sid, { count: 9, epoch: 0, calls: [] });
+  check("N1: subagent call (agent_id set) on a due count -> {}", () => eq(post(sid, {}, { agent_id: "agent-1" }), {}, "output"));
+  check("N2: CONV_LANG unset on a due count -> {}", () => eq(post(sid, { CONV_LANG: "" }), {}, "output"));
+  check("N3: CONV_LANG=english on a due count -> {}", () => eq(post(sid, { CONV_LANG: "english" }), {}, "output"));
+  check("N4: CONV_LANG=any on a due count -> {}", () => eq(post(sid, { CONV_LANG: "any" }), {}, "output"));
+  check("N4b: ... none of N1-N4 consumed the count", () => eq(count(sid), 9, "count"));
   check("N5: control — the same session with CONV_LANG=japanese does inject", () => eq(isDirective(post(sid)), true, "directive"));
-  check("N6: no transcript_path -> {}", () => eq(fire({ session_id: "rj-nopath", hook_event_name: "PostToolUse" }), {}, "output"));
-  check("N7: no session_id -> {}", () => eq(fire({ transcript_path: tpath(sid), hook_event_name: "PostToolUse" }), {}, "output"));
+  check("N6: no transcript_path -> {}", () => eq(fire({ session_id: "rj-nopath", hook_event_name: "PostToolUse", tool_use_id: nextId() }), {}, "output"));
+  check("N7: no session_id -> {}", () => eq(fire({ transcript_path: tpath(sid), hook_event_name: "PostToolUse", tool_use_id: nextId() }), {}, "output"));
   check("N8: transcript file missing -> {}", () => eq(post("rj-missing"), {}, "output"));
   check("N9: malformed stdin -> {}", () => eq(fire("{not json"), {}, "output"));
+  const noid = "rj-noid";
+  touch(noid);
+  seed(noid, { count: 9, epoch: 0, calls: [] });
+  check("N10: no tool_use_id on a due count -> {}", () => eq(fire({ session_id: noid, transcript_path: tpath(noid), hook_event_name: "PostToolUse", tool_name: "Bash" }), {}, "output"));
+  check("N10b: ... and the count and epoch are unchanged", () => eq([count(noid), car(noid).epoch], [9, 0], "[count, epoch]"));
 }));
 caseEnd();
 
 caseBegin("unregistered-event-emits-empty", "hooks/conv-lang-reinject.js");
 test("unregistered-event-emits-empty", verdict(() => {
   const sid = "rj-other-event";
-  grow(sid, 1000);
-  try { post(sid); } catch (_e) { /* reported elsewhere */ }
-  grow(sid, KB128 * 2);
-  const before = baseline(sid);
-  check("E0: fixture — baseline seeded and the transcript is 256KB past it", () => eq([before, size(sid) - before >= KB128], [1000, true], "[baselineBytes, over threshold]"));
-  check("E1: an unregistered event (PreToolUse) over the threshold -> {}", () => eq(fire(payload(sid, "PreToolUse")), {}, "output"));
-  check("E2: an unregistered event (Stop) over the threshold -> {}", () => eq(fire(payload(sid, "Stop")), {}, "output"));
-  check("E3: ... and the baseline is unchanged", () => eq(baseline(sid), before, "baselineBytes"));
+  touch(sid);
+  seed(sid, { count: 9, epoch: 0, calls: [] });
+  const before = JSON.stringify(car(sid));
+  check("E1: an unregistered event (PreToolUse) on a due count -> {}", () => eq(fire(payload(sid, "PreToolUse")), {}, "output"));
+  check("E2: an unregistered event (Stop) on a due count -> {}", () => eq(fire(payload(sid, "Stop")), {}, "output"));
+  check("E3: ... and the sidecar is unchanged", () => eq(JSON.stringify(car(sid)), before, "sidecar"));
   check("E4: control — PostToolUse on the same session does inject", () => eq(isDirective(post(sid)), true, "directive"));
 }));
 caseEnd();
@@ -185,11 +210,11 @@ test("path-traversal-session-id", verdict(() => {
   // Files carry their mtime; directories only their name (the state dir itself may legitimately change).
   const stamp = (d, n) => { const st = fs.statSync(path.join(d, n)); return st.isDirectory() ? `${n}/` : `${n}@${st.mtimeMs}`; };
   const snap = () => outside.map((d) => fs.readdirSync(d).sort().map((n) => stamp(d, n)));
-  grow(sid, 1000);
+  touch(sid);
   const before = snap();
   let outs = [];
-  try { outs.push(post(sid)); grow(sid, KB128 * 2); outs.push(post(sid)); } catch (e) { outs = [String(e.message)]; }
-  check("T1: an existing transcript under a traversal session_id -> {} on every PostToolUse", () => eq(outs, [{}, {}], "outputs"));
+  try { for (let i = 0; i < 11; i++) outs.push(post(sid)); } catch (e) { outs = [String(e.message)]; }
+  check("T1: an existing transcript under a traversal session_id -> {} on every PostToolUse, past 10 calls", () => eq(outs, Array(11).fill({}), "outputs"));
   check("T2: ... and nothing next to the state dir or the transcripts dir was created or modified", () => {
     const after = snap();
     eq(after[0], before[0], "state-dir parent listing");
@@ -214,10 +239,13 @@ test("unwritable-sidecar-fails-open", verdict(() => {
   const stateDir = process.env.WORKFLOW_STATE_DIR;
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, `${sid}.control`), "a regular file where the control dir should be");
-  grow(sid, 1000);
+  touch(sid);
   check("W1: sidecar cannot be written -> first PostToolUse still exits 0 with {}", () => eq(post(sid), {}, "output"));
-  grow(sid, KB128 * 2);
-  check("W2: ... and a later 256KB growth still exits 0 without crashing", () => { const out = post(sid); eq(out !== null && typeof out === "object", true, `output ${show(out)}`); });
+  check("W2: ... and 10 more calls each exit 0 with {} (a failed update emits nothing)", () => {
+    const outs = [];
+    for (let i = 0; i < 10; i++) outs.push(post(sid));
+    eq(outs, Array(10).fill({}), "outputs");
+  });
   check("W3: UserPromptSubmit with an unwritable sidecar -> {}", () => eq(fire(payload(sid, "UserPromptSubmit")), {}, "output"));
   check("W4: fixture — the blocking file is still a file (no control dir was forced)", () => eq(fs.statSync(path.join(stateDir, `${sid}.control`)).isFile(), true, "isFile"));
 }));
@@ -225,6 +253,6 @@ caseEnd();
 
 caseBegin("sidecar-location", "hooks/lib/control-sidecar.js");
 test("sidecar-location", verdict(() => {
-  check("P1: fixture — the baseline lives under <WORKFLOW_STATE_DIR>/<sid>.control/", () => eq(path.dirname(sidecarPath("rj-first", SUFFIX)), path.join(process.env.WORKFLOW_STATE_DIR, "rj-first.control"), "dir"));
+  check("P1: fixture — the call-count ledger lives under <WORKFLOW_STATE_DIR>/<sid>.control/", () => eq(path.dirname(sidecarPath("rj-first", SUFFIX)), path.join(process.env.WORKFLOW_STATE_DIR, "rj-first.control"), "dir"));
 }));
 caseEnd();

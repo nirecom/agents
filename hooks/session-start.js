@@ -335,7 +335,7 @@ try {
 } catch (_e) { /* fail-open */ }
 let pm = null;
 try { pm = require("./lib/pm-instructions").preparePmInjection(sessionId, { deadline: dl, reserveMs: TAIL_RESERVE_MS, cwd: hookCwd }); } catch (_e) { /* fail-open */ }
-// #3228 S8: this turn already carries every reinject payload, so the growth count restarts here; after
+// #3280: this turn already carries every reinject payload, so the call count restarts here; after
 // /compact the PM block is also armed to ride the next turn once (#3056).
-try { require("./lib/periodic-reinject")[sessionSource === "compact" ? "armOnce" : "resetBaseline"](sessionId, transcriptPath, ["pm"]); } catch (_e) { /* fail-open */ }
+try { const R = require("./lib/periodic-reinject"); if (sessionSource === "compact") R.armOnce(sessionId, ["pm"]); else R.resetCount(sessionId); } catch (_e) { /* fail-open */ }
 console.log(JSON.stringify({ additionalContext: require("./lib/hook-output-budget").finishOutput(lines, anchorCount, pm) }));

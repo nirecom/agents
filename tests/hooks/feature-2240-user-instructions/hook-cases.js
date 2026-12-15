@@ -119,7 +119,7 @@ function titleMechanismRemoved(F) {
 }
 
 // #3228 S8: a PM session gets the QCD-KPI block after the duties block from both hooks, and both hooks
-// move the reinject baseline to the transcript size (resetBaseline). The md is the real duties md.
+// reset the reinject call count (#3280 resetCount / armOnce). The md is the real duties md.
 function pmSessionQcdKpi(F) {
   const { check, eq, run, ev, show, ROOT } = F;
   test("pm-session-gets-qcd-kpi-block", F.verdict(() => {
@@ -132,7 +132,9 @@ function pmSessionQcdKpi(F) {
     const tr = path.join(F.TRANSCRIPTS, `${sid}.jsonl`);
     fs.writeFileSync(tr, "x".repeat(200 * 1024));
     const env = { AGENTS_STATE_DIR: state, PM_INSTRUCTIONS_MD_PATH: path.join(ROOT, "skills", "_shared", "pm-supervisor-duties.md") };
-    const base = () => (require(path.join(ROOT, "hooks", "lib", "control-sidecar")).readSidecar(sid, "conv-lang-reinject.json") || {}).baselineBytes;
+    const CS = require(path.join(ROOT, "hooks", "lib", "control-sidecar"));
+    const car = () => CS.readSidecar(sid, "conv-lang-reinject.json") || {};
+    const seedCar = (obj) => { const f = CS.sidecarPath(sid, "conv-lang-reinject.json"); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(obj)); };
     for (const [hook, name] of [["session-start.js", "SessionStart"], ["post-compact.js", "PostCompact"]]) {
       let ctx = "";
       check(`Q1: ${name} gives the PM session the QCD-KPI block after the duties block`, () => {
@@ -140,11 +142,11 @@ function pmSessionQcdKpi(F) {
         const at = [ctx.indexOf("[pm-instructions role=pm "), ctx.indexOf("[qcd-kpi")];
         eq([at[0] >= 0, at[1] > at[0], /^Q6 HARD /m.test(ctx)], [true, true, true], `[duties, qcd after duties, Q6 line] in ${show(ctx.slice(-500))}`);
       });
-      check(`Q2: ${name} moves the reinject baseline to the transcript size`, () => {
-        fs.rmSync(tr);
-        fs.writeFileSync(tr, "y".repeat(name === "SessionStart" ? 150 * 1024 : 260 * 1024));
+      check(`Q2 (#3280): ${name} resets the reinject count to 0 and advances the epoch`, () => {
+        seedCar({ count: 7, epoch: 3, calls: [{ id: "toolu_old" }] });
         run(hook, ev(sid, name), env);
-        eq(base(), fs.statSync(tr).size, "baselineBytes");
+        const c = car();
+        eq([c.count, c.epoch, c.calls, c.baselineBytes], [0, 4, [], undefined], "[count, epoch, calls, baselineBytes]");
       });
     }
   }));
