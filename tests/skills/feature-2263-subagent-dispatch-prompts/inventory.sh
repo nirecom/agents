@@ -4,18 +4,21 @@
 # Tags: TL2, skills, dispatch, inventory, scope:issue-specific, pwsh-not-required
 # The dispatch inventory as DATA (the test-side SSOT). Items 3 and 10 carry two sites each.
 # Sites are found by anchor pattern, never by line number.
+# #3275: row 2 (WT-7) joins because the test-writer dispatch still owes the canonical line (the
+# window stops short of WT-8); 10a anchors on `## Procedure` because gate.js replaces RT-0.
 
 # Row: id|file|anchor-ere|lo|hi|form   (form: plain | json | delegated:<id>)
 INV_ROWS=(
   '1|skills/write-code/SKILL.md|^WCD-4\. |0|12|plain'
+  '2|skills/write-tests/SKILL.md|^WT-7\. |0|30|plain'
   '3a|skills/make-outline-plan/SKILL.md|Delegate to \*\*outline-planner\*\*|0|3|plain'
   '3b|skills/make-outline-plan/SKILL.md|^MOP-C1\. |0|0|delegated:5'
   '4|skills/make-detail-plan/SKILL.md|Delegate to \*\*planner\*\*|0|3|plain'
   '5|skills/_shared/jev-two-stage-judge.md|^[-*#[:space:]]*JJ-2[^0-9]|0|10|plain'
   '8|skills/review-plan-codex/SKILL.md|before\*\* launching reviewer subagent|0|4|plain'
   '9|skills/review-plan-security/SKILL.md|launch .plan-security-reviewer. subagent|0|2|plain'
-  '10a|skills/review-tests/SKILL.md|^RT-0\. |-4|-1|plain'
-  '10b|skills/review-tests/SKILL.md|launch .test-reviewer. subagent|0|2|plain'
+  '10a|skills/review-tests/SKILL.md|^## Procedure|0|8|plain'
+  '10b|skills/review-tests/SKILL.md|launch .test-reviewer. in the foreground|0|2|plain'
   '11|skills/review-code-security/SKILL.md|^RCS-2\. |0|2|json'
   '12|skills/issue-create/SKILL.md|^2b\. Invoke the .issue-create-survey-worker.|0|2|json'
   '13|skills/deep-research/SKILL.md|^DR-1\. |0|8|json'

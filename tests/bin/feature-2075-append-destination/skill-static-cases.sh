@@ -30,30 +30,10 @@ assert_no_match() {
     if printf '%s\n' "$3" | grep -qE "$2"; then fail "$1 — /$2/ matched but must not"; else pass "$1"; fi
 }
 
-RT_TEXT="$(cat "$RT_SKILL" 2>/dev/null)"
-RT1A_BLOCK="$(label_block "$RT_SKILL" '^RT-1a\.' '^RT-[0-9]')"
+# #3275: RT-1a moved into gate.js; S5, S6, S11, S21 and the gate halves of S12 / S23
+# live in tests/bin/feature-2075-append-destination-gate.js.
 
 case_begin "skill-static-series" "skills/review-tests/SKILL.md"
-
-# ── S5 RT-1a exists and drives both commands ──────────────────────────────
-case_ran S5
-assert_match "S5 review-tests SKILL.md has an RT-1a step" '^RT-1a\.' "$RT_TEXT"
-assert_match "S5 RT-1a calls select-staged-files.sh --added-only" '\-\-added-only' "$RT1A_BLOCK"
-assert_match "S5 RT-1a calls the helper with --test-file" '\-\-test-file' "$RT1A_BLOCK"
-
-# ── S6 fork context: each RT-1a command span is one standalone command ────
-# Only the backticked command spans are inspected — the surrounding prose may
-# legitimately contain a semicolon.
-case_ran S6
-S6_SPANS="$(printf '%s\n' "$RT1A_BLOCK" | grep -oE '`bash "[^`]*`')"
-S6_COUNT="$(printf '%s' "$S6_SPANS" | grep -c . || true)"
-if [[ "$S6_COUNT" -ge 2 ]]; then
-    pass "S6 RT-1a spells out both command spans"
-else
-    fail "S6 RT-1a has $S6_COUNT backticked bash command spans, expected at least 2"
-fi
-S6_BAD="$(printf '%s\n' "$S6_SPANS" | grep -cE '&&|\||;' || true)"
-check_eq "S6 no RT-1a command span chains or pipes" "0" "$S6_BAD"
 
 # ── S7 the shared prompt gained the pointer and stayed under its HARD limit ─
 case_ran S7
@@ -109,12 +89,6 @@ run_select --added-only
 check_eq "S10 --added-only exit code" "0" "$SRC"
 check_eq "S10 --added-only lists the added file alone" "added.txt" "$SOUT"
 
-# ── S11 the gap predicate reads `viable`, never `verdict` (C1 regression) ──
-case_ran S11
-assert_match "S11 RT-1a names the viable column as the gap predicate" 'viable' "$RT1A_BLOCK"
-assert_match "S11 RT-1a rules the verdict column out explicitly" \
-    'never.*verdict|verdict.*never' "$RT1A_BLOCK"
-
 # ── S12 the escape hatch stays shut (C2 regression) ───────────────────────
 case_ran S12
 TDA_TEXT="$(cat "$TD_APPEND" 2>/dev/null)"
@@ -126,14 +100,9 @@ else
 fi
 S12_LOOSE="$(printf '%s\n' "$TDA_TEXT" | grep -E 'cross-hook|distinct-layer' | grep -cvE 'not|never|Not|NOT|only' || true)"
 check_eq "S12 every cross-hook / distinct-layer mention is a negation" "0" "$S12_LOOSE"
-assert_match "S12 RT-1a denies any dup-group-keep waiver" \
-    'dup-group-keep.*(NOT|not|never)|(NOT|not|never).*dup-group-keep' "$RT1A_BLOCK"
-assert_match "S12 RT-1a validates the tag against the excluded column" 'excluded' "$RT1A_BLOCK"
-assert_match "S12 RT-1a validates the tag against the reason column" 'reason' "$RT1A_BLOCK"
 # #2685 S12: the tag validation covers time only; size is caught by the viable-gap predicate.
-assert_match "S12 RT-1a names the time-hard-limit claim it validates" 'time-hard-limit' "$RT1A_BLOCK"
-check_eq "S12 RT-1a no longer validates a size-hard-limit claim against excluded" "0" \
-    "$(printf '%s\n' "$RT1A_BLOCK" | grep -E 'size-hard-limit' | grep -c 'excluded' || true)"
+assert_match "S12 append-vs-new.md names the time-hard-limit claim to validate" \
+    'time-hard-limit.*claim' "$(cat "$TD_APPEND" 2>/dev/null)"
 
 # ── S13 both listing call sites go through the CLI and honour added-only ───
 # #2842: the staged listing moved behind bin/list-staged-review-paths.js so the
@@ -251,20 +220,10 @@ else
     fail "S20 bin/lib/test-frontmatter-fix.sh is missing — the Tier 2 token axis cannot be checked"
 fi
 
-# ── S21 RT-1a batches every query into one bounded call (#2455) ────────────
-case_ran S21
-assert_match "S21 RT-1a repeats --test-file in one call" '(one|single) (call|invocation)' "$RT1A_BLOCK"
-assert_match "S21 RT-1a still limits the batch to tests/" 'under `?tests/' "$RT1A_BLOCK"
-assert_match "S21 RT-1a runs with timeout 600000" '600000' "$RT1A_BLOCK"
-assert_match "S21 RT-1a stops on exit 4" 'exit 4' "$RT1A_BLOCK"
-assert_no_match "S21 the per-file invocation wording is gone" 'one standalone command per file' "$RT1A_BLOCK"
-
 # ── S23 the split size 50 lives once, in append-vs-new.md (CPR-SSOT) ───────
 case_ran S23
 S23_COUNT="$(grep -cwE '50' "$TD_APPEND" 2>/dev/null || true)"
 check_eq "S23 append-vs-new.md states the split size 50 on exactly one line" "1" "${S23_COUNT:-0}"
-assert_match "S23 RT-1a points at append-vs-new.md for the split rule" 'append-vs-new\.md' "$RT1A_BLOCK"
-assert_no_match "S23 RT-1a does not copy the number 50" '(^|[^0-9])50([^0-9]|$)' "$RT1A_BLOCK"
 
 case_end
 

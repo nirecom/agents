@@ -34,8 +34,11 @@ ref_files() {
 }
 
 # ---------------------------------------------------------------------------
-# 8. Every consumer of a wrapper that can now exit 7 must document that exit,
-#    and the non-wrapper consumer must document the check-finalized gate.
+# 8. Every consumer of a wrapper that can exit 7 must route that exit, and the
+#    check-finalized gate must hold. #3275: the exit branches (exit 7 included)
+#    and the check-finalized HALT live in bin/codex-review-loop-next-action, so
+#    each SKILL.md is pinned to that pointer; the HALT itself is behaviour-checked
+#    in tests/bin/feature-3275-codex-review-loop-actions.js.
 # ---------------------------------------------------------------------------
 while IFS='~' read -r label path re; do
     label="$(trim "$label")"; path="$(trim "$path")"; re="$(trim "$re")"
@@ -43,24 +46,20 @@ while IFS='~' read -r label path re; do
     case "$label" in \#*) continue ;; esac
     assert_eq "8: $label" "yes" "$(file_has "$AGENTS_ROOT/$path" "$re")"
 done <<'TABLE'
-make-detail-plan documents exit 7       ~ skills/make-detail-plan/SKILL.md       ~ exit 7
-make-outline-plan documents exit 7      ~ skills/make-outline-plan/SKILL.md      ~ exit 7
-review-plan-security documents exit 7   ~ skills/review-plan-security/SKILL.md   ~ exit 7
-review-tests documents exit 7           ~ skills/review-tests/SKILL.md           ~ exit 7
 review-code-security routes through the review loop ~ skills/review-code-security/SKILL.md ~ scripts/run-codex-review-loop\.sh
 review-code-security selects the security-code format ~ skills/review-code-security/scripts/run-codex-review-loop.sh ~ --format[= ]security-code
-review-code-security names the check-finalized gate ~ skills/review-code-security/SKILL.md ~ check-finalized
-review-code-security withholds the sentinel ~ skills/review-code-security/SKILL.md ~ (CHECK=FINALIZE-FAILED|check-finalized|exit 1).*(do not|does not|never).*(sentinel|WORKFLOW_MARK_STEP_review_security_complete)|(do not|does not|never).*(sentinel|WORKFLOW_MARK_STEP_review_security_complete).*(CHECK=FINALIZE-FAILED|check-finalized|exit 1)
 TABLE
 
-# The four wrapper consumers must all carry it — a single one silently skipped
-# is exactly the asymmetry CPR-ORTH forbids, so the count is pinned too.
-EXIT7_N=0
-for _s in make-detail-plan make-outline-plan review-plan-security review-tests; do
-    [ "$(file_has "$AGENTS_ROOT/skills/$_s/SKILL.md" 'exit 7')" = "yes" ] && \
-        EXIT7_N=$((EXIT7_N + 1))
+# All five wrapper consumers must point at the CLI — a single one silently
+# skipped is exactly the asymmetry CPR-ORTH forbids, so the count is pinned.
+NA_N=0
+for _s in make-detail-plan make-outline-plan review-plan-security review-tests review-code-security; do
+    [ "$(file_has "$AGENTS_ROOT/skills/$_s/SKILL.md" 'codex-review-loop-next-action')" = "yes" ] && \
+        NA_N=$((NA_N + 1))
 done
-assert_eq "8: all four wrapper-consuming skills document exit 7" "4" "$EXIT7_N"
+assert_eq "8: all five wrapper-consuming skills point at codex-review-loop-next-action" "5" "$NA_N"
+assert_eq "8: the next-action CLI that routes exit 7 and the finalize HALT exists" \
+    "yes" "$([ -f "$AGENTS_ROOT/bin/codex-review-loop-next-action" ] && echo yes || echo no)"
 
 # ---------------------------------------------------------------------------
 # 9. One implementation each — the topology the completion criteria demand.

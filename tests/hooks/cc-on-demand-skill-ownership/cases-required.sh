@@ -177,15 +177,15 @@ esac
 # (not the whole table, which stays owned by the declaration per CPR-SSOT); a new
 # consumer belongs in the declaration, a row belongs here only once its issue has
 # shipped. github-issues.md/coding.md/ops.md carry full reader sets because #2037
-# widened them and #2140/#2141 added skills/write-tests/SKILL.md to coding.md's row --
-# WT-7 now writes test-file code, on the same explicit-Read footing WCD-4 stands on. ---
+# widened them. #3275 moved WT-7's coding.md Read (#2140/#2141) into agents/test-writer.md,
+# so write-tests left this floor; tests/agents/feature-3275-named-writer-agents.sh pins it. ---
 N5_FLOOR='rules/test.md|skills/write-tests/SKILL.md,skills/review-tests/SKILL.md,skills/run-tests/SKILL.md
 rules/docs.md|skills/update-docs/SKILL.md
 rules/github-issues.md|skills/issue-create/SKILL.md,skills/issue-close-stage/SKILL.md,skills/issue-close-finalize/SKILL.md,skills/issue-reconcile/SKILL.md,skills/issue-close-migrated/SKILL.md,skills/clarify-intent/SKILL.md,skills/commit-push/SKILL.md,skills/worktree-end/SKILL.md,skills/workflow-init/SKILL.md,skills/sweep-issues/SKILL.md,skills/migrate-tracker/SKILL.md
 rules/branch.md|skills/make-detail-plan/SKILL.md,skills/worktree-start/SKILL.md
 rules/worktree.md|skills/make-detail-plan/SKILL.md,skills/worktree-start/SKILL.md
 rules/mid-workflow-findings.md|skills/issue-create/SKILL.md,skills/worktree-end/SKILL.md
-rules/coding.md|skills/write-code/SKILL.md,skills/issue-create/SKILL.md,skills/commit-push/SKILL.md,skills/update-docs/SKILL.md,skills/worktree-end/SKILL.md,skills/issue-close-stage/SKILL.md,skills/issue-close-finalize/SKILL.md,skills/write-tests/SKILL.md
+rules/coding.md|skills/write-code/SKILL.md,skills/issue-create/SKILL.md,skills/commit-push/SKILL.md,skills/update-docs/SKILL.md,skills/worktree-end/SKILL.md,skills/issue-close-stage/SKILL.md,skills/issue-close-finalize/SKILL.md
 rules/ops.md|skills/worktree-end/SKILL.md,skills/write-code/SKILL.md,skills/worktree-start/SKILL.md'
 
 # n5_check <rule> <consumer-csv> -> prints "OK" or the reason it failed, tree-first.

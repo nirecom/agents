@@ -9,8 +9,6 @@ This skill is the only issuer of `<<WORKFLOW_USER_VERIFIED: reason>>`; protocol 
 
 ## Procedure
 
-When a hook blocks a sanctioned command, a fallback path is taken, or any unexpected outcome occurs, report via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).
-
 GA-1. **Confirm the step:** run `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --session "<session-id>"`.
    `REASON=` `web-merge-pending` or `web-merge-not-ready` → continue to GA-2; its preflight decides the wait.
    Any other `REASON=` than `user_verification` → do not emit; follow its `ACTION` instead.

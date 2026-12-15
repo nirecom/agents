@@ -38,36 +38,13 @@ WT-6. **Determine the subagent's model**:
    - Emit in Claude text output (NOT Bash echo):
      > Model selected: **<model alias>** (signals: [comma-separated triggered signal IDs, or "none"])
 
-WT-7. **Launch a subagent** (Agent tool, `mode: "default"`, `model: <model alias from WT-6>`) to autonomously:
-   WT-7a. Write the test file(s).
-   WT-7b. Run tests with timeout (red/green check only; /run-tests owns run_tests evidence).
-   WT-7c. Fix failures and re-run until green.
-   WT-7d. Review test coverage against `skills/_shared/test-design.md` categories — fix gaps.
-   WT-7e. Re-run tests until green.
-   Include these structured fields in the subagent prompt so verbose output stays in the subagent context:
+WT-7. **Launch the `test-writer` subagent** (Agent tool, `subagent_type: "test-writer"`, `mode: "default"`, `model: <model alias from WT-6>`); its definition carries the fixed directives. Put in the prompt:
    - `task_complexity_signals`: the `signals=` line from WT-6 verbatim (comma-separated IDs, or "none")
    - `source_files`: list of source file paths from WT-2
    - `planned_cases`: list of planned test cases from WT-4 — each entry states the source set it protects
-   - `test_destinations`: one entry per case group, keyed by that group's complete source set — `append <path>` or `new`.
-     Each source set's `new` verdict generates its own independent new file — one new file per source set.
-     Place a `new` file per the target repo's `tests` section (`node "$AGENTS_MAIN_ROOT/bin/repo-settings" --root <repo> --format json`): flat → `<dir>/<file>`; by-target → `<dir>/<category dir>/<file>`, the category whose `covers` holds the protected source; by-type → `<dir>/<category dir>/<file>`, the category naming the test's kind. The commit gate checks placement (#1834, #2392).
-     Name a `new` file by a `supported` entry's `patterns` in `hooks/lib/test-language-registry.json`.
-     Follow the language column of the WT-5 output; when `testHarness` is on, load that registry entry's `helperLibrary` in every new test file — `bin/check-test-frontmatter.sh` rejects new files without it.
-     If that entry declares `newEntrypointRunner`, run every test file (new or appended) under that runner, written per the entry's `notationDoc`; the edit-time and commit-time gates refuse it otherwise.
-     When `caseMarker` is on and the `Tests:` header lists 2 or more paths, give every case a case marker written per that entry's `notationDoc`; `bin/check-case-markers.sh` flags multi-path files without markers as HIGH.
-     On `append`: never rewrite the target's `# Tests:` line; `# Tags:` may only be added to.
-     `append` is mandatory when the verdict is `append`; `skills/_shared/test-design/append-vs-new.md` is the SSOT for when a new file is warranted instead.
-   Tell the subagent: edit only test files, never modify source code.
-   Tell the subagent: Read `rules/shell-commands.md` before the first Bash command, or before writing a file — general-purpose dispatch does not inherit auto-injected rules.
-   Put the canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section into the subagent prompt, verbatim as a standalone line, with `<AGENTS_MAIN_ROOT>` replaced by the literal absolute path — the subagent cannot expand `$VAR`.
-   Tell the subagent: Read `rules/user-escalation.md` before any system-state-changing command — general-purpose dispatch does not inherit auto-injected rules.
-   Tell the subagent: Read `rules/coding.md` (the hub — on-demand-only, so it does not reach you otherwise) and `rules/coding/<lang>.md` for each language present, before the first Edit.
-   Tell the subagent: for Bash, PowerShell, JSON, or YAML test files (no `rules/coding/<lang>.md` B-layer exists for these), apply the A-layer language essence from `skills/write-code/SKILL.md`'s "A-layer language essence" section before the first Edit.
-   Tell the subagent: Read `rules/test.md` before writing or running tests — on-demand-only, so it does not reach you otherwise; general-purpose dispatch does not inherit auto-injected rules.
-   Note: the Stop-guard silence during dispatch is automatic (PostToolUse marks the step `in_progress`). Do not emit `NEXT_STEP_PAUSE`.
-   Also put this in the subagent prompt, since the subagent has no user to ask: "Do not present diffs for approval or wait for user confirmation. Edit and run autonomously until tests pass."
+   - `test_destinations`: one entry per case group, keyed by that group's complete source set — `append <path>` or `new`, with the WT-5 language column.
+   - The canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section, verbatim as a standalone line, with `<AGENTS_MAIN_ROOT>` replaced by the literal absolute path.
    - (Optional) Follow `skills/_shared/nfr-severity-calibration.md` to obtain the PROJECT NFR block and use it as a test constraint when relevant.
-
 While the subagent runs, the orchestrator MAY run the WT-8 `CONFIRM_TESTS` gate check (`next-step --gate`) — never read the test files the subagent is still writing (SC-W — `skills/_shared/subagent-concurrency.md`).
 
 WT-8. Present the final test file content to the user for review — gated by **CONFIRM_TESTS gate (post-action review)**:
@@ -78,13 +55,9 @@ WT-8. Present the final test file content to the user for review — gated by **
 ## Completion
 
 After completing this skill:
-The order below is load-bearing — do not reorder.
-1. Stage the test files first: `git add tests/` — the evidence gate is fail-closed, so an unstaged tests/ makes the `next-step --advance` call below reject the completion.
-2. From the linked worktree's CWD, as a single standalone Bash command: `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step write_tests --complete --next`
-3. Do NOT prefix that `next-step --advance` call with `cd "$AGENTS_MAIN_ROOT" &&` — the CLI resolves the evidence repo from the Bash process's own CWD via `git rev-parse --show-toplevel` (`resolveTrustedRepoDir()` in `hooks/workflow-state/record-step-verdict.js`), so a `cd` points it at the main agents worktree and the completion is rejected fail-closed.
-4. Follow the returned `ACTION` / `NEXT_SKILL` / `NEXT_HINT` per CLAUDE.md.
-5. `/review-tests` auto-backfills write_tests when evidence exists; the `next-step --advance` call is the primary door.
-6. Run tests (validation only — only tests/run-all.sh or the test-runner worker is run_tests evidence; any other run leaves a complete run_tests unchanged).
+1. From the linked worktree's CWD, run `node "$AGENTS_MAIN_ROOT/skills/write-tests/scripts/completion-driver.js"` and follow its NEXT_HINT (it stages tests/, then completes `write_tests`, as ordered RUN lines).
+2. `/review-tests` auto-backfills write_tests when evidence exists; the driver's advance line is the primary door.
+3. Run tests (validation only — only tests/run-all.sh or the test-runner worker is run_tests evidence; any other run leaves a complete run_tests unchanged).
 
 If tests are genuinely not needed for this change:
 1. Run: `echo "<<WORKFLOW_WRITE_TESTS_NOT_NEEDED: {reason}>>"`, then record it as `--class E --step write_tests --key write-tests:not-needed`, per `skills/_shared/handoff-record.md`.
@@ -94,5 +67,4 @@ When WT-6 took the `NONE` fallback, record it as `--class D --step write_tests -
 
 ## Rules
 
-- Follow `skills/_shared/combined-glossary.md` (writer directives); put this same line in the test-writing subagent's prompt.
-- Report observations via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).
+- Follow `skills/_shared/combined-glossary.md` (writer directives).

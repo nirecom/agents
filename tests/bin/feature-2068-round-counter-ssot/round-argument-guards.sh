@@ -111,7 +111,10 @@ rcs_rows() {
 
 # ---------------------------------------------------------------------------
 # B4. No shipped caller uses the escape hatch, and none of them keeps a counter
-#     of its own any more (CPR-ORTH: all four stages, checked as one table).
+#     of its own any more (CPR-ORTH: all five stages, checked as one table).
+#     #3275: the wrappers' post-round reads round-number.txt to name the RAW
+#     file, but only inside the shared bin/lib/codex-review-loop/post-round.sh,
+#     which is a reader of the loop's counter, not a caller keeping its own.
 # ---------------------------------------------------------------------------
 while IFS='|' read -r B4_KIND B4_PATH; do
     case "$B4_KIND" in ''|\#*) continue ;; esac
@@ -131,6 +134,8 @@ wrapper|skills/make-detail-plan/scripts/run-codex-review-loop.sh
 wrapper|skills/make-outline-plan/scripts/run-codex-review-loop.sh
 wrapper|skills/review-plan-security/scripts/run-codex-review-loop.sh
 wrapper|skills/review-tests/scripts/run-codex-review-loop.sh
+wrapper|skills/review-code-security/scripts/run-codex-review-loop.sh
+skill|skills/review-code-security/SKILL.md
 skill|skills/make-detail-plan/SKILL.md
 skill|skills/make-outline-plan/SKILL.md
 skill|skills/review-plan-security/SKILL.md

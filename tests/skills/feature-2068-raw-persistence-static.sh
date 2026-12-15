@@ -44,10 +44,14 @@ SHARED="$AGENTS_ROOT/skills/_shared/codex-review-loop.md"
 #    irregular by history, so a row per format is the only honest check: a
 #    generic "mentions raw.md" would pass on the wrong filename (CPR-ORTH).
 # ---------------------------------------------------------------------------
+#    #3275: the stage wrapper's post-round saves the RAW file now, so the names
+#    live in the d.1 table of exit-codes.md and each orchestrator only points at
+#    bin/codex-review-loop-next-action (behaviour: tests/bin/feature-3275-post-round.sh).
 echo ""
-echo "--- 2068-raw-1: the four RAW names, one per orchestrator ---"
+echo "--- 2068-raw-1: the four RAW names, one per format, in the shared d.1 table ---"
 
 case_begin "raw-1-four-raw-names" "skills/_shared/codex-review-loop.md"
+EXIT_CODES_MD="$AGENTS_ROOT/skills/_shared/codex-review-loop/exit-codes.md"
 while IFS='|' read -r FMT SKILL_PATH RAW_SHAPE; do
     case "$FMT" in ''|\#*) continue ;; esac
 
@@ -55,8 +59,12 @@ while IFS='|' read -r FMT SKILL_PATH RAW_SHAPE; do
     assert_eq "1 ($FMT): the orchestrator is present to check" "present" "$(file_state "$SKILL_FULL")"
     BODY="$(cat "$SKILL_FULL" 2>/dev/null)"
 
-    assert_contains "1 ($FMT): names its RAW file with the round left as a placeholder" \
-        "$RAW_SHAPE" "$BODY"
+    assert_contains "1 ($FMT): the d.1 table names its RAW file with the round left as a placeholder" \
+        "| \`$FMT\` | \`$RAW_SHAPE\` |" "$(cat "$EXIT_CODES_MD" 2>/dev/null)"
+    assert_contains "1 ($FMT): the orchestrator points at the next-action CLI" \
+        "codex-review-loop-next-action" "$BODY"
+    assert_not_contains "1 ($FMT): and no longer tells the model to save the raw output itself" \
+        "save stdout to" "$BODY"
     # The round is no longer derivable by arithmetic: at a terminal the counter
     # is gone, so "current minus one" has nothing to read.
     assert_not_contains "1 ($FMT): no longer derives the round by subtracting one" \
@@ -81,57 +89,37 @@ case_end
 #    counter and writes last-round.txt; a continuation keeps the counter. Reading
 #    the wrong one is how the terminal RAW ends up named for a round that has no
 #    output — so the source is pinned per exit, not per document.
-#    #2937: security-plan and test-review are multi-round too, so their exit 1 is
-#    a continuation that reads round-number.txt like the planner formats; exit 5
-#    (AUTO_EXTEND) is a continuation too, so its block reads round-number.txt as well.
+#    #3275: the wrapper's post-round now reads these files (round source per exit
+#    is behaviour-checked in tests/bin/feature-3275-post-round.sh); the d.1 section
+#    must say so instead of telling the model to persist the raw output itself.
 # ---------------------------------------------------------------------------
 echo ""
-echo "--- 2068-raw-2: which file the round number is read from, per exit ---"
+echo "--- 2068-raw-2: d.1 hands raw persistence to the wrapper's post-round ---"
 
-case_begin "raw-2-round-source-per-exit" "skills/_shared/codex-review-loop.md"
-while IFS='|' read -r FMT SKILL_PATH ANCHOR SOURCE_FILE WHAT; do
-    case "$FMT" in ''|\#*) continue ;; esac
-
-    SKILL_FULL="$AGENTS_ROOT/$SKILL_PATH"
-    BLOCK="$(win "$SKILL_FULL" "$ANCHOR")"
-
-    assert_contains "2 ($FMT/$WHAT): the exit is documented at all" "exit" "$BLOCK"
-    assert_contains "2 ($FMT/$WHAT): its block tells the orchestrator to save the raw output" \
-        "raw.md" "$BLOCK"
-    assert_contains "2 ($FMT/$WHAT): and takes the round from $SOURCE_FILE" \
-        "$SOURCE_FILE" "$BLOCK"
-done <<'EXITS'
-detail-plan|skills/make-detail-plan/SKILL.md|exit 6|last-round.txt|terminal
-detail-plan|skills/make-detail-plan/SKILL.md|exit 1|round-number.txt|continuation
-outline-plan|skills/make-outline-plan/SKILL.md|exit 6|last-round.txt|terminal
-outline-plan|skills/make-outline-plan/SKILL.md|exit 1|round-number.txt|continuation
-security-plan|skills/review-plan-security/SKILL.md|exit 6|last-round.txt|terminal
-security-plan|skills/review-plan-security/SKILL.md|exit 1|round-number.txt|continuation
-test-review|skills/review-tests/SKILL.md|exit 6|last-round.txt|terminal
-test-review|skills/review-tests/SKILL.md|exit 1|round-number.txt|continuation
-detail-plan|skills/make-detail-plan/SKILL.md|[Ee]xit 5|round-number.txt|auto-extend
-outline-plan|skills/make-outline-plan/SKILL.md|[Ee]xit 5|round-number.txt|auto-extend
-security-plan|skills/review-plan-security/SKILL.md|[Ee]xit 5|round-number.txt|auto-extend
-test-review|skills/review-tests/SKILL.md|[Ee]xit 5|round-number.txt|auto-extend
-EXITS
+case_begin "raw-2-round-source-per-exit" "skills/_shared/codex-review-loop/exit-codes.md"
+D1_SECTION="$(grep -A 18 -E '^### d\.1\.' "$EXIT_CODES_MD" 2>/dev/null)"
+assert_contains "2: the d.1 section is present" "RAW_FILE" "$D1_SECTION"
+if printf '%s' "$D1_SECTION" | grep -Eq 'post-round|post_round'; then
+    pass "2: d.1 names the wrapper's post-round as the raw writer"
+else
+    echo "FAIL: 2: d.1 names the wrapper's post-round as the raw writer — no post-round/post_round in d.1"
+    FAIL=$((FAIL + 1))
+fi
 case_end
 
 # ---------------------------------------------------------------------------
-# 2b. #2937: exit 1 / exit 5 are continuations in every format (the counter
-#     survives), so the shared exit map must send all of them to round-number.txt
-#     and keep last-round.txt for the terminals only. A per-format split is how
-#     the single-round wording above survived after the formats became multi-round.
+# 2b. #2937: exit 1 is a continuation in every format (the counter survives), so
+#     the shared exit map sends it to round-number.txt and keeps last-round.txt
+#     for the terminals only. #3275: exit 5 (AUTO_EXTEND) is gone from Contract B.
 # ---------------------------------------------------------------------------
 echo ""
 echo "--- 2068-raw-2b: the shared exit map sends every continuation to round-number.txt ---"
 
 case_begin "raw-2b-exit-map-continuations" "skills/_shared/codex-review-loop/exit-codes.md"
-EXIT_CODES_MD="$AGENTS_ROOT/skills/_shared/codex-review-loop/exit-codes.md"
 assert_eq "2b: the shared exit map is present" "present" "$(file_state "$EXIT_CODES_MD")"
-CONT_LINE="$(grep -m1 -E 'Continuing exits' "$EXIT_CODES_MD" 2>/dev/null)"
+CONT_LINE="$(grep -m1 -E 'Continuing exit' "$EXIT_CODES_MD" 2>/dev/null)"
 TERM_LINE="$(grep -m1 -E 'Terminal exits' "$EXIT_CODES_MD" 2>/dev/null)"
 assert_contains "2b: the continuing line reads round-number.txt" "round-number.txt" "$CONT_LINE"
-assert_contains "2b: the continuing line names exit 5 beside exit 1" "5" "$CONT_LINE"
 assert_not_contains "2b: the continuing line is no longer limited to the multi-round formats" \
     "multi-round formats" "$CONT_LINE"
 assert_not_contains "2b: the terminal line no longer claims exit 1 for single-round formats" \
@@ -140,20 +128,20 @@ assert_contains "2b: the terminal line still reads last-round.txt" "last-round.t
 case_end
 
 # ---------------------------------------------------------------------------
-# 3. ESCALATE persists its raw output too. Exit 2 and exit 6 are both terminals
-#    that end on unresolved findings; only one of them being saved would lose the
-#    evidence for the other (CPR-ORTH).
+# 3. ESCALATE persists its raw output too: d.1 lists exit 2 beside exit 6, and
+#    no orchestrator keeps a per-exit raw instruction of its own (CPR-ORTH).
 # ---------------------------------------------------------------------------
 echo ""
 echo "--- 2068-raw-3: the escalate terminal saves its output as well ---"
 
-case_begin "raw-3-escalate-saves-raw" "skills/_shared/codex-review-loop.md"
+case_begin "raw-3-escalate-saves-raw" "skills/_shared/codex-review-loop/exit-codes.md"
+assert_contains "3: d.1 persists the raw output on exit 2 as well as 6" \
+    "exit 1, 2, and 6" "$D1_SECTION"
 while IFS='|' read -r FMT SKILL_PATH; do
     case "$FMT" in ''|\#*) continue ;; esac
     BLOCK="$(win "$AGENTS_ROOT/$SKILL_PATH" "exit 2")"
-    assert_contains "3 ($FMT): the escalate block saves the raw output too" "raw.md" "$BLOCK"
-    assert_contains "3 ($FMT): from the same last-round.txt the other terminal uses" \
-        "last-round.txt" "$BLOCK"
+    assert_not_contains "3 ($FMT): no exit-2 block of the orchestrator saves raw output itself" \
+        "raw.md" "$BLOCK"
 done <<'ESCALATE'
 detail-plan|skills/make-detail-plan/SKILL.md
 outline-plan|skills/make-outline-plan/SKILL.md

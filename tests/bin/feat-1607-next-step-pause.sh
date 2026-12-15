@@ -252,14 +252,13 @@ run_P11() {
 run_P11
 case_end
 
-# ============ P12: CLAUDE.md action-contract lists `paused` ============
-case_begin "P12-claude-md-paused-action" "CLAUDE.md"
+# ============ P12: the paused action's meaning (moved from CLAUDE.md into next-step's NEXT_HINT by #3275) ============
+# One cause-neutral sentence in directive-output.js; the REASON-specific resume sentinel stays in the quiet-exits hint (P3c/P4c).
+case_begin "P12-paused-action-meaning" "bin/workflow/lib/directive-output.js"
 run_P12() {
-    if grep -qE "\bpaused\b" "$SCRIPT_CHECKOUT_ROOT/CLAUDE.md" 2>/dev/null; then
-        pass "P12: CLAUDE.md next-step action-contract documents the paused action"
-    else
-        fail "P12: RED-EXPECTED: CLAUDE.md action-contract does not mention 'paused'"
-    fi
+    local m; m=$("$RWT" 10 node -e "try{const m=require('$_CHECKOUT_NODE/bin/workflow/lib/directive-output.js').ACTION_MEANINGS.paused;process.stdout.write(typeof m==='string'?m:'')}catch(e){}" 2>/dev/null)
+    if [ -n "$m" ] && ! printf '%s' "$m" | grep -qE "WORKFLOW_NEXT_STEP_RESUME|WORKFLOW_ENFORCE_WORKFLOW_ON"; then pass "P12: directive-output.js defines a cause-neutral paused meaning"
+    else fail "P12: RED-EXPECTED: ACTION_MEANINGS.paused missing or carries a REASON-specific resume sentinel; got ${m:-<none>}"; fi
 }
 run_P12
 case_end

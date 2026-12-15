@@ -85,4 +85,3 @@ WS-9. Final report: worktree path, branch, which gitignored state was copied, an
 - Never call `AskUserQuestion` to choose a task name or branch type — WS-2 is fully automatic in every context. <!-- askuser-none -->
 - WORKTREE_NOTES.md generation is owned by `bin/worktree-write-notes.js`. Do not write the
   file or edit `.git/info/exclude` manually.
-- Report observations via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).

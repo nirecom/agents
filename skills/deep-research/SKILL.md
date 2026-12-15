@@ -32,7 +32,7 @@ DR-3. **Present findings** — output format: `## Deep Research: PERFORMED|FAILE
 
 After completing this skill:
 1. Run: `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step research --complete --next` (must be the ENTIRE Bash command — no `cd`, no pipes, no && chaining, no redirection)
-2. Follow the returned `ACTION` / `NEXT_SKILL` / `NEXT_HINT` per CLAUDE.md.
+2. Follow the returned `ACTION` / `NEXT_SKILL` / `NEXT_HINT`.
 
 Skip this skill when no external knowledge is needed (e.g., the task is purely internal to the codebase).
 
