@@ -4,7 +4,7 @@
 // sessions (hooks/lib/claude-sessions.js) by their workflow state, less the host-wide reservations
 // (hooks/lib/session-reservations.js) no live session stands for yet. One deadline covers the dir scan, the pid
 // probes and the state reads; passing it, a missing sessions dir or an invalid reservations file gives
-// {unknown: true, max}. Never throws; never loads .env.
+// {unknown: true, max}. Never throws; reads the global .env for the max, never loads it into process.env.
 
 const { readSessionsEntries, isPidAlive, UNAVAILABLE, DEADLINE_EXCEEDED } = require("./claude-sessions");
 const { readRawState, readState } = require("../workflow-state/state-io");
@@ -12,14 +12,17 @@ const { isPreviousCycleClosed } = require("../workflow-state/cycle-state");
 const { readWorkflowAbort } = require("../workflow-state/workflow-abort");
 const { isActivePm } = require("../pm-session/schema");
 const R = require("./session-reservations");
+const { readDefaultEnvFile } = require("./load-env");
 
 const CENSUS_BUDGET_MS = 500;
 const DEFAULT_MAX_SESSIONS = 7;
 const PM_WEIGHT = 0.25;
 
-// maxSessions() -> MAX_SESSIONS_PER_HOST when it is a positive integer, else DEFAULT_MAX_SESSIONS.
+// maxSessions() -> MAX_SESSIONS_PER_HOST of the global .env when it is a positive integer, else DEFAULT_MAX_SESSIONS.
+// Not process.env nor the project-local overlay: the limit is one per host, so no project may change it.
 function maxSessions() {
-  const raw = String(process.env.MAX_SESSIONS_PER_HOST || "").trim();
+  let raw = "";
+  try { raw = String(readDefaultEnvFile().MAX_SESSIONS_PER_HOST || "").trim(); } catch { /* unreadable: default */ }
   const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
   return Number.isSafeInteger(n) && n > 0 ? n : DEFAULT_MAX_SESSIONS;
 }

@@ -1,7 +1,8 @@
 "use strict";
 // bin/qcd-kpi reserve-fixer / release-fixer (#3228 decision 1): PML2 reserves one QCD fixer session of the host
 // before it orders a fix, and releases it when the order is withdrawn. Exit 0 granted / released, 3 a write failed,
-// 4 refused (REASON=not-pm | unknown | no-capacity | busy). Store and lock: hooks/lib/session-reservations.js.
+// 4 refused (REASON=not-pm | unknown | no-capacity | busy | running; running: a live session already claimed the
+// issue's reservation). Store and lock: hooks/lib/session-reservations.js.
 
 const { loadDefaultEnv } = require("../../../hooks/lib/load-env");
 const { resolveSessionId } = require("../../../hooks/workflow-state/session-id");
@@ -34,7 +35,11 @@ function refuse(io, reason, records, issue) {
   if (records) {
     io.err(`qcd-kpi: reserve-fixer refused (${reason}); valid reservations: ${records.length}`);
     for (const r of records) io.err(`  ${r.issue} reserved_at=${r.reserved_at} expires_at=${r.expires_at} claimed_by=${r.claimed_by || "-"}`);
-    io.err(`  free one whose fix is no longer wanted: bin/qcd-kpi release-fixer --issue ${(records[0] && records[0].issue) || issue}`);
+    if (reason === "running") {
+      io.err(`  a QCD fixer session already runs for ${issue}; to withdraw that fix: bin/qcd-kpi release-fixer --issue ${issue}`);
+    } else {
+      io.err(`  free one whose fix is no longer wanted: bin/qcd-kpi release-fixer --issue ${(records[0] && records[0].issue) || issue}`);
+    }
   }
   return 4;
 }

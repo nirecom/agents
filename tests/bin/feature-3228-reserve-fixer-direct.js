@@ -24,13 +24,14 @@ const PROJECT = path.join(TMP, "project");
 const CFG = path.join(TMP, "cfg");
 const TRANSCRIPTS = path.join(TMP, "transcripts");
 for (const d of [HOME, ENV_ROOT, PROJECT, path.join(CFG, "sessions"), TRANSCRIPTS]) fs.mkdirSync(d, { recursive: true });
-fs.writeFileSync(path.join(ENV_ROOT, ".env"), "");
+fs.writeFileSync(path.join(ENV_ROOT, ".env"), "MAX_SESSIONS_PER_HOST=7\n");
 const PINS = {
   HOME, USERPROFILE: HOME, CLAUDE_CONFIG_DIR: CFG, AGENTS_MAIN_ROOT: ENV_ROOT, CLAUDE_PROJECT_DIR: PROJECT,
-  CLAUDE_TRANSCRIPT_BASE_DIR: TRANSCRIPTS, AGENTS_STATE_DIR: path.join(TMP, "agents-state"), MAX_SESSIONS_PER_HOST: "7",
+  CLAUDE_TRANSCRIPT_BASE_DIR: TRANSCRIPTS, AGENTS_STATE_DIR: path.join(TMP, "agents-state"),
 };
-const SAVED = Object.keys(PINS).map((k) => [k, process.env[k]]);
+const SAVED = [...Object.keys(PINS), "MAX_SESSIONS_PER_HOST"].map((k) => [k, process.env[k]]);
 Object.assign(process.env, PINS);
+delete process.env.MAX_SESSIONS_PER_HOST;
 const DOT_AGENTS = path.join(HOME, ".agents");
 const RES_DIR = path.join(DOT_AGENTS, "session-reservations");
 const RES_FILE = path.join(RES_DIR, "reservations.json");
@@ -65,15 +66,30 @@ const ref = (repo, number) => ({ repo, number });
 function seed(text) { fs.mkdirSync(RES_DIR, { recursive: true }); fs.writeFileSync(RES_FILE, text); }
 
 caseBegin("parse-issue", "bin/lib/qcd-kpi/reserve.js");
-test("parseIssue accepts owner/repo#N with dots, dashes and underscores", () => {
-  assert.deepStrictEqual(R.parseIssue("o/fix#1"), ref("o/fix", 1));
-  assert.deepStrictEqual(R.parseIssue("my-org/a_b.c#3228"), ref("my-org/a_b.c", 3228));
-});
-test("parseIssue refuses every malformed form with null", () => {
-  for (const bad of ["", null, undefined, "#5", "o#5", "o/fix", "o/fix#", "o/fix#0", "o/fix#05", "o/fix#-1", "o/fix#1x", " o/fix#1", "o/fix#1 ", "o/f/x#1", "o/fix#1;rm"]) {
-    assert.strictEqual(R.parseIssue(bad), null, `accepted ${JSON.stringify(bad)}`);
-  }
-});
+// [name, input, expected] -> parseIssue(input) deep-equals expected (null = refused).
+for (const [name, input, want] of [
+  ["a minimal owner/repo#N", "o/fix#1", ref("o/fix", 1)],
+  ["dots, dashes and underscores in the repo", "my-org/a_b.c#3228", ref("my-org/a_b.c", 3228)],
+  ["an empty string", "", null],
+  ["null", null, null],
+  ["undefined", undefined, null],
+  ["no repo", "#5", null],
+  ["no slash", "o#5", null],
+  ["no #N", "o/fix", null],
+  ["an empty number", "o/fix#", null],
+  ["number 0", "o/fix#0", null],
+  ["a leading zero", "o/fix#05", null],
+  ["a negative number", "o/fix#-1", null],
+  ["a trailing letter", "o/fix#1x", null],
+  ["a leading space", " o/fix#1", null],
+  ["a trailing space", "o/fix#1 ", null],
+  ["two slashes", "o/f/x#1", null],
+  ["a shell metacharacter", "o/fix#1;rm", null],
+]) {
+  test(`parseIssue: ${name} -> ${want ? "accepted" : "null"}`, () => {
+    assert.deepStrictEqual(R.parseIssue(input), want, `input ${JSON.stringify(input)}`);
+  });
+}
 caseEnd();
 
 caseBegin("reserve-fixer-refusal-output", "bin/lib/qcd-kpi/reserve.js");

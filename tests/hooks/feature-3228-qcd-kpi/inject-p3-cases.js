@@ -37,8 +37,9 @@ const empty = (over) => row(Object.assign({ status: "empty", value: null, reason
 module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
   function block(rows, opts, env = {}) {
     // HOME / USERPROFILE: the census reads <os.homedir()>/.agents/session-reservations; never the developer's real one.
-    const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", MAX_SESSIONS_PER_HOST: "7", CLAUDE_CONFIG_DIR: path.join(TMP, "p3-no-sessions", ".claude"), HOME: path.join(TMP, "p3-home"), USERPROFILE: path.join(TMP, "p3-home"), QCD_TEST_SETS_MODE: "", QCD_TEST_SETS_DIR: "" }, env);
+    const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: path.join(TMP, "p3-no-sessions", ".claude"), HOME: path.join(TMP, "p3-home"), USERPROFILE: path.join(TMP, "p3-home"), QCD_TEST_SETS_MODE: "", QCD_TEST_SETS_DIR: "" }, env);
     delete e.CLAUDE_CODE_SESSION_ID;
+    if (!("MAX_SESSIONS_PER_HOST" in env)) delete e.MAX_SESSIONS_PER_HOST;
     const args = ["--require", STUB, PROBE, NOW, ...(opts === undefined ? [] : [JSON.stringify(opts)])];
     const r = cp.spawnSync(process.execPath, args, { cwd: TMP, env: e, encoding: "utf8", timeout: 30000 });
     if (r.status !== 0) throw new Error(`probe exit=${r.status}: ${String(r.stderr).split("\n").find((l) => /Error|Cannot find/.test(l)) || r.stderr}`);
@@ -199,9 +200,15 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
     test("3228 census: pml2 with one live workflow session (and one dead) -> the counted census header", () => {
       assert.strictEqual(linesOf(block(QUIET, { level: "pml2" }, counted()))[0], "[qcd-kpi qcd_max_fixer_sessions=6 max=7 workflow=1 pm=0]");
     });
-    test("3228 census: pml2 with no sessions dir -> the unknown header carrying max", () => {
+    test("3228 census: pml2 with no sessions dir -> the unknown header carrying max from AGENTS_MAIN_ROOT/.env", () => {
       assert.strictEqual(linesOf(block(QUIET, { level: "pml2" }))[0], PML2_HEADER);
-      assert.strictEqual(linesOf(block(QUIET, { level: "pml2" }, { MAX_SESSIONS_PER_HOST: "9" }))[0], "[qcd-kpi qcd_max_fixer_sessions=unknown max=9]");
+      const root9 = path.join(TMP, "p3-env-root-9");
+      fs.mkdirSync(root9, { recursive: true });
+      fs.writeFileSync(path.join(root9, ".env"), "MAX_SESSIONS_PER_HOST=9\n");
+      assert.strictEqual(linesOf(block(QUIET, { level: "pml2" }, { AGENTS_MAIN_ROOT: root9 }))[0], "[qcd-kpi qcd_max_fixer_sessions=unknown max=9]");
+    });
+    test("3228 census: a MAX_SESSIONS_PER_HOST in the env is ignored; the AGENTS_MAIN_ROOT/.env value (7) is used", () => {
+      assert.strictEqual(linesOf(block(QUIET, { level: "pml2" }, { MAX_SESSIONS_PER_HOST: "9" }))[0], PML2_HEADER);
     });
     test("3228 census: a set QCD_MAX_SESSIONS never reaches the pml2 header", () => {
       const out = String(block(BROKEN, { level: "pml2" }, Object.assign(counted(), { QCD_MAX_SESSIONS: "3" })));

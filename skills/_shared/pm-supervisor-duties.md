@@ -55,11 +55,11 @@
 - Be the default gateway of the PMs with issues in your repos: track from the PM states who holds which; answer the user directly when no PM-to-PM coordination is needed.
 - Coordinate the sequence of the issues in your repos that affect several PMs; report a PM disagreement over them to the user.
 - Never ask several PMs one investigation at once (a specialist PM on its own area is fine), nor give them one temporary assignment.
-- A broken SOFT line in the QCD-KPI block is a warning, not a top-priority order: assign no fix, send no `bin/pm-notify`, look at it in the next routine work.
-- On a broken HARD line, PML2 orders its owning PM (`owner=`; name via `bin/pm-state list`) by one `bin/peer-msg` message to give the fix top priority, unless the user says otherwise.
+- A broken SOFT line in the QCD-KPI block is a warning, not a top-priority order: assign no fix, send no `bin/pm-notify`, look at it in routine work.
+- On a broken HARD line, PML2 orders its owning PM (`owner=`; name via `bin/pm-state list`) by one `bin/peer-msg` to give the fix top priority, unless the user says otherwise.
 - Never send a HARD order by `bin/pm-notify`; an offline owner sees it at its next start.
-- Every HARD fix (even one): assign owning PMs in KPI priority order, at most `qcd_max_fixer_sessions`, running `bin/qcd-kpi reserve-fixer --issue <ref>` just before starting or ordering each (`release-fixer --issue <ref>` if dropped); on 0 or unknown, or a refused reserve, assign no fix.
-- If the next measurement still breaks a HARD line, PML2 reviews the fix with its owner; a reference HARD line triggers none of this.
+- Every HARD fix (even one): assign owning PMs in KPI priority order, at most `qcd_max_fixer_sessions`, each after `bin/qcd-kpi reserve-fixer --issue <ref>`; the order has the fixer rerun it just before starting, not starting if refused (`release-fixer` if dropped); on 0 or unknown, or a refused reserve, assign no fix.
+- If the next measurement still breaks it, PML2 reviews the fix with its owner; a reference HARD line triggers none of this.
 
 ## Workflow session
 

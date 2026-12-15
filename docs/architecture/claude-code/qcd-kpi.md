@@ -94,7 +94,7 @@ In v1 only Q4's HARD line has a condition (`v1.json` names the issue): it stays 
 `QCD_<ID>_<SOFT|HARD>_<ABS|RATIO|TARGET>=<number>` replaces the number of that term: the tolerance of a ratio term, the value of an abs or target term (`QCD_Q1_HARD_RATIO=0.03`).
 Overrides are read from the config `.env` at the agents checkout root only; `.env.local` and the process environment are not read, because the nightly run has no project context.
 An empty or non-numeric value leaves the set's number in place.
-`MAX_SESSIONS_PER_HOST` (default 7; the global `.env` or the process environment, the process environment winning; a project-local `.env` cannot change it, because the limit is one per host) is read by the PML2 injection, not by the judge: the most Claude Code sessions the host runs at once, from which the session census derives the QCD fixer-session max (see Injection).
+`MAX_SESSIONS_PER_HOST` (default 7; read from the global `.env` only, never the process environment nor a project-local `.env`, because the limit is one per host) is read by the PML2 injection, not by the judge: the most Claude Code sessions the host runs at once, from which the session census derives the QCD fixer-session max (see Injection).
 The census counts every live session whose `workflow_init` is complete and whose cycle is neither closed (`merge_to_main` or `final_report` complete after the last `cycle_boundary`) nor aborted by its own `workflow_aborted`, paused and WORKFLOW_OFF ones included, plus every one whose state cannot be read; a live active PM counts as 0.25.
 It then subtracts the session reservations no live session stands for yet (see Fixer reservations).
 
@@ -180,8 +180,9 @@ unmeasured: Q3(jev), Q5(jev), C1(stale)
 Two PML2 sessions reading the same header could both order a fix into one free session, so PML2 reserves one QCD fixer session with `bin/qcd-kpi reserve-fixer --issue <owner/repo#N>` before each order and assigns no fix when the reserve is refused.
 The store is `hooks/lib/session-reservations.js`: one host-wide file, `<os.homedir()>/.agents/session-reservations/reservations.json`, written only by tmp + rename under `<file>.lock`.
 It ignores `AGENTS_STATE_DIR` on purpose (the `RUN_ALL_CACHE_DIR` precedent): repos with different `.env` values would otherwise split the file and lose the one host-wide lock.
-The file is `{version: 1, reservations: [...]}`; each record holds `id`, `purpose` (`qcd-fixer`), `issue` (lower-case `owner/repo#N`), `holder_session`, `reserved_at`, `expires_at` (12 h later) and `claimed_by`.
-PML2 runs the reserve just before starting or ordering each fixer session; reserving an issue already held renews `expires_at`, so a late start cannot run on an expired reservation whose slot was granted again.
+The file is `{version: 1, reservations: [...]}`; each record holds `id`, `purpose` (`qcd-fixer`), `issue` (lower-case `owner/repo#N`), `holder_session`, `reserved_at`, `expires_at` (120 h later: about the 95th percentile of session wall time over 30 days, waits for the user and for peers included) and `claimed_by`.
+PML2 reserves before each order, and the order tells whoever starts the fix to reserve again just before starting and not to start when refused: that session may not read the duties file.
+Reserving an issue already held renews `expires_at`, so a late start cannot run on an expired reservation whose capacity was granted again.
 Any other shape is invalid: the census turns unknown and reserve refuses, leaving the file as it is.
 
 When `/workflow-init` writes `context.md`, the new session claims the unexpired, unclaimed records of its issues (`claimed_by`; 2 s lock wait, fail-open).
@@ -195,7 +196,8 @@ The census subtracts an unexpired record when:
 | unclaimed, its issue a key of a live workflow session's `pm_owner_records` | no (that session stands for it) |
 | unclaimed otherwise | yes; the holder PM being dead does not release it |
 
-Reserve, under the lock, refuses unless the caller (`CLAUDE_CODE_SESSION_ID`) is an active PM, drops expired and consumed records, answers `ALREADY=1` for an issue already reserved, and grants only while the census gives 1 or more.
+Reserve, under the lock, refuses unless the caller (`CLAUDE_CODE_SESSION_ID`) is an active PM, drops expired and consumed records, answers `ALREADY=1` for an issue already reserved and unclaimed, and grants only while the census gives 1 or more.
+An issue whose record a live counted session has claimed is refused with `REASON=running`: a QCD fixer session already runs for it, so a 2nd one is not started; a dead claimer's record is consumed, so the reserve is a fresh one.
 `release-fixer --issue` drops the issue's records; any session may run it, and it is idempotent.
 
 ## Nightly runner
@@ -249,7 +251,7 @@ Its mark names the class the injection shows (`hooks/lib/qcd-kpi/display.js`): `
 | 1 | invalid QCD-KPI set or unloadable source registry; the QCD-KPI ledger is not touched |
 | 2 | usage |
 | 3 | a QCD-KPI ledger append failed (the other rows are still written and stderr names the failed ids), or a reservations write failed |
-| 4 | `reserve-fixer` refused: `REASON=not-pm`, `unknown`, `no-capacity` (both list the valid records and a `release-fixer --issue` example) or `busy` (the lock stayed held past 15 s) |
+| 4 | `reserve-fixer` refused: `REASON=not-pm`, `unknown`, `no-capacity`, `running` (these three list the valid records and a `release-fixer --issue` example) or `busy` (the lock stayed held past 15 s) |
 
 `bin/qcd-kpi reserve-fixer --issue <owner/repo#N> [--now <ISO>]` prints `RESERVED=<id> QCD_MAX_FIXER_SESSIONS=<n>` (the value after the grant) or `RESERVED=<id> ALREADY=1`; `--now` is a test seam for the reservation clock.
 `bin/qcd-kpi release-fixer --issue <owner/repo#N>` prints `RELEASED=<count>` (see Fixer reservations).

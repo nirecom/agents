@@ -17,7 +17,8 @@ const { refKey } = require("./issue-identity");
 const RESERVATIONS_SUBDIR = path.join(".agents", "session-reservations");
 const VERSION = 1;
 const PURPOSE_QCD_FIXER = "qcd-fixer";
-const TTL_MS = 12 * 3600 * 1000;
+// ~95th percentile of session wall time over the past 30 days (waits for the user and for peers included).
+const TTL_MS = 120 * 3600 * 1000;
 const RESERVE_WAIT_MS = 15000;
 const CLAIM_WAIT_MS = 2000;
 const RENAME_TRIES = 5;
@@ -83,9 +84,10 @@ const prune = (records, nowMs, consumedIds) => records.filter((r) => isLive(r, n
 
 const listOf = (records) => records.map((r) => ({ issue: r.issue, reserved_at: r.reserved_at, expires_at: r.expires_at, claimed_by: r.claimed_by }));
 
-// reserve({issue, holder, nowMs, census}) -> {status: "reserved"|"already", id, value?} | {status: "refused", reason,
-// records}. census() runs under the lock and returns the session-census detail (takeCensusDetail). Throws ELOCKWAIT,
-// EINVALID or a write error.
+// reserve({issue, holder, nowMs, census}) -> {status: "reserved"|"already", id, value?} | {status: "refused", reason:
+// "unknown"|"running"|"no-capacity", records}. "running": the issue's record is claimed by a live session, so a 2nd
+// fixer is refused. census() runs under the lock and returns the session-census detail (takeCensusDetail). Throws
+// ELOCKWAIT, EINVALID or a write error.
 function reserve(o) {
   const key = refKey(o.issue);
   fs.mkdirSync(path.dirname(reservationsFile()), { recursive: true });
@@ -94,13 +96,15 @@ function reserve(o) {
     const kept = prune(records, o.nowMs, c.unknown ? [] : c.consumedIds);
     const save = () => { if (kept.length !== records.length) writeAll(kept); };
     const mine = kept.find((r) => r.purpose === PURPOSE_QCD_FIXER && r.issue === key);
-    if (mine) {
+    if (mine && !mine.claimed_by) {
       // Renewed: the caller reserves again right before it starts the fixer session, which must not expire under it.
       mine.expires_at = new Date(o.nowMs + TTL_MS).toISOString();
       writeAll(kept);
       return { status: "already", id: mine.id };
     }
+    // Before "running": an unknown census cannot tell whether the claimer still lives.
     if (c.unknown) return { status: "refused", reason: "unknown", records: listOf(kept) };
+    if (mine) { save(); return { status: "refused", reason: "running", records: listOf(kept) }; }
     if (c.qcdMaxFixerSessions < 1) { save(); return { status: "refused", reason: "no-capacity", records: listOf(kept) }; }
     const id = `${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
     kept.push({ id, purpose: PURPOSE_QCD_FIXER, issue: key, holder_session: o.holder, reserved_at: new Date(o.nowMs).toISOString(), expires_at: new Date(o.nowMs + TTL_MS).toISOString(), claimed_by: null });

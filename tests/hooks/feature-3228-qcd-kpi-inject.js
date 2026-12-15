@@ -25,6 +25,8 @@ process.env.CLAUDE_TRANSCRIPT_BASE_DIR = path.join(TMP, "transcripts-top");
 fs.mkdirSync(process.env.CLAUDE_TRANSCRIPT_BASE_DIR);
 const CFG = path.join(TMP, "cfg");
 fs.mkdirSync(CFG);
+// The census reads MAX_SESSIONS_PER_HOST from AGENTS_MAIN_ROOT (CFG)/.env only; children never carry it in their env.
+fs.writeFileSync(path.join(CFG, ".env"), "MAX_SESSIONS_PER_HOST=7\n");
 const NOW = "2026-12-05T03:00:00.000Z";
 const PROBE = path.join(__dirname, "feature-3228-qcd-kpi", "render-probe.js");
 // A Claude config dir with no sessions/ dir: the census of a PML2 block is unknown; never the developer's real one.
@@ -42,8 +44,9 @@ function stateWith(rows) {
 }
 // block(rows, env) -> renderQcdKpiBlock's output in a child (null, or the text).
 function block(rows, env = {}) {
-  const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", MAX_SESSIONS_PER_HOST: "7", CLAUDE_CONFIG_DIR: NO_SESSIONS_CONFIG, HOME, USERPROFILE: HOME }, env);
+  const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: NO_SESSIONS_CONFIG, HOME, USERPROFILE: HOME }, env);
   delete e.CLAUDE_CODE_SESSION_ID;
+  if (!("MAX_SESSIONS_PER_HOST" in env)) delete e.MAX_SESSIONS_PER_HOST;
   const r = cp.spawnSync(process.execPath, [PROBE, NOW], { cwd: TMP, env: e, encoding: "utf8", timeout: 30000 });
   if (r.status !== 0) throw new Error(`probe exit=${r.status}: ${String(r.stderr).split("\n").find((l) => /Error|Cannot find/.test(l)) || r.stderr}`);
   return JSON.parse(r.stdout).out;

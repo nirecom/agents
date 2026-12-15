@@ -123,7 +123,11 @@ fs.mkdirSync(path.join(NO_LEDGER_STATE, "logs"), { recursive: true });
 // The W8 world's CLAUDE_CONFIG_DIR has no sessions dir, so the #3228 census of a PML2 PM is unknown.
 const QCD_HEADER_RE = /\[qcd-kpi[ \]]/;
 const UNKNOWN_HEADER = "[qcd-kpi qcd_max_fixer_sessions=unknown max=7]";
-const qcd = (extra) => Object.assign({}, md, { AGENTS_STATE_DIR: NO_LEDGER_STATE, QCD_TEST_SETS_MODE: null, QCD_TEST_SETS_DIR: null, MAX_SESSIONS_PER_HOST: "7" }, extra || {});
+// MAX_SESSIONS_PER_HOST comes from the world's AGENTS_MAIN_ROOT (S.cfg)/.env only; the child env never carries it.
+const CFG_ENV = path.join(S.cfg, ".env");
+const BASE_CFG_ENV = "MAX_SESSIONS_PER_HOST=7\n";
+fs.writeFileSync(CFG_ENV, BASE_CFG_ENV);
+const qcd = (extra) => Object.assign({}, md, { AGENTS_STATE_DIR: NO_LEDGER_STATE, QCD_TEST_SETS_MODE: null, QCD_TEST_SETS_DIR: null, MAX_SESSIONS_PER_HOST: null }, extra || {});
 const qcdLines = (text) => { const s = String(text); const i = s.search(QCD_HEADER_RE); return i < 0 ? [] : s.slice(i).split("\n"); };
 for (const name of ["session-start.js", "post-compact.js"]) {
   test(`I6 ${name}: a PML2 PM's QCD-KPI block has the KPI list line right after its header (#3228 p3-9)`, () => {
@@ -150,29 +154,25 @@ for (const name of ["session-start.js", "post-compact.js"]) {
     assert.ok(qcdLines(r.ctx).includes("no QCD-KPI ledger (nightly jobs not installed)"), qcdLines(r.ctx).join("\n"));
   });
 }
-// #3228 C4: MAX_SESSIONS_PER_HOST set only in the agents config's .env (not in the child env) still reaches the PML2
-// header. The census itself reads process.env only (detail L104); the hook entry loads AGENTS_MAIN_ROOT/.env into
-// process.env first (hooks/lib/load-env.js:285-297 loadDefaultEnv via conv-lang.js:8, run by session-start.js:327 /
-// post-compact.js:104 before preparePmInjection at :337 / :127). A non-empty env value wins over .env (load-env.js:245).
-const CFG_ENV = path.join(S.cfg, ".env");
+// #3228 C4: the census reads MAX_SESSIONS_PER_HOST from the global AGENTS_MAIN_ROOT/.env (readDefaultEnvFile), never
+// from process.env, so a value in the hook's env cannot move the PML2 header.
 function withCfgEnv(text, fn) {
-  assert.ok(!fs.existsSync(CFG_ENV), "the shared cfg already has a .env");
   fs.writeFileSync(CFG_ENV, text);
-  try { return fn(); } finally { fs.rmSync(CFG_ENV, { force: true }); }
+  try { return fn(); } finally { fs.writeFileSync(CFG_ENV, BASE_CFG_ENV); }
 }
 for (const name of ["session-start.js", "post-compact.js"]) {
-  test(`I7 ${name}: MAX_SESSIONS_PER_HOST only in the config .env reaches the PML2 QCD header (#3228 C4)`, () => {
+  test(`I7 ${name}: MAX_SESSIONS_PER_HOST in the config .env reaches the PML2 QCD header (#3228 C4)`, () => {
     withCfgEnv("MAX_SESSIONS_PER_HOST=4\n", () => {
-      const r = CALLERS[name](SID.two, qcd({ MAX_SESSIONS_PER_HOST: null }));
+      const r = CALLERS[name](SID.two, qcd());
       assert.strictEqual(r.code, 0, brief(r));
       assert.strictEqual(qcdLines(r.ctx)[0], "[qcd-kpi qcd_max_fixer_sessions=unknown max=4]", qcdLines(r.ctx).slice(0, 3).join("\n"));
     });
   });
-  test(`I7 ${name}: a MAX_SESSIONS_PER_HOST in the env wins over the config .env (#3228 C4 counterpart)`, () => {
+  test(`I7 ${name}: a MAX_SESSIONS_PER_HOST in the env is ignored; the config .env value is used (#3228 C4 counterpart)`, () => {
     withCfgEnv("MAX_SESSIONS_PER_HOST=4\n", () => {
-      const r = CALLERS[name](SID.two, qcd());
+      const r = CALLERS[name](SID.two, qcd({ MAX_SESSIONS_PER_HOST: "9" }));
       assert.strictEqual(r.code, 0, brief(r));
-      assert.strictEqual(qcdLines(r.ctx)[0], UNKNOWN_HEADER, qcdLines(r.ctx).slice(0, 3).join("\n"));
+      assert.strictEqual(qcdLines(r.ctx)[0], "[qcd-kpi qcd_max_fixer_sessions=unknown max=4]", qcdLines(r.ctx).slice(0, 3).join("\n"));
     });
   });
 }

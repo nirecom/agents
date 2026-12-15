@@ -95,6 +95,8 @@ function seedReservations(home, pmSid, k) {
 
 function make(TMP) {
   const S = W8.makeShared(TMP);
+  // The census reads MAX_SESSIONS_PER_HOST from the world's AGENTS_MAIN_ROOT (S.cfg)/.env only, never the hook env.
+  fs.writeFileSync(path.join(S.cfg, ".env"), "MAX_SESSIONS_PER_HOST=7\n");
   const COPY = path.join(TMP, "agents");
   for (const d of ["hooks", "bin"]) fs.cpSync(path.join(W8.ROOT, d), path.join(COPY, d), { recursive: true, filter: (src) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(src) });
   const UI_FILE = path.join(COPY, "user-instructions.md");
@@ -138,7 +140,7 @@ function make(TMP) {
     seedState();
     const claudeConfigDir = path.join(TMP, `claude-config-${n}`);
     if (o.sessions) seedSessions(w, claudeConfigDir, sid, o.sessions);
-    const env = { [MD_ENV]: SSOT_MD, AGENTS_STATE_DIR: stateDir, CONV_LANG: "english", PLAN_LANG: o.planLang || null, CLAUDE_CONFIG_DIR: claudeConfigDir, MAX_SESSIONS_PER_HOST: "7" };
+    const env = { [MD_ENV]: SSOT_MD, AGENTS_STATE_DIR: stateDir, CONV_LANG: "english", PLAN_LANG: o.planLang || null, CLAUDE_CONFIG_DIR: claudeConfigDir, MAX_SESSIONS_PER_HOST: null };
     // The world already pins HOME / USERPROFILE to its shared tmp home; a scenario with reservations gets a copy of it
     // of its own, so its records never reach another scenario's census.
     if (o.reservations) {

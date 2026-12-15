@@ -227,9 +227,10 @@ caseEnd();
 
 caseBegin("pm-level-budget-prepare", "hooks/lib/pm-instructions/inject.js");
 test("T3 preparePmInjection: a PM gets {role, minimalBytes, renderWithin}; the minimal render carries the pointer", () => {
-  const saved = { md: process.env[W8.MD_ENV], st: process.env.AGENTS_STATE_DIR };
+  const saved = { md: process.env[W8.MD_ENV], st: process.env.AGENTS_STATE_DIR, root: process.env.AGENTS_MAIN_ROOT };
   process.env[W8.MD_ENV] = W8.SSOT_MD;
   process.env.AGENTS_STATE_DIR = big.stateDir;
+  process.env.AGENTS_MAIN_ROOT = X.S.cfg;
   try {
     big.seedState();
     const inj = lib("hooks/lib/pm-instructions/inject.js");
@@ -242,7 +243,7 @@ test("T3 preparePmInjection: a PM gets {role, minimalBytes, renderWithin}; the m
     const whole = p.renderWithin(1000000);
     assert.ok(!whole.split("\n").includes(POINTER) && whole.includes(PM_BODY[PM_BODY.length - 1]), "the unbounded render was cut");
   } finally {
-    for (const [k, v] of [[W8.MD_ENV, saved.md], ["AGENTS_STATE_DIR", saved.st]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    for (const [k, v] of [[W8.MD_ENV, saved.md], ["AGENTS_STATE_DIR", saved.st], ["AGENTS_MAIN_ROOT", saved.root]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
 caseEnd();

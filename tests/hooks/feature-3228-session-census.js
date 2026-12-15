@@ -4,7 +4,7 @@
 // #3228 detail: takeCensus({now, budgetMs}) counts the live sessions of the host from the Claude Code sessions dir and
 // the workflow state -> {qcdMaxFixerSessions, max, workflow, pm, reserved} or {unknown: true, max}; never throws. A pml2
 // QCD-KPI block takes the census once per assembly through a shared censusHolder (decision 4).
-// Live pid = this test process; dead pid = a child that has exited. MAX_SESSIONS_PER_HOST=7 unless a case sets it.
+// Live pid = this test process; dead pid = a child that has exited. MAX_SESSIONS_PER_HOST=7 in a tmp AGENTS_MAIN_ROOT/.env.
 // HOME / USERPROFILE point at a tmp home before any module loads: the census reads the host-wide
 // <os.homedir()>/.agents/session-reservations/reservations.json (decision 1), never the developer's real one.
 // The kind (T-C10..12), reservation (T-C13..17) and claim (T-W1..2) cases live in feature-3228-session-census/.
@@ -21,11 +21,16 @@ const P = require("../lib/pm-state-fixture");
 
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "qcd-session-census-"));
-const SAVED = ["CLAUDE_CONFIG_DIR", "MAX_SESSIONS_PER_HOST", "AGENTS_STATE_DIR", "HOME", "USERPROFILE"].map((k) => [k, process.env[k]]);
+const SAVED = ["CLAUDE_CONFIG_DIR", "MAX_SESSIONS_PER_HOST", "AGENTS_STATE_DIR", "HOME", "USERPROFILE", "AGENTS_MAIN_ROOT"].map((k) => [k, process.env[k]]);
 const HOME = path.join(TMP, "home");
 fs.mkdirSync(HOME);
 process.env.HOME = HOME;
 process.env.USERPROFILE = HOME;
+// The census reads MAX_SESSIONS_PER_HOST from AGENTS_MAIN_ROOT/.env (readDefaultEnvFile): a tmp root, never the real .env.
+const ENV_ROOT = path.join(TMP, "env-root");
+fs.mkdirSync(ENV_ROOT);
+process.env.AGENTS_MAIN_ROOT = ENV_ROOT;
+const setMaxEnv = (text) => fs.writeFileSync(path.join(ENV_ROOT, ".env"), text);
 const RES_DIR = path.join(HOME, ".agents", "session-reservations");
 after(() => {
   for (const [k, v] of SAVED) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -33,7 +38,8 @@ after(() => {
   restore();
 });
 beforeEach(() => {
-  process.env.MAX_SESSIONS_PER_HOST = "7";
+  delete process.env.MAX_SESSIONS_PER_HOST;
+  setMaxEnv("MAX_SESSIONS_PER_HOST=7\n");
   fs.rmSync(RES_DIR, { recursive: true, force: true });
 });
 const C = P.load("hooks/lib/session-census.js");
@@ -135,17 +141,25 @@ test("T-C5 qcdMaxFixerSessions floors at 0 (eight live workflow sessions)", () =
 caseEnd();
 
 caseBegin("session-census-max", "hooks/lib/session-census.js");
-test("T-C6 MAX_SESSIONS_PER_HOST abc, 0 or unset -> the default 7", () => {
+test("T-C6 MAX_SESSIONS_PER_HOST abc, 0, unset or no .env at all -> the default 7", () => {
   useSessions(live("wf", 1));
-  for (const v of ["abc", "0", undefined]) {
-    if (v === undefined) delete process.env.MAX_SESSIONS_PER_HOST; else process.env.MAX_SESSIONS_PER_HOST = v;
-    assert.deepStrictEqual(C.takeCensus(), count(1, 0, 6), `MAX_SESSIONS_PER_HOST=${v}`);
+  for (const text of ["MAX_SESSIONS_PER_HOST=abc\n", "MAX_SESSIONS_PER_HOST=0\n", "OTHER_KEY=1\n", null]) {
+    if (text === null) fs.rmSync(path.join(ENV_ROOT, ".env"), { force: true }); else setMaxEnv(text);
+    assert.deepStrictEqual(C.takeCensus(), count(1, 0, 6), `.env ${JSON.stringify(text)}`);
   }
 });
-test("T-C6 counterpart: a positive integer MAX_SESSIONS_PER_HOST is the max", () => {
+test("T-C6 counterpart: a positive integer MAX_SESSIONS_PER_HOST in AGENTS_MAIN_ROOT/.env is the max", () => {
   useSessions(live("wf", 1));
-  process.env.MAX_SESSIONS_PER_HOST = "10";
+  setMaxEnv("MAX_SESSIONS_PER_HOST=10\n");
   assert.deepStrictEqual(C.takeCensus(), { qcdMaxFixerSessions: 9, max: 10, workflow: 1, pm: 0, reserved: 0 });
+});
+test("T-C6 counterpart: MAX_SESSIONS_PER_HOST in process.env is ignored; the AGENTS_MAIN_ROOT/.env value is used", () => {
+  useSessions(live("wf", 1));
+  setMaxEnv("MAX_SESSIONS_PER_HOST=4\n");
+  process.env.MAX_SESSIONS_PER_HOST = "9";
+  assert.deepStrictEqual(C.takeCensus(), { qcdMaxFixerSessions: 3, max: 4, workflow: 1, pm: 0, reserved: 0 });
+  setMaxEnv("OTHER_KEY=1\n");
+  assert.deepStrictEqual(C.takeCensus(), count(1, 0, 6), "an env value with no .env value must not replace the default 7");
 });
 caseEnd();
 
@@ -157,6 +171,10 @@ test("T-C7 no sessions dir -> {unknown: true, max: 7}", () => {
 test("T-C7 an empty sessions dir -> {unknown: true, max: 7}, not a count of 0", () => {
   useSessions([]);
   assert.deepStrictEqual(C.takeCensus(), { unknown: true, max: 7 });
+});
+test("T-C7 counterpart: a sessions dir whose entries all have exited pids -> a count of 0, not unknown", () => {
+  useSessions([["wf", false], ["pm", false]]);
+  assert.deepStrictEqual(C.takeCensus(), count(0, 0, 7));
 });
 test("T-C7 budgetMs 0 -> {unknown: true, max: 7}", () => {
   useSessions(live("wf", 2));
