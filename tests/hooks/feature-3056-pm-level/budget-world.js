@@ -73,6 +73,26 @@ function notices(n) {
   return out;
 }
 
+// seedSessions(w, claudeConfigDir, pmSid, k) — the Claude Code sessions entries the #3228 census reads: the PM's own session and
+// k workflow sessions (seeded with a completed workflow_init), every pid the live test process. k=10 is the widest
+// header the budget must hold (two-digit workflow count).
+function seedSessions(w, claudeConfigDir, pmSid, k) {
+  const dir = path.join(claudeConfigDir, "sessions");
+  fs.mkdirSync(dir, { recursive: true });
+  const put = (sessionId, i) => fs.writeFileSync(path.join(dir, `${i}.json`), JSON.stringify({ sessionId, name: `s-${i}`, updatedAt: Date.now(), pid: process.pid }));
+  put(pmSid, 0);
+  for (let i = 1; i <= k; i++) { const sid = P.uuid(0x30563000 + i); w.plain(sid); put(sid, i); }
+}
+// seedReservations(home, pmSid, k) — k valid, unclaimed qcd-fixer records in the host-wide reservations file under the
+// scenario's own home (#3228 decision 1); k=10 gives the widest ` reserved=<R>` suffix (two digits).
+function seedReservations(home, pmSid, k) {
+  const dir = path.join(home, ".agents", "session-reservations");
+  fs.mkdirSync(dir, { recursive: true });
+  const now = Date.now();
+  const reservations = Array.from({ length: k }, (_, i) => ({ id: `${process.pid}.r${i}`, purpose: "qcd-fixer", issue: `o/r#${9000 + i}`, holder_session: pmSid, reserved_at: new Date(now).toISOString(), expires_at: new Date(now + 12 * 3600 * 1000).toISOString(), claimed_by: null }));
+  fs.writeFileSync(path.join(dir, "reservations.json"), JSON.stringify({ version: 1, reservations }));
+}
+
 function make(TMP) {
   const S = W8.makeShared(TMP);
   const COPY = path.join(TMP, "agents");
@@ -96,7 +116,9 @@ function make(TMP) {
   // scenario({level, issues, ledger, ui, uiKind, inbox, planLang}) -> {w, sid, name, id, env, stateDir}: one PM in a
   // world of its own. level "pml2" gives an all=yes mark excluding o/q and o/x; ledger null = no ledger; ui = byte count
   // of the file (0 = no file), uiKind its text (setUi); inbox = the number of lost notices waiting in the PM state;
-  // planLang = the PLAN_LANG env value (unset when absent).
+  // planLang = the PLAN_LANG env value (unset when absent); sessions = k live workflow sessions for the census
+  // (seedSessions; absent = no sessions dir, so a PML2 header says unknown); reservations = k unclaimed fixer records
+  // (seedReservations) in a scenario-own copy of the world's tmp HOME / USERPROFILE, never the developer's real home.
   function scenario(o) {
     n += 1;
     const w = W8.makeWorld(S, `budget-${n}`);
@@ -114,7 +136,17 @@ function make(TMP) {
     const value = Object.assign(P.pm({ id, name, issues }), o.level === "pml2" ? { pml2: { repos: [], all: { at: T(9), excluded: ["o/q", "o/x"] } } } : {});
     const seedState = () => w.pm(sid, Object.assign({}, value, o.inbox ? { pml2_notices: notices(o.inbox) } : {}));
     seedState();
-    const env = { [MD_ENV]: SSOT_MD, AGENTS_STATE_DIR: stateDir, CONV_LANG: "english", PLAN_LANG: o.planLang || null, QCD_MAX_SESSIONS: null };
+    const claudeConfigDir = path.join(TMP, `claude-config-${n}`);
+    if (o.sessions) seedSessions(w, claudeConfigDir, sid, o.sessions);
+    const env = { [MD_ENV]: SSOT_MD, AGENTS_STATE_DIR: stateDir, CONV_LANG: "english", PLAN_LANG: o.planLang || null, CLAUDE_CONFIG_DIR: claudeConfigDir, MAX_SESSIONS_PER_HOST: "7" };
+    // The world already pins HOME / USERPROFILE to its shared tmp home; a scenario with reservations gets a copy of it
+    // of its own, so its records never reach another scenario's census.
+    if (o.reservations) {
+      const home = path.join(TMP, `home-${n}`);
+      fs.cpSync(S.home, home, { recursive: true });
+      seedReservations(home, sid, o.reservations);
+      Object.assign(env, { HOME: home, USERPROFILE: home });
+    }
     return { w, sid, id, name, env, stateDir, seedState, ui: o.ui || 0, uiKind: o.uiKind || "ascii" };
   }
 

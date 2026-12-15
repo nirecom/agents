@@ -1,8 +1,7 @@
 "use strict";
 // Tests: hooks/lib/qcd-kpi/inject.js, hooks/lib/pm-instructions/inject.js, hooks/session-start.js, hooks/post-compact.js
 // Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, pm-session, session-start, post-compact, fail-open, conv-lang, install-marker, job-log, pm-level
-// #3228 S8 (detail plan): renderQcdKpiBlock(now) reads only the QCD-KPI ledger: header [qcd-kpi] with
-// QCD_MAX_SESSIONS, one line per broken line, one `unmeasured:` line, a no-ledger line, null when nothing to say,
+// #3228 S8 (detail plan): renderQcdKpiBlock(now) reads the QCD-KPI ledger: header [qcd-kpi] (level pml2: the census header [qcd-kpi qcd_max_fixer_sessions=…]), one line per broken line, one `unmeasured:` line, a no-ledger line, null when nothing to say,
 // 2048 bytes at most. The PM role gets it after the duties block from both SessionStart and PostCompact.
 // The #3228 p3-5/6/7/9 render cases (opts.level, empty rows, value unit) live in feature-3228-qcd-kpi/inject-p3-cases.js.
 // Assumed: the child env's CONV_LANG picks the reference label (japanese -> the Japanese label, english/noop -> reference).
@@ -28,6 +27,10 @@ const CFG = path.join(TMP, "cfg");
 fs.mkdirSync(CFG);
 const NOW = "2026-12-05T03:00:00.000Z";
 const PROBE = path.join(__dirname, "feature-3228-qcd-kpi", "render-probe.js");
+// A Claude config dir with no sessions/ dir: the census of a PML2 block is unknown; never the developer's real one.
+const NO_SESSIONS_CONFIG = path.join(TMP, "no-sessions", ".claude");
+// The census reads <os.homedir()>/.agents/session-reservations: children get a tmp HOME / USERPROFILE.
+const HOME = path.join(TMP, "home");
 let n = 0;
 
 // stateWith(rows) -> a fresh AGENTS_STATE_DIR whose ledger holds rows (null -> no ledger file).
@@ -39,7 +42,7 @@ function stateWith(rows) {
 }
 // block(rows, env) -> renderQcdKpiBlock's output in a child (null, or the text).
 function block(rows, env = {}) {
-  const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", QCD_MAX_SESSIONS: "7" }, env);
+  const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", MAX_SESSIONS_PER_HOST: "7", CLAUDE_CONFIG_DIR: NO_SESSIONS_CONFIG, HOME, USERPROFILE: HOME }, env);
   delete e.CLAUDE_CODE_SESSION_ID;
   const r = cp.spawnSync(process.execPath, [PROBE, NOW], { cwd: TMP, env: e, encoding: "utf8", timeout: 30000 });
   if (r.status !== 0) throw new Error(`probe exit=${r.status}: ${String(r.stderr).split("\n").find((l) => /Error|Cannot find/.test(l)) || r.stderr}`);
@@ -54,10 +57,10 @@ const BREACH = [
   F.ledgerRow({ kpi_id: "Q1", unit: "count", value: 690, baseline: 680, priority: 1, owner_pm: "pm-ownerb0001", measured_at: fresh, soft: broke(["ratio"]) }),
   F.ledgerRow({ kpi_id: "C2", value: 1, measured_at: fresh }),
 ];
-test("3228 S8: the block starts with [qcd-kpi] and shows QCD_MAX_SESSIONS", () => {
-  const out = block(BREACH);
-  assert.ok(typeof out === "string" && out.startsWith("[qcd-kpi"), String(out));
-  assert.match(out.split("\n")[0], /\b7\b/);
+test("3228 S8: with no level the header is exactly [qcd-kpi]; neither QCD_MAX_SESSIONS nor census fields appear", () => {
+  const out = block(BREACH, { QCD_MAX_SESSIONS: "7" });
+  assert.strictEqual(String(out).split("\n")[0], "[qcd-kpi]", String(out));
+  assert.ok(!out.includes("QCD_MAX_SESSIONS") && !out.includes("qcd_max_fixer_sessions"), out);
 });
 // #3228 p3-7: a space separates the value from its unit (`value=200 h`), was `value=200h`.
 test("3228 S8: a broken HARD line -> `<id> HARD value=<v> <unit> baseline=<b> line=<term> owner=<pm> measured=<date>`", () => {
@@ -82,7 +85,8 @@ caseBegin("render-unmeasured-and-stale", "hooks/lib/qcd-kpi/inject.js");
 const UNM = [
   F.ledgerRow({ kpi_id: "Q4", measured_at: "2026-12-04T03:00:00.000Z" }),
   F.ledgerRow({ kpi_id: "Q4", status: "unmeasured", value: null, reason: "timeout", measured_at: fresh }),
-  F.ledgerRow({ kpi_id: "Q3", jev_part: "unmeasured", measured_at: fresh }),
+  // value null: a Jev-unmeasured KPI with a value is marked on its own line instead (#3228 T-D5, inject-p3-cases jevMark).
+  F.ledgerRow({ kpi_id: "Q3", jev_part: "unmeasured", value: null, measured_at: fresh }),
   F.ledgerRow({ kpi_id: "Q9", cadence: "daily", measured_at: "2026-11-15T03:00:00.000Z" }),
 ];
 test("3228 S8: one `unmeasured:` line holds a just-written unmeasured row with its reason", () => {
@@ -232,6 +236,15 @@ P3.levelPml2();
 caseEnd();
 caseBegin("render-level-pml2-list-unreadable", "hooks/lib/qcd-kpi/inject.js");
 P3.levelPml2ListUnreadable();
+caseEnd();
+caseBegin("render-census-header", "hooks/lib/qcd-kpi/inject.js");
+P3.censusHeader();
+caseEnd();
+caseBegin("render-rounding", "hooks/lib/qcd-kpi/inject.js");
+P3.rounding();
+caseEnd();
+caseBegin("render-jev-mark", "hooks/lib/qcd-kpi/inject.js");
+P3.jevMark();
 caseEnd();
 
 caseBegin("pm-hooks-carry-block", "hooks/lib/pm-instructions/inject.js");

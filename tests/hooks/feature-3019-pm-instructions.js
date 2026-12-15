@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/lib/pm-instructions.js, hooks/lib/pm-instructions/sections.js, hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions/render.js, bin/pm-instructions, bin/lib/pm-instructions/cli.js, hooks/session-start.js, hooks/post-compact.js, skills/_shared/pm-supervisor-duties.md, skills/workflow-init/SKILL.md, skills/clarify-intent/SKILL.md, skills/resume-session/SKILL.md, skills/session-close/SKILL.md, skills/pm-init/SKILL.md, skills/pm-add/SKILL.md, skills/pm-remove/SKILL.md, skills/_shared/pm-pre-pr-contact.md
-// Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, cli, fail-open, truncation, utf8, pm-field, issue-2942, pm-review, issue-3205
+// Tests: hooks/lib/pm-instructions.js, hooks/lib/pm-instructions/sections.js, hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions/render.js, bin/pm-instructions, skills/_shared/pm-supervisor-duties.md, skills/workflow-init/SKILL.md, skills/clarify-intent/SKILL.md, skills/resume-session/SKILL.md, skills/session-close/SKILL.md, skills/pm-init/SKILL.md, skills/pm-add/SKILL.md, skills/pm-remove/SKILL.md
+// Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, fail-open, truncation, utf8, pm-field, issue-2942, issue-3205
 // #3019: PM supervisor duties are read from one SSOT md and injected by role (PM state; a workflow's owner from the PM states, #3205) at
 // SessionStart / PostCompact and through bin/pm-instructions at the skill-step timings.
-// Dispatch only; the cases live in ./feature-3019-pm-instructions/ (Pattern A).
+// Dispatch only; the cases live in ./feature-3019-pm-instructions/ (Pattern A). The CLI, hook and #3144 review-timing
+// cases run from tests/hooks/feature-3019-pm-instructions-cli-hooks.js, split off for the test-time budget.
 // TL3 gap (what this test does NOT catch):
 // - a real Claude Code host injecting the SessionStart / PostCompact additionalContext into the model
 // - the LLM actually running bin/pm-instructions from the skill steps and following its output
@@ -20,15 +21,13 @@ const C = require("./feature-3019-pm-instructions/contract-cases");
 const R = require("./feature-3019-pm-instructions/role-cases");
 const RR = require("./feature-3019-pm-instructions/role-repo-cases");
 const D = require("./feature-3019-pm-instructions/render-cases");
-const L = require("./feature-3019-pm-instructions/cli-cases");
-const H = require("./feature-3019-pm-instructions/hook-cases");
-const PR = require("./feature-3019-pm-instructions/pm-review-cases");
 
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pm-instr-3019-"));
 after(() => {
   restore();
-  fs.rmSync(TMP, { recursive: true, force: true });
+  // Windows: a slow-forge fake gh child may still hold the dir for a few seconds after the last case; retry EPERM/EBUSY.
+  fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
 });
 // isolate() pins WORKFLOW_STATE_DIR / WORKFLOW_PLANS_DIR and drops CLAUDE_CODE_SESSION_ID; every child
 // gets its own world's pins and an empty transcript base from world.js.
@@ -88,50 +87,3 @@ caseBegin("render-cap-utf8", "hooks/lib/pm-instructions/render.js");
 D.cap(S);
 caseEnd();
 
-caseBegin("cli-arg-errors", "bin/lib/pm-instructions/cli.js");
-L.argErrors(S);
-caseEnd();
-
-caseBegin("cli-inputs", "bin/lib/pm-instructions/cli.js");
-L.inputs(S);
-caseEnd();
-
-caseBegin("cli-failures-exit-1", "bin/lib/pm-instructions/cli.js");
-L.failures(S);
-caseEnd();
-
-caseBegin("cli-issue-bare-number", "bin/lib/pm-instructions/cli.js");
-L.bareIssue(S);
-caseEnd();
-
-caseBegin("cli-single-timing", "bin/pm-instructions");
-L.timings(S);
-caseEnd();
-
-caseBegin("hook-session-start", "hooks/session-start.js");
-H.sessionStart(S);
-caseEnd();
-
-caseBegin("hook-session-start-startup", "hooks/session-start.js");
-H.startup(S);
-caseEnd();
-
-caseBegin("hook-post-compact", "hooks/post-compact.js");
-H.postCompact(S);
-caseEnd();
-
-caseBegin("hook-home-repo", "hooks/lib/pm-instructions/inject.js");
-H.hookHomeRepo(S);
-caseEnd();
-
-caseBegin("3144-review-timings-unbundled", "hooks/lib/pm-instructions/sections.js");
-PR.bundle(S);
-caseEnd();
-
-caseBegin("3144-duties-review-request", "skills/_shared/pm-supervisor-duties.md");
-PR.duties();
-caseEnd();
-
-caseBegin("3144-contact-review-request-rr5", "skills/_shared/pm-pre-pr-contact.md");
-PR.contact();
-caseEnd();

@@ -46,12 +46,12 @@ module.exports = function cases({ X, B }) {
       assert.strictEqual(SOFT_DUTY.length, 1, `SOFT lines in the PML2 delta: ${SOFT_DUTY.length}\n${DELTA.join("\n")}`);
       assert.ok(bytes(SOFT_DUTY[0]) <= 200, `the SOFT duty line is ${bytes(SOFT_DUTY[0])} bytes`);
     });
-    // C2: the SOFT duty must downgrade the warning (not top priority, no slot, no pm-notify, routine work), never escalate it.
-    test("the SOFT duty line says: not top priority, assigns no slot, sends no bin/pm-notify, look at it in routine work (#3228 p3-8)", () => {
+    // C2: the SOFT duty must downgrade the warning (not top priority, no pm-notify, routine work), never escalate it.
+    test("the SOFT duty line says: not top priority, names no slot, sends no bin/pm-notify, look at it in routine work (#3228 p3-8)", () => {
       const line = SOFT_DUTY[0] || "";
       assert.ok(/\bwarning\b/.test(line), `no "warning" framing: ${line}`);
       assert.ok(/\bnot a top-priority\b/.test(line), `does not say it is not top priority: ${line}`);
-      assert.ok(/\bno slot\b/.test(line), `does not say it assigns no slot: ${line}`);
+      assert.ok(!/\bslots?\b/i.test(line), `still speaks of a slot: ${line}`);
       assert.ok(/\bno `bin\/pm-notify`/.test(line), `does not say it sends no bin/pm-notify: ${line}`);
       assert.ok(/\broutine work\b/.test(line), `does not say to look at it in routine work: ${line}`);
       assert.ok(!/(?<!not a )top-priority/.test(line), `states a top priority without negation: ${line}`);

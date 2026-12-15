@@ -1,5 +1,5 @@
 "use strict";
-// bin/pm-instructions cases of tests/hooks/feature-3019-pm-instructions.js (#3019). No case markers.
+// bin/pm-instructions cases of tests/hooks/feature-3019-pm-instructions-cli-hooks.js (#3019). No case markers.
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");

@@ -1,7 +1,9 @@
 "use strict";
 // bin/qcd-kpi: `measure` runs each due KPI of the set through its source, judges it and appends one ledger
-// row; `show` prints the latest row of each KPI. Exit 0 ok, 1 invalid set (the ledger is not touched),
-// 2 usage, 3 a ledger append failed (the other rows are still written). A source that throws, hangs or is unknown becomes an unmeasured row; the run goes on.
+// row; `show` prints the latest row of each KPI; `reserve-fixer` / `release-fixer` hold and free one QCD fixer
+// session of the host (./reserve.js). Exit 0 ok, 1 invalid set (the ledger is not touched), 2 usage, 3 a ledger
+// append or reservations write failed (the other rows are still written), 4 refused (reserve-fixer).
+// A source that throws, hangs or is unknown becomes an unmeasured row; the run goes on.
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -12,9 +14,11 @@ const activation = require("./activation");
 const { applyEnvOverrides, loadEnvMap } = require("./env");
 const ledger = require("../../../hooks/lib/qcd-kpi/ledger");
 const { isDue } = require("../../../hooks/lib/qcd-kpi/cadence");
+const { shownLine, formatNumber, jevMark } = require("../../../hooks/lib/qcd-kpi/display");
 const { getStateRoot } = require("../../../hooks/workflow-state/state-io/state-root");
 const { getWorkflowPlansDir } = require("../../../hooks/lib/workflow-plans-dir");
 const { resolveLogDir } = require("../../../hooks/lib/jsonl-rotating-log");
+const { reserveFixer, releaseFixer, parseIssue } = require("./reserve");
 
 const REPO = path.resolve(__dirname, "../../..");
 const DEFAULT_REGISTRY = path.join(__dirname, "sources", "registry.js");
@@ -22,8 +26,14 @@ const DEFAULT_TIMEOUT_MS = 60000;
 const USAGE = [
   "Usage: qcd-kpi measure [--now <ISO>] [--set <file>] [--source-registry <file>]",
   "       qcd-kpi show [--id <KPI id>]",
+  "       qcd-kpi reserve-fixer --issue <owner/repo#N> [--now <ISO>]",
+  "       qcd-kpi release-fixer --issue <owner/repo#N>",
 ].join("\n");
-const FLAGS = { measure: ["--now", "--set", "--source-registry"], show: ["--id"] };
+const FLAGS = {
+  measure: ["--now", "--set", "--source-registry"], show: ["--id"],
+  "reserve-fixer": ["--issue", "--now"], "release-fixer": ["--issue"],
+};
+const NEEDS_ISSUE = ["reserve-fixer", "release-fixer"];
 
 class UsageError extends Error {}
 
@@ -42,6 +52,10 @@ function parseArgs(argv) {
     opts[flag.slice(2)] = v;
   }
   if (opts.now !== undefined && !Number.isFinite(Date.parse(opts.now))) throw new UsageError(`--now is not a date: ${opts.now}`);
+  if (NEEDS_ISSUE.includes(cmd)) {
+    opts.ref = parseIssue(opts.issue);
+    if (!opts.ref) throw new UsageError(opts.issue === undefined ? `${cmd} needs --issue` : `--issue is not owner/repo#N: ${opts.issue}`);
+  }
   return { cmd, opts };
 }
 
@@ -175,12 +189,16 @@ async function measure(opts, io) {
 }
 
 const fmt = (v) => (v === null || v === undefined ? "-" : String(v));
+const num = (v) => formatNumber(v) ?? fmt(v);
+const KIND_TEXT = { hard: "HARD", soft: "SOFT", refHard: "HARD" };
+// lineMark(r): the class display.js shows in the injected block too; a SOFT row also flags a broken reference HARD.
 function lineMark(r) {
   if (r.status === "empty") return `EMPTY (${fmt(r.reason)})`;
   if (r.status !== "measured") return `UNMEASURED (${fmt(r.reason)})`;
-  if (r.hard && r.hard.breached) return `HARD${r.hard.reference ? " (reference)" : ""}`;
-  if (r.soft && r.soft.breached) return `SOFT${r.soft.reference ? " (reference)" : ""}`;
-  return "ok";
+  const s = shownLine(r);
+  if (!s) return "ok";
+  const refHard = s.kind === "soft" && r.hard && r.hard.breached && r.hard.reference ? " +HARD (reference)" : "";
+  return `${KIND_TEXT[s.kind]}${s.line.reference ? " (reference)" : ""}${refHard}`;
 }
 
 function show(opts, io) {
@@ -194,7 +212,7 @@ function show(opts, io) {
     .sort((a, b) => (latest[a].priority || 0) - (latest[b].priority || 0) || a.localeCompare(b));
   for (const id of ids) {
     const r = latest[id];
-    io.out(`${id} v${fmt(r.kpi_set_version)} ${lineMark(r)} value=${fmt(r.value)}${r.unit ? ` ${r.unit}` : ""} baseline=${fmt(r.baseline)} measured_at=${fmt(r.measured_at)} owner=${fmt(r.owner_pm)}`);
+    io.out(`${id} v${fmt(r.kpi_set_version)} ${lineMark(r)} value=${num(r.value)}${r.unit ? ` ${r.unit}` : ""} baseline=${num(r.baseline)} measured_at=${fmt(r.measured_at)} owner=${fmt(r.owner_pm)}${r.status === "measured" ? jevMark(r) : ""}`);
     let prevHash = null;
     for (const s of ledger.series(id, rows)) {
       if (s.hash_changed) io.out(`  definition changed: ${fmt(prevHash)} -> ${fmt(s.definition_hash)} at ${fmt(s.measured_at)}`);
@@ -220,7 +238,8 @@ async function main(argv, io) {
     o.out(USAGE);
     return 0;
   }
-  return parsed.cmd === "measure" ? measure(parsed.opts, o) : show(parsed.opts, o);
+  const run = { measure, show, "reserve-fixer": reserveFixer, "release-fixer": releaseFixer }[parsed.cmd];
+  return run(parsed.opts, o);
 }
 
 module.exports = { main, parseArgs, loadChecked, runner };

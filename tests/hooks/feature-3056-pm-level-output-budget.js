@@ -40,8 +40,11 @@ const HARD_IDS = bigLedgerSpec().filter((r) => r[1] === "HARD").map((r) => r[0])
 const HOOKS = [["session-start.js", "SessionStart"], ["post-compact.js", "PostCompact"]];
 
 // The outline's test fixture: 8 issues, a PML2 all=yes mark with exclusions, a QCD-KPI block at its 2048 cap,
-// user-instructions over its 4096 cap and a representative PM inbox (3 notices).
-const big = X.scenario({ level: "pml2", issues: 8, ledger: bigLedgerSpec(), ui: 5000, inbox: 3 });
+// user-instructions over its 4096 cap and a representative PM inbox (3 notices). #3228: 10 live workflow sessions plus
+// the PM itself in the sessions dir, plus 10 unclaimed fixer reservations, give the widest census header (two-digit
+// workflow and reserved counts, max=7 so the floor 0).
+const big = X.scenario({ level: "pml2", issues: 8, ledger: bigLedgerSpec(), ui: 5000, inbox: 3, sessions: 10, reservations: 10 });
+const BIG_HEADER = "[qcd-kpi qcd_max_fixer_sessions=0 max=7 workflow=10 pm=1 reserved=10]";
 // The representative PML1 fixture: 4 issues, no ledger (one no-ledger line), no user-instructions.
 const rep = X.scenario({ level: "pml1", issues: 4, ledger: null, ui: 0, inbox: 0 });
 // An unbounded head block: 45 inbox notices push the head past 2,000 characters and the whole past 8192.
@@ -110,7 +113,10 @@ for (const [file, event] of HOOKS) {
     assert.ok(lines.some((l) => l.startsWith(`PM ${big.name} (id ${big.id}); assigned issues: `)), `no facts line: ${b.slice(0, 400)}`);
     assert.ok(lines.includes("PML2 record: repos=- all=yes excluded=o/q,o/x; check one repo with `bin/pm-state pml2 --repo <repo>`"), "no scope fact");
     assert.ok(lines.some((l) => l.startsWith("Source: ")), "no Source line");
-    assert.ok(lines.some((l) => l.startsWith("[qcd-kpi QCD_MAX_SESSIONS=")), `the QCD-KPI block was dropped: ${b.slice(-600)}`);
+    assert.ok(lines.some((l) => l.startsWith("[qcd-kpi qcd_max_fixer_sessions=")), `the QCD-KPI block (census header) was dropped: ${b.slice(-600)}`);
+    assert.ok(lines.includes(BIG_HEADER), `not the widest census header ${BIG_HEADER}: ${lines.filter((l) => l.startsWith("[qcd-kpi")).join(" | ")}`);
+    assert.ok(bytes(r.ctx) <= LIMIT, `${bytes(r.ctx)} bytes > ${LIMIT} with the census header`);
+    assert.ok(!b.includes("QCD_MAX_SESSIONS"), b.slice(-600));
     for (const id of HARD_IDS) assert.ok(lines.some((l) => l.startsWith(`${id} HARD `)), `HARD line ${id} missing`);
     assert.ok(lines.includes(POINTER), `no pointer line: ${b.slice(-600)}`);
     assert.ok(r.lines.includes("[user-instructions]"), "user-instructions silently dropped");

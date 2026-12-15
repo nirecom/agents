@@ -70,6 +70,8 @@ const ENV_ENTRY_BLOCKLIST_EXACT = new Set([
   "CONFIRM_DETAIL",
   // The commit-push worker reads it from the checkout .env only, never process.env.
   "COMMIT_TIMEOUT_SECS",
+  // One session max per host: its reservations file is shared by every repo, so a repo may not raise it.
+  "MAX_SESSIONS_PER_HOST",
 ]);
 
 // SESSION_ also covers the harness-supplied SESSION_ID; PROPAGATE_ covers the
