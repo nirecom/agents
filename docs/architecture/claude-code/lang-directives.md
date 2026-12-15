@@ -55,7 +55,7 @@ in bash.
 | UserPromptSubmit | `lang-inject.js` | `CONV_LANG` every turn; `PLAN_LANG` while `isPlanning()` | Counters lost-in-the-middle per turn |
 | PostCompact | `post-compact.js` | `CONV_LANG`, `PLAN_LANG` (gated by `isPlanning()`), `VERBOSE_PROMPT`, PM instructions and QCD-KPI block (PM role), user instructions | Compaction drops earlier injections |
 | SubagentStart | `subagent-start.js` | `CONV_LANG`, `PLAN_LANG`, `VERBOSE_PROMPT` (parent session's flag) | A subagent starts with an empty context |
-| UserPromptSubmit + PostToolUse | `conv-lang-reinject.js` | `CONV_LANG` once per 128 KB of transcript growth; PM instructions + QCD-KPI block (PM role) once, on the first prompt or tool use after a compaction | Long autonomous tool runs (below) |
+| UserPromptSubmit + PostToolUse | `conv-lang-reinject.js` | `CONV_LANG` once per 10 tool calls, plus a correction right after an English reply (`japanese` only); PM instructions + QCD-KPI block (PM role) once, on the first prompt or tool use after a compaction | Long autonomous tool runs (below) |
 
 PM instructions are the duties of `skills/_shared/pm-supervisor-duties.md` for the session's PM role (`hooks/lib/pm-instructions/`); the QCD-KPI block follows them in a PM session only ([qcd-kpi.md](qcd-kpi.md#injection)).
 User instructions (#2774) ride SessionStart and PostCompact only, so no event carries any content twice.
@@ -68,8 +68,9 @@ not complete or skipped; fails open to false) and is shared by `lang-inject.js` 
 ### Autonomous-run re-injection (`conv-lang-reinject.js`)
 
 Between human prompts the per-turn injection never fires, and drift concentrates there; a PM
-session's duties and QCD-KPI block fade the same way. The hook only names its payloads; the growth
-rule is the shared `hooks/lib/periodic-reinject.js`. Each payload is `{name, active(sid), render(sid)}`:
+session's duties and QCD-KPI block fade the same way. The hook only names its payloads; the output
+is built by `hooks/lib/periodic-reinject.js` on the directive ledger `hooks/lib/directive-ledger.js` (#3280).
+Each payload is `{name, active(sid), render(sid)}`:
 - `conv-lang`: active when `getConvLangInjection()` is not null (a noop policy — english/any/unset — is inactive).
 - `pm` (`once`): active when `resolveRole()` gives the `pm` role (read from the session's own state, no spawn);
   renders the same PM instructions + QCD-KPI block as SessionStart and PostCompact. It never rides the
@@ -77,27 +78,47 @@ rule is the shared `hooks/lib/periodic-reinject.js`. Each payload is `{name, act
   sidecar's `pendingOnce`), and the next PostToolUse or UserPromptSubmit emits it once, in case the
   compaction-time injection did not reach the model.
 
-The shared part keeps a per-session baseline (`conv-lang-reinject.json` sidecar via
-`hooks/lib/control-sidecar.js`; the hook and sidecar names are kept from #2731) of the transcript size:
-- Subagent calls, no active payload, and any error yield `{}`; with no active payload the transcript
-  is not even stat'ed and the sidecar is not touched.
-- UserPromptSubmit resets the baseline (`lang-inject.js` already injected for this turn).
-- SessionStart resets it after its own injection (`resetBaseline`), so the next PostToolUse does not
-  repeat what it just injected; PostCompact and a `source=compact` SessionStart reset it the same way
-  and arm the `once` payloads (`armOnce`). Every baseline write keeps `pendingOnce`.
-- PostToolUse stats the transcript; once growth since the baseline reaches
-  `REINJECT_BYTES = 128 * 1024`, it renders every active periodic payload, joins the non-empty ones, moves the
-  baseline and emits them as `additionalContext` (only when the baseline write succeeded, so a write
-  failure cannot cause an injection on every tool call). When every render is empty the baseline
-  stays. A shrunken or unknown baseline is reset.
+#### Directive ledger
 
-The 128 KB constant (not an environment variable) is chosen for three reasons:
-- **Drift position:** measured English rate rises to 22.0% 5-19 turns after a human prompt; at
-  roughly 5-20 KB of transcript per tool call, 128 KB is 7-25 tool calls, overlapping that band.
-- **Cost:** one injection is about 120 tokens against about 32k tokens of growth — roughly 0.4%.
-  A PM session's duties block (up to about 8 KB) is no longer part of this periodic cost (#3056).
-- **Cheap check:** throttling by bytes, not by counting, means each PostToolUse costs one `stat`
-  and one small read; state is written only on injection and on UserPromptSubmit.
+The ledger is one per-session sidecar (`conv-lang-reinject.json` via `hooks/lib/control-sidecar.js`'s
+`updateSidecar`, under a file lock; the hook and sidecar names are kept from #2731). It holds a tool-call
+`count`, an `epoch`, the last 32 tool calls keyed by `tool_use_id` (`due`, `periodic`, `correction`,
+`prefixed`, `emitted`), the last judged text block (`judged`) and `pendingOnce`:
+- Every hook of one tool call decides that call once: the first to arrive counts it, and every later
+  hook reads the same verdict, so parallel tool calls never lose an increment.
+- The 10th call since the last reset is `due` (`INTERVAL_CALLS = 10`). Only the reinject hook emits the
+  periodic record; it then sets `count` to 0 and advances `epoch`. A due call decided under an older
+  `epoch` emits nothing, so two parallel due calls yield one record.
+- UserPromptSubmit (`lang-inject.js` already injected this turn), SessionStart (`resetCount`) and
+  PostCompact / a `source=compact` SessionStart (`armOnce`, which also arms the `once` payloads) reset
+  `count` and advance `epoch`; every write keeps `pendingOnce`. An old `{baselineBytes}` sidecar reads as count 0.
+- Subagent calls are neither counted nor judged. No active payload, a held lock (1000 ms for the reinject,
+  500 ms for the per-call prefix) and any error yield `{}`; a failed write changes nothing, so the next
+  call is still due.
+
+The interval of 10 calls (not an environment variable) comes from the transcript analysis recorded in
+#3280: it keeps runs short of the call counts where drift appeared without a reinject. Counting calls
+replaces the 128 KB transcript-growth rule, which drifted with tool output size. One record is about
+120 tokens.
+
+#### Per-call prefix
+
+Hooks that write PostToolUse `additionalContext` (`progress-nudge`, `workflow-mark`, `workflow-run-tests`,
+`show-plan-link`, `supervisor-trigger`) wrap it with `withConvLangForToolCall`
+(`hooks/lib/conv-lang-tool-call.js`): the directive leads at most one hook output per tool call, and none on
+a due call, which the periodic record carries. Any call the ledger cannot judge (no `tool_use_id`, not
+PostToolUse, a subagent, a lock or read failure) keeps the prefix.
+
+#### English-reply correction
+
+With `CONV_LANG=japanese` only (`JAPANESE_ONLY` in `hooks/lib/english-reply-detect.js`), the first hook of
+a main-session PostToolUse reads the transcript tail (150 ms budget) for the latest main text block. If
+it is English prose — no CJK, and a sentence of 4+ Latin words with 2+ function words after code, paths
+and quotes are stripped — the reinject emits `[conv-lang correction] ...` followed by the directive. The
+rule favours precision: identifier-heavy Japanese, short English lines and code-only blocks are not
+flagged. Each block is judged once (`judged`); a correction does not reset `count`, and one that was not
+emitted moves to the next tool call. Reason: one English block makes the next one much more likely to be
+English (#3280).
 
 `VERBOSE_PROMPT` is deliberately not injected per turn: it is long, and SessionStart, PostCompact
 and SubagentStart already cover every point where the context is replaced.
@@ -128,5 +149,7 @@ it starts with a bracketed tag (`[<stage>]`, `[pr-created]`, …), and after the
 identifiers, paths, URLs, numbers, enum values, sentinels, command strings, and `key=value` pairs
 (lowercase-and-hyphen keys) may follow — no English sentences and no natural-language labels such
 as `Plan file:` or `Staged files:`. Explanations move to the model-facing channel (block `reason`
-or `additionalContext`) wrapped once by `withConvLang`, and the model relays them in `CONV_LANG`.
+or `additionalContext`), and the model relays them in `CONV_LANG`. A block `reason` is wrapped once by
+`withConvLang` (`hooks/lib/conv-lang.js`), which always prefixes; a PostToolUse `additionalContext` is wrapped
+by `withConvLangForToolCall`, which prefixes at most once per tool call (see Per-call prefix above).
 Facts the user needs at a PreToolUse approval dialog (stage, path, URL) stay in the systemMessage.

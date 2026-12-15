@@ -356,7 +356,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   it). Fail-open: any error yields `{}`.
   Wording SSOT, every injection point and the autonomous-run re-injection (`conv-lang-reinject.js`,
   which carries `CONV_LANG` and, in a PM session, the PM instructions + QCD-KPI block through the shared
-  `hooks/lib/periodic-reinject.js`; SessionStart and PostCompact reset its baseline):
+  `hooks/lib/periodic-reinject.js`; SessionStart and PostCompact reset its count):
   [lang-directives.md](../lang-directives.md). QCD-KPI block: [qcd-kpi.md](../qcd-kpi.md#injection).
 - `codegraph-context-inject.js` (UserPromptSubmit) — forwards the upstream CodeGraph prompt-hook's
   OUTPUT as `additionalContext`, without ever running `codegraph install` (which would rewrite
