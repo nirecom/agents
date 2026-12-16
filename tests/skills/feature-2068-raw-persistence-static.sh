@@ -139,7 +139,7 @@ assert_contains "3: d.1 persists the raw output on exit 2 as well as 6" \
     "exit 1, 2, and 6" "$D1_SECTION"
 while IFS='|' read -r FMT SKILL_PATH; do
     case "$FMT" in ''|\#*) continue ;; esac
-    BLOCK="$(win "$AGENTS_ROOT/$SKILL_PATH" "exit 2")"
+    BLOCK="$(win "$AGENTS_ROOT/$SKILL_PATH" "exit 2\\b")"
     assert_not_contains "3 ($FMT): no exit-2 block of the orchestrator saves raw output itself" \
         "raw.md" "$BLOCK"
 done <<'ESCALATE'

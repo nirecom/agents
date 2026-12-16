@@ -68,8 +68,6 @@ Two distinct tokens, resolved per `FORMAT` in `bin/lib/codex-review-loop/format-
 
 `ROUND_NUMBER` is derived from the review record (`node "$AGENTS_MAIN_ROOT/bin/review-rounds" next-round`), never tracked by the caller.
 
-- CAP=2 for every stage: round 2 is the last; a round-3 run exits 2 before the reviewer launches, recording no row.
-
 `bin/run-codex-review-loop` mirrors the round at `<CONTROL_DIR>/<format>-round-number.txt` (`<CONTROL_DIR>` = output of `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id>`); stage wrappers do not touch it, and the record wins over a stale file. `--round` is optional; when given it must equal the derived round (exit 4 otherwise). The file is deleted on terminal verdicts (exit 0/2/6 for all formats) and `<CONTROL_DIR>/<format>-last-round.txt` is written with the final round value. It persists on CONTINUE (exit 1 for every format, review-only included — #2276 S9-c). On infrastructure failure (exit 3/4/7) the counter is rolled back to its pre-call value, so the exit-3 fallback's prestaged ADVANCE consumes that round; a fallback round that is not recorded is undone whole (counter, ledger, record).
 
 `--force-round <N>` is held to the same rule: it announces itself on stderr and is accepted only when it equals the derived round. No skill uses it; it serves manual recovery from a corrupt counter and test harnesses starting at an arbitrary round.
