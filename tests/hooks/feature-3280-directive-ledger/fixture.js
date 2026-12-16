@@ -25,7 +25,7 @@ function seedCar(sid, obj, suffix = SIDECAR) {
 }
 
 // holdLock(sid) -> release(): a fresh lock file owned by this (live) process, so withLock waits on it
-// well past every LOCK_WAIT_MS the ledger uses.
+// well past the ledger's LOCK_WAIT_MS.
 function holdLock(sid, suffix = SIDECAR) {
   fs.mkdirSync(ctlDir(sid), { recursive: true });
   const p = `${carPath(sid, suffix)}.lock`;
@@ -65,13 +65,13 @@ function stubs(opts = {}) {
 const runSeq = (run, sid, transcript, ids, payloads) => ids.map((id) => run(input(sid, id, transcript), payloads));
 const ids = (prefix, from, to) => Array.from({ length: to - from + 1 }, (_v, i) => `${prefix}${from + i}`);
 
-// The child driver: waits for a shared start time, then calls claimPrefix or run once.
+// The child driver: waits for a shared start time, then calls settleReinject or run once.
 const DRIVER = `
 const [, , mode, dir, sid, id, goAt, transcript] = process.argv;
 while (Date.now() < Number(goAt)) { /* align the start of every child */ }
 const input = { session_id: sid, hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, transcript_path: transcript };
 let out;
-if (mode === "claim") out = require(dir + "/directive-ledger.js").claimPrefix(input);
+if (mode === "settle") out = require(dir + "/directive-ledger.js").settleReinject(input, {});
 else out = require(dir + "/periodic-reinject.js").run(input, [{ name: "pm", once: true, active: () => true, render: () => "PM-TEXT" }]);
 process.stdout.write(JSON.stringify(out === undefined ? null : out));
 `;

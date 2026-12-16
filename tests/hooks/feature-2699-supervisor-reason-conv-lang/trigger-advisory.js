@@ -48,7 +48,8 @@ function outputShape(root) {
   const h = r.json.hookSpecificOutput || {};
   assert.strictEqual(h.hookEventName, "PostToolUse", `hookSpecificOutput.hookEventName: ${r.stdout}`);
   assert.ok(String(h.additionalContext).includes(MARK), `the advisory sits in hookSpecificOutput: ${r.stdout}`);
-  assert.ok(SMC.prefixedOnce(h.additionalContext, "japanese"), `prefixed once under japanese: ${h.additionalContext}`);
+  assert.strictEqual(SMC.countDirective(h.additionalContext), 0,
+    `a main PostToolUse call carries no directive under japanese: ${h.additionalContext}`);
 }
 
 function suppressPerAlertState(root) {
@@ -100,17 +101,20 @@ function lockFailureEmits(root) {
   } finally { fs.rmSync(lock, { force: true }); }
 }
 
-function suppressedCallLeavesNoPrefixMark(root) {
+function noDirectiveOnMainPostToolUse(root) {
   const s = scene(root);
   X.seedSup(s.dir, s.sid, alert(T1, 1));
-  assert.ok(SMC.prefixedOnce(fire(s, "p1", "japanese"), "japanese"), "the emitting call is prefixed");
+  const first = fire(s, "p1", "japanese");
+  assert.ok(first.includes(MARK), `fixture: the first call emits the advisory: ${first}`);
+  assert.strictEqual(SMC.countDirective(first), 0, `the emitting call carries no directive: ${first}`);
   assert.strictEqual(fire(s, "p2", "japanese"), "", "the suppressed call writes nothing");
   const wrap = X.lib("hooks/lib/conv-lang-tool-call.js");
-  const out = X.nodeEval(s.dir, `
-const input = { session_id: process.argv[2], hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "p2" };
-process.stdout.write(require(${JSON.stringify(wrap)}).withConvLangForToolCall("LATER-HOOK", input));`, [s.sid], "japanese");
-  assert.ok(SMC.prefixedOnce(out, "japanese") && out.endsWith("\nLATER-HOOK"),
-    `a later hook of the suppressed call p2 is still prefixed: ${out}`);
+  for (const id of ["p1", "p2"]) {
+    const out = X.nodeEval(s.dir, `
+const input = { session_id: process.argv[2], hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: process.argv[3] };
+process.stdout.write(require(${JSON.stringify(wrap)}).withConvLangForToolCall("LATER-HOOK", input));`, [s.sid, id], "japanese");
+    assert.strictEqual(out, "LATER-HOOK", `a later hook of call ${id} adds no directive either: ${out}`);
+  }
 }
 
-module.exports = { outputShape, suppressPerAlertState, quietLayerWritesNothing, lockFailureEmits, suppressedCallLeavesNoPrefixMark };
+module.exports = { outputShape, suppressPerAlertState, quietLayerWritesNothing, lockFailureEmits, noDirectiveOnMainPostToolUse };

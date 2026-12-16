@@ -1,6 +1,7 @@
 "use strict";
 // Case bodies of the #3280 caller checks: each hook that writes a PostToolUse additionalContext adds no
-// second directive on a due call (the periodic reinject carries it) and keeps the prefix off PostToolUse.
+// directive to a main-session PostToolUse call, due or not (the periodic reinject carries it), and keeps
+// the prefix on Stop, UserPromptSubmit, no tool_use_id and no input.
 // ctx = {F, TMP, TX, TEXT, prefixed, directive} from tests/hooks/feature-3280-conv-lang-tool-call.js.
 
 const assert = require("node:assert");
@@ -25,10 +26,10 @@ function spawnHook(F, rel, input, cwd, extraEnv = {}) {
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, json, ctx: typeof h.additionalContext === "string" ? h.additionalContext : "" };
 }
 
-// One directive at most, and none on a due call: the shared verdicts of every caller.
-function assertDue(got, marker, label) {
+// No directive on a main-session PostToolUse call, one leading directive elsewhere: the shared verdicts.
+function assertNoDirective(got, marker, label) {
   assert.ok(got.includes(marker), `${label}: fixture — the hook's own text arrives: ${show(got)}`);
-  assert.strictEqual(C.countDirective(got), 0, `${label}: a due call carries no directive of its own: ${show(got)}`);
+  assert.strictEqual(C.countDirective(got), 0, `${label}: a main PostToolUse call carries no directive of its own: ${show(got)}`);
 }
 function assertPrefixed(got, marker, label) {
   assert.ok(got.includes(marker), `${label}: fixture — the hook's own text arrives: ${show(got)}`);
@@ -55,16 +56,16 @@ function progressNudge({ F, TMP }) {
     assert.strictEqual(r.status, 0, `progress-nudge exit ${r.status}: ${r.stderr}`);
     return r.ctx;
   };
-  // The unchanged-behaviour checks run first, so they report even while the due check is red.
-  const fresh = F.newSid("pn-fresh");
-  assertPrefixed(run(fresh, { tool_use_id: "n1" }), "PN-TEXT", "progress-nudge PostToolUse not due");
+  // The unchanged-behaviour check runs first, so it reports even while the PostToolUse checks are red.
   const stop = F.newSid("pn-stop");
   F.seedCar(stop, DUE());
   const s = run(stop, { hook_event_name: "Stop", tool_name: undefined, tool_input: undefined, tool_response: undefined });
   assertPrefixed(s, "PN-TEXT", "progress-nudge Stop on a due count");
+  const fresh = F.newSid("pn-fresh");
+  assertNoDirective(run(fresh, { tool_use_id: "n1" }), "PN-TEXT", "progress-nudge PostToolUse not due");
   const due = F.newSid("pn-due");
   F.seedCar(due, DUE());
-  assertDue(run(due, { tool_use_id: "n1" }), "PN-TEXT", "progress-nudge PostToolUse due");
+  assertNoDirective(run(due, { tool_use_id: "n1" }), "PN-TEXT", "progress-nudge PostToolUse due");
 }
 
 function workflowMarkEmit({ F, TX }) {
@@ -83,10 +84,10 @@ function workflowMarkEmit({ F, TX }) {
   F.seedCar(due, DUE());
   const strong = renderOutput(unapplied, "exit2", input(due, "w4"));
   assert.strictEqual(strong.exitCode, 2, "control: the exit-2 channel is unchanged");
-  assertDue(ctxOf(renderOutput(info, "exit2", input(due, "w1"))), "MARK-INFO", "emit INFO due");
+  assertNoDirective(ctxOf(renderOutput(info, "exit2", input(due, "w1"))), "MARK-INFO", "emit INFO due");
   const dueB = F.newSid("wm-due-b");
   F.seedCar(dueB, DUE());
-  assertDue(ctxOf(renderOutput(unapplied, "block-decision", input(dueB, "w2"))), "MARK-REFUSED", "emit block-decision due");
+  assertNoDirective(ctxOf(renderOutput(unapplied, "block-decision", input(dueB, "w2"))), "MARK-REFUSED", "emit block-decision due");
 }
 
 function workflowRunTests({ F, TMP }) {
@@ -103,7 +104,7 @@ function workflowRunTests({ F, TMP }) {
   assertPrefixed(run(noId, null), "run_tests", "workflow-run-tests without tool_use_id");
   const due = F.newSid("rt-due");
   F.seedCar(due, DUE());
-  assertDue(run(due, "r1"), "run_tests", "workflow-run-tests due");
+  assertNoDirective(run(due, "r1"), "run_tests", "workflow-run-tests due");
 }
 
 let splSeq = 0;
@@ -130,9 +131,9 @@ function showPlanLink({ F, TMP }) {
     return ((json.hookSpecificOutput || {}).additionalContext) || "";
   };
   const post = (id) => ({ hook_event_name: "PostToolUse", tool_use_id: id });
-  assertPrefixed(emit(post("s2"), null), "PLAN_SYNC_REMOTE_URL", "show-plan-link not due");
   assertPrefixed(emit({}, DUE()), "PLAN_SYNC_REMOTE_URL", "show-plan-link without event or tool_use_id");
-  assertDue(emit(post("s1"), DUE()), "PLAN_SYNC_REMOTE_URL", "show-plan-link due");
+  assertNoDirective(emit(post("s2"), null), "PLAN_SYNC_REMOTE_URL", "show-plan-link not due");
+  assertNoDirective(emit(post("s1"), DUE()), "PLAN_SYNC_REMOTE_URL", "show-plan-link due");
 }
 
 function finalReportGuard({ F, TMP }) {

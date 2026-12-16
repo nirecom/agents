@@ -57,7 +57,7 @@ function pendingOnce({ X, R, at, TX }) {
   });
 }
 
-function sidecarShapes({ X, R, L, at, TX }) {
+function sidecarShapes({ X, R, at, TX }) {
   test("legacy {baselineBytes, pendingOnce}: counts from 0, drops baselineBytes, keeps pendingOnce", () => {
     const sid = X.newSid("legacy");
     X.seedCar(sid, { baselineBytes: 5000, pendingOnce: ["pm"] });
@@ -68,6 +68,13 @@ function sidecarShapes({ X, R, L, at, TX }) {
     X.runSeq(R().run, sid, TX, X.ids("n", 2, 9), [CONV]);
     assert.strictEqual(R().run(at(sid, "n10"), [CONV]), "CONV-TEXT");
   });
+  test("legacy call record with prefixed: the flag is ignored and the due text comes out once", () => {
+    const sid = X.newSid("legacy-prefixed");
+    X.seedCar(sid, { count: 0, epoch: 1, calls: [{ id: "old", epoch: 1, due: true, prefixed: true }] });
+    const { CONV } = X.stubs();
+    assert.strictEqual(R().run(at(sid, "old"), [CONV]), "CONV-TEXT");
+    assert.strictEqual(R().run(at(sid, "old"), [CONV]), null);
+  });
   test("corrupt or non-object sidecar: no throw, read as empty, rewritten valid", () => {
     for (const bad of ["{not json", "[1,2]", ""]) {
       const sid = X.newSid("corrupt");
@@ -75,11 +82,6 @@ function sidecarShapes({ X, R, L, at, TX }) {
       const { CONV } = X.stubs();
       assert.strictEqual(R().run(at(sid, "a"), [CONV]), null);
       assert.strictEqual(X.readCar(sid).count, 1, JSON.stringify(bad));
-      const sid2 = X.newSid("corrupt-claim");
-      X.seedCar(sid2, bad);
-      assert.strictEqual(L().claimPrefix(at(sid2, "a")), true, `a corrupt ledger reads as empty: call 1 is not due, so it is prefixed (${JSON.stringify(bad)})`);
-      const c2 = X.readCar(sid2);
-      assert.deepStrictEqual([c2 && c2.count, c2 && c2.calls.length, c2 && c2.calls[0].prefixed], [1, 1, true], JSON.stringify(c2));
     }
   });
 }
@@ -116,22 +118,30 @@ function missingFields({ X, R, L, at }) {
     const { CONV } = X.stubs();
     for (const bad of [null, "x", {}, at(undefined, "a"), at("../evil", "a")]) {
       assert.strictEqual(R().run(bad, [CONV]), null, JSON.stringify(bad));
-      assert.strictEqual(L().claimPrefix(bad), null, `no ledger record is possible, so the caller prefixes: ${JSON.stringify(bad)}`);
+      assert.strictEqual(L().tracksToolCall(bad), false, `the ledger does not track it, so the wrapper prefixes: ${JSON.stringify(bad)}`);
     }
     assert.strictEqual(fs.existsSync(X.ctlDir("../evil")), false);
   });
   test("missing tool_use_id or transcript_path: no throw and the sidecar stays valid", () => {
     const sid = X.newSid("partial");
     const { CONV } = X.stubs();
-    // No tool_use_id: no per-call record, so claimPrefix fails open (null). No transcript_path: the call
-    // is still counted (detection is skipped) and, not being due, is prefixed once.
-    for (const [inp, want] of [[at(sid, undefined), null], [at(sid, "t1", { transcript_path: undefined }), true]]) {
+    // No tool_use_id: no per-call record, so the call is not tracked. No transcript_path: the call is
+    // still tracked and counted (only the English detection is skipped).
+    for (const [inp, want] of [[at(sid, undefined), false], [at(sid, "t1", { transcript_path: undefined }), true]]) {
       const out = R().run(inp, [CONV]);
       assert.ok(out === null || typeof out === "string");
-      assert.strictEqual(L().claimPrefix(inp), want, JSON.stringify(inp));
+      assert.strictEqual(L().tracksToolCall(inp), want, JSON.stringify(inp));
     }
     const c = X.readCar(sid);
     assert.ok(c === null || Number.isInteger(c.count), JSON.stringify(c));
+  });
+  test("a PostToolUse without tool_use_id is not counted, even when the count is one short of due", () => {
+    const sid = X.newSid("noid-count");
+    X.seedCar(sid, { count: 9, epoch: 0, calls: [] });
+    const { CONV } = X.stubs();
+    assert.strictEqual(R().run(at(sid, undefined), [CONV]), null);
+    const c = X.readCar(sid);
+    assert.deepStrictEqual([c.count, c.epoch, c.calls], [9, 0, []]);
   });
 }
 

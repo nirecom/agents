@@ -168,19 +168,20 @@ test("an expired read is not recorded as judged: the next call re-reads the bloc
   assert.strictEqual(second.ctx, `${CORRECTION}\n${H.directive()}`);
   assert.deepStrictEqual([H.car(sid).count, H.car(sid).judged], [5, "x1"]);
 });
-test("wrapper first, then reinject, on one tool_use_id: the wrapper does not prefix, the correction comes once", () => {
+test("wrapper first, then reinject, on one tool_use_id: the wrapper leaves the ledger alone, the correction comes once", () => {
   const sid = H.sid("wrap-first");
   H.seed(sid, { count: 3, epoch: 0, calls: [] });
   const tp = write(`${sid}.jsonl`, [T.prompt("go"), T.text(EN, "w1"), T.tool("w2"), T.result()]);
   const w = H.wrap(sid, "c1", tp, "japanese", "LATER-HOOK");
   assert.strictEqual(w.code, 0, w.err);
-  assert.strictEqual(w.text, "LATER-HOOK", "the correction call is due, so the wrapper leaves the directive to the reinject");
-  assert.deepStrictEqual([H.car(sid).count, H.car(sid).judged], [4, "w1"], "the wrapper's decide detected and recorded");
+  assert.strictEqual(w.text, "LATER-HOOK", "a main PostToolUse call: the wrapper returns the text unchanged");
+  assert.deepStrictEqual([H.car(sid).count, H.car(sid).judged], [3, undefined], "the wrapper neither counts nor judges");
   const r = H.post(sid, "c1", tp, "japanese");
   assert.strictEqual(r.ctx, `${CORRECTION}\n${H.directive()}`);
-  assert.strictEqual(H.car(sid).count, 4, "the same tool_use_id is not counted twice");
+  assert.deepStrictEqual([H.car(sid).count, H.car(sid).judged], [4, "w1"], "the reinject counts and judges the call");
   assert.strictEqual(H.post(sid, "c1", tp, "japanese").ctx, "", "a repeat of the call emits nothing");
   assert.strictEqual(H.wrap(sid, "c1", tp, "japanese", "LATER-HOOK").text, "LATER-HOOK");
+  assert.strictEqual(H.car(sid).count, 4, "the same tool_use_id is not counted twice");
 });
 caseEnd();
 
