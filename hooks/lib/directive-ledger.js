@@ -1,24 +1,26 @@
 "use strict";
 // Directive delivery ledger (#3280): one record per main-session tool call (tool_use_id) decides whether the
-// call is due for the CONV_LANG directive and whether a PostToolUse wrapper already prefixed it. The periodic
-// re-injection is due every INTERVAL_CALLS calls, and on a correction (the turn's latest text block was
-// English under CONV_LANG=japanese). Only a settle that resets the count emits a periodic record: a periodic
-// decision taken under an older epoch emits nothing. A lock or write failure changes nothing.
+// call is due for the CONV_LANG directive. The periodic re-injection is due every INTERVAL_CALLS calls, and
+// on a correction (the turn's latest text block was English under CONV_LANG=japanese). Only a settle that
+// resets the count emits a periodic record: a periodic decision taken under an older epoch emits nothing.
+// A lock or write failure changes nothing.
 // Sidecar: <WORKFLOW_STATE_DIR>/<sid>.control/conv-lang-reinject.json
-//   {count, epoch, calls: [{id, due, periodic, epoch?, correction, prefixed, emitted}], judged?, pendingOnce?}
+//   {count, epoch, calls: [{id, due, periodic, epoch?, correction, emitted}], judged?, pendingOnce?}
 // Design: docs/architecture/claude-code/lang-directives.md.
 
 const { updateSidecar } = require("./control-sidecar");
-const { isSubagentCall } = require("./subagent-detect");
+const { isSubagentCall, isMainToolCall } = require("./subagent-detect");
 const { SESSION_ID_VALID_RE } = require("../workflow-state/state-io/core");
 
 const SIDECAR = "conv-lang-reinject.json";
 const INTERVAL_CALLS = 10;
 const CALLS_KEPT = 32;
-const LOCK_WAIT_MS = { reinject: 1000, wrapper: 500 };
+const LOCK_WAIT_MS = 1000;
 const DETECT_BUDGET_MS = 150;
 
 const validSid = (sid) => typeof sid === "string" && SESSION_ID_VALID_RE.test(sid);
+// tracksToolCall(input): the ledger counts and judges this call (a main PostToolUse with a valid session_id).
+const tracksToolCall = (input) => isMainToolCall(input) && validSid(input.session_id);
 const toolUseId = (input) => (typeof input.tool_use_id === "string" && input.tool_use_id ? input.tool_use_id : null);
 const nat = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 const pendingOf = (cur) => (Array.isArray(cur.pendingOnce) ? cur.pendingOnce.filter((n) => typeof n === "string" && n) : []);
@@ -75,7 +77,7 @@ function decide(cur, input, now, detect) {
   for (const c of unsent) Object.assign(c, { correction: false, due: c.periodic });
   const fresh = detectCorrection(s, input, now, detect);
   const correction = fresh || unsent.length > 0;
-  const call = { id, due: periodic || correction, periodic, correction, prefixed: false, emitted: false };
+  const call = { id, due: periodic || correction, periodic, correction, emitted: false };
   if (periodic) call.epoch = s.epoch;
   s.calls.push(call);
   if (s.calls.length > CALLS_KEPT) s.calls = s.calls.slice(-CALLS_KEPT);
@@ -93,7 +95,7 @@ function settleReinject(input, payloadState) {
     let call = null;
     let emit = false;
     if (input.hook_event_name === "UserPromptSubmit") s = reset(s);
-    else if (toolUseId(input)) ({ s, call } = decide(cur, input, Date.now()));
+    else if (tracksToolCall(input)) ({ s, call } = decide(cur, input, Date.now()));
     if (call && !call.emitted && call.periodic && call.epoch !== s.epoch) {
       call.periodic = false;
       call.due = call.correction;
@@ -106,20 +108,7 @@ function settleReinject(input, payloadState) {
     const onceEmitted = consume.filter((n) => s.pendingOnce.includes(n));
     s.pendingOnce = s.pendingOnce.filter((n) => !onceEmitted.includes(n));
     return { patch: patchOf(s), result: { call, emit, onceEmitted } };
-  }, { lockWaitMs: LOCK_WAIT_MS.reinject });
-}
-
-// claimPrefix(input) -> true (prefix now), false (due, or already prefixed), null (no record possible).
-function claimPrefix(input) {
-  if (!input || typeof input !== "object" || !validSid(input.session_id) || !toolUseId(input)) return null;
-  if (input.hook_event_name !== "PostToolUse" || isSubagentCall(input)) return null;
-  const r = updateSidecar(input.session_id, SIDECAR, (cur) => {
-    const { s, call } = decide(cur, input, Date.now());
-    const prefix = !call.due && !call.prefixed;
-    if (prefix) call.prefixed = true;
-    return { patch: patchOf(s), result: { prefix } };
-  }, { lockWaitMs: LOCK_WAIT_MS.wrapper });
-  return r ? r.prefix : null;
+  }, { lockWaitMs: LOCK_WAIT_MS });
 }
 
 function resetWith(sid, names) {
@@ -128,7 +117,7 @@ function resetWith(sid, names) {
     const s = reset(normalize(cur));
     for (const n of names) if (typeof n === "string" && n && !s.pendingOnce.includes(n)) s.pendingOnce.push(n);
     return { patch: patchOf(s), result: true };
-  }, { lockWaitMs: LOCK_WAIT_MS.reinject }) === true;
+  }, { lockWaitMs: LOCK_WAIT_MS }) === true;
 }
 
 // resetCount(sid) / armOnce(sid, names) -> true when written: count 0, epoch + 1, calls cleared; pendingOnce
@@ -136,4 +125,4 @@ function resetWith(sid, names) {
 const resetCount = (sid) => resetWith(sid, []);
 const armOnce = (sid, names) => resetWith(sid, Array.isArray(names) ? names : []);
 
-module.exports = { SIDECAR, INTERVAL_CALLS, CALLS_KEPT, LOCK_WAIT_MS, pendingOf, decide, settleReinject, claimPrefix, resetCount, armOnce };
+module.exports = { SIDECAR, INTERVAL_CALLS, CALLS_KEPT, LOCK_WAIT_MS, pendingOf, decide, settleReinject, tracksToolCall, resetCount, armOnce };

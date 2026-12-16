@@ -252,7 +252,7 @@ caseEnd();
 const TA = require("./feature-2699-supervisor-reason-conv-lang/trigger-advisory");
 
 caseBegin("trigger-advisory-output-shape", "hooks/supervisor-trigger.js");
-test("supervisor-trigger: the advisory is hookSpecificOutput.additionalContext, prefixed once, no top-level key", () => TA.outputShape(ROOT));
+test("supervisor-trigger: the advisory is hookSpecificOutput.additionalContext, no directive, no top-level key", () => TA.outputShape(ROOT));
 caseEnd();
 
 caseBegin("trigger-advisory-once-per-alert-state", "hooks/supervisor-trigger.js");
@@ -267,6 +267,6 @@ caseBegin("trigger-advisory-lock-failure-emits", "hooks/supervisor-trigger.js");
 test("supervisor-trigger: a held suppression lock fails open to emitting", () => TA.lockFailureEmits(ROOT));
 caseEnd();
 
-caseBegin("trigger-advisory-suppressed-call-keeps-later-prefix", "hooks/supervisor-trigger.js");
-test("supervisor-trigger: a suppressed call leaves no prefixed mark, so a later hook of that call is prefixed", () => TA.suppressedCallLeavesNoPrefixMark(ROOT));
+caseBegin("trigger-advisory-no-directive-on-main-posttooluse", "hooks/supervisor-trigger.js");
+test("supervisor-trigger: neither the emitting call nor a later hook of a main PostToolUse call carries a directive", () => TA.noDirectiveOnMainPostToolUse(ROOT));
 caseEnd();

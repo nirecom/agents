@@ -83,7 +83,7 @@ Each payload is `{name, active(sid), render(sid)}`:
 The ledger is one per-session sidecar (`conv-lang-reinject.json` via `hooks/lib/control-sidecar.js`'s
 `updateSidecar`, under a file lock; the hook and sidecar names are kept from #2731). It holds a tool-call
 `count`, an `epoch`, the last 32 tool calls keyed by `tool_use_id` (`due`, `periodic`, `correction`,
-`prefixed`, `emitted`), the last judged text block (`judged`) and `pendingOnce`:
+`emitted`), the last judged text block (`judged`) and `pendingOnce`:
 - Every hook of one tool call decides that call once: the first to arrive counts it, and every later
   hook reads the same verdict, so parallel tool calls never lose an increment.
 - The 10th call since the last reset is `due` (`INTERVAL_CALLS = 10`). Only the reinject hook emits the
@@ -92,8 +92,8 @@ The ledger is one per-session sidecar (`conv-lang-reinject.json` via `hooks/lib/
 - UserPromptSubmit (`lang-inject.js` already injected this turn), SessionStart (`resetCount`) and
   PostCompact / a `source=compact` SessionStart (`armOnce`, which also arms the `once` payloads) reset
   `count` and advance `epoch`; every write keeps `pendingOnce`. An old `{baselineBytes}` sidecar reads as count 0.
-- Subagent calls are neither counted nor judged. No active payload, a held lock (1000 ms for the reinject,
-  500 ms for the per-call prefix) and any error yield `{}`; a failed write changes nothing, so the next
+- Subagent calls are neither counted nor judged. No active payload, a held lock (1000 ms for the reinject)
+  and any error yield `{}`; a failed write changes nothing, so the next
   call is still due.
 
 The interval of 10 calls (not an environment variable) comes from the transcript analysis recorded in
@@ -101,13 +101,19 @@ The interval of 10 calls (not an environment variable) comes from the transcript
 replaces the 128 KB transcript-growth rule, which drifted with tool output size. One record is about
 120 tokens.
 
-#### Per-call prefix
+#### PostToolUse additionalContext
 
 Hooks that write PostToolUse `additionalContext` (`progress-nudge`, `workflow-mark`, `workflow-run-tests`,
 `show-plan-link`, `supervisor-trigger`) wrap it with `withConvLangForToolCall`
-(`hooks/lib/conv-lang-tool-call.js`): the directive leads at most one hook output per tool call, and none on
-a due call, which the periodic record carries. Any call the ledger cannot judge (no `tool_use_id`, not
-PostToolUse, a subagent, a lock or read failure) keeps the prefix.
+(`hooks/lib/conv-lang-tool-call.js`):
+- On a main-session PostToolUse the wrapper adds no directive; the periodic reinject, UserPromptSubmit and
+  the English-reply correction deliver it.
+- A subagent call, a call without `tool_use_id`, a malformed `session_id` and any non-PostToolUse input get
+  the directive every time, because the periodic reinject never reaches them.
+- On a main-session PostToolUse the wrapper adds none even when the ledger module fails to load; the
+  reinject depends on the same module.
+- Reason: a per-call prefix fired several times more often than designed; the post-merge measurements are
+  recorded in #3280.
 
 #### English-reply correction
 
@@ -151,5 +157,5 @@ identifiers, paths, URLs, numbers, enum values, sentinels, command strings, and 
 as `Plan file:` or `Staged files:`. Explanations move to the model-facing channel (block `reason`
 or `additionalContext`), and the model relays them in `CONV_LANG`. A block `reason` is wrapped once by
 `withConvLang` (`hooks/lib/conv-lang.js`), which always prefixes; a PostToolUse `additionalContext` is wrapped
-by `withConvLangForToolCall`, which prefixes at most once per tool call (see Per-call prefix above).
+by `withConvLangForToolCall` (see PostToolUse additionalContext above).
 Facts the user needs at a PreToolUse approval dialog (stage, path, URL) stay in the systemMessage.

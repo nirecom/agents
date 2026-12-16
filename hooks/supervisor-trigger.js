@@ -104,8 +104,8 @@ function shouldEmit(sessionId, key) {
   return key !== null && (r === null || r.emit === true);
 }
 
-// The cumSev=error advisory, in the conversation language (#2699); input lets the per-tool-call ledger
-// keep the directive to one per call (#3280). Without input (the registry) it is always prefixed.
+// The cumSev=error advisory, in the conversation language (#2699); on a main PostToolUse input the periodic
+// reinject carries the directive instead (#3280). Without input (the registry) it is always prefixed.
 function formatAlertAdvisory(findingCount, input) {
   const { withConvLangForToolCall } = require("./lib/conv-lang-tool-call");
   return withConvLangForToolCall(`[EM Supervisor] Alert mode has flagged a blocking concern (${findingCount} finding(s)). Review the next Stop turn — supervisor-guard.js will block.`, input);
