@@ -556,3 +556,7 @@ Changes: `QCD_MAX_SESSIONS` is removed; set `MAX_SESSIONS_PER_HOST` (default 7) 
 ### FEATURE: PR #3282 (2026-12-16)
 Background: fix(#2935): share the presentation-to-approval flow between plan and ...
 Changes: Release approval now requires that the PR was shown to you at its current head; if the PR changed or could not be read, you are asked to view it again. During a forge outage a release cannot be approved.;The pull request link is shown in the conversation instead of opening a browser.;Fixed cases where an approval dialog was refused because the presented link had not been recorded.;Receipts written by the previous version are no longer accepted; the plan or PR is presented once more.
+
+### FEATURE: PR #3292 (2026-12-16)
+Background: fix(#3280): stop attaching the language directive to other hook messages in the main session
+Changes: The conversation-language directive is no longer attached to other hook messages after every tool call in the main session, so it is repeated far less often.
