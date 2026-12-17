@@ -53,7 +53,7 @@ MOP-6. **Exit dispatch.** After each wrapper run, run `node "$AGENTS_MAIN_ROOT/b
 MOP-7. On `APPROVED`:
    Read `<CONV_LANG>` from the standalone call `bash "$AGENTS_MAIN_ROOT/bin/get-config-var" CONV_LANG`.
    Record the approach with the best trade-off (cost, risk, existing-code consistency, delivery timeline) as `CHOSEN_APPROACH=<approach-name>`.
-   Emit the rationale as the turn-final assistant message, in `CONV_LANG` (English if unset): one paragraph per approach (rationale + trade-offs + delivery plan), ending `Recommended approach: <name> — <one-line reason>`; never in outline.md.
+   Emit rationale as the turn-final message, in `CONV_LANG` (unset: English): one paragraph per approach (rationale + trade-offs + delivery plan), ending `Recommended approach: <name> — <one-line reason>` above CPA-3 lines; not in outline.md.
    List "Accepted upstream inconsistencies and user course corrections" and the automatic A list in it per `upstream-inconsistency-pause.md`; a re-run after B revises the outline as a diff.
 
 MOP-8. Write the chosen approach to `<OUTLINE_MD>` per the Output Schema. Always execute confirm-plan CPA-1+CPA-2 (artifact write + plan-link line).

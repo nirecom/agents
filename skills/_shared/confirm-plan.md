@@ -16,7 +16,7 @@ CPA-2's plan-link line belongs to the plan presentation turn — the turn in whi
 Each plan step's gate sets the duty. OFF: write the line as-is once inside the summary of the plan presentation turn.
 ON / ERROR: end the last text block of the plan presentation turn with the plan-link lines, with no text after them; CPA-3 decides whether the turn then closes.
 When this environment can publish the plan but the line has no URL, publish it first (rewrite it through the Write or Edit tool so plan-sync runs), then present it.
-To look the line up later, run `node "$AGENTS_MAIN_ROOT/bin/plan-link" --step <step>` and write its output as-is.
+In a turn that did not write the plan, run `node "$AGENTS_MAIN_ROOT/bin/plan-link" --step <step>` in that turn and write its output as-is; a line copied from an earlier turn records no presentation.
 Never hand the plan over with `SendUserFile`.
 Never copy the blob URL into a PR body, `history.md`, `CHANGELOG.md`, or a public issue — the plan repo is private; leak guard: `docs/architecture/claude-code/plan-sync.md`.
 Enforcement (Stop): `stop-confirm-plan-guard.js` reads each stage's gate and readiness and blocks a plan presentation turn that wrote a plan without its line, a link line of an unapproved stage followed by other text, or an unpublished plan where a URL can be made.
