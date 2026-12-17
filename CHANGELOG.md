@@ -560,3 +560,7 @@ Changes: Release approval now requires that the PR was shown to you at its curre
 ### FEATURE: PR #3292 (2026-12-16)
 Background: fix(#3280): stop attaching the language directive to other hook messages in the main session
 Changes: The conversation-language directive is no longer attached to other hook messages after every tool call in the main session, so it is repeated far less often.
+
+### FEATURE: PR #3293 (2026-12-17)
+Background: feat(#3291): run the nightly test debt audit on changed tests only, with a weekly full run
+Changes: The nightly test debt audit now runs only the tests affected by recent changes, with a full run once a week.
