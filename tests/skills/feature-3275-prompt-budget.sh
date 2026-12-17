@@ -12,28 +12,28 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 # path|cap|budget|group
-#   cap    — ratchet: the count measured at c056f3c5 (or lower, after a cut). Always enforced.
-#   budget — final per-file target; "-" = not enforced yet. Enforced once set.
+#   cap    — ratchet: the count measured after the #3275 cuts (or lower, after a later cut). Always enforced.
+#   budget — final per-file target, enforced; "-" = the file has no target, only its cap.
 #   group  — rows sharing a group are summed against GROUP_BUDGETS; "-" = no group.
 IFS= read -r -d '' BUDGET_TABLE <<'TABLE'
-skills/make-outline-plan/SKILL.md|18664|-|core5
-skills/review-tests/SKILL.md|17936|-|core5
-skills/run-tests/SKILL.md|14942|-|core5
-skills/write-tests/SKILL.md|10446|-|core5
-skills/write-code/SKILL.md|8667|-|core5
-rules/shell-commands.md|7554|-|-
-CLAUDE.md|4027|-|-
-skills/make-detail-plan/SKILL.md|15012|-|-
-skills/review-plan-security/SKILL.md|5601|-|-
-skills/review-code-security/SKILL.md|8389|-|-
-skills/deep-research/SKILL.md|1885|-|-
-skills/_shared/codex-review-loop.md|15917|-|-
-skills/_shared/codex-review-loop/exit-codes.md|12938|-|-
+skills/make-outline-plan/SKILL.md|10792|10800|core5
+skills/review-tests/SKILL.md|9799|9800|core5
+skills/run-tests/SKILL.md|7838|8800|core5
+skills/write-tests/SKILL.md|6478|6600|core5
+skills/write-code/SKILL.md|4902|5800|core5
+rules/shell-commands.md|4784|4800|-
+CLAUDE.md|2789|-|-
+skills/make-detail-plan/SKILL.md|12811|-|-
+skills/review-plan-security/SKILL.md|3955|-|-
+skills/review-code-security/SKILL.md|7087|-|-
+skills/deep-research/SKILL.md|1871|-|-
+skills/_shared/codex-review-loop.md|15860|-|-
+skills/_shared/codex-review-loop/exit-codes.md|12935|-|-
 TABLE
 BUDGET_TABLE="${BUDGET_TABLE%$'\n'}"
 
-# group|total budget ("-" = not enforced yet). core5 target is 43000 (#3275 completion).
-GROUP_BUDGETS="core5|-"
+# group|total budget ("-" = no total budget).
+GROUP_BUDGETS="core5|43000"
 
 # measure <root> <rel-path>... — prints "<rel-path>|<code points>" per file, or "<rel-path>|MISSING".
 measure() {

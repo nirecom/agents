@@ -2,9 +2,11 @@
 # bin/lib/codex-review-loop/post-round.sh — sourced by review-wrapper-control.sh (#3275).
 # rwc_post_round <rc> <loop-stdout-file>: after a stage wrapper's loop call, persists the d.1
 # RAW_FILE (exit 1, 2, 6) and, on exit 2 / 6, the concern summary and the check-finalized result
-# into CONTROL_DIR, where bin/codex-review-loop-next-action reads them.
-# Caller globals: SESSION_ID PLANS_DIR CONTROL_DIR RWC_FORMAT (rwc_resolve). Writes nothing to
-# stdout and always returns 0: the wrapper's stdout and rc stay the loop's.
+# into CONTROL_DIR, where bin/codex-review-loop-next-action reads them. Exit 0 only deletes both.
+# A round-cap refusal also exits 2 but no round ran: the earlier round's summary and `failed` check
+# stay, any other check becomes `round-cap`.
+# Caller globals: SESSION_ID PLANS_DIR CONTROL_DIR RWC_FORMAT (rwc_resolve), BJ_ERR_FILE. Writes
+# nothing to stdout and always returns 0: the wrapper's stdout and rc stay the loop's.
 
 # _rpr_raw_body <loop-stdout-file> — the codex output between the marker pair, markers excluded.
 _rpr_raw_body() {
@@ -13,11 +15,22 @@ _rpr_raw_body() {
 }
 
 rwc_post_round() {
-  local rc="$1" out="$2" root round_file round name raw ledger_fmt ledger_fn ledger sum_label=() check
-  [[ "$rc" == 1 || "$rc" == 2 || "$rc" == 6 ]] || return 0
+  local rc="$1" out="$2" root round_file round name raw ledger_fmt ledger_fn ledger sum_label=() check check_file
+  [[ "$rc" == 0 || "$rc" == 1 || "$rc" == 2 || "$rc" == 6 ]] || return 0
   [[ -n "${CONTROL_DIR:-}" && -n "${RWC_FORMAT:-}" && -n "${PLANS_DIR:-}" && -f "$out" ]] || return 0
+  check_file="$CONTROL_DIR/$RWC_FORMAT-finalize-check.txt"
+  if [[ "$rc" == 2 && -r "${BJ_ERR_FILE:-}" ]] \
+    && grep -q '^run-codex-review-loop: round cap reached' "$BJ_ERR_FILE"; then
+    # No check-finalized here: after an APPROVED the ledger is gone and it would always fail.
+    [[ "$(sed -n '1p' "$check_file" 2>/dev/null | tr -d '\r')" == failed ]] \
+      || printf 'round-cap\n' > "$check_file" \
+      || echo "post-round: cannot record the round-cap refusal" >&2
+    return 0
+  fi
   # A previous round's results must never be read as this round's, whatever returns early below.
-  rm -f "$CONTROL_DIR/$RWC_FORMAT-escalation-summary.txt" "$CONTROL_DIR/$RWC_FORMAT-finalize-check.txt"
+  rm -f "$CONTROL_DIR/$RWC_FORMAT-escalation-summary.txt" "$check_file" \
+    || echo "post-round: cannot remove the previous round's results" >&2
+  [[ "$rc" == 0 ]] && return 0
   root="$(_rwc_root)" || return 0
   if [[ "$rc" == 1 ]]; then round_file="$CONTROL_DIR/$RWC_FORMAT-round-number.txt"
   else round_file="$CONTROL_DIR/$RWC_FORMAT-last-round.txt"; fi

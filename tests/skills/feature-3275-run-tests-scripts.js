@@ -310,3 +310,57 @@ test("CLI: an unknown argument exits 2", () => {
   assert.strictEqual(run(DIFF_DRIVER, ["--bogus"]).status, 2);
 });
 caseEnd();
+
+// cliRepo(name) -> a repo on `main` with one commit and no origin: the real resolver falls to its `main` guess.
+function cliRepo(name) {
+  const d = path.join(TMP, name);
+  fs.mkdirSync(d);
+  gitInit(d);
+  fs.writeFileSync(path.join(d, "a.txt"), "base-a\n");
+  fs.writeFileSync(path.join(d, "b.txt"), "base-b\n");
+  git(d, "add", "a.txt", "b.txt");
+  git(d, "commit", "-q", "-m", "base");
+  git(d, "branch", "-M", "main");
+  return d;
+}
+// scope(dir) -> {kv, files: CHANGED= / EXCLUDED= lines sorted, body: text after DIFF_BODY:, stdout} of a CLI run that exits 0.
+function scope(dir) {
+  const r = run(DIFF_DRIVER, ["--cwd", dir]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const at = r.stdout.indexOf("\nDIFF_BODY:\n");
+  assert.ok(at > 0, r.stdout);
+  const head = r.stdout.slice(0, at);
+  return { kv: parse(head).kv, files: head.split("\n").filter((l) => /^(CHANGED|EXCLUDED)=/.test(l)).sort(), body: r.stdout.slice(at + 12), stdout: r.stdout };
+}
+
+caseBegin("diff-scope-driver-cli-diff-body", "skills/run-tests/scripts/diff-scope-driver.js");
+test("CLI working tree: tracked and untracked content reach the diff body, a credential file only its name", () => {
+  const d = cliRepo("cli-wt");
+  fs.writeFileSync(path.join(d, "a.txt"), "tracked-edit-3275\n");
+  fs.writeFileSync(path.join(d, "-dash.txt"), "untracked-dash-3275\n");
+  fs.writeFileSync(path.join(d, ".env"), "DEMO=fake-marker-3275\n");
+  const o = scope(d);
+  assert.strictEqual(o.kv.RANGE, "working-tree");
+  assert.strictEqual(o.kv.BASE, git(d, "rev-parse", "HEAD"));
+  assert.deepStrictEqual(o.files, ['CHANGED="-dash.txt"', 'CHANGED="a.txt"', 'EXCLUDED=".env"']);
+  assert.match(o.body, /^-base-a$/m);
+  assert.match(o.body, /^\+tracked-edit-3275$/m);
+  assert.match(o.body, /^\+untracked-dash-3275$/m);
+  assert.ok(!o.stdout.includes("fake-marker-3275"), o.stdout);
+});
+test("CLI committed range: only the committed file and its content, nothing from the working tree", () => {
+  const d = cliRepo("cli-committed");
+  const base = git(d, "rev-parse", "HEAD");
+  git(d, "checkout", "-q", "-b", "feature/x");
+  fs.writeFileSync(path.join(d, "a.txt"), "committed-edit-3275\n");
+  git(d, "commit", "-q", "-a", "-m", "next");
+  fs.writeFileSync(path.join(d, "b.txt"), "dirty-edit-3275\n");
+  fs.writeFileSync(path.join(d, "new.txt"), "untracked-new-3275\n");
+  const o = scope(d);
+  assert.strictEqual(o.kv.RANGE, "committed");
+  assert.strictEqual(o.kv.BASE, base);
+  assert.deepStrictEqual(o.files, ['CHANGED="a.txt"']);
+  assert.match(o.body, /^\+committed-edit-3275$/m);
+  assert.ok(!/dirty-edit-3275|untracked-new-3275/.test(o.stdout), o.stdout);
+});
+caseEnd();

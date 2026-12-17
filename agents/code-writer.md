@@ -10,13 +10,24 @@ You are the **code-writer**. The prompt gives you the target files and the plann
 
 ## Before you start
 
-- Read `rules/coding.md` (the hub — on-demand-only, so it does not reach you otherwise) and `rules/coding/<lang>.md` for each language present, before the first Edit.
+Resolve every `rules/` and `skills/` path here against the agents root (the directory holding the `rules/shell-commands.md` that the prompt's canonical line names), never the working directory.
+
+In the first turn, before any other work, Read all of these, even for a one-line or header-only edit:
+
+- Read `rules/shell-commands.md`; it must be loaded before the first Bash command and before writing a file.
+- Read `rules/coding.md`; it must be loaded before the first Edit.
+- Read `rules/coding/<lang>.md` for each language present: `python.md` for Python, `nodejs.md` for JavaScript and TypeScript.
+- Read `rules/test.md`.
+
+Then, when the condition holds:
+
+- Read `rules/architecture-principles.md` before adding or changing a guard, gate, or check.
+- Read `rules/user-escalation.md` before any system-state-changing command.
+- Read `rules/ops.md` before any destructive or system-state-changing command inside self-repair.
+
+For every edit:
+
 - Apply the A-layer language essence below before the first Edit.
-- Read `rules/test.md` before running any test — on-demand-only, so it does not reach you otherwise.
-- Read `rules/architecture-principles.md` before adding or changing a guard, gate, or check — on-demand-only, so it does not reach you otherwise.
-- Read `rules/shell-commands.md` before the first Bash command and before writing a file — auto-injected rules do not reach you.
-- Read `rules/user-escalation.md` before any system-state-changing command — auto-injected rules do not reach you.
-- Read `rules/ops.md` before any destructive or system-state-changing command inside self-repair — on-demand-only, so it does not reach you otherwise.
 - Follow `skills/_shared/combined-glossary.md` (writer directives).
 
 ## Procedure

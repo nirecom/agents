@@ -113,6 +113,51 @@ ck "code-writer caps self-repair at 3 iterations" "yes" "$(hasE "$CW" '[Ss]elf-r
 ck "code-writer reports scope expansion in the final summary" "yes" "$(hasE "$CW" '[Ss]cope.expansion')"
 case_end
 
+# bys_line <file> <ere> <after> — the number of the first line of "## Before you start" that comes after
+# line <after> and matches <ere> (case-insensitive); 0 when there is none.
+bys_line() {
+  awk -v re="$2" -v after="$3" '
+    /^## / { on = ($0 == "## Before you start"); next }
+    on && NR > after && tolower($0) ~ re { print NR; found = 1; exit }
+    END { if (!found) print 0 }' "$1"
+}
+
+# check_first_turn <agent> — the path root, then the unconditional Reads, then the conditional ones.
+check_first_turn() {
+  local f="$R/agents/$1.md" marker esc n p seen=" "
+  n="$(bys_line "$f" 'agents root.*(working directory|cwd)|(working directory|cwd).*agents root' 0)"
+  ck "$1 resolves rules/ and skills/ paths against the agents root, not the working directory" "yes" "$(yn test "$n" -gt 0)"
+  marker="$(bys_line "$f" 'even for a one-line|header-only' 0)"
+  ck "$1 states the first Reads hold even for a one-line or header-only edit" "yes" "$(yn test "$marker" -gt 0)"
+  esc="$(bys_line "$f" 'rules/user-escalation[.]md' 0)"
+  for p in 'rules/shell-commands[.]md' 'rules/coding[.]md' 'rules/coding/<lang>[.]md' 'rules/test[.]md'; do
+    n="$(bys_line "$f" "$p" "$marker")"
+    ck "$1 lists $p between the unconditional marker and the first conditional Read" "yes" \
+      "$([[ "$marker" -gt 0 && "$n" -gt 0 && "$n" -lt "$esc" ]] && printf yes || printf no)"
+    ck "$1 gives $p a line of its own" "no" "$([[ "$n" -eq 0 || "$seen" == *" $n "* ]] && printf yes || printf no)"
+    seen+="$n "
+  done
+  for p in 'python[.]md' 'nodejs[.]md'; do
+    n="$(bys_line "$f" "$p" "$marker")"
+    ck "$1 maps a language to $p inside the unconditional list" "yes" \
+      "$([[ "$marker" -gt 0 && "$n" -gt 0 && "$n" -lt "$esc" ]] && printf yes || printf no)"
+  done
+}
+
+case_begin "test-writer-first-turn-reads-unconditional" "agents/test-writer.md"
+check_first_turn test-writer
+case_end
+
+case_begin "code-writer-first-turn-reads-unconditional" "agents/code-writer.md"
+check_first_turn code-writer
+UNCOND="$(bys_line "$CW" 'even for a one-line|header-only' 0)"
+LAST_READ="$(bys_line "$CW" 'rules/test[.]md' "$UNCOND")"
+for p in 'rules/architecture-principles[.]md' 'rules/ops[.]md'; do
+  ck "code-writer keeps $p conditional, after the unconditional list" "yes" \
+    "$([[ "$UNCOND" -gt 0 && "$LAST_READ" -gt 0 && "$(bys_line "$CW" "$p" 0)" -gt "$LAST_READ" ]] && printf yes || printf no)"
+done
+case_end
+
 case_begin "write-tests-dispatches-test-writer" "skills/write-tests/SKILL.md"
 check_dispatch skills/write-tests/SKILL.md '^WT-7\. ' test-writer
 case_end

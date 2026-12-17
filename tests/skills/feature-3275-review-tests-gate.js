@@ -7,10 +7,11 @@
 // returns with a pointer to skills/_shared/test-design/append-vs-new.md instead of a copy of its criteria.
 // TL3 gap: the fork's LLM judging the judge rows and the live review-tests.unsupported-language dialog.
 // Mitigation: the classification is pure and pinned here row by row; the dialog ID is pinned below.
-const { caseBegin, caseEnd } = require("../lib/harness");
-const { test } = require("node:test");
+const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+const { test, after } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
@@ -134,7 +135,127 @@ test("CLI: an unknown argument or a malformed --session exits 2", () => {
 });
 caseEnd();
 
-caseBegin("gate-points-never-copies-criteria", "skills/review-tests/scripts/gate.js");
+// gate.js finds its helpers from its own tree, so the CLI cases run a copy of it whose helpers are stubs.
+// Each stub logs `<name>|<worktree or elsewhere>|<args>`, then replays its output and exit code.
+const restore = isolate();
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "f3275gate-"));
+after(() => {
+  restore();
+  try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* best effort on Windows */ }
+});
+const TREE = path.join(TMP, "tree");
+const WT = path.join(TMP, "wt").replace(/\\/g, "/");
+const LOG = path.join(TMP, "calls.log").replace(/\\/g, "/");
+const SID = "sid-3275-gate";
+const KEEP_JS = "tests/skills/keep-case.js";
+const HEAVY_HARD = "HEAVY: tests/a.sh tier=HARD basis=median samples=5 median=200 host=h shrinks=no";
+const HEAVY_WARN = "HEAVY: tests/c.sh tier=WARN basis=median samples=5 median=90 host=h shrinks=no";
+const MARKER_HIGH = `HIGH: ${NEW_JS} (2 paths in // Tests: header, no caseBegin markers) code=MISSING_CASE_MARKERS`;
+// What check-case-markers.sh can still print on exit 0 (hooks/lib/test-gates/case-markers.js).
+const MARKER_WARN = `WARN: ${NEW_JS}: case records incomplete (caseEmbedRules deps failed) code=CASE_EMBED_DEPS_FAILED`;
+const STUBS = {
+  session: { rel: "bin/resolve-session-id", out: SID },
+  worktree: { rel: "bin/resolve-worktree-path", out: WT },
+  staged: { rel: "skills/review-tests/scripts/select-staged-files.sh", out: `src/new.js\n${NEW_JS}\n${KEEP_JS}\n` },
+  append: { rel: "bin/find-tests-for-source.sh", out: [ROWS.missed, ROWS.langDiff, ROWS.timeHard.replace(NEW_JS, KEEP_JS), ""].join("\n") },
+  markers: { rel: "bin/check-case-markers.sh", out: MARKER_HIGH + "\n", rc: 1 },
+  heavy: { rel: "skills/review-tests/scripts/check-heavy-tests.sh", out: `${HEAVY_HARD}\n${HEAVY_WARN}\n` },
+  coverage: { rel: "bin/test-language-coverage", out: "src/a.js\tnode\tbash\tuncovered-language\nsrc/b.js\tnode\tnode\tok\n" },
+};
+
+function buildTree() {
+  for (const rel of ["skills/review-tests/scripts/gate.js", "skills/review-tests/scripts/gate", "bin/workflow/lib", POINTER]) {
+    fs.cpSync(path.join(ROOT, rel), path.join(TREE, rel), { recursive: true });
+  }
+  fs.mkdirSync(path.join(WT, "tests", "skills"), { recursive: true });
+  fs.writeFileSync(path.join(WT, "wt-marker"), "");
+  fs.writeFileSync(path.join(WT, NEW_JS), `// Tags: ${PLAIN}\n`);
+  fs.writeFileSync(path.join(WT, KEEP_JS), `// Tags: ${KEEP}\n`);
+}
+// runGate(codes, outs) -> {status, stdout, stderr, calls}; codes = {<stub>: <exit code>}, 0 included, and
+// outs = {<stub>: <stdout>} override that stub's defaults.
+function runGate(codes = {}, outs = {}) {
+  if (!fs.existsSync(TREE)) buildTree();
+  for (const [name, s] of Object.entries(STUBS)) {
+    const rc = codes[name] ?? (s.rc || 0);
+    const file = path.join(TREE, s.rel);
+    fs.writeFileSync(file + ".out", outs[name] ?? s.out);
+    fs.writeFileSync(file, name === "coverage"
+      ? `const fs = require("node:fs");
+fs.appendFileSync(process.env.GATE_STUB_LOG, "${name}|" + (fs.existsSync("wt-marker") ? "worktree" : "elsewhere") + "|" + process.argv.slice(2).join(" ") + "\\n");
+process.stdout.write(fs.readFileSync(__filename + ".out", "utf8"));
+process.exitCode = ${rc};\n`
+      : `#!/usr/bin/env bash
+at=elsewhere; [ -f wt-marker ] && at=worktree
+printf '%s|%s|%s\\n' ${name} "$at" "$*" >>"$GATE_STUB_LOG"
+cat "$0.out"
+exit ${rc}\n`);
+  }
+  fs.writeFileSync(LOG, "");
+  const env = Object.assign({}, process.env, { AGENTS_MAIN_ROOT: TREE, GATE_STUB_LOG: LOG });
+  const r = spawnSync(process.execPath, [path.join(TREE, "skills/review-tests/scripts/gate.js")], { cwd: TMP, env, encoding: "utf8", timeout: 60000 });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, calls: fs.readFileSync(LOG, "utf8").trim().split("\n") };
+}
+const valuesOf = (stdout, key) => stdout.split("\n").filter((l) => l.startsWith(key + "=")).map((l) => l.slice(key.length + 1));
+const flat = (r) => r.replace(/\t/g, " | ");
+
+caseBegin("gate-cli-normal-path", "skills/review-tests/scripts/gate.js");
+test("CLI: every helper's findings reach stdout, and HIGH_COUNT leaves the judge rows out", () => {
+  const r = runGate();
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(["ACTION", "WORKTREE", "SESSION", "HIGH_COUNT"].map((k) => valuesOf(r.stdout, k)), [["done"], [WT], [SID], ["4"]], r.stdout);
+  assert.deepStrictEqual(valuesOf(r.stdout, "HIGH"), [
+    "missed-append-target " + flat(ROWS.missed),
+    "case-markers " + MARKER_HIGH,
+    "heavy-hard " + HEAVY_HARD,
+    "coverage-uncovered-language src/a.js | node | bash | uncovered-language",
+  ]);
+  assert.deepStrictEqual(valuesOf(r.stdout, "JUDGE"), [
+    `language-differs pointer=${POINTER} row=${flat(ROWS.langDiff)}`,
+    `dup-group-keep pointer=${POINTER} row=${flat(ROWS.timeHard.replace(NEW_JS, KEEP_JS))}`,
+  ]);
+  assert.deepStrictEqual(valuesOf(r.stdout, "ADVISORY"), ["heavy-warn " + HEAVY_WARN]);
+});
+test("CLI: each helper gets its own arguments, and the checks run in the resolved worktree", () => {
+  assert.deepStrictEqual(runGate().calls, [
+    "session|elsewhere|",
+    `worktree|elsewhere|--session ${SID}`,
+    "staged|worktree|--added-only",
+    `append|worktree|--with-language --with-time --test-file ${NEW_JS} --test-file ${KEEP_JS} --root ${WT}`,
+    `markers|worktree|${NEW_JS} ${KEEP_JS}`,
+    `heavy|worktree|--root ${WT}`,
+    "coverage|worktree|--branch",
+  ]);
+});
+test("CLI: markers helper exit 0 with only a WARN line -> done, no case-markers HIGH, later helpers still run", () => {
+  const r = runGate({ markers: 0 }, { markers: MARKER_WARN + "\n" });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual([valuesOf(r.stdout, "ACTION"), valuesOf(r.stdout, "HIGH_COUNT")], [["done"], ["3"]], r.stdout);
+  assert.deepStrictEqual(valuesOf(r.stdout, "HIGH"), [
+    "missed-append-target " + flat(ROWS.missed),
+    "heavy-hard " + HEAVY_HARD,
+    "coverage-uncovered-language src/a.js | node | bash | uncovered-language",
+  ]);
+  assert.deepStrictEqual(r.calls.map((c) => c.split("|")[0]).slice(-3), ["markers", "heavy", "coverage"]);
+});
+caseEnd();
+
+caseBegin("gate-cli-helper-failure-blocks", "skills/review-tests/scripts/gate/run.js");
+for (const [name, rc, reason] of [
+  ["session", 3, "session-resolver-fault"], ["worktree", 2, "worktree-resolver-error"], ["staged", 4, "staged-listing-error"],
+  ["append", 3, "find-tests-error"], ["append", 4, "test-lane-wait-cap"], ["markers", 2, "case-markers-error"],
+  ["heavy", 2, "heavy-check-error"], ["coverage", 3, "coverage-error"],
+]) {
+  test(`CLI: ${name} helper exit ${rc} -> blocked ${reason}, no HIGH_COUNT`, () => {
+    const r = runGate({ [name]: rc });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual([valuesOf(r.stdout, "ACTION"), valuesOf(r.stdout, "REASON")], [["blocked"], [`'${reason}'`]], r.stdout);
+    assert.deepStrictEqual([valuesOf(r.stdout, "HIGH_COUNT"), valuesOf(r.stdout, "HIGH")], [[], []]);
+  });
+}
+caseEnd();
+
+caseBegin("gate-points-never-copies-criteria","skills/review-tests/scripts/gate.js");
 test("gate.js (and a gate/ module dir) carries no append-vs-new criterion wording", () => {
   const files = [GATE];
   const dir = path.join(path.dirname(GATE), "gate");

@@ -270,6 +270,77 @@ test("a failed finalize check turns exit 2 and 6 into HALT with the check's stde
 });
 caseEnd();
 
+// Round cap used up: post-round writes `round-cap` as line 1 of <format>-finalize-check.txt (exit 2 only).
+caseBegin("next-action-round-cap", "bin/lib/codex-review-loop-actions.js");
+const checkDir = (stage, body) => controlDir({ [`${STAGES[stage]}-finalize-check.txt`]: body });
+for (const stage of Object.keys(STAGES)) {
+  test(`exit 2 with round-cap: ${stage} stops with the dedicated hint`, () => {
+    const r = next(stage, 2, checkDir(stage, "round-cap\n"));
+    assert.strictEqual(r.rc, 0, r.err);
+    assert.strictEqual(field(r.out, "ACTION"), "stop", r.out);
+    assert.deepStrictEqual(runLines(r.out), [], r.out);
+    const hint = field(r.out, "NEXT_HINT");
+    assert.match(hint, /round cap/i);
+    assert.match(hint, /no reviewer|nothing (was|is) recorded/i);
+    assert.match(hint, /(do not|never)[^.]*re-?run/i);
+    assert.match(hint, /(do not|never)[^.]*WORKFLOW_RESET_FROM/i);
+    assert.ok(!r.out.includes("not finalized"), r.out);
+    assert.ok(!r.out.includes("accept-exit6-residual"), r.out);
+    const accept = acceptSentinelHint("review-tests-warnings", "review_tests");
+    assert.strictEqual(r.out.includes(accept), stage === "review-tests", r.out);
+    assert.strictEqual(r.out.includes("WARNINGS_ACCEPTED"), stage === "review-tests", r.out);
+    if (stage !== "make-outline-plan") {
+      assert.ok(!r.out.includes("codex-review-loop.escalate"), r.out);
+      assert.ok(!r.out.includes("/clarify-intent"), r.out);
+    }
+  });
+}
+test("round-cap leaves the other finalize-check values and exit 6 alone", () => {
+  for (const stage of Object.keys(STAGES)) {
+    const failed = next(stage, 2, checkDir(stage, "failed\nFINALIZE-STDERR-3275\n")).out;
+    assert.match(failed, HALT, `${stage}: ${failed}`);
+    assert.ok(failed.includes("not finalized"), `${stage}: ${failed}`);
+    assert.ok(!failed.includes("accept-exit6-residual"), `${stage}: ${failed}`);
+    assert.doesNotMatch(next(stage, 2, checkDir(stage, "ok\n")).out, /round cap/i, stage);
+    assert.doesNotMatch(next(stage, 6, checkDir(stage, "round-cap\n")).out, /round cap/i, stage);
+  }
+});
+for (const stage of ["review-plan-security", "review-code-security"]) {
+  test(`round-cap: ${stage} points at the SUMMARY lines, else at its RAW_FILE, and prints a kept summary`, () => {
+    const format = STAGES[stage];
+    const r = next(stage, 2, controlDir({
+      [`${format}-finalize-check.txt`]: "round-cap\n",
+      [`${format}-escalation-summary.txt`]: "CAP-SUMMARY-3275 C1\nCAP-SUMMARY-3275 C2\n",
+    }));
+    const hint = field(r.out, "NEXT_HINT");
+    assert.match(hint, /round cap/i);
+    assert.match(hint, /SUMMARY lines.*RAW_FILE/);
+    assert.ok(hint.includes(`<session-id>-${format}-codex-round-<N>-raw.md`), hint);
+    assert.match(r.out, /^SUMMARY: CAP-SUMMARY-3275 C1\nSUMMARY: CAP-SUMMARY-3275 C2$/m);
+    assert.doesNotMatch(next(stage, 2, checkDir(stage, "round-cap\n")).out, /^SUMMARY: /m);
+  });
+}
+test("round-cap: review-tests returns neither sentinel and no RUN-IN-MAIN line", () => {
+  const hint = field(next("review-tests", 2, checkDir("review-tests", "round-cap\n")).out, "NEXT_HINT");
+  assert.match(hint, /neither sentinel/i);
+  assert.match(hint, /no RUN-IN-MAIN line/i);
+});
+caseEnd();
+
+caseBegin("next-action-exit3-brief-failure", "bin/lib/codex-review-loop-actions.js");
+for (const stage of Object.keys(STAGES)) {
+  test(`exit 3: ${stage} covers a non-zero exit of the brief step`, () => {
+    const hint = field(next(stage, 3).out, "NEXT_HINT");
+    const near = /(brief|RUN line|step 1)[^\n]{0,160}non-?zero(?!-size)|non-?zero(?!-size)[^\n]{0,160}(brief|RUN line|step 1)/i;
+    assert.match(hint, near);
+  });
+  test(`exit 3: ${stage} treats exit 1 of the brief run as a refusal, not a round`, () => {
+    const refusal = (field(next(stage, 3).out, "NEXT_HINT").match(/exit 1 of the brief run[^;]*/) || [""])[0];
+    for (const want of [/refusal/i, /HALT/, /no reviewer/i, /no sentinel/i]) assert.match(refusal, want);
+  });
+}
+caseEnd();
+
 caseBegin("skill-md-pointer", "bin/codex-review-loop-next-action");
 test("the five SKILL.md exit branches point at codex-review-loop-next-action", () => {
   for (const stage of Object.keys(STAGES)) {

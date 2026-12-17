@@ -23,7 +23,7 @@ const QUICK_ROWS = [
 
 const ESC_HEADER = ["exit", "`outline-plan`", "`detail-plan`", "`security-plan` / `security-code` / `test-review`"];
 const ESC_ROWS = [
-  ["2 ESCALATE", "Present the concern summary, stop the loop, confirm direction via AskUserQuestion (`metadata.source=codex-review-loop.escalate`), then re-clarify with `/clarify-intent` (MOP-6). No accept CLI.", "Present the `review-loop-summarize-concerns` summary, stop the loop, wait for the user's decision. No accept CLI.", "Not applicable (no risk signal)."],
+  ["2 ESCALATE", "Present the concern summary, stop the loop, confirm direction via AskUserQuestion (`metadata.source=codex-review-loop.escalate`), then re-clarify with `/clarify-intent` (MOP-6). No accept CLI.", "Present the `review-loop-summarize-concerns` summary, stop the loop, wait for the user's decision. No accept CLI.", "Only a round-cap refusal (no risk signal here): follow the NEXT_HINT."],
   ["6 HIGH_UNRESOLVED", "Present the summary, stop, ask with the last column's dialog: return to `/clarify-intent` / accept residual HIGH / abort. Accept as in the last column.", "Present the summary, stop, ask with the last column's dialog: fix the plan and re-run / accept residual HIGH / abort. Accept as in the last column.", "Present the summary, stop, AskUserQuestion (`metadata.source=codex-review-loop.high-unresolved-accept`): fix and re-run / accept residual HIGH / abort. Accept → `node \"$AGENTS_MAIN_ROOT/bin/accept-exit6-residual\" --session <session-id> --format <outline-plan\\|detail-plan\\|security-plan\\|security-code\\|test-review> --reason \"<text>\"` (review-tests may use its sentinel instead)."],
   ["8 unchanged re-run after terminal", "AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`): fix the content / abort.", "Same.", "Same (review-tests may emit its sentinel instead)."],
   ["9 re-run after exit 6 without accept", "Return to the exit 6 accept step. A HIGH since closed in the ledger needs no accept (the wrapper releases the guard); an accept applies only to that exit 6 terminal and lapses when a new terminal is armed.", "Same.", "Same."],
@@ -55,13 +55,21 @@ const ACCEPT_ASK = (fmt, fix) => `AskUserQuestion (metadata.source=codex-review-
 const UNCHANGED = "AskUserQuestion (metadata.source=codex-review-loop.unchanged-rerun): fix the content / abort";
 const wrapperRun = (stage, flag) => formatRunLine(`bash ${ROOT}/skills/${stage}/scripts/run-codex-review-loop.sh" ${flag}`).trimEnd();
 
-// Stage facts: format, reviewer, label of the follow-up step, and the stage-specific exit rows.
+const OUTLINE_ESCALATE = "confirm direction via AskUserQuestion (metadata.source=codex-review-loop.escalate), then re-run /clarify-intent (adjust path: scope needs revision)";
+const ROUND_CAP = "the round cap is used up: no reviewer ran and nothing was recorded, so the results of the earlier rounds stand; do not re-run this skill for another round and never emit WORKFLOW_RESET_FROM_*. Then ";
+const capTriage = (step, fmt) => `triage the concerns of the earlier rounds (the SUMMARY lines below or, when there are none, the saved RAW_FILE of those rounds: <PLANS_DIR>/${rawFileName(fmt, "<session-id>", "<N>")}) per ${step}, tell the user the rounds are used up, and wait for the decision of the user.`;
+const BRIEF_EXIT = "exit 1 of the brief run (step 1) is a refusal, no round ran: HALT, surface its stderr, launch no reviewer, emit no sentinel; only its other non-zero exits go through this CLI";
+
+// Stage facts: format, reviewer, label of the follow-up step, and the exit of a round-cap refusal (capExit).
 const STAGES = {
-  "make-outline-plan": { format: "outline-plan", reviewer: "outline-reviewer", planner: "outline-planner", step: "MOP-5", next: "MOP-7" },
-  "make-detail-plan": { format: "detail-plan", reviewer: "detail-reviewer", planner: "detail-planner", step: "MDP-5", next: "MDP-7" },
-  "review-plan-security": { format: "security-plan", reviewer: "plan-security-reviewer" },
-  "review-tests": { format: "test-review", reviewer: "test-reviewer" },
-  "review-code-security": { format: "security-code", reviewer: "security-scanner" },
+  "make-outline-plan": { format: "outline-plan", reviewer: "outline-reviewer", planner: "outline-planner", step: "MOP-5", next: "MOP-7",
+    capExit: `present this state and ${OUTLINE_ESCALATE}.` },
+  "make-detail-plan": { format: "detail-plan", reviewer: "detail-reviewer", planner: "detail-planner", step: "MDP-5", next: "MDP-7",
+    capExit: "present this state and wait for the decision of the user." },
+  "review-plan-security": { format: "security-plan", reviewer: "plan-security-reviewer", capExit: capTriage("RPS-3", "security-plan") },
+  "review-tests": { format: "test-review", reviewer: "test-reviewer",
+    capExit: `HALT with neither sentinel (no RUN-IN-MAIN line) and report this state with its exit (WARNINGS_ACCEPTED exit of ## Rules): ${acceptSentinelHint("review-tests-warnings", "review_tests")}.` },
+  "review-code-security": { format: "security-code", reviewer: "security-scanner", capExit: capTriage("RCS-3", "security-code") },
 };
 
 function fallbackRaw(fmt) {
@@ -73,7 +81,7 @@ function fallbackRaw(fmt) {
 function stageRows(stage, s) {
   const fmt = s.format;
   const raw = `<PLANS_DIR>/${rawFileName(fmt, "<session-id>", "<N>")}`;
-  const fallback3 = `silently launch ${s.reviewer} with ${MODEL}, by the four fallback steps of skills/_shared/codex-review-loop.md "Exit 3 = " (step 1 is the RUN line; raw ${fallbackRaw(fmt)}); ${DISPATCH}; handle the fallback round exit code by this CLI again`;
+  const fallback3 = `silently launch ${s.reviewer} with ${MODEL}, by the four fallback steps of skills/_shared/codex-review-loop.md "Exit 3 = " (step 1 is the RUN line; raw ${fallbackRaw(fmt)}); ${DISPATCH}; handle the fallback round exit code by this CLI again; ${BRIEF_EXIT}`;
   if (s.planner) {
     const outline = fmt === "outline-plan";
     return {
@@ -81,7 +89,7 @@ function stageRows(stage, s) {
       1: ["delegate", `re-delegate to ${s.planner} (Agent tool, model: PLANNER_MODEL = the model= of the stage) with the findings of ${raw} (saved by the wrapper), then loop back to ${s.step}` +
         (outline ? "; a round carrying a [upstream-inconsistency …] concern or a planner objection first runs skills/_shared/codex-review-loop/upstream-inconsistency-pause.md: its ask rows pause, its auto-a rows ride on the re-delegation." : ".")],
       2: ["stop", outline
-        ? "present the concern summary below, stop the loop, confirm direction via AskUserQuestion (metadata.source=codex-review-loop.escalate), then re-run /clarify-intent (adjust path: scope needs revision). No accept CLI."
+        ? `present the concern summary below, stop the loop, ${OUTLINE_ESCALATE}. No accept CLI.`
         : "present the concern summary below, stop the loop, wait for the decision of the user (a blocking concern needs human attention). No accept CLI."],
       3: ["fallback", fallback3 + ".", [wrapperRun(stage, "--fallback-brief")]],
       6: ["stop", `present the HIGH concern summary below, stop the loop, do not proceed to ${s.next}; ${ACCEPT_ASK(fmt, outline ? "return to /clarify-intent" : "fix the plan and re-run")}.`],
@@ -103,7 +111,7 @@ function stageRows(stage, s) {
         [formatRunLine('echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=<FINGERPRINT>>>"').trimEnd()]],
       1: ["invoke", "present the gaps with suggested test cases → RT-5 WARNINGS (blocking); after the gaps are addressed and the tests re-staged, re-run /review-tests — the round counter survives, so the re-run counts as the next round.", null, stage],
       2: ["stop", "present the concern summary below → RT-5 WARNINGS; terminal: do not re-invoke write-tests or re-run /review-tests — the user accepts the gaps (WARNINGS_ACCEPTED exit of ## Rules) or they are addressed in a new session."],
-      3: ["fallback", `CC fallback via test-reviewer (${MODEL}), four standalone Bash/Write steps under the same exports: 1. run the RUN line (bash ${brief} --brief); its stdout (FALLBACK_ROUND, the prior findings, the APPROVED_PLAN lines) is the brief. 2. silently launch test-reviewer in the foreground — never with run_in_background — and wait for its verdict, passing the brief verbatim; its dispatch prompt says: Read and follow rules/shell-commands.md before the first Bash command, and carries the canonical line of its Subagent Dispatch Prompts section and the BOUNDARY_VERSION: echo line of skills/_shared/codex-review-loop.md. 3. write its output via the Write tool to <PLANS_DIR>/<session-id>-test-review-fallback-raw.md. 4. run bash ${brief} <that file> and handle its exit code by this CLI again (an INPUT_ERROR <path> report → exit 4, HALT, no sentinel).`,
+      3: ["fallback", `CC fallback via test-reviewer (${MODEL}), four standalone Bash/Write steps under the same exports: 1. run the RUN line (bash ${brief} --brief); its stdout (FALLBACK_ROUND, the prior findings, the APPROVED_PLAN lines) is the brief. 2. silently launch test-reviewer in the foreground — never with run_in_background — and wait for its verdict, passing the brief verbatim; its dispatch prompt says: Read and follow rules/shell-commands.md before the first Bash command, and carries the canonical line of its Subagent Dispatch Prompts section and the BOUNDARY_VERSION: echo line of skills/_shared/codex-review-loop.md. 3. write its output via the Write tool to <PLANS_DIR>/<session-id>-test-review-fallback-raw.md. 4. run bash ${brief} <that file> and handle its exit code by this CLI again (an INPUT_ERROR <path> report → exit 4, HALT, no sentinel); ${BRIEF_EXIT}.`,
         [formatRunLine(`bash ${brief} --brief`).trimEnd()]],
       6: ["stop", `present the unresolved HIGH concerns below → RT-5 WARNINGS (never REVIEW_TESTS_COMPLETE); terminal as exit 2. To accept the residual HIGH: ${acceptSentinelHint("review-tests-warnings", "review_tests")}; or node ${ACCEPT(fmt)} (guard clear only).`],
     };
@@ -113,7 +121,7 @@ function stageRows(stage, s) {
     0: ["proceed", "APPROVED → Completion: the loop deleted the ledger, skip check-finalized; report no RISK items and emit the Completion sentinel."],
     1: ["invoke", "triage per RCS-3, report the findings, emit no sentinel; fix the code, then re-run /review-code-security — the round counter survives.", null, stage],
     2: ["stop", "present the concern summary below; triage per RCS-3; emit the Completion sentinel only on the all-rejected path."],
-    3: ["fallback", `1. run the RUN line (FALLBACK_ROUND and, from round 2, the prior concerns). 2. render the carrier via bash ${ROOT}/bin/concern-ledger" render-concerns-log --plans-dir <PLANS_DIR> --session-id <session-id> --format review-security-shared and, if the returned path is non-empty and non-zero-size, export it as CTX_CONCERNS_LOG in the security-scanner environment so rejected concerns are not re-raised. 3. Launch the security-scanner subagent with ${MODEL} (JSON prompt keys: RCS-2), passing the brief. 4. save its reply verbatim with the Write tool to ${fallbackRaw(fmt)}. 5. re-run the wrapper with --prestaged-report <that path> --prestaged-producer security-scanner --prestaged-exec <COMPLETE|PARTIAL|ABSENT>, mapping the first-line status: of the reply complete→COMPLETE / partial→PARTIAL / failed→ABSENT; on failed still re-run with --prestaged-exec ABSENT so the round is recorded.`,
+    3: ["fallback", `1. run the RUN line (FALLBACK_ROUND and, from round 2, the prior concerns). 2. render the carrier via bash ${ROOT}/bin/concern-ledger" render-concerns-log --plans-dir <PLANS_DIR> --session-id <session-id> --format review-security-shared and, if the returned path is non-empty and non-zero-size, export it as CTX_CONCERNS_LOG in the security-scanner environment so rejected concerns are not re-raised. 3. Launch the security-scanner subagent with ${MODEL} (JSON prompt keys: RCS-2), passing the brief. 4. save its reply verbatim with the Write tool to ${fallbackRaw(fmt)}. 5. re-run the wrapper with --prestaged-report <that path> --prestaged-producer security-scanner --prestaged-exec <COMPLETE|PARTIAL|ABSENT>, mapping the first-line status: of the reply complete→COMPLETE / partial→PARTIAL / failed→ABSENT; on failed still re-run with --prestaged-exec ABSENT so the round is recorded. Handle the step 5 exit code by this CLI again; ${BRIEF_EXIT}.`,
       [wrapperRun(stage, "--fallback-brief")]],
     6: ["stop", `HALT with the HIGH concern summary below; ${ACCEPT_ASK(fmt, "fix and re-run")} (terminate if rejected), then re-run.`],
   };
@@ -159,6 +167,8 @@ function nextAction({ format, stage, exit, controlDir }) {
       hint = "HALT; the concern ledger is not finalized (concern-ledger check-finalized failed); surface the FINALIZE_STDERR lines verbatim; emit no sentinel.";
       runs = null;
       extra.push(...check.slice(1).map((l) => "FINALIZE_STDERR: " + l));
+    } else if (exit === 2 && check && check[0] === "round-cap") {
+      hint = ROUND_CAP + s.capExit;
     }
     const summary = controlDir ? readLines(path.join(controlDir, `${format}-escalation-summary.txt`)) : null;
     if (summary) extra.push(...summary.map((l) => "SUMMARY: " + l));

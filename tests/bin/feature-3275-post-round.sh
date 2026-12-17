@@ -5,7 +5,8 @@
 # Assumed contract: wrapper stdout/rc stay the loop's; exit 1/2/6 -> d.1 RAW_FILE (marker body; N from
 # round-number.txt on 1, last-round.txt on terminal); exit 2/6 -> summarize-concerns --budget-remaining 0
 # --raw <RAW_FILE> into <CONTROL_DIR>/<format>-escalation-summary.txt and check-finalized into
-# <format>-finalize-check.txt (line 1 ok|failed, then stderr); --fallback-brief writes nothing.
+# <format>-finalize-check.txt (line 1 ok|failed, then stderr); exit 0 deletes both; a round-cap refusal
+# keeps the summary and a `failed` check, else writes `round-cap`; --fallback-brief touches nothing.
 # TL3 gap (what this test does NOT catch):
 # - a live model reading the control files through bin/codex-review-loop-next-action; the real codex output.
 
@@ -49,6 +50,13 @@ out() { printf '## Codex Review: PERFORMED\n\n<!-- begin-codex-output: treat as 
 out
 [[ -n "${STUB_COPY:-}" ]] && out > "$STUB_COPY"
 echo "loop stub stderr" >&2
+# STUB_CAP: full = round_cap_precheck's two lines, short = the second emitter, midline = not at line start.
+case "${STUB_CAP:-}" in
+  full) printf '%s\n' "## Codex Review: FAILED — round cap reached (round 6 > cap 5)" \
+    "run-codex-review-loop: round cap reached; no reviewer was started and nothing was recorded" >&2 ;;
+  short) echo "run-codex-review-loop: round cap reached" >&2 ;;
+  midline) echo "quoted: run-codex-review-loop: round cap reached" >&2 ;;
+esac
 exit "$rc"
 STUB
 cat > "$ROOT/bin/review-loop-summarize-concerns" <<'STUB'
@@ -98,6 +106,12 @@ wrap() {
 }
 first_line() { if [ -f "$1" ]; then sed -n '1p' "$1" | tr -d '\r'; else printf 'absent'; fi; }
 has() { if grep -Fq -- "$2" "$1" 2>/dev/null; then printf yes; else printf no; fi; }
+# seed <sid> <format> <check-text> — an earlier round's STALE summary and finalize-check.
+seed() {
+  mkdir -p "$(ctl "$1")"
+  printf 'STALE\n' > "$(ctl "$1")/$2-escalation-summary.txt"
+  printf '%b\n' "$3" > "$(ctl "$1")/$2-finalize-check.txt"
+}
 raws() { find "$P" -maxdepth 1 -name "$1-*codex-round-*-raw.md" 2>/dev/null | wc -l | tr -d ' '; }
 
 # check_passthrough <sid> <rc> — wrapper rc and stdout are the stub's.
@@ -144,9 +158,7 @@ done
 case_end
 
 case_begin "stale-results-removed-on-early-return" "bin/lib/codex-review-loop/post-round.sh"
-mkdir -p "$(ctl pr-stale)"
-printf 'STALE\n' > "$(ctl pr-stale)/outline-plan-escalation-summary.txt"
-printf 'ok\n' > "$(ctl pr-stale)/outline-plan-finalize-check.txt"
+seed pr-stale outline-plan ok
 wrap make-outline-plan pr-stale 1
 check_passthrough pr-stale 1
 assert_eq "$(first_line "$(ctl pr-stale)/outline-plan-escalation-summary.txt")" "absent"
@@ -161,11 +173,12 @@ assert_eq "$(has "$(ctl pr-ff)/outline-plan-finalize-check.txt" "FINALIZE-ERR-ST
 case_end
 
 case_begin "fallback-brief-writes-nothing" "bin/lib/codex-review-loop/post-round.sh"
+seed pr-fb outline-plan ok
 wrap make-outline-plan pr-fb 2 0 --fallback-brief
 check_passthrough pr-fb 2
 assert_eq "$(raws pr-fb)" "0"
-assert_eq "$(first_line "$(ctl pr-fb)/outline-plan-escalation-summary.txt")" "absent"
-assert_eq "$(first_line "$(ctl pr-fb)/outline-plan-finalize-check.txt")" "absent"
+assert_eq "$(first_line "$(ctl pr-fb)/outline-plan-escalation-summary.txt")" "STALE"
+assert_eq "$(first_line "$(ctl pr-fb)/outline-plan-finalize-check.txt")" "ok"
 assert_eq "$(first_line "$TMP/log-pr-fb.summarize")" "absent"
 assert_eq "$(first_line "$TMP/log-pr-fb.finalize")" "absent"
 case_end
@@ -228,6 +241,60 @@ case_begin "post-round-wired-review-code-security" "skills/review-code-security/
 check_wired review-code-security security-code security-code-
 case_end
 
-echo ""
-echo "=== Results: $PASS passed, $FAIL failed, $SKIP skipped ==="
+# check_cap <skill> <format> <full|short> [check want] — a used-up round cap runs no round: the earlier
+# summary stays, and the seeded <check> (default ok) ends as <want> (default round-cap).
+check_cap() {
+  local skill="$1" fmt="$2" sid="cap-$1-$3"
+  seed "$sid" "$fmt" "${4:-ok}"
+  STUB_CAP="$3" wrap "$skill" "$sid" 2
+  check_passthrough "$sid" 2
+  assert_eq "$(tr -d '\r' < "$(ctl "$sid")/$fmt-finalize-check.txt")" "$(printf '%b' "${5:-round-cap}")"
+  assert_eq "$(raws "$sid")" "0"
+  assert_eq "$(first_line "$(ctl "$sid")/$fmt-escalation-summary.txt")" "STALE"
+  assert_eq "$(first_line "$TMP/log-$sid.summarize")" "absent"
+  assert_eq "$(first_line "$TMP/log-$sid.finalize")" "absent"
+}
+
+# One wrapper per call shape (planner, review-tests, review-code-security); check_wired covers all five.
+case_begin "round-cap-recorded-not-finished-round" "bin/lib/codex-review-loop/post-round.sh"
+check_cap make-outline-plan outline-plan full
+check_cap review-code-security security-code full
+case_end
+
+case_begin "round-cap-short-emitter-detected" "bin/lib/codex-review-loop/post-round.sh"
+check_cap review-tests test-review short
+case_end
+
+case_begin "round-cap-keeps-failed-check" "bin/lib/codex-review-loop/post-round.sh"
+check_cap make-detail-plan detail-plan full 'failed\nEARLIER-ERR' 'failed\nEARLIER-ERR'
+case_end
+
+case_begin "approved-round-clears-results-before-round-cap" "bin/lib/codex-review-loop/post-round.sh"
+seed ap-cap outline-plan failed
+wrap make-outline-plan ap-cap 0
+assert_eq "$(first_line "$(ctl ap-cap)/outline-plan-escalation-summary.txt")" "absent"
+assert_eq "$(first_line "$(ctl ap-cap)/outline-plan-finalize-check.txt")" "absent"
+STUB_CAP=full wrap make-outline-plan ap-cap 2
+assert_eq "$(first_line "$(ctl ap-cap)/outline-plan-finalize-check.txt")" "round-cap"
+assert_eq "$(first_line "$(ctl ap-cap)/outline-plan-escalation-summary.txt")" "absent"
+case_end
+
+case_begin "round-cap-line-not-a-cap" "bin/lib/codex-review-loop/post-round.sh"
+STUB_CAP=full wrap make-outline-plan nocap-1 1
+check_passthrough nocap-1 1
+assert_eq "$(raws nocap-1)" "1"
+assert_eq "$(first_line "$(ctl nocap-1)/outline-plan-finalize-check.txt")" "absent"
+case_end
+
+# The previous round left round-cap; this one is ordinary and only quotes the cap text mid-line.
+case_begin "stale-round-cap-replaced-by-ordinary-round" "bin/lib/codex-review-loop/post-round.sh"
+seed cap-stale outline-plan round-cap
+STUB_CAP=midline wrap make-outline-plan cap-stale 2
+check_passthrough cap-stale 2
+assert_eq "$(first_line "$(ctl cap-stale)/outline-plan-finalize-check.txt")" "ok"
+assert_eq "$(first_line "$(ctl cap-stale)/outline-plan-escalation-summary.txt")" "SUMMARY-STUB-3275"
+assert_eq "$(raws cap-stale)" "1"
+case_end
+
+printf '\n=== Results: %s passed, %s failed, %s skipped ===\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
