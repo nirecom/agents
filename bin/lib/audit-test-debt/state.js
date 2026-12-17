@@ -1,7 +1,7 @@
 "use strict";
 // bin/lib/audit-test-debt/state.js — where the test debt audit keeps one test compute node's local
 // state (#2488): <cacheDir>/test-debt-audit/<node>/{last-ok.tsv, last-run, durations, lock, checkout, logs,
-// observed.tsv, not-run.txt}.
+// observed.tsv, not-run.txt, last-marker}.
 // cacheDir is RUN_ALL_CACHE_DIR (default $HOME/.claude/run-all, as bin/lib/run-all-parallelism.sh).
 const os = require("node:os");
 const path = require("node:path");
@@ -31,6 +31,7 @@ function statePaths({ cacheDir, node }) {
     logs: path.join(root, "logs"),
     observed: path.join(root, "observed.tsv"),
     notRun: path.join(root, "not-run.txt"),
+    lastMarker: path.join(root, "last-marker"),
   };
 }
 

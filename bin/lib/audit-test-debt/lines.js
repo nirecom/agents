@@ -13,6 +13,7 @@ const XPASS_RE = /^XPASS: (\S+?)(?:::(\S+))? \(test-debt-ledger\)\s*$/;
 const TIMEOUT_RE = /^TIMEOUT: (\S+)(?: \(\d+s\))?\s*$/;
 const UNRUNNABLE_RE = /^UNRUNNABLE: (\S+)(?: \(.*\))?\s*$/;
 const PASS_RE = /^PASS: (\S+)\s*$/;
+const SKIP_RE = /^SKIP: (\S+)\s*$/;
 
 // The drive form ("C:/<path>") and the MSYS form (a slash, then the drive letter) both become the MSYS form (drive letter lower-cased), so a Windows-form root matches the
 // MSYS-form paths run-all prints under --all (its TARGET_ROOT went through cygpath -u), and back.
@@ -34,16 +35,17 @@ function relTo(root) {
 }
 
 // parseRunOutput(text, root?) -> {fail:[{path, exit}], xfail:[{path, case}], xpass:[{path, case}],
-// timeout:[path], unrunnable:[path], pass:[path], hits:[line]}; a file-form XFAIL/XPASS has case "(file)".
-// Every path is relative to root when root is given; hits stay the raw lines.
+// timeout:[path], unrunnable:[path], pass:[path], skip:[path], hits:[line]}; a file-form XFAIL/XPASS has case
+// "(file)". Every path is relative to root when root is given; hits stay the raw lines.
 function parseRunOutput(text, root) {
   const rel = relTo(root);
   const unit = (m) => ({ path: rel(m[1]), case: m[2] || "(file)" });
   const all = String(text || "").split(/\r?\n/);
-  const out = { fail: [], xfail: [], xpass: [], timeout: [], unrunnable: [], pass: [], hits: [] };
+  const out = { fail: [], xfail: [], xpass: [], timeout: [], unrunnable: [], pass: [], skip: [], hits: [] };
   for (const line of all) {
     let m;
     if ((m = PASS_RE.exec(line))) out.pass.push(rel(m[1]));
+    else if ((m = SKIP_RE.exec(line))) out.skip.push(rel(m[1]));
     else if ((m = XFAIL_RE.exec(line))) out.xfail.push(unit(m));
     else if ((m = XPASS_RE.exec(line))) out.xpass.push(unit(m));
     else if ((m = TIMEOUT_RE.exec(line))) out.timeout.push(rel(m[1]));
@@ -75,4 +77,9 @@ function observedPaths(parsed) {
     parsed.timeout, parsed.unrunnable);
 }
 
-module.exports = { parseRunOutput, passPaths, observedPaths, relTo };
+// seenPaths(parsed) — observedPaths plus SKIP: a skipped path counts as observed but is never judged (#3291).
+function seenPaths(parsed) {
+  return observedPaths(parsed).concat(parsed.skip || []);
+}
+
+module.exports = { parseRunOutput, passPaths, observedPaths, seenPaths, relTo };

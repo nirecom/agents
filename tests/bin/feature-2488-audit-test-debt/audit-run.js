@@ -5,11 +5,11 @@
 // and the heavy rows of last-ok.tsv).
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { caseBegin, caseEnd } = require("../../lib/harness");
 const S = require("./_shared");
+const { plantingTan } = require("./_delta");
 // Assumed interface: audit.audit({repoDir, node, paths, dryRun, fileTimeout, tan, forgeOf, out}) -> exit code;
 // tan.runSuite(req, launch) gets req.cwd = the checkout and req.env.RUN_ALL_DUR_DIR = this node's durations dir.
 
@@ -46,35 +46,7 @@ test("audit: a suite that did not run throws (its error code, or 'no result'); a
 });
 caseEnd();
 
-// durFacts(checkout) -> {rid, tok, schema, osa}: what run-all would key this checkout's duration rows with.
-function durFacts(checkout) {
-  const fwd = (x) => x.replace(/\\/g, "/");
-  const script = '. "$1/bin/lib/run-all-parallelism.sh"; . "$1/bin/lib/run-all-durations.sh"; '
-    + 'run_all_dur_repo_id "$2" >/dev/null; run_all_dur_host_token >/dev/null; '
-    + 'printf "%s\\t%s\\t%s\\t%s" "$RUN_ALL_DUR_REPO_ID" "$RUN_ALL_DUR_HOST_TOKEN" "$RUN_ALL_DUR_SCHEMA" "${RUN_ALL_DUR_OS_ATTR:-fixture}"';
-  const r = spawnSync("bash", ["-c", script, "_", fwd(S.ROOT), fwd(checkout)], { encoding: "utf8", timeout: 60000 });
-  const [rid, tok, schema, osa] = (r.stdout || "").split("\t");
-  assert.ok(rid && tok && schema, `duration facts: ${r.stdout} ${r.stderr}`);
-  return { rid, tok, schema, osa };
-}
-// plantingTan(secs) — a node whose suite run writes one v3 segment ({rel: seconds} x3, PASS) and prints PASS lines.
-function plantingTan(secs) {
-  return { runFile: () => assert.fail("nothing failed, so nothing is re-run"),
-    runSuite: (req) => {
-      if (req.args.includes("--print-plan")) {
-        const plan = Object.keys(secs).map((rel, i) => `plan\t${i + 1}\t1\t${req.cwd}/${rel}\tTL2`);
-        return { status: 0, stderr: "", stdout: plan.join("\n") + "\n" };
-      }
-      const d = durFacts(req.cwd);
-      const dir = req.env.RUN_ALL_DUR_DIR;
-      fs.mkdirSync(dir, { recursive: true });
-      const rows = Object.entries(secs).flatMap(([rel, s]) => [s, s, s].map((x) => `${d.rid}|${x}|PASS|completed|${rel}`));
-      fs.writeFileSync(path.join(dir, `dur.${d.schema}.${d.tok}.20200101T000001-1.log`), [`#os ${d.osa}`].concat(rows).join("\n") + "\n");
-      const pass = Object.keys(secs).map((rel) => `PASS: ${req.cwd}/${rel}`);
-      return { status: 0, stderr: "", stdout: pass.concat([`Results: ${pass.length} passed, 0 failed`]).join("\n") + "\n" };
-    } };
-}
-const row = (kind, p, range, prs, value) => [kind, "local", p, "(file)", "pinned", range, prs, "-", "0", value].join("\t");
+const row= (kind, p, range, prs, value) => [kind, "local", p, "(file)", "pinned", range, prs, "-", "0", value].join("\t");
 
 caseBegin("audit-heavy-long-carry-over-and-heavy-last-ok", "bin/lib/audit-test-debt/audit.js");
 test("audit: heavy and long rows are dropped when no longer over HARD and keep range/prs when still over; last-ok gets measured heavy files", () => {

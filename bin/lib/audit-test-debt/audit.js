@@ -1,11 +1,12 @@
 "use strict";
 // bin/lib/audit-test-debt/audit.js — one test debt audit run (#2488), after bin/audit-test-debt took the
-// lock: the skip when origin's HEAD already has a complete audit marker (unless --force), a fresh
-// checkout, the plan's paths in batches through the test abstract node (not yet observed first, under the
-// run deadline), a re-run of each FAIL, the xfail / heavy / long verdicts on the observed paths only, the
-// next ledger (printed as a diff), its publish with the audit trailers unless --dry-run, then the local
-// state (observed.tsv only after a publish, last-run, last-ok.tsv). A run with a column-0 HIT changes
-// nothing. Output names only repo-relative paths, never a host name or an absolute path.
+// lock: the skip when origin's HEAD already has a complete audit marker (unless --force / --full), a fresh
+// checkout, the run's mode (generation.js: a full generation or a delta run, #3291), its target paths
+// (targets.js) in batches through the test abstract node (not yet observed first, under the run deadline),
+// a re-run of each FAIL, the xfail / heavy / long verdicts on the observed paths only, the next ledger
+// (printed as a diff), its publish with the audit trailers unless --dry-run, then the local state
+// (observed.tsv, not-run.txt and last-marker only after a publish; last-run, last-ok.tsv). A run with a
+// column-0 HIT changes nothing. Output names only repo-relative paths, never a host name or an absolute path.
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -13,8 +14,10 @@ const ledgerLib = require("../test-debt-ledger");
 const { TEST_TIME } = require("../../../hooks/lib/size-limits");
 const { prepare } = require("./checkout");
 const { runSuiteFor, runSuiteBatches, rerunFailed, WATCHDOG_MS } = require("./run");
-const { parseRunOutput, passPaths, observedPaths, relTo } = require("./lines");
+const { parseRunOutput, passPaths, observedPaths, seenPaths, relTo } = require("./lines");
 const { parsePlan, orderPaths } = require("./batch");
+const { readMarkers, decideRun, completeGeneration } = require("./generation");
+const { selectTargets, changedTests } = require("./targets");
 const { readObserved, writeObserved, auditComplete } = require("./observed");
 const { judgeXfail, unsafeCase } = require("./judge-xfail");
 const { parseHeavyJudge, judgeHeavy } = require("./judge-heavy");
@@ -22,7 +25,7 @@ const { judgeLong } = require("./judge-long");
 const { prsForRange, initialRange, short } = require("./attribution");
 const { fingerprintOf, assignGroups } = require("./group");
 const { nextLedger, ledgerDiff } = require("./update");
-const { publishAudit, readAuditMarker } = require("./pr");
+const { publishAudit, branchLedger, branchOf, trailerText } = require("./pr");
 const { bashPath } = require("../bash-path");
 
 const LEDGER_REL = "tests/test-debt-ledger.tsv";
@@ -77,16 +80,19 @@ function heavyRowsFor(p, run, text) {
   return r.status === 0 ? parseHeavyJudge(r.stdout) : [];
 }
 
-// auditedHead(repoDir, node, git) — origin's HEAD sha when the tip of origin/audit-test-debt/<node> marks it
-// audited completely (Audit-Head = that sha, Audit-Complete: yes), else null. Fetches origin first.
-function auditedHead(repoDir, node, git) {
-  const f = git(["fetch", "-q", "--prune", "origin"], { cwd: repoDir });
-  if (f.status !== 0) throw new Error(`audit-test-debt: git fetch failed: ${String(f.stderr).trim().split(/\r?\n/)[0] || ""}`);
-  const h = git(["rev-parse", "--verify", "refs/remotes/origin/HEAD^{commit}"], { cwd: repoDir });
-  if (h.status !== 0) return null;
-  const head = h.stdout.trim();
-  const m = readAuditMarker({ git, cwd: repoDir, node });
-  return m && m.complete && m.head === head ? head : null;
+const readLines = (f) => (readText(f) || "").split(/\r?\n/).filter(Boolean);
+
+// targetsOf(...) -> the plan paths this run runs, in run order. A new generation has observed nothing yet, so its
+// observations count as empty (a same-second row before the run must not hide a path).
+function targetsOf({ p, run, plan, observed, base, head, node, git, selectLaunch }) {
+  const genObserved = run.fresh ? new Map() : observed;
+  // No forge: a branch merged into base has an empty delta, open PR or not, and a dry run reaches no forge.
+  const { latest } = branchLedger({ git, cwd: p.checkout, base, ledgerRel: LEDGER_REL, branch: branchOf(node), forge: null });
+  // Origin = HEAD has no change to relate; the tool would read the working tree instead.
+  const changed = run.fresh || run.origin === head ? [] : changedTests({ checkoutDir: p.checkout, sha: run.origin, launch: selectLaunch });
+  const paths = selectTargets({ planPaths: plan.paths, observed: genObserved, genStartEpoch: run.full.started, changed,
+    ledger: latest, node, notRun: readLines(p.notRun) });
+  return { genObserved, paths: orderPaths(paths, genObserved, run.full.started) };
 }
 
 // listPlan(p, fileTimeout, tan) -> {paths, hits}: the checkout-relative paths of run-all --print-plan --all.
@@ -131,27 +137,36 @@ function invalidRun(hits, dirs, out) {
   return 1;
 }
 
-// audit({repoDir, node, paths, dryRun, fileTimeout, force, tan, forgeOf, out, git}) -> exit code; git (default
-// the module's own) runs every git call of the run.
-function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, tan, forgeOf, out, git = gitDefault }) {
+// audit({repoDir, node, paths, dryRun, fileTimeout, force, full, tan, forgeOf, out, git, selectLaunch}) -> exit
+// code; git (default the module's own) runs every git call of the run, selectLaunch (default launch) starts
+// bin/select-tests.sh.
+function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan, forgeOf, out, git = gitDefault,
+  selectLaunch = launch }) {
   const startedAt = Date.now();
-  if (!force) {
-    const done = auditedHead(repoDir, node, git);
-    if (done) { out(`already audited ${short(done)}; nothing to do`); return 0; }
+  const markers = readMarkers({ repoDir, node, git, lastMarkerFile: p.lastMarker });
+  const tip = markers.tip;
+  if (!force && !full && tip && tip.complete && markers.originHead && tip.head === markers.originHead) {
+    out(`already audited ${short(tip.head)}; nothing to do`);
+    return 0;
   }
   const { sha: head, base } = prepare({ repoDir, stateCheckout: p.checkout, git });
   const dirs = [p.checkout, repoDir, p.root];
   fs.mkdirSync(p.durations, { recursive: true });
+  const gen = decideRun({ markers, full, git, cwd: p.checkout, head, runStartEpoch: Math.floor(startedAt / 1000) });
   const plan = listPlan(p, fileTimeout, tan);
   if (plan.hits.length > 0) return invalidRun(plan.hits, dirs, out);
   const observed = readObserved(p.observed);
+  const targets = targetsOf({ p, run: gen, plan, observed, base, head, node, git, selectLaunch });
+  out(`${gen.mode === "delta" ? `delta run from ${short(gen.origin)}` : `full generation (${gen.fresh ? "new" : "continued"})`}: `
+    + `${targets.paths.length} of ${plan.paths.length} path(s)`);
   const batches = runSuiteBatches({ checkoutDir: p.checkout, durations: p.durations, fileTimeout, node: tan, launch,
-    paths: orderPaths(plan.paths, observed, head) });
+    paths: targets.paths });
   if (batches.aborted !== null) throw new Error(`run-all exited ${batches.aborted}; the run is aborted and nothing is published`);
   const text = batches.completed.map((c) => c.stdout).join("\n");
   const run = parseRunOutput(text, p.checkout);
   if (run.hits.length > 0) return invalidRun(run.hits, dirs, out);
   const runObserved = [...new Set(observedPaths(run))];
+  const runSeen = [...new Set(seenPaths(run))];
   const timedOut = new Set(run.timeout);
   fs.rmSync(p.logs, { recursive: true, force: true });
   fs.mkdirSync(p.logs, { recursive: true });
@@ -159,20 +174,22 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, tan, forge
     node: tan, logdir: p.logs, timeout: fileTimeout, until: startedAt + WATCHDOG_MS });
 
   const ledger = readLedger(p.checkout);
-  const lastRun = (readText(p.lastRun) || "").trim().split(/\s+/)[0] || null;
   const lastOk = readLastOk(p.lastOk);
   const since = (kind, file) => (lastOk.has(`${kind}\t${file}`) ? `${short(lastOk.get(`${kind}\t${file}`))}..${short(head)}` : null);
   const prsFor = (range) => prsForRange(range, { git, cwd: p.checkout });
-  const newRange = initialRange({ kind: "xfail", lastRun, head });
+  const doneHead = gen.full.doneHead === "none" ? null : gen.full.doneHead;
+  const fallbackFor = (f) => (observed.has(f) ? observed.get(f).sha : doneHead);
+  const newRange = initialRange({ kind: "xfail", lastRun: doneHead, head });
 
-  const xr = judgeXfail({ ledger, node, run, rerun, newRange, rangeFor: (f) => since("xfail", f), prsFor });
+  const xr = judgeXfail({ ledger, node, run, rerun, newRange, prsFor,
+    rangeFor: (f) => since("xfail", f) || initialRange({ kind: "xfail", lastRun: fallbackFor(f), head }) });
   const norm = { root: p.checkout, baseWt: p.checkout };
   assignGroups(xr.newPins.map((x) => ({ entry: x.entry, fingerprint: safeFingerprint(x.resDir, norm) })));
 
   const heavyRows = heavyRowsFor(p, run, text);
   const heavy = judgeHeavy({ ledger, node, run, heavyRows, newRange, prsFor,
-    rangeFor: (f, row) => since("heavy", f) || initialRange({ kind: "heavy", lastRun, head,
-      samples: row ? row.samples : TEST_TIME.minHardSamples, minSamples: TEST_TIME.minHardSamples, judgedBefore: false }) }).entries;
+    rangeFor: (f, row) => since("heavy", f) || initialRange({ kind: "heavy", lastRun: fallbackFor(f), head,
+      samples: row ? row.samples : TEST_TIME.minHardSamples, minSamples: TEST_TIME.minHardSamples, judgedBefore: true }) }).entries;
 
   const oldLong = new Map(ledger.filter((e) => e.kind === "long" && e.node === node).map((e) => [e.path, e]));
   const long = judgeLong({ repoDir: p.checkout, node, git }).entries.map((e) => {
@@ -206,8 +223,9 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, tan, forge
   };
   printDiff(ledgerDiff(ledger, next));
   if (batches.notRun.length > 0) out(`not run: ${batches.notRun.length} (rotated to the next run)`);
-  fs.writeFileSync(p.notRun, batches.notRun.length ? batches.notRun.join("\n") + "\n" : "");
-  const complete = auditComplete({ planPaths: plan.paths, observed, runObserved, head });
+  const complete = auditComplete({ planPaths: plan.paths, observed, runObserved: runSeen, head });
+  const nextFull = completeGeneration({ planPaths: plan.paths, runSeen: new Set(runSeen), observed: targets.genObserved,
+    full: gen.full, head });
 
   if (dryRun) {
     out("dry run: nothing pushed");
@@ -215,14 +233,17 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, tan, forge
     return 0;
   }
   ensureIdentity(p.checkout, git);
-  const r = publishAudit({ checkoutDir: p.checkout, node, base, ledgerRel: LEDGER_REL, head, complete,
-    notRun: batches.notRun.length, nextOf, forge: forgeOf(repoDir), git });
+  const marker = { head, complete, notRun: batches.notRun.length, full: nextFull };
+  const r = publishAudit(Object.assign({ checkoutDir: p.checkout, node, base, ledgerRel: LEDGER_REL, nextOf,
+    forge: forgeOf(repoDir), git }, marker));
   out(r.message);
   if (!r.pushed) {
     printDiff(r.diff || []);
     return 1;
   }
-  writeObserved(p.observed, runObserved, head, Math.floor(Date.now() / 1000));
+  writeObserved(p.observed, runSeen, head, Math.floor(Date.now() / 1000));
+  fs.writeFileSync(p.notRun, batches.notRun.length ? batches.notRun.join("\n") + "\n" : "");
+  fs.writeFileSync(p.lastMarker, `${trailerText(marker)}\n`);
   writeState(p, head, text, heavyRows, lastOk, run);
   return 0;
 }

@@ -1,6 +1,7 @@
 "use strict";
 // bin/lib/audit-test-debt/batch.js — how the test debt audit cuts the suite into batches (#2488): the path
-// list of `tests/run-all.sh --print-plan --all`, ordered so the paths not yet observed at HEAD run first,
+// list of `tests/run-all.sh --print-plan --all` (narrowed by targets.js), ordered so the paths not yet observed in
+// the full generation run first,
 // cut into BATCH_FILES paths per batch; a batch starts only while the time left before RUN_DEADLINE_MS
 // covers the longest batch so far, so the paths cut off rotate to the front of the next run.
 
@@ -28,14 +29,15 @@ function parsePlan(text) {
   return out;
 }
 
-// orderPaths(plan, observed, head) — the paths not observed at head first, then those observed at head;
-// each group oldest observation epoch first (never observed is the oldest), ties in plan order.
-function orderPaths(plan, observed, head) {
+// orderPaths(paths, observed, genStartEpoch) — the paths not observed in the full generation (no row, or an epoch
+// before genStartEpoch) first, then the rest; each group oldest observation epoch first (never observed is the
+// oldest), ties in the given order.
+function orderPaths(paths, observed, genStartEpoch) {
   const epochOf = (p) => (observed.has(p) ? observed.get(p).epoch : -Infinity);
-  const atHead = (p) => observed.has(p) && observed.get(p).sha === head;
+  const inGen = (p) => epochOf(p) >= genStartEpoch;
   const byEpoch = (list) => list.map((p, i) => ({ p, i, e: epochOf(p) }))
     .sort((a, b) => (a.e === b.e ? a.i - b.i : a.e < b.e ? -1 : 1)).map((x) => x.p);
-  return byEpoch(plan.filter((p) => !atHead(p))).concat(byEpoch(plan.filter(atHead)));
+  return byEpoch(paths.filter((p) => !inGen(p))).concat(byEpoch(paths.filter(inGen)));
 }
 
 // splitBatches(paths, n) — consecutive slices of n paths; every path once, in order.

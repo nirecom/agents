@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/audit-test-debt
-// Tags: TL2, scope:issue-specific, test-debt, audit, ledger, publish, skip
+// Tags: TL2, scope:issue-specific, test-debt, audit, ledger, publish, skip, full-generation
 // #2488 reopen — bin/audit-test-debt run as a child through ./feature-2488-audit-test-debt/_cli.js. The skip
 // reads the marker trailers of origin's audit-test-debt/<node>; observed.tsv is written only after a
 // successful push. The origin is a local bare repo, so the forge is the no-op stub. Split from
@@ -76,19 +76,27 @@ test("observed: a published run records every observed path at HEAD", () => {
   const rows = observedRows(f);
   assert.deepEqual(rows.map((x) => x[0]).sort(), ["tests/a.sh", "tests/b.sh"]);
   for (const x of rows) assert.equal(x[1], head, `${x[0]} at HEAD`);
+  // #3291 D3: last-marker holds the published commit's trailer lines.
+  assert.equal(typeof paths(f).lastMarker, "string", "the state names last-marker");
+  assert.ok(fs.existsSync(paths(f).lastMarker), `last-marker written: ${r.out}`);
+  const lm = fs.readFileSync(paths(f).lastMarker, "utf8");
+  assert.match(lm, new RegExp(`^Audit-Head: ${head}$`, "m"), lm);
+  assert.match(lm, /^Audit-Full-State: (running|done)$/m, lm);
   assert.ok(S.sh(path.dirname(f.bare), "ls-remote", f.bare, `refs/heads/${BRANCH}`) !== "", "the audit branch was pushed");
 });
-test("observed: --dry-run and a rejected push write no observed.tsv", () => {
+test("observed: --dry-run and a rejected push write no observed.tsv, last-marker or not-run.txt", () => {
   const f = planned();
   assert.equal(typeof paths(f).observed, "string", "the state names observed.tsv");
+  assert.equal(typeof paths(f).lastMarker, "string", "the state names last-marker"); // #3291 D3
+  const none = () => [paths(f).observed, paths(f).lastMarker, paths(f).notRun].filter((p) => fs.existsSync(p));
   const dry = cli(f, DRY);
   assert.equal(dry.status, 0, dry.out);
-  assert.equal(fs.existsSync(paths(f).observed), false, "--dry-run writes none");
+  assert.deepEqual(none(), [], "--dry-run writes none");
   const hooks = S.tmpDir("reject-hooks");
   fs.writeFileSync(path.join(hooks, "pre-receive"), "#!/usr/bin/env bash\necho rejected-by-fixture >&2\nexit 1\n", { mode: 0o755 });
   S.sh(f.bare, "config", "core.hooksPath", hooks.replace(/\\/g, "/"));
   const r = cli(f, ["--node", "local"]);
   assert.notEqual(r.status, 0, `a rejected push fails the run: ${r.out}`);
-  assert.equal(fs.existsSync(paths(f).observed), false, "a rejected push writes none");
+  assert.deepEqual(none(), [], "a rejected push writes none");
 });
 caseEnd();

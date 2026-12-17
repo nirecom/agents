@@ -1,6 +1,6 @@
 # Test Debt Audit
 
-The test debt audit (`bin/audit-test-debt`, modules in `bin/lib/audit-test-debt/`, #2488) runs the whole suite of the default branch on one test compute node, finds the tests that fail, run too long or are too long, ties each to the change that brought it in, and proposes the result as a pull request against the test debt ledger (`tests/test-debt-ledger.tsv`).
+The test debt audit (`bin/audit-test-debt`, modules in `bin/lib/audit-test-debt/`, #2488) runs the tests of the default branch on one test compute node — each night the ones the changes since the last audit touch, and the whole suite once every 7 calendar days (#3291) — finds the tests that fail, run too long or are too long, ties each to the change that brought it in, and proposes the result as a pull request against the test debt ledger (`tests/test-debt-ledger.tsv`).
 Without it a test that already fails on the default branch blocks every session's `run_tests` until someone notices, and nobody can tell which PR broke it. The ledger's pinned failures are what lets a session's run report them as `XFAIL` ([test-result-contract.md](test-result-contract.md) "Pins from the test debt ledger").
 
 It is meant to run unattended once a day as an entry of the nightly job list that `bin/nightly-jobs` runs (runner and its installers: [qcd-kpi.md](qcd-kpi.md#nightly-runner)). The installer registers that task by default (`install/linux/audit-test-debt.sh`, `install/win/audit-test-debt.ps1`); `AUDIT_TEST_DEBT_SCHEDULE=off` makes it unregister the task, and any other value than `on` / `off` fails the step without touching the task. The task always runs the main checkout (`AGENTS_MAIN_ROOT`, else the parent of git's common dir), so an install from a linked worktree never registers the worktree's path.
@@ -8,7 +8,7 @@ The #2488 scheduled task `audit-test-debt` that ran this command alone is replac
 
 ## Command
 
-`bin/audit-test-debt [--node <name>] [--dry-run] [--force] [--file-timeout <s>] | --release-lock [--node <name>]`, run from inside the audited repository.
+`bin/audit-test-debt [--node <name>] [--dry-run] [--force] [--full] [--file-timeout <s>] | --release-lock [--node <name>]`, run from inside the audited repository.
 
 | Exit | Meaning |
 |---|---|
@@ -16,11 +16,11 @@ The #2488 scheduled task `audit-test-debt` that ran this command alone is replac
 | 1 | a stale lock, an invalid run (a HIT), a run-all batch that exited 2 or 4, a publish that did not land, or another failure |
 | 2 | usage (including `--file-timeout` above 1739), not inside a repository, an unknown test compute node, or `--node` that is not the node this host resolves |
 
-The test compute node is the one the test abstract node resolves from `TEST_COMPUTE_NODE` ([test-abstract-node.md](test-abstract-node.md)); `--node` only asserts it. `--dry-run` does everything but publish. `--force` runs even when origin's HEAD is already audited completely (see the skip below). `--file-timeout` sets `RUN_ALL_TIMEOUT_SECONDS` (default 900, at most 1739).
+The test compute node is the one the test abstract node resolves from `TEST_COMPUTE_NODE` ([test-abstract-node.md](test-abstract-node.md)); `--node` only asserts it. `--dry-run` does everything but publish. `--force` runs even when origin's HEAD is already audited completely (see the skip below). `--full` starts a new full generation without the test selection, and also disables the skip. `--file-timeout` sets `RUN_ALL_TIMEOUT_SECONDS` (default 900, at most 1739).
 
 **Why 1739.** The audit's run-all runs as the maintenance class, and a user run waits for the lanes it yields at most one file timeout plus one heartbeat (60 s) ([test-host-lanes.md](test-host-lanes.md) "The maintenance class"). That wait must stay strictly under the run-all lane wait cap of 1800 s, past which run-all exits 4; 1739 + 60 = 1799.
 
-**Skip.** Right after taking the lock, before any checkout, the audit fetches origin and reads the trailers of the tip of `origin/audit-test-debt/<node>`. When `Audit-Head` is the current `origin/HEAD` sha and `Audit-Complete` is `yes`, the run prints `already audited <sha12>; nothing to do` and exits 0. A tip without the trailers never skips.
+**Skip.** Right after taking the lock, before any checkout, the audit fetches origin with `--prune` (so a deleted audit branch no longer answers) and reads the trailers of the tip of `origin/audit-test-debt/<node>`. When `Audit-Head` is the current `origin/HEAD` sha and `Audit-Complete` is `yes`, the run prints `already audited <sha12>; nothing to do` and exits 0. A tip without the trailers never skips.
 
 ## Origin access
 
@@ -42,9 +42,10 @@ The forge lookups for pull requests keep the unwrapped git. Before any fetch, `b
 | Path | Content |
 |---|---|
 | `last-ok.tsv` | `kind<TAB>path<TAB>sha`: the last audit that saw the path clean (xfail: PASS; heavy: measured and not HARD) |
-| `last-run` | the sha of the last valid audit |
-| `observed.tsv` | `path<TAB>sha<TAB>epoch`: the last published observation of each test path. Written only after a successful publish, so the paths a run observed but could not publish run again first next time; a lost file only resets the order to plan order |
-| `not-run.txt` | the paths the last run did not reach (one per line) |
+| `last-run` | the sha of the last valid audit; read only for freshness, never as a range start |
+| `observed.tsv` | `path<TAB>sha<TAB>epoch`: the last published observation of each test path (a `SKIP` counts). Written only after a successful publish, so the paths a run observed but could not publish run again first next time; a lost file makes every plan path count as not yet observed, so the next run targets all of them, in plan order |
+| `not-run.txt` | the paths the last published run did not reach (one per line); written only after a successful publish |
+| `last-marker` | the trailers of the last commit this host published; the generation record when the audit branch has none (deleted, or an old tip). Written only after a successful publish |
 | `durations/` | this node's own duration ledger (`RUN_ALL_DUR_DIR`), so the audit's measurements never mix with sessions'. Lanes stay under `RUN_ALL_CACHE_DIR`, so the host-wide lane cap is shared with sessions |
 | `lock` | `{pid, startedAt}` of the running audit |
 | `checkout/` | the linked worktree the suite runs in |
@@ -58,19 +59,28 @@ The state is local to the host. Keeping it on a test compute node that does not 
 
 ## One run
 
-1. The path list: `tests/run-all.sh --print-plan --all` in the checkout; its `plan` rows' path column is the whole set the suite would run.
-2. The suite in batches (`runSuiteBatches`), each a `tests/run-all.sh --deadline <s> <paths…>` through `runSuite` with `TEST_LANES_CLASS=maintenance`. The paths not yet observed at HEAD in `observed.tsv` come first, then the rest; inside each group the oldest observation first (never observed is the oldest), ties in plan order. A batch is 200 paths (`BATCH_FILES`). Each run reads the checkout's committed ledger, so already pinned failures report as `XFAIL`.
-3. The run deadline is 20 h from the start (`RUN_DEADLINE_MS`). A batch starts only while the time left covers the longest batch so far (2 h before any batch finished), and gets the time left as its `--deadline`; a 23 h watchdog (`WATCHDOG_MS`) bounds the whole run. A batch that exits 0, 1 or 77 is completed. One that exits 3 (its deadline) or is killed by the watchdog, and every batch not started, is not run: its paths are reported as `not run: <n> (rotated to the next run)`, listed in `not-run.txt`, and come first next time because they stay unobserved. A batch exiting 2 or 4 aborts the run (exit 1, nothing published).
-4. A column-0 `HIT:` line in the plan or a completed batch makes the run invalid: the HIT lines are printed with the checkout, repository and state paths replaced by `<dir>`, the exit is 1, and neither the ledger nor the state changes.
-5. Each FAIL that did not time out is re-run once through `runFile`, so a failure is pinned only when it reproduces. A re-run that could not finish before the watchdog is not started and is reported `not-rerun`.
-6. The xfail, heavy and long judgments below build the next ledger. A row whose case name is not a safe case name (the same check as the run's own pins) is dropped before validation with `dropped unsafe case: <path>`, once per path, and its diff line is never printed, so an unchecked string from `cases.tsv` never reaches a pushed ledger. The ledger is then validated and printed as a diff (`test debt ledger diff (test compute node <node>, <sha>):`, then `- row` / `+ row`, or `(no change)`).
-7. Unless `--dry-run`, it is published; only a publish that lands writes `observed.tsv` (the paths of the completed batches at HEAD), then `last-ok.tsv` and `last-run`. A publish that does not land prints the last diff and exits 1 with no state written. `--dry-run` writes `last-ok.tsv` and `last-run`, never `observed.tsv`.
+1. The mode (`generation.js`). Why: a whole suite every night costs a node most of a day although most nights change few tests, so a night runs what the change touches and the whole suite is covered once per generation. The generation record (the five full trailers, below) is read from the audit branch's tip, else from `last-marker`; the delta origin is the tip's `Audit-Head`, else `last-marker`'s, and is usable only when it resolves to a commit (`rev-parse --verify`) that is an ancestor of HEAD (`merge-base --is-ancestor`).
+
+   | Condition | Mode |
+   |---|---|
+   | `--full`, no record, an unusable origin, or a `done` generation started 7 or more host-local calendar days before this run | a new full generation (`running`, started now at HEAD) |
+   | a `running` generation | the same generation, continued (full) |
+   | otherwise | a delta run from the origin |
+
+   The run prints `delta run from <sha12>: <n> of <m> path(s)` or `full generation (new|continued): <n> of <m> path(s)`.
+2. The path list: `tests/run-all.sh --print-plan --all` in the checkout; its `plan` rows' path column is the whole set the suite could run. The targets (`targets.js`) are the plan paths in the union of: (i) the paths not observed in the generation (no `observed.tsv` row, or one older than `Audit-Full-Started`; a new generation observes nothing yet, so it runs the whole plan); (ii) the tests `bin/select-tests.sh <origin>` relates to the change since the origin (not run in a new generation, nor when the origin is HEAD); (iii) this node's xfail rows of the latest base ledger with the audit branch's delta laid on it, so a pin is re-checked every night; (iv) the paths in `not-run.txt`. A selection that exits non-zero, cannot start, or passes its 30 min timeout fails the run (exit 1, nothing published) with `fix it or run with --full`, because an empty answer must mean "no related test".
+3. The targets in batches (`runSuiteBatches`), each a `tests/run-all.sh --deadline <s> <paths…>` through `runSuite` with `TEST_LANES_CLASS=maintenance`. The paths not yet observed in the generation come first, then the rest; inside each group the oldest observation first (never observed is the oldest), ties in plan order. A batch is 200 paths (`BATCH_FILES`). Each run reads the checkout's committed ledger, so already pinned failures report as `XFAIL`.
+4. The run deadline is 20 h from the start (`RUN_DEADLINE_MS`). A batch starts only while the time left covers the longest batch so far (2 h before any batch finished), and gets the time left as its `--deadline`; a 23 h watchdog (`WATCHDOG_MS`) bounds the whole run. A batch that exits 0, 1 or 77 is completed. One that exits 3 (its deadline) or is killed by the watchdog, and every batch not started, is not run: its paths are reported as `not run: <n> (rotated to the next run)`, listed in `not-run.txt`, and come first next time because they stay unobserved. A batch exiting 2 or 4 aborts the run (exit 1, nothing published).
+5. A column-0 `HIT:` line in the plan or a completed batch makes the run invalid: the HIT lines are printed with the checkout, repository and state paths replaced by `<dir>`, the exit is 1, and neither the ledger nor the state changes.
+6. Each FAIL that did not time out is re-run once through `runFile`, so a failure is pinned only when it reproduces. A re-run that could not finish before the watchdog is not started and is reported `not-rerun`.
+7. The xfail, heavy and long judgments below build the next ledger. A row whose case name is not a safe case name (the same check as the run's own pins) is dropped before validation with `dropped unsafe case: <path>`, once per path, and its diff line is never printed, so an unchecked string from `cases.tsv` never reaches a pushed ledger. The ledger is then validated and printed as a diff (`test debt ledger diff (test compute node <node>, <sha>):`, then `- row` / `+ row`, or `(no change)`).
+8. A `running` generation turns `done` at HEAD (`Audit-Full-Done-Head`) once every plan path was seen in this run or observed since `Audit-Full-Started`. Unless `--dry-run`, the ledger is published with the trailers; only a publish that lands writes `observed.tsv` (the paths of the completed batches at HEAD, `SKIP` included), `not-run.txt` and `last-marker`, then `last-ok.tsv` and `last-run`. A publish that does not land prints the last diff and exits 1 with no state written, so the next run repeats the same mode and targets. `--dry-run` writes `last-ok.tsv` and `last-run`, never `observed.tsv`, `not-run.txt` or `last-marker`.
 
 The rotation is local to the host: test compute nodes share only the published `Audit-Complete` marker, never their `observed.tsv`. Output names only repository-relative paths, never a host name or an absolute path.
 
 ## Judgments
 
-Each judgment replaces only this node's rows of its kind whose path this run observed; a not-run path keeps its row, and other nodes' rows stay. Observed means: for xfail, a path a completed batch reported `PASS`, `FAIL`, `XFAIL`, `XPASS`, `TIMEOUT` or `UNRUNNABLE`; for heavy, a path the duration judgment measured or that timed out; for long, every path, as it is judged from the HEAD tree alone. An unchanged result leaves the ledger untouched.
+Each judgment replaces only this node's rows of its kind whose path this run observed; a not-run path keeps its row, and other nodes' rows stay. Observed means: for xfail, a path a completed batch reported `PASS`, `FAIL`, `XFAIL`, `XPASS`, `TIMEOUT` or `UNRUNNABLE`; for heavy, a path the duration judgment measured or that timed out; for long, every path, as it is judged from the HEAD tree alone. A `SKIP` (the file skipped itself) counts as observed for the generation and the completeness, but is never judged, so it neither adds nor removes a row. An unchanged result leaves the ledger untouched.
 
 | Kind | Observation | Ledger result |
 |---|---|---|
@@ -90,8 +100,8 @@ Each judgment replaces only this node's rows of its kind whose path this run obs
 
 A row's `range` is `<from12>..<to12>` or `baseline`:
 
-- xfail: from the path's `last-ok.tsv` sha, else from `last-run`, else `baseline` (the first audit cannot tell).
-- heavy: from the path's `last-ok.tsv` sha; otherwise it waits until the samples reach the minimum and then takes `baseline`.
+- xfail: from the path's `last-ok.tsv` sha, else the sha of its last `observed.tsv` observation, else `Audit-Full-Done-Head` (the last head where the whole plan had been observed), else `baseline` (no audit could have seen it). `last-run` is never a start: a delta run did not run the path at that sha.
+- heavy: the same order; with none of them it waits until the samples reach the minimum and then takes `baseline`.
 - long: `git log --follow` newest first to the first commit still within HARD, up to HEAD; a file over HARD since its creation takes its creation commit; a walk over 500 commits gives `baseline`.
 
 `prs` lists the references of the range's `git log --first-parent` commits: `(#N)` in a subject (GitHub) and `See merge request <path>!N` in a body (GitLab). With no reference it is the short sha of the oldest commit; `baseline` gives `-`. Only git is read, never a forge API.
@@ -103,6 +113,16 @@ A row's `range` is `<from12>..<to12>` or `baseline`:
 The ledger is the only file the audit commits: fetch the base branch, detach at `origin/<base>`, write the ledger, and commit it alone as `test debt ledger: audit of test compute node <node>`. It is pushed to `audit-test-debt/<node>` with `--force-with-lease=<branch>:<remote sha>`, never to the base branch. When the audit's checkout has no git identity (a scheduled run), it sets a local one there.
 
 **Trailers.** Every publish commit carries `Audit-Head: <audited sha>`, `Audit-Complete: yes|no` and `Audit-Not-Run: <n>`. `yes` means every plan path was observed at that sha, either in this run or in an earlier run whose publish landed (`observed.tsv`), so one audit of a HEAD may span several runs. The skip reads these trailers.
+
+The full generation record follows as five trailers, written together or not at all; a tip whose five are missing or malformed has no record (a new generation starts):
+
+| Trailer | Value |
+|---|---|
+| `Audit-Mode` | `full` or `delta`: what this run was |
+| `Audit-Full-Started` | epoch seconds the generation began |
+| `Audit-Full-Start-Head` | the HEAD sha the generation began at |
+| `Audit-Full-State` | `running` until every plan path has been observed in the generation, then `done` |
+| `Audit-Full-Done-Head` | the HEAD sha of the last generation that reached `done`, or `none` |
 
 **Branch delta.** Each publish starts from the latest base ledger, not the checkout's. When the branch has an open PR, or its tip is not yet merged into the base, the branch's own change since its merge-base with the base (rows added, changed or removed) is laid onto the latest base ledger key by key; a key the base itself changed since that merge-base keeps the base's row. The audit's verdicts on the observed paths then apply on top. So a later push, from this run or another host, never drops a change already on the PR. No merge-base fails the run instead of dropping the change.
 

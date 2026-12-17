@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/lib/audit-test-debt/checkout.js, bin/lib/audit-test-debt/update.js, bin/lib/audit-test-debt/pr.js
-// Tags: TL2, scope:issue-specific, test-debt, audit, ledger, run-path-normalisation
+// Tags: TL2, scope:issue-specific, test-debt, audit, ledger, run-path-normalisation, full-generation
 // #2488 commit 3 — the test debt audit: checkout.js's guard before `git clean` (protection test) is here; the
 // update.js / pr.js cases live in ./feature-2488-audit-test-debt/update-pr.js. Split from
 // ./feature-2488-audit-test-debt.js for its time budget. Each refusal must throw, never run `clean`, and leave
@@ -90,3 +90,4 @@ test("checkout prepare: a linked worktree of another repo at <state>/checkout is
 caseEnd();
 
 require("./feature-2488-audit-test-debt/update-pr");
+require("./feature-2488-audit-test-debt/trailers-pr");
