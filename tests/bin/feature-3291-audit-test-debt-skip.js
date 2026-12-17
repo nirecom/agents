@@ -62,3 +62,49 @@ test("audit: a SKIP-reported path keeps its xfail row, is written to observed.ts
   assert.deepEqual([t("Audit-Full-State"), t("Audit-Full-Done-Head")], ["done", f.h1], `the generation is done\n${ctx}`);
 });
 caseEnd();
+
+// Git Bash on Windows may name a path through a mount (%TEMP% as /tmp): `cygpath -u` prints that form.
+const NO_MOUNT = D.mountForm(require("node:os").tmpdir()) ? false : "needs a Git Bash mount over the temp dir (Windows)";
+
+caseBegin("delta-audit-mount-form-plan-paths", "bin/lib/audit-test-debt/audit.js");
+test("audit (delta): --print-plan paths in the mount form still select and run exactly the changed test, repo-relative", { skip: NO_MOUNT }, () => {
+  const f = D.deltaRepo();
+  D.observeAll(f, ["tests/a.sh", "tests/b.sh"]);
+  const mount = D.mountForm(f.p.checkout);
+  assert.ok(mount, `the checkout ${f.p.checkout} has a mount form`);
+  const tan = D.logTan(["tests/a.sh", "tests/b.sh"]);
+  const run = tan.runSuite;
+  tan.runSuite = (req) => {
+    if (!req.args.includes("--print-plan")) return run(req);
+    assert.equal(path.resolve(req.cwd), path.resolve(f.p.checkout), "the plan is listed in the audit's checkout");
+    return { status: 0, stderr: "", stdout: ["tests/a.sh", "tests/b.sh"].map((x, i) => `plan\t${i + 1}\t1\t${mount}/${x}\tTL2`).join("\n") + "\n" };
+  };
+  const selectLaunch = () => ({ status: 0, stdout: `${mount}/tests/b.sh\n`, stderr: "", signal: null });
+  const r = D.runAudit(f, { tan, dryRun: true, selectLaunch });
+  const ctx = `${r.error || ""}\n${r.lines.join("\n")}`;
+  assert.equal(r.code, 0, ctx);
+  assert.deepEqual(D.ran(tan), ["tests/b.sh"], ctx);
+  assert.ok(r.lines.some((l) => /: 1 of 2 path\(s\)$/.test(l)), ctx);
+});
+caseEnd();
+
+caseBegin("rel-to-mount-form", "bin/lib/audit-test-debt/lines.js");
+test("relTo(Windows-form root): the mount form under the root becomes checkout-relative; drive and MSYS forms keep working", { skip: NO_MOUNT }, () => {
+  const root = S.tmpDir("relm");
+  const mount = D.mountForm(root);
+  const fwd = root.replace(/\\/g, "/");
+  const msys = fwd.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+  const rel = L().relTo(root);
+  const rows = [[`${mount}/tests/x.sh`, "tests/x.sh"], [`${mount}/./tests/y.js`, "tests/y.js"], [`${fwd}/tests/x.sh`, "tests/x.sh"],
+    [`${root}\\tests\\x.sh`, "tests/x.sh"], [`${msys}/tests/x.sh`, "tests/x.sh"], ["tests/x.sh", "tests/x.sh"]];
+  for (const [input, want] of rows) assert.equal(rel(input), want, input);
+});
+test("relTo(Windows-form root): a mount-form path outside the root (a prefix-named sibling included) is left unchanged", { skip: NO_MOUNT }, () => {
+  const root = S.tmpDir("relo");
+  const mount = D.mountForm(root);
+  const rel = L().relTo(root);
+  for (const input of [`${mount}-sib/tests/x.sh`, `${mount}x/tests/x.sh`, `${path.posix.dirname(mount)}/elsewhere/tests/x.sh`]) {
+    assert.equal(rel(input), input, input);
+  }
+});
+caseEnd();

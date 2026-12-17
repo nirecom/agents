@@ -11,6 +11,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const S = require("./feature-2488-audit-test-debt/_shared");
+const D = require("./feature-2488-audit-test-debt/_delta");
 // Assumed interface (the detail plan names none for generation.js). full record = {mode, started (epoch s, Number),
 // startHead, state: running|done, doneHead: <sha>|"none"}.
 //   calendarDays(fromEpoch, toEpoch) -> local calendar days between; decideMode({full, record, originUsable,
@@ -100,6 +101,38 @@ test("pickRecord: a deleted branch (no tip) with only last-marker takes both fro
 });
 test("pickRecord: neither tip nor last-marker -> no record, no origin", () => {
   assert.deepEqual(G().pickRecord({ tip: null, lastMarker: null }), { record: null, origin: null });
+});
+caseEnd();
+
+caseBegin("audit-deleted-branch-uses-last-marker", "bin/lib/audit-test-debt/generation.js");
+// deletedBranchRepo(withMarker) — deltaRepo whose audit branch is deleted on origin; withMarker: last-marker holds h0's done record.
+const deletedBranchRepo = (withMarker) => {
+  const f = D.deltaRepo();
+  S.sh(f.bare, "branch", "-D", D.BRANCH);
+  D.observeAll(f, ["tests/a.sh", "tests/b.sh"]);
+  if (withMarker) fs.writeFileSync(f.p.lastMarker, `${D.trailers({ head: f.h0, complete: "yes", started: f.started })}\n`);
+  return f;
+};
+test("audit: with the audit branch deleted, last-marker's done record and Audit-Head make a delta run from it", () => {
+  const f = deletedBranchRepo(true);
+  const tan = D.logTan(["tests/a.sh", "tests/b.sh"]);
+  const seen = [];
+  const r = D.runAudit(f, { tan, dryRun: true, selectLaunch: (req) => { seen.push(req); return { status: 0, stdout: "tests/b.sh\n", stderr: "", signal: null }; } });
+  const ctx = `${r.error || ""}\n${r.lines.join("\n")}`;
+  assert.equal(r.code, 0, ctx);
+  assert.ok(r.lines.some((l) => l.startsWith(`delta run from ${S.short(f.h0)}`)), ctx);
+  assert.equal(seen.length, 1, ctx);
+  assert.ok(seen[0].args.includes(f.h0), `origin = last-marker's Audit-Head: ${JSON.stringify(seen[0].args)}`);
+  assert.deepEqual(D.ran(tan), ["tests/b.sh"], ctx);
+});
+test("audit: with the audit branch deleted and no last-marker, a new full generation runs the whole plan", () => {
+  const f = deletedBranchRepo(false);
+  const tan = D.logTan(["tests/a.sh", "tests/b.sh"]);
+  const r = D.runAudit(f, { tan, dryRun: true, selectLaunch: D.noLaunch });
+  const ctx = `${r.error || ""}\n${r.lines.join("\n")}`;
+  assert.equal(r.code, 0, ctx);
+  assert.ok(r.lines.some((l) => l.startsWith("full generation (new)")), ctx);
+  assert.deepEqual(D.ran(tan), ["tests/a.sh", "tests/b.sh"], ctx);
 });
 caseEnd();
 

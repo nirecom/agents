@@ -4,6 +4,8 @@
 // FAIL lines are read by test-runner's parseFailingTests / parseFailingExits, so the audit and the
 // runner never disagree on what failed.
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { bashPath } = require("../bash-path");
 
 const { parseFailingTests, parseFailingExits } =
   require(path.join(__dirname, "..", "..", "worker-dispatch", "workers", "test-runner.js"));
@@ -20,8 +22,28 @@ const SKIP_RE = /^SKIP: (\S+)\s*$/;
 const driveCanon = (s) => s.replace(/^([A-Za-z]):(?=\/|$)/, (_, d) => `/${d.toLowerCase()}`)
   .replace(/^\/([A-Za-z])(?=\/|$)/, (_, d) => `/${d.toLowerCase()}`);
 
+const MOUNT_FORM = /^\/(?![A-Za-z](\/|$))/;
+const mountCache = new Map();
+
+// mountPrefix(root) -> on win32, root as the audit's Git Bash names it (`cygpath -u`, a mount such as /tmp
+// included) plus "/", once per root; null elsewhere. A failure throws: a path left absolute would drop tests.
+function mountPrefix(root) {
+  if (process.platform !== "win32") return null;
+  if (!mountCache.has(root)) {
+    const r = spawnSync(bashPath(), ["-c", 'cygpath -u "$1"', "_", root],
+      { encoding: "utf8", timeout: 30000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const out = String(r.stdout || "").trim();
+    if (r.error || r.status !== 0 || !out.startsWith("/")) {
+      const why = r.error ? r.error.code || r.error.message : `exit ${r.status}`;
+      throw new Error(`Git Bash's form of the checkout path is unknown (cygpath -u: ${why}); nothing is published`);
+    }
+    mountCache.set(root, out.replace(/\/+$/, "") + "/");
+  }
+  return mountCache.get(root);
+}
+
 // relTo(root) -> the one path normaliser of this module: a run-all path made checkout-relative
-// ("\" -> "/", the root prefix and every leading "./" removed). No root: paths pass through unchanged.
+// ("\" -> "/", the root prefix in drive, MSYS or mount form and every leading "./" removed). No root: unchanged.
 function relTo(root) {
   if (root === undefined || root === null || root === "") return (p) => p;
   const prefix = driveCanon(String(root).replace(/\\/g, "/")).replace(/\/+$/, "") + "/";
@@ -29,6 +51,10 @@ function relTo(root) {
     let s = String(p).replace(/\\/g, "/");
     const c = driveCanon(s);
     if (c.startsWith(prefix)) s = c.slice(prefix.length);
+    else if (MOUNT_FORM.test(s)) {
+      const m = mountPrefix(String(root));
+      if (m && s.startsWith(m)) s = s.slice(m.length);
+    }
     while (s.startsWith("./")) s = s.slice(2);
     return s;
   };

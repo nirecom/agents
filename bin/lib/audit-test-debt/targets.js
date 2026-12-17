@@ -25,14 +25,10 @@ function changedTests({ checkoutDir, sha, launch, timeoutMs = SELECT_TIMEOUT_MS 
     throw new Error(`the test selection (bin/select-tests.sh) failed: ${why}; nothing is published — fix it or run with --full`);
   }
   const rel = relTo(checkoutDir);
-  // Git Bash may answer through a mount (%TEMP% as /tmp), which shares only the checkout's last segments with it.
-  const tail = `/${path.basename(path.dirname(checkoutDir))}/${path.basename(checkoutDir)}/`;
   const inCheckout = (line) => {
     const p = rel(line);
-    if (!/^(\/|[A-Za-z]:)/.test(p)) return p;
-    const at = p.indexOf(tail);
-    if (at < 0) throw new Error("bin/select-tests.sh answered a path outside the checkout; nothing is published — fix it or run with --full");
-    return p.slice(at + tail.length);
+    if (/^(\/|[A-Za-z]:)/.test(p)) throw new Error("bin/select-tests.sh answered a path outside the checkout; nothing is published — fix it or run with --full");
+    return p;
   };
   return [...new Set(String(r.stdout || "").split(/\r?\n/).filter((l) => l.trim() !== "").map((l) => inCheckout(l.trim())))];
 }

@@ -107,4 +107,15 @@ function plantingTan(secs) {
 const tipOf = (f) =>S.sh(f.bare, "rev-parse", BRANCH);
 const noLaunch = () => assert.fail("the selection tool must not be called");
 
-module.exports = { BRANCH, PASSING, trailers, deltaRepo, observeAll, logTan, plantingTan, ran, runAudit, tipOf, noLaunch };
+// mountForm(winPath) -> what Git Bash's `cygpath -u` prints for winPath when that is a mount form (not "/<drive>/..."),
+// else null (not Windows, no cygpath, or no mount over the path): the caller skips then.
+function mountForm(winPath) {
+  if (process.platform !== "win32") return null;
+  const r = spawnSync(require("../../../bin/lib/bash-path").bashPath(), ["-c", 'cygpath -u "$1"', "_", winPath],
+    { encoding: "utf8", timeout: 30000, windowsHide: true });
+  const out = String(r.stdout || "").trim();
+  return r.status === 0 && out.startsWith("/") && !/^\/[A-Za-z](\/|$)/.test(out) ? out : null;
+}
+
+module.exports = { BRANCH, PASSING, trailers, deltaRepo, observeAll, logTan, plantingTan, ran, runAudit, tipOf, noLaunch,
+  mountForm };

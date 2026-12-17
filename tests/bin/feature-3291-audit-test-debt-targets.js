@@ -107,6 +107,26 @@ test("changedTests: an answered path outside the checkout throws, never a silent
 });
 caseEnd();
 
+// The checkout is a direct child of the temp dir, so on Windows its mount form is /tmp/<checkout basename>.
+const NO_MOUNT = D.mountForm(require("node:os").tmpdir()) ? false : "needs a Git Bash mount over the temp dir (Windows)";
+caseBegin("changed-tests-mount-child-checkout", "bin/lib/audit-test-debt/targets.js");
+test("changedTests: a checkout directly under the mount answered as /<mount>/<basename>/tests/x.sh gives tests/x.sh", { skip: NO_MOUNT }, () => {
+  const dir = S.tmpDir("chgm");
+  const mount = D.mountForm(dir);
+  assert.equal(path.posix.basename(mount), path.basename(dir), mount);
+  const got = T().changedTests({ checkoutDir: dir, sha: H, launch: okLaunch(`${mount}/tests/x.sh\n`, []) });
+  assert.deepEqual([...got], ["tests/x.sh"]);
+});
+test("changedTests: a sibling under the same mount (a prefix-named one included) still throws", { skip: NO_MOUNT }, () => {
+  const changedTests = T().changedTests;
+  const dir = S.tmpDir("chgs");
+  const mount = D.mountForm(dir);
+  for (const line of [`${mount}-sib/tests/x.sh`, `${path.posix.dirname(mount)}/elsewhere/tests/x.sh`]) {
+    assert.throws(() => changedTests({ checkoutDir: dir, sha: H, launch: okLaunch(`${line}\n`, []) }), /outside the checkout/, line);
+  }
+});
+caseEnd();
+
 caseBegin("delta-audit-selection-failure-publishes-nothing", "bin/lib/audit-test-debt/targets.js");
 test("audit (delta): a selection tool exiting 1 / 4 / 6, failing to spawn, timing out or killed by a signal fails the run; nothing is published", () => {
   const timedOut = { status: null, signal: "SIGTERM", error: Object.assign(new Error("spawnSync ETIMEDOUT"), { code: "ETIMEDOUT" }) };
@@ -120,7 +140,9 @@ test("audit (delta): a selection tool exiting 1 / 4 / 6, failing to spawn, timin
     const r = D.runAudit(f, { tan, selectLaunch: () => { called++; return Object.assign({ stdout: "", stderr: "x", signal: null }, res); } });
     const ctx = `${JSON.stringify(res)} ${r.error || ""}\n${r.lines.join("\n")}`;
     assert.equal(called, 1, `the selection tool ran once: ${ctx}`);
-    assert.notEqual(r.code, 0, `the run fails: ${ctx}`);
+    // In process audit() throws (cli.js turns the throw into the exit code), so the failure must be the selection tool's.
+    assert.equal(r.code, null, `the run fails: ${ctx}`);
+    assert.match(String(r.error && r.error.message), /the test selection \(bin\/select-tests\.sh\) failed/, ctx);
     assert.equal(D.tipOf(f), tip, `nothing is pushed: ${ctx}`);
     assert.deepEqual(tan.batches, [], `no batch runs: ${ctx}`);
     assert.equal(fs.existsSync(f.p.lastMarker), false, `no last-marker: ${ctx}`);
@@ -138,6 +160,19 @@ test("audit (delta): the selection tool gets the tip's Audit-Head; changed plus 
   assert.equal(seen.length, 1, ctx);
   assert.ok(seen[0].args.includes(f.h0), `origin = the tip's Audit-Head: ${JSON.stringify(seen[0].args)}`);
   assert.deepEqual(D.ran(tan), ["tests/b.sh", "tests/c.sh"], ctx);
+});
+test("audit (delta, published): a delta run that publishes records this run's HEAD in last-run", () => {
+  const f = D.deltaRepo();
+  D.observeAll(f, ["tests/a.sh", "tests/b.sh"]);
+  fs.writeFileSync(f.p.lastRun, `${f.h0}\n`);
+  const tip = D.tipOf(f);
+  const tan = D.logTan(["tests/a.sh", "tests/b.sh"]);
+  const r = D.runAudit(f, { tan, selectLaunch: () => ({ status: 0, stdout: "tests/b.sh\n", stderr: "", signal: null }) });
+  const ctx = `${r.error || ""}\n${r.lines.join("\n")}`;
+  assert.equal(r.code, 0, ctx);
+  assert.ok(r.lines.some((l) => l.startsWith("delta run from ")), `a delta run: ${ctx}`);
+  assert.notEqual(D.tipOf(f), tip, `published: ${ctx}`);
+  assert.equal(fs.readFileSync(f.p.lastRun, "utf8").trim(), f.h1, `last-run = this run's HEAD: ${ctx}`);
 });
 test("audit --full: no selection tool call, every plan path runs, even with a recent done generation", () => {
   const f = D.deltaRepo();
