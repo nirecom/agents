@@ -81,15 +81,18 @@ test("batch: parsePlan table", () => {
     else assert.deepEqual(B.parsePlan(input), want, name);
   }
 });
-test("batch: paths unobserved at HEAD come first, each group oldest epoch first, ties in plan order", () => {
+// #3291 D5: orderPaths(paths, observed, genStartEpoch) — the sha no longer matters; a path unobserved in the
+// generation (no row, or epoch < Audit-Full-Started) comes first.
+test("batch: paths unobserved in the generation come first, each group oldest epoch first, ties in plan order", () => {
   const B = S.lib("batch");
   const head = "a".repeat(40);
   const old = "b".repeat(40);
+  const genStart = 20;
   const observed = new Map([["tests/p1.sh", { sha: head, epoch: 100 }], ["tests/p2.sh", { sha: old, epoch: 50 }],
     ["tests/p4.sh", { sha: old, epoch: 10 }], ["tests/p5.sh", { sha: head, epoch: 5 }]]);
   const plan = ["tests/p1.sh", "tests/p2.sh", "tests/p3.sh", "tests/p4.sh", "tests/p5.sh", "tests/p6.sh"];
-  assert.deepEqual(B.orderPaths(plan, observed, head),
-    ["tests/p3.sh", "tests/p6.sh", "tests/p4.sh", "tests/p2.sh", "tests/p5.sh", "tests/p1.sh"]);
+  assert.deepEqual(B.orderPaths(plan, observed, genStart),
+    ["tests/p3.sh", "tests/p6.sh", "tests/p5.sh", "tests/p4.sh", "tests/p2.sh", "tests/p1.sh"]);
 });
 test("batch/run: the approved constants are BATCH_FILES 200, RUN_DEADLINE_MS 20 h, WATCHDOG_MS 23 h", () => {
   const H = 3600 * 1000;
