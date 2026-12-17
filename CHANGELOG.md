@@ -564,3 +564,7 @@ Changes: The conversation-language directive is no longer attached to other hook
 ### FEATURE: PR #3293 (2026-12-17)
 Background: feat(#3291): run the nightly test debt audit on changed tests only, with a weekly full run
 Changes: The nightly test debt audit now runs only the tests affected by recent changes, with a full run once a week.
+
+### FEATURE: PR #3289 (2026-12-17)
+Background: feat(#3275): move SKILL.md branching into deterministic CLIs and trim...
+Changes: Workflow skills and the always-loaded rules take up less context: step branching is now decided by commands instead of long prompt text. The workflow steps themselves are unchanged.;When a review stops because its round limit is reached, the message now says so and names the ways to continue, instead of reporting an unfinished ledger.
