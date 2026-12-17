@@ -21,18 +21,20 @@ DET_ROWS=(
   'skills/review-code-codex/SKILL.md|Do \*\*not\*\* spawn a subagent|excl:negated-launch'
   'skills/review-plan-codex/SKILL.md|launching reviewer subagent|inv:8'
   'skills/review-plan-security/SKILL.md|launch .plan-security-reviewer. subagent|inv:9'
-  'skills/review-tests/SKILL.md|launch .test-reviewer. subagent|inv:10b'
+  'skills/review-tests/SKILL.md|launch .test-reviewer. in the foreground|inv:10b'
   'skills/survey-code/SKILL.md|When invoked as a parallel Agent subagent|excl:invoked-side'
   'skills/survey-history/SKILL.md|When invoked as a parallel Agent subagent|excl:invoked-side'
   'skills/survey-history/SKILL.md|When invoked as a subagent, do NOT emit|excl:invoked-side'
   'skills/sweep-tests/SKILL.md|^STE-4\. |inv:17'
   'skills/write-code/SKILL.md|^WCD-4\. |inv:1'
-  'skills/write-tests/SKILL.md|^WT-7\. |excl:no-inventory-row'
+  'skills/write-tests/SKILL.md|^WT-7\. |inv:2'
   'skills/_shared/codex-review-loop/exit-codes.md|silently launch .REVIEWER_AGENT. subagent|excl:no-inventory-row'
   'skills/_shared/jev-two-stage-judge.md|subagent_type.{0,4}<SUBAGENT>|inv:5'
   'skills/_shared/judge-task-complexity.md|before launching a subagent\. Not invoked via the Skill tool|excl:rubric-not-launch'
   'skills/_shared/worker-dispatch.md|LLM subagent \(Task tool|excl:naming-convention'
   'agents/survey-history.md|When invoked as a parallel Agent subagent|excl:invoked-side'
+  'skills/update-progress/SKILL.md|do not delegate it to a subagent|excl:negated-launch'
+  'agents/supervisor-audit.md|you are launched only for a run routed to the subagent|excl:invoked-side'
 )
 
 # det_hits <root> -> "file:line:text" per detection hit; lines naming the section are references, not launches.

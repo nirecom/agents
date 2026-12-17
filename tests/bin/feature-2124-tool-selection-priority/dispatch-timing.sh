@@ -1,5 +1,5 @@
 # tests/bin/feature-2124-tool-selection-priority/dispatch-timing.sh
-# Tests: skills/write-code/SKILL.md, rules/shell-commands.md
+# Tests: skills/write-code/SKILL.md, rules/shell-commands.md, agents/code-writer.md
 # Tags: rules, prompt, dispatch, orthogonality, scope:issue-specific, pwsh-not-required, TL2
 
 # U6 / U7: the write-code dispatch site orders the Read on the RIGHT TIMING, IN THE BLOCK
@@ -14,7 +14,8 @@ STEP_MARKER_ERE='^(## |[A-Za-z][A-Za-z0-9]*-[0-9]+[a-z]*\.)'
 # that puts it a line or two into the step body.
 dispatch_block() { # <skill-file> -> the general-purpose dispatch block, or empty
     local f="$1" n total start rel end
-    [ -f "$f" ] || return 0
+    # #3275: a named agent definition IS its whole dispatch block -- the body after frontmatter.
+    [ -f "$f" ] || return 0; case "$f" in */agents/*.md) awk 'n >= 2 { print } /^---$/ { n++ }' "$f"; return 0 ;; esac
     n="$(grep -n -m1 -E 'mode: *"default"' "$f" 2>/dev/null | cut -d: -f1)"
     [ -n "$n" ] || return 0
     total="$(wc -l < "$f" | tr -d ' ')"
@@ -77,7 +78,7 @@ u6_write_code_site_updated() {
         ROWS=$((ROWS + 1))
         assert_eq "U6[$id]: $label" "yes" "$(dispatch_timing_updated "$SCRIPT_CHECKOUT_ROOT/$file")"
     done <<'U6_CASES'
-write-code#skills/write-code/SKILL.md#WCD-4 orders the Read before the first Bash command AND before writing a file
+code-writer#agents/code-writer.md#the code-writer agent (WCD-4's directives since #3275) orders the Read before the first Bash command AND before writing a file
 U6_CASES
 }
 
@@ -157,8 +158,8 @@ dispatch_block_reads_rule() { # <skill-file> <rule-path> -> yes|no
 }
 
 u6c_wcd4_rule_read() {
-    assert_eq "U6c: WCD-4 orders a Read of rules/ops.md inside the dispatch block" \
-        "yes" "$(dispatch_block_reads_rule "$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md" "rules/ops.md")"
+    assert_eq "U6c: agents/code-writer.md (WCD-4's directives since #3275) orders a Read of rules/ops.md" \
+        "yes" "$(dispatch_block_reads_rule "$SCRIPT_CHECKOUT_ROOT/agents/code-writer.md" "rules/ops.md")"
 }
 
 # U6g -- NEGATIVE CONTROL for dispatch_block_reads_rule: the SAME predicate must answer "no"
@@ -224,8 +225,8 @@ u_al_a_layer_heading() {
     ROWS=$((ROWS + 1))
     # heading_lineno() matches a WHOLE line (grep -Fx), so the literal here must be the exact
     # heading text in skills/write-code/SKILL.md, not merely a prefix of it.
-    assert_eq "UAL[heading]: write-code/SKILL.md still carries the referenced A-layer language essence heading" \
-        "yes" "$([ "$(heading_lineno "$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md" '## A-layer language essence (complement of B-layer — zero overlap with `rules/coding/*.md`)')" != "0" ] && echo yes || echo no)"
+    assert_eq "UAL[heading]: write-code/SKILL.md or agents/code-writer.md carries the referenced A-layer language essence heading" \
+        "yes" "$([ "$(heading_lineno "$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md" '## A-layer language essence (complement of B-layer — zero overlap with `rules/coding/*.md`)')$(heading_lineno "$SCRIPT_CHECKOUT_ROOT/agents/code-writer.md" '## A-layer language essence (complement of B-layer — zero overlap with `rules/coding/*.md`)')" != "00" ] && echo yes || echo no)"
 }
 
 # U6i (#2140/#2141 review finding C2): TIMING/ORDERING for dispatch_block_reads_rule. Presence +
@@ -273,8 +274,8 @@ u6i_dispatch_reads_rule_ordering() {
         assert_eq "U6i[$id]: real dispatch site timing for $rule" \
             "$want" "$(dispatch_block_reads_rule_ordered "$SCRIPT_CHECKOUT_ROOT/$file" "$rule" "$timing")"
     done <<U6I_REAL_CASES
-wcd4-ops#skills/write-code/SKILL.md#rules/ops.md#$OPS_TIMING_ERE#yes
-wcd4-coding#skills/write-code/SKILL.md#rules/coding.md#$CODING_TIMING_ERE#yes
+code-writer-ops#agents/code-writer.md#rules/ops.md#$OPS_TIMING_ERE#yes
+code-writer-coding#agents/code-writer.md#rules/coding.md#$CODING_TIMING_ERE#yes
 U6I_REAL_CASES
 
     ROWS=$((ROWS + 1))

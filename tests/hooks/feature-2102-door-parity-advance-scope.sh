@@ -17,7 +17,7 @@ set -uo pipefail
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not available"; exit 77; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not available"; exit 77; }
 
-SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=/dev/null
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/glossary-check-record.sh"
 nrm() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
@@ -35,6 +35,8 @@ WF_OUT="$WORKFLOW_STATE_DIR"; export WF_OUT
 unset CLAUDE_CODE_SESSION_ID
 CONFIG_EMPTY="$TMPDIR_BASE/cfg"; mkdir -p "$CONFIG_EMPTY"; : > "$CONFIG_EMPTY/.env"
 export AGENTS_MAIN_ROOT="$(nrm "$CONFIG_EMPTY")"
+# #3275: NEXT_HINT leads with the invoke meaning sentence from the shared directive output layer.
+INVOKE_MEANING="$(node -e 'try { process.stdout.write(require(process.argv[1]).ACTION_MEANINGS.invoke) } catch (e) { process.stdout.write("<directive-output.js not loadable>") }' "$SCRIPT_CHECKOUT_ROOT_N/bin/workflow/lib/directive-output.js")"
 
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -161,7 +163,7 @@ check "A1f: exactly one ACTION line" 1 "$(count_lines '^ACTION=' "$OUT")"
 check_contains "A1g: ACTION is invoke" "ACTION=invoke" "$OUT"
 check_contains "A1h: next skill is review-tests" "NEXT_SKILL=review-tests" "$OUT"
 check_contains "A1i: reason is review_tests" "REASON='review_tests'" "$OUT"
-check_contains "A1j: hint points at review-tests" "NEXT_HINT='Run /review-tests via the Skill tool.'" "$OUT"
+check_contains "A1j: hint points at review-tests" "NEXT_HINT='$INVOKE_MEANING Run /review-tests via the Skill tool.'" "$OUT"
 
 echo ""
 echo "=== A2: the same call with CLAUDE_PROJECT_DIR pointing elsewhere (CPR-UNV) ==="
@@ -192,7 +194,7 @@ check "A3d: exactly one ACTION line" 1 "$(count_lines '^ACTION=' "$OUT")"
 check_contains "A3e: ACTION is invoke" "ACTION=invoke" "$OUT"
 check_contains "A3f: next skill is make-outline-plan" "NEXT_SKILL=make-outline-plan" "$OUT"
 check_contains "A3g: reason is outline" "REASON='outline'" "$OUT"
-check_contains "A3h: hint points at make-outline-plan" "NEXT_HINT='Run /make-outline-plan via the Skill tool.'" "$OUT"
+check_contains "A3h: hint points at make-outline-plan" "NEXT_HINT='$INVOKE_MEANING Run /make-outline-plan via the Skill tool.'" "$OUT"
 
 echo ""
 echo "=== A4: settling a step the session is NOT on returns no ACTION block ==="

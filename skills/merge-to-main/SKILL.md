@@ -9,8 +9,6 @@ Every step is idempotent: a re-run after a partial delivery resumes without repe
 
 ## Procedure
 
-When a hook blocks a sanctioned command, a fallback path is taken, or any unexpected outcome occurs, report via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).
-
 MM-1. **Confirm the step:** run `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --session "<session-id>"`.
    `REASON=` other than `merge_to_main` → stop and follow its `ACTION`; never merge or push before the approval is recorded.
 

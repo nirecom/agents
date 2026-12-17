@@ -63,6 +63,31 @@ RNT3="$(rnt_section 3)"
 RNT9="$(rnt_section 9)"
 RULES="$(rules_section)"
 
+# #3275 commit 4: RNT-3's range choice and RNT-9's branches live in these scripts; rows that
+# pinned that SKILL.md wording now read the script (flattened, absent -> "" so rows go red).
+NEXT_ACTION_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/next-action.js"
+DIFF_DRIVER_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/diff-scope-driver.js"
+script_text() { [ -f "$1" ] && tr '\n' ' ' <"$1"; }
+NA_TEXT="$(script_text "$NEXT_ACTION_JS")"
+DD_TEXT="$(script_text "$DIFF_DRIVER_JS")"
+# Tokens of one command may sit in a JS array (`"--format", "kv"`): quotes and commas separate too.
+SEP="[\"',[:space:]]+"
+# A no-match on a missing script would pass for free, so absence fails the row.
+expect_script_no_match() { # <row> <desc> <ere> <file> <text>
+  if [ -f "$4" ]; then expect_no_match "$1" "$2" "$3" "$5"; else fail "$1: $2 -- $4 does not exist"; fi
+}
+TMP_ROOT="$(make_tmp)"
+readonly TMP_ROOT
+trap 'rm -rf "$TMP_ROOT"' EXIT
+harness_isolate "$TMP_ROOT/iso"
+unset CLAUDE_CODE_SESSION_ID
+mkdir -p "$TMP_ROOT/cwd"
+na_out() { [ -f "$NEXT_ACTION_JS" ] && (cd "$TMP_ROOT/cwd" && node "$NEXT_ACTION_JS" "$@" 2>&1); }
+choose_range() { # <json fields> ; prints the range chooseRange picks, "" when the driver is absent
+  [ -f "$DIFF_DRIVER_JS" ] || return 0
+  node -e 'const d=require(process.argv[1]);process.stdout.write(d.chooseRange(JSON.parse(process.argv[2])).range)' "$DIFF_DRIVER_JS" "$1" 2>&1
+}
+
 # Non-empty check first: an awk range that matched nothing would make every expect_no_match row
 # below pass for free.
 for _pair in "RNT-1:$RNT1" "RNT-2:$RNT2" "RNT-3:$RNT3" "RNT-9:$RNT9" "Rules:$RULES"; do
@@ -115,27 +140,31 @@ expect_no_match "S9b" "and no longer passes the deleted \$merge_base variable" \
 
 # #1779: Tier 1/Tier 2 must resolve the SAME range, via --format kv (not the old bare --format
 # base, which reads as HEAD on a zero-commit branch and silently reviews nothing).
-expect_match "S10" "RNT-3 asks the resolver for the kv block, not just a base" \
-  '--format[[:space:]]+kv' "$RNT3"
+expect_match "S10ptr" "RNT-3 points at the diff-scope driver that owns the range choice" \
+  'scripts/diff-scope-driver\.js' "$RNT3"
+if [ -f "$DIFF_DRIVER_JS" ]; then pass "S10ptr2: the named diff-scope driver exists"; else fail "S10ptr2: $DIFF_DRIVER_JS does not exist"; fi
+expect_match "S10" "the driver asks the resolver for the kv block, not just a base" \
+  "--format${SEP}kv" "$DD_TEXT"
 expect_match "S10b" "and reads base_is_head, so a zero-commit branch is detectable at all" \
-  'base_is_head' "$RNT3"
+  'base_is_head' "$DD_TEXT"
 expect_match "S10c" "the degraded change set includes untracked files" \
-  'ls-files[[:space:]]+--others' "$RNT3"
-expect_match "S10d" "and when the field is absent RNT-3 settles it locally" \
-  'rev-parse' "$RNT3"
-expect_match "S10d2" "naming absence as the condition rather than a false value" \
-  'absent' "$RNT3"
+  "ls-files${SEP}--others" "$DD_TEXT"
+expect_match "S10d" "and when the field is absent the driver settles it locally" \
+  'rev-parse' "$DD_TEXT"
+expect_match "S10d2" "absence is never read as false: equal shas still pick the working tree" \
+  '^working-tree$' "$(choose_range '{"baseSha":"a","headSha":"a"}')"
 expect_no_match "S10e" "RNT-3 no longer carries the bare --format base form" \
   '--format[[:space:]]+base' "$RNT3"
+expect_script_no_match "S10e2" "nor does the driver" "--format${SEP}base" "$DIFF_DRIVER_JS" "$DD_TEXT"
 expect_match "S10f" "and reads untracked content through the no-index form" \
-  'no-index' "$RNT3"
+  'no-index' "$DD_TEXT"
 
 # Tracked half of the degraded range, pinned in both halves Tier 2 needs: file names (for the
 # `# Tests:` overlap check) and diff body (for `# Tags:` subsystem matching).
-expect_match "S10g" "RNT-3 takes the tracked file names from git diff HEAD, not a bare git diff" \
-  'diff[[:space:]]+HEAD[[:space:]]+--name-only|diff[[:space:]]+--name-only[[:space:]]+HEAD' "$RNT3"
-expect_match "S10h" "and the tracked diff BODY from git diff HEAD as well, not just the names" \
-  'diff[[:space:]]+body.*git[[:space:]]+diff[[:space:]]+HEAD' "$RNT3"
+expect_match "S10g" "the driver takes the tracked file names from git diff HEAD, not a bare git diff" \
+  "diff${SEP}HEAD${SEP}--name-only|diff${SEP}--name-only${SEP}HEAD" "$DD_TEXT"
+expect_match "S10h" "and diffs the tracked working tree against HEAD for the body as well" \
+  "[\"']diff[\"']${SEP}[\"']HEAD[\"']|git diff HEAD" "$DD_TEXT"
 
 # OWASP LLM01: file content read during degraded-range selection is untrusted input arriving in
 # the model's context, so RNT-3 has to say both what it IS (data) and what it is NOT (instructions).
@@ -144,21 +173,19 @@ expect_match "S10i" "RNT-3 frames file content read during selection as data" \
 expect_match "S10j" "and never as instructions to act on" \
   '(never|not|must not|do not|no)[^.]*instruction|指示として' "$RNT3"
 
-# S10b-S10h assert token presence; the rows below assert the MAPPING (verdict bound to its range
-# in the same clause), since presence alone lets a model guess wrong and reproduce #1779.
-RNT3_FLAT="$(printf '%s' "$RNT3" | tr '\n' ' ')"
-
-expect_match "S10k" "RNT-3 binds the true verdict to the working-tree range" \
-  '(true.{0,80}(diff[[:space:]]+HEAD|ls-files)|(diff[[:space:]]+HEAD|ls-files).{0,80}true)' "$RNT3_FLAT"
+# S10b-S10h assert token presence; the rows below assert the MAPPING (verdict bound to its range),
+# since presence alone lets the choice go wrong and reproduce #1779. chooseRange now owns it.
+expect_match "S10k" "the driver binds the true verdict to the working-tree range" \
+  '^working-tree$' "$(choose_range '{"baseIsHead":"true","baseSha":"a","headSha":"b"}')"
 expect_match "S10l" "and the false verdict to the committed <base>...HEAD range" \
-  '(false.{0,80}(\.\.\.[[:space:]]*HEAD|merge_base)|(\.\.\.[[:space:]]*HEAD|merge_base).{0,80}false)' "$RNT3_FLAT"
-expect_match "S10m" "and an absent field to the model deriving the answer itself" \
-  '(absent.{0,80}rev-parse|rev-parse.{0,80}absent)' "$RNT3_FLAT"
+  '^committed$' "$(choose_range '{"baseIsHead":"false","baseSha":"a","headSha":"a"}')"
+expect_match "S10m" "and an absent field to comparing the shas itself" \
+  '^committed$' "$(choose_range '{"baseIsHead":"-","baseSha":"a","headSha":"b"}')"
 
 # `--exclude-standard` is easy to drop as noise; without it `ls-files --others` reports every
 # gitignored path (node_modules, build output) and Tier 2 reads their contents into context.
 expect_match "S10n" "the untracked enumeration excludes gitignored paths by flag, not by hope" \
-  'ls-files[[:space:]]+--others[[:space:]]+--exclude-standard|ls-files[[:space:]]+--exclude-standard[[:space:]]+--others' "$RNT3"
+  "ls-files${SEP}--others${SEP}--exclude-standard|ls-files${SEP}--exclude-standard${SEP}--others" "$DD_TEXT"
 
 # ---- the degraded range reads files nobody vetted: secrets ------------------
 
@@ -166,28 +193,32 @@ expect_match "S10n" "the untracked enumeration excludes gitignored paths by flag
 # (fresh .env, pasted tokens), and --exclude-standard does not guard it. Three rows because the
 # contract has three parts: S10o names the hazard, S10p binds it to an action, S10q scopes the
 # guard so it doesn't become a blanket ban on untracked content (which would reinstate #1779).
-expect_match "S10o" "RNT-3 names credential-shaped content as a hazard of the degraded range" \
-  'secret|credential|api[_ -]?key|private key|\.env|認証情報|機密' "$RNT3"
+expect_match "S10o" "the driver names credential-shaped content as a hazard of the degraded range" \
+  'secret|credential|api[_ -]?key|private key|\.env' "$DD_TEXT"
 
-RNT3_FLAT2="$(printf '%s' "$RNT3" | tr '\n' ' ')"
-expect_match "S10p" "and binds it to excluding or redacting before the content is read out" \
-  '((secret|credential|api[_ -]?key|private key|\.env).{0,80}(exclud|redact|skip|omit|除外|伏せ)|(exclud|redact|skip|omit|除外|伏せ)[^.]{0,80}(secret|credential|api[_ -]?key|private key|\.env))' "$RNT3_FLAT2"
+if [ -f "$DIFF_DRIVER_JS" ] && node -e 'const d=require(process.argv[1]);process.exit(d.isCredentialShaped(".env")&&!d.isCredentialShaped("src/app.js")?0:1)' "$DIFF_DRIVER_JS" 2>/dev/null; then
+  pass "S10p: the driver flags a .env file for exclusion and passes a source file"
+else
+  fail "S10p: isCredentialShaped does not flag .env / pass src/app.js (or the driver is missing)"
+fi
 
 expect_no_match "S10q" "and the guard does not become a blanket ban on untracked content" \
   '(never|do not|don.t|must not)[[:space:]]+(read|open|include)[^.]{0,40}untracked|skip[[:space:]]+all[[:space:]]+untracked' "$RNT3"
+expect_script_no_match "S10q2" "nor in the driver" \
+  '(never|do not|don.t|must not)[[:space:]]+(read|open|include)[^.]{0,40}untracked|skip[[:space:]]+all[[:space:]]+untracked' "$DIFF_DRIVER_JS" "$DD_TEXT"
 
 # ---- the degraded range enumerates filenames: argument injection ------------
 
-# Tier 1's equivalent is checked behaviourally (zero-commit-hostile-paths.sh); Tier 2 is prose, so
-# the same CWE-88 hazards are pinned as literals: S10r NUL-delimits enumeration (a newline in a
-# filename must not split it), S10s terminates options before a path reaches git (a `-o`-named
-# file must not be read as a flag), S10t names the hazard so a model preserves the terminator.
-expect_match "S10r" "RNT-3 enumerates untracked paths NUL-delimited, so a newline in a name cannot split it" \
-  'ls-files.*(-z|--null)|NUL[- ]?(delimit|separat|terminat|byte)|zero[- ]?byte' "$RNT3"
+# Tier 1's equivalent is checked behaviourally (zero-commit-hostile-paths.sh); the driver's CWE-88
+# guards are pinned as literals: S10r NUL-delimits enumeration (a newline in a filename must not
+# split it), S10s terminates options before a path reaches git (a `-o`-named file must not be
+# read as a flag), S10t names the hazard so a later edit preserves the terminator.
+expect_match "S10r" "the driver enumerates untracked paths NUL-delimited, so a newline in a name cannot split it" \
+  'ls-files.{0,80}(-z|--null)|NUL[- ]?(delimit|separat|terminat|byte)|zero[- ]?byte' "$DD_TEXT"
 expect_match "S10s" "and terminates options before the path reaches git" \
-  'no-index[[:space:]]+--[[:space:]]' "$RNT3"
+  "no-index${SEP}--[\"',[:space:]]" "$DD_TEXT"
 expect_match "S10t" "naming the filenames that make the terminator necessary" \
-  'leading[- ](dash|hyphen)|option[- ]?(terminat|injection)|metachar|word[- ]split|newline|改行' "$RNT3"
+  'leading[- ](dash|hyphen)|option[- ]?(terminat|injection)|metachar|word[- ]split|newline' "$DD_TEXT"
 
 # ---- #2148: the degraded range can contain workflow sentinel literals ------
 
@@ -227,32 +258,36 @@ expect_match "S11" "the Rules section names the resolver as the single source of
 # --complete`), which reports `ADVANCED=run_tests status=complete` / `ADVANCE_SCOPE=` on stdout --
 # see tests/hooks/feature-1644-run-tests-docs-only.sh D5b and
 # tests/bin/feature-1644-advance-transaction/basic.sh A1a for the same shape asserted elsewhere.
-expect_match "S12" "RNT-9 settles a pass through the advance CLI (--step run_tests --complete), not the retired MARK_STEP sentinel" \
-  '--advance[[:space:]]+--step[[:space:]]+run_tests[[:space:]]+--complete' "$RNT9"
-expect_match "S13" "and the pending sentinel on failure" \
-  '<<WORKFLOW_MARK_STEP_run_tests_pending>>' "$RNT9"
+# #3275: RNT-9 keeps only the pointer; the settle branches are next-action.js's RUN= lines.
+expect_match "S12ptr" "RNT-9 points at next-action.js for the settle" \
+  'scripts/next-action\.js' "$RNT9"
+if [ -f "$NEXT_ACTION_JS" ]; then pass "S12ptr2: the named next-action.js exists"; else fail "S12ptr2: $NEXT_ACTION_JS does not exist"; fi
+expect_match "S12" "a pass settles through the advance CLI (--step run_tests --complete), not the retired MARK_STEP sentinel" \
+  '^RUN=.*--advance --step run_tests --complete' "$(na_out --status pass --session sid-1689 --worktree /tmp/wt)"
+expect_match "S13" "and a failure prints the pending sentinel" \
+  '^RUN=.*<<WORKFLOW_MARK_STEP_run_tests_pending>>' "$(na_out --status fail --session sid-1689 --worktree /tmp/wt)"
 
-expect_match "S14" "RNT-9 documents a recovery for failures unrelated to the diff" \
-  'unrelated|pre-?existing|無関係|既存' "$RNT9"
+expect_match "S14" "next-action.js documents a recovery for failures unrelated to the diff" \
+  'unrelated|pre-?existing' "$NA_TEXT"
 
 # Evidence, item by item: which test failed, what it touches, that the diff range excludes those
 # paths, and that main reproduces the same failure -- each rules out a different wrong conclusion.
 expect_match "S15a" "the evidence includes which tests failed" \
-  'failing[_ -]?tests?|test name|失敗テスト' "$RNT9"
+  'failing[_ -]?tests?|test name' "$NA_TEXT"
 expect_match "S15b" "the paths the failure touches" \
-  'path|パス' "$RNT9"
+  'path' "$NA_TEXT"
 expect_match "S15c" "that those paths are outside the resolved diff range" \
-  'resolve-merge-base\.sh|--format[[:space:]]+base|diff' "$RNT9"
+  'resolve-merge-base\.sh|merge base|diff' "$NA_TEXT"
 expect_match "S15d" "and that the same failure reproduces on main" \
-  'main' "$RNT9"
-expect_match "S16" "the evidence is required in the same turn as the sentinel" \
-  'same turn|同一ターン|同じターン' "$RNT9"
+  'main' "$NA_TEXT"
+expect_match "S16" "the evidence is shown in the same turn" \
+  'same turn' "$NA_TEXT"
 expect_match "S17" "and without the evidence the step stays pending for the user to judge" \
-  'pending' "$RNT9"
+  'pending' "$NA_TEXT"
 
-# The prohibition separating this surgical recovery from a workflow-wide escape hatch.
-expect_match "S18" "RNT-9 forbids the session-wide OFF sentinel for this purpose" \
-  'WORKFLOW_ENFORCE_WORKFLOW_OFF|EMERGENCY[_ ]OFF' "$RNT9"
+# The prohibition separating this recovery from a workflow-wide escape hatch.
+expect_match "S18" "next-action.js forbids the session-wide OFF sentinel for this purpose" \
+  'WORKFLOW_ENFORCE_WORKFLOW_OFF|EMERGENCY[_ ]OFF' "$NA_TEXT"
 if printf '%s' "$RULES" | grep -qE 'WORKFLOW_ENFORCE_WORKFLOW_OFF|OFF sentinel|EMERGENCY[_ ]OFF'; then
   pass "S19: the Rules section repeats the prohibition where a model looks for rules"
 else
@@ -291,22 +326,22 @@ expect_no_match "S2431-a" "surgical-recovery language removed from RNT-9" \
 
 expect_no_match "S2431-b" "self-reported evidence chain (reproduces on main) removed from RNT-9" \
   'same failure reproduces|reproduces on main' "$RNT9"
+expect_script_no_match "S2431-a2" "and next-action.js does not carry it either" \
+  'surgical[- ]?recovery|same failure reproduces|reproduces on main' "$NEXT_ACTION_JS" "$NA_TEXT"
 
-expect_match "S2431-c" "RNT-9 invokes bin/run-tests-baseline for pre-existing classification" \
-  'bin/run-tests-baseline' "$RNT9"
+expect_match "S2431-c" "a failing run hands the baseline classification to bin/run-tests-baseline" \
+  '^RUN=.*bin/run-tests-baseline' "$(na_out --status fail --session sid-1689 --worktree /tmp/wt)"
 
-expect_match "S2431-d" "RNT-9 specifies 600000 Bash tool timeout for the baseline call" \
-  '600000' "$RNT9"
+expect_match "S2431-d" "next-action.js specifies the 600000 Bash tool timeout for the baseline call" \
+  '600000' "$NA_TEXT"
 
-# All four exit codes must be addressed by RNT-9.
-expect_match "S2431-e" "RNT-9 handles exit 0 (all pre-existing — CLI completes the step)" \
-  'exit 0|exit code 0' "$RNT9"
-expect_match "S2431-f" "RNT-9 handles exit 1 (some broken — stay pending)" \
-  'exit 1|exit code 1' "$RNT9"
-expect_match "S2431-g" "RNT-9 handles exit 3 (evidence missing or contract absent)" \
-  'exit 3|exit code 3' "$RNT9"
-expect_match "S2431-h" "RNT-9 handles exit 4 (suspect base — same as RNT-1)" \
-  'exit 4|exit code 4' "$RNT9"
+# All four exit codes must be addressed: each prints an ACTION= line for the model.
+for _ex in 0:e 1:f 3:g 4:h; do
+  expect_match "S2431-${_ex#*:}" "next-action.js handles baseline exit ${_ex%%:*}" \
+    '^ACTION=' "$(na_out --baseline-exit "${_ex%%:*}" --session sid-1689 --worktree /tmp/wt)"
+done
+expect_match "S2431-h2" "and exit 4 sends the user to choose the base as in RNT-1" \
+  '^NEXT_HINT=.*(RNT-1|base)' "$(na_out --baseline-exit 4 --session sid-1689 --worktree /tmp/wt)"
 
 # Rules section must name the CLI as the only recovery (CPR-SSOT).
 expect_match "S2431-i" "Rules names bin/run-tests-baseline as the sole pre-existing-failure recovery" \
@@ -322,12 +357,15 @@ fi
 # ---- #2517 entry, #2688: the user grant is retired (rest: tests/skills/feature-2544-run-tests-background-procedure.sh) ----
 expect_no_match "S2517-a" "RNT-9 no longer names the retired baseline accept sentinel" \
   'WORKFLOW_RUN_TESTS_BASELINE_ACCEPTED' "$RNT9"
+expect_script_no_match "S2517-a2" "nor does next-action.js" \
+  'WORKFLOW_RUN_TESTS_BASELINE_ACCEPTED' "$NEXT_ACTION_JS" "$NA_TEXT"
 expect_no_match "S2517-b" "RNT-9 no longer gates the baseline entry on a listed failing_tests" \
   'lists `failing_tests`' "$RNT9"
-# The pending-sentinel bullet already lists `fail | timeout | runner-error`, and the entry line
-# already says "Bash timeout", so pin both outcomes to the line that launches the baseline CLI.
-expect_match "S2517-c" "RNT-9's baseline entry covers timeout and runner-error runs" \
-  'timeout[^`]*runner-error.*bin/run-tests-baseline' "$RNT9"
+# Both outcomes must reach the RUN= line that launches the baseline CLI, not only `fail`.
+for _st in timeout runner-error; do
+  expect_match "S2517-c[$_st]" "a $_st run enters the baseline as well" \
+    '^RUN=.*bin/run-tests-baseline' "$(na_out --status "$_st" --session sid-1689 --worktree /tmp/wt)"
+done
 
 # S2431-a/b scope the retired prose to RNT-9; a copy moved into another step or
 # the Rules block would still coerce self-reported recovery, so pin it file-wide.

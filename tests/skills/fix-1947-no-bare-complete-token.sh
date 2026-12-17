@@ -366,8 +366,9 @@ echo ""
 echo "=== S10: the two migrated doors no longer instruct the sentinel echo (#2102) ==="
 # S4 says the new CLI form arrived; S10 says the old sentinel literal LEFT the two
 # doors that #2102 migrates. Row 3 is the non-vacuity control: the same literal
-# legitimately survives in make-outline-plan's MOP-0d aggregate emit, so a broken
-# migration that stripped it from every file would still leave S10 green without it.
+# legitimately survives in make-outline-plan's entry driver (mop-entry-driver.js, the
+# research_complete RUN line, #3275), so a broken migration that stripped it from every
+# file would still leave S10 green without it.
 # Columns: file|literal|present|absent
 run_literal_matrix() {
   local f t want got
@@ -386,7 +387,7 @@ run_literal_matrix() {
 
 run_literal_matrix <<'MATRIX'
 skills/deep-research/SKILL.md|WORKFLOW_MARK_STEP_research_complete|absent
-skills/make-outline-plan/SKILL.md|WORKFLOW_MARK_STEP_research_complete|present
+skills/make-outline-plan/scripts/mop-entry-driver.js|WORKFLOW_MARK_STEP_research_complete|present
 MATRIX
 
 echo ""

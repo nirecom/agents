@@ -326,6 +326,12 @@
     {"file":"tests/bin/feature-2669-runner-hook-wiring/hit-kinds.js","allow":[],"forms":["agents-root-subpath"],"reason":"its fixture runs a hook from the agents main worktree on purpose, to prove the hit reaches the hook and the baseline"},
     {"file":"tests/tests/feature-2669-run-all-hit-attribution/parallel-cases.sh","allow":[],"forms":["agents-root-subpath"],"reason":"its fixture runs a hook from the agents main worktree on purpose, to prove the hit is claimed for its test"},
     {"file":"tests/tests/feature-2669-run-all-hit-attribution/setup.sh","allow":[],"forms":["agents-root-subpath"],"reason":"its fixture runs a hook from the agents main worktree on purpose, to prove the hit is claimed for its test"},
+    {"file":"bin/lib/codex-review-loop-actions.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the directive a workflow session reads, which names the tools of the agents main checkout"},
+    {"file":"skills/make-outline-plan/scripts/mop-entry-driver.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the directive a workflow session reads, which names the tools of the agents main checkout"},
+    {"file":"skills/run-tests/scripts/calibration-driver.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the directive a workflow session reads, which names the tools of the agents main checkout"},
+    {"file":"skills/run-tests/scripts/next-action.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the directive a workflow session reads, which names the tools of the agents main checkout"},
+    {"file":"skills/write-tests/scripts/completion-driver.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the directive a workflow session reads, which names the tools of the agents main checkout"},
+    {"file":"tests/skills/feature-3275-entry-completion-drivers.js","allow":[],"forms":["agents-root-subpath"],"reason":"asserts the directive text the drivers print, which names a tool of the agents main checkout"},
     {"file":"bin/github-issues/sync-labels.sh","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"copied from the agents repository: reaches the forge detector of the agents main worktree","repo":"dotfiles"}
   ]
 }

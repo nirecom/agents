@@ -87,4 +87,3 @@ See `docs/architecture/claude-code/workflow.md` for the signal contract.
 - Note: `git branch -D` (force-delete) and `--no-verify` are prohibited.
 - `bootstrap_pending` completes `push_branch` with no PR; `/merge-to-main` MM-3b performs the bootstrap push.
 - On fallback or step degradation (push retry, PR reuse): run `node "$AGENTS_MAIN_ROOT/bin/supervisor-report" --categories workflow --severity warning --detail "<describe fallback>" --reporter commit-push` (session-id auto-resolves).
-- Report observations via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).

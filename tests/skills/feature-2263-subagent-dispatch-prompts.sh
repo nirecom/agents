@@ -65,7 +65,7 @@ rule_has_unless() {
 }
 
 ROWS=0
-ROWS_EXPECTED=48  # inventory 17 + detection coverage 21 + contract-precedence CP2 10 (#2460).
+ROWS_EXPECTED=51  # inventory 18 + detection coverage 23 + contract-precedence CP2 10 (#2460, #3275).
 
 PART_DIR="$SCRIPT_CHECKOUT_ROOT/tests/skills/feature-2263-subagent-dispatch-prompts"
 . "$PART_DIR/inventory.sh"
@@ -86,6 +86,19 @@ SCAN_IC="$(awk '/^## Input contract[[:space:]]*$/ { on = 1; next } on && /^## / 
 for tok in 'boundary_version_echo' '## Boundary Version' 'BOUNDARY_VERSION:'; do
   ck "security-scanner Input contract names '$tok'" "yes" \
     "$(printf '%s\n' "$SCAN_IC" | grep -qF -- "$tok" && printf yes || printf no)"
+done
+case_end
+
+# #3275: WT-7 / WCD-4 dispatch the named test-writer / code-writer agents. Both carry Bash/Write/Edit,
+# so they are not write-less exempt and the dispatch prompt still owes the canonical line.
+step_block() { awk -v a="$2" '$0 ~ a { on = 1; print; next } on && /^(WT|WCD)-[0-9]+\. |^## / { exit } on { print }' "$1" 2>/dev/null; }
+case_begin "named-writer-agent-dispatch" "skills/write-tests/SKILL.md"
+for row in 'skills/write-tests/SKILL.md|^WT-7\. |test-writer' 'skills/write-code/SKILL.md|^WCD-4\. |code-writer'; do
+  IFS='|' read -r rel anchor agent <<<"$row"
+  ck "$rel step block dispatches subagent_type $agent" "yes" \
+    "$(step_block "$SCRIPT_CHECKOUT_ROOT/$rel" "$anchor" | grep -qE -- "subagent_type:[[:space:]]*\"?$agent\"?([^a-z0-9-]|$)" && printf yes || printf no)"
+  ck "agents/$agent.md exists and is not write-less exempt (canonical line still owed)" "yes:no" \
+    "$([ -f "$SCRIPT_CHECKOUT_ROOT/agents/$agent.md" ] && printf yes || printf no):$(agent_exempt "$SCRIPT_CHECKOUT_ROOT/agents/$agent.md")"
 done
 case_end
 

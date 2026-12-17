@@ -10,6 +10,7 @@ PASS=0
 FAIL=0
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+harness_isolate
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
@@ -102,7 +103,17 @@ case_end
 case_begin "security-scanner-launch-model" "skills/review-code-security/SKILL.md"
 # --- Normal case 7 (#2100 Step 5): the security-scanner launch (RCS-2 exit 3
 # fallback) passes the model from resolve-role-model --role reviewer. FAILS until then.
-spawn="$(grep -E '[Ll]aunch (the )?`security-scanner`' "$SKILL" 2>/dev/null || true)"
+# #3275: the exit branches may move behind bin/codex-review-loop-next-action
+# (--format security-code --stage review-code-security --exit 3 --control-dir D),
+# so the launch line is searched in SKILL.md and in that CLI's stdout.
+NA_TMP="$(make_tmp)"
+mkdir -p "$NA_TMP/ctl"
+NA_OUT=""
+if [ -f "$ROOT/bin/codex-review-loop-next-action" ]; then
+    NA_OUT="$(cd "$NA_TMP" && run_with_timeout 30 node "$ROOT/bin/codex-review-loop-next-action" \
+        --format security-code --stage review-code-security --exit 3 --control-dir "$NA_TMP/ctl" 2>/dev/null || true)"
+fi
+spawn="$( { cat "$SKILL" 2>/dev/null; printf '%s\n' "$NA_OUT"; } | grep -E '[Ll]aunch (the )?`?security-scanner`?' || true)"
 if [ -z "$spawn" ]; then
     fail "7: no security-scanner launch line found"
 elif ! printf '%s' "$spawn" | grep -qF 'resolve-role-model'; then
@@ -113,6 +124,15 @@ elif ! printf '%s' "$spawn" | grep -qE 'model[=:]'; then
     fail "7: security-scanner launch does not pass a model: parameter"
 else
     pass "7: security-scanner launch passes model= from resolve-role-model --role reviewer"
+fi
+case_end
+
+case_begin "exit-branches-point-at-next-action" "skills/review-code-security/SKILL.md"
+# #3275: the exit branches (exit 6/9 accept, check-finalized HALT) are owned by the CLI.
+if grep -qF 'codex-review-loop-next-action' "$SKILL" 2>/dev/null; then
+    pass "SKILL.md points at codex-review-loop-next-action"
+else
+    fail "SKILL.md does not point at codex-review-loop-next-action"
 fi
 case_end
 

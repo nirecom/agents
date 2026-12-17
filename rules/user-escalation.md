@@ -42,7 +42,7 @@ Before presenting any command for the user to run, work through this checklist i
 - Ask the user to report the output and exit code after running.
 - Destructive steps (listed in `rules/ops.md`) must NOT be bundled — Read that rule and
   take its decision path first.
-- See `rules/shell-commands.md` for platform-aware script authoring.
+- Read `rules/host-shell.md` for platform-aware script authoring.
 
 ## Precedence
 

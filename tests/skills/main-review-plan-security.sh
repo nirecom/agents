@@ -21,6 +21,7 @@ PASS=0
 FAIL=0
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+harness_isolate
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
@@ -183,11 +184,38 @@ else
 fi
 case_end
 
+# exit_line <N> — the instruction the model reads for exit N. #3275 moves the
+# SKILL.md exit branches behind bin/codex-review-loop-next-action (--format
+# security-plan --stage review-plan-security --exit N --control-dir D prints
+# ACTION/NEXT_HINT lines), so the routing is checked on what is left of the
+# SKILL.md "- exit N" line plus the CLI's stdout, joined onto one line.
+NA_TMP="$(make_tmp)"
+mkdir -p "$NA_TMP/ctl"
+exit_line() {
+    local sk cli=""
+    sk="$(grep -E "^- exit $1 " "$SKILL" 2>/dev/null || true)"
+    if [ -f "$ROOT/bin/codex-review-loop-next-action" ]; then
+        cli="$(cd "$NA_TMP" && run_with_timeout 30 node "$ROOT/bin/codex-review-loop-next-action" \
+            --format security-plan --stage review-plan-security --exit "$1" --control-dir "$NA_TMP/ctl" 2>/dev/null \
+            | tr '\n' ' ' || true)"
+    fi
+    printf '%s' "$sk${sk:+${cli:+ }}$cli"
+}
+
+case_begin "exit-branches-point-at-next-action" "skills/review-plan-security/SKILL.md"
+# #3275: the exit branches are owned by the next-action CLI; the skill points at it.
+if grep -qF 'codex-review-loop-next-action' "$SKILL" 2>/dev/null; then
+    pass "SKILL.md points at codex-review-loop-next-action"
+else
+    fail "SKILL.md does not point at codex-review-loop-next-action"
+fi
+case_end
+
 case_begin "exit-1-2-6-routing-to-triage" "skills/review-plan-security/SKILL.md"
 # --- Normal case 13 (#2154): every non-APPROVED producer branch routes to the
 # Triage step RPS-3, and none of them jumps straight to the Present step RPS-4.
 for code in 1 2 6; do
-    line="$(grep -E "^- exit ${code} " "$SKILL" 2>/dev/null || true)"
+    line="$(exit_line "$code")"
     if [ -z "$line" ]; then
         fail "13: no '- exit $code' branch line found in SKILL.md"
     elif ! printf '%s' "$line" | grep -qF 'RPS-3'; then
@@ -201,7 +229,7 @@ done
 case_end
 
 # --- Setup for cases 13b/13d/13c: resolve the exit 3 branch line ---
-line3="$(grep -E '^- exit 3 ' "$SKILL" 2>/dev/null || true)"
+line3="$(exit_line 3)"
 
 case_begin "exit-3-needs-revision-triage" "skills/review-plan-security/SKILL.md"
 # --- Normal case 13b (#2154): the exit 3 fallback-agent path is symmetric ---
@@ -266,7 +294,7 @@ fi
 case_end
 
 # --- Setup for case 14: resolve the exit 0 branch line ---
-line0="$(grep -E '^- exit 0 ' "$SKILL" 2>/dev/null || true)"
+line0="$(exit_line 0)"
 
 case_begin "exit-0-approved-routing" "skills/review-plan-security/SKILL.md"
 # --- Normal case 14 (#2154): APPROVED (exit 0) skips triage and goes to Summary.

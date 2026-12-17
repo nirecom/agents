@@ -104,7 +104,9 @@ for S in review-plan-security review-code-security review-tests; do
     assert_eq "$S wrapper: no 'Create it: touch' hint" "0" "$(grep -c 'Create it: touch' "$W")"
     K="$SCRIPT_CHECKOUT_ROOT/skills/$S/SKILL.md"
     assert_eq "$S SKILL.md: no accept-marker file name spelled out" "0" "$(grep -c 'exit6-accepted' "$K")"
-    assert_contains "$S SKILL.md: refers to the escalation table" "Escalation by format" "$(cat "$K")"
+    # #3275: the exit branches moved behind the next-action CLI, which prints the
+    # exit-6 accept line (tests/bin/feature-3275-codex-review-loop-actions.js).
+    assert_contains "$S SKILL.md: points at the next-action CLI" "codex-review-loop-next-action" "$(cat "$K")"
 done
 case_end
 

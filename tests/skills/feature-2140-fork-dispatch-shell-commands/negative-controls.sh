@@ -90,9 +90,8 @@ make_review_tests_fixture() {
         printf '%s\n' ''
         printf '%s\n' '## Procedure'
         printf '%s\n' ''
-        printf '%s\n' 'Note: the Stop-guard silence during dispatch is automatic (PostToolUse marks the step `in_progress`). Do not emit `NEXT_STEP_PAUSE`.'
         [ -n "$dtext" ] && [ "$pos" = "before-rt0" ] && printf '%s\n' "$dtext"
-        printf '%s\n' 'RT-0. Resolve the session-bound linked worktree path.'
+        printf '%s\n' 'RT-0. Run `skills/review-tests/scripts/gate.js` once and act on its findings.'
         [ -n "$dtext" ] && [ "$pos" = "after-rt0" ] && printf '%s\n' "$dtext"
         printf '%s\n' 'RT-1. Identify staged test file(s) and source file(s).'
         printf '%s\n' 'RT-2. Assemble review input.'
@@ -158,7 +157,7 @@ negative_controls() {
     ROWS=$((ROWS + 1))
     f="$FIXROOT/g1-after-rt0.md"
     make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "after-rt0" "$PLAIN_RT2_BODY"
-    assert_eq "G1: a correctly-worded directive placed AFTER RT-0 fails the ordering check" \
+    assert_eq "G1: a correctly-worded directive placed AFTER the first RT step fails the ordering check" \
         "no" "$(r2_ordering "$f")"
 
     ROWS=$((ROWS + 1))

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # bin/find-tests-for-source.sh — read-only. Answers "does this source set already
-# have a test file to append to?" for write-tests (WT-5) and review-tests (RT-1a).
+# have a test file to append to?" for write-tests (WT-5) and review-tests (scripts/gate.js).
 # Usage: find-tests-for-source.sh --sources <path>[,<path>...] [--sources ...] | --test-file <path>
 #                                 [--root <repo-root>] [--hard-max <n>] [--add-lines <n>] [--with-language] [--with-time]
 # One TSV row per query, no header; --with-language adds two columns, --with-time a last one:

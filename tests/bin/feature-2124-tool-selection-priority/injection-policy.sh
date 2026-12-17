@@ -38,20 +38,21 @@ u4_unconditional_injection() {
 # of the timing wiring and say nothing about it. The names catch the opposite drift: a site
 # renamed or moved keeps the count at 2 while U6 quietly stops testing a live dispatch, and
 # `dispatch_timing_updated` answers `no` on a missing file exactly as it does on a stale one.
+# #3275: the two sites dispatch the named writer agents, which carry the timing wiring.
 u8_dispatch_sites() {
-    local n rel label got
-    n="$(grep -rhoE 'mode: *"default"' "$SCRIPT_CHECKOUT_ROOT/skills" --include='SKILL.md' 2>/dev/null | grep -c . || true)"
-    assert_eq "U8a: skills/**/SKILL.md declares exactly 2 general-purpose dispatch sites" \
+    local n rel agent label got
+    n="$(grep -rlE 'subagent_type: *"?(code|test)-writer' "$SCRIPT_CHECKOUT_ROOT/skills" --include='SKILL.md' 2>/dev/null | grep -c . || true)"
+    assert_eq "U8a: skills/**/SKILL.md holds exactly 2 named writer-agent dispatch sites" \
         "2" "${n:-0}"
-    while IFS='#' read -r rel label; do
+    while IFS='#' read -r rel agent label; do
         [ -n "$rel" ] || continue
         ROWS=$((ROWS + 1))
         got="absent"
-        grep -qE 'mode: *"default"' "$SCRIPT_CHECKOUT_ROOT/$rel" 2>/dev/null && got="present"
+        grep -qE "subagent_type: *\"?$agent\"?([^a-z0-9-]|$)" "$SCRIPT_CHECKOUT_ROOT/$rel" 2>/dev/null && got="present"
         assert_eq "U8b[$rel]: $label" "present" "$got"
     done <<'U8_CASES'
-skills/write-code/SKILL.md#WCD-4 is one of the two expected general-purpose dispatch sites
-skills/write-tests/SKILL.md#WT-7 is the other (a rename keeps U8a at 2 but must not pass here)
+skills/write-code/SKILL.md#code-writer#WCD-4 dispatches the code-writer agent
+skills/write-tests/SKILL.md#test-writer#WT-7 dispatches the test-writer agent (a swap keeps U8a at 2 but must not pass here)
 U8_CASES
 }
 
@@ -72,8 +73,10 @@ policy_row_includes() { # <rule-path> <reader-path> -> yes|no|ERROR
 }
 
 u10_write_tests_coding_row_promotion() {
-    assert_eq "U10a: rules/coding.md row includes skills/write-tests/SKILL.md (WT-7's new Read)" \
-        "yes" "$(policy_row_includes "rules/coding.md" "skills/write-tests/SKILL.md")"
+    # #3275: WT-7's coding.md Read moved into agents/test-writer.md (pinned by
+    # tests/agents/feature-3275-named-writer-agents.sh); write-code's WCD-1 Read stays here.
+    assert_eq "U10a: rules/coding.md row includes skills/write-code/SKILL.md (WCD-1's Read)" \
+        "yes" "$(policy_row_includes "rules/coding.md" "skills/write-code/SKILL.md")"
     assert_eq "U10b: rules/ops.md row does NOT include skills/write-tests/SKILL.md (deliberate C4 omission)" \
         "no" "$(policy_row_includes "rules/ops.md" "skills/write-tests/SKILL.md")"
     assert_eq "U10c: rules/test.md row still includes skills/write-tests/SKILL.md (unchanged invariant)" \

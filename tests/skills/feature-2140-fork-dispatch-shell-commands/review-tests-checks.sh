@@ -2,15 +2,16 @@
 # Tests: skills/review-tests/SKILL.md
 # Tags: rules, prompt, dispatch, fork, scope:issue-specific, pwsh-not-required, TL2
 
-# R1/R2: the new directive line must EXIST and sit strictly between the pre-existing Stop-guard
-# Note line and RT-0 (top of `## Procedure`, before the first numbered step).
+# R1/R2: the new directive line must EXIST and sit at the top of `## Procedure`, before the first
+# RT step. Anchored on the first `RT-<n>.` marker, not on RT-0 or the Stop-guard Note line: #3275
+# folds RT-0 into the gate step and drops the duplicated Note, and neither changes this intent.
 r2_ordering() { # <file> -> yes|no
-    local f="$1" note_ln rt0_ln dir_ln
-    note_ln="$(grep -n -m1 -F -- 'Note: the Stop-guard silence during dispatch is automatic' "$f" 2>/dev/null | cut -d: -f1)"
-    rt0_ln="$(marker_lineno "$f" '^RT-0\.')"
+    local f="$1" proc_ln first_ln dir_ln
+    proc_ln="$(marker_lineno "$f" '^## Procedure')"
+    first_ln="$(marker_lineno "$f" '^RT-[0-9]+[a-z]?\.')"
     dir_ln="$(directive_lineno "$f")"
-    [ -n "${note_ln:-}" ] && [ "$rt0_ln" != "0" ] && [ "$dir_ln" != "0" ] || { printf 'no'; return; }
-    if [ "$dir_ln" -gt "$note_ln" ] && [ "$dir_ln" -lt "$rt0_ln" ]; then
+    [ "$proc_ln" != "0" ] && [ "$first_ln" != "0" ] && [ "$dir_ln" != "0" ] || { printf 'no'; return; }
+    if [ "$dir_ln" -gt "$proc_ln" ] && [ "$dir_ln" -lt "$first_ln" ]; then
         printf 'yes'
     else
         printf 'no'
@@ -78,7 +79,7 @@ skill_reintroduces_command_substitution() { # <file> -> yes|no
 review_tests_checks() {
     assert_eq "R1: review-tests SKILL.md carries the top-of-Procedure shell-commands.md Read directive" \
         "yes" "$(directive_exists "$REVIEW_TESTS_SKILL")"
-    assert_eq "R2: the directive sits after the Stop-guard Note and before RT-0 (top of Procedure)" \
+    assert_eq "R2: the directive sits inside ## Procedure and before the first RT step (top of Procedure)" \
         "yes" "$(r2_ordering "$REVIEW_TESTS_SKILL")"
     assert_eq "R3: RT-2's step marker still exists (RT step numbers are unchanged by this fix)" \
         "present" "$([ "$(marker_lineno "$REVIEW_TESTS_SKILL" '^RT-2\.')" != "0" ] && echo present || echo absent)"

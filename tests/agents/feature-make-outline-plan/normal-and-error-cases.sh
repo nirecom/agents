@@ -45,8 +45,8 @@ else
     fail "N5-neg" "the N5 check still matches a skill copy with the outline output instruction removed"
 fi
 
-# N6: reads intent.md as input
-assert_contains "$SKILL_MD" "intent\.md" \
+# N6: reads intent.md as input (#3275: by name, or as the driver's INTENT_MD output)
+assert_contains "$SKILL_MD" "intent\.md|INTENT_MD" \
     "N6: intent.md referenced as input in SKILL_MD"
 
 # N7: SINGLE_APPROACH_JUSTIFIED mentioned

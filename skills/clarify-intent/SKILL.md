@@ -120,7 +120,3 @@ CI-C2. Apply the validity check from `skills/_shared/survey-artifact-valid.md` t
    Optionally invoke `/deep-research` if external knowledge is required.
 
 Then invoke `/make-outline-plan`.
-
-## Rules
-
-- Report observations via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).

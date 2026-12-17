@@ -47,12 +47,15 @@ check "advanced: no outline value line" 0 "$(count_re "$OUT" '^GATE_CONFIRM_OUTL
 set_gate CONFIRM_OUTLINE on
 case_end
 
+# #3275: NEXT_HINT leads with the invoke meaning sentence from the shared directive output layer.
+OUTPUT_MOD="$(np "$SCRIPT_CHECKOUT_ROOT/bin/workflow/lib/directive-output.js")"
+INVOKE_MEANING="$(node -e 'try { process.stdout.write(require(process.argv[1]).ACTION_MEANINGS.invoke) } catch (e) { process.stdout.write("<directive-output.js not loadable>") }' "$OUTPUT_MOD")"
 case_begin "non-gate-steps-keep-four-line-contract" "bin/workflow/lib/next-step/verdict.js"
 for row in "research|survey-code" "review_tests|review-tests" "run_tests|run-tests"; do
   step="${row%%|*}"; skill="${row#*|}"
   write_state "vl-ng-$step" "$(json_at "$step")"
   ns --session "vl-ng-$step"
-  want="$(printf "ACTION=invoke\nNEXT_SKILL=%s\nNEXT_HINT='Run /%s via the Skill tool.'\nREASON='%s'" "$skill" "$skill" "$step")"
+  want="$(printf "ACTION=invoke\nNEXT_SKILL=%s\nNEXT_HINT='%s Run /%s via the Skill tool.'\nREASON='%s'" "$skill" "$INVOKE_MEANING" "$skill" "$step")"
   check "$step: output is the unchanged 4-line contract" "$want" "$OUT"
 done
 case_end

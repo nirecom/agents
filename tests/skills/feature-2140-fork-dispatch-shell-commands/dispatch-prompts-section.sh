@@ -95,9 +95,9 @@ sdp_json_line() { # <file> -> yes|no : S8
 # --- S1-S8 against the real rule file ---
 SDP_H_ISSUE="$(marker_lineno "$SDP_RULES_FILE" '^## Command-Line Issuance Discipline[[:space:]]*$')"
 SDP_H_SDP="$(marker_lineno "$SDP_RULES_FILE" "$SDP_HEADING")"
-SDP_H_HOST="$(marker_lineno "$SDP_RULES_FILE" '^## Host Shell Defaults[[:space:]]*$')"
-assert_eq "S1: rules/shell-commands.md has a \`## Subagent Dispatch Prompts\` heading after Issuance Discipline and before Host Shell Defaults" \
-    "yes" "$([ "$SDP_H_SDP" != "0" ] && [ "$SDP_H_ISSUE" != "0" ] && [ "$SDP_H_SDP" -gt "$SDP_H_ISSUE" ] && [ "$SDP_H_SDP" -lt "$SDP_H_HOST" ] && echo yes || echo no)"
+SDP_H_HOST="$(marker_lineno "$SDP_RULES_FILE" '^## Host Shell Defaults[[:space:]]*$')"  # #3275: moved to rules/host-shell.md
+assert_eq "S1: rules/shell-commands.md has a \`## Subagent Dispatch Prompts\` heading after Issuance Discipline, and no Host Shell Defaults (now rules/host-shell.md)" \
+    "yes" "$([ "$SDP_H_SDP" != "0" ] && [ "$SDP_H_ISSUE" != "0" ] && [ "$SDP_H_SDP" -gt "$SDP_H_ISSUE" ] && [ "$SDP_H_HOST" = "0" ] && echo yes || echo no)"
 assert_eq "S2: the section carries exactly one canonical line" "1" "$(sdp_canonical_count "$SDP_RULES_FILE")"
 assert_eq "S2: the canonical line satisfies the two-trigger Read predicate (directive_lineno)" \
     "yes" "$(sdp_canonical_two_trigger "$SDP_RULES_FILE")"
