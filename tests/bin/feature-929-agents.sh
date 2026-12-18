@@ -79,8 +79,9 @@ TMPDIR_BASE="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
 
 WORKFLOW_DIR="$TMPDIR_BASE/workflow-state"
-mkdir -p "$WORKFLOW_DIR"
-export WORKFLOW_STATE_DIR="$WORKFLOW_DIR"
+mkdir -p "$WORKFLOW_DIR" "$TMPDIR_BASE/home"
+# HOME side too: codex logs and session-start.js's global git ignore stay in the fixture (#2662).
+export WORKFLOW_STATE_DIR="$WORKFLOW_DIR" HOME="$TMPDIR_BASE/home" USERPROFILE="$TMPDIR_BASE/home" XDG_CONFIG_HOME="$TMPDIR_BASE/home/.config" GIT_CONFIG_GLOBAL="$TMPDIR_BASE/home/.gitconfig"
 
 WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
 mkdir -p "$WORKFLOW_PLANS_DIR"

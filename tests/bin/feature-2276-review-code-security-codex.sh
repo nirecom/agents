@@ -57,6 +57,10 @@ assert_not_contains() {
 
 TMPDIR_BASE=$(mktemp -d)
 trap 'cd / 2>/dev/null; rm -rf "$TMPDIR_BASE"' EXIT
+# codex-core.sh logs under $HOME/.claude; keep it in the fixture (#2662).
+. "$AGENTS_ROOT/tests/lib/home-userprofile-pin.sh"
+mkdir -p "$TMPDIR_BASE/home"
+pin_home_and_userprofile "$TMPDIR_BASE/home"
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
 export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow-state"
 export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"

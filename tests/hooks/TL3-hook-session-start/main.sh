@@ -10,6 +10,10 @@ echo "=== TL3: session-start.js SessionStart real invocation ==="
 SS_SID="e2292100-0000-0000-0000-000000000002"
 SS_BASE="$(make_tmp_base)"
 trap 'rm -rf "$SS_BASE"' EXIT
+# session-start.js writes the global git ignore; keep it under SS_BASE (#2662).
+# shellcheck source=tests/lib/git-global-redirect.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/git-global-redirect.sh"
+redirect_git_global "$SS_BASE/gitenv"
 
 SS_REPO="$SS_BASE/repo"
 SS_WORKFLOW_DIR="$SS_BASE/workflow"
