@@ -43,6 +43,10 @@ else
     TMPDIR_BASE=$(mktemp -d)
 fi
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
+# codex-core.sh logs under $HOME/.claude; keep it in the fixture (#2662).
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+mkdir -p "$TMPDIR_BASE/home"
+pin_home_and_userprofile "$TMPDIR_BASE/home"
 
 # ---------------------------------------------------------------------------
 # Build a git fixture repo with a feature branch containing changed files.

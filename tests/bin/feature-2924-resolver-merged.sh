@@ -17,6 +17,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMPROOT="$(np "$(make_tmp)")"; readonly TMPROOT
 trap 'cd /; rm -rf "$TMPROOT"' EXIT
 harness_isolate "$TMPROOT"
+# codex-core.sh logs under $HOME/.claude; keep it in the fixture (#2662).
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+mkdir -p "$TMPROOT/home"
+pin_home_and_userprofile "$TMPROOT/home"
 cd "$TMPROOT" || exit 1
 
 RESOLVER="$SCRIPT_CHECKOUT_ROOT/bin/resolve-accepted-tradeoffs-file"

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/workflow-run-tests/dispatch-outcome.js, hooks/workflow-state/dispatch-settlement.js, hooks/workflow-run-tests/run-parts.js, hooks/workflow-run-tests/record-run.js, hooks/workflow-run-tests.js, skills/run-tests/scripts/show-dispatch-outcome.js, bin/workflow/lib/run-tests-baseline-evidence/preconditions.js
+// Tests: hooks/workflow-run-tests/dispatch-outcome.js, hooks/workflow-state/dispatch-settlement.js, hooks/workflow-run-tests/run-parts.js, hooks/workflow-run-tests/record-run.js, hooks/workflow-run-tests.js, skills/run-tests/scripts/show-dispatch-outcome.js, bin/workflow/lib/run-tests-baseline-evidence/preconditions.js, hooks/workflow-run-tests/hit-summary.js
 // Tags: TL2, hooks, run-tests, dispatch-outcome, run-parts, fail-closed, scope:issue-specific
 // #3063: a split /run-tests dispatch must never go green on the latest outcome alone. Every
 // unconsumed dispatch is ingested in order; an unusable one, an unknown selection, a throwing
@@ -19,6 +19,7 @@ const selection = require("./fix-3063-split-dispatch/selection");
 const drift = require("./fix-3063-split-dispatch/drift");
 const display = require("./fix-3063-split-dispatch/display");
 const overflow = require("./fix-3063-split-dispatch/overflow");
+const hitIds = require("./fix-3063-split-dispatch/hit-ids");
 
 const fails = () => F.totals.failed;
 after(() => process.stdout.write(`Total: ${F.totals.passed} passed, ${F.totals.failed} failed\n`));
@@ -141,4 +142,16 @@ caseEnd();
 
 caseBegin("missing-control-dir-is-no-dispatch", "hooks/workflow-state/dispatch-settlement.js");
 test("missing-control-dir-is-no-dispatch", () => noNewFailures(fails, display.missingControlDirIsNoDispatch));
+caseEnd();
+
+caseBegin("absolute-hit-id-cleared-by-relative-rerun", "hooks/workflow-run-tests/record-run.js");
+test("absolute-hit-id-cleared-by-relative-rerun", () => noNewFailures(fails, hitIds.absoluteIdClearedByRelativeRerun));
+caseEnd();
+
+caseBegin("long-absolute-hit-id-keeps-relative-id", "hooks/workflow-run-tests/dispatch-outcome.js");
+test("long-absolute-hit-id-keeps-relative-id", () => noNewFailures(fails, hitIds.longAbsoluteIdKeepsItsRelativeId));
+caseEnd();
+
+caseBegin("hit-ids-outside-repo-stay-unchanged", "hooks/workflow-run-tests/hit-summary.js");
+test("hit-ids-outside-repo-stay-unchanged", () => noNewFailures(fails, hitIds.idsOutsideRepoStayUnchanged));
 caseEnd();

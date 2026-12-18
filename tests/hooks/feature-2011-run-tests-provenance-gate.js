@@ -222,3 +222,41 @@ test("dispatch-ingest-on-a-test-call-still-demotes-complete", () => noNewFailure
   check("complete + ingested failing outcome: no complete-kept notice", () => noKeptNotice(out));
 }));
 caseEnd();
+
+// #2662: run-all prints a full run's test ids absolute (MSYS form on Windows, via `cygpath -u`).
+function rootSpellings() {
+  if (process.platform !== "win32") return [["posix", F.ROOT_FWD]];
+  return [["drive-letter", F.ROOT_FWD], ["msys", F.ROOT_FWD.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`)]];
+}
+const hitLine = (id) => `worktree-change ${id} tree=/x kind=tracked paths=a.txt`;
+
+// recordHits(tag, lines) — one failing run-all stdout run carrying `lines` as its HIT lines.
+function recordHits(tag, lines) {
+  const sid = session(tag, "pending");
+  const stdout = [`PASS: ${T1}`, ...lines.map((l) => `HIT: ${l}`),
+    `RUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1 UNRUNNABLE=0 TIMEOUT=0 HITS=${lines.length}`, ""].join("\n");
+  F.hook(sid, RUN_ALL, 1, stdout, F.ROOT_FWD);
+  return F.runTests(sid);
+}
+
+caseBegin("stdout-absolute-hit-id-recorded-relative", "hooks/workflow-run-tests.js");
+test("stdout-absolute-hit-id-recorded-relative", () => noNewFailures(fails, () => {
+  for (const [form, root] of rootSpellings()) {
+    const rt = recordHits(`hit-abs-${form}`, [hitLine(`${root}/${T1}`), hitLine(T2)]);
+    check(`#2662 stdout ${form}: the absolute id is recorded repo-relative, the relative one unchanged`, () =>
+      eq([rt.hit_count, rt.hit_summary], [2, [hitLine(T1), hitLine(T2)]], "hit_count, hit_summary"));
+  }
+}));
+caseEnd();
+
+caseBegin("stdout-outside-repo-hit-id-unchanged", "hooks/workflow-run-tests.js");
+test("stdout-outside-repo-hit-id-unchanged", () => noNewFailures(fails, () => {
+  for (const [form, root] of rootSpellings()) {
+    const lines = [hitLine(`${root}-other/${T1}`), hitLine("/outside-2662/tests/hooks/x.js"),
+      `command-guard (no test id) gh --version ${root}/${T1}`];
+    const rt = recordHits(`hit-out-${form}`, lines);
+    check(`#2662 stdout ${form}: ids outside the repo and non-worktree-change hits are unchanged`, () =>
+      eq(rt.hit_summary, lines, "hit_summary"));
+  }
+}));
+caseEnd();

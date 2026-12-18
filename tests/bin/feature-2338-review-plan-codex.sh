@@ -17,6 +17,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMPD="$(make_tmp)"
 trap 'rm -rf "$TMPD"' EXIT
 harness_isolate "$TMPD"
+# codex-core.sh logs under $HOME/.claude; keep it in the fixture (#2662).
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+mkdir -p "$TMPD/home"
+pin_home_and_userprofile "$TMPD/home"
 
 DELEGATE_RC=0
 bash "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-review-plan-codex.sh" || DELEGATE_RC=$?

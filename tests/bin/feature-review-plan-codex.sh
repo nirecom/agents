@@ -27,6 +27,9 @@ LOG_DIR="$TMPDIR_BASE/.claude/projects/codex-review"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
 # isolation (#2512): pin state and plans dirs once for this file and its sourced parts.
 harness_isolate "$TMPDIR_BASE"
+# codex-core.sh logs under $HOME/.claude; pin it for every call, matching LOG_DIR (#2662).
+. "$AGENTS_ROOT/tests/lib/home-userprofile-pin.sh"
+pin_home_and_userprofile "$TMPDIR_BASE"
 
 PLAN_FILE="$TMPDIR_BASE/test-plan.md"
 cat > "$PLAN_FILE" << 'PLAN_EOF'
