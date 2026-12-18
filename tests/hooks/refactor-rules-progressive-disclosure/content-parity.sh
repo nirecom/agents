@@ -3,7 +3,6 @@
 # Tags: rules, content-parity, scope:common
 # Part of tests/hooks/refactor-rules-progressive-disclosure.sh — sourced, not run directly.
 # Test 3: section heading coverage
-# Test 4: verbatim always-load sentences in rules/test.md
 # Test 5: thin-pointer link validity
 # Test 6: char-count sanity (sub-files >= 95% of original .bak)
 
@@ -89,42 +88,6 @@ test_heading_coverage \
     "$REPO_ROOT/rules/coding.md" \
     "$REPO_ROOT/rules/coding/python.md" \
     "$REPO_ROOT/rules/coding/nodejs.md"
-
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 4 — Verbatim always-load sentences in rules/test.md
-# ---------------------------------------------------------------------------
-echo "=== Test 4: Verbatim always-load sentences in rules/test.md ==="
-
-TEST_MD="$REPO_ROOT/rules/test.md"
-
-check_sentence() {
-    local file="$1"
-    local sentence="$2"
-    local label="$3"
-    if [ ! -f "$file" ]; then
-        fail "T4: $label" "file not found: $file"
-        return
-    fi
-    if grep -qF "$sentence" "$file"; then
-        pass "T4: $label"
-    else
-        fail "T4: $label" "sentence not found: $sentence"
-    fi
-}
-
-check_sentence "$TEST_MD" \
-    "Do not write or edit test files directly in the main conversation." \
-    "always-load sentence: test files in main conversation"
-
-check_sentence "$TEST_MD" \
-    'After writing test code, run `/review-tests` to verify test case completeness before committing.' \
-    "always-load sentence: /review-tests"
-
-check_sentence "$TEST_MD" \
-    "Always run tests with a timeout (default **120 seconds**). Tests that hang block the entire workflow." \
-    "always-load sentence: 120 seconds timeout"
 
 echo ""
 

@@ -5,7 +5,7 @@
 # #2075 skill wiring and staged selection (S1-S24). Case files and shared fixtures:
 # tests/bin/feature-2075-append-destination/.
 # TL3 gap (what this test does NOT catch):
-# - whether a live write-tests / review-tests run actually invokes the helper
+# - whether a live review-tests run actually invokes the helper
 # - whether RT-1a's reviewer LLM raises the gap the row makes available to it
 # Mitigation: WORKFLOW_USER_VERIFIED preflight, category skill-orchestration.
 

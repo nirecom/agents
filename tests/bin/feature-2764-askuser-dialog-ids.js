@@ -112,6 +112,15 @@ test("the real checkout: pm-pre-pr-contact.md has no violation at all (askuser-n
   const ids = [...text.matchAll(/metadata\.source=([a-z0-9._-]+)/g)].map((m) => m[1]).sort();
   assert.deepStrictEqual(ids, ["pm-pre-pr-contact.ack-failed", "pm-pre-pr-contact.owner-unresolved", "pm-pre-pr-contact.pm-missing"], "the three PM dialog IDs");
 });
+// #3275: MOP-1's intent choice is decided by scripts/mop-entry-driver.js (ACTION=ask_user), but the
+// checker reads only *.md and scripts/*.sh, so the dialog line itself must stay in SKILL.md.
+test("the real checkout: make-outline-plan.intent-select is raised from a line the checker scans", () => {
+  const ID = "make-outline-plan.intent-select";
+  const marks = fs.readFileSync(path.join(REPO, "skills/make-outline-plan/SKILL.md"), "utf8").split(/\r?\n/)
+    .filter((l) => l.includes("AskUserQuestion") && l.includes(`metadata.source=${ID}`));
+  assert.ok(marks.length >= 1, `skills/make-outline-plan/SKILL.md raises AskUserQuestion with ${ID}`);
+  assert.ok(!realViolations().some((v) => v.code === "ASKUSER_ID_ORPHAN" && String(v.message).startsWith(ID)), `${ID} is not orphaned`);
+});
 const vio = (file, code, line = 1) => ({ file, line, code });
 const UNM = "ASKUSER_LINE_UNMARKED";
 const DR = (id, line = 33, code = UNM) => vio(`skills/synced/${id}/deep-research/SKILL.md`, code, line);

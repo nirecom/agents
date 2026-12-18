@@ -240,13 +240,10 @@ skills/make-detail-plan/SKILL.md|--advance --step detail --complete --next|1+
 skills/make-outline-plan/SKILL.md|--advance --step outline --complete --next|2
 skills/run-tests/SKILL.md|--advance --step run_tests --skipped --skip-reason "<reason>" --next|1+
 skills/run-tests/SKILL.md|--advance --step run_tests --complete --next|2
-skills/workflow-init/SKILL.md|--type wf-meta --advance --step workflow_init --complete|1+
-skills/workflow-init/SKILL.md|next-step" --advance --step workflow_init --complete|1+
 CLAUDE.md|--advance --step <step> --complete|1+
 docs/architecture/claude-code/workflow.md|--advance --step run_tests --skipped|1+
 docs/architecture/claude-code/workflow.md|**`--mark <step>`**|1+
 docs/architecture/claude-code/workflow.md|--mark <step>` marks one step complete|1+
-skills/write-tests/SKILL.md|--advance --step write_tests --complete --next|1+
 skills/deep-research/SKILL.md|--advance --step research --complete --next|1+
 docs/architecture/claude-code/workflow.md|--advance --step write_tests --complete|1+
 docs/architecture/claude-code/workflow.md|--advance --step research --complete|1+
@@ -369,8 +366,9 @@ echo ""
 echo "=== S10: the two migrated doors no longer instruct the sentinel echo (#2102) ==="
 # S4 says the new CLI form arrived; S10 says the old sentinel literal LEFT the two
 # doors that #2102 migrates. Row 3 is the non-vacuity control: the same literal
-# legitimately survives in make-outline-plan's MOP-0d aggregate emit, so a broken
-# migration that stripped it from every file would still leave S10 green without it.
+# legitimately survives in make-outline-plan's entry driver (mop-entry-driver.js, the
+# research_complete RUN line, #3275), so a broken migration that stripped it from every
+# file would still leave S10 green without it.
 # Columns: file|literal|present|absent
 run_literal_matrix() {
   local f t want got
@@ -388,35 +386,9 @@ run_literal_matrix() {
 }
 
 run_literal_matrix <<'MATRIX'
-skills/write-tests/SKILL.md|WORKFLOW_MARK_STEP_write_tests_complete|absent
 skills/deep-research/SKILL.md|WORKFLOW_MARK_STEP_research_complete|absent
-skills/make-outline-plan/SKILL.md|WORKFLOW_MARK_STEP_research_complete|present
+skills/make-outline-plan/scripts/mop-entry-driver.js|WORKFLOW_MARK_STEP_research_complete|present
 MATRIX
-
-echo ""
-echo "=== S11: write-tests SKILL.md Completion instructs staging BEFORE the advance call, with no cd prefix ==="
-# INV-1 (#2102) is an evidence-cwd property; the INSTRUCTION half that makes it hold in a
-# live session is unpinned by any other test: WT completion must (a) stage tests/ before
-# calling the CLI door -- an unstaged tests/ makes the evidence check reject fail-closed --
-# and (b) never wrap the call in `cd "$AGENTS_MAIN_ROOT" &&`, which points
-# resolveTrustedRepoDir() at the main agents worktree instead of the linked one
-# (tests/hooks/feature-2102-door-parity/evidence-cwd.sh E1b/E2b reproduce exactly that failure).
-WT_SKILL="skills/write-tests/SKILL.md"
-if [ ! -f "$WT_SKILL" ]; then
-  fail "S11: $WT_SKILL exists -- file not found"
-else
-  if grep -qF -- 'git add tests/' "$WT_SKILL"; then pass "S11a: the Completion section instructs staging tests/ first"
-  else fail "S11a: no 'git add tests/' staging directive found in $WT_SKILL"; fi
-  if grep -qF -- 'Do NOT prefix step 2 with' "$WT_SKILL"; then pass "S11b: the Completion section forbids the cd-prefix form"
-  else fail "S11b: no 'Do NOT prefix step 2 with' directive found in $WT_SKILL"; fi
-  STAGE_LINE="$(grep -nF -- 'git add tests/' "$WT_SKILL" | head -n1 | cut -d: -f1)"
-  ADVANCE_LINE="$(grep -nF -- '--advance --step write_tests --complete --next' "$WT_SKILL" | head -n1 | cut -d: -f1)"
-  if [ -n "$STAGE_LINE" ] && [ -n "$ADVANCE_LINE" ] && [ "$STAGE_LINE" -lt "$ADVANCE_LINE" ]; then
-    pass "S11c: staging is instructed BEFORE the advance call (load-bearing order)"
-  else
-    fail "S11c: staging line [$STAGE_LINE] is not before the advance call line [$ADVANCE_LINE]"
-  fi
-fi
 
 echo ""
 echo "=== Results ==="

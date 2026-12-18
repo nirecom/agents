@@ -20,7 +20,6 @@ Read `rules/coding.md` before the first close comment or parent-body update — 
 <!-- Phase 2 renumber (remove in follow-up cleanup commit): old Step A=ICF-A, A.5=ICF-B, B=ICF-C, G=ICF-D, G.5-1=ICF-E, G.5-2=ICF-F, G.5-3=ICF-G, H=ICF-H, J=ICF-I, K=ICF-J, L=ICF-K. Step E removed in #690. Pre-flight is a gate (no ICF-letter). -->
 
 ## Procedure
-When a hook blocks a sanctioned command, a fallback path is taken, or any unexpected outcome occurs, report via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).
 
 ### Pre-flight (gate)
 `bash "$AGENTS_MAIN_ROOT/skills/issue-close-finalize/scripts/pre-flight.sh"` — one standalone call. It prints `OWNER_REPO=<owner/repo>`; read `<OWNER_REPO>` from that line and substitute it literally below. A non-zero exit means a non-GitHub remote: stop the skill silently. `AGENTS_MAIN_ROOT` required. `gh issue close` / `gh issue comment` are gated by `enforce-issue-close.js` and remain inside this skill's sanctioned scope.
@@ -97,4 +96,3 @@ Resolve the notes path: `node "$AGENTS_MAIN_ROOT/bin/worktree-notes-triage.js" r
 ## Rules
 
 - On fallback or step degradation (auto_close_path, admin_close_path, gh-failure warn-and-continue, synthetic history skip): run `node "$AGENTS_MAIN_ROOT/bin/supervisor-report" --categories workflow --severity warning --detail "<describe fallback>" --reporter issue-close-finalize` (session-id auto-resolves).
-- Report observations via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).

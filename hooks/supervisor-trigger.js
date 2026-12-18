@@ -2,7 +2,7 @@
 // PostToolUse hook (Bash matcher): EM Supervisor alert mode finding-presence gate.
 // - If command is a scheduled-review escape-hatch (ENFORCE_*_OFF sentinel) and alert_armed_at
 //   is not already set, set alert_armed_at = now (trigger alert review at Stop).
-// - Emit an additionalContext advisory when cumulative_severity is set.
+// - Emit a hookSpecificOutput.additionalContext advisory once per alert state while cumulative_severity is error.
 // - Fail-open everywhere; never exit 2 (PostToolUse must not block).
 "use strict";
 
@@ -13,9 +13,12 @@ const { isCommandTool } = require("./lib/tool-command-text");
 
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
 
+const ADVISORY_SIDECAR = "supervisor-trigger-advisory.json";
+const ADVISORY_LOCK_WAIT_MS = 500;
+
 function done(additionalContext) {
   if (additionalContext) {
-    process.stdout.write(JSON.stringify({ additionalContext }) + "\n");
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } }) + "\n");
   }
   process.exit(0);
 }
@@ -78,17 +81,34 @@ if (require.main === module) {
   const findingCount = findings.length;
 
   let advisory = null;
-  if (cumSev === "error") {
-    try { advisory = formatAlertAdvisory(findingCount); } catch (_) { advisory = null; }
+  if (shouldEmit(sessionId, cumSev === "error" ? `error|${alert.last_run_at}|${findingCount}` : null)) {
+    try { advisory = formatAlertAdvisory(findingCount, input); } catch (_) { advisory = null; }
   }
 
   done(advisory);
 }
 
-// The cumSev=error advisory, in the conversation language (#2699).
-function formatAlertAdvisory(findingCount) {
-  const { withConvLang } = require("./lib/conv-lang");
-  return withConvLang(`[EM Supervisor] Alert mode has flagged a blocking concern (${findingCount} finding(s)). Review the next Stop turn — supervisor-guard.js will block.`);
+// #3280 change 5: one advisory per alert state, not one per command; a lock failure emits (a duplicate is
+// the smaller harm). A null key (not error) clears lastKey so the next error episode emits once more.
+function shouldEmit(sessionId, key) {
+  let r;
+  try {
+    const car = require("./lib/control-sidecar");
+    // The common no-alert call takes no lock: there is nothing to clear.
+    if (key === null && !(car.readSidecar(sessionId, ADVISORY_SIDECAR) || {}).lastKey) return false;
+    r = car.updateSidecar(sessionId, ADVISORY_SIDECAR, (cur) => (
+      key === null ? { patch: { lastKey: undefined }, result: { emit: false } }
+        : cur.lastKey === key ? { patch: {}, result: { emit: false } }
+          : { patch: { lastKey: key }, result: { emit: true } }), { lockWaitMs: ADVISORY_LOCK_WAIT_MS });
+  } catch (_) { r = null; }
+  return key !== null && (r === null || r.emit === true);
+}
+
+// The cumSev=error advisory, in the conversation language (#2699); on a main PostToolUse input the periodic
+// reinject carries the directive instead (#3280). Without input (the registry) it is always prefixed.
+function formatAlertAdvisory(findingCount, input) {
+  const { withConvLangForToolCall } = require("./lib/conv-lang-tool-call");
+  return withConvLangForToolCall(`[EM Supervisor] Alert mode has flagged a blocking concern (${findingCount} finding(s)). Review the next Stop turn — supervisor-guard.js will block.`, input);
 }
 
 module.exports = { formatAlertAdvisory };

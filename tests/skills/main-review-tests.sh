@@ -11,6 +11,7 @@ PASS=0
 FAIL=0
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+harness_isolate
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
@@ -105,19 +106,27 @@ fi
 case_end
 
 case_begin "test-reviewer-launch-model" "skills/review-tests/SKILL.md"
-# --- Normal case 9b (#2100 Step 5): the exit 3 test-reviewer launch passes the
-# reviewer model resolved by resolve-role-model --role reviewer. FAILS until then.
-spawn="$(grep -E '^- exit 3 .*test-reviewer' "$SKILL" 2>/dev/null || true)"
-if [ -z "$spawn" ]; then
-    fail "9b: no '- exit 3' test-reviewer launch line found"
-elif ! printf '%s' "$spawn" | grep -qF 'resolve-role-model'; then
-    fail "9b: test-reviewer launch does not resolve its model via resolve-role-model — line: $spawn"
-elif ! printf '%s' "$spawn" | grep -qE -- '--role reviewer([^-a-z]|$)'; then
-    fail "9b: test-reviewer launch does not use --role reviewer — line: $spawn"
-elif ! printf '%s' "$spawn" | grep -qE 'model[=:]'; then
-    fail "9b: test-reviewer launch does not pass a model: parameter — line: $spawn"
+# --- Normal case 9b (#2100 Step 5, #3275): the exit 3 test-reviewer launch passes the
+# reviewer model of resolve-role-model --role reviewer. #3275 moved the exit branch out of
+# SKILL.md into bin/codex-review-loop-next-action, so the launch is read from its exit 3 output:
+# the model is either named through the resolver command or given as the resolved value.
+NEXT_ACTION="$ROOT/bin/codex-review-loop-next-action"
+CTL_9B="$(mktemp -d)"
+spawn="$(cd "$CTL_9B" && node "$NEXT_ACTION" --format test-review --stage review-tests --exit 3 --control-dir "$CTL_9B" 2>&1 || true)"
+want_model="$(node "$ROOT/bin/resolve-role-model" --role reviewer 2>/dev/null | sed -n 's/^model=//p' | head -n 1 || true)"
+rm -rf "$CTL_9B"
+if [ ! -f "$NEXT_ACTION" ]; then
+    fail "9b: bin/codex-review-loop-next-action does not exist yet"
+elif ! printf '%s' "$spawn" | grep -qF 'test-reviewer'; then
+    fail "9b: exit 3 output does not name the test-reviewer launch — output: $spawn"
+elif printf '%s' "$spawn" | grep -qF 'resolve-role-model' \
+    && printf '%s' "$spawn" | grep -qE -- '--role reviewer([^-a-z]|$)' \
+    && printf '%s' "$spawn" | grep -qE 'model[=:]'; then
+    pass "9b: exit 3 test-reviewer launch passes model= from resolve-role-model --role reviewer"
+elif [ -n "$want_model" ] && printf '%s' "$spawn" | grep -qE "model[=:] ?\`?${want_model}([^-a-z0-9]|$)"; then
+    pass "9b: exit 3 test-reviewer launch passes the resolved reviewer model ($want_model)"
 else
-    pass "9b: test-reviewer launch passes model= from resolve-role-model --role reviewer"
+    fail "9b: exit 3 test-reviewer launch passes neither resolve-role-model --role reviewer nor model: ${want_model:-?} — output: $spawn"
 fi
 case_end
 
@@ -292,25 +301,50 @@ fi
 rt_block() { awk -v l="$1." 'index($0, l) == 1 { f = 1; print; next } f && /^RT-[0-9]/ { exit } f { print }' "$SKILL"; }
 # rt_has <name> <block> <ERE> — pass when some line of the block matches the ERE.
 rt_has() { if printf '%s\n' "$2" | grep -qE -- "$3"; then pass "$1"; else fail "$1" "block=${2:0:300}"; fi; }
-RT1C="$(rt_block RT-1c)"
-RT1A="$(rt_block RT-1a)"
+# #3275 commit 5: gate.js replaces RT-0 and RT-1a..1d. The SKILL.md keeps the step that runs it
+# and how its HIGH_COUNT is counted; the classification pins run gate.js's exports.
+GATE_JS="$ROOT/skills/review-tests/scripts/gate.js"
+GATE_STEP="$(awk '/^RT-[0-9]+[a-z]?\./ { if (b ~ /scripts\/gate\.js/) printf "%s", b; b = "" }
+  { b = b $0 "\n" } END { if (b ~ /scripts\/gate\.js/) printf "%s", b }' "$SKILL")"
+GATE_TEXT="$(for f in "$GATE_JS" "${GATE_JS%.js}"/*.js; do [ -f "$f" ] && cat "$f"; done; true)"
+GATE_NODE="$GATE_JS"
+command -v cygpath >/dev/null 2>&1 && GATE_NODE="$(cygpath -m "$GATE_JS")"
+# gate_probe heavy <text> | append <key> <tags> — `high=<n> advisory|judge=<kinds>`, or `error`.
+GATE_PROBE_JS='const [g, mode, a, b] = process.argv.slice(1); const m = require(g);
+if (mode === "heavy") { const r = m.classifyHeavy(a); process.stdout.write("high=" + r.high.length + " advisory=" + r.advisory.length); }
+else { const O = "tests/skills/old-case.js", E = O + "\\,40\\,0";
+  const row = (v, r, t, via, x, time) => ["tests/skills/new-case.js", v, r, t, t === "-" ? "-" : "40", E, via, x, "node", "-", time].join("\t");
+  const rows = { timeHard: row("new", "time-hard-limit", "-", "-", E, O + ":HARD:median:5"), timeUnknown: row("append", "exact", O, E, "-", O + ":?:-:0") };
+  const r = m.classifyAppendRows(rows[a], { tagsOf: () => b }); const k = (l) => l.map((e) => e.kind).sort().join(",") || "-";
+  process.stdout.write("high=" + k(r.high) + " judge=" + k(r.judge)); }'
+gate_probe() {
+  [ -f "$GATE_JS" ] || { printf 'error'; return 0; }
+  (cd "${TMPDIR:-/tmp}" && run_with_timeout 60 node -e "$GATE_PROBE_JS" "$GATE_NODE" "$@") 2>/dev/null || printf 'error'
+}
+rt_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want=$2 got=$3"; fi; }
+HEAVY_ROW="HEAVY: tests/a.sh tier=%s basis=median samples=5 median=200 host=h shrinks=%s"
 
 case_begin "rt1c-names-check-heavy-tests" "skills/review-tests/SKILL.md"
-rt_has "P9a RT-1c exists and runs scripts/check-heavy-tests.sh" "$RT1C" 'check-heavy-tests\.sh'
+rt_has "P9a review-tests SKILL.md runs scripts/gate.js" "$GATE_STEP" 'review-tests/scripts/gate\.js'
+rt_has "P9a gate.js runs scripts/check-heavy-tests.sh" "$GATE_TEXT" 'check-heavy-tests\.sh'
 case_end
 
 case_begin "rt1c-hard-gap-rt5c-without-codex" "skills/review-tests/SKILL.md"
-rt_has "P9b RT-1c counts HARD as a gap" "$RT1C" 'HARD.*gap|gap.*HARD'
-rt_has "P9b RT-1c counts it directly in RT-5c" "$RT1C" 'RT-5c'
-rt_has "P9b RT-1c keeps HARD out of the codex input" "$RT1C" '(not|never|without|no)[^.]*(codex|RT-3)'
+# shellcheck disable=SC2059
+rt_eq "P9b a HARD heavy line is a HIGH gap" "high=1 advisory=0" "$(gate_probe heavy "$(printf "$HEAVY_ROW" HARD no)")"
+# shellcheck disable=SC2059
+rt_eq "P9b a HARD line with shrinks=yes is advisory only" "high=0 advisory=1" "$(gate_probe heavy "$(printf "$HEAVY_ROW" HARD yes)")"
+rt_has "P9b the gate's HIGH_COUNT is counted directly in RT-5c" "$GATE_STEP" 'HIGH_COUNT[^.]*RT-5c|RT-5c[^.]*HIGH_COUNT'
+rt_has "P9b the gate's HIGH rows stay out of the codex input" "$GATE_STEP$GATE_TEXT" '(not|never|without|no)[^.]*(codex|RT-3)'
 case_end
 
 case_begin "rt1c-warn-advisory" "skills/review-tests/SKILL.md"
-rt_has "P9c RT-1c reports WARN as advisory only" "$RT1C" 'WARN[^.]*advisory|advisory[^.]*WARN'
+# shellcheck disable=SC2059
+rt_eq "P9c a WARN heavy line is advisory only" "high=0 advisory=1" "$(gate_probe heavy "$(printf "$HEAVY_ROW" WARN no)")"
 case_end
 
 case_begin "rt1c-exit-warnings-accepted" "skills/review-tests/SKILL.md"
-rt_has "P9d RT-1c's exit is WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED" "$RT1C" 'WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED'
+rt_has "P9d the gate's HIGH exit is WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED" "$GATE_STEP$GATE_TEXT" 'WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED'
 case_end
 
 # #3262: the WARNINGS_ACCEPTED exit carries the step=/kind= accept reason (the ask rule's dialog is the
@@ -325,13 +359,15 @@ else pass "P9g no free-text {reason} form remains"; fi
 case_end
 
 case_begin "rt1a-time-hard-limit-tag" "skills/review-tests/SKILL.md"
-rt_has "P9e RT-1a accepts dup-group-keep:time-hard-limit backed by reason time-hard-limit" "$RT1A" \
-  'dup-group-keep:time-hard-limit.*reason[^.]*time-hard-limit|reason[^.]*time-hard-limit.*dup-group-keep:time-hard-limit'
+rt_eq "P9e the gate returns a dup-group-keep:time-hard-limit tag over a time-hard-limit row as a claim to judge" \
+  "high=- judge=dup-group-keep" "$(gate_probe append timeHard 'TL2, dup-group-keep:time-hard-limit')"
+rt_has "P9e append-vs-new.md backs the tag only by reason time-hard-limit" \
+  "$(cat "$ROOT/skills/_shared/test-design/append-vs-new.md")" 'time-hard-limit[^.]*claim[^.]*time-hard-limit'
 case_end
 
 case_begin "rt1a-tier-unknown-unverifiable" "skills/review-tests/SKILL.md"
-rt_has "P9f RT-1a reports an append target of tier ? as unverifiable" "$RT1A" '`\?`.*[Uu]nverifiable|[Uu]nverifiable.*`\?`'
-rt_has "P9f RT-1a does not count tier ? as a gap" "$RT1A" '`\?`.*(not|never)[^.]*gap|(not|never)[^.]*gap.*`\?`'
+rt_eq "P9f the gate reports tier ? as unverifiable and never as a gap" \
+  "high=- judge=time-unverifiable" "$(gate_probe append timeUnknown 'TL2')"
 case_end
 
 # P10 (#1993 S6/S9): RT-3 exit 10 row and a foreground-only fallback.

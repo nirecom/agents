@@ -60,6 +60,12 @@ if grep -q 'exactly one RUN-IN-MAIN line' "$LOCAL_SKILL_MD"; then
 else
   fail "the rule names exactly one RUN-IN-MAIN line" "no 'exactly one RUN-IN-MAIN line' in $LOCAL_SKILL_MD"
 fi
+invariant="$(line_of '^Invariant: RT-5' "$LOCAL_SKILL_MD")"
+if [[ "$invariant" =~ \(except\ [^\)]*round-cap\ exit\ 2[^\)]*neither\ sentinel\) ]]; then
+  pass "the invariant lists a round-cap exit 2 among its no-sentinel exceptions"
+else
+  fail "the invariant lists a round-cap exit 2 among its no-sentinel exceptions" "line=[$invariant]"
+fi
 case_end
 
 case_begin "H3 the handoff-record trigger says returned" "skills/_shared/handoff-record.md"

@@ -75,10 +75,7 @@ lt_line_with "CPA-3: one line puts the list in all three presentations" "$cpa" \
 
 ud="$R/skills/update-docs/SKILL.md"
 lt_has "UD-5: references the same list" "glossary-drift-check.md" "$(lt_block "$ud" '^UD-5\.')"
-for spec in "$ud|^UD-4a\.|UD-4a" "$R/skills/clarify-intent/SKILL.md|^CI-4a\.|CI-4a"; do
-  f="${spec%%|*}"; rest="${spec#*|}"; pat="${rest%%|*}"; n="${rest#*|}"
-  b="$(lt_block "$f" "$pat")"
-  lt_has "$n: self-review via combined-glossary.md" "combined-glossary.md" "$b"
-  lt_has "$n: uses the reviewer directive" "reviewer" "$b"
-done
+b="$(lt_block "$ud" '^UD-4a\.')"
+lt_has "UD-4a: self-review via combined-glossary.md" "combined-glossary.md" "$b"
+lt_has "UD-4a: uses the reviewer directive" "reviewer" "$b"
 lt_has "RD-3: references glossary-drift-check.md" "glossary-drift-check.md" "$(lt_block "$R/skills/review-docs/SKILL.md" '^RD-3\.')"

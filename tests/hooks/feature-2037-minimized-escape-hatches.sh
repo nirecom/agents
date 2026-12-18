@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-2037-minimized-escape-hatches.sh
+# lang-check: ignore (the file's regexes match Japanese wording of the rules under test)
 # Tests: hooks/lib/rules-injection-policy.js, CLAUDE.md, rules/workflow-off.md, rules/stop-guard-exemptions.md, rules/supervisor-reporting.md, rules/worktree.md, skills/enforce-workflow-off/SKILL.md, skills/supervisor-report/SKILL.md
 # Tags: rules-injection, minimized-unconditional, escape-hatch, progressive-disclosure, relocation, frontmatter, membership, pointer, TL2, scope:issue-specific
 #
@@ -273,7 +274,7 @@ echo "=== E6: the settled target state of #2037, as concrete membership ==="
 # END STATE as literal names, once, and is the only thing here that goes red when the
 # change lands partially. It is the counterpart of #1651's undocumented 14-rule residue:
 # that stall was invisible precisely because nothing ever wrote down where it should stop.
-E6_EXPECT_ONDEMAND="rules/branch.md rules/coding.md rules/docs.md rules/github-issues.md rules/mid-workflow-findings.md rules/ops.md rules/test.md rules/worktree.md"
+E6_EXPECT_ONDEMAND="rules/architecture-principles.md rules/branch.md rules/coding.md rules/docs.md rules/github-issues.md rules/host-shell.md rules/mid-workflow-findings.md rules/ops.md rules/test.md rules/worktree.md"
 E6_EXPECT_MINIMIZED="rules/stop-guard-exemptions.md rules/supervisor-reporting.md rules/workflow-off.md"
 E6_EXPECT_DELETED="rules/docs-only-short-circuit.md rules/issue-close-verified.md"
 E6_EXPECT_MAXBYTES="1500"
@@ -283,7 +284,7 @@ e6_sorted() { printf '%s\n' "$@" | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' '
 E6_GOT_OD="$(printf '%s\n' "$REPORT" | grep '^ODKEY=' | cut -d= -f2- | sort | tr '\n' ' ' | sed 's/ $//')"
 E6_WANT_OD="$(e6_sorted "$E6_EXPECT_ONDEMAND")"
 if [ "$E6_GOT_OD" = "$E6_WANT_OD" ]; then
-    pass "E6a: ON_DEMAND_READERS declares exactly the 8 intended rules"
+    pass "E6a: ON_DEMAND_READERS declares exactly the 10 intended rules (#3275 adds rules/host-shell.md)"
 else
     fail "E6a: the on-demand set is not the intended one — want [$E6_WANT_OD], got [$E6_GOT_OD]; #2037 adds five rules to #1651's three, and a set that merely agrees with the tree can still be a change that stopped halfway"
 fi

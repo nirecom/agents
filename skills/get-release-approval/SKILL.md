@@ -9,8 +9,6 @@ This skill is the only issuer of `<<WORKFLOW_USER_VERIFIED: reason>>`; protocol 
 
 ## Procedure
 
-When a hook blocks a sanctioned command, a fallback path is taken, or any unexpected outcome occurs, report via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).
-
 GA-1. **Confirm the step:** run `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --session "<session-id>"`.
    `REASON=` `web-merge-pending` or `web-merge-not-ready` → continue to GA-2; its preflight decides the wait.
    Any other `REASON=` than `user_verification` → do not emit; follow its `ACTION` instead.
@@ -30,7 +28,8 @@ GA-2. **Preflight:** run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/sc
    `PREFLIGHT=web_merge_closed` or `web_merge_blocked` → show `PREFLIGHT_REASON`, then stop without the sentinel.
    `PREFLIGHT=web_merge_pending` → no sentinel; show `PR_URL` as the PR the human merges on the web, then GA-2b.
 
-GA-3. **Emit the sentinel** per `skills/_shared/user-verified.md` "Protocol", as its own Bash call.
+GA-3. **Present the PR, then emit the sentinel** per `skills/_shared/user-verified.md` "Protocol": end the turn on the `bin/pr-link` line, and echo the sentinel as its own Bash call after the Stop hook's continue or the user's reply.
+   On the direct path (no PR) skip the presentation and emit directly.
    Reason on the pull_request path: `PR #<PR_NUMBER> — approving merge to main` (or `PR #<PR_NUMBER> merged via web UI` for `merged_on_web`).
    Reason on the direct path: a one-line summary of what will be committed and pushed.
    Deny → stop; do not retry.

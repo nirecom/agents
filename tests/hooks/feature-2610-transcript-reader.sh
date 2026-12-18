@@ -85,10 +85,17 @@ process.stdout.write(o.decision === "block" && typeof o.reason === "string" ? o.
   else fail "$label" "want=$want prefix='$prefix' rc=$TR_RC stdout=$TR_OUT"; fi
 }
 
-# tr_marker <sid> <stage> <abs-plan-path> — the per-turn marker show-plan-link.js drops.
+# tr_marker <sid> <stage> <abs-plan-path> — the per-turn marker show-plan-link.js drops, and (#2935)
+# the presentation record it writes in a fresh prompt turn: the Stop reads the link from that record.
 tr_marker() {
   printf '{"session_id":"%s","absPath":"%s","suffix":"%s","ts":1234567890}\n' "$1" "$(np "$3")" "$2" \
     > "$WORKFLOW_STATE_DIR/$1.confirm-plan-turn-$RANDOM$RANDOM.json"
+  run_with_timeout 30 node -e '
+const [root, sid, stage, abs] = process.argv.slice(1);
+require(root + "/hooks/lib/prompt-turn-id").writePromptTurn(sid, null, null);
+const PL = require(root + "/hooks/lib/plan-link");
+PL.recordEntries(sid, [Object.assign({ stage }, PL.linkForFile(abs))], "after-write");' \
+    "$(np "$SCRIPT_CHECKOUT_ROOT")" "$1" "$2" "$(np "$3")" >/dev/null 2>&1
 }
 
 # ══ Unit: hooks/lib/transcript-reader.js ═══════════════════════════════════════

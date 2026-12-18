@@ -21,10 +21,11 @@ function stopOf(s, tp, o) {
 // faultEnv(modes, artifact): the preload matches the receipt file, which is named by the workflow step (#2820).
 const faultEnv = (modes, artifact) => Object.assign({ CC_MARK_FAULT: modes }, artifact ? { CC_MARK_FAULT_STEP: H.stepOf(artifact) } : {});
 
-// decidable(s, stages) -> {close, tp}: a turn whose last text entry closes on the stages' link lines.
-function decidable(s, stages) {
+// decidable(s, stages, turnOpts) -> {close, tp}: a turn whose last text entry closes on the stages' link
+// lines. turnOpts goes to H.turn (e.g. samePromptTurn for a stop_hook_active continuation).
+function decidable(s, stages, turnOpts) {
   const close = H.closing(s, stages);
-  return { close, tp: H.turn(s, stages, [A("a-anchor", T(close))]) };
+  return { close, tp: H.turn(s, stages, [A("a-anchor", T(close))], turnOpts) };
 }
 
 // rereadRun(s, stages, kind, variant) -> the pieces of an undecidable Stop whose settle-time re-read is

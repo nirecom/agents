@@ -19,7 +19,7 @@ check_absent_regex() {
     fi
 }
 
-# --- #966 inline-prefix sweep (R33–R57) ---
+# --- #966 inline-prefix sweep (R33–R56) ---
 
 # R33: aws-scan → AS
 check_literal "R33" "AS-1" "skills/aws-scan/SKILL.md"
@@ -92,9 +92,6 @@ check_literal "R55" "WS-1" "skills/worktree-start/SKILL.md"
 
 # R56: write-code → WCD
 check_literal "R56" "WCD-1" "skills/write-code/SKILL.md"
-
-# R57: write-tests → WT
-check_literal "R57" "WT-1" "skills/write-tests/SKILL.md"
 
 # --- Special-case checks (C1/C2/C4 resolution locks) ---
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: bin/run-codex-review-loop, bin/lib/codex-review-loop/verdict-sentinel.sh, bin/lib/codex-review-loop/ledger-verdict.sh, skills/review-tests/SKILL.md, skills/review-plan-security/SKILL.md, skills/_shared/codex-review-loop.md
+# Tests: bin/run-codex-review-loop, bin/lib/codex-review-loop/verdict-sentinel.sh, bin/lib/codex-review-loop/ledger-verdict.sh, skills/review-tests/SKILL.md, skills/review-plan-security/SKILL.md
 # Tags: feature-2937, feature-2478, codex-review-loop, verdict-sentinel, raw-round-number, table-driven, scope:issue-specific, TL2
 #
 # #2937 (D7) T1 / T2: every verdict-bearing exit ends stdout with
@@ -11,6 +11,7 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+harness_isolate
 # shellcheck source=tests/bin/feature-2937-review-loop/fixture.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2937-review-loop/fixture.sh"
 
@@ -88,27 +89,38 @@ block() {
     ' "$1"
 }
 
+# exit_text <stage> <format> <exit> — what the model reads for one exit. #3275 moves
+# the SKILL.md exit branches behind bin/codex-review-loop-next-action
+# (--format F --stage S --exit N --control-dir D → ACTION/NEXT_HINT lines), so the
+# instruction is the SKILL.md exit block (if one is left) plus the CLI's stdout.
+NA_CTL="$FX_TMP/na-ctl"
+mkdir -p "$NA_CTL"
+exit_text() {
+    block "$SCRIPT_CHECKOUT_ROOT/skills/$1/SKILL.md" "^- exit $3 "
+    if [ -f "$SCRIPT_CHECKOUT_ROOT/bin/codex-review-loop-next-action" ]; then
+        (cd "$FX_TMP" && run_with_timeout 30 node "$SCRIPT_CHECKOUT_ROOT/bin/codex-review-loop-next-action" \
+            --format "$2" --stage "$1" --exit "$3" --control-dir "$NA_CTL" 2>/dev/null)
+    fi
+}
+
 case_begin "t2-3-review-tests-exit0-note-is-not-a-warnings-gap" "skills/review-tests/SKILL.md"
-b="$(block "$SCRIPT_CHECKOUT_ROOT/skills/review-tests/SKILL.md" '^- exit 0 ')"
-assert_contains "the exit 0 line names the downgrade note" "downgraded-medium" "$b"
+assert_contains "review-tests SKILL.md points at the next-action CLI" "codex-review-loop-next-action" \
+    "$(cat "$SCRIPT_CHECKOUT_ROOT/skills/review-tests/SKILL.md")"
+b="$(exit_text review-tests test-review 0)"
+assert_contains "the exit 0 instruction names the downgrade note" "downgraded-medium" "$b"
 assert_contains "and says it is not a WARNINGS ground" "WARNINGS" "$b"
 # #2478 (S3-3): the fallback round goes through the loop (brief, then the prestaged report).
-b="$(block "$SCRIPT_CHECKOUT_ROOT/skills/review-tests/SKILL.md" '^- exit 3 ')"
-assert_contains "the exit 3 line asks the loop for the fallback brief" "--brief" "$b"
+b="$(exit_text review-tests test-review 3)"
+assert_contains "the exit 3 instruction asks the loop for the fallback brief" "--brief" "$b"
 assert_contains "and keeps the reviewer output as the fallback raw" "test-review-fallback-raw.md" "$b"
 assert_not_contains "the retired record-fallback route is gone" "record-fallback" "$b"
 case_end
 
 case_begin "t2-3-review-plan-security-exit3-records-fallback" "skills/review-plan-security/SKILL.md"
-b="$(block "$SCRIPT_CHECKOUT_ROOT/skills/review-plan-security/SKILL.md" '^- exit 3 ')"
-assert_contains "the exit 3 line points at the shared fallback steps" "codex-review-loop.md" "$b"
-assert_not_contains "the retired record-fallback route is gone" "record-fallback" "$b"
-case_end
-
-case_begin "t2-3-shared-loop-exit3-records-fallback" "skills/_shared/codex-review-loop.md"
-b="$(block "$SCRIPT_CHECKOUT_ROOT/skills/_shared/codex-review-loop.md" '^Exit 3 = ')"
-assert_contains "the Exit 3 paragraph asks for the fallback brief" "--fallback-brief" "$b"
-assert_contains "and records the round as a prestaged report" "--prestaged-report" "$b"
+assert_contains "review-plan-security SKILL.md points at the next-action CLI" "codex-review-loop-next-action" \
+    "$(cat "$SCRIPT_CHECKOUT_ROOT/skills/review-plan-security/SKILL.md")"
+b="$(exit_text review-plan-security security-plan 3)"
+assert_contains "the exit 3 instruction points at the shared fallback steps" "codex-review-loop.md" "$b"
 assert_not_contains "the retired record-fallback route is gone" "record-fallback" "$b"
 case_end
 

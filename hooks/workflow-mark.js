@@ -57,7 +57,8 @@ const { recordReceipt, recordOutcome } = require("./lib/sentinel-receipt");
 // Every message carries its severity (emit.js): INFO on the normal channel, UNAPPLIED on the strong one.
 const sink = createSink();
 const { pushMessage, pushUnapplied } = sink;
-const done = () => flush(sink.messages);
+let hookIn = null;
+const done = () => flush(sink.messages, hookIn);
 
 const HANDLERS = [
   // Dispatch order matters: USER_VERIFIED must precede MARK_STEP to prevent
@@ -86,6 +87,7 @@ if (hookInput.kind !== "ok") {
   done();
 }
 const input = hookInput.input;
+hookIn = input;
 
 // Only handle command tools (Bash / runInTerminal / runCommands).
 if (!isCommandTool(input.tool_name)) done();

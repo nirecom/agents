@@ -96,6 +96,7 @@ RC=0
 bj_export_hash_out ${RWC_FWD_ARGS[@]+"${RWC_FWD_ARGS[@]}"}
 "$SCRIPT_CHECKOUT_ROOT/bin/run-codex-review-loop" "${args[@]}" ${RWC_FP_ARGS[@]+"${RWC_FP_ARGS[@]}"} \
   ${RWC_FWD_ARGS[@]+"${RWC_FWD_ARGS[@]}"} > "$BJ_OUT_FILE" 2> "$BJ_ERR_FILE" || RC=$?
+rwc_post_round "$RC" "$BJ_OUT_FILE"
 bj_post_wrapper "$RC"
 arm_terminal_guard "$RC" || true
 exit "$RC"

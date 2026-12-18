@@ -20,6 +20,8 @@ const { isEditWriteTool, isCommandTool, collectEditWritePaths, commandListOf } =
 
 const { readHookInput } = require("./lib/read-stdin");
 const { scanLines, scanNote } = require("./show-plan-link/scan-breadcrumb");
+const { entryFor } = require("./show-plan-link/entry");
+const Progress = require("./show-plan-link/progress");
 
 const RUN_HINT = 'node "$AGENTS_MAIN_ROOT/bin/plan-sync-init"';
 // One budget per invocation, kept below the 30 s hook timeout in settings.json.
@@ -121,43 +123,10 @@ function finalPlanPaths(input) {
   return out;
 }
 
-// progressPaths(input) -> deduplicated <sid>-session-progress.md files (direct children of the plans dir)
-// the tool call wrote. session-progress.md is not a plan to confirm (#2594): it is recorded and synced
-// only — no turn marker, no plan link, nothing shown to the user or the model.
-function progressPaths(input) {
-  if (!isEditWriteTool(input.tool_name)) return [];
-  const { getWorkflowPlansDir } = require("./lib/workflow-plans-dir");
-  const { parsePlansEntry } = require("./lib/plans-artifact-registry");
-  const { isSyncTarget } = require("./lib/plan-sync/allowlist");
-  const plansDir = getWorkflowPlansDir();
-  const seen = new Set();
-  const out = [];
-  for (const p of collectEditWritePaths(input.tool_input)) {
-    const parsed = parsePlansEntry(path.basename(p));
-    if (!parsed || parsed.kind !== "progress" || !isSyncTarget(plansDir, p)) continue;
-    const key = toAbsPath(p);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(key);
-  }
-  return out;
-}
-
-// syncProgressQuietly(absPaths, input, budgetMs) -> remaining budget. A failed record write
-// sends nothing; every failure is swallowed (fail-open). opts.results collects {filePath, absPath, result}.
-function syncProgressQuietly(absPaths, input, { sync = defaultSync, now = Date.now, budgetMs = SHARED_SYNC_BUDGET_MS, results } = {}) {
-  const deadline = now() + budgetMs;
-  for (const absPath of absPaths) {
-    try {
-      if (!fs.lstatSync(absPath).isFile() || !recordHost(absPath, input || {}).ok) continue;
-      const remaining = deadline - now();
-      if (remaining <= 0) break;
-      const result = sync(absPath, { budgetMs: remaining });
-      if (Array.isArray(results)) results.push({ filePath: absPath, absPath, result });
-    } catch (_) { /* fail-open */ }
-  }
-  return Math.max(0, deadline - now());
-}
+// progressPaths(input) -> the <sid>-session-progress.md files the tool call wrote (show-plan-link/progress.js).
+const progressPaths = (input) => Progress.progressPaths(input, toAbsPath);
+const syncProgressQuietly = (absPaths, input, { sync = defaultSync, now = Date.now, budgetMs = SHARED_SYNC_BUDGET_MS, results } = {}) =>
+  Progress.syncProgressQuietly(absPaths, input, { sync, recordHost, now, budgetMs, results });
 
 // Drop the turn marker (always — required by #563 so the Stop guard sees it regardless
 // of CONFIRM_<STEP>).
@@ -224,50 +193,6 @@ function showsMessage(result) {
   return !(r.status === "skipped" && QUIET_SKIP_REASONS.has(r.reason));
 }
 
-// gateOf(step, timeoutMs) -> the step's own gate (#2729); never aggregated across steps, so a
-// mixed write gets one duty per step. A spent budget or a throw is ERROR, which renders as ON.
-function gateOf(step, timeoutMs) {
-  try {
-    const { NEXT_STEP_GATE_PROBE_TIMEOUT_MS } = require("../bin/workflow/lib/next-step/gate-line");
-    const { planGateState } = require("./lib/confirm-gate/plan-gate");
-    return planGateState(step, { timeoutMs: Math.min(NEXT_STEP_GATE_PROBE_TIMEOUT_MS, timeoutMs) });
-  } catch (_) {
-    return "ERROR";
-  }
-}
-
-// readinessOf(sid, step, gate) -> the stage's stageReadiness state (#2961), judged on the gate already
-// probed; no session or a throw is unknown, which keeps the gate's duty.
-function readinessOf(sid, step, gate) {
-  if (!sid || !step) return "unknown";
-  try { return require("./lib/presentation-readiness").stageReadiness(sid, step, { gate }).state; } catch (_) { return "unknown"; }
-}
-
-// entryFor(run, gateTimeoutMs, sid) -> {stage, gate, readiness, url?, path?, reason?} — the plan-link
-// row of one written plan. The row is keyed by the artifact name, the gate by its step.
-function entryFor(run, gateTimeoutMs, sid) {
-  let step = null;
-  try { step = require("./workflow-state/plan-step-table").stepForSuffix(getSuffix(run.filePath)); } catch (_) { /* ERROR below */ }
-  const gate = gateOf(step, gateTimeoutMs);
-  return { ...linkEntryFor(run), gate, readiness: readinessOf(sid, step, gate) };
-}
-
-function linkEntryFor(run) {
-  const PL = require("./lib/plan-link");
-  const stage = getSuffix(run.filePath);
-  const r = run.result || {};
-  // Not a regular file: the path may name what a link points at, so only the stage is shown.
-  if (r.status === "skipped" && r.reason === "not-regular-file") return { stage, reason: PL.REASONS.NOT_PUBLISHED };
-  const fromSync = PL.linkFromSyncResult(r);
-  if (fromSync.url) return { stage, url: fromSync.url, path: run.absPath };
-  if (fromSync.reason !== PL.REASONS.NOT_PUBLISHED) return { stage, path: run.absPath, reason: fromSync.reason };
-  // Not pushed now: the plan may still be at the destination unchanged from an earlier write.
-  let link = {};
-  try { link = PL.linkForFile(run.absPath); } catch (_) { link = {}; }
-  if (link.url) return { stage, url: link.url, path: run.absPath };
-  return { stage, path: run.absPath, reason: fromSync.reason };
-}
-
 // opts.afterSync(remainingMs) (optional) runs once the plans are synced, before the exit; the
 // runs it returns join the plans' runs for the turn diff line.
 function emitForArtifacts(filePaths, input, opts) {
@@ -284,7 +209,7 @@ function emitForArtifacts(filePaths, input, opts) {
   const diff = turnDiffBlock(runs.concat(Array.isArray(after) ? after : []));
   try {
     const { renderModelContext } = require("./lib/plan-link");
-    const { withConvLang } = require("./lib/conv-lang");
+    const { withConvLangForToolCall } = require("./lib/conv-lang-tool-call");
     const notes = runs.map((r) => explanationKey(r.result))
       .filter((k) => Object.prototype.hasOwnProperty.call(EXPLANATIONS, k)).map((k) => EXPLANATIONS[k])
       .concat(runs.map((r) => scanNote(r.result, r.absPath)).filter(Boolean));
@@ -292,8 +217,10 @@ function emitForArtifacts(filePaths, input, opts) {
     let sid = null;
     try { sid = sessionOf(input || {}); } catch (_) { sid = null; }
     const entries = runs.map((r) => entryFor(r, Math.max(0, deadline - clock()), sid));
+    // #2935 S4: the written plan's link and content are recorded here, outside the Stop hook.
+    if (sid) require("./lib/plan-link").recordEntries(sid, entries, "after-write");
     const rows = renderModelContext(entries, { when: "after-write" });
-    const ctx = withConvLang([rows, ...notes].join("\n"));
+    const ctx = withConvLangForToolCall([rows, ...notes].join("\n"), input);
     out.hookSpecificOutput = {
       hookEventName: "PostToolUse",
       additionalContext: diff ? `${ctx}\n\n${diff}` : ctx,

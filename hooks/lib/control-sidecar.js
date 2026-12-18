@@ -1,12 +1,13 @@
 "use strict";
 // Small JSON sidecars in the session's control dir (#2430): the progress pressure
-// baseline, the risk stamp and the language re-inject baseline. Each file has exactly one writer; this
-// module only owns the path rule and the tmp + rename write, never the contents.
-// They are control files: <WORKFLOW_STATE_DIR>/<sid>.control/<suffix>.
+// baseline, the risk stamp and the directive delivery ledger. A file with several writers goes through
+// updateSidecar (one lock per file); this module only owns the path rule, the tmp + rename write and that
+// lock, never the contents. They are control files: <WORKFLOW_STATE_DIR>/<sid>.control/<suffix>.
 
 const fs = require("fs");
 const { controlPath, diagnoseControlMigration } = require("../workflow-state/state-io/control-dir");
 const { SESSION_ID_VALID_RE } = require("../workflow-state/state-io/core");
+const { withLock } = require("./jsonl-rotating-log");
 
 // <WORKFLOW_STATE_DIR>/<sid>.control/<suffix>, or null for an invalid sid (path-traversal guard).
 // Throws only what controlPath throws (refused control dir, migration conflict).
@@ -53,6 +54,29 @@ function writeSidecar(sid, suffix, obj) {
   }
 }
 
+// updateSidecar(sid, suffix, fn, opts) -> result | null. fn(cur) -> {patch, result} | null runs under
+// <file>.lock (not reentrant); cur is {} when absent or corrupt. A patch equal to cur skips the write.
+// opts.lockWaitMs bounds the wait. Null on an invalid sid, lock timeout, throw or write failure.
+function updateSidecar(sid, suffix, fn, opts) {
+  try {
+    const file = sidecarPath(sid, suffix, { forWrite: true });
+    if (file === null) return null;
+    const lockOpts = opts && typeof opts.lockWaitMs === "number" ? { maxWaitMs: opts.lockWaitMs } : null;
+    return withLock(`${file}.lock`, lockOpts, () => {
+      const cur = readSidecar(sid, suffix) || {};
+      const out = fn(cur);
+      if (!out) return null;
+      const patch = out.patch || {};
+      const changed = Object.keys(patch).some((k) => JSON.stringify(patch[k]) !== JSON.stringify(cur[k]));
+      if (changed && !writeSidecar(sid, suffix, Object.assign({}, cur, patch))) return null;
+      return out.result === undefined ? null : out.result;
+    });
+  } catch (e) {
+    diagnoseControlMigration(e, "control-sidecar");
+    return null;
+  }
+}
+
 // Epoch ms from a number, a Date or an ISO string; null when unparseable.
 function toMillis(value) {
   if (value === undefined || value === null) return null;
@@ -62,4 +86,4 @@ function toMillis(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-module.exports = { sidecarPath, readSidecar, writeSidecar, toMillis };
+module.exports = { sidecarPath, readSidecar, writeSidecar, updateSidecar, toMillis };

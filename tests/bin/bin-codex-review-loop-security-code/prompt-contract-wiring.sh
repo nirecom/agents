@@ -8,6 +8,10 @@
 # while the real subagent can no longer join the round. This file reads the REAL
 # prompt file and derives every scanner-side string in the chain from it.
 
+PCW_ISO="$(mktemp -d)"
+mkdir -p "$PCW_ISO/workflow-state" "$PCW_ISO/plans"
+export WORKFLOW_STATE_DIR="$PCW_ISO/workflow-state" WORKFLOW_PLANS_DIR="$PCW_ISO/plans"
+
 echo ""
 echo "--- W: agents/security-scanner.md <-> the security-code loop ---"
 
@@ -101,7 +105,15 @@ pcw_report() {
     assert_not_contains "W2: nor the retired close-out" "close-concern-round.sh" "$W2_SKILL"
     assert_not_contains "W2: nor the retired ledger wrapper" "review-code-ledger" "$W2_SKILL"
     # #1301: the orchestrator saves the scanner's reply itself, under the registered raw name.
+    # #3275: the exit-3 branch may move behind bin/codex-review-loop-next-action, so
+    # the instruction read is RCS-2 plus that CLI's stdout for security-code exit 3.
     W2_RCS2="$(grep -E '^RCS-2\.' "$PCW_SKILL" 2>/dev/null || true)"
+    if [ -f "$AGENTS_ROOT/bin/codex-review-loop-next-action" ]; then
+        mkdir -p "$TMPDIR_BASE/pcw-na-ctl"
+        W2_RCS2="$W2_RCS2
+$(cd "$TMPDIR_BASE" && node "$AGENTS_ROOT/bin/codex-review-loop-next-action" --format security-code \
+    --stage review-code-security --exit 3 --control-dir "$TMPDIR_BASE/pcw-na-ctl" 2>/dev/null || true)"
+    fi
     assert_contains "W2: RCS-2 saves the scanner reply as <sid>-security-code-fallback-raw.md" \
         "security-code-fallback-raw.md" "$W2_RCS2"
     assert_match "W2: and saves it with the Write tool" 'Write tool' "$W2_RCS2"
@@ -112,8 +124,8 @@ pcw_report() {
     assert_match "W2: complete maps to COMPLETE" 'complete[^A-Za-z]*(→|->|=|to)[^A-Za-z]*COMPLETE' "$W2_RCS2"
     assert_match "W2: partial maps to PARTIAL" 'partial[^A-Za-z]*(→|->|=|to)[^A-Za-z]*PARTIAL' "$W2_RCS2"
     assert_match "W2: failed maps to ABSENT" 'failed[^A-Za-z]*(→|->|=|to)[^A-Za-z]*ABSENT' "$W2_RCS2"
-    assert_eq "W2: failed and ABSENT sit on one line of RCS-2" "1" \
-        "$(printf '%s\n' "$W2_RCS2" | grep -E 'failed' | grep -cE 'ABSENT')"
+    assert_eq "W2: failed and ABSENT sit on one line of RCS-2 (or the exit-3 action)" "yes" \
+        "$(printf '%s\n' "$W2_RCS2" | grep -E 'failed' | grep -qE 'ABSENT' && echo yes || echo no)"
 }
 
 # ---------------------------------------------------------------------------

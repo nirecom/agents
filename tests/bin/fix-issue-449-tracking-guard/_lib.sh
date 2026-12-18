@@ -19,7 +19,6 @@ __LIB_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pw
 CHECK="$__LIB_SCRIPT_CHECKOUT_ROOT/bin/github-issues/check-closes-issues-nonempty.sh"
 STATE_CHECK="$__LIB_SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-state-check.sh"
 GUARD_LOOP="$__LIB_SCRIPT_CHECKOUT_ROOT/bin/github-issues/clarify-guard-loop.sh"
-CLARIFY_SKILL="$__LIB_SCRIPT_CHECKOUT_ROOT/skills/clarify-intent/SKILL.md"
 
 PASS=0
 FAIL=0

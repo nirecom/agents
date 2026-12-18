@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/audit-test-debt
-// Tags: TL2, scope:issue-specific, test-debt, audit, ledger, batch, rotation
+// Tags: TL2, scope:issue-specific, test-debt, audit, ledger, batch, rotation, full-generation
 // #2488 reopen — three bin/audit-test-debt runs on the same HEAD against a local bare origin. Run 1 ends
 // partial (its second batch exits 3), run 2 runs the not-run paths first and completes, run 3 skips. The
 // run-all stub logs each batch's arguments to a control dir. Split from
@@ -56,6 +56,11 @@ test("consecutive: partial run, then the not-run paths first and complete, then 
   assert.equal(trailer(f, "Audit-Head"), head, "run 1 marks HEAD");
   assert.equal(trailer(f, "Audit-Complete"), "no", "run 1 is partial");
   assert.equal(trailer(f, "Audit-Not-Run"), "1", "run 1 left one path not run");
+  // #3291 D4/D9: no record -> a new full generation; it stays running while a plan path is unobserved.
+  assert.deepEqual(["Audit-Mode", "Audit-Full-Start-Head", "Audit-Full-State", "Audit-Full-Done-Head"].map((k) => trailer(f, k)),
+    ["full", head, "running", "none"], "run 1 starts a running full generation");
+  const started = trailer(f, "Audit-Full-Started");
+  assert.match(started, /^\d+$/, "run 1 records the generation start epoch");
   assert.ok(fs.existsSync(paths(f).observed), `run 1 wrote observed.tsv after its publish: ${r1.out}`);
   const seen1 = observed(f).map((x) => x[0]);
   assert.equal(seen1.length, f.names.length - 1, "run 1 observed every path but the not-run one");
@@ -70,6 +75,11 @@ test("consecutive: partial run, then the not-run paths first and complete, then 
   assert.ok(firstPath(run2[0]).endsWith(f.last), `run 2 starts with the path run 1 did not run: ${firstPath(run2[0])}`);
   assert.equal(trailer(f, "Audit-Head"), head, "run 2 marks the same HEAD");
   assert.equal(trailer(f, "Audit-Complete"), "yes", "run 2 completes the audit");
+  // #3291 D4 rule 3 / D5 (i)+(iv): the running generation continues and runs only the path run 1 did not observe.
+  const ran2 = run2.flatMap((l) => l.split(/\s+/).filter((a) => /\.sh$/.test(a)).map((a) => a.replace(/\\/g, "/")));
+  assert.equal(ran2.length, 1, `run 2 runs one path: ${ran2.join(" ")}`);
+  assert.deepEqual(["Audit-Mode", "Audit-Full-Started", "Audit-Full-State", "Audit-Full-Done-Head"].map((k) => trailer(f, k)),
+    ["full", started, "done", head], "run 2 finishes the same generation at HEAD");
   const rows = observed(f);
   assert.deepEqual(rows.map((x) => x[0]).sort(), [...f.names].sort(), "every path is observed after run 2");
   for (const x of rows) assert.equal(x[1], head, `${x[0]} observed at HEAD`);

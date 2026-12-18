@@ -172,14 +172,14 @@ t60_fix_map_table() {
 skills/_shared/non-github-remote-gate.md|bin/detect-non-github.sh|1|the shared gate's one-line call is swept as ok, so the wrapper every consumer copies from carries the converted spelling
 skills/commit-push/SKILL.md|bin/detect-non-github.sh|1|the commit-push pre-flight call is swept as ok in ITS OWN file, not merely somewhere in the repo
 skills/issue-close-stage/SKILL.md|bin/detect-non-github.sh|1|and so is the third caller of the same entry, so all three sites of the one entry are attributed rather than counted together
-skills/make-detail-plan/SKILL.md|bin/concern-ledger,skills/_shared/assemble-mandatory.sh,bin/check-issues-class-coverage|4|the four converted calls in the densest file are all ok -- three different entries in one file, the case a per-entry count cannot separate (#2490 moved the scope-change call into next-step --gate; #2649 converted the exit-6 check-finalized)
-skills/make-outline-plan/SKILL.md|skills/_shared/assemble-mandatory.sh,bin/concern-ledger|4|four converted calls across two entries, each of which appears twice in this file alone (#2649 converted the exit-6 check-finalized)
-skills/review-plan-security/SKILL.md|bin/concern-ledger|2|the security-plan skill's two ledger calls (check-finalized, reject) are ok
-skills/review-tests/SKILL.md|bin/resolve-worktree-path,skills/review-tests/scripts/select-staged-files.sh,bin/concern-ledger|5|and the five converted calls in review-tests (worktree path, two staged-file selections, two ledger calls), the file whose RT-0 prose #2262 also hardened
+skills/make-detail-plan/SKILL.md|bin/concern-ledger,skills/_shared/assemble-mandatory.sh,bin/check-issues-class-coverage|2|the two converted calls left in make-detail-plan (assemble-mandatory, class coverage) are ok -- #2490 moved the scope-change call into next-step --gate; #3275 moved both check-finalized calls into bin/lib/codex-review-loop/post-round.sh
+skills/make-outline-plan/SKILL.md|skills/_shared/assemble-mandatory.sh,bin/concern-ledger|2|the two assemble-mandatory calls left in make-outline-plan are ok -- #3275 moved both check-finalized calls into bin/lib/codex-review-loop/post-round.sh
+skills/review-plan-security/SKILL.md|bin/concern-ledger|1|the security-plan skill's one ledger call left (reject) is ok -- #3275 moved check-finalized into bin/lib/codex-review-loop/post-round.sh
+skills/review-tests/SKILL.md|skills/review-tests/scripts/select-staged-files.sh,bin/concern-ledger|2|and the two converted calls left in review-tests (RT-1's staged-file selection, the ledger reject) -- #3275 moved the worktree-path call and RT-1a's selection into scripts/gate.js, check-finalized into post-round.sh
 T60_CASES
     ROWS=$((ROWS + 1))
-    assert_eq "T60[fix-map-total]: the seven files contribute exactly the eighteen occurrences #2262 converted and later prompts kept -- a file that lost one turns its own row AND this one red, and a row dropped from the table above changes the left side" \
-        "18/18" "$total/$(fx_q real pin-ok "$agg")"
+    assert_eq "T60[fix-map-total]: the seven files contribute exactly the ten occurrences #2262 converted and later prompts kept -- a file that lost one turns its own row AND this one red, and a row dropped from the table above changes the left side" \
+        "10/10" "$total/$(fx_q real pin-ok "$agg")"
 }
 
 t5x_json_table

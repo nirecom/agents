@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Tests: skills/clarify-intent/SKILL.md, skills/commit-push/SKILL.md, skills/issue-close-finalize/SKILL.md, skills/issue-close-stage/SKILL.md, skills/issue-create/SKILL.md, skills/workflow-init/SKILL.md
+# Tests: skills/commit-push/SKILL.md, skills/issue-close-finalize/SKILL.md, skills/issue-close-stage/SKILL.md, skills/issue-create/SKILL.md
 # Tags: issue-close, stage, workflow, finalize, issue-create, scope:common
 # Pre-implementation tests for issue #444 — N-issues-per-session SSOT.
-# Tests S1-S8 are pre-implementation assertions — FAIL until source changes land.
+# Tests S1-S6 are pre-implementation assertions — FAIL until source changes land.
 # L3 gap (what this test does NOT catch):
 # - None: these are static SKILL.md/rules content assertions; no real claude -p session needed.
 # Closest-to-action mitigation: N/A (content assertion; no risk category applies).
@@ -20,8 +20,6 @@ fi
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GITHUB_ISSUES_MD="$SCRIPT_CHECKOUT_ROOT/rules/github-issues.md"
-WORKFLOW_INIT_MD="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
-CLARIFY_INTENT_MD="$SCRIPT_CHECKOUT_ROOT/skills/clarify-intent/SKILL.md"
 COMMIT_PUSH_MD="$SCRIPT_CHECKOUT_ROOT/skills/commit-push/SKILL.md"
 ISSUE_CLOSE_STAGE_MD="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-stage/SKILL.md"
 ISSUE_CLOSE_FINALIZE_MD="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-finalize/SKILL.md"
@@ -148,28 +146,6 @@ else
         check_term_absent "issue-close-finalize"     "S6g: SSOT section excludes 'issue-close-finalize'"
     fi
 fi
-
-# ---------------------------------------------------------------------------
-# S7: workflow-init Path A fail-closed label assignment (Concern 1).
-# ---------------------------------------------------------------------------
-echo ""
-echo "--- S7: workflow-init Path A fail-closed ---"
-if [ ! -f "$WORKFLOW_INIT_MD" ]; then
-    fail "S7: workflow-init Path A fail-closed (file not found)"
-elif grep -qF "intent:clarified" "$WORKFLOW_INIT_MD" \
-   && grep -qF "ABORT" "$WORKFLOW_INIT_MD"; then
-    pass "S7: workflow-init SKILL.md contains both 'intent:clarified' and 'ABORT' (fail-closed Path A)"
-else
-    fail "S7: workflow-init SKILL.md must contain both 'intent:clarified' and 'ABORT' for fail-closed Path A"
-fi
-
-# ---------------------------------------------------------------------------
-# S8: workflow-init primary confirmation prompt present.
-# ---------------------------------------------------------------------------
-echo ""
-echo "--- S8: workflow-init primary confirmation removed ---"
-assert_absent "$WORKFLOW_INIT_MD" "Which is the primary" \
-    "S8: workflow-init SKILL.md no longer contains 'Which is the primary' confirmation prompt"
 
 # ============================================================
 echo ""

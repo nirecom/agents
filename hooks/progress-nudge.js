@@ -38,8 +38,8 @@ function main() {
 
   const context = require("./progress-nudge/evaluate").evaluate({ sid, event, tool, transcriptPath, now });
   if (!context) return quiet();
-  const { withConvLang } = require("./lib/conv-lang");
-  process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: withConvLang(context) } })}\n`);
+  const { withConvLangForToolCall } = require("./lib/conv-lang-tool-call");
+  process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: withConvLangForToolCall(context, input) } })}\n`);
 }
 
 try {

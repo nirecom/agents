@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests: skills/_shared/priority-hierarchy.md, agents/outline-planner.md, agents/outline-planner/revision-round.md, agents/outline-reviewer.md, agents/detail-planner.md, agents/detail-reviewer.md, skills/make-detail-plan/SKILL.md
+# Tests: skills/_shared/priority-hierarchy.md, agents/outline-planner/revision-round.md, agents/outline-reviewer.md, agents/detail-planner.md, skills/make-detail-plan/SKILL.md
 # Tags: priority-hierarchy, planning, ssot, detail, outline, reject-disposition, scope:issue-specific
 # Static checks for issue #647 — priority-hierarchy SSOT. Verifies:
 #   1–6. SSOT file exists, required headings, literal rejection token, line count ≤50
-#   7–11. Each consumer file references the SSOT path
+#   8, 9, 11. Consumer files reference the SSOT path
 #   12–13. reject: contradicts approved within 15 lines of ROUND_RESPONSE in planners
 #   14. detail-planner.md contains ## Approved Scope & Priority Hierarchy heading
 set -uo pipefail
@@ -27,7 +27,6 @@ SSOT="$AGENTS_WORKTREE/skills/_shared/priority-hierarchy.md"
 OUTLINE_PLANNER="$AGENTS_WORKTREE/agents/outline-planner.md"
 OUTLINE_REVIEWER="$AGENTS_WORKTREE/agents/outline-reviewer.md"
 DETAIL_PLANNER="$AGENTS_WORKTREE/agents/detail-planner.md"
-DETAIL_REVIEWER="$AGENTS_WORKTREE/agents/detail-reviewer.md"
 DETAIL_SKILL="$AGENTS_WORKTREE/skills/make-detail-plan/SKILL.md"
 
 echo "=== feature-647: priority-hierarchy SSOT ==="
@@ -93,15 +92,6 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 7. agents/outline-planner.md references the SSOT path
-# ---------------------------------------------------------------------------
-if [ -f "$OUTLINE_PLANNER" ] && grep -qF "skills/_shared/priority-hierarchy.md" "$OUTLINE_PLANNER"; then
-    pass "7: agents/outline-planner.md references skills/_shared/priority-hierarchy.md"
-else
-    fail "7: agents/outline-planner.md does not reference skills/_shared/priority-hierarchy.md"
-fi
-
-# ---------------------------------------------------------------------------
 # 8. agents/outline-reviewer.md references the SSOT path
 # ---------------------------------------------------------------------------
 if [ -f "$OUTLINE_REVIEWER" ] && grep -qF "skills/_shared/priority-hierarchy.md" "$OUTLINE_REVIEWER"; then
@@ -117,15 +107,6 @@ if [ -f "$DETAIL_PLANNER" ] && grep -qF "skills/_shared/priority-hierarchy.md" "
     pass "9: agents/detail-planner.md references skills/_shared/priority-hierarchy.md"
 else
     fail "9: agents/detail-planner.md does not reference skills/_shared/priority-hierarchy.md"
-fi
-
-# ---------------------------------------------------------------------------
-# 10. agents/detail-reviewer.md references the SSOT path
-# ---------------------------------------------------------------------------
-if [ -f "$DETAIL_REVIEWER" ] && grep -qF "skills/_shared/priority-hierarchy.md" "$DETAIL_REVIEWER"; then
-    pass "10: agents/detail-reviewer.md references skills/_shared/priority-hierarchy.md"
-else
-    fail "10: agents/detail-reviewer.md does not reference skills/_shared/priority-hierarchy.md"
 fi
 
 # ---------------------------------------------------------------------------

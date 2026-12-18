@@ -14,7 +14,7 @@ const { EXEMPTION_MATRIX } = require('$POLICY_NODE');
 const { C4_EXEMPTIONS } = require('$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/stop-premature-stop-guard.js');
 const matrix = Object.keys(EXEMPTION_MATRIX);
 const table = C4_EXEMPTIONS.map((e) => e.id);
-const expected = ['workflow-off','next-step-paused','pre-workflow-init','step-in-flight','workflow-aborted','pm-session','delegated-reason','awaiting-plan-approval','human-web-merge-wait','user-dialog-turn','jev-wait-on-invoke','workflow-aborted-reason'];
+const expected = ['workflow-off','next-step-paused','pre-workflow-init','step-in-flight','workflow-aborted','pm-session','pending-presentation','delegated-reason','awaiting-plan-approval','human-web-merge-wait','user-dialog-turn','jev-wait-on-invoke','workflow-aborted-reason'];
 const problems = [];
 if (matrix.join(',') !== table.join(',')) {
   problems.push('drift matrix=' + matrix.join(',') + ' table=' + table.join(','));
@@ -24,7 +24,7 @@ if (matrix.join(',') !== expected.join(',')) {
 }
 process.stdout.write(problems.length ? 'BAD ' + problems.join(' | ') : 'OK');" 2>/dev/null)
     if [ "$out" = "OK" ]; then
-        pass "M1-a: EXEMPTION_MATRIX keys == C4_EXEMPTIONS ids == the 12 expected rows (#2277 awaiting-plan-approval, #2527 human-web-merge-wait, #2698 user-dialog-turn, #2461 jev-wait-on-invoke, #2920 workflow-aborted + workflow-aborted-reason, #2941 pm-session) (same set, same order)"
+        pass "M1-a: EXEMPTION_MATRIX keys == C4_EXEMPTIONS ids == the 13 expected rows (#2277 awaiting-plan-approval, #2527 human-web-merge-wait, #2698 user-dialog-turn, #2461 jev-wait-on-invoke, #2920 workflow-aborted + workflow-aborted-reason, #2941 pm-session, #2935 pending-presentation) (same set, same order)"
     else
         fail "M1-a: matrix/table drift; got '${out:-<err>}'"
     fi
@@ -336,9 +336,10 @@ run_M3b() {
 }
 
 # ---------------------------------------------------------------------------
-# M3-c: the c2:true rows are exactly {pre-workflow-init, user-dialog-turn}.
+# M3-c: the c2:true rows are exactly {pre-workflow-init, pending-presentation, user-dialog-turn}.
 #       pre-workflow-init's behaviour is proven by the X5/X6 pair; user-dialog-turn's
-#       by tests/hooks/feature-2698-c4-user-dialog-exemption.js (real C2 hook runs),
+#       by tests/hooks/feature-2698-c4-user-dialog-exemption.js (real C2 hook runs);
+#       pending-presentation's by tests/hooks/feature-2935-stop-priority.js,
 #       so this case only pins the column values.
 # ---------------------------------------------------------------------------
 run_M3c() {
@@ -346,10 +347,10 @@ run_M3c() {
     out=$("$RWT" 15 node -e "
 const { EXEMPTION_MATRIX } = require('$POLICY_NODE');
 const c2true = Object.entries(EXEMPTION_MATRIX).filter(([, r]) => r.c2).map(([id]) => id);
-process.stdout.write(c2true.join(',') === 'pre-workflow-init,user-dialog-turn' ? 'OK' : 'BAD:' + c2true.join(','));" 2>/dev/null)
+process.stdout.write(c2true.join(',') === 'pre-workflow-init,pending-presentation,user-dialog-turn' ? 'OK' : 'BAD:' + c2true.join(','));" 2>/dev/null)
     if [ "$out" = "OK" ]; then
-        pass "M3-c: the c2:true rows are exactly pre-workflow-init and user-dialog-turn"
+        pass "M3-c: the c2:true rows are exactly pre-workflow-init, pending-presentation and user-dialog-turn"
     else
-        fail "M3-c: expected pre-workflow-init,user-dialog-turn as the c2:true rows; got '${out:-<err>}'"
+        fail "M3-c: expected pre-workflow-init,pending-presentation,user-dialog-turn as the c2:true rows; got '${out:-<err>}'"
     fi
 }

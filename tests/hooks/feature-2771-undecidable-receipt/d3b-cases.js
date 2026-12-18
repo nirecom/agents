@@ -35,7 +35,8 @@ function r23(check) {
   check("r23 no marker: the echo after it reaches the dialog", e2.dialog, e2.json);
   // Session at detail: outline is approved, detail is unapproved with its gate ON, so detail is judged too.
   const s3 = R.sessionAt("detail", { tag: 2331 });
-  const st3 = d3b(s3, ["outline"], closing(s3, ["detail"]));
+  // #2935: the detail line is bin/plan-link's, so the detail presentation is on record.
+  const st3 = d3b(s3, ["outline"], closing(s3, ["detail"]), { alsoRecord: ["detail"] });
   check("r23 marker for outline, link line for detail: rc 0, no decision", noDecision(st3), { rc: st3.rc, out: st3.out });
   const rc3 = R.readReceiptRaw(s3.sid, "detail");
   check("r23 marker for outline, link line for detail: detail receipt recorded with anchorUuid \"\"", rc3 !== null && rc3.anchorUuid === "", snap(s3.sid));

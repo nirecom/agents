@@ -37,10 +37,10 @@ function done(message) {
     console.log(JSON.stringify({}));
     process.exit(0);
   }
-  const { withConvLang } = require("./lib/conv-lang");
+  const { withConvLangForToolCall } = require("./lib/conv-lang-tool-call");
   console.log(JSON.stringify({
     systemMessage: message.head,
-    hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: withConvLang(message.detail) },
+    hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: withConvLangForToolCall(message.detail, input) },
   }));
   process.exit(0);
 }

@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/bash-path.js, bin/lib/audit-test-debt/audit.js, bin/lib/test-compute-node/local.js
-// Tags: TL2, scope:issue-specific, audit-test-debt, test-debt, bash-path, git-bash, nightly-jobs, pwsh-not-required
+// Tags: TL2, scope:issue-specific, audit-test-debt, test-debt, bash-path, git-bash, nightly-jobs, pwsh-not-required, full-generation
 // #2488: every bash the audit starts (tests/run-all.sh, heavy.sh, local-run-file.sh) is AGENTS_BASH_PATH when it
 // is set, else "bash". A driver child patches child_process.spawnSync before it loads bin/audit-test-debt and logs
 // the command each of the three scripts was started with (node cannot spawn a .sh/.cmd shim on win32).
@@ -251,3 +251,5 @@ test("bashPath: unset, empty and bare-name values answer \"bash\"; an absolute p
   for (const [env, want] of rows) assert.equal(bashPath(env), want, JSON.stringify(env));
 });
 caseEnd();
+
+require("./feature-2488-audit-test-debt/audit-generation");

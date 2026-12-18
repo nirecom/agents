@@ -103,4 +103,4 @@ When a `.ps1` change touches Windows-only code and a local verification is impos
 
 ### TL4 aspiration
 
-See [test/claude-e2e.md](test/claude-e2e.md) `## Acceptance Criteria for claude -p E2E Tests` for the current real-`claude -p` test contract. Full-pipeline TL4 (workflow-init → Final Report driven through a real TTY) is tracked as a roadmap item (#1543) and is out of scope for #942 / #943.
+See [test/claude-e2e.md](test/claude-e2e.md) `## Acceptance Criteria for claude -p E2E Tests` for the current real-`claude -p` test contract. Full-pipeline TL4 (workflow-init → Final Report driven through a real TTY) is not implemented; it is a roadmap item tracked in #1543.

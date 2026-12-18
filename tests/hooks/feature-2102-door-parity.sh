@@ -5,12 +5,13 @@
 # #2102 door parity: write_tests and research move from the sentinel echo to the
 # forward CLI call, so the two doors must agree on evidence, idempotency, provenance,
 # the subagent backstop and advance scope. One invariant per sibling (file-split
-# Pattern A); this entrypoint dispatches and aggregates only.
+# Pattern A); this entrypoint dispatches and aggregates only. Advance scope runs as its
+# own top-level test, feature-2102-door-parity-advance-scope.sh (test-time HARD split).
 
 set -uo pipefail
 
 SUBDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/feature-2102-door-parity"
-CASES="evidence-cwd idempotency provenance subagent-guard advance-scope"
+CASES="evidence-cwd idempotency provenance subagent-guard"
 
 RC_ALL=0
 FAILED=""

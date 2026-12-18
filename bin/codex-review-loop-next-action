@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+"use strict";
+// codex-review-loop-next-action — the directive block for one stage wrapper exit code (#3275).
+// Usage: --format <fmt> --stage <stage> --exit <rc> --control-dir <dir>
+// stdout: ACTION= / NEXT_SKILL= / NEXT_HINT='..' / REASON='..' then RUN= / SUMMARY: / FINALIZE_STDERR: lines.
+// Exit 0 for a known row; exit 2 for a usage error or an unknown (stage, format, exit).
+
+const { nextAction } = require("./lib/codex-review-loop-actions");
+
+const USAGE = "usage: codex-review-loop-next-action --format <fmt> --stage <stage> --exit <rc> --control-dir <dir>\n";
+const KEYS = { "--format": "format", "--stage": "stage", "--exit": "exit", "--control-dir": "controlDir" };
+
+function parse(argv) {
+  const opts = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = Object.prototype.hasOwnProperty.call(KEYS, argv[i]) ? KEYS[argv[i]] : null;
+    if (!key || i + 1 >= argv.length) return null;
+    opts[key] = argv[i + 1];
+  }
+  if (Object.keys(KEYS).some((k) => opts[KEYS[k]] === undefined) || !/^\d+$/.test(opts.exit)) return null;
+  opts.exit = Number(opts.exit);
+  return opts;
+}
+
+function main(argv) {
+  const opts = parse(argv);
+  if (!opts) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  const r = nextAction(opts);
+  if (r.rc !== 0) {
+    process.stderr.write(`codex-review-loop-next-action: no row for stage ${opts.stage} format ${opts.format} exit ${opts.exit}\n`);
+    return r.rc;
+  }
+  process.stdout.write(r.out);
+  return 0;
+}
+
+process.exitCode = main(process.argv.slice(2));

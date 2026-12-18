@@ -110,7 +110,7 @@ test("B3 #3228 p3-9: PML1 -> PML2 shows every PML2 delta line, then one KPI list
 }));
 test("B3 #3228 p3-10: PML1 -> PML2 shows no QCD-KPI ledger row and no pointer", () => world(() => {
   const lines = promoteWith(undefined);
-  assert.ok(!lines.some((l) => l.startsWith("[qcd-kpi ") || /^kpi-(hard|soft)-\d+ (HARD|SOFT) /.test(l)), "a QCD-KPI ledger row was shown");
+  assert.ok(!lines.some((l) => /^\[qcd-kpi[ \]]/.test(l) || /^kpi-(hard|soft)-\d+ (HARD|SOFT) /.test(l)), "a QCD-KPI ledger row was shown");
   assert.ok(!lines.includes(B.POINTER), "pointer line in the promote output");
 }));
 test("B3 #3228 p3-9: an unreadable KPI set leaves the list line out; the promote and its delta still go through", () => world(() => {

@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2936-receipt-recovery.js
-// Tests: hooks/confirm-checkpoint/receipt-recovery.js, hooks/confirm-checkpoint.js, hooks/lib/presentation-turn.js, hooks/lib/turn-marker.js
-// Tags: TL2, hooks, confirm-checkpoint, confirm-plan, presentation-receipt, receipt-recovery, turn-marker, pre-confirm-audit, plan-presentation-turn, scope:issue-specific
+// Tests: hooks/confirm-checkpoint/receipt-recovery.js, hooks/confirm-checkpoint.js, hooks/lib/record-to-receipt.js, hooks/lib/presentation-turn.js, hooks/lib/turn-marker.js, hooks/lib/record-to-receipt/recover.js
+// Tags: TL2, hooks, confirm-checkpoint, confirm-plan, presentation-receipt, receipt-recovery, turn-marker, pre-confirm-audit, plan-presentation-turn, tail-window, scope:issue-specific
 // TL3 gap: a real Stop hook killed by the host between the presentation and its receipt write; here
 // the Stop never runs, and the transcript, markers and plan mtime are what a killed Stop leaves behind.
-// #2936 S12: with no receipt, confirm-checkpoint records one from the previous turn only when that turn
-// passes the Stop's own presentation check (judgePresentationTurn); otherwise it denies no-receipt with
-// the Stop-timeout hint and leaves the markers. Replays, later edits and broken inputs never recover.
+// #2936 S12, rebased on #2935 b1: with no receipt, confirm-checkpoint converts the step's unspent
+// presentation record (awaiting its CONFIRM) into the receipt when the record's line closes a turn in
+// the transcript at or after the record; otherwise it denies no-receipt with the Stop-timeout hint and
+// leaves the markers. A spent record, a record later than the line, and broken inputs never recover.
+// The recovery re-judges no turn (hooks/lib/record-to-receipt.js): the record holds what was shown.
 "use strict";
-
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after: afterAll, test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -21,9 +22,7 @@ const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), "f2936rr-"));
 fs.mkdirSync(path.join(SCRATCH, "no-transcripts"));
 process.env.CLAUDE_TRANSCRIPT_BASE_DIR = path.join(SCRATCH, "no-transcripts");
 process.env.PLAN_SYNC_REMOTE_URL = "";
-delete process.env.CLAUDE_CODE_SESSION_ID;
-delete process.env.PLAN_LANG;
-delete process.env.CONV_LANG;
+for (const k of ["CLAUDE_CODE_SESSION_ID", "PLAN_LANG", "CONV_LANG"]) delete process.env[k];
 process.chdir(SCRATCH);
 afterAll(() => {
   process.chdir(os.tmpdir());
@@ -34,7 +33,6 @@ afterAll(() => {
 const R = require("./feature-2729-presentation-receipt/fixture");
 const K = require("./feature-2936-stop-budget-kill/fixture");
 const P = require("./feature-2936-receipt-recovery/fixture");
-const PCAS = require("../lib/pre-confirm-audit-settle");
 
 let tag = 9500;
 const at = (stage, o) => R.sessionAt(stage || "outline", Object.assign({ tag: ++tag }, o || {}));
@@ -52,8 +50,8 @@ function failClosed(c, s, before, cause) {
 }
 const calledOnceUnwritten = (c) => assert.ok(c.calls === 1 && c.written.length === 1 && c.written[0] === false, `recoverReceipt ran once, wrote nothing: ${show(c)}`);
 
-caseBegin("previous-turn-presentation-is-recovered", "hooks/confirm-checkpoint/receipt-recovery.js");
-test("no receipt, no log write, the previous turn closes on the link: recovered, spent, markers split at the opener", () => {
+caseBegin("unspent-record-is-recovered", "hooks/confirm-checkpoint/receipt-recovery.js");
+test("no receipt, an unspent record whose line closes the previous turn: recovered, the receipt and the record spent, markers split at the opener", () => {
   const s = at();
   const k = P.pair(s, { markers: [[s.stage, 1000], [s.stage, 3000]] });
   const c = P.confirm(s, { tp: k.tp });
@@ -61,7 +59,10 @@ test("no receipt, no log write, the previous turn closes on the link: recovered,
   assert.deepEqual(c.written, [true], show(c));
   assert.deepEqual(P.events(s.sid, s.step), ["write", "consume"], "the log records the write, then the consume");
   assert.ok(!R.receiptExists(s.sid, s.step), "the recovered receipt is spent by the dialog");
+  assert.ok((P.PRF.readRecord(s.sid, s.stage) || {}).spentAt, "the record it was formed from is spent too");
   assert.ok(P.recoveredFinding(s.sid, s.step), `the recovered finding: ${JSON.stringify(R.findings(s.sid))}`);
+  // Turn N's markers go with the recovery, or the next Stop blocks on a plan-link it already showed
+  // (feature-2936-stop-budget-kill.js stop-after-recovery-sees-only-its-own-turn).
   assert.deepEqual(P.markerTimes(s.sid), [k.at(3000)], "only the marker written after the opener is left");
 });
 caseEnd();
@@ -69,14 +70,9 @@ caseEnd();
 caseBegin("no-evidence-denies-with-the-hint", "hooks/confirm-checkpoint.js");
 const NO_EVIDENCE = [
   ["text after the link line", (s) => ({ last: K.closingOf(s) + "\n\nAnything else?" })],
-  ["the step already approved", () => ({}), { approved: true }],
-  // #2961: an approved intent rewritten unchanged owes no link, so the intent is edited and its TR1
-  // settled on the edit — a plan presentation turn whose missing intent line blocks the Stop.
-  ["a plan-link block from the previous turn's markers", (s) => {
-    R.F.writePlan(s.sid, "intent", R.EDITED_INTENT);
-    assert.ok(PCAS.trySettle(s.sid, "intent", "CONTINUE"), "fixture: TR1 settled on the edited intent");
-    return { markers: [[s.stage, 1000], ["intent", 1000]] };
-  }],
+  // plan-link records an approved plan as awaiting no sentinel (hooks/lib/plan-link.js awaitsSentinelOf).
+  ["the step already approved", () => ({ awaits: false }), { approved: true }],
+  ["no record (the line typed without a recording writer)", () => ({ record: false })],
 ];
 for (const [name, mk, sOpts] of NO_EVIDENCE) {
   test(`${name}: recoverReceipt runs and writes nothing; no-receipt deny with the hint`, () => {
@@ -122,26 +118,27 @@ test("gate OFF: [confirm-skipped], recoverReceipt never called, receipt and mark
 });
 caseEnd();
 
-caseBegin("recovery-and-stop-share-one-judgment", "hooks/lib/presentation-turn.js");
-// Each fixture: the turn-N closing, its markers and the session options, shared by both paths.
+caseBegin("recovery-and-stop-convert-one-record", "hooks/lib/record-to-receipt.js");
+// Each fixture: the turn-N closing and the session options, shared by both paths; both convert the
+// same record. #2935: the recovery no longer re-runs the Stop's turn checks (a plan-link block from
+// another stage's marker is the Stop's alone), so only record-level kinds are compared here.
 const KINDS = [
   ["clean presentation", (s) => ({ last: K.closingOf(s) })],
   ["not-last", (s) => ({ last: K.closingOf(s) + "\n\nAnything else?" })],
-  ["plan-link (another stage's marker)", (s) => ({ last: K.closingOf(s), markers: [[s.stage, 1000], ["intent", 1000]] })],
   ["plan-link (the local line)", (s) => ({ last: "Here is the plan.\n\n" + s.line })],
-  ["approved", (s) => ({ last: K.closingOf(s) }), { approved: true }],
+  ["approved", (s) => ({ last: K.closingOf(s), awaits: false }), { approved: true }],
 ];
 for (const [name, mk, sOpts] of KINDS) {
   test(`${name}: the Stop writes a receipt exactly when the recovery does`, () => {
     const a = at("outline", sOpts);
     const fa = mk(a);
-    for (const [stage] of (fa.markers || []).filter(([st]) => st !== a.stage)) R.turnMarker(a.sid, stage, R.linesFor(a.sid, stage).plan);
-    R.stop(a.sid, R.presentTurn(a, [a.stage], fa.last), { env: K.LANG_ENV });
+    R.stop(a.sid, R.presentTurn(a, [a.stage], fa.last, { record: true }), { env: K.LANG_ENV });
     const stopWrote = R.receiptExists(a.sid, a.step);
     const b = at("outline", sOpts);
     const c = P.confirm(b, { tp: P.pair(b, mk(b)).tp });
-    assert.equal(c.dialog, stopWrote, `stop wrote ${stopWrote}, recovery: ${show(c)}`);
+    // The receipt each path forms, not the dialog: the CONFIRM's own link check judges both alike after.
     assert.equal(c.calls, 1, show(c));
+    assert.equal(c.written[0], stopWrote, `stop wrote ${stopWrote}, recovery: ${show(c)}`);
     if (name === "clean presentation") assert.equal(stopWrote, true, "premise: the clean presentation is recorded");
   });
 }
@@ -168,30 +165,20 @@ test("stop_hook_active (and active / input) passed in does not change judgePrese
 });
 caseEnd();
 
-caseBegin("replay-and-tamper-never-recover", "hooks/confirm-checkpoint/receipt-recovery.js");
+// #2935: replay is refused by the spent record (the dialog spends it with its receipt), not by the
+// receipt log; a record whose every version is later than the line was not on record when it was shown.
+caseBegin("spent-or-later-records-never-recover", "hooks/confirm-checkpoint/receipt-recovery.js");
 const TAMPER = [
-  ["a write and consume after the anchor (a Deny)", (s) => {
-    const PR = require(path.join(R.ROOT, "hooks/lib/presentation-receipt"));
-    assert.ok(PR.writeReceipt(s.sid, s.step, { absPath: s.plan, link: { kind: "url", value: s.url }, contentSha: R.sha256(s.plan), anchorUuid: "a-anchor" }));
-    assert.ok(PR.consumeReceipt(s.sid, s.step));
-    return {};
+  ["the record already spent (its dialog ran)", (s, k) => {
+    assert.ok(require(path.join(R.ROOT, "hooks/lib/presentation-record")).spendRecord(s.sid, s.stage, k.record.recordId), "fixture: the record is spent");
   }],
-  ["only a consume (no write) after the anchor", (s) => {
-    P.logEvent(s.sid, s.step, "consume", new Date().toISOString());
-    assert.deepEqual(P.events(s.sid, s.step), ["consume"], "premise: the log holds the consume only");
-    return {};
-  }],
-  ["the plan edited after the anchor", () => ({ planMs: 1500 })],
-  ["an anchor without a uuid", () => ({ anchorUuid: null })],
-  ["an anchor without a timestamp", () => ({ anchorTs: false })],
-  ["an opener without a timestamp", () => ({ openerTs: false })],
-  ["the CONFIRM in the plan presentation turn itself", () => ({ sameTurn: true })],
+  ["every record version later than the line", null, { recordMs: 1500 }],
 ];
-for (const [name, mk] of TAMPER) {
+for (const [name, after, pOpts] of TAMPER) {
   test(`${name}: no recovery, the no-receipt deny`, () => {
     const s = at();
-    const opts = mk(s);
-    const k = P.pair(s, opts);
+    const k = P.pair(s, pOpts);
+    if (after) after(s, k);
     const before = P.markerTimes(s.sid);
     const logBefore = P.events(s.sid, s.step);
     const c = P.confirm(s, { tp: k.tp });
@@ -228,12 +215,11 @@ caseBegin("abnormal-inputs-fail-closed", "hooks/confirm-checkpoint/receipt-recov
 const ABNORMAL = [
   ["no transcript_path", () => ({ tp: undefined })],
   ["a transcript_path that does not exist", () => ({ tp: path.join(SCRATCH, "missing.jsonl") })],
-  ["only one real prompt", (s) => ({ tp: P.pair(s, { onePrompt: true }).tp })],
 ];
 for (const [name, mk] of ABNORMAL) {
   test(`${name}: no recovery, the no-receipt deny`, () => {
     const s = at();
-    if (name !== "only one real prompt") P.pair(s);
+    P.pair(s);
     const o = mk(s);
     const before = P.markerTimes(s.sid);
     const c = P.confirm(s, { tp: o.tp });
@@ -273,7 +259,7 @@ for (const fault of ["throw", "require-fails"]) {
 caseEnd();
 
 caseBegin("recovery-is-not-replayed", "hooks/confirm-checkpoint/receipt-recovery.js");
-test("after a recovered and spent receipt, the same CONFIRM again is refused by the log", () => {
+test("after a recovered and spent receipt, the same CONFIRM again is refused (the record is spent)", () => {
   const s = at();
   const k = P.pair(s);
   const first = P.confirm(s, { tp: k.tp });
@@ -285,21 +271,30 @@ test("after a recovered and spent receipt, the same CONFIRM again is refused by 
 });
 caseEnd();
 
-// #2961: a turn whose plan audit is not settled is a mid-turn, not a plan presentation turn, so the
-// previous turn yields no receipt even when it closed on the link line. Driven through direct-driver.js:
-// the CONFIRM echo of the fixture settles the audit first, which would hide the mid-turn.
-caseBegin("mid-turn-never-recovers", "hooks/confirm-checkpoint/receipt-recovery.js");
-test("#2961 the previous turn is a mid-turn (audit unsettled): no receipt is recovered; once settled, the same pair is", () => {
+// #2961: a turn whose plan audit is not settled is a mid-turn, not a plan presentation turn. #2935: the
+// recovery no longer re-judges the turn (confirm-checkpoint denies an unsettled audit before it runs),
+// so only the Stop's judgment is checked here, through direct-driver.js: the CONFIRM echo of the
+// fixture settles the audit first, which would hide the mid-turn.
+caseBegin("mid-turn-presents-nothing", "hooks/lib/presentation-turn.js");
+test("#2961 a mid-turn (audit unsettled): judgePresentationTurn presents no stage", () => {
   const s = at("outline", { audit: false });
   const k = P.pair(s);
-  const mid = P.direct(["recover", s.sid, k.tp, s.step, s.stage, "10000"]);
-  assert.equal(mid.missing, undefined, `the modules load: ${JSON.stringify(mid)}`);
-  assert.equal(mid.written, false, `a mid-turn recovers nothing: ${JSON.stringify(mid)}`);
-  assert.ok(!R.receiptExists(s.sid, s.step), "no receipt is written for a mid-turn");
   const judged = P.direct(["judge", s.sid, k.tp, s.stage]);
+  assert.equal(judged.missing, undefined, `the modules load: ${JSON.stringify(judged)}`);
   assert.ok(!(judged.presented || []).some((p) => p[0] === s.stage), `the mid-turn presents no stage: ${JSON.stringify(judged)}`);
-  require("../lib/pre-confirm-audit-settle").trySettle(s.sid, s.stage, "CONTINUE");
-  const settled = P.direct(["recover", s.sid, k.tp, s.step, s.stage, "10000"]);
-  assert.equal(settled.written, true, `control: the settled plan presentation turn recovers: ${JSON.stringify(settled)}`);
 });
+caseEnd();
+const AT = require("./feature-2936-receipt-recovery/across-turns-cases"); // #2935 b1: across a notification turn
+caseBegin("next-stop-recovers-and-continues", "hooks/lib/record-to-receipt.js");
+test("the Stop after a notification turn recovers the outline receipt and continues (b3)", AT.nextStopRecovers);
+caseEnd();
+caseBegin("confirm-recovers-across-notification-turn", "hooks/confirm-checkpoint/receipt-recovery.js");
+test("CONFIRM in the turn after the notification turn recovers the receipt and reaches the dialog", AT.confirmRecoversAcrossNotification);
+caseEnd();
+caseBegin("nothing-recovered-without-grounds", "hooks/confirm-checkpoint/receipt-recovery.js");
+test("security: no record (the line typed without a recording writer): CONFIRM is denied", AT.noRecordDenies);
+test("a record whose line never reached the transcript: the Stop recovers nothing and does not continue", AT.lineNeverShownRecoversNothing);
+caseEnd();
+caseBegin("recover-pending-needs-a-closed-turn-final", "hooks/lib/record-to-receipt.js"); // #2935 b1, in-process
+for (const [name, fn] of require("./feature-2936-receipt-recovery/recover-pending-cases").CASES) test(name, fn);
 caseEnd();

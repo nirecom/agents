@@ -129,8 +129,8 @@ test("3056: ## PM session / ### Session start says PML2's HARD order comes first
   const line = "- Give PML2's order to fix a broken HARD line you own top priority, unless the user says otherwise.";
   assert.strictEqual(start.filter((l) => l === line).length, 1, start.filter((l) => /top priority/i.test(l)).join("\n"));
 });
-test("3056: no ## PM session / ### Session start line names QCD_MAX_SESSIONS (the slot split is PML2's)", () => {
-  assert.deepStrictEqual(start.filter((l) => l.includes("QCD_MAX_SESSIONS")), []);
+test("3056: no ## PM session / ### Session start line speaks of KPI priority order (that assignment is PML2's)", () => {
+  assert.deepStrictEqual(start.filter((l) => /KPI priority/i.test(l)), []);
 });
 test("3228 S9: no HARD line carries [interim: #3056] (#3056 merged)", () => {
   const tagged = hard.filter((l) => l.includes("[interim: #3056]"));
@@ -146,11 +146,44 @@ test("3228 S9: the PM session-start body fits the 8192-byte cap with header room
   const bytes = Buffer.byteLength(start.join("\n"), "utf8");
   assert.ok(bytes <= 8192 - 128, `bytes=${bytes}`);
 });
-test("3228 S9 (Change 6): PML2 assigns the owning PM top priority and spreads QCD_MAX_SESSIONS by KPI priority", () => {
+test("3228 S9 (Change 6): PML2 assigns the owning PM top priority and assigns countermeasures in KPI priority order", () => {
   assert.ok(hard.some((l) => /PML2/.test(l) && /\bPM\b/.test(l) && /priorit/i.test(l)), hard.join("\n"));
-  assert.ok(hard.some((l) => l.includes("QCD_MAX_SESSIONS") && /priorit/i.test(l)), hard.join("\n"));
+  assert.ok(hard.some((l) => /assign/i.test(l) && /\bown(er|ing) PMs?\b/i.test(l) && /KPI priority order/i.test(l)), hard.join("\n"));
 });
-test("3228 S9 (Change 6): the user's explicit instruction is the exit from the HARD procedure", () => {
+test("3228: the duties file names neither QCD_MAX_SESSIONS nor a slot", () => {
+  assert.deepStrictEqual(all.filter((l) => /QCD_MAX_SESSIONS|\bslots?\b/i.test(l)), []);
+});
+test("3228: the HARD procedure caps assignments by the header's qcd_max_fixer_sessions and says what to do when it is unknown", () => {
+  const hit = hard.filter((l) => l.includes("qcd_max_fixer_sessions"));
+  assert.ok(hit.length >= 1, hard.join("\n"));
+  assert.ok(hit.some((l) => /\bunknown\b/.test(l)), hit.join("\n"));
+});
+// #3228 C5 / detail decision 5: the meaning, not just the name. Expected sentence shape (one HARD line), e.g.:
+// "When several HARD lines break, PML2 assigns their fixes to the owning PMs in KPI priority order, at most
+//  `qcd_max_fixer_sessions` of them (from the `[qcd-kpi …]` header), running `bin/qcd-kpi reserve-fixer --issue <ref>`
+//  before each order; when `qcd_max_fixer_sessions` is 0 or unknown, or the reserve is refused, PML2 assigns no fix."
+const ZERO_OR_UNKNOWN = /\b0`?\s+or\s+`?unknown\b|\bunknown`?\s+or\s+`?0\b/i;
+const ASSIGNS_NONE = /(assigns? no\b|assigns? nothing|no fix|does not assign|never assigns?)/i;
+test("3228 C5: a positive qcd_max_fixer_sessions is the upper bound on fixes PML2 assigns", () => {
+  const hit = hard.filter((l) => l.includes("qcd_max_fixer_sessions"));
+  assert.ok(hit.some((l) => /\b(at most|up to|no more than)\b/i.test(l) && /assign/i.test(l)), hit.join("\n") || hard.join("\n"));
+});
+test("3228 C5: qcd_max_fixer_sessions of 0 or unknown means PML2 assigns no fix", () => {
+  const hit = hard.filter((l) => l.includes("qcd_max_fixer_sessions"));
+  assert.ok(hit.some((l) => ZERO_OR_UNKNOWN.test(l) && ASSIGNS_NONE.test(l)), hit.join("\n") || hard.join("\n"));
+});
+test("3228 decision 5: PML2 runs `bin/qcd-kpi reserve-fixer --issue` before each fix order", () => {
+  const hit = hard.filter((l) => l.includes("bin/qcd-kpi reserve-fixer --issue"));
+  assert.ok(hit.length >= 1, hard.join("\n"));
+  assert.ok(hit.some((l) => /\bbefore\b/i.test(l)), hit.join("\n"));
+});
+test("3228 decision 5: the reserve runs just before starting each fixer session", () => {
+  const hit = hard.filter((l) => l.includes("bin/qcd-kpi reserve-fixer --issue"));
+  assert.ok(hit.some((l) => /just before starting/i.test(l)), hit.join("\n") || hard.join("\n"));
+});
+test("3228 decision 5: a refused reserve means PML2 assigns no fix", () => {
+  assert.ok(hard.some((l) => /reserve/i.test(l) && /\b(refus|reject)/i.test(l) && ASSIGNS_NONE.test(l)), hard.join("\n"));
+});test("3228 S9 (Change 6): the user's explicit instruction is the exit from the HARD procedure", () => {
   assert.ok(hard.some((l) => /PML2/.test(l) && /\buser\b/i.test(l) && /(unless|except|otherwise)/i.test(l)), hard.join("\n"));
 });
 // bin/pm-notify carries only issue-keyed workflow-session points; a PM-to-PM order goes as a [peer-msg v1] message.

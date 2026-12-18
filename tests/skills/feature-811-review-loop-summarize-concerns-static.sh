@@ -94,70 +94,34 @@ if require_file "$CAP_DISPATCH"; then
 fi
 
 # ---------------------------------------------------------------------------
-# 4. MOP-6 carries LEDGER_FILE within 5 lines after the MOP-6 anchor
+# 4-7. #3275: the wrapper's post-round runs review-loop-summarize-concerns with
+#    the ledger and the RAW file it just wrote (tests/bin/feature-3275-post-round.sh),
+#    and bin/codex-review-loop-next-action shows the summary. Both planner skills
+#    (CPR-ORTH) therefore only point at the CLI: no own summarize invocation and
+#    no "round minus one" arithmetic left to read the wrong round's raw file.
 # ---------------------------------------------------------------------------
-echo "=== 4. make-outline-plan/SKILL.md: MOP-6 carries LEDGER_FILE ==="
-if require_file "$OUTLINE_SKILL"; then
-    # awk window: 5 lines after first MOP-6 occurrence
-    WIN=$(awk '/MOP-6/{found=1; count=0} found && count<=5 {print; count++}' "$OUTLINE_SKILL")
-    if echo "$WIN" | grep -F -q -- "LEDGER_FILE" && echo "$WIN" | grep -F -q -- "outline-plan-concern-ledger"; then
-        pass "MOP-6 carries LEDGER_FILE + outline-plan-concern-ledger within 5 lines"
-    else
-        fail "MOP-6 missing LEDGER_FILE or outline-plan-concern-ledger within 5-line window"
+for PAIR in "make-outline-plan|$OUTLINE_SKILL" "make-detail-plan|$DETAIL_SKILL"; do
+    SK="${PAIR%%|*}"
+    SK_FILE="${PAIR#*|}"
+    echo "=== 4-7. $SK/SKILL.md: exit branches point at codex-review-loop-next-action ==="
+    if require_file "$SK_FILE"; then
+        if has_fixed "codex-review-loop-next-action" "$SK_FILE"; then
+            pass "$SK points at codex-review-loop-next-action"
+        else
+            fail "$SK missing the codex-review-loop-next-action pointer"
+        fi
+        if has_fixed "review-loop-summarize-concerns --budget-remaining" "$SK_FILE"; then
+            fail "$SK still invokes review-loop-summarize-concerns itself — the wrapper owns it"
+        else
+            pass "$SK no longer invokes review-loop-summarize-concerns itself"
+        fi
+        if has_fixed "round_number-1" "$SK_FILE"; then
+            fail "$SK still computes round_number-1 — the reader must not second-guess the counter"
+        else
+            pass "$SK no longer computes round_number-1"
+        fi
     fi
-fi
-
-# ---------------------------------------------------------------------------
-# 5. Same contract at the outline skill's own copy of the instruction: name the
-#    file that holds the round instead of subtracting one from a live counter,
-#    which pointed at the wrong raw file whenever the counter had moved on.
-# ---------------------------------------------------------------------------
-echo "=== 5. make-outline-plan/SKILL.md: MOP-6 RAW_FILE reads the recorded round ==="
-if require_file "$OUTLINE_SKILL"; then
-    WIN=$(awk '/MOP-6/{found=1; count=0} found && count<=10 {print; count++}' "$OUTLINE_SKILL")
-    if echo "$WIN" | grep -E -q -- 'last-round|round-number'; then
-        pass "MOP-6 reads the RAW_FILE round from last-round/round-number"
-    else
-        fail "MOP-6 missing a last-round.txt / round-number.txt reference within its 10-line window"
-    fi
-    if echo "$WIN" | grep -F -q -- "round_number-1"; then
-        fail "MOP-6 still computes round_number-1 — the reader must not second-guess the counter"
-    else
-        pass "MOP-6 no longer computes round_number-1"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
-# 6. MDP-6 carries LEDGER_FILE within 5 lines after the MDP-6 anchor
-# ---------------------------------------------------------------------------
-echo "=== 6. make-detail-plan/SKILL.md: MDP-6 carries LEDGER_FILE ==="
-if require_file "$DETAIL_SKILL"; then
-    WIN=$(awk '/MDP-6/{found=1; count=0} found && count<=5 {print; count++}' "$DETAIL_SKILL")
-    if echo "$WIN" | grep -F -q -- "LEDGER_FILE" && echo "$WIN" | grep -F -q -- "detail-plan-concern-ledger"; then
-        pass "MDP-6 carries LEDGER_FILE + detail-plan-concern-ledger within 5 lines"
-    else
-        fail "MDP-6 missing LEDGER_FILE or detail-plan-concern-ledger within 5-line window"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
-# 7. The detail skill is the symmetric case (CPR-ORTH): one skill left on the
-#    subtraction is one skill still reading the wrong round's raw file.
-# ---------------------------------------------------------------------------
-echo "=== 7. make-detail-plan/SKILL.md: MDP-6 RAW_FILE reads the recorded round ==="
-if require_file "$DETAIL_SKILL"; then
-    WIN=$(awk '/MDP-6/{found=1; count=0} found && count<=10 {print; count++}' "$DETAIL_SKILL")
-    if echo "$WIN" | grep -E -q -- 'last-round|round-number'; then
-        pass "MDP-6 reads the RAW_FILE round from last-round/round-number"
-    else
-        fail "MDP-6 missing a last-round.txt / round-number.txt reference within its 10-line window"
-    fi
-    if echo "$WIN" | grep -F -q -- "round_number-1"; then
-        fail "MDP-6 still computes round_number-1 — the reader must not second-guess the counter"
-    else
-        pass "MDP-6 no longer computes round_number-1"
-    fi
-fi
+done
 
 # ---------------------------------------------------------------------------
 # 8. MOP-6 Rules exemption bullet — (d) bullet + 'concern summary' within

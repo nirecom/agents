@@ -160,6 +160,10 @@ RULES="$(awk '/^## Rules/ { on = 1; next } on && /^## / { on = 0 } on' "$LOCAL_S
 # rx_has / rx_lacks <name> <ere> <text> — case-insensitive regex presence / absence.
 rx_has() { if printf '%s' "$3" | grep -qiE -- "$2"; then pass "$1"; else fail "$1" "nothing matches /$2/"; fi; }
 rx_lacks() { if printf '%s' "$3" | grep -qiE -- "$2"; then fail "$1" "/$2/ is still present"; else pass "$1"; fi; }
+NEXT_ACTION_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/next-action.js"
+NA_TEXT="$([ -f "$NEXT_ACTION_JS" ] && cat "$NEXT_ACTION_JS")"
+# na_out <args> — next-action.js stdout+stderr from a neutral cwd; "" while the script is absent.
+na_out() { [ -f "$NEXT_ACTION_JS" ] && (cd "$TMPROOT" && run_with_timeout 60 node "$NEXT_ACTION_JS" "$@" 2>&1 | tr -d '\r'); }
 # free_asks <text> — count of AskUserQuestion lines; #3262 retired the accept dialog, so none is exempt.
 free_asks() { printf '%s\n' "$1" | awk 'tolower($0) ~ /askuserquestion/ { n++ } END { print n + 0 }'; }
 
@@ -171,13 +175,19 @@ done
 rx_lacks "#2688: RNT-9 no longer names the retired baseline accept sentinel" 'WORKFLOW_RUN_TESTS_BASELINE_ACCEPTED' "$RNT9"
 ck "#2688: RNT-9 asks no free user grant (no AskUserQuestion line)" "0" "$(free_asks "$RNT9")"
 rx_lacks "#3262: RNT-9 no longer names the retired accept-approval dialog or answer=<seq>" 'accept-approval|answer=' "$RNT9"
-rx_has "#3262: RNT-9 baseline-unobserved accept carries step=run_tests kind=run-tests-baseline-unobserved" \
-  'WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: step=run_tests kind=run-tests-baseline-unobserved <reason>' "$RNT9"
-rx_has "#3262: RNT-9 unrunnable accept carries step=run_tests kind=run-tests-unrunnable" \
-  'WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable <reason>' "$RNT9"
-rx_has "#3262: RNT-9 approves each accept sentinel through its settings.json ask rule" 'settings\.json` ask rule: the user approves' "$RNT9"
-rx_has "#3262: RNT-9 runs every accept sentinel as a standalone Bash call" 'accept sentinel[^.]*standalone Bash call' "$RNT9"
-rx_has "#3262: RNT-9 adds over-limit only at the reentry limit" 'over-limit[^.]*reentry limit' "$RNT9"
+# #3275: the accept forms moved from RNT-9 into next-action.js's hint (never a RUN= line).
+rx_has "#3275: RNT-9 points at next-action.js" 'scripts/next-action\.js' "$RNT9"
+printf 'baseline unobserved; accept with WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED\n' >"$TMPROOT/baseline.err"
+UNOBS="$(na_out --baseline-exit 1 --session sid-2544 --worktree /tmp/wt --stderr-file "$TMPROOT/baseline.err")"
+UNRUN="$(na_out --status unrunnable --session sid-2544 --worktree /tmp/wt)"
+rx_has "#3262: the baseline-unobserved accept carries step=run_tests kind=run-tests-baseline-unobserved" \
+  'WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: step=run_tests kind=run-tests-baseline-unobserved( over-limit)? <reason>' "$UNOBS"
+rx_has "#3262: the unrunnable accept carries step=run_tests kind=run-tests-unrunnable" \
+  'WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable( over-limit)? <reason>' "$UNRUN"
+rx_has "#3262: the user approves the accept sentinel in its ask dialog" 'ask (dialog|rule)' "$UNRUN"
+rx_has "#3262: the accept sentinel runs as a standalone Bash call" 'standalone Bash call' "$UNRUN"
+rx_has "#3262: over-limit only at the reentry limit" 'over-limit[^.]*reentry limit' "$UNRUN"
+rx_lacks "#3262: the accept form is never a RUN= line" '^RUN=.*_ACCEPTED' "$UNOBS$UNRUN"
 SYNTH_FREE="$RNT9"$'\n''   - ask the user via AskUserQuestion whether to accept the failures.'
 ck "#3249: free_asks detects a non-accept AskUserQuestion line (negative control)" "1" "$(free_asks "$SYNTH_FREE")"
 ck "#3262: free_asks counts a retired accept-approval AskUserQuestion line (negative control)" "1" "$(free_asks '   - AskUserQuestion with metadata.source=workflow.accept-approval~v1;x')"
@@ -187,13 +197,16 @@ rx_lacks "#2688: RNT-10 no longer records the sentinel-recovery handoff key" 'ru
 case_end
 
 case_begin "rnt9-reruns-on-exit-8-9-and-ingest-pending" "skills/run-tests/SKILL.md"
-rx_has "#2688: RNT-9 handles exit 8 (re-run request from the baseline CLI)" 'exit 8' "$RNT9"
-rx_has "#2688: RNT-9 handles exit 9 (an id-less hit asks for the full run)" 'exit 9' "$RNT9"
-rx_has "#2688: RNT-9 re-runs the tests on exit 8 / exit 9" 'exit [89][^.]*(re-?run|/run-tests)' "$RNT9"
-rx_has "#2688: RNT-9 names run-evidence-ingest-pending" 'ingest-pending' "$RNT9"
-rx_has "#2688: RNT-9 runs show-dispatch-outcome.sh before retrying on ingest-pending" 'show-dispatch-outcome\.sh' "$RNT9"
-rx_has "#2688: RNT-9 re-runs /run-tests when a reported pass stays pending" \
-  'pending[^.]*(re-?run|/run-tests)|(re-?run|/run-tests)[^.]*pending' "$RNT9"
+# Exit 8 is next-action.js's branch; the rest may sit in either RNT-9 or the script's text.
+rx_has "#2688: baseline exit 8 re-runs the baseline command" \
+  '^RUN=.*bin/run-tests-baseline' "$(na_out --baseline-exit 8 --session sid-2544 --worktree /tmp/wt)"
+RNT9_OR_NA="$RNT9"$'\n'"$NA_TEXT"
+rx_has "#2688: exit 9 (an id-less hit asks for the full run) is handled" 'exit 9' "$RNT9_OR_NA"
+rx_has "#2688: the tests are re-run on exit 9" 'exit 9[^.]*(re-?run|/run-tests)' "$RNT9_OR_NA"
+rx_has "#2688: run-evidence-ingest-pending is named" 'ingest-pending' "$RNT9_OR_NA"
+rx_has "#2688: show-dispatch-outcome.sh runs before retrying on ingest-pending" 'show-dispatch-outcome\.sh' "$RNT9_OR_NA"
+rx_has "#2688: /run-tests is re-run when a reported pass stays pending" \
+  'pending[^.]*(re-?run|/run-tests)|(re-?run|/run-tests)[^.]*pending' "$RNT9_OR_NA"
 case_end
 
 echo ""

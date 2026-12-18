@@ -297,6 +297,51 @@ test("3228 S3: a fixture set v2 with a new id and a fixture source is measured a
 });
 caseEnd();
 
+caseBegin("show-marks", "bin/lib/qcd-kpi/cli.js");
+// #3228 detail (display.js rules): show names the same class the injected block shows, rounds value and baseline,
+// keeps `ok` for an unbroken row and marks a valued Jev-unmeasured row with ` jev=unmeasured` at the line end.
+const brk = (reference = false) => ({ breached: true, terms: ["abs"], reference });
+function showMarks() {
+  F.writeLines(LEDGER, [
+    F.ledgerRow({ kpi_id: "H1", hard: brk(), soft: brk() }),
+    F.ledgerRow({ kpi_id: "S1", soft: brk() }),
+    F.ledgerRow({ kpi_id: "R1", hard: brk(true) }),
+    F.ledgerRow({ kpi_id: "Q4", unit: "count", value: 21, baseline: 20, hard: brk(true), soft: brk() }),
+    F.ledgerRow({ kpi_id: "RS", soft: brk(true) }),
+    F.ledgerRow({ kpi_id: "OK", value: 7 }),
+    F.ledgerRow({ kpi_id: "F1", unit: "%", value: 12.380952380952381, baseline: 0.012345, soft: brk() }),
+    F.ledgerRow({ kpi_id: "J1", value: 30, jev_part: "unmeasured", soft: brk() }),
+  ]);
+  const r = cli(["show"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  return (id) => r.stdout.split("\n").find((l) => l.startsWith(`${id} `)) || "";
+}
+test("3228 display: a non-reference HARD is HARD, a SOFT is SOFT, a lone reference HARD is `HARD (reference)`", () => {
+  const line = showMarks();
+  assert.match(line("H1"), /^H1 v1 HARD value=/);
+  assert.match(line("S1"), /^S1 v1 SOFT value=/);
+  assert.match(line("R1"), /^R1 v1 HARD \(reference\) value=/);
+});
+test("3228 display: the 12-08 Q4 (reference HARD + SOFT) is SOFT with ` +HARD (reference)`, `value=21 count`", () => {
+  const q4 = showMarks()("Q4");
+  assert.match(q4, /^Q4 v1 SOFT\b/);
+  assert.ok(q4.includes(" +HARD (reference)") && q4.includes("value=21 count baseline=20"), q4);
+});
+test("3228 display: a reference SOFT is `SOFT (reference)`; an unbroken row stays `ok`", () => {
+  const line = showMarks();
+  assert.match(line("RS"), /^RS v1 SOFT \(reference\) value=/);
+  assert.match(line("OK"), /^OK v1 ok value=7 /);
+});
+test("3228 display: value and baseline are rounded (`value=12.4 %`, `baseline=0.012`)", () => {
+  assert.match(showMarks()("F1"), /^F1 v1 SOFT value=12\.4 % baseline=0\.012 /);
+});
+test("3228 display: a valued Jev-unmeasured row ends with ` jev=unmeasured`; others carry no mark", () => {
+  const line = showMarks();
+  assert.ok(line("J1").endsWith(" jev=unmeasured"), line("J1"));
+  assert.ok(!line("S1").includes("jev="), line("S1"));
+});
+caseEnd();
+
 caseBegin("show-and-usage", "bin/lib/qcd-kpi/cli.js");
 test("3228 S3: show lists the latest row of each id; --id narrows to one", () => {
   F.writeLines(LEDGER, [F.ledgerRow({ kpi_id: "A1", value: 7 }), F.ledgerRow({ kpi_id: "B1", value: 8 }), "{broken"]);

@@ -7,12 +7,10 @@
 # One repo-relative path per line. Lines starting with `#` and blank lines are ignored.
 # Audited by tests/feature-bare-sentinel-audit.sh.
 hooks/lib/sentinel-patterns.js
-hooks/show-user-verified-context.js
 hooks/workflow-mark.js
 hooks/workflow-gate.js
 tests/feature-enforce-worktree-session-override.sh
 tests/feature-sentinel-and-chain-gate.sh
-tests/feature-show-user-verified.sh
 tests/refactor-design-principles.sh
 tests/feature-robust-workflow-settings.sh
 tests/main-workflow-state-machine.sh

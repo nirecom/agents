@@ -4,9 +4,8 @@
 // Output: { systemMessage } with facts only for the user plus additionalContext with the plan-link
 // line for the model (hooks/lib/plan-link.js). Sentinel patterns: hooks/lib/confirm-sentinel.js.
 // #2729: the echo reaches the dialog only on a presentation receipt the Stop hook wrote for this
-// very plan, link and content (hooks/lib/presentation-receipt.js); the receipt is spent here. With
-// none, confirm-checkpoint/receipt-recovery.js may record it from the previous turn (#2936).
-// Fail-closed: what it cannot verify denies (present again), but an unreadable hook input is a no-op.
+// very plan, link and content; receipt and record are spent here, recovery is receipt-recovery.js,
+// USER_VERIFIED is confirm-checkpoint/user-verified.js (#2935). Fail-closed: what it cannot verify denies.
 // #2631: a plan over HARD, or one the size check cannot judge, is denied (uncounted) whatever
 // the step's CONFIRM_* flag says; over WARN adds advice. Only an exempt session (size-session-gate.js) skips it.
 "use strict";
@@ -16,7 +15,7 @@ const fs = require("fs");
 // #2256 S5-a2: Bash/runInTerminal/runCommands normalization (SSOT: hooks/lib/tool-command-text.js).
 // The CONFIRM patterns are unanchored, so the joined command text finds the sentinel in any element.
 const { isCommandTool, commandTextOf } = require("./lib/tool-command-text");
-const { parseSentinel } = require("./lib/confirm-sentinel");
+const { parseSentinel, USER_VERIFIED_COMMAND_RE } = require("./lib/confirm-sentinel");
 const { peekTurnMarkers } = require("./lib/turn-marker");
 const { resolveSessionId } = require("./workflow-state");
 const { getWorkflowPlansDir } = require("./lib/workflow-plans-dir");
@@ -99,7 +98,7 @@ function judge(sid, step, artifact, absPath, plansDir, recover) {
     return { pass: false, cause: read.reason === "unreadable" ? "unreadable-receipt" : "no-receipt" };
   }
   const m = PR.matchReceipt(read.receipt, { absPath, link: receiptLink, contentSha });
-  return m.ok ? { pass: true, link } : { pass: false, cause: m.cause };
+  return m.ok ? { pass: true, link, recordId: read.receipt.recordId } : { pass: false, cause: m.cause };
 }
 
 // The Japanese "send back to the planner" is matched verbatim in plan text. lang-check: ignore
@@ -176,6 +175,16 @@ function emitDeny(step, cause) {
   process.exit(0);
 }
 
+// USER_VERIFIED (#2935 S10): the release PR's check, in confirm-checkpoint/user-verified.js. The
+// plan-only checks (size, CONFIRM gate OFF, pre-confirm audit) do not apply to it.
+function routeUserVerified(input) {
+  let sid = null;
+  try {
+    sid = resolveSessionId({ sessionIdFromInput: input.session_id, transcriptPath: input.transcript_path });
+  } catch (_) { /* judged unverifiable-session */ }
+  require("./confirm-checkpoint/user-verified").handleUserVerified({ input, sid });
+}
+
 function main() {
   try { loadDefaultEnv(); } catch (_) {}
   const hookInput = readHookInput();
@@ -184,7 +193,9 @@ function main() {
 
   if (!isCommandTool(input.tool_name)) noopExit();
 
-  const parsed = parseSentinel(commandTextOf(input.tool_name, input.tool_input));
+  const command = commandTextOf(input.tool_name, input.tool_input);
+  const parsed = parseSentinel(command);
+  if (!parsed && USER_VERIFIED_COMMAND_RE.test(command)) routeUserVerified(input);
   if (!parsed) noopExit();
   const step = parsed.step;
   const row = rowOf(step);
@@ -215,6 +226,9 @@ function main() {
     if (sizeAdvice) skipped.hookSpecificOutput = { hookEventName: "PreToolUse", additionalContext: sizeAdvice };
     process.stdout.write(JSON.stringify(skipped));
     process.exit(0);
+  }
+  try { require("./confirm-checkpoint/standalone-echo").denyUnlessStandalone(command, flag, sid, input.tool_name); } catch (_) {
+    emitSizeDeny(`[confirm-plan] ${flag} denied (not-standalone): issue the echo as a standalone command.`);
   }
 
   // #2853: a plan step's dialog waits for its pre-confirm audit; a deny here keeps the receipt.
@@ -256,7 +270,10 @@ function main() {
   let out = null;
   let failCause = null;
   try {
-    if (PR.consumeReceipt(sid, step)) {
+    // The presentation it was formed from is spent first, so no later recovery forms it again (#2935).
+    if (!require("./lib/presentation-record").spendBeforeConsume(sid, artifact, verdict.recordId)) {
+      failCause = "spend-failed";
+    } else if (PR.consumeReceipt(sid, step)) {
       const link = verdict.link;
       const entry = { stage: artifact, url: link.url, path: link.path, reason: link.reason };
       const additionalContext = sizeAdvice + CL.withConvLang(PL.renderModelContext([entry], { when: "confirm" }));

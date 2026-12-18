@@ -18,29 +18,21 @@ if [ -n "$_l6" ] && [ -n "$_l6a" ] && [ -n "$_l7" ] && [ "$_l6" -lt "$_l6a" ] &&
 else
     fail "P10 RNT-6a missing or out of place" "RNT-6=${_l6:-none} RNT-6a=${_l6a:-none} RNT-7=${_l7:-none}"
 fi
-# Each instruction appears once, in this order, inside RNT-6a (between RNT-6a and RNT-7).
-_prev="${_l6a:-0}"; _order_bad=""
-for _frag in \
-    'skills/run-tests/scripts/probe-calibration.sh" --cwd <cwd> --session <sid>` and read `decision=`' \
-    '`none` -> go to RNT-7.' \
-    'when AskUserQuestion is unavailable (non-interactive: `claude -p`, `/loop`, subagents) -> ' \
-    'skills/run-tests/scripts/mark-calibration-asked.sh" --session <sid>`; if it fails or prints `first=no`, treat as `notice`.' \
-    'calibrate now (long-running) / not now' \
-    'skills/run-tests/scripts/answer-calibration.sh" defer --cwd <cwd> --session <sid>`, then go to RNT-7.' \
-    'echo "<<WORKFLOW_NEXT_STEP_PAUSE: [for=run_tests] run-tests calibration>>"' \
-    'Calibrating max lanes per host' \
-    'skills/run-tests/scripts/answer-calibration.sh" calibrate --cwd <cwd> --session <sid>` with Bash `run_in_background`' \
-    'echo "<<WORKFLOW_NEXT_STEP_RESUME: run-tests calibration done>>"' \
-    're-run the probe and read `source=`, `max_lanes=`, `os_match=`; the exit code alone never proves the new value applies.' \
-    '`source=measured` with `os_match=yes` -> say the run uses the measured `max_lanes=`, then go to RNT-7 with the payload unchanged.' \
-    'never retry, and go to RNT-7 with the payload unchanged.'; do
-    _n="$(line_of "$_frag")"
-    if [ "$_n" -le "$_prev" ] || [ -z "$_l7" ] || [ "$_n" -ge "$_l7" ]; then _order_bad="${_order_bad} [$_frag]"; fi
-    _prev="$_n"
+# #3275: RNT-6a's branches moved into calibration-driver.js; RNT-6a keeps the pointer. The branch
+# order (PAUSE, background calibrate, RESUME) is the driver's RUN= order, pinned behaviourally in
+# tests/skills/feature-3275-run-tests-scripts.js; here each instruction is pinned to the driver text.
+_rnt6a="$( [ -n "$_l6a" ] && [ -n "$_l7" ] && sed -n "${_l6a},$((_l7 - 1))p" "$SKILL_MD")"
+case "$_rnt6a" in *'skills/run-tests/scripts/calibration-driver.js'*) pass "P10 RNT-6a points at calibration-driver.js" ;; *) fail "P10 RNT-6a does not name skills/run-tests/scripts/calibration-driver.js" ;; esac
+CAL_DRIVER_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/calibration-driver.js"
+_drv="$( [ -f "$CAL_DRIVER_JS" ] && cat "$CAL_DRIVER_JS")"
+_missing=""
+for _frag in 'probe-calibration.sh' 'mark-calibration-asked.sh' 'answer-calibration.sh' 'run-tests.calibrate' \
+    'calibrate now' 'not now' 'WORKFLOW_NEXT_STEP_PAUSE: [for=run_tests] run-tests calibration' \
+    'Calibrating max lanes per host' 'run_in_background' 'WORKFLOW_NEXT_STEP_RESUME: run-tests calibration done' \
+    'os_match' 'never retry'; do
+    case "$_drv" in *"$_frag"*) ;; *) _missing="${_missing} [$_frag]" ;; esac
 done
-ck "P10 RNT-6a instructions present and in order" "" "$_order_bad"
-ck "P10 mark runs before the question (mark line < ask line)" "yes" \
-    "$( [ "$(line_of 'mark-calibration-asked.sh')" -gt 0 ] && [ "$(line_of 'mark-calibration-asked.sh')" -le "$(line_of 'calibrate now (long-running) / not now')" ] && echo yes || echo no)"
+ck "P10 calibration-driver.js carries every RNT-6a instruction" "" "$_missing"
 grep -qxF -- '- Launch calibration only from RNT-6a after an explicit "calibrate now" answer; tests/run-all.sh never starts it.' "$SKILL_MD" \
     && pass "P10 Rules line names the only launch path" || fail "P10 Rules line missing"
 _rules="$(grep -n '^## Rules' "$SKILL_MD" | head -n 1 | cut -d: -f1)"
@@ -54,44 +46,31 @@ case_ran P10
 # ── AC5 (#2687) the never-ask choice is gone from the skill ─────────────────
 ck "AC5 SKILL.md has no 'never ask again'" "0" "$(grep -ci 'never ask again' "$SKILL_MD" || true)"
 ck "AC5 SKILL.md never runs the never-ask verb" "0" "$(grep -c 'answer-calibration.sh" never-ask' "$SKILL_MD" || true)"
-_q="$(line_of 'calibrate now (long-running) / not now')"
-ck "AC5 the question line offers no third 'never' choice" "present/0" \
-    "$([ "${_q:-0}" -gt 0 ] && echo present || echo absent)/$(sed -n "${_q:-0}p" "$SKILL_MD" 2>/dev/null | grep -ci 'never' || true)"
+# The driver now owns the question: no never-ask verb and no 'never ask again' choice there either.
+ck "AC5 calibration-driver.js exists" "yes" "$( [ -f "$CAL_DRIVER_JS" ] && echo yes || echo no)"
+ck "AC5 calibration-driver.js has no 'never ask again' / never-ask" "0" "$(printf '%s' "$_drv" | grep -ciE 'never ask again|never-ask' || true)"
 case_ran AC5
 
-# ── ES2 (#2687) the wait message names the estimate and is shown before the launch ─
-_w="$(line_of 'Calibrating max lanes per host')"
-_wl="$(sed -n "${_w:-0}p" "$SKILL_MD" 2>/dev/null)"
-case "$_wl" in
-    *'in the conversation language'*'(about <estimate> min)'*'please wait'*'omit the parenthesized estimate'*) pass "ES2 wait message carries the estimate placeholder and the waiting text" ;;
-    *) fail "ES2 wait message wording" "line=$(printf '%q' "$_wl")" ;;
+# ── ES2 (#2687) the wait message names the estimate (the driver's hint, shown before the launch) ─
+case "$_drv" in
+    *'Calibrating max lanes per host'*) pass "ES2 the driver carries the wait message" ;;
+    *) fail "ES2 the driver lacks the wait message" ;;
 esac
-ck "ES2 RNT-6a names the probe's estimate= (empty -> the estimate part is omitted)" "yes" \
-    "$( [ -n "$_l6a" ] && [ -n "$_l7" ] && sed -n "${_l6a},${_l7}p" "$SKILL_MD" | grep -qF '`estimate=`' && echo yes || echo no)"
-_pause="$(line_of 'echo "<<WORKFLOW_NEXT_STEP_PAUSE: [for=run_tests] run-tests calibration>>"')"
-_cal="$(line_of 'answer-calibration.sh" calibrate')"
-ck "ES2 wait message sits after PAUSE and before the calibrate launch" "yes" \
-    "$( [ "${_w:-0}" -gt "${_pause:-0}" ] && [ "${_pause:-0}" -gt 0 ] && [ "${_w:-0}" -lt "${_cal:-0}" ] && echo yes || echo no)"
+case "$_drv" in
+    *estimate*) pass "ES2 the driver reads the probe's estimate for the wait message" ;;
+    *) fail "ES2 the driver never names the probe's estimate" ;;
+esac
 case_ran ES2
 
 # ── CL1 (#2731 R5) notice= is conveyed in CONV_LANG; commands and paths stay verbatim ─
-# Both RNT-6a lines that surface notice= (non-interactive fallback, pre-question) change.
-_nl="$(sed -n "$(line_of 'when AskUserQuestion is unavailable (non-interactive: `claude -p`, `/loop`, subagents) -> ')p" "$SKILL_MD" 2>/dev/null)"
-_ql="$(sed -n "$(line_of 'calibrate now (long-running) / not now')p" "$SKILL_MD" 2>/dev/null)"
-for _pair in "fallback|$_nl" "question|$_ql"; do
-    _tag="${_pair%%|*}"; _ln="${_pair#*|}"
-    case "$_ln" in
-        *'`notice=`'*CONV_LANG*|*CONV_LANG*'`notice=`'*) pass "CL1 $_tag line conveys notice= in CONV_LANG" ;;
-        *) fail "CL1 $_tag line does not convey notice= in CONV_LANG" "line=$(printf '%q' "$_ln")" ;;
-    esac
-    case "$_ln" in
-        *verbatim*) pass "CL1 $_tag line keeps commands and paths verbatim" ;;
-        *) fail "CL1 $_tag line drops the verbatim rule for commands and paths" "line=$(printf '%q' "$_ln")" ;;
-    esac
+# The notice now travels in the driver's hint, so the CONV_LANG / verbatim rule travels with it.
+for _frag in CONV_LANG verbatim notice; do
+    case "$_drv" in *"$_frag"*) pass "CL1 the driver's notice handling names $_frag" ;; *) fail "CL1 the driver lacks $_frag" ;; esac
 done
-case "$_nl" in
-    *'write no record, go to RNT-7.'*) pass "CL1 fallback line still writes no record and goes to RNT-7" ;;
-    *) fail "CL1 fallback line lost 'write no record, go to RNT-7.'" "line=$(printf '%q' "$_nl")" ;;
+# The non-interactive fallback (no AskUserQuestion: claude -p, /loop, subagents) writes no record.
+case "$_rnt6a$_drv" in
+    *'claude -p'*) pass "CL1 the non-interactive fallback is still named (RNT-6a or driver)" ;;
+    *) fail "CL1 the non-interactive fallback (claude -p, /loop, subagents) is gone" ;;
 esac
 ck "CL1 old wording 'show \`notice=\` verbatim' is retired" "0" "$(grep -c 'show `notice=` verbatim' "$SKILL_MD" || true)"
 case_ran CL1

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# tests/skills/feature-1721-subagent-concurrency-refs/parallel-refs.sh — Group B: parallel dispatch sites reference SC-P in the shared doc (dispatch-site paths: the entrypoint's # Tests: header). Sourced by tests/skills/feature-1721-subagent-concurrency-refs.sh; not standalone.
+# tests/skills/feature-1721-subagent-concurrency-refs/parallel-refs.sh — Group B: mutation probe of the SC-P reference matcher. Sourced by tests/skills/feature-1721-subagent-concurrency-refs.sh; not standalone.
 # Tests: skills/_shared/subagent-concurrency.md
 # Tags: subagent-concurrency, skill-orchestration, static, regression, mutation-probe, TL1, scope:issue-specific
 
@@ -9,49 +9,15 @@ if ! declare -F block_to_file >/dev/null 2>&1; then
 fi
 
 # ===========================================================================
-# Group B — parallel dispatch sites reference the shared doc
+# Group B — references to the shared doc
 # ===========================================================================
-# rel | label | start-prefix | end-prefix | max-lines
-PARALLEL_TABLE="skills/workflow-init/SKILL.md|B1-WI-10|### WI-10|### WI-11|30"
-
 # Extracts the reference line to $SHARED_REL plus the two lines after it — the
-# same 1-2 line window convention as sc_s_context/substr_context. A block can
-# reference the shared doc via an unrelated SC-S or SC-W mention elsewhere and
-# still pass a whole-block grep, so the SC-P specificity check below is scoped
-# to this window, not the whole span.
+# same 1-2 line window convention as sc_s_context. A block can reference the
+# shared doc via an unrelated SC-S or SC-W mention elsewhere and still pass a
+# whole-block grep, so the SC-P specificity check below is scoped to this window,
+# not the whole span.
 shared_ref_context() {
     awk -v p="$SHARED_REL" 'index($0, p) { n = 3 } n > 0 { print; n-- }' "$1"
-}
-
-# $1 (optional) = only the PARALLEL_TABLE row whose rel equals it; all rows when omitted.
-group_parallel_refs() {
-    local only="${1:-}" rel label start end maxl path bf ctx
-    while IFS='|' read -r rel label start end maxl; do
-        [ -z "${rel// /}" ] && continue
-        [ -n "$only" ] && [ "$rel" != "$only" ] && continue
-        path="$SCRIPT_CHECKOUT_ROOT/$rel"
-        block_to_file "$label" "$path" "$start" "$end" "$maxl" || continue
-        bf="$BLOCK_FILE"
-        if grep -qF "$SHARED_REL" "$bf"; then
-            pass "$label: $rel dispatch span references $SHARED_REL"
-
-            # C1: the reference must point at the SC-P (parallel dispatch) section
-            # specifically — pointing at $SHARED_REL alone does not rule out an
-            # unrelated SC-S/SC-W mention satisfying this check for free.
-            ctx="$TMPD/b-ctx-$(printf '%s' "$label" | tr -c 'A-Za-z0-9' '_').md"
-            shared_ref_context "$bf" > "$ctx"
-            if grep -qF 'SC-P' "$ctx"; then
-                pass "$label-scp: $rel reference names SC-P specifically"
-            else
-                fail "$label-scp: $rel references $SHARED_REL but never names SC-P specifically" \
-                    "context=$(tr '\n' '/' < "$ctx")"
-            fi
-        else
-            fail "$label: $rel dispatch span does not reference $SHARED_REL" "block=$(tr '\n' '/' < "$bf")"
-        fi
-    done <<TABLE
-$PARALLEL_TABLE
-TABLE
 }
 
 # Mutation probe: prove shared_ref_context + the SC-P check reject a reference

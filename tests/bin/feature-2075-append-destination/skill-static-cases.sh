@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tests: skills/write-tests/SKILL.md, skills/review-tests/SKILL.md, skills/_shared/test-design.md, skills/_shared/test-design/append-vs-new.md, install/settings-allow-commands.txt, skills/review-tests/scripts/select-staged-files.sh, skills/run-tests/SKILL.md, bin/lib/test-frontmatter-fix.sh
+# Tests: skills/review-tests/SKILL.md, skills/_shared/test-design.md, skills/_shared/test-design/append-vs-new.md, install/settings-allow-commands.txt, skills/review-tests/scripts/select-staged-files.sh, skills/run-tests/SKILL.md, bin/lib/test-frontmatter-fix.sh
 # Tags: scope:issue-specific
 # Part of tests/bin/feature-2075-append-destination-skill-static.sh (rules/coding/file-split.md).
-# Cases S1-S13: the static / script-level half of the contract. The reviewer LLM
+# Cases S5-S24: the static / script-level half of the contract. The reviewer LLM
 # actually raising the gap is TL4 and stays out of scope (plan: Confirmed non-goals),
-# so these pin the SHAPE RT-1a and WT-5 must keep for that judgement to be possible.
+# so these pin the SHAPE RT-1a must keep for that judgement to be possible.
 
 # shellcheck source=../../lib/harness.sh
 if ! declare -f pass >/dev/null 2>&1; then
@@ -30,57 +30,10 @@ assert_no_match() {
     if printf '%s\n' "$3" | grep -qE "$2"; then fail "$1 — /$2/ matched but must not"; else pass "$1"; fi
 }
 
-WT_TEXT="$(cat "$WT_SKILL" 2>/dev/null)"
-RT_TEXT="$(cat "$RT_SKILL" 2>/dev/null)"
-WT5_BLOCK="$(label_block "$WT_SKILL" '^WT-5\.' '^WT-[0-9]')"
-WT7_BLOCK="$(label_block "$WT_SKILL" '^WT-7\.' '^WT-[0-9]')"
-RT1A_BLOCK="$(label_block "$RT_SKILL" '^RT-1a\.' '^RT-[0-9]')"
+# #3275: RT-1a moved into gate.js; S5, S6, S11, S21 and the gate halves of S12 / S23
+# live in tests/bin/feature-2075-append-destination-gate.js.
 
-case_begin "skill-static-series" "skills/write-tests/SKILL.md"
-
-# ── S1 the new WT-5 exists and delegates the decision to the helper ────────
-case_ran S1
-assert_match "S1 write-tests SKILL.md has a WT-5 step" '^WT-5\.' "$WT_TEXT"
-assert_match "S1 WT-5 runs bin/find-tests-for-source.sh" 'find-tests-for-source\.sh' "$WT5_BLOCK"
-
-# ── S2 the +1 renumber landed on every sibling ────────────────────────────
-case_ran S2
-for _lbl in '^WT-6\.' '^WT-7\.' '^WT-8\.'; do
-    assert_match "S2 write-tests SKILL.md has $_lbl" "$_lbl" "$WT_TEXT"
-done
-for _sub in 'WT-7a\.' 'WT-7b\.' 'WT-7c\.' 'WT-7d\.' 'WT-7e\.'; do
-    assert_match "S2 dispatch sub-step $_sub survived the renumber" "$_sub" "$WT_TEXT"
-done
-assert_no_match "S2 the pre-renumber WT-6a label is gone" 'WT-6a\.' "$WT_TEXT"
-
-# ── S3 no decimal step labels (rules/prompt.md 4.1) ───────────────────────
-case_ran S3
-assert_no_match "S3 no decimal WT label" '^WT-[0-9]+\.[0-9]' "$WT_TEXT"
-
-# ── S4 the dispatch block carries the new structured field ────────────────
-case_ran S4
-assert_match "S4 WT-7 dispatch block declares test_destinations" 'test_destinations' "$WT7_BLOCK"
-assert_match "S4 planned_cases still travels with it" 'planned_cases' "$WT7_BLOCK"
-
-# ── S5 RT-1a exists and drives both commands ──────────────────────────────
-case_ran S5
-assert_match "S5 review-tests SKILL.md has an RT-1a step" '^RT-1a\.' "$RT_TEXT"
-assert_match "S5 RT-1a calls select-staged-files.sh --added-only" '\-\-added-only' "$RT1A_BLOCK"
-assert_match "S5 RT-1a calls the helper with --test-file" '\-\-test-file' "$RT1A_BLOCK"
-
-# ── S6 fork context: each RT-1a command span is one standalone command ────
-# Only the backticked command spans are inspected — the surrounding prose may
-# legitimately contain a semicolon.
-case_ran S6
-S6_SPANS="$(printf '%s\n' "$RT1A_BLOCK" | grep -oE '`bash "[^`]*`')"
-S6_COUNT="$(printf '%s' "$S6_SPANS" | grep -c . || true)"
-if [[ "$S6_COUNT" -ge 2 ]]; then
-    pass "S6 RT-1a spells out both command spans"
-else
-    fail "S6 RT-1a has $S6_COUNT backticked bash command spans, expected at least 2"
-fi
-S6_BAD="$(printf '%s\n' "$S6_SPANS" | grep -cE '&&|\||;' || true)"
-check_eq "S6 no RT-1a command span chains or pipes" "0" "$S6_BAD"
+case_begin "skill-static-series" "skills/review-tests/SKILL.md"
 
 # ── S7 the shared prompt gained the pointer and stayed under its HARD limit ─
 case_ran S7
@@ -136,12 +89,6 @@ run_select --added-only
 check_eq "S10 --added-only exit code" "0" "$SRC"
 check_eq "S10 --added-only lists the added file alone" "added.txt" "$SOUT"
 
-# ── S11 the gap predicate reads `viable`, never `verdict` (C1 regression) ──
-case_ran S11
-assert_match "S11 RT-1a names the viable column as the gap predicate" 'viable' "$RT1A_BLOCK"
-assert_match "S11 RT-1a rules the verdict column out explicitly" \
-    'never.*verdict|verdict.*never' "$RT1A_BLOCK"
-
 # ── S12 the escape hatch stays shut (C2 regression) ───────────────────────
 case_ran S12
 TDA_TEXT="$(cat "$TD_APPEND" 2>/dev/null)"
@@ -153,14 +100,9 @@ else
 fi
 S12_LOOSE="$(printf '%s\n' "$TDA_TEXT" | grep -E 'cross-hook|distinct-layer' | grep -cvE 'not|never|Not|NOT|only' || true)"
 check_eq "S12 every cross-hook / distinct-layer mention is a negation" "0" "$S12_LOOSE"
-assert_match "S12 RT-1a denies any dup-group-keep waiver" \
-    'dup-group-keep.*(NOT|not|never)|(NOT|not|never).*dup-group-keep' "$RT1A_BLOCK"
-assert_match "S12 RT-1a validates the tag against the excluded column" 'excluded' "$RT1A_BLOCK"
-assert_match "S12 RT-1a validates the tag against the reason column" 'reason' "$RT1A_BLOCK"
 # #2685 S12: the tag validation covers time only; size is caught by the viable-gap predicate.
-assert_match "S12 RT-1a names the time-hard-limit claim it validates" 'time-hard-limit' "$RT1A_BLOCK"
-check_eq "S12 RT-1a no longer validates a size-hard-limit claim against excluded" "0" \
-    "$(printf '%s\n' "$RT1A_BLOCK" | grep -E 'size-hard-limit' | grep -c 'excluded' || true)"
+assert_match "S12 append-vs-new.md names the time-hard-limit claim to validate" \
+    'time-hard-limit.*claim' "$(cat "$TD_APPEND" 2>/dev/null)"
 
 # ── S13 both listing call sites go through the CLI and honour added-only ───
 # #2842: the staged listing moved behind bin/list-staged-review-paths.js so the
@@ -224,42 +166,14 @@ run_select
 check_eq "S24 undecidable merge state excludes nothing" "impl.js tests/branch-new.sh tests/main-a.sh" "$SOUT"
 
 # ── S14-S19 the RULES the steps must carry, not merely their labels ────────
-# S1-S13 pin that WT-5 / RT-1a exist and which COLUMNS they read. The rules a
-# reader has to obey once there — append is mandatory, groups are keyed by the
-# complete source set, each source set's `new` verdict generates one independent new file, the gate is presented after the
-# decision — live in prose and are what a well-meaning rewrite loses first.
+# The rules a reader has to obey once there live in prose and are what a
+# well-meaning rewrite loses first.
 TDA_FULL="$(cat "$TD_APPEND" 2>/dev/null)"
 
-# ── S14 append is the default and the mandatory outcome ───────────────────
+# ── S14 append is the default outcome ─────────────────────────────────────
 case_ran S14
-assert_match "S14 WT-5 states that append is mandatory" \
-    '[Aa]ppend.*(mandatory|MUST|must)|(mandatory|MUST|must).*append' "$WT5_BLOCK"
-assert_match "S14 WT-5 sends a size HARD target to split-then-append (#2685 S11)" \
-    'split-then-append' "$WT5_BLOCK"
-assert_match "S14 WT-5 forbids deciding by eye" 'by eye|do not decide|never decide' "$WT5_BLOCK"
 assert_match "S14 append-vs-new.md states the append-by-default rule" \
     '[Dd]efault.*append|[Aa]ppend.*default' "$TDA_FULL"
-
-# ── S15 every group is keyed by its COMPLETE source set ───────────────────
-case_ran S15
-assert_match "S15 WT-5 requires the complete source set per planned case" \
-    'complete source set|source set S' "$WT5_BLOCK"
-assert_match "S15 the dispatch block keys test_destinations by that set" \
-    'source set' "$WT7_BLOCK"
-
-# ── S16 each source set's `new` verdict generates one independent new file ──
-case_ran S16
-assert_match "S16 each source set's new verdict generates one independent new file" \
-    'generates its own independent new file|independent new file' "$WT7_BLOCK"
-assert_match "S16 crossing the HARD limit tags a new file instead of splitting" \
-    'one new file per source set' "$WT7_BLOCK"
-
-# ── S17 the CONFIRM_TESTS gate is presented WITH the destinations ─────────
-case_ran S17
-assert_match "S17 the gate branch lives in WT-5, after the decision" \
-    'GATE_CONFIRM_TESTS' "$WT5_BLOCK"
-assert_match "S17 WT-5 waits for confirmation before the next step" \
-    'wait|confirm' "$WT5_BLOCK"
 
 # ── S18 the ranking order is written down where the decision is explained ─
 case_ran S18
@@ -274,8 +188,6 @@ assert_match "S19 append-vs-new.md limits the target to the subset rule" \
     'S ⊆ T|subset' "$TDA_FULL"
 assert_match "S19 append-vs-new.md forbids rewriting the # Tests: line" \
     '(not|never|do not).*rewrite|rewrite.*(not|never)' "$TDA_FULL"
-assert_match "S19 the dispatch schema repeats the never-rewrite rule to the subagent" \
-    'never rewrite|do not rewrite' "$WT7_BLOCK"
 
 # ── S20 RNT-3 Tier 2 keeps working off the same frontmatter (MUST class) ──
 # The `# Tests:` axis is shared with run-tests' selection stage; this issue
@@ -308,28 +220,10 @@ else
     fail "S20 bin/lib/test-frontmatter-fix.sh is missing — the Tier 2 token axis cannot be checked"
 fi
 
-# ── S21/S22 RT-1a and WT-5 batch every query into one bounded call (#2455) ──
-case_ran S21
-assert_match "S21 RT-1a repeats --test-file in one call" '(one|single) (call|invocation)' "$RT1A_BLOCK"
-assert_match "S21 RT-1a still limits the batch to tests/" 'under `?tests/' "$RT1A_BLOCK"
-assert_match "S21 RT-1a runs with timeout 600000" '600000' "$RT1A_BLOCK"
-assert_match "S21 RT-1a stops on exit 4" 'exit 4' "$RT1A_BLOCK"
-assert_no_match "S21 the per-file invocation wording is gone" 'one standalone command per file' "$RT1A_BLOCK"
-case_ran S22
-assert_match "S22 WT-5 repeats --sources in one call" '(one|single) (call|invocation)' "$WT5_BLOCK"
-assert_match "S22 WT-5 names --sources" '\-\-sources' "$WT5_BLOCK"
-assert_match "S22 WT-5 runs with timeout 600000" '600000' "$WT5_BLOCK"
-assert_match "S22 WT-5 stops on exit 4" 'exit 4' "$WT5_BLOCK"
-assert_no_match "S22 the per-source invocation wording is gone" 'once per distinct S' "$WT5_BLOCK"
-
 # ── S23 the split size 50 lives once, in append-vs-new.md (CPR-SSOT) ───────
 case_ran S23
 S23_COUNT="$(grep -cwE '50' "$TD_APPEND" 2>/dev/null || true)"
 check_eq "S23 append-vs-new.md states the split size 50 on exactly one line" "1" "${S23_COUNT:-0}"
-assert_match "S23 RT-1a points at append-vs-new.md for the split rule" 'append-vs-new\.md' "$RT1A_BLOCK"
-assert_match "S23 WT-5 points at append-vs-new.md for the split rule" 'append-vs-new\.md' "$WT5_BLOCK"
-assert_no_match "S23 RT-1a does not copy the number 50" '(^|[^0-9])50([^0-9]|$)' "$RT1A_BLOCK"
-assert_no_match "S23 WT-5 does not copy the number 50" '(^|[^0-9])50([^0-9]|$)' "$WT5_BLOCK"
 
 case_end
 
@@ -397,18 +291,6 @@ lines_with() {
     for e in "$@"; do out="$(printf '%s\n' "$out" | grep -E -- "$e")"; done
     printf '%s' "$out"
 }
-
-case_begin "skill-static-wt5-passes-with-time" "skills/write-tests/SKILL.md"
-assert_match "T1 the WT-5 helper call passes --with-time" '.' \
-    "$(lines_with "$WT5_BLOCK" 'find-tests-for-source\.sh' '--with-time')"
-case_end
-
-case_begin "skill-static-wt5-new-file-is-time-only" "skills/write-tests/SKILL.md"
-_t2="$(lines_with "$WT5_BLOCK" 'sole permitted new file')"
-assert_no_match "T2 the WT-5 sole-new-file sentence no longer names size-hard-limit" '`size-hard-limit`' "$_t2"
-assert_match "T2 the WT-5 sole-new-file sentence names time-hard-limit" '`time-hard-limit`' "$_t2"
-assert_match "T2 WT-5 names split-then-append for size" '`?split-then-append`?' "$WT5_BLOCK"
-case_end
 
 case_begin "skill-static-append-vs-new-time-hard-limit-tag" "skills/_shared/test-design/append-vs-new.md"
 _av="$(cat "$TD_APPEND" 2>/dev/null)"

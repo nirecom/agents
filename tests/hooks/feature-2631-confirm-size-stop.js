@@ -53,6 +53,10 @@ caseEnd();
 function present(s) {
   const entries = [X.U("write the plan", "u-prompt"), X.A("a-write", X.W(s.plan)), X.TR("w1", "u-tr")];
   X.turnMarker(s.sid, s.stage, s.plan);
+  // #2935: closing on the plan-link line stands for plan-link having run, which records the presentation.
+  const R = require("./feature-2729-presentation-receipt/fixture");
+  R.newPromptTurn(s.sid);
+  R.recordPresentation(s.sid, s.stage, { link: R.recordLinkOf(s.sid, s.stage, s.line) });
   entries.push(X.A("a-anchor", X.T("Here is the plan.\n\n" + s.line)));
   return X.writeTranscript(s.sid, entries);
 }

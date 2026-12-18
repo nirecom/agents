@@ -239,6 +239,7 @@ bj_export_hash_out ${RWC_FWD_ARGS[@]+"${RWC_FWD_ARGS[@]}"}
 # A copy the detector can read after bj_post_wrapper removes the capture; a failed copy is an
 # unreadable output, which the detector HALTs on. The round gate reads the loop's RC, not the HALT.
 cp "$BJ_OUT_FILE" "$REVIEW_OUT" || rm -f "$REVIEW_OUT"
+rwc_post_round "$RC" "$BJ_OUT_FILE"
 bj_post_wrapper "$RC"
 DETECT_RC=0
 bash "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-review-loop/detect-input-error.sh" "$REVIEW_OUT" || DETECT_RC=$?

@@ -54,9 +54,8 @@ CP-2. **Dispatch commit/push/PR to the `commit-push` worker** per `skills/_share
    On `up_to_date`, `pushed`, `pr_created`, or `pr_reused`: continue to CP-2b.
    On any other outcome: stop without completing `push_branch`.
 
-CP-2b. **Open the PR URL:** run `node "$AGENTS_MAIN_ROOT/bin/open-pr-url.js" "<pr_url>"` when the status is `pr_created` only — `pr_reused` did not create anything, so it must not re-open a tab (parity with the retired `pr-created-open.js`, which fired on `gh pr create` alone).
-   The PR URL MUST also appear in this turn's final response text — the dispatcher path has no tool-permission dialog to display it.
-   Fail-open: a non-zero exit or missing browser never blocks the flow.
+CP-2b. **Show the PR URL:** on `pr_created` or `pr_reused`, run `node "$AGENTS_MAIN_ROOT/bin/pr-link" --session "<session-id>"` and write its `pr:` line verbatim in this turn's final response — the worker's `gh pr create` runs out of this conversation, so `hooks/pr-created-link.js` shows nothing here.
+   Fail-open: a `pr-link: <reason>` line never blocks the flow; write `<pr_url>` instead.
 
 CP-2c. **Complete the step:** `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step push_branch --complete --next`, then follow its `ACTION`.
    Never merge here — the merge belongs to `/merge-to-main` after `/get-release-approval`.
@@ -88,4 +87,3 @@ See `docs/architecture/claude-code/workflow.md` for the signal contract.
 - Note: `git branch -D` (force-delete) and `--no-verify` are prohibited.
 - `bootstrap_pending` completes `push_branch` with no PR; `/merge-to-main` MM-3b performs the bootstrap push.
 - On fallback or step degradation (push retry, PR reuse): run `node "$AGENTS_MAIN_ROOT/bin/supervisor-report" --categories workflow --severity warning --detail "<describe fallback>" --reporter commit-push` (session-id auto-resolves).
-- Report observations via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).

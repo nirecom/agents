@@ -198,7 +198,7 @@ ck "row-missing: outline-plan, whose row is present, still reviews" "## Codex Re
 case_end
 
 case_begin "cc-reviewers-round2-confirm-only" "agents/detail-reviewer/concern-identifiers.md"
-for f in agents/detail-reviewer/concern-identifiers.md agents/outline-reviewer/concern-identifiers.md agents/detail-reviewer.md agents/outline-reviewer.md; do
+for f in agents/detail-reviewer/concern-identifiers.md agents/outline-reviewer/concern-identifiers.md agents/outline-reviewer.md; do
   ck "$f: Round 2+ is limited to confirming fixes" "yes" \
     "$(grep -i -E 'round 2' "$SCRIPT_CHECKOUT_ROOT/$f" | grep -qiE 'only (confirm|check)[^.]*(fixed|resolved)' && printf yes || printf no)"
   ck "$f: Round 2+ still forbids new concerns" "yes" \

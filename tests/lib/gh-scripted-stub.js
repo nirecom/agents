@@ -1,6 +1,6 @@
 "use strict";
 // tests/lib/gh-scripted-stub.js — a gh stand-in answering from a JSON script (#2940 tests).
-// makeStubGh(dir, spec) -> { bin, env, calls(), resetCalls(), setSpec() }; bin holds `gh` (a bash
+// makeStubGh(dir, spec, tool) -> { bin, env, calls(), resetCalls(), setSpec() }; bin holds `gh` or `glab` (a bash
 // script for bash) and on Windows gh.exe, a node copy the preload turns into the same stub.
 // CLI: `node gh-scripted-stub.js setup <dir>` prints the bin dir and the preload path.
 // spec: { rules: [{ match, flags, stdout, stderr, exit, sleepMs }], fallback }: the first rule whose
@@ -15,14 +15,15 @@ const SELF = fwd(__filename);
 const PRELOAD = fwd(path.join(__dirname, "gh-scripted-stub-preload.js"));
 const BODY_FILE_FLAGS = new Set(["-F", "--body-file"]);
 
-function writeBin(dir) {
+// writeBin(dir, tool): tool is "gh" (default) or "glab" (#2935); both answer from the same spec.
+function writeBin(dir, tool = "gh") {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin, { recursive: true });
   // A bash script naming this file by its mixed path: under MSYS_NO_PATHCONV=1 a node shebang
   // would get the script's /tmp/... path unconverted.
-  fs.writeFileSync(path.join(bin, "gh"), `#!/usr/bin/env bash\nexec node ${JSON.stringify(SELF)} run "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, tool), `#!/usr/bin/env bash\nexec node ${JSON.stringify(SELF)} run "$@"\n`, { mode: 0o755 });
   if (process.platform === "win32") {
-    const exe = path.join(bin, "gh.exe");
+    const exe = path.join(bin, `${tool}.exe`);
     if (!fs.existsSync(exe)) {
       try { fs.linkSync(process.execPath, exe); } catch (_e) { fs.copyFileSync(process.execPath, exe); }
     }
@@ -30,10 +31,10 @@ function writeBin(dir) {
   return fwd(bin);
 }
 
-function makeStubGh(dir, spec = {}) {
-  const bin = writeBin(dir);
-  const specFile = fwd(path.join(dir, "gh-spec.json"));
-  const logFile = fwd(path.join(dir, "gh-calls.jsonl"));
+function makeStubGh(dir, spec = {}, tool = "gh") {
+  const bin = writeBin(dir, tool);
+  const specFile = fwd(path.join(dir, `${tool}-spec.json`));
+  const logFile = fwd(path.join(dir, `${tool}-calls.jsonl`));
   const setSpec = (next) => fs.writeFileSync(specFile, JSON.stringify(next || {}));
   setSpec(spec);
   const env = {

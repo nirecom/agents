@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Plans-dir scenes and the hook runner for the turn-end plan-link check.
-# Sourced by ../feature-plan-url-stop-guard.sh (needs PLANS, TDIR, STOP_HOOK, UPG_BLOB,
-# UPG_PROSE, UPG_HOME_DIR, PL_PREFIX, UPG_JS_HELPERS, and the psf_* fixture helpers).
+# Sourced by ../feature-plan-url-stop-guard.sh and ../feature-plan-url-stop-guard-hooks.sh after
+# ./setup.sh (needs PLANS, TDIR, STOP_HOOK, UPG_BLOB, UPG_PROSE, UPG_HOME_DIR, PL_PREFIX,
+# UPG_JS_HELPERS, and the psf_* fixture helpers).
 
 SID_PUB="0d2c5d7e-1111-4222-8333-444455550001"
 SID_LOCAL="0d2c5d7e-1111-4222-8333-444455550002"
@@ -79,6 +80,18 @@ if (markerStage !== '-') {
 process.stdout.write(PLANS);
 JS
 
+# #2935: the Stop resolves no link itself; it reads the presentation record the writer
+# (show-plan-link after-write, bin/plan-link) left. A marker turn stands for show-plan-link having run,
+# so the case writes that record the same way, in the hook's environment and a fresh prompt turn:
+# argv root, sid, stage, absolute plan path. A plan file that is absent gets no record (recordEntries
+# skips it), as with the real writer.
+IFS= read -r -d '' UPG_RECORD_JS <<'JS' || true
+const [root, sid, stage, abs] = process.argv.slice(1);
+require(root + '/hooks/lib/prompt-turn-id').writePromptTurn(sid, null, null);
+const PL = require(root + '/hooks/lib/plan-link');
+PL.recordEntries(sid, [Object.assign({ stage }, PL.linkForFile(abs))], 'after-write');
+JS
+
 # upg_case <label> <sid> <stage-marker|-> <transcript-js> <want: allow|block|notice> <reason-prefix|stage|-> [stdin-extra-json]
 # notice: rc 0, stdout one JSON object with no decision whose systemMessage names <stage>.
 # transcript-js: a JS array of entries; U/R/RT/A/T/B/S/C, url/nat/fwd/tilde/uri(stage) of the
@@ -101,6 +114,10 @@ upg_case() {
   henv=(env -u CLAUDE_PROJECT_DIR "WORKFLOW_PLANS_DIR=${UPG_HOOK_PLANS:-$native}"
     "PLAN_SYNC_REMOTE_URL=${UPG_REMOTE-$PSF_ORIGIN_E2E}" "GITLAB_HOSTNAME=" "GITLAB_SSH_HOSTNAME=")
   if [ -n "${UPG_HOME:-}" ]; then henv+=("HOME=$UPG_HOME" "USERPROFILE=$UPG_HOME"); fi
+  if [ "$mstage" != "-" ]; then
+    "${henv[@]}" bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 30 node -e "$UPG_RECORD_JS" \
+      "$(np "$SCRIPT_CHECKOUT_ROOT")" "$sid" "$mstage" "$native/$sid-$mstage.md" >/dev/null 2>&1
+  fi
   out="$(printf '{"session_id":"%s","transcript_path":"%s"%s}' "$sid" "$tpath" "$extra" \
     | "${henv[@]}" bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 60 node "$STOP_HOOK" 2>/dev/null)"
   rc=$?

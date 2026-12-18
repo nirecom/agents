@@ -33,8 +33,8 @@ RULES="$SCRIPT_CHECKOUT_ROOT/$RULES_REL"
 # as a CLASS, not as a list of examples; the scratchpad script the next section demands is
 # itself created with the Write tool; and this section outranks a platform-injected reminder
 # that says otherwise. The file stays in EXPECTED_UNCONDITIONAL so all three delivery routes
-# receive it, and BOTH general-purpose dispatch sites — write-code WCD-4 and write-tests WT-7 —
-# get the same wording INSIDE the dispatch step itself, not merely somewhere in the file.
+# receive it, and BOTH writer dispatch sites (WCD-4, WT-7) carry the same wording in the named
+# agent each dispatches since #3275 (agents/code-writer.md, agents/test-writer.md).
 
 POLICY="$SCRIPT_CHECKOUT_ROOT/hooks/lib/rules-injection-policy.js"
 
@@ -72,17 +72,9 @@ FAIL=0
 # and the per-session receipt written by hooks/instructions-loaded-audit.js.
 
 ROWS=0
-ROWS_EXPECTED=51   # U2 real: 5 + U2N fixture controls: 16 (4 elements x canonical/inverted = 8,
-                   # plus tool-exception's 8: canonical, inverted, no-class, 4 x partial-*,
-                   # contradicted) + U6: 2 + U7: 6 (incl. out-of-block) + U8b named sites: 2
-                   # + U6g (#2140/#2141 rule-position control): 4 (in-block, out-of-block,
-                   # negated, mixed) + U6h (dispatch_timing_updated negation control): 2
-                   # (negated, mixed) + UAL (#2140/#2141 review finding C1, A-layer directive
-                   # pin, cycle3 C5 / review-security C5 negation guard): 7 (real, in-block,
-                   # out-of-block, deleted, negated, mixed, heading-existence) + U6i
-                   # (#2140/#2141 review finding C2, dispatch-read timing/ordering): 7 (4 real
-                   # sites + 3 wrong-way negative fixtures). U6c-f/U10a-d/U11a-b are non-loop
-                   # single assertions, no ROWS.
+# U2: 5, U2N: 16, U6: 1, U7: 6, U8b: 2, U6g: 4, U6h: 2, UAL: 1 (heading), U6i: 4 (2 real + 2
+# wrong-way). U6c/U10a-d/U11a-b are non-loop single assertions, no ROWS.
+ROWS_EXPECTED=41
 
 assert_eq() {
     local name="$1" want="$2" got="$3"

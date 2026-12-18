@@ -198,6 +198,9 @@ function presented(s, closing, o) {
 test("a plan presentation turn whose prompt is past the first window continues and writes the receipt", () => {
   const s = R.sessionAt("outline", { tag: 9361 });
   const closing = "Here is the plan.\n\n" + s.urlLine;
+  // #2935: closing on the link line stands for plan-link having run, which records the presentation.
+  R.newPromptTurn(s.sid);
+  R.recordPresentation(s.sid, "outline", { link: R.recordLinkOf(s.sid, "outline", closing) });
   const tp = presented(s, closing);
   deep(tp);
   const st = R.stop(s.sid, tp, { cfg: R.cfg(), env: STOP_ENV, input: { last_assistant_message: closing } });

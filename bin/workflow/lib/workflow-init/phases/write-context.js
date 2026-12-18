@@ -123,6 +123,10 @@ function writeContext(state, plansDir, sessionId) {
 
   // #2942: the start notification for the issues' PM (bin/pm-notify record --point start); fail-open.
   require("./pm-scan").recordStart(state, sessionId);
+  // #3228: this session now stands for its issues' QCD fixer reservation; fail-open.
+  try {
+    require("../../../../../hooks/lib/session-reservations").claimFor(sessionId, require("./pm-scan").refsOf(state));
+  } catch { /* the census rule 4 fallback covers an unclaimed reservation */ }
   return { done: false };
 }
 

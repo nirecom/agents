@@ -5,9 +5,10 @@
 // and its preflight. Never merges. Output, always exit 0 on a parsed command line:
 //   PR_STATE=OPEN|MERGED|CLOSED|NONE|UNKNOWN
 //   PR_NUMBER=<n>   (empty when there is no PR or it is unknown)
-// --merge-state (4-5) reads the PR in one forge call and adds two lines:
+// --merge-state (4-5) reads the PR in one forge call and adds three lines:
 //   PR_MERGE_STATE=<gh mergeStateStatus vocabulary; GitLab mapped by hooks/lib/forge/merge-state.js>
 //   PR_URL=<web URL of the PR / MR>
+//   PR_HEAD_SHA=<the PR / MR head commit; empty when there is none or it is unknown> (#2935)
 // An UNKNOWN answer in that mode writes the forge's reason to stderr (auth vs rate limit).
 
 const path = require("path");
@@ -40,7 +41,7 @@ function toRepoPath(dir) {
 }
 
 if (withMergeState) {
-  let pr = { state: "UNKNOWN", number: "", mergeState: "", url: "", error: "lookup failed" };
+  let pr = { state: "UNKNOWN", number: "", mergeState: "", url: "", headSha: null, error: "lookup failed" };
   try {
     const { mergeStateForBranch } = require(path.join(__dirname, "../../hooks/lib/forge/merge-state"));
     pr = mergeStateForBranch(toRepoPath(repoDir), { timeoutMs: CLI_FORGE_TIMEOUT_MS }) || pr;
@@ -49,7 +50,7 @@ if (withMergeState) {
   }
   if (pr.state === "UNKNOWN" && pr.error) process.stderr.write("pr-state: " + pr.error + "\n");
   process.stdout.write("PR_STATE=" + pr.state + "\nPR_NUMBER=" + (pr.number || "") +
-    "\nPR_MERGE_STATE=" + (pr.mergeState || "") + "\nPR_URL=" + (pr.url || "") + "\n");
+    "\nPR_MERGE_STATE=" + (pr.mergeState || "") + "\nPR_URL=" + (pr.url || "") + "\nPR_HEAD_SHA=" + (pr.headSha || "") + "\n");
   process.exit(0);
 }
 

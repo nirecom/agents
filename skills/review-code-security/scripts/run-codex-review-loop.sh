@@ -46,8 +46,10 @@ CUR_FP="$(compute_diff_fingerprint "$REPO_ROOT_VAL" 2>/dev/null)" || CUR_FP=""
 # The fallback re-run (--prestaged-report) JOINS the round the codex pass just opened
 # (S8-d); it is never a fresh invocation, so the terminal guard must not see it.
 PRESTAGED_RERUN=0
+FALLBACK_BRIEF=0
 for a in "$@"; do
-  if [[ "$a" == "--prestaged-report" ]]; then PRESTAGED_RERUN=1; break; fi
+  if [[ "$a" == "--prestaged-report" ]]; then PRESTAGED_RERUN=1; fi
+  if [[ "$a" == "--fallback-brief" ]]; then FALLBACK_BRIEF=1; fi
 done
 
 if [[ "$PRESTAGED_RERUN" -eq 0 && -f "$TERMINAL_FILE" ]]; then
@@ -110,6 +112,8 @@ RC=0
 bj_export_hash_out "$@"
 "$SCRIPT_CHECKOUT_ROOT/bin/run-codex-review-loop" "${args[@]}" ${RWC_FP_ARGS[@]+"${RWC_FP_ARGS[@]}"} "$@" \
   > "$BJ_OUT_FILE" 2> "$BJ_ERR_FILE" || RC=$?
+# --fallback-brief only prints the brief: no round output to persist.
+(( FALLBACK_BRIEF == 1 )) || rwc_post_round "$RC" "$BJ_OUT_FILE"
 bj_post_wrapper "$RC"
 arm_terminal_guard "$RC" || true
 exit "$RC"

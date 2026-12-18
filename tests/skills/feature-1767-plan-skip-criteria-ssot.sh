@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: skills/_shared/judge-plan-skip.md, skills/workflow-init/SKILL.md, skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md
+# Tests: skills/_shared/judge-plan-skip.md, skills/make-outline-plan/SKILL.md
 # Tags: tl1, static, roundtrip-reduction, skill-orchestration, scope:issue-specific, pwsh-not-required
 #
 # #1767 — SSOT for the outline-skip (so_c1/so_c2) and detail-skip criteria.
@@ -193,14 +193,6 @@ case_end
 
 echo ""
 echo "--- F: call sites no longer restate the criteria prose inline ---"
-case_begin "workflow-init-no-inline-criteria" "skills/workflow-init/SKILL.md"
-no_inline_criteria "skills/workflow-init/SKILL.md"
-case_end
-
-case_begin "clarify-intent-no-inline-criteria" "skills/clarify-intent/SKILL.md"
-no_inline_criteria "skills/clarify-intent/SKILL.md"
-case_end
-
 case_begin "make-outline-plan-no-inline-criteria" "skills/make-outline-plan/SKILL.md"
 no_inline_criteria "skills/make-outline-plan/SKILL.md"
 case_end

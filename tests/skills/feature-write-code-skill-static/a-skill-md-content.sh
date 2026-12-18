@@ -66,12 +66,16 @@ fi
 # f. SKILL.md does NOT contain diff-presentation phrases
 # ---------------------------------------------------------------------------
 echo "=== f. SKILL.md does NOT contain diff-presentation phrases ==="
-if require_file "$WRITE_CODE_SKILL"; then
+# #3275: the WCD-4 subagent directives (the no-diff prohibition among them) move into
+# agents/code-writer.md, so the same prohibition applies there once the agent exists.
+for target in "$WRITE_CODE_SKILL" "$REPO_ROOT/agents/code-writer.md"; do
+    [ -f "$target" ] || continue
+    label="${target#"$REPO_ROOT"/}"
     for phrase in "Present a diff" "chat-level diff" "diff in chat"; do
-        if has_fixed "$phrase" "$WRITE_CODE_SKILL"; then
-            fail "SKILL.md must NOT contain '$phrase'"
+        if has_fixed "$phrase" "$target"; then
+            fail "$label must NOT contain '$phrase'"
         else
-            pass "SKILL.md correctly omits '$phrase'"
+            pass "$label correctly omits '$phrase'"
         fi
     done
-fi
+done

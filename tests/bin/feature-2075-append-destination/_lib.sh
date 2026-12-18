@@ -234,7 +234,7 @@ f2075_expected() {
         edge-batch-sources-cases.sh) printf '%s' "E8" ;;
         worktree-select-cases.sh) printf '%s' "W1 W2" ;;
         skill-static-cases.sh)
-            printf '%s' "S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11 S12 S13 S14 S15 S16 S17 S18 S19 S20 S21 S22 S23 S24" ;;
+            printf '%s' "S7 S8 S9 S10 S12 S13 S14 S18 S19 S20 S23 S24" ;;
     esac
 }
 

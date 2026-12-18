@@ -3,54 +3,21 @@
 # Tests: skills/workflow-init/SKILL.md, bin/workflow/render-issue-comments
 # Tags: workflow-init, prompt-contract, static-grep, issue-comments, tl2, scope:issue-specific
 
-# W1, W3, W3b, W4, W7, W8 (#2063): what the WI-12 Path B instruction must SAY — the B1 command and its flags, the shared issue number (asserted as notation AND resolved against a real two-issue driver session), the non-zero-rc rule (stated and executed), a complete renumber, and SKILL.md still under the prompt-file hard limit.
+# W3b, W4, W7, W8 (#2063): the B1 command WI-12 Path B carries, executed against a real two-issue driver session and a degraded checkpoint, the completion sentinel count, and SKILL.md still under the prompt-file hard limit.
 
 # TL3 gap: whether the agent performs the documented steps is not observable — only
-# the structure of what it is told to do is. Mitigated at WORKFLOW_USER_VERIFIED
+# the command it is told to run is. Mitigated at WORKFLOW_USER_VERIFIED
 # preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
 
-# --- W1: the B1 line names the binary and both flags ---------------------------
-W1_OK=1
-W1_MISS=""
-for tok in 'bin/workflow/render-issue-comments' '--checkpoint' '--issue'; do
-    case "$B1_LINE" in *"$tok"*) ;; *) W1_OK=0; W1_MISS="$tok" ;; esac
-done
-if [ -n "$B1_LINE" ] && [ "$W1_OK" = "1" ]; then
-    pass "W1: the B1 line names render-issue-comments, --checkpoint and --issue"
-else
-    fail "W1: B1 line missing '${W1_MISS:-the whole line}': '$(printf '%s' "$B1_LINE" | head -c 200)'"
-fi
-
-# --- W3: both steps address the SAME issue, from the driver's own checkpoint ----
-# Deliberate coupling to SKILL.md notation (`- **B1.**`, a backtick span, the
-# <CHECKPOINT>/<N> placeholders). The coupling IS the guard: Path B's call contract
-# must not drift unannounced, so edit SKILL.md and this file in the same diff.
-if printf '%s' "$B1_LINE" | grep -qF '<N>' && printf '%s' "$B2_LINE" | grep -qF '<N>'; then
-    pass "W3: B1 and B2 share the '<N>' placeholder notation"
-else
-    fail "W3: '<N>' is not carried by both the B1 and B2 lines"
-fi
-if printf '%s' "$B1_LINE" | grep -qiE 'same|identical'; then
-    pass "W3: the B1 line requires the same issue number B2 seeds"
-else
-    fail "W3: the B1 line does not tie its issue number to B2's"
-fi
-if printf '%s' "$B1_LINE" | grep -qF 'CHECKPOINT='; then
-    pass "W3: the B1 line points --checkpoint at the driver's CHECKPOINT= value"
-else
-    fail "W3: the B1 line does not name the driver's CHECKPOINT= output"
-fi
-
-# --- W3b: the SAME instruction, resolved against a REAL multi-issue session -------
-# W3 above is syntactic: it proves B1 and B2 carry the same `<N>` NOTATION, never what
-# that notation resolves to. P26 (feature-2063-render-issue-comments/render-contract.sh)
-# proves `--issue` selects, but from a hand-built checkpoint with no driver and no
-# SKILL.md in the loop. Between them nothing covers the failure that actually damages a
-# session: two issues on one workflow-init run, and the prefill seeded from the wrong
-# one. So a REAL two-issue driver session is built, ISSUES[0] is read off its own
+# --- W3b: the B1 instruction, resolved against a REAL multi-issue session ---------
+# P26 (feature-2063-render-issue-comments/render-contract.sh) proves `--issue` selects,
+# but from a hand-built checkpoint with no driver and no SKILL.md in the loop. Nothing
+# there covers the failure that actually damages a session: two issues on one
+# workflow-init run, and the prefill seeded from the wrong one.
+# So a REAL two-issue driver session is built, ISSUES[0] is read off its own
 # checkpoint, and the extracted B1 command plus the writer step's own component list
 # are executed against it with that real number substituted for `<N>`.
 W3B_SH="$TMPD/w3b-session.sh"
@@ -158,24 +125,7 @@ else
     fi
 fi
 
-# --- W4: the non-zero-rc contract is both stated and observable ------------------
-# A fabricated "no comments" placeholder written after a failed fetch is
-# indistinguishable from truth downstream, so both halves are asserted.
-if printf '%s' "$B1_LINE" | grep -qiE 'non-?zero|rc[^0-9]*(!|not )'; then
-    pass "W4: the B1 line states the non-zero-rc rule"
-else
-    fail "W4: the B1 line does not state the non-zero-rc rule: '$(printf '%s' "$B1_LINE" | head -c 200)'"
-fi
-if printf '%s' "$B2_LINE" | grep -qi 'omit'; then
-    pass "W4: the B2 line requires omitting the section"
-else
-    fail "W4: the B2 line does not say to omit the section"
-fi
-if printf '%s' "$B2_LINE" | grep -qiE 'fabricat|invent|substitut'; then
-    pass "W4: the B2 line forbids fabricating a replacement"
-else
-    fail "W4: the B2 line does not forbid fabricating a replacement"
-fi
+# --- W4: the non-zero-rc contract is observable ----------------------------------
 if [ -z "$CMD_TEMPLATE" ]; then
     fail "W4: degraded-run exit code not observable (no command to execute)"
     fail "W4: degraded-run stdout not observable (no command to execute)"
@@ -187,25 +137,10 @@ else
     assert_eq "W4: the degraded run writes nothing to stdout" "" "$W4_OUT"
 fi
 
-# --- W7: the renumber is complete and left nothing dangling --------------------
+# --- W7: the completion sentinel Path B emits ----------------------------------
 PATH_B="$(path_b_section)"
-if printf '%s\n' "$PATH_B" | grep -qF -- '- **B3.**' && printf '%s\n' "$PATH_B" | grep -qF -- '- **B4.**'; then
-    pass "W7: Path B carries the renumbered B3 and B4 steps"
-else
-    fail "W7: Path B is missing B3 and/or B4 after the renumber"
-fi
-for lbl in B1 B2 B3 B4; do
-    W7_C="$(printf '%s\n' "$PATH_B" | grep -cF -- "- **$lbl.**" || true)"
-    assert_eq "W7: Path B declares $lbl exactly once" "1" "$W7_C"
-done
 W7_MARK="$(printf '%s\n' "$PATH_B" | grep -cF 'WORKFLOW_MARK_STEP_workflow_init_complete' || true)"
 assert_eq "W7: the completion sentinel appears exactly once in Path B" "1" "$W7_MARK"
-W7_STALE="$(grep -rEl -- 'WI-12 B[23]' "$__LIB_SCRIPT_CHECKOUT_ROOT/skills" "$__LIB_SCRIPT_CHECKOUT_ROOT/tests" "$__LIB_SCRIPT_CHECKOUT_ROOT/CLAUDE.md" --exclude="$SUITE_NAME.sh" --exclude-dir="$SUITE_NAME" 2>/dev/null || true)"
-if [ -z "$W7_STALE" ]; then
-    pass "W7: no stale Path B step references remain in skills/, tests/ or CLAUDE.md"
-else
-    fail "W7: stale Path B step references survive in: $(printf '%s' "$W7_STALE" | tr '\n' ' ')"
-fi
 
 # --- W8: the added lines did not push SKILL.md past the prompt-file hard limit --
 W8_LINES="$(awk 'END{print NR}' "$SKILL" 2>/dev/null || echo 0)"

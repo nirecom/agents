@@ -66,7 +66,7 @@ test("publish: a ledger equal to the base gets a marker-only commit with trailer
   assert.equal(forge.calls.filter((c) => c[0] === "create").length, 0, "no PR is created for a marker");
   S.sh(o.checkout, "fetch", "-q", "origin");
   assert.deepEqual(S.lib("pr").readAuditMarker({ git: S.realGit, cwd: o.checkout, node: NODE }),
-    { head: o.main, complete: true, notRun: 0 });
+    { head: o.main, complete: true, notRun: 0, full: null }); // #3291 D2: no generation trailers -> full null
 });
 test("publish: Audit-Complete no and the not-run count are written as given", () => {
   const o = origin();

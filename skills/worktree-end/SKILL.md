@@ -8,8 +8,6 @@ Inventory gitignored state, then remove the worktree safely once `/merge-to-main
 
 ## Procedure
 
-When a hook blocks a sanctioned command, a fallback path is taken, or any unexpected outcome occurs, report via /supervisor-report (trigger conditions: rules/supervisor-reporting.md).
-
 Read `rules/github-issues.md` before WE-4 — on-demand-only, never auto-injected; WE-4 and WE-7 depend on it.
 Read `rules/mid-workflow-findings.md` before WE-6 — on-demand-only, never auto-injected; WE-6 depends on its append CLI and severity tagging.
 Read `rules/coding.md` before WE-4 — on-demand-only, never auto-injected; its Public GitHub Rules govern the issue comments and history entries written from here on.

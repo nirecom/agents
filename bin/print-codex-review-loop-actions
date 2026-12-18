@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+"use strict";
+// print-codex-review-loop-actions — prints the codex review loop tables the docs carry verbatim (#3275).
+// Usage: --markdown-table | --escalation-table | --raw-file-name <format> <session-id> <round>; else exit 2.
+
+const actions = require("./lib/codex-review-loop-actions");
+
+function main(argv) {
+  const [flag, ...rest] = argv;
+  const table = new Map([["--markdown-table", actions.quickReferenceTable], ["--escalation-table", actions.escalationTable]]).get(flag);
+  if (table && rest.length === 0) {
+    process.stdout.write(table());
+    return 0;
+  }
+  if (flag === "--raw-file-name" && rest.length === 3) {
+    try {
+      process.stdout.write(actions.rawFileName(rest[0], rest[1], rest[2]) + "\n");
+      return 0;
+    } catch (e) {
+      process.stderr.write(`print-codex-review-loop-actions: ${e.message}\n`);
+      return 2;
+    }
+  }
+  process.stderr.write("usage: print-codex-review-loop-actions --markdown-table | --escalation-table | --raw-file-name <format> <session-id> <round>\n");
+  return 2;
+}
+
+process.exitCode = main(process.argv.slice(2));

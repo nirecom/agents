@@ -22,12 +22,13 @@ function createSink() {
 
 const lineOf = (m) => (m.severity === SEVERITY.UNAPPLIED ? PREFIX + m.text : m.text);
 
-function withConvLang(text) {
-  return require("../lib/conv-lang").withConvLang(text);
+function withConvLang(text, input) {
+  return require("../lib/conv-lang-tool-call").withConvLangForToolCall(text, input);
 }
 
-// renderOutput(messages, channel) -> {stdout, stderr, exitCode}; pure apart from the conv-lang read.
-function renderOutput(messages, channel = STRONG_CHANNEL) {
+// renderOutput(messages, channel, input) -> {stdout, stderr, exitCode}; pure apart from the conv-lang read
+// and the per-tool-call directive ledger (#3280).
+function renderOutput(messages, channel = STRONG_CHANNEL, input = null) {
   const list = Array.isArray(messages) ? messages : [];
   if (list.length === 0) return { stdout: "{}", stderr: "", exitCode: 0 };
   const unapplied = list.filter((m) => m.severity === SEVERITY.UNAPPLIED).length;
@@ -36,7 +37,7 @@ function renderOutput(messages, channel = STRONG_CHANNEL) {
     return {
       stdout: JSON.stringify({
         systemMessage: text,
-        hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: withConvLang(text) },
+        hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: withConvLang(text, input) },
       }),
       stderr: "",
       exitCode: 0,
@@ -51,7 +52,7 @@ function renderOutput(messages, channel = STRONG_CHANNEL) {
         decision: "block",
         reason: body,
         systemMessage: summary,
-        hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: withConvLang(body) },
+        hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: withConvLang(body, input) },
       }),
       stderr: "",
       exitCode: 0,
@@ -60,8 +61,8 @@ function renderOutput(messages, channel = STRONG_CHANNEL) {
   return { stdout: "", stderr: body + "\n", exitCode: 2 };
 }
 
-function flush(messages) {
-  const r = renderOutput(messages, STRONG_CHANNEL);
+function flush(messages, input) {
+  const r = renderOutput(messages, STRONG_CHANNEL, input);
   try {
     if (r.stdout) fs.writeSync(1, r.stdout + "\n");
     if (r.stderr) fs.writeSync(2, r.stderr);

@@ -99,16 +99,52 @@ function findings(sid) {
 
 const sha256 = (p) => require("crypto").createHash("sha256").update(fs.readFileSync(p)).digest("hex");
 
+// recordPresentation(sid, stage, opts) -> the presentation record bin/plan-link writes for the stage's
+// published plan (#2935): link {url, path}, identity the plan's current contentSha, awaiting its
+// sentinel, in the session's current prompt turn. A Stop forms a receipt only from such a record, so a
+// turn fixture that stands for "the model ran plan-link and closed on its line" writes it in-process
+// (a plan-link child per stage would multiply the case time). opts.link / opts.awaitsSentinel override.
+function recordPresentation(sid, stage, opts) {
+  const o = opts || {};
+  const p = X.linesFor(sid, stage);
+  return require(path.join(ROOT, "hooks/lib/presentation-record")).writeRecord(sid, stage, {
+    link: o.link || { url: p.url, path: p.plan }, identity: { contentSha: sha256(p.plan) },
+    writer: "fixture-plan-link", awaitsSentinel: o.awaitsSentinel !== false,
+  });
+}
+// seededReceiptBody(sid, stage, extra) -> a well-formed receipt body (#2935 shape) for the stage's plan.
+function seededReceiptBody(sid, stage, extra) {
+  const p = X.linesFor(sid, stage);
+  return Object.assign({
+    recordId: `seeded-${stage}-${require("crypto").randomBytes(6).toString("hex")}`, absPath: p.plan,
+    link: { kind: "url", value: p.url }, identity: { contentSha: sha256(p.plan) },
+    anchorUuid: "a-old", writtenAt: new Date().toISOString(), awaitsSentinel: false,
+  }, extra || {});
+}
+
 // presentTurn(s, stages, closing, opts) -> transcript path of one turn that wrote `stages`' plans
 // (a turn marker each, like show-plan-link) and whose last text block is `closing`.
+// opts.record (#2935): the turn also stands for bin/plan-link having run — it opens a new prompt turn
+// (unless opts.samePromptTurn: a stop_hook_active continuation has no UserPromptSubmit) and writes a
+// presentation record for each of `stages`. Off by default: callers driving the real plan-link opt out.
+// recordLinkOf(sid, stage, closing) -> the link plan-link would have recorded for the line `closing`
+// shows: a path line "<stage>: `<path>` (no URL: <reason>)" records {path, reason}, otherwise {url, path}.
+function recordLinkOf(sid, stage, closing) {
+  const p = X.linesFor(sid, stage);
+  const m = String(closing || "").match(new RegExp(`\\b${stage}: \`[^\`]+\` \\(no URL: ([a-z-]+)\\)`));
+  return m ? { path: p.plan, reason: m[1] } : { url: p.url, path: p.plan };
+}
+const newPromptTurn = (sid) => require(path.join(ROOT, "hooks/lib/prompt-turn-id")).writePromptTurn(sid, null, null);
 function presentTurn(s, stages, closing, opts) {
   const o = opts || {};
+  if (o.record && o.samePromptTurn !== true) newPromptTurn(s.sid);
   const entries = (o.before || []).slice();
   entries.push(X.U(o.prompt || "write the plan", `u-prompt-${s.sid.slice(0, 8)}`));
   let i = 0;
   for (const st of stages) {
     const p = X.linesFor(s.sid, st).plan;
     if (o.markers !== false) X.turnMarker(s.sid, st, p);
+    if (o.record) recordPresentation(s.sid, st, { link: recordLinkOf(s.sid, st, closing) });
     i += 1;
     entries.push(X.A(`a-w${i}`, X.W(p, `w${i}`)), X.TR(`w${i}`, `u-tr${i}`));
   }
@@ -130,6 +166,7 @@ function editIntent(sid, stages) {
 module.exports = Object.assign({}, X, {
   CE, PRELOAD, BASE_VARS, DEFAULT_CFG, cfg, envFor, stop, echo,
   receiptPath, readReceiptRaw, receiptExists, writeReceiptRaw, findings, sha256, presentTurn, EDITED_INTENT, editIntent,
+  recordPresentation, seededReceiptBody, newPromptTurn, recordLinkOf,
 });
 
 // echoAsync(sid, stage, opts) -> Promise of echo()'s result shape, from an async spawn, so several

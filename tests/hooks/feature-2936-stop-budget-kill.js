@@ -50,6 +50,8 @@ caseBegin("forty-mb-transcript-presentation-continues-within-budget", "hooks/sto
 test("a plan presentation turn after ~40 MB of history: receipt and continue within 3000 ms, a bounded read", () => {
   const s = R.sessionAt("outline", { tag: 9401 });
   const closing = K.closingOf(s);
+  // #2935: the turn ran bin/plan-link, which recorded the presentation the Stop converts.
+  K.recordAt(s, new Date().toISOString());
   const tp = K.onPrefix(PREFIX, s.sid, K.presentation(s, closing));
   assert.ok(fs.statSync(tp).size > 39 * K.MB, "fixture: ~40 MB transcript");
   const r = K.guard(s, tp, { message: closing });
@@ -174,4 +176,122 @@ test("STOP_HOOK_TIMEOUT_MS is the guard's settings timeout; CONFIRM_HOOK_TIMEOUT
   assert.equal(typeof D.stopDeadlineAt, "function");
   assert.equal(typeof D.tailReadUntil, "function");
 });
+caseEnd();
+
+// #2771 undecidable-Stop cases moved out of feature-2771-undecidable-receipt.js (a time-HARD test):
+// the plan-lang check on the undecidable path (r27) and the marker-less D3b re-present (r28).
+// They tally through the 2771 helpers' counter; noNewFailures turns a tally rise into a failed case.
+const { noNewFailures } = require("../lib/case-verdict");
+const {
+  stepOf, THINK, closing, turn, ustop, linked, notice, names, silent, check, failureCount,
+  noReceipt, seedReceipts, snap, rawReceipts, jaBody, pinLang, anchoredLangStop, d3bLangStop,
+} = require("./feature-2771-undecidable-receipt/helpers");
+const D3B = require("./feature-2771-undecidable-receipt/d3b-cases");
+const { A, T } = R;
+
+caseBegin("r27-undecidable-plan-lang-violation-no-receipt", "hooks/stop-confirm-plan-guard.js");
+test("r27-undecidable-plan-lang-violation-no-receipt", () => noNewFailures(failureCount, () => {
+// The undecidable path applies the decidable path's plan-lang check: a violating stage gets no receipt,
+// keeps an earlier one, and is named in the notice. Clean-plan controls: r16 (anchored, in
+// feature-2771-undecidable-receipt.js), r23 (D3b, in feature-2820-receipt-step-boundary.js).
+{
+  const jaSession = (tag) => R.sessionAt("outline", { tag, body: jaBody("outline") });
+  const pin = pinLang;
+  const anchoredStop = (s, input) => anchoredLangStop(s, "outline", input);
+  const d3bStop = (s) => d3bLangStop(s, "outline");
+  const s0 = jaSession(2700);
+  const close0 = closing(s0, ["outline"]);
+  const st0 = R.stop(s0.sid, turn(s0, ["outline"], [A("a-anchor", T(close0))]), pin({ input: { last_assistant_message: close0 } }));
+  check("r27 fixture: the decidable path blocks the same plan on plan-lang", st0.blocked && /plan-lang/i.test(st0.reason), { rc: st0.rc, out: st0.out });
+  for (const [label, run, tag] of [["anchored", anchoredStop, 2701], ["d3b", d3bStop, 2702]]) {
+    const s = jaSession(tag);
+    const st = run(s);
+    check(`r27 ${label}: rc 0, no decision`, st.rc === 0 && !("decision" in st.json), { rc: st.rc, out: st.out });
+    check(`r27 ${label}: no receipt for the PLAN_LANG-violating outline`, !R.receiptExists(s.sid, "outline"), R.readReceiptRaw(s.sid, "outline"));
+    check(`r27 ${label}: stdout is one systemMessage JSON naming outline`, names(notice(st), "outline"), { rc: st.rc, out: st.out });
+    check(`r27 ${label}: the turn markers are spent`, R.turnMarkersLeft(s.sid) === 0, "markers=" + R.turnMarkersLeft(s.sid));
+    const s2 = jaSession(tag + 10);
+    seedReceipts(s2);
+    const before = rawReceipts(s2.sid);
+    const st2 = run(s2);
+    const after = rawReceipts(s2.sid);
+    check(`r27 ${label} seeded: every seeded receipt file is byte-equal (not re-written, not discarded)`, before.every((b, i) => b !== null && b === after[i]), { before, after });
+    check(`r27 ${label} seeded: the notice names outline`, names(notice(st2), "outline"), { rc: st2.rc, out: st2.out });
+  }
+  {
+    // Co-presented: intent edited after approval (clean, unapproved) and the violating outline.
+    const s = jaSession(2721);
+    R.editIntent(s.sid); // #2961: re-settles the audits the edit unsettled.
+    const close = closing(s, ["intent", "outline"]);
+    const st = ustop(s, turn(s, ["intent", "outline"], [A("a-anchor", T(close)), THINK("a-think")]), pin(linked(close)));
+    check("r27 co-presented: the clean intent gets its receipt", R.receiptExists(s.sid, "clarify_intent"), snap(s.sid));
+    check("r27 co-presented: the violating outline gets none", !R.receiptExists(s.sid, "outline"), snap(s.sid));
+    const msg = notice(st);
+    check("r27 co-presented: the notice names outline only", names(msg, "outline") && !names(msg, "intent"), { rc: st.rc, out: st.out });
+  }
+  {
+    const s = jaSession(2731);
+    const st = anchoredStop(s, { stop_hook_active: true });
+    check("r27 active: no receipt for the violating outline", !R.receiptExists(s.sid, "outline"), snap(s.sid));
+    check("r27 active: notice names outline, rc 0, no decision", names(notice(st), "outline"), { rc: st.rc, out: st.out });
+    check("r27 active: the turn marker is kept (peek only)", R.turnMarkersLeft(s.sid) > 0, "markers=0");
+  }
+}
+}));
+caseEnd();
+
+caseBegin("r27-plan-lang-violation-intent-detail", "hooks/stop-confirm-plan-guard.js");
+test("r27-plan-lang-violation-intent-detail", () => noNewFailures(failureCount, () => {
+// CPR-ORTH: the plan-lang drop must hold for every stage, not only outline.
+["intent", "detail"].forEach((stage, i) => {
+  const jaAt = (tag) => R.sessionAt(stage, { tag, body: jaBody(stage) });
+  const s0 = jaAt(2741 + 10 * i);
+  const close0 = closing(s0, [stage]);
+  const st0 = R.stop(s0.sid, turn(s0, [stage], [A("a-anchor", T(close0))]), pinLang({ input: { last_assistant_message: close0 } }));
+  check(`r27 ${stage} fixture: the decidable path blocks the same plan on plan-lang`, st0.blocked && /plan-lang/i.test(st0.reason) && st0.reason.includes(`-${stage}.md`), { rc: st0.rc, out: st0.out });
+  for (const [label, run, off] of [["anchored", (s) => anchoredLangStop(s, stage), 2], ["d3b", (s) => d3bLangStop(s, stage), 3]]) {
+    const s = jaAt(2741 + 10 * i + off);
+    const st = run(s);
+    check(`r27 ${stage} ${label}: rc 0, no decision`, st.rc === 0 && !("decision" in st.json), { rc: st.rc, out: st.out });
+    check(`r27 ${stage} ${label}: no receipt for the PLAN_LANG-violating ${stage}`, !R.receiptExists(s.sid, stepOf(stage)), R.readReceiptRaw(s.sid, stepOf(stage)));
+    check(`r27 ${stage} ${label}: stdout is one systemMessage JSON naming ${stage}`, names(notice(st), stage), { rc: st.rc, out: st.out });
+  }
+});
+}));
+caseEnd();
+
+caseBegin("r27-plan-lang-violation-marker-less-anchored", "hooks/stop-confirm-plan-guard.js");
+test("r27-plan-lang-violation-marker-less-anchored", () => noNewFailures(failureCount, () => {
+{
+  // Re-presenting an existing violating outline without a turn marker; the link line names <sid>-outline.md.
+  const s = R.sessionAt("outline", { tag: 2761, body: jaBody("outline") });
+  const st = anchoredLangStop(s, "outline", undefined, { markers: false });
+  check("r27 marker-less anchored: rc 0, no decision", st.rc === 0 && !("decision" in st.json), { rc: st.rc, out: st.out });
+  check("r27 marker-less anchored: no receipt for the PLAN_LANG-violating outline", noReceipt(s.sid), snap(s.sid));
+  check("r27 marker-less anchored: the notice names outline (the link line names its plan file)", names(notice(st), "outline"), { rc: st.rc, out: st.out });
+}
+}));
+caseEnd();
+
+caseBegin("r27-plan-lang-allowed-records-receipt", "hooks/stop-confirm-plan-guard.js");
+test("r27-plan-lang-allowed-records-receipt", () => noNewFailures(failureCount, () => {
+// Positive controls: the same Japanese-prose outline is clean under PLAN_LANG=japanese (strict) and any (noop).
+["japanese", "any"].forEach((lang, i) => {
+  const s0 = R.sessionAt("outline", { tag: 2777 + i, body: jaBody("outline") });
+  const close0 = closing(s0, ["outline"]);
+  const st0 = R.stop(s0.sid, turn(s0, ["outline"], [A("a-anchor", T(close0))]), pinLang({ input: { last_assistant_message: close0 } }, lang));
+  check(`r27 PLAN_LANG=${lang} sanity: the decidable path emits the continue block, not a plan-lang block, and records the receipt`,
+    st0.continued && !/plan-lang/i.test(st0.reason) && R.receiptExists(s0.sid, "outline"), { rc: st0.rc, out: st0.out });
+  for (const [label, run, off] of [["anchored", (s) => anchoredLangStop(s, "outline", undefined, undefined, lang), 0], ["d3b", (s) => d3bLangStop(s, "outline", lang), 1]]) {
+    const s = R.sessionAt("outline", { tag: 2771 + 2 * i + off, body: jaBody("outline") });
+    const st = run(s);
+    check(`r27 PLAN_LANG=${lang} ${label}: rc 0, stdout empty (no decision, no notice)`, silent(st), { rc: st.rc, out: st.out });
+    check(`r27 PLAN_LANG=${lang} ${label}: the outline receipt is recorded`, R.receiptExists(s.sid, "outline"), snap(s.sid));
+  }
+});
+}));
+caseEnd();
+
+caseBegin("r28-d3b-marker-less-re-present", "hooks/stop-confirm-plan-guard.js");
+test("r28-d3b-marker-less-re-present", () => noNewFailures(failureCount, () => D3B.r28(check)));
 caseEnd();

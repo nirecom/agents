@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/hooks/feature-2099-complexity-stage-routing-consumers.sh
-# Tests: hooks/workflow-state/complexity-routing.js, bin/workflow/read-complexity-evaluation, bin/workflow/read-session-facts, bin/workflow/derive-complexity-level, skills/_shared/judge-task-complexity.md, skills/clarify-intent/SKILL.md, skills/workflow-init/SKILL.md, skills/make-detail-plan/SKILL.md, skills/write-tests/SKILL.md, skills/write-code/SKILL.md
+# Tests: hooks/workflow-state/complexity-routing.js, bin/workflow/read-complexity-evaluation, bin/workflow/read-session-facts, bin/workflow/derive-complexity-level, skills/_shared/judge-task-complexity.md,skills/make-detail-plan/SKILL.md, skills/write-tests/SKILL.md, skills/write-code/SKILL.md
 # Tags: complexity, routing, stage, consumers, producers, live-judge, tl3, scope:issue-specific
 # Issue #2099 (#2723 split) — consumer/producer orchestration, legacy records, TL3-gated live cases.
 # Fixtures + helpers: feature-2099-complexity-stage-routing/_lib.sh.

@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/audit-test-debt/preflight.js, bin/lib/audit-test-debt/cli.js
-// Tags: TL2, scope:issue-specific, audit-test-debt, test-debt, preflight, bash-path, git-https-access, pwsh-not-required
+// Tags: TL2, scope:issue-specific, audit-test-debt, test-debt, preflight, bash-path, git-https-access, pwsh-not-required, full-generation
 // #2488: preflight({git, access, env, spawn, platform}) -> {ok, lines} stops a nightly audit before it fetches: the
 // AGENTS_BASH_PATH bash must run, the wrapped git must read access.expectedUrl (a same-length insteadOf beats it),
 // and `git ls-remote -q origin HEAD` must reach origin; each failure names its exits. The lib cases inject git/spawn;
@@ -176,5 +176,34 @@ test("cli: an unreachable file origin exits 1 with the preflight's ssh-agent pas
   assert.equal(r.status, 1, r.out);
   assert.match(r.out, /ssh-agent/);
   assert.equal(fs.existsSync(paths(f).checkout), false, "the state checkout is not created");
+});
+caseEnd();
+
+// #3291 D11: --full is parsed, listed in USAGE, and never skips (a complete marker for origin's HEAD is ignored).
+caseBegin("cli-full-option-parsed-and-never-skips", "bin/lib/audit-test-debt/cli.js");
+test("cli: parseArgs reads --full (default false) next to --dry-run and --force", () => {
+  const { parseArgs } = S.lib("cli");
+  assert.equal(parseArgs(["--node", "local"]).full, false);
+  const o = parseArgs(["--node", "local", "--full", "--dry-run"]);
+  assert.equal(o.full, true);
+  assert.equal(o.dryRun, true);
+  assert.equal(o.force, false, "--full does not turn on --force");
+});
+test("cli: the usage line names --full", () => {
+  const f = S.auditedRepo();
+  const r = cli(f, ["--no-such-option"]);
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /\[--full\]/);
+});
+test("cli: --full audits although origin's HEAD carries a complete marker", () => {
+  const f = S.auditedRepo();
+  const head = S.sh(f.repo, "rev-parse", "origin/main");
+  S.sh(f.repo, "checkout", "-q", "-b", "audit-test-debt/local");
+  S.sh(f.repo, "commit", "-q", "--allow-empty", "-m", `marker\n\nAudit-Head: ${head}\nAudit-Complete: yes\nAudit-Not-Run: 0`);
+  S.sh(f.repo, "push", "-q", "origin", "audit-test-debt/local");
+  S.sh(f.repo, "checkout", "-q", "main");
+  const r = cli(f, DRY.concat(["--full"]));
+  assert.ok(!r.out.includes(`already audited ${S.short(head)}`), r.out);
+  assert.ok(fs.existsSync(paths(f).checkout), `the --full run made its checkout: ${r.out}`);
 });
 caseEnd();

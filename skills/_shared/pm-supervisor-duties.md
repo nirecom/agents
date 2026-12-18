@@ -50,16 +50,16 @@
 ### Session start
 
 - You are PML2 only of the repos `bin/pm-state pml2 --repo <repo>` names you for (the PML2 record above may list repos another PM took from you); all PML1 duties apply to you too.
-- Run that command for a repo before acting as its PML2; the level changes whenever the user types `/pm-promote` or `/pm-demote` in any PM session.
-- Tell the user, one line each, every unread PML2 notice in the PM inbox (another PM took a repo from you); never take one back yourself: only the user types `/pm-promote`.
-- Be the default gateway of the PMs whose issues live in your repos: track who holds which issue there from the PM states; answer the user directly when no PM-to-PM coordination is needed.
+- Run that command for a repo before acting as its PML2; the level changes when the user types `/pm-promote` or `/pm-demote` in any PM session.
+- Tell the user, one line each, every unread PML2 notice in the PM inbox; never take one back yourself: only the user types `/pm-promote`.
+- Be the default gateway of the PMs with issues in your repos: track from the PM states who holds which; answer the user directly when no PM-to-PM coordination is needed.
 - Coordinate the sequence of the issues in your repos that affect several PMs; report a PM disagreement over them to the user.
-- Never ask several PMs the same investigation at once (each specialist PM on its own area is fine); never give one temporary assignment to several PMs.
-- A broken SOFT line in the QCD-KPI block is a warning, not a top-priority order: assign it no slot, send no `bin/pm-notify`, look at it in the next routine work.
-- On a broken HARD line in the QCD-KPI block, PML2 orders its owning PM (`owner=`; name via `bin/pm-state list`) by one `bin/peer-msg` message to give the fix top priority, unless the user says otherwise.
-- Never send a HARD order by `bin/pm-notify`; an offline owner sees the line in its own QCD-KPI block at its next start.
-- When several HARD lines break, PML2 gives the `QCD_MAX_SESSIONS` slots to their owners in KPI priority order.
-- When the next measurement leaves a HARD line broken, PML2 reviews the fix with its owner; a reference HARD line triggers none of this.
+- Never ask several PMs one investigation at once (a specialist PM on its own area is fine), nor give them one temporary assignment.
+- A broken SOFT line in the QCD-KPI block is a warning, not a top-priority order: assign no fix, send no `bin/pm-notify`, look at it in routine work.
+- On a broken HARD line, PML2 orders its owning PM (`owner=`; name via `bin/pm-state list`) by one `bin/peer-msg` to give the fix top priority, unless the user says otherwise.
+- Never send a HARD order by `bin/pm-notify`; an offline owner sees it at its next start.
+- Every HARD fix (even one): assign owning PMs in KPI priority order, at most `qcd_max_fixer_sessions`, each after `bin/qcd-kpi reserve-fixer --issue <ref>`; the owning PM reruns it just before starting, not starting if refused (`release-fixer` if dropped); on 0 or unknown, or a refused reserve, assign no fix.
+- If the next measurement still breaks it, PML2 reviews the fix with its owner; a reference HARD line triggers none of this.
 
 ## Workflow session
 

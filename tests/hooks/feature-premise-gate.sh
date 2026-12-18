@@ -154,24 +154,14 @@ assert_file_not_contains "PG-NO-ALLOW-PREMISE-ACK" \
 echo ""
 echo "=== Section B — make-outline-plan SKILL.md ==="
 
-# PG-STEP0-DOC: SKILL.md still contains MOP-0 label
+# PG-STEP0-DOC (#3275): the MOP-0 premise gate moved into scripts/mop-entry-driver.js,
+# so SKILL.md only points at it. The gate itself (missing artifacts warn, a contradicted
+# claim aborts with a /clarify-intent re-run, no AskUserQuestion branch) is pinned on the
+# driver by tests/skills/feature-3275-entry-completion-drivers.js (mop-entry-premise-gate).
 assert_file_contains "PG-STEP0-DOC" \
-    "make-outline-plan SKILL.md contains 'MOP-0' label" \
+    "make-outline-plan SKILL.md points at scripts/mop-entry-driver.js" \
     "$OUTLINE_SKILL" \
-    "MOP-0"
-
-# PG-BOTH-MISSING: documents handling for missing artifact files
-assert_file_contains "PG-BOTH-MISSING" \
-    "make-outline-plan SKILL.md mentions 'artifact' (Step 0 missing-file handling)" \
-    "$OUTLINE_SKILL" \
-    "artifact"
-
-# PG-STEP0-ABORT: SKILL.md MOP-0c must instruct re-run of clarify-intent
-# (abort-only contract — no AskUserQuestion branching, no PREMISE_ACK path)
-assert_file_contains "PG-STEP0-ABORT" \
-    "make-outline-plan SKILL.md instructs clarify-intent re-run on contradiction" \
-    "$OUTLINE_SKILL" \
-    "clarify-intent"
+    "scripts/mop-entry-driver.js"
 
 # PG-NO-PREMISE-FAIL: SKILL.md no longer references WORKFLOW_PREMISE_FAIL literal
 assert_file_not_contains "PG-NO-PREMISE-FAIL" \

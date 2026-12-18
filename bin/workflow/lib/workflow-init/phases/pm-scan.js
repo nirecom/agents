@@ -109,4 +109,4 @@ function recordStart(state, sid) {
   } catch (_) { /* fail-open: the init goes on without the notification */ }
 }
 
-module.exports = { pmScan, recordStart };
+module.exports = { pmScan, recordStart, refsOf };

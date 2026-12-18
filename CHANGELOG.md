@@ -536,3 +536,39 @@ Changes: When the installer moves you to a newer Node, Codex and CodeGraph are n
 ### FEATURE: PR #3279 (2026-12-13)
 Background: test(#3262): expect the whole chain to be rejected in WS-AND-H2
 Changes: Accept approvals now appear as the ordinary permission prompt on the sentinel command instead of a separate dialog;Fixed: protected workflow sentinels can no longer be applied without the permission prompt, through other shell tools or through a hook's automatic approval
+
+### FEATURE: PR #3281 (2026-12-14)
+Background: fix(#2488): run mutation-probe on a temp copy so the nightly audit no longer rewrites the checkout
+Changes: The mutation probe now works on a temporary copy and never modifies your checkout; a custom test command reads the copy through MUTATION_PROBE_ROOT and MUTATION_PROBE_TARGET.;Nightly job logs now include the end of each job's standard output, with secrets redacted.
+
+### FEATURE: PR #3278 (2026-12-14)
+Background: refactor(#3276): fix prompt-audit findings in rules, agents and skills
+Changes: Prompt files no longer point to a nonexistent `skills/<name>/lib/` directory, and their instructions drop emphasis words and migration history.
+
+### FEATURE: PR #3285 (2026-12-15)
+Background: fix(#3280): reinject CONV_LANG by tool-call count and correct English replies
+Changes: The language directive is now repeated far less often: once every 10 tool calls instead of on several hooks per call. With CONV_LANG=japanese, a reply written in English is followed by a single correction on the next tool call.
+
+### FEATURE: PR #3286 (2026-12-15)
+Background: feat(#3228): reserve QCD fixer sessions from a computed per-host limit
+Changes: `QCD_MAX_SESSIONS` is removed; set `MAX_SESSIONS_PER_HOST` (default 7) in `.env` to limit how many Claude Code sessions the host runs at once. The PM injection now shows how many more QCD fixer sessions may be assigned, computed from the sessions actually running.;New `bin/qcd-kpi reserve-fixer` / `release-fixer` reserve a QCD fixer session so two PM sessions cannot assign the same free session.;The injected QCD-KPI block and `bin/qcd-kpi show` now agree on the line class and the rounded values, and judge a QCD-KPI that has a value even when its Jev part is unmeasured.
+
+### FEATURE: PR #3282 (2026-12-16)
+Background: fix(#2935): share the presentation-to-approval flow between plan and ...
+Changes: Release approval now requires that the PR was shown to you at its current head; if the PR changed or could not be read, you are asked to view it again. During a forge outage a release cannot be approved.;The pull request link is shown in the conversation instead of opening a browser.;Fixed cases where an approval dialog was refused because the presented link had not been recorded.;Receipts written by the previous version are no longer accepted; the plan or PR is presented once more.
+
+### FEATURE: PR #3292 (2026-12-16)
+Background: fix(#3280): stop attaching the language directive to other hook messages in the main session
+Changes: The conversation-language directive is no longer attached to other hook messages after every tool call in the main session, so it is repeated far less often.
+
+### FEATURE: PR #3293 (2026-12-17)
+Background: feat(#3291): run the nightly test debt audit on changed tests only, with a weekly full run
+Changes: The nightly test debt audit now runs only the tests affected by recent changes, with a full run once a week.
+
+### FEATURE: PR #3289 (2026-12-17)
+Background: feat(#3275): move SKILL.md branching into deterministic CLIs and trim...
+Changes: Workflow skills and the always-loaded rules take up less context: step branching is now decided by commands instead of long prompt text. The workflow steps themselves are unchanged.;When a review stops because its round limit is reached, the message now says so and names the ways to continue, instead of reporting an unfinished ledger.
+
+### FEATURE: PR #3296 (2026-12-18)
+Background: feat(#3295): support path and allow lines in the retired-tokens checker
+Changes: The retired-tokens checker now accepts path and allow lines in its registry

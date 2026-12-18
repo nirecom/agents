@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+// bin/pr-link --session <sid> [--cwd <dir>]
+// Prints the release PR's URL line `pr: <url> (#<N> <headSha7>)` and records the user_verification
+// presentation (hooks/lib/pr-link.js presentPr, #2935 S9). The model closes the GA-3 turn on that
+// line; the Stop hook turns the record into the receipt USER_VERIFIED is checked against. One forge
+// read for the PR head; no browser is opened.
+// Exit: always 0. On any failure (no session id, no open PR, a forge failure) it prints one reason
+// line instead of the URL line and records nothing, so a dispatcher step never aborts on it (R7).
+"use strict";
+const path = require("path");
+
+function reason(msg) {
+  process.stdout.write(`pr-link: ${msg}\n`);
+  process.exit(0);
+}
+
+function parseArgs(argv) {
+  const out = {};
+  const keys = { "--session": "session", "--cwd": "cwd" };
+  for (let i = 0; i < argv.length; i++) {
+    const key = Object.prototype.hasOwnProperty.call(keys, argv[i]) ? keys[argv[i]] : null;
+    if (!key) reason("unknown argument (usage: pr-link --session <sid> [--cwd <dir>])");
+    if (i + 1 >= argv.length || argv[i + 1].startsWith("--")) {
+      out[key] = "";
+      continue;
+    }
+    out[key] = argv[++i];
+  }
+  return out;
+}
+
+let result;
+try {
+  const args = parseArgs(process.argv.slice(2));
+  const { presentPr } = require(path.join(__dirname, "..", "hooks", "lib", "pr-link.js"));
+  result = presentPr({ sid: args.session || "", cwd: args.cwd, writer: "pr-link" });
+} catch (_) {
+  result = { ok: false, reason: "the PR could not be presented" };
+}
+if (!result.ok) reason(result.reason);
+process.stdout.write(`${result.line}\n`);
+process.exit(0);

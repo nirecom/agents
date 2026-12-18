@@ -48,16 +48,18 @@ function qcdKpi(level, opts) {
 
 // pmFace(r) -> {role: "pm", minimalBytes, renderWithin(budget)}: the PM block is the duties then the QCD-KPI
 // block. The minimal form (QCD-KPI HARD lines, the PML2 KPI list line and the PML2 delta included) goes first,
-// then the QCD-KPI rest, then the PM session body (render.js).
+// then the QCD-KPI rest, then the PM session body (render.js). One censusHolder makes the three forms one assembly,
+// so the PML2 session census runs at most once (#3228).
 function pmFace(r) {
   const level = r.role.level;
-  const full = qcdKpi(level);
-  const min = qcdKpi(level, { maxBytes: 0, keepHard: true });
+  const censusHolder = {};
+  const full = qcdKpi(level, { censusHolder });
+  const min = qcdKpi(level, { maxBytes: 0, keepHard: true, censusHolder });
   const minimal = minimalBytes(r.role, r.timing, r.sections, min);
   const bare = minimalBytes(r.role, r.timing, r.sections, null);
   const renderWithin = (budget) => {
     const room = budget - bare - 1;
-    const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : (qcdKpi(level, { maxBytes: room, keepHard: true }) || min);
+    const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : (qcdKpi(level, { maxBytes: room, keepHard: true, censusHolder }) || min);
     return render(r.role, r.timing, r.sections, budget, qcd);
   };
   return { role: "pm", minimalBytes: minimal, renderWithin };

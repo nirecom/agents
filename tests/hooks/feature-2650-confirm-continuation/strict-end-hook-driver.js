@@ -1,4 +1,6 @@
 "use strict";
+// Tests: hooks/stop-confirm-plan-guard.js, hooks/confirm-checkpoint.js
+// Tags: confirm-checkpoint, confirm-plan, stop-guard, plan-link, presentation-receipt, TL2, scope:issue-specific
 // #2650 B1-B4, rebased on the #2729 presentation receipt. Mode "stop" drives
 // hooks/stop-confirm-plan-guard.js (B1): a turn closing on the plan-link line writes a receipt and
 // continues; prose after the line blocks (not-last) and writes none. Mode "checkpoint" drives
@@ -7,6 +9,7 @@
 const path = require("path");
 const { spawnSync } = require("child_process");
 const X = require("./fixture");
+const { caseBegin, caseEnd } = require("../../lib/harness");
 
 const { U, A, T, W, TR, STOPFB, ECHO, show, check } = X;
 const STAGE = "outline";
@@ -16,11 +19,16 @@ const mode = process.argv[2];
 const readReceipt = (sid) => { try { return JSON.parse(require("fs").readFileSync(X.receiptPath(sid, STAGE), "utf8")); } catch (_) { return null; } };
 
 if (mode === "stop") {
+caseBegin("B1-stop-plan-link-line-receipt", "hooks/stop-confirm-plan-guard.js");
   // presentation(tail, publish) -> Stop-hook result for a turn that wrote the outline and closed on
   // "Here is the plan.\n\n<plan-link line><tail>"; publish shows the blob URL line (publish stub).
+  // #2935: plan-link records the presentation in this prompt turn; the Stop resolves no link itself.
+  const R = require("../feature-2729-presentation-receipt/fixture");
   const presentation = (tail, publish) => {
     const s = X.sessionAt(STAGE);
     X.turnMarker(s.sid, STAGE, s.plan);
+    R.newPromptTurn(s.sid);
+    R.recordPresentation(s.sid, STAGE, { link: R.recordLinkOf(s.sid, STAGE, publish ? s.urlLine : s.line) });
     const tp = X.writeTranscript(s.sid, [U("write the plan", "u-prompt"), A("a-write", W(s.plan)), TR("w1", "u-tr"),
       A("a-anchor", T("Here is the plan.\n\n" + (publish ? s.urlLine : s.line) + tail))]);
     return { s, r: X.runStop(s.sid, tp, publish ? { publish: true } : {}) };
@@ -48,7 +56,9 @@ if (mode === "stop") {
     check("B1 local a trailing period after the plan-link line — blocks to present again (not-last)", notLast(r), show({ rc: r.rc, out: r.out }));
     check("B1 local a trailing period after the plan-link line — no presentation receipt", !X.receiptExists(s.sid, STAGE), show(readReceipt(s.sid)));
   }
+caseEnd();
 } else if (mode === "checkpoint") {
+caseBegin("B2-B5-checkpoint-receipt-decides", "hooks/confirm-checkpoint.js");
   // publish: the hook resolves the plan to its blob URL through the publish stub.
   const runHook = (s, entries, publish) => {
     const input = { session_id: s.sid, transcript_path: X.writeTranscript(s.sid, entries), hook_event_name: "PreToolUse",
@@ -122,6 +132,7 @@ if (mode === "stop") {
       { receipt: true, publish: true, link: (s) => ({ kind: "path", value: s.plan }) });
     check("B5 URL-capable env, path-only presentation — the echo is denied (link mismatch)", r.deny && r.msg === "", show(r.json));
   }
+caseEnd();
 } else {
   check("strict-end-hook-driver mode", false, "unknown mode: " + mode);
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/lib/user-instructions.js, hooks/session-start.js, hooks/post-compact.js
-// Tags: TL2, hooks, user-instructions, session-start, post-compact, truncation, utf8, scope:issue-specific, lang, plan-lang, fail-open, html-comment, session-title, removal, pm-session, qcd-kpi, issue-3228, issue-3056, golden, hook-output-budget
+// Tags: TL2, hooks, user-instructions, session-start, post-compact, truncation, utf8, scope:issue-specific, lang, plan-lang, fail-open, html-comment, session-title, removal, pm-session, qcd-kpi, issue-3228, issue-3056, issue-3280, golden, hook-output-budget
 // #2240 Change 4 (#2731 rename): user-instructions.md at the agents checkout root is injected under a
 // "[user-instructions]" header at SessionStart and PostCompact only — never at UserPromptSubmit or
 // SubagentStart. Absent, empty or blank -> nothing; over 4096 bytes -> cut on a UTF-8 boundary + marker.

@@ -27,14 +27,14 @@
 
 ## How the decision is made
 
-- Run `bin/find-tests-for-source.sh` — write-tests (WT-5) and review-tests (RT-1a) call the same helper, so both read the same verdict.
+- Run `bin/find-tests-for-source.sh` — write-tests (WT-5) and review-tests (`scripts/gate.js`) call the same helper, so both read the same verdict.
 - Pass every query of one step to a single invocation, repeating `--test-file` or `--sources`.
 - Cap one invocation at 50 queries; beyond that, split into independent commands of up to 50 each.
 - Do not decide by eye and do not grep headers here: the helper owns the corpus scan, the ranking and the limit comparison.
 
 ## Source set per case group
 
-- Write-tests takes the changed code set P from the path column of `bin/test-language-coverage --branch`.
+- Write-tests takes the changed code set P from the path column of `node "$AGENTS_MAIN_ROOT/bin/test-language-coverage" --branch`.
 - A case group's S is every member of P equal to or under one of that group's case targets (a file or a directory); query each case group with its own S, so another group's paths never enter its language or destination.
 - A case target with no member of P equal to or under it (code write-code has not written yet) enters S as the target itself.
 - For a directory case target, also query with the directory itself as S, and adopt that row when its verdict is `append`.

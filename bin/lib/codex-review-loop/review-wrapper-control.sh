@@ -28,6 +28,12 @@ if ! source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/boundary-journal.sh" 
     return 0
   }
 fi
+# #3275: rwc_post_round <rc> <loop-stdout-file>, called before bj_post_wrapper; a tree without it skips.
+# shellcheck source=bin/lib/codex-review-loop/post-round.sh
+if ! source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/post-round.sh" 2>/dev/null; then
+  echo "review-wrapper-control: WARN: post-round.sh not loaded; RAW_FILE and the escalation summary are not saved" >&2
+  rwc_post_round() { return 0; }
+fi
 
 # rwc_resolve <loop-format> <label> — exit 4 (HALT) when the control dir is unusable;
 # nothing is ever written to PLANS_DIR instead.

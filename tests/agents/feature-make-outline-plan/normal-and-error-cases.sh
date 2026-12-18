@@ -1,6 +1,6 @@
-# Tests: agents/outline-planner.md, agents/outline-reviewer.md, skills/make-outline-plan/SKILL.md
+# Tests: agents/outline-reviewer.md, skills/make-outline-plan/SKILL.md
 # Tags: outline, planning, skill, scope:common
-# Normal cases (SKILL_MD, PLANNER_MD, REVIEWER_MD), Error cases, Edge cases.
+# Normal cases (SKILL_MD, MOP-2 dispatch, REVIEWER_MD), Error cases, Edge cases.
 # Sourced by tests/agents/feature-make-outline-plan.sh.
 # lang-check: ignore -- assertions match Japanese wording in the prompts under test.
 
@@ -45,8 +45,8 @@ else
     fail "N5-neg" "the N5 check still matches a skill copy with the outline output instruction removed"
 fi
 
-# N6: reads intent.md as input
-assert_contains "$SKILL_MD" "intent\.md" \
+# N6: reads intent.md as input (#3275: by name, or as the driver's INTENT_MD output)
+assert_contains "$SKILL_MD" "intent\.md|INTENT_MD" \
     "N6: intent.md referenced as input in SKILL_MD"
 
 # N7: SINGLE_APPROACH_JUSTIFIED mentioned
@@ -56,9 +56,9 @@ assert_contains "$SKILL_MD" "SINGLE_APPROACH_JUSTIFIED" \
 case_end
 echo ""
 # ---------------------------------------------------------------------------
-# Normal cases — PLANNER_MD
+# Normal cases — MOP-2 planner dispatch
 # ---------------------------------------------------------------------------
-case_begin "Normal PLANNER_MD" "agents/outline-planner.md"
+case_begin "Normal MOP-2 dispatch" "skills/make-outline-plan/SKILL.md"
 
 # N8 (#2100): MOP-2 runs read-complexity-evaluation --stage outline and passes its
 # model= to the outline-planner dispatch. Scoped to the MOP-2 step block (`MOP-2.`
@@ -98,26 +98,6 @@ else
         fail "N8d: no rule line binding every outline-planner launch site (MOP-3/4/4a/5/8) to the MOP-2 model"
     fi
 fi
-
-# N9: 2-3 approaches required or mutually exclusive
-assert_contains "$PLANNER_MD" "2.{0,30}3.*approach|mutually.exclusive|相互に排他" \
-    "N9: 2-3 approaches required or mutually exclusive stated in PLANNER_MD"
-
-# N10: file paths prohibited
-assert_contains "$PLANNER_MD" "file path.*禁止|禁止.*file path|do not.*file path|prohibit.*path|[Ss]trictly forbidden|ファイル.*パス.*禁止|禁止.*ファイル.*パス" \
-    "N10: file paths prohibited stated in PLANNER_MD"
-
-# N11: SINGLE_APPROACH_JUSTIFIED defined
-assert_contains "$PLANNER_MD" "SINGLE_APPROACH_JUSTIFIED" \
-    "N11: SINGLE_APPROACH_JUSTIFIED defined in PLANNER_MD"
-
-# N12: NEEDS_RESEARCH escape hatch
-assert_contains "$PLANNER_MD" "NEEDS_RESEARCH" \
-    "N12: NEEDS_RESEARCH escape hatch defined in PLANNER_MD"
-
-# N13: tradeoff per approach
-assert_contains "$PLANNER_MD" "tradeoff|trade.off|トレードオフ" \
-    "N13: tradeoff per approach mentioned in PLANNER_MD"
 
 case_end
 echo ""
@@ -185,16 +165,7 @@ echo ""
 # ---------------------------------------------------------------------------
 # Edge cases
 # ---------------------------------------------------------------------------
-case_begin "Edge cases" "agents/outline-planner.md"
-
-# Ed1: SINGLE_APPROACH_JUSTIFIED escape path explicitly defined in PLANNER_MD
-if [ ! -f "$PLANNER_MD" ]; then
-    fail "Ed1" "SINGLE_APPROACH_JUSTIFIED escape path explicitly defined (file not found: $PLANNER_MD)"
-elif grep -qF "SINGLE_APPROACH_JUSTIFIED" "$PLANNER_MD"; then
-    pass "Ed1: SINGLE_APPROACH_JUSTIFIED full sentinel string appears in PLANNER_MD"
-else
-    fail "Ed1" "SINGLE_APPROACH_JUSTIFIED full sentinel string must appear in PLANNER_MD"
-fi
+case_begin "Edge cases" "agents/outline-reviewer.md"
 
 # Ed2 (#3077 S10): LOCAL_REVIEWER_MD has exactly 3 verdict options:
 #      APPROVED, MISSING_ALTERNATIVE and NEEDS_REVISION; no LGTM.

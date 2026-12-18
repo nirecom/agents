@@ -45,6 +45,7 @@ prefix-comment-block-max-lines  | COMMENT_BLOCK_MAX_LINES     | 10            | 
 blocked-jev                     | JEV                         | off           | on
 blocked-typesafe-api-key        | TYPESAFE_API_KEY            | globalkey     | repokey
 prefix-jev-base-url             | JEV_BASE_URL                | https://g.example | http://127.0.0.1:1
+blocked-max-sessions-per-host   | MAX_SESSIONS_PER_HOST       | 4             | 2
 TABLE
 
 # ---------------------------------------------------------------------------
@@ -86,7 +87,7 @@ WANT_EXACT="$(printf '%s\n' AGENTS_MAIN_ROOT AGENTS_STATE_DIR AUTO_APPROVE_TOOLS
     CONFIRM_DETAIL CONFIRM_INTENT CONFIRM_OUTLINE \
     DEFAULT_BRANCHES ENFORCE_WORKTREE \
     ENFORCE_WORKTREE_ADDITIONAL_REPOS ENFORCE_WORKTREE_EXCLUDE ISSUE_VERDICT_WEB_SEARCH \
-    JEV MCP_FS_DEBUG MERGE_BASE_MAX_DIFF_FILES MERGE_BASE_MAX_DIFF_LINES \
+    JEV MAX_SESSIONS_PER_HOST MCP_FS_DEBUG MERGE_BASE_MAX_DIFF_FILES MERGE_BASE_MAX_DIFF_LINES \
     NODE_EXTRA_CA_CERTS NODE_OPTIONS NODE_TLS_REJECT_UNAUTHORIZED NODE_USE_ENV_PROXY \
     PLAN_SYNC_REMOTE_URL SWEEP_AGE_DAYS TYPESAFE_API_KEY VERBOSE_PROMPT_MODELS \
     WORKFLOW_PLANS_DIR WORKFLOW_STATE_DIR WORKTREE_BASE_DIR)"
@@ -239,6 +240,20 @@ esc_node_json="$(probe effective-json "$CASE_ROOT_NODE")"
 assert_map_lacks "T2223N2-escalate-node-options-absent-from-map" "$esc_node_json" 'evil-node-options-2460'
 assert_not_contains "T2223N2-escalate-node-tls-absent-from-map" "$esc_node_json" 'NODE_TLS_REJECT_UNAUTHORIZED'
 assert_contains "T2223N2-escalate-node-env-in-map" "$esc_node_json" '"NODE_ENV":"node-env-2460"'
+unset CLAUDE_PROJECT_DIR
+
+# MAX_SESSIONS_PER_HOST (#3228) is host-wide: a project's local file must not reach process.env,
+# while the global .env and a real export still set it. ORDINARY_HOST_KEY is the read control.
+host_probe() { ( unset MAX_SESSIONS_PER_HOST; probe "$@" ); }
+new_case host-max-sessions 'MAX_SESSIONS_PER_HOST=4' 'MAX_SESSIONS_PER_HOST=2@NL@ORDINARY_HOST_KEY=ok-3228'
+export CLAUDE_PROJECT_DIR="$CASE_ROOT"
+assert_eq "T3228-max-sessions-global-kept-over-local" '"4"' "$(host_probe load-default MAX_SESSIONS_PER_HOST)"
+assert_eq "T3228-max-sessions-control-local-file-read" '"ok-3228"' "$(host_probe load-default ORDINARY_HOST_KEY)"
+assert_eq "T3228-max-sessions-export-wins" '"9"' \
+  "$( ( export MAX_SESSIONS_PER_HOST=9; probe load-default MAX_SESSIONS_PER_HOST ) )"
+new_case host-max-sessions-local-only 'CODE_LANG=english' 'MAX_SESSIONS_PER_HOST=2'
+export CLAUDE_PROJECT_DIR="$CASE_ROOT"
+assert_eq "T3228-max-sessions-local-only-never-injected" "__ABSENT__" "$(host_probe load-default MAX_SESSIONS_PER_HOST)"
 unset CLAUDE_PROJECT_DIR
 
 # A decoy AGENTS_MAIN_ROOT the local file tries to point the reader at. Load-bearing on

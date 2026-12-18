@@ -2,8 +2,8 @@
 "use strict";
 // Claude Code UserPromptSubmit / PostToolUse (matcher "") hook (#2731 R1, #3228 S7/S8, #3056): re-inject the
 // CONV_LANG directive during long autonomous stretches and, for a PM session, the PM instructions + QCD-KPI
-// block once after a compaction (`once`). The growth rule, the baseline and pendingOnce live in
-// lib/periodic-reinject.js; this file only names the payloads. Frequency and its reasons:
+// block once after a compaction (`once`). The call count, the English-reply correction and pendingOnce live in
+// lib/directive-ledger.js (#3280); this file only names the payloads. Frequency and its reasons:
 // docs/architecture/claude-code/lang-directives.md.
 //
 // Fail-open: any error → emit {} and exit 0.

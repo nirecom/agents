@@ -8,8 +8,9 @@ const path = require("path");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("child_process");
 const C = require("./common");
+const X = require("../feature-2650-confirm-continuation/fixture");
 
-const { R, D, S, show } = C;
+const { R, S, show } = C;
 const PL = () => C.mod("hooks/lib/plan-link");
 const render = (entries) => PL().renderModelContext(entries, { when: "after-write" });
 const interim = () => C.need("hooks/lib/plan-link.js", "INTERIM_DUTY");
@@ -97,12 +98,19 @@ function emitByReadiness() {
   assert.ok(!ready.includes(text), `ready: no INTERIM_DUTY:\n${ready}`);
 }
 
+// The revision goes above `## Issues`: that section is outside the approval digest (#3169), so an
+// edit there would leave the outline approved.
+function editApproach(sid, stage, n) {
+  const body = X.F.PLAN_BODY[stage].replace("\n## Issues\n", `\nrevision ${n}\n\n## Issues\n`);
+  X.F.writePlan(sid, stage, body);
+}
+
 // One write of three plans at detail with CONFIRM_DETAIL off: intent approved (INTERIM), outline
 // edited and settled again (ready, ON), detail waived and settled (ready, OFF).
 function emitMixed() {
   const one = interimOne();
   const s = C.at("detail");
-  D.editPlan(s.sid, "outline", 51);
+  editApproach(s.sid, "outline", 51);
   S.trySettle(s.sid, "outline", "CONTINUE");
   S.trySettle(s.sid, "detail", "CONTINUE");
   const ctx = emit(s.sid, ["intent", "outline", "detail"], { CONFIRM_DETAIL: "off" });

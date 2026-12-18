@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: bin/github-issues/issue-create-dispatch.sh, bin/github-issues/issue-create.sh, skills/issue-create/SKILL.md, skills/issue-create/scripts/run-bulk-dispatch.sh, skills/issue-create/scripts/run-phase5-record.sh, skills/workflow-init/SKILL.md
+# Tests: bin/github-issues/issue-create-dispatch.sh, bin/github-issues/issue-create.sh, skills/issue-create/SKILL.md, skills/issue-create/scripts/run-bulk-dispatch.sh, skills/issue-create/scripts/run-phase5-record.sh
 # Tags: issue-create, github, sub-issue, frontmatter, tests, scope:issue-specific
 # L3 gap: real GitHub sub_issues POST acceptance, GraphQL databaseId availability, MSYS_NO_PATHCONV on
 # live Windows Git Bash. Mitigation: WORKFLOW_USER_VERIFIED preflight, bin/check-verification-gate.sh
@@ -21,7 +21,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TARGET="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-create.sh"
 DISPATCH="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-create-dispatch.sh"
 SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/SKILL.md"
-WORKFLOW_INIT_MD="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
 RULES_GH="$SCRIPT_CHECKOUT_ROOT/rules/github-issues.md"
 
 # Early-exit: if the implementation is missing, report cleanly and exit.

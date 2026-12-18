@@ -8,7 +8,7 @@
 # real hooks/workflow-gate.js child against a real state dir and a real repo,
 # proving the gate still stands in front of dispatcher-run commit/push.
 # Narrow: one blocked, one allowed run on a local bare remote; no gh/network.
-# TL3 gap: real PreToolUse stdin payload shape (TL4), `gh pr create`, open-pr-url.
+# TL3 gap: real PreToolUse stdin payload shape (TL4), `gh pr create`, bin/pr-link.
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

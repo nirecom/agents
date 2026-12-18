@@ -22,7 +22,7 @@ Each directive occupies exactly one line. Do not run two rules into a single sen
 
 ### 1.3 Multi-step procedures live in CLI
 
-If a procedure has more than 3 steps, move it to `bin/<tool>` or `skills/<name>/lib/`.
+If a procedure has more than 3 steps, move it to `bin/<tool>` or `skills/<name>/scripts/<verb>.sh`.
 SKILL.md calls the CLI; it does not inline the steps.
 
 ### 1.4 Every token counts
