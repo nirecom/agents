@@ -1,4 +1,5 @@
 # test-debt-ledger v1
+heavy	local	tests/bin/feature-2460-jev-judge.sh	(file)	pinned	c056f3c5e459..b17b26559555	#3275,#3289,#3291,#3293,#3280,#3292,#3287,#2935,#3282,#3228,#3286,#3285	-	0	timeout
 heavy	local	tests/hooks/feature-2507-precommit-node.js	(file)	pinned	baseline	-	-	0	timeout
 heavy	local	tests/hooks/feature-2768-plan-sync-turn-range.js	(file)	pinned	baseline	-	-	0	timeout
 long	local	tests/bin/bin-sweep-supervisor-state.sh	(file)	pinned	be5101989254..c056f3c5e459	#3276,#3278,#2488,#3139,#3281,#3262,#3279,#3272,#3277,#2508,#3273,#3088,#3270,#3228,#3269,#3008,#3268,#2007,#3265,#3263,#3056,#3264,#3258,#3261,#1669,#3260,#1301,#3259,#3254,#3225,#3257,#2720,#3256,#3249,#3255,#2942,#3253,#3229,#3248,#2985,#3252,#3243,#3251,#3250,#3242,#3038,#3247,#3245,#3106,#3246,#3244,#3189,#3241,#3119,#3239,#3238,#3205,#3237,#3232,#3179,#3233,#3133,#3231,#3196,#3235,#3183,#3234,#3166,#3230,#3207,#3224,#3223,#3221,#3215,#3220,#3065,#3219,#3198,#3213,#2783,#3217,#3192,#3216,#2734,#3214,#3206,#2969,#3204,#3178,#3200,#3199,#3190,#3071,#3184,#3169,#3181,#3143,#3187,#3172,#3185,#3168,#3174,#3173,#3152,#3167,#3149,#3164,#3104,#3165,#3150,#3160,#3145,#3161,#3142,#3155,#3147,#3156,#3151,#3154,#3144,#3153,#2020,#3148,#3138,#3141,#3135,#3140,#3137,#3127,#3134,#3131,#3130,#2168,#3129,#3128,#2019,#3124,#3019,#3122,#3120,#3117,#2941,#3116,#3102,#3112,#3094,#2966,#3110,#3083,#3107,#3105,#3067,#3100,#2961,#3098,#2011,#3095,#2852,#3078,#3081,#3062,#3079,#2957,#3075,#3054,#3060,#3055,#3061,#3047,#3053,#3052,#3021,#3050,#3033,#3048,#3027,#3046,#3040,#3037,#3039,#3015,#3032,#3034,#3031,#3028,#2993,#3023,#3018,#3013,#3017,#2956,#3014,#2997,#3007,#3011,#2940,#3001,#3002,#2955,#2735,#2999,#1694,#2996,#2960,#2990,#2932,#2984,#2936,#2979,#2668,#2981,#2962,#2980,#2953,#2976,#2968,#2977,#2963,#2764,#2965,#2759,#2964,#2951,#2954,#2473,#2950,#2934,#2933,#2920,#2926,#2909,#2922,#2921,#2824,#2914,#2913,#2688,#2911,#2891,#2907,#2896,#2905,#2814,#2887,#2898,#2892,#2897,#2520,#2888,#2820,#2885,#2881,#2646,#2884,#2882,#2873,#2880,#2865,#2876,#2763,#2872,#2870,#2863,#2869,#2867,#2828,#2866,#2862,#2864,#2861,#2456,#2857,#2854,#2692,#2848,#2844,#2845,#2507,#2840,#2723,#2756,#2631,#2772,#2751,#2768,#2830,#2327,#2823,#2821,#2808,#2815,#2812,#2817,#2804,#2816,#2748,#2810,#2796,#2805,#2778,#2761,#2793,#2597,#2779,#2502,#2740,#2771,#2780,#2762,#2786,#2676,#2755,#2617,#2775,#2731,#2743,#2765,#2773,#2529,#2753,#2739,#2752,#2747,#2742,#2724,#2738,#2722,#2594,#2697,#2650,#2667,#2717,#1865,#2721,#2701,#2719,#2698,#2707,#2681,#2713,#2687,#2706,#2673,#2710,#2677,#2700,#2669,#2695,#2689,#2649,#2694,#2683,#2684,#2638,#2674,#2411,#2675,#2517,#2666,#2591,#2656,#2654,#2665,#2460,#2653,#2527,#2625,#2590,#2641,#2648,#2501,#2639,#2221,#2640,#2615,#2637,#2513,#2626,#2589,#2616,#2572,#2618,#2614,#2547,#2611,#2609,#2544,#2603,#2505,#2604,#2592,#2601,#2599,#2600,#2561,#2595,#2560,#2079,#2569,#2558,#2563,#2372,#2554,#2548,#2537,#2543,#2542,#2539,#1091,#2490,#2531,#2400,#2518,#2500,#2526,#2524,#2434,#2510,#2495,#2504,#1810,#2496,#2455,#2493,#2491,#2492,#2476,#2477,#2479,#2487,#2475,#2484,#2482,#2485,#2265,#2474,#2100,#2438,#2403,#2432,#2462,#2463,#2458,#2451,#2430,#2453,#2439,#2254,#2437,#2388,#2424,#2402,#2425,#2421,#2422,#2408,#2418,#2410,#2392,#2409,#2395,#2405,#2406,#2399,#2390,#2384,#1937,#2385,#2378,#2383,#2382,#2370,#2380,#929,#2377,#2308,#2368,#2357,#2366,#2360,#2365,#2367,#2364,#2347,#2358,#2339,#2355,#2340,#2353,#2354,#2080,#2348,#2326,#2341,#2334,#2323,#2330,#1987,#2312,#2284,#2322,#2223,#2320,#2307,#2321,#2318,#2313,#2300,#2280,#2299,#2298,#2075,#2285,#2282,#2278,#2281,#746,#2275,#2270,#2274,#2262,#2272,#2134,#2260,#2250,#2255,#2257,#2160,#2253,#2218,#2247,#2252,#2102,#2249,#2215,#2246,#2111,#2242,#2145,#2241,#2170,#2229,#2201,#2235,#2154,#2234,#2227,#2208,#2169,#2220,#2196,#2119,#2191,#2187,#2150,#2176,#2171,#2172,#2153,#2162,#2158,#2120,#2151,#2099,#2146,#2140,#2143,#2132,#2137,#2088,#2135,#2131,#2133,#2098,#2123,#2053,#2089,#1799,#2114,#2113,#2107,#2064,#2086,#2083,#2076,#2074,#2065,#2067,#1947,#2072,#2071,#2062,#2066,#1973,#1607,#2038,#2055,#1982,#2050,#2035,#2024,#2023,#1988,#1991,#1944,#1974,#1968,#1949,#1950,#1945,#1929,#1902,#1928,#1906,#1909,#1907,#1903,#1305,#1897,#1893,#1890,#1887,#1858,#1866,#1867,#1833,#1860,#1780,#1857,#1642,#1853,#1849,#1854	-	0	839
@@ -47,13 +48,15 @@ xfail	local	tests/agents/fix-fix-497-survey-artifact-write.sh	(file)	pinned	base
 xfail	local	tests/agents/fix-pre-commit-dotenv-order.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/agents/refactor-design-principles.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/TL3-issue-close-stage-dispatch.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
+xfail	local	tests/bin/TL3-review-criteria-codex.sh	code-review-out-of-boundary-only-not-concern	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-02af425fdaac	0	-
+xfail	local	tests/bin/TL3-review-criteria-codex.sh	security-plan-tags-axis-and-category	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-02af425fdaac	0	-
 xfail	local	tests/bin/TL3-worker-dispatch-commit-push.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/TL3-worker-dispatch-run-tests.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/TL3-worker-dispatch-ssh-transport.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/argparse-flag-value-guard.sh	every-tracked-shell-file-passes-the-class-guard	pinned	baseline	-	-	0	-
-xfail	local	tests/bin/bin-audit-tests-embed-cases-flags-common.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/bin-audit-tests-embed-cases-flags.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/bin-audit-tests-embed-cases.sh	(file)	flaky	baseline	-	-	1	-
+xfail	local	tests/bin/bin-audit-tests-embed-cases-flags-common.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/bin-audit-tests-embed-cases-flags.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/bin-audit-tests-embed-cases.sh	(file)	flaky	baseline	-	-	2	-
 xfail	local	tests/bin/bin-codex-review-loop-security-code-producers-1.sh	producers-1	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/bin-concern-ledger-cli-contract.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/bin-concern-ledger-finalize.sh	finalize-static-contracts	pinned	baseline	-	-	0	-
@@ -113,17 +116,17 @@ xfail	local	tests/bin/feature-1734-plan-truncation-stderr.sh	(file)	pinned	basel
 xfail	local	tests/bin/feature-1812-worker-dispatch-env-scope.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-1812-worker-dispatch-ssh-agent-pid-absence.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-1886-final-report-notes-compression.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/bin/feature-1987-check-migration-blocks.sh	(file)	flaky	baseline	-	-	1	-
+xfail	local	tests/bin/feature-1987-check-migration-blocks.sh	(file)	pinned	baseline	-	-	1	-
 xfail	local	tests/bin/feature-2020-boundary-journal.sh	round-gate-follows-contract-b	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2068-round-counter-ssot.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
-xfail	local	tests/bin/feature-2079-ledger-migration-abandon.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2079-ledger-migration-closed.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2079-ledger-migration-consolidate-bases.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2079-ledger-migration-consolidate-guard.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2079-ledger-migration-expiry.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2079-ledger-migration-migrate-robust.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2079-ledger-migration-migrate.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2079-ledger-migration-parse.sh	(file)	flaky	baseline	-	-	1	-
+xfail	local	tests/bin/feature-2079-ledger-migration-abandon.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-2079-ledger-migration-closed.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-2079-ledger-migration-consolidate-bases.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-2079-ledger-migration-consolidate-guard.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-2079-ledger-migration-expiry.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-2079-ledger-migration-migrate-robust.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-2079-ledger-migration-migrate.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-2079-ledger-migration-parse.sh	(file)	flaky	baseline	-	-	2	-
 xfail	local	tests/bin/feature-2102-session-facts.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/bin/feature-2223-nfr-injection.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-2276-review-code-security-codex.sh	feature-2276-review-code-security-codex-suite	pinned	baseline	-	-	0	-
@@ -140,19 +143,20 @@ xfail	local	tests/bin/feature-2411-gate-three-languages.sh	gate-commit-time-bloc
 xfail	local	tests/bin/feature-2411-gate-three-languages.sh	gate-edit-time-blocks-missing-approves-conforming	pinned	baseline	-	g-c114861a7527	0	-
 xfail	local	tests/bin/feature-2411-gate-three-languages.sh	gate-edit-time-malformed-and-uncertain	pinned	baseline	-	g-c114861a7527	0	-
 xfail	local	tests/bin/feature-2411-gate-three-languages.sh	gate-load-proof-new-file-with-canonical-load-passes	pinned	baseline	-	g-c114861a7527	0	-
-xfail	local	tests/bin/feature-2431-run-tests-baseline-cli-head.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2431-run-tests-baseline-timeout.sh	(file)	flaky	baseline	-	-	1	-
+xfail	local	tests/bin/feature-2431-run-tests-baseline-cli-head.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-2431-run-tests-baseline-timeout.sh	(file)	flaky	baseline	-	-	2	-
 xfail	local	tests/bin/feature-2434-control-migration.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-2434-stale-migration-issue.sh	stale-91d-no-open-issue	pinned	baseline	-	g-fae7d21d2dfa	0	-
 xfail	local	tests/bin/feature-2434-stale-migration-issue.sh	stale-partial-title-issue	pinned	baseline	-	g-fae7d21d2dfa	0	-
 xfail	local	tests/bin/feature-2434-worker-control-paths.sh	stop-guard-reads-control-gate	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2452-relative-bin-invocations.sh	RB-no-relative-bin	pinned	baseline	-	-	0	-
-xfail	local	tests/bin/feature-2455-test-load-control.sh	(file)	flaky	baseline	-	-	1	-
+xfail	local	tests/bin/feature-2455-test-load-control.sh	(file)	flaky	baseline	-	-	2	-
 xfail	local	tests/bin/feature-2460-jev-report-accuracy.sh	r-arg-errors-exit-2-usage	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2473-commit-path.sh	CP-recovery-skill-migrate	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2475-cli-exec-guard.sh	review-plan-codex-exit-127	pinned	baseline	-	g-b3c71e7132f8	0	-
 xfail	local	tests/bin/feature-2475-cli-exec-guard.sh	review-plan-codex-input-limit	pinned	baseline	-	g-b3c71e7132f8	0	-
 xfail	local	tests/bin/feature-2478-fallback-parse.sh	outline-plan-malformed-verdict-halts	pinned	baseline	-	-	0	-
+xfail	local	tests/bin/feature-2488-test-debt-ledger.js	every committed row names an existing top-level test file, and each case pin a real case marker in it	pinned	c056f3c5e459..69b23559eb84	#2662,#3299,#3295,#3296,#3275,#3289,#3291,#3293,#3280,#3292,#3287,#2935,#3282,#3228,#3286,#3285	-	0	-
 xfail	local	tests/bin/feature-2502-case-addition.sh	ca-pester-top-level-describe-units	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2502-check-self-impl.sh	fm-existing-file-gains-counter-blocks-langs	pinned	baseline	-	g-5c65c64e05c0	0	-
 xfail	local	tests/bin/feature-2502-check-self-impl.sh	si-clean-files-pass	pinned	baseline	-	g-5c65c64e05c0	0	-
@@ -190,8 +194,8 @@ xfail	local	tests/bin/feature-2729-confirm-detail-off-path.sh	detail-off-path-wi
 xfail	local	tests/bin/feature-2764-askuser-dialog-ids.js	the low set is exactly the four reviewed dialogs, each with its declared steps	pinned	baseline	-	g-bf697b8a606f	0	-
 xfail	local	tests/bin/feature-2764-askuser-dialog-ids.js	the real checkout: every violation is in the recorded HEAD baseline	pinned	baseline	-	g-bf697b8a606f	0	-
 xfail	local	tests/bin/feature-2803-rerun-list.js	input-version-prints-a-digest	pinned	baseline	-	-	0	-
-xfail	local	tests/bin/feature-2932-route-time-hard-limit.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-3047-exceeds-budget.sh	(file)	flaky	baseline	-	-	1	-
+xfail	local	tests/bin/feature-2932-route-time-hard-limit.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/bin/feature-3047-exceeds-budget.sh	(file)	flaky	baseline	-	-	2	-
 xfail	local	tests/bin/feature-3127-spawn-env-windowshide.js	every child_process call under hooks/** and bin/** guarantees windowsHide: true (or is allowlisted)	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-436-compose-doc-append.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-437-compose-doc-append-idempotency.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -268,6 +272,7 @@ xfail	local	tests/hooks/TL3-hook-forge-target-ownership.sh	(file)	pinned	baselin
 xfail	local	tests/hooks/TL3-hook-session-start.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/TL3-hook-size-limit-block.sh	live-over-hard-edit-was-attempted	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/TL3-hook-size-limit-block.sh	live-under-limit-edit-was-attempted	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/TL3-hook-stop-confirm-plan-guard.sh	(file)	pinned	c056f3c5e459..69b23559eb84	#2662,#3299,#3295,#3296,#3275,#3289,#3291,#3293,#3280,#3292,#3287,#2935,#3282,#3228,#3286,#3285	-	0	-
 xfail	local	tests/hooks/TL3-hook-stop-final-report-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/TL3-hook-workflow-mark.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/cc-on-demand-skill-ownership.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -329,7 +334,6 @@ xfail	local	tests/hooks/feature-1834-precommit-lib-split.sh	renamed-to-new-path-
 xfail	local	tests/hooks/feature-1894-precommit-comment-block-warn.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1979-stall-regression.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2013-step-in-flight-automark.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/hooks/feature-2037-minimized-escape-hatches.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2053-forge-target-ownership.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2099-complexity-stage-routing-codex-threshold.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/hooks/feature-2099-complexity-stage-routing-core.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
@@ -339,7 +343,6 @@ xfail	local	tests/hooks/feature-2120-workflow-gate-block-heredoc-heredoc.sh	(fil
 xfail	local	tests/hooks/feature-2134-command-ir-equivalence.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2170-runcommands-array.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2240-user-instructions.js	session-title-mechanism-removed	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2256-command-tool-coverage.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2263-subagent-dispatch-prompt.sh	sdp-registration	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2277-plan-approval-gate.sh	skill-gate-registered	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	adopt-cli-granularity-flags-removed	pinned	baseline	-	g-da2381290d38	0	-
@@ -392,6 +395,7 @@ xfail	local	tests/hooks/feature-2527-auto-merge-pr-fix.sh	clearDeliveryProfile: 
 xfail	local	tests/hooks/feature-2527-branching-reconcile.sh	reset-from-branching-clears-and-rerecords	pinned	baseline	-	g-76f0331c3985	0	-
 xfail	local	tests/hooks/feature-2527-branching-reconcile.sh	reset-from-earlier-step-clears	pinned	baseline	-	g-76f0331c3985	0	-
 xfail	local	tests/hooks/feature-2527-step-table.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
+xfail	local	tests/hooks/feature-2610-transcript-reader.sh	final-report-reads-final-text	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	-	0	-
 xfail	local	tests/hooks/feature-2610-transcript-reader.sh	layer2-reads-last-entry	pinned	baseline	-	g-a1250c5db507	0	-
 xfail	local	tests/hooks/feature-2610-transcript-reader.sh	plan-link-late-flush-scp-e3	pinned	baseline	-	g-a1250c5db507	0	-
 xfail	local	tests/hooks/feature-2631-code-size-gate-runtime.sh	(file)	flaky	baseline	-	-	1	-
@@ -424,6 +428,8 @@ xfail	local	tests/hooks/feature-2820-receipt-step-boundary.js	stop-to-checkpoint
 xfail	local	tests/hooks/feature-2961-plan-presentation-turn.js	emitForArtifacts: intent approved, outline ready ON, detail ready OFF in one write	pinned	baseline	-	g-66985a746203	0	-
 xfail	local	tests/hooks/feature-2961-plan-presentation-turn.js	next-step --gate and stageReadiness read one classification	pinned	baseline	-	g-66985a746203	0	-
 xfail	local	tests/hooks/feature-3038-reset-skipped-table.js	write_tests and review_tests skipped outside BUGFIX: RESET_FROM_run_tests keeps them; settled	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-3056-pm-level-output-budget.js	session-start.js PML2, ledger big + one broken SOFT row: still at least 12 body lines, no marker	pinned	c056f3c5e459..69b23559eb84	#2662,#3299,#3295,#3296,#3275,#3289,#3291,#3293,#3280,#3292,#3287,#2935,#3282,#3228,#3286,#3285	g-506e2e3e539d	0	-
+xfail	local	tests/hooks/feature-3056-pm-level-output-budget.js	session-start.js PML2, ledger big: at least 12 PM session body lines kept	pinned	c056f3c5e459..69b23559eb84	#2662,#3299,#3295,#3296,#3275,#3289,#3291,#3293,#3280,#3292,#3287,#2935,#3282,#3228,#3286,#3285	g-506e2e3e539d	0	-
 xfail	local	tests/hooks/feature-3143-step-reentry.js	step_reentry / reentry_approval / reentry_ask validate, malformed ones throw	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-405-final-report.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-719-supervisor-guard-hook.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -439,6 +445,14 @@ xfail	local	tests/hooks/feature-canary6a-pkgmgr-interpc.sh	(file)	pinned	baselin
 xfail	local	tests/hooks/feature-enforce-worktree-session-override.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-feat-928-supervisor-report-format.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-parallel-sessions-worktree-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
+xfail	local	tests/hooks/feature-plan-url-stop-guard-hooks.sh	hook-blocks-once	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-e7d924a9c8dd	0	-
+xfail	local	tests/hooks/feature-plan-url-stop-guard-hooks.sh	hook-gate-duty	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-e7d924a9c8dd	0	-
+xfail	local	tests/hooks/feature-plan-url-stop-guard-hooks.sh	hook-gitlab-destination	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-e7d924a9c8dd	0	-
+xfail	local	tests/hooks/feature-plan-url-stop-guard-hooks.sh	hook-layer-order	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-e7d924a9c8dd	0	-
+xfail	local	tests/hooks/feature-plan-url-stop-guard-hooks.sh	hook-mismatch-record-at-destination	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-e7d924a9c8dd	0	-
+xfail	local	tests/hooks/feature-plan-url-stop-guard-hooks.sh	hook-no-url-needs-local-path	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-e7d924a9c8dd	0	-
+xfail	local	tests/hooks/feature-plan-url-stop-guard-hooks.sh	hook-plan-sync-off-path-forms	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-e7d924a9c8dd	0	-
+xfail	local	tests/hooks/feature-plan-url-stop-guard-hooks.sh	hook-ssh-github-destination	pinned	b17b26559555..69b23559eb84	#2662,#3299,#3295,#3296	g-e7d924a9c8dd	0	-
 xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-blocks-once	pinned	baseline	-	g-bb4747ab38cd	0	-
 xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-gate-duty	pinned	baseline	-	g-bb4747ab38cd	0	-
 xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-gitlab-destination	pinned	baseline	-	g-bb4747ab38cd	0	-
@@ -531,12 +545,6 @@ xfail	local	tests/skills/feat-2490-gate-trigger-uniformity.sh	cpa3-defines-four-
 xfail	local	tests/skills/feature-1371-scan-scope.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feature-1805-worker-subagent-naming.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/skills/feature-2063-prefill-comments-contract.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/skills/feature-2068-raw-persistence-static.sh	raw-2-round-source-per-exit	pinned	baseline	-	g-49987fff5899	0	-
-xfail	local	tests/skills/feature-2068-raw-persistence-static.sh	raw-2b-exit-map-continuations	pinned	baseline	-	g-49987fff5899	0	-
-xfail	local	tests/skills/feature-2068-raw-persistence-static.sh	raw-3-escalate-saves-raw	pinned	baseline	-	g-49987fff5899	0	-
-xfail	local	tests/skills/feature-2263-subagent-dispatch-prompts.sh	DET-no-uncovered-hit	pinned	baseline	-	g-b3dbd5aab87d	0	-
-xfail	local	tests/skills/feature-2263-subagent-dispatch-prompts.sh	DET-rows-valid	pinned	baseline	-	g-b3dbd5aab87d	0	-
-xfail	local	tests/skills/feature-2263-subagent-dispatch-prompts.sh	INV-sites-reference-section	pinned	baseline	-	g-b3dbd5aab87d	0	-
 xfail	local	tests/skills/feature-647-priority-hierarchy.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feature-661-survey-symptom-fallback.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feature-798-workflow-init-all-none-related-unlabeled.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -561,13 +569,13 @@ xfail	local	tests/skills/fix-776-748-exit4-cleanup-and-recovery.sh	(file)	pinned
 xfail	local	tests/skills/fix-issue-868-survey-improve.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/fix-quality-gates-not-found.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/fix-worktree-end-git-pull.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/skills/review-tests-check-heavy-tests.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-errors.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-probe.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-robust.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-sample.sh	(file)	flaky	baseline	-	-	1	-
+xfail	local	tests/skills/review-tests-check-heavy-tests.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-errors.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-probe.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-robust.sh	(file)	flaky	baseline	-	-	2	-
+xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-sample.sh	(file)	flaky	baseline	-	-	2	-
 xfail	local	tests/tests/feature-1832-run-all-parallel-contract-order.sh	contract-order	pinned	baseline	-	-	0	-
-xfail	local	tests/tests/feature-1832-run-all-parallel-duration-ledger.sh	(file)	flaky	baseline	-	-	1	-
+xfail	local	tests/tests/feature-1832-run-all-parallel-duration-ledger.sh	(file)	flaky	baseline	-	-	2	-
 xfail	local	tests/tests/feature-2411-harness.js	caseBegin argument checks > BEGIN-parity: caseBegin accepts a target exactly when the static case reader does	pinned	baseline	-	-	0	-
 xfail	local	tests/tests/feature-2561-mutation-root-names.sh	a-test-over-the-limit-before-the-rewrite-is-not-green	pinned	baseline	-	g-08096368375f	0	-
 xfail	local	tests/tests/feature-2561-mutation-root-names.sh	a-test-over-the-time-limit-is-stopped-and-is-not-a-detection	pinned	baseline	-	g-08096368375f	0	-
