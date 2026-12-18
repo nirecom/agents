@@ -36,7 +36,7 @@ MISS_TAIL="(missing: test file)"
 i_run_on() {
     local root="$1" tag="$2"; shift 2
     I_RC=0
-    rr_exec "$root" 120 "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" -j 2 "$@" || I_RC=$?
+    rr_exec "$root" 120 "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" --lanes 2 "$@" || I_RC=$?
 }
 i_run() { i_run_on "$R" "$@"; }
 

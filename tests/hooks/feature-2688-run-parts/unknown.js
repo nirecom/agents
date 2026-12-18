@@ -3,7 +3,7 @@
 // Tags: TL2, hooks, run-tests, run-parts, fail-closed, scope:issue-specific
 // T7: a selection the run's own evidence cannot prove is "unknown" — kept in run_parts and in
 // the merge window, its failures kept, the merge held open (#3063). Causes: a contract whose
-// count disagrees with the selection, an option run-all's parser does not prove (-j / --jobs /
+// count disagrees with the selection, an option run-all's parser does not prove (--lanes /
 // --all do), a directory argument, and on the stdout route a path with no result line.
 
 const F = require("../../lib/run-tests-outcome-fixture");
@@ -45,12 +45,18 @@ function flagOrDirectoryArgumentIsUnknown() {
     eq(D.failing(sid), [C], "failing_tests");
   });
 
-  // -j / --jobs only set parallelism and --all runs the full suite: none of them is unknown.
-  const jobs = D.session("jobs");
-  D.dispatch(jobs, cwd, 1, ["-j", "2"], { pass: 3 });
-  check("T7: a -j N dispatch is the full selection", () => eq(lastSelection(jobs), "full", "selection"));
-  D.dispatch(jobs, cwd, 2, ["--jobs", "2", B], { pass: 1 });
-  check("T7: a --jobs N <path> dispatch proves the path selection", () => eq(lastSelection(jobs), [B], "selection"));
+  // --lanes only sets parallelism and --all runs the full suite: none of them is unknown.
+  const lanes = D.session("lanes");
+  D.dispatch(lanes, cwd, 1, ["--lanes", "2"], { pass: 3 });
+  check("T7: a --lanes N dispatch is the full selection", () => eq(lastSelection(lanes), "full", "selection"));
+  D.dispatch(lanes, cwd, 2, ["--lanes=2", B], { pass: 1 });
+  check("T7: a --lanes=N <path> dispatch proves the path selection", () => eq(lastSelection(lanes), [B], "selection"));
+  // --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+  // deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+  const retired = D.session("retired-flag");
+  D.dispatch(retired, cwd, 1, ["-j", "2"], { pass: 3 });
+  check("T7: a retired -j N dispatch is unknown, as run-all now rejects it", () => eq(lastSelection(retired), "unknown", "selection"));
+  // --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
   const all = D.session("all");
   D.dispatch(all, cwd, 1, ["--all", B], { pass: 3 });
   check("T7: an --all dispatch is the full selection whatever paths follow", () => eq(lastSelection(all), "full", "selection"));

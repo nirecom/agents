@@ -33,11 +33,11 @@ FIXTURE
 }
 
 # ha_run_all_parallel <prefix> <test...> — tests/run-all.sh with three lanes (the parallel path,
-# not -j 1); sets <prefix>_OUT, <prefix>_ERR and <prefix>_RC like ha_run_all.
+# not --lanes 1); sets <prefix>_OUT, <prefix>_ERR and <prefix>_RC like ha_run_all.
 ha_run_all_parallel() {
   local p="$1" errf="$TMP_ROOT/$1.err" out rc
   shift
-  out="$(ha_launched bash "$ROOT_N/tests/run-all.sh" -j 3 "$@" 2>"$errf")"
+  out="$(ha_launched bash "$ROOT_N/tests/run-all.sh" --lanes 3 "$@" 2>"$errf")"
   rc=$?
   printf -v "${p}_OUT" '%s' "$out"
   printf -v "${p}_ERR" '%s' "$(cat "$errf" 2>/dev/null || true)"

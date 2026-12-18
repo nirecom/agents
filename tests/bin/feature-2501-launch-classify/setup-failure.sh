@@ -99,11 +99,11 @@ ra_e2e() {
   RA_RC=0
   (
     unset RUN_ALL_REGISTRY_LIB RUN_ALL_REPORT_LIB RUN_ALL_DURATIONS_LIB RUN_ALL_LANES_LIB RUN_ALL_LAUNCH_LIB
-    unset TESTS_DIR RUN_ALL_JOBS RUN_ALL_DEADLINE RUN_ALL_REAP RUN_ALL_WAITN_PROBE
+    unset TESTS_DIR RUN_ALL_DEADLINE RUN_ALL_REAP RUN_ALL_WAITN_PROBE
     # A parallelism library that is not there: no cache dir, no host lanes, no duration ledger.
     export RUN_ALL_PARALLELISM_LIB="$TMPBASE/no-such-lib.sh" RUN_ALL_PROGRESS=off
     if [ -n "${2-}" ]; then export RUN_ALL_LAUNCH_LIB="$2"; fi
-    run_with_timeout 120 bash "$CO/tests/run-all.sh" -j 1 "$CO/tests/bin/m-env.sh" \
+    run_with_timeout 120 bash "$CO/tests/run-all.sh" --lanes 1 "$CO/tests/bin/m-env.sh" \
       >"$TMPBASE/ra-$1.out" 2>"$TMPBASE/ra-$1.err" </dev/null
   ) || RA_RC=$?
 }

@@ -21,26 +21,26 @@ dkv() { printf '%s/%s' "$(kv decision)" "$(kv reason)"; }
 case_begin "pin-silences-the-offer" "skills/run-tests/scripts/probe-calibration.sh"
 
 # ── AC4 a pin (env or .env) answers none/pinned, whatever its size ──────────
-pr_line env-12 "max_jobs_per_host=12 source=env"
+pr_line env-12 "max_lanes_per_host=12 source=env"
 ck "AC4 env pin: exit 0" "0" "$RC"
 ck "AC4 env pin: none/pinned" "none/pinned" "$(dkv)"
 ck "AC4 env pin: notice and estimate empty" "|" "$(kv notice)|$(kv estimate)"
-ck "AC4 env pin: source/max_jobs still reported" "env/12" "$(kv source)/$(kv max_jobs)"
+ck "AC4 env pin: source/max_lanes still reported" "env/12" "$(kv source)/$(kv max_lanes)"
 ck "AC4 env pin: the dry-run is never launched" "0" "$(dry_calls "$PR_CWD")"
-pr_line dotenv-3 "max_jobs_per_host=3 source=dotenv logical_cpus=unknown"
+pr_line dotenv-3 "max_lanes_per_host=3 source=dotenv logical_cpus=unknown"
 ck "AC4 .env pin: none/pinned" "none/pinned" "$(dkv)"
-pr_line dotenv-16 "max_jobs_per_host=16 source=dotenv"
+pr_line dotenv-16 "max_lanes_per_host=16 source=dotenv"
 ck "AC4 .env pin 16: none/pinned" "none/pinned" "$(dkv)"
 # An unmeasured host (no record) with a pin >= the default 4 is still pinned, never asked.
-pr_line env-4-unmeasured "max_jobs_per_host=4 source=env"
+pr_line env-4-unmeasured "max_lanes_per_host=4 source=env"
 ck "AC4 unmeasured host, env pin 4: none/pinned" "none/pinned" "$(dkv)"
-pr_line env-16-unmeasured "max_jobs_per_host=16 source=env"
+pr_line env-16-unmeasured "max_lanes_per_host=16 source=env"
 ck "AC4 unmeasured host, env pin 16: none/pinned, no dry-run" "none/pinned/0" "$(dkv)/$(dry_calls "$PR_CWD")"
-pr_line no-pin-default "max_jobs_per_host=4 source=default record=missing"
+pr_line no-pin-default "max_lanes_per_host=4 source=default record=missing"
 ck "AC4 no pin, no record: ask/missing (unchanged)" "ask/missing" "$(dkv)"
-pr_line measured "max_jobs_per_host=8 source=measured capped=logical-cpu-count"
+pr_line measured "max_lanes_per_host=8 source=measured capped=logical-cpu-count"
 ck "AC4 measured, no advice (extra tokens ignored): none/calibrated" "none/calibrated" "$(dkv)"
-ck "AC4 measured: source/max_jobs/os_match" "measured/8/yes" "$(kv source)/$(kv max_jobs)/$(kv os_match)"
+ck "AC4 measured: source/max_lanes/os_match" "measured/8/yes" "$(kv source)/$(kv max_lanes)/$(kv os_match)"
 case_ran AC4
 
 case_end
@@ -48,17 +48,17 @@ case_end
 case_begin "legacy-mode-token-is-ignored" "skills/run-tests/scripts/probe-calibration.sh"
 
 # ── AC4 a leftover mode= token is data the probe no longer reads (#2687) ────
-pr_line off-default "max_jobs_per_host=4 source=default record=missing mode=off"
+pr_line off-default "max_lanes_per_host=4 source=default record=missing mode=off"
 ck "AC4 legacy mode=off, no record: ask/missing" "ask/missing" "$(dkv)"
 case "$(kv reason)" in
     auto-config-off) fail "AC4 legacy mode=off still answers the retired reason" ;;  # retired-key-compat #2687
     *) pass "AC4 legacy mode=off: the retired reason is never returned" ;;
 esac
-pr_line off-legacy "max_jobs_per_host=16 source=measured mode=off recalibrate=legacy-record"
+pr_line off-legacy "max_lanes_per_host=16 source=measured mode=off recalibrate=legacy-record"
 ck "AC4 legacy mode=off + recalibrate advice: decision=ask" "ask" "$(kv decision)"
-pr_line off-measured "max_jobs_per_host=8 source=measured mode=off"
+pr_line off-measured "max_lanes_per_host=8 source=measured mode=off"
 ck "AC4 legacy mode=off, measured: none/calibrated" "none/calibrated" "$(dkv)"
-pr_line off-env "max_jobs_per_host=6 source=env mode=off"
+pr_line off-env "max_lanes_per_host=6 source=env mode=off"
 ck "AC4 legacy mode=off with an env pin: none/pinned" "none/pinned" "$(dkv)"
 case_ran AC4
 
@@ -68,16 +68,16 @@ case_begin "recalibrate-advice-asks" "skills/run-tests/scripts/probe-calibration
 
 # ── AC4 recalibrate=<why> takes the measured ask/notice path ────────────────
 for _why in legacy-record ladder-truncated cpu-count-changed; do
-    pr_line "rc-$_why" "max_jobs_per_host=16 source=measured mode=on recalibrate=$_why"
+    pr_line "rc-$_why" "max_lanes_per_host=16 source=measured mode=on recalibrate=$_why"
     ck "AC4 recalibrate=$_why: decision=ask" "ask" "$(kv decision)"
-    ck "AC4 recalibrate=$_why: source/max_jobs" "measured/16" "$(kv source)/$(kv max_jobs)"
+    ck "AC4 recalibrate=$_why: source/max_lanes" "measured/16" "$(kv source)/$(kv max_lanes)"
     case "$(kv notice)" in
         *"$NOTICE_HINT"*) pass "AC4 recalibrate=$_why: the notice carries the runnable hint" ;;
         *) fail "AC4 recalibrate=$_why: notice lacks the hint" "notice=$(printf '%q' "$(kv notice)")" ;;
     esac
 done
 AC4M="$TMPROOT/ac4-marker-cache"; mkdir -p "$AC4M"
-mk_cwd "$TMPROOT/cwd-ac4-rc-notice" "max_jobs_per_host=16 source=measured mode=on recalibrate=legacy-record"
+mk_cwd "$TMPROOT/cwd-ac4-rc-notice" "max_lanes_per_host=16 source=measured mode=on recalibrate=legacy-record"
 mark sid-ac4-notice "$AC4M"
 probe "$TMPROOT/cwd-ac4-rc-notice" sid-ac4-notice "$AC4M"
 ck "AC4 recalibrate after this session was asked: decision=notice" "notice" "$(kv decision)"
@@ -86,7 +86,7 @@ probe "$TMPROOT/cwd-ac4-rc-notice" sid-ac4-notice-other "$AC4M"
 ck "AC4 recalibrate, another session: decision=ask" "ask" "$(kv decision)"
 # Hostile token values are data: one decision line, nothing executed.
 AC4_PWN="$TMPROOT/ac4-pwned"
-pr_line hostile "max_jobs_per_host=16 source=measured mode=\$(touch $AC4_PWN) recalibrate=\`touch $AC4_PWN\`"
+pr_line hostile "max_lanes_per_host=16 source=measured mode=\$(touch $AC4_PWN) recalibrate=\`touch $AC4_PWN\`"
 ck "AC4 hostile mode=/recalibrate= values: exit 0, one decision line" "0/1" "$RC/$(kv_count decision)"
 [ ! -e "$AC4_PWN" ] && pass "AC4 hostile mode=/recalibrate= values are never executed" || fail "AC4 a hostile status token was executed"
 case_ran AC4
@@ -131,9 +131,9 @@ rm -f "$PR_CWD/bin/calibrate-test-parallelism.sh"
 probe "$PR_CWD" sid-es-nocal
 ck "ES1 no calibrator in --cwd: exit 0, ask, estimate empty" "0/ask/" "$RC/$(kv decision)/$(kv estimate)"
 # none and notice never launch the dry-run.
-pr_line es-measured "max_jobs_per_host=5 source=measured"
+pr_line es-measured "max_lanes_per_host=5 source=measured"
 ck "ES1 none (calibrated): estimate empty, no dry-run" "none//0" "$(kv decision)/$(kv estimate)/$(dry_calls "$PR_CWD")"
-pr_line es-env "max_jobs_per_host=2 source=env"
+pr_line es-env "max_lanes_per_host=2 source=env"
 ck "ES1 none (pinned): estimate empty, no dry-run" "none//0" "$(kv decision)/$(kv estimate)/$(dry_calls "$PR_CWD")"
 ESM="$TMPROOT/es-marker-cache"; mkdir -p "$ESM"
 pr_line es-notice "$DEFAULT_LINE" sid-es-notice

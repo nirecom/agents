@@ -74,7 +74,7 @@ bh_run_all() {
   BH_RC=0
   BH_OUT="$(cd "$TMPROOT/neutral" && env "${unset_env[@]}" TEST_HOST_TMPDIR="$TMPROOT/bh-cache" \
     RUN_ALL_CACHE_DIR="$TMPROOT/bh-cache" RUN_ALL_PROGRESS=off AGENTS_MAIN_ROOT="$TMPROOT/pretend-real" \
-    bash "$RWT" 120 bash "$SCRIPT_CHECKOUT_ROOT/tests/run-all.sh" -j 1 "$@" 2>/dev/null)" || BH_RC=$?
+    bash "$RWT" 120 bash "$SCRIPT_CHECKOUT_ROOT/tests/run-all.sh" --lanes 1 "$@" 2>/dev/null)" || BH_RC=$?
 }
 
 # A fixture repo whose base copy of the test fails cleanly and whose HEAD copy also reaches gh.

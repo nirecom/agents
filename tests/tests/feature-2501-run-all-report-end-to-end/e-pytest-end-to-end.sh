@@ -26,7 +26,7 @@ P="$(rr_new_root)" || { fx_fail "fixture root could not be built"; fx_finish; }
 printf '%s\n' 'import pytest' '' '' 'def test_ok():' '    assert True' '' '' \
     '@pytest.mark.skip(reason="fixture")' 'def test_skipped():' '    assert False' >"$P/tests/bin/test_e2e_ok.py"
 PO="$FX_TMP_ROOT/py-ok.out"
-rr_exec "$P" 240 "$PO" "$FX_TMP_ROOT/py-ok.err" -j 1 --all; PRC=$?
+rr_exec "$P" 240 "$PO" "$FX_TMP_ROOT/py-ok.err" --lanes 1 --all; PRC=$?
 
 case_begin "passing-pytest-file-reports-cases-and-contract" "tests/run-all.sh"
 [ "$PRC" -eq 0 ]
@@ -46,7 +46,7 @@ case_end
 F="$(rr_new_root)" || { fx_fail "fixture root could not be built"; fx_finish; }
 printf '%s\n' 'def test_ok():' '    assert True' '' '' 'def test_ng():' '    assert 1 == 2' >"$F/tests/bin/test_e2e_ng.py"
 FO="$FX_TMP_ROOT/py-ng.out"
-rr_exec "$F" 240 "$FO" "$FX_TMP_ROOT/py-ng.err" -j 1 --all; FRC=$?
+rr_exec "$F" 240 "$FO" "$FX_TMP_ROOT/py-ng.err" --lanes 1 --all; FRC=$?
 
 case_begin "failing-pytest-file-reports-fail-case-and-exit-1" "tests/run-all.sh"
 [ "$FRC" -eq 1 ]

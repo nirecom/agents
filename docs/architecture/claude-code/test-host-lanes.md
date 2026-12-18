@@ -44,19 +44,20 @@ scan. `FIND_TESTS_CORPUS_CACHE=off` bypasses the cache.
 
 ## 3. Host lanes
 
-One **max jobs per host** (`TEST_MAX_JOBS_PER_HOST`) of "CPU lanes" is shared by
+One **max lanes per host** (`TEST_MAX_LANES_PER_HOST`) of "CPU lanes" is shared by
 every find-tests and run-all process on the host. A lane is an atomic `mkdir` of
 `slots/lane.<i>` under the run-all cache directory, holding an owner record (pid,
 environment, kind, start, token) and a heartbeat epoch.
 
-### Resolution order of max jobs per host
+### Resolution order of max lanes per host
 
-This subsection is the single owner of how max jobs per host is resolved; every other
-document refers here (CPR-SSOT). `TEST_MAX_JOBS_PER_HOST` (environment > `.env`) decides:
+This subsection is the single owner of how max lanes per host is resolved; every other
+document refers here (CPR-SSOT). `TEST_MAX_LANES_PER_HOST` (environment > `.env`) decides;
+a key under a retired name is warned about and ignored:
 
-| `TEST_MAX_JOBS_PER_HOST` | Value | `source` | Calibration offer | Load scale-in |
+| `TEST_MAX_LANES_PER_HOST` | Value | `source` | Calibration offer | Load scale-in |
 |---|---|---|---|---|
-| Empty | The measured record (schema 3, or schema 2 read as legacy), else the default 4 | `measured` or `default` | Yes, while the record is missing or warrants a new calibration | Yes |
+| Empty | The measured record (schema 4, schema 3 read as current, or schema 2 read as legacy), else the default 4 | `measured` or `default` | Yes, while the record is missing or warrants a new calibration | Yes |
 | N | N; the measured record is never read | `env` or `dotenv` | No | Yes |
 
 The value is then capped at the **logical CPU count** — never rounded up
@@ -76,7 +77,7 @@ add advice (`re-run RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh`,
 |---|---|
 | `legacy-record` | The record is schema 2, which lacks the logical CPU count and the width limit |
 | `cpu-count-changed` | The record was taken at another logical CPU count than the current one |
-| `ladder-truncated` | `width_limit=jobs-list` and the calibration knee is the widest measured width, below the recorded logical CPU count |
+| `ladder-truncated` | `width_limit=widths` and the calibration knee is the widest measured width, below the recorded logical CPU count |
 
 A record whose widest width was set by `candidates`, `sample` or `time-limit` gets only
 the note `measured up to <n>`: the same corpus would not widen it, so no question is
@@ -86,7 +87,7 @@ applies. The advice shows only while the record decides the value.
 ### Run-all per-run lane cap, slow start and the lane allocation
 
 Each run-all keeps a presence record `runs/run.<token>` (the lane owner format plus its
-demanded max jobs per run and its own max jobs per host) and refreshes it with the same
+demanded max lanes per run and its own max lanes per host) and refreshes it with the same
 heartbeat as its lanes. The records, ordered by start, make up the **active run count**,
 waiting runs included. Presence records go stale and are reclaimed by exactly the lane
 liveness rule below, through the same reclaim function.
@@ -100,13 +101,13 @@ claim, so all widths come from the same input and sum to within the pool; no res
 process is needed. A run on pre-#2692 code rejects generation 2 and falls back to the old
 per-run computation; lane acquisition is atomic, so lanes are never double-held.
 
-- The run-all lane pool is the smallest max jobs per host among the present records,
+- The run-all lane pool is the smallest max lanes per host among the present records,
   minus 1, minus the load scale-in, capped by the memory limit, never below 1. Taking the
   smallest keeps a worktree whose `.env` differs from widening the budget (#2545).
 - Each run's **run-all per-run lane cap** is a max-min split of that pool, capped at its
-  max jobs per run (unlimited means the test count). Remainders and the unused part of a
+  max lanes per run (`--lanes N`; without it, the test count). Remainders and the unused part of a
   capped run go one by one to the earliest runs. It is computed from demand, not from
-  current widths, so a late run's share stays reserved. Example, max jobs per host 12 and
+  current widths, so a late run's share stays reserved. Example, max lanes per host 12 and
   no per-run cap: 1 run gets 11, 2 get 6 and 5, 3 get 4, 4 and 3.
 - When the active run count exceeds the pool, the first pool runs get 1 and the later
   ones get 0 and wait for a lane.
@@ -122,25 +123,25 @@ per-run computation; lane acquisition is atomic, so lanes are never double-held.
   burst of sessions cannot promise lanes it cannot give.
 - **decided_by** names what set the width: `per-run-cap`, `cpu-load-limit` (load
   scale-in), `memory-limit`, `slow-start` (still growing), or for the maintenance class
-  below `maintenance-yield` / `maintenance-cap`. The run-all lanes log
+  below `maintenance-yield`. The run-all lanes log
   (`per-run lane cap N among M runs, decided by <x>`) and the status line show the same
   token.
-- find-tests takes 1 lane, searching from the max jobs per host downward, so the last
+- find-tests takes 1 lane, searching from the max lanes per host downward, so the last
   lane stays free for it; it is not subject to slow start. The single exception to the
-  pool formula is a max jobs per host of 1: the pool is still 1, because run-all could
+  pool formula is a max lanes per host of 1: the pool is still 1, because run-all could
   not move otherwise, and with the find-tests lane the host may briefly hold one lane more.
 - A run-all starts its heartbeat before it asks for a lane, so waiting is covered. It
   waits while its start width is 0 (one notice), bounded by the wait cap below.
 - A run re-evaluates at each new run-all lane allocation sample and at every entry-script
   end: it reads its own row, then takes free lanes (one reclaim sweep, never a wait) or
-  releases the highest-numbered lanes down to the larger of the row's width and the jobs
-  still running. Both keep the run's token, so release at exit covers lanes taken later.
+  releases the highest-numbered lanes down to the larger of the row's width and the test
+  entries still running. Both keep the run's token, so release at exit covers lanes taken later.
 - With nothing running and a width of 0, the run polls until a lane is available. The
   wait is not capped by the wait cap but honors the run deadline.
 - `--print-plan` applies the same width rule without a lease, and
   `bin/test-lanes-status.sh` lists presence records and their rows beside the lanes.
 
-Running jobs are never stopped, so a run with long entry scripts holds more than its cap
+Running test entries are never stopped, so a run with long entry scripts holds more than its cap
 until they finish; later runs get less, or wait, meanwhile.
 
 ### The maintenance class
@@ -153,13 +154,12 @@ or `user` gives one warning). Code that predates the class ignores the key and c
 run as a user run.
 
 - **Cap.** User runs split the pool first, exactly as above without the audit. The first
-  maintenance run then gets min(mcap, its demand, max(1, pool minus the user caps)); a
-  later one gets min(mcap, demand, what is left), 0 once nothing is. mcap is
-  `TEST_MAX_JOBS_MAINTENANCE` (environment > `.env`); unset, or not a positive integer
-  (one warning), it is the pool. `decided_by` is `maintenance-yield` when the user caps
-  bound the run and `maintenance-cap` when mcap did, after the existing precedence.
+  maintenance run then gets min(its demand, max(1, pool minus the user caps)); a later
+  one gets min(demand, what is left), 0 once nothing is. The pool is the maintenance
+  class's only upper bound; it has no key of its own. `decided_by` is `maintenance-yield`
+  when the user caps bound the run, after the existing precedence.
 - **Dedicated lane.** One lane of that cap is lane max(logical CPU count, 1024) + 1:
-  outside the pool and outside the run-all and find-tests ranges for any max jobs per
+  outside the pool and outside the run-all and find-tests ranges for any max lanes per
   host, and the same index for every run. The run takes it under its token before
   waiting for a start width, so the audit always moves; the rest come from the pool. The
   allocation counts it neither held nor free, re-evaluation never releases it, release at
@@ -171,7 +171,7 @@ run as a user run.
   test, or a run-all nested inside it, is never a maintenance class run.
 - **Wait bound.** When the maintenance run holds only its dedicated lane, a user run's
   start width is the same as without the audit: no wait. When it holds pool lanes, the
-  next sample lowers its cap and it releases lanes as its running jobs end, so a user run
+  next sample lowers its cap and it releases lanes as its running test entries end, so a user run
   waits at most one file timeout plus one heartbeat: 900 + 60 = 960 s, under the run-all
   wait cap of 1800 s. The audit's `--file-timeout` limit of 1739 keeps this bound under
   1800 s.
@@ -193,11 +193,12 @@ substring match once misclassified third-party tools). Short-lived processes are
 counted, so external load can read low (accepted: the earlier overestimate, which counted
 Claude Code and test children as load, shrank the pool far more often). Host-wide CPU is
 used only to sanity-check a sample and for the status display. **Reserved cores** are the
-logical CPUs minus the max jobs per host, measured or pinned (4 on the reference host); the tests
-may run at full width while that many cores stay free for other applications. Load
-scale-in therefore ignores external load up to the reserved cores and removes one lane
-per whole core above them (1 lane back per core when it falls again). A pin near the
-logical CPU count brings the reserved cores near 0, so the steady external load alone shrinks the pool.
+logical CPU count minus base, where base is the smallest max lanes per host among the live
+runs (4 on the reference host); the tests may run at full width while that many cores stay
+free for other applications. Load scale-in therefore ignores external load up to the
+reserved cores and removes one lane per whole core above them (1 lane back per core when
+it falls again). A hand-set `TEST_MAX_LANES_PER_HOST` near the logical CPU count brings the
+reserved cores near 0, so the steady external load alone shrinks the lanes.
 
 **Defender (decided 2026-12, #2687).** The internal set is only the run-all roots and `claude`
 trees, so `MsMpEng.exe` counts in full as external load. Measured on one 20-logical-CPU host:
@@ -245,6 +246,10 @@ budget by one lane for a moment — never deadlock or corrupt — which is accep
 `PROJECT_NFR` states a shared host or several users; there, the extra lane briefly takes host
 capacity from other users.
 
+Native Windows and WSL2 on one PC are separate hosts here: each has its own max lanes per
+host, lanes and ledger. Running tests in native Windows and WSL2 at the same time is out of
+scope (one user uses the PC, per `PROJECT_NFR`).
+
 **Heartbeat.** Only run-all, whose lease can outlive the TTL, runs a background
 heartbeat. It refreshes every lane and presence record that carries the run's token, so
 lanes taken after it started are covered, and the claim holder also
@@ -261,8 +266,8 @@ at their requested width, so a test run under run-all never waits on its own par
 `TEST_LANES=off` disables the lease, and the calibrator sets it so its measurements
 are not narrowed. These two are the only cases where the rule does not apply: no
 presence record is made and nothing is re-evaluated. Each prints `not applied
-(TEST_LANES=off|nested under a lane holder); jobs N as requested`; with no per-run
-cap the width is bounded by the run-all lane pool instead and the note says so.
+(TEST_LANES=off|nested under a lane holder); lanes N as requested`; with no max lanes
+per run the width is bounded by the run-all lane pool instead and the note says so.
 
 **Unwritable cache directory.** When `slots/` cannot be created, the caller prints one
 notice and runs without a lane at the width the rule allows, and it stops re-evaluating
@@ -280,7 +285,7 @@ under `load/`. Nothing is written in the repository.
 | Path | Role |
 |---|---|
 | `bin/lib/test-corpus-cache.sh` | Cache key, non-evaluating loader, atomic writer with retention |
-| `bin/lib/test-host-lanes.sh` | Max jobs per host, width rule, lease, reclaim, heartbeat, release, status listing |
+| `bin/lib/test-host-lanes.sh` | Max lanes per host, width rule, lease, reclaim, heartbeat, release, status listing |
 | `bin/lib/test-host-lanes-share.sh` | Presence records, run-all per-run lane cap, re-evaluation, waiting for a start width |
 | `bin/lib/test-host-lanes-class.sh` | The maintenance class: per-run lane cap by class, the dedicated lane's index and claim |
 | `bin/lib/test-host-alloc.sh` | Claim holder's allocation: memory limit, slow start, `decided_by` |

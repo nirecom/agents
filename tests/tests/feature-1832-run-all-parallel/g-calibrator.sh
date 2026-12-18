@@ -17,7 +17,7 @@ REAL_RUN_ALL="${HOME:-/nonexistent}/.claude/run-all"
 REAL_PRE=0; [ -e "$REAL_RUN_ALL" ] && REAL_PRE=1
 cf_init
 harness_isolate "$CF_T/iso"   # top-level pin: cf_init pins inside a function, which the guard does not read
-# #2687: the logical CPU count bounds the width list; pin it so "--jobs-list 1 2 4 8" is in range.
+# #2687: the logical CPU count bounds the width list; pin it so "--widths 1 2 4 8" is in range.
 CPU16="$(cf_cpu_shim 16)"
 CF_PATH_PREFIX="$CPU16"
 
@@ -83,7 +83,7 @@ case_opt_in() {
     if ! cal_missing "g-cal/optin/without-flag-exits-77"; then
         rm -f "$RK/parallelism.conf"
         st="$(cf_stub)"
-        CF_NO_OPTIN=1 cf_run "$SK" "$RK" "$st" --jobs-list "1 2" --repeat 3 --warmup 0
+        CF_NO_OPTIN=1 cf_run "$SK" "$RK" "$st" --widths "1 2" --repeat 3 --warmup 0
         ck "g-cal/optin/without-flag-exits-77" "77" "$CF_RC"
         ck "g-cal/optin/without-flag-no-seam-call" "0" "$(cf_calls "$st")"
         if [ -e "$RK/parallelism.conf" ]; then fail "g-cal/optin/without-flag-writes-no-record" "a record was written without RUN_CALIBRATION=1"
@@ -93,19 +93,19 @@ case_opt_in() {
 
 # 4. Synthetic curves — knee = smallest w with 100*min_median >= 95*median(w); rc=1 is unstable.
 case_knee_curves() {
-    local name spec want_rc want_jobs st
-    while IFS='|' read -r name spec want_rc want_jobs; do
+    local name spec want_rc want_lanes st
+    while IFS='|' read -r name spec want_rc want_lanes; do
         name="$(trim "$name")"
         [ -z "$name" ] && continue
         case "$name" in \#*) continue ;; esac
-        spec="$(trim "$spec")"; want_rc="$(trim "$want_rc")"; want_jobs="$(trim "$want_jobs")"
+        spec="$(trim "$spec")"; want_rc="$(trim "$want_rc")"; want_lanes="$(trim "$want_lanes")"
         cal_missing "g-cal/knee/$name/exit-code" && continue
         rm -f "$RK/parallelism.conf"
         st="$(cf_stub "$spec")"; : > "$st/noseg"
-        cf_run "$SK" "$RK" "$st" --jobs-list "1 2 4 8" --repeat 3 --warmup 0
+        cf_run "$SK" "$RK" "$st" --widths "1 2 4 8" --repeat 3 --warmup 0
         ck "g-cal/knee/$name/exit-code" "$want_rc" "$CF_RC"
         ck "g-cal/knee/$name/twelve-measure-calls-no-probe" "0:12" "$(cf_calls "$st" probe):$(cf_calls "$st" measure)"
-        if [ "$want_jobs" = "none" ]; then
+        if [ "$want_lanes" = "none" ]; then
             if [ -e "$RK/parallelism.conf" ]; then fail "g-cal/knee/$name/selected" "stability gate did not fire: a record was written"
             else pass "g-cal/knee/$name/selected"; fi
             case "$CF_ERR" in
@@ -113,10 +113,10 @@ case_knee_curves() {
                 *) fail "g-cal/knee/$name/explains-itself" "stderr must state why no record was written" ;;
             esac
         else
-            ck "g-cal/knee/$name/selected" "$want_jobs" "$(cf_selected)"
+            ck "g-cal/knee/$name/selected" "$want_lanes" "$(cf_selected)"
         fi
     done <<'TABLE'
-# name                 | width:ms,ms,ms per repeat (jobs-list 1 2 4 8, repeat 3)                | rc | jobs
+# name                 | width:ms,ms,ms per repeat (widths 1 2 4 8, repeat 3)                   | rc | lanes
 clean-knee             | 1:8000,8000,8000 2:4000,4000,4000 4:2000,2000,2000 8:1950,1950,1950   | 0  | 4
 saturation             | 1:1000,1000,1000 2:1000,1000,1000 4:1000,1000,1000 8:1000,1000,1000   | 0  | 1
 tie-smaller-width-wins | 1:2000,2000,2000 2:1000,1000,1000 4:990,990,990 8:5000,5000,5000      | 0  | 2
@@ -133,14 +133,14 @@ case_protocol() {
     if ! cal_missing "g-cal/protocol/warmup-exit-zero"; then
         # A 5000 ms warmup per width would trip the 1.5x gate if counted; discarded, width 2 wins.
         st="$(cf_stub "1:5000,1000,1000,1000 2:5000,500,500,500")"; : > "$st/noseg"
-        cf_run "$SK" "$RK" "$st" --sample 4 --jobs-list "1 2" --repeat 3 --warmup 1
+        cf_run "$SK" "$RK" "$st" --sample 4 --widths "1 2" --repeat 3 --warmup 1
         ck "g-cal/protocol/warmup-exit-zero" "0" "$CF_RC"
         ck "g-cal/protocol/warmup-excluded-from-selection" "2" "$(cf_selected)"
         ck "g-cal/protocol/measurement-call-count" "8" "$(cf_calls "$st")"
         ck "g-cal/protocol/sample-4-per-call" "4 " "$(awk '{ print $6 }' "$st/calls.log" 2>/dev/null | LC_ALL=C sort -u | tr '\n' ' ')"
         # Pure drift, no width effect: a single-order traversal would select 1; crossing gives 2.
         st="$(cf_stub_drift 1000 20)"
-        cf_run "$SK" "$RK" "$st" --sample 8 --jobs-list "1 2 4 8" --repeat 3 --warmup 0
+        cf_run "$SK" "$RK" "$st" --sample 8 --widths "1 2 4 8" --repeat 3 --warmup 0
         w1="$(awk '$1 >= 1 && $1 <= 4 { print $3 }' "$st/calls.log" 2>/dev/null | tr '\n' ' ')"
         w2="$(awk '$1 >= 5 && $1 <= 8 { print $3 }' "$st/calls.log" 2>/dev/null | tr '\n' ' ')"
         w3="$(awk '$1 >= 9 && $1 <= 12 { print $3 }' "$st/calls.log" 2>/dev/null | tr '\n' ' ')"
@@ -151,28 +151,28 @@ case_protocol() {
     fi
 }
 
-# 6. record_*: the published record is the reader's v3 key set (#2079 S11, #2687 schema 3)
-V3_KEYS="host_id logical_cpu_count max_jobs_per_host max_width_measured measured_at os repeat sample_size schema width_limit "
+# 6. record_*: the published record is the reader's schema-4 key set (#2079 S11, #2687 schema 4)
+V4_KEYS="host_id logical_cpu_count max_lanes_per_host max_width_measured measured_at os repeat sample_size schema width_limit "
 lib_eval() { env "TESTS_DIR=$SK" bash -c '. "$1" >/dev/null 2>&1 || exit 9; shift; "$@"' _ "$CF_LIB_PAR" "$@" 2>/dev/null; }
 record_published() {
     local st v schema_want os_want before after
     cal_missing "g-cal/record/exit-zero" && return
     rm -f "$RK/parallelism.conf"
     st="$(cf_stub "1:8000 2:4000 4:2000 8:1950")"; : > "$st/noseg"
-    cf_run "$SK" "$RK" "$st" --jobs-list "1 2 4 8" --repeat 3 --warmup 0
+    cf_run "$SK" "$RK" "$st" --widths "1 2 4 8" --repeat 3 --warmup 0
     ck "g-cal/record/exit-zero" "0" "$CF_RC"
     ck "g-cal/record/no-contract-shape" "0" "$(contract_count "$CF_OUT$CF_ERR")"
     if [ ! -e "$RK/parallelism.conf" ]; then fail "g-cal/record/written" "no record in the pinned RUN_ALL_CACHE_DIR"; return; fi
     pass "g-cal/record/written"
-    ck "g-cal/record/v3-ten-keys" "$V3_KEYS" "$(conf_keys "$RK")"
+    ck "g-cal/record/v4-ten-keys" "$V4_KEYS" "$(conf_keys "$RK")"
     schema_want="$(bash -c '. "$1" >/dev/null 2>&1; printf "%s" "${RUN_ALL_CACHE_SCHEMA:-}"' _ "$CF_LIB_PAR" 2>/dev/null)"
     ck "g-cal/record/schema-is-lib-ssot" "$schema_want" "$(conf_value "$RK" schema)"
-    ck "g-cal/record/schema-is-3" "3" "$(conf_value "$RK" schema)"
-    ck "g-cal/record/max-jobs-per-host-is-knee" "4" "$(conf_value "$RK" max_jobs_per_host)"
+    ck "g-cal/record/schema-is-4" "4" "$(conf_value "$RK" schema)"
+    ck "g-cal/record/max-lanes-per-host-is-knee" "4" "$(conf_value "$RK" max_lanes_per_host)"
     ck "g-cal/record/logical-cpu-count-is-pinned-16" "16" "$(conf_value "$RK" logical_cpu_count)"
     ck "g-cal/record/max-width-measured-is-8" "8" "$(conf_value "$RK" max_width_measured)"
-    ck "g-cal/record/width-limit-is-jobs-list" "jobs-list" "$(conf_value "$RK" width_limit)"
-    ck "g-cal/record/agrees-with-final-line" "$(cf_selected)" "$(conf_value "$RK" max_jobs_per_host)"
+    ck "g-cal/record/width-limit-is-widths" "widths" "$(conf_value "$RK" width_limit)"
+    ck "g-cal/record/agrees-with-final-line" "$(cf_selected)" "$(conf_value "$RK" max_lanes_per_host)"
     os_want="$(lib_eval run_all_os_attr)"
     if [ -n "$os_want" ]; then ck "g-cal/record/os-is-current-attr" "$os_want" "$(conf_value "$RK" os)"
     else fail "g-cal/record/os-is-current-attr" "run_all_os_attr is unavailable in $CF_LIB_PAR"; fi
@@ -190,8 +190,8 @@ record_published() {
     CF_NO_OPTIN=1 cf_run "$SK" "$RK" - --print
     after="$(cat "$RK/parallelism.conf")"
     ck "g-cal/record/print-exit-zero" "0" "$CF_RC"
-    if printf '%s\n' "$CF_OUT" | grep -qx 'max_jobs_per_host=4'; then pass "g-cal/record/print-shows-max-jobs-per-host"
-    else fail "g-cal/record/print-shows-max-jobs-per-host" "--print: $(printf '%s' "$CF_OUT" | tr '\n' ' ')"; fi
+    if printf '%s\n' "$CF_OUT" | grep -qx 'max_lanes_per_host=4'; then pass "g-cal/record/print-shows-max-lanes-per-host"
+    else fail "g-cal/record/print-shows-max-lanes-per-host" "--print: $(printf '%s' "$CF_OUT" | tr '\n' ' ')"; fi
     if [ -n "$os_want" ] && printf '%s\n' "$CF_OUT" | grep -qxF "os=$os_want"; then pass "g-cal/record/print-shows-os"
     else fail "g-cal/record/print-shows-os" "--print lacks os=$os_want"; fi
     ck "g-cal/record/print-leaves-record-byte-identical" "$before" "$after"
@@ -206,14 +206,14 @@ case_knee_recorded_verbatim() {
     local st
     cal_missing "g-cal/cpu6/exit-zero" && return
     st="$(cf_stub "4:12000 8:6000 12:4000 16:3950")"; : > "$st/noseg"
-    cf_run "$S12" "$R12" "$st" --jobs-list "4 8 12 16" --repeat 3 --warmup 0
+    cf_run "$S12" "$R12" "$st" --widths "4 8 12 16" --repeat 3 --warmup 0
     ck "g-cal/cpu6/exit-zero" "0" "$CF_RC"
     ck "g-cal/cpu6/selected-12" "12" "$(cf_selected)"
-    ck "g-cal/cpu6/max-jobs-per-host-is-knee-12" "12" "$(conf_value "$R12" max_jobs_per_host)"
+    ck "g-cal/cpu6/max-lanes-per-host-is-knee-12" "12" "$(conf_value "$R12" max_lanes_per_host)"
     ck "g-cal/cpu6/max-width-measured-16" "16" "$(conf_value "$R12" max_width_measured)"
-    ck "g-cal/cpu6/width-limit-jobs-list" "jobs-list" "$(conf_value "$R12" width_limit)"
+    ck "g-cal/cpu6/width-limit-widths" "widths" "$(conf_value "$R12" width_limit)"
     case "$CF_ERR$CF_OUT" in
-        *"wider --jobs-list"*) fail "g-cal/cpu6/knee-below-top-no-wider-hint" "knee 12 < 16 still advised a wider --jobs-list" ;;
+        *"wider --widths"*) fail "g-cal/cpu6/knee-below-top-no-wider-hint" "knee 12 < 16 still advised a wider --widths" ;;
         *) pass "g-cal/cpu6/knee-below-top-no-wider-hint" ;;
     esac
 }
@@ -228,7 +228,7 @@ case_knee_top_warning() {
     CF_PATH_PREFIX="$(cf_cpu_shim 6)" cf_run "$SK" "$RK" "$st" --repeat 3 --warmup 0
     ck "g-cal/knee-top/cpu-ceiling/exit-zero" "0" "$CF_RC"
     ck "g-cal/knee-top/cpu-ceiling/derived-widths" "4 6 " "$(awk '$2 == "measure" { print $3 }' "$st/calls.log" 2>/dev/null | LC_ALL=C sort -n -u | tr '\n' ' ')"
-    ck "g-cal/knee-top/cpu-ceiling/selected-6" "6" "$(conf_value "$RK" max_jobs_per_host)"
+    ck "g-cal/knee-top/cpu-ceiling/selected-6" "6" "$(conf_value "$RK" max_lanes_per_host)"
     ck "g-cal/knee-top/cpu-ceiling/record" "6/6/logical-cpu-count" \
         "$(conf_value "$RK" logical_cpu_count)/$(conf_value "$RK" max_width_measured)/$(conf_value "$RK" width_limit)"
     case "$CF_ERR$CF_OUT" in
@@ -236,17 +236,17 @@ case_knee_top_warning() {
         *) fail "g-cal/knee-top/cpu-ceiling/says-ceiling" "stderr lacks 'reached the logical CPU count'" ;;
     esac
     case "$CF_ERR$CF_OUT" in
-        *"wider --jobs-list"*) fail "g-cal/knee-top/cpu-ceiling/no-wider-hint" "the CPU ceiling must not advise a wider --jobs-list" ;;
+        *"wider --widths"*) fail "g-cal/knee-top/cpu-ceiling/no-wider-hint" "the CPU ceiling must not advise a wider --widths" ;;
         *) pass "g-cal/knee-top/cpu-ceiling/no-wider-hint" ;;
     esac
-    # An explicit --jobs-list that stops below the CPU count keeps the original advice.
+    # An explicit --widths that stops below the CPU count keeps the original advice.
     rm -f "$RK/parallelism.conf"
     st="$(cf_stub "1:2000 2:1000")"; : > "$st/noseg"
-    cf_run "$SK" "$RK" "$st" --jobs-list "1 2" --repeat 3 --warmup 0
-    ck "g-cal/knee-top/jobs-list/width-limit" "jobs-list" "$(conf_value "$RK" width_limit)"
+    cf_run "$SK" "$RK" "$st" --widths "1 2" --repeat 3 --warmup 0
+    ck "g-cal/knee-top/widths/width-limit" "widths" "$(conf_value "$RK" width_limit)"
     case "$CF_ERR$CF_OUT" in
-        *"wider --jobs-list"*) pass "g-cal/knee-top/jobs-list/keeps-wider-hint" ;;
-        *) fail "g-cal/knee-top/jobs-list/keeps-wider-hint" "a user-truncated ladder must still advise a wider --jobs-list" ;;
+        *"wider --widths"*) pass "g-cal/knee-top/widths/keeps-wider-hint" ;;
+        *) fail "g-cal/knee-top/widths/keeps-wider-hint" "a user-truncated ladder must still advise a wider --widths" ;;
     esac
 }
 
@@ -254,7 +254,7 @@ case_knee_top_warning() {
 case_dry_run_estimate() {
     local n
     cal_missing "g-cal/dry-run/estimate-total-line" && return
-    CF_NO_OPTIN=1 cf_run "$SK" "$RK" - --dry-run --jobs-list "1 2 4 8"
+    CF_NO_OPTIN=1 cf_run "$SK" "$RK" - --dry-run --widths "1 2 4 8"
     ck "g-cal/dry-run/exit-zero" "0" "$CF_RC"
     n="$(printf '%s\n' "$CF_OUT" | grep -cE '^plan: estimate_total_s=[0-9]+$' || true)"
     ck "g-cal/dry-run/estimate-total-line" "1" "$n"

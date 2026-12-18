@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# tests/tests/feature-1832-run-all-parallel/k-dispatcher-jobs.sh
+# tests/tests/feature-1832-run-all-parallel/k-dispatcher-lanes.sh
 # Tests: tests/run-all.sh, bin/calibrate-test-parallelism.sh, bin/lib/run-all-parallelism.sh, bin/worker-dispatch/workers/test-runner.js
 # Tags: tests, bin, parallel, worker-dispatch, capability, security, TL1, scope:issue-specific
 # Serial: timing-sensitive parallelism measurements must not compete with other tests
 
 # WHY: the run-tests worker tunes the dispatched suite's parallelism through an
-# int-typed, range-bounded `jobs` payload field -> `-j <n>` (or `-j auto`).
+# int-typed, range-bounded `lanes` payload field -> `--lanes <n>` (omitted: no flag).
 # ISOLATION: throwaway git family (temp main + linked worktree). HOME is pinned
 # and runner deps are copied in: the dispatcher's child env is allowlisted.
 # TL3 gap: real wall-clock speedup on a CI host (tests/bin/TL3-worker-dispatch-run-tests.sh).
@@ -31,7 +31,7 @@ assert_eq() {
 }
 
 if [ ! -f "$DISPATCH_JS" ] || [ ! -f "$REAL_RUNNER" ]; then
-    fail "k-jobs/prerequisites" "dispatcher=$DISPATCH_JS runner=$REAL_RUNNER"
+    fail "k-lanes/prerequisites" "dispatcher=$DISPATCH_JS runner=$REAL_RUNNER"
     echo ""; echo "Total: PASS=$PASS FAIL=$FAIL"; exit 1
 fi
 
@@ -66,9 +66,9 @@ echo init > "$MAIN_RAW/README.md"
 printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' > "$MAIN_RAW/.agents.json"
 git -C "$MAIN_RAW" add README.md .agents.json >/dev/null 2>&1
 git -C "$MAIN_RAW" commit -q --no-verify -m initial >/dev/null 2>&1
-git -C "$MAIN_RAW" worktree add -q -b feature/jobs-probe "$LINKED_RAW" >/dev/null 2>&1
+git -C "$MAIN_RAW" worktree add -q -b feature/lanes-probe "$LINKED_RAW" >/dev/null 2>&1
 if [ ! -d "$LINKED_RAW" ]; then
-    fail "k-jobs/fixture/linked-worktree" "git worktree add failed"
+    fail "k-lanes/fixture/linked-worktree" "git worktree add failed"
     echo ""; echo "Total: PASS=$PASS FAIL=$FAIL"; exit 1
 fi
 MAIN="$(nodepath "$MAIN_RAW")"
@@ -132,72 +132,80 @@ overlaps() { awk '{c=substr($0,1,1); if (c=="S" && p=="S") n++; p=c} END {print 
 started()  { grep -c '^S' "$RUN_LOG" 2>/dev/null || true; }
 argv_line() { head -1 "$ARGV_LOG" 2>/dev/null || true; }
 yaml_field() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
+# assert_rejected_before_run <case-prefix> — the common invariants of a refused payload.
+assert_rejected_before_run() {
+    assert_eq "$1/status-runner-error" "runner-error" "$(yaml_field status)"
+    assert_eq "$1/exit-code-minus-one" "-1" "$(yaml_field exit_code)"
+    assert_eq "$1/dispatcher-exit-zero" "0" "$DRC"
+    assert_eq "$1/runner-never-started" "0" "$(wc -l < "$ARGV_LOG" | tr -d ' ')"
+    assert_eq "$1/no-test-executed" "0" "$(started)"
+}
 
 # ===========================================================================
-# 1. jobs:1 — an explicit request for serial execution must be obeyed
+# 1. lanes:1 — an explicit request for serial execution must be obeyed
 # ===========================================================================
-case_jobs_one() {
-    dispatch "j1" "{\"cwd\":\"$LINKED\",\"test_args\":[$TEST_ARGS],\"timeout_seconds\":60,\"jobs\":1}"
+case_lanes_one() {
+    dispatch "l1" "{\"cwd\":\"$LINKED\",\"test_args\":[$TEST_ARGS],\"timeout_seconds\":60,\"lanes\":1}"
     # Without this row "no overlap" would pass on a run where nothing executed.
-    assert_eq "k-jobs/j1/all-four-ran" "4" "$(started)"
-    assert_eq "k-jobs/j1/no-overlap" "0" "$(overlaps)"
+    assert_eq "k-lanes/l1/all-four-ran" "4" "$(started)"
+    assert_eq "k-lanes/l1/no-overlap" "0" "$(overlaps)"
     case " $(argv_line) " in
-        *" -j 1 "*) pass "k-jobs/j1/argv-carries-j-1" ;;
-        *) fail "k-jobs/j1/argv-carries-j-1" "the worker did not pass '-j 1' to tests/run-all.sh" ;;
+        *" --lanes 1 "*) pass "k-lanes/l1/argv-carries-lanes-1" ;;
+        *) fail "k-lanes/l1/argv-carries-lanes-1" "the worker did not pass '--lanes 1' to tests/run-all.sh" ;;
     esac
 }
 
 # ===========================================================================
-# 2. jobs:4 — the same corpus must actually overlap
+# 2. lanes:4 — the same corpus must actually overlap
 # ===========================================================================
-case_jobs_four() {
-    dispatch "j4" "{\"cwd\":\"$LINKED\",\"test_args\":[$TEST_ARGS],\"timeout_seconds\":60,\"jobs\":4}"
-    assert_eq "k-jobs/j4/all-four-ran" "4" "$(started)"
-    if [ "$(overlaps)" -ge 1 ]; then pass "k-jobs/j4/overlap-observed"
-    else fail "k-jobs/j4/overlap-observed" \
-        "jobs:4 produced a strictly serial S/E sequence — nothing ran concurrently"; fi
+case_lanes_four() {
+    dispatch "l4" "{\"cwd\":\"$LINKED\",\"test_args\":[$TEST_ARGS],\"timeout_seconds\":60,\"lanes\":4}"
+    assert_eq "k-lanes/l4/all-four-ran" "4" "$(started)"
+    if [ "$(overlaps)" -ge 1 ]; then pass "k-lanes/l4/overlap-observed"
+    else fail "k-lanes/l4/overlap-observed" \
+        "lanes:4 produced a strictly serial S/E sequence — nothing ran concurrently"; fi
     case " $(argv_line) " in
-        *" -j 4 "*) pass "k-jobs/j4/argv-carries-j-4" ;;
-        *) fail "k-jobs/j4/argv-carries-j-4" "the worker did not pass '-j 4' to tests/run-all.sh" ;;
+        *" --lanes 4 "*) pass "k-lanes/l4/argv-carries-lanes-4" ;;
+        *) fail "k-lanes/l4/argv-carries-lanes-4" "the worker did not pass '--lanes 4' to tests/run-all.sh" ;;
     esac
 }
 
 # ===========================================================================
-# 3. jobs omitted — `-j auto`, a deadline below the worker's budget, and an
-#    otherwise unchanged output contract
+# 3. lanes omitted — no --lanes flag, a deadline below the worker's budget, and
+#    an otherwise unchanged output contract
 # ===========================================================================
-case_jobs_omitted() {
+case_lanes_omitted() {
     local line
-    dispatch "auto" "{\"cwd\":\"$LINKED\",\"test_args\":[$TEST_ARGS],\"timeout_seconds\":60}"
+    dispatch "omitted" "{\"cwd\":\"$LINKED\",\"test_args\":[$TEST_ARGS],\"timeout_seconds\":60}"
     line=" $(argv_line) "
-    assert_eq "k-jobs/auto/dispatcher-exit-zero" "0" "$DRC"
-    assert_eq "k-jobs/auto/status-pass" "pass" "$(yaml_field status)"
-    assert_eq "k-jobs/auto/exit-code-zero" "0" "$(yaml_field exit_code)"
-    assert_eq "k-jobs/auto/all-four-ran" "4" "$(started)"
+    assert_eq "k-lanes/omitted/dispatcher-exit-zero" "0" "$DRC"
+    assert_eq "k-lanes/omitted/status-pass" "pass" "$(yaml_field status)"
+    assert_eq "k-lanes/omitted/exit-code-zero" "0" "$(yaml_field exit_code)"
+    assert_eq "k-lanes/omitted/all-four-ran" "4" "$(started)"
     if printf '%s\n' "$DOUT" | grep -qE '^RUN_CONTRACT: PASS=4 FAIL=0 SKIP=0 EXECUTED=4 UNRUNNABLE=0 TIMEOUT=0$'; then
-        pass "k-jobs/auto/contract-rendered"
-    else fail "k-jobs/auto/contract-rendered" \
+        pass "k-lanes/omitted/contract-rendered"
+    else fail "k-lanes/omitted/contract-rendered" \
         "the worker did not render 'RUN_CONTRACT: PASS=4 FAIL=0 SKIP=0 EXECUTED=4 UNRUNNABLE=0 TIMEOUT=0'"; fi
-    # An absent `jobs` is a deferral, not a number: the worker adds no -j and the
-    # suite resolves `auto` itself (no cache here, so the conservative 4).
+    # An absent `lanes` is a deferral, not a number: the worker adds no --lanes and
+    # the suite resolves its own width (no lanes lib copied here, so the built-in 4).
     case "$line" in
-        *" -j "*) fail "k-jobs/auto/argv-omits-explicit-jobs" \
-                       "an absent jobs field must not be turned into a concrete -j <n>" ;;
-        *) pass "k-jobs/auto/argv-omits-explicit-jobs" ;;
+        *" --lanes"*) fail "k-lanes/omitted/argv-omits-explicit-lanes" \
+                          "an absent lanes field must not be turned into a concrete --lanes <n>" ;;
+        *) pass "k-lanes/omitted/argv-omits-explicit-lanes" ;;
     esac
-    if [ "$(overlaps)" -ge 1 ]; then pass "k-jobs/auto/auto-still-runs-in-parallel"
-    else fail "k-jobs/auto/auto-still-runs-in-parallel" \
-        "with no jobs field the suite must still resolve auto to a parallel width"; fi
+    if [ "$(overlaps)" -ge 1 ]; then pass "k-lanes/omitted/still-runs-in-parallel"
+    else fail "k-lanes/omitted/still-runs-in-parallel" \
+        "with no lanes field the suite must still resolve a parallel width"; fi
     # max(30, 60 - 5): the suite must give up before the worker's own budget does.
     case "$line" in
-        *" --deadline 55 "*) pass "k-jobs/auto/argv-carries-deadline" ;;
-        *) fail "k-jobs/auto/argv-carries-deadline" \
+        *" --deadline 55 "*) pass "k-lanes/omitted/argv-carries-deadline" ;;
+        *) fail "k-lanes/omitted/argv-carries-deadline" \
                "expected '--deadline 55' from timeout_seconds=60" ;;
     esac
 }
 
 # ===========================================================================
-# 4. Out-of-domain jobs values are rejected by capability.js, and the rejection
+# 4. Out-of-domain lanes values are rejected by capability.js, and the rejection
 #    happens BEFORE anything is executed.
 # ===========================================================================
 case_rejections() {
@@ -207,32 +215,44 @@ case_rejections() {
         case "$name" in \#*) continue ;; esac
         name="$(echo "$name" | xargs)"
         dispatch "reject-$name" "{\"cwd\":\"$LINKED\",\"test_args\":[$TEST_ARGS],\"timeout_seconds\":60,$json}"
-        assert_eq "k-jobs/reject/$name/status-runner-error" "runner-error" "$(yaml_field status)"
-        assert_eq "k-jobs/reject/$name/exit-code-minus-one" "-1" "$(yaml_field exit_code)"
-        assert_eq "k-jobs/reject/$name/dispatcher-exit-zero" "0" "$DRC"
-        assert_eq "k-jobs/reject/$name/runner-never-started" "0" \
-            "$(wc -l < "$ARGV_LOG" | tr -d ' ')"
-        assert_eq "k-jobs/reject/$name/no-test-executed" "0" "$(started)"
-        # Which wall rejects moves once `jobs` is declared (structure accepts the
+        assert_rejected_before_run "k-lanes/reject/$name"
+        # Which wall rejects moves once `lanes` is declared (structure accepts the
         # key, capability rejects the value), so the assertion is on the two
         # invariants that do not move: a wall said no, and it named the field.
         if printf '%s\n' "$DOUT" | grep -qE "^summary: .*(capability|payload):" \
-            && printf '%s\n' "$DOUT" | grep -q 'jobs'; then
-            pass "k-jobs/reject/$name/rejection-names-the-jobs-field"
-        else fail "k-jobs/reject/$name/rejection-names-the-jobs-field" \
-            "the rejection summary must come from a validation wall and name 'jobs'"; fi
+            && printf '%s\n' "$DOUT" | grep -q 'lanes'; then
+            pass "k-lanes/reject/$name/rejection-names-the-lanes-field"
+        else fail "k-lanes/reject/$name/rejection-names-the-lanes-field" \
+            "the rejection summary must come from a validation wall and name 'lanes'"; fi
     done <<TABLE
-jobs-zero   | "jobs":0
-jobs-string | "jobs":"4"
-jobs-huge   | "jobs":99999
-jobs-float  | "jobs":2.5
+lanes-zero   | "lanes":0
+lanes-string | "lanes":"4"
+lanes-huge   | "lanes":99999
+lanes-float  | "lanes":2.5
 TABLE
 }
 
-case_jobs_one
-case_jobs_four
-case_jobs_omitted
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+# ===========================================================================
+# 5. The retired `jobs` field is an unknown field, not an alias of `lanes`
+# ===========================================================================
+case_retired_field() {
+    dispatch "retired" "{\"cwd\":\"$LINKED\",\"test_args\":[$TEST_ARGS],\"timeout_seconds\":60,\"jobs\":1}"
+    assert_rejected_before_run "k-lanes/retired-field"
+    # The summary is a YAML single-quoted scalar, so the message's quotes arrive doubled.
+    if printf '%s\n' "$DOUT" | grep -qE "^summary: .*unknown field ''jobs''"; then
+        pass "k-lanes/retired-field/names-unknown-field"
+    else fail "k-lanes/retired-field/names-unknown-field" \
+        "a payload carrying the retired 'jobs' field must be refused with \"unknown field 'jobs'\" in the summary"; fi
+}
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
+
+case_lanes_one
+case_lanes_four
+case_lanes_omitted
 case_rejections
+case_retired_field
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"

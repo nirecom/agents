@@ -54,11 +54,16 @@ run_with_timeout() {
 # `-u NAME` flag must precede every pass-through assignment. The array below is
 # always splatted FIRST for exactly that reason; senv() is the same rule for
 # call sites that do not already build an `env` invocation of their own.
-AMBIENT_ENV_FLAGS=(-u TEST_MAX_JOBS_PER_RUN -u TEST_MAX_JOBS_PER_HOST -u RUN_ALL_DEADLINE
-                   -u RUN_ALL_PROGRESS -u RUN_ALL_REAP -u FEATURE_644_PHASE)
-AMBIENT_VARS="TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
+AMBIENT_ENV_FLAGS=(-u TEST_MAX_LANES_PER_HOST -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP -u FEATURE_644_PHASE)
+AMBIENT_VARS="TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
+AMBIENT_HOSTILE=(TEST_MAX_LANES_PER_HOST=99 RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=verbose RUN_ALL_REAP=off FEATURE_644_PHASE=6)
 senv() { env "${AMBIENT_ENV_FLAGS[@]}" "$@"; }
-unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+for _v in TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_MAINTENANCE; do AMBIENT_ENV_FLAGS+=(-u "$_v"); AMBIENT_VARS+=" $_v"; unset "$_v"; done
+AMBIENT_HOSTILE+=(TEST_MAX_JOBS_PER_RUN=99 TEST_MAX_JOBS_PER_HOST=99)
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 
 if [ ! -f "$DISPATCH_JS" ] || [ ! -f "$PRELOAD" ]; then
     fail "0: fixture prerequisites missing" "dispatcher=$DISPATCH_JS stub=$PRELOAD"
@@ -224,7 +229,7 @@ group_bounds() {
 
 # The worker owns two argv positions of its own (#1832): a `--deadline` derived
 # from the caller's timeout budget, so the suite gives up before the worker does,
-# and an optional `-j <n>` from the `jobs` payload field. Both sit AHEAD of
+# and an optional `--lanes <n>` from the `lanes` payload field. Both sit AHEAD of
 # test_args, which still reach the suite byte-for-byte and in order.
 argv_of() {
     node -e '
@@ -254,10 +259,10 @@ const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8").trim().split("\n")[0]
 process.stdout.write(String(r.script));
 ' "$(nodepath "$CALLLOG")")"
 
-    p="$(write_payload tr-jobs "{\"cwd\":\"$MAIN\",\"test_args\":[\"tests/one.sh\"],\"timeout_seconds\":30,\"jobs\":1}")"
+    p="$(write_payload tr-lanes "{\"cwd\":\"$MAIN\",\"test_args\":[\"tests/one.sh\"],\"timeout_seconds\":30,\"lanes\":1}")"
     set_run 0 "Results: PASS=1  FAIL=0  SKIP=0"
     dispatch_tr "$MAIN" "$p"
-    assert_eq "args/jobs-becomes-dash-j" "--deadline 30 -j 1 tests/one.sh" "$(argv_of)"
+    assert_eq "args/lanes-becomes-lanes-flag" "--deadline 30 --lanes 1 tests/one.sh" "$(argv_of)"
 }
 
 # ===========================================================================
@@ -378,32 +383,26 @@ group_ambient_sanitized() {
             "$AMBIENT_VARS"
     } > "$probe"
 
-    want="TEST_MAX_JOBS_PER_RUN=[<unset>]
-TEST_MAX_JOBS_PER_HOST=[<unset>]
-RUN_ALL_DEADLINE=[<unset>]
-RUN_ALL_PROGRESS=[<unset>]
-RUN_ALL_REAP=[<unset>]
-FEATURE_644_PHASE=[<unset>]
+    # Every scrubbed name is exported with a hostile value below, and every one must arrive unset.
+    want="$(for v in $AMBIENT_VARS; do printf '%s=[<unset>]\n' "$v"; done)
 WORKFLOW_PLANS_DIR=[$PLANS]"
     # Same funnel dispatch_tr uses, probe substituted for node: every `-u` flag
     # precedes every NAME=VALUE, because GNU env stops parsing options at the
-    # first assignment and would otherwise treat `-u TEST_MAX_JOBS_PER_RUN` as a command.
+    # first assignment and would otherwise treat `-u TEST_MAX_LANES_PER_HOST` as a command.
     out="$(
-        export TEST_MAX_JOBS_PER_RUN=99 TEST_MAX_JOBS_PER_HOST=99 RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=verbose \
-               RUN_ALL_REAP=off FEATURE_644_PHASE=6
+        for v in $AMBIENT_VARS; do export "$v=hostile"; done
         run_with_timeout 30 env "${AMBIENT_ENV_FLAGS[@]}" "WORKFLOW_PLANS_DIR=$PLANS" \
             bash "$probe" 2>&1
     )"
     assert_eq "ambient/hostile-values-never-reach-the-child" "$want" "$out"
 
     # And the verdict itself is indifferent to them.
-    export TEST_MAX_JOBS_PER_RUN=99 TEST_MAX_JOBS_PER_HOST=99 RUN_ALL_DEADLINE=1 \
-           RUN_ALL_PROGRESS=verbose RUN_ALL_REAP=off FEATURE_644_PHASE=6
+    export "${AMBIENT_HOSTILE[@]}"
     set_run 0 "Results: PASS=3  FAIL=0  SKIP=1"
     dispatch_tr "$MAIN" "$PAYLOAD"
     assert_eq "ambient/verdict-unchanged-under-hostile-ambient" \
         "pass|PASS=3 FAIL=0 SKIP=1" "$(field_of status)|$(field_of summary)"
-    unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+    unset $AMBIENT_VARS
 }
 
 # ===========================================================================

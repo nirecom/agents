@@ -55,12 +55,12 @@ ha_launched() {
     bash "$RWT" 120 "$@")
 }
 
-# ha_run_all <stdout-var-prefix> <test...> — tests/run-all.sh -j 1 over the fixture tests; sets
+# ha_run_all <stdout-var-prefix> <test...> — tests/run-all.sh --lanes 1 over the fixture tests; sets
 # <prefix>_OUT (stdout), <prefix>_ERR (stderr) and <prefix>_RC.
 ha_run_all() {
   local p="$1" errf="$TMP_ROOT/$1.err" out rc
   shift
-  out="$(ha_launched bash "$ROOT_N/tests/run-all.sh" -j 1 "$@" 2>"$errf")"
+  out="$(ha_launched bash "$ROOT_N/tests/run-all.sh" --lanes 1 "$@" 2>"$errf")"
   rc=$?
   printf -v "${p}_OUT" '%s' "$out"
   printf -v "${p}_ERR" '%s' "$(cat "$errf" 2>/dev/null || true)"

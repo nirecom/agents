@@ -6,7 +6,7 @@
 # WHY (CPR-WPH): g-calibrator.sh only greps the calibrator's literal filename, which passes for
 # any indirect invocation; four layered sentinels (L1 measure-cmd seam, L2 BASH_ENV script-path
 # log, L3 PATH shim, L4 cache byte-diff) prove it behaviourally instead, over absent/corrupt/
-# host/v1/os-version-stale, v3, legacy-v2, never-ask-file, host-pin and RUN_CALIBRATION=1. Temp fixtures isolate the cache
+# host/v1/os-version-stale, v4, v3, legacy-v2, never-ask-file, host-pin and RUN_CALIBRATION=1. Temp fixtures isolate the cache
 # dir and TESTS_DIR; the closing case re-checks the real ~/.claude/run-all. TL3 gap: a real CI
 # wrapper outside tests/run-all.sh, mitigated by bin/check-verification-gate.sh.
 
@@ -91,7 +91,7 @@ printf '%s\n' "\${0:-}" >> "$SCRIPT_LOG" 2>/dev/null
 true
 PROBE_EOF
 
-# #2687: the logical CPU count caps max jobs per host; pin it on the same PATH dir (16 > 6).
+# #2687: the logical CPU count caps max lanes per host; pin it on the same PATH dir (16 > 6).
 printf '#!/usr/bin/env bash\necho 16\n' > "$SHIM_DIR/nproc"
 printf '#!/usr/bin/env bash\necho 16\n' > "$SHIM_DIR/getconf"
 
@@ -99,21 +99,25 @@ chmod +x "$SENT_MEASURE" "$SENT_SHIM" "$SHIM_DIR/nproc" "$SHIM_DIR/getconf" 2>/d
 
 # --- drivers ----------------------------------------------------------------
 R_OUT=""; R_ERR=""; R_RC=0
-# run_runner <cal-env-mode> [host-pin|-] — a normal `-j auto` run with all sentinels armed;
-# `-` (default) leaves TEST_MAX_JOBS_PER_HOST unset, so the record is read (#2687).
+# run_runner <cal-env-mode> [host-pin|-] — a normal run with all sentinels armed;
+# `-` (default) leaves TEST_MAX_LANES_PER_HOST unset, so the record is read (#2687).
 run_runner() {
     local mode="$1" pin="${2:--}"
-    local envs
+    local envs unsets
     envs=("RUN_ALL_CACHE_DIR=$CACHE_DIR" "TESTS_DIR=$FX"
           "RUN_ALL_CALIBRATION_MEASURE_CMD=$SENT_MEASURE"
           "BASH_ENV=$PROBE" "PATH=$SHIM_DIR:$PATH" "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE")
-    [ "$pin" = "-" ] || envs+=("TEST_MAX_JOBS_PER_HOST=$pin")
+    [ "$pin" = "-" ] || envs+=("TEST_MAX_LANES_PER_HOST=$pin")
     [ "$mode" = "forced" ] && envs+=("RUN_CALIBRATION=1")
     R_RC=0
     : > "$TMPD/stderr.txt"
-    envs+=("RUN_ALL_CONFIG_VAR_CMD=$TMPD/absent-get-config-var")
-    R_OUT="$(run_with_timeout 90 env -u TEST_LANES -u TEST_LANES_HELD -u TEST_MAX_JOBS_PER_RUN \
-        -u TEST_MAX_JOBS_PER_HOST "${envs[@]}" bash "$RUNNER" -j auto "$FX/t1.sh" \
+    envs+=("RUN_ALL_CONFIG_VAR_CMD=$TMPD/absent-get-config-var" "RUN_ALL_RETIRED_KEYS_CMD=true")
+    unsets=(-u TEST_LANES -u TEST_LANES_HELD -u TEST_MAX_LANES_PER_HOST)
+    # --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+    unsets+=(-u TEST_MAX_JOBS_PER_RUN -u TEST_MAX_JOBS_PER_HOST -u AUTO_CONFIG_TEST_MAX_JOBS)
+    # --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
+    R_OUT="$(run_with_timeout 90 env "${unsets[@]}" "${envs[@]}" bash "$RUNNER" "$FX/t1.sh" \
         2>"$TMPD/stderr.txt")" || R_RC=$?
     R_ERR="$(cat "$TMPD/stderr.txt")"
 }
@@ -123,7 +127,7 @@ lanes_line() { printf '%s\n' "$R_ERR" | grep -E '^\[run-all\] lanes: ' | head -1
 reason_token() {
     local line t
     line="$(lanes_line)"
-    for t in missing malformed host-mismatch schema-mismatch bad-os bad-max-jobs-per-host \
+    for t in missing malformed host-mismatch schema-mismatch bad-os bad-max-lanes-per-host \
              unknown-key duplicate-key; do
         case " $line " in *[!a-z-]"$t"[!a-z-]*) printf '%s' "$t"; return 0 ;; esac
     done
@@ -144,9 +148,17 @@ calibrator_traces() {
 
 arm_sentinels() { : > "$CAL_LOG"; : > "$SCRIPT_LOG"; }
 
-# gen_cache <host_id> <os> — a v3 record (#2687) with max_jobs_per_host=6, measured at the
+# gen_cache <host_id> <os> — a v4 record (#2687) with max_lanes_per_host=6, measured at the
 # pinned logical CPU count 16 below a user-set ladder top (no recalibrate advice applies).
 gen_cache() {
+    printf 'schema=4\nhost_id=%s\nos=%s\nmax_lanes_per_host=6\nmeasured_at=%s\nsample_size=24\nrepeat=3\n' \
+        "$1" "$2" "$MEASURED_AT"
+    printf 'logical_cpu_count=16\nmax_width_measured=8\nwidth_limit=widths\n'
+}
+# --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: every host using this repository has a schema-4 parallelism record
+# gen_cache_v3 <host_id> <os> — the pre-rename v3 record, still accepted without advice (C3-1).
+gen_cache_v3() {
     printf 'schema=3\nhost_id=%s\nos=%s\nmax_jobs_per_host=6\nmeasured_at=%s\nsample_size=24\nrepeat=3\n' \
         "$1" "$2" "$MEASURED_AT"
     printf 'logical_cpu_count=16\nmax_width_measured=8\nwidth_limit=jobs-list\n'
@@ -161,6 +173,7 @@ gen_cache_v1() {
     printf 'schema=1\nhost_id=%s\ncount_bucket=1\njobs=6\nmeasured_at=%s\nsample_size=24\nrepeat=3\n' \
         "$1" "$MEASURED_AT"
 }
+# --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
 
 REAL_HOST=""; REAL_OS=""; OTHER_OS=""
 lib_eval() {
@@ -207,7 +220,7 @@ case_no_auto_calibration() {
                 absent)  : ;;
                 corrupt) printf 'this is not a key value file\nstill not one\n' > "$CACHE_FILE" ;;
                 host)    gen_cache "$BOGUS_HOST" "Windows/10.0.26300" > "$CACHE_FILE" ;;
-                v1|osdiff|v3|legacy|neverask)
+                v1|osdiff|v4|v3|legacy|neverask)
                     if ! resolve_host; then
                         for inv in sentinel-never-fired reason source run-exit-zero \
                                    one-contract cache-not-self-healed; do
@@ -218,7 +231,8 @@ case_no_auto_calibration() {
                     case "$state" in
                         v1)       gen_cache_v1 "$REAL_HOST" > "$CACHE_FILE" ;;
                         osdiff)   gen_cache "$REAL_HOST" "$OTHER_OS" > "$CACHE_FILE" ;;
-                        v3)       gen_cache "$REAL_HOST" "$REAL_OS" > "$CACHE_FILE" ;;
+                        v4)       gen_cache "$REAL_HOST" "$REAL_OS" > "$CACHE_FILE" ;;
+                        v3)       gen_cache_v3 "$REAL_HOST" "$REAL_OS" > "$CACHE_FILE" ;;
                         legacy)   gen_cache_v2 "$REAL_HOST" "$REAL_OS" > "$CACHE_FILE" ;;
                         # #2687: a never-ask record left on disk is neither read nor deleted.
                         neverask) printf 'schema=1\nhost_id=%s\nrecorded_at=%s\n' "$REAL_HOST" "$MEASURED_AT" > "$NEVER_ASK_FILE" ;;
@@ -236,8 +250,8 @@ case_no_auto_calibration() {
             if [ "$want" = "measured" ]; then
                 assert_eq "$row/reason" "(no-notice)" "$(reason_token)"
                 case "$(lanes_line)" in
-                    *"max jobs per host 6, source measured"*) pass "$row/source" ;;
-                    *) fail "$row/source" "want 'max jobs per host 6, source measured', got [$(lanes_line)]" ;;
+                    *"max lanes per host 6, source measured"*) pass "$row/source" ;;
+                    *) fail "$row/source" "want 'max lanes per host 6, source measured', got [$(lanes_line)]" ;;
                 esac
             elif [ "$want" = "pinned" ]; then
                 # A host pin wins: the record is not read, and no calibration hint (#2687).
@@ -246,8 +260,8 @@ case_no_auto_calibration() {
                     *) pass "$row/reason" ;;
                 esac
                 case "$(lanes_line)" in
-                    *"max jobs per host $pin, source env"*) pass "$row/source" ;;
-                    *) fail "$row/source" "want 'max jobs per host $pin, source env' under a host pin, got [$(lanes_line)]" ;;
+                    *"max lanes per host $pin, source env"*) pass "$row/source" ;;
+                    *) fail "$row/source" "want 'max lanes per host $pin, source env' under a host pin, got [$(lanes_line)]" ;;
                 esac
             elif [ "$want" = "missing-hint" ]; then
                 assert_eq "$row/reason" "missing" "$(reason_token)"
@@ -265,14 +279,14 @@ case_no_auto_calibration() {
                     *) fail "$row/reason" "want the re-calibration advice on the lanes: line, got [$(lanes_line)]" ;;
                 esac
                 case "$(lanes_line)" in
-                    *"max jobs per host 6, source measured"*) pass "$row/source" ;;
-                    *) fail "$row/source" "want 'max jobs per host 6, source measured' on the lanes: line" ;;
+                    *"max lanes per host 6, source measured"*) pass "$row/source" ;;
+                    *) fail "$row/source" "want 'max lanes per host 6, source measured' on the lanes: line" ;;
                 esac
             else
                 assert_eq "$row/reason" "$want" "$(reason_token)"
                 case "$(lanes_line)" in
-                    *"max jobs per host 4, source default"*) pass "$row/source" ;;
-                    *) fail "$row/source" "want the lanes: line to fall back to 'max jobs per host 4, source default'" ;;
+                    *"max lanes per host 4, source default"*) pass "$row/source" ;;
+                    *) fail "$row/source" "want the lanes: line to fall back to 'max lanes per host 4, source default'" ;;
                 esac
             fi
             assert_eq "$row/run-exit-zero" "0" "$R_RC"
@@ -292,9 +306,13 @@ corrupt-cache      | corrupt     | malformed                   | -
 stale-host         | host        | host-mismatch               | -
 v1-schema          | v1          | schema-mismatch             | -
 os-version         | osdiff      | advice                      | -
+v4-record          | v4          | measured                    | -
+# --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: every host using this repository has a schema-4 parallelism record
 v3-record          | v3          | measured                    | -
+# --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
 legacy-v2-record   | legacy      | measured                    | -
-host-pin           | v3          | pinned                      | 5
+host-pin           | v4          | pinned                      | 5
 host-pin-nc        | absent      | pinned                      | 5
 never-ask-ignored  | neverask    | missing-hint                | -
 TABLE
@@ -348,7 +366,7 @@ case_explicit_run_gate() {
         [ "$value" != "<UNSET>" ] && envs+=("RUN_CALIBRATION=$value")
         rc=0
         run_with_timeout 60 env "${envs[@]}" bash "$CAL" \
-            --sample 4 --jobs-list "1 2" --repeat 3 --warmup 0 >/dev/null 2>&1 || rc=$?
+            --sample 4 --widths "1 2" --repeat 3 --warmup 0 >/dev/null 2>&1 || rc=$?
         assert_eq "g3-cal/gate/$name/exits-77" "77" "$rc"
         entries="$(ls -A "$gate_dir" 2>/dev/null | tr '\n' ' ')"
         assert_eq "g3-cal/gate/$name/writes-nothing" "" "$entries"

@@ -2,7 +2,7 @@
 # bin/test-lanes-status.sh — list the host-wide test lanes (#2455) and who holds them.
 # Read-only: never reclaims, never creates slots/. Design: docs/architecture/claude-code/test-host-lanes.md.
 # Usage: bash bin/test-lanes-status.sh [-h|--help]
-# Output: `max_jobs_per_host=<N> source=<env|dotenv|measured|default> [record=<reason>]
+# Output: `max_lanes_per_host=<N> source=<env|dotenv|measured|default> [record=<reason>]
 #   [measured_on=<os> now=<os>] runs=<n>`, load/sample (`load state=none` or `load state=
 #   ... pool=`, #2692) then `load is the run-all lane allocation sample`, one `lane.<i>` row
 #   (kind pid env age_s state) per lane or `no test lanes held`, then one `run.<k>` row per presence

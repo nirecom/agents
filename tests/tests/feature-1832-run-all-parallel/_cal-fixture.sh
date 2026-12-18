@@ -43,10 +43,15 @@ cf_init() {
     export WORKFLOW_PLANS_DIR="$CF_T/plans"
     rm -rf "$CF_PRE_ISO"
     unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
-    unset TEST_LANES TEST_LANES_HELD TEST_LANES_BUDGET TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN \
-          RUN_ALL_JOBS RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_LANES_LIB RUN_ALL_DURATIONS_LIB \
+    unset TEST_LANES TEST_LANES_HELD TEST_LANES_BUDGET TEST_MAX_LANES_PER_HOST \
+          RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_LANES_LIB RUN_ALL_DURATIONS_LIB \
           RUN_ALL_CALIBRATION_MEASURE_CMD RUN_CALIBRATION TESTS_DIR 2>/dev/null || true
+    # --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+    unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE 2>/dev/null || true
+    # --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
     export RUN_ALL_CONFIG_VAR_CMD="$CF_T/no-such-config-resolver"
+    export RUN_ALL_RETIRED_KEYS_CMD=true
     export RUN_ALL_CACHE_DIR="$CF_T/home-cache"
     trap cf_cleanup EXIT
 }
@@ -221,7 +226,8 @@ cf_cpu_shim() {
 # CF_PATH_PREFIX (optional, e.g. a cf_cpu_shim dir) is prepended to the child's PATH.
 cf_run() {
     local suite="$1" real="$2" stub="$3"; shift 3
-    local -a e=("RUN_ALL_CACHE_DIR=$real" "TESTS_DIR=$suite" "RUN_ALL_CONFIG_VAR_CMD=$CF_T/no-such-config-resolver")
+    local -a e=("RUN_ALL_CACHE_DIR=$real" "TESTS_DIR=$suite" "RUN_ALL_CONFIG_VAR_CMD=$CF_T/no-such-config-resolver"
+        "RUN_ALL_RETIRED_KEYS_CMD=true")
     [ -n "${CF_PATH_PREFIX:-}" ] && e+=("PATH=$CF_PATH_PREFIX:$PATH")
     # A shim dir pins the whole lookup chain: NUMBER_OF_PROCESSORS is the last fallback.
     [ -n "${CF_PATH_PREFIX:-}" ] && e+=("NUMBER_OF_PROCESSORS=")
@@ -254,7 +260,7 @@ cf_inconclusive() {
 }
 
 cf_selected() {
-    printf '%s\n%s\n' "$CF_OUT" "$CF_ERR" | sed -n 's/.*calibrate: selected max jobs per host \([0-9][0-9]*\) .*/\1/p' | tail -n 1
+    printf '%s\n%s\n' "$CF_OUT" "$CF_ERR" | sed -n 's/.*calibrate: selected max lanes per host \([0-9][0-9]*\) .*/\1/p' | tail -n 1
 }
 
 # cf_lane_holder <real> alive|stale — the owner/hb format bin/lib/test-host-lanes.sh reads.

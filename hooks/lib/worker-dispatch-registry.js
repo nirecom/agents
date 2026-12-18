@@ -115,10 +115,12 @@ const workers = {
       // an absolute path or a `../` climb selects a script outside the validated
       // family worktree — the one field that would contradict capability.js's rule
       // that a value which can name a file must be tied to an anchor.
-      test_args: { type: "rel-path-arg[]", required: false, default: [], maxItems: 64 },
+      // Budget B: measured on Windows the worst-case-quoted args launched up to T=33474
+      // (tests/feature-1643-worker-dispatch-lib/argv-measure.js); T >= 30000+297+1000, so B=30000.
+      test_args: { type: "rel-path-arg[]", required: false, default: [], maxItems: 256, maxCommandLineChars: 30000 },
       // Validated scalar becomes argv, never caller text. No default — omitted,
-      // the suite's own `-j auto` applies.
-      jobs: { type: "int", required: false, min: 1, max: 1024 },
+      // the run has no per-run limit and the host lane pool bounds it.
+      lanes: { type: "int", required: false, min: 1, max: 1024 },
       // The ceiling bounds a runaway child, not a normal run. 3600 was below the
       // real cost of a full `--all` sweep with RUN_TL3=on (real `claude -p` seams),
       // so the only way to request one was a request the dispatcher would kill.

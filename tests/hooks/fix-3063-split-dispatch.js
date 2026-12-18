@@ -79,12 +79,12 @@ caseBegin("lone-unknown-pass-stays-open", "hooks/workflow-run-tests/run-parts.js
 test("lone-unknown-pass-stays-open", () => noNewFailures(fails, selection.loneUnknownPassStaysOpen));
 caseEnd();
 
-caseBegin("jobs-only-run-is-full", "hooks/workflow-run-tests/run-parts.js");
-test("jobs-only-run-is-full", () => noNewFailures(fails, selection.jobsOnlyRunIsFull));
+caseBegin("lanes-only-run-is-full", "hooks/workflow-run-tests/run-parts.js");
+test("lanes-only-run-is-full", () => noNewFailures(fails, selection.lanesOnlyRunIsFull));
 caseEnd();
 
-caseBegin("jobs-with-path-is-proven", "hooks/workflow-run-tests/run-parts.js");
-test("jobs-with-path-is-proven", () => noNewFailures(fails, selection.jobsWithPathIsProven));
+caseBegin("lanes-with-path-is-proven", "hooks/workflow-run-tests/run-parts.js");
+test("lanes-with-path-is-proven", () => noNewFailures(fails, selection.lanesWithPathIsProven));
 caseEnd();
 
 caseBegin("unprovable-run-all-options-are-unknown", "hooks/workflow-run-tests/run-parts.js");

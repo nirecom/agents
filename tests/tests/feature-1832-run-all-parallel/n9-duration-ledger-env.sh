@@ -46,7 +46,7 @@ VP_OUT="$FX_TMP_ROOT/vp.out"; VP_ERR="$FX_TMP_ROOT/vp.err"
 
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$V" 120 "$V_OUT" "$V_ERR" -j 2 --all
+fx_exec "$V" 120 "$V_OUT" "$V_ERR" --lanes 2 --all
 V_EXEC="$(fx_contract_field "$V_OUT" EXECUTED)"
 
 if [ "$V_EXEC" = "2" ]; then

@@ -89,10 +89,14 @@ fx_cleanup() {
 # Fixture isolation (rules/test/fixture-isolation.md): cache/workflow/plans dirs live in
 # the temp tree; inherited session ids are dropped so no hook resolves the live session.
 
-# fx_init snapshots and drops ambient control vars (e.g. inherited TEST_MAX_JOBS_PER_RUN) so a case's
+# fx_init snapshots and drops ambient control vars (e.g. an inherited TEST_MAX_LANES_PER_HOST) so a case's
 # own intent isn't silently overridden; anything set AFTER fx_init is caller intent and reaches the child untouched.
 
-FX_CONTROL_VARS="TEST_MAX_JOBS_PER_RUN RUN_ALL_CONFIG_VAR_CMD RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP RUN_ALL_WAITN_PROBE FEATURE_644_PHASE RUN_ALL_DURATIONS_LIB TEST_LANES TEST_MAX_JOBS_PER_HOST TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP RUN_ALL_LANES_LIB FIND_TESTS_CORPUS_CACHE TEST_LANES_LOAD_PROBE_CMD"
+FX_CONTROL_VARS="RUN_ALL_CONFIG_VAR_CMD RUN_ALL_RETIRED_KEYS_CMD RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP RUN_ALL_WAITN_PROBE FEATURE_644_PHASE RUN_ALL_DURATIONS_LIB TEST_LANES TEST_MAX_LANES_PER_HOST TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP RUN_ALL_LANES_LIB FIND_TESTS_CORPUS_CACHE TEST_LANES_LOAD_PROBE_CMD"
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+FX_CONTROL_VARS="$FX_CONTROL_VARS TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE"
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 FX_DROPPED_CONTROLS=""
 
 # Ledger tuning and output variables. These are NOT pinnable intent: the ledger cases source
@@ -153,6 +157,8 @@ fx_init() {
     . "$FX_REPO_ROOT/tests/lib/load-sample2-fixture.sh"
     ls2_idle_probe "$FX_TMP_ROOT/idle-probe"
     export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
+    # #2687: the retired-keys helper would read the user's real .env; a silent stub keeps it out.
+    export RUN_ALL_RETIRED_KEYS_CMD=true
     trap fx_cleanup EXIT
     echo "=== $FX_CASE_NAME ==="
     [ -n "$FX_DROPPED_CONTROLS" ] && \
@@ -246,12 +252,14 @@ fx_new_root() {
     # ... and for #2079 S7b consolidation: without it the fixture silently never consolidates.
     cp "$FX_REPO_ROOT/bin/lib/run-all-durations-consolidate.sh" "$root/bin/lib/run-all-durations-consolidate.sh" 2>/dev/null || true
     fx_add_repo_settings "$root"
-    # Lanes are opt-in (#2455) so every pre-existing fixture keeps its unleased -j.
+    # Lanes are opt-in (#2455) so every pre-existing fixture keeps its unleased --lanes width.
     if [ "${FX_WITH_LANES:-0}" = "1" ]; then
         cp "$FX_REPO_ROOT/bin/lib/test-host-lanes.sh" "$root/bin/lib/test-host-lanes.sh" 2>/dev/null || true
-        # #2687: the lanes lib sources these siblings from its own directory.
+        # #2687: the lanes lib sources these siblings from its own directory; a sibling absent from
+        # the checkout (test-host-retired-keys.* before its implementation) is skipped.
         local sib
-        for sib in test-host-lanes-share.sh test-host-load.sh test-host-load-probe.sh test-host-load-sample.sh test-host-alloc.sh test-host-lanes-status.sh; do
+        for sib in test-host-lanes-share.sh test-host-load.sh test-host-load-probe.sh test-host-load-sample.sh test-host-alloc.sh test-host-lanes-status.sh test-host-retired-keys.sh test-host-retired-keys.js; do
+            [ -f "$FX_REPO_ROOT/bin/lib/$sib" ] || continue
             cp "$FX_REPO_ROOT/bin/lib/$sib" "$root/bin/lib/$sib" 2>/dev/null || true
         done
     fi

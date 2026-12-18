@@ -325,11 +325,17 @@ mkdir -p "$WD_MAIN_RAW/tests"
 git -C "$WD_MAIN_RAW" init -q -b main
 git -C "$WD_MAIN_RAW" config core.hooksPath /dev/null
 printf '#!/usr/bin/env bash\nexit 0\n' >"$WD_MAIN_RAW/tests/run-all.sh"
+# The worker reads the tests section before it spawns anything (#2473); without it every row is runner-error.
+printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' >"$WD_MAIN_RAW/.agents.json"
 WD_MAIN="$(nodepath "$WD_MAIN_RAW")"
 WD_CANNED="$(nodepath "$TMPD/canned.json")"
 WD_PLAN="$(nodepath "$WORKFLOW_PLANS_DIR/tr.json")"
 printf '{"cwd":"%s","timeout_seconds":30}' "$WD_MAIN" >"$WORKFLOW_PLANS_DIR/tr.json"
-unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 
 # run_tr <exit> <stdout> — dispatches the worker over a canned suite run; output in DOUT.
 DOUT=""

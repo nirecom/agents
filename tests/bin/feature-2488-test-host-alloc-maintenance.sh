@@ -36,13 +36,19 @@ export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow"
 export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPDIR_BASE/transcripts"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DIR"
-unset CLAUDE_CODE_SESSION_ID TEST_LANES_CLASS TEST_MAX_JOBS_MAINTENANCE
+unset CLAUDE_CODE_SESSION_ID TEST_LANES_CLASS
 unset TEST_LANES_HELD TEST_LANES TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL
-unset TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN
+unset TEST_LANES_WAIT_CAP TEST_MAX_LANES_PER_HOST
 unset TEST_LANES_LOAD_PROBE_CMD RUN_ALL_LANES_LIB GIT_DIR GIT_WORK_TREE
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/default-cache"
 # A nonexistent resolver skips the .env layer, so the developer's real .env never decides a limit.
 export RUN_ALL_CONFIG_VAR_CMD="$TMPDIR_BASE/no-such-config-var-cmd"
+# The retired-keys check is a no-op here, so the developer's real .env never adds a warning.
+export RUN_ALL_RETIRED_KEYS_CMD=true
 NEUTRAL_DIR="$TMPDIR_BASE/neutral"
 mkdir -p "$NEUTRAL_DIR"
 sleep 600 &
@@ -54,20 +60,13 @@ grp_done() { :; }
 
 # maint <cache> <n> — mark run n's presence record as the maintenance class.
 maint() { printf 'class=maintenance\n' >> "$1/runs/run.$(tok "$2")/owner"; }
-# didx — the dedicated lane index: max(logical CPUs, 1024) + 1, whatever a run's max jobs per host.
+# didx — the dedicated lane index: max(logical CPUs, 1024) + 1, whatever a run's max lanes per host.
 didx() { local c; c="$("$CPU16/nproc")"; [ "$c" -ge 1024 ] || c=1024; printf '%s' "$((c + 1))"; }
 # field <row> <k> — the k-th word of a row.
 field() { local -a w; read -r -a w <<< "$1"; printf '%s' "${w[$(($2 - 1))]:-}"; }
 SW_SNIP='_THL_LEASE_WANT=15; _THL_LEASE_TOP=15; for t in $SW_TOKS; do THL_TOKEN="$t"; _thl_start_width; printf "sw.%s=%s\n" "$t" "$_THL_START_W"; done'
 # The index is read from stdout, else from the first numeric variable whose name says maint.
-IDX_SNIP='printf "mjph=%s\n" "$THL_MAX_JOBS_PER_HOST"; declare -F _thl_maint_lane_index >/dev/null 2>&1 || { echo "idx=missing"; exit 0; }; o="$(_thl_maint_lane_index 2>/dev/null)"; if [[ ! $o =~ ^[0-9]+$ ]]; then _thl_maint_lane_index >/dev/null 2>&1; for v in $(compgen -v); do case "$v" in *MAINT*|*maint*) [[ ${!v} =~ ^[0-9]+$ ]] && { o="${!v}"; break; } ;; esac; done; fi; printf "idx=%s\n" "$o"'
-
-case_begin "alloc-maintenance-cap" "bin/lib/test-host-alloc.sh"
-MC="$(new_cache)"
-al_run "$MC" 1; maint "$MC" 1
-al_drv "$MC" "$(new_snaps)" TEST_MAX_JOBS_MAINTENANCE=2 -- 'al_tick 1'
-expect_eq "a maintenance run alone stops at TEST_MAX_JOBS_MAINTENANCE=2, decided by maintenance-cap" "2 15 2 maintenance-cap" "$(trow 1 1)"
-case_end
+IDX_SNIP='printf "mlph=%s\n" "$THL_MAX_LANES_PER_HOST"; declare -F _thl_maint_lane_index >/dev/null 2>&1 || { echo "idx=missing"; exit 0; }; o="$(_thl_maint_lane_index 2>/dev/null)"; if [[ ! $o =~ ^[0-9]+$ ]]; then _thl_maint_lane_index >/dev/null 2>&1; for v in $(compgen -v); do case "$v" in *MAINT*|*maint*) [[ ${!v} =~ ^[0-9]+$ ]] && { o="${!v}"; break; } ;; esac; done; fi; printf "idx=%s\n" "$o"'
 
 case_begin "alloc-maintenance-yield" "bin/lib/test-host-alloc.sh"
 UC="$(new_cache)"
@@ -80,17 +79,6 @@ al_drv "$YC" "$(new_snaps)" -- 'al_tick 1'
 YIELD_ROW="$(trow 1 1)"
 expect_eq "the earlier maintenance run yields to the user run: its dedicated lane only" "1 15 1 maintenance-yield" "$YIELD_ROW"
 expect_eq "the user run's row is the row it gets alone" "$USER_ALONE" "$(trow 1 2)"
-case_end
-
-case_begin "alloc-maintenance-cap-invalid" "bin/lib/test-host-alloc.sh"
-for _v in 0 -1 x; do
-    IC="$(new_cache)"
-    al_run "$IC" 1; maint "$IC" 1
-    al_drv "$IC" "$(new_snaps)" "TEST_MAX_JOBS_MAINTENANCE=$_v" -- 'al_tick 1'
-    expect_eq "TEST_MAX_JOBS_MAINTENANCE=$_v falls back to the pool" "15" "$(field "$(trow 1 1)" 3)"
-    _wn="$(printf '%s\n' "$ERR" | grep -c 'TEST_MAX_JOBS_MAINTENANCE')"
-    if [ "$_wn" -ge 1 ]; then pass "TEST_MAX_JOBS_MAINTENANCE=$_v gives a warning naming it"; else fail "TEST_MAX_JOBS_MAINTENANCE=$_v gives a warning naming it" "err=$(printf '%q' "$ERR")"; fi
-done
 case_end
 
 case_begin "start-width-matches-row" "bin/lib/test-host-alloc.sh"
@@ -121,19 +109,19 @@ DC="$(new_cache)"
 al_run "$DC" 1; maint "$DC" 1; al_run "$DC" 2; maint "$DC" 2
 al_lanes "$DC" 2 1 1
 mk_slot "$DC" "$(didx)" "$LIVE_SLEEP" "$(tok 1)"
-al_drv "$DC" "$(new_snaps)" "TEST_MAX_JOBS_MAINTENANCE=1" -- 'al_tick 1'
+al_drv "$DC" "$(new_snaps)" -- 'al_tick 1'
 expect_eq "the second maintenance run's width is the 1 pool lane it holds, not 1 + a dedicated lane" "1" "$(field "$(trow 1 2)" 1)"
 case_end
 
 case_begin "dedicated-lane-index" "bin/lib/test-host-alloc.sh"
 for _h in 16 8; do
-    al_drv "$(new_cache)" "$(new_snaps)" "TEST_MAX_JOBS_PER_HOST=$_h" -- "$IDX_SNIP"
-    _ix="$(kv_of "$OUT" idx)"; _mj="$(kv_of "$OUT" mjph)"
-    expect_eq "max jobs per host $_h: the index is max(logical CPUs, 1024) + 1, the same for every cap" "$(didx)" "$_ix"
-    if [[ $_ix =~ ^[0-9]+$ && $_mj =~ ^[0-9]+$ ]] && [ "$_ix" -gt "$_mj" ]; then
-        pass "max jobs per host $_h: the index is outside the run-all and find-tests lanes 1..$_mj"
+    al_drv "$(new_cache)" "$(new_snaps)" "TEST_MAX_LANES_PER_HOST=$_h" -- "$IDX_SNIP"
+    _ix="$(kv_of "$OUT" idx)"; _ml="$(kv_of "$OUT" mlph)"
+    expect_eq "max lanes per host $_h: the index is max(logical CPUs, 1024) + 1, the same for every cap" "$(didx)" "$_ix"
+    if [[ $_ix =~ ^[0-9]+$ && $_ml =~ ^[0-9]+$ ]] && [ "$_ix" -gt "$_ml" ]; then
+        pass "max lanes per host $_h: the index is outside the run-all and find-tests lanes 1..$_ml"
     else
-        fail "max jobs per host $_h: the index is outside the run-all and find-tests lanes" "idx=$_ix mjph=$_mj"
+        fail "max lanes per host $_h: the index is outside the run-all and find-tests lanes" "idx=$_ix mlph=$_ml"
     fi
 done
 case_end
@@ -153,7 +141,7 @@ al_run "$NC" 1
 al_drv "$NC" "$(new_snaps)" -- 'thl_status'
 _l1="$(printf '%s\n' "$OUT" | head -n 1)"
 case "$_l1" in
-    "max_jobs_per_host=16 source=env"|"max_jobs_per_host=16 source=env "*) pass "status line 1 starts with the pin and its source" ;;
+    "max_lanes_per_host=16 source=env"|"max_lanes_per_host=16 source=env "*) pass "status line 1 starts with the pin and its source" ;;
     *) fail "status line 1 starts with the pin and its source" "line=$(printf '%q' "$_l1")" ;;
 esac
 case " $_l1" in

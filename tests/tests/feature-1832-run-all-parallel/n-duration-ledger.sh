@@ -64,7 +64,7 @@ CONF="$FX_CACHE_DIR/parallelism.conf"
 FX_LEDGER_KEEP=1
 fx_ledger_clear
 rm -f "$CONF" 2>/dev/null || true
-fx_exec "$W" 90 "$W_OUT" "$W_ERR" -j 2 --all
+fx_exec "$W" 90 "$W_OUT" "$W_ERR" --lanes 2 --all
 W_EXEC="$(fx_contract_field "$W_OUT" EXECUTED)"
 SEGS="$(fx_ledger_segments)"
 NAMES="$(seg_names)"
@@ -109,7 +109,7 @@ fi
 
 printf 'schema=1\njobs=3\n' > "$CONF"
 cp "$CONF" "$FX_TMP_ROOT/conf.before"
-fx_exec "$W" 90 "$W_OUT" "$W_ERR" -j 2 --all
+fx_exec "$W" 90 "$W_OUT" "$W_ERR" --lanes 2 --all
 if cmp -s "$CONF" "$FX_TMP_ROOT/conf.before"; then
     fx_pass "N3b. an existing parallelism.conf is byte-unchanged by a ledger-writing run"
 else
@@ -148,7 +148,7 @@ elif [ -z "$PREFIX" ] || [ -z "$N7_RID" ] || [ -z "$N7_ATTR" ]; then
     fx_fail "N7. cannot build the fixture: prefix='$PREFIX' repo-id='$N7_RID' attr='$N7_ATTR'"
 else
     plant_old "$PLANT"
-    fx_exec "$W" 90 "$W_OUT" "$W_ERR" -j 2 --all
+    fx_exec "$W" 90 "$W_OUT" "$W_ERR" --lanes 2 --all
     BASES=0; LEFT=0
     for f in "$(fx_ledger_dir)"/dur.*; do
         [ -f "$f" ] || continue
@@ -173,7 +173,7 @@ elif [ -z "$PREFIX" ]; then
 else
     plant_old "$PLANT"
     mkdir -p "$(fx_ledger_dir)/${PREFIX}${N7_DAY}T000000-1.closed.log"
-    fx_exec "$W" 90 "$W_OUT" "$W_ERR" -j 2 --all
+    fx_exec "$W" 90 "$W_OUT" "$W_ERR" --lanes 2 --all
     RC=$?
     NC="$(fx_count_contract "$W_OUT")"
     if [ "$RC" -eq 0 ] && [ "$NC" = "1" ]; then
@@ -189,7 +189,7 @@ fi
 # ===========================================================================
 fx_ledger_clear
 printf 'not a directory\n' > "$(fx_ledger_dir)"
-fx_exec "$W" 90 "$W_OUT" "$W_ERR" -j 2 --all
+fx_exec "$W" 90 "$W_OUT" "$W_ERR" --lanes 2 --all
 RC=$?
 NC="$(fx_count_contract "$W_OUT")"
 STRAY="$(grep -vc '^\[run-all\] ' "$W_ERR" 2>/dev/null || true)"
@@ -208,9 +208,9 @@ rm -f "$(fx_ledger_dir)" 2>/dev/null || true
 fx_ledger_clear
 C_OUT1="$FX_TMP_ROOT/c1.out"; C_ERR1="$FX_TMP_ROOT/c1.err"
 C_OUT2="$FX_TMP_ROOT/c2.out"; C_ERR2="$FX_TMP_ROOT/c2.err"
-fx_exec_bg "$W" "$C_OUT1" "$C_ERR1" -j 2 --all
+fx_exec_bg "$W" "$C_OUT1" "$C_ERR1" --lanes 2 --all
 PID1="$FX_BG_PID"
-fx_exec_bg "$W" "$C_OUT2" "$C_ERR2" -j 2 --all
+fx_exec_bg "$W" "$C_OUT2" "$C_ERR2" --lanes 2 --all
 PID2="$FX_BG_PID"
 wait "$PID1" 2>/dev/null
 wait "$PID2" 2>/dev/null
@@ -248,7 +248,7 @@ chmod +x "$(fx_dummy_dir "$SP")/with space.sh" 2>/dev/null || true
 
 SP_OUT="$FX_TMP_ROOT/sp.out"; SP_ERR="$FX_TMP_ROOT/sp.err"
 fx_ledger_clear
-fx_exec "$SP" 90 "$SP_OUT" "$SP_ERR" -j 2 --all
+fx_exec "$SP" 90 "$SP_OUT" "$SP_ERR" --lanes 2 --all
 SP_EXEC="$(fx_contract_field "$SP_OUT" EXECUTED)"
 SP_KEY="$(fx_ledger_cat | awk -F'|' 'NF == 5 && $5 ~ /with space\.sh$/ { print $5 }' | head -n 1)"
 

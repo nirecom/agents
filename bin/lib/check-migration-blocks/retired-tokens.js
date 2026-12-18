@@ -10,7 +10,7 @@ const OWN_REGISTRY = path.join(__dirname, "retired-tokens.txt");
 const FLAG = "--retired-tokens-from";
 const BEGIN_MARK = "# retired-tokens:begin";
 const END_MARK = "# retired-tokens:end";
-const LINE_RE = /^#\s+(migration|scope|word|re|except)\s+(\S+)(?:\s+(.*))?$/;
+const LINE_RE = /^#\s+(migration|scope|word|re|path|except|allow)\s+(\S+)(?:\s+(.*))?$/;
 
 class RegistryError extends Error {}
 
@@ -46,9 +46,9 @@ function splitNarrow(body) {
 
 function tokenOf(kind, body, where) {
   const { src, narrow } = splitNarrow(body);
-  if (kind === "word") return { label: src, narrow, re: new RegExp(`(?<![\\w$-])${escapeRe(src)}(?![\\w$-])`) };
+  if (kind === "word") return { kind, label: src, narrow, re: new RegExp(`(?<![\\w$-])${escapeRe(src)}(?![\\w$-])`) };
   try {
-    return { label: src, narrow, re: new RegExp(src) };
+    return { kind, label: src, narrow, re: new RegExp(src) };
   } catch (e) {
     throw new RegistryError(`${where}: invalid re '${src}': ${e.message}`);
   }
@@ -71,7 +71,7 @@ function parseRegistry(text, source = "registry") {
     const [, kind, id, rest] = m;
     if (kind === "migration") {
       if (byId.has(id)) throw new RegistryError(`${where}: duplicate migration '${id}'`);
-      byId.set(id, { id, descKey: rest, scopes: [], tokens: [], excepts: [] });
+      byId.set(id, { id, descKey: rest, scopes: [], tokens: [], excepts: [], allows: [] });
       continue;
     }
     const mig = byId.get(id);
@@ -81,6 +81,10 @@ function parseRegistry(text, source = "registry") {
       const e = rest.match(/^(\S+)\s+(\S.*)$/);
       if (!e) throw new RegistryError(`${where}: except needs '<path> <reason>'`);
       mig.excepts.push({ match: globRe(e[1]), reason: e[2] });
+    } else if (kind === "allow") {
+      const a = rest.match(/^(\S+)\s+(\S.*)$/);
+      if (!a) throw new RegistryError(`${where}: allow needs '<glob> <reason>'`);
+      mig.allows.push(globRe(a[1]));
     } else mig.tokens.push(tokenOf(kind, rest, where));
   }
   const migrations = [...byId.values()];
@@ -152,9 +156,17 @@ function checkRetiredTokens(relPath, content, blocks, registry) {
       if (!b.addedDate) violations.push(`${rel}:${b.beginLine}: error: ${mig.id} migration block missing 'added YYYY-MM-DD' field`);
       if (!b.hasDeletionCond) violations.push(`${rel}:${b.beginLine}: error: ${mig.id} migration block missing 'deletion-condition:' field`);
     }
-    const inBlock = (n) => own.some((b) => b.beginLine < n && n < b.endLine);
+    // The marker lines count as inside: a desc-key may itself hold a retired word.
+    const inBlock = (n) => own.some((b) => b.beginLine <= n && n <= b.endLine);
+    // An allowed file keeps only the word tokens: its other sense of the words is line-reviewed.
+    const allowed = mig.allows.some((a) => a.test(rel));
     for (const tok of mig.tokens) {
       if (tok.narrow && !tok.narrow.test(rel)) continue;
+      if (allowed && tok.kind !== "word") continue;
+      if (tok.kind === "path") {
+        if (tok.re.test(rel)) violations.push(`${rel}: error: retired token '${tok.label}' of migration ${mig.id} in the file path`);
+        continue;
+      }
       if (!tok.re.test(content)) continue;
       lines = lines || content.split("\n");
       lines.forEach((line, i) => {

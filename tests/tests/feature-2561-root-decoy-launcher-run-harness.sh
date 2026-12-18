@@ -118,7 +118,7 @@ fi
 exit 0
 FIXTURE
 
-RUN_OUT="$(launched bash "$ROOT_N/tests/run-all.sh" -j 1 "$FIX/clean-one.sh" "$FIX/clean-two.sh" 2>&1)"
+RUN_OUT="$(launched bash "$ROOT_N/tests/run-all.sh" --lanes 1 "$FIX/clean-one.sh" "$FIX/clean-two.sh" 2>&1)"
 RUN_RC=$?
 ID_ONE="$(printf '%s\n' "$RUN_OUT" | sed -n 's/^ID-ONE=<\(.*\)>$/\1/p')"
 ID_TWO="$(printf '%s\n' "$RUN_OUT" | sed -n 's/^ID-TWO=<\(.*\)>$/\1/p')"
@@ -132,7 +132,7 @@ expect_ne "the two test ids differ" "$ID_ONE" "$ID_TWO"
 expect_has "a launched test sees the decoy as its main root" "$RUN_OUT" "MARKER-ONE=<ROOT_DECOY_MARKER=main"
 case_end
 
-OLD_OUT="$(launched env RD_OLD_NAME="${RETIRED_NAMES[0]}" bash "$ROOT_N/tests/run-all.sh" -j 1 "$FIX/swallowed-old-hit.sh" 2>&1)"
+OLD_OUT="$(launched env RD_OLD_NAME="${RETIRED_NAMES[0]}" bash "$ROOT_N/tests/run-all.sh" --lanes 1 "$FIX/swallowed-old-hit.sh" 2>&1)"
 OLD_RC=$?
 ID_OLD="$(printf '%s\n' "$OLD_OUT" | sed -n 's/^ID-OLD=<\(.*\)>$/\1/p')"
 

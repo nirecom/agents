@@ -10,13 +10,13 @@ CC_HINT="RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh"
 # shellcheck disable=SC2016 # expanded by the driver
 CC_CPU='run_all_logical_cpu_count; echo "rc=$?"; echo "n=${RUN_ALL_LOGICAL_CPU_COUNT-unset}"'
 # shellcheck disable=SC2016
-CC_MAX='thl_max_jobs_per_host; echo "b=${THL_MAX_JOBS_PER_HOST-}/${THL_MAX_JOBS_PER_HOST_SOURCE-}"; echo "cap=${THL_CAP_NOTE-}"'
+CC_MAX='thl_max_lanes_per_host; echo "b=${THL_MAX_LANES_PER_HOST-}/${THL_MAX_LANES_PER_HOST_SOURCE-}"; echo "cap=${THL_CAP_NOTE-}"'
 # shellcheck disable=SC2016
 CC_PLAN='thl_plan 2; echo "note=${THL_NOTE-}"'
 # shellcheck disable=SC2016
 CC_LEASE='thl_init_dir; thl_run_all_lease 2 0; echo "rc=$?"; echo "note=${THL_NOTE-}"; thl_release_all'
 # shellcheck disable=SC2016
-CC_READ='run_all_cache_read "$RUN_ALL_CACHE_DIR/parallelism.conf"; echo "rc=$?"; echo "r=${RUN_ALL_CACHE_REASON-}"; echo "m=${RUN_ALL_CACHE_MAX_JOBS_PER_HOST-}"; echo "lc=${RUN_ALL_CACHE_LOGICAL_CPU_COUNT-}"; echo "mw=${RUN_ALL_CACHE_MAX_WIDTH_MEASURED-}"; echo "wl=${RUN_ALL_CACHE_WIDTH_LIMIT-}"; echo "lg=${RUN_ALL_CACHE_IS_LEGACY-}"'
+CC_READ='run_all_cache_read "$RUN_ALL_CACHE_DIR/parallelism.conf"; echo "rc=$?"; echo "r=${RUN_ALL_CACHE_REASON-}"; echo "m=${RUN_ALL_CACHE_MAX_LANES_PER_HOST-}"; echo "lc=${RUN_ALL_CACHE_LOGICAL_CPU_COUNT-}"; echo "mw=${RUN_ALL_CACHE_MAX_WIDTH_MEASURED-}"; echo "wl=${RUN_ALL_CACHE_WIDTH_LIMIT-}"; echo "lg=${RUN_ALL_CACHE_IS_LEGACY-}"'
 
 # cc_cpu <n> — echoes a PATH dir whose nproc prints <n> (one dir per value, built once).
 cc_cpu() {
@@ -31,11 +31,11 @@ CC_BARE="$(tsp_base_path "$TMPDIR_BASE/cc-bare" nproc getconf)" || CC_BARE=""
 CC_UNKNOWN=("PATH=$CC_BARE" "NUMBER_OF_PROCESSORS=")
 
 # cc_rec <cache> [key=val | -key | +key=val]... — a parallelism.conf for this host. Defaults are a
-# well-formed schema-3 record measured at 1024 CPUs up to that ceiling; key=val replaces a line,
+# well-formed schema-4 record measured at 1024 CPUs up to that ceiling; key=val replaces a line,
 # -key drops it, +key=val appends one.
 cc_rec() {
     local cache="$1" a k i; shift
-    local -a lines=("schema=3" "host_id=$L12_HID" "os=$L_OS_NOW" "max_jobs_per_host=5" \
+    local -a lines=("schema=4" "host_id=$L12_HID" "os=$L_OS_NOW" "max_lanes_per_host=5" \
         "measured_at=2026-01-01T00:00:00Z" "sample_size=3" "repeat=1" "logical_cpu_count=1024" \
         "max_width_measured=1024" "width_limit=logical-cpu-count")
     for a in "$@"; do

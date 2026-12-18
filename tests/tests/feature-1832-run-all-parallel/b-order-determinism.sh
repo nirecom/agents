@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# b-order-determinism.sh — invariant 1: stdout does not depend on -j.
+# b-order-determinism.sh — invariant 1: stdout does not depend on --lanes.
 # Tests: tests/run-all.sh, bin/calibrate-test-parallelism.sh, bin/lib/run-all-parallelism.sh, bin/lib/run-all-durations.sh, bin/worker-dispatch/workers/test-runner.js
 # Tags: tests, bin, parallel, ledger, scope:issue-specific
 
-# WHY: under the SAME host and the SAME duration-ledger state, stdout does not depend on -j —
+# WHY: under the SAME host and the SAME duration-ledger state, stdout does not depend on --lanes —
 # output replays in submission order, not completion order. Descending sleeps make completion
 # order the reverse of submission order, ruling out live/completion-order replay. Phase 1 pins
 # that with an empty ledger, phase 2 with a frozen non-empty one (LPT re-orders submission,
@@ -32,9 +32,9 @@ fx_add_dummy "$ROOT" t6 --sleep 1 --lines "$BLOCK_LINES"
 SEQ_OUT="$FX_TMP_ROOT/seq.out"; SEQ_ERR="$FX_TMP_ROOT/seq.err"
 PAR_OUT="$FX_TMP_ROOT/par.out"; PAR_ERR="$FX_TMP_ROOT/par.err"
 
-fx_exec "$ROOT" 90 "$SEQ_OUT" "$SEQ_ERR" -j 1 --all
+fx_exec "$ROOT" 90 "$SEQ_OUT" "$SEQ_ERR" --lanes 1 --all
 SEQ_RC=$?
-fx_exec "$ROOT" 90 "$PAR_OUT" "$PAR_ERR" -j 8 --all
+fx_exec "$ROOT" 90 "$PAR_OUT" "$PAR_ERR" --lanes 8 --all
 PAR_RC=$?
 
 SEQ_EXEC="$(fx_contract_field "$SEQ_OUT" EXECUTED)"
@@ -43,15 +43,15 @@ PAR_EXEC="$(fx_contract_field "$PAR_OUT" EXECUTED)"
 if [ "$SEQ_EXEC" = "6" ] && [ "$PAR_EXEC" = "6" ]; then
     fx_pass "B1. both runs executed all 6 dummies (exit $SEQ_RC / $PAR_RC)"
 else
-    fx_fail "B1. want EXECUTED=6 at -j 1 and -j 8, got -j 1 EXECUTED=$SEQ_EXEC, -j 8 EXECUTED=$PAR_EXEC"
+    fx_fail "B1. want EXECUTED=6 at --lanes 1 and --lanes 8, got --lanes 1 EXECUTED=$SEQ_EXEC, --lanes 8 EXECUTED=$PAR_EXEC"
 fi
 
 # Invariant 1 proper. Asserted together with the executed count so that two
 # equally empty runs cannot report determinism.
 if [ "$SEQ_EXEC" = "6" ] && [ "$PAR_EXEC" = "6" ] && cmp -s "$SEQ_OUT" "$PAR_OUT"; then
-    fx_pass "B2. empty ledger: -j 1 and -j 8 produce byte-identical stdout over 6 executed tests"
+    fx_pass "B2. empty ledger: --lanes 1 and --lanes 8 produce byte-identical stdout over 6 executed tests"
 else
-    fx_fail "B2. empty ledger: stdout differs between -j 1 and -j 8 (or the run was empty: EXECUTED=$SEQ_EXEC/$PAR_EXEC)"
+    fx_fail "B2. empty ledger: stdout differs between --lanes 1 and --lanes 8 (or the run was empty: EXECUTED=$SEQ_EXEC/$PAR_EXEC)"
     diff "$SEQ_OUT" "$PAR_OUT" 2>/dev/null | head -n 10 | fx_mask | sed 's/^/    | /'
 fi
 
@@ -70,9 +70,9 @@ for id in t1 t2 t3 t4 t5 t6; do
     [ "$((last - first + 1))" -eq "$BLOCK_LINES" ] || INTERLEAVED="$INTERLEAVED $id(span=$((last - first + 1)))"
 done
 if [ -z "$INTERLEAVED" ]; then
-    fx_pass "B3. -j 8: every dummy's $BLOCK_LINES-line block is contiguous in the parent's stdout"
+    fx_pass "B3. --lanes 8: every dummy's $BLOCK_LINES-line block is contiguous in the parent's stdout"
 else
-    fx_fail "B3. -j 8: expected one contiguous $BLOCK_LINES-line block per dummy; broken for:$INTERLEAVED"
+    fx_fail "B3. --lanes 8: expected one contiguous $BLOCK_LINES-line block per dummy; broken for:$INTERLEAVED"
 fi
 
 # --- stderr is buffered per test, exactly like stdout ----------------------
@@ -91,7 +91,7 @@ done
 
 ORD_OUT="$FX_TMP_ROOT/ord.out"; ORD_ERR="$FX_TMP_ROOT/ord.err"
 FILTERED="$FX_TMP_ROOT/ord.err.filtered"
-fx_exec "$ORD" 120 "$ORD_OUT" "$ORD_ERR" -j 6 --all
+fx_exec "$ORD" 120 "$ORD_OUT" "$ORD_ERR" --lanes 6 --all
 ORD_RC=$?
 ORD_EXEC="$(fx_contract_field "$ORD_OUT" EXECUTED)"
 grep -v '^\[run-all\] ' "$ORD_ERR" > "$FILTERED" 2>/dev/null || true
@@ -112,7 +112,7 @@ for id in $IDS; do
 done
 
 if [ "$ORD_EXEC" = "6" ] && [ -z "$BROKEN" ]; then
-    fx_pass "B4. -j 6, EXECUTED=6: each child's $ERR_BLOCK-line stderr block is contiguous after progress lines are filtered"
+    fx_pass "B4. --lanes 6, EXECUTED=6: each child's $ERR_BLOCK-line stderr block is contiguous after progress lines are filtered"
 else
     fx_fail "B4. want EXECUTED=6 with one contiguous $ERR_BLOCK-line stderr block per child, got EXECUTED=$ORD_EXEC (exit $ORD_RC) broken:${BROKEN:- none}"
 fi
@@ -150,7 +150,7 @@ L1_OUT="$FX_TMP_ROOT/lpt1.out"; L1_ERR="$FX_TMP_ROOT/lpt1.err"
 L8_OUT="$FX_TMP_ROOT/lpt8.out"; L8_ERR="$FX_TMP_ROOT/lpt8.err"
 
 fx_ledger_clear
-fx_exec "$LPT" 90 "$WARM_OUT" "$WARM_ERR" -j 4 --all
+fx_exec "$LPT" 90 "$WARM_OUT" "$WARM_ERR" --lanes 4 --all
 WARM_EXEC="$(fx_contract_field "$WARM_OUT" EXECUTED)"
 fx_ledger_snapshot "$SNAP"
 SEGS="$(fx_ledger_segments)"
@@ -172,17 +172,17 @@ else
 fi
 
 fx_ledger_restore "$SNAP"
-fx_exec "$LPT" 90 "$L1_OUT" "$L1_ERR" -j 1 --all
+fx_exec "$LPT" 90 "$L1_OUT" "$L1_ERR" --lanes 1 --all
 fx_ledger_restore "$SNAP"
-fx_exec "$LPT" 90 "$L8_OUT" "$L8_ERR" -j 8 --all
+fx_exec "$LPT" 90 "$L8_OUT" "$L8_ERR" --lanes 8 --all
 FX_LEDGER_KEEP=0
 
 L1_EXEC="$(fx_contract_field "$L1_OUT" EXECUTED)"
 L8_EXEC="$(fx_contract_field "$L8_OUT" EXECUTED)"
 if [ "$L1_EXEC" = "4" ] && [ "$L8_EXEC" = "4" ] && cmp -s "$L1_OUT" "$L8_OUT"; then
-    fx_pass "B8. same ledger state: -j 1 and -j 8 produce byte-identical stdout over 4 executed tests"
+    fx_pass "B8. same ledger state: --lanes 1 and --lanes 8 produce byte-identical stdout over 4 executed tests"
 else
-    fx_fail "B8. stdout differs between -j 1 and -j 8 under a frozen ledger (EXECUTED=$L1_EXEC/$L8_EXEC)"
+    fx_fail "B8. stdout differs between --lanes 1 and --lanes 8 under a frozen ledger (EXECUTED=$L1_EXEC/$L8_EXEC)"
     diff "$L1_OUT" "$L8_OUT" 2>/dev/null | head -n 10 | fx_mask | sed 's/^/    | /'
 fi
 

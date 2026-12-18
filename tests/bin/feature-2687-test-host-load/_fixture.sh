@@ -21,11 +21,11 @@ mk_slot() {
     printf '%s\n' "$hb" > "$d/hb"
 }
 
-# mk_presence <cache> <token> <pid> <start> [max-jobs-per-host] [demand] [env]
+# mk_presence <cache> <token> <pid> <start> [max-lanes-per-host] [demand] [env]
 mk_presence() {
     local d="$1/runs/run.$2"
     mkdir -p "$d"
-    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_jobs_per_run=%s\nmax_jobs_per_host=%s\n' \
+    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_lanes_per_run=%s\nmax_lanes_per_host=%s\n' \
         "$3" "${7:-$OSTYPE}" "$4" "$2" "${6:-1000}" "${5:-12}" > "$d/owner"
     now_epoch > "$d/hb"
 }
@@ -47,13 +47,13 @@ mk_sample1() {
         "$2" "$(($3 * 100))" "$3" > "$1/load/sample"
 }
 
-# mk_record <cache> <max-jobs-per-host> [logical-cpus] — a valid schema-3 parallelism.conf for
+# mk_record <cache> <max-lanes-per-host> [logical-cpus] — a valid schema-4 parallelism.conf for
 # this host, so the driver never starts a calibration and the measured layer supplies the limit.
 mk_record() {
     local hid os cpus="${3:-64}"
     hid="$(bash -c '. "$1"; run_all_host_id' _ "$PAR_LIB" 2>/dev/null)"
     os="$(bash -c '. "$1"; command -v run_all_os_attr >/dev/null 2>&1 && run_all_os_attr' _ "$PAR_LIB" 2>/dev/null)"
-    printf 'schema=3\nhost_id=%s\nos=%s\nmax_jobs_per_host=%s\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=%s\nmax_width_measured=%s\nwidth_limit=logical-cpu-count\n' \
+    printf 'schema=4\nhost_id=%s\nos=%s\nmax_lanes_per_host=%s\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=%s\nmax_width_measured=%s\nwidth_limit=logical-cpu-count\n' \
         "$hid" "$os" "$2" "$cpus" "$cpus" > "$1/parallelism.conf"
 }
 
@@ -117,7 +117,7 @@ CPU12="$TMPDIR_BASE/cpu-12"; cpu_shim "$CPU12" 12
 CPU4="$TMPDIR_BASE/cpu-4"; cpu_shim "$CPU4" 4
 CPU16="$TMPDIR_BASE/cpu-16"; cpu_shim "$CPU16" 16
 
-# ls_run <cache> [max-jobs-per-host] — the live run whose presence record sets base (default 12).
+# ls_run <cache> [max-lanes-per-host] — the live run whose presence record sets base (default 12).
 ls_run() {
     local t
     t="$(now_epoch)"
@@ -175,7 +175,7 @@ OUT=""
 ERR=""
 RC=0
 # load_drv <cache> <snap-dir> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC.
-# Defaults: heartbeat 2s, the probe stub, 12 logical CPUs (with max jobs per host 12
+# Defaults: heartbeat 2s, the probe stub, 12 logical CPUs (with max lanes per host 12
 # that reserves 0 cores, so the external load counts in full).
 load_drv() {
     local cache="$1" snaps="$2"; shift 2

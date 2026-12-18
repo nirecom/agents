@@ -31,15 +31,19 @@ assert_eq() {
 }
 
 # --- ambient sanitization (M-ambient), self-contained ------------------------
-# TEST_MAX_JOBS_PER_*, RUN_ALL_DEADLINE/PROGRESS/REAP and FEATURE_644_PHASE change runner
+# TEST_MAX_LANES_PER_HOST, RUN_ALL_DEADLINE/PROGRESS/REAP and FEATURE_644_PHASE change runner
 # behavior; senv() sits OUTERMOST (run-with-timeout.sh execs argv directly) and puts every
 # `-u NAME` before any NAME=VALUE (GNU env stops parsing options there).
+SENV_UNSET=(-u TEST_MAX_LANES_PER_HOST -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP -u FEATURE_644_PHASE)
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+SENV_UNSET+=(-u TEST_MAX_JOBS_PER_RUN -u TEST_MAX_JOBS_PER_HOST -u AUTO_CONFIG_TEST_MAX_JOBS)
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 senv() {
-    env -u TEST_MAX_JOBS_PER_RUN -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP \
-        -u FEATURE_644_PHASE -u TEST_MAX_JOBS_PER_HOST RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var "$@"
+    env "${SENV_UNSET[@]}" RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var RUN_ALL_RETIRED_KEYS_CMD=true "$@"
 }
-AMBIENT_VARS="TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
-unset TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+AMBIENT_VARS="TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
+unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
 run_with_timeout() { local s="$1"; shift; senv bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" "$s" "$@"; }
 
 TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/ra-serial-$$")"
@@ -209,9 +213,9 @@ case_print_plan() {
         *"tests_dir=$FX"*) pass "h-serial/plan/reports-tests-dir" ;;
         *) fail "h-serial/plan/reports-tests-dir" "stdout must carry 'tests_dir=<path>'" ;;
     esac
-    n="$(printf '%s\n' "$out" | sed -n 's/^jobs=\([0-9][0-9]*\)$/\1/p' | head -1)"
-    if [ -n "$n" ]; then pass "h-serial/plan/reports-jobs"
-    else fail "h-serial/plan/reports-jobs" "stdout must carry 'jobs=<n>'"; fi
+    n="$(printf '%s\n' "$out" | sed -n 's/^lanes=\([0-9][0-9]*\)$/\1/p' | head -1)"
+    if [ -n "$n" ]; then pass "h-serial/plan/reports-lanes"
+    else fail "h-serial/plan/reports-lanes" "stdout must carry 'lanes=<n>'"; fi
     n="$(printf '%s\n' "$out" | sed -n 's/^serial_count=\([0-9][0-9]*\)$/\1/p' | head -1)"
     assert_eq "h-serial/plan/serial-count-is-2" "2" "${n:-(absent)}"
 
@@ -233,11 +237,11 @@ case_ambient_sanitized() {
     } > "$probe"
     want=""
     for v in $AMBIENT_VARS; do want="$want$v=<unset> "; done
-    got="$(TEST_MAX_JOBS_PER_RUN=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile \
+    got="$(TEST_MAX_LANES_PER_HOST=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile \
         RUN_ALL_REAP=hostile FEATURE_644_PHASE=9 senv bash "$probe" 2>/dev/null)"
     assert_eq "h-serial/ambient/senv-strips-every-hostile-value" "$want" "$got"
     # The run_with_timeout funnel carries the sanitization too, not only the bare helper.
-    got="$(TEST_MAX_JOBS_PER_RUN=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile \
+    got="$(TEST_MAX_LANES_PER_HOST=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile \
         RUN_ALL_REAP=hostile FEATURE_644_PHASE=9 run_with_timeout 30 bash "$probe" 2>/dev/null)"
     assert_eq "h-serial/ambient/timeout-funnel-is-sanitized-too" "$want" "$got"
 }

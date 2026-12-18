@@ -35,12 +35,18 @@ mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DI
 unset CLAUDE_CODE_SESSION_ID
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/run-all-cache"
 unset TEST_LANES_HELD TEST_LANES FIND_TESTS_CORPUS_CACHE TEST_LANES_TTL TEST_LANES_HEARTBEAT \
-    TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN \
+    TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_LANES_PER_HOST \
     RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE \
     TEST_LANES_LOAD_PROBE_CMD
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 # A nonexistent resolver skips the .env layer, so the developer's real .env never decides a limit.
 NO_CONFIG_VAR_CMD="$TMPDIR_BASE/no-such-config-var-cmd"
 export RUN_ALL_CONFIG_VAR_CMD="$NO_CONFIG_VAR_CMD"
+# The retired-key detector prints nothing, so the developer's real .env never adds a warning.
+export RUN_ALL_RETIRED_KEYS_CMD=true
 NEUTRAL_DIR="$TMPDIR_BASE/neutral"
 mkdir -p "$NEUTRAL_DIR"
 
@@ -102,9 +108,10 @@ else
     fail "GRP2 case file completion mismatch" "sourced-but-unfinished: [${GRP_UNFINISHED:-none}] marked-but-not-sourced: [${GRP_UNEXPECTED:-none}]"
 fi
 
-# CASE1 — every planned case id of this file reported at least once (FS15 = the max-jobs-per-host-1
-# floor; FS17-FS19 = the #2692 start width and burst cases; FS12/13/16/27 = run-all exit paths).
-CASE_EXPECTED="FS1 FS2 FS3 FS4 FS12 FS13 FS15 FS16 FS17 FS18 FS19 FS27"
+# CASE1 — every planned case id of this file reported at least once (FS15 = the max-lanes-per-host-1
+# floor; FS17-FS19 = the #2692 start width and burst cases; FS12/13/16/27 = run-all exit paths;
+# FS28 = presence record keys across the #2687 lanes rename).
+CASE_EXPECTED="FS1 FS2 FS3 FS4 FS12 FS13 FS15 FS16 FS17 FS18 FS19 FS27 FS28"
 CASE_MISSING=""
 for _c in $CASE_EXPECTED; do
     case " $CASE_RAN " in

@@ -66,14 +66,6 @@ mkdir -p "$PLANS_RAW"
 WF_PIN="$(nodepath "$TMPD/wf")"; mkdir -p "$TMPD/wf"   # #2558: worker logs live under the workflow dir
 PLANS="$(nodepath "$PLANS_RAW")"
 
-# write_payload <file-basename> <json-literal>
-write_payload() {
-    printf '%s' "$2" > "$PLANS_RAW/$1"
-    nodepath "$PLANS_RAW/$1"
-}
-
-VALID_TR_PAYLOAD="{\"cwd\":\"$TARGET_MAIN_ROOT\",\"test_args\":[],\"timeout_seconds\":30}"
-
 # run_dispatch <args...> → sets DOUT / DRC
 DOUT=""
 DRC=0
@@ -120,39 +112,7 @@ unknown-worker-path | ../../etc/passwd $TARGET_MAIN_ROOT $PLANS/p.json          
 TABLE
 }
 
-# Group B — payload structure / type validation -> rejection status (exit 0).
-# Every row dispatches `test-runner` (renderer test-runner-yaml), whose status
-# vocabulary is pass|fail|timeout|runner-error — skills/run-tests/SKILL.md
-# RNT-9 branches on exactly those four, so a validation rejection must arrive
-# as `runner-error`, not `failed` (which matches no branch and hides a
-# rejected payload behind "a run it never heard about").
-status_of() {
-    printf '%s\n' "$DOUT" | sed -n 's/^status: *//p' | head -1
-}
-
-group_b() {
-    local name json p first
-    while IFS='|' read -r name json; do
-        [ -z "$name" ] && continue
-        case "$name" in \#*) continue ;; esac
-        name="$(echo "$name" | xargs)"
-        impl_missing "payload/$name" "$DISPATCH_JS" "bin/worker-dispatch.js" && continue
-
-        p="$(write_payload "$name.json" "$json")"
-        run_dispatch test-runner "$TARGET_MAIN_ROOT" "$p"
-        first="$(status_of)"
-        assert_eq "payload/$name/status" "runner-error" "$first"
-        assert_eq "payload/$name/exit0" "0" "$DRC"
-    done <<TABLE
-missing-required-key  | {"test_args":[]}
-type-mismatch-int     | {"cwd":"$TARGET_MAIN_ROOT","test_args":[],"timeout_seconds":"abc"}
-type-mismatch-array   | {"cwd":"$TARGET_MAIN_ROOT","test_args":"not-an-array"}
-unknown-key           | {"cwd":"$TARGET_MAIN_ROOT","test_args":[],"bogus_key":1}
-malformed-json        | {"cwd": not json
-not-an-object         | ["cwd"]
-empty-file            |
-TABLE
-}
+# Group B (payload rejection) is feature-1643-worker-dispatch-schema-rejection.js.
 
 # Group C — free-text passthrough must be BYTE-IDENTICAL. Asserts that
 # bin/worker-dispatch/payload.js exports a loader (loadPayload|parsePayload|
@@ -350,12 +310,12 @@ group_e() {
       const spec = (workers["test-runner"] || {}).payloadSpec || {};
       out("test_args_type", spec.test_args ? spec.test_args.type : "(absent)");
       out("test_args_max_items", spec.test_args ? spec.test_args.maxItems : "(absent)");
-      // #1832: `jobs` becomes argv for the same script runner, so it is typed and
-      // range-bounded rather than free text. No `default` on purpose — an absent
-      // field means "let the suite decide" (-j auto), not any one number.
-      out("jobs_type", spec.jobs ? spec.jobs.type : "(absent)");
-      out("jobs_min", spec.jobs ? spec.jobs.min : "(absent)");
-      out("jobs_max", spec.jobs ? spec.jobs.max : "(absent)");
+      out("test_args_budget_ok", ((b) => Number.isInteger(b) && b > 0 && b < 32767 ? 1 : "bad:" + String(b))(spec.test_args ? spec.test_args.maxCommandLineChars : undefined));
+      // #1832/#2687: `lanes` becomes argv (--lanes N), typed and range-bounded; no `default`, so an
+      // absent field lets the suite decide. The budget B comes from a measurement: shape only here.
+      out("lanes_type", spec.lanes ? spec.lanes.type : "(absent)");
+      out("lanes_min", spec.lanes ? spec.lanes.min : "(absent)");
+      out("lanes_max", spec.lanes ? spec.lanes.max : "(absent)");
       // Config-location vars; SSOT for the admission rule is the comment block
       // above CHILD_ENV_ALLOWLIST in the registry.
       const CONFIG_PATH_VARS = ["APPDATA", "ProgramData", "PROGRAMDATA", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GLAB_CONFIG_DIR"];
@@ -385,11 +345,11 @@ group_e() {
     assert_eq "credentials/sanctioned-workers-declare-both-tokens" "" "$(ev sanctioned_partial)"
 
     assert_eq "payload/test-args-is-rel-path-arg" "rel-path-arg[]" "$(ev test_args_type)"
-    assert_eq "payload/test-args-max-items-64" "64" "$(ev test_args_max_items)"
+    assert_eq "payload/test-args-max-items-256" "256" "$(ev test_args_max_items)"
+    assert_eq "payload/test-args-has-command-line-budget" "1" "$(ev test_args_budget_ok)"
 
-    assert_eq "payload/jobs-is-int" "int" "$(ev jobs_type)"
-    assert_eq "payload/jobs-min-1" "1" "$(ev jobs_min)"
-    assert_eq "payload/jobs-max-1024" "1024" "$(ev jobs_max)"
+    assert_eq "payload/lanes-is-int" "int" "$(ev lanes_type)"
+    assert_eq "payload/lanes-range-1-1024" "1-1024" "$(ev lanes_min)-$(ev lanes_max)"
 
     # Whole config-location-variable class, not just gh-related vars — the
     # allowlist is a "class" contract applied unconditionally to every worker.
@@ -441,7 +401,6 @@ if command -v timeout >/dev/null 2>&1; then
 fi
 
 group_a
-group_b
 group_c
 group_d
 group_e

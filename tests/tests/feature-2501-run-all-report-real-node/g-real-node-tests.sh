@@ -39,7 +39,7 @@ real_exec() {
 
 # --- discovery: --all lists the three files ------------------------------------
 PL="$FX_TMP_ROOT/plan.out"
-real_exec 240 "$PL" "$FX_TMP_ROOT/plan.err" -j 1 --print-plan --all; PLRC=$?
+real_exec 240 "$PL" "$FX_TMP_ROOT/plan.err" --lanes 1 --print-plan --all; PLRC=$?
 
 case_begin "all-discovers-the-real-node-tests" "tests/run-all.sh"
 [ "$PLRC" -eq 0 ]
@@ -57,7 +57,7 @@ RO="$FX_TMP_ROOT/run.out"
 RE="$FX_TMP_ROOT/run.err"
 run_args=()
 for t in $REAL_NODE_TESTS; do run_args+=("$FX_REPO_ROOT/tests/hooks/$t"); done
-real_exec 280 "$RO" "$RE" -j 3 "${run_args[@]}"; RRC=$?
+real_exec 280 "$RO" "$RE" --lanes 3 "${run_args[@]}"; RRC=$?
 
 case_begin "real-node-tests-yield-three-file-verdicts" "bin/lib/run-all-launch.sh"
 [ "$RRC" -eq 0 ]

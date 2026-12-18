@@ -34,6 +34,8 @@ harness_isolate "$TMPD/isolate"
 unset CLAUDE_CODE_SESSION_ID
 # An outer run-all's lane settings must not reach run_shared; the dispatcher drops them anyway.
 unset TEST_LANES TEST_LANES_HELD TEST_LANES_CLASS RUN_ALL_CACHE_DIR
+# The real .env must never reach the retired-key check of the direct run-all below.
+export RUN_ALL_RETIRED_KEYS_CMD=true
 # HOME is allowlisted, so this is where the dispatched run keeps its lane state.
 mkdir -p "$TMPD/home"
 pin_home_and_userprofile "$TMPD/home"
@@ -110,14 +112,14 @@ DRC=0
 # dispatch <name> <selection-json-items> — one worker call over the fixture, 180 s budget.
 dispatch() {
   local pfile="$WORKFLOW_PLANS_DIR/$1.json"
-  printf '{"cwd":"%s","test_args":[%s],"timeout_seconds":180,"jobs":1}' "$FIXN" "$2" >"$pfile"
+  printf '{"cwd":"%s","test_args":[%s],"timeout_seconds":180,"lanes":1}' "$FIXN" "$2" >"$pfile"
   DRC=0
   DOUT="$(run_with_timeout 200 node "$(np "$DISPATCH_JS")" test-runner "$FIXN" "$(np "$pfile")" 2>&1)" || DRC=$?
 }
 # run_shared <file>... — the shared runner as the worker starts it (cwd and RUN_ALL_TARGET_ROOT =
 # fixture); its full stdout goes to RUNNER_LOG, since log_tail drops PASS case lines by contract.
 run_shared() {
-  (cd "$FIX" && RUN_ALL_TARGET_ROOT="$FIXN" run_with_timeout 200 bash "$CO/tests/run-all.sh" -j 1 "$@") >"$RUNNER_LOG" 2>&1
+  (cd "$FIX" && RUN_ALL_TARGET_ROOT="$FIXN" run_with_timeout 200 bash "$CO/tests/run-all.sh" --lanes 1 "$@") >"$RUNNER_LOG" 2>&1
 }
 yaml_field() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
 # Only the value is read back: a raw contract line in this file's stdout would be read by run-all.

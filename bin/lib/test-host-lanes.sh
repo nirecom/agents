@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host-wide test lanes (#2455): one max jobs per host N of mkdir slots shared by every
+# Host-wide test lanes (#2455): one max lanes per host N of mkdir slots shared by every
 # find-tests and run-all process on this host. Sourced only; requires
 # bin/lib/run-all-parallelism.sh first. Plain globals only (no declare): run-all
 # sources this file inside a function. Design: docs/architecture/claude-code/test-host-lanes.md.
@@ -19,15 +19,15 @@ THL_TOKEN=""
 THL_GRANTED=0
 THL_NOTE=""
 THL_WAIT_CAP_USED=0
-THL_MAX_JOBS_PER_HOST=""
-THL_MAX_JOBS_PER_HOST_SOURCE=""
+THL_MAX_LANES_PER_HOST=""
+THL_MAX_LANES_PER_HOST_SOURCE=""
 THL_RECORD_REASON=""
 THL_RECORD_OS=""
 THL_OS_NOW=""
 THL_RECORD_ADVICE=""
 THL_RECALIBRATE=""
 THL_CAP_NOTE=""
-THL_PLAN_JOBS=0
+THL_PLAN_LANES=0
 THL_STATE=""
 THL_AGE="-"
 THL_NOW=0
@@ -65,25 +65,25 @@ thl_init_dir() {
 # value launches no .env resolver.
 _thl_pin() {
     _THL_PIN=""; _THL_PIN_SRC=""
-    if [ -n "${TEST_MAX_JOBS_PER_HOST:-}" ]; then
-        if run_all_valid_max_jobs "$TEST_MAX_JOBS_PER_HOST"; then
-            _THL_PIN="$((10#$TEST_MAX_JOBS_PER_HOST))"; _THL_PIN_SRC="env"; return 0
+    if [ -n "${TEST_MAX_LANES_PER_HOST:-}" ]; then
+        if run_all_valid_max_lanes "$TEST_MAX_LANES_PER_HOST"; then
+            _THL_PIN="$((10#$TEST_MAX_LANES_PER_HOST))"; _THL_PIN_SRC="env"; return 0
         fi
-        printf '[lanes] TEST_MAX_JOBS_PER_HOST is not an integer between 1 and 1024; ignored\n' >&2
+        printf '[lanes] TEST_MAX_LANES_PER_HOST is not an integer between 1 and 1024; ignored\n' >&2
     fi
-    run_all_dotenv_value TEST_MAX_JOBS_PER_HOST
+    run_all_dotenv_value TEST_MAX_LANES_PER_HOST
     [ -n "$RUN_ALL_DOTENV_VALUE" ] || return 0
-    if run_all_valid_max_jobs "$RUN_ALL_DOTENV_VALUE"; then
+    if run_all_valid_max_lanes "$RUN_ALL_DOTENV_VALUE"; then
         _THL_PIN="$((10#$RUN_ALL_DOTENV_VALUE))"; _THL_PIN_SRC="dotenv"; return 0
     fi
-    printf '[lanes] TEST_MAX_JOBS_PER_HOST in .env is not an integer between 1 and 1024; ignored\n' >&2
+    printf '[lanes] TEST_MAX_LANES_PER_HOST in .env is not an integer between 1 and 1024; ignored\n' >&2
 }
 
 # _thl_record_advice — after a successful record read: THL_RECALIBRATE (legacy-record |
 # cpu-count-changed | ladder-truncated, empty when the record still fits this host) and the
 # THL_RECORD_ADVICE text. A knee at a corpus-narrowed widest width is noted, never asked.
 _thl_record_advice() {
-    local knee="$RUN_ALL_CACHE_MAX_JOBS_PER_HOST" rec="$RUN_ALL_CACHE_LOGICAL_CPU_COUNT"
+    local knee="$RUN_ALL_CACHE_MAX_LANES_PER_HOST" rec="$RUN_ALL_CACHE_LOGICAL_CPU_COUNT"
     local widest="$RUN_ALL_CACHE_MAX_WIDTH_MEASURED" now="$RUN_ALL_LOGICAL_CPU_COUNT" text=""
     THL_RECORD_OS="$RUN_ALL_CACHE_OS"
     THL_OS_NOW="$(run_all_os_attr)"
@@ -92,7 +92,7 @@ _thl_record_advice() {
         THL_RECALIBRATE=legacy-record; text="${text:+$text; }the record predates schema 3"
     elif [ "$rec" != 0 ] && [ -n "$now" ] && [ "$rec" != "$now" ]; then
         THL_RECALIBRATE=cpu-count-changed; text="${text:+$text; }measured at $rec logical CPUs, now $now"
-    elif [ "$knee" = "$widest" ] && [ "$widest" -lt "$rec" ] && [ "$RUN_ALL_CACHE_WIDTH_LIMIT" = jobs-list ]; then
+    elif [ "$knee" = "$widest" ] && [ "$widest" -lt "$rec" ] && [ "$RUN_ALL_CACHE_WIDTH_LIMIT" = widths ]; then
         THL_RECALIBRATE=ladder-truncated; text="${text:+$text; }the knee is the widest measured width $widest"
     fi
     if [ -n "$text" ]; then
@@ -103,26 +103,26 @@ _thl_record_advice() {
     return 0
 }
 
-# thl_max_jobs_per_host — THL_MAX_JOBS_PER_HOST / _SOURCE (env|dotenv|measured|default). A pin
+# thl_max_lanes_per_host — THL_MAX_LANES_PER_HOST / _SOURCE (env|dotenv|measured|default). A pin
 # is used as is and the record is never read; else the record (with its advice), else the default
 # with the record's reason. Either way capped at the logical CPU count (THL_CAP_NOTE).
-thl_max_jobs_per_host() {
+thl_max_lanes_per_host() {
     THL_RECORD_REASON=""; THL_RECORD_OS=""; THL_OS_NOW=""; THL_RECORD_ADVICE=""; THL_RECALIBRATE=""; THL_CAP_NOTE=""
     run_all_logical_cpu_count
     _thl_pin
-    THL_MAX_JOBS_PER_HOST="$RUN_ALL_DEFAULT_MAX_JOBS_PER_HOST"; THL_MAX_JOBS_PER_HOST_SOURCE=default
+    THL_MAX_LANES_PER_HOST="$RUN_ALL_DEFAULT_MAX_LANES_PER_HOST"; THL_MAX_LANES_PER_HOST_SOURCE=default
     if [ -n "$_THL_PIN" ]; then
-        THL_MAX_JOBS_PER_HOST="$_THL_PIN"; THL_MAX_JOBS_PER_HOST_SOURCE="$_THL_PIN_SRC"
+        THL_MAX_LANES_PER_HOST="$_THL_PIN"; THL_MAX_LANES_PER_HOST_SOURCE="$_THL_PIN_SRC"
     elif run_all_cache_read "$(run_all_cache_file)" 2>/dev/null; then
-        THL_MAX_JOBS_PER_HOST="$RUN_ALL_CACHE_MAX_JOBS_PER_HOST"; THL_MAX_JOBS_PER_HOST_SOURCE=measured
+        THL_MAX_LANES_PER_HOST="$RUN_ALL_CACHE_MAX_LANES_PER_HOST"; THL_MAX_LANES_PER_HOST_SOURCE=measured
         _thl_record_advice
     else
         THL_RECORD_REASON="${RUN_ALL_CACHE_REASON:-missing}"
     fi
     if [ -z "$RUN_ALL_LOGICAL_CPU_COUNT" ]; then
         THL_CAP_NOTE="logical CPU count unknown; not capped"
-    elif [ "$THL_MAX_JOBS_PER_HOST" -gt "$RUN_ALL_LOGICAL_CPU_COUNT" ]; then
-        THL_MAX_JOBS_PER_HOST="$RUN_ALL_LOGICAL_CPU_COUNT"
+    elif [ "$THL_MAX_LANES_PER_HOST" -gt "$RUN_ALL_LOGICAL_CPU_COUNT" ]; then
+        THL_MAX_LANES_PER_HOST="$RUN_ALL_LOGICAL_CPU_COUNT"
         THL_CAP_NOTE="capped at logical CPU count $RUN_ALL_LOGICAL_CPU_COUNT"
     fi
     return 0
@@ -134,43 +134,43 @@ _thl_lanes_for() {
     local req="${1:-1}"
     [[ $req =~ ^[1-9][0-9]{0,4}$ ]] || req=1
     _THL_TOP=1
-    [ "$THL_MAX_JOBS_PER_HOST" -ge 2 ] && _THL_TOP=$((THL_MAX_JOBS_PER_HOST - 1))
+    [ "$THL_MAX_LANES_PER_HOST" -ge 2 ] && _THL_TOP=$((THL_MAX_LANES_PER_HOST - 1))
     _THL_WANT="$req"
     [ "$_THL_WANT" -gt "$_THL_TOP" ] && _THL_WANT="$_THL_TOP"
     return 0
 }
 
-# _thl_source_text — `max jobs per host <n>, source <s>[, <cap note>][, record <reason>;
+# _thl_source_text — `max lanes per host <n>, source <s>[, <cap note>][, record <reason>;
 # calibrate with <hint>]`; the record part appears only when an unpinned host fell back to the default.
 _thl_source_text() {
-    _THL_SRC="max jobs per host $THL_MAX_JOBS_PER_HOST, source $THL_MAX_JOBS_PER_HOST_SOURCE${THL_CAP_NOTE:+, $THL_CAP_NOTE}"
-    if [ "$THL_MAX_JOBS_PER_HOST_SOURCE" = default ] && [ -n "$THL_RECORD_REASON" ]; then
+    _THL_SRC="max lanes per host $THL_MAX_LANES_PER_HOST, source $THL_MAX_LANES_PER_HOST_SOURCE${THL_CAP_NOTE:+, $THL_CAP_NOTE}"
+    if [ "$THL_MAX_LANES_PER_HOST_SOURCE" = default ] && [ -n "$THL_RECORD_REASON" ]; then
         _THL_SRC="$_THL_SRC, record $THL_RECORD_REASON; calibrate with $RUN_ALL_CALIBRATOR_HINT"
     fi
     return 0
 }
 
-# _thl_not_applied_note <requested> [unlimited] — THL_NOTE and _THL_NA_JOBS for a disabled
+# _thl_not_applied_note <requested> [unlimited] — THL_NOTE and _THL_NA_LANES for a disabled
 # lease (TEST_LANES=off named first). An explicit request is kept as is; an unlimited max
-# jobs per run is still bounded by the run-all lane pool.
+# lanes per run is still bounded by the run-all lane pool.
 _thl_not_applied_note() {
     local why="nested under a lane holder"
     [ "${TEST_LANES:-}" = off ] && why="TEST_LANES=off"
-    _THL_NA_JOBS="$1"
+    _THL_NA_LANES="$1"
     if [ "${2:-}" = unlimited ]; then
-        thl_max_jobs_per_host; _thl_lanes_for "$1"; _THL_NA_JOBS="$_THL_WANT"
-        THL_NOTE="not applied ($why); jobs $_THL_NA_JOBS (max jobs per run unlimited, bounded by the run-all lane pool)"
+        thl_max_lanes_per_host; _thl_lanes_for "$1"; _THL_NA_LANES="$_THL_WANT"
+        THL_NOTE="not applied ($why); lanes $_THL_NA_LANES (max lanes per run unlimited, bounded by the run-all lane pool)"
         return 0
     fi
-    THL_NOTE="not applied ($why); jobs $1 as requested"
+    THL_NOTE="not applied ($why); lanes $1 as requested"
 }
 
 # _thl_read_owner <lane-dir> — non-evaluating owner/hb reader. Sets _THL_O_*;
 # every numeric field is validated before any arithmetic. 0 only with a valid pid.
 _thl_read_owner() {
-    local d="$1" line k v
+    local d="$1" line k v old_r="" old_h=""
     _THL_O_PID=""; _THL_O_ENV=""; _THL_O_KIND=""; _THL_O_START=""; _THL_O_TOKEN=""; _THL_O_HB=""
-    _THL_O_MJPR=""; _THL_O_MJPH=""; _THL_O_CLASS=""
+    _THL_O_MLPR=""; _THL_O_MLPH=""; _THL_O_CLASS=""
     [ -f "$d/owner" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         k="${line%%=*}"; v="${line#*=}"
@@ -180,11 +180,20 @@ _thl_read_owner() {
             kind) _THL_O_KIND="$v" ;;
             start) [[ $v =~ ^[0-9]{1,12}$ ]] && _THL_O_START="$v" ;;
             token) [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && _THL_O_TOKEN="$v" ;;
-            max_jobs_per_run) [[ $v =~ ^[1-9][0-9]{0,6}$ ]] && _THL_O_MJPR="$v" ;;
-            max_jobs_per_host) [[ $v =~ ^[1-9][0-9]{0,6}$ ]] && _THL_O_MJPH="$v" ;;
+            max_lanes_per_run) [[ $v =~ ^[1-9][0-9]{0,6}$ ]] && _THL_O_MLPR="$v" ;;
+            max_lanes_per_host) [[ $v =~ ^[1-9][0-9]{0,6}$ ]] && _THL_O_MLPH="$v" ;;
             class) [[ $v =~ ^[a-z]{1,16}$ ]] && _THL_O_CLASS="$v" ;;
+            # --- BEGIN temporary: presence record max_jobs_* -> max_lanes_* keys, test jobs -> lanes migration added 2026-12-16 ---
+            # deletion-condition: no checkout older than #2687 runs tests on any host using this repository
+            max_jobs_per_run) [[ $v =~ ^[1-9][0-9]{0,6}$ ]] && old_r="$v" ;;
+            max_jobs_per_host) [[ $v =~ ^[1-9][0-9]{0,6}$ ]] && old_h="$v" ;;
+            # --- END temporary: presence record max_jobs_* -> max_lanes_* keys, test jobs -> lanes migration ---
         esac
     done 2>/dev/null < "$d/owner"
+    # --- BEGIN temporary: presence record max_jobs_* -> max_lanes_* keys, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: no checkout older than #2687 runs tests on any host using this repository
+    _THL_O_MLPR="${_THL_O_MLPR:-$old_r}"; _THL_O_MLPH="${_THL_O_MLPH:-$old_h}"
+    # --- END temporary: presence record max_jobs_* -> max_lanes_* keys, test jobs -> lanes migration ---
     if [ -f "$d/hb" ]; then
         line=""
         { IFS= read -r line < "$d/hb"; } 2>/dev/null
@@ -393,25 +402,25 @@ _thl_disabled() {
 thl_find_tests_lease() {
     _thl_disabled && return 0
     [ -n "$THL_CACHE_ROOT" ] || thl_init_dir
-    thl_max_jobs_per_host
+    thl_max_lanes_per_host
     _thl_int "${TEST_LANES_WAIT_CAP:-}" "$THL_FIND_TESTS_CAP"
-    thl_acquire find-tests 1 1 "$THL_MAX_JOBS_PER_HOST" desc "$_THL_INT" || return $?
+    thl_acquire find-tests 1 1 "$THL_MAX_LANES_PER_HOST" desc "$_THL_INT" || return $?
     TEST_LANES_HELD="$$"; export TEST_LANES_HELD
 }
 
 # thl_plan <requested> [unlimited] — the width a lease would ask for, without taking one
-# (--print-plan). Sets THL_PLAN_JOBS and THL_NOTE.
+# (--print-plan). Sets THL_PLAN_LANES and THL_NOTE.
 thl_plan() {
     local req="${1:-1}"
     [[ $req =~ ^[1-9][0-9]{0,4}$ ]] || req=1
-    THL_PLAN_JOBS="$req"
-    if _thl_disabled; then _thl_not_applied_note "$req" "${2:-}"; THL_PLAN_JOBS="$_THL_NA_JOBS"; return 0; fi
-    thl_max_jobs_per_host
+    THL_PLAN_LANES="$req"
+    if _thl_disabled; then _thl_not_applied_note "$req" "${2:-}"; THL_PLAN_LANES="$_THL_NA_LANES"; return 0; fi
+    thl_max_lanes_per_host
     _thl_lanes_for "$req"
-    THL_PLAN_JOBS="$_THL_WANT"
+    THL_PLAN_LANES="$_THL_WANT"
     _thl_source_text
     # shellcheck disable=SC2034  # read by tests/run-all.sh's `plan:` / `lanes:` progress lines
-    THL_NOTE="jobs $THL_PLAN_JOBS of requested $req ($_THL_SRC; starts at up to 4 and grows per run-all lane allocation sample (slow start); re-evaluated at each entry-script end; running jobs are never stopped, so a run may hold more than its per-run lane cap until they finish)${THL_RECORD_ADVICE:+; $THL_RECORD_ADVICE}"
+    THL_NOTE="lanes $THL_PLAN_LANES of requested $req ($_THL_SRC; starts at up to 4 and grows per run-all lane allocation sample (slow start); re-evaluated at each entry-script end; running test entries are never stopped, so a run may hold more than its per-run lane cap until they finish)${THL_RECORD_ADVICE:+; $THL_RECORD_ADVICE}"
     return 0
 }
 

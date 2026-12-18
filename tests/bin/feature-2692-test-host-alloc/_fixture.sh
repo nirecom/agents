@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2692-test-host-alloc/_fixture.sh — presence records, lanes, the previous
 # sample, the probe stub and the tick driver. Sourced FIRST by the dispatcher.
-# Every presence record says max jobs per host 16 and the CPU shim says 16 logical CPUs, so
+# Every presence record says max lanes per host 16 and the CPU shim says 16 logical CPUs, so
 # base 16, pool 15, TOP 15 and reserved cores 0 (external load counts in full).
 
 now_epoch() { printf '%(%s)T' -1; }
@@ -29,12 +29,12 @@ mk_slot() {
     printf '%s\n' "$hb" > "$d/hb"
 }
 
-# al_run <cache> <n> [demand] [max-jobs-per-host] [pid] — run n's presence record.
+# al_run <cache> <n> [demand] [max-lanes-per-host] [pid] — run n's presence record.
 al_run() {
     local t d="$1/runs/run.$(tok "$2")"
     t="$(tok "$2")"
     mkdir -p "$d"
-    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_jobs_per_run=%s\nmax_jobs_per_host=%s\n' \
+    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_lanes_per_run=%s\nmax_lanes_per_host=%s\n' \
         "${5:-$LIVE_SLEEP}" "$OSTYPE" "$((AL_T0 - 1000 + $2))" "$t" "${3:-1000}" "${4:-16}" > "$d/owner"
     now_epoch > "$d/hb"
 }
@@ -51,12 +51,12 @@ al_prev() { local c="$1"; shift; ls2_write "$c" "$AL_HB" "$@"; }
 # row <n> <w> <ss> <fs> <decided_by> — one alloc row argument for al_prev.
 row() { printf '%s=%s %s %s %s' "$(tok "$1")" "$2" "$3" "$4" "$5"; }
 
-# mk_record <cache> — a schema-3 record of max jobs per host 16 at 16 CPUs.
+# mk_record <cache> — a schema-4 record of max lanes per host 16 at 16 CPUs.
 mk_record() {
     local hid os
     hid="$(bash -c '. "$1"; run_all_host_id' _ "$PAR_LIB" 2>/dev/null)"
     os="$(bash -c '. "$1"; command -v run_all_os_attr >/dev/null 2>&1 && run_all_os_attr' _ "$PAR_LIB" 2>/dev/null)"
-    printf 'schema=3\nhost_id=%s\nos=%s\nmax_jobs_per_host=16\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=16\nmax_width_measured=16\nwidth_limit=logical-cpu-count\n' \
+    printf 'schema=4\nhost_id=%s\nos=%s\nmax_lanes_per_host=16\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=16\nmax_width_measured=16\nwidth_limit=logical-cpu-count\n' \
         "$hid" "$os" > "$1/parallelism.conf"
 }
 
@@ -125,7 +125,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'set -u' \
     'declare -F _thl_sample_read >/dev/null 2>&1 || { [ -f "$DRV_SAMPLE_LIB" ] && . "$DRV_SAMPLE_LIB"; }' \
     'declare -F _thl_alloc_run >/dev/null 2>&1 || { [ -f "$DRV_ALLOC_LIB" ] && . "$DRV_ALLOC_LIB"; }' \
     'declare -F _thl_sample_read >/dev/null 2>&1 && declare -F thl_load_tick >/dev/null 2>&1 || { echo "DRV: sample lib not loaded (not implemented)" >&2; exit 94; }' \
-    '. "$DRV_HELPERS"' 'thl_init_dir' 'thl_max_jobs_per_host' \
+    '. "$DRV_HELPERS"' 'thl_init_dir' 'thl_max_lanes_per_host' \
     'eval "$1"' > "$ALLOC_DRV"
 
 OUT=""
@@ -133,7 +133,7 @@ ERR=""
 RC=0
 ls2_idle_probe "$TMPDIR_BASE"
 # al_drv <cache> <snap-dir> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC. Defaults: the idle
-# probe (seeded snapshot.2 unless al_snaps placed one or AL_NO_SEED is set), max jobs per host 16,
+# probe (seeded snapshot.2 unless al_snaps placed one or AL_NO_SEED is set), max lanes per host 16,
 # 16 CPUs, heartbeat AL_HB.
 al_drv() {
     local cache="$1" snaps="$2"; shift 2
@@ -146,7 +146,7 @@ al_drv() {
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 90 env "DRV_PAR_LIB=$PAR_LIB" "DRV_LANES_LIB=$LANES_LIB" "DRV_SAMPLE_LIB=$SAMPLE_LIB" \
             "DRV_ALLOC_LIB=$ALLOC_LIB" "DRV_HELPERS=$DRV_HELPERS" "RUN_ALL_CACHE_DIR=$cache" "LS_SNAP_DIR=$snaps" \
-            TEST_MAX_JOBS_PER_HOST=16 "TEST_LANES_HEARTBEAT=$AL_HB" TEST_LANES_WAIT_INTERVAL=1 \
+            TEST_MAX_LANES_PER_HOST=16 RUN_ALL_RETIRED_KEYS_CMD=true "TEST_LANES_HEARTBEAT=$AL_HB" TEST_LANES_WAIT_INTERVAL=1 \
             TEST_LANES_WAIT_CAP=3 "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE" "LIVE=$LIVE_SLEEP" "PATH=$CPU16:$PATH" \
             ${envs[@]+"${envs[@]}"} bash "$ALLOC_DRV" "$1"
     ) >"$outf" 2>"$errf"

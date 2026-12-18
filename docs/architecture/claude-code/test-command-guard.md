@@ -99,7 +99,7 @@ Hits are reported in three kinds of lines:
 
 `tests/run-all.sh` attributes each guard or decoy hit to the test that made it (`bin/lib/run-all-hits.sh`):
 
-- Right after a test ends, its hit records are claimed: the test becomes a named `FAIL` with its own exit code, and the detail line is appended to that test's stderr. This holds under `-j N` too, since every record carries the test id.
+- Right after a test ends, its hit records are claimed: the test becomes a named `FAIL` with its own exit code, and the detail line is appended to that test's stderr. This holds under `--lanes N` too, since every record carries the test id.
 - A record that arrives after its test was reported turns that test into a `FAIL` then; a TIMEOUT test stays the one FAIL it already was.
 - A record with no test id, or with an id that names no test of the run, and every worktree change, cannot be pinned on one test. Each becomes a `HIT: <detail>` line and is counted as ` HITS=N` on `Results:` and `RUN_CONTRACT:` ([test-result-contract.md](test-result-contract.md)).
 

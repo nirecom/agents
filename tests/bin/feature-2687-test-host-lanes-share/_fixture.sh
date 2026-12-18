@@ -33,13 +33,13 @@ mk_slot() {
     printf '%s\n' "$hb" > "$d/hb"
 }
 
-# mk_presence <cache> <token> <pid> <start> [max-jobs-per-host] [demand] [hb] [env]
-# One presence record runs/run.<token> (owner + hb), the format the share lib writes.
+# mk_presence <cache> <token> <pid> <start> [max-lanes-per-host] [demand] [hb] [env]
+# One presence record runs/run.<token> (owner + hb), in the keys the share lib reads first.
 mk_presence() {
     local d="$1/runs/run.$2" hb="${7:-}"
     [ -n "$hb" ] || hb="$(now_epoch)"
     mkdir -p "$d"
-    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_jobs_per_run=%s\nmax_jobs_per_host=%s\n' \
+    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_lanes_per_run=%s\nmax_lanes_per_host=%s\n' \
         "$3" "${8:-$OSTYPE}" "$4" "$2" "${6:-1000}" "${5:-12}" > "$d/owner"
     printf '%s\n' "$hb" > "$d/hb"
 }
@@ -199,10 +199,15 @@ FX_TMP_ROOT="$TMPDIR_BASE/fx"
 FX_CACHE_DIR="$FX_TMP_ROOT/run-all-cache"
 fx_drop_ambient_controls
 export RUN_ALL_CONFIG_VAR_CMD="$NO_CONFIG_VAR_CMD"
+export RUN_ALL_RETIRED_KEYS_CMD=true
 export RUN_ALL_REGISTRY_LIB="$FX_REPO_ROOT/bin/lib/test-language-registry.sh"
 mkdir -p "$FX_CACHE_DIR"
 FX_PATH_PREFIX="$CPU_SHIM_DIR"
-R_LANE_VARS="TEST_LANES TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_LANES_LOAD_PROBE_CMD"
+R_LANE_VARS="TEST_LANES TEST_MAX_LANES_PER_HOST TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_LANES_LOAD_PROBE_CMD"
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+R_LANE_VARS="$R_LANE_VARS TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE"
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 
 r_reset() {
     # shellcheck disable=SC2086

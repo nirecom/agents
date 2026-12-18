@@ -42,14 +42,18 @@ mkdir -p "$RUN_ALL_CACHE_DIR"
 
 # --- ambient sanitization (M-ambient), self-contained ------------------------
 
-# WHY: TEST_MAX_JOBS_PER_RUN/DEADLINE/PROGRESS/REAP and FEATURE_644_PHASE change runner
+# WHY: TEST_MAX_LANES_PER_HOST/DEADLINE/PROGRESS/REAP and FEATURE_644_PHASE change runner
 # behavior; inherited values would rewrite verdicts, so every child goes through senv().
 
 # CAVEAT: GNU `env` stops parsing options at the first NAME=VALUE, so `-u NAME`
 # flags must precede pass-through assignments — senv() owns that ordering.
+SENV_UNSET=(-u TEST_MAX_LANES_PER_HOST -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP -u FEATURE_644_PHASE)
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+SENV_UNSET+=(-u TEST_MAX_JOBS_PER_RUN -u TEST_MAX_JOBS_PER_HOST -u AUTO_CONFIG_TEST_MAX_JOBS)
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 senv() {
-    env -u TEST_MAX_JOBS_PER_RUN -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP \
-        -u FEATURE_644_PHASE -u TEST_MAX_JOBS_PER_HOST RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var "$@"
+    env "${SENV_UNSET[@]}" RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var RUN_ALL_RETIRED_KEYS_CMD=true "$@"
 }
 
 # run_pinned <secs> <NAME=VALUE>... -- <cmd> <args>...
@@ -63,8 +67,8 @@ run_pinned() {
     [ $# -gt 0 ] && shift
     senv ${pins[@]+"${pins[@]}"} bash "$RWT" "$secs" "$@"
 }
-AMBIENT_VARS="TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
-unset TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+AMBIENT_VARS="TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
+unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
 
 case_ambient_sanitized() {
     local probe="$TMPD/ambient-probe.sh" got want v
@@ -74,12 +78,12 @@ case_ambient_sanitized() {
     } > "$probe"
     want=""
     for v in $AMBIENT_VARS; do want="$want$v=<unset> "; done
-    got="$(TEST_MAX_JOBS_PER_RUN=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile \
+    got="$(TEST_MAX_LANES_PER_HOST=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile \
         RUN_ALL_REAP=hostile FEATURE_644_PHASE=9 senv bash "$probe" 2>/dev/null)"
     assert_eq "h2/ambient/senv-strips-every-hostile-value" "$want" "$got"
     # And the pass-through half: a deliberate pin must survive the same call.
-    got="$(TEST_MAX_JOBS_PER_RUN=hostile senv "TEST_MAX_JOBS_PER_RUN=4" bash "$probe" 2>/dev/null \
-        | sed -n 's/^TEST_MAX_JOBS_PER_RUN=\([^ ]*\).*/\1/p')"
+    got="$(TEST_MAX_LANES_PER_HOST=hostile senv "TEST_MAX_LANES_PER_HOST=4" bash "$probe" 2>/dev/null \
+        | sed -n 's/^TEST_MAX_LANES_PER_HOST=\([^ ]*\).*/\1/p')"
     assert_eq "h2/ambient/senv-still-honours-a-deliberate-pin" "4" "$got"
 }
 
@@ -157,7 +161,7 @@ RUN_CONTRACT_SEEN=""
 runtime_lane_of() {
     local root="$1" peers
     rm -f "$root/obs"
-    run_pinned 45 "TESTS_DIR=$root/tests" "TEST_MAX_JOBS_PER_RUN=4" \
+    run_pinned 45 "TESTS_DIR=$root/tests" "TEST_MAX_LANES_PER_HOST=4" \
         -- bash "$root/bin/run-all.sh" --all >"$root/run.out" 2>/dev/null
     RUN_CONTRACT_SEEN="$(sed -n 's/^RUN_CONTRACT: //p' "$root/run.out" | head -1)"
     if [ ! -f "$root/obs" ]; then
@@ -197,7 +201,7 @@ case_boundary_table() {
 
         assert_eq "h2/writer/$name" "$writer" "$(writer_verdict "$root/tests/bin/z-subject.sh")"
 
-        plan_out="$(run_pinned 45 "TESTS_DIR=$root/tests" "TEST_MAX_JOBS_PER_RUN=4" \
+        plan_out="$(run_pinned 45 "TESTS_DIR=$root/tests" "TEST_MAX_LANES_PER_HOST=4" \
             -- bash "$root/bin/run-all.sh" --print-plan --all 2>/dev/null)"
         assert_eq "h2/plan-lane/$name" "$lane" "$(plan_lane_of "$plan_out" z-subject.sh)"
 

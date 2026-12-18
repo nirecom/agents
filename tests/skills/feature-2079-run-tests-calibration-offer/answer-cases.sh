@@ -158,19 +158,19 @@ case_begin "effective-value-follows-the-record" "skills/run-tests/scripts/probe-
 # ── P14 after a calibrate run the probe reports the new record's value ──────
 C14="$TMPROOT/cwd-p14"; mk_cwd "$C14" "$DEFAULT_LINE"
 probe "$C14" sid-p14
-ck "P14 before: default/4/na, decision=ask" "default/4/na/ask" "$(kv source)/$(kv max_jobs)/$(kv os_match)/$(kv decision)"
-printf '%s\n' "max_jobs_per_host=6 source=measured" > "$C14/cal.line"
+ck "P14 before: default/4/na, decision=ask" "default/4/na/ask" "$(kv source)/$(kv max_lanes)/$(kv os_match)/$(kv decision)"
+printf '%s\n' "max_lanes_per_host=6 source=measured" > "$C14/cal.line"
 answer calibrate "$C14" sid-p14
 ck "P14 calibrate: exit 0" "0" "$RC"
 probe "$C14" sid-p14
 ck "P14 after: measured/6/yes, decision=none reason=calibrated" "measured/6/yes/none/calibrated" \
-    "$(kv source)/$(kv max_jobs)/$(kv os_match)/$(kv decision)/$(kv reason)"
-printf '%s\n' "max_jobs_per_host=6 source=measured measured_on=Linux/0.0.0-p14 now=Linux/6.0" > "$C14/status.line"
+    "$(kv source)/$(kv max_lanes)/$(kv os_match)/$(kv decision)/$(kv reason)"
+printf '%s\n' "max_lanes_per_host=6 source=measured measured_on=Linux/0.0.0-p14 now=Linux/6.0" > "$C14/status.line"
 probe "$C14" sid-p14-b
-ck "P14 os changed later: measured/6/no, decision=ask" "measured/6/no/ask" "$(kv source)/$(kv max_jobs)/$(kv os_match)/$(kv decision)"
+ck "P14 os changed later: measured/6/no, decision=ask" "measured/6/no/ask" "$(kv source)/$(kv max_lanes)/$(kv os_match)/$(kv decision)"
 printf '%s\n' "$DEFAULT_LINE" > "$C14/status.line"
 probe "$C14" sid-p14-c
-ck "P14 record gone: default/4/na" "default/4/na" "$(kv source)/$(kv max_jobs)/$(kv os_match)"
+ck "P14 record gone: default/4/na" "default/4/na" "$(kv source)/$(kv max_lanes)/$(kv os_match)"
 case_ran P14
 
 case_end

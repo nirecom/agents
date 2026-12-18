@@ -14,7 +14,7 @@ cal_population() {
     local out="$CAL_WORK/plan.out" line rest lane path seen=0
     [ -d "$TESTS_DIR" ] || return 1
     env "TESTS_DIR=$TESTS_DIR" TEST_LANES=off RUN_ALL_PROGRESS=off \
-        bash "$RUNNER" --print-plan -j 1 --all > "$out" 2>/dev/null || return 1
+        bash "$RUNNER" --print-plan --lanes 1 --all > "$out" 2>/dev/null || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
         case "$line" in

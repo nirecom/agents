@@ -156,7 +156,7 @@ expect_has "the main root is left as it was" "$BARE_OUT" "FAILED-MAIN=$REAL_CFG"
 expect_has "no decoy directory is exported" "$BARE_OUT" "FAILED-DIR=<>"
 case_end
 
-HIT_OUT="$(launched bash "$ROOT_N/tests/run-all.sh" -j 1 "$FIX/swallowed-hit.sh" 2>&1)"
+HIT_OUT="$(launched bash "$ROOT_N/tests/run-all.sh" --lanes 1 "$FIX/swallowed-hit.sh" 2>&1)"
 HIT_RC=$?
 ID_HIT="$(printf '%s\n' "$HIT_OUT" | sed -n 's/^ID-HIT=<\(.*\)>$/\1/p')"
 

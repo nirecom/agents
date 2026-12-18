@@ -53,7 +53,13 @@ export WORKFLOW_STATE_DIR="$TMPD/workflow-state"
 export WORKFLOW_PLANS_DIR="$TMPD/workflow-plans"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
 unset CLAUDE_CODE_SESSION_ID
-unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_LANES TEST_LANES_HELD
+unset TEST_MAX_LANES_PER_HOST TEST_LANES TEST_LANES_HELD
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
+# The runner's retired-key check never reads the user's real .env here (#2687).
+export RUN_ALL_RETIRED_KEYS_CMD=true
 export RUN_ALL_CACHE_DIR="$TMPD/cache"
 mkdir -p "$RUN_ALL_CACHE_DIR"
 CACHE_FILE="$RUN_ALL_CACHE_DIR/parallelism.conf"
@@ -74,7 +80,7 @@ printf '%s\n' '#!/bin/sh' 'case "${1:-}" in' '  -m) printf "%s\n" "$F_STUB_M" ;;
     '  -n) printf "%s\n" "$F_STUB_N" ;;' '  -r) printf "%s\n" "$F_STUB_R" ;;' \
     '  *)  printf "%s\n" "$F_STUB_S" ;;' 'esac' > "$TMPD/stubbin/uname"
 chmod +x "$TMPD/stubbin/uname"
-# #2687: nproc (the first logical-CPU source) is pinned to 16, the count the schema-3 records
+# #2687: nproc (the first logical-CPU source) is pinned to 16, the count the records
 # below were measured at, so neither the CPU ceiling nor cpu-count-changed advice fires by accident.
 printf '%s\n' '#!/bin/sh' 'printf "%s\n" 16' > "$TMPD/stubbin/nproc"
 chmod +x "$TMPD/stubbin/nproc"
@@ -128,12 +134,13 @@ contract_count() {
 
 # gen_rec <schema> <host> <os|@omit> <max|@omit> <measured_at> [extra-line...] — schema 2 gives
 # the seven legacy keys; any other schema adds the three #2687 keys from GR_LCC / GR_MW / GR_WL
-# (default 16 / 16 / logical-cpu-count; @omit drops the key).
+# (default 16 / 16 / logical-cpu-count; @omit drops the key). The host-cap key is
+# max_lanes_per_host unless GR_KEY names another (the pre-schema-4 rows below).
 gen_rec() {
-    local sch="$1" hst="$2" os="$3" mx="$4" mat="$5" extra; shift 5
+    local sch="$1" hst="$2" os="$3" mx="$4" mat="$5" key="${GR_KEY-max_lanes_per_host}" extra; shift 5
     printf 'schema=%s\nhost_id=%s\n' "$sch" "$hst"
     [ "$os" = "@omit" ] || printf 'os=%s\n' "$os"
-    [ "$mx" = "@omit" ] || printf 'max_jobs_per_host=%s\n' "$mx"
+    [ "$mx" = "@omit" ] || printf '%s=%s\n' "$key" "$mx"
     printf 'measured_at=%s\nsample_size=24\nrepeat=3\n' "$mat"
     if [ "$sch" != 2 ]; then
         [ "${GR_LCC-16}" = "@omit" ] || printf 'logical_cpu_count=%s\n' "${GR_LCC-16}"
@@ -151,7 +158,7 @@ HOST_ID=""; OS_ATTR=""
 case_lib_surface() {
     local name got
     if lib_missing "f-cache/lib/exists"; then
-        for name in schema-constant default-per-run-removed default-per-host fallback-removed calibrator-hint \
+        for name in schema-constant default-per-run-removed default-per-host renamed-identifiers-removed fallback-removed calibrator-hint \
                     calibration-time-limit never-ask-constants-removed never-ask-functions-removed \
                     cache-dir-honors-env cache-file-name bucket-helpers-removed host-id-shape os-attr \
                     no-eval no-source no-dot-source; do
@@ -160,20 +167,25 @@ case_lib_surface() {
         return
     fi
     pass "f-cache/lib/exists"
-    assert_eq "f-cache/lib/schema-constant" "3" "$(lib_eval 'printf "%s" "${RUN_ALL_CACHE_SCHEMA:-(unset)}"')"
-    # #2687: max jobs per run has no default 4 any more (empty/auto = unlimited); the runner's
+    assert_eq "f-cache/lib/schema-constant" "4" "$(lib_eval 'printf "%s" "${RUN_ALL_CACHE_SCHEMA:-(unset)}"')"
+    # #2687: max lanes per run has no default 4 (no --lanes = unlimited); the runner's
     # no-lib built-in 4 is a separate fallback (case_missing_lib).
     assert_eq "f-cache/lib/default-per-run-removed" "(unset)" \
-        "$(lib_eval 'printf "%s" "${RUN_ALL_DEFAULT_MAX_JOBS_PER_RUN:-(unset)}"')"
+        "$(lib_eval 'printf "%s" "${RUN_ALL_DEFAULT_MAX_LANES_PER_RUN:-(unset)}"')"
     assert_eq "f-cache/lib/default-per-host" "4" \
-        "$(lib_eval 'printf "%s" "${RUN_ALL_DEFAULT_MAX_JOBS_PER_HOST:-(unset)}"')"
+        "$(lib_eval 'printf "%s" "${RUN_ALL_DEFAULT_MAX_LANES_PER_HOST:-(unset)}"')"
+    # --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+    assert_eq "f-cache/lib/renamed-identifiers-removed" "(unset)/(unset)/0" \
+        "$(lib_eval 'printf "%s/%s/" "${RUN_ALL_DEFAULT_MAX_JOBS_PER_RUN:-(unset)}" "${RUN_ALL_DEFAULT_MAX_JOBS_PER_HOST:-(unset)}"; n=0; for f in run_all_valid_max_jobs run_all_resolve_max_jobs_per_run; do declare -F "$f" >/dev/null && n=$((n + 1)); done; printf "%s" "$n"')"
     assert_eq "f-cache/lib/fallback-removed" "(unset)" "$(lib_eval 'printf "%s" "${RUN_ALL_FALLBACK_JOBS:-(unset)}"')"
+    # --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
     # #2079: the hint is a runnable command line — the calibrator's opt-in gate is part of it.
     assert_eq "f-cache/lib/calibrator-hint" "RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh" \
         "$(lib_eval 'printf "%s" "${RUN_ALL_CALIBRATOR_HINT:-(unset)}"')"
     assert_eq "f-cache/lib/calibration-time-limit" "90" \
         "$(lib_eval 'printf "%s" "${RUN_ALL_CALIBRATION_TIME_LIMIT_MIN:-(unset)}"')"
-    # #2687: never-ask is gone — a host pin (TEST_MAX_JOBS_PER_HOST) is the way to stop the question.
+    # #2687: never-ask is gone — a host pin (TEST_MAX_LANES_PER_HOST) is the way to stop the question.
     assert_eq "f-cache/lib/never-ask-constants-removed" "(unset)/(unset)" \
         "$(lib_eval 'printf "%s/%s" "${RUN_ALL_NEVER_ASK_BASENAME:-(unset)}" "${RUN_ALL_NEVER_ASK_MAX_LINES:-(unset)}"')"
     got="$(lib_eval 'n=0; for f in run_all_never_ask_file run_all_never_ask_active run_all_never_ask_write; do declare -F "$f" >/dev/null && n=$((n + 1)); done; printf "%s" "$n"')"
@@ -210,100 +222,115 @@ case_cache_table() {
         rm -f "$CACHE_FILE"
         case "$kind" in
             absent)   : ;;
-            valid)    gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            valid)    gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            widths)   GR_WL=widths gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            schema)   gen_rec 999 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            schema5)  gen_rec 5 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            # --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+            # deletion-condition: every host using this repository has a schema-4 parallelism record
             v1)       printf 'schema=1\nhost_id=%s\ncount_bucket=1\njobs=6\nmeasured_at=%s\nsample_size=24\nrepeat=3\n' \
                           "$HOST_ID" "$MEASURED_AT" > "$CACHE_FILE" ;;
-            schema)   gen_rec 999 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            # #2687 schema 3: schema 2 is legacy (accepted, flagged); the three new keys are required.
-            legacy2)  gen_rec 2 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            v2newkey) gen_rec 2 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'width_limit=candidates' > "$CACHE_FILE" ;;
-            nolcc)    GR_LCC=@omit gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            nomw)     GR_MW=@omit gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            nowl)     GR_WL=@omit gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            lcc0)     GR_LCC=0 GR_WL=unknown-cpu-count gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            lcchuge)  GR_LCC=1025 gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            mw0)      GR_MW=0 gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            wlbogus)  GR_WL=bogus gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            wlpwn)    GR_WL="candidates\$(touch $PWN_SUBST)" gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            dupnew)   gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'logical_cpu_count=16' > "$CACHE_FILE" ;;
-            host)     gen_rec 3 "$SECRET_HOST" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            max0)     gen_rec 3 "$HOST_ID" "$OS_ATTR" 0 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            maxhuge)  gen_rec 3 "$HOST_ID" "$OS_ATTR" 2048 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            maxword)  gen_rec 3 "$HOST_ID" "$OS_ATTR" abc "$MEASURED_AT" > "$CACHE_FILE" ;;
-            osshape)  gen_rec 3 "$HOST_ID" "Windows 10.0" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            osomit)   gen_rec 3 "$HOST_ID" @omit 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
-            unknown)  gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'nice_try=1' > "$CACHE_FILE" ;;
-            oldbkt)   gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'count_bucket=1' > "$CACHE_FILE" ;;
-            oldjobs)  gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'jobs=6' > "$CACHE_FILE" ;;
-            dup)      gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'max_jobs_per_host=8' > "$CACHE_FILE" ;;
-            noeq)     gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'justtext' > "$CACHE_FILE" ;;
-            nomax)    gen_rec 3 "$HOST_ID" "$OS_ATTR" @omit "$MEASURED_AT" > "$CACHE_FILE" ;;
+            # schema 2 is legacy (accepted, flagged); schema 3 is read as schema 4 with no advice.
+            legacy2)  GR_KEY=max_jobs_per_host gen_rec 2 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            v2newkey) GR_KEY=max_jobs_per_host gen_rec 2 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'width_limit=candidates' > "$CACHE_FILE" ;;
+            v3compat) GR_KEY=max_jobs_per_host gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            v3list)   GR_KEY=max_jobs_per_host GR_WL=jobs-list gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            v4oldkey) GR_KEY=max_jobs_per_host gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            v4oldwl)  GR_WL=jobs-list gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            oldwidth) gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'jobs=6' > "$CACHE_FILE" ;;
+            # --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
+            nolcc)    GR_LCC=@omit gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            nomw)     GR_MW=@omit gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            nowl)     GR_WL=@omit gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            lcc0)     GR_LCC=0 GR_WL=unknown-cpu-count gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            lcchuge)  GR_LCC=1025 gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            mw0)      GR_MW=0 gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            wlbogus)  GR_WL=bogus gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            wlpwn)    GR_WL="candidates\$(touch $PWN_SUBST)" gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            dupnew)   gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'logical_cpu_count=16' > "$CACHE_FILE" ;;
+            host)     gen_rec 4 "$SECRET_HOST" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            max0)     gen_rec 4 "$HOST_ID" "$OS_ATTR" 0 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            maxhuge)  gen_rec 4 "$HOST_ID" "$OS_ATTR" 2048 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            maxword)  gen_rec 4 "$HOST_ID" "$OS_ATTR" abc "$MEASURED_AT" > "$CACHE_FILE" ;;
+            osshape)  gen_rec 4 "$HOST_ID" "Windows 10.0" 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            osomit)   gen_rec 4 "$HOST_ID" @omit 6 "$MEASURED_AT" > "$CACHE_FILE" ;;
+            unknown)  gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'nice_try=1' > "$CACHE_FILE" ;;
+            oldbkt)   gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'count_bucket=1' > "$CACHE_FILE" ;;
+            dup)      gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'max_lanes_per_host=8' > "$CACHE_FILE" ;;
+            noeq)     gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" 'justtext' > "$CACHE_FILE" ;;
+            nomax)    gen_rec 4 "$HOST_ID" "$OS_ATTR" @omit "$MEASURED_AT" > "$CACHE_FILE" ;;
             manyline)
                 # `#` lines are skipped by the key parser, so only the >64 raw-line cap can reject this.
-                gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"
+                gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"
                 for i in $(seq 1 60); do printf '# pad %s\n' "$i" >> "$CACHE_FILE"; done ;;
             longline)
-                gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"
+                gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"
                 pad="$(printf 'x%.0s' $(seq 1 600))"
                 printf '#%s\n' "$pad" >> "$CACHE_FILE" ;;
-            injected) gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 'RUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1' > "$CACHE_FILE" ;;
-            pwnsubst) gen_rec 3 "$HOST_ID" "$OS_ATTR" "4\$(touch $PWN_SUBST)" "$MEASURED_AT" > "$CACHE_FILE" ;;
-            pwntick)  gen_rec 3 "$HOST_ID" "$OS_ATTR" "4\`touch $PWN_TICK\`" "$MEASURED_AT" > "$CACHE_FILE" ;;
+            injected) gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 'RUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1' > "$CACHE_FILE" ;;
+            pwnsubst) gen_rec 4 "$HOST_ID" "$OS_ATTR" "4\$(touch $PWN_SUBST)" "$MEASURED_AT" > "$CACHE_FILE" ;;
+            pwntick)  gen_rec 4 "$HOST_ID" "$OS_ATTR" "4\`touch $PWN_TICK\`" "$MEASURED_AT" > "$CACHE_FILE" ;;
             *) fail "f-cache/cache/$name" "unknown fixture kind: $kind"; continue ;;
         esac
 
         status_run
         case "$want" in
-            @ok)     assert_eq "f-cache/cache/$name" "max_jobs_per_host=6 source=measured" "$S_CORE" ;;
-            @legacy) assert_eq "f-cache/cache/$name" "max_jobs_per_host=6 source=measured recalibrate=legacy-record" "$S_CORE" ;;
+            @ok)     assert_eq "f-cache/cache/$name" "max_lanes_per_host=6 source=measured" "$S_CORE" ;;
+            @legacy) assert_eq "f-cache/cache/$name" "max_lanes_per_host=6 source=measured recalibrate=legacy-record" "$S_CORE" ;;
             # accepted; whether a recorded-unknown CPU count raises advice is not pinned here.
             @accepted) case "$S_CORE" in
-                           "max_jobs_per_host=6 source=measured"|"max_jobs_per_host=6 source=measured "*) pass "f-cache/cache/$name" ;;
+                           "max_lanes_per_host=6 source=measured"|"max_lanes_per_host=6 source=measured "*) pass "f-cache/cache/$name" ;;
                            *) fail "f-cache/cache/$name" "want an accepted record, got=$(printf '%q' "$S_CORE")" ;;
                        esac ;;
-            *)       assert_eq "f-cache/cache/$name" "max_jobs_per_host=4 source=default record=$want" "$S_CORE" ;;
+            *)       assert_eq "f-cache/cache/$name" "max_lanes_per_host=4 source=default record=$want" "$S_CORE" ;;
         esac
         assert_eq "f-cache/exit/$name" "0" "$S_RC"
     done <<TABLE
 missing            | absent   | missing
 valid              | valid    | @ok
+v4-width-widths    | widths   | @ok
 schema-v1          | v1       | schema-mismatch
 schema-999         | schema   | schema-mismatch
+schema-5           | schema5  | schema-mismatch
 schema-2-legacy    | legacy2  | @legacy
-v2-with-v3-key     | v2newkey | unknown-key
-v3-no-cpu-count    | nolcc    | malformed
-v3-no-max-width    | nomw     | malformed
-v3-no-width-limit  | nowl     | malformed
-v3-cpu-count-0     | lcc0     | @accepted
-v3-cpu-count-1025  | lcchuge  | malformed
-v3-max-width-0     | mw0      | malformed
-v3-width-bogus     | wlbogus  | malformed
-v3-width-pwn       | wlpwn    | malformed
-v3-dup-new-key     | dupnew   | duplicate-key
+v2-with-new-key    | v2newkey | unknown-key
+schema-3-compat    | v3compat | @ok
+schema-3-old-width | v3list   | @ok
+v4-old-host-key    | v4oldkey | unknown-key
+v4-old-width-value | v4oldwl  | malformed
+unknown-v1-width   | oldwidth | unknown-key
+v4-no-cpu-count    | nolcc    | malformed
+v4-no-max-width    | nomw     | malformed
+v4-no-width-limit  | nowl     | malformed
+v4-cpu-count-0     | lcc0     | @accepted
+v4-cpu-count-1025  | lcchuge  | malformed
+v4-max-width-0     | mw0      | malformed
+v4-width-bogus     | wlbogus  | malformed
+v4-width-pwn       | wlpwn    | malformed
+v4-dup-new-key     | dupnew   | duplicate-key
 host-mismatch      | host     | host-mismatch
-bad-max-zero       | max0     | bad-max-jobs-per-host
-bad-max-huge       | maxhuge  | bad-max-jobs-per-host
-bad-max-word       | maxword  | bad-max-jobs-per-host
+bad-max-zero       | max0     | bad-max-lanes-per-host
+bad-max-huge       | maxhuge  | bad-max-lanes-per-host
+bad-max-word       | maxword  | bad-max-lanes-per-host
 bad-os-shape       | osshape  | bad-os
 bad-os-missing     | osomit   | bad-os
 unknown-key        | unknown  | unknown-key
 unknown-old-bucket | oldbkt   | unknown-key
-unknown-old-jobs   | oldjobs  | unknown-key
 duplicate-key      | dup      | duplicate-key
 no-equals-line     | noeq     | malformed
 missing-required   | nomax    | malformed
 too-many-lines     | manyline | malformed
 over-long-line     | longline | malformed
 injected-date      | injected | malformed
-pwn-dollar-subst   | pwnsubst | bad-max-jobs-per-host
-pwn-backtick       | pwntick  | bad-max-jobs-per-host
+pwn-dollar-subst   | pwnsubst | bad-max-lanes-per-host
+pwn-backtick       | pwntick  | bad-max-lanes-per-host
 TABLE
     # core_of strips no mode token: line 1 carries none since the mode was retired (#2687).
     if ! lib_missing "f-cache/cache/line-1-no-mode"; then
-        gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
+        gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
         case " $S_LINE " in
             *" mode="*) fail "f-cache/cache/line-1-no-mode" "line=$(printf '%q' "$S_LINE")" ;;
-            *"max_jobs_per_host=6 source=measured"*) pass "f-cache/cache/line-1-no-mode" ;;
+            *"max_lanes_per_host=6 source=measured"*) pass "f-cache/cache/line-1-no-mode" ;;
             *) fail "f-cache/cache/line-1-no-mode" "line=$(printf '%q' "$S_LINE")" ;;
         esac
     fi
@@ -321,17 +348,17 @@ case_injection() {
         done
         return
     fi
-    gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 'RUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1' > "$CACHE_FILE"
+    gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 'RUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1' > "$CACHE_FILE"
     status_run
     assert_eq "f-cache/inject/no-contract-shape" "0" "$(contract_count "$S_OUT$S_ERR")"
 
-    gen_rec 3 "$SECRET_HOST" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"
+    gen_rec 4 "$SECRET_HOST" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"
     status_run
     case "$S_OUT$S_ERR" in
         *"ZZ-never-print-me-ZZ"*) fail "f-cache/inject/host-id-never-printed" "the record's host_id was echoed" ;;
         *) pass "f-cache/inject/host-id-never-printed" ;;
     esac
-    gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"
+    gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"
     status_run
     case "$S_OUT$S_ERR" in
         *"$MEASURED_AT"*|*"$HOST_ID"*) fail "f-cache/inject/measured-at-never-printed" "a non-os record value was echoed" ;;
@@ -339,29 +366,29 @@ case_injection() {
     esac
 
     rm -f "$PWN_SUBST" "$PWN_TICK" "$PWN_OS"
-    gen_rec 3 "$HOST_ID" "$OS_ATTR" "4\$(touch $PWN_SUBST)" "$MEASURED_AT" > "$CACHE_FILE"; status_run
+    gen_rec 4 "$HOST_ID" "$OS_ATTR" "4\$(touch $PWN_SUBST)" "$MEASURED_AT" > "$CACHE_FILE"; status_run
     if [ -e "$PWN_SUBST" ]; then fail "f-cache/inject/no-command-substitution" "\$(...) in a value ran"
     else pass "f-cache/inject/no-command-substitution"; fi
-    gen_rec 3 "$HOST_ID" "$OS_ATTR" "4\`touch $PWN_TICK\`" "$MEASURED_AT" > "$CACHE_FILE"; status_run
+    gen_rec 4 "$HOST_ID" "$OS_ATTR" "4\`touch $PWN_TICK\`" "$MEASURED_AT" > "$CACHE_FILE"; status_run
     if [ -e "$PWN_TICK" ]; then fail "f-cache/inject/no-backtick-execution" "a backtick in a value ran"
     else pass "f-cache/inject/no-backtick-execution"; fi
     # #2687: the new keys go through the same non-evaluating reader.
     rm -f "$PWN_SUBST" "$PWN_TICK"
     GR_WL="candidates\$(touch $PWN_SUBST)" GR_LCC="16\`touch $PWN_TICK\`" \
-        gen_rec 3 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
-    if [ -e "$PWN_SUBST" ] || [ -e "$PWN_TICK" ]; then fail "f-cache/inject/new-keys-never-executed" "a v3 key value ran"
+        gen_rec 4 "$HOST_ID" "$OS_ATTR" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
+    if [ -e "$PWN_SUBST" ] || [ -e "$PWN_TICK" ]; then fail "f-cache/inject/new-keys-never-executed" "a #2687 key value ran"
     else pass "f-cache/inject/new-keys-never-executed"; fi
 
     # `os` is the one value that may be shown, so a hostile one must be refused, not echoed.
-    gen_rec 3 "$HOST_ID" "Windows/10.0;touch $PWN_OS" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
+    gen_rec 4 "$HOST_ID" "Windows/10.0;touch $PWN_OS" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
     v="$S_CORE"
     case "$S_OUT$S_ERR" in *"touch"*) v="$v (echoed)" ;; esac
     [ -e "$PWN_OS" ] && v="$v (executed)"
-    assert_eq "f-cache/inject/os-semicolon" "max_jobs_per_host=4 source=default record=bad-os" "$v"
-    gen_rec 3 "$HOST_ID" "$(printf 'Windows/10.0\033[2Jzz')" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
+    assert_eq "f-cache/inject/os-semicolon" "max_lanes_per_host=4 source=default record=bad-os" "$v"
+    gen_rec 4 "$HOST_ID" "$(printf 'Windows/10.0\033[2Jzz')" 6 "$MEASURED_AT" > "$CACHE_FILE"; status_run
     v="$S_CORE"
     case "$S_OUT$S_ERR" in *"zz"*|*$'\033'*) v="$v (echoed)" ;; esac
-    assert_eq "f-cache/inject/os-control" "max_jobs_per_host=4 source=default record=bad-os" "$v"
+    assert_eq "f-cache/inject/os-control" "max_lanes_per_host=4 source=default record=bad-os" "$v"
 }
 
 # ===========================================================================
@@ -376,16 +403,16 @@ case_host_join() {
         return
     fi
     STUB_S="$W26300"; host="$(lib_eval 'run_all_host_id')"; os="$(lib_eval 'run_all_os_attr')"
-    gen_rec 3 "$host" "$os" 6 "$MEASURED_AT" > "$CACHE_FILE"
+    gen_rec 4 "$host" "$os" 6 "$MEASURED_AT" > "$CACHE_FILE"
 
     STUB_S="MSYS_NT-10.0-26300"; status_run
-    assert_eq "f-cache/join/msys-reads-mingw" "max_jobs_per_host=6 source=measured" "$S_CORE"
+    assert_eq "f-cache/join/msys-reads-mingw" "max_lanes_per_host=6 source=measured" "$S_CORE"
     assert_eq "f-cache/join/same-version-no-advice" "0" "$(printf '%s\n' "$S_LINE" | grep -c 'measured_on=' || true)"
     STUB_S="MSYS_NT-10.0-26400"; status_run
     assert_eq "f-cache/join/version-advice" \
-        "max_jobs_per_host=6 source=measured measured_on=Windows/10.0.26300 now=Windows/10.0.26400" "$S_CORE"
+        "max_lanes_per_host=6 source=measured measured_on=Windows/10.0.26300 now=Windows/10.0.26400" "$S_CORE"
     STUB_S="Linux"; status_run
-    assert_eq "f-cache/join/linux-host-mismatch" "max_jobs_per_host=4 source=default record=host-mismatch" "$S_CORE"
+    assert_eq "f-cache/join/linux-host-mismatch" "max_lanes_per_host=4 source=default record=host-mismatch" "$S_CORE"
     STUB_S="$W26300"
 }
 
@@ -397,11 +424,11 @@ case_missing_lib() {
     : > "$TMPD/stderr.txt"
     out="$(run_with_timeout 90 env "RUN_ALL_CACHE_DIR=$RUN_ALL_CACHE_DIR" "TESTS_DIR=$FX" \
         "RUN_ALL_CONFIG_VAR_CMD=$NO_CFG" "RUN_ALL_PARALLELISM_LIB=$absent" \
-        bash "$RUNNER" -j auto "$FX/t1.sh" 2>"$TMPD/stderr.txt")" || rc=$?
+        bash "$RUNNER" "$FX/t1.sh" 2>"$TMPD/stderr.txt")" || rc=$?
     err="$(cat "$TMPD/stderr.txt")"
     case "$err" in
-        *"parallelism library unavailable; max jobs per run 4 (built-in default)"*) pass "f-cache/nolib/notice" ;;
-        *) fail "f-cache/nolib/notice" "want 'parallelism library unavailable; max jobs per run 4 (built-in default)'" ;;
+        *"parallelism library unavailable; max lanes per run 4 (built-in default)"*) pass "f-cache/nolib/notice" ;;
+        *) fail "f-cache/nolib/notice" "want 'parallelism library unavailable; max lanes per run 4 (built-in default)'" ;;
     esac
     assert_eq "f-cache/nolib/still-emits-one-contract" "1" "$(contract_count "$out")"
     assert_eq "f-cache/nolib/exit-zero" "0" "$rc"

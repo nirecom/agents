@@ -28,11 +28,11 @@ for _frag in \
     'calibrate now (long-running) / not now' \
     'skills/run-tests/scripts/answer-calibration.sh" defer --cwd <cwd> --session <sid>`, then go to RNT-7.' \
     'echo "<<WORKFLOW_NEXT_STEP_PAUSE: [for=run_tests] run-tests calibration>>"' \
-    'Calibrating max jobs per host' \
+    'Calibrating max lanes per host' \
     'skills/run-tests/scripts/answer-calibration.sh" calibrate --cwd <cwd> --session <sid>` with Bash `run_in_background`' \
     'echo "<<WORKFLOW_NEXT_STEP_RESUME: run-tests calibration done>>"' \
-    're-run the probe and read `source=`, `max_jobs=`, `os_match=`; the exit code alone never proves the new value applies.' \
-    '`source=measured` with `os_match=yes` -> say the run uses the measured `max_jobs=`, then go to RNT-7 with the payload unchanged.' \
+    're-run the probe and read `source=`, `max_lanes=`, `os_match=`; the exit code alone never proves the new value applies.' \
+    '`source=measured` with `os_match=yes` -> say the run uses the measured `max_lanes=`, then go to RNT-7 with the payload unchanged.' \
     'never retry, and go to RNT-7 with the payload unchanged.'; do
     _n="$(line_of "$_frag")"
     if [ "$_n" -le "$_prev" ] || [ -z "$_l7" ] || [ "$_n" -ge "$_l7" ]; then _order_bad="${_order_bad} [$_frag]"; fi
@@ -60,7 +60,7 @@ ck "AC5 the question line offers no third 'never' choice" "present/0" \
 case_ran AC5
 
 # ── ES2 (#2687) the wait message names the estimate and is shown before the launch ─
-_w="$(line_of 'Calibrating max jobs per host')"
+_w="$(line_of 'Calibrating max lanes per host')"
 _wl="$(sed -n "${_w:-0}p" "$SKILL_MD" 2>/dev/null)"
 case "$_wl" in
     *'in the conversation language'*'(about <estimate> min)'*'please wait'*'omit the parenthesized estimate'*) pass "ES2 wait message carries the estimate placeholder and the waiting text" ;;

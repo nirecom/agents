@@ -24,7 +24,7 @@ them:
   whitespace after it; `bin/worker-dispatch/workers/test-runner.js` concatenates
   stdout and stderr before parsing. If a second contract-shaped line ever appears,
   the commit gate stops being able to mark `run_tests` complete — silently.
-- **Byte-identical stdout.** The stdout of `-j 8` must equal the stdout of `-j 1`,
+- **Byte-identical stdout.** The stdout of `--lanes 8` must equal the stdout of `--lanes 1`,
   so that a failure is read the same way regardless of how the run was scheduled.
 
 ## 2. The slot scheduler
@@ -42,10 +42,10 @@ failure.
 All three entry paths (`--all`, an explicit glob, and the default selection) build
 one ordered list and feed the same scheduler (CPR-UNV). The list is never reordered.
 
-Each job runs as a background subshell whose stdout and stderr go to separate files
+Each test entry runs as a background subshell whose stdout and stderr go to separate files
 in a `mktemp -d` work directory, and which writes its own exit code to `<i>.rc` via
 an atomic `mv`. That `.rc` file — not a liveness check — is the single source of
-truth for "this job finished". Liveness probing (`kill -0`) is deliberately not
+truth for "this test entry finished". Liveness probing (`kill -0`) is deliberately not
 used: an exited-but-unreaped child is a zombie that `kill -0` still succeeds on, so
 it is simply the wrong predicate.
 
@@ -54,10 +54,10 @@ subdirectories of that work directory, overriding any caller value, so a test th
 only one cannot write live state; `bin/run-tests-baseline` does the equivalent for base re-runs.
 
 Output is replayed through a **submission-order cursor**: the parent advances
-`next_print` and flushes job *i*'s captured streams only when job *i* has completed,
-then prints the `PASS:` / `SKIP:` / `FAIL:` summary line. Because only the parent
+`next_print` and flushes test entry *i*'s captured streams only when test entry *i* has
+completed, then prints the `PASS:` / `SKIP:` / `FAIL:` summary line. Because only the parent
 ever writes to the real stdout, interleaving is structurally impossible rather than
-merely unlikely, and the byte-for-byte equality with `-j 1` follows.
+merely unlikely, and the byte-for-byte equality with `--lanes 1` follows.
 
 The scheduler makes no busy-wait and starts no resident background process — no
 progress ticker, no background deadline watcher. Every wait is a blocking `wait`.
@@ -65,8 +65,8 @@ The one exception is the host-lane heartbeat (`test-host-lanes.md`): it runs onl
 while this run holds lanes, keeps no fd open to the parent, and is stopped by
 `cleanup_all` on every exit path.
 
-**Reaping and cleanup.** `set -m` is enabled just before the scheduler so each job
-becomes its own process-group leader, which lets an abort kill a job's whole
+**Reaping and cleanup.** `set -m` is enabled just before the scheduler so each test entry
+becomes its own process-group leader, which lets an abort kill a test entry's whole
 descendant tree with `kill -- -<pgid>`; whether job control actually engaged is
 *observed* (`case $- in *m*)`) rather than assumed. On abort, `cleanup_all` performs
 a bounded escalation — TERM, one fixed `sleep 1`, then unconditional KILL — with no
@@ -90,7 +90,7 @@ is enforced by
 `tests/tests/feature-1832-run-all-parallel/h-serial-header-convention.sh`.
 
 When the cursor reaches a declared file the runner raises a **serial barrier**: it
-announces the drain on stderr, reaps until zero jobs are in flight, replays
+announces the drain on stderr, reaps until zero test entries are in flight, replays
 everything not yet printed, announces the file by name, runs that one file alone
 through the same launch path, replays it, and then resumes parallel submission. The
 list order is preserved throughout.
@@ -112,7 +112,7 @@ truth alongside the header itself.
   it is blind to neither quoting style nor helper indirection.
 - **Layer 3 — measured order dependency.** Full sequential runs in forward and
   reverse order; any test whose verdict differed between them was declared serial.
-  Two further `-j auto` full runs caught verdict flakiness.
+  Two further full runs without `--lanes` caught verdict flakiness.
 
 When in doubt, the call goes to the serial side.
 
@@ -128,35 +128,34 @@ When in doubt, the call goes to the serial side.
 
 | Surface | Accepted forms | Purpose |
 |---|---|---|
-| `-j` | `-j <N>`, `-j auto`, `--jobs <N>`, `--jobs=<N>` | Max jobs per run. `-j 1` is the retreat to the previous sequential behaviour; `-j auto` defers to the next layer. |
-| `TEST_MAX_JOBS_PER_RUN` | Integer 1-1024 or `auto`, in the environment or `.env` | Same limit without a flag. |
-| `TEST_MAX_JOBS_PER_HOST` | Integer 1-1024, in the environment or `.env` | Limit shared by every run on the host (`test-host-lanes.md`). |
+| `--lanes` | `--lanes <N>`, `--lanes=<N>` (integer 1-1024) | Max lanes per run. `--lanes 1` is the retreat to the previous sequential behaviour; without it the run asks for no per-run limit. |
+| `TEST_MAX_LANES_PER_HOST` | Integer 1-1024, in the environment or `.env` | Limit shared by every run on the host (`test-host-lanes.md`). |
 | `--deadline` | `--deadline <secs>`, `--deadline=<secs>`, `RUN_ALL_DEADLINE` | Whole-run wall-clock ceiling. |
 | `RUN_ALL_PROGRESS` | `off` | Suppresses the stderr progress lines. |
 | `RUN_ALL_REAP` | `auto` (default), `waitn`, `fifo` | Selects the slot-reaping mechanism. |
 | `--print-plan` | — | Prints the plan and exits 0 without running anything. |
 
-**Two limits bound the width.** The **max jobs per run** is what one invocation asks
-for: `-j` > environment > `.env`. `-j auto` or the value `auto` passes to the next
-layer, an empty environment value counts as unset, and an empty or `auto` result means
-no per-run cap: the **run-all per-run lane cap** (inside it, slow start decides the current width) is then the
-effective limit. The **max jobs per host** caps all runs on the machine together
+**Two limits bound the width.** The **max lanes per run** is what one invocation asks
+for, set only by `--lanes`; without it the run asks for no per-run limit and the
+**run-all per-run lane cap** (inside it, slow start decides the current width) is the
+effective limit. The **max lanes per host** caps all runs on the machine together
 through the host lane lease; its resolution order, the run-all per-run lane cap, slow start, the lease and the
-`TEST_LANES*` knobs are owned by `test-host-lanes.md` ("Resolution order of max jobs
+`TEST_LANES*` knobs are owned by `test-host-lanes.md` ("Resolution order of max lanes
 per host").
 
-**Why both limits have a persistent `.env` layer.** The right width is a property of
+**Why only the host limit has a persistent `.env` layer.** The right width is a property of
 the machine — its disk, its scanner, how many sessions it hosts — so it belongs in a
-per-host setting rather than retyped on every call. The layer is read through
+per-host setting rather than retyped on every call; narrowing one run is a choice for that
+call, so it is a flag only. The layer is read through
 `bin/get-config-var`, the resolver every other knob uses (CPR-SSOT), never by a
-private parser. The order stays fixed and visible: a run without `-j <N>` prints
-`max jobs per run: N (.env|default)`, and the lanes line names the host limit's
+private parser. The source stays visible: a run without `--lanes` prints
+`max lanes per run: unlimited (default)`, and the lanes line names the host limit's
 source, so "where did this width come from" is answered on stderr. An invalid
-per-run value from any layer produces one stderr line and **exit 2**, never a
+`--lanes` value (`auto` included) produces one stderr line and **exit 2**, never a
 contract line; an invalid host value only skips its layer with one fixed notice
 that never echoes the value.
 
-**Why the runner defaults to `-j auto` rather than requiring a flag.** The official
+**Why the runner runs in parallel without a flag.** The official
 path into the suite is `/run-tests` → worker dispatch, and
 `bin/worker-dispatch/spawn.js` builds a child environment from a fixed
 `CHILD_ENV_ALLOWLIST` that contains no `RUN_ALL_*` entries. Any design where the
@@ -195,14 +194,14 @@ count answers "how many things can compute at once", but this corpus is I/O-boun
 throughput is governed by filesystem latency, antivirus scanning, and process-spawn
 cost, and on a Windows host with real-time scanning enabled the knee sits nowhere near
 `nproc`. The **logical CPU count** is used for two things only: it is the ceiling of
-max jobs per host (a measurement above it would only add contention), and it bounds the
+max lanes per host (a measurement above it would only add contention), and it bounds the
 calibration widths (below). A fixed ladder topping out at 16 once capped a 20-core
 host; deriving the ladder from the count removed that artificial ceiling without
 guessing the knee.
 
 The knee is **measured once, deliberately, by a separate tool** —
 `bin/calibrate-test-parallelism.sh` — and recorded as the `measured` layer of the
-max jobs per host (Section 4). Only the host limit reads the record, and only while no pin
+max lanes per host (Section 4). Only the host limit reads the record, and only while no pin
 is set; the per-run width never does, so a stale or missing record can change how many
 lanes the host offers, never what a run asks for.
 
@@ -210,19 +209,19 @@ The hard rule is that a **normal run never falls through into measurement**
 (invariant 4). The runner holds the calibrator's name only as a hint string in a
 message; there is no code path from `run-all.sh` to the calibrator. A test run that
 silently turned into a two-hour benchmark would be a far worse failure than a
-slightly suboptimal `-j`.
+slightly suboptimal width.
 
 Two paths surface calibration: the runner's hint (the whole command) and the /run-tests
 consent dialog (`skills/run-tests` RNT-6a). Only an explicit "calibrate now" starts it, and
 `run-all.sh` still has no path to the calibrator, so invariant 4 holds. The load sample
 taken during a run (`test-host-lanes.md`) is not a calibration and writes no record.
-There is no "never ask again" choice: a value in `TEST_MAX_JOBS_PER_HOST` stops
+There is no "never ask again" choice: a value in `TEST_MAX_LANES_PER_HOST` stops
 the offer, and a leftover `calibration-never-ask.conf` is never read.
 Choosing "calibrate now" prints the calibrator's `--dry-run` estimate before measuring.
 
 **The sample.** The calibrator measures only with `RUN_CALIBRATION=1` (exit 77
 otherwise) and sets `TEST_LANES=off` so its own runs are not narrowed. The population
-is the parallel-lane rows of `--print-plan -j 1 --all`. Tests are picked by their
+is the parallel-lane rows of `--print-plan --lanes 1 --all`. Tests are picked by their
 recorded duration (Section 6), not by position: `n = 3 × the widest width` tests
 whose duration lies inside `--band` (default 5:10 seconds), taken by an even stride
 over the candidates, plus a reserve of `ceil(n/4)` for replacements. Equal-length tests make the width, not one long test,
@@ -237,7 +236,7 @@ not be filled and would measure the longest test, not throughput (`infeasible-sa
 series `4 6 8 12 16 24 32 …` below the count, then the count itself (20 gives
 `4 6 8 12 16 20`), dropping a width within a quarter of the count and using every width
 up to a count below 4; an unknown count falls back to `4 6 8 12 16`. An explicit
-`--jobs-list` is kept as given but refused (exit 2) above the count. When the sample
+`--widths` list is kept as given but refused (exit 2) above the count. When the sample
 cannot fill the widest derived width — too few candidates, an infeasible sample, or an
 estimate over `--time-limit` — the widest width is dropped one at a time and the sample
 size recomputed, with one `widths narrowed from X to Y` line; an explicit list is never
@@ -249,7 +248,7 @@ odd ascending, even descending — so drift cancels instead of accruing to one e
 Before every child the calibrator checks `elapsed + D` against `--time-limit`
 (default 90 minutes) and stops with `time-limit` rather than overrunning it. After
 each measured run it parses the runner's stderr `start` lines (never the verdict
-lines): when `j=` differs from the requested width or the in-flight peak never
+lines): when `lanes=` differs from the requested width or the in-flight peak never
 reaches it, that width was not really measured (`width-not-honoured`). Runner exits
 0, 1 and 3 are accepted; anything else is `run-failed`.
 
@@ -276,35 +275,36 @@ verified through the reader, and only then moved into place; `--no-write` stops
 after the verification. A knee at the widest width is explained by `width_limit`: at the
 logical CPU count it is the ceiling and nothing is suggested; a corpus-narrowed ladder
 says the knee may be higher once more tests have ledger durations; only an explicit
-`--jobs-list` suggests a wider list.
-`--print` shows `max_jobs_per_host`, `os` and `measured_at`, plus the OS advice below.
+`--widths` list suggests a wider list.
+`--print` shows `max_lanes_per_host`, `os` and `measured_at`, plus the OS advice below.
 
 **The record is untrusted input.** It is the one parallelism input read from outside
 the repository, so `bin/lib/run-all-parallelism.sh` parses it without `source`,
 without `eval`, and without `.` — a `read -r` loop plus `case` glob matching that
-never expands a value and never does arithmetic on an unvalidated token. Schema 3
-allows exactly ten keys (`schema`, `host_id`, `os`, `max_jobs_per_host`, `measured_at`,
+never expands a value and never does arithmetic on an unvalidated token. Schema 4
+allows exactly ten keys (`schema`, `host_id`, `os`, `max_lanes_per_host`, `measured_at`,
 `sample_size`, `repeat`, `logical_cpu_count`, `max_width_measured`, `width_limit`);
 an unknown key, a duplicate key, a missing key, or an out-of-class value invalidates
 the whole file. `width_limit` says what set the widest measured width: `logical-cpu-count`,
-`candidates`, `sample`, `time-limit`, `jobs-list` or `unknown-cpu-count`. A schema 2
-record (the first seven keys) is still accepted, read as legacy, and advises a new
-calibration; this carry-over is temporary and marked in the code. Injection payloads
-are rejected as data.
+`candidates`, `sample`, `time-limit`, `widths` or `unknown-cpu-count`. A schema 3 record
+differs only in the old spellings of that key and of `widths`, so it is read as schema 4 with
+no calibration advice; in schema 4 an old spelling is `unknown-key`. A schema 2 record (the
+first seven keys) is read as legacy and advises a new calibration. Both carry-overs are
+temporary and marked in the code. Injection payloads are rejected as data.
 
 Failure is reported as exactly one **fixed enum token** (`missing`, `unreadable`,
 `malformed`, `unknown-key`, `duplicate-key`, `schema-mismatch`, `host-mismatch`,
-`bad-os`, `bad-max-jobs-per-host`) and the host limit falls to the default 4. A
-record from before schema 2 is `schema-mismatch`. The calibration knee is stored as is
-in `max_jobs_per_host`; the one lane kept for find-tests is not added. Fixed tokens matter for two
-reasons: they keep untrusted file content out of the runner's own output, and they
-keep that output structurally incapable of resembling a contract line.
+`bad-os`, `bad-max-lanes-per-host`) and the host limit falls to the default 4. A record
+from before schema 2, or after schema 4, is `schema-mismatch`. The calibration knee is stored
+as is in `max_lanes_per_host`; the one lane kept for find-tests is not added. Fixed tokens
+matter for two reasons: they keep untrusted file content out of the runner's own output,
+and keep that output structurally incapable of resembling a contract line.
 
 **Why the corpus-size bucket was dropped.** The previous record also had to match
 `floor(log2(corpus size))`. That keyed a host property to a repository property: the
 knee is set by disk, scanner and process-spawn cost, which do not move when tests
 are added, yet a valid measurement was thrown away each time the corpus crossed a
-power of two. The record now describes the host only, and `jobs=` in
+power of two. The record now describes the host only, and `lanes=` in
 `--print-plan` is the width after the host rule — what a lease would ask for — with
 a stderr `plan:` note ending "a live lease may grant fewer", because a plan cannot
 know what other sessions hold.
@@ -378,7 +378,7 @@ glob order exactly, and the ordering only ever affects the parallel lane: the
 serial lane's positions are pinned before the sort runs, because the barrier
 semantics in Section 3 are positional.
 
-**Write path (after each test).** Each job now measures its own wall time
+**Write path (after each test).** Each test entry now measures its own wall time
 (`$SECONDS` before and after the child, in `launch`) and writes it to `<i>.dur`
 *before* `<i>.rc` — `.rc` stays the sole completion signal (Section 2), so a
 harvest that observes `.rc` always finds a finished `.dur` beside it. On
@@ -426,7 +426,7 @@ owner: [test-result-contract.md](test-result-contract.md) §Neutralization of ch
 - Only bytes replayed *after* the child exited are rewritten, so no child's own
   assertions change; only tests that run `run-all` as a child and count its lines see it.
 - A file with no trailing newline gains one and NUL bytes are not covered, uniformly
-  at every `-j`, so determinism is preserved.
+  at every width, so determinism is preserved.
 
 ## 8. Known residual risks
 
@@ -435,7 +435,7 @@ owner: [test-result-contract.md](test-result-contract.md) §Neutralization of ch
   `TIMEOUT:`; bash has no per-test limit (deferred to #2557), so the mitigations are the stderr
   progress lines (which name the occupying file) and the whole-run `--deadline`.
 - **Windows worker timeout, fully in-flight hang.** `--deadline` covers "the suite is
-  merely slower than the budget". The one uncovered case is every in-flight job
+  merely slower than the budget". The one uncovered case is every in-flight test entry
   hanging at once so that the reap never returns, at which point `spawnSync`'s
   timeout terminates the parent bash without a trap.
 - **Exit 2 and exit 3 are new.** Both are safe downstream: any non-zero exit demotes
@@ -466,16 +466,16 @@ every report line: [test-result-contract.md](test-result-contract.md).
 
 | Path | Role |
 |---|---|
-| `tests/run-all.sh` | Scheduler, argument surface, serial barrier, progress, `--print-plan`, `--deadline`, replay, process-group reaping, bounded abort, max-jobs-per-run resolution, LPT sort, duration measurement |
-| `bin/lib/run-all-parallelism.sh` | SSOT for the measured record's schema and non-evaluating parser, host identity, OS attribute, and both limits' `.env` lookup; sourced, never executed |
+| `tests/run-all.sh` | Scheduler, argument surface, serial barrier, progress, `--print-plan`, `--deadline`, replay, process-group reaping, bounded abort, `--lanes` parsing, LPT sort, duration measurement |
+| `bin/lib/run-all-parallelism.sh` | SSOT for the measured record's schema and non-evaluating parser, host identity, OS attribute, and the host limit's `.env` lookup; sourced, never executed |
 | `bin/lib/run-all-durations.sh` | SSOT for the per-test duration ledger schema, key/tier computation, and the append-only segment reader/writer; sourced, never executed |
 | `bin/lib/run-all-launch.sh` | Per-file launch as the matched registry entry's `launch` says (`test-language-registry.md`), and the per-run state-dir pin; sourced, never executed |
 | `bin/lib/run-all-classify.sh`, `bin/lib/run-all-report.sh`, `bin/lib/run-all-pin.sh`, `bin/lib/timed-exec.sh` | Unit state, report lines and `neutralize_stream`, test debt ledger pins, per-file timeout ([test-result-contract.md](test-result-contract.md)); sourced, never executed |
 | `bin/lib/run-all-ledger-migrate.sh` | Time-limited carry-over of pre-#2079 duration and baseline segments; sourced, never executed |
 | `bin/calibrate-test-parallelism.sh` | The measurement tool (modules in `bin/calibrate-test-parallelism/`); unreachable from a normal run |
-| `bin/lib/test-host-lanes.sh` | Max jobs per host, the host width rule, and the lane lease shared with `bin/find-tests-for-source.sh`; sourced, never executed. Its siblings `test-host-lanes-share.sh`, `test-host-alloc.sh`, `test-host-load.sh` and `test-host-load-probe.sh` hold the run-all per-run lane cap, slow start, the memory limit and load scale-in (`test-host-lanes.md`) |
+| `bin/lib/test-host-lanes.sh` | Max lanes per host, the host width rule, and the lane lease shared with `bin/find-tests-for-source.sh`; sourced, never executed. Its siblings `test-host-lanes-share.sh`, `test-host-alloc.sh`, `test-host-load.sh` and `test-host-load-probe.sh` hold the run-all per-run lane cap, slow start, the memory limit and load scale-in (`test-host-lanes.md`) |
 | `bin/test-lanes-status.sh` | Read-only listing of who holds which lane |
-| `bin/worker-dispatch/workers/test-runner.js` | Prepends `--deadline` and `-j` when building the runner argv; starts the run through the test abstract node ([test-abstract-node.md](test-abstract-node.md)) |
+| `bin/worker-dispatch/workers/test-runner.js` | Prepends `--deadline` and `--lanes` when building the runner argv; starts the run through the test abstract node ([test-abstract-node.md](test-abstract-node.md)) |
 | `tests/tests/feature-1832-run-all-parallel/` | The suite covering every invariant above |
 | `skills/_shared/test-design.md` | Author-facing `# Serial:` rules |
 | `skills/run-tests/SKILL.md` | Operator-facing `/run-tests` procedure and payload rules |
@@ -485,7 +485,7 @@ every report line: [test-result-contract.md](test-result-contract.md).
 §1 established that the corpus is I/O/process-generation-bound, not CPU-bound, at the
 runner level. The same argument applies inside a single test file's own process-spawn
 budget: a dispatcher-plus-cases suite can independently multiply its own wall-clock by
-orders of magnitude regardless of `-j`. Three criteria decide whether a given test file
+orders of magnitude regardless of `--lanes`. Three criteria decide whether a given test file
 is subject to this:
 
 1. The shell library under test must not be re-sourced once per assertion/case —

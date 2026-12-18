@@ -121,7 +121,7 @@ tp_case_harness_case_pin_and_file_xpass() {
 tp_case_default_ledger_and_node() {
   local led="$TP_FX/tests/test-debt-ledger.tsv" errf="$TMP_ROOT/DF.err"
   { printf '%s\n' "$LED_HEADER"; led xfail local tests/bin/f-fail.sh "(file)" pinned; } >"$led"
-  DF_OUT="$(tp_launched "$TP_FX" env TESTS_DIR="$TP_FX/tests" bash "$ROOT_N/tests/run-all.sh" -j 1 tests/bin/f-fail.sh 2>"$errf")"
+  DF_OUT="$(tp_launched "$TP_FX" env TESTS_DIR="$TP_FX/tests" bash "$ROOT_N/tests/run-all.sh" --lanes 1 tests/bin/f-fail.sh 2>"$errf")"
   DF_RC=$?
   rm -f "$led"
   expect_eq "default ledger: the unit prints an XFAIL: line" "$(count_exact "$DF_OUT" "XFAIL: tests/bin/f-fail.sh (exit 1)")" "1"
@@ -149,7 +149,7 @@ tp_sweep_run() {
   shift
   out="$(tp_launched "$TMP_ROOT/neutral" env -u TESTS_DIR RUN_ALL_TARGET_ROOT="$TP_SW" \
     RUN_ALL_TEST_DEBT_LEDGER="$TP_LED/sweep.tsv" RUN_ALL_TEST_COMPUTE_NODE=local RUN_ALL_DUR_DIR="$TMP_ROOT/dur $p" \
-    bash "$ROOT_N/tests/run-all.sh" -j 1 "$@" 2>"$errf")"
+    bash "$ROOT_N/tests/run-all.sh" --lanes 1 "$@" 2>"$errf")"
   rc=$?
   printf -v "${p}_OUT" '%s' "$out"
   printf -v "${p}_RC" '%s' "$rc"

@@ -2,7 +2,7 @@
 # tests/bin/feature-2687-test-host-load/sampler-cases.sh — the sampler (thl_load_tick), the
 # hysteresis over the load above the reserved cores, its reset on an unmeasurable sample, the
 # reader (thl_load_scale_in) and the pool it shrinks: LS1-LS5, LS7, LS12, LS14, LS15, LS17.
-# Every sampler case has a live run of max jobs per host 12 on 12 CPUs (0 reserved cores)
+# Every sampler case has a live run of max lanes per host 12 on 12 CPUs (0 reserved cores)
 # unless noted.
 
 case_begin "load-sampler-hysteresis" "bin/lib/test-host-load.sh"

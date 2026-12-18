@@ -25,7 +25,7 @@ fx_add_dummy "$SLOW" d3 --sleep 30 --lines 1
 OUT="$FX_TMP_ROOT/trip.out"
 ERR="$FX_TMP_ROOT/trip.err"
 T0="$(fx_now_ms)"
-fx_exec "$SLOW" 90 "$OUT" "$ERR" --deadline 3 -j 4 --all
+fx_exec "$SLOW" 90 "$OUT" "$ERR" --deadline 3 --lanes 4 --all
 TRIP_RC=$?
 T1="$(fx_now_ms)"
 TRIP_MS=$((T1 - T0))
@@ -90,7 +90,7 @@ expect_refused "RUN_ALL_DEADLINE=-5"   --env -5
 # --- (c) the env spelling is the flag --------------------------------------
 ENV_OUT="$FX_TMP_ROOT/env.out"
 T2="$(fx_now_ms)"
-RUN_ALL_DEADLINE=3 fx_exec "$SLOW" 90 "$ENV_OUT" "$FX_TMP_ROOT/env.err" -j 4 --all
+RUN_ALL_DEADLINE=3 fx_exec "$SLOW" 90 "$ENV_OUT" "$FX_TMP_ROOT/env.err" --lanes 4 --all
 ENV_RC=$?
 T3="$(fx_now_ms)"
 ENV_MS=$((T3 - T2))
@@ -103,7 +103,7 @@ fi
 
 # --- (d) a deadline that is never reached changes nothing ------------------
 OK_OUT="$FX_TMP_ROOT/ok.out"
-fx_exec "$QUICK" 60 "$OK_OUT" "$FX_TMP_ROOT/ok.err" --deadline 60 -j 4 --all
+fx_exec "$QUICK" 60 "$OK_OUT" "$FX_TMP_ROOT/ok.err" --deadline 60 --lanes 4 --all
 OK_RC=$?
 OK_EXEC="$(fx_contract_field "$OK_OUT" EXECUTED)"
 OK_PASS="$(fx_contract_field "$OK_OUT" PASS)"
@@ -129,7 +129,7 @@ fx_add_dummy "$MIX" h2 --sleep 30 --lines 1
 MIX_OUT="$FX_TMP_ROOT/mix.out"
 MIX_ERR="$FX_TMP_ROOT/mix.err"
 T4="$(fx_now_ms)"
-fx_exec "$MIX" 90 "$MIX_OUT" "$MIX_ERR" --deadline 4 -j 4 --all
+fx_exec "$MIX" 90 "$MIX_OUT" "$MIX_ERR" --deadline 4 --lanes 4 --all
 MIX_RC=$?
 T5="$(fx_now_ms)"
 MIX_MS=$((T5 - T4))

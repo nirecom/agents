@@ -6,8 +6,8 @@
 # WHY (CPR-WPH): f-cache.sh proves each rejection class exists but can't see an off-by-one, so
 # every limit is asserted from BOTH sides. #2079: read through line 1 of bin/test-lanes-status.sh
 # (the runner no longer reads the record); the bucket cases left with the bucket itself.
-# ISOLATION: temp RUN_ALL_CACHE_DIR, absent RUN_ALL_CONFIG_VAR_CMD, both max-jobs vars unset.
-# TL3 gap: a host genuinely owning 1024 job slots is not exercised here.
+# ISOLATION: temp RUN_ALL_CACHE_DIR, absent RUN_ALL_CONFIG_VAR_CMD, the host-cap var unset.
+# TL3 gap: a host genuinely owning 1024 lanes is not exercised here.
 
 set -u
 
@@ -48,7 +48,12 @@ export WORKFLOW_STATE_DIR="$TMPD/workflow-state"
 export WORKFLOW_PLANS_DIR="$TMPD/workflow-plans"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
 unset CLAUDE_CODE_SESSION_ID
-unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_LANES TEST_LANES_HELD
+unset TEST_MAX_LANES_PER_HOST TEST_LANES TEST_LANES_HELD
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
+export RUN_ALL_RETIRED_KEYS_CMD=true
 export RUN_ALL_CACHE_DIR="$TMPD/cache"
 mkdir -p "$RUN_ALL_CACHE_DIR"
 CACHE_FILE="$RUN_ALL_CACHE_DIR/parallelism.conf"
@@ -87,10 +92,10 @@ status_run() {
     done
 }
 
-# gen_rec <max> <os> [logical_cpu_count] [max_width_measured] — exactly the 10 schema-3 keys
+# gen_rec <max> <os> [logical_cpu_count] [max_width_measured] — exactly the 10 schema-4 keys
 # (defaults 1024 / 1024 / logical-cpu-count), so only the field under test can reject it.
 gen_rec() {
-    printf 'schema=%s\nhost_id=%s\nos=%s\nmax_jobs_per_host=%s\nmeasured_at=%s\nsample_size=24\nrepeat=3\n' \
+    printf 'schema=%s\nhost_id=%s\nos=%s\nmax_lanes_per_host=%s\nmeasured_at=%s\nsample_size=24\nrepeat=3\n' \
         "$SCHEMA" "$HOST_ID" "$2" "$1" "$MEASURED_AT"
     printf 'logical_cpu_count=%s\nmax_width_measured=%s\nwidth_limit=logical-cpu-count\n' "${3:-1024}" "${4:-1024}"
 }
@@ -103,11 +108,11 @@ assert_line() {
     case "$want" in
         @ok:*)
             case "$S_LINE" in
-                "max_jobs_per_host=${want#@ok:} source=measured"|"max_jobs_per_host=${want#@ok:} source=measured measured_on="*|"max_jobs_per_host=${want#@ok:} source=measured recalibrate="*)
+                "max_lanes_per_host=${want#@ok:} source=measured"|"max_lanes_per_host=${want#@ok:} source=measured measured_on="*|"max_lanes_per_host=${want#@ok:} source=measured recalibrate="*)
                     pass "$name" ;;
-                *) fail "$name" "want 'max_jobs_per_host=${want#@ok:} source=measured', got=$(printf '%q' "$S_LINE")" ;;
+                *) fail "$name" "want 'max_lanes_per_host=${want#@ok:} source=measured', got=$(printf '%q' "$S_LINE")" ;;
             esac ;;
-        *) assert_eq "$name" "max_jobs_per_host=4 source=default record=$want" "$S_LINE" ;;
+        *) assert_eq "$name" "max_lanes_per_host=4 source=default record=$want" "$S_LINE" ;;
     esac
 }
 
@@ -118,13 +123,13 @@ SCHEMA=""; HOST_ID=""; OS_ATTR=""
 # ===========================================================================
 case_preamble() {
     if lib_missing "f2-cache/preamble/default-per-host-is-4"; then
-        fail "f2-cache/preamble/schema-is-3" "implementation missing: $LIB_REL"
+        fail "f2-cache/preamble/schema-is-4" "implementation missing: $LIB_REL"
         return
     fi
     assert_eq "f2-cache/preamble/default-per-host-is-4" "4" \
-        "$(lib_eval 'printf "%s" "${RUN_ALL_DEFAULT_MAX_JOBS_PER_HOST:-(unset)}"')"
+        "$(lib_eval 'printf "%s" "${RUN_ALL_DEFAULT_MAX_LANES_PER_HOST:-(unset)}"')"
     SCHEMA="$(lib_eval 'printf "%s" "${RUN_ALL_CACHE_SCHEMA:-(unset)}"')"
-    assert_eq "f2-cache/preamble/schema-is-3" "3" "$SCHEMA"
+    assert_eq "f2-cache/preamble/schema-is-4" "4" "$SCHEMA"
     # The padlines rows below count on gen_rec writing exactly the schema's key count.
     assert_eq "f2-cache/preamble/gen-rec-key-count" "$GEN_REC_LINES" "$(gen_rec 6 x/y | wc -l | tr -d ' ')"
     HOST_ID="$(lib_eval 'run_all_host_id')"
@@ -161,10 +166,10 @@ case_numeric_limits() {
         assert_eq "f2-cache/limit/$name/exit-zero" "0" "$S_RC"
     done <<'TABLE'
 # name          | max  | padlines | linelen | want
-max-0           | 0    | 0        | 0       | bad-max-jobs-per-host
+max-0           | 0    | 0        | 0       | bad-max-lanes-per-host
 max-1           | 1    | 0        | 0       | @ok:1
 max-1024        | 1024 | 0        | 0       | @ok:1024
-max-1025        | 1025 | 0        | 0       | bad-max-jobs-per-host
+max-1025        | 1025 | 0        | 0       | bad-max-lanes-per-host
 lines-64        | 6    | 54       | 0       | @ok:6
 lines-65        | 6    | 55       | 0       | malformed
 line-length-512 | 6    | 0        | 512     | @ok:6
@@ -173,7 +178,7 @@ TABLE
 }
 
 # ===========================================================================
-# 2b. #2687 schema-3 keys: logical_cpu_count 0..1024 (0 = unknown at measurement),
+# 2b. #2687 CPU-count keys: logical_cpu_count 0..1024 (0 = unknown at measurement),
 #     max_width_measured 1..1024; out of range is malformed. The knee is 1 so it never
 #     exceeds the widest measured width.
 # ===========================================================================

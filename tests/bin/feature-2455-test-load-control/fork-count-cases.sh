@@ -19,7 +19,7 @@ else
 fi
 # Host limit pinned in the environment: a valid env value skips its .env resolver, so no
 # host-dependent launch is added to the tally.
-FC_ENV=(TEST_MAX_JOBS_PER_HOST=4)
+FC_ENV=(TEST_MAX_LANES_PER_HOST=4)
 
 # fc_measure <repo> <cache> <mode:off|miss|hit> <args...> — echo-free; sets FC_TALLY.
 fc_measure() {

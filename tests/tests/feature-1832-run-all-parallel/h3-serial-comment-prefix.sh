@@ -40,11 +40,15 @@ mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
 unset CLAUDE_CODE_SESSION_ID
 
 # Same ambient sanitization as h-serial-header-convention.sh (senv outermost).
+SENV_UNSET=(-u TEST_MAX_LANES_PER_HOST -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP -u FEATURE_644_PHASE)
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+SENV_UNSET+=(-u TEST_MAX_JOBS_PER_RUN -u TEST_MAX_JOBS_PER_HOST -u AUTO_CONFIG_TEST_MAX_JOBS)
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 senv() {
-    env -u TEST_MAX_JOBS_PER_RUN -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP \
-        -u FEATURE_644_PHASE -u TEST_MAX_JOBS_PER_HOST RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var "$@"
+    env "${SENV_UNSET[@]}" RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var RUN_ALL_RETIRED_KEYS_CMD=true "$@"
 }
-unset TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
 run_with_timeout() { local s="$1"; shift; senv bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" "$s" "$@"; }
 
 export RUN_ALL_CACHE_DIR="$TMPD/cache"
@@ -106,7 +110,7 @@ case_calibrate_candidates() {
     fx_test "$FX/bin/hd3.sh" '// Serial: decoy'
     rc=0
     out="$(run_with_timeout 60 env "TESTS_DIR=$FX" "RUN_ALL_CACHE_DIR=$RUN_ALL_CACHE_DIR" \
-        bash "$CO/bin/calibrate-test-parallelism.sh" --dry-run --sample 99 --jobs-list 1 2>"$TMPD/cal-err.txt")" || rc=$?
+        bash "$CO/bin/calibrate-test-parallelism.sh" --dry-run --sample 99 --widths 1 2>"$TMPD/cal-err.txt")" || rc=$?
     assert_eq "h3-prefix/calibrate/exit-zero" "0" "$rc"
     pop="$(printf '%s\n' "$out" | sed -n 's/^plan: probe up to [0-9][0-9]* of \([0-9][0-9]*\) unrecorded tests.*/\1/p' | head -1)"
     assert_eq "h3-prefix/calibrate/candidates-exclude-own-prefix-serial-only" "5" "${pop:-(absent)}"

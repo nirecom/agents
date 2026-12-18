@@ -46,7 +46,7 @@ x_fixture x4-met-pin-rc0 'xfail_eq "gap closed" "correct" "correct"' 'exit 0'
 # x_run <id> — run-all on that one fixture file; rc in X_RC, output at $FX_TMP_ROOT/<id>.out.
 x_run() {
     X_RC=0
-    rr_exec "$R" 120 "$FX_TMP_ROOT/$1.out" "$FX_TMP_ROOT/$1.err" -j 1 "$R/tests/bin/$1.sh" || X_RC=$?
+    rr_exec "$R" 120 "$FX_TMP_ROOT/$1.out" "$FX_TMP_ROOT/$1.err" --lanes 1 "$R/tests/bin/$1.sh" || X_RC=$?
     X_OUT="$FX_TMP_ROOT/$1.out"
 }
 # x_has <ERE> — 0 when the last run's stdout has a matching line.

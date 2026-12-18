@@ -36,7 +36,13 @@ unset CLAUDE_CODE_SESSION_ID
 # The corpus cache / slots must never land in the developer's ~/.claude/run-all (#2455).
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/run-all-cache"
 unset TEST_LANES_HELD FIND_TESTS_CORPUS_CACHE TEST_LANES_TTL TEST_LANES_HEARTBEAT \
-    TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST RUN_ALL_LANES_LIB
+    TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_LANES_PER_HOST RUN_ALL_LANES_LIB
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
+# The real .env must never reach the retired-key check of a fixture run-all.
+export RUN_ALL_RETIRED_KEYS_CMD=true
 # No case here asserts on the host lane lease (feature-2455 / feature-2687 own it), and
 # taking one costs seconds on every helper run.
 export TEST_LANES=off

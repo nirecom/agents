@@ -110,6 +110,11 @@ identifier boundaries, `re` per line, either narrowed by a trailing `@<glob>`) a
 covers (`scope`, globs anchored to the repository-relative path). A token is an error outside that
 migration's `BEGIN temporary` block, and the migration's own blocks must carry `added` and
 `deletion-condition` in both `--staged` and `--all` (unregistered blocks keep the warning).
+The block's own BEGIN and END lines count as inside it, since a desc-key may hold a retired word.
+A `path` token is matched against the repository-relative file path instead of the content,
+so a file whose name still holds a retired token is caught, a renamed one included.
+An `allow <id> <glob> <reason>` line skips that migration's `re` and `path` tokens in the files
+the glob matches but still checks its `word` tokens; a line without a reason is a registry error.
 The line format is in the header of the registry file; the judgement is
 `bin/lib/check-migration-blocks/retired-tokens.js`.
 

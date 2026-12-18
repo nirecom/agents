@@ -11,7 +11,7 @@
 - Pass the planned cases' estimated line count as `--add-lines`; an under-estimate is caught by the edit-time HARD check, which blocks the append.
 - **Time HARD limit.** Under `--with-time` a candidate the duration ledger judges a HARD heavy test (the `test-time` row) is excluded; when that empties the viable set the reason is `time-hard-limit` and the new file is tagged `dup-group-keep:time-hard-limit`.
 - A time WARN only advises: the candidate stays viable and the append verdict does not change.
-- A split made for time must be a new top-level test file that run-all runs as its own job; fragments under `<stem>/` save no time, since the ledger measures per dispatcher (`thj_dispatcher_of`).
+- A split made for time must be a new top-level test file that run-all runs as its own test entry; fragments under `<stem>/` save no time, since the ledger measures per dispatcher (`thj_dispatcher_of`).
 - **Candidate ranking.** Exact match first, then the superset with fewer extra tokens, then the smaller line count, then the path ascending.
 - **Frontmatter on append.** Do not rewrite the target's `# Tests:` line: an appended case adds coverage, never a new protected source.
 - `# Tags:` may only be added to — removing or replacing an existing tag is out of scope for an append.

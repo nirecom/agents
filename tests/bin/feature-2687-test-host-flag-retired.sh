@@ -41,13 +41,23 @@ export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow"
 export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPDIR_BASE/transcripts"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DIR"
-unset CLAUDE_CODE_SESSION_ID AUTO_CONFIG_TEST_MAX_JOBS # retired-key-compat #2687
+unset CLAUDE_CODE_SESSION_ID
+# --- BEGIN temporary: retired AUTO_CONFIG_TEST_MAX_JOBS switch ignored, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets AUTO_CONFIG_TEST_MAX_JOBS
+unset AUTO_CONFIG_TEST_MAX_JOBS # retired-key-compat #2687
+# --- END temporary: retired AUTO_CONFIG_TEST_MAX_JOBS switch ignored, test jobs -> lanes migration ---
 unset TEST_LANES_HELD TEST_LANES TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL
-unset TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN
+unset TEST_LANES_WAIT_CAP TEST_MAX_LANES_PER_HOST
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 unset TEST_LANES_LOAD_PROBE_CMD RUN_ALL_LANES_LIB GIT_DIR GIT_WORK_TREE
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/default-cache"
 # A nonexistent resolver skips the .env layer, so the developer's real .env never decides a limit.
 export RUN_ALL_CONFIG_VAR_CMD="$TMPDIR_BASE/no-such-config-var-cmd"
+# The retired-key detector prints nothing, so the developer's real .env never adds a warning.
+export RUN_ALL_RETIRED_KEYS_CMD=true
 NEUTRAL_DIR="$TMPDIR_BASE/neutral"
 mkdir -p "$NEUTRAL_DIR"
 sleep 600 &
@@ -60,10 +70,13 @@ case_ran() { CASE_RAN="${CASE_RAN} $1"; }
 . "$AGENTS_ROOT/tests/bin/feature-2692-test-host-alloc/_fixture.sh"
 
 # The two ways the retired switch can still reach a host: the process env and a .env resolver.
-RETIRED_ENV="AUTO_CONFIG_TEST_MAX_JOBS=off" # retired-key-compat #2687
 DOT_OFF="$TMPDIR_BASE/dotenv-switch-off.sh"
 DOT_NONE="$TMPDIR_BASE/dotenv-empty.sh"
+# --- BEGIN temporary: retired AUTO_CONFIG_TEST_MAX_JOBS switch ignored, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets AUTO_CONFIG_TEST_MAX_JOBS
+RETIRED_ENV="AUTO_CONFIG_TEST_MAX_JOBS=off" # retired-key-compat #2687
 printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in AUTO_CONFIG_TEST_MAX_JOBS) printf "off\n" ;; esac' > "$DOT_OFF" # retired-key-compat #2687
+# --- END temporary: retired AUTO_CONFIG_TEST_MAX_JOBS switch ignored, test jobs -> lanes migration ---
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$DOT_NONE"
 chmod +x "$DOT_OFF" "$DOT_NONE"
 BASE_SPEC="RUN_ALL_CONFIG_VAR_CMD=$DOT_NONE"
@@ -89,7 +102,7 @@ fr_tick() {
 # fr_status <cache> <spec> — the status listing with no host pin (the record is read); sets
 # FR_STATUS (stdout, stderr and rc together) and FR_L1 (line 1).
 fr_status() {
-    al_drv "$1" "$(new_snaps)" "TEST_MAX_JOBS_PER_HOST=" "$2" -- 'thl_status'
+    al_drv "$1" "$(new_snaps)" "TEST_MAX_LANES_PER_HOST=" "$2" -- 'thl_status'
     FR_STATUS="out=$OUT"$'\n'"err=$ERR"$'\n'"rc=$RC"
     FR_L1="$(printf '%s\n' "$OUT" | head -n 1)"
 }
@@ -106,7 +119,7 @@ mk_record "$FR_STATUS_CACHE"
 fr_status "$FR_STATUS_CACHE" "$BASE_SPEC"
 BASE_STATUS="$FR_STATUS"
 expect_eq "FR1 control, no switch: status line 1 is the record, with no mode= token" \
-    "max_jobs_per_host=16 source=measured runs=0" "$FR_L1"
+    "max_lanes_per_host=16 source=measured runs=0" "$FR_L1"
 for _via in env dotenv; do
     case "$_via" in
         env) _spec="$RETIRED_ENV" ;;
@@ -133,7 +146,7 @@ FR2C="$(new_cache)"
 al_run "$FR2C" 1; al_lanes "$FR2C" 1 4 1
 al_prev "$FR2C" external_centicores=500 above=1 -- "$(row 1 4 15 15 slow-start)"
 al_snaps "$FR2C" "$FR2C/snaps" "500"
-al_drv "$FR2C" "$FR2C/snaps" "$SNAP_PROBE" -- 'al_tick 1; printf "host=%s/%s\n" "$THL_MAX_JOBS_PER_HOST" "$THL_MAX_JOBS_PER_HOST_SOURCE"'
+al_drv "$FR2C" "$FR2C/snaps" "$SNAP_PROBE" -- 'al_tick 1; printf "host=%s/%s\n" "$THL_MAX_LANES_PER_HOST" "$THL_MAX_LANES_PER_HOST_SOURCE"'
 expect_eq "FR2 the pin is the source: 16 from env" "16/env" "$(kv_of "$OUT" host)"
 expect_eq "FR2 scale_in 5 from the external load" "5" "$(tk 1 scale_in)"
 expect_eq "FR2 pool 15 - 5 = 10, below pin - 1" "10" "$(tk 1 pool)"
@@ -185,8 +198,8 @@ case_end
 case_begin "no-switch-resolver" "bin/lib/run-all-parallelism.sh"
 # ── FR4 the libs define no resolver of the switch ───────────────────────────
 FR4_FNS="$(bash -c '. "$1" 2>/dev/null; . "$2" 2>/dev/null; declare -F run_all_auto_config _thl_load_on' _ "$PAR_LIB" "$LANES_LIB" 2>/dev/null)" # retired-key-compat #2687
-FR4_CTRL="$(bash -c '. "$1" 2>/dev/null; . "$2" 2>/dev/null; declare -F thl_max_jobs_per_host' _ "$PAR_LIB" "$LANES_LIB" 2>/dev/null)"
-expect_eq "FR4 control: the lanes lib loads (thl_max_jobs_per_host)" "thl_max_jobs_per_host" "$FR4_CTRL"
+FR4_CTRL="$(bash -c '. "$1" 2>/dev/null; . "$2" 2>/dev/null; declare -F thl_max_lanes_per_host' _ "$PAR_LIB" "$LANES_LIB" 2>/dev/null)"
+expect_eq "FR4 control: the lanes lib loads (thl_max_lanes_per_host)" "thl_max_lanes_per_host" "$FR4_CTRL"
 expect_eq "FR4 no switch resolver is defined" "" "$FR4_FNS"
 case_ran FR4
 case_end
