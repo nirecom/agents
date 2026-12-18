@@ -572,3 +572,7 @@ Changes: Workflow skills and the always-loaded rules take up less context: step 
 ### FEATURE: PR #3296 (2026-12-18)
 Background: feat(#3295): support path and allow lines in the retired-tokens checker
 Changes: The retired-tokens checker now accepts path and allow lines in its registry
+
+### FEATURE: PR #3299 (2026-12-18)
+Background: fix(#2662): isolate tests that write the real checkout or home, and normalize hit ids
+Changes: Parallel `/run-tests` runs no longer fail on unrelated tests because one test rewrote your real `settings.json`, and a partial re-run can now clear a `worktree-change` hit that was recorded with an absolute path.
