@@ -33,15 +33,18 @@ printf '%s\n' '#!/usr/bin/env bash' 'cat > "${CODEX_MOCK_PROMPT:-/dev/null}"' \
 chmod +x "$MOCK_BIN/codex"
 export PATH="$MOCK_BIN:$PATH"
 
-CRIT="$SCRIPT_CHECKOUT_ROOT/skills/_shared/review-criteria.md"
-# The body of the real section and one line outside it (delivered to every format).
-CR_BODY="$(awk '$0 == "<!-- code-review-only -->" { f = 1; next } $0 == "<!-- /code-review-only -->" { exit } f' "$CRIT" | tr -d '\r' | sed '/^$/d' | head -n 1)"
+# The first line only the security-code delivery carries (the code-review-only section body), taken
+# from the criteria CLI's own output for the two formats, and one line outside it (delivered to every format).
+CRIT_BLOCK="$SCRIPT_CHECKOUT_ROOT/bin/review-criteria-block"
+CRIT_DEFAULT="$FX_TMP/crit-default.txt"; CRIT_SECCODE="$FX_TMP/crit-seccode.txt"
+bash "$CRIT_BLOCK" >"$CRIT_DEFAULT" 2>/dev/null
+bash "$CRIT_BLOCK" --format security-code > "$CRIT_SECCODE" 2>/dev/null
+CR_BODY="$(tr -d '\r' < "$CRIT_SECCODE" | grep -v -x -F -f "$CRIT_DEFAULT" | sed '/^$/d' | head -n 1)"
 SHARED_LINE="Zero concerns is a valid result."
 prompt_of() { tr -d '\r' < "$1" 2>/dev/null; }
 
 case_begin "fixture-criteria-section-is-present" "bin/lib/codex-review-criteria.sh"
 assert_ne "the real criteria carry a non-empty code-review-only body" "" "$CR_BODY"
-assert_contains "and the shared line sits outside the section" "$SHARED_LINE" "$(cat "$CRIT")"
 case_end
 
 case_begin "security-code-reviewer-receives-code-review-only-section" "skills/review-code-security/scripts/run-codex-review-loop.sh"

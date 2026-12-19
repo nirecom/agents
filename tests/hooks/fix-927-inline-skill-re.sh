@@ -1,17 +1,10 @@
 #!/bin/bash
-# Tests: hooks/enforce-issue-close.js, hooks/lib/block-predicates.js, rules/github-issues.md, bin/github-issues/close-completed.sh, skills/issue-close-finalize/scripts/run-finalize-terminal.sh
+# Tests: hooks/enforce-issue-close.js, hooks/lib/block-predicates.js,bin/github-issues/close-completed.sh, skills/issue-close-finalize/scripts/run-finalize-terminal.sh
 # Tags: enforce-issue-close, block-predicates, inline-skill-re, close-completed, icf-worker, scope:issue-specific
-# Tests for issue #927 — INLINE_SKILL_RE removal. After the change, the ONLY
-# bypass for a direct Bash-tool `gh issue close` is the env-export form
-# (ISSUE_CLOSE_SKILL=1 in process.env). The inline prefix shape
-# `ISSUE_CLOSE_SKILL=1 gh issue close N --reason completed` is now BLOCKED.
-# F13-F20 cover the close-completed.sh script and ICF-H change.
-#
-# L3 gap (what this test does NOT catch):
-# - Whether the hook registration in settings.json actually fires in a real Claude Code session
-# - Whether the block message renders in a real Claude Code terminal output
-# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
-# via bin/check-verification-gate.sh category: hook-registration
+# Issue #927 — INLINE_SKILL_RE removal: only the env-export ISSUE_CLOSE_SKILL=1 bypasses
+# the `gh issue close` block; the inline prefix shape is BLOCKED. F13-F20: close-completed.sh.
+# L3 gap: real settings.json firing and terminal rendering; mitigated at WORKFLOW_USER_VERIFIED
+# preflight via bin/check-verification-gate.sh category: hook-registration
 
 set -u
 
@@ -31,7 +24,6 @@ fi
 HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/enforce-issue-close.js"
 PREDICATES="$SCRIPT_CHECKOUT_ROOT/hooks/lib/block-predicates.js"
 PREDICATES_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/block-predicates.js"
-RULES="$SCRIPT_CHECKOUT_ROOT/rules/github-issues.md"
 CLOSE_COMPLETED="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/close-completed.sh"
 # #1673: the ICF worker moved from a subagent prompt to a dispatcher module.
 # Step ICF-H itself (the close call + ISSUE_CLOSE_SKILL bypass) lives in the
@@ -194,18 +186,6 @@ else
 fi
 
 # ============================================================================
-# F11: rules/github-issues.md does NOT contain "Two forms are accepted:"
-# Soft assertion — skip if file unmodified (TDD red phase).
-# ============================================================================
-if [ ! -f "$RULES" ]; then
-    skip "F11: rules/github-issues.md not present"
-elif grep -q "Two forms are accepted" "$RULES" 2>/dev/null; then
-    fail "F11: rules/github-issues.md still contains 'Two forms are accepted:'"
-else
-    pass "F11: rules/github-issues.md no longer contains 'Two forms are accepted:'"
-fi
-
-# ============================================================================
 # F12: non-Bash tool invocation (Read tool) → approved (exit 0)
 # Only the Bash tool is gated by enforce-issue-close.js.
 # ============================================================================
@@ -284,18 +264,6 @@ elif grep -q "ISSUE_CLOSE_SKILL=1 gh issue close" "$ICF_TERMINAL" 2>/dev/null; t
     fail "F18: ICF-H still contains 'ISSUE_CLOSE_SKILL=1 gh issue close'"
 else
     pass "F18: ICF-H does NOT contain 'ISSUE_CLOSE_SKILL=1 gh issue close'"
-fi
-
-# ============================================================================
-# F19: rules/github-issues.md no longer describes env-export as "sole sanctioned bypass form"
-# TDD red phase — will FAIL until rules/github-issues.md is updated.
-# ============================================================================
-if [ ! -f "$RULES" ]; then
-    skip "F19: rules/github-issues.md not present"
-elif grep -q "Sole sanctioned bypass form" "$RULES" 2>/dev/null; then
-    fail "F19: rules/github-issues.md still says 'Sole sanctioned bypass form'"
-else
-    pass "F19: rules/github-issues.md no longer says 'Sole sanctioned bypass form'"
 fi
 
 # ============================================================================

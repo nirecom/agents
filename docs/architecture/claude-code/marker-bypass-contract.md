@@ -70,7 +70,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/enforce-system-ops.js` | PreToolUse | **No** | **No** |
 | `hooks/block-post-edit-size.js` (per check: `file-size` honors WORKFLOW_OFF only; `comment-block` honors neither) | PreToolUse | Partial (`file-size` only) | **No** |
 | `hooks/pre-commit.d/checks/size-gate.js` (size gate run by `hooks/pre-commit`) | git pre-commit | Yes (also skipped in sessions that never started a workflow) | **No** |
-| `hooks/block-case-markers.js` | PreToolUse | **No** | **No** |
+| `hooks/block-case-markers.js` (per check: the prose-read CLI honors WORKFLOW_OFF only; the other CLIs honor neither) | PreToolUse | Partial (prose-read CLI only) | **No** |
 | `hooks/postuse-step-in-flight-mark.js` | PostToolUse | **No** | **No** |
 | `hooks/user-prompt-submit-mechanism-check.js` | UserPromptSubmit | **No** | **No** |
 | `hooks/postuse-shell-snapshot-repair.js` | PostToolUse, PostToolUseFailure | **No** | **No** |
@@ -101,6 +101,7 @@ should use `.prompt-extraction-allowlist` instead of session markers.
 The private-info scanner (the `outbound-scan` check) that runs later in the same hook is **not**
 bypassed by markers — secret leakage protection is unconditional on the git side.
 The case-marker gate in the same hook (the case-marker gate of the `tests-frontmatter` check, #2388) is not bypassed by markers either.
+The prose-read gate of the same `tests-frontmatter` check (#1452) is the exception: the session WORKFLOW_OFF marker lifts it (WORKTREE_OFF does not), and a marker-read failure keeps the block. See [prose-read-gate.md](prose-read-gate.md).
 Users who need WORKFLOW_OFF semantics for staged secrets must add the entry to
 `.private-info-allowlist`.
 

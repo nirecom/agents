@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/enforce-clearance-token-write/spelling-ssot-static.sh
-# Tests: hooks/lib/off-clearance-invocation.js, hooks/block-clearance-token-write/dispatch.js, hooks/supervisor-off-proposal-shim.js, skills/enforce-workflow-off/SKILL.md
+# Tests: hooks/lib/off-clearance-invocation.js, hooks/block-clearance-token-write/dispatch.js, hooks/supervisor-off-proposal-shim.js
 # Tags: anti-cheat, off-clearance, clearance-token, ssot, spelling, multi-defense, behavioural, scope:issue-specific, pwsh-not-required, TL2
 # TL3 gap: a real turn printing the invitation and a user running it; see
 # tests/hooks/TL3-hook-clearance-token-write.sh, gap-checked by bin/check-verification-gate.sh.
@@ -193,40 +193,6 @@ else
     fail "S2b-clf skipped-as-failure: the shim produced no reason to classify"
 fi
 rm -r -f "$SHIM_TMP" 2>/dev/null || true
-
-echo ""
-echo "=== S3: SKILL.md has not drifted from the SSOT ==="
-# SKILL.md is Markdown and cannot require() the constant, so this comparison against
-# the SSOT value is the only protection against one-sided drift.
-# A whole-file substring match is a FALSE GREEN here: SKILL.md also names the minter
-# proper (bin/request-off-clearance) while describing the category spelling, and that
-# unrelated mention keeps a file-wide grep passing even after the SSOT is reverted to
-# the old spelling. So S3 first isolates the INVITATION line — the one line that tells
-# the reader to run the command through $AGENTS_MAIN_ROOT — and compares only that.
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/enforce-workflow-off/SKILL.md"
-INVITE_LINE=""
-INVITE_N=0
-if [ -f "$SKILL_MD" ]; then
-    INVITE_LINE="$(grep -E 'AGENTS_MAIN_ROOT[^`]*bin/' "$SKILL_MD" 2>/dev/null | head -n 1)"
-    INVITE_N="$(grep -cE 'AGENTS_MAIN_ROOT[^`]*bin/' "$SKILL_MD" 2>/dev/null || echo 0)"
-fi
-if [ ! -f "$SKILL_MD" ]; then
-    fail "S3-line skills/enforce-workflow-off/SKILL.md does not exist"
-elif [ "$INVITE_N" != "1" ]; then
-    fail "S3-line expected exactly one clearance-invitation line in SKILL.md, found $INVITE_N — the line-scoped comparison below would be ambiguous"
-else
-    pass "S3-line SKILL.md carries exactly one clearance-invitation line"
-fi
-
-if [ -z "$SSOT_VALUE" ]; then
-    fail "S3 skipped-as-failure: no SSOT value to compare skills/enforce-workflow-off/SKILL.md against"
-elif [ -z "$INVITE_LINE" ]; then
-    fail "S3 no clearance-invitation line found in skills/enforce-workflow-off/SKILL.md"
-elif printf '%s' "$INVITE_LINE" | grep -qF -- "$SSOT_VALUE"; then
-    pass "S3 the SKILL.md invitation line quotes the SSOT invocation verbatim"
-else
-    fail "S3 the SKILL.md invitation line has drifted from the SSOT '$SSOT_VALUE' (line: $(printf '%.120s' "$INVITE_LINE"))"
-fi
 
 echo ""
 echo "=== S4: the SSOT value is safe even if the mention gate regresses to a bare match ==="

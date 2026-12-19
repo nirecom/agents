@@ -2,7 +2,7 @@
 # tests/skills/feature-2263-subagent-dispatch-prompts/inventory.sh
 # Tests: skills/write-code/SKILL.md, agents/test-reviewer.md
 # Tags: TL2, skills, dispatch, inventory, scope:issue-specific, pwsh-not-required
-# The dispatch inventory as DATA (the test-side SSOT). Items 3 and 10 carry two sites each.
+# The dispatch inventory as DATA (the test-side SSOT), consumed by detection.sh. Items 3 and 10 carry two sites each.
 # Sites are found by anchor pattern, never by line number.
 # #3275: row 2 (WT-7) joins because the test-writer dispatch still owes the canonical line (the
 # window stops short of WT-8); 10a anchors on `## Procedure` because gate.js replaces RT-0.
@@ -28,47 +28,3 @@ INV_ROWS=(
   '18|skills/survey-code/SKILL.md|Use Explore subagents|-1|2|plain'
   '19|agents/test-reviewer.md|^Do not call Edit/Write|0|2|plain'
 )
-
-declare -A INV_RESULT=()
-echo "=== inventory: every dispatch site references the ${SECTION_NAME} section ==="
-case_begin "INV-sites-reference-section" "skills/write-code/SKILL.md"
-for row in "${INV_ROWS[@]}"; do
-  ROWS=$((ROWS + 1))
-  IFS='|' read -r id file anchor lo hi form <<< "$row"
-  case "$form" in
-    delegated:*) INV_RESULT[$id]="delegated" ;;
-    *) INV_RESULT[$id]="$(inv_verdict "$SCRIPT_CHECKOUT_ROOT" "$file" "$anchor" "$lo" "$hi" "$form")"
-       ck "INV#$id: $file references the section near /$anchor/${form/plain/}" "yes" "${INV_RESULT[$id]}" ;;
-  esac
-done
-case_end
-
-case_begin "INV-delegated-rows" "skills/write-code/SKILL.md"
-for row in "${INV_ROWS[@]}"; do
-  IFS='|' read -r id file anchor lo hi form <<< "$row"
-  case "$form" in delegated:*) ;; *) continue ;; esac
-  to="${form#delegated:}"
-  ck "INV#$id: $file still has its anchor and is covered by INV#$to" "anchor-present|yes" \
-    "$(grep -qE -- "$anchor" "$SCRIPT_CHECKOUT_ROOT/$file" 2>/dev/null && echo anchor-present || echo anchor-missing)|${INV_RESULT[$to]:-unknown}"
-done
-case_end
-
-# #2460 JJ-2 is the one judge dispatch: inside its own block (up to the JJ-3 label) it must
-# reference the section and hand the subagent the JEV_INPUT_FILE path.
-case_begin "INV-jj2-block" "skills/write-code/SKILL.md"
-JJ_DOC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/jev-two-stage-judge.md"
-JJ2_BLOCK="$(awk '/^[-*#[:space:]]*JJ-2[^0-9]/ { on = 1 } on && /^[-*#[:space:]]*JJ-3[^0-9]/ { exit } on { print }' "$JJ_DOC" 2>/dev/null)"
-ck "INV#5: JJ-2 block exists in skills/_shared/jev-two-stage-judge.md" "yes" "$([ -n "$JJ2_BLOCK" ] && echo yes || echo no)"
-ck "INV#5: JJ-2 block references the ${SECTION_NAME} section" "yes" \
-  "$(printf '%s\n' "$JJ2_BLOCK" | grep -qF -- "$SECTION_NAME" && echo yes || echo no)"
-ck "INV#5: JJ-2 block passes JEV_INPUT_FILE to the subagent" "yes" \
-  "$(printf '%s\n' "$JJ2_BLOCK" | grep -qF -- 'JEV_INPUT_FILE' && echo yes || echo no)"
-ck "INV#5: JJ-2 dispatches only on RESULT=need-subagent" "yes" \
-  "$(printf '%s\n' "$JJ2_BLOCK" | grep -qF -- 'RESULT=need-subagent' && echo yes || echo no)"
-case_end
-
-# The canonical line is owned by the rule; a dispatch site references it and never copies it.
-case_begin "INV-no-canonical-copy" "skills/write-code/SKILL.md"
-INV_COPIES="$(grep -rlF -- 'counting every blocked or rejected command' "$SCRIPT_CHECKOUT_ROOT/skills" "$SCRIPT_CHECKOUT_ROOT/agents" 2>/dev/null | sed "s#^$SCRIPT_CHECKOUT_ROOT/##" | tr '\n' ' ')"
-ck "INV: no skill or agent file copies the canonical line's text" "" "$INV_COPIES"
-case_end

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feature-630-skill-scripts-extraction.sh
-# Tests: bin/run-codex-review-loop, skills/.../scripts/, skills/make-detail-plan/SKILL.md, skills/make-detail-plan/scripts/assemble-mandatory.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/make-outline-plan/SKILL.md, skills/make-outline-plan/scripts/assemble-mandatory.sh, skills/make-outline-plan/scripts/run-codex-review-loop.sh
+# Tests: bin/run-codex-review-loop, skills/.../scripts/, skills/make-detail-plan/scripts/assemble-mandatory.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/make-outline-plan/scripts/assemble-mandatory.sh, skills/make-outline-plan/scripts/run-codex-review-loop.sh
 # Tags: outline, planning, detail, skill, bin, scope:issue-specific
 #
 # Tests for feature/630-skill-scripts-extraction: the rules/ rename
@@ -144,52 +144,6 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# Test 9 — CLAUDE.md (repo root) does NOT reference old rules/ paths
-# ---------------------------------------------------------------------------
-echo "=== Test 9: CLAUDE.md does NOT reference old rules/ paths ==="
-if [ "$RENAME_DONE" = false ]; then
-    skip "T9: CLAUDE.md references" "run after rules/ rename implementation"
-else
-    CLAUDE_MD="$REPO_ROOT/CLAUDE.md"
-    if [ ! -f "$CLAUDE_MD" ]; then
-        fail "T9: CLAUDE.md does NOT reference old paths" "CLAUDE.md not found"
-    else
-        any_fail=0
-        for old in "prompt-criteria" "docs-convention" "test-rules"; do
-            if grep -qF "$old" "$CLAUDE_MD"; then
-                fail "T9: CLAUDE.md does NOT reference '$old'" "still referenced"
-                any_fail=1
-            fi
-        done
-        if [ "$any_fail" -eq 0 ]; then
-            pass "T9: CLAUDE.md has no references to old rules/ paths"
-        fi
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 10 — rules/docs.md Sub-rules links point to docs/ (not docs-convention/)
-# ---------------------------------------------------------------------------
-echo "=== Test 10: rules/docs.md Sub-rules links use docs/ ==="
-if [ ! -f "$REPO_ROOT/rules/docs.md" ]; then
-    skip "T10: rules/docs.md Sub-rules links" "rules/docs.md not yet created"
-else
-    DOCS_MD="$REPO_ROOT/rules/docs.md"
-    if grep -qE '\]\(docs-convention/' "$DOCS_MD"; then
-        fail "T10: rules/docs.md Sub-rules links" "still references docs-convention/ in links"
-    else
-        # Positive: must reference docs/ path somewhere
-        if grep -qE '\]\(docs/' "$DOCS_MD"; then
-            pass "T10: rules/docs.md links point to docs/"
-        else
-            fail "T10: rules/docs.md Sub-rules links" "no docs/ links found"
-        fi
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
 # Test 12 — skills/make-detail-plan/scripts/run-codex-review-loop.sh EXISTS
 # ---------------------------------------------------------------------------
 echo "=== Test 12: make-detail-plan run-codex-review-loop.sh EXISTS ==="
@@ -281,42 +235,6 @@ else
         pass "T17: $rel has git mode 100755"
     else
         fail "T17: outline-plan script executable" "git mode is $mode (want 100755)"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 18 — make-detail-plan/SKILL.md does NOT contain inline run-codex-review-loop
-# ---------------------------------------------------------------------------
-echo "=== Test 18: make-detail-plan/SKILL.md inline block removed ==="
-DETAIL_SKILL="$REPO_ROOT/skills/make-detail-plan/SKILL.md"
-if [ ! -f "$DETAIL_SKILL" ]; then
-    skip "T18: make-detail-plan/SKILL.md inline block" "SKILL.md not found"
-elif [ ! -f "$DETAIL_SCRIPT" ]; then
-    skip "T18: make-detail-plan/SKILL.md inline block" "extraction not yet performed"
-else
-    if grep -qE '\$\{?[A-Z_]+\}?/bin/run-codex-review-loop' "$DETAIL_SKILL"; then
-        fail "T18: make-detail-plan/SKILL.md inline block" "inline reference still present"
-    else
-        pass "T18: make-detail-plan/SKILL.md no inline run-codex-review-loop reference"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 19 — make-outline-plan/SKILL.md does NOT contain inline run-codex-review-loop
-# ---------------------------------------------------------------------------
-echo "=== Test 19: make-outline-plan/SKILL.md inline block removed ==="
-OUTLINE_SKILL="$REPO_ROOT/skills/make-outline-plan/SKILL.md"
-if [ ! -f "$OUTLINE_SKILL" ]; then
-    skip "T19: make-outline-plan/SKILL.md inline block" "SKILL.md not found"
-elif [ ! -f "$OUTLINE_SCRIPT" ]; then
-    skip "T19: make-outline-plan/SKILL.md inline block" "extraction not yet performed"
-else
-    if grep -qE '\$\{?[A-Z_]+\}?/bin/run-codex-review-loop' "$OUTLINE_SKILL"; then
-        fail "T19: make-outline-plan/SKILL.md inline block" "inline reference still present"
-    else
-        pass "T19: make-outline-plan/SKILL.md no inline run-codex-review-loop reference"
     fi
 fi
 echo ""

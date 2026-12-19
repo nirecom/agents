@@ -145,6 +145,10 @@ New test files take `<area>-<issue-or-feature>-<topic>` as the `<name>` of their
 
 Existing files are NOT renamed — `git blame` continuity is preserved. Frontmatter handles semantic grouping via `# Tags:`.
 
+## Static Prose Tests Are Prohibited
+
+Never match the wording, keywords, or line count of a prompt file or doc; test the consuming code's behaviour (`rules/test.md` "Static Content of Prompts and Docs").
+
 ## False-Green Detection
 
 False-green tests (tests that always pass regardless of code state) are forbidden.

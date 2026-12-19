@@ -1,8 +1,8 @@
 #!/bin/bash
 # tests/skills/feature-worktree-end-no-inline-js.sh
-# Tests: skills/worktree-end/SKILL.md, skills/worktree-end/scripts, skills/worktree-end/scripts/
+# Tests: skills/worktree-end/scripts, skills/worktree-end/scripts/
 # Tags: worktree, end, cleanup, skill, bin, scope:issue-specific
-# Verifies the worktree-end SKILL.md shrink (#611): no inline `node -e`, SKILL.md <= 200 lines,
+# Verifies the worktree-end helper scripts (#611):
 # helper scripts (extract-pr-fields, read-notes-path, write-env-json, capture-env) behave per contract.
 
 set -u
@@ -15,7 +15,6 @@ else
     _SCRIPT_CHECKOUT_ROOT_NODE="$SCRIPT_CHECKOUT_ROOT"
 fi
 
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/worktree-end/SKILL.md"
 SCRIPTS_DIR="$SCRIPT_CHECKOUT_ROOT/skills/worktree-end/scripts"
 SCRIPTS_DIR_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/skills/worktree-end/scripts"
 
@@ -37,36 +36,6 @@ run_with_timeout() {
         perl -e 'alarm shift; exec @ARGV' "$@"
     else
         "${@:2}"
-    fi
-}
-
-# ---- Test 1: no `node -e` in SKILL.md -----------------------------------
-test_no_inline_node_e() {
-    if [ ! -f "$SKILL_MD" ]; then
-        fail "T1: SKILL.md not found at $SKILL_MD"
-        return
-    fi
-    if grep -nE 'node[[:space:]]+-e' "$SKILL_MD" >/dev/null 2>&1; then
-        fail "T1: SKILL.md still contains 'node -e' patterns"
-        return
-    fi
-    pass "T1: SKILL.md has no inline 'node -e'"
-}
-
-# ---- Test 2: SKILL.md line count <= 200 ---------------------------------
-test_skill_md_line_count() {
-    if [ ! -f "$SKILL_MD" ]; then
-        fail "T2: SKILL.md not found"
-        return
-    fi
-    local lines
-    lines=$(wc -l < "$SKILL_MD")
-    # Strip whitespace
-    lines=$(echo "$lines" | tr -d '[:space:]')
-    if [ "$lines" -le 200 ]; then
-        pass "T2: SKILL.md is $lines lines (<=200)"
-    else
-        fail "T2: SKILL.md is $lines lines (>200)"
     fi
 }
 
@@ -137,12 +106,12 @@ test_read_notes_path() {
         err=1
     fi
     # (d) happy path
-    printf '{"NOTES_BACKUP_PATH":"/x/y"}' > "$tmp"
+    printf '{"NOTES_BACKUP_PATH":"/notes/y"}' > "$tmp"
     out=$(run_with_timeout 30 node "$READ_NOTES_PATH" "$tmp" 2>/dev/null || true)
     # Strip trailing newline / whitespace
     out=$(printf '%s' "$out" | tr -d '\r\n')
-    if [ "$out" != "/x/y" ]; then
-        fail "T5(d): happy path expected '/x/y'; got '$out'"
+    if [ "$out" != "/notes/y" ]; then
+        fail "T5(d): happy path expected '/notes/y'; got '$out'"
         err=1
     fi
     rm -f "$tmp"
@@ -188,18 +157,6 @@ test_write_env_json() {
 # ---- Test 7: load-bearing invariants grep-asserts ----------------------
 test_load_bearing_invariants() {
     local err=0
-    if [ ! -f "$SKILL_MD" ]; then
-        fail "T7: SKILL.md not found"
-        return
-    fi
-    if ! grep -q 'WORKTREE_END_SKILL=1' "$SKILL_MD"; then
-        fail "T7: WORKTREE_END_SKILL=1 missing from SKILL.md"
-        err=1
-    fi
-    if ! grep -q 'WORKFLOW_MARK_STEP_final_report_complete' "$SKILL_MD"; then
-        fail "T7: Step 7 sentinel WORKFLOW_MARK_STEP_final_report_complete missing from SKILL.md"
-        err=1
-    fi
     if [ ! -f "$CAPTURE_ENV" ]; then
         fail "T7: capture-env.sh not present (cannot check BRANCH_DELETED / atomicity)"
         err=1
@@ -285,8 +242,6 @@ STUB
 }
 
 # ---- Run all -----------------------------------------------------------
-test_no_inline_node_e
-test_skill_md_line_count
 test_lib_scripts_present
 test_extract_pr_fields
 test_read_notes_path

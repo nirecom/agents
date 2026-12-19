@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-1673-issue-close-stage-schema.sh
-# Tests: hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/capability.js, skills/issue-close-stage/SKILL.md
+# Tests: hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/capability.js
 # Tags: worker-dispatch, issue-close-stage, registry, capability, payload, status-vocabulary, TL1, scope:issue-specific
 # #1673: the issue-close-stage subagent became a dispatcher worker; its six payload
 # fields, its status vocabulary, repo-ref `issue_repo`, and echo-only script checkout root are pinned.
@@ -13,7 +13,6 @@ set -u
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REGISTRY_JS="$SCRIPT_CHECKOUT_ROOT/hooks/lib/worker-dispatch-registry.js"
 CAPABILITY_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/capability.js"
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-stage/SKILL.md"
 CHAIN_SH="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-stage/scripts/run-stage-chain.sh"
 AGENT_MD="$SCRIPT_CHECKOUT_ROOT/agents/issue-close-stage-worker.md"
 
@@ -149,42 +148,6 @@ TABLE
 # worker-produced branch in the SKILL.
 # ===========================================================================
 group_status_vocabulary() {
-    if [ ! -f "$SKILL_MD" ]; then
-        fail "skill/present" "missing $SKILL_MD"
-        return
-    fi
-    local tok
-    for tok in phase1_done blocked_sub_issue error; do
-        if grep -q "$tok" "$SKILL_MD"; then
-            pass "skill/branches-on-$tok"
-        else
-            fail "skill/branches-on-$tok" "SKILL.md never mentions $tok"
-        fi
-    done
-
-    # TODO(#1673): the rewrite in write_code must move the SKILL from the Agent()
-    # subagent call to the worker-dispatch CLI protocol.
-    if grep -q 'issue-close-stage-worker' "$SKILL_MD"; then
-        fail "skill/no-subagent-delegation" "SKILL.md still delegates to the LLM subagent"
-    else
-        pass "skill/no-subagent-delegation"
-    fi
-    if grep -q 'worker-dispatch' "$SKILL_MD"; then
-        pass "skill/uses-worker-dispatch"
-    else
-        fail "skill/uses-worker-dispatch" "SKILL.md does not reference the dispatcher protocol"
-    fi
-    # Every payload field name the registry declares must be visible in the SKILL
-    # that builds the payload — a rename on one side alone is the failure mode.
-    local f
-    for f in issue_number worktree_path owner_repo script_checkout_root artifact_dir issue_repo; do
-        if grep -q "$f" "$SKILL_MD"; then
-            pass "skill/payload-field-$f"
-        else
-            fail "skill/payload-field-$f" "$f absent from SKILL.md"
-        fi
-    done
-
     # TODO(#1673): agents/issue-close-stage-worker.md is deleted by the same commit.
     if [ -f "$AGENT_MD" ]; then
         fail "agent-md/retired" "agents/issue-close-stage-worker.md still exists"

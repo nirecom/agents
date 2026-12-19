@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: skills/_shared/assemble-mandatory.sh, skills/make-outline-plan/SKILL.md
+# Tests: skills/_shared/assemble-mandatory.sh
 # Tags: outline, planning, skill, bin, env, scope:issue-specific
 # lang-check: ignore — the assertions match plan-language marker values and plan text the code under test emits (functional data).
 # Integration tests for skills/_shared/assemble-mandatory.sh (issue #462), on the current
@@ -170,26 +170,6 @@ if [[ -f "$OUT_FILE" ]]; then
     fi
 else
     fail "(h) single H1: skipped — output file missing"
-fi
-case_end
-
-# (i) SINGLE_APPROACH_JUSTIFIED parity — both normal path and
-#     SINGLE_APPROACH_JUSTIFIED path call assemble-mandatory.sh
-case_begin "outline-skill-single-approach-parity" "skills/make-outline-plan/SKILL.md"
-OUTLINE_SKILL="$AGENTS_ROOT/skills/make-outline-plan/SKILL.md"
-if [[ -f "$OUTLINE_SKILL" ]]; then
-    if grep -q "assemble-mandatory" "$OUTLINE_SKILL"; then
-        pass "(i) parity: assemble-mandatory referenced in make-outline-plan/SKILL.md"
-    else
-        fail "(i) parity: assemble-mandatory NOT referenced in make-outline-plan/SKILL.md"
-    fi
-    if grep -q "SINGLE_APPROACH_JUSTIFIED" "$OUTLINE_SKILL" && grep -q "assemble-mandatory" "$OUTLINE_SKILL"; then
-        pass "(i) parity: SINGLE_APPROACH_JUSTIFIED and assemble-mandatory both present in SKILL.md"
-    else
-        fail "(i) parity: SINGLE_APPROACH_JUSTIFIED or assemble-mandatory missing — both paths must use assemble-mandatory"
-    fi
-else
-    fail "(i) parity: make-outline-plan/SKILL.md not found: $OUTLINE_SKILL"
 fi
 case_end
 
@@ -410,37 +390,6 @@ if [[ "$EXIT_CODE" == "0" && -f "$M_INPLACE" ]]; then
     pass "(m) out-path: in-place mode (arg2 == arg3) still exits 0 -- the constraint is on the destination root, not on distinctness"
 else
     fail "(m) out-path: in-place mode broke (exit=$EXIT_CODE). Stderr: $ERR_M_INPLACE"
-fi
-case_end
-
-# #3077 S6: a SINGLE_APPROACH_JUSTIFIED outline is assembled and then reviewed like any other —
-# MOP-3 hands off to the MOP-5 review loop instead of jumping to Completion / make-detail-plan.
-case_begin "single-approach-justified-enters-review-loop" "skills/make-outline-plan/SKILL.md"
-MOP3_BLOCK="$(awk '/^MOP-3\./{on=1} /^MOP-4\./{on=0} on' "$OUTLINE_SKILL" 2>/dev/null)"
-if [[ "$MOP3_BLOCK" == *SINGLE_APPROACH_JUSTIFIED* ]]; then
-    pass "(S6) precondition: MOP-3 block found and names SINGLE_APPROACH_JUSTIFIED"
-else
-    fail "(S6) precondition: MOP-3 block missing or no longer names SINGLE_APPROACH_JUSTIFIED"
-fi
-if [[ "$MOP3_BLOCK" == *MOP-5* ]]; then
-    pass "(S6) MOP-3 hands the single-approach outline to MOP-5 (review loop)"
-else
-    fail "(S6) MOP-3 does not reference MOP-5" "single-approach path must enter the review loop"
-fi
-if grep -qF "Proceed to the **Completion**" <<< "$MOP3_BLOCK"; then
-    fail "(S6) MOP-3 no longer jumps to Completion" "'Proceed to the **Completion**' still in MOP-3"
-else
-    pass "(S6) MOP-3 no longer jumps to Completion"
-fi
-if grep -F "SINGLE_APPROACH_JUSTIFIED" "$OUTLINE_SKILL" 2>/dev/null | grep -qiE 'skip[^.]*review'; then
-    fail "(S6) no SINGLE_APPROACH_JUSTIFIED line skips the review" "a line still pairs it with skip ... review"
-else
-    pass "(S6) no SINGLE_APPROACH_JUSTIFIED line skips the review"
-fi
-if grep -qiE 'directly to `?/?make-detail-plan' "$OUTLINE_SKILL" 2>/dev/null; then
-    fail "(S6) SKILL.md no longer goes directly to make-detail-plan" "'directly to /make-detail-plan' still present"
-else
-    pass "(S6) SKILL.md no longer goes directly to make-detail-plan"
 fi
 case_end
 

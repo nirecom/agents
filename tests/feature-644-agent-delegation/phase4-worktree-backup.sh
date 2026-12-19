@@ -1,22 +1,14 @@
 #!/usr/bin/env bash
 # phase4-worktree-backup.sh — PASS (baseline pin)
+# Tests: skills/worktree-end/scripts/capture-env.sh
+# Tags: TL1, worktree-end, backup, scope:issue-specific
 # Pins the existence and basic structure of worktree-end Step 5 backup mechanism.
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SKILL="$SCRIPT_CHECKOUT_ROOT/skills/worktree-end/SKILL.md"
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL+1)); }
-
-[ -f "$SKILL" ] || { fail "$SKILL not found"; exit 1; }
-
-# Step 5 backup section must exist
-if grep -qiE 'Step 5|inventory|backup' "$SKILL"; then
-  pass "worktree-end SKILL.md contains backup/inventory step"
-else
-  fail "worktree-end SKILL.md missing backup/inventory step"
-fi
 
 # capture-env.sh must exist (Step 5.5)
 if [ -f "$SCRIPT_CHECKOUT_ROOT/skills/worktree-end/scripts/capture-env.sh" ]; then

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feat-1763-severity-keyword-removal.sh
-# Tests: bin/github-issues/issue-create.sh, skills/issue-create/SKILL.md, .github/labels.yml
+# Tests: bin/github-issues/issue-create.sh, .github/labels.yml
 # Tags: issue-create, severity, keyword-scan, label-policy, table-driven, scope:issue-specific, pwsh-not-required, TL2
 # TL3 gap (what this test does NOT catch): real GitHub label application (live token +
 # network); the SKILL.md label policy actually being applied by the model at runtime.
@@ -8,13 +8,11 @@
 # S1/S2: bin/ scripts must no longer infer severity. The keyword scan
 # (grep -qwE 'abort|hang|security|leak') is deleted; severity is decided solely by
 # the /issue-create label policy and arrives via --label.
-# lang-check: ignore (the SKILL.md SSOT grep at the end matches a Japanese heading phrase)
 
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IC="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-create.sh"
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/SKILL.md"
 
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -222,14 +220,6 @@ if grep -qF 'keyword scan matched' "$IC"; then
     fail "K12-keyword-scan-stderr-removed" "RED-EXPECTED: the 'keyword scan matched' stderr note is still present"
 else
     pass "K12-keyword-scan-stderr-removed"
-fi
-
-if [ ! -f "$SKILL_MD" ]; then
-    fail "K13-skill-declares-severity-ssot" "skills/issue-create/SKILL.md not found"
-elif grep -qiE 'severity.*(SSOT|only definition|唯一の定義)|(SSOT|唯一の定義).*severity' "$SKILL_MD"; then
-    pass "K13-skill-declares-severity-ssot"
-else
-    fail "K13-skill-declares-severity-ssot" "RED-EXPECTED: SKILL.md Label policy does not yet declare the severity SSOT"
 fi
 
 echo ""

@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/bin/feature-1071-tier2-worktree-copy-worker.sh
-# Tests: bin/worker-dispatch/workers/worktree-copy.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/emit.js, skills/worktree-start/SKILL.md, bin/worktree-copy-include.js
+# Tests: bin/worker-dispatch/workers/worktree-copy.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/emit.js, bin/worktree-copy-include.js
 # Tags: static, worker, worker-dispatch, worktree-copy, worktree-start, TL2, scope:issue-specific
 # Tier 2 contract for the worktree-copy worker (#1071; #1643 moved it to bin/worker-dispatch/workers/worktree-copy.js, dispatched at WS-7).
 # TL3 gap (what this test does NOT catch):
@@ -21,8 +21,6 @@ nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else e
 WORKER_JS="${SCRIPT_CHECKOUT_ROOT}/bin/worker-dispatch/workers/worktree-copy.js"
 REGISTRY_JS="${SCRIPT_CHECKOUT_ROOT}/hooks/lib/worker-dispatch-registry.js"
 EMIT_JS="${SCRIPT_CHECKOUT_ROOT}/bin/worker-dispatch/emit.js"
-WS_MD="${SCRIPT_CHECKOUT_ROOT}/skills/worktree-start/SKILL.md"
-SHARED_MD="skills/_shared/worker-dispatch.md"
 
 PASS=0
 FAIL=0
@@ -140,76 +138,10 @@ test_input_contract_fields() {
     fi
 }
 
-# ── Test 6: worktree-start WS-7 dispatches worktree-copy via the shared protocol ─
-test_ws_references_worker() {
-    if [ ! -f "$WS_MD" ]; then
-        fail "6: skills/worktree-start/SKILL.md missing"
-        return
-    fi
-    local ws7 has_worker has_shared
-    ws7=$(grep -E '^WS-7\.' "$WS_MD")
-    has_worker=0; has_shared=0
-    printf '%s' "$ws7" | grep -qF 'worktree-copy' && has_worker=1
-    printf '%s' "$ws7" | grep -qF "$SHARED_MD" && has_shared=1
-    if [ "$has_worker" -eq 1 ] && [ "$has_shared" -eq 1 ]; then
-        pass "6: WS-7 names worker 'worktree-copy' and references $SHARED_MD"
-    else
-        fail "6: WS-7 dispatch reference incomplete" "worker=$has_worker shared=$has_shared ws7='$ws7'"
-    fi
-}
-
-# ── Test 7: CONFIRM_WORKTREE is a config-dependent branch ────────────────
-# Each branch is pinned explicitly rather than checked by "both words appear
-# somewhere": a SKILL.md that mentioned the flag and called AskUserQuestion
-# unconditionally would satisfy a co-occurrence check while ignoring the flag.
-test_ws_confirm_worktree_ask() {
-    if [ ! -f "$WS_MD" ]; then
-        fail "7: skills/worktree-start/SKILL.md missing"
-        return
-    fi
-    local off_block on_block st missing
-    # #2490: the branch headings are the next-step --gate vocabulary (proceed = OFF, ask = ON).
-    off_block="$(sed -n '/GATE_ACTION=proceed/,/GATE_ACTION=ask/p' "$WS_MD")"
-    on_block="$(sed -n '/GATE_ACTION=ask/,/^WS-8/p' "$WS_MD")"
-    if [ -n "$off_block" ] && [ -n "$on_block" ]; then
-        pass "7a: OFF and ON branches are documented separately"
-    else
-        fail "7a: CONFIRM_WORKTREE branch blocks not found" "off=${#off_block} on=${#on_block}"
-        return
-    fi
-    # OFF must not ask (an AskUserQuestion here hangs a non-interactive run);
-    # ON must ask. Both must dispose of all three worker statuses.
-    if printf '%s' "$off_block" | grep -qF 'AskUserQuestion'; then
-        fail "7b: the OFF branch still calls AskUserQuestion"
-    else
-        pass "7b: the OFF branch proceeds without AskUserQuestion"
-    fi
-    if printf '%s' "$on_block" | grep -qF 'AskUserQuestion'; then
-        pass "7c: the ON branch confirms via AskUserQuestion"
-    else
-        fail "7c: the ON branch does not call AskUserQuestion"
-    fi
-    missing=""
-    for st in complete partial failed; do
-        printf '%s' "$off_block" | grep -qF "status: $st" || missing="$missing off/$st"
-        printf '%s' "$on_block"  | grep -qF "status: $st" || missing="$missing on/$st"
-    done
-    if [ -z "$missing" ]; then
-        pass "7d: both branches dispose of complete, partial and failed"
-    else
-        fail "7d: a branch leaves statuses undisposed" "missing:$missing"
-    fi
-    if grep -q 'headless.*skip the gate check.*proceed' "$WS_MD"; then
-        pass "7e: headless mode is pinned to the proceed (OFF) branch"
-    else
-        fail "7e: headless mode is not pinned to OFF"
-    fi
-}
-
-# ── Test 7f-7h: the resolver behind the branch returns all three values ──────
-# The prose above only matters if `bin/confirm-off CONFIRM_WORKTREE on` can
-# actually produce OFF, ON and ERROR. ON is the fail-safe default, so it is
-# driven with the flag explicitly `on` rather than left ambient.
+# ── Test 7f-7h: the resolver returns all three values ────────────────────────
+# `bin/confirm-off CONFIRM_WORKTREE on` must be able to produce OFF, ON and
+# ERROR. ON is the fail-safe default, so it is driven with the flag explicitly
+# `on` rather than left ambient.
 test_confirm_worktree_resolver() {
     local co="$SCRIPT_CHECKOUT_ROOT/bin/confirm-off" want out rc
     if [ ! -f "$co" ]; then
@@ -244,36 +176,12 @@ TABLE
     fi
 }
 
-# ── Test 8: WS-10 and WS-11 step labels no longer both present (renumbered) ──
-# After the split, the step that was WS-11 should shift. Either WS-11 is gone
-# (renumbered up), or only a single WS-11 exists (the new final step).
-# We assert that WS-10 is no longer the WORKTREE_NOTES step (it moved earlier
-# to accommodate the new copy-worker step), detected by checking that
-# WS-9b no longer uses bin/worktree-copy-include.js inline shell pipe
-# (the worker replaced that inline logic).
-test_ws_inline_copy_replaced() {
-    if [ ! -f "$WS_MD" ]; then
-        fail "8: skills/worktree-start/SKILL.md missing"
-        return
-    fi
-    # After #1071: WS-9b dispatches to the worker agent, not the inline pipe
-    # The old inline invocation piped to bin/worktree-copy-include.js
-    if grep -qF 'worktree-copy-include.js' "$WS_MD"; then
-        fail "8: worktree-start still uses inline bin/worktree-copy-include.js (not replaced by worker)"
-    else
-        pass "8: worktree-start no longer uses inline bin/worktree-copy-include.js (replaced by worker)"
-    fi
-}
-
 test_worker_exists
 test_output_contract_lines
 test_status_enum
 test_no_sentinels_no_ask_no_skills
 test_input_contract_fields
-test_ws_references_worker
-test_ws_confirm_worktree_ask
 test_confirm_worktree_resolver
-test_ws_inline_copy_replaced
 
 # ── Tests 9-10: worktree-copy-include.js argv form + legacy stdin backward-compat ──
 # Added for #1102: bin/worktree-copy-include.js gained a new argv form

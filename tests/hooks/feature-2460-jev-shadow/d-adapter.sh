@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: bin/workflow/lib/jev-complexity-adapter.js, skills/_shared/judge-task-complexity.md
+# Tests: bin/workflow/lib/jev-complexity-adapter.js
 # Tags: TL2, jev, adapter, complexity-judge, vocabulary-drift, stage-mapping, scope:issue-specific, pwsh-not-required, artifact-read-cap, multibyte-split, artifact-session-fallback, notes-session-id-priority, notes-session-binding, latest-entered-binding, parser-selected-line, output-sanitize, credential-redaction, read-capped-bytes, over-cap
 
 # The adapter is the only place Jev's untrusted probabilities become a SIGNALS: line, and
@@ -66,11 +66,6 @@ check "keys() is JUDGED_SIGNAL_IDS in order, buildQuestions asks exactly keys(),
   "true|true|false" "$(row questions-keys-are-judged-only)"
 check "every question is a noul question with non-trivial instructions" "true" "$(row questions-shape)"
 check "instructions come from the rubric's ### <id> section" "true" "$(row questions-from-rubric)"
-case_end
-case_begin "d-rubric-has-every-signal" "skills/_shared/judge-task-complexity.md"
-MISSING=""
-for id in ${SIGNAL_CSV//,/ }; do grep -qx "### $id" "$SCRIPT_CHECKOUT_ROOT/skills/_shared/judge-task-complexity.md" || MISSING="$MISSING $id"; done
-check "the rubric has a ### section for every signal id" "" "$MISSING"
 case_end
 
 echo "=== request building ==="

@@ -50,48 +50,12 @@ fresh_workflow_dir() {
     if command -v cygpath >/dev/null 2>&1; then cygpath -m "$d"; else echo "$d"; fi
 }
 
-echo "=== S1: the skill's bypass window has a beginning and an end, in that order ==="
+# The sentinel commands the issue-close-verified procedure issues; also used by the
+# guard-sequence section file.
+ICV_ON_CMD='echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED: admin close test>>"'
+ICV_END_CMD='echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END: admin close test>>"'
 
-if [ ! -f "$ICV_SKILL" ]; then
-    fail "S1: skills/issue-close-verified/SKILL.md does not exist — the admin close procedure has no home"
-    ICV_ON_LINE=""; ICV_END_LINE=""; ICV_ON_CMD=""; ICV_END_CMD=""
-else
-    ICV_ON_LINE="$(grep -n '<<WORKFLOW_ISSUE_CLOSE_VERIFIED:' "$ICV_SKILL" | head -1 | cut -d: -f1)"
-    ICV_END_LINE="$(grep -n '<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END:' "$ICV_SKILL" | head -1 | cut -d: -f1)"
-
-    if [ -n "$ICV_ON_LINE" ]; then
-        pass "S1a: the skill names the opening sentinel (line $ICV_ON_LINE)"
-    else
-        fail "S1a: no line carries '<<WORKFLOW_ISSUE_CLOSE_VERIFIED:' — the skill never opens the bypass window it exists to manage"
-    fi
-    if [ -n "$ICV_END_LINE" ]; then
-        pass "S1b: the skill names the closing sentinel (line $ICV_END_LINE)"
-    else
-        fail "S1b: no line carries '<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END:' — the skill opens a session-wide bypass and never closes it"
-    fi
-    if [ -n "$ICV_ON_LINE" ] && [ -n "$ICV_END_LINE" ]; then
-        if [ "$ICV_ON_LINE" -lt "$ICV_END_LINE" ]; then
-            pass "S1c: the opening sentinel is documented before the closing one (L$ICV_ON_LINE < L$ICV_END_LINE)"
-        else
-            fail "S1c: the closing sentinel (L$ICV_END_LINE) is documented before the opening one (L$ICV_ON_LINE) — following the steps in order would close a window that is not open yet"
-        fi
-        # A close instruction after the END step would run outside the window and be
-        # blocked by the guard, which is the silent-failure shape this case rules out.
-        if tail -n "+$((ICV_END_LINE + 1))" "$ICV_SKILL" | grep -q 'gh issue close'; then
-            fail "S1d: a 'gh issue close' instruction appears AFTER the closing sentinel — that close runs with the guard restored and will be blocked"
-        else
-            pass "S1d: no 'gh issue close' instruction appears after the closing sentinel"
-        fi
-    fi
-
-    # Extract the echo commands verbatim: the point of S2 is that what the skill tells a
-    # reader to type is exactly what gets executed, so nothing is reconstructed here.
-    ICV_ON_CMD="$(grep -o 'echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED:[^"]*>>"' "$ICV_SKILL" | head -1)"
-    ICV_END_CMD="$(grep -o 'echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END:[^"]*>>"' "$ICV_SKILL" | head -1)"
-fi
-
-echo ""
-echo "=== S2: executable document — running the skill's own commands opens then closes the window ==="
+echo "=== S2: running the sentinel commands opens then closes the window ==="
 
 if [ -z "$ICV_ON_CMD" ] || [ -z "$ICV_END_CMD" ]; then
     fail "S2: could not extract both sentinel echo commands from the skill (on='${ICV_ON_CMD:-<none>}' end='${ICV_END_CMD:-<none>}') — they must appear as a quoted 'echo \"<<...: reason>>\"' command a reader can run verbatim"
@@ -144,92 +108,6 @@ DRIVE_EOF
 fi
 
 echo ""
-echo "=== S3/S4: the instructions execution cannot verify ==="
-
-if [ -f "$ICV_SKILL" ]; then
-    # S3: the restore step must be stated as unconditional. S2 proves the syntax works;
-    # only this sentence tells the model to run it after a failure or an abort, which is
-    # exactly when a forgotten restore does the damage.
-    if grep -qiE '(always|must|unconditional|even if|regardless|whether or not|fail|abort|interrupt)' "$ICV_SKILL" \
-       && grep -qiE '^[^#]*\b(always|must|even if|regardless|unconditional)\b.*(END|restore|close the window|窓)' "$ICV_SKILL"; then
-        pass "S3: the skill states the restore step is run unconditionally (even when the closes fail or are interrupted)"
-    else
-        fail "S3: no unconditional-restore instruction found — nothing tells the model to emit the END sentinel after a failed or aborted close, and cleanupZombies' 7-day sweep is a backstop, not a recovery path"
-    fi
-
-    S4_OK=0
-    grep -q 'issue-close-stage' "$ICV_SKILL" && grep -q 'issue-close-finalize' "$ICV_SKILL" && S4_OK=1
-    if [ "$S4_OK" -eq 1 ]; then
-        pass "S4: the skill points ordinary closes back at the standard path (/issue-close-stage + /issue-close-finalize)"
-    else
-        fail "S4: the skill never names the standard close path (/issue-close-stage + /issue-close-finalize) — an admin bypass with no stated alternative becomes the default route"
-    fi
-fi
-
-
-echo ""
-echo "=== S6: the procedure the skill inherited from rules/issue-close-verified.md ==="
-
-# S1-S4 check the WINDOW: that it opens, closes, and is closed unconditionally. What they
-# cannot see is whether anything useful happens INSIDE it. The rule this skill replaces
-# carried three facts beyond the two sentinels — which situations justify an admin close,
-# that the close itself runs while the window is open, and that the bypass is reported. A
-# skill that kept the sentinels and dropped those is a working bypass with no stated
-# justification, no work, and no audit trail, and every case above stays green on it.
-if [ ! -f "$ICV_SKILL" ]; then
-    fail "S6: skills/issue-close-verified/SKILL.md does not exist"
-else
-    # S6a — the close must be documented BETWEEN the two sentinels. S1d already rules out
-    # a close after the END step; this is the positive half, and the two together pin the
-    # close to the only interval where the guard is actually down.
-    S6_CLOSE_LINE="$(grep -n 'gh issue close' "$ICV_SKILL" | head -1 | cut -d: -f1)"
-    if [ -z "$S6_CLOSE_LINE" ]; then
-        fail "S6a: the skill never names 'gh issue close' — it opens and closes a bypass window around nothing, so following it performs no close at all"
-    elif [ -n "$ICV_ON_LINE" ] && [ -n "$ICV_END_LINE" ] \
-         && [ "$S6_CLOSE_LINE" -gt "$ICV_ON_LINE" ] && [ "$S6_CLOSE_LINE" -lt "$ICV_END_LINE" ]; then
-        pass "S6a: the close step sits inside the window (L$ICV_ON_LINE < L$S6_CLOSE_LINE < L$ICV_END_LINE)"
-    else
-        fail "S6a: the close step (L$S6_CLOSE_LINE) is not between the opening (L${ICV_ON_LINE:-<none>}) and closing (L${ICV_END_LINE:-<none>}) sentinels — it would run with enforce-issue-close.js still armed and be blocked"
-    fi
-
-    # S6b — the admissible situations, enumerated. Without them the skill answers "how"
-    # and never "when", and an unqualified bypass becomes the path of least resistance.
-    S6_REASONS=0
-    grep -qiE 'obsolete|triage|batch' "$ICV_SKILL" && S6_REASONS=$((S6_REASONS + 1))
-    grep -qiE 'incidentally|not covered|別セッション|outside .*session' "$ICV_SKILL" && S6_REASONS=$((S6_REASONS + 1))
-    if [ "$S6_REASONS" -ge 2 ]; then
-        pass "S6b: the skill enumerates the admissible admin-close situations ($S6_REASONS of 2 recognized)"
-    else
-        fail "S6b: fewer than two admissible situations are described ($S6_REASONS of 2) — the rule listed obsolete-issue batch triage and incidentally-fixed issues; a skill that only says how to open the window invites it to be opened for anything"
-    fi
-
-    # S6c — the bypass has to leave a trace. rules/supervisor-reporting.md's own trigger
-    # list names "sentinel used" as reportable, so a skill whose entire job is to emit a
-    # bypass sentinel and never mention reporting contradicts the standing instruction.
-    if grep -qiE 'supervisor-report|supervisor report|報告' "$ICV_SKILL"; then
-        pass "S6c: the skill routes the bypass to the supervisor report trail"
-    else
-        fail "S6c: nothing in the skill mentions reporting — a session-scoped guard bypass would be exercised with no record, and the cross-session pattern detection the report trail exists for cannot see it"
-    fi
-
-    # S6d — the invocation decision, stated. This skill is the one a human genuinely does
-    # invoke by name, so an absent key is not a harmless default here: it is the one place
-    # where inheriting a future default silently could remove the documented entry point.
-    # The value is pinned, not merely required to be stated: batch triage is started by a
-    # person, so `false` here would leave the documented entry point unreachable by the only
-    # party expected to use it.
-    S6_FM="$(awk 'NR==1 && $0!="---" {exit} NR>1 && $0=="---" {exit} NR>1 {print}' "$ICV_SKILL")"
-    S6_UI="$(printf '%s\n' "$S6_FM" | grep -E '^user-invocable:' | head -1 | sed -E 's/^user-invocable:[[:space:]]*//; s/[[:space:]]*$//')"
-    if [ -z "$S6_UI" ]; then
-        fail "S6d: issue-close-verified's frontmatter carries no explicit 'user-invocable:' key — the invocation decision for the one skill a human is expected to call by name is left to whatever the default happens to be"
-    elif [ "$S6_UI" = "true" ]; then
-        pass "S6d: issue-close-verified declares user-invocable: true"
-    else
-        fail "S6d: issue-close-verified declares user-invocable: '$S6_UI', want 'true' — a human-started batch triage cannot reach the skill it is documented to start from"
-    fi
-fi
-
-echo ""
 echo "=== S7: running the documented sequence twice leaves the same state as once ==="
 
 # The realistic misuse is not a clean open-work-close. It is a session that opens the
@@ -238,9 +116,7 @@ echo "=== S7: running the documented sequence twice leaves the same state as onc
 # second marker file, an error — that single close would not restore the guard, and S2's
 # clean pairing would never reveal it. Closing twice is checked for the mirror reason: a
 # retry after a failed close must not fail or resurrect the marker.
-if [ -z "${ICV_ON_CMD:-}" ] || [ -z "${ICV_END_CMD:-}" ]; then
-    fail "S7: the sentinel commands could not be extracted (see S2) — idempotency was not exercised"
-elif [ ! -f "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark/enforce-override-handlers.js" ]; then
+if [ ! -f "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark/enforce-override-handlers.js" ]; then
     fail "S7: IMPLEMENTATION MISSING: hooks/workflow-mark/enforce-override-handlers.js"
 else
     S7_WF="$(fresh_workflow_dir)"

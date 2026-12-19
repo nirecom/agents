@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: skills/_shared/user-verified.md, .env.example, docs/ops.md, bin/check-verification-gate.sh, bin/select-tests.sh
+# Tests: .env.example, docs/ops.md, bin/check-verification-gate.sh, bin/select-tests.sh
 # Tags: run-tl3, run-tl4, verification-gate, user-verified, scope:common, dup-group-keep:size-hard-limit
 # Guards orthogonality of RUN_TL3 (test selection) vs RUN_TL4 (verification-gate ask). TL3 gap: real claude -p path not exercised; structural/grep assertions only.
 
@@ -9,7 +9,6 @@ set -u
 _TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-USER_VERIFIED="$SCRIPT_CHECKOUT_ROOT/skills/_shared/user-verified.md"
 ENV_EXAMPLE="$SCRIPT_CHECKOUT_ROOT/.env.example"
 OPS_MD="$SCRIPT_CHECKOUT_ROOT/docs/ops.md"
 CLASSIFIER="$SCRIPT_CHECKOUT_ROOT/bin/check-verification-gate.sh"
@@ -22,31 +21,6 @@ FAIL=0
 
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
-
-# Helper: RUN_TL4 subsection of user-verified.md — first RUN_TL4 mention up to
-# the next top-level (## ) heading, or EOF.
-tl4_subsection() {
-    awk '
-        /RUN_TL4/ { grab=1 }
-        grab && /^## / && seen { exit }
-        grab { print; seen=1 }
-    ' "$USER_VERIFIED"
-}
-
-# Helper: tl4_bullet <awk-regex> — the one `- ` bullet of the RUN_TL4 subsection
-# whose first line matches <awk-regex>, plus continuation lines, stopping at the
-# next bullet / blank line / heading.
-# Branch-scoped extraction is required: word co-occurrence across the whole
-# subsection passes even when a directive is bound to the WRONG branch (e.g.
-# "do not raise any AskUserQuestion" landing on the ON bullet).
-tl4_bullet() {
-    tl4_subsection | awk -v re="$1" '
-        /^- / { if (grab) exit; if ($0 ~ re) { grab=1; print; next } }
-        /^[[:space:]]*$/ { if (grab) exit; next }
-        /^#/ { if (grab) exit; next }
-        grab { print }
-    '
-}
 
 # Helper: env_block_for <VAR> — the comment block belonging to <VAR>, mirroring
 # bin/review-env-example's parser: walk back from `VAR=`, stop at a blank line or
@@ -76,142 +50,6 @@ md_paragraph() {
         END { if (hit) for (i = 1; i <= n; i++) print buf[i] }
     ' "$1"
 }
-
-# ============================================================================
-# Group A — ask gate wiring (skills/_shared/user-verified.md)
-# ============================================================================
-
-# Case 1 — user-verified.md contains reader `confirm-off RUN_TL4 off`
-echo "=== Case 1: user-verified.md confirm-off RUN_TL4 off ==="
-if [ ! -f "$USER_VERIFIED" ]; then
-    fail "1. user-verified.md not found at $USER_VERIFIED"
-elif grep -qE 'confirm-off[[:space:]]+RUN_TL4[[:space:]]+off' "$USER_VERIFIED"; then
-    pass "1. reader 'confirm-off RUN_TL4 off' present"
-else
-    fail "1. reader 'confirm-off RUN_TL4 off' missing"
-fi
-
-# Case 2 — user-verified.md contains NO RUN_TL3 token at all (orthogonality).
-#          Also guards cases 5-8: a stray RUN_TL3 means the split is partial.
-echo "=== Case 2: user-verified.md free of RUN_TL3 ==="
-if [ ! -f "$USER_VERIFIED" ]; then
-    fail "2. user-verified.md not found"
-elif grep -qF 'RUN_TL3' "$USER_VERIFIED"; then
-    fail "2. RUN_TL3 token present in ask wiring (toggles not orthogonal)"
-    grep -nF 'RUN_TL3' "$USER_VERIFIED" | sed 's/^/  | /'
-else
-    pass "2. no RUN_TL3 token in user-verified.md"
-fi
-
-# Case 3 — user-verified.md does NOT contain raw `get-config-var --is-off`
-#          (T17 invariant double-lock)
-echo "=== Case 3: user-verified.md raw get-config-var --is-off absent ==="
-if [ ! -f "$USER_VERIFIED" ]; then
-    fail "3. user-verified.md not found"
-elif grep -qE 'get-config-var[[:space:]]+--is-off' "$USER_VERIFIED"; then
-    fail "3. raw 'get-config-var --is-off' idiom present (T17 violation)"
-else
-    pass "3. raw 'get-config-var --is-off' idiom absent"
-fi
-
-# Case 4 — RUN_TL4 reader reference precedes check-verification-gate.sh call
-#          (guard-before-classifier ordering)
-echo "=== Case 4: RUN_TL4 reader precedes classifier invocation ==="
-if [ ! -f "$USER_VERIFIED" ]; then
-    fail "4. user-verified.md not found"
-else
-    reader_ln="$(grep -nE 'confirm-off[[:space:]]+RUN_TL4[[:space:]]+off' "$USER_VERIFIED" | head -1 | cut -d: -f1)"
-    classifier_ln="$(grep -nE 'check-verification-gate\.sh' "$USER_VERIFIED" | head -1 | cut -d: -f1)"
-    if [ -z "$reader_ln" ]; then
-        fail "4. RUN_TL4 reader reference not found (cannot compare ordering)"
-    elif [ -z "$classifier_ln" ]; then
-        fail "4. check-verification-gate.sh invocation not found (cannot compare ordering)"
-    elif [ "$reader_ln" -lt "$classifier_ln" ]; then
-        pass "4. RUN_TL4 reader (L$reader_ln) precedes classifier call (L$classifier_ln)"
-    else
-        fail "4. RUN_TL4 reader (L$reader_ln) does NOT precede classifier call (L$classifier_ln)"
-    fi
-fi
-
-# Case 5 — the OFF branch itself carries the suppress-ask directive ("do not" +
-#          "AskUserQuestion"), so the directive cannot satisfy this case while
-#          actually being bound to the ON or ERROR branch.
-echo "=== Case 5: OFF branch carries the suppress-ask directive ==="
-if [ ! -f "$USER_VERIFIED" ]; then
-    fail "5. user-verified.md not found"
-else
-    off_bullet="$(tl4_bullet '`OFF`')"
-    if [ -z "$off_bullet" ]; then
-        fail "5. RUN_TL4 OFF branch bullet not found"
-    elif printf '%s\n' "$off_bullet" | grep -qi 'do not' \
-        && printf '%s\n' "$off_bullet" | grep -q 'AskUserQuestion'; then
-        pass "5. OFF branch contains both 'do not' and 'AskUserQuestion'"
-    else
-        fail "5. OFF branch missing 'do not' and/or 'AskUserQuestion'"
-        printf '%s\n' "$off_bullet" | sed 's/^/  | /'
-    fi
-fi
-
-# Case 6 — distinct log annotation string `skipped: RUN_TL4=off` (CPR-ORTH)
-echo "=== Case 6: log annotation 'skipped: RUN_TL4=off' ==="
-if [ ! -f "$USER_VERIFIED" ]; then
-    fail "6. user-verified.md not found"
-elif grep -qF 'skipped: RUN_TL4=off' "$USER_VERIFIED"; then
-    pass "6. distinct annotation 'skipped: RUN_TL4=off' present"
-else
-    fail "6. distinct annotation 'skipped: RUN_TL4=off' missing"
-fi
-
-# Case 7 — "run the preflight unchanged" is bound to BOTH non-suppressing
-#          branches (ON and ERROR); ERROR must additionally say fail-safe, since
-#          an ambiguous config read must never silence the gate. A subsection-wide
-#          check would pass with the word present on only one of the two.
-echo "=== Case 7: ON and ERROR branches both run the preflight unchanged ==="
-if [ ! -f "$USER_VERIFIED" ]; then
-    fail "7. user-verified.md not found"
-else
-    on_bullet="$(tl4_bullet '`ON`')"
-    err_bullet="$(tl4_bullet '`ERROR`')"
-    if [ -z "$on_bullet" ]; then
-        fail "7. RUN_TL4 ON branch bullet not found"
-    elif [ -z "$err_bullet" ]; then
-        fail "7. RUN_TL4 ERROR branch bullet not found"
-    elif ! printf '%s\n' "$on_bullet" | grep -qi 'unchanged'; then
-        fail "7. ON branch does not run the preflight 'unchanged'"
-        printf '%s\n' "$on_bullet" | sed 's/^/  | /'
-    elif ! printf '%s\n' "$err_bullet" | grep -qi 'unchanged'; then
-        fail "7. ERROR branch does not run the preflight 'unchanged'"
-        printf '%s\n' "$err_bullet" | sed 's/^/  | /'
-    elif ! printf '%s\n' "$err_bullet" | grep -qi 'fail-safe'; then
-        fail "7. ERROR branch missing 'fail-safe' wording"
-        printf '%s\n' "$err_bullet" | sed 's/^/  | /'
-    else
-        pass "7. ON and ERROR both 'unchanged'; ERROR documents fail-safe"
-    fi
-fi
-
-# Case 8 — off-path classifier-error totality: "classifier" together with
-#          "skip"/"skipping" in the off-path context (no ask on classifier error)
-echo "=== Case 8: off-path classifier-error totality ==="
-if [ ! -f "$USER_VERIFIED" ]; then
-    fail "8. user-verified.md not found"
-else
-    offpath_bullet="$(tl4_bullet 'off path')"
-    if [ -z "$offpath_bullet" ]; then
-        fail "8. off-path classifier-error bullet not found"
-    elif ! printf '%s\n' "$offpath_bullet" | grep -qi 'classifier'; then
-        fail "8. off-path bullet does not mention the classifier"
-        printf '%s\n' "$offpath_bullet" | sed 's/^/  | /'
-    elif ! printf '%s\n' "$offpath_bullet" | grep -qiE 'skip(ping)?'; then
-        fail "8. off-path bullet does not document skipping the category trace"
-        printf '%s\n' "$offpath_bullet" | sed 's/^/  | /'
-    elif ! printf '%s\n' "$offpath_bullet" | grep -q 'AskUserQuestion'; then
-        fail "8. off-path bullet does not state that no AskUserQuestion is raised"
-        printf '%s\n' "$offpath_bullet" | sed 's/^/  | /'
-    else
-        pass "8. off-path bullet: classifier error still raises no ask, trace skipped"
-    fi
-fi
 
 # ============================================================================
 # Group B — .env.example split
@@ -299,9 +137,6 @@ fi
 
 # Case 20 — RUN_TL4 block discloses that automated TL4 tests do not exist yet:
 #           RUN_TL4=on runs no tests, it only re-enables the manual confirmation.
-#           "does not affect which tests run" (the pre-#1586 wording) states
-#           orthogonality but leaves the reader assuming TL4 tests exist and are
-#           gated elsewhere — the disclosure is what this case pins.
 #           Two co-occurring signals are required rather than one literal phrase,
 #           so any natural rewording of the disclosure still passes.
 echo "=== Case 20: RUN_TL4 block discloses no automated TL4 tests yet ==="

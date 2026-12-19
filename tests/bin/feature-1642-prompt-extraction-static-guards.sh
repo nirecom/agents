@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feature-1642-prompt-extraction-static-guards.sh
-# Tests: .prompt-extraction-allowlist, install/path-exposed-commands.txt, docs/architecture/claude-code/marker-bypass-contract.md, bin/check-prompt-extraction
+# Tests: .prompt-extraction-allowlist, install/path-exposed-commands.txt,bin/check-prompt-extraction
 # Tags: prompt-extraction, allowlist, ratchet, installer, docs, static, scope:issue-specific, scope:feature-1642, layer:TL1
 #
 # Issue #1642 — static guards for the extraction gate. No temp repos, no CLI
@@ -18,7 +18,6 @@ ALLOWLIST="$SCRIPT_CHECKOUT_ROOT/$ALLOWLIST_REL"
 CLI="$SCRIPT_CHECKOUT_ROOT/bin/check-prompt-extraction"
 MERGE_BASE_HELPER="$SCRIPT_CHECKOUT_ROOT/bin/resolve-merge-base.sh"
 PATH_COMMANDS="$SCRIPT_CHECKOUT_ROOT/install/path-exposed-commands.txt"
-BYPASS_DOC="$SCRIPT_CHECKOUT_ROOT/docs/architecture/claude-code/marker-bypass-contract.md"
 
 PASS=0
 FAIL=0
@@ -28,23 +27,13 @@ pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1"; [ -n "${2:-}" ] && echo "    detail: $2"; FAIL=$((FAIL + 1)); }
 skip() { echo "SKIP: $1"; SKIP=$((SKIP + 1)); }
 
-# ---------------------------------------------------------------------------
-# The CLI is the single owner of the arithmetic (CPR-SSOT). Its contracted output
-# (detail plan C3 決定) is exactly one line:
-#
-#     TOTAL <n> WILDCARD <m> ENTRIES <e>
-#
-#   TOTAL    = sum of the <count> field over NON-wildcard entries (not the row count)
-#   WILDCARD = number of entries whose <count> is '*'
-#   ENTRIES  = total entry rows — DIAGNOSTIC ONLY; the ratchet deliberately does not
-#              judge on it, because merging two entries for the same (kind, path)
-#              lowers ENTRIES without paying down any debt, and splitting a file
-#              raises ENTRIES while TOTAL stays flat. TOTAL and WILDCARD are the
-#              only monotonic debt measures.
-#
-# allowlist_line: reads the allowlist text on stdin, prints the contracted line.
-# The awk fallback reproduces it for pre-implementation runs only.
-# ---------------------------------------------------------------------------
+# The CLI owns the arithmetic (CPR-SSOT); its output is one line:
+#   TOTAL <n> WILDCARD <m> ENTRIES <e>
+# TOTAL = sum of <count> over non-wildcard entries; WILDCARD = entries whose count is '*'.
+# ENTRIES is diagnostic only: merging or splitting entries moves it without paying
+# down debt, so the ratchet judges TOTAL and WILDCARD only.
+# allowlist_line reads the allowlist on stdin and prints that line (awk fallback is
+# for pre-implementation runs only).
 allowlist_line() {
     if [ -f "$CLI" ]; then
         local out
@@ -176,23 +165,6 @@ t03_path_exposed() {
 }
 
 # ============================================================================
-# T04 — marker-bypass contract documentation
-# ============================================================================
-
-t04_bypass_contract_documented() {
-    if [ ! -f "$BYPASS_DOC" ]; then
-        skip "T04: docs/architecture/claude-code/marker-bypass-contract.md not present"
-        return
-    fi
-    if grep -qi "prompt-extraction" "$BYPASS_DOC"; then
-        pass "T04: marker-bypass-contract.md documents the prompt-extraction backstop"
-    else
-        fail "T04: marker-bypass-contract.md does not mention prompt-extraction" \
-             "The doc is the SSOT for which hooks honour .workflow-off; the new pre-commit backstop must be listed."
-    fi
-}
-
-# ============================================================================
 # T05 — execute bit recorded in the git index
 # ============================================================================
 
@@ -234,7 +206,7 @@ t06_total_line_contract() {
         fail "T06: --allowlist-total produced no 'TOTAL ' line for the committed allowlist"
         return
     fi
-    # Contracted shape (detail plan C3 決定): TOTAL <n> WILDCARD <m> ENTRIES <e>
+    # Contracted shape (detail plan C3 decision): TOTAL <n> WILDCARD <m> ENTRIES <e>
     if printf '%s\n' "$CUR_LINE" \
         | grep -qE '^TOTAL [0-9]+ WILDCARD [0-9]+ ENTRIES [0-9]+$'; then
         pass "T06: --allowlist-total emits the contracted 'TOTAL <n> WILDCARD <m> ENTRIES <e>' line"
@@ -259,7 +231,6 @@ setup_lines
 t01_total_ratchet
 t02_wildcard_ratchet
 t03_path_exposed
-t04_bypass_contract_documented
 t05_cli_mode_100755
 t06_total_line_contract
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feat-1763-issue-create-wiring.sh
-# Tests: bin/github-issues/review-survey-verdict-codex.sh, skills/issue-create/scripts/eval-confirm-gate.sh, skills/issue-create/SKILL.md
+# Tests: bin/github-issues/review-survey-verdict-codex.sh, skills/issue-create/scripts/eval-confirm-gate.sh
 # Tags: issue-create, verdict, review, worth-filing, confirm-gate, wiring, cross-module, integration, scope:issue-specific, pwsh-not-required, TL2
 # TL3 gap: the skill body executing these steps in a live turn, and AskUserQuestion being raised
 # on "confirm: yes". Mitigation: WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: skill-orchestration.
@@ -13,7 +13,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 RS="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
 GATE="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh"
-SKILL="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/SKILL.md"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 
 PASS=0; FAIL=0
@@ -221,39 +220,6 @@ else
         || fail "F3-gate-G4-only" "a skipped review confirms via G4 and reports worth unknown (confirm=$CONFIRM reasons=$REASONS worth=$WORTH_INFO)"
     [ "$GATE_RC" -eq 0 ] && pass "F4-exit-zero" \
         || fail "F4-exit-zero" "the gate classifies rather than fails; want exit 0 (got: $GATE_RC)"
-fi
-
-echo ""
-echo "=== G: the skill wires the steps in the contracted order ==="
-# The chain above proves the components compose. This proves the skill is what
-# composes them — otherwise the wiring is only ever exercised by this test.
-if [ ! -f "$SKILL" ]; then
-    for t in G1-skill-invokes-all-steps G2-skill-order-review-before-gate G3-no-provenance-step; do
-        fail "$t" "skills/issue-create/SKILL.md not found"
-    done
-else
-    MISS=""
-    for s in review-survey-verdict-codex eval-confirm-gate; do
-        grep -qF "$s" "$SKILL" || MISS="$MISS $s"
-    done
-    [ -z "$MISS" ] && pass "G1-skill-invokes-all-steps" \
-        || fail "G1-skill-invokes-all-steps" "RED-EXPECTED: step(s) not referenced by SKILL.md:$MISS"
-
-    I_REV=$(grep -nF 'review-survey-verdict-codex' "$SKILL" | head -n 1 | cut -d: -f1)
-    I_GATE=$(grep -nF 'eval-confirm-gate' "$SKILL" | head -n 1 | cut -d: -f1)
-    if [ -n "$I_REV" ] && [ -n "$I_GATE" ] && [ "$I_REV" -lt "$I_GATE" ]; then
-        pass "G2-skill-order-review-before-gate"
-    else
-        fail "G2-skill-order-review-before-gate" "RED-EXPECTED: the gate must be documented after the review that feeds it (review=$I_REV gate=$I_GATE)"
-    fi
-
-    # The consume step is deleted: a SKILL.md that still tells the model to run it
-    # would leave the documented procedure calling a CLI that no longer exists.
-    if grep -qF 'issue-provenance' "$SKILL"; then
-        fail "G3-no-provenance-step" "RED-EXPECTED: SKILL.md still instructs a provenance step: $(grep -nF 'issue-provenance' "$SKILL" | head -n 2 | tr '\n' ' ')"
-    else
-        pass "G3-no-provenance-step"
-    fi
 fi
 
 echo ""

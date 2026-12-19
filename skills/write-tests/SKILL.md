@@ -67,4 +67,5 @@ When WT-6 took the `NONE` fallback, record it as `--class D --step write_tests -
 
 ## Rules
 
+- Never test the prose of a prompt file or doc; see `rules/test.md` "Static Content of Prompts and Docs".
 - Follow `skills/_shared/combined-glossary.md` (writer directives).

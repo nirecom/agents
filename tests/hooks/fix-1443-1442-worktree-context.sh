@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/fix-1443-1442-worktree-context.sh
-# Tests: hooks/detect-worktree-conflict.js, skills/worktree-end/SKILL.md, settings.json
+# Tests: hooks/detect-worktree-conflict.js, settings.json
 # Tags: worktree-end, worktree-context, hook-registration, scope:issue-specific, pwsh-not-required
 #
 # Issue #1443 / #1442 — keep CWD in the linked worktree until the WE-9 switch, and detect
@@ -27,7 +27,6 @@ fi
 
 HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/detect-worktree-conflict.js"
 HOOK_NODE="$SCRIPT_CHECKOUT_ROOT_NODE/hooks/detect-worktree-conflict.js"
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/worktree-end/SKILL.md"
 SETTINGS_JSON="$SCRIPT_CHECKOUT_ROOT_NODE/settings.json"
 
 PASS=0
@@ -216,43 +215,6 @@ assert_conflict_output "A8b" "runCommands + exit_code 1 + matching stderr -> add
 # admitted by the matcher, but a non-matching stderr must still produce no output.
 assert_conflict_noop "A9" "runInTerminal + exit_code 1 + unrelated stderr -> noop" \
     '{"tool_name":"runInTerminal","tool_input":{"command":"git worktree add x"},"tool_response":{"exit_code":1,"stderr":"error: pathspec '"'"'foo'"'"' did not match any file(s) known to git"}}'
-
-# ===========================================================================
-# Section D — skills/worktree-end/SKILL.md WE-7/WE-8/Rules additions.
-# ===========================================================================
-echo ""
-echo "=== Section D — worktree-end SKILL.md text ==="
-
-D_NEEDLE="switch to main worktree only at WE-9"
-
-# D1: the CWD-switch guidance sentence is present.
-if grep -qF "$D_NEEDLE" "$SKILL_MD"; then
-    pass "D1. SKILL.md carries '$D_NEEDLE'"
-else
-    fail "D1. missing '$D_NEEDLE' in $SKILL_MD"
-fi
-
-# D2: the main-worktree cd lives only inside WE-9 (merge-path repeats moved to /merge-to-main, #2527).
-d2_cd_lines="$(grep -nF 'cd "<main-worktree-root>"' "$SKILL_MD" | cut -d: -f1)"
-d2_we9="$(grep -n '^### WE-9 ' "$SKILL_MD" | head -1 | cut -d: -f1)"
-d2_next="$(awk -v a="${d2_we9:-0}" 'NR>a && /^### /{print NR; exit}' "$SKILL_MD")"
-d2_ok=1
-[ -n "$d2_cd_lines" ] && [ -n "$d2_we9" ] && [ -n "$d2_next" ] || d2_ok=0
-for ln in $d2_cd_lines; do
-    if [ "$ln" -le "$d2_we9" ] || [ "$ln" -ge "$d2_next" ]; then d2_ok=0; fi
-done
-if [ "$d2_ok" = "1" ]; then
-    pass "D2. main-worktree cd appears only in WE-9 (lines: $(echo $d2_cd_lines))"
-else
-    fail "D2. main-worktree cd must appear only in WE-9 (cd lines: $(echo $d2_cd_lines); WE-9=$d2_we9 next=$d2_next)"
-fi
-
-# D3: the Rules bullet is present.
-if grep -qF "CWD must remain in the linked worktree" "$SKILL_MD"; then
-    pass "D3. Rules bullet 'CWD must remain in the linked worktree' present"
-else
-    fail "D3. missing Rules bullet 'CWD must remain in the linked worktree' (not implemented)"
-fi
 
 # ===========================================================================
 # Section E — settings.json PostToolUse registration.

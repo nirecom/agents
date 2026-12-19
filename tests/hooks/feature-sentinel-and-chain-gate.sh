@@ -8,18 +8,11 @@
 #      workflow-mark.js because the whole-command shape is not a sentinel).
 #    - Allows standalone sentinels and pure all-sentinel chains.
 #    - Relies on the shared hooks/lib/sentinel-patterns.js library (also new).
-#  Static regression: rules/git.md must enumerate all git write commands
-#    that must NOT be chained with `&&` (per workflow-write hook coverage).
-#
-# Test-first: the guard + sentinel-patterns lib + rules/git.md expansion do
-# not exist yet. Cases marked **block** in the table are expected to FAIL
-# until Commits 1-2 of the implementation land. SG-STATIC-1 likewise FAILS
-# until rules/git.md is expanded.
+#  (The rules/git.md prose check was removed under #1452.)
 set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 GATE_HOOK="$DOTFILES_DIR/hooks/workflow-gate.js"
-RULES_GIT_MD="$DOTFILES_DIR/rules/git.md"
 ERRORS=0
 FAILED_IDS=()
 PASSED_IDS=()
@@ -155,24 +148,6 @@ expect_block "SG-4d" 'echo "<<WORKFLOW_MARK_STEP_docs_complete>>" && rm /tmp/x'
 expect_block "SG-4e" 'echo "<<WORKFLOW_RESET_FROM_research: test reason>>" && rm /tmp/x'
 
 # ===========================================================================
-# SG-STATIC-1: rules/git.md states the chain prohibition
-# ===========================================================================
-# Rationale: the hook is the source of truth (it hard-stops chained writes),
-# so the doc only needs to state the rule — no command enumeration required.
-
-echo ""
-echo "=== SG-STATIC-1: rules/git.md states the chain prohibition ==="
-
-if [ ! -f "$RULES_GIT_MD" ]; then
-    fail "SG-STATIC-1 — rules/git.md not found at $RULES_GIT_MD"
-elif grep -qE 'separate sequential Bash calls' "$RULES_GIT_MD" \
-     && grep -qE 'do NOT chain them with `&&`' "$RULES_GIT_MD"; then
-    pass "SG-STATIC-1"
-else
-    fail "SG-STATIC-1 — rules/git.md must state the separate-calls / no-&&-chain rule"
-fi
-
-# ===========================================================================
 # Results
 # ===========================================================================
 
@@ -192,6 +167,6 @@ if [ "$ERRORS" -eq 0 ]; then
     echo "All tests passed!"
     exit 0
 else
-    echo "$ERRORS assertion(s) failed (expected pre-fix for sentinel chain guard + rules/git.md expansion)."
+    echo "$ERRORS assertion(s) failed (sentinel chain guard)."
     exit 1
 fi

@@ -59,6 +59,7 @@ RT-6. Record the returned sentinel line as `--class E --step review_tests --key 
 
 WARNINGS is BLOCKING: `hooks/workflow-gate/review-tests-checker.js` blocks `/write-code` while `warnings_summary` is recorded.
 Invariant: RT-5 returns exactly one RUN-IN-MAIN line, COMPLETE on pass or WARNINGS on any gap or warning; never both, never zero (except exit 4, 7, 8, 10, round-cap exit 2 and a stop before RT-3 — each HALTs with neither sentinel).
+A test that matches the prose of a prompt file or doc is a HIGH gap (`rules/test.md` "Static Content of Prompts and Docs").
 Scan scope: files changed in the current PR diff (soft scope); exclude pre-existing gaps outside it.
 Exit by `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED`, wherever this skill or its scripts name it: it accepts documented gaps and unblocks /write-code, or stops after a write_code reopen (review_tests pending); the main conversation runs it (never this fork, never the user); report it that way, never as a `RUN-IN-MAIN` line.
 Explain the gaps and the reason to the user in CONV_LANG, then run `echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: step=review_tests kind=review-tests-warnings <reason>>>"` as a standalone Bash call; the user decides it in the ask dialog it opens.
