@@ -40,6 +40,13 @@ mkdir -p "$WORKFLOW_DIR"
 export WORKFLOW_STATE_DIR="$WORKFLOW_DIR"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
 
+# session-start.js writes the global git ignore: keep HOME and git's global config in temp (#2662).
+. "$DOTFILES_DIR/tests/lib/git-global-redirect.sh"
+. "$DOTFILES_DIR/tests/lib/home-userprofile-pin.sh"
+redirect_git_global "$TMPDIR_BASE/git-global"
+mkdir -p "$TMPDIR_BASE/home"
+pin_home_and_userprofile "$TMPDIR_BASE/home"
+
 # Plans-dir isolation (#1799): supervisor-emit must never write into the
 # developer's real ~/.workflow-plans/. Pinned alongside WORKFLOW_STATE_DIR.
 WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"

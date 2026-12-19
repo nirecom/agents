@@ -25,6 +25,15 @@ after(() => {
   try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch (_e) { /* best effort on Windows */ }
 });
 
+// session-start.js writes the global git ignore: every child inherits a temp home (#2662).
+const FAKE_HOME = F.fwd(path.join(ROOT, "home"));
+const XDG = `${FAKE_HOME}/.config`;
+fs.mkdirSync(XDG, { recursive: true });
+fs.writeFileSync(`${FAKE_HOME}/.gitconfig`, `[core]\n\texcludesFile = ${FAKE_HOME}/ignore\n`);
+Object.assign(process.env, {
+  HOME: FAKE_HOME, USERPROFILE: FAKE_HOME, XDG_CONFIG_HOME: XDG, GIT_CONFIG_GLOBAL: `${FAKE_HOME}/.gitconfig`,
+});
+
 const HELPER = "hooks/lib/next-step-spawn.js";
 const FLAG = "--jev-cache-only";
 // next-step itself (its entrypoint and private modules) is the callee, not a spawn site.

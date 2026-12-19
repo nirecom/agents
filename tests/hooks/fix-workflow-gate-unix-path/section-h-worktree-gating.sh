@@ -31,29 +31,19 @@ git -C "$TMPDIR_PRIMARY_UNIX" -c core.hooksPath= commit --allow-empty -q -m "ini
 git -C "$TMPDIR_SIBLING_UNIX" init -q
 git -C "$TMPDIR_SIBLING_UNIX" -c core.hooksPath= commit --allow-empty -q -m "init"
 
-# Temporarily replace settings.json with a mock that lists only the sibling.
-# findAdditionalDirectories() reads ~/.claude/settings.json first, then falls back to
-# agents/settings.json — so mock both to ensure the test environment is deterministic
-# regardless of whether ~/.claude/settings.json is an installed file or a symlink.
-HOOKS_DIR="$(dirname "$HOOK_UNIX")"
-AGENTS_ROOT="$(dirname "$HOOKS_DIR")"
-REAL_SETTINGS="$AGENTS_ROOT/settings.json"
-MOCK_SETTINGS="$AGENTS_ROOT/settings.json.bak"
-cp "$REAL_SETTINGS" "$MOCK_SETTINGS"
-printf '{"permissions":{"additionalDirectories":["%s"]}}' "$TMPDIR_SIBLING_JS" > "$REAL_SETTINGS"
-
-CLAUDE_SETTINGS="$HOME/.claude/settings.json"
-CLAUDE_SETTINGS_BAK=""
-if [ -e "$CLAUDE_SETTINGS" ] && [ ! -L "$CLAUDE_SETTINGS" ]; then
-  CLAUDE_SETTINGS_BAK="$CLAUDE_SETTINGS.test-bak.$$"
-  mv "$CLAUDE_SETTINGS" "$CLAUDE_SETTINGS_BAK"
-  printf '{"permissions":{"additionalDirectories":["%s"]}}' "$TMPDIR_SIBLING_JS" > "$CLAUDE_SETTINGS"
-fi
+# A temp home holds the only mock settings.json, listing just the sibling.
+# findAdditionalDirectories() reads the home settings.json first, so neither the real
+# checkout nor the real home is written. The home is pinned inside each $( ... ) only.
+SCRATCH_HOME="$TMPDIR_BASE/home"
+mkdir -p "$SCRATCH_HOME/.claude"
+printf '{"permissions":{"additionalDirectories":["%s"]}}' "$TMPDIR_SIBLING_JS" > "$SCRATCH_HOME/.claude/settings.json"
+. "$REPO_ROOT/tests/lib/home-userprofile-pin.sh"
 
 # H1: primary has staged changes → return primary
 touch "$TMPDIR_PRIMARY_UNIX/file.txt"
 git -C "$TMPDIR_PRIMARY_UNIX" add file.txt
 result=$(
+  pin_home_and_userprofile "$SCRATCH_HOME"
   CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -75,6 +65,7 @@ fi
 touch "$TMPDIR_SIBLING_UNIX/file.txt"
 git -C "$TMPDIR_SIBLING_UNIX" add file.txt
 result=$(
+  pin_home_and_userprofile "$SCRATCH_HOME"
   CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -94,6 +85,7 @@ fi
 
 # H3: nothing staged → return primary (fallback)
 result=$(
+  pin_home_and_userprofile "$SCRATCH_HOME"
   CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -110,9 +102,4 @@ else
   ERRORS+=("H3: nothing staged -> fallback to primary")
 fi
 
-# Restore real settings.json
-mv "$MOCK_SETTINGS" "$REAL_SETTINGS"
-if [ -n "$CLAUDE_SETTINGS_BAK" ]; then
-  mv "$CLAUDE_SETTINGS_BAK" "$CLAUDE_SETTINGS"
-fi
 rm -rf "$TMPDIR_PRIMARY_UNIX" "$TMPDIR_SIBLING_UNIX"

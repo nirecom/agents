@@ -12,6 +12,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/_mtime.sh"
 
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not available"; exit 77; }
 
+# session-start.js writes the global git ignore: keep HOME and git's global config in temp (#2662).
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/git-global-redirect.sh"
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+ISO_ROOT="$(make_tmp)"; readonly ISO_ROOT
+trap 'rm -rf "$ISO_ROOT"' EXIT
+redirect_git_global "$ISO_ROOT/git-global"
+mkdir -p "$ISO_ROOT/home"
+pin_home_and_userprofile "$ISO_ROOT/home"
+
 SESSION_START="$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js"
 WCD_CLI="$SCRIPT_CHECKOUT_ROOT/bin/workflow-control-dir"
 UUID="aabbccdd-1111-2222-3333-444455556666"

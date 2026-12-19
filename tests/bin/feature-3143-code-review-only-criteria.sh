@@ -18,6 +18,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2937-review-loop/fixture.sh"
 # Re-state the fixture's pins at this file's top level (the isolation checker reads each file on its own).
 export WORKFLOW_STATE_DIR="$WORKFLOW_STATE_DIR" WORKFLOW_PLANS_DIR="$WORKFLOW_PLANS_DIR"
+# codex-core.sh logs under $HOME/.claude; keep it in the fixture (#2662).
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+mkdir -p "$FX_TMP/home"
+pin_home_and_userprofile "$FX_TMP/home"
 
 # The fixture stubs both reviewers; this file needs the real ones, so only codex is stubbed.
 cp -f "$SCRIPT_CHECKOUT_ROOT/bin/review-code-codex" "$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex" "$ROOT/bin/"

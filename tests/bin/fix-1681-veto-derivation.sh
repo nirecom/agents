@@ -65,26 +65,13 @@ else
 fi
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
 
-to_node_path() { echo "$1" | sed 's|^/\([a-zA-Z]\)/|\1:/|'; }
+. "$SCRIPT_CHECKOUT_ROOT/tests/bin/fix-1681-veto-derivation/helpers.sh"
 
 WORKFLOW_DIR="$TMPDIR_BASE/workflow-state"
 PLANS_DIR="$TMPDIR_BASE/plans"
 mkdir -p "$WORKFLOW_DIR" "$PLANS_DIR"
 export WORKFLOW_STATE_DIR="$(to_node_path "$WORKFLOW_DIR")"
 export WORKFLOW_PLANS_DIR="$(to_node_path "$PLANS_DIR")"
-
-setup_repo() {
-    local repo="$TMPDIR_BASE/repo-$RANDOM-$$"
-    mkdir -p "$repo"
-    git -C "$repo" init -q
-    git -C "$repo" config user.email "test@example.com"
-    git -C "$repo" config user.name "Test"
-    git -C "$repo" config core.hooksPath ""
-    echo "init" > "$repo/README.md"
-    git -C "$repo" add README.md
-    git -C "$repo" commit -q -m "initial" --no-verify
-    echo "$repo"
-}
 
 # write_state <sid> <overrides-json>
 # overrides-json maps step name -> partial step object (status, skip_verdict, ...).

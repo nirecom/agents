@@ -401,4 +401,8 @@ Changes: #3275: workflow sessions spent much of their context on prompts that ar
 
 ### FEATURE: PR #3296 — feature/3295-retired-token-checker-path-allow (2026-12-18, c196f04ac519bc5b3d77094c4b798eed23756017, #3296)
 Background: feat(#3295): support path and allow lines in the retired-tokens checker
-Changes: #3295: added path and allow line kinds to the retired-tokens checker, ahead of the #2687 registry lines that the main-checkout parser rejected as malformed <!-- compose-doc-append-sentinel: branch=feature/3295-retired-token-checker-path-allow pr=#3296 -->
+Changes: #3295: added path and allow line kinds to the retired-tokens checker, ahead of the #2687 registry lines that the main-checkout parser rejected as malformed <!-- compose-doc-append-sentinel: branch=feature/3295-retired-token-checker-path-allow pr=#3296 -->
+
+### FEATURE: PR #3299 — feature/2662-run-tests-worktree-change-hit (2026-12-18, e1a53c78cb685ddb9c9c17aa6419a1c31f463dec, #3299)
+Background: fix(#2662): isolate tests that write the real checkout or home, and normalize hit ids
+Changes: #2662: Parallel run_tests lanes reported worktree-change hits on unrelated tests because `fix-workflow-gate-unix-path` section H rewrote the real checkout's and home's `settings.json`; the mock settings now live only under a temporary home. A hit id carrying an absolute path also survived a passing partial re-run; `boundHits` now rewrites the `worktree-change` hit id to the repo-relative test path. Misattribution of a change to a test that did not write it is left to #2745. <!-- compose-doc-append-sentinel: branch=feature/2662-run-tests-worktree-change-hit pr=#3299 -->
