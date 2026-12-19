@@ -576,3 +576,7 @@ Changes: The retired-tokens checker now accepts path and allow lines in its regi
 ### FEATURE: PR #3299 (2026-12-18)
 Background: fix(#2662): isolate tests that write the real checkout or home, and normalize hit ids
 Changes: Parallel `/run-tests` runs no longer fail on unrelated tests because one test rewrote your real `settings.json`, and a partial re-run can now clear a `worktree-change` hit that was recorded with an absolute path.
+
+### FEATURE: PR #3284 (2026-12-19)
+Background: feat(#2687): rename test jobs to lanes and unify the parallelism settings
+Changes: Test "jobs" are now "lanes": `TEST_MAX_JOBS_PER_HOST` is renamed `TEST_MAX_LANES_PER_HOST`, the CLI option is only `--lanes`, and `AUTO_CONFIG_TEST_MAX_JOBS`, `TEST_MAX_JOBS_PER_RUN` and `TEST_MAX_JOBS_MAINTENANCE` are retired (a leftover entry in `.env` warns once; update it). Leave `TEST_MAX_LANES_PER_HOST` empty for automatic test parallelism, or set a number to use exactly that number (up to the logical CPU count) with no calibration offer. Running fewer tests under heavy outside load or low memory now always applies, including when a number is set.
