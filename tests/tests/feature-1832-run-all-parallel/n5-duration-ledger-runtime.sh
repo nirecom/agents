@@ -40,7 +40,7 @@ keys_matching() {
 # ===========================================================================
 # N22 — the SUBPROCESSES start in LPT order, not just the printed plan
 # ===========================================================================
-# At -j 1 exactly one child is alive at a time, so the shared start/end log IS the
+# At --lanes 1 exactly one child is alive at a time, so the shared start/end log IS the
 # execution order. --print-plan is never consulted here: this is independent evidence.
 Q="$(fx_new_root)"
 fx_add_dummy "$Q" q1 --sleep 2 --log
@@ -52,11 +52,11 @@ QS_OUT="$FX_TMP_ROOT/qs.out"; QS_ERR="$FX_TMP_ROOT/qs.err"
 
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$Q" 120 "$QW_OUT" "$QW_ERR" -j 3 --all
+fx_exec "$Q" 120 "$QW_OUT" "$QW_ERR" --lanes 3 --all
 QW_EXEC="$(fx_contract_field "$QW_OUT" EXECUTED)"
 
 : > "$(fx_log "$Q")"
-fx_exec "$Q" 150 "$QS_OUT" "$QS_ERR" -j 1 --all
+fx_exec "$Q" 150 "$QS_OUT" "$QS_ERR" --lanes 1 --all
 QS_EXEC="$(fx_contract_field "$QS_OUT" EXECUTED)"
 FX_LEDGER_KEEP=0
 
@@ -64,7 +64,7 @@ Q_SEQ="$(awk '{ printf "%s:%s ", $1, $2 }' "$(fx_log "$Q")" 2>/dev/null || true)
 Q_STARTS="$(grep -c '^start ' "$(fx_log "$Q")" 2>/dev/null || true)"
 
 if [ "$QW_EXEC" = "3" ] && [ "$QS_EXEC" = "3" ] && [ "$Q_STARTS" = "3" ]; then
-    fx_pass "N22b. the fixture is real: the warm-up and the -j 1 run each executed 3 dummies, 3 children started"
+    fx_pass "N22b. the fixture is real: the warm-up and the --lanes 1 run each executed 3 dummies, 3 children started"
 else
     fx_fail "N22b. the fixture is not usable — want EXECUTED=3 twice and 3 start lines, got warm=${QW_EXEC:-absent} serial=${QS_EXEC:-absent} starts=$Q_STARTS"
     fx_show_tail "$QS_ERR" 6
@@ -72,7 +72,7 @@ fi
 
 # The interleaved start:/end: pairs also assert the lane really was serial, so
 # "started first" is unambiguous rather than an artefact of overlapping children.
-if dur_missing "N22. at -j 1 the children START in longest-first order"; then :
+if dur_missing "N22. at --lanes 1 the children START in longest-first order"; then :
 elif [ "$Q_SEQ" = "start:q2 end:q2 start:q3 end:q3 start:q1 end:q1 " ]; then
     fx_pass "N22. the observed child sequence was q2 (8s), then q3 (4s), then q1 (2s)"
 else
@@ -89,7 +89,7 @@ fx_add_dummy "$P" p2 --exit 1
 fx_add_dummy "$P" p3 --exit 77
 
 P_OUT="$FX_TMP_ROOT/p.out"; P_ERR="$FX_TMP_ROOT/p.err"
-fx_exec "$P" 90 "$P_OUT" "$P_ERR" -j 3 --all
+fx_exec "$P" 90 "$P_OUT" "$P_ERR" --lanes 3 --all
 P_PASS="$(fx_contract_field "$P_OUT" PASS)"
 P_FAIL="$(fx_contract_field "$P_OUT" FAIL)"
 P_SKIP="$(fx_contract_field "$P_OUT" SKIP)"
@@ -116,7 +116,7 @@ fi
 # ===========================================================================
 # N24 — the seconds come from the child, not from the moment the parent reaped it
 # ===========================================================================
-# RUN_ALL_REAP=fifo waits on the FIRST in-flight job, so the 1s dummy is not harvested
+# RUN_ALL_REAP=fifo waits on the FIRST in-flight test entry, so the 1s dummy is not harvested
 # until the 8s one ends. A parent-side stopwatch would therefore record ~8s for BOTH.
 R="$(fx_new_root)"
 fx_add_dummy "$R" r1 --sleep 8
@@ -124,7 +124,7 @@ fx_add_dummy "$R" r2 --sleep 1
 
 R_OUT="$FX_TMP_ROOT/r.out"; R_ERR="$FX_TMP_ROOT/r.err"
 RUN_ALL_REAP=fifo
-fx_exec "$R" 120 "$R_OUT" "$R_ERR" -j 2 --all
+fx_exec "$R" 120 "$R_OUT" "$R_ERR" --lanes 2 --all
 unset RUN_ALL_REAP
 R_EXEC="$(fx_contract_field "$R_OUT" EXECUTED)"
 R_LINES="$(fx_ledger_lines)"
@@ -156,7 +156,7 @@ fx_add_dummy "$K" k1 --sleep 1
 fx_add_dummy "$K" k2 --sleep 30
 
 K_OUT="$FX_TMP_ROOT/k.out"; K_ERR="$FX_TMP_ROOT/k.err"
-fx_exec "$K" 90 "$K_OUT" "$K_ERR" --deadline 5 -j 2 --all
+fx_exec "$K" 90 "$K_OUT" "$K_ERR" --deadline 5 --lanes 2 --all
 K_RC=$?
 K_SEGS="$(fx_ledger_segments)"
 K_LINES="$(fx_ledger_lines)"

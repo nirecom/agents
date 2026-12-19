@@ -2,29 +2,19 @@
 # tests/hooks/feature-1611-verbose-prompt-injection.sh
 # Tests: hooks/lib/model-identity.js, hooks/lib/verbose-prompt.js, hooks/workflow-state/state-io.js, hooks/session-start.js, hooks/post-compact.js
 # Tags: hook, model-detection, session-state, prompt-injection, scope:issue-specific, TL2
-#
-# Issue #1611 — model-conditional prompt hardening.
-#
-#   detection   layer① SessionStart stdin `model` (the only detection layer)
-#   persistence session state file: `session_model` (write-once) + `verbose_prompt`
-#   provider    hooks/lib/verbose-prompt.js (pure, no side effects)
-#   consumers   SessionStart, PostCompact
-#
-# Every case runs against a temp WORKFLOW_STATE_DIR / WORKFLOW_PLANS_DIR /
-# AGENTS_MAIN_ROOT; the real ~/.claude workflow state is never touched.
-#
+# #1611 model-conditional prompt hardening: SessionStart stdin `model` -> session state
+# (`session_model`, `verbose_prompt`) -> SessionStart / PostCompact. State, plans, home and agents root are temp dirs.
 # TL3 gap (what this test does NOT catch):
-# - What the live Claude Code SessionStart payload actually puts in `model`
-#   (string / object / absent) for a given backend — only a real session shows it.
-# Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via
-# bin/check-verification-gate.sh categories: hook-registration, skill-orchestration.
+# - What the live SessionStart payload puts in `model` (string / object / absent) per backend.
+# Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight, bin/check-verification-gate.sh
+# categories: hook-registration, skill-orchestration.
 
 set -uo pipefail
 
-# isolation (#2512): pin state and plans dirs once for this file
+# isolation (#2512, #2662): pin state, plans and home once; session-start.js writes the global git ignore
 _ISOLATION_TMP_ROOT="$(mktemp -d)"; readonly _ISOLATION_TMP_ROOT
 mkdir -p "$_ISOLATION_TMP_ROOT/workflow-state" "$_ISOLATION_TMP_ROOT/plans"
-export WORKFLOW_STATE_DIR="$_ISOLATION_TMP_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$_ISOLATION_TMP_ROOT/plans"
+export WORKFLOW_STATE_DIR="$_ISOLATION_TMP_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$_ISOLATION_TMP_ROOT/plans" HOME="$_ISOLATION_TMP_ROOT" USERPROFILE="$_ISOLATION_TMP_ROOT" XDG_CONFIG_HOME="$_ISOLATION_TMP_ROOT/.config" GIT_CONFIG_GLOBAL="$_ISOLATION_TMP_ROOT/.gitconfig"
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
@@ -69,7 +59,7 @@ to_node_path() {
 
 # --- isolated fixture roots -------------------------------------------------
 TMPROOT="$(mktemp -d)"
-trap 'rm -rf "$TMPROOT"' EXIT
+trap 'rm -rf "$TMPROOT" "$_ISOLATION_TMP_ROOT"' EXIT
 
 WFDIR="$TMPROOT/workflow"
 PLANSDIR="$TMPROOT/plans"

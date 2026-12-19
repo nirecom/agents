@@ -17,6 +17,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 _ISOLATION_TMP_ROOT="$(make_tmp)"; readonly _ISOLATION_TMP_ROOT
 harness_isolate "$_ISOLATION_TMP_ROOT"
 trap 'rm -rf "$_ISOLATION_TMP_ROOT"' EXIT
+# codex-core.sh logs under $HOME/.claude; keep it in the fixture (#2662).
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+mkdir -p "$_ISOLATION_TMP_ROOT/home"
+pin_home_and_userprofile "$_ISOLATION_TMP_ROOT/home"
 
 # Expected call sites: <relpath> | <function> | <call count> | <surface, `-` = no surface argument>.
 # <function> is `adversarial` (codex_core_adversarial_preamble), `plan_review`

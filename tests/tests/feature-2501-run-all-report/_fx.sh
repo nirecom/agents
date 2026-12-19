@@ -2,8 +2,9 @@
 # Tests: bin/lib/run-all-report.sh
 # Tags: tests, run-all, fixture, scope:issue-specific
 # tests/tests/feature-2501-run-all-report/_fx.sh — fixture roots for the #2501 report members.
-# Sourced by the members (the dispatcher skips _*.sh). Builds on the #1832 fx_* helpers
-# (sourced, never edited) and adds the launcher, report and registry set beside run-all.
+# Sourced by the members of every feature-2501-run-all-report* suite (dispatchers skip _*.sh).
+# Builds on the #1832 fx_* helpers (sourced, never edited) and adds the launcher, report and
+# registry set beside run-all.
 
 # shellcheck source=../feature-1832-run-all-parallel/_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../feature-1832-run-all-parallel/_lib.sh"

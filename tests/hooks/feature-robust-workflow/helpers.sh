@@ -7,6 +7,15 @@ WORKFLOW_DIR="$TMPDIR_BASE/workflow-state"
 mkdir -p "$WORKFLOW_DIR"
 export WORKFLOW_STATE_DIR="$WORKFLOW_DIR"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
+# session-start.js writes the global git ignore: keep HOME and git's global config in temp (#2662).
+# The real home is kept for the claude CLI in settings-e2e.sh, which needs its credentials.
+E2E_REAL_HOME="${HOME:-}"
+E2E_REAL_USERPROFILE="${USERPROFILE:-}"
+. "$DOTFILES_DIR/tests/lib/git-global-redirect.sh"
+. "$DOTFILES_DIR/tests/lib/home-userprofile-pin.sh"
+redirect_git_global "$TMPDIR_BASE/git-global"
+mkdir -p "$TMPDIR_BASE/home"
+pin_home_and_userprofile "$TMPDIR_BASE/home"
 # isolation (#2512): always pin the plans dir beside the state dir, under the trap above; never keep an inherited value.
 mkdir -p "$TMPDIR_BASE/plans"
 export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"

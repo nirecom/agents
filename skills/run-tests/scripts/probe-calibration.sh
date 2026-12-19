@@ -2,7 +2,7 @@
 # probe-calibration.sh --cwd <dir> --session <sid>
 # Decides whether /run-tests offers calibration (RNT-6a). Read-only: it reads line 1 of
 # <cwd>/bin/test-lanes-status.sh and the session marker, and prints seven lines:
-# decision= (ask|notice|none) reason= notice= source= max_jobs= os_match= estimate=.
+# decision= (ask|notice|none) reason= notice= source= max_lanes= os_match= estimate=.
 # On ask only, estimate= is the calibrator's --dry-run cost in whole minutes (empty when
 # the dry-run is unavailable); none and notice never launch it.
 # Exit: 0 always after a valid call; 2 usage error.
@@ -14,7 +14,7 @@ set -uo pipefail
 co_parse_args 1 "$@"
 
 emit() {
-    printf 'decision=%s\nreason=%s\nnotice=%s\nsource=%s\nmax_jobs=%s\nos_match=%s\nestimate=%s\n' \
+    printf 'decision=%s\nreason=%s\nnotice=%s\nsource=%s\nmax_lanes=%s\nos_match=%s\nestimate=%s\n' \
         "$1" "$2" "$3" "$4" "$5" "$6" "${7:-}"
     exit 0
 }
@@ -50,13 +50,12 @@ status_rc=$?
 line="${status_out%%$'\n'*}"
 line="${line%$'\r'}"
 
-max_jobs=""
+max_lanes=""
 source="unknown"
 record=""
 have_record=0
 measured_on=""
 now=""
-mode=""
 recalibrate=""
 set -f
 # shellcheck disable=SC2206  # word splitting with globbing off is the tokenizer
@@ -64,51 +63,48 @@ tokens=($line)
 set +f
 for tok in ${tokens[@]+"${tokens[@]}"}; do
     case "$tok" in
-        max_jobs_per_host=*)
-            v="${tok#max_jobs_per_host=}"
-            [[ "$v" =~ ^[0-9]{1,4}$ ]] && max_jobs="$v" ;;
+        max_lanes_per_host=*)
+            v="${tok#max_lanes_per_host=}"
+            [[ "$v" =~ ^[0-9]{1,4}$ ]] && max_lanes="$v" ;;
         source=*)
             v="${tok#source=}"
             case "$v" in env|dotenv|measured|default) source="$v" ;; esac ;;
         record=*) record="${tok#record=}"; have_record=1 ;;
         measured_on=*) measured_on="${tok#measured_on=}" ;;
         now=*) now="${tok#now=}" ;;
-        mode=*) mode="${tok#mode=}" ;;
         recalibrate=*) recalibrate="${tok#recalibrate=}" ;;
     esac
 done
 
 os_match="na"
-# AUTO_CONFIG_TEST_MAX_JOBS=off: the measured record is not used, so nothing is offered.
-[ "$mode" = "off" ] && emit none auto-config-off "" "$source" "$max_jobs" "$os_match"
 case "$source" in
-    env|dotenv) emit none pinned "" "$source" "$max_jobs" "$os_match" ;;
-    unknown) emit none status-unrecognized "" "$source" "$max_jobs" "$os_match" ;;
+    env|dotenv) emit none pinned "" "$source" "$max_lanes" "$os_match" ;;
+    unknown) emit none status-unrecognized "" "$source" "$max_lanes" "$os_match" ;;
     measured)
         if [ -n "$measured_on" ]; then
             os_match="no"
             reason="measured on $measured_on, now $now"
-            notice_lead="this host's measured max jobs per host (${max_jobs:-unknown}) is stale for the current OS"
+            notice_lead="this host's measured max lanes per host (${max_lanes:-unknown}) is stale for the current OS"
         elif [ -n "$recalibrate" ]; then
             os_match="yes"
             reason="recalibrate $recalibrate"
-            notice_lead="this host's measured max jobs per host (${max_jobs:-unknown}) should be measured again"
+            notice_lead="this host's measured max lanes per host (${max_lanes:-unknown}) should be measured again"
         else
-            emit none calibrated "" "$source" "$max_jobs" yes
+            emit none calibrated "" "$source" "$max_lanes" yes
         fi
         notice_reason="$reason" ;;
     default)
         [ "$have_record" -eq 1 ] && [ -n "$record" ] || record="missing"
         reason="$record"
         notice_reason="record $record"
-        notice_lead="this host runs tests at the default max jobs per host" ;;
+        notice_lead="this host runs tests at the default max lanes per host" ;;
 esac
 
 # A relative RUN_ALL_CACHE_DIR resolves against <cwd>, as it does for the status tool and run-all.
 cd "$CO_CWD" 2>/dev/null || emit none status-unavailable "" unknown "" na
-co_source_parallelism_lib || emit none offer-lib-unavailable "" "$source" "$max_jobs" "$os_match"
+co_source_parallelism_lib || emit none offer-lib-unavailable "" "$source" "$max_lanes" "$os_match"
 
 notice="$(co_notice "$notice_lead" "$notice_reason")"
-marker="$(co_marker_path "$CO_SID")" || emit notice "$reason" "$notice" "$source" "$max_jobs" "$os_match"
-[ -f "$marker" ] && emit notice "$reason" "$notice" "$source" "$max_jobs" "$os_match"
-emit ask "$reason" "$notice" "$source" "$max_jobs" "$os_match" "$(dry_run_minutes)"
+marker="$(co_marker_path "$CO_SID")" || emit notice "$reason" "$notice" "$source" "$max_lanes" "$os_match"
+[ -f "$marker" ] && emit notice "$reason" "$notice" "$source" "$max_lanes" "$os_match"
+emit ask "$reason" "$notice" "$source" "$max_lanes" "$os_match" "$(dry_run_minutes)"

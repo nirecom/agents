@@ -3,7 +3,7 @@
 # Tests: skills/run-tests/scripts/probe-calibration.sh, skills/run-tests/scripts/mark-calibration-asked.sh, skills/run-tests/scripts/answer-calibration.sh, skills/run-tests/scripts/lib/calibration-offer.sh, skills/run-tests/SKILL.md, install/settings-allow-commands.txt, bin/lib/run-all-parallelism.sh
 # Tags: run-tests, calibration, never-ask, session-marker, allowlist, security, TL2, scope:issue-specific, auto-config, estimate
 # Dispatcher for #2079 R1-R3 (+#2687): /run-tests offers calibration once per session (probe /
-# mark / answer) with a dry-run estimate, auto-config off silences it, and the hint opens the gate.
+# mark / answer) with a dry-run estimate, a host pin silences it, and the hint opens the gate.
 # TL3 gap (what this test does NOT catch):
 # - the live AskUserQuestion dialog and the Bash run_in_background completion notice in RNT-6a
 # - a real 90-minute calibration on a multi-core host (P9 replaces the measurement by the seam)
@@ -36,10 +36,16 @@ export TMPDIR="$TMPROOT/tmp"
 export RUN_ALL_CACHE_DIR="$TMPROOT/cache-default"
 # A nonexistent resolver skips the .env layer, so the developer's .env never decides a value.
 export RUN_ALL_CONFIG_VAR_CMD="$TMPROOT/no-such-config-var-cmd"
+# The retired-key detector prints nothing, so the developer's real .env never adds a warning.
+export RUN_ALL_RETIRED_KEYS_CMD=true
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR" "$HOME" "$TMPDIR" "$RUN_ALL_CACHE_DIR"
-unset RUN_CALIBRATION RUN_ALL_CALIBRATION_MEASURE_CMD TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN AUTO_CONFIG_TEST_MAX_JOBS \
+unset RUN_CALIBRATION RUN_ALL_CALIBRATION_MEASURE_CMD TEST_MAX_LANES_PER_HOST \
     TEST_LANES TEST_LANES_HELD TESTS_DIR CONFIRM_INTENT CONFIRM_OUTLINE CONFIRM_DETAIL \
     RUN_TL3 GIT_DIR GIT_WORK_TREE 2>/dev/null || true
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 CACHE="$RUN_ALL_CACHE_DIR"
 NEUTRAL_DIR="$TMPROOT/neutral"
 mkdir -p "$NEUTRAL_DIR"

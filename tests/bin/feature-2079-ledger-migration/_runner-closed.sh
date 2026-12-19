@@ -63,14 +63,14 @@ fx_add_dummy "$root" slow --sleep 30
 q="$(fx_tests_dir "$root")/bin"
 
 # (1) a normal exit closes the run's segment and leaves no open name.
-fx_exec "$root" 60 "$FX_TMP_ROOT/1.out" "$FX_TMP_ROOT/1.err" -j 2 "$q/q1.sh" "$q/q2.sh"
+fx_exec "$root" 60 "$FX_TMP_ROOT/1.out" "$FX_TMP_ROOT/1.err" --lanes 2 "$q/q1.sh" "$q/q2.sh"
 r21 normal_rc "$?"
 r21 normal_states "$(states)"
 first="$(closed_names)"
 
 # (5) the next run's start folds the first run's closed segment into a base.
 FX_LEDGER_KEEP=1
-fx_exec "$root" 60 "$FX_TMP_ROOT/5.out" "$FX_TMP_ROOT/5.err" -j 1 "$q/q1.sh"
+fx_exec "$root" 60 "$FX_TMP_ROOT/5.out" "$FX_TMP_ROOT/5.err" --lanes 1 "$q/q1.sh"
 r21 second_states "$(states)"
 gone=1
 for f in $first; do [ -e "$(fx_ledger_dir)/$f" ] && gone=0; done
@@ -78,13 +78,13 @@ r21 first_closed_gone "$([ -n "$first" ] && echo "$gone" || echo none)"
 FX_LEDGER_KEEP=0
 
 # (2) a deadline exit (3) after one measured test still closes.
-fx_exec "$root" 90 "$FX_TMP_ROOT/2.out" "$FX_TMP_ROOT/2.err" -j 1 --deadline 4 "$q/q1.sh" "$q/slow.sh"
+fx_exec "$root" 90 "$FX_TMP_ROOT/2.out" "$FX_TMP_ROOT/2.err" --lanes 1 --deadline 4 "$q/q1.sh" "$q/slow.sh"
 r21 deadline_rc "$?"
 r21 deadline_states "$(states)"
 
 # (3) INT, once the first measurement is on disk, still closes.
 fx_ledger_clear
-fx_exec_bg "$root" "$FX_TMP_ROOT/3.out" "$FX_TMP_ROOT/3.err" -j 2 "$q/q1.sh" "$q/slow.sh"
+fx_exec_bg "$root" "$FX_TMP_ROOT/3.out" "$FX_TMP_ROOT/3.err" --lanes 2 "$q/q1.sh" "$q/slow.sh"
 waited=0
 while [ "$waited" -lt 40 ] && [ "$(ledger_files)" -eq 0 ]; do sleep 0.5; waited=$((waited + 1)); done
 r21 int_measured "$(ledger_files)"
@@ -97,7 +97,7 @@ fx_kill_tree "$FX_BG_PID"
 
 # (7) a failing test entrypoint (exit 1): the run exits 1, still closes, and records both.
 fx_add_dummy "$root" bad --sleep 1 --exit 1
-fx_exec "$root" 60 "$FX_TMP_ROOT/7.out" "$FX_TMP_ROOT/7.err" -j 2 "$q/q1.sh" "$q/bad.sh"
+fx_exec "$root" 60 "$FX_TMP_ROOT/7.out" "$FX_TMP_ROOT/7.err" --lanes 2 "$q/q1.sh" "$q/bad.sh"
 r21 fail_rc "$?"
 r21 fail_states "$(states)"
 r21 fail_records "$(closed_records)"
@@ -113,7 +113,7 @@ for lib in run-all-launch.sh run-all-classify.sh run-all-hits.sh timed-exec.sh t
   [ -f "$FX_REPO_ROOT/bin/lib/$lib" ] && cp "$FX_REPO_ROOT/bin/lib/$lib" "$root/bin/lib/$lib"
 done
 export RUN_ALL_TIMEOUT_SECONDS=3
-fx_exec "$root" 90 "$FX_TMP_ROOT/8.out" "$FX_TMP_ROOT/8.err" -j 2 "$q/q1.sh" "$q/slow.sh"
+fx_exec "$root" 90 "$FX_TMP_ROOT/8.out" "$FX_TMP_ROOT/8.err" --lanes 2 "$q/q1.sh" "$q/slow.sh"
 r21 timeout_rc "$?"
 unset RUN_ALL_TIMEOUT_SECONDS
 r21 timeout_vt "$(closed_vt)"

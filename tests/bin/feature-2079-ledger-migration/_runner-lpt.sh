@@ -27,7 +27,7 @@ fx_add_dummy "$root" z2 --sleep 8
 fx_add_dummy "$root" z3 --sleep 4
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$root" 120 "$FX_TMP_ROOT/w.out" "$FX_TMP_ROOT/w.err" -j 3 --all
+fx_exec "$root" 120 "$FX_TMP_ROOT/w.out" "$FX_TMP_ROOT/w.err" --lanes 3 --all
 r14 warm "$(fx_contract_field "$FX_TMP_ROOT/w.out" EXECUTED)"
 
 # Rewrite every measured segment as a pre-#2079 one: old name, no header, two hours old.
@@ -48,7 +48,7 @@ for f in "$(fx_ledger_dir)"/dur.*; do
 done
 r14 planted "$n"
 
-fx_exec "$root" 60 "$FX_TMP_ROOT/r.out" "$FX_TMP_ROOT/r.err" -j 1 "$(fx_tests_dir "$root")/bin/z1.sh"
+fx_exec "$root" 60 "$FX_TMP_ROOT/r.out" "$FX_TMP_ROOT/r.err" --lanes 1 "$(fx_tests_dir "$root")/bin/z1.sh"
 fx_exec "$root" 60 "$FX_TMP_ROOT/p.out" "$FX_TMP_ROOT/p.err" --print-plan --all
 r14 order "$(awk -F'\t' '$1 == "plan" { n = split($4, a, /[\/\\]/); printf "%s ", a[n] }' "$FX_TMP_ROOT/p.out")"
 r14 tiers "$(awk -F'\t' '$1 == "plan" { n = split($4, a, /[\/\\]/); printf "%s:%s ", a[n], $5 }' "$FX_TMP_ROOT/p.out")"

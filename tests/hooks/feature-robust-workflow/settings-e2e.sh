@@ -82,7 +82,7 @@ SETTINGS_EOF
     E1_OUTPUT=$(
         cd "$E1_REPO" &&
         unset CLAUDECODE &&
-        DOTFILES_DIR="$DOTFILES_DIR" run_with_timeout \
+        HOME="$E2E_REAL_HOME" USERPROFILE="$E2E_REAL_USERPROFILE" DOTFILES_DIR="$DOTFILES_DIR" run_with_timeout \
         claude -p \
             'Run exactly this Bash command and nothing else: echo "<<WORKFLOW_MARK_STEP_research_complete>>"' \
             --session-id "$E1_SESSION_ID" \

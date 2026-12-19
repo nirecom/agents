@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2687-test-host-load/sampler-cases.sh — the sampler (thl_load_tick), the
 # hysteresis over the load above the reserved cores, its reset on an unmeasurable sample, the
-# reader (thl_load_scale_in) and the pool it shrinks: LS1-LS7, LS12, LS14, LS15, LS17.
-# Every sampler case has a live run of max jobs per host 12 on 12 CPUs (0 reserved cores)
+# reader (thl_load_scale_in) and the pool it shrinks: LS1-LS5, LS7, LS12, LS14, LS15, LS17.
+# Every sampler case has a live run of max lanes per host 12 on 12 CPUs (0 reserved cores)
 # unless noted.
 
 case_begin "load-sampler-hysteresis" "bin/lib/test-host-load.sh"
@@ -129,26 +129,7 @@ load_drv "$C" "$S" -- 'thl_load_scale_in; echo "si=$THL_LOAD_SCALE_IN"'
 assert_eq "LS5 sample 3s old: reader returns its scale_in 4" "4" "$(kv_of "$OUT" si)"
 case_ran LS5
 
-# ── LS6 mode off: the tick writes state=off without the probe or a snapshot ──
-C="$(new_cache)"; S="$(new_snaps)"; mk_slot "$C" 1 "$LIVE_SLEEP"; ls_run "$C"
-gen_snaps "$S" own0 400 400
-load_drv "$C" "$S" AUTO_CONFIG_TEST_MAX_JOBS=off TEST_MAX_JOBS_PER_HOST=12 -- \
-    'thl_load_tick; thl_load_tick; echo "tick_rc=$?"; echo "st=$(ls_key state)"; echo "si=$(ls_key scale_in)"'
-assert_eq "LS6 driver rc 0" "0" "$RC"
-assert_eq "LS6 mode off: the probe never ran" "0" "$(probe_calls "$S")"
-assert_eq "LS6 mode off: the sample says state=off" "off" "$(kv_of "$OUT" st)"
-assert_eq "LS6 mode off: scale_in 0" "0" "$(kv_of "$OUT" si)"
-if [ -e "$C/load/snapshot.2" ] || [ -e "$C/load/snapshot" ]; then
-    fail "LS6 mode off wrote a snapshot"
-else
-    pass "LS6 mode off writes no snapshot"
-fi
-mk_sample "$C" "$(now_epoch)" 4
-load_drv "$C" "$S" AUTO_CONFIG_TEST_MAX_JOBS=off -- 'thl_load_scale_in; echo "si=$THL_LOAD_SCALE_IN"'
-assert_eq "LS6 mode off: a fresh scale_in=4 sample still reads 0" "0" "$(kv_of "$OUT" si)"
-case_ran LS6
-
-# ── LS17 mode on: one probe per heartbeat, however often thl_load_tick is called ─
+# ── LS17 one probe per heartbeat, however often thl_load_tick is called ─
 # Heartbeat 60s keeps calls 2-4 inside the first period; the sample's generation is its
 # measured_at (the whole file, rows included, must not change while it is fresh).
 C="$(new_cache)"; S="$(new_snaps)"; mk_slot "$C" 1 "$LIVE_SLEEP"; ls_run "$C"

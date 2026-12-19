@@ -7,7 +7,7 @@
 #   fires and what tool_response it carries) is not exercised; every case pipes
 #   hand-built hook input. Checked at the WORKFLOW_USER_VERIFIED preflight.
 # Dispatcher: helpers in feature-2544-dispatch-outcome/common.sh, one fragment per case group.
-# Split for wall time (each top-level file is its own run-all job): this file runs the contract,
+# Split for wall time (each top-level file is its own run-all test entry): this file runs the contract,
 # unsettled and missing-files groups; the other groups run in feature-2544-dispatch-outcome-*.sh.
 set -uo pipefail
 

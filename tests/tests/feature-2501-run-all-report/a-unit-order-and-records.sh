@@ -4,7 +4,7 @@
 # Tags: tests, bin, run-all, report, scope:issue-specific
 
 # WHY: each unit's block is child stdout, then its file-level line, then its case lines
-# (`<STATE> <file>::<case> target=<t>`), replayed in submission order so -j never changes
+# (`<STATE> <file>::<case> target=<t>`), replayed in submission order so --lanes never changes
 # stdout. Records the harness leaves OPEN / UNOBSERVED are resolved here, not by the test.
 
 set -uo pipefail
@@ -68,8 +68,8 @@ exit 0
 FX
 
 O1="$FX_TMP_ROOT/j1.out"; O4="$FX_TMP_ROOT/j4.out"
-rr_exec "$R" 90 "$O1" "$FX_TMP_ROOT/j1.err" -j 1 --all; RC1=$?
-rr_exec "$R" 90 "$O4" "$FX_TMP_ROOT/j4.err" -j 4 --all; RC4=$?
+rr_exec "$R" 90 "$O1" "$FX_TMP_ROOT/j1.err" --lanes 1 --all; RC1=$?
+rr_exec "$R" 90 "$O4" "$FX_TMP_ROOT/j4.err" --lanes 4 --all; RC4=$?
 
 case_begin "unit-block-order" "bin/lib/run-all-report.sh"
 c_ln="$(rr_line_no "$O4" '^U1-CHILD-STDOUT$')"
@@ -83,9 +83,9 @@ else
     fx_fail "A1. block order wrong (child=$c_ln file=$f_ln c1=$k1 c2=$k2)"
 fi
 if [ -s "$O1" ] && cmp -s "$O1" "$O4" && [ "$RC1" = "$RC4" ] && [ -n "$k1" ]; then
-    fx_pass "A2. stdout is byte-identical at -j 1 and -j 4 (case lines included)"
+    fx_pass "A2. stdout is byte-identical at --lanes 1 and --lanes 4 (case lines included)"
 else
-    fx_fail "A2. -j 1 and -j 4 stdout differ (rc $RC1/$RC4)"
+    fx_fail "A2. --lanes 1 and --lanes 4 stdout differ (rc $RC1/$RC4)"
     diff "$O1" "$O4" | head -n 10
 fi
 case_end

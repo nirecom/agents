@@ -17,6 +17,10 @@ source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 TMPDIR_FX="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_FX"' EXIT
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPDIR_FX/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 export WORKFLOW_STATE_DIR="$TMPDIR_FX/workflow"
 export WORKFLOW_PLANS_DIR="$TMPDIR_FX/plans"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"

@@ -5,7 +5,7 @@
 
 # WHY: the ledger only pays off if the plan actually re-orders, and only stays safe if every
 # ledger failure lands on "everything unmeasured, current order" instead of a crash or a
-# degraded -j. Writer-side cases live in n-, reader cases in n3-, worktree sharing in n4-.
+# degraded lane width. Writer-side cases live in n-, reader cases in n3-, worktree sharing in n4-.
 
 # TL3 gap (what this test does NOT catch):
 # - a loaded host where the +-1s SECONDS granularity moves a dummy across a tier boundary
@@ -78,7 +78,7 @@ ZP_OUT="$FX_TMP_ROOT/zp.out"; ZP_ERR="$FX_TMP_ROOT/zp.err"
 
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$Z" 120 "$Z_OUT" "$Z_ERR" -j 3 --all
+fx_exec "$Z" 120 "$Z_OUT" "$Z_ERR" --lanes 3 --all
 Z_EXEC="$(fx_contract_field "$Z_OUT" EXECUTED)"
 fx_exec "$Z" 60 "$ZP_OUT" "$ZP_ERR" --print-plan --all
 Z_ORDER="$(plan_names "$ZP_OUT")"
@@ -118,7 +118,7 @@ fi
 # ===========================================================================
 Z2_OUT="$FX_TMP_ROOT/z2.out"; Z2_ERR="$FX_TMP_ROOT/z2.err"
 ZQ_OUT="$FX_TMP_ROOT/zq.out"; ZQ_ERR="$FX_TMP_ROOT/zq.err"
-fx_exec "$Z" 120 "$Z2_OUT" "$Z2_ERR" -j 3 --all
+fx_exec "$Z" 120 "$Z2_OUT" "$Z2_ERR" --lanes 3 --all
 fx_exec "$Z" 60 "$ZQ_OUT" "$ZQ_ERR" --print-plan --all
 Z2_ORDER="$(plan_names "$ZQ_OUT")"
 Z2_SEGS="$(fx_ledger_segments)"
@@ -166,7 +166,7 @@ fx_exec "$M" 60 "$M0_OUT" "$M0_ERR" --print-plan --all
 M0_IDX="$(plan_idx "$M0_OUT" m3.sh)"
 M0_SER="$(plan_serial_count "$M0_OUT")"
 
-fx_exec "$M" 120 "$M_OUT" "$M_ERR" -j 4 --all
+fx_exec "$M" 120 "$M_OUT" "$M_ERR" --lanes 4 --all
 M_EXEC="$(fx_contract_field "$M_OUT" EXECUTED)"
 fx_exec "$M" 60 "$MP_OUT" "$MP_ERR" --print-plan --all
 M_ORDER="$(plan_names "$MP_OUT")"
@@ -239,8 +239,8 @@ FX_LEDGER_KEEP=0
 # ===========================================================================
 # N17 — a broken ledger must not cost the cached parallelism
 # ===========================================================================
-# #2079: the record is v2 (os, max_jobs_per_host) and only the lane side reads it, so the
-# measured cap is observed through the plan note (`plan: ... max jobs per host 6, source measured`).
+# #2079: the record is v2 (os and the max lanes per host) and only the lane side reads it, so the
+# measured cap is observed through the plan note (`plan: ... max lanes per host 6, source measured`).
 CONF="$FX_CACHE_DIR/parallelism.conf"
 HOST=""; OS_ATTR=""
 if command -v run_all_host_id >/dev/null 2>&1; then
@@ -251,12 +251,15 @@ fi
     printf 'schema=2\n'
     printf 'host_id=%s\n' "$HOST"
     printf 'os=%s\n' "$OS_ATTR"
+    # --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: every host using this repository has a schema-4 parallelism record
     printf 'max_jobs_per_host=6\n'
+    # --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
     printf 'measured_at=2026-01-01T00:00:00Z\n'
     printf 'sample_size=24\n'
     printf 'repeat=3\n'
 } > "$CONF"
-for _lane_lib in test-host-lanes.sh test-host-lanes-share.sh test-host-load.sh test-host-load-probe.sh test-host-load-sample.sh test-host-alloc.sh test-host-lanes-status.sh; do
+for _lane_lib in test-host-lanes.sh test-host-lanes-share.sh test-host-load.sh test-host-load-probe.sh test-host-load-sample.sh test-host-alloc.sh test-host-lanes-status.sh test-host-retired-keys.sh test-host-retired-keys.js; do
     cp "$FX_REPO_ROOT/bin/lib/$_lane_lib" "$S/bin/lib/$_lane_lib" 2>/dev/null || true
 done
 
@@ -266,14 +269,14 @@ RC=$?
 unset RUN_ALL_DURATIONS_LIB
 
 CACHED=0; DEGRADED=0
-grep -qE '^(\[run-all\] )?plan: .*max jobs per host 6, source measured' "$S_ERR" && CACHED=1
+grep -qE '^(\[run-all\] )?plan: .*max lanes per host 6, source measured' "$S_ERR" && CACHED=1
 grep -q 'parallelism cache' "$S_ERR" && DEGRADED=1
 if [ -z "$HOST" ]; then
     fx_fail "N17. cannot build a valid parallelism.conf: run_all_host_id unavailable from $PAR_LIB"
 elif [ "$RC" -eq 0 ] && [ "$CACHED" = "1" ] && [ "$DEGRADED" = "0" ]; then
-    fx_pass "N17. a missing ledger library still reports the measured max jobs per host, with no cache degradation"
+    fx_pass "N17. a missing ledger library still reports the measured max lanes per host, with no cache degradation"
 else
-    fx_fail "N17. want exit 0 with 'plan: ... max jobs per host 6, source measured' and no 'parallelism cache' line, got exit $RC measured=$CACHED degraded=$DEGRADED os='$OS_ATTR'"
+    fx_fail "N17. want exit 0 with 'plan: ... max lanes per host 6, source measured' and no 'parallelism cache' line, got exit $RC measured=$CACHED degraded=$DEGRADED os='$OS_ATTR'"
     fx_show_tail "$S_ERR" 6
 fi
 rm -f "$CONF" "$S/bin/lib/test-host-lanes.sh" 2>/dev/null || true

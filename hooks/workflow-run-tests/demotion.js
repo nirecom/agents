@@ -51,7 +51,7 @@ function demotionMessage(reason, contract) {
       "some failing test, HIT or UNRUNNABLE test is still open. Rerun the paths that " +
       "`run-tests-baseline-evidence rerun-list` prints, or the full suite. " +
       "If a part's selection cannot be proven (a directory argument, `--deadline`, an unknown option), " +
-      "rerun the full suite with no arguments (`-j` and `--all` are allowed)." };
+      "rerun the full suite with no arguments (`--lanes` and `--all` are allowed)." };
   }
   if (reason === "contract-legacy-shape") {
     return { head, detail: lead + "RUN_CONTRACT has the legacy 4-field form: the worktree's tests/run-all.sh predates this change, " +

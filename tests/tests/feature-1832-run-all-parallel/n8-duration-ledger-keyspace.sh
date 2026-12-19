@@ -72,7 +72,7 @@ DP_OUT="$FX_TMP_ROOT/dp.out"; DP_ERR="$FX_TMP_ROOT/dp.err"
 
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$D" 120 "$D_OUT" "$D_ERR" -j 2 "$D_TOP" "$D_SUB"
+fx_exec "$D" 120 "$D_OUT" "$D_ERR" --lanes 2 "$D_TOP" "$D_SUB"
 D_EXEC="$(fx_contract_field "$D_OUT" EXECUTED)"
 fx_exec "$D" 60 "$DP_OUT" "$DP_ERR" --print-plan "$D_TOP" "$D_SUB"
 FX_LEDGER_KEEP=0
@@ -128,7 +128,7 @@ E_OUT="$FX_TMP_ROOT/e.out"; E_ERR="$FX_TMP_ROOT/e.err"
 EP_OUT="$FX_TMP_ROOT/ep.out"; EP_ERR="$FX_TMP_ROOT/ep.err"
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$E" 90 "$E_OUT" "$E_ERR" -j 1 --all
+fx_exec "$E" 90 "$E_OUT" "$E_ERR" --lanes 1 --all
 E_EXEC="$(fx_contract_field "$E_OUT" EXECUTED)"
 fx_exec "$E" 60 "$EP_OUT" "$EP_ERR" --print-plan --all
 FX_LEDGER_KEEP=0
@@ -200,7 +200,7 @@ BP_OUT="$FX_TMP_ROOT/bp.out"; BP_ERR="$FX_TMP_ROOT/bp.err"
 
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$B" 120 "$BW_OUT" "$BW_ERR" -j 2 --all
+fx_exec "$B" 120 "$BW_OUT" "$BW_ERR" --lanes 2 --all
 B_EXEC="$(fx_contract_field "$BW_OUT" EXECUTED)"
 fx_add_dummy "$B" a1 --sleep 1
 fx_add_dummy "$B" a2 --sleep 1

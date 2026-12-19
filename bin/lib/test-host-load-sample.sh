@@ -6,6 +6,16 @@
 # shellcheck disable=SC2034  # the _THL_S_* globals are read by the load, alloc and status libs
 
 _THL_S_VALID=0
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+_THL_S_OLD_BY='|maintenance-cap'
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
+# --- BEGIN temporary: load sample state=off -> always-on sampler migration added 2026-12-16 ---
+# deletion-condition: no host using this repository has a load sample written by a checkout older than #2687
+_THL_S_OLD_STATE='|off'
+# --- END temporary: load sample state=off -> always-on sampler migration ---
+_THL_S_ROW_RE="^[0-9]{1,4} [0-9]{1,4} [0-9]{1,4} (per-run-cap|cpu-load-limit|memory-limit|slow-start|maintenance-yield${_THL_S_OLD_BY})\$"
+_THL_S_STATE_RE="^(ok|unmeasurable${_THL_S_OLD_STATE})\$"
 
 # _thl_sample_reset — every _THL_S_* global back to "no sample".
 _thl_sample_reset() {
@@ -22,7 +32,8 @@ _thl_sample_val() {
     case "$1" in
         schema) [ "$v" = 2 ] ;;
         measured_at) [[ $v =~ ^[0-9]{1,12}$ ]] && _THL_S_AT="$v" ;;
-        state) case "$v" in ok|unmeasurable|off) _THL_S_STATE="$v" ;; *) return 1 ;; esac ;;
+        # off: written only by an older version; the tick reads it as not measured (#2687).
+        state) [[ $v =~ $_THL_S_STATE_RE ]] && _THL_S_STATE="$v" ;;
         host_counter) case "$v" in node|'') _THL_S_COUNTER="$v" ;; *) return 1 ;; esac ;;
         host_busy_centicores) [[ $v =~ $n ]] && _THL_S_HOSTBUSY="$((10#$v))" ;;
         external_centicores) [[ $v =~ $n ]] && _THL_S_EXT="$((10#$v))" ;;
@@ -61,7 +72,7 @@ _thl_sample_read_1() {
         if [ "${k#alloc.}" != "$k" ]; then
             tok="${k#alloc.}"
             [[ $tok =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
-            [[ $v =~ ^[0-9]{1,4}\ [0-9]{1,4}\ [0-9]{1,4}\ (per-run-cap|cpu-load-limit|memory-limit|slow-start|maintenance-yield|maintenance-cap)$ ]] || return 1
+            [[ $v =~ $_THL_S_ROW_RE ]] || return 1
             rows=$((rows + 1))
             [ "$rows" -le 256 ] || return 1
             _THL_S_ROWS="$_THL_S_ROWS$tok $v"$'\n'

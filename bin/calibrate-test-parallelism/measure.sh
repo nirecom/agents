@@ -29,21 +29,22 @@ now_ms() {
 }
 
 # cal_parse_start_lines <stderr-file> — pure: submitted=<path> per `start` line, each distinct
-# j=<J>, then inflight_max=<K>. Verdict lines are a replay, so their seconds are never read.
+# run width as j=<J> (read from the line's lanes=), then inflight_max=<K>.
+# Verdict lines are a replay, so their seconds are never read.
 cal_parse_start_lines() {
     local line rest path js inf seen=" " maxi=0
     [ -f "${1:-}" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
         case "$line" in
-            "[run-all] "*" start "*" (j="*" inflight="*")") ;;
+            "[run-all] "*" start "*" (lanes="*" inflight="*")") ;;
             *) continue ;;
         esac
         rest="${line#"[run-all] "}"
         case "${rest%% *}" in ''|*[!0-9/]*) continue ;; esac
         rest="${rest#* start }"
-        path="${rest% (j=*}"
-        js="${rest##* (j=}"
+        path="${rest% (lanes=*}"
+        js="${rest##* (lanes=}"
         inf="${js##* inflight=}"; inf="${inf%)}"
         js="${js%% *}"
         printf 'submitted=%s\n' "$path"
@@ -95,7 +96,7 @@ cal_child_run() {
     done < "$list"
     t0="$(now_ms)"
     env "RUN_ALL_CACHE_DIR=$dir" "TESTS_DIR=${TESTS_DIR:-}" TEST_LANES=off RUN_ALL_PROGRESS=on \
-        bash "$RUNNER" -j "$w" --deadline "$dl" "${paths[@]}" >/dev/null 2>"$err" || rc=$?
+        bash "$RUNNER" --lanes "$w" --deadline "$dl" "${paths[@]}" >/dev/null 2>"$err" || rc=$?
     t1="$(now_ms)"
     cal_parse_start_lines "$err" > "$parsed" 2>/dev/null
     {

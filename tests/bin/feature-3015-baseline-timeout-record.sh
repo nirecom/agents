@@ -7,7 +7,7 @@
 # repeated baseline runs converge. Lib-level cases with a stubbed test run (every run times out).
 # TL3 gap: a real test that sleeps past 300s is not run; the stub stands in for the launcher's timeout.
 # Case bodies: feature-3015-baseline-timeout-record/{unit,branch}.sh; setup: _lib.sh, driver.sh.
-# The base-side and ledger cases (base.sh) run as their own job: feature-3015-baseline-timeout-record-base.sh.
+# The base-side and ledger cases (base.sh) run as their own test entry: feature-3015-baseline-timeout-record-base.sh.
 
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

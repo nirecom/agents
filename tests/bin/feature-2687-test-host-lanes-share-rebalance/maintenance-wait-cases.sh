@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tests/bin/feature-2687-test-host-lanes-share/maintenance-wait-cases.sh — FS24-FS26 (#2488): the start wait
+# tests/bin/feature-2687-test-host-lanes-share-rebalance/maintenance-wait-cases.sh — FS24-FS26 (#2488): the start wait
 # of a maintenance class run-all when another maintenance run holds the dedicated lane and user runs hold
-# the whole pool. Pool 1 (max jobs per host 2): a user run's presence record and lane 1 fill it.
+# the whole pool. Pool 1 (max lanes per host 2): a user run's presence record and lane 1 fill it.
 
 # mw_didx — the dedicated lane index: max(logical CPUs, 1024) + 1 (the driver's nproc is the 1024 shim).
 mw_didx() { local c; c="$("$CPU_SHIM_DIR/nproc")"; [ "$c" -ge 1024 ] || c=1024; printf '%s' "$((c + 1))"; }
@@ -34,7 +34,7 @@ case_begin "maintenance-wait-retries-dedicated-lane" "bin/lib/test-host-lanes-sh
 MW24C="$(new_cache)"
 mw_fill "$MW24C" 1
 MW24_MAINT_TOK="$MW_MAINT_TOK"
-lanes_drv_bg "$MW24C" "$TMPDIR_BASE/fs24.out" "$TMPDIR_BASE/fs24.err" TEST_MAX_JOBS_PER_HOST=2 \
+lanes_drv_bg "$MW24C" "$TMPDIR_BASE/fs24.out" "$TMPDIR_BASE/fs24.err" TEST_MAX_LANES_PER_HOST=2 \
     TEST_LANES_CLASS=maintenance TEST_LANES_WAIT_CAP=12 -- "$MW_SNIP"
 sleep 3
 assert_eq "FS24 the successor is still waiting while the first maintenance run holds the dedicated lane" "" \
@@ -56,7 +56,7 @@ case_ran FS24
 # ── FS25 the dedicated lane stays held for the whole cap: exit 4, no hang ───
 MW25C="$(new_cache)"
 mw_fill "$MW25C" 1
-lanes_drv "$MW25C" TEST_MAX_JOBS_PER_HOST=2 TEST_LANES_CLASS=maintenance TEST_LANES_WAIT_CAP=3 -- "$MW_SNIP"
+lanes_drv "$MW25C" TEST_MAX_LANES_PER_HOST=2 TEST_LANES_CLASS=maintenance TEST_LANES_WAIT_CAP=3 -- "$MW_SNIP"
 assert_eq "FS25 the dedicated lane held and the pool full for the whole cap: exit 4 (no timeout kill)" "4" "$RC"
 assert_eq "FS25 the first maintenance run keeps the dedicated lane" "1" \
     "$(grep -cx "token=$MW_MAINT_TOK" "$MW25C/slots/lane.$MW_D/owner" 2>/dev/null)"
@@ -65,7 +65,7 @@ case_ran FS25
 # ── FS26 a user run's wait is unchanged: exit 4 with the pool full, never the dedicated lane ─
 MW26C="$(new_cache)"
 mw_fill "$MW26C" 0
-lanes_drv "$MW26C" TEST_MAX_JOBS_PER_HOST=2 TEST_LANES_WAIT_CAP=3 -- "$MW_SNIP"
+lanes_drv "$MW26C" TEST_MAX_LANES_PER_HOST=2 TEST_LANES_WAIT_CAP=3 -- "$MW_SNIP"
 assert_eq "FS26 a user run with every pool lane held waits to the cap and exits 4" "4" "$RC"
 assert_eq "FS26 the user run never takes the free dedicated lane" "no" "$([ -d "$MW26C/slots/lane.$MW_D" ] && echo yes || echo no)"
 case_ran FS26

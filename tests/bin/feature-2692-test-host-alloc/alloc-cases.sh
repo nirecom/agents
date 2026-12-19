@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2692-test-host-alloc/alloc-cases.sh — AL1-AL7: the rows the claim holder
 # writes for every run (run-all per-run lane cap, demand cap, n > pool, stale presence, a new run's start,
-# no memory trim on growth or start width, an outdated previous sample). Mode off unless noted.
+# no memory trim on growth or start width, an outdated previous sample). The idle probe unless noted.
 
 case_begin "alloc-per-run-cap" "bin/lib/test-host-alloc.sh"
 # ── AL1 every run gets a row; per-run lane caps 8 7 and 4 4 4 3 of pool 15
@@ -9,7 +9,7 @@ AL1C="$(new_cache)"
 al_run "$AL1C" 1; al_run "$AL1C" 2
 al_drv "$AL1C" "$(new_snaps)" -- 'al_tick 1'
 expect_eq "AL1 two runs: runs=2" "2" "$(tk 1 runs)"
-expect_eq "AL1 mode off: pool = 16 - 1" "15" "$(tk 1 pool)"
+expect_eq "AL1 the pin 16 holds with no record: pool = 16 - 1" "15" "$(tk 1 pool)"
 expect_eq "AL1 two runs: the earlier starts at 4 of share 8" "4 15 8 slow-start" "$(trow 1 1)"
 expect_eq "AL1 two runs: the later starts at 4 of share 7" "4 15 7 slow-start" "$(trow 1 2)"
 AL1D="$(new_cache)"
@@ -20,6 +20,14 @@ for _n in 1 2 3; do
 done
 expect_eq "AL1 four runs: run 4 gets its share 3" "3 15 3 per-run-cap" "$(trow 1 4)"
 expect_eq "AL1 four runs: the widths sum to the pool" "15" "$(wsum 1)"
+# The idle probe on a fresh previous sample: a measured tick that sees no outside load.
+AL1E="$(new_cache)"
+al_run "$AL1E" 1; al_lanes "$AL1E" 1 4 1
+al_prev "$AL1E" -- "$(row 1 4 15 15 slow-start)"
+al_drv "$AL1E" "$(new_snaps)" -- 'al_tick 1'
+expect_eq "AL1 idle probe: state ok" "ok" "$(tk 1 state)"
+expect_eq "AL1 idle probe: external_centicores 0" "0" "$(tk 1 external_centicores)"
+expect_eq "AL1 idle probe: scale_in 0" "0" "$(tk 1 scale_in)"
 case_ran AL1
 case_end
 
@@ -85,7 +93,7 @@ AL6C="$(new_cache)"
 al_run "$AL6C" 1; al_lanes "$AL6C" 1 4 1; al_run "$AL6C" 2
 al_prev "$AL6C" -- "$(row 1 4 15 15 slow-start)"
 al_snaps "$AL6C" "$AL6C/snaps" "0 $(mb 4608) $GIB16 host"
-al_drv "$AL6C" "$AL6C/snaps" "$ON" -- 'al_tick 1'
+al_drv "$AL6C" "$AL6C/snaps" "$SNAP_PROBE" -- 'al_tick 1'
 expect_eq "AL6 no memory cap" "none" "$(tk 1 mem_cap)"
 expect_eq "AL6 run 1 doubles 4 -> 8 = its share" "8 15 8 per-run-cap" "$(trow 1 1)"
 expect_eq "AL6 run 2 (new) starts at 4 of share 7, untrimmed" "4 15 7 slow-start" "$(trow 1 2)"

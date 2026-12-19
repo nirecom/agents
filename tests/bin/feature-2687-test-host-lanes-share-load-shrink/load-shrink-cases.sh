@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# tests/bin/feature-2687-test-host-lanes-share/load-shrink-cases.sh — FS14: a load scale-in
+# tests/bin/feature-2687-test-host-lanes-share-load-shrink/load-shrink-cases.sh — FS14: a load scale-in
 # shrinks the pool to 1 mid-run, so the later of two run-alls drops to per-run lane cap 0 and waits.
-# Running jobs are never stopped, so only two things are asserted: (a) starts after a shrink
-# obey the latest width, (b) once every pre-shrink job ended, the combined inflight <= pool 1.
+# Running test entries are never stopped, so only two things are asserted: (a) starts after a shrink
+# obey the latest width, (b) once every pre-shrink test entry ended, the combined inflight <= pool 1.
 
 case_begin "run-all-load-shrink" "tests/run-all.sh"
 
 # Heartbeat 3: at 1 a loaded host misses the 2-heartbeat freshness window for the previous sample.
-r_reset; TEST_MAX_JOBS_PER_HOST=4; AUTO_CONFIG_TEST_MAX_JOBS=on; TEST_LANES_HEARTBEAT=3
+r_reset; TEST_MAX_LANES_PER_HOST=4; TEST_LANES_HEARTBEAT=3
 TEST_LANES_WAIT_CAP=60; TEST_LANES_WAIT_INTERVAL=1
-# A valid schema-3 record for this host, so mode on never starts a calibration in the fixture.
+# A valid schema-4 record for this host, so the run never starts a calibration in the fixture.
 FS14_HID="$(bash -c '. "$1"; run_all_host_id' _ "$PAR_LIB")"
 FS14_OS="$(bash -c '. "$1"; command -v run_all_os_attr >/dev/null 2>&1 && run_all_os_attr' _ "$PAR_LIB")"
-printf 'schema=3\nhost_id=%s\nos=%s\nmax_jobs_per_host=4\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=4\nmax_width_measured=4\nwidth_limit=logical-cpu-count\n' \
+printf 'schema=4\nhost_id=%s\nos=%s\nmax_lanes_per_host=4\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=4\nmax_width_measured=4\nwidth_limit=logical-cpu-count\n' \
     "$FS14_HID" "$FS14_OS" > "$FX_CACHE_DIR/parallelism.conf"
 
 # The format-2 probe stub: game.exe and the host busy time grow at 2 cores while the mode file
 # says busy, 0 otherwise; every own root (presence record and lane owner) is listed with 0 CPU.
-# 4 logical CPUs and max jobs per host 4 make reserved cores 0, so 2 external cores scale in 2.
+# 4 logical CPUs and max lanes per host 4 make reserved cores 0, so 2 external cores scale in 2.
 FS14_PATH_SAVE="$FX_PATH_PREFIX"; FX_PATH_PREFIX="$CPU4_SHIM_DIR"
 FS14_DIR="$FX_TMP_ROOT/fs14"; mkdir -p "$FS14_DIR"
 export FS14_MODE_FILE="$FS14_DIR/mode" FS14_ACC_FILE="$FS14_DIR/acc" FS14_CACHE="$FX_CACHE_DIR"
@@ -71,6 +71,13 @@ else
 fi
 FS14_TSEEN="$(fx_now_ms)"
 sleep 6
+# The combined inflight alone cannot show that run B really waits at cap 0.
+if [ "$FS14_SHRUNK" -eq 1 ]; then
+    wait_grep 20 "$FS14_EB" "per-run lane cap 0 among 2 runs (pool 1 lanes); waiting for a lane" \
+        && pass "FS14 the later run waits for a lane at per-run lane cap 0" \
+        || fail "FS14 no 'per-run lane cap 0 among 2 runs (pool 1 lanes); waiting for a lane' line in run B" \
+            "b=$(printf '%q' "$(grep 'lanes' "$FS14_EB" 2>/dev/null)")"
+fi
 FS14_TRESTORE="$(fx_now_ms)"
 printf 'idle\n' > "$FS14_MODE_FILE"
 fx_wait_gone 150 "$FS14_PA" "$FS14_PB" || { fx_kill_tree "$FS14_PA"; fx_kill_tree "$FS14_PB"; }
@@ -88,8 +95,8 @@ fs14_starts_ok() {
             a = s; sub(/ -> .*/, "", a); sub(/.*-> /, "", s); w = s + 0
             # The first regrow ends the shrunk window: later starts belong to the restore (c).
             if (on && w > a + 0) { on = 0; done = 1 } }
-        on && match($0, /start .* \(j=[0-9]+ inflight=[0-9]+\)/) {
-            s = substr($0, RSTART, RLENGTH); sub(/.*\(j=/, "", s); j = s + 0
+        on && match($0, /start .* \(lanes=[0-9]+ inflight=[0-9]+\)/) {
+            s = substr($0, RSTART, RLENGTH); sub(/.*\(lanes=/, "", s); j = s + 0
             sub(/^[0-9]+ inflight=/, "", s); f = s + 0; n++
             if (j > w || f > j) bad = bad " j=" j "/w=" w "/in=" f }
         END { if (bad != "") { print "bad" bad; exit 1 } print "ok " n + 0 }' "$1"
@@ -114,14 +121,14 @@ if [ "$FS14_SHRUNK" -eq 1 ]; then
     # Positive control: (a) is vacuous unless some start fell inside the shrunk window.
     [ "$_nwin" -gt 0 ] && pass "FS14 (a) positive control: $_nwin starts inside the shrunk window" \
         || fail "FS14 (a) no start inside the shrunk window; (a) checked nothing"
-    # (b) jobs logged up to 1s after the shrink was seen count as pre-shrink (start-log latency margin).
+    # (b) test entries logged up to 1s after the shrink was seen count as pre-shrink (start-log latency margin).
     read -r _drain _nonempty _max < <(awk -v ts="$((FS14_TSEEN + 1000))" -v tr="$FS14_TRESTORE" '
         { sg = substr($1, 1, 1); if (sg == "+") st[$3] = $2; else en[$3] = $2 }
         function act(x,   id, n) { n = 0; for (id in st) if (st[id] <= x && (!(id in en) || en[id] > x)) n++; return n }
         END { d = ts; for (id in st) if (st[id] < ts) { e = (id in en) ? en[id] : 9e15; if (e > d) d = e }
               m = act(d); for (id in st) if (st[id] > d && st[id] <= tr) { a = act(st[id]); if (a > m) m = a }
               printf "%d %d %d\n", d, (d < tr) ? 1 : 0, m }' "$FS14_LOG")
-    assert_eq "FS14 (b) positive control: the pre-shrink jobs drained before the restore" "1" "${_nonempty:-0}"
+    assert_eq "FS14 (b) positive control: the pre-shrink test entries drained before the restore" "1" "${_nonempty:-0}"
     [ "${_max:-9}" -le 1 ] && pass "FS14 (b) after the drain the combined inflight stays within pool 1 (max ${_max})" \
         || fail "FS14 (b) combined inflight ${_max:-?} exceeds the shrunk pool 1 after the drain"
     # (c) the restore: a width grows back, and work actually runs wider than pool 1 afterwards.

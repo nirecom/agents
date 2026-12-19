@@ -57,7 +57,7 @@ const unclassified = (labels, table) => {
 function optionTableCoversRunAllParser() {
   const labels = parserLabels(fs.readFileSync(path.join(F.ROOT, "tests", "run-all.sh"), "utf8"));
   check("T-D3h: the run-all option labels are found", () => {
-    eq(Array.isArray(labels) && labels.includes("--all") && labels.includes("-j") && labels.includes("--jobs=*"), true, `labels ${F.show(labels)}`);
+    eq(Array.isArray(labels) && labels.includes("--all") && labels.includes("--lanes") && labels.includes("--lanes=*"), true, `labels ${F.show(labels)}`);
   });
   const table = K.runParts().RUN_ALL_OPTIONS;
   check("T-D3h: run-parts.js exports RUN_ALL_OPTIONS", () => (table && typeof table === "object" ? null : `RUN_ALL_OPTIONS=${F.show(table)}`));

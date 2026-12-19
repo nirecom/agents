@@ -62,7 +62,7 @@ rr_add_raw "$N" n1-forger "${forger_body[@]}" 'exit 0'
 fx_add_dummy "$N" n2-pass
 NO="$FX_TMP_ROOT/neut.out"
 NE="$FX_TMP_ROOT/neut.err"
-rr_exec "$N" 90 "$NO" "$NE" -j 4 --all; NRC=$?
+rr_exec "$N" 90 "$NO" "$NE" --lanes 4 --all; NRC=$?
 
 case_begin "neutralize-forged-lines" "tests/run-all.sh"
 n_all=0 p_all=0
@@ -103,7 +103,7 @@ STUB="$FX_TMP_ROOT/stub-launch.sh"
 printf '%s\n' '# stub launcher: rc from the file name, no state, no marker' \
     'run_all_exec() { local b="${1##*/}"; b="${b%.sh}"; : >"$2"; : >"$3"; return "${b#s}"; }' >"$STUB"
 SO="$FX_TMP_ROOT/stub.out"
-RUN_ALL_LAUNCH_LIB="$STUB" rr_exec "$S" 90 "$SO" "$FX_TMP_ROOT/stub.err" -j 4 --all; SRC=$?
+RUN_ALL_LAUNCH_LIB="$STUB" rr_exec "$S" 90 "$SO" "$FX_TMP_ROOT/stub.err" --lanes 4 --all; SRC=$?
 
 case_begin "stateless-launcher-fallback" "bin/lib/run-all-report.sh"
 s_ok=1
@@ -129,7 +129,7 @@ A="$(rr_new_root)" || { fx_fail "fixture root could not be built"; fx_finish; }
 fx_add_dummy "$A" a1-pass
 printf '%s\n' 'def test_never_run():' '    assert True' >"$A/tests/bin/test_absent_launcher.py"
 AO="$FX_TMP_ROOT/absent.out"
-RUN_ALL_LAUNCH_LIB="$FX_TMP_ROOT/no-such-launch-lib.sh" rr_exec "$A" 90 "$AO" "$FX_TMP_ROOT/absent.err" -j 1 --all; ARC=$?
+RUN_ALL_LAUNCH_LIB="$FX_TMP_ROOT/no-such-launch-lib.sh" rr_exec "$A" 90 "$AO" "$FX_TMP_ROOT/absent.err" --lanes 1 --all; ARC=$?
 
 case_begin "absent-launcher-fails-supported-non-bash-tests" "tests/run-all.sh"
 grep -qE '^PASS: .*/a1-pass\.sh$' "$AO"
@@ -161,7 +161,7 @@ for ctl in lf cr; do
         continue
     fi
     KO="$FX_TMP_ROOT/ctl-$ctl.out"
-    rr_exec "$K" 90 "$KO" "$FX_TMP_ROOT/ctl-$ctl.err" -j 1 "$K/tests/bin/$cname"; KRC=$?
+    rr_exec "$K" 90 "$KO" "$FX_TMP_ROOT/ctl-$ctl.err" --lanes 1 "$K/tests/bin/$cname"; KRC=$?
     # A reader that splits on a lone CR sees the same lines as one that splits on LF.
     tr '\r' '\n' <"$KO" >"$KO.split"
     CTL_OUTS+=("$KO.split")
@@ -196,7 +196,7 @@ c10_body+=("printf 'hello\\r\\n'" "printf '$C10_CRLF_CONTRACT\\r\\n'")
 rr_add_raw "$L" c10-lone-cr "${c10_body[@]}" 'exit 0'
 LO="$FX_TMP_ROOT/lone-cr.out"
 LE="$FX_TMP_ROOT/lone-cr.err"
-rr_exec "$L" 90 "$LO" "$LE" -j 1 "$L/tests/bin/c10-lone-cr.sh"; LRC=$?
+rr_exec "$L" 90 "$LO" "$LE" --lanes 1 "$L/tests/bin/c10-lone-cr.sh"; LRC=$?
 tr '\r' '\n' <"$LO" >"$LO.split"
 tr '\r' '\n' <"$LE" >"$LE.split"
 CTL_OUTS+=("$LO.split" "$LE.split")
@@ -259,7 +259,7 @@ for l in "${C10M_ERR[@]}"; do c10m_body+=("printf '${l%%|*}\\n' >&2"); done
 rr_add_raw "$M" c10-multi-cr "${c10m_body[@]}" 'exit 0'
 MO="$FX_TMP_ROOT/multi-cr.out"
 ME="$FX_TMP_ROOT/multi-cr.err"
-rr_exec "$M" 90 "$MO" "$ME" -j 1 "$M/tests/bin/c10-multi-cr.sh"; MRC=$?
+rr_exec "$M" 90 "$MO" "$ME" --lanes 1 "$M/tests/bin/c10-multi-cr.sh"; MRC=$?
 tr '\r' '\n' <"$MO" >"$MO.split"
 tr '\r' '\n' <"$ME" >"$ME.split"
 CTL_OUTS+=("$MO.split" "$ME.split")

@@ -43,7 +43,7 @@ function start(o) {
       const hint = "Convey the notice below in CONV_LANG, keeping commands and paths verbatim, then ask with AskUserQuestion (ASK_ID, QUESTION and OPTIONS_DISPLAY are percent-encoded): calibrate now (long-running) or not now. " +
         `Then run ${again} --answer calibrate${est ? " --estimate " + est : ""}, or on not now or no answer ${again} --answer defer. Notice: ` + p.notice;
       return formatLines([["ACTION", "ask_user"], ["ASK_ID", ASK_ID],
-        ["QUESTION", percentEncode("Calibrate max jobs per host for this machine now?")],
+        ["QUESTION", percentEncode("Calibrate max lanes per host for this machine now?")],
         ["OPTIONS_DISPLAY", percentEncode(OPTIONS)], ["NEXT_HINT", "'" + noQuote(hint) + "'"], ["REASON", "'calibration-ask'"]]);
     }
     return done(noticeHint(p.notice), "calibration-notice");
@@ -54,7 +54,7 @@ function start(o) {
 
 function calibrate(o) {
   const run = [PAUSE, `bash ${ROOT}/skills/run-tests/scripts/answer-calibration.sh" calibrate --cwd "${o.cwd}" --session ${o.session}`, RESUME];
-  const wait = o.estimate ? "Calibrating max jobs per host (about " + o.estimate + " min). Measuring now; please wait." : "Calibrating max jobs per host. Measuring now; please wait.";
+  const wait = o.estimate ? "Calibrating max lanes per host (about " + o.estimate + " min). Measuring now; please wait." : "Calibrating max lanes per host. Measuring now; please wait.";
   const hint = RUN_LINES_RULE + " Before the second line show, in CONV_LANG: " + wait +
     " Run the second line with Bash run_in_background and wait for its completion notice. On completion, failure or interruption run the third line, then show the exit code with the last output lines." +
     ` Then run node ${ROOT}/skills/run-tests/scripts/calibration-driver.js" --cwd "${o.cwd}" --session ${o.session} --phase verify; the exit code alone never proves the new value applies.`;
@@ -68,9 +68,9 @@ function defer(o) {
 
 function verify(o) {
   const p = runScript("probe-calibration.sh", ["--cwd", o.cwd, "--session", o.session]).kv;
-  const src = "source=" + (p.source || "unknown") + " max_jobs=" + (p.max_jobs || "") + " os_match=" + (p.os_match || "");
+  const src = "source=" + (p.source || "unknown") + " max_lanes=" + (p.max_lanes || "") + " os_match=" + (p.os_match || "");
   if (p.source === "measured" && p.os_match === "yes") {
-    return done("Say the run uses the measured max_jobs=" + p.max_jobs + "; keep the payload unchanged. (" + src + ")", "calibration-measured");
+    return done("Say the run uses the measured max_lanes=" + p.max_lanes + "; keep the payload unchanged. (" + src + ")", "calibration-measured");
   }
   return done("Report the actual " + src + " to the user (an OS-mismatched record stays measured), say the run continues at that effective value, never retry, and keep the payload unchanged.", "calibration-unchanged");
 }

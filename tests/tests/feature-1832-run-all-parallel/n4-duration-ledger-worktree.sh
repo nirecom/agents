@@ -102,7 +102,7 @@ P_OUT="$FX_TMP_ROOT/wp.out"; P_ERR="$FX_TMP_ROOT/wp.err"
 
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$ROOT" 120 "$W_OUT" "$W_ERR" -j 2 --all
+fx_exec "$ROOT" 120 "$W_OUT" "$W_ERR" --lanes 2 --all
 W_EXEC="$(fx_contract_field "$W_OUT" EXECUTED)"
 
 fx_exec "$LINK" 60 "$P_OUT" "$P_ERR" --print-plan --all

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-list.sh <list-file> <run-dir> [tree] [desired-jobs=15] [pin=full] [timeout-secs=300] [weaker-pin=deny]
+# run-list.sh <list-file> <run-dir> [tree] [desired-lanes=15] [pin=full] [timeout-secs=300] [weaker-pin=deny]
 # EXPERIMENTAL (#2585). Runs every test named in <list-file> (one tree-relative path per
 # line) through run-jailed.sh, leasing up to min(desired, H-1) host-wide test lanes
 # (bin/lib/test-host-lanes.sh). Tests carrying a "# Serial:" header run one at a time after
@@ -36,7 +36,7 @@ bash "$JAIL_DIR/run-jailed.sh" --probe || { echo "ABORT: isolation probe failed"
 . "$SCRIPT_CHECKOUT_ROOT/bin/lib/test-host-lanes.sh"
 trap thl_release_all EXIT
 thl_run_all_lease "$DESIRED" 0 || { echo "ABORT: no test lane freed (rc=$?)"; exit 4; }
-JOBS="$THL_GRANTED"
+LANES="$THL_GRANTED"
 echo "lanes: $THL_NOTE"
 
 jail_marker_prepare "$JAIL_RUN_DIR" run run-list.sh || exit 2
@@ -55,11 +55,11 @@ while IFS= read -r rel; do
     echo "$rel" >> "$JAIL_RUN_DIR/par.txt"
   fi
 done < "$LIST"
-echo "parallel=$(grep -c . "$JAIL_RUN_DIR/par.txt") serial=$(grep -c . "$JAIL_RUN_DIR/ser.txt") absent=$(grep -c . "$JAIL_RUN_DIR/absent.txt") jobs=$JOBS"
+echo "parallel=$(grep -c . "$JAIL_RUN_DIR/par.txt") serial=$(grep -c . "$JAIL_RUN_DIR/ser.txt") absent=$(grep -c . "$JAIL_RUN_DIR/absent.txt") lanes=$LANES"
 
 # The tests see no lane marker: their own run-all calls resolve lanes under the jailed home.
 START=$SECONDS
-xargs -P "$JOBS" -n 1 env -u TEST_LANES_HELD bash "$JAIL_DIR/run-one.sh" < "$JAIL_RUN_DIR/par.txt"
+xargs -P "$LANES" -n 1 env -u TEST_LANES_HELD bash "$JAIL_DIR/run-one.sh" < "$JAIL_RUN_DIR/par.txt"
 echo "parallel lane done after $((SECONDS - START))s"
 while IFS= read -r rel; do
   [[ -z "$rel" ]] && continue
