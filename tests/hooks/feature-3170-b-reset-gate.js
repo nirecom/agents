@@ -60,3 +60,26 @@ caseEnd();
 caseBegin("real-recorder-to-reset", "hooks/workflow-mark/reset-handler/upstream-b.js");
 test("a real recorded B answer: reset to E skips the ask, carries upstream_b_seq, and a second reset to E asks", () => C.realRecorderToReset());
 caseEnd();
+
+// #3193 D7: the fault cases, with the gate under a Module._load preload (./feature-3170-b-reset-gate/preload.js).
+const FAULT = require("./feature-3170-b-reset-gate/fault");
+
+caseBegin("fault-load-failure-asks", "hooks/gate-reset-from-sentinel.js");
+test("reentry/reason-block or ./decide failing to load answers ask instead of allow", () => FAULT.loadFailureAsks());
+caseEnd();
+
+caseBegin("fault-decide-throw-asks", "hooks/gate-reset-from-sentinel/decide.js");
+test("a throw inside decideReset asks with decide-failed; decideReset itself throwing asks with judge-failed", () => FAULT.decideThrowAsks());
+caseEnd();
+
+caseBegin("fault-thrown-message-hidden", "hooks/gate-reset-from-sentinel/decide.js");
+test("the thrown message is not shown in the ask text", () => FAULT.thrownMessageHidden());
+caseEnd();
+
+caseBegin("fault-load-failure-hides-message-and-path", "hooks/gate-reset-from-sentinel.js");
+test("a load failure shows neither the error message nor the module path", () => FAULT.loadFailureHidesMessageAndPath());
+caseEnd();
+
+caseBegin("fault-leading-control-chars-blanked", "hooks/gate-reset-from-sentinel.js");
+test("leading control characters of the reason become spaces in the ask text", () => FAULT.controlCharsBlanked());
+caseEnd();

@@ -1,7 +1,7 @@
 "use strict";
 
 const {
-  computeReviewScopeFingerprint,
+  computeVerifySide,
   evaluateReviewScopeFreshness,
 } = require("./review-tests-evidence");
 
@@ -62,10 +62,13 @@ function checkReviewTests(step, stepState, opts) {
     if (!staleWarnings) return { action: "block", reason: "warnings-pending" };
   }
 
-  const freshness = evaluateReviewScopeFreshness(stepState, computeReviewScopeFingerprint(repoDir, { sessionId }));
+  // Verify side (#3193 D2): the diff from the recorded head, so committing the reviewed tests stays fresh.
+  const recorded = stepState && stepState.review_scope_manifest;
+  const freshness = evaluateReviewScopeFreshness(stepState, computeVerifySide(repoDir, recorded, { sessionId }));
   if (freshness.reason === "no-tests") return { action: "skip" };
   if (!freshness.fresh) {
-    return { action: "block", reason: FRESHNESS_BLOCK_REASONS[freshness.reason] || "fingerprint-unavailable" };
+    const block = { action: "block", reason: FRESHNESS_BLOCK_REASONS[freshness.reason] || "fingerprint-unavailable" };
+    return freshness.detail ? { ...block, detail: freshness.detail } : block;
   }
   // Scope match → check wsid before approving (issue #924).
   const storedWsid = stepState && stepState.wsid;

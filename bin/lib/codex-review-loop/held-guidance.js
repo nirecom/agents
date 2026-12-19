@@ -49,29 +49,18 @@ function openConcerns(sid, step) {
   return out;
 }
 
-// stagedTests(repo) -> {path: blob oid} of the staged review-scope tests, or null when git cannot tell.
-// The detail-plan element of the review manifest is left out: only the test files are listed here.
-function stagedTests(repo) {
-  const { isReviewScopePath } = hook("workflow-gate", "review-tests-evidence");
-  const staged = gitLine(repo, ["diff", "--cached", "--name-only", "--diff-filter=d", "-z"]);
-  const index = gitLine(repo, ["ls-files", "-s", "-z"]);
-  if (staged === null || index === null) return null;
-  const oid = new Map();
-  for (const row of index.split("\0")) {
-    const m = /^\d+ ([0-9a-f]+) 0\t(.+)$/.exec(row);
-    if (m) oid.set(m[2], m[1]);
-  }
-  const out = {};
-  for (const p of staged.split("\0").filter((x) => x && isReviewScopePath(x))) out[p] = oid.get(p) || "";
-  return out;
-}
-
+// The verify side of the review manifest (#3193 D2): the diff from the recorded head, merge-incoming
+// paths left out of both sides. The detail-plan element is left out: only the test files are listed.
 function testChanges(view, repo) {
   const { latestRecordedManifest, changeSet, inScope } = hook("workflow-gate", "review-scope-delta");
+  const { computeReviewScopeManifest, computeVerifySide, isValidRecordedManifest } = hook("workflow-gate", "review-tests-evidence");
   const recorded = latestRecordedManifest(view.events || []);
-  const current = stagedTests(repo);
-  if (!recorded || !current) return ["Changes after the last review: unknown — not listed (no recorded test manifest or no readable index)."];
-  const d = changeSet(inScope(recorded.files), inScope(current));
+  const current = isValidRecordedManifest(recorded)
+    ? computeVerifySide(repo, recorded, { withDetail: false }, computeReviewScopeManifest) : null;
+  if (!current || !current.ok || current.notAncestor) {
+    return ["Changes after the last review: unknown — not listed (no recorded test manifest, no readable index, or a recorded head that is no ancestor of HEAD)."];
+  }
+  const d = changeSet(inScope(recorded.files, new Set(current.incoming)), inScope(current.files));
   const all = [...d.added, ...d.modified, ...d.deleted].sort();
   if (!all.length) return ["Changes after the last review: none (test files unchanged)."];
   return ["Test files changed after the last review:", ...all.map((p) => `  ${p}`)];

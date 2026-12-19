@@ -29,11 +29,14 @@ function resolveReopenRepoDir(sessionId, repoDir) {
 function reopenReviewTestsAfterWriteCode(sessionId, repoDir, gate) {
   if (!REOPEN_GATES.includes(gate)) return {};
   try {
-    const { computeReviewScopeFingerprint, evaluateReviewScopeFreshness } =
+    const { computeVerifySide, evaluateReviewScopeFreshness } =
       require("../workflow-gate/review-tests-evidence");
     const dir = resolveReopenRepoDir(sessionId, repoDir);
-    // Computed outside the state lock: git I/O never runs under it.
-    const current = dir ? computeReviewScopeFingerprint(dir, { sessionId }) : { ok: false, error: "worktree unresolvable" };
+    // Computed outside the state lock: git I/O never runs under it. The verify side diffs from the
+    // head recorded at this read (#3193 D2); a record whose head moved before decide reads stale.
+    const outside = require("./state-io").readState(sessionId);
+    const rt = (outside && outside.steps && outside.steps.review_tests) || {};
+    const current = dir ? computeVerifySide(dir, rt.review_scope_manifest, { sessionId }) : { ok: false, error: "worktree unresolvable" };
     const decide = (stepState) => {
       const f = evaluateReviewScopeFreshness(stepState, current);
       return f.fresh ? { reopen: false } : { reopen: true, reason: REASON_BY_FRESHNESS[f.reason] };

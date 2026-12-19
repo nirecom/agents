@@ -27,6 +27,7 @@ MM-3. **Merge the PR (pull_request):** run `node "$AGENTS_MAIN_ROOT/bin/workflow
    gitlab: `glab mr merge <PR_NUMBER> --squash`
    Merge exits 0 → MM-3c, then MM-3a.
    Merge exits non-zero → re-run pr-state; MERGED → MM-3c, then MM-3a; any other state → surface the error and stop.
+   The merge failed because the base moved and the default branch was then merged into the branch → right after that merge, run `node "$AGENTS_MAIN_ROOT/bin/workflow/run-tests-merge-notice" --session "<session-id>"` and relay any `NOTICE=` line to the user.
    `NONE` → run `bash "$AGENTS_MAIN_ROOT/bin/probe-remote-bootstrap.sh" "<WORKTREE_PATH>"`; `preBootstrap` true with `classification` `empty-repo` (the `/commit-push` outcome was `bootstrap_pending`) → MM-3b; otherwise go to MM-5, which accepts an earlier bootstrap push and refuses when `/commit-push` never opened the PR.
    `CLOSED` or `UNKNOWN` → surface the state and stop.
 

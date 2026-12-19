@@ -55,6 +55,8 @@ function collectIncompleteSteps({ state, commitSnapshot, sessionId, repoDir, doc
       if (rt.action === "skip") continue;
       if (rt.action === "block") {
         if (rt.reason) incompleteReasons[step] = rt.reason;
+        // #3193 D3: the freshness detail (recorded-head-not-ancestor) reaches the block message only.
+        if (rt.detail) incompleteReasons[`${step}:detail`] = rt.detail;
         incomplete.push(step);
         continue;
       }

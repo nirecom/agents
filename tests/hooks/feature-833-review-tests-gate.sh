@@ -98,7 +98,7 @@ stage_test_file() {
     git -C "$repo" add "$relpath"
 }
 
-# Scope fingerprint of the staged files (#3143 v2: + RT_DETAIL, the hash of the plan write_state seeds).
+# Scope fingerprint of the staged files (#3143: + RT_DETAIL, the hash of the plan write_state seeds).
 RT_DETAIL="db26270a37a034f1"
 compute_token() {
     local repo="$1"
@@ -123,11 +123,11 @@ compute_manifest() {
         try {
             const m = require(process.argv[1]);
             const r = m.computeReviewScopeManifest(process.argv[2], { sessionId: 'nostate833' });
-            process.stdout.write(r && r.ok ? JSON.stringify({v:2, files:r.files, detail:'$RT_DETAIL'}) : 'null');
+            process.stdout.write(r && r.ok ? JSON.stringify(require(process.argv[3]).manifestOf({ ...r, detail: '$RT_DETAIL' })) : 'null');
         } catch (e) {
             process.stdout.write('null');
         }
-    " -- "$REVIEW_TESTS_EVIDENCE" "$repo" 2>/dev/null
+    " -- "$REVIEW_TESTS_EVIDENCE" "$repo" "$SCRIPT_CHECKOUT_ROOT/tests/lib/review-scope-fixture.js" 2>/dev/null
 }
 
 # ---------------------------------------------------------------------------

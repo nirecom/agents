@@ -1,13 +1,12 @@
 "use strict";
-// Review-scope evidence for review_tests (#833, #2327, #3143): the staged tests as a
-// per-file { path: blobOid } manifest plus the detail-plan hash (manifest v2), and
-// their 16-hex digest. Shared by the commit gate, the review-tests sentinel handler,
-// the write_code completion reopen and the re-review scope selector.
+// Review-scope evidence for review_tests (#833, #2327, #3143, #3193): the test paths the index
+// changes against a base head as a per-file { path: blobOid | "-" } manifest plus the detail-plan
+// hash (manifest v3 { v, head, files, detail }), and their 16-hex digest. Shared by the commit gate,
+// the review-tests sentinel handler, the write_code completion reopen and the re-review selector.
 //
-// Scope: every staged test path (`--diff-filter=d`, so deletions never reach the OID
-// lookup — issue #1068) for which isReviewScopeExcludedPath is false, minus the
-// merge-incoming paths during a merge (#2842: index equals MERGE_HEAD; an undecidable
-// merge state excludes nothing). detail is "none" unless the detail step is complete.
+// Scope: every changed test path for which isReviewScopeExcludedPath is false, minus the paths a
+// default-branch merge brought in since the base (detectIncomingSince). A path absent from the index
+// is "-"; a conflicted one is an error. detail is "none" unless the detail step is complete.
 
 const { execFileSync } = require("../lib/limited-child-process");
 const crypto = require("crypto");
@@ -70,33 +69,82 @@ function dropMergeIncomingPaths(repoDir, paths) {
   return { paths: kept, mergeState: r.state, excluded: paths.length - kept.length };
 }
 
-// { ok: true, files, detail, mergeExcluded } (files may be empty) or { ok: false, error } on a
-// git failure or an unreadable detail, so "nothing staged" and "cannot tell" stay distinguishable.
-function computeReviewScopeManifest(repoDir, { sessionId } = {}) {
+const OID_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/i;
+// The index value of a review-scope path absent from the index (deleted against the base head).
+const ABSENT = "-";
+
+// Current HEAD oid, or null on an unborn branch.
+function currentHead(repoDir) {
+  try {
+    return Buffer.from(git(repoDir, ["rev-parse", "--verify", "-q", "HEAD"])).toString("utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+// The empty tree in the repo's object format: the base of a record taken on an unborn branch.
+function emptyTree(repoDir) {
+  return Buffer.from(execFileSync("git", ["hash-object", "-t", "tree", "--stdin"], {
+    cwd: repoDir, encoding: "buffer", timeout: 5000, input: "", stdio: ["pipe", "pipe", "pipe"],
+  })).toString("utf8").trim();
+}
+
+// A null head (unborn at record time) is an ancestor of every later HEAD.
+function isAncestorOfHead(repoDir, head) {
+  if (head === null) return true;
+  try {
+    git(repoDir, ["merge-base", "--is-ancestor", head, "HEAD"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// → { stage0: Map<path, oid>, unmerged: Set<path> } from one whole-index read (no per-path argv,
+// so no command-line length limit); -z keeps non-ASCII paths unquoted.
+function readIndex(repoDir) {
+  const stage0 = new Map();
+  const unmerged = new Set();
+  for (const row of Buffer.from(git(repoDir, ["ls-files", "-s", "-z"])).toString("utf8").split("\0")) {
+    const m = row.match(/^\d+ ([0-9a-f]+) (\d)\t(.+)$/);
+    if (!m) continue;
+    if (m[2] === "0") stage0.set(m[3], m[1]);
+    else unmerged.add(m[3]);
+  }
+  return { stage0, unmerged };
+}
+
+// { ok: true, head, files, detail, mergeExcluded, incoming } (files may be empty) or { ok: false, error }
+// on a git failure or an unreadable detail, so "nothing staged" and "cannot tell" stay distinguishable.
+// head is the diff base: baseHead when given (verify side), else the current HEAD (record side, #3193 D2).
+// The verify side also takes the paths baseHead..HEAD commits changed. extraPaths (recorded) join too, so a recorded test now equal to the base (absent on
+// both sides included) still compares, and one incoming detection drops a set from both sides (D5).
+function computeReviewScopeManifest(repoDir, { sessionId, baseHead, extraPaths, withDetail = true } = {}) {
   if (!repoDir) return { ok: false, error: "no repository directory" };
-  const detail = detailElement(sessionId);
+  const detail = withDetail === false ? "none" : detailElement(sessionId);
   if (detail === null) return { ok: false, error: "detail-unreadable" };
   try {
-    const out = git(repoDir, ["diff", "--cached", "--name-only", "--diff-filter=d", "-z"]);
-    const staged = Buffer.from(out).toString("utf8").split("\0")
-      .filter((p) => p && isReviewScopePath(p));
+    const head = baseHead !== undefined ? baseHead : currentHead(repoDir);
+    const names = (args) => Buffer.from(git(repoDir, args)).toString("utf8").split("\0").filter((p) => p && isReviewScopePath(p));
+    const changed = names(["diff", "--cached", "--name-only", "--no-renames", "-z", head || emptyTree(repoDir)]);
+    // A test a later commit added and the index then dropped is in neither tree diff side: "-" it.
+    if (baseHead) for (const p of names(["diff", "--name-only", "--no-renames", "-z", baseHead, "HEAD"])) if (!changed.includes(p)) changed.push(p);
     const files = {};
-    if (staged.length === 0) return { ok: true, files, detail, mergeExcluded: 0 };
-    const { paths, excluded: mergeExcluded } = dropMergeIncomingPaths(repoDir, staged);
-    if (paths.length === 0) return { ok: true, files, detail, mergeExcluded };
-    // One whole-index read (no per-path argv, so no command-line length limit);
-    // -z keeps non-ASCII paths unquoted. Stage 0 only: a conflicted path has no OID.
-    const index = new Map();
-    const ls = git(repoDir, ["ls-files", "-s", "-z"]);
-    for (const row of Buffer.from(ls).toString("utf8").split("\0")) {
-      const m = row.match(/^\d+ ([0-9a-f]+) 0\t(.+)$/);
-      if (m) index.set(m[2], m[1]);
-    }
+    const union = new Set(changed.concat((extraPaths || []).filter(isReviewScopePath)));
+    if (union.size === 0) return { ok: true, head, files, detail, mergeExcluded: 0, incoming: [] };
+    const { detectIncomingSince } = require("../lib/merge-incoming");
+    const incoming = detectIncomingSince(String(repoDir), union, { sinceHead: head }).paths;
+    const paths = [...union].filter((p) => !incoming.has(p));
+    const mergeExcluded = changed.filter((p) => incoming.has(p)).length;
+    const done = { ok: true, head, files, detail, mergeExcluded, incoming: [...incoming].sort() };
+    if (paths.length === 0) return done;
+    const { stage0, unmerged } = readIndex(repoDir);
     for (const p of paths) {
-      if (!index.has(p)) return { ok: false, error: `no index entry for ${p}` };
-      files[p] = index.get(p);
+      if (stage0.has(p)) files[p] = stage0.get(p);
+      else if (unmerged.has(p)) return { ok: false, error: `no index entry for ${p}` };
+      else files[p] = ABSENT;
     }
-    return { ok: true, files, detail, mergeExcluded };
+    return done;
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e).split("\n")[0] };
   }
@@ -116,7 +164,7 @@ function fingerprintOfScope(m) {
   return fingerprintOfManifest(m.files, detail);
 }
 
-// { ok, fingerprint, testCount, files, detail }.
+// { ok, fingerprint, testCount, files, detail, head, incoming }; testCount counts "-" entries too.
 function computeReviewScopeFingerprint(repoDir, opts) {
   const m = computeReviewScopeManifest(repoDir, opts);
   if (!m.ok) return { ok: false, error: m.error, fingerprint: null, testCount: 0 };
@@ -126,23 +174,57 @@ function computeReviewScopeFingerprint(repoDir, opts) {
     testCount: Object.keys(m.files).length,
     files: m.files,
     detail: m.detail,
+    head: m.head,
+    incoming: m.incoming,
   };
 }
 
 function isValidRecordedManifest(rec) {
-  return !!rec && typeof rec === "object" && rec.v === 2 && typeof rec.detail === "string" &&
-    !!rec.files && typeof rec.files === "object" && !Array.isArray(rec.files);
+  return !!rec && typeof rec === "object" && rec.v === 3 && (rec.head === null || (typeof rec.head === "string" && OID_RE.test(rec.head))) &&
+    typeof rec.detail === "string" && !!rec.files && typeof rec.files === "object" && !Array.isArray(rec.files);
 }
 
-// Freshness SSOT shared by the commit gate and the write_code completion reopen.
-// Order: unavailable → no-tests → missing → match | stale.
+// Fork point of a readable recorded head and HEAD, or null (unreadable object, no common history).
+function forkPoint(repoDir, head) {
+  try {
+    return Buffer.from(git(repoDir, ["merge-base", head, "HEAD"])).toString("utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+// Verify side (#3193 D2/D3): diff from the recorded v3 head. With no valid record the record side's
+// basis stands. A recorded head that is no ancestor of HEAD is flagged notAncestor (stale, select
+// full) and diffs from the fork point, so a rebase that left a clean index is no no-tests; with no
+// fork point (unreadable head) the record side stands. compute: fingerprint or manifest; opts pass.
+function computeVerifySide(repoDir, rec, opts = {}, compute = computeReviewScopeFingerprint) {
+  if (!isValidRecordedManifest(rec)) return compute(repoDir, opts);
+  const extraPaths = Object.keys(rec.files);
+  if (!isAncestorOfHead(repoDir, rec.head)) {
+    const fork = forkPoint(repoDir, rec.head);
+    return { ...compute(repoDir, fork ? { ...opts, baseHead: fork, extraPaths } : opts), notAncestor: true };
+  }
+  return compute(repoDir, { ...opts, baseHead: rec.head, extraPaths });
+}
+
+function withoutPaths(files, drop) {
+  const out = {};
+  for (const p of Object.keys(files || {})) if (!drop.has(p)) out[p] = files[p];
+  return out;
+}
+
+// Freshness SSOT shared by the commit gate and the write_code completion reopen. Order: unavailable →
+// no-tests → missing → not-ancestor → match | stale. current.incoming leaves both sides (D5).
 function evaluateReviewScopeFreshness(stepState, current) {
   if (!current || current.ok !== true) return { fresh: false, reason: "unavailable" };
   if (current.testCount === 0 && (current.detail || "none") === "none") return { fresh: true, reason: "no-tests" };
   const rec = stepState && stepState.review_scope_manifest;
   if (!isValidRecordedManifest(rec)) return { fresh: false, reason: "missing" };
+  if (current.notAncestor) return { fresh: false, reason: "stale", detail: "recorded-head-not-ancestor" };
+  if (current.head !== undefined && current.head !== rec.head) return { fresh: false, reason: "stale" };
   const currentFp = current.fingerprint || fingerprintOfManifest(current.files || {}, current.detail);
-  return fingerprintOfManifest(rec.files, rec.detail) === currentFp
+  const recFiles = withoutPaths(rec.files, new Set(current.incoming || []));
+  return fingerprintOfManifest(recFiles, rec.detail) === currentFp
     ? { fresh: true, reason: "match" }
     : { fresh: false, reason: "stale" };
 }
@@ -156,6 +238,8 @@ module.exports = {
   fingerprintOfManifest,
   fingerprintOfScope,
   computeReviewScopeFingerprint,
+  computeVerifySide,
   isValidRecordedManifest,
   evaluateReviewScopeFreshness,
+  ABSENT,
 };

@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/workflow-gate/review-tests-evidence.js
-// Tags: TL2, review-tests, review-scope, merge-incoming, scope:issue-specific
+// Tags: TL2, review-tests, review-scope, merge-incoming, scope:issue-specific, issue-3193, security
 // #2842 — the review scope drops merge-incoming paths (index blob and mode equal to MERGE_HEAD):
 // main's tests and impl staged by `git merge --no-commit` are not this branch's work. Paths the
 // branch changed, and conflict resolutions that differ from MERGE_HEAD, stay in scope. An
@@ -19,7 +19,15 @@ const { after, test } = require("node:test");
 const ROOT = path.resolve(__dirname, "..", "..");
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "f2842mx-"));
-after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
+// #3193 D5: the manifest excludes only paths whose MERGE_HEAD is reachable from the default ref.
+// These repos have no origin, so the local refs/heads/<DEFAULT_BRANCHES> fallback names mainline.
+const PRIOR_DEFAULT_BRANCHES = process.env.DEFAULT_BRANCHES;
+process.env.DEFAULT_BRANCHES = "mainline";
+after(() => {
+  if (PRIOR_DEFAULT_BRANCHES === undefined) delete process.env.DEFAULT_BRANCHES;
+  else process.env.DEFAULT_BRANCHES = PRIOR_DEFAULT_BRANCHES;
+  restore(); fs.rmSync(TMP, { recursive: true, force: true });
+});
 
 const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
 const stateIo = require(path.join(ROOT, "hooks", "workflow-state", "state-io.js"));
@@ -139,6 +147,34 @@ test("M4: undecidable merge states (octopus MERGE_HEAD, non-OID MERGE_HEAD) excl
     assert.deepStrictEqual(keys(m), ALL_TESTS, `${label}: every staged test stays`);
     assert.strictEqual(m.mergeExcluded, 0, `${label}: nothing excluded`);
   }
+});
+test("M4b: a merge source the default ref cannot reach excludes nothing (#3193 D5)", () => {
+  const d = merging();
+  process.env.DEFAULT_BRANCHES = "no-such-default";
+  try {
+    const m = manifest(d);
+    assert.strictEqual(m.ok, true, m.error);
+    assert.deepStrictEqual(keys(m), ALL_TESTS, "tests from an unreachable merge source stay in scope");
+  } finally {
+    process.env.DEFAULT_BRANCHES = "mainline";
+  }
+});
+test("M6: an unresolved conflict on a test path (no stage 0) stays an error, never a \"-\" entry (#3193 D2)", () => {
+  const d = base();
+  gitOk(d, "checkout", "-q", "-b", "feature");
+  put(d, "tests/c.sh", "echo feature c");
+  gitOk(d, "add", "-A");
+  gitOk(d, "commit", "-qm", "feature c");
+  gitOk(d, "checkout", "-q", "mainline");
+  put(d, "tests/c.sh", "echo main c");
+  gitOk(d, "add", "-A");
+  gitOk(d, "commit", "-qm", "main c");
+  gitOk(d, "checkout", "-q", "feature");
+  git(d, "merge", "-q", "--no-commit", "--no-ff", "mainline");
+  assert.match(gitOk(d, "ls-files", "-u", "--", "tests/c.sh"), /\s[23]\ttests\/c\.sh/, "fixture: tests/c.sh is conflicted");
+  const m = manifest(d);
+  assert.strictEqual(m.ok, false, `a conflicted path fails closed: ${JSON.stringify(m)}`);
+  assert.strictEqual(fingerprint(d).ok, false, "the fingerprint fails closed too");
 });
 caseEnd();
 

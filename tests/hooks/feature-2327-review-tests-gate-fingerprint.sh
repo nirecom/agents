@@ -18,6 +18,8 @@ CHECKER="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate/review-tests-checker.js"
 EVIDENCE="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate/review-tests-evidence.js"
 CHECKER_N="$(np "$CHECKER")"
 EVIDENCE_N="$(np "$EVIDENCE")"
+# #3193 D1: manifest records come from the seed-format SSOT (v3: head, files, detail).
+RSF_N="$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/review-scope-fixture.js")"
 
 TMPDIR_BASE="$(make_tmp)"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
@@ -134,7 +136,7 @@ stage_file "$REPO_G6" "hooks/impl.js" "module.exports={}"
 G6_OUT=$(run_with_timeout 15 node -e "
 try {
   var m = require('$CHECKER_N');
-  var stepState = {status:'complete', review_scope_manifest:{v:2,files:{},detail:'none'}};
+  var stepState = {status:'complete', review_scope_manifest:require('$RSF_N').seedManifest({}, 'none', require('$RSF_N').headOf('$REPO_G6_N'))};
   var r = m.checkReviewTests('review_tests', stepState, { docsOnly:false, writeTestsEvidenceBypassed:false,
     repoDir:'$REPO_G6_N', sessionId:'$GSID'
   });
@@ -207,7 +209,7 @@ try {
   var manifest = e.computeReviewScopeManifest('$REPO_G8_N', {sessionId:'$GSID'});
   if(!manifest.ok) { process.stdout.write('FAIL:manifest-err'); process.exit(0); }
   // Stored = current manifest → should match → skip
-  var stepState = {status:'complete', review_scope_manifest:{v:2, files:manifest.files, detail:manifest.detail}};
+  var stepState = {status:'complete', review_scope_manifest:require('$RSF_N').manifestOf(manifest)};
   var r = m.checkReviewTests('review_tests', stepState, { docsOnly:false, writeTestsEvidenceBypassed:false,
     repoDir:'$REPO_G8_N', sessionId:'$GSID'
   });
@@ -233,7 +235,7 @@ stage_file "$REPO_G9" "tests/foo.sh" "echo test"
 # The stored manifest is the scope before the change; tests/foo.sh then changes.
 G9_OUT=$(run_with_timeout 15 node -e "
 var s = require('$EVIDENCE_N').computeReviewScopeManifest('$REPO_G9_N', {sessionId:'$GSID'});
-process.stdout.write(s.ok ? JSON.stringify({v:2, files:s.files, detail:s.detail}) : 'FAIL:manifest-err');
+process.stdout.write(s.ok ? JSON.stringify(require('$RSF_N').manifestOf(s)) : 'FAIL:manifest-err');
 " 2>/dev/null)
 stage_file "$REPO_G9" "tests/foo.sh" "echo changed"
 G9_STALE_OUT=$(run_with_timeout 15 node -e "
@@ -281,10 +283,11 @@ try {
   var r3 = e.evaluateReviewScopeFreshness({status:'complete', token:'abc'}, cur);
   if(r3.fresh || r3.reason !== 'missing') fails.push('missing:'+JSON.stringify(r3));
   // match: stored matches current
-  var r4 = e.evaluateReviewScopeFreshness({status:'complete', review_scope_manifest:{v:2,files:cur.files||{},detail:cur.detail}}, cur);
+  var rsf = require('$RSF_N'), efHead = rsf.headOf('$REPO_EF_N');
+  var r4 = e.evaluateReviewScopeFreshness({status:'complete', review_scope_manifest:rsf.seedManifest(cur.files||{}, cur.detail, efHead)}, cur);
   if(!r4.fresh || r4.reason !== 'match') fails.push('match:'+JSON.stringify(r4));
-  // stale: stored (v2) has different files
-  var r5 = e.evaluateReviewScopeFreshness({status:'complete', review_scope_manifest:{v:2,files:{'tests/other.sh':'oid1'},detail:'none'}}, cur);
+  // stale: the stored (v3) record has different files
+  var r5 = e.evaluateReviewScopeFreshness({status:'complete', review_scope_manifest:rsf.seedManifest({'tests/other.sh':'oid1'}, 'none', efHead)}, cur);
   if(r5.fresh || r5.reason !== 'stale') fails.push('stale:'+JSON.stringify(r5));
   process.stdout.write(fails.length === 0 ? 'PASS' : 'FAIL:' + fails.join('; '));
 }
