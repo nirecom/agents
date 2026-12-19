@@ -2,12 +2,11 @@
 # tests/install/feature-697-dotfileslink-link-one.sh
 # Tests: install/linux/dotfileslink.sh, profile-snippet.sh
 # Tags: installer, dotfileslink, _link_one, watchlist, scope:issue-specific
-#
-# L3 gap (what this test does NOT catch):
-# - real Git Bash without SeCreateSymbolicLinkPrivilege (actual failure mode the rollback protects against)
-# - real Windows junction collisions (cmd.exe dir /AL detection path)
-# - real shell-startup interaction (profile-snippet.sh sourced under a live ~/.bashrc)
+# L3 gap: real Git Bash without SeCreateSymbolicLinkPrivilege (the failure the rollback guards against),
+# real Windows junction collisions (cmd.exe dir /AL), profile-snippet.sh under a live ~/.bashrc.
 # Closest-to-action mitigation: install/uninstall smoke run on native Windows after install.ps1 changes.
+# Symlink probe: where `ln -s` makes no real symlink, the 4 is_symlink cases print SKIP and count
+# neither pass nor fail (covered only where symlinks work); the other 3 cases always run.
 
 set -u
 
@@ -15,21 +14,24 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$SCRIPT_CHECKOUT_ROOT/install/linux/dotfileslink.sh"
 PROFILE_SH="$SCRIPT_CHECKOUT_ROOT/profile-snippet.sh"
 # shellcheck source=/dev/null
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=/dev/null
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
-
-PASS=0
-FAIL=0
-pass() { printf 'PASS: %s\n' "$1"; PASS=$((PASS+1)); }
-fail() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL+1)); }
-
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-    else perl -e 'alarm '"$secs"'; exec @ARGV' -- "$@"; fi
-}
 
 SANDBOX="$(mktemp -d 2>/dev/null || mktemp -d -t dlt)"
 trap 'rm -rf "$SANDBOX" 2>/dev/null' EXIT
+
+# Precondition probe: does `ln -s` create a real symlink in this environment?
+SYMLINKS_OK=0
+printf 'probe\n' > "$SANDBOX/symlink-probe-src"
+if ln -s "$SANDBOX/symlink-probe-src" "$SANDBOX/symlink-probe-link" 2>/dev/null && [ -L "$SANDBOX/symlink-probe-link" ]; then SYMLINKS_OK=1; fi
+rm -f "$SANDBOX/symlink-probe-link" "$SANDBOX/symlink-probe-src"
+# Returns 0 (after printing SKIP) when the calling case must be skipped.
+skip_without_symlinks() {
+    [ "$SYMLINKS_OK" -eq 1 ] && return 1
+    skip "$1 (symlink creation unavailable in this environment)"
+    return 0
+}
 
 # Build a minimal agents fixture: CLAUDE.md + skills/ + rules/ + agents/
 AGENTS_FIXTURE="$SANDBOX/agents-fixture"
@@ -62,11 +64,10 @@ invoke_script() {
 
 is_symlink() { [ -L "$1" ]; }
 
-# -------------------------------------------------------------------
 # [normal] t_happy_path_creates_symlinks
-# -------------------------------------------------------------------
 t_happy_path_creates_symlinks() {
     local name="t_happy_path_creates_symlinks"
+    skip_without_symlinks "$name" && return
     reset_home
     if ! invoke_script >"$SANDBOX/happy.out" 2>"$SANDBOX/happy.err"; then
         fail "$name (installer exited non-zero; stderr: $(tr -d '\r' <"$SANDBOX/happy.err" | head -3))"
@@ -81,11 +82,10 @@ t_happy_path_creates_symlinks() {
     pass "$name"
 }
 
-# -------------------------------------------------------------------
 # [normal] t_relink_when_target_differs
-# -------------------------------------------------------------------
 t_relink_when_target_differs() {
     local name="t_relink_when_target_differs"
+    skip_without_symlinks "$name" && return
     reset_home
     # Create a symlink pointing to a wrong target.
     local wrong="$SANDBOX/wrong-target"
@@ -106,11 +106,10 @@ t_relink_when_target_differs() {
     esac
 }
 
-# -------------------------------------------------------------------
 # [idempotent] t_idempotent_when_already_correct
-# -------------------------------------------------------------------
 t_idempotent_when_already_correct() {
     local name="t_idempotent_when_already_correct"
+    skip_without_symlinks "$name" && return
     reset_home
     if ! invoke_script >"$SANDBOX/idem1.out" 2>"$SANDBOX/idem1.err"; then
         fail "$name (first install exited non-zero)"
@@ -133,11 +132,10 @@ t_idempotent_when_already_correct() {
     pass "$name"
 }
 
-# -------------------------------------------------------------------
 # [normal] t_backup_when_regular_file_present
-# -------------------------------------------------------------------
 t_backup_when_regular_file_present() {
     local name="t_backup_when_regular_file_present"
+    skip_without_symlinks "$name" && return
     reset_home
     local marker="ORIGINAL_CONTENT_$$"
     printf '%s\n' "$marker" > "$HOME/.claude/CLAUDE.md"
@@ -160,9 +158,7 @@ t_backup_when_regular_file_present() {
     pass "$name"
 }
 
-# -------------------------------------------------------------------
 # [error] t_rollback_when_ln_fails
-# -------------------------------------------------------------------
 t_rollback_when_ln_fails() {
     local name="t_rollback_when_ln_fails"
     reset_home
@@ -210,9 +206,7 @@ STUB
     pass "$name"
 }
 
-# -------------------------------------------------------------------
 # [edge] t_old_bak_preserved_until_ln_succeeds
-# -------------------------------------------------------------------
 t_old_bak_preserved_until_ln_succeeds() {
     local name="t_old_bak_preserved_until_ln_succeeds"
     reset_home
@@ -244,9 +238,7 @@ STUB
     pass "$name"
 }
 
-# -------------------------------------------------------------------
 # [static] t_watchlist_includes_all_siblings
-# -------------------------------------------------------------------
 t_watchlist_includes_all_siblings() {
     local name="t_watchlist_includes_all_siblings"
     if [ ! -f "$PROFILE_SH" ]; then
@@ -272,16 +264,28 @@ t_watchlist_includes_all_siblings() {
     pass "$name"
 }
 
-# -------------------------------------------------------------------
 # Run all tests
-# -------------------------------------------------------------------
+case_begin "t_happy_path_creates_symlinks" "install/linux/dotfileslink.sh"
 t_happy_path_creates_symlinks
+case_end
+case_begin "t_relink_when_target_differs" "install/linux/dotfileslink.sh"
 t_relink_when_target_differs
+case_end
+case_begin "t_idempotent_when_already_correct" "install/linux/dotfileslink.sh"
 t_idempotent_when_already_correct
+case_end
+case_begin "t_backup_when_regular_file_present" "install/linux/dotfileslink.sh"
 t_backup_when_regular_file_present
+case_end
+case_begin "t_rollback_when_ln_fails" "install/linux/dotfileslink.sh"
 t_rollback_when_ln_fails
+case_end
+case_begin "t_old_bak_preserved_until_ln_succeeds" "install/linux/dotfileslink.sh"
 t_old_bak_preserved_until_ln_succeeds
+case_end
+case_begin "t_watchlist_includes_all_siblings" "profile-snippet.sh"
 t_watchlist_includes_all_siblings
+case_end
 
 printf '\n--- Summary ---\n'
 printf 'Passed: %d\n' "$PASS"

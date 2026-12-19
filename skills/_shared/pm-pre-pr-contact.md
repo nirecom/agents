@@ -26,15 +26,18 @@ These apply to CP-1b only; `## Review request` never skips on them.
 
 ## PPC-2. Confirm the PM is in ListAgents
 
+- Run `node "$AGENTS_MAIN_ROOT/bin/pm-state" role --session <owner session_id>` first; only `ROLE=pml1` or `ROLE=pml2` is a PM in office. On `ROLE=retired` or `ROLE=workflow` the PM is not present, even when a destination resolves: go to the `pm-missing` question below. Never judge the role from a session name.
 - Run ListAgents and write its output to a file under the session scratchpad with the Write tool.
-- Count the PM as present only when one entry's name matches `PM_NAME_PREFIX_RE` and ends with the `SESSION_NAME_SUFFIX_RE` suffix (`hooks/lib/session-name.js`): ` sid-` followed by the first 8 characters of the PPC-1 owner's `session_id`.
-- Judge the suffix with `node "$AGENTS_MAIN_ROOT/bin/find-peer" --session <owner session_id> --agents-file <list file>`, never by eye: on exit 0 the PM is listed; on any other `REASON` stop and report it.
+- Find the PM's entry with `node "$AGENTS_MAIN_ROOT/bin/find-peer" --session <owner session_id> --agents-file <list file>`, never by eye: on exit 0 the PM is listed; on any other `REASON` stop and report it.
+- On exit 3 (probe), SendMessage each `PROBE_TEXT_<i>` to its `PROBE_TO_<i>` as the whole message (no `[peer-msg v1]` header), run ListAgents again into the list file, and rerun the same `find-peer` with `--probe-wait`.
 - Only when no entry has that `session_id` suffix (`REASON=not-in-list`), stop and AskUserQuestion (`metadata.source=pm-pre-pr-contact.pm-missing`): the PM may not have been started again by hand.
 
 ## PPC-3. Send
 
 - Run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" header --agents-file <list file> --request pre-pr:<HEAD SHA from git rev-parse HEAD>` (no `--role`: this session is not the PM) and keep its `msg-id` and `ACK_COMMAND=` value.
 - Run `node "$AGENTS_MAIN_ROOT/bin/find-peer" --session <PM full id> --agents-file <list file>` and SendMessage to its `DESTINATION`: the header line, then the `ACK_COMMAND` value on its own line, then the PR summary.
+- If that SendMessage fails, run its `NEXT_ON_SEND_FAILURE` and send to that `DESTINATION`.
+- When that also fails or `STOP_REASON` prints, stop and go to the PPC-2 `pm-missing` question, showing its `REASON`.
 - On a non-zero exit from either CLI, stop and report its `REASON` to the user; never send to a guessed destination.
 
 ## PPC-4. Wait for the ack

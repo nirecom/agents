@@ -3,10 +3,12 @@
 // Tests: hooks/lib/session-name.js, bin/peer-msg.d/remarks.js
 // Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, peer-msg, issue-3056
 // lang-check: ignore -- the Japanese reply bodies are the input under test.
-// #3056 T8: every reader of the PM head accepts "[PML2] " as well as "[PM] ": PM_NAME_PREFIX_RE (PPC-2 presence),
-// the exported PM_HEAD_SOURCE that remarks.js builds its signature regex from, and composeSessionName's level head,
-// which stays through the cut. Assumed contract: PM_HEAD_SOURCE is a RegExp source string matching exactly "[PM]"
-// or "[PML2]"; composeSessionName({..., level}) heads "[PML2]" for pml2 and "[PM]" for pml1 or any other value.
+// #3056 T8: every reader of the PM head accepts "[PML2] " as well as "[PM] ": parseHead (display only; it replaced
+// PM_NAME_PREFIX_RE in S3 of p3, and also reads the retired and obsolete forms),
+// the exported HEAD_DISPLAY_SOURCE that remarks.js builds its signature regex from (S3), and composeSessionName's level
+// head, which stays through the cut. Assumed contract: HEAD_DISPLAY_SOURCE is a RegExp source string matching exactly
+// one head — "[PM]", "[PML2]", "[PM-retired]", "[PML2-retired]", "[PM]-obsolete" or "[PML2]-obsolete";
+// composeSessionName({..., level}) heads "[PML2]" for pml2 and "[PM]" for pml1 or any other value.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after } = require("node:test");
@@ -23,27 +25,53 @@ const SN = () => X.load("hooks/lib/session-name.js");
 const SID = X.uuid("3056abcd");
 const SFX = ` sid-${SID.slice(0, 8)}`;
 
+// S3 (#3056 p3): PM_NAME_PREFIX_RE is gone (PPC-2 presence reads `bin/pm-state role`, not a name); the display-only
+// reader of a head is parseHead, which gives the level of an active head and null for anything that is no head.
 caseBegin("pm-head-prefix-re", "hooks/lib/session-name.js");
+const active = (level) => ({ level, state: "active" });
 for (const [label, s, want] of [
-  ["[PML2] + space", "[PML2] PM-infra: #1 T sid-1a2b3c4d", true],
-  ["[PM] + space (unchanged)", "[PM] PM-infra: #1 T sid-1a2b3c4d", true],
-  ["[PML3] is no level", "[PML3] PM-infra: #1 T", false],
-  ["lower-case [pml2]", "[pml2] PM-infra: #1 T", false],
-  ["no space after [PML2]", "[PML2]PM-infra: #1 T", false],
+  ["[PML2] + space", "[PML2] PM-infra: #1 T sid-1a2b3c4d", active("pml2")],
+  ["[PM] + space (unchanged)", "[PM] PM-infra: #1 T sid-1a2b3c4d", active("pml1")],
+  ["[PML3] is no level", "[PML3] PM-infra: #1 T", null],
+  ["lower-case [pml2]", "[pml2] PM-infra: #1 T", null],
+  ["no space after [PML2]", "[PML2]PM-infra: #1 T", null],
 ]) {
-  test(`T8 PM_NAME_PREFIX_RE ${label}`, () => assert.strictEqual(SN().PM_NAME_PREFIX_RE.test(s), want));
+  test(`T8 parseHead ${label}`, () => {
+    assert.strictEqual(typeof SN().parseHead, "function", "parseHead is not exported");
+    const got = SN().parseHead(s);
+    assert.deepStrictEqual(got === null ? null : Object.assign({}, got), want);
+  });
 }
-test("T8 PM_HEAD_SOURCE is exported and matches exactly [PM] and [PML2]", () => {
-  const src = SN().PM_HEAD_SOURCE;
-  assert.strictEqual(typeof src, "string", `PM_HEAD_SOURCE: ${src}`);
+test("T8 PM_NAME_PREFIX_RE is no longer exported (S3)", () => assert.strictEqual(SN().PM_NAME_PREFIX_RE, undefined));
+for (const [label, s, want] of [
+  ["[PM-retired]", "[PM-retired] PM-infra: #1 T sid-1a2b3c4d", { level: "pml1", state: "retired" }],
+  ["[PML2-retired]", "[PML2-retired] PM-infra: #1 T sid-1a2b3c4d", { level: "pml2", state: "retired" }],
+  ["[PM]-obsolete", "[PM]-obsolete PM-infra: #1 T", { level: "pml1", state: "obsolete" }],
+  ["[PML2]-obsolete", "[PML2]-obsolete PM-infra: #1 T", { level: "pml2", state: "obsolete" }],
+]) {
+  test(`T8 parseHead ${label}`, () => {
+    assert.strictEqual(typeof SN().parseHead, "function", "parseHead is not exported");
+    const got = SN().parseHead(s);
+    assert.deepStrictEqual(got === null ? null : Object.assign({}, got), want);
+  });
+}
+// S3: HEAD_DISPLAY_SOURCE is the display source of every head form (active, retired, obsolete); whether PM_HEAD_SOURCE
+// stays exported is not fixed by the detail plan, so nothing here assumes it is gone.
+test("T8 HEAD_DISPLAY_SOURCE is exported and matches exactly the active, retired and obsolete heads", () => {
+  const src = SN().HEAD_DISPLAY_SOURCE;
+  assert.strictEqual(typeof src, "string", `HEAD_DISPLAY_SOURCE: ${src}`);
   const re = new RegExp(`^(?:${src})$`);
-  for (const [s, want] of [["[PM]", true], ["[PML2]", true], ["[PML1]", false], ["[pm]", false], ["PM", false]]) {
+  for (const [s, want] of [
+    ["[PM]", true], ["[PML2]", true], ["[PM-retired]", true], ["[PML2-retired]", true], ["[PM]-obsolete", true], ["[PML2]-obsolete", true],
+    ["[PML1]", false], ["[pm]", false], ["PM", false], ["[PML3-retired]", false], ["[PM-obsolete]", false],
+  ]) {
     assert.strictEqual(re.test(s), want, s);
   }
 });
-test("T8 PPC-2: a [PML2] session name passes both the prefix and the sid suffix regexes", () => {
+test("T8 a [PML2] session name parses as an active pml2 head and keeps the sid suffix", () => {
   const name = `[PML2] PM-alpha: #4101 Fixture title${SFX}`;
-  assert.ok(SN().PM_NAME_PREFIX_RE.test(name), name);
+  assert.strictEqual(typeof SN().parseHead, "function", "parseHead is not exported");
+  assert.deepStrictEqual(Object.assign({}, SN().parseHead(name)), active("pml2"), name);
   const m = name.match(SN().SESSION_NAME_SUFFIX_RE);
   assert.strictEqual(m ? m[1] : null, SID.slice(0, 8));
 });

@@ -174,7 +174,8 @@ test("D2 a duplicate-issue reason names #7112, not o/r#7112", () => {
 caseEnd();
 
 // #3056: the PM level record (pml2) and the unread notices (pml2_notices) are CARRIED_KEYS; the at values are
-// kept, so the selection rule picks the new generation in place of the old with the same rank.
+// kept, so the selection rule picks the new generation in place of the old with the same rank. Since #3056 p3 the
+// inherit reports the carried notices in its own turn (hooks/pm-session/writer-output.js withInbox), which drains them.
 const PML2 = { repos: [{ repo: "o/inh1", at: "2026-11-01T00:00:05.000Z" }], all: { at: "2026-11-01T00:00:01.000Z", excluded: ["o/inh9"] } };
 const NOTICES = [{ id: "pml2-lost:pm-wraaazzzzz:2026-11-01T00:00:07.000Z", at: "2026-11-01T00:00:07.000Z", kind: "lost", repos: ["o/inh2"], all: false, by_id: "pm-wraaazzzzz", by_name: "PM-z" }];
 const pml2Winner = (repo) => {
@@ -194,15 +195,19 @@ function seedLevelled(fields) {
 }
 
 caseBegin("pm-inherit-carries-pml2", "hooks/pm-session/inherit.js");
-test("L1 #3056 --from carries pml2 and pml2_notices unchanged; the new generation is the repo's PML2", () => {
+test("L1 #3056 --from carries pml2 unchanged and reports the carried pml2_notices; the new generation is the repo's PML2", () => {
   const up = seedLevelled({ issues: [7121] });
   const down = W.nextSid();
   P.seedState(down);
   try {
-    W.assertAccepted(W.write(down, P.wrapped("resume-session", `--from ${up.sid}`)), "inherit", up.name);
+    const r = W.write(down, P.wrapped("resume-session", `--from ${up.sid}`));
+    W.assertAccepted(r, "inherit", up.name);
     const pm = P.readPm(down);
     assert.deepStrictEqual(pm.pml2, PML2);
-    assert.deepStrictEqual(pm.pml2_notices, NOTICES);
+    // #3056 p3: the carried notices are reported in the inherit's own turn, so they come over and are drained there.
+    assert.ok(String(r.context).includes("o/inh2") && String(r.context).includes("PM-z"), `the inherit output reports the carried notice: ${W.brief(r)}`);
+    assert.strictEqual(pm.pml2_notices, undefined, "the reported notice is no longer unread");
+    assert.ok((pm.seen_notifications || []).includes(NOTICES[0].id), "the reported notice is remembered as seen");
     assert.strictEqual(pml2Winner("o/inh1"), down, "the old generation still wins o/inh1");
     assert.strictEqual(pml2Winner("o/inh3"), down, "the mark did not come over");
     assert.strictEqual(pml2Winner("o/inh9"), null);

@@ -76,7 +76,10 @@ Each payload is `{name, active(sid), render(sid)}`:
   renders the same PM instructions + QCD-KPI block as SessionStart and PostCompact. It never rides the
   periodic output (#3056): PostCompact and a `source=compact` SessionStart arm it (`armOnce`, the
   sidecar's `pendingOnce`), and the next PostToolUse or UserPromptSubmit emits it once, in case the
-  compaction-time injection did not reach the model.
+  compaction-time injection did not reach the model. Duties over one part go whole into the
+  continuation queue; `render` then gives `false`, which drops the pending name with no output.
+- `pm-cont` (`queue`, #3056 p3): owns its store; every PostToolUse or UserPromptSubmit that the ledger
+  settles emits its next queued chunk, after the other payloads' text.
 
 #### Directive ledger
 

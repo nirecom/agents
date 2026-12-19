@@ -18,6 +18,8 @@ const savedCwd = process.cwd();
 process.chdir(neutral);
 process.env.CLAUDE_TRANSCRIPT_BASE_DIR = path.join(neutral, "transcripts");
 fs.mkdirSync(process.env.CLAUDE_TRANSCRIPT_BASE_DIR);
+// The writer's PM duties read the QCD-KPI ledger under AGENTS_STATE_DIR; pin it so the real ledger never leaks in.
+process.env.AGENTS_STATE_DIR = path.join(neutral, "agents-state");
 // On Windows the fake gh's sleeping grandchild (the forge-timeout cases) outlives its killed bash shim and
 // keeps `neutral` as its cwd until its 4 s sleep ends. Node 24's rmSync does not wait between retries on
 // EPERM, so the removal waits itself, bounded above that sleep.

@@ -18,7 +18,7 @@ function assign() {
     const { sid, tag } = active([5101]);
     const r = W.write(sid, P.wrapped("pm-add", "#5102 #5103 reason for adding"));
     W.assertAccepted(r, "add", tag);
-    assert.match(String(r.context), /ended=false/);
+    assert.match(String(r.context), /pm_archived=false/);
     const pm = P.readPm(sid);
     assert.deepStrictEqual(W.nums(pm).sort(), [5101, 5102, 5103]);
     assert.strictEqual(W.lastLog(pm).op, "add");
@@ -40,11 +40,11 @@ function assign() {
     assert.strictEqual(W.lastLog(pm).op, "remove");
     assert.strictEqual(pm.archived_at, null);
   });
-  test("A4 /pm-remove down to 0 issues archives the PM and says ended=true", () => {
+  test("A4 /pm-remove down to 0 issues archives the PM and says pm_archived=true", () => {
     const { sid, tag, id } = active([5401]);
     const r = W.write(sid, "/pm-remove #5401");
     W.assertAccepted(r, "remove", tag);
-    assert.match(String(r.context), /ended=true/);
+    assert.match(String(r.context), /pm_archived=true/);
     const pm = P.readPm(sid);
     assert.deepStrictEqual(W.nums(pm), []);
     assert.ok(typeof pm.archived_at === "string" && !Number.isNaN(Date.parse(pm.archived_at)), JSON.stringify(pm));

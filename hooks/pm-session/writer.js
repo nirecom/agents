@@ -8,7 +8,7 @@
 
 const path = require("path");
 const { classifyTypedSlashCommand } = require("../lib/typed-slash-command");
-const { NAMES, PM_STATE_SKILLS, skillMdPath } = require("./names");
+const { NAMES } = require("./names");
 const { parsePmInitArgs, parsePmAssignArgs } = require("../lib/session-name");
 const io = require("../workflow-state/state-io");
 const S = require("./schema");
@@ -17,10 +17,12 @@ const C = require("./writer-common");
 const { withPmLock, PM_LOCK_WAIT_MS } = require("./pm-lock");
 const { budgetOf, createHookBudget } = require("./budget");
 const { inherit, wantsInherit } = require("./inherit");
+const { ROUTES } = require("./routes");
+const { forgeKindFor, withSkillGuidance, withInbox, withDuties, withHandover } = require("./writer-output");
 
 const { refuse, labels } = C;
 const BIN = path.join(__dirname, "..", "..", "bin", "lib", "pm-state");
-const { forgeKindOf, walksSubIssueParents } = require("../../bin/lib/forge-kind");
+const { walksSubIssueParents } = require("../../bin/lib/forge-kind");
 
 function assertWritableGeneration(sid, pm, entries) {
   if (scan.isCurrentGeneration(sid, entries)) return;
@@ -112,19 +114,19 @@ function init(sid, args, now, ctx) {
   }
   const pm = {
     id, name, issues, objective: objective || null, current_since: now, upstream_session_id: null,
-    assignment_log: [{ at: now, op: "init", issues, reason: objective || S.REASON_UNSTATED }],
     sequence: { updated_at: null, tables: [], unverified: null }, archived_at: null,
   };
+  C.logAssignment(pm, { route: ROUTES.init, at: now, op: "init", issues, reason: objective || S.REASON_UNSTATED });
   assertAddable(issues, pm, [], entries, home, ctx);
   io.updateTopLevel(sid, (rec) => { if (S.hasPmMark(rec)) refuse("this session already has a PM."); rec.pm = pm; });
-  return result("init", pm, issues, Boolean(objective), warns, home);
+  return Object.assign(result("init", pm, issues, Boolean(objective), warns, home), { delivery: { route: ROUTES.init } });
 }
 
 function assign(op, sid, args, now, ctx) {
   const own = C.rawOf(sid);
   if (!S.hasPmMark(own)) refuse(`/pm-${op} needs a PM session; start one with /pm-init.`);
   const name = S.nameOf(own.pm);
-  if (!S.isActivePm(own)) refuse(`the PM ${name} has ended; an ended PM takes no change.`);
+  if (!S.isActivePm(own)) refuse(`the PM ${name} is archived; an archived PM takes no change.`);
   const parsed = parsePmAssignArgs(args);
   const home = ctx.home;
   const same = (a, b) => S.sameIssue(a, b, home);
@@ -157,9 +159,10 @@ function assign(op, sid, args, now, ctx) {
       const seq = rec.pm.sequence && typeof rec.pm.sequence === "object" ? rec.pm.sequence : null;
       if (seq) extra.sequence = Object.assign({}, seq, removeFromSequence(seq, refs, { homeRepo: home, at: now }));
     }
-    const log = (rec.pm.assignment_log || []).concat([{ at: now, op, issues: refs, reason }]);
-    rec.pm = Object.assign({}, rec.pm, extra, { issues: next, assignment_log: log, archived_at: next.length === 0 ? now : null });
-    out = rec.pm;
+    const pm = Object.assign({}, rec.pm, extra, { issues: next, archived_at: next.length === 0 ? now : null });
+    C.logAssignment(pm, { route: op === "add" ? ROUTES.add : ROUTES.remove, at: now, op, issues: refs, reason });
+    rec.pm = pm;
+    out = pm;
   });
   try { require("./pml2-notify").notifyAssign(op, refs, { id: out.id, name: S.nameOf(out) }, home, now); } catch (_) { /* advisory */ }
   return result(op, out, refs, Boolean(parsed.reason), won.length ? [`pml2_released=${won.join(" ")}: these repos have no PML2 now.`] : [], home);
@@ -190,10 +193,6 @@ function gate(sid, c) {
   return { st };
 }
 
-// forgeKindFor(origin, deps) -> the forge kind of the writer's home origin; deps.forgeKindOf is the test seam.
-// The overlap check and the inbox both follow it, so one writer run reads one forge kind.
-const forgeKindFor = (origin, deps) => ((deps && deps.forgeKindOf) || forgeKindOf)({ origin: origin || "" });
-
 // dispatch(hit, sid, nowMs, input, deps) -> the writer result of one PM command, run inside the PM lock.
 function dispatch(hit, sid, nowMs, input, deps) {
   const now = new Date(nowMs).toISOString();
@@ -202,58 +201,21 @@ function dispatch(hit, sid, nowMs, input, deps) {
   const migrationDone = C.migrationDone();
   require("../lib/temporary-migrations/pm-id-split").ensureLocal({ mode: "locked" });
   // --- END temporary: pm.tag → pm.id migration ---
+  // The 3 routes here that move a role away from a session tell the user of its stale name (S4).
+  const { withStaleNotice } = require("./stale-name-notice");
   if (hit.name === "resume-session") {
     const r = inherit(sid, hit.args, nowMs, input, deps);
-    return r ? { context: r.context, notice: r.notice } : {};
+    return r ? withStaleNotice({ context: r.context, notice: r.notice, delivery: r.delivery }, [r.delivery && r.delivery.handoverFrom]) : {};
   }
   const forgeKind = forgeKindFor(C.homeOriginOf(input, deps), deps);
   const ctx = { deps, budget: budgetOf(deps), home: C.homeRepoOf(input, deps), forgeKind, migrationDone };
   if (hit.name === "pm-init") return init(sid, hit.args, now, ctx);
   if (hit.name === "pm-add") return assign("add", sid, hit.args, now, ctx);
-  if (hit.name === "pm-remove") return assign("remove", sid, hit.args, now, ctx);
+  if (hit.name === "pm-remove") return withStaleNotice(assign("remove", sid, hit.args, now, ctx), [sid]);
   if (hit.name === "pm-rename") return require("./rename").rename(sid, hit.args, now, ctx);
   if (hit.name === "pm-promote") return require("./promote").promote(sid, hit.args, now, ctx);
-  if (hit.name === "pm-demote") return require("./promote").demote(sid, hit.args, now, ctx);
+  if (hit.name === "pm-demote") return withStaleNotice(require("./promote").demote(sid, hit.args, now, ctx), [sid]);
   return {};
-}
-
-// withSkillGuidance(r, name) -> r with the SKILL.md line added for a successful PM state command: a pasted
-// command is recorded here but never expanded, and the model's Skill call is refused (#3056).
-function withSkillGuidance(r, name) {
-  if (!r || r.block || !r.context || !PM_STATE_SKILLS.includes(name)) return r;
-  const line = `If the Skill tool refuses /${name}, Read ${skillMdPath(name)} and follow its procedure: the state is already recorded, so never ask the user to type the command again.`;
-  return Object.assign({}, r, { context: `${r.context}\n${line}` });
-}
-
-// withInbox(sid, r) -> r with the PM's inbox (#2942) appended to its context, run after the PM lock is
-// released; fail-open, so a failed inbox never changes the command's result. /pm-rename skips it. The inbox
-// reads the forge of the writer's home origin (input.cwd's).
-function withInbox(sid, r, name, input, deps) {
-  if (!r || r.block || !r.context || name === "pm-rename") return r;
-  try {
-    const home = C.homeOriginOf(input, deps);
-    // a home not judged GitHub hands null: the inbox then reads no forge.
-    const origin = forgeKindFor(home, deps) === "github" ? home : null;
-    const inbox = require("../../bin/lib/pm-notify/inbox");
-    const budget = budgetOf(deps);
-    const budgetMs = budget.limited ? budget.inboxMs() : inbox.DEFAULT_BUDGET_MS;
-    // An inherit hands pm.pml2_notices over unread, so the new generation reports them in its own next inbox.
-    const notices = name !== "resume-session";
-    const text = inbox.runInbox(sid, { budgetMs, drift: false, origin, spawnSync: deps && deps.spawnSync, notices });
-    return text ? Object.assign({}, r, { context: `${r.context}\n${text}` }) : r;
-  } catch (_) {
-    return r;
-  }
-}
-
-// withDuties(r) -> r with its PM duties block (r.pmFace, a promote to PML2's delta, #3056) added after the context,
-// the whole within the hook output budget (hooks/lib/hook-output-budget.js); pmFace never leaves the writer.
-function withDuties(r) {
-  if (!r || !r.pmFace) return r;
-  const { pmFace, ...rest } = r;
-  if (rest.block || !rest.context) return rest;
-  const { assembleWithinBudget } = require("../lib/hook-output-budget");
-  return Object.assign(rest, { context: assembleWithinBudget({ anchor: [], head: [rest.context], pm: pmFace }) });
 }
 
 // A call without deps.budget is one hook run that starts now; the hook entry hands its process-start budget.
@@ -276,7 +238,7 @@ function runPmWriter(input, given) {
     const wait = deps && Number.isFinite(deps.pmLockWaitMs) ? deps.pmLockWaitMs : PM_LOCK_WAIT_MS;
     const waitMs = Math.min(wait, deps.budget.left());
     const r = withSkillGuidance(withPmLock(() => dispatch(hit, sid, nowMs, input, deps), { waitMs }), hit.name);
-    return withDuties(withInbox(sid, r, hit.name, input, deps));
+    return withDuties(sid, withInbox(sid, withHandover(sid, r, input, deps), hit.name, input, deps), input, deps);
   } catch (e) {
     const r = C.lockRefusal(e);
     if (r instanceof C.Refusal) return { block: `[pm-session] /${hit.name} refused: ${r.message}` };

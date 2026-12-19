@@ -5,7 +5,8 @@
 //   ack:    [peer-ack v1] ack-of=<msg-id> session=<id>
 //   heading: [peer-ack-heading v1] ack-of=<msg-id> heading=<h3 of the applied duty heading>   (#3171)
 
-const REPLY_KINDS = ["session-id", "ref", "name", "from"];
+// "address": the sender's own uds: messaging address (find-peer stage 0, #3056 p3).
+const REPLY_KINDS = ["session-id", "ref", "name", "from", "address"];
 const SID = "[A-Za-z0-9_-]+";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const PM_ISSUES_RE = /^[A-Za-z0-9_./-]*#[1-9][0-9]*(?:,[A-Za-z0-9_./-]*#[1-9][0-9]*)*$/;

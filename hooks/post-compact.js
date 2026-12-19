@@ -128,7 +128,7 @@ try {
   // is also armed to ride the next turn once, in case this output does not reach the model (#3056).
   try { require("./lib/periodic-reinject").armOnce(sessionId, ["pm"]); } catch (_e) { /* fail-open */ }
 
-  console.log(JSON.stringify({ additionalContext: require("./lib/hook-output-budget").finishOutput(lines, anchorCount, pm) }));
+  console.log(JSON.stringify({ additionalContext: require("./lib/hook-output-budget").finishOutput(lines, anchorCount, pm, sessionId) }));
 } catch (e) {
   console.log("{}");
 }

@@ -4,7 +4,8 @@
 // Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, issue-3056
 // #3056 T7: the session name heads "[PML2]" while the PM is PML2 of some repo and "[PM]" otherwise, and follows every
 // operation that changes the level on the next prompt: promote / demote, the removed side of a promote, /pm-rename,
-// resume (new generation PML2, old generation PML1 via successor_session_id), /pm-remove that archives the PM; and
+// resume (new generation PML2, old generation [PML2-retired] via successor_session_id), /pm-remove that archives the
+// PM ([PML2-retired], S3 of p3); and
 // `bin/session-name --kind pm` prints the name the hook gives.
 // TL3 gap: a real Claude Code host applying sessionTitle is not exercised; title.run's return value is the name.
 
@@ -45,6 +46,7 @@ const nameNow = (sid) => T().run({ session_id: sid, hook_event_name: "UserPrompt
 const head = (name) => (typeof name === "string" ? name.split(" ")[0] : name);
 const PML2 = "[PML2]";
 const PML1 = "[PM]";
+const PML2_RETIRED = "[PML2-retired]";
 
 caseBegin("pm-level-name-promote-demote", "hooks/user-prompt-submit-issue-title/title.js");
 test("T7-1 promote gives [PML2] on the next prompt; demote gives [PM] back", () => world(() => {
@@ -85,7 +87,8 @@ test("T7-3 /pm-rename on a PML2 keeps the [PML2] head with the new name", () => 
 caseEnd();
 
 caseBegin("pm-level-name-resume", "hooks/pm-session/inherit.js");
-test("T7-4 resume: the new generation heads [PML2], the old one [PM], and the upstream records successor_session_id", () => world(() => {
+// S3 (#3056 p3): the old generation is retired{pml2} (its own pm.pml2 still names o/x), so it heads [PML2-retired], not [PM].
+test("T7-4 resume: the new generation heads [PML2], the old one [PML2-retired], and the upstream records successor_session_id", () => world(() => {
   const a = pm("PM-a", rec({ "o/x": 1 }));
   assert.strictEqual(head(nameNow(a.sid)), PML2);
   const d = W.nextSid();
@@ -94,18 +97,19 @@ test("T7-4 resume: the new generation heads [PML2], the old one [PM], and the up
   ok(run(d, "resume-session", `--from ${a.sid}`));
   assert.strictEqual(pmOf(a.sid).successor_session_id, d, JSON.stringify(pmOf(a.sid)));
   assert.strictEqual(head(nameNow(d)), PML2);
-  assert.strictEqual(head(nameNow(a.sid)), PML1);
+  assert.strictEqual(head(nameNow(a.sid)), PML2_RETIRED);
 }));
 caseEnd();
 
 caseBegin("pm-level-name-archived", "hooks/user-prompt-submit-issue-title/level.js");
-test("T7-5 /pm-remove that archives a PML2 PM gives [PM] (the archived PM keeps its pml2 key)", () => world(() => {
+// S3 (#3056 p3): the archived PM is retired{pml2} (it keeps its pml2 key), so it heads [PML2-retired], not [PM].
+test("T7-5 /pm-remove that archives a PML2 PM gives [PML2-retired] (the archived PM keeps its pml2 key)", () => world(() => {
   const a = pm("PM-a", rec({ "o/x": 1 }));
   assert.strictEqual(head(nameNow(a.sid)), PML2);
   const issue = pmOf(a.sid).issues[0].number;
   ok(run(a.sid, "pm-remove", `#${issue} done`));
   assert.ok(pmOf(a.sid).archived_at, "the PM was not archived");
-  assert.strictEqual(head(nameNow(a.sid)), PML1);
+  assert.strictEqual(head(nameNow(a.sid)), PML2_RETIRED);
 }));
 caseEnd();
 

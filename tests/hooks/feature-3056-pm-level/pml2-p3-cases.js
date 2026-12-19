@@ -20,7 +20,7 @@ const MARGIN = ["kpi-margin-3228", "SOFT", 99];
 
 // cases({X, B}) -> {floor, margin}; X is the dispatcher's B.make(TMP) world.
 module.exports = function cases({ X, B }) {
-  const { LIMIT, POINTER, OVER_RE, bytes, sectionLines, bigLedgerSpec, ledger1208Spec, brief } = B;
+  const { LIMIT, POINTER, TEASER, OVER_RE, bytes, sectionLines, bigLedgerSpec, ledger1208Spec, brief } = B;
   const PM_BODY = sectionLines("PM session", "Session start");
   const DELTA = sectionLines("PML2 delta", "Session start");
   const SOFT_DUTY = DELTA.filter((l) => /\bSOFT\b/.test(l));
@@ -35,11 +35,17 @@ module.exports = function cases({ X, B }) {
     if (!seen.has(key)) {
       const base = LEDGERS[name]();
       const ledger = margin ? (base || []).concat([MARGIN]) : base;
-      seen.set(key, X.hook(X.scenario({ level: "pml2", issues: 4, ledger, ui: 0, inbox: 0 }), file, event));
+      const sc = X.scenario({ level: "pml2", issues: 4, ledger, ui: 0, inbox: 0 });
+      const r = X.hook(sc, file, event);
+      // #3056 p3 S1: session-start.js prints part 0 (minimal form + parts notice); the body lines come in the slot
+      // parts of the same event, so r.all (part 0 + slots) is what reaches the session in that event.
+      const m = file === "session-start.js" ? r.ctx.match(B.PARTS_NOTICE_RE) : null;
+      r.all = m ? [r.ctx].concat(X.slots(sc, event, undefined, Number(m[1])) || []).join("\n") : r.ctx;
+      seen.set(key, r);
     }
     return seen.get(key);
   }
-  const keptBody = (r) => PM_BODY.filter((l) => r.ctx.includes(l)).length;
+  const keptBody = (r) => PM_BODY.filter((l) => r.all.includes(l)).length;
 
   function floor() {
     test("the SSOT md's PML2 delta (Session start) has a SOFT duty line (#3228 p3-8)", () => {
@@ -87,11 +93,22 @@ module.exports = function cases({ X, B }) {
         });
       }
     }
-    // Counterpart: the 8192 budget is still the one that cuts; a cut PM block ends in the pointer (option B keeps it).
-    test("counterpart: with the big ledger the PM block is cut and ends in the pointer line", () => {
-      const r = run("session-start.js", "SessionStart", "big", false);
-      assert.ok(r.lines.includes(POINTER), brief(r));
+    // Counterpart: the 8192 budget is still the one that cuts. The queue is free here, so the cut rest is queued and the
+    // PM block ends in the teaser, not the pointer (#3056 p3: POINTER only when the arm fails, see T3). post-compact.js
+    // keeps that budget cut; session-start.js prints part 0 alone (S1) and ends in the parts notice.
+    test("counterpart: with the big ledger the PM block is cut, the rest queued, and the block ends in the teaser", () => {
+      const r = run("post-compact.js", "PostCompact", "big", false);
+      const last = B.pmBlock(r.ctx).split("\n").filter((l) => l.trim()).pop();
+      assert.strictEqual(last, TEASER, `not ended by the teaser: ${brief(r)}`);
+      assert.ok(!r.lines.includes(POINTER), `POINTER although the rest was queued: ${brief(r)}`);
       assert.ok(keptBody(r) < PM_BODY.length, "nothing was cut under the big ledger");
+    });
+    test("counterpart: session-start.js with the big ledger ends part 0 in the parts notice, and part 0 + slots carry every body line", () => {
+      const r = run("session-start.js", "SessionStart", "big", false);
+      const last = B.pmBlock(r.ctx).split("\n").filter((l) => l.trim()).pop();
+      assert.match(last, B.PARTS_NOTICE_RE, `part 0 not ended by the parts notice: ${brief(r)}`);
+      assert.ok(!r.lines.includes(POINTER), `POINTER although the parts were queued: ${brief(r)}`);
+      assert.strictEqual(keptBody(r), PM_BODY.length, `the event lost body lines: ${keptBody(r)}/${PM_BODY.length}`);
     });
   }
 

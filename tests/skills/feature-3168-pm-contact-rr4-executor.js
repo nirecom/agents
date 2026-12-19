@@ -75,11 +75,14 @@ test("3222 T2: PPC-1 runs pm-state owner --issue and branches on its result (CP-
   assert.match(s, /pm-pre-pr-contact\.owner-unresolved/, s);
   assert.doesNotMatch(s, /from-session|pm-issues/, s);
 });
-test("3222 T3: PPC-2 matches the ListAgents name by PM_NAME_PREFIX_RE and the ` sid-` suffix of the owner's session_id, not by an issue number", () => {
+// #3056 p3 S3: PPC-2 judges the owner by `bin/pm-state role` (find-peer only for pml1/pml2); the name prefix rule is gone.
+test("3222 T3: PPC-2 asks bin/pm-state role for the owner's session_id and drops the name prefix rule, not by an issue number", () => {
   const s = ppc(2);
   assert.ok(s, "no ## PPC-2 section");
-  assert.match(s, /PM_NAME_PREFIX_RE/, s);
-  assert.match(s, /` sid-`/, s);
+  assert.match(s, /pm-state"? role/, s);
+  assert.match(s, /pml1/, s);
+  assert.match(s, /pml2/, s);
+  assert.doesNotMatch(s, /PM_NAME_PREFIX_RE/, s);
   assert.match(s, /session_id/, s);
   assert.match(s, /pm-pre-pr-contact\.pm-missing/, s);
   assert.doesNotMatch(s, /first number|from-session|pm-issues/, s);

@@ -161,7 +161,7 @@ function sequenceRefusal(r, home) {
 function ownPm(sid, entries) {
   const me = entries.find((e) => e.session_id === sid);
   if (!me) fail(1, `set-sequence refused: session ${sid} is not a PM session`);
-  if (me.pm.archived_at) fail(1, `set-sequence refused: the PM ${S.nameOf(me.pm)} has ended; an ended PM takes no sequence`);
+  if (me.pm.archived_at) fail(1, `set-sequence refused: the PM ${S.nameOf(me.pm)} is archived; an archived PM takes no sequence`);
   if (!scan.isCurrentGeneration(sid, entries)) {
     const cur = scan.currentOf(S.pmKeyOf(me.pm), entries);
     fail(1, `set-sequence refused: stale-generation: session ${sid} is an old generation of ${S.nameOf(me.pm)}; write from the current one, ${cur ? cur.session_id : "(unknown)"}`);
@@ -246,6 +246,11 @@ const COMMANDS = {
   show,
   owner,
   list,
+  // role --session <sid> -> ROLE=pml2|pml1|retired|workflow (+ LEVEL= for retired), from the PM state alone (#3056 p3 S3).
+  role: (argv) => {
+    const r = require(path.join(HOOKS, "pm-session", "role")).roleOf(sessionOf(parseFlags(argv, ["session"])));
+    return { lines: [`ROLE=${r && typeof r === "object" ? r.role : r}`].concat(r && typeof r === "object" ? [`LEVEL=${r.level}`] : []) };
+  },
   pml2: (argv, d) => PML2.pml2Command(argv, { parseFlags, fail, homeRepo: homeRepoOf(d) }),
   "set-sequence": setSequence,
   "set-reason": setReason,
@@ -272,7 +277,7 @@ function main(argv, deps) {
   const err = d.err || ((s) => process.stderr.write(s));
   try {
     const cmd = COMMANDS[argv[0]];
-    if (!cmd) fail(2, `usage: ${TOOL} show|owner|list|pml2|set-sequence|set-reason|migrate-ids|migration-status …`);
+    if (!cmd) fail(2, `usage: ${TOOL} show|owner|list|role|pml2|set-sequence|set-reason|migrate-ids|migration-status …`);
     const res = cmd(argv.slice(1), d);
     if (res && Array.isArray(res.lines)) {
       out(`${res.lines.join("\n")}\n`);

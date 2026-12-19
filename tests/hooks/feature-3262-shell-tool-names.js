@@ -21,7 +21,7 @@ const SETTINGS = JSON.parse(fs.readFileSync(path.join(ROOT, "settings.json"), "u
 const EXPECTED_SHELL = ["Bash", "runInTerminal", "runCommands", "PowerShell", "Monitor"];
 // Every non-shell tool token a hook matcher may name; `mcp__` tokens are non-shell by prefix.
 const NON_SHELL = ["AskUserQuestion", "Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "editFiles", "NotebookEdit",
-  "Skill", "SendUserFile", "Agent", "Task", "WebFetch", "EnterWorktree", "ExitWorktree"];
+  "Skill", "SendUserFile", "Agent", "Task", "WebFetch", "EnterWorktree", "ExitWorktree", "ListAgents"];
 const EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure"];
 
 function shellNames() {

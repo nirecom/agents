@@ -52,14 +52,28 @@ function aborted(sid, state) {
   };
 }
 
+const ACTIVE = "This is a PM session: it has no workflow steps and no session-close. Take no workflow action; the issue list changes only when the user types /pm-add or /pm-remove.";
+const ENDED = "This PM session has ended (archived). Take no workflow action; start new work in a new session.";
+
+// retiredHint(sid, raw) -> the wording for a PM session that is no longer the current one (#3056 p3 R2-4), or null
+// to keep the archived-or-active wording; roleOf failing keeps it too.
+function retiredHint(sid, raw) {
+  if (raw.pm.archived_at) return null;
+  let r;
+  try { r = require(HOOKS + "/pm-session/role").roleOf(sid); } catch (_e) { return null; }
+  if (!r || typeof r !== "object" || r.role !== "retired") return null;
+  const next = raw.pm.successor_session_id;
+  return next
+    ? `This PM session was handed over to session ${next}; it is no longer a PM session. Take no workflow action; start new work in a new session.`
+    : "This session is no longer the current PM session (a later session holds this PM). Take no workflow action; start new work in a new session.";
+}
+
 // #2941: a PM session has no workflow; the paused is non-resumable (no RESUME sentinel applies).
 function pmSession(sid) {
   const pm = require(HOOKS + "/pm-session/schema");
   const raw = require(HOOKS + "/workflow-state/state-io").readRawState(sid);
   if (!pm.hasPmMark(raw)) return null;
-  const hint = pm.isActivePm(raw)
-    ? "This is a PM session: it has no workflow steps and no session-close. Take no workflow action; the issue list changes only when the user types /pm-add or /pm-remove."
-    : "This PM session has ended (archived). Take no workflow action; start new work in a new session.";
+  const hint = retiredHint(sid, raw) || (pm.isActivePm(raw) ? ACTIVE : ENDED);
   return { action: "paused", skill: "", reason: "pm-session", hint };
 }
 

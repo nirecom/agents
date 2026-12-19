@@ -301,8 +301,13 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   re-runs the failed command (#2221). See [../shell-snapshot-repair.md](../shell-snapshot-repair.md)
 - `session-start.js` (SessionStart) — inherits prior session's workflow steps if cwd+branch match found in transcript (see
   [workflow.md — Session ID flow](../workflow.md)); otherwise creates fresh state; outputs
-  `additionalContext` containing session_id, every step status, and a `NEXT ACTION:` line
-  from next-step (`bin/workflow/next-step`); runs zombie cleanup; repairs Windows-form shell snapshots
+  `hookSpecificOutput.additionalContext` (a top-level `additionalContext` never reaches the model)
+  containing session_id, every step status, and a `NEXT ACTION:` line from next-step (`bin/workflow/next-step`); runs zombie cleanup; repairs Windows-form shell snapshots
+- `session-start-peer-address.js` (SessionStart, every source) — writes the peer address record from
+  `CLAUDE_CODE_MESSAGING_SOCKET` and the session epoch that bounds the peer ref ledger (#3056 p3); prints
+  nothing, fail-open. Staged resolution: [destination-resolution.md §2a](../../cross-session-messaging/destination-resolution.md)
+- `post-tool-use-peer-ref.js` (PostToolUse, matcher `ListAgents`) — records this session's ListAgents ref
+  from the own-session line of the result into the peer ref ledger (#3056 p3); prints nothing, fail-open
 - `post-compact.js` (PostCompact) — re-injects session_id into conversation context after
   compaction so the transcript retains the marker for future inheritance lookups
 - `instructions-loaded-audit.js` (InstructionsLoaded) — classifies ONE loaded instruction
@@ -406,6 +411,9 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   Titles come from the forge tracker (`issueTitle`), cached in `<first_session_id>.control/issue-title.json` (a session
   without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the last manual name (re-read past a hashed anchor, #3026). A `work`/`pm` name is emitted when it differs from `last_emitted`;
   the `none` name of a session with no issue only while no manual name exists, so a later `/rename` stays. Fail-open: errors emit `{}`.
+- `pm-duties-slot.js <k>` (SessionStart, UserPromptSubmit; k = 1..3, one registration each) — prints part k of the
+  PM duties in the same event as part 0 (#3056 p3), gated only on facts that event's writes do not change; prints
+  nothing otherwise. Split delivery, gate and backstop: [pm-level.md](../../cross-session-messaging/pm-level.md).
 - `record-off-skill-invocation.js` (UserPromptSubmit) — records PROVENANCE for the EMERGENCY OFF
   escape hatch (#1780). `UserPromptSubmit` is an event the model cannot trigger, so a marker written
   from it is evidence the human acted: a prompt invoking `/enforce-workflow-off` writes

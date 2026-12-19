@@ -9,6 +9,7 @@ const cp = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { gitInit } = require("../../lib/harness");
+const { contextOf } = require("../../lib/hook-context");
 const P = require("../../lib/pm-state-fixture");
 
 const ROOT = P.ROOT;
@@ -168,13 +169,22 @@ function makeWorld(S, name) {
   };
   // hook(file, sid, event, extra, over) -> {code, err, ctx}: the hook's additionalContext ("" when absent);
   // over (optional) replaces hook input fields, e.g. {source: "startup"}.
-  W.hook = (file, sid, event, extra, over) => {
+  // args (optional) are the hook's argv after its path, e.g. ["1"] for hooks/pm-duties-slot.js part 1 (#3056 p3 S1).
+  W.hook = (file, sid, event, extra, over, args) => {
     const base = { session_id: sid, hook_event_name: event, source: event === "SessionStart" ? "resume" : undefined, cwd: S.repo, transcript_path: path.join(S.transcripts, `${sid}.jsonl`) };
     const input = JSON.stringify(Object.assign(base, over));
-    const r = spawn([path.join(ROOT, "hooks", file)], extra, input);
-    let ctx = "";
-    try { const j = JSON.parse(r.out.trim() || "{}"); const h = j.hookSpecificOutput || j; ctx = typeof h.additionalContext === "string" ? h.additionalContext : ""; } catch (_) { ctx = ""; }
-    return Object.assign(r, { ctx });
+    const r = spawn([path.join(ROOT, "hooks", file), ...(args || [])], extra, input);
+    return Object.assign(r, { ctx: contextOf(file, event, r.out) });
+  };
+  // eventCtx(file, sid, event, extra, over) -> W.hook's result whose ctx also carries, for session-start.js, the
+  // pm-duties-slot.js parts 1..n its part 0 announces (`parts 1..n (set=…)`): the body of the duties now comes in the
+  // slot outputs of the same event (#3056 p3 S1), so a test of what a SessionStart delivers reads part 0 + slots.
+  W.eventCtx = (file, sid, event, extra, over) => {
+    const r = W.hook(file, sid, event, extra, over);
+    const m = file === "session-start.js" ? /parts 1\.\.(\d+) \(set=[0-9a-f]{12}\)/.exec(r.ctx) : null;
+    if (!m) return r;
+    const parts = Array.from({ length: Number(m[1]) }, (_, i) => W.hook("pm-duties-slot.js", sid, event, extra, over, [String(i + 1)]).ctx);
+    return Object.assign(r, { ctx: [r.ctx].concat(parts).join("\n") });
   };
   return W;
 }

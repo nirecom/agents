@@ -227,9 +227,57 @@ function judgeRequestWrite(input) {
   return n.ok ? { ok: true, reason: "", pmSid, round: n.round + 1 } : refuse(n.reason);
 }
 
+// auditRetargetRefusal(audit, runId, oldSids) -> null when the run's PM destination may move to the next
+// generation, else the reason: only a pending pre-confirm run, not a fallback, addressed to an old sid.
+function auditRetargetRefusal(audit, runId, oldSids) {
+  if (typeof runId !== "string" || !/^run-[0-9]+$/.test(runId)) return "invalid-run-id";
+  if (!audit || audit.audit_run_id !== runId) return "run-mismatch";
+  if (audit.audit_phase !== "pending" && audit.audit_phase !== "in_progress") return "run-not-pending";
+  const ledger = Array.isArray(audit.ledger) ? audit.ledger.find((e) => e && e.id === runId) : null;
+  if (!String((ledger && ledger.cause) || audit.audit_cause || "").startsWith("pre-confirm:")) return "not-pre-confirm";
+  if (isFallbackRun(audit.findings, runId)) return "fallback-run";
+  const dest = destOfRun(audit.findings, runId);
+  if (!dest) return "no-destination";
+  return oldSids.has(dest) ? null : "not-old-destination";
+}
+
+// reviewRetargetRefusal(st, oldSids) -> null when the open request of the current round may move, else the reason.
+function reviewRetargetRefusal(st, oldSids) {
+  if (!st.request) return "no-request";
+  if (st.userRow) return "user-decided";
+  if (st.pmRow) return "already-written";
+  return oldSids.has(destOfRequest(st.request)) ? null : "not-old-destination";
+}
+
+// retargetReviewRequest(targetSid, oldSids, newSid) -> {ok, reason}: re-addresses the open request of the
+// current round to newSid with a same-round request row; judged again under the record lock.
+function retargetReviewRequest(targetSid, oldSids, newSid) {
+  if (!isSid(targetSid) || !isSid(newSid) || !(oldSids instanceof Set) || oldSids.has(newSid)) return refuse("invalid-sid");
+  let st;
+  try {
+    if (!require("fs").existsSync(store().files(targetSid, FORMAT).record)) return refuse("no-record");
+    st = roundState(readPmRows(targetSid));
+  } catch (e) { return refuse(`record-unreadable: ${e.message}`); }
+  const why = reviewRetargetRefusal(st, oldSids);
+  if (why) return refuse(why);
+  const req = st.request;
+  const row = store().appendRow({
+    sid: targetSid, format: FORMAT, exit: null, counter_round: req.counter_round, verdict: VERDICT_REQUESTED,
+    source: SOURCE_REQUEST_PREFIX + newSid, run_id: req.run_id, fingerprint: req.fingerprint,
+    writer_sid: req.state_sid, state_sid: req.state_sid, untilSeq: null,
+    skipIf: (parsed) => {
+      const s = roundState(parsed.filter((r) => r && typeof r === "object"));
+      const w = reviewRetargetRefusal(s, oldSids);
+      return w || s.round !== st.round ? { skipped: w || "round-moved" } : null;
+    },
+  });
+  return row && row.skipped ? refuse(row.skipped) : { ok: true, reason: "" };
+}
+
 module.exports = {
   REPORTER_DEST, REPORTER_FALLBACK, SOURCE_REQUEST_PREFIX, SOURCE_USER, SOURCE_USER_PR_UNCONFIRMED, SOURCE_PM,
   PR_RUN_PREFIX, FORMAT, VERDICT_REQUESTED, SID_RE, FP_RE,
-  destFinding, fallbackFinding, destOfRun, isFallbackRun, runTokenOf, pmCandidatesOf,
+  destFinding, fallbackFinding, destOfRun, destOfRequest, isFallbackRun, runTokenOf, pmCandidatesOf,
   readPmRows, roundState, nextRoundAllowed, judgePmWrite, judgeRequestWrite,
+  auditRetargetRefusal, reviewRetargetRefusal, retargetReviewRequest,
 };

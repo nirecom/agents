@@ -7,6 +7,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { noNewFailures } = require("../../lib/case-verdict");
+const { contextOf } = require("../../lib/hook-context");
 
 const ROOT = path.join(__dirname, "..", "..", "..");
 const HEADER = "[user-instructions]";
@@ -70,9 +71,10 @@ function setup() {
     const e = Object.assign({}, process.env, { HOME: F.HOME, USERPROFILE: F.HOME, CLAUDE_PROJECT_DIR: F.PROJECT, CONV_LANG: "japanese" }, env || {});
     const r = spawnSync(process.execPath, [path.join(F.COPY, "hooks", hook)], { input, cwd: F.PROJECT, env: e, encoding: "utf8", timeout: 90000 });
     if (r.error || r.status !== 0) throw new Error(`${hook} exit=${r.status} err=${r.error} stderr=${String(r.stderr).slice(0, 300)}`);
-    const j = JSON.parse(String(r.stdout).trim() || "{}");
-    const h = j.hookSpecificOutput || j;
-    return typeof h.additionalContext === "string" ? h.additionalContext : "";
+    const out = String(r.stdout).trim() || "{}";
+    const ctx = contextOf(hook, JSON.parse(input).hook_event_name, out);
+    if (ctx === "" && out !== "{}") throw new Error(`${hook} printed no context the model receives: ${out.slice(0, 300)}`);
+    return ctx;
   };
   F.ev = (sid, name) => JSON.stringify({ session_id: sid, hook_event_name: name, source: "startup", prompt: "hi", cwd: F.PROJECT, transcript_path: path.join(F.TRANSCRIPTS, `${sid}.jsonl`) });
 

@@ -8,16 +8,15 @@
 echo ""
 echo "=== H. additionalDirectories detection tests ==="
 
-TMPDIR_PRIMARY_UNIX=$(mktemp -d)
-TMPDIR_SIBLING_UNIX=$(mktemp -d)
+# All under TMPDIR_BASE, so the EXIT trap in _setup.sh cleans them up.
+TMPDIR_PRIMARY_UNIX="$TMPDIR_BASE/h-primary"
+TMPDIR_SIBLING_UNIX="$TMPDIR_BASE/h-sibling"
+FAKE_HOME_UNIX="$TMPDIR_BASE/h-home"
+mkdir -p "$TMPDIR_PRIMARY_UNIX" "$TMPDIR_SIBLING_UNIX" "$FAKE_HOME_UNIX/.claude"
 # Convert to Windows-native paths for Node.js (Git Bash /tmp/ is not visible to Node)
-if command -v cygpath >/dev/null 2>&1; then
-  TMPDIR_PRIMARY_WIN="$(cygpath -w "$TMPDIR_PRIMARY_UNIX")"
-  TMPDIR_SIBLING_WIN="$(cygpath -w "$TMPDIR_SIBLING_UNIX")"
-else
-  TMPDIR_PRIMARY_WIN="$TMPDIR_PRIMARY_UNIX"
-  TMPDIR_SIBLING_WIN="$TMPDIR_SIBLING_UNIX"
-fi
+TMPDIR_PRIMARY_WIN="$(to_win_path "$TMPDIR_PRIMARY_UNIX")"
+TMPDIR_SIBLING_WIN="$(to_win_path "$TMPDIR_SIBLING_UNIX")"
+FAKE_HOME_WIN="$(to_win_path "$FAKE_HOME_UNIX")"
 # Normalize backslashes → forward slashes for JSON and comparison
 TMPDIR_PRIMARY_JS="${TMPDIR_PRIMARY_WIN//\\//}"
 TMPDIR_SIBLING_JS="${TMPDIR_SIBLING_WIN//\\//}"
@@ -31,30 +30,15 @@ git -C "$TMPDIR_PRIMARY_UNIX" -c core.hooksPath= commit --allow-empty -q -m "ini
 git -C "$TMPDIR_SIBLING_UNIX" init -q
 git -C "$TMPDIR_SIBLING_UNIX" -c core.hooksPath= commit --allow-empty -q -m "init"
 
-# Temporarily replace settings.json with a mock that lists only the sibling.
-# findAdditionalDirectories() reads ~/.claude/settings.json first, then falls back to
-# agents/settings.json — so mock both to ensure the test environment is deterministic
-# regardless of whether ~/.claude/settings.json is an installed file or a symlink.
-HOOKS_DIR="$(dirname "$HOOK_UNIX")"
-AGENTS_ROOT="$(dirname "$HOOKS_DIR")"
-REAL_SETTINGS="$AGENTS_ROOT/settings.json"
-MOCK_SETTINGS="$AGENTS_ROOT/settings.json.bak"
-cp "$REAL_SETTINGS" "$MOCK_SETTINGS"
-printf '{"permissions":{"additionalDirectories":["%s"]}}' "$TMPDIR_SIBLING_JS" > "$REAL_SETTINGS"
-
-CLAUDE_SETTINGS="$HOME/.claude/settings.json"
-CLAUDE_SETTINGS_BAK=""
-if [ -e "$CLAUDE_SETTINGS" ] && [ ! -L "$CLAUDE_SETTINGS" ]; then
-  CLAUDE_SETTINGS_BAK="$CLAUDE_SETTINGS.test-bak.$$"
-  mv "$CLAUDE_SETTINGS" "$CLAUDE_SETTINGS_BAK"
-  printf '{"permissions":{"additionalDirectories":["%s"]}}' "$TMPDIR_SIBLING_JS" > "$CLAUDE_SETTINGS"
-fi
+# findAdditionalDirectories() reads <os.homedir()>/.claude/settings.json first, so a fake
+# home passed to the node calls is enough; the real settings files are never touched.
+printf '{"permissions":{"additionalDirectories":["%s"]}}' "$TMPDIR_SIBLING_JS" > "$FAKE_HOME_UNIX/.claude/settings.json"
 
 # H1: primary has staged changes → return primary
 touch "$TMPDIR_PRIMARY_UNIX/file.txt"
 git -C "$TMPDIR_PRIMARY_UNIX" add file.txt
 result=$(
-  CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
+  HOME="$FAKE_HOME_UNIX" USERPROFILE="$FAKE_HOME_WIN" CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { resolveRepoDir } = require(process.env.HOOK_PATH);
@@ -75,7 +59,7 @@ fi
 touch "$TMPDIR_SIBLING_UNIX/file.txt"
 git -C "$TMPDIR_SIBLING_UNIX" add file.txt
 result=$(
-  CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
+  HOME="$FAKE_HOME_UNIX" USERPROFILE="$FAKE_HOME_WIN" CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { resolveRepoDir } = require(process.env.HOOK_PATH);
@@ -94,7 +78,7 @@ fi
 
 # H3: nothing staged → return primary (fallback)
 result=$(
-  CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
+  HOME="$FAKE_HOME_UNIX" USERPROFILE="$FAKE_HOME_WIN" CLAUDE_PROJECT_DIR="$TMPDIR_PRIMARY_JS" HOOK_PATH="$HOOK_WIN" run_with_timeout node --input-type=module <<'EOF'
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { resolveRepoDir } = require(process.env.HOOK_PATH);
@@ -109,10 +93,3 @@ else
   FAIL=$((FAIL + 1))
   ERRORS+=("H3: nothing staged -> fallback to primary")
 fi
-
-# Restore real settings.json
-mv "$MOCK_SETTINGS" "$REAL_SETTINGS"
-if [ -n "$CLAUDE_SETTINGS_BAK" ]; then
-  mv "$CLAUDE_SETTINGS_BAK" "$CLAUDE_SETTINGS"
-fi
-rm -rf "$TMPDIR_PRIMARY_UNIX" "$TMPDIR_SIBLING_UNIX"

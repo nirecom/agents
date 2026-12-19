@@ -20,7 +20,11 @@ ss_run() {
   printf '{"session_id":"ss-sid-%s","source":"%s","transcript_path":"%s"}' "$SS_N" "$2" "${3:-}" > "$SS_OUT.in"
   HOME="$1" USERPROFILE="$1" run_with_timeout 30 node "$SESSION_START_HOOK" < "$SS_OUT.in" > "$SS_OUT" 2> "$SS_OUT.err"
   SS_RC=$?
-  SS_CTX="$(json_get "$SS_OUT" additionalContext)"
+  ss_read
+}
+# ss_read — SS_CTX = the context the model receives from SS_OUT (empty when none); SS_LINES = its snapshot lines.
+ss_read() {
+  SS_CTX="$(node "$SCRIPT_CHECKOUT_ROOT/tests/lib/hook-context.js" session-start.js SessionStart < "$SS_OUT" || true)"
   SS_LINES="$(printf '%s\n' "$SS_CTX" | grep -iE 'snapshot|PATH has been repaired' || true)"
 }
 ss_home() { SS_N=$((SS_N + 1)); SS_H="$SNAP_TMP/ss-home-$SS_N"; SS_D="$SS_H/.claude/shell-snapshots"; mkdir -p "$SS_D"; }
@@ -71,11 +75,10 @@ SS_N=$((SS_N + 1)); SS_OUT="$SNAP_TMP/ss-out-$SS_N"
 printf '{"session_id":"ss-sid-%s","source":"startup","transcript_path":""}' "$SS_N" > "$SS_OUT.in"
 run_no_cygpath "$SS_H" "$SESSION_START_HOOK" < "$SS_OUT.in" > "$SS_OUT" 2> "$SS_OUT.err"
 SS_RC=$?
-SS_CTX="$(json_get "$SS_OUT" additionalContext)"
-SS_LINES="$(printf '%s\n' "$SS_CTX" | grep -iE 'snapshot|PATH has been repaired' || true)"
+ss_read
 ss_check "no cygpath: rc 0, snapshot bytes unchanged" '[ "$SS_RC" -eq 0 ] && cmp -s "$F" "$SNAP_TMP/ss-nocyg.orig"'
 ss_check "no cygpath: WARNING names cygpath-unavailable and the file" 'printf "%s" "$SS_LINES" | grep -q "WARNING (shell snapshot): 1 snapshot(s) not rewritten (windows-form, cygpath-unavailable)" && printf "%s" "$SS_LINES" | grep -qF "${F##*/}"'
-ss_check "no cygpath: no repaired or confirmed sentence" '! printf "%s" "$SS_LINES" | grep -qF "PATH has been repaired" && ! printf "%s" "$SS_LINES" | grep -qF "exited with code 127"'
+ss_check "no cygpath: no repaired or confirmed sentence" '[ -n "$SS_CTX" ] && ! printf "%s" "$SS_LINES" | grep -qF "PATH has been repaired" && ! printf "%s" "$SS_LINES" | grep -qF "exited with code 127"'
 
 # Healthy only (including the real-world shape with C:\repo\dotfiles/bin mid-PATH): silent.
 ss_home
@@ -83,7 +86,7 @@ H1="$SS_D/$(ss_name 60000 h1)"; snap_write "$SS_D" "${H1##*/}" '/c/WINDOWS/Syste
 H2="$SS_D/$(ss_name 50000 h2)"; snap_write "$SS_D" "${H2##*/}" '/usr/bin:/bin'
 cp "$H1" "$SNAP_TMP/ss-h1.orig"
 ss_run "$SS_H" startup
-ss_check "healthy only: no snapshot WARNING, file unchanged" '[ "$SS_RC" -eq 0 ] && [ -z "$SS_LINES" ] && cmp -s "$H1" "$SNAP_TMP/ss-h1.orig"'
+ss_check "healthy only: no snapshot WARNING, file unchanged" '[ "$SS_RC" -eq 0 ] && [ -n "$SS_CTX" ] && [ -z "$SS_LINES" ] && cmp -s "$H1" "$SNAP_TMP/ss-h1.orig"'
 
 # The repair lib throwing: still valid JSON and exit 0. The preload proves the lib was reached.
 cat > "$SNAP_TMP/throwing-lib.js" <<'JS'

@@ -159,13 +159,13 @@ if (sessionId && !stateWriteError) {
   } catch (e) { /* fail-open */ }
 }
 
-// #2668: whether SessionStart output may carry sessionTitle is unverified, so a resume only arms the
-// mark; the first UserPromptSubmit gives the name again (user-prompt-submit-issue-title/title.js).
-if (sessionId && sessionSource === "resume" && !stateWriteError) {
+// #2668: whether SessionStart output may carry sessionTitle is unverified, so a resume (or a /clear, #3056) only arms the
+// mark with its source; the first UserPromptSubmit gives the name again (user-prompt-submit-issue-title/title.js).
+if (sessionId && (sessionSource === "resume" || sessionSource === "clear") && !stateWriteError) {
   try {
     const { SESSION_ID_VALID_RE } = require("./workflow-state");
     if (typeof sessionId === "string" && SESSION_ID_VALID_RE.test(sessionId)) {
-      require("./lib/session-name").armResumeMark(sessionId);
+      require("./lib/session-name").armResumeMark(sessionId, sessionSource);
     }
   } catch (e) { /* fail-open */ }
 }
@@ -334,8 +334,16 @@ try {
   if (verbosePrompt) lines.push(verbosePrompt);
 } catch (_e) { /* fail-open */ }
 let pm = null;
-try { pm = require("./lib/pm-instructions").preparePmInjection(sessionId, { deadline: dl, reserveMs: TAIL_RESERVE_MS, cwd: hookCwd }); } catch (_e) { /* fail-open */ }
+try {
+  const D = require("./lib/pm-instructions/delivery");
+  const p = D.prepare(sessionId, { deadline: dl, reserveMs: TAIL_RESERVE_MS, cwd: hookCwd });
+  // A PM whose duties could not be assembled is told so; silence would look like a session with no role.
+  pm = p.kind === "failed" ? D.fallbackNote(p.reason) : p.face || p.text || null;
+} catch (_e) { /* fail-open */ }
 // #3280: this turn already carries every reinject payload, so the call count restarts here; after
 // /compact the PM block is also armed to ride the next turn once (#3056).
 try { const R = require("./lib/periodic-reinject"); if (sessionSource === "compact") R.armOnce(sessionId, ["pm"]); else R.resetCount(sessionId); } catch (_e) { /* fail-open */ }
-console.log(JSON.stringify({ additionalContext: require("./lib/hook-output-budget").finishOutput(lines, anchorCount, pm) }));
+try { if (sessionSource === "clear") require("./pm-session/clear-handover").arm(sessionId); } catch (_e) { /* fail-open */ }
+const additionalContext = require("./lib/hook-output-budget").finishOutput(lines, anchorCount, pm, sessionId, { split: true });
+// Claude Code drops a top-level additionalContext without an error: the model gets only this nested form.
+console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } }));

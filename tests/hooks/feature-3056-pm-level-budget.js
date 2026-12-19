@@ -108,9 +108,17 @@ test("B3 #3228 p3-9: PML1 -> PML2 shows every PML2 delta line, then one KPI list
   assert.strictEqual(lines.filter((l) => l === LIST).length, 1, lines.slice(-4).join("\n"));
   assert.ok(lines.indexOf(LIST) > Math.max(...at), "the list line is not after the PML2 delta");
 }));
-test("B3 #3228 p3-10: PML1 -> PML2 shows no QCD-KPI ledger row and no pointer", () => world(() => {
+// #3056 p3 S1 replaces the #3228 p3-10 expectation (no QCD-KPI row on promote): route-table row 6 delivers the full
+// duties, so the promote's part 0 carries the QCD-KPI minimal form (every HARD row) and announces parts 1..n; the SOFT
+// rows ride the parts. Still no pointer (the parts were queued).
+test("B3 #3056 S1 (was #3228 p3-10): PML1 -> PML2 part 0 shows every HARD QCD-KPI row, no SOFT row, the parts notice and no pointer", () => world(() => {
   const lines = promoteWith(undefined);
-  assert.ok(!lines.some((l) => /^\[qcd-kpi[ \]]/.test(l) || /^kpi-(hard|soft)-\d+ (HARD|SOFT) /.test(l)), "a QCD-KPI ledger row was shown");
+  const hard = B.bigLedgerSpec().filter((r) => r[1] === "HARD").map((r) => r[0]);
+  // #3228 header forms: `[qcd-kpi]` (pml1) or `[qcd-kpi qcd_max_fixer_sessions=…]` (pml2, the census header).
+  assert.ok(lines.some((l) => /^\[qcd-kpi[ \]]/.test(l)), `no QCD-KPI header in part 0: ${lines.slice(-8).join(" | ")}`);
+  for (const id of hard) assert.ok(lines.some((l) => l.startsWith(`${id} HARD `)), `part 0 lacks the HARD row ${id}`);
+  assert.ok(!lines.some((l) => /^kpi-soft-\d+ SOFT /.test(l)), "a SOFT ledger row in part 0 (it belongs to the parts)");
+  assert.ok(lines.some((l) => /parts 1\.\.\d+ \(set=[0-9a-f]{12}\)/.test(l)), `no parts notice in part 0: ${lines.slice(-4).join(" | ")}`);
   assert.ok(!lines.includes(B.POINTER), "pointer line in the promote output");
 }));
 test("B3 #3228 p3-9: an unreadable KPI set leaves the list line out; the promote and its delta still go through", () => world(() => {

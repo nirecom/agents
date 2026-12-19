@@ -11,7 +11,7 @@ function init() {
     P.seedState(sid);
     const r = W.write(sid, P.wrapped("pm-init", "PM-infra #2728 #2927"));
     W.assertAccepted(r, "init", "PM-infra");
-    assert.match(String(r.context), /ended=false/);
+    assert.match(String(r.context), /pm_archived=false/);
     const pm = P.readPm(sid);
     assert.match(String(pm.id), /^pm-[a-z2-7]{10}$/, JSON.stringify(pm));
     assert.strictEqual(pm.name, "PM-infra");

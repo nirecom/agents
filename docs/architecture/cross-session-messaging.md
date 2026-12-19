@@ -52,13 +52,17 @@ for a manual `/rename` of a workflow session.
   the limit it shrinks in this order: cut the title at a code point boundary and end it with `…`;
   drop the title; fold the refs past the first ones that fit into ` +N`. The head (`[PM]`/`[PML2]`),
   the PM name and the session-name suffix are never cut.
-- PM level head (#3056): `[PML2]` while the PM is the PML2 of some repo, `[PM]` otherwise (an old
-  generation and an archived PM included); the name follows a level change on the PM's next prompt.
-- Matching a name tries the Claude Code sessions entry first (§5); the session-name suffix, read
-  through `SESSION_NAME_SUFFIX_RE`, is the fallback when no entry names a listed row.
-  `PM_NAME_PREFIX_RE` tells a PM session apart; it is built from the heads of the table above
-  (`LEVEL_HEAD`, `PM_HEAD_SOURCE`), so a new head needs no second edit. Both regexes live only in
-  `hooks/lib/session-name.js`.
+- PM level head (#3056): `[PML2]` while the PM is the PML2 of some repo, `[PM]` otherwise; the
+  name follows a level change on the PM's next prompt.
+- Retired postfix (#3056): a PM session that is no longer in office (an old generation, a handed-over
+  or archived PM) keeps its level and gets `-retired` inside the bracket (`[PM-retired]`,
+  `[PML2-retired]`). A hand-made `-obsolete` after the bracket (`[PM]-obsolete`) is left alone.
+- Matching a name tries the staged resolution first (§5); the session-name suffix, read through
+  `SESSION_NAME_SUFFIX_RE`, is the last fallback.
+- A name never decides a role: `node bin/pm-state role --session <sid>` prints `ROLE=pml1|pml2|retired|workflow`
+  from the PM state. `parseHead` and `HEAD_DISPLAY_SOURCE` in `hooks/lib/session-name.js` read the head for
+  display only (the title hook and `bin/peer-msg remarks`); they are built from `LEVEL_HEAD`, so a new
+  head needs no second edit.
 - The ListAgents ref, the 6-character bracket ListAgents appends when it shows a name, is not the
   session-name suffix; never copy it into a title.
 - When you `/rename` by hand, keep the session-name suffix `bin/session-name` prints. A session
@@ -97,7 +101,7 @@ How and when the hook emits the name, including sessions without workflow state:
 ## 4. `find-peer` contract
 
 - `bin/find-peer --issue <N> [--role working|origin] [--repo <slug>] [--agents-file <path>]`
-- `bin/find-peer --session <sid|self> [--agents-file <path>]`
+- `bin/find-peer --session <sid|self> [--agents-file <path>] [--failed 0] [--probe-wait]`
 
 Arguments:
 
@@ -107,27 +111,35 @@ Arguments:
 - `--agents-file`: ListAgents is a model tool that a CLI cannot call. When the destination kind
   is `ref` or `name`, the caller writes the ListAgents output to a file and passes it.
 - Paths given to the CLI are normalized with `toWindowsPath` before use.
+- `--failed 0`: skip stage 0 (the peer address) after a failed send; the only value accepted.
+- `--probe-wait`: the rerun after probes were sent; it reads the answers and never sends new probes.
 
 Success prints key=value lines: `ROLE=working|origin|self`, `SESSION_ID=<full id>`,
-`DESTINATION=<string for SendMessage>`, `DESTINATION_KIND=session-id|ref|name`.
+`DESTINATION=<string for SendMessage>`, `DESTINATION_KIND=session-id|ref|name`. Kind `name` adds
+`DESTINATION_STAGE=0..4`, `MATCHED_BY=entry|suffix` at stages 2 and 4, and `NEXT_ON_SEND_FAILURE=<command>`
+at stage 0 (staged resolution: [cross-session-messaging/destination-resolution.md](cross-session-messaging/destination-resolution.md) §2a).
 
-Failure prints `REASON=<token>` and never returns a guessed destination:
+A probe request exits 3 with `ROLE`, `SESSION_ID`, `PROBE_COUNT`, `PROBE_TO_<i>`, `PROBE_TEXT_<i>` and `NEXT`.
+
+Failure prints `REASON=<token>` and never returns a guessed destination; a kind `name` stop adds
+`HINT`, `STOP_REASON` and `USER_NOTICE`:
 
 | Exit | REASON |
 |---|---|
 | 2 | usage error, or `agents-list-unparsable` (a ListAgents file it cannot parse) |
-| 3 | `no-holder` |
+| 3 | `no-holder` (a `--session` probe request also exits 3, without `REASON`) |
 | 4 | `no-origin` |
 | 5 | `not-in-list` |
-| 6 | `ambiguous` |
+| 6 | `ambiguous`, `probe-unanswered`, `probe-record-failed` |
 | 7 | `forge-read-failed` |
 | 8 | `agents-list-required` |
 
 ## 5. Destination branch
 
 `DESTINATION_KIND` (session id, `[ref]` or name) is a constant set by verification (b). For kind
-`name`, the Claude Code sessions entry names the row first and the ` sid-xxxxxxxx` suffix is the
-fallback (`MATCHED_BY=entry|suffix`); a failure adds a `HINT=` line with the way out. A reply goes
+`name`, the staged resolution (#3056) tries the peer address, the peer ref ledger, the Claude Code
+sessions entry, a probe among same-name rows and the ` sid-xxxxxxxx` suffix in that order
+(`DESTINATION_STAGE`, `MATCHED_BY=entry|suffix`); a failure adds a `HINT=` line with the way out. A reply goes
 to what `find-peer --session <from-session>` resolves now (the reply rule, §3 of the file below). The
 branches, the match rules and the reply rule:
 [cross-session-messaging/destination-resolution.md](cross-session-messaging/destination-resolution.md).
@@ -137,7 +149,7 @@ branches, the match rules and the reply rule:
 `hooks/lib/peer-msg.js` is the only definition of the format; `bin/peer-msg` uses it.
 
 - Send header, the first line of the body:
-  `[peer-msg v1] from-session=<full id> msg-id=<uuid> reply-to=<destination> reply-kind=<session-id|ref|name|from> [role=pm pm-issues=#A,#B]`.
+  `[peer-msg v1] from-session=<full id> msg-id=<uuid> reply-to=<destination> reply-kind=<session-id|ref|name|address|from> [role=pm pm-issues=#A,#B]`.
   `role` and `pm-issues` are set only when a PM sends.
 - `bin/peer-msg header [--agents-file <path>] [--role pm] [--request <kind>:<id>]` makes a msg-id and
   calls `find-peer --session self`, passing `--agents-file` through; pass the same ListAgents file

@@ -37,7 +37,8 @@ function buildHeader(o) {
   const r = findPeer.run(args);
   const kv = C.kvOf(r.stdout);
   let replyTo = kv.DESTINATION;
-  let replyKind = kv.DESTINATION_KIND;
+  // Stage 0 (#3056 p3) names this session's own uds: address, not a listed name.
+  let replyKind = kv.DESTINATION_STAGE === "0" ? "address" : kv.DESTINATION_KIND;
   const fromVerified = require(path.join(__dirname, "..", "find-peer.d", "destination-policy")).FROM_REPLY_VERIFIED === true;
   if ((r.code === 8 || r.code === 5) && fromVerified) {
     replyTo = "from";

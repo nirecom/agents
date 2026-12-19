@@ -53,9 +53,35 @@ A missing mailbox copy loses nothing, since the state notice is the one shown.
   An `unreadable` key lists PM state files that could not be read, only when there is one: the answer may be wrong then, and an empty key would only add noise to every answer.
 - `bin/pm-state show` and `list` add `level` and `scope`.
 - The PM instructions block carries `level=pml1|pml2` in its header; a PML2 gets the `## PML2 delta` section and its record in the facts. A failed read injects PML1, the level with fewer duties.
-  It is injected once per trigger (session start, after compaction, and the first prompt or tool use after a compaction), within the 8192-byte hook output budget ([hooks/lib/hook-output-budget.js](../../../hooks/lib/hook-output-budget.js)); no periodic reinjection repeats it.
-  A level change rides the command's own context: a promote from PML1 to PML2 adds the PML2 delta block alone, and a demote to PML1, or a lost notice that leaves the PM PML1 (`level: "pml1"`), adds the fixed sentence `PML1_NOW` ([hooks/pm-session/pml2.js](../../../hooks/pm-session/pml2.js)).
-- The session name heads `[PML2]` while the PM is the PML2 of some repo and `[PM]` otherwise; the issue-title hook follows a level change on the PM's next prompt ([cross-session-messaging.md](../cross-session-messaging.md) §2).
+  Every route that makes a session a PM or changes its level delivers the duties from a hook, so the model never runs a CLI to get them: `/pm-init`, `/resume-session --from`, `/pm-promote`, a PM that loses PML2, `/clear`, and the workflow session's once-after-compaction injection ([hooks/pm-session/routes.js](../../../hooks/pm-session/routes.js) lists the routes).
+  The shared delivery component is [hooks/lib/pm-instructions/delivery.js](../../../hooks/lib/pm-instructions/delivery.js). A hook output stays within the 8192-byte budget ([hooks/lib/hook-output-budget.js](../../../hooks/lib/hook-output-budget.js)), so the full text arrives split over several outputs of the same event (`## Split delivery` below). The full-text order is header, facts, Source, PML2 delta, QCD-KPI, PM body.
+  A level change rides the command's own context: a promote from PML1 to PML2 delivers the PML2 delta with the QCD-KPI lines, and a PM that loses PML2 gets the fixed sentence `PML1_NOW` ([hooks/pm-session/pml2.js](../../../hooks/pm-session/pml2.js)) queued behind any duties still waiting; its `pm.pml2_notices` entry stays as the backstop.
+- A PM hand-over to a new sid ([hooks/lib/pm-handover.js](../../../hooks/lib/pm-handover.js)) runs three steps in order: the WIP holders move, the pending PM destinations move, then the duties are delivered once per PM generation. `/clear` takes this path too: SessionStart arms a marker and the next hook event reads the old sid from the transcript's `derived-from` row.
+  Only the typed `/resume-session --from <full session id>` carries the PM over. When a PM session is resumed by another way (`--list`, Bash or the Skill tool), the answer tells the user to type that command.
+- The session name heads `[PML2]` while the PM is the PML2 of some repo and `[PM]` otherwise, with the retired postfix once the PM leaves office; the issue-title hook follows a level change on the PM's next prompt ([cross-session-messaging.md](../cross-session-messaging.md) §2).
+
+## Split delivery
+
+Why: the duties exceed one hook output (8192 bytes), and a continuation that waits for the next event arrives a turn late. So the event that makes a PM delivers every line in the same turn, from several hooks.
+
+- Part 0 is the minimal form and holds every line that depends on PM state (header, facts, Source, PML2 delta, the QCD-KPI lines that vary). The hook that writes the state prints it after its own write: `session-start.js` at SessionStart, the issue-title writer at UserPromptSubmit.
+- Parts 1..n hold only state-independent lines (the rest of QCD-KPI and the PM body). `partsOf` in [delivery.js](../../../hooks/lib/pm-instructions/delivery.js) is the one splitter; the body, the slots and the queue use it.
+- Slots: `hooks/pm-duties-slot.js <k>` is registered N = 3 times at SessionStart and at UserPromptSubmit and prints part k. Its gate ([gate.js](../../../hooks/pm-duties-slot/gate.js)) reads only facts that are the same before and after the event's own write, so the parallel hooks need no ordering. Each part opens with `[PM duties part k/n set=<set>]` and counts only when part 0 of the same set is in the turn; a refused command can leave parts without part 0.
+- Clear epoch: SessionStart(clear) writes `<sid>.control/pm-clear-epoch.json` once; the first UserPromptSubmit after it delivers the parts when the old sid of the lineage was a PM, and each slot records the epoch it has handled.
+- Backstop: the body also queues parts 1..n ([continuation.js](../../../hooks/lib/pm-instructions/continuation.js)); a later drain skips each part a slot marked as printed ([delivered-marks.js](../../../hooks/lib/pm-instructions/delivered-marks.js)). A part may arrive twice, never zero times.
+- No slot for `/pm-promote`: a typed promote on a PML2 session (no level change, no duties) cannot be told apart from one that changes the level before the write, so the slots stay quiet. Its queue is marked `slotted: false` (`isSlotted` in [routes.js](../../../hooks/pm-session/routes.js)) and the drain never skips its parts for a slot mark of an earlier event.
+- A probe prompt (`[peer-probe v1]`, [destination-resolution.md](destination-resolution.md) §2a) starts no slot and drains no queue.
+- Role match at drain ([queue-role.js](../../../hooks/lib/pm-instructions/queue-role.js)): each queued chunk carries a tag (`duties` or `level-notice`, with its level). A session no longer PML1/PML2 (`/clear`, `--from`, `/pm-remove`) gets nothing and its queue is dropped.
+  A level change drops level notices of another level and re-queues the duties of the current level behind the notices kept; untagged queues and a failing `roleOf` are handed out as queued.
+
+| Event | Part 0 | Parts 1..n |
+|---|---|---|
+| SessionStart (startup, resume, compact) | `session-start.js` | slots, when this session is a PM not archived |
+| typed `/pm-init`, `/resume-session --from` | issue-title writer, after its write | slots, by the typed command (and, for `--from`, a PM mark that the write does not change) |
+| typed `/pm-promote` (PML1 to PML2) | issue-title writer, after its write | queue drain on the next PostToolUse or UserPromptSubmit; no slot |
+| first prompt after `/clear` | issue-title writer, after the hand-over | slots, by the clear epoch and the lineage's old sid |
+| once-after-compaction, a PM losing PML2, `--from` run by Bash | reinject or the queue | queue drain on a later event |
+| a writer failure, or duties that cannot be assembled at SessionStart | fallback note | none |
 
 ## Guard
 
