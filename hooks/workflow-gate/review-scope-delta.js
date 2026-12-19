@@ -73,4 +73,4 @@ function decideReviewScope(recorded, current) {
   };
 }
 
-module.exports = { LARGE_CHANGE_REVIEW_RATIO, latestRecordedManifest, decideReviewScope };
+module.exports = { LARGE_CHANGE_REVIEW_RATIO, latestRecordedManifest, decideReviewScope, changeSet, inScope };

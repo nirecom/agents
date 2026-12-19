@@ -187,6 +187,9 @@ const THIS_PR_FINDING_ACCEPTED_LOOKSLIKE = /^echo "<<WORKFLOW_THIS_PR_FINDING_AC
 // settings.json `ask`; the reason needs 3+ characters so a stray token cannot stand in for one.
 const REENTRY_APPROVED_RE_DQ = /^echo "<<WORKFLOW_REENTRY_APPROVED_([a-z_]+): ([^>]{3,})>>"$/;
 const REENTRY_APPROVED_LOOKSLIKE_RE = /^echo "<<WORKFLOW_REENTRY_APPROVED([_: ].*)?>>"\s*$/;
+// The user's acceptance of the concerns a step's last review left (#3267), same shape as REENTRY_APPROVED.
+const REVIEW_RESIDUAL_ACCEPTED_RE_DQ = /^echo "<<WORKFLOW_REVIEW_RESIDUAL_ACCEPTED_([a-z_]+): ([^>]{3,})>>"$/;
+const REVIEW_RESIDUAL_ACCEPTED_LOOKSLIKE_RE = /^echo "<<WORKFLOW_REVIEW_RESIDUAL_ACCEPTED([_: ].*)?>>"\s*$/;
 // The user's grant to reject one HIGH concern (#3229 S3) and the user's waiver of the post-fix
 // reproduction run (#3229 S9). Human-only via settings.json `ask`; reasons exclude shell metacharacters.
 const HIGH_REJECT_ACCEPTED_RE_DQ = /^echo "<<WORKFLOW_HIGH_REJECT_ACCEPTED: fmt=([a-z][a-z-]*) discrim=([0-9a-f]{8}) ([^>()\x60;|&$\r\n]+)>>"$/;
@@ -272,6 +275,7 @@ function isSentinel(cmd) {
     CONVENTIONAL_AUDIT_CHOSEN_RE_DQ.test(cmd) || CONVENTIONAL_AUDIT_CHOSEN_LOOKSLIKE_RE.test(cmd) ||
     THIS_PR_FINDING_ACCEPTED_RE_DQ.test(cmd) || THIS_PR_FINDING_ACCEPTED_LOOKSLIKE.test(cmd) ||
     REENTRY_APPROVED_RE_DQ.test(cmd) || REENTRY_APPROVED_LOOKSLIKE_RE.test(cmd) ||
+    REVIEW_RESIDUAL_ACCEPTED_RE_DQ.test(cmd) || REVIEW_RESIDUAL_ACCEPTED_LOOKSLIKE_RE.test(cmd) ||
     HIGH_REJECT_ACCEPTED_RE_DQ.test(cmd) || HIGH_REJECT_ACCEPTED_LOOKSLIKE.test(cmd) ||
     REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ.test(cmd) || REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE.test(cmd)
   );
@@ -323,6 +327,7 @@ function isStrictSentinel(cmd) {
     CONVENTIONAL_AUDIT_CHOSEN_RE_DQ.test(cmd) ||
     THIS_PR_FINDING_ACCEPTED_RE_DQ.test(cmd) ||
     REENTRY_APPROVED_RE_DQ.test(cmd) ||
+    REVIEW_RESIDUAL_ACCEPTED_RE_DQ.test(cmd) ||
     HIGH_REJECT_ACCEPTED_RE_DQ.test(cmd) ||
     REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ.test(cmd)
   );
@@ -407,6 +412,7 @@ module.exports = {
   CONVENTIONAL_AUDIT_CHOSEN_NAME, PLAN_AUDIT_STAGES, CONVENTIONAL_AUDIT_CHOSEN_RE_DQ, CONVENTIONAL_AUDIT_CHOSEN_LOOKSLIKE_RE,
   THIS_PR_FINDING_ACCEPTED_RE_DQ, THIS_PR_FINDING_ACCEPTED_LOOKSLIKE,
   REENTRY_APPROVED_RE_DQ, REENTRY_APPROVED_LOOKSLIKE_RE,
+  REVIEW_RESIDUAL_ACCEPTED_RE_DQ, REVIEW_RESIDUAL_ACCEPTED_LOOKSLIKE_RE,
   HIGH_REJECT_ACCEPTED_RE_DQ, HIGH_REJECT_ACCEPTED_LOOKSLIKE,
   REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ, REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE,
   // #3262: the ask-protected set is owned by sentinel-patterns/ask-protected.js; re-exported only.

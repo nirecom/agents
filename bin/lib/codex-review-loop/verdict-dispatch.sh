@@ -56,7 +56,7 @@ dispatch_codex_verdict() {
       # An APPROVED with open MEDIUM is the cap downgrade; vs_emit notes it (#2937 D7).
       # shellcheck disable=SC2034
       if (( MED_N > 0 )); then DOWNGRADED_MEDIUM="$MED_N"; fi
-      cleanup_ledger
+      close_ledger_on_approve
       FINAL_EXIT=0
       ;;
     1) FINAL_EXIT=1 ;;
@@ -107,10 +107,10 @@ dispatch_prestaged_verdict() {
 
   case "$VERDICT_RC" in
     0)
-      # Converged: no open concerns remain — no artifact, drop the ledger.
+      # Converged: no open concerns remain — no artifact, close the ledger's open rows.
       # shellcheck disable=SC2034  # an open MEDIUM here is the cap downgrade vs_emit notes
       if (( MED_N > 0 )); then DOWNGRADED_MEDIUM="$MED_N"; fi
-      cleanup_ledger
+      close_ledger_on_approve
       FINAL_EXIT=0
       return 0
       ;;

@@ -120,4 +120,16 @@ test("a reentry-held run_tests refuses a reason without over-limit and takes one
   const last = A.eventsOf(sid).slice(-1)[0];
   assert.strictEqual(last.over_limit, true, `the mark sits on the batch's last event: ${JSON.stringify(last)}`);
 });
+test("#3267: the mark is the anchor; held again after 3 more reentries, a second over-limit accept passes", () => {
+  const sid = session("held2", [RE(), RE(), RE()]);
+  assert.strictEqual(handle(sid, line("run_tests", ACC, { overLimit: true })).unapplied, "", "first over-limit accept");
+  assert.strictEqual(F.need("hooks/workflow-state/reentry", "isReentryHeld")(A.eventsOf(sid), "run_tests"), false,
+    "the over-limit mark releases the hold (anchor)");
+  A.appendRaw(sid, [RE(), RE(), RE(), { kind: "step_status", step: "run_tests", status: "pending", provenance: "observed",
+    origin: "run-tests-hook" }, ann("run_outcome", "unrunnable"), ann("unrunnable_count", 2)]);
+  const r = handle(sid, line("run_tests", ACC, { overLimit: true }));
+  assert.strictEqual(r.unapplied, "", `the second over-limit accept passes: ${r.unapplied}`);
+  assert.strictEqual(status(sid), "complete");
+  assert.strictEqual(marks(sid).length, 2, JSON.stringify(marks(sid)));
+});
 caseEnd();

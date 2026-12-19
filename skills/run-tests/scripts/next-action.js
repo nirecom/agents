@@ -19,13 +19,15 @@ const UNOBSERVED = "WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED";
 const baselineCmd = (sid, wt) => `bash ${ROOT}/bin/run-tests-baseline" --session ${sid} --worktree "${wt}"`;
 
 const TELL_USER = "Tell the user which tests were classified by inheriting an earlier base (preexisting-inherited), and that causes the CLI auto-accepted without baseline proof reach the PR body as one Unverified tests: line (causes and the note). Never use WORKFLOW_ENFORCE_WORKFLOW_OFF or EMERGENCY OFF for this purpose.";
-const RERUN = "Partial re-run (fixing failures, or after BASELINE_HITS:): node \"$AGENTS_MAIN_ROOT/bin/workflow/run-tests-baseline-evidence\" rerun-list --session <sid> prints the failed and HIT test paths, one per line; pass them as test_args (RNT-7). Exit 9 (a HIT names no test) means re-run the full selection with /run-tests. The results merge with the earlier run. A full re-run (no test_args; lanes allowed) supersedes parts whose selection cannot be proven.";
+// #3267: a held run_tests gets its accept exits from next-step.
+const HELD_EXITS = " When run_tests is held at its reentry limit, next-step prints the exits that apply (docs/architecture/claude-code/accept-sentinel-gate.md).";
+const RERUN ="Partial re-run (fixing failures, or after BASELINE_HITS:): node \"$AGENTS_MAIN_ROOT/bin/workflow/run-tests-baseline-evidence\" rerun-list --session <sid> prints the failed and HIT test paths, one per line; pass them as test_args (RNT-7). Exit 9 (a HIT names no test) means re-run the full selection with /run-tests. The results merge with the earlier run. A full re-run (no test_args; lanes allowed) supersedes parts whose selection cannot be proven.";
 
 // Per-status hints; the pending RUN line re-affirms status only, the hook owns run_outcome.
 const STATUS_HINTS = {
   pass: "Follow the ACTION / NEXT_SKILL / NEXT_HINT the advance call returns.A settle refused with run-evidence-ingest-pending: run bash \"$AGENTS_MAIN_ROOT/skills/run-tests/scripts/show-dispatch-outcome.sh\" --session <sid>, then repeat the settle; no-run-evidence, or a step still pending after a reported pass, means re-run the tests from RNT-6. Never emit the complete sentinel by hand.",
   failing: "The pending sentinel is a status-only re-affirmation; the hook owns run_outcome. The baseline call classifies pre-existing failures unrelated to this diff: it re-runs each failing test path at the merge base with main. Give that Bash call timeout 600000 (the per-test timeout comes from the duration ledger and the whole loop stays inside the 600 s budget). Add --note \"<what you know about the failures>\" when the user supplied context (one line, kept as baseline_note). Never run --advance --step run_tests --complete yourself after a failing run (failing tests stay this step until the baseline settles them). A non-zero exit of the baseline call is its result, not a reason to stop: run it, then call this script again with --baseline-exit <its exit code>; when its stderr names " + UNOBSERVED + ", save that stderr with the Write tool and add --stderr-file <file>.",
-  unrunnable: "An unrunnable summary starting with Missing test files: N cannot be accepted; fix the test path(s) and re-run. Otherwise install the runtimes the summary Missing runtimes: names and re-run; when they cannot be installed, " + acceptSentinelHint("run-tests-unrunnable", "run_tests") + ".",
+  unrunnable: "An unrunnable summary starting with Missing test files: N cannot be accepted; fix the test path(s) and re-run. Otherwise install the runtimes the summary Missing runtimes: names and re-run; when they cannot be installed, " + acceptSentinelHint("run-tests-unrunnable", "run_tests") + "." + HELD_EXITS,
   skip: "The step stays pending; surface summary / failing_tests / log_tail per RNT-10.",
 };
 
@@ -46,7 +48,7 @@ function unobservedHint(exitCode) {
   const first = exitCode === 8 ? "Re-run the baseline first (not re-running, or only approvable rows, stays pending). " : "";
   return "Show the BASELINE: lines and the approvable rows details verbatim. " + first +
     "Then " + acceptSentinelHint("run-tests-baseline-unobserved", "run_tests") +
-    ". After it, run " + NEXT + " as its own Bash call and follow its ACTION.";
+    ". After it, run " + NEXT + " as its own Bash call and follow its ACTION." + HELD_EXITS;
 }
 
 function emit(runLines, hint, reason) {

@@ -82,6 +82,8 @@ function decideReset(args) {
   const limited = (structural, bSeq) => ({
     decision: "limit", why: `${structural ? `${structural}; ` : ""}reentry-limit: ${limit.join(", ")}`,
     structural: structural || null, limit, target: step, rows, bSeq,
+    // #3267 S10: what the ask shows per limit step (residual, open HIGH, changes, reentry note).
+    facts: { sid, repoDir, view: state },
   });
   // (a) the structural checks.
   let s;

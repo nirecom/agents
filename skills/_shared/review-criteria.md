@@ -19,6 +19,7 @@ Report an implementation behaviour that no test exercises as a concern of Concer
 
 State for every concern its location, the problem it causes, and a realistic path by which that problem occurs.
 An available alternative alone is not a concern.
+Raise one concern per closing change, and state that change so that a reader of the diff can answer yes or no to "is it fixed?".
 Drop any concern that misses this minimum.
 Zero concerns is a valid result.
 

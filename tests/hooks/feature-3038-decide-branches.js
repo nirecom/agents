@@ -211,6 +211,30 @@ test("askReason with a structural why shows the structural reason, the limit and
 });
 caseEnd();
 
+// #3267 case 1: at the limit the step's reentry is N+1 (the resets appended step_reentry) while its last
+// review row carries reentry N; the ask block's fact line reads that row (the window's last), not "unknown".
+caseBegin("ask-block-last-review-of-previous-reentry", "hooks/workflow-state/reentry/reason-block.js");
+test("askReason's limit fact line reports the window's last review even when its reentry is behind the step's", () => {
+  const words = F.mod("hooks/workflow-state/reentry/reason-block.js");
+  const STORE = F.mod("bin/lib/codex-review-loop/review-rounds-store.js");
+  const path = require("node:path");
+  const sid = `d-lastrev-${process.pid}-${++n}`;
+  const at = (m) => new Date(Date.UTC(2026, 0, 1) + m * 60000).toISOString();
+  const re = (seq) => ({ kind: "step_reentry", step: "outline", cause: "reset", trigger_id: `reset:${seq}`,
+    provenance: "declared", origin: "fixture-3267", seq, at: at(seq * 10) });
+  // Two resets of outline (reentry 2 now); the last review ran in reentry 1, between them, and ended exit 2.
+  const view = { created_at: at(0), events: [re(1), re(2)], steps: { outline: { status: "pending" } } };
+  const file = STORE.files(sid, "outline-plan", { forWrite: true }).record;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ schema_version: 2, format: "outline-plan", reentry: 1, reentry_cause: "reset", round: 1,
+    fingerprint: "a".repeat(40), verdict: "NEEDS_REVISION", exit: 2, source: "codex", at: at(15) })}\n`);
+  const result = { decision: "limit", why: "reentry-limit: outline", limit: ["outline"], target: "outline", rows: [],
+    facts: { sid, view, repoDir: null } };
+  const text = words.askReason("outline", "redo the outline", result);
+  assert.match(text, /^- outline: concerns left at the last review: yes;/m, text);
+});
+caseEnd();
+
 caseBegin("gate-records-ask-and-applies", "hooks/gate-reset-from-sentinel/judge.js");
 test("gate: confirm-flag-not-off + limit asks, records the reentry_ask, and the approved call applies", () => {
   const sid = atLimit("gate");

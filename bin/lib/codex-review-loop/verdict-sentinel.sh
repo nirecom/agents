@@ -2,7 +2,7 @@
 # bin/lib/codex-review-loop/verdict-sentinel.sh — the one exit -> verdict-name table of
 # bin/run-codex-review-loop and the single place that ends a run with a verdict (#2937 D7).
 # Sourced by the loop. Caller-scope globals: TMP_OUT FINAL_RC VS_DIAG DOWNGRADED_MEDIUM
-# CONTROL_DIR FORMAT LEDGER. Depends on rr_record_round (review-record.sh).
+# CONTROL_DIR FORMAT LEDGER CAP SID. Depends on rr_record_round (review-record.sh).
 
 VS_DIAG="${VS_DIAG:-}"
 DOWNGRADED_MEDIUM="${DOWNGRADED_MEDIUM:-0}"
@@ -54,6 +54,15 @@ vs_emit() {
   [[ -n "$VS_DIAG" ]] && printf '%s\n' "$VS_DIAG"
   if [[ "$DOWNGRADED_MEDIUM" =~ ^[0-9]+$ ]] && (( DOWNGRADED_MEDIUM > 0 )); then
     printf 'REVIEW_LOOP_NOTE: downgraded-medium=%s (open MEDIUM at the round cap; information only, not a WARNINGS gap)\n' "$DOWNGRADED_MEDIUM"
+  fi
+  # #3267 S16: how many reviews the change gets, so the author sweeps same-kind defects before round 2.
+  local note
+  if [[ "${CAP:-}" =~ ^[1-9][0-9]*$ ]] && note="$(node "$(dirname "${BASH_SOURCE[0]}")/../../review-rounds-note" --cap "$CAP" 2>/dev/null)"; then
+    printf 'REVIEW_LOOP_NOTE: %s\n' "$note"
+  fi
+  # #3267 S10a: the same reentry-note prompt next-step prints; nothing when the session or step is unknown.
+  if [[ -n "${SID:-}" && -n "${FORMAT:-}" ]] && note="$(node "$(dirname "${BASH_SOURCE[0]}")/../../workflow/record-reentry-note" --due --session "$SID" --format "$FORMAT" 2>/dev/null)" && [[ -n "$note" ]]; then
+    printf 'REVIEW_LOOP_NOTE: %s\n' "$note"
   fi
   printf 'REVIEW_LOOP_VERDICT: %s (exit %s)\n' "$name" "$rc"
   exit "$rc"

@@ -174,8 +174,8 @@ case_begin "loop-integration-11-reentry" "bin/lib/concern-ledger/finalize.sh"
 # ---------------------------------------------------------------------------
 # 11. Re-entry after a terminal finalize: fix the draft, re-enter the step
 #     (#3143: a step_reentry, not a deleted round file, opens round 1 again),
-#     and run round 1. The previous cycle is archived, not overwritten, and the
-#     new round's concerns are admitted.
+#     and run round 1. The previous cycle is carried over into the same ledger
+#     (#3267 S11, no archive), and the new round's concerns are admitted.
 # ---------------------------------------------------------------------------
 # st_node <op> <sid> [step] — seed the state, or record one step_reentry (default review_tests), in the pinned
 # WORKFLOW_STATE_DIR (the real tree's modules: their event path needs more than the mock carries).
@@ -213,10 +213,13 @@ st_node() {
 
     assert_eq "11: both cycles reach the same verdict" \
         "first=1 second=1" "first=$FIRST_RC second=$LOOP_RC"
-    assert_eq "11: the previous cycle's ledger is archived, not overwritten" \
-        "present" "$(file_state "$CYC")"
-    assert_contains "11: the archive holds the previous cycle's concern" \
-        "$OLD_TEXT" "$(json_of "$CYC")"
+    # #3267 S11: the ledger is carried over into the new cycle, not archived.
+    assert_eq "11: the previous cycle is carried over, not archived (#3267)" \
+        "missing" "$(file_state "$CYC")"
+    assert_contains "11: the live ledger still holds the previous cycle's concern (#3267)" \
+        "$OLD_TEXT" "$(json_of "$LED")"
+    assert_contains "11: the carried-over ledger's header advanced to cycle=2 (#3267)" \
+        "|cycle=2" "$(head -n1 "$LED" 2>/dev/null)"
     # Composite: an empty stderr must not read as "nothing was discarded".
     ADMITTED=no; printf '%s' "$(json_of "$LED")" | grep -Fq -- "$NEW_TEXT" && ADMITTED=yes
     DISCARDED=no

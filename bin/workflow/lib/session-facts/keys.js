@@ -24,9 +24,12 @@ const FACTS_KEYS = [
   "COMPLEXITY_MODEL_write_tests",
   "COMPLEXITY_MODEL_write_code",
   "COMPLEXITY_SIGNALS",
+  "REVIEW_ROUNDS_NOTE",
+  "REENTRY_REMAINING_write_tests",
+  "REENTRY_REMAINING_write_code",
 ];
 
-const FACTS_VERSION = 3;
+const FACTS_VERSION = 4;
 
 // The gates the bundled reader probes, in output order. Their `<default>` values
 // come from the confirm-gate SSOT (hooks/lib/confirm-gate/step-gate-map.js).

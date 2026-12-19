@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+"use strict";
+// bin/review-rounds-note — prints the one-line review rounds note for a cap (#3267 S16). Dispatch only:
+// the sentence lives in bin/lib/codex-review-loop/rounds-note.js. Exit: 0 ok, 2 usage / a cap that is
+// not a positive integer (nothing on stdout).
+
+const path = require("path");
+const { roundsNote } = require(path.join(__dirname, "lib", "codex-review-loop", "rounds-note"));
+
+const argv = process.argv.slice(2);
+const capArg = argv.length === 2 && argv[0] === "--cap" ? argv[1] : null;
+if (capArg === null || !/^[1-9]\d*$/.test(capArg)) {
+  process.stderr.write("usage: review-rounds-note --cap <positive integer>\n");
+  process.exit(2);
+}
+process.stdout.write(`${roundsNote(Number(capArg))}\n`);

@@ -42,10 +42,10 @@ RMB_EOF
   # The reviewer may only speak about IDs the ledger already holds, so it is
   # handed the rendered prior — the same text cl_render_prior produces for the
   # CLI (N1: one implementation). Handed on round >= 2, and ALSO on round 1 when
-  # the ledger already holds prior C-entries: a re-review of committed work
-  # (#2344) opens as round 1 but must still carry the prior concerns forward.
+  # the ledger already holds open prior C-entries: a re-review of committed work
+  # (#2344) opens as round 1 but must still carry the open concerns forward.
   local have_prior_entries=0
-  if [[ -f "$LEDGER" ]] && grep -qE '^C[0-9]+\|' "$LEDGER"; then have_prior_entries=1; fi
+  if [[ -f "$LEDGER" ]] && grep -qE '^C[0-9]+\|[^|]*\|(open|reopened)\|' "$LEDGER"; then have_prior_entries=1; fi
   if (( ROUND >= 2 )) || (( have_prior_entries == 1 )); then
     prior="$(ledger_cli render-prior 2>/dev/null || true)"
     if [[ -n "$prior" ]]; then

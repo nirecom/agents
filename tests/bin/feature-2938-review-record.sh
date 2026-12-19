@@ -296,4 +296,30 @@ assert_eq "and the resumed round is recorded as round 2" "2|2" "$(rows "$sid" "$
 unset FX_ROUND_LOG
 case_end
 
+# #3267 S14: an approved round whose ledger cannot be closed must not report APPROVED —
+# close_ledger_on_approve fails closed with exit 4. ledger_cli is stubbed to the given rc.
+# ccl <ledger-cli-rc> <ledger-path> — sets CCL_RC and CCL_OUT (stdout+stderr).
+ccl() {
+    CCL_OUT="$(LEDGER="$2" STUB_RC="$1" bash -c '
+        die() { echo "run-codex-review-loop: script error: $1" >&2; exit 4; }
+        . "$0"
+        ledger_cli() { return "$STUB_RC"; }
+        close_ledger_on_approve
+        echo "after-close"
+    ' "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-review-loop/round-counter.sh" 2>&1)"
+    CCL_RC=$?
+}
+case_begin "s14-failed-close-on-approve-exits-4" "bin/lib/codex-review-loop/round-counter.sh"
+CCL_LEDGER="$FX_TMP/s14-concern-ledger.txt"
+printf 'header\n' > "$CCL_LEDGER"
+ccl 1 "$CCL_LEDGER"
+assert_eq "a failed close-on-approve is exit 4" "4" "$CCL_RC"
+assert_not_contains "nothing after the failed close runs (no APPROVED path)" "after-close" "$CCL_OUT"
+assert_contains "it names the ledger it could not close" "$CCL_LEDGER" "$CCL_OUT"
+ccl 0 "$CCL_LEDGER"
+assert_eq "a successful close continues (exit 0)" "0|after-close" "$CCL_RC|$(printf '%s' "$CCL_OUT" | tr -d '\r')"
+ccl 1 "$FX_TMP/s14-no-such-ledger.txt"
+assert_eq "no ledger file: nothing to close, continues" "0|after-close" "$CCL_RC|$(printf '%s' "$CCL_OUT" | tr -d '\r')"
+case_end
+
 finish

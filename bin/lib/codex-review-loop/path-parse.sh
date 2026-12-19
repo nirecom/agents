@@ -11,7 +11,9 @@ _PATH_PARSE_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 # IDs the later rounds refer back to. Sets PARSER=numbered.
 parse_round1_numbered() {
   local line SEV TEXT VALIDATOR REJECT_REASON CN
-  ID_COUNTER=0
+  ID_COUNTER="$(ledger_cli max-id 2>/dev/null)"
+  [[ "$ID_COUNTER" =~ ^[0-9]+$ ]] || ID_COUNTER=0
+  local ID_BASE="$ID_COUNTER"
   TRANSFORMED_CONTENT=""
   INBLOCK=0
 
@@ -52,18 +54,15 @@ parse_round1_numbered() {
     fi
   done < "$TMP_OUT"
 
-  if [[ $ID_COUNTER -eq 0 ]]; then
+  if [[ $ID_COUNTER -eq $ID_BASE ]]; then
     echo "run-codex-review-loop: NEEDS_REVISION with no parseable concerns" >&2
     exit 4
   fi
 
-  # A round 1 that arrives on top of a live ledger is a new cycle, not a
-  # collision: the previous cycle is archived rather than renumbered over.
-  # Fail closed. Swallowing this rc left the ledger un-archived and still
-  # live, and the stage/reduce below then folded round 1 into the previous
-  # cycle's entries — the cycle history destroyed silently, at rc 0.
+  # A round 1 on top of a live ledger starts a new cycle: the rows carry over
+  # (IDs stay unique in the session) and the cycle counter advances. Fail closed.
   if ! ledger_cli begin-round --round 1 >/dev/null; then
-    echo "run-codex-review-loop: the previous concern cycle could not be archived (round 1 on a live ledger at ${LEDGER}); refusing to reduce round 1 into it" >&2
+    echo "run-codex-review-loop: the next concern cycle could not be started (round 1 on a live ledger at ${LEDGER}); refusing to reduce round 1 into it" >&2
     rm -f "$DELTA_SRC"
     exit 4
   fi
@@ -132,7 +131,7 @@ parse_round2_cnref() {
 }
 
 # path_build_args — populate the global ARGS array for review-plan-codex: the
-# draft (--input), the loop budget flags, the ledger from round 2 on, and every
+# draft (--input), the loop budget flags, the ledger whenever one exists, and every
 # context file. The ref-kind sibling is rk_build_args. Caller globals: ARGS
 # DRAFT FORMAT SID CONTROL_DIR CAP TRADEOFFS ROUND LEDGER
 # CONTEXT_OUT EXTRA_CTX CORE_PRINCIPLES REPO_ROOT_ARG CODEX_MCP_FS CLASS_MEMBERS.
@@ -149,7 +148,7 @@ path_build_args() {
   )
   # Class members SSOT (intent.md, #2228): forwarded when the caller named it.
   [[ -n "${CLASS_MEMBERS:-}" ]] && ARGS+=(--class-members "$CLASS_MEMBERS")
-  [[ "$ROUND" -ge 2 ]] && ARGS+=(--ledger "$LEDGER")
+  [[ -f "$LEDGER" ]] && ARGS+=(--ledger "$LEDGER")
   if [[ -f "$CONTEXT_OUT" && -s "$CONTEXT_OUT" ]]; then
     ARGS+=(--context "$CONTEXT_OUT")
   fi

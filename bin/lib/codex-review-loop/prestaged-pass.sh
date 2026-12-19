@@ -17,8 +17,8 @@ prestaged_next_round() {
 }
 
 # prestaged_advance_round — allocate and PERSIST the next round under the round lock
-# (PRESTAGED_ADVANCED=1). A fresh cycle archives the prior cycle's ledger first;
-# PP_ARCHIVE_PATH names where it went. Any failure exits 4 (#2256 C16 archive-or-halt).
+# (PRESTAGED_ADVANCED=1). A fresh cycle carries the prior cycle's rows into a new cycle
+# (#3267 S15). Any failure exits 4 (#2256 C16).
 prestaged_advance_round() {
   local own_lock=0
   # The path-kind round already holds the lock until its EXIT trap (#2478 C2).
@@ -32,19 +32,13 @@ prestaged_advance_round() {
   round_cap_precheck
   write_round_file "$ROUND"
   PRESTAGED_ADVANCED=1
-  if (( ROUND == 1 && ROUND_FILE_EXISTED == 0 )) && [[ -f "${LEDGER:-}" ]]; then
-    local _arch
-    if ! _arch="$(mktemp "${CONTROL_DIR}/.prev-XXXXXX" 2>/dev/null)"; then
-      echo "run-codex-review-loop: cannot create archive temp; halting to avoid reducing into stale terminal ledger" >&2
+  # A path-kind round 1 starts its cycle in parse_round1_numbered; starting it here too
+  # would count the cycle twice.
+  if (( ROUND == 1 && ROUND_FILE_EXISTED == 0 )) && [[ -f "${LEDGER:-}" && "${INPUT_KIND:-}" != "path" ]]; then
+    if ! ledger_cli begin-round --round 1 >/dev/null; then
+      echo "run-codex-review-loop: cannot start the next concern cycle on ${LEDGER}; halting to avoid reducing into the previous cycle" >&2
       exit 4
     fi
-    if ! mv -f "${LEDGER}" "$_arch"; then
-      rm -f "$_arch"
-      echo "run-codex-review-loop: cannot archive prior cycle ledger; halting to avoid reducing into stale terminal ledger" >&2
-      exit 4
-    fi
-    # shellcheck disable=SC2034  # read by prestaged-path-pass.sh (pp_round_restore)
-    PP_ARCHIVE_PATH="$_arch"
   fi
   (( own_lock == 1 )) && release_round_lock
   return 0

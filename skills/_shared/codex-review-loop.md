@@ -84,7 +84,7 @@ Schema, lifecycle states, binding tiers, and the category vocabulary: `skills/_s
 
 The Round 2+ codex prompt in `bin/review-plan-codex` is switched to Cn-reference form via `--round 2 --ledger <path>`. Applies to both `--format detail-plan` and `--format outline-plan`.
 
-The ledger is deleted on APPROVED (exit 0) and ESCALATE (exit 2), and persists across CONTINUE (exit 1). HIGH_UNRESOLVED (exit 6) does not delete the ledger — it is finalized with mode=terminal and remains on disk.
+ESCALATE (exit 2) deletes the ledger; CONTINUE (exit 1) keeps it; APPROVED (exit 0) keeps it, open rows closed (a failed close exits 4); HIGH_UNRESOLVED (exit 6) finalizes it with mode=terminal and keeps it.
 
 Before the ledger is dropped on an ending that never converged (ESCALATE, or CONTINUE at the cap), the wrapper finalizes it into `<CONTROL_DIR>/<format>-unresolved-concerns.json`. That write is fail-CLOSED: when it does not succeed the wrapper returns exit 7 instead of the would-be verdict, so no caller emits its completion sentinel over concerns nobody can read.
 

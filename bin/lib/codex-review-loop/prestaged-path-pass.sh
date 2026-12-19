@@ -16,7 +16,7 @@ fallback_brief() {
   local next
   next="$(prestaged_next_round)" || exit $?
   printf 'FALLBACK_ROUND=%s\n' "$next"
-  if (( next >= 2 )) && [[ -f "$LEDGER" ]]; then
+  if [[ -f "$LEDGER" ]]; then
     ledger_cli render-prior || exit 4
   fi
   exit 0
@@ -134,7 +134,7 @@ run_prestaged_path_pass() {
   # shellcheck disable=SC2034  # overwritten and read by path_ledger_pass / vs_emit
   HIGH_N=0 MED_N=0 LOW_N=0
   if [[ "$VERDICT" =~ ^APPROVED($|[[:space:]]) ]]; then
-    cleanup_ledger
+    close_ledger_on_approve
     # shellcheck disable=SC2034  # read by round-counter.sh (srn_commits, _srn_rollback)
     REDUCE_COMMITTED=true
   else

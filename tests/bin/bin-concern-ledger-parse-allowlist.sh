@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/bin-concern-ledger-parse-allowlist.sh
-# Tests: bin/lib/concern-ledger/parse.sh, bin/lib/concern-ledger/core.sh, bin/lib/concern-ledger/reduce.sh, bin/lib/concern-ledger/render.sh, bin/lib/concern-ledger.sh, bin/concern-ledger
-# Tags: concern-ledger, parser, allowlist, severity, category, table-driven, mutation-probe, scope:common, pwsh-not-required
+# Tests: bin/lib/concern-ledger/parse.sh, bin/lib/concern-ledger/core.sh, bin/lib/concern-ledger/reduce.sh, bin/lib/concern-ledger/render.sh, bin/lib/concern-ledger.sh, bin/concern-ledger, bin/lib/codex-review-loop/review-wrapper-control.sh
+# Tags: concern-ledger, parser, allowlist, severity, category, table-driven, mutation-probe, scope:common, pwsh-not-required, carryover, accepted, issue-3267
 #
 # The anchored delta line is the only reviewer->ledger wire format: exhaustive on
 # the accepted SEVERITY x CATEGORY side, mutation-probing on the rejected side
@@ -16,6 +16,12 @@ set -uo pipefail
 AGENTS_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CLI="$AGENTS_ROOT/bin/concern-ledger"
 LIB="$AGENTS_ROOT/bin/lib/concern-ledger.sh"
+
+# Shared harness first for the case markers; the counters and reporters below
+# are reset/redefined afterwards, so these win.
+SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=../lib/harness.sh
+. "$AGENTS_ROOT/tests/lib/harness.sh"
 
 PASS=0
 FAIL=0
@@ -202,12 +208,32 @@ VOCAB_N="$(printf '%s\n' $VOCAB | grep -c . 2>/dev/null || printf 0)"
 # ---------------------------------------------------------------------------
 SUITE_DIR="$AGENTS_ROOT/tests/bin/bin-concern-ledger-parse-allowlist"
 
+case_begin "parse-severity-matrix" "bin/lib/concern-ledger/parse.sh"
 # shellcheck source=./bin-concern-ledger-parse-allowlist/severity-matrix.sh
 . "$SUITE_DIR/severity-matrix.sh"
+case_end
+
+case_begin "parse-category-columns" "bin/lib/concern-ledger/parse.sh"
 # shellcheck source=./bin-concern-ledger-parse-allowlist/category-columns.sh
 . "$SUITE_DIR/category-columns.sh"
+case_end
+
+case_begin "parse-labels-and-vocabulary" "bin/lib/concern-ledger/parse.sh"
 # shellcheck source=./bin-concern-ledger-parse-allowlist/labels-and-vocabulary.sh
 . "$SUITE_DIR/labels-and-vocabulary.sh"
+case_end
+
+# #3267 D4 (S11-S14): ledger carryover over a re-entry, every state in
+# render-prior / the carrier, approval and accepts closing entries, accepted
+# terminal. Each carryover-*.sh file carries its own case markers.
+# shellcheck source=./bin-concern-ledger-parse-allowlist/carryover-helpers.sh
+. "$SUITE_DIR/carryover-helpers.sh"
+# shellcheck source=./bin-concern-ledger-parse-allowlist/carryover-numbering-render.sh
+. "$SUITE_DIR/carryover-numbering-render.sh"
+# shellcheck source=./bin-concern-ledger-parse-allowlist/carryover-approve-accept.sh
+. "$SUITE_DIR/carryover-approve-accept.sh"
+# shellcheck source=./bin-concern-ledger-parse-allowlist/carryover-reduce-terminal.sh
+. "$SUITE_DIR/carryover-reduce-terminal.sh"
 
 xfail_summary
 echo ""

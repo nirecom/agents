@@ -117,8 +117,8 @@ br_spec_producers() {
 echo ""
 echo "--- reducer br-3: escalate over a ledger that is not there ---"
 
-# Escalate snapshots the ledger and then deletes it. When there is no ledger at
-# all there is nothing to snapshot and nothing to delete, and the caller must be
+# Escalate snapshots the ledger (#3267 S14: and keeps it). When there is no
+# ledger at all there is nothing to snapshot, and the caller must be
 # told that in those words rather than being handed a silent success or a
 # "could not publish the snapshot" that names a failure which never happened.
 {
@@ -131,8 +131,8 @@ echo "--- reducer br-3: escalate over a ledger that is not there ---"
     BR_E_SNAP="$BR_E/esid-$BFMT-concern-ledger-cap-snapshot.txt"
 
     assert_eq "br-3: a missing ledger is not a finalize failure" "0" "$BR_E_RC"
-    assert_contains "br-3: and the caller is told there was nothing to snapshot or delete" \
-        "nothing to snapshot or delete" "$(cat "$BR_E_ERR" 2>/dev/null)"
+    assert_contains "br-3: and the caller is told there was nothing to snapshot" \
+        "nothing to snapshot" "$(cat "$BR_E_ERR" 2>/dev/null)"
     assert_not_contains "br-3: not that a snapshot could not be published" \
         "could not publish the cap snapshot" "$(cat "$BR_E_ERR" 2>/dev/null)"
     assert_eq "br-3: no empty snapshot file is left behind to be read as a record" \

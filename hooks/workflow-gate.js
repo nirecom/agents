@@ -206,6 +206,8 @@ if (require.main === module) {
       "run any other command in a separate call."
     );
   }
+  const exitDenial = require("./workflow-gate/reentry-exit-guard").deniedExit(toolName, toolInput, sessionId);
+  if (exitDenial) block(exitDenial);
 
   // SENTINEL GUARD (#382): block exactly what workflow-mark.js (PostToolUse) would
   // silently drop. analyzeSentinelCommand decomposes the call identically for both

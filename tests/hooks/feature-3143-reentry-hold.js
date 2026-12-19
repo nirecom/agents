@@ -110,28 +110,31 @@ caseEnd();
 const seqd = (list) => list.map((e, i) => Object.assign({ seq: i + 1 }, e));
 const re = (o) => Object.assign(X.reentryEv("detail", "reset", `reset:held-${Math.random()}`), o || {});
 caseBegin("held-is-per-latest-reentry", "hooks/workflow-state/reentry");
-test("an approval releases one reentry: a fourth reentry after it is held again", () => {
+test("#3267: an approval is the anchor — the count restarts, and the third reentry after it is held again", () => {
   const held = X.reentry("isReentryHeld");
   const ev = seqd([re(), re(), re(), X.approvalEv("detail")]);
   assert.strictEqual(held(ev, "detail"), false, "the approval releases the third reentry");
-  assert.strictEqual(held(seqd([...ev, re()]), "detail"), true, "the fourth reentry is held again");
+  assert.strictEqual(held(seqd([...ev, re()]), "detail"), false, "1 reentry after the anchor: not held");
+  assert.strictEqual(held(seqd([...ev, re(), re()]), "detail"), false, "2 after the anchor: not held");
+  assert.strictEqual(held(seqd([...ev, re(), re(), re()]), "detail"), true, "3 after the anchor: held again");
 });
-test("an approval older than the latest reentry does not release it", () => {
+test("#3267: an approval before the limit is still an anchor; another step's approval is not", () => {
   const held = X.reentry("isReentryHeld");
-  assert.strictEqual(held(seqd([re(), re(), X.approvalEv("detail"), re()]), "detail"), true);
+  assert.strictEqual(held(seqd([re(), re(), X.approvalEv("detail"), re()]), "detail"), false, "1 after the anchor");
   assert.strictEqual(held(seqd([re(), re(), re(), X.approvalEv("outline")]), "detail"), true, "another step's approval");
 });
-test("a reset-gate-approved reentry is released, and an unapproved one after it is held", () => {
+test("#3267: a reset-gate-approved reentry is the anchor; 3 unapproved reentries after it hold again", () => {
   const held = X.reentry("isReentryHeld");
   const gated = re({ approved_by: "reset-gate", ask_seq: 1 });
   assert.strictEqual(held(seqd([re(), re(), gated]), "detail"), false, "approved_by on the latest releases it");
-  assert.strictEqual(held(seqd([re(), re(), gated, re()]), "detail"), true, "a later unapproved reentry is held");
+  assert.strictEqual(held(seqd([re(), re(), gated, re()]), "detail"), false, "1 after the gated reentry: not held");
+  assert.strictEqual(held(seqd([re(), re(), gated, re(), re(), re()]), "detail"), true, "3 after it: held");
 });
 caseEnd();
 
 // #3262: REENTRY_APPROVED carries `step=<step> kind=reentry-approval over-limit <text>`; the user's
 // approval is the permission prompt on the echo. The approval carries the over-limit mark (no
-// answer_seq); a step gets one over-limit approval.
+// answer_seq). #3267: the approval is the step's anchor, so the step gets one more approval each time it is held.
 caseBegin("approval-needs-accept-reason", "hooks/workflow-mark/reentry-approval-handler.js");
 test("the accept reason writes one reentry_approval carrying the explanation and the over-limit mark", () => {
   const sid = runTestsSession("ans", 3);
@@ -163,16 +166,21 @@ test("free text, a retired answer=<seq>, no over-limit marker, wrong step and wr
     assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, `${label}: still held`);
   }
 });
-test("a second over-limit approval of the same step is refused with the split-or-abort exit", () => {
+test("#3267: after the first approval the step is held again only after 3 more reentries, and the second approval passes", () => {
   const sid = runTestsSession("twice", 3);
   assert.deepStrictEqual(approve(sid, "run_tests").unapplied, [], "the first over-limit approval passes");
   F.append(sid, [X.reentryEv("run_tests", "reset", "reset:twice-4")]);
-  assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, "control: held again");
+  assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), false, "1 after the anchor: not held");
+  const early = approve(sid, "run_tests");
+  assert.ok(early.unapplied.length > 0, `not held, so the approval writes nothing: ${JSON.stringify(early)}`);
+  assert.strictEqual(X.ofKind(sid, "reentry_approval", "run_tests").length, 1, "no early second approval");
+  F.append(sid, [X.reentryEv("run_tests", "reset", "reset:twice-5"), X.reentryEv("run_tests", "reset", "reset:twice-6")]);
+  assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, "control: 3 after the anchor, held again");
   const h = approve(sid, "run_tests");
-  assert.ok(h.unapplied.length > 0, JSON.stringify(h));
-  assert.match(h.unapplied.join("\n"), /abort/i, "names abort");
-  assert.match(h.unapplied.join("\n"), /PR/, "names splitting into another PR");
-  assert.strictEqual(X.ofKind(sid, "reentry_approval", "run_tests").length, 1, "no second approval");
+  assert.deepStrictEqual(h.unapplied, [], `the second over-limit approval passes: ${h.unapplied.join("\n")}`);
+  assert.doesNotMatch(h.messages.join("\n"), /split the rest|abort the workflow/i, "no split-or-abort text");
+  assert.strictEqual(X.ofKind(sid, "reentry_approval", "run_tests").length, 2, "a second reentry_approval is written");
+  assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), false, "released again");
 });
 caseEnd();
 

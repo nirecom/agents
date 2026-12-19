@@ -80,13 +80,18 @@ rr_record_round() {
   [[ "${PRESTAGED_MODE:-0}" == "1" ]] && source="cc-fallback"
   [[ "${PRESTAGED_MODE:-0}" == "1" && "${INPUT_KIND:-}" == "path" ]] && nopark=(--no-park)
   _rr_fp_args
+  # #3267 S10: the open HIGH count and the reviewed HEAD, for the held guidance; each only when known.
+  local facts=() head=""
+  [[ "${HIGH_N:-}" =~ ^[0-9]+$ ]] && facts+=(--open-high "$HIGH_N")
+  head="$(git rev-parse --verify --quiet HEAD 2>/dev/null)" || head=""
+  [[ "$head" =~ ^[0-9a-f]{7,64}$ ]] && facts+=(--input-head "$head")
   # The store consumes the inflight on every outcome but a total write failure, which it keeps.
   RR_RUN_ID=""
   # shellcheck disable=SC2034  # read by rr_round_landed (pp_round_settle)
   (( ${#nopark[@]} > 0 )) && PP_APPEND_RUN_ID="$run_id"
   if ! _rr_cli append --session "$SID" --format "$FORMAT" --counter-round "$ROUND" \
         --exit "$rc" --verdict "$(vs_name "$rc")" --source "$source" --run-id "$run_id" \
-        "${RR_FP_ARGS[@]}" "${nopark[@]+"${nopark[@]}"}"; then
+        "${RR_FP_ARGS[@]}" "${facts[@]+"${facts[@]}"}" "${nopark[@]+"${nopark[@]}"}"; then
     if (( ${#nopark[@]} > 0 )); then
       echo "run-codex-review-loop: the fallback round ${ROUND} did not reach the review record; the round is undone (counter, ledger and row unchanged) — re-run the fallback once the record is writable" >&2
     else

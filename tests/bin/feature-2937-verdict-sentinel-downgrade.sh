@@ -22,12 +22,12 @@ reply "$sid" "$F" 1 "NEEDS_REVISION" "1. [MEDIUM] the error message omits the pa
 reply "$sid" "$F" 2 "NEEDS_REVISION" "C1: still open — the error message omits the path"
 loop "$sid" "$F" --cap 2
 assert_eq "round 1 with a MEDIUM continues" "1" "$L_RC"
-assert_not_contains "a continuing round carries no downgrade note" "REVIEW_LOOP_NOTE:" "$L_OUT"
+assert_not_contains "a continuing round carries no downgrade note" "REVIEW_LOOP_NOTE: downgraded-medium=" "$L_OUT"
 loop "$sid" "$F" --cap 2
 assert_eq "MEDIUM only at the cap approves (exit 0)" "0" "$L_RC"
 assert_eq "the sentinel names APPROVED" "REVIEW_LOOP_VERDICT: APPROVED (exit 0)" "$(last_line "$L_OUT")"
 assert_contains "the downgrade note is printed" "$NOTE" "$L_OUT"
-note_n="$(printf '%s\n' "$L_OUT" | grep -nF 'REVIEW_LOOP_NOTE:' | head -n 1 | cut -d: -f1)"
+note_n="$(printf '%s\n' "$L_OUT" | grep -nF 'REVIEW_LOOP_NOTE: downgraded-medium=' | head -n 1 | cut -d: -f1)"
 sent_n="$(printf '%s\n' "$L_OUT" | grep -nF 'REVIEW_LOOP_VERDICT:' | tail -n 1 | cut -d: -f1)"
 assert_eq "the note precedes the sentinel" "yes" "$([ -n "$note_n" ] && [ -n "$sent_n" ] && [ "$note_n" -lt "$sent_n" ] && echo yes || echo no)"
 case_end

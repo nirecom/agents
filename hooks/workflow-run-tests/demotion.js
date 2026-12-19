@@ -44,7 +44,7 @@ function demotionMessage(reason, contract) {
       "Install the runtimes listed on the `Missing runtimes:` output line and run again. " +
       "An `UNRUNNABLE: <path> (missing: test file)` line is a wrong test path and cannot be accepted: fix the path and run again. " +
       `If a runtime cannot be installed, accept this run only this way: ${acceptSentinelHint("run-tests-unrunnable", "run_tests")} ` +
-      "(add over-limit after kind= when run_tests is at its reentry limit)." };
+      "(add over-limit after kind= only while run_tests is held at its reentry limit)." };
   }
   if (reason === "run-parts-open") {
     return { head, detail: lead + "This rerun passed, but merged with the earlier runs (run_tests.run_parts) " +
