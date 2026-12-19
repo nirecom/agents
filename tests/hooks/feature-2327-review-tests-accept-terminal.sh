@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: hooks/workflow-mark/review-tests-handler.js, hooks/workflow-state/state-io/review-tests.js
-# Tags: tl2, feature-3123, workflow, review-tests, warnings-accepted, scope:issue-specific, pwsh-not-required
+# Tags: tl2, feature-3123, workflow, review-tests, warnings-accepted, scope:issue-specific, pwsh-not-required, dup-group-keep:time-hard-limit
 
 # TL3 gap (what this test does NOT catch):
 # - a real claude -p session firing the PostToolUse hook for the ACCEPTED sentinel
@@ -8,9 +8,26 @@
 # Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
 # via bin/check-verification-gate.sh category: hook-registration.
 
-# Sourced by feature-2327-review-tests-handler-fingerprint.sh (harness, TMPDIR, counters live there).
 # #2491: in_progress + terminal marker -> complete via WARNINGS_ACCEPTED.
-# Helpers (seed_state, send_cmd, sv, make_repo, check*) come from p2.
+# Split out of feature-2327-review-tests-handler-fingerprint.sh for the test-time limit (#3267).
+
+set -uo pipefail
+
+command -v node >/dev/null 2>&1 || { echo "SKIP: node not available"; exit 77; }
+command -v git  >/dev/null 2>&1 || { echo "SKIP: git not available";  exit 77; }
+
+SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=tests/lib/harness.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+
+TMPDIR_BASE="$(make_tmp)"
+trap 'rm -rf "$TMPDIR_BASE"' EXIT
+harness_isolate "$TMPDIR_BASE"
+unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
+
+# Shared with -accept-reopened.sh: seed_state, send_cmd*, sv, fresh, accept_cmd, make_repo, check*.
+# shellcheck source=tests/hooks/feature-2327-review-tests-accept/helpers.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-2327-review-tests-accept/helpers.sh"
 
 write_terminal_marker() {
   # The #1361 terminal marker lives in <sid>.control/ since #2434; marker_exists also checks the legacy name.
@@ -146,3 +163,8 @@ TI12_OUT="$(send_cmd ti12sid "$T12_N" "$(accept_cmd ti12sid)")"
 check "TI12: pending without reopen_reason stays pending" "pending" "$(sv ti12sid status)"
 check_contains "TI12: output says nothing to accept" "nothing to accept" "$TI12_OUT"
 case_end
+
+echo ""
+TOTAL=$((PASS + FAIL))
+echo "Results: $PASS passed, $FAIL failed, $TOTAL total"
+[ "$FAIL" -eq 0 ]

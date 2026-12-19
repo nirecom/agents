@@ -10,11 +10,15 @@ const ACCEPT_KIND = "reentry-approval";
 // recordReentryApproval(sid, step, reason) -> null when appended, else why it was not.
 function recordReentryApproval(sessionId, step, reason) {
   const { appendEvents } = require("../workflow-state/state-io/events");
-  const { isReentryHeld, acceptGate, stampOverLimit } = require("../workflow-state/reentry");
+  const { acceptGate, stampOverLimit, parseAcceptReason } = require("../workflow-state/reentry");
+  const { judge, reasonText } = require("../workflow-state/reentry/exit-applicability");
   let why = "state was not examined";
-  appendEvents(sessionId, (events) => {
-    if (!isReentryHeld(events, step)) {
-      why = `${step} is not held at the reentry limit`;
+  appendEvents(sessionId, (events, current) => {
+    // #3267 S2b backstop: the judgment the guard ran before the dialog.
+    const parsed = parseAcceptReason(reason) || {};
+    const v = judge({ step, kind: ACCEPT_KIND, view: current, events, sid: sessionId, overLimit: parsed.overLimit === true });
+    if (!v.applicable) {
+      why = v.reason === "not-held" ? `${step} is not held at the reentry limit` : reasonText(v.reason);
       return [];
     }
     const gate = acceptGate(events, { step, kind: ACCEPT_KIND, reason });

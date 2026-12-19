@@ -405,23 +405,23 @@ HIGH_N=0; MED_N=0; LOW_N=0
 # concerns resolve or persist stale (#2276 S8-d / N4). This holds on ROUND=1 too:
 # an APPROVED re-review of committed work (#2344) opens as round 1 but must still
 # reduce against the prior entries rather than delete them — so the guard keys on
-# the presence of prior C-rows, not on ROUND >= 2. Silently deleting a ledger
-# that still holds open concerns is never correct — a codex-only APPROVED pass
-# must not erase a scanner-owned concern. Path-kind APPROVED, and a ref-kind
-# APPROVED with no prior entries to adjudicate, keep the clean-exit shortcut
-# (cleanup_ledger, exit 0).
+# the presence of prior open C-rows, not on ROUND >= 2 (closed rows carried from
+# an earlier cycle adjudicate nothing). A codex-only APPROVED pass must not close
+# a scanner-owned concern. Path-kind APPROVED, and a ref-kind APPROVED with no
+# open entries to adjudicate, keep the clean-exit shortcut
+# (close_ledger_on_approve, exit 0).
 NEEDS_LEDGER_PASS=0
 if [[ ! "$VERDICT" =~ ^APPROVED($|[[:space:]]) ]]; then
   NEEDS_LEDGER_PASS=1
 elif [[ "$INPUT_KIND" != "path" ]] && [[ -f "$LEDGER" ]] \
-     && grep -qE '^C[0-9]+\|' "$LEDGER"; then
+     && grep -qE '^C[0-9]+\|[^|]*\|(open|reopened)\|' "$LEDGER"; then
   NEEDS_LEDGER_PASS=1
 fi
 
 if (( NEEDS_LEDGER_PASS == 1 )); then
   path_ledger_pass "$CL_PRODUCER_NAME"
 else
-  cleanup_ledger
+  close_ledger_on_approve
   FINAL_EXIT=0
 fi
 # --- END concern-ID ledger + verdict-script block ---

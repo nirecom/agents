@@ -6,7 +6,7 @@
 # Parent cases 1-13 must keep passing unchanged — that equivalence is the reducer
 # swap's acceptance condition. These cases pin what the swap adds: the v2 on-disk
 # schema, v1 ledger read and written back as v2, closed round-2 admission, and
-# round 1 on a live ledger archiving the previous cycle. Parent helpers are
+# round 1 on a live ledger carrying entries into a new cycle. Parent helpers are
 # reused; assert_eq is defined here.
 
 # Fixture isolation below: the loop must not resolve the developer's real state.
@@ -166,15 +166,14 @@ C99: unresolved — an identifier the reviewer invented"
 
 # ---------------------------------------------------------------------------
 # 17. Round 1 arriving on top of a live ledger is a new cycle, not a discard:
-#     the previous cycle is archived beside the ledger and this round's concerns
-#     are admitted normally.
+#     the previous entries are carried over (no archive), numbering continues
+#     and this round's concerns are admitted normally (#3267 S11).
 # ---------------------------------------------------------------------------
 {
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' RETURN
   MOCK=$(setup_mock_env "$TMP")
   PLANS=$(setup_plans_dir "$TMP")
   LEDGER="$TMP/ledger.txt"
-  ARCHIVE="$TMP/ledger-cycle1.txt"
   OLD_TEXT="a concern left open by the previous cycle"
   NEW_TEXT="a concern raised by the first round of the new cycle"
   {
@@ -190,21 +189,25 @@ C99: unresolved — an identifier the reviewer invented"
     --accepted-tradeoffs "$PLANS/outline.md" --round 1 --ledger "$LEDGER" \
     >/dev/null 2>"$ERRFILE" || true
 
-  ARCHIVED=no; [[ -s "$ARCHIVE" ]] && ARCHIVED=yes
-  ADMITTED=no; grep -Fq -- "$NEW_TEXT" "$LEDGER" 2>/dev/null && ADMITTED=yes
+  ARCHIVES=("$TMP"/ledger-cycle*)
+  ARCHIVED=no; [[ -e "${ARCHIVES[0]}" ]] && ARCHIVED=yes
   DISCARDED=no
   grep -Fq 'discarded new concern IDs' "$ERRFILE" 2>/dev/null && DISCARDED=yes
-  CARRIED=no; grep -Fq -- "$OLD_TEXT" "$LEDGER" 2>/dev/null && CARRIED=yes
-  # Composite: "nothing was discarded" and "the old concern is gone from the
-  # live ledger" are both trivially true of a plain overwrite, so all four
-  # observations are asserted as one value.
+  body() { awk -F'|' -v id="$1" '$1 == id { sub(/^([^|]*\|){10}/, ""); print; exit }' "$LEDGER" 2>/dev/null; }
+
   assert_eq "17: round 1 on a live ledger opens a new cycle instead of discarding" \
-    "archived=yes admitted=yes discarded=no carried=no" \
-    "archived=$ARCHIVED admitted=$ADMITTED discarded=$DISCARDED carried=$CARRIED"
-  assert_eq "17: the archive holds the previous cycle's open concern" \
-    "yes" "$(grep -Fq -- "$OLD_TEXT" "$ARCHIVE" 2>/dev/null && printf yes || printf no)"
-  assert_eq "17: the fresh ledger is stamped as the second cycle" \
-    "#concern-ledger-v2|detail-plan|sid17|cycle=2" "$(v2_header "$LEDGER")"
+    "archived=no discarded=no rows=2" \
+    "archived=$ARCHIVED discarded=$DISCARDED rows=$(v2_rows "$LEDGER")"
+  # The unmentioned C1 is closed by the absence rule, as in case 15, but its row
+  # must survive with its own ID, text and history.
+  assert_eq "17: the previous cycle's open concern is carried over, not lost" \
+    "state=resolved first=1 last=2 text=$OLD_TEXT" \
+    "state=$(v2_field "$LEDGER" C1 3) first=$(v2_field "$LEDGER" C1 4) last=$(v2_field "$LEDGER" C1 5) text=$(body C1)"
+  assert_eq "17: the new concern is admitted under the next ID" \
+    "state=open first=1 text=$NEW_TEXT" \
+    "state=$(v2_field "$LEDGER" C2 3) first=$(v2_field "$LEDGER" C2 4) text=$(body C2)"
+  assert_eq "17: the header advances the cycle and records the inherited max ID" \
+    "#concern-ledger-v2|detail-plan|sid17|cycle=2|id_base=1" "$(v2_header "$LEDGER")"
 }
 
 # ---------------------------------------------------------------------------
@@ -237,7 +240,6 @@ C99: unresolved — an identifier the reviewer invented"
   p_state() { grep -m1 -- "^$1|" "$PROBE_OUT" 2>/dev/null | cut -d'|' -f5; }
   p_text()  { grep -m1 -- "^$1|" "$PROBE_OUT" 2>/dev/null | cut -d'|' -f13-; }
 
-  # want_text <n> — the TEXT that went in.
   want_text() {
     local t="head" i
     for ((i = 0; i < $1; i++)); do t="$t|seg$i"; done

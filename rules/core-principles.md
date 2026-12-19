@@ -18,6 +18,8 @@ Value exists only once released; head straight for the intent's goal — take no
 
 Weigh the Q / C / D trade-off without blocking release.
 
+Every redo re-spends the tokens of the whole loop; sweep out defects of the same kind so the work passes the first time.
+
 ## CPR-WPH Why Precedes How
 
 Lead with what the receiver lacks — in prose, the background before the approach; in code, only the why the code cannot show.

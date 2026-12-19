@@ -22,6 +22,8 @@ if ! . "$SELF_DIR/lib/concern-ledger.sh"; then
         "$SELF_DIR/lib/concern-ledger.sh" >&2
     exit 5
 fi
+# shellcheck source=bin/lib/concern-ledger/outcome.sh
+. "$SELF_DIR/lib/concern-ledger/outcome.sh" || { printf 'concern-ledger: failed to load outcome.sh\n' >&2; exit 5; }
 # shellcheck source=bin/lib/codex-review-loop/boundary-journal.sh
 # The journal only observes (#2020): without it, stage keeps every row and journal exits 5.
 if ! . "$SELF_DIR/lib/codex-review-loop/boundary-journal.sh" 2>/dev/null; then
@@ -54,6 +56,8 @@ usage: concern-ledger <subcommand> [options]
                   --rows concern|marker|all --from-report FILE [--criteria-hash H]
                   [--boundary-version v<N>] [--buffer B]
   journal-flush   --session S --format F --buffer B --rc 0-9
+  close-on-approve --plans-dir D --session-id S --format F [--downgraded-medium N]
+  apply-accepts | max-id --plans-dir D --session-id S --format F
 EOF
     exit 2
 }
@@ -61,7 +65,7 @@ EOF
 SUB="${1:-}"; [ -n "$SUB" ] || usage; shift || true
 
 PLANS=""; SID=""; FORMAT=""; ROUND=""; PRODUCER=""; REPORT=""; EXEC=""
-PARSER="anchored"; MODE=""; REASON=""; CAP=""
+PARSER="anchored"; MODE=""; REASON=""; CAP=""; DOWNGRADED_MEDIUM=0
 LEDGER_ARG=""; DELTA_ARG=""; APATH=""; AANCHOR=""; ACAT=""; REJECT_ID=""
 REVIEWER=""; ROWS=""; CRIT_HASH="unknown"; BUFFER=""; FLUSH_RC=""; BOUNDARY_VER="unknown"
 
@@ -83,6 +87,7 @@ while [ $# -gt 0 ]; do
         --parser) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; PARSER="${2:-}"; shift 2 ;;
         --mode) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; MODE="${2:-}"; shift 2 ;;
         --reason) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; REASON="${2:-}"; shift 2 ;;
+        --downgraded-medium) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; DOWNGRADED_MEDIUM="${2:-}"; shift 2 ;;
         --cap) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; CAP="${2:-}"; shift 2 ;;
         --ledger) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; LEDGER_ARG="${2:-}"; shift 2 ;;
         --delta) [ $# -ge 2 ] || { echo "concern-ledger: $1 needs a value" >&2; exit 2; }; DELTA_ARG="${2:-}"; shift 2 ;;
@@ -166,7 +171,8 @@ validate_args() {
     case "$1" in
         slot)     need "$APATH" --path; need "$AANCHOR" --anchor; need "$ACAT" --category ;;
         bind)     need "$LEDGER_ARG" --ledger; need "$DELTA_ARG" --delta ;;
-        render-prior|render-concerns-log|tally|check-finalized|list-drift) need_addr ;;
+        render-prior|render-concerns-log|tally|check-finalized|list-drift|apply-accepts|max-id) need_addr ;;
+        close-on-approve) need_addr; [[ "$DOWNGRADED_MEDIUM" =~ ^[0-9]{1,3}$ ]] || { printf 'concern-ledger: --downgraded-medium must be a count\n' >&2; exit 2; } ;;
         reject|accept) need_addr; need "$REJECT_ID" --id; need "$REASON" --reason; validate_reject_id ;;
         begin-round)    need_addr; need "$ROUND" --round ;;
         reduce)   need_addr; need "$ROUND" --round; validate_glob_tokens reduce ;;
@@ -227,6 +233,9 @@ case "$SUB" in
         fi
         ;;
 esac
+
+# #3267 S14: the user's accepts reach the ledger before any subcommand reads it.
+case "$SUB" in slot|bind|journal|journal-flush) ;; *) [ -z "$CTL" ] || cl_apply_accepts "$(resolve_ledger)" "$SID" "$CTL" ;; esac
 
 case "$SUB" in
     slot)
@@ -330,6 +339,14 @@ case "$SUB" in
         [ -n "$LED" ] || { bad_path "the ledger path"; exit 2; }
         if [ -n "$CTL" ]; then DPAT="$CTL/${FORMAT}-round-${ROUND}-delta-*.txt"; else DPAT="$PLANS/${SID}-${FORMAT}-round-${ROUND}-delta-*.txt"; fi
         cl_reduce "$LED" "$DPAT" "$ROUND" "$FORMAT" "$LED"
+        ;;
+    close-on-approve|max-id|apply-accepts)
+        LED="$(resolve_ledger)"
+        [ -n "$LED" ] || { bad_path "the ledger path"; exit 2; }
+        case "$SUB" in
+            close-on-approve) cl_close_on_approve "$LED" "$DOWNGRADED_MEDIUM" || exit 5 ;;
+            max-id) cl_max_id "$LED" ;;
+        esac
         ;;
     tally)
         LED="$(resolve_ledger)"

@@ -3,6 +3,7 @@
 
 const { REENTRY_LIMIT } = require("./constants");
 const { reentriesOf } = require("./window");
+const { countSinceAnchor } = require("./anchor");
 
 const countReentries = (events, step) => reentriesOf(events, step).length;
 
@@ -11,13 +12,10 @@ function latestReentry(events, step) {
   return list.length ? list[list.length - 1] : null;
 }
 
-// isReentryHeld — at the limit, and neither the reset gate nor a reentry_approval released the latest reentry.
-function isReentryHeld(events, step) {
-  if (countReentries(events, step) < REENTRY_LIMIT) return false;
-  const last = latestReentry(events, step);
-  if (last.approved_by) return false;
-  return !(events || []).some((e) => e && e.kind === "reentry_approval" && e.step === step && e.seq > last.seq);
-}
+// isReentryHeld — the reentries since the step's latest anchor (an approval, a reset-gate reentry or an
+// over-limit accept, #3267) reached the limit. Every anchor restarts the count, so each approval buys a
+// fresh allowance instead of a one-time pass.
+const isReentryHeld = (events, step) => countSinceAnchor(events, step) >= REENTRY_LIMIT;
 
 // limitSteps(view, events, target, sid) -> the steps from target on that this reset takes to the limit:
 // those that reenter (#3038 reentersOnReset — complete, or a review row in the current window). sid is
@@ -27,7 +25,7 @@ function limitSteps(view, events, target, sid) {
   const { reentersOnReset } = require("./reenters");
   if (!sid) throw new Error("limitSteps: sid is required");
   return VALID_STEPS.slice(VALID_STEPS.indexOf(target)).filter((s) =>
-    reentersOnReset(sid, events, view, s) && countReentries(events, s) + 1 >= REENTRY_LIMIT);
+    reentersOnReset(sid, events, view, s) && countSinceAnchor(events, s) + 1 >= REENTRY_LIMIT);
 }
 
 // findValidResetAsk — the latest reentry_ask, only when it is this call's, names target, covers

@@ -21,7 +21,7 @@ rwc_resolve test-review review-tests
 rwc_parse_fallback_args review-tests "$@"
 EXIT_REINVOKE_AFTER_TERMINAL=8
 # #2636: the exit 8 stderr names the sentinel that leaves the loop.
-EXIT8_HINT_ACCEPT='Exit: explain the reason to the user in CONV_LANG, then run as a standalone Bash call echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: step=review_tests kind=review-tests-warnings <reason>>>" (add over-limit after the kind at the reentry limit; the user approves it in the ask dialog) — it restores review_tests to complete (exit-codes.md "Accepted-warning recovery"), or change the reviewed input and re-run.'
+EXIT8_HINT_ACCEPT='Exit: explain the reason to the user in CONV_LANG, then run as a standalone Bash call echo "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: step=review_tests kind=review-tests-warnings <reason>>>" (add over-limit after the kind only while review_tests is held at the reentry limit; the user approves it in the ask dialog) — it restores review_tests to complete (exit-codes.md "Accepted-warning recovery"), or change the reviewed input and re-run.'
 EXIT8_HINT_REVISE='Exit: change the reviewed input and re-run; WARNINGS_ACCEPTED does not clear this terminal state (exit-codes.md "Accepted-warning recovery").'
 # Only a terminal rc 2/6 reaches exit 8 and is recoverable by WARNINGS_ACCEPTED (reviewRecoveryEvidence);
 # any other rc (7) or an unreadable marker gets the re-run hint, so the hint never names a refused sentinel.

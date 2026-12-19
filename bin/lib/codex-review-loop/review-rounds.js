@@ -49,8 +49,11 @@ function dedup(rows, openAt) {
   return { uniq, duplicates, bad };
 }
 
+// roundsInWindow(rows, openAt) -> the distinct rows of the window, whatever their reentry.
+const roundsInWindow = (rows, openAt) => dedup(rows, openAt).uniq;
+
 // roundsInReentry(rows, reentry, openAt) -> the distinct rounds of reentry in the window.
-const roundsInReentry = (rows, reentry, openAt) => dedup(rows, openAt).uniq.filter((r) => reentryOf(r) === reentry);
+const roundsInReentry = (rows, reentry, openAt) => roundsInWindow(rows, openAt).filter((r) => reentryOf(r) === reentry);
 
 // summarizeRows(rows, {openAt, unreadable}) — counts by (reentry, round); repeats are duplicate_rows.
 function summarizeRows(rows, opts) {
@@ -79,5 +82,5 @@ function summarize({ sid, format }) {
 
 module.exports = {
   NON_APPROVED_VERDICT, PM_REVIEW_CAP, isNonApproved, isLegacy, summarizeRows, summarize,
-  roundsInReentry,
+  roundsInReentry, roundsInWindow,
 };

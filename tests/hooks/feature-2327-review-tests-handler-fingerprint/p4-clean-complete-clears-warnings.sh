@@ -4,7 +4,7 @@
 # TL3 gap: no real claude -p PostToolUse firing; checkReviewTests is called directly, not via PreToolUse.
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight (bin/check-verification-gate.sh: hook-registration).
 # #2495: a clean COMPLETE clears warnings_summary / warnings_accepted_reason left by an earlier WARNINGS round.
-# Sourced by the dispatcher (harness and p1 helpers live there); run_mark sets its own env, so p2's env swap is irrelevant.
+# Sourced by the dispatcher after p1 (harness and p1 helpers live there).
 
 if [ -z "${AGENTS_N:-}" ]; then
     fail "p4 precondition: AGENTS_N is empty (p1 helpers not loaded)"

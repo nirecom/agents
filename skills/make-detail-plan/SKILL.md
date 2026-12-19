@@ -7,7 +7,6 @@ user-invocable: false
 <!-- conv-lang-fallback:v1 --> If the prompt or hook-injected context contains "Respond to the user in <language>", obey it for all output; otherwise use the default language.
 
 Produce a detailed implementation plan via a planner/reviewer discussion loop.
-Read intent.md + outline.md before drafting.
 
 ## Procedure
 
@@ -52,11 +51,11 @@ Research/malformed-retry cap escalation: see `bash "$AGENTS_MAIN_ROOT/skills/mak
 
 ### MDP-7 — Assemble + confirm
 
-On reviewer `APPROVED`: assemble `<DETAIL_MD>` via the shared helper. Helper carries `## Issues` mechanically from outline.md; planner draft is the body source and holds the planner-written `## Accepted Tradeoffs (detail)` (the empty marker when none). `## Class members` is NOT carried into detail.md — its SSOT is intent.md (#2228). Upstream content is referenced, never copied: `skills/_shared/no-upstream-copy.md`.
+On reviewer `APPROVED` or an applied `REVIEW_RESIDUAL_ACCEPTED_detail` (it never skips an unrun security-plan review): assemble `<DETAIL_MD>` via the shared helper. Helper carries `## Issues` mechanically from outline.md; planner draft is the body source and holds the planner-written `## Accepted Tradeoffs (detail)` (the empty marker when none). `## Class members` is NOT carried into detail.md — its SSOT is intent.md (#2228). Upstream content is referenced, never copied: `skills/_shared/no-upstream-copy.md`.
 
 Run `bash "$AGENTS_MAIN_ROOT/skills/_shared/assemble-mandatory.sh" --source-kind outline "$OUTLINE_MD" "$DETAIL_MD" "$DETAIL_MD"` (Bash), with `--form light` after `--source-kind outline` when `<DETAIL_FORM>` is `light`; when `$OUTLINE_MD` does not exist, pass `"$INTENT_MD"` as the source with the same flags (`--source-kind` only selects the own stage). Do NOT instruct planner to author `## Issues` — helper strips planner-authored copies (including legacy or other-stage Accepted Tradeoffs and any `## Class members` residue). Helper exit non-zero → re-prompt planner once + re-assemble; second failure → halt.
 
-After assemble-mandatory.sh succeeds, run `bash "$AGENTS_MAIN_ROOT/bin/check-issues-class-coverage" --mode detail "$DETAIL_MD"` (Bash), with `--form light` after `--mode detail` when `<DETAIL_FORM>` is `light`. Exit non-zero → re-prompt planner once with the stderr output as revision feedback; second failure → halt. This gate fires before the gate check — blocks even on the `proceed` (auto-approval) path.
+After assemble-mandatory.sh succeeds, run `bash "$AGENTS_MAIN_ROOT/bin/check-issues-class-coverage" --mode detail "$DETAIL_MD"` (Bash), with `--form light` after `--mode detail` when `<DETAIL_FORM>` is `light`. Exit non-zero → re-prompt planner once with the stderr output as revision feedback; second failure → halt. It runs before the gate check, so it blocks even on `proceed`.
 
 Gate check: apply skills/_shared/confirm-plan.md CPA-3 — run next-step --gate and follow GATE_ACTION.
 At detail, `--gate` also folds in the outline→detail scope change, so it runs after the assembly above.
@@ -95,7 +94,7 @@ See `bash "$AGENTS_MAIN_ROOT/skills/make-detail-plan/scripts/skip-conditions.sh"
 
 - Read intent/outline before planning — never plan from assumptions.
 - Outline's Delivery plan must be surfaced in MDP-2 before planner subagent runs (required).
-- Orchestrator chat during discussion loop is restricted to: (a) one status line per round (`Round N: APPROVED|NEEDS_REVISION (proceeding)`); (b) the plan-link line (protocol CPA-2); (c) the `Delivery plan (...)` summary from MDP-2; (d) the concern summary block MDP-6 presents when exit 2 or exit 6 fires — exactly one block per cap-reach event. No per-round natural-language summaries (the cap-reach summary in (d) is the sole exception). Diagnostics → `<session-id>-detail-debug.log`.
+- Orchestrator chat during discussion loop is restricted to: (a) one status line per round (`Round N: APPROVED|NEEDS_REVISION (proceeding)`); (b) the plan-link line (protocol CPA-2); (c) the `Delivery plan (...)` summary from MDP-2; (d) the concern summary block MDP-6 presents when exit 2 or exit 6 fires — exactly one block per cap-reach event. No other per-round natural-language summaries. Diagnostics → `<session-id>-detail-debug.log`.
 - Write the MDP-7 orchestrator-authored detail.md body in the PLAN_LANG language (see .env.example) from the first draft; do not draft in English and re-translate.
 - Follow `rules/core-principles.md`.
 - **One user-facing confirmation per run** — only the final plan approval in MDP-7. Never pause during intermediate revision rounds (MDP-4..5): write drafts silently, inform user with plain text only. Exception: pause mid-round only to confirm via AskUserQuestion (`metadata.source=glossary-drift.accept-unfixed`) whether to accept a `[glossary-drift ` concern unfixed, per `skills/_shared/glossary-drift-check.md`; the same mid-round exception covers `metadata.source=upstream-copy.accept-unfixed` per `skills/_shared/no-upstream-copy.md`.

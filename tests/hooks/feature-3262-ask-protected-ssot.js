@@ -54,14 +54,20 @@ const PAUSE = 'echo "<<WORKFLOW_NEXT_STEP_PAUSE: probe pause>>"';
 
 caseBegin("approval-rows-match-ssot-both-ways", "hooks/lib/sentinel-patterns/ask-protected.js");
 test("settings.json ask <<WORKFLOW_ rows equal the SSOT askRow set both ways", () => {
-  assert.strictEqual(ASK_ROWS.length, 24, `24 ask rows expected, saw ${ASK_ROWS.length}`);
+  // #3267 S4: REVIEW_RESIDUAL_ACCEPTED_<step> adds one prefix row (24 -> 25).
+  assert.strictEqual(ASK_ROWS.length, 25, `25 ask rows expected, saw ${ASK_ROWS.length}`);
   const entries = entriesOf(need(SSOT, "ASK_PROTECTED"));
   const ssotRows = entries.map((e) => e.askRow).sort();
   assert.deepStrictEqual(ssotRows, [...ASK_ROWS].sort(), "askRow set == settings.json ask rows");
   const names = entries.map((e) => bare(e.name)).sort();
   assert.deepStrictEqual(names, [...ASK_NAMES].sort(), "SSOT names == ask row names");
-  const prefixed = entries.filter((e) => e.prefix === true).map((e) => bare(e.name));
-  assert.deepStrictEqual(prefixed, ["REENTRY_APPROVED_"], "only REENTRY_APPROVED_ is a prefix entry");
+  const prefixed = entries.filter((e) => e.prefix === true).map((e) => bare(e.name)).sort();
+  assert.deepStrictEqual(prefixed, ["REENTRY_APPROVED_", "REVIEW_RESIDUAL_ACCEPTED_"], "the two prefix entries");
+  const residual = entries.find((e) => bare(e.name) === "REVIEW_RESIDUAL_ACCEPTED_");
+  assert.strictEqual(residual.acceptKind, "review-residual", "#3267: the residual entry carries acceptKind review-residual");
+  const kinds = entries.filter((e) => e.acceptKind).map((e) => e.acceptKind).sort();
+  assert.deepStrictEqual(kinds, ["reentry-approval", "review-residual", "review-tests-warnings",
+    "run-tests-baseline-unobserved", "run-tests-unrunnable"], "#3267: the 5 accept kinds");
   for (const e of entries) {
     assert.ok(Array.isArray(e.acceptedForms) && e.acceptedForms.length > 0, `${e.name}: acceptedForms`);
     for (const f of e.acceptedForms) assert.deepStrictEqual([f.tool, f.shape], ["Bash", "standalone-echo"], e.name);
@@ -78,7 +84,7 @@ test("no permissions.allow row carries an ask-protected sentinel", () => {
   const offenders = sentinelRows(SETTINGS.permissions.allow).filter((row) => {
     const m = row.match(/<<WORKFLOW_([A-Z0-9_]+)/);
     const name = m ? m[1].replace(/\*$/, "") : "";
-    return exact.has(name) || name.startsWith("REENTRY_APPROVED_");
+    return exact.has(name) || name.startsWith("REENTRY_APPROVED_") || name.startsWith("REVIEW_RESIDUAL_ACCEPTED_");
   });
   assert.deepStrictEqual(offenders, [], "allow rows with an ask-protected sentinel");
 });
@@ -139,6 +145,7 @@ test("askProtectedNamesIn finds exact and prefix names and ignores longer sentin
     [ask("ISSUE_CLOSE_VERIFIED"), ["ISSUE_CLOSE_VERIFIED"]],
     ['echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END: done>>"', []],
     [ask("REENTRY_APPROVED_run_tests"), ["REENTRY_APPROVED_"]],
+    [ask("REVIEW_RESIDUAL_ACCEPTED_detail"), ["REVIEW_RESIDUAL_ACCEPTED_"]],
     [`${PAUSE} && ${ask("ABORT_ACCEPTED")}`, ["ABORT_ACCEPTED"]],
     [PAUSE, []],
     ["git status", []],
@@ -171,6 +178,7 @@ test("acceptedFormViolation accepts only the standalone Bash echo of an ask-prot
   const OK = [
     ["Bash", { command: ask("USER_VERIFIED") }],
     ["Bash", { command: ask("REENTRY_APPROVED_run_tests") }],
+    ["Bash", { command: ask("REVIEW_RESIDUAL_ACCEPTED_review_security") }],
     ["Bash", { command: "git status" }],
     ["Bash", { command: `${PAUSE} && echo "<<WORKFLOW_NEXT_STEP_RESUME: r>>"` }],
   ];

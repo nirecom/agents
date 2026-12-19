@@ -16,7 +16,7 @@ All paths derive from (`<session-id>`, `<format>`) — no caller passes one in. 
 | `<CTL>/<format>-concern-ledger-cap-snapshot.txt` | Ledger as it stood when the cap was reached |
 | `<CTL>/<format>-unresolved-concerns.json` | Finalize artifact, schema `unresolved-concerns/v1` |
 | `<PLANS_DIR>/<session-id>-<format>-finalize-diagnostic.txt` | Why a finalize failed |
-| `<CTL>/<format>-concern-carrier.md` | DISCRIM-keyed carrier: open re-derived + rejected preserved, for `CTX_CONCERNS_LOG` |
+| `<CTL>/<format>-concern-carrier.md` | DISCRIM-keyed carrier: open / FIXED / ACCEPTED re-derived + rejected preserved, for `CTX_CONCERNS_LOG` |
 | `<CTL>/<format>-concern-journal.tsv` | Append-only concern journal of the threat boundary; owner `bin/lib/codex-review-loop/boundary-journal.sh` |
 | `<first-sid CTL>/<FORMAT>-review-rounds.jsonl` | Step-wide review record, one row per committed round, keyed by the loop `FORMAT`; owner `bin/review-rounds` |
 
@@ -28,15 +28,15 @@ Formats in use: `outline-plan`, `detail-plan`, `security-plan`, `test-review`, `
 
 ## Ledger file
 
-Line 1 is the header: `#concern-ledger-v2|<format>|<session-id>|cycle=<K>`.
+Line 1 is the header: `#concern-ledger-v2|<format>|<session-id>|cycle=<K>[|accepted_through=<ISO>][|id_base=<N>]`; `accepted_through` is the latest user acceptance already applied, and `id_base` is the highest `C<N>` the cycle carried over.
 
 Every other `C<N>|` line is one concern, eleven pipe-delimited fields:
 
 | # | Field | Meaning |
 |---|---|---|
-| 1 | ID | `C<N>`, unique within the cycle, never reused |
+| 1 | ID | `C<N>`, unique within the session, never reused |
 | 2 | SEVERITY | `HIGH` / `MEDIUM` / `LOW` |
-| 3 | STATE | `open` / `reopened` / `resolved` / `rejected` |
+| 3 | STATE | `open` / `reopened` / `resolved` / `rejected` / `accepted` |
 | 4 | FIRST_ROUND | Round the concern was first seen |
 | 5 | LAST_ROUND | Round it was last touched |
 | 6 | SLOT | The review address — 8 hex over path + anchor + category |
@@ -48,7 +48,7 @@ Every other `C<N>|` line is one concern, eleven pipe-delimited fields:
 
 Two auxiliary line kinds carry what is not a concern: `#unparsed|<raw line>` (reviewer output no parser could read) and `#merged-alt|<id>|<body>` (another producer's wording folded into an existing concern). Both are content the author has never seen — surface them, never drop them.
 
-A round 1 that meets a live ledger opens a new cycle rather than colliding with its IDs.
+A round 1 that meets a live ledger opens a new cycle: `cycle=<K>` advances, every row carries over with its state, and new IDs continue from the highest `C<N>`. An approval closes the open rows instead of deleting the ledger; an escalate finalize snapshots it and leaves it in place.
 
 The header's `cycle=<K>` is not the review cycle that `bin/review-loop-upstream` keys B returns on; that cycle is derived from the workflow events (`reviewCycleOf` in `hooks/workflow-state/reentry/reenters.js`), and neither reads the other.
 The review record's `reentry` is a third count, of the step's reentries (`step_reentry` events); it is neither the header's `cycle=<K>` nor the return cycle.
@@ -59,10 +59,11 @@ The review record's `reentry` is a third count, of the step's reentries (`step_r
 |---|---|
 | `open` | Reported in the current round, or carried unresolved from an earlier one |
 | `reopened` | A `resolved` concern was reported again |
-| `resolved` | Absent from a round every declared producer completed |
+| `resolved` | Absent from a round every declared producer completed, or open when the review approved |
+| `accepted` | Open when the user accepted the residual concerns (a `review_residual_accept` event, the `review_tests` warnings-accepted reason, or an exit-6 accept marker), or a MEDIUM open at a cap-downgraded approval (flag `cap-downgrade`); applied by every ledger read, once per acceptance |
 | `rejected` | Explicitly dismissed at triage via `concern-ledger reject`; terminal, distinct from `resolved`. A HIGH is rejected only with the user's grant (AskUserQuestion `metadata.source=codex-review-loop.high-reject`, then `echo "<<WORKFLOW_HIGH_REJECT_ACCEPTED: fmt=<F> discrim=<D> <reason>>>"`), else exit 4; a fixed HIGH goes `resolved` via `bin/concern-ledger-confirm-fixed` (flag `confirmed-fixed`) |
 
-Resolution is by absence, and absence only counts when the round was complete — see the fail-closed rule below. A `rejected` concern is terminal: `reduce` never reopens it even when a producer re-reports it (the binding recognition #2185 depends on).
+Resolution is by absence, and absence only counts when the round was complete — see the fail-closed rule below. A `rejected` concern is terminal: `reduce` never reopens it even when a producer re-reports it (the binding recognition #2185 depends on). An `accepted` concern is terminal too, except that a re-report at a higher severity reopens it.
 
 Tagged concern (TEXT holds `[glossary-drift ` or `[upstream-inconsistency `): `reject` always refuses with exit 4 and writes nothing.
 `accept --id C<N> --reason R` closes a tagged concern only — as `rejected`, reason prefixed `accepted(glossary-drift)` or `accepted(upstream-inconsistency)`; otherwise exit 4.
@@ -75,9 +76,9 @@ The rejection verdict lives in two places with different jobs, and the split is 
 
 - The ledger's `rejected` STATE is a machine-readable flag for **within-cycle binding recognition only**. The rejection reason is NOT stored on the ledger row — the row stays 11 fields.
 - The `<CTL>/<format>-concern-carrier.md` carrier (append-only) is the durable transport for concerns **across rounds, cycles, and cleanup**, and the sole persistence point for rejection reasons. It qualifies as CPR-SSOT's excluded append-only stream record, not a second copy of ledger state.
-- The carrier's entry key is the **DISCRIM** (field 7), never the `C<N>` ID. DISCRIM is recomputed deterministically from the concern text, so it survives `cleanup_ledger` deleting the ledger and `cl_begin_cycle` archive-and-clear renumbering IDs from C1 — the cross-cycle collision that caused the false re-open (#2185) is structurally gone.
-- STABILITY has two tiers. **Within-cycle** (ledger present): `rejected` STATE + B2 binding mechanically block a re-mint. **Cross-cleanup** (ledger deleted or archive-cleared): the carrier's rejected lines plus `CTX_CONCERNS_LOG` are passed to the reviewer as reference — this depends on the LLM honoring the prompt, not on a mechanical block. The carrier key carries transport, not recognition; recognition stays with B1/B2.
-- `cl_begin_cycle`'s archive-and-clear model is unchanged by this. The carrier's open section is a derived view re-generated each round from the ledger; the only durable record it preserves is the rejected lines.
+- The carrier's entry key is the **DISCRIM** (field 7), never the `C<N>` ID. DISCRIM is recomputed deterministically from the concern text, so it survives a ledger that was deleted or written by an older cycle.
+- STABILITY has two tiers. **In the ledger** (rows carry across cycles): `rejected` / `accepted` STATE + B2 binding mechanically block a re-mint. **Ledger lost**: the carrier's lines plus `CTX_CONCERNS_LOG` are passed to the reviewer as reference — this depends on the LLM honoring the prompt, not on a mechanical block. The carrier key carries transport, not recognition; recognition stays with B1/B2.
+- The carrier's open, `FIXED` and `ACCEPTED` lines are a derived view re-generated each round from the ledger; the only durable record it preserves is the rejected lines.
 
 ## Vocabulary
 
@@ -168,8 +169,10 @@ Callers treat a failed finalize as terminal: `bin/run-codex-review-loop` returns
 
 | Subcommand | Role |
 |---|---|
-| `begin-round --round N` | Open a new cycle when round 1 meets a live ledger |
-| `render-prior` | The still-open concerns, as the block a producer is handed |
+| `begin-round --round N` | Open a new cycle (rows carried over) when round 1 meets a live ledger |
+| `render-prior` | Every concern as `- C<N> [SEV] OPEN\|FIXED\|REJECTED\|ACCEPTED <text>`, the block a producer is handed |
+| `close-on-approve [--downgraded-medium N]` | Close the open rows on an approval: `resolved`, or `accepted` for a MEDIUM when N > 0 |
+| `apply-accepts` / `max-id` | Apply pending user acceptances (every other read does this first) / print the highest `C<N>` number, 0 when none |
 | `render-concerns-log` | Re-derive the DISCRIM-keyed carrier (open + preserved rejected) and print its path; exit 3 when there is nothing to carry |
 | `reject --id C<N> --reason R` | Mark one concern `rejected` (terminal) and record the reason in the carrier; exit 4 for a tagged concern |
 | `accept --id C<N> --reason R` | Close a tagged concern under a matching glossary grant or recorded C; exit 4 when none, exit 2 for an untagged concern |

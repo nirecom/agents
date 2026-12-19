@@ -11,11 +11,12 @@ Edit source code for the current task.
 
 WCD-0. Read the session facts once, before the pre-launch steps that consume them: `node "$AGENTS_MAIN_ROOT/bin/workflow/read-session-facts" --session "$SESSION_ID"`
    - `PLANS_DIR=` (substitute for every `<PLANS_DIR>` below) and `GATE_CONFIRM_CODE=` (the WCD-2 gate: `ON`/`OFF`/`ERROR`).
+   - `REENTRY_REMAINING_write_code=1` — first sweep the code for every defect of the re-run's kind.
    - If the command exits non-zero, or `PLANS_DIR=NONE`, stop — do not proceed with any step that uses `<PLANS_DIR>`; report via /supervisor-report; never construct a path like `NONE/<session-id>-...`.
-Read `rules/ops.md` before any destructive or system-state-changing command (including inside WCD-4 self-repair) — on-demand-only, never auto-injected; it owns the recovery-options-first decision path.
+Read `rules/ops.md` before any destructive or system-state-changing command (including inside WCD-4 self-repair) — on-demand-only; it owns the recovery-options-first decision path.
 Read `rules/host-shell.md` (on-demand-only) before showing the user a command to run, or writing a `.ps1`.
 
-WCD-1. Read `rules/core-principles.md`, `rules/coding.md` and `rules/architecture-principles.md` (the latter two are on-demand-only: not auto-injected, so this Read is the only way they arrive), and the target files identified from the plan.
+WCD-1. Read `rules/core-principles.md`, `rules/coding.md` and `rules/architecture-principles.md` (the latter two are on-demand-only), and the target files identified from the plan.
 
 WCD-2. **CONFIRM_CODE gate** — enumerate planned edits (one line per file: path + change intent).
    - Write every file you plan to edit, one path per line (repo-relative, nothing else on the line), to `<PLANS_DIR>/<session-id>-write-code-files.txt` with the Write tool.
@@ -42,7 +43,7 @@ WCD-6. Present the final edited file list + skipped-check notes + scope-expansio
 
 ## Rules
 
-- Mode-orthogonal: behavior is identical regardless of worktree mode. Do not show diffs in the conversation.
+- Behave identically in every worktree mode. Do not show diffs in the conversation.
 - Never edit test files — `/write-tests` owns them.
 - Follow `skills/_shared/combined-glossary.md` (writer directives).
 - Subagent self-repair cap: 3 iterations.

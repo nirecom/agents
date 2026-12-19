@@ -6,7 +6,9 @@
 # When codex is unavailable the security-scanner report re-enters the SAME loop
 # through --prestaged-*: same round, same ledger, same verdict table, and a
 # producer set closed against anything else.
+# Sourced last: opening this case closes the parent's suite case, so the parent's closing marker is a no-op.
 
+case_begin "feature-2276-prestaged-fallback" "bin/run-codex-review-loop"
 echo ""
 echo "--- P: the prestaged security-scanner fallback ---"
 
@@ -74,7 +76,8 @@ RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner 
 run_loop_sc
 assert_eq "P4: a clean scanner-only round approves and cleans up" \
     "rc=0 counter=deleted" "rc=$LAST_RC counter=$(counter_state)"
-assert_eq "P4: the ledger is removed on approval" "missing" "$(file_state "$(ledger_file)")"
+# Approval closes the ledger instead of deleting it (#3267 D4 S14 close-on-approve).
+assert_eq "P4: the ledger is kept (closed) on approval" "present" "$(file_state "$(ledger_file)")"
 
 # --- P5: PARTIAL execution is not a complete round --------------------------
 new_env
@@ -173,3 +176,4 @@ RC_OTHER=$?
 assert_eq "P9: --prestaged-report on a path-kind format is a usage error" "4" "$RC_OTHER"
 assert_not_contains "P9: the rejected run stages nothing for the other format" \
     "security-scanner" "$(cat "$(ctl_file detail-plan-concern-ledger.txt)" 2>/dev/null || true)"
+case_end

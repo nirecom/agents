@@ -28,11 +28,37 @@ const re = (step, extra) => ev(Object.assign({ kind: "step_reentry", step, cause
 const held = (step) => [re(step), re(step), re(step)];
 const state = (events) => ({ steps: {}, events });
 
+// #3267 S10: the hint is the held guidance (exits, open items, changed files, reentry note), so it is
+// matched for the reentry-approval exit it must carry, not compared to approvalHint() whole.
 caseBegin("held-step-answers-verdict", "bin/workflow/lib/next-step/reentry-hold.js");
-test("a step at the limit answers {reason: reentry-limit, hint: approvalHint(step)}", () => {
+test("a step at the limit answers reason reentry-limit and a hint carrying the reentry-approval exit", () => {
   const v = H.heldVerdict(state(held(STEP)), STEP);
-  assert.deepStrictEqual(v, { reason: "reentry-limit", hint: H.approvalHint(STEP) });
+  assert.ok(v, "a held step answers a verdict");
+  assert.strictEqual(v.reason, "reentry-limit");
+  assert.strictEqual(typeof v.hint, "string");
+  assert.match(v.hint, /<<WORKFLOW_REENTRY_APPROVED_run_tests: step=run_tests kind=reentry-approval over-limit /,
+    `the hint carries the reentry-approval exit: ${v.hint}`);
   assert.strictEqual(H.REASON, "reentry-limit");
+});
+caseEnd();
+
+// #3267 S1: the count runs from the anchor (the latest reentry_approval, reset-gate approval or
+// over-limit accept), so three reentries before an approval no longer hold the step.
+caseBegin("count-runs-from-the-anchor", "bin/workflow/lib/next-step/reentry-hold.js");
+test("reentries before the anchor do not count; three after it hold again", () => {
+  const approve = () => ev({ kind: "reentry_approval", step: STEP, answer_seq: 1 });
+  const ROWS = [
+    ["three before an approval, two after", [...held(STEP), approve(), re(STEP), re(STEP)], false],
+    ["three before a reset-gate approval, two after",
+      [...held(STEP), re(STEP, { approved_by: "reset-gate", ask_seq: 1 }), re(STEP), re(STEP)], false],
+    ["three after an approval", [...held(STEP), approve(), ...held(STEP)], true],
+    ["an approval of another step is no anchor",
+      [...held(STEP), ev({ kind: "reentry_approval", step: "outline", answer_seq: 1 }), re(STEP)], true],
+  ];
+  for (const [label, events, isHeld] of ROWS) {
+    const v = H.heldVerdict(state(events), STEP);
+    assert.strictEqual(v !== null, isHeld, `${label}: held=${isHeld}, got ${JSON.stringify(v)}`);
+  }
 });
 caseEnd();
 
@@ -72,9 +98,10 @@ caseEnd();
 // #3262: the hint gives the accept reason form `step=<step> kind=reentry-approval over-limit <reason>`
 // (the permissions.ask prompt on the standalone echo is the approval); the retired dialog CLI is gone.
 caseBegin("hint-round-trips-to-handler", "bin/workflow/lib/next-step/reentry-hold.js");
-test("the hint carries an accept-reason sentinel the handler's pattern and parseAcceptReason accept; no quotes, no dialog CLI", () => {
-  const hint = H.approvalHint(STEP);
-  assert.doesNotMatch(hint, /["'`]/, "no quote characters: next-step wraps the hint in quotes");
+test("the hint carries an accept-reason sentinel the handler's pattern and parseAcceptReason accept; no dialog CLI", () => {
+  const v = H.heldVerdict(state(held(STEP)), STEP);
+  assert.ok(v, "a held step answers a verdict");
+  const hint = v.hint;
   assert.doesNotMatch(hint, /accept-approval-dialog|answer=<seq>|--latest/, `the retired dialog route is gone: ${hint}`);
   // The prefix up to the explanation placeholder; the test fills the explanation itself.
   const m = /<<WORKFLOW_REENTRY_APPROVED_[a-z_]+: step=[a-z_]+ kind=reentry-approval over-limit /.exec(hint);
