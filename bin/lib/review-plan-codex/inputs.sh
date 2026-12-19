@@ -147,10 +147,10 @@ ${TRADEOFFS_CONTENT}
   fi
 }
 
-# Build ledger-concerns block (Round 2+)
+# Build ledger-concerns block (any round with a ledger: a re-entered round 1 carries the prior cycle)
 rpc_load_ledger_concerns() {
   LEDGER_CONCERNS=""
-  if [[ "$ROUND" -ge 2 && -f "$LEDGER" ]]; then
+  if [[ -n "$LEDGER" && -f "$LEDGER" ]]; then
     while IFS='|' read -r CID CSEV CTEXT; do
       [[ -n "$CID" ]] || continue
       LEDGER_LINE="$(defang_untrusted "${CID} [${CSEV}]: ${CTEXT}")" \

@@ -82,6 +82,12 @@ function checkArray(value, field, checkElement) {
     if (r.error) return { error: `every element ${r.error}` };
     out.push(r.value);
   }
+  const budget = field.maxCommandLineChars;
+  if (typeof budget === "number") {
+    // Upper bound per element incl. its separator: libuv's quote_cmd_arg at worst doubles and wraps it.
+    const total = out.reduce((sum, s) => sum + (/[ \t"]/.test(s) ? 2 * s.length + 3 : s.length + 1), 0);
+    if (total > budget) return { error: `exceeds the ${budget} character command-line budget` };
+  }
   return { value: out };
 }
 

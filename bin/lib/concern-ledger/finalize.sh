@@ -333,7 +333,7 @@ cl_finalize() {
         # telling the reader the snapshot "could not be published", which points
         # at the filesystem when the truth is that there was never anything to
         # publish (review round 11).
-        printf 'concern-ledger: no ledger at %s; nothing to snapshot or delete\n' "$led" >&2
+        printf 'concern-ledger: no ledger at %s; nothing to snapshot\n' "$led" >&2
       else
         # Order is the contract: containment is decided *before* anything is
         # created, and that decision and the write share one resolution of the
@@ -345,14 +345,8 @@ cl_finalize() {
         sp_contained_publish_copy "$led" "$snap" "$home"
         case $? in
             0)
-                # Deleting is the irreversible half, so it is judged physically,
-                # once, on the same directory the unlink happens in (round 5):
-                # resolving for the verdict and resolving again for the delete
-                # would let a swapped symlink separate the two. The final
-                # component is not resolved — rm unlinks the symlink itself.
-                if ! sp_contained_rm "$led" "$home"; then
-                    printf 'concern-ledger: the override ledger is not physically inside the plans dir (%s); snapshotted but not deleted\n' "$led" >&2
-                fi
+                # The ledger stays live beside its snapshot: a re-entered cycle
+                # carries its rows forward (#3267 S14).
                 ;;
             2)
                 # Refused for containment: nothing was written anywhere, and the

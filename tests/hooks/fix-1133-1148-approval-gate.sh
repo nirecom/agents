@@ -34,6 +34,7 @@ EFFECTIVE_STATE_N="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-state/effective-state.
 
 TMPDIR_BASE="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
+. "$SUB_DIR/00-setup.sh"
 
 WORKFLOW_DIR="$TMPDIR_BASE/workflow-state"
 PLANS_DIR="$TMPDIR_BASE/plans"
@@ -109,21 +110,6 @@ node_probe() {
   local code="$1"; shift
   WORKFLOW_STATE_DIR="$WORKFLOW_DIR" WORKFLOW_PLANS_DIR="$PLANS_DIR" \
     run_with_timeout node -e "$code" "$@" 2>&1 || true
-}
-
-# setup_repo : create a throwaway git repo with one commit; echoes its path.
-# Used by the #1148 docs-evidence ordering case (group 07).
-setup_repo() {
-  local repo="$TMPDIR_BASE/repo-$RANDOM"
-  mkdir -p "$repo"
-  git -C "$repo" init -q
-  git -C "$repo" config core.hooksPath /dev/null
-  git -C "$repo" config user.email "test@example.com"
-  git -C "$repo" config user.name "Test"
-  echo "init" > "$repo/README.md"
-  git -C "$repo" add README.md
-  git -C "$repo" commit -q --no-verify -m "initial"
-  echo "$repo"
 }
 
 # gen_state <overrides-json> [workflow_type] [extra-json] → full state JSON on stdout

@@ -42,8 +42,8 @@ done
 . "$MOD_DIR/aggregate.sh"
 
 SAMPLE=""
-JOBS_LIST=""
-# derived = widths from the logical CPU count, narrowed to the corpus; jobs-list = explicit.
+WIDTH_LIST=""
+# derived = widths from the logical CPU count, narrowed to the corpus; widths = explicit --widths.
 WIDTH_SOURCE="derived"
 REPEAT=3
 WARMUP=1
@@ -61,7 +61,7 @@ Measures a ledger-chosen test sample at several parallel widths and records the
 knee in the host-local parallelism cache. Requires RUN_CALIBRATION=1 to measure.
 
   --sample N        tests per measurement (default 3 x the widest width)
-  --jobs-list "..." widths to measure (default: derived from the logical CPU count,
+  --widths "..."    widths to measure (default: derived from the logical CPU count,
                     narrowed automatically when the corpus cannot fill the widest width)
   --repeat N        measured passes per width (default 3)
   --warmup N        discarded passes per width (default 1)
@@ -91,8 +91,8 @@ while [ "$#" -gt 0 ]; do
         --no-write) NO_WRITE=1; shift ;;
         --sample)      need_value "$#" "$1"; SAMPLE="$2"; shift 2 ;;
         --sample=*)    SAMPLE="${1#*=}"; shift ;;
-        --jobs-list)   need_value "$#" "$1"; JOBS_LIST="$2"; WIDTH_SOURCE="jobs-list"; shift 2 ;;
-        --jobs-list=*) JOBS_LIST="${1#*=}"; WIDTH_SOURCE="jobs-list"; shift ;;
+        --widths)      need_value "$#" "$1"; WIDTH_LIST="$2"; WIDTH_SOURCE="widths"; shift 2 ;;
+        --widths=*)    WIDTH_LIST="${1#*=}"; WIDTH_SOURCE="widths"; shift ;;
         --repeat)      need_value "$#" "$1"; REPEAT="$2"; shift 2 ;;
         --repeat=*)    REPEAT="${1#*=}"; shift ;;
         --warmup)      need_value "$#" "$1"; WARMUP="$2"; shift 2 ;;
@@ -128,28 +128,28 @@ if [ "$WIDTH_SOURCE" = "derived" ]; then
     else
         run_all_calibration_widths "$RUN_ALL_LOGICAL_CPU_COUNT"
     fi
-    JOBS_LIST="$RUN_ALL_CALIBRATION_WIDTHS"
+    WIDTH_LIST="$RUN_ALL_CALIBRATION_WIDTHS"
 fi
-case "$JOBS_LIST" in
-    *[!0-9\ ]*) die "--jobs-list accepts space-separated positive integers only" ;;
+case "$WIDTH_LIST" in
+    *[!0-9\ ]*) die "--widths accepts space-separated positive integers only" ;;
 esac
 WIDTHS=()
 set -f
 # shellcheck disable=SC2086
-for _w in $JOBS_LIST; do
-    is_uint "$_w" || die "--jobs-list token is not an integer: $_w"
-    [ "$_w" -ge "$RUN_ALL_CACHE_MIN_JOBS" ] && [ "$_w" -le "$RUN_ALL_CACHE_MAX_JOBS" ] ||
-        die "--jobs-list width out of range 1..$RUN_ALL_CACHE_MAX_JOBS: $_w"
+for _w in $WIDTH_LIST; do
+    is_uint "$_w" || die "--widths token is not an integer: $_w"
+    [ "$_w" -ge "$RUN_ALL_CACHE_MIN_LANES" ] && [ "$_w" -le "$RUN_ALL_CACHE_MAX_LANES" ] ||
+        die "--widths width out of range 1..$RUN_ALL_CACHE_MAX_LANES: $_w"
     WIDTHS+=("$_w")
 done
 set +f
-[ "${#WIDTHS[@]}" -ge 1 ] || die "--jobs-list must name at least one width"
+[ "${#WIDTHS[@]}" -ge 1 ] || die "--widths must name at least one width"
 # Ascending and de-duplicated: the knee rule adopts the SMALLEST width in the band.
 mapfile -t WIDTHS < <(printf '%s\n' "${WIDTHS[@]}" | sort -n -u)
 MIN_W="${WIDTHS[0]}"; MAX_W="${WIDTHS[$((${#WIDTHS[@]} - 1))]}"
 # A width above a known logical CPU count measures oversubscription, not this host's knee.
-if [ "$WIDTH_SOURCE" = "jobs-list" ] && [ -n "$RUN_ALL_LOGICAL_CPU_COUNT" ] && [ "$MAX_W" -gt "$RUN_ALL_LOGICAL_CPU_COUNT" ]; then
-    die "--jobs-list width $MAX_W exceeds the logical CPU count $RUN_ALL_LOGICAL_CPU_COUNT"
+if [ "$WIDTH_SOURCE" = "widths" ] && [ -n "$RUN_ALL_LOGICAL_CPU_COUNT" ] && [ "$MAX_W" -gt "$RUN_ALL_LOGICAL_CPU_COUNT" ]; then
+    die "--widths width $MAX_W exceeds the logical CPU count $RUN_ALL_LOGICAL_CPU_COUNT"
 fi
 
 if [ -n "$SAMPLE" ]; then
@@ -163,7 +163,7 @@ CACHE_DIR="$(run_all_cache_dir)"
 CACHE_FILE="$(run_all_cache_file)"
 if [ "$MODE" = "print" ]; then
     if run_all_cache_read "$CACHE_FILE"; then
-        printf 'max_jobs_per_host=%s\n' "$RUN_ALL_CACHE_MAX_JOBS_PER_HOST"
+        printf 'max_lanes_per_host=%s\n' "$RUN_ALL_CACHE_MAX_LANES_PER_HOST"
         printf 'os=%s\n' "$RUN_ALL_CACHE_OS"
         printf 'measured_at=%s\n' "$RUN_ALL_CACHE_MEASURED_AT"
         OS_NOW="$(run_all_os_attr)"
@@ -235,7 +235,7 @@ if [ "${#CAND_PATH[@]}" -lt "$SAMPLE_N" ]; then
     printf 'calibrate: need %s candidates (%s with reserve); ledger gave %s, probing %s tests gave %s more%s\n' \
         "$SAMPLE_N" "$REQUIRED" "$LEDGER_CANDS" "$PROBED" "$(( ${#CAND_PATH[@]} - LEDGER_CANDS ))" \
         "${CAL_NARROWED:+; widths $CAL_NARROWED}" >&2
-    printf 'calibrate: widen --band (now %s) or narrow --jobs-list (now %s)\n' "$BAND" "${WIDTHS[*]}" >&2
+    printf 'calibrate: widen --band (now %s) or narrow --widths (now %s)\n' "$BAND" "${WIDTHS[*]}" >&2
     exit 5
 fi
 cal_select
@@ -245,7 +245,7 @@ if [ "$CAL_FIT_REASON" = "time-limit" ]; then
 fi
 # The record's width_limit: the narrowing rule, else why the widths end where they do.
 if [ -n "$CAL_NARROWED" ]; then :
-elif [ "$WIDTH_SOURCE" = "jobs-list" ]; then CAL_WIDTH_LIMIT="jobs-list"
+elif [ "$WIDTH_SOURCE" = "widths" ]; then CAL_WIDTH_LIMIT="widths"
 elif [ -z "$RUN_ALL_LOGICAL_CPU_COUNT" ]; then CAL_WIDTH_LIMIT="unknown-cpu-count"
 else CAL_WIDTH_LIMIT="logical-cpu-count"
 fi

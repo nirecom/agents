@@ -21,6 +21,12 @@ SESSION_START_NODE="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js")"
 TMP_BASE="$(make_tmp)"
 trap 'chmod -R u+w "$TMP_BASE" 2>/dev/null || true; rm -rf "$TMP_BASE"' EXIT
 harness_isolate "$TMP_BASE"
+# session-start.js writes the global git ignore: keep HOME and git's global config in temp (#2662).
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/git-global-redirect.sh"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+redirect_git_global "$TMP_BASE/git-global"
+mkdir -p "$TMP_BASE/home"
+pin_home_and_userprofile "$TMP_BASE/home"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMP_BASE/transcripts"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR"
 FIXTURE_REPO="$TMP_BASE/repo"

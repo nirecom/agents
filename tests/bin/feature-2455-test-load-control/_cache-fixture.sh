@@ -18,7 +18,7 @@ cc_repo() {
 # cc_run <repo> <cache> <mode:on|off> <args...> — run_ft from the neutral dir.
 cc_run() {
     local repo="$1" cache="$2" mode="$3"; shift 3
-    local -a extra=("RUN_ALL_CACHE_DIR=$cache" TEST_MAX_JOBS_PER_HOST=4)
+    local -a extra=("RUN_ALL_CACHE_DIR=$cache" TEST_MAX_LANES_PER_HOST=4)
     [ "$mode" = "off" ] && extra+=(FIND_TESTS_CORPUS_CACHE=off)
     run_ft "$NEUTRAL_DIR" "${extra[@]}" -- --root "$repo" "$@"
 }

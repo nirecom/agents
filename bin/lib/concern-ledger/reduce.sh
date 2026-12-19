@@ -42,6 +42,16 @@ cl_reduce() {
     _cl_load_ledger "$inl" "$round"
     local sid="${CL_HDR_SID:-}" cycle="${CL_HDR_CYCLE:-1}"
     [ -z "$sid" ] && sid="${CL_SESSION_ID:-unknown}"
+    # id_base: the highest ID a carried-over cycle (> 1) inherited, fixed by its first reduce and
+    # kept by every re-reduce, so an ID above it was first seen in this cycle (cycle 1: none carried).
+    local hdrbase idbase nx
+    hdrbase="$(_cl_hdr_field "$inl" id_base)"; idbase="${hdrbase#|id_base=}"
+    case "$idbase" in
+        ''|*[!0-9]*)
+            idbase=0; hdrbase=""
+            if [ "$cycle" -gt 1 ]; then nx="$(_cl_next_id)"; idbase=$((${nx#C} - 1)); hdrbase="|id_base=$idbase"; fi
+            ;;
+    esac
 
     # --- collect this round's staging files, in declared producer order -------
     local -a files=() ordered=() staged=()
@@ -134,11 +144,14 @@ cl_reduce() {
     # --- closed admission: plan formats never mint an invented ID -------------
     cl_read_v1_or_v2 "$inl" "$round" > "$tmpd/ledger.txt"
     if [ "$(cl_admission "$fmt" "$round")" = "closed" ]; then
-        local dropped="" keep="$tmpd/delta-keep.txt" ref
+        local dropped="" keep="$tmpd/delta-keep.txt" ref kd
+        local -A known_d=()
+        for kd in "${CL_IDS[@]:-}"; do [ -n "${CL_E_DISCRIM[$kd]:-}" ] && known_d[${CL_E_DISCRIM[$kd]}]=1; done
         : > "$keep"
         while IFS= read -r line || [ -n "$line" ]; do
             ref="$(printf '%s' "$line" | cut -d'|' -f1)"
-            if [ "$ref" != "-" ] && [ -n "${CL_E_TEXT[$ref]+x}" ]; then
+            if { [ "$ref" != "-" ] && [ -n "${CL_E_TEXT[$ref]+x}" ]; } \
+                || { [ "$ref" = "-" ] && [ -n "${known_d[$(printf '%s' "$line" | cut -d'|' -f4)]+x}" ]; }; then
                 printf '%s\n' "$line" >> "$keep"
             elif [ "$ref" != "-" ]; then
                 case " $dropped " in *" $ref "*) ;; *) dropped="${dropped:+$dropped }$ref" ;; esac
@@ -217,14 +230,16 @@ cl_reduce() {
         # A rejected concern is terminal: codex re-raising it does not reopen it
         # (the binding recognition #2185 depends on). Keep the state and re-mark
         # the flag, and skip every open/reopen/SEV/TEXT/PRODUCERS update below.
-        if [ "${CL_E_STATE[$id]}" = "rejected" ]; then
+        # An accepted one is terminal too, unless raised at a higher SEV than the user accepted.
+        if [ "${CL_E_STATE[$id]}" = "rejected" ] || { [ "${CL_E_STATE[$id]}" = "accepted" ] \
+            && [ "$(_cl_sev_rank "${gsev[$ld]}")" -le "$(_cl_sev_rank "${CL_E_SEV[$id]}")" ]; }; then
             CL_E_LAST[$id]="$round"
-            CL_E_FLAGS[$id]="$(_cl_flag_add "${CL_E_FLAGS[$id]}" "rejected")"
+            CL_E_FLAGS[$id]="$(_cl_flag_add "${CL_E_FLAGS[$id]}" "${CL_E_STATE[$id]}")"
             continue
         fi
         oldflags="${CL_E_FLAGS[$id]}"
         flags="-"
-        if [ "${CL_E_STATE[$id]}" = "resolved" ]; then
+        if [ "${CL_E_STATE[$id]}" = "resolved" ] || [ "${CL_E_STATE[$id]}" = "accepted" ]; then
             reopened[$id]=1
             flags="$(_cl_flag_add "$flags" "reopened")"
         fi
@@ -271,7 +286,9 @@ cl_reduce() {
             esac
         done
     fi
-    local amb blocked
+    # New this round = first seen this round in THIS cycle: a carried-over entry can share the
+    # round number, and a re-reduce of the round must still see the IDs its first pass minted.
+    local amb blocked gidn
     for id in "${CL_IDS[@]}"; do
         [ -n "${touched[$id]:-}" ] && continue
         oldflags="${CL_E_FLAGS[$id]}"
@@ -285,7 +302,8 @@ cl_reduce() {
         for ((i = 0; i < n; i++)); do
             [ "${CL_D_SLOT[i]}" = "${CL_E_SLOT[$id]}" ] || continue
             ld="${leaderof[$i]:-$i}"
-            [ "${CL_E_FIRST[${gid[$ld]}]}" = "$round" ] && amb=1
+            gidn="${gid[$ld]#C}"
+            [ "${CL_E_FIRST[${gid[$ld]}]}" = "$round" ] && [ "$gidn" -gt "$idbase" ] 2>/dev/null && amb=1
         done
         blocked=0
         [ "$complete" -eq 1 ] || blocked=1
@@ -319,7 +337,8 @@ cl_reduce() {
     # --- serialize -------------------------------------------------------------
     local out="$tmpd/out.txt"
     {
-        printf '#concern-ledger-v2|%s|%s|cycle=%s\n' "$fmt" "$sid" "$cycle"
+        printf '#concern-ledger-v2|%s|%s|cycle=%s%s%s\n' "$fmt" "$sid" "$cycle" \
+            "$(_cl_hdr_field "$inl" accepted_through)" "$hdrbase"
         for id in $(printf '%s\n' "${CL_IDS[@]:-}" | grep -v '^$' | sed 's/^C//' | LC_ALL=C sort -n); do
             id="C$id"
             printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$id" "${CL_E_SEV[$id]}" \
@@ -352,36 +371,27 @@ cl_reduce() {
     return 0
 }
 
+# _cl_hdr_field <ledger> <key> — the header's optional `|<key>=<value>` field, verbatim
+# (`accepted_through=<ISO>`, `id_base=<N>`); empty when absent.
+_cl_hdr_field() { head -n1 "$1" 2>/dev/null | grep -o "|$2=[^|]*" || true; }
+
 # cl_begin_cycle <ledger> <format> <round> — a round 1 that meets a live ledger
-# starts a new cycle. Plan formats archive and rebuild an empty ID space; the
-# shared code-review ledger carries its entries over.
+# starts a new cycle. Every format carries its entries over (#3267 S11), so the
+# numbering continues and the reviewer still sees what was fixed, rejected or accepted.
+# The old cycle's id_base is dropped here; the new cycle's first reduce records its own.
 cl_begin_cycle() {
     local f="$1" fmt="$2" round="$3"
     [ "${round:-1}" -eq 1 ] || return 0
     [ -f "$f" ] || return 0
     _cl_load_ledger "$f" 1
     local sid="${CL_HDR_SID:-${CL_SESSION_ID:-unknown}}" cyc="${CL_HDR_CYCLE:-1}"
-    local next=$((cyc + 1))
-    # Every write below goes through a publish primitive. The old shapes needed
-    # no '$$' to be unsafe: $f and the archive name beside it are both fully
-    # predictable, so a plain `cp` and a plain redirect followed whatever
-    # symlink was left there (#2025 C6, round 4 #2).
-    case "$fmt" in
-        review-security-shared)
-            {
-                printf '#concern-ledger-v2|%s|%s|cycle=%s\n' "$fmt" "$sid" "$next"
-                grep -v '^#concern-ledger-v2|' "$f" 2>/dev/null || true
-            } | sp_publish_stdin "$f" || return 1
-            ;;
-        *)
-            # Archive first, and refuse to advance the cycle if it fails: the
-            # header rewrite below is what makes the old entries unreachable, so
-            # writing it over an archive that was never taken destroys them.
-            sp_publish_copy "$f" "${f%.txt}-cycle${cyc}.txt" || return 1
-            printf '#concern-ledger-v2|%s|%s|cycle=%s\n' "$fmt" "$sid" "$next" \
-                | sp_publish_stdin "$f" || return 1
-            ;;
-    esac
+    # Through a publish primitive: $f is fully predictable, so a plain redirect
+    # would follow whatever symlink was left there (#2025 C6, round 4 #2).
+    {
+        printf '#concern-ledger-v2|%s|%s|cycle=%s%s\n' "$fmt" "$sid" "$((cyc + 1))" \
+            "$(_cl_hdr_field "$f" accepted_through)"
+        grep -v '^#concern-ledger-v2|' "$f" 2>/dev/null || true
+    } | sp_publish_stdin "$f" || return 1
     # All three callers must honour this rc. A failure here leaves the previous
     # cycle live, and a round 1 reduced into it folds this round's concerns into
     # the old entries and loses them — which is why the review wrappers stop on

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# tests/bin/feature-2455-test-load-control/auto-config-cases.sh — AC1-AC3, AC8 (#2687 ②).
-# AUTO_CONFIG_TEST_MAX_JOBS resolution, the off/on max-jobs-per-host rules and the retired
+# tests/bin/feature-2455-test-load-control/auto-config-cases.sh — AC3, AC8 (#2687 ②).
+# The max-lanes-per-host resolution order (pin, else record, else default 4) and the retired
 # never-ask record. AC7 (the runner side) lives in auto-config-runner-cases.sh.
 # Relies on _lanes-fixture.sh (L12_HID, L_OS_NOW, l12_conf, DOTENV_N).
 
 AC_HINT="RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh"
-AC_MODE='run_all_auto_config; echo "m=${RUN_ALL_AUTO_CONFIG-}"'
-AC_MAX='thl_max_jobs_per_host; echo "b=${THL_MAX_JOBS_PER_HOST-}/${THL_MAX_JOBS_PER_HOST_SOURCE-}"; echo "a=${THL_AUTO_CONFIG-}"'
+AC_MAX='thl_max_lanes_per_host; echo "b=${THL_MAX_LANES_PER_HOST-}/${THL_MAX_LANES_PER_HOST_SOURCE-}"; echo "r=${THL_RECORD_REASON-}"; echo "v=${THL_RECALIBRATE-}${THL_RECORD_ADVICE-}"'
 AC_PLAN='thl_plan 2; echo "note=${THL_NOTE-}"'
 AC_LEASE='thl_init_dir; thl_run_all_lease 2 0; echo "rc=$?"; echo "note=${THL_NOTE-}"; thl_release_all'
 
@@ -23,119 +22,70 @@ dotenv_multi() {
         "$DOTENV_STUB.called" "$body" > "$DOTENV_STUB"
     chmod +x "$DOTENV_STUB"
 }
-# ac_asked <name> — 0 when the last stub was asked for <name>.
-ac_asked() { grep -qxF -- "$1" "$DOTENV_STUB.called" 2>/dev/null; }
-AC_E="$TMPDIR_BASE/ac-empty"; mkdir -p "$AC_E"
 
-case_begin "auto-config-mode" "bin/lib/run-all-parallelism.sh"
+case_begin "max-lanes-per-host-resolution" "bin/lib/test-host-lanes.sh"
 
-# ── AC1 resolution env > .env > default on, case-insensitive ────────────────
-lanes_drv "$AC_E" -- "$AC_MODE"
-assert_eq "AC1 unset everywhere: on" "on" "$(kv_of "$OUT" m)"
-dotenv_multi AUTO_CONFIG_TEST_MAX_JOBS=on
-lanes_drv "$AC_E" AUTO_CONFIG_TEST_MAX_JOBS=off "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MODE"
-assert_eq "AC1 env off beats .env on" "off" "$(kv_of "$OUT" m)"
-ac_asked AUTO_CONFIG_TEST_MAX_JOBS && fail "AC1 a valid env value still launched the .env resolver" || pass "AC1 a valid env value launches no .env resolver"
-dotenv_multi AUTO_CONFIG_TEST_MAX_JOBS=off
-lanes_drv "$AC_E" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MODE"
-assert_eq "AC1 .env off" "off" "$(kv_of "$OUT" m)"
-ac_asked AUTO_CONFIG_TEST_MAX_JOBS && pass "AC1 the .env resolver was asked for AUTO_CONFIG_TEST_MAX_JOBS (positive control)" || fail "AC1 the .env resolver was never asked"
-dotenv_multi AUTO_CONFIG_TEST_MAX_JOBS=OFF
-lanes_drv "$AC_E" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MODE"
-assert_eq "AC1 .env OFF (upper case)" "off" "$(kv_of "$OUT" m)"
-dotenv_multi AUTO_CONFIG_TEST_MAX_JOBS=off
-lanes_drv "$AC_E" AUTO_CONFIG_TEST_MAX_JOBS=on "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MODE"
-assert_eq "AC1 env on beats .env off" "on" "$(kv_of "$OUT" m)"
-for _v in Off OFF oFf; do
-    lanes_drv "$AC_E" "AUTO_CONFIG_TEST_MAX_JOBS=$_v" -- "$AC_MODE"
-    assert_eq "AC1 env $_v is off" "off" "$(kv_of "$OUT" m)"
-done
-for _v in On ON; do
-    lanes_drv "$AC_E" "AUTO_CONFIG_TEST_MAX_JOBS=$_v" -- "$AC_MODE"
-    assert_eq "AC1 env $_v is on" "on" "$(kv_of "$OUT" m)"
-done
-# An invalid value: one fixed note that never echoes it, treated as on.
-AC_PWN="$TMPDIR_BASE/ac-pwned"
-for _v in maybe-zq7 "0ff" "\$(touch $AC_PWN)" "off;touch $AC_PWN"; do
-    lanes_drv "$AC_E" "AUTO_CONFIG_TEST_MAX_JOBS=$_v" -- "$AC_MODE"
-    assert_eq "AC1 env $(printf '%q' "$_v") is invalid: on" "on" "$(kv_of "$OUT" m)"
-    _n="$(printf '%s\n' "$ERR" | grep -c 'AUTO_CONFIG_TEST_MAX_JOBS' || true)"
-    assert_eq "AC1 env $(printf '%q' "$_v"): exactly one note naming the variable" "1" "$_n"
-    case "$OUT$ERR" in
-        *"$_v"*) fail "AC1 env $(printf '%q' "$_v"): the note echoes the value" ;;
-        *) pass "AC1 env $(printf '%q' "$_v"): the value is never echoed" ;;
-    esac
-done
-dotenv_multi "AUTO_CONFIG_TEST_MAX_JOBS=\$(touch $AC_PWN)"
-lanes_drv "$AC_E" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MODE"
-assert_eq "AC1 a hostile .env value is invalid: on" "on" "$(kv_of "$OUT" m)"
-case "$ERR" in *"touch"*) fail "AC1 a hostile .env value is echoed" ;; *) pass "AC1 a hostile .env value is never echoed" ;; esac
-[ ! -e "$AC_PWN" ] && pass "AC1 a hostile mode value is never executed" || fail "AC1 a hostile mode value was executed"
-lanes_drv "$AC_E" -- "$AC_MODE"
-assert_eq "AC1 a valid value leaves stderr empty" "" "$ERR"
-case_ran AC1
-
-case_end
-
-case_begin "auto-config-max-jobs-per-host" "bin/lib/test-host-lanes.sh"
-
-# ── AC2 off: pins only, the record is never read, no calibrate hint ─────────
-AC2R="$TMPDIR_BASE/ac2-rec"; l12_conf "$AC2R" 16
-lanes_drv "$AC2R" AUTO_CONFIG_TEST_MAX_JOBS=off -- "$AC_MAX"
-assert_eq "AC2 off: a record of 16 is not read -> 4/default" "4/default" "$(kv_of "$OUT" b)"
-assert_eq "AC2 off: THL_AUTO_CONFIG" "off" "$(kv_of "$OUT" a)"
-lanes_drv "$AC2R" AUTO_CONFIG_TEST_MAX_JOBS=off TEST_MAX_JOBS_PER_HOST=6 -- "$AC_MAX"
-assert_eq "AC2 off: env pin 6 -> 6/env (over the record of 16)" "6/env" "$(kv_of "$OUT" b)"
-dotenv_multi TEST_MAX_JOBS_PER_HOST=6 AUTO_CONFIG_TEST_MAX_JOBS=off
-lanes_drv "$AC2R" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
-assert_eq "AC2 .env off with .env pin 6 -> 6/dotenv" "6/dotenv/off" "$(kv_of "$OUT" b)/$(kv_of "$OUT" a)"
-run_status "$AC2R" AUTO_CONFIG_TEST_MAX_JOBS=off
-assert_tokens "AC2 off: status line 1" "max_jobs_per_host=4 source=default mode=off" "$(first_line "$OUT")" recalibrate measured_on
-for _snip in "$AC_PLAN" "$AC_LEASE"; do
-    lanes_drv "$AC2R" AUTO_CONFIG_TEST_MAX_JOBS=off -- "$_snip"
-    _note="$(kv_of "$OUT" note)"
-    case "$_note" in
-        *calibrat*|"") fail "AC2 off: the note carries a calibrate hint or is empty — note=$(printf '%q' "$_note")" ;;
-        "jobs 2 of requested 2 (max jobs per host 4, source default"*) pass "AC2 off: the ${_snip%% *} note has no calibrate hint" ;;
-        *) fail "AC2 off: unexpected note — note=$(printf '%q' "$_note")" ;;
-    esac
-done
-AC2O="$TMPDIR_BASE/ac2-oldos"; l12_conf "$AC2O" 16 "${L_OS_NOW%%/*}/0.0.0-ac2"
-lanes_drv "$AC2O" AUTO_CONFIG_TEST_MAX_JOBS=off -- "$AC_LEASE"
-case "$(kv_of "$OUT" note)" in
-    *"measured on"*|*re-run*) fail "AC2 off: an OS-mismatched record still advises — note=$(printf '%q' "$(kv_of "$OUT" note)")" ;;
-    *) pass "AC2 off: an OS-mismatched record raises no advice (never read)" ;;
-esac
-case_ran AC2
-
-# ── AC3 on: effective = min(pin, base), source is the layer that set the min ─
+# ── AC3 resolution: a pin wins and the record is never read; else record, else 4 ──
 AC3H="$TMPDIR_BASE/ac3-16"; l12_conf "$AC3H" 16
 AC3L="$TMPDIR_BASE/ac3-8"; l12_conf "$AC3L" 8
-AC3N="$TMPDIR_BASE/ac3-none"; mkdir -p "$AC3N"
-dotenv_multi TEST_MAX_JOBS_PER_HOST=12
-lanes_drv "$AC3H" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
-assert_eq "AC3 on: .env pin 12 + measured 16 -> 12/dotenv" "12/dotenv/on" "$(kv_of "$OUT" b)/$(kv_of "$OUT" a)"
-lanes_drv "$AC3L" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
-assert_eq "AC3 on: .env pin 12 + measured 8 -> 8/measured" "8/measured" "$(kv_of "$OUT" b)"
-lanes_drv "$AC3N" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
-assert_eq "AC3 on: .env pin 12 + no record -> 4/default" "4/default" "$(kv_of "$OUT" b)"
-lanes_drv "$AC3H" TEST_MAX_JOBS_PER_HOST=12 -- "$AC_MAX"
-assert_eq "AC3 on: env pin 12 + measured 16 -> 12/env" "12/env" "$(kv_of "$OUT" b)"
-lanes_drv "$AC3N" TEST_MAX_JOBS_PER_HOST=4 -- "$AC_MAX"
-assert_eq "AC3 on: a pin equal to the base reports the base (4/default)" "4/default" "$(kv_of "$OUT" b)"
 AC3E="$TMPDIR_BASE/ac3-5"; l12_conf "$AC3E" 5
-lanes_drv "$AC3E" TEST_MAX_JOBS_PER_HOST=5 -- "$AC_MAX"
-assert_eq "AC3 on: pin 5 = record 5 reports measured" "5/measured" "$(kv_of "$OUT" b)"
-dotenv_multi TEST_MAX_JOBS_PER_HOST=12
-lanes_drv "$AC3H" TEST_MAX_JOBS_PER_HOST=3 "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
-assert_eq "AC3 on: env pin 3 beats .env pin 12 and the record" "3/env" "$(kv_of "$OUT" b)"
-run_status "$AC3H" TEST_MAX_JOBS_PER_HOST=12
-assert_tokens "AC3 on: status line 1" "max_jobs_per_host=12 source=env mode=on" "$(first_line "$OUT")" record
+AC3N="$TMPDIR_BASE/ac3-none"; mkdir -p "$AC3N"
+AC3O="$TMPDIR_BASE/ac3-oldos"; l12_conf "$AC3O" 16 "${L_OS_NOW%%/*}/0.0.0-ac3"
+# Empty pin: the record decides, else the default with the record's reason.
+lanes_drv "$AC3H" -- "$AC_MAX"
+assert_eq "AC3 empty + record 16 -> 16/measured" "16/measured/" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)"
+lanes_drv "$AC3N" -- "$AC_MAX"
+assert_eq "AC3 empty + no record -> 4/default, record missing" "4/default/missing" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)"
 lanes_drv "$AC3N" -- "$AC_PLAN"
 case "$(kv_of "$OUT" note)" in
-    *"calibrate with $AC_HINT"*) pass "AC3 on: the default-source plan note keeps the calibrate hint" ;;
-    *) fail "AC3 on: the default-source plan note lacks the calibrate hint — note=$(printf '%q' "$(kv_of "$OUT" note)")" ;;
+    *"calibrate with $AC_HINT"*) pass "AC3 empty + no record: the plan note keeps the calibrate hint" ;;
+    *) fail "AC3 empty + no record: the plan note lacks the calibrate hint — note=$(printf '%q' "$(kv_of "$OUT" note)")" ;;
 esac
+# A pin above, below or equal to the record: the pin, with no record reason and no advice.
+lanes_drv "$AC3L" TEST_MAX_LANES_PER_HOST=12 -- "$AC_MAX"
+assert_eq "AC3 env pin 12 > record 8 -> 12/env" "12/env/|" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)|$(kv_of "$OUT" v)"
+lanes_drv "$AC3H" TEST_MAX_LANES_PER_HOST=12 -- "$AC_MAX"
+assert_eq "AC3 env pin 12 < record 16 -> 12/env" "12/env/|" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)|$(kv_of "$OUT" v)"
+lanes_drv "$AC3E" TEST_MAX_LANES_PER_HOST=5 -- "$AC_MAX"
+assert_eq "AC3 env pin 5 = record 5 -> 5/env (the pin, not measured)" "5/env/|" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)|$(kv_of "$OUT" v)"
+lanes_drv "$AC3N" TEST_MAX_LANES_PER_HOST=16 -- "$AC_MAX"
+assert_eq "AC3 env pin 16 + no record -> 16/env, no record reason" "16/env/" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)"
+lanes_drv "$AC3N" TEST_MAX_LANES_PER_HOST=4 -- "$AC_MAX"
+assert_eq "AC3 env pin 4 = default 4 -> 4/env" "4/env/" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)"
+dotenv_multi TEST_MAX_LANES_PER_HOST=12
+lanes_drv "$AC3L" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
+assert_eq "AC3 .env pin 12 > record 8 -> 12/dotenv" "12/dotenv/|" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)|$(kv_of "$OUT" v)"
+lanes_drv "$AC3H" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
+assert_eq "AC3 .env pin 12 < record 16 -> 12/dotenv" "12/dotenv" "$(kv_of "$OUT" b)"
+lanes_drv "$AC3N" "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
+assert_eq "AC3 .env pin 12 + no record -> 12/dotenv" "12/dotenv/" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)"
+lanes_drv "$AC3H" TEST_MAX_LANES_PER_HOST=3 "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
+assert_eq "AC3 env pin 3 beats .env pin 12 and the record" "3/env" "$(kv_of "$OUT" b)"
+lanes_drv "$AC3H" TEST_MAX_LANES_PER_HOST=20 "RUN_ALL_CONFIG_VAR_CMD=$DOTENV_STUB" -- "$AC_MAX"
+assert_eq "AC3 env pin 20 beats .env pin 12 and the record" "20/env" "$(kv_of "$OUT" b)"
+# An OS-mismatched record under a pin is never read, so it advises nothing.
+lanes_drv "$AC3O" TEST_MAX_LANES_PER_HOST=6 -- "$AC_LEASE"
+case "$(kv_of "$OUT" note)" in
+    "lanes 2 of requested 2 (max lanes per host 6, source env"*"measured on"*|*re-run*|*calibrat*|"")
+        fail "AC3 pin 6 + OS-mismatched record: the note advises or is empty — note=$(printf '%q' "$(kv_of "$OUT" note)")" ;;
+    "lanes 2 of requested 2 (max lanes per host 6, source env"*) pass "AC3 pin 6 + OS-mismatched record: no advice (never read)" ;;
+    *) fail "AC3 pin 6 + OS-mismatched record: unexpected note — note=$(printf '%q' "$(kv_of "$OUT" note)")" ;;
+esac
+lanes_drv "$AC3O" -- "$AC_LEASE"
+case "$(kv_of "$OUT" note)" in
+    *"measured on"*"re-run"*) pass "AC3 empty + OS-mismatched record: the advice appears (positive control)" ;;
+    *) fail "AC3 empty + OS-mismatched record: no advice — note=$(printf '%q' "$(kv_of "$OUT" note)")" ;;
+esac
+# An invalid pin: one fixed notice, then the automatic value.
+lanes_drv "$AC3H" TEST_MAX_LANES_PER_HOST=abc -- "$AC_MAX"
+assert_eq "AC3 invalid env pin + record 16 -> 16/measured" "16/measured" "$(kv_of "$OUT" b)"
+case "$ERR" in *"TEST_MAX_LANES_PER_HOST is not an integer"*) pass "AC3 invalid env pin: the fixed notice" ;; *) fail "AC3 invalid env pin: no notice — err=$(printf '%q' "$ERR")" ;; esac
+lanes_drv "$AC3N" TEST_MAX_LANES_PER_HOST=0 -- "$AC_MAX"
+assert_eq "AC3 invalid env pin + no record -> 4/default, record missing" "4/default/missing" "$(kv_of "$OUT" b)/$(kv_of "$OUT" r)"
+run_status "$AC3H" TEST_MAX_LANES_PER_HOST=12
+assert_tokens "AC3 pin: status line 1 has no record and no mode" "max_lanes_per_host=12 source=env" "$(first_line "$OUT")" record mode
+run_status "$AC3H"
+assert_tokens "AC3 empty: status line 1 has no mode" "max_lanes_per_host=16 source=measured" "$(first_line "$OUT")" mode
 case_ran AC3
 
 # ── AC8 a calibration-never-ask.conf left on disk is ignored, never deleted ──
@@ -143,7 +93,7 @@ AC8C="$TMPDIR_BASE/ac8-cache"; mkdir -p "$AC8C"
 printf 'schema=1\nhost_id=%s\nrecorded_at=2026-01-01T00:00:00Z\n' "$L12_HID" > "$AC8C/calibration-never-ask.conf"
 lanes_drv "$AC8C" -- "$AC_PLAN"
 assert_eq "AC8 the default plan note keeps the calibrate hint despite a never-ask file" \
-    "jobs 2 of requested 2 (max jobs per host 4, source default, record missing; calibrate with $AC_HINT; starts at up to 4 and grows per run-all lane allocation sample (slow start); re-evaluated at each entry-script end; running jobs are never stopped, so a run may hold more than its per-run lane cap until they finish)" \
+    "lanes 2 of requested 2 (max lanes per host 4, source default, record missing; calibrate with $AC_HINT; starts at up to 4 and grows per run-all lane allocation sample (slow start); re-evaluated at each entry-script end; running test entries are never stopped, so a run may hold more than its per-run lane cap until they finish)" \
     "$(kv_of "$OUT" note)"
 lanes_drv "$AC8C" -- 'declare -F run_all_never_ask_active run_all_never_ask_write run_all_never_ask_file >/dev/null; echo "st=$?"'
 assert_eq "AC8 the never-ask functions are gone from the lib" "1" "$(kv_of "$OUT" st)"
@@ -160,7 +110,7 @@ AC8_OLD="${L_OS_NOW%%/*}"; AC8_OLD="${AC8_OLD:-Unknown}/0.0.0-ac8"
 l12_conf "$AC8P" 3 "$AC8_OLD"
 cp "$AC8C/calibration-never-ask.conf" "$AC8P/"
 _rc=0
-"$RUN_TIMEOUT" 60 env -u RUN_ALL_PARALLELISM_LIB -u TEST_MAX_JOBS_PER_HOST -u RUN_CALIBRATION -u AUTO_CONFIG_TEST_MAX_JOBS \
+"$RUN_TIMEOUT" 60 env -u RUN_ALL_PARALLELISM_LIB -u TEST_MAX_LANES_PER_HOST -u RUN_CALIBRATION \
     "HOME=$TMPDIR_BASE/ac8-home" "TMPDIR=$TMPDIR_BASE/ac8-tmp" "RUN_ALL_CACHE_DIR=$AC8P" \
     "RUN_ALL_CONFIG_VAR_CMD=$NO_CONFIG_VAR_CMD" "PATH=$CPU_SHIM_DIR:$PATH" \
     bash "$CALIBRATOR" --print >"$TMPDIR_BASE/ac8.out" 2>"$TMPDIR_BASE/ac8.err" || _rc=$?

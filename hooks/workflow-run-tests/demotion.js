@@ -44,14 +44,14 @@ function demotionMessage(reason, contract) {
       "Install the runtimes listed on the `Missing runtimes:` output line and run again. " +
       "An `UNRUNNABLE: <path> (missing: test file)` line is a wrong test path and cannot be accepted: fix the path and run again. " +
       `If a runtime cannot be installed, accept this run only this way: ${acceptSentinelHint("run-tests-unrunnable", "run_tests")} ` +
-      "(add over-limit after kind= when run_tests is at its reentry limit)." };
+      "(add over-limit after kind= only while run_tests is held at its reentry limit)." };
   }
   if (reason === "run-parts-open") {
     return { head, detail: lead + "This rerun passed, but merged with the earlier runs (run_tests.run_parts) " +
       "some failing test, HIT or UNRUNNABLE test is still open. Rerun the paths that " +
       "`run-tests-baseline-evidence rerun-list` prints, or the full suite. " +
       "If a part's selection cannot be proven (a directory argument, `--deadline`, an unknown option), " +
-      "rerun the full suite with no arguments (`-j` and `--all` are allowed)." };
+      "rerun the full suite with no arguments (`--lanes` and `--all` are allowed)." };
   }
   if (reason === "contract-legacy-shape") {
     return { head, detail: lead + "RUN_CONTRACT has the legacy 4-field form: the worktree's tests/run-all.sh predates this change, " +

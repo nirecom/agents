@@ -36,7 +36,7 @@ else
     fail "C1 cache file missing or malformed: [$_files]"
 fi
 cc_run "$CC_R" "$TMPDIR_BASE/c1-off" off "${QS[@]}"; C1_OFF="$OUT"
-fork_run "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C1C" TEST_MAX_JOBS_PER_HOST=4 -- --root "$CC_R" "${QS[@]}"
+fork_run "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C1C" TEST_MAX_LANES_PER_HOST=4 -- --root "$CC_R" "${QS[@]}"
 assert_eq "C1 the second run is a hit (awk launched 0 times)" "0" "$(fc_count awk)"
 assert_eq "C1 the hit run exits 0" "0" "$RC"
 if [ -n "$C1_OFF" ] && [ "$OUT" = "$C1_OFF" ]; then

@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+"use strict";
+// bin/workflow/record-reentry-note (#3267 S10a)
+// Records why a step re-ran and where the same kind of defect was searched for, as one reentry_note
+// event. The held guidance shows the note recorded after the step's anchor.
+//
+// Usage:
+//   record-reentry-note --session <sid> --step <step> --cause <text> --searched <text>
+//   record-reentry-note --due --session <sid> --format <review format>
+//
+// Success: prints `RECORDED reentry_note step=<step>` on stdout, exit 0.
+// Refusal: prints the reason on stderr, exit 1, and writes nothing.
+// --due (vs_emit, #3267 S10a): prints next-step's note prompt for the format's step when a note is due;
+// prints nothing when the session, the step or the state is unknown. Always exit 0, writes nothing.
+
+const path = require("path");
+
+const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
+const ORIGIN = "record-reentry-note";
+const USAGE = "record-reentry-note --session <sid> --step <step> --cause <text> --searched <text>";
+const FLAGS = Object.freeze({ "--session": "session", "--step": "step", "--cause": "cause", "--searched": "searched",
+  "--format": "format" });
+const HOOKS = path.join(__dirname, "..", "..", "hooks");
+
+function die(msg) {
+  process.stderr.write(`record-reentry-note: ${msg}\n${USAGE}\n`);
+  process.exit(1);
+}
+
+// duePrompt(o) -> the prompt line or null. Fail-open: any unknown or unreadable input is null.
+function duePrompt(o) {
+  if (!o.session || !SESSION_ID_RE.test(o.session)) return null;
+  try {
+    const step = require(path.join(HOOKS, "workflow-state", "reentry", "format-step")).stepOfFormat(o.format);
+    if (!step) return null;
+    const io = require(path.join(HOOKS, "workflow-state", "state-io"));
+    if (!require("fs").existsSync(io.getStatePath(o.session))) return null;
+    const st = io.readState(o.session);
+    if (!st || !Array.isArray(st.events)) return null;
+    const { reentryNotePrompt } = require(path.join(__dirname, "lib", "next-step", "reentry-note-prompt"));
+    return reentryNotePrompt({ session_id: o.session, events: st.events }, step);
+  } catch (_e) {
+    return null;
+  }
+}
+
+function parse(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--due") { o.due = true; continue; }
+    const key = FLAGS[argv[i]];
+    if (!key) die(`unknown argument: ${argv[i]}`);
+    if (i + 1 >= argv.length) die(`${argv[i]} needs a value`);
+    o[key] = argv[++i];
+  }
+  return o;
+}
+
+function main() {
+  const o = parse(process.argv.slice(2));
+  if (o.due) {
+    const line = duePrompt(o);
+    if (line) process.stdout.write(`${line}\n`);
+    return;
+  }
+  if (o.format !== undefined) die("--format is only for --due");
+  // The session id becomes a path under the workflow directory: `..` must never reach a path join.
+  if (!o.session || !SESSION_ID_RE.test(o.session)) die("--session is required and must match /^[A-Za-z0-9_-]+$/");
+  const { VALID_STEPS, appendEvents } = require(path.join(__dirname, "..", "..", "hooks", "workflow-state"));
+  if (!o.step || !VALID_STEPS.includes(o.step)) die(`--step must be a workflow step, got ${JSON.stringify(o.step || "")}`);
+  for (const k of ["cause", "searched"]) {
+    if (typeof o[k] !== "string" || !o[k].trim()) die(`--${k} is required and must not be blank`);
+  }
+  try {
+    appendEvents(o.session, [{ kind: "reentry_note", step: o.step, cause: o.cause.trim(), searched: o.searched.trim(),
+      provenance: "declared", origin: ORIGIN }]);
+  } catch (e) {
+    die(e && e.message ? e.message : String(e));
+  }
+  process.stdout.write(`RECORDED reentry_note step=${o.step}\n`);
+}
+
+main();

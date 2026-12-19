@@ -94,7 +94,7 @@ DRC=0
 dispatch() {
   local name="$1" pfile; shift
   pfile="$WORKFLOW_PLANS_DIR/$name.json"
-  printf '{"cwd":"%s","test_args":[%s],"timeout_seconds":180,"jobs":1}' "$FIXN" "$SELECTION" > "$pfile"
+  printf '{"cwd":"%s","test_args":[%s],"timeout_seconds":180,"lanes":1}' "$FIXN" "$SELECTION" > "$pfile"
   : > "$RUNNER_LOG"
   DRC=0
   DOUT="$(run_with_timeout 200 env "$@" "WORKFLOW_PLANS_DIR=$PLANS" \
@@ -190,7 +190,7 @@ tgt_repo() {
 dispatch_at() {
   local name="$1" cwd="$2" pfile
   pfile="$WORKFLOW_PLANS_DIR/$name.json"
-  printf '{"cwd":"%s","test_args":[],"timeout_seconds":180,"jobs":1}' "$cwd" > "$pfile"
+  printf '{"cwd":"%s","test_args":[],"timeout_seconds":180,"lanes":1}' "$cwd" > "$pfile"
   rm -f "$TGT_MARK"
   DRC=0
   DOUT="$(run_with_timeout 200 env "PATH=$PATH" "HOME=$TGT_HOME" "USERPROFILE=$TGT_HOME" "WORKFLOW_PLANS_DIR=$PLANS" \

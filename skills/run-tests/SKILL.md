@@ -48,7 +48,7 @@ RNT-6a. **Calibration offer.**
    - Add `--no-ask` when AskUserQuestion is unavailable (non-interactive: `claude -p`, `/loop`, subagents). <!-- askuser-none -->
    - `ACTION=ask_user` -> ask with AskUserQuestion (`metadata.source=run-tests.calibrate`): calibrate now (long-running) / not now.
 
-RNT-7. **Dispatch the `test-runner` worker** per `skills/_shared/worker-dispatch.md`. Payload: `cwd` (worktree the tests run in), `test_args` (the RNT-6 list; omit it for a full run on explicit opt-in — the registry refuses `--all`), `jobs` (optional 1..1024 parallelism; omit to leave the suite's own `-j auto` in force, `1` restores the sequential run), `timeout_seconds` (omit for the 120s default; pass `min(600 + 60 × <selected count>, 21600)` explicitly when the selection exceeds 10 tests or `RUN_TL3=on`); above 600 seconds follow WD-BG in `skills/_shared/worker-dispatch.md` and read the RNT-8 YAML from its display.
+RNT-7. **Dispatch the `test-runner` worker** per `skills/_shared/worker-dispatch.md`. Payload: `cwd` (worktree the tests run in), `test_args` (the RNT-6 list; omit it for a full run on explicit opt-in — the registry refuses `--all`), `lanes` (optional 1..1024; omit for no per-run limit; `1` restores the sequential run), `timeout_seconds` (omit for the 120s default; pass `min(600 + 60 × <selected count>, 21600)` explicitly when the selection exceeds 10 tests or `RUN_TL3=on`); above 600 seconds follow WD-BG in `skills/_shared/worker-dispatch.md` and read the RNT-8 YAML from its display.
 
 RNT-8. **Parse the YAML** the dispatch call printed on stdout. A leading `RUN_CONTRACT: PASS=.. FAIL=.. SKIP=.. EXECUTED=.. UNRUNNABLE=.. TIMEOUT=..` line (4 fields from a pre-#2501 suite) may precede `status:` — it is the suite's own verdict, and RNT-9's fallback branch reads it. A trailing ` HITS=N` (N>0) counts guard/decoy/worktree hits no test could be named for; the `HIT:` lines in `log_tail` say what each was.
 
@@ -71,7 +71,7 @@ RNT-10. If status is not `pass`, surface: `summary` / `failing_tests` / `log_tai
 - Do not reimplement the merge-base resolution chain inside this skill (SSOT: bin/resolve-merge-base.sh).
 - Recover a pre-existing failure only through `bin/run-tests-baseline` (its allow-list auto-accepts the unprovable causes), which alone completes run_tests for it; only rows the base could not observe pass by the user's `BASELINE_UNOBSERVED_ACCEPTED` approval, which the commit gate refuses once HEAD moves. Never substitute a session-wide OFF sentinel.
 - A failure counts as pre-existing only when its failure lines match the base's; never argue a `new-case-failure-on-branch` away as pre-existing.
-- Fall back to sequential execution with `"jobs": 1` in the payload; `test_args` cannot carry `-j 1` (its `rel-path-arg[]` type rejects a leading `-`).
+- Fall back to sequential execution with `"lanes": 1` in the payload; `test_args` cannot carry `--lanes 1` (its `rel-path-arg[]` type rejects a leading `-`).
 - The worker derives `--deadline max(30, timeout_seconds − 5)`, so the suite folds itself up before the dispatcher's budget expires; a deadline abort, like a lane wait-cap abort (exit 4), prints no `RUN_CONTRACT:` line and surfaces as `status: fail`.
 - Launch calibration only from RNT-6a after an explicit "calibrate now" answer; tests/run-all.sh never starts it.
 - Never modify source code or test files, and never retry on failure (Phase 1 only).

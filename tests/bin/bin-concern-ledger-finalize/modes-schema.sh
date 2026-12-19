@@ -31,7 +31,8 @@ seed_ledger() {
 
 # ---------------------------------------------------------------------------
 # 1. --mode escalate — the cap snapshot lands on the path the two planner
-#    SKILL.md files reference literally, and the live ledger is removed.
+#    SKILL.md files reference literally, and the live ledger is kept
+#    (#3267 S14: escalate no longer deletes it).
 # ---------------------------------------------------------------------------
 {
     FMT="detail-plan"
@@ -51,7 +52,7 @@ seed_ledger() {
         "$WORKFLOW_STATE_DIR/$SID.control/detail-plan-concern-ledger-cap-snapshot.txt" "$SNAP"
     assert_eq_nz "1: the snapshot is a byte copy of the live ledger" \
         "$BEFORE" "$(fingerprint "$SNAP")"
-    assert_eq "1: escalate removes the live ledger" "missing" "$(file_state "$LED")"
+    assert_eq "1: escalate keeps the live ledger (#3267 S14)" "present" "$(file_state "$LED")"
     assert_eq "1: the unresolved-concerns artifact is written too" \
         "present" "$(file_state "$(json_file "$PLANS" "$SID" "$FMT")")"
 

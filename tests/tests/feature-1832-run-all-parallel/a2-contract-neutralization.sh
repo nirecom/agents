@@ -24,24 +24,24 @@ fx_add_dummy "$ROOT" c3-indented --contract indented --lines 1
 NEUTRAL_PREFIX='[run-all:neutralized] '
 
 check_run() {
-    local jobs="$1"
-    local out="$FX_TMP_ROOT/j$jobs.out" err="$FX_TMP_ROOT/j$jobs.err"
-    fx_exec "$ROOT" 60 "$out" "$err" -j "$jobs" --all
+    local lanes="$1"
+    local out="$FX_TMP_ROOT/j$lanes.out" err="$FX_TMP_ROOT/j$lanes.err"
+    fx_exec "$ROOT" 60 "$out" "$err" --lanes "$lanes" --all
     local executed n_out n_cat
     executed="$(fx_contract_field "$out" EXECUTED)"
     n_out="$(fx_count_contract "$out")"
     n_cat="$(fx_count_contract "$out" "$err")"
 
     if [ "$executed" = "3" ] && [ "$n_out" = "1" ]; then
-        fx_pass "N-$jobs-a. -j $jobs: 3 contract-forging tests ran; hook CONTRACT_SCAN_RE matches stdout exactly once"
+        fx_pass "N-$lanes-a. --lanes $lanes: 3 contract-forging tests ran; hook CONTRACT_SCAN_RE matches stdout exactly once"
     else
-        fx_fail "N-$jobs-a. -j $jobs: want EXECUTED=3 with exactly 1 contract match on stdout, got EXECUTED=$executed matches=$n_out"
+        fx_fail "N-$lanes-a. --lanes $lanes: want EXECUTED=3 with exactly 1 contract match on stdout, got EXECUTED=$executed matches=$n_out"
     fi
 
     if [ "$executed" = "3" ] && [ "$n_cat" = "1" ]; then
-        fx_pass "N-$jobs-b. -j $jobs: worker CONTRACT_LINE_RE matches stdout+stderr concatenated exactly once"
+        fx_pass "N-$lanes-b. --lanes $lanes: worker CONTRACT_LINE_RE matches stdout+stderr concatenated exactly once"
     else
-        fx_fail "N-$jobs-b. -j $jobs: want EXECUTED=3 with exactly 1 contract match over stdout+stderr, got EXECUTED=$executed matches=$n_cat"
+        fx_fail "N-$lanes-b. --lanes $lanes: want EXECUTED=3 with exactly 1 contract match over stdout+stderr, got EXECUTED=$executed matches=$n_cat"
     fi
 }
 
@@ -71,7 +71,7 @@ if fx_doctor_runner "$ROOT" "$DOCTORED"; then
     D_OUT="$FX_TMP_ROOT/doctored.out"
     D_ERR="$FX_TMP_ROOT/doctored.err"
     TESTS_DIR="$(fx_tests_dir "$ROOT")" RUN_ALL_CACHE_DIR="$FX_CACHE_DIR" \
-        run_with_timeout 60 bash "$DOCTORED" -j 4 --all >"$D_OUT" 2>"$D_ERR"
+        run_with_timeout 60 bash "$DOCTORED" --lanes 4 --all >"$D_OUT" 2>"$D_ERR"
     D_OUT_N="$(fx_count_contract "$D_OUT")"
     D_CAT_N="$(fx_count_contract "$D_OUT" "$D_ERR")"
     if [ "$D_OUT_N" -gt 1 ] && [ "$D_CAT_N" -gt 1 ]; then

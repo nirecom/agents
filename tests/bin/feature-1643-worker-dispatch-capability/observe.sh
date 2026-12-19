@@ -6,9 +6,11 @@
 
 # One JSONL record per child the dispatcher started (held or run). A record is a
 # "read-only anchor probe" when it is `git -C <dir> rev-parse …` or `git -C <dir> worktree
-# list …`; every other record counts as an effectful spawn. Matched in-process to save
-# process starts per matrix row. A missing log is a counted failure, never a silent zero.
-SPAWN_PROBE_RE='"command":"git","args":\["-C","[^"]*","(rev-parse"|worktree","list")'
+# list …`, the same-repo query `git rev-parse --git-common-dir` run in its cwd, or the
+# test-runner's pin-base query `git merge-base <ref> HEAD`; every other record counts as an
+# effectful spawn. Matched in-process to save process starts per matrix row.
+# A missing log is a counted failure, never a silent zero.
+SPAWN_PROBE_RE='"command":"git","args":\[("-C","[^"]*","(rev-parse"|worktree","list")|"rev-parse","--git-common-dir"\]|"merge-base","[^"]*","HEAD"\])'
 count_effectful_spawns() {
     local line
     EFFECTFUL_SPAWNS=0

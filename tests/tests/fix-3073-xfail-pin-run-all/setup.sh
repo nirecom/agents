@@ -69,7 +69,7 @@ tp_launched() {
     bash "$RWT" 120 "$@")
 }
 
-# tp_run_all <prefix> <ledger-path> <node> <unit...> — the real tests/run-all.sh -j 1 from the fixture
+# tp_run_all <prefix> <ledger-path> <node> <unit...> — the real tests/run-all.sh --lanes 1 from the fixture
 # root over tests/bin/<unit>.sh (relative, so the ledger's repo-relative path is what rar_unit sees);
 # sets <prefix>_OUT, <prefix>_ERR and <prefix>_RC. Each run gets an empty duration ledger, so no unit
 # is measured and run-all keeps the argument order (an earlier run's durations would reorder it).
@@ -79,7 +79,7 @@ tp_run_all() {
   shift 3
   for u in "$@"; do units+=("tests/bin/$u.sh"); done
   out="$(tp_launched "$TP_FX" env RUN_ALL_TEST_DEBT_LEDGER="$led" RUN_ALL_TEST_COMPUTE_NODE="$node" \
-    RUN_ALL_DUR_DIR="$TMP_ROOT/dur $p" bash "$ROOT_N/tests/run-all.sh" -j 1 "${units[@]}" 2>"$errf")"
+    RUN_ALL_DUR_DIR="$TMP_ROOT/dur $p" bash "$ROOT_N/tests/run-all.sh" --lanes 1 "${units[@]}" 2>"$errf")"
   rc=$?
   printf -v "${p}_OUT" '%s' "$out"
   printf -v "${p}_ERR" '%s' "$(cat "$errf" 2>/dev/null || true)"

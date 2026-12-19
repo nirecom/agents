@@ -30,8 +30,12 @@ run_with_timeout() {
     fi
 }
 
-# Use forward slashes so node on Windows + bash both accept the path.
-export AGENTS_MAIN_ROOT="C:/git/agents"
+# TC9/TC10 rename sources, so the CLI reads a throwaway copy, never a real checkout (#2662).
+FIXTURE_ROOT="$(mktemp -d)"
+command -v cygpath >/dev/null 2>&1 && FIXTURE_ROOT="$(cygpath -m "$FIXTURE_ROOT")"
+trap 'rm -rf "$FIXTURE_ROOT"' EXIT
+cp -r "$SCRIPT_CHECKOUT_ROOT/hooks" "$SCRIPT_CHECKOUT_ROOT/settings.json" "$FIXTURE_ROOT/"
+export AGENTS_MAIN_ROOT="$FIXTURE_ROOT"
 
 # --- Existence gate ---------------------------------------------------------
 missing=()
@@ -45,16 +49,6 @@ if [ "${#missing[@]}" -gt 0 ]; then
     echo "Results: 0 passed, ${#missing[@]} failed"
     exit 1
 fi
-
-# --- Rename/restore trap for TC9, TC10 --------------------------------------
-BACKUP_FILE=""
-cleanup_backup() {
-    if [ -n "$BACKUP_FILE" ] && [ -f "${BACKUP_FILE}.bak" ]; then
-        mv "${BACKUP_FILE}.bak" "$BACKUP_FILE"
-    fi
-    BACKUP_FILE=""
-}
-trap cleanup_backup EXIT
 
 # --- Run CLI once and cache for TC1–TC8 -------------------------------------
 TMP_OUT="$(mktemp -t extract-out.XXXXXX.json)"
@@ -134,19 +128,17 @@ rm -f "$TMP_OUT" "$TMP_ERR"
 
 # ============================================================================
 # TC9: enforce-system-ops.js fail-soft
-#   Rename hooks/enforce-system-ops.js, run extract-keywords.js, assert exit 0
-#   AND stderr mentions warn/WARN. Restore the file.
+#   Rename hooks/enforce-system-ops.js in the fixture, run extract-keywords.js,
+#   assert exit 0 AND stderr mentions warn/WARN. Restore the file.
 # ============================================================================
 HOOK_OPTIONAL="$AGENTS_MAIN_ROOT/hooks/enforce-system-ops.js"
 if [ -f "$HOOK_OPTIONAL" ]; then
-    BACKUP_FILE="$HOOK_OPTIONAL"
     mv "$HOOK_OPTIONAL" "${HOOK_OPTIONAL}.bak"
     TC9_OUT="$(mktemp -t extract-tc9-out.XXXXXX.json)"
     TC9_ERR="$(mktemp -t extract-tc9-err.XXXXXX.log)"
     run_with_timeout node "$EXTRACT_CLI" >"$TC9_OUT" 2>"$TC9_ERR"
     TC9_RC=$?
     mv "${HOOK_OPTIONAL}.bak" "$HOOK_OPTIONAL"
-    BACKUP_FILE=""
 
     if [ "$TC9_RC" -eq 0 ] && grep -qiE 'warn' "$TC9_ERR"; then
         pass "TC9: missing enforce-system-ops.js is fail-soft (exit 0 + warn)"
@@ -163,14 +155,12 @@ fi
 # ============================================================================
 PATTERNS_REQUIRED="$AGENTS_MAIN_ROOT/hooks/lib/bash-write-patterns.js"
 if [ -f "$PATTERNS_REQUIRED" ]; then
-    BACKUP_FILE="$PATTERNS_REQUIRED"
     mv "$PATTERNS_REQUIRED" "${PATTERNS_REQUIRED}.bak"
     TC10_OUT="$(mktemp -t extract-tc10-out.XXXXXX.json)"
     TC10_ERR="$(mktemp -t extract-tc10-err.XXXXXX.log)"
     run_with_timeout node "$EXTRACT_CLI" >"$TC10_OUT" 2>"$TC10_ERR"
     TC10_RC=$?
     mv "${PATTERNS_REQUIRED}.bak" "$PATTERNS_REQUIRED"
-    BACKUP_FILE=""
 
     if [ "$TC10_RC" -eq 1 ]; then
         pass "TC10: missing bash-write-patterns.js exits 1"

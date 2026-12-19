@@ -19,6 +19,13 @@ WS_CLEANUP=""
 # shellcheck disable=SC2064  # expand WS_CLEANUP at trap time, not at set time
 trap 'for d in $WS_CLEANUP; do rm -rf "$d"; done' EXIT
 
+# The launched session writes the global git ignore; keep it in a temp dir (#2662).
+# shellcheck source=tests/lib/git-global-redirect.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/git-global-redirect.sh"
+WS_GITENV="$(mktemp -d)"
+WS_CLEANUP="$WS_GITENV"
+redirect_git_global "$WS_GITENV"
+
 # run_with_timeout <secs> <command...> — portable (macOS has no coreutils timeout).
 run_with_timeout() {
     local secs="$1"; shift

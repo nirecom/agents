@@ -47,9 +47,8 @@ function runAllArgs(command) {
 const RUN_ALL_OPTIONS = Object.freeze({
   "--all": "all",
   "--print-plan": "unknown",
-  "-j": "value",
-  "--jobs": "value",
-  "--jobs=*": "skip",
+  "--lanes": "value",
+  "--lanes=*": "skip",
   "--deadline": "unknown",
   "--deadline=*": "unknown",
   "--": "end",

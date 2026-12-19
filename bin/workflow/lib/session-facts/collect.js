@@ -96,6 +96,35 @@ function readComplexityFacts(sessionId) {
   };
 }
 
+// The review cap the rounds note states: round 1 plus one round of fixes (#3267 S16).
+const REVIEW_CAP = 2;
+const REENTRY_STEPS = ["write_tests", "write_code"];
+
+// #3267 S17: the reentries a step has left before it is held (REENTRY_LIMIT - countSinceAnchor, floor 0);
+// NONE when the session's state cannot be read.
+function readReentryFacts(sessionId) {
+  const { readState } = require("../../../../hooks/workflow-state/state-io");
+  const { REENTRY_LIMIT, countSinceAnchor } = require("../../../../hooks/workflow-state/reentry");
+  let view;
+  try { view = readState(sessionId); } catch (_) { view = null; }
+  const out = {};
+  for (const step of REENTRY_STEPS) {
+    out[`REENTRY_REMAINING_${step}`] = view
+      ? String(Math.max(0, REENTRY_LIMIT - countSinceAnchor(view.events || [], step)))
+      : NONE;
+  }
+  return out;
+}
+
+// The note module sits outside bin/workflow; a reader tree without it prints NONE, as other facts do.
+function readRoundsNote() {
+  try {
+    return require("../../../lib/codex-review-loop/rounds-note").roundsNote(REVIEW_CAP);
+  } catch (_) {
+    return NONE;
+  }
+}
+
 async function collectSessionFacts(sessionId) {
   const plans = resolvePlansDir();
   const gates = await readGateFacts();
@@ -107,7 +136,9 @@ async function collectSessionFacts(sessionId) {
       CONTROL_DIR: resolveControlDir(sessionId),
     },
     gates,
-    readComplexityFacts(sessionId)
+    readComplexityFacts(sessionId),
+    { REVIEW_ROUNDS_NOTE: readRoundsNote() },
+    readReentryFacts(sessionId)
   );
   return {
     lines: FACTS_KEYS.map((k) => k + "=" + values[k]),

@@ -5,11 +5,11 @@
 // #3262 (replaces the #3249 answer gate): the user's approval is the permissions.ask prompt on the accept
 // sentinel echo, so acceptGate(events, {step, kind, reason}) checks only the reason
 // `step=<step> kind=<kind>[ over-limit] <text>`: (1) the step matches, (2) the kind matches, (3) a held step
-// needs the over-limit marker and an unused once-per-step over-limit allowance, and a step that is not held
-// refuses the marker. A pass returns { display, mark }; mark is { over_limit: true, accept: kind } when held,
-// {} otherwise, and stampOverLimit puts it on the handler batch's last event. overLimitUses counts
-// over_limit events of a known accept kind (a legacy accept_answer_used included, accept_answer excluded)
-// plus reset-gate approvals over the whole stream.
+// needs the over-limit marker, and a step that is not held refuses the marker. A pass returns { display, mark };
+// mark is { over_limit: true, accept: kind } when held, {} otherwise, and stampOverLimit puts it on the handler
+// batch's last event. #3267: the once-per-step allowance (overLimitUses, OVER_LIMIT_PER_STEP) is gone; a marked
+// event is the step's new reentry anchor, so the step is held again only after 3 more reentries, and then the
+// next over-limit approval passes.
 
 const { test, after } = require("node:test");
 const assert = require("node:assert");
@@ -114,52 +114,69 @@ test("stampOverLimit puts the mark on the batch's last event only; an empty mark
 });
 caseEnd();
 
-caseBegin("gate-refuses-second-over-limit-approval", "hooks/workflow-state/reentry/accept-gate.js");
-test("the second over-limit approval of a step is refused: after a mark, a reset-gate, a reentry_approval, a legacy use, across a cycle_boundary", () => {
-  const ROWS = [
-    ["(a) after a #3262 over-limit mark", [...held(), MARKED(), RE(STEP)]],
-    ["(b) after a reset-gate approval", [...held(), RE(STEP, { approved_by: "reset-gate", ask_seq: 3 }), RE(STEP)]],
-    ["(c) after a reentry_approval", [...held(), APPROVAL(STEP), RE(STEP)]],
-    ["(d) after a legacy accept_answer_used", [...held(), ANS({ overLimit: true }), USED(4, true), RE(STEP)]],
-    ["(e) across a cycle_boundary", [...held(), MARKED(), BOUNDARY, RE(STEP)]],
+caseBegin("gate-passes-over-limit-again-from-the-anchor", "hooks/workflow-state/reentry/accept-gate.js");
+test("#3267: after each anchor kind the step is not held until 3 more reentries, then the next over-limit approval passes", () => {
+  const isHeld = F.need("hooks/workflow-state/reentry", "isReentryHeld");
+  const ANCHORS = [ // [label, the anchor events]
+    ["(a) a #3262 over-limit mark", [MARKED()]],
+    ["(b) a reset-gate approval", [RE(STEP, { approved_by: "reset-gate", ask_seq: 3 })]],
+    ["(c) a reentry_approval", [APPROVAL(STEP)]],
+    ["(d) a legacy over-limit accept_answer_used", [ANS({ overLimit: true }), USED(4, true)]],
+    ["(e) a mark, then a cycle_boundary", [MARKED(), BOUNDARY]],
   ];
-  for (const [label, list] of ROWS) {
-    const ev = stream(list);
-    assert.strictEqual(F.need("hooks/workflow-state/reentry", "isReentryHeld")(ev, STEP), true, `${label}: control: the step is held`);
-    const r = refuse(ev, args({ overLimit: true }), /abort/i, label);
-    assert.match(r.error, /PR/, `${label}: names splitting into another PR: ${r.error}`);
+  for (const [label, anchor] of ANCHORS) {
+    const one = stream([...held(), ...anchor, RE(STEP)]);
+    assert.strictEqual(isHeld(one, STEP), false, `${label}: 1 reentry after the anchor: not held`);
+    refuse(one, args({ overLimit: true }), /over-limit/, `${label}: 1 after the anchor, over-limit refused as not held`);
+    const plain = gate("acceptGate")(one, args());
+    assert.ok(!plain.error && Object.keys(plain.mark).length === 0, `${label}: a plain reason passes: ${JSON.stringify(plain)}`);
+    const again = stream([...held(), ...anchor, ...held()]);
+    assert.strictEqual(isHeld(again, STEP), true, `${label}: 3 reentries after the anchor: held again`);
+    const r = gate("acceptGate")(again, args({ overLimit: true }));
+    assert.ok(!r.error, `${label}: the second over-limit approval passes: ${JSON.stringify(r)}`);
+    assert.deepStrictEqual(r.mark, { over_limit: true, accept: ACC }, `${label}: marked again`);
+    refuse(again, args(), /over-limit/, `${label}: held again, so the marker is required`);
+  }
+});
+test("#3267: no anchor kind can be used up — the third and fourth holds pass the same way", () => {
+  const ev = stream([...held(), MARKED(), ...held(), MARKED(), ...held(), RE(STEP, { approved_by: "reset-gate", ask_seq: 3 }), ...held()]);
+  const r = gate("acceptGate")(ev, args({ overLimit: true }));
+  assert.ok(!r.error, `held for the fourth time, still passes: ${JSON.stringify(r)}`);
+  assert.doesNotMatch(String(r.error || ""), /abort|another PR/i);
+});
+test("#3267: what does not anchor — an under-limit use, a lone over-limit accept_answer, an unknown kind, another step's mark", () => {
+  const isHeld = F.need("hooks/workflow-state/reentry", "isReentryHeld");
+  const ROWS = [
+    ["a legacy under-limit use", [ANS({}), USED(4, false)]],
+    ["a lone over-limit accept_answer", [ANS({ overLimit: true })]],
+    ["an over_limit event of an unknown accept kind", [MARKED(STEP, "not-an-accept-kind")]],
+    ["another step's mark", [MARKED("outline")]],
+    ["a cycle_boundary alone", [BOUNDARY]],
+  ];
+  for (const [label, mid] of ROWS) {
+    const ev = stream([...held(), ...mid, RE(STEP)]);
+    assert.strictEqual(isHeld(ev, STEP), true, `${label}: not an anchor, so the step stays held`);
+    assert.ok(!gate("acceptGate")(ev, args({ overLimit: true })).error, `${label}: the over-limit approval passes`);
   }
 });
 caseEnd();
 
-caseBegin("over-limit-uses-counts-once", "hooks/workflow-state/reentry/accept-gate.js");
-test("overLimitUses: marks, legacy uses and reset-gate approvals over the whole stream; accept_answer never counts", () => {
-  const overLimitUses = gate("overLimitUses");
-  const ROWS = [ // [label, events, expected]
-    ["none yet", [...held()], 0],
-    ["a #3262 mark", [...held(), MARKED()], 1],
-    ["a reentry_approval carrying the mark", [...held(), APPROVAL(STEP)], 1],
-    ["a reset-gate approval", [...held(), RE(STEP, { approved_by: "reset-gate", ask_seq: 3 })], 1],
-    ["a legacy over-limit accept_answer_used", [...held(), ANS({ overLimit: true }), USED(4, true)], 1],
-    ["a legacy under-limit use", [...held(), ANS({}), USED(4, false)], 0],
-    ["a lone over-limit accept_answer", [...held(), ANS({ overLimit: true })], 0],
-    ["a legacy reentry_approval and its use count once", [...held(), ANS({ accept: "reentry-approval", overLimit: true }),
-      LEGACY_APPROVAL(STEP, 4), USED(4, true, STEP, "reentry-approval")], 1],
-    ["a cycle_boundary does not reset the count", [...held(), MARKED(), BOUNDARY], 1],
-    ["another step's mark", [...held(), MARKED("outline")], 0],
-    ["an over_limit event of an unknown accept kind", [...held(), MARKED(STEP, "not-an-accept-kind")], 0],
-  ];
-  for (const [label, list, n] of ROWS) assert.strictEqual(overLimitUses(stream(list), STEP), n, label);
+caseBegin("over-limit-allowance-removed", "hooks/workflow-state/reentry/accept-gate.js");
+test("#3267: overLimitUses is removed from the gate module; the one-time refusal text is gone", () => {
+  assert.strictEqual(F.need(GATE_MOD).overLimitUses, undefined, "overLimitUses is removed");
+  const ev = stream([...held(), MARKED(), ...held()]);
+  const r = gate("acceptGate")(ev, args({ overLimit: true }));
+  assert.doesNotMatch(String(r.error || ""), /has used its over-limit approval|split the rest/, JSON.stringify(r));
 });
 caseEnd();
 
 caseBegin("reentry-index-re-exports-gate", "hooks/workflow-state/reentry/index.js");
-test("the reentry module re-exports acceptGate, overLimitUses, stampOverLimit; OVER_LIMIT_PER_STEP is 1; the dialog parts are gone", () => {
+test("the reentry module re-exports acceptGate, stampOverLimit; overLimitUses and OVER_LIMIT_PER_STEP are gone; the dialog parts are gone", () => {
   const idx = F.need("hooks/workflow-state/reentry");
   assert.strictEqual(idx.acceptGate, gate("acceptGate"));
-  assert.strictEqual(idx.overLimitUses, gate("overLimitUses"));
   assert.strictEqual(idx.stampOverLimit, gate("stampOverLimit"));
-  assert.strictEqual(idx.OVER_LIMIT_PER_STEP, 1);
+  assert.strictEqual(idx.overLimitUses, undefined, "#3267: overLimitUses is removed");
+  assert.strictEqual(idx.OVER_LIMIT_PER_STEP, undefined, "#3267: OVER_LIMIT_PER_STEP is removed");
   const mod = F.need(GATE_MOD);
   for (const gone of ["DIALOG_CLI", "ANSWER_REF_RE", "parseAnswerRef", "answerRefHint", "answerUnusableReason", "usedEventOf"]) {
     assert.strictEqual(mod[gone], undefined, `${gone} is removed`);

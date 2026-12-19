@@ -9,22 +9,11 @@ THL_LOAD_RELEASE_CENTICORES=50
 THL_LOAD_ENGAGE_SAMPLES=2
 THL_LOAD_RELEASE_SAMPLES=3
 THL_LOAD_SCALE_IN=0
-_THL_LOAD_MODE=""
-
-# _thl_load_on — 0 when automatic configuration is on (resolved once per process).
-_thl_load_on() {
-    if [ -z "$_THL_LOAD_MODE" ]; then
-        run_all_auto_config 2>/dev/null
-        _THL_LOAD_MODE="$RUN_ALL_AUTO_CONFIG"
-    fi
-    [ "$_THL_LOAD_MODE" = on ]
-}
 
 # thl_load_scale_in — THL_LOAD_SCALE_IN from a valid, measured sample at most three
-# heartbeats old; 0 in mode off and on any doubt.
+# heartbeats old; 0 on any doubt.
 thl_load_scale_in() {
     THL_LOAD_SCALE_IN=0
-    _thl_load_on || return 0
     _thl_int "${TEST_LANES_HEARTBEAT:-}" "$THL_HEARTBEAT_DEFAULT"
     _thl_sample_read "$THL_CACHE_ROOT/load/sample" || return 0
     [ "$_THL_S_STATE" = ok ] || return 0
@@ -176,14 +165,13 @@ _thl_load_holds() {
     [ -n "$t" ] && [ "$t" = "${_THL_CLAIM_TOKEN:-}" ]
 }
 
-# _thl_load_measure <dir> <prev-fresh> — _THL_M_*: state off in mode off (no probe); else a
-# snapshot kept as snapshot.2 and, with a fresh previous sample and snapshot, the computation.
+# _thl_load_measure <dir> <prev-fresh> — _THL_M_*: a snapshot kept as snapshot.2 and, with a
+# fresh previous sample and snapshot, the computation.
 _thl_load_measure() {
     local dir="$1" new roots out line k v st=unmeasurable co="" hb=0 ex=0 av=unknown tt=unknown sc=unknown ts=0
     local n='^[0-9]{1,9}$' m='^([0-9]{1,9}|unknown)$'
     _THL_M_STATE=unmeasurable; _THL_M_COUNTER=""; _THL_M_HOSTBUSY=0; _THL_M_EXT=0
     _THL_M_AVAIL=unknown; _THL_M_TOTAL=unknown; _THL_M_SCOPE=unknown; _THL_M_TESTS=0
-    if ! _thl_load_on; then _THL_M_STATE=off; return 0; fi
     new="$dir/snapshot.new.$$.$RANDOM"
     if ! _thl_load_snapshot "$new"; then rm -f "$new" 2>/dev/null; return 0; fi
     if [ "$2" = 1 ] && [ -s "$dir/snapshot.2" ]; then
@@ -211,7 +199,7 @@ _thl_load_measure() {
     return 0
 }
 
-# thl_load_tick — one sampler step in either mode: when the run-all lane allocation sample is due
+# thl_load_tick — one sampler step: when the run-all lane allocation sample is due
 # and the claim is free, measure, run the allocation (_thl_alloc_run) and write load/sample; the
 # write and the release happen only while the claim is still this run's and at most two heartbeats old.
 thl_load_tick() {
@@ -251,7 +239,8 @@ _thl_load_tick_read() {
         _thl_now
         age=$((THL_NOW - 10#$_THL_S_AT))
         [ "$age" -ge 0 ] && [ "$age" -lt "$2" ] && return 1
-        _thl_sample_fresh "$2" && _THL_TR_PREVFRESH=1
+        # A legacy state=off sample left no matching snapshot.2, so it counts as not fresh.
+        [ "$_THL_S_STATE" != off ] && _thl_sample_fresh "$2" && _THL_TR_PREVFRESH=1
     elif _thl_sample_gen1 "$1/sample"; then
         _THL_TR_GEN1=1
     fi

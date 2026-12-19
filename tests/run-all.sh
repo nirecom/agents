@@ -2,8 +2,8 @@
 # tests/run-all.sh — Run all (or specified) test scripts in parallel; exit 77 (per file and for the whole run) = nothing executed, all SKIP.
 # Tests: tests/run-all.sh
 # Tags: bin, env, config, tests, scope:common
-# Usage: tests/run-all.sh [-j N|auto] [--deadline SECS] [--print-plan] [--all | <glob-or-file> ...]
-# Env:   FEATURE_644_PHASE, TEST_MAX_JOBS_PER_RUN, RUN_ALL_DEADLINE, RUN_ALL_PROGRESS, RUN_ALL_REAP
+# Usage: tests/run-all.sh [--lanes N] [--deadline SECS] [--print-plan] [--all | <glob-or-file> ...]
+# Env:   FEATURE_644_PHASE, RUN_ALL_DEADLINE, RUN_ALL_PROGRESS, RUN_ALL_REAP
 # Exit:  0 pass / 1 fail / 77 nothing passed / 2 argument error / 3 deadline abort / 4 no test lane
 #        5 registry, report or settings lib unreadable / 6 target's .agents.json tests section not ok / 130 interrupted
 # See docs/architecture/claude-code/test-runner-parallelism.md for the full contract.
@@ -35,7 +35,7 @@ case "$-" in *m*) PGROUP_KILL=1 ;; *) PGROUP_KILL=0 ;; esac
 usage_error() { echo "[run-all] $1" >&2; exit 2; }
 
 # --- option prefix ---------------------------------------------------------
-JOBS_SET=0; JOBS_RAW=""
+LANES_SET=0; LANES_RAW=""
 DEADLINE_SET=0; DEADLINE_RAW=""
 WANT_ALL=0; PRINT_PLAN=0
 
@@ -43,9 +43,9 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --all)        WANT_ALL=1; shift ;;
     --print-plan) PRINT_PLAN=1; shift ;;
-    -j|--jobs)    [ $# -ge 2 ] || usage_error "option $1 requires a value"
-                  JOBS_SET=1; JOBS_RAW="$2"; shift 2 ;;
-    --jobs=*)     JOBS_SET=1; JOBS_RAW="${1#--jobs=}"; shift ;;
+    --lanes)      [ $# -ge 2 ] || usage_error "option $1 requires a value"
+                  LANES_SET=1; LANES_RAW="$2"; shift 2 ;;
+    --lanes=*)    LANES_SET=1; LANES_RAW="${1#--lanes=}"; shift ;;
     --deadline)   [ $# -ge 2 ] || usage_error "option $1 requires a value"
                   DEADLINE_SET=1; DEADLINE_RAW="$2"; shift 2 ;;
     --deadline=*) DEADLINE_SET=1; DEADLINE_RAW="${1#--deadline=}"; shift ;;
@@ -55,19 +55,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-{ [ "$JOBS_SET" -eq 0 ] || [ "$JOBS_RAW" = auto ]; } && [ -n "${TEST_MAX_JOBS_PER_RUN:-}" ] && { JOBS_SET=1; JOBS_RAW="$TEST_MAX_JOBS_PER_RUN"; }
 [ "$DEADLINE_SET" -eq 0 ] && [ -n "${RUN_ALL_DEADLINE+x}" ] && { DEADLINE_SET=1; DEADLINE_RAW="$RUN_ALL_DEADLINE"; }
 
-JOBS_MODE=auto; MAX_JOBS_PER_RUN_FIXED=0
-if [ "$JOBS_SET" -eq 1 ]; then
-  case "$JOBS_RAW" in
-    auto) ;;
-    ''|*[!0-9]*) usage_error "invalid jobs value '$JOBS_RAW' (expected auto or an integer 1-1024)" ;;
-    *) { [ "$JOBS_RAW" -ge 1 ] && [ "$JOBS_RAW" -le 1024 ]; } 2>/dev/null ||
-         usage_error "invalid jobs value '$JOBS_RAW' (expected auto or an integer 1-1024)"
-       JOBS_MODE=fixed; MAX_JOBS_PER_RUN_FIXED="$JOBS_RAW" ;;
-  esac
-fi
+MAX_LANES_PER_RUN="" # empty = no per-run limit
+[ "$LANES_SET" -eq 1 ] && { { [[ "$LANES_RAW" =~ ^[0-9]{1,4}$ ]] && [ "$((10#$LANES_RAW))" -ge 1 ] && [ "$((10#$LANES_RAW))" -le 1024 ]; } 2>/dev/null || usage_error "invalid lanes value '$LANES_RAW' (expected an integer 1-1024)"; MAX_LANES_PER_RUN="$((10#$LANES_RAW))"; }
+
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+# shellcheck source=/dev/null
+[ -z "${TEST_LANES_HELD:-}" ] && [ -f "$SCRIPT_CHECKOUT_ROOT/bin/lib/test-host-retired-keys.sh" ] && . "$SCRIPT_CHECKOUT_ROOT/bin/lib/test-host-retired-keys.sh" && thl_warn_retired_keys "$SCRIPT_CHECKOUT_ROOT"
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 
 DEADLINE=0
 if [ "$DEADLINE_SET" -eq 1 ]; then
@@ -144,7 +142,7 @@ TOTAL=${#WORK[@]}
 WORKDIR="$(mktemp -d 2>/dev/null)" || usage_error "cannot create a temporary work directory"
 
 CLEANUP_DONE=0; INFLIGHT=()
-declare -a JOB_PID JOB_START JOB_RC JOB_ST JOB_MISS JOB_TO DONE_FLAG LANE TIER KEY
+declare -a ENTRY_PID ENTRY_START ENTRY_RC ENTRY_ST ENTRY_MISS ENTRY_TO DONE_FLAG LANE TIER KEY
 
 signal_tree() {
   local sig="$1" pid="$2" kid
@@ -163,9 +161,9 @@ signal_tree() {
 cleanup_all() {
   local i pid pids=""
   [ "$CLEANUP_DONE" -eq 1 ] && return 0
-  CLEANUP_DONE=1
+  CLEANUP_DONE=1; trap '' INT TERM # a second Ctrl-C must not skip the lane release
   for i in ${INFLIGHT[@]+"${INFLIGHT[@]}"}; do
-    pid="${JOB_PID[$i]:-}"
+    pid="${ENTRY_PID[$i]:-}"
     [ -n "$pid" ] && pids="$pids $pid"
   done
   if [ -n "$pids" ]; then
@@ -309,29 +307,28 @@ ledger_record() {
     LEDGER_INITED=1
     run_all_dur_writer_init "$SCRIPT_CHECKOUT_ROOT"
   fi
-  _rar_state "${JOB_RC[$i]:-}" "${JOB_ST[$i]:--}"; run_all_dur_file_result_into "$RAR_STATE"; run_all_dur_append "${KEY[$i]}" "$secs" "$RUN_ALL_DUR_FR_VERDICT" "$RUN_ALL_DUR_FR_TERM"
+  _rar_state "${ENTRY_RC[$i]:-}" "${ENTRY_ST[$i]:--}"; run_all_dur_file_result_into "$RAR_STATE"; run_all_dur_append "${KEY[$i]}" "$secs" "$RUN_ALL_DUR_FR_VERDICT" "$RUN_ALL_DUR_FR_TERM"
   return 0
 }
 
 # --- width -----------------------------------------------------------------
-RUN_JOBS=4; RUN_UNLIMITED=""
-# An empty max jobs per run is unlimited: the test count, bounded later by the run-all lane pool.
-resolve_jobs() {
-  if [ "$JOBS_MODE" = "fixed" ]; then RUN_JOBS="$MAX_JOBS_PER_RUN_FIXED"; return 0; fi
+RUN_LANES=4; RUN_UNLIMITED=""
+# No --lanes is unlimited: the test count, bounded later by the run-all lane pool.
+resolve_lanes() {
+  if [ -n "$MAX_LANES_PER_RUN" ]; then RUN_LANES="$MAX_LANES_PER_RUN"; return 0; fi
   if [ "$PARALLELISM_LIB_OK" -eq 1 ]; then
-    run_all_resolve_max_jobs_per_run || usage_error "$RUN_ALL_RESOLVE_NOTE"
-    RUN_JOBS="$RUN_ALL_MAX_JOBS_PER_RUN"; say "$RUN_ALL_RESOLVE_NOTE"
-    if [ -n "$RUN_JOBS" ]; then :; elif [ "$LANES_LIB_OK" -eq 1 ]; then RUN_JOBS="$TOTAL"; RUN_UNLIMITED=unlimited; else RUN_JOBS=4; fi
+    say "max lanes per run: unlimited (default)"
+    [ "$LANES_LIB_OK" -eq 1 ] && { RUN_LANES="$TOTAL"; RUN_UNLIMITED=unlimited; }
     return 0
   fi
-  say "parallelism library unavailable; max jobs per run $RUN_JOBS (built-in default)"
+  say "parallelism library unavailable; max lanes per run $RUN_LANES (built-in default)"
 }
-resolve_jobs
-[ "$TOTAL" -lt "$RUN_JOBS" ] && RUN_JOBS="$TOTAL"; [ "$RUN_JOBS" -lt 1 ] && RUN_JOBS=1
+resolve_lanes
+[ "$TOTAL" -lt "$RUN_LANES" ] && RUN_LANES="$TOTAL"; [ "$RUN_LANES" -lt 1 ] && RUN_LANES=1
 
 if [ "$PRINT_PLAN" -eq 1 ]; then
-  [ "$LANES_LIB_OK" -eq 1 ] && { thl_plan "$RUN_JOBS" "$RUN_UNLIMITED"; RUN_JOBS="$THL_PLAN_JOBS"; say "plan: $THL_NOTE"; }
-  printf 'tests_dir=%s\njobs=%s\nserial_count=%s\n' "$TESTS_DIR" "$RUN_JOBS" "$SERIAL_COUNT"
+  [ "$LANES_LIB_OK" -eq 1 ] && { thl_plan "$RUN_LANES" "$RUN_UNLIMITED"; RUN_LANES="$THL_PLAN_LANES"; say "plan: $THL_NOTE"; }
+  printf 'tests_dir=%s\nlanes=%s\nserial_count=%s\n' "$TESTS_DIR" "$RUN_LANES" "$SERIAL_COUNT"
   for ((idx = 0; idx < TOTAL; idx++)); do
     printf 'plan\t%s\t%s\t%s\t%s\n' "$idx" "${LANE[$idx]}" "${WORK[$idx]}" "${TIER[$idx]:-$UNMEASURED}"
   done
@@ -357,11 +354,11 @@ say "reap: $REAP"
 # --- scheduler -------------------------------------------------------------
 NEXT=0; REPORTED=0; HARVESTED=0; SAMPLE_NEW=0
 SERIAL_INFLIGHT=0; BARRIER_ANNOUNCED=0; DEADLINE_HIT=0; IDLE_SPINS=0; START_TS=$SECONDS
-# Host-wide lanes (#2455): the lease can only narrow RUN_JOBS; TEST_LANES_CLASS (#2488) is the lease's, never a child test's.
+# Host-wide lanes (#2455): the lease can only narrow RUN_LANES; TEST_LANES_CLASS (#2488) is the lease's, never a child test's.
 if [ "$LANES_LIB_OK" -eq 1 ] && [ "$TOTAL" -gt 0 ]; then
-  thl_init_dir; thl_run_all_lease "$RUN_JOBS" "$DEADLINE" "$RUN_UNLIMITED" || { cleanup_all
+  thl_init_dir; thl_run_all_lease "$RUN_LANES" "$DEADLINE" "$RUN_UNLIMITED" || { cleanup_all
     echo "[run-all] no test lane freed within ${THL_WAIT_CAP_USED}s; inspect holders with: bash bin/test-lanes-status.sh" >&2; exit 4; }
-  RUN_JOBS="$THL_WIDTH"; [ -n "$THL_NOTE" ] && say "lanes: $THL_NOTE"
+  RUN_LANES="$THL_WIDTH"; [ -n "$THL_NOTE" ] && say "lanes: $THL_NOTE"
 fi; unset TEST_LANES_CLASS
 
 LAUNCH_LIB="${RUN_ALL_LAUNCH_LIB:-$SCRIPT_CHECKOUT_ROOT/bin/lib/run-all-launch.sh}"
@@ -384,26 +381,26 @@ launch() {
     [ "${RUN_ALL_EXEC_STATE:-}" = UNRUNNABLE ] && : >"$WORKDIR/$i.out"
     echo $((SECONDS - __t0)) >"$WORKDIR/$i.dur"
     printf '%s\t%s\t%s\t%s\n' "$__rc" "${RUN_ALL_EXEC_STATE:--}" "${RUN_ALL_EXEC_MISSING:--}" "${RAC_EFFECTIVE_TIMEOUT:--}" >"$WORKDIR/$i.rc" ) &
-  JOB_PID[$i]=$!
-  JOB_START[$i]=$SECONDS
+  ENTRY_PID[$i]=$!
+  ENTRY_START[$i]=$SECONDS
   INFLIGHT+=("$i")
   [ "${LANE[$i]}" = serial ] && SERIAL_INFLIGHT=1
-  say "$((i + 1))/$TOTAL start $script (j=$RUN_JOBS inflight=${#INFLIGHT[@]})"
+  say "$((i + 1))/$TOTAL start $script (lanes=$RUN_LANES inflight=${#INFLIGHT[@]})"
   NEXT=$((NEXT + 1))
   return 0
 }
 
-# The <i>.rc file is the source of truth for job completion; read only
+# The <i>.rc file is the source of truth for test entry completion; read only
 # after waiting on the pid, so the file is guaranteed whole.
 harvest() {
   local i rc st miss to rest=()
   HARVESTED=0
   for i in ${INFLIGHT[@]+"${INFLIGHT[@]}"}; do
     if [ -e "$WORKDIR/$i.rc" ]; then
-      wait "${JOB_PID[$i]}" 2>/dev/null
+      wait "${ENTRY_PID[$i]}" 2>/dev/null
       rc="" st="" miss="" to=""
       IFS=$'\t' read -r rc st miss to <"$WORKDIR/$i.rc" 2>/dev/null
-      JOB_RC[$i]="$rc" JOB_ST[$i]="$st" JOB_MISS[$i]="$miss" JOB_TO[$i]="$to"
+      ENTRY_RC[$i]="$rc" ENTRY_ST[$i]="$st" ENTRY_MISS[$i]="$miss" ENTRY_TO[$i]="$to"
       DONE_FLAG[$i]=1
       ledger_record "$i"
       [ "${LANE[$i]}" = serial ] && SERIAL_INFLIGHT=0
@@ -416,7 +413,7 @@ harvest() {
   return 0
 }
 
-# Replay is strictly in SUBMISSION order, so stdout is byte-identical at any -j.
+# Replay is strictly in SUBMISSION order, so stdout is byte-identical at any --lanes.
 flush() {
   local i script
   while [ "$REPORTED" -lt "$NEXT" ]; do
@@ -425,8 +422,8 @@ flush() {
     script="${WORK[$i]}"
     neutralize_stream "$WORKDIR/$i.out"
     neutralize_stream "$WORKDIR/$i.err" >&2
-    rar_unit "$script" "$WORKDIR/$i.res" "${JOB_RC[$i]:-1}" "${JOB_ST[$i]:--}" "${JOB_MISS[$i]:--}" "${JOB_TO[$i]:--}"
-    say "$((i + 1))/$TOTAL $RAR_STATE $script $((SECONDS - ${JOB_START[$i]}))s"
+    rar_unit "$script" "$WORKDIR/$i.res" "${ENTRY_RC[$i]:-1}" "${ENTRY_ST[$i]:--}" "${ENTRY_MISS[$i]:--}" "${ENTRY_TO[$i]:--}"
+    say "$((i + 1))/$TOTAL $RAR_STATE $script $((SECONDS - ${ENTRY_START[$i]}))s"
     REPORTED=$((REPORTED + 1))
   done
   return 0
@@ -435,7 +432,7 @@ flush() {
 # Without a deadline the wait BLOCKS — polling would burn a core for the whole
 # suite. With one, the same wait is bounded so a wedged child cannot outlive it.
 # Under lanes it polls each second so a new run-all lane allocation sample re-evaluates the width
-# while every job runs (SAMPLE_NEW=1); running jobs are never stopped.
+# while every test entry runs (SAMPLE_NEW=1); running test entries are never stopped.
 reap_wait() {
   local poll=0
   SAMPLE_NEW=0
@@ -452,7 +449,7 @@ reap_wait() {
   if [ "$REAP" = "waitn" ]; then
     wait -n 2>/dev/null
   else
-    wait "${JOB_PID[${INFLIGHT[0]}]}" 2>/dev/null
+    wait "${ENTRY_PID[${INFLIGHT[0]}]}" 2>/dev/null
   fi
   harvest
   if [ "$HARVESTED" -gt 0 ]; then IDLE_SPINS=0; else IDLE_SPINS=$((IDLE_SPINS + 1)); fi
@@ -461,29 +458,29 @@ reap_wait() {
 }
 
 while [ "$REPORTED" -lt "$TOTAL" ]; do
-  [ "$LANES_LIB_OK" -eq 1 ] && [ "$RUN_JOBS" -lt 1 ] && [ "${#INFLIGHT[@]}" -eq 0 ] && [ "$NEXT" -lt "$TOTAL" ] && { thl_dispatch_wait "$DEADLINE" "$START_TS" || { DEADLINE_HIT=1; break; }; RUN_JOBS="$THL_WIDTH"; }
+  [ "$LANES_LIB_OK" -eq 1 ] && [ "$RUN_LANES" -lt 1 ] && [ "${#INFLIGHT[@]}" -eq 0 ] && [ "$NEXT" -lt "$TOTAL" ] && { thl_dispatch_wait "$DEADLINE" "$START_TS" || { DEADLINE_HIT=1; break; }; RUN_LANES="$THL_WIDTH"; }
   while [ "$NEXT" -lt "$TOTAL" ] && [ "$SERIAL_INFLIGHT" -eq 0 ]; do
     if [ "${LANE[$NEXT]}" = serial ]; then
       if [ "${#INFLIGHT[@]}" -gt 0 ]; then
         [ "$BARRIER_ANNOUNCED" -eq 1 ] ||
-          say "serial barrier: draining ${#INFLIGHT[@]} job(s) before ${WORK[$NEXT]}"
+          say "serial barrier: draining ${#INFLIGHT[@]} test entr(ies) before ${WORK[$NEXT]}"
         BARRIER_ANNOUNCED=1
         break
       fi
       [ "$BARRIER_ANNOUNCED" -eq 1 ] ||
-        say "serial barrier: draining 0 job(s) before ${WORK[$NEXT]}"
+        say "serial barrier: draining 0 test entr(ies) before ${WORK[$NEXT]}"
       say "serial: running ${WORK[$NEXT]} alone"
       BARRIER_ANNOUNCED=0
       launch "$NEXT"
       break
     fi
-    [ "${#INFLIGHT[@]}" -lt "$RUN_JOBS" ] || break
+    [ "${#INFLIGHT[@]}" -lt "$RUN_LANES" ] || break
     launch "$NEXT"
   done
   if [ "${#INFLIGHT[@]}" -eq 0 ]; then flush; break; fi
   reap_wait || break
   flush
-  { [ "$HARVESTED" -gt 0 ] || [ "$SAMPLE_NEW" -eq 1 ]; } && [ "$LANES_LIB_OK" -eq 1 ] && { thl_rebalance "${#INFLIGHT[@]}"; RUN_JOBS="$THL_WIDTH"; }
+  { [ "$HARVESTED" -gt 0 ] || [ "$SAMPLE_NEW" -eq 1 ]; } && [ "$LANES_LIB_OK" -eq 1 ] && { thl_rebalance "${#INFLIGHT[@]}"; RUN_LANES="$THL_WIDTH"; }
 done
 
 if [ "$DEADLINE_HIT" -eq 1 ]; then

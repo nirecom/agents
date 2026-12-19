@@ -54,8 +54,14 @@ cn_approved() {
     CONV_RC="$LOOP_RC"
 
     assert_eq "13a: the following round converges cleanly" "0" "$CONV_RC"
-    assert_eq "13a: a clean convergence leaves no live ledger behind" \
-        "missing" "$(file_state "$NLED")"
+    # #3267 S14: approval closes the ledger in place (close-on-approve) instead
+    # of deleting it — the carried-over C1 is kept, and no row is left open.
+    assert_eq "13a: a clean convergence keeps the live ledger (#3267)" \
+        "present" "$(file_state "$NLED")"
+    assert_eq "13a: the kept ledger has no open or reopened row (#3267)" \
+        "0" "$(awk -F'|' '/^C[0-9]+\|/ && ($3=="open" || $3=="reopened") {n++} END {print n+0}' "$NLED" 2>/dev/null)"
+    assert_eq "13a: the earlier cycle's C1 is closed as resolved (#3267)" \
+        "resolved" "$(awk -F'|' '$1=="C1" {print $3}' "$NLED" 2>/dev/null)"
 
     # The point of the case. The leftover is still on disk — a clean convergence
     # writes nothing, so nothing removes it — but it names round 2 of the
@@ -98,18 +104,21 @@ cn_approved() {
         --cap 2
     assert_eq "13b: the non-converged artifact was written (precondition)" "0" "$LAST_RC"
 
-    # The next cycle converges: the ledger is gone and nothing new is written.
-    rm -f "$LED"
+    # The next cycle converges: since #3267 S14 the ledger stays, with C1 closed
+    # as resolved, and nothing new is written to the artifact.
+    mk_ledger "$LED" "$FMT" "$SID" 2 \
+        "$(row C1 HIGH resolved 1 3 "bin/run-codex-review-loop#finalize_ledger:correctness" \
+            c0ffee review-plan-codex review-plan-codex - "$CN_TEXT")"
 
     assert_eq "13b: an unrounded check still accepts the earlier cycle's artifact" \
         "0" "$(rc_of check-finalized --plans-dir "$PLANS" --session-id "$SID" --format "$FMT")"
     assert_eq "13b: the round argument is what refuses it for round 3" \
         "1" "$(rc_of check-finalized --plans-dir "$PLANS" --session-id "$SID" \
                 --format "$FMT" --round 3)"
-    # A converged cycle leaves no ledger, so the artifact is the only file left
-    # on these paths — and it describes concerns that are no longer open.
-    assert_eq "13b: only the stale artifact survives the converged cycle" \
-        "ledger=missing artifact=present" \
+    # A converged cycle keeps a ledger with nothing open (#3267 S14), so the
+    # artifact describes concerns that are no longer open.
+    assert_eq "13b: the stale artifact survives beside the closed ledger" \
+        "ledger=present artifact=present" \
         "ledger=$(file_state "$LED") artifact=$(file_state "$JSN")"
     assert_contains "13b: and it still names the concern the earlier cycle left open" \
         "$CN_TEXT" "$(json_of "$JSN")"

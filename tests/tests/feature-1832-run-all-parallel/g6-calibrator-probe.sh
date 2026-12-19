@@ -24,7 +24,7 @@ conf_absent() { if [ -e "$1/parallelism.conf" ]; then fail "$2" "a record was wr
 probe_keys() { local n; for n in $(cf_call_nums "$1" probe); do cf_keys "$1" "$n"; done; }
 # field_set <stub> <phase> <col> — distinct values of one calls.log column for a phase.
 field_set() { awk -v p="$2" -v c="$3" '$2 == p { print $c }' "$1/calls.log" 2>/dev/null | LC_ALL=C sort -u | tr '\n' ' '; }
-J24=(--jobs-list "2 4" --repeat 1 --warmup 1)
+J24=(--widths "2 4" --repeat 1 --warmup 1)
 
 # (1) enough ledger candidates (15 = 12 + 3) -> the probe never runs
 S="$(cf_new_suite)"; R="$(cf_new_real)"
@@ -91,9 +91,9 @@ else fail "g6/too-few/token" "rc=$CF_RC err=$(printf '%s' "$CF_ERR" | tail -n 2)
 ck "g6/too-few/probed-all" "2" "$(cf_calls "$ST" probe)"
 ck "g6/too-few/no-warmup-or-measure" "0" "$(( $(cf_calls "$ST" warmup) + $(cf_calls "$ST" measure) ))"
 conf_absent "$R" "g6/too-few/no-record"
-if printf '%s\n' "$CF_ERR" | grep -q -- '--band' && printf '%s\n' "$CF_ERR" | grep -q -- '--jobs-list'; then
-    pass "g6/too-few/advises-band-and-jobs-list"
-else fail "g6/too-few/advises-band-and-jobs-list" "stderr lacks the --band / --jobs-list hint"; fi
+if printf '%s\n' "$CF_ERR" | grep -q -- '--band' && printf '%s\n' "$CF_ERR" | grep -q -- '--widths'; then
+    pass "g6/too-few/advises-band-and-widths"
+else fail "g6/too-few/advises-band-and-widths" "stderr lacks the --band / --widths hint"; fi
 
 # (7) at least n but below n + reserve -> proceeds with a smaller reserve
 S="$(cf_new_suite)"; R="$(cf_new_real)"
@@ -123,7 +123,7 @@ ck "g6/ledger-first/all-13-ledger-candidates-used" "0" "$MISSING"
 S="$(cf_new_suite)"; R="$(cf_new_real)"
 cf_populate "$S" - hooks/p 20 6 noledger
 ST="$(cf_stub)"
-cf_run "$S" "$R" "$ST" --jobs-list "1 2" --repeat 1 --warmup 1
+cf_run "$S" "$R" "$ST" --widths "1 2" --repeat 1 --warmup 1
 ck "g6/empty-ledger/exit-0" "0" "$CF_RC"
 ck "g6/empty-ledger/probe-rounds" "8" "$(cf_calls "$ST" probe)"
 if [ -d "$R/durations" ]; then fail "g6/empty-ledger/real-area-not-written" "durations/ appeared in the real area"

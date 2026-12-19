@@ -27,6 +27,8 @@ const EVENT_KINDS = [
   "step_reentry",
   "reentry_approval",
   "reentry_ask",
+  "review_residual_accept",
+  "reentry_note",
   "upstream_b_choice",
   "upstream_b_ask_skip",
 ];
@@ -125,6 +127,8 @@ const REQUIRED_FIELDS = {
   step_reentry: ["step", "cause", "trigger_id"],
   reentry_approval: ["step", "reason"],
   reentry_ask: ["target", "steps", "tool_use_id"],
+  review_residual_accept: ["step", "formats", "reason"],
+  reentry_note: ["step", "cause", "searched"],
   upstream_b_choice: ["dialog_id", "format", "review_run", "concern", "return_step", "tool_use_id"],
   upstream_b_ask_skip: ["target", "upstream_b_seq", "tool_use_id"],
 };
@@ -331,8 +335,10 @@ function composeAppendedState(sessionId, baseState, eventsOrBuilder, opts = {}) 
   // An inheritance copy carries completions the session-upstream's own boundary already judged; a
   // RESET_FROM batch (its `reset` anchor) re-completes prior steps whose approvals the reset
   // handler has already verified (#2709), so neither is re-judged for a glossary record.
+  // A review-residual accept (#3267) completes an R-S step the commit gate re-judges per staged set.
   const glossarySkip = opts.origin === "session-inherit" ? "session-inherit"
-    : built.some((e) => e.kind === "reset") ? "reset-sentinel" : null;
+    : built.some((e) => e.kind === "reset") ? "reset-sentinel"
+      : built.some((e) => e.kind === "review_residual_accept") ? "review-residual-accept" : null;
   const glossaryOpts = glossarySkip ? Object.assign({}, opts, { sanctioned: glossarySkip }) : opts;
   require("../glossary-check/record").glossaryBoundaryForBatch(
     sessionId, projectState(base), projectState(withBatch), glossaryOpts

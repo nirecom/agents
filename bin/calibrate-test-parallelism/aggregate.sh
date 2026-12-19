@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # bin/calibrate-test-parallelism/aggregate.sh — median, stability gate, knee, atomic
-# publish (SOURCE ONLY). Logic moved from the pre-#2079 entry point; record schema 3 (#2687).
+# publish (SOURCE ONLY). Logic moved from the pre-#2079 entry point; record schema 4 (#2687).
 
 declare -A SAMPLES=()
 declare -A MEDIAN=()
@@ -85,7 +85,7 @@ cal_publish() {
         printf 'schema=%s\n' "$RUN_ALL_CACHE_SCHEMA"
         printf 'host_id=%s\n' "$host_id"
         printf 'os=%s\n' "$os_attr"
-        printf 'max_jobs_per_host=%s\n' "$KNEE"
+        printf 'max_lanes_per_host=%s\n' "$KNEE"
         printf 'measured_at=%s\n' "$measured_at"
         printf 'sample_size=%s\n' "$SAMPLE_N"
         printf 'repeat=%s\n' "$REPEAT"
@@ -103,7 +103,7 @@ cal_publish() {
     fi
     TMP_FILE=""
 
-    printf 'calibrate: selected max jobs per host %s (sample %s tests; widths %s)\n' "$KNEE" "$SAMPLE_N" "${WIDTHS[*]}"
+    printf 'calibrate: selected max lanes per host %s (sample %s tests; widths %s)\n' "$KNEE" "$SAMPLE_N" "${WIDTHS[*]}"
     if [ "$KNEE" = "$MAX_W" ]; then
         case "$CAL_WIDTH_LIMIT" in
             logical-cpu-count)
@@ -111,7 +111,7 @@ cal_publish() {
             candidates|sample|time-limit)
                 printf 'calibrate: the corpus supported widths up to %s; the knee may be higher once more tests have ledger durations\n' "$MAX_W" ;;
             *)
-                printf 'calibrate: the knee is the widest width measured; the true limit may be higher - rerun with a wider --jobs-list\n' ;;
+                printf 'calibrate: the knee is the widest width measured; the true limit may be higher - rerun with a wider --widths\n' ;;
         esac
     fi
     if [ "$NO_WRITE" -eq 1 ]; then

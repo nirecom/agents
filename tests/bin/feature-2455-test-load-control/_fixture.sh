@@ -233,8 +233,12 @@ printf '%s\n' '#!/usr/bin/env bash' 'set -u' \
     '. "$DRV_LANES_LIB" 2>/dev/null || { echo "DRV: lanes lib missing (not implemented)" >&2; exit 91; }' \
     'eval "$1"' > "$LANES_DRV"
 
+# The load probe always runs (#2687); lanes_drv's heartbeat sees an idle stub, never the real one.
+# shellcheck source=../../lib/load-sample2-fixture.sh
+. "$AGENTS_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPDIR_BASE/idle-probe"
 # lanes_drv <cache-root> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC.
-# Waits are shortened (interval 1s, cap 3s) unless a case overrides them.
+# Waits are shortened (interval 1s, cap 3s) and the load probe is idle unless a case overrides them.
 lanes_drv() {
     local cache="$1"; shift
     local -a envs=()
@@ -245,6 +249,7 @@ lanes_drv() {
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 60 env "DRV_PAR_LIB=$PAR_LIB" "DRV_LANES_LIB=$LANES_LIB" \
             "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 \
+            "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE" \
             "PATH=$CPU_SHIM_DIR:$PATH" ${envs[@]+"${envs[@]}"} bash "$LANES_DRV" "$1"
     ) >"$outf" 2>"$errf"
     RC=$?

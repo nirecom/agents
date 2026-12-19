@@ -184,11 +184,40 @@ function clearBatch(sessionId, _events, current, c) {
       return { outcome: CLEAR_OUTCOME.GATE_REFUSED, events: [] };
     }
     reason = gate.display;
+    // #3267 S2b backstop: the judgment the guard ran. "nothing-to-clear" / "evidence-refused" fall through so
+    // clearBranch keeps its own outcome (and message); any other refusal (undeterminable included) writes nothing.
+    const v = backstopJudge(sessionId, _events, current, opts.acceptReason);
+    if (!v.applicable && !BACKSTOP_FALL_THROUGH.includes(v.reason)) {
+      const { reasonText } = require("../reentry/exit-applicability");
+      opts.gateError = reasonText(v.reason);
+      return { outcome: CLEAR_OUTCOME.GATE_REFUSED, events: [] };
+    }
   }
-  const r = clearBranch(sessionId, current, { reason, files, ann, opts });
+  const r = clearBranch(sessionId, current, { reason, files, ann, opts, events: _events });
   if (!r.events.length) return { outcome: r.outcome, events: [] };
   const { stampOverLimit } = require("../reentry/accept-gate");
   return { outcome: r.outcome, events: gate ? stampOverLimit(r.events, gate) : r.events };
+}
+
+const BACKSTOP_FALL_THROUGH = Object.freeze(["nothing-to-clear", "evidence-refused"]);
+
+function backstopJudge(sessionId, evs, current, acceptReason) {
+  const { judge } = require("../reentry/exit-applicability");
+  const { rowsFor } = require("../reentry/round-record");
+  const { parseAcceptReason } = require("../reentry/accept-gate");
+  const parsed = parseAcceptReason(acceptReason) || {};
+  return judge({ step: "review_tests", kind: "review-tests-warnings", view: current, events: evs || [],
+    rows: rowsFor(sessionId, "review_tests"), sid: sessionId, overLimit: parsed.overLimit === true });
+}
+
+// resetResidual(sid, view, events) -> the test-review record's last row in this reentry left concerns
+// (exit-applicability.js decides it, so the guard, the guidance and this branch agree).
+function resetResidual(sessionId, current, evs) {
+  const { judge } = require("../reentry/exit-applicability");
+  const { rowsFor } = require("../reentry/round-record");
+  const v = judge({ step: "review_tests", kind: "review-tests-warnings", view: current, events: evs || [],
+    rows: rowsFor(sessionId, "review_tests"), sid: sessionId });
+  return v.applicable && v.reason === "reset-residual";
 }
 
 function clearBranch(sessionId, current, c) {
@@ -226,6 +255,18 @@ function clearBranch(sessionId, current, c) {
       const out = buildRecoveryEvents("accept-terminal-review-tests", files, reason, ann, evidence.source);
       outcome = recoveredOutcomeOf(evidence.source);
       return out;
+    }
+    // #3267: a reset-cleared pending whose window review left a residual is accepted like a reopen.
+    if (existing.status === "pending" && !existing.reopen_reason && !existing.warnings_summary &&
+        resetResidual(sessionId, current, c.events)) {
+      if (!files) {
+        outcome = CLEAR_OUTCOME.MANIFEST_UNAVAILABLE;
+        return [];
+      }
+      outcome = CLEAR_OUTCOME.RECOVERED;
+      const origin = "accept-residual-review-tests";
+      return [...buildRecoveryEvents(origin, files, reason, ann), { kind: "review_residual_accept", step: "review_tests",
+        formats: ["test-review"], reason: reason || "", provenance: "declared", origin }];
     }
     if (!existing.warnings_summary) return []; // nothing to clear
     const out = [ann("warnings_summary", null, "observed"), ...warningsAcceptedReasonEvents(reason, ann)];

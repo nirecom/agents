@@ -252,23 +252,16 @@ _cl_sort0() {
     while IFS= read -r -d '' x; do
         j=${#a[@]}
         a+=("$x")
-        # `>` inside [[ ]] is a byte-wise string comparison under LC_ALL=C; it
-        # does not glob, so the right-hand side needs no quoting for
-        # correctness. It is quoted anyway so that a later edit to `==` or `!=`
-        # — which DO pattern-match an unquoted right side — cannot turn this
-        # into a silent mis-sort (round 10 C5).
+        # `>` in [[ ]] is a byte-wise compare under LC_ALL=C; the right side is quoted
+        # anyway so a later edit to `==`/`!=` cannot glob into a silent mis-sort (round 10 C5).
         while [ "$j" -gt 0 ] && [[ ${a[j-1]} > "$x" ]]; do
             a[j]=${a[j-1]}
             j=$((j-1))
         done
         a[j]=$x
     done
-    # The empty-array guard is load-bearing, not defensive noise (round 10 C1).
-    # bash < 4.4 — RHEL/CentOS 7 ships 4.2 — treats "${a[@]}" on an empty array
-    # as unbound, and this function inherits `set -u` from bin/concern-ledger.
-    # Without it a zero-match round kills the subshell while the caller still
-    # sees rc 0 and no output: #2088's own failure mode, reintroduced by its
-    # own fix. `${#a[@]}` is safe on an empty array even in 4.2.
+    # Load-bearing (round 10 C1): bash < 4.4 reads an empty "${a[@]}" as unbound under the
+    # inherited `set -u`, so a zero-match round would die silently at rc 0 (#2088's own mode).
     [ "${#a[@]}" -gt 0 ] || return 0
     for x in "${a[@]}"; do printf '%s\0' "$x"; done
     return 0
@@ -400,6 +393,13 @@ _cl_list_pattern_files() {
     return 0
 }
 
+# cl_pattern_file_exists <pattern> — rc 0 on a match, 1 on none, 3 when the listing failed (never "none").
+cl_pattern_file_exists() {
+    local hit
+    hit="$(_cl_list_pattern_files "$1" | tr -d '\0'; [ "${PIPESTATUS[*]}" = "0 0" ] || exit 3)" || return 3
+    [ -n "$hit" ]
+}
+
 # ---------------------------------------------------------------------------
 # Untrusted-input guards
 # ---------------------------------------------------------------------------
@@ -446,7 +446,7 @@ _cl_defang_untrusted() {
 # re-defanged nor mistaken for a field break. One record is one line, and a
 # continuation line would not start with '- ', so this errs toward keeping.
 _cl_placehold_empty_concerns() {
-    sed -E 's/^(- [^ ]+ \[[^]]*\])[[:space:]]*$/\1 (text withheld: this concern was recorded with control-sentinel text only; reference the ID and restate it)/'
+    sed -E 's/^(- [^ ]+ \[[^]]*\]( (OPEN|FIXED|REJECTED|ACCEPTED))?)[[:space:]]*$/\1 (text withheld: this concern was recorded with control-sentinel text only; reference the ID and restate it)/'
 }
 
 # ---------------------------------------------------------------------------

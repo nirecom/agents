@@ -6,7 +6,7 @@
 # Builds a throwaway repo-shaped tree for tests/run-all.sh (dummies at <root>/tests/, runner copy outside it — #1836).
 
 # Public API: fx_init, fx_new_root/fx_new_git_root, fx_runner/fx_tests_dir/fx_log, fx_add_dummy, fx_add_archive_sentinel,
-# fx_doctor_runner, fx_exec/fx_exec_bg (bg sets FX_BG_PID); fx_contract_line/fx_contract_field/fx_count_contract,
+# fx_doctor_runner, fx_control_env/fx_control_args, fx_exec/fx_exec_bg (bg sets FX_BG_PID);fx_contract_line/fx_contract_field/fx_count_contract,
 # fx_recorded_pids/fx_pid_alive/fx_wait_gone/fx_child_pids/fx_kill_tree, fx_wait_file, fx_now_ms/fx_children_user_cs,
 # fx_mask/fx_show_tail, fx_pass/fx_fail/fx_note/fx_check/fx_finish, fx_peak_log/fx_peak_of/fx_peak_starts (--peak dummies),
 # fx_ledger_dir/fx_ledger_clear/fx_ledger_snapshot/fx_ledger_restore/fx_ledger_segments/fx_ledger_lines/fx_ledger_cat
@@ -89,10 +89,14 @@ fx_cleanup() {
 # Fixture isolation (rules/test/fixture-isolation.md): cache/workflow/plans dirs live in
 # the temp tree; inherited session ids are dropped so no hook resolves the live session.
 
-# fx_init snapshots and drops ambient control vars (e.g. inherited TEST_MAX_JOBS_PER_RUN) so a case's
+# fx_init snapshots and drops ambient control vars (e.g. an inherited TEST_MAX_LANES_PER_HOST) so a case's
 # own intent isn't silently overridden; anything set AFTER fx_init is caller intent and reaches the child untouched.
 
-FX_CONTROL_VARS="TEST_MAX_JOBS_PER_RUN RUN_ALL_CONFIG_VAR_CMD RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP RUN_ALL_WAITN_PROBE FEATURE_644_PHASE RUN_ALL_DURATIONS_LIB TEST_LANES TEST_MAX_JOBS_PER_HOST TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP RUN_ALL_LANES_LIB FIND_TESTS_CORPUS_CACHE AUTO_CONFIG_TEST_MAX_JOBS"
+FX_CONTROL_VARS="RUN_ALL_CONFIG_VAR_CMD RUN_ALL_RETIRED_KEYS_CMD RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP RUN_ALL_WAITN_PROBE FEATURE_644_PHASE RUN_ALL_DURATIONS_LIB TEST_LANES TEST_MAX_LANES_PER_HOST TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP RUN_ALL_LANES_LIB FIND_TESTS_CORPUS_CACHE TEST_LANES_LOAD_PROBE_CMD"
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+FX_CONTROL_VARS="$FX_CONTROL_VARS TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE"
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 FX_DROPPED_CONTROLS=""
 
 # Ledger tuning and output variables. These are NOT pinnable intent: the ledger cases source
@@ -114,23 +118,28 @@ fx_drop_ambient_controls() {
     return 0
 }
 
-# Builds `env` args pinning each control to caller intent: set vars pass through, unset ones get `-u`.
-# FX_SCRUBBED_VARS get `-u` unconditionally. Two passes: env stops parsing options at the first
-# NAME=VALUE, so all `-u` must come first.
-fx_control_args() {
-    local v cur
+# Fills FX_ENV_ARGS with `env` args pinning each control to caller intent: set vars pass through,
+# unset ones get `-u`. FX_SCRUBBED_VARS get `-u` unconditionally. Two passes: env stops parsing
+# options at the first NAME=VALUE, so all `-u` must come first.
+fx_control_env() {
+    local v
+    FX_ENV_ARGS=()
     for v in $FX_SCRUBBED_VARS; do
-        printf -- '-u %s ' "$v"
+        FX_ENV_ARGS+=(-u "$v")
     done
     for v in $FX_CONTROL_VARS; do
-        eval "cur=\${$v+set}"
-        [ "$cur" = "set" ] || printf -- '-u %s ' "$v"
+        [ -n "${!v+set}" ] || FX_ENV_ARGS+=(-u "$v")
     done
     for v in $FX_CONTROL_VARS; do
-        eval "cur=\${$v+set}"
-        [ "$cur" = "set" ] && eval "printf '%s ' \"$v=\$$v\""
+        [ -n "${!v+set}" ] && FX_ENV_ARGS+=("$v=${!v}")
     done
     return 0
+}
+
+# The same args as one line, for assertions only: a value with a space does not survive word-splitting.
+fx_control_args() {
+    fx_control_env
+    printf '%s ' "${FX_ENV_ARGS[@]}"
 }
 
 fx_init() {
@@ -144,6 +153,12 @@ fx_init() {
     export RUN_ALL_REGISTRY_LIB="$FX_REPO_ROOT/bin/lib/test-language-registry.sh"
     unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
     fx_drop_ambient_controls
+    # #2687: the load sampler always runs; exported so launches that bypass fx_exec get the idle stub too.
+    . "$FX_REPO_ROOT/tests/lib/load-sample2-fixture.sh"
+    ls2_idle_probe "$FX_TMP_ROOT/idle-probe"
+    export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
+    # #2687: the retired-keys helper would read the user's real .env; a silent stub keeps it out.
+    export RUN_ALL_RETIRED_KEYS_CMD=true
     trap fx_cleanup EXIT
     echo "=== $FX_CASE_NAME ==="
     [ -n "$FX_DROPPED_CONTROLS" ] && \
@@ -237,12 +252,14 @@ fx_new_root() {
     # ... and for #2079 S7b consolidation: without it the fixture silently never consolidates.
     cp "$FX_REPO_ROOT/bin/lib/run-all-durations-consolidate.sh" "$root/bin/lib/run-all-durations-consolidate.sh" 2>/dev/null || true
     fx_add_repo_settings "$root"
-    # Lanes are opt-in (#2455) so every pre-existing fixture keeps its unleased -j.
+    # Lanes are opt-in (#2455) so every pre-existing fixture keeps its unleased --lanes width.
     if [ "${FX_WITH_LANES:-0}" = "1" ]; then
         cp "$FX_REPO_ROOT/bin/lib/test-host-lanes.sh" "$root/bin/lib/test-host-lanes.sh" 2>/dev/null || true
-        # #2687: the lanes lib sources these siblings from its own directory.
+        # #2687: the lanes lib sources these siblings from its own directory; a sibling absent from
+        # the checkout (test-host-retired-keys.* before its implementation) is skipped.
         local sib
-        for sib in test-host-lanes-share.sh test-host-load.sh test-host-load-probe.sh test-host-load-sample.sh test-host-alloc.sh test-host-lanes-status.sh; do
+        for sib in test-host-lanes-share.sh test-host-load.sh test-host-load-probe.sh test-host-load-sample.sh test-host-alloc.sh test-host-lanes-status.sh test-host-retired-keys.sh test-host-retired-keys.js; do
+            [ -f "$FX_REPO_ROOT/bin/lib/$sib" ] || continue
             cp "$FX_REPO_ROOT/bin/lib/$sib" "$root/bin/lib/$sib" 2>/dev/null || true
         done
     fi
@@ -303,7 +320,7 @@ fx_add_dummy() {
         [ -n "$serial" ] && printf '# Serial: %s\n' "$serial"
         printf '# generated fixture dummy: %s\n' "$id"
         printf 'ID=%s\n' "$id"
-        printf 'ROOT=%s\n' "$root"
+        printf 'ROOT=%q\n' "$root"
         printf 'echo "$$" > "$ROOT/pids/$ID.self"\n'
         if [ -n "$phase" ]; then
             printf 'echo "$ID phase-env FEATURE_644_PHASE=${FEATURE_644_PHASE-(unset)}"\n'
@@ -363,14 +380,14 @@ fx_doctor_runner() {
 }
 
 # fx_exec <root> <timeout> <out> <err> [runner-args...]
-# The unquoted fx_control_args expansion is deliberate: it must word-split into
-# `-u NAME` / `NAME=value` argv items for env. FX_PATH_PREFIX (optional) goes ahead of
-# the child's PATH, e.g. an nproc shim dir that pins the logical CPU count (#2687).
+# FX_PATH_PREFIX (optional) goes ahead of the child's PATH, e.g. an nproc shim dir that pins
+# the logical CPU count (#2687).
 fx_exec() {
     local root="$1" to="$2" out="$3" err="$4"; shift 4
     local rc=0
     [ "${FX_LEDGER_KEEP:-0}" -eq 1 ] || fx_ledger_clear
-    run_with_timeout "$to" env $(fx_control_args) "PATH=${FX_PATH_PREFIX:+$FX_PATH_PREFIX:}$PATH" \
+    fx_control_env
+    run_with_timeout "$to" env "${FX_ENV_ARGS[@]}" "PATH=${FX_PATH_PREFIX:+$FX_PATH_PREFIX:}$PATH" \
         "TESTS_DIR=$(fx_tests_dir "$root")" "RUN_ALL_CACHE_DIR=$FX_CACHE_DIR" \
         bash "$(fx_runner "$root")" "$@" >"$out" 2>"$err" || rc=$?
     return "$rc"
@@ -380,8 +397,9 @@ fx_exec() {
 fx_exec_bg() {
     local root="$1" out="$2" err="$3"; shift 3
     [ "${FX_LEDGER_KEEP:-0}" -eq 1 ] || fx_ledger_clear
+    fx_control_env
     set -m
-    env $(fx_control_args) "PATH=${FX_PATH_PREFIX:+$FX_PATH_PREFIX:}$PATH" \
+    env "${FX_ENV_ARGS[@]}" "PATH=${FX_PATH_PREFIX:+$FX_PATH_PREFIX:}$PATH" \
         "TESTS_DIR=$(fx_tests_dir "$root")" "RUN_ALL_CACHE_DIR=$FX_CACHE_DIR" \
         bash "$(fx_runner "$root")" "$@" >"$out" 2>"$err" &
     FX_BG_PID=$!

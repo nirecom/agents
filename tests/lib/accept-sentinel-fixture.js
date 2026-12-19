@@ -4,19 +4,21 @@
 // Shared #3262 fixture for the accept sentinels. The user's approval is the permissions.ask prompt on the
 // sentinel echo itself, so a case only builds the sentinel line: the reason is
 // `step=<step> kind=<kind>[ over-limit] <text>`. The raw-event helpers stay for the cases that seed a
-// legacy accept_answer / accept_answer_used (#3249) state and check it still counts against the over-limit
-// allowance. Events are placed raw (contiguous seq) and never pass the events.js schema. Call harness
-// isolate() (or pin WORKFLOW_STATE_DIR) before use.
+// legacy accept_answer / accept_answer_used (#3249) state and check how it is read now: #3267 dropped the
+// over-limit allowance, and an over-limit legacy use is a reentry anchor. Events are placed raw (contiguous
+// seq) and never pass the events.js schema. Call harness isolate() (or pin WORKFLOW_STATE_DIR) before use.
 
 const fs = require("node:fs");
 const path = require("node:path");
 
-// The accept kind each accept sentinel names, and the step it is bound to (null: any held step).
+// The accept kind each accept sentinel names, and the step it is bound to (null: any held step; an
+// array: one of those steps, #3267 REVIEW_RESIDUAL_ACCEPTED_<step>).
 const ACCEPT = Object.freeze({
   "review-tests-warnings": "review_tests",
   "run-tests-baseline-unobserved": "run_tests",
   "run-tests-unrunnable": "run_tests",
   "reentry-approval": null,
+  "review-residual": Object.freeze(["outline", "detail", "review_security"]),
 });
 const DEFAULT_TEXT = "the user approved this in the permission prompt";
 

@@ -44,7 +44,7 @@ function run(script, args) {
     RUN_ALL_CACHE_DIR: CACHE,
     RUN_ALL_CONFIG_VAR_CMD: path.join(TMP, "no-such-config-var-cmd"),
   });
-  for (const n of ["RUN_CALIBRATION", "TEST_MAX_JOBS_PER_HOST", "TEST_MAX_JOBS_PER_RUN", "AUTO_CONFIG_TEST_MAX_JOBS"]) delete env[n];
+  for (const n of ["RUN_CALIBRATION", "TEST_MAX_LANES_PER_HOST", "TEST_MAX_LANES_PER_RUN"]) delete env[n];
   const r = spawnSync(process.execPath, [script, ...args], { cwd: NEUTRAL, env, encoding: "utf8", timeout: 60000 });
   return { status: r.status, stdout: String(r.stdout || "").replace(/\r/g, ""), stderr: String(r.stderr || "") };
 }
@@ -194,7 +194,7 @@ function mkCwd(name, statusLine) {
     "#!/usr/bin/env bash\nif [ \"${1-}\" = \"--dry-run\" ]; then printf 'plan: estimate_total_s=600\\n'; fi\nexit 0\n");
   return fwd(d);
 }
-const DEFAULT_LINE = "max_jobs_per_host=4 source=default record=missing";
+const DEFAULT_LINE = "max_lanes_per_host=4 source=default record=missing";
 const cal = (args) => run(CAL_DRIVER, args);
 
 caseBegin("calibration-driver-start", "skills/run-tests/scripts/calibration-driver.js");
@@ -206,7 +206,7 @@ test("no lanes-status tool -> done, no RUN line", () => {
   assert.deepStrictEqual(o.run, []);
 });
 test("a pinned value -> done, no RUN line", () => {
-  const r = cal(["--cwd", mkCwd("c-pin", "max_jobs_per_host=4 source=env"), "--session", "sid-cal-pin"]);
+  const r = cal(["--cwd", mkCwd("c-pin", "max_lanes_per_host=4 source=env"), "--session", "sid-cal-pin"]);
   assert.strictEqual(r.status, 0, r.stderr);
   const o = parse(r.stdout);
   assert.strictEqual(o.kv.ACTION, "done");

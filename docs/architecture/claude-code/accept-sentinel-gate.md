@@ -3,14 +3,20 @@
 ## Why
 
 The step reentry limit (#3143) holds a step after `REENTRY_LIMIT` reentries until the user approves
-one more. Four sentinels settle a step without a passing review or run:
+one more. Five sentinels settle a step without a passing review or run:
 `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED`, `WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED`,
-`WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED` and `WORKFLOW_REENTRY_APPROVED_<step>`.
+`WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED`, `WORKFLOW_REENTRY_APPROVED_<step>` and
+`WORKFLOW_REVIEW_RESIDUAL_ACCEPTED_<step>` (#3267: the user accepts the concerns the step's last
+review left open).
 
 #3249 bound each of them to a recorded AskUserQuestion answer (`answer=<seq>`). #3262 replaced that
 dialog: every one of these sentinels is a `settings.json` `permissions.ask` row, so the user's Allow
 in the permission dialog of the echo itself is the approval. The gate is left with checking that the
-reason names the right step and kind and that a held step spends its over-limit allowance at most once.
+reason names the right step and kind and that a held step's reason carries ` over-limit`.
+
+Before #3267 a held step could spend its over-limit allowance once per stream, so a step held a
+second time had no exit but abort. Now every approved exit restarts the step's count (Reentry
+anchor), and only an exit that applies to the step's state reaches the dialog (Exit applicability).
 
 ## Accepted form
 
@@ -30,7 +36,7 @@ fail-safe block as `Bash`.
 
 - `<step>` is the step the handler settles (`review_tests`, `run_tests`, or the reentry step).
 - `<kind>` is the accept kind: `review-tests-warnings`, `run-tests-baseline-unobserved`,
-  `run-tests-unrunnable` or `reentry-approval` (each entry's `acceptKind` in ask-protected.js).
+  `run-tests-unrunnable`, `reentry-approval` or `review-residual` (each entry's `acceptKind` in ask-protected.js).
 - ` over-limit` is present exactly when the step is held at the reentry limit.
 - `<explanation>` has at least 3 non-space characters and no `>`, quote, `$`, backtick or shell
   operator; it is what the user read in the dialog and what the handler records as the reason.
@@ -40,7 +46,8 @@ form and the re-issue procedure; every refusal message and every skill hint uses
 
 ## Accept step states
 
-The gate does not judge state; each handler keeps its own check inside the same append-lock builder.
+The gate does not judge state; each handler keeps its own check inside the same append-lock builder,
+and `judge` (Exit applicability) reads the same predicates before the dialog.
 
 | Sentinel | The step state it accepts |
 |---|---|
@@ -48,6 +55,7 @@ The gate does not judge state; each handler keeps its own check inside the same 
 | `RUN_TESTS_UNRUNNABLE_ACCEPTED` | run_tests `pending` with `run_outcome=unrunnable` from a current-shape contract |
 | `RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED` | `approvalRejection` is null (baseline classified at the current HEAD, only approvable rows left) |
 | `REENTRY_APPROVED_<step>` | the step is held (`isReentryHeld`) |
+| `REVIEW_RESIDUAL_ACCEPTED_<step>` | outline, detail or review_security, not yet complete or skipped, whose last review in the cycle left an open or reopened concern; review_security completes, outline / detail stay pending for their CONFIRM gate |
 
 ## Gate checks
 
@@ -55,20 +63,31 @@ The gate does not judge state; each handler keeps its own check inside the same 
 nothing, when:
 
 1. the reason does not parse, or names another step or kind;
-2. the step is held and its over-limit allowance is spent (the only exits left: split the rest into
-   another PR, or abort the workflow), or the reason lacks ` over-limit`;
+2. the step is held and the reason lacks ` over-limit`;
 3. the step is not held and the reason carries ` over-limit`.
 
 On a pass it returns the explanation (`display`) and, for a held step, the mark
 `{over_limit: true, accept: <kind>}`; `stampOverLimit` puts the mark on the last event of the
-handler's batch. On review_tests a refusal is the `gate-refused` outcome, which keeps the terminal
-marker.
+handler's batch, which becomes the step's reentry anchor. On review_tests a refusal is the
+`gate-refused` outcome, which keeps the terminal marker.
 
-## Over-limit counting
+## Reentry anchor
 
-`OVER_LIMIT_PER_STEP` (1) is summed over all sources and the whole stream (`overLimitUses`): events of
-the step carrying `over_limit: true` with a known accept kind, plus `step_reentry` events approved by
-the reset gate. No `cycle_boundary` restarts it.
+`anchorOf` / `countSinceAnchor` (`hooks/workflow-state/reentry/anchor.js`) count a step's
+`step_reentry` events after its anchor, the latest of: a `reentry_approval`, a `step_reentry` the reset
+gate approved, and an over-limit event of a known accept kind. The step is held when that count reaches
+`REENTRY_LIMIT`, so after an approved exit it may re-enter `REENTRY_LIMIT` more times before the next
+hold. No `cycle_boundary`, init, inherit or under-limit accept is an anchor.
+
+## Exit applicability
+
+`judge` (`hooks/workflow-state/reentry/exit-applicability.js`) decides whether an exit applies to the
+step now, for three readers: the PreToolUse guard `hooks/workflow-gate/reentry-exit-guard.js` refuses an
+exit that does not apply, or cannot be judged, before the ask dialog and prints the exits that do;
+the held guidance (`bin/lib/codex-review-loop/held-guidance.js`, printed by next-step and by the
+review-round refusal) offers only applicable exits with the facts the user needs (concerns left, open
+HIGH, files changed after the last review, the reentry note); the handlers re-check the same
+predicates inside their lock.
 
 ## Count range and round range
 
@@ -79,6 +98,6 @@ which review-round rows belong to the current cycle. `reviewCycleOf` (`reenters.
 ## Legacy events
 
 State files written under #3249 may hold `accept_answer` and `accept_answer_used` events. They are no
-longer valid to write; readers ignore them, except `overLimitUses`, which still counts a legacy
-`accept_answer_used` with `over_limit: true` (and never a bare `accept_answer`), so an allowance spent
-before #3262 stays spent. A legacy `reentry_approval` with `answer_seq` still validates.
+longer valid to write; readers ignore them, except `anchorOf`, which takes a legacy
+`accept_answer_used` with `over_limit: true` as an anchor (never a bare `accept_answer`). A legacy
+`reentry_approval` with `answer_seq` still validates.

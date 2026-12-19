@@ -10,7 +10,7 @@
 CL_CATEGORY_VOCAB="correctness security contract performance style docs test maintainability portability concurrency usability scope other"
 
 # Schema v2 (one entry per line, TEXT last so it may contain the separator):
-#   #concern-ledger-v2|<format>|<session-id>|cycle=<K>
+#   #concern-ledger-v2|<format>|<session-id>|cycle=<K>[|accepted_through=<ISO>][|id_base=<N>]
 #   ID|SEVERITY|STATE|FIRST_ROUND|LAST_ROUND|SLOT|DISCRIM|ORIGIN|PRODUCERS|FLAGS|TEXT
 #   #unparsed|<raw reviewer line>
 #   #merged-alt|<id>|<non-adopted body>

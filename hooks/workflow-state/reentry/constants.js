@@ -12,9 +12,7 @@ const NON_REENTRY_ORIGINS = Object.freeze(["workflow-init-downstream-reset", "cy
 // count, which runs over the whole stream (#3249); they only keep the cycle value from going down.
 const REVIEW_CYCLE_ORIGINS = Object.freeze(["cycle-boundary", "session-inherit"]);
 const RESET_GATE_APPROVER = "reset-gate";
-// Over-limit approvals (accept, reentry_approval, reset gate) a held step may take, summed (#3249).
-const OVER_LIMIT_PER_STEP = 1;
 
 module.exports = {
-  REENTRY_CAUSES, REENTRY_LIMIT, NON_REENTRY_ORIGINS, REVIEW_CYCLE_ORIGINS, RESET_GATE_APPROVER, OVER_LIMIT_PER_STEP,
+  REENTRY_CAUSES, REENTRY_LIMIT, NON_REENTRY_ORIGINS, REVIEW_CYCLE_ORIGINS, RESET_GATE_APPROVER,
 };

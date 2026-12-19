@@ -13,10 +13,10 @@ for _b in test-route-destination.sh test-dup-group.sh test-frontmatter-fix.sh te
     cp "$AGENTS_ROOT/bin/lib/$_b" "$C3L/$_b" 2>/dev/null || true
 done
 C3C="$TMPDIR_BASE/c3-cache"
-run_ft "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C3C" TEST_MAX_JOBS_PER_HOST=4 "TCC_LOGIC_DIR=$C3L" -- --root "$CC_R" "${QS[@]}"
+run_ft "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C3C" TEST_MAX_LANES_PER_HOST=4 "TCC_LOGIC_DIR=$C3L" -- --root "$CC_R" "${QS[@]}"
 _d1="$(cc_ndigests "$C3C")"
 printf '#\n' >> "$C3L/test-corpus-cache.sh"
-run_ft "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C3C" TEST_MAX_JOBS_PER_HOST=4 "TCC_LOGIC_DIR=$C3L" -- --root "$CC_R" "${QS[@]}"
+run_ft "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C3C" TEST_MAX_LANES_PER_HOST=4 "TCC_LOGIC_DIR=$C3L" -- --root "$CC_R" "${QS[@]}"
 _d2="$(cc_ndigests "$C3C")"
 if [ "$_d1" = "1" ] && [ "$_d2" = "2" ]; then
     pass "C3 a one-byte change to a TCC_LOGIC_DIR lib changes the digest"
@@ -110,7 +110,7 @@ if [ -n "$C5_NAME" ]; then
         else
             fail "C5 $_kind: no valid cache file after the run [$_last]"
         fi
-        fork_run "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C5C" TEST_MAX_JOBS_PER_HOST=4 -- --root "$CC_R" "${QS[@]}"
+        fork_run "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C5C" TEST_MAX_LANES_PER_HOST=4 -- --root "$CC_R" "${QS[@]}"
         assert_eq "C5 $_kind: the next run is a hit (awk 0)" "0" "$(fc_count awk)"
         if [ "$RC" -eq 0 ] && [ "$OUT" = "$C5_OFF" ]; then
             pass "C5 $_kind: the hit run exits 0 with the uncached answer"

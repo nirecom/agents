@@ -2,8 +2,11 @@
 # Tests: hooks/workflow-mark/review-tests-handler.js, hooks/workflow-state/state-io/review-tests.js
 # Tags: scope:issue-specific review-tests fingerprint handler, tl2, workflow, write-code, rereview, reopen, warnings-accepted, pwsh-not-required
 #
-# Dispatcher: shared setup, then p1 (#2327 fingerprint handler) and p2 (#2482
-# WARNINGS_ACCEPTED recovery of a write_code-reopened review_tests).
+# Dispatcher: shared setup, then p1 (#2327 fingerprint handler) and p4 (#2495 a clean COMPLETE
+# clears earlier warnings). Split for the test-time HARD limit (#3267): the WARNINGS_ACCEPTED
+# recovery of a reopened review_tests (#2482) lives in feature-2327-review-tests-accept-reopened.sh,
+# and the accept of an in_progress step with a terminal marker (#2491) in
+# feature-2327-review-tests-accept-terminal.sh.
 
 set -uo pipefail
 
@@ -24,16 +27,6 @@ SCRIPT_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-2327-review-tests-handler-
 case_begin "fingerprint-handler" "hooks/workflow-mark/review-tests-handler.js"
 # shellcheck source=./feature-2327-review-tests-handler-fingerprint/p1-fingerprint.sh
 . "$SCRIPT_DIR/p1-fingerprint.sh"
-case_end
-
-case_begin "accept-reopened-review-tests" "hooks/workflow-state/state-io/review-tests.js"
-# shellcheck source=./feature-2327-review-tests-handler-fingerprint/p2-accept-reopened.sh
-. "$SCRIPT_DIR/p2-accept-reopened.sh"
-case_end
-
-case_begin "accept-terminal-in-progress-review-tests" "hooks/workflow-state/state-io/review-tests.js"
-# shellcheck source=./feature-2327-review-tests-handler-fingerprint/p3-accept-terminal-in-progress.sh
-. "$SCRIPT_DIR/p3-accept-terminal-in-progress.sh"
 case_end
 
 case_begin "clean-complete-clears-warnings" "hooks/workflow-state/state-io/review-tests.js"

@@ -339,7 +339,7 @@ Per step — intent Accepted Tradeoff "in outline, detail, intent and docs nothi
   `accepted(glossary-drift): <reason>` after the user's ACCEPTED. The mid-round AskUserQuestion is the
   named exception to the no-pause rule of `make-outline-plan` and `make-detail-plan`.
 - **tests / code.** Triage (RT-4a / RCS-3) counts a tagged concern as unresolved whatever reject
-  returns. After ESCALATE deletes the ledger, reject returns 1, and the existing terminal paths apply:
+  returns. After ESCALATE deletes the ledger (APPROVED keeps it, its open rows closed), reject returns 1, and the existing terminal paths apply:
   RT-5c warnings with `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED`, or the code escalation path.
 - **intent / docs.** No ledger concern is accepted by sentinel; the findings reach the user on the
   approval list.

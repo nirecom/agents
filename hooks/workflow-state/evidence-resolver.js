@@ -41,9 +41,10 @@ function hasCommittedTestChanges(repoDir) {
   }
 }
 
-// An in-flight codex review cycle leaves its round-number and/or concern-ledger
-// file on disk (skills/_shared/codex-review-loop.md: both are deleted only on
-// a terminal verdict — APPROVED or ESCALATE — and persist across CONTINUE).
+// An in-flight codex review cycle leaves its round-number file on disk until a
+// terminal verdict; an exit 6 terminal (residual HIGH) stays unresolved until the
+// user's accept writes the exit6 marker bound to it. The concern ledger is not a
+// mark (#3267): it survives approval as the step's carry-over record.
 // Used to distinguish "planner wrote a draft this round" from
 // "the loop reached a terminal verdict" — draft existence alone is not proof
 // of approval, since outline.md/detail.md is the same file the planner
@@ -52,9 +53,10 @@ function hasCommittedTestChanges(repoDir) {
 // caller's fail-open catch diagnoses on stderr and turns into "no evidence" (never a legacy-path read).
 function hasUnresolvedReviewCycle(sessionId, format) {
   const fs = require("fs");
-  const roundFile = controlPath(sessionId, format + "-round-number.txt");
-  const ledgerFile = controlPath(sessionId, format + "-concern-ledger.txt");
-  return fs.existsSync(roundFile) || fs.existsSync(ledgerFile);
+  if (fs.existsSync(controlPath(sessionId, format + "-round-number.txt"))) return true;
+  const { terminalOf, isExit6Accepted } = require("./state-io/exit6-marker");
+  const t = terminalOf(sessionId, format);
+  return !!t && t.rc === "6" && !isExit6Accepted(sessionId, format);
 }
 
 // Plan-artifact existence check (SSOT for the step → artifact-suffix mapping).
@@ -187,8 +189,8 @@ function describeEvidence(step) {
   if (step === "outline") {
     return [
       "<PLANS_DIR>/<sessionId>-outline.md exists",
-      "no in-flight review cycle: <sessionId>-outline-plan-round-number.txt and "
-        + "<sessionId>-outline-plan-concern-ledger.txt are both absent",
+      "no in-flight review cycle: <sessionId>-outline-plan-round-number.txt is absent, and an exit 6 "
+        + "<sessionId>-outline-plan-terminal.txt has a matching exit6 marker (the concern ledger is not checked)",
       "NOT sufficient: completion additionally requires a recorded user approval "
         + "(plan_approvals.outline via WORKFLOW_CONFIRM_OUTLINE, or CONFIRM_OUTLINE=off)",
     ];
@@ -196,8 +198,8 @@ function describeEvidence(step) {
   if (step === "detail") {
     return [
       "<PLANS_DIR>/<sessionId>-detail.md exists",
-      "no in-flight review cycle: <sessionId>-detail-plan-round-number.txt and "
-        + "<sessionId>-detail-plan-concern-ledger.txt are both absent",
+      "no in-flight review cycle: <sessionId>-detail-plan-round-number.txt is absent, and an exit 6 "
+        + "<sessionId>-detail-plan-terminal.txt has a matching exit6 marker (the concern ledger is not checked)",
       "NOT sufficient: completion additionally requires a recorded user approval "
         + "(plan_approvals.detail via WORKFLOW_CONFIRM_DETAIL, or CONFIRM_DETAIL=off)",
     ];

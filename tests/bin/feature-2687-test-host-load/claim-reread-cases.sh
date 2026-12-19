@@ -36,7 +36,7 @@ _thl_sample_read "$L/sample"; echo "f_ok=$?"
 [ -e "$L/.claim" ] && echo "claim=1" || echo "claim=0"
 echo "graves=$(ls -A "$L" | grep -c "^\.grave")"'
 
-# cr_setup — a cache with one live run (token CR_TOK, max jobs per host 12), a 10 s old sample
+# cr_setup — a cache with one live run (token CR_TOK, max lanes per host 12), a 10 s old sample
 # without rows, next.sample (external 4242, the run's row 3 7 11 slow-start) and a probe snapshot.
 cr_setup() {
     local t

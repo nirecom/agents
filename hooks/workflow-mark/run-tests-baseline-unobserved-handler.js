@@ -13,8 +13,9 @@ const { RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED_RE_DQ, RUN_TESTS_BASELINE_UNOBSER
 const { appendEvents } = require("../workflow-state/state-io");
 const { sanitizeLine } = require("../lib/output-sanitize");
 const { normalizeCwd } = require("../lib/path-normalize");
-const { ACCEPT_KIND, approvalRejection, approvalEvents } = require(path.join(
+const { ACCEPT_KIND, approvalEvents } = require(path.join(
   __dirname, "..", "..", "bin", "workflow", "lib", "run-tests-baseline-evidence", "approval"));
+const { judge, reasonText } = require("../workflow-state/reentry/exit-applicability");
 const { acceptGate, parseAcceptReason, acceptSentinelHint, stampOverLimit } =
   require("../workflow-state/reentry/accept-gate");
 
@@ -42,7 +43,10 @@ function accept(sessionId, reason, head) {
       return [];
     }
     const entry = (current && current.steps && current.steps.run_tests) || null;
-    verdict.why = approvalRejection({ sessionId, entry, currentHead: head });
+    // #3267 S2b backstop: the guard's judgment (its rule is approvalRejection, so the text is unchanged).
+    const v = judge({ step: "run_tests", kind: ACCEPT_KIND, view: current, events: _events, probe: { head },
+      sid: sessionId, overLimit: (parseAcceptReason(reason) || {}).overLimit === true });
+    verdict.why = v.applicable ? null : reasonText(v.reason);
     if (verdict.why !== null) return [];
     const events = approvalEvents(entry, sanitizeLine(gate.display), ORIGIN);
     verdict.count = events.find((e) => e.key === "baseline_unobserved_accept").value.tests.length;

@@ -12,7 +12,7 @@ case_begin "hint-opens-the-gate" "bin/lib/run-all-parallelism.sh"
 
 P9_HINT="$(bash -c '. "$1" >/dev/null 2>&1; printf "%s" "${RUN_ALL_CALIBRATOR_HINT-}"' _ "$PAR_LIB" 2>/dev/null)"
 ck "P9 the hint is the runnable command" "RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh" "$P9_HINT"
-P9_SMALL="--sample 4 --jobs-list '1 2' --repeat 3 --warmup 0"
+P9_SMALL="--sample 4 --widths '1 2' --repeat 3 --warmup 0"
 P9_RES="$TMPROOT/p9.results"
 : > "$P9_RES"
 P9_GIT_BEFORE="$(git -C "$SCRIPT_CHECKOUT_ROOT" status --porcelain 2>/dev/null)"
@@ -29,7 +29,7 @@ if [ -n "$P9_HINT" ]; then
             (
                 cd "$CF_REPO" || exit 99
                 run_with_timeout 110 env -u RUN_CALIBRATION "RUN_ALL_CACHE_DIR=$R" "TESTS_DIR=$S" \
-                    "RUN_ALL_CONFIG_VAR_CMD=$CF_T/no-such-config-resolver" \
+                    "RUN_ALL_CONFIG_VAR_CMD=$CF_T/no-such-config-resolver" "RUN_ALL_RETIRED_KEYS_CMD=true" \
                     "RUN_ALL_CALIBRATION_MEASURE_CMD=$ST/measure.sh" bash -c "$cmd"
             ) >"$CF_T/p9.out" 2>"$CF_T/p9.err" || rc=$?
             printf '%s' "$rc"

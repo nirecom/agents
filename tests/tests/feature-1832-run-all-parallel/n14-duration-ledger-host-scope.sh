@@ -93,7 +93,7 @@ OLD_HOSTNAME_SET="${HOSTNAME+set}"
 OLD_HOSTNAME="${HOSTNAME:-}"
 HOSTNAME="$HOST_A"
 export HOSTNAME
-fx_exec "$M" 90 "$M_OUT" "$M_ERR" -j 2 --all
+fx_exec "$M" 90 "$M_OUT" "$M_ERR" --lanes 2 --all
 M_RC=$?
 if [ "$OLD_HOSTNAME_SET" = "set" ]; then
     HOSTNAME="$OLD_HOSTNAME"

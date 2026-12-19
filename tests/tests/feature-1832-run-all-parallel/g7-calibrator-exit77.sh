@@ -25,7 +25,7 @@ corpus() {
     cf_populate "$s" "$r" bin/a "$1" 6
     printf '%s %s' "$s" "$r"
 }
-ARGS=(--jobs-list "1 2" --repeat 1 --warmup 1)
+ARGS=(--widths "1 2" --repeat 1 --warmup 1)
 
 # (1) the seam reports rc 77 on a warmup and on a measure call -> the calibration succeeds
 for ph in warmup measure; do

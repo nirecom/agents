@@ -121,8 +121,27 @@ test("the handler with the ask's tool_use_id applies with approved_by and ask_se
   for (const e of got) assert.deepStrictEqual([e.approved_by, e.ask_seq], ["reset-gate", askSeq], JSON.stringify(e));
   assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "write_code"), false, "approved_by releases the hold");
   recomplete(sid, "write_code");
+  // #3267: the approved reentry is the anchor, so only after 2 more reentries does the next reset reach the limit again.
+  F.append(sid, ["write_code", "run_tests"].flatMap((s) => [X.reentryEv(s, "reset", "reset:a1-x"), X.reentryEv(s, "reset", "reset:a1-y")]));
   const before = X.events(sid).length;
   expectUnapplied(sid, before, reset(sid, "write_code", "toolu_a1"), "a consumed ask");
+});
+test("#3267: the reset-gate-approved reentry is the anchor — the next reset is under the limit again and applies without an ask", () => {
+  const sid = X.session("askrec-anchor", CUR, ["write_code", "write_code"]);
+  assert.strictEqual(gate(sid, "write_code", "toolu_an1").decision, "ask");
+  assert.deepStrictEqual(reset(sid, "write_code", "toolu_an1").unapplied, []);
+  recomplete(sid, "write_code");
+  const limitSteps = X.reentry("limitSteps");
+  assert.deepStrictEqual(limitSteps(F.read(sid), X.events(sid), "write_code", sid), [], "1 since the anchor: no step at the limit");
+  const g = gate(sid, "write_code", "toolu_an2");
+  assert.strictEqual(g.decision, "allow", `under the limit again: ${JSON.stringify(g)}`);
+  const asksBefore = X.asks(sid).length;
+  assert.deepStrictEqual(reset(sid, "write_code", "toolu_an2").unapplied, [], "applies with no ask");
+  assert.strictEqual(X.asks(sid).length, asksBefore, "no new reentry_ask");
+  recomplete(sid, "write_code");
+  F.append(sid, ["write_code", "run_tests"].map((s) => X.reentryEv(s, "reset", "reset:an-2")));
+  const third = gate(sid, "write_code", "toolu_an3");
+  assert.strictEqual(third.decision, "ask", `the third reentry after the anchor asks again: ${JSON.stringify(third)}`);
 });
 caseEnd();
 

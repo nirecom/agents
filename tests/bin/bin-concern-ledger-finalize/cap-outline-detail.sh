@@ -60,8 +60,8 @@ cd_reviewer_ref() {
         '"converged": false' "$OUT_JSON"
     assert_contains "12a: the artifact records the terminal mode" \
         '"mode": "terminal"' "$OUT_JSON"
-    # A terminal finalize keeps the working ledger (only an escalate snapshots
-    # and removes it), so re-entry after a fix still has the concern history.
+    # A terminal finalize keeps the working ledger (since #3267 S14 an escalate
+    # keeps it too), so re-entry after a fix still has the concern history.
     assert_eq "12a: a terminal finalize keeps the working ledger for re-entry" \
         "present" "$(file_state "$(ledger_file "$LPLANS" "$SIDC" outline-plan)")"
     assert_eq "12a: and writes no cap snapshot, which belongs to the escalate mode" \
@@ -126,8 +126,8 @@ dp_two_rounds() {
     assert_eq "12b: round 1 of the same session opened the ledger it carries" \
         "r1=1 r1art=missing r1led=present" "r1=$R1_RC r1art=$R1_ART r1led=$R1_LED"
     assert_eq "12b: at the ceiling with a risk signal, detail-plan escalates" "2" "$R2_RC"
-    assert_eq "12b: the escalation leaves an artifact and a cap snapshot" \
-        "artifact=present snapshot=present ledger=missing" \
+    assert_eq "12b: the escalation leaves an artifact, a cap snapshot, and the ledger (#3267 S14)" \
+        "artifact=present snapshot=present ledger=present" \
         "artifact=$(file_state "$DJ") snapshot=$(file_state "$(snapshot_file "$LPLANS" "$SIDC" detail-plan)") ledger=$(file_state "$DLED")"
     assert_eq "12b: the artifact passes check-finalized for the cap round" \
         "0" "$(rc_of check-finalized --plans-dir "$LPLANS" --session-id "$SIDC" \

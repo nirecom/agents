@@ -13,19 +13,19 @@ WT-0. Read the session facts once, before the pre-launch steps that consume them
    - `PLANS_DIR=` — substitute this absolute path for every `<PLANS_DIR>` below.
    - `GATE_CONFIRM_TESTS=` — the WT-5 pre-action gate (`ON` / `OFF` / `ERROR`).
    - `COMPLEXITY_LEVEL_write_tests=`, `COMPLEXITY_MODEL_write_tests=` and `COMPLEXITY_SIGNALS=` — the WT-6 level, model and signals.
+   - `REENTRY_REMAINING_write_tests=1` — first sweep the tests for every defect of the re-run's kind.
    - If the command exits non-zero, or `PLANS_DIR=NONE`, stop — do not proceed with any step that uses `<PLANS_DIR>`; report via /supervisor-report; never construct a path like `NONE/<session-id>-...`.
 
 WT-1. Read:
    - `rules/core-principles.md`
    - `skills/_shared/test-design.md`
-   - `rules/test.md` — on-demand-only; never auto-injected, so this Read is mandatory
+   - `rules/test.md` — on-demand-only, so this Read is mandatory
    For parser / regex / allowlist targets, apply the Table-Driven Tests pattern from `test-design/parser-regex-tests.md`.
 WT-2. Identify which source file(s) need tests.
-WT-3. **Enumerate call paths**: For each source file from WT-2, trace all integration
-   paths it participates in — what calls it, what it calls, and what format/contract
-   each boundary expects. For each boundary, list potential failure modes (wrong format,
-   missing field, wrong type, unexpected value). These become integration-path error
-   cases in WT-4.
+WT-3. **Enumerate call paths**: For each source file from WT-2, trace every integration
+   path — callers, callees, and the format/contract each boundary expects — and list
+   each boundary's failure modes (wrong format, missing field, wrong type, unexpected
+   value) as WT-4 integration-path error cases.
 WT-4. List all planned test cases by category (include call-path error cases from WT-3).
 WT-5. Decide the destination of each planned case — append to an existing test file, or create a new one.
    - Take the changed code set P from the path column of `node "$AGENTS_MAIN_ROOT/bin/test-language-coverage" --branch`; each case group's complete source set S is derived from P and the group's case targets, and a row whose reason starts with `unsupported-language:` stops WT-5 before any destination is decided, both per `skills/_shared/test-design/append-vs-new.md`.
@@ -54,14 +54,14 @@ WT-8. Present the final test file content to the user for review — gated by **
 
 ## Completion
 
-After completing this skill:
-1. From the linked worktree's CWD, run `node "$AGENTS_MAIN_ROOT/skills/write-tests/scripts/completion-driver.js"` and follow its NEXT_HINT (it stages tests/, then completes `write_tests`, as ordered RUN lines).
+1. From the linked worktree's CWD, run `node "$AGENTS_MAIN_ROOT/skills/write-tests/scripts/completion-driver.js" --session $CLAUDE_CODE_SESSION_ID` and follow its NEXT_HINT (gate first, then stage and advance).
+   - `ACTION=ask_user`: per `HIGH=` row, the user fixes the test or accepts the gap (NEXT_HINT command); rerun the driver.
 2. `/review-tests` auto-backfills write_tests when evidence exists; the driver's advance line is the primary door.
 3. Run tests (validation only — only tests/run-all.sh or the test-runner worker is run_tests evidence; any other run leaves a complete run_tests unchanged).
 
 If tests are genuinely not needed for this change:
 1. Run: `echo "<<WORKFLOW_WRITE_TESTS_NOT_NEEDED: {reason}>>"`, then record it as `--class E --step write_tests --key write-tests:not-needed`, per `skills/_shared/handoff-record.md`.
-2. Run tests (validation only — only tests/run-all.sh or the test-runner worker is run_tests evidence; any other run leaves a complete run_tests unchanged).
+2. Run tests as in Completion step 3.
 
 When WT-6 took the `NONE` fallback, record it as `--class D --step write_tests --key write-tests:model-fallback`, per `skills/_shared/handoff-record.md`.
 

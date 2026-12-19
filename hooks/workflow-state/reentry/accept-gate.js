@@ -2,11 +2,10 @@
 // hooks/workflow-state/reentry/accept-gate.js — the gate every accept sentinel passes (#3262). The user's
 // approval is the permissions.ask prompt on the standalone echo itself; the gate checks only the reason
 // `step=<step> kind=<kind>[ over-limit] <explanation>`: the step and kind match the handler's, and a
-// reentry-held step needs the over-limit marker and an unused over-limit allowance (OVER_LIMIT_PER_STEP,
-// summed over the whole stream). Whether the step's state can take the accept stays with each handler.
+// reentry-held step needs the over-limit marker; the marked event becomes the step's new reentry anchor
+// (anchor.js, #3267). Whether the step's state can take the accept stays with each handler (exit-applicability.js).
 // Pure: callers run it inside their lock builder. Contract: docs/architecture/claude-code/accept-sentinel-gate.md.
 
-const { OVER_LIMIT_PER_STEP, RESET_GATE_APPROVER } = require("./constants");
 const { isReentryHeld } = require("./count");
 const { ASK_PROTECTED } = require("../../lib/sentinel-patterns/ask-protected");
 
@@ -45,15 +44,6 @@ function acceptSentinelHint(kind, step, o) {
     `${REASON_RULE}${held}; the user approves it in the ask dialog`;
 }
 
-// overLimitUses(events, step) -> over-limit uses of step over the whole stream: events the gate marked
-// ({over_limit: true, accept: <accept kind>}, a legacy accept_answer_used included; accept_answer never
-// counts) plus reset-gate step_reentry approvals.
-function overLimitUses(events, step) {
-  return (events || []).filter((e) => e && e.step === step && (
-    (e.over_limit === true && e.kind !== "accept_answer" && ACCEPT_KINDS.includes(e.accept))
-    || (e.kind === "step_reentry" && e.approved_by === RESET_GATE_APPROVER))).length;
-}
-
 // acceptGate(events, {step, kind, reason}) -> {display, mark} or {error}. mark is {over_limit, accept}
 // when the step is held, {} otherwise.
 function acceptGate(events, o) {
@@ -66,12 +56,6 @@ function acceptGate(events, o) {
   if (parsed.step !== step) return { error: `the reason names step ${parsed.step}, not ${step}; ${hint}` };
   if (parsed.kind !== kind) return { error: `the reason names kind ${parsed.kind}, not ${kind}; ${hint}` };
   if (held) {
-    if (overLimitUses(list, step) >= OVER_LIMIT_PER_STEP) {
-      return {
-        error: `${step} is at its reentry limit and has used its over-limit approval (${OVER_LIMIT_PER_STEP} per step); `
-          + "split the rest into another PR, or abort the workflow",
-      };
-    }
     if (!parsed.overLimit) return { error: `${step} is at its reentry limit, so the reason needs the over-limit marker; ${hint}` };
   } else if (parsed.overLimit) {
     return { error: `${step} is not at its reentry limit, so the reason must not carry over-limit; ${hint}` };
@@ -88,5 +72,5 @@ function stampOverLimit(batch, gate) {
 
 module.exports = {
   ACCEPT_KINDS, REASON_RULE, OVER_LIMIT_CONDITION, parseAcceptReason, acceptSentinelForm, acceptSentinelHint,
-  overLimitUses, acceptGate, stampOverLimit,
+  acceptGate, stampOverLimit,
 };

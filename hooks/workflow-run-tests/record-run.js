@@ -220,7 +220,7 @@ function recordObservation(r) {
     unrunnableRuntimes: r.unrunnableRuntimes === undefined ? null : r.unrunnableRuntimes,
     unrunnableMissingFiles: r.unrunnableMissingFiles === undefined ? null : r.unrunnableMissingFiles,
     hitCount: settled ? hitCountOf(input, contract) : null,
-    hitSummary: boundHits(r.hitSummary),
+    hitSummary: boundHits(r.hitSummary, r.part && r.part.root),
     source: r.source || null,
     unsettledStem,
     contractAbsent: r.contractAbsent === undefined ? contract === null : r.contractAbsent,

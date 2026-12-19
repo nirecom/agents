@@ -4,7 +4,7 @@ Per-hook behavior contracts for the hooks registered in `settings.json`. This is
 
 PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and the decision time limit: [hook-timeout.md](hook-timeout.md).
 
-**Output guard (#3262)**: a PreToolUse `approve` or `allow` skips the `permissions.ask` prompt, so every hook builds them through `hooks/lib/permission-decision-output.js`, which passes the call to `hooks/lib/ask-protected-guard.js` first. A call whose command text carries an ask-protected sentinel (the list, accepted forms and declared releases live in `hooks/lib/sentinel-patterns/ask-protected.js`, the SSOT) gets no decision unless the caller names a declared release that applies; a missing call context also gets no decision, so the user still sees the ask dialog. An `updatedInput` is dropped together with the refused decision, so a hook never hands on a rewritten command without an approval. `deny` and `ask` are never filtered. The accept sentinels it protects: [../accept-sentinel-gate.md](../accept-sentinel-gate.md).
+**Output guard (#3262)**: a PreToolUse `approve` or `allow` skips the `permissions.ask` prompt, so every hook builds them through `hooks/lib/permission-decision-output.js`, which passes the call to `hooks/lib/ask-protected-guard.js` first. A call whose command text carries an ask-protected sentinel (the list, accepted forms and declared releases live in `hooks/lib/sentinel-patterns/ask-protected.js`, the SSOT) gets no decision unless the caller names a declared release that applies; a missing call context also gets no decision, so the user still sees the ask dialog. An `updatedInput` is dropped together with the refused decision, so a hook never hands on a rewritten command without an approval. `deny` and `ask` are never filtered, so `workflow-gate.js` denies an accept sentinel whose exit does not apply to the step before the dialog (`hooks/workflow-gate/reentry-exit-guard.js`, #3267). The accept sentinels it protects: [../accept-sentinel-gate.md](../accept-sentinel-gate.md).
 
 **Hooks**:
 - `merged-allow-deny.js` (PreToolUse, registered twice: `--matcher-group primary` and `--matcher-group monitor`) — runs `block-dotenv`, `block-credentials`, `bash-guard`, `block-capture-echo` and `preuse-auto-approve` in one process; each member judges only its own tools (`hooks/merged-allow-deny/members.js`). Contract (routing, merge order, no-decision vs approve, fail-open / fail-closed): [hook-timeout.md](hook-timeout.md) "Merged allow-deny hook".
@@ -107,7 +107,9 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
 - `gate-reset-from-sentinel.js` (PreToolUse, matcher `Bash|runInTerminal|runCommands`, #2852) — lets a canonical
   Bash `RESET_FROM` sentinel run without a prompt while no step it re-enters reaches the step reentry limit
   (#3143); `settings.json` has no static allow row for it. When the reset would take a step to the limit, it asks with
-  `reentry-limit: <steps>` and records a `reentry_ask` bound to the call's `tool_use_id`; the reset handler applies
+  `reentry-limit: <steps>` plus, per step, the facts of its last review (concerns left, open HIGH, files changed
+  after it, the reentry note; `hooks/workflow-state/reentry/reason-block.js`, #3267), counting reentries from the
+  step's reentry anchor ([../accept-sentinel-gate.md](../accept-sentinel-gate.md)), and records a `reentry_ask` bound to the call's `tool_use_id`; the reset handler applies
   the reset only when its own call carries that id, and otherwise writes nothing. A failed record or a missing
   `tool_use_id` denies. It also asks for a non-Bash tool, an unsafe sentinel body (`hasUnsafeSentinelBody`, shared
   with `scan-outbound.js`), a reset to a later step, a CONFIRM_* flag not off, or any error. The ask reason lists the

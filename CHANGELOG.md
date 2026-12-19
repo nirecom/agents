@@ -568,3 +568,15 @@ Changes: The nightly test debt audit now runs only the tests affected by recent 
 ### FEATURE: PR #3289 (2026-12-17)
 Background: feat(#3275): move SKILL.md branching into deterministic CLIs and trim...
 Changes: Workflow skills and the always-loaded rules take up less context: step branching is now decided by commands instead of long prompt text. The workflow steps themselves are unchanged.;When a review stops because its round limit is reached, the message now says so and names the ways to continue, instead of reporting an unfinished ledger.
+
+### FEATURE: PR #3296 (2026-12-18)
+Background: feat(#3295): support path and allow lines in the retired-tokens checker
+Changes: The retired-tokens checker now accepts path and allow lines in its registry
+
+### FEATURE: PR #3299 (2026-12-18)
+Background: fix(#2662): isolate tests that write the real checkout or home, and normalize hit ids
+Changes: Parallel `/run-tests` runs no longer fail on unrelated tests because one test rewrote your real `settings.json`, and a partial re-run can now clear a `worktree-change` hit that was recorded with an absolute path.
+
+### FEATURE: PR #3284 (2026-12-19)
+Background: feat(#2687): rename test jobs to lanes and unify the parallelism settings
+Changes: Test "jobs" are now "lanes": `TEST_MAX_JOBS_PER_HOST` is renamed `TEST_MAX_LANES_PER_HOST`, the CLI option is only `--lanes`, and `AUTO_CONFIG_TEST_MAX_JOBS`, `TEST_MAX_JOBS_PER_RUN` and `TEST_MAX_JOBS_MAINTENANCE` are retired (a leftover entry in `.env` warns once; update it). Leave `TEST_MAX_LANES_PER_HOST` empty for automatic test parallelism, or set a number to use exactly that number (up to the logical CPU count) with no calibration offer. Running fewer tests under heavy outside load or low memory now always applies, including when a number is set.

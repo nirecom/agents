@@ -14,6 +14,7 @@ Regenerate this table with `node "$AGENTS_MAIN_ROOT/bin/print-codex-review-loop-
 | 9 re-run after exit 6 without accept | Return to the exit 6 accept step. A HIGH since closed in the ledger needs no accept (the wrapper releases the guard); an accept applies only to that exit 6 terminal and lapses when a new terminal is armed. | Same. | Same. |
 | 4 infrastructure failure (incl. control-dir migration failure) | HALT; surface stderr verbatim. | Same. | Same. |
 
+- At exit 2 / 6 / 9 the user may instead accept the open concerns (`outline`, `detail`, `review_security` only); `bin/codex-review-loop-next-action` prints the `REVIEW_RESIDUAL_ACCEPTED_<step>` form and what follows.
 - The model never creates, edits, or deletes a control file; when a guard refuses a write, return to this table.
 
 ## Accepted-warning recovery {#accepted-warning-recovery}
@@ -31,7 +32,7 @@ An accepted warning releases a gate only when the review ended non-blocking and 
 
 | Internal exit | Verdict | `run-codex-review-loop` action |
 |---|---|---|
-| 0 | APPROVED | Delete ledger → public exit 0 |
+| 0 | APPROVED | Close the ledger's open rows (kept for re-entry) → public exit 0 |
 | 1 | CONTINUE | hard-cap-gate recheck → public exit 1 (or escalated 2) |
 | 2 | ESCALATE | Copy ledger to cap-snapshot + delete → public exit 2 |
 | 4 | Arg error | public exit 4 |
@@ -53,9 +54,7 @@ An accepted warning releases a gate only when the review ended non-blocking and 
 
 **Exit 10 (review-tests wrapper only, outside Contract B):** `EXIT_EMPTY_SCAN_SCOPE` — the scan scope (merge base to the worktree, uncommitted changes included) lists no changed file; recorded as codex exit 10, no reviewer runs, never journaled. **HALT** without a sentinel; tell the user there is nothing to review (review-tests SKILL.md RT-3).
 
-**Note:** internal exit 6 (HIGH_UNRESOLVED, from `review-loop-verdict`) maps directly to public exit 6.
-
-**Critical distinction (public exits 3 vs 4):** exit 3 and exit 4 look superficially similar (neither produced a usable verdict) but require opposite responses. Exit 3 is "codex was given a fair chance and could not perform" → graceful degradation to the local reviewer is correct. Exit 4 is "the wrapper / config / parser is broken" → the local reviewer fallback would let the broken pipeline keep running silently. Fix the cause and re-run.
+**Critical distinction (public exits 3 vs 4):** neither yields a usable verdict, but they need opposite responses. Exit 3 means codex could not perform → fall back to the local reviewer. Exit 4 means the wrapper / config / parser is broken → a fallback would hide it; fix the cause and re-run.
 
 ### d.1. Raw-codex persistence (on exit 1, 2, and 6)
 

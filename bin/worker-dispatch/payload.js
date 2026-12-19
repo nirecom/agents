@@ -3,7 +3,7 @@
 // The payload is a JSON *file* published by bin/worker-dispatch-payload into
 // <workflowDir>/<sid>.control/worker-<w>[-<seq>].json, never inline argv: free text would
 // otherwise have to survive the main-worktree guard's UNSAFE_ARG_VALUE_RE reject set.
-// Loading is byte-preserving; typing and containment are capability.js's job.
+// Loading is byte-preserving; capability.js owns typing and containment.
 
 const fs = require("fs");
 const path = require("path");

@@ -37,6 +37,7 @@ const ROWS = [
   ["CONVENTIONAL_AUDIT_CHOSEN"],
   ["THIS_PR_FINDING_ACCEPTED"],
   ["REENTRY_APPROVED_", { prefix: true, acceptKind: "reentry-approval" }],
+  ["REVIEW_RESIDUAL_ACCEPTED_", { prefix: true, acceptKind: "review-residual" }],
   ["HIGH_REJECT_ACCEPTED"],
   ["REPRODUCTION_UNVERIFIED_ACCEPTED"],
 ];

@@ -11,29 +11,29 @@ st_prev() { local c="$1"; shift; ls2_write "$c" "$STALE_AGE" "$@"; }
 case_begin "stale-sample-carry-over" "bin/lib/test-host-alloc.sh"
 # ── ST1 a stale row carries its width and ssthresh over, and never grows ─────
 # Run 1 alone with demand 10 (share 10); its stale row says width 8, ssthresh 6.
-# (a) holds 4 of width 8, mode off.
+# (a) holds 4 of width 8, the idle probe.
 ST1A="$(new_cache)"
 al_run "$ST1A" 1 10; al_lanes "$ST1A" 1 4 1
 st_prev "$ST1A" -- "$(row 1 8 6 10 slow-start)"
 al_drv "$ST1A" "$(new_snaps)" -- 'al_tick 1'
 expect_eq "ST1 (a) the tick rewrote the stale sample as schema 2" "2" "$(tk 1 schema)"
-expect_eq "ST1 (a) stale row 8/6, held 4, mode off: keeps width 8 and ssthresh 6" "8 6 10 slow-start" "$(trow 1 1)"
-# (b) holds all 8, mode off: a fresh sample would grow it; a stale one does not.
+expect_eq "ST1 (a) stale row 8/6, held 4, idle probe: keeps width 8 and ssthresh 6" "8 6 10 slow-start" "$(trow 1 1)"
+# (b) holds all 8, the idle probe: a fresh sample would grow it; a stale one does not.
 ST1B="$(new_cache)"
 al_run "$ST1B" 1 10; al_lanes "$ST1B" 1 8 1
 st_prev "$ST1B" -- "$(row 1 8 6 10 slow-start)"
 al_drv "$ST1B" "$(new_snaps)" -- 'al_tick 1'
-expect_eq "ST1 (b) stale row 8/6, held 8, mode off: no growth, stays 8 of ssthresh 6" "8 6 10 slow-start" "$(trow 1 1)"
-# (c) holds all 8, mode on with no load: a stale previous sample is never computed against
+expect_eq "ST1 (b) stale row 8/6, held 8, idle probe: no growth, stays 8 of ssthresh 6" "8 6 10 slow-start" "$(trow 1 1)"
+# (c) holds all 8, the snapshot probe with no load: a stale previous sample is never computed against
 # (unmeasurable, no memory cap), and the row still does not grow.
 ST1C="$(new_cache)"
 al_run "$ST1C" 1 10; al_lanes "$ST1C" 1 8 1
 st_prev "$ST1C" -- "$(row 1 8 6 10 slow-start)"
 al_snaps "$ST1C" "$ST1C/snaps" "0 $(mb 10000) $MB100K host"
-al_drv "$ST1C" "$ST1C/snaps" "$ON" -- 'al_tick 1'
-expect_eq "ST1 (c) mode on: a stale previous sample gives unmeasurable" "unmeasurable" "$(tk 1 state)"
-expect_eq "ST1 (c) mode on: no memory cap" "none" "$(tk 1 mem_cap)"
-expect_eq "ST1 (c) stale row 8/6, held 8, mode on: no growth, stays 8 of ssthresh 6" "8 6 10 slow-start" "$(trow 1 1)"
+al_drv "$ST1C" "$ST1C/snaps" "$SNAP_PROBE" -- 'al_tick 1'
+expect_eq "ST1 (c) snapshot probe: a stale previous sample gives unmeasurable" "unmeasurable" "$(tk 1 state)"
+expect_eq "ST1 (c) snapshot probe: no memory cap" "none" "$(tk 1 mem_cap)"
+expect_eq "ST1 (c) stale row 8/6, held 8, snapshot probe: no growth, stays 8 of ssthresh 6" "8 6 10 slow-start" "$(trow 1 1)"
 case_ran ST1
 
 # ── ST2 a stale row above the share is cut to it; ssthresh follows the old rule ─
@@ -66,7 +66,7 @@ case_end
 
 case_begin "stale-sample-controls" "bin/lib/test-host-alloc.sh"
 # ── ST3 controls: a fresh row grows; an unreadable sample means a new run ────
-# (a) fresh (one heartbeat old) row 8/6, held 8, mode off: +1 to 9.
+# (a) fresh (one heartbeat old) row 8/6, held 8, the idle probe: +1 to 9.
 ST3A="$(new_cache)"
 al_run "$ST3A" 1 10; al_lanes "$ST3A" 1 8 1
 al_prev "$ST3A" -- "$(row 1 8 6 10 slow-start)"

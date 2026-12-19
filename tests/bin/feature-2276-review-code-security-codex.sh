@@ -57,6 +57,10 @@ assert_not_contains() {
 
 TMPDIR_BASE=$(mktemp -d)
 trap 'cd / 2>/dev/null; rm -rf "$TMPDIR_BASE"' EXIT
+# codex-core.sh logs under $HOME/.claude; keep it in the fixture (#2662).
+. "$AGENTS_ROOT/tests/lib/home-userprofile-pin.sh"
+mkdir -p "$TMPDIR_BASE/home"
+pin_home_and_userprofile "$TMPDIR_BASE/home"
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
 export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow-state"
 export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
@@ -187,7 +191,7 @@ for _f in "$LOOP_BIN" "$FMT_PARAMS" "$REF_KIND" "$CL_CLI" "$CL_LIB" "$CODEX_BIN"
 done
 
 case_begin "feature-2276-review-code-security-codex-suite" "bin/run-codex-review-loop"
-for _sec in static-contracts.sh ref-input-chain.sh prestaged-fallback.sh base-state-fallback.sh; do
+for _sec in static-contracts.sh ref-input-chain.sh base-state-fallback.sh prestaged-fallback.sh; do
     if [ -f "$SECTION_DIR/$_sec" ]; then
         # shellcheck source=/dev/null
         . "$SECTION_DIR/$_sec"

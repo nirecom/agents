@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# n-phase-gating.sh — FEATURE_644_PHASE classifies identically at any -j.
+# n-phase-gating.sh — FEATURE_644_PHASE classifies identically at any --lanes width.
 # Tests: tests/run-all.sh, bin/calibrate-test-parallelism.sh, bin/lib/run-all-parallelism.sh, bin/worker-dispatch/workers/test-runner.js
 # Tags: tests, bin, parallel, config, scope:issue-specific
 
 # WHY: FEATURE_644_PHASE gates PASS-vs-SKIP in the feature-644 corpus; a scrubbed
 # child env would silently SKIP everything and still look green. Pinned at both
-# -j 1 and -j 4, with children reporting the value they actually observed.
+# --lanes 1 and --lanes 4, with children reporting the value they actually observed.
 
 # Default row: with FEATURE_644_PHASE unset, the runner's own `${...:-0}` default
 # must still arrive at children as a literal 0, not unset.
 
-# RED-FIRST: `-j` isn't parsed yet, so -j 4 rows currently measure the sequential
+# RED-FIRST: `--lanes` isn't parsed yet, so --lanes 4 rows currently measure the sequential
 # path or nothing at all.
 
 set -uo pipefail
@@ -45,7 +45,7 @@ verdict() {
         "$(fx_contract_field "$1" SKIP)" "$(fx_contract_field "$1" EXECUTED)"
 }
 
-# run_at <tag> <phase|@unset> <jobs-args...> — one runner invocation with
+# run_at <tag> <phase|@unset> <lanes-args...> — one runner invocation with
 # FEATURE_644_PHASE pinned to exactly what the row declares.
 run_at() {
     local tag="$1" phase="$2"; shift 2
@@ -63,25 +63,25 @@ phase_case() {
     local want seq par seen
     want="PASS=$wpass FAIL=0 SKIP=$wskip EXECUTED=$NDUMMIES"
 
-    run_at "$name-j1" "$phase" -j 1 --all
-    run_at "$name-j4" "$phase" -j 4 --all
+    run_at "$name-j1" "$phase" --lanes 1 --all
+    run_at "$name-j4" "$phase" --lanes 4 --all
     seq="$(verdict "$FX_TMP_ROOT/$name-j1.out")"
     par="$(verdict "$FX_TMP_ROOT/$name-j4.out")"
 
-    assert_eq "N-$name-j1. FEATURE_644_PHASE=$phase at -j 1 over $NDUMMIES dummies" "$want" "$seq"
-    assert_eq "N-$name-j4. FEATURE_644_PHASE=$phase at -j 4 over $NDUMMIES dummies" "$want" "$par"
+    assert_eq "N-$name-j1. FEATURE_644_PHASE=$phase at --lanes 1 over $NDUMMIES dummies" "$want" "$seq"
+    assert_eq "N-$name-j4. FEATURE_644_PHASE=$phase at --lanes 4 over $NDUMMIES dummies" "$want" "$par"
 
     if [ "$seq" = "$par" ] && [ "$seq" = "$want" ]; then
-        fx_pass "N-$name-same. -j 1 and -j 4 classify the corpus identically ($want)"
+        fx_pass "N-$name-same. --lanes 1 and --lanes 4 classify the corpus identically ($want)"
     else
-        fx_fail "N-$name-same. want the same non-empty verdict at both widths ($want), got -j 1 '$seq' vs -j 4 '$par'"
+        fx_fail "N-$name-same. want the same non-empty verdict at both widths ($want), got --lanes 1 '$seq' vs --lanes 4 '$par'"
     fi
 
     seen="$(grep -c "phase-env FEATURE_644_PHASE=$wenv\$" "$FX_TMP_ROOT/$name-j4.out" || true)"
     if [ "$seen" = "$NDUMMIES" ]; then
         fx_pass "N-$name-env. all $NDUMMIES children saw FEATURE_644_PHASE=$wenv under parallel dispatch"
     else
-        fx_fail "N-$name-env. want all $NDUMMIES children to report FEATURE_644_PHASE=$wenv at -j 4, got $seen that did"
+        fx_fail "N-$name-env. want all $NDUMMIES children to report FEATURE_644_PHASE=$wenv at --lanes 4, got $seen that did"
     fi
 }
 

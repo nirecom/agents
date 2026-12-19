@@ -2,7 +2,7 @@
 // bin/worker-dispatch/workers/worktree-copy.js — Stage 2 worker, replaces agents/worktree-copy-worker.md.
 // Three CLIs in sequence: enumerate, copy, write notes. The agent's classification step is
 // dropped: .worktreeinclude, applied by bin/worktree-copy-include.js, is the one mechanism
-// that decides what is copied, so secret-file protection stays the include filter's job.
+// that decides what is copied, so secret-file protection stays the include filter's duty.
 // The two root fields may appear in the payload for contract parity only; the
 // resolved anchors win, so a caller path never redirects which agents repo the CLIs come from.
 

@@ -46,7 +46,7 @@ VP_OUT="$FX_TMP_ROOT/vp.out"; VP_ERR="$FX_TMP_ROOT/vp.err"
 
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec "$V" 120 "$V_OUT" "$V_ERR" -j 2 --all
+fx_exec "$V" 120 "$V_OUT" "$V_ERR" --lanes 2 --all
 V_EXEC="$(fx_contract_field "$V_OUT" EXECUTED)"
 
 if [ "$V_EXEC" = "2" ]; then
@@ -165,5 +165,55 @@ if [ "$FXN" -ge 10 ] && [ -z "$ENV_BAD" ]; then
 else
     fx_fail "N34b. env contract violations (scrub list size $FXN):${ENV_BAD:- none}"
 fi
+
+# ===========================================================================
+# N34e — a control value under a temp path with a space reaches the child whole
+# ===========================================================================
+# The probe is assigned without export, so only the env args fx_exec / fx_exec_bg build carry it.
+SP_KEEP_TMP="$FX_TMP_ROOT"; SP_KEEP_CACHE="$FX_CACHE_DIR"; SP_KEEP_PROBE="$TEST_LANES_LOAD_PROBE_CMD"
+FX_TMP_ROOT="$SP_KEEP_TMP/sp ace"; FX_CACHE_DIR="$FX_TMP_ROOT/run-all-cache"
+mkdir -p "$FX_CACHE_DIR"
+unset TEST_LANES_LOAD_PROBE_CMD
+TEST_LANES_LOAD_PROBE_CMD="$FX_TMP_ROOT/idle probe.sh"
+
+S="$(fx_new_root)"
+# shellcheck disable=SC2016  # expanded by the dummy, not here
+printf '#!/usr/bin/env bash\n# Tests: tests/run-all.sh\n# Tags: fixture, scope:issue-specific\nprintf "%%s" "${TEST_LANES_LOAD_PROBE_CMD-}" > %q\n' \
+    "$S/probe.seen" > "$(fx_dummy_dir "$S")/s1.sh"
+
+sp_check() {
+    local rc="$1" how="$2" seen=""
+    [ -f "$S/probe.seen" ] && seen="$(cat "$S/probe.seen")"
+    if [ "$rc" -eq 0 ] && [ "$seen" = "$TEST_LANES_LOAD_PROBE_CMD" ]; then
+        fx_pass "N34e. $how under a spaced temp path: exit 0 and the child read the probe path whole"
+    else
+        fx_fail "N34e. $how under a spaced temp path: want exit 0 and probe '$TEST_LANES_LOAD_PROBE_CMD', got exit $rc probe '${seen:-absent}'"
+        fx_show_tail "$FX_TMP_ROOT/s.err" 6
+    fi
+    rm -f "$S/probe.seen"
+}
+
+S_RC=0
+fx_exec "$S" 60 "$FX_TMP_ROOT/s.out" "$FX_TMP_ROOT/s.err" --all || S_RC=$?
+sp_check "$S_RC" fx_exec
+
+fx_exec_bg "$S" "$FX_TMP_ROOT/s.out" "$FX_TMP_ROOT/s.err" --all
+fx_wait_gone 60 "$FX_BG_PID" || fx_kill_tree "$FX_BG_PID"
+S_RC=0
+wait "$FX_BG_PID" || S_RC=$?
+sp_check "$S_RC" fx_exec_bg
+
+# A generated dummy records its pid under its own root, so it must quote that root.
+fx_add_dummy "$S" s2
+fx_exec "$S" 60 "$FX_TMP_ROOT/s.out" "$FX_TMP_ROOT/s.err" --all
+if [ -s "$S/pids/s2.self" ]; then
+    fx_pass "N34e. an fx_add_dummy test under a spaced temp path writes its pid file"
+else
+    fx_fail "N34e. an fx_add_dummy test under a spaced temp path wrote no pid file"
+    fx_show_tail "$FX_TMP_ROOT/s.err" 6
+fi
+
+FX_TMP_ROOT="$SP_KEEP_TMP"; FX_CACHE_DIR="$SP_KEEP_CACHE"
+export TEST_LANES_LOAD_PROBE_CMD="$SP_KEEP_PROBE"
 
 fx_finish

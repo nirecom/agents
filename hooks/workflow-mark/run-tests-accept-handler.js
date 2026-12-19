@@ -59,7 +59,11 @@ function accept(sessionId, reason) {
       return [];
     }
     const entry = (current && current.steps && current.steps.run_tests) || null;
-    verdict.why = rejection(entry);
+    // #3267 S2b backstop: the guard's judgment (its rule is rejection() above, so the text is unchanged).
+    const { judge, reasonText } = require("../workflow-state/reentry/exit-applicability");
+    const v = judge({ step: "run_tests", kind: ACCEPT_KIND, view: current, events: _events,
+      sid: sessionId, overLimit: (parseAcceptReason(reason) || {}).overLimit === true });
+    verdict.why = v.applicable ? null : reasonText(v.reason);
     verdict.entry = entry;
     if (verdict.why !== null) return [];
     return stampOverLimit([

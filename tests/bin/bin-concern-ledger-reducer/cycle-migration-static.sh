@@ -17,14 +17,15 @@ YP="bin/lib/concern-ledger.sh"
 YA="cl_begin_cycle"
 YCAT="contract"
 YSLOT=$(cl cl_slot "$YP" "$YA" "$YCAT")
-YX1="begin-cycle must archive the previous cycle before rebuilding"
+YX1="begin-cycle must keep the previous cycle when it bumps the header"
 YX2="begin-cycle must bump the cycle counter in the header"
 YD1=$(cl cl_discrim "$YX1")
 
 ywork() { mktemp -d "$TMPDIR_BASE/cycle-XXXXXX"; }
 
 # ---------------------------------------------------------------------------
-# 18a. Plan formats archive the live ledger and rebuild an empty ID space.
+# 18a. Plan formats carry the live ledger over too (#3267 S11): no archive, the
+#      previous cycle's entries stay, and the header's cycle is bumped.
 # ---------------------------------------------------------------------------
 {
     W=$(ywork)
@@ -34,24 +35,24 @@ ywork() { mktemp -d "$TMPDIR_BASE/cycle-XXXXXX"; }
     cl cl_begin_cycle "$L" "detail-plan" 1 >/dev/null 2>&1
 
     ARCHIVE="$W/$YSID-detail-plan-concern-ledger-cycle1.txt"
-    if [[ -f "$ARCHIVE" ]]; then
-        pass "18a: plan-format round 1 archives the live ledger to -cycle1.txt"
-    else
-        fail "18a: expected archive at $ARCHIVE (present: $(ls "$W" 2>/dev/null | tr '\n' ' '))"
-    fi
-    assert_contains "18a: the archive keeps the previous cycle's entry" \
-        "$YX1" "$(cat "$ARCHIVE" 2>/dev/null || true)"
-    assert_eq "18a: the rebuilt ledger has no entries" "0" "$(entry_count "$L")"
-    assert_eq "18a: the rebuilt ledger is a v2 header at the next cycle" \
-        "#concern-ledger-v2|detail-plan|$YSID|cycle=2" "$(head -n1 "$L" 2>/dev/null || true)"
+    PLAN_CARRY="entries=$(entry_count "$L") id=$(id_for_text "$L" "$YX1")"
+    PLAN_CARRY="$PLAN_CARRY header=$(head -n1 "$L" 2>/dev/null || true)"
+    if [[ -f "$ARCHIVE" ]]; then PLAN_CARRY="$PLAN_CARRY archive=present"
+    else PLAN_CARRY="$PLAN_CARRY archive=absent"; fi
+    assert_eq "18a: plan ledger carries over, bumps the cycle, and is not archived (#3267)" \
+        "entries=1 id=C1 header=#concern-ledger-v2|detail-plan|$YSID|cycle=2 archive=absent" \
+        "$PLAN_CARRY"
 
-    # 18c: round 1 admission is open — new concerns are minted, not discarded.
-    mk_codex_output "$W/raw1.txt" "C1. [MEDIUM] $YX2"
-    reduce_round "$L" "$W/out.txt" 1 "detail-plan" "codex@COMPLETE@$W/raw1.txt@numbered"
-    assert_eq "18c: plan-format round 1 admits new concerns" \
-        "1" "$(entry_count "$W/out.txt")"
-    assert_eq "18c: the new concern keeps its text" \
-        "$YX2" "$(entry_text "$W/out.txt" C1)"
+    # 18c: round 1 admission is open — a new concern is minted after the
+    # carried-over IDs (max-id + 1), not from C1 again.
+    mk_codex_output "$W/raw1.txt" "C2. [MEDIUM] $YX2"
+    reduce_round "$L" "$W/out.txt" 1 "detail-plan" "review-plan-codex@COMPLETE@$W/raw1.txt@numbered"
+    assert_eq "18c: plan-format round 1 admits the new concern beside the carried one" \
+        "2" "$(entry_count "$W/out.txt")"
+    assert_eq "18c: the new concern continues the numbering as C2 (#3267)" \
+        "C2" "$(id_for_text "$W/out.txt" "$YX2")"
+    assert_eq "18c: the carried C1 keeps its text" \
+        "$YX1" "$(entry_text "$W/out.txt" C1)"
 }
 
 # ---------------------------------------------------------------------------

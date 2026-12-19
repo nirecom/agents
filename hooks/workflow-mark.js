@@ -49,6 +49,7 @@ const supervisorBlockOverrideHandler = require("./workflow-mark/supervisor-block
 const conventionalAuditChosenHandler = require("./workflow-mark/conventional-audit-chosen-handler");
 const resetHandler = require("./workflow-mark/reset-handler");
 const reentryApprovalHandler = require("./workflow-mark/reentry-approval-handler");
+const reviewResidualHandler = require("./workflow-mark/review-residual-handler");
 
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
 const { createSink, flush } = require("./workflow-mark/emit");
@@ -75,6 +76,7 @@ const HANDLERS = [
   dispatchAbandonHandler,
   thisPrAcceptHandler, highRejectHandler, reproductionWaiveHandler, markStepHandler,
   enforceOverrideHandlers, supervisorBlockOverrideHandler, conventionalAuditChosenHandler, resetHandler, reentryApprovalHandler,
+  reviewResidualHandler,
 ];
 
 if (require.main === module) {
