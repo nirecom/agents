@@ -1,9 +1,11 @@
 "use strict";
 // Tests: hooks/workflow-mark/review-tests-handler.js, hooks/workflow-state/state-io/review-tests.js
-// Tags: TL2, feature-2478, feature-3123, workflow, review-tests, warnings-accepted, refusal-reason, scope:issue-specific, accept-sentinel, table-driven
+// Tags: TL2, feature-2478, feature-3123, workflow, review-tests, warnings-accepted, refusal-reason, scope:issue-specific, accept-sentinel, table-driven, issue-3193, review-scope-head, recovery, fallback-raw, unreviewed
 // #3123 T9 (S5-b): a refused WARNINGS_ACCEPTED whose evidence names a reason (fallback-raw-unowned)
 // says that reason and the way forward instead of "nothing to accept"; no evidence at all keeps the
 // old message. The fallback-3 acceptance reports "exit 3, fallback ended without a recorded round".
+// The #2664 refusal cases and the #2842 unreviewed recoveries (UA-*), moved here from
+// feature-2664-review-tests-recovery.js for time, run on tests/lib/review-tests-recovery-fixture.js.
 // TL3 gap: a real claude -p session firing the PostToolUse hook for the ACCEPTED sentinel.
 const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
 
@@ -227,6 +229,248 @@ test("GATE_REFUSED (retired answer=<seq>, wrong step, wrong kind, over-limit whi
     assert.ok(fs.existsSync(m), `${label}: the #1361 marker is kept`);
     assert.deepStrictEqual(marks(sid), [], `${label}: no over-limit mark`);
     assert.ok(!out.includes("restored to complete"), `${label}: not reported as accepted: ${out}`);
+  }
+});
+caseEnd();
+
+// #3193 D1: the real COMPLETE sentinel records the base head; committing the reviewed tests keeps the
+// record fresh (match, not no-tests) because the verify side diffs from that head.
+caseBegin("complete-records-head-and-survives-a-commit", "hooks/workflow-mark/review-tests-handler.js");
+test("#3193: COMPLETE stores head = HEAD; after a commit the gate still skips on a scope match", () => {
+  const d = repo();
+  const sid = sidOf("hd");
+  seed(sid);
+  const head = spawnSync("git", ["-C", d, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  const out = send(sid, d, `echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=${fp(d, sid)}>>"`);
+  const readRt = () => require(path.join(ROOT, "hooks", "workflow-state")).readState(sid).steps.review_tests;
+  assert.strictEqual(readRt().status, "complete", out);
+  const rsm = readRt().review_scope_manifest || {};
+  assert.strictEqual(rsm.v, 3, `v3 manifest: ${JSON.stringify(rsm)}`);
+  assert.strictEqual(rsm.head, head, `the base head is recorded: ${JSON.stringify(rsm)}`);
+  git(d, "commit", "-qm", "reviewed tests");
+  const fresh = ev.evaluateReviewScopeFreshness(readRt(), ev.computeReviewScopeFingerprint(d, { sessionId: sid, baseHead: rsm.head }));
+  assert.strictEqual(fresh.reason, "match", `fresh by a scope match after the commit: ${JSON.stringify(fresh)}`);
+  const { checkReviewTests } = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-checker.js"));
+  const gate = checkReviewTests("review_tests", readRt(), { repoDir: d, sessionId: sid });
+  assert.strictEqual(gate.action, "skip", `the gate passes after the commit: ${JSON.stringify(gate)}`);
+});
+caseEnd();
+
+// Moved from #2664 (time). repo/seed/fp/status/sidOf above are equivalent to the shared fixture's;
+// its marker/fallbackRaw/send take a kind / first line / wsid, so they are used as rtMarker/rtRaw/rtSend.
+const R = require("../lib/review-tests-recovery-fixture").make();
+after(() => R.cleanup());
+const { NOTHING, UNREVIEWED, accept, stage, ctl, put, ownWsid, rawState, reviewTests, recoverySources, approvalTrace,
+  selectScope, fpOf, recordManifest, assertRecovered, marker: rtMarker, fallbackRaw: rtRaw, send: rtSend } = R;
+
+caseBegin("rt-accept-replay-is-inert", "hooks/workflow-state/state-io/review-tests.js");
+test("T-RT11 (C2): re-sending the ACCEPTED sentinel after a recovery changes neither state nor events and revives no marker", () => {
+  const scenes = [
+    ["fallback-3", (sid, d, wsid) => rtRaw(wsid, "NEEDS_REVISION", rtMarker(sid, "terminal", "3", fp(d, sid)))],
+    ["continuing-1", (sid, d) => rtMarker(sid, "continuing", "1", fp(d, sid))],
+  ];
+  for (const [label, arrange] of scenes) {
+    const wsid = `${sidOf("w11")}wf`;
+    const d = repo(wsid);
+    const sid = sidOf(`r11${label.replace(/\W/g, "")}`);
+    seed(sid);
+    ownWsid(wsid, sid);
+    arrange(sid, d, wsid);
+    const cmd = accept(sid); // the replay re-sends this same sentinel
+    const out1 = rtSend(sid, d, wsid, { cmd });
+    assert.strictEqual(status(sid), "complete", `${label}: recovered (${out1})`);
+    const [after1, after1RT] = [rawState(sid), reviewTests(sid)];
+    const out2 = rtSend(sid, d, wsid, { cmd });
+    assert.strictEqual(status(sid), "complete", `${label}: still complete (${out2})`);
+    // rtSend() re-records the glossary_check itself (test helper), so those events are not the hook's.
+    const hookEvents = (s) => (s.events || []).filter((e) => e && e.origin !== "check-glossary-drift");
+    const hookRT = (rt) => { const { glossary_check: _g, ...rest } = rt; return JSON.parse(JSON.stringify(rest)); };
+    assert.deepStrictEqual(hookEvents(rawState(sid)), hookEvents(after1), `${label}: no event added by the replay`);
+    assert.deepStrictEqual(hookRT(reviewTests(sid)), hookRT(after1RT), `${label}: review_tests unchanged`);
+    for (const k of ["continuing", "terminal"]) {
+      assert.ok(!fs.existsSync(path.join(STATE, `${sid}.control`, `test-review-${k}.txt`)), `${label}: no ${k} marker revived`);
+    }
+  }
+});
+caseEnd();
+
+caseBegin("rt-refusal-writes-nothing", "hooks/workflow-state/state-io/review-tests.js");
+// #3123 D3: the raw's verdict refuses nothing any more; a moved scope (with or without a raw) still does.
+test("T-RT12 (C3): a stale rc 3 marker writes no approval reason and no recovery event", () => {
+  const scenes = [["stale-with-raw", "NEEDS_REVISION"], ["stale-approved-raw", "APPROVED"], ["stale-no-raw", null]];
+  for (const [label, first] of scenes) {
+    const d = repo();
+    const sid = sidOf(`x12${label.replace(/\W/g, "")}`);
+    seed(sid);
+    const m = rtMarker(sid, "terminal", "3", fp(d, sid));
+    if (first !== null) rtRaw(sid, first, m);
+    stage(d, "tests/x.sh", "echo x changed after the review");
+    const before = approvalTrace(sid);
+    const out = rtSend(sid, d);
+    assert.strictEqual(status(sid), "in_progress", `${label}: not recovered (${out})`);
+    assert.strictEqual(approvalTrace(sid), before, `${label}: no approval reason / recovery event written`);
+    assert.strictEqual(reviewTests(sid).warnings_accepted_reason == null, true, `${label}: no acceptance reason`);
+    assert.strictEqual(recoverySources(sid), "", `${label}: no recovery event`);
+  }
+});
+caseEnd();
+
+caseBegin("rt-continuing-manifest-unavailable", "hooks/workflow-mark/review-tests-handler.js");
+test("T-RT5: continuing rc 1 with no computable manifest -> MANIFEST_UNAVAILABLE, marker kept", () => {
+  const d = repo();
+  const sid = sidOf("c5");
+  seed(sid);
+  const m = rtMarker(sid, "continuing", "1", fp(d, sid));
+  const out = rtSend(sid, path.join(R.TMP, "nogit").replace(/\\/g, "/"));
+  assert.strictEqual(status(sid), "in_progress");
+  assert.ok(out.includes("manifest unavailable"), `says manifest unavailable: ${out}`);
+  assert.ok(fs.existsSync(m), "the continuing marker is kept for a retry");
+});
+caseEnd();
+
+caseBegin("rt-continuing-other-rc-stays-in-progress", "hooks/workflow-state/state-io/review-tests.js");
+test("T-RT6: continuing marker rc 7 / empty / abc -> in_progress (fail-closed)", () => {
+  for (const rc of ["7", "", "abc"]) {
+    const d = repo();
+    const sid = sidOf(`c6${rc || "empty"}`);
+    seed(sid);
+    rtMarker(sid, "continuing", rc, fp(d, sid));
+    const out = rtSend(sid, d);
+    assert.strictEqual(status(sid), "in_progress", `rc=[${rc}] not recovered (${out})`);
+  }
+});
+caseEnd();
+
+caseBegin("rt-stale-evidence-refused", "hooks/workflow-mark/review-tests-handler.js");
+test("T-RT7 / UA-c / UA-g2: the scope moved after the marker (or line 2 is empty) -> STALE_EVIDENCE: in_progress, marker kept", () => {
+  const scenes = [
+    ["continuing-moved", "continuing", "1", true, false],
+    ["fallback-moved", "terminal", "3", true, true],
+    ["continuing-empty-line2", "continuing", "1", false, false],
+    ["UA-c unreviewed-moved", "unreviewed", "scope-full:no-record", true, false],
+    ["UA-g2 terminal3-empty-line2", "terminal", "3", false, false],
+  ];
+  for (const [label, kind, rc, pin, withFallback] of scenes) {
+    const d = repo();
+    const sid = sidOf(`s7${kind}`);
+    seed(sid);
+    const m = rtMarker(sid, kind, rc, pin ? fp(d, sid) : "");
+    if (withFallback) rtRaw(sid, "NEEDS_REVISION", m);
+    if (pin) stage(d, "tests/x.sh", "echo x changed after the review");
+    const out = rtSend(sid, d);
+    assert.strictEqual(status(sid), "in_progress", `${label}: not recovered (${out})`);
+    assert.ok(fs.existsSync(m), `${label}: the marker is kept so the next review can re-judge`);
+    assert.ok(!out.includes(NOTHING) && out.includes("/review-tests"), `${label}: tells the user to re-run /review-tests: ${out}`);
+  }
+});
+caseEnd();
+
+caseBegin("ua-scope-full-marker-accepted", "hooks/workflow-state/state-io/review-tests.js");
+// #3143 S6: header-map-unavailable is gone with the impl branch; a detail plan edited after the
+// recorded review (detail step complete) is the full reason this case reaches.
+test("UA-a: full/detail-changed leaves a marker; ACCEPTED -> complete with unreviewed-scope-full source, marker gone", () => {
+  const d = repo();
+  const sid = sidOf("ua");
+  seed(sid);
+  const detail = path.join(PLANS, `${sid}-detail.md`);
+  fs.writeFileSync(detail, "# Detail\nstep 1\n");
+  recordManifest(sid, d);
+  fs.writeFileSync(detail, "# Detail\nstep 1 revised\n");
+  assert.ok(selectScope(sid, d).includes("REASON=detail-changed"), "fixture reaches detail-changed");
+  assert.ok(fs.existsSync(ctl(sid, UNREVIEWED)), "RT-2 wrote the unreviewed marker");
+  assert.deepStrictEqual(fs.readFileSync(ctl(sid, UNREVIEWED), "utf8").split(/\r?\n/).slice(0, 2), ["scope-full:detail-changed", fpOf(sid, d)]);
+  const out = rtSend(sid, d);
+  assertRecovered(sid, out, "unreviewed-scope-full:detail-changed", "UA-a");
+  assert.strictEqual(fs.existsSync(ctl(sid, UNREVIEWED)), false, "accepting removes the marker");
+});
+test("UA-b: the marker does not depend on REASON — no-record and explicit-rereview recover the same way", () => {
+  for (const [reason, arrange] of [["no-record", () => {}], ["explicit-rereview", (sid, d) => recordManifest(sid, d)]]) {
+    const d = repo();
+    const sid = sidOf(`ub${reason.length}`);
+    seed(sid);
+    arrange(sid, d);
+    assert.ok(selectScope(sid, d).includes(reason), `${reason}: fixture reaches the reason`);
+    const out = rtSend(sid, d);
+    assertRecovered(sid, out, `unreviewed-scope-full:${reason}`, reason);
+  }
+});
+test("UA-e: an accepted COMPLETE sentinel removes the unreviewed marker", () => {
+  const d = repo();
+  const sid = sidOf("ue");
+  seed(sid);
+  rtMarker(sid, "unreviewed", "scope-full:no-record", fp(d, sid));
+  const out = rtSend(sid, d, null, { cmd: `echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=${fp(d, sid)}>>"` });
+  assert.strictEqual(status(sid), "complete", out);
+  assert.strictEqual(fs.existsSync(ctl(sid, UNREVIEWED)), false, "COMPLETE clears the marker");
+});
+caseEnd();
+
+caseBegin("ua-terminal-3-without-fallback", "hooks/workflow-state/state-io/review-tests.js");
+// A newer raw is fallback-3 (T-RT3, T-RT4, T-RT8); a fallback that never ran is unreviewed-terminal-3.
+test("UA-g: rc 3 pinned with the fallback-raw missing or older than the marker -> complete (source unreviewed-terminal-3)", () => {
+  for (const [label, offset] of [["missing", null], ["older", -60]]) {
+    const d = repo();
+    const sid = sidOf(`ug${label}`);
+    seed(sid);
+    const m = rtMarker(sid, "terminal", "3", fp(d, sid));
+    if (offset !== null) rtRaw(sid, "NEEDS_REVISION", m, offset);
+    assertRecovered(sid, rtSend(sid, d), "unreviewed-terminal-3", label);
+  }
+});
+test("UA-h: terminal rc 2 with an empty line 2 is still accepted on line 1 alone", () => {
+  const d = repo();
+  const sid = sidOf("uh");
+  seed(sid);
+  rtMarker(sid, "terminal", "2", "");
+  const out = rtSend(sid, d);
+  assert.strictEqual(status(sid), "complete", out);
+});
+caseEnd();
+
+caseBegin("ua-wsid-markers", "hooks/workflow-state/state-io/review-tests.js");
+test("UA-i: markers only under an owned ambient wsid are judged and removed (terminal 3, continuing 1)", () => {
+  for (const [kind, rc, source] of [["terminal", "3", "unreviewed-terminal-3"], ["continuing", "1", "continuing"]]) {
+    const wsid = `${sidOf("uiw")}wf`;
+    const d = repo(wsid);
+    const sid = sidOf(`ui${kind}`);
+    seed(sid);
+    ownWsid(wsid, sid);
+    const m = rtMarker(wsid, kind, rc, fp(d, sid));
+    const out = rtSend(sid, d, wsid);
+    assertRecovered(sid, out, source, `wsid ${kind}`);
+    assert.strictEqual(fs.existsSync(m), false, `wsid ${kind}: the wsid-side marker is removed`);
+  }
+});
+test("UA-j: a wsid owned by another CC session, with no pointer, is not read — nothing to accept, marker kept", () => {
+  const wsid = `${sidOf("ujw")}wf`;
+  const d = repo(wsid);
+  const sid = sidOf("uj");
+  seed(sid);
+  ownWsid(wsid, "some-other-session");
+  const m = rtMarker(wsid, "terminal", "3", fp(d, sid));
+  const out = rtSend(sid, d, wsid);
+  assert.strictEqual(status(sid), "in_progress", out);
+  assert.ok(out.includes(NOTHING) && out.includes("unreviewed"), `nothing-to-accept names the unreviewed evidence: ${out}`);
+  assert.ok(fs.existsSync(m), "the foreign marker is kept");
+});
+test("UA-k: wsid != CC sid, ambient wsid = CC sid -> the CC-side pointer reaches the wsid terminal; an invalid pointer is ignored", () => {
+  for (const [label, pointer, want] of [["pointer", null, "complete"], ["bad-pointer", "../x", "in_progress"]]) {
+    const wsid = `${sidOf("ukw")}wf`;
+    const d = repo();
+    const sid = sidOf(`uk${label}`);
+    seed(sid);
+    fs.writeFileSync(path.join(PLANS, `${sid}-intent.md`), "# intent\n");
+    const m = rtMarker(wsid, "terminal", "3", fp(d, sid));
+    put(sid, "test-review-wsid.txt", `${pointer === null ? wsid : pointer}\n`);
+    const out = rtSend(sid, d, null, { ccSid: sid });
+    assert.strictEqual(status(sid), want, `${label}: ${out}`);
+    if (want === "complete") {
+      assert.ok(recoverySources(sid).includes("unreviewed-terminal-3"), `${label}: ${recoverySources(sid)}`);
+      assert.strictEqual(fs.existsSync(m), false, `${label}: the wsid terminal is removed`);
+    } else {
+      assert.ok(out.includes(NOTHING), `${label}: nothing to accept: ${out}`);
+      assert.ok(fs.existsSync(m), `${label}: the marker is kept (fail-closed)`);
+    }
   }
 });
 caseEnd();

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/lib/codex-review-loop/held-guidance.js, hooks/workflow-state/reentry/changed-files.js, bin/workflow/lib/next-step/reentry-note-prompt.js, bin/workflow/record-reentry-note, bin/lib/codex-review-loop/review-rounds-store.js
-// Tags: TL2, step-reentry, reentry-limit, held-guidance, reentry-note, review-rounds, git-fixture, table-driven, scope:issue-specific, pwsh-not-required
+// Tags: TL2, step-reentry, reentry-limit, held-guidance, reentry-note, review-rounds, git-fixture, table-driven, scope:issue-specific, pwsh-not-required, issue-3193, recorded-head
 // #3267 S10 / S10a: the guidance a held step gives (exits as ready echo lines, changes since the last
 // review, a one-line warning, the note recorded after the anchor or "not recorded"), the prompt to
 // record a note, the record-reentry-note CLI, and the open_high / head fields appendRow keeps.
@@ -28,6 +28,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "t3267-held-"));
 after(() => { fs.rmSync(TMP, { recursive: true, force: true }); restore(); });
 
 const F = require("../hooks/feature-2852-reset-allowance/fixture.js");
+const { seedManifest } = require("../lib/review-scope-fixture.js");
 const GUIDANCE = "bin/lib/codex-review-loop/held-guidance.js";
 const CHANGED = "hooks/workflow-state/reentry/changed-files.js";
 const PROMPT = "bin/workflow/lib/next-step/reentry-note-prompt.js";
@@ -211,6 +212,8 @@ function rowOf(sid, format, fields) {
 const guide = (sid, step, repoDir) => text(F.need(GUIDANCE, "heldGuidance")({ sid, step, repo: repoDir }));
 const UNCHANGED = /変更なし|no change|unchanged/i;
 const hashObject = (repoDir, file) => git(repoDir, ["hash-object", file]);
+const manifestEvent = (files, head) =>
+  ({ kind: "step_annotation", step: "review_tests", key: "review_scope_manifest", value: seedManifest(files, "none", head) });
 
 caseBegin("guidance-review-tests-changed-test-files", "bin/lib/codex-review-loop/held-guidance.js");
 test("review_tests: the test files changed from the recorded manifest are listed, an unchanged one is not", () => {
@@ -219,8 +222,7 @@ test("review_tests: the test files changed from the recorded manifest are listed
   for (const n of ["kept", "edited"]) fs.writeFileSync(path.join(r.dir, "tests", `${n}.test.js`), `// ${n}\n`);
   git(r.dir, ["add", "tests"]);
   const files = { "tests/kept.test.js": hashObject(r.dir, "tests/kept.test.js"), "tests/edited.test.js": hashObject(r.dir, "tests/edited.test.js") };
-  const manifest = { kind: "step_annotation", step: "review_tests", key: "review_scope_manifest", value: { v: 2, detail: "none", files } };
-  const sid = sessionAt("review_tests", [Object.assign(manifest, tag)]);
+  const sid = sessionAt("review_tests", [Object.assign(manifestEvent(files, r.head), tag)]);
   rowOf(sid, "test-review", { exit: 2, verdict: "NEEDS_REVISION" });
   fs.writeFileSync(path.join(r.dir, "tests", "edited.test.js"), "// edited after the review\n");
   fs.writeFileSync(path.join(r.dir, "tests", "added.test.js"), "// added after the review\n");
@@ -228,6 +230,24 @@ test("review_tests: the test files changed from the recorded manifest are listed
   const out = guide(sid, "review_tests", r.dir);
   for (const p of ["tests/edited.test.js", "tests/added.test.js"]) assert.ok(out.includes(p), `changed test ${p} listed:\n${out}`);
   assert.ok(!out.includes("tests/kept.test.js"), `an unchanged test is not listed:\n${out}`);
+});
+caseEnd();
+
+caseBegin("guidance-review-tests-against-recorded-head", "bin/lib/codex-review-loop/held-guidance.js");
+test("review_tests (#3193 D2): committing the reviewed tests lists only a later change, never the committed reviewed test", () => {
+  const r = repo();
+  fs.mkdirSync(path.join(r.dir, "tests"));
+  for (const n of ["kept", "edited"]) fs.writeFileSync(path.join(r.dir, "tests", `${n}.test.js`), `// ${n}\n`);
+  git(r.dir, ["add", "tests"]);
+  const files = { "tests/kept.test.js": hashObject(r.dir, "tests/kept.test.js"), "tests/edited.test.js": hashObject(r.dir, "tests/edited.test.js") };
+  const sid = sessionAt("review_tests", [Object.assign(manifestEvent(files, r.head), tag)]);
+  rowOf(sid, "test-review", { exit: 2, verdict: "NEEDS_REVISION" });
+  git(r.dir, ["commit", "-q", "-m", "reviewed tests"]);
+  fs.writeFileSync(path.join(r.dir, "tests", "edited.test.js"), "// edited after the commit\n");
+  git(r.dir, ["add", "tests"]);
+  const out = guide(sid, "review_tests", r.dir);
+  assert.ok(out.includes("tests/edited.test.js"), `the later change is listed:\n${out}`);
+  assert.ok(!out.includes("tests/kept.test.js"), `the committed reviewed test is neither changed nor deleted:\n${out}`);
 });
 caseEnd();
 

@@ -26,7 +26,7 @@ ADV_MAIN_N="$(np "$ADV_MAIN")"
 ADV_STALE_N="$(np "$ADV_STALE")"
 ADV_SAME_N="$(np "$ADV_SAME")"
 ADV_FRESH_N="$(np "$ADV_FRESH")"
-ADV_RT="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$ADV_OID\"}}}"
+ADV_RT="$(rr_rt "$ADV_MAIN" "$ADV_OID")"
 ADV_NOTICE="$(rr_notice review-tests-reopened write-code-stale)"
 
 # adv_run <sid> <cwd> <project-dir> <errfile> [--next]: prints stdout

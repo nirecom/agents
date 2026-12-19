@@ -51,14 +51,14 @@ try {
 ' "$REOPEN_MOD" 2>/dev/null)"
 check "R2: notice names reason / failure detail; other kinds return null" '{"reopened":true,"failed":true,"none":true}' "$R2_OUT"
 
-# Shared stale repo: tests/x.sh recorded (v2), tests/impl.sh added after the review.
+# Shared stale repo: tests/x.sh recorded (v3), tests/impl.sh added after the review.
 R_REPO="$TMPDIR_BASE/r-repo"
 rr_repo "$R_REPO"
 rr_stage "$R_REPO" tests/x.sh "echo x"
 R_OID="$(rr_oid "$R_REPO" tests/x.sh)"
 rr_stage "$R_REPO" tests/impl.sh "impl"
 R_REPO_N="$(np "$R_REPO")"
-R_RT_RECORDED="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$R_OID\"}}}"
+R_RT_RECORDED="$(rr_rt "$R_REPO" "$R_OID")"
 
 # R3: repoDir absent and no session worktree recorded → write-code-unavailable
 rr_state r3rere "$R_RT_RECORDED"
@@ -83,7 +83,7 @@ rr_stage "$R5_MAIN" tests/x.sh "echo x"
 rr_stage "$R5_LINKED" tests/x.sh "echo x"
 rr_stage "$R5_LINKED" tests/new.sh "impl"
 R5_OID="$(rr_oid "$R5_MAIN" tests/x.sh)"
-rr_state r5rere "{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$R5_OID\"}}}" "" "$(np "$R5_LINKED")"
+rr_state r5rere "$(rr_rt "$R5_MAIN" "$R5_OID")" "" "$(np "$R5_LINKED")"
 R5_OUT="$(rr_call r5rere "" mark "$(np "$R5_MAIN")")"
 check "R5: repoDir absent → session worktree (stale), not cwd (fresh)" '{"kind":"review-tests-reopened","detail":"write-code-stale"}' "$R5_OUT"
 

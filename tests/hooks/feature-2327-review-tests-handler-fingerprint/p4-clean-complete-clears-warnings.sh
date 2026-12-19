@@ -147,7 +147,7 @@ else
     p4_eq "P4-5 clean COMPLETE: warnings_summary absent" "MISSING" "$(read_step_field "$P4_S5" warnings_summary)"
     p4_eq "P4-5 clean COMPLETE: warnings_accepted_reason absent" "MISSING" "$(read_step_field "$P4_S5" warnings_accepted_reason)"
     P4_MAN5="$(read_step_field "$P4_S5" review_scope_manifest)"
-    case "$P4_MAN5" in *'"v":2'*) pass "P4-5 clean COMPLETE: manifest recorded" ;; *) fail "P4-5 clean COMPLETE: manifest recorded" "got=$P4_MAN5" ;; esac
+    case "$P4_MAN5" in *'"v":3'*) pass "P4-5 clean COMPLETE: manifest recorded" ;; *) fail "P4-5 clean COMPLETE: manifest recorded" "got=$P4_MAN5" ;; esac
     P4_GATE5="$(p4_gate "$P4_R5" "$P4_S5")"
     p4_eq "P4-5 clean COMPLETE: gate skips" "skip" "${P4_GATE5%%/*}"
 fi

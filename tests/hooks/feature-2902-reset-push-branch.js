@@ -77,7 +77,7 @@ function staleReviewSession(tag) {
   const steps = {};
   for (const s of ["workflow_init", "clarify_intent", "research", "outline", "detail", "branching_complete", "write_tests"]) steps[s] = { status: "complete" };
   steps.detail = { status: "skipped" }; // a ran detail step with no readable detail file is fail-closed (#3143); skipped pins detail to "none"
-  steps.review_tests = { status: "complete", review_scope_manifest: { v: 2, detail: "none", files: { "tests/x.sh": "0".repeat(40) } } };
+  steps.review_tests = { status: "complete", review_scope_manifest: require("../lib/review-scope-fixture").seedManifest({ "tests/x.sh": "0".repeat(40) }) };
   for (const s of ["write_code", "run_tests", "review_security", "docs", "review_docs", "user_verification", "cleanup", "pre_final_report_gate", "final_report"]) {
     steps[s] = { status: "pending" };
   }
@@ -113,5 +113,76 @@ test("RESET_FROM_write_code leaves write_code pending (the reset gate never comp
   const sid = X.F.seedWf("reopen-wc", ["clarify_intent", "outline", "detail"]);
   X.mark(sid, R("write_code"));
   assert.notStrictEqual(recorded(sid, "write_code").status, "complete");
+});
+caseEnd();
+
+// committedReviewSession(tag) -> {sid, repo, h0, h1}: tests/x.sh reviewed (v3, head h0) and then
+// committed as h1, so the recorded scope is fresh against h0 (#3193 D1).
+function committedReviewSession(tag) {
+  const repo = path.join(X.TMP, `${tag}-repo`).replace(/\\/g, "/");
+  gitInit(repo);
+  const git = (...a) => {
+    const r = spawnSync("git", ["-C", repo, "-c", "user.email=t@example.invalid", "-c", "user.name=T", ...a], { encoding: "utf8", timeout: 30000 });
+    assert.strictEqual(r.status, 0, `fixture: git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  fs.writeFileSync(path.join(repo, "README.md"), "seed\n");
+  git("add", "--", "README.md");
+  git("commit", "-qm", "init");
+  const h0 = git("rev-parse", "HEAD");
+  fs.mkdirSync(path.join(repo, "tests"));
+  fs.writeFileSync(path.join(repo, "tests", "x.sh"), "echo x\n");
+  git("add", "--", "tests/x.sh");
+  const { sid } = staleReviewSession(`${tag}-s`);
+  const rec = require("../lib/review-scope-fixture").seedManifest({ "tests/x.sh": git("rev-parse", ":tests/x.sh") }, "none", h0);
+  X.F.S.markStep(sid, "review_tests", "complete", { review_scope_manifest: rec });
+  git("commit", "-qm", "reviewed");
+  return { sid, repo, git, h0, h1: git("rev-parse", "HEAD"), rec };
+}
+const reviewTestsIo = () => require(path.join(ROOT, "hooks", "workflow-state", "state-io", "review-tests.js"));
+const reopenOf = () => require(path.join(ROOT, "hooks", "workflow-state", "review-tests-reopen.js")).reopenReviewTestsAfterWriteCode;
+
+caseBegin("reopen-recorded-head-changed-under-the-lock", "hooks/workflow-state/review-tests-reopen.js");
+test("#3193 D2: a recorded head that changed between the outside-lock read and decide reopens as stale", () => {
+  const control = committedReviewSession("lock-ctl");
+  assert.deepStrictEqual(reopenOf()(control.sid, control.repo, "mark"), {}, "control: the record at h0 is fresh after the commit");
+  const fx = committedReviewSession("lock-swap");
+  const io = reviewTestsIo();
+  const orig = io.recordWriteCodeCompletionScope;
+  const { appendEvents } = require(path.join(ROOT, "hooks", "workflow-state", "state-io", "events.js"));
+  let swapped = null;
+  io.recordWriteCodeCompletionScope = (sid, snapshot, decide) => {
+    // A concurrent re-record lands between the git I/O and the lock: same files, head h1.
+    appendEvents(sid, [{ kind: "step_annotation", step: "review_tests", key: "review_scope_manifest",
+      value: { ...fx.rec, head: fx.h1 }, provenance: "observed", origin: "review-tests-complete" }]);
+    swapped = (recorded(sid, "review_tests").review_scope_manifest || {}).head;
+    return orig(sid, snapshot, decide);
+  };
+  let res;
+  try {
+    res = reopenOf()(fx.sid, fx.repo, "mark");
+  } finally {
+    io.recordWriteCodeCompletionScope = orig;
+  }
+  assert.strictEqual(swapped, fx.h1, "premise: the in-lock decide runs on a record whose head moved from h0 to h1");
+  assert.notStrictEqual(fx.h0, fx.h1, "premise: h0 and h1 differ");
+  assert.deepStrictEqual(res, { kind: "review-tests-reopened", detail: "write-code-stale" });
+  assert.strictEqual(recorded(fx.sid, "review_tests").status, "pending");
+});
+caseEnd();
+
+caseBegin("write-code-snapshot-has-no-deleted-marker", "hooks/workflow-state/review-tests-reopen.js");
+test("#3193 D2: a recorded test removed from the index reopens review_tests; write_code_scope_manifest holds no \"-\"", () => {
+  const fx = committedReviewSession("wc-del");
+  fx.git("rm", "-q", "--", "tests/x.sh");
+  const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
+  const cur = ev.computeReviewScopeManifest(fx.repo, { sessionId: fx.sid, baseHead: fx.h0 });
+  assert.strictEqual(((cur && cur.files) || {})["tests/x.sh"], "-", `premise: the verify side holds "-" for the removed test: ${JSON.stringify(cur)}`);
+  assert.deepStrictEqual(reopenOf()(fx.sid, fx.repo, "mark"), { kind: "review-tests-reopened", detail: "write-code-stale" });
+  let wc = recorded(fx.sid, "write_code").write_code_scope_manifest;
+  if (typeof wc === "string") wc = JSON.parse(wc);
+  assert.ok(wc && wc.v === 1 && wc.files && typeof wc.files === "object", `a v1 snapshot is recorded: ${JSON.stringify(wc)}`);
+  assert.ok(!Object.values(wc.files).includes("-"), `no "-" entry in the v1 snapshot: ${JSON.stringify(wc)}`);
+  assert.ok(!Object.prototype.hasOwnProperty.call(wc.files, "tests/x.sh"), `the removed test is left out: ${JSON.stringify(wc)}`);
 });
 caseEnd();

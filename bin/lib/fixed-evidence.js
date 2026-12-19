@@ -7,20 +7,14 @@
 
 const path = require("path");
 const { spawnSync } = require("../../hooks/lib/limited-child-process");
+const { DEFAULT_BRANCHES, originDefaultRef } = require("../../hooks/lib/origin-default-ref");
 
 const GIT_TIMEOUT_MS = 5000;
 const NOTES_FILE = "WORKTREE_NOTES.md";
-// The same env override and fallback as hooks/lib/merge-detect.js getProtectedBranches.
-const DEFAULT_BRANCHES = Object.freeze(["main", "master"]);
 
 const fwd = (p) => String(p).replace(/\\/g, "/");
 const ok = (r) => Boolean(r) && r.status === 0;
 const out = (r) => String((r && r.stdout) || "").trim();
-
-function defaultBranches() {
-  const env = String(process.env.DEFAULT_BRANCHES || "").split(",").map((s) => s.trim()).filter(Boolean);
-  return env.length ? env : DEFAULT_BRANCHES.slice();
-}
 
 function defaultGitRunner(dir) {
   return (args) => {
@@ -32,14 +26,6 @@ function defaultGitRunner(dir) {
       return { status: 1, stdout: "" };
     }
   };
-}
-
-function originDefaultRef(runGit) {
-  const head = runGit(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
-  if (ok(head) && out(head) !== "") return out(head);
-  const refs = defaultBranches().map((b) => `refs/remotes/origin/${b}`)
-    .concat(defaultBranches().map((b) => `refs/heads/${b}`));
-  return refs.find((ref) => ok(runGit(["rev-parse", "--verify", "-q", ref]))) || null;
 }
 
 function basePoint(entry, runGit) {

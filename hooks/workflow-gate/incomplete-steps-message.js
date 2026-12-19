@@ -46,6 +46,10 @@ function buildIncompleteStepsMessage(incomplete, incompleteReasons, docsOnly) {
       lines.push(
         "    (note: stale-fingerprint — the staged review scope (tests or implementation files) changed after a passing review; re-run /review-tests)"
       );
+      const detail = incompleteReasons[`${step}:detail`];
+      if (detail === "recorded-head-not-ancestor") {
+        lines.push("    (detail: recorded-head-not-ancestor — the HEAD the review was recorded at is no ancestor of HEAD (a rebase or reset); re-run /review-tests)");
+      }
     }
     if (step === "review_tests" && incompleteReasons[step] === "fingerprint-missing") {
       lines.push(

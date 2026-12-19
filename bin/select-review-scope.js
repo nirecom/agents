@@ -16,7 +16,7 @@ const { execFileSync } = require("child_process");
 const { SESSION_ID_VALID_RE } = require("../hooks/workflow-state/state-io/core");
 const { readState, recordReviewTestsUnreviewed, clearReviewTestsUnreviewed } = require("../hooks/workflow-state/state-io");
 const { resolveSessionWorktreePath } = require("../hooks/workflow-state/resolve-worktree-path");
-const { computeReviewScopeManifest, fingerprintOfScope } = require("../hooks/workflow-gate/review-tests-evidence");
+const { computeReviewScopeManifest, computeVerifySide, fingerprintOfScope, isValidRecordedManifest } = require("../hooks/workflow-gate/review-tests-evidence");
 const { latestRecordedManifest, decideReviewScope } = require("../hooks/workflow-gate/review-scope-delta");
 const { toWindowsPath } = require("../hooks/lib/branch-diff");
 
@@ -80,15 +80,24 @@ function main(argv) {
     process.stderr.write(`${NAME}: no worktree resolved (pass --worktree)\n`);
     return 4;
   }
-  const current = computeReviewScopeManifest(worktree, { sessionId: args.session });
-  if (!current.ok) {
-    process.stderr.write(`${NAME}: review-scope manifest failed: ${current.error}\n`);
+  // #3193 D2/D3: the scope compares against the recorded head (verify side); a recorded head that is
+  // no ancestor reviews the record side's scope in full (no-record). The unreviewed evidence
+  // fingerprint is always the record side's, the basis computeAcceptedManifest recomputes.
+  const opts = { sessionId: args.session };
+  const state = readState(args.session);
+  const recorded = state ? latestRecordedManifest(state.events) : null;
+  const verify = computeVerifySide(worktree, recorded, opts, computeReviewScopeManifest);
+  const recordSide = !isValidRecordedManifest(recorded) || !verify.ok
+    ? verify : computeReviewScopeManifest(worktree, opts);
+  const failed = !verify.ok ? verify : (!recordSide.ok ? recordSide : null);
+  if (failed) {
+    process.stderr.write(`${NAME}: review-scope manifest failed: ${failed.error}\n`);
     return 4;
   }
-  const state = readState(args.session);
-  const decision = state
-    ? decideReviewScope(latestRecordedManifest(state.events), current)
-    : { ...decideReviewScope(null, current), reason: "no-state" };
+  const current = verify.notAncestor ? recordSide : verify;
+  const decision = !state
+    ? { ...decideReviewScope(null, current), reason: "no-state" }
+    : decideReviewScope(verify.notAncestor ? null : recorded, current);
 
   const root = slash(worktree);
   const abs = (rel) => `${root}/${rel}`;
@@ -98,7 +107,7 @@ function main(argv) {
     return 4;
   }
 
-  if (state) recordUnreviewedEvidence(args.session, decision, current);
+  if (state) recordUnreviewedEvidence(args.session, decision, recordSide);
   const lines = [`SCOPE=${decision.scope}`, `REASON=${decision.reason}`];
   for (const rel of decision.review) lines.push(`REVIEW\t${abs(rel)}`);
   for (const rel of decision.deleted) lines.push(`DELETED\t${rel}`);

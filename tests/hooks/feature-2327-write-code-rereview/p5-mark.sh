@@ -22,7 +22,7 @@ rr_stage "$MARK_STALE" tests/impl.sh "impl"
 MARK_OID="$(rr_oid "$MARK_SAME" tests/x.sh)"
 MARK_STALE_N="$(np "$MARK_STALE")"
 MARK_SAME_N="$(np "$MARK_SAME")"
-MARK_RT="{\"status\":\"complete\",\"review_scope_manifest\":{\"v\":2,\"detail\":\"$RR_DETAIL\",\"files\":{\"tests/x.sh\":\"$MARK_OID\"}}}"
+MARK_RT="$(rr_rt "$MARK_MAIN" "$MARK_OID")"
 
 # mark_run <sid> <cwd> <errfile>
 mark_run() {

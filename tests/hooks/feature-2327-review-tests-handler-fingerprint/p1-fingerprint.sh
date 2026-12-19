@@ -5,7 +5,7 @@
 # Tests for the fingerprint-based review_tests handler (#2327 stage 2):
 # COMPLETE/WARNINGS record only when payload fingerprint matches handler's own
 # computed manifest digest; mismatch/no-payload/calc-error → signalFatal (exit 2).
-# WARNINGS no longer uses token||"warnings" fallback. review_scope_manifest {v:2,files,detail}
+# WARNINGS no longer uses token||"warnings" fallback. review_scope_manifest {v:3,head,files,detail}
 # written; token and reopen_reason tombstoned on both COMPLETE and WARNINGS.
 #
 # TDD: tests FAIL until plan-2327 stage-2 implementation lands.
@@ -159,8 +159,8 @@ else
         fail "COMPLETE matching: status" "got=$STATUS_C1"
     fi
 
-    if echo "$MANIFEST_C1" | grep -q '"v":2'; then
-        pass "COMPLETE: review_scope_manifest {v:2} written"
+    if echo "$MANIFEST_C1" | grep -q '"v":3'; then
+        pass "COMPLETE: review_scope_manifest {v:3} written"
     else
         fail "COMPLETE: review_scope_manifest" "got=$MANIFEST_C1"
     fi
@@ -266,7 +266,7 @@ else
     WARNINGS_W1="$(read_step_field "$SID_W1" "warnings_summary")"
 
     [ "$STATUS_W1" = "complete" ] && pass "WARNINGS matching: status=complete" || fail "WARNINGS matching: status" "got=$STATUS_W1"
-    echo "$MANIFEST_W1" | grep -q '"v":2' && pass "WARNINGS: review_scope_manifest written" || fail "WARNINGS: manifest" "got=$MANIFEST_W1"
+    echo "$MANIFEST_W1" | grep -q '"v":3' && pass "WARNINGS: review_scope_manifest written" || fail "WARNINGS: manifest" "got=$MANIFEST_W1"
     [ "$TOKEN_W1" = "MISSING" ] && pass "WARNINGS: token tombstoned" || fail "WARNINGS: token should be tombstoned" "got=$TOKEN_W1"
     [ "$WARNINGS_W1" != "MISSING" ] && pass "WARNINGS: warnings_summary recorded" || fail "WARNINGS: warnings_summary missing"
 fi
@@ -409,15 +409,17 @@ try {
     ['$AGENTS_N/bin/check-glossary-drift', '--session', sid, '--step', 'review_tests', '--record'],
     { encoding: 'utf8', timeout: 20000, cwd: process.cwd(), env: Object.assign({}, process.env, { CLAUDE_PROJECT_DIR: process.cwd() }) });
   if(rec.status !== 0) { process.stdout.write('GLOSSARY_RECORD_FAILED:' + rec.status + ':' + rec.stderr); process.exit(0); }
-  var files = $MANIFEST_ARG;
-  // New signature: markReviewTestsComplete(sessionId, manifestFiles, extraFields)
-  S.markReviewTestsComplete(sid, files, {});
+  var head = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  // New signature: markReviewTestsComplete(sessionId, manifestResult, extraFields); v3 carries the base head.
+  S.markReviewTestsComplete(sid, { ok: true, v: 3, head: head, files: $MANIFEST_ARG, detail: 'none' }, {});
   var s = S.readState(sid);
   var rt = s && s.steps && s.steps.review_tests;
   var fails = [];
   if(!rt || rt.status !== 'complete') fails.push('status:'+JSON.stringify(rt && rt.status));
-  if(!rt || !rt.review_scope_manifest || rt.review_scope_manifest.v !== 2)
+  if(!rt || !rt.review_scope_manifest || rt.review_scope_manifest.v !== 3)
     fails.push('manifest:'+JSON.stringify(rt && rt.review_scope_manifest));
+  if(!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head) || !rt || !rt.review_scope_manifest || rt.review_scope_manifest.head !== head)
+    fails.push('head:'+head+':'+JSON.stringify(rt && rt.review_scope_manifest && rt.review_scope_manifest.head));
   if(rt && 'token' in rt) fails.push('token-not-tombstoned:'+JSON.stringify(rt.token));
   if(rt && 'reopen_reason' in rt) fails.push('reopen_reason-not-tombstoned');
   process.stdout.write(fails.length === 0 ? 'PASS' : 'FAIL:' + fails.join(';'));

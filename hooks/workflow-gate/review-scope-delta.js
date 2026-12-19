@@ -1,12 +1,12 @@
 "use strict";
 // Re-review scope (#2327, #3143): which staged tests a repeat /review-tests must read.
 // Pure functions — no I/O. bin/select-review-scope.js owns the git/state reads.
-// REASON vocabulary (SSOT) — full: no-record (no valid v2 recorded manifest), detail-changed (the
+// REASON vocabulary (SSOT) — full: no-record (no valid v3 recorded manifest), detail-changed (the
 // detail-plan hash moved), explicit-rereview (empty change set), no-state (set by the CLI),
 // large-change (review set > LARGE_CHANGE_REVIEW_RATIO of the staged tests). delta: tests-only
 // (changed tests are reviewed; the rest is paths-only inventory).
 
-const { isReviewScopePath, isValidRecordedManifest } = require("./review-tests-evidence");
+const { isReviewScopePath, isValidRecordedManifest, ABSENT } = require("./review-tests-evidence");
 
 const MANIFEST_KEY = "review_scope_manifest";
 // Only the workflow_init downstream reset starts a new run. The RESET_FROM clear
@@ -28,38 +28,45 @@ function latestRecordedManifest(events) {
   return latest;
 }
 
-function inScope(files) {
+// The review-scope entries of files, "-" (no index entry) included; drop: paths to leave out.
+function inScope(files, drop = new Set()) {
   const out = {};
   for (const [p, oid] of Object.entries(files || {})) {
-    if (isReviewScopePath(p)) out[p] = oid;
+    if (isReviewScopePath(p) && !drop.has(p)) out[p] = oid;
   }
   return out;
 }
 
-// Per-file change set D between the recorded and the current manifest.
+const present = (files, p) => p in files && files[p] !== ABSENT;
+
+// Per-file change set D between the recorded and the current manifest; "-" reads as absent (#3193 D1).
 function changeSet(recordedFiles, currentFiles) {
   const added = [];
   const modified = [];
   const deleted = [];
-  for (const [p, oid] of Object.entries(currentFiles)) {
-    if (!(p in recordedFiles)) added.push(p);
-    else if (recordedFiles[p] !== oid) modified.push(p);
+  for (const p of Object.keys(currentFiles)) {
+    if (!present(currentFiles, p)) continue;
+    if (!present(recordedFiles, p)) added.push(p);
+    else if (recordedFiles[p] !== currentFiles[p]) modified.push(p);
   }
   for (const p of Object.keys(recordedFiles)) {
-    if (!(p in currentFiles)) deleted.push(p);
+    if (present(recordedFiles, p) && !present(currentFiles, p)) deleted.push(p);
   }
   return { added, modified, deleted };
 }
 
-// { scope: "full"|"delta", reason, review, deleted, inventory } — repo-relative paths.
+// { scope: "full"|"delta", reason, review, deleted, inventory } — repo-relative paths. A "-" path is
+// never reviewed or inventoried; full scope lists the current "-" paths in deleted. current.incoming
+// (the merge-incoming paths of the verify side) leaves the recorded side too (#3193 D5).
 function decideReviewScope(recorded, current) {
   const cur = inScope(current && current.files);
-  const tests = Object.keys(cur).sort();
-  const full = (reason) => ({ scope: "full", reason, review: tests, deleted: [], inventory: [] });
+  const tests = Object.keys(cur).filter((p) => cur[p] !== ABSENT).sort();
+  const gone = Object.keys(cur).filter((p) => cur[p] === ABSENT).sort();
+  const full = (reason) => ({ scope: "full", reason, review: tests, deleted: gone, inventory: [] });
 
   if (!isValidRecordedManifest(recorded)) return full("no-record");
   if (recorded.detail !== ((current && current.detail) || "none")) return full("detail-changed");
-  const d = changeSet(inScope(recorded.files), cur);
+  const d = changeSet(inScope(recorded.files, new Set((current && current.incoming) || [])), cur);
   const review = [...d.added, ...d.modified].sort();
   if (review.length + d.deleted.length === 0) return full("explicit-rereview");
   if (review.length > tests.length * LARGE_CHANGE_REVIEW_RATIO) return full("large-change");

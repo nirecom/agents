@@ -25,6 +25,7 @@ const stateIo = require(path.join(REPO_ROOT, "hooks", "workflow-state", "state-i
 const { appendEvents } = require(path.join(REPO_ROOT, "hooks", "workflow-state", "state-io", "events.js"));
 const { evaluateCompletionApproval } = require(path.join(REPO_ROOT, "hooks", "workflow-state", "completion-approval.js"));
 const { computeReviewScopeManifest, fingerprintOfManifest } = require(path.join(REPO_ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
+const { manifestOf } = require(path.join(REPO_ROOT, "tests", "lib", "review-scope-fixture.js"));
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "f2327-select-covering-"));
 after(() => {
   restore();
@@ -39,7 +40,7 @@ function recordManifest(fx) {
   assert.strictEqual(m.ok, true, JSON.stringify(m));
   appendEvents(fx.sid, [{
     kind: "step_annotation", step: "review_tests", key: "review_scope_manifest",
-    value: { v: 2, files: m.files, detail: m.detail }, provenance: "observed", origin: "review-tests-complete",
+    value: manifestOf(m), provenance: "observed", origin: "review-tests-complete",
   }]);
 }
 
@@ -249,6 +250,9 @@ function mergeFixture() {
   for (let i = 1; i <= 60; i += 1) fx.write(`tests/main-${i}.sh`, shFor(`bin/main-${i}.sh`));
   fx.git("add", "--", "tests/main-*.sh");
   fx.git("commit", "-qm", "main");
+  // #3193 D4: only commits reachable from origin's default ref are incoming; mainline is that ref.
+  fx.git("update-ref", "refs/remotes/origin/mainline", "mainline");
+  fx.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/mainline");
   fx.git("checkout", "-q", "feature");
   fx.git("merge", "-q", "--no-commit", "--no-ff", "mainline");
   fx.git("add", "--", ...Object.keys(BASE));

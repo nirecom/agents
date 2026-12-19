@@ -39,8 +39,9 @@ function ok(name, cond, detail) {
 }
 
 // --- event builders (shape = real state-io writes) ---
-// Manifest v2 (#3143): staged tests + the detail-plan hash.
-function rec(files, detail) { return { v:2, files, detail: detail || "none" }; }
+// Manifest v3 (#3193 D1; the seed format lives in tests/lib/review-scope-fixture.js).
+const { seedManifest } = require(process.argv[3]);
+function rec(files, detail) { return seedManifest(files, detail || "none"); }
 function mev(files) {
   return { kind:"step_annotation", step:"review_tests", key:"review_scope_manifest",
     value:rec(files), provenance:"observed", origin:"review-tests-complete", at:"2025-01-01T00:00:00.000Z" };
@@ -70,7 +71,7 @@ function wcdPending() { // write-code-scope-drift (keeps manifest)
 ok("L1.lrm-empty", LRM([]) === null);
 
 // L2: single manifest → returns it
-{ const r = LRM([mev({"tests/a.sh":"aaa"})]); ok("L2.lrm-basic", r !== null && r.v === 2 &&r.files["tests/a.sh"] === "aaa"); }
+{ const r = LRM([mev({"tests/a.sh":"aaa"})]); ok("L2.lrm-basic", r !== null && r.v === 3 && r.head === require(process.argv[3]).FIXED_HEAD && r.files["tests/a.sh"] === "aaa"); }
 
 // L3: tombstone discards prior manifest
 ok("L3.lrm-tombstone", LRM([mev({"tests/a.sh":"aaa"}), tomb()]) === null);
@@ -121,7 +122,8 @@ ok("L5.lrm-widr-no-after", LRM([mev({"tests/a.sh":"aaa"}), widrClear()]) === nul
   ok("D3.drs-no-record-broken", r.scope === "full" && r.reason === "no-record"); }
 
 // D4: recorded with missing files → full, no-record
-{ const r = DRS({ v:2, detail:"none" }, { ok:true, files:{"tests/a.sh":"x"} });
+{ const noFiles = rec({}); delete noFiles.files;
+  const r = DRS(noFiles, { ok:true, files:{"tests/a.sh":"x"} });
   ok("D4.drs-no-record-missing-files", r.scope === "full" && r.reason === "no-record"); }
 
 // D5: D is empty (recorded=current) → full, explicit-rereview
@@ -136,7 +138,7 @@ ok("L5.lrm-widr-no-after", LRM([mev({"tests/a.sh":"aaa"}), widrClear()]) === nul
 
 // D7: D is tests-only → delta, tests-only (2 unchanged tests keep review at 1/3)
 { const r = DRS(
-    { v:2, detail:"none", files:{"tests/a.sh":"old","tests/k1.sh":"k1","tests/k2.sh":"k2","hooks/impl.js":"same"} },
+    rec({"tests/a.sh":"old","tests/k1.sh":"k1","tests/k2.sh":"k2","hooks/impl.js":"same"}),
     { ok:true, files:{"tests/b.sh":"new","tests/k1.sh":"k1","tests/k2.sh":"k2","hooks/impl.js":"same"} });
   ok("D7.drs-tests-only-delta", r.scope === "delta" && r.reason === "tests-only"); }
 
@@ -173,7 +175,7 @@ JSEOF
 # exit) or stops early (fewer lines) must fail the suite, not pass on the lines it did print.
 EXPECTED_RESULTS=26
 runner_rc=0
-out=$(run_with_timeout 30 node "$TMPDIR_BASE/runner.js" "$DELTA_JS" 2>&1) || runner_rc=$?
+out=$(run_with_timeout 30 node "$TMPDIR_BASE/runner.js" "$DELTA_JS" "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/review-scope-fixture.js")" 2>&1) || runner_rc=$?
 
 if [ "$runner_rc" -ne 0 ]; then
   fail "review-scope-delta.js runner exit status" "runner exited $runner_rc: $out"
