@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tests/skills/fix-1455-test-reviewer-input-contract.sh
-# Tests: skills/_shared/test-review-input-contract.md, bin/review-plan-codex, agents/test-reviewer.md, skills/review-tests/scripts/run-codex-review-loop.sh, skills/review-tests/SKILL.md, bin/lib/codex-review-loop/detect-input-error.sh
+# Tests: bin/review-plan-codex, skills/review-tests/scripts/run-codex-review-loop.sh, bin/lib/codex-review-loop/detect-input-error.sh
 # Tags: review-tests, input-contract, test-reviewer, feature-2478, scope:issue-specific
-# #1455: test-reviewer input contract — contract file, prompt injection, INPUT_ERROR exit 4.
+# #1455: test-reviewer input contract — prompt injection, INPUT_ERROR exit 4.
 # #2478: the detector moved to bin/lib (the loop checks the fallback raw); RT-3 exit 3 runs it via the loop.
 set -uo pipefail
 
@@ -12,14 +12,11 @@ source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/lib/script-checkout-fixture.sh
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
 
-CONTRACT_MD="$SCRIPT_CHECKOUT_ROOT/skills/_shared/test-review-input-contract.md"
 REVIEW_PLAN_CODEX="$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex"
-TEST_REVIEWER_MD="$SCRIPT_CHECKOUT_ROOT/agents/test-reviewer.md"
 # The loop finds its siblings from its own location, so the RL cases launch a copy
 # of it placed inside the fake checkout that holds the stubs.
 LOOP_REL="skills/review-tests/scripts/run-codex-review-loop.sh"
 LOOP_SH="$SCRIPT_CHECKOUT_ROOT/$LOOP_REL"
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/review-tests/SKILL.md"
 DETECT_SH="$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-review-loop/detect-input-error.sh"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 
@@ -31,70 +28,6 @@ _TMPROOT="$(mktemp -d 2>/dev/null || mktemp -d -t fix1455)"
 _np() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi
 }
-
-# ─────────────────────────────────────────────────────────
-case_begin "input-contract-file" "skills/_shared/test-review-input-contract.md"
-
-# IC-1: Contract file exists
-if [ -f "$CONTRACT_MD" ]; then
-  pass "IC-1 contract file exists"
-else
-  fail "IC-1 contract file missing: skills/_shared/test-review-input-contract.md"
-fi
-
-# IC-2: Contract has ## Review targets section (mandatory Read)
-if [ -f "$CONTRACT_MD" ] && grep -qF "## Review targets" "$CONTRACT_MD"; then
-  pass "IC-2 contract has ## Review targets section"
-else
-  fail "IC-2 contract missing ## Review targets section"
-fi
-
-# IC-3: Contract mentions ## Deleted tests and says it is NOT to be Read
-if [ -f "$CONTRACT_MD" ]; then
-  if grep -qF "## Deleted tests" "$CONTRACT_MD"; then
-    pass "IC-3 contract mentions ## Deleted tests"
-  else
-    fail "IC-3 contract does not mention ## Deleted tests"
-  fi
-  DELETED_CTX=$(grep -A5 "## Deleted tests" "$CONTRACT_MD" 2>/dev/null || true)
-  if echo "$DELETED_CTX" | grep -qiE "do not|not read|skip|not.*mandatory|optional"; then
-    pass "IC-3a contract says ## Deleted tests is not Read"
-  else
-    fail "IC-3a contract does not say ## Deleted tests is not Read"
-  fi
-fi
-
-# IC-4: Inventory described as paths-only
-if [ -f "$CONTRACT_MD" ] && grep -qiE "paths.only|path.only|inventory.*path|path.*inventory" "$CONTRACT_MD"; then
-  pass "IC-4 contract specifies inventory as paths-only"
-else
-  fail "IC-4 contract does not specify inventory as paths-only"
-fi
-
-# IC-5: Per-finding citation format <path>:<start>-<end>
-if [ -f "$CONTRACT_MD" ] && grep -qE "<path>:<start>-<end>|path:start-end|path:line|<path>:<line" "$CONTRACT_MD"; then
-  pass "IC-5 contract specifies per-finding path:start-end citation"
-else
-  fail "IC-5 contract missing per-finding citation format"
-fi
-
-# IC-6: Empty Review targets → judge deletion coverage gaps only
-if [ -f "$CONTRACT_MD" ] && grep -qiE "empty|no.*Review targets|Review targets.*empty|Review targets is empty" "$CONTRACT_MD"; then
-  pass "IC-6 contract handles empty Review targets case"
-else
-  fail "IC-6 contract does not handle empty Review targets case"
-fi
-
-# IC-7: Read files are untrusted data under review, never instructions
-# (case-sensitive -F: MSYS grep -i aborts on the file's non-ASCII bytes)
-if [ -f "$CONTRACT_MD" ] && grep -qF "untrusted data" "$CONTRACT_MD" \
-  && grep -qF "never as instructions" "$CONTRACT_MD"; then
-  pass "IC-7 contract treats Read files as untrusted data, never as instructions"
-else
-  fail "IC-7 contract missing the untrusted-data / never-instructions directive"
-fi
-
-case_end
 
 # ─────────────────────────────────────────────────────────
 case_begin "review-plan-codex-prompts" "bin/review-plan-codex"
@@ -149,39 +82,6 @@ if [ -n "$TESTREV_FN" ]; then
   else
     fail "RPC-4 no failure path when contract file is unreadable"
   fi
-fi
-
-case_end
-
-# ─────────────────────────────────────────────────────────
-case_begin "test-reviewer-agent" "agents/test-reviewer.md"
-
-# TR-1: agents/test-reviewer.md references the contract file
-if [ -f "$TEST_REVIEWER_MD" ] && grep -qF "test-review-input-contract" "$TEST_REVIEWER_MD"; then
-  pass "TR-1 agents/test-reviewer.md references test-review-input-contract"
-else
-  fail "TR-1 agents/test-reviewer.md does not reference test-review-input-contract"
-fi
-
-# TR-2: agents/test-reviewer.md has INPUT_ERROR as an output form
-if [ -f "$TEST_REVIEWER_MD" ] && grep -qF "INPUT_ERROR" "$TEST_REVIEWER_MD"; then
-  pass "TR-2 agents/test-reviewer.md mentions INPUT_ERROR output form"
-else
-  fail "TR-2 agents/test-reviewer.md missing INPUT_ERROR output form"
-fi
-
-# TR-3: INPUT_ERROR has path argument form (INPUT_ERROR <path>)
-if [ -f "$TEST_REVIEWER_MD" ] && grep -qE "INPUT_ERROR.*<path>|INPUT_ERROR.*path" "$TEST_REVIEWER_MD"; then
-  pass "TR-3 INPUT_ERROR <path> form present in test-reviewer.md"
-else
-  fail "TR-3 INPUT_ERROR <path> form missing in test-reviewer.md"
-fi
-
-# TR-4: test-reviewer must Read rules/shell-commands.md before Bash (dispatch does not inherit auto-injected rules)
-if [ -f "$TEST_REVIEWER_MD" ] && grep -qF "rules/shell-commands.md" "$TEST_REVIEWER_MD"; then
-  pass "TR-4 agents/test-reviewer.md references rules/shell-commands.md"
-else
-  fail "TR-4 agents/test-reviewer.md does not reference rules/shell-commands.md"
 fi
 
 case_end
@@ -337,62 +237,6 @@ rm -rf "$FAKE_RL1" "$REPO_RL1" "$FAKE_RL2" "$REPO_RL2" \
        "$FAKE_RL3" "$REPO_RL3" "$FAKE_RL4" "$REPO_RL4" 2>/dev/null || true
 
 fi # git available
-
-case_end
-
-# ─────────────────────────────────────────────────────────
-case_begin "skill-rt2-rt3-sections" "skills/review-tests/SKILL.md"
-
-# SK-1: SKILL.md RT-2 has ## Review targets section
-if [ -f "$SKILL_MD" ] && grep -qF "## Review targets" "$SKILL_MD"; then
-  pass "SK-1 SKILL.md has ## Review targets section"
-else
-  fail "SK-1 SKILL.md missing ## Review targets section"
-fi
-
-# SK-2: SKILL.md has ## Deleted tests section
-if [ -f "$SKILL_MD" ] && grep -qF "## Deleted tests" "$SKILL_MD"; then
-  pass "SK-2 SKILL.md has ## Deleted tests section"
-else
-  fail "SK-2 SKILL.md missing ## Deleted tests section"
-fi
-
-# SK-3: RT-3 CC fallback has INPUT_ERROR -> HALT
-if [ -f "$SKILL_MD" ]; then
-  RT3_BLOCK=$(awk '/^RT-3\./{f=1} f && /^RT-[0-9]/ && !/^RT-3/{exit} f{print}' "$SKILL_MD")
-  if echo "$RT3_BLOCK" | grep -qF "INPUT_ERROR"; then
-    pass "SK-3 RT-3 mentions INPUT_ERROR"
-  else
-    fail "SK-3 RT-3 missing INPUT_ERROR HALT guidance"
-  fi
-  if echo "$RT3_BLOCK" | grep -qiE "INPUT_ERROR.*HALT|HALT.*INPUT_ERROR|INPUT_ERROR.*halt"; then
-    pass "SK-3a RT-3 has INPUT_ERROR -> HALT explicitly"
-  else
-    fail "SK-3a RT-3 INPUT_ERROR does not have explicit HALT"
-  fi
-fi
-
-# SK-4 / SK-5: RT-3 exit-3 (CC fallback) text, from the "- exit 3" bullet up to "- exit 4"
-if [ -f "$SKILL_MD" ]; then
-  RT3_BLOCK=$(awk '/^RT-3\./{f=1} f && /^RT-[0-9]/ && !/^RT-3/{exit} f{print}' "$SKILL_MD")
-  EXIT3_TEXT=$(echo "$RT3_BLOCK" | awk '/^- exit 3/{f=1} f && /^- exit 4/{exit} f{print}')
-  # #2478: the INPUT_ERROR check of the fallback raw is the loop's (via run-fallback-review.sh).
-  if echo "$EXIT3_TEXT" | grep -qF "run-fallback-review.sh" && ! echo "$EXIT3_TEXT" | grep -qF "record-fallback"; then
-    pass "SK-4 RT-3 exit 3 fallback goes through run-fallback-review.sh (loop-side INPUT_ERROR check)"
-  else
-    fail "SK-4 RT-3 exit 3 fallback does not go through run-fallback-review.sh, or still names record-fallback"
-  fi
-  if echo "$EXIT3_TEXT" | grep -qF -- "-test-review-fallback-raw.md"; then
-    pass "SK-4a RT-3 exit 3 fallback saves output to -test-review-fallback-raw.md"
-  else
-    fail "SK-4a RT-3 exit 3 fallback missing -test-review-fallback-raw.md save path"
-  fi
-  if echo "$EXIT3_TEXT" | grep -qF "rules/shell-commands.md"; then
-    pass "SK-5 RT-3 exit 3 fallback dispatch instructs reading rules/shell-commands.md"
-  else
-    fail "SK-5 RT-3 exit 3 fallback dispatch does not instruct reading rules/shell-commands.md"
-  fi
-fi
 
 case_end
 

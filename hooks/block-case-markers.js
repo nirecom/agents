@@ -4,9 +4,9 @@
 // one carrying its helperLibrary) with a self-implemented harness HEAD did not have
 // (#2502), a NEW one (absent from HEAD) with missing or malformed case markers (#2388), or any
 // tests/ file with a test-language mismatch HEAD did not have or an invalid test-lang-exception,
-// or one (new or existing) that does not run under its entry's required runner (#2863, #2865).
-// The verdicts are the bin/ CLIs run on temp copies of the rebuilt post-edit content (and the
-// HEAD blob); their WARN lines go out as additionalContext. The target file is never touched.
+// or one (new or existing) that does not run under its entry's required runner (#2863, #2865) or
+// that reads a prompt/docs .md as text beyond HEAD (#1452). The verdicts are the bin/ CLIs run on
+// temp copies of the post-edit content (and the HEAD blob); WARN lines go out as additionalContext.
 // pre-commit is the backstop for what this cannot rebuild (editFiles, NotebookEdit).
 // Fails open on any error. Design: docs/architecture/claude-code/case-marker-gate.md.
 "use strict";
@@ -28,6 +28,8 @@ const SELF_IMPL_CHECKER = binOf("check-self-impl.sh");
 const TEST_RUNNER_CHECKER = binOf("check-test-runner.sh");
 const CHECKERS = [binOf("check-case-markers.sh"), SELF_IMPL_CHECKER, TEST_RUNNER_CHECKER];
 const LANGUAGE_MATCH_CHECKER = binOf("check-test-language-match.sh");
+const PROSE_READ_CHECKER = binOf("check-prose-read.sh");
+const PRH = require("./lib/block-case-markers/prose-read");
 
 // The case-marker placement lives in lib/test-gates/placement.js (shared with pre-commit).
 const { readerEntry, isCaseMarkerTarget, isReaderlessCaseMarkerTarget } = require("./lib/test-gates/placement");
@@ -50,15 +52,18 @@ function registry() {
   return require("./lib/test-language-registry");
 }
 
-// Each violation carries `high` (case-marker/self-impl/test-runner CLIs) and `lmHigh` (language-match CLI);
+// Each violation carries `high` (case-marker/self-impl/test-runner CLIs), `lmHigh` (language-match CLI)
+// and `prHigh` (prose-read CLI);
 // each group gets its own heading. One marker-wrap hint per language among the case-marker
 // group, worded by its registry entry's diagnostics. warns: WARN lines added at the end.
 function buildReason(violations, warns = []) {
   const cm = [];
   const hints = [];
   const lm = [];
+  const pr = [];
   for (const v of violations) {
     const high = v.high || [];
+    for (const h of v.prHigh || []) pr.push(`  ${v.rel}: ${h}`);
     const markerless = high.some((h) => /code=(MISSING|MALFORMED)_CASE_MARKERS?\b/.test(h));
     for (const h of high) cm.push(`  ${v.rel}: ${h}`);
     // CASE_ADDED_WITHOUT_MARKERS on a markerless file has the case-marker cause, so it joins that group.
@@ -77,6 +82,7 @@ function buildReason(violations, warns = []) {
   const lines = [];
   if (cm.length > 0) lines.push("[block-case-markers] Test file(s) fail the test gates:", ...cm, ...hints);
   if (lm.length > 0) lines.push("[block-case-markers] Test file(s) fail the language-match gate:", ...lm);
+  if (pr.length > 0) lines.push(PRH.PROSE_READ_HEADING, ...pr, PRH.PROSE_READ_GUIDANCE_EDIT);
   if (violations.some((v) => v.isNew)) lines.push(MOVE_SOURCE_GUIDANCE_EDIT);
   return lines.concat(warns.length > 0 ? ["Not checked:"] : [], warns.map((w) => `  ${w}`)).join("\n");
 }
@@ -216,12 +222,14 @@ function main() {
 
   const clis = CHECKERS.filter((c) => fs.existsSync(c));
   const lmCli = fs.existsSync(LANGUAGE_MATCH_CHECKER) ? LANGUAGE_MATCH_CHECKER : null;
-  if (clis.length === 0 && !lmCli) approve();
+  const prCli = fs.existsSync(PROSE_READ_CHECKER) ? PROSE_READ_CHECKER : null;
+  if (clis.length === 0 && !lmCli && !prCli) approve();
 
   // Two candidate sets: case-marker entrypoints — a new one for the case-marker, self-impl and
   // test-runner CLIs, an existing one for the self-impl and test-runner CLIs (with its HEAD copy; the
   // case-marker check stays on new files, #2440); a new reader-less one for the case-marker CLI only
-  // (its WARN) — and every tests/ file (new or existing) for the language-match CLI.
+  // (its WARN) — and every tests/ file (new or existing) for the language-match CLI and, in a
+  // language it judges, the prose-read CLI (#1452; the session's WORKFLOW_OFF skips it with a notice).
   const runs = [];
   const notes = [];
   for (const c of (clis.length > 0 && collectCandidates(input, toolName, toolInput, notes)) || []) {
@@ -231,10 +239,14 @@ function main() {
       : c.head === null ? clis : clis.filter((cli) => cli === SELF_IMPL_CHECKER || cli === TEST_RUNNER_CHECKER)).filter((cli) => !off.has(cli));
     if (cs.length > 0) runs.push({ ...c, clis: cs });
   }
-  if (lmCli) {
+  if (lmCli || prCli) {
     const helpers = { repoRelOf, isInHead, postContentOf };
-    for (const c of collectLanguageMatchCandidates(input, toolName, toolInput, helpers)) {
-      runs.push({ ...c, entry: null, clis: [lmCli] });
+    const cands = collectLanguageMatchCandidates(input, toolName, toolInput, helpers);
+    const prOff = prCli && cands.some(PRH.isProseReadCandidate) && PRH.proseReadOff(input);
+    if (prOff) notes.push(PRH.PROSE_READ_BYPASS_NOTICE);
+    for (const c of cands) {
+      const cs = [lmCli, !prOff && PRH.isProseReadCandidate(c) && prCli].filter(Boolean);
+      if (cs.length > 0) runs.push({ ...c, entry: null, clis: cs });
     }
   }
   if (runs.length === 0) approve(notes);
@@ -258,10 +270,10 @@ function main() {
       for (const cli of c.clis) {
         const r = runChecker({ cli, rel: c.rel, tmpFile, headCopy, top: c.top });
         if (r.high.length > 0) {
-          if (!byRel.has(c.rel)) byRel.set(c.rel, { rel: c.rel, high: [], lmHigh: [], entry: c.entry, isNew: false });
+          if (!byRel.has(c.rel)) byRel.set(c.rel, { rel: c.rel, high: [], lmHigh: [], prHigh: [], entry: c.entry, isNew: false });
           const v = byRel.get(c.rel);
           if (c.head === null) v.isNew = true;
-          (cli === LANGUAGE_MATCH_CHECKER ? v.lmHigh : v.high).push(...r.high);
+          (cli === LANGUAGE_MATCH_CHECKER ? v.lmHigh : cli === PROSE_READ_CHECKER ? v.prHigh : v.high).push(...r.high);
           v.entry = v.entry || c.entry;
         }
         warns.push(...r.warn);

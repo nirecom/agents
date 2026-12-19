@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: skills/worktree-end/scripts/abort-branch.sh, skills/worktree-end/scripts/abort-branch.md, skills/worktree-end/SKILL.md, skills/issue-close-verified/scripts/check-wip-owner.sh, skills/workflow-abort-accepted/scripts/show-worktree-state.sh, skills/workflow-abort-accepted/SKILL.md
+# Tests: skills/worktree-end/scripts/abort-branch.sh, skills/issue-close-verified/scripts/check-wip-owner.sh, skills/workflow-abort-accepted/scripts/show-worktree-state.sh
 # Tags: TL1, workflow-abort, worktree-end, issue-close-verified, wip-state, regression-2920, scope:issue-specific
 # lang-check: ignore -- grep patterns intentionally accept English/Japanese wording for the same doc needle.
 # #2920 S7/S9: abort-branch.sh refuses a worktree with uncommitted changes (WE-3 kept) and, on a
@@ -8,7 +8,7 @@
 # only on `other`. Both reach wip-state via WIP_STATE_SH (stubbed); abort-branch.sh checks its cwd.
 # TL3 gap (what this test does NOT catch):
 # - the real wip-state.sh against a GitHub Projects v2 board;
-# - the prose steps WE-5/6/7/9a run by the model; their wiring is pinned structurally from SKILL.md.
+# - the prose steps WE-5/6/7/9a run by the model.
 
 set -uo pipefail
 
@@ -24,7 +24,6 @@ trap 'rm -rf "$_ISOLATION_TMP_ROOT"' EXIT
 
 WE_DIR="$SCRIPT_CHECKOUT_ROOT/skills/worktree-end"
 ABORT_BRANCH="$WE_DIR/scripts/abort-branch.sh"
-ABORT_DOC="$WE_DIR/scripts/abort-branch.md"
 CHECK_OWNER="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-verified/scripts/check-wip-owner.sh"
 
 # The stub logs "<verb> <N>" (full argv to STUB_ARGV_LOG) and answers from STUB_ANSWERS:
@@ -135,71 +134,6 @@ else
 fi
 case_end
 
-# has_line <file> <ere> — some line of <file> matches <ere>.
-has_line() { grep -qE "$2" "$1"; }
-case_begin "abort-branch-procedure-shape" "skills/worktree-end/scripts/abort-branch.md"
-if [ ! -f "$ABORT_DOC" ] || [ ! -f "$ABORT_BRANCH" ]; then
-    fail "abort-branch: procedure and script exist" "doc=$ABORT_DOC script=$ABORT_BRANCH"
-else
-    missing=""
-    for id in WE-3 WE-5 WE-6 WE-7 WE-9 WE-9a; do has_line "$ABORT_DOC" "(^|[^0-9A-Za-z-])$id([^0-9a-z]|$)" || missing="$missing $id"; done
-    has_line "$ABORT_DOC" '[Cc]ascade|カスケード' || missing="$missing cascade"
-    if [ -z "$missing" ]; then pass "abort-branch.md keeps WE-3/5/6/7/9/9a and the cleanup cascade"
-    else fail "abort-branch.md keeps WE-3/5/6/7/9/9a and the cleanup cascade" "missing:$missing"; fi
-    unskipped=""
-    for id in WE-4 WE-8 WE-17; do
-        grep -E "(^|[^0-9A-Za-z-])$id([^0-9]|$)" "$ABORT_DOC" | grep -qiE 'skip|飛ばす|省く|しない' || unskipped="$unskipped $id"
-    done
-    grep -iE 'issue' "$ABORT_DOC" | grep -iE 'close' | grep -qiE 'skip|飛ばす|省く|しない' || unskipped="$unskipped issue-close"
-    if [ -z "$unskipped" ]; then pass "abort-branch.md marks WE-4/8/17 and the issue close as skipped"
-    else fail "abort-branch.md marks WE-4/8/17 and the issue close as skipped" "not marked skipped:$unskipped"; fi
-    if has_line "$ABORT_DOC" 'branch -d' && ! has_line "$ABORT_DOC" 'branch -D'; then pass "abort-branch.md deletes the branch with -d, never -D"
-    else fail "abort-branch.md deletes the branch with -d, never -D" "$(grep -nE 'branch -[dD]' "$ABORT_DOC")"; fi
-    found="$(grep -nE 'pr-state|capture-env|doc-append|gh issue close|branch -D' "$ABORT_BRANCH")"
-    if [ -z "$found" ]; then pass "abort-branch.sh runs none of the skipped steps"
-    else fail "abort-branch.sh runs none of the skipped steps" "$found"; fi
-    if has_line "$WE_DIR/SKILL.md" 'workflow-aborted-cleanup' && has_line "$WE_DIR/SKILL.md" 'abort-branch\.md'; then
-        pass "worktree-end SKILL.md branches on workflow-aborted-cleanup into abort-branch.md"
-    else fail "worktree-end SKILL.md branches on workflow-aborted-cleanup into abort-branch.md" "no REASON branch / pointer"; fi
-fi
-case_end
-
-# The abort branch of SKILL.md: from its workflow-aborted-cleanup line to the next heading.
-AWK_SECTION='function out(){ if (b ~ /workflow-aborted-cleanup/ && b ~ /abort-branch\.md/) printf "%s", b; b="" } /^#/{out()} {b=b $0 "\n"} END{out()}'
-abort_block() { awk "$AWK_SECTION" "$WE_DIR/SKILL.md"; }
-ids_of() { grep -oE 'WE-[0-9]+[a-z]?' | sort -u; }
-case_begin "abort-branch-step-sets-wired" "skills/worktree-end/SKILL.md"
-BLOCK="$(abort_block)"
-if [ -z "$BLOCK" ]; then
-    fail "SKILL.md: has a workflow-aborted-cleanup branch" "no section names both workflow-aborted-cleanup and abort-branch.md in $WE_DIR/SKILL.md"
-else
-    KEPT_LINE="$(printf '%s\n' "$BLOCK" | grep -iE 'keep|kept|残す')"
-    SKIP_LINE="$(printf '%s\n' "$BLOCK" | grep -iE 'skip|飛ばす|省く')"
-    KEPT="$(printf '%s\n' "$KEPT_LINE" | ids_of)"
-    SKIPPED="$(printf '%s\n' "$SKIP_LINE" | ids_of)"
-    if printf '%s\n' "$BLOCK" | grep -q 'abort-branch\.md'; then pass "SKILL.md: the abort branch points at abort-branch.md"
-    else fail "SKILL.md: the abort branch points at abort-branch.md" "block=$BLOCK"; fi
-    missing=""
-    for id in WE-3 WE-5 WE-6 WE-7 WE-9 WE-9a; do printf '%s\n' "$KEPT" | grep -qx "$id" || missing="$missing $id"; done
-    printf '%s\n' "$KEPT_LINE" | grep -qiE 'cascade|カスケード|WE-11' || missing="$missing cascade"
-    if [ -z "$missing" ]; then pass "SKILL.md: the kept set lists WE-3/5/6/7/9/9a and the cascade"
-    else fail "SKILL.md: the kept set lists WE-3/5/6/7/9/9a and the cascade" "missing:$missing kept-line=$KEPT_LINE"; fi
-    missing=""
-    for id in WE-4 WE-8 WE-17; do printf '%s\n' "$SKIPPED" | grep -qx "$id" || missing="$missing $id"; done
-    if [ -z "$missing" ]; then pass "SKILL.md: the skipped set lists WE-4/8/17"
-    else fail "SKILL.md: the skipped set lists WE-4/8/17" "missing:$missing skip-line=$SKIP_LINE"; fi
-    both="$(comm -12 <(printf '%s\n' "$KEPT") <(printf '%s\n' "$SKIPPED") | grep -v '^$')"
-    if [ -n "$KEPT" ] && [ -n "$SKIPPED" ] && [ -z "$both" ]; then pass "SKILL.md: the kept and skipped sets are disjoint"
-    else fail "SKILL.md: the kept and skipped sets are disjoint" "in both:${both:-<empty set>} kept=$KEPT skipped=$SKIPPED"; fi
-    # Every named ID must be a step heading of the normal path (SKILL.md or cleanup-cascade.md).
-    REAL="$(grep -hE '^#{2,3} WE-' "$WE_DIR/SKILL.md" "$WE_DIR/scripts/cleanup-cascade.md" | ids_of)"
-    unknown=""
-    for id in $KEPT $SKIPPED; do printf '%s\n' "$REAL" | grep -qx "$id" || unknown="$unknown $id"; done
-    if [ -n "$KEPT$SKIPPED" ] && [ -z "$unknown" ]; then pass "SKILL.md: every kept/skipped ID is a real step of the normal path"
-    else fail "SKILL.md: every kept/skipped ID is a real step of the normal path" "unknown:${unknown:- <no IDs named>}"; fi
-fi
-case_end
-
 # mk_branches <repo> — feat-merged (at HEAD) and feat-unmerged (one extra commit); HEAD stays put.
 mk_branches() {
     git -C "$1" branch feat-merged
@@ -298,21 +232,6 @@ else
 fi
 case_end
 
-ICV_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-verified/SKILL.md"
-case_begin "icv1-calls-check-wip-owner-before-icv2" "skills/issue-close-verified/SKILL.md"
-if [ ! -f "$ICV_SKILL" ]; then
-    fail "ICV SKILL.md exists" "$ICV_SKILL is missing"
-else
-    CALL_LN="$(grep -n 'scripts/check-wip-owner\.sh' "$ICV_SKILL" | head -n 1 | cut -d: -f1)"
-    ICV2_LN="$(grep -nE '^ICV-2\.' "$ICV_SKILL" | head -n 1 | cut -d: -f1)"
-    ICV1_LN="$(grep -nE '^ICV-1\.' "$ICV_SKILL" | head -n 1 | cut -d: -f1)"
-    if [ -n "$CALL_LN" ] && [ -n "$ICV1_LN" ] && [ "$CALL_LN" -gt "$ICV1_LN" ]; then pass "SKILL.md: ICV-1 invokes scripts/check-wip-owner.sh"
-    else fail "SKILL.md: ICV-1 invokes scripts/check-wip-owner.sh" "call=$CALL_LN icv1=$ICV1_LN"; fi
-    if [ -n "$CALL_LN" ] && [ -n "$ICV2_LN" ] && [ "$CALL_LN" -lt "$ICV2_LN" ]; then pass "SKILL.md: check-wip-owner.sh call precedes the ICV-2 sentinel line"
-    else fail "SKILL.md: check-wip-owner.sh call precedes the ICV-2 sentinel line" "call=$CALL_LN icv2=$ICV2_LN"; fi
-fi
-case_end
-
 SHOW_STATE="$SCRIPT_CHECKOUT_ROOT/skills/workflow-abort-accepted/scripts/show-worktree-state.sh"
 # mk_pushed <dir> — a fixture repo whose HEAD is pushed to a local bare remote (upstream set).
 mk_pushed() {
@@ -346,24 +265,6 @@ else
     if [ "$RC" -eq 0 ] && printf '%s' "$UNPUSHED_SEC" | grep -q 'unpushed-commit' && [ "$(printf '%s\n' "$OUT" | grep -c '^(none)$')" -eq 1 ]; then
         pass "show-worktree-state: an unpushed commit is listed; no uncommitted changes"
     else fail "show-worktree-state: an unpushed commit is listed; no uncommitted changes" "rc=$RC out=$OUT"; fi
-fi
-case_end
-
-WAV_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/workflow-abort-accepted/SKILL.md"
-case_begin "wav-skill-step-order" "skills/workflow-abort-accepted/SKILL.md"
-if [ ! -f "$WAV_SKILL" ]; then
-    fail "workflow-abort-accepted SKILL.md exists" "$WAV_SKILL is missing"
-else
-    WAV1_LN="$(grep -nE '^### WAV-1( |$)' "$WAV_SKILL" | head -n 1 | cut -d: -f1)"
-    WAV2_LN="$(grep -nE '^### WAV-2( |$)' "$WAV_SKILL" | head -n 1 | cut -d: -f1)"
-    SENT_LN="$(grep -n 'WORKFLOW_ABORT_ACCEPTED' "$WAV_SKILL" | grep -E 'echo' | head -n 1 | cut -d: -f1)"
-    SHOW_LN="$(grep -n 'show-worktree-state\.sh' "$WAV_SKILL" | head -n 1 | cut -d: -f1)"
-    if [ -n "$WAV1_LN" ] && [ -n "$WAV2_LN" ] && [ "$WAV1_LN" -lt "$WAV2_LN" ]; then pass "SKILL.md: WAV-1 precedes WAV-2"
-    else fail "SKILL.md: WAV-1 precedes WAV-2" "wav1=$WAV1_LN wav2=$WAV2_LN"; fi
-    if [ -n "$SHOW_LN" ] && [ -n "$SENT_LN" ] && [ -n "$WAV1_LN" ] && [ "$SHOW_LN" -gt "$WAV1_LN" ] && [ "$SHOW_LN" -lt "$SENT_LN" ]; then pass "SKILL.md: the show-worktree-state call sits in WAV-1, before the sentinel is emitted"
-    else fail "SKILL.md: the show-worktree-state call sits in WAV-1, before the sentinel is emitted" "wav1=$WAV1_LN show=$SHOW_LN sentinel=$SENT_LN"; fi
-    if grep -qE 'Never emit the sentinel on your own initiative — only when the user invoked this skill' "$WAV_SKILL"; then pass "SKILL.md: the sentinel is emitted only when the user invoked the skill"
-    else fail "SKILL.md: the sentinel is emitted only when the user invoked the skill" "user-invocation-only condition wording is missing in $WAV_SKILL"; fi
 fi
 case_end
 

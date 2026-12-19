@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/fix-enforce-worktree-worktree-add.sh
-# Tests: hooks/enforce-worktree.js, hooks/bash-guard.js, skills/worktree-start/SKILL.md
+# Tests: hooks/enforce-worktree.js, hooks/bash-guard.js
 # Tags: TL1, hook, enforce, worktree, worktree-add, bash-guard, regression, scope:common
 # #1174 (via #2393): /worktree-start once generated a cd-first `cd X && git
 # worktree add` shape that the guards reject. The skill now emits the isolated
@@ -56,20 +56,6 @@ case_end
 case_begin "worktree-add-cd-first-form" "hooks/bash-guard.js"
 bg_expect block "H2. bash-guard: cd <main> && git worktree add → block (&& is forbidden)" "$(bg_run "$CD_FIRST")"
 ew_expect block "H2b. enforce-worktree: cd <main> && git worktree add → BLOCK (chaining voids the allow)" "$(ew "$CD_FIRST")"
-case_end
-
-case_begin "worktree-start-skill-emits-isolated-form" "skills/worktree-start/SKILL.md"
-WS_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/worktree-start/SKILL.md"
-if grep -qE '^[[:space:]]*git worktree add <path> -b ' "$WS_SKILL"; then
-    pass "S1. worktree-start SKILL.md WS-6 emits the isolated git worktree add form"
-else
-    fail "S1. worktree-start SKILL.md WS-6 emits the isolated git worktree add form" "canonical line missing"
-fi
-if grep -qE 'cd [^`]*&&[[:space:]]*git worktree add' "$WS_SKILL"; then
-    fail "S2. worktree-start SKILL.md has no cd-first worktree add shape" "cd-first form found"
-else
-    pass "S2. worktree-start SKILL.md has no cd-first worktree add shape"
-fi
 case_end
 
 echo ""

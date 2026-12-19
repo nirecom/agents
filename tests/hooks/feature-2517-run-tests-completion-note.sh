@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-2517-run-tests-completion-note.sh
-# Tests: hooks/lib/run-tests-completion-note.js, bin/render-final-report.js, skills/_shared/commit-push-dispatch.md
+# Tests: hooks/lib/run-tests-completion-note.js, bin/render-final-report.js
 # Tags: TL1, TL2, run-tests, final-report, baseline, unrunnable, disclosure, table-driven, scope:issue-specific, auto-accept, legacy
 # A run_tests completed without a baseline proof must say so in the Final Report and the PR body
 # (#2517, #2688). The note module returns one line for unrunnable-accepted (unchanged), for
@@ -153,22 +153,6 @@ if printf '%s\n' "$REPORT" | grep -qE '^- URL: '; then pass "control: the report
 else fail "control: the report has the Merged PR URL line" "$(printf '%s' "$REPORT" | head -5)"; fi
 NEXT="$(printf '%s\n' "$REPORT" | grep -A1 -E '^- URL: ' | sed -n 2p)"
 ck "the auto-accept line follows the URL line (#2904)" "$WANT" "$NEXT"
-case_end
-
-case_begin "pr-body-disclosure" "skills/_shared/commit-push-dispatch.md"
-# The commit-push worker's prBody appends the note itself, so the dispatch doc must not tell the
-# LLM to append a note to pr_body_template (an instruction that can silently vanish). prBody's
-# own behavior: tests/bin/feature-2517-pr-body-completion-note.sh.
-DISPATCH_MD="$SCRIPT_CHECKOUT_ROOT/skills/_shared/commit-push-dispatch.md"
-grep -q 'pr_body_template' "$DISPATCH_MD" \
-  && pass "control: commit-push-dispatch still names pr_body_template" \
-  || fail "control: commit-push-dispatch still names pr_body_template" "no pr_body_template line in $DISPATCH_MD"
-grep -E 'pr_body_template' "$DISPATCH_MD" | grep -q 'run-tests-completion-note' \
-  && fail "commit-push-dispatch pr_body_template line has no LLM append instruction" "a pr_body_template line still names run-tests-completion-note" \
-  || pass "commit-push-dispatch pr_body_template line has no LLM append instruction"
-grep -q 'run-tests-unrunnable-note' "$DISPATCH_MD" \
-  && fail "commit-push-dispatch drops the old CLI name" "run-tests-unrunnable-note still named" \
-  || pass "commit-push-dispatch drops the old CLI name"
 case_end
 
 echo ""

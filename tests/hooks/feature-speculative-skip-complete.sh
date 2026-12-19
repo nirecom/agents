@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: hooks/workflow-state/state-io.js, hooks/workflow-mark/not-needed-handlers.js, bin/workflow/record-skip-verdict, bin/workflow/next-step, skills/make-outline-plan/SKILL.md, settings.json, bin/workflow/lib/next-step/
+# Tests: hooks/workflow-state/state-io.js, hooks/workflow-mark/not-needed-handlers.js, bin/workflow/record-skip-verdict, bin/workflow/next-step, settings.json, bin/workflow/lib/next-step/
 # Tags: L1, L2, workflow, speculative-skip, scope:issue-specific
 # #1392/#1352/#544/#1353 speculative-skip engine: pending outline/detail skip verdicts, confirm/veto via record-skip-verdict, next-step write_tests gate.
 # Dispatcher (static cases here, behavioral suites in feature-speculative-skip-complete/, SKIP when impl absent); state via io.readState() (#1733 contract: tests/hooks/feature-1733-state-event-stream/annotation-fold.sh).
@@ -29,7 +29,6 @@ HANDLERS_N="$(cygpath -m "$HANDLERS" 2>/dev/null || echo "$HANDLERS")"
 NEXT_STEP="$SCRIPT_CHECKOUT_ROOT/bin/workflow/next-step"
 RECORD_CLI="$SCRIPT_CHECKOUT_ROOT/bin/workflow/record-skip-verdict"
 
-MOP_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/make-outline-plan/SKILL.md"
 SETTINGS="$SCRIPT_CHECKOUT_ROOT/settings.json"
 SETTINGS_N="$(cygpath -m "$SETTINGS" 2>/dev/null || echo "$SETTINGS")"
 
@@ -179,27 +178,12 @@ else
   fail "S2. a retired check-*-skip.sh stub still exists"
 fi
 
-# S3: make-outline-plan must NOT contain the old 'manual' form anywhere.
-if [ -f "$MOP_SKILL" ] && grep -qF "process.stdout.write(v?'auto':'manual')" "$MOP_SKILL"; then
-  fail "S3. make-outline-plan still contains stale 'auto':'manual'"
-else
-  pass "S3. make-outline-plan has no stale 'auto':'manual'"
-fi
-
 # S4 (#2460): the post-hoc skip-verifier agent is retired; the A-4 pending verdict stays and
 # record-skip-verdict (S7) remains as its manual resolver.
 if [ ! -e "$SCRIPT_CHECKOUT_ROOT/agents/skip-verifier.md" ]; then
   pass "S4. agents/skip-verifier.md is retired"
 else
   fail "S4. agents/skip-verifier.md still exists"
-fi
-
-# S4b: its successor plan-skip-judge is a synchronous judge, never a verdict writer.
-PLAN_SKIP_JUDGE="$SCRIPT_CHECKOUT_ROOT/agents/plan-skip-judge.md"
-if [ -f "$PLAN_SKIP_JUDGE" ] && ! grep -qF "record-skip-verdict" "$PLAN_SKIP_JUDGE"; then
-  pass "S4b. plan-skip-judge exists and does not write skip verdicts"
-else
-  fail "S4b. plan-skip-judge is missing or references record-skip-verdict"
 fi
 
 # S5: settings.json allow contains WORKFLOW_OUTLINE_NOT_NEEDED
@@ -239,13 +223,6 @@ if [ -f "$RECORD_CLI" ]; then
   pass "S7. bin/workflow/record-skip-verdict exists"
 else
   fail "S7. bin/workflow/record-skip-verdict does NOT exist"
-fi
-
-# S9 (#2460): make-outline-plan does not launch the retired skip-verifier any more.
-if [ -f "$MOP_SKILL" ] && ! grep -qF "skip-verifier" "$MOP_SKILL"; then
-  pass "S9. make-outline-plan no longer launches skip-verifier"
-else
-  fail "S9. make-outline-plan is missing or still names skip-verifier"
 fi
 
 # S10: A-5 detect-scope-change.sh exists (C5 gap)

@@ -1,9 +1,8 @@
 # Part of tests/bin/bin-vscode-cc-repair.sh (sourced, not standalone).
-# C3 + C4 — the packaging contract. Every other part of this suite invokes the tool as
-# `node "$SCRIPT"`, which passes even if the shebang is wrong, the execute bit is missing
-# from the git index, or the file is not registered in README.md — i.e. even if the tool
-# is unusable as the `bin/` CLI it is specified to be. These are static/structural
-# assertions, not behavioural ones.
+# C3 — the packaging contract. Every other part of this suite invokes the tool as
+# `node "$SCRIPT"`, which passes even if the shebang is wrong or the execute bit is
+# missing from the git index — i.e. even if the tool is unusable as the `bin/` CLI it
+# is specified to be.
 
 # ---- C3a: the shebang line ------------------------------------------------
 
@@ -54,26 +53,6 @@ run_c3_direct_exec() {
     "--extensions-dir" "$out"
 }
 
-# ---- C4: the mandatory README registration -------------------------------
-# Every tool under bin/ must be listed in README.md, otherwise the CLI ships
-# undiscoverable. The path is asserted verbatim so a renamed script cannot leave a stale
-# entry behind.
-
-run_c4_readme_entry() {
-  local readme body
-  readme="$SCRIPT_CHECKOUT_ROOT/README.md"
-  check_file "C4-r01: README.md exists at the repo root" "$readme"
-  if [ ! -f "$readme" ]; then
-    echo "FAIL: C4-r02: README.md registers bin/vscode-cc-repair -- no README.md"
-    FAIL=$((FAIL + 1))
-    return 0
-  fi
-  body="$(cat "$readme")"
-  check_contains "C4-r02: README.md registers bin/vscode-cc-repair" \
-    "bin/vscode-cc-repair" "$body"
-}
-
 run_c3_shebang
 run_c3_index_mode
 run_c3_direct_exec
-run_c4_readme_entry

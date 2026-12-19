@@ -10,7 +10,7 @@ const { SECTIONS, GATES, GATE_MARKERS, AGENTS_SEQUENCE, HARD_TERM, show } = requ
 const commentRun = (n) => `"use strict";\n${Array.from({ length: n }, (_, i) => `// fixture comment line ${i}`).join("\n")}\nmodule.exports = 1;\n`;
 
 function cleanSequence(X) {
-  test("a clean agents-repo commit prints the twelve sections with the six gates inside agents-repo-gates", () => {
+  test("a clean agents-repo commit prints the twelve sections with the seven gates inside agents-repo-gates", () => {
     const dir = X.agents("clean");
     X.git(dir, ["remote", "remove", "origin"], { allowFail: true });
     X.write(dir, "app.txt", "x\n");

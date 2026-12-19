@@ -1,16 +1,13 @@
 #!/bin/bash
-# Tests: bin/github-issues/backfill-commit-comments.sh, bin/github-issues/issue-close-finalize-triage.sh, bin/github-issues/issue-close-stage-triage.sh, bin/github-issues/issue-close-finalize-triage.sh, bin/github-issues/parent-body-update.sh, bin/github-issues/post-close-sentinels.sh, skills/issue-close-finalize/SKILL.md
+# Tests: bin/github-issues/backfill-commit-comments.sh, bin/github-issues/issue-close-finalize-triage.sh, bin/github-issues/issue-close-stage-triage.sh, bin/github-issues/issue-close-finalize-triage.sh, bin/github-issues/parent-body-update.sh, bin/github-issues/post-close-sentinels.sh
 # Tags: issue-close, stage, workflow, finalize, triage, scope:common
 # Serial: shell-injection guards assert the fixed paths /tmp/T8_INJECT and /tmp/P3_INJECT stay absent
 # Tests for issue #222 — /issue-close skill refactor + backfill script.
-# Suites: M gh-mock smoke checks; T triage routing per (state × sentinel);
-# J post-close-sentinels.sh; P parent-body-update.sh; R backfill-commit-comments.sh;
-# D minimal SKILL.md regression guards on the new prose.
+# Suites: M gh-mock smoke; T triage routing (state x sentinel); J post-close-sentinels.sh; P parent-body-update.sh; R backfill-commit-comments.sh.
 
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SKILL_FILE="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-finalize/SKILL.md"
 STAGE_TRIAGE_SCRIPT="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-close-stage-triage.sh"
 TRIAGE_SCRIPT="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-close-finalize-triage.sh"
 PARENT_SCRIPT="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/parent-body-update.sh"
@@ -35,7 +32,6 @@ run_with_timeout() {
 
 # --- Existence gate (RED until every script lands) --------------------------
 missing=()
-[ -f "$SKILL_FILE" ]           || missing+=("skills/issue-close-finalize/SKILL.md")
 [ -f "$STAGE_TRIAGE_SCRIPT" ]  || missing+=("bin/github-issues/issue-close-stage-triage.sh")
 [ -f "$TRIAGE_SCRIPT" ]        || missing+=("bin/github-issues/issue-close-finalize-triage.sh")
 [ -f "$PARENT_SCRIPT" ]        || missing+=("bin/github-issues/parent-body-update.sh")
@@ -1145,46 +1141,6 @@ else
     fail "R37: rc=$RC show_line='$SHOW_LINE' argv='$ARGV_R37'"
 fi
 teardown_tmp
-
-# ============================================================================
-# D-series — SKILL.md regression guards (minimal, after refactor)
-# ============================================================================
-
-# --- D1: SKILL.md mentions issue-close-finalize-triage.sh as routing SSOT
-if grep -q "issue-close-finalize-triage.sh" "$SKILL_FILE"; then
-    pass "D1: SKILL.md references issue-close-finalize-triage.sh (routing SSOT)"
-else
-    fail "D1: SKILL.md missing reference to issue-close-finalize-triage.sh"
-fi
-
-# --- D2: SKILL.md documents ICF-I (post-close sentinels step, formerly Step J)
-if grep -qE "ICF-I" "$SKILL_FILE"; then
-    pass "D2: SKILL.md references ICF-I (post-close sentinels step)"
-else
-    fail "D2: SKILL.md missing ICF-I reference"
-fi
-
-# --- D3: SKILL.md mentions auto_close_path (the new ACTION name)
-if grep -q "auto_close_path" "$SKILL_FILE"; then
-    pass "D3: SKILL.md mentions auto_close_path"
-else
-    fail "D3: SKILL.md missing auto_close_path"
-fi
-
-# --- D4: SKILL.md does NOT instruct 'abort' on a CLOSED-state line
-# Old prose used "abort" to reject closes-keyword path; new prose must not.
-if grep -nE 'CLOSED.*abort|abort.*CLOSED' "$SKILL_FILE" >/dev/null; then
-    fail "D4: SKILL.md still pairs 'abort' with CLOSED (regression)"
-else
-    pass "D4: SKILL.md no longer pairs 'abort' with CLOSED"
-fi
-
-# --- D5: SKILL.md mentions `closes #N` (the auto-close keyword flow)
-if grep -qE "closes #N|closes-keyword" "$SKILL_FILE"; then
-    pass "D5: SKILL.md documents closes #N / closes-keyword flow"
-else
-    fail "D5: SKILL.md missing closes #N / closes-keyword reference"
-fi
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

@@ -1,5 +1,5 @@
 "use strict";
-// agents-repo-gates part of tests/hooks/feature-2507-precommit-node.js (#2507). The six gate
+// agents-repo-gates part of tests/hooks/feature-2507-precommit-node.js (#2507). The seven gate
 // modules are stubbed in a temp cfgDir; each stub records argv and cwd and returns a set rc.
 // Expected text is the retired bash gates' wording, now hooks/pre-commit.d/checks/agents-repo-gates.js.
 // No case markers.
@@ -16,6 +16,7 @@ const GATES = [
   ["bin/check-plans-artifacts", "agents-repo-gate-check-plans-artifacts", "plans-dir names that are not registered artifacts", "docs/architecture/claude-code/state-dirs.md"],
   ["bin/check-plans-dir-isolation/main.js", "agents-repo-gate-check-plans-dir-isolation", "test fixture isolation violations", "rules/test/fixture-isolation.md"],
   ["bin/check-root-names/main.js", "agents-repo-gate-check-root-names", "root-name and session-term violations", "docs/architecture/claude-code/root-names.md"],
+  ["bin/check-md-contracts/main.js", "agents-repo-gate-check-md-contracts", "prompt and doc contracts that drift from the code owning them", "docs/architecture/claude-code/md-contracts-check.md"],
 ];
 const FAIL_CLOSED = "Commit blocked: the agents-repo gate fails closed. Emergency bypass: git commit --no-verify";
 
@@ -58,7 +59,7 @@ async function runGates(F, repoTop, cfg) {
 }
 
 function agentsRepoGates(F) {
-  test("all six run in order from the repo top with the bash arguments; rc 0 output is discarded", async () => {
+  test("all seven run in order from the repo top with the bash arguments; rc 0 output is discarded", async () => {
     const dir = stagedRepo(F);
     const cfg = stubCfg(F);
     const { r, log } = await runGates(F, dir, cfg);
@@ -75,6 +76,7 @@ function agentsRepoGates(F) {
     assert.deepStrictEqual(args[3].argv, ["--source"]);
     assert.deepStrictEqual(args[4].argv, ["--staged"]);
     assert.deepStrictEqual(args[5].argv, ["--staged"]);
+    assert.deepStrictEqual(args[6].argv, ["--staged"]);
   });
   test("rc 1 and rc 2 block: output, empty line, 'Commit blocked: <what> (checker rc=N).', 'See <doc>.'", async () => {
     for (const rc of [1, 2]) {
@@ -117,7 +119,7 @@ function agentsRepoGates(F) {
     const { value, log } = await F.runEntry("agents-repo-gates", { repoTop: stagedRepo(F), cfgDir: cfg.dir, env: F.cleanEnv(), isAgentsRepo: false });
     assert.strictEqual(value, 0);
     assert.deepStrictEqual(markers(log), ["agents-repo-gates"]);
-    for (let i = 0; i < 6; i += 1) assert.strictEqual(cfg.called(i), null);
+    for (let i = 0; i < GATES.length; i += 1) assert.strictEqual(cfg.called(i), null);
   });
 }
 

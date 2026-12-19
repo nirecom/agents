@@ -164,26 +164,6 @@ ck "real: no '<!-- example' in the delivered block" "0" "$(grep -c -F '<!-- exam
 ck "real: no '<!-- /example' in the delivered block" "0" "$(grep -c -F '<!-- /example' "$OUT")"
 case_end
 
-case_begin "criteria-sections-no-distribution" "skills/_shared/review-criteria.md"
-ck "criteria: the file exists" "yes" "$(yn [ -f "$CRIT_SRC" ])"
-for h in "Scope" "Coverage" "Reporting minimum" "Severity" "NFR compliance" "Neutral framing" "Copies of a canonical source" "Examples"; do
-  ck "criteria: has the '## $h' section once" "1" "$(grep -c -x -F "## $h" "$CRIT_SRC" 2>/dev/null)"
-done
-ck "criteria: Severity defers to the delivered SEVERITY DEFINITION and PROJECT NFR blocks" "yes" \
-  "$(yn grep -q -F 'Judge severity by the SEVERITY DEFINITION block delivered with these criteria, weighing it against the PROJECT NFR block.' "$CRIT_SRC")"
-ck "criteria: Scope refers to core.md in one line" "yes" \
-  "$(yn grep -q -F 'Review scope and round rules: `skills/_shared/priority-hierarchy/core.md`.' "$CRIT_SRC")"
-ck "criteria: Examples states the stripping rule" "yes" \
-  "$(yn grep -q -F 'Example blocks are stripped before delivery; never put a definition inside one.' "$CRIT_SRC")"
-for f in "$CRIT_SRC" "$SEV_SRC"; do
-  b="${f#"$REAL"/}"
-  ck "$b: exists (precondition)" "yes" "$(yn [ -f "$f" ])"
-  ck "$b: no 'distribution'" "0" "$(grep -c -i -E 'distribution' "$f" 2>/dev/null)"
-  ck "$b: no percentage" "0" "$(grep -c -E '[0-9]+%' "$f" 2>/dev/null)"
-  ck "$b: no 'at least <n>'" "0" "$(grep -c -i -E 'at least [0-9]+' "$f" 2>/dev/null)"
-done
-case_end
-
 case_begin "nfr-marker-only-in-nfr-frame" "bin/lib/codex-review-criteria.sh"
 fn "$REAL" codex_core_review_criteria_block "$PROJ"
 ck "nfr: exits 0" "0" "$FN_RC"
@@ -201,22 +181,7 @@ cp "$OUT" "$RC_ROOT/crit-want.txt"
 ck "nfr: the severity body is non-empty (precondition)" "yes" "$(yn [ -s "$RC_ROOT/sev-want.txt" ])"
 ck "nfr: SEVERITY DEFINITION equals the example-stripped severity.md byte for byte" "same" "$(same "$RC_ROOT/sev-got.txt" "$RC_ROOT/sev-want.txt")"
 ck "nfr: REVIEW CRITERIA equals the example-stripped criteria byte for byte" "same" "$(same "$RC_ROOT/crit-got.txt" "$RC_ROOT/crit-want.txt")"
-ck "nfr: severity.md carries no project NFR content" "0" "$(grep -c -F "$NFR_MARKER" "$SEV_SRC" 2>/dev/null)"
 ck "nfr: the NFR frame closes" "1" "$(grep -c -x -F '[PROJECT NFR END]' "$RC_ROOT/out-nfr.txt" 2>/dev/null)"
-case_end
-
-# The HIGH bullets: from the line naming HIGH (heading or top-level bullet) up to the one naming MEDIUM.
-HIGH_SENT="$RC_ROOT/high-sentences.txt"
-awk '/^(#+|[-*])[[:space:]].*MEDIUM/{if(f)exit} f && /^[[:space:]]*[-*][[:space:]]/{print} /^(#+|[-*])[[:space:]].*HIGH/{f=1}' "$SEV_SRC" 2>/dev/null \
-  | sed -E 's/^[[:space:]]*[-*][[:space:]]+//; s/\*\*//g' | sed 's/\. /.\n/g' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
-  | awk 'length($0) >= 25' > "$HIGH_SENT"
-
-case_begin "high-defined-in-severity-md-only" "skills/_shared/severity.md"
-ck "high: severity.md has HIGH bullet sentences (precondition)" "yes" "$(yn [ -s "$HIGH_SENT" ])"
-while IFS= read -r sent; do
-  hits="$(cd "$REAL" && grep -rlF -- "$sent" skills agents rules bin .github 2>/dev/null | tr -d '\r' | sort | paste -sd ' ' -)"
-  ck "high: only severity.md says '${sent:0:60}'" "skills/_shared/severity.md" "$hits"
-done < "$HIGH_SENT"
 case_end
 
 # #2020: the Threat boundary section survives the example strip; line 1 of REVIEW_CRITERIA_HASH_OUT
@@ -391,8 +356,6 @@ ck "cli --format security-code (fixture): carries the section body" "1" "$(grep 
 case_end
 
 case_begin "real-criteria-has-code-review-only-section" "skills/_shared/review-criteria.md"
-ck "real: one '<!-- code-review-only -->' line" "1" "$(grep -c -x -F '<!-- code-review-only -->' "$CRIT_SRC")"
-ck "real: one '<!-- /code-review-only -->' line" "1" "$(grep -c -x -F '<!-- /code-review-only -->' "$CRIT_SRC")"
 fn "$REAL" codex_core_review_criteria_block "" security-code
 cp "$OUT" "$RC_ROOT/real-sc.txt"
 fn "$REAL" codex_core_review_criteria_block ""

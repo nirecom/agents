@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # phase2-skill-grep.sh — GATED until Phase 2
+# Tests: bin/worker-dispatch/workers/issue-close-stage.js
+# Tags: TL1, issue-close-stage, worker-dispatch, scope:issue-specific, test-lang-exception:text-only
 # After Phase 2: issue-close-stage SKILL.md must delegate its Bash chain to a worker.
 # #1673 retargeted the delegate from the `issue-close-stage-worker` subagent
 # (agents/issue-close-stage-worker.md) to the deterministic dispatcher worker
@@ -11,21 +13,13 @@ fi
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SKILL="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-stage/SKILL.md"
 WORKER="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/workers/issue-close-stage.js"
 LEGACY="$SCRIPT_CHECKOUT_ROOT/agents/issue-close-stage-worker.md"
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL+1)); }
 
-[ -f "$SKILL" ] || { fail "$SKILL not found"; exit 1; }
 [ -f "$WORKER" ] || { fail "$WORKER not found"; exit 1; }
-
-if grep -q 'issue-close-stage' "$SKILL" && grep -q 'worker-dispatch.md' "$SKILL"; then
-  pass "issue-close-stage SKILL.md dispatches issue-close-stage per worker-dispatch.md"
-else
-  fail "issue-close-stage SKILL.md missing worker-dispatch delegation"
-fi
 
 # The retired subagent must be gone — a leftover md would keep two delegation
 # paths alive for the same step.

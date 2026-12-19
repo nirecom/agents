@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # tests/skills/fix-1780-enforce-workflow-off-emergency.sh
-# Tests: skills/enforce-workflow-off/SKILL.md, hooks/lib/sentinel-patterns.js, hooks/supervisor-off-proposal-shim.js, hooks/workflow-mark/enforce-override-handlers/off-clearance.js
+# Tests: hooks/lib/sentinel-patterns.js, hooks/supervisor-off-proposal-shim.js, hooks/workflow-mark/enforce-override-handlers/off-clearance.js
 # Tags: off-clearance, workflow-off, sentinel, skill-prompt, emergency, scope:issue-specific, pwsh-not-required, TL1, TL2
 # TL3 gap: live shim/workflow-mark hooks + settings `ask` gate — checked at USER_VERIFIED via bin/check-verification-gate.sh (hook-registration).
-# #1780 S-7: S1-S4 (TL1) pin the SKILL.md EMERGENCY sentinel line against the real parser regex (RED before fix).
-# E0-E5 (TL2) must stay GREEN: they prove the shipped emergency runtime (ask + audit) S-7 depends on.
+# #1780 S-7: E0-E5 (TL2) prove the shipped emergency runtime (ask + audit) S-7 depends on.
 
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if command -v cygpath >/dev/null 2>&1; then _SCRIPT_CHECKOUT_ROOT_NODE="$(cygpath -m "$SCRIPT_CHECKOUT_ROOT")"; else _SCRIPT_CHECKOUT_ROOT_NODE="$SCRIPT_CHECKOUT_ROOT"; fi
 SP_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/sentinel-patterns.js"
-SKILL="$SCRIPT_CHECKOUT_ROOT/skills/enforce-workflow-off/SKILL.md"
 SHIM="$SCRIPT_CHECKOUT_ROOT/hooks/supervisor-off-proposal-shim.js"
 HANDLER_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-mark/enforce-override-handlers.js"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
@@ -26,67 +24,8 @@ make_tmp() { mktemp -d 2>/dev/null || mktemp -d -t 'emerg1780'; }
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 cleanup_tmp() { [ -n "${1:-}" ] && [ -d "$1" ] && chmod -R u+w "$1" 2>/dev/null; [ -n "${1:-}" ] && rm -r -f "$1" 2>/dev/null; return 0; }
 
-if [ ! -f "$SKILL" ]; then
-    echo "FAIL: S0 skill prompt exists - $SKILL not found"
-    echo ""
-    echo "Results: 0 passed, 1 failed, 0 skipped"
-    exit 1
-fi
-echo "PASS: S0 skill prompt exists"; PASS=$((PASS + 1))
-
 # ===========================================================================
-# Section 1 (TL1) - prompt text vs the real parser regex.
-# ===========================================================================
-
-# ---------------------------------------------------------------------------
-# S1 - the skill must instruct the EMERGENCY sentinel.
-got=no
-grep -q 'WORKFLOW_ENFORCE_WORKFLOW_OFF_EMERGENCY' "$SKILL" && got=yes
-assert_eq "S1 skill instructs the EMERGENCY sentinel" "yes" "$got"
-
-# ---------------------------------------------------------------------------
-# S2 - the skill must NOT instruct the standard (clearance-gated) OFF sentinel.
-# Matched on the emission form `<<WORKFLOW_ENFORCE_WORKFLOW_OFF:` specifically, so that
-# prose mentions of the *name* WORKFLOW_ENFORCE_WORKFLOW_OFF (e.g. permission tables,
-# or the _EMERGENCY token itself) do not produce a false positive.
-got=no
-grep -q '<<WORKFLOW_ENFORCE_WORKFLOW_OFF:' "$SKILL" && got=yes
-assert_eq "S2 skill no longer instructs the gated standard sentinel" "no" "$got"
-
-# ---------------------------------------------------------------------------
-# S3 - the exact echo line the skill tells the model to run must be accepted by the
-# REAL parser (ENFORCE_WORKFLOW_OFF_EMERGENCY_RE_DQ), with {reason} substituted.
-# This ties the prompt text to the shipping regex: quoting slips (single quotes, a
-# missing `>>`, a stray space after the colon) fail here rather than at runtime.
-SKILL_LINE="$(grep -m1 -o 'echo "<<WORKFLOW_ENFORCE_WORKFLOW_OFF_EMERGENCY:[^`]*>>"' "$SKILL" 2>/dev/null || true)"
-if [ -z "$SKILL_LINE" ]; then
-    echo "FAIL: S3 instructed echo line matches the real parser regex - no candidate echo line found in $SKILL"
-    FAIL=$((FAIL + 1))
-else
-    concrete="${SKILL_LINE//\{reason\}/next-step bug blocks progress}"
-    got=$("$RWT" 10 node -e "
-const p=require(process.argv[2]);
-process.stdout.write(String(p.ENFORCE_WORKFLOW_OFF_EMERGENCY_RE_DQ.test(process.argv[1])));" "$concrete" "$SP_NODE" 2>/dev/null)
-    assert_eq "S3 instructed echo line matches the real parser regex" "true" "$got"
-fi
-
-# ---------------------------------------------------------------------------
-# S4 - orthogonality guard (CPR-ORTH): the counterpart restore skill must keep pointing at
-# the plain WORKFLOW_ENFORCE_WORKFLOW_ON sentinel. There is no _EMERGENCY variant of the
-# ON side (restoring enforcement is always safe and auto-approved), so the S-7 edit must
-# NOT be mirrored onto the ON path.
-ON_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/enforce-workflow-on/SKILL.md"
-if [ -f "$ON_SKILL" ]; then
-    got=no
-    grep -q 'WORKFLOW_ENFORCE_WORKFLOW_ON_EMERGENCY' "$ON_SKILL" && got=yes
-    assert_eq "S4 restore skill has no bogus _EMERGENCY ON variant" "no" "$got"
-else
-    echo "SKIP: S4 restore skill has no bogus _EMERGENCY ON variant - $ON_SKILL not present"
-    SKIP=$((SKIP + 1))
-fi
-
-# ===========================================================================
-# Section 2 (TL2) - the runtime the S-7 prompt change points at.
+# The runtime the S-7 prompt change points at.
 #
 # The sentinel strings are ASSEMBLED from fragments rather than written literally.
 # A literal, well-formed sentinel sitting in a source file is indistinguishable from

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # phase6-commit-push-flow.sh — GATED until Phase 6
+# Tests: bin/worker-dispatch/workers/commit-push.js
+# Tags: TL1, commit-push, worker-dispatch, scope:issue-specific, test-lang-exception:text-only
 # After Phase 6: commit-push SKILL.md must delegate git/gh operations to a worker.
 # #1673 retargeted the delegate from the `commit-push-worker` subagent to the
 # deterministic dispatcher module bin/worker-dispatch/workers/commit-push.js.
@@ -10,22 +12,13 @@ fi
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SKILL="$SCRIPT_CHECKOUT_ROOT/skills/commit-push/SKILL.md"
 WORKER="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/workers/commit-push.js"
 LEGACY="$SCRIPT_CHECKOUT_ROOT/agents/commit-push-worker.md"
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL+1)); }
 
-[ -f "$SKILL" ] || { fail "$SKILL not found"; exit 1; }
 [ -f "$WORKER" ] || { fail "$WORKER not found"; exit 1; }
-
-# SKILL must dispatch the worker
-if grep -q 'commit-push' "$SKILL" && grep -q 'worker-dispatch.md' "$SKILL"; then
-  pass "commit-push SKILL.md dispatches commit-push per worker-dispatch.md"
-else
-  fail "commit-push SKILL.md missing worker-dispatch delegation"
-fi
 
 if [ -e "$LEGACY" ]; then
   fail "agents/commit-push-worker.md still present (retired by #1673)"

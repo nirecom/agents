@@ -129,9 +129,6 @@ case_end
 
 echo "=== real tree ==="
 case_begin "PC-absolute-get-config-var" "rules/test/claude-e2e.md"
-if grep -qF -- '"$SCRIPT_CHECKOUT_ROOT/bin/get-config-var"' "$SCRIPT_CHECKOUT_ROOT/rules/test/claude-e2e.md"; then
-  pass "PC: rules/test/claude-e2e.md carries the absolute get-config-var form (positive control input present)"
-else fail "PC: rules/test/claude-e2e.md carries the absolute get-config-var form" "fixture line gone; pick a new control"; fi
 ck "PC: the scanner does not report rules/test/claude-e2e.md" "" \
   "$(rb_scan "$SCRIPT_CHECKOUT_ROOT" | grep -F 'rules/test/claude-e2e.md:')"
 case_end

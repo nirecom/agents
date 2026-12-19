@@ -1,10 +1,10 @@
 "use strict";
-// Tests: hooks/lib/conv-lang.js, hooks/lib/supervisor-reason-registry.js, hooks/supervisor-guard/audit-arm.js, hooks/stop-premature-stop-guard.js, hooks/supervisor-guard/format-integrated.js, hooks/lib/supervisor-report-format.js, hooks/lib/supervisor-findings-render.js, hooks/supervisor-trigger.js, hooks/workflow-gate/user-verified-audit.js, agents/supervisor.md, agents/supervisor-audit.md
+// Tests: hooks/lib/conv-lang.js, hooks/lib/supervisor-reason-registry.js, hooks/supervisor-guard/audit-arm.js, hooks/stop-premature-stop-guard.js, hooks/supervisor-guard/format-integrated.js, hooks/lib/supervisor-report-format.js, hooks/lib/supervisor-findings-render.js, hooks/supervisor-trigger.js, hooks/workflow-gate/user-verified-audit.js
 // Tags: TL1, TL2, hooks, supervisor, conv-lang, static-sweep, agents, scope:issue-specific, issue-3280, supervisor-trigger
 // #2699: every supervisor reason/context shown to the user carries the CONV_LANG injection.
 // (1) each "[EM Supervisor]"/"[C4 " literal sits in a registered generator or an injected formatter;
 // (2) every registry entry injects under japanese and not under english; (3) the integrated and
-// the bundled reason carry the injection exactly once; the two agent files follow CONV_LANG.
+// the bundled reason carry the injection exactly once.
 // TL3 gap (what this test does NOT catch):
 // - the main conversation actually answering in the injected language
 // Closest-to-action mitigation: (3) runs the real supervisor-guard on a Stop stdin payload.
@@ -230,21 +230,6 @@ test("the alert block with the bundled audit launch carries the injection exactl
   assert.ok(S.ALERT_MARK.test(reason), `alert block (${r.status} ${String(r.stdout).slice(0, 200)})`);
   assert.ok(S.hasLaunch(reason), "the audit launch section is bundled");
   assert.strictEqual(count(reason, JA), 1, "one injection for the whole bundled reason");
-});
-caseEnd();
-
-caseBegin("agents-follow-conv-lang", "agents/supervisor.md");
-test("supervisor.md: the fixed English ack is replaced (no line added); supervisor-audit.md Output names CONV_LANG", () => {
-  const sup = fs.readFileSync(path.join(REPO, "agents", "supervisor.md"), "utf8");
-  assert.ok(!sup.includes("Alert review complete — findings recorded to state; actionable summary surfaced by the Stop hook."),
-    "the fixed English ack line is gone");
-  const reporting = sup.split("### Reporting back")[1] || "";
-  assert.ok(/CONV_LANG/.test(reporting.split(/\n### /)[0]), "Reporting back tells the agent to ack in the CONV_LANG language");
-  assert.ok(sup.split("\n").length <= 114, "supervisor.md gains no line (113 today + trailing newline)");
-  const aud = fs.readFileSync(path.join(REPO, "agents", "supervisor-audit.md"), "utf8");
-  const output = (aud.split("\n## Output")[1] || "").split("\n## ")[0];
-  assert.ok(/CONV_LANG/.test(output), "the Output section instructs CONV_LANG for the verdict summary and final reply");
-  assert.ok(aud.split("\n").length <= 201, "supervisor-audit.md stays within the Pattern B HARD limit");
 });
 caseEnd();
 

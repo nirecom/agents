@@ -9,7 +9,7 @@ const { MOVE_SOURCE_GUIDANCE_EDIT } = require("../test-gates/move-source-pool/gu
 
 const CHECK_TIMEOUT_MS = 8000;
 // The CLIs that judge a new file (no head copy) against the working tree's move sources (#3207).
-const SOURCE_POOL_CLIS = new Set(["check-test-language-match.sh", "check-case-markers.sh", "check-self-impl.sh"]);
+const SOURCE_POOL_CLIS = new Set(["check-test-language-match.sh", "check-case-markers.sh", "check-self-impl.sh", "check-prose-read.sh"]);
 
 function shellPath(p) {
   return p.split(path.sep).join("/");

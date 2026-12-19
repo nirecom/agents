@@ -360,19 +360,6 @@ if require_file "REQFILE-owner-test" "$OWNER_TEST"; then
 fi
 
 # ---------------------------------------------------------------------------
-# 10. Post-action CONFIRM_* gates (#425, #472)
-# ---------------------------------------------------------------------------
-echo "=== 10. Post-action CONFIRM_* gates (#425, #472) ==="
-if require_file "REQFILE-write-code" "$WRITE_CODE_SKILL"; then
-    hit=$(awk '/Present the final edited file list/{a=NR} a && NR>=a-8 && NR<=a+8 && /CONFIRM_CODE/{print NR; exit}' "$WRITE_CODE_SKILL")
-    if [ -n "$hit" ]; then
-        pass "C10-write-code-gate" "write-code step 6 has CONFIRM_CODE gate (line $hit)"
-    else
-        fail "C10-write-code-gate" "write-code step 6 missing CONFIRM_CODE gate near 'Present the final edited file list'"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
 # Accounting. A ledger entry that no check site reports any more is as bad as an
 # unexpected failure: it means the ledger is describing a check that no longer
 # exists, and the next reader would trust a number that measures nothing.

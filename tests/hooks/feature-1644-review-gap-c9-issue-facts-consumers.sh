@@ -18,7 +18,6 @@ SCRIPT_CHECKOUT_ROOT_N="$(nrm "$SCRIPT_CHECKOUT_ROOT")"
 PARSE_CLI_N="$SCRIPT_CHECKOUT_ROOT_N/bin/parse-closes-issues"
 RENDER_CLI_N="$SCRIPT_CHECKOUT_ROOT_N/bin/render-final-report.js"
 OUTCOME_CLI_N="$SCRIPT_CHECKOUT_ROOT_N/bin/issue-close-write-outcome.js"
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/session-close/SKILL.md"
 
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -324,11 +323,6 @@ space|a b
 empty|
 missing|@MISSING@
 EOF
-
-# SKILL.md wiring: the render call passes --session and no control paths.
-R6_LINE="$(grep -F 'render-final-report.js' "$SKILL_MD" | head -1)"
-check_contains "C9-6h: SKILL render-final-report call passes --session" "--session" "$R6_LINE"
-check_not_contains "C9-6h: SKILL render-final-report call passes no control path" "<CONTROL_DIR>/" "$R6_LINE"
 
 echo ""
 echo "=== Results ==="

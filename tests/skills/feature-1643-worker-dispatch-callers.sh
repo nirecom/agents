@@ -350,22 +350,6 @@ group_shared_exit_codes
 group_shared_payload_location
 case_end
 
-# Group E (#2762) — commit-push is always dispatched in the background (WD-CP).
-. "$SCRIPT_CHECKOUT_ROOT/tests/skills/feature-1643-worker-dispatch-callers/commit-push-background.sh"
-
-case_begin "commit-push-background-dispatch" "skills/_shared/worker-dispatch.md"
-group_wd_cp_block
-group_wd_cp_matcher_probe
-group_wd_bg_unmixed
-group_shared_size
-case_end
-
-case_begin "commit-push-dispatch-commit-timeout" "skills/_shared/commit-push-dispatch.md"
-group_cp_dispatch_section
-group_cp_outcome_commit_timeout
-group_handoff_blocked_list
-case_end
-
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"
 exit $((FAIL > 0 ? 1 : 0))

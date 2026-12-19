@@ -75,7 +75,9 @@ here so that it is a decision rather than drift:
   `check-plans-dir-isolation` gate judges every `tests/*.sh` blob of the index when one is staged;
   neither fits the staged snapshot, so both still read the index per file. The
   `check-migration-blocks` gate takes the snapshot's blobs through the `readStaged` option that
-  `checks/agents-repo-gates.js` hands every gate.
+  `checks/agents-repo-gates.js` hands every gate; the `check-md-contracts` gate takes them the same
+  way and reads every other path of the index view from the working tree, or from the index when
+  the working copy differs.
 
 ## Repository visibility
 

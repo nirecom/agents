@@ -1,12 +1,11 @@
 #!/bin/bash
 # tests/bin/feature-1886-final-report-notes-compression.sh
-# Tests: bin/render-final-report.js, bin/render-final-report/notes.js, skills/session-close/SKILL.md, skills/_shared/final-report-emission.md, rules/mid-workflow-findings.md, skills/worktree-end/SKILL.md
-# Tags: final-report, notes-compression, severity, render-cli, prompt-contract, TL2, scope:issue-specific
+# Tests: bin/render-final-report.js, bin/render-final-report/notes.js
+# Tags: final-report, notes-compression, severity, render-cli, TL2, scope:issue-specific
 # #1886: Final Report notes compress to title lines except `<!-- severity: high -->` entries; #2904 drops the
 # `compressed:` summary and keeps one pointer line (`full text: <backup path>`) only when something is omitted.
 # Pins under-compression (constant bounds from COMPRESSED_LIST_MAX / TITLE_MAX_CHARS on 30/300 entries) and
 # over-compression (high kept). The pointer line is exempt from the per-line bound; it has a path-relative bound.
-# Prompt half greps the WORKTREE copies (LOCAL_*): session-close SC-6 emission scope, worktree-end WE-10 wiring.
 # TL3 gap: real /session-close, /worktree-end and Stop-hook runs are not exercised; mitigated at
 # WORKFLOW_USER_VERIFIED preflight (bin/check-verification-gate.sh category: skill-orchestration).
 
@@ -20,10 +19,6 @@ SCRIPT_CHECKOUT_ROOT_NODE="$(node_path "$SCRIPT_CHECKOUT_ROOT")"
 
 RENDER_JS="${SCRIPT_CHECKOUT_ROOT}/bin/render-final-report.js"
 NOTES_JS="${SCRIPT_CHECKOUT_ROOT}/bin/render-final-report/notes.js"
-LOCAL_SESSION_CLOSE_MD="${SCRIPT_CHECKOUT_ROOT}/skills/session-close/SKILL.md"
-LOCAL_EMISSION_MD="${SCRIPT_CHECKOUT_ROOT}/skills/_shared/final-report-emission.md"
-LOCAL_MIDWF_MD="${SCRIPT_CHECKOUT_ROOT}/rules/mid-workflow-findings.md"
-LOCAL_WORKTREE_END_MD="${SCRIPT_CHECKOUT_ROOT}/skills/worktree-end/SKILL.md"
 LOCAL_APPEND_JS="${SCRIPT_CHECKOUT_ROOT}/bin/worktree-notes-append.js"
 RWT="${SCRIPT_CHECKOUT_ROOT}/bin/run-with-timeout.sh"
 
@@ -297,7 +292,7 @@ test_no_token_leak() {
 }
 
 # ============================================================================
-# E. Prompt contract (worktree copies — LOCAL_*, not the deployed ~/.claude)
+# E. Module existence and size
 # ============================================================================
 
 # assert_max_lines <label> <file> <max>
@@ -320,93 +315,7 @@ test_notes_module_exists() {
     fi
 }
 
-test_session_close_size() {
-    assert_max_lines "session_close_size" "$LOCAL_SESSION_CLOSE_MD" 200
-}
-
-# SC-6 block only: a reference sitting in some other step must not pass.
-sc6_block() {
-    awk '/^## SC-6 /{f=1} f && /^## SC-7/{exit} f' "$LOCAL_SESSION_CLOSE_MD" 2>/dev/null
-}
-
-test_sc6_points_at_emission_contract() {
-    local b; b="$(sc6_block)"
-    if [ -z "$b" ]; then fail "sc6_points_at_emission_contract: SC-6 block not found"; return; fi
-    if printf '%s' "$b" | grep -qF 'skills/_shared/final-report-emission.md'; then
-        pass "sc6_points_at_emission_contract: SC-6 references the shared emission contract"
-    else
-        fail "sc6_points_at_emission_contract: SC-6 has no pointer to skills/_shared/final-report-emission.md"
-    fi
-}
-
-# The old inline wording contradicts the new contract (severity:high bodies and
-# machine-generated summary fields must stay untranslated); it must be gone.
-test_sc6_stale_translate_wording_removed() {
-    local b; b="$(sc6_block)"
-    if [ -z "$b" ]; then fail "sc6_stale_translate_wording_removed: SC-6 block not found"; return; fi
-    if printf '%s' "$b" | grep -qi 'translate the body text'; then
-        fail "sc6_stale_translate_wording_removed: stale 'translate the body text' still in SC-6"
-    else
-        pass "sc6_stale_translate_wording_removed: stale inline translation wording gone"
-    fi
-}
-
-test_emission_contract_four_scopes() {
-    local f="$LOCAL_EMISSION_MD" missing=""
-    if [ ! -f "$f" ]; then
-        fail "emission_contract_four_scopes: skills/_shared/final-report-emission.md missing (pending write-code)"
-        return
-    fi
-    # (1) verbatim scope
-    grep -qi 'verbatim' "$f" || missing="${missing} verbatim-scope"
-    # (2) CONV_LANG scope
-    grep -q 'CONV_LANG' "$f" || missing="${missing} CONV_LANG-scope"
-    # (3) severity:high excluded from translation
-    grep -i 'severity' "$f" | grep -qiE 'translat|verbatim|original' \
-        || missing="${missing} severity-high-translation-exclusion"
-    # (4) C15: summary-line counts + path stay as-is
-    grep -iE 'full text|path' "$f" | grep -qiE 'translat|verbatim|as-is|unchanged|original' \
-        || missing="${missing} summary-path-not-translated"
-    if [ -z "$missing" ]; then
-        pass "emission_contract_four_scopes: all four scopes documented"
-    else
-        fail "emission_contract_four_scopes: missing:${missing}"
-    fi
-}
-
-test_midworkflow_rule_wires_cli_and_severity() {
-    local f="$LOCAL_MIDWF_MD" problems=""
-    if [ ! -f "$f" ]; then fail "midworkflow_rule_wires_cli_and_severity: rule file missing"; return; fi
-    grep -qF 'worktree-notes-append.js' "$f" || problems="${problems} no-append-cli"
-    grep -qF 'high|low|none' "$f" || problems="${problems} no-severity-values"
-    # SSOT: the three severity conditions live in skills/issue-create/SKILL.md and
-    # must NOT be transcribed here (rules/prompt.md 3.1).
-    grep -qi 'Security breach' "$f" && problems="${problems} severity-conditions-transcribed"
-    grep -qi 'Primary feature rendered completely unusable' "$f" \
-        && problems="${problems} severity-conditions-transcribed-2"
-    if [ -z "$problems" ]; then
-        pass "midworkflow_rule_wires_cli_and_severity: CLI + severity values present, conditions not copied"
-    else
-        fail "midworkflow_rule_wires_cli_and_severity:${problems}"
-    fi
-}
-
-# WE-10 is the largest producer of BugsFound entries. If it is not wired to the
-# rule, severity tags never fire and compression degrades to "compress all".
-test_we10_wired_to_rule() {
-    local b
-    b="$(awk '/^### WE-10 /{f=1} f && /^### WE-11/{exit} f' "$LOCAL_WORKTREE_END_MD" 2>/dev/null)"
-    if [ -z "$b" ]; then fail "we10_wired_to_rule: WE-10 block not found"; return; fi
-    if printf '%s' "$b" | grep -qF 'rules/mid-workflow-findings.md'; then
-        pass "we10_wired_to_rule: WE-10 block references rules/mid-workflow-findings.md"
-    else
-        fail "we10_wired_to_rule: WE-10 block has no reference to rules/mid-workflow-findings.md"
-    fi
-}
-
-test_midworkflow_size() { assert_max_lines "midworkflow_size" "$LOCAL_MIDWF_MD" 100; }
 test_append_cli_size() { assert_max_lines "append_cli_size" "$LOCAL_APPEND_JS" 300; }
-test_worktree_end_size() { assert_max_lines "worktree_end_size" "$LOCAL_WORKTREE_END_MD" 200; }
 
 # ============================================================================
 run_all() {
@@ -419,15 +328,7 @@ run_all() {
     test_fail_open_missing_file
     test_thirteen_headings_survive
     test_no_token_leak
-    test_session_close_size
-    test_sc6_points_at_emission_contract
-    test_sc6_stale_translate_wording_removed
-    test_emission_contract_four_scopes
-    test_midworkflow_rule_wires_cli_and_severity
-    test_we10_wired_to_rule
-    test_midworkflow_size
     test_append_cli_size
-    test_worktree_end_size
 }
 
 run_all

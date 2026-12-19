@@ -1,9 +1,9 @@
 #!/bin/bash
 # tests/bin/feature-1257-session-close-wf-meta.sh
-# Tests: bin/session-close-build-env.js, bin/issue-close-write-outcome.js, skills/session-close/SKILL.md
+# Tests: bin/session-close-build-env.js, bin/issue-close-write-outcome.js
 # Tags: session-close, wf-meta, env-json, outcome, scope:issue-specific, feature-2434, control-dir
 # Issue #1257 — /session-close WF-META path (no PR/worktree): --wf-meta in build-env writes empty
-# PR fields, in issue-close-write-outcome writes skipped_wf_meta; S1-S5 pin the SKILL.md path.
+# PR fields, in issue-close-write-outcome writes skipped_wf_meta.
 # #2434 (N-series): build-env derives its env file under <WORKFLOW_STATE_DIR>/<sid>.control/.
 # L3 gap: a real /session-close on a WF-META session (SC-1 ordering, "(none)" PR fields, no gh
 # call, finalize skipped) needs a claude -p E2E gated on RUN_TL3.
@@ -19,7 +19,6 @@ fi
 
 BUILD_ENV_JS="${_SCRIPT_CHECKOUT_ROOT_NODE}/bin/session-close-build-env.js"
 WRITE_OUTCOME_JS="${_SCRIPT_CHECKOUT_ROOT_NODE}/bin/issue-close-write-outcome.js"
-SKILL_MD="${SCRIPT_CHECKOUT_ROOT}/skills/session-close/SKILL.md"
 
 PASS=0
 FAIL=0
@@ -316,104 +315,6 @@ test_T7_build_env_normal_mode_regression() {
     fi
 }
 
-# ============ S-series: Static SKILL.md structural tests ============
-
-test_S1_wf_meta_detection_before_confirm_off() {
-    if [ ! -f "$SKILL_MD" ]; then
-        skip "S1_wf_meta_detection_before_confirm_off (SKILL.md missing)"
-        return
-    fi
-    # #2527: one route CLI (recorded delivery path) decides wf-meta / pull_request / direct;
-    # the live confirm-off ENFORCE_WORKTREE probe must no longer pick the route.
-    if ! grep -qF "session-close-detect-route.js --session" "$SKILL_MD"; then
-        fail "S1_wf_meta_detection_before_confirm_off: SKILL.md lacks 'session-close-detect-route.js --session'"
-    elif grep -q "confirm-off.*ENFORCE_WORKTREE\|ENFORCE_WORKTREE.*confirm-off" "$SKILL_MD"; then
-        fail "S1_wf_meta_detection_before_confirm_off: SKILL.md still routes on live confirm-off ENFORCE_WORKTREE"
-    else
-        pass "S1_wf_meta_detection_before_confirm_off: route comes from session-close-detect-route.js, no live confirm-off"
-    fi
-}
-
-test_S2_skill_md_contains_build_env_wf_meta_call() {
-    if [ ! -f "$SKILL_MD" ]; then
-        skip "S2_skill_md_contains_build_env_wf_meta_call (SKILL.md missing)"
-        return
-    fi
-    if grep -qF "session-close-build-env.js --wf-meta" "$SKILL_MD"; then
-        pass "S2_skill_md_contains_build_env_wf_meta_call: SKILL.md contains 'session-close-build-env.js --wf-meta'"
-    else
-        fail "S2_skill_md_contains_build_env_wf_meta_call: 'session-close-build-env.js --wf-meta' not found in SKILL.md"
-    fi
-}
-
-test_S3_write_outcome_wf_meta_before_issue_close_finalize() {
-    if [ ! -f "$SKILL_MD" ]; then
-        skip "S3_write_outcome_wf_meta_before_issue_close_finalize (SKILL.md missing)"
-        return
-    fi
-    # issue-close-write-outcome.js --wf-meta call must appear before /issue-close-finalize
-    # #1307: anchor on the real invocation ("issue-close-finalize --from-session"), not the
-    # bare "/issue-close-finalize" — the bare form also matches SKILL.md prose (e.g. "never
-    # invokes /issue-close-finalize"), which could resolve to a line before the outcome call.
-    local outcome_wf_meta_line finalize_line
-    outcome_wf_meta_line="$(grep -n "issue-close-write-outcome.js --wf-meta" "$SKILL_MD" 2>/dev/null | head -1 | cut -d: -f1)"
-    finalize_line="$(grep -n "issue-close-finalize --from-session" "$SKILL_MD" 2>/dev/null | head -1 | cut -d: -f1)"
-    if [ -z "$outcome_wf_meta_line" ]; then
-        fail "S3_write_outcome_wf_meta_before_issue_close_finalize: 'issue-close-write-outcome.js --wf-meta' not found in SKILL.md"
-        return
-    fi
-    if [ -z "$finalize_line" ]; then
-        fail "S3_write_outcome_wf_meta_before_issue_close_finalize: '/issue-close-finalize' not found in SKILL.md"
-        return
-    fi
-    if [ "$outcome_wf_meta_line" -lt "$finalize_line" ]; then
-        pass "S3_write_outcome_wf_meta_before_issue_close_finalize: --wf-meta outcome (line $outcome_wf_meta_line) before /issue-close-finalize (line $finalize_line)"
-    else
-        fail "S3_write_outcome_wf_meta_before_issue_close_finalize: --wf-meta outcome (line $outcome_wf_meta_line) must precede /issue-close-finalize (line $finalize_line)"
-    fi
-}
-
-test_S4_skill_md_has_skipped_wf_meta_and_kept_open() {
-    if [ ! -f "$SKILL_MD" ]; then
-        skip "S4_skill_md_has_skipped_wf_meta_and_kept_open (SKILL.md missing)"
-        return
-    fi
-    local has_skipped has_kept
-    grep -qF "skipped_wf_meta" "$SKILL_MD" && has_skipped=1 || has_skipped=0
-    grep -qF "kept open (planning session)" "${SCRIPT_CHECKOUT_ROOT}/hooks/lib/final-report-schema.js" && has_kept=1 || has_kept=0
-    if [ "$has_skipped" = "1" ] && [ "$has_kept" = "1" ]; then
-        pass "S4_skill_md_has_skipped_wf_meta_and_kept_open: both 'skipped_wf_meta' and 'kept open (planning session)' found"
-    elif [ "$has_skipped" = "0" ] && [ "$has_kept" = "0" ]; then
-        fail "S4_skill_md_has_skipped_wf_meta_and_kept_open: neither 'skipped_wf_meta' nor 'kept open (planning session)' found"
-    elif [ "$has_skipped" = "0" ]; then
-        fail "S4_skill_md_has_skipped_wf_meta_and_kept_open: 'skipped_wf_meta' not found in SKILL.md"
-    else
-        fail "S4_skill_md_has_skipped_wf_meta_and_kept_open: 'kept open (planning session)' not found in SKILL.md"
-    fi
-}
-
-test_S5_skill_md_rules_mention_wf_meta_and_finalize() {
-    if [ ! -f "$SKILL_MD" ]; then
-        skip "S5_skill_md_rules_mention_wf_meta_and_finalize (SKILL.md missing)"
-        return
-    fi
-    # Rules section must mention both WF-META and issue-close-finalize together
-    local rules_section
-    rules_section="$(awk '/^## Rules/,0' "$SKILL_MD" 2>/dev/null)"
-    local has_wf_meta has_finalize
-    echo "$rules_section" | grep -qiE "wf.meta|WF_META|wf_meta" && has_wf_meta=1 || has_wf_meta=0
-    echo "$rules_section" | grep -qF "issue-close-finalize" && has_finalize=1 || has_finalize=0
-    if [ "$has_wf_meta" = "1" ] && [ "$has_finalize" = "1" ]; then
-        pass "S5_skill_md_rules_mention_wf_meta_and_finalize: Rules section references both WF-META and issue-close-finalize"
-    elif [ "$has_wf_meta" = "0" ] && [ "$has_finalize" = "0" ]; then
-        fail "S5_skill_md_rules_mention_wf_meta_and_finalize: Rules section lacks both WF-META and issue-close-finalize references"
-    elif [ "$has_wf_meta" = "0" ]; then
-        fail "S5_skill_md_rules_mention_wf_meta_and_finalize: Rules section lacks WF-META reference"
-    else
-        fail "S5_skill_md_rules_mention_wf_meta_and_finalize: Rules section lacks issue-close-finalize reference"
-    fi
-}
-
 # ============ N-series (#2434): --session derives the env file under <wf>/<sid>.control/ ============
 
 # sc_build_env <args...> — run build-env from a neutral cwd; sets SC_RC and SC_OUT.
@@ -534,19 +435,6 @@ test_N7_build_env_normal_mode_session_no_stray_file() {
     pass "N7_normal_session: --session in normal mode writes only the derived path (rc=$SC_RC)"
 }
 
-test_S6_skill_md_build_env_calls_pass_session_only() {
-    if [ ! -f "$SKILL_MD" ]; then skip "S6_skill_md_build_env_session (SKILL.md missing)"; return; fi
-    local lines bad
-    lines="$(grep -F "session-close-build-env.js" "$SKILL_MD")"
-    if [ -z "$lines" ]; then fail "S6_skill_md_build_env_session: no build-env invocation in SKILL.md"; return; fi
-    bad="$(printf '%s\n' "$lines" | grep -vF -- "--session" || true)"
-    if [ -n "$bad" ]; then fail "S6_skill_md_build_env_session: invocation without --session: $bad"; return; fi
-    if printf '%s\n' "$lines" | grep -qF "final-report-env.json"; then
-        fail "S6_skill_md_build_env_session: an invocation still passes the control-file path"; return
-    fi
-    pass "S6_skill_md_build_env_session: every build-env invocation passes --session and no control path"
-}
-
 # ============ Run all tests ============
 
 test_T1_build_env_wf_meta_exit0_and_json
@@ -556,11 +444,6 @@ test_T4_write_outcome_wf_meta_multi
 test_T5_write_outcome_wf_meta_empty
 test_T6_build_env_wf_meta_pr_fields_empty
 test_T7_build_env_normal_mode_regression
-test_S1_wf_meta_detection_before_confirm_off
-test_S2_skill_md_contains_build_env_wf_meta_call
-test_S3_write_outcome_wf_meta_before_issue_close_finalize
-test_S4_skill_md_has_skipped_wf_meta_and_kept_open
-test_S5_skill_md_rules_mention_wf_meta_and_finalize
 test_N1_build_env_wf_meta_session_derives_control_path
 test_N2_build_env_legacy_derived_path_accepted
 test_N3_build_env_legacy_plans_basename_redirected
@@ -568,7 +451,6 @@ test_N4_build_env_rejects_foreign_paths
 test_N5_build_env_session_with_other_sid_path_rejected
 test_N6_build_env_invalid_or_missing_sid_rejected
 test_N7_build_env_normal_mode_session_no_stray_file
-test_S6_skill_md_build_env_calls_pass_session_only
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"

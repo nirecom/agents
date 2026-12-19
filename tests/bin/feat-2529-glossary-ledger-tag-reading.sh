@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # tests/bin/feat-2529-glossary-ledger-tag-reading.sh
-# Tests: bin/concern-ledger, bin/lib/concern-ledger/drift-tag.sh, bin/lib/concern-ledger/parse.sh, bin/lib/concern-ledger/finalize.sh, hooks/workflow-state/glossary-check/scope.js, skills/_shared/glossary-drift-check.md
+# Tests: bin/concern-ledger, bin/lib/concern-ledger/drift-tag.sh, bin/lib/concern-ledger/parse.sh, bin/lib/concern-ledger/finalize.sh, hooks/workflow-state/glossary-check/scope.js
 # Tags: TL1, TL2, concern-ledger, glossary, glossary-drift, ledger-tag, issue-2529, scope:issue-specific, pwsh-not-required
 # #2529 T8-8..15 except T8-11: how the tag is read — list-drift, untagged mentions, grammar,
-# the format-to-stage map, parsers, prompt directives, after ESCALATE. Split from
+# the format-to-stage map, parsers, after ESCALATE. Split from
 # feat-2529-glossary-ledger-tag.sh (which keeps T8-11) on the time budget.
 # TL3 gap (what this test does NOT catch):
 # - a live reviewer/planner emitting the tag.
-# Closest-to-action mitigation: static-directives pins the prompt text that asks for it.
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -49,11 +48,6 @@ case_end
 # T8-13: the tag survives each parser wherever it sits in the text.
 case_begin "tag-survives-parsers" "bin/lib/concern-ledger/parse.sh"
 . "$LT_PARTS/parse-position.sh"
-case_end
-
-# T8-14: the prompt directives that make planners and reviewers use the tag.
-case_begin "prompt-directives" "skills/_shared/glossary-drift-check.md"
-. "$LT_PARTS/static-directives.sh"
 case_end
 
 # T8-15: after ESCALATE removes the ledger, the tag still rides the JSON.

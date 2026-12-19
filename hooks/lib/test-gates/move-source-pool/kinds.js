@@ -13,6 +13,7 @@ const { keysOf } = require("../self-impl-judge");
 const { harnessMode, missingHarness, captured } = require("../frontmatter/staged");
 const { isTestEntrypoint } = require("../frontmatter/rules");
 const { normalizeContent } = require("../frontmatter/content");
+const PR = require("../prose-read");
 
 const dropDot = (t) => (t.startsWith("./") ? t.slice(2) : t);
 
@@ -74,4 +75,10 @@ function fm(src, root) {
   return { harnessless, selfImpl: hk && ak ? lost(hk, ak) : [] };
 }
 
-module.exports = { lm, cm, fm };
+// pr(src) -> [[key, n]]: the prose-read finding keys (prose-read.js keyOf) the source lost.
+function pr(src) {
+  const keys = (file) => (file ? PR.findingsOf(file, src.rel) || [] : []).map(PR.keyOf);
+  return lost(keys(src.head), keys(src.after));
+}
+
+module.exports = { lm, cm, fm, pr };

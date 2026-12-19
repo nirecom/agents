@@ -72,19 +72,4 @@ assert_eq "W-8 the module never opts into shell:true" "0" \
 # stale silently; this row makes the drift a failure instead.
 assert_eq "W-9 codegraph-boundary.js still bounds the binary at STATUS_TIMEOUT_MS = 60000" "1" \
     "$(grep -c 'STATUS_TIMEOUT_MS = 60000' "$boundary" 2>/dev/null || true)"
-
-# W-10..W-13 — the docs half of the fix. The operator-facing verification step
-# is part of the resolution contract: a runbook that still says "run
-# `codegraph --version`" teaches the exact check that passes in PowerShell while
-# spawnSync fails, which is the defect. Absence AND presence are both asserted:
-# deleting the old row without adding the new one would satisfy only one.
-local ops="$SCRIPT_CHECKOUT_ROOT/docs/ops/codegraph.md"
-assert_eq "W-10 the bare shell-mediated \`codegraph --version\` check is gone from Verifying the setup" "0" \
-    "$(grep -c '^| Binary | `codegraph --version` |' "$ops" 2>/dev/null || true)"
-assert_eq "W-11 the docs verify through spawnShimmedCli instead" "1" \
-    "$(grep -c "spawnShimmedCli('codegraph',\['--version'\]" "$ops" 2>/dev/null || true)"
-assert_eq "W-12 the documented check judges on r.error, not on ENOENT alone" "0" \
-    "$(grep -c "r.error.code === 'ENOENT'" "$ops" 2>/dev/null || true)"
-assert_eq "W-13 the implementation map names the shim resolver" "1" \
-    "$(grep -c 'hooks/lib/spawn-shimmed-cli.js)' "$ops" 2>/dev/null || true)"
 }

@@ -298,27 +298,6 @@ group_derived() {
 # The loop, the LLM judgement and the AskUserQuestion stay in main.
 # ===========================================================================
 group_caller() {
-    local skill="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-finalize/SKILL.md"
-    if [ ! -f "$skill" ]; then
-        fail "caller/skill-present" "missing: skills/issue-close-finalize/SKILL.md"
-        return
-    fi
-    pass "caller/skill-present"
-    if grep -q 'AskUserQuestion' "$skill"; then
-        pass "caller/askuserquestion-stays-in-main"
-    else
-        fail "caller/askuserquestion-stays-in-main" "G.5-2 must remain in SKILL.md"
-    fi
-    if grep -q 'worker-dispatch' "$skill"; then
-        pass "caller/uses-worker-dispatch-protocol"
-    else
-        fail "caller/uses-worker-dispatch-protocol" "SKILL.md does not dispatch through worker-dispatch"
-    fi
-    if grep -q 'issue-close-finalize-worker' "$skill"; then
-        fail "caller/no-llm-subagent-reference" "SKILL.md still names the retired LLM subagent"
-    else
-        pass "caller/no-llm-subagent-reference"
-    fi
     if [ -e "$SCRIPT_CHECKOUT_ROOT/agents/issue-close-finalize-worker.md" ]; then
         fail "caller/agent-md-retired" "agents/issue-close-finalize-worker.md still exists"
     else

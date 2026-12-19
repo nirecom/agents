@@ -33,3 +33,8 @@ jobs:
         env:
           AGENTS_MAIN_ROOT: ${{ github.workspace }}
         run: bash bin/check-root-names.sh
+
+      - name: Check md contracts (prompt and doc values against their code SSOT)
+        env:
+          AGENTS_MAIN_ROOT: ${{ github.workspace }}
+        run: bash bin/check-md-contracts.sh

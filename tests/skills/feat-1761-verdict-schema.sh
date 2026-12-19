@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/skills/feat-1761-verdict-schema.sh
-# Tests: skills/issue-create/scripts/make-empty-verdict.sh, agents/issue-create-survey-worker.md, skills/_shared/issue-verdict-cascade.md, bin/github-issues/review-survey-verdict-codex.sh
+# Tests: skills/issue-create/scripts/make-empty-verdict.sh, bin/github-issues/review-survey-verdict-codex.sh
 # Tags: issue-create, verdict, schema-v3, survey-artifact, scope:issue-specific, pwsh-not-required, TL1
 # TL3 gap (what this test does NOT catch):
 # - The real survey sub-agent actually emitting schema v3 (LLM output, not shell-testable).
@@ -16,8 +16,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 MEV="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/scripts/make-empty-verdict.sh"
 RS="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
-WORKER_MD="$SCRIPT_CHECKOUT_ROOT/agents/issue-create-survey-worker.md"
-CASCADE_MD="$SCRIPT_CHECKOUT_ROOT/skills/_shared/issue-verdict-cascade.md"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 
 PASS=0; FAIL=0
@@ -253,50 +251,6 @@ else
     STRAY=$(ls "$WORK"/idem.json.* 2>/dev/null | tr '\n' ' ')
     if [ -z "$STRAY" ]; then pass "E19-no-temp-left-behind"
     else fail "E19-no-temp-left-behind" "temp artifacts left next to the output: $STRAY"; fi
-fi
-
-echo ""
-echo "=== S6: the worker prompt documents schema v3 ==="
-
-if [ ! -f "$WORKER_MD" ]; then
-    fail "E11-worker-schema-keys" "agents/issue-create-survey-worker.md not found"
-else
-    missing=""
-    for k in $TOP_KEYS; do
-        grep -qF "\"$k\"" "$WORKER_MD" || missing="${missing:+$missing }$k"
-    done
-    if [ -z "$missing" ]; then pass "E11-worker-schema-keys"
-    else fail "E11-worker-schema-keys" "RED-EXPECTED: worker.md schema example lacks: $missing"; fi
-
-    CAND_KEYS="relation_status parent_number parent_is_meta has_sub_issues"
-    missing=""
-    for k in $CAND_KEYS; do
-        grep -qF "\"$k\"" "$WORKER_MD" || missing="${missing:+$missing }$k"
-    done
-    if [ -z "$missing" ]; then pass "E12-worker-candidate-relation-keys"
-    else fail "E12-worker-candidate-relation-keys" "RED-EXPECTED: worker.md candidate schema lacks: $missing"; fi
-
-    if grep -qF "issue-verdict-cascade.md" "$WORKER_MD"; then pass "E13-worker-references-cascade-ssot"
-    else fail "E13-worker-references-cascade-ssot" "RED-EXPECTED: worker.md does not reference the cascade SSOT"; fi
-fi
-
-echo ""
-echo "=== S4: cascade SSOT file exists and carries IC-C1..IC-C4 ==="
-
-if [ ! -f "$CASCADE_MD" ]; then
-    fail "E14-cascade-ssot-exists" "RED-EXPECTED: skills/_shared/issue-verdict-cascade.md not yet created"
-    fail "E15-cascade-under-100-lines" "RED-EXPECTED: skills/_shared/issue-verdict-cascade.md not yet created"
-else
-    missing=""
-    for k in IC-C1 IC-C2 IC-C3 IC-C4; do
-        grep -qF "$k" "$CASCADE_MD" || missing="${missing:+$missing }$k"
-    done
-    if [ -z "$missing" ]; then pass "E14-cascade-ssot-exists"
-    else fail "E14-cascade-ssot-exists" "cascade SSOT missing rules: $missing"; fi
-
-    LN=$(wc -l < "$CASCADE_MD" | tr -d ' ')
-    if [ "$LN" -le 100 ]; then pass "E15-cascade-under-100-lines ($LN)"
-    else fail "E15-cascade-under-100-lines" "cascade SSOT is $LN lines (WARN threshold 100, rules/coding/file-split.md)"; fi
 fi
 
 echo ""

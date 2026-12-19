@@ -12,7 +12,7 @@ const REPO = path.join(__dirname, "..", "..", "..");
 const SECTIONS = ["enforce-worktree", "settings-effort-unstage", "worktree-gitlink-unstage", "code-lang", "sh-exec-bit",
   "prompt-extraction", "tests-frontmatter", "agents-repo-gates", "comment-block-size", "repo-visibility", "env-file-block",
   "outbound-scan"];
-// [cliPath, Node module path, marker name] of the six agents-repo gates, in call order.
+// [cliPath, Node module path, marker name] of the seven agents-repo gates, in call order.
 const GATES = [
   ["bin/check-on-demand-rules.sh", "bin/lib/check-on-demand-rules.js", "check-on-demand-rules"],
   ["bin/check-session-id-ssot.sh", "bin/check-session-id-ssot/main.js", "check-session-id-ssot"],
@@ -20,6 +20,7 @@ const GATES = [
   ["bin/check-plans-artifacts", "bin/check-plans-artifacts", "check-plans-artifacts"],
   ["bin/check-plans-dir-isolation.sh", "bin/check-plans-dir-isolation/main.js", "check-plans-dir-isolation"],
   ["bin/check-root-names.sh", "bin/check-root-names/main.js", "check-root-names"],
+  ["bin/check-md-contracts.sh", "bin/check-md-contracts/main.js", "check-md-contracts"],
 ];
 const GATE_MARKERS = GATES.map(([, , n]) => `agents-repo-gate-${n}`);
 const AGENTS_SEQUENCE = [...SECTIONS.slice(0, 8), ...GATE_MARKERS, ...SECTIONS.slice(8)];

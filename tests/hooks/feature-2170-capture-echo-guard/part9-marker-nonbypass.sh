@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: hooks/block-capture-echo.js, hooks/lib/session-markers.js, docs/architecture/claude-code/marker-bypass-contract.md
+# Tests: hooks/block-capture-echo.js, hooks/lib/session-markers.js
 # Tags: capture-echo-guard, marker-bypass, session-markers, protection-fix, scope:issue-specific, pwsh-not-required
 # Serial: no
 
@@ -101,15 +101,5 @@ done
 # unconditional); they must never appear in executable text.
 code_hits="$(grep -v -E '^\s*(//|/\*|\*)' "$HOOK" | grep -c -E 'workflow-off|worktree-off' || true)"
 assert_eq "G-4-marker-names-absent-from-executable-lines" "0" "$code_hits"
-
-# --- G-5: the contract doc still classifies this hook as No/No --------------------
-DOC="$SCRIPT_CHECKOUT_ROOT/docs/architecture/claude-code/marker-bypass-contract.md"
-row="$(grep -F 'block-capture-echo.js' "$DOC" | head -1 | tr -d ' *')"
-case "$row" in
-    *"|No|No|"*) got="no-no" ;;
-    "") got="ROW_MISSING" ;;
-    *) got="$row" ;;
-esac
-assert_eq "G-5-contract-doc-row-is-no-no" "no-no" "$got"
 
 finish

@@ -1,6 +1,7 @@
 {
   "rules": [
     {"repo":"agents","glob":"bin/check-root-names/**","allow":["SCRIPT_CHECKOUT_ROOT","AGENTS_MAIN_ROOT","TARGET_MAIN_ROOT","TARGET_CHECKOUT_ROOT"],"sourced":false,"reason":"the gate and this table spell all four names"},
+    {"repo":"agents","glob":"bin/check-md-contracts/*","allow":["SCRIPT_CHECKOUT_ROOT","AGENTS_MAIN_ROOT"],"sourced":false,"reason":"the wrapper passes SCRIPT_CHECKOUT_ROOT on, and the expected literals are command lines written in prompt files, which spell AGENTS_MAIN_ROOT"},
     {"repo":"agents","glob":"profile-snippet.sh","allow":["AGENTS_MAIN_ROOT"],"sourced":true,"reason":"read with source by another tracked script"},
     {"repo":"agents","glob":"bin/calibrate-test-parallelism/*","allow":["SCRIPT_CHECKOUT_ROOT"],"sourced":true,"reason":"every shell file of this directory is read with source by another tracked script"},
     {"repo":"agents","glob":"bin/github-issues/wip-state.sh","allow":["SCRIPT_CHECKOUT_ROOT"],"sourced":true,"reason":"read with source by another tracked script"},

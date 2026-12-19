@@ -65,7 +65,7 @@ rule_has_unless() {
 }
 
 ROWS=0
-ROWS_EXPECTED=51  # inventory 18 + detection coverage 23 + contract-precedence CP2 10 (#2460, #3275).
+ROWS_EXPECTED=33  # detection coverage 23 + contract-precedence CP2 10 (#2460, #3275).
 
 PART_DIR="$SCRIPT_CHECKOUT_ROOT/tests/skills/feature-2263-subagent-dispatch-prompts"
 . "$PART_DIR/inventory.sh"

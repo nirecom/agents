@@ -1,9 +1,8 @@
 #!/bin/bash
 # tests/bin/fix-1195-supervisor-md-procedure-extraction.sh
-# Tests: bin/supervisor-check-session-active, bin/supervisor-finalize-verify, bin/supervisor-parse-codex, agents/supervisor.md
+# Tests: bin/supervisor-check-session-active, bin/supervisor-finalize-verify, bin/supervisor-parse-codex
 # Tags: supervisor, scope:issue-specific
-# L3 gap: a live Stop-hook -> supervisor-guard -> supervisor agent flow (supervisor.md bin/ refs, finalize-verify timing in Phase 3).
-# Closest-to-action mitigation: skill-orchestration category in bin/check-verification-gate.sh.
+# L3 gap: a live Stop-hook -> supervisor-guard -> supervisor agent flow (finalize-verify timing in Phase 3). Mitigation: skill-orchestration category in bin/check-verification-gate.sh.
 
 set -u
 
@@ -19,7 +18,6 @@ fi
 CHECK_SESSION="$SCRIPT_CHECKOUT_ROOT/bin/supervisor-check-session-active"
 FINALIZE_VERIFY="$SCRIPT_CHECKOUT_ROOT/bin/supervisor-finalize-verify"
 PARSE_CODEX="$SCRIPT_CHECKOUT_ROOT/bin/supervisor-parse-codex"
-SUPERVISOR_MD="$SCRIPT_CHECKOUT_ROOT/agents/supervisor.md"
 PARSE_CLOSES_ISSUES_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/parse-closes-issues.js"
 CODEX_PARSE_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/codex-review-parse.js"
 
@@ -492,65 +490,6 @@ run_c14() {
 # D — agents/supervisor.md structural
 # ---------------------------------------------------------------------------
 
-# D15: supervisor.md references bin/supervisor-check-session-active
-run_d15() {
-    local label="D15: supervisor.md references bin/supervisor-check-session-active"
-    if grep -qF 'supervisor-check-session-active' "$SUPERVISOR_MD"; then
-        pass "$label"
-    else
-        fail "$label (bin/supervisor-check-session-active not referenced in agents/supervisor.md)"
-    fi
-}
-
-# D16: supervisor.md references bin/supervisor-finalize-verify
-run_d16() {
-    local label="D16: supervisor.md references bin/supervisor-finalize-verify"
-    if grep -qF 'supervisor-finalize-verify' "$SUPERVISOR_MD"; then
-        pass "$label"
-    else
-        fail "$label (bin/supervisor-finalize-verify not referenced in agents/supervisor.md)"
-    fi
-}
-
-# D17: supervisor.md references bin/supervisor-parse-codex
-run_d17() {
-    local label="D17: supervisor.md references bin/supervisor-parse-codex"
-    if grep -qF 'supervisor-parse-codex' "$SUPERVISOR_MD"; then
-        pass "$label"
-    else
-        fail "$label (bin/supervisor-parse-codex not referenced in agents/supervisor.md)"
-    fi
-}
-
-# D18: supervisor.md does NOT contain old inline closes_issues gh-loop prose
-# The old inline prose described running "gh issue view <N> --json state --jq .state"
-# for each N in a loop — this should now live in bin/supervisor-check-session-active.
-run_d18() {
-    local label="D18: supervisor.md does NOT contain old inline gh-loop closes_issues prose"
-    # The old inline prose had this 5-step pattern:
-    # "For each N: gh issue view <N> --json state --jq .state"
-    if grep -qE 'gh issue view.*--json state.*--jq .state' "$SUPERVISOR_MD"; then
-        fail "$label (old inline gh-loop prose still present in supervisor.md)"
-    else
-        pass "$label"
-    fi
-}
-
-# D19: supervisor.md Phase 3 post-condition inline retry steps are removed
-# The old prose had inline retry steps (numbered 1/2/3) for re-reading and
-# re-verifying alert_phase and alert_armed_at — those now live in
-# bin/supervisor-finalize-verify.
-run_d19() {
-    local label="D19: Phase 3 post-condition inline retry steps removed from supervisor.md"
-    # The old inline block had this specific 3-step pattern including
-    # "Run the finalize call once more" as step 1 of the retry sequence.
-    if grep -qF 'Run the finalize call once more' "$SUPERVISOR_MD"; then
-        fail "$label (old Phase 3 inline retry steps still present in supervisor.md)"
-    else
-        pass "$label"
-    fi
-}
-
 # ---------------------------------------------------------------------------
 # Run all cases
 # ---------------------------------------------------------------------------
@@ -571,12 +510,6 @@ run_c11
 run_c12
 run_c13
 run_c14
-
-run_d15
-run_d16
-run_d17
-run_d18
-run_d19
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"

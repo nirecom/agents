@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/skills/feat-1763-confirm-gate-matrix.sh
-# Tests: skills/issue-create/scripts/eval-confirm-gate.sh, skills/issue-create/SKILL.md
+# Tests: skills/issue-create/scripts/eval-confirm-gate.sh
 # Tags: issue-create, confirm-gate, truth-table, worth-filing, table-driven, scope:issue-specific, pwsh-not-required, TL2, verdict-disputed, issue-1926, issue-2225, g0, finding-approval, bundle-approval, notes-promotion, fail-closed, issue-3198
 # TL3 gap: the skill actually raising AskUserQuestion when the script says "confirm: yes".
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: skill-orchestration.
@@ -10,7 +10,6 @@ set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GATE="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh"
-SKILL="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/SKILL.md"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 # shellcheck source=tests/lib/harness.sh
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
@@ -264,34 +263,6 @@ else
         pass "A6-missing-json-confirms"
     else
         fail "A6-missing-json-confirms" "a missing verdict file must fail-safe to confirm via G3 (rc=$RC, confirm=$CONFIRM, reasons=$REASONS)"
-    fi
-fi
-case_end
-
-echo ""
-echo "=== SKILL.md documents the gate and delegates the decision to the script ==="
-case_begin "skill-md-documents-the-gate" "skills/issue-create/SKILL.md"
-if [ ! -f "$SKILL" ]; then
-    fail "D1-skill-references-gate" "skills/issue-create/SKILL.md not found"
-    fail "D2-skill-documents-G1-G4" "skills/issue-create/SKILL.md not found"
-    fail "D3-skill-has-no-G5-bullet" "skills/issue-create/SKILL.md not found"
-else
-    if grep -qF 'eval-confirm-gate.sh' "$SKILL"; then
-        pass "D1-skill-references-gate"
-    else
-        fail "D1-skill-references-gate" "SKILL.md does not call scripts/eval-confirm-gate.sh"
-    fi
-    MISSING=""
-    for g in G1 G2 G3 G4; do grep -qE "^- $g " "$SKILL" || MISSING="$MISSING $g"; done
-    if [ -z "$MISSING" ]; then
-        pass "D2-skill-documents-G1-G4"
-    else
-        fail "D2-skill-documents-G1-G4" "gate condition bullet(s) missing:$MISSING"
-    fi
-    if ! grep -qE '^- G5 ' "$SKILL"; then
-        pass "D3-skill-has-no-G5-bullet"
-    else
-        fail "D3-skill-has-no-G5-bullet" "SKILL.md still lists the retired G5 severity gate"
     fi
 fi
 case_end
