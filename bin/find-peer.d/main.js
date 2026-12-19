@@ -3,8 +3,10 @@
 // session, or of a session id, and never guess (#2668; contract: docs/architecture/cross-session-messaging.md).
 //   find-peer --issue <N> [--role working|origin] [--repo <slug>] [--agents-file <path>]
 //   find-peer --session <sid|self> [--agents-file <path>]
-// Prints ROLE / SESSION_ID / DESTINATION / DESTINATION_KIND (kind "name" adds MATCHED_BY=entry|suffix), or REASON=<token> with exit
-// 2 usage | 3 no-holder | 4 no-origin | 5 not-in-list | 6 ambiguous | 7 forge-read-failed | 8 agents-list-required.
+//   both forms also take [--failed 0] (stage 0 was tried and its send failed) and [--probe-wait] (the re-call after probes).
+// Prints ROLE / SESSION_ID / DESTINATION / DESTINATION_KIND (kind "name" adds DESTINATION_STAGE, MATCHED_BY and, at stage 0,
+// NEXT_ON_SEND_FAILURE; see ./staged.js), or REASON=<token> with exit 2 usage | 3 no-holder, or the probes of kind "name" |
+// 4 no-origin | 5 not-in-list | 6 ambiguous | 7 forge-read-failed | 8 agents-list-required. A kind "name" stop adds STOP_REASON / USER_NOTICE.
 
 const fs = require("fs");
 const path = require("path");
@@ -16,15 +18,23 @@ const SID_RE = /^[A-Za-z0-9_-]+$/;
 const ISSUE_RE = /^[1-9][0-9]*$/;
 const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)*$/;
 const KINDS = ["session-id", "ref", "name"];
-const FLAGS = new Set(["--issue", "--role", "--repo", "--agents-file", "--session"]);
+const FLAGS = new Set(["--issue", "--role", "--repo", "--agents-file", "--session", "--failed"]);
+const FAILED_RE = /^0$/;
 
 const failure = (code, reason) => ({ code, stdout: `REASON=${reason}\n` });
 
-// parseArgs(argv) -> {o} | {usage: reason}. Each flag takes the next element as its value.
+// parseArgs(argv) -> {o} | {usage: reason}. Each flag takes the next element as its value; --probe-wait takes none.
 function parseArgs(argv) {
   const o = {};
+  let probeWait = false;
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];
+    if (flag === "--probe-wait") {
+      if (probeWait) return { usage: "repeated-argument" };
+      probeWait = true;
+      i -= 1;
+      continue;
+    }
     if (!FLAGS.has(flag)) return { usage: "unknown-argument" };
     if (i + 1 >= argv.length) return { usage: "missing-value" };
     if (o[flag] !== undefined) return { usage: "repeated-argument" };
@@ -40,7 +50,9 @@ function parseArgs(argv) {
   if (!["working", "origin"].includes(role)) return { usage: "bad-role" };
   if (o["--repo"] !== undefined && !REPO_RE.test(o["--repo"])) return { usage: "bad-repo" };
   if (o["--agents-file"] === "") return { usage: "bad-agents-file" };
-  return { o: { issue, session, role, repo: o["--repo"] || "", agentsFile: o["--agents-file"] } };
+  if (o["--failed"] !== undefined && !FAILED_RE.test(o["--failed"])) return { usage: "bad-failed" };
+  const failed = o["--failed"] === undefined ? [] : [Number(o["--failed"])];
+  return { o: { issue, session, role, repo: o["--repo"] || "", agentsFile: o["--agents-file"], failed, probeWait } };
 }
 
 // readList(file) -> {entries} | failure; the list is read only when the policy needs it.
@@ -83,8 +95,14 @@ function run(argv, deps) {
   if (found.code !== undefined) return failure(found.code, found.reason);
 
   const sid = found.sessionId;
-  const sessions = kind === "name" ? sessionsOf(deps) : null;
-  const dest = list ? resolveFromList(list.entries, kind, sid, sessions) : { destination: sid };
+  if (kind === "name") {
+    const caller = callerOf(deps, role === "self" ? sid : null);
+    return require("./staged").staged({
+      sid, role, kind, entries: list.entries, sessions: sessionsOf(deps), failed: o.failed, probeWait: o.probeWait,
+      caller, agentsFile: o.agentsFile, now: Date.now(), records: d.records,
+    });
+  }
+  const dest = list ? resolveFromList(list.entries, kind, sid, null) : { destination: sid };
   if (dest.code !== undefined) {
     const f = failure(dest.code, dest.reason);
     if (dest.hint) f.stdout += `HINT=${dest.hint}\n`;
@@ -102,6 +120,15 @@ function sessionsOf(deps) {
   if (deps === undefined) read = require("./sessions-entry").readSessionsEntries;
   else read = typeof deps.readSessionsEntries === "function" ? deps.readSessionsEntries : () => "unavailable";
   try { return read(); } catch (_) { return "unavailable"; }
+}
+
+// callerOf(deps, self) -> the calling session's id (the owner of the pending probes), or null. Injected deps are the
+// whole seam, as in sessionsOf: there only deps.callerSid counts.
+function callerOf(deps, self) {
+  if (self) return self;
+  if (deps !== undefined) return typeof deps.callerSid === "string" ? deps.callerSid : null;
+  const r = selfResult(resolveSelfViaWorkflowState);
+  return r.sessionId || null;
 }
 
 // selfResult(resolveSelf) -> {sessionId} | usage failure: no session to speak for is a caller error.

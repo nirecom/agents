@@ -101,13 +101,12 @@ call_session_start() {
             run_with_timeout 30 node "$SESSION_START" 2>/dev/null
         ))
     fi
-    [ -z "$raw" ] && return 0
-    node -e "
-try {
-  const o = JSON.parse(process.argv[1]);
-  process.stdout.write(o.additionalContext || '');
-} catch (e) {}
-" "$raw" 2>/dev/null
+    session_start_context "$raw"
+}
+
+# session_start_context <raw stdout> — the context the model receives from session-start.js; empty when none.
+session_start_context() {
+    printf '%s' "$1" | node "$_HELPERS_SCRIPT_CHECKOUT_ROOT/tests/lib/hook-context.js" session-start.js SessionStart || true
 }
 
 # Helper: spawn post-compact.js with a given CONV_LANG setting (or unset)

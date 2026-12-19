@@ -345,6 +345,26 @@
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/session-start.js\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/pm-duties-slot.js\" 1",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/pm-duties-slot.js\" 2",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/pm-duties-slot.js\" 3",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/session-start-peer-address.js\"",
+            "timeout": 5
           }
         ]
       }
@@ -418,6 +438,21 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/user-prompt-submit-issue-title.js\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/pm-duties-slot.js\" 1",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/pm-duties-slot.js\" 2",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/pm-duties-slot.js\" 3",
             "timeout": 10
           }
         ]
@@ -826,6 +861,16 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/conv-lang-reinject.js\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "ListAgents",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/post-tool-use-peer-ref.js\"",
             "timeout": 5
           }
         ]

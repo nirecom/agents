@@ -419,7 +419,7 @@ run_t17() {
 let d=''; process.stdin.on('data',c=>d+=c); process.stdin.on('end',()=>{
   let parsed;
   try { parsed = JSON.parse(d); } catch(e) { console.error('not JSON: '+d.slice(0,200)); process.exit(2); }
-  const ctx = parsed.additionalContext || '';
+  const ctx = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/hook-context.js').contextOf('session-start.js', 'SessionStart', JSON.stringify(parsed));
   if (!/drift|settings\.json|out of sync|assemble-settings/i.test(ctx)) {
     console.error('no drift warning in additionalContext: '+ctx.slice(0,300)); process.exit(3);
   }
@@ -446,10 +446,10 @@ run_t18() {
 let d=''; process.stdin.on('data',c=>d+=c); process.stdin.on('end',()=>{
   let parsed;
   try { parsed = JSON.parse(d); } catch(e) { console.error('not JSON: '+d.slice(0,200)); process.exit(2); }
-  const ctx = parsed.additionalContext || '';
-  // A 'no drift' state must NOT include the drift-warning phrasing.
-  if (/settings\.json drift detected|out of sync|run install\.ps1|assembler stale/i.test(ctx)) {
-    console.error('unexpected drift warning: '+ctx.slice(0,300)); process.exit(3);
+  const ctx = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/hook-context.js').contextOf('session-start.js', 'SessionStart', JSON.stringify(parsed));
+  // A 'no drift' state must NOT include the drift-warning phrasing; an empty context proves nothing.
+  if (!ctx || /settings\.json drift detected|out of sync|run install\.ps1|assembler stale/i.test(ctx)) {
+    console.error('no SessionStart context or unexpected drift warning: '+ctx.slice(0,300)); process.exit(3);
   }
   console.log('OK');
 });" >/dev/null 2>&1 \

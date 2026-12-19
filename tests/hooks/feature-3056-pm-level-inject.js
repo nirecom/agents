@@ -39,7 +39,8 @@ w.pm(SID.win, pmVal("pm-winaaaaaaa", "PM-win", { repos: [{ repo: "o/y", at: T(3)
 
 // CALLERS: name -> (sid, extra) -> the injected text (the PM block somewhere inside a hook's context).
 const CALLERS = {
-  "session-start.js": (sid, extra) => w.hook("session-start.js", sid, "SessionStart", extra),
+  // #3056 p3 S1: SessionStart delivers part 0 from the body hook and the PM session body in the slot parts of the event.
+  "session-start.js": (sid, extra) => w.eventCtx("session-start.js", sid, "SessionStart", extra),
   "post-compact.js": (sid, extra) => w.hook("post-compact.js", sid, "PostCompact", extra),
   "bin/pm-instructions": (sid, extra) => w.cli(["--timing", "session-start", "--session", sid], extra),
 };
@@ -49,14 +50,20 @@ const H = (level) => `[pm-instructions role=pm level=${level} timing=session-sta
 const PM_BODY = mark(byKey("pm", "session-start"));
 const PML2_BODY = mark(byKey("pml2", "session-start"));
 
+// A hook's budgeted block puts the PML2 delta before the PM session body (#3056 p3: header, facts, PML2 delta,
+// QCD-KPI, PM body); the unbudgeted CLI keeps the md order, pm then pml2.
+const DELTA_FIRST = new Set(["session-start.js", "post-compact.js"]);
+
 for (const [name, call] of Object.entries(CALLERS)) {
-  test(`I1 ${name}: a PML2 PM gets the pm then the pml2 section, both h2s on the Source line, its scope in the facts`, () => {
+  const order = DELTA_FIRST.has(name) ? "the pml2 then the pm section" : "the pm then the pml2 section";
+  test(`I1 ${name}: a PML2 PM gets ${order}, both h2s on the Source line, its scope in the facts`, () => {
     const r = call(SID.two, md);
     const b = block(textOf(name, r));
     assert.ok(b.startsWith(H("pml2")), brief(r));
     const i = b.indexOf(PM_BODY);
     const j = b.indexOf(PML2_BODY);
-    assert.ok(i >= 0 && j > i, `pm then pml2 expected: ${b.slice(0, 600)}`);
+    const [first, second] = DELTA_FIRST.has(name) ? [j, i] : [i, j];
+    assert.ok(first >= 0 && second > first, `${order} expected: ${b.slice(0, 600)}`);
     const source = b.split("\n").find((l) => l.startsWith("Source: ")) || "";
     assert.ok(source.includes("## PM session") && source.includes("## PML2 delta"), source);
     assert.match(b, /repos=o\/x/);
@@ -99,7 +106,8 @@ function pml2Bullets() {
   return (j < 0 ? rest : rest.slice(0, j)).split(/\r?\n/).filter((l) => /^\s*- /.test(l)).map((l) => l.replace(/^\s*- /, "").trim());
 }
 
-test("I5 the injected PML2 delta is per repo: it names the repo duty, bin/pm-state pml2 --repo and telling the user of unread notices", () => {
+// #3056 p3: the hook shows the recorded PML2 repos and delivers the unread notices; the delta keeps only model-run duties.
+test("I5 the injected PML2 delta is per repo: it names the repo duty, says the hook has shown the recorded repos and delivered the unread notices, and marks the rest model-run", () => {
   const r = CALLERS["bin/pm-instructions"](SID.two);
   assert.strictEqual(r.code, 0, brief(r));
   const bullets = pml2Bullets();
@@ -107,8 +115,10 @@ test("I5 the injected PML2 delta is per repo: it names the repo duty, bin/pm-sta
   for (const b of bullets) assert.ok(r.out.includes(b), `not injected: ${b}`);
   const body = bullets.join("\n");
   assert.ok(bullets.some((b) => /\bPML2\b/.test(b) && /\brepos?\b/i.test(b)), `no per-repo duty: ${body}`);
-  assert.ok(body.includes("bin/pm-state pml2 --repo"), `no bin/pm-state pml2 --repo: ${body}`);
-  assert.ok(bullets.some((b) => /\b(unread|notices?)\b/i.test(b) && /\buser\b/i.test(b)), `no unread-notice duty: ${body}`);
+  assert.ok(!body.includes("bin/pm-state pml2 --repo"), `the recorded-repo lookup is still a model step: ${body}`);
+  assert.ok(bullets.some((b) => /\bhook\b/i.test(b) && /\bshown\b/i.test(b) && /\brecorded PML2 repos\b/.test(b)), `no hook-shown recorded repos line: ${body}`);
+  assert.ok(bullets.some((b) => /\bhook\b/i.test(b) && /\bdelivered\b/i.test(b) && /\bunread\b/i.test(b) && /\bnotices?\b/i.test(b)), `no hook-delivered notices line: ${body}`);
+  assert.ok(/\bmodel-run\b/.test(body), `the remaining duties are not marked model-run: ${body}`);
   assert.ok(!/\bthe one PML2\b/.test(body) && !/\ball PMs on this host\b/.test(body), `the host-wide wording remains: ${body}`);
 });
 

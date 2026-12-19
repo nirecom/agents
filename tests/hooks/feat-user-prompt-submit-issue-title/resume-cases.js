@@ -16,6 +16,9 @@ const cp = require("node:child_process");
 
 const { sfx } = require("./name-cases");
 const titleRecord = (sid, t) => `${JSON.stringify({ type: "custom-title", sessionId: sid, customTitle: t })}\n`;
+// A manual name with no level head: #3056 p3 S3 gives a session without `pm` whose name carries an active [PM] / [PML2]
+// head the retired postfix, so the #2993 manual-name cases must not carry one (pinned in feature-3056-pm-role-name.js).
+const MANUAL = "my manual";
 
 function makeResume(F) {
   const base = path.dirname(F.neutral);
@@ -106,7 +109,7 @@ function resumeNames(F) {
   test("#2993 manual custom-title and last_emitted null: no none name, no origin lookup", () => {
     const sid = crypto.randomUUID();
     const tpath = R.transcript(sid);
-    fs.writeFileSync(tpath, titleRecord(sid, "[PM] manual"));
+    fs.writeFileSync(tpath, titleRecord(sid, MANUAL));
     const d = F.deps();
     for (let i = 0; i < 2; i++) {
       const r = require(F.ENTRY).run(Object.assign(F.input(sid, "hello"), { transcript_path: tpath }), d);
@@ -134,7 +137,7 @@ function resumeNames(F) {
   test("#2993 transcript path from session_start_context, input without it", () => {
     const sid = crypto.randomUUID();
     const tpath = R.transcript(sid);
-    fs.writeFileSync(tpath, titleRecord(sid, "[PM] manual"));
+    fs.writeFileSync(tpath, titleRecord(sid, MANUAL));
     F.seed(sid, { transcript: tpath });
     assert.ok(F.quiet(F.call(sid, "hello", F.deps())));
     assert.strictEqual((F.readRecord(sid) || {}).last_emitted == null, true);
@@ -147,7 +150,7 @@ function resumeNames(F) {
     const tState = R.transcript(crypto.randomUUID());
     const tInput = R.transcript(sid);
     fs.writeFileSync(tState, plain);
-    fs.writeFileSync(tInput, titleRecord(sid, "[PM] manual"));
+    fs.writeFileSync(tInput, titleRecord(sid, MANUAL));
     F.seed(sid, { transcript: tState });
     const d = F.deps();
     const r = require(F.ENTRY).run(Object.assign(F.input(sid, "hello"), { transcript_path: tInput }), d);
@@ -159,7 +162,7 @@ function resumeNames(F) {
     const sid2 = crypto.randomUUID();
     const tState2 = R.transcript(crypto.randomUUID());
     const tInput2 = R.transcript(sid2);
-    fs.writeFileSync(tState2, titleRecord(sid2, "[PM] manual"));
+    fs.writeFileSync(tState2, titleRecord(sid2, MANUAL));
     fs.writeFileSync(tInput2, plain);
     F.seed(sid2, { transcript: tState2 });
     assert.strictEqual(R.prompt(sid2, "hello", tInput2), `neutral${sfx(sid2)}`);
@@ -167,7 +170,7 @@ function resumeNames(F) {
   test("#2993 empty-string input transcript_path does not take priority over session_start_context", () => {
     const sid = crypto.randomUUID();
     const tpath = R.transcript(sid);
-    fs.writeFileSync(tpath, titleRecord(sid, "[PM] manual"));
+    fs.writeFileSync(tpath, titleRecord(sid, MANUAL));
     F.seed(sid, { transcript: tpath });
     const r = require(F.ENTRY).run(Object.assign(F.input(sid, "hello"), { transcript_path: "" }), F.deps());
     assert.strictEqual(r, null);

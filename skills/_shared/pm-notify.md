@@ -16,8 +16,11 @@ Fail-open: no step here blocks the workflow; on any non-zero exit, settle as bel
 - Run ListAgents and write its output to a file under the session scratchpad with the Write tool.
 - Run `node "$AGENTS_MAIN_ROOT/bin/peer-msg" header --agents-file <list file>` (no `--role`) and keep its `msg-id`.
 - Run `node "$AGENTS_MAIN_ROOT/bin/find-peer" --session <SESSION> --agents-file <list file>`.
-- On a non-zero exit from `find-peer`, run `pm-notify settle --id <ID> --result offline` and go back to PN-1.
+- On exit 3 (probe) from `find-peer`, SendMessage each `PROBE_TEXT_<i>` to its `PROBE_TO_<i>` as the whole message (no `[peer-msg v1]` header), run ListAgents again into the list file, and rerun the same `find-peer` with `--probe-wait`.
+- On any other non-zero exit from `find-peer`, run `pm-notify settle --id <ID> --result offline` and go back to PN-1.
 - SendMessage to its `DESTINATION`: the header as the first line, then one line `<POINT> <ISSUE>` with a one-sentence summary.
+- If that SendMessage fails, run its `NEXT_ON_SEND_FAILURE` and send the same message to that `DESTINATION`.
+- When that also fails or `STOP_REASON` prints, run `pm-notify settle --id <ID> --result offline` and go back to PN-1.
 
 ## PN-3. Wait for the ack and settle
 

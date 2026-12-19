@@ -9,6 +9,7 @@ const S = require("./schema");
 const scan = require("./scan");
 const C = require("./writer-common");
 const { budgetOf } = require("./budget");
+const { ROUTES } = require("./routes");
 
 const BIN = path.join(__dirname, "..", "..", "bin", "lib", "pm-state");
 const FROM_RE = /(?:^|\s)--from\s+([A-Za-z0-9_-]+)(?=\s|$)/;
@@ -53,9 +54,12 @@ const wantsInherit = (sid, args) => upstreamOf(sid, args) !== null;
 // the PM level record keeps its at values (#3056), so the new generation holds the old one's rank.
 const CARRIED_KEYS = ["id", "name", "legacy_tags", "meta_children", "seen_notifications", "pml2", "pml2_notices"];
 
-// inherit(sid, args, nowMs, input, deps) -> {pm, context, notice} or null when there is nothing to
-// inherit. The caller holds the PM lock (#2942): the upstream state is read and checked inside it.
-function inherit(sid, args, nowMs, input, deps) {
+// inherit(sid, args, nowMs, input, deps, {via}?) -> {pm, context, notice, via, delivery} or null when there is nothing
+// to inherit. via: "from" (a typed /resume-session --from, the default) or "clear" (a /clear in a PM session); delivery
+// names the route whose full duties the caller delivers (#3056 p3). The caller holds the PM lock (#2942): the
+// upstream state is read and checked inside it.
+function inherit(sid, args, nowMs, input, deps, opts) {
+  const via = opts && opts.via === "clear" ? "clear" : "from";
   const u = upstreamOf(sid, args);
   if (!u) return null;
   const { upSid, up } = u;
@@ -98,9 +102,9 @@ function inherit(sid, args, nowMs, input, deps) {
     const logReason = `from ${upSid} sequence=${v.value}${v.reason ? ` sequence_reason=${v.reason}` : ""}`;
     pm = {
       issues, objective: now.pm.objective || null, current_since: since, upstream_session_id: upSid,
-      assignment_log: (now.pm.assignment_log || []).concat([{ at: since, op: "inherit", issues, reason: logReason }]),
       sequence: v.sequence, archived_at: null,
     };
+    C.logAssignment(pm, { route: via === "clear" ? ROUTES.inheritClear : ROUTES.inheritFrom, at: since, op: "inherit", issues, reason: logReason, onto: now.pm });
     for (const k of CARRIED_KEYS) if (now.pm[k] !== undefined) pm[k] = now.pm[k];
     // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
     // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
@@ -115,7 +119,8 @@ function inherit(sid, args, nowMs, input, deps) {
   const exit = exitOf(v.value, v.reason, upSid);
   const lines = [`sequence=${v.value}`].concat(v.reason ? [`sequence_reason=${v.reason}`] : []).concat(exit ? [exit] : []);
   const notice = `[pm-session] inherited ${S.nameOf(pm)} from session ${upSid}: sequence=${v.value}${v.reason ? ` (${v.reason})` : ""}${exit ? `. ${exit}` : ""}`;
-  return { pm, context: C.note("inherit", pm, lines, home), notice };
+  const route = via === "clear" ? ROUTES.inheritClear : ROUTES.inheritFrom;
+  return { pm, context: C.note("inherit", pm, lines, home), notice, via, delivery: { route, handoverFrom: upSid } };
 }
 
 module.exports = { inherit, wantsInherit };

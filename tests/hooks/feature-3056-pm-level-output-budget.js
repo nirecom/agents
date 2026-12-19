@@ -1,10 +1,10 @@
 "use strict";
 // tests/hooks/feature-3056-pm-level-output-budget.js
 // Tests: hooks/lib/hook-output-budget.js, hooks/session-start.js, hooks/post-compact.js, hooks/lib/pm-instructions/inject.js, hooks/lib/pm-instructions/render.js, hooks/lib/qcd-kpi/inject.js, hooks/lib/user-instructions.js
-// Tags: TL2, scope:issue-specific, pm-instructions, pm-level, hook-output-budget, issue-3056, qcd-kpi, issue-3228
+// Tags: TL2, scope:issue-specific, pm-instructions, pm-level, hook-output-budget, issue-3056, qcd-kpi, issue-3228, pm-duties-delivery, utf8
 // #3056 T2-T5: in a PM session the whole session-start / post-compact hook output stays within 8192 bytes. The budget
 // goes anchor + head + non-PM blocks first, then the PM block's minimal form, then user-instructions (min(4096, rest)),
-// then the rest of the PM block (QCD-KPI rest -> PML2 delta -> body lines, the cut tail replaced by one pointer line);
+// then the rest of the PM block (QCD-KPI rest -> body lines; a queued cut tail ends with the teaser, POINTER on a failed arm);
 // still over 8192, an over-budget marker goes in as line 3, right after the fixed anchor lines.
 // TL3 gap: a real Claude Code host delivering additionalContext after /compact (and its 10,000-character spill to a
 // file with a 2,000-character preview) is not exercised here; mitigated by the plan's Step 8 E2E.
@@ -26,7 +26,7 @@ fs.mkdirSync(process.env.CLAUDE_TRANSCRIPT_BASE_DIR);
 after(() => { process.chdir(savedCwd); fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 }); restore(); });
 
 const B = require(path.join(__dirname, "feature-3056-pm-level", "budget-world.js"));
-const { W8, LIMIT, POINTER, OVER_RE, H, bytes, sectionLines, bigLedgerSpec, ledgerRows, pmBlock, brief } = B;
+const { W8, LIMIT, POINTER, TEASER, PARTS_NOTICE_RE, OVER_RE, H, bytes, sectionLines, bigLedgerSpec, ledgerRows, pmBlock, brief } = B;
 const X = B.make(TMP);
 after(() => X.cleanup());
 const lib = (rel) => {
@@ -38,6 +38,35 @@ const PM_BODY = sectionLines("PM session", "Session start");
 const DELTA = sectionLines("PML2 delta", "Session start");
 const HARD_IDS = bigLedgerSpec().filter((r) => r[1] === "HARD").map((r) => r[0]);
 const HOOKS = [["session-start.js", "SessionStart"], ["post-compact.js", "PostCompact"]];
+const lastPmLine = (r) => pmBlock(r.ctx).split("\n").filter((l) => l.trim()).pop();
+// #3056 p3 S1 (detail S1-2/S1-3): session-start.js always prints part 0 (the minimal form) ending in the parts notice
+// and leaves the body lines to slots 1..n of the same event; post-compact.js keeps the budget cut and the teaser.
+const SPLIT = (file) => file === "session-start.js";
+const isAnnounce = (file, line) => (SPLIT(file) ? PARTS_NOTICE_RE.test(String(line)) : line === TEASER);
+// eventText(sc, file, event, r) -> r.ctx, plus for session-start.js the slot parts its parts notice announces.
+function eventText(sc, file, event, r) {
+  const m = SPLIT(file) ? r.ctx.match(PARTS_NOTICE_RE) : null;
+  return m ? [r.ctx].concat(X.slots(sc, event, undefined, Number(m[1])) || []).join("\n") : r.ctx;
+}
+
+// cutEnds(sc, file, event, r) -> both ends of a cut PM block (#3056 p3). r ran with the queue free: the cut rest was
+// queued (the last PM body line is in it) and the block ends with the announce line (TEASER, or the parts notice on
+// session-start.js). Rerun with the lock held, the arm fails: the block ends with POINTER, no announce line, the queue
+// left as it was, the whole still within 8192 (over: line 3 the marker).
+function cutEnds(sc, file, event, r, over) {
+  assert.ok(isAnnounce(file, lastPmLine(r)), `queued cut: not ended by the announce line: ${pmBlock(r.ctx).slice(-300)}`);
+  assert.ok(!r.lines.includes(POINTER), "queued cut: POINTER in the output");
+  const q = X.queueOf(sc);
+  const queued = q && Array.isArray(q.chunks) ? q.chunks.join("\n") : "";
+  assert.ok(queued.includes(PM_BODY[PM_BODY.length - 1]), `queued cut: the last PM body line is not queued: ${JSON.stringify(q).slice(0, 300)}`);
+  const k = X.hookLocked(sc, file, event);
+  assert.strictEqual(k.code, 0, brief(k));
+  assert.strictEqual(lastPmLine(k), POINTER, `failed arm: not ended by POINTER: ${pmBlock(k.ctx).slice(-300)}`);
+  assert.ok(!k.lines.some((l) => isAnnounce(file, l)), "failed arm: the announce line promises a continuation that will not come");
+  assert.deepStrictEqual(k.after, k.before, "failed arm: the held lock let the queue change");
+  if (over) assert.ok(OVER_RE.test(k.lines[2] || ""), `failed arm: line 3 is not the marker: ${JSON.stringify(k.lines.slice(0, 4)).slice(0, 300)}`);
+  else assert.ok(bytes(k.ctx) <= LIMIT, `failed arm: ${bytes(k.ctx)} bytes > ${LIMIT}`);
+}
 
 // The outline's test fixture: 8 issues, a PML2 all=yes mark with exclusions, a QCD-KPI block at its 2048 cap,
 // user-instructions over its 4096 cap and a representative PM inbox (3 notices). #3228: 10 live workflow sessions plus
@@ -82,7 +111,8 @@ test("T2 post-compact.js while planning with PLAN_LANG=japanese: the whole outpu
   assert.ok(bytes(r.ctx) <= LIMIT, `${bytes(r.ctx)} bytes > ${LIMIT}`);
   const b = pmBlock(r.ctx).split("\n");
   assert.strictEqual(b[0], H("pml2"), brief(r));
-  assert.ok(b.some((l) => l.startsWith("Source: ")) && b.includes(POINTER), `PM block not in its minimal form: ${b.join("\n").slice(0, 600)}`);
+  assert.ok(b.some((l) => l.startsWith("Source: ")), `PM block not in its minimal form: ${b.join("\n").slice(0, 600)}`);
+  cutEnds(planning, "post-compact.js", "PostCompact", r);
 });
 caseEnd();
 
@@ -105,7 +135,7 @@ caseEnd();
 
 caseBegin("pm-level-budget-minimal-form", "hooks/post-compact.js");
 for (const [file, event] of HOOKS) {
-  test(`T3 ${file}: a cut PM block keeps its minimal form, the HARD QCD-KPI lines and the exact pointer line`, () => {
+  test(`T3 ${file}: a cut PM block keeps its minimal form and the HARD QCD-KPI lines; it ends with the teaser, or POINTER when the arm fails`, () => {
     const r = X.hook(big, file, event);
     const b = pmBlock(r.ctx);
     const lines = b.split("\n");
@@ -118,22 +148,24 @@ for (const [file, event] of HOOKS) {
     assert.ok(bytes(r.ctx) <= LIMIT, `${bytes(r.ctx)} bytes > ${LIMIT} with the census header`);
     assert.ok(!b.includes("QCD_MAX_SESSIONS"), b.slice(-600));
     for (const id of HARD_IDS) assert.ok(lines.some((l) => l.startsWith(`${id} HARD `)), `HARD line ${id} missing`);
-    assert.ok(lines.includes(POINTER), `no pointer line: ${b.slice(-600)}`);
     assert.ok(r.lines.includes("[user-instructions]"), "user-instructions silently dropped");
+    cutEnds(big, file, event, r);
   });
   test(`T4 ${file}: the PML2 delta survives the cut (every delta line is in the PM block)`, () => {
     const b = pmBlock(X.hook(big, file, event).ctx);
     for (const l of DELTA) assert.ok(b.includes(l), `PML2 delta line cut: ${l.slice(0, 120)}`);
   });
-  test(`T4 ${file}: the representative PML1 fixture is not cut (no pointer, no marker, the last body line kept)`, () => {
+  // On session-start.js the body lines come in the slot parts of the same event (S1), so "kept" counts part 0 + slots.
+  test(`T4 ${file}: the representative PML1 fixture is not cut (no pointer, no marker, the last body line kept in the event)`, () => {
     const r = X.hook(rep, file, event);
     assert.strictEqual(r.code, 0, brief(r));
     const b = pmBlock(r.ctx);
     assert.ok(b.startsWith(H("pml1")), brief(r));
     assert.ok(!r.lines.includes(POINTER), "pointer line in an uncut output");
     assert.ok(!r.lines.some((l) => OVER_RE.test(l)), "over-budget marker in an uncut output");
-    assert.ok(b.includes(PM_BODY[PM_BODY.length - 1]), "the last PM session body line is missing");
-    assert.ok(b.includes("no QCD-KPI ledger ("), "the no-ledger line is missing");
+    const all = eventText(rep, file, event, r);
+    assert.ok(all.includes(PM_BODY[PM_BODY.length - 1]), "the last PM session body line is missing");
+    assert.ok(all.includes("no QCD-KPI ledger ("), "the no-ledger line is missing");
   });
 }
 caseEnd();
@@ -149,11 +181,12 @@ test("T5 session-start with an oversized inbox: the marker is line 3 within the 
   for (const n of B.notices(45)) assert.ok(r.ctx.includes(`became the PML2 of ${n.repos[0]} at=${n.at}`), `inbox line cut: ${n.id}`);
   const b = pmBlock(r.ctx).split("\n");
   assert.strictEqual(b[0], H("pml2"));
-  assert.ok(b.some((l) => l.startsWith("Source: ")) && b.includes(POINTER), `PM block not in its minimal form: ${b.join("\n").slice(0, 600)}`);
+  assert.ok(b.some((l) => l.startsWith("Source: ")), `PM block not in its minimal form: ${b.join("\n").slice(0, 600)}`);
   assert.ok(!b.includes(PM_BODY[0]), "the PM block kept body lines past its minimal form");
   const u = r.lines.indexOf("[user-instructions]");
   assert.ok(u >= 0, "user-instructions silently dropped");
   assert.ok(/^\[user-instructions truncated at \d+ bytes\]$/.test(r.lines[u + 1] || ""), `not header + cut mark: ${JSON.stringify(r.lines.slice(u, u + 3))}`);
+  cutEnds(flood, "session-start.js", "SessionStart", r, true);
 });
 caseEnd();
 
@@ -254,4 +287,72 @@ P3.floor();
 caseEnd();
 caseBegin("pml2-budget-margin", "hooks/post-compact.js");
 P3.margin();
+caseEnd();
+
+// #3056 p3 Step 1: face.renderParts(budget) -> {text, rest}; rest is the cut lines (string or array), on line bounds.
+// faceOf(sc, md) -> the PM face of the scenario under that md (default: the SSOT md).
+function faceOf(sc, md) {
+  const saved = { md: process.env[W8.MD_ENV], st: process.env.AGENTS_STATE_DIR };
+  process.env[W8.MD_ENV] = md || W8.SSOT_MD;
+  process.env.AGENTS_STATE_DIR = sc.stateDir;
+  try {
+    sc.seedState();
+    const p = sc.w.within(() => lib("hooks/lib/pm-instructions/inject.js").preparePmInjection(sc.sid, { timing: "session-start", cwd: X.S.repo }));
+    assert.strictEqual(typeof (p && p.renderParts), "function", "the PM face has no renderParts (not implemented yet)");
+    return p;
+  } finally {
+    for (const [k, v] of [[W8.MD_ENV, saved.md], ["AGENTS_STATE_DIR", saved.st]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+}
+const restLines = (rest) => (Array.isArray(rest) ? rest.join("\n") : String(rest || "")).split("\n").filter((l) => l !== "");
+// partsCover(p, b, label) -> text within b, text body + rest = the whole render's lines in order, no line split.
+function partsCover(p, b, label) {
+  const whole = p.renderWithin(1000000).split("\n").filter((l) => l !== "");
+  const { text, rest } = p.renderParts(b);
+  assert.ok(bytes(text) <= b, `${label}: text ${bytes(text)} bytes > ${b}`);
+  const r = restLines(rest);
+  const t = text.split("\n").filter((l) => l !== "");
+  const body = r.length ? t.slice(0, -1) : t;
+  for (const l of r) assert.ok(whole.includes(l), `${label}: a rest line is not a whole line of the render: ${l.slice(0, 80)}`);
+  assert.deepStrictEqual(body.filter((l) => whole.includes(l)).concat(r), whole.filter((l) => body.includes(l) || r.includes(l)), `${label}: text + rest keep the render's order`);
+  for (const l of whole) assert.ok(body.includes(l) || r.includes(l), `${label}: a line is in neither text nor rest: ${l.slice(0, 80)}`);
+  return { text, t, r };
+}
+
+caseBegin("pm-level-render-parts", "hooks/lib/pm-instructions/render.js");
+test("p3 renderParts: an ample budget gives the whole render and an empty rest", () => {
+  const p = faceOf(big);
+  const { r, text } = partsCover(p, 1000000, "ample");
+  assert.strictEqual(r.length, 0, "rest is empty");
+  assert.ok(!text.split("\n").includes(POINTER), "no pointer when nothing is cut");
+});
+test("p3 renderParts(minimalBytes): the minimal form stays in text, the cut lines go to rest, the last text line announces the rest", () => {
+  const p = faceOf(big);
+  const { text, t, r } = partsCover(p, p.minimalBytes, "minimal");
+  assert.ok(r.length > 0, "the big fixture leaves a rest at the minimal budget");
+  assert.strictEqual(t[0], H("pml2"), "the header leads the text");
+  for (const l of DELTA) assert.ok(text.includes(l), `the minimal form keeps the whole PML2 delta: ${l.slice(0, 80)}`);
+  for (const id of HARD_IDS) assert.ok(text.includes(id), `the minimal form keeps HARD row ${id}`);
+  const last = t[t.length - 1];
+  assert.notStrictEqual(last, POINTER, "the announce line is not the pointer (the pointer is for a failed enqueue)");
+  assert.ok(bytes(last) <= bytes(POINTER), `the announce line is not longer than the pointer: ${last}`);
+  assert.ok(!PM_BODY.includes(last), `the last text line is an announce line, not a body line: ${last}`);
+});
+test("p3 renderParts over a budget sweep: every budget keeps line bounds and order", () => {
+  const p = faceOf(big);
+  const top = bytes(p.renderWithin(1000000));
+  for (let b = p.minimalBytes; b <= top + 64; b += 97) partsCover(p, b, `budget ${b}`);
+});
+test("p3 renderParts with 3-byte body lines: no line is split and text stays valid UTF-8", () => {
+  const ssot = fs.readFileSync(W8.SSOT_MD, "utf8").split(/\r?\n/);
+  const at = ssot.indexOf("### Session start") + 1;
+  const ja = Array.from({ length: 12 }, (_, i) => `- JA-${i} ${String.fromCodePoint(0x3042).repeat(150)}`);
+  const md = X.S.md("render-parts-ja", ssot.slice(0, at).concat(ja, ssot.slice(at)).join("\n"));
+  const p = faceOf(big, md);
+  const top = bytes(p.renderWithin(1000000));
+  for (let b = p.minimalBytes; b <= top + 64; b += 131) {
+    const { t, r } = partsCover(p, b, `ja budget ${b}`);
+    for (const l of ja) assert.ok(t.includes(l) || r.includes(l), `ja budget ${b}: ${l.slice(0, 12)} split or lost`);
+  }
+});
 caseEnd();

@@ -8,7 +8,7 @@
 # T10 [Integration] session-start with CONV_LANG=japanese
 CTX=$(call_session_start "t10-$RANDOM" set "japanese")
 if [ -z "$CTX" ]; then
-    skip "T10: session-start produced no output (pre-implementation or spawn failure)"
+    fail "T10: session-start printed no SessionStart context"
 elif echo "$CTX" | grep -qF "$EXPECTED_JA"; then
     pass "T10: session-start additionalContext includes CONV_LANG injection"
 else
@@ -18,7 +18,7 @@ fi
 # T11 [Integration] session-start with CONV_LANG unset → no injection
 CTX=$(call_session_start "t11-$RANDOM" unset)
 if [ -z "$CTX" ]; then
-    skip "T11: session-start produced no output"
+    fail "T11: session-start printed no SessionStart context"
 elif echo "$CTX" | grep -qF "Respond to the user in"; then
     fail "T11: additionalContext unexpectedly contains injection. Got: $CTX"
 else
@@ -67,12 +67,7 @@ EOF
     if [ "$T14_RC" -ne 0 ] || [ -z "$T14_OUT" ]; then
         skip "T14: stubbed session-start did not produce output (pre-implementation or unrelated failure rc=$T14_RC)"
     else
-        T14_CTX=$(node -e "
-try {
-  const o = JSON.parse(process.argv[1]);
-  process.stdout.write(o.additionalContext || '');
-} catch (e) {}
-" "$T14_OUT" 2>/dev/null)
+        T14_CTX=$(session_start_context "$T14_OUT")
         # additionalContext must exist (fail-open) and must NOT carry the
         # injection (because the helper threw).
         if [ -n "$T14_CTX" ] && ! echo "$T14_CTX" | grep -qF "Respond to the user in"; then
@@ -97,15 +92,13 @@ else
     CTX_18A=$(call_session_start "$SID_18" set "japanese")
     CTX_18B=$(call_session_start "$SID_18" set "japanese")
     if [ -z "$CTX_18A" ] && [ -z "$CTX_18B" ]; then
-        skip "T18: session-start produced no output on either call (pre-implementation)"
+        fail "T18: session-start printed no SessionStart context on either call"
     else
         # Count occurrences of the injection string within each call's output.
         COUNT_A=$(echo "$CTX_18A" | grep -cF "$EXPECTED_JA" || true)
         COUNT_B=$(echo "$CTX_18B" | grep -cF "$EXPECTED_JA" || true)
         if [ "$COUNT_A" -eq 1 ] && [ "$COUNT_B" -eq 1 ]; then
             pass "T18: injection appears exactly once per session-start call (call1=$COUNT_A call2=$COUNT_B)"
-        elif [ "$COUNT_A" -eq 0 ] && [ "$COUNT_B" -eq 0 ]; then
-            skip "T18: no injection in either call — CONV_LANG injection not yet wired"
         else
             fail "T18: injection count not exactly 1 per call (call1=$COUNT_A call2=$COUNT_B)"
         fi
@@ -130,16 +123,10 @@ T26_RC=$?
 if [ "$T26_RC" -ne 0 ]; then
     fail "T26: session-start exited non-zero ($T26_RC) when session_id absent"
 else
-    T26_HAS=$(node -e "
-try {
-  const o = JSON.parse(process.argv[1]);
-  process.stdout.write(typeof o.additionalContext === 'string' ? 'yes' : 'no');
-} catch(e) { process.stdout.write('parse-error'); }
-" "$T26_RAW" 2>/dev/null)
-    if [ "$T26_HAS" = "yes" ]; then
+    if [ -n "$(session_start_context "$T26_RAW")" ]; then
         pass "T26: session-start no session_id → exit 0, valid additionalContext"
     else
-        fail "T26: expected valid JSON with additionalContext, got: $T26_RAW (check=$T26_HAS)"
+        fail "T26: expected a nested SessionStart additionalContext, got: $T26_RAW"
     fi
 fi
 
@@ -156,15 +143,9 @@ T21_RC=$?
 if [ "$T21_RC" -ne 0 ]; then
     fail "T21: session-start exited non-zero ($T21_RC) on malformed stdin"
 else
-    T21_HAS=$(node -e "
-try {
-  const o = JSON.parse(process.argv[1]);
-  process.stdout.write(typeof o.additionalContext === 'string' ? 'yes' : 'no');
-} catch(e) { process.stdout.write('parse-error'); }
-" "$T21_RAW" 2>/dev/null)
-    if [ "$T21_HAS" = "yes" ]; then
+    if [ -n "$(session_start_context "$T21_RAW")" ]; then
         pass "T21: session-start malformed stdin → fail-open, valid additionalContext"
     else
-        fail "T21: expected valid JSON with additionalContext, got: $T21_RAW (check=$T21_HAS)"
+        fail "T21: expected a nested SessionStart additionalContext, got: $T21_RAW"
     fi
 fi

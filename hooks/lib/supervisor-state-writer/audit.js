@@ -130,8 +130,25 @@ function incrementAuditRetryCount(sessionId) {
   return r === undefined ? { count: 0, frozen: false } : r;
 }
 
+// appendPmDestRetarget(sid, runId, oldSids, newSid) -> {ok, reason}: re-addresses a pending pre-confirm
+// run to the next PM generation. The run is judged again under the state lock, so a run that settled,
+// fell back or moved to another PM since the scan is never rewritten.
+function appendPmDestRetarget(sessionId, runId, oldSids, newSid) {
+  if (!sessionId || !SESSION_ID_RE.test(sessionId) || !newSid || !SESSION_ID_RE.test(newSid)) return { ok: false, reason: "invalid-sid" };
+  if (!(oldSids instanceof Set) || oldSids.has(newSid)) return { ok: false, reason: "invalid-old-sids" };
+  const W = require("../pm-review-writer");
+  const r = withSessionStateLock(sessionId, () => {
+    const why = W.auditRetargetRefusal(readStateOrInit(sessionId).audit || null, runId, oldSids);
+    if (why) return { ok: false, reason: why };
+    return writeAuditStateCore(sessionId, { findings: [W.destFinding(runId, newSid)] })
+      ? { ok: true, reason: "" } : { ok: false, reason: "write-failed" };
+  });
+  return r === undefined ? { ok: false, reason: "lock-busy" } : r;
+}
+
 module.exports = {
   AUDIT_PATCH_KEYS,
+  appendPmDestRetarget,
   writeAuditState,
   writeAuditStateCas,
   incrementAuditRetryCount,

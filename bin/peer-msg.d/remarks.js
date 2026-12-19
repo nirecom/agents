@@ -7,13 +7,13 @@
 
 const path = require("path");
 const C = require("./common");
-const { PM_HEAD_SOURCE } = require(path.join(C.HOOKS, "lib", "session-name"));
+const { HEAD_DISPLAY_SOURCE } = require(path.join(C.HOOKS, "lib", "session-name"));
 
 const MARKER_RE = /^\s*\[peer-(ack|msg)/;
 const WRAPPER_RE = /<\/?cross-session-message\b[^>]*>/g;
-// The signature and the bare tag take every PM level head ("[PM]", "[PML2]", #3056).
-const SIGNATURE_RE = new RegExp(String.raw`(?:\s*[—–]\s*)?(?:${PM_HEAD_SOURCE})[^\n]*?\bsid-[0-9a-f]{8}\b(?:\s*\[[0-9a-f]{6}\])?`, "g");
-const HEAD_TAG_RE = new RegExp(String.raw`(?:${PM_HEAD_SOURCE})\s*`, "g");
+// The signature and the bare tag take every displayed head: each level, active, retired or obsolete (#3056).
+const SIGNATURE_RE = new RegExp(String.raw`(?:\s*[—–]\s*)?(?:${HEAD_DISPLAY_SOURCE})[^\n]*?\bsid-[0-9a-f]{8}\b(?:\s*\[[0-9a-f]{6}\])?`, "g");
+const HEAD_TAG_RE = new RegExp(String.raw`(?:${HEAD_DISPLAY_SOURCE})\s*`, "g");
 const PATH_START = String.raw`(?:[A-Za-z]:[\\/]|\/(?:mnt|cygdrive)\/[a-zA-Z]\/|\/[a-zA-Z]\/|[\\/](?:home|Users)[\\/]|~\/|\\\\|file:\/\/)`;
 const QUOTED_PATH_RE = new RegExp(String.raw`(["'\x60])${PATH_START}[^\n]*?\1`, "g");
 const B = String.raw`(?<![A-Za-z0-9_.\/~-])`;

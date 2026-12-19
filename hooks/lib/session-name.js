@@ -14,10 +14,33 @@ const ELLIPSIS = "…";
 const SESSION_NAME_SUFFIX_RE = /\ssid-([0-9a-f]{8})$/;
 // The PM session name's head per PM level (#3056); an unknown or missing level heads "[PM]".
 const LEVEL_HEAD = Object.freeze({ pml1: "[PM]", pml2: "[PML2]" });
+// A retired PM's head: the level head with the postfix inside the bracket ("[PML2-retired]", #3056 p3 S3).
+const RETIRED_POSTFIX = "-retired";
+// A hand-made postfix after the bracket ("[PML2]-obsolete") that the title hook leaves alone.
+const OBSOLETE_POSTFIX = "-obsolete";
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// PM_HEAD_SOURCE: a RegExp source matching exactly one head of LEVEL_HEAD (bin/peer-msg.d/remarks.js builds on it).
-const PM_HEAD_SOURCE = [...new Set(Object.values(LEVEL_HEAD))].map(escapeRe).join("|");
-const PM_NAME_PREFIX_RE = new RegExp(`^(?:${PM_HEAD_SOURCE})\\s`);
+const retiredHead = (level) => `${LEVEL_HEAD[level].slice(0, -1)}${RETIRED_POSTFIX}]`;
+// HEAD_FORMS: [head, {level, state}] for the 6 display heads (active, retired, obsolete per level).
+const HEAD_FORMS = Object.keys(LEVEL_HEAD).flatMap((level) => [
+  [LEVEL_HEAD[level], { level, state: "active" }],
+  [retiredHead(level), { level, state: "retired" }],
+  [LEVEL_HEAD[level] + OBSOLETE_POSTFIX, { level, state: "obsolete" }],
+]).sort((a, b) => b[0].length - a[0].length);
+// HEAD_DISPLAY_SOURCE: a RegExp source matching one whole head of HEAD_FORMS. Display only: no role is judged by it.
+const HEAD_DISPLAY_SOURCE = HEAD_FORMS.map(([h]) => escapeRe(h)).join("|");
+const HEAD_RE = new RegExp(`^(${HEAD_DISPLAY_SOURCE})(?=\\s|$)`);
+
+// parseHead(name) -> {level, state: "active"|"retired"|"obsolete"} of the name's head, or null. Display use only.
+function parseHead(name) {
+  const m = typeof name === "string" ? HEAD_RE.exec(name) : null;
+  const f = m && HEAD_FORMS.find(([h]) => h === m[1]);
+  return f ? Object.assign({}, f[1]) : null;
+}
+// retireHead(name) -> name with its active level head swapped for that level's retired head, the rest kept; null otherwise.
+function retireHead(name) {
+  const h = parseHead(name);
+  return h && h.state === "active" ? retiredHead(h.level) + name.slice(LEVEL_HEAD[h.level].length) : null;
+}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = Object.freeze(["work", "pm", "none"]);
 
@@ -58,7 +81,7 @@ function fitRefs(head, labels, room) {
   return joined([...head, `+${n}`]);
 }
 
-// composeSessionName({kind, level, name, refs, title, repo, sessionId, home}) -> the name within NAME_MAX; pure.
+// composeSessionName({kind, level, retired, name, refs, title, repo, sessionId, home}) -> the name within NAME_MAX; pure.
 // Cut order: the title (code point cut, "…"), then the title dropped, then the refs past the first that fit
 // as "+N". The level head (LEVEL_HEAD), the PM name and the suffix always stay; a ref is shown through refDisplay against home.
 function composeSessionName(o) {
@@ -70,7 +93,8 @@ function composeSessionName(o) {
     const r = cleanTitle(repo);
     return (r ? cutTo(r, room) || "" : "") + suffix;
   }
-  const head = kind === "pm" ? [Object.hasOwn(LEVEL_HEAD, level) ? LEVEL_HEAD[level] : LEVEL_HEAD.pml1, typeof name === "string" && name ? `${name}:` : null] : [];
+  const lv = Object.hasOwn(LEVEL_HEAD, level) ? level : "pml1";
+  const head = kind === "pm" ? [o.retired ? retiredHead(lv) : LEVEL_HEAD[lv], typeof name === "string" && name ? `${name}:` : null] : [];
   const labels = (Array.isArray(refs) ? refs : []).map((ref) => refDisplay(ref, home));
   const base = joined([...head, ...labels]);
   const t = cleanTitle(title);
@@ -81,7 +105,7 @@ function composeSessionName(o) {
   return (base.length <= room ? base : fitRefs(head, labels, room)) + suffix;
 }
 
-const isRefWord = (w) => w.includes("#") && Boolean(parseIssueToken(w));
+const isRefWord =(w) => w.includes("#") && Boolean(parseIssueToken(w));
 const textOf = (args) => (Array.isArray(args) ? args.join(" ") : String(args || ""));
 
 // splitLeadingRefs(text) -> {refs, rest}: the refs at the head (split on spaces / commas), and the
@@ -122,35 +146,40 @@ function repoNameOf(url) {
   return cleanTitle(seg);
 }
 
-// The resume mark: SessionStart (source resume) arms it in the session's control dir, and the first
-// UserPromptSubmit after it takes it to give the name again. Both fail-open.
+// The resume mark: SessionStart (source resume or clear) arms it in the session's control dir with the source, and
+// the first UserPromptSubmit after it takes it to give the name again. Both fail-open.
 const RESUME_MARK_FILE = "session-name-resume";
+const MARK_SOURCES = ["resume", "clear"];
 
-function armResumeMark(sid) {
+function armResumeMark(sid, source) {
   try {
     const fs = require("fs");
     const { controlPath } = require("../workflow-state/state-io/control-dir");
-    fs.writeFileSync(controlPath(sid, RESUME_MARK_FILE, { forWrite: true }), "");
+    fs.writeFileSync(controlPath(sid, RESUME_MARK_FILE, { forWrite: true }), MARK_SOURCES.includes(source) ? source : "resume");
     return true;
   } catch (_) {
     return false;
   }
 }
 
-// takeResumeMark(sid) -> true when the mark was there; it is removed either way.
+// takeResumeMark(sid) -> the mark's source ("resume" | "clear"; an empty mark reads "resume"), or null when there
+// was none; it is removed either way.
 function takeResumeMark(sid) {
   try {
     const fs = require("fs");
     const { controlPath } = require("../workflow-state/state-io/control-dir");
-    fs.unlinkSync(controlPath(sid, RESUME_MARK_FILE));
-    return true;
+    const p = controlPath(sid, RESUME_MARK_FILE);
+    let source = "resume";
+    try { source = fs.readFileSync(p, "utf8").trim() || "resume"; } catch (_) { /* unlink decides */ }
+    fs.unlinkSync(p);
+    return MARK_SOURCES.includes(source) ? source : "resume";
   } catch (_) {
-    return false;
+    return null;
   }
 }
 
 module.exports = {
-  TITLE_MAX, NAME_MAX, SESSION_NAME_SUFFIX_RE, PM_NAME_PREFIX_RE, PM_HEAD_SOURCE, LEVEL_HEAD, KINDS, RESUME_MARK_FILE,
-  cleanTitle, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
+  TITLE_MAX, NAME_MAX, SESSION_NAME_SUFFIX_RE, LEVEL_HEAD, RETIRED_POSTFIX, HEAD_DISPLAY_SOURCE, KINDS, RESUME_MARK_FILE,
+  parseHead, retireHead, cleanTitle, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
   armResumeMark, takeResumeMark,
 };

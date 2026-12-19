@@ -1,13 +1,13 @@
 # shellcheck shell=bash
 # Tests: tests/hooks/feature-1305-inheritance-lineage.sh
 # Tags: scope:issue-specific
-# L-12 .. L-19 — ancestor-chain walking (gate D) and the two-context guard
+# L-12 .. L-20 — ancestor-chain walking (gate D) and the two-context guard
 # (gate E). Sourced by tests/hooks/feature-1305-inheritance-lineage.sh.
 # Tests: hooks/workflow-state/inheritance/lineage.js, hooks/workflow-state/inheritance/context-match.js
 # Tags: inheritance-lineage, ancestor-chain, scope:common
 
 echo ""
-echo "=== #1305 L-12..L-19: ancestor chain + context guard ==="
+echo "=== #1305 L-12..L-20: ancestor chain + context guard ==="
 
 # chain <downstream> <mid> <root> — downstream forked from mid, mid forked from root.
 chain() {
@@ -116,3 +116,11 @@ assert_kv "L-19b. ancestors are de-duplicated, self-excluded, nearest-first" "$O
 O="$(read_lineage "$TDIR_A/empty-$H19.jsonl")"
 assert_kv "L-19c. an EMPTY transcript is readable (distinct from unreadable)" "$O" readable true
 assert_kv "L-19d. an empty transcript has no ancestors" "$O" ancestors ""
+
+# --- L-20 (#3056): the announce line counts in either stored stdout shape. Older
+# transcripts hold the top-level form, new ones the nested hookSpecificOutput form.
+D20="l20upstream-$$"; H20="l20downstream-$$"
+write_nested_announce_transcript "$TDIR_A/$H20.jsonl" "$D20"
+O="$(read_lineage "$TDIR_A/$H20.jsonl")"
+assert_kv "L-20a. a transcript with the nested hook stdout is readable" "$O" readable true
+assert_kv "L-20b. the nested hook stdout names the ancestor" "$O" ancestors "$D20"

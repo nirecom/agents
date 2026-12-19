@@ -1,17 +1,62 @@
 "use strict";
 // Shared parts of the pm key writer (#2941): the refusal type, the state reads, the home repo, the
-// forge context and the `[pm-session]` note. Used by ./writer.js and ./inherit.js only.
+// forge context, the `[pm-session]` note, and the only writers of the assignment log and the PM level
+// (logAssignment, writePml2), each taking the route (./routes.js) that decides the duties delivery (#3056 p3).
+// Used by the pm-session writer modules only.
 
 const path = require("path");
 const io = require("../workflow-state/state-io");
 const S = require("./schema");
 const { GH_MIN_CALL_MS } = require("./budget");
+const { isRoute } = require("./routes");
 
 const BIN = path.join(__dirname, "..", "..", "bin", "lib");
 const { ORIGIN_TIMEOUT_MS } = require(path.join(BIN, "forge-kind"));
+const WRITE_TIMEOUT_MS = 500;
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
+// A level write stopped before it ran (time budget spent, or the PM changed under it).
+class WriteStop extends Error {}
+
+const assertRoute = (o, who) => {
+  if (!o || !isRoute(o.route)) throw new Error(`${who}: unknown route ${o && o.route}`);
+};
+
+// logAssignment(pm, {route, at, op, issues, reason, onto?}) -> pm with the entry appended to its assignment log, or
+// to onto's log (the PM record pm continues, for an inherit). pm is the caller's own new object, which the caller
+// writes to the state.
+function logAssignment(pm, o) {
+  assertRoute(o, "logAssignment");
+  const base = o.onto || pm;
+  const log = Array.isArray(base.assignment_log) ? base.assignment_log : [];
+  pm.assignment_log = log.concat([{ at: o.at, op: o.op, issues: o.issues, reason: o.reason }]);
+  return pm;
+}
+
+// writePml2(sid, id, pml2, ctx, {route, notice?}) — one state write of a PM's pml2 key (null removes it), bounded
+// by the budget's check deadline; a spent deadline is a WriteStop before any write. notice joins pml2_notices once.
+function writePml2(sid, id, pml2, ctx, o) {
+  assertRoute(o, "writePml2");
+  const left = ctx.budget.checkDeadline() - Date.now();
+  if (left <= 0) throw new WriteStop("the time budget of this hook run is spent");
+  const update = (ctx.deps && ctx.deps.updateTopLevel) || io.updateTopLevel;
+  update(sid, (rec) => {
+    if (!S.isActivePm(rec) || rec.pm.id !== id) throw new WriteStop(`the PM ${id} changed while this command ran`);
+    const pm = Object.assign({}, rec.pm);
+    if (pml2) pm.pml2 = pml2;
+    else delete pm.pml2;
+    const notice = o.notice;
+    if (notice) {
+      const ns = Array.isArray(pm.pml2_notices) ? pm.pml2_notices : [];
+      if (!ns.some((n) => n && n.id === notice.id)) pm.pml2_notices = ns.concat([notice]);
+    }
+    rec.pm = pm;
+  }, { timeoutMs: Math.min(WRITE_TIMEOUT_MS, left) });
+}
+
+// withoutPml2(pm) -> a copy of pm with no pml2 key (a PML1 view, never written by itself).
+const withoutPml2 = (pm) => Object.fromEntries(Object.entries(pm || {}).filter(([k]) => k !== "pml2"));
 
 function rawOf(sid) {
   try { return io.readRawState(sid); } catch (_) { return refuse("the session's state file cannot be read"); }
@@ -137,19 +182,20 @@ function assertNameFree(name, entries, opts) {
 
 // note(op, pm, extra, home) -> the `[pm-session]` note; its first line keeps the `tag=<PM name>` form readers parse.
 function note(op, pm, extra, home) {
-  const ended = Boolean(pm.archived_at);
+  // pm_archived is the PM's own state (pm.archived_at), not a workflow or session lifecycle: false right after /pm-init.
+  const archived = Boolean(pm.archived_at);
   const name = S.nameOf(pm);
   return [
     `[pm-session] op=${op} tag=${name}`,
-    `pm_id=${pm.id || "(unmigrated)"} issues=${labels(pm.issues, home)} ended=${ended}`,
+    `pm_id=${pm.id || "(unmigrated)"} issues=${labels(pm.issues, home)} pm_archived=${archived}`,
   ].concat(extra || []).concat([
-    ended
-      ? `This PM session has ended: it owns no issue any more, and its PM id ${pm.id || name} is never reused. Tell the user and do not run a workflow here.`
+    archived
+      ? `This PM is archived: it owns no issue and takes no new one, and its PM id ${pm.id || name} is never reused. Tell the user and do not run a workflow here.`
       : "This is a PM session: no workflow runs here. Order the work with bin/pm-state set-sequence; the assignment changes only when the user types /pm-add or /pm-remove.",
   ]).join("\n");
 }
 
 module.exports = {
-  Refusal, refuse, rawOf, workflowBegun, homeOriginOf, homeRepoOf,
+  Refusal, refuse, WriteStop, logAssignment, writePml2, withoutPml2, rawOf, workflowBegun, homeOriginOf, homeRepoOf,
   normalizeRef, normalizeStoredRef, ancestryOf, lockRefusal, labels, note, migrationDone, assertNameFree, readablePmEntries,
 };

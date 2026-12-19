@@ -8,7 +8,7 @@ const { createDeadline } = require("../hook-deadline");
 const { getClosesIssues } = require("../../workflow-state/session-facts");
 const { TIMINGS, SectionError, loadSections, sectionsFor } = require("./sections");
 const { resolveRole } = require("./role");
-const { render, minimalBytes } = require("./render");
+const { render, renderParts, renderPart0, minimalBytes } = require("./render");
 
 const CLI_BUDGET_MS = 20000;
 
@@ -62,7 +62,14 @@ function pmFace(r) {
     const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : (qcdKpi(level, { maxBytes: room, keepHard: true, censusHolder }) || min);
     return render(r.role, r.timing, r.sections, budget, qcd);
   };
-  return { role: "pm", minimalBytes: minimal, renderWithin };
+  // renderParts(budget) -> {text, rest}: rest holds the cut lines for the continuation queue (#3056 p3);
+  // under the minimal form with the teaser, the pointer-ended renderWithin with an empty rest.
+  const parts = (budget) => renderParts(r.role, r.timing, r.sections, budget, full, min) || { text: renderWithin(budget), rest: [] };
+  // part0(end) -> the minimal form ending with end, or the pointer (#3056 p3 S1-2); the QCD-KPI lines it drops come
+  // in parts 1..n, so its "more broken lines dropped" note goes.
+  const minHard = min ? min.split("\n").filter((l) => !/^\(\d+ more broken lines dropped\)$/.test(l)).join("\n") : min;
+  const part0 = (end) => renderPart0(r.role, r.timing, r.sections, minHard, end);
+  return { role: "pm", minimalBytes: minimal, renderWithin, renderParts: parts, part0 };
 }
 
 // preparePmInjection(sessionId, opts) -> the PM face (pmFace) for a PM, the duties string for a workflow

@@ -193,6 +193,29 @@ for (const [label, line] of [
 ]) {
   test(`remarks keeps ${label} as is`, () => assert.strictEqual(one(line), line));
 }
+// #3056: every displayed head (active, retired, obsolete; each level) goes as a signature and as a bare tag.
+for (const head of ["[PM]", "[PML2]", "[PM-retired]", "[PML2-retired]", "[PM]-obsolete", "[PML2]-obsolete"]) {
+  test(`remarks removes the signature span led by the head ${head}`, () => {
+    const out = one(`反対です。 — ${head} PM-alpha: ${X.REPO}#4101 sid-${PM.slice(0, 8)} [42d2bd]`);
+    assert.strictEqual(out, "反対です。");
+  });
+  test(`remarks removes the bare head tag ${head}, the content stays`, () => {
+    const out = one(`${head} 条件: test を追加する`);
+    assert.strictEqual(out, "条件: test を追加する");
+    assert.strictEqual(one(out), out, "the output run again changed");
+  });
+}
+for (const [label, line, keep, gone] of [
+  ["[PM-old] (not a displayed head)", "[PM-old] 条件: test を追加する", ["条件: test を追加する", "["], []],
+  ["[PML2]x (head glued to a word)", "[PML2]x 条件: test を追加する", ["条件: test を追加する"], []],
+]) {
+  test(`remarks near-miss ${label}: not treated as a head signature`, () => {
+    const out = one(line);
+    for (const k of keep) assert.ok(out.includes(k), `kept ${JSON.stringify(k)}: ${JSON.stringify(out)}`);
+    for (const g of gone) assert.ok(!out.includes(g), `gone ${JSON.stringify(g)}: ${JSON.stringify(out)}`);
+    assert.notStrictEqual(out, "条件: test を追加する", `the near-miss was removed like a head: ${JSON.stringify(out)}`);
+  });
+}
 caseEnd();
 
 // PM review round 1 (#3171): the output goes into a PR body, so text it would act on is neutralized there.

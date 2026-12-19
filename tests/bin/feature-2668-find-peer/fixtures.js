@@ -56,7 +56,7 @@ function uuid(prefix8, tail) {
 function parseKv(stdout) {
   const out = {};
   for (const line of String(stdout || "").split(/\r?\n/)) {
-    const m = line.match(/^([A-Z_]+)=(.*)$/);
+    const m = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/); // digits too: PROBE_TO_<i> / PROBE_TEXT_<i> (#3056)
     if (!m) continue;
     if (out[m[1]] === undefined) out[m[1]] = m[2];
     (out[`${m[1]}_all`] = out[`${m[1]}_all`] || []).push(m[2]);

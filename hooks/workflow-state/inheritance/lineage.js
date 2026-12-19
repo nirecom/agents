@@ -1,20 +1,12 @@
 "use strict";
-// Transcript lineage reader (#1305).
-//
-// WHY: inheritance used to be keyed on "same cwd + same branch", which cannot
-// tell a genuine continuation apart from an unrelated session that merely
-// started in the same worktree. The replacement key is PROVABLE DESCENT, and
-// this module is the only place that evidence is read.
-//
+// Transcript lineage reader (#1305): the only place the evidence of PROVABLE DESCENT is read, since "same cwd +
+// same branch" cannot tell a continuation from an unrelated session in the same worktree.
 // Two evidence shapes, both written by Claude Code itself:
-//   1. `forkedFrom.sessionId` — stamped on every row carried over when a session
-//      is forked / resumed / compacted out of an earlier one.
-//   2. a copied SessionStart / PostCompact hook attachment whose stdout carries
-//      the announce line (hooks/lib/session-announce.js).
-//
-// Fail-open per line (a malformed row is skipped), fail-closed per file (an
-// unreadable transcript reports readable:false, never an empty ancestor list —
-// the caller must be able to tell "no ancestors" from "no evidence available").
+//   1. `forkedFrom.sessionId` — stamped on every row carried over from an earlier session.
+//   2. a copied SessionStart / PostCompact hook attachment whose stdout carries the announce line
+//      (hooks/lib/session-announce.js).
+// Fail-open per line (a malformed row is skipped), fail-closed per file (an unreadable transcript reports
+// readable:false, so the caller can tell "no ancestors" from "no evidence available").
 
 const fs = require("fs");
 const { SESSION_ID_ANNOUNCE_RE } = require("../../lib/session-announce");
@@ -22,17 +14,10 @@ const { SESSION_ID_VALID_RE } = require("../state-io/core");
 
 const LINEAGE_HOOK_EVENTS = ["SessionStart", "PostCompact"];
 
-// readLineageAncestors(transcriptPath, selfSessionId?)
-//   → { ancestors: string[], readable: boolean }
-// `ancestors` is de-duplicated by first occurrence, nearest-first, and never
-// contains the transcript's OWN session.
-//
-// Self-exclusion cannot depend on the caller passing selfSessionId: the id is
-// carried by the transcript itself (`entry.sessionId` on every row it wrote),
-// and the announce line the current session emitted is copied into the same
-// file as the ancestors' ones. So the file is read in two passes — collect
-// every sessionId the file claims as its own, then keep only the ids that are
-// not one of them. selfSessionId, when given, is merely one more such id.
+// readLineageAncestors(transcriptPath, selfSessionId?) → { ancestors: string[], readable: boolean }
+// `ancestors` is de-duplicated, nearest-first, and never holds the transcript's OWN session. The own ids come
+// from the file itself (`entry.sessionId` on every row it wrote; the session's own announce line is copied
+// into the same file), so it is read in two passes; selfSessionId, when given, is one more own id.
 function readLineageAncestors(transcriptPath, selfSessionId) {
   if (typeof transcriptPath !== "string" || !transcriptPath) {
     return { ancestors: [], readable: false };
@@ -90,4 +75,25 @@ function readLineageAncestors(transcriptPath, selfSessionId) {
   return { ancestors, readable: true };
 }
 
-module.exports = { readLineageAncestors, LINEAGE_HOOK_EVENTS };
+// readClearOrigin(transcriptPath, selfSessionId?) -> {origin: string|null, readable: boolean}: the session a /clear
+// came from, as the `derived-from` row Claude Code writes records it ({sessions:[{type, id, via:"clear"}]}, the
+// real-machine V11b shape); the last such row wins.
+// readable is false when the file cannot be read; origin null when no such row exists yet (#3056 p3).
+function readClearOrigin(transcriptPath, selfSessionId) {
+  let content;
+  try { content = fs.readFileSync(transcriptPath, "utf8"); } catch (e) { return { origin: null, readable: false }; }
+  let origin = null;
+  for (const line of content.split("\n")) {
+    if (!line.includes("derived-from")) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch (e) { continue; }
+    if (!entry || entry.type !== "derived-from" || !Array.isArray(entry.sessions)) continue;
+    for (const s of entry.sessions) {
+      const id = s && s.via === "clear" ? s.id : null;
+      if (typeof id === "string" && SESSION_ID_VALID_RE.test(id) && id !== selfSessionId) origin = id;
+    }
+  }
+  return { origin, readable: true };
+}
+
+module.exports = { readLineageAncestors, readClearOrigin, LINEAGE_HOOK_EVENTS };
