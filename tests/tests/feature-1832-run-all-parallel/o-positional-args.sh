@@ -29,6 +29,10 @@ assert_eq() {
 TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/ra-pos-$$")"
 mkdir -p "$TMPD"
 trap 'rm -rf "$TMPD"' EXIT
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPD/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 
 # --- fixture isolation (rules/test/fixture-isolation.md) --------------------
 export WORKFLOW_STATE_DIR="$TMPD/workflow-state"
@@ -45,12 +49,18 @@ mkdir -p "$RUN_ALL_CACHE_DIR"
 # value would rewrite verdicts. senv() wraps every child (must be outermost —
 # run-with-timeout.sh execs argv directly). GNU `env` needs all `-u` flags before
 # any pass-through assignment.
+SENV_UNSET=(-u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP -u FEATURE_644_PHASE -u TEST_MAX_LANES_PER_HOST)
+AMBIENT_VARS="TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
+unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+SENV_UNSET+=(-u TEST_MAX_JOBS_PER_HOST -u TEST_MAX_JOBS_PER_RUN -u TEST_MAX_JOBS_MAINTENANCE)
+AMBIENT_VARS="$AMBIENT_VARS TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE"
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 senv() {
-    env -u TEST_MAX_JOBS_PER_RUN -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP \
-        -u FEATURE_644_PHASE -u TEST_MAX_JOBS_PER_HOST RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var "$@"
+    env "${SENV_UNSET[@]}" RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var RUN_ALL_RETIRED_KEYS_CMD=true "$@"
 }
-AMBIENT_VARS="TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
-unset TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
 
 ROOT="$TMPD/fx"
 RUNNER="$ROOT/bin/run-all.sh"
@@ -249,16 +259,16 @@ case_ambient_sanitized() {
         printf 'for v in %s; do printf "%%s=%%s " "$v" "${!v-<unset>}"; done\n' "$AMBIENT_VARS"
     } > "$probe"
     want=""; for v in $AMBIENT_VARS; do want="$want$v=<unset> "; done
-    got="$(TEST_MAX_JOBS_PER_RUN=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile \
+    got="$(TEST_MAX_LANES_PER_HOST=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile \
         RUN_ALL_REAP=hostile FEATURE_644_PHASE=9 senv bash "$probe" 2>/dev/null)"
     assert_eq "o-pos/ambient/senv-strips-every-hostile-value" "$want" "$got"
     # The behavioural half: the glob verdict must not move under a hostile
     # ambient environment. Asserted against the literal expectation, so an
     # invocation that silently ran nothing cannot satisfy it.
-    export TEST_MAX_JOBS_PER_RUN=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile
+    export TEST_MAX_LANES_PER_HOST=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile
     export RUN_ALL_REAP=hostile FEATURE_644_PHASE=9
     run_all "tests/t*.sh"
-    unset TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+    unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
     assert_eq "o-pos/ambient/glob-verdict-unchanged-under-hostile-ambient" \
         "3/t1 t2 t3" "$(executed_of)/$(order_of)"
 }

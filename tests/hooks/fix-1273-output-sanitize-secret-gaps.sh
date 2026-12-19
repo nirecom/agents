@@ -2,48 +2,13 @@
 # tests/hooks/fix-1273-output-sanitize-secret-gaps.sh
 # Tests: hooks/lib/output-sanitize.js
 # Tags: security, redaction, secrets, hooks, lib, TL1, scope:common
-#
-# WHY (CPR-WPH): redactSecrets() exists because hooks/workflow-run-tests.js now
-# copies the DEMOTING COMMAND into the workflow-state file as `trigger_command`,
-# and bin/worker-dispatch/* renders untrusted worker output back into a Claude
-# Code transcript. Both destinations are durable and both outlive the session,
-# so a credential that survives the copy is a credential written to disk in
-# plain text. The module's own header states the intended failure direction: "a
-# false positive costs a few characters of diagnostics and a false negative
-# costs a leak."
-#
-# A security review of the landed module found the current shape coverage misses
-# credential forms that appear in ordinary, everyday commands. This file is the
-# RED-FIRST regression set: each case asserts the secret is ABSENT from the
-# redacted output, so today's leak reports FAIL and the fix turns it green.
-#
-# Three independent gaps are separated here (CPR-SC), because each needs a
-# different repair and conflating them hides whichever is fixed last:
-#   S1  SPACE-SEPARATED option values — SECRET_ASSIGN_RE requires `[=:]`, so
-#       `--token=X` is redacted but `--token X` is not, although both are the
-#       same option carrying the same secret.
-#   S2  `Authorization: Bearer <token>` — the key alternation matches "auth"
-#       inside "Authorization" and the value capture then takes the next `\S+`,
-#       which is the literal word "Bearer". The scheme name is redacted and the
-#       actual token is left standing — worse than a plain miss, because the
-#       output LOOKS redacted.
-#   S3  Shapes absent from SECRET_VALUE_PATTERNS entirely — a PEM private key
-#       block, a Google API key / service-account key id, and the modern
-#       `github_pat_` fine-grained token (the existing rule only covers the
-#       short-form `gh[pousr]_`).
-#
-# Both directions are pinned (test-design classifier rule / CPR-ORTH): every
-# gap group is followed by CONTROL rows asserting the already-covered shapes
-# stay redacted and that ordinary non-secret text is left intact. A fix that
-# redacts everything would otherwise pass every red row above.
-#
-# TL2 gap (what this TL1 test does NOT catch):
-#   - Whether the two real consumers actually route their text through
-#     redactSecrets before persisting it (workflow-run-tests.js sanitizeTrigger,
-#     bin/worker-dispatch/emit.js). tests/hooks/main-workflow-run-tests/*.sh and
-#     tests/bin/feature-1643-worker-dispatch-sentinel-stdout.sh are that tier.
-# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED
-# preflight via bin/check-verification-gate.sh category: hook-registration.
+# WHY: workflow-run-tests.js stores the demoting command as `trigger_command` and bin/worker-dispatch/* renders
+# worker output into the transcript; both are durable, so a secret redactSecrets() misses is written to disk.
+# Red-first regression set, one group per independent gap (CPR-SC): S1 space-separated option values (`--token X`);
+# S2 `Authorization: Bearer <token>` (the scheme word takes the value slot); S3 shapes missing from SECRET_VALUE_PATTERNS.
+# Every group ends in CONTROL rows — covered shapes stay redacted, benign text stays intact (CPR-ORTH).
+# TL2 gap: whether the consumers route text through redactSecrets (tests/hooks/main-workflow-run-tests/*.sh,
+# tests/bin/feature-1643-worker-dispatch-sentinel-stdout.sh); checked at WORKFLOW_USER_VERIFIED via bin/check-verification-gate.sh.
 
 set -u
 
@@ -147,9 +112,9 @@ assert_present "S1/control-attribution-kept" "--token" \
     'mytool --token=KEEPWORKING01234567890'
 # CONTROL (non-secret text must survive intact — over-redaction is its own bug):
 assert_present "S1/control-benign-option-untouched" "--verbose" \
-    'bash tests/run-all.sh --verbose --jobs 4'
+    'bash tests/run-all.sh --verbose --lanes 4'
 assert_present "S1/control-benign-value-untouched" "tests/run-all.sh" \
-    'bash tests/run-all.sh --verbose --jobs 4'
+    'bash tests/run-all.sh --verbose --lanes 4'
 
 # ===========================================================================
 # S2 — `Authorization: Bearer <token>`
@@ -183,17 +148,13 @@ assert_present "S2/control-benign-header-untouched" "application/json" \
     'curl -H "Content-Type: application/json" https://example.com'
 
 # ===========================================================================
-# S3 — shapes absent from SECRET_VALUE_PATTERNS
-#
-# SECRET_VALUE_PATTERNS covers Anthropic / OpenAI / AWS / short-form GitHub /
-# Slack. The three below are equally high-signal, equally unambiguous, and
+# S3 — shapes absent from SECRET_VALUE_PATTERNS (which covers Anthropic / OpenAI /
+# AWS / short-form GitHub / Slack); the three below are equally high-signal and
 # equally likely to land in a command line or a worker log tail.
 # ===========================================================================
 
-# (a) PEM private key block. Multi-line by nature; the body is the secret. Note
-#     the two consumers differ in whether newlines survive — workflow-run-tests
-#     collapses control bytes BEFORE redacting, so both the multi-line and the
-#     collapsed single-line spelling must be covered.
+# (a) PEM private key block; the body is the secret. workflow-run-tests collapses control
+#     bytes BEFORE redacting, so both the multi-line and the collapsed spelling are covered.
 PEM_BODY='MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQPEMSECRETBODY64'
 PEM_MULTILINE="-----BEGIN PRIVATE KEY-----
 ${PEM_BODY}

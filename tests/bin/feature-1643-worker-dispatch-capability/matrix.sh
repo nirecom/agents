@@ -77,9 +77,13 @@ history-dir-outside-repo | issue-reconcile | field 'history_dir_path' must be in
 artifact-outside-plans | issue-reconcile  | field 'artifact_dir' must be inside the workflow plans directory | {"owner_repo":"example-owner/example-repo","history_md_path":"$MAIN/docs/history.md","history_dir_path":"$MAIN/docs/history","limit":10,"artifact_dir":"$OUTSIDE"}
 payload-binary-key     | test-runner      | unknown field 'binary' | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"binary":"/bin/sh"}
 payload-env-keys       | test-runner      | unknown field 'env' | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"env":{"PATH":"$EVIL"}}
-payload-jobs-string    | test-runner      | field 'jobs' must be an integer | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"jobs":"4"}
-payload-jobs-zero      | test-runner      | field 'jobs' must be >= 1 | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"jobs":0}
-payload-jobs-huge      | test-runner      | field 'jobs' must be <= 1024 | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"jobs":99999}
+payload-lanes-string   | test-runner      | field 'lanes' must be an integer | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"lanes":"4"}
+payload-lanes-zero     | test-runner      | field 'lanes' must be >= 1 | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"lanes":0}
+payload-lanes-huge     | test-runner      | field 'lanes' must be <= 1024 | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"lanes":99999}
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+payload-retired-field  | test-runner      | unknown field 'jobs' | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"jobs":1}
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 cwd-outside-family-tr  | test-runner      | field 'cwd' must be a worktree registered under target-main-root | {"cwd":"$ALT","test_args":[],"timeout_seconds":15}
 owner-repo-injection   | issue-reconcile  | field 'owner_repo' is not a well-formed owner/repo identifier | {"owner_repo":"example-owner/example-repo --json body","history_md_path":"$MAIN/docs/history.md","history_dir_path":"$MAIN/docs/history","limit":10,"artifact_dir":"$PLANS"}
 plans-dir-sibling      | session-close-gate | field 'plans_dir' must be inside the workflow plans directory | {"session_id":"s1","plans_dir":"$EVIL","artifact_dir":"$PLANS"}
@@ -142,7 +146,7 @@ worktree-backup-derived-dir | worktree-backup | accept | - | {"mode":"execute","
 doc-append-history-in-family | doc-append | accept | - | {"mode":"history","cwd":"$LINKED","category":"FEATURE","subject":"x","commits":"abcdef1","background":"b","changes":"c","artifact_dir":"$PLANS"}
 doc-append-notes-in-family | doc-append | accept | - | {"mode":"compose","cwd":"$LINKED","notes_path":"$LINKED/WORKTREE_NOTES.md","branch":"feature/cap-probe","pr_number":"1","merge_commit":"abcdef1","pr_title":"t","closes_issues_count":1,"artifact_dir":"$PLANS"}
 issue-reconcile-paths-in-family | issue-reconcile | accept | - | {"owner_repo":"example-owner/example-repo","history_md_path":"$MAIN/docs/history.md","history_dir_path":"$MAIN/docs/history","limit":10,"artifact_dir":"$PLANS"}
-test-runner-declared-keys | test-runner | accept | - | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"jobs":4}
+test-runner-declared-keys | test-runner | accept | - | {"cwd":"$MAIN","test_args":[],"timeout_seconds":15,"lanes":4}
 session-close-gate-plans-dir | session-close-gate | accept | - | {"session_id":"s1","plans_dir":"$PLANS","artifact_dir":"$PLANS"}
 TABLE
 

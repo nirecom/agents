@@ -1,7 +1,7 @@
 "use strict";
 // Tests: hooks/workflow-run-tests/run-parts.js
 // Tags: TL2, hooks, run-tests, run-parts, fail-closed, scope:issue-specific
-// T-D3a-g, T-D3i: run-all options are read like tests/run-all.sh reads them (-j / --jobs and
+// T-D3a-g, T-D3i: run-all options are read like tests/run-all.sh reads them (--lanes and
 // --all keep a run full or proven); an unknown part stays in the merge window, keeps its
 // failures and holds run_tests open; a merge that throws fails closed.
 
@@ -74,25 +74,25 @@ function loneUnknownPassStaysOpen() {
   check("T-D3d: the hook reports run-parts-open", hasOpen(r.stdout));
 }
 
-function jobsOnlyRunIsFull() {
+function lanesOnlyRunIsFull() {
   const cwd = D.repo();
   const sid = K.session("d3e");
-  dispatchOut(sid, cwd, 1, ["-j", "1"], { pass: 3 });
-  check("T-D3e: a -j 1 run is the full selection", () => eq(lastSelection(sid), "full", "selection"));
+  dispatchOut(sid, cwd, 1, ["--lanes", "1"], { pass: 3 });
+  check("T-D3e: a --lanes 1 run is the full selection", () => eq(lastSelection(sid), "full", "selection"));
   check("T-D3e: run_tests is complete", () => eq(F.runTests(sid).status, "complete", "status"));
 }
 
-function jobsWithPathIsProven() {
+function lanesWithPathIsProven() {
   const cwd = D.repo();
   const sid = K.session("d3f");
   dispatchOut(sid, cwd, 1, [], { pass: 2, fail: 1 }, [A]);
-  dispatchOut(sid, cwd, 2, ["-j", "1", A], { pass: 1 });
-  check("T-D3f: a -j 1 <path> run proves the path selection", () => eq(lastSelection(sid), [A], "selection"));
+  dispatchOut(sid, cwd, 2, ["--lanes", "1", A], { pass: 1 });
+  check("T-D3f: a --lanes 1 <path> run proves the path selection", () => eq(lastSelection(sid), [A], "selection"));
   check("T-D3f: the merge clears the rerun path", () => eq(D.failing(sid) || [], [], "failing_tests"));
   check("T-D3f: run_tests is complete", () => eq(F.runTests(sid).status, "complete", "status"));
 }
 
-const UNPROVABLE = [["--deadline", "60"], ["--print-plan"], ["-j"], ["--bogus"], ["--all", "--deadline", "60"], ["--all", "--print-plan"]];
+const UNPROVABLE = [["--deadline", "60"], ["--print-plan"], ["--lanes"], ["--bogus"], ["--all", "--deadline", "60"], ["--all", "--print-plan"]];
 
 function unprovableOptionsAreUnknown() {
   const cwd = D.repo();
@@ -112,10 +112,14 @@ function optionTableRows() {
   const pick = K.runParts().selectionFromArgs;
   const rows = [
     [[], "full"], [[A, B], [A, B]], [["tests/hooks"], "unknown"],
-    [["-j", "auto"], "full"], [["--jobs=4"], "full"], [["--all", A], "full"], [["--all", "-j", "2"], "full"],
-    [["-j", "1", "--all"], "full"], [["-j", "2", "--jobs", "3", A], [A]], [["--", A], [A]],
-    [[A, "-j", "1"], "unknown"], [["--", "-j"], "unknown"], [["--jobs"], "unknown"],
+    [["--lanes", "4"], "full"], [["--lanes=4"], "full"], [["--all", A], "full"], [["--all", "--lanes", "2"], "full"],
+    [["--lanes", "1", "--all"], "full"], [["--lanes", "2", "--lanes=3", A], [A]], [["--", A], [A]],
+    [[A, "--lanes", "1"], "unknown"], [["--", "--lanes"], "unknown"], [["--lanes"], "unknown"],
     [["--deadline=30"], "unknown"], [["--print-plan", "--all"], "unknown"],
+    // --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+    // deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+    [["-j", "2"], "unknown"], [["--jobs", "2", A], "unknown"], [["--jobs=4"], "unknown"],
+    // --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
   ];
   for (const [args, want] of rows) {
     check(`T-D3e: selectionFromArgs(${JSON.stringify(args)}) is ${JSON.stringify(want)}`, () => eq(pick(args, cwd), want, "selection"));
@@ -138,6 +142,6 @@ function mergeExceptionFailsClosed() {
 
 module.exports = {
   unknownFailureSurvivesProvenRerun, unknownPassKeepsFullFailure, fullRunAfterUnknownCompletes,
-  loneUnknownPassStaysOpen, jobsOnlyRunIsFull, jobsWithPathIsProven, unprovableOptionsAreUnknown,
+  loneUnknownPassStaysOpen, lanesOnlyRunIsFull, lanesWithPathIsProven, unprovableOptionsAreUnknown,
   optionTableRows, mergeExceptionFailsClosed,
 };

@@ -3,7 +3,7 @@
 # Tests: tests/run-all.sh, bin/calibrate-test-parallelism.sh, bin/lib/run-all-parallelism.sh, bin/worker-dispatch/workers/test-runner.js
 # Tags: tests, bin, parallel, scope:issue-specific
 
-# WHY: at -j N an interrupt can strand N children plus their descendants. Cleanup is
+# WHY: at --lanes N an interrupt can strand N children plus their descendants. Cleanup is
 # bounded (signal, 1s grace, unconditional KILL) and adds no cost to the ordinary path.
 
 # SIGINT != SIGTERM (different delivery scope, often different trap handling);
@@ -54,10 +54,10 @@ signal_case() {             # signal_case <reap-mode> <TERM|INT>
     fx_add_dummy "$root" k2 --sleep 60 --grandchild
     fx_add_dummy "$root" k3 --sleep 60
 
-    RUN_ALL_REAP="$mode" fx_exec_bg "$root" "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" -j 4 --all
+    RUN_ALL_REAP="$mode" fx_exec_bg "$root" "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" --lanes 4 --all
     if ! wait_started "$root/pids/k3.self" 12; then
         kill -KILL "$FX_BG_PID" 2>/dev/null || true
-        fx_fail "J-$tag-x. the runner never started 3 parallel children under -j 4, so SIG$sig teardown is unverifiable"
+        fx_fail "J-$tag-x. the runner never started 3 parallel children under --lanes 4, so SIG$sig teardown is unverifiable"
         fx_fail "J-$tag-a. child teardown unverifiable for the same reason"
         fx_fail "J-$tag-b. descendant teardown unverifiable for the same reason"
         return 0
@@ -110,10 +110,10 @@ stub_case() {               # stub_case <TERM|INT>
     fx_add_dummy "$root" s1 $opt --grandchild
     fx_add_dummy "$root" s2 --sleep 60
 
-    fx_exec_bg "$root" "$FX_TMP_ROOT/stub-$sig.out" "$FX_TMP_ROOT/stub-$sig.err" -j 4 --all
+    fx_exec_bg "$root" "$FX_TMP_ROOT/stub-$sig.out" "$FX_TMP_ROOT/stub-$sig.err" --lanes 4 --all
     if ! wait_started "$root/pids/s1.self" 12; then
         kill -KILL "$FX_BG_PID" 2>/dev/null || true
-        fx_fail "J-b1-$sig. the SIG$sig-ignoring dummy never started under -j 4, so the KILL escalation is unverifiable"
+        fx_fail "J-b1-$sig. the SIG$sig-ignoring dummy never started under --lanes 4, so the KILL escalation is unverifiable"
         fx_fail "J-b2-$sig. exit 130 on SIG$sig is unverifiable for the same reason"
         return 0
     fi
@@ -150,7 +150,7 @@ fx_add_dummy "$FAST" f1 --lines 1
 fx_add_dummy "$FAST" f2 --lines 1
 fx_add_dummy "$FAST" f3 --lines 1
 T0="$(fx_now_ms)"
-fx_exec "$FAST" 30 "$FX_TMP_ROOT/fast.out" "$FX_TMP_ROOT/fast.err" -j 4 --all
+fx_exec "$FAST" 30 "$FX_TMP_ROOT/fast.out" "$FX_TMP_ROOT/fast.err" --lanes 4 --all
 FAST_RC=$?
 T1="$(fx_now_ms)"
 FAST_MS=$((T1 - T0))

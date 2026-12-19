@@ -38,9 +38,9 @@ echo "--- sp 4: sp_within_dir — containment after resolution ---"
 echo ""
 echo "--- sp 4b: the caller that owns a destructive step — finalize --ledger ---"
 
-# 4b. `finalize --mode escalate` snapshots the ledger then deletes it, and
+# 4b. `finalize --mode escalate` snapshots the ledger and keeps it (#3267), and
 #     --ledger names that file with no address validation of its own, so an
-#     out-of-bounds override is a delete outside the plans dir (#2025 C3/C6/C8).
+#     out-of-bounds override would publish outside the plans dir (#2025 C3/C6/C8).
 #     Both verdicts are asserted: refused outside, performed inside.
 #     #2434: the ledger, its snapshot and unresolved-concerns.json are control
 #     files, so "inside" is now the session's control dir
@@ -118,13 +118,14 @@ state() {
     fi
 
     # Direction 4 — the sanctioned case. The same command over a ledger that is
-    # really inside the session's control dir must snapshot it and then delete it.
+    # really inside the session's control dir must snapshot it and keep it unchanged.
     mkdir -p "$(ctl sid4bD)"
     IN_LED="$(ctl sid4bD)/review-security-shared-concern-ledger.txt"
     mk_led "$IN_LED"
+    IN_BYTES="$(wc -c < "$IN_LED" | tr -d ' ')"
     RC_IN="$(fin "$F/plans" "$IN_LED" escalate sid4bD)"
-    assert_eq "4b: an in-control-dir --ledger is snapshotted and then deleted" \
-        "rc=0 ledger=deleted bytes=0 snapshot=created" \
+    assert_eq "4b: an in-control-dir --ledger is snapshotted and kept" \
+        "rc=0 ledger=kept bytes=$IN_BYTES snapshot=created" \
         "rc=$RC_IN $(state "$IN_LED")"
     assert_eq_nz "4b: and the snapshot carries the entries the ledger held" \
         "2" "$(grep -c '^C[0-9]' "$(ctl sid4bD)/review-security-shared-concern-ledger-cap-snapshot.txt" 2>/dev/null | tr -d ' ')"

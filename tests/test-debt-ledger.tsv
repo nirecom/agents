@@ -150,7 +150,6 @@ xfail	local	tests/bin/feature-2460-jev-report-accuracy.sh	r-arg-errors-exit-2-us
 xfail	local	tests/bin/feature-2473-commit-path.sh	CP-recovery-skill-migrate	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2475-cli-exec-guard.sh	review-plan-codex-exit-127	pinned	baseline	-	g-b3c71e7132f8	0	-
 xfail	local	tests/bin/feature-2475-cli-exec-guard.sh	review-plan-codex-input-limit	pinned	baseline	-	g-b3c71e7132f8	0	-
-xfail	local	tests/bin/feature-2478-fallback-parse.sh	outline-plan-malformed-verdict-halts	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2502-case-addition.sh	ca-pester-top-level-describe-units	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2502-check-self-impl.sh	fm-existing-file-gains-counter-blocks-langs	pinned	baseline	-	g-5c65c64e05c0	0	-
 xfail	local	tests/bin/feature-2502-check-self-impl.sh	si-clean-files-pass	pinned	baseline	-	g-5c65c64e05c0	0	-
@@ -362,8 +361,8 @@ xfail	local	tests/hooks/feature-2327-review-scope-fingerprint.sh	fingerprint-det
 xfail	local	tests/hooks/feature-2327-review-scope-fingerprint.sh	manifest-scope-included-excluded	pinned	baseline	-	g-022166bf97ea	0	-
 xfail	local	tests/hooks/feature-2327-review-scope-fingerprint.sh	non-ascii-path	pinned	baseline	-	g-022166bf97ea	0	-
 xfail	local	tests/hooks/feature-2327-review-scope-fingerprint.sh	zero-files-vs-git-error	pinned	baseline	-	g-022166bf97ea	0	-
-xfail	local	tests/hooks/feature-2327-review-tests-handler-fingerprint.sh	accepted-restores-complete-after-reopen	pinned	baseline	-	g-c95d271827da	0	-
-xfail	local	tests/hooks/feature-2327-review-tests-handler-fingerprint.sh	accepted-restores-without-warnings-summary	pinned	baseline	-	g-c95d271827da	0	-
+xfail	local	tests/hooks/feature-2327-review-tests-accept-reopened.sh	accepted-restores-complete-after-reopen	pinned	baseline	-	g-c95d271827da	0	-
+xfail	local	tests/hooks/feature-2327-review-tests-accept-reopened.sh	accepted-restores-without-warnings-summary	pinned	baseline	-	g-c95d271827da	0	-
 xfail	local	tests/hooks/feature-2327-write-code-rereview.sh	advance-entry	pinned	baseline	-	g-f5738aceeb7c	0	-
 xfail	local	tests/hooks/feature-2327-write-code-rereview.sh	sentinel-entry	pinned	baseline	-	g-f5738aceeb7c	0	-
 xfail	local	tests/hooks/feature-2388-block-case-markers.sh	invocation-shape-and-timeout	pinned	baseline	-	-	0	-

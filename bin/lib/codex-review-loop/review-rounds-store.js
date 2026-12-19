@@ -112,6 +112,15 @@ function readReentryOrRefuse(stateSid, format) {
   return rr;
 }
 
+// reviewFacts(input) -> {open_high?, head?}: what the held guidance (#3267 S10) compares against, kept
+// only when the caller gave them, so a row never carries an invented count or commit.
+function reviewFacts(input) {
+  const out = {};
+  if (Number.isInteger(input.open_high) && input.open_high >= 0) out.open_high = input.open_high;
+  if (typeof input.head === "string" && /^[0-9a-f]{7,64}$/.test(input.head)) out.head = input.head;
+  return out;
+}
+
 // appendRow(input) — input: {sid, format, round, exit, verdict, source, run_id, fingerprint,
 // writer_sid, state_sid, untilSeq, untilAt, reentry?, reentry_cause?, skipIf?}. untilSeq null stamps
 // the stream head; a replayed parked row's reentry pins its park-time window (else the current one);
@@ -139,6 +148,7 @@ function appendRow(input) {
       run_id: input.run_id || null, writer_sid: input.writer_sid || input.sid, at: input.untilAt || nowIso(),
     };
     if (input.counter_round !== undefined) row.counter_round = input.counter_round;
+    Object.assign(row, reviewFacts(input));
     fs.appendFileSync(f.record, (cur.torn ? "\n" : "") + JSON.stringify(row) + "\n");
     return row;
   });
@@ -218,8 +228,13 @@ function refuseHeld(sid, format) {
   if (!step || readReentryOrRefuse(sid, format).state !== "present") return;
   const st = require(path.join(HOOKS, "workflow-state", "state-io")).readState(sid);
   if (st && Array.isArray(st.events) && R.isReentryHeld(st.events, step)) {
-    throw new StoreError(1, `REASON=reentry-limit: ${step} reached the reentry limit; ` +
-      `${R.acceptSentinelHint("reentry-approval", step, { overLimit: true })}, before the next review round`);
+    let guidance;
+    try {
+      guidance = require("./held-guidance").heldGuidance({ sid, step, view: st, repo: process.cwd() });
+    } catch {
+      guidance = R.acceptSentinelHint("reentry-approval", step, { overLimit: true });
+    }
+    throw new StoreError(1, `REASON=reentry-limit: ${step} reached the reentry limit; no review round runs before an exit below.\n${guidance}`);
   }
 }
 
@@ -301,6 +316,7 @@ function appendFromWrapper(input) {
       format: input.format, round: input.round, exit: input.exit, verdict: input.verdict,
       source: input.source, run_id: input.run_id || null, fingerprint: input.fingerprint || null,
       state_sid: full.state_sid, event_seq: rr.headSeq, confirmed_at: confirmedAt, writer_sid: full.writer_sid,
+      ...reviewFacts(input),
     };
     // An unreadable park-time state pins nothing: the replay falls back to the then-current reentry.
     if (rr.state !== "unreadable") Object.assign(parked, { reentry: rr.reentry, reentry_cause: rr.reentry ? rr.cause : "" });

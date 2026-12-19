@@ -53,9 +53,10 @@ H_OUT="$FX_TMP_ROOT/h.out"; H_ERR="$FX_TMP_ROOT/h.err"
 # runner is invoked directly here. `-u` must precede every NAME=VALUE: env stops parsing
 # options at the first assignment.
 H_RC=0
-run_with_timeout 90 env -u RUN_ALL_CACHE_DIR $(fx_control_args) \
+fx_control_env
+run_with_timeout 90 env -u RUN_ALL_CACHE_DIR "${FX_ENV_ARGS[@]}" \
     "HOME=$FAKE_HOME" "TESTS_DIR=$(fx_tests_dir "$H")" \
-    bash "$(fx_runner "$H")" -j 2 --all >"$H_OUT" 2>"$H_ERR" || H_RC=$?
+    bash "$(fx_runner "$H")" --lanes 2 --all >"$H_OUT" 2>"$H_ERR" || H_RC=$?
 
 H_EXEC="$(fx_contract_field "$H_OUT" EXECUTED)"
 FAKE_SEGS="$(count_files "$FAKE_DUR")"

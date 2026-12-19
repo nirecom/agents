@@ -59,7 +59,7 @@ if [ "$CRC" -eq 0 ]; then
 else
     fail "F1: clean commit through the hook copy" "rc=$CRC err: $(e_flat "$(cat "$R.err")")"
 fi
-f_expect "F1: the twelve section markers, with the six gate markers inside agents-repo-gates, exactly once each" "${F_ALL[@]}"
+f_expect "F1: the twelve section markers, with the seven gate markers inside agents-repo-gates, exactly once each" "${F_ALL[@]}"
 if grep -q 'pre-commit-section' "$R.out"; then
     fail "F1: markers go to stderr only" "stdout: $(e_flat "$(cat "$R.out")")"
 else
@@ -90,13 +90,13 @@ case_begin "F3-last-marker-names-where-the-hook-stopped" "hooks/pre-commit"
 f_fixture visibility keep-origin
 f_commit "$R" "$R"
 [ "$CRC" -eq 0 ] || fail "F3: early-exit commit" "rc=$CRC err: $(e_flat "$(cat "$R.err")")"
-f_expect "F3: an early exit at repo-visibility ends the sequence at repo-visibility" "${F_ALL[@]:0:16}"
+f_expect "F3: an early exit at repo-visibility ends the sequence at repo-visibility" "${F_ALL[@]:0:17}"
 # A blocking checker (the last one called): the sequence ends with its gate marker.
 f_fixture blocked
-e_stub "$R" "${E_CHECKERS[5]}" 1
+e_stub "$R" "${E_CHECKERS[6]}" 1
 f_commit "$R" "$R"
 [ "$CRC" -ne 0 ] || fail "F3: blocked commit is rejected" "rc=0"
-f_expect "F3: a commit blocked by ${E_CHECKERS[5]} ends with ${F_GATES[5]}" "${F_ALL[@]:0:14}"
+f_expect "F3: a commit blocked by ${E_CHECKERS[6]} ends with ${F_GATES[6]}" "${F_ALL[@]:0:15}"
 case_end
 
 # #2507 retired F4/F5 (missing marker helper): the Node body prints the markers itself

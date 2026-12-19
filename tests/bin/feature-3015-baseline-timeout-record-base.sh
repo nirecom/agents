@@ -3,7 +3,7 @@
 # Tests: bin/lib/run-tests-baseline-classify.sh, bin/lib/run-tests-baseline-timeout.sh, bin/lib/run-tests-baseline-rename.sh
 # Tags: run-tests, baseline, timeout, ledger, cache, rename, classify, scope:issue-specific, pwsh-not-required, TL2, dup-group-keep:time-hard-limit
 # #3015 base side and ledger stage, split out of feature-3015-baseline-timeout-record.sh because the
-# duration ledger judged that file HARD (test-time row); run-all runs this file as its own job.
+# duration ledger judged that file HARD (test-time row); run-all runs this file as its own test entry.
 # A base timeout at the full requested timeout is recorded as `und:timeout-at-base-after-<N>s` and
 # reused by the ledger stage when N >= requested; a branch timeout means no branch records.
 # TL3 gap: a real test that sleeps past 300s is not run; the stub stands in for the launcher's timeout.

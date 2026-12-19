@@ -1,4 +1,4 @@
-# #2483 at the run-all boundary: two Pester files run at -j 2 from one cwd. Each run writes
+# #2483 at the run-all boundary: two Pester files run at --lanes 2 from one cwd. Each run writes
 # its testResults.xml into its own result dir, so neither run reads the other's file, both
 # pass, and the cwd holds no testResults.xml. Sourced by
 # tests/tests/feature-2007-run-all-ps1-dispatch.sh (uses RUN_ALL, TMPDIR_FX, harness).
@@ -6,7 +6,7 @@
 
 PP="$TMPDIR_FX/pp"
 mkdir -p "$PP/cwd"
-# Each file sleeps inside its test, so at -j 2 the two Pester runs overlap in time.
+# Each file sleeps inside its test, so at --lanes 2 the two Pester runs overlap in time.
 for n in 1 2; do
   printf 'Describe "pp%s" { It "pp%s-case" { Start-Sleep -Seconds 2; $true | Should -BeTrue } }\n' "$n" "$n" \
     >"$PP/cwd/pp$n.Tests.ps1"
@@ -24,7 +24,7 @@ if ! pp_pester5; then
   skip "pester-parallel-result-dirs — pwsh or Pester 5 not available"
 else
   PP_RC=0
-  (cd "$PP/cwd" && bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 300 bash "$RUN_ALL" -j 2 \
+  (cd "$PP/cwd" && bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 300 bash "$RUN_ALL" --lanes 2 \
     "$PP/cwd/pp1.Tests.ps1" "$PP/cwd/pp2.Tests.ps1") >"$PP/out" 2>&1 || PP_RC=$?
   assert_eq "pp rc=$PP_RC" "pp rc=0"
   for n in 1 2; do
@@ -77,7 +77,7 @@ exit 0
 PX_EOF
   } >"$PX/cwd/ppx-collect.sh"
   PX_RC=0
-  (cd "$PX/cwd" && TMPDIR="$PX/tmp" bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 300 bash "$RUN_ALL" -j 3 \
+  (cd "$PX/cwd" && TMPDIR="$PX/tmp" bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 300 bash "$RUN_ALL" --lanes 3 \
     "$PP/cwd/pp1.Tests.ps1" "$PP/cwd/pp2.Tests.ps1" "$PX/cwd/ppx-collect.sh") >"$PX/out" 2>&1 || PX_RC=$?
   assert_eq "px rc=$PX_RC" "px rc=0"
   px_n="$(grep -c . "$PX/cap/list" 2>/dev/null)"

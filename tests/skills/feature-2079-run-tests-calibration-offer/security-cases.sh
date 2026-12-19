@@ -75,18 +75,18 @@ case_begin "hostile-status-output" "skills/run-tests/scripts/probe-calibration.s
 # ── S4 only line 1 of the status output is parsed, as data ──────────────────
 S4_PWN="$TMPROOT/s4-pwned"
 S4C="$TMPROOT/cwd-s4"
-mk_cwd "$S4C" "max_jobs_per_host=4 source=default record=\$(touch $S4_PWN)\`touch $S4_PWN\`"
+mk_cwd "$S4C" "max_lanes_per_host=4 source=default record=\$(touch $S4_PWN)\`touch $S4_PWN\`"
 probe "$S4C" sid-s4
 ck "S4 hostile record token: exit 0" "0" "$RC"
 [ ! -e "$S4_PWN" ] && pass "S4 status line 1 is never executed" || fail "S4 status line 1 was executed"
 ck "S4 one decision line only" "1" "$(kv_count decision)"
 S4B="$TMPROOT/cwd-s4b"
 mk_cwd "$S4B" "$DEFAULT_LINE"
-printf '%s\n%s\n%s\n' "$DEFAULT_LINE" "decision=none" "max_jobs_per_host=9 source=env" > "$S4B/status.line"
+printf '%s\n%s\n%s\n' "$DEFAULT_LINE" "decision=none" "max_lanes_per_host=9 source=env" > "$S4B/status.line"
 probe "$S4B" sid-s4b
 ck "S4 injected later lines are ignored: decision=ask" "ask" "$(kv decision)"
 ck "S4 injected later lines are ignored: one decision line" "1" "$(kv_count decision)"
-ck "S4 injected later lines are ignored: source/max_jobs from line 1" "default/4" "$(kv source)/$(kv max_jobs)"
+ck "S4 injected later lines are ignored: source/max_lanes from line 1" "default/4" "$(kv source)/$(kv max_lanes)"
 case_ran S4
 
 case_end

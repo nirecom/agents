@@ -1,6 +1,7 @@
 {
   "rules": [
     {"repo":"agents","glob":"bin/check-root-names/**","allow":["SCRIPT_CHECKOUT_ROOT","AGENTS_MAIN_ROOT","TARGET_MAIN_ROOT","TARGET_CHECKOUT_ROOT"],"sourced":false,"reason":"the gate and this table spell all four names"},
+    {"repo":"agents","glob":"bin/check-md-contracts/*","allow":["SCRIPT_CHECKOUT_ROOT","AGENTS_MAIN_ROOT"],"sourced":false,"reason":"the wrapper passes SCRIPT_CHECKOUT_ROOT on, and the expected literals are command lines written in prompt files, which spell AGENTS_MAIN_ROOT"},
     {"repo":"agents","glob":"profile-snippet.sh","allow":["AGENTS_MAIN_ROOT"],"sourced":true,"reason":"read with source by another tracked script"},
     {"repo":"agents","glob":"bin/calibrate-test-parallelism/*","allow":["SCRIPT_CHECKOUT_ROOT"],"sourced":true,"reason":"every shell file of this directory is read with source by another tracked script"},
     {"repo":"agents","glob":"bin/github-issues/wip-state.sh","allow":["SCRIPT_CHECKOUT_ROOT"],"sourced":true,"reason":"read with source by another tracked script"},
@@ -215,6 +216,7 @@
     {"file":"hooks/lib/load-env.sh","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"reads the .env of the agents main worktree"},
     {"file":"hooks/lib/hook-output-budget.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"an instruction a PM session reads, which names the tool of the agents main checkout"},
     {"file":"tests/hooks/feature-3056-pm-level/budget-world.js","allow":[],"forms":["agents-root-subpath"],"reason":"asserts the instruction a PM session reads, which names a tool of the agents main worktree"},
+    {"file":"tests/skills/feature-3267-write-tests-gate.js","allow":[],"forms":["agents-root-subpath"],"reason":"asserts the command line the write-tests driver prints, which names the next-step tool of the agents main worktree"},
     {"file":"hooks/lib/local-env.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"lists the variable among the keys a local .env may not override"},
     {"file":"hooks/lib/off-clearance-invocation.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"holds the command line shown to the user, which names the tool of the agents main worktree"},
     {"file":"hooks/lib/plan-link.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the user runs, which names the tool of the agents main worktree"},

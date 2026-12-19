@@ -19,11 +19,13 @@ function findingLines(r) {
   for (const list of all) for (const e of list) lines.push("HIGH=" + e.kind + " " + flat(e.row));
   for (const e of r.append.judge) lines.push("JUDGE=" + e.kind + " pointer=" + e.pointer + " row=" + flat(e.row));
   for (const e of r.heavy.advisory) lines.push("ADVISORY=" + e.kind + " " + e.row);
+  for (const e of r.accepted || []) lines.push("ADVISORY=" + e.kind + " " + flat(e.row));
   for (const n of r.heavy.notes || []) lines.push("NOTE=" + n);
   return lines;
 }
 
-// formatGate({append, heavy, coverage, markers?, worktree?, session?}) -> directive text.
+// formatGate({append, heavy, coverage, markers?, accepted?, worktree?, session?}) -> directive text.
+// accepted: HIGH entries the session accepted (#3267), printed as ADVISORY and never counted.
 function formatGate(res) {
   const r = Object.assign({ markers: { high: [] } }, res);
   r.heavy = Object.assign({ high: [], advisory: [], notes: [] }, r.heavy);
@@ -56,4 +58,4 @@ function formatUnresolved(worktree, session) {
     extraLines: ["WORKTREE=" + worktree, "SESSION=" + session, "HIGH_COUNT=0"] });
 }
 
-module.exports = { ASK_ID, formatGate, formatHalt, formatUnresolved };
+module.exports = { ASK_ID, flat, formatGate, formatHalt, formatUnresolved };

@@ -1,7 +1,7 @@
 # Part E (commit wiring) — a real `git commit` through the installed hooks/pre-commit (#2589).
 # Sourced by tests/hooks/feature-1834-precommit-lib-split.sh; shares its helpers/globals.
 # Only these fixtures point core.hooksPath at their own hooks/; every other fixture keeps /dev/null.
-# The agents-repo fixture IS the hook's checkout, so the six gates arm; a non-GitHub origin ends
+# The agents-repo fixture IS the hook's checkout, so the seven gates arm; a non-GitHub origin ends
 # the hook right after the gates, before the outbound scan.
 
 echo ""
@@ -14,6 +14,7 @@ E_CHECKERS=(
     bin/check-plans-artifacts
     bin/check-plans-dir-isolation.sh
     bin/check-root-names.sh
+    bin/check-md-contracts.sh
 )
 # #2507: the Node body runs each gate's CLI module in process (hooks/pre-commit.d/registry.js
 # GATE_ROWS), so a stub stands at the module path and the hook names the gate by its CLI path.
@@ -24,6 +25,7 @@ declare -A E_MODULE=(
     [bin/check-plans-artifacts]=bin/check-plans-artifacts
     [bin/check-plans-dir-isolation.sh]=bin/check-plans-dir-isolation/main.js
     [bin/check-root-names.sh]=bin/check-root-names/main.js
+    [bin/check-md-contracts.sh]=bin/check-md-contracts/main.js
 )
 
 # The hook, its Node body, the libraries it sources and the env OS filter, committed once;
@@ -52,7 +54,7 @@ e_stub() {
     printf '%s\n' "exports.run = async () => { require(\"fs\").appendFileSync(\"$log\", \"$2\\n\"); return $3; };" > "$f"
 }
 
-# e_fixture <name> — copy of the template with the hook armed, six clean checkers and app.txt staged.
+# e_fixture <name> — copy of the template with the hook armed, seven clean checkers and app.txt staged.
 e_fixture() {
     local c
     R="$TMPBASE/e-$1"
@@ -78,13 +80,13 @@ e_commit() {
 
 e_flat() { printf '%s' "$1" | tr '\n' ' '; }
 
-case_begin "E1-clean-commit-reaches-all-six-gates" "hooks/pre-commit"
+case_begin "E1-clean-commit-reaches-all-seven-gates" "hooks/pre-commit"
 e_fixture clean
 e_commit "$R"
 if [ "$CRC" -ne 0 ] || [ "$CHEAD" != 3 ]; then
     fail "E1: clean commit" "want rc 0 and a new commit, got rc $CRC, $CHEAD commits — out: $(e_flat "$COUT")"
 else
-    pass "E1: a commit with six clean checkers goes through the real hook"
+    pass "E1: a commit with seven clean checkers goes through the real hook"
 fi
 for c in "${E_CHECKERS[@]}"; do
     if grep -qxF "$c" "$R.calls" 2>/dev/null; then

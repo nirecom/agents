@@ -47,7 +47,7 @@ function openRank(roots, sid) {
     for (const line of text.split(/\r?\n/)) {
       if (!line || line.startsWith("#")) continue;
       const [, sev, state] = line.split("|");
-      if (state === "open") top = Math.max(top, RANK[sev] || 0);
+      if (state === "open" || state === "reopened") top = Math.max(top, RANK[sev] || 0);
     }
   }
   return top;

@@ -2,12 +2,12 @@
 # Tests: bin/lib/concern-ledger.sh, bin/lib/concern-ledger/core.sh, bin/lib/concern-ledger/render.sh, bin/concern-ledger
 # Tags: concern-ledger, concerns-log, carrier, render-concerns-log, issue-2344, TL1, scope:issue-specific, pwsh-not-required
 # Sourced by tests/bin/feature-2344-concern-carrier.sh — shares its fixture + helpers.
-# Cases D4-D5 (reject durability across archive-clear; ledger-deleted exit codes).
+# Cases D4-D5 (reject durability across the cycle boundary; ledger-deleted exit codes).
 
 # ---------------------------------------------------------------------------
-# D4: rejection durability across archive-clear cycle boundary
+# D4: rejection durability across the cycle boundary (carry-over since #3267 S11)
 # ---------------------------------------------------------------------------
-echo "--- D4: rejected DISCRIM persists in carrier after archive-clear ---"
+echo "--- D4: rejected DISCRIM persists in carrier across the cycle boundary ---"
 D4P="$TMPDIR_BASE/d4/plans"; mkdir -p "$D4P"
 D4S="sess-d4"; D4F="review-security-shared"  # a grantable ledger format (#3229 S3)
 D4L="$(ledger_path_for "$D4P" "$D4S" "$D4F")"
@@ -39,10 +39,12 @@ fi
 
 D4_BEGIN_RC=0
 run_cli begin-round --plans-dir "$D4P" --session-id "$D4S" --format "$D4F" --round 1 >/dev/null 2>&1 || D4_BEGIN_RC=$?
-assert_eq "D4: begin-round exits 0 (archive-and-clear)" "0" "$D4_BEGIN_RC"
-# After archive-and-clear the ledger must contain no open entries (new cycle started).
+assert_eq "D4: begin-round exits 0 (carry-over)" "0" "$D4_BEGIN_RC"
+# #3267 S11: the ledger is carried over — the rejected row stays rejected, nothing reopens.
 D4_OPEN_COUNT="$(grep -c '|open|' "$D4L" 2>/dev/null; true)"
-assert_eq "D4: ledger has no open entries after archive-and-clear (RED until change 4)" "0" "$D4_OPEN_COUNT"
+assert_eq "D4: ledger has no open entries after the cycle boundary" "0" "$D4_OPEN_COUNT"
+assert_eq "D4: the rejected row is carried over into the new cycle (#3267)" \
+    "1" "$(grep -c '^C1|HIGH|rejected|' "$D4L" 2>/dev/null; true)"
 
 D4_RC3=0; D4_OUT3=""
 D4_OUT3="$(run_cli render-concerns-log --plans-dir "$D4P" --session-id "$D4S" --format "$D4F" 2>/dev/null)" || D4_RC3=$?

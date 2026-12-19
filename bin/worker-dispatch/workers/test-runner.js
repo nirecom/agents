@@ -175,7 +175,7 @@ function run(payload, ctx) {
   // Lead args are derived/validated ints — never caller argv text.
   const deadline = Math.max(30, (payload.timeout_seconds || 120) - 5);
   const lead = ["--deadline", String(deadline)];
-  if (typeof payload.jobs === "number") lead.push("-j", String(payload.jobs));
+  if (typeof payload.lanes === "number") lead.push("--lanes", String(payload.lanes));
 
   let res = null;
   try {

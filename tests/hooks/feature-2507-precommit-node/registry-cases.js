@@ -20,7 +20,7 @@ const D2 = [
   ["env-file-block", "closed", false, false, true, "snapshot", false],
   ["outbound-scan", "closed", false, false, true, "snapshot", false],
 ];
-// cliPath, module, what, doc, readSource of the six agents-repo gates, in call order (D7).
+// cliPath, module, what, doc, readSource of the seven agents-repo gates, in call order (D7).
 const GATES = [
   ["bin/check-on-demand-rules.sh", "bin/lib/check-on-demand-rules.js", "on-demand rules-injection notation violations", "docs/architecture/claude-code/rules-injection.md", "working-tree-whole", "--staged"],
   ["bin/check-session-id-ssot.sh", "bin/check-session-id-ssot/main.js", "session-id env reads bypassing the SSOT resolver", "docs/architecture/claude-code/session-id-resolution.md", "working-tree", "--staged"],
@@ -28,6 +28,7 @@ const GATES = [
   ["bin/check-plans-artifacts", "bin/check-plans-artifacts", "plans-dir names that are not registered artifacts", "docs/architecture/claude-code/state-dirs.md", "working-tree-whole", "--source"],
   ["bin/check-plans-dir-isolation.sh", "bin/check-plans-dir-isolation/main.js", "test fixture isolation violations", "rules/test/fixture-isolation.md", "snapshot", "--staged"],
   ["bin/check-root-names.sh", "bin/check-root-names/main.js", "root-name and session-term violations", "docs/architecture/claude-code/root-names.md", "snapshot", "--staged"],
+  ["bin/check-md-contracts.sh", "bin/check-md-contracts/main.js", "prompt and doc contracts that drift from the code owning them", "docs/architecture/claude-code/md-contracts-check.md", "snapshot", "--staged"],
 ];
 
 const reg = (F) => F.fresh("registry.js");
@@ -60,9 +61,9 @@ function markerOrder(F) {
   test("check names follow the commit-push marker contract format", () => {
     for (const c of reg(F).CHECKS) assert.match(c.name, /^[a-z0-9][a-z0-9-]*$/);
   });
-  test("the six gate children are declared in call order with cliPath, module, what, doc, args", () => {
+  test("the seven gate children are declared in call order with cliPath, module, what, doc, args", () => {
     const { AGENTS_REPO_GATES, gateMarkerName } = reg(F);
-    assert.strictEqual(AGENTS_REPO_GATES.length, 6);
+    assert.strictEqual(AGENTS_REPO_GATES.length, 7);
     AGENTS_REPO_GATES.forEach((g, i) => {
       const [cliPath, mod, what, doc, , arg0] = GATES[i];
       assert.strictEqual(g.cliPath, cliPath);

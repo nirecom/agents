@@ -21,9 +21,9 @@ const { spawnSync } = require("node:child_process");
 //     /clarify-intent. Else RUN 1 = echo "<<WORKFLOW_MARK_STEP_research_complete>>", and INTENT_MD=<path>
 //     for `<sid>-intent.md` or the only `*-intent.md`; several -> ACTION=ask_user with intent-select;
 //     none -> ACTION=abort naming "clarify-intent must run before make-outline-plan". Bad --session -> exit 2.
-//   completion-driver.js: exactly two RUN lines, `git add tests/` then the write_tests advance with no
-//     leading cd; NEXT_HINT says run them top-down, one standalone Bash call each, stop on a failure.
-//     It stages nothing itself. An unknown argument -> exit 2.
+//   completion-driver.js --session <sid>: over a clean review-tests gate (#3267), exactly two RUN lines,
+//     `git add tests/` then the write_tests advance with no leading cd; NEXT_HINT says run them top-down,
+//     one standalone Bash call each, stop on a failure. It stages nothing itself. An unknown argument -> exit 2.
 const ROOT = path.resolve(__dirname, "..", "..");
 const MOP = path.join(ROOT, "skills", "make-outline-plan", "scripts", "mop-entry-driver.js");
 const COMPLETION = path.join(ROOT, "skills", "write-tests", "scripts", "completion-driver.js");
@@ -125,9 +125,38 @@ test("a malformed --session exits 2", () => {
 });
 caseEnd();
 
+// #3267 S18: the driver runs the review-tests gate first (--session <sid>), so these cases run a copy of
+// it whose gate helpers are stubs reporting nothing; the gate's own HIGH stop is pinned in
+// tests/skills/feature-3267-write-tests-gate.js.
+const TREE = path.join(TMP, "tree");
+const CSID = "sid-3275-completion";
+function cleanDriver() {
+  if (fs.existsSync(TREE)) return path.join(TREE, "skills/write-tests/scripts/completion-driver.js");
+  for (const rel of ["skills/write-tests/scripts/completion-driver.js", "skills/review-tests/scripts/gate.js",
+    "skills/review-tests/scripts/gate", "bin/workflow/lib", "skills/_shared/test-design/append-vs-new.md"]) {
+    fs.cpSync(path.join(ROOT, rel), path.join(TREE, rel), { recursive: true });
+  }
+  fs.symlinkSync(path.join(ROOT, "hooks"), path.join(TREE, "hooks"), "junction");
+  const wt = path.join(TMP, "wt").replace(/\\/g, "/");
+  fs.mkdirSync(wt, { recursive: true });
+  for (const [rel, out] of [["bin/resolve-session-id", CSID], ["bin/resolve-worktree-path", wt],
+    ["skills/review-tests/scripts/select-staged-files.sh", ""], ["bin/find-tests-for-source.sh", ""],
+    ["bin/check-case-markers.sh", ""], ["skills/review-tests/scripts/check-heavy-tests.sh", ""]]) {
+    fs.writeFileSync(path.join(TREE, rel), `#!/usr/bin/env bash\nprintf '%s' '${out}'\nexit 0\n`);
+  }
+  fs.writeFileSync(path.join(TREE, "bin/test-language-coverage"), "process.exitCode = 0;\n");
+  return path.join(TREE, "skills/write-tests/scripts/completion-driver.js");
+}
+// completion(cwd) -> the tree copy of the driver over a clean gate, the tree as AGENTS_MAIN_ROOT.
+function completion(cwd = TMP) {
+  const env = Object.assign({}, process.env, { AGENTS_MAIN_ROOT: TREE });
+  const r = spawnSync(process.execPath, [cleanDriver(), "--session", CSID], { cwd, env, encoding: "utf8", timeout: 60000 });
+  return { status: r.status, stdout: String(r.stdout || "").replace(/\r/g, ""), stderr: String(r.stderr || "") };
+}
+
 caseBegin("completion-driver-run-lines", "skills/write-tests/scripts/completion-driver.js");
 test("exactly two RUN lines: stage, then the write_tests advance without cd", () => {
-  const r = run(COMPLETION, []);
+  const r = completion();
   assert.strictEqual(r.status, 0, r.stderr);
   const o = parse(r.stdout);
   assert.ok(o.kv.ACTION && !["blocked", "abort", "ask_user"].includes(o.kv.ACTION), `ACTION=${o.kv.ACTION}`);
@@ -135,7 +164,7 @@ test("exactly two RUN lines: stage, then the write_tests advance without cd", ()
   assert.ok(o.run.every((l) => !/\bcd\b/.test(l)));
 });
 test("the hint orders the lines top-down, one standalone Bash call each, stopping on failure", () => {
-  const hint = parse(run(COMPLETION, []).stdout).kv.NEXT_HINT || "";
+  const hint = parse(completion().stdout).kv.NEXT_HINT || "";
   assert.match(hint, /order/i);
   assert.match(hint, /standalone Bash call/);
   assert.match(hint, /fail/i);
@@ -145,7 +174,7 @@ test("the driver stages nothing itself", () => {
   fs.mkdirSync(path.join(d, "tests"), { recursive: true });
   gitInit(d);
   fs.writeFileSync(path.join(d, "tests", "t.sh"), "echo\n");
-  run(COMPLETION, [], d);
+  completion(d);
   const st = spawnSync("git", ["-C", d, "diff", "--cached", "--name-only"], { encoding: "utf8", timeout: 30000 });
   assert.strictEqual(st.stdout.trim(), "");
 });

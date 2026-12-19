@@ -6,16 +6,16 @@
 LIVE_PID="$$"
 # Snippet shared by the lease cases: print the result and the held lanes.
 LEASE_SNIP='thl_init_dir; thl_find_tests_lease; rc=$?; echo "rc=$rc"; echo "drvpid=$$"; echo "held=${TEST_LANES_HELD-}"'
-L12_SNIP='thl_max_jobs_per_host; echo "b=${THL_MAX_JOBS_PER_HOST-}/${THL_MAX_JOBS_PER_HOST_SOURCE-}"'
+L12_SNIP='thl_max_lanes_per_host; echo "b=${THL_MAX_LANES_PER_HOST-}/${THL_MAX_LANES_PER_HOST_SOURCE-}"'
 L12_HID="$(bash -c '. "$1"; run_all_host_id' _ "$PAR_LIB")"
 # The current OS attribute, from the real lib (empty while run_all_os_attr is absent).
 L_OS_NOW="$(bash -c '. "$1"; command -v run_all_os_attr >/dev/null 2>&1 && run_all_os_attr' _ "$PAR_LIB")"
 
-# l12_conf <cache> <max> [os] — a schema-3 measured record for this host, measured at the
+# l12_conf <cache> <max> [os] — a schema-4 measured record for this host, measured at the
 # fixture's 1024 logical CPUs (CPU_SHIM_DIR) up to that ceiling: it raises no recalibrate advice.
 l12_conf() {
     mkdir -p "$1"
-    printf 'schema=3\nhost_id=%s\nos=%s\nmax_jobs_per_host=%s\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=1024\nmax_width_measured=1024\nwidth_limit=logical-cpu-count\n' \
+    printf 'schema=4\nhost_id=%s\nos=%s\nmax_lanes_per_host=%s\nmeasured_at=2026-01-01T00:00:00Z\nsample_size=3\nrepeat=1\nlogical_cpu_count=1024\nmax_width_measured=1024\nwidth_limit=logical-cpu-count\n' \
         "$L12_HID" "${3:-$L_OS_NOW}" "$2" > "$1/parallelism.conf"
 }
 

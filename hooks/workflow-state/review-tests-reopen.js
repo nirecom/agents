@@ -59,4 +59,13 @@ function formatReviewTestsReopenNotice(res) {
   return null;
 }
 
-module.exports = { reopenReviewTestsAfterWriteCode, formatReviewTestsReopenNotice, resolveReopenRepoDir };
+// computeAcceptedManifest(sessionId, repoDir) — the review-scope manifest a WARNINGS_ACCEPTED records,
+// on the repo resolved like the reopen side, so a main-worktree cwd never records an unrelated manifest.
+function computeAcceptedManifest(sessionId, repoDir) {
+  const dir = resolveReopenRepoDir(sessionId, repoDir || null);
+  if (!dir) return { ok: false, error: "no worktree resolved" };
+  const { computeReviewScopeManifest } = require("../workflow-gate/review-tests-evidence");
+  return computeReviewScopeManifest(dir, { sessionId });
+}
+
+module.exports = { reopenReviewTestsAfterWriteCode, formatReviewTestsReopenNotice, resolveReopenRepoDir, computeAcceptedManifest };

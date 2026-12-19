@@ -8,8 +8,9 @@
 # at the requested width. Dummies stamp a lock-protected transition log so the
 # EXACT peak is pinned; each row also names its own upper bound.
 
-# #2079: the per-run width resolves `-j` > TEST_MAX_JOBS_PER_RUN > .env > default 4,
-# and the automatic width never reads the measured record (that is the per-host cap).
+# #2687: the per-run width is `--lanes N` when given; omitted, it is unlimited (the test count,
+# narrowed by the lane pool), or the built-in 4 when the lanes library is absent. No env or .env
+# layer sets it, and the automatic width never reads the measured record (the per-host cap).
 
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
@@ -18,7 +19,7 @@ fx_init "m-peak-concurrency"
 
 LIB_REL="bin/lib/run-all-parallelism.sh"
 LIB="$FX_REPO_ROOT/$LIB_REL"
-DEFAULT_MAX_JOBS_PER_RUN=4
+DEFAULT_MAX_LANES_PER_RUN=4
 DUMMY_SLEEP=2
 CAL_AT="2026-01-02T03:04:05Z"
 
@@ -44,7 +45,7 @@ build_root() {
     echo "$root"
 }
 
-# write_record <max-jobs-per-host> — a v3 record (#2687) the reader would call valid for this
+# write_record <max-lanes-per-host> — a v4 record (#2687) the reader would call valid for this
 # host (logical_cpu_count=0: unknown at measure time). Returns 1 when the library cannot name
 # this host, so the caller can fence the row.
 write_record() {
@@ -54,24 +55,27 @@ write_record() {
     os="$(lib_eval 'run_all_os_attr')"
     [ -n "$host" ] || return 1
     {
-        printf 'schema=3\n'
-        printf 'logical_cpu_count=0\nmax_width_measured=%s\nwidth_limit=jobs-list\n' "$cap"
+        printf 'schema=4\n'
+        printf 'logical_cpu_count=0\nmax_width_measured=%s\nwidth_limit=widths\n' "$cap"
         printf 'host_id=%s\n' "$host"
         printf 'os=%s\n' "$os"
-        printf 'max_jobs_per_host=%s\n' "$cap"
+        printf 'max_lanes_per_host=%s\n' "$cap"
         printf 'measured_at=%s\n' "$CAL_AT"
         printf 'sample_size=24\nrepeat=3\n'
     } > "$FX_CACHE_DIR/parallelism.conf"
     return 0
 }
 
-# dotenv_stub <value> — a RUN_ALL_CONFIG_VAR_CMD that answers TEST_MAX_JOBS_PER_RUN only.
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+# dotenv_stub <value> — a RUN_ALL_CONFIG_VAR_CMD that answers the retired TEST_MAX_JOBS_PER_RUN only.
 dotenv_stub() {
     local f="$FX_TMP_ROOT/config-var-stub-$1.sh"
     printf '#!/bin/sh\nif [ "${1:-}" = TEST_MAX_JOBS_PER_RUN ]; then printf "%%s\\n" "%s"; fi\nexit 0\n' "$1" > "$f"
     chmod +x "$f"
     printf '%s' "$f"
 }
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 
 # peak_case <name> <ndummies> <want-peak> <envspec> <args> <setup>
 peak_case() {
@@ -82,7 +86,7 @@ peak_case() {
 
     # `record2`: a valid measured record of 2 that the automatic width must NOT adopt.
     if [ "$setup" = "record2" ] && ! write_record 2; then
-        fx_fail "M-$name. cannot build a valid v3 record: run_all_host_id unavailable from $LIB_REL"
+        fx_fail "M-$name. cannot build a valid v4 record: run_all_host_id unavailable from $LIB_REL"
         fx_fail "M-$name-bound. upper bound unverifiable for the same reason"
         return 0
     fi
@@ -114,75 +118,55 @@ while IFS='|' read -r name n want envspec args setup; do
     peak_case "$(trim "$name")" "$(trim "$n")" "$(trim "$want")" \
         "$(trim "$envspec")" "$(trim "$args")" "$(trim "$setup")"
 done <<'TABLE'
-j1        | 4 | 1 |                          | -j 1 --all    | none
-j2        | 6 | 2 |                          | -j 2 --all    | none
-j4        | 8 | 4 |                          | -j 4 --all    | none
-env3      | 6 | 3 | TEST_MAX_JOBS_PER_RUN=3  | --all         | none
-nolib4    | 8 | 4 |                          | -j auto --all | nolib
-record2   | 8 | 4 |                          | -j auto --all | record2
-defnolib4 | 8 | 4 |                          | --all         | nolib
+l1        | 4 | 1 |                          | --lanes 1 --all  | none
+l2        | 6 | 2 |                          | --lanes 2 --all  | none
+l4        | 8 | 4 |                          | --lanes 4 --all  | none
+eq3       | 6 | 3 |                          | --lanes=3 --all  | none
+record2   | 8 | 4 |                          | --all            | record2
+defnolib4 | 8 | 4 |                          | --all            | nolib
 TABLE
 
-fx_note "the nolib rows pin the built-in max jobs per run ($DEFAULT_MAX_JOBS_PER_RUN) used when $LIB_REL cannot be read"
-fx_note "record2 pins that -j auto ignores a measured record of 2 and runs at the default $DEFAULT_MAX_JOBS_PER_RUN"
+fx_note "the nolib row pins the built-in max lanes per run ($DEFAULT_MAX_LANES_PER_RUN) used when $LIB_REL cannot be read"
+fx_note "record2 pins that an omitted --lanes ignores a measured record of 2 and runs at the default $DEFAULT_MAX_LANES_PER_RUN"
 
 # ==========================================================================
-# M-default. The real default path with -j omitted: the env layer and the .env
-# layer each set the width. Two distinct widths are measured so no constant passes.
+# M-default. With --lanes omitted, a retired per-run key in the env or in .env no
+# longer sets the width: both runs reach the same default peak.
 # ==========================================================================
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
 
-# Precondition: the env layer really does remove TEST_MAX_JOBS_PER_RUN from the child.
-CTL="$(fx_control_args)"
-case "$CTL" in
-    *"-u TEST_MAX_JOBS_PER_RUN"*) case "$CTL" in
-            *"TEST_MAX_JOBS_PER_RUN="*) fx_fail "M-default-pre. TEST_MAX_JOBS_PER_RUN is still passed through to the child: [$CTL]" ;;
-            *) fx_pass "M-default-pre. the child env layer removes TEST_MAX_JOBS_PER_RUN outright (-u), so the default path is genuinely unset" ;;
-        esac ;;
-    *) fx_fail "M-default-pre. want '-u TEST_MAX_JOBS_PER_RUN' in the child env layer, got [$CTL]" ;;
-esac
-
-DEF_PEAKS=""
-
-# default_case <layer:env|dotenv> <width> <ndummies> — a measured record of 5 is always
-# present, so a run that adopted the record instead of the layer cannot pass.
+# default_case <layer:env|dotenv> <retired-value> <ndummies> — a measured record of 5 is always
+# present, so a run that adopted the record cannot pass either.
 default_case() {
-    local layer="$1" jobs="$2" n="$3" root out err rc=0 peak starts exec_n spec
+    local layer="$1" val="$2" n="$3" root out err rc=0 peak starts exec_n spec
     root="$(build_root "$n")"
     rm -f "$FX_CACHE_DIR/parallelism.conf"
     write_record 5 || true
     out="$FX_TMP_ROOT/default-$layer.out"; err="$FX_TMP_ROOT/default-$layer.err"
-    if [ "$layer" = "env" ]; then spec="TEST_MAX_JOBS_PER_RUN=$jobs"
-    else spec="RUN_ALL_CONFIG_VAR_CMD=$(dotenv_stub "$jobs")"; fi
+    if [ "$layer" = "env" ]; then spec="TEST_MAX_JOBS_PER_RUN=$val"
+    else spec="RUN_ALL_CONFIG_VAR_CMD=$(dotenv_stub "$val")"; fi
     eval "$spec fx_exec \"\$root\" 120 \"\$out\" \"\$err\" --all" || rc=$?
     peak="$(fx_peak_of "$(fx_peak_log "$root")")"
     starts="$(fx_peak_starts "$(fx_peak_log "$root")")"
     exec_n="$(fx_contract_field "$out" EXECUTED)"
-    DEF_PEAKS="$DEF_PEAKS $peak"
 
-    if [ "$exec_n" = "$n" ] && [ "$starts" = "$n" ] && [ "$peak" = "$jobs" ]; then
-        fx_pass "M-default-$layer. no -j, the $layer layer says $jobs: EXECUTED=$n and observed peak is exactly $jobs"
+    if [ "$exec_n" = "$n" ] && [ "$starts" = "$n" ] && [ "$peak" = "$DEFAULT_MAX_LANES_PER_RUN" ]; then
+        fx_pass "M-default-$layer. --lanes omitted, a retired per-run key of $val in the $layer is ignored: peak $peak"
     else
-        fx_fail "M-default-$layer. want EXECUTED=$n with all $n dummies entered and peak exactly $jobs from the $layer layer, got EXECUTED=${exec_n:-none} entered=$starts peak=$peak (exit $rc)"
+        fx_fail "M-default-$layer. want EXECUTED=$n and peak $DEFAULT_MAX_LANES_PER_RUN despite the retired per-run key of $val in the $layer, got EXECUTED=${exec_n:-none} entered=$starts peak=$peak (exit $rc)"
     fi
-    if [ "$layer" = "dotenv" ]; then
-        if [ "$exec_n" = "$n" ] && grep -qF "max jobs per run: $jobs (.env)" "$err"; then
-            fx_pass "M-default-dotenv-notice. EXECUTED=$n and stderr states the .env width it adopted"
-        else
-            fx_fail "M-default-dotenv-notice. want EXECUTED=$n and stderr 'max jobs per run: $jobs (.env)', got EXECUTED=${exec_n:-none}"
-        fi
+    if grep -q 'max jobs per run' "$err"; then
+        fx_fail "M-default-$layer-notice. stderr still names a max jobs per run: $(grep -m1 'max jobs per run' "$err")"
+    else
+        fx_pass "M-default-$layer-notice. stderr no longer reports a per-run width from the $layer"
     fi
 }
 
 default_case dotenv 2 6
 default_case env 3 6
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 
-DEF_PEAKS="$(printf '%s' "$DEF_PEAKS" | sed 's/^[[:blank:]]*//')"
-if [ "$DEF_PEAKS" = "2 3" ]; then
-    fx_pass "M-default-varies. the .env and env layers produced two different peaks ($DEF_PEAKS) — no constant satisfies both"
-else
-    fx_fail "M-default-varies. want peaks '2 3' from .env=2 and env=3 with -j omitted, got '$DEF_PEAKS'"
-fi
-
-[ "$FX_ERRORS" -eq 0 ] || fx_show_tail "$FX_TMP_ROOT/j4.err" 10
+[ "$FX_ERRORS" -eq 0 ] || fx_show_tail "$FX_TMP_ROOT/l4.err" 10
 
 fx_finish

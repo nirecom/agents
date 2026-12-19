@@ -2,7 +2,7 @@
 # tests/bin/feature-2455-test-load-control-auto-config.sh
 # Tests: bin/lib/run-all-parallelism.sh,bin/lib/test-host-lanes.sh,bin/calibrate-test-parallelism.sh,bin/test-lanes-status.sh
 # Tags: TL2, scope:issue-specific, lanes, dup-group-keep:size-hard-limit
-# Part of the #2455 suite (dispatcher: feature-2455-test-load-control.sh): AC1-AC3, AC8.
+# Part of the #2455 suite (dispatcher: feature-2455-test-load-control.sh): AC3, AC8.
 # TL3 gap (what this test does NOT catch):
 # - a developer .env read through the real get-config-var resolver (stubs answer here)
 # Mitigation: WORKFLOW_USER_VERIFIED preflight on a host with a concurrent run-all.
@@ -52,4 +52,4 @@ case_end
 # shellcheck source=feature-2455-test-load-control/auto-config-cases.sh
 . "$GROUP_DIR/auto-config-cases.sh"
 
-entry_finish "${BASH_SOURCE[0]}" "bin/lib/run-all-parallelism.sh" "AC1 AC2 AC3 AC8"
+entry_finish "${BASH_SOURCE[0]}" "bin/lib/run-all-parallelism.sh" "AC3 AC8"

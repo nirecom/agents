@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2687-test-host-lanes-share/share-cases.sh — FS1-FS4, FS15, FS17-FS19:
 # the run-all per-run lane cap computation, the pool from presence records, reclaim, the start-time
-# wait, and the #2692 start width (slow start from 4, headroom, no memory trim, a burst).
+# wait, the #2692 start width (slow start from 4, headroom, no memory trim, a burst), and FS28:
+# the presence record keys across the #2687 lanes rename.
 # Self-position is 0-based in start order; an unbounded demand is written as 1000.
 
 case_begin "per-run-cap-compute" "bin/lib/test-host-lanes-share.sh"
@@ -50,11 +51,11 @@ case_end
 
 case_begin "per-run-cap-pool" "bin/lib/test-host-lanes-share.sh"
 
-# ── FS2 the pool is the smallest max jobs per host among presence records, minus 1 ─
+# ── FS2 the pool is the smallest max lanes per host among presence records, minus 1 ─
 FS2C="$(new_cache)"
 _n="$(now_epoch)"
 mk_presence "$FS2C" "$LIVE_SLEEP.$((_n - 100)).201" "$LIVE_SLEEP" "$((_n - 100))" 8 1
-lanes_drv "$FS2C" TEST_MAX_JOBS_PER_HOST=12 -- '
+lanes_drv "$FS2C" TEST_MAX_LANES_PER_HOST=12 -- '
 thl_run_all_lease 20 0; echo "rc=$?"
 echo "granted=$THL_GRANTED"
 n=0; for d in "$THL_CACHE_ROOT"/runs/run.*; do [ -d "$d" ] && n=$((n + 1)); done; echo "runs=$n"
@@ -67,16 +68,16 @@ assert_eq "FS2 the own record is runs/run.<THL_TOKEN>" "1" "$(kv_of "$OUT" own_r
 assert_eq "FS2 release removes only the own record" "run.$LIVE_SLEEP.$((_n - 100)).201" "$(run_names "$FS2C")"
 case_ran FS2
 
-# ── FS15 the floor: max jobs per host 1 gives pool 1 ────────────────────────
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=1 -- '
+# ── FS15 the floor: max lanes per host 1 gives pool 1 ───────────────────────
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=1 -- '
 thl_run_all_lease 5 0; echo "rc=$?"; echo "granted=$THL_GRANTED"; thl_release_all'
-assert_eq "FS15 max jobs per host 1: a single run-all gets 1 lane" "1" "$(kv_of "$OUT" granted)"
+assert_eq "FS15 max lanes per host 1: a single run-all gets 1 lane" "1" "$(kv_of "$OUT" granted)"
 FS15C="$(new_cache)"
 _n="$(now_epoch)"
 mk_presence "$FS15C" "$LIVE_SLEEP.$((_n + 100)).1501" "$LIVE_SLEEP" "$((_n + 100))" 1 1000
-lanes_drv "$FS15C" TEST_MAX_JOBS_PER_HOST=12 -- '
+lanes_drv "$FS15C" TEST_MAX_LANES_PER_HOST=12 -- '
 thl_run_all_lease 5 0; echo "rc=$?"; echo "granted=$THL_GRANTED"; thl_release_all'
-assert_eq "FS15 a later record of max jobs per host 1 floors the pool at 1; the first run gets 1" "1" "$(kv_of "$OUT" granted)"
+assert_eq "FS15 a later record of max lanes per host 1 floors the pool at 1; the first run gets 1" "1" "$(kv_of "$OUT" granted)"
 case_ran FS15
 
 case_end
@@ -93,7 +94,7 @@ FS3_LIVE="$LIVE_SLEEP.$((_n + 100)).303"
 mk_presence "$FS3C" "$FS3_DEAD" "$_dp" "$((_n - 200))" 12 1000
 mk_presence "$FS3C" "$FS3_STALE" "$LIVE_SLEEP" "$((_n - 1000))" 12 1000 "$((_n - 1000))"
 mk_presence "$FS3C" "$FS3_LIVE" "$LIVE_SLEEP" "$((_n + 100))" 12 1
-lanes_drv "$FS3C" TEST_MAX_JOBS_PER_HOST=12 TEST_LANES_TTL=60 -- '
+lanes_drv "$FS3C" TEST_MAX_LANES_PER_HOST=12 TEST_LANES_TTL=60 -- '
 thl_run_all_lease 20 0; echo "rc=$?"; echo "granted=$THL_GRANTED"; thl_release_all'
 assert_eq "FS3 dead and stale records hold nothing: the run starts at width 4 of pool 11" "4" "$(kv_of "$OUT" granted)"
 assert_eq "FS3 dead and stale records are reclaimed; the live foreign-token record survives" "run.$FS3_LIVE" "$(run_names "$FS3C")"
@@ -106,7 +107,7 @@ _n="$(now_epoch)"
 FS4_EARLY="$LIVE_SLEEP.$((_n - 100)).401"
 mk_presence "$FS4C" "$FS4_EARLY" "$LIVE_SLEEP" "$((_n - 100))" 2 1000
 mk_slot "$FS4C" 1 "$LIVE_SLEEP" "$FS4_EARLY"
-lanes_drv_bg "$FS4C" "$TMPDIR_BASE/fs4.out" "$TMPDIR_BASE/fs4.err" TEST_MAX_JOBS_PER_HOST=2 TEST_LANES_WAIT_CAP=6 -- '
+lanes_drv_bg "$FS4C" "$TMPDIR_BASE/fs4.out" "$TMPDIR_BASE/fs4.err" TEST_MAX_LANES_PER_HOST=2 TEST_LANES_WAIT_CAP=6 -- '
 thl_run_all_lease 3 0; rc=$?; echo "rc=$rc"; thl_release_all; exit "$rc"'
 _seen=0
 for _i in 1 2 3 4 5 6 7 8; do
@@ -122,13 +123,63 @@ case_ran FS4
 
 case_end
 
+case_begin "presence-keys-lanes-rename" "bin/lib/test-host-lanes-share.sh"
+
+# ── FS28 presence record keys across the #2687 lanes rename ─────────────────
+# A checkout older than #2687 shares the cache root: its records carry only the old keys, and it
+# reads the records this checkout writes, so the writer writes both key sets with equal values.
+# --- BEGIN temporary: presence record max_jobs_* -> max_lanes_* keys, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: no checkout older than #2687 runs tests on any host using this repository
+# mk_presence_old <cache> <token> <pid> <start> <old-host-key> <old-run-key> — old keys only.
+mk_presence_old() {
+    local d="$1/runs/run.$2"
+    mkdir -p "$d"
+    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_jobs_per_run=%s\nmax_jobs_per_host=%s\n' \
+        "$3" "$OSTYPE" "$4" "$2" "$6" "$5" > "$d/owner"
+    now_epoch > "$d/hb"
+}
+FS28C="$(new_cache)"
+_n="$(now_epoch)"
+mk_presence_old "$FS28C" "$LIVE_SLEEP.$((_n + 100)).2801" "$LIVE_SLEEP" "$((_n + 100))" 1 1000
+lanes_drv "$FS28C" TEST_MAX_LANES_PER_HOST=12 -- '
+thl_run_all_lease 5 0; echo "rc=$?"; echo "granted=$THL_GRANTED"; thl_release_all'
+assert_eq "FS28 an old-keys-only record of max_jobs_per_host 1 is read: the pool floors at 1" "1" "$(kv_of "$OUT" granted)"
+FS28_COPY="$TMPDIR_BASE/fs28.owner"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 FS28_COPY="$FS28_COPY" -- '
+thl_run_all_lease 5 0; echo "rc=$?"
+cp "$THL_CACHE_ROOT/runs/run.$THL_TOKEN/owner" "$FS28_COPY"; thl_release_all'
+assert_eq "FS28 the writer's lease rc 0" "0" "$(kv_of "$OUT" rc)"
+fs28_key() { sed -n "s/^$1=//p" "$FS28_COPY" 2>/dev/null | head -n 1; }
+FS28_NH="$(fs28_key max_lanes_per_host)"; FS28_NR="$(fs28_key max_lanes_per_run)"
+assert_eq "FS28 the writer records max_lanes_per_host from the pin" "12" "$FS28_NH"
+[ -n "$FS28_NR" ] && pass "FS28 the writer records max_lanes_per_run ($FS28_NR)" \
+    || fail "FS28 the writer records max_lanes_per_run" "owner=[$(tr '\n' ' ' <"$FS28_COPY" 2>/dev/null)]"
+assert_eq "FS28 max_jobs_per_host equals max_lanes_per_host" "$FS28_NH" "$(fs28_key max_jobs_per_host)"
+assert_eq "FS28 max_jobs_per_run equals max_lanes_per_run" "$FS28_NR" "$(fs28_key max_jobs_per_run)"
+# The old reader: a copy of the key case in HEAD's _thl_read_owner (unknown keys are skipped).
+FS28_D=""; FS28_B=""
+if [ -f "$FS28_COPY" ]; then
+    while IFS='=' read -r _k _v; do
+        case "$_k" in
+            max_jobs_per_run) FS28_D="$_v" ;;
+            max_jobs_per_host) FS28_B="$_v" ;;
+        esac
+    done <"$FS28_COPY"
+fi
+assert_eq "FS28 the old reader reads the base from the new writer's record" "12" "$FS28_B"
+assert_eq "FS28 the old reader reads the demand from the new writer's record" "$FS28_NR" "$FS28_D"
+# --- END temporary: presence record max_jobs_* -> max_lanes_* keys, test jobs -> lanes migration ---
+case_ran FS28
+
+case_end
+
 case_begin "start-width" "bin/lib/test-host-lanes-share.sh"
 
 # ── FS17 start width = min(4, requested, headroom) ──────────────────────────
 FS17_SNIP='thl_run_all_lease "$WANT" 0; echo "rc=$?"; echo "granted=$THL_GRANTED"; thl_release_all'
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
 assert_eq "FS17 no sample, pool 11: requested 11 starts at 4" "4" "$(kv_of "$OUT" granted)"
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 WANT=3 -- "$FS17_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 WANT=3 -- "$FS17_SNIP"
 assert_eq "FS17 requested 3 starts at 3" "3" "$(kv_of "$OUT" granted)"
 # headroom = the fresh sample's pool minus the lanes live run-alls hold
 FS17C="$(new_cache)"
@@ -137,13 +188,13 @@ FS17_OTHER="$LIVE_SLEEP.$((_n - 100)).1701"
 mk_presence "$FS17C" "$FS17_OTHER" "$LIVE_SLEEP" "$((_n - 100))" 12 1000
 for _i in 1 2 3 4; do mk_slot "$FS17C" "$_i" "$LIVE_SLEEP" "$FS17_OTHER"; done
 ls2_write "$FS17C" 0 pool=6
-lanes_drv "$FS17C" TEST_MAX_JOBS_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
+lanes_drv "$FS17C" TEST_MAX_LANES_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
 assert_eq "FS17 sample pool 6, another run holds 4: headroom 2" "2" "$(kv_of "$OUT" granted)"
 ls2_write "$FS17C" 0 pool=15
-lanes_drv "$FS17C" TEST_MAX_JOBS_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
+lanes_drv "$FS17C" TEST_MAX_LANES_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
 assert_eq "FS17 control: sample pool 15, the same 4 held: start width 4" "4" "$(kv_of "$OUT" granted)"
 ls2_write "$FS17C" 900 pool=5
-lanes_drv "$FS17C" TEST_MAX_JOBS_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
+lanes_drv "$FS17C" TEST_MAX_LANES_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
 assert_eq "FS17 a stale sample (pool 5) is ignored: max(1, base - 1) 11 - 4 held leaves 4" "4" "$(kv_of "$OUT" granted)"
 # the run-all per-run lane cap caps the start width: max-min over the demand of every live presence record (pool 11,
 # no sample), a later record's share reserved though it holds nothing. fs17_fs <label> <want>
@@ -154,7 +205,7 @@ fs17_fs() {
     for ((i = 1; i <= $3; i++)); do mk_presence "$c" "$LIVE_SLEEP.$((n - 100 - i)).17$i" "$LIVE_SLEEP" "$((n - 100 - i))" 12 1000; done
     for ((i = 1; i <= $4; i++)); do mk_presence "$c" "$LIVE_SLEEP.$((n + 100 + i)).178$i" "$LIVE_SLEEP" "$((n + 100 + i))" 12 1000; done
     for ((i = 1; i <= ${5:-0}; i++)); do mk_slot "$c" "$i" "$LIVE_SLEEP" "$LIVE_SLEEP.$((n - 101)).171"; done
-    lanes_drv "$c" TEST_MAX_JOBS_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
+    lanes_drv "$c" TEST_MAX_LANES_PER_HOST=12 WANT=11 -- "$FS17_SNIP"
     assert_eq "FS17 $1" "$2" "$(kv_of "$OUT" granted)"
 }
 fs17_fs "four earlier runs, none holding: caps 3 2 2 2 2, free 11: start width = per-run lane cap 2" 2 4 0
@@ -169,10 +220,10 @@ case_ran FS17
 # start width: the start width stays 4 whatever the sample's free memory says.
 FS18C="$(new_cache)"
 ls2_write "$FS18C" 0 mem_avail_mb=9000 mem_total_mb=16384 mem_reserve_mb=2048 mem_scope=host
-lanes_drv "$FS18C" TEST_MAX_JOBS_PER_HOST=16 WANT=11 -- "$FS17_SNIP"
+lanes_drv "$FS18C" TEST_MAX_LANES_PER_HOST=16 WANT=11 -- "$FS17_SNIP"
 assert_eq "FS18 free memory above the reserve: start width 4" "4" "$(kv_of "$OUT" granted)"
 ls2_write "$FS18C" 0 mem_avail_mb=2000 mem_total_mb=16384 mem_reserve_mb=2048 mem_scope=host
-lanes_drv "$FS18C" TEST_MAX_JOBS_PER_HOST=16 WANT=11 -- "$FS17_SNIP"
+lanes_drv "$FS18C" TEST_MAX_LANES_PER_HOST=16 WANT=11 -- "$FS17_SNIP"
 assert_eq "FS18 free memory below the reserve: start width still 4 (no trim)" "4" "$(kv_of "$OUT" granted)"
 assert_eq "FS18 free memory below the reserve: the lease succeeds" "0" "$(kv_of "$OUT" rc)"
 case_ran FS18
@@ -182,7 +233,7 @@ FS19C="$(new_cache)"
 FS19_SUM=0
 FS19_G=""
 for _i in 1 2 3 4; do
-    lanes_drv_bg "$FS19C" "$TMPDIR_BASE/fs19.$_i.out" "$TMPDIR_BASE/fs19.$_i.err" TEST_MAX_JOBS_PER_HOST=8 -- '
+    lanes_drv_bg "$FS19C" "$TMPDIR_BASE/fs19.$_i.out" "$TMPDIR_BASE/fs19.$_i.err" TEST_MAX_LANES_PER_HOST=8 -- '
 thl_run_all_lease 20 0; rc=$?; echo "granted=${THL_GRANTED:-0}"; echo "rc=$rc"; sleep 15; thl_release_all'
     eval "FS19_P$_i=\$BG_PID"
     wait_grep 10 "$TMPDIR_BASE/fs19.$_i.out" "rc=" || true

@@ -16,7 +16,7 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 REAL_RUN_ALL="${HOME:-/nonexistent}/.claude/run-all"
 REAL_PRE=0; [ -e "$REAL_RUN_ALL" ] && REAL_PRE=1
 cf_init
-# #2687: pin the logical CPU count (it bounds --jobs-list); case_cpu_bound re-pins per row.
+# #2687: pin the logical CPU count (it bounds --widths); case_cpu_bound re-pins per row.
 CF_PATH_PREFIX="$(cf_cpu_shim 16)"
 
 CAL_TGT="bin/calibrate-test-parallelism.sh"
@@ -34,9 +34,9 @@ FAIL_STUB="$CF_T/measure-fail"; mkdir -p "$FAIL_STUB"
 printf '#!/usr/bin/env bash\necho "sample failed" >&2\nexit 3\n' > "$FAIL_STUB/measure.sh"
 
 write_golden() {
-    printf '%s\n' schema=3 host_id=fixture-host os=Linux/6.8.0 max_jobs_per_host=7 \
+    printf '%s\n' schema=4 host_id=fixture-host os=Linux/6.8.0 max_lanes_per_host=7 \
         measured_at=2024-01-01T00:00:00Z sample_size=4 repeat=3 logical_cpu_count=16 \
-        max_width_measured=8 width_limit=jobs-list > "$RX/parallelism.conf"
+        max_width_measured=8 width_limit=widths > "$RX/parallelism.conf"
     cp "$RX/parallelism.conf" "$GOLDEN"
 }
 contract_count() {
@@ -74,7 +74,7 @@ case_rejections() {
         skip=""; [ "$value" = "<NONE>" ] && skip="$field"
         case "$field" in
             sample)    [ -n "$skip" ] || s="$value" ;;
-            jobs-list) [ -n "$skip" ] || j="$value" ;;
+            widths)    [ -n "$skip" ] || j="$value" ;;
             repeat)    [ -n "$skip" ] || r="$value" ;;
             warmup)    [ -n "$skip" ] || w="$value" ;;
             suite)     case "$value" in empty) suite="$SEMPTY" ;; *) suite="$CF_T/no-such-suite" ;; esac ;;
@@ -83,7 +83,7 @@ case_rejections() {
         esac
         args=()
         [ "$skip" = "sample" ]    || args+=(--sample "$s")
-        [ "$skip" = "jobs-list" ] || args+=(--jobs-list "$j")
+        [ "$skip" = "widths" ]    || args+=(--widths "$j")
         [ "$skip" = "repeat" ]    || args+=(--repeat "$r")
         [ "$skip" = "warmup" ]    || args+=(--warmup "$w")
         [ -n "$skip" ] && args+=("--$skip")
@@ -110,12 +110,12 @@ sample-negative             | sample    | -1
 sample-nonnumeric           | sample    | abc
 sample-float                | sample    | 1.5
 sample-missing-value        | sample    | <NONE>
-jobs-list-empty             | jobs-list | <EMPTY>
-jobs-list-nonnumeric-token  | jobs-list | 1 x 4
-jobs-list-zero-width        | jobs-list | 0 2
-jobs-list-negative-width    | jobs-list | 1 -2
-jobs-list-oversize-width    | jobs-list | 1 4096
-jobs-list-missing-value     | jobs-list | <NONE>
+widths-empty                | widths    | <EMPTY>
+widths-nonnumeric-token     | widths    | 1 x 4
+widths-zero-width           | widths    | 0 2
+widths-negative-width       | widths    | 1 -2
+widths-oversize-width       | widths    | 1 4096
+widths-missing-value        | widths    | <NONE>
 repeat-zero                 | repeat    | 0
 repeat-nonnumeric           | repeat    | abc
 repeat-missing-value        | repeat    | <NONE>
@@ -127,10 +127,10 @@ suite-nonexistent           | suite     | missing
 samples-fail                | measure   | fail
 cache-destination-unwritable| cache     | unwritable
 inject-sample-cmdsub        | sample    | $(touch %SENT%)
-inject-jobs-backtick        | jobs-list | `touch %SENT%`
+inject-widths-backtick      | widths    | `touch %SENT%`
 inject-repeat-semicolon     | repeat    | 1; touch %SENT%
 inject-warmup-andand        | warmup    | 0 && touch %SENT%
-inject-jobs-newline         | jobs-list | 1 2%NL%touch %SENT%
+inject-widths-newline       | widths    | 1 2%NL%touch %SENT%
 TABLE
 }
 
@@ -138,7 +138,7 @@ TABLE
 run_ok() {
     local st
     st="$(cf_stub "1:1000 2:500")"; : > "$st/noseg"
-    CF_TIMEOUT=60 cf_run "$SX" "$RX" "$st" --sample 4 --jobs-list "1 2" --repeat 3 --warmup 0
+    CF_TIMEOUT=60 cf_run "$SX" "$RX" "$st" --sample 4 --widths "1 2" --repeat 3 --warmup 0
 }
 case_recalibration() {
     local first
@@ -158,43 +158,74 @@ case_recalibration() {
     ck "g2-cal/recalibrate/rerun-no-temp-file-left-behind" "0:durations parallelism.conf " "$CF_RC:$(ls -A "$RX" 2>/dev/null | tr '\n' ' ')"
 }
 
-# 3. record_*: v3 key set; v1 and legacy v2 records are replaced by v3 (#2079 S11, #2687)
-V3_KEYS="host_id logical_cpu_count max_jobs_per_host max_width_measured measured_at os repeat sample_size schema width_limit "
-record_v3_replaces_older() {
+# 3. record_*: v4 key set; v1, legacy v2 and v3 records are replaced by v4 (#2079 S11, #2687)
+V4_KEYS="host_id logical_cpu_count max_lanes_per_host max_width_measured measured_at os repeat sample_size schema width_limit "
+record_v4_replaces_older() {
     cal_missing "g2-cal/record/v1-replaced-exit-zero" && return
+    # --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: every host using this repository has a schema-4 parallelism record
     printf '%s\n' schema=1 host_id=fixture-host count_bucket=2 jobs=7 \
         measured_at=2024-01-01T00:00:00Z sample_size=4 repeat=3 > "$RX/parallelism.conf"
+    # --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
     run_ok
     ck "g2-cal/record/v1-replaced-exit-zero" "0" "$CF_RC"
-    ck "g2-cal/record/v1-replaced-by-v3-keys" "$V3_KEYS" "$(conf_keys)"
-    ck "g2-cal/record/v1-replaced-schema-3" "3" "$(conf_value schema)"
-    ck "g2-cal/record/v1-replaced-max-jobs-per-host" "2" "$(conf_value max_jobs_per_host)"
+    ck "g2-cal/record/v1-replaced-by-v4-keys" "$V4_KEYS" "$(conf_keys)"
+    ck "g2-cal/record/v1-replaced-schema-4" "4" "$(conf_value schema)"
+    ck "g2-cal/record/v1-replaced-max-lanes-per-host" "2" "$(conf_value max_lanes_per_host)"
+    # --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: every host using this repository has a schema-4 parallelism record
     printf '%s\n' schema=2 host_id=fixture-host os=Linux/6.8.0 max_jobs_per_host=7 \
         measured_at=2024-01-01T00:00:00Z sample_size=4 repeat=3 > "$RX/parallelism.conf"
     run_ok
-    ck "g2-cal/record/legacy-v2-replaced-by-v3-keys" "$V3_KEYS" "$(conf_keys)"
-    ck "g2-cal/record/legacy-v2-replaced-schema-3" "3" "$(conf_value schema)"
+    ck "g2-cal/record/legacy-v2-replaced-by-v4-keys" "$V4_KEYS" "$(conf_keys)"
+    ck "g2-cal/record/legacy-v2-replaced-schema-4" "4" "$(conf_value schema)"
+    printf '%s\n' schema=3 host_id=fixture-host os=Linux/6.8.0 max_jobs_per_host=7 \
+        measured_at=2024-01-01T00:00:00Z sample_size=4 repeat=3 logical_cpu_count=16 \
+        max_width_measured=8 width_limit=jobs-list > "$RX/parallelism.conf"
+    run_ok
+    ck "g2-cal/record/v3-replaced-by-v4-keys" "$V4_KEYS" "$(conf_keys)"
+    ck "g2-cal/record/v3-replaced-schema-4" "4" "$(conf_value schema)"
+    ck "g2-cal/record/v3-replaced-width-limit-widths" "widths" "$(conf_value width_limit)"
+    # --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
     write_golden
     run_ok
-    ck "g2-cal/record/v3-rerun-keeps-the-key-set" "$V3_KEYS" "$(conf_keys)"
-    ck "g2-cal/record/v3-rerun-same-value" "2" "$(conf_value max_jobs_per_host)"
+    ck "g2-cal/record/v4-rerun-keeps-the-key-set" "$V4_KEYS" "$(conf_keys)"
+    ck "g2-cal/record/v4-rerun-same-value" "2" "$(conf_value max_lanes_per_host)"
 }
 
-# 3b. #2687 CPU4: an explicit --jobs-list wider than the logical CPU count is a usage error
+# --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: every host using this repository has a schema-4 parallelism record
+# 3a. #2687 C3-5: the retired --jobs-list flag is a usage error (exit 2), never a silent alias
+# of --widths; the prior record survives and no sample runs.
+case_retired_width_flag() {
+    local st
+    cal_missing "g2-cal/retired-flag/jobs-list/exit" && return
+    write_golden
+    st="$(cf_stub "1:1000 2:500")"; : > "$st/noseg"
+    CF_TIMEOUT=60 cf_run "$SX" "$RX" "$st" --sample 4 --jobs-list "1 2" --repeat 3 --warmup 0
+    ck "g2-cal/retired-flag/jobs-list/exit" "2" "$CF_RC"
+    ck "g2-cal/retired-flag/jobs-list/no-seam-call" "0" "$(cf_calls "$st")"
+    ck "g2-cal/retired-flag/jobs-list/no-contract-line" "0" "$(contract_count "$CF_OUT$CF_ERR")"
+    if cmp -s "$GOLDEN" "$RX/parallelism.conf"; then pass "g2-cal/retired-flag/jobs-list/prior-record-preserved"
+    else fail "g2-cal/retired-flag/jobs-list/prior-record-preserved" "a rejected run mutated the record"; fi
+}
+# --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
+
+# 3b. #2687 CPU4: an explicit --widths wider than the logical CPU count is a usage error
 # (exit 2) before any measurement; an unknown CPU count never rejects on that ground.
 case_cpu_bound() {
-    local name cpu jobs want st
+    local name cpu widths want st
     cal_missing "g2-cal/cpu-bound/over-count/exit" && return
-    while IFS='|' read -r name cpu jobs want; do
+    while IFS='|' read -r name cpu widths want; do
         name="$(trim "$name")"
         [ -z "$name" ] && continue
         case "$name" in \#*) continue ;; esac
-        cpu="$(trim "$cpu")"; jobs="$(trim "$jobs")"; want="$(trim "$want")"
+        cpu="$(trim "$cpu")"; widths="$(trim "$widths")"; want="$(trim "$want")"
         write_golden
         st="$(cf_stub "1:1000 2:500 4:400 8:300")"; : > "$st/noseg"
         # --sample = the widest width, so the only usage error left to fire is the CPU bound.
         CF_PATH_PREFIX="$(cf_cpu_shim "$cpu")" CF_TIMEOUT=60 cf_run "$SX" "$RX" "$st" \
-            --sample "${jobs##* }" --jobs-list "$jobs" --repeat 3 --warmup 0
+            --sample "${widths##* }" --widths "$widths" --repeat 3 --warmup 0
         case "$want" in
             2)
                 ck "g2-cal/cpu-bound/$name/exit" "2" "$CF_RC"
@@ -206,7 +237,7 @@ case_cpu_bound() {
                 else fail "g2-cal/cpu-bound/$name/exit" "rejected with exit 2: $(printf '%s' "$CF_ERR" | head -n 1)"; fi ;;
         esac
     done <<'TABLE'
-# name               | logical CPU count | --jobs-list | want
+# name               | logical CPU count | --widths    | want
 over-count           | 4                 | 1 8         | 2
 over-count-by-one    | 4                 | 1 5         | 2
 equal-to-count       | 4                 | 1 4         | not2
@@ -223,7 +254,8 @@ case_real_home_untouched() {
 
 case_rejections
 case_recalibration
-record_v3_replaces_older
+record_v4_replaces_older
+case_retired_width_flag
 case_cpu_bound
 case_real_home_untouched
 

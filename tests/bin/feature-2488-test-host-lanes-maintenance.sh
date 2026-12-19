@@ -33,15 +33,21 @@ export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow"
 export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPDIR_BASE/transcripts"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DIR"
-unset CLAUDE_CODE_SESSION_ID TEST_LANES_CLASS TEST_MAX_JOBS_MAINTENANCE
+unset CLAUDE_CODE_SESSION_ID TEST_LANES_CLASS
 export RUN_ALL_CACHE_DIR="$TMPDIR_BASE/run-all-cache"
 unset TEST_LANES_HELD TEST_LANES FIND_TESTS_CORPUS_CACHE TEST_LANES_TTL TEST_LANES_HEARTBEAT \
-    TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN \
-    RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE AUTO_CONFIG_TEST_MAX_JOBS \
+    TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_MAX_LANES_PER_HOST \
+    RUN_ALL_LANES_LIB TCC_LOGIC_DIR TESTS_DIR GIT_DIR GIT_WORK_TREE \
     TEST_LANES_LOAD_PROBE_CMD
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 # A nonexistent resolver skips the .env layer, so the developer's real .env never decides a limit.
 NO_CONFIG_VAR_CMD="$TMPDIR_BASE/no-such-config-var-cmd"
 export RUN_ALL_CONFIG_VAR_CMD="$NO_CONFIG_VAR_CMD"
+# The retired-keys check is a no-op here, so the developer's real .env never adds a warning.
+export RUN_ALL_RETIRED_KEYS_CMD=true
 NEUTRAL_DIR="$TMPDIR_BASE/neutral"
 mkdir -p "$NEUTRAL_DIR"
 sleep 600 &
@@ -74,7 +80,7 @@ pool_own() {
 }
 declare -f cls_row pool_own >> "$DRV_HELPERS"
 
-# didx [<mjph>] — the dedicated lane index: max(logical CPUs, 1024) + 1, whatever a run's max jobs per host.
+# didx [<max-lanes-per-host>] — the dedicated lane index: max(logical CPUs, 1024) + 1, whatever a run's max lanes per host.
 didx() { local c; c="$("$CPU_SHIM_DIR/nproc")"; [ "$c" -ge 1024 ] || c=1024; printf '%s' "$((c + 1))"; }
 
 case_begin "class-cap-yields-pool" "bin/lib/test-host-lanes-class.sh"
@@ -103,7 +109,7 @@ case_end
 
 case_begin "maintenance-lease-dedicated-lane" "bin/lib/test-host-lanes-share.sh"
 D12="$(didx 12)"
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 TEST_LANES_CLASS=maintenance -- "thl_run_all_lease 11 0; echo \"rc=\$?\"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 TEST_LANES_CLASS=maintenance -- "thl_run_all_lease 11 0; echo \"rc=\$?\"
 d=\"\$THL_CACHE_ROOT/slots/lane.$D12\"
 printf 'class=%s\n' \"\$(grep -c '^class=maintenance\$' \"\$THL_CACHE_ROOT/runs/run.\$THL_TOKEN/owner\")\"
 printf 'ded=%s\n' \"\$(grep -cx \"token=\$THL_TOKEN\" \"\$d/owner\" 2>/dev/null)\"
@@ -129,12 +135,12 @@ LV_SNIP="thl_run_all_lease 11 0; echo \"rc=\$?\"
 printf 'class=%s\n' \"\$(grep -c '^class=' \"\$THL_CACHE_ROOT/runs/run.\$THL_TOKEN/owner\")\"
 printf 'ded=%s\n' \"\$([ -d \"\$THL_CACHE_ROOT/slots/lane.$(didx 12)\" ] && echo yes || echo no)\"
 thl_release_all"
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 TEST_LANES_CLASS=batch -- "$LV_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 TEST_LANES_CLASS=batch -- "$LV_SNIP"
 expect_eq "TEST_LANES_CLASS=batch: the lease is granted" "0" "$(kv_of "$OUT" rc)"
 expect_eq "TEST_LANES_CLASS=batch writes no class line (a user run)" "0" "$(kv_of "$OUT" class)"
 expect_eq "TEST_LANES_CLASS=batch takes no dedicated lane" "no" "$(kv_of "$OUT" ded)"
 expect_eq "TEST_LANES_CLASS=batch gives one warning naming TEST_LANES_CLASS" "1" "$(printf '%s\n' "$ERR" | grep -c 'TEST_LANES_CLASS')"
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 -- "$LV_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 -- "$LV_SNIP"
 expect_eq "TEST_LANES_CLASS unset: no class line" "0" "$(kv_of "$OUT" class)"
 expect_eq "TEST_LANES_CLASS unset: no dedicated lane" "no" "$(kv_of "$OUT" ded)"
 expect_eq "TEST_LANES_CLASS unset: no warning" "0" "$(printf '%s\n' "$ERR" | grep -c 'TEST_LANES_CLASS')"
@@ -143,7 +149,7 @@ case_end
 case_begin "steady-state-user-start-unchanged" "bin/lib/test-host-lanes-share.sh"
 # Pool 2: a user run alone starts at 2; the audit holding only its dedicated lane must not change that.
 SS_SNIP='thl_run_all_lease 2 0; echo "rc=$?"; echo "g=$THL_GRANTED"; thl_release_all'
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=3 -- "$SS_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=3 -- "$SS_SNIP"
 SS_CTRL="$(kv_of "$OUT" g)"
 expect_eq "control: a user run alone at pool 2 starts at 2" "2" "$SS_CTRL"
 SSC="$(new_cache)"
@@ -152,7 +158,7 @@ SS_TOK="$LIVE_SLEEP.$((_n - 100)).2488"
 mk_presence "$SSC" "$SS_TOK" "$LIVE_SLEEP" "$((_n - 100))" 3 1000
 printf 'class=maintenance\n' >> "$SSC/runs/run.$SS_TOK/owner"
 mk_slot "$SSC" "$(didx 3)" "$LIVE_SLEEP" "$SS_TOK"
-lanes_drv "$SSC" TEST_MAX_JOBS_PER_HOST=3 -- "$SS_SNIP"
+lanes_drv "$SSC" TEST_MAX_LANES_PER_HOST=3 -- "$SS_SNIP"
 expect_eq "a maintenance run on its dedicated lane only leaves the user start width as without it" "$SS_CTRL" "$(kv_of "$OUT" g)"
 case_end
 
@@ -175,7 +181,7 @@ mk_presence "$ORC" "$OR_TOK" "$LIVE_SLEEP" "$_n" 12 7
 cp -r "$ORC/runs/run.$OR_TOK" "$ORC/runs/cls"
 printf 'class=maintenance\n' >> "$ORC/runs/cls/owner"
 lanes_drv "$ORC" -- "thl_init_dir; for p in run.$OR_TOK cls; do _thl_read_owner \"\$THL_CACHE_ROOT/runs/\$p\"
-printf '%s=%s|%s|%s|%s|%s|%s\n' \"\${p%%.*}\" \"\$_THL_O_PID\" \"\$_THL_O_START\" \"\$_THL_O_TOKEN\" \"\$_THL_O_MJPR\" \"\$_THL_O_MJPH\" \"\$_THL_O_KIND\"; done"
+printf '%s=%s|%s|%s|%s|%s|%s\n' \"\${p%%.*}\" \"\$_THL_O_PID\" \"\$_THL_O_START\" \"\$_THL_O_TOKEN\" \"\$_THL_O_MLPR\" \"\$_THL_O_MLPH\" \"\$_THL_O_KIND\"; done"
 OR_PLAIN="$(kv_of "$OUT" run)"
 if [[ "$OR_PLAIN" == "$LIVE_SLEEP|"* ]]; then expect_eq "a class line leaves every other owner key as read" "$OR_PLAIN" "$(kv_of "$OUT" cls)"
 else fail "the plain owner is read" "out=$(printf '%q' "$OUT")"; fi
@@ -187,7 +193,7 @@ RL_ROOT="$(FX_WITH_LANES=1 fx_new_root)"
 [ -f "$CLASS_LIB" ] && cp "$CLASS_LIB" "$RL_ROOT/bin/lib/"
 RL_SEEN="$FX_TMP_ROOT/leak.seen"
 printf '#!/usr/bin/env bash\n# Tests: tests/run-all.sh\n# Tags: fixture, scope:issue-specific\nprintf "%%s\\n" "${TEST_LANES_CLASS-unset}" > %q\nexit 0\n' "$RL_SEEN" > "$RL_ROOT/tests/bin/leak.sh"
-( export TEST_LANES_CLASS=maintenance TEST_MAX_JOBS_PER_HOST=4 AUTO_CONFIG_TEST_MAX_JOBS=off TEST_LANES_WAIT_CAP=30
+( export TEST_LANES_CLASS=maintenance TEST_MAX_LANES_PER_HOST=4 TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE" TEST_LANES_WAIT_CAP=30
   fx_exec "$RL_ROOT" 120 "$FX_TMP_ROOT/leak.out" "$FX_TMP_ROOT/leak.err" --all )
 RL_RC=$?
 expect_eq "run-all with TEST_LANES_CLASS=maintenance exits 0" "0" "$RL_RC"

@@ -3,7 +3,7 @@
 # The probe reads only line 1 of <cwd>/bin/test-lanes-status.sh and the session marker (a
 # stale never-ask record is ignored since #2687); it prints seven kv lines and writes nothing.
 
-DEFAULT_LINE="max_jobs_per_host=4 source=default record=missing"
+DEFAULT_LINE="max_lanes_per_host=4 source=default record=missing"
 C_DEF="$TMPROOT/cwd-default"
 mk_cwd "$C_DEF" "$DEFAULT_LINE"
 [ -n "$HID" ] && pass "P precondition: run_all_host_id yields a host id" || fail "P precondition: run_all_host_id is empty"
@@ -36,44 +36,44 @@ ck "P6 no status tool: exit 0" "0" "$RC"
 ck "P6 no status tool: decision=none" "none" "$(kv decision)"
 ck "P6 no status tool: reason=no-lanes-status" "no-lanes-status" "$(kv reason)"
 ck "P6 no status tool: source=unknown" "unknown" "$(kv source)"
-ck "P6 no status tool: max_jobs empty" "" "$(kv max_jobs)"
+ck "P6 no status tool: max_lanes empty" "" "$(kv max_lanes)"
 ck "P6 no status tool: os_match=na" "na" "$(kv os_match)"
-ck "P6 the seven keys, each once (decision reason notice source max_jobs os_match estimate)" \
-    "decision estimate max_jobs notice os_match reason source" \
+ck "P6 the seven keys, each once (decision reason notice source max_lanes os_match estimate)" \
+    "decision estimate max_lanes notice os_match reason source" \
     "$(printf '%s\n' "$OUT" | sed -n 's/^\([a-z_]*\)=.*/\1/p' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 ck "P6 output has seven lines" "7" "$(printf '%s\n' "$OUT" | grep -c .)"
 ck "P6 no status tool: estimate empty" "" "$(kv estimate)"
 _def_ask_out=""; probe "$C_DEF" sid-p6-keys; _def_ask_out="$(kv decision)"
-ck "P6 ask path also prints the seven keys, each once" "ask|decision estimate max_jobs notice os_match reason source" \
+ck "P6 ask path also prints the seven keys, each once" "ask|decision estimate max_lanes notice os_match reason source" \
     "$_def_ask_out|$(printf '%s\n' "$OUT" | sed -n 's/^\([a-z_]*\)=.*/\1/p' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
-C_MEAS="$TMPROOT/cwd-measured"; mk_cwd "$C_MEAS" "max_jobs_per_host=5 source=measured"
+C_MEAS="$TMPROOT/cwd-measured"; mk_cwd "$C_MEAS" "max_lanes_per_host=5 source=measured"
 probe "$C_MEAS" sid-p6
 ck "P6 measured, same os: decision=none" "none" "$(kv decision)"
 ck "P6 measured, same os: reason=calibrated" "calibrated" "$(kv reason)"
 ck "P6 measured, same os: source=measured" "measured" "$(kv source)"
-ck "P6 measured, same os: max_jobs=5" "5" "$(kv max_jobs)"
+ck "P6 measured, same os: max_lanes=5" "5" "$(kv max_lanes)"
 ck "P6 measured, same os: os_match=yes" "yes" "$(kv os_match)"
-C_ENV="$TMPROOT/cwd-env"; mk_cwd "$C_ENV" "max_jobs_per_host=2 source=env"
+C_ENV="$TMPROOT/cwd-env"; mk_cwd "$C_ENV" "max_lanes_per_host=2 source=env"
 probe "$C_ENV" sid-p6
 ck "P6 env pin: decision=none" "none" "$(kv decision)"
 ck "P6 env pin: reason=pinned" "pinned" "$(kv reason)"
 ck "P6 env pin: source=env" "env" "$(kv source)"
 ck "P6 env pin: os_match=na" "na" "$(kv os_match)"
-C_DOT="$TMPROOT/cwd-dotenv"; mk_cwd "$C_DOT" "max_jobs_per_host=3 source=dotenv"
+C_DOT="$TMPROOT/cwd-dotenv"; mk_cwd "$C_DOT" "max_lanes_per_host=3 source=dotenv"
 probe "$C_DOT" sid-p6
 ck "P6 .env pin: reason=pinned" "pinned" "$(kv reason)"
-ck "P6 .env pin: source=dotenv max_jobs=3" "dotenv/3" "$(kv source)/$(kv max_jobs)"
+ck "P6 .env pin: source=dotenv max_lanes=3" "dotenv/3" "$(kv source)/$(kv max_lanes)"
 C_BAD="$TMPROOT/cwd-status-fails"; mk_cwd "$C_BAD" "$DEFAULT_LINE" 1
 probe "$C_BAD" sid-p6
 ck "P6 status exits 1: probe still exits 0" "0" "$RC"
 ck "P6 status exits 1: decision=none" "none" "$(kv decision)"
 ck "P6 status exits 1: reason=status-unavailable" "status-unavailable" "$(kv reason)"
 ck "P6 status exits 1: source=unknown" "unknown" "$(kv source)"
-C_CORR="$TMPROOT/cwd-corrupt"; mk_cwd "$C_CORR" "max_jobs_per_host=4 source=default record=corrupt"
+C_CORR="$TMPROOT/cwd-corrupt"; mk_cwd "$C_CORR" "max_lanes_per_host=4 source=default record=corrupt"
 probe "$C_CORR" sid-p6
 ck "P6 default with record=corrupt: decision=ask, reason is the record value" "ask/corrupt" "$(kv decision)/$(kv reason)"
-ck "P6 default: source=default max_jobs=4 os_match=na" "default/4/na" "$(kv source)/$(kv max_jobs)/$(kv os_match)"
-# Table: status line 1 -> rc/source/max_jobs/os_match/decision (a glob; `*` where the spec is silent).
+ck "P6 default: source=default max_lanes=4 os_match=na" "default/4/na" "$(kv source)/$(kv max_lanes)/$(kv os_match)"
+# Table: status line 1 -> rc/source/max_lanes/os_match/decision (a glob; `*` where the spec is silent).
 _t=0
 while IFS='|' read -r name line want; do
     [[ -z "$name" || "$name" =~ ^[[:space:]]*# ]] && continue
@@ -81,14 +81,14 @@ while IFS='|' read -r name line want; do
     line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
     _t=$((_t + 1)); mk_cwd "$TMPROOT/cwd-p6t-$_t" "$line"
     probe "$TMPROOT/cwd-p6t-$_t" sid-p6t
-    got="$RC/$(kv source)/$(kv max_jobs)/$(kv os_match)/$(kv decision)/$(kv_count decision)"
+    got="$RC/$(kv source)/$(kv max_lanes)/$(kv os_match)/$(kv decision)/$(kv_count decision)"
     case "$got" in $want) pass "P6 table $name ($got)" ;; *) fail "P6 table $name" "want=$want got=$(printf '%q' "$got")" ;; esac
 done <<'TABLE'
-default-missing  | max_jobs_per_host=4 source=default record=missing                 | 0/default/4/na/ask/1
-measured-same-os | max_jobs_per_host=5 source=measured                                | 0/measured/5/yes/none/1
-measured-os-diff | max_jobs_per_host=5 source=measured measured_on=A/1 now=A/2       | 0/measured/5/no/ask/1
-env-pin          | max_jobs_per_host=2 source=env                                     | 0/env/2/na/none/1
-no-max-jobs      | source=default record=missing                                      | 0/default//na/ask/1
+default-missing  | max_lanes_per_host=4 source=default record=missing                 | 0/default/4/na/ask/1
+measured-same-os | max_lanes_per_host=5 source=measured                                | 0/measured/5/yes/none/1
+measured-os-diff | max_lanes_per_host=5 source=measured measured_on=A/1 now=A/2       | 0/measured/5/no/ask/1
+env-pin          | max_lanes_per_host=2 source=env                                     | 0/env/2/na/none/1
+no-max-lanes     | source=default record=missing                                      | 0/default//na/ask/1
 empty-line       |                                                                    | 0/*//na/none/1
 garbage-line     | %%% not a status line %%%                                          | 0/*//na/none/1
 TABLE
@@ -109,7 +109,7 @@ ck "P7 self-test: content_sig ignores mtime, sees a same-path rewrite" "same/dif
     "$([ "$_s0" = "$_s1" ] && echo same || echo differs)/$([ "$_s1" = "$_s2" ] && echo same || echo differs)"
 # Pre-seeded files a rewrite-in-place would alter: a run-all record, another session's marker,
 # the cwd's status file (inside C_DEF), and a stale never-ask record (#2687 never reads it).
-printf 'max_jobs_per_host=5\nsource=measured\n' > "$P7C/parallelism.conf"
+printf 'max_lanes_per_host=5\nsource=measured\n' > "$P7C/parallelism.conf"
 mkdir -p "$WORKFLOW_STATE_DIR/sid-p7-prior.control"
 printf 'asked_at=2026-01-01T00:00:00Z\nanswer=defer\n' > "$WORKFLOW_STATE_DIR/sid-p7-prior.control/calibration-asked.txt"
 # Each "unchanged" check also pins the decision, so a probe that never ran cannot pass it.
@@ -134,16 +134,16 @@ case_begin "notice-names-the-runnable-command" "skills/run-tests/scripts/lib/cal
 # ── P8 the notice carries the full hint and the time limit ──────────────────
 probe "$C_DEF" sid-p8
 ck "P8 default/missing: the whole notice line" \
-    "calibration: this host runs tests at the default max jobs per host (record missing); $NOTICE_TAIL" "$(kv notice)"
+    "calibration: this host runs tests at the default max lanes per host (record missing); $NOTICE_TAIL" "$(kv notice)"
 case "$(kv notice)" in
     *"RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh"*"up to 90 min"*) pass "P8 notice has the hint and 'up to 90 min'" ;;
     *) fail "P8 notice lacks the hint or the time limit" "notice=$(printf '%q' "$(kv notice)")" ;;
 esac
 C_OS="$TMPROOT/cwd-os-mismatch"
-mk_cwd "$C_OS" "max_jobs_per_host=5 source=measured measured_on=Windows/0.0.0-p8 now=Windows/10.0.26300"
+mk_cwd "$C_OS" "max_lanes_per_host=5 source=measured measured_on=Windows/0.0.0-p8 now=Windows/10.0.26300"
 probe "$C_OS" sid-p8
 ck "P8 os mismatch: decision=ask" "ask" "$(kv decision)"
-ck "P8 os mismatch: source=measured max_jobs=5 os_match=no" "measured/5/no" "$(kv source)/$(kv max_jobs)/$(kv os_match)"
+ck "P8 os mismatch: source=measured max_lanes=5 os_match=no" "measured/5/no" "$(kv source)/$(kv max_lanes)/$(kv os_match)"
 case "$(kv notice)" in
     *"(measured on Windows/0.0.0-p8, now Windows/10.0.26300); $NOTICE_TAIL") pass "P8 os mismatch: notice names both versions and the hint" ;;
     *) fail "P8 os mismatch notice" "notice=$(printf '%q' "$(kv notice)")" ;;

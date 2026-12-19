@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests: bin/workflow/read-session-facts, bin/workflow/lib/session-facts/keys.js, bin/workflow/lib/session-facts/collect.js, bin/workflow/lib/session-facts/gate-facts.js
-# Tags: tl2, workflow, session-facts, contract, keys, budget, scope:issue-specific, pwsh-not-required
+# Tags: tl2, workflow, session-facts, contract, keys, budget, scope:issue-specific, pwsh-not-required, issue-3267
 
-# The v3 output contract: same eleven keys, same order, every time, whatever the session
+# The v4 output contract (#3267 added REVIEW_ROUNDS_NOTE and REENTRY_REMAINING_write_tests/_code): same fourteen keys, same order, every time, whatever the session
 # looks like. A consumer SKILL.md parses positionally-stable KEY=VALUE lines, so a key
 # that silently appears, vanishes or moves is a breaking change that must cost a
 # FACTS_VERSION bump. This file is the machine that charges that cost.
@@ -93,17 +93,17 @@ strict_keys_of() {
 }
 check_shape() {
   local id="$1" f="$2"
-  check "$id: exactly 11 lines" 11 "$(wc -l < "$f" | tr -d ' ')"
+  check "$id: exactly 14 lines" 14 "$(wc -l < "$f" | tr -d ' ')"
   check "$id: the last byte is a newline (nothing truncated)" 1 "$(tail -c 1 "$f" | wc -l | tr -d ' ')"
   check "$id: every line is KEY=VALUE, in the expected order" "$EXPECTED_KEYS" \
     "$(strict_keys_of "$(cat "$f" 2>/dev/null || echo "")")"
 }
 
-# The v3 key list (#2434 added CONTROL_DIR after PLANS_DIR), retyped here on purpose. This is the ONE deliberate CPR-SSOT
+# The v4 key list (#2434 added CONTROL_DIR after PLANS_DIR; #3267 appended the last three), retyped here on purpose. This is the ONE deliberate CPR-SSOT
 # exception in the suite: keys.js and this literal are two independent witnesses to the
 # same external contract, so changing either side alone must go red. Deriving the
 # expectation from keys.js would make the test agree with any edit, including a wrong one.
-EXPECTED_KEYS="FACTS_VERSION SESSION_ID PLANS_DIR CONTROL_DIR GATE_CONFIRM_TESTS GATE_CONFIRM_CODE COMPLEXITY_LEVEL_write_tests COMPLEXITY_LEVEL_write_code COMPLEXITY_MODEL_write_tests COMPLEXITY_MODEL_write_code COMPLEXITY_SIGNALS "
+EXPECTED_KEYS="FACTS_VERSION SESSION_ID PLANS_DIR CONTROL_DIR GATE_CONFIRM_TESTS GATE_CONFIRM_CODE COMPLEXITY_LEVEL_write_tests COMPLEXITY_LEVEL_write_code COMPLEXITY_MODEL_write_tests COMPLEXITY_MODEL_write_code COMPLEXITY_SIGNALS REVIEW_ROUNDS_NOTE REENTRY_REMAINING_write_tests REENTRY_REMAINING_write_code "
 
 # One node: the C1 keys probe plus every state fixture (C2, C2u, C3c; one file per
 # session id, so none can see another). Prints "KEYS=<list>" for C1.
@@ -128,7 +128,7 @@ KEYS_JS="$(printf '%s\n' "$FIX_OUT" | sed -n 's/^KEYS=//p')"
 case_begin "C1-keys-witness" "bin/workflow/lib/session-facts/keys.js"
 echo "=== C1: keys.js is the implementation-side witness of the same list ==="
 check "C1a: FACTS_KEYS matches the independently retyped list, in order" "$EXPECTED_KEYS" "$KEYS_JS"
-check "C1b: the list is exactly eleven keys" 11 "$(printf '%s' "$EXPECTED_KEYS" | wc -w | tr -d ' ')"
+check "C1b: the list is exactly fourteen keys" 14 "$(printf '%s' "$EXPECTED_KEYS" | wc -w | tr -d ' ')"
 case_end
 
 echo ""
@@ -140,12 +140,12 @@ echo "=== C2: a typical session -- full key set, in order, FACTS_VERSION first =
 run_facts "$CFG_FULL" --session c2
 check "C2a: exits 0" 0 "$RC"
 check "C2b: the emitted keys match the expected list, in order" "$EXPECTED_KEYS" "$(keys_of "$OUT")"
-check "C2c: line 1 is the version line" "FACTS_VERSION=3" "$(printf '%s\n' "$OUT" | head -n 1)"
+check "C2c: line 1 is the version line" "FACTS_VERSION=4" "$(printf '%s\n' "$OUT" | head -n 1)"
 check "C2d: the session id is echoed back" "SESSION_ID=c2" "$(printf '%s\n' "$OUT" | sed -n '2p')"
 check_not_contains "C2e: no ACTION line (this CLI reports, it does not decide)" "ACTION=" "$OUT"
 check_not_contains "C2f: no NEXT_SKILL line" "NEXT_SKILL=" "$OUT"
 check_not_contains "C2g: no NEXT_HINT line" "NEXT_HINT=" "$OUT"
-check "C2h: no line is emitted twice" 11 "$(printf '%s\n' "$OUT" | sed -n 's/=.*//p' | sort -u | wc -l | tr -d ' ')"
+check "C2h: no line is emitted twice" 14 "$(printf '%s\n' "$OUT" | sed -n 's/=.*//p' | sort -u | wc -l | tr -d ' ')"
 check_shape "C2i" "$OUTF"
 # Non-vacuity for check_shape: the strict reader must actually flag a non-conforming line
 # rather than skip it the way keys_of does.
@@ -175,17 +175,17 @@ echo "=== C3: the key set never shrinks -- three degraded fixtures ==="
 # output by key must never have to branch on a key's absence.
 run_facts "$CFG_FULL" --session c3nostate
 check "C3a: no state file -- exits 0" 0 "$RC"
-check "C3a2: no state file -- all eleven keys present, in order" "$EXPECTED_KEYS" "$(keys_of "$OUT")"
+check "C3a2: no state file -- all fourteen keys present, in order" "$EXPECTED_KEYS" "$(keys_of "$OUT")"
 check_shape "C3a3: no state file" "$OUTF"
 READER="$(nrm "$CFG_BARE")/bin/workflow/read-session-facts"
 run_facts "$CFG_BARE" --session c3noenv
 READER="$RSF"
 check "C3b: no .env and no config-flag.js -- exits 0" 0 "$RC"
-check "C3b2: no .env -- all eleven keys present, in order" "$EXPECTED_KEYS" "$(keys_of "$OUT")"
+check "C3b2: no .env -- all fourteen keys present, in order" "$EXPECTED_KEYS" "$(keys_of "$OUT")"
 check_shape "C3b3: no .env" "$OUTF"
 run_facts "$CFG_FULL" --session c3nocx
 check "C3c: state file without a complexity record -- exits 0" 0 "$RC"
-check "C3c2: no complexity record -- all eleven keys present, in order" "$EXPECTED_KEYS" "$(keys_of "$OUT")"
+check "C3c2: no complexity record -- all fourteen keys present, in order" "$EXPECTED_KEYS" "$(keys_of "$OUT")"
 check_shape "C3c3: no complexity record" "$OUTF"
 case_end
 
@@ -193,7 +193,7 @@ echo ""
 case_begin "C4-static-key-names" "bin/workflow/lib/session-facts/keys.js"
 echo "=== C4: key names are static literals, not derived from ROUTING_STEPS ==="
 # Injected via --require so the CLI's own module graph sees the stub. If key names were
-# generated from the stage list, an extra fake stage would add an eleventh key.
+# generated from the stage list, an extra fake stage would add a fifteenth key.
 STUB="$TMPDIR_BASE/stub-stages.js"
 printf '%s\n' \
   '"use strict";' \
@@ -216,18 +216,22 @@ AGENTS_MAIN_ROOT="$(nrm "$CFG_FULL")" run_with_timeout node --require "$STUB" "$
   --session c2 >"$OUTF" 2>"$ERRF" || RC=$?
 OUT="$(cat "$OUTF" 2>/dev/null || echo "")"
 check "C4b: under the stub the key set is unchanged" "$EXPECTED_KEYS" "$(keys_of "$OUT")"
-check "C4c: under the stub the key count is still eleven" 11 "$(printf '%s\n' "$OUT" | grep -c '=' || true)"
+check "C4c: under the stub the key count is still fourteen" 14 "$(printf '%s\n' "$OUT" | grep -c '=' || true)"
 case_end
 
 echo ""
 case_begin "C5-output-size-budget" "bin/workflow/read-session-facts"
-echo "=== C5: output size budget -- 512 bytes for a typical session ==="
-# #2102 exists to cut tokens. Measured today: ~243 bytes. The budget is the guard that
-# forces "are we reversing the point of this issue?" the next time a key is proposed.
+echo "=== C5: output size budget -- 640 bytes for a typical session ==="
+# #2102 exists to cut tokens. v3 measured ~243 bytes against a 512 budget. #3267 adds the
+# cap-2 REVIEW_ROUNDS_NOTE sentence (~240 bytes with its key) and two short REENTRY_REMAINING
+# lines (~65 bytes), ~550 in all, so the budget moves to 640. It stays the guard that forces
+# "are we reversing the point of this issue?" the next time a key is proposed.
+# PLANS_DIR / CONTROL_DIR echo the host's temp path, so their values are measured as a
+# fixed <dir> token: the budget guards the keys' own text, not the runner's path length.
 run_facts "$CFG_FULL" --session c2
-BYTES="$(wc -c < "$OUTF" | tr -d ' ')"
-if [ "${BYTES:-99999}" -le 512 ]; then pass "C5a: stdout is $BYTES bytes (budget 512)"
-else fail "C5a: stdout is $BYTES bytes -- over the 512-byte budget"; fi
+BYTES="$(awk -F= '$1 == "PLANS_DIR" || $1 == "CONTROL_DIR" { print $1 "=<dir>"; next } { print }' "$OUTF" | wc -c | tr -d ' ')"
+if [ "${BYTES:-99999}" -le 640 ]; then pass "C5a: stdout is $BYTES bytes (budget 640)"
+else fail "C5a: stdout is $BYTES bytes -- over the 640-byte budget"; fi
 if [ "${BYTES:-0}" -gt 0 ]; then pass "C5b: the budget was measured on real output"
 else fail "C5b: the budget was measured on real output -- stdout was empty"; fi
 case_end
@@ -307,7 +311,7 @@ case_begin "C8-no-env-secret-leak" "bin/workflow/lib/session-facts/collect.js"
 echo "=== C8: the snapshot carries the two gate verdicts, never the .env behind them ==="
 # The reader opens the settings root's .env to answer two boolean questions, and its output
 # is pasted into a transcript. Anything else living in that file -- API keys, tokens --
-# must not ride along (OWASP ASVS V8). The eleven-key contract implies this, but a
+# must not ride along (OWASP ASVS V8). The fourteen-key contract implies this, but a
 # key-name assertion cannot see a secret smuggled into a VALUE, so it is witnessed here
 # on the raw bytes of both streams.
 CFG_SEC="$TMPDIR_BASE/cfg-sec"; mk_cfg "$CFG_SEC"
@@ -327,7 +331,7 @@ case_end
 
 echo ""
 case_begin "C9-exit3-keeps-shape" "bin/workflow/lib/session-facts/collect.js"
-echo "=== C9: exit 3 degrades a VALUE -- the eleven-line shape is unchanged ==="
+echo "=== C9: exit 3 degrades a VALUE -- the fourteen-line shape is unchanged ==="
 # The fail-closed PLANS_DIR path is the one place the CLI exits nonzero while still
 # reporting. A build that abandoned the contract there -- dropping keys, or appending a
 # diagnostic to stdout -- would leave the caller parsing a shape it never expects.

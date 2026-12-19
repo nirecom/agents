@@ -91,6 +91,9 @@ const COMMANDS = {
     store.appendFromWrapper(Object.assign(base(o), {
       round: int(o["counter-round"], "counter-round"), exit: int(o.exit, "exit"), verdict: o.verdict,
       source: o.source, run_id: o["run-id"], fingerprint: o.fingerprint || null, noPark: o["no-park"] === true,
+      // #3267 S10: the open HIGH count and the reviewed HEAD the held guidance compares against; optional.
+      ...(o["open-high"] === undefined ? {} : { open_high: int(o["open-high"], "open-high") }),
+      ...(o["input-head"] === undefined ? {} : { head: o["input-head"] }),
     }));
   },
   "has-run": (o) => { need(o, "run-id"); return `recorded=${store.hasRun(Object.assign(base(o), { runId: o["run-id"] })) ? 1 : 0}`; },

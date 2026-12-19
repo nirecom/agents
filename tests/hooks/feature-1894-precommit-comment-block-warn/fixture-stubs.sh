@@ -10,7 +10,8 @@
 # suite's subject and would judge the fixture's partial tree, so each answers rc 0.
 FIXTURE_GATE_MODULES=(bin/lib/check-on-demand-rules.js bin/check-session-id-ssot/main.js
     bin/lib/check-migration-blocks.js bin/check-plans-artifacts
-    bin/check-plans-dir-isolation/main.js bin/check-root-names/main.js)
+    bin/check-plans-dir-isolation/main.js bin/check-root-names/main.js
+    bin/check-md-contracts/main.js)
 
 stub_agents_repo_gates() {
     local m

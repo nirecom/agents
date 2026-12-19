@@ -40,9 +40,9 @@ V_OUT="$FX_TMP_ROOT/v.out"; V_ERR="$FX_TMP_ROOT/v.err"
 
 FX_LEDGER_KEEP=1
 fx_ledger_clear
-fx_exec_bg "$U" "$U_OUT" "$U_ERR" -j 3 --all
+fx_exec_bg "$U" "$U_OUT" "$U_ERR" --lanes 3 --all
 PID_U="$FX_BG_PID"
-fx_exec_bg "$V" "$V_OUT" "$V_ERR" -j 3 --all
+fx_exec_bg "$V" "$V_OUT" "$V_ERR" --lanes 3 --all
 PID_V="$FX_BG_PID"
 wait "$PID_U" 2>/dev/null
 wait "$PID_V" 2>/dev/null

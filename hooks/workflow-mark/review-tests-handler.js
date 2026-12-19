@@ -55,14 +55,9 @@ function computeHandlerManifest(sessionId, repoCwd) {
   return computeReviewScopeManifest(toWindowsPath(dir), { sessionId });
 }
 
-// ACCEPTED resolves the repo like the write_code reopen side, so a main-worktree cwd
-// never records an unrelated manifest.
+// ACCEPTED resolves the repo like the write_code reopen side (shared with the PreToolUse guard).
 function computeAcceptedManifest(sessionId, repoCwd) {
-  const { resolveReopenRepoDir } = require("../workflow-state/review-tests-reopen");
-  const dir = resolveReopenRepoDir(sessionId, repoCwd || null);
-  if (!dir) return { ok: false, error: "no worktree resolved" };
-  const { toWindowsPath } = require("../lib/branch-diff");
-  return computeReviewScopeManifest(toWindowsPath(dir), { sessionId });
+  return require("../workflow-state/review-tests-reopen").computeAcceptedManifest(sessionId, repoCwd);
 }
 
 // Returns the verified manifest, or null after reporting it unapplied.
@@ -214,7 +209,7 @@ function handle(ctx) {
     if (parseAcceptReason(acceptedMatch[1]) === null) {
       pushUnapplied(
         "workflow-mark: REVIEW_TESTS_WARNINGS_ACCEPTED rejected — the reason must be " +
-          "`step=review_tests kind=review-tests-warnings <reason>` (add over-limit when review_tests is at its " +
+          "`step=review_tests kind=review-tests-warnings <reason>` (add over-limit only while review_tests is held at its " +
           `reentry limit); state unchanged. ${ACCEPT_HINT}.`
       );
       return true;

@@ -5,24 +5,24 @@
 # Sibling bin/lib/run-all-durations.sh (the duration ledger) reuses the helpers below, so it requires this file to be sourced first.
 # shellcheck disable=SC2034  # constants and reader outputs are consumed by the sourcing scripts
 
-RUN_ALL_CACHE_SCHEMA=3
-RUN_ALL_DEFAULT_MAX_JOBS_PER_HOST=4
+RUN_ALL_CACHE_SCHEMA=4
+RUN_ALL_DEFAULT_MAX_LANES_PER_HOST=4
 RUN_ALL_CALIBRATOR_HINT="RUN_CALIBRATION=1 bash bin/calibrate-test-parallelism.sh"
 
 RUN_ALL_CACHE_BASENAME="parallelism.conf"
 RUN_ALL_CALIBRATION_TIME_LIMIT_MIN=90
 RUN_ALL_CACHE_MAX_LINES=64
 RUN_ALL_CACHE_MAX_LINE_BYTES=512
-RUN_ALL_CACHE_MIN_JOBS=1
-RUN_ALL_CACHE_MAX_JOBS=1024
-RUN_ALL_CACHE_ALLOWED_KEYS="schema host_id os max_jobs_per_host measured_at sample_size repeat logical_cpu_count max_width_measured width_limit"
+RUN_ALL_CACHE_MIN_LANES=1
+RUN_ALL_CACHE_MAX_LANES=1024
+RUN_ALL_CACHE_ALLOWED_KEYS="schema host_id os max_lanes_per_host measured_at sample_size repeat logical_cpu_count max_width_measured width_limit"
 # The calibration width series: alternating x1.5 and x4/3 steps from 4.
 RUN_ALL_CALIBRATION_BASE_WIDTHS="4 6 8 12 16 24 32 48 64 96 128 192 256 384 512 768"
 RUN_ALL_CALIBRATION_UNKNOWN_WIDTHS="4 6 8 12 16"
 
 # Outputs of run_all_cache_read; declared so a `set -u` caller may read them
 # unconditionally after a failed call.
-RUN_ALL_CACHE_MAX_JOBS_PER_HOST=""
+RUN_ALL_CACHE_MAX_LANES_PER_HOST=""
 RUN_ALL_CACHE_OS=""
 RUN_ALL_CACHE_MEASURED_AT=""
 RUN_ALL_CACHE_LOGICAL_CPU_COUNT=""
@@ -54,7 +54,7 @@ run_all_cache_file() {
 RUN_ALL_LOGICAL_CPU_COUNT=""
 _RUN_ALL_CPU_LOOKED_UP=0
 _run_all_cpu_take() {
-    run_all_valid_max_jobs "${1:-}" || return 1
+    run_all_valid_max_lanes "${1:-}" || return 1
     RUN_ALL_LOGICAL_CPU_COUNT="$((10#$1))"
 }
 run_all_logical_cpu_count() {
@@ -81,7 +81,7 @@ run_all_logical_cpu_count() {
 RUN_ALL_CALIBRATION_WIDTHS=""
 run_all_calibration_widths() {
     local n="${1:-}" w out=""
-    if ! run_all_valid_max_jobs "$n"; then
+    if ! run_all_valid_max_lanes "$n"; then
         RUN_ALL_CALIBRATION_WIDTHS="$RUN_ALL_CALIBRATION_UNKNOWN_WIDTHS"
         printf 'calibrate: logical CPU count unknown; widths %s\n' "$RUN_ALL_CALIBRATION_WIDTHS" >&2
         return 0
@@ -177,7 +177,7 @@ RUN_ALL_OS_ATTR_CLASS='^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'
 
 # --- the non-evaluating reader ----------------------------------------------
 
-# run_all_cache_read <file> — success sets RUN_ALL_CACHE_MAX_JOBS_PER_HOST/OS/MEASURED_AT/
+# run_all_cache_read <file> — success sets RUN_ALL_CACHE_MAX_LANES_PER_HOST/OS/MEASURED_AT/
 # LOGICAL_CPU_COUNT/MAX_WIDTH_MEASURED/WIDTH_LIMIT/IS_LEGACY, returns 0; failure sets
 # RUN_ALL_CACHE_REASON to one enum token, returns 1.
 run_all_cache_read() {
@@ -185,10 +185,11 @@ run_all_cache_read() {
     local line key val nlines seen k unknown=0 legacy=0 keys="$RUN_ALL_CACHE_ALLOWED_KEYS"
     local v_schema="" v_host_id="" v_os="" v_max=""
     local v_measured_at="" v_sample_size="" v_repeat="" v_cpus="" v_width="" v_limit=""
+    local old_key=0 v_old="" compat=0
     # Byte-exact ${#...} regardless of the caller's locale; restored on return.
     local LC_ALL=C LC_CTYPE=C
 
-    RUN_ALL_CACHE_MAX_JOBS_PER_HOST=""
+    RUN_ALL_CACHE_MAX_LANES_PER_HOST=""
     RUN_ALL_CACHE_OS=""
     RUN_ALL_CACHE_MEASURED_AT=""
     RUN_ALL_CACHE_LOGICAL_CPU_COUNT=""
@@ -227,8 +228,15 @@ run_all_cache_read() {
         # the value stays opaque text and is matched with globs below.
         key="${line%%=*}"
         val="${line#*=}"
+        # --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+        # deletion-condition: every host using this repository has a schema-4 parallelism record
+        if [ "$key" = max_jobs_per_host ]; then
+            [ "$old_key" -eq 1 ] && { RUN_ALL_CACHE_REASON="duplicate-key"; return 1; }
+            old_key=1; v_old="$val"; continue
+        fi
+        # --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
         case "$key" in
-            schema|host_id|os|max_jobs_per_host|measured_at|sample_size|repeat) ;;
+            schema|host_id|os|max_lanes_per_host|measured_at|sample_size|repeat) ;;
             logical_cpu_count|max_width_measured|width_limit) ;;
             *) unknown=1; continue ;;
         esac
@@ -240,7 +248,7 @@ run_all_cache_read() {
             schema)            v_schema="$val" ;;
             host_id)           v_host_id="$val" ;;
             os)                v_os="$val" ;;
-            max_jobs_per_host) v_max="$val" ;;
+            max_lanes_per_host) v_max="$val" ;;
             measured_at)       v_measured_at="$val" ;;
             sample_size)       v_sample_size="$val" ;;
             repeat)            v_repeat="$val" ;;
@@ -250,11 +258,24 @@ run_all_cache_read() {
         esac
     done < "$file"
 
+    # --- BEGIN temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: every host using this repository has a schema-4 parallelism record
+    # Schema 3 and 2 name the key max_jobs_per_host (schema 3 also width_limit=jobs-list); schema 4 knows neither.
+    if [ "$v_schema" = 3 ] || [ "$v_schema" = 2 ]; then
+        [ "$v_schema" = 3 ] && compat=1
+        case "$seen" in *" max_lanes_per_host "*) unknown=1 ;; esac
+        [ "$old_key" -eq 1 ] && { v_max="$v_old"; seen="${seen}max_lanes_per_host "; }
+        [ "$v_limit" = jobs-list ] && v_limit=widths
+    elif [ "$old_key" -eq 1 ]; then
+        unknown=1
+    fi
+    # --- END temporary: parallelism record schema 3 -> 4, test jobs -> lanes migration ---
+
     # --- BEGIN temporary: parallelism record schema 2 → schema 3 migration added 2026-10-17 ---
     # deletion-condition: every host using this repository has recalibrated under schema 3
     # A schema-2 record (the first seven keys) is read as legacy; the schema-3 keys are unknown to it.
     if [ "$v_schema" = 2 ]; then
-        legacy=1; keys="schema host_id os max_jobs_per_host measured_at sample_size repeat"
+        legacy=1; keys="schema host_id os max_lanes_per_host measured_at sample_size repeat"
         case "$seen" in *" logical_cpu_count "*|*" max_width_measured "*|*" width_limit "*) unknown=1 ;; esac
     fi
     # --- END temporary: parallelism record schema 2 → schema 3 migration ---
@@ -262,7 +283,7 @@ run_all_cache_read() {
     # An older schema is named as such even though its keys are unknown to this one.
     case "$v_schema" in
         ''|*[!0-9]*) ;;
-        *) [ "$v_schema" = "$RUN_ALL_CACHE_SCHEMA" ] || [ "$legacy" -eq 1 ] || { RUN_ALL_CACHE_REASON="schema-mismatch"; return 1; } ;;
+        *) [ "$v_schema" = "$RUN_ALL_CACHE_SCHEMA" ] || [ "$legacy" -eq 1 ] || [ "$compat" -eq 1 ] || { RUN_ALL_CACHE_REASON="schema-mismatch"; return 1; } ;;
     esac
     if [ "$unknown" -eq 1 ]; then
         RUN_ALL_CACHE_REASON="unknown-key"; return 1
@@ -276,7 +297,7 @@ run_all_cache_read() {
         esac
     done
 
-    # Value class + length. `os` and `max_jobs_per_host` are excluded here so that
+    # Value class + length. `os` and `max_lanes_per_host` are excluded here so that
     # their rejections report their own tokens instead of `malformed`.
     case "$v_schema"       in ''|*[!0-9]*) RUN_ALL_CACHE_REASON="malformed"; return 1 ;; esac
     case "$v_sample_size"  in ''|*[!0-9]*) RUN_ALL_CACHE_REASON="malformed"; return 1 ;; esac
@@ -292,17 +313,17 @@ run_all_cache_read() {
     # Schema-3 keys: logical_cpu_count 0..1024 (0 = unknown when measured), the widest
     # measured width 1..1024, and what stopped the ladder there.
     if [ "$legacy" -eq 0 ]; then
-        if [[ ! $v_cpus =~ ^[0-9]{1,4}$ ]] || [ "$((10#$v_cpus))" -gt "$RUN_ALL_CACHE_MAX_JOBS" ] ||
-            ! run_all_valid_max_jobs "$v_width"; then
+        if [[ ! $v_cpus =~ ^[0-9]{1,4}$ ]] || [ "$((10#$v_cpus))" -gt "$RUN_ALL_CACHE_MAX_LANES" ] ||
+            ! run_all_valid_max_lanes "$v_width"; then
             RUN_ALL_CACHE_REASON="malformed"; return 1
         fi
         case "$v_limit" in
-            logical-cpu-count|candidates|sample|time-limit|jobs-list|unknown-cpu-count) ;;
+            logical-cpu-count|candidates|sample|time-limit|widths|unknown-cpu-count) ;;
             *) RUN_ALL_CACHE_REASON="malformed"; return 1 ;;
         esac
     fi
 
-    if [ "$v_schema" != "$RUN_ALL_CACHE_SCHEMA" ] && [ "$legacy" -eq 0 ]; then
+    if [ "$v_schema" != "$RUN_ALL_CACHE_SCHEMA" ] && [ "$legacy" -eq 0 ] && [ "$compat" -eq 0 ]; then
         RUN_ALL_CACHE_REASON="schema-mismatch"; return 1
     fi
     # String equality only — host_id is never split on '|' and never displayed.
@@ -313,11 +334,11 @@ run_all_cache_read() {
     if [[ ! $v_os =~ ^[A-Za-z0-9._-]{1,32}/[A-Za-z0-9._-]{1,64}$ ]]; then
         RUN_ALL_CACHE_REASON="bad-os"; return 1
     fi
-    if ! run_all_valid_max_jobs "$v_max"; then
-        RUN_ALL_CACHE_REASON="bad-max-jobs-per-host"; return 1
+    if ! run_all_valid_max_lanes "$v_max"; then
+        RUN_ALL_CACHE_REASON="bad-max-lanes-per-host"; return 1
     fi
 
-    RUN_ALL_CACHE_MAX_JOBS_PER_HOST="$((10#$v_max))"
+    RUN_ALL_CACHE_MAX_LANES_PER_HOST="$((10#$v_max))"
     RUN_ALL_CACHE_OS="$v_os"
     RUN_ALL_CACHE_MEASURED_AT="$v_measured_at"
     RUN_ALL_CACHE_IS_LEGACY="$legacy"
@@ -329,10 +350,10 @@ run_all_cache_read() {
     return 0
 }
 
-# run_all_valid_max_jobs <value> — true for a plain integer in 1..1024 (no sign, at most 4 digits).
-run_all_valid_max_jobs() {
+# run_all_valid_max_lanes <value> — true for a plain integer in 1..1024 (no sign, at most 4 digits).
+run_all_valid_max_lanes() {
     [[ ${1:-} =~ ^[0-9]{1,4}$ ]] || return 1
-    [ "$((10#$1))" -ge "$RUN_ALL_CACHE_MIN_JOBS" ] && [ "$((10#$1))" -le "$RUN_ALL_CACHE_MAX_JOBS" ]
+    [ "$((10#$1))" -ge "$RUN_ALL_CACHE_MIN_LANES" ] && [ "$((10#$1))" -le "$RUN_ALL_CACHE_MAX_LANES" ]
 }
 
 # --- .env layer -------------------------------------------------------------
@@ -349,47 +370,4 @@ run_all_dotenv_value() {
     [ -f "$cmd" ] && [ -x "$cmd" ] || return 0
     RUN_ALL_DOTENV_VALUE="$( (unset "$name"; "$cmd" "$name") 2>/dev/null)" || RUN_ALL_DOTENV_VALUE=""
     return 0
-}
-
-# --- AUTO_CONFIG_TEST_MAX_JOBS ----------------------------------------------
-
-# run_all_auto_config — RUN_ALL_AUTO_CONFIG = on|off from AUTO_CONFIG_TEST_MAX_JOBS (env,
-# else .env, else on; case-insensitive). A valid env value launches no .env resolver; an
-# invalid value is treated as on with one stderr note that never echoes it.
-RUN_ALL_AUTO_CONFIG="on"
-run_all_auto_config() {
-    local v="${AUTO_CONFIG_TEST_MAX_JOBS:-}"
-    if [ -z "$v" ]; then run_all_dotenv_value AUTO_CONFIG_TEST_MAX_JOBS; v="$RUN_ALL_DOTENV_VALUE"; fi
-    RUN_ALL_AUTO_CONFIG="on"
-    case "$v" in
-        ''|[Oo][Nn]) ;;
-        [Oo][Ff][Ff]) RUN_ALL_AUTO_CONFIG="off" ;;
-        *) printf '[lanes] AUTO_CONFIG_TEST_MAX_JOBS is not on or off; treated as on\n' >&2 ;;
-    esac
-    return 0
-}
-
-# --- max jobs per run -------------------------------------------------------
-
-# run_all_resolve_max_jobs_per_run — the .env TEST_MAX_JOBS_PER_RUN layer behind
-# an unset / `auto` command line and env. Read-only. Sets RUN_ALL_MAX_JOBS_PER_RUN
-# (empty = unlimited: the runner bounds the width by the run-all lane pool) and the
-# RUN_ALL_RESOLVE_NOTE progress line; returns 1 on an invalid .env value, whose note
-# never echoes that value.
-RUN_ALL_MAX_JOBS_PER_RUN=""
-RUN_ALL_RESOLVE_NOTE=""
-run_all_resolve_max_jobs_per_run() {
-    run_all_dotenv_value TEST_MAX_JOBS_PER_RUN
-    RUN_ALL_MAX_JOBS_PER_RUN=""
-    case "$RUN_ALL_DOTENV_VALUE" in
-        ''|auto)
-            RUN_ALL_RESOLVE_NOTE="max jobs per run: unlimited (default)"; return 0 ;;
-    esac
-    if run_all_valid_max_jobs "$RUN_ALL_DOTENV_VALUE"; then
-        RUN_ALL_MAX_JOBS_PER_RUN="$((10#$RUN_ALL_DOTENV_VALUE))"
-        RUN_ALL_RESOLVE_NOTE="max jobs per run: $RUN_ALL_MAX_JOBS_PER_RUN (.env)"; return 0
-    fi
-    # shellcheck disable=SC2034  # read by tests/run-all.sh's resolve_jobs
-    RUN_ALL_RESOLVE_NOTE="TEST_MAX_JOBS_PER_RUN in .env must be an integer 1-1024 or auto"
-    return 1
 }

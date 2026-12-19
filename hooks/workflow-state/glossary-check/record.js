@@ -16,6 +16,7 @@ const PROVENANCE_STEP = "review_docs";
 // Set only by events.js (an inheritance copy, or a batch carrying a `reset` anchor); since
 // #2709 neither is a SANCTIONED_SOURCES token, so a caller's own opts.sanctioned never reaches here.
 const SKIP_TOKENS = Object.freeze(["reset-sentinel", "session-inherit"]);
+const RESIDUAL_ACCEPT_TOKEN = "review-residual-accept";
 const COMPONENTS = Object.freeze(["artifact", "glossary", "intent_rows", "rules"]);
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
@@ -223,8 +224,11 @@ function glossaryRefusalErrorOfComplete(sid, step, projection, opts) {
 function glossaryBoundaryForBatch(sid, prevProjection, nextProjection, opts) {
   const o = opts || {};
   if (SKIP_TOKENS.includes(o.sanctioned)) return;
+  // A review-residual accept (#3267) skips only the R-S steps: the commit gate re-judges them per staged set.
+  const skipRs = o.sanctioned === RESIDUAL_ACCEPT_TOKEN;
   for (const step of GLOSSARY_STEPS) {
     if (statusOf(prevProjection, step) === "complete" || statusOf(nextProjection, step) !== "complete") continue;
+    if (skipRs && RS_STEPS.includes(step)) continue;
     const v = evaluateGlossaryCheck(sid, step, nextProjection, { mode: "boundary", repoDir: o.repoDir, ruleModules: o.ruleModules });
     if (!v.ok) throw new GlossaryCheckIncompleteError(step, v.code, v.detail && v.detail.recovery);
   }

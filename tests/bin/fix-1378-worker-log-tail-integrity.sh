@@ -49,7 +49,8 @@ mkdir -p "$TMPD/plans" "$TMPD/workflow-state"
 unset CLAUDE_CODE_SESSION_ID
 
 REPO_RAW="$TMPD/repo"
-mkdir -p "$REPO_RAW/tests"
+# The worker reads the tests section before it spawns anything (#2473); without it every row is runner-error.
+mkdir -p "$REPO_RAW/tests" && printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' > "$REPO_RAW/.agents.json"
 git -C "$REPO_RAW" init -q -b main
 git -C "$REPO_RAW" config user.email "test@example.com"
 git -C "$REPO_RAW" config user.name "Test"

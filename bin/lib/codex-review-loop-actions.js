@@ -60,16 +60,21 @@ const ROUND_CAP = "the round cap is used up: no reviewer ran and nothing was rec
 const capTriage = (step, fmt) => `triage the concerns of the earlier rounds (the SUMMARY lines below or, when there are none, the saved RAW_FILE of those rounds: <PLANS_DIR>/${rawFileName(fmt, "<session-id>", "<N>")}) per ${step}, tell the user the rounds are used up, and wait for the decision of the user.`;
 const BRIEF_EXIT = "exit 1 of the brief run (step 1) is a refusal, no round ran: HALT, surface its stderr, launch no reviewer, emit no sentinel; only its other non-zero exits go through this CLI";
 
+// The review-residual exit (#3267) of exits 2 / 6 / 9: residual = {step, then}, the workflow step and what follows the accept.
+const RESIDUAL_EXITS = [2, 6, 9];
+const residualExit = (r) => `To leave the open concerns as they are instead, ${acceptSentinelHint("review-residual", r.step)}; once applied, ${r.then}.`;
+
 // Stage facts: format, reviewer, label of the follow-up step, and the exit of a round-cap refusal (capExit).
 const STAGES = {
   "make-outline-plan": { format: "outline-plan", reviewer: "outline-reviewer", planner: "outline-planner", step: "MOP-5", next: "MOP-7",
-    capExit: `present this state and ${OUTLINE_ESCALATE}.` },
+    capExit: `present this state and ${OUTLINE_ESCALATE}.`, residual: { step: "outline", then: "go to MOP-7 instead of /clarify-intent" } },
   "make-detail-plan": { format: "detail-plan", reviewer: "detail-reviewer", planner: "detail-planner", step: "MDP-5", next: "MDP-7",
-    capExit: "present this state and wait for the decision of the user." },
+    capExit: "present this state and wait for the decision of the user.", residual: { step: "detail", then: "proceed to MDP-7" } },
   "review-plan-security": { format: "security-plan", reviewer: "plan-security-reviewer", capExit: capTriage("RPS-3", "security-plan") },
   "review-tests": { format: "test-review", reviewer: "test-reviewer",
     capExit: `HALT with neither sentinel (no RUN-IN-MAIN line) and report this state with its exit (WARNINGS_ACCEPTED exit of ## Rules): ${acceptSentinelHint("review-tests-warnings", "review_tests")}.` },
-  "review-code-security": { format: "security-code", reviewer: "security-scanner", capExit: capTriage("RCS-3", "security-code") },
+  "review-code-security": { format: "security-code", reviewer: "security-scanner", capExit: capTriage("RCS-3", "security-code"),
+    residual: { step: "review_security", then: "review_security is complete, so emit no completion sentinel" } },
 };
 
 function fallbackRaw(fmt) {
@@ -118,7 +123,7 @@ function stageRows(stage, s) {
   }
   // review-code-security
   return {
-    0: ["proceed", "APPROVED → Completion: the loop deleted the ledger, skip check-finalized; report no RISK items and emit the Completion sentinel."],
+    0: ["proceed", "APPROVED → Completion: the loop closed the open rows of the ledger, skip check-finalized; report no RISK items and emit the Completion sentinel."],
     1: ["invoke", "triage per RCS-3, report the findings, emit no sentinel; fix the code, then re-run /review-code-security — the round counter survives.", null, stage],
     2: ["stop", "present the concern summary below; triage per RCS-3; emit the Completion sentinel only on the all-rejected path."],
     3: ["fallback", `1. run the RUN line (FALLBACK_ROUND and, from round 2, the prior concerns). 2. render the carrier via bash ${ROOT}/bin/concern-ledger" render-concerns-log --plans-dir <PLANS_DIR> --session-id <session-id> --format review-security-shared and, if the returned path is non-empty and non-zero-size, export it as CTX_CONCERNS_LOG in the security-scanner environment so rejected concerns are not re-raised. 3. Launch the security-scanner subagent with ${MODEL} (JSON prompt keys: RCS-2), passing the brief. 4. save its reply verbatim with the Write tool to ${fallbackRaw(fmt)}. 5. re-run the wrapper with --prestaged-report <that path> --prestaged-producer security-scanner --prestaged-exec <COMPLETE|PARTIAL|ABSENT>, mapping the first-line status: of the reply complete→COMPLETE / partial→PARTIAL / failed→ABSENT; on failed still re-run with --prestaged-exec ABSENT so the round is recorded. Handle the step 5 exit code by this CLI again; ${BRIEF_EXIT}.`,
@@ -160,9 +165,11 @@ function nextAction({ format, stage, exit, controlDir }) {
   const skill = row[3];
   let [action, hint, runs] = row;
   const extra = [];
+  let unfinalized = false;
   if (exit === 2 || exit === 6) {
     const check = controlDir ? readLines(path.join(controlDir, `${format}-finalize-check.txt`)) : null;
     if (check && check[0] === "failed") {
+      unfinalized = true;
       action = "blocked";
       hint = "HALT; the concern ledger is not finalized (concern-ledger check-finalized failed); surface the FINALIZE_STDERR lines verbatim; emit no sentinel.";
       runs = null;
@@ -173,6 +180,7 @@ function nextAction({ format, stage, exit, controlDir }) {
     const summary = controlDir ? readLines(path.join(controlDir, `${format}-escalation-summary.txt`)) : null;
     if (summary) extra.push(...summary.map((l) => "SUMMARY: " + l));
   }
+  if (s.residual && RESIDUAL_EXITS.includes(exit) && !unfinalized) hint = `${hint} ${residualExit(s.residual)}`;
   const out = formatContract({
     action, skill: skill || "", hint: noQuote(hint), reason: `codex-review-loop exit ${exit} (${NAMES[exit]}) of ${stage}`,
     extraLines: [...(runs || []), ...extra],

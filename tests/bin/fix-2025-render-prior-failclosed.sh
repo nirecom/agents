@@ -70,13 +70,11 @@ OPEN="$TMPDIR_BASE/open-concern-ledger.txt"
     printf 'C2|LOW|reopened|1|2|bin/y#fn:security|dc702|security-scanner|security-scanner|reopen|the second prior concern\n'
 } > "$OPEN"
 
-# CLOSED — the same ledger with nothing left open. Empty output is correct here,
-# and that is precisely why an emptied pipeline must not look like this.
+# CLOSED — a ledger with no concern rows (#3267: closed rows are rendered with
+# their state). Empty output is correct here, and that is precisely why an
+# emptied pipeline must not look like this.
 CLOSED="$TMPDIR_BASE/closed-concern-ledger.txt"
-{
-    printf '#concern-ledger-v2|review-security-shared|sess-c7|cycle=1\n'
-    printf 'C1|HIGH|resolved|1|2|bin/x#fn:security|dc701|review-code-codex|review-code-codex|-|the first prior concern\n'
-} > "$CLOSED"
+printf '#concern-ledger-v2|review-security-shared|sess-c7|cycle=1\n' > "$CLOSED"
 
 # The first stage's dependency, made to fail the way a broken tool would.
 STUB="$TMPDIR_BASE/stub"
@@ -130,7 +128,7 @@ echo "--- render 1: the two legitimate outcomes ---"
         "2" "$(printf '%s\n' "$R_OUT" | grep -c -E '^- C[0-9]+ \[' | tr -d ' ')"
 
     render "$CLOSED" - -
-    assert_eq "1: a ledger with nothing open is an empty success, not a failure" \
+    assert_eq "1: a ledger with no concern rows is an empty success, not a failure" \
         "rc=0 body=no diag=no" "$(verdict)"
 
     render "$TMPDIR_BASE/no-such-concern-ledger.txt" - -

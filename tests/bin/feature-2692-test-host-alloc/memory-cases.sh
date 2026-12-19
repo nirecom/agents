@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/bin/feature-2692-test-host-alloc/memory-cases.sh — MC1-MC12: the memory cap one mode-on
+# tests/bin/feature-2692-test-host-alloc/memory-cases.sh — MC1-MC12: the memory cap one snapshot-probe
 # tick writes (reserve, per-lane floor 512, the shortfall divided by
 # per_lane = max(512, ceil(mem_tests_mb / H)), the same as adding the test tree rss back), and
 # MC12 the cap lifting on a later tick of the same run. Memory acts only through mem_cap: there
@@ -8,14 +8,14 @@
 # row never grows.
 
 # mc_tick <cache> <held> <spec> — run 1 with <held> lanes and a fresh previous row "4 15 15
-# slow-start" (no row when held is 0), one mode-on tick against <spec>.
+# slow-start" (no row when held is 0), one snapshot-probe tick against <spec>.
 mc_tick() {
     local c="$1"
     al_run "$c" 1
     [ "$2" -gt 0 ] && al_lanes "$c" 1 "$2" 1
     if [ "$2" -gt 0 ]; then al_prev "$c" -- "$(row 1 4 15 15 slow-start)"; else al_prev "$c"; fi
     al_snaps "$c" "$c/snaps" "$3"
-    al_drv "$c" "$c/snaps" "$ON" -- 'al_tick 1'
+    al_drv "$c" "$c/snaps" "$SNAP_PROBE" -- 'al_tick 1'
 }
 
 case_begin "memory-sufficient" "bin/lib/test-host-alloc.sh"
@@ -168,7 +168,7 @@ for _rec in 1 0; do
     al_prev "$MC12C" -- "$(row 1 4 15 15 slow-start)"
     if [ "$_rec" = 1 ]; then _sp2="0 $(mb 8192) $GIB16 host"; else _sp2="0 $(mb 1536) $GIB16 host"; fi
     al_snaps "$MC12C" "$MC12C/snaps" "0 $(mb 1536) $GIB16 host" "$_sp2" "$_sp2"
-    al_drv "$MC12C" "$MC12C/snaps" "$ON" -- 'al_tick 1; al_tick 2; al_tick 3'
+    al_drv "$MC12C" "$MC12C/snaps" "$SNAP_PROBE" -- 'al_tick 1; al_tick 2; al_tick 3'
     expect_eq "MC12 rec=$_rec tick 1: 512 MB short, cap 3" "3" "$(tk 1 mem_cap)"
     expect_eq "MC12 rec=$_rec tick 1: pool 3" "3" "$(tk 1 pool)"
     expect_eq "MC12 rec=$_rec tick 1: cut to 3 by memory-limit" "3 3 3 memory-limit" "$(trow 1 1)"

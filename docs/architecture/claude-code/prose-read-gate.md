@@ -4,6 +4,7 @@
 
 A test that matches the wording, keywords or line count of a prompt file or doc (`skills/**/SKILL.md`, `agents/*.md`, `rules/**`, `docs/**`) breaks on every harmless rewording and protects no behaviour (#1452).
 Deleting such tests once is not enough: a new one can be written at any time, so the gate stops it at the source.
+A contract a machine can check (a value or literal a prompt shares with its code) moved to [md-contracts-check.md](md-contracts-check.md).
 
 ## What it detects
 

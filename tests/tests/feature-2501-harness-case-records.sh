@@ -341,7 +341,7 @@ h5_add "$H5R" h5-handrolled 1 handrolled
 # h5_run <tag> <id> — the fixture runner on one file; rc in H5_RC, stdout at $FX_TMP_ROOT/<tag>.out.
 h5_run() {
     H5_RC=0
-    rr_exec "$H5R" 120 "$FX_TMP_ROOT/$1.out" "$FX_TMP_ROOT/$1.err" -j 1 "$H5R/tests/bin/$2.sh" || H5_RC=$?
+    rr_exec "$H5R" 120 "$FX_TMP_ROOT/$1.out" "$FX_TMP_ROOT/$1.err" --lanes 1 "$H5R/tests/bin/$2.sh" || H5_RC=$?
 }
 
 case_begin "discard-pass-end-to-end-through-run-all" "tests/lib/harness.sh"

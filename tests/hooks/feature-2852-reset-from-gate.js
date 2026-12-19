@@ -242,6 +242,28 @@ test("audit WARN(2): judging twice records nothing; only a recorded reset moves 
 });
 caseEnd();
 
+// #3267 S1: the reentry limit counts from the step's anchor (here a reset-gate-approved reentry), so a
+// step that already reentered 3 times is under the limit again right after the approval.
+caseBegin("limit-counts-from-the-anchor", "hooks/gate-reset-from-sentinel.js");
+test("#3267: after a reset-gate-approved reentry the next two resets allow and the third after it asks", () => {
+  const sid = session(["write_code", "write_code"], "anchor");
+  const gated = (s, k) => Object.assign(X.reentryEv(s, "reset", `reset:anchor-${k}`), { approved_by: "reset-gate", ask_seq: 1 });
+  F.append(sid, [gated("write_code", 1), gated("run_tests", 1)]);
+  expectDecision(runHook(sid, bash(sentinel("write_code"))), "allow", "0 since the anchor");
+  F.append(sid, ["write_code", "run_tests"].map((s) => X.reentryEv(s, "reset", "reset:anchor-2")));
+  expectDecision(runHook(sid, bash(sentinel("write_code"))), "allow", "1 since the anchor");
+  F.append(sid, ["write_code", "run_tests"].map((s) => X.reentryEv(s, "reset", "reset:anchor-3")));
+  const got = runHook(sid, bash(sentinel("write_code")));
+  expectDecision(got, "ask", "2 since the anchor: this reset is the third");
+  assert.match(got.reason, /reentry-limit/);
+});
+test("#3267: a cycle_boundary is not an anchor — the count over it still reaches the limit", () => {
+  const sid = session(["write_code", "write_code"], "anchor-cb");
+  F.append(sid, [F.cycleBoundary(1)]);
+  expectDecision(runHook(sid, bash(sentinel("write_code"))), "ask", "third reset across a cycle_boundary");
+});
+caseEnd();
+
 caseBegin("settings-registration", "settings.json");
 const settings = () => JSON.parse(fs.readFileSync(path.join(F.ROOT, "settings.json"), "utf8"));
 const hookRows = (event) => (settings().hooks[event] || []).flatMap((e) => (e.hooks || []).map((h) => Object.assign({ matcher: e.matcher }, h)));

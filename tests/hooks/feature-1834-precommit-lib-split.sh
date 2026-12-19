@@ -153,6 +153,7 @@ declare -A G_MODULE=(
     [on-demand]=bin/lib/check-on-demand-rules.js [session-id]=bin/check-session-id-ssot/main.js
     [migration]=bin/lib/check-migration-blocks.js [plans-artifacts]=bin/check-plans-artifacts
     [plans-dir]=bin/check-plans-dir-isolation/main.js [root-names]=bin/check-root-names/main.js
+    [md-contracts]=bin/check-md-contracts/main.js
 )
 G_TEMPLATE="$TMPBASE/g-template"
 script_checkout_fixture_copy "$G_TEMPLATE" hooks/pre-commit hooks/lib bin/check-session-id-ssot bin/check-session-id-ssot.sh >/dev/null ||
@@ -177,7 +178,7 @@ _install_gate_shim() {
 }
 
 # mk_agents_fixture_rc <dir> <si_mode> <mb_mode> [od_mode] — controlled session-id / migration /
-# on-demand modules; the three later gates are clean stubs, so a block is the target gate's.
+# on-demand modules; the later gates are clean stubs, so a block is the target gate's.
 mk_agents_fixture_rc() {
     local dir="$1"
     rm -rf "$dir"
@@ -188,6 +189,7 @@ mk_agents_fixture_rc() {
     _install_gate_shim "$dir" plans-artifacts clean
     _install_gate_shim "$dir" plans-dir clean
     _install_gate_shim "$dir" root-names clean
+    _install_gate_shim "$dir" md-contracts clean
     printf 'init\n' > "$dir/README.md"
     git -C "$dir" add -A >/dev/null 2>&1
     git -C "$dir" commit -q -m initial >/dev/null 2>&1

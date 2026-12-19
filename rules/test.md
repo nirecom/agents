@@ -34,6 +34,7 @@ See [test/fixture-isolation.md](test/fixture-isolation.md) for keeping a test's 
 Never write a test that matches the wording, keywords, or line count of a prompt file or doc (`skills/**/SKILL.md`, `agents/*.md`, `rules/**`, `docs/**`).
 Test the behaviour of the code that consumes the file, never its prose.
 `bin/check-prose-read.sh` (edit time and pre-commit) blocks a new prose read; the only exit is the user-approved WORKFLOW_OFF.
+A machine-checkable contract between a prompt or doc and its code goes into `bin/check-md-contracts.sh`, never into a test: [md-contracts-check.md](../docs/architecture/claude-code/md-contracts-check.md).
 
 ## Repository Root Names in Tests
 

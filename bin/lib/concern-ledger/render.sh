@@ -24,8 +24,9 @@ cl_tally() {
     ' "$f" 2>/dev/null
 }
 
-# cl_render_prior <ledger> — the open concerns, in the form the reviewer must
-# reference next round. Empty output when nothing is open.
+# cl_render_prior <ledger> — every concern with its state (OPEN / FIXED /
+# REJECTED / ACCEPTED), in the form the reviewer must reference next round.
+# Empty output when the ledger has no rows.
 # This is the single generation point for prior text, so the defanging lives
 # here rather than in each consumer (#2025 C3/C7). Filtering after formatting
 # rather than before keeps the sed rules in one place: doing it inside the awk
@@ -41,10 +42,12 @@ cl_render_prior() {
     # defang/placehold stage would silently drop every prior ID from the
     # next round's reviewer prompt (#2025 C13).
     body="$(set -o pipefail; awk -F'|' '
-        /^C[0-9]+\|/ && ($3 == "open" || $3 == "reopened") {
+        BEGIN { lab["open"] = "OPEN"; lab["reopened"] = "OPEN"; lab["resolved"] = "FIXED"
+                lab["rejected"] = "REJECTED"; lab["accepted"] = "ACCEPTED" }
+        /^C[0-9]+\|/ && ($3 in lab) {
             t = $0
             sub(/^([^|]*\|){10}/, "", t)
-            printf "- %s [%s] %s\n", $1, $2, t
+            printf "- %s [%s] %s %s\n", $1, $2, lab[$3], t
         }' "$f" 2>/dev/null | _cl_defang_untrusted | _cl_placehold_empty_concerns)"
     rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -55,21 +58,22 @@ cl_render_prior() {
     printf '### Prior open concerns (reference these IDs)\n%s\n' "$body"
 }
 
-# cl_render_concerns_log <ledger> — the open+reopened concerns keyed by DISCRIM,
-# in the bullet form the carrier stores and CTX_CONCERNS_LOG hands to a producer.
-# `- <DISCRIM> [SEV] <text>`, defanged (resolved/rejected are NOT emitted here:
-# resolved is derived fresh each round, rejected is preserved by the carrier via
-# _cl_merge_concerns_log). Empty output when nothing is open; shares cl_render_
+# cl_render_concerns_log <ledger> — the concerns keyed by DISCRIM, in the bullet
+# form the carrier stores and CTX_CONCERNS_LOG hands to a producer: open lines as
+# `- <DISCRIM> [SEV] <text>`, resolved / accepted as `- <DISCRIM> [SEV] FIXED|ACCEPTED
+# <text>`, defanged (rejected is NOT emitted here: the carrier preserves it via
+# _cl_merge_concerns_log). Empty output when there is nothing to carry; shares cl_render_
 # prior's defang/placehold pipeline and pipefail handling (CPR-SSOT, #2025 C13).
 cl_render_concerns_log() {
     local f="$1"
     [ -f "$f" ] || return 0
     local body rc
     body="$(set -o pipefail; awk -F'|' '
-        /^C[0-9]+\|/ && ($3 == "open" || $3 == "reopened") {
+        BEGIN { lab["resolved"] = "FIXED "; lab["accepted"] = "ACCEPTED " }
+        /^C[0-9]+\|/ && ($3 == "open" || $3 == "reopened" || $3 in lab) {
             t = $0
             sub(/^([^|]*\|){10}/, "", t)
-            printf "- %s [%s] %s\n", $7, $2, t
+            printf "- %s [%s] %s%s\n", $7, $2, lab[$3], t
         }' "$f" 2>/dev/null | _cl_defang_untrusted | _cl_placehold_empty_concerns)"
     rc=$?
     if [ "$rc" -ne 0 ]; then
