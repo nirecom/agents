@@ -37,7 +37,7 @@ cf_populate "$S1" "$R1" bin/s 1 6 serial
 cf_populate "$S1" "$R1" bin/lo 1 2
 cf_populate "$S1" "$R1" bin/hi 1 30
 ST1="$(cf_stub)"
-cf_run "$S1" "$R1" "$ST1" --jobs-list "1 2" --repeat 1 --warmup 1
+cf_run "$S1" "$R1" "$ST1" --widths "1 2" --repeat 1 --warmup 1
 ck "g4/corpus/exit-0" "0" "$CF_RC"
 ck "g4/corpus/first-call-is-warmup" "warmup" "$(cf_call_field "$ST1" 1 2)"
 ck "g4/corpus/sample-is-3x-max-width" "6" "$(cf_call_field "$ST1" 1 6)"
@@ -56,7 +56,7 @@ if cf_keys "$ST1" 1 | grep -q '^bin/' && cf_keys "$ST1" 1 | grep -q '^hooks/'; t
 else
     fail "g4/two-level-corpus-both-categories" "call 1 keys: $(cf_keys "$ST1" 1 | tr '\n' ' ')"
 fi
-if printf '%s\n' "$CF_OUT" "$CF_ERR" | grep -qE '^calibrate: selected max jobs per host [0-9]+ \(sample 6 tests; widths 1 2\)$'; then
+if printf '%s\n' "$CF_OUT" "$CF_ERR" | grep -qE '^calibrate: selected max lanes per host [0-9]+ \(sample 6 tests; widths 1 2\)$'; then
     pass "g4/final-line-format"
 else
     fail "g4/final-line-format" "rc=$CF_RC err=$(printf '%s' "$CF_ERR" | tail -n 3)"
@@ -67,7 +67,7 @@ S2="$(cf_new_suite)"; R2="$(cf_new_real)"
 cf_populate "$S2" "$R2" bin/a 7 6
 cf_populate "$S2" "$R2" hooks/p 10 6 noledger
 ST2="$(cf_stub)"
-cf_run "$S2" "$R2" "$ST2" --jobs-list "1 2" --repeat 1 --warmup 1
+cf_run "$S2" "$R2" "$ST2" --widths "1 2" --repeat 1 --warmup 1
 ck "g4/required-boundary/7-of-8-exit-0" "0" "$CF_RC"
 if [ "$(cf_calls "$ST2" probe)" -ge 1 ]; then pass "g4/required-boundary/7-of-8-probes"
 else fail "g4/required-boundary/7-of-8-probes" "no probe call with 7 candidates for required 8"; fi
@@ -78,7 +78,7 @@ cf_populate "$S3" "$R3" bin/a 8 6
 cf_populate "$S3" "$R3" hooks/b 7 6
 cf_populate "$S3" "$R3" hooks/p 10 6 noledger
 ST3="$(cf_stub)"
-cf_run "$S3" "$R3" "$ST3" --jobs-list "2 4" --repeat 1 --warmup 1
+cf_run "$S3" "$R3" "$ST3" --widths "2 4" --repeat 1 --warmup 1
 ck "g4/required-boundary/15-of-15-exit-0" "0" "$CF_RC"
 ck "g4/required-boundary/15-of-15-no-probe" "0:yes" "$(cf_calls "$ST3" probe):$([ "$(cf_calls "$ST3")" -gt 0 ] && echo yes)"
 ck "g4/required-boundary/15-of-15-sample-12" "12" "$(cf_call_field "$ST3" 1 6)"
@@ -88,7 +88,7 @@ cf_populate "$S4" "$R4" bin/a 7 6
 cf_populate "$S4" "$R4" hooks/b 7 6
 cf_populate "$S4" "$R4" hooks/p 10 6 noledger
 ST4="$(cf_stub)"
-cf_run "$S4" "$R4" "$ST4" --jobs-list "2 4" --repeat 1 --warmup 1
+cf_run "$S4" "$R4" "$ST4" --widths "2 4" --repeat 1 --warmup 1
 ck "g4/required-boundary/14-of-15-exit-0" "0" "$CF_RC"
 if [ "$(cf_calls "$ST4" probe)" -ge 1 ]; then pass "g4/required-boundary/14-of-15-probes"
 else fail "g4/required-boundary/14-of-15-probes" "no probe call with 14 candidates for required 15"; fi
@@ -97,7 +97,7 @@ else fail "g4/required-boundary/14-of-15-probes" "no probe call with 14 candidat
 # (4) same input, same sample
 # ---------------------------------------------------------------------------
 ST3b="$(cf_stub)"
-cf_run "$S3" "$R3" "$ST3b" --jobs-list "2 4" --repeat 1 --warmup 1
+cf_run "$S3" "$R3" "$ST3b" --widths "2 4" --repeat 1 --warmup 1
 A="$(cf_keys "$ST3" 1)"; B="$(cf_keys "$ST3b" 1)"
 if [ -n "$A" ] && [ "$A" = "$B" ]; then pass "g4/deterministic-sample"
 else fail "g4/deterministic-sample" "first=$(printf '%s' "$A" | tr '\n' ' ') second=$(printf '%s' "$B" | tr '\n' ' ')"; fi
@@ -109,7 +109,7 @@ S5="$(cf_new_suite)"; R5="$(cf_new_real)"
 cf_populate "$S5" "$R5" bin/q 7 1
 cf_populate "$S5" "$R5" hooks/big 1 10
 ST5="$(cf_stub)"
-cf_run "$S5" "$R5" "$ST5" --band 1:10 --jobs-list "1 2" --repeat 1 --warmup 1
+cf_run "$S5" "$R5" "$ST5" --band 1:10 --widths "1 2" --repeat 1 --warmup 1
 if cf_inconclusive infeasible-sample; then pass "g4/infeasible/exit-5-token"
 else fail "g4/infeasible/exit-5-token" "rc=$CF_RC err=$(printf '%s' "$CF_ERR" | tail -n 2)"; fi
 ck "g4/infeasible/no-warmup-or-measure-call" "0" "$(( $(cf_calls "$ST5" warmup) + $(cf_calls "$ST5" measure) ))"
@@ -119,13 +119,13 @@ conf_absent "$R5" "g4/infeasible/no-record"
 # --sample below the max width is a usage error; equal to it is accepted
 # ---------------------------------------------------------------------------
 ST6="$(cf_stub)"
-cf_run "$S1" "$R1" "$ST6" --sample 1 --jobs-list "1 2" --repeat 1 --warmup 1
+cf_run "$S1" "$R1" "$ST6" --sample 1 --widths "1 2" --repeat 1 --warmup 1
 ck "g4/sample-below-max-width/exit-2" "2" "$CF_RC"
 ck "g4/sample-below-max-width/no-seam-call" "0" "$(cf_calls "$ST6")"
 if printf '%s\n' "$CF_ERR" | grep -qi 'sample'; then pass "g4/sample-below-max-width/names-sample"
 else fail "g4/sample-below-max-width/names-sample" "usage error does not name --sample: $CF_ERR"; fi
 ST7="$(cf_stub)"
-cf_run "$S1" "$R1" "$ST7" --sample 2 --jobs-list "1 2" --repeat 1 --warmup 1
+cf_run "$S1" "$R1" "$ST7" --sample 2 --widths "1 2" --repeat 1 --warmup 1
 ck "g4/sample-equal-max-width/exit-0" "0" "$CF_RC"
 ck "g4/sample-equal-max-width/list-2" "2" "$(cf_call_field "$ST7" 1 6)"
 
@@ -136,7 +136,7 @@ S8="$(cf_new_suite)"; R8="$(cf_new_real)"
 cf_populate "$S8" "$R8" bin/a 5 6
 cf_populate "$S8" "$R8" hooks/p 6 6 noledger
 ST8="$(cf_stub)"
-CF_NO_OPTIN=1 cf_run "$S8" "$R8" "$ST8" --dry-run --jobs-list "1 2"
+CF_NO_OPTIN=1 cf_run "$S8" "$R8" "$ST8" --dry-run --widths "1 2"
 ck "g4/dry-run/exit-0" "0" "$CF_RC"
 ck "g4/dry-run/no-seam-call" "0" "$(cf_calls "$ST8")"
 DR="$(printf '%s\n%s\n' "$CF_OUT" "$CF_ERR")"
@@ -152,7 +152,7 @@ cf_populate "$S9" "$R9" hooks/b 30 6
 CF_NO_OPTIN=1 cf_run "$S9" "$R9" "$ST8" --dry-run
 ck "g4/default-ladder/exit-0" "0" "$CF_RC"
 if printf '%s\n%s\n' "$CF_OUT" "$CF_ERR" | grep -q '4 6 8 12 16'; then pass "g4/default-ladder/shown"
-else fail "g4/default-ladder/shown" "dry-run without --jobs-list does not show 4 6 8 12 16"; fi
+else fail "g4/default-ladder/shown" "dry-run without --widths does not show 4 6 8 12 16"; fi
 ck "g4/default-ladder/no-seam-call" "0" "$(cf_calls "$ST8")"
 # An unknown logical CPU count keeps the historical ladder (#2687 CPU4, unknown row).
 CF_PATH_PREFIX="$(cf_cpu_shim unknown)" CF_NO_OPTIN=1 cf_run "$S9" "$R9" "$ST8" --dry-run

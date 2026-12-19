@@ -27,12 +27,18 @@ skip() { echo "SKIP: $1"; SKIP=$((SKIP + 1)); }
 # directly, so a shell function placed inside it would die with 127 instead of
 # sanitizing. GNU `env` stops parsing options at the first NAME=VALUE, so every
 # `-u` flag must come before any pass-through assignment.
+SENV_UNSET=(-u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP -u FEATURE_644_PHASE -u TEST_MAX_LANES_PER_HOST)
+AMBIENT_VARS="TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
+unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+SENV_UNSET+=(-u TEST_MAX_JOBS_PER_HOST -u TEST_MAX_JOBS_PER_RUN -u TEST_MAX_JOBS_MAINTENANCE)
+AMBIENT_VARS="$AMBIENT_VARS TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE"
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 senv() {
-    env -u TEST_MAX_JOBS_PER_RUN -u RUN_ALL_DEADLINE -u RUN_ALL_PROGRESS -u RUN_ALL_REAP \
-        -u FEATURE_644_PHASE -u TEST_MAX_JOBS_PER_HOST RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var "$@"
+    env "${SENV_UNSET[@]}" RUN_ALL_CONFIG_VAR_CMD=/nonexistent/get-config-var RUN_ALL_RETIRED_KEYS_CMD=true "$@"
 }
-AMBIENT_VARS="TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE"
-unset TEST_MAX_JOBS_PER_RUN RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
 
 # Canonical portable timeout wrapper (2-tier: timeout -> perl alarm), and the
 # single funnel every child launch goes through — so sanitizing it here covers
@@ -55,6 +61,10 @@ has_fixed() { printf '%s\n' "$2" | grep -qF "$1"; }
 
 TMPROOT="$(mktemp -d)"
 trap 'rm -rf "$TMPROOT"' EXIT
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPROOT/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 
 # Fixture isolation (rules/test/fixture-isolation.md): pin the workflow dir and
 # the plans dir as a pair, and drop inherited session ids.

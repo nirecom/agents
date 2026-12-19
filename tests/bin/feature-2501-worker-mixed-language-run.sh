@@ -4,24 +4,66 @@
 # Tags: worker-dispatch, test-runner, test-language-registry, node-test, mixed-language, integration, TL2, scope:issue-specific
 #
 # #2501 D7 main path in the default run (no RUN_TL3 gate): the real dispatcher drives the real
-# tests/run-all.sh over one bash + one node:test file in a fixture repo. The fixture is not the
-# agents repo, so the worker runs this checkout's shared runner with RUN_ALL_TARGET_ROOT=<fixture>
-# (#2473). Pester joins only in the TL3 sibling, tests/bin/TL3-worker-dispatch-mixed-language-run.sh.
+# tests/run-all.sh over one bash + one node:test file in a fixture repo (not the agents repo, so
+# the dispatcher checkout's runner runs with RUN_ALL_TARGET_ROOT=<fixture>, #2473). That checkout
+# is a copy that only adds an idle load probe stub: real host lanes (temp HOME), no external load.
+# Pester joins only in the TL3 sibling, tests/bin/TL3-worker-dispatch-mixed-language-run.sh.
 
 set -u
+
+# TL3 gap (what this test does NOT catch):
+# - the real load probe under the dispatcher's allowlisted child env (stubbed here).
+# - a dispatched run waiting for a busy lane, scaling in, or hitting the memory limit.
+# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
+# via bin/check-verification-gate.sh category: skill-orchestration.
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=../lib/home-userprofile-pin.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+# shellcheck source=../lib/load-sample2-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
 
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not on PATH"; exit 77; }
 
-DISPATCH_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch.js"
 TMPD="$(make_tmp)"
 readonly TMPD
 trap 'rm -rf "$TMPD"' EXIT
 harness_isolate "$TMPD/isolate"
 unset CLAUDE_CODE_SESSION_ID
+# An outer run-all's lane settings must not reach run_shared; the dispatcher drops them anyway.
+unset TEST_LANES TEST_LANES_HELD TEST_LANES_CLASS RUN_ALL_CACHE_DIR
+# The real .env must never reach the retired-key check of the direct run-all below.
+export RUN_ALL_RETIRED_KEYS_CMD=true
+# HOME is allowlisted, so this is where the dispatched run keeps its lane state.
+mkdir -p "$TMPD/home"
+pin_home_and_userprofile "$TMPD/home"
+LANE_STATE="$HOME/.claude/run-all"
+PROBE_CALLS="$TMPD/probe.calls"
+LANE_SEEN="$TMPD/lane.seen"
+
+CO="$TMPD/co"
+mkdir -p "$CO/tests/bin"
+harness_git_init "$CO"
+cp -r "$SCRIPT_CHECKOUT_ROOT/bin" "$CO/bin"
+cp -r "$SCRIPT_CHECKOUT_ROOT/hooks" "$CO/hooks"
+cp -r "$SCRIPT_CHECKOUT_ROOT/tests/lib" "$CO/tests/lib"
+cp "$SCRIPT_CHECKOUT_ROOT/tests/run-all.sh" "$CO/tests/run-all.sh"
+cp "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2561-root-names-residue.sh" "$CO/tests/bin/"
+# The dispatcher's child env drops TEST_LANES_LOAD_PROBE_CMD, so the copy's probe lib sets it.
+ls2_idle_probe "$TMPD/probe"
+STUB="$TMPD/probe/counted-probe.sh"
+cat >"$STUB" <<STUBSH
+#!/usr/bin/env bash
+printf 'called\n' >>'$PROBE_CALLS'
+RUN_ALL_CACHE_DIR='$LANE_STATE' exec bash '$LS2_IDLE_PROBE'
+STUBSH
+chmod +x "$STUB"
+printf "\nTEST_LANES_LOAD_PROBE_CMD='%s'\n" "$STUB" >>"$CO/bin/lib/test-host-load-probe.sh"
+# The runner's root decoy lists the checkout's tracked files.
+git -C "$CO" add -A >/dev/null 2>&1
+DISPATCH_JS="$CO/bin/worker-dispatch.js"
 
 # --- fixture repo: test files + the harness they source; no runner copy (the shared one runs) ---
 FIX="$TMPD/fixrepo"
@@ -36,6 +78,14 @@ RUNNER_LOG="$TMPD/runner.out"
 printf '#!/usr/bin/env bash\n# %s: tests/lib/harness.sh\n# %s: fixture, scope:issue-specific\n' Tests Tags >"$FIX/tests/bin/mixed-bash.sh"
 cat >>"$FIX/tests/bin/mixed-bash.sh" <<'BASHFIX'
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/harness.sh"
+BASHFIX
+# While this file runs, its run-all holds a lane: record the owner, and give the heartbeat's
+# first load tick time to reach the probe before the run ends.
+cat >>"$FIX/tests/bin/mixed-bash.sh" <<WITNESS
+cat '$LANE_STATE'/slots/lane.*/owner >'$LANE_SEEN' 2>/dev/null
+for _ in {1..100}; do [ -s '$PROBE_CALLS' ] && break; sleep 0.1; done
+WITNESS
+cat >>"$FIX/tests/bin/mixed-bash.sh" <<'BASHFIX'
 case_begin "mixed-bash-case" "tests/lib/harness.sh"
 assert_eq "$(printf 'a%s' b)" "ab"
 case_end
@@ -62,14 +112,14 @@ DRC=0
 # dispatch <name> <selection-json-items> — one worker call over the fixture, 180 s budget.
 dispatch() {
   local pfile="$WORKFLOW_PLANS_DIR/$1.json"
-  printf '{"cwd":"%s","test_args":[%s],"timeout_seconds":180,"jobs":1}' "$FIXN" "$2" >"$pfile"
+  printf '{"cwd":"%s","test_args":[%s],"timeout_seconds":180,"lanes":1}' "$FIXN" "$2" >"$pfile"
   DRC=0
   DOUT="$(run_with_timeout 200 node "$(np "$DISPATCH_JS")" test-runner "$FIXN" "$(np "$pfile")" 2>&1)" || DRC=$?
 }
 # run_shared <file>... — the shared runner as the worker starts it (cwd and RUN_ALL_TARGET_ROOT =
 # fixture); its full stdout goes to RUNNER_LOG, since log_tail drops PASS case lines by contract.
 run_shared() {
-  (cd "$FIX" && RUN_ALL_TARGET_ROOT="$FIXN" run_with_timeout 200 bash "$SCRIPT_CHECKOUT_ROOT/tests/run-all.sh" -j 1 "$@") >"$RUNNER_LOG" 2>&1
+  (cd "$FIX" && RUN_ALL_TARGET_ROOT="$FIXN" run_with_timeout 200 bash "$CO/tests/run-all.sh" --lanes 1 "$@") >"$RUNNER_LOG" 2>&1
 }
 yaml_field() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
 # Only the value is read back: a raw contract line in this file's stdout would be read by run-all.
@@ -83,6 +133,12 @@ case_begin "mixed-bash-and-node-pass-through-worker" "bin/worker-dispatch/worker
 assert_eq "status=$(yaml_field status) rc=$DRC" "status=pass rc=0"
 assert_eq "contract=$(contract_value)" "contract=PASS=2 FAIL=0 SKIP=0 EXECUTED=2 UNRUNNABLE=0 TIMEOUT=0"
 [ "$(yaml_field status)" = "pass" ] || show_out "$DOUT"
+case_end
+
+# Read before run_shared, which writes the same two witness files.
+case_begin "dispatched-run-takes-host-lanes-with-stub-probe" "tests/run-all.sh"
+assert_eq "lane-held=$(has_line "$LANE_SEEN" '^kind=run-all$')" "lane-held=1"
+assert_eq "stub-probe-called=$(has_line "$PROBE_CALLS" '^called$')" "stub-probe-called=1"
 case_end
 
 run_shared tests/bin/mixed-bash.sh tests/bin/mixed.test.js

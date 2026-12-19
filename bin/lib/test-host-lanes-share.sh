@@ -62,24 +62,32 @@ _thl_per_run_cap_all() {
     return 0
 }
 
-# thl_presence_enter <max-jobs-per-run> — create (or re-create) runs/run.<THL_TOKEN>.
+# thl_presence_enter <max-lanes-per-run> — create (or re-create) runs/run.<THL_TOKEN>. The
+# owner record is staged and renamed into place, so a reader never sees part of it.
 thl_presence_enter() {
-    local r="$THL_CACHE_ROOT/runs" d
+    local r="$THL_CACHE_ROOT/runs" d t old_keys="" class_line=""
     _THL_OWN_DEMAND="$1"
     [ -n "$THL_PRESENCE_START" ] || { _thl_now; THL_PRESENCE_START="$THL_NOW"; }
     d="$r/run.$THL_TOKEN"
     [ -d "$r" ] || mkdir -p "$r" 2>/dev/null
     mkdir "$d" 2>/dev/null || [ -d "$d" ] || return 1
     _thl_now
-    { printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_jobs_per_run=%s\nmax_jobs_per_host=%s\n' \
-        "$$" "${OSTYPE:-}" "$THL_PRESENCE_START" "$THL_TOKEN" "$1" "$THL_MAX_JOBS_PER_HOST" > "$d/owner"; } 2>/dev/null
-    [ "${_THL_CLASS:-}" = maintenance ] && { printf 'class=maintenance\n' >> "$d/owner"; } 2>/dev/null
+    # --- BEGIN temporary: presence record max_jobs_* -> max_lanes_* keys, test jobs -> lanes migration added 2026-12-16 ---
+    # deletion-condition: no checkout older than #2687 runs tests on any host using this repository
+    printf -v old_keys 'max_jobs_per_run=%s\nmax_jobs_per_host=%s\n' "$1" "$THL_MAX_LANES_PER_HOST"
+    # --- END temporary: presence record max_jobs_* -> max_lanes_* keys, test jobs -> lanes migration ---
+    [ "${_THL_CLASS:-}" = maintenance ] && class_line=$'class=maintenance\n'
+    t="$d/owner.tmp"
+    { printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_lanes_per_run=%s\nmax_lanes_per_host=%s\n%s%s' \
+        "$$" "${OSTYPE:-}" "$THL_PRESENCE_START" "$THL_TOKEN" "$1" "$THL_MAX_LANES_PER_HOST" \
+        "$old_keys" "$class_line" > "$t"; } 2>/dev/null
+    mv -f "$t" "$d/owner" 2>/dev/null || rm -f "$t" 2>/dev/null
     { printf '%s\n' "$THL_NOW" > "$d/hb"; } 2>/dev/null
     return 0
 }
 
 # _thl_presence_scan — the live presence records in start order (_THL_PS_ST/TK/DM/CL) and
-# _THL_PS_BASE (their smallest max jobs per host); stale records are reclaimed.
+# _THL_PS_BASE (their smallest max lanes per host); stale records are reclaimed.
 _thl_presence_scan() {
     local r="$THL_CACHE_ROOT/runs" d tok base="" i j n ts tt td tc
     _THL_PS_ST=(); _THL_PS_TK=(); _THL_PS_DM=(); _THL_PS_CL=()
@@ -94,9 +102,9 @@ _thl_presence_scan() {
             *) continue ;;
         esac
         [ -n "$_THL_O_START" ] || continue
-        _THL_PS_ST+=("$((10#$_THL_O_START))"); _THL_PS_TK+=("${_THL_O_TOKEN:-$tok}"); _THL_PS_DM+=("${_THL_O_MJPR:-1000}")
+        _THL_PS_ST+=("$((10#$_THL_O_START))"); _THL_PS_TK+=("${_THL_O_TOKEN:-$tok}"); _THL_PS_DM+=("${_THL_O_MLPR:-1000}")
         _THL_PS_CL+=("$_THL_O_CLASS")
-        if [ -n "$_THL_O_MJPH" ] && { [ -z "$base" ] || [ "$_THL_O_MJPH" -lt "$base" ]; }; then base="$_THL_O_MJPH"; fi
+        if [ -n "$_THL_O_MLPH" ] && { [ -z "$base" ] || [ "$_THL_O_MLPH" -lt "$base" ]; }; then base="$_THL_O_MLPH"; fi
     done
     n=${#_THL_PS_ST[@]}
     for ((i = 1; i < n; i++)); do
@@ -112,8 +120,8 @@ _thl_presence_scan() {
         _THL_PS_ST[j + 1]="$ts"; _THL_PS_TK[j + 1]="$tt"; _THL_PS_DM[j + 1]="$td"; _THL_PS_CL[j + 1]="$tc"
     done
     if [ -z "$base" ]; then
-        [ -n "$THL_MAX_JOBS_PER_HOST" ] || thl_max_jobs_per_host
-        base="$THL_MAX_JOBS_PER_HOST"
+        [ -n "$THL_MAX_LANES_PER_HOST" ] || thl_max_lanes_per_host
+        base="$THL_MAX_LANES_PER_HOST"
     fi
     _THL_PS_BASE="$base"
     return 0
@@ -197,10 +205,10 @@ thl_run_all_lease() {
     [[ $desired =~ ^[1-9][0-9]{0,4}$ ]] || desired=1
     THL_GRANTED="$desired"; THL_WIDTH="$desired"; THL_LANES_DEGRADED=0; THL_NOTE=""
     if _thl_disabled; then
-        _thl_not_applied_note "$desired" "${3:-}"; THL_GRANTED="$_THL_NA_JOBS"; THL_WIDTH="$_THL_NA_JOBS"; return 0
+        _thl_not_applied_note "$desired" "${3:-}"; THL_GRANTED="$_THL_NA_LANES"; THL_WIDTH="$_THL_NA_LANES"; return 0
     fi
     [ -n "$THL_CACHE_ROOT" ] || thl_init_dir
-    thl_max_jobs_per_host
+    thl_max_lanes_per_host
     _thl_lanes_for "$desired"
     _THL_LEASE_TOP="$_THL_TOP"; _THL_LEASE_WANT="$_THL_WANT"
     _thl_int "${TEST_LANES_WAIT_CAP:-}" "$THL_RUN_ALL_CAP"
@@ -240,7 +248,7 @@ thl_run_all_lease() {
     _thl_source_text
     top="$desired"; [ "$top" -le "$_THL_LEASE_TOP" ] || top="$_THL_LEASE_TOP"
     [ "$THL_GRANTED" -lt "$top" ] && ss="; slow start from $THL_GRANTED, grows per run-all lane allocation sample"
-    THL_NOTE="jobs $THL_GRANTED of requested $desired ($_THL_SRC; lanes ${THL_SLOTS:-none}$ss)${THL_RECORD_ADVICE:+; $THL_RECORD_ADVICE}"
+    THL_NOTE="lanes $THL_GRANTED of requested $desired ($_THL_SRC; lanes ${THL_SLOTS:-none}$ss)${THL_RECORD_ADVICE:+; $THL_RECORD_ADVICE}"
     return 0
 }
 
@@ -285,7 +293,7 @@ _thl_reb_sample() {
 }
 
 # thl_sample_new — 0 when a fresh run-all lane allocation sample carries a measured_at the last thl_rebalance did
-# not read (_THL_REB_AT); lets the run-all wait loop rebalance while every job still runs.
+# not read (_THL_REB_AT); lets the run-all wait loop rebalance while every test entry still runs.
 thl_sample_new() {
     [ -n "$THL_TOKEN" ] && [ "$THL_LANES_DEGRADED" != 1 ] || return 1
     _thl_reb_sample && [ "$_THL_S_AT" != "$_THL_REB_AT" ] && return 0
@@ -293,7 +301,7 @@ thl_sample_new() {
 }
 
 # thl_rebalance <inflight> — move the held set toward the own row of a fresh run-all lane allocation sample
-# (never below the running jobs; no row or no sample keeps the width) and set THL_WIDTH;
+# (never below the running test entries; no row or no sample keeps the width) and set THL_WIDTH;
 # prints one width line when THL_WIDTH changes. _THL_REB_ROW = 1 when the own row was used;
 # _THL_REB_AT = the measured_at of the last valid sample read.
 thl_rebalance() {

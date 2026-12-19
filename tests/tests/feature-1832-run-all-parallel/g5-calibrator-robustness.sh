@@ -15,7 +15,7 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/_cal-fixture.sh"
 cf_init
-CF_PATH_PREFIX="$(cf_cpu_shim 16)"   # #2687: the logical CPU count bounds --jobs-list; pin it
+CF_PATH_PREFIX="$(cf_cpu_shim 16)"   # #2687: the logical CPU count bounds --widths; pin it
 
 MEASURE_MOD="$CF_REPO/bin/calibrate-test-parallelism/measure.sh"
 if [ ! -f "$CF_CAL" ]; then
@@ -25,7 +25,7 @@ if [ ! -f "$CF_CAL" ]; then
 fi
 
 conf_absent() { if [ -e "$1/parallelism.conf" ]; then fail "$2" "a record was written"; else pass "$2"; fi; }
-golden_conf() { printf 'schema=2\nhost_id=golden\nmax_jobs_per_host=3\n' > "$1/parallelism.conf"; }
+golden_conf() { printf 'schema=4\nhost_id=golden\nmax_lanes_per_host=3\n' > "$1/parallelism.conf"; }
 conf_sum() { cksum < "$1/parallelism.conf" 2>/dev/null || echo absent; }
 expect_token() {
     if cf_inconclusive "$1"; then pass "$2"
@@ -46,7 +46,7 @@ corpus() {
     cf_populate "$s" "$r" bin/a "$1" 6
     printf '%s %s' "$s" "$r"
 }
-ARGS=(--jobs-list "1 2" --repeat 1 --warmup 1)
+ARGS=(--widths "1 2" --repeat 1 --warmup 1)
 
 # (1) a live lane holder in the real area -> lanes-busy, no seam call; a stale one is ignored
 read -r S R <<< "$(corpus 8)"
@@ -64,7 +64,7 @@ ck "g5/lanes/stale-holder-measures" "0" "$CF_RC"
 # (2) the seam reports a narrower effective width -> width-not-honoured
 read -r S R <<< "$(corpus 15)"
 ST="$(cf_stub)"; printf '1\n' > "$ST/force_width"
-cf_run "$S" "$R" "$ST" --jobs-list "2 4" --repeat 1 --warmup 1
+cf_run "$S" "$R" "$ST" --widths "2 4" --repeat 1 --warmup 1
 expect_token width-not-honoured "g5/width/narrower-width-refused"
 conf_absent "$R" "g5/width/no-record"
 ck "g5/width/stops-at-first-call" "1" "$(cf_calls "$ST")"
@@ -92,7 +92,7 @@ ck "g5/measure-overrun/measure-calls" "3" "$(cf_calls "$ST" measure)"
 read -r S R <<< "$(corpus 12)"
 ST="$(cf_stub)"
 for k in 1 2 3 4 5; do printf '@1\t40\n' > "$ST/warmup.$k.secs"; done
-cf_run "$S" "$R" "$ST" --jobs-list "1 2" --sample 6 --repeat 1 --warmup 1
+cf_run "$S" "$R" "$ST" --widths "1 2" --sample 6 --repeat 1 --warmup 1
 expect_token revisions-exhausted "g5/revisions-exhausted/token"
 ck "g5/revisions-exhausted/warmup-calls" "4" "$(cf_calls "$ST" warmup)"
 conf_absent "$R" "g5/revisions-exhausted/no-record"
@@ -116,19 +116,19 @@ parse() {
 P="$CF_T/parse"; mkdir -p "$P"
 {
     printf '[run-all] reap: waitn\n'
-    printf '[run-all] 1/3 start /xroot/bin/a.sh (j=2 inflight=1)\n'
-    printf '[run-all] 2/3 start /xroot/bin/b.sh (j=2 inflight=2)\n'
+    printf '[run-all] 1/3 start /xroot/bin/a.sh (lanes=2 inflight=1)\n'
+    printf '[run-all] 2/3 start /xroot/bin/b.sh (lanes=2 inflight=2)\n'
     printf '[run-all] 1/3 PASS /xroot/bin/a.sh 3s\n'
-    printf '[run-all] 3/3 start /xroot/bin/c.sh (j=2 inflight=2)\n'
+    printf '[run-all] 3/3 start /xroot/bin/c.sh (lanes=2 inflight=2)\n'
     printf '[run-all] 2/3 PASS /xroot/bin/b.sh 4s\n'
     printf '[run-all] 3/3 PASS /xroot/bin/c.sh 5s\n'
 } > "$P/normal.err"
 sed 's/ [0-9]s$/ 41s/' "$P/normal.err" > "$P/normal-secs.err"
 {
-    printf '[run-all] 1/4 start /xroot/bin/sleeper.sh (j=4 inflight=1)\n'
-    printf '[run-all] 2/4 start /xroot/bin/q1.sh (j=4 inflight=2)\n'
-    printf '[run-all] 3/4 start /xroot/bin/q2.sh (j=4 inflight=3)\n'
-    printf '[run-all] 4/4 start /xroot/bin/q3.sh (j=4 inflight=4)\n'
+    printf '[run-all] 1/4 start /xroot/bin/sleeper.sh (lanes=4 inflight=1)\n'
+    printf '[run-all] 2/4 start /xroot/bin/q1.sh (lanes=4 inflight=2)\n'
+    printf '[run-all] 3/4 start /xroot/bin/q2.sh (lanes=4 inflight=3)\n'
+    printf '[run-all] 4/4 start /xroot/bin/q3.sh (lanes=4 inflight=4)\n'
     printf '[run-all] deadline of 3s exceeded\n'
 } > "$P/deadline.err"
 if [ ! -f "$MEASURE_MOD" ]; then
@@ -159,19 +159,19 @@ ST="$(cf_stub)"
 cf_run "$S" "$R" "$ST" --no-write "${ARGS[@]}"
 ck "g5/no-write/existing-record-unchanged" "$BEFORE" "$(conf_sum "$R")"
 
-# (9) a knee at the top of the ladder advises a wider --jobs-list; elsewhere it does not
+# (9) a knee at the top of the ladder advises a wider --widths; elsewhere it does not
 read -r S R <<< "$(corpus 8)"
 ST="$(cf_stub "1:4000 2:2000")"; : > "$ST/noseg"
-cf_run "$S" "$R" "$ST" --jobs-list "1 2" --repeat 1 --warmup 0
+cf_run "$S" "$R" "$ST" --widths "1 2" --repeat 1 --warmup 0
 ck "g5/knee-top/selected-2" "2" "$(cf_selected)"
-if printf '%s\n%s\n' "$CF_OUT" "$CF_ERR" | grep -q -- '--jobs-list'; then pass "g5/knee-top/advice"
-else fail "g5/knee-top/advice" "no --jobs-list advice for a knee at the top width"; fi
-# #2687: the user-truncated ladder is recorded as width_limit=jobs-list (the advice above stays).
-ck "g5/knee-top/width-limit-jobs-list" "jobs-list" "$(sed -n 's/^width_limit=//p' "$R/parallelism.conf" 2>/dev/null | head -n 1)"
+if printf '%s\n%s\n' "$CF_OUT" "$CF_ERR" | grep -q -- '--widths'; then pass "g5/knee-top/advice"
+else fail "g5/knee-top/advice" "no --widths advice for a knee at the top width"; fi
+# #2687: the user-truncated ladder is recorded as width_limit=widths (the advice above stays).
+ck "g5/knee-top/width-limit-widths" "widths" "$(sed -n 's/^width_limit=//p' "$R/parallelism.conf" 2>/dev/null | head -n 1)"
 ST="$(cf_stub "1:2000 2:2000")"; : > "$ST/noseg"
-cf_run "$S" "$R" "$ST" --jobs-list "1 2" --repeat 1 --warmup 0
+cf_run "$S" "$R" "$ST" --widths "1 2" --repeat 1 --warmup 0
 ck "g5/knee-inside/selected-1" "1" "$(cf_selected)"
-if printf '%s\n%s\n' "$CF_OUT" "$CF_ERR" | grep -q -- '--jobs-list'; then
+if printf '%s\n%s\n' "$CF_OUT" "$CF_ERR" | grep -q -- '--widths'; then
     fail "g5/knee-inside/no-advice" "advice printed for a knee below the top width"
 else pass "g5/knee-inside/no-advice"; fi
 

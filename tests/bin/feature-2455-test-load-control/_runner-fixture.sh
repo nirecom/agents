@@ -13,21 +13,28 @@ fx_drop_ambient_controls
 # fx_drop_ambient_controls also dropped the entry's resolver pin; restore it so
 # neither the runner nor run_ft ever reads the developer's real .env.
 export RUN_ALL_CONFIG_VAR_CMD="$NO_CONFIG_VAR_CMD"
+export RUN_ALL_RETIRED_KEYS_CMD=true
 # fx_init would export this too: the copied runner reads the live tree's registry through it.
 export RUN_ALL_REGISTRY_LIB="$FX_REPO_ROOT/bin/lib/test-language-registry.sh"
 mkdir -p "$FX_CACHE_DIR"
 # The copied runner sees the fixture's 1024 logical CPUs, so the CPU ceiling never fires by accident.
 FX_PATH_PREFIX="$CPU_SHIM_DIR"
-R_LANE_VARS="TEST_LANES TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP AUTO_CONFIG_TEST_MAX_JOBS"
+R_LANE_VARS="TEST_LANES TEST_MAX_LANES_PER_HOST TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_LANES_LOAD_PROBE_CMD"
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+R_LANE_VARS="$R_LANE_VARS TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE"
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
+TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 # r_lanes_line — the runner's `lanes:` progress line, prefix stripped (empty if none).
 r_lanes_line() { sed -n 's/^\[run-all\] lanes: //p' "$R_ERR" | head -n 1; }
 
-# r_reset — drop every lane control and empty the shared slots/, load/ and runs/ between cases.
-# Controls are plain (unexported) shell vars: fx_control_args forwards them to
-# the runner explicitly and nothing else inherits them.
+# r_reset — drop every lane control and empty the shared slots/, load/ and runs/ between cases;
+# the load probe, which always runs (#2687), is reset to _fixture.sh's idle stub. Controls are plain (unexported) shell vars:
+# fx_control_args forwards them to the runner explicitly and nothing else inherits them.
 r_reset() {
     # shellcheck disable=SC2086
     unset $R_LANE_VARS FX_WITH_LANES
+    TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
     rm -rf "$FX_CACHE_DIR/slots" "$FX_CACHE_DIR/load" "$FX_CACHE_DIR/runs"
 }
 

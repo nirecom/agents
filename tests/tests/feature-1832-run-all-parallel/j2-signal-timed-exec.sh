@@ -51,10 +51,10 @@ te_case() {
     fx_add_dummy "$root" k1 --sleep 60 --grandchild
     if [ "$how" = "deadline" ]; then
         RUN_ALL_REGISTRY_LIB="$root/bin/lib/test-language-registry.sh" \
-            fx_exec_bg "$root" "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" -j 2 --deadline 3 --all
+            fx_exec_bg "$root" "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" --lanes 2 --deadline 3 --all
     else
         RUN_ALL_REGISTRY_LIB="$root/bin/lib/test-language-registry.sh" \
-            fx_exec_bg "$root" "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" -j 2 --all
+            fx_exec_bg "$root" "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" --lanes 2 --all
     fi
     while [ ! -s "$root/pids/k1.grandchild" ] && [ "$waited" -lt 12 ] && fx_pid_alive "$FX_BG_PID"; do
         sleep 1; waited=$((waited + 1))

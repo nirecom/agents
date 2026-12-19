@@ -78,7 +78,7 @@ if [ "$FAILING_RC" -eq 7 ]; then
   printf '%s\n' "$FAILING_OUT" | sed '1d' | while IFS= read -r line; do
     [ -z "$line" ] || printf 'HIT: %s\n' "$line"
   done
-  die 6 "unattributed hits; cannot classify; re-run with jobs=1"
+  die 6 "unattributed hits; cannot classify; re-run with lanes=1"
 fi
 [ "$FAILING_RC" -eq 0 ] \
   || die 3 "the run-tests hook recorded no failing-test list for this session (no trusted RUN_CONTRACT, count mismatch, or run_tests not failing); baseline classification is not possible"

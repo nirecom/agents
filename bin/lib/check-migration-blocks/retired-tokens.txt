@@ -4,7 +4,11 @@ Line forms (one per line, between the markers):
   # scope <id> <glob>             repo-relative path glob, anchored at both ends
   # word <id> <identifier>[@<glob>]  matched on identifier boundaries; @<glob> narrows that token
   # re <id> <regex>[@<glob>]      JavaScript regex, matched per line; @<glob> narrows that token
+  # path <id> <regex>[@<glob>]    JavaScript regex, matched against the repo-relative file path
   # except <id> <path> <reason>   skip <path> for <id>; the reason is mandatory (user-approved only)
+  # allow <id> <glob> <reason>    files matching <glob> skip <id>'s re and path tokens, never its words
+Add an allow or except line only on the user's explicit approval;
+its reason records the approval date and the issue.
 Globs: ** spans directories, * and ? stay within one segment, {a,b} is an alternation.
 A token is an error outside its migration's temporary block; a registered block needs added and deletion-condition.
 
@@ -66,4 +70,94 @@ A token is an error outside its migration's temporary block; a registered block 
 # except retired-downstream-field CHANGELOG.md append-only record
 # except retired-downstream-field docs/changelog/** append-only record
 # except retired-downstream-field tests/bin/feature-2759-session-terms-residue.sh the session-term list holds the keep entry
+# migration jobs-to-lanes test jobs -> lanes migration
+# scope jobs-to-lanes bin/**
+# scope jobs-to-lanes hooks/**
+# scope jobs-to-lanes skills/**
+# scope jobs-to-lanes docs/architecture/**
+# scope jobs-to-lanes docs/ops.md
+# scope jobs-to-lanes .env.example
+# scope jobs-to-lanes tests/**
+# scope jobs-to-lanes experimental/**
+# word jobs-to-lanes TEST_MAX_JOBS_PER_HOST
+# word jobs-to-lanes TEST_MAX_JOBS_PER_RUN
+# word jobs-to-lanes TEST_MAX_JOBS_MAINTENANCE
+# word jobs-to-lanes max_jobs_per_host
+# word jobs-to-lanes max_jobs_per_run
+# word jobs-to-lanes thl_max_jobs_per_host
+# word jobs-to-lanes THL_MAX_JOBS_PER_HOST
+# word jobs-to-lanes THL_PLAN_JOBS
+# word jobs-to-lanes RUN_ALL_DEFAULT_MAX_JOBS_PER_HOST
+# word jobs-to-lanes RUN_ALL_CACHE_MIN_JOBS
+# word jobs-to-lanes RUN_ALL_CACHE_MAX_JOBS
+# word jobs-to-lanes run_all_valid_max_jobs
+# word jobs-to-lanes run_all_resolve_max_jobs_per_run
+# word jobs-to-lanes RUN_ALL_JOBS
+# word jobs-to-lanes jobs-list
+# re jobs-to-lanes (?<![A-Za-z0-9])(?<![Nn]ightly[-_ ])(?<!NIGHTLY_)(JOBS?|[Jj]obs?)(?![a-z])(?!\s+control)(?!\s+object)(?!Object)
+# re jobs-to-lanes (?<![\w-])-j(?![A-Za-z_-])
+# path jobs-to-lanes (?<![A-Za-z0-9])jobs?(?![a-z])
+# allow jobs-to-lanes bin/{audit-tests.sh,check-plans-dir-isolation.sh,nightly-jobs,open-stale-migration-issue.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/codegraph-lifecycle/process-identity.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/github-issues/{candidate-relations.sh,propagate-labels.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/lib/{bash-path.js,check-migration-blocks.js,codex-core.sh,run-tests-baseline-exec.sh,test-retire-predicate.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/lib/codex-review-loop/prestaged-pass.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/lib/nightly-jobs/{bash.js,jobs.json,run.js} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/lib/session-sync/proc.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/lib/test-compute-node/local-run-file.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/sweep-issues/summary.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/worker-dispatch/spawn.js non-resource job sense, line-reviewed 2026-12-18 #2687
+# allow jobs-to-lanes bin/worker-dispatch/workers/worktree-copy.jsnon-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes bin/worker-dispatch/workers/issue-close-finalize/state.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes docs/architecture/{concern-ledger.md,gitlab-support.md} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes docs/ops.md GitHub Actions job sense, user-approved 2026-12-16 #2687
+# allow jobs-to-lanes docs/architecture/claude-code/{pre-commit-runner.md,qcd-kpi.md,rules-injection.md,state-dirs.md,state-handoff-record.md,supervisor-codex-input.md,workflow.md} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes docs/architecture/claude-code/settings/{enforce-worktree.md,hooks.md} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes docs/architecture/claude-code/worker-dispatch/spawn.md non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes hooks/enforce-worktree/main-worktree-allows/worker-dispatch-overlay.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes hooks/lib/{basename-glob-normalize.js,nightly-jobs-files.js} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes hooks/lib/qcd-kpi/inject.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes hooks/workflow-state/state-io/core.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes skills/_shared/concern-ledger.md non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/agents/feature-issue-create-skill/case-runner.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/feature-1643-worker-dispatch-lib/spawn-stub.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/fix-1532-node-guard/absolute-contract.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/lib/command-guard/{launcher.cs,resolve-target.js} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/mutation/root-names.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/skills/{feat-2430-in-skill-step-notation.sh,feature-2037-admin-close-skill.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/{bin-concern-ledger-cli-contract.sh,bin-concern-ledger-concurrency.sh,bin-concern-ledger-secret-leakage.sh,bin-sweep-supervisor-state.sh,feat-1763-issue-create-wiring.sh,feat-2512-isolation-guard.sh,feature-1643-worker-dispatch-backup-secrets.sh,feature-2411-pester-case-reader.Tests.ps1,feature-2434-stale-migration-issue.sh,feature-2488-audit-test-debt-bash-path.js,feature-2488-nightly-jobs-bash.js,feature-2561-root-names-scan.sh,feature-2731-codex-lang.sh,feature-2814-plan-hierarchy-prompts.sh,feature-2820-retired-tokens.js,feature-3077-plan-review-metrics.js,feature-3228-nightly-jobs.js,feature-833-check-verification-gate.sh,feature-issue-283-label-bootstrap.sh,fix-1780-round12-cli-lifecycle.sh,test_feature-2411-pytest-case-reader.py} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-2687-lane-terms-residue.sh the checker's own residue fixtures, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/bin-concern-ledger-input-validation/domain-and-metachars.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/bin-concern-ledger-reducer/namespace-guard.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feat-1699-meta-parent-guard/label-preflight.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feat-1761-candidate-body-safety/tmpfile-lifecycle.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-1643-worker-dispatch-capability/fixtures.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-1812-worker-dispatch-uv-no-project/fixture.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-1894-comment-block-size/output-contract.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-2063-render-issue-comments/_lib.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-2154-accepted-tradeoffs-fallback/wrapper-resolver-failure.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-2434-plans-dir-lint/consumers.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-2501-launch-classify/{matrix.sh,pytest-launch.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/bin/feature-2763-glossary-drift-contexts/prose.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/{TL3-hook-session-id-entrypoint-coverage.sh,feat-2218-gate-block-choke-point.sh,feat-2218-post-compact-writer.sh,feat-2430-handoff-auto-record.sh,feat-2430-handoff-gate-uniform.sh,feature-1665-background-work-removed.sh,feature-2631-precommit-size-gate.sh,feature-2875-cycle-boundary.js,feature-2936-turn-tail-read.js,feature-3228-nightly-jobs-files.js,feature-3228-qcd-kpi-inject.js,feature-3228-state-dir-msys.js,fix-1600-finalize-worker-overlay.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/TL3-hook-forge-target-ownership/assertions.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/enforce-clearance-token-write/parser-cases.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/enforce-protected-marker-write/cases-negative.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/feature-1733-state-event-stream/event-vocabulary.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/feature-1997-mechanism-failure/n-reporter.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/feature-2099-complexity-stage-routing/{_lib.sh,prompt-injection-cases.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/feature-2120-workflow-gate-block-heredoc-heredoc/helpers.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/feature-2134-command-ir-equivalence/{consumer-contract.sh,shape-contract.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/feature-2676-permission-decision-output/pretool-approve-guard.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/feature-3168-sentinel-rename/ask-rule-match.js non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/feature-forge-write-scan-extract/cases-2053-tables.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/fix-1630-overlay-cross-validation/path-edges.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/fix-1780-round14-mint-lock/cases-shim-lock.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/fix-unblock-branch-d/unit.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/hooks/unit-rules-policy-reader/cases-scalars.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/install/{feature-2488-audit-test-debt-installer-step.sh,feature-3228-nightly-jobs-schedule.Tests.ps1,feature-3228-nightly-jobs-schedule.sh,fix-1225-profile-snippet-guards.sh,main-profile-codes.Tests.ps1} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/install/feature-2119-settings-allow-ssot/{deploy-preconditions.sh,hook-callers.sh} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/install/feature-3228-nightly-jobs-schedule/{agents-dir.sh,bash-arg.sh,install-marker.sh,lib.sh,migrate.sh,node-fnm.sh,node-lib.sh,node-path.sh,node-refusal.sh,node-relative.sh,register.sh,resolution.ps1} non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/install/fix-1225-profile-snippet-guards/shell-compat.sh non-resource job sense, line-reviewed 2026-12-16 #2687
+# allow jobs-to-lanes tests/install/main-profile-codes/static-launch.ps1 non-resource job sense, line-reviewed 2026-12-16 #2687
 # retired-tokens:end

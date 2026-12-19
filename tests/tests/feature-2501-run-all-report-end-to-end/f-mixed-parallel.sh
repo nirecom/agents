@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# f-mixed-parallel.sh — real pytest and node:test files side by side under -j 4 (#2501).
+# f-mixed-parallel.sh — real pytest and node:test files side by side under --lanes 4 (#2501).
 # Tests: tests/run-all.sh, bin/lib/run-all-launch.sh, bin/lib/run-all-report.sh, bin/lib/test-wrappers/pytest.py, bin/lib/test-wrappers/node.js
 # Tags: tests, bin, run-all, report, pytest, node, parallel, scope:issue-specific
 
-# WHY: every other real-wrapper run is -j 1, so a result directory shared between two files that run
+# WHY: every other real-wrapper run is --lanes 1, so a result directory shared between two files that run
 # at once (case records of one file printed under another, or a wrong tally) would go unseen.
 
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/_fx.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../feature-2501-run-all-report/_fx.sh"
 # shellcheck source=../../lib/harness.sh
 . "$FX_REPO_ROOT/tests/lib/harness.sh"
 
@@ -26,7 +26,7 @@ R="$(rr_new_root)" || { fx_fail "fixture root could not be built"; fx_finish; }
 # Overlap barrier: each file holds a run.<name> marker for as long as it runs; seeing a marker of the
 # other language leaves saw.<name>. It keeps waiting (the seconds in <overlap>/limit at most) until both
 # languages have a saw.*, so neither side leaves before the other has seen it. All four files start
-# together under -j 4, so pytest and node:test must meet; a sequential run leaves no saw.*.
+# together under --lanes 4, so pytest and node:test must meet; a sequential run leaves no saw.*.
 OV="$FX_TMP_ROOT/overlap"
 mkdir -p "$OV"
 printf '20' >"$OV/limit"
@@ -78,7 +78,7 @@ fx_file par_a.test.js barrier.js 'const test = require("node:test");' 'test("nod
 fx_file par_b.test.js barrier.js 'const test = require("node:test");' 'const assert = require("assert");' \
     'test("node-b-ok", () => {});' 'test("node-b-ng", () => { assert.strictEqual(1, 2); });'
 O="$FX_TMP_ROOT/par.out"
-rr_exec "$R" 240 "$O" "$FX_TMP_ROOT/par.err" -j 4 --all; RC=$?
+rr_exec "$R" 240 "$O" "$FX_TMP_ROOT/par.err" --lanes 4 --all; RC=$?
 
 # case_lines <out> — the per-case record lines, sorted (their print order follows completion order).
 case_lines() { grep -E '^(PASS|FAIL|SKIP|XFAIL|XPASS) [^:]*::' "$1" | LC_ALL=C sort; }
@@ -90,7 +90,7 @@ one_case() {
 
 case_begin "parallel-pytest-and-node-keep-their-own-case-records" "tests/run-all.sh"
 [ "$RC" -eq 1 ]
-fx_check $? "F1. two failing files of four under -j 4: runner exit 1 (rc=$RC)"
+fx_check $? "F1. two failing files of four under --lanes 4: runner exit 1 (rc=$RC)"
 one_case PASS 'test_par_a\.py' test_py_a_ok && one_case PASS 'test_par_b\.py' test_py_b_ok && one_case FAIL 'test_par_b\.py' test_py_b_ng
 fx_check $? "F2. each pytest case is printed once, under its own file"
 one_case PASS 'par_a\.test\.js' node-a-ok && one_case PASS 'par_b\.test\.js' node-b-ok && one_case FAIL 'par_b\.test\.js' node-b-ng
@@ -113,13 +113,13 @@ fx_check $? "F7. a pytest file saw a node:test file running beside it, and the r
 fx_check $? "F8. every file removed its run marker when it ended"
 case_end
 
-# Control: the same four files under -j 1 leave no saw marker, so F7 is not satisfied by any run.
+# Control: the same four files under --lanes 1 leave no saw marker, so F7 is not satisfied by any run.
 rm -f "$OV"/saw.* "$OV"/run.*
 printf '2' >"$OV/limit"
-rr_exec "$R" 240 "$FX_TMP_ROOT/seq.out" "$FX_TMP_ROOT/seq.err" -j 1 --all; SEQ_RC=$?
+rr_exec "$R" 240 "$FX_TMP_ROOT/seq.out" "$FX_TMP_ROOT/seq.err" --lanes 1 --all; SEQ_RC=$?
 case_begin "sequential-run-leaves-no-overlap-marker" "tests/run-all.sh"
 [ "$SEQ_RC" -eq 1 ] && [ "$(find "$OV" -name 'saw.*' 2>/dev/null | wc -l | tr -d ' ')" = "0" ]
-fx_check $? "F9. -j 1: runner exit 1 and no saw marker (rc=$SEQ_RC)"
+fx_check $? "F9. --lanes 1: runner exit 1 and no saw marker (rc=$SEQ_RC)"
 case_end
 
 # A second run of the same root repeats the first: no stale or doubled record survives between runs.

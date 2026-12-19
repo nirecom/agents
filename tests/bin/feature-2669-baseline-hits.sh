@@ -33,6 +33,10 @@ SUB_2431="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2431-run-tests-baseline"
 source "$SUB_2431/helpers.sh"
 rm -rf "$ISO_FIRST"
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPROOT/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 
 T_PRE="tests/bin/test-preexisting.sh"
 
@@ -70,7 +74,7 @@ bh_run_all() {
   BH_RC=0
   BH_OUT="$(cd "$TMPROOT/neutral" && env "${unset_env[@]}" TEST_HOST_TMPDIR="$TMPROOT/bh-cache" \
     RUN_ALL_CACHE_DIR="$TMPROOT/bh-cache" RUN_ALL_PROGRESS=off AGENTS_MAIN_ROOT="$TMPROOT/pretend-real" \
-    bash "$RWT" 120 bash "$SCRIPT_CHECKOUT_ROOT/tests/run-all.sh" -j 1 "$@" 2>/dev/null)" || BH_RC=$?
+    bash "$RWT" 120 bash "$SCRIPT_CHECKOUT_ROOT/tests/run-all.sh" --lanes 1 "$@" 2>/dev/null)" || BH_RC=$?
 }
 
 # A fixture repo whose base copy of the test fails cleanly and whose HEAD copy also reaches gh.

@@ -38,7 +38,7 @@ fx_add_dummy "$M" s1-skip --exit 77
 rr_add_raw "$M" t1-timeout 'sleep 10' 'exit 0'
 MO="$FX_TMP_ROOT/mix.out"
 # The per-file bound comes from the caller's env (bash has no registry timeout); the other units finish well inside 2 s.
-( export RUN_ALL_TIMEOUT_SECONDS=2; rr_exec "$M" 120 "$MO" "$FX_TMP_ROOT/mix.err" -j 4 --all ); MRC=$?
+( export RUN_ALL_TIMEOUT_SECONDS=2; rr_exec "$M" 120 "$MO" "$FX_TMP_ROOT/mix.err" --lanes 4 --all ); MRC=$?
 
 case_begin "timeout-unit" "bin/lib/run-all-report.sh"
 f_ln="$(rr_line_no "$MO" '^FAIL: .*t1-timeout\.sh \(exit 124\)$')"
@@ -77,12 +77,12 @@ case_end
 U="$(rr_unrunnable_root)" || { fx_fail "fixture root could not be built"; fx_finish; }
 fx_add_dummy "$U" p1-pass
 UO="$FX_TMP_ROOT/unr.out"
-rr_exec "$U" 90 "$UO" "$FX_TMP_ROOT/unr.err" -j 4 --all; URC=$?
+rr_exec "$U" 90 "$UO" "$FX_TMP_ROOT/unr.err" --lanes 4 --all; URC=$?
 # --- fixture 3: no UNRUNNABLE --------------------------------------------
 G="$(rr_new_root)" || { fx_fail "fixture root could not be built"; fx_finish; }
 fx_add_dummy "$G" p1-pass
 GO="$FX_TMP_ROOT/green.out"
-rr_exec "$G" 90 "$GO" "$FX_TMP_ROOT/green.err" -j 4 --all; GRC=$?
+rr_exec "$G" 90 "$GO" "$FX_TMP_ROOT/green.err" --lanes 4 --all; GRC=$?
 
 case_begin "exit-and-missing-runtimes-presence" "tests/run-all.sh"
 if [ "$URC" -eq 0 ] && [ "$(rr_contract_rest "$UO")" = "PASS=1 FAIL=0 SKIP=0 EXECUTED=1 UNRUNNABLE=1 TIMEOUT=0" ] &&
@@ -125,7 +125,7 @@ printf 'def test_y():\n    assert True\n' >"$L/tests/bin/test_y.py"
 printf "Describe 'z' {\n  It 'z' { 1 | Should -Be 1 }\n}\n" >"$L/tests/bin/z.Tests.ps1"
 fx_add_dummy "$L" p1-pass
 LO="$FX_TMP_ROOT/labels.out"
-rr_exec "$L" 120 "$LO" "$FX_TMP_ROOT/labels.err" -j 4 --all; LRC=$?
+rr_exec "$L" 120 "$LO" "$FX_TMP_ROOT/labels.err" --lanes 4 --all; LRC=$?
 
 # Labels follow the order in which their first UNRUNNABLE: line appears (plan D5-1).
 case_begin "missing-runtimes-multiple-labels" "bin/lib/run-all-report.sh"

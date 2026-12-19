@@ -2,6 +2,16 @@
 # tests/bin/feature-2687-test-host-lanes-share/_fixture.sh — shared helpers, the lib
 # driver and the run-all fixture setup. Sourced FIRST by the dispatcher.
 
+# assert_eq <name> <want> <got> — the harness's fail() keeps the case record honest.
+assert_eq() {
+    local name="$1" want="$2" got="$3"
+    if [[ "$want" == "$got" ]]; then
+        pass "$name"
+    else
+        fail "$name" "want=$(printf '%q' "$want") got=$(printf '%q' "$got")"
+    fi
+}
+
 now_epoch() { printf '%(%s)T' -1; }
 
 # dead_pid — a pid that has already exited.
@@ -23,13 +33,13 @@ mk_slot() {
     printf '%s\n' "$hb" > "$d/hb"
 }
 
-# mk_presence <cache> <token> <pid> <start> [max-jobs-per-host] [demand] [hb] [env]
-# One presence record runs/run.<token> (owner + hb), the format the share lib writes.
+# mk_presence <cache> <token> <pid> <start> [max-lanes-per-host] [demand] [hb] [env]
+# One presence record runs/run.<token> (owner + hb), in the keys the share lib reads first.
 mk_presence() {
     local d="$1/runs/run.$2" hb="${7:-}"
     [ -n "$hb" ] || hb="$(now_epoch)"
     mkdir -p "$d"
-    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_jobs_per_run=%s\nmax_jobs_per_host=%s\n' \
+    printf 'pid=%s\nenv=%s\nkind=run-all\nstart=%s\ntoken=%s\nmax_lanes_per_run=%s\nmax_lanes_per_host=%s\n' \
         "$3" "${8:-$OSTYPE}" "$4" "$2" "${6:-1000}" "${5:-12}" > "$d/owner"
     printf '%s\n' "$hb" > "$d/hb"
 }
@@ -104,6 +114,9 @@ row_sum() {
 
 # shellcheck source=../../lib/load-sample2-fixture.sh
 . "$AGENTS_ROOT/tests/lib/load-sample2-fixture.sh"
+# The idle probe (LS2_IDLE_PROBE): every driver and run-all here measures no outside load,
+# never the real host.
+ls2_idle_probe "$TMPDIR_BASE"
 
 DRV_HELPERS="$TMPDIR_BASE/share-drv-helpers.sh"
 { declare -p LS2_KEYS; declare -f now_epoch mk_slot mk_presence own_lanes drv_inv fs_row ls2_write; } > "$DRV_HELPERS"
@@ -134,7 +147,8 @@ printf '%s\n' '#!/usr/bin/env bash' 'set -u' \
 OUT=""
 ERR=""
 RC=0
-# lanes_drv <cache> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC. Mode off: no load scale-in.
+# lanes_drv <cache> [NAME=VAL ...] -- <snippet> — sets OUT / ERR / RC. The idle probe by default;
+# the scale-in the reader sees is the one the case's own ls2_write sample carries.
 lanes_drv() {
     local cache="$1"; shift
     local -a envs=()
@@ -145,7 +159,7 @@ lanes_drv() {
     (
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 60 env "DRV_PAR_LIB=$PAR_LIB" "DRV_LANES_LIB=$LANES_LIB" "DRV_HELPERS=$DRV_HELPERS" \
-            "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 AUTO_CONFIG_TEST_MAX_JOBS=off \
+            "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE" \
             "PATH=$CPU_SHIM_DIR:$PATH" ${envs[@]+"${envs[@]}"} bash "$LANES_DRV" "$1"
     ) >"$outf" 2>"$errf"
     RC=$?
@@ -163,7 +177,7 @@ lanes_drv_bg() {
     (
         cd "$NEUTRAL_DIR" || exit 2
         bash "$RUN_TIMEOUT" 60 env "DRV_PAR_LIB=$PAR_LIB" "DRV_LANES_LIB=$LANES_LIB" "DRV_HELPERS=$DRV_HELPERS" \
-            "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 AUTO_CONFIG_TEST_MAX_JOBS=off \
+            "RUN_ALL_CACHE_DIR=$cache" TEST_LANES_WAIT_INTERVAL=1 TEST_LANES_WAIT_CAP=3 "TEST_LANES_LOAD_PROBE_CMD=$LS2_IDLE_PROBE" \
             "PATH=$CPU_SHIM_DIR:$PATH" ${envs[@]+"${envs[@]}"} bash "$LANES_DRV" "$1"
     ) >"$outf" 2>"$errf" &
     BG_PID=$!
@@ -185,10 +199,15 @@ FX_TMP_ROOT="$TMPDIR_BASE/fx"
 FX_CACHE_DIR="$FX_TMP_ROOT/run-all-cache"
 fx_drop_ambient_controls
 export RUN_ALL_CONFIG_VAR_CMD="$NO_CONFIG_VAR_CMD"
+export RUN_ALL_RETIRED_KEYS_CMD=true
 export RUN_ALL_REGISTRY_LIB="$FX_REPO_ROOT/bin/lib/test-language-registry.sh"
 mkdir -p "$FX_CACHE_DIR"
 FX_PATH_PREFIX="$CPU_SHIM_DIR"
-R_LANE_VARS="TEST_LANES TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP AUTO_CONFIG_TEST_MAX_JOBS"
+R_LANE_VARS="TEST_LANES TEST_MAX_LANES_PER_HOST TEST_LANES_HELD TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP TEST_LANES_LOAD_PROBE_CMD"
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+R_LANE_VARS="$R_LANE_VARS TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE"
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
 
 r_reset() {
     # shellcheck disable=SC2086

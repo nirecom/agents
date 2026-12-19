@@ -43,7 +43,7 @@ D_OUT="$FX_TMP_ROOT/d.out"; D_ERR="$FX_TMP_ROOT/d.err"
 # N37 — the completed-but-unreplayed test survives the abort; the killed one does not
 # ===========================================================================
 fx_ledger_clear
-fx_exec "$D" 90 "$D_OUT" "$D_ERR" -j 2 --deadline 6 --all
+fx_exec "$D" 90 "$D_OUT" "$D_ERR" --lanes 2 --deadline 6 --all
 D_RC=$?
 D_LINES="$(fx_ledger_lines)"
 D_SHORT="$(key_secs b-short.sh)"
@@ -73,7 +73,7 @@ fi
 # Without this row N37 would also pass for a writer that records nothing at all,
 # or for a fixture whose long test can never be measured in the first place.
 fx_ledger_clear
-fx_exec "$D" 90 "$D_OUT" "$D_ERR" -j 2 --all
+fx_exec "$D" 90 "$D_OUT" "$D_ERR" --lanes 2 --all
 C_RC=$?
 C_EXEC="$(fx_contract_field "$D_OUT" EXECUTED)"
 C_LINES="$(fx_ledger_lines)"

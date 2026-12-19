@@ -8,7 +8,7 @@
 # The real run-all contract line also round-trips byte for byte through run-contract.js.
 
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/_fx.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../feature-2501-run-all-report/_fx.sh"
 # shellcheck source=../../lib/harness.sh
 . "$FX_REPO_ROOT/tests/lib/harness.sh"
 
@@ -26,7 +26,7 @@ RR_SET_REQUIRES='const fs=require("fs");const p=process.argv[1];const j=JSON.par
 h_run() {
     local tag="$1" root="$2"; shift 2
     H_RC=0
-    rr_exec "$root" 120 "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" -j 2 "$@" || H_RC=$?
+    rr_exec "$root" 120 "$FX_TMP_ROOT/$tag.out" "$FX_TMP_ROOT/$tag.err" --lanes 2 "$@" || H_RC=$?
 }
 
 # h_expect <label> <tag> <want-rc> <want-contract-rest>

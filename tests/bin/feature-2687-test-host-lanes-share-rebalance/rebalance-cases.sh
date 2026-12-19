@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/bin/feature-2687-test-host-lanes-share/rebalance-cases.sh — FS5-FS7, FS9-FS11, FS16,
+# tests/bin/feature-2687-test-host-lanes-share-rebalance/rebalance-cases.sh — FS5-FS7, FS9-FS11, FS16,
 # FS20, FS21: thl_rebalance following the own load/sample row (#2692), the width line, the
 # heartbeat over grown lanes, the disabled paths, the held-set invariant of _thl_acquire_more /
 # _thl_release_lanes (library sourced directly), a stale sample -> tick -> rebalance chain and
@@ -15,20 +15,20 @@ s=$((THL_NOW + 100)); tok="$LIVE.$s.501"; mk_presence "$THL_CACHE_ROOT" "$tok" "
 ls2_write "$THL_CACHE_ROOT" 0 pool=3 -- "$THL_TOKEN=2 15 2 per-run-cap" "$tok=1 15 1 per-run-cap"
 thl_rebalance "$INFLIGHT"; echo "g1=$THL_GRANTED"; drv_inv inv1
 thl_release_all'
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 "LIVE=$LIVE_SLEEP" INFLIGHT=0 -- "$FS5_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 "LIVE=$LIVE_SLEEP" INFLIGHT=0 -- "$FS5_SNIP"
 assert_eq "FS5 alone, no sample: starts at 4" "4" "$(kv_of "$OUT" g0)"
 assert_eq "FS5 the own row says width 2: the run shrinks to 2" "2" "$(kv_of "$OUT" g1)"
 assert_eq "FS5 held set stays consistent after the shrink" "g2s2o2" "$(kv_of "$OUT" inv1)"
 has_line "$OUT$ERR" "lanes: width 4 -> 2 (per-run lane cap 2 among 2 runs, decided by per-run-cap)" \
     && pass "FS5 the width line names the per-run lane cap, the run count and decided_by" \
     || fail "FS5 no 'lanes: width 4 -> 2 (per-run lane cap 2 among 2 runs, decided by per-run-cap)' line" "out=$(printf '%q' "$OUT") err=$(printf '%q' "$ERR")"
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 "LIVE=$LIVE_SLEEP" INFLIGHT=3 -- "$FS5_SNIP"
-assert_eq "FS5 inflight 3: running jobs are never stopped, so 3 lanes stay" "3" "$(kv_of "$OUT" g1)"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 "LIVE=$LIVE_SLEEP" INFLIGHT=3 -- "$FS5_SNIP"
+assert_eq "FS5 inflight 3: running test entries are never stopped, so 3 lanes stay" "3" "$(kv_of "$OUT" g1)"
 assert_eq "FS5 inflight 3: held set consistent" "g3s3o3" "$(kv_of "$OUT" inv1)"
 case_ran FS5
 
 # ── FS6 grow by the row; no row keeps the width; the request caps the row ───
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 -- '
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 -- '
 thl_run_all_lease 11 0; echo "g0=$THL_GRANTED"
 ls2_write "$THL_CACHE_ROOT" 0 pool=11 -- "$THL_TOKEN=8 15 11 slow-start"
 thl_rebalance 0; echo "g1=$THL_GRANTED"; drv_inv inv1
@@ -52,7 +52,7 @@ assert_eq "FS6 held set consistent at 11" "g11s11o11" "$(kv_of "$OUT" inv4)"
 case_ran FS6
 
 # ── FS20 the width line carries load scale-in and memory cap when they act ──
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 -- '
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 -- '
 thl_run_all_lease 11 0
 ls2_write "$THL_CACHE_ROOT" 0 pool=8 scale_in=2 above=2 -- "$THL_TOKEN=3 2 3 cpu-load-limit"
 thl_rebalance 0; echo "g1=$THL_GRANTED"
@@ -70,7 +70,7 @@ has_line "$ERR" "lanes: width 3 -> 2 (per-run lane cap 2 among 1 runs, decided b
 case_ran FS20
 
 # ── FS7 the heartbeat refreshes grown lanes and the presence record ─────────
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 TEST_LANES_HEARTBEAT=1 -- '
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 TEST_LANES_HEARTBEAT=1 -- '
 thl_run_all_lease 3 0
 _thl_acquire_more run-all 5 1 11 asc; echo "g=$THL_GRANTED"
 old=$((THL_NOW - 500))
@@ -105,7 +105,7 @@ case "$MODE" in deadline) thl_dispatch_wait 2 "$t" ;; stale*) thl_dispatch_wait 
 echo "rc=$?"; echo "el=$((SECONDS - t))"; echo "w1=$THL_WIDTH"; echo "g1=$THL_GRANTED"; echo "own=$(own_lanes "$THL_TOKEN")"
 [ -n "$bgp" ] && wait "$bgp"
 thl_release_all'
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=2 "LIVE=$LIVE_SLEEP" MODE=deadline -- "$FS16_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=2 "LIVE=$LIVE_SLEEP" MODE=deadline -- "$FS16_SNIP"
 assert_eq "FS16 the own row says 0: the width drops to 0" "0" "$(kv_of "$OUT" w0)"
 assert_eq "FS16 deadline 2: thl_dispatch_wait gives up with rc 1" "1" "$(kv_of "$OUT" rc)"
 _el="$(kv_of "$OUT" el)"
@@ -116,17 +116,17 @@ assert_eq "FS16 deadline 2: the width stays 0" "0" "$(kv_of "$OUT" w1)"
 has_line "$ERR" "per-run lane cap 0 among 2 runs (pool 1 lanes); waiting for a lane" \
     && pass "FS16 the dispatch-wait line names the run count and the pool" \
     || fail "FS16 no 'per-run lane cap 0 among 2 runs (pool 1 lanes)' line" "err=$(printf '%q' "$ERR")"
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=2 "LIVE=$LIVE_SLEEP" MODE=control -- "$FS16_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=2 "LIVE=$LIVE_SLEEP" MODE=control -- "$FS16_SNIP"
 assert_eq "FS16 control: width 0 before the wait" "0" "$(kv_of "$OUT" w0)"
 assert_eq "FS16 control (no deadline): the wait returns 0 once the own row turns 1" "0" "$(kv_of "$OUT" rc)"
 assert_eq "FS16 control: the width is back to 1" "1" "$(kv_of "$OUT" w1)"
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=2 "LIVE=$LIVE_SLEEP" MODE=stale -- "$FS16_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=2 "LIVE=$LIVE_SLEEP" MODE=stale -- "$FS16_SNIP"
 assert_eq "FS16 stale: width 0 before the wait" "0" "$(kv_of "$OUT" w0)"
 assert_eq "FS16 stale: the earlier run (demand 1000) keeps its reserved share, so the wait runs to the deadline (rc 1)" "1" "$(kv_of "$OUT" rc)"
 assert_eq "FS16 stale: per-run lane cap 0 caps the start width, so the width stays 0" "0" "$(kv_of "$OUT" w1)"
 assert_eq "FS16 stale: the unused lane is not taken (granted 0)" "0" "$(kv_of "$OUT" g1)"
 assert_eq "FS16 stale: no lane carries the own token" "0" "$(kv_of "$OUT" own)"
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=2 "LIVE=$LIVE_SLEEP" MODE=stale-early DESIRED=1000 OFF=100 ODEM=1 -- "$FS16_SNIP"
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=2 "LIVE=$LIVE_SLEEP" MODE=stale-early DESIRED=1000 OFF=100 ODEM=1 -- "$FS16_SNIP"
 assert_eq "FS16 stale-early: width 0 before the wait" "0" "$(kv_of "$OUT" w0)"
 assert_eq "FS16 stale-early: the earlier run (demand 1000) has per-run lane cap 1, so the wait ends (rc 0)" "0" "$(kv_of "$OUT" rc)"
 assert_eq "FS16 stale-early: the earlier run takes the 1 free lane" "1" "$(kv_of "$OUT" w1)"
@@ -146,7 +146,7 @@ thl_release_all'
 for _m in off held; do
     _c="$(new_cache)"
     if [ "$_m" = off ]; then _e="TEST_LANES=off"; else _e="TEST_LANES_HELD=123"; fi
-    lanes_drv "$_c" TEST_MAX_JOBS_PER_HOST=12 "LIVE=$LIVE_SLEEP" "$_e" -- "$FS9_SNIP"
+    lanes_drv "$_c" TEST_MAX_LANES_PER_HOST=12 "LIVE=$LIVE_SLEEP" "$_e" -- "$FS9_SNIP"
     assert_eq "FS9 $_m: thl_rebalance returns 0" "0" "$(kv_of "$OUT" rb)"
     assert_eq "FS9 $_m: the width is untouched by thl_rebalance" "$(kv_of "$OUT" g0)" "$(kv_of "$OUT" g1)"
     assert_eq "FS9 $_m: the requested width 5 stands" "5" "$(kv_of "$OUT" g1)"
@@ -156,7 +156,7 @@ for _m in off held; do
 done
 FS9D="$(new_cache)"
 printf 'not a directory\n' > "$FS9D/slots"
-lanes_drv "$FS9D" TEST_MAX_JOBS_PER_HOST=12 "LIVE=$LIVE_SLEEP" -- "$FS9_SNIP"
+lanes_drv "$FS9D" TEST_MAX_LANES_PER_HOST=12 "LIVE=$LIVE_SLEEP" -- "$FS9_SNIP"
 assert_eq "FS9 slots/ cannot be created: THL_LANES_DEGRADED=1" "1" "$(kv_of "$OUT" deg)"
 assert_eq "FS9 degraded: thl_rebalance leaves the width at 5" "5" "$(kv_of "$OUT" g1)"
 has_line "$ERR" "running without a lane" && pass "FS9 degraded: the existing notice is printed" \
@@ -169,7 +169,7 @@ case_begin "held-set-invariant" "bin/lib/test-host-lanes-share.sh"
 
 # ── FS10 acquire 3 -> more 6 -> release 4 -> more 5 -> release_all ──────────
 FS10C="$(new_cache)"
-lanes_drv "$FS10C" TEST_MAX_JOBS_PER_HOST=12 -- '
+lanes_drv "$FS10C" TEST_MAX_LANES_PER_HOST=12 -- '
 thl_run_all_lease 3 0; tok0="$THL_TOKEN"; drv_inv a; echo "a_slots=$THL_SLOTS"
 _thl_acquire_more run-all 6 1 11 asc; drv_inv b; echo "b_slots=$THL_SLOTS"
 [ "$THL_TOKEN" = "$tok0" ] && echo "b_tok=same" || echo "b_tok=changed"
@@ -194,7 +194,7 @@ case_ran FS10
 
 # ── FS11 a lane re-taken by another token survives partial and full release ─
 FS11C="$(new_cache)"
-lanes_drv "$FS11C" TEST_MAX_JOBS_PER_HOST=12 "LIVE=$LIVE_SLEEP" -- '
+lanes_drv "$FS11C" TEST_MAX_LANES_PER_HOST=12 "LIVE=$LIVE_SLEEP" -- '
 thl_run_all_lease 3 0
 mk_slot "$THL_CACHE_ROOT" 3 "$LIVE" "$LIVE.1.1111"
 _thl_release_lanes 1; echo "slots=$THL_SLOTS"; echo "g=$THL_GRANTED"
@@ -215,7 +215,7 @@ case_begin "rebalance-after-stale-tick" "bin/lib/test-host-lanes-share.sh"
 # heartbeat 2 s, 16 CPUs. Stale: the width stays 12; after one tick the row is 8, so 8 lanes.
 FS21_CPU="$TMPDIR_BASE/cpu-shim-16"
 cpu_shim "$FS21_CPU" 16
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=16 TEST_LANES_HEARTBEAT=2 "LIVE=$LIVE_SLEEP" "PATH=$FS21_CPU:$PATH" -- '
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=16 TEST_LANES_HEARTBEAT=2 "LIVE=$LIVE_SLEEP" "PATH=$FS21_CPU:$PATH" -- '
 thl_run_all_lease 12 0
 ls2_write "$THL_CACHE_ROOT" 0 -- "$THL_TOKEN=12 15 12 slow-start"
 thl_rebalance 0; echo "w0=$THL_WIDTH"; echo "own0=$(own_lanes)"
@@ -247,7 +247,7 @@ case_end
 case_begin "sample-new" "bin/lib/test-host-lanes-share.sh"
 
 # ── FS22 thl_sample_new: a valid sample whose measured_at differs from _THL_REB_AT ──
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 -- '
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 -- '
 thl_run_all_lease 4 0
 declare -F thl_sample_new >/dev/null 2>&1 || { echo "impl=0"; thl_release_all; exit 0; }
 echo "impl=1"; S="$THL_CACHE_ROOT/load/sample"; at() { sed -n "s/^measured_at=//p" "$S"; }
@@ -268,7 +268,7 @@ thl_release_all'
 FS22_OUT="$OUT"; FS22_ERR="$ERR"; FS22_RC="$RC"
 # Stale: valid but past 3 periods (default heartbeat 60), measured_at unlike _THL_REB_AT.
 # A sample counts as new only when it is fresh, so thl_sample_new returns 1 here.
-lanes_drv "$(new_cache)" TEST_MAX_JOBS_PER_HOST=12 -- '
+lanes_drv "$(new_cache)" TEST_MAX_LANES_PER_HOST=12 -- '
 thl_run_all_lease 4 0; echo "w0=$THL_WIDTH"; echo "o0=$(own_lanes)"
 ls2_write "$THL_CACHE_ROOT" 200 pool=1 -- "$THL_TOKEN=1 15 1 per-run-cap"
 if declare -F thl_sample_new >/dev/null 2>&1; then thl_sample_new; echo "sn=$?"; fi

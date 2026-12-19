@@ -40,7 +40,7 @@ git -C "$C8R" worktree add -q "$TMPDIR_BASE/c8-wt1" -b c8w1 >/dev/null 2>&1
 git -C "$C8R" worktree add -q "$TMPDIR_BASE/c8-wt2" -b c8w2 >/dev/null 2>&1
 C8C="$TMPDIR_BASE/c8-cache"
 cc_run "$TMPDIR_BASE/c8-wt1" "$C8C" on "${QS[@]}"; _o1="$OUT"
-fork_run "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C8C" TEST_MAX_JOBS_PER_HOST=4 -- --root "$TMPDIR_BASE/c8-wt2" "${QS[@]}"
+fork_run "$NEUTRAL_DIR" "RUN_ALL_CACHE_DIR=$C8C" TEST_MAX_LANES_PER_HOST=4 -- --root "$TMPDIR_BASE/c8-wt2" "${QS[@]}"
 if [ "$RC" -eq 0 ] && [ "$(cc_ndigests "$C8C")" = "1" ] && [ "$(fc_count awk)" = "0" ] && [ "$OUT" = "$_o1" ]; then
     pass "C8 the second worktree reuses the first worktree's digest and hits"
 else
@@ -79,7 +79,7 @@ case_ran C9
 # ── C10 a relative RUN_ALL_CACHE_DIR resolves against the caller's cwd ──────
 C10CWD="$TMPDIR_BASE/c10-cwd"
 mkdir -p "$C10CWD"
-run_ft "$C10CWD" RUN_ALL_CACHE_DIR=rel TEST_MAX_JOBS_PER_HOST=4 -- --root "$CC_R" "${QS[@]}"
+run_ft "$C10CWD" RUN_ALL_CACHE_DIR=rel TEST_MAX_LANES_PER_HOST=4 -- --root "$CC_R" "${QS[@]}"
 if [ "$RC" -eq 0 ] && [ -d "$C10CWD/rel/corpus" ] && [ -d "$C10CWD/rel/slots" ] && [ ! -e "$CC_R/rel" ]; then
     pass "C10 corpus/ and slots/ land under <caller cwd>/rel, not under --root"
 else

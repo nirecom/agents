@@ -46,6 +46,10 @@ fi
 TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/ra-hook-$$")"
 mkdir -p "$TMPD"
 trap 'rm -rf "$TMPD"' EXIT
+# #2687: the load sampler always runs, so every run-all child gets an idle stub probe, never the real one.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/load-sample2-fixture.sh"
+ls2_idle_probe "$TMPD/idle-probe"
+export TEST_LANES_LOAD_PROBE_CMD="$LS2_IDLE_PROBE"
 
 # --- fixture isolation (rules/test/fixture-isolation.md) --------------------
 export WORKFLOW_STATE_DIR="$TMPD/workflow-state"
@@ -70,7 +74,7 @@ FX_ARGS="$FX_WIN/t1.sh $FX_WIN/t2.sh $FX_WIN/t3.sh $FX_WIN/t4.sh"
 # The command string the hook is told about. It names the REAL tests/run-all.sh so
 # provenance-identity.js can verify the emitter by realpath; only TESTS_DIR and the
 # positional arguments point at the fixture.
-RUNALL_CMD="bash $AGENTS_WIN/tests/run-all.sh -j 4 $FX_ARGS"
+RUNALL_CMD="bash $AGENTS_WIN/tests/run-all.sh --lanes 4 $FX_ARGS"
 
 # --- drivers ----------------------------------------------------------------
 runner_fingerprint() { wc -c < "$RUNNER" | tr -d ' '; }
@@ -122,7 +126,7 @@ RC_MAIN=0
 case_complete() {
     local sid="1832iiii-0000-4000-8000-000000000001" out status
     run_with_timeout 120 env "TESTS_DIR=$FX" "RUN_ALL_CACHE_DIR=$RUN_ALL_CACHE_DIR" \
-        bash "$RUNNER" -j 4 "$FX/t1.sh" "$FX/t2.sh" "$FX/t3.sh" "$FX/t4.sh" \
+        bash "$RUNNER" --lanes 4 "$FX/t1.sh" "$FX/t2.sh" "$FX/t3.sh" "$FX/t4.sh" \
         > "$OUT_MAIN" 2>"$TMPD/main-stderr.txt" || RC_MAIN=$?
     out="$(cat "$OUT_MAIN")"
 
@@ -183,7 +187,7 @@ case_neutralization_disabled() {
     run_with_timeout 120 env "TESTS_DIR=$FX" "RUN_ALL_CACHE_DIR=$RUN_ALL_CACHE_DIR" \
         "RUN_ALL_PARALLELISM_LIB=$SCRIPT_CHECKOUT_ROOT/bin/lib/run-all-parallelism.sh" \
         "RUN_ALL_REGISTRY_LIB=$SCRIPT_CHECKOUT_ROOT/bin/lib/test-language-registry.sh" \
-        bash "$doctored" -j 4 "$FX/t1.sh" "$FX/t2.sh" "$FX/t3.sh" "$FX/t4.sh" \
+        bash "$doctored" --lanes 4 "$FX/t1.sh" "$FX/t2.sh" "$FX/t3.sh" "$FX/t4.sh" \
         > "$f" 2>"$TMPD/noneut-stderr.txt" || rc=$?
     out="$(cat "$f")"
     if [ "$(contract_count "$out")" -ge 2 ]; then pass "i-hook/noneut/child-contract-reaches-stdout"

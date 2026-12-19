@@ -134,7 +134,7 @@ printf 'schema=1\nmeasured_at=%s\nstate=ok\nhost_counter=system\nexternal_centic
     "$(now_epoch)" > "$SR3C/load/sample"
 al_drv "$SR3C" "$(new_snaps)" -- 'al_tick 1'
 expect_eq "SR3 schema 1 just written is not 'fresh': the tick rewrites it as schema 2" "2" "$(tk 1 schema)"
-expect_eq "SR3 mode off writes state=off" "off" "$(tk 1 state)"
+expect_eq "SR3 a schema-1 sample is no previous sample: state unmeasurable" "unmeasurable" "$(tk 1 state)"
 expect_eq "SR3 the schema-1 scale_in 3 is not carried over" "0" "$(tk 1 scale_in)"
 expect_eq "SR3 the rewritten sample carries no held_samples key" "" "$(tk 1 held_samples)"
 case_ran SR3
@@ -143,18 +143,18 @@ case_end
 case_begin "sample-writer-keys" "bin/lib/test-host-load-sample.sh"
 # ── SR4 the tick writes exactly the schema-2 header keys (no held_samples / mem_spare_lanes) ─
 SR4_KEYS=""
-for _m in off on; do
+for _m in idle snap; do
     SR4C="$(new_cache)"
     al_run "$SR4C" 1; al_lanes "$SR4C" 1 4 1
-    if [ "$_m" = on ]; then
+    if [ "$_m" = snap ]; then
         al_snaps "$SR4C" "$SR4C/snaps" "0 $(mb 4096) $GIB16 host"
-        al_drv "$SR4C" "$SR4C/snaps" "$ON" -- 'al_tick 1'
+        al_drv "$SR4C" "$SR4C/snaps" "$SNAP_PROBE" -- 'al_tick 1'
     else
         al_drv "$SR4C" "$(new_snaps)" -- 'al_tick 1'
     fi
     SR4_GOT="$(printf '%s\n' "$OUT" | sed -n 's/^t1\.\([a-z_]*\)=.*/\1/p' | sort | tr '\n' ' ')"
     SR4_KEYS="$(printf '%s\n' "${LS2_KEYS[@]}" | sort | tr '\n' ' ')"
-    expect_eq "SR4 mode $_m: the written header keys are the schema-2 keys" "$SR4_KEYS" "$SR4_GOT"
+    expect_eq "SR4 $_m probe: the written header keys are the schema-2 keys" "$SR4_KEYS" "$SR4_GOT"
 done
 expect_eq "SR4 the schema has 18 header keys" "18" "${#LS2_KEYS[@]}"
 case_ran SR4

@@ -24,7 +24,13 @@ export RUN_ALL_CACHE_DIR="$LEDGER_CACHE"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR" "$LEDGER_CACHE" "$EMPTY_CACHE"
 unset CLAUDE_CODE_SESSION_ID GIT_DIR GIT_WORK_TREE TEST_LANES_HELD TEST_LANES FIND_TESTS_CORPUS_CACHE \
   TEST_LANES_TTL TEST_LANES_HEARTBEAT TEST_LANES_WAIT_INTERVAL TEST_LANES_WAIT_CAP \
-  TEST_MAX_JOBS_PER_HOST RUN_ALL_LANES_LIB
+  TEST_MAX_LANES_PER_HOST RUN_ALL_LANES_LIB
+# --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
+# deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
+unset TEST_MAX_JOBS_PER_HOST TEST_MAX_JOBS_PER_RUN TEST_MAX_JOBS_MAINTENANCE
+# --- END temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration ---
+# The real .env must never reach the retired-key check of a fixture run-all.
+export RUN_ALL_RETIRED_KEYS_CMD=true
 
 HELPER="$SCRIPT_CHECKOUT_ROOT/bin/find-tests-for-source.sh"
 TIME_LIB="$SCRIPT_CHECKOUT_ROOT/bin/lib/test-route-destination/time.sh"

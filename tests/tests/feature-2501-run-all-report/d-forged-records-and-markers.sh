@@ -102,7 +102,7 @@ mkdir -p "$BAIT"
 : >"$BAIT/zz-glob-sentinel-1"
 : >"$BAIT/zz-glob-sentinel-2"
 EO="$FX_TMP_ROOT/e2e.out"
-(cd "$BAIT" && rr_exec "$R" 120 "$EO" "$FX_TMP_ROOT/e2e.err" -j 2 --all)
+(cd "$BAIT" && rr_exec "$R" 120 "$EO" "$FX_TMP_ROOT/e2e.err" --lanes 2 --all)
 
 case_begin "bash-test-marker-is-a-plain-failure" "tests/run-all.sh"
 grep -qE '^FAIL: .*/u1\.sh \(exit 79\)$' "$EO"

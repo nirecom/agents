@@ -43,7 +43,7 @@ _thl_status_load() {
 # line 1 never shows host_id or measured_at.
 thl_status() {
     local d i n=0 k=0 runs=0 line rows="" kind env alloc
-    thl_max_jobs_per_host
+    thl_max_lanes_per_host
     _thl_sample_read "$THL_CACHE_ROOT/load/sample"
     for d in "$THL_CACHE_ROOT"/runs/run.*; do
         [ -d "$d" ] || continue
@@ -63,7 +63,7 @@ thl_status() {
         [ "$_THL_O_CLASS" = maintenance ] && alloc="$alloc"$'\tclass=maintenance'
         rows="${rows}run.$k"$'\t'"$kind"$'\t'"$_THL_O_PID"$'\t'"$env"$'\t'"$THL_AGE"$'\t'"$THL_STATE"$'\t'"$alloc"$'\n'
     done
-    line="max_jobs_per_host=$THL_MAX_JOBS_PER_HOST source=$THL_MAX_JOBS_PER_HOST_SOURCE"
+    line="max_lanes_per_host=$THL_MAX_LANES_PER_HOST source=$THL_MAX_LANES_PER_HOST_SOURCE"
     [ -n "$THL_RECORD_REASON" ] && line="$line record=$THL_RECORD_REASON"
     [ -n "$THL_RECORD_OS" ] && [ "$THL_RECORD_OS" != "$THL_OS_NOW" ] && line="$line measured_on=$THL_RECORD_OS now=$THL_OS_NOW"
     [ -n "$THL_RECALIBRATE" ] && line="$line recalibrate=$THL_RECALIBRATE"
@@ -71,7 +71,7 @@ thl_status() {
         capped*) line="$line capped=logical-cpu-count" ;;
         ?*) line="$line logical_cpus=unknown" ;;
     esac
-    printf '%s mode=%s runs=%s\n' "$line" "$THL_AUTO_CONFIG" "$runs"
+    printf '%s runs=%s\n' "$line" "$runs"
     _thl_status_load
     printf 'load is the run-all lane allocation sample\n'
     for d in "$THL_CACHE_ROOT"/slots/lane.*; do

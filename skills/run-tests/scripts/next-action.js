@@ -19,7 +19,7 @@ const UNOBSERVED = "WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED";
 const baselineCmd = (sid, wt) => `bash ${ROOT}/bin/run-tests-baseline" --session ${sid} --worktree "${wt}"`;
 
 const TELL_USER = "Tell the user which tests were classified by inheriting an earlier base (preexisting-inherited), and that causes the CLI auto-accepted without baseline proof reach the PR body as one Unverified tests: line (causes and the note). Never use WORKFLOW_ENFORCE_WORKFLOW_OFF or EMERGENCY OFF for this purpose.";
-const RERUN = "Partial re-run (fixing failures, or after BASELINE_HITS:): node \"$AGENTS_MAIN_ROOT/bin/workflow/run-tests-baseline-evidence\" rerun-list --session <sid> prints the failed and HIT test paths, one per line; pass them as test_args (RNT-7). Exit 9 (a HIT names no test) means re-run the full selection with /run-tests. The results merge with the earlier run. A full re-run (no test_args; -j allowed) supersedes parts whose selection cannot be proven.";
+const RERUN = "Partial re-run (fixing failures, or after BASELINE_HITS:): node \"$AGENTS_MAIN_ROOT/bin/workflow/run-tests-baseline-evidence\" rerun-list --session <sid> prints the failed and HIT test paths, one per line; pass them as test_args (RNT-7). Exit 9 (a HIT names no test) means re-run the full selection with /run-tests. The results merge with the earlier run. A full re-run (no test_args; lanes allowed) supersedes parts whose selection cannot be proven.";
 
 // Per-status hints; the pending RUN line re-affirms status only, the hook owns run_outcome.
 const STATUS_HINTS = {

@@ -28,7 +28,7 @@ _drv="$( [ -f "$CAL_DRIVER_JS" ] && cat "$CAL_DRIVER_JS")"
 _missing=""
 for _frag in 'probe-calibration.sh' 'mark-calibration-asked.sh' 'answer-calibration.sh' 'run-tests.calibrate' \
     'calibrate now' 'not now' 'WORKFLOW_NEXT_STEP_PAUSE: [for=run_tests] run-tests calibration' \
-    'Calibrating max jobs per host' 'run_in_background' 'WORKFLOW_NEXT_STEP_RESUME: run-tests calibration done' \
+    'Calibrating max lanes per host' 'run_in_background' 'WORKFLOW_NEXT_STEP_RESUME: run-tests calibration done' \
     'os_match' 'never retry'; do
     case "$_drv" in *"$_frag"*) ;; *) _missing="${_missing} [$_frag]" ;; esac
 done
@@ -53,7 +53,7 @@ case_ran AC5
 
 # ── ES2 (#2687) the wait message names the estimate (the driver's hint, shown before the launch) ─
 case "$_drv" in
-    *'Calibrating max jobs per host'*) pass "ES2 the driver carries the wait message" ;;
+    *'Calibrating max lanes per host'*) pass "ES2 the driver carries the wait message" ;;
     *) fail "ES2 the driver lacks the wait message" ;;
 esac
 case "$_drv" in

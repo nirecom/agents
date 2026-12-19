@@ -39,7 +39,7 @@ ha_wcd_checkout() {
 ha_case_worktree_change_is_a_hit_with_paths() {
   local co="$TMP_ROOT/fixture checkout" fx="$HA_FX/wcd-tracked.sh" out errf="$TMP_ROOT/wcd.err" err rc hitn contn
   ha_wcd_checkout "$co" || { fail "wcd: fixture checkout" "cannot build it"; return 0; }
-  out="$(ha_launched env FX_TREE="$co" bash "$co/tests/run-all.sh" -j 1 "$fx" 2>"$errf")"
+  out="$(ha_launched env FX_TREE="$co" bash "$co/tests/run-all.sh" --lanes 1 "$fx" 2>"$errf")"
   rc=$?
   err="$(cat "$errf" 2>/dev/null || true)"
   expect_eq "wcd: the fixture test made the change" "$(sed -n 2p "$co/clean.txt" 2>/dev/null)" "more"
@@ -61,7 +61,7 @@ ha_case_worktree_change_is_a_hit_with_paths() {
 # sets WCD_OUT, WCD_ERR, WCD_RC and WCD_HIT (the one worktree-change HIT line).
 ha_wcd_run() {
   local errf="$TMP_ROOT/wcd-$1.err"
-  WCD_OUT="$(ha_launched env FX_TREE="$2" bash "$2/tests/run-all.sh" -j 1 "$3" 2>"$errf")"
+  WCD_OUT="$(ha_launched env FX_TREE="$2" bash "$2/tests/run-all.sh" --lanes 1 "$3" 2>"$errf")"
   WCD_RC=$?
   WCD_ERR="$(cat "$errf" 2>/dev/null || true)"
   WCD_HIT="$(printf '%s\n' "$WCD_OUT" | tr -d '\r' | grep '^HIT: worktree-change ' || true)"

@@ -166,7 +166,7 @@ while [ "$i" -le "$PLANT" ]; do
     i=$((i + 1))
 done
 
-fx_exec_bg "$X" "$X_OUT" "$X_ERR" -j 2 --all
+fx_exec_bg "$X" "$X_OUT" "$X_ERR" --lanes 2 --all
 PID_X="$FX_BG_PID"
 
 # Without the library no segment ever appears, so the poll is skipped rather than burning 30s.
@@ -180,7 +180,7 @@ while [ "$n" -lt 30 ]; do
     n=$((n + 1))
 done
 
-fx_exec "$Y" 90 "$Y_OUT" "$Y_ERR" -j 1 --all
+fx_exec "$Y" 90 "$Y_OUT" "$Y_ERR" --lanes 1 --all
 Y_EXEC="$(fx_contract_field "$Y_OUT" EXECUTED)"
 wait "$PID_X" 2>/dev/null
 X_EXEC="$(fx_contract_field "$X_OUT" EXECUTED)"

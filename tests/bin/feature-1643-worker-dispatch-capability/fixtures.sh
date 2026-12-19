@@ -18,6 +18,8 @@ git -C "$ALT_RAW" worktree add -q -b feature/alt-probe "$ALT_LINKED_RAW" >/dev/n
 # The suite the accepted test-runner control row names; never run (its bash child is held).
 mkdir -p "$LINKED_RAW/tests"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$LINKED_RAW/tests/run-all.sh"
+# The worker reads the tests section before it spawns anything (#2473); without it the row is runner-error.
+printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' > "$LINKED_RAW/.agents.json"
 
 PLANS_RAW="$TMPD/plans"; mkdir -p "$PLANS_RAW"
 WF_PIN="$(nodepath "$TMPD/wf")"; mkdir -p "$TMPD/wf"   # #2558: worker logs live under the workflow dir
