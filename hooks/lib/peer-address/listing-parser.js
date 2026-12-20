@@ -14,6 +14,8 @@ const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 // The "Subagents (N):" section lists this session's own subagents (no peer, rows in another shape): its
 // indented lines are skipped (#2942); the first non-indented line ends it and is read as usual.
 const SUBAGENTS_HEADING_RE = /^Subagents \(\d+\):?$/;
+// A long dump is cut off with one whole line "(… <n> more not shown — <how to page>)" (observed 2026-12-19, #3056 p3).
+const TRUNCATION_RE = /^\(… \d+ more not shown — .+\)$/;
 
 // ownRowOf(line) -> {name, ref} of a "This session is ..." line, or null.
 function ownRowOf(line) {
@@ -24,9 +26,11 @@ function ownRowOf(line) {
 // parseAgentsList(text) -> [{ref, name, sessionId|null, state|null, own?}], or null when any non-blank line outside
 // the Subagents section is not an entry (an unknown line in Peer sessions still fails, never skips).
 // state is the row's third column ("idle", "busy", ...); own marks the own-session header line.
+// A dump with the truncation line returns its rows with truncated: true set on the array.
 function parseAgentsList(text) {
   const entries = [];
   let inSubagents = false;
+  let truncated = false;
   for (const raw of String(text).split("\n")) {
     const line = raw.replace(/\r$/, "");
     if (line.trim() === "") continue;
@@ -45,11 +49,13 @@ function parseAgentsList(text) {
       const own = ownRowOf(line);
       if (own) { entries.push({ ref: own.ref, name: own.name, sessionId: null, state: null, own: true }); continue; }
       if (/^Peer sessions \(/.test(line)) continue; // count header
+      if (TRUNCATION_RE.test(line)) { truncated = true; continue; }
       return null; // includes an unreadable "This session is ..." line: fail, never skip
     }
     const cols = real[3].split("·").map((c) => c.trim());
     entries.push({ ref: real[2], name: real[1], sessionId: null, state: cols[1] || null });
   }
+  if (truncated) entries.truncated = true;
   return entries;
 }
 

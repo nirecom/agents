@@ -49,6 +49,11 @@ function makeWorld() {
 // A ListAgents row set: rows [{name, ref, state}] -> the dump text in the observed real shape.
 const listingText = (rows, own) => FP.realAgentsListText(rows, own || { name: `#1 Caller sid-${CALLER.slice(0, 8)}`, ref: "0c0c0c" });
 
+// #3056 p3 R3a: the line a long ListAgents dump ends with (observed 2026-12-19), after one blank line.
+const truncationLine = (n) => `(… ${n} more not shown — call again with cursor="68ff4470" for the next page; SendMessage still finds all of them by name, or by a unique prefix of 3+ characters)`;
+// truncatedText(rows, own, n) -> a dump in the real shape cut off with the truncation line for n more rows.
+const truncatedText = (rows, own, n = 60) => `${listingText(rows, own)}\n${truncationLine(n)}\n`;
+
 // recordsOf({address, epochAt, ledger, pending, answers, addressIndex}) ->the records argument of resolve (inferred shape).
 function recordsOf(o = {}) {
   return {
@@ -95,4 +100,4 @@ function nonces(v, out = []) {
 // newNonces(r, old) -> the probe nonces of a resolve result that are not in old.
 const newNonces = (r, old) => ((r && r.probe && Array.isArray(r.probe.candidates)) ? r.probe.candidates.map((c) => c.nonce).filter((n) => !old.includes(n)) : []);
 
-module.exports = { ROOT, TARGET, CALLER, NOW, iso, makeWorld, listingText, recordsOf, stageNo, toMs, wrap, probeText, nonces, newNonces, load: FP.load, uuid: FP.uuid, realAgentsListText: FP.realAgentsListText, agentsListText: FP.agentsListText };
+module.exports = { ROOT, TARGET, CALLER, NOW, iso, makeWorld, listingText, truncationLine, truncatedText, recordsOf, stageNo, toMs, wrap, probeText, nonces, newNonces, load: FP.load, uuid: FP.uuid, realAgentsListText: FP.realAgentsListText, agentsListText: FP.agentsListText };

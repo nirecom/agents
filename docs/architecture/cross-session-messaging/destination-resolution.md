@@ -69,7 +69,7 @@ The first stage that names exactly one peer wins and prints `DESTINATION_STAGE=<
 |---|---|---|
 | 0 | peer address record | `STAGE0_ENABLED`, stage 0 not in `--failed`, the target wrote its socket address |
 | 1 | peer ref ledger | the ref was recorded after the target's session epoch, and exactly one row has it |
-| 2 | sessions entry (§2) | exactly one row has the entry's name; `MATCHED_BY=entry` |
+| 2 | sessions entry (§2) | exactly one row has the entry's name, and the list is not truncated; `MATCHED_BY=entry` |
 | 3 | probe | `PROBE_ENABLED`, two or more other rows share the entry's name |
 | 4 | session-name suffix (§2) | exactly one suffix candidate; `MATCHED_BY=suffix` |
 | 5 | stop | `REASON` / `STOP_REASON` from stage 2 (`ambiguous`) or stage 4 (`not-in-list`) |
@@ -79,6 +79,13 @@ The first stage that names exactly one peer wins and prints `DESTINATION_STAGE=<
   (`peer-epoch.json`, rewritten at every SessionStart, compact included); the PostToolUse hook
   `post-tool-use-peer-ref.js` writes the peer ref ledger (`peer-ref.json`) from the own-session line of
   each ListAgents result. Both hooks fail open; `hooks/lib/peer-address/` owns the formats.
+- Truncated list: a long ListAgents result ends in one whole line `(… <n> more not shown — …)`. The parser
+  skips only that exact line and marks the list truncated (any other unknown line still makes it
+  unparsable), so the ledger is still written from the own-session line. On a truncated list stage 2
+  never decides, because the same name may sit on a later page as another session; stages 0, 1, 3
+  and 4 are tied to the sid and stay. When nothing decides, `find-peer` exits 6 with
+  `STOP_REASON=list-truncated` and a `HINT` (nothing was sent; have the peer run ListAgents, or name
+  the destination explicitly); an entry `ambiguous` keeps its own reason. Paging with `cursor` is out of scope.
 - Send failure: stage 0 also prints `NEXT_ON_SEND_FAILURE`, the same `find-peer` with `--failed 0`.
   The caller runs it when SendMessage fails and sends to its `DESTINATION`; when that also fails or
   `STOP_REASON` prints, it stops and reports `REASON`. `--failed` takes only `0`.

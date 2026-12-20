@@ -95,6 +95,15 @@ function ledger(world) {
     assert.strictEqual(r.code, 0, r.err);
     assert.ok(!fs.existsSync(world.controlFile(sid, "peer-ref.json")), "a ledger from an unreadable listing");
   });
+  // #3056 p3 R3a (b): a long dump ends in the truncation line; the own row on its first line still writes the ledger.
+  test("R3a (b) a ListAgents result cut off with the truncation line writes the own row's ref to peer-ref.json", () => {
+    const sid = W.uuid("cccc0003");
+    const text = W.truncatedText([{ name: "#7 Other sid-9f8e7d6c", ref: "b2b2b2" }], { name: "#3 Me sid-cccc0003", ref: "cd34ef" });
+    const r = postListAgents(world, sid, text);
+    const rec = world.readJson(world.controlFile(sid, "peer-ref.json"));
+    assert.ok(rec, `no peer-ref.json from a cut-off listing: ${r.err || r.out}`);
+    assert.strictEqual(rec.ref, "cd34ef");
+  });
 }
 
 // #3056 p3 R1-1: the address index <state root>/peer-address-index/<sha256(address)[0..32]>.json holds the latest

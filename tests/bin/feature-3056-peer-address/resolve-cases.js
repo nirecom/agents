@@ -183,4 +183,88 @@ function superseded() {
   });
 }
 
-module.exports = { stage0, stage1, stage2, stage3, stage45, superseded };
+// #3056 p3 R3a (a)(f): only "(… <n> more not shown — … )" marks a cut-off dump; the rows before it are read and the
+// array carries truncated: true. Any other unknown line still nulls the dump.
+function truncatedParser() {
+  const OWN = { name: `#1 Caller sid-${W.CALLER.slice(0, 8)}`, ref: "0c0c0c" };
+  const want = [[OWN.name, OWN.ref, true], [ROW_SUFFIX.name, ROW_SUFFIX.ref, undefined], [ROW_OTHER.name, ROW_OTHER.ref, undefined]];
+  for (const n of [7, 60, 125]) {
+    test(`R3a (a) a dump ending in the truncation line (${n} more) parses with truncated: true`, () => {
+      const list = LP.parseAgentsList(W.truncatedText([ROW_SUFFIX, ROW_OTHER], OWN, n));
+      assert.ok(Array.isArray(list), `the cut-off dump is unparsable: ${show(list)}`);
+      assert.strictEqual(list.truncated, true, `truncated is not set: ${show(list)}`);
+      assert.deepStrictEqual(list.map((e) => [e.name, e.ref, e.own]), want);
+    });
+  }
+  test("R3a (a) ownRow reads the own row of a cut-off dump", () => {
+    assert.deepStrictEqual(LP.ownRow(W.truncatedText([ROW_OTHER], OWN)), { name: OWN.name, ref: OWN.ref });
+  });
+  test("R3a (a) control: a dump without the truncation line has no truncated: true", () => {
+    const list = LP.parseAgentsList(W.listingText([ROW_SUFFIX, ROW_OTHER], OWN));
+    assert.ok(Array.isArray(list) && list.truncated !== true, show(list));
+  });
+  const line = W.truncationLine(60);
+  // [label, the line put where the truncation line goes]
+  const NEAR = [
+    ["no opening parenthesis", line.slice(1)],
+    ["no closing parenthesis", line.slice(0, -1)],
+    ["text after the closing parenthesis", `${line} extra`],
+    ["text before the opening parenthesis", `note ${line}`],
+    ["a count that is not a number", line.replace("60", "many")],
+    ["no count", line.replace("… 60 more", "… more")],
+    ["three dots instead of the ellipsis", line.replace("…", "...")],
+    ["a different phrase than \"more not shown\"", line.replace("more not shown", "more hidden")],
+    ["no em dash after \"not shown\"", line.replace("not shown —", "not shown,")],
+  ];
+  for (const [label, near] of NEAR) {
+    test(`R3a (f) a near-miss truncation line (${label}) leaves the dump unparsable`, () => {
+      const text = `${W.listingText([ROW_OTHER], OWN)}\n${near}\n`;
+      assert.strictEqual(LP.parseAgentsList(text), null, `read as a listing: ${near}`);
+    });
+  }
+}
+
+// #3056 p3 R3a (c)(d): on a cut-off dump the sessions entry (2) never decides — the same name may sit on a later page
+// as another session; (0), (1), (3) and (4) are unchanged. Nothing decided -> {stop:"list-truncated", hint}.
+function truncatedResolve() {
+  function cut(o = {}) {
+    const listing = LP.parseAgentsList(W.truncatedText(o.rows || []));
+    assert.ok(listing && listing.truncated === true, `fixture: the cut-off dump parses with truncated: true: ${show(listing)}`);
+    return PA.resolve({
+      sid: W.TARGET, listing, failed: o.failed || [], now: W.NOW,
+      records: W.recordsOf(o.rec || {}), sessions: o.sessions || "unavailable", policy: o.policy,
+    });
+  }
+  const NAMED = { name: "#5 Named", ref: "f6f6f6" };
+  const ENTRY = [{ sessionId: W.TARGET, name: NAMED.name, updatedAt: W.NOW - 5000 }];
+  test("R3a (c) a cut-off dump: an address record decides stage 0", () => {
+    const r = cut({ rows: [NAMED], sessions: ENTRY, rec: { address: "uds:/tmp/t.sock", epochAt: EPOCH }, policy: { STAGE0_ENABLED: true } });
+    assert.strictEqual(W.stageNo(r), 0, show(r));
+    assert.strictEqual(r.destination, "uds:/tmp/t.sock", show(r));
+  });
+  test("R3a (c) a cut-off dump: a ledger row newer than the epoch decides stage 1", () => {
+    decided(cut({ rows: [ROW_MANUAL, NAMED], sessions: ENTRY, rec: { epochAt: EPOCH, ledger: ledgerAfter }, policy: { STAGE0_ENABLED: false } }), 1, ROW_MANUAL.ref);
+  });
+  test("R3a (c) a cut-off dump: the sid- suffix decides stage 4 even when the sessions entry names a listed row", () => {
+    decided(cut({ rows: [NAMED, ROW_SUFFIX], sessions: ENTRY }), 4, ROW_SUFFIX.ref);
+  });
+  test("R3a (d) a cut-off dump where only the sessions entry name matches stops list-truncated with a hint", () => {
+    const r = cut({ rows: [NAMED, ROW_OTHER], sessions: ENTRY });
+    assert.strictEqual(r && r.stop, "list-truncated", show(r));
+    assert.strictEqual(r.destination, undefined, `a destination from a cut-off dump: ${show(r)}`);
+    assert.ok(typeof r.hint === "string" && /truncat|cut off/i.test(r.hint) && /ListAgents/.test(r.hint), `the hint: ${show(r)}`);
+  });
+  test("R3a (d) a cut-off dump keeps the entry's own reason: two rows of the entry name stop ambiguous", () => {
+    const r = cut({ rows: [SAME_A, SAME_B], sessions: ENTRY_SAME, policy: { PROBE_ENABLED: false } });
+    assert.strictEqual(r && r.stop, "ambiguous", show(r));
+  });
+  test("R3a (c) a cut-off dump: same-name idle rows are still probed (stage 3 unchanged)", () => {
+    const r = cut({ rows: [SAME_A, SAME_B], sessions: ENTRY_SAME, policy: { PROBE_ENABLED: true } });
+    assert.ok(r.probe && Array.isArray(r.probe.candidates) && r.probe.candidates.length === 2, show(r));
+  });
+  test("R3a (e) control: the same rows without the truncation line decide stage 2", () => {
+    decided(call({ rows: [NAMED, ROW_OTHER], sessions: ENTRY }), 2, NAMED.ref);
+  });
+}
+
+module.exports = { stage0, stage1, stage2, stage3, stage45, superseded, truncatedParser, truncatedResolve };

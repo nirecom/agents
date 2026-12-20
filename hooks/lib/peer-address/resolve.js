@@ -3,7 +3,7 @@
 // never acks and never guesses. A sid superseded on its address by a later sid stops first (R1). Then the stages,
 // in order; the first that names exactly one peer wins:
 //   (0) the address record (STAGE0_ENABLED, 0 not in failed)  (1) the ref ledger written after the session epoch
-//   (2) the sessions entry  (3) probes among same-name rows (PROBE_ENABLED)  (4) the sid- suffix  (5) stop.
+//   (2) the sessions entry (not on a truncated listing)  (3) probes among same-name rows  (4) the sid- suffix  (5) stop.
 // resolve({sid, listing, failed, now, records, sessions, policy}) ->
 //   {stage, destination, matchedBy?, nextOnSendFailure?} | {stage:3, probe:{candidates:[{dest, nonce, expires}]}} | {stop, hint?}
 // records = {address:{sid,address,at}|null, addressIndex:{sid,address,at}|null, epoch:{at,source}|null, ledger:{ref,at}|null,
@@ -16,7 +16,9 @@ const { PROBE_TTL_MS } = require("./probe");
 
 const ms = (at) => (typeof at === "number" ? at : Date.parse(at));
 const decided = (stage, destination, extra) => Object.assign({ stage, destination }, extra);
-const nonceFor = (sid, dest, now) => crypto.createHash("sha256").update(`${sid}\n${dest}\n${now}`).digest("hex").slice(0, 32);
+const TRUNCATED_HINT = "the ListAgents list was truncated (more sessions not shown), so no listed name can be taken as the peer; nothing was sent. "
+  + "Ask the peer session to run ListAgents itself, or name the destination explicitly, then resolve again.";
+const nonceFor =(sid, dest, now) => crypto.createHash("sha256").update(`${sid}\n${dest}\n${now}`).digest("hex").slice(0, 32);
 
 function byLedger(peers, rec) {
   const { ledger, epoch } = rec;
@@ -67,14 +69,18 @@ function resolve(o) {
   const l = byLedger(peers, rec);
   if (l) return l;
   const entry = M.byEntry(peers, sid, o.sessions);
-  if (entry && entry.destination) return decided(2, entry.destination, { matchedBy: "entry" });
+  // On a cut-off dump the same name may sit on a later page as another session, so (2) never decides there.
+  const cut = peers.truncated === true;
+  if (entry && entry.destination && !cut) return decided(2, entry.destination, { matchedBy: "entry" });
   if (entry && pol.PROBE_ENABLED) {
     const p = byProbe(peers, sid, M.entryNames(sid, o.sessions), rec.probe, o.now);
     if (p) return p;
   }
   const sfx = M.bySuffix(peers, sid);
   if (sfx.destination) return decided(4, sfx.destination, { matchedBy: "suffix" });
-  return entry ? { stop: entry.reason, hint: entry.hint } : { stop: sfx.reason, hint: sfx.hint };
+  if (entry && entry.reason) return { stop: entry.reason, hint: entry.hint };
+  if (cut && (entry || sfx.reason === "not-in-list")) return { stop: "list-truncated", hint: TRUNCATED_HINT };
+  return { stop: sfx.reason, hint: sfx.hint };
 }
 
 module.exports = { resolve };

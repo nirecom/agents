@@ -88,3 +88,15 @@ caseEnd();
 caseBegin("S7 agents-list.js re-exports the listing parser", "bin/find-peer.d/agents-list.js");
 FC.reexport();
 caseEnd();
+
+caseBegin("R3a the listing parser reads a cut-off ListAgents dump", "hooks/lib/peer-address/listing-parser.js");
+RC.truncatedParser();
+caseEnd();
+
+caseBegin("R3a resolver: a cut-off dump never decides by the sessions entry", "hooks/lib/peer-address/resolve.js");
+RC.truncatedResolve();
+caseEnd();
+
+caseBegin("R3a find-peer over a cut-off dump", "hooks/lib/peer-address/resolve.js");
+FC.truncated(world);
+caseEnd();

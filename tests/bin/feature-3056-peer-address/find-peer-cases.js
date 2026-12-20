@@ -243,4 +243,51 @@ function superseded(world) {
   });
 }
 
-module.exports = { destinations, probes, reexport, superseded };
+// #3056 p3 R3a (c)(d)(e): find-peer over a dump cut off with the truncation line decides at stages 0, 1 and 4, stops a
+// sessions-entry-only match with list-truncated (exit 6, no DESTINATION), and a whole dump still decides stage 2.
+function truncated(world) {
+  const m = make(world);
+  const NAMED = { name: "#5 Named", ref: "f6f6f6" };
+  const files = ["peer-address.json", "peer-epoch.json", "peer-ref.json"];
+  const clear = () => { for (const f of files) fs.rmSync(world.controlFile(W.TARGET, f), { force: true }); };
+  function fpCut(rows, policy) {
+    const file = world.F.writeFile("agents-cut.txt", W.truncatedText(rows));
+    const env = { CLAUDE_CODE_SESSION_ID: W.CALLER, NODE_OPTIONS: `--require "${PRELOAD}"`, PEER_ADDRESS_POLICY_FIXTURE: JSON.stringify(policy || ALL_ON) };
+    return world.F.runBin("bin/find-peer", ["--session", W.TARGET, "--agents-file", file], { env });
+  }
+  const stageOf = (r, stage, ref) => {
+    assert.strictEqual(r.code, 0, showR(r));
+    assert.strictEqual(r.kv.DESTINATION_STAGE, stage, showR(r));
+    assert.ok((r.kv.DESTINATION || "").includes(ref), showR(r));
+  };
+  test("R3a (c) find-peer on a cut-off dump: an address record decides stage 0", () => {
+    m.setSessions([{ sessionId: W.TARGET, name: NAMED.name, updatedAt: W.NOW }]);
+    world.writeJson(world.controlFile(W.TARGET, "peer-address.json"), { sid: W.TARGET, address: "uds:/tmp/cut.sock", at: W.iso(W.NOW) });
+    try { stageOf(fpCut([NAMED]), "0", "uds:/tmp/cut.sock"); } finally { clear(); }
+  });
+  test("R3a (c) find-peer on a cut-off dump: a ledger newer than the epoch decides stage 1", () => {
+    m.setSessions([{ sessionId: W.TARGET, name: NAMED.name, updatedAt: W.NOW }]);
+    world.writeJson(world.controlFile(W.TARGET, "peer-epoch.json"), { at: W.iso(W.NOW - 60000), source: "startup" });
+    world.writeJson(world.controlFile(W.TARGET, "peer-ref.json"), { ref: "e5e5e5", at: W.iso(W.NOW - 1000) });
+    try { stageOf(fpCut([{ name: "my manual name", ref: "e5e5e5" }, NAMED]), "1", "e5e5e5"); } finally { clear(); }
+  });
+  test("R3a (c) find-peer on a cut-off dump: the sid- suffix decides stage 4", () => {
+    m.setSessions([{ sessionId: W.TARGET, name: NAMED.name, updatedAt: W.NOW }]);
+    stageOf(fpCut([NAMED, ROW_SUFFIX]), "4", ROW_SUFFIX.ref);
+  });
+  test("R3a (d) find-peer on a cut-off dump with a sessions-entry-only match: exit 6, list-truncated, a HINT, no DESTINATION", () => {
+    m.setSessions([{ sessionId: W.TARGET, name: NAMED.name, updatedAt: W.NOW }]);
+    const r = fpCut([NAMED, ROW_OTHER]);
+    assert.strictEqual(r.code, 6, showR(r));
+    assert.strictEqual(r.kv.STOP_REASON, "list-truncated", showR(r));
+    assert.strictEqual(r.kv.DESTINATION, undefined, `a destination from a cut-off dump: ${showR(r)}`);
+    assert.ok(r.kv.HINT && r.kv.USER_NOTICE, showR(r));
+  });
+  test("R3a (e) control: find-peer on the whole dump with the same rows decides stage 2", () => {
+    m.setSessions([{ sessionId: W.TARGET, name: NAMED.name, updatedAt: W.NOW }]);
+    const r = m.fp([NAMED, ROW_OTHER]);
+    stageOf(r, "2", NAMED.ref);
+  });
+}
+
+module.exports = { destinations, probes, reexport, superseded, truncated };
