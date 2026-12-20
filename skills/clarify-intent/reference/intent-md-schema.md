@@ -10,7 +10,7 @@ Referenced by CI-4. Format rules for `<PLANS_DIR>/<session-id>-intent.md`.
 4. `## Issues` (mandatory — see rules below)
 5. `## Glossary` (mandatory heading, body may be empty — see schema below)
 6. Background/Motivation
-7. Scope
+7. Scope — list each not-do work item (CI-4) on its own line as `- not-do: <item> — <reason>`; an item the user takes back becomes a user instruction and moves to the do items.
 8. Constraints
 9. Interview Log (optional)
 10. `## Class members` (mandatory — see schema below)

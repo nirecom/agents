@@ -150,12 +150,13 @@ async function measure(opts, io) {
     const last = past.filter((r) => r.status === "measured" || r.status === "empty").pop() || null;
     if (!isDue(raw.cadence, last && last.measured_at, now)) continue;
     const row = applyEnvOverrides(raw, env);
-    const prev = past.filter((r) => r.status === "measured" && r.kpi_set_version === set.version).pop() || null;
-    const ctx = { now, window: row.window, formula: row.formula, roots };
+    const hash = SET.definitionHash(row);
+    const prev = past.filter((r) => r.status === "measured" && r.definition_hash === hash).pop() || null;
+    const ctx = { now, window: row.window, formula: row.formula, roots, env };
     const m = await measureOne(row, registry, ctx, ms);
     const empty = typeof m.empty === "string";
     const measured = !m.unmeasured && !empty;
-    const baseline = resolveBaseline(row, prev, measured ? m.value : null, set.version);
+    const baseline = resolveBaseline(row, prev, measured ? m.value : null, hash);
     const reasons = [];
     let soft = NOT_JUDGED;
     let hard = NOT_JUDGED;
@@ -169,7 +170,7 @@ async function measure(opts, io) {
       reasons.push(...j.soft.reasons.map((r) => `soft ${r}`), ...j.hard.reasons.map((r) => `hard ${r}`));
     } else reasons.push(empty ? m.empty : m.unmeasured);
     const out = {
-      kpi_id: row.id, kpi_set_version: set.version, definition_hash: SET.definitionHash(row), method: row.method,
+      kpi_id: row.id, kpi_set_version: set.version, definition_hash: hash, method: row.method,
       status: measured ? "measured" : empty ? "empty" : "unmeasured", reason: reasons.length ? reasons.join("; ") : null,
       value: measured ? m.value : null, components: (measured && m.components) || {},
     };

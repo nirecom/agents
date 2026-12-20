@@ -18,8 +18,7 @@ const P = require("../../lib/pm-state-fixture");
 
 const PROBE = path.join(__dirname, "render-probe.js");
 const STUB = path.join(__dirname, "sets-stub.js");
-const V1 = JSON.parse(fs.readFileSync(path.join(F.ROOT, "bin", "lib", "qcd-kpi", "sets", "v1.json"), "utf8"));
-const LIST = `KPIs (v1): ${V1.kpis.map((k) => k.id).join(" ")} — read with \`bin/qcd-kpi show\``;
+const LIST = require("./newest-set").LINE;
 const HEADER = "[qcd-kpi]";
 // #3228: a pml2 block's header is the census header; block() points CLAUDE_CONFIG_DIR at a dir with no sessions/, so
 // unless a case passes its own Claude config dir the census is unknown.

@@ -9,7 +9,7 @@ Write or update tests for the current task.
 
 ## Procedure
 
-WT-0. Read the session facts once, before the pre-launch steps that consume them: `node "$AGENTS_MAIN_ROOT/bin/workflow/read-session-facts" --session "$SESSION_ID"`
+WT-0. Read the session facts once: `node "$AGENTS_MAIN_ROOT/bin/workflow/read-session-facts" --session "$SESSION_ID"`
    - `PLANS_DIR=` — substitute this absolute path for every `<PLANS_DIR>` below.
    - `GATE_CONFIRM_TESTS=` — the WT-5 pre-action gate (`ON` / `OFF` / `ERROR`).
    - `COMPLEXITY_LEVEL_write_tests=`, `COMPLEXITY_MODEL_write_tests=` and `COMPLEXITY_SIGNALS=` — the WT-6 level, model and signals.
@@ -22,14 +22,11 @@ WT-1. Read:
    - `rules/test.md` — on-demand-only, so this Read is mandatory
    For parser / regex / allowlist targets, apply the Table-Driven Tests pattern from `test-design/parser-regex-tests.md`.
 WT-2. Identify which source file(s) need tests.
-WT-3. **Enumerate call paths**: For each source file from WT-2, trace every integration
-   path — callers, callees, and the format/contract each boundary expects — and list
-   each boundary's failure modes (wrong format, missing field, wrong type, unexpected
-   value) as WT-4 integration-path error cases.
-WT-4. List all planned test cases by category (include call-path error cases from WT-3).
+WT-3. **Enumerate call paths**: For each source file from WT-2, trace every integration path — callers, callees, and the format/contract each boundary expects — and list each boundary's failure modes (wrong format, missing field, wrong type, unexpected value) as WT-4 error cases.
+WT-4. List the planned test cases that meet the test demand (`test-design.md`; WT-3 error cases included).
 WT-5. Decide the destination of each planned case — append to an existing test file, or create a new one.
    - Take the changed code set P from the path column of `node "$AGENTS_MAIN_ROOT/bin/test-language-coverage" --branch`; each case group's complete source set S is derived from P and the group's case targets, and a row whose reason starts with `unsupported-language:` stops WT-5 before any destination is decided, both per `skills/_shared/test-design/append-vs-new.md`.
-   - Run `bash "$AGENTS_MAIN_ROOT/bin/find-tests-for-source.sh" --with-language --with-time --add-lines <n> --sources <comma-joined S>`, putting every group with the same estimated `<n>` in one call, repeating `--sources` (Bash, standalone command with timeout 600000; split rule and language columns in append-vs-new.md; rows come back in query order; read-only, so `hooks/block-tests-direct.js` does not apply). On exit 4 or a tool timeout, HALT and surface the stderr.
+   - Run `bash "$AGENTS_MAIN_ROOT/bin/find-tests-for-source.sh" --with-language --with-time --add-lines <n> --sources <comma-joined S>`, putting every group with the same estimated `<n>` in one call, repeating `--sources` (Bash, standalone command with timeout 600000; split rule and language columns in append-vs-new.md; rows come back in query order). On exit 4 or a tool timeout, HALT and surface the stderr.
    - Record each row's verdict/reason/target as the case group's destination. `append` is mandatory, `split-then-append` included (split the target per Pattern A and append to its `<stem>/` fragment); the sole permitted new file when a target exists is the `time-hard-limit` case — do not decide by eye.
    - If `GATE_CONFIRM_TESTS` is `ON` or `ERROR`, present the planned cases together with their destinations via `AskUserQuestion` (`metadata.source=write-tests.case-plan-approve`) and wait for user confirmation before WT-6.
 WT-6. **Determine the subagent's model**:

@@ -45,6 +45,27 @@ _codex_core_criteria_body() {
   printf '%s' "${body%x}"
 }
 
+# codex_core_review_criteria_section <heading>
+# Prints the lines between `## <heading>` and the next `## ` heading of the marker-stripped
+# review-criteria.md (leading and trailing blank lines dropped). A missing or blank section returns 1 with one
+# stderr line, so a caller never delivers an empty bar.
+codex_core_review_criteria_section() {
+  local heading="$1" _dir body sect
+  _dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  body="$(_codex_core_criteria_body "$_dir/../../skills/_shared/review-criteria.md")" || return 1
+  sect="$(printf '%s\n' "$body" | awk -v h="## $heading" '
+    f && /^## / { exit }
+    f && !s && /^[[:space:]]*$/ { next }
+    f { s = 1; print }
+    $0 == h { f = 1 }
+  ')"
+  if [[ -z "${sect//[[:space:]]/}" ]]; then
+    printf 'codex_core_review_criteria_section: section missing or empty: %s\n' "$heading" >&2
+    return 1
+  fi
+  printf '%s\n' "$sect"
+}
+
 # codex_core_sha12 — the first 12 hex of the sha256 of stdin (#2020 criteria hash).
 codex_core_sha12() {
   local h

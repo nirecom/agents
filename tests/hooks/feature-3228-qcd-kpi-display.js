@@ -108,3 +108,34 @@ test("T-D5 counterpart: with no value the KPI stays `Q3(jev)` on the `unmeasured
   assert.ok(!inject.includes("jev=unmeasured"), inject);
 });
 caseEnd();
+
+caseBegin("inject-row-without-lines", "hooks/lib/qcd-kpi/inject.js");
+// #2020: a KPI with empty soft and hard (C3 of set v2) is measured by the real CLI and never reaches the PM block.
+function measuredBlock(rows, values) {
+  const state = path.join(TMP, `state-${++n}`);
+  const setFile = path.join(TMP, `set-${n}.json`);
+  const valuesFile = path.join(TMP, `values-${n}.json`);
+  F.writeJson(setFile, F.set(2, rows));
+  F.writeJson(valuesFile, values);
+  fs.mkdirSync(path.join(TMP, "transcripts"), { recursive: true });
+  const env = Object.assign({}, process.env, { AGENTS_STATE_DIR: state, AGENTS_MAIN_ROOT: path.join(TMP, "cfg"), CLAUDE_TRANSCRIPT_BASE_DIR: path.join(TMP, "transcripts"), QCD_FX_VALUES: valuesFile });
+  delete env.CLAUDE_CODE_SESSION_ID;
+  const registry = path.join(__dirname, "..", "bin", "feature-3228-qcd-kpi", "registry.js");
+  const r = spawnSync(process.execPath, [F.CLI, "measure", "--now", NOW, "--set", setFile, "--source-registry", registry], { cwd: TMP, env, encoding: "utf8", timeout: 60000 });
+  assert.strictEqual(r.status, 0, `measure exit=${r.status}: ${r.stderr}`);
+  const saved = process.env.AGENTS_STATE_DIR;
+  process.env.AGENTS_STATE_DIR = state;
+  try { return Q.renderQcdKpiBlock(new Date(NOW)); } finally { if (saved === undefined) delete process.env.AGENTS_STATE_DIR; else process.env.AGENTS_STATE_DIR = saved; }
+}
+const noLines = (id) => F.row(id, { source: "fx-value", formula: { kind: "median", key: id }, baseline: { mode: "tracking" }, soft: [], hard: [] });
+test("2020: a measured KPI with empty soft and hard is not shown in the injected block", () => {
+  const block = measuredBlock([noLines("C3")], { C3: { value: 0.5 } });
+  assert.ok(block === null || lineOf(block, "C3") === "", `block ${block}`);
+});
+test("2020: counterpart — next to a broken KPI, the line-less KPI is still absent", () => {
+  const broken = F.row("A1", { source: "fx-value", formula: { kind: "count", key: "A1" } });
+  const block = String(measuredBlock([noLines("C3"), broken], { C3: { value: 99 }, A1: { value: 25 } }));
+  assert.match(lineOf(block, "A1"), /^A1 HARD /, block);
+  assert.strictEqual(lineOf(block, "C3"), "", block);
+});
+caseEnd();

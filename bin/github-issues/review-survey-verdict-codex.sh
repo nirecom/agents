@@ -21,6 +21,8 @@ SEVERITY_SSOT="$SCRIPT_CHECKOUT_ROOT/skills/_shared/severity.md"
 source "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-timeout.sh"
 # shellcheck source=../lib/cli-exec-guard.sh
 source "$SCRIPT_CHECKOUT_ROOT/bin/lib/cli-exec-guard.sh"
+# shellcheck source=../lib/codex-review-criteria.sh
+source "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-review-criteria.sh"
 
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
@@ -234,6 +236,12 @@ if [[ "$HAS_PROPOSAL" != "yes" ]]; then
     finish_written "## Issue Verdict Review: FAILED — proposal missing from the survey artifact" "invalid"
 fi
 
+# The Reporting minimum section holds the adoption conditions (#2020); without it the reviewer has no bar.
+if ! ADOPTION_CONDITIONS="$(codex_core_review_criteria_section "Reporting minimum")"; then
+    write_final "invalid" "the adoption conditions could not be read from the review criteria" ""
+    finish_written "## Issue Verdict Review: FAILED — the adoption conditions could not be read from the review criteria" "invalid"
+fi
+
 # --- prompt assembly -----------------------------------------------------------------
 # The candidate bodies are issue text written by anyone; they are fenced between explicit
 # markers and preceded by the untrusted-data notice so that an instruction embedded in an
@@ -264,6 +272,12 @@ chmod 600 "$PROMPT_FILE" "$REVIEW_RAW_FILE" "$CODEX_ERR_FILE" 2>/dev/null || tru
     echo "- false when the proposal is substantially the same as an existing candidate or issue you identified."
     echo "- false when the proposal is already resolved, self-evident, or does not lead to any action."
     echo "- true in every other case."
+    echo ""
+    echo "Changes rules: judge each item of the proposal's changes by the adoption conditions below."
+    echo "List every item that meets none of them and quotes no user statement at the start of 'reason', as changes-unmet: <item>; <item>; ..."
+    echo "[ADOPTION CONDITIONS START]"
+    printf '%s\n' "$ADOPTION_CONDITIONS"
+    echo "[ADOPTION CONDITIONS END]"
     echo ""
     if [[ "$WEB_SEARCH_ENABLED" == "1" ]]; then
         echo "You MAY use web search, under these constraints:"

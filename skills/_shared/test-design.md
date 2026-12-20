@@ -6,6 +6,8 @@ Classify a gap by the test-gap item of `skills/_shared/severity.md`; Read it fir
 
 ## Test Case Categories
 
+Use the categories as viewpoints for designing tests; whether a test is required is decided only by the test demand of `## Reporting minimum` in `skills/_shared/review-criteria.md`.
+
 - **Normal cases**: Expected inputs and typical usage
 - **Error cases**: Invalid inputs, missing resources, permission errors
 - **Edge cases**: Boundary values and unexpected-but-valid inputs
@@ -65,8 +67,8 @@ under test is broken.
 
 ### Mandatory integration or E2E coverage
 
-Add an integration or E2E test (not just unit) when the change touches any of
-the following — unit tests are structurally blind to these failure modes:
+When a test is required, write it at the integration or E2E layer (not just unit) when the change
+touches any of the following — unit tests are structurally blind to these failure modes:
 
 1. **Configuration files** (`settings.json`, YAML, TOML, etc.) — load the real
    file and assert the feature activates. Consider schema validation as a static

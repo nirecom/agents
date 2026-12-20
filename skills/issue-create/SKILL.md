@@ -79,7 +79,7 @@ Four phases: **Gather → Survey → Confirm → Dispatch**.
 
 Collect title and canonical-schema body from the user.
 A `/issue-create` the user types is approved by its own typed-command record, which G0 (Phase 3) consumes; never ask whether to file it.
-Write `Changes` so the done state reads from it; never add a separate DoD field.
+Write `Changes` so the done state reads from it; never add a separate DoD field. Give each item one line: the adoption condition it meets (`## Reporting minimum` of `skills/_shared/review-criteria.md`) for an LLM-added item, or a quote of the user's statement for a user-directed one; omit an item that has neither.
 
 Required body schema for `type:task` (enforced by `bin/github-issues/issue-create.sh` exit 3):
 
@@ -118,7 +118,7 @@ Skip this phase when `bin/is-github-dotcom-remote` returns non-zero (non-GitHub 
 ### Phase 3 — Review and confirm
 
 3a. Review the survey verdict: `bash "$AGENTS_MAIN_ROOT/bin/github-issues/review-survey-verdict-codex.sh" --artifact <survey-artifact> --out <final-artifact>`.
-3b. Of `<final-artifact>` read only `verdict` / `target` / `children` / `related` / `reason` / `review.status` / `review.worth_filing` / `review.verdict` / `review.target` / `review.children` / `review.related`. Phase 4 dispatches on these, not on the Phase 2 values.
+3b. Of `<final-artifact>` read only `verdict` / `target` / `children` / `related` / `reason` / `review.status` / `review.worth_filing` / `review.verdict` / `review.target` / `review.children` / `review.related` / `review.reason`. Phase 4 dispatches on these, not on the Phase 2 values. When `review.reason` starts with `changes-unmet:`, drop the listed items from `Changes` before Phase 4, unless the user says to keep one: then keep it with the user's statement quoted.
     When `verdict` (or `review.verdict`) is `fix-in-session`: run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-fix-in-session.sh" <final-artifact> auto --closes <IC-2 numbers> --title "<Phase 1 title>" [--severity S] [--finding-key K]...` (every key received), report its output lines verbatim, run 3c, and stop — never file, never ask.
 3c. Delete the Phase 2 survey artifact (`rm -f <survey-artifact>`) when Phase 3 ends (before Phase 4, or on a stop), never before 3d: G0 reads the claim from it via `review.artifact_path`. It is the only file holding full candidate bodies. Skip silently if absent.
 3d. Classify the gate: `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh" <final-artifact> [--finding-key <key>]...` (every key received) — stdout is `confirm: yes|no`, `reasons: <G-list>`, the info line `worth_filing: true|false|unknown`, and `defer: yes` when G0 defers — a HIGH claim the reviewer could not judge, with no approval record to consume (an unconsumed approval record is the user's decision and passes G0 instead), or a bundle of several keys missing any key's approval: then stop without filing and leave the finding in the notes.
