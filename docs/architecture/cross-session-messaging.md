@@ -46,6 +46,7 @@ for a manual `/rename` of a workflow session.
 - While the home repo cannot be read, the hook leaves the name as it is: it never falls back to
   the full `<owner/repo>#N` form on a failed read.
 - `none` name: the repo part of the origin URL, falling back to the cwd basename.
+- A session wait state is state, not a message; it decorates a `work` or `none` name as `-#A wait #B …` ([session-wait.md](claude-code/session-wait.md#session-name)).
 - session-name suffix ` sid-xxxxxxxx`: a space, `sid-` and the lower-cased first 8 characters of
   the current session id, appended to every kind. It is not bracketed, because ListAgents reads a
   trailing bracket as its `[ref]` (§9, Verification (b)). A session id that is not UUID-shaped gets no session-name suffix and is

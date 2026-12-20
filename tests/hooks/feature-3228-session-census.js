@@ -42,7 +42,13 @@ beforeEach(() => {
   setMaxEnv("MAX_SESSIONS_PER_HOST=7\n");
   fs.rmSync(RES_DIR, { recursive: true, force: true });
 });
-const C = P.load("hooks/lib/session-census.js");
+const CRAW = P.load("hooks/lib/session-census.js");
+// #3228 wait state: takeCensus gains a waiting count; the cases written before it pin the other keys, so C drops a zero
+// (or absent) waiting. The waiting cases use CRAW and pin waiting themselves.
+const C = {
+  get CENSUS_BUDGET_MS() { return CRAW.CENSUS_BUDGET_MS; },
+  takeCensus(opts) { const r = CRAW.takeCensus(opts); if (r && !r.unknown && !r.waiting) delete r.waiting; return r; },
+};
 const Q = P.load("hooks/lib/qcd-kpi/inject.js");
 const DEAD_PID = cp.spawnSync(process.execPath, ["-e", ""], { timeout: 30000 }).pid;
 let nSid = 0;
@@ -101,7 +107,7 @@ function writeReservations(records) {
   fs.writeFileSync(RES_FILE, typeof records === "string" ? records : JSON.stringify({ version: 1, reservations: records }));
 }
 const readReservations = () => JSON.parse(fs.readFileSync(RES_FILE, "utf8")).reservations;
-const ctx = { C, Q, P, session, useSessions, live, count, TMP, RES_DIR, RES_FILE, DEAD_PID, nextDir, rec, writeReservations, readReservations };
+const ctx = { C, CRAW, Q, P,session, useSessions, live, count, TMP, RES_DIR, RES_FILE, DEAD_PID, nextDir, rec, writeReservations, readReservations };
 
 caseBegin("session-census-count", "hooks/lib/session-census.js");
 test("T-C1 two live workflow sessions and one live PM, max=7 -> qcdMaxFixerSessions=4", () => {
@@ -297,4 +303,9 @@ caseEnd();
 
 caseBegin("write-context-claim", "bin/workflow/lib/workflow-init/phases/write-context.js");
 W.claimWriteContext();
+caseEnd();
+
+const WT = require("./feature-3228-session-census/waiting-cases")(ctx);
+caseBegin("session-census-waiting", "hooks/lib/session-census.js");
+WT.waiting();
 caseEnd();

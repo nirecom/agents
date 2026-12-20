@@ -126,7 +126,8 @@ function make(TMP) {
   // world of its own. level "pml2" gives an all=yes mark excluding o/q and o/x; ledger null = no ledger; ui = byte count
   // of the file (0 = no file), uiKind its text (setUi); inbox = the number of lost notices waiting in the PM state;
   // planLang = the PLAN_LANG env value (unset when absent); sessions = k live workflow sessions for the census
-  // (seedSessions; absent = no sessions dir, so a PML2 header says unknown); reservations = k unclaimed fixer records
+  // (seedSessions; 0 = the PM's own entry only, as on a real PM host — an empty dir reads as unavailable too; absent =
+  // no sessions dir, so a PML2 header says unknown); reservations = k unclaimed fixer records
   // (seedReservations) in a scenario-own copy of the world's tmp HOME / USERPROFILE, never the developer's real home.
   function scenario(o) {
     n += 1;
@@ -146,7 +147,7 @@ function make(TMP) {
     const seedState = () => w.pm(sid, Object.assign({}, value, o.inbox ? { pml2_notices: notices(o.inbox) } : {}));
     seedState();
     const claudeConfigDir = path.join(TMP, `claude-config-${n}`);
-    if (o.sessions) seedSessions(w, claudeConfigDir, sid, o.sessions);
+    if (o.sessions !== undefined) seedSessions(w, claudeConfigDir, sid, o.sessions);
     const env = { [MD_ENV]: SSOT_MD, AGENTS_STATE_DIR: stateDir, CONV_LANG: "english", PLAN_LANG: o.planLang || null, CLAUDE_CONFIG_DIR: claudeConfigDir, MAX_SESSIONS_PER_HOST: null };
     // The world already pins HOME / USERPROFILE to its shared tmp home; a scenario with reservations gets a copy of it
     // of its own, so its records never reach another scenario's census.

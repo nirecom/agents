@@ -97,6 +97,7 @@ Overrides are read from the config `.env` at the agents checkout root only; `.en
 An empty or non-numeric value leaves the set's number in place.
 `MAX_SESSIONS_PER_HOST` (default 7; read from the global `.env` only, never the process environment nor a project-local `.env`, because the limit is one per host) is read by the PML2 injection, not by the judge: the most Claude Code sessions the host runs at once, from which the session census derives the QCD fixer-session max (see Injection).
 The census counts every live session whose `workflow_init` is complete and whose cycle is neither closed (`merge_to_main` or `final_report` complete after the last `cycle_boundary`) nor aborted by its own `workflow_aborted`, paused and WORKFLOW_OFF ones included, plus every one whose state cannot be read; a live active PM counts as 0.25.
+A session with a session wait state counts as `waiting`, in neither `workflow` nor `pm` ([session-wait.md](session-wait.md#census)).
 It then subtracts the session reservations no live session stands for yet (see Fixer reservations).
 
 ## Sources
@@ -193,6 +194,7 @@ The census subtracts an unexpired record when:
 |---|---|
 | claimed by a live session whose `workflow_init` is pending | yes (it is not counted as `workflow` yet) |
 | claimed by a live counted workflow session | no (counted as `workflow` instead) |
+| claimed by a live `waiting` session | no; it stands as a workflow claimer, so reserve answers `REASON=running` |
 | claimed by a dead, unlisted or finished session | no; consumed, and the next reserve drops it |
 | unclaimed, its issue a key of a live workflow session's `pm_owner_records` | no (that session stands for it) |
 | unclaimed otherwise | yes; the holder PM being dead does not release it |

@@ -52,9 +52,10 @@ function userInstructions(maxBytes) {
   }
 }
 
-// part0Face(sid, pm) -> a fixed-size face whose block is part 0: the split delivery runs once, here.
+// part0Face(sid, pm) -> a fixed-size face whose block is part 0: the split delivery runs once, here. The session wait
+// detail lines (pm.waitLead, #3228) lead the queue ahead of parts 1..n.
 function part0Face(sid, pm) {
-  const text = require("./pm-instructions/delivery").splitDelivery(sid, pm, {}).text;
+  const text = require("./pm-instructions/delivery").splitDelivery(sid, pm, { lead: pm.waitLead || [] }).text;
   return { minimalBytes: bytes(text), renderWithin: () => text };
 }
 

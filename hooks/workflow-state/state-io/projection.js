@@ -15,6 +15,7 @@ const PROJECTION_KEYS = [
   "is_bugfix",
   "plan_approvals",
   "session_model",
+  "session_wait",
   "skip_judgment",
   "steps",
   "workflow_aborted",
@@ -332,7 +333,7 @@ function projectState(state) {
   // Lazy require avoids a cycle: is-bugfix-session → state-io → projection.
   const { isBugfixFromSignals } = require("../is-bugfix-session");
 
-  return {
+  const out = {
     complexity_evaluation,
     cwd,
     git_branch,
@@ -345,6 +346,9 @@ function projectState(state) {
     worktree_entered_at,
     worktree_exited_at,
   };
+  const session_wait = require("./session-wait").foldSessionWait(events);
+  if (session_wait) out.session_wait = session_wait;
+  return out;
 }
 
 function refuseWrite(prop) {
@@ -377,7 +381,7 @@ const REFUSING_PROTO = new Proxy(Object.create(null), {
 // ordinary objects, so `structuredClone` still produces the documented mutable
 // copy (a Proxy would not be cloneable).
 function guardProjection(value) {
-  if (!value || typeof value !== "object") return value;
+  if (!value || typeof value !== "object" || require("./session-wait").isFoldedWait(value)) return value;
   if (Array.isArray(value)) return Object.freeze(value.map(guardProjection));
   const guarded = Object.create(REFUSING_PROTO);
   for (const key of Object.keys(value)) {
@@ -411,7 +415,7 @@ function stripProjection(state) {
 function composeStateView(state, projection) {
   const out = stripProjection(state);
   out.current = projection;
-  for (const key of PROJECTION_KEYS) out[key] = projection[key];
+  for (const key of PROJECTION_KEYS) if (key !== "session_wait" || hasOwn(projection, key)) out[key] = projection[key];
   return out;
 }
 

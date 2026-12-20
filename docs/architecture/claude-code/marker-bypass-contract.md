@@ -79,6 +79,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/jev-shadow-post.js` | PostToolUse | **No** | **No** |
 | `hooks/subagent-dispatch-prompt.js` | PreToolUse | **No** | **No** |
 | `hooks/block-pm-state-write.js` | PreToolUse | Yes | No |
+| `hooks/block-session-wait-write.js` | PreToolUse | **No** | **No** |
 | `hooks/merged-allow-deny.js` (runs `block-dotenv`, `block-credentials`, `bash-guard`, `block-capture-echo` and `preuse-auto-approve` in one process) | PreToolUse | Per member (see the member rows) | **No** |
 | `hooks/pre-tool-use-askuser-jev.js` | PreToolUse | **No** | **No** |
 | `hooks/block-main-audit-verdict.js` | PreToolUse | **No** | **No** |

@@ -210,8 +210,13 @@ function respond(input, deps) {
   const ch = require("../pm-session/clear-handover").maybeRun(input, d) || {};
   try { w = require("../pm-session/writer").runPmWriter(input, d) || {}; } catch (e) { w = writerFailure(input, e); }
   if (w.block) return { block: w.block, context: null, notice: null, title: null };
-  // One user notice: the /clear hand-over's (its stale-name notice, S4) and the writer's.
-  const notice = [ch.notice, w.notice].filter(Boolean).join("\n") || null;
+  const cwd = typeof (input && input.cwd) === "string" && input.cwd ? input.cwd : process.cwd();
+  const homeOf = () => require("../lib/home-repo").homeRepoFromOrigin(originOf(require("../lib/branch-diff").toWindowsPath(cwd), d));
+  let sw;
+  try { sw = require("../lib/session-wait/typed").run(input, { homeOf }) || {}; } catch (e) { sw = require("../lib/session-wait/typed").failure(input, e); }
+  if (sw.block) return { block: sw.block, context: null, notice: null, title: null };
+  // One user notice: the /clear hand-over's (its stale-name notice, S4), the writer's and /session-wait's.
+  const notice = [ch.notice, w.notice, sw.notice].filter(Boolean).join("\n") || null;
   const retired = require("../pm-session/retired-notice").contextFor(input && input.session_id);
   return { block: null, context: [ch.context, w.context, retired].filter(Boolean).join("\n") || null, notice, title: run(input, d) };
 }
@@ -249,12 +254,19 @@ function run(input, deps) {
     const home = target.kind === "none" ? null : homeFor(rec, cwd, d, target.refs, given);
     let name = candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home, o);
     const mine = target.kind === "pm" || target.kind === "retired";
+    const wait = state && state.session_wait;
+    const waitHome = home || (wait ? homeFor(rec, cwd, d, wait.refs, given) : null);
     // An unresolved home stops every emit of this prompt, the fallbacks included (no candidate is another matter).
-    if (unresolved(home)) name = null;
+    // The wait decoration is skipped with them, so rec.wait_base stays for a later prompt to restore.
+    if (unresolved(home) || unresolved(waitHome)) name = null;
     else {
+      // A session wait state decorates a work / none name and restores it on clear (#3228, ./wait-name.js).
+      const waited = require("./wait-name").nameFor({ target, rec, wait, candidate: name, transcriptPath, copied: Boolean(d.copiedName), home: waitHome });
+      if (waited) name = waited.name;
       if (name === (mine ? own.last_emitted : rec.last_emitted)) name = null;
-      if (!name && mark === "resume") name = resumeName(sid, rec, transcriptPath);
-      if (!name && !d.copiedName) name = staleHeadName(target, rec, sid, transcriptPath);
+      const keep = Boolean(waited && waited.keep);
+      if (!name && !keep && mark === "resume") name = resumeName(sid, rec, transcriptPath);
+      if (!name && !keep && !d.copiedName) name = staleHeadName(target, rec, sid, transcriptPath);
     }
     if (!name) {
       if (JSON.stringify(rec) !== before) writeRecord(recSid, rec);

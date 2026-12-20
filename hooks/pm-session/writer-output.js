@@ -93,7 +93,7 @@ function withDuties(sid, r, input, deps) {
     const { assembleWithinBudget, HOOK_OUTPUT_MAX_BYTES } = require("../lib/hook-output-budget");
     const { kept, over } = splitHead(rest.context, HOOK_OUTPUT_MAX_BYTES - p.face.minimalBytes - 1);
     // Part 0 after this writer's own write; the over lines lead the queue, ahead of parts 1..n (S1-3).
-    const d = D.splitDelivery(sid, p.face, { lead: over, slotted: require("./routes").isSlotted(delivery.route) });
+    const d = D.splitDelivery(sid, p.face, { lead: over.concat(p.face.waitLead || []), slotted: require("./routes").isSlotted(delivery.route) });
     const part0 = { minimalBytes: Buffer.byteLength(d.text, "utf8"), renderWithin: () => d.text };
     // A queue that cannot take the over lines spills them to a file; failing that, they stay here: too large beats lost.
     const head = over.length && !d.queued ? spillOver(sid, rest.context, d.text, HOOK_OUTPUT_MAX_BYTES) || rest.context : kept;

@@ -27,8 +27,8 @@ function maxSessions() {
   return Number.isSafeInteger(n) && n > 0 ? n : DEFAULT_MAX_SESSIONS;
 }
 
-// kindOf(sessionId) -> {kind: "pm" | "workflow" | "pending" | "closed" | null, raw}. A live session still occupies
-// the host while paused or WORKFLOW_OFF, and an unreadable state errs toward less capacity ("workflow").
+// kindOf(sessionId) -> {kind: "pm" | "workflow" | "waiting" | "pending" | "closed" | null, raw, wait?}. A live session
+// still occupies the host while paused or WORKFLOW_OFF, and an unreadable state errs toward less capacity ("workflow").
 function kindOf(sessionId) {
   let raw = null;
   try {
@@ -40,6 +40,7 @@ function kindOf(sessionId) {
     const init = state.steps && state.steps.workflow_init;
     if (!init || init.status !== "complete") return { kind: "pending", raw };
     if (isPreviousCycleClosed(state) || readWorkflowAbort(state)) return { kind: "closed", raw };
+    if (state.session_wait) return { kind: "waiting", raw, wait: state.session_wait };
     return { kind: "workflow", raw };
   } catch {
     return { kind: "workflow", raw };
@@ -48,6 +49,9 @@ function kindOf(sessionId) {
 
 const ownsIssue =(raw, issue) => !!raw && !!raw.pm_owner_records && typeof raw.pm_owner_records === "object"
   && Object.keys(raw.pm_owner_records).some((k) => k.toLowerCase() === issue);
+
+// A waiting session stands for its reservations like a workflow session; only the counts leave it out.
+const standsAsWorkflow = (kind) => kind === "workflow" || kind === "waiting";
 
 // standing(records, live, atMs) -> {reserved, consumedIds}: decision 2 over the unexpired records. live: sid -> kindOf.
 function standing(records, live, atMs) {
@@ -59,10 +63,10 @@ function standing(records, live, atMs) {
       const k = live.get(r.claimed_by);
       const kind = k && k.kind;
       if (kind === "pending") reserved += 1;
-      else if (kind !== "workflow" && kind !== "pm") consumedIds.push(r.id);
+      else if (!standsAsWorkflow(kind) && kind !== "pm") consumedIds.push(r.id);
       continue;
     }
-    const owned = [...live.values()].some((k) => k.kind === "workflow" && ownsIssue(k.raw, r.issue));
+    const owned = [...live.values()].some((k) => standsAsWorkflow(k.kind) && ownsIssue(k.raw, r.issue));
     if (!owned) reserved += 1;
   }
   return { reserved, consumedIds };
@@ -86,23 +90,31 @@ function takeCensusDetail(opts) {
       if (!isPidAlive(e.pid)) continue;
       live.set(e.sessionId, kindOf(e.sessionId));
     }
-    const counts = { workflow: 0, pm: 0 };
-    for (const k of live.values()) if (k.kind === "workflow" || k.kind === "pm") counts[k.kind] += 1;
+    const counts = { workflow: 0, pm: 0, waiting: 0 };
+    const waitingSessions = [];
+    for (const [sid, k] of live) {
+      if (k.kind in counts) counts[k.kind] += 1;
+      if (k.kind === "waiting") waitingSessions.push({ sid, raw: k.raw, wait: k.wait });
+    }
     const file = R.readAll();
     if (!file.ok || now() >= deadline) return unknown;
     const { reserved, consumedIds } = standing(file.records, live, Number.isFinite(o.atMs) ? o.atMs : Date.now());
     const qcdMaxFixerSessions = Math.max(0, Math.floor(max - counts.workflow - PM_WEIGHT * counts.pm - reserved));
-    return { qcdMaxFixerSessions, max, workflow: counts.workflow, pm: counts.pm, reserved, consumedIds };
+    return { qcdMaxFixerSessions, max, workflow: counts.workflow, pm: counts.pm, reserved, waiting: counts.waiting, consumedIds, waitingSessions };
   } catch {
     return unknown;
   }
 }
 
-// takeCensus({now, budgetMs, atMs}) -> {qcdMaxFixerSessions, max, workflow, pm, reserved} | {unknown: true, max}.
+// takeCensus({now, budgetMs, atMs}) -> {qcdMaxFixerSessions, max, workflow, pm, reserved, waiting} | {unknown: true, max}.
 function takeCensus(opts) {
-  const c = takeCensusDetail(opts);
-  if (c.unknown) return c;
-  return { qcdMaxFixerSessions: c.qcdMaxFixerSessions, max: c.max, workflow: c.workflow, pm: c.pm, reserved: c.reserved };
+  return summaryOf(takeCensusDetail(opts));
 }
 
-module.exports = { takeCensus, takeCensusDetail, CENSUS_BUDGET_MS, DEADLINE_EXCEEDED };
+// summaryOf(detail) -> takeCensus's shape of a takeCensusDetail result.
+function summaryOf(c) {
+  if (c.unknown) return c;
+  return { qcdMaxFixerSessions: c.qcdMaxFixerSessions, max: c.max, workflow: c.workflow, pm: c.pm, reserved: c.reserved, waiting: c.waiting };
+}
+
+module.exports = { takeCensus, takeCensusDetail, summaryOf, CENSUS_BUDGET_MS, DEADLINE_EXCEEDED };

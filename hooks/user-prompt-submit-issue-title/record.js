@@ -58,6 +58,7 @@ function readRecord(sid) {
   if (require("./custom-title").isManual(body.manual)) rec.manual = body.manual;
   if (require("../lib/home-repo").isHome(body.home)) rec.home = body.home;
   if (isLevel(body.level)) rec.level = body.level;
+  for (const k of ["work_user_name", "wait_base"]) if (typeof body[k] === "string") rec[k] = body[k];
   return rec;
 }
 

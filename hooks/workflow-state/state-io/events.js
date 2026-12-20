@@ -31,7 +31,12 @@ const EVENT_KINDS = [
   "reentry_note",
   "upstream_b_choice",
   "upstream_b_ask_skip",
+  "session_wait_set",
+  "session_wait_clear",
 ];
+
+const SESSION_WAIT_REFS_MAX = 10;
+const WAIT_REPO_RE = /^[^/\s]+\/[^/\s]+$/;
 
 const CYCLE_BOUNDARY_REASONS = ["reinit-entry", "workflow-init-complete"];
 
@@ -131,7 +136,21 @@ const REQUIRED_FIELDS = {
   reentry_note: ["step", "cause", "searched"],
   upstream_b_choice: ["dialog_id", "format", "review_run", "concern", "return_step", "tool_use_id"],
   upstream_b_ask_skip: ["target", "upstream_b_seq", "tool_use_id"],
+  session_wait_set: ["refs", "by"],
+  session_wait_clear: ["by"],
 };
+
+function validateWaitRefs(refs) {
+  if (!Array.isArray(refs) || refs.length < 1 || refs.length > SESSION_WAIT_REFS_MAX) {
+    throw new InvalidEventError(`event.refs must hold 1-${SESSION_WAIT_REFS_MAX} refs (kind=session_wait_set)`);
+  }
+  for (const r of refs) {
+    if (!r || typeof r !== "object" || typeof r.repo !== "string" || !WAIT_REPO_RE.test(r.repo)
+      || !Number.isInteger(r.number) || r.number < 1) {
+      throw new InvalidEventError("event.refs entries must be {repo: owner/repo, number: positive integer}");
+    }
+  }
+}
 
 class InvalidEventError extends Error {
   constructor(message) {
@@ -241,6 +260,7 @@ function validateEvent(event) {
   }
   if (event.kind === "workflow_aborted") validateWorkflowAborted(event);
   if (event.kind === "workflow_abort_handover") validateWorkflowAbortHandover(event);
+  if (event.kind === "session_wait_set") validateWaitRefs(event.refs);
   if (event.kind === "worktree") {
     if (!WORKTREE_TRANSITIONS.includes(event.transition)) {
       throw new InvalidEventError("event.transition must be one of: " + WORKTREE_TRANSITIONS.join(", "));
@@ -390,6 +410,7 @@ module.exports = {
   PATH_SOURCES,
   CYCLE_BOUNDARY_REASONS,
   ABORT_ORIGINS,
+  SESSION_WAIT_REFS_MAX,
   REQUIRED_FIELDS,
   InvalidEventError,
   validateEvent,
