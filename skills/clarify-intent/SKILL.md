@@ -87,7 +87,7 @@ CI-6. This in-skill step exits exclusively via the Completion section below, whe
 
 Scope is final after CI-5. Side effects fire now — never before.
 
-Before `run-completion.sh`, for each issue whose work items are all not-do (accepted at CI-5): run `bash bin/github-issues/close-not-planned.sh --type cancelled <N>`, then `bash "$AGENTS_MAIN_ROOT/bin/github-issues/wip-state.sh" clear <N>`, and delete its line from intent.md `## Issues`.
+Before `run-completion.sh`, for each issue whose work items are all not-do (accepted at CI-5): run `bash "$AGENTS_MAIN_ROOT/bin/github-issues/close-not-planned.sh" --type cancelled <N>`, then `bash "$AGENTS_MAIN_ROOT/bin/github-issues/wip-state.sh" clear <N>`, and delete its line from intent.md `## Issues`.
 When no issue remains, do not co-emit `make-outline-plan`: tell the user in one line to run `/workflow-abort-accepted`, then end the turn; otherwise continue.
 
 `run-completion.sh` reconciles: calls `clarify-commit-scope.sh` (per-N side-effect order), then `clarify-guard-loop.sh` (uses `check-closes-issues-nonempty.sh`). For each issue N in `closes_issues`:
