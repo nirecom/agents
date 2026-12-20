@@ -39,9 +39,12 @@ for a manual `/rename` of a workflow session.
 - PM session: the PM name right after `[PM]` shows the PM to people; the PM id (§8) identifies it. The issues are its assigned list
   from the PM state, and the title is the title of the first issue only (the titles of B, C are
   never fetched), or the `/pm-init` theme when the list is empty.
-- A PM session is named by the issue-title hook alone, from its state, each time the list
-  changes through `/pm-init`, `/pm-add`, `/pm-remove` or `/resume-session --from`; no PM renames
-  itself by hand.
+- The issue-title hook names a PM session from its state, each time the list changes through
+  `/pm-init`, `/pm-add`, `/pm-remove` or `/resume-session --from`. A name the user set by
+  `/rename` stays while the PM is in office (#3283); `/rename` with the output of
+  `bin/session-name --kind pm` returns the session to automatic naming.
+- While the home repo cannot be read, the hook leaves the name as it is: it never falls back to
+  the full `<owner/repo>#N` form on a failed read.
 - `none` name: the repo part of the origin URL, falling back to the cwd basename.
 - A session wait state is state, not a message; it decorates a `work` or `none` name as `-#A wait #B …` ([session-wait.md](claude-code/session-wait.md#session-name)).
 - session-name suffix ` sid-xxxxxxxx`: a space, `sid-` and the lower-cased first 8 characters of
@@ -58,6 +61,9 @@ for a manual `/rename` of a workflow session.
 - Retired postfix (#3056): a PM session that is no longer in office (an old generation, a handed-over
   or archived PM) keeps its level and gets `-retired` inside the bracket (`[PM-retired]`,
   `[PML2-retired]`). A hand-made `-obsolete` after the bracket (`[PM]-obsolete`) is left alone.
+  Retirement also reaches a name the user set (#3283): an active head is turned retired, a name
+  without a head gets the retired head in front (cut to `NAME_MAX`), and an already retired or
+  `-obsolete` head is left alone. It happens once per session, so a later `/rename` stays.
 - Matching a name tries the staged resolution first (§5); the session-name suffix, read through
   `SESSION_NAME_SUFFIX_RE`, is the last fallback.
 - A name never decides a role: `node bin/pm-state role --session <sid>` prints `ROLE=pml1|pml2|retired|workflow`

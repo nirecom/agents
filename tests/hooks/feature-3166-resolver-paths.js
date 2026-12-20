@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/main-worktree.js, hooks/lib/main-worktree/fs-discovery.js
-// Tags: feature-3166, main-worktree, resolver, file-path-resolver, separate-git-dir, symlink, scope:issue-specific, TL2, pwsh-not-required
+// Tags: feature-3166, main-worktree, resolver, file-path-resolver, separate-git-dir, symlink, scope:issue-specific, TL2, pwsh-not-required, issue-3283
 // TL3 gap: fixture repos only; a real Claude session cwd (linked worktree under a live main) is
 // not exercised here.
 //
@@ -143,5 +143,51 @@ test("git-path-main-worktree-of-is-unchanged", () => {
   assert.ok(F.samePath(mainWorktreeOf(NESTED), MAIN));
   assert.ok(F.samePath(mainWorktreeOf(SIBLING), MAIN));
   assert.equal(mainWorktreeOf(path.join(SB, "no-such-dir")), null);
+});
+caseEnd();
+
+// #3283 S8: checkoutAbsentByFs(dir) is true only when no discovery env is set, dir is an existing absolute path, and
+// no .git (dir or file) nor a bare marker (HEAD + objects) sits in dir or any parent.
+const absent = (dir) => F.need(FSD, "checkoutAbsentByFs")(dir);
+
+caseBegin("checkout-absent-by-fs-true-only-outside-git", "hooks/lib/main-worktree/fs-discovery.js");
+test("checkout-absent-by-fs-true-for-a-plain-dir", () => {
+  const plain = path.join(SB, "absent-plain", "child");
+  fs.mkdirSync(plain, { recursive: true });
+  assert.equal(absent(plain), true);
+});
+test("checkout-absent-by-fs-false-inside-a-checkout", () => {
+  assert.equal(absent(MAIN), false, ".git dir");
+  assert.equal(absent(SUB), false, "a child of a .git dir");
+  assert.equal(absent(NESTED), false, "a linked worktree (.git file)");
+  const odd = path.join(SB, "absent-malformed");
+  fs.mkdirSync(path.join(odd, "child"), { recursive: true });
+  fs.writeFileSync(path.join(odd, ".git"), "not a gitlink\n");
+  assert.equal(absent(odd), false, "an unreadable .git file");
+  assert.equal(absent(path.join(odd, "child")), false, "a child of an unreadable .git file");
+});
+test("checkout-absent-by-fs-false-for-a-bare-repo", () => {
+  const bare = path.join(SB, "absent-bare.git");
+  F.git(["init", "-q", "--bare", bare]);
+  assert.equal(absent(bare), false, "HEAD + objects");
+  const inner = path.join(bare, "objects", "info");
+  fs.mkdirSync(inner, { recursive: true });
+  assert.equal(absent(inner), false, "inside a bare repo");
+});
+test("checkout-absent-by-fs-false-for-missing-or-relative-paths", () => {
+  assert.equal(absent(path.join(SB, "absent-no-such-dir")), false, "a missing dir");
+  assert.equal(absent("relative/dir"), false, "a relative path");
+});
+test("checkout-absent-by-fs-false-with-a-discovery-env", () => {
+  const plain = path.join(SB, "absent-env");
+  fs.mkdirSync(plain, { recursive: true });
+  assert.equal(absent(plain), true, "baseline without the env");
+  const saved = process.env.GIT_DIR;
+  process.env.GIT_DIR = path.join(SB, "no-such-git-dir");
+  try {
+    assert.equal(absent(plain), false, "GIT_DIR set");
+  } finally {
+    if (saved === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = saved;
+  }
 });
 caseEnd();

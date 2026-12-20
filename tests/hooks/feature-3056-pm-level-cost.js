@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3056-pm-level-cost.js
 // Tests: hooks/user-prompt-submit-issue-title/level.js, hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/record.js
-// Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, perf, issue-3056
+// Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, perf, issue-3056, issue-3283
 // #3056 T10: the per-prompt level lookup costs no PM-state scan for a PM without a pml2 record or an archived one,
 // scans once for a PML2 and then reuses rec.level while its key (pml2, archived_at, successor_session_id) holds, and
 // fails open to pml1. Assumed contract: levelFor(sid, state, rec, now) -> "pml1" | "pml2", caching in rec.level =
@@ -145,4 +145,20 @@ test("T10f a scan that throws fails open to pml1 and does not throw", () => worl
   }
   assert.strictEqual(v, "pml1");
 }));
+caseEnd();
+
+// #3283 S2: the per-session own record beside the chain record (cases in ./feature-3056-pm-level-cost/).
+const OR = require(path.join(__dirname, "feature-3056-pm-level-cost", "own-record-cases.js"));
+const orCtx = { W, P, seed, world, patchPm, neutral };
+
+caseBegin("own-record-judge-without-record", "hooks/user-prompt-submit-issue-title/title.js");
+OR.judgeWithoutRecord(orCtx);
+caseEnd();
+
+caseBegin("own-record-copied-name", "hooks/user-prompt-submit-issue-title/title.js");
+OR.copiedName(orCtx);
+caseEnd();
+
+caseBegin("own-record-io", "hooks/user-prompt-submit-issue-title/record.js");
+OR.ownRecordIo(orCtx);
 caseEnd();

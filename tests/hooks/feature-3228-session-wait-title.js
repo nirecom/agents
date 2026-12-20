@@ -9,9 +9,10 @@
 // strips an existing decoration first.
 // TL3 gap: the real client showing the sessionTitle and Claude Code writing the custom-title record are not observed.
 
-const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
 const { test, after } = require("node:test");
 const assert = require("node:assert");
+const cp = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -129,5 +130,58 @@ test("no wait and a user name: the hook emits no name and records the user's nam
   const r = F.call(sid, "hello", F.deps());
   assert.ok(F.quiet(r), JSON.stringify(r));
   assert.strictEqual(F.readRecord(sid).work_user_name, "user picked", JSON.stringify(F.readRecord(sid)));
+});
+caseEnd();
+
+caseBegin("title-run-wait-home-unresolved", "hooks/user-prompt-submit-issue-title/title.js");
+// A real repo whose origin names o/r; realGit() runs git, failGit() times every git call out (#3283).
+const originRepo = () => {
+  const dir = path.join(tmp, `repo-${crypto.randomUUID()}`);
+  gitInit(dir);
+  const r = cp.spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"], { encoding: "utf8" });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return dir;
+};
+const gitDeps = (git) => {
+  const d = F.deps();
+  d.spawnSync = (cmd, args, opts) => (cmd === "git" ? git(cmd, args, opts) : { status: 1, stdout: "", stderr: "stub" });
+  return d;
+};
+const realGit = () => gitDeps(cp.spawnSync);
+const failGit = () => gitDeps(() => ({ status: null, signal: null, stdout: "", stderr: "", error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }) }));
+test("a clear prompt with the home unresolved emits nothing and keeps wait_base; the next read restores the name", () => {
+  const { sid, tp } = working();
+  F.writeIntent(sid, ["- o/r#12"]);
+  const dir = originRepo();
+  const original = `#12 Title12${sfx(sid)}`;
+  shownAs(tp, sid, original);
+  W().setWait(sid, [R(7600)], "pm-cli");
+  const decorated = F.call(sid, "hello", realGit(), dir);
+  assert.strictEqual(decorated, `-#12 wait #7600 Title12${sfx(sid)}`);
+  assert.strictEqual(F.readRecord(sid).wait_base, original);
+  shownAs(tp, sid, decorated);
+  W().clearWait(sid, "pm-cli");
+  // Another cwd: the recorded home does not stand in for the failed read.
+  const sub = path.join(dir, "sub");
+  fs.mkdirSync(sub);
+  const r = F.call(sid, "hello", failGit(), sub);
+  assert.strictEqual(r, null, JSON.stringify(r));
+  assert.strictEqual(F.readRecord(sid).wait_base, original);
+  assert.strictEqual(F.readRecord(sid).last_emitted, decorated);
+  assert.strictEqual(F.call(sid, "hello", realGit(), sub), original);
+  assert.ok(!("wait_base" in F.readRecord(sid)), JSON.stringify(F.readRecord(sid)));
+});
+// The work refs name no repo here, so only the wait's refs ask for the home.
+test("during a wait, an unresolved home of the wait refs emits nothing; the next read decorates", () => {
+  const { sid, tp } = working();
+  const dir = originRepo();
+  const original = `#12 Title12${sfx(sid)}`;
+  shownAs(tp, sid, original);
+  W().setWait(sid, [R(7600)], "pm-cli");
+  const r = F.call(sid, "hello", failGit(), dir);
+  assert.strictEqual(r, null, JSON.stringify(r));
+  assert.ok(!("wait_base" in F.readRecord(sid)), JSON.stringify(F.readRecord(sid)));
+  assert.strictEqual(F.readRecord(sid).last_emitted, original);
+  assert.strictEqual(F.call(sid, "hello", realGit(), dir), `-#12 wait #7600 Title12${sfx(sid)}`);
 });
 caseEnd();

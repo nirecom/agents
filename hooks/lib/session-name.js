@@ -180,6 +180,6 @@ function takeResumeMark(sid) {
 
 module.exports = {
   TITLE_MAX, NAME_MAX, SESSION_NAME_SUFFIX_RE, LEVEL_HEAD, RETIRED_POSTFIX, HEAD_DISPLAY_SOURCE, KINDS, RESUME_MARK_FILE,
-  parseHead, retireHead, cleanTitle, cutTo, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
+  parseHead, retireHead, retiredHead, cutTo, cleanTitle, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
   armResumeMark, takeResumeMark,
 };
