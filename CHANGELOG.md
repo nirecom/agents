@@ -592,3 +592,7 @@ Changes: Test layers TL1–TL5 are now defined in rules/test.md: TL3–TL5 are c
 ### FEATURE: PR #3308 (2026-12-20)
 Background: feat(#2020): require adoption conditions for items an LLM adds
 Changes: Reviews and issue filing now drop items an LLM adds on its own unless they guard requested or working behaviour, have actually occurred, or reproduce with ordinary input. QCD-KPI reports the test-to-code line ratio of merged PRs.
+
+### FEATURE: PR #3304 (2026-12-20)
+Background: feat(#3056): add PM levels PML1/PML2, /pm-promote, and stop resolving...
+Changes: A PM session now receives its full duties automatically after `/pm-init`, `/resume-session --from`, `/pm-promote`, losing PML2, `/clear` and compaction, with no command to run; `/clear` now carries the PM role and its pending messages over to the new session.;Resuming a PM session some other way than typing `/resume-session --from <session id>` now shows a note to type that command, so the PM role is not silently left behind.
