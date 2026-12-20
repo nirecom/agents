@@ -35,7 +35,9 @@ module.exports = function cases({ X, B }) {
     if (!seen.has(key)) {
       const base = LEDGERS[name]();
       const ledger = margin ? (base || []).concat([MARGIN]) : base;
-      const sc = X.scenario({ level: "pml2", issues: 4, ledger, ui: 0, inbox: 0 });
+      // sessions: 0 -> a sessions dir holding the PM's own entry, as on a real PM host (no dir, or an empty one, makes
+      // the census unknown and adds a `Waiting sessions: unknown` line).
+      const sc = X.scenario({ level: "pml2", issues: 4, ledger, ui: 0, inbox: 0, sessions: 0 });
       const r = X.hook(sc, file, event);
       // #3056 p3 S1: session-start.js prints part 0 (minimal form + parts notice); the body lines come in the slot
       // parts of the same event, so r.all (part 0 + slots) is what reaches the session in that event.
@@ -88,6 +90,7 @@ module.exports = function cases({ X, B }) {
         test(`${file} PML2, ledger ${name} + one broken SOFT row: still at least ${FLOOR[file][name]} body lines, no marker`, () => {
           const r = run(file, event, name, true);
           assert.strictEqual(r.code, 0, brief(r));
+          assert.ok(bytes(r.ctx) <= LIMIT, brief(r));
           assert.ok(!r.lines.some((l) => OVER_RE.test(l)), `over-budget marker: ${brief(r)}`);
           assert.ok(keptBody(r) >= FLOOR[file][name], `kept ${keptBody(r)}/${PM_BODY.length}; ${brief(r)}`);
         });
@@ -98,6 +101,7 @@ module.exports = function cases({ X, B }) {
     // keeps that budget cut; session-start.js prints part 0 alone (S1) and ends in the parts notice.
     test("counterpart: with the big ledger the PM block is cut, the rest queued, and the block ends in the teaser", () => {
       const r = run("post-compact.js", "PostCompact", "big", false);
+      assert.ok(bytes(r.ctx) <= LIMIT, brief(r));
       const last = B.pmBlock(r.ctx).split("\n").filter((l) => l.trim()).pop();
       assert.strictEqual(last, TEASER, `not ended by the teaser: ${brief(r)}`);
       assert.ok(!r.lines.includes(POINTER), `POINTER although the rest was queued: ${brief(r)}`);
@@ -105,6 +109,7 @@ module.exports = function cases({ X, B }) {
     });
     test("counterpart: session-start.js with the big ledger ends part 0 in the parts notice, and part 0 + slots carry every body line", () => {
       const r = run("session-start.js", "SessionStart", "big", false);
+      assert.ok(bytes(r.ctx) <= LIMIT, brief(r));
       const last = B.pmBlock(r.ctx).split("\n").filter((l) => l.trim()).pop();
       assert.match(last, B.PARTS_NOTICE_RE, `part 0 not ended by the parts notice: ${brief(r)}`);
       assert.ok(!r.lines.includes(POINTER), `POINTER although the parts were queued: ${brief(r)}`);

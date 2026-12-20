@@ -49,6 +49,7 @@ module.exports = {
   GENUINE_PROVENANCE: events.GENUINE_PROVENANCE,
   isGenuineProvenance: events.isGenuineProvenance,
   STEP_ANNOTATION_KEYS: events.STEP_ANNOTATION_KEYS,
+  SESSION_WAIT_REFS_MAX: events.SESSION_WAIT_REFS_MAX,
   computeIntervals: intervals.computeIntervals,
   projectState: projection.projectState,
   stripProjection: projection.stripProjection,
