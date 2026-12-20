@@ -4,7 +4,7 @@
 #
 # Tests for bin/select-review-scope.js:
 #   output format, full vs delta, exit codes, path validation. Since #3143 the scope is the
-#   staged tests + the detail-plan hash (manifest v2), and the output has no SOURCE lines.
+#   staged tests + the detail-plan hash (manifest v3 since #3193), and the output has no SOURCE lines.
 
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -44,18 +44,20 @@ run_cli_err() {
 }
 
 # Helper: write state with review_scope_manifest annotation via appendEvents
+# $3: the repo whose HEAD is the recorded head (default REPO_NP, set before any call).
 setup_state_with_manifest() {
-  local sid="$1" files_json="$2"
+  local sid="$1" files_json="$2" head_repo="${3:-$REPO_NP}"
   run_with_timeout 10 node "$(np "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state/state-io.js")" 2>/dev/null || true
-  run_with_timeout 10 node - "$STATE_IO" "$sid" "$files_json" << 'JSEOF'
-const [,, stateIoPath, sid, filesJson] = process.argv;
+  run_with_timeout 10 node - "$STATE_IO" "$sid" "$files_json" "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/review-scope-fixture.js")" "$head_repo" << 'JSEOF'
+const [,, stateIoPath, sid, filesJson, fixturePath, repoDir] = process.argv;
+const { seedManifest, headOf } = require(fixturePath);
 const m = require(stateIoPath);
 const state = m.createInitialState(sid, { cwd: "." });
 m.writeState(sid, state);
 const files = JSON.parse(filesJson);
 m.appendEvents(sid, [{
   kind: "step_annotation", step: "review_tests",
-  key: "review_scope_manifest", value: { v: 2, files, detail: "none" },
+  key: "review_scope_manifest", value: seedManifest(files, "none", headOf(repoDir)),
   provenance: "observed", origin: "review-tests-complete"
 }]);
 JSEOF
@@ -270,7 +272,7 @@ T_S11() {
   m1=$(git -C "$repo" rev-parse :tests/sub/mod.sh)
   m2=$(git -C "$repo" rev-parse :test/tmod.sh)
   local gone="1111111111111111111111111111111111111111"
-  setup_state_with_manifest "$sid" "{\"tests/keep.sh\":\"$k1\",\"test/keep2.sh\":\"$k2\",\"tests/keep3.sh\":\"$k3\",\"test/keep4.sh\":\"$k4\",\"tests/sub/mod.sh\":\"$m1\",\"test/tmod.sh\":\"$m2\",\"tests/gone.sh\":\"$gone\",\"test/gone2.sh\":\"$gone\"}"
+  setup_state_with_manifest "$sid" "{\"tests/keep.sh\":\"$k1\",\"test/keep2.sh\":\"$k2\",\"tests/keep3.sh\":\"$k3\",\"test/keep4.sh\":\"$k4\",\"tests/sub/mod.sh\":\"$m1\",\"test/tmod.sh\":\"$m2\",\"tests/gone.sh\":\"$gone\",\"test/gone2.sh\":\"$gone\"}" "$(np "$repo")"
   echo "# mod v2" > "$repo/tests/sub/mod.sh"
   echo "# tmod v2" > "$repo/test/tmod.sh"
   echo "# add" > "$repo/tests/add.sh"

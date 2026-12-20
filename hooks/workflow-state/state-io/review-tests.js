@@ -21,11 +21,14 @@ function manifestFiles(input) {
   return files && typeof files === "object" && !Array.isArray(files) ? files : null;
 }
 
-// The review-scope annotation fields: the v2 manifest (a plain map has detail "none"), plus
-// tombstones for the legacy token and the write_code reopen mark (a fresh review supersedes both).
+// The review-scope annotation fields: the v3 manifest with the head it was computed against (a plain
+// map has detail "none" and head null, so it reads as missing), plus tombstones for the legacy token
+// and the write_code reopen mark (a fresh review supersedes both).
 function buildReviewScopeAnnotation(input) {
-  const detail = input && typeof input.detail === "string" && manifestFiles(input) !== input ? input.detail : "none";
-  return { review_scope_manifest: { v: 2, files: { ...manifestFiles(input) }, detail }, token: null, reopen_reason: null };
+  const wrapped = manifestFiles(input) !== input;
+  const detail = wrapped && typeof input.detail === "string" ? input.detail : "none";
+  const head = wrapped && typeof input.head === "string" ? input.head : null;
+  return { review_scope_manifest: { v: 3, head, files: { ...manifestFiles(input) }, detail }, token: null, reopen_reason: null };
 }
 
 function markReviewTestsComplete(sessionId, files, extraFields = {}) {
@@ -292,7 +295,9 @@ function normalizeReopenDecision(d) {
 function recordWriteCodeCompletionScope(sessionId, snapshot, decide) {
   assertValidSessionId(sessionId);
   const snapFiles = snapshot && snapshot.ok !== false ? manifestFiles(snapshot) : null;
-  const wcManifest = snapFiles ? { v: 1, files: { ...snapFiles } } : { v: 1, unavailable: true };
+  // The v1 snapshot keeps its meaning (staged blob oids): a "-" (no index entry) path is left out (#3193 D2).
+  const present = snapFiles ? Object.fromEntries(Object.entries(snapFiles).filter(([, oid]) => oid !== "-")) : null;
+  const wcManifest = present ? { v: 1, files: present } : { v: 1, unavailable: true };
   const origin = "write-code-scope-drift";
   let reason = null;
   events.appendEvents(sessionId, (_events, current) => {

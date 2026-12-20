@@ -236,7 +236,7 @@ test("a re-review with one changed test -> its path and body under Review target
   assert.strictEqual(m.ok, true, `fixture: manifest ${JSON.stringify(m)}`);
   appendEvents(sid, [{
     kind: "step_annotation", step: "review_tests", key: "review_scope_manifest",
-    value: { v: 2, files: m.files, detail: m.detail }, provenance: "observed", origin: "review-tests-complete",
+    value: require("../lib/review-scope-fixture").manifestOf(m), provenance: "observed", origin: "review-tests-complete",
   }]);
   write(dir, "tests/a.sh", "echo BODY-A-V2\n");
   git(dir, "add", "tests/a.sh");

@@ -80,8 +80,15 @@ rr_stage() {
 # rr_oid <repo> <relpath>: staged blob oid.
 rr_oid() { git -C "$1" rev-parse ":$2" 2>/dev/null; }
 
-# Detail element of a v2 manifest: sha256("# detail\n") truncated — the plan rr_state writes.
+# Detail element of the manifest: sha256("# detail\n") truncated — the plan rr_state writes.
 RR_DETAIL="db26270a37a034f1"
+RR_FIXTURE_N="$SCRIPT_CHECKOUT_ROOT_N/tests/lib/review-scope-fixture.js"
+# rr_rt <repo> <oid>: complete review_tests JSON whose v3 manifest records tests/x.sh=<oid> at <repo>'s HEAD.
+rr_rt() {
+  local m
+  m="$(node "$RR_FIXTURE_N" manifest "$(np "$1")" "{\"tests/x.sh\":\"$2\"}" "$RR_DETAIL")"
+  printf '{"status":"complete","review_scope_manifest":%s}' "$m"
+}
 # rr_state <sid> <review_tests-json> [write_code-json] [session_worktree] [nodetail]
 # Steps before review_tests complete (detail skipped with "nodetail"), after write_code pending.
 rr_state() {

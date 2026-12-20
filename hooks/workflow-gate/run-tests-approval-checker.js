@@ -47,4 +47,4 @@ function checkUnobservedApproval(stepState, { repoDir, docsOnly }) {
   return { action: "pass" };
 }
 
-module.exports = { checkUnobservedApproval };
+module.exports = { checkUnobservedApproval, REAPPROVE };

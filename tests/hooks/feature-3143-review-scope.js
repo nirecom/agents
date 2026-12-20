@@ -1,7 +1,7 @@
 "use strict";
 // Tests: hooks/workflow-gate/review-tests-evidence.js, hooks/workflow-state/review-tests-reopen.js, hooks/workflow-gate/review-tests-checker.js, bin/select-review-scope.js, hooks/workflow-gate/review-scope-delta.js
 // Tags: TL2, review-tests, review-scope, detail-hash, fingerprint, reopen, commit-gate, real-git, scope:issue-specific, issue-3143
-// #3143 S6: the review scope is the staged tests plus the detail-plan hash (manifest v2). An
+// #3143 S6: the review scope is the staged tests plus the detail-plan hash (manifest v3). An
 // impl-only change leaves review_tests fresh; a test or detail change makes it stale, which the
 // write_code reopen (review_tests -> pending) and the commit gate (block) both act on. A complete
 // detail step whose plan cannot be read fails closed (fingerprint-unavailable); a v1 record is missing.
@@ -29,6 +29,7 @@ const { decideReviewScope } = require(path.join(ROOT, "hooks", "workflow-gate", 
 const stateIo = require(path.join(ROOT, "hooks", "workflow-state", "state-io.js"));
 const { appendEvents } = require(path.join(ROOT, "hooks", "workflow-state", "state-io", "events.js"));
 const CLI = path.join(ROOT, "bin", "select-review-scope.js");
+const { seedManifest, manifestOf } = require(path.join(ROOT, "tests", "lib", "review-scope-fixture.js"));
 
 const INHERIT = { origin: "session-inherit", provenance: "backfilled" };
 const HEX16 = /^[0-9a-f]{16}$/;
@@ -74,7 +75,7 @@ function fixture(files, { detail = null, detailBody = null } = {}) {
   const record = () => {
     const m = manifest();
     assert.strictEqual(m.ok, true, JSON.stringify(m));
-    return { v: 2, files: m.files, detail: m.detail };
+    return manifestOf(m);
   };
   return { repo, sid, change, manifest, current, record };
 }
@@ -165,7 +166,7 @@ test("a complete detail step with an absent or unreadable plan blocks with finge
   for (const [label, fx] of [["absent", absent], ["directory", dir]]) {
     assert.deepStrictEqual(fx.manifest(), { ok: false, error: "detail-unreadable" }, label);
     assert.strictEqual(fx.current().ok, false, label);
-    assert.deepStrictEqual(gate(fx, { v: 2, files: {}, detail: "none" }), { action: "block", reason: "fingerprint-unavailable" }, label);
+    assert.deepStrictEqual(gate(fx, seedManifest({})),{ action: "block", reason: "fingerprint-unavailable" }, label);
   }
 });
 test("no sessionId is detail-unreadable", () => {

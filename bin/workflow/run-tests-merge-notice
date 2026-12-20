@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+"use strict";
+// bin/workflow/run-tests-merge-notice (#3193 D6)
+// Run right after the default branch is merged into the branch (/merge-to-main MM-3). A run_tests
+// completed by the user's approval of an unobserved base is bound to the HEAD it was given at, so
+// the merge commit needs a new run and approval; this CLI says so before the commit gate does.
+//
+// Usage: run-tests-merge-notice --session <sid>
+// Prints one `NOTICE=<text>` line when run_tests's completion_basis is baseline-unobserved, and
+// nothing otherwise (another basis, run_tests not complete, no state file). Read-only.
+// Exit: 0; 1 on a usage error or a malformed session id.
+
+const fs = require("fs");
+const path = require("path");
+
+const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
+const USAGE = "run-tests-merge-notice --session <sid>";
+const HOOKS = path.join(__dirname, "..", "..", "hooks");
+
+function die(msg) {
+  process.stderr.write(`run-tests-merge-notice: ${msg}\n${USAGE}\n`);
+  process.exit(1);
+}
+
+function parse(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] !== "--session") die(`unknown argument: ${argv[i]}`);
+    if (i + 1 >= argv.length) die("--session needs a value");
+    o.session = argv[++i];
+  }
+  // The session id becomes a path under the workflow directory: `..` must never reach a path join.
+  if (!o.session || !SESSION_ID_RE.test(o.session)) die("--session is required and must match /^[A-Za-z0-9_-]+$/");
+  return o;
+}
+
+function main() {
+  const { session } = parse(process.argv.slice(2));
+  const io = require(path.join(HOOKS, "workflow-state", "state-io"));
+  if (!fs.existsSync(io.getStatePath(session))) return;
+  const st = io.readState(session);
+  const rt = st && st.steps && st.steps.run_tests;
+  const { BASELINE_UNOBSERVED_BASIS } = require(path.join(HOOKS, "lib", "run-tests-completion-note"));
+  if (!rt || rt.status !== "complete" || rt.completion_basis !== BASELINE_UNOBSERVED_BASIS) return;
+  const { REAPPROVE } = require(path.join(HOOKS, "workflow-gate", "run-tests-approval-checker"));
+  process.stdout.write(`NOTICE=run_tests was approved without a base observation, and that approval holds only on the HEAD ` +
+    `it was given at; the merge moved HEAD, so the commit gate will refuse it. ${REAPPROVE}\n`);
+}
+
+main();

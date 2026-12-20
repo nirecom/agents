@@ -39,7 +39,7 @@ check_not_contains() { if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1" "d
 # Freshness answers no-tests (fresh) when 0 test files are staged, so every
 # fixture stages tests/x.sh plus hooks/impl.js. Since #3143 the scope is the staged
 # tests plus the session's detail plan: the seed completes detail and writes its plan at
-# the owned path, and a recorded manifest is {v:2, files, detail:DETAIL_HASH}.
+# the owned path, and a recorded manifest is {v:3, head, files, detail:DETAIL_HASH}.
 DETAIL_BODY='# detail fixture'
 DETAIL_HASH="$(node -e "process.stdout.write(require('crypto').createHash('sha256').update(process.argv[1] + '\n').digest('hex').slice(0,16))" "$DETAIL_BODY")"
 export DETAIL_BODY
@@ -147,16 +147,21 @@ events_snapshot() { run_with_timeout 60 node -e "$RAW_JS" "$1" snap; }
 events_count() { run_with_timeout 60 node -e "$RAW_JS" "$1" count; }
 rt_snapshot() { run_with_timeout 60 node -e "$RAW_JS" "$1" rt; }
 WC_CMD='echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"'
-OLD_MANIFEST="{\"v\":2,\"files\":{\"tests/x.sh\":\"oldoid\"},\"detail\":\"$DETAIL_HASH\"}"
+# The seed format is tests/lib/review-scope-fixture.js's (#3193 D1). OLD_MANIFEST is a stale record that no
+# repository backs (its head is the fixture's FIXED_HEAD).
+RSF_JS="$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/review-scope-fixture.js")"
+OLD_MANIFEST="$(run_with_timeout 30 node "$RSF_JS" seed '{"tests/x.sh":"oldoid"}' "$DETAIL_HASH")"
 
-# make_repo <dir>: repo with tests/x.sh and hooks/impl.js staged; sets TESTS_OID.
+# make_repo <dir>: repo with tests/x.sh and hooks/impl.js staged; sets TESTS_OID and TESTS_HEAD.
 make_repo() {
   rr_repo "$1"
   rr_stage "$1" tests/x.sh "echo x"
   rr_stage "$1" hooks/impl.js "impl"
   TESTS_OID="$(rr_oid "$1" tests/x.sh)"
+  TESTS_HEAD="$(git -C "$1" rev-parse HEAD 2>/dev/null)"
 }
-manifest_json() { printf '{"v":2,"files":{"tests/x.sh":"%s"},"detail":"%s"}' "$1" "$DETAIL_HASH"; }
+# manifest_json <oid>: the record of tests/x.sh at <oid>, taken at the last make_repo's HEAD.
+manifest_json() { run_with_timeout 30 node "$RSF_JS" seed "{\"tests/x.sh\":\"$1\"}" "$DETAIL_HASH" "${TESTS_HEAD:-}"; }
 # reopen_via_sentinel <sid> <repo> <extra-rt-fields>: complete with the reviewed manifest,
 # then write_code re-stages tests/x.sh and its real completion sentinel reopens review_tests.
 reopen_via_sentinel() {
