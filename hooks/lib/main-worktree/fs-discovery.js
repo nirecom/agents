@@ -22,6 +22,15 @@ function isDir(p) {
   }
 }
 
+function lstatOrNull(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch (e) {
+    if (e && e.code === "ENOENT") return null;
+    throw e;
+  }
+}
+
 function commonOfGitlink(dotGitFile) {
   let text;
   try {
@@ -66,9 +75,27 @@ function commonDirByFs(dir) {
   }
 }
 
+// checkoutAbsentByFs(dir) -> true only when <dir> is surely outside git: no discovery env, an existing absolute
+// dir, and no `.git` (dir or file) nor bare marker (HEAD + objects) in it or any parent (#3283); false otherwise.
+function checkoutAbsentByFs(dir) {
+  try {
+    if (DISCOVERY_ENV.some((name) => typeof process.env[name] === "string" && process.env[name] !== "")) return false;
+    if (typeof dir !== "string" || dir.trim() === "") return false;
+    const abs = path.normalize(toNative(dir.trim()));
+    if (!path.isAbsolute(abs) || !isDir(abs)) return false;
+    for (let cur = abs; ; cur = path.dirname(cur)) {
+      if (fs.existsSync(path.join(cur, "HEAD")) && isDir(path.join(cur, "objects"))) return false;
+      if (lstatOrNull(path.join(cur, ".git")) !== null) return false;
+      if (path.dirname(cur) === cur) return true;
+    }
+  } catch (_e) {
+    return false;
+  }
+}
+
 function mainWorktreeOfByFs(dir) {
   const common = commonDirByFs(dir);
   return common === null ? null : acceptMainWorktree(common);
 }
 
-module.exports = { mainWorktreeOfByFs, commonDirByFs };
+module.exports = { mainWorktreeOfByFs, commonDirByFs, checkoutAbsentByFs };
