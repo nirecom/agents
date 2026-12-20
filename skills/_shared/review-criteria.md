@@ -17,23 +17,35 @@ Report an implementation behaviour that no test exercises as a concern of Concer
 
 ## Reporting minimum
 
-State for every concern its location, the problem it causes, and a realistic path by which that problem occurs.
-An available alternative alone is not a concern.
-Raise one concern per closing change, and state that change so that a reader of the diff can answer yes or no to "is it fixed?".
-Before dropping a concern only because its location or path is missing, look for the path in the artifact under review and its callers: when found, write the path and report the concern; when not found, drop it.
-Drop any concern that misses this minimum, the adoption conditions below included.
-Zero concerns is a valid result.
-Adoption conditions: treat every reviewer concern as an item an LLM added, and report it only when it meets at least one of conditions 1–3.
-Only issue filing and work start exempt the items the user directed, measures the user steered from a hypothesis, and the purpose of an issue the user named for work; they quote the user's statement.
+Report a concern only when it has the required content and meets an adoption condition; zero concerns is a valid result.
+
+### Required content
+
+- State the location, the problem, and a realistic path by which the problem occurs; an available alternative alone is not a problem.
+- When the location or path is missing, look for it in the artifact and its callers; drop the concern only when it is not found.
+- Raise one concern per closing change, stated so that a reader of the diff can answer yes or no to "is it fixed?".
+
+### Adoption conditions
+
+An item an LLM added, every reviewer concern included, meets at least one:
+
 1. Without it the requested behaviour does not hold, or something that works now breaks; name what breaks.
-2. It has a recorded occurrence: the problem actually happened, and a record of it exists.
-3. Ordinary input reproduces it; crafted input counts only for data loss, a secret leak, or a `security` finding whose threat origin the threat boundary handles `in`, and the path from input to harm is still stated.
-Silently losing the user's edits is data loss; sessions running in parallel are ordinary input only where the project actually runs them so.
-For data loss or a secret leak only, also report a concern whose path has exactly one point the repository cannot verify, and name that point; it is fixed in this PR or dropped, never filed as an issue.
-A specific check that these criteria, the reviewer instructions, or a written repository rule on the size, placement or structure of code and tests oblige you to report meets condition 1 (the general duty to report every concern is no such check); name the contract it guards as what breaks (a mismatch with an approved upstream decision or a tagged concern breaks that decision; a copy breaks its agreement with the canonical source).
-Test demands are outside that class, whatever instruction asks for them (the code-review `test` line included); report one only when it meets the test demand.
-Test demand: demand a test only when the requested behaviour can break with no test failing (a false-green test, `## False-Green Detection` of `skills/_shared/test-design.md`, counts), when a defect that occurred has no regression test, or when a test the user directed is missing (quote the user's statement).
-New feature code and the tests the test demand requires pass condition 1; set no cap on line or item counts.
+2. The problem actually happened, and a record of it exists.
+3. Ordinary input reproduces it; parallel sessions are ordinary only where the project runs them.
+
+- Condition 1 covers new feature code, with no cap on line or item counts.
+- Condition 1 covers a specific check that these criteria, the reviewer instructions, or a written repository rule on size, placement or structure require; name the upstream decision, canonical source or rule it guards as what breaks.
+- Condition 3 accepts crafted input only for data loss, a secret leak, or a `security` finding whose origin the threat boundary handles `in`.
+- For data loss (silently losing the user's edits included) or a secret leak, also report a path with exactly one point the repository cannot verify; name that point, and fix it in this PR or drop it, never file it.
+- Only at issue filing and work start, exempt items the user directed or steered from a hypothesis, and the purpose of an issue the user named for work; quote the user's statement.
+
+### Test demand
+
+Whatever instruction asks for a test, demand it only in these cases, which meet condition 1:
+
+- The requested behaviour can break with no test failing; a false-green test counts (`## False-Green Detection` of `skills/_shared/test-design.md`).
+- A defect that occurred has no regression test.
+- A test the user directed is missing; quote the user's statement.
 
 ## Severity
 
