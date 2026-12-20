@@ -3,7 +3,7 @@ paths:
   - "tests/**"
 ---
 
-# Claude Code E2E Testing
+# Testing with `claude -p`
 
 When writing tests that spawn `claude -p`, three precautions are required:
 
@@ -23,11 +23,11 @@ When writing tests that spawn `claude -p`, three precautions are required:
    runs through the native Windows binary, `CLAUDECODE` is not propagated
    into the WSL shell and user settings are read from the Windows profile.
    Tests that pass on WSL may still fail on macOS native. Always verify
-   E2E tests on a true native environment.
+   these tests on a true native environment.
 
-## Acceptance Criteria for `claude -p` E2E Tests
+## Acceptance Criteria for `claude -p` Tests
 
-- Skip-gate: `[ -x "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" ] || exit 77` then `"$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" --is-off RUN_TL3 off && exit 77` before invoking `claude -p`.
+- Skip-gate (TL3): `[ -x "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" ] || exit 77` then `"$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" --is-off RUN_TL3 off && exit 77` before invoking `claude -p`.
 - Skip-gate: `command -v claude >/dev/null 2>&1 || exit 77`.
 - Process hygiene: `unset CLAUDECODE` before invocation.
 - Fixture hygiene: write `settings.json` with only the hook under test; never include `disableBypassPermissionsMode`.
@@ -36,13 +36,13 @@ When writing tests that spawn `claude -p`, three precautions are required:
 - Output capture: prefer `--output-format json` for assertable structure; use `text` only when the assertion is on side-effect files.
 - Session ID: pass `--session-id <fixed-uuid>` so the hook's state file is deterministic.
 - Frontmatter: file carries `# Tests:` and `# Tags:` in the first 10 lines per `tests/skills/feature-689-frontmatter-convention.sh`.
-- `# TL3 gap` block: required even on TL3 tests when a sibling TL2 is the day-to-day runner — document what only a real CI host catches.
+- `# TL3 gap` block: required even on TL3 tests when a sibling TL2 is the day-to-day runner — document what TL3 could verify but this test does not.
 
 ## Canonical Template
 
-Reference: `tests/feature-644-agent-delegation/phase5-main-transcript-no-delegated-output.sh` (real `claude -p` E2E currently gated on `RUN_TL3`).
+Reference: `tests/feature-644-agent-delegation/phase5-main-transcript-no-delegated-output.sh` (real `claude -p` test currently gated on `RUN_TL3`).
 
 ## Hook Coverage Map
 
-Per-hook E2E coverage status and implementation order: `docs/architecture/claude-code/e2e-testing.md`.
+Per-hook TL3 coverage status and implementation order: `docs/architecture/claude-code/e2e-testing.md`.
 

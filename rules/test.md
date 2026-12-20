@@ -59,7 +59,7 @@ Keep the budget's HARD below the kill limit, so the design budget fires before t
 
 See [test/macos-timeout.md](test/macos-timeout.md) for the portable `run_with_timeout` wrapper (macOS-compatible).
 
-## Claude Code E2E Testing
+## Testing with `claude -p`
 
 See [test/claude-e2e.md](test/claude-e2e.md) for precautions when spawning `claude -p` in tests.
 
@@ -67,26 +67,37 @@ See [test/claude-e2e.md](test/claude-e2e.md) for precautions when spawning `clau
 
 See [test/installer.md](test/installer.md) for silent installer test patterns (async completion, variable install paths, silent failure, idempotency).
 
-## Test Layer Selection (TL1 / TL2 / TL3 / TL4)
+## Test Layer Selection (TL1 … TL5)
 
 Layer tokens are prefixed `TL` (Test Layer) so they are greppable without colliding with the local `L1:`/`L2:`/`L3:` case labels that individual test scripts use as within-file scenario markers.
 
-Two axes are separated here (do not conflate them): **substrate fidelity** (how real the environment is) rises TL1→TL2→TL3; **pipeline scope** (how much of the pipeline one run exercises) is what distinguishes TL3 (single component/seam) from TL4 (whole pipeline).
+Each layer makes real something the layers below fake or lack, so it catches failures on which their tests stay green.
+Choose the layer from the failure to catch, not from the size or kind of the component:
 
-| Layer | Definition | When required |
-|---|---|---|
-| TL1 | Unit / narrow integration with mocked I/O | Default for pure logic |
-| TL2 | Broad integration: spawns real CLI / writes real files / uses real fixtures, but does not run the full host environment | Default when TL3 cost is prohibitive |
-| TL3 | Real environment exercising a **single component/seam**: one hook via real `claude -p`, one skill, real pwsh / bash shell, real Docker stack, or real installer artifact | Required when the code path is a risk category AND TL2 cannot fail when the single-component path is broken |
-| TL4 | Real environment exercising the **whole pipeline end-to-end** (workflow-init → Final Report, or a named multi-step skill chain) — the only tier that earns the term "E2E" | Required for cross-step / cross-hook integrity that no single-seam TL3 can catch |
+1. Name the failure the check must catch.
+2. List what must be real for the test to go red on that failure.
+3. Put the check in the lowest-numbered layer that provides all of it.
 
-"E2E" is reserved for TL4. A single-hook real-`claude -p` seam test is TL3, not E2E.
+| Layer | What the check needs |
+|---|---|
+| TL1 | The code alone, with I/O mocked (unit / narrow integration) |
+| TL2 | Real CLI, files, and fixtures, but not the full host environment (broad integration) |
+| TL3 | The full host environment, with the worktree alone; e.g. one hook or skill via real `claude -p`, or a session before/after `/compact` or `--resume` |
+| TL4 | A separate evaluation repo writable on GitHub; e.g. workflow-init → Final Report, including PR creation and merge |
+| TL5 | A separate docker / VM / machine; e.g. client - server communication, microservices integration with API |
+
+- Split TL3–TL5 only by the environment the check requires.
+- Repos a test creates under temp (including a local bare remote) and real GitHub reads stay TL3; TL4 applies only when another repo is needed as a GitHub write target.
+- A check whose required environment is available but is not automated yet stays that layer's gap; never push it to a higher layer.
+- Billing does not decide the layer: TL3 and TL4 both use `claude -p`; stop cost with a per-layer switch (default off).
+- Use "E2E" only for a TL4-or-above test that drives multiple steps; one hook run via `claude -p` is not E2E.
 
 ### Test file naming by layer
 
 - **TL1 / TL2** (default, always-run): named by subsystem (`feat-`, `fix-`, `cc-`, `bin-`, `enforce-`, …). No layer prefix. Layer is recorded in `# Tags:`.
-- **TL3 / TL4** (real-environment, `RUN_TL3`-gated): carry a layer prefix — `TL3-<category>-<name>` (e.g. `TL3-hook-workflow-mark`, `TL3-installer-…`), `TL4-<name>` (e.g. `TL4-workflow-…`). The prefix marks the gated expensive tier so it is visible in `ls tests/` and greppable as a group.
-- Never embed an issue number in a TL3/TL4 filename: retire policies key on `feature-<N>` names and would delete permanent coverage after the issue closes.
+- **TL3 / TL4 / TL5** (real-environment, switch-gated): carry a layer prefix — `TL3-<category>-<name>` (e.g. `TL3-hook-workflow-mark`, `TL3-installer-…`), `TL4-<name>` (e.g. `TL4-workflow-…`), `TL5-<name>`. The prefix marks the gated expensive tiers so they are visible in `ls tests/` and greppable as a group.
+- `RUN_TL3` switches TL3 only; the TL4 test switch is decided in #1543; prepare the TL5 switch and runner when the first TL5 test is made.
+- Never embed an issue number in a TL3/TL4/TL5 filename: retire policies key on `feature-<N>` names and would delete permanent coverage after the issue closes.
 
 ### Closest-to-action verification
 
@@ -104,10 +115,12 @@ The authoritative list of risk categories lives in `bin/check-verification-gate.
 |---|---|
 | Pure PS logic, string handling, Pester assertions | `pwsh` on macOS/Linux — required before merge |
 | `$PSNativeCommandUseErrorActionPreference`, `StrictMode`, `Join-Path` separator | `pwsh` on macOS/Linux — covered |
-| Registry, `winget`, `%APPDATA%`, Windows-only APIs | Windows native only — mark as `# TL3 gap` in the test |
+| Registry, `winget`, `%APPDATA%`, Windows-only APIs | Windows native only |
 
-When a `.ps1` change touches Windows-only code and a local verification is impossible, add a `# TL3 gap` block naming what was not run and why. The `pwsh-required` risk category in `bin/check-verification-gate.sh` gates commit for changes that include `.ps1` files.
+Add a `# TL3 gap` block, naming what was not run and why, only for a check the current environment allows but that is not automated or run.
+A check that needs another machine / VM / docker is TL5, not a gap; still write in the test what was not run and why.
+The `pwsh-required` risk category in `bin/check-verification-gate.sh` gates commit for changes that include `.ps1` files.
 
 ### TL4 aspiration
 
-See [test/claude-e2e.md](test/claude-e2e.md) `## Acceptance Criteria for claude -p E2E Tests` for the current real-`claude -p` test contract. Full-pipeline TL4 (workflow-init → Final Report driven through a real TTY) is not implemented; it is a roadmap item tracked in #1543.
+See [test/claude-e2e.md](test/claude-e2e.md) `## Acceptance Criteria for claude -p Tests` for the current real-`claude -p` test contract. Full-pipeline TL4 (workflow-init → Final Report, driven by a script over stream-json) is not implemented; it is a roadmap item tracked in #1543.
