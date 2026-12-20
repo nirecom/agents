@@ -17,11 +17,11 @@ Report an implementation behaviour that no test exercises as a concern of Concer
 
 ## Reporting minimum
 
-Report a concern only when it has the required content and meets an adoption condition; zero concerns is a valid result.
+Report a concern only when it has the required content and meets an adoption condition.
 
 ### Required content
 
-- State the location, the problem, and a realistic path by which the problem occurs; an available alternative alone is not a problem.
+- State the location, the problem, and a realistic path by which the problem occurs.
 - When the location or path is missing, look for it in the artifact and its callers; drop the concern only when it is not found.
 - Raise one concern per closing change, stated so that a reader of the diff can answer yes or no to "is it fixed?".
 
@@ -31,11 +31,9 @@ An item an LLM added, every reviewer concern included, meets at least one:
 
 1. Without it the requested behaviour does not hold, or something that works now breaks; name what breaks.
 2. The problem actually happened, and a record of it exists.
-3. Ordinary input reproduces it; parallel sessions are ordinary only where the project runs them.
+3. Ordinary input reproduces it; crafted input counts only for data loss, a secret leak, or a `security` finding whose origin the threat boundary handles `in`.
 
-- Condition 1 covers new feature code, with no cap on line or item counts.
 - Condition 1 covers a specific check that these criteria, the reviewer instructions, or a written repository rule on size, placement or structure require; name the upstream decision, canonical source or rule it guards as what breaks.
-- Condition 3 accepts crafted input only for data loss, a secret leak, or a `security` finding whose origin the threat boundary handles `in`.
 - For data loss (silently losing the user's edits included) or a secret leak, also report a path with exactly one point the repository cannot verify; name that point, and fix it in this PR or drop it, never file it.
 - Only at issue filing and work start, exempt items the user directed or steered from a hypothesis, and the purpose of an issue the user named for work; quote the user's statement.
 
