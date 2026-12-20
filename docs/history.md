@@ -421,4 +421,8 @@ Changes: #1452 / #1688: Removed about 50 tests that matched prose keywords or li
 
 ### FEATURE: PR #3307 — feature/1940-tl3-tl5-rules-test-md (2026-12-20, 4dfbf869426216cbbf4078459e21d7bc724884df, #3307)
 Background: docs(#1940): define test layers TL3-TL5 by the environment a check re...
-Changes: #1940: TL3, TL4 and TL5 were not defined in rules/test.md, so tests that TL3 could not handle easily were pushed up to TL4; the layers are now split only by the environment the check requires (rules/test.md, rules/test/claude-e2e.md, e2e-testing.md, test-design.md, test-reviewer.md). <!-- compose-doc-append-sentinel: branch=feature/1940-tl3-tl5-rules-test-md pr=#3307 -->
+Changes: #1940: TL3, TL4 and TL5 were not defined in rules/test.md, so tests that TL3 could not handle easily were pushed up to TL4; the layers are now split only by the environment the check requires (rules/test.md, rules/test/claude-e2e.md, e2e-testing.md, test-design.md, test-reviewer.md). <!-- compose-doc-append-sentinel: branch=feature/1940-tl3-tl5-rules-test-md pr=#3307 -->
+
+### FEATURE: PR #3308 — feature/2020-llm (2026-12-20, b7306e0e15f97d474eb35cabfce6cacb9a1608d7, #3308)
+Background: feat(#2020): require adoption conditions for items an LLM adds
+Changes: #2020 (reopen): review concerns, test demands and work items that an LLM adds now have to meet adoption conditions (stated once in `skills/_shared/review-criteria.md` `## Reporting minimum`), applied to issue filing, work start, plan/test/code review and mid-workflow findings; Codex and the CC fallback reviewers receive the same text. Background: reviewer-added items kept growing changes and test volume with no stated bar for adoption. QCD-KPI set v2 adds C3, an observation-only test-to-code line ratio per merged PR. <!-- compose-doc-append-sentinel: branch=feature/2020-llm pr=#3308 -->

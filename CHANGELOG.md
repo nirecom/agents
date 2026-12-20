@@ -588,3 +588,7 @@ Changes: Commits that add a test matching the wording or line count of a prompt 
 ### FEATURE: PR #3307 (2026-12-20)
 Background: docs(#1940): define test layers TL3-TL5 by the environment a check re...
 Changes: Test layers TL1–TL5 are now defined in rules/test.md: TL3–TL5 are chosen only by the environment a check needs.
+
+### FEATURE: PR #3308 (2026-12-20)
+Background: feat(#2020): require adoption conditions for items an LLM adds
+Changes: Reviews and issue filing now drop items an LLM adds on its own unless they guard requested or working behaviour, have actually occurred, or reproduce with ordinary input. QCD-KPI reports the test-to-code line ratio of merged PRs.
