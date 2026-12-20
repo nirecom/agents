@@ -89,7 +89,7 @@ For BUGFIX sessions (`fix/*` branch), tests must be written and run BEFORE the i
 
 ### TL2 fallback — required gap documentation
 
-Test-layer tokens are `TL1`–`TL4` (see `rules/test.md` "Test Layer Selection"); the `TL` prefix avoids collision with the local `L1:`/`L2:` case labels used inside individual test scripts.
+Test-layer tokens are `TL1`–`TL5` (see `rules/test.md` "Test Layer Selection"); the `TL` prefix avoids collision with the local `L1:`/`L2:` case labels used inside individual test scripts.
 
 When you choose TL2 over TL3, you MUST add a `# TL3 gap` block to the test file header documenting what TL3 would additionally verify. Template:
 

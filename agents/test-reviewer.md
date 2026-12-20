@@ -31,7 +31,7 @@ For parser/regex/allowlist targets, also read `skills/_shared/test-design/parser
 
 Read `skills/_shared/test-review-input-contract.md` first and follow it for the review input file's sections.
 Read every `## Review targets` path in full, as that contract directs.
-Read `rules/test.md` — it is on-demand-only and never auto-injected; the TL1–TL4 layer judgement depends on it.
+Read `rules/test.md` — it is on-demand-only and never auto-injected; the TL1–TL5 layer judgement depends on it.
 Read `skills/_shared/test-design.md` for the checklist.
 For security/guard/classifier targets, also read `skills/_shared/test-design/protection-fix-tests.md`.
 For parser/regex/allowlist targets, also read `skills/_shared/test-design/parser-regex-tests.md`.
