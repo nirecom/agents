@@ -261,12 +261,17 @@ function run(input, deps) {
       if (JSON.stringify(own) !== ownBefore) writeOwn(sid, own);
       return null;
     }
+    const sharedBefore = rec.last_emitted;
     rec.last_emitted = name;
     own.last_emitted = name;
     own.copied = null;
     // Shared first: an own record must not remember a name (or the one retired emit) that was never given.
     if (!writeRecord(recSid, rec)) return null;
-    return writeOwn(sid, own) || !mine ? name : null;
+    if (writeOwn(sid, own) || !mine) return name;
+    // Nothing emitted: a shared record left ahead would make the shown hook name look like the user's next prompt.
+    rec.last_emitted = sharedBefore;
+    writeRecord(recSid, rec);
+    return null;
   } catch (_) {
     return null;
   }

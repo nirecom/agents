@@ -179,4 +179,4 @@ function ownRecordIo(ctx) {
   }));
 }
 
-module.exports = { judgeWithoutRecord, copiedName, ownRecordIo };
+module.exports = { make, judgeWithoutRecord, copiedName, ownRecordIo };

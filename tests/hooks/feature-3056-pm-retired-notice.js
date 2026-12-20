@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/pm-session/retired-notice.js, hooks/user-prompt-submit-issue-title/title.js
-// Tags: TL2, scope:issue-specific, issue-3056, pm-level, pm-session, pm-role, retired-notice, fail-open, peer-probe
+// Tags: TL2, scope:issue-specific, issue-3056, pm-level, pm-session, pm-role, retired-notice, fail-open, peer-probe, issue-3283, own-record
 // #3056 p3: a session whose PM moved away (successor_session_id) or ended (archived_at) is told once, on its next prompt,
 // that it is no longer that PM; becoming a PM again clears the mark. The notice rides title.respond().context, which the
 // UPS hook emits as hookSpecificOutput.additionalContext beside the retired session title.
@@ -150,5 +150,49 @@ test("hook process: bad sid and unreadable state still exit 0 with no notice", (
     assert.strictEqual(r.code, 0, brief(r));
     assert.doesNotMatch(r.out, RETIRED_RE, brief(r));
   }
+}));
+caseEnd();
+
+// #3283: with no own record yet, an unwritable own record must not move the shared last_emitted either; otherwise the
+// old hook name still shown matches neither record on the next prompt and is taken for the user's name for good.
+const OR = require("./feature-3056-pm-level-cost/own-record-cases.js");
+const orCtx = { W, P, seed: F.seed, world, patchPm, neutral: V.TMP };
+// blockedFirstEmit(H, s, old) -> the first prompt's name with the own-record path held by a directory, which is then removed.
+function blockedFirstEmit(H, s, old) {
+  H.putShared(s.sid, old);
+  H.customTitle(s.sid, old);
+  fs.mkdirSync(H.ownPath(s.sid), { recursive: true });
+  let first;
+  assert.doesNotThrow(() => { first = H.nameNow(s.sid); });
+  assert.strictEqual(first, null, "a name was returned though the own record was not written");
+  assert.strictEqual(H.RECORD().readRecord(s.sid).last_emitted, old, "the shared last_emitted moved though nothing was emitted");
+  fs.rmSync(H.ownPath(s.sid), { recursive: true, force: true });
+}
+
+caseBegin("own-record-unwritable-keeps-shared", "hooks/user-prompt-submit-issue-title/title.js");
+test("PM without an own record: an unwritable own record leaves the shared name; the next prompt emits the new name", () => world(() => {
+  const H = OR.make(orCtx);
+  const s = H.pmRoot("PM-ow1", { issues: [{ number: 9981 }] });
+  const old = H.nameOf(s.sid);
+  H.addIssue(s.sid, { number: 9982 });
+  assert.notStrictEqual(H.nameOf(s.sid), old, "fixture: the candidate differs from the old hook name");
+  blockedFirstEmit(H, s, old);
+  const n = H.nameNow(s.sid);
+  assert.strictEqual(n, H.nameOf(s.sid), "the old hook name was taken for the user's: auto-update stopped");
+  const o = H.own(s.sid);
+  assert.ok(o && o.last_emitted === n, `own record after the retry: ${JSON.stringify(o)}`);
+}));
+test("retired session without an own record: an unwritable own record leaves the shared name; the next prompt emits the retired name", () => world(() => {
+  const H = OR.make(orCtx);
+  const s = H.pmRoot("PM-ow2");
+  const old = `[PM] PM-ow2: #9983 Old title${P.suffix(s.sid)}`;
+  patchPm(s.sid, { archived_at: ARCHIVED });
+  assert.strictEqual(V.roleOf(s.sid).role, "retired", "fixture: the session is retired");
+  blockedFirstEmit(H, s, old);
+  const n = H.nameNow(s.sid);
+  const want = V.SN().composeSessionName({ kind: "pm", retired: true, name: "PM-ow2", level: "pml1", refs: [], title: P.readPm(s.sid).objective || null, sessionId: s.sid, home: null });
+  assert.strictEqual(n, want, "the old hook name was taken for the user's and given the retired head");
+  const o = H.own(s.sid);
+  assert.ok(o && o.last_emitted === n && o.retired_done === true, `own record after the retry: ${JSON.stringify(o)}`);
 }));
 caseEnd();
