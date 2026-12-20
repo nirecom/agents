@@ -2,13 +2,9 @@
 # Tests: hooks/confirm-forge-target-ownership.js, hooks/confirm-forge-target-ownership/
 # Tags: hook, pre-tool-use, github, gh, ownership, security, scope:issue-specific
 # isolation: inherits-from ../feature-2053-forge-target-ownership.sh
-# Blocks C12 (issue-create SKILL.md Scope) and C14 (marker-bypass contract).
-#
-# WHY C12: #2053's documented path was "run gh issue create --repo OWNER/REPO
-# directly" — the exact command this guard now stops — so the doc change is
-# part of the fix, not decoration. WHY C14: marker-bypass-contract.md is the
-# SSOT for which hooks a .workflow-off marker silences; this pins that the
-# contract SAYS so, while L-1 in cases-r-k-l.sh is its runtime twin.
+# Blocks C14 (settings.json registration) and R3 / R2-C10 (byte and timeout checks).
+# The prose blocks (issue-create SKILL.md Scope, marker-bypass contract) were
+# removed under #1452; L-1 in cases-r-k-l.sh is the runtime check of the marker.
 
 declare -F harness_assert_isolated >/dev/null || . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"  # isolation (#2512): the dispatcher pins first
 harness_assert_isolated
@@ -121,102 +117,9 @@ run_block_c12_c14() {
     fi
 
     echo ""
-    echo "=== C12: skills/issue-create/SKILL.md no longer routes around the guard ==="
+    echo "=== C14: the guard is registered in settings.json ==="
 
-    local SKILL="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/SKILL.md"
-    if [ ! -f "$SKILL" ]; then
-        fail "GAP-C12-0 skills/issue-create/SKILL.md exists" "not found at $SKILL"
-        return
-    fi
-
-    # The Scope section only. A --repo mention elsewhere in the file (the
-    # preflight line, for instance) is a different statement and must survive —
-    # narrowing to Scope is what keeps this from becoming a whole-file grep.
-    local scope
-    scope="$(awk '/^## Scope/{f=1;next} /^## /{f=0} f' "$SKILL")"
-    if [ -z "$scope" ]; then
-        fail "GAP-C12-1 the Scope section is readable" "no '## Scope' section in SKILL.md"
-        return
-    fi
-    if printf '%s' "$scope" | grep -q 'gh issue create --repo'; then
-        fail "GAP-C12-1 Scope no longer sends cross-repo users straight to gh issue create --repo" \
-             "the bare-command instruction is still there"
-    else
-        pass "GAP-C12-1 Scope no longer sends cross-repo users straight to gh issue create --repo"
-    fi
-    if printf '%s' "$scope" | grep -qi 'directly'; then
-        fail "GAP-C12-2 Scope no longer says to run it directly" "'directly' still present in Scope"
-    else
-        pass "GAP-C12-2 Scope no longer says to run it directly"
-    fi
-
-    # Removing the sentence is only half the fix: the reader still needs to be
-    # told what to do instead, or the doc has a hole where the route used to be.
-
-    # Round-2 C12: the previous form matched a bare occurrence of "ownership",
-    # "confirm" or "approval" anywhere in Scope. "No ownership check is needed"
-    # satisfied that, and so would the word "confirm" in an unrelated sentence —
-    # the assertion could not fail for the defect it was written to catch. What
-    # the reader needs is an AFFIRMATIVE instruction, so that is what is asserted.
-    local aff
-    aff="$(printf '%s\n' "$scope" \
-           | grep -Ei '(confirm|verif|prov)[a-z]*[^.]{0,80}(owner|ownership)' \
-           | grep -Evi '(do not|does not|never|no need|not required|without|unless)')"
-    if [ -n "$aff" ]; then
-        pass "GAP-C12-3a Scope carries an affirmative 'confirm ownership' instruction"
-    else
-        fail "GAP-C12-3a Scope carries an affirmative 'confirm ownership' instruction" \
-             "no un-negated line in Scope requires ownership to be confirmed"
-    fi
-    # The instruction has to be about THIS action, and ordered before it. A line
-    # requiring ownership confirmation for something else, or after the issue is
-    # already filed, documents a route that does not exist.
-    if printf '%s' "$aff" | grep -Eqi '(cross-repo|another repo|other repos|OWNER/REPO|issue)' \
-       && printf '%s' "$aff" | grep -Eqi '(before|first|prior to)'; then
-        pass "GAP-C12-3b and it applies to cross-repo issue creation, BEFORE the issue is filed"
-    else
-        fail "GAP-C12-3b and it applies to cross-repo issue creation, BEFORE the issue is filed" \
-             "the affirmative line does not tie ownership confirmation to filing a cross-repo issue first: ${aff:-<none>}"
-    fi
-    # And the rest of the file must keep working: --repo is still the right flag
-    # for the preflight call, so a blanket deletion would break the skill.
-    if grep -q -- '--repo OWNER/REPO' "$SKILL"; then
-        pass "GAP-C12-4 the preflight --repo instruction elsewhere in the file survived"
-    else
-        fail "GAP-C12-4 preflight --repo instruction" \
-             "--repo OWNER/REPO was removed from the whole file, not just from Scope"
-    fi
-
-    echo ""
-    echo "=== C14: the guard is registered in the marker-bypass contract ==="
-
-    local CONTRACT="$SCRIPT_CHECKOUT_ROOT/docs/architecture/claude-code/marker-bypass-contract.md"
-    if [ ! -f "$CONTRACT" ]; then
-        fail "GAP-C14-0 marker-bypass-contract.md exists" "not found at $CONTRACT"
-        return
-    fi
-    local row
-    row="$(grep -F 'hooks/confirm-forge-target-ownership.js' "$CONTRACT" | head -1)"
-    if [ -z "$row" ]; then
-        fail "GAP-C14-1 the guard has a row in the honoring-hooks table" \
-             "no hooks/confirm-forge-target-ownership.js line in the contract"
-        fail "GAP-C14-2 it honors neither .workflow-off nor .worktree-off" "row absent"
-        fail "GAP-C14-3 the row is a PreToolUse row" "row absent"
-        return
-    fi
-    pass "GAP-C14-1 the guard has a row in the honoring-hooks table"
-    # Both marker columns must read No. A Yes in either column would contradict
-    # L-1, which asserts at runtime that the marker does not silence the guard.
-    local cols
-    cols="$(printf '%s' "$row" | awk -F'|' '{gsub(/ /,"",$4); gsub(/ /,"",$5); print $4 "," $5}')"
-    assert_eq "GAP-C14-2 it honors neither .workflow-off nor .worktree-off" "No,No" "$cols"
-    if printf '%s' "$row" | grep -qF 'PreToolUse'; then
-        pass "GAP-C14-3 the row records it as a PreToolUse hook"
-    else
-        fail "GAP-C14-3 the row records it as a PreToolUse hook" "layer column is not PreToolUse: $row"
-    fi
-
-    # Registration in settings.json is what makes the contract row true. The TL3
+    # Registration in settings.json is what makes the guard run. The TL3
     # sibling exercises it live; this is the static half, and it is the assertion
     # that fails first if the hook is written but never wired.
     local SETTINGS="$SCRIPT_CHECKOUT_ROOT/settings.json"

@@ -9,10 +9,12 @@ const R = require("../registry");
 const S = require("../source");
 const { codeLines } = require("../language-match/case-addition");
 const K = require("./kinds");
+const PR = require("../prose-read");
 
 const EXCLUDED = /^tests\/(_archive|lib)\//;
 const GROUP = {
   lmHeader: "lm", lmCase: "lm", lmAddition: "lm", cmMarkerless: "cm", cmMalformed: "cm", fmHarnessless: "fm", fmSelfImpl: "fm",
+  prRead: "pr",
 };
 
 const isSource = (r) => (r.status === "D" || r.status === "M") && r.path.startsWith("tests/") && !EXCLUDED.test(r.path);
@@ -93,6 +95,9 @@ function createPool({ root, rows, headOf, afterOf, merging }) {
       if (r.harnessless) slot("fmHarnessless", src.lang).set("", 1);
       for (const [key, n] of r.selfImpl) add("fmSelfImpl", src.lang, key, n);
     },
+    pr: (src) => {
+      for (const [key, n] of K.pr(src)) add("prRead", src.lang, key, n);
+    },
   };
   const build = (kind) => {
     const group = GROUP[kind];
@@ -160,4 +165,13 @@ function subtractCaseMarkers(j, pool, rel) {
   return { ...j, lines, high: lines.some((l) => !l.err && /^HIGH:/.test(l.text)) };
 }
 
-module.exports = { createPool, caseMarkerExcused, subtractCaseMarkers };
+// subtractProseRead(j, pool, rel) — prose-read.js judge() output without the findings whose
+// (tail, code) a move source lost, the earlier lines first.
+function subtractProseRead(j, pool, rel) {
+  if (!pool || !j.high) return j;
+  const m = supportedMatch(rel);
+  const lang = m ? m.id : null;
+  return PR.report(j.rel, j.findings.filter((f) => !pool.take("prRead", lang, PR.keyOf(f), 1)));
+}
+
+module.exports = { createPool, caseMarkerExcused, subtractCaseMarkers, subtractProseRead };

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2814-plan-hierarchy-prompts.sh
-# Tests: bin/review-plan-codex, bin/lib/codex-core.sh,bin/lib/review-plan-codex/hierarchy.sh, bin/lib/review-plan-codex/prompts.sh, bin/lib/review-plan-codex/prompts-review-only.sh, skills/_shared/priority-hierarchy/core.md, agents/detail-reviewer/concern-identifiers.md, agents/outline-reviewer/concern-identifiers.md
+# Tests: bin/review-plan-codex, bin/lib/codex-core.sh,bin/lib/review-plan-codex/hierarchy.sh, bin/lib/review-plan-codex/prompts.sh, bin/lib/review-plan-codex/prompts-review-only.sh, skills/_shared/priority-hierarchy/core.md
 # Tags: TL2, codex, review, planning, priority-hierarchy, fail-closed, prompt, issue-2814, scope:issue-specific, pwsh-not-required
 # #2814 T1-T3: every plan-review prompt carries the plan step hierarchy (core.md inside
 # [PLAN STEP HIERARCHY START]/[... END], the reviewed artifact, the context nonce) before the
@@ -197,15 +197,6 @@ run_plan "$TREE/bin/review-plan-codex" outline-plan "$cap"
 ck "row-missing: outline-plan, whose row is present, still reviews" "## Codex Review: PERFORMED called" "$(header_of) $(called "$cap")"
 case_end
 
-case_begin "cc-reviewers-round2-confirm-only" "agents/detail-reviewer/concern-identifiers.md"
-for f in agents/detail-reviewer/concern-identifiers.md agents/outline-reviewer/concern-identifiers.md agents/outline-reviewer.md; do
-  ck "$f: Round 2+ is limited to confirming fixes" "yes" \
-    "$(grep -i -E 'round 2' "$SCRIPT_CHECKOUT_ROOT/$f" | grep -qiE 'only (confirm|check)[^.]*(fixed|resolved)' && printf yes || printf no)"
-  ck "$f: Round 2+ still forbids new concerns" "yes" \
-    "$(grep -qiE 'no new concerns|not introduce new concerns|introducing a new concern is prohibited' "$SCRIPT_CHECKOUT_ROOT/$f" && printf yes || printf no)"
-done
-case_end
-
 # T8 / detail 6-1: the plan-review preamble, called directly from codex-core.sh.
 CORE_LIB="$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-core.sh"
 # preamble <function> <args...> — sets PRE_OUT (stdout, CR stripped) and PRE_RC (its exit).
@@ -305,15 +296,11 @@ case_end
 # both files; round 2 returns an unresolved concern under the same ID; the round 1 tag sentence
 # points at the tag.md criteria. These read the prompts the round1-* / round2-* cases captured.
 CAUSES="$DEVIATIONS upstream-conflict upstream-gap wording-only upstream-infeasible"
-CORE_SRC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/priority-hierarchy/core.md"
-TAG_SRC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/priority-hierarchy/tag.md"
 # hier_block <file> / outside_hier <file> — the lines inside / outside the hierarchy delimiters.
 hier_block() { awk '/^\[PLAN STEP HIERARCHY START\]/{on=1} on{print} /^\[PLAN STEP HIERARCHY END\]/{on=0}' "$1" 2>/dev/null | tr -d '\r'; }
 outside_hier() { awk '/^\[PLAN STEP HIERARCHY START\]/{on=1} !on{print} /^\[PLAN STEP HIERARCHY END\]/{on=0}' "$1" 2>/dev/null | tr -d '\r'; }
 # same_id_count — stdin lines naming both "Cn: unresolved" and "same" (case-insensitive).
 same_id_count() { awk '{l=tolower($0)} index(l,"cn: unresolved") && index(l,"same"){c++} END{print c+0}'; }
-# md_section <file> <heading> — the body under the exact H2 heading up to the next H2.
-md_section() { awk -v h="$2" '$0==h{on=1; next} on && /^## /{exit} on{print}' "$1" 2>/dev/null | tr -d '\r'; }
 
 case_begin "same-id-count-helper-selftest" "bin/lib/review-plan-codex/hierarchy.sh"
 ck "selftest: a same-ID line counts" "1" "$(printf -- '- Return it as Cn: unresolved under the same ID.\nother\n' | same_id_count)"
@@ -336,22 +323,6 @@ for f in $FORMATS; do
   ck "$f r1: the hierarchy block still carries the Format table row" "yes" \
     "$(printf '%s\n' "$blk" | grep -qE "^\|[[:space:]]*\`?$f\`?[[:space:]]*\|" && printf yes || printf no)"
 done
-case_end
-
-case_begin "tag-md-split-from-core" "skills/_shared/priority-hierarchy/core.md"
-ck "tag.md: the sibling file exists" "yes" "$([ -f "$TAG_SRC" ] && printf yes || printf no)"
-ck "tag.md: has a Tag format heading" "yes" "$(grep -qE '^#+ .*Tag format' "$TAG_SRC" 2>/dev/null && printf yes || printf no)"
-ck "tag.md: has a Recommend criteria heading" "yes" "$(grep -qE '^#+ .*Recommend criteria' "$TAG_SRC" 2>/dev/null && printf yes || printf no)"
-ck "tag.md: names upstream-infeasible" "yes" "$(grep -qF 'upstream-infeasible' "$TAG_SRC" 2>/dev/null && printf yes || printf no)"
-ck "tag.md: a Recommend rule ties a same-cycle A to a returned unresolved" "yes" \
-  "$(awk '{l=tolower($0)} index(l,"cycle") && index(l,"unresolved"){c++} END{exit !c}' "$TAG_SRC" 2>/dev/null && printf yes || printf no)"
-ck "core.md: references priority-hierarchy/tag.md" "yes" "$(grep -qF 'tag.md' "$CORE_SRC" && printf yes || printf no)"
-ck "core.md: no ## Tag format section remains" "0" "$(grep -c -x -F '## Tag format' "$CORE_SRC" || true)"
-ck "core.md: no ## Recommend criteria section remains" "0" "$(grep -c -x -F '## Recommend criteria' "$CORE_SRC" || true)"
-ck "core.md: the tag format line is no longer in core" "0" "$(grep -c -F 'cause=<cause>' "$CORE_SRC" || true)"
-ck "core.md: keeps the ## Format table section" "1" "$(grep -c -x -F '## Format table' "$CORE_SRC" || true)"
-ck "core.md: Round split returns an unresolved concern under the same ID" "yes" \
-  "$([ "$(md_section "$CORE_SRC" '## Round split' | same_id_count)" -ge 1 ] && printf yes || printf no)"
 case_end
 
 case_begin "round2-same-id-unresolved-four-formats" "bin/lib/review-plan-codex/hierarchy.sh"

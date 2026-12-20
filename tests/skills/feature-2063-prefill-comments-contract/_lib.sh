@@ -58,17 +58,6 @@ printf '%s' '{"version":3,"session_id":"pfc","phase":"write-context"}' > "$TMPD/
 skill_line() {  # <label, e.g. B1> — the single `- **B1.**` line, or empty
     grep -m1 -F -- "- **$1.**" "$SKILL" 2>/dev/null || true
 }
-path_b_section() {  # the `#### Path B` block, up to the next `#### ` heading
-    node -e '
-const fs = require("fs");
-const lines = fs.readFileSync(process.argv[1], "utf8").split("\n");
-const i = lines.findIndex((l) => /^#### Path B\b/.test(l));
-if (i < 0) { process.stdout.write(""); process.exit(0); }
-let j = i + 1;
-while (j < lines.length && !/^#### /.test(lines[j])) j++;
-process.stdout.write(lines.slice(i, j).join("\n"));
-' "$SKILL"
-}
 # A SKILL.md step line starts with `- `, which node would read as its own option, so
 # every line handed to node travels in the environment rather than in argv.
 extract_cmd() {  # <line> — the backtick span naming render-issue-comments

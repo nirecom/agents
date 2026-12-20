@@ -113,8 +113,6 @@ if [ -e "$SCRIPT_CHECKOUT_ROOT/agents/skip-verifier.md" ]; then
 else
     pass "W7-08: agents/skip-verifier.md is retired"
 fi
-PSJ_TOOLS="$(sed -n '2,/^---/{/^tools:/p}' "$SCRIPT_CHECKOUT_ROOT/agents/plan-skip-judge.md" 2>/dev/null | head -1)"
-assert_eq "W7-08b: agents/plan-skip-judge.md exposes Read only (no CodeGraph tool)" "tools: Read" "${PSJ_TOOLS:-<absent>}"
 
 # W10 — the shared policy the nine pointers resolve to. W7-c only proves the pointer
 # is spelled; a pointer at a file that does not exist, or at an empty stub, hands nine
@@ -131,59 +129,6 @@ elif [ ! -s "$USAGE_ABS" ]; then
 else
     pass "W10-00: $USAGE_REL exists and is non-empty ($(wc -c < "$USAGE_ABS" | tr -d ' ') bytes)"
 fi
-
-# The tool name is the one string that must be spelled exactly — a typo here exposes
-# nine agents to a name no MCP server answers to.
-assert_contains "W10-01" "$USAGE_REL" "mcp__codegraph__codegraph_explore"
-
-# W10-02..04 assert the substance, not the section labels. A heading search passes on a
-# heading with an empty body, on a truncated sentence, and on an instruction reversed
-# into its opposite — all three ship nine agents a policy that says nothing or says the
-# wrong thing. Each row therefore requires several concepts to co-occur inside ONE
-# section (a section starts at a heading or a numbered item), so the terms cannot be
-# satisfied by scattering them across unrelated sentences. Matching is case-folded and
-# each concept is an alternation, so wording stays the author's choice; only the
-# contract is fixed.
-# assert_policy_section <name> <rel> <why> <re1> <re2> [re3] [re4]
-assert_policy_section() {
-    local name="$1" rel="$2" why="$3"; shift 3
-    local abs="$SCRIPT_CHECKOUT_ROOT/$rel"
-    if [ ! -f "$abs" ]; then
-        fail "$name: $rel is absent" "$why"
-        return
-    fi
-    local hits
-    hits="$(awk -v r1="${1:-}" -v r2="${2:-}" -v r3="${3:-}" -v r4="${4:-}" '
-        function check(rec) {
-            if (rec == "") return
-            if (r1 != "" && rec !~ r1) return
-            if (r2 != "" && rec !~ r2) return
-            if (r3 != "" && rec !~ r3) return
-            if (r4 != "" && rec !~ r4) return
-            n++
-        }
-        /^[[:space:]]*(#+[[:space:]]|[0-9]+\.[[:space:]])/ { check(rec); rec = "" }
-        { rec = rec "\n" tolower($0) }
-        END { check(rec); print n + 0 }
-    ' "$abs" 2>/dev/null || true)"
-    if [ "${hits:-0}" -ge 1 ]; then
-        pass "$name: $rel states this contract inside one section"
-    else
-        fail "$name: $rel has no single section carrying all of /${1:-}/ /${2:-}/ /${3:-}/ /${4:-}/" "$why"
-    fi
-}
-
-assert_policy_section "W10-02" "$USAGE_REL" \
-    "projectPath pointing at main is the one failure mode that returns a plausible answer instead of an error; a policy that names the parameter without that warning leaves nine agents planning and reviewing against main" \
-    "projectpath" "worktree" "main" "(silent|quiet|fail|error)"
-
-assert_policy_section "W10-03" "$USAGE_REL" \
-    "with CODEGRAPH=off the tool is absent by design; unless the policy names Read and Grep as the fallback and forbids blocking, absence turns into a stalled agent" \
-    "(absen|unavailable|not available|missing|no index|off)" "read" "grep" "(never block|not block|do not block|fall ?back|fallback)"
-
-assert_policy_section "W10-04" "$USAGE_REL" \
-    "codegraph output is trusted as Read-equivalent; unless the policy says so AND names the flag that overrides it, agents either re-grep everything the index already answered or read nothing when the index is stale" \
-    "(trust|already read)" "grep" "(flag|banner)" "(stale|fresh)"
 
 # W10-05 — the hook nudge and the agent bodies must name the same file. The hook source
 # is read and grepped for the same PTR the agents are held to; a nudge left at the old
@@ -205,19 +150,4 @@ else
     else
         pass "W10-05: hooks/subagent-start.js CODEGRAPH_NUDGE literal contains $USAGE_REL and no legacy path remains"
     fi
-fi
-
-# W10-06 — the ops doc must follow the move too. Its relative links
-# (../../skills/_shared/codegraph-usage.md) contain USAGE_REL as a substring, so one
-# fixed-string check covers both the prose path and the link target; the legacy path
-# must be gone entirely, including inside link targets.
-OPS_DOC_ABS="$SCRIPT_CHECKOUT_ROOT/docs/ops/codegraph.md"
-if [ ! -f "$OPS_DOC_ABS" ]; then
-    fail "W10-06: docs/ops/codegraph.md is absent" "the ops doc pointer cannot be verified"
-elif ! grep -F -q -e "$USAGE_REL" "$OPS_DOC_ABS"; then
-    fail "W10-06: docs/ops/codegraph.md does not contain $USAGE_REL" "the ops doc must point at the relocated policy file"
-elif grep -F -q -e "agents/lib/codegraph-usage.md" "$OPS_DOC_ABS"; then
-    fail "W10-06: docs/ops/codegraph.md still carries the legacy agents/lib/codegraph-usage.md path" "a stale path (prose or relative link) is a dangling pointer"
-else
-    pass "W10-06: docs/ops/codegraph.md contains $USAGE_REL and no legacy path remains"
 fi

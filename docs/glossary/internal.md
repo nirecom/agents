@@ -194,3 +194,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 ### user course correction
 - **Definition**: A user statement of a fact missing from, or contradicting, an approved earlier plan that redirects the work; a CLI copies it from the transcript into a record kept outside the plan body, so the approval hash does not change.
 - **Related**: [skills/_shared/priority-hierarchy/core.md](../../skills/_shared/priority-hierarchy/core.md)
+
+### 採用条件
+- **Definition**: The conditions that decide whether an LLM-added review concern, test demand or work item may be adopted. Used when reporting concerns, filing issues, starting work and rejecting.
+- **Related**: [review-criteria.md](../../skills/_shared/review-criteria.md)

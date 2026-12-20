@@ -3,7 +3,7 @@
 # Tests: skills/workflow-init/SKILL.md, bin/workflow/render-issue-comments
 # Tags: workflow-init, prompt-contract, static-grep, issue-comments, tl2, scope:issue-specific
 
-# W3b, W4, W7, W8 (#2063): the B1 command WI-12 Path B carries, executed against a real two-issue driver session and a degraded checkpoint, the completion sentinel count, and SKILL.md still under the prompt-file hard limit.
+# W3b, W4, W7, W8 (#2063): the B1 command WI-12 Path B carries, executed against a real two-issue driver session and a degraded checkpoint, and the degraded-checkpoint exit contract.
 
 # TL3 gap: whether the agent performs the documented steps is not observable — only
 # the command it is told to run is. Mitigated at WORKFLOW_USER_VERIFIED
@@ -135,19 +135,6 @@ else
     W4_RC=$?
     assert_eq "W4: a state-less checkpoint exits 3 through the B1 command" "3" "$W4_RC"
     assert_eq "W4: the degraded run writes nothing to stdout" "" "$W4_OUT"
-fi
-
-# --- W7: the completion sentinel Path B emits ----------------------------------
-PATH_B="$(path_b_section)"
-W7_MARK="$(printf '%s\n' "$PATH_B" | grep -cF 'WORKFLOW_MARK_STEP_workflow_init_complete' || true)"
-assert_eq "W7: the completion sentinel appears exactly once in Path B" "1" "$W7_MARK"
-
-# --- W8: the added lines did not push SKILL.md past the prompt-file hard limit --
-W8_LINES="$(awk 'END{print NR}' "$SKILL" 2>/dev/null || echo 0)"
-if [ "${W8_LINES:-0}" -lt 200 ]; then
-    pass "W8: SKILL.md is $W8_LINES lines (under the 200-line HARD limit)"
-else
-    fail "W8: SKILL.md is $W8_LINES lines (at or over the 200-line HARD limit)"
 fi
 
 finish

@@ -12,17 +12,6 @@ if ! declare -f pass >/dev/null 2>&1; then
   source "$AGENTS_ROOT/tests/lib/harness.sh"
 fi
 
-# label_block <file> <start-ere> <stop-ere> — the step body from its label line up
-# to the next sibling label. Sub-labels are indented, so `^WT-[0-9]` stops only at
-# the next integer step.
-label_block() {
-    awk -v s="$2" -v e="$3" '
-        $0 ~ s { on = 1; print; next }
-        on && $0 ~ e { on = 0 }
-        on { print }
-    ' "$1" 2>/dev/null
-}
-
 assert_match() {
     if printf '%s\n' "$3" | grep -qE "$2"; then pass "$1"; else fail "$1 — nothing matched /$2/"; fi
 }
@@ -194,13 +183,6 @@ assert_match "S19 append-vs-new.md forbids rewriting the # Tests: line" \
 # changes neither the header nor the parser, so Tier 2 must still key off both
 # headers and must still match on ANY token, not the first one.
 case_ran S20
-RNT_SKILL="$AGENTS_ROOT/skills/run-tests/SKILL.md"
-RNT_TEXT="$(cat "$RNT_SKILL" 2>/dev/null)"
-RNT3_BLOCK="$(label_block "$RNT_SKILL" '^RNT-3\.' '^RNT-[0-9]')"
-assert_match "S20 RNT-3 still reads the # Tests: header" '# Tests:' "$RNT3_BLOCK"
-assert_match "S20 RNT-3 still reads the # Tags: header" '# Tags:' "$RNT3_BLOCK"
-assert_match "S20 RNT-3 still selects on overlap, not on set equality" \
-    'overlap' "$RNT3_BLOCK"
 S20_LIB="$AGENTS_ROOT/bin/lib/test-frontmatter-fix.sh"
 if [[ -f "$S20_LIB" ]]; then
     S20REPO="$(make_repo)"

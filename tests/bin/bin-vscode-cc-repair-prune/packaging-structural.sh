@@ -83,19 +83,6 @@ console.log("MISSINGFN="+(missing.join(",")||"-")+" MISSINGCONST="+(consts.join(
     "MISSINGFN=- MISSINGCONST=-" "$NODE_OUT"
 }
 
-run_g_readme() {
-  local readme body
-  readme="$SCRIPT_CHECKOUT_ROOT/README.md"
-  check_file "G06a: README.md exists at the repo root" "$readme"
-  if [ ! -f "$readme" ]; then
-    echo "FAIL: G06b: README.md documents --prune-stub-sessions -- no README.md"
-    FAIL=$((FAIL + 1))
-    return 0
-  fi
-  body="$(cat "$readme")"
-  check_contains "G06b: README.md documents the new flag" "--prune-stub-sessions" "$body"
-}
-
 # ---- G2: the single-displacement-site invariant -----------------------------
 
 # The structural half of the safety argument: the behavioural tests prove the ONE known
@@ -268,7 +255,6 @@ run_g_entrypoint_packaging
 run_g_lib_packaging
 run_g_dead_export
 run_g_exports
-run_g_readme
 run_g_destructive_call_sites
 run_g_executor_relocated
 run_g_export_surface

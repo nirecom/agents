@@ -6,6 +6,8 @@ Classify a gap by the test-gap item of `skills/_shared/severity.md`; Read it fir
 
 ## Test Case Categories
 
+Use the categories as viewpoints for designing tests; whether a test is required is decided only by the test demand of `## Reporting minimum` in `skills/_shared/review-criteria.md`.
+
 - **Normal cases**: Expected inputs and typical usage
 - **Error cases**: Invalid inputs, missing resources, permission errors
 - **Edge cases**: Boundary values and unexpected-but-valid inputs
@@ -65,8 +67,8 @@ under test is broken.
 
 ### Mandatory integration or E2E coverage
 
-Add an integration or E2E test (not just unit) when the change touches any of
-the following — unit tests are structurally blind to these failure modes:
+When a test is required, write it at the integration or E2E layer (not just unit) when the change
+touches any of the following — unit tests are structurally blind to these failure modes:
 
 1. **Configuration files** (`settings.json`, YAML, TOML, etc.) — load the real
    file and assert the feature activates. Consider schema validation as a static
@@ -89,12 +91,12 @@ For BUGFIX sessions (`fix/*` branch), tests must be written and run BEFORE the i
 
 ### TL2 fallback — required gap documentation
 
-Test-layer tokens are `TL1`–`TL4` (see `rules/test.md` "Test Layer Selection"); the `TL` prefix avoids collision with the local `L1:`/`L2:` case labels used inside individual test scripts.
+Test-layer tokens are `TL1`–`TL5` (see `rules/test.md` "Test Layer Selection"); the `TL` prefix avoids collision with the local `L1:`/`L2:` case labels used inside individual test scripts.
 
-When you choose TL2 over TL3, you MUST add a `# TL3 gap` block to the test file header documenting what TL3 would additionally verify. Template:
+When you choose TL2 for a check that TL3 could verify, you MUST add a `# TL3 gap` block to the test file header documenting what TL3 would additionally verify. Template:
 
     # TL3 gap (what this test does NOT catch):
-    # - <observable behavior 1 that only the real environment exhibits>
+    # - <observable behavior 1 that a TL3 run would exhibit>
     # - <observable behavior 2 ...>
     # Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
     # via bin/check-verification-gate.sh category: <category-token>.
@@ -144,6 +146,10 @@ Both lines are **single-line** — no multi-line blocks, no YAML-style `- ` cont
 New test files take `<area>-<issue-or-feature>-<topic>` as the `<name>` of their language's registry `newFileNameShape`, where `<area>` is one of `feature`, `fix`, `refactor`, `unit`, `main`.
 
 Existing files are NOT renamed — `git blame` continuity is preserved. Frontmatter handles semantic grouping via `# Tags:`.
+
+## Static Prose Tests Are Prohibited
+
+Never match the wording, keywords, or line count of a prompt file or doc; test the consuming code's behaviour (`rules/test.md` "Static Content of Prompts and Docs").
 
 ## False-Green Detection
 

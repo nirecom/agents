@@ -1,5 +1,5 @@
 "use strict";
-// Tests: hooks/lib/jev/two-stage/detail-form.js, bin/workflow/read-detail-form, skills/make-detail-plan/SKILL.md
+// Tests: hooks/lib/jev/two-stage/detail-form.js, bin/workflow/read-detail-form
 // Tags: TL2, bin, jev, detail-skip, detail-form, table-driven, fail-open, make-detail-plan, scope:issue-specific
 // #3077 S13: detailForm(conditions) maps the detail-skip conditions to skip | light | full;
 // read-detail-form --session <sid> prints detailForm of the recorded detail skip judgment as one
@@ -20,7 +20,6 @@ const { after, test } = require("node:test");
 const REPO = path.resolve(__dirname, "..", "..");
 const FORM_JS = path.join(REPO, "hooks", "lib", "jev", "two-stage", "detail-form.js");
 const CLI = path.join(REPO, "bin", "workflow", "read-detail-form");
-const SKILL_MD = path.join(REPO, "skills", "make-detail-plan", "SKILL.md");
 const K1 = "sd_single_approach";
 const K2 = "sd_no_open_decision";
 
@@ -148,33 +147,3 @@ test("a malformed session id (path traversal): never prints skip or light, write
 });
 caseEnd();
 
-caseBegin("make-detail-plan-light-branch", "skills/make-detail-plan/SKILL.md");
-const SKILL = fs.readFileSync(SKILL_MD, "utf8").replace(/\r/g, "");
-// section(re): the text of the ### section whose heading matches re, up to the next ### heading.
-const section = (re) => {
-  const lines = SKILL.split("\n");
-  const i = lines.findIndex((l) => /^###\s/.test(l) && re.test(l));
-  if (i < 0) return "";
-  const j = lines.findIndex((l, k) => k > i && /^#{2,3}\s/.test(l));
-  return lines.slice(i, j < 0 ? lines.length : j).join("\n");
-};
-const paragraphs = SKILL.split(/\n\s*\n/);
-test("MDP-1 reads bin/workflow/read-detail-form", () => {
-  const s = section(/MDP-1\b/);
-  assert.ok(s, "premise: an MDP-1 section");
-  assert.ok(s.includes("read-detail-form"), `MDP-1: ${s.slice(0, 400)}`);
-});
-test("on light, the detail-planner is told the light format", () => {
-  assert.ok(paragraphs.some((p) => /\blight\b/.test(p) && /detail-planner|planner/.test(p)), "a paragraph tying light to the planner");
-});
-test("the assemble-mandatory.sh run takes --form light on light", () => {
-  const p = paragraphs.filter((x) => x.includes("assemble-mandatory.sh"));
-  assert.ok(p.length > 0, "premise: the assemble step");
-  assert.ok(p.some((x) => x.includes("--form light")), `assemble paragraphs: ${p.join("\n---\n").slice(0, 600)}`);
-});
-test("the check-issues-class-coverage gate takes --form light on light", () => {
-  const p = paragraphs.filter((x) => x.includes("check-issues-class-coverage"));
-  assert.ok(p.length > 0, "premise: the coverage gate");
-  assert.ok(p.some((x) => x.includes("--form light")), `coverage paragraphs: ${p.join("\n---\n").slice(0, 600)}`);
-});
-caseEnd();

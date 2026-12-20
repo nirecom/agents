@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Tests: skills/session-close/SKILL.md
-# Tags: supervisor, em-supervisor, session-close, sc6, wsid, fix-1166, scope:issue-specific
-# RED for issue #1166 — SC-6 in skills/session-close/SKILL.md must mirror-clear the wsid store:
-# (1) Session-ID resolved from WORKTREE_NOTES.md via awk; (2) supervisor-write-alert --session-id "$WSID" --set-alert-phase closed --clear-alert-armed-at;
-# (3) L2: the awk + mirror-clear sequence on a synthetic notes file + wsid state leaves the wsid alert_armed_at null.
+# Tests: bin/supervisor-write-alert
+# Tags: supervisor, em-supervisor, session-close, sc6, wsid, fix-1166, scope:issue-specific, test-lang-exception:text-only
+# Issue #1166 — SC-6 mirror-clear of the wsid store:
+# L2: the awk + mirror-clear sequence on a synthetic notes file + wsid state leaves the wsid alert_armed_at null.
 # L3 gap: whether SC-6 fires the awk command in a real claude -p session; the wsid != CC UUID guard when both are equal.
 # Closest-to-action mitigation: skill-orchestration category in bin/check-verification-gate.sh at WORKFLOW_USER_VERIFIED preflight.
 
@@ -16,7 +15,6 @@ else
     _SCRIPT_CHECKOUT_ROOT_NODE="$SCRIPT_CHECKOUT_ROOT"
 fi
 
-SC_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/session-close/SKILL.md"
 WRITE_ALERT="$SCRIPT_CHECKOUT_ROOT/bin/supervisor-write-alert"
 WRITER_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-writer.js"
 SCHEMA_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-schema.js"
@@ -36,28 +34,6 @@ require_source() {
     local path="$1" label="$2"
     if [ ! -f "$path" ]; then skip "$label (source not implemented yet)"; return 1; fi
     return 0
-}
-
-# S1: skills/session-close/SKILL.md SC-6 section contains Session-ID awk extraction.
-# The fix adds: WSID="$(awk '/^Session-ID:/{...}' WORKTREE_NOTES.md)"
-run_s1() {
-    require_source "$SC_SKILL" "S1: SC-6 contains Session-ID awk resolution" || return
-    if grep -q "Session-ID" "$SC_SKILL" && grep -q "awk" "$SC_SKILL"; then
-        pass "S1: SC-6 contains Session-ID awk resolution"
-    else
-        fail "S1: SC-6 missing Session-ID awk resolution (fix #1166 not yet applied)"
-    fi
-}
-
-# S2: SC-6 contains supervisor-write-alert call with --clear-alert-armed-at for the wsid.
-# The fix adds a conditional mirror-clear that calls supervisor-write-alert on $WSID.
-run_s2() {
-    require_source "$SC_SKILL" "S2: SC-6 contains wsid supervisor-write-alert --clear-alert-armed-at" || return
-    if grep -q "clear-alert-armed-at" "$SC_SKILL" && grep -q "WSID\|wsid" "$SC_SKILL"; then
-        pass "S2: SC-6 contains wsid supervisor-write-alert --clear-alert-armed-at"
-    else
-        fail "S2: SC-6 missing wsid supervisor-write-alert --clear-alert-armed-at (fix #1166 not yet applied)"
-    fi
 }
 
 # L2: Actually run the mirror-clear command sequence against a synthetic setup.
@@ -137,8 +113,6 @@ process.stdout.write(st.alert.alert_armed_at === null ? 'null' : String(st.alert
     fi
 }
 
-run_s1
-run_s2
 run_l2
 
 echo ""

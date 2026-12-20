@@ -1,6 +1,6 @@
 "use strict";
 // tests/skills/feature-3275-entry-completion-drivers.js
-// Tests: skills/make-outline-plan/scripts/mop-entry-driver.js, skills/write-tests/scripts/completion-driver.js, skills/write-tests/SKILL.md
+// Tests: skills/make-outline-plan/scripts/mop-entry-driver.js, skills/write-tests/scripts/completion-driver.js
 // Tags: TL2, make-outline-plan, write-tests, directive-output, run-line, premise-gate, intent-select, completion, scope:issue-specific, issue-3275
 // #3275 commit 6: MOP-0/1 and the write-tests Completion become drivers printing the shared directive
 // contract. Sentinels and next-step --advance are RUN= lines the model runs as standalone Bash calls;
@@ -180,13 +180,5 @@ test("the driver stages nothing itself", () => {
 });
 test("an unknown argument exits 2", () => {
   assert.strictEqual(run(COMPLETION, ["--bogus"]).status, 2);
-});
-caseEnd();
-
-caseBegin("write-tests-completion-points-at-driver", "skills/write-tests/SKILL.md");
-test("the Completion section names the driver instead of spelling out the stage and advance lines", () => {
-  const md = fs.readFileSync(path.join(ROOT, "skills", "write-tests", "SKILL.md"), "utf8");
-  assert.ok(md.includes("scripts/completion-driver.js"), "SKILL.md points at completion-driver.js");
-  assert.ok(!md.includes("--advance --step write_tests --complete"), "the advance line lives in the driver only");
 });
 caseEnd();

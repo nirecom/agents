@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tests/bin/feature-supervisor-render-alert.sh
-# Tests: bin/supervisor-render-alert, hooks/lib/supervisor-findings-render.js
+# Tests: bin/supervisor-render-alert
 # Tags: supervisor, em-supervisor, render-alert, cli, scope:issue-specific, pwsh-not-required, hook-registration
-# TA1-TA9: supervisor-render-alert CLI (state, JSON, idempotency, security); TS1-TS3: prompt-contract guards.
+# TA1-TA9: supervisor-render-alert CLI (state, JSON, idempotency, security).
 # L3 gap: invocation from real supervisor subagent / Stop chain; mitigated by bin/check-verification-gate.sh.
 
 set -u
@@ -16,7 +16,6 @@ fi
 
 CLI="$SCRIPT_CHECKOUT_ROOT/bin/supervisor-render-alert"
 WRITER_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-writer.js"
-SUPERVISOR_MD="$SCRIPT_CHECKOUT_ROOT/agents/supervisor.md"
 
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 PASS=0; FAIL=0; SKIP=0
@@ -281,45 +280,6 @@ run_ta_cli_group() {
 
 case_begin "render-alert-cli" "bin/supervisor-render-alert"
 run_ta_cli_group
-case_end
-
-# ============================================================
-# Prompt-contract guards for agents/supervisor.md
-# ============================================================
-run_ts_prompt_guards() {
-    if [ ! -f "$SUPERVISOR_MD" ]; then
-        skip "TS-all: agents/supervisor.md not found"
-        return
-    fi
-
-    # TS1 [RED-EXPECTED]: "Reporting back" section must NOT contain "Provide first-aid guidance"
-    # (regression guard: the old prose must be replaced by a fixed one-line ack contract)
-    if grep -q "Provide first-aid guidance" "$SUPERVISOR_MD"; then
-        fail "TS1 [RED-EXPECTED]: agents/supervisor.md Reporting back section still contains 'Provide first-aid guidance' (write-code must remove this prose)"
-    else
-        pass "TS1: 'Provide first-aid guidance' absent from supervisor.md (write-code already landed or not present)"
-    fi
-
-    # TS2 [RED-EXPECTED]: section must include fixed one-line ack contract.
-    # Token that write-code must include: "one-line ack"
-    # (case-insensitive; write-code must include this exact phrase in the Reporting back section)
-    if grep -qi "one-line ack" "$SUPERVISOR_MD"; then
-        pass "TS2: supervisor.md contains 'one-line ack' return contract"
-    else
-        fail "TS2 [RED-EXPECTED]: supervisor.md does not contain 'one-line ack' (write-code must add fixed return value contract using this phrase)"
-    fi
-
-    # TS3 [RED-EXPECTED]: section must mention the Stop hook that surfaces the actionable summary.
-    # Token: "stop-l2-findings-display" OR "Stop hook"
-    if grep -q "stop-l2-findings-display\|Stop hook" "$SUPERVISOR_MD"; then
-        pass "TS3: supervisor.md mentions the Stop hook (stop-l2-findings-display or Stop hook)"
-    else
-        fail "TS3 [RED-EXPECTED]: supervisor.md does not mention stop-l2-findings-display or Stop hook (write-code must document where the hard actionable-summary guarantee lives)"
-    fi
-}
-
-case_begin "findings-render" "hooks/lib/supervisor-findings-render.js"
-run_ts_prompt_guards
 case_end
 
 echo ""

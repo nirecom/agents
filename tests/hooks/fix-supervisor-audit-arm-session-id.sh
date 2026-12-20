@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/hooks/fix-supervisor-audit-arm-session-id.sh
-# Tests: hooks/supervisor-guard.js, agents/supervisor-audit.md
+# Tests: hooks/supervisor-guard.js
 # Tags: supervisor, em-supervisor, audit, fix, scope:issue-specific
 # L3 gap (what this test does NOT catch):
 # - real Claude Code Stop event firing — tests invoke hook directly, not via hook registration
@@ -29,7 +29,6 @@ HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/supervisor-guard.js"
 HOOK_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/supervisor-guard.js"
 WRITER_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-writer.js"
 SCHEMA_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-schema.js"
-AUDIT_AGENT_MD="$SCRIPT_CHECKOUT_ROOT/agents/supervisor-audit.md"
 
 PASS=0; FAIL=0; SKIP=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -160,37 +159,8 @@ run_t2() {
     fi
 }
 
-# T3 — static: supervisor-audit.md documents the three-ID stanza.
-run_t3() {
-    local label="T3: supervisor-audit.md documents 'Effective state session ID' + 'Workflow session ID'"
-    if [ ! -f "$AUDIT_AGENT_MD" ]; then
-        skip "$label (agents/supervisor-audit.md not present)"; return
-    fi
-    if ! grep -q 'Effective state session ID' "$AUDIT_AGENT_MD"; then
-        skip "$label (Step 5 not done yet — 'Effective state session ID' absent)"; return
-    fi
-    if ! grep -q 'Workflow session ID' "$AUDIT_AGENT_MD"; then
-        skip "$label (Step 5 not done yet — 'Workflow session ID' absent)"; return
-    fi
-    pass "$label"
-}
-
-# T4 — static: supervisor-audit.md mentions 'auto-resolve' guidance.
-run_t4() {
-    local label="T4: supervisor-audit.md mentions 'auto-resolve' guidance"
-    if [ ! -f "$AUDIT_AGENT_MD" ]; then
-        skip "$label (agents/supervisor-audit.md not present)"; return
-    fi
-    if ! grep -q 'auto-resolve' "$AUDIT_AGENT_MD"; then
-        skip "$label (Step 5 not done yet — 'auto-resolve' absent)"; return
-    fi
-    pass "$label"
-}
-
 run_t1
 run_t2
-run_t3
-run_t4
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"

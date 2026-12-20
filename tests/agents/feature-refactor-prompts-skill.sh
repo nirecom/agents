@@ -1,17 +1,15 @@
 #!/bin/bash
-# Tests: agents/refactor-prompts-judge.md, bin/refactor-prompts/extract-keywords.js, bin/refactor-prompts/index.sh, skills/refactor-prompts/SKILL.md
+# Tests: bin/refactor-prompts/extract-keywords.js, bin/refactor-prompts/index.sh
 # Tags: prompts, refactor, skill, agent, bin, scope:common
-# Tests for /refactor-prompts — skill + agent + wrapper smoke + handoff contract.
-# TC1-TC5: smoke tests on the static artifacts. TC6: handoff contract
+# Tests for /refactor-prompts — wrapper smoke + handoff contract.
+# TC4-TC5: wrapper smoke. TC6: handoff contract
 # (target.md + judge-output.json -> expected.md). TC7: test-review C3's
-# prompt-injection scope guard (SKILL.md step 5).
+# prompt-injection scope guard.
 # RED: this suite fails clean while any exercised file is missing.
 
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SKILL_FILE="$SCRIPT_CHECKOUT_ROOT/skills/refactor-prompts/SKILL.md"
-JUDGE_FILE="$SCRIPT_CHECKOUT_ROOT/agents/refactor-prompts-judge.md"
 WRAPPER="$SCRIPT_CHECKOUT_ROOT/bin/refactor-prompts/index.sh"
 EXTRACT_CLI="$SCRIPT_CHECKOUT_ROOT/bin/refactor-prompts/extract-keywords.js"
 HANDOFF_DIR="$SCRIPT_CHECKOUT_ROOT/tests/fixtures/refactor-prompts/handoff"
@@ -34,8 +32,6 @@ export AGENTS_MAIN_ROOT="C:/git/agents"
 
 # --- Existence gate ---------------------------------------------------------
 missing=()
-[ -f "$SKILL_FILE"   ] || missing+=("skills/refactor-prompts/SKILL.md")
-[ -f "$JUDGE_FILE"   ] || missing+=("agents/refactor-prompts-judge.md")
 [ -f "$WRAPPER"      ] || missing+=("bin/refactor-prompts/index.sh")
 [ -f "$EXTRACT_CLI"  ] || missing+=("bin/refactor-prompts/extract-keywords.js")
 [ -d "$HANDOFF_DIR"  ] || missing+=("tests/fixtures/refactor-prompts/handoff/")
@@ -46,35 +42,6 @@ if [ "${#missing[@]}" -gt 0 ]; then
     echo ""
     echo "Results: 0 passed, ${#missing[@]} failed"
     exit 1
-fi
-
-# ============================================================================
-# TC1: SKILL.md and judge agent file exist (covered by existence gate above;
-# this case asserts both are non-empty regular files).
-# ============================================================================
-if [ -s "$SKILL_FILE" ] && [ -s "$JUDGE_FILE" ]; then
-    pass "TC1: SKILL.md and judge agent file exist and are non-empty"
-else
-    fail "TC1: SKILL.md or judge agent file is empty"
-fi
-
-# ============================================================================
-# TC2: SKILL.md body ≤ 50 lines (skills are CLI-orchestrating, must be tight).
-# ============================================================================
-SKILL_LC=$(wc -l <"$SKILL_FILE" | tr -d '[:space:]')
-if [ "$SKILL_LC" -le 50 ]; then
-    pass "TC2: SKILL.md is ≤ 50 lines (actual=$SKILL_LC)"
-else
-    fail "TC2: SKILL.md exceeds 50-line budget (actual=$SKILL_LC)"
-fi
-
-# ============================================================================
-# TC3: SKILL.md frontmatter declares name: refactor-prompts.
-# ============================================================================
-if head -10 "$SKILL_FILE" | grep -qE '^name:\s*refactor-prompts\s*$'; then
-    pass "TC3: SKILL.md frontmatter has 'name: refactor-prompts'"
-else
-    fail "TC3: SKILL.md frontmatter missing 'name: refactor-prompts'"
 fi
 
 # ============================================================================

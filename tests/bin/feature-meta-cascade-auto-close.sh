@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: bin/github-issues/issue-close-finalize-triage.sh, skills/issue-close-finalize/scripts/run-finalize-terminal.sh, skills/issue-close-finalize/SKILL.md, bin/issue-close-write-outcome.js
+# Tests: bin/github-issues/issue-close-finalize-triage.sh, skills/issue-close-finalize/scripts/run-finalize-terminal.sh,bin/issue-close-write-outcome.js
 # Tags: issue-close, finalize, meta, admin-close-path, cascade, scope:common
 
 set -u
@@ -62,16 +62,6 @@ else
     fail "MC1: rc=$RC action=${ACTION:-} next=${NEXT_STEPS:-}"
 fi
 teardown_tmp
-
-# MC2: SKILL.md has admin_close_path guard on find-pr-by-marker (RED until implementation)
-# The G.5 / J step requires PR/SHA lookup, which is skipped on admin_close_path
-# because the meta issue is admin-closed without a PR.
-SKILL_FILE="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-finalize/SKILL.md"
-if grep -q "admin_close_path" "$SKILL_FILE" && grep -q "find-pr-by-marker" "$SKILL_FILE"; then
-    pass "MC2: SKILL.md has admin_close_path guard near find-pr-by-marker"
-else
-    fail "MC2: SKILL.md missing admin_close_path guard on find-pr-by-marker (expected RED before impl)"
-fi
 
 # MC3: issue-close-write-outcome.js accepts skipped_admin_close historyEntry
 # Confirms the outcome JSON writer is value-agnostic for historyEntry, so

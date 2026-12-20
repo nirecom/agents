@@ -1,25 +1,10 @@
 #!/usr/bin/env bash
 # tests/skills/feature-scriptify-survey-history.sh
-# Tests: skills/survey-history/SKILL.md, skills/survey-history/scripts/keyword-only-mode.sh, skills/survey-history/scripts/history-docs-search.sh, skills/survey-history/scripts/artifact-template.sh
+# Tests: skills/survey-history/scripts/keyword-only-mode.sh, skills/survey-history/scripts/history-docs-search.sh, skills/survey-history/scripts/artifact-template.sh
 # Tags: survey, history, skill, scripts, scriptify, scope:issue-specific
-#
-# Tests for feature/scriptify-survey-history (Issue #1468):
-#   - Inline bash blocks extracted to skills/survey-history/scripts/ files
-#   - keyword-only-mode.sh, history-docs-search.sh, artifact-template.sh created
-#   - SKILL.md line count < 100 (WARN resolved)
-#   - SKILL.md no longer contains inline PLANS_DIR bash fenced block
-#   - SKILL.md references the three extracted scripts
-#   - SKILL.md references skills/_shared/resolve-plans-dir.md
-#   - bin/review-prompt-size shows no WARN/HARD for survey-history/SKILL.md
-#
-# Tests are written BEFORE implementation. They SKIP (not FAIL) when the
-# implementation hasn't happened yet, and PASS once implementation completes.
-#
-# L3 gap: These are L2 tests (real bash subprocesses, real filesystem). A full
-# L3 test would invoke SKILL.md within a real `claude -p` session to verify
-# end-to-end that the model correctly calls each extracted script, reads its
-# template output, and produces a well-formed survey-history.md artifact. That
-# level of verification requires RUN_TL3=on and is not covered here.
+
+# Tests for the survey-history scripts extracted from SKILL.md (Issue #1468): syntax, output and idempotency.
+# L3 gap: a live `claude -p` run calling each script is not covered (needs RUN_TL3=on).
 
 if [ -z "$_TIMEOUT_WRAPPED" ]; then
     export _TIMEOUT_WRAPPED=1
@@ -53,7 +38,6 @@ fi
 KEYWORD_SCRIPT="$REPO_ROOT/skills/survey-history/scripts/keyword-only-mode.sh"
 HISTORY_SCRIPT="$REPO_ROOT/skills/survey-history/scripts/history-docs-search.sh"
 ARTIFACT_SCRIPT="$REPO_ROOT/skills/survey-history/scripts/artifact-template.sh"
-SKILL_MD="$REPO_ROOT/skills/survey-history/SKILL.md"
 
 # ---------------------------------------------------------------------------
 # Test 1 — bash -n syntax check on keyword-only-mode.sh
@@ -120,24 +104,6 @@ else
         pass "T4: keyword-only-mode.sh output contains 'DEGRADED MODE'"
     else
         fail "T4: keyword-only-mode.sh DEGRADED MODE output" "'DEGRADED MODE' not found in output"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 4b — SKILL.md retains "Do NOT invoke make-outline-plan" control-flow instruction
-# (this line stays in SKILL.md, not in the script template — by design)
-# ---------------------------------------------------------------------------
-echo "=== Test 4b: SKILL.md retains 'Do NOT invoke make-outline-plan' control-flow instruction ==="
-if [ "$IMPL_DONE" = false ]; then
-    skip "T4b: SKILL.md control-flow instruction" "implementation not yet done"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T4b: SKILL.md control-flow instruction" "SKILL.md not found"
-else
-    if grep -qF 'Do NOT invoke make-outline-plan' "$SKILL_MD"; then
-        pass "T4b: SKILL.md retains 'Do NOT invoke make-outline-plan' control-flow instruction"
-    else
-        fail "T4b: SKILL.md control-flow instruction" "'Do NOT invoke make-outline-plan' not found in SKILL.md"
     fi
 fi
 echo ""
@@ -293,134 +259,6 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# Test 8 — SKILL.md line count < 100 (WARN resolved after implementation)
-# ---------------------------------------------------------------------------
-echo "=== Test 8: SKILL.md line count < 100 (WARN resolved) ==="
-if [ "$IMPL_DONE" = false ]; then
-    skip "T8: SKILL.md line count < 100" "scripts/ not yet extracted — SKILL.md still contains inline blocks"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T8: SKILL.md line count" "SKILL.md not found"
-else
-    line_count="$(wc -l < "$SKILL_MD" | tr -d ' ')"
-    if [ "$line_count" -lt 100 ]; then
-        pass "T8: SKILL.md line count is $line_count (< 100, WARN resolved)"
-    else
-        fail "T8: SKILL.md line count < 100" "line count is $line_count (still >= 100)"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 9 — SKILL.md does NOT contain inline bash fenced block for PLANS_DIR
-# ---------------------------------------------------------------------------
-echo "=== Test 9: SKILL.md does NOT contain inline PLANS_DIR bash fenced block ==="
-if [ "$IMPL_DONE" = false ]; then
-    skip "T9: SKILL.md no inline PLANS_DIR bash block" "implementation not yet done"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T9: SKILL.md no inline PLANS_DIR bash block" "SKILL.md not found"
-else
-    # The old block contains `workflow-plans-dir` inside a ```bash fenced block
-    inline_found=false
-    if grep -qF 'workflow-plans-dir' "$SKILL_MD"; then
-        # Check if it appears inside a fenced code block
-        if awk '/^```bash/{in_block=1; next} /^```/{in_block=0} in_block && /workflow-plans-dir/{found=1} END{exit !found}' "$SKILL_MD"; then
-            inline_found=true
-        fi
-    fi
-    if [ "$inline_found" = true ]; then
-        fail "T9: SKILL.md no inline PLANS_DIR bash block" "inline bash fenced block with workflow-plans-dir still present"
-    else
-        pass "T9: SKILL.md does not contain inline bash fenced PLANS_DIR block"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 10 — SKILL.md references skills/_shared/resolve-plans-dir.md
-# ---------------------------------------------------------------------------
-echo "=== Test 10: SKILL.md references skills/_shared/resolve-plans-dir.md ==="
-if [ "$IMPL_DONE" = false ]; then
-    skip "T10: SKILL.md references resolve-plans-dir.md" "implementation not yet done"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T10: SKILL.md references resolve-plans-dir.md" "SKILL.md not found"
-else
-    if grep -qF 'skills/_shared/resolve-plans-dir.md' "$SKILL_MD"; then
-        pass "T10: SKILL.md references skills/_shared/resolve-plans-dir.md"
-    else
-        fail "T10: SKILL.md references resolve-plans-dir.md" "reference not found in SKILL.md"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 11 — SKILL.md calls keyword-only-mode.sh
-# ---------------------------------------------------------------------------
-echo "=== Test 11: SKILL.md calls skills/survey-history/scripts/keyword-only-mode.sh ==="
-if [ "$IMPL_DONE" = false ]; then
-    skip "T11: SKILL.md calls keyword-only-mode.sh" "implementation not yet done"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T11: SKILL.md calls keyword-only-mode.sh" "SKILL.md not found"
-else
-    if grep -qF 'skills/survey-history/scripts/keyword-only-mode.sh' "$SKILL_MD"; then
-        pass "T11: SKILL.md references skills/survey-history/scripts/keyword-only-mode.sh"
-    else
-        fail "T11: SKILL.md calls keyword-only-mode.sh" "call not found in SKILL.md"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 12 — SKILL.md calls history-docs-search.sh
-# ---------------------------------------------------------------------------
-echo "=== Test 12: SKILL.md calls skills/survey-history/scripts/history-docs-search.sh ==="
-if [ "$IMPL_DONE" = false ]; then
-    skip "T12: SKILL.md calls history-docs-search.sh" "implementation not yet done"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T12: SKILL.md calls history-docs-search.sh" "SKILL.md not found"
-else
-    if grep -qF 'skills/survey-history/scripts/history-docs-search.sh' "$SKILL_MD"; then
-        pass "T12: SKILL.md references skills/survey-history/scripts/history-docs-search.sh"
-    else
-        fail "T12: SKILL.md calls history-docs-search.sh" "call not found in SKILL.md"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 12b — SKILL.md calls history-docs-search.sh with --since argument
-# ---------------------------------------------------------------------------
-echo "=== Test 12b: SKILL.md calls history-docs-search.sh with '--since' argument ==="
-if [ "$IMPL_DONE" = false ]; then
-    skip "T12b: SKILL.md --since argument" "implementation not yet done"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T12b: SKILL.md --since argument" "SKILL.md not found"
-else
-    if grep -qF 'history-docs-search.sh" --since' "$SKILL_MD"; then
-        pass "T12b: SKILL.md calls history-docs-search.sh with --since argument"
-    else
-        fail "T12b: SKILL.md --since argument" "--since not found in history-docs-search.sh call in SKILL.md"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 13 — SKILL.md calls artifact-template.sh
-# ---------------------------------------------------------------------------
-echo "=== Test 13: SKILL.md calls skills/survey-history/scripts/artifact-template.sh ==="
-if [ "$IMPL_DONE" = false ]; then
-    skip "T13: SKILL.md calls artifact-template.sh" "implementation not yet done"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T13: SKILL.md calls artifact-template.sh" "SKILL.md not found"
-else
-    if grep -qF 'skills/survey-history/scripts/artifact-template.sh' "$SKILL_MD"; then
-        pass "T13: SKILL.md references skills/survey-history/scripts/artifact-template.sh"
-    else
-        fail "T13: SKILL.md calls artifact-template.sh" "call not found in SKILL.md"
-    fi
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
 # Test 14 — Idempotency: running each script twice produces identical output
 # ---------------------------------------------------------------------------
 echo "=== Test 14: idempotency — running each script twice produces identical output ==="
@@ -441,32 +279,6 @@ else
             fail "T14: $name idempotency" "output differs between runs"
         fi
     done
-fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Test 15 — bin/review-prompt-size shows no WARN/HARD for survey-history/SKILL.md
-# ---------------------------------------------------------------------------
-echo "=== Test 15: bin/review-prompt-size shows no WARN/HARD for survey-history/SKILL.md ==="
-REVIEW_PROMPT_SIZE="$REPO_ROOT/bin/review-prompt-size"
-if [ "$IMPL_DONE" = false ]; then
-    skip "T15: review-prompt-size no WARN" "scripts not yet extracted — SKILL.md still WARN"
-elif [ ! -f "$REVIEW_PROMPT_SIZE" ]; then
-    skip "T15: review-prompt-size no WARN" "bin/review-prompt-size not found"
-elif [ ! -f "$SKILL_MD" ]; then
-    skip "T15: review-prompt-size no WARN" "SKILL.md not found"
-else
-    review_output="$(cd "$REPO_ROOT" && bash "$REVIEW_PROMPT_SIZE" --all 2>&1 || true)"
-    skill_rel="skills/survey-history/SKILL.md"
-    file_line="$(echo "$review_output" | grep "$skill_rel" || true)"
-    if [ -z "$file_line" ]; then
-        # Not listed in output means no WARN/HARD — this is the expected success case
-        pass "T15: review-prompt-size: skills/survey-history/SKILL.md not in WARN/HARD list"
-    elif echo "$file_line" | grep -qE '^(WARN|HARD):'; then
-        fail "T15: review-prompt-size no WARN" "got: $file_line"
-    else
-        pass "T15: review-prompt-size shows no WARN/HARD for skills/survey-history/SKILL.md ($file_line)"
-    fi
 fi
 echo ""
 

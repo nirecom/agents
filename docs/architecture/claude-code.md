@@ -244,6 +244,9 @@ triaging only at the skill pays for concerns that should not have been raised at
 Rejection obliges naming the specific decision the concern contradicts — an uncited rejection
 is a procedure violation, and raising a topic the plan merely does not address is never
 grounds to reject.
+Test review and code security review have a second ground: a concern that meets none of the
+adoption conditions of `skills/_shared/review-criteria.md`, so that reviewer-added work cannot
+grow the change on its own.
 
 
 ## 8. CodeGraph Integration

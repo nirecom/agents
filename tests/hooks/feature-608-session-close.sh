@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/hooks/feature-608-session-close.sh
-# Tests: hooks/lib/final-report-schema.js, skills/session-close/SKILL.md, skills/worktree-end/SKILL.md, skills/issue-close-finalize/SKILL.md
+# Tests: hooks/lib/final-report-schema.js, skills/session-close/SKILL.md
 # Tags: issue-close, finalize, workflow, worktree, end, schema, scope:issue-specific
 #
 # Issue #608 / #771 — /session-close orchestration + Final Report renderer abolition.
@@ -107,20 +107,6 @@ test_S1_session_close_skill_exists() {
     fi
 }
 
-test_S2_worktree_end_no_step7() {
-    local f="${SCRIPT_CHECKOUT_ROOT}/skills/worktree-end/SKILL.md"
-    if [ ! -f "$f" ]; then
-        skip "S2_worktree_end_no_step7 (skills/worktree-end/SKILL.md missing — source not yet implemented)"
-        return
-    fi
-    local n; n="$(grep "### Step 7" "$f" 2>/dev/null | wc -l | tr -d ' ')"
-    if [ "$n" = "0" ]; then
-        pass "S2_worktree_end_no_step7: no '### Step 7' headings in worktree-end SKILL.md"
-    else
-        fail "S2_worktree_end_no_step7: expected 0 '### Step 7' headings, found $n"
-    fi
-}
-
 # The session-close route lives in the next-step step table, not in CLAUDE.md.
 test_S3_step_table_routes_session_close() {
     local f="${SCRIPT_CHECKOUT_ROOT}/bin/workflow/lib/next-step/steps.js"
@@ -132,19 +118,6 @@ test_S3_step_table_routes_session_close() {
         pass "S3_step_table_routes_session_close: steps.js routes to the session-close skill"
     else
         fail "S3_step_table_routes_session_close: \"session-close\" not found in steps.js"
-    fi
-}
-
-test_S4_issue_close_finalize_has_step_l() {
-    local f="${SCRIPT_CHECKOUT_ROOT}/skills/issue-close-finalize/SKILL.md"
-    if [ ! -f "$f" ]; then
-        skip "S4_issue_close_finalize_has_step_l (skills/issue-close-finalize/SKILL.md missing)"
-        return
-    fi
-    if grep -q "ICF-K" "$f"; then
-        pass "S4_issue_close_finalize_has_step_l: ICF-K (formerly Step L) present"
-    else
-        fail "S4_issue_close_finalize_has_step_l: ICF-K not found"
     fi
 }
 
@@ -173,19 +146,6 @@ test_S5_no_worktree_final_report_references() {
     else
         fail "S5_no_worktree_final_report_references: found references in:
 $hits"
-    fi
-}
-
-test_S6_session_close_step4_uses_skeleton() {
-    local f="${SCRIPT_CHECKOUT_ROOT}/skills/session-close/SKILL.md"
-    if [ ! -f "$f" ]; then
-        skip "S6_session_close_step4_uses_skeleton (skills/session-close/SKILL.md missing)"
-        return
-    fi
-    if grep -qE "renderSkeleton|renderFinalReport|render-final-report" "$f"; then
-        pass "S6_session_close_step4_uses_skeleton: SKILL.md references skeleton/final-report renderer"
-    else
-        fail "S6_session_close_step4_uses_skeleton: SKILL.md does not reference renderSkeleton/renderFinalReport/render-final-report"
     fi
 }
 
@@ -218,28 +178,10 @@ test_T6_schema_section_present
 test_T7_schema_probes_aggregated
 
 test_S1_session_close_skill_exists
-test_S2_worktree_end_no_step7
 test_S3_step_table_routes_session_close
-test_S4_issue_close_finalize_has_step_l
 test_S5_no_worktree_final_report_references
-test_S6_session_close_step4_uses_skeleton
 test_S7_renderer_bin_absent
 test_S8_schema_exports_renderSkeleton
-
-# S9 (#1027): SC-7 step present in session-close SKILL.md after SC-6.
-test_S9_session_close_has_sc7() {
-    local f="${SCRIPT_CHECKOUT_ROOT}/skills/session-close/SKILL.md"
-    if [ ! -f "$f" ]; then
-        skip "S9_session_close_has_sc7 (skills/session-close/SKILL.md missing)"
-        return
-    fi
-    if grep -q "SC-7" "$f"; then
-        pass "S9_session_close_has_sc7: SC-7 step present (#1027)"
-    else
-        fail "S9_session_close_has_sc7: SC-7 step not found in skills/session-close/SKILL.md"
-    fi
-}
-test_S9_session_close_has_sc7
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"

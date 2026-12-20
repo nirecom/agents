@@ -49,6 +49,8 @@ const GATE_ROWS = [
     "rules/test/fixture-isolation.md", "snapshot", "--staged"],
   ["bin/check-root-names.sh", "bin/check-root-names/main.js", "root-name and session-term violations",
     "docs/architecture/claude-code/root-names.md", "snapshot", "--staged"],
+  ["bin/check-md-contracts.sh", "bin/check-md-contracts/main.js", "prompt and doc contracts that drift from the code owning them",
+    "docs/architecture/claude-code/md-contracts-check.md", "snapshot", "--staged"],
 ];
 
 const AGENTS_REPO_GATES = GATE_ROWS.map(([cliPath, module, what, doc, readSource, arg0]) =>

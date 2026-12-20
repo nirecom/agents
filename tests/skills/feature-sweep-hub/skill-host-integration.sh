@@ -1,10 +1,8 @@
 #!/bin/bash
 # Tests: skills/sweep-shell-snapshots/SKILL.md, skills/sweep/SKILL.md, bin/sweep-shell-snapshots.sh
 # Tags: sweep, shell-snapshots, skill-host, frontmatter, integration, scope:common, TL1, TL3
-# Part file of tests/skills/feature-sweep-hub.sh. T1-T14 there prove only that the hub's
-# text mentions the new sub-skill; a SKILL.md that names the script in prose and
-# never runs it passes all of them. T15-T17 pin the frontmatter the skill host
-# actually reads; T18/T19 drive a real `claude -p` host so invocation, flag
+# Part file of tests/skills/feature-sweep-hub.sh. T15-T16 pin the frontmatter the skill
+# host actually reads; T18-T20 drive a real `claude -p` host so invocation, flag
 # forwarding, exit status and on-disk effects are observed, not inferred.
 
 # Sourced, not exec'd: a missing precondition cannot `exit 77` here.
@@ -77,31 +75,6 @@ T16_forked_dispatch_family_is_uniform() {
     for m in sweep-worktrees sweep-branches sweep-shell-snapshots; do
         _shi_forked_member "$m"
     done
-}
-
-# ─────────────────────────────────────────────────────────────────────────────
-# T17 — the mechanism by which `--dry-run` survives the hop. The hub forwards
-#       flags to the sub-skill, and the sub-skill must in turn hand its own
-#       arguments to the script; a Usage section that documents the flags but
-#       tells the host nothing about passing them through is the failure mode.
-# ─────────────────────────────────────────────────────────────────────────────
-
-T17_flag_forwarding_is_instructed_end_to_end() {
-    if [ ! -f "$SWEEP_HUB" ] || [ ! -f "$SWEEP_SS" ]; then
-        fail "T17 flag_forwarding_is_instructed_end_to_end: hub or sub-skill SKILL.md missing"
-        return
-    fi
-    local hub_body sub_body hub_ok=0 sub_ok=0
-    hub_body="$(body_of "$SWEEP_HUB")"
-    sub_body="$(body_of "$SWEEP_SS")"
-    printf '%s\n' "$hub_body" | grep -qiE 'forward .*(flag|argument|--dry-run).*(sub-skill|each)' && hub_ok=1
-    printf '%s\n' "$sub_body" | grep -qiE 'forward' && sub_ok=1
-    printf '%s\n' "$sub_body" | grep -qF 'bin/sweep-shell-snapshots.sh' || sub_ok=0
-    if [ "$hub_ok" = "1" ] && [ "$sub_ok" = "1" ]; then
-        pass "T17 flag_forwarding_is_instructed_end_to_end (hub forwards to sub-skills; sub-skill forwards to bin/sweep-shell-snapshots.sh)"
-    else
-        fail "T17 flag_forwarding_is_instructed_end_to_end: hub-forwarding-rule=$hub_ok sub-skill-forwards-to-script=$sub_ok — without both, --dry-run never reaches the script and the hub deletes when the operator asked to preview"
-    fi
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -256,7 +229,6 @@ T20_hub_dry_run_dispatches_to_sweep_shell_snapshots() {
 
 T15_sweep_shell_snapshots_frontmatter_is_exact
 T16_forked_dispatch_family_is_uniform
-T17_flag_forwarding_is_instructed_end_to_end
 T18_host_forwards_dry_run_to_the_script
 T19_host_invocation_has_write_mode_effects
 T20_hub_dry_run_dispatches_to_sweep_shell_snapshots

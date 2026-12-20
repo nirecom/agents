@@ -160,4 +160,15 @@ A token is an error outside its migration's temporary block; a registered block 
 # allow jobs-to-lanes tests/install/feature-3228-nightly-jobs-schedule/{agents-dir.sh,bash-arg.sh,install-marker.sh,lib.sh,migrate.sh,node-fnm.sh,node-lib.sh,node-path.sh,node-refusal.sh,node-relative.sh,register.sh,resolution.ps1} non-resource job sense, line-reviewed 2026-12-16 #2687
 # allow jobs-to-lanes tests/install/fix-1225-profile-snippet-guards/shell-compat.sh non-resource job sense, line-reviewed 2026-12-16 #2687
 # allow jobs-to-lanes tests/install/main-profile-codes/static-launch.ps1 non-resource job sense, line-reviewed 2026-12-16 #2687
+# migration retired-sentinels retired-sentinels
+# scope retired-sentinels bin/**
+# scope retired-sentinels hooks/**
+# scope retired-sentinels skills/**
+# scope retired-sentinels agents/**
+# scope retired-sentinels rules/**
+# scope retired-sentinels docs/architecture/**
+# scope retired-sentinels CLAUDE.md
+# scope retired-sentinels settings.json
+# word retired-sentinels WORKFLOW_RUN_TESTS_BASELINE_ACCEPTED
+# word retired-sentinels WORKFLOW_REPRODUCTION_WAIVED
 # retired-tokens:end

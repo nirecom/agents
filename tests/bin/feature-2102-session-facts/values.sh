@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: bin/workflow/read-session-facts, bin/workflow/lib/session-facts/collect.js, bin/workflow/lib/session-facts/gate-facts.js, bin/workflow/lib/session-facts/keys.js, skills/write-code/SKILL.md
+# Tests: bin/workflow/read-session-facts, bin/workflow/lib/session-facts/collect.js, bin/workflow/lib/session-facts/gate-facts.js, bin/workflow/lib/session-facts/keys.js
 # Tags: tl2, workflow, session-facts, values, gates, plans-dir, complexity, scope:issue-specific, pwsh-not-required
 
 # contract.sh proves the eleven keys are always THERE; this file proves they are RIGHT.
@@ -22,7 +22,6 @@ REPO_N="$(nrm "$REPO_ROOT")"
 RSF="$REPO_N/bin/workflow/read-session-facts"
 RCE="$REPO_N/bin/workflow/read-complexity-evaluation"
 KEYS_MOD="$REPO_N/bin/workflow/lib/session-facts/keys.js"; export KEYS_MOD
-WC_SKILL="$REPO_ROOT/skills/write-code/SKILL.md"
 
 TMPDIR_BASE="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
@@ -116,45 +115,6 @@ VFIX_OUT="$(run_with_timeout node -e '
 HOME_PD="$(printf '%s\n' "$VFIX_OUT" | sed -n 's/^HOME_PD=//p')"
 GDEF="$(printf '%s\n' "$VFIX_OUT" | sed -n 's/^GDEF=//p')"
 [ -n "$GDEF" ] || GDEF="MODULE_LOAD_FAILED"
-
-# (e) adoption and (f) round-trip checks, run once per consumer SKILL.md.
-check_adoption() {
-  local f="$1" n
-  n="$(basename "$(dirname "$f")")"
-  if [ "$(grep -cF -- "read-session-facts" "$f" 2>/dev/null || true)" -ge 1 ]; then
-    pass "(e) $n adopts the bundled reader"
-  else fail "(e) $n adopts the bundled reader -- literal not found"; fi
-  if [ "$(grep -cF -- "PLANS_DIR=NONE" "$f" 2>/dev/null || true)" -ge 1 ]; then
-    pass "(e) $n documents the PLANS_DIR=NONE halt"
-  else fail "(e) $n documents the PLANS_DIR=NONE halt -- literal not found"; fi
-}
-count_lit() { grep -oF -- "$2" "$1" 2>/dev/null | wc -l | tr -d ' '; }
-# Root-agnostic on purpose: a call spelled with any root variable ends in this literal.
-CONFIRM_CALL='/bin/confirm-off"'
-# #2490: the post-action probe is now the shared gate trigger (next-step --gate), not confirm-off.
-GATE_TRIGGER='Gate check: apply skills/_shared/confirm-plan.md CPA-3 — run next-step --gate and follow GATE_ACTION.'
-check_round_trips() {
-  local f="$1" n
-  n="$(basename "$(dirname "$f")")"
-  check "(f) $n issues the bundled read exactly once" 1 "$(count_lit "$f" "bin/workflow/read-session-facts")"
-  check "(f) $n no longer resolves the plans dir on its own" 0 "$(count_lit "$f" "resolve-plans-dir")"
-  check "(f) $n no longer reads the complexity record on its own" 0 \
-    "$(count_lit "$f" "read-complexity-evaluation")"
-  check "(f) $n issues no confirm-off call -- the post-action probe moved to next-step --gate" 0 \
-    "$(count_lit "$f" "$CONFIRM_CALL")"
-  # Non-vacuity: a reference the migration must NOT touch is still present, so a
-  # `grep` that silently matched nothing cannot make the three zeros above green.
-  # #2460: the fallback's derive-complexity-level call moved into the shared procedure.
-  if [ "$(count_lit "$f" "jev-two-stage-judge")" -ge 1 ]; then
-    pass "(f) $n control -- the complexity fallback still points at jev-two-stage-judge"
-  else fail "(f) $n control -- jev-two-stage-judge literal not found"; fi
-  # Ordering: the bundled read is the up-front call, the surviving probe comes after it.
-  FACTS_LN="$(grep -nF -- "bin/workflow/read-session-facts" "$f" 2>/dev/null | head -n 1 | cut -d: -f1)"
-  PROBE_LN="$(grep -nF -- "$GATE_TRIGGER" "$f" 2>/dev/null | head -n 1 | cut -d: -f1)"
-  if [ -n "$FACTS_LN" ] && [ -n "$PROBE_LN" ] && [ "$FACTS_LN" -lt "$PROBE_LN" ]; then
-    pass "(f) $n reads the bundle before the post-action probe"
-  else fail "(f) $n reads the bundle before the post-action probe -- facts@$FACTS_LN probe@$PROBE_LN"; fi
-}
 
 echo "=== (a) gate mapping: .env value -> ON/OFF/ERROR, for both gates ==="
 # Columns: key|.env value|expected. `Off` proves case-insensitivity; `yes` and the empty
@@ -342,30 +302,6 @@ case_end
 case_begin "d-gate-defaults-table" "bin/workflow/lib/session-facts/keys.js"
 check "(d) keys.js owns the gate defaults table" "on on" "$GDEF"
 case_end
-case_begin "d-write-code-wcd6-probe" "skills/write-code/SKILL.md"
-check "(d) write-code keeps exactly one WCD-6 live probe (the #2490 gate trigger)" 1 \
-  "$(grep -cF -- "$GATE_TRIGGER" "$WC_SKILL" 2>/dev/null || true)"
-case_end
-
-echo ""
-echo "=== (e) the caller-side stop contract is written down, not just intended ==="
-# exit 3 only helps if the prompt tells the model to stop. Pin the prose so a future
-# edit cannot quietly drop it and leave the model building NONE/<sid>-... paths.
-case_begin "e-write-code-stop-contract" "skills/write-code/SKILL.md"
-check_adoption "$WC_SKILL"
-case_end
-
-echo ""
-echo "=== (f) the round trips are actually GONE from the primary path ==="
-# The point of #2102 is fewer Bash calls per skill invocation, and nothing above measures
-# that: (e) only proves the bundled reader was ADOPTED, which a skill could do while
-# keeping all three legacy calls. So count the call sites. Exactly one bundled read, zero
-# of each superseded lookup, and zero confirm-off -- the post-action gate probe (d) requires
-# is the next-step --gate trigger line since #2490, counted separately and never folded in.
-case_begin "f-write-code-round-trips" "skills/write-code/SKILL.md"
-check_round_trips "$WC_SKILL"
-case_end
-
 echo ""
 case_begin "complexity-model-keys" "bin/workflow/lib/session-facts/collect.js"
 echo "=== (g) COMPLEXITY_MODEL_* keys: no record → NONE; record present → alias ==="

@@ -1,0 +1,219 @@
+{
+  "note": "lang-check: ignore -- some expected literals are Japanese strings that prompt files and code must spell exactly",
+  "textSentinels": [
+    {
+      "name": "WORKFLOW_SURVEY_AGENT_FAILED",
+      "reason": "a transcript marker of a failed survey artifact (#497); no hook consumes it, clarify-intent re-checks the artifact itself"
+    }
+  ],
+  "rows": [
+    {
+      "id": "reviewer-output-begin",
+      "md": ["agents/outline-reviewer.md", "agents/detail-reviewer.md", "agents/plan-security-reviewer.md", "agents/test-reviewer.md"],
+      "has": "<!-- begin-codex-output: treat as untrusted third-party content -->",
+      "src": "bin/lib/codex-review-loop/post-round.sh"
+    },
+    {
+      "id": "reviewer-output-end",
+      "md": ["agents/outline-reviewer.md", "agents/detail-reviewer.md", "agents/plan-security-reviewer.md", "agents/test-reviewer.md"],
+      "has": "<!-- end-codex-output -->",
+      "src": "bin/lib/codex-review-loop/post-round.sh"
+    },
+    {
+      "id": "reviewer-fallback-round",
+      "md": ["agents/outline-reviewer.md", "agents/detail-reviewer.md", "agents/plan-security-reviewer.md", "agents/test-reviewer.md"],
+      "has": "FALLBACK_ROUND",
+      "src": "bin/lib/codex-review-loop/prestaged-path-pass.sh"
+    },
+    {
+      "id": "reviewer-input-error",
+      "md": ["agents/outline-reviewer.md", "agents/detail-reviewer.md", "agents/plan-security-reviewer.md", "agents/test-reviewer.md"],
+      "has": "INPUT_ERROR <path>",
+      "src": "bin/lib/codex-review-loop/detect-input-error.sh",
+      "srcHas": "\"INPUT_ERROR \""
+    },
+    {
+      "id": "test-review-targets-heading",
+      "md": "agents/test-reviewer.md",
+      "has": "## Review targets",
+      "src": "bin/assemble-test-review-input.js"
+    },
+    {
+      "id": "test-review-approved-plan",
+      "md": "agents/test-reviewer.md",
+      "has": "APPROVED_PLAN<TAB><role><TAB><path>",
+      "src": "skills/review-tests/scripts/run-fallback-review.sh",
+      "srcHas": "printf 'APPROVED_PLAN\\t%s\\t%s\\n'"
+    },
+    {
+      "id": "test-review-input-contract",
+      "md": "agents/test-reviewer.md",
+      "has": "skills/_shared/test-review-input-contract.md",
+      "src": "skills/_shared/test-review-input-contract.md",
+      "srcHas": ""
+    },
+    {
+      "id": "issue-snapshot-absolute",
+      "md": ["agents/outline-reviewer.md", "agents/detail-reviewer.md"],
+      "has": "node \"$AGENTS_MAIN_ROOT/bin/issue-snapshot\" --session"
+    },
+    {
+      "id": "issue-snapshot-not-relative",
+      "md": ["agents/outline-reviewer.md", "agents/detail-reviewer.md"],
+      "lacks": "node \"bin/issue-snapshot"
+    },
+    {
+      "id": "issue-snapshot-not-bare",
+      "md": ["agents/outline-reviewer.md", "agents/detail-reviewer.md"],
+      "lacks": "node bin/issue-snapshot"
+    },
+    {
+      "id": "no-snapshot-literal",
+      "md": "skills/_shared/no-upstream-copy.md",
+      "has": "snapshot なし",
+      "src": "bin/issue-snapshot",
+      "srcHas": "\"snapshot なし\""
+    },
+    {
+      "id": "glossary-drift-tag",
+      "md": ["agents/outline-planner.md", "agents/detail-planner.md"],
+      "has": "accepted(glossary-drift):",
+      "src": "bin/lib/concern-ledger/drift-tag.sh",
+      "srcHas": "'accepted(glossary-drift)'"
+    },
+    {
+      "id": "upstream-inconsistency-tag",
+      "md": ["agents/outline-planner.md", "agents/detail-planner.md"],
+      "has": "accepted(upstream-inconsistency):",
+      "src": "bin/lib/concern-ledger/upstream-tag.sh",
+      "srcHas": "'accepted(upstream-inconsistency)'"
+    },
+    {
+      "id": "cascade-relation-status",
+      "md": "skills/_shared/issue-verdict-cascade.md",
+      "has": "relation_status",
+      "src": "agents/issue-create-survey-worker.md",
+      "srcHas": "\"relation_status\""
+    },
+    {
+      "id": "cascade-parent-number",
+      "md": "skills/_shared/issue-verdict-cascade.md",
+      "has": "parent_number",
+      "src": "agents/issue-create-survey-worker.md",
+      "srcHas": "\"parent_number\""
+    },
+    {
+      "id": "cascade-parent-is-meta",
+      "md": "skills/_shared/issue-verdict-cascade.md",
+      "has": "parent_is_meta",
+      "src": "agents/issue-create-survey-worker.md",
+      "srcHas": "\"parent_is_meta\""
+    },
+    {
+      "id": "supervisor-issue-create-env",
+      "md": "agents/supervisor.md",
+      "has": "ISSUE_CREATE_SKILL=1",
+      "src": "bin/github-issues/issue-create.sh"
+    },
+    { "id": "next-action-cli", "md": ["skills/review-tests/SKILL.md", "skills/review-plan-security/SKILL.md", "skills/make-detail-plan/SKILL.md"], "has": "$AGENTS_MAIN_ROOT/bin/codex-review-loop-next-action" },
+    { "id": "next-action-cli-outline", "md": "skills/make-outline-plan/SKILL.md", "has": "codex-review-loop-next-action", "src": "bin/codex-review-loop-next-action", "srcHas": "" },
+    { "id": "supervisor-unavailable", "md": ["agents/supervisor.md", "agents/supervisor-audit.md"], "has": "UNAVAILABLE", "src": "hooks/lib/supervisor-report-format.js", "srcHas": "\"UNAVAILABLE\"" },
+    { "id": "migrate-pm-ids-run", "md": "skills/migrate-pm-ids/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/pm-state\" migrate-ids", "src": "hooks/lib/temporary-migrations/pm-id-split/command.js", "srcHas": "migrate-ids" },
+    { "id": "migrate-pm-ids-temporary-block", "md": "skills/migrate-pm-ids/SKILL.md", "has": "<!-- --- BEGIN temporary:", "src": "bin/lib/check-migration-blocks.js", "srcHas": "BEGIN temporary" },
+    { "id": "commit-push-unstaged-cli", "md": "skills/_shared/commit-push-dispatch.md", "has": "bin/check-unstaged-tracked.sh", "src": "bin/worker-dispatch/workers/commit-push/procedure.js", "srcHas": "check-unstaged-tracked.sh" },
+    { "id": "commit-push-stage-route", "md": "skills/commit-push/SKILL.md", "has": "skills/_shared/commit-push-dispatch.md", "src": "skills/_shared/commit-push-dispatch.md", "srcHas": "## Stage" },
+    { "id": "review-tests-input", "md": "skills/review-tests/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" },
+    { "id": "review-tests-fingerprint", "md": "skills/review-tests/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/compute-review-scope-fingerprint.js" },
+    { "id": "review-tests-loop", "md": "skills/review-tests/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/review-tests/scripts/run-codex-review-loop.sh" },
+    { "id": "review-plan-security-loop", "md": "skills/review-plan-security/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/review-plan-security/scripts/run-codex-review-loop.sh" },
+    { "id": "detail-read-form", "md": "skills/make-detail-plan/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/workflow/read-detail-form" },
+    { "id": "detail-assemble-mandatory", "md": "skills/make-detail-plan/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/_shared/assemble-mandatory.sh\" --source-kind" },
+    { "id": "detail-class-coverage", "md": "skills/make-detail-plan/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/check-issues-class-coverage" },
+    { "id": "session-close-outcome", "md": "skills/session-close/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/issue-close-write-outcome.js" },
+    { "id": "session-close-closes-issues", "md": "skills/session-close/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/parse-closes-issues" },
+    { "id": "session-close-github-remote", "md": "skills/session-close/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/is-github-dotcom-remote" },
+    { "id": "session-close-alert-phase", "md": "skills/session-close/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/session-close/scripts/close-alert-phase.sh" },
+    { "id": "session-close-eligible-phase", "md": "skills/session-close/SKILL.md", "has": "--set-alert-eligible-phase" },
+    { "id": "migrate-needs", "md": "skills/migrate/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/migrate-needs" },
+    { "id": "migrate-repo-settings", "md": "skills/migrate/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/repo-settings" },
+    { "id": "migrate-settle", "md": "skills/migrate/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/migrate/scripts/settle.sh" },
+    { "id": "run-tests-select", "md": "skills/run-tests/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/select-tests.sh" },
+    { "id": "run-tests-merge-base", "md": "skills/run-tests/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/resolve-merge-base.sh" },
+    { "id": "run-tests-next-action", "md": "skills/run-tests/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/run-tests/scripts/next-action.js" },
+    { "id": "merge-pr-state", "md": ["skills/merge-to-main/SKILL.md", "skills/worktree-end/SKILL.md"], "has": "$AGENTS_MAIN_ROOT/bin/workflow/pr-state" },
+    { "id": "merge-delete-remote-head", "md": "skills/merge-to-main/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/merge-to-main/scripts/delete-remote-head.sh" },
+    { "id": "merge-no-forge-head-delete", "md": "skills/merge-to-main/SKILL.md", "lacks": "--delete-branch" },
+    { "id": "merge-no-forge-source-delete", "md": "skills/merge-to-main/SKILL.md", "lacks": "--remove-source-branch" },
+    { "id": "worktree-end-capture-env", "md": "skills/worktree-end/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/worktree-end/scripts/capture-env.sh" },
+    { "id": "write-code-siblings", "md": "skills/write-code/SKILL.md", "has": "scripts/self-check-siblings.sh", "src": "skills/write-code/scripts/self-check-siblings.sh", "srcHas": "" },
+    { "id": "write-code-contract-pins", "md": "skills/write-code/SKILL.md", "has": "scripts/detect-contract-pins.sh", "src": "skills/write-code/scripts/detect-contract-pins.sh", "srcHas": "" },
+    { "id": "write-code-plans-dir-none", "md": "skills/write-code/SKILL.md", "has": "PLANS_DIR=NONE", "src": "bin/workflow/lib/session-facts/collect.js" },
+    { "id": "write-tests-completion-driver", "md": "skills/write-tests/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/write-tests/scripts/completion-driver.js" },
+    { "id": "finalize-parent-all-closed", "md": "skills/issue-close-finalize/SKILL.md", "has": "$AGENTS_MAIN_ROOT/bin/github-issues/parent-all-closed-check.sh" },
+    { "id": "update-progress-ensure", "md": "skills/update-progress/SKILL.md", "has": "/bin/progress-file ensure" },
+    { "id": "supervisor-write-alert", "md": "agents/supervisor.md", "has": "$AGENTS_MAIN_ROOT/bin/supervisor-write-alert" },
+    { "id": "supervisor-session-active", "md": "agents/supervisor.md", "has": "$AGENTS_MAIN_ROOT/bin/supervisor-check-session-active" },
+    { "id": "supervisor-findings-codex", "md": ["agents/supervisor.md", "agents/supervisor-audit.md"], "has": "$AGENTS_MAIN_ROOT/bin/supervisor-findings-codex" },
+    { "id": "supervisor-finalize-verify", "md": "agents/supervisor.md", "has": "$AGENTS_MAIN_ROOT/bin/supervisor-finalize-verify" },
+    { "id": "supervisor-write-audit", "md": "agents/supervisor-audit.md", "has": "$AGENTS_MAIN_ROOT/bin/supervisor-write-audit\"" },
+    { "id": "supervisor-write-audit-verdict", "md": "agents/supervisor-audit.md", "has": "$AGENTS_MAIN_ROOT/bin/supervisor-write-audit-verdict" },
+    { "id": "intent-title-line", "md": ["skills/clarify-intent/reference/intent-md-schema.md", "skills/clarify-intent/SKILL.md"], "has": "**Title:**", "src": "bin/github-issues/lib/intent-to-issue.sh" },
+    { "id": "complexity-signals-line", "md": "agents/complexity-judge.md", "has": "`SIGNALS: ", "src": "bin/workflow/normalize-judge-signals", "srcHas": "const SIGNALS_PREFIX = \"SIGNALS:\"" },
+    { "id": "skip-conditions-line", "md": ["agents/plan-skip-judge.md", "skills/_shared/judge-plan-skip.md"], "has": "`SKIP_CONDITIONS: ", "src": "bin/workflow/lib/jev-skip-adapter/questions.js", "srcHas": "const LINE_PREFIX = \"SKIP_CONDITIONS:\"" },
+    { "id": "sentinel-reset-from", "md": "CLAUDE.md", "has": "<<WORKFLOW_RESET_FROM_" },
+    { "id": "sentinel-pause-resume", "md": "skills/_shared/worker-dispatch.md", "has": "<<WORKFLOW_NEXT_STEP_RESUME" },
+    { "id": "sentinel-pause", "md": "skills/_shared/worker-dispatch.md", "has": "<<WORKFLOW_NEXT_STEP_PAUSE" },
+    { "id": "sentinel-worktree-off", "md": ["skills/_shared/worktree-transition.md", "skills/enforce-workflow-off/SKILL.md"], "has": "<<WORKFLOW_ENFORCE_WORKTREE_OFF" },
+    { "id": "sentinel-worktree-on", "md": ["skills/_shared/worktree-transition.md", "skills/enforce-workflow-off/SKILL.md"], "has": "<<WORKFLOW_ENFORCE_WORKTREE_ON" },
+    { "id": "sentinel-workflow-off-emergency", "md": "skills/enforce-workflow-off/SKILL.md", "has": "<<WORKFLOW_ENFORCE_WORKFLOW_OFF_EMERGENCY" },
+    { "id": "sentinel-workflow-on", "md": "skills/enforce-workflow-off/SKILL.md", "has": "<<WORKFLOW_ENFORCE_WORKFLOW_ON" },
+    { "id": "sentinel-user-verified", "md": "skills/get-release-approval/SKILL.md", "has": "<<WORKFLOW_USER_VERIFIED" },
+    { "id": "sentinel-unverified-accepted", "md": "skills/get-release-approval/SKILL.md", "has": "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED" },
+    { "id": "sentinel-issue-close-verified", "md": "skills/issue-close-verified/SKILL.md", "has": "<<WORKFLOW_ISSUE_CLOSE_VERIFIED" },
+    { "id": "sentinel-issue-close-verified-end", "md": "skills/issue-close-verified/SKILL.md", "has": "<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END" },
+    { "id": "sentinel-review-security", "md": "skills/review-code-security/SKILL.md", "has": "<<WORKFLOW_MARK_STEP_review_security_complete>>" },
+    { "id": "sentinel-review-tests-complete", "md": "skills/review-tests/SKILL.md", "has": "<<WORKFLOW_REVIEW_TESTS_COMPLETE" },
+    { "id": "sentinel-review-tests-warnings", "md": "skills/review-tests/SKILL.md", "has": "<<WORKFLOW_REVIEW_TESTS_WARNINGS" },
+    { "id": "sentinel-review-tests-accepted", "md": "skills/review-tests/SKILL.md", "has": "<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED" },
+    { "id": "sentinel-run-tests-pending", "md": "skills/run-tests/SKILL.md", "has": "<<WORKFLOW_MARK_STEP_run_tests_pending>>" },
+    { "id": "sentinel-pre-final-report", "md": "skills/session-close/SKILL.md", "has": "<<WORKFLOW_MARK_STEP_pre_final_report_gate_complete>>" },
+    { "id": "sentinel-final-report", "md": "skills/session-close/SKILL.md", "has": "<<WORKFLOW_MARK_STEP_final_report_complete>>" },
+    { "id": "sentinel-abort-accepted", "md": "skills/workflow-abort-accepted/SKILL.md", "has": "<<WORKFLOW_ABORT_ACCEPTED" },
+    { "id": "sentinel-survey-failed", "md": "skills/workflow-init/SKILL.md", "has": "<<WORKFLOW_SURVEY_AGENT_FAILED" },
+    { "id": "sentinel-workflow-init-complete", "md": "skills/workflow-init/SKILL.md", "has": "<<WORKFLOW_MARK_STEP_workflow_init_complete>>" },
+    { "id": "sentinel-write-tests-not-needed", "md": "skills/write-tests/SKILL.md", "has": "<<WORKFLOW_WRITE_TESTS_NOT_NEEDED" },
+    { "id": "supervisor-session-active-exit1", "md": "agents/supervisor.md", "has": "Exit 1 → terminated session", "src": "bin/supervisor-check-session-active", "srcHas": "exit 1" },
+    { "id": "supervisor-session-active-exit0", "md": "agents/supervisor.md", "has": "Exit 0 → active session path", "src": "bin/supervisor-check-session-active", "srcHas": "exit 0" },
+    { "id": "supervisor-wsid-label", "md": ["agents/supervisor.md", "agents/supervisor-audit.md"], "has": "Workflow session ID: ", "src": "hooks/lib/supervisor-report-format.js" },
+    { "id": "supervisor-effective-sid-label", "md": ["agents/supervisor.md", "agents/supervisor-audit.md"], "has": "Effective state session ID: ", "src": "hooks/lib/supervisor-report-format.js" },
+    { "id": "supervisor-report-auto-resolve", "md": "agents/supervisor-audit.md", "has": "auto-resolve", "src": "bin/supervisor-report", "srcHas": "could not auto-resolve" },
+    { "id": "commit-push-wip-mode", "md": "skills/_shared/commit-push-dispatch.md", "has": "wip_mode: true", "src": "hooks/lib/worker-dispatch-registry.js", "srcHas": "wip_mode:" },
+    { "id": "finalize-triage-script", "md": "skills/issue-close-finalize/SKILL.md", "has": "issue-close-finalize-triage.sh", "src": "bin/github-issues/issue-close-finalize-triage.sh", "srcHas": "" },
+    { "id": "finalize-wip-clear", "md": "skills/issue-close-finalize/SKILL.md", "has": "wip-state.sh\" clear", "src": "bin/github-issues/wip-state.sh", "srcHas": "clear" },
+    { "id": "finalize-parent-all-closed-rc0", "md": "skills/issue-close-finalize/SKILL.md", "has": "RC=0", "src": "bin/github-issues/parent-all-closed-check.sh", "srcHas": "exit 0" },
+    { "id": "review-loop-round-number", "md": "skills/_shared/codex-review-loop/exit-codes.md", "has": "round-number.txt", "src": "bin/lib/codex-review-loop/control-paths.sh" },
+    { "id": "review-loop-last-round", "md": "skills/_shared/codex-review-loop/exit-codes.md", "has": "last-round.txt", "src": "bin/lib/codex-review-loop/control-paths.sh" },
+    { "id": "dispatch-section-reference", "md": ["skills/write-code/SKILL.md", "skills/write-tests/SKILL.md", "skills/make-outline-plan/SKILL.md", "skills/make-detail-plan/SKILL.md", "skills/_shared/jev-two-stage-judge.md", "skills/_shared/codex-review-loop.md", "skills/review-plan-codex/SKILL.md", "skills/review-plan-security/SKILL.md", "skills/review-tests/SKILL.md", "skills/review-code-security/SKILL.md", "skills/issue-create/SKILL.md", "skills/deep-research/SKILL.md", "skills/refactor-prompts/SKILL.md", "skills/resume-session/scripts/summarize-transcript-tail.md", "skills/sweep-tests/SKILL.md", "skills/survey-code/SKILL.md", "skills/workflow-init/SKILL.md", "agents/test-reviewer.md"], "has": "Subagent Dispatch Prompts", "src": "rules/shell-commands.md", "srcHas": "## Subagent Dispatch Prompts" },
+    { "id": "jev-input-file", "md": "skills/_shared/jev-two-stage-judge.md", "has": "`JEV_INPUT_FILE` path", "src": "hooks/lib/jev/two-stage/query.js", "srcHas": "JEV_INPUT_FILE=" },
+    { "id": "jev-need-subagent", "md": "skills/_shared/jev-two-stage-judge.md", "has": "RESULT=need-subagent", "src": "hooks/lib/jev/two-stage/query.js", "srcHas": "need-subagent" },
+    { "id": "outline-single-approach-token", "md": "skills/make-outline-plan/SKILL.md", "has": "`SINGLE_APPROACH_JUSTIFIED: ", "src": "agents/outline-planner/output-format.md", "srcHas": "SINGLE_APPROACH_JUSTIFIED: <" },
+    { "id": "outline-assemble-mandatory", "md": "skills/make-outline-plan/SKILL.md", "has": "$AGENTS_MAIN_ROOT/skills/_shared/assemble-mandatory.sh\" --source-kind intent" },
+    { "id": "route-unsupported-language", "md": "skills/_shared/test-design/append-vs-new.md", "has": "unsupported-language:", "src": "bin/lib/test-route-destination.sh", "srcHas": "\"unsupported-language:$reason\"" },
+    { "id": "route-runtime-unavailable", "md": "skills/_shared/test-design/append-vs-new.md", "has": "`runtime-unavailable`", "src": "bin/lib/test-route-destination.sh", "srcHas": "\"runtime-unavailable\"" },
+    { "id": "review-tests-unsupported-ask-id", "md": "skills/_shared/test-design/append-vs-new.md", "has": "review-tests.unsupported-language", "src": "skills/review-tests/scripts/gate/format.js" },
+    { "id": "review-tests-uncovered-language", "md": "skills/review-tests/SKILL.md", "has": "`uncovered-language`", "src": "hooks/lib/test-gates/language-match/coverage.js", "srcHas": "\"uncovered-language\"" },
+    { "id": "migrate-pm-ids-residue-item", "md": "skills/migrate-pm-ids/SKILL.md", "has": "RESIDUE_ITEM", "src": "hooks/lib/temporary-migrations/pm-id-split/command.js", "srcHas": "RESIDUE_ITEM=" },
+    { "id": "migrate-pm-ids-residue-digest", "md": "skills/migrate-pm-ids/SKILL.md", "has": "--approve-residue <RESIDUE_DIGEST>", "src": "hooks/lib/temporary-migrations/pm-id-split/command.js", "srcHas": "RESIDUE_DIGEST=" },
+    { "id": "migrate-pm-ids-residue-dialog", "md": "skills/migrate-pm-ids/SKILL.md", "has": "metadata.source=migrate-pm-ids.residue-approve", "src": "hooks/lib/askuser-dialog-levels.json", "srcHas": "migrate-pm-ids.residue-approve" },
+    { "id": "migrate-pm-ids-status", "md": "skills/migrate-pm-ids/SKILL.md", "has": "bin/pm-state\" migration-status", "src": "hooks/lib/temporary-migrations/pm-id-split/command.js", "srcHas": "migration-status" },
+    { "id": "migrate-hub-pm-ids", "md": "skills/migrate/SKILL.md", "has": "migrate-pm-ids", "src": "skills/migrate-pm-ids/SKILL.md", "srcHas": "name: migrate-pm-ids" },
+    { "id": "sweep-shell-snapshots-bin", "md": "skills/sweep-shell-snapshots/SKILL.md", "has": "bin/sweep-shell-snapshots.sh", "src": "bin/sweep-shell-snapshots.sh", "srcHas": "" },
+    {
+      "id": "survey-worker-cascade-ref",
+      "md": "agents/issue-create-survey-worker.md",
+      "has": "skills/_shared/issue-verdict-cascade.md",
+      "src": "skills/_shared/issue-verdict-cascade.md",
+      "srcHas": ""
+    }
+  ]
+}

@@ -281,6 +281,43 @@ test("3228 S3: a tracking baseline is restored from the ledger and only moves in
 });
 caseEnd();
 
+caseBegin("measure-v1-to-v2-migration", "bin/lib/qcd-kpi/cli.js");
+// #2020: the tracking baseline is restored by definition_hash, so moving from a set v1 to a v2 that only adds a
+// row leaves the ten v1 ids' baselines and SOFT/HARD verdicts as they would be under v1 alone.
+const MIG_IDS = ["T1", "T2", "T3", "T4", "T5", "T6", "X1", "X2", "X3", "X4"];
+const migRows = () => MIG_IDS.map((id, i) => fx(id, "fx-value", id.startsWith("T")
+  ? { good: i % 2 ? "up" : "down", baseline: { mode: "tracking" }, soft: [{ kind: "ratio", tolerance: 0.1 }], hard: [{ kind: "ratio", tolerance: 0 }] }
+  : { baseline: { mode: "fixed", value: 10 + i }, soft: [{ kind: "abs", value: 12 + i }], hard: [{ kind: "abs", value: 20 }] }));
+const migValues = (day) => Object.fromEntries(MIG_IDS.map((id, i) => [id, { value: day === 0 ? 10 + i : (i % 2 ? 6 + i : 14 + i) }]));
+// The whole latest row of each id, less kpi_set_version (the one field the set change is meant to move).
+const verdicts = () => Object.fromEntries(MIG_IDS.map((id) => {
+  const { kpi_set_version: _v, ...rest } = rowOf(id);
+  return [id, rest];
+}));
+test("2020: v1 -> v2 keeps the ten ids' rows (baseline, SOFT/HARD verdicts and every other field) equal to v1 alone; the new row breaks nothing", () => {
+  const v1 = F.set(1, migRows());
+  assert.strictEqual(measure(v1, migValues(0), NOW).status, 0);
+  assert.strictEqual(measure(v1, migValues(1), plusDays(NOW, 1)).status, 0);
+  const alone = verdicts();
+  assert.ok(MIG_IDS.filter((id) => id.startsWith("T")).every((id) => alone[id].hard.breached), `precondition: v1 alone breaks the tracking HARD lines ${JSON.stringify(alone)}`);
+  fs.rmSync(path.join(STATE, "logs"), { recursive: true, force: true });
+  assert.strictEqual(measure(v1, migValues(0), NOW).status, 0);
+  const v2 = F.set(2, [...migRows(), fx("C3", "fx-value", { baseline: { mode: "tracking" }, soft: [], hard: [] })]);
+  const r = measure(v2, Object.assign(migValues(1), { C3: { value: 0.5 } }), plusDays(NOW, 1));
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(verdicts(), alone);
+  const c3 = rowOf("C3");
+  assert.deepStrictEqual([c3.kpi_set_version, c3.status, c3.value, c3.baseline, c3.definition_hash, c3.soft.breached, c3.soft.terms, c3.hard.breached, c3.hard.terms],
+    [2, "measured", 0.5, 0.5, SET.definitionHash(v2.kpis[v2.kpis.length - 1]), false, [], false, []], JSON.stringify(c3));
+});
+test("2020: counterpart — a row whose definition changed under v2 does not inherit the v1 baseline", () => {
+  const row = (subject) => fx("T1", "fx-value", { subject, baseline: { mode: "tracking" }, hard: [{ kind: "ratio", tolerance: 0 }] });
+  assert.strictEqual(measure(F.set(1, [row("T1-subject")]), { T1: { value: 10 } }, NOW).status, 0);
+  assert.strictEqual(measure(F.set(2, [row("another meaning")]), { T1: { value: 14 } }, plusDays(NOW, 1)).status, 0);
+  assert.deepStrictEqual([rowOf("T1").baseline, rowOf("T1").hard.breached], [14, false]);
+});
+caseEnd();
+
 caseBegin("extensibility-new-id", "bin/lib/qcd-kpi/cli.js");
 test("3228 S3: a fixture set v2 with a new id and a fixture source is measured and injected with no module change", () => {
   const s = F.set(2, [fx("A1", "fx-value"), fx("Z9", "fx-value", { owner_pm: "pm-fixture0002" })]);

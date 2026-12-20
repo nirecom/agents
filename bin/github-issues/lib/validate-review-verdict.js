@@ -29,7 +29,7 @@ const REVIEW_SEVERITIES = ["HIGH", "MEDIUM", "LOW", "NOT-DEFECT", "NOT-A-DEFECT"
 const SCHEMA_VERSION = 3;
 // SSOT for `same_fix` (does ONE fix resolve both the proposal and the issue the verdict names?):
 // a pure function of the verdict, so both producers copy it rather than re-judge it. Prose twin:
-// skills/_shared/issue-verdict-cascade.md (drift-checked by feat-1912-verdict-criterion-drift.sh).
+// skills/_shared/issue-verdict-cascade.md (drift-checked by bin/check-md-contracts.sh, check same-fix).
 // Only `reopen` and `fix-in-session` are true: every parent-attaching verdict names a meta parent
 // that is never implemented against, so attaching resolves nothing (IC-C1 asks the one-fix question first).
 // Different axis from the confirm gate's G1, which asks how destructive the action is.

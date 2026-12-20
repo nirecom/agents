@@ -14,4 +14,5 @@ module.exports = {
   "user-waits": require("./user-waits"),
   "token-share": require("./token-share"),
   "step-reentry": require("./step-reentry"),
+  "gh-pr-test-code-ratio": require("./test-code-ratio"),
 };

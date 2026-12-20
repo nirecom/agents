@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2434-review-loop-control-paths.sh
-# Tests: skills/make-outline-plan/scripts/run-codex-review-loop.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/review-plan-security/scripts/run-codex-review-loop.sh, skills/review-code-security/scripts/run-codex-review-loop.sh, skills/review-tests/scripts/run-codex-review-loop.sh, bin/run-codex-review-loop, skills/_shared/codex-review-loop/exit-codes.md
-# Tags: feature-2434, control-dir, codex-review-loop, escalation-table, TL2, scope:issue-specific, pwsh-not-required
+# Tests: skills/make-outline-plan/scripts/run-codex-review-loop.sh, skills/make-detail-plan/scripts/run-codex-review-loop.sh, skills/review-plan-security/scripts/run-codex-review-loop.sh, skills/review-code-security/scripts/run-codex-review-loop.sh, skills/review-tests/scripts/run-codex-review-loop.sh, bin/run-codex-review-loop
+# Tags: feature-2434, control-dir, codex-review-loop, TL2, scope:issue-specific, pwsh-not-required
 #
 # #2434 Step 5-9 / Step 10: the five stage wrappers keep their control files in
-# $WORKFLOW_STATE_DIR/<sid>.control/ and leave only artifacts in PLANS_DIR;
-# exit-codes.md owns the one format x exit-code escalation table.
+# $WORKFLOW_STATE_DIR/<sid>.control/ and leave only artifacts in PLANS_DIR.
 set -uo pipefail
 
 # TL2 — the real wrappers and loop, reviewers stubbed (shared fixture below).
@@ -44,31 +43,6 @@ assert_eq "no reviewer log at the PLANS_DIR root" "absent" "$(state "$P/plan.jso
 TEMPS=""
 for f in "$P"/.sg-* "$P"/.prev-*; do [ -e "$f" ] && TEMPS="$TEMPS ${f##*/}"; done
 assert_eq "no .sg-/.prev- temp file in PLANS_DIR" "" "${TEMPS# }"
-case_end
-
-case_begin "escalation-by-format-table" "skills/_shared/codex-review-loop/exit-codes.md"
-EC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/codex-review-loop/exit-codes.md"
-row() { grep -E "^\| *$1( |$)" "$EC" | head -n 1; }
-assert_eq "exit-codes.md has an 'Escalation by format' heading" "1" \
-    "$(grep -cE '^#+ .*Escalation by format' "$EC")"
-for X in 2 6 8 9 4; do
-    assert_ne "the table has an exit $X row" "" "$(row "$X")"
-done
-assert_not_contains "exit 2 (outline/detail ESCALATE) never points at the accept CLI" \
-    "accept-exit6-residual" "$(row 2)"
-assert_contains "exit 6 names bin/accept-exit6-residual for the three accept formats" \
-    "accept-exit6-residual" "$(row 6)"
-assert_contains "the Outcomes exit 9 line names the accept CLI, not a marker file" \
-    "accept-exit6-residual" "$(grep -m1 'Public exit 9' "$EC")"
-assert_not_contains "no control path is spelled under PLANS_DIR" \
-    "<PLANS_DIR>/<session-id>-<format>-" "$(cat "$EC")"
-assert_eq "exit-codes.md stays within the 100-line prompt WARN" "yes" \
-    "$([ "$(wc -l < "$EC")" -le 100 ] && printf yes || printf no)"
-DUPS=""
-for f in "$SCRIPT_CHECKOUT_ROOT"/skills/*/SKILL.md; do
-    grep -qE '^#+ .*Escalation by format' "$f" && DUPS="$DUPS ${f#"$SCRIPT_CHECKOUT_ROOT/"}"
-done
-assert_eq "no SKILL.md duplicates the table" "" "${DUPS# }"
 case_end
 
 case_begin "terminal-guard-all-five-formats" "bin/run-codex-review-loop"
@@ -111,37 +85,6 @@ for FMT_SKILL in "outline-plan:make-outline-plan" "detail-plan:make-detail-plan"
         "$(state "$(ctl "$SID")/$FMT-terminal.txt")"
     unset CLF_ARGV_LOG
 done
-case_end
-
-case_begin "exit-codes-require-askuserquestion" "skills/_shared/codex-review-loop/exit-codes.md"
-# C9: the shared instructions must explicitly require AskUserQuestion for exit 8
-# (re-invoked after terminal) and for unresolved concerns after the 2+1 budget.
-# Grep for actual AskUserQuestion text, not just table headings.
-EC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/codex-review-loop/exit-codes.md"
-AUQ_FOUND=0
-grep -Fq 'AskUserQuestion' "$EC"  2>/dev/null && AUQ_FOUND=1
-if [ "$AUQ_FOUND" = "1" ]; then
-    pass "AskUserQuestion appears in shared review-loop instructions"
-else
-    fail "implementation missing: AskUserQuestion not yet in exit-codes.md"
-fi
-# Exit 8: context around exit 8 must require AskUserQuestion.
-AUQ_E8=0
-grep -A5 '| 8 ' "$EC" 2>/dev/null | grep -Fq 'AskUserQuestion' && AUQ_E8=1
-if [ "$AUQ_E8" = "1" ]; then
-    pass "AskUserQuestion: exit-8 row/context names AskUserQuestion"
-else
-    fail "implementation missing: exit 8 / reinvoke-after-terminal does not yet require AskUserQuestion"
-fi
-# Exit 2/6 at cap: unresolved concerns after 2+1 budget must require AskUserQuestion.
-AUQ_BUDGET=0
-grep -A5 '| 2 ' "$EC" 2>/dev/null | grep -Fq 'AskUserQuestion' && AUQ_BUDGET=1
-grep -A5 '| 6 ' "$EC" 2>/dev/null | grep -Fq 'AskUserQuestion' && AUQ_BUDGET=1
-if [ "$AUQ_BUDGET" = "1" ]; then
-    pass "AskUserQuestion: unresolved-concerns-after-budget (exit 2/6) names AskUserQuestion"
-else
-    fail "implementation missing: exit 2/6 at cap does not yet require AskUserQuestion"
-fi
 case_end
 
 finish

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: bin/github-issues/parent-all-closed-check.sh, skills/issue-close-finalize/SKILL.md
+# Tests: bin/github-issues/parent-all-closed-check.sh
 # Tags: issue-close, finalize, workflow, sub-issue, github, scope:issue-specific
 # Tests for bin/github-issues/parent-all-closed-check.sh
 # I/F: parent-all-closed-check.sh <owner/repo> <N>
@@ -13,7 +13,6 @@ set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TARGET="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/parent-all-closed-check.sh"
-SKILL_CLOSE_FINALIZE="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-finalize/SKILL.md"
 
 PASS=0
 FAIL=0
@@ -238,31 +237,6 @@ else
         fail "AC7b: expected exit 3, got rc=$RC"
     fi
     teardown_mock
-fi
-
-# ---------------------------------------------------------------------------
-# SK1-SK3: SKILL.md doc-tests
-# ---------------------------------------------------------------------------
-if [ ! -f "$SKILL_CLOSE_FINALIZE" ]; then
-    fail "SK1: skills/issue-close-finalize/SKILL.md not found"
-    fail "SK2: skills/issue-close-finalize/SKILL.md not found"
-    fail "SK3: skills/issue-close-finalize/SKILL.md not found"
-else
-    if grep -q "parent-close-proposal-prepare.sh" "$SKILL_CLOSE_FINALIZE"; then
-        pass "SK1: issue-close-finalize SKILL.md references parent-close-proposal-prepare.sh"
-    else
-        fail "SK1: SKILL.md does not reference parent-close-proposal-prepare.sh — RED until implementation"
-    fi
-    if grep -q "parent-close-proposal-execute.sh" "$SKILL_CLOSE_FINALIZE"; then
-        pass "SK2: issue-close-finalize SKILL.md references parent-close-proposal-execute.sh"
-    else
-        fail "SK2: SKILL.md does not reference parent-close-proposal-execute.sh — RED until implementation"
-    fi
-    if grep -q "G\.5" "$SKILL_CLOSE_FINALIZE"; then
-        pass "SK3: issue-close-finalize SKILL.md references G.5"
-    else
-        fail "SK3: SKILL.md does not reference G.5 — RED until implementation"
-    fi
 fi
 
 # ---------------------------------------------------------------------------

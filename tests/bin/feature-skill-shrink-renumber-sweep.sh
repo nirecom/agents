@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: bin/review-step-numbers, skills/worktree-end/SKILL.md, skills/issue-close-finalize/SKILL.md, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md, skills/session-close/SKILL.md, skills/issue-close-finalize/scripts/run-finalize-terminal.sh
+# Tests: bin/review-step-numbers, skills/issue-close-finalize/scripts/run-finalize-terminal.sh
 # Tags: renumber, step-rename, sweep, issue-614, issue-971, issue-966, scope:issue-specific
 # Verifies renumber sweep tool exists and new step labels appear in SKILL.md files.
 
@@ -79,26 +79,6 @@ check_absent() {
     fi
 }
 
-# R4: "WE-16" in worktree-end/scripts/cleanup-cascade.md (canonical spec for WE-11..WE-18;
-# #2527 renumber: old WE-15..WE-22 → WE-11..WE-18)
-check_literal "R4" "WE-16" "skills/worktree-end/scripts/cleanup-cascade.md"
-
-# R4a: WE-11 and WE-18 both present in cleanup-cascade.md (renumber boundary check)
-check_literal "R4a" "WE-11" "skills/worktree-end/scripts/cleanup-cascade.md"
-check_literal "R4b" "WE-18" "skills/worktree-end/scripts/cleanup-cascade.md"
-
-# R5: "ICF-A" in issue-close-finalize/SKILL.md
-check_literal "R5" "ICF-A" "skills/issue-close-finalize/SKILL.md"
-
-# R6: "MDP-5" in make-detail-plan/SKILL.md
-check_literal "R6" "MDP-5" "skills/make-detail-plan/SKILL.md"
-
-# R8: "MOP-0" in make-outline-plan/SKILL.md
-check_literal "R8" "MOP-0" "skills/make-outline-plan/SKILL.md"
-
-# R9: "SC-1" in session-close/SKILL.md
-check_literal "R9" "SC-1" "skills/session-close/SKILL.md"
-
 # R10: "written_by_step_6h" literal preserved in the finalize terminal script,
 # which owns Step L's historyEntry branch table. (#1673 replaced the
 # agents/issue-close-finalize-worker.md prompt with a dispatcher module that
@@ -117,26 +97,9 @@ else
     fail "R11: WE-4.5 decimal label found: $R11_HITS"
 fi
 
-# R12: WE-2.5 absent from skills/worktree-end/SKILL.md (post-renumber)
-check_absent "R12" "WE-2.5" "skills/worktree-end/SKILL.md"
-
-# R13: SC-3.5 and SC-3.6 absent from skills/session-close/SKILL.md (post-renumber)
-check_absent "R13a" "SC-3.5" "skills/session-close/SKILL.md"
-check_absent "R13b" "SC-3.6" "skills/session-close/SKILL.md"
-
-# R14: "Step 6.5" absent from skills/_shared/survey-artifact-valid.md (post-update)
-check_absent "R14" "Step 6.5" "skills/_shared/survey-artifact-valid.md"
-
-# R15: review-step-numbers wired into CLAUDE.md WF-CODE-6
-check_literal "R15" "review-step-numbers" "CLAUDE.md"
-
 # R16: review-step-numbers present in both installer scripts
 check_literal "R16a" "review-step-numbers" "install/win/dotfileslink.ps1"
 check_literal "R16b" "review-step-numbers" "install/linux/dotfileslink.sh"
-
-# R17: SC-4 absent from architecture docs (renamed to SC-6 in Phase 3)
-check_absent "R17a" "SC-4" "docs/architecture/claude-code.md"
-check_absent "R17b" "SC-4" "docs/architecture/claude-code/workflow.md"
 
 # R18: diff-mode HARD-finding exits 1
 if command -v rg >/dev/null 2>&1; then

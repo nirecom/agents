@@ -37,19 +37,23 @@ function withQuietStderr(fn) {
   }
 }
 
-// sessionMarkerOff(cfgDir) -> 0 bypass granted, 2 no bypass, 3 probe error.
-function sessionMarkerOff(cfgDir) {
+// probeMarker(cfgDir, off) -> 0 when off(markers, sid) holds, 2 when not or without a session, 3 probe error.
+function probeMarker(cfgDir, off) {
   try {
     return withQuietStderr(() => {
       const { resolveSessionId } = fromCfg(cfgDir, "hooks/workflow-state.js");
-      const { isWorkflowOff, isWorktreeOff } = fromCfg(cfgDir, "hooks/lib/session-markers.js");
+      const markers = fromCfg(cfgDir, "hooks/lib/session-markers.js");
       const sid = resolveSessionId();
       if (!sid) return 2;
-      return isWorkflowOff(sid) || isWorktreeOff(sid) ? 0 : 2;
+      return off(markers, sid) ? 0 : 2;
     });
-  } catch (_) {
+  } catch {
     return 3;
   }
 }
 
-module.exports = { fromCfg, git, captureStreams, withQuietStderr, sessionMarkerOff };
+// sessionMarkerOff(cfgDir) — WORKFLOW_OFF or WORKTREE_OFF; workflowOffMarker(cfgDir) — WORKFLOW_OFF only.
+const sessionMarkerOff = (cfgDir) => probeMarker(cfgDir, (m, sid) => m.isWorkflowOff(sid) || m.isWorktreeOff(sid));
+const workflowOffMarker = (cfgDir) => probeMarker(cfgDir, (m, sid) => m.isWorkflowOff(sid));
+
+module.exports = { fromCfg, git, captureStreams, withQuietStderr, sessionMarkerOff, workflowOffMarker };

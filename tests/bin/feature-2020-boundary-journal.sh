@@ -4,7 +4,7 @@
 # Tags: TL1, codex, review, threat-boundary, concern-journal, concern-ledger, table-driven, issue-2020, scope:issue-specific, pwsh-not-required
 # #2020: `concern-ledger journal` writes the 16-column j1 TSV (append-only, column 16 = boundary
 # version); the kind follows the criteria SSOT's Threat boundary table for category security only;
-# the round gate bj_round_counts follows the Verdict column of Contract B (exit-codes.md); the
+# the round gate bj_round_counts counts only the verdict-bearing exits; the
 # buffer flush, the fallback version reconcile and the stale buffer sweep are driven as functions.
 # The wrapper-level wiring is driven in tests/bin/feature-2020-journal-wiring.sh.
 # TL3 gap (what this test does NOT catch):
@@ -205,27 +205,10 @@ TABLE
 case_end
 
 case_begin "round-gate-follows-contract-b" "bin/lib/codex-review-loop/boundary-journal.sh"
-# Contract B of exit-codes.md is the source of truth; the table is read header -> next blank line.
-CB="$(tr -d '\r' < "$REAL/skills/_shared/codex-review-loop/exit-codes.md" | awk -F'|' '
-  !hdr && /^\| Public exit \|/ { hdr = 1; for (i = 2; i < NF; i++) { h = $i; gsub(/^ +| +$/, "", h); if (h == "Verdict") vc = i }; next }
-  hdr && /^\|[-| ]+$/ { next }
-  hdr && !/^\|/ { exit }
-  hdr { e = $2; gsub(/ /, "", e); v = vc ? $vc : "MISSING"; gsub(/^ +| +$/, "", v); print e "|" v }')"
-ck "gate: the Contract B table is found (precondition)" "yes" "$(yn [ -n "$CB" ])"
-ck "gate: every Contract B row has a Verdict column" "0" "$(grep -c '|MISSING$' <<< "$CB")"
-while IFS='|' read -r e v; do
-  [ -n "$e" ] || continue
-  ck "gate: Contract B exit '$e' is a number" "yes" "$(yn grep -qE '^[0-9]+$' <<< "$e")"
-  ck "gate: Contract B exit $e Verdict is yes or no" "yes" "$(yn grep -qxE 'yes|no' <<< "$v")"
-  ck "gate: bj_round_counts $e follows Verdict" "$v" "$(gate "$e")"
-done <<< "$CB"
-ck "gate: the counted exits are 0/1/2/5/6 (verdict-bearing)" "0:yes 1:yes 2:yes 3:no 4:no 5:yes 6:yes 7:no 8:no 9:no" \
-  "$(sed 's/|/:/' <<< "$CB" | paste -sd' ' -)"
-body="$(lib "$REAL" declare -f bj_round_counts 2>/dev/null)"
-pats="$(grep -E '^[[:space:]]*[0-9][0-9[:space:]|]*\)' <<< "$body" | grep -oE '[0-9]+' | sort -u)"
-ck "gate: bj_round_counts maps exits with a case statement (precondition)" "yes" "$(yn [ -n "$pats" ])"
-ck "gate: the case statement names no exit missing from Contract B" "" \
-  "$(comm -23 <(printf '%s\n' "$pats") <(cut -d'|' -f1 <<< "$CB" | sort -u) | paste -sd, -)"
+# The counted exits are 0/1/2/5/6 (verdict-bearing); every other public exit never counts.
+for pair in 0:yes 1:yes 2:yes 3:no 4:no 5:yes 6:yes 7:no 8:no 9:no; do
+  ck "gate: bj_round_counts ${pair%%:*} counts=${pair##*:}" "${pair##*:}" "$(gate "${pair%%:*}")"
+done
 for e in 10 x ""; do ck "gate: '$e' (not in Contract B) never counts" "no" "$(gate "$e")"; done
 case_end
 

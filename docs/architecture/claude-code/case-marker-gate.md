@@ -269,6 +269,7 @@ Accepted behavior of the 3-way count (the same for every count above):
 | `bin/check-self-impl.sh` | `SELF_IMPLEMENTED_HARNESS` | `SELF_IMPL_CHECK_UNSUPPORTED`, `SELF_IMPL_CHECK_RUNTIME_UNAVAILABLE` |
 | `bin/check-test-runner.sh` | `MISSING_TEST_RUNNER` | `TEST_RUNNER_CHECK_RUNTIME_UNAVAILABLE` |
 | `bin/check-test-language-match.sh` | `TEST_LANGUAGE_MISMATCH`, `CASE_ADDED_WITHOUT_MARKERS`, `INVALID_TEST_LANG_EXCEPTION` | `TEST_LANGUAGE_UNSUPPORTED` |
+| `bin/check-prose-read.sh` (see [prose-read-gate.md](prose-read-gate.md)) | `PROSE_TEXT_READ`, `PROSE_LINE_COUNT` | `PROSE_READ_BYPASSED`, `PROSE_READ_LANGUAGE_UNJUDGED` |
 
 Every CLI prints one line per finding, `HIGH: <file> …: <description> code=<CODE>` or
 `WARN: <file> …: <description> code=<CODE>`, and exits 0 (no HIGH), 1 (HIGH) or 2 (infra error).

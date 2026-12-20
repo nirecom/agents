@@ -182,7 +182,6 @@ c_m10b_success_quiet
 case_end
 
 case_begin "m11-sc9-after-sc8" "skills/session-close/SKILL.md"
-c_m11_skill
 case_end
 
 case_begin "m12-migration-blocks" "bin/check-migration-blocks.sh"

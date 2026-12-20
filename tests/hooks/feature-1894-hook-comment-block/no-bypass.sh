@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-1894-hook-comment-block/no-bypass.sh
-# Tests: hooks/block-post-edit-size/comment-block.js, docs/architecture/claude-code/marker-bypass-contract.md
+# Tests: hooks/block-post-edit-size/comment-block.js
 # Tags: comment-block-size, hook, pretooluse, no-bypass, workflow-off, worktree-off, omission, static-guard, scope:issue-specific, scope:feature-1894, layer:TL2
 
 # Part 5 — a property guaranteed by ABSENCE: unlike most guards, this hook honours no
@@ -99,30 +99,7 @@ b3_no_ad_hoc_env_escape() {
     done
 }
 
-# ============================================================================
-# B4 — the bypass contract document lists this hook as non-honoring
-#
-# docs/architecture/claude-code/marker-bypass-contract.md is the SSOT for which
-# hooks the markers suspend. A new blocking hook that is missing from it leaves
-# the next reader guessing — and the guess a reader makes about an escape hatch
-# is the one that gets acted on.
-# ============================================================================
-b4_documented_as_non_honoring() {
-    local doc="$SCRIPT_CHECKOUT_ROOT/docs/architecture/claude-code/marker-bypass-contract.md"
-    if [ ! -f "$doc" ]; then
-        skip "B4: $doc not found — bypass contract table unavailable"
-        return
-    fi
-    if grep -qF 'block-post-edit-size.js' "$doc"; then
-        pass "B4: the hook appears in the marker-bypass contract"
-    else
-        fail "B4: marker-bypass-contract.md does not mention block-post-edit-size.js" \
-             "Issue #1894 adds the row marking it non-honoring for both markers."
-    fi
-}
-
 b1_markers_do_not_suspend_the_block
 b2_static_no_marker_reference
 b2b_static_control
 b3_no_ad_hoc_env_escape
-b4_documented_as_non_honoring

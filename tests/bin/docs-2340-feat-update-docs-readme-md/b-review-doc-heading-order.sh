@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Tests: bin/review-doc-heading-order, rules/docs/readme.md
+# Tests: bin/review-doc-heading-order
 # Tags: TL2, docs, review-docs, staged, git, ssot, scope:issue-specific, pwsh-not-required
 #
 # GROUP B: the README section-order gate. Canonical order + alias map is the SSOT
@@ -26,33 +26,6 @@ stage_readme() {
 }
 
 run_group_b() {
-  # B1: SSOT existence — rules/docs/readme.md carries a well-formed
-  # readme-section-order block, the source-of-truth the tool parses.
-  local ssot="$SCRIPT_CHECKOUT_ROOT/rules/docs/readme.md"
-  if grep -qF -- "<!-- readme-section-order:start -->" "$ssot" 2>/dev/null \
-     && grep -qF -- "<!-- readme-section-order:end -->" "$ssot" 2>/dev/null; then
-    pass "B1: rules/docs/readme.md declares a readme-section-order SSOT block"
-  else
-    fail "B1: SSOT MISSING — rules/docs/readme.md has no readme-section-order:start/end block (not yet implemented)"
-  fi
-
-  # B1-SSOT-ORDER: verify the canonical ORDER inside the SSOT block directly, not
-  # just the markers' presence. intent.md pins "Why/Quickstart before Configuration",
-  # so BOTH the what/why class and quickstart must precede configuration — asserting
-  # quickstart alone would miss a What-after-Configuration inversion. Scoped to the
-  # block between the markers so unrelated prose does not match.
-  local ssot_block what_ln qs_ln cfg_ln
-  ssot_block="$(awk '/readme-section-order:start/{f=1;next} /readme-section-order:end/{f=0} f' "$ssot" 2>/dev/null)"
-  what_ln="$(printf '%s\n' "$ssot_block" | grep -in -- "what" | head -1 | cut -d: -f1)"
-  qs_ln="$(printf '%s\n' "$ssot_block" | grep -in -- "quickstart" | head -1 | cut -d: -f1)"
-  cfg_ln="$(printf '%s\n' "$ssot_block" | grep -in -- "configuration" | head -1 | cut -d: -f1)"
-  if [ -n "$what_ln" ] && [ -n "$qs_ln" ] && [ -n "$cfg_ln" ] \
-     && [ "$what_ln" -lt "$cfg_ln" ] && [ "$qs_ln" -lt "$cfg_ln" ]; then
-    pass "B1-SSOT-ORDER: SSOT block lists what & quickstart before configuration"
-  else
-    fail "B1-SSOT-ORDER: SSOT block must list what & quickstart before configuration (what=[$what_ln] qs=[$qs_ln] cfg=[$cfg_ln]) — not yet implemented"
-  fi
-
   require_bin "B" "bin/review-doc-heading-order" || return 0
   local repo
 

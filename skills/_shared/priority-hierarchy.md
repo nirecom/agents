@@ -26,6 +26,8 @@ Never `reject:` a concern tagged `[upstream-inconsistency `; the user decides it
 - Answer a concern resolved by a record with `accepted(upstream-inconsistency): course-correction <record path>`.
 - The `reject: contradicts approved` form applies only to untagged concerns.
 
+In `review_tests` and `review_security`, the main session may also reject an untagged concern with `concern-ledger reject --reason "fails adoption condition: <why>"` (adoption conditions: `## Reporting minimum` of `skills/_shared/review-criteria.md`).
+
 ## Reviewer: do not reopen upstream decisions
 
 Before emitting a concern, verify it does not contradict an upstream artifact. If an untagged concern would reopen a settled decision, suppress it (or downgrade to LOW under the Accepted Tradeoffs of every stage).

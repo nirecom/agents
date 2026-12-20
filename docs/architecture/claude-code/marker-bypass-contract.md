@@ -20,7 +20,8 @@ check `.worktree-off` treat it as also active.
 
 ## Honoring hooks
 
-Inclusion criterion: every hook that calls `isWorkflowOff` / `isWorktreeOff` from
+Inclusion criterion: every PreToolUse hook registered in `settings.json`, and every hook whose own
+files (the entry, `hooks/<name>/`, `hooks/lib/<name>/`) call `isWorkflowOff` / `isWorktreeOff` from
 `hooks/lib/session-markers.js`, plus `hooks/pre-commit` (whose Node body in `hooks/pre-commit.d/` calls them
 for the git context — see Session-ID resolution below). This is a
 grep-derivable criterion (`grep -rl "isWorkflowOff\|isWorktreeOff" hooks/`), not an
@@ -42,7 +43,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/bash-guard.js` | PreToolUse | **No** | **No** |
 | `hooks/lib/early-write-gate.js` (shared predicate, consumed by `hooks/bash-guard/judge.js` and `hooks/workflow-gate/early-gate.js`) | lib | Indirect (see note below) | No |
 | `hooks/block-shell-config.js` | PreToolUse | **No** | **No** |
-| `hooks/block-clearance-token-write.js` | PreToolUse | **No** | **No** |
+| `hooks/block-clearance-token-write.js` (per check: the placement guard honors WORKFLOW_OFF only; the token and marker write blocks honor neither) | PreToolUse | Partial (placement guard only) | **No** |
 | `hooks/block-subagent-sentinels.js` | PreToolUse | **No** | **No** |
 | `hooks/gate-plan-skip-sentinel.js` | PreToolUse | **No** | **No** |
 | `hooks/check-cross-platform.js` | PreToolUse | **No** | **No** |
@@ -70,13 +71,26 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/enforce-system-ops.js` | PreToolUse | **No** | **No** |
 | `hooks/block-post-edit-size.js` (per check: `file-size` honors WORKFLOW_OFF only; `comment-block` honors neither) | PreToolUse | Partial (`file-size` only) | **No** |
 | `hooks/pre-commit.d/checks/size-gate.js` (size gate run by `hooks/pre-commit`) | git pre-commit | Yes (also skipped in sessions that never started a workflow) | **No** |
-| `hooks/block-case-markers.js` | PreToolUse | **No** | **No** |
+| `hooks/block-case-markers.js` (per check: the prose-read CLI honors WORKFLOW_OFF only; the other CLIs honor neither) | PreToolUse | Partial (prose-read CLI only) | **No** |
 | `hooks/postuse-step-in-flight-mark.js` | PostToolUse | **No** | **No** |
 | `hooks/user-prompt-submit-mechanism-check.js` | UserPromptSubmit | **No** | **No** |
 | `hooks/postuse-shell-snapshot-repair.js` | PostToolUse, PostToolUseFailure | **No** | **No** |
 | `hooks/jev-shadow-pre.js` | PreToolUse | **No** | **No** |
 | `hooks/jev-shadow-post.js` | PostToolUse | **No** | **No** |
 | `hooks/subagent-dispatch-prompt.js` | PreToolUse | **No** | **No** |
+| `hooks/block-pm-state-write.js` | PreToolUse | Yes | No |
+| `hooks/merged-allow-deny.js` (runs `block-dotenv`, `block-credentials`, `bash-guard`, `block-capture-echo` and `preuse-auto-approve` in one process) | PreToolUse | Per member (see the member rows) | **No** |
+| `hooks/pre-tool-use-askuser-jev.js` | PreToolUse | **No** | **No** |
+| `hooks/block-main-audit-verdict.js` | PreToolUse | **No** | **No** |
+| `hooks/rtk-rewrite.js` | PreToolUse | **No** | **No** |
+| `hooks/pre-bash-repo-ignore.js` | PreToolUse | **No** | **No** |
+| `hooks/gate-reset-from-sentinel.js` | PreToolUse | **No** | **No** |
+| `hooks/gate-plan-lang.js` | PreToolUse | **No** | **No** |
+| `hooks/gate-worktree-notes-lang.js` | PreToolUse | **No** | **No** |
+| `hooks/workflow-mark.js` (per check: the pre-confirm audit cap-acceptance record honors WORKFLOW_OFF only; every other mark honors neither) | PostToolUse | Partial (cap-acceptance record only) | **No** |
+
+`bin/check-md-contracts.sh` (the `marker-table` check) keeps this table in step with `settings.json` and the marker calls; see [md-contracts-check.md](md-contracts-check.md).
+`hooks/pre-tool-use-askuser-jev.js` and `hooks/gate-reset-from-sentinel.js` read the session profile, whose PM type is `off` under `.workflow-off`; that is a profile value, not a bypass, so both stay **No/No**.
 
 `hooks/workflow-gate.js` has one check no marker lifts: the `AUTO_MERGE_PR=off` release refusal
 (`hooks/workflow-gate/release-channel-judge.js`, #2527). It runs before the `.workflow-off`
@@ -101,6 +115,7 @@ should use `.prompt-extraction-allowlist` instead of session markers.
 The private-info scanner (the `outbound-scan` check) that runs later in the same hook is **not**
 bypassed by markers — secret leakage protection is unconditional on the git side.
 The case-marker gate in the same hook (the case-marker gate of the `tests-frontmatter` check, #2388) is not bypassed by markers either.
+The prose-read gate of the same `tests-frontmatter` check (#1452) is the exception: the session WORKFLOW_OFF marker lifts it (WORKTREE_OFF does not), and a marker-read failure keeps the block. See [prose-read-gate.md](prose-read-gate.md).
 Users who need WORKFLOW_OFF semantics for staged secrets must add the entry to
 `.private-info-allowlist`.
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/hooks/fix-supervisor-c2-label-891-892-label.sh
-# Tests: hooks/supervisor-guard.js, agents/supervisor.md
+# Tests: hooks/supervisor-guard.js
 # Tags: supervisor, em-supervisor, layer2, fix, scope:issue-specific
 # RED for #929 (label rename "C2 scheduled-review" -> non-numeric "scheduled-review");
 # the "C2 escape-hatch use" absence checks (from #879) are preserved and stay GREEN.
@@ -24,7 +24,6 @@ HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/supervisor-guard.js"
 HOOK_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/supervisor-guard.js"
 WRITER_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-writer.js"
 SCHEMA_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-schema.js"
-SUPERVISOR_MD="$SCRIPT_CHECKOUT_ROOT/agents/supervisor.md"
 
 PASS=0; FAIL=0; SKIP=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -67,24 +66,6 @@ run_l1b() {
     fi
 }
 
-run_l1c() {
-    local label="L1-c: agents/supervisor.md uses non-numeric 'scheduled-review' (no C2 prefix)"
-    if grep -q 'scheduled-review' "$SUPERVISOR_MD" && ! grep -q 'C2 scheduled-review' "$SUPERVISOR_MD"; then
-        pass "$label"
-    else
-        fail "$label"
-    fi
-}
-
-run_l1d() {
-    local label="L1-d: agents/supervisor.md does NOT contain 'C2 escape-hatch use'"
-    if grep -q 'C2 escape-hatch use' "$SUPERVISOR_MD"; then
-        fail "$label"
-    else
-        pass "$label"
-    fi
-}
-
 run_l1e() {
     local label="L1-e: block-reason interpolates 'Alert mode review required (scheduled review)'"
     local tmp out rc
@@ -103,8 +84,6 @@ run_l1e() {
 
 run_l1a
 run_l1b
-run_l1c
-run_l1d
 run_l1e
 
 echo ""

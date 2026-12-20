@@ -165,7 +165,9 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   judged against its own path; the post-edit content is rebuilt in memory (`hooks/lib/post-edit-content.js`)
   and checked by `bin/check-case-markers.sh` on a temp copy. editFiles and every error path approve;
   `hooks/pre-commit` is the backstop. Block prefix: `[block-case-markers]`. See
-  [case-marker-gate.md](../case-marker-gate.md).
+  [case-marker-gate.md](../case-marker-gate.md). It also blocks a test file that reads a prompt or
+  docs `.md` as text (`PROSE_TEXT_READ` / `PROSE_LINE_COUNT`, #1452); see
+  [prose-read-gate.md](../prose-read-gate.md).
 - `check-plan-lang.js` (PostToolUse, matcher: `Write|Edit|MultiEdit|editFiles`) — post-write backstop for the plan-artifact language policy: strict tier blocks with the `[check-plan-lang] PLAN_LANG=<policy>` header, hint tier emits `additionalContext` only. Shares plan-artifact path resolution and violation formatting with the PreToolUse gate through `hooks/lib/plan-artifact-lang.js`, so the two surfaces cannot drift (#2278). It also runs the intent `## Glossary` structure check on the whole written document (#2529) and lists any such violation under `[check-plan-lang] intent structure` in the same block message.
 - `check-worktree-notes-lang.js` (PostToolUse, matcher: `Write|Edit|MultiEdit|editFiles`) —
   post-write backstop for `WORKTREE_NOTES.md`; reads the file as written and lints the two

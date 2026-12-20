@@ -104,8 +104,6 @@ exit_text() {
 }
 
 case_begin "t2-3-review-tests-exit0-note-is-not-a-warnings-gap" "skills/review-tests/SKILL.md"
-assert_contains "review-tests SKILL.md points at the next-action CLI" "codex-review-loop-next-action" \
-    "$(cat "$SCRIPT_CHECKOUT_ROOT/skills/review-tests/SKILL.md")"
 b="$(exit_text review-tests test-review 0)"
 assert_contains "the exit 0 instruction names the downgrade note" "downgraded-medium" "$b"
 assert_contains "and says it is not a WARNINGS ground" "WARNINGS" "$b"
@@ -117,8 +115,6 @@ assert_not_contains "the retired record-fallback route is gone" "record-fallback
 case_end
 
 case_begin "t2-3-review-plan-security-exit3-records-fallback" "skills/review-plan-security/SKILL.md"
-assert_contains "review-plan-security SKILL.md points at the next-action CLI" "codex-review-loop-next-action" \
-    "$(cat "$SCRIPT_CHECKOUT_ROOT/skills/review-plan-security/SKILL.md")"
 b="$(exit_text review-plan-security security-plan 3)"
 assert_contains "the exit 3 instruction points at the shared fallback steps" "codex-review-loop.md" "$b"
 assert_not_contains "the retired record-fallback route is gone" "record-fallback" "$b"
