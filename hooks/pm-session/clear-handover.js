@@ -96,6 +96,8 @@ function run(sid, input, deps) {
   if (r === undefined) return undefined;
   drop(sid);
   if (!r) return undefined;
+  // On the caller's deps (d is a copy): title.run then takes the custom-title copied over for no user name (#3283).
+  if (deps && typeof deps === "object") deps.clearInherited = true;
   handover(sid, o.old, input, deadline);
   const W = require("./writer-output");
   const out = W.withDuties(sid, W.withInbox(sid, { context: r.context, delivery: r.delivery }, "resume-session", input, d), input, d);

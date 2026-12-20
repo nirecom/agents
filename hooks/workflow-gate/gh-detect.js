@@ -68,8 +68,10 @@ function isBranchDirectlyMerged(repoDir) {
   return false;
 }
 
-// originUrl(repoDir, opts?) — opts.timeoutMs (default 5000) bounds git; opts.spawnSync is a test seam.
-function originUrl(repoDir, opts) {
+// readOriginUrl(repoDir, opts?) -> {url, failed}: exit 0 is the URL (null when empty), exit 2 is "no origin"
+// (git's "No such remote"); any other end (error, signal, status, throw) is a failed read (#3283).
+// opts.timeoutMs (default 5000) bounds git; opts.spawnSync is a test seam.
+function readOriginUrl(repoDir, opts) {
   const o = opts || {};
   const spawn = o.spawnSync || spawnSync;
   const timeout = Number.isFinite(o.timeoutMs) && o.timeoutMs > 0 ? o.timeoutMs : 5000;
@@ -77,10 +79,16 @@ function originUrl(repoDir, opts) {
   try {
     remote = spawn("git", ["-C", repoDir, "remote", "get-url", "origin"], { encoding: "utf8", timeout, windowsHide: true });
   } catch (e) {
-    return null;
+    return { url: null, failed: true };
   }
-  if (!remote || remote.error || remote.status !== 0) return null;
-  return (remote.stdout || "").trim() || null;
+  if (!remote || remote.error) return { url: null, failed: true };
+  if (remote.status === 0) return { url: (remote.stdout || "").trim() || null, failed: false };
+  return { url: null, failed: remote.status !== 2 };
+}
+
+// originUrl(repoDir, opts?) -> the origin URL, or null for no origin and a failed read alike.
+function originUrl(repoDir, opts) {
+  return readOriginUrl(repoDir, opts).url;
 }
 
 // prStateForBranch: OPEN | MERGED | CLOSED | NONE | UNKNOWN for the current branch
@@ -135,5 +143,5 @@ function isRemoteDefaultBranchAbsent(repoDir) {
 }
 
 module.exports = {
-  findGhInPath, toMsys2Path, originUrl, prStateForBranch, prForBranch, hasOpenPrForBranch, isBranchDirectlyMerged, isRemoteDefaultBranchAbsent,
+  findGhInPath, toMsys2Path, readOriginUrl, originUrl, prStateForBranch, prForBranch, hasOpenPrForBranch, isBranchDirectlyMerged, isRemoteDefaultBranchAbsent,
 };

@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feat-gh-detect-origin-url-opts.js
 // Tests: hooks/workflow-gate/gh-detect.js
-// Tags: TL1, TL2, scope:common, forge, origin, timeout
+// Tags: TL1, TL2, scope:common, forge, origin, timeout, issue-3283
 // #299: originUrl(repoDir, {timeoutMs, spawnSync}) — the title hook bounds the git call with its
 // own budget (ORIGIN_TIMEOUT_MS). Without opts the old 5000 ms bound and behaviour stay.
 
@@ -79,4 +79,38 @@ for (const [label, result] of [
     assert.strictEqual(got, null);
   });
 }
+caseEnd();
+
+// #3283 S8: readOriginUrl(repoDir, opts) -> {url, failed} tells "no origin" (exit 2) from a read that failed.
+const readOriginUrl = (...a) => require(path.join(ROOT, "hooks", "workflow-gate", "gh-detect.js")).readOriginUrl(...a);
+
+caseBegin("read-origin-url-three-states", "hooks/workflow-gate/gh-detect.js");
+for (const [label, result, want] of [
+  ["status 0", { status: 0, stdout: " https://github.com/o/r.git \n", stderr: "" }, { url: "https://github.com/o/r.git", failed: false }],
+  ["status 0, empty stdout", { status: 0, stdout: "  \n", stderr: "" }, { url: null, failed: false }],
+  ["status 2 (no such remote)", { status: 2, stdout: "", stderr: "error: No such remote 'origin'\n" }, { url: null, failed: false }],
+  ["error ETIMEDOUT", { error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }), status: null, stdout: "" }, { url: null, failed: true }],
+  ["status 128", { status: 128, stdout: "https://github.com/o/r.git\n", stderr: "fatal: not a git repository" }, { url: null, failed: true }],
+  ["killed by a signal", { status: null, signal: "SIGTERM", stdout: "" }, { url: null, failed: true }],
+]) {
+  test(`RO1 ${label} -> ${JSON.stringify(want)}`, () => {
+    const sp = recorder(result);
+    assert.deepStrictEqual(readOriginUrl("/fixture/repo", { timeoutMs: 1000, spawnSync: sp }), want);
+    assert.strictEqual(sp.calls.length, 1, "spawn observed");
+  });
+}
+test("RO2 a spawnSync that throws -> failed", () => {
+  const boom = () => { throw new Error("spawn EPERM"); };
+  assert.deepStrictEqual(readOriginUrl("/fixture/repo", { timeoutMs: 1000, spawnSync: boom }), { url: null, failed: true });
+});
+test("RO3 a real repo: with origin -> the URL; without origin -> no origin, not a failure", () => {
+  const withOrigin = path.join(tmp, "ro3-origin");
+  gitInit(withOrigin);
+  const add = spawnSync("git", ["-C", withOrigin, "remote", "add", "origin", "https://github.com/o/r.git"], { encoding: "utf8", timeout: 30000 });
+  assert.strictEqual(add.status, 0, add.stderr);
+  assert.deepStrictEqual(readOriginUrl(withOrigin), { url: "https://github.com/o/r.git", failed: false });
+  const bare = path.join(tmp, "ro3-none");
+  gitInit(bare);
+  assert.deepStrictEqual(readOriginUrl(bare), { url: null, failed: false });
+});
 caseEnd();

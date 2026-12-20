@@ -34,6 +34,8 @@ exports.routeNames = () => {
       const x = ROUTES[label]("obsolete");
       assert.ok(!x.r.block, `${label} accepted: ${show(x.r)}`);
       assert.strictEqual(roleOf(x.old.sid).role, "retired");
+      // When old ran the route itself, that prompt is the one that would rewrite the name.
+      if (x.actor === x.old.sid) assert.strictEqual(x.r.title, null, `${label}: the route's own prompt rewrote the obsolete name: ${show(x.r)}`);
       assert.strictEqual(nameNow(x.old.sid), null, `${label}: the obsolete name is not rewritten`);
     }));
   }
@@ -43,6 +45,8 @@ exports.reattach = () => {
   test("S3 (f) a retired PM that is a PM again loses the retired postfix on its next prompt", () => world(() => {
     const x = ROUTES.remove("mark");
     assert.strictEqual(head(renamed(x)), "[PML2-retired]", show(x.r));
+    // Claude Code shows the emitted name: unwritten, the older name would read as a user-given one.
+    customTitle(x.old.sid, renamed(x));
     patchPm(x.old.sid, { archived_at: null });
     assert.strictEqual(roleOf(x.old.sid).role, "pml2");
     const n = nameNow(x.old.sid);

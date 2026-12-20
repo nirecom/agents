@@ -3,12 +3,16 @@
 // {v:1, last_emitted, titles:{<key>:{title}}, failures:{<key>:{attempts,last_failed_at}}, manual?, home?, level?}
 // (manual: ./custom-title.js; home: hooks/lib/home-repo.js homeRepoCached; level: ./level.js).
 // Where it lives, whether this session may use it, and its read / atomic write.
+// The own record <WORKFLOW_STATE_DIR>/<sid>.control/issue-title-own.json (#3283), written only by this session's
+// hook: {v:1, last_emitted, copied, retired_done} — the name this session last emitted, the name a /clear copied
+// over (until the first emit), and whether a retired name was already given.
 
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
 const RECORD_FILE = "issue-title.json";
+const OWN_FILE = "issue-title-own.json";
 const KEEP = 20;
 
 const present = (v) => v != null && v !== "";
@@ -65,14 +69,14 @@ function setNewest(map, key, value) {
   for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) delete map[k];
 }
 
-// writeRecord(sid, rec) -> true when the record was published (temp file + rename).
-function writeRecord(sid, rec) {
+// publish(sid, file, body) -> true when body was published as <sid>.control/<file> (temp file + rename).
+function publish(sid, file, body) {
   let tmp = null;
   try {
     const { controlPath } = require("../workflow-state/state-io/control-dir");
-    const dst = controlPath(sid, RECORD_FILE, { forWrite: true });
-    tmp = path.join(path.dirname(dst), `${RECORD_FILE}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
-    fs.writeFileSync(tmp, JSON.stringify(rec) + "\n", { flag: "wx" });
+    const dst = controlPath(sid, file, { forWrite: true });
+    tmp = path.join(path.dirname(dst), `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify(body) + "\n", { flag: "wx" });
     fs.renameSync(tmp, dst);
     return true;
   } catch (_) {
@@ -81,4 +85,33 @@ function writeRecord(sid, rec) {
   }
 }
 
-module.exports = { RECORD_FILE, KEEP, recordSid, readRecord, writeRecord, setNewest };
+// writeRecord(sid, rec) -> true when the record was published.
+const writeRecord = (sid, rec) => publish(sid, RECORD_FILE, rec);
+
+// readOwn(sid) -> {exists, last_emitted, copied, retired_done} of the own record; absent or malformed reads as
+// {exists:false} with the defaults, and a field of the wrong type takes its default.
+function readOwn(sid) {
+  const none = { exists: false, last_emitted: null, copied: null, retired_done: false };
+  let body;
+  try {
+    const { controlPath } = require("../workflow-state/state-io/control-dir");
+    body = JSON.parse(fs.readFileSync(controlPath(sid, OWN_FILE), "utf8"));
+  } catch (_) {
+    return none;
+  }
+  if (!isMap(body)) return none;
+  return {
+    exists: true,
+    last_emitted: typeof body.last_emitted === "string" ? body.last_emitted : null,
+    copied: typeof body.copied === "string" ? body.copied : null,
+    retired_done: body.retired_done === true,
+  };
+}
+
+// writeOwn(sid, own) -> true when the own record was published.
+function writeOwn(sid, own) {
+  const o = own || {};
+  return publish(sid, OWN_FILE, { v: 1, last_emitted: o.last_emitted ?? null, copied: o.copied ?? null, retired_done: o.retired_done === true });
+}
+
+module.exports = { RECORD_FILE, OWN_FILE, KEEP, recordSid, readRecord, writeRecord, readOwn, writeOwn, setNewest };

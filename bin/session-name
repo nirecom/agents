@@ -17,8 +17,9 @@
 // find-peer matches the name by it. The name fits session-name's NAME_MAX.
 //
 // Prints the name on one line and exits 0. Exits 2 on a malformed request, 1 when no name can be
-// made (work: no ref or the title cannot be fetched; pm: no PM mark, or no confirmed record); the reason
-// and the way out go to stderr.
+// made (work: no ref or the title cannot be fetched; pm: no PM mark, or no confirmed record; work / pm: the
+// origin of the cwd could not be read and no earlier home of that cwd is recorded); the reason and the way out
+// go to stderr.
 
 const path = require("path");
 const HOOKS = path.join(__dirname, "..", "hooks");
@@ -73,7 +74,7 @@ function main() {
   const d = {};
   const title = T.titleFor(refs[0], rec, d, cwd, Date.now());
   if (!title) fail(1, `the title of ${refLabel(refs[0])} could not be fetched`);
-  const home = T.homeFor(rec, cwd, d, refs);
+  const home = knownHome(T.homeFor(rec, cwd, d, refs), cwd);
   process.stdout.write(`${SN.composeSessionName({ kind: "work", refs, title, sessionId: o.session, home })}\n`);
 }
 
@@ -90,8 +91,15 @@ function pmName(sid, cwd, T) {
   const rec = readRecord(recSid);
   const d = {};
   const target = targetFor(sid, state, "", rec);
-  const home = T.homeFor(rec, cwd, d, target.refs);
+  const home = knownHome(T.homeFor(rec, cwd, d, target.refs), cwd);
   return T.candidateFor(target, rec, d, cwd, Date.now(), sid, null, home);
+}
+
+// knownHome(home, cwd) -> home, or exit 1 when the origin of cwd could not be read (HOME_UNRESOLVED).
+function knownHome(home, cwd) {
+  const { HOME_UNRESOLVED } = require(path.join(HOOKS, "lib", "home-repo"));
+  if (home === HOME_UNRESOLVED) fail(1, `the origin of ${cwd} could not be read; retry`);
+  return home;
 }
 
 main();
