@@ -584,3 +584,7 @@ Changes: Test "jobs" are now "lanes": `TEST_MAX_JOBS_PER_HOST` is renamed `TEST_
 ### FEATURE: PR #3302 (2026-12-19)
 Background: feat(#1452): reject tests that match prompt/docs prose, and retire the existing ones
 Changes: Commits that add a test matching the wording or line count of a prompt or docs `.md` are now rejected, and a new commit-time check (`bin/check-md-contracts.sh`) verifies the machine-readable contracts those tests used to cover. Prompt files over 100 lines are now a warning only; the 200-line limit is still enforced.
+
+### FEATURE: PR #3307 (2026-12-20)
+Background: docs(#1940): define test layers TL3-TL5 by the environment a check re...
+Changes: Test layers TL1–TL5 are now defined in rules/test.md: TL3–TL5 are chosen only by the environment a check needs.
