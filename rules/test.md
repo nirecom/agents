@@ -71,17 +71,22 @@ See [test/installer.md](test/installer.md) for silent installer test patterns (a
 
 Layer tokens are prefixed `TL` (Test Layer) so they are greppable without colliding with the local `L1:`/`L2:`/`L3:` case labels that individual test scripts use as within-file scenario markers.
 
-Split TL3–TL5 only by the environment the check requires.
+Each layer makes real something the layers below fake or lack, so it catches failures on which their tests stay green.
+Choose the layer from the failure to catch, not from the size or kind of the component:
 
-| Layer | Definition | When required |
-|---|---|---|
-| TL1 | Unit / narrow integration with mocked I/O | Default for pure logic |
-| TL2 | Broad integration: spawns real CLI / writes real files / uses real fixtures, but does not run the full host environment | Default when it can verify the check |
-| TL3 | Needs the worktree alone: one hook via real `claude -p`, one skill, before/after `/compact` or `--resume`, real pwsh / bash shell, or real installer artifact | Required when the code path is a risk category AND TL2 cannot fail when that path is broken |
-| TL4 | Needs a separate evaluation repo writable on GitHub: workflow-init → Final Report, including PR creation and merge | Required when the check needs that GitHub write target |
-| TL5 | Needs a separate docker / VM / machine | Required when the check needs that environment |
+1. Name the failure the check must catch.
+2. List what must be real for the test to go red on that failure.
+3. Put the check in the lowest-numbered layer that provides all of it.
 
-- Put a check in the lowest-numbered layer that can verify it.
+| Layer | What the check needs |
+|---|---|
+| TL1 | The code alone, with I/O mocked (unit / narrow integration) |
+| TL2 | Real CLI, files, and fixtures, but not the full host environment (broad integration) |
+| TL3 | The full host environment, with the worktree alone; e.g. one hook or skill via real `claude -p`, or a session before/after `/compact` or `--resume` |
+| TL4 | A separate evaluation repo writable on GitHub; e.g. workflow-init → Final Report, including PR creation and merge |
+| TL5 | A separate docker / VM / machine; e.g. client - server communication, microservices integration with API |
+
+- Split TL3–TL5 only by the environment the check requires.
 - Repos a test creates under temp (including a local bare remote) and real GitHub reads stay TL3; TL4 applies only when another repo is needed as a GitHub write target.
 - A check whose required environment is available but is not automated yet stays that layer's gap; never push it to a higher layer.
 - Billing does not decide the layer: TL3 and TL4 both use `claude -p`; stop cost with a per-layer switch (default off).

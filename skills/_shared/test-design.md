@@ -91,10 +91,10 @@ For BUGFIX sessions (`fix/*` branch), tests must be written and run BEFORE the i
 
 Test-layer tokens are `TL1`–`TL5` (see `rules/test.md` "Test Layer Selection"); the `TL` prefix avoids collision with the local `L1:`/`L2:` case labels used inside individual test scripts.
 
-When you choose TL2 over TL3, you MUST add a `# TL3 gap` block to the test file header documenting what TL3 would additionally verify. Template:
+When you choose TL2 for a check that TL3 could verify, you MUST add a `# TL3 gap` block to the test file header documenting what TL3 would additionally verify. Template:
 
     # TL3 gap (what this test does NOT catch):
-    # - <observable behavior 1 that only the real environment exhibits>
+    # - <observable behavior 1 that a TL3 run would exhibit>
     # - <observable behavior 2 ...>
     # Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
     # via bin/check-verification-gate.sh category: <category-token>.
