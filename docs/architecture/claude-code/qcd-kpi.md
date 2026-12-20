@@ -1,6 +1,6 @@
 # QCD-KPI
 
-The agents workflow is judged by ten QCD-KPI agreed in #3218: quality (Q1-Q7), delivery (D1) and cost (C1, C2).
+The agents workflow is judged by ten QCD-KPI agreed in #3218: quality (Q1-Q7), delivery (D1) and cost (C1, C2); set v2 adds C3, an observation-only cost row (#2020).
 Without standing measurement nobody notices when one gets worse, and nobody knows who acts or when.
 This document owns how a QCD-KPI is defined, measured, judged, recorded and delivered to the PM sessions (#3228).
 The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-supervisor-duties.md` (`## PM session`); this document does not repeat them.
@@ -13,7 +13,7 @@ The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-super
 | Deliver | PM injection at SessionStart, PostCompact and the periodic re-injection | QCD-KPI ledger only | `additionalContext` of a PM session |
 | Act | PML2 and the owning PM | the injected QCD-KPI block | `bin/peer-msg` (`bin/pm-notify` carries only workflow-session notification points) |
 
-Every QCD-KPI of set v1 is measured by the nightly job, never by a hook: a hook misses sessions that never reach session close, and with `AUTO_MERGE_PR=off` a human merges on the web, so no local hook sees the merge.
+Every QCD-KPI of the shipped sets is measured by the nightly job, never by a hook: a hook misses sessions that never reach session close, and with `AUTO_MERGE_PR=off` a human merges on the web, so no local hook sees the merge.
 Hooks only read the QCD-KPI ledger, which keeps PostCompact inside its 5000 ms deadline.
 A PM never runs `bin/qcd-kpi`.
 
@@ -38,10 +38,11 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 | `soft`, `hard` | The two lines of the QCD-KPI threshold, each an array of terms |
 | `activation` | Optional `{soft?, hard?}` condition lists (below) |
 
-Set v1 holds the ten QCD-KPI of #3218 v3.1; `bin/lib/qcd-kpi/sets/v1.json` is the only place their values (title, baseline, SOFT/HARD terms, cadence, owner, priority) are written, and `bin/qcd-kpi show` prints the latest row of each.
+Set v1 holds the ten QCD-KPI of #3218 v3.1; set v2 keeps those ten rows unchanged and adds C3, the median test-to-code line ratio of the merged PRs (#2020), with empty SOFT and HARD lines, so it is recorded and never breaks or reaches the injection.
+The newest set file is the only place the measured values (title, baseline, SOFT/HARD terms, cadence, owner, priority) are written, and `bin/qcd-kpi show` prints the latest row of each.
 
-C1's token weights live only in its `formula` in `v1.json`; they assume the ratio of Anthropic's standard prices, and a change of weights is a change of meaning.
-The dismissal line of the user's operating rules (an open-issue count) is kept outside the QCD-KPI set; Q1's HARD line in `v1.json` is set to break before it.
+C1's token weights live only in its `formula` in the set file; they assume the ratio of Anthropic's standard prices, and a change of weights is a change of meaning.
+The dismissal line of the user's operating rules (an open-issue count) is kept outside the QCD-KPI set; Q1's HARD line in the set file is set to break before it.
 
 ### Id stability
 
@@ -75,8 +76,8 @@ Q4 uses this: its source returns the merges with an open MEDIUM-or-higher concer
 ### QCD-KPI baseline
 
 - `fixed`: the value written in the QCD-KPI set.
-- `tracking`: restored from the newest measured row of the same id and set version, then moved only in the good direction (`min` for `good=down`). With no such row, the current value becomes the QCD-KPI baseline, so the first measurement of a version never breaks a ratio term.
-- Only a new set version moves a QCD-KPI baseline in the bad direction. Deleting the QCD-KPI ledger restarts tracking from the next value.
+- `tracking`: restored from the newest measured row of the same id and definition_hash, then moved only in the good direction (`min` for `good=down`). With no such row, the current value becomes the QCD-KPI baseline, so the first measurement of a definition never breaks a ratio term.
+- Only a change of definition moves a QCD-KPI baseline in the bad direction; an id never changes definition (Id stability), so this happens only with a new id. Deleting the QCD-KPI ledger restarts tracking from the next value.
 
 Q2 reads "grew since last time" as "grew above the minimum so far": once worse, its HARD line stays broken until the value returns to that minimum.
 

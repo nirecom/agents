@@ -30,7 +30,7 @@ For every edit:
 
 ## Procedure
 
-- Write the test file(s) for `planned_cases` at the `test_destinations`, run them with a timeout (red/green check only; /run-tests owns run_tests evidence), fix failures until green, review coverage against the `skills/_shared/test-design.md` categories, fix gaps, and re-run until green.
+- Write the test file(s) for `planned_cases` at the `test_destinations`, run them with a timeout (red/green check only; /run-tests owns run_tests evidence), fix failures until green, fix the gaps that meet the test demand (`skills/_shared/review-criteria.md` `## Reporting minimum`), and re-run until green.
 
 ## Destinations
 

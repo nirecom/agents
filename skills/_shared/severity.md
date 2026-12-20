@@ -39,5 +39,5 @@ Minor or latent harm:
 
 ## Test gaps
 
-- A missing test takes the severity of the defect it would let through.
+- A missing test is a gap only when it meets the test demand of `## Reporting minimum` in the review criteria; the gap takes the severity of the defect it would let through.
 - Only a HIGH gap blocks `/review-tests` COMPLETE; MEDIUM and LOW gaps are advisory.

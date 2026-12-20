@@ -22,9 +22,9 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 const ROOT = path.resolve(__dirname, "..", "..");
 const PROBE = path.join(__dirname, "feature-3228-qcd-kpi", "list-probe.js");
 const STUB = path.join(__dirname, "feature-3228-qcd-kpi", "sets-stub.js");
-const SETS = path.join(ROOT, "bin", "lib", "qcd-kpi", "sets");
-const V1 = JSON.parse(fs.readFileSync(path.join(SETS, "v1.json"), "utf8"));
-const lineOf = (version, ids) => `KPIs (v${version}): ${ids.join(" ")} — read with \`bin/qcd-kpi show\``;
+const NEWEST = require("./feature-3228-qcd-kpi/newest-set");
+const { lineOf } = NEWEST;
+const V1 = JSON.parse(fs.readFileSync(path.join(NEWEST.SETS, "v1.json"), "utf8"));
 let n = 0;
 
 // probe(env) -> {first, second, threw, loadedBefore} of list-probe.js under the stub with env.
@@ -45,11 +45,12 @@ function setsDir(sets) {
 const withIds = (version, ids) => Object.assign({}, V1, { version, kpis: ids.map((id, i) => Object.assign({}, V1.kpis[i % V1.kpis.length], { id })) });
 
 caseBegin("kpi-list-line", "hooks/lib/qcd-kpi/kpi-list.js");
-test("3228 p3-9: the shipped v1 set gives the exact list line", () => {
-  assert.strictEqual(probe().first, "KPIs (v1): Q1 Q2 Q3 Q4 Q5 Q6 Q7 D1 C1 C2 — read with `bin/qcd-kpi show`");
+test("3228 p3-9: the newest shipped set gives the exact list line", () => {
+  assert.strictEqual(probe().first, NEWEST.LINE);
 });
-test("3228 p3-9: the line lists v1.json's kpis[].id in file order", () => {
-  assert.strictEqual(probe().first, lineOf(V1.version, V1.kpis.map((k) => k.id)));
+test("3228 p3-9: the line lists the newest set's kpis[].id in file order", () => {
+  assert.strictEqual(NEWEST.SET.version, NEWEST.VERSION, "version differs from the file name");
+  assert.strictEqual(probe().first, lineOf(NEWEST.SET.version, NEWEST.IDS));
 });
 test("3228 p3-9: the newest version is read — v10 beats v2 and v1 (numeric, not text, order)", () => {
   const dir = setsDir({ "v1.json": V1, "v2.json": withIds(2, ["Q1", "Q2"]), "v10.json": withIds(10, ["Q1", "Q2", "X9"]) });

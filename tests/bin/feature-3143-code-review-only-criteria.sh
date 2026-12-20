@@ -85,4 +85,70 @@ assert_not_contains "but not the code-review-only body" "$CR_BODY" "$PLAN_PROMPT
 assert_not_contains "nor any marker line" "code-review-only" "$PLAN_PROMPT"
 case_end
 
+# #2020: codex_core_review_criteria_section <heading> prints one `## <heading>` section of the marker-stripped
+# review-criteria.md. Assumed seam: like codex_core_review_criteria_block, it reads
+# <lib>/../../skills/_shared/review-criteria.md, so a copy of the library over a fixture tree reads the fixture.
+SECT_LIB="$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-review-criteria.sh"
+# sect_tree <name> <criteria line>... -> a tree under FX_TMP holding the library and that criteria file.
+sect_tree() {
+  local t="$FX_TMP/sect-$1"; shift
+  mkdir -p "$t/bin/lib" "$t/skills/_shared"
+  cp -f "$SECT_LIB" "$t/bin/lib/"
+  printf '%s\n' "$@" > "$t/skills/_shared/review-criteria.md"
+  printf '%s' "$t"
+}
+# sect_run <tree> <heading> -> S_OUT / S_ERR_LINES / S_RC
+sect_run() {
+  S_OUT="$( . "$1/bin/lib/codex-review-criteria.sh"; codex_core_review_criteria_section "$2" 2>"$FX_TMP/sect-err.txt" )"
+  S_RC=$?
+  S_ERR_LINES="$(grep -c . "$FX_TMP/sect-err.txt")"
+}
+SECT_OK="$(sect_tree ok '# Fixture criteria' 'intro' '## Alpha' 'alpha one' '<!-- example -->' 'example line' '<!-- /example -->' \
+  '### Alpha sub' 'alpha two' '<!-- code-review-only -->' 'cr line' '<!-- /code-review-only -->' '' '## Alpha Beta' 'ab line' '## Gamma' 'gamma line')"
+SECT_BAD="$(sect_tree bad '## Alpha' 'alpha one' '<!-- example -->' 'never closed')"
+
+case_begin "criteria-section-extracts-one-section" "bin/lib/codex-review-criteria.sh"
+sect_run "$SECT_OK" "Alpha"
+assert_eq "the section exits 0" "0" "$S_RC"
+assert_eq "the body from the line after the heading to the next ## heading, examples and code-review-only dropped" \
+  "$(printf 'alpha one\n### Alpha sub\nalpha two')" "$S_OUT"
+sect_run "$SECT_OK" "Gamma"
+assert_eq "the last section runs to the end of the file" "gamma line" "$S_OUT"
+case_end
+
+case_begin "criteria-section-missing-returns-1" "bin/lib/codex-review-criteria.sh"
+sect_run "$SECT_OK" "Delta"
+assert_eq "a missing section returns 1" "1|0" "$S_RC|${#S_OUT}"
+assert_eq "with one stderr line" "1" "$S_ERR_LINES"
+case_end
+
+case_begin "criteria-section-empty-returns-1" "bin/lib/codex-review-criteria.sh"
+SECT_EMPTY="$(sect_tree empty '# Fixture criteria' '## Reporting minimum' '' '## Next' 'next line')"
+sect_run "$SECT_EMPTY" "Reporting minimum"
+assert_eq "a heading with an empty body returns 1 and prints nothing" "1|0" "$S_RC|${#S_OUT}"
+assert_eq "with one stderr line" "1" "$S_ERR_LINES"
+sect_run "$SECT_EMPTY" "Next"
+assert_eq "counterpart: the following non-empty section still prints" "0|next line" "$S_RC|$S_OUT"
+SECT_NOFILE="$(sect_tree nofile)"
+: > "$SECT_NOFILE/skills/_shared/review-criteria.md"
+sect_run "$SECT_NOFILE" "Reporting minimum"
+assert_eq "an empty criteria file returns 1 and prints nothing" "1|0" "$S_RC|${#S_OUT}"
+assert_eq "with one stderr line" "1" "$S_ERR_LINES"
+case_end
+
+case_begin "criteria-section-broken-markers-returns-1" "bin/lib/codex-review-criteria.sh"
+sect_run "$SECT_BAD" "Alpha"
+assert_eq "an unclosed marker returns 1 and prints nothing" "1|0" "$S_RC|${#S_OUT}"
+assert_eq "with one stderr line" "1" "$S_ERR_LINES"
+case_end
+
+case_begin "criteria-section-real-reporting-minimum" "bin/lib/codex-review-criteria.sh"
+REAL_SECT="$( . "$SECT_LIB"; codex_core_review_criteria_section "Reporting minimum" 2>/dev/null )"
+REAL_RC=$?
+REAL_BLOCK="$( . "$SECT_LIB"; codex_core_review_criteria_block 2>/dev/null )"
+assert_eq "the shipped criteria carry the section" "0" "$REAL_RC"
+assert_ne "and it is not empty" "" "$REAL_SECT"
+assert_contains "the section is delivered inside the criteria block too" "$REAL_SECT" "$REAL_BLOCK"
+case_end
+
 finish

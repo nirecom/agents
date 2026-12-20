@@ -1,6 +1,6 @@
 # Exit code → orchestrator action (SSOT) {#exit-code--orchestrator-action-ssot}
 
-Two contracts govern exit codes. The internal contract (between `review-loop-verdict` and `run-codex-review-loop`) is never visible to SKILL callers; the public contract (between `run-codex-review-loop` and the SKILL orchestrator) is the authoritative interface. SKILL.md callers MUST NOT reproduce its tables — they reference them by link.
+Two contracts govern exit codes. SKILL callers see only the public one (Contract B). SKILL.md callers MUST NOT reproduce its tables — they reference them by link.
 
 ## Escalation by format {#escalation-by-format}
 

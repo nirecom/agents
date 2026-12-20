@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/feat-1763-review-codex-launch.sh
 # Tests: bin/github-issues/review-survey-verdict-codex.sh
-# Tags: issue-create, verdict, review, codex, web-search, toggle-removal, prompt-contract, scope:issue-specific, pwsh-not-required, TL2, input-size-guard, exit-127, verdict-disputed, issue-2225, severity, proposal-sha256, issue-2019, issue-3145, fix-in-session
+# Tags: issue-create, verdict, review, codex, web-search, toggle-removal, prompt-contract, scope:issue-specific, pwsh-not-required, TL2, input-size-guard, exit-127, verdict-disputed, issue-2225, severity, proposal-sha256, issue-2019, issue-3145, fix-in-session, issue-2020
 # TL3 gap: real `codex exec` + `-c tools.web_search=true` reaching the network (codex is a
 #   recording mock); whether real search queries obey the leak-prevention instruction.
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via
@@ -326,6 +326,65 @@ else
       process.stdout.write(a.candidates.map((c) => c.number + "=" + c.closes_session).join(",")); } catch (e) { process.stdout.write("UNREADABLE"); }' "$(node_path "$FINAL")" 2>/dev/null)|$(review_field "$FINAL" verdict)"
     [ "$got" = "review_result: disputed|10=true,11=false|fix-in-session" ] && pass "F1-final-projection-closes-session" \
         || fail "F1-final-projection-closes-session" "want review_result: disputed|10=true,11=false|fix-in-session (got: $got)"
+fi
+
+echo ""
+echo "=== A1-A3 (#2020): the Reporting minimum section reaches the prompt as adoption conditions ==="
+# The reviewer judges worth_filing against the same reporting bar the code review uses, so the prompt
+# carries that section between the ADOPTION CONDITIONS markers. A criteria file without the section
+# must stop the review before codex runs: a review with no bar would uphold anything.
+# adoption_block — the prompt lines between the two markers.
+adoption_block() { awk '/^\[ADOPTION CONDITIONS END\]$/{f=0} f{print} /^\[ADOPTION CONDITIONS START\]$/{f=1}' "$PROMPT" 2>/dev/null; }
+if [ "$RS_PRESENT" != "yes" ]; then
+    red "A1-prompt-carries-reporting-minimum"; red "A2-fixture-section-delivered"; red "A3-missing-section-fails-before-codex"; red "A4-empty-section-fails-before-codex"
+else
+    run_review A1
+    WANT_SECT="$( . "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-review-criteria.sh"; codex_core_review_criteria_section "Reporting minimum" 2>/dev/null )"
+    GOT_SECT="$(adoption_block)"
+    [ -n "$WANT_SECT" ] && [ "$GOT_SECT" = "$WANT_SECT" ] && [ "$LAST" = "review_result: upheld" ] \
+        && pass "A1-prompt-carries-reporting-minimum" \
+        || fail "A1-prompt-carries-reporting-minimum" "the prompt must carry the Reporting minimum section between the ADOPTION CONDITIONS markers (last: '${LAST:-<none>}', section bytes want=${#WANT_SECT} got=${#GOT_SECT})"
+
+    # crit_tree <dir> <criteria line>... — the script, its libraries and SSOTs, with a fixture criteria file.
+    crit_tree() {
+        local d="$1"; shift
+        mkdir -p "$d/bin/github-issues/lib" "$d/bin/lib" "$d/skills/_shared"
+        cp -f "$SCRIPT_CHECKOUT_ROOT"/bin/github-issues/*.sh "$d/bin/github-issues/"
+        cp -rf "$SCRIPT_CHECKOUT_ROOT"/bin/github-issues/lib/. "$d/bin/github-issues/lib/"
+        cp -rf "$SCRIPT_CHECKOUT_ROOT"/bin/lib/. "$d/bin/lib/"
+        cp -f "$RWT" "$d/bin/"
+        cp -f "$SCRIPT_CHECKOUT_ROOT/skills/_shared/severity.md" "$SCRIPT_CHECKOUT_ROOT/skills/_shared/issue-verdict-cascade.md" "$d/skills/_shared/"
+        printf '%s\n' "$@" > "$d/skills/_shared/review-criteria.md"
+    }
+    RS_REAL="$RS"
+    # A2: a copied tree whose criteria carry the section reviews and delivers that fixture body —
+    # so A3's failure is the missing section alone, not a broken copy.
+    crit_tree "$WORK/tree-ok" '# Fixture criteria' '## Other' 'other line' '## Reporting minimum' 'fixture bar one' 'fixture bar two' '## After' 'after line'
+    RS="$WORK/tree-ok/bin/github-issues/review-survey-verdict-codex.sh"
+    run_review A2
+    got="$LAST|$(adoption_block | tr '\n' '/')"
+    [ "$got" = "review_result: upheld|fixture bar one/fixture bar two/" ] && pass "A2-fixture-section-delivered" \
+        || fail "A2-fixture-section-delivered" "want review_result: upheld|fixture bar one/fixture bar two/ (got: $got; stderr: $(head -c 300 "$CASE_DIR/stderr.txt" 2>/dev/null))"
+
+    # A3: the same tree with no Reporting minimum section in the criteria file.
+    crit_tree "$WORK/tree-nosect" '# Fixture criteria' '## Other' 'other line' '## After' 'after line'
+    RS="$WORK/tree-nosect/bin/github-issues/review-survey-verdict-codex.sh"
+    run_review A3
+    # stopped_before_codex <case> <what> — FAILED, review_result invalid, and codex never launched.
+    stopped_before_codex() {
+        if [ ! -e "$ARGV" ] && [ "$LAST" = "review_result: invalid" ] && printf '%s\n' "$OUT" | grep -q 'FAILED'; then
+            pass "$1"
+        else
+            fail "$1" "$2 must end FAILED with review_result invalid and never launch codex (last: '${LAST:-<none>}', codex launched: $([ -e "$ARGV" ] && echo yes || echo no))"
+        fi
+    }
+    stopped_before_codex "A3-missing-section-fails-before-codex" "a criteria file without the section"
+    # A4: the heading is present but its body is empty — no bar to judge against, so the same stop.
+    crit_tree "$WORK/tree-emptysect" '# Fixture criteria' '## Reporting minimum' '' '## After' 'after line'
+    RS="$WORK/tree-emptysect/bin/github-issues/review-survey-verdict-codex.sh"
+    run_review A4
+    RS="$RS_REAL"
+    stopped_before_codex "A4-empty-section-fails-before-codex" "a Reporting minimum section with an empty body"
 fi
 
 echo ""; echo "Results: $PASS passed, $FAIL failed"

@@ -4,7 +4,7 @@
 // #3228 S2 (detail plan): the one judge for every QCD-KPI — OR of terms, strict boundary, `on` components,
 // tracking baselines that only move in the good direction, reference: true while activation is unmet.
 // Assumed API: judge(row, {value, components?}, baseline, now, {adoptedAt, activation?: {soft?, hard?: {met, reason}}})
-// -> {soft|hard: {breached, terms[], reference, reasons[]}}; resolveBaseline(row, prevRow|null, value, setVersion);
+// -> {soft|hard: {breached, terms[], reference, reasons[]}}; resolveBaseline(row, prevRow|null, value, definitionHash);
 // evaluate(conds, {gh(args) -> stdout}) -> {met, reason}; applyEnvOverrides(row, envMap) -> new row.
 // TL3 gap: none — pure functions; gh is a stub.
 
@@ -107,33 +107,42 @@ test("3228 S2: a missing component -> the term does not break and the reason nam
 caseEnd();
 
 caseBegin("tracking-baseline", "bin/lib/qcd-kpi/baseline.js");
+// #2020: resolveBaseline's 4th argument is the definition hash of the row (set.js definitionHash), not the set version.
+const SET = F.load("bin/lib/qcd-kpi/set.js");
 const tracking = (good) => F.row("A1", { good, baseline: { mode: "tracking" } });
-const prev = (baseline, over) => F.ledgerRow(Object.assign({ kpi_id: "A1", kpi_set_version: 1, baseline }, over || {}));
+const HASH = SET.definitionHash(tracking("down"));
+const prev = (baseline, over) => F.ledgerRow(Object.assign({ kpi_id: "A1", kpi_set_version: 1, definition_hash: HASH, baseline }, over || {}));
 test("3228 S2: fixed -> the set value, whatever the ledger says", () => {
-  assert.strictEqual(B.resolveBaseline(F.row("A1", { baseline: { mode: "fixed", value: 6 } }), prev(99), 3, 1), 6);
+  assert.strictEqual(B.resolveBaseline(F.row("A1", { baseline: { mode: "fixed", value: 6 } }), prev(99), 3, HASH), 6);
 });
 test("3228 S2: tracking with no earlier row -> this measurement is the baseline", () => {
-  assert.strictEqual(B.resolveBaseline(tracking("down"), null, 42, 1), 42);
+  assert.strictEqual(B.resolveBaseline(tracking("down"), null, 42, HASH), 42);
 });
 test("3228 S2: tracking, good=down -> moves down only", () => {
-  assert.deepStrictEqual([B.resolveBaseline(tracking("down"), prev(40), 35, 1), B.resolveBaseline(tracking("down"), prev(40), 45, 1)], [35, 40]);
+  assert.deepStrictEqual([B.resolveBaseline(tracking("down"), prev(40), 35, HASH), B.resolveBaseline(tracking("down"), prev(40), 45, HASH)], [35, 40]);
 });
 test("3228 S2: tracking, good=up -> moves up only", () => {
-  assert.deepStrictEqual([B.resolveBaseline(tracking("up"), prev(40), 45, 1), B.resolveBaseline(tracking("up"), prev(40), 35, 1)], [45, 40]);
+  assert.deepStrictEqual([B.resolveBaseline(tracking("up"), prev(40), 45, HASH), B.resolveBaseline(tracking("up"), prev(40), 35, HASH)], [45, 40]);
 });
-test("3228 S2: tracking under a new set version restarts from this measurement", () => {
-  assert.strictEqual(B.resolveBaseline(tracking("down"), prev(40, { kpi_set_version: 1 }), 45, 2), 45);
+test("2020: tracking with a previous row of another definition_hash restarts from this measurement", () => {
+  const other = prev(40, { definition_hash: SET.definitionHash(F.row("A1", { subject: "another meaning" })) });
+  assert.strictEqual(B.resolveBaseline(tracking("down"), other, 45, HASH), 45);
+});
+test("2020: the same definition_hash carries the baseline over a set version change", () => {
+  assert.strictEqual(B.resolveBaseline(tracking("down"), prev(40, { kpi_set_version: 1 }), 45, HASH), 40);
+  assert.strictEqual(B.resolveBaseline(tracking("up"), prev(40, { kpi_set_version: 7 }), 35, HASH), 40);
 });
 test("3228 S2: an unmeasured previous row carries no baseline", () => {
-  assert.strictEqual(B.resolveBaseline(tracking("down"), prev(null, { status: "unmeasured", value: null }), 45, 1), 45);
+  assert.strictEqual(B.resolveBaseline(tracking("down"), prev(null, { status: "unmeasured", value: null }), 45, HASH), 45);
 });
 test("3228 S2: Q2 shape — above the minimum so far breaks HARD ratio 0; the first measurement does not", () => {
   const q2 = F.row("Q2", { good: "down", baseline: { mode: "tracking" }, soft: [{ kind: "abs", value: 0 }], hard: [{ kind: "ratio", tolerance: 0 }] });
-  const worse = B.resolveBaseline(q2, prev(40, { kpi_id: "Q2" }), 41, 1);
+  const h = SET.definitionHash(q2);
+  const worse = B.resolveBaseline(q2, prev(40, { kpi_id: "Q2", definition_hash: h }), 41, h);
   assert.deepStrictEqual([worse, judge(q2, { value: 41 }, worse).hard.breached], [40, true]);
-  const first = B.resolveBaseline(q2, null, 41, 1);
+  const first = B.resolveBaseline(q2, null, 41, h);
   assert.strictEqual(judge(q2, { value: 41 }, first).hard.breached, false);
-  const better = B.resolveBaseline(q2, prev(40, { kpi_id: "Q2" }), 38, 1);
+  const better = B.resolveBaseline(q2, prev(40, { kpi_id: "Q2", definition_hash: h }), 38, h);
   assert.deepStrictEqual([better, judge(q2, { value: 38 }, better).hard.breached], [38, false]);
 });
 caseEnd();
