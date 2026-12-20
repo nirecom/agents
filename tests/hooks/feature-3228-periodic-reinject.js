@@ -55,6 +55,8 @@ test("3228 S8 (#3056 inverted, #3280): a PM session with a noop CONV_LANG gets n
     const r = post(sid, "english");
     assert.strictEqual(r.code, 0, r.err);
     assert.strictEqual(r.ctx, "", `call ${i} must not carry the PM payload: ${r.ctx.slice(0, 300)}`);
+    // #3056 p3: the once "pm" payload is active only while pending, so with a noop CONV_LANG nothing is active.
+    assert.strictEqual(fs.existsSync(sidecar(sid)), false, `call ${i}: a session with no active payload must not touch the sidecar`);
   }
 });
 test("3228 S8 (#3280): a PM session with CONV_LANG=japanese gets only the CONV_LANG directive on the due call", () => {

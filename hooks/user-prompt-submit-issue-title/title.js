@@ -87,23 +87,40 @@ function resumeName(sid, rec, transcriptPath) {
 
 // candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home) -> the name this prompt asks for, or null.
 // A transcript that already carries a custom-title (a /rename from before the record, even an empty one) is the user's: no none name.
-// home (the cwd's home repo, #3026) makes its refs show as #N.
+// home (the cwd's home repo, #3026) makes its refs show as #N. d.copiedName (the first prompt after a /clear, #3056 p3):
+// the custom-title Claude Code copied over is not the user's, so this session's own name is given once.
+// The last name is read for display only (#3056 p3 S3): a hand-made "-obsolete" head stays; the role comes from target.
 function candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home) {
+  const copied = Boolean(d && d.copiedName);
   if (target.kind === "none") {
-    if (rec.last_emitted !== null) return null;
-    if (transcriptPath && latestCustomTitle(rec, transcriptPath) !== null) return null;
+    if (rec.last_emitted !== null && !copied) return null;
+    if (transcriptPath && !copied && latestCustomTitle(rec, transcriptPath) !== null) return null;
     const repo = repoFor(cwd, d);
     return repo ? SN.composeSessionName({ kind: "none", repo, sessionId: sid }) : null;
   }
-  if (target.kind === "pm") {
+  if (target.kind === "pm" || target.kind === "retired") {
+    // A scratch record: this peek leaves rec (and its manual cache) as it was.
+    const last = transcriptPath && !copied ? latestCustomTitle({ manual: rec.manual }, transcriptPath) : null;
+    const shown = SN.parseHead(last);
+    if (shown && shown.state === "obsolete") return null;
     // No title for #A (none, or given up): the refs stay, with the objective as the title (#3203), or none at all.
     const fetched = target.refs.length > 0 ? titleFor(target.refs[0], rec, d, cwd, now) : null;
     const title = fetched || target.objective || null;
-    return SN.composeSessionName({ kind: "pm", name: target.name, level: target.level, refs: target.refs, title, sessionId: sid, home });
+    return SN.composeSessionName({ kind: "pm", retired: target.kind === "retired", name: target.name, level: target.level, refs: target.refs, title, sessionId: sid, home });
   }
   const title = titleFor(target.refs[0], rec, d, cwd, now);
   if (!title) return null;
   return SN.composeSessionName({ kind: target.kind, refs: target.refs, title: target.objective || title, sessionId: sid, home });
+}
+
+// staleHeadName(target, rec, sid, transcriptPath) -> for a session without `pm` (state says workflow), its last name with
+// an active level head moved to that level's retired head (#3056 p3 S3 (f)); null for any other name. Display only.
+// A name ending in another session's sid- suffix was copied over (/clear) and speaks for that session: left alone.
+function staleHeadName(target, rec, sid, transcriptPath) {
+  if ((target.kind !== "none" && target.kind !== "work") || !transcriptPath) return null;
+  const last = latestCustomTitle({ manual: rec.manual }, transcriptPath);
+  const m = typeof last === "string" ? last.match(SN.SESSION_NAME_SUFFIX_RE) : null;
+  return m && m[1] !== sid.slice(0, 8) ? null : SN.retireHead(last);
 }
 
 // homeFor(rec, cwd, d, refs, given) -> the cwd's home repo through rec.home; an origin read here is kept in d.origin.
@@ -129,17 +146,37 @@ function writerFailure(input, e) {
   }
 }
 
+// probeAnswer(input) -> "peer probe recorded" after recording which sid got a peer probe's nonce (#3056 p3 S6), or null.
+// The block keeps the probe out of the model's turn; the reason carries no nonce.
+function probeAnswer(input) {
+  try {
+    const P = require("../lib/peer-address/probe");
+    const nonce = P.nonceOf(input && input.prompt);
+    if (!nonce) return null;
+    P.recordAnswer(nonce, input.session_id);
+    return "peer probe recorded";
+  } catch (_) {
+    return null;
+  }
+}
+
 // respond(input, deps) -> {block, context, notice, title}: the PM writer (#2941) runs first so a typed
 // /pm-init names its own prompt; a writer that throws refuses a PM-command prompt and passes any other.
 // notice is the writer's one sentence for the user (the entry emits it as systemMessage).
 // One budget per hook run (#3152): the writer and run() share it through deps.budget. Without one the run starts
 // now; the hook entry hands the budget counted from its process start.
 function respond(input, deps) {
+  const probe = probeAnswer(input);
+  if (probe) return { block: probe, context: null, notice: null, title: null };
   const d = deps && deps.budget ? deps : Object.assign({}, deps, { budget: createHookBudget({ startedAt: Date.now() }) });
   let w;
+  const ch = require("../pm-session/clear-handover").maybeRun(input, d) || {};
   try { w = require("../pm-session/writer").runPmWriter(input, d) || {}; } catch (e) { w = writerFailure(input, e); }
   if (w.block) return { block: w.block, context: null, notice: null, title: null };
-  return { block: null, context: w.context || null, notice: w.notice || null, title: run(input, d) };
+  // One user notice: the /clear hand-over's (its stale-name notice, S4) and the writer's.
+  const notice = [ch.notice, w.notice].filter(Boolean).join("\n") || null;
+  const retired = require("../pm-session/retired-notice").contextFor(input && input.session_id);
+  return { block: null, context: [ch.context, w.context, retired].filter(Boolean).join("\n") || null, notice, title: run(input, d) };
 }
 
 function run(input, deps) {
@@ -155,7 +192,8 @@ function run(input, deps) {
     // No state: no chain to follow, so the record lives in this session's own control dir.
     const recSid = state ? recordSid(sid, state) : sid;
     if (!recSid) return null;
-    const resumed = SN.takeResumeMark(sid);
+    const mark = SN.takeResumeMark(sid);
+    if (mark === "clear") d.copiedName = true;
     const rec = readRecord(recSid);
     const before = JSON.stringify(rec);
     const target = targetFor(sid, state, input.prompt, rec);
@@ -167,7 +205,8 @@ function run(input, deps) {
     const home = target.kind === "none" ? null : homeFor(rec, cwd, d, target.refs, cached ? input.__origin : undefined);
     let name = candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home);
     if (name === rec.last_emitted) name = null;
-    if (!name && resumed) name = resumeName(sid, rec, transcriptPath);
+    if (!name && mark === "resume") name = resumeName(sid, rec, transcriptPath);
+    if (!name && !d.copiedName) name = staleHeadName(target, rec, sid, transcriptPath);
     if (!name) {
       if (JSON.stringify(rec) !== before) writeRecord(recSid, rec);
       return null;

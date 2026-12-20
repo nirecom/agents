@@ -79,6 +79,16 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: The file the nightly jobs installer writes when it registers the task successfully. The QCD-KPI injection reads it to tell "not installed" from "installed".
 - **Related**: [qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#nightly-runner)
 
+### peer address record
+
+- **Definition**: The pairing of a session id with that session's own messaging receive address, written by a SessionStart hook; only the latest record per session id is valid.
+- **Related**: [architecture/cross-session-messaging/destination-resolution.md](../architecture/cross-session-messaging/destination-resolution.md)
+
+### peer ref ledger
+
+- **Definition**: The table of session id to ListAgents ref, written by the PostToolUse hook of ListAgents; a row counts only when it was written after that session's latest SessionStart.
+- **Related**: [architecture/cross-session-messaging/destination-resolution.md](../architecture/cross-session-messaging/destination-resolution.md)
+
 ### plan presentation turn
 - **Definition**: The turn in which the model presents a plan (intent, outline, or detail) for approval, after its review loop and pre-confirm audit have finished and `next-step --gate` returned ask or proceed; its text block ends with the plan-link line (on a gate-OFF proceed, the summary carries it once).
   A turn that only writes or revises a plan, or waits for a review or audit, is not one; on ask, the echo of the step's CONFIRM_* flag follows that text block in the same turn when the Stop hook prompts for it, or else after the user replies, and reaches the dialog only when a link-closed presentation was recorded.

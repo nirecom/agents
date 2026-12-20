@@ -4,8 +4,8 @@
 // Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, fail-open, truncation, utf8, pm-field, issue-2942, issue-3205
 // #3019: PM supervisor duties are read from one SSOT md and injected by role (PM state; a workflow's owner from the PM states, #3205) at
 // SessionStart / PostCompact and through bin/pm-instructions at the skill-step timings.
-// Dispatch only; the cases live in ./feature-3019-pm-instructions/ (Pattern A). The CLI, hook and #3144 review-timing
-// cases run from tests/hooks/feature-3019-pm-instructions-cli-hooks.js, split off for the test-time budget.
+// Dispatch only; the cases live in ./feature-3019-pm-instructions/ (Pattern A). Split for time: CLI / hook / #3144
+// cases run in ./feature-3019-pm-instructions-cli-hooks.js, role cases (#3056 p3) in ./feature-3019-pm-instructions-role.js.
 // TL3 gap (what this test does NOT catch):
 // - a real Claude Code host injecting the SessionStart / PostCompact additionalContext into the model
 // - the LLM actually running bin/pm-instructions from the skill steps and following its output
@@ -18,7 +18,6 @@ const { after } = require("node:test");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { makeShared } = require("./feature-3019-pm-instructions/world");
 const C = require("./feature-3019-pm-instructions/contract-cases");
-const R = require("./feature-3019-pm-instructions/role-cases");
 const RR = require("./feature-3019-pm-instructions/role-repo-cases");
 const D = require("./feature-3019-pm-instructions/render-cases");
 
@@ -49,30 +48,6 @@ caseEnd();
 
 caseBegin("missing-heading-null", "hooks/lib/pm-instructions/sections.js");
 D.missingHeading(S);
-caseEnd();
-
-caseBegin("role-pm", "hooks/lib/pm-instructions/role.js");
-R.pmRole(S);
-caseEnd();
-
-caseBegin("role-workflow-direct", "hooks/lib/pm-instructions/role.js");
-R.workflowDirect(S);
-caseEnd();
-
-caseBegin("role-workflow-pm-state-decides", "hooks/lib/pm-instructions/role.js");
-R.stateDecides(S);
-caseEnd();
-
-caseBegin("role-meta-routed-deadline", "hooks/lib/pm-instructions/role.js");
-R.metaRouted(S);
-caseEnd();
-
-caseBegin("role-hook-slow-forge-budget", "hooks/lib/pm-instructions/role.js");
-R.hookSlowForge(S);
-caseEnd();
-
-caseBegin("role-ignores-peer-msg", "hooks/lib/pm-instructions/role.js");
-R.peerOnly(S);
 caseEnd();
 
 caseBegin("role-current-generation", "hooks/lib/pm-instructions/role.js");

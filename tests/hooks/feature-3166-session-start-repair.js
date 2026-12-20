@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/session-start.js, hooks/session-start/repo-ignore-repair.js
-// Tags: feature-3166, session-start, repair, deadline, fail-open, step-order, report, recheck, timeout, gitlink,gitignore, exclude, created-notice, corrupt-notice, scope:issue-specific, TL2, pwsh-not-required
+// Tags: feature-3166, session-start, repair, deadline, fail-open, step-order, report, recheck, timeout, gitlink,gitignore, exclude, created-notice, corrupt-notice, output-shape, issue-3056, scope:issue-specific, TL2, pwsh-not-required
 // TL3 gap: the SessionStart hook runs as a child process with a fixture payload; a real Claude
 // Code session start (its own 5s hook timeout and payload) is not exercised.
 //
@@ -13,6 +13,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test, after } = require("node:test");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+const { contextOf } = require("../lib/hook-context");
 const F = require("../lib/worktree-leftover-fixture");
 
 const restore = isolate();
@@ -60,19 +61,18 @@ const blockIsCurrent = () => {
   return body.includes(".claude/worktrees/") && !body.includes("stale-line") && body.includes("user-line");
 };
 
-// hook(cwd, preload) — one SessionStart run; returns rc, stderr and the additionalContext lines.
-function hook(cwd, preload) {
+// runHook(argv, cwd, input) — one hook process with no inherited session id; returns {rc, out, err}.
+function runHook(argv, cwd, input) {
   const env = Object.assign({}, process.env);
   delete env.CLAUDE_CODE_SESSION_ID;
+  return F.runNode(argv, { cwd, env, timeout: 60000, input });
+}
+// hook(cwd, preload) — one SessionStart run; returns rc, stderr and the additionalContext lines.
+function hook(cwd, preload) {
   const argv = preload ? ["-r", preload, HOOK] : [HOOK];
-  const r = F.runNode(argv, { cwd, env, timeout: 60000, input: JSON.stringify({ session_id: `test-3166-${++n}`, cwd }) });
-  let ctx = null;
-  try {
-    ctx = JSON.parse(r.out.trim().split(/\r?\n/).pop()).additionalContext;
-  } catch (_e) {
-    ctx = null;
-  }
-  return Object.assign(r, { ctx, lines: typeof ctx === "string" ? ctx.split("\n") : [] });
+  const r = runHook(argv, cwd, JSON.stringify({ session_id: `test-3166-${++n}`, cwd }));
+  const ctx = contextOf(HOOK, "SessionStart", r.out) || null;
+  return Object.assign(r, { ctx, lines: ctx === null ? [] : ctx.split("\n") });
 }
 
 function writePreload(name, body) {
@@ -94,6 +94,7 @@ test("session-start-repairs-exclude-and-stale-block-with-one-notice", () => {
   assert.equal(notices.length, 1, `exactly one notice: ${JSON.stringify(r.lines.filter((l) => l.startsWith("repo-ignore")))}`);
   assert.ok(F.samePath(notices[0][1], DEFAULT_IGNORE), `notice names ${notices[0][1]}`);
   const again = hook(main);
+  assert.ok(again.ctx !== null, `second run has a context: ${again.out}`);
   assert.equal(again.lines.filter((l) => NOTICE.test(l)).length, 0, "nothing changed -> no notice");
 });
 caseEnd();
@@ -402,6 +403,28 @@ function blockIsCurrentOrNew() {
   const body = fs.readFileSync(DEFAULT_IGNORE, "utf8");
   return body.includes(BEGIN) && body.includes(".claude/worktrees/") && body.includes(END);
 }
+
+// #3056: Claude Code hands the model only the nested SessionStart form; a top-level additionalContext is dropped silently.
+const payload = (cwd, over) => JSON.stringify(Object.assign({ session_id: `test-3166-${++n}`, hook_event_name: "SessionStart", cwd }, over));
+const SHAPE_ROWS = [
+  ...["startup", "resume", "compact", "clear"].map((source) => [`source ${source}`, (cwd) => payload(cwd, { source })]),
+  ["no session_id", (cwd) => payload(cwd, { session_id: undefined, source: "startup" })],
+  ["malformed stdin", () => "NOT JSON"],
+];
+caseBegin("stdout-is-one-nested-session-start-context-object", "hooks/session-start.js");
+for (const [label, input] of SHAPE_ROWS) {
+  test(`stdout-is-one-nested-session-start-context-object: ${label}`, () => {
+    const cwd = repo("shape");
+    const r = runHook([HOOK], cwd, input(cwd));
+    assert.equal(r.rc, 0, `rc=${r.rc} err=${r.err}`);
+    const out = JSON.parse(r.out);
+    assert.ok(!Object.hasOwn(out, "additionalContext"), `no top-level additionalContext: ${r.out.slice(0, 200)}`);
+    assert.equal(out.hookSpecificOutput?.hookEventName, "SessionStart");
+    assert.equal(typeof out.hookSpecificOutput.additionalContext, "string");
+    assert.notEqual(out.hookSpecificOutput.additionalContext.trim(), "");
+  });
+}
+caseEnd();
 
 // Last case: it points the global core.excludesFile at a directory; finally restores the pins.
 caseBegin("corrupt-and-unwritable-targets-are-reported-at-session-start", "hooks/session-start/repo-ignore-repair.js");

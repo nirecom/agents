@@ -104,6 +104,14 @@ function crossSession(body) {
   return `${lines[0]}\n${lines[1]}\n${body}\n${close}`;
 }
 
+// rawCrossSession(body) — a cross-session wrapper whose whole body is `body`, with no peer-msg v1 header line:
+// the form SendMessage delivers for a header-less message such as a peer probe.
+function rawCrossSession(body) {
+  const rec = recordedCrossSession();
+  assert.ok(rec.startsWith("<cross-session-message ") && rec.endsWith("\n</cross-session-message>"), "the recorded cross-session fixture lost its wrapper");
+  return `${rec.split("\n")[0]}\n${body}\n</cross-session-message>`;
+}
+
 // recordedTaskNotification(kind) — a harness <task-notification> prompt of kind "agent" or "command"
 // (fixtures/recorded-task-notification.json; its `source` says where the form was recorded).
 function recordedTaskNotification(kind = "agent") {
@@ -122,5 +130,5 @@ function taskNotification(body) {
 
 module.exports = {
   ROOT, fwd, io, CTX, load, uuid, suffix, statePath, exists, raw, writeRaw, pm, seedState, seedPm,
-  readPm, wfInitStatus, persistedKeys, wrapped, recordedCrossSession, crossSession, recordedTaskNotification, taskNotification,
+  readPm, wfInitStatus, persistedKeys, wrapped, recordedCrossSession, crossSession, rawCrossSession, recordedTaskNotification, taskNotification,
 };

@@ -324,14 +324,7 @@ C6_OUT=$(echo "{\"session_id\":\"$C6_SID\"}" | \
     WORKFLOW_STATE_DIR="$WORKFLOW_DIR" \
     CLAUDE_TRANSCRIPT_BASE_DIR="$(to_node_path "$C6_HOME/.claude/projects")" \
     run_with_timeout 30 node "$SESSION_START" 2>/dev/null || true)
-C6_CTX=$(printf '%s' "$C6_OUT" | node -e "
-let d='';
-process.stdin.on('data', c => d += c);
-process.stdin.on('end', () => {
-  try { process.stdout.write(String(JSON.parse(d.trim()).additionalContext || '')); }
-  catch (e) { process.stdout.write(''); }
-});
-" 2>/dev/null || true)
+C6_CTX=$(printf '%s' "$C6_OUT" | node "$SCRIPT_CHECKOUT_ROOT/tests/lib/hook-context.js" session-start.js SessionStart || true)
 if printf '%s' "$C6_CTX" | grep -qF "Current workflow session_id: $C6_SID"; then
     pass "C6: additionalContext contains 'Current workflow session_id: <sid>'"
 else

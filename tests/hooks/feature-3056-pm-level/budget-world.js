@@ -8,12 +8,19 @@ const cp = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { contextOf } = require("../../lib/hook-context");
 const W8 = require("../feature-3019-pm-instructions/world");
 
 const { P, MD_ENV, SSOT_MD } = W8;
 const LIMIT = 8192;
 const POINTER = "Run `node \"$AGENTS_MAIN_ROOT/bin/pm-instructions\" --timing session-start` now and read and follow the full duties it prints; the PM block above was cut to fit the hook output budget.";
-const OVER_RE = /^\[hook-output over budget: (\d+) bytes > 8192; PM block cut to its minimal form\] Run `node "\$AGENTS_MAIN_ROOT\/bin\/pm-instructions" --timing session-start` now and read and follow the full duties it prints\.$/;
+// The last line of a cut PM block whose cut lines were queued (#3056 p3); POINTER only when the queue write fails.
+const TEASER = "PM duties continue in the next hook output.";
+const CONT_FILE = "pm-duties-continuation.json";
+// #3056 p3 S1: the head line of slot part k, and part 0's notice of the parts this event's slots print.
+const PART_HEAD_RE = /^\[PM duties part (\d+)\/(\d+) set=([0-9a-f]{12})\]/;
+const PARTS_NOTICE_RE = /parts 1\.\.(\d+) \(set=([0-9a-f]{12})\)/;
+const OVER_RE =/^\[hook-output over budget: (\d+) bytes > 8192; PM block cut to its minimal form\] Run `node "\$AGENTS_MAIN_ROOT\/bin\/pm-instructions" --timing session-start` now and read and follow the full duties it prints\.$/;
 const T = (n) => new Date(Date.UTC(2026, 10, 1) + n * 1000).toISOString();
 const bytes = (s) => Buffer.byteLength(String(s), "utf8");
 const H = (level) => `[pm-instructions role=pm level=${level} timing=session-start]`;
@@ -162,18 +169,40 @@ function make(TMP) {
     fs.writeFileSync(UI_FILE, line.repeat(Math.ceil(k / line.length)).slice(0, k));
   }
 
-  // hook(sc, file, event) -> {code, err, ctx, lines}: the copied hook run once for the scenario's PM session; the PM
-  // state (and its inbox) is reseeded first, since the inbox drains what it shows.
-  function hook(sc, file, event) {
-    sc.seedState();
-    setUi(sc.ui, sc.uiKind);
-    const input = JSON.stringify({ session_id: sc.sid, hook_event_name: event, source: event === "SessionStart" ? "resume" : undefined, cwd: S.repo, transcript_path: path.join(S.transcripts, `${sc.sid}.jsonl`) });
-    const r = cp.spawnSync(process.execPath, [path.join(COPY, "hooks", file)], { cwd: S.repo, env: sc.w.env(sc.env), input, encoding: "utf8", timeout: 90000 });
-    let ctx = "";
-    try { const j = JSON.parse(String(r.stdout).trim() || "{}"); const h = j.hookSpecificOutput || j; ctx = typeof h.additionalContext === "string" ? h.additionalContext : ""; } catch (_) { ctx = ""; }
+  // inputOf(sc, event, over) -> the hook input of the scenario's session (SessionStart source "resume" unless over sets it).
+  const inputOf = (sc, event, over) => JSON.stringify(Object.assign({ session_id: sc.sid, hook_event_name: event, source: event === "SessionStart" ? "resume" : undefined, cwd: S.repo, transcript_path: path.join(S.transcripts, `${sc.sid}.jsonl`) }, over || {}));
+  // spawn(sc, file, args, input) -> {code, err, ctx, lines} of one copied hook process.
+  function spawn(sc, file, args, input) {
+    const r = cp.spawnSync(process.execPath, [path.join(COPY, "hooks", file), ...args], { cwd: S.repo, env: sc.w.env(sc.env), input, encoding: "utf8", timeout: 90000 });
+    const ctx = contextOf(file, JSON.parse(input).hook_event_name, r.stdout);
     return { code: r.status, err: `${r.stderr || ""}${r.error ? String(r.error) : ""}`, ctx, lines: ctx.split("\n") };
   }
-  return { S, COPY, UI_FILE, scenario, setUi, hook, cleanup };
+  // hook(sc, file, event, over?) -> {code, err, ctx, lines}: the copied hook run once for the scenario's PM session; the
+  // PM state (and its inbox) is reseeded first, since the inbox drains what it shows. over overrides input keys (source).
+  function hook(sc, file, event, over) {
+    sc.seedState();
+    setUi(sc.ui, sc.uiKind);
+    return spawn(sc, file, [], inputOf(sc, event, over));
+  }
+  // slots(sc, event, over, n) -> the additionalContext of the copied hooks/pm-duties-slot.js 1..n on the same input as
+  // hook(); null before S1 (no slot entry in the copy). No reseed: the slots run on the state the body left.
+  function slots(sc, event, over, n) {
+    if (!fs.existsSync(path.join(COPY, "hooks", "pm-duties-slot.js"))) return null;
+    return Array.from({ length: n }, (_, i) => spawn(sc, "pm-duties-slot.js", [String(i + 1)], inputOf(sc, event, over)).ctx);
+  }
+  // contPath(sc) -> the scenario session's continuation sidecar; queueOf(sc) -> its parsed record or null.
+  const contPath = (sc) => sc.w.within(() => path.join(require(path.join(W8.ROOT, "hooks", "workflow-state", "state-io", "control-dir")).getSessionControlDir(sc.sid), CONT_FILE));
+  const queueOf = (sc) => { const p = contPath(sc); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : null; };
+  // hookLocked(sc, file, event) -> hook() with the continuation lock held by a fresh owner, so the arm fails; also
+  // {before, after}: the queue around the run (a held lock must leave it as it was).
+  function hookLocked(sc, file, event) {
+    const lock = `${contPath(sc)}.lock`;
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(path.join(lock, "owner"), "fixture-holder");
+    const before = queueOf(sc);
+    try { return Object.assign(hook(sc, file, event), { before, after: queueOf(sc) }); } finally { fs.rmSync(lock, { recursive: true, force: true }); }
+  }
+  return { S, COPY, UI_FILE, scenario, setUi, hook, slots, cleanup, queueOf, hookLocked };
 }
 
 // pmBlock(ctx) -> the PM block: from its header line up to the next block header ([user-instructions]) or the end.
@@ -186,4 +215,4 @@ function pmBlock(ctx) {
 }
 const brief = (r) => `code=${r.code} bytes=${bytes(r.ctx)} err=${String(r.err).slice(0, 200)} head=${JSON.stringify(r.ctx.slice(0, 300))}`;
 
-module.exports = { W8, P, LIMIT, POINTER, OVER_RE, T, H, bytes, sectionLines, ledgerRows, bigLedgerSpec, ledger1208Spec, notices, make, pmBlock, brief };
+module.exports = { W8, P, LIMIT, POINTER, TEASER, PART_HEAD_RE, PARTS_NOTICE_RE, OVER_RE, T, H, bytes, sectionLines, ledgerRows, bigLedgerSpec, ledger1208Spec, notices, make, pmBlock, brief };

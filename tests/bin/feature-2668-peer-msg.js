@@ -46,6 +46,7 @@ for (const [label, h] of [
   ["reply-kind from", { fromSession: SELF, msgId: MSG, replyTo: "from", replyKind: "from" }],
   ["reply-kind name with a suffixed name and its [ref]", { fromSession: SELF, msgId: MSG, replyTo: "#1 T sid-12345678 [r7]", replyKind: "name" }],
   ["reply-kind name with a [bracket] title", { fromSession: SELF, msgId: MSG, replyTo: "#1 [WIP] T sid-12345678 [r7]", replyKind: "name" }],
+  ["reply-kind address with a uds: reply-to", { fromSession: SELF, msgId: MSG, replyTo: "uds:/tmp/x.sock", replyKind: "address" }],
   ["a PM header with a name reply-to", { fromSession: SELF, msgId: MSG, replyTo: "#1 T sid-12345678 [r7]", replyKind: "name", role: "pm", pmIssues: "#1,#2" }],
   ["a PM header", { fromSession: SELF, msgId: MSG, replyTo: SELF, replyKind: "session-id", role: "pm", pmIssues: "#1,#2" }],
 ]) {
@@ -131,6 +132,53 @@ for (const [kind, fromVerified, withList, code, replyTo, replyKind] of [
     assert.strictEqual(m[4], replyKind);
   });
 }
+// #3056 p3: find-peer stage 0 names this session's own uds: address, so the header says reply-kind=address; any
+// other stage keeps the policy's DESTINATION_KIND. Stage 0 comes from the address record, pinned on in the copy's policy.js.
+const ADDR = "uds:/tmp/x.sock";
+const addrRecord = () => path.join(process.env.WORKFLOW_STATE_DIR, `${SELF}.control`, "peer-address.json");
+const sessionsDir = path.join(tmp, "claude-config", "sessions");
+function pinStage0() {
+  fs.writeFileSync(path.join(CO, "hooks", "lib", "peer-address", "policy.js"),
+    `"use strict";\nmodule.exports = { STAGE0_ENABLED: true, PROBE_ENABLED: false, DESTINATION_KIND: "name", FROM_REPLY_VERIFIED: true };\n`);
+}
+function withAddressRecord(body) {
+  fs.mkdirSync(path.dirname(addrRecord()), { recursive: true });
+  fs.writeFileSync(addrRecord(), JSON.stringify({ sid: SELF, address: ADDR, at: new Date().toISOString() }));
+  try { return body(); } finally { fs.rmSync(addrRecord(), { force: true }); }
+}
+test("PM2 header with find-peer deciding at stage 0 -> reply-to=<uds address> reply-kind=address, and it parses back", () => {
+  withPolicy("name", true);
+  pinStage0();
+  const r = withAddressRecord(() => headerAt(["--agents-file", selfList()]));
+  assert.strictEqual(r.code, 0, `${r.out}${r.err}`);
+  const m = (headerLine(r.out) || "").match(HEADER_RE);
+  assert.ok(m, r.out);
+  assert.deepStrictEqual([m[1], m[3], m[4]], [SELF, ADDR, "address"], r.out);
+  assert.deepStrictEqual(lib.parseHeader(headerLine(r.out)).replyKind, "address");
+});
+test("PM2 header control: without an address record (stage 4) reply-kind stays the policy's name", () => {
+  withPolicy("name", true);
+  pinStage0();
+  const r = headerAt(["--agents-file", selfList()]);
+  assert.strictEqual(r.code, 0, `${r.out}${r.err}`);
+  const m = (headerLine(r.out) || "").match(HEADER_RE);
+  assert.ok(m, r.out);
+  assert.deepStrictEqual([m[3], m[4]], [`${SELF_NAME} [r7]`, "name"], r.out);
+});
+test("PM2 header control: a sessions entry (stage 2) keeps the policy's reply-kind", () => {
+  withPolicy("name", true);
+  pinStage0();
+  fs.mkdirSync(sessionsDir, { recursive: true });
+  const entry = path.join(sessionsDir, "0.json");
+  fs.writeFileSync(entry, JSON.stringify({ sessionId: SELF, name: SELF_NAME, updatedAt: Date.now() }));
+  try {
+    const r = headerAt(["--agents-file", selfList()]);
+    assert.strictEqual(r.code, 0, `${r.out}${r.err}`);
+    const m = (headerLine(r.out) || "").match(HEADER_RE);
+    assert.ok(m, r.out);
+    assert.deepStrictEqual([m[3], m[4]], [`${SELF_NAME} [r7]`, "name"], r.out);
+  } finally { fs.rmSync(entry, { force: true }); }
+});
 // #3171: a failed own-name check (find-peer exit 5) falls back to reply-kind=from only while from-replies are verified.
 for (const [fromVerified, code] of [[true, 0], [false, 5]]) {
   test(`PM2 header on a ${fromVerified ? "verified" : "unverified"} name policy with the own session missing from the list -> ${code === 0 ? "0 reply-kind=from" : "5 not-in-list, no header"}`, () => {

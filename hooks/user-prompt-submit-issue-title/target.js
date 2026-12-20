@@ -18,13 +18,16 @@ function refsFor(sid, state, prompt) {
   return getClosesIssues(sid);
 }
 
-// targetFor(sid, state, prompt, rec?) -> {kind: "pm"|"work"|"none", name?, level?, refs, objective}. A session with
-// the PM mark (#2941) is named by its PM name, level (#3056, cached through rec) and assignment; an archived one by its objective alone.
+// targetFor(sid, state, prompt, rec?) -> {kind: "pm"|"retired"|"work"|"none", name?, level?, refs, objective}. A session
+// with the PM mark (#2941) is named by its PM name, level (#3056, cached through rec) and assignment; a retired one (archived
+// or an old generation, #3056 p3) by its last own level, under the retired postfix, and its objective alone.
 function targetFor(sid, state, prompt, rec) {
   if (hasPmMark(state)) {
-    const issues = isActivePm(state) && Array.isArray(state.pm.issues) ? state.pm.issues : [];
-    const level = require("./level").levelFor(sid, state, rec, Date.now());
-    return { kind: "pm", name: nameOf(state.pm), level, refs: issues, objective: state.pm.objective || null };
+    const pm = state.pm;
+    const level = pm.archived_at || pm.successor_session_id ? "retired" : require("./level").levelFor(sid, state, rec, Date.now());
+    if (level === "retired") return { kind: "retired", name: nameOf(pm), level: require("../pm-session/role").ownLevel(pm), refs: [], objective: pm.objective || null };
+    const issues = isActivePm(state) && Array.isArray(pm.issues) ? pm.issues : [];
+    return { kind: "pm", name: nameOf(pm), level, refs: issues, objective: pm.objective || null };
   }
   const refs = refsFor(sid, state, prompt);
   const list = Array.isArray(refs) ? refs : [];

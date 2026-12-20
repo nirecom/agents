@@ -51,10 +51,64 @@ the old id; `/resume-session --from` moves the WIP holder ([../wip-signaling.md]
 and an ack mismatch exposes what is left. The suffix only narrows the match: with v7 session ids the
 first 8 characters change roughly every 65 seconds, so the full-id ack is what confirms delivery.
 
+## 2a. Staged resolution (#3056)
+
+Why: a name is not unique (two sessions can carry the same title), and the name changes on every PM
+level change, so kind `name` resolves through records that do not depend on the name first. The
+resolver is the pure function `hooks/lib/peer-address/resolve.js`; `bin/find-peer.d/staged.js` prints it.
+Before any stage, an ended session stops (R1): when the address index of the target's address names
+another sid recorded after the target's own address record, the resolver returns `superseded`, whatever
+`STAGE0_ENABLED` and `--failed` say. `find-peer` exits 6 with `STOP_REASON=superseded`,
+`SUPERSEDED_BY=<newer sid>` and a `USER_NOTICE` naming both sids; nothing is sent. The index
+(`<state root>/peer-address-index/<sha256(address) first 32 hex>.json`, `{sid, address, at}`) is part of
+the peer address record: every SessionStart that writes the address record overwrites it. A `/clear`
+gives the same socket a new sid, so the old sid's later-stage matches (ledger, suffix) would reach the new one.
+The first stage that names exactly one peer wins and prints `DESTINATION_STAGE=<n>`:
+
+| Stage | Source | Condition |
+|---|---|---|
+| 0 | peer address record | `STAGE0_ENABLED`, stage 0 not in `--failed`, the target wrote its socket address |
+| 1 | peer ref ledger | the ref was recorded after the target's session epoch, and exactly one row has it |
+| 2 | sessions entry (§2) | exactly one row has the entry's name, and the list is not truncated; `MATCHED_BY=entry` |
+| 3 | probe | `PROBE_ENABLED`, two or more other rows share the entry's name |
+| 4 | session-name suffix (§2) | exactly one suffix candidate; `MATCHED_BY=suffix` |
+| 5 | stop | `REASON` / `STOP_REASON` from stage 2 (`ambiguous`) or stage 4 (`not-in-list`) |
+
+- Records: the SessionStart hook `session-start-peer-address.js` writes the peer address record
+  (`peer-address.json`, `uds:` + `CLAUDE_CODE_MESSAGING_SOCKET`) and the session epoch
+  (`peer-epoch.json`, rewritten at every SessionStart, compact included); the PostToolUse hook
+  `post-tool-use-peer-ref.js` writes the peer ref ledger (`peer-ref.json`) from the own-session line of
+  each ListAgents result. Both hooks fail open; `hooks/lib/peer-address/` owns the formats.
+- Truncated list: a long ListAgents result ends in one whole line `(… <n> more not shown — …)`. The parser
+  skips only that exact line and marks the list truncated (any other unknown line still makes it
+  unparsable), so the ledger is still written from the own-session line. On a truncated list stage 2
+  never decides, because the same name may sit on a later page as another session; stages 0, 1, 3
+  and 4 are tied to the sid and stay. When nothing decides, `find-peer` exits 6 with
+  `STOP_REASON=list-truncated` and a `HINT` (nothing was sent; have the peer run ListAgents, or name
+  the destination explicitly); an entry `ambiguous` keeps its own reason. Paging with `cursor` is out of scope.
+- Send failure: stage 0 also prints `NEXT_ON_SEND_FAILURE`, the same `find-peer` with `--failed 0`.
+  The caller runs it when SendMessage fails and sends to its `DESTINATION`; when that also fails or
+  `STOP_REASON` prints, it stops and reports `REASON`. `--failed` takes only `0`.
+- Reply kind: a header built on a stage 0 destination carries `reply-kind=address`.
+- Probe: with a caller session other than the target, stage 3 exits 3 with `PROBE_COUNT`,
+  `PROBE_TO_<i>` and `PROBE_TEXT_<i>` (`[peer-probe v1] <nonce>`) for each idle candidate. The
+  receiving session's issue-title hook records which session got the nonce, without a model turn
+  and without any reinject. A prompt counts as a probe only when its whole body is that one
+  line, so the caller sends it bare, never with a `[peer-msg v1]` header or surrounding text.
+  The caller sends each probe, runs ListAgents again and reruns with
+  `--probe-wait`; the candidate whose answer names the target wins. Safeguards: a probe is pending
+  for 60 s (`PROBE_TTL_MS`), a candidate with a live pending probe is never probed again, only idle
+  rows are probed, and `--probe-wait` never sends new probes (it stops with `probe-unanswered`).
+  Without a caller session no probe is sent and the stage-5 stop stands.
+- Exit for policy: `hooks/lib/peer-address/policy.js` owns `STAGE0_ENABLED`, `PROBE_ENABLED`
+  (with the Claude Code version each was observed on), `DESTINATION_KIND` and `FROM_REPLY_VERIFIED`;
+  setting a flag to false drops that stage without code changes.
+
 ## 3. Reply rule
 
-A receiver replies to the DESTINATION that `find-peer --session <from-session>` prints now; when that
-lookup fails, it sends to the header's `from`. The header's `reply-to` is only the sender's name at send
+A receiver replies to the DESTINATION that `find-peer --session <from-session>` prints now, following
+`NEXT_ON_SEND_FAILURE` when that send fails (§2a); when that lookup fails, it sends to the header's `from`,
+except on `STOP_REASON=superseded`: the sender's session has ended, so it sends nothing and reports to the user. The header's `reply-to` is only the sender's name at send
 time: a rename, a restart, or a PM level change (`[PM]` ↔ `[PML2]`, #3056) since then makes it stale. It never
 guesses from a similar name. The model reads this rule in the PM session duties (`skills/_shared/pm-supervisor-duties.md`).
 

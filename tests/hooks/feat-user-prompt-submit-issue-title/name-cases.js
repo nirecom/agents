@@ -6,7 +6,7 @@
 // -> string (pure; refs are {number, repo?}); sessionSuffix(id); splitLeadingRefs(text) -> {refs, rest};
 // parsePmInitArgs(args) -> {name, refs, objective}; parsePmAssignArgs(args) -> {refs, reason};
 // #3205: the PM is shown by its name (the tag is gone); the id never enters the session name.
-// SESSION_NAME_SUFFIX_RE, PM_NAME_PREFIX_RE. The bin/session-name cases: ./session-name-cli-cases.js.
+// SESSION_NAME_SUFFIX_RE, parseHead (#3056 p3). The bin/session-name cases: ./session-name-cli-cases.js.
 // No case markers.
 const assert = require("node:assert");
 const { test } = require("node:test");
@@ -76,15 +76,19 @@ function regexes(F) {
       assert.strictEqual(m ? m[1] : null, want);
     });
   }
+  // #3056 p3 S3: PM_NAME_PREFIX_RE is gone; parseHead is the display-only reader of the head.
   for (const [label, s, want] of [
     ["[PM] + space", "[PM] #1 T", true],
     ["the #2941 tagged shape", "[PM] PM-infra: #1 T sid-1a2b3c4d", true],
     ["lower-case [pm]", "[pm] #1 T", false],
     ["no space after [PM]", "[PM]#1 T", false],
     ["a leading space", " [PM] #1 T", false],
-    ["[PM] alone", "[PM]", false],
   ]) {
-    test(`N2 PM_NAME_PREFIX_RE ${label}`, () => assert.strictEqual(lib(F).PM_NAME_PREFIX_RE.test(s), want));
+    test(`N2 parseHead ${label}`, () => {
+      assert.strictEqual(typeof lib(F).parseHead, "function", "parseHead is not exported");
+      const got = lib(F).parseHead(s);
+      assert.deepStrictEqual(got === null ? null : Object.assign({}, got), want ? { level: "pml1", state: "active" } : null);
+    });
   }
 }
 

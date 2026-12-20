@@ -183,3 +183,45 @@ for (const verb of ["holder", "set"]) {
   });
 }
 caseEnd();
+
+// #3056 p3 Step 11: `--from <up>` on an upstream PM not yet handed over tells the user to type
+// `/resume-session --from <full up sid>` (the typed form is what moves the PM); the CLI itself never moves the PM.
+// Only "the output contains that string" is fixed, not the shape of the note.
+const P = require("../lib/pm-state-fixture");
+const RETYPE = (up) => `/resume-session --from ${up}`;
+// withUpPm(c, pmValue) -> the upstream state carrying pmValue under `pm` (undefined leaves it without one).
+function withUpPm(c, pmValue) {
+  assert.ok(P.exists(c.up), "fixture: the upstream state file is where pm-state-fixture reads it");
+  if (pmValue === undefined) return;
+  const st = P.raw(c.up);
+  st.pm = pmValue;
+  P.writeRaw(c.up, st);
+}
+const upPm = (extra) => Object.assign(P.pm({ id: "pm-detectaaaa", name: "PM-detect", issues: [42] }), extra || {});
+
+caseBegin("resume-from-pm-retype-hint", "bin/resume-session-detect");
+test("R1 an upstream PM not handed over: the output names /resume-session --from <full up sid>, and no PM moves", () => {
+  const c = chain(["#42"]);
+  withUpPm(c, upPm());
+  const r = cliFrom(c.up, c.down, "");
+  assert.strictEqual(r.code, 0, `${r.out}${r.err}`);
+  assert.ok(`${r.out}${r.err}`.includes(RETYPE(c.up)), `the retype note with the full sid: ${r.out}${r.err}`);
+  assert.strictEqual(P.raw(c.up).pm.successor_session_id, undefined, "the CLI hands nothing over");
+  assert.strictEqual(P.readPm(c.down), undefined, "the downstream gets no PM from the CLI");
+});
+const QUIET_ROWS = [
+  { name: "R2 an upstream PM already handed over", pm: (c) => upPm({ successor_session_id: c.down }) },
+  { name: "R3 a non-PM upstream", pm: () => undefined },
+  { name: "R4 an unreadable upstream pm value (a number id)", pm: () => ({ id: 42 }) },
+  { name: "R4b an unreadable upstream pm value (a string)", pm: () => "not a pm" },
+];
+for (const row of QUIET_ROWS) {
+  test(`${row.name}: exit 0 and no retype note`, () => {
+    const c = chain(["#42"]);
+    withUpPm(c, row.pm(c));
+    const r = cliFrom(c.up, c.down, "");
+    assert.strictEqual(r.code, 0, `${r.out}${r.err}`);
+    assert.ok(!`${r.out}${r.err}`.includes("/resume-session --from"), `no retype note: ${r.out}${r.err}`);
+  });
+}
+caseEnd();

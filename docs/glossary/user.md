@@ -178,6 +178,11 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: The number of `RESET_FROM` sentinels a session may still run without a permission prompt; it starts at 2, drops by 1 for each reset the hook allows, and returns to 2 when the user approves a reset to a pre-implementation step.
 - **Related**: [hooks.md](../architecture/claude-code/settings/hooks.md)
 
+### retired postfix
+
+- **Definition**: The `-retired` added inside the level head of a session name once that session is no longer a PM, as in `[PM-retired]` or `[PML2-retired]`; it keeps the last level, never equals an active head, drops when the session becomes a PM again, and is display only, never used to judge a role.
+- **Related**: [architecture/cross-session-messaging.md](../architecture/cross-session-messaging.md)
+
 ### RTK
 
 - **Definition**: Rust Token Killer, a third-party CLI that compresses Bash command output to cut LLM input tokens; enabled with `RTK=on`.

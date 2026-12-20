@@ -60,6 +60,20 @@ function emit(result) {
 // "that session left nothing behind" from "this command was called wrongly".
 // After a hand-over that found the upstream, the WIP holder of each closes issue moves to this session
 // (#3026); its result rides in the same JSON as wip_holder, and a failure there never changes the exit.
+// The PM hand-over (#3056 p3) moves the pending PM destinations too and reports them as pm_destinations.
+// pmRetypeNote(upstreamSid) -> the retype note when the upstream is an active PM not yet handed over, else null.
+// Only the typed command's hook inherits the PM, and it runs before this CLI, so a typed run never sees the note.
+function pmRetypeNote(upstreamSid) {
+  try {
+    const S = require("../hooks/pm-session/schema");
+    const st = require("../hooks/workflow-state/state-io").readRawState(upstreamSid);
+    if (!S.isActivePm(st) || !S.pmKeyOf(st.pm) || st.pm.successor_session_id) return null;
+    return `[pm-session] session ${upstreamSid} is a PM session that has not been handed over: type \`/resume-session --from ${upstreamSid}\` to carry the PM over (this run did not move it).`;
+  } catch (_) {
+    return null; // fail-open: an unreadable PM state prints nothing
+  }
+}
+
 function runFrom(from) {
   const { buildUpstreamView, downstreamContextOf } = require("./lib/resume-session/session-upstream-view");
   const downstreamSid = resolveSessionId();
@@ -68,11 +82,23 @@ function runFrom(from) {
     const { retargetWipHolders } = require("./lib/resume-session/wip-holder-retarget");
     let cwd = null;
     try { cwd = (downstreamContextOf({ downstreamSid }) || {}).cwd || null; } catch (_) { cwd = null; }
+    const retargetWip = (a) => {
+      try { return retargetWipHolders(a); } catch (e) {
+        return { retargeted: [], unchanged: [], failed: [{ issue: "(all)", reason: `retarget failed: ${e.message}` }] };
+      }
+    };
     try {
-      view.wip_holder = retargetWipHolders({ downstreamSid, upstreamSid: from, cwd });
+      const t = require("../hooks/lib/pm-handover").transfer({ upstreamSid: from, downstreamSid, cwd, mode: "cli", retargetWip });
+      view.wip_holder = t.wip_holder;
+      view.pm_destinations = t.pm_destinations;
     } catch (e) {
-      view.wip_holder = { retargeted: [], unchanged: [], failed: [{ issue: "(all)", reason: `retarget failed: ${e.message}` }] };
+      view.wip_holder = view.wip_holder || retargetWip({ downstreamSid, upstreamSid: from, cwd });
+      view.pm_destinations = { retargeted: [], unchanged: [], failed: [`hand-over failed: ${e.message}`] };
     }
+  }
+  if (view.availability !== "none") {
+    const note = pmRetypeNote(from);
+    if (note) view.pm_retype_note = note;
   }
   emit(view);
   process.exit(view.availability === "none" ? 3 : 0);

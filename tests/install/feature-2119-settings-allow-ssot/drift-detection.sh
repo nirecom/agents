@@ -220,7 +220,8 @@ case_begin "t30-session-start-quiet" "hooks/session-start.js"
 t30_session_setup() {
     local d="$TMPROOT/t30-session"
     mkdir -p "$d/home/.claude" "$d/install"
-    cp -R "$SCRIPT_CHECKOUT_ROOT/hooks" "$d/" 2>/dev/null || true
+    # bin/ too: hooks/lib/confirm-gate requires a module under bin/, so the hook dies on load without it.
+    cp -R "$SCRIPT_CHECKOUT_ROOT/hooks" "$SCRIPT_CHECKOUT_ROOT/bin" "$d/" 2>/dev/null || true
     cp -R "$SCRIPT_CHECKOUT_ROOT/install" "$d/" 2>/dev/null || true
     rm -rf "$d/install/settings-allow-commands.txt"
     mkdir -p "$d/install/settings-allow-commands.txt"
@@ -231,22 +232,22 @@ t30_session_setup() {
     T30_SESSION="$( (unset CLAUDE_CODE_SESSION_ID && \
         printf '%s' '{"session_id":"test-2119-t30"}' | \
         HOME="$d/home" USERPROFILE="$(node_path "$d/home")" CLAUDE_CONFIG_DIR="$d/home/.claude" \
+        XDG_CONFIG_HOME="$d/home/.config" \
         run_with_timeout 30 node "$(node_path "$d/$SESSION_START_REL")") 2>&1 )"
 }
 
-t30_session_probe() { # -> quiet|GENERATOR-WARNED|sentinel
+t30_session_probe() { # -> quiet|GENERATOR-WARNED|NO-SESSION-START-CONTEXT|sentinel
     have_lib || { missing_lib; return; }
     printf '%s' "$T30_SESSION" | run_with_timeout 10 node -e '
       let d = "";
       process.stdin.on("data", (c) => (d += c));
       process.stdin.on("end", () => {
-        let o;
-        try { o = JSON.parse(d); } catch (e) { o = {}; }
-        const ctx = String(o.additionalContext || (o.hookSpecificOutput || {}).additionalContext || "");
+        const ctx = require(process.argv[1]).contextOf("session-start.js", "SessionStart", d);
+        if (!ctx) { console.log("NO-SESSION-START-CONTEXT:" + d.slice(0, 160)); return; }
         const gen = /gen-settings-allow|generator/i.test(ctx);
         console.log(gen ? "GENERATOR-WARNED:" + ctx.slice(0, 160) : "quiet");
       });
-    ' 2>&1
+    ' "$(node_path "$SCRIPT_CHECKOUT_ROOT/tests/lib/hook-context.js")" 2>&1
 }
 
 t30_session_table() {

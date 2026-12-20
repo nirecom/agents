@@ -166,11 +166,13 @@ function manualHook(F) {
   const runP = (sid, p) => require(F.ENTRY).run(Object.assign(F.input(sid, "hello"), { transcript_path: p }), F.deps());
   const session = (text) => { const sid = crypto.randomUUID(); const p = path.join(dir, `${sid}.jsonl`); fs.writeFileSync(p, text); return { sid, p }; };
 
+  // The manual name has no level head: #3056 p3 S3 gives a session without `pm` whose name carries [PM] / [PML2] the
+  // retired postfix (pinned in feature-3056-pm-role-name.js), which is not what MT7 is about.
   test("MT7 an unterminated last line with a valid custom-title keeps the manual name: no none name", () => {
-    const s = session(filler(0, 5) + titleLine("[PM] manual").trimEnd());
+    const s = session(filler(0, 5) + titleLine("my manual").trimEnd());
     assert.strictEqual(runP(s.sid, s.p), null);
     const m = (F.readRecord(s.sid) || {}).manual;
-    assert.strictEqual(m && m.name, "[PM] manual", `no manual kept in the record: ${JSON.stringify(F.readRecord(s.sid))}`);
+    assert.strictEqual(m && m.name, "my manual", `no manual kept in the record: ${JSON.stringify(F.readRecord(s.sid))}`);
     fs.appendFileSync(s.p, `\n${filler(10, 3)}`);
     assert.strictEqual(runP(s.sid, s.p), null);
   });

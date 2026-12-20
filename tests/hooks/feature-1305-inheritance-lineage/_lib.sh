@@ -107,6 +107,15 @@ write_announce_transcript() {
         "$ev" "$upstream" "$upstream" > "$file"
 }
 
+# write_nested_announce_transcript <path> <upstream-sid>
+# The same evidence as session-start.js prints it since #3056 (under hookSpecificOutput);
+# write_announce_transcript keeps the top-level form that older transcripts hold.
+write_nested_announce_transcript() {
+    local file="$1" upstream="$2"
+    printf '{"type":"attachment","attachment":{"type":"hook_success","hookEvent":"SessionStart","exitCode":0,"stdout":"{\\"hookSpecificOutput\\":{\\"hookEventName\\":\\"SessionStart\\",\\"additionalContext\\":\\"Current workflow session_id: %s\\\\nState file: /tmp/%s.json\\"}}","command":"node session-start.js"}}\n' \
+        "$upstream" "$upstream" > "$file"
+}
+
 # probe '<json-args>' → key=value lines (neutral CWD; fixture-pinned env only)
 probe() {
     (cd "$TMPDIR_BASE" && SCRIPT_CHECKOUT_ROOT_NODE="$SCRIPT_CHECKOUT_ROOT_NODE" \

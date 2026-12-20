@@ -63,10 +63,11 @@ function pmNames(F) {
     assert.strictEqual(nameOf(F.call(sid, "hello", d)), `[PM] PM-infra: theme${sfx(sid)}`);
     assert.deepStrictEqual(d.fetchCalls, []);
   });
-  test("P3 an archived PM is named by its objective even when issues remain recorded", () => {
+  // #3056 p3 S3: an archived PM is retired{pml1} -> the [PM-retired] head (detail S3 roleOf / RETIRED_POSTFIX).
+  test("P3 an archived PM is named by its objective under the retired head even when issues remain recorded", () => {
     const { sid } = seedPm(P.pm({ issues: [2728], objective: "finished PM", archived_at: "2026-11-02T00:00:00.000Z" }));
     const d = F.deps();
-    assert.strictEqual(nameOf(F.call(sid, "hello", d)), `[PM] PM-infra: finished PM${sfx(sid)}`);
+    assert.strictEqual(nameOf(F.call(sid, "hello", d)), `[PM-retired] PM-infra: finished PM${sfx(sid)}`);
     assert.deepStrictEqual(d.fetchCalls, []);
   });
   test("P4 a changed assignment gives a new name on the next prompt", () => {

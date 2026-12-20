@@ -1,21 +1,19 @@
 "use strict";
 // `/pm-promote` and `/pm-demote` for the pm key writer (#3056), run inside the PM lock. The rule they keep is
 // ./pml2.js; the record shape and the write order are docs/architecture/cross-session-messaging/pm-level.md.
-//   promote(sid, args, now, ctx) / demote(sid, args, now, ctx) -> the writer result.
+//   promote(sid, args, now, ctx) / demote(sid, args, now, ctx) -> the writer result; a promote that takes the PM
+//     from PML1 to PML2 returns delivery {route}, and the writer delivers the full duties (#3056 p3).
 //   settle(pms, ctx) -> pms with every losing record written away (used by an ending /pm-remove too).
 
-const io = require("../workflow-state/state-io");
 const S = require("./schema");
 const scan = require("./scan");
 const C = require("./writer-common");
 const R = require("./pml2");
 const N = require("./pml2-notify");
+const { ROUTES } = require("./routes");
 
-const { refuse } = C;
+const { refuse, writePml2, WriteStop } = C;
 const REPO_RE = /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?$/;
-const WRITE_TIMEOUT_MS = 500;
-
-class WriteStop extends Error {}
 
 // parseArgs(cmd, args, home) -> {all, repos}: repos resolved to owner/repo; home null (an origin not on GitHub)
 // takes owner/repo and --all only.
@@ -45,7 +43,7 @@ function ownPm(sid, cmd, entries) {
   const own = C.rawOf(sid);
   if (!S.hasPmMark(own)) refuse(`/${cmd} needs a PM session; start one with /pm-init.`);
   const name = S.nameOf(own.pm);
-  if (!S.isActivePm(own)) refuse(`the PM ${name} has ended; an ended PM takes no change.`);
+  if (!S.isActivePm(own)) refuse(`the PM ${name} is archived; an archived PM takes no change.`);
   if (!scan.isCurrentGeneration(sid, entries)) {
     const cur = scan.currentOf(S.pmKeyOf(own.pm), entries);
     refuse(`this session is an old generation of ${name}; the current one is session ${cur ? cur.session_id : "(unknown)"}. Run it there.`);
@@ -54,35 +52,18 @@ function ownPm(sid, cmd, entries) {
   return own.pm;
 }
 
-// writePml2(sid, id, pml2, ctx, notice?) — one state write of another PM's (or the own) pml2 key, bounded by the
-// budget's check deadline; a spent deadline is a WriteStop before any write.
-function writePml2(sid, id, pml2, ctx, notice) {
-  const left = ctx.budget.checkDeadline() - Date.now();
-  if (left <= 0) throw new WriteStop("the time budget of this hook run is spent");
-  const update = (ctx.deps && ctx.deps.updateTopLevel) || io.updateTopLevel;
-  update(sid, (rec) => {
-    if (!S.isActivePm(rec) || rec.pm.id !== id) throw new WriteStop(`the PM ${id} changed while this command ran`);
-    const pm = Object.assign({}, rec.pm);
-    if (pml2) pm.pml2 = pml2;
-    else delete pm.pml2;
-    if (notice) {
-      const ns = Array.isArray(pm.pml2_notices) ? pm.pml2_notices : [];
-      if (!ns.some((n) => n && n.id === notice.id)) pm.pml2_notices = ns.concat([notice]);
-    }
-    rec.pm = pm;
-  }, { timeoutMs: Math.min(WRITE_TIMEOUT_MS, left) });
-}
+// withPml2(p, pml2) -> the listed PM p as it reads after its pml2 key becomes pml2 (an in-memory view).
+const withPml2 = (p, pml2) => Object.assign({}, p, { pm: pml2 ? { ...C.withoutPml2(p.pm), pml2 } : C.withoutPml2(p.pm) });
 
-const withPml2 = (p, pml2) => {
-  const pm = Object.assign({}, p.pm);
-  if (pml2) pm.pml2 = pml2;
-  else delete pm.pml2;
-  return Object.assign({}, p, { pm });
-};
+// tellPml1(sid) — a PM a promote dropped to PML1 is told so with its next reinject, after any duties still queued
+// (append). Fail-open: the dropped PM's own next session start states its level anyway.
+function tellPml1(sid) {
+  try { require("../lib/pm-instructions/continuation").enqueue(sid, [R.PML1_NOW], { mode: "append", tag: { kind: "level-notice", level: "pml1" } }); } catch (_) { /* fail-open */ }
+}
 
 function settle(pms, ctx) {
   const losers = R.losersOf(pms);
-  for (const l of losers) writePml2(l.session_id, l.id, l.pml2, ctx);
+  for (const l of losers) writePml2(l.session_id, l.id, l.pml2, ctx, { route: ROUTES.promoteLoser });
   const by = new Map(losers.map((l) => [l.session_id, l.pml2]));
   return pms.map((p) => (by.has(p.session_id) ? withPml2(p, by.get(p.session_id)) : p));
 }
@@ -160,43 +141,23 @@ function promote(sid, args, now, ctx) {
     for (const { p, s } of plan) {
       const dropped = R.levelOf(p.id, settled) === "pml2" && R.levelOf(p.id, world) === "pml1";
       const notice = Object.assign(N.lostNotice(by, at, s.lost), dropped ? { level: "pml1" } : {});
-      writePml2(p.session_id, p.id, s.pml2, ctx, notice);
+      writePml2(p.session_id, p.id, s.pml2, ctx, { route: ROUTES.promoteLoser, notice });
       stripped.push(p);
       N.mail(p.id, notice);
+      if (dropped) tellPml1(p.session_id);
     }
-    writePml2(sid, me.id, ownRec, ctx);
+    const raised = before === "pml1" && after === "pml2";
+    writePml2(sid, me.id, ownRec, ctx, { route: raised ? ROUTES.promotePml2 : ROUTES.promoteOnPml2 });
   } catch (e) {
     if (e instanceof C.Refusal) throw e;
     return stopped("pm-promote", args, e, stripped);
   }
-  const pm = Object.assign({}, me.pm, { pml2: ownRec });
+  const pm = { ...me.pm, pml2: ownRec };
   const extra = [scopeLine(ownRec), `stripped=${stripped.map(labelOf).join(", ") || "-"}`];
   const notice = `[pm-session] /pm-promote ${me.name}: PML2 of ${want.all ? "all repos" : want.repos.join(" ")}`;
-  const face = before === "pml1" && after === "pml2" ? deltaFace(me, pm, ctx) : null;
-  return Object.assign({ context: C.note("promote", pm, extra, ctx.home), notice }, face ? { pmFace: face } : {});
-}
-
-// deltaFace(me, pm, ctx) -> the PML2 delta block as a budget face ({minimalBytes, renderWithin}) for a PM that a
-// promote takes from PML1 to PML2 (#3056): no QCD-KPI ledger rows, only the KPI list line after the delta (#3228
-// p3-9), left out when the KPI set is unreadable; null when the md or its delta section is unreadable.
-function deltaFace(me, pm, ctx) {
-  try {
-    const { loadSections, sectionsFor } = require("../lib/pm-instructions/sections");
-    const { render, minimalBytes } = require("../lib/pm-instructions/render");
-    const { kpiListLine } = require("../lib/qcd-kpi/kpi-list");
-    const sections = sectionsFor(["pml2"], "session-start", loadSections());
-    if (sections.length === 0) return null;
-    const role = { role: "pm", level: "pml2", id: me.id, name: me.name, issues: Array.isArray(pm.issues) ? pm.issues : [], scope: R.scopeOf(pm), home: ctx.home || null };
-    const list = kpiListLine();
-    const extra = list ? Buffer.byteLength(list, "utf8") + 1 : 0;
-    const renderWithin = (b) => {
-      const text = render(role, "session-start", sections, b - extra);
-      return list && text ? `${text}\n${list}` : text;
-    };
-    return { role: "pm", minimalBytes: minimalBytes(role, "session-start", sections, null) + extra, renderWithin };
-  } catch {
-    return null;
-  }
+  // The losers' stale names reach the user from this, the winning side (S4).
+  const out = require("./stale-name-notice").withStaleNotice({ context: C.note("promote", pm, extra, ctx.home), notice }, stripped.map((p) => p.session_id));
+  return before === "pml1" && after === "pml2" ? Object.assign(out, { delivery: { route: ROUTES.promotePml2 } }) : out;
 }
 
 function demote(sid, args, now, ctx) {
@@ -213,14 +174,13 @@ function demote(sid, args, now, ctx) {
   let world;
   try {
     world = settle(pms, ctx);
-    writePml2(sid, me.id, next, ctx);
+    writePml2(sid, me.id, next, ctx, { route: ROUTES.demote });
   } catch (e) {
     if (e instanceof C.Refusal) throw e;
     return stopped("pm-demote", args, e, []);
   }
   const left = want.all ? "all repos the PM covered" : want.repos.join(" ");
-  const pm = Object.assign({}, me.pm, next ? { pml2: next } : {});
-  if (!next) delete pm.pml2;
+  const pm = withPml2(me, next).pm;
   const dropped = R.levelOf(me.id, pms) === "pml2" && R.levelOf(me.id, world.map((p) => (p.id === me.id ? withPml2(p, next) : p))) === "pml1";
   const note = C.note("demote", pm, [scopeLine(next), `no_pml2_now=${left}`], ctx.home);
   return { context: dropped ? `${note}\n${R.PML1_NOW}` : note, notice: `[pm-session] /pm-demote ${me.name}: ${left} now has no PML2` };

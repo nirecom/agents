@@ -16,7 +16,7 @@ function rename(sid, args, now, ctx) {
   const own = C.rawOf(sid);
   if (!S.hasPmMark(own)) refuse("/pm-rename needs a PM session; start one with /pm-init.");
   const from = S.nameOf(own.pm);
-  if (!S.isActivePm(own)) refuse(`the PM ${from} has ended; an ended PM takes no change.`);
+  if (!S.isActivePm(own)) refuse(`the PM ${from} is archived; an archived PM takes no change.`);
   if (!scan.isCurrentGeneration(sid, entries)) {
     const cur = scan.currentOf(S.pmKeyOf(own.pm), entries);
     refuse(`this session is an old generation of ${from}; the current one is session ${cur ? cur.session_id : "(unknown)"}. Rename there.`);

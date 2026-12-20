@@ -15,6 +15,7 @@ const cp = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+const { contextOf } = require("../lib/hook-context");
 
 const restore = isolate();
 const X = require("../lib/pm-s3-fixture");
@@ -272,8 +273,7 @@ test("I7 SessionStart of a PM session (compact/resume) runs inbox and puts it in
   delete env.CLAUDE_CODE_SESSION_ID;
   const input = JSON.stringify({ session_id: pm, hook_event_name: "SessionStart", source: "compact", cwd: X.F.home });
   const r = cp.spawnSync(process.execPath, [path.join(P.ROOT, "hooks", "session-start.js")], { input, cwd: X.F.home, env, encoding: "utf8", timeout: 60000 });
-  let ctx = "";
-  try { ctx = JSON.parse(String(r.stdout).trim().split("\n").pop()).additionalContext || ""; } catch (_) { ctx = ""; }
+  const ctx = contextOf("session-start.js", "SessionStart", r.stdout);
   assert.match(ctx, /sess-ib7/, `${r.stdout}${r.stderr}`);
   assert.deepStrictEqual(ids(idOf("PM-ibg")), []);
 });

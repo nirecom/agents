@@ -23,7 +23,6 @@ When no `[pm-session]` context is present, tell the user the PM session was not 
 Report the PM name, the PM id and the assigned list to the user in CONV_LANG.
 When the hook warns that the PM name equals the form of a PM id, pass the warning on: a name that matches a PM id resolves to that PM, so the PM named so is reached with `pm:<its id>`.
 When the context carries an unread mailbox count, report it to the user.
-Run `node "$AGENTS_MAIN_ROOT/bin/pm-instructions" --timing session-start` and follow non-empty stdout; on a non-zero exit show its stderr line to the user.
 With `reason=unstated`, run `node "$AGENTS_MAIN_ROOT/bin/pm-state" set-reason --text "<reason>"` once only when the user's last message states the reason plainly; never guess one.
 The hook names the session; never copy a ListAgents ref into a title.
 Only when the hook's name does not show on screen, ask the user to `/rename` the session with the output of `node "$AGENTS_MAIN_ROOT/bin/session-name" --kind pm` (same name as the hook, within 200 characters, suffix kept); on its exit 1 show its stderr line to the user.

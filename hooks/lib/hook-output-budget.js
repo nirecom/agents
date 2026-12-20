@@ -12,8 +12,21 @@ const FULL_DUTIES = "Run `node \"$AGENTS_MAIN_ROOT/bin/pm-instructions\" --timin
 const bytes = (s) => Buffer.byteLength(s, "utf8");
 const overMarker = (n, budget) => `[hook-output over budget: ${n} bytes > ${budget}; PM block cut to its minimal form] ${FULL_DUTIES}.`;
 
-// assembleWithinBudget({anchor, head, rest, pm, userText, budget}) -> the joined output.
-// anchor/head/rest: line arrays; pm: {minimalBytes, renderWithin(n)} or null; userText(maxBytes) -> string | null.
+// pmBlock(pm, b, arm) -> the PM block within b bytes. With arm and pm.renderParts, the cut lines go to arm(rest)
+// and the block ends with the teaser; arm returning false (the queue could not take them) falls back to the
+// pointer-ended renderWithin, so no teaser promises a continuation that will not come (#3056 p3).
+function pmBlock(pm, b, arm) {
+  if (typeof arm !== "function" || typeof pm.renderParts !== "function") return pm.renderWithin(b);
+  const p = pm.renderParts(b);
+  const rest = (Array.isArray(p.rest) ? p.rest : [p.rest]).filter((l) => typeof l === "string" && l.trim() !== "");
+  // An empty rest still replaces the queue, so a stale continuation of an earlier output does not follow this one.
+  const armed = arm(rest);
+  return rest.length === 0 || armed ? p.text : pm.renderWithin(b);
+}
+
+// assembleWithinBudget({anchor, head, rest, pm, userText, budget, arm}) -> the joined output.
+// anchor/head/rest: line arrays; pm: {minimalBytes, renderWithin(n), renderParts?(n)} or null; userText(maxBytes)
+// -> string | null; arm(lines) -> true when the cut PM lines were queued for the next outputs.
 // Output order: anchor, head, pm block, rest, user-instructions (callers pass rest = the blocks after the PM block).
 function assembleWithinBudget(o) {
   const budget = Number.isInteger(o.budget) ? o.budget : HOOK_OUTPUT_MAX_BYTES;
@@ -23,7 +36,7 @@ function assembleWithinBudget(o) {
   const pmMin = o.pm ? o.pm.minimalBytes + 1 : 0;
   const room = budget - fixedBytes - pmMin;
   const ui = typeof o.userText === "function" ? o.userText(Math.min(USER_TEXT_MAX_BYTES, Math.max(0, room - USER_TEXT_FRAME))) : null;
-  const pmText = o.pm ? o.pm.renderWithin(Math.max(o.pm.minimalBytes, room - (ui ? bytes(ui) + 1 : 0) + o.pm.minimalBytes)) : null;
+  const pmText = o.pm ? pmBlock(o.pm, Math.max(o.pm.minimalBytes, room - (ui ? bytes(ui) + 1 : 0) + o.pm.minimalBytes), o.arm) : null;
   const out = [...anchor, ...(o.head || []), pmText, ...(o.rest || []), ui].filter((l) => l !== null && l !== undefined);
   const n = bytes(out.join("\n"));
   if (n <= budget) return out.join("\n");
@@ -39,12 +52,23 @@ function userInstructions(maxBytes) {
   }
 }
 
-// finishOutput(lines, anchorCount, pm) -> the SessionStart / PostCompact additionalContext: lines, then the PM
+// part0Face(sid, pm) -> a fixed-size face whose block is part 0: the split delivery runs once, here.
+function part0Face(sid, pm) {
+  const text = require("./pm-instructions/delivery").splitDelivery(sid, pm, {}).text;
+  return { minimalBytes: bytes(text), renderWithin: () => text };
+}
+
+// finishOutput(lines, anchorCount, pm, sid?) ->the SessionStart / PostCompact additionalContext: lines, then the PM
 // block, then user-instructions. Only a PM face (preparePmInjection's object) goes through the budget; any other
-// session keeps the plain join, byte for byte.
-function finishOutput(lines, anchorCount, pm) {
+// session keeps the plain join, byte for byte. With sid, the cut PM lines replace the session's continuation queue;
+// with opts.split (SessionStart, whose slots print parts 1..n in the same event), the PM block is part 0 and parts
+// 1..n replace the queue instead (delivery.splitDelivery, #3056 p3 S1-3). PostCompact has no slots: no split.
+function finishOutput(lines, anchorCount, pm, sid, opts) {
   if (pm && typeof pm === "object") {
-    return assembleWithinBudget({ anchor: lines.slice(0, anchorCount), head: lines.slice(anchorCount), pm, userText: userInstructions });
+    const split = sid && opts && opts.split && typeof pm.part0 === "function";
+    const face = split ? part0Face(sid, pm) : pm;
+    const arm = sid && !split ? (rest) => require("./pm-instructions/delivery").armRest(sid, rest) : undefined;
+    return assembleWithinBudget({ anchor: lines.slice(0, anchorCount), head: lines.slice(anchorCount), pm: face, userText: userInstructions, arm });
   }
   const ui = userInstructions();
   return [...lines, ...(pm ? [pm] : []), ...(ui ? [ui] : [])].join("\n");
