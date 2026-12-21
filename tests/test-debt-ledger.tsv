@@ -357,6 +357,8 @@ xfail	local	tests/hooks/feature-2327-write-code-rereview.sh	sentinel-entry	pinne
 xfail	local	tests/hooks/feature-2388-block-case-markers.sh	invocation-shape-and-timeout	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2411-gate-integration.sh	commit-pester-both-verdicts	pinned	baseline	-	g-d5d80ee46ee2	0	-
 xfail	local	tests/hooks/feature-2411-gate-integration.sh	edit-pester-both-verdicts	pinned	baseline	-	g-d5d80ee46ee2	0	-
+xfail	local	tests/hooks/feature-2411-gate-integration.sh	existing-tests-are-not-asked-for-a-helper-load	pinned	baseline	-	-	0	-
+xfail	local	tests/hooks/feature-2411-gate-integration.sh	existing-tests-edit-time-approves-each-one	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2460-jev-broker.sh	b-resolve-step-notes-sid-is-hook-sid	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2460-jev-shadow.sh	jev-c-provider	pinned	baseline	-	g-c7d224a7f4c4	0	-
 xfail	local	tests/hooks/feature-2460-jev-shadow.sh	jev-e-pairing	pinned	baseline	-	g-c7d224a7f4c4	0	-
