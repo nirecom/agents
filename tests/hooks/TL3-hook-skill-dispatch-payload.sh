@@ -10,11 +10,6 @@
 # real `claude -p` and records the real PostToolUse payload for a Skill call.
 set -uo pipefail
 
-# isolation (#2512): pin state and plans dirs once for this file
-_ISOLATION_TMP_ROOT="$(mktemp -d)"; readonly _ISOLATION_TMP_ROOT
-mkdir -p "$_ISOLATION_TMP_ROOT/workflow-state" "$_ISOLATION_TMP_ROOT/plans"
-export WORKFLOW_STATE_DIR="$_ISOLATION_TMP_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$_ISOLATION_TMP_ROOT/plans"
-
 # TL3 gap: this file IS the gap-closer for the day-to-day TL2 runner
 # tests/hooks/feature-2013-step-in-flight-automark/d-skill-dispatch.sh. It is
 # RUN_TL3-gated and Anthropic-billable, so CI normally skips it; R1 below
@@ -22,11 +17,13 @@ export WORKFLOW_STATE_DIR="$_ISOLATION_TMP_ROOT/workflow-state" WORKFLOW_PLANS_D
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK_SRC="$SCRIPT_CHECKOUT_ROOT/hooks/postuse-step-in-flight-mark.js"
 SKILL_FIELD_PATH='tool_input.skill'
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
-PASS=0; FAIL=0; SKIP=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
-skip() { echo "SKIP: $1"; SKIP=$((SKIP + 1)); }
+# isolation (#2512): pin state and plans dirs once for this file
+_ISOLATION_TMP_ROOT="$(make_tmp)"; readonly _ISOLATION_TMP_ROOT
+trap 'rm -rf "$_ISOLATION_TMP_ROOT"' EXIT
+harness_isolate "$_ISOLATION_TMP_ROOT"
 
 finish() {
     echo ""
@@ -69,9 +66,7 @@ fi
 command -v claude >/dev/null 2>&1 || { skip "R2/P3/R4: claude CLI not found"; finish; }
 command -v jq >/dev/null 2>&1 || { skip "R2/P3/R4: jq not found"; finish; }
 
-FIXTURE_DIR="$(mktemp -d)"
-trap 'rm -rf "$FIXTURE_DIR"' EXIT
-
+FIXTURE_DIR="$_ISOLATION_TMP_ROOT/fixture"
 mkdir -p "$FIXTURE_DIR/.claude/skills/tl3-payload-probe"
 RECORD_FILE="$FIXTURE_DIR/payloads.jsonl"
 
@@ -264,9 +259,9 @@ R4_DOWNSTREAM="7c4e5b62-2279-4f18-9a3c-1b2d3e4f5a6b"
 R4_UPSTREAM="tl3upstream2279"
 R4_STORE_NODE=""
 
-# SKIP is reserved for environmental absence (the gates above, or claude -p
-# failing to launch). A run that exits 0 with no dispatch evidence is a FAIL:
-# once RUN_TL3 is on in CI, a SKIP there would report #2279 as a non-finding.
+# R4: SKIP is reserved for the environment gates at the top. An R4 launch that
+# fails or times out, or an R4 run without dispatch evidence, is a FAIL: a SKIP
+# there would report #2279 as a non-finding.
 
 # r4_registration — "<matcher>\n<command>" for the settings.json PostToolUse
 # entry that runs postuse-step-in-flight-mark.js AND matches tool_name Skill.
@@ -318,8 +313,7 @@ process.stdout.write(Object.keys(steps).sort().map((k) => k + '=' + steps[k].sta
 # #2279 scenario needs: a upstream that genuinely got as far as `research`, and an
 # untouched downstream shell for the live session to land in.
 r4_build_fixture() {
-    # tl3_claude loads project settings only, so the skill under test must be a project skill of the fixture repo.
-    mkdir -p "$R4_STORE" "$R4_REPO/.claude/skills" && cp -R "$SCRIPT_CHECKOUT_ROOT/skills/resume-session" "$R4_REPO/.claude/skills/"
+    mkdir -p "$R4_STORE" "$R4_REPO"
     R4_STORE_NODE="$(p3_node_path "$R4_STORE")"
     git -C "$R4_REPO" init -q >/dev/null 2>&1
     git -C "$R4_REPO" config core.hooksPath /dev/null >/dev/null 2>&1
@@ -385,16 +379,16 @@ run_R4() {
         return
     fi
 
-    # The live host. Only the launch itself may SKIP.
+    # The live host.
     if ! ( cd "$R4_REPO" && WORKFLOW_STATE_DIR="$R4_STORE_NODE" WORKFLOW_PLANS_DIR="$R4_STORE_NODE" AGENTS_MAIN_ROOT="$AGENTS_NODE" \
             TL3_RECORD_FILE="$R4_RECORD" \
-            tl3_claude --timeout 180 -- -p \
+            tl3_claude --timeout 180 --project-skill resume-session -- -p \
             "Invoke the resume-session skill with the argument --from $R4_UPSTREAM. It will refuse because this is a non-interactive session; that refusal is expected. Do not retry it, do not use any other tool, and stop." \
             --output-format json \
             --session-id "$R4_DOWNSTREAM" \
             --settings "$R4_SETTINGS" \
             > "$R4_DIR/response.json" 2>"$R4_DIR/claude.err" ); then
-        skip "R4: claude -p invocation failed or timed out (stderr: $(head -c 200 "$R4_DIR/claude.err" 2>/dev/null))"
+        fail "R4: claude -p invocation failed or timed out (stderr: $(head -c 200 "$R4_DIR/claude.err" 2>/dev/null))"
         return
     fi
 

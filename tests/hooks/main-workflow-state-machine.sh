@@ -81,7 +81,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)/main-workflow-state-machine"
 run_state_inheritance_tests
 run_cross_repo_commit_tests
 
-# Each known-gap assertion (#3113) sits in its own case, pinned in tests/test-debt-ledger.tsv.
+# Each cross-repo assertion sits in its own case.
 case_begin "l2c-docs-only-cross-repo-block" "hooks/workflow-gate.js"
 run_cross_repo_l2c
 case_end

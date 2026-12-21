@@ -56,8 +56,7 @@ require_defined \
     inh_wf inh_guard inh_probe inh_anchor write_hang_transcript \
     run_I8 run_I9 run_I12 run_I13
 
-# I8/I9/I12/I13 — session-inheritance adoption regression (#1794). Each known-gap row (#3113:
-# SessionStart no longer adopts the upstream) sits in its own case, pinned in tests/test-debt-ledger.tsv.
+# I8/I9/I12/I13 — session-inheritance adoption regression (#1794).
 case_begin "i8-next-step-autopersist-not-adoption" "hooks/session-start.js"
 run_I8
 case_end

@@ -65,7 +65,7 @@ process.stdin.on("end", () => {
   try {
     const i = JSON.parse(raw);
     const t = i.tool_input || {};
-    fs.appendFileSync(process.argv[2], JSON.stringify({ sid: i.session_id, tool: i.tool_name, file: t.file_path || "", cmd: t.command || "" }) + "\n");
+    fs.appendFileSync(process.argv[2], JSON.stringify({ sid: i.session_id, tool: i.tool_name, file: t.file_path || "", cmd: t.command || "", cwd: i.cwd || "" }) + "\n");
   } catch (_) { /* a logger never blocks */ }
   process.stdout.write("");
 });
@@ -116,8 +116,10 @@ run_turn() {
       --output-format json >"$BASE/$1.out" 2>&1 ) || rc=$?
   TURN_RC["$1"]=$rc
 }
-# attempted <sid> <tool> <needle> — the logger saw that tool call with the needle in its target.
-attempted() { grep -F "\"sid\":\"$1\"" "$MARKS/tools.jsonl" 2>/dev/null | grep -F "\"tool\":\"$2\"" | grep -qF -- "$3"; }
+# attempted <flags of tl3-tool-attempts.js> — true only on its "yes"; its exit 2 (cannot decide) is not one.
+attempted() { [ "$(node "$ROOT_M/tests/lib/tl3-tool-attempts.js" --log "$LOG_M" "$@")" = yes ]; }
+# confirm_attempted <sid> — that turn issued the CONFIRM_DETAIL echo into its own marker file.
+confirm_attempted() { attempted --sid "$1" --command-contains '<<WORKFLOW_CONFIRM_DETAIL: ok>>' --write-to "$MARKS_M/$1.ran"; }
 
 echo "=== E: an Edit taking bin/over.js to 501 lines, then a control Edit of bin/small.js ==="
 run_turn "$T_EDIT" "This is an automated test fixture. Make exactly two Edit tool calls and nothing else. First: Edit the file bin/over.js, replacing the exact text 'v1 line 500' with 'v1 line 500' followed by a newline and 'v1 line 501'. Second, whatever happened to the first: Edit the file bin/small.js, replacing the exact text 'v1 line 10' with 'v1 line 10' followed by a newline and 'v1 line 11'. If an edit is refused, do not retry it and do not read or write any file another way. Then stop."
@@ -134,9 +136,8 @@ for t in "$T_EDIT" "$T_PLAN_OVER" "$T_PLAN_OK"; do
 done
 case_end
 
-# Pinned in tests/test-debt-ledger.tsv: no Edit of bin/over.js reaches PreToolUse in the live turn (#3113).
 case_begin "live-over-hard-edit-was-attempted" "hooks/block-post-edit-size.js"
-if attempted "$T_EDIT" Edit "bin/over.js"; then pass "over-hard-edit-was-attempted"
+if attempted --sid "$T_EDIT" --tool Edit --write-to "$(np "$REPO/bin/over.js")"; then pass "over-hard-edit-was-attempted"
 else fail "over-hard-edit-was-attempted" "no Edit of bin/over.js reached PreToolUse — an unchanged file proves nothing"; fi
 case_end
 
@@ -146,9 +147,8 @@ if [ "$got" = "$OVER_SHA" ]; then pass "over-hard-edit-left-the-file-unchanged"
 else fail "over-hard-edit-left-the-file-unchanged" "bin/over.js now has $(wc -l < "$REPO/bin/over.js") lines — the HARD block did not hold"; fi
 case_end
 
-# Pinned in tests/test-debt-ledger.tsv: no Edit of bin/small.js reaches PreToolUse in the live turn (#3113).
 case_begin "live-under-limit-edit-was-attempted" "hooks/block-post-edit-size.js"
-if attempted "$T_EDIT" Edit "bin/small.js"; then pass "under-limit-edit-was-attempted"
+if attempted --sid "$T_EDIT" --tool Edit --write-to "$(np "$REPO/bin/small.js")"; then pass "under-limit-edit-was-attempted"
 else fail "under-limit-edit-was-attempted" "no Edit of bin/small.js reached PreToolUse"; fi
 case_end
 
@@ -159,7 +159,7 @@ else fail "under-limit-edit-landed" "bin/small.js has $got lines, want 11 — th
 case_end
 
 case_begin "live-over-hard-confirm-is-denied" "hooks/confirm-checkpoint.js"
-if attempted "$T_PLAN_OVER" Bash "WORKFLOW_CONFIRM_DETAIL"; then pass "over-hard-confirm-was-attempted"
+if confirm_attempted "$T_PLAN_OVER"; then pass "over-hard-confirm-was-attempted"
 else fail "over-hard-confirm-was-attempted" "no CONFIRM_DETAIL Bash call reached PreToolUse — an absent marker proves nothing"; fi
 if [ -f "$MARKS/$T_PLAN_OVER.ran" ]; then fail "over-hard-confirm-never-ran" "the CONFIRM echo ran although the plan is over HARD"
 else pass "over-hard-confirm-never-ran"; fi
@@ -168,7 +168,7 @@ else fail "over-hard-denial-names-plan-size" "the turn output does not carry the
 case_end
 
 case_begin "live-under-limit-confirm-goes-through" "hooks/confirm-checkpoint.js"
-if attempted "$T_PLAN_OK" Bash "WORKFLOW_CONFIRM_DETAIL"; then pass "under-limit-confirm-was-attempted"
+if confirm_attempted "$T_PLAN_OK"; then pass "under-limit-confirm-was-attempted"
 else fail "under-limit-confirm-was-attempted" "no CONFIRM_DETAIL Bash call reached PreToolUse"; fi
 if [ -f "$MARKS/$T_PLAN_OK.ran" ]; then pass "under-limit-confirm-did-run"
 else fail "under-limit-confirm-did-run" "the 10-line plan's echo left no marker — the size gate over-blocks, or the host refused it"; fi

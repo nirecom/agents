@@ -71,7 +71,7 @@ A TL3 test's `claude -p` must start on a known model, so its result does not dep
 - `--model` beats every observed path: env, settings, subagent env, and agent frontmatter.
 - Subagent env took branch B: `CLAUDE_CODE_SUBAGENT_MODEL(_FORCE)` overrides neither the top level nor an `--agent` main thread's frontmatter. The helper still strips it, so the launcher's env cannot make a difference.
 - Not measured: a subagent inside the Agent tool, and two sessions differing only in `/model`.
-- CLI 2.1.337 has no `--subagent` option (`--agent` exists).
+- CLI 2.1.337 has no `--subagent` option; a launch that names an agent passes `--agent <name>`, and launchers and argv tests use `--agent` too.
 
 ### The launch door
 
@@ -79,6 +79,8 @@ A TL3 test's `claude -p` must start on a known model, so its result does not dep
 - Both pass `--model`, add `--setting-sources project` when the caller gives none, strip `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SUBAGENT_MODEL(_FORCE)` and `ANTHROPIC_MODEL`, and run under `bin/run-with-timeout.sh` (180 s default).
 - The default model is `TL3_MODEL` (role `tl3` in `hooks/lib/role-model.js`, default haiku). `tests/run-all.sh` carries it past the decoy root as a carried key; a test run directly needs it exported.
 - A test that exercises judgment raises the model on its own launch: `--model <alias>`, or `--agent-model <name>` to read an agent's frontmatter model.
+- A test that needs a repo skill in its fixture passes `--project-skill <name>` (bash, repeatable) or `projectSkills: [name]` (JS); the helper installs it under the launch cwd and refuses to launch when it cannot.
+- `tests/lib/tl3-tool-attempts.js` answers whether a recorded tool attempt matches a query; it reads both record shapes, so a test asserts on one record that meets every flag.
 
 ### The guard
 

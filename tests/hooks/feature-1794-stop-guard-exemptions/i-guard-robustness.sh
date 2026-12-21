@@ -25,7 +25,6 @@ process.stdout.write(String(detectSentinelHang(process.env.TP)));" 2>&1)
     [ "$C2_RC" -eq 2 ] || problems="$problems [c2-rc=$C2_RC]"
     echo "$C2_OUT" | grep -q '"decision":"block"' || problems="$problems [c2-not-block:$C2_OUT]"
     echo "$C2_OUT" | grep -q 'sentinel hang' || problems="$problems [wrong-cause:$C2_OUT]"
-    # #3113 (ledger pin): the inherited-only anchor fails — SessionStart no longer adopts the upstream.
     f1794_assert_eq "I12: a real C1 sentinel hang still blocks C2 on an inherited-only downstream" "" "$problems"
 }
 
@@ -61,6 +60,5 @@ run_I13() {
     done
     rm -rf "$tmp" 2>/dev/null || true
 
-    # #3113 (ledger pin): the inherited-only anchor fails and C4 never re-arms on the un-inherited downstream.
     f1794_assert_eq "I13: C4 is idempotent on an unchanged state in both directions (3x silent, then 3x identical block)" "" "$problems"
 }

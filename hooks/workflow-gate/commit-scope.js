@@ -39,6 +39,7 @@ function decideCommitScope({ sessionId, commitTargets, commitDetected, command, 
     scope = { action: "check", repoDir: null };
   }
   if (scope.action === "check" && !scope.repoDir) scope.repoDir = resolveRepoDir(command, input);
+  if (scope.action === "check") scope.repoDir = toWindowsPath(scope.repoDir);
   return scope;
 }
 

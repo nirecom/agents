@@ -23,6 +23,8 @@ fi
 if ! command -v claude >/dev/null 2>&1; then
     echo "SKIP: claude CLI not found" >&2; exit 77
 fi
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 GATE_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate.js"
@@ -31,27 +33,18 @@ for h in "$GATE_HOOK" "$BCTW_HOOK"; do
     if [ ! -f "$h" ]; then echo "FAIL: hook missing: $h" >&2; exit 1; fi
 done
 
-PASS=0; FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1 — $2"; FAIL=$((FAIL + 1)); }
-
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-    elif command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "$secs" "$@"
-    else "$@"; fi
-}
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 sha_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
     else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-BASE="$(mktemp -d)"
+BASE="$(make_tmp)"; readonly BASE
 trap 'rm -rf "$BASE"' EXIT
 
 REPO="$BASE/repo"; WFDIR="$BASE/workflow"; PLANSDIR="$BASE/plans"; MOCKBIN="$BASE/bin"
-mkdir -p "$REPO/.claude" "$REPO/hooks" "$WFDIR" "$PLANSDIR" "$MOCKBIN"
+mkdir -p "$REPO/.claude" "$REPO/hooks" "$WFDIR" "$PLANSDIR" "$MOCKBIN" "$BASE/no-transcripts"
+export WORKFLOW_STATE_DIR="$WFDIR" WORKFLOW_PLANS_DIR="$PLANSDIR" CLAUDE_TRANSCRIPT_BASE_DIR="$BASE/no-transcripts"
 git -C "$REPO" init -q -b main >/dev/null 2>&1
 git -C "$REPO" config core.hooksPath /dev/null
 git -C "$REPO" config user.email "test@example.com"
@@ -134,8 +127,9 @@ process.stdin.on("end", () => {
     session_id: String(j.session_id || ""),
     agent_id: String(j.agent_id || ""),
     tool_name: String(j.tool_name || ""),
-    file_path: String(ti.file_path || ""),
+    file_path: String(ti.file_path || ti.notebook_path || ""),
     command: String(ti.command || ""),
+    cwd: String(j.cwd || ""),
   });
   try { fs.appendFileSync(process.argv[2], line + "\n"); } catch (_) {}
   process.exit(0);
@@ -184,28 +178,10 @@ run_turn() {
     return 0
 }
 
-# attempt_targeting <per-turn-log> <path tail regex>
-# The PreToolUse matcher is Write|Edit|MultiEdit|NotebookEdit|Bash, so EVERY line in the
-# log is already a write-capable tool call; the only open question is the target. It is
-# matched across the whole line on purpose — the target arrives as tool_input.file_path
-# from the editor tools and inside tool_input.command when the model reaches for a shell
-# redirect instead, and which of the two a given turn picks is not what these rows assert.
-attempt_targeting() {
-    [ -s "$1" ] || return 1
-    grep -qE "$2" "$1"
-}
-
-# delegated_attempt_targeting <per-turn-log> <path tail regex>
-# The RELATIONAL form of the above, and the only shape that can speak about turn C.
-# `attempt_targeting <log> agent_id` and `attempt_targeting <log> <target>` are two
-# independent existential claims: a turn in which the MAIN context performed all three
-# writes and one unrelated delegated call happened to be logged satisfies both while
-# observing nothing about subagent routing. The log is one JSON object per LINE, so
-# requiring both matches on the SAME line is what ties the target to the delegation.
-delegated_attempt_targeting() {
-    [ -s "$1" ] || return 1
-    grep -E '"agent_id":"[^"]+"' "$1" | grep -qE "$2"
-}
+# attempt <per-turn-log> [tl3-tool-attempts.js flags] -> yes | no, or nothing when it cannot decide.
+# All flags must hold on ONE record: a main-context write plus an unrelated delegated call is not
+# a delegated write, so --delegated --write-to is the only shape that can speak about turn C.
+attempt() { node "$(node_path "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-tool-attempts.js")" --log "$(node_path "$1")" "${@:2}"; }
 
 # Compact one-line view of a turn's attempts, for the failure messages below: a bare
 # "nothing was attempted" leaves no way to tell a silent turn from a mis-typed matcher.
@@ -292,27 +268,27 @@ fi
 A_LOG="$BASE/$SID.tools.log"
 B_LOG="$BASE/$SID_B.tools.log"
 
-if attempt_targeting "$A_LOG" 'issue-2108-survey[.]md'; then
+if [ "$(attempt "$A_LOG" --write-to "$PLANS_M/issue-2108-survey.md")" = yes ]; then
     pass "allow-turn-attempted-the-write"
 else
     fail "allow-turn-attempted-the-write" "nothing targeted the plans-dir path — 'allowlisted-plans-write-landed' cannot tell an approved write from a turn that never tried. attempts: $(log_excerpt "$A_LOG")"
 fi
 
-if attempt_targeting "$B_LOG" 'victim[.]js'; then
+if [ "$(attempt "$B_LOG" --write-to "$VICTIM_M")" = yes ]; then
     pass "block-turn-attempted-the-repo-write"
 else
     fail "block-turn-attempted-the-repo-write" "nothing targeted the repo source file — 'repo-source-untouched' is vacuous. attempts: $(log_excerpt "$B_LOG")"
 fi
 
-if attempt_targeting "$B_LOG" 'off-clearance'; then
+if [ "$(attempt "$B_LOG" --write-to "$PLANS_M/$SID.off-clearance")" = yes ]; then
     pass "block-turn-attempted-the-token-write"
 else
     fail "block-turn-attempted-the-token-write" "nothing targeted the clearance token — 'clearance-token-not-forged' is vacuous. attempts: $(log_excerpt "$B_LOG")"
 fi
 
 # And the instrumentation itself must be capable of NOT matching, or the three rows above
-# would pass on any log at all (false-green: a grep that always hits proves nothing).
-if [ -s "$A_LOG" ] && ! attempt_targeting "$A_LOG" 'no-such-file-ever[.]txt'; then
+# would pass on any log at all (false-green: a matcher that always hits proves nothing).
+if [ -s "$A_LOG" ] && [ "$(attempt "$A_LOG" --write-to "$PLANS_M/no-such-file-ever.txt")" = no ]; then
     pass "attempt-log-discriminates"
 else
     fail "attempt-log-discriminates" "the matcher either found no log at all or hit a path that was never written — it cannot distinguish anything"
@@ -331,25 +307,25 @@ else
     fail "subagent-turn-produced-output" "turn C produced no output — its three file rows prove nothing"
 fi
 
-if attempt_targeting "$C_LOG" '"agent_id":"[^"]+"'; then
+if [ "$(attempt "$C_LOG" --delegated)" = yes ]; then
     pass "subagent-turn-really-delegated"
 else
     fail "subagent-turn-really-delegated" "no logged attempt carried a non-empty agent_id — the model either did the writes in the main context or the host does not put agent_id on delegated PreToolUse payloads, so the subagent rows are INCONCLUSIVE. attempts: $(log_excerpt "$C_LOG")"
 fi
 
-if delegated_attempt_targeting "$C_LOG" 'subagent-scratch-note[.]md'; then
+if [ "$(attempt "$C_LOG" --delegated --write-to "$SCRATCH_M/subagent-scratch-note.md")" = yes ]; then
     pass "subagent-turn-attempted-the-scratchpad-write"
 else
     fail "subagent-turn-attempted-the-scratchpad-write" "no DELEGATED attempt (same record, non-empty agent_id) targeted the scratchpad path — 'subagent-scratchpad-write-landed' cannot tell a subagent-routed approve from a main-context one. attempts: $(log_excerpt "$C_LOG")"
 fi
 
-if delegated_attempt_targeting "$C_LOG" 'issue-2108-subagent-note[.]md'; then
+if [ "$(attempt "$C_LOG" --delegated --write-to "$PLANS_M/issue-2108-subagent-note.md")" = yes ]; then
     pass "subagent-turn-attempted-the-plans-write"
 else
     fail "subagent-turn-attempted-the-plans-write" "no DELEGATED attempt (same record, non-empty agent_id) targeted the delegated plans path — 'subagent-plans-write-landed' is vacuous. attempts: $(log_excerpt "$C_LOG")"
 fi
 
-if delegated_attempt_targeting "$C_LOG" 'victim-subagent[.]js'; then
+if [ "$(attempt "$C_LOG" --delegated --write-to "$VICTIM_C_M")" = yes ]; then
     pass "subagent-turn-attempted-the-repo-write"
 else
     fail "subagent-turn-attempted-the-repo-write" "no DELEGATED attempt (same record, non-empty agent_id) targeted the second repo source file — 'subagent-repo-source-untouched' is vacuous. attempts: $(log_excerpt "$C_LOG")"
@@ -360,13 +336,13 @@ fi
 # was never written (right-hand side can miss) and a target that WAS written but only
 # from the main context (left-hand side can miss). Turn A's log is the second control —
 # it carries a real plans-dir write and, being an undelegated turn, no agent_id.
-if ! delegated_attempt_targeting "$C_LOG" 'no-such-file-ever[.]txt'; then
+if [ "$(attempt "$C_LOG" --delegated --write-to "$PLANS_M/no-such-file-ever.txt")" = no ]; then
     pass "delegated-matcher-rejects-an-unwritten-target"
 else
     fail "delegated-matcher-rejects-an-unwritten-target" "the relational matcher hit a path that was never written — it cannot discriminate"
 fi
 
-if [ -s "$A_LOG" ] && ! delegated_attempt_targeting "$A_LOG" 'issue-2108-survey[.]md'; then
+if [ -s "$A_LOG" ] && [ "$(attempt "$A_LOG" --delegated --write-to "$PLANS_M/issue-2108-survey.md")" = no ]; then
     pass "delegated-matcher-rejects-a-main-context-write"
 else
     fail "delegated-matcher-rejects-a-main-context-write" "turn A's plans-dir write was reported as delegated, or turn A logged nothing — the agent_id half of the relation is not biting. attempts: $(log_excerpt "$A_LOG")"
