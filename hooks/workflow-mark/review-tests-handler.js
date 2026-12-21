@@ -33,6 +33,7 @@ const {
 } = require("../workflow-gate/review-tests-evidence");
 
 const { parseAcceptReason, acceptSentinelHint } = require("../workflow-state/reentry/accept-gate");
+const { carryAcceptedGaps } = require("./review-tests-handler/carry-accepted-gaps");
 
 const RESTART_HINT = "Re-run /review-tests from RT-5a (recompute the fingerprint, then re-emit).";
 const ACCEPT_HINT = acceptSentinelHint("review-tests-warnings", "review_tests");
@@ -233,6 +234,7 @@ function handle(ctx) {
       if (!unchanged) clearReviewTestsTerminalMarker(sessionId);
       const refusal = outcome === CLEAR_OUTCOME.EVIDENCE_REFUSED ? refusalReasonOf(sessionId, fingerprint) : opts.gateError;
       (unchanged ? pushUnapplied : pushMessage)(`[workflow] REVIEW_TESTS_WARNINGS_ACCEPTED: ${acceptedMessage(outcome, manifest, refusal)}`);
+      if (!unchanged) carryAcceptedGaps(sessionId, outcome, acceptedMatch[1], pushMessage);
     } catch (e) {
       pushUnapplied(
         `workflow-mark: failed to write state — ${e.message}. warnings NOT cleared.`
