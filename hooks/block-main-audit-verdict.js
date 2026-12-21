@@ -166,7 +166,7 @@ function block(reason) {
   process.exit(0);
 }
 
-module.exports = { BLOCK_MESSAGE, isVerdictWrite };
+module.exports = { BLOCK_MESSAGE, isVerdictWrite, binRe, strictCall, codeOf };
 
 if (require.main === module) {
   const r = readHookInput();

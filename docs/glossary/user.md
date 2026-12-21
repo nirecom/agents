@@ -193,6 +193,11 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: A marker string of the form `<<WORKFLOW_...>>` that hooks detect to drive workflow state — step-complete marks, skip declarations, OFF switches, and the like.
 - **Related**: [skills/enforce-workflow-off/SKILL.md](../../skills/enforce-workflow-off/SKILL.md)
 
+### session wait state
+
+- **Definition**: The state that a workflow session is stopped waiting for a preceding issue to complete; the user meets it in the session title and the PM injection.
+- **Related**: [architecture/claude-code/session-wait.md](../architecture/claude-code/session-wait.md)
+
 ### session-name suffix
 
 - **Definition**: The `sid-` mark and the first 8 characters of the session id at the end of a session name; part of the title, kept even through `/rename`.

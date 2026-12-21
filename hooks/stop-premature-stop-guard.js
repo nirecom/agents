@@ -43,7 +43,7 @@ const C4_EXEMPTIONS = [
   { id: "pm-session", phase: "session", test: (c, d) => typeof d.isPmSession === "function" && d.isPmSession(c.sid) },
   // #2935 S8: the confirm guard's continue outranks C4 and Jev while a presentation awaits its sentinel.
   { id: "pending-presentation", phase: "session",
-    test: (c, d) => typeof d.yieldsToPresentation === "function" && d.yieldsToPresentation(c.sid) === true },
+    test: (c, d) => typeof d.yieldsToPresentation === "function" && d.yieldsToPresentation(c.sid, c.cwd, c.text) === true },
   { id: "delegated-reason",  phase: "next-step-output",
     test: (c, _d) => DELEGATED_REASONS.has(c.reason) },
   // #2277/#2650: a plan presentation turn with no CONFIRM echo from its continuation, or after a Deny, waits for approval.
@@ -205,7 +205,7 @@ function main() {
     if (!sessionId) process.exit(0);
 
     const degraded = [];
-    const sessionExemption = firstExemption("session", { sid: sessionId }, deps, degraded);
+    const sessionExemption = firstExemption("session", { sid: sessionId, cwd: input.cwd, text: input.last_assistant_message }, deps, degraded);
     const jevCtx = { sid: sessionId, transcriptPath: input.transcript_path, overrides: JEV_OVERRIDES };
     const passStop = (route) => require("./lib/jev-stop-consult").exitAfterConsult(route, jevCtx);
     // Every session exemption except pre-workflow-init still silences both lanes.

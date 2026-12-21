@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 // PostToolUse hook (Bash): when `gh pr create` succeeds, show the PR's URL line
 // `pr: <url> (#<N> <headSha7>)` (hooks/lib/pr-link.js) in systemMessage and, with an instruction to
-// write it as the reply's own last line, in additionalContext (bare URL plus reason on failure), and
-// record the user_verification presentation with writer pr-create (#2935 S11). It replaces
-// pr-created-open.js: no browser is opened. The record awaits no sentinel while user_verification is
-// not the current member (the commit-push turn), so it forms no receipt there (R1).
+// write it as the reply's own last line, in additionalContext (bare URL plus reason on failure).
 // Fast-fail chain: not Bash -> command lacks "gh pr create" -> non-zero exit -> no PR URL in stdout ->
 // silent no-op. Fail-open everywhere: hook errors never block the workflow.
 "use strict";
@@ -21,13 +18,13 @@ const REPLY_DUTY = "Write the line above as-is, on a line of its own, as the las
 // its own line, the failure reason on another line, then the reply instruction.
 function modelContext(res, url) {
   if (res.ok) return ["[pr-link] Pull request created:", res.line, REPLY_DUTY].join("\n");
-  return ["[pr-link] Pull request created; its presentation was not recorded:", url, REPLY_DUTY, `Reason: ${res.reason}`].join("\n");
+  return ["[pr-link] Pull request created; its head could not be read:", url, REPLY_DUTY, `Reason: ${res.reason}`].join("\n");
 }
 
 function main() {
   const r = readHookInput();
   if (r.kind !== "ok") {
-    try { fs.writeSync(2, readFailOpenDiagnostic("pr-created-link", r, "PR presentation not recorded") + "\n"); } catch (_) {}
+    try { fs.writeSync(2, readFailOpenDiagnostic("pr-created-link", r, "PR line not shown") + "\n"); } catch (_) {}
     noopExit();
   }
   const input = r.input;
@@ -46,7 +43,7 @@ function main() {
     sid = require("./workflow-state").resolveSessionId({ sessionIdFromInput: input.session_id, transcriptPath: input.transcript_path });
   } catch (_) { /* presentPr reports the missing session */ }
   const cwd = (input.tool_input && input.tool_input.cwd) || input.cwd;
-  const res = PRL.presentPr({ sid, cwd, url, writer: "pr-create" });
+  const res = PRL.presentPr({ sid, cwd, url });
   const text = res.ok ? res.line : `[pr-created] ${url} (${res.reason})`;
   process.stdout.write(JSON.stringify({
     systemMessage: text,

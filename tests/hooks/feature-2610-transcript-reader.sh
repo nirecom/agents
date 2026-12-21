@@ -13,8 +13,8 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 # TL3 gap (hook-registration): the late flush is simulated by appending the final line while the
-# hook runs; a real Stop dispatch racing a real flush is covered only by the RUN_TL3-gated
-# tests/hooks/TL3-hook-stop-confirm-plan-guard/main.sh (SCP-E3).
+# hook runs; a real Stop dispatch racing a real flush is not exercised anywhere. The RUN_TL3-gated
+# tests/hooks/TL3-hook-stop-confirm-plan-guard/main.sh (SCP-E1) shows only that the dispatch happens.
 # Closest-to-action mitigation: bin/check-verification-gate.sh category: hook-registration
 
 TR_TMP="$(make_tmp)"
@@ -28,12 +28,10 @@ printf 'PLAN_LANG=english\nPLAN_SYNC_REMOTE_URL=\n' > "$AGENTS_MAIN_ROOT/.env"
 cd "$TR_TMP" || exit 1
 
 SUB_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-2610-transcript-reader"
-export TR_LIB TC_LIB TR_TDIR TR_SCHEMA_LIB
+export TR_LIB TR_TDIR TR_SCHEMA_LIB
 TR_LIB="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/lib/transcript-reader.js")"
-TC_LIB="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/lib/plan-link-turn-check.js")"
 TR_SCHEMA_LIB="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/lib/final-report-schema.js")"
 TR_TDIR="$(np "$TR_TMP/cases")"
-PL_PREFIX='[confirm-plan] plan-link:'
 L2_PREFIX='[confirm-plan] Layer 2/follow-up:'
 
 # tr_report <driver-output> — one pass/fail per PASS|name / FAIL|name|detail line. The drivers
@@ -55,10 +53,10 @@ tr_report() {
   done <<< "$1"
 }
 
-# tr_scene <kind> <sid> [plan-path] — builds a case dir and prints it.
+# tr_scene <kind> <sid> — builds a case dir and prints it.
 tr_scene() {
   local d="$TR_TMP/cases/$1-$RANDOM$RANDOM"
-  run_with_timeout 30 node "$SUB_DIR/sib-fixture.js" "$1" "$(np "$d")" "$2" "${3:-}" >/dev/null 2>&1 || return 1
+  run_with_timeout 30 node "$SUB_DIR/sib-fixture.js" "$1" "$(np "$d")" "$2" >/dev/null 2>&1 || return 1
   printf '%s' "$d"
 }
 
@@ -85,19 +83,6 @@ process.stdout.write(o.decision === "block" && typeof o.reason === "string" ? o.
   else fail "$label" "want=$want prefix='$prefix' rc=$TR_RC stdout=$TR_OUT"; fi
 }
 
-# tr_marker <sid> <stage> <abs-plan-path> — the per-turn marker show-plan-link.js drops, and (#2935)
-# the presentation record it writes in a fresh prompt turn: the Stop reads the link from that record.
-tr_marker() {
-  printf '{"session_id":"%s","absPath":"%s","suffix":"%s","ts":1234567890}\n' "$1" "$(np "$3")" "$2" \
-    > "$WORKFLOW_STATE_DIR/$1.confirm-plan-turn-$RANDOM$RANDOM.json"
-  run_with_timeout 30 node -e '
-const [root, sid, stage, abs] = process.argv.slice(1);
-require(root + "/hooks/lib/prompt-turn-id").writePromptTurn(sid, null, null);
-const PL = require(root + "/hooks/lib/plan-link");
-PL.recordEntries(sid, [Object.assign({ stage }, PL.linkForFile(abs))], "after-write");' \
-    "$(np "$SCRIPT_CHECKOUT_ROOT")" "$1" "$2" "$(np "$3")" >/dev/null 2>&1
-}
-
 # ══ Unit: hooks/lib/transcript-reader.js ═══════════════════════════════════════
 case_begin "reader-late-flush-and-fallbacks" "hooks/lib/transcript-reader.js"
 tr_report "$(run_with_timeout 60 node "$SUB_DIR/reader-unit.js" 2>&1 || printf 'FAIL|reader driver|exit=%s\n' "$?")"
@@ -112,29 +97,12 @@ tr_expect "L2-1 CONFIRM_OUTLINE without follow-up, final line flushed — Layer 
 d="$(tr_scene l2-late "$SID_L2")" || fail "scene l2-late"
 tr_stop stop-confirm-plan-guard.js "$d"
 tr_expect "L2-2 CONFIRM_OUTLINE entry flushed late — the reader waits and Layer 2 still blocks" block "$L2_PREFIX"
+d="$(tr_scene l2-undecidable "$SID_L2")" || fail "scene l2-undecidable"
+tr_stop stop-confirm-plan-guard.js "$d"
+tr_expect "L2-3 final text never lands (undecidable) — allow" allow
 case_end
 
-# ══ Sibling 2: plan-link check (SCP-E3 repro, plan-sync off) ════════════════════
-case_begin "plan-link-late-flush-scp-e3" "hooks/stop-confirm-plan-guard.js"
-SID_PL="2610aaaa-1111-4222-8333-000000000002"
-PLAN="$WORKFLOW_PLANS_DIR/$SID_PL-intent.md"
-printf 'This artifact body is written entirely in English prose here.\n' > "$PLAN"
-d="$(tr_scene pl-present "$SID_PL" "$(np "$PLAN")")" || fail "scene pl-present"
-tr_marker "$SID_PL" intent "$PLAN"; tr_stop stop-confirm-plan-guard.js "$d"
-tr_expect "PL-1 local path in the flushed final text — allow" allow
-d="$(tr_scene pl-missing "$SID_PL" "$(np "$PLAN")")" || fail "scene pl-missing"
-tr_marker "$SID_PL" intent "$PLAN"; tr_stop stop-confirm-plan-guard.js "$d"
-tr_expect "PL-2 neither link nor path in the final text — plan-link block" block "$PL_PREFIX"
-d="$(tr_scene pl-late "$SID_PL" "$(np "$PLAN")")" || fail "scene pl-late"
-tr_marker "$SID_PL" intent "$PLAN"; tr_stop stop-confirm-plan-guard.js "$d"
-tr_expect "PL-3 SCP-E3: the path reply is flushed after the hook starts — allow, not a false block" allow
-d="$(tr_scene pl-undecidable "$SID_PL" "$(np "$PLAN")")" || fail "scene pl-undecidable"
-tr_marker "$SID_PL" intent "$PLAN"; tr_stop stop-confirm-plan-guard.js "$d"
-tr_expect "PL-4 final text never lands (undecidable) — allow" allow
-rm -f "$WORKFLOW_STATE_DIR/$SID_PL".confirm-plan-turn-*.json
-case_end
-
-# ══ Sibling 3: final-report guard ═════════════════════════════════════════════
+# ══ Sibling 2: final-report guard ═════════════════════════════════════════════
 case_begin "final-report-reads-final-text" "hooks/stop-final-report-guard.js"
 SID_FR="2610aaaa-1111-4222-8333-000000000003"
 ENV_FILE="$(run_with_timeout 30 node -e 'process.stdout.write(require(process.argv[1]).controlPath(process.argv[2], "final-report-env.json", { forWrite: true }))' \
@@ -148,7 +116,7 @@ tr_stop stop-final-report-guard.js "$d"
 tr_expect "FR-2 no report heading — block" block "[final-report]"
 case_end
 
-# ══ Sibling 4: supervisor detectors ═══════════════════════════════════════════
+# ══ Sibling 3: supervisor detectors ═══════════════════════════════════════════
 case_begin "supervisor-detectors-regression" "hooks/supervisor-guard/detect.js"
 tr_report "$(DETECT_LIB="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/supervisor-guard/detect.js")" \
   run_with_timeout 60 node "$SUB_DIR/detect-unit.js" 2>&1 || printf 'FAIL|detect driver|exit=%s\n' "$?")"
@@ -176,14 +144,14 @@ J_ENTER='{"type":"assistant","message":{"role":"assistant","content":[{"type":"t
 J_EXIT='{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t4","name":"ExitWorktree","input":{}}]}}'
 J_DONE='{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}'
 
-# ══ Sibling 5: ENFORCE_WORKTREE_ON advisory ═══════════════════════════════════
+# ══ Sibling 4: ENFORCE_WORKTREE_ON advisory ═══════════════════════════════════
 case_begin "worktree-on-warn-regression" "hooks/stop-enforce-worktree-on-warn.js"
 tr_advisory "W1 OFF without ON, malformed line in between — advisory" stop-enforce-worktree-on-warn.js warn "$J_USER" "$J_OFF" "$J_BAD" "$J_DONE"
 tr_advisory "W2 OFF then ON — quiet" stop-enforce-worktree-on-warn.js quiet "$J_USER" "$J_OFF" "$J_BAD" "$J_ON" "$J_DONE"
 tr_advisory "W3 no sentinel at all — quiet" stop-enforce-worktree-on-warn.js quiet "$J_USER" "$J_DONE"
 case_end
 
-# ══ Sibling 6: ExitWorktree advisory ══════════════════════════════════════════
+# ══ Sibling 5: ExitWorktree advisory ══════════════════════════════════════════
 case_begin "exit-worktree-warn-regression" "hooks/stop-exit-worktree-warn.js"
 tr_advisory "X1 EnterWorktree without ExitWorktree, malformed line — advisory" stop-exit-worktree-warn.js warn "$J_USER" "$J_ENTER" "$J_BAD" "$J_DONE"
 tr_advisory "X2 EnterWorktree then ExitWorktree — quiet" stop-exit-worktree-warn.js quiet "$J_USER" "$J_ENTER" "$J_BAD" "$J_EXIT" "$J_DONE"

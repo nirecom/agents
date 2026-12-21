@@ -151,3 +151,33 @@ test("d6", () => noNewFailures(F.failureCount, () => guarded("d6", () => {
   F.check("d6: the current step moves on to detail", cur === "detail", String(cur));
 })));
 caseEnd();
+
+// #3228 session wait state on the stream: event validation, projection key, old-reader tolerance,
+// and survival across inheritance and a workflow_init re-run.
+const SW = require("./fix-2828-builder-state-view/session-wait-stream-cases")({ F, SIO });
+const run = (name, fn) => test(name, () => noNewFailures(F.failureCount, () => guarded(name, fn)));
+
+caseBegin("session_wait_set refs and clear by are validated (w1)", "hooks/workflow-state/state-io/events.js");
+run("w1", SW.validate);
+caseEnd();
+
+caseBegin("PROJECTION_KEYS carries session_wait (w2)", "hooks/workflow-state/state-io/projection.js");
+run("w2", SW.projectionKey);
+caseEnd();
+
+caseBegin("an unknown kind in the stream is read and later appends pass (w3)", "hooks/workflow-state/state-io/events.js");
+run("w3", SW.unknownKindTolerated);
+caseEnd();
+
+caseBegin("inheritance keeps the wait (w4)", "hooks/workflow-state/state-io/projection.js");
+run("w4", SW.inheritanceKeepsWait);
+caseEnd();
+
+caseBegin("a workflow_init re-run keeps the wait (w5)", "hooks/workflow-state/state-io/projection.js");
+run("w5", SW.workflowInitRerunKeepsWait);
+caseEnd();
+
+// The real old reader: the pre-#3228 state-io extracted from git; skipped with the reason when the commit is absent.
+caseBegin("the pre-#3228 state-io reads a session_wait stream and appends (w6)", "hooks/workflow-state/state-io/events.js");
+test("w6", { skip: SW.oldReaderSkip() }, () => noNewFailures(F.failureCount, () => guarded("w6", SW.oldReaderReadsWait)));
+caseEnd();

@@ -22,9 +22,6 @@ PL_LIB="$(psf_np "$SCRIPT_CHECKOUT_ROOT/hooks/lib/plan-link.js")"
 PL_SID="0d2c5d7e-1111-4222-8333-444455556666"
 PL_SID_MIS="1e3d6e8f-2222-4333-8444-555566667777"
 PL_SID_NOREC="2f4e7f90-3333-4444-8555-666677778888"
-PL_BLOB="https://github.com/test-owner/test-repo/blob/main"
-PL_BLOB_GL="https://gitlab.com/test-group/test-project/-/blob/main"
-PL_BLOB_GLS="https://gitlab.example.com/test-group/test-project/-/blob/main"
 PL_ORIGIN_SSHGH="ssh://git@ssh.github.com:443/test-owner/test-repo.git"
 
 # pl_node <js> [args...] — runs <js> with `pl` = hooks/lib/plan-link.js and `ok(name, cond, detail)`
@@ -160,6 +157,10 @@ pl_one_published "$PL_NG" "$PSF_ORIGIN_PLAIN" "$PSF_HOST_PLAIN" || PL_FIX="ng"
 pl_one_published "$PL_GL" "$PSF_ORIGIN_GL" gitlab.com || PL_FIX="gl"
 pl_one_published "$PL_GLS" "$PSF_ORIGIN_GL_SELF" gitlab.example.com || PL_FIX="gls"
 pl_one_published "$PL_SG" "$PL_ORIGIN_SSHGH" github.com || PL_FIX="sg"
+PL_OM="refs/remotes/origin/main"; PL_BLOB="$(psf_blob_base "$PL_PUB" "$PL_OM")"
+PL_BLOB_SG="$(psf_blob_base "$PL_SG" "$PL_OM")"
+PL_BLOB_GL="$(psf_blob_base "$PL_GL" "$PL_OM" "https://gitlab.com/test-group/test-project/-/blob")"
+PL_BLOB_GLS="$(psf_blob_base "$PL_GLS" "$PL_OM" "https://gitlab.example.com/test-group/test-project/-/blob")"
 mkdir -p "$PL_RAW"; printf 'raw\n' > "$PL_RAW/$PL_SID-intent.md"
 psf_record "$PL_RAW" "$PL_SID-intent.md" github.com
 if [ "$PL_FIX" = ok ]; then pass "fixture plans dirs built"; else fail "fixture plans dirs built" "step=$PL_FIX"; fi
@@ -226,7 +227,7 @@ pl_resolve gitlab-self "$PSF_ORIGIN_GL_SELF" "
 expectUrl('self-hosted GitLab destination', gls, sid, 'intent', '$PL_BLOB_GLS/' + sid + '-intent.md');
 " gitlab.example.com
 pl_resolve ssh-github "$PL_ORIGIN_SSHGH" "
-expectUrl('ssh.github.com destination', sg, sid, 'intent', '$PL_BLOB/' + sid + '-intent.md');
+expectUrl('ssh.github.com destination', sg, sid, 'intent', '$PL_BLOB_SG/' + sid + '-intent.md');
 "
 pl_resolve unknown-forge "$PSF_ORIGIN_PLAIN" "
 expectReason('unknown-forge destination, plan published', ng, sid, 'intent', 'unknown-forge');

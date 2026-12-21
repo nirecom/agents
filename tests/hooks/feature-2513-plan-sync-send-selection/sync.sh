@@ -156,7 +156,6 @@ echo "=== U: a blob URL without a record only for content already at the destina
 SU_BARE="$PSF_ROOT/ss-url-bare.git"; psf_make_bare "$SU_BARE"
 SU="$PSF_ROOT/ss-url"; mkdir -p "$SU"
 SU_URL="$PSF_ORIGIN_E2E"
-SU_BLOB="https://github.com/test-owner/test-repo/blob/main/u1-intent.md"
 # su_node <js> — runs with the GitHub destination served by $SU_BARE.
 su_node() { (flow_bare "$SU_BARE"; export PLAN_SYNC_REMOTE_URL="$SU_URL"; psf_node "$@"); }
 OUT="$(su_node 'const deps = Object.assign({ listPrivateRepoNames: () => [], repoVisibility: () => "private" }, allowLocal);
@@ -168,7 +167,8 @@ su_url() { su_node 'Promise.resolve(ps.publishedBlobUrl(process.argv[1], path.jo
   .then((u) => process.stdout.write(u || "none"));' "$SU" "$1"; }
 printf 'u1\n' > "$SU/u1-intent.md"
 psf_record "$SU" u1-intent.md github.com
-expect_eq "U precondition: sent with the blob URL" "$(su_sync u1-intent.md)" "pushed||$SU_BLOB"
+OUT="$(su_sync u1-intent.md)"; SU_BLOB="$(psf_blob_base "$SU_BARE")/u1-intent.md"
+expect_eq "U precondition: sent with the blob URL" "$OUT" "pushed||$SU_BLOB"
 expect_eq "U match record, same content: URL" "$(su_url u1-intent.md)" "$SU_BLOB"
 psf_record_remove "$SU" u1-intent.md
 expect_eq "U no record: the sync sends nothing" "$(su_sync u1-intent.md)" "skipped||"

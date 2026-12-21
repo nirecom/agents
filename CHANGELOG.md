@@ -596,3 +596,15 @@ Changes: Reviews and issue filing now drop items an LLM adds on its own unless t
 ### FEATURE: PR #3304 (2026-12-20)
 Background: feat(#3056): add PM levels PML1/PML2, /pm-promote, and stop resolving...
 Changes: A PM session now receives its full duties automatically after `/pm-init`, `/resume-session --from`, `/pm-promote`, losing PML2, `/clear` and compaction, with no command to run; `/clear` now carries the PM role and its pending messages over to the new session.;Resuming a PM session some other way than typing `/resume-session --from <session id>` now shows a note to type that command, so the PM role is not silently left behind.
+
+### FEATURE: PR #3303 (2026-12-20)
+Background: fix(#3193): keep review_tests fresh across a main merge and close sta...
+Changes: Merging main into a branch no longer invalidates an already approved test review; only your own and hand-resolved changes count.;Deleting a test now requires the test review to be run again.;Sessions holding an older test-review record need to run /review-tests once before their next commit.
+
+### FEATURE: PR #3311 (2026-12-21)
+Background: fix(#3283): keep a PM session's /rename name and skip renaming when t...
+Changes: A name you give a PM session with `/rename` now stays; when the PM retires, it is marked retired once and then left alone.;A temporary failure to read the home repo no longer changes session titles to the long `owner/repo#N` form.
+
+### FEATURE: PR #3315 (2026-12-21)
+Background: fix(#2935): always reach the approval sentinel after an artifact URL is shown
+Changes: Fixed: after a plan or PR URL is shown, the approval dialog now follows without having to remind the session.

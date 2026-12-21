@@ -379,3 +379,10 @@ for (const [mode, env] of ROOT_MODES) {
   }
 }
 caseEnd();
+
+// #3228: the session wait event text is reserved to the regular writers.
+const SW = require("./feature-2941-pm-state-guard/session-wait-cases")({ hook, expect, unchanged, writeT, editT, uFile, tmp });
+caseBegin("pm-state-guard-session-wait-text", "hooks/block-pm-state-write.js");
+SW.blocksStateFile();
+SW.passesSourceFile();
+caseEnd();

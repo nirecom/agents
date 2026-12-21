@@ -23,11 +23,12 @@ if (!process.env.WORKFLOW_STATE_DIR || !process.env.WORKFLOW_PLANS_DIR) {
 const TMP = slash(fs.mkdtempSync(path.join(os.tmpdir(), "ps2768-")));
 const DIRS = { neutral: `${TMP}/neutral`, cfg: `${TMP}/cfg`, tx: `${TMP}/transcripts`, work: `${TMP}/work`, code: `${TMP}/code-stub` };
 for (const d of Object.values(DIRS)) fs.mkdirSync(d, { recursive: true });
-
 const ORIGIN_GH = "ssh://git@github.com/test-owner/test-repo.git";
 const ORIGIN_PLAIN = "ssh://git@plans.example.com/test-owner/test-repo.git";
 const GH_WEB = "https://github.com/test-owner/test-repo";
-const blobUrl = (rel) => `${GH_WEB}/blob/main/${rel}`;
+// blobUrl: pinned to the remote tip of this moment. blobShaIn: the commit of the plan URL in text, or null.
+const blobUrl = (repo, rel) => `${GH_WEB}/blob/${bareTip(repo)}/${rel}`;
+const blobShaIn = (text, rel) => (String(text).split(`/${rel}`)[0].match(/\/blob\/([0-9a-f]{40})$/) || [])[1] || null;
 const commitUrl = (sha) => `${GH_WEB}/commit/${sha}`;
 const compareUrl = (b, h) => `${GH_WEB}/compare/${b}...${h}`;
 
@@ -290,7 +291,7 @@ function finish() {
 const failureCount = () => failures;
 
 module.exports = {
-  ROOT, TMP, DIRS, ORIGIN_GH, ORIGIN_PLAIN, GH_WEB, blobUrl, commitUrl, compareUrl, slash, useSsh, sshCalls,
+  ROOT, TMP, DIRS, ORIGIN_GH, ORIGIN_PLAIN, GH_WEB, blobUrl, blobShaIn, commitUrl, compareUrl, slash, useSsh, sshCalls,
   git, gitTry, uniq, newSid, newTurn, planName, ps, allowLocal, project, makeRepo, useRepo, provision, cloneRepo,
   absOf, writePlan, record, sync, writeSync, bareCount, bareTip, parentsOf, authorOf, bodyOf, showAt, isAncestor,
   firstParentLog, config, trailersOf, tipTrailers, humanPush, handTrailer, controlPath, promptTurnPath,

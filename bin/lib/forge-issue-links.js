@@ -172,7 +172,12 @@ function batchedGraphql(refs, spec, opts) {
 // {ok:false, reason}}} or a whole-call {ok:false, reason}; see batchedGraphql.
 const fetchAncestorChains = (refs, opts) => batchedGraphql(refs, { fields: nodeFields(0), readNode: chainOf }, opts);
 
+// fetchIssueStates(refs, opts) -> results {[refKey]: {ok:true, state:"OPEN"|"CLOSED"} | {ok:false, reason}}.
+const fetchIssueStates = (refs, opts) => batchedGraphql(refs, {
+  fields: "number state", readNode: (n) => ({ ok: true, state: String(n.state || "") }),
+}, opts);
+
 module.exports = {
-  resolveOwnerRepoFromOrigin, parseOwnerRepoFromApiUrl, fetchAncestorChains, classifyGraphqlResult, batchedGraphql, refKey, META_LABEL,
+  resolveOwnerRepoFromOrigin, parseOwnerRepoFromApiUrl, fetchAncestorChains, fetchIssueStates, classifyGraphqlResult, batchedGraphql, refKey, META_LABEL,
   MAX_ANCESTOR_DEPTH, OWNER_REPO_RE,
 };

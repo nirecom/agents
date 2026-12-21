@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3056-pm-level-names.js
 // Tests: hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/level.js, hooks/pm-session/inherit.js, bin/session-name
-// Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, issue-3056
+// Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, issue-3056, issue-3283
 // #3056 T7: the session name heads "[PML2]" while the PM is PML2 of some repo and "[PM]" otherwise, and follows every
 // operation that changes the level on the next prompt: promote / demote, the removed side of a promote, /pm-rename,
 // resume (new generation PML2, old generation [PML2-retired] via successor_session_id), /pm-remove that archives the
@@ -122,5 +122,65 @@ test("T7-6 bin/session-name --kind pm prints the [PML2] name the hook gives", ()
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.strictEqual(head(r.stdout.trim()), PML2, r.stdout);
   assert.strictEqual(r.stdout.trim(), hook, `cli ${r.stdout.trim()} != hook ${hook}`);
+}));
+caseEnd();
+
+// #3283 S3 CL1-CL2: the CLI never judges a user name, and stops (exit 1) on an origin it could not read.
+const cli = (sid, cwd) => cp.spawnSync(process.execPath, [path.join(P.ROOT, "bin", "session-name"), "--kind", "pm", "--session", sid],
+  { cwd, env: Object.assign({}, process.env, { CLAUDE_CODE_SESSION_ID: "" }), encoding: "utf8", timeout: 60000 });
+const ownTranscript = (sid) => { const p = path.join(neutral, `cl-${sid}.jsonl`); if (!fs.existsSync(p)) fs.writeFileSync(p, ""); return p; };
+// putRecord(sid, rec) -> sid's chain record (a confirmed root's own control dir), with the title of o/r#9100 cached.
+const putRecord = (sid, extra) => {
+  const dir = path.join(process.env.WORKFLOW_STATE_DIR, `${sid}.control`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "issue-title.json"), JSON.stringify(Object.assign({ v: 1, last_emitted: null, titles: { "o/r#9100": { title: "Fixture title" } }, failures: {} }, extra || {})));
+};
+
+caseBegin("pm-level-name-cli-user-name", "bin/session-name");
+test("CL1 bin/session-name --kind pm prints the hook's candidate even when the transcript holds a user name", () => world(() => {
+  const a = pm("PM-cl1");
+  const st = P.raw(a.sid);
+  st.session_start_context.transcript_path = ownTranscript(a.sid);
+  P.writeRaw(a.sid, st);
+  const hook = nameNow(a.sid);
+  assert.ok(typeof hook === "string" && hook.startsWith("[PM] PM-cl1:"), String(hook));
+  fs.appendFileSync(ownTranscript(a.sid), JSON.stringify({ type: "custom-title", customTitle: "the user's pick", sessionId: a.sid }) + "\n");
+  const r = cli(a.sid, W.home);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout.trim(), hook);
+}));
+test("CL2 an unreadable origin with no record home exits 1 asking to retry; the same cwd's record home names it", () => world(() => {
+  const a = pm("PM-cl2");
+  const st = P.raw(a.sid);
+  st.pm.issues = [{ number: 9100, repo: "o/r" }];
+  P.writeRaw(a.sid, st);
+  const dir = fs.mkdtempSync(path.join(neutral, "cl2-"));
+  fs.writeFileSync(path.join(dir, ".git"), "not a gitlink\n");
+  putRecord(a.sid);
+  const bad = cli(a.sid, dir);
+  assert.strictEqual(bad.status, 1, `exit ${bad.status}: ${bad.stdout}${bad.stderr}`);
+  assert.match(bad.stderr, /retry/i);
+  assert.strictEqual(bad.stdout.trim(), "", "a name was printed on an unresolved home");
+  putRecord(a.sid, { home: { cwd: dir, config: path.join(neutral, "elsewhere", "config"), mtime_ms: 1, size: 1, repo: "o/r" } });
+  const good = cli(a.sid, dir);
+  assert.strictEqual(good.status, 0, `${good.stdout}${good.stderr}`);
+  assert.ok(good.stdout.includes(" #9100 ") && !good.stdout.includes("o/r#9100"), good.stdout);
+}));
+// work reads the title before the home and both read the origin, so a git stub cannot fail the home alone: a preload
+// replaces title.js's titleFor (the CLI calls it through the module's exports) and the cwd's .git is unreadable.
+const TITLE_PRELOAD = path.join(neutral, "cl2-title-preload.js");
+fs.writeFileSync(TITLE_PRELOAD, `require(${JSON.stringify(path.join(P.ROOT, "hooks", "user-prompt-submit-issue-title", "title.js"))}).titleFor = () => "Fixture title";\n`);
+const cliWork = (cwd) => cp.spawnSync(process.execPath, ["-r", TITLE_PRELOAD, path.join(P.ROOT, "bin", "session-name"), "--kind", "work", "--", "o/r#9100"],
+  { cwd, env: Object.assign({}, process.env, { CLAUDE_CODE_SESSION_ID: "" }), encoding: "utf8", timeout: 60000 });
+test("CL2 --kind work: a fetched title with an unreadable origin exits 1 asking to retry and prints nothing", () => world(() => {
+  const ok2 = cliWork(W.home);
+  assert.strictEqual(ok2.status, 0, `the title stub did not reach the CLI: ${ok2.stdout}${ok2.stderr}`);
+  assert.ok(ok2.stdout.includes("#9100 Fixture title") && !ok2.stdout.includes("o/r#9100"), ok2.stdout);
+  const dir = fs.mkdtempSync(path.join(neutral, "cl2-work-"));
+  fs.writeFileSync(path.join(dir, ".git"), "not a gitlink\n");
+  const bad = cliWork(dir);
+  assert.strictEqual(bad.status, 1, `exit ${bad.status}: ${bad.stdout}${bad.stderr}`);
+  assert.match(bad.stderr, /retry/i);
+  assert.strictEqual(bad.stdout, "", "a name was printed on an unresolved home");
 }));
 caseEnd();

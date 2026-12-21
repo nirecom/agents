@@ -28,7 +28,16 @@ function resolve(sessionId, opts) {
   }
   const loaded = loadSections();
   const recipients = role.role === "pm" && role.level === "pml2" ? ["pm", "pml2"] : [role.role];
-  return { role, timing, sections: sectionsFor(recipients, timing, loaded) };
+  return { role, timing, sections: sectionsFor(recipients, timing, loaded), deadline, reserveMs: o.reserveMs || 0 };
+}
+
+// waitsOf(r, censusHolder) -> {summary, lines} of the session waits the PM owns (#3228); fail-open to unknown.
+function waitsOf(r, censusHolder) {
+  try {
+    return require("../session-wait/list").waitLinesOf(r.role, { censusHolder, deadline: r.deadline, reserveMs: r.reserveMs });
+  } catch {
+    return { summary: null, lines: [] };
+  }
 }
 
 // buildInjection(sessionId, {timing, issues, deadline, reserveMs, cwd}) -> string | null (duties only).
@@ -49,10 +58,17 @@ function qcdKpi(level, opts) {
 // pmFace(r) -> {role: "pm", minimalBytes, renderWithin(budget)}: the PM block is the duties then the QCD-KPI
 // block. The minimal form (QCD-KPI HARD lines, the PML2 KPI list line and the PML2 delta included) goes first,
 // then the QCD-KPI rest, then the PM session body (render.js). One censusHolder makes the three forms one assembly,
-// so the PML2 session census runs at most once (#3228).
-function pmFace(r) {
-  const level = r.role.level;
+// so the session census runs at most once (#3228). The wait summary is a fact line; its detail lines are waitLead.
+// withWaitsOf(resolved, censusHolder) -> {r, waits}: resolved with the PM's wait summary and detail lines on its role.
+function withWaitsOf(resolved, censusHolder) {
+  const waits = waitsOf(resolved, censusHolder);
+  return { waits, r: Object.assign({}, resolved, { role: Object.assign({}, resolved.role, { waitSummary: waits.summary, waitLines: waits.lines }) }) };
+}
+
+function pmFace(resolved) {
+  const level = resolved.role.level;
   const censusHolder = {};
+  const { r, waits } = withWaitsOf(resolved, censusHolder);
   const full = qcdKpi(level, { censusHolder });
   const min = qcdKpi(level, { maxBytes: 0, keepHard: true, censusHolder });
   const minimal = minimalBytes(r.role, r.timing, r.sections, min);
@@ -69,7 +85,7 @@ function pmFace(r) {
   // in parts 1..n, so its "more broken lines dropped" note goes.
   const minHard = min ? min.split("\n").filter((l) => !/^\(\d+ more broken lines dropped\)$/.test(l)).join("\n") : min;
   const part0 = (end) => renderPart0(r.role, r.timing, r.sections, minHard, end);
-  return { role: "pm", minimalBytes: minimal, renderWithin, renderParts: parts, part0 };
+  return { role: "pm", minimalBytes: minimal, renderWithin, renderParts: parts, part0, waitLead: waits.lines };
 }
 
 // preparePmInjection(sessionId, opts) -> the PM face (pmFace) for a PM, the duties string for a workflow
@@ -97,10 +113,12 @@ function wasCut(text) {
 // (+ the QCD-KPI block for the PM role unless the duties block was cut to MAX_BYTES), null on failure.
 function getPmInstructionsInjection(sessionId, opts) {
   try {
-    const r = resolve(sessionId, opts);
+    const resolved = resolve(sessionId, opts);
+    const censusHolder = {};
+    const r = resolved.role && resolved.role.role === "pm" ? withWaitsOf(resolved, censusHolder).r : resolved;
     const text = r.role ? render(r.role, r.timing, r.sections) : null;
     if (!text || r.role.role !== "pm" || wasCut(text)) return text;
-    const block = qcdKpi(r.role.level);
+    const block = qcdKpi(r.role.level, { censusHolder });
     return block ? `${text}\n${block}` : text;
   } catch (e) {
     if (e instanceof SectionError) {

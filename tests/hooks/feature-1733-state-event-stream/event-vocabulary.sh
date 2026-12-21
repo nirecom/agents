@@ -51,6 +51,11 @@ const SAMPLE = {
   reentry_approval: { step: "research", reason: "approved by user" },
   upstream_b_choice: { dialog_id: "codex-review-loop.upstream-inconsistency", format: "detail-plan", review_run: { cycle: 1, reentry: 0, round: 1 }, concern: { kind: "reviewer", id: "c1" }, return_step: "outline", tool_use_id: "toolu_voc" },
   upstream_b_ask_skip: { target: "outline", upstream_b_seq: 1, tool_use_id: "toolu_voc" },
+  review_residual_accept: { step: "review_tests", formats: ["test-review"], reason: "residual accepted" },
+  reentry_note: { step: "research", cause: "reset", searched: ["docs/x.md"] },
+  // #3228: the session wait state; refs is 1-10 {repo, number}, by names the writer.
+  session_wait_set: { refs: [{ repo: "o/r", number: 1 }], by: "user" },
+  session_wait_clear: { by: "user" },
 };
 const KINDS = Object.keys(SAMPLE);
 const mk = (kind, over) => Object.assign({ kind: kind, provenance: "observed", origin: "vocab-test" }, SAMPLE[kind] || {}, over || {});
@@ -61,7 +66,7 @@ JS
 )
 
 case_begin "ev1-event-kinds-set-equality" "hooks/workflow-state/state-io/events.js"
-echo "== EV1: EVENT_KINDS is exactly the eighteen documented kinds, in both directions =="
+echo "== EV1: EVENT_KINDS is exactly the twenty-two documented kinds, in both directions =="
 if run_case "EV1/event-kinds-set-equality"; then
     next_sid
     _ev_script=$(cat <<'JS'
@@ -73,7 +78,7 @@ console.log([exported.length, missing.join(",") || "-", extra.join(",") || "-"].
 JS
 )
     nodejs "$SID" "$PRE$VOCAB_JS$_ev_script"
-    assert_eq "EV1/event-kinds-set-equality" "18 - -" "$NODE_OUT"
+    assert_eq "EV1/event-kinds-set-equality" "22 - -" "$NODE_OUT"
 fi
 case_end
 
@@ -268,21 +273,21 @@ fi
 case_end
 
 case_begin "ev9-persisted-keys-set-equality" "hooks/workflow-state/state-io/projection.js"
-echo "== EV9: PERSISTED_TOP_LEVEL_KEYS is exactly the twenty-five documented keys (v5, #2527; #2304 adds upstream_session_id/upstream_copy_seq; #2311 adds previous_session_ids; #2748 adds first_session_id; #2941 adds pm; #2942 adds pm_notifications/pm_owner_records) =="
+echo "== EV9: PERSISTED_TOP_LEVEL_KEYS is exactly the twenty-six documented keys (v5, #2527; #2304 adds upstream_session_id/upstream_copy_seq; #2311 adds previous_session_ids; #2748 adds first_session_id; #2941 adds pm; #2942 adds pm_notifications/pm_owner_records; peer_msg_requests) =="
 if run_case "EV9/persisted-keys-set-equality"; then
     next_sid
     _ev_script=$(cat <<'JS'
 const P = require("./hooks/workflow-state/state-io/projection");
 const want = ["auto_merge_pr", "auto_merge_pr_origin", "auto_merge_pr_source", "closes_issues", "created_at", "current", "deliverable_type", "delivery_path",
   "delivery_path_origin", "events", "first_session_id", "last_pushed_sha", "merge_base_baseline",
-  "pm", "pm_notifications", "pm_owner_records", "previous_session_ids", "project_management_type", "session_id", "session_start_context", "session_worktree",
+  "peer_msg_requests", "pm", "pm_notifications", "pm_owner_records", "previous_session_ids", "project_management_type", "session_id", "session_start_context", "session_worktree",
   "upstream_copy_seq", "upstream_session_id", "verbose_prompt", "version"].sort();
 const got = Array.from(P.PERSISTED_TOP_LEVEL_KEYS || []).slice().sort();
 console.log(got.length + " " + (got.join(",") === want.join(",") ? "MATCH" : "GOT:" + got.join(",")));
 JS
 )
     nodejs "$SID" "$PRE$_ev_script"
-    assert_eq "EV9/persisted-keys-set-equality" "25 MATCH" "$NODE_OUT"
+    assert_eq "EV9/persisted-keys-set-equality" "26 MATCH" "$NODE_OUT"
 fi
 case_end
 
@@ -378,7 +383,7 @@ if run_case "EV12/projection-keys-never-persisted"; then
 const P = require("./hooks/workflow-state/state-io/projection");
 const bad = [];
 const want = ["complexity_evaluation", "cwd", "git_branch", "is_bugfix", "plan_approvals",
-  "session_model", "skip_judgment", "steps", "workflow_aborted", "worktree_entered_at", "worktree_exited_at"].sort();
+  "session_model", "session_wait", "skip_judgment", "steps", "workflow_aborted", "worktree_entered_at", "worktree_exited_at"].sort();
 const got = Array.from(P.PROJECTION_KEYS || []).slice().sort();
 if (got.join(",") !== want.join(",")) bad.push("PROJECTION_KEYS=" + got.join(","));
 S.markStep(sid, "research", "complete");

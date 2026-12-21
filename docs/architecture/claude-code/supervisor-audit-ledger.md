@@ -74,7 +74,7 @@ order; the approval hash is untouched. `hooks/lib/pre-confirm-audit.js` owns the
 | `settled-block`, `cap-reached` (BLOCK / no verdict / non-terminal / CONFIRM off), `error` | `audit-block` — the hint gives the fix steps or the acceptance command |
 
 - **CONFIRM refusal.** `hooks/confirm-checkpoint.js` denies a plan-stage CONFIRM
-  echo, before spending the presentation receipt, unless the stage is
+  echo, before the presentation state moves, unless the stage is
   `settled-continue`, `settled-warn` or `accepted`, or `cap-reached` with a
   terminal WARN / CONTINUE last run (`isCapConfirmAcceptable`, #2873).
 - **Stage verdict.** A stage is settled when every sub-check of its TR is settled
@@ -119,8 +119,8 @@ order; the approval hash is untouched. `hooks/lib/pre-confirm-audit.js` owns the
 - **Markers.** `WORKFLOW_OFF` (`/enforce-workflow-off`) is the user exit for the two
   cases above: with `.workflow-off` present, `next-step --gate` skips the audit
   judgment and returns the CONFIRM action (`pre-confirm-audit:skipped-workflow-off`),
-  and `hooks/confirm-checkpoint.js` skips its audit check. Nothing else is lifted:
-  the checkpoint's size and receipt checks never read the marker
+  and `hooks/confirm-checkpoint.js` skips its audit check and its presentation
+  check, but never its size check
   ([marker-bypass-contract.md](marker-bypass-contract.md)).
 - **No workflow state.** The checkpoint skips the audit check for a session with no workflow state file, which cannot arm a run, and records a `notice` finding so the skip stays visible; a state file that exists but fails to read or judge stays fail-closed.
 - **Verdict summary is data.** A settled WARN / BLOCK's (or a cap-reached `ask`'s) summary comes from untrusted plan and transcript text, so `--gate` prints it on its own `GATE_AUDIT_SUMMARY` line (quotes stripped, whitespace collapsed, 400 characters at most) and never inside the verbatim-followed `GATE_HINT`.

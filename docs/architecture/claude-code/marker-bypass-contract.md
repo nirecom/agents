@@ -49,7 +49,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/check-cross-platform.js` | PreToolUse | **No** | **No** |
 | `hooks/block-capture-echo.js` | PreToolUse | **No** | **No** |
 | `hooks/check-japanese-in-docs.js` | PreToolUse | **No** | **No** |
-| `hooks/confirm-checkpoint.js` (per check: the pre-confirm audit check honors WORKFLOW_OFF only; size, receipt and `USER_VERIFIED` PR-head checks honor neither) | PreToolUse | Partial (pre-confirm audit only) | **No** |
+| `hooks/confirm-checkpoint.js` (per check: the pre-confirm audit, presentation-state and `USER_VERIFIED` PR-head checks honor WORKFLOW_OFF only; the size and standalone-echo checks honor neither) | PreToolUse | Partial (all but size and standalone echo) | **No** |
 | `hooks/pr-created-link.js` | PostToolUse | **No** | **No** |
 | `hooks/gate-plan-skill-advance.js` | PreToolUse | **No** | **No** |
 | `hooks/deny-llm-pm-command.js` | PreToolUse | **No** | **No** |
@@ -60,6 +60,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/enforce-issue-close.js` | PreToolUse | Yes | No |
 | `hooks/confirm-forge-target-ownership.js` | PreToolUse | No | No |
 | `hooks/protect-user-block.js` | PreToolUse | No | No |
+| `hooks/stop-confirm-plan-guard.js` (per check: the approval continue and notice honor WORKFLOW_OFF, through `hooks/lib/presentation-pending.js`; Layer 2 honors neither) | Stop | Partial (continue and notice only) | No |
 | `hooks/stop-premature-stop-guard.js` | Stop | Yes | No |
 | `hooks/stop-final-report-guard.js` | Stop | Yes | No |
 | `hooks/stop-l2-findings-display.js` | Stop | Yes | No |
@@ -79,6 +80,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/jev-shadow-post.js` | PostToolUse | **No** | **No** |
 | `hooks/subagent-dispatch-prompt.js` | PreToolUse | **No** | **No** |
 | `hooks/block-pm-state-write.js` | PreToolUse | Yes | No |
+| `hooks/block-session-wait-write.js` | PreToolUse | **No** | **No** |
 | `hooks/merged-allow-deny.js` (runs `block-dotenv`, `block-credentials`, `bash-guard`, `block-capture-echo` and `preuse-auto-approve` in one process) | PreToolUse | Per member (see the member rows) | **No** |
 | `hooks/pre-tool-use-askuser-jev.js` | PreToolUse | **No** | **No** |
 | `hooks/block-main-audit-verdict.js` | PreToolUse | **No** | **No** |
@@ -140,11 +142,13 @@ neither creates it nor lets CC write it.
 prompt through `updatedInput` and never blocks, so there is no marker for it to read.
 
 `hooks/gate-plan-skill-advance.js` (#2513 / #2277) reads no marker, and `hooks/confirm-checkpoint.js`
-reads one only for its plan-stage pre-confirm audit check (#2853): `.workflow-off` skips that check
-alone, the user exit when the audit can neither settle nor be accepted (ARP-EXBG). `next-step --gate`
-skips the same judgment on the same marker and keeps its CONFIRM action. The checkpoint's plan-link deny is waived only by its own `CONFIRM_{INTENT|OUTLINE|DETAIL}=off`, read
-through the shared plan gate (`hooks/lib/confirm-gate/plan-gate.js`), which never covers intent.
-The presentation receipt (#2729) is not a bypass marker either: it is the evidence that lets a CONFIRM echo reach the dialog, matched against today's plan and spent on use. The Skill gate denies only on an `unapproved` stage; a session with no
+reads `.workflow-off` for two checks. The pre-confirm audit check (#2853) is skipped as the user exit
+when the audit can neither settle nor be accepted (ARP-EXBG); `next-step --gate` skips the same judgment
+on the same marker and keeps its CONFIRM action. The presentation state and the PR head (#2935) are not
+checked because the Stop hook asks for no approval then, so the state an echo needs would never form; the
+user still decides in the dialog. An aborted workflow is treated the same way. With no marker, the
+presentation check is waived only by `CONFIRM_{INTENT|OUTLINE|DETAIL}=off`, read through the shared plan
+gate (`hooks/lib/confirm-gate/plan-gate.js`), which never covers intent. The size check is never lifted. The Skill gate denies only on an `unapproved` stage; a session with no
 state file reads as `not-applicable` and passes, so work outside the workflow is never stopped.
 
 `hooks/scan-outbound.js` does not reference the marker at all — its PreToolUse private-info

@@ -25,7 +25,8 @@ const BLOCK_MSG =
   "Direct writes to a PM session's state file (any file carrying the `pm` key) are blocked, as are " +
   "writing the `pm` key into any session state file and every shell write to one. " +
   "The assignment changes only when the user types /pm-add or /pm-remove in the PM session; the issue order with " +
-  "`bin/pm-state set-sequence`. See docs/architecture/cross-session-messaging.md.";
+  "`bin/pm-state set-sequence`; a session wait state only with `bin/pm-state wait` or /session-wait " +
+  "(docs/architecture/claude-code/session-wait.md). See docs/architecture/cross-session-messaging.md.";
 
 const output = require("./lib/permission-decision-output");
 
@@ -78,8 +79,9 @@ function bashHitsPm(cmd, baseCwd) {
   return ir.segments.some((seg, idx) => Boolean(seg) && segmentTargets(ir.segments, idx, baseCwd).some(isStateFilePath));
 }
 
-// A tool write to an unmarked state file is a hit only when its new text carries a "pm" key.
-const PM_KEY_RE = /"pm"\s*:/;
+// A tool write to an unmarked state file is a hit only when its new text carries a "pm" key, or a session wait
+// event kind (#3228: the wait state changes only through bin/pm-state wait or /session-wait).
+const PM_KEY_RE = /"pm"\s*:|"session_wait_/;
 function newTextsOf(toolInput) {
   const texts = [];
   const push = (o) => {

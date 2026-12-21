@@ -68,18 +68,23 @@ function workflowBegun(sid) {
 }
 
 // homeOriginOf(input, deps) -> the cwd's origin URL (a local git read, no forge), or null; read once per run.
+// input.__originFailed (non-enumerable) tells the title hook a failed read from "no origin" (#3283).
 function homeOriginOf(input, deps) {
   if (input && Object.prototype.hasOwnProperty.call(input, "__origin")) return input.__origin;
-  let url;
+  let r;
   try {
     const { toWindowsPath } = require("../lib/branch-diff");
-    const { originUrl } = require("../workflow-gate/gh-detect");
+    const { readOriginUrl } = require("../workflow-gate/gh-detect");
     const cwd = toWindowsPath(typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd());
-    url = originUrl(cwd, { timeoutMs: ORIGIN_TIMEOUT_MS, spawnSync: deps && deps.spawnSync }) || null;
+    r = readOriginUrl(cwd, { timeoutMs: ORIGIN_TIMEOUT_MS, spawnSync: deps && deps.spawnSync });
   } catch (_) {
-    url = null;
+    r = { url: null, failed: true };
   }
-  if (input && typeof input === "object") Object.defineProperty(input, "__origin", { value: url, enumerable: false });
+  const url = r.url || null;
+  if (input && typeof input === "object") {
+    Object.defineProperty(input, "__origin", { value: url, enumerable: false });
+    Object.defineProperty(input, "__originFailed", { value: r.failed === true, enumerable: false });
+  }
   return url;
 }
 

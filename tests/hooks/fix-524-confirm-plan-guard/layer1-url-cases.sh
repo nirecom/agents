@@ -12,7 +12,7 @@ L1_TABLE_N=0
 # - real Claude Code Stop-event dispatch (the hook runs on a synthetic stdin payload)
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via
 # bin/check-verification-gate.sh category: hook-registration.
-L1_BLOB="https://github.com/test-owner/test-repo/blob/main"
+L1_BLOB="https://github.com/test-owner/test-repo/blob/$(printf 'c%.0s' {1..40})"
 SPACE_PLANS="${NODE_TMPDIR}/fix-524 plans sp-$$"
 mkdir -p "$SPACE_PLANS"
 NATIVE_PLANS="$(run_with_timeout node -e '

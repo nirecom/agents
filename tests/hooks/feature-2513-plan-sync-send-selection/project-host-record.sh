@@ -97,7 +97,7 @@ ph_saved_cwd_write() {
   if [ "$6" = sent ]; then
     expect_eq "$name: at the destination" "$(ph_remote "$sid")" "plan $sid"
     case "$ctx" in
-      *"/blob/main/$sid-intent.md"*) pass "$name: the hook output offers the blob URL" ;;
+      *"$(psf_blob_base "$PH_BARE")/$sid-intent.md"*) pass "$name: the hook output offers the blob URL" ;;
       *) fail "$name: the hook output offers the blob URL" "ctx=$(printf '%q' "$ctx")" ;;
     esac
     return
@@ -182,7 +182,7 @@ TABLE
     *) pass "R3 no record a later sync could match" ;;
   esac
   case "$PH_OUT" in
-    *"/blob/main/ph30-intent.md"*) fail "R3 the hook output offers no blob URL" "out=$PH_OUT" ;;
+    *"/blob/"*"/ph30-intent.md"*) fail "R3 the hook output offers no blob URL" "out=$PH_OUT" ;;
     "") fail "R3 the hook output offers no blob URL" "the hook printed nothing" ;;
     *) pass "R3 the hook output offers no blob URL" ;;
   esac

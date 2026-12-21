@@ -254,6 +254,9 @@ const COMMANDS = {
   pml2: (argv, d) => PML2.pml2Command(argv, { parseFlags, fail, homeRepo: homeRepoOf(d) }),
   "set-sequence": setSequence,
   "set-reason": setReason,
+  // wait --session <sid> --on <ref>… | --clear; waits [--all] — the session wait state (./wait.js, #3228).
+  wait: (argv, d) => require("./wait").wait(argv, { parseFlags, fail, homeRepo: homeRepoOf(d) }),
+  waits: (argv, d) => require("./wait").waits(argv, { parseFlags, fail, homeRepo: homeRepoOf(d) }),
   // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
   // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
   "migrate-ids": (argv) => require("../../../hooks/lib/temporary-migrations/pm-id-split/command").migrateIds(argv),
@@ -277,7 +280,7 @@ function main(argv, deps) {
   const err = d.err || ((s) => process.stderr.write(s));
   try {
     const cmd = COMMANDS[argv[0]];
-    if (!cmd) fail(2, `usage: ${TOOL} show|owner|list|role|pml2|set-sequence|set-reason|migrate-ids|migration-status …`);
+    if (!cmd) fail(2, `usage: ${TOOL} show|owner|list|role|pml2|set-sequence|set-reason|wait|waits|migrate-ids|migration-status …`);
     const res = cmd(argv.slice(1), d);
     if (res && Array.isArray(res.lines)) {
       out(`${res.lines.join("\n")}\n`);

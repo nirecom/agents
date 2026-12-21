@@ -168,28 +168,16 @@ reason, with a hint to run `bin/plan-sync-init`.
   as `additionalContext`: `<stage>: <blob URL> (<local path>)` when published, otherwise
   `<stage>: <local path> (no URL: <reason>)`, with the local path written as inline code. The
   URL exists only when `origin/main` holds byte-identical content to the local file.
-- **Presentation, then one approval.** The model ends the final body text of the presentation
-  with the line as-is as its last line and closes the turn. The Stop hook continues that turn
-  once, even when it follows a Stop block (#2811), and the `CONFIRM_{INTENT|OUTLINE|DETAIL}` echo comes alone right after, so the user approves in the
-  dialog alone, with no reply first (#2650). When no continuation comes or the echo is denied,
-  the earlier order applies: the echo comes alone in the turn after the user's reply. After
-  Allow the next skill follows in that same turn (`skills/_shared/confirm-plan.md` CPA-2/CPA-3).
-  The URL belongs only in that last text block, never in the echo. The Stop guard checks the
-  presentation and records a presentation receipt (link and whole-file content sha); at CONFIRM
-  `confirm-checkpoint.js` passes the echo only when that receipt matches the plan as it is now
-  (#2628, #2729). Where plan-sync can publish, the plan must be published before CONFIRM; where
-  it cannot (plan-sync off, not provisioned, host mismatch, …), the local path is the
-  presentation and the content sha still catches any later edit
-  ([settings/hooks.md](settings/hooks.md)).
-- **Presentation record (#2935).** The writers of the line (`bin/plan-link --step`,
-  `show-plan-link.js`, and for the PR `bin/pr-link` / `pr-created-link.js`) record what they
-  showed, outside the Stop hook: `<sid>.presentation-record-<member>.json` (`hooks/lib/presentation-record.js`),
-  with one version (content sha, or PR head SHA) per write in the same prompt turn. The Stop hook
-  forms the receipt from the version written at or before the presenting text, so it never hashes
-  the file and an edit after the URL line is not what the user approves (#2791). With an
-  undecidable tail it forms one only when every version of the turn is identical.
-  Not live-verified (#2791 Changes 3): the order of the plan-link write and the closing text was
-  checked only against transcript fixtures in tests, not in a live session.
+- **Presentation, then one approval.** The model ends the presentation with the line as-is and
+  closes the turn. The Stop hook reads the version the line shows (the blob id at the URL's
+  commit, or the file itself for a local path); when it equals the plan's present blob id, it
+  continues the turn once and the `CONFIRM_{INTENT|OUTLINE|DETAIL}` echo comes alone right after,
+  so the user approves in the dialog alone. An edit after the line makes a new version, which the
+  Stop hook and the echo check both notice (#2935). Where plan-sync can
+  publish, the plan must be published before CONFIRM; where it cannot (plan-sync off, not
+  provisioned, host mismatch, …), the local path is the presentation. After Allow the next skill
+  follows in that same turn (`skills/_shared/confirm-plan.md` CPA-2/CPA-3; the Stop table:
+  [settings/hooks.md](settings/hooks.md)). The writers of the line keep no record of it.
   The VS Code UI does not show a PostToolUse hook's `systemMessage` (checked live), so
   `pr-created-link.js` puts the `pr:` line (on failure the bare URL, with the reason on another
   line) in `additionalContext` and asks the model to write it as its reply's last line, on a line

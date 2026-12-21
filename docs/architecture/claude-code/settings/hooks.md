@@ -128,9 +128,9 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   through `systemMessage` only; it never blocks the stop. Sentinels a fork or subagent could not emit are
   handed back as a `RUN-IN-MAIN` line for the main conversation to emit
 - `show-plan-link.js` — PostToolUse on the edit-write tool class and `assemble-mandatory.sh` commands. Runs when a final plan artifact (`*-(intent|outline|detail).md` directly under `~/.workflow-plans/`) is written, regardless of `CONFIRM_<STEP>`. It records the project host (from the hook input's `cwd`), publishes the file through plan-sync, then always emits `hookSpecificOutput.additionalContext` (`[plan-link]`): the blob URL plus the local path, or the local path plus a reason, for the model to write in its response text. The `systemMessage` breadcrumb (`[plan-file] <local path>` plus a `[plan-sync]` status line) is added only when there is no URL for a reason other than the project-host verdict (`host-mismatch`, `no-project-host`). Fail-open: a sync failure never aborts the hook or the workflow. Design and setup: [../plan-sync.md](../plan-sync.md).
-- `confirm-checkpoint.js` (PreToolUse, CONFIRM sentinel) — reaches the dialog only on a presentation receipt (#2729, [glossary](../../../glossary/internal.md)): the receipt the Stop hook wrote for this stage must still match today's plan path, link (published URL, or the local path where no URL can be made) and whole-file content sha, and the judgment spends it, so two concurrent echoes cannot both pass. Anything it cannot verify denies with a present-again reason (`no-receipt`, `unpublished`, `unreadable-receipt`, a path/link/content mismatch, …), with no deny cap: a third echo is denied like the first. The one fail-open is a hook input it cannot read, where not even the sentinel is known. Otherwise it emits the user-facing `systemMessage` plus `additionalContext` (`[plan-link]`); it never emits allow. The off waiver comes from `hooks/lib/confirm-gate/plan-gate.js` (`planGateState`), the same predicate `next-step --gate` uses; `ERROR` shows the dialog, and intent has no waiver. Where plan-sync can publish, an unpublished plan is denied before any receipt is looked at.
-  The same hook checks `USER_VERIFIED` (#2935, `hooks/confirm-checkpoint/user-verified.js`): the `user_verification` receipt (formed by the Stop hook from the `bin/pr-link` presentation record) must hold the PR head SHA that one forge read returns now; a mismatch, a missing receipt or a failed read denies and points at `bin/pr-link` (an explicit approval does not override it). A pass spends the record, consumes the receipt, records the dialog's head (writer `user-verified-dialog`) and emits the dialog context (`[user-verified] staged=…`, `staged-file=…`, `pr=<url> (#N sha7)`) that `show-user-verified-context.js` used to emit. A direct-push delivery has no PR and gets the staged context without the check, but only after the standalone-echo check every USER_VERIFIED passes first.
-- `pr-created-link.js` (PostToolUse, matcher: `Bash`) — after a successful `gh pr create`, records the PR presentation (writer `pr-create`; it awaits the sentinel only while `user_verification` is the current step) and hands the model the `pr: <url> (#<N> <sha7>)` line through `systemMessage` and `additionalContext`. It replaces `pr-created-open.js`; nothing opens a browser any more. The dispatcher path, where `gh pr create` runs in a worker, uses `bin/pr-link` (`skills/commit-push/SKILL.md` CP-2b).
+- `confirm-checkpoint.js` (PreToolUse, CONFIRM sentinel) — reaches the dialog only when the Stop hook asked for the sentinel on the plan's present version (#2935, `hooks/confirm-checkpoint/dialog-gate.js`; the table is under `stop-confirm-plan-guard.js` below). Passing moves the state to `dialog-reached`, so of two concurrent echoes one passes. Anything else denies with the present line and the next step (`not-presented`, `dialog-reached`, `unpublished`, …), with no deny cap. A suspended session (`WORKFLOW_OFF`, abort) needs no state and writes none. The one fail-open is a hook input it cannot read, where not even the sentinel is known. Otherwise it emits the user-facing `systemMessage` plus `additionalContext` (`[plan-link]`); it never emits allow. The off waiver comes from `hooks/lib/confirm-gate/plan-gate.js` (`planGateState`), the same predicate `next-step --gate` uses; `ERROR` shows the dialog, and intent has no waiver.
+  The same hook checks `USER_VERIFIED` (`hooks/confirm-checkpoint/user-verified.js`): the forge's PR head must be the local HEAD, and the state must ask for the sentinel on it. While `workflow-gate.js` would refuse the audit or the PM review, this hook stays silent and the state does not move. A pass emits the dialog context (`[user-verified] staged=…`, `staged-file=…`, `pr=<url> (#N sha7)`). A direct push or a bootstrap push has no PR and gets the staged context after the standalone-echo check alone.
+- `pr-created-link.js` (PostToolUse, matcher: `Bash`) — after a successful `gh pr create`, hands the model the `pr: <url> (#<N> <sha7>)` line through `systemMessage` and `additionalContext`; nothing opens a browser. The dispatcher path, where `gh pr create` runs in a worker, uses `bin/pr-link` (`skills/commit-push/SKILL.md` CP-2b).
 - `gate-plan-skill-advance.js` (PreToolUse, matcher: `Skill`) — denies `make-outline-plan` / `make-detail-plan` / `write-tests` while the preceding plan stage's approval is `unapproved` (#2277); every other state, including unreadable ones, passes silently. A deterrent only — the side-effect owners (`run-completion.sh`, the completion sentinels) fail closed.
 - `deny-llm-pm-command.js` (PreToolUse, matcher: `Skill`) — denies a `Skill` call naming a state-changing PM skill (`PM_STATE_SKILLS` in `hooks/pm-session/names.js`; a prefixed name is matched on its part after the last `:`), so the model never starts one (#3056); its deny text lets the model follow that `SKILL.md` only when the writer's `[pm-session] op=<op>` context shows the user's command is already recorded (see `docs/architecture/cross-session-messaging/pm-level.md#guard`); unreadable input is denied (fail-closed) and `WORKFLOW_OFF` does not bypass it.
 - `block-send-user-file.js` (PreToolUse, matcher: `SendUserFile`) — denies the tool so a plan is shown by its plan-link line in the response text, never sent as a file. Any other tool or unreadable stdin passes with no output.
@@ -182,69 +182,38 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   stage-valid follow-up tool_use after the Allowed echo's result in the same turn (`[confirm-plan] Layer 2/follow-up:`);
   a denied echo needs none. The re-lint resolves `<sid>-<stage>.md` only for UUID or timestamp
   session ids; any other id, an absent or unreadable artifact, or a non-strict policy skips it.
-  The plan-link check (`[confirm-plan] plan-link:`) applies only to a turn that wrote a plan
-  artifact (per-turn marker), not to a CONFIRM-only turn: the turn's LAST text block must carry
-  that stage's plan-link output — the blob URL when one exists, otherwise the local path in any
-  of its spellings (native, forward-slash, `~`, `file:///`, inline code). Parsing lives in
-  `hooks/lib/plan-link-turn-check.js`; the check blocks once (stands down on `stop_hook_active`).
-  The plan-link duty follows the stage's gate: with the gate `ON` the link line must close the
-  turn's last text block; with it `OFF` the line may sit anywhere in the turn (#2724). The
-  presentation receipt (#2729): a turn the hook lets through that closed on unapproved stages'
-  link lines (every stage whose link run ends the last text block, Gap 5) gets one receipt per
-  stage, holding the plan path, the link shown and the content sha of the presentation record's
-  version written at or before the presenting text (#2935, #2791: never the file as it is at Stop,
-  so an edit after the URL line is not approved). A turn the hook
-  blocks records no receipt and keeps the earlier ones (#2771). An `ON` stage whose plan is not
-  published where plan-sync could publish it is blocked once as unpublished.
-  An undecidable tail (#2771) is never blocked: every plan stage the final message
-  (`last_assistant_message`) closes on gets a receipt — with the anchored text entry's uuid when
-  that entry presents it too, otherwise with an empty anchor. A stage whose plan violates
-  `PLAN_LANG` or is unpublished is left unrecorded with its earlier receipt untouched. Every Stop
-  that leaves a stage unrecorded, `stop_hook_active` included, tells the user through a
-  `systemMessage` and a supervisor notice. Logic: `hooks/stop-confirm-plan-guard/undecidable.js`.
-  The continuation (`[confirm-plan] continue:`, last, #2650): on every Stop, the receipt of the
-  current member (`currentMember` in `hooks/lib/presentation-members.js`: the first unsettled plan
-  step, or `user_verification`) that awaits its sentinel and is not yet continued gets one block, so
-  the sentinel echo follows in the same turn (#2935 b3); a receipt of any other member is left
-  as it is. Logic: `hooks/lib/confirm-continuation.js`. Fail-open throughout. The continue also
-  comes under `stop_hook_active` and on an undecidable tail (#2811), capped at once per receipt by
-  its `continuedAt` mark, which belongs to that receipt's `recordId` alone (b2): a re-presentation
-  forms a new receipt and gets a fresh continue. On an undecidable tail the continue
-  needs one more transcript read showing the final message flushed and no `tool_use` after it.
-  The PR presentation (`pr:` line from `bin/pr-link`) gets its receipt the same way.
-  Stop block priority (#2935 S8): while a presentation awaits its sentinel, the continue outranks
-  the other Stop blockers (`STOP_BLOCK_PRIORITY` in `hooks/lib/stop-block-priority.js`):
-  supervisor-guard leaves its state as it is and blocks on a later Stop, and the premature-stop
-  guard (with Jev under it) takes the `pending-presentation` exemption.
-  A decidable receipt write that fails is reported with the same `systemMessage` notice.
-  Time budget (#2936): the guard reads only a bounded tail of the transcript and measures every wait
-  (flush retry, the continue's re-read) against one process-start deadline
-  (`hooks/stop-confirm-plan-guard/deadline.js`, `STOP_HOOK_TIMEOUT_MS` 5000), so the 5 s Stop
-  timeout no longer kills it before the receipt is written; an overrun falls to the undecidable
-  path. The plan presentation turn judgment is shared with the CONFIRM PreToolUse through
-  `hooks/lib/presentation-turn.js` (conditions unchanged).
-  Readiness (#2961): the guard, CONFIRM and `show-plan-link.js` read the stage's readiness from the
-  `stageReadiness` that `next-step --gate` uses (`hooks/lib/presentation-readiness.js`), so a turn
-  whose review or audit is not settled is a mid-turn and owes no plan-link line.
-  Late recovery (#2935 b1, `recoverPending` in `hooks/lib/record-to-receipt.js`): an unspent
-  presentation record with no receipt (a Stop cut short) is converted later by the next Stop or by
-  the CONFIRM / `USER_VERIFIED` check (`hooks/confirm-checkpoint/receipt-recovery.js`): the
-  transcript tail is read back (`readTurnTail`, bounded by the record's first version and the
-  deadline) for a turn's final assistant text closing on its link line: only the last text of a
-  turn a later real prompt closed, with no `tool_use` after it, counts, so text a turn went on past
-  is never a presentation, and turns in between (notifications) do not hide it. A text the Stop
-  blocked never becomes a receipt (`hooks/lib/record-to-receipt/recover.js`): Stop hook feedback
-  after it in its turn, the record's `blockedAt` mark the blocking Stop writes, or the Stop's own
-  judgment (`judgePresentationTurn`) run again on that turn rejects it; a re-presentation after the
-  block that passes the judgment is still recovered. A record keeps a cursor past the closed turns
-  already read, and the Stop gives up a record after three budget-cut reads (CONFIRM still tries).
-  Anything it cannot finish (deadline, bound not reached) leaves the record for the next try and the
-  check denies as `no-receipt` (fail-closed). The CONFIRM / `USER_VERIFIED` receipt is consumed only
-  by a Bash command that is exactly the standalone echo; a chained or listed form is denied with the
-  receipt kept (`hooks/confirm-checkpoint/standalone-echo.js`). The record is spent before the
-  receipt is consumed, and a failed spend denies (`spend-failed`). The next Stop also drops the
-  per-turn markers of a recovered turn, so the plan-link check does not block it again.
-- `hooks/lib/transcript-reader.js` — the one transcript reader of the Stop and PreToolUse hooks (#2610); `readTurnTail` (#2936, window logic in `transcript-reader/tail-window.js`) reads from the end in a growing window until the caller's turn boundary and keeps the old full-read contract only for callers that need it. At Stop it waits until the transcript's last text block agrees with `last_assistant_message`, which only confirms the flush and is never judged as the body; a flush that never agrees reads as `undecidable` and the caller fails open. `splitTurns` and `isRealUserPrompt` give the turn boundaries that `lib/user-dialog-turn.js` and `lib/plan-link-turn-check.js` read.
+  Presentation (#2935): one comparison decides everything — is the version shown, asked for or
+  approved the same as the version now? A plan's version is its git blob id, a PR's is the commit
+  its branch has on origin (`hooks/lib/presentation-version.js`). `pendingPresentation`
+  (`hooks/lib/presentation-pending.js`) answers which approval the session waits for: the first step
+  that is unsettled, or the first plan step approved on another version. A plan waits when its gate is
+  not `OFF` and its review and audit are settled (`stageReadiness`, shared with `next-step --gate`). A
+  PR waits when the reply has its line or any PR URL, or a state of the present version exists, and the release
+  audit lets it through. How far the
+  presentation has come is one file per session and member (`hooks/lib/presentation-state.js`:
+  `present-asked`, `sentinel-asked`, `dialog-reached`), which only moves forward within one version
+  and one turn, so each continue comes at most once. The first matching row decides how the turn
+  ends (`hooks/stop-confirm-plan-guard/ending.js`); it reads only `last_assistant_message`, and the
+  line counts wherever it stands in it:
+
+  | Situation | Stop |
+  |---|---|
+  | No approval is awaited, or the step is paused and the reply has no line of it | Quiet |
+  | It cannot be judged, the state cannot be written, or the time budget ran out | Notice |
+  | The dialog opened for this version in this turn, or earlier and the reply has no line | Quiet (the user decides) |
+  | The reply has no line of this version | Continue: show the present line, or publish the plan again |
+  | The reply shows this version | Continue: run only the sentinel echo with the Bash tool (text in the reply opens no dialog) |
+  | That continue was already given in this turn | Notice |
+
+  A broken state file is discarded and the turn is judged as if none existed. When the turn id
+  cannot be read, a first Stop records a placeholder id and a `stop_hook_active` Stop reuses the
+  stored one; with none stored, that Stop is a notice.
+  A notice is a `systemMessage` with the present line plus a supervisor finding; it never blocks.
+  Time budget (#2936): one deadline from the process start (`hooks/stop-confirm-plan-guard/deadline.js`).
+  Stop block priority: while an approval is pending, the premature-stop guard (with Jev under it)
+  takes the `pending-presentation` exemption, and supervisor-guard stays silent and leaves its state
+  as it is (`hooks/lib/stop-block-priority.js`).
+- `hooks/lib/transcript-reader.js` — the one transcript reader of the Stop and PreToolUse hooks (#2610); `readTurnTail` (#2936, window logic in `transcript-reader/tail-window.js`) reads from the end in a growing window until the caller's turn boundary and keeps the old full-read contract only for callers that need it. At Stop it waits until the transcript's last text block agrees with `last_assistant_message`, which only confirms the flush and is never judged as the body; a flush that never agrees reads as `undecidable` and the caller fails open. `splitTurns` and `isRealUserPrompt` give the turn boundaries that `lib/user-dialog-turn.js` and `lib/jev/conversation-point.js` read.
 - `hooks/lib/background-wait.js` — `backgroundWaitOf(entries)` (#3172): `waiting` when a background task the turn launched has no `<task-notification>` with its tool-use id yet, `none`, or `undecidable`; never reads assistant text.
 - `workflow-run-tests.js` (PostToolUse, matcher: `Bash`) — marks `run_tests` from the machine-readable
   `RUN_CONTRACT` line emitted by `tests/run-all.sh`, never from a raw exit code (#1242, contract-trust).
@@ -413,7 +382,8 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   (#299, #2668) built by `composeSessionName` from a typed `/workflow-init` whose arguments are issue tokens (`#N`, or a bare `N` when every word is one) or the intent's `## Issues`; format and
   ` sid-xxxxxxxx` suffix, 200-unit length and `#N` display: [cross-session-messaging.md §2](../../cross-session-messaging.md#2-session-name-format).
   Titles come from the forge tracker (`issueTitle`), cached in `<first_session_id>.control/issue-title.json` (a session
-  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the last manual name (re-read past a hashed anchor, #3026). A `work`/`pm` name is emitted when it differs from `last_emitted`;
+  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the last manual name (re-read past a hashed anchor, #3026). A `work`/`pm` name is emitted when it differs from `last_emitted`
+  (a PM or retired session is judged by its own record, `<sid>.control/issue-title-own.json`, which keeps a user's `/rename`: [§2](../../cross-session-messaging.md#2-session-name-format));
   the `none` name of a session with no issue only while no manual name exists, so a later `/rename` stays. Fail-open: errors emit `{}`.
 - `pm-duties-slot.js <k>` (SessionStart, UserPromptSubmit; k = 1..3, one registration each) — prints part k of the
   PM duties in the same event as part 0 (#3056 p3), gated only on facts that event's writes do not change; prints

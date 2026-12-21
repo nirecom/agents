@@ -65,7 +65,7 @@ function run(F) {
     F.check("F6 precondition: X2 is the 200th first-parent commit from R", F.firstParentLog(repo, 200)[199] === X2, R);
     const r = F.writeSync(repo, a, "a3\n", { turn });
     const Z = F.bareTip(repo);
-    F.check("F6 pushed with URL", r.status === "pushed" && r.url === F.blobUrl(a), JSON.stringify(r));
+    F.check("F6 pushed with URL", r.status === "pushed" && r.url === F.blobUrl(repo, a), JSON.stringify(r));
     F.check("F6 Z appended on R", F.parentsOf(repo, Z)[0] === R, F.parentsOf(repo, Z));
     F.check("F6 turnStartOf found X2 at the limit: Turn-Base is P", JSON.stringify(baseOf(F, repo, Z)) === JSON.stringify([P]),
       JSON.stringify(baseOf(F, repo, Z)));
@@ -117,7 +117,7 @@ function run(F) {
     F.check(`F8 precondition: X2 lies beyond the ${TC.SCAN_LIMIT}-commit scan from R`, !F.firstParentLog(repo, TC.SCAN_LIMIT).includes(X2), R);
     const r = F.writeSync(repo, a, "a3\n", { turn });
     const Z = F.bareTip(repo);
-    F.check("F8 pushed with URL, Z appended on R", r.status === "pushed" && r.url === F.blobUrl(a) && F.parentsOf(repo, Z)[0] === R,
+    F.check("F8 pushed with URL, Z appended on R", r.status === "pushed" && r.url === F.blobUrl(repo, a) && F.parentsOf(repo, Z)[0] === R,
       `${JSON.stringify(r)} ${F.parentsOf(repo, Z)}`);
     F.check("F8 Z's Turn-Base is the turn's true base P, not R", JSON.stringify(baseOf(F, repo, Z)) === JSON.stringify([P]),
       JSON.stringify(baseOf(F, repo, Z)));

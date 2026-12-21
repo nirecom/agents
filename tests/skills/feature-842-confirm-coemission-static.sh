@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, hooks/stop-confirm-plan-guard.js, hooks/lib/sentinel-patterns.js, skills/commit-push/SKILL.md, hooks/lib/presentation-turn/block-reasons.js, hooks/stop-confirm-plan-guard/undecidable.js
+# Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, hooks/stop-confirm-plan-guard.js, hooks/lib/sentinel-patterns.js, skills/commit-push/SKILL.md, hooks/lib/presentation-turn/block-reasons.js
 # Tags: confirm-plan, sentinel, outline, detail, intent, structural-fallback, stop-guard, scope:common, test-lang-exception:text-only
 # Static wiring: outline/detail mark-step emission order, the shared confirm-plan.md
 # protocol, CONFIRM_<STAGE>_RE_DQ for all three stages across stop-confirm-plan-guard.js
@@ -9,10 +9,8 @@
 set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ERRORS=0
-
-fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); }
-pass() { echo "PASS: $1"; }
+# shellcheck source=../lib/harness.sh
+. "$REPO_ROOT/tests/lib/harness.sh"
 
 # grep wrapper: fixed-string match, returns 0/1
 has_fixed() {
@@ -41,7 +39,7 @@ require_file() {
 #    WORKFLOW_MARK_STEP_outline_complete sentinel echo in #1644's roundtrip
 #    reduction) AND that mechanism routes to make-detail-plan.
 # ---------------------------------------------------------------------------
-echo "=== 3. make-outline-plan/SKILL.md: Completion co-emission ==="
+case_begin "outline-completion-co-emission" "skills/make-outline-plan/SKILL.md"
 NEXT_STEP_STEPS="$REPO_ROOT/bin/workflow/lib/next-step/steps.js"
 NEXT_STEP_ADVANCE_SHARED="$REPO_ROOT/bin/workflow/lib/next-step/advance-shared.js"
 if require_file "$OUTLINE_SKILL"; then
@@ -82,7 +80,8 @@ fi
 # ---------------------------------------------------------------------------
 # 4. make-detail-plan/SKILL.md: WORKFLOW_MARK_STEP_detail_complete near CONFIRM_DETAIL
 # ---------------------------------------------------------------------------
-echo "=== 4. make-detail-plan/SKILL.md: detail_complete near CONFIRM_DETAIL ==="
+case_end
+case_begin "detail-complete-near-confirm-detail" "skills/make-detail-plan/SKILL.md"
 if require_file "$DETAIL_SKILL"; then
     if has_fixed "WORKFLOW_MARK_STEP_detail_complete" "$DETAIL_SKILL"; then
         pass "make-detail-plan/SKILL.md references WORKFLOW_MARK_STEP_detail_complete"
@@ -95,7 +94,8 @@ fi
 # 5. Each caller invokes the confirm-plan protocol (generic SSOT reference;
 #    no per-caller "Step 3" pointer required — protocol handles it internally)
 # ---------------------------------------------------------------------------
-echo "=== 5. Each caller invokes skills/_shared/confirm-plan.md protocol ==="
+case_end
+case_begin "callers-invoke-confirm-plan" "skills/make-outline-plan/SKILL.md"
 for skill_file in "$OUTLINE_SKILL" "$DETAIL_SKILL"; do
     skill_name="$(basename "$(dirname "$skill_file")")"
     if require_file "$skill_file"; then
@@ -111,13 +111,14 @@ done
 # 7. stop-confirm-plan-guard.js Layer 2: references all CONFIRM_<STAGE>_RE_DQ
 #    constants so it can dispatch follow-up checks per stage. The guard set is
 #    the entrypoint plus its private modules (rules/coding/file-split.md) and
-#    the shared presentation-turn lib its block reasons moved to (#2936).
+#    the shared presentation-turn/ folder that holds its block reasons.
 # ---------------------------------------------------------------------------
-echo "=== 7. stop-confirm-plan-guard.js + private modules: CONFIRM_<STAGE>_RE_DQ references ==="
+case_end
+case_begin "guard-references-confirm-stage-patterns" "hooks/stop-confirm-plan-guard.js"
 STOP_GUARD="$REPO_ROOT/hooks/stop-confirm-plan-guard.js"
 STOP_GUARD_DIR="$REPO_ROOT/hooks/stop-confirm-plan-guard"
 STOP_GUARD_SET=("$STOP_GUARD")
-for guard_module in "$STOP_GUARD_DIR"/*.js "$REPO_ROOT/hooks/lib/presentation-turn.js" "$REPO_ROOT/hooks/lib/presentation-turn"/*.js; do
+for guard_module in "$STOP_GUARD_DIR"/*.js "$REPO_ROOT/hooks/lib/presentation-turn"/*.js; do
     if [ -f "$guard_module" ]; then
         STOP_GUARD_SET+=("$guard_module")
     fi
@@ -142,7 +143,8 @@ fi
 # 8. sentinel-patterns.js no longer carries the legacy "workflow-mark.js injects"
 #    doc comment (the additionalContext injection path was removed in #842).
 # ---------------------------------------------------------------------------
-echo "=== 8. sentinel-patterns.js: legacy doc comment removed ==="
+case_end
+case_begin "sentinel-patterns-legacy-comment-gone" "hooks/lib/sentinel-patterns.js"
 SENTINEL_PATTERNS="$REPO_ROOT/hooks/lib/sentinel-patterns.js"
 if require_file "$SENTINEL_PATTERNS"; then
     if has_fixed "workflow-mark.js injects" "$SENTINEL_PATTERNS"; then
@@ -155,7 +157,8 @@ fi
 # ---------------------------------------------------------------------------
 # Case A: commit-push/SKILL.md must NOT contain WORKFLOW_CONFIRM_PR_CREATED
 # ---------------------------------------------------------------------------
-echo "=== Case A: commit-push/SKILL.md: WORKFLOW_CONFIRM_PR_CREATED absent ==="
+case_end
+case_begin "commit-push-hand-off" "skills/commit-push/SKILL.md"
 COMMIT_PUSH_SKILL="$REPO_ROOT/skills/commit-push/SKILL.md"
 if require_file "$COMMIT_PUSH_SKILL"; then
     if has_fixed "WORKFLOW_CONFIRM_PR_CREATED" "$COMMIT_PUSH_SKILL"; then
@@ -192,24 +195,10 @@ if require_file "$COMMIT_PUSH_SKILL"; then
 fi
 
 # ---------------------------------------------------------------------------
-# 12. skills/_shared/confirm-plan.md: has co-emit imperative wording so
-#     callers know CONFIRM_<STAGE> and the follow-up Skill must be emitted
-#     in the same assistant response.
-# ---------------------------------------------------------------------------
-echo "=== 12. skills/_shared/confirm-plan.md: co-emit imperative wording ==="
-CONFIRM_PLAN="$REPO_ROOT/skills/_shared/confirm-plan.md"
-if require_file "$CONFIRM_PLAN"; then
-    if has "SAME response|co-emit" "$CONFIRM_PLAN"; then
-        pass "confirm-plan.md has co-emit / same response wording"
-    else
-        fail "confirm-plan.md missing co-emit / same response imperative"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
 # 13. Per-site co-emit reminders at each CONFIRM_<STAGE> emission point.
 # ---------------------------------------------------------------------------
-echo "=== 13. make-outline-plan / make-detail-plan: co-emit reminders ==="
+case_end
+case_begin "co-emit-reminders" "skills/make-detail-plan/SKILL.md"
 for skill_pair in \
     "$OUTLINE_SKILL:CONFIRM_OUTLINE" \
     "$DETAIL_SKILL:CONFIRM_DETAIL"; do
@@ -227,7 +216,8 @@ done
 # ---------------------------------------------------------------------------
 # Case D: sentinel-patterns.js must NOT contain CONFIRM_PR_CREATED_RE_DQ
 # ---------------------------------------------------------------------------
-echo "=== Case D: sentinel-patterns.js: CONFIRM_PR_CREATED_RE_DQ absent ==="
+case_end
+case_begin "pr-created-confirmation-retired" "hooks/lib/sentinel-patterns.js"
 if require_file "$SENTINEL_PATTERNS"; then
     if has_fixed "CONFIRM_PR_CREATED_RE_DQ" "$SENTINEL_PATTERNS"; then
         fail "sentinel-patterns.js still contains CONFIRM_PR_CREATED_RE_DQ"
@@ -289,11 +279,7 @@ if require_file "$STOP_GUARD"; then
 fi
 
 # ---------------------------------------------------------------------------
-echo
-if [ "$ERRORS" -eq 0 ]; then
-    echo "All static checks passed."
-    exit 0
-else
-    echo "$ERRORS check(s) failed."
-    exit 1
-fi
+case_end
+echo ""
+echo "Total: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

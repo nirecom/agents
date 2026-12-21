@@ -36,7 +36,7 @@ function factsOf(role) {
   const show = (ref) => refDisplay(ref, role.home);
   if (role.role === "pm") {
     const own = [`${pmLabel(role)}; assigned issues: ${role.issues.map(show).join(" ") || "(none)"}`];
-    return role.level === "pml2" ? own.concat(scopeFact(role.scope)) : own;
+    return (role.level === "pml2" ? own.concat(scopeFact(role.scope)) : own).concat(role.waitSummary ? [role.waitSummary] : []);
   }
   return [...role.owners.map((o) => `Assigned PM of ${show(o.issue)}: ${pmLabel(o)}`), OWNER_LOOKUP];
 }
@@ -55,9 +55,15 @@ function layout(role, timing, sections) {
     h2 = s.entry.h2;
     return { first: s.entry.h2 === h2s[0], lines: lines.concat([`### ${s.entry.h3}`, "", ...s.body.split("\n"), ""]) };
   });
-  const head = [...factsOf(role), `Source: ${MD_REL} ${h2s.map((h) => `## ${h}`).join(", ")}`, ""];
-  return { header, head, groups };
+  const facts = factsOf(role);
+  const head = [...facts, `Source: ${MD_REL} ${h2s.map((h) => `## ${h}`).join(", ")}`, ""];
+  const waits = role.waitSummary && Array.isArray(role.waitLines) ? role.waitLines : [];
+  return { header, head, groups, waits, waitsAt: facts.length };
 }
+
+// withWaits(l) -> l with the session wait detail lines (#3228) right after the summary fact; only a whole block shows them.
+const withWaits = (l) => (l.waits.length === 0 ? l
+  : Object.assign({}, l, { head: [...l.head.slice(0, l.waitsAt), ...l.waits, ...l.head.slice(l.waitsAt)] }));
 
 const bytes = (s) => Buffer.byteLength(s, "utf8");
 // joinTrim(lines) -> the lines joined without their trailing blank lines; a kept line keeps its own bytes,
@@ -103,7 +109,7 @@ function keepPrefix(l, kept, fits) {
 // PML2 delta are kept, then the PM session body as a line prefix; a cut ends with the pointer line.
 // Under the minimal form it falls back to capWithHeader, the last guard.
 function fitWithin(l, budget, tail) {
-  const whole = build(l, l.groups.map((g) => g.lines.length), tail, []);
+  const whole = build(withWaits(l), l.groups.map((g) => g.lines.length), tail, []);
   if (bytes(whole) <= budget) return whole;
   const kept = minimalKept(l);
   if (bytes(build(l, kept, tail, [POINTER])) > budget) {
@@ -129,7 +135,7 @@ function qcdPrefix(l, budget, full, min) {
 // PM session lines past text's). null when even the minimal form with the teaser does not fit.
 function partsWithin(l, budget, full, min) {
   const all = l.groups.map((g) => g.lines.length);
-  const whole = build(l, all, full, []);
+  const whole = build(withWaits(l), all, full, []);
   if (bytes(whole) <= budget) return { text: whole, rest: [] };
   const tail = !full || bytes(build(l, minimalKept(l), full, [TEASER])) <= budget ? full : qcdPrefix(l, budget, full, min);
   if (full && tail === null) return null;
@@ -139,7 +145,7 @@ function partsWithin(l, budget, full, min) {
   const shown = new Set(tail ? tail.split("\n") : []);
   const qRest = tail === full || !full ? [] : full.split("\n").filter((line) => !shown.has(line));
   const pmRest = l.groups.flatMap((g, i) => (g.first ? g.lines.slice(kept[i]) : []));
-  return { text: build(l, kept, tail, [TEASER]), rest: qRest.concat(pmRest) };
+  return { text: build(l, kept, tail, [TEASER]), rest: l.waits.concat(qRest, pmRest) };
 }
 
 // render(role, timing, sections, budget, tail) -> the block, or null when no section applies. Without budget,

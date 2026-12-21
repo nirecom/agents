@@ -138,8 +138,7 @@ function shaOfArtifactBuffer(buf, step) {
   return crypto.createHash("sha256").update(range).digest("hex");
 }
 
-// sha256 of the whole file, digestExcludes NOT applied: a presentation receipt must catch an edit
-// to intent's `## Issues` too (#2628). null when the file does not read.
+// sha256 of the whole file, digestExcludes NOT applied. null when the file does not read.
 function computeContentSha(absPath) {
   try {
     return crypto.createHash("sha256").update(fs.readFileSync(absPath)).digest("hex");

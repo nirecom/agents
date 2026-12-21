@@ -126,7 +126,7 @@ function runProgressFirst(F) {
     F.check("H10 progress Edit exit 0", h1.code === 0, h1.err);
     F.writePlan(repo, a, "a1\n");
     const h2 = F.hookWrite(repo, a, { sid });
-    F.check("H10 plan Write exit 0 with the blob URL", h2.code === 0 && h2.ctx.includes(F.blobUrl(a)), h2.err || h2.ctx);
+    F.check("H10 plan Write exit 0 with the blob URL", h2.code === 0 && h2.ctx.includes(F.blobUrl(repo, a)), h2.err || h2.ctx);
     F.check("H10 still one commit", F.bareCount(repo) === n0 + 1, F.bareCount(repo) - n0);
     F.check("H10 both files at their latest content", F.showAt(repo, "refs/heads/main", progressName(sid)) === "p1" &&
       F.showAt(repo, "refs/heads/main", a) === "a1", `${F.showAt(repo, "refs/heads/main", progressName(sid))},${F.showAt(repo, "refs/heads/main", a)}`);

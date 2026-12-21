@@ -135,14 +135,10 @@ function gateFailedReason() {
   return withConvLang("[EM Supervisor] user_verification (TR5) audit gate failed to evaluate — blocked (fail-closed).");
 }
 
-// TR5 user_verification audit gate. Returns { authoritative: false } when no
-// supervisor state exists (the caller then keeps its legacy behavior). When it
-// is authoritative it has already called approveFn or blockFn, both of which
-// exit; the returned { authoritative: true } is a formality.
-function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
-  const approveFn = opts.approveFn;
-  const blockFn = opts.blockFn;
-
+// judgeUserVerifiedAudit(sessionId, cwd) -> {action, ...}, with no side effect. action: approve |
+// arm (with what launching the run needs) | hold | unreadable (both with reason) | none (no
+// supervisor state) | error. openRun is the audit run that has not finished yet, or null.
+function judgeUserVerifiedAudit(sessionId, hookCwd) {
   // Defense layer (#2319): a null CWD reaches computeFreshnessKey → freshness_key:null
   // → infinite TR5 arm. The primary fix is workflow-gate.js Step 1; this is
   // defense-in-depth for any other null-CWD path.
@@ -152,7 +148,7 @@ function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
   try {
     resolved = resolveSupervisorState(sessionId);
   } catch (e) {
-    return { authoritative: false };
+    return { action: "none" };
   }
   const { state: rawState, effectiveSid } = resolved;
   // C1: a missing supervisor state must not silently skip TR5 — fail-closed once
@@ -193,24 +189,11 @@ function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
     const overrides = audit.block_overrides;
     const unsettled = unsettledAuditRun(audit);
 
-    const arm = (subCheckIds, narrowed, why = {}) => {
-      const result = armAuditRun(effectiveSid, {
-        tr_ids: ["TR5"],
-        cause: stepCompleteCause("user_verification"),
-        cwd: cwd,
-        plans_dir: plansDir,
-        plan_session_id: planSessionId,
-        sub_checks: subCheckIds,
-        declared_files_narrowed: narrowed === true,
-        // #2698: the deny reason is itself the launch, so an unshown run is superseded here.
-        launch_shown: true,
-        // #2534: on the non-null unsettled path the slot's run is what holds the gate, so reusing it
-        // would leave the sentinel held; the null path keeps the in-flight run (no re-launch loop).
-        supersede_unsettled: Boolean(why.unsettled),
-      });
-      blockFn(armReason(result, Object.assign({ tr5Run, nullKey }, why)));
-      return { authoritative: true };
-    };
+    const openRun = unsettled || null;
+    const arm = (subChecks, narrowed, why = {}) => ({
+      action: "arm", effectiveSid, plansDir, planSessionId, cwd, subChecks, narrowed,
+      unsettled: why.unsettled, tr5Run, nullKey, openRun,
+    });
 
     // Stage 1 — a standing BLOCK verdict holds the sentinel (fail-closed).
     // Also block when a later non-TR5 (e.g. TR6) BLOCK postdates the TR5 non-BLOCK run;
@@ -224,16 +207,15 @@ function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
     // re-arm on every sentinel, so hold without arming until the file is readable.
     const unreadable = unreadableArtifacts(freshness);
     if (unreadable.length > 0) {
-      blockFn(unreadableArtifactsReason(describeUnreadableArtifacts(unreadable)));
-      return { authoritative: true };
+      return { action: "unreadable", reason: unreadableArtifactsReason(describeUnreadableArtifacts(unreadable)) };
     }
 
     // Stage 1 (a BLOCK run) and the Stage 2 null key release through the rule the pre-merge
     // backstop applies (tr5Release; #2323/#2400/#2597/#3170 S2), so the sites cannot drift.
     if (tr5Run && (tr5Run.verdict === "BLOCK" || laterBlockExists || nullKey)) {
       const rel = tr5Release({ freshness, tr5Run, overrides, unsettled, laterBlockExists });
-      if (rel.action === "approve") { approveFn(); return { authoritative: true }; }
-      if (rel.action === "hold") { blockFn(holdReason(tr5Run)); return { authoritative: true }; }
+      if (rel.action === "approve") return { action: "approve" };
+      if (rel.action === "hold") return { action: "hold", reason: holdReason(tr5Run) };
       if (rel.why === "unsettled") return arm(ALL_SUB_CHECK_IDS.slice(), false, { unsettled });
       return arm(filterNullKeySubChecks(ALL_SUB_CHECK_IDS.slice(), freshness), false);
     }
@@ -247,15 +229,50 @@ function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
     const { truncated, narrowed } = snapshotStale(audit, plansDir, planSessionId);
     if (truncated || narrowed) return arm(ALL_SUB_CHECK_IDS.slice(), true);
 
-    if (coveredSetSettled(audit, tr5Run, freshness, planSessionId, plansDir)) {
-      approveFn();
-      return { authoritative: true };
-    }
+    if (coveredSetSettled(audit, tr5Run, freshness, planSessionId, plansDir)) return { action: "approve" };
 
     const judgmentSet = armJudgmentSet(audit, freshness, planSessionId, plansDir);
     // Every sub-check is settled or covered by an accepted run at its current key: nothing to judge.
-    if (judgmentSet.length === 0) { approveFn(); return { authoritative: true }; }
+    if (judgmentSet.length === 0) return { action: "approve" };
     return arm(judgmentSet, false);
+  } catch (e) {
+    return { action: "error" };
+  }
+}
+
+// launchAudit(judged) -> the armAuditRun result for a judgeUserVerifiedAudit "arm".
+function launchAudit(judged) {
+  return armAuditRun(judged.effectiveSid, {
+    tr_ids: ["TR5"],
+    cause: stepCompleteCause("user_verification"),
+    cwd: judged.cwd,
+    plans_dir: judged.plansDir,
+    plan_session_id: judged.planSessionId,
+    sub_checks: judged.subChecks,
+    declared_files_narrowed: judged.narrowed === true,
+    // #2698: the deny reason is itself the launch, so an unshown run is superseded here.
+    launch_shown: true,
+    // #2534: on the non-null unsettled path the slot's run is what holds the gate, so reusing it
+    // would leave the sentinel held; the null path keeps the in-flight run (no re-launch loop).
+    supersede_unsettled: Boolean(judged.unsettled),
+  });
+}
+
+// TR5 user_verification audit gate. Returns { authoritative: false } when no
+// supervisor state exists (the caller then keeps its legacy behavior). When it
+// is authoritative it has already called approveFn or blockFn, both of which
+// exit; the returned { authoritative: true } is a formality.
+function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
+  const approveFn = opts.approveFn;
+  const blockFn = opts.blockFn;
+  const judged = judgeUserVerifiedAudit(sessionId, hookCwd);
+  if (judged.action === "none") return { authoritative: false };
+  try {
+    if (judged.action === "approve") approveFn();
+    else if (judged.action === "arm") {
+      blockFn(armReason(launchAudit(judged), { tr5Run: judged.tr5Run, nullKey: judged.nullKey, unsettled: judged.unsettled }));
+    } else blockFn(judged.reason || gateFailedReason());
+    return { authoritative: true };
   } catch (e) {
     // Fail-closed once supervisor state is known to exist: an unexpected error
     // must never wave an unaudited user_verification through.
@@ -268,6 +285,7 @@ function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
 
 module.exports = {
   checkUserVerifiedAudit,
+  judgeUserVerifiedAudit,
   snapshotStale,
   armJudgmentSet,
   coveredSetSettled,

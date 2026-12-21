@@ -336,4 +336,16 @@ test("T-V12 counterpart: a record claimed by a dead session is consumed; the res
   const all = records();
   assert.deepStrictEqual(all.map((x) => [x.issue, x.claimed_by]), [["o/fix#8126", null]], JSON.stringify(all));
 });
+// #3228 wait state (detail S5-4): a waiting claimer is still running, so its record is not consumed.
+test("T-V12 a record claimed by a live session in the wait state -> exit 4 REASON=running, not consumed", () => {
+  const claimer = wfSid();
+  P.load("hooks/lib/session-wait/write.js").setWait(claimer, [{ repo: "o/fix", number: 8128 }], "user");
+  const pm = pmSid();
+  const held = rec("o/fix#8127", { claimed_by: claimer });
+  seed([held]);
+  const r = reserve("o/fix#8127", envFor(pm, config([pm, claimer])));
+  assert.strictEqual(r.status, 4, r.out);
+  assert.strictEqual(field(r.out, "REASON"), "running", r.out);
+  assert.deepStrictEqual(records(), [held]);
+});
 caseEnd();
