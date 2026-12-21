@@ -9,6 +9,7 @@
 # WHY interval test, not window scan: a test entry that started before and ended after the serial
 # test leaves no event inside the window, so a no-barrier scheduler looks compliant; overlap is checked over active intervals instead.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

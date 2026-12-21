@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-input-limits.sh (rules/coding/file-split.md).
 # Cases E5, E6, I1 (TL2): --hard-max extremes, a missing tests/ dir, idempotency.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── E5 --hard-max at zero, negative and far above every candidate ──────────
 R="$(make_repo)"
 add_test_file "$R" "bin/a.sh" "src/x.sh" "scope:common" 20

@@ -5,10 +5,7 @@
 # WHY (#2079 S5): the calibrator samples from the duration ledger, so its tests need a
 # 2-level corpus, a synthetic ledger in a throwaway "real area", and a recording seam stub.
 
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-    echo "SKIP: _cal-fixture.sh is a sourceable library, not a test" >&2
-    exit 77
-fi
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "_cal-fixture.sh: source only" >&2; exit 1; fi
 
 # API: cf_init; cf_new_suite / cf_new_real; cf_add <suite> <cat/name> [serial];
 # cf_populate <suite> <real|-> <cat/prefix> <count> <secs> [noledger|serial];

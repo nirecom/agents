@@ -1,23 +1,13 @@
 # i-adoption-predicate.sh
 # Tests: hooks/workflow-state/lifecycle.js, hooks/workflow-state/state-io/events.js
 # Tags: stop-hook, session-inherit, provenance, regression-1794, scope:issue-specific, pwsh-not-required, TL1
-#
-# I10 / I10b / I11 / I14 — the TL1 truth tables for hasSelfRecordedStepSettlement,
-# the #1794 adoption predicate. It answers ONE question about a raw state record:
-# did THIS session record a step settlement of its own? That is the AND of four
-# conditions on a single event —
-#   1. kind === 'step_status'
-#   2. genuine provenance (observed | declared; never backfilled)
-#   3. isSettledStatus(status) (complete | skipped)
-#   4. origin is in the ADOPTION_ORIGINS allow-list (mark-step)
-#
-# I10 varies exactly ONE field at a time off a known-true baseline, so a row's
-# expected value can only be explained by the field that moved (mutation
-# detection). I10b keeps the multi-field combinatorial rows for the shapes that
-# actually occur in the wild. I11 pins event ORDERING. I14 pins the fail-CLOSED
-# contract for malformed input (detail.md D5).
-#
+# I10/I10b/I11/I14: TL1 truth tables for hasSelfRecordedStepSettlement (#1794 adoption predicate):
+# did THIS session settle a step itself? AND of kind === 'step_status', genuine provenance
+# (observed|declared, never backfilled), isSettledStatus (complete|skipped), origin in ADOPTION_ORIGINS.
+# I10 moves one field per row off a true baseline (mutation detection); I10b keeps in-the-wild
+# multi-field shapes; I11 pins event ORDERING; I14 pins fail-CLOSED malformed input (detail.md D5).
 # Sourced by tests/hooks/feature-1794-stop-guard-exemptions.sh.
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1794-stop-guard-exemptions" ] || { echo "run through the feature-1794-stop-guard-exemptions entry" >&2; exit 1; }
 
 # pred_eval <js> — runs <js> (which must define `rows` as [label, state, want][])
 # against the WORKTREE copy of lifecycle.js. In scope for <js>:

@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-routing-category-scope.sh (rules/coding/file-split.md).
 # Cases H13f, H13g (TL2): which candidates the categorized corpus offers (#2396).
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── H13g flat tests/<name>.sh shares source set — only categorized is routed ───
 R="$(make_repo)"
 add_test_file "$R" "feature-foo.sh" "src/foo.sh" "scope:common" 20

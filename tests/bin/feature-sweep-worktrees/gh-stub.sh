@@ -6,6 +6,9 @@
 # shellcheck source=./_lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
 
+export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow-state" WORKFLOW_PLANS_DIR="$TMPDIR_BASE/workflow-plans"
+mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
+
 # ─────────────────────────────────────────────────────────────────────────────
 # T12 — is_pr_merged: stub gh returns "true" using correct -H form
 #        → worktree is detected as a candidate (regression test for the fix).
@@ -176,9 +179,38 @@ EOF
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# default-base-is-fixture (#2442) — _lib.sh pins WORKTREE_BASE_DIR to an empty dir under
+#   TMPDIR_BASE, so T12's --apply resolves the fixture base, never the real one.
+#   bin/worktree-base only reads, so the real base is never touched.
+# ─────────────────────────────────────────────────────────────────────────────
+
+fwd_path() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+
+default_base_is_fixture() {
+    local repo="$TMPDIR_BASE/dbf-repo"
+    init_repo "$repo"
+    git -C "${repo:?}" config core.hooksPath /dev/null
+    local out
+    out="$(cd "$repo" && run_with_timeout bash "$__LIB_SCRIPT_CHECKOUT_ROOT/bin/worktree-base" 2>&1)"
+    local base wb_source want root
+    base="$(printf '%s\n' "$out" | sed -n 's/^WORKTREE_BASE=//p')"
+    wb_source="$(printf '%s\n' "$out" | sed -n 's/^WORKTREE_BASE_SOURCE=//p')"
+    want="$(fwd_path "$TMPDIR_BASE/empty-wbase")"
+    root="$(fwd_path "$TMPDIR_BASE")"
+    if [ "$wb_source" = "explicit" ] && [ -n "$base" ] && [ "$base" = "$want" ] && [ "${base#"$root"/}" != "$base" ]; then
+        pass "default-base-is-fixture (explicit base under TMPDIR_BASE: $base)"
+    else
+        fail "default-base-is-fixture: source=[$wb_source] base=[$base] want=[$want] root=[$root]; out=[$out]"
+    fi
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Run all tests in this group
 # ─────────────────────────────────────────────────────────────────────────────
 
+default_base_is_fixture
 T12_is_pr_merged_stub_true_detected_as_candidate
 T13_is_pr_merged_stub_false_not_candidate
 T14_is_pr_merged_gh_error_warns_and_skips

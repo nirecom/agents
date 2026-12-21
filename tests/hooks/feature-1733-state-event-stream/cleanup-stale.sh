@@ -7,6 +7,7 @@
 # TL3 gap: the real SessionStart call and a genuinely killed writer (debris is fabricated with utimes).
 # Mitigation: hook-registration category in bin/check-verification-gate.sh.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1733-state-event-stream" ] || { echo "run through the feature-1733-state-event-stream entry" >&2; exit 1; }
 CASE_TAG="clean"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"

@@ -5,6 +5,8 @@
 # Cases H14, H19 (TL2): structural validation and the execute bit. H15, H16 live in
 # helper-usage-cases.sh; H17, H18a, H18b in helper-viable-cases.sh.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── H14a-d structural validation runs through tdg_classify, not the parser ──
 for _pair in "H14a:no_tests_header" "H14b:duplicate_header" "H14c:late_header" "H14d:malformed_header"; do
     _id="${_pair%%:*}"

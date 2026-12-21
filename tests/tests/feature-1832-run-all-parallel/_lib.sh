@@ -11,10 +11,7 @@
 # fx_mask/fx_show_tail, fx_pass/fx_fail/fx_note/fx_check/fx_finish, fx_peak_log/fx_peak_of/fx_peak_starts (--peak dummies),
 # fx_ledger_dir/fx_ledger_clear/fx_ledger_snapshot/fx_ledger_restore/fx_ledger_segments/fx_ledger_lines/fx_ledger_cat
 
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-    echo "SKIP: _lib.sh is a sourceable library, not a test" >&2
-    exit 77
-fi
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "_lib.sh: source only" >&2; exit 1; fi
 
 FX_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 FX_ERRORS=0
@@ -272,13 +269,13 @@ fx_new_git_root() {
     local root
     command -v git >/dev/null 2>&1 || return 1
     root="$(fx_new_root)" || return 1
-    git -C "$root" init -q >/dev/null 2>&1 || return 1
-    git -C "$root" config core.hooksPath /dev/null >/dev/null 2>&1 || return 1
-    git -C "$root" config user.name "fx fixture" >/dev/null 2>&1 || return 1
-    git -C "$root" config user.email "fx@example.com" >/dev/null 2>&1 || return 1
-    git -C "$root" config commit.gpgsign false >/dev/null 2>&1 || true
-    git -C "$root" add -A >/dev/null 2>&1 || return 1
-    git -C "$root" commit -q -m "fixture" >/dev/null 2>&1 || return 1
+    git -C "${root:?}" init -q >/dev/null 2>&1 || return 1
+    git -C "${root:?}" config core.hooksPath /dev/null >/dev/null 2>&1 || return 1
+    git -C "${root:?}" config user.name "fx fixture" >/dev/null 2>&1 || return 1
+    git -C "${root:?}" config user.email "fx@example.com" >/dev/null 2>&1 || return 1
+    git -C "${root:?}" config commit.gpgsign false >/dev/null 2>&1 || true
+    git -C "${root:?}" add -A >/dev/null 2>&1 || return 1
+    git -C "${root:?}" commit -q -m "fixture" >/dev/null 2>&1 || return 1
     echo "$root"
 }
 

@@ -3,6 +3,7 @@
 # B another repo; detail is pending, so a checked commit blocks on the incomplete steps.
 # Sourced by fix-1633-wf-commit-scope.sh, which holds the case markers;
 # relies on helpers from common.sh.
+[ "${TEST_FIXTURE_GROUP:-}" = "fix-1633-wf-commit-scope" ] || { echo "run through the fix-1633-wf-commit-scope entry" >&2; exit 1; }
 
 # Case 1: the WF has not begun (no state file, or workflow_init pending) -> never checked.
 tc_case1_no_state() {

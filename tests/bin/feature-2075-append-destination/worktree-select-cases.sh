@@ -8,11 +8,7 @@
 # Fixture shape follows tests/hooks/fix-882-resolve-worktree-path.sh: real linked
 # worktree + a workflow state file whose cwd points at it.
 
-# shellcheck source=../../lib/harness.sh
-if ! declare -f pass >/dev/null 2>&1; then
-  AGENTS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-  source "$AGENTS_ROOT/tests/lib/harness.sh"
-fi
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
 
 case_begin "worktree-select-series" "skills/review-tests/scripts/select-staged-files.sh"
 
@@ -37,29 +33,29 @@ else
         w_node() { printf '%s' "$1"; }
     fi
 
-    git -C "$W_MAIN" init -q
-    git -C "$W_MAIN" config core.hooksPath /dev/null
-    git -C "$W_MAIN" config core.autocrlf false
-    git -C "$W_MAIN" config user.email "t@example.com"
-    git -C "$W_MAIN" config user.name "t"
+    git -C "${W_MAIN:?}" init -q
+    git -C "${W_MAIN:?}" config core.hooksPath /dev/null
+    git -C "${W_MAIN:?}" config core.autocrlf false
+    git -C "${W_MAIN:?}" config user.email "t@example.com"
+    git -C "${W_MAIN:?}" config user.name "t"
     printf 'init\n' > "$W_MAIN/README.md"
-    git -C "$W_MAIN" add -A >/dev/null 2>&1
-    git -C "$W_MAIN" commit -q --no-verify -m init >/dev/null 2>&1
-    git -C "$W_MAIN" worktree add -q -b "f2075-wtsel" "$W_LINKED" >/dev/null 2>&1
+    git -C "${W_MAIN:?}" add -A >/dev/null 2>&1
+    git -C "${W_MAIN:?}" commit -q --no-verify -m init >/dev/null 2>&1
+    git -C "${W_MAIN:?}" worktree add -q -b "f2075-wtsel" "$W_LINKED" >/dev/null 2>&1
 
     # The linked worktree carries one ADDED and one MODIFIED staged path.
     mkdir -p "$W_LINKED/tests"
     printf 'one\n' > "$W_LINKED/tests/tracked.sh"
-    git -C "$W_LINKED" add -A >/dev/null 2>&1
-    git -C "$W_LINKED" commit -q --no-verify -m base >/dev/null 2>&1
+    git -C "${W_LINKED:?}" add -A >/dev/null 2>&1
+    git -C "${W_LINKED:?}" commit -q --no-verify -m base >/dev/null 2>&1
     printf 'two\n' >> "$W_LINKED/tests/tracked.sh"
     printf 'new\n' > "$W_LINKED/tests/added.sh"
-    git -C "$W_LINKED" add -A >/dev/null 2>&1
+    git -C "${W_LINKED:?}" add -A >/dev/null 2>&1
 
     # A differently-named staged path in the MAIN worktree: if it ever shows up,
     # the filter was applied to the wrong repository.
     printf 'main\n' > "$W_MAIN/tests-main-decoy.sh"
-    git -C "$W_MAIN" add -A >/dev/null 2>&1
+    git -C "${W_MAIN:?}" add -A >/dev/null 2>&1
 
     printf '{\n  "version": 1,\n  "session_id": "%s",\n  "created_at": "2026-09-12T00:00:00.000Z",\n  "cwd": "%s",\n  "git_branch": "f2075-wtsel",\n  "steps": {}\n}\n' \
         "$W_SID" "$(w_node "$W_LINKED")" > "$W_WF/$W_SID.json"
@@ -102,7 +98,7 @@ else
             pass "W2 the main worktree's staged file never appears" ;;
     esac
 
-    git -C "$W_MAIN" worktree remove --force "$W_LINKED" >/dev/null 2>&1 || true
+    git -C "${W_MAIN:?}" worktree remove --force "$W_LINKED" >/dev/null 2>&1 || true
 fi
 
 case_end

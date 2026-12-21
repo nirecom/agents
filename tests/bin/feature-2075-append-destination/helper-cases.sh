@@ -7,11 +7,7 @@
 # the live tests/ corpus never takes part in a verdict. H4-H5: helper-size-cases.sh,
 # H6-H9: helper-rank-cases.sh.
 
-# shellcheck source=../../lib/harness.sh
-if ! declare -f pass >/dev/null 2>&1; then
-  AGENTS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-  source "$AGENTS_ROOT/tests/lib/harness.sh"
-fi
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
 
 # ── H1 exact match ──────────────────────────────────────────────────────────
 R="$(make_repo)"

@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-routing-order.sh (rules/coding/file-split.md).
 # Cases H11c-H11e, H12 (TL2): order and duplicate handling, the built-in HARD default.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── H11c order independence on the corpus side ─────────────────────────────
 R="$(make_repo)"
 add_test_file "$R" "bin/a.sh" "b.sh,a.sh" "scope:common" 20

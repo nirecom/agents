@@ -10,6 +10,7 @@
 # measure.sh; sourcing needs SCRIPT_CHECKOUT_ROOT, RUNNER, both run-all libs and TEST_LANES=off.
 # TL3 gap: real contention on a busy host is not reproduced; stubs and instant tests stand in.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"

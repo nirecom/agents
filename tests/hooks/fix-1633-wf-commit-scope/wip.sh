@@ -3,6 +3,7 @@
 # A is a main checkout, so the linked-worktree exemption cannot hide the WIP judgment.
 # Sourced by fix-1633-wf-commit-scope.sh, which holds the case markers;
 # relies on helpers from common.sh.
+[ "${TEST_FIXTURE_GROUP:-}" = "fix-1633-wf-commit-scope" ] || { echo "run through the fix-1633-wf-commit-scope entry" >&2; exit 1; }
 
 WIP_ONE="git -C $A -c workflow.wip=1 commit -m x"
 

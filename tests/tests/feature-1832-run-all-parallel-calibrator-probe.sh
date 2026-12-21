@@ -7,6 +7,7 @@
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+export TEST_FIXTURE_GROUP=feature-1832-run-all-parallel
 . "$SCRIPT_CHECKOUT_ROOT/tests/tests/feature-1832-run-all-parallel/_entry.sh"
 case_begin "calibrator-probe" "bin/calibrate-test-parallelism.sh"
 f1832_run g6-calibrator-probe.sh j-signal-cleanup.sh j2-signal-timed-exec.sh

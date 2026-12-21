@@ -24,6 +24,7 @@ else
 fi
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 CASE_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-1794-stop-guard-exemptions"
+export TEST_FIXTURE_GROUP=feature-1794-stop-guard-exemptions
 
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"

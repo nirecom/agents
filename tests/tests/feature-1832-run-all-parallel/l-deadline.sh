@@ -7,6 +7,7 @@
 # parsers would read a partial suite as complete and report green. Distinguished
 # by exit code 3 and silence on stdout.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

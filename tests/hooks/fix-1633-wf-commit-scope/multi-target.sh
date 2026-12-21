@@ -4,6 +4,7 @@
 # so Gate 2 shows which repo the gate checked.
 # Sourced by fix-1633-wf-commit-scope.sh, which holds the case markers;
 # relies on helpers from common.sh.
+[ "${TEST_FIXTURE_GROUP:-}" = "fix-1633-wf-commit-scope" ] || { echo "run through the fix-1633-wf-commit-scope entry" >&2; exit 1; }
 
 tc_mt_two_repos_split() {
   local out

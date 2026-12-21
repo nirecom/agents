@@ -3,6 +3,7 @@
 # Tags: stop-hook, supervisor-guard, session-inherit, provenance, regression-1794, scope:issue-specific, pwsh-not-required, TL1, TL2
 # I1-I9 (#1794): isWorkflowStarted() judges ADOPTION, not the projected view — a session-inherit downstream (nothing settled after upstream_copy_seq) must not fire C4/C2.
 # Drivers: helpers/inheritance.sh; TL1 truth tables: i-adoption-predicate.sh. Sourced by ../feature-1794-stop-guard-exemptions-inherited-adoption.sh (I1-I7) and -inherited-robustness.sh (I8/I9).
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1794-stop-guard-exemptions" ] || { echo "run through the feature-1794-stop-guard-exemptions entry" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
 # I1: an inherited-only downstream projects workflow_init=complete from the upstream's

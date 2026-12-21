@@ -2,6 +2,7 @@
 # and the marker sweep introduced by #1794. Sourced by tests/hooks/feature-1794-stop-guard-exemptions.sh.
 # Tests: hooks/workflow-state/lifecycle.js, hooks/workflow-state.js, hooks/workflow-state/state-io.js, hooks/stop-premature-stop-guard.js, hooks/supervisor-guard.js
 # Tags: stop-hook, supervisor-guard, session-marker, regression-1794, scope:issue-specific, pwsh-not-required, TL1, TL2
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1794-stop-guard-exemptions" ] || { echo "run through the feature-1794-stop-guard-exemptions entry" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
 # X1: isWorkflowStarted(sid) truth table
@@ -192,7 +193,6 @@ run_T18() {
 #       (b) resilience — an entry whose unlink FAILS (a directory carrying a
 #           marker suffix) must not abort the sweep; the stale markers that
 #           follow it in the listing are still reclaimed.
-# ---------------------------------------------------------------------------
 run_Z1() {
     local tmp tn wf problems=""
     tmp="$(make_tmp)"; wf="$tmp/wf"; mkdir -p "$wf"

@@ -22,6 +22,7 @@ unset CLAUDE_CODE_SESSION_ID
 
 # Case bodies (tc_*) live in the sibling folder; this entry owns the case boundaries.
 FRAGMENT_DIR="$(dirname "$0")/fix-1633-wf-commit-scope"
+export TEST_FIXTURE_GROUP=fix-1633-wf-commit-scope
 # shellcheck source=tests/hooks/fix-1633-wf-commit-scope/common.sh
 . "$FRAGMENT_DIR/common.sh"
 for frag in cases-1-4 begun target-set shapes repo-dir wip multi-target; do

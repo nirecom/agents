@@ -5,6 +5,8 @@
 # Cases H10, H11, H11b (TL2): TSV escaping and path canonicalization. H11c-H11e and H12
 # live in helper-canon-order-cases.sh.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── H10 TSV escaping round-trip: a comma inside a file name ────────────────
 R="$(make_repo)"
 add_test_file "$R" "bin/we,ird.sh" "src/x.sh" "scope:common" 20

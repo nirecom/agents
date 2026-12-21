@@ -10,6 +10,7 @@
 # Child output goes through a contract mask so a case cannot forge a RUN_CONTRACT: line
 # (hooks/workflow-run-tests.js one-contract-line rule).
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "_entry.sh: source only" >&2; exit 1; fi
 F1832_DIR="$SCRIPT_CHECKOUT_ROOT/tests/tests/feature-1832-run-all-parallel"
 F1832_CASE_TIMEOUT="${FEATURE_1832_CASE_TIMEOUT:-450}"
 

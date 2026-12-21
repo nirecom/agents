@@ -16,6 +16,7 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUITE="$SCRIPT_DIR/feature-1733-state-event-stream"
+export TEST_FIXTURE_GROUP=feature-1733-state-event-stream
 
 OVERALL=0
 

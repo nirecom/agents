@@ -4,6 +4,7 @@
 # its own dir (possibly-in); an unresolvable commit target blocks with -C guidance.
 # Sourced by fix-1633-wf-commit-scope.sh, which holds the case markers;
 # relies on helpers from common.sh.
+[ "${TEST_FIXTURE_GROUP:-}" = "fix-1633-wf-commit-scope" ] || { echo "run through the fix-1633-wf-commit-scope entry" >&2; exit 1; }
 
 # ts_state <sid> <pending-csv|-> — cwd A plus one intent sibling that is not created yet.
 ts_state() {

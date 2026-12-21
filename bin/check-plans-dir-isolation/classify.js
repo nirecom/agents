@@ -143,6 +143,6 @@ function verdict(rel, facts, pinAt) {
   return [];
 }
 
-const isViolation = (line) => !line.startsWith("N-candidate:");
+const isViolation = (line) => !line.startsWith("N-");
 
 module.exports = { analyze, verdict, before, pos, isViolation };

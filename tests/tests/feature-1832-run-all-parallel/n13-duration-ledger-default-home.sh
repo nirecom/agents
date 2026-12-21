@@ -10,6 +10,7 @@
 # TL3 gap: a host where $HOME is unset entirely, leaving the "." fallback — mitigated at
 # WORKFLOW_USER_VERIFIED preflight, bin/check-verification-gate.sh category pwsh-required.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

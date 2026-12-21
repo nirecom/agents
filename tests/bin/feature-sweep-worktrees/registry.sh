@@ -10,8 +10,9 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 # _lib.sh made TMPDIR_BASE before harness.sh pinned TMPDIR into the run root, and the command
-# guard refuses git writes outside the run root; re-create it inside (the _lib trap removes it).
-rmdir "$TMPDIR_BASE" 2>/dev/null
+# guard refuses git writes outside the run root; remove the original root (it is non-empty, so
+# rmdir cannot) and re-create it inside (the _lib trap removes the new one).
+rm -rf "$TMPDIR_BASE"
 TMPDIR_BASE="$(make_tmp)"
 
 # ─────────────────────────────────────────────────────────────────────────────

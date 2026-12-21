@@ -11,6 +11,8 @@
 # events verbatim up to upstream_copy_seq, plus backfilled revert events, as a live SessionStart writes.
 # Layout under <tmp>: wf/ (workflow+plans, dual-pinned), repo/, tr/, home/, cfg/.
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "inheritance.sh: source only" >&2; exit 1; fi
+
 SESSION_START_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js"
 
 # mk_fixture_repo <dir> — a real one-commit git repo with hooks disabled, so the
@@ -19,14 +21,14 @@ SESSION_START_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js"
 mk_fixture_repo() {
     local dir="$1"
     mkdir -p "$dir" || return 1
-    git -C "$dir" init -q >/dev/null 2>&1 || return 1
-    git -C "$dir" config core.hooksPath /dev/null >/dev/null 2>&1
-    git -C "$dir" config user.email "fixture@example.com" >/dev/null 2>&1
-    git -C "$dir" config user.name "1794 fixture" >/dev/null 2>&1
-    git -C "$dir" config commit.gpgsign false >/dev/null 2>&1
+    git -C "${dir:?}" init -q >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" config core.hooksPath /dev/null >/dev/null 2>&1
+    git -C "${dir:?}" config user.email "fixture@example.com" >/dev/null 2>&1
+    git -C "${dir:?}" config user.name "1794 fixture" >/dev/null 2>&1
+    git -C "${dir:?}" config commit.gpgsign false >/dev/null 2>&1
     printf 'fixture\n' > "$dir/README.md"
-    git -C "$dir" add README.md >/dev/null 2>&1 || return 1
-    git -C "$dir" commit -q --no-verify -m fixture >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" add README.md >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" commit -q --no-verify -m fixture >/dev/null 2>&1 || return 1
 }
 
 # inh_node <tmp> <js|--hook> [sid] — one node launch under the full isolation

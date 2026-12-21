@@ -8,6 +8,7 @@
 # NO SKIP PATH: a missing module must surface as a FAILING assertion; report_totals converts
 # any SKIP into a FAIL and finish() exits 0 or 1 only (77 is the dispatcher's node-absent code).
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "common.sh: source only" >&2; exit 1; fi
 set -uo pipefail
 
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not available"; exit 77; }
@@ -80,17 +81,17 @@ node_env() {
 mk_git_repo() { # <dir> <branch>
     local dir="$1" branch="$2"
     mkdir -p "$dir" || return 1
-    git -C "$dir" init -q >/dev/null 2>&1 || return 1
-    git -C "$dir" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
-    git -C "$dir" config user.email "fixture@example.com" >/dev/null 2>&1
-    git -C "$dir" config user.name "1733 fixture" >/dev/null 2>&1
-    git -C "$dir" config commit.gpgsign false >/dev/null 2>&1
-    git -C "$dir" config core.hooksPath "$dir/.git/no-hooks" >/dev/null 2>&1
+    git -C "${dir:?}" init -q >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
+    git -C "${dir:?}" config user.email "fixture@example.com" >/dev/null 2>&1
+    git -C "${dir:?}" config user.name "1733 fixture" >/dev/null 2>&1
+    git -C "${dir:?}" config commit.gpgsign false >/dev/null 2>&1
+    git -C "${dir:?}" config core.hooksPath "$dir/.git/no-hooks" >/dev/null 2>&1
     printf 'fixture\n' > "$dir/README.md"
-    git -C "$dir" add README.md >/dev/null 2>&1 || return 1
-    git -C "$dir" commit -q --no-verify -m "fixture" >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" add README.md >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" commit -q --no-verify -m "fixture" >/dev/null 2>&1 || return 1
     if [ "$branch" != "main" ]; then
-        git -C "$dir" checkout -q -B "$branch" >/dev/null 2>&1 || return 1
+        git -C "${dir:?}" checkout -q -B "$branch" >/dev/null 2>&1 || return 1
     fi
     return 0
 }

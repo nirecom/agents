@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-routing-rank.sh (rules/coding/file-split.md).
 # Cases H6-H9 (TL2): candidate ranking, test-file mode and row order of a batched call.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── H6 ranking: exact > fewer extras > fewer lines > path ascending ────────
 R="$(make_repo)"
 add_test_file "$R" "bin/exact.sh" "a.sh" "scope:common" 40

@@ -9,6 +9,7 @@
 # is now "inconclusive" (exit 5 + a fixed token, #2079 S4), not a die.
 # TL3 gap: a real filesystem crash mid-write (power loss, ENOSPC) is not covered here.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"

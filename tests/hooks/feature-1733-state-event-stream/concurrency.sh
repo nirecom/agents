@@ -7,6 +7,7 @@
 # TL3 gap: real hook firing, network FS O_EXCL, cross-user EPERM; mitigation:
 # bin/check-verification-gate.sh category: hook-registration.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1733-state-event-stream" ] || { echo "run through the feature-1733-state-event-stream entry" >&2; exit 1; }
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 CASE_TAG="conc"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh

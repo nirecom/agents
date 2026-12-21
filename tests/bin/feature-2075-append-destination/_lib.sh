@@ -5,6 +5,8 @@
 # The caller sources tests/lib/harness.sh, sets AGENTS_ROOT and TMPDIR_BASE, and pins
 # WORKFLOW_STATE_DIR / WORKFLOW_PLANS_DIR before sourcing this file.
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "_lib.sh: source only" >&2; exit 1; fi
+
 GROUP_DIR="$AGENTS_ROOT/tests/bin/feature-2075-append-destination"
 HELPER="$AGENTS_ROOT/bin/find-tests-for-source.sh"
 ROUTE_LIB="$AGENTS_ROOT/bin/lib/test-route-destination.sh"
@@ -61,11 +63,11 @@ make_repo() {
     local root tpl="$TMPDIR_BASE/repo-template"
     if [[ ! -d "$tpl" ]]; then
         mkdir -p "$tpl/tests"
-        git -C "$tpl" init -q
-        git -C "$tpl" config core.hooksPath /dev/null
-        git -C "$tpl" config core.autocrlf false
-        git -C "$tpl" config user.email "t@example.com"
-        git -C "$tpl" config user.name "t"
+        git -C "${tpl:?}" init -q
+        git -C "${tpl:?}" config core.hooksPath /dev/null
+        git -C "${tpl:?}" config core.autocrlf false
+        git -C "${tpl:?}" config user.email "t@example.com"
+        git -C "${tpl:?}" config user.name "t"
         rm -rf "$tpl/.git/hooks"
         printf 'init\n' > "$tpl/README.md"
     fi
