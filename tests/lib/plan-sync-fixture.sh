@@ -414,6 +414,14 @@ psf_local_only_plan() {
   psf_commit_file "$1" "$2"
 }
 
+# psf_blob_base <repo> [ref] [web-base] — the commit-pinned URL prefix expected for a plan: <web-base>/<sha>,
+# sha read by plain git from <ref> of <repo> (a bare remote: refs/heads/main; a plans dir: refs/remotes/origin/main).
+# No commit there gives a prefix no real URL has, so a check on it fails instead of passing on an empty SHA.
+psf_blob_base() {
+  printf '%s/%s\n' "${3:-https://github.com/test-owner/test-repo/blob}" \
+    "$(git -C "$1" rev-parse --verify -q "${2:-refs/heads/main}^{commit}" || echo no-such-commit)"
+}
+
 # psf_save_session_cwd <sid> <dir> — session state of <sid> under $WORKFLOW_STATE_DIR whose saved
 # cwd is <dir>, built the way hooks/session-start.js builds it.
 psf_save_session_cwd() {

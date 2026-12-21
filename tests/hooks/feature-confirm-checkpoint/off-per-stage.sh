@@ -1,6 +1,6 @@
 # #2277 per-stage off handling: intent has no off waiver (offWaivable:false), so CONFIRM_INTENT=off
 # no longer skips the dialog; CONFIRM_DETAIL=off still does. #2729: a stage that is not skipped
-# goes to the fail-closed judge, which denies here (no plan file, no presentation receipt).
+# goes to the fail-closed judge, which denies here (no plan file, not presented).
 # T27-T28 repeat the intent/outline pair with plan-step-table unloadable from the hook.
 # Sourced by ../feature-confirm-checkpoint.sh (needs make_bash_json, extract_system_message, extract_decision, clear_markers,
 # confirm_env_root, ISOLATED_CFG_DIR). Each case sets its flag in a per-case .env (#2726/#2729).
@@ -16,9 +16,9 @@ T25_MSG=$(extract_system_message "$T25_OUT")
 if echo "$T25_MSG" | grep -qF "[confirm-skipped"; then
   fail "T25 CONFIRM_INTENT=off — intent must not be skipped: $T25_MSG"
 elif [ "$(extract_decision "$T25_OUT")" = "deny" ]; then
-  pass "T25 CONFIRM_INTENT=off — intent is not skipped; the judge denies (no receipt)"
+  pass "T25 CONFIRM_INTENT=off — intent is not skipped; the judge denies (not presented)"
 else
-  fail "T25 CONFIRM_INTENT=off — expected the judge's deny (no receipt), got: $T25_OUT"
+  fail "T25 CONFIRM_INTENT=off — expected the judge's deny (not presented), got: $T25_OUT"
 fi
 
 T26_JSON=$(make_bash_json "echo \"<<WORKFLOW_CONFIRM_DETAIL>>\"")

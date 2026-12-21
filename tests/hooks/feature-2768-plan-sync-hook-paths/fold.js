@@ -15,8 +15,8 @@ function run(F) {
     const n0 = F.bareCount(repo);
     F.writePlan(repo, a, "a1\n");
     const h1 = F.hookWrite(repo, a, { sid });
-    F.check("H1 first write exit 0 with the blob URL", h1.code === 0 && h1.ctx.includes(F.blobUrl(a)), h1.err || h1.out);
-    const firstUrl = F.blobUrl(a);
+    F.check("H1 first write exit 0 with the blob URL", h1.code === 0 && h1.ctx.includes(F.blobUrl(repo, a)), h1.err || h1.out);
+    const firstUrl = F.blobUrl(repo, a);
     F.writePlan(repo, a, "a2\n");
     const h1b = F.hookWrite(repo, a, { sid });
     F.check("H1 second write exit 0", h1b.code === 0, h1b.err);
@@ -38,7 +38,7 @@ function run(F) {
     const h3 = hook(F, repo, "Bash", { command: assembleCmd(F, repo, o) }, { sid });
     F.writePlan(repo, o, "o2\n");
     const h3b = hook(F, repo, "Bash", { command: assembleCmd(F, repo, o) }, { sid });
-    F.check("H3 assemble runs exit 0 and show the outline URL", h3.code === 0 && h3b.code === 0 && h3b.ctx.includes(F.blobUrl(o)), h3b.err || h3b.out);
+    F.check("H3 assemble runs exit 0 and show the outline URL", h3.code === 0 && h3b.code === 0 && h3b.ctx.includes(F.blobUrl(repo, o)), h3b.err || h3b.out);
     F.check("H3 two assemble runs in the turn -> still one commit", F.bareCount(repo) === n0 + 1, F.bareCount(repo) - n0);
     F.check("H3 outline latest content", F.showAt(repo, "refs/heads/main", o) === "o2", F.showAt(repo, "refs/heads/main", o));
 
@@ -46,8 +46,9 @@ function run(F) {
     const abs = F.absOf(repo, a);
     const pub = F.ps().publishedBlobUrl(repo.dir, abs, F.allowLocal);
     const link = require(path.join(F.ROOT, "hooks", "lib", "plan-link")).linkForFile(abs, { plansDir: repo.dir });
-    F.check("H4 publishedBlobUrl after replacement is the first URL", pub === firstUrl, pub);
-    F.check("H4 linkForFile after replacement is the first URL", link && link.url === firstUrl, JSON.stringify(link));
+    const now = F.blobUrl(repo, a);
+    F.check("H4 publishedBlobUrl after replacement names the replacing commit", pub === now && now !== firstUrl, pub);
+    F.check("H4 linkForFile after replacement names the replacing commit", link && link.url === now, JSON.stringify(link));
   });
 }
 
@@ -63,8 +64,10 @@ function runMulti(F) {
     const n0 = F.bareCount(repo);
     for (const [rel, body] of [[a, "a1\n"], [o, "o1\n"], [pr, "p1\n"]]) F.writePlan(repo, rel, body);
     const h = multi();
-    F.check("H9 exit 0 with both blob URLs in the context", h.code === 0 && h.ctx.includes(F.blobUrl(a)) && h.ctx.includes(F.blobUrl(o)), h.err || h.ctx);
-    F.check("H9 the progress file gets no plan link", !h.ctx.includes(F.blobUrl(pr)), h.ctx);
+    // Each URL is pinned to the push of its own file, which the next file's push then replaces: judge what it opens.
+    const opens = (rel, want) => { const sha = F.blobShaIn(h.ctx, rel); return Boolean(sha) && F.showAt(repo, sha, rel) === want; };
+    F.check("H9 exit 0 with both blob URLs in the context", h.code === 0 && opens(a, "a1") && opens(o, "o1"), h.err || h.ctx);
+    F.check("H9 the progress file gets no plan link", F.blobShaIn(h.ctx, pr) === null, h.ctx);
     F.check("H9 one call -> one commit", F.bareCount(repo) === n0 + 1, F.bareCount(repo) - n0);
     for (const [rel, want] of [[a, "a1"], [o, "o1"], [pr, "p1"]]) {
       F.check(`H9 ${rel} on main`, F.showAt(repo, "refs/heads/main", rel) === want, F.showAt(repo, "refs/heads/main", rel));

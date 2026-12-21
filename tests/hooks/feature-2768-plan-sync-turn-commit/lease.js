@@ -35,7 +35,7 @@ function runRace(F) {
     const r = F.writeSync(repo, a, "a2\n", { turn });
     const Z = F.bareTip(repo);
     F.check("L4 the race fired during the write", !armed(), "injection never ran");
-    F.check("L4 pushed with the blob URL", r.status === "pushed" && r.url === F.blobUrl(a), JSON.stringify(r));
+    F.check("L4 pushed with the blob URL", r.status === "pushed" && r.url === F.blobUrl(repo, a), JSON.stringify(r));
     F.check("L4 the retry fetched", F.sshCalls("git-upload-pack") > up, "no fetch");
     F.check("L4 two receive-packs: the missed lease, then the append", F.sshCalls("git-receive-pack") - rp === 2, F.sshCalls("git-receive-pack") - rp);
     const fp = F.firstParentLog(repo, 10);
@@ -87,7 +87,7 @@ function run(F) {
     F.check("L1 B pushed Y on X", rb.status === "pushed" && F.parentsOf(repo, Y)[0] === X, JSON.stringify(rb));
     const r = F.writeSync(repo, a, "a2\n", { turn });
     const Z = F.bareTip(repo);
-    F.check("L1 pushed", r.status === "pushed" && r.url === F.blobUrl(a), JSON.stringify(r));
+    F.check("L1 pushed", r.status === "pushed" && r.url === F.blobUrl(repo, a), JSON.stringify(r));
     F.check("L1 Z appended on Y", F.parentsOf(repo, Z)[0] === Y && F.bareCount(repo) === n0 + 3, `${F.parentsOf(repo, Z)} count=${F.bareCount(repo)}`);
     F.check("L1 X and Y both survive", F.isAncestor(repo, X, Z) && F.isAncestor(repo, Y, Z), "lost history");
     F.check("L1 B's content kept", F.showAt(repo, Z, bRel) === "from B", F.showAt(repo, Z, bRel));
@@ -107,7 +107,7 @@ function run(F) {
     F.check("L2 precondition: second write replaced X0", F.bareCount(repo) === n0 + 1 && F.bareTip(repo) !== X0, F.bareCount(repo));
     F.git(repo.dir, ["update-ref", "refs/remotes/origin/main", X0]);
     const r = F.writeSync(repo, a, "a3\n", { turn });
-    F.check("L2 pushed", r.status === "pushed" && r.url === F.blobUrl(a), JSON.stringify(r));
+    F.check("L2 pushed", r.status === "pushed" && r.url === F.blobUrl(repo, a), JSON.stringify(r));
     F.check("L2 still one commit on P", F.bareCount(repo) === n0 + 1 && F.parentsOf(repo, F.bareTip(repo))[0] === P,
       `count=${F.bareCount(repo)} parents=${F.parentsOf(repo, F.bareTip(repo))}`);
     F.check("L2 latest content", F.showAt(repo, "refs/heads/main", a) === "a3", F.showAt(repo, "refs/heads/main", a));

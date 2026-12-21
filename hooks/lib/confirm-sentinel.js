@@ -27,7 +27,7 @@ function parseSentinel(command) {
 }
 
 // The release's USER_VERIFIED sentinel (reason-bearing form only), checked by confirm-checkpoint
-// against the PR presentation (#2935 S10). Kept apart from parseSentinel, which answers CONFIRM only.
+// against the PR head (#2935). Kept apart from parseSentinel, which answers CONFIRM only.
 const USER_VERIFIED_COMMAND_RE = unanchoredEcho(sentinelPatterns.USER_VERIFIED_RE_DQ);
 
 const STANDALONE_ECHO = [

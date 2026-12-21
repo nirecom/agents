@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 // bin/pr-link --session <sid> [--cwd <dir>]
-// Prints the release PR's URL line `pr: <url> (#<N> <headSha7>)` and records the user_verification
-// presentation (hooks/lib/pr-link.js presentPr, #2935 S9). The model closes the GA-3 turn on that
-// line; the Stop hook turns the record into the receipt USER_VERIFIED is checked against. One forge
-// read for the PR head; no browser is opened.
+// Prints the release PR's URL line `pr: <url> (#<N> <headSha7>)` (hooks/lib/pr-link.js presentPr).
+// The model closes the GA-3 turn on that line. One forge read for the PR head.
 // Exit: always 0. On any failure (no session id, no open PR, a forge failure) it prints one reason
-// line instead of the URL line and records nothing, so a dispatcher step never aborts on it (R7).
+// line instead of the URL line, so a dispatcher step never aborts on it.
 "use strict";
 const path = require("path");
 
@@ -33,7 +31,7 @@ let result;
 try {
   const args = parseArgs(process.argv.slice(2));
   const { presentPr } = require(path.join(__dirname, "..", "hooks", "lib", "pr-link.js"));
-  result = presentPr({ sid: args.session || "", cwd: args.cwd, writer: "pr-link" });
+  result = presentPr({ sid: args.session || "", cwd: args.cwd });
 } catch (_) {
   result = { ok: false, reason: "the PR could not be presented" };
 }

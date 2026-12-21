@@ -211,7 +211,6 @@ echo "=== H9: Bash command that only mentions assemble-mandatory.sh -> no push, 
 SPS_H9_BARE="$PSF_ROOT/h9-bare.git"; psf_make_bare "$SPS_H9_BARE"
 SPS_H9="$PSF_ROOT/h9-plans"
 SPS_H9_SCRIPT="$(psf_np "$SCRIPT_CHECKOUT_ROOT/skills/_shared/assemble-mandatory.sh")"
-SPS_H9_URL="https://github.com/test-owner/test-repo/blob/main/s2513h9-outline.md"
 # sps_h9_json <verb...> — PostToolUse Bash payload "<verb...> <script> --source-kind intent <src> <draft> <dest>".
 sps_h9_json() {
   psf_timeout 30 node -e '
@@ -232,7 +231,7 @@ if psf_make_provisioned "$SPS_H9" "$PSF_ORIGIN_E2E" >/dev/null 2>&1; then
   if [ ! -s "$GIT_SSH_STUB_LOG" ]; then pass "H9 cat form -> remote never contacted"
   else fail "H9 cat form -> remote never contacted — ssh stub log: $(tr '\n' ' ' < "$GIT_SSH_STUB_LOG")"; fi
   WORKFLOW_PLANS_DIR="$SPS_H9" PLAN_SYNC_REMOTE_URL="$PSF_ORIGIN_E2E" sps_run_hook "$(sps_h9_json bash)"
-  sps_expect_ctx_url "H9 positive control: bash <script> ... <dest> -> blob URL in additionalContext" "$SPS_H9_URL" "$SPS_H9"
+  sps_expect_ctx_url "H9 positive control: bash <script> ... <dest> -> blob URL in additionalContext" "$(psf_blob_base "$SPS_H9_BARE")/s2513h9-outline.md" "$SPS_H9"
   SPS_H9_GOT="$(git -C "$SPS_H9_BARE" show refs/heads/main:s2513h9-outline.md 2>&1)"
   if [ "$SPS_H9_GOT" = "h9 outline" ]; then pass "H9 positive control: bare main holds the dest content"
   else fail "H9 positive control: bare main holds the dest content — got=$SPS_H9_GOT"; fi
@@ -279,14 +278,13 @@ else
   WORKFLOW_PLANS_DIR="$SPS_H8B" PLAN_SYNC_REMOTE_URL="$PSF_ORIGIN_E2E" \
     sps_run_hook "$(psf_write_json "$SPS_H8B/s2513h8b-detail.md" test-sid-h8b "$PSF_PROJECT")"
   sps_expect_ctx_url "H8b positive control: extra link removed (nlink 1) -> blob URL in additionalContext" \
-    "https://github.com/test-owner/test-repo/blob/main/s2513h8b-detail.md" "$SPS_H8B"
+    "$(psf_blob_base "$SPS_H8B_BARE")/s2513h8b-detail.md" "$SPS_H8B"
   unset GIT_SSH_COMMAND GIT_SSH_VARIANT GIT_SSH_STUB_BARE GIT_SSH_STUB_LOG
 fi
 
 # ── A1-A6, A8: edit-write tool class (Edit, MultiEdit, editFiles, NotebookEdit) ──
 # Provisioned repo whose origin is the ssh stub, so a sync is observed as the bare
 # remote's main:<rel>, not only as a breadcrumb line.
-SPS_EW_BLOB="https://github.com/test-owner/test-repo/blob/main"
 
 # sps_ew_json <tool_name> <tool_input JSON> [tool_response JSON] — PostToolUse payload.
 sps_ew_json() {
@@ -297,13 +295,13 @@ process.stdout.write(JSON.stringify({ tool_name: tool, tool_input: JSON.parse(in
     "$1" "$2" "${3:-}" "$PSF_PROJECT"
 }
 
-# sps_ew_expect_synced <name> <bare> <rel> <want-content> — bare main:<rel> == want + blob URL breadcrumb.
+# sps_ew_expect_synced <name> <bare> <rel> <want-content> [ref] — bare main:<rel> == want + blob URL at <ref> (main).
 sps_ew_expect_synced() {
   local name="$1" bare="$2" rel="$3" want="$4" got
   got="$(git -C "$bare" show "refs/heads/main:$rel" 2>&1)"
   if [[ "$got" == "$want" ]]; then pass "$name — bare main:$rel holds the post-edit content"
   else fail "$name — bare main:$rel holds the post-edit content — got=$(printf '%q' "$got") msg=$(printf '%q' "$HOOK_MSG")"; fi
-  sps_expect_ctx_url "$name — additionalContext carries the blob URL" "$SPS_EW_BLOB/$rel" "$SPS_EW"
+  sps_expect_ctx_url "$name — additionalContext carries the blob URL" "$(psf_blob_base "$bare" "${5:-}")/$rel" "$SPS_EW"
 }
 
 SPS_EW_BARE="$PSF_ROOT/ew-bare.git"; psf_make_bare "$SPS_EW_BARE"
@@ -349,7 +347,7 @@ if psf_make_provisioned "$SPS_EW" "$PSF_ORIGIN_E2E" >/dev/null 2>&1; then
   printf 'a3 edits outline\n' > "$SPS_EW/s2513a3e-outline.md"
   WORKFLOW_PLANS_DIR="$SPS_EW" PLAN_SYNC_REMOTE_URL="$PSF_ORIGIN_E2E" \
     sps_run_hook "$(sps_ew_json editFiles "$(printf '{"edits":[{"path":"%s"},{"path":"%s"}]}' "$SPS_EW/s2513a3e-intent.md" "$SPS_EW/s2513a3e-outline.md")")"
-  sps_ew_expect_synced "A3b editFiles edits[0].path" "$SPS_EW_BARE" "s2513a3e-intent.md" "a3 edits intent"
+  sps_ew_expect_synced "A3b editFiles edits[0].path" "$SPS_EW_BARE" "s2513a3e-intent.md" "a3 edits intent" "refs/heads/main~1"
   sps_ew_expect_synced "A3c editFiles edits[1].path" "$SPS_EW_BARE" "s2513a3e-outline.md" "a3 edits outline"
   unset GIT_SSH_COMMAND GIT_SSH_VARIANT GIT_SSH_STUB_BARE GIT_SSH_STUB_LOG
 else

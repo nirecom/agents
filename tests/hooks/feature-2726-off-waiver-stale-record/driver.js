@@ -24,7 +24,7 @@ if (process.argv[2] === "--inproc") {
   process.exit(0);
 }
 
-const R = require("../feature-2729-presentation-receipt/fixture");
+const R = require("../../lib/plan-gate-driver-fixture");
 const { F, check, show } = R;
 const PCAS = require("../../lib/pre-confirm-audit-settle");
 const WS = require(path.join(R.ROOT, "hooks/workflow-state"));
@@ -41,7 +41,7 @@ const SENT = { clarify_intent: "WORKFLOW_CONFIRM_INTENT", outline: "WORKFLOW_CON
 // session(step, status, record) -> sid: every earlier step complete (gated ones approved at the
 // current sha), `step` at `status`, its own approval absent ("none") or a stale confirm-sentinel hash.
 function session(step, status, record) {
-  const sid = R.uuidSid(2726);
+  const sid = R.uuidSid();
   const steps = {};
   const approvals = [];
   const last = ORDER.indexOf(step);
@@ -106,7 +106,7 @@ function modeOffStale() {
     const cur = session(step, "pending", "stale");
     const g = nextStep(cfg, cur, ["--gate"]);
     check(`${step} off + stale record: next-step --gate proceeds`, g.GATE_ACTION === "proceed", g._d);
-    const e = R.echo(cur, STAGE_OF[step], { cfg });
+    const e = R.echo(cur, STAGE_OF[step], cfg);
     check(`${step} off + stale record: confirm-checkpoint emits [confirm-skipped`, e.skipped, show({ rc: e.rc, json: e.json }));
   }
 }
@@ -125,8 +125,8 @@ function modeOnNone() {
       ns.REASON === "awaiting-plan-approval: " + step && (ns.NEXT_HINT || "").includes(SENT[step]), ns._d);
     const g = nextStep(cfg, cur, ["--gate"]);
     check(`${step} on + no record: next-step --gate asks`, g.GATE_ACTION === "ask", g._d);
-    const e = R.echo(cur, STAGE_OF[step], { cfg });
-    check(`${step} on + no record: confirm-checkpoint goes to the judge (not skipped)`, e.rc === 0 && !e.skipped, show({ rc: e.rc, json: e.json }));
+    const e = R.echo(cur, STAGE_OF[step], cfg);
+    check(`${step} on + no record: confirm-checkpoint goes to the judge (not skipped, not presented: denied)`, e.rc === 0 && !e.skipped && e.denied, show({ rc: e.rc, json: e.json }));
   }
 }
 
@@ -147,22 +147,18 @@ function modeIntent() {
   const cur = session("clarify_intent", "pending", "stale");
   const g = nextStep(cfg, cur, ["--gate"]);
   check("intent off + stale record: next-step --gate asks", g.GATE_ACTION === "ask", g._d);
-  const e = R.echo(cur, "intent", { cfg });
-  check("intent off + stale record: confirm-checkpoint goes to the judge (not skipped)", e.rc === 0 && !e.skipped, show({ rc: e.rc, json: e.json }));
-  // Positive path: the judge is reachable, not a dead end. The intent's plan presentation turn makes the
-  // Stop hook write the receipt; the echo then reaches the dialog and spends the receipt.
+  const e = R.echo(cur, "intent", cfg);
+  check("intent off + stale record: confirm-checkpoint goes to the judge (not skipped, not presented: denied)", e.rc === 0 && !e.skipped && e.denied, show({ rc: e.rc, json: e.json }));
+  // Positive path: the judge is reachable, not a dead end. Stop asks for the sentinel on the presented
+  // intent although CONFIRM_INTENT is off, and the echo then reaches the dialog.
   const pos = session("clarify_intent", "pending", "stale");
-  // #2961: the turn is a plan presentation turn only once the intent's pre-confirm audit is settled.
   PCAS.trySettle(pos, "intent", "CONTINUE");
-  const lines = R.linesFor(pos, "intent");
-  // #2935: the turn also stands for bin/plan-link having run, so it writes the presentation record.
-  const tp = R.presentTurn({ sid: pos }, ["intent"], "Here is the intent.\n\n" + lines.urlLine, { record: true });
-  const st = R.stop(pos, tp, { cfg });
-  check("intent off + stale record: the plan presentation turn makes Stop continue and write the receipt",
-    st.continued && R.receiptExists(pos, "clarify_intent"), show({ rc: st.rc, out: st.out, receipt: R.readReceiptRaw(pos, "clarify_intent") }));
-  const ep = R.echo(pos, "intent", { cfg, transcriptPath: tp });
-  check("intent off + stale record: after the presentation the echo reaches the dialog", ep.dialog, show({ rc: ep.rc, json: ep.json }));
-  check("intent off + stale record: the passing echo spends the intent receipt", !R.receiptExists(pos, "clarify_intent"), show(R.readReceiptRaw(pos, "clarify_intent")));
+  const st = R.stop(pos, "Here is the intent.\n\n" + R.linesFor(pos, "intent").line, cfg);
+  check("intent off + stale record: the presentation makes Stop ask for the sentinel",
+    st.blocked && R.stageOf(pos, "intent") === "sentinel-asked", show({ rc: st.rc, out: st.out, stage: R.stageOf(pos, "intent") }));
+  const ep = R.echo(pos, "intent", cfg);
+  check("intent off + stale record: after the presentation the echo reaches the dialog",
+    ep.dialog && R.stageOf(pos, "intent") === "dialog-reached", show({ rc: ep.rc, json: ep.json }));
 }
 
 const MODES = { "off-stale": modeOffStale, "on-none": modeOnNone, intent: modeIntent };

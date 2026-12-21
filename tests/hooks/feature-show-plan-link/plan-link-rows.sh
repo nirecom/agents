@@ -5,7 +5,6 @@
 
 SPR_BARE="$PSF_ROOT/pr-bare.git"
 SPR="$PSF_ROOT/pr-plans"
-SPR_BLOB="https://github.com/test-owner/test-repo/blob/main"
 SPR_GL_PROJ="$PSF_ROOT/pr-gl-proj"
 
 # spr_run <rel> <sid> [cwd] — Write hook run against $SPR; an empty sid / cwd leaves the field out.
@@ -58,7 +57,7 @@ if psf_make_bare "$SPR_BARE" && psf_make_provisioned "$SPR" "$PSF_ORIGIN_E2E" >/
   echo "=== R1: match and sent -> URL + local path on one line, no systemMessage ==="
   printf 'r1 body\n' > "$SPR/sprok-intent.md"
   spr_run sprok-intent.md sprok "$PSF_PROJECT"
-  sps_expect_ctx_url "R1 match: additionalContext line carries the URL and the local path" "$SPR_BLOB/sprok-intent.md" "$SPR"
+  sps_expect_ctx_url "R1 match: additionalContext line carries the URL and the local path" "$(psf_blob_base "$SPR_BARE")/sprok-intent.md" "$SPR"
   spr_expect_record "R1 match: record matches the destination host" "$SPR" sprok-intent.md "$PSF_ORIGIN_E2E" match
   if [ "$(spr_bare_show sprok-intent.md)" = "r1 body" ]; then pass "R1 match: destination holds the plan"
   else fail "R1 match: destination holds the plan — got=$(printf '%q' "$(spr_bare_show sprok-intent.md)")"; fi
@@ -94,7 +93,7 @@ if psf_make_bare "$SPR_BARE" && psf_make_provisioned "$SPR" "$PSF_ORIGIN_E2E" >/
   else fail "R4 precondition: the plan is at the destination — got=$(printf '%q' "$(spr_bare_show sprblk-intent.md)")"; fi
   psf_record_block "$SPR" sprblk-intent.md
   spr_run sprblk-intent.md sprblk "$PSF_PROJECT"
-  SPR_LINE="$(sps_ctx_line "$SPR_BLOB/sprblk-intent.md")"
+  SPR_LINE="$(sps_ctx_line "$(psf_blob_base "$SPR_BARE")/sprblk-intent.md")"
   if [ -n "$SPR_LINE" ] && sps_has_dir "$SPR_LINE" "$SPR"; then pass "R4 no record, identical: line carries the URL and the local path"
   else fail "R4 no record, identical: line carries the URL and the local path — ctx=$(printf '%q' "$HOOK_CTX")"; fi
   sps_expect_msg_has "R4 no record, identical: systemMessage reports the record failure" "[plan-file] " "[plan-sync] internal-error"

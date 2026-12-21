@@ -16,16 +16,12 @@ CPA-2's plan-link line belongs to the plan presentation turn — the turn in whi
 Each plan step's gate sets the duty. OFF: write the line as-is once inside the summary of the plan presentation turn.
 ON / ERROR: end the last text block of the plan presentation turn with the plan-link lines, with no text after them; CPA-3 decides whether the turn then closes.
 When this environment can publish the plan but the line has no URL, publish it first (rewrite it through the Write or Edit tool so plan-sync runs), then present it.
-In a turn that did not write the plan, run `node "$AGENTS_MAIN_ROOT/bin/plan-link" --step <step>` in that turn and write its output as-is; a line copied from an earlier turn records no presentation.
+In a turn that did not write the plan, run `node "$AGENTS_MAIN_ROOT/bin/plan-link" --step <step>` in that turn and write its output as-is; never copy a line from an earlier turn.
 Never hand the plan over with `SendUserFile`.
 Never copy the blob URL into a PR body, `history.md`, `CHANGELOG.md`, or a public issue — the plan repo is private; leak guard: `docs/architecture/claude-code/plan-sync.md`.
-Enforcement (Stop): `stop-confirm-plan-guard.js` reads each stage's gate and readiness and blocks a plan presentation turn that wrote a plan without its line, a link line of an unapproved stage followed by other text, or an unpublished plan where a URL can be made.
-`stop-confirm-plan-guard.js` records a presentation receipt only for a turn it lets through that closes on the link lines; a blocked turn records none and keeps earlier receipts.
-When the transcript tail is undecidable, it records each stage the final message closes on, never blocks, and tells the user which stages got no receipt.
-It sends the `[confirm-plan] continue:` prompt at most once per receipt, also when the presentation followed a Stop block.
-Enforcement (PreToolUse): `confirm-checkpoint.js` passes a CONFIRM echo to the dialog only when the presentation receipt matches the plan's current path, link, and content, and spends the receipt.
-On a mismatch, or when it cannot verify, it denies and asks you to present the plan again; there is no cap.
-When the Stop hook left no receipt, `confirm-checkpoint.js` records it from the previous turn only when that turn passes the same presentation check; otherwise the deny names a possible Stop timeout.
+While a ready stage waits for approval, a turn that does not show the plan's present version gets one `[confirm-plan] continue:` prompt with the line to write.
+A turn that shows it gets one `[confirm-plan] continue:` prompt for the CONFIRM echo alone; any later edit of the plan makes the line out of date.
+When a prompt did not help or the state cannot be judged, the user gets a notice with the line instead, and `confirm-checkpoint.js` denies an echo no prompt asked for.
 
 **CPA-3 — Gate check (`next-step --gate`).**
 Run the standalone command `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --gate` and follow the `GATE_ACTION` line of its stdout.
@@ -35,11 +31,12 @@ Never interpret ON/OFF yourself, and never read `GATE_ACTION` as a different val
 - `proceed`: take the caller's OFF branch (plan steps: print a one-paragraph prose summary, then proceed; the summary carries the CPA-2 plan-link line once). When `GATE_HINT` carries a warning sentence (e.g. a failed scope-change check), relay it to the user in that summary.
 - `ask`: when `GATE_HINT` names a scope change or carries a warning, show it to the user first; then take the caller's ON branch (plan steps: the sentinel procedure below; write-tests / write-code / update-docs / worktree-start: the skill's own ON branch — a pre-action gate asks via `AskUserQuestion`, a post-action gate presents the result and continues). <!-- askuser-none -->
   - Plan steps follow the three bullets below with no `AskUserQuestion` call; `<STAGE>` = `INTENT` / `OUTLINE` / `DETAIL` per the caller. <!-- askuser-none -->
-  - Presentation: end the final body text with "The approval dialog follows once this presentation is recorded; if it does not appear, reply once you have reviewed the plan." and then the CPA-2 plan-link line as the last line, then close the turn.
+  - Presentation: end the final body text with "The approval dialog follows; if it does not appear, reply once you have reviewed the plan." and then the CPA-2 plan-link line as the last line, then close the turn.
   - On `REASON` `pre-confirm-audit:cap-reached`: write in the presentation and in the CONFIRM echo summary that the Allow also accepts audit `<run-id>`.
-  - CONFIRM echo (main path): when the turn end is blocked with a `[confirm-plan] continue:` prompt, emit only `echo "<<WORKFLOW_CONFIRM_{STAGE}: {one-line summary}>>"` as your next message.
-  - CONFIRM echo (fallback): when no prompt came, let the turn close and wait for the user's reply; on a change request, revise and loop back to CPA-1, otherwise emit only that echo in the next turn.
-  - Denied echo: present the plan again as the deny reason says and close the turn; when the turn end then returns a `[confirm-plan] continue:` prompt, emit only the echo as your next message, otherwise echo after the user's reply.
+  - CONFIRM echo (main path): when a `[confirm-plan] continue:` prompt asks for the echo, run only `echo "<<WORKFLOW_CONFIRM_{STAGE}: {one-line summary}>>"` with the Bash tool as your next action, not as reply text (reply text does not open the approval dialog).
+  - CONFIRM echo (fallback): when no prompt came, let the turn close and wait for the user's reply; on a change request, revise and loop back to CPA-1, otherwise present the plan again and close the turn.
+  - Under `WORKFLOW_OFF` no prompt comes: echo after the user's reply.
+  - Denied echo: do what the deny reason says, then close the turn; echo again only on the next `[confirm-plan] continue:` prompt that asks for it.
   - Next response: **Allow** → run the caller's completion, then co-emit the caller's next tool_use (Skill or Bash) in the same turn; **Deny** → the turn stops, so wait for the user's revision instructions.
   - When the Allow's result carries `acceptance NOT recorded`, relay that line to the user.
   - `confirm-checkpoint.js` (PreToolUse) surfaces the dialog; `stop-confirm-plan-guard.js` (Stop, Layer 2) blocks the turn when no stage-valid follow-up comes after the Allowed echo's result in that same turn.

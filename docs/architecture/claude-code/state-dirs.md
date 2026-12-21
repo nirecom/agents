@@ -102,7 +102,6 @@ guard refuse every model write there without touching the artifact workflow.
 | `sweep-plans-gate.tsv` | `bin/sweep-plans/gate-artifact.js` (pass 1 of `--include-plan-and-user-requested`) | The same script in pass 2, which consumes it |
 | `prompt-turn.json` | `hooks/user-prompt-submit-turn-id.js` via `hooks/lib/prompt-turn-id.js` (unlink, then temp file + rename, once per user prompt) | `hooks/show-plan-link.js` (plan-sync's turn commit, [plan-sync/turn-commit.md](plan-sync/turn-commit.md)) |
 | `issue-title.json` (in `<first_session_id>.control/`, shared by the chain) | `hooks/user-prompt-submit-issue-title.js` (temp file + rename) | The same hook only (last emitted title, title and failure caches) |
-| `presentation-receipt-log.jsonl` | `hooks/lib/presentation-receipt.js` (one line per receipt write and consume) | `confirm-checkpoint.js` (the `no-receipt` finding's diagnostic) |
 
 Named exceptions:
 
@@ -341,12 +340,10 @@ renaming it needs a migration. Rule:
   cleaned up automatically. Before #3205 the sweep read such a record as an
   expired state and deleted it, so `/migrate` asked for the migration again. A
   `.json` whose stem is not a session id (a sidecar such as
-  `<sid>.confirm-plan-receipt-<member>.json`, or the presentation record
-  `<sid>.presentation-record-<member>.json` of `hooks/lib/presentation-record.js`, #2935) is never read as state: it is kept
+  `<sid>.presentation-state-<member>.json` of `hooks/lib/presentation-state.js`, #2935) is never read as state: it is kept
   while `<owner>.json` exists (owner = the stem before the first dot), and
   removed after 30 days by mtime otherwise. A record meant to last therefore
-  keeps a dot out of its name: with a dot it falls under this mtime rule. Before #2804 a SessionStart in any
-  session, a subagent compact included, deleted a live presentation receipt.
+  keeps a dot out of its name: with a dot it falls under this mtime rule.
 - `zombie-cleanup` removes regular files directly under `<wf>/worker-logs/`
   older than 30 days. It uses `lstat`: a symlinked `worker-logs` or entry is
   never followed, and subdirectories and the directory itself are kept.

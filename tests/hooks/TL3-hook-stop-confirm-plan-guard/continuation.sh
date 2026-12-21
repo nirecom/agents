@@ -6,7 +6,7 @@
 
 echo ""
 echo "=== TL3: #2650 same-turn continuation — Stop block, echo, checkpoint pass, approval sha ==="
-# A session at outline (intent approved, plan on disk, a turn marker). The reply ends on the
+# A session at outline (intent approved, plan on disk, its audit settled). The reply ends on the
 # plan-link line; the first Stop blocks with the continuation reason, the model echoes
 # CONFIRM_OUTLINE in the same turn, confirm-checkpoint passes it, workflow-mark records the
 # approval, and the recorded sha equals the presented plan's sha.
@@ -41,9 +41,11 @@ SCP_PRE_JS="$(node_path "$SCP_BASE/pre-recorder.js")"
 SCP_CC_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/confirm-checkpoint.js")"
 SCP_WM_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-mark.js")"
 SCP_WRAP_C="$(node_path "$SCP_BASE/hook-recorder.js")"
+SCP_TURN_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/user-prompt-submit-turn-id.js")"
 cat > "$SCP_REPO_C/.claude/settings.json" <<SETTINGS_EOF
 {
   "hooks": {
+    "UserPromptSubmit": [ { "hooks": [ { "type": "command", "command": "node \"$SCP_TURN_JS\"", "timeout": 20 } ] } ],
     "Stop": [ { "hooks": [ { "type": "command", "command": "node \"$SCP_WRAP_C\"", "timeout": 30 } ] } ],
     "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \"$SCP_PRE_JS\" \"$SCP_CC_JS\" \"$(node_path "$SCP_LOG_CP")\"", "timeout": 20 } ] } ],
     "PostToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \"$SCP_WM_JS\"", "timeout": 20 } ] } ]
@@ -64,7 +66,6 @@ const root = process.argv[1];
 const X = require(root + "/tests/hooks/feature-2650-confirm-continuation/fixture");
 const { computeArtifactSha } = require(root + "/hooks/workflow-state/completion-approval");
 const s = X.sessionAt("outline");
-X.turnMarker(s.sid, "outline", s.plan);
 process.stdout.write([s.sid, s.line, computeArtifactSha(s.sid, "outline") || ""].join("\t"));
 ' 2>&1)"
 IFS=$'\t' read -r SCP_C_SID SCP_C_LINE SCP_C_SHA <<< "$SCP_C_SETUP"
@@ -105,7 +106,7 @@ else
     SCP_C_ST="$(scp_log_field "$SCP_LOG_C" 0 status)"
     SCP_C_ACT="$(scp_log_field "$SCP_LOG_C" 0 active)"
     SCP_C_REASON="$(scp_log_field "$SCP_LOG_C" 0 reason)"
-    if [[ "$SCP_C_ACT" == "false" && "$SCP_C_ST" == "2" && "$SCP_C_REASON" == *"[confirm-plan] continue:"* ]]; then
+    if [[ "$SCP_C_ACT" == "false" && "$SCP_C_ST" == "2" && "$SCP_C_REASON" == *"[confirm-plan]"*WORKFLOW_CONFIRM_OUTLINE* ]]; then
         pass "SCP-C1a. the plan presentation turn's first Stop blocks with the continuation reason"
     else
         fail "SCP-C1a. continuation block — active=$SCP_C_ACT status=$SCP_C_ST reason=$SCP_C_REASON claude rc=$SCP_C_RC output: $SCP_C_OUT"

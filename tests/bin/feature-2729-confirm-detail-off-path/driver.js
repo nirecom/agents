@@ -6,7 +6,7 @@
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-const R = require("../../hooks/feature-2729-presentation-receipt/fixture");
+const R = require("../../lib/plan-gate-driver-fixture");
 const { F, check, show } = R;
 const WS = require(path.join(R.ROOT, "hooks/workflow-state"));
 const PCAS = require("../../lib/pre-confirm-audit-settle");
@@ -17,7 +17,7 @@ const STAGE_OF = { clarify_intent: "intent", outline: "outline", detail: "detail
 // session(record) -> sid at detail (pending), earlier gated steps approved; detail's own approval
 // absent ("none") or a stale confirm-sentinel hash ("stale").
 function session(record) {
-  const sid = R.uuidSid(2729);
+  const sid = R.uuidSid();
   const steps = {};
   const approvals = [];
   ORDER.forEach((s) => { steps[s] = s === "detail" ? "pending" : "complete"; });
@@ -56,24 +56,12 @@ function nextStep(cfgDir, sid, args, exported) {
 // showPlanLink(cfgDir, sid, abs) -> parsed PostToolUse output of the detail Write.
 function showPlanLink(cfgDir, sid, abs) {
   const input = { tool_name: "Write", tool_input: { file_path: abs }, tool_response: { success: true }, session_id: sid, hook_event_name: "PostToolUse" };
-  const r = spawnSync(process.execPath, [path.join(R.ROOT, "hooks/show-plan-link.js")], {
-    input: JSON.stringify(input), env: R.envFor({ cfg: cfgDir }), encoding: "utf8", timeout: 60000, cwd: R.TDIR,
-  });
-  let json = {};
-  try { json = JSON.parse(r.stdout || "{}"); } catch (_) { json = { unparsed: r.stdout }; }
-  const ctx = (json.hookSpecificOutput && json.hookSpecificOutput.additionalContext) || "";
-  return { rc: r.status, ctx, json };
+  const { rc, json } = R.runHook("hooks/show-plan-link.js", input, cfgDir);
+  return { rc, ctx: (json.hookSpecificOutput || {}).additionalContext || "", json };
 }
 
-// The detail Write turn whose summary carries the link mid-text and ends in prose.
-function summaryTurn(sid, l) {
-  const closing = `Detail plan written. Summary of the steps:\n\n- step 1\n- step 2\n\n${l.urlLine}\n\nCONFIRM_DETAIL is off, so I continue to the tests next.`;
-  return R.writeTranscript(sid, [
-    R.U("write the detail plan", `u-prompt-${sid.slice(0, 8)}`),
-    R.A("a-w1", R.W(l.plan, "w1")), R.TR("w1", "u-tr1"),
-    R.A("a-anchor", R.T(closing)),
-  ]);
-}
+// The detail Write turn's summary: the plan line mid-text, prose at the end.
+const summaryOf = (l) => `Detail plan written. Summary of the steps:\n\n- step 1\n- step 2\n\n${l.line}\n\nCONFIRM_DETAIL is off, so I continue to the tests next.`;
 
 function offPath(record) {
   const cfg = R.cfg({ CONFIRM_DETAIL: "off" });
@@ -89,9 +77,13 @@ function offPath(record) {
   check(`${tag}: 2. show-plan-link gives the OFF wording (no end-of-turn duty)`,
     !/End this turn's last text block/.test(sp.ctx) && /summary/i.test(sp.ctx), sp.ctx);
 
-  const st = R.stop(sid, summaryTurn(sid, l), { cfg });
+  const st = R.stop(sid, summaryOf(l), cfg);
   check(`${tag}: 3. Stop with the link mid-summary does not block`, st.rc === 0 && !st.blocked, show({ rc: st.rc, out: st.out, err: st.err }));
-  check(`${tag}: 3. Stop writes no presentation receipt`, !R.receiptExists(sid, "detail"), show(R.readReceiptRaw(sid, "detail")));
+  check(`${tag}: 3. Stop records no presentation`, R.stageOf(sid, "detail") === "none", R.stageOf(sid, "detail"));
+  // Control: the same stop with the flag on is a presentation, so the pass above is the flag's doing.
+  const on = R.stop(sid, summaryOf(l), R.cfg());
+  check(`${tag}: 3. control, CONFIRM_DETAIL on: the same stop asks for the sentinel`,
+    on.blocked && R.stageOf(sid, "detail") === "sentinel-asked", show({ rc: on.rc, out: on.out, stage: R.stageOf(sid, "detail") }));
 
   const adv = nextStep(cfg, sid, ["--advance", "--step", "detail", "--complete"]);
   const state = WS.readState(sid) || {};

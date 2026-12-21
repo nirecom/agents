@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: hooks/confirm-checkpoint.js, hooks/lib/turn-marker.js
-# Tags: confirm-checkpoint, hook, plan, sentinel, workflow, scope:issue-specific, plan-sync, additional-context, fail-open, presentation-receipt, fail-closed
+# Tags: confirm-checkpoint, hook, plan, sentinel, workflow, scope:issue-specific, plan-sync, additional-context, fail-open, fail-closed
 # hooks/confirm-checkpoint.js — PreToolUse hook for WORKFLOW_CONFIRM_* sentinels in Bash.
 # L3 gap (what this test does NOT catch):
 # - confirm-checkpoint.js firing in a real Claude Code PreToolUse session (hook wiring)
@@ -75,7 +75,8 @@ export PLAN_SYNC_REMOTE_URL=""
 # shellcheck source=../lib/plan-sync-fixture.sh
 . "$SCRIPT_CHECKOUT_ROOT_NATIVE/tests/lib/plan-sync-fixture.sh"
 
-SID="test-ccp-$$"
+# A plan resolves only for a session-id-shaped sid (plan-link.js isSessionId).
+SID="$(run_with_timeout node -p 'require("node:crypto").randomUUID()')"
 
 run_hook() {
   local json="$1"
@@ -135,10 +136,10 @@ clear_markers() {
   rm -f "$WORKFLOW_DIR_TEST/$SID".confirm-plan-turn-*.json 2>/dev/null || true
 }
 
-# #2729: the dialog needs the presentation receipt the Stop hook writes; seed_receipt <stage>
+# #2935: the dialog needs the state the Stop hook writes when it asks for the sentinel; seed_asked <stage>
 # writes it for <plans>/<SID>-<stage>.md in the current env (prints the path, or NONE).
-RECEIPT_SEED="$SCRIPT_CHECKOUT_ROOT_NATIVE/tests/lib/presentation-receipt-seed.js"
-seed_receipt() { run_with_timeout node "$RECEIPT_SEED" "$SID" "$1" 2>/dev/null; }
+STATE_SEED="$SCRIPT_CHECKOUT_ROOT_NATIVE/tests/lib/presentation-state-seed.js"
+seed_asked() { run_with_timeout node "$STATE_SEED" "$SID" "$1" 2>/dev/null; }
 
 # extract_decision <hook-output> — hookSpecificOutput.permissionDecision, or empty.
 extract_decision() {
@@ -167,7 +168,7 @@ clear_markers
 T3_ABS="$PLANS_DIR/$SID-intent.md"
 touch "$T3_ABS"
 write_marker "intent" "$T3_ABS"
-seed_receipt intent >/dev/null
+seed_asked intent >/dev/null
 T3_JSON=$(make_bash_json "echo \"<<WORKFLOW_CONFIRM_INTENT>>\"")
 T3_OUT=$(run_hook "$T3_JSON")
 T3_MSG=$(extract_system_message "$T3_OUT")
@@ -190,7 +191,7 @@ echo "=== T4: CONFIRM_INTENT + no marker + PLANS_DIR file ==="
 clear_markers
 T4_ABS="$PLANS_DIR/$SID-intent.md"
 touch "$T4_ABS"
-seed_receipt intent >/dev/null
+seed_asked intent >/dev/null
 T4_JSON=$(make_bash_json "echo \"<<WORKFLOW_CONFIRM_INTENT>>\"")
 T4_OUT=$(run_hook "$T4_JSON")
 T4_MSG=$(extract_system_message "$T4_OUT")
@@ -224,7 +225,7 @@ clear_markers
 T6_ABS="$PLANS_DIR/$SID-outline.md"
 touch "$T6_ABS"
 write_marker "outline" "$T6_ABS"
-seed_receipt outline >/dev/null
+seed_asked outline >/dev/null
 T6_JSON=$(make_bash_json "echo \"<<WORKFLOW_CONFIRM_OUTLINE>>\"")
 T6_OUT=$(run_hook "$T6_JSON")
 T6_MSG=$(extract_system_message "$T6_OUT")
@@ -244,7 +245,7 @@ clear_markers
 T7_ABS="$PLANS_DIR/$SID-detail.md"
 touch "$T7_ABS"
 write_marker "detail" "$T7_ABS"
-seed_receipt detail >/dev/null
+seed_asked detail >/dev/null
 T7_JSON=$(make_bash_json "echo \"<<WORKFLOW_CONFIRM_DETAIL>>\"")
 T7_OUT=$(run_hook "$T7_JSON")
 T7_MSG=$(extract_system_message "$T7_OUT")
@@ -283,7 +284,7 @@ clear_markers
 T10_ABS="$PLANS_DIR/$SID-detail.md"
 touch "$T10_ABS"
 write_marker "detail" "$T10_ABS"
-seed_receipt detail >/dev/null
+seed_asked detail >/dev/null
 T10_JSON=$(make_bash_json "echo \"<<WORKFLOW_CONFIRM_DETAIL>>\"")
 T10_OUT=$(run_hook "$T10_JSON")
 T10_MSG=$(extract_system_message "$T10_OUT")
@@ -326,13 +327,13 @@ case_end
 case_begin "t12b-exported-flag-is-ignored" "hooks/confirm-checkpoint.js"
 echo "=== T12b: exported CONFIRM_OUTLINE=off, .env silent → regular confirm dialog ==="
 clear_markers
-# A presentable outline (plan file, turn marker, receipt — as T6) so the regular dialog can appear.
+# A presentable outline (plan file, turn marker, asked state — as T6) so the regular dialog can appear.
 T12B_ABS="$PLANS_DIR/$SID-outline.md"
 touch "$T12B_ABS"
 write_marker "outline" "$T12B_ABS"
 T12B_OUT=$(
   confirm_env_root "$ISOLATED_CFG_DIR/t12b"
-  seed_receipt outline >/dev/null
+  seed_asked outline >/dev/null
   export CONFIRM_OUTLINE=off
   echo "$T12_JSON" | run_with_timeout node "$HOOK" 2>/dev/null
 )
@@ -374,16 +375,6 @@ case_end
 case_begin "t13-t15-plan-sync" "hooks/confirm-checkpoint.js"
 # shellcheck source=feature-confirm-checkpoint/plan-sync.sh
 . "$SCRIPT_CHECKOUT_ROOT_NATIVE/tests/hooks/feature-confirm-checkpoint/plan-sync.sh"
-case_end
-
-# ── #2729: continuation marks are replaced by presentation receipts ──
-# The receipt store is pinned by tests/hooks/feature-2729-presentation-receipt.sh; here only the
-# retired mark API is checked to be gone from turn-marker.js.
-case_begin "continuation-mark-api-is-gone" "hooks/lib/turn-marker.js"
-echo "=== #2729: turn-marker.js no longer exports the continuation-mark API ==="
-CM_LEFT=$(run_with_timeout node -e "const tm = require('$TURN_MARKER_LIB'); process.stdout.write(['writeContinuationMark', 'takeContinuationMark', 'clearContinuationMarks'].filter((k) => k in tm).join(','));" 2>&1)
-if [ -z "$CM_LEFT" ]; then pass "#2729 turn-marker.js exports no continuation-mark function"
-else fail "#2729 turn-marker.js still exports: $CM_LEFT"; fi
 case_end
 
 # ── Results ─────────────────────────────────────────────────────────────────

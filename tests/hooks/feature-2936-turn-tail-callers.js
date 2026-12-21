@@ -26,13 +26,15 @@ delete process.env.PLAN_LANG;
 process.chdir(SCRATCH);
 
 const H = require("./feature-2936-turn-tail-read/fixture");
-const R = require("./feature-2729-presentation-receipt/fixture");
+const X = require("../lib/approval-scene-fixture");
+const AJ = require("../lib/approval-scene-judge");
 const G = require("../lib/final-report-guard-fixture");
 const J = require("./feature-2461-jev/fixture");
 const mock = J.startMock(path.join(SCRATCH, "mock"));
 afterAll(() => {
   mock.stop();
   process.chdir(os.tmpdir());
+  X.finish();
   restore();
   try { fs.rmSync(SCRATCH, { recursive: true, force: true }); } catch (_e) { /* best effort on Windows */ }
 });
@@ -47,8 +49,6 @@ const lib = (rel) => require(path.join(H.ROOT, rel));
 // deep(file) -> the file is past the first window, so a bounded reader must grow to answer.
 // Every fixture below puts its boundary entry at least OLD (> W0) bytes before the end.
 const deep = (file) => assert.ok(OLD > H.W0 && fs.statSync(file).size > OLD, `fixture: ${file} is past the first window`);
-// The guard's reply-language check is config-dependent: pin it to the closings' language.
-const STOP_ENV = { CONV_LANG: "english" };
 
 caseBegin("final-report-heading-in-an-old-turn-is-still-found", "hooks/stop-final-report-guard.js");
 test("a Final Report heading in a turn before the first window passes the guard", () => {
@@ -183,39 +183,23 @@ test("detectSentinelHang sees the last assistant entry's sentinel after a large 
 });
 caseEnd();
 
-caseBegin("confirm-plan-guard-reads-the-presentation-turn-past-the-window", "hooks/stop-confirm-plan-guard.js");
-// presented(s, closing, o) -> a transcript: a large history, then one turn that rewrote the plan,
-// read a 300 KB file, and ended with `closing`; o.marker false writes no turn marker.
-function presented(s, closing, o) {
-  const opt = o || {};
-  if (opt.marker !== false) R.turnMarker(s.sid, s.stage, s.plan);
-  const before = opt.before || H.history(OLD);
-  return R.writeTranscript(s.sid, [
-    ...before, R.U("write the plan", "u-prompt"), R.A("a-w1", R.W(s.plan, "w1")), R.TR("w1", "u-tr1"),
-    A("a-r", READ("t-r")), TRS("t-r", "u-tr2", BIG), R.A("a-anchor", R.T(closing)),
-  ]);
+caseBegin("confirm-plan-guard-sees-an-echo-without-follow-up-past-the-window", "hooks/stop-confirm-plan-guard.js");
+// stopAfter(entriesOf) -> the Stop result of an outline not written yet, so only the follow-up check can block.
+function stopAfter(entriesOf) {
+  const s = X.planScene("outline", { noFile: true });
+  const echo = (n) => [A(`a-e${n}`, BASHU(`t-e${n}`, X.command(s))), TRS(`t-e${n}`, `u-e${n}`, "ok")];
+  const file = H.write(SCRATCH, entriesOf(echo));
+  deep(file);
+  s.transcript = file;
+  return X.spawnHook("hooks/stop-confirm-plan-guard.js", X.stopInput(s, ""), X.envOf(s), s.cwd);
 }
-test("a plan presentation turn whose prompt is past the first window continues and writes the receipt", () => {
-  const s = R.sessionAt("outline", { tag: 9361 });
-  const closing = "Here is the plan.\n\n" + s.urlLine;
-  // #2935: closing on the link line stands for plan-link having run, which records the presentation.
-  R.newPromptTurn(s.sid);
-  R.recordPresentation(s.sid, "outline", { link: R.recordLinkOf(s.sid, "outline", closing) });
-  const tp = presented(s, closing);
-  deep(tp);
-  const st = R.stop(s.sid, tp, { cfg: R.cfg(), env: STOP_ENV, input: { last_assistant_message: closing } });
-  assert.ok(st.continued, `continue: rc=${st.rc} ${st.out.slice(0, 300)} ${st.err.slice(0, 300)}`);
-  const rec = R.readReceiptRaw(s.sid, "outline");
-  assert.ok(rec, "the receipt is written");
-  assert.equal(rec.anchorUuid, "a-anchor");
+test("an echo that ends a turn whose prompt is past the first window still needs its follow-up", async () => {
+  const r = await stopAfter((echo) => [...H.history(OLD), U("go", "u-go"), A("a-r", READ("t-r")), TRS("t-r", "u-tr", BIG), ...echo(1)]);
+  assert.ok(AJ.blocked(r), AJ.show(r));
+  assert.match(AJ.reasonOf(r), /Layer 2\/follow-up/);
 });
-test("an old turn's presentation does not make a later plain turn continue", () => {
-  const s = R.sessionAt("outline", { tag: 9362 });
-  const old = [R.U("write it", "u-old"), R.A("a-old", R.T("Here is the plan.\n\n" + s.urlLine)), ...H.history(OLD)];
-  const tp = presented(s, "All done for now.", { marker: false, before: old });
-  deep(tp);
-  const st = R.stop(s.sid, tp, { cfg: R.cfg(), env: STOP_ENV, input: { last_assistant_message: "All done for now." } });
-  assert.ok(!st.continued, `no continue: ${st.out.slice(0, 300)}`);
-  assert.ok(!R.receiptExists(s.sid, "outline"), "no receipt");
+test("an old turn's echo does not block a later plain turn", async () => {
+  const r = await stopAfter((echo) => [U("go", "u-old"), ...echo(1), ...H.history(OLD), U("and now?", "u-go"), A("a-end", T("All done for now."))]);
+  AJ.quiet(r, "old echo");
 });
 caseEnd();

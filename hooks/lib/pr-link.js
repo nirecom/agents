@@ -1,12 +1,8 @@
 "use strict";
-// hooks/lib/pr-link.js — the release PR's URL line `pr: <url> (#<N> <headSha7>)` and its presentation
-// record (#2935 S9), shared by bin/pr-link (the GA-3 dispatcher path) and hooks/pr-created-link.js
-// (writer pr-create). The head SHA is read from the forge once (mergeStateForBranch); the record's
-// identity is {headSha}, so USER_VERIFIED can tell a PR head that moved after it was presented.
+// hooks/lib/pr-link.js — the release PR's URL line `pr: <url> (#<N> <headSha7>)`, shared by
+// bin/pr-link, hooks/pr-created-link.js and the USER_VERIFIED check.
 // Forge and command text are untrusted: only a URL matching SAFE_URL_RE and a numeric PR number reach
 // the line, so no control character or extra line passes through, and nothing reaches a shell.
-
-const PREC = require("./presentation-record");
 
 const MEMBER = "user_verification";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,15 +27,6 @@ function prLine(url, number, headSha) {
   return `pr: ${url} (#${number} ${headSha.slice(0, 7)})`;
 }
 
-// awaitsSentinel(sid) -> true when user_verification is the session's current member (S3).
-function awaitsSentinel(sid) {
-  try {
-    return require("./presentation-members").currentMember(sid) === MEMBER;
-  } catch (_) {
-    return false;
-  }
-}
-
 // readHead(cwd) -> {ok:true, url, number, headSha} | {ok:false, reason}: one forge read.
 function readHead(cwd, url) {
   const ms = require("./forge/merge-state").mergeStateForBranch(cwd);
@@ -56,21 +43,15 @@ function readHead(cwd, url) {
   return { ok: true, url: shown, number, headSha };
 }
 
-// presentPr({sid, cwd, url, writer}) -> {ok:true, line, record} | {ok:false, reason}: reads the PR
-// head, writes the user_verification record (identity {headSha}) and returns the URL line. A sid that
-// is not a UUID writes nothing (R7). Never throws.
-function presentPr({ sid, cwd, url, writer } = {}) {
+// presentPr({sid, cwd, url}) -> {ok:true, line, url, number, headSha} | {ok:false, reason}. Never throws.
+function presentPr({ sid, cwd, url } = {}) {
   try {
-    if (!isUuid(sid)) return { ok: false, reason: "no session id (pass --session <uuid>); the PR presentation was not recorded" };
+    if (!isUuid(sid)) return { ok: false, reason: "no session id (pass --session <uuid>)" };
     const dir = require("./branch-diff").toWindowsPath(require("./resolve-cwd").resolveInputCwd(cwd));
     const head = readHead(dir, url);
     if (!head.ok) return head;
     const line = prLine(head.url, head.number, head.headSha);
-    const record = PREC.writeRecord(sid, MEMBER, {
-      link: { url: head.url, number: head.number }, identity: { headSha: head.headSha }, writer: writer || "pr-link", awaitsSentinel: awaitsSentinel(sid),
-    });
-    if (!record) return { ok: false, reason: "the PR presentation could not be recorded" };
-    return { ok: true, line, record, headSha: head.headSha, url: head.url, number: head.number };
+    return { ok: true, line, headSha: head.headSha, url: head.url, number: head.number };
   } catch (e) {
     return { ok: false, reason: `the PR could not be presented (${untrustedText((e && e.message) || e)})` };
   }

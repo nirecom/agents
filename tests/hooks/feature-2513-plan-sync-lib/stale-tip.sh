@@ -22,12 +22,14 @@ st_pair() {
   expect_eq "ST-$1 precondition: machine B provisioned" "$(st_provision "$ST_B")" "ok"
 }
 
-ST_BLOB_URL="https://github.com/test-owner/test-repo/blob/main/$ST_REL"
+# st_blob_url <sha> — the blob URL of $ST_REL at that commit; each case states which commit is right.
+st_blob_url() { printf 'https://github.com/test-owner/test-repo/blob/%s/%s' "$1" "$ST_REL"; }
 
 echo "=== ST-P1: stale local origin/main, remote holds B's v2 -> A's unchanged v1 is republished ==="
 st_pair P1
 printf 'st v1\n' > "$ST_A/$ST_REL"
-expect_eq "ST-P1 precondition: A pushes v1 with URL" "$(st_sync "$ST_A" "$ST_REL")" "pushed||$ST_BLOB_URL"
+OUT="$(st_sync "$ST_A" "$ST_REL")"
+expect_eq "ST-P1 precondition: A pushes v1 with URL" "$OUT" "pushed||$(psf_blob_base "$ST_BARE")/$ST_REL"
 printf 'st v2\n' > "$ST_B/$ST_REL"
 expect_eq "ST-P1 precondition: B pushes v2" "$(st_sync "$ST_B" "$ST_REL" | cut -d'|' -f1)" "pushed"
 ST_B_TIP="$(git -C "$ST_BARE" rev-parse --verify -q refs/heads/main || echo missing-b)"
@@ -44,9 +46,10 @@ if [ "$ST_TIP" != "$ST_B_TIP" ] && git -C "$ST_BARE" merge-base --is-ancestor "$
   pass "ST-P1 remote main is a new descendant of B's commit"
 else fail "ST-P1 remote main is a new descendant of B's commit" "b=$ST_B_TIP main=$ST_TIP"; fi
 # Result and remote judged together: an exact "pushed||<blob URL>" is honest only while the
-# remote really holds v1, so a stale-ref no-op claiming the URL over v2 fails here.
+# remote really holds v1, so a stale-ref no-op claiming the URL over v2 fails here. The URL names
+# the new commit that republished v1 over B's, not A's first commit.
 expect_eq "ST-P1 result is pushed with the exact blob URL, and the remote behind it holds v1" \
-  "$OUT|$ST_REMOTE_X" "pushed||$ST_BLOB_URL|st v1"
+  "$OUT|$ST_REMOTE_X" "pushed||$(st_blob_url "$ST_TIP")|st v1"
 
 echo "=== ST-P2: genuine no-op (remote not advanced) -> pushed, remote ref unchanged ==="
 st_pair P2
@@ -55,7 +58,7 @@ expect_eq "ST-P2 precondition: A pushes X" "$(st_sync "$ST_A" "$ST_REL" | cut -d
 ST_BEFORE="$(git -C "$ST_BARE" rev-parse --verify -q refs/heads/main || echo missing)"
 ST_COUNT="$(git -C "$ST_BARE" rev-list --count refs/heads/main 2>/dev/null || echo 0)"
 OUT="$(st_sync "$ST_A" "$ST_REL")"
-expect_eq "ST-P2 re-sync reports pushed with URL" "$OUT" "pushed||$ST_BLOB_URL"
+expect_eq "ST-P2 re-sync reports pushed with the URL of the commit already there" "$OUT" "pushed||$(st_blob_url "$ST_BEFORE")"
 expect_eq "ST-P2 bare main SHA unchanged" "$(git -C "$ST_BARE" rev-parse --verify -q refs/heads/main || echo missing)" "$ST_BEFORE"
 expect_eq "ST-P2 no new commit on bare main" "$(git -C "$ST_BARE" rev-list --count refs/heads/main 2>/dev/null || echo 0)" "$ST_COUNT"
 expect_eq "ST-P2 A's origin/main == bare main" "$(git -C "$ST_A" rev-parse --verify -q refs/remotes/origin/main || echo missing-a)" "$ST_BEFORE"
@@ -68,7 +71,8 @@ printf 'st3 y\n' > "$ST_B/sSTY-intent.md"
 expect_eq "ST-P3 precondition: B pushes Y" "$(st_sync "$ST_B" sSTY-intent.md | cut -d'|' -f1)" "pushed"
 ST_B_TIP="$(git -C "$ST_BARE" rev-parse --verify -q refs/heads/main || echo missing-b)"
 OUT="$(st_sync "$ST_A" "$ST_REL")"
-expect_eq "ST-P3 re-sync of unchanged X reports pushed with URL" "$OUT" "pushed||$ST_BLOB_URL"
+# X is already in B's tip, so nothing new is committed: the URL names the fetched tip.
+expect_eq "ST-P3 re-sync of unchanged X reports pushed with the URL of B's tip" "$OUT" "pushed||$(st_blob_url "$ST_B_TIP")"
 expect_eq "ST-P3 remote tree keeps Y and X" "$(tree_of "$ST_BARE")" ".gitignore sST-intent.md sSTY-intent.md "
 expect_eq "ST-P3 remote main:Y is B's content" "$(git -C "$ST_BARE" show refs/heads/main:sSTY-intent.md 2>&1)" "st3 y"
 expect_eq "ST-P3 remote main:X is A's content" "$(git -C "$ST_BARE" show "refs/heads/main:$ST_REL" 2>&1)" "st3 x"

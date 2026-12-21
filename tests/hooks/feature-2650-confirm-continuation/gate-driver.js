@@ -1,8 +1,8 @@
 "use strict";
 // Tests: hooks/lib/confirm-gate/plan-gate.js, bin/workflow/lib/next-step/gate-mode.js, hooks/confirm-checkpoint.js, hooks/stop-confirm-plan-guard.js
-// Tags: confirm-checkpoint, confirm-plan, stop-guard, confirm-gate, presentation-receipt, TL2, scope:issue-specific
+// Tags: confirm-checkpoint, confirm-gate, TL2, scope:issue-specific
 // #2650 G1-G5: the shared gate predicate planGateState (hooks/lib/confirm-gate/plan-gate.js)
-// against the gate CLI (next-step --gate), confirm-checkpoint and the Stop hook.
+// against the gate CLI (next-step --gate) and confirm-checkpoint.
 // Usage: node gate-driver.js <G1|G2|G3|G4|G5>. Prints PASS|name / FAIL|name|detail lines.
 const path = require("path");
 const cp = require("child_process");
@@ -15,7 +15,9 @@ const PF = require("./probe-fault-preload");
 const X = require("./fixture");
 const PCAS = require("../../lib/pre-confirm-audit-settle");
 const { caseBegin, caseEnd } = require("../../lib/harness");
-const { A, T, U, W, TR, show, check } = X;
+// seedAsked(sid, stage): the Stop asked for the stage's sentinel, so an echo may reach its dialog.
+const { seedAsked } = require("../../lib/presentation-state-seed");
+const { show, check } = X;
 const KEY = { intent: "CONFIRM_INTENT", outline: "CONFIRM_OUTLINE", detail: "CONFIRM_DETAIL" };
 const PG = X.tryRequire("hooks/lib/confirm-gate/plan-gate.js");
 // state(artifact, opts): planGateState is keyed by the workflow step (#2820), so the artifact is converted here.
@@ -65,6 +67,20 @@ function checkpoint(sid, stage, over, fault) {
   const hso = json.hookSpecificOutput || {};
   return { rc: r.status, json, msg, denied: hso.permissionDecision === "deny" };
 }
+// stopAsks(over, fault) -> {asks, out}: a fresh session waiting for its outline ends a turn that shows
+// no plan line; asks is whether the Stop hook blocks with the outline's present line.
+function stopAsks(over, fault) {
+  const s = session("outline");
+  require(path.join(X.ROOT, "hooks/lib/prompt-turn-id")).writePromptTurn(s.sid, null, null);
+  const input = { session_id: s.sid, transcript_path: path.join(X.TDIR, `${s.sid}.jsonl`), cwd: X.TDIR, hook_event_name: "Stop",
+    stop_hook_active: false, last_assistant_message: "The other work is finished." };
+  const r = cp.spawnSync(process.execPath, [path.join(X.ROOT, "hooks/stop-confirm-plan-guard.js")], {
+    input: JSON.stringify(input), env: childEnv(over, fault), encoding: "utf8", timeout: 60000, cwd: X.TDIR,
+  });
+  let json = {};
+  try { json = JSON.parse(r.stdout); } catch { /* a quiet Stop prints nothing */ }
+  return { asks: json.decision === "block" && String(json.reason).replace(/\\/g, "/").includes(s.line), rc: r.status, out: r.stdout, err: r.stderr };
+}
 const dialog = (c) => c.rc === 0 && c.msg !== "" && !c.msg.includes("[confirm-skipped") && !c.denied;
 const skipped = (c) => c.rc === 0 && c.msg.startsWith("[confirm-skipped:");
 
@@ -97,19 +113,10 @@ caseBegin("G2-intent-off-stays-on-without-probe", "hooks/lib/confirm-gate/plan-g
   check("G2 intent off: no probe runs", got === "ON" && PC.count() === before, show({ got, probes: PC.count() - before }));
 caseEnd();
 } else if (mode === "G3") {
-caseBegin("G3-probe-failure-fails-closed-through-stop-hook", "hooks/stop-confirm-plan-guard.js");
+caseBegin("G3-probe-failure-fails-closed", "hooks/confirm-checkpoint.js");
   // The in-process probe fails for real (load-env throws / reports loadFailed for CONFIRM_*),
   // with CONFIRM_OUTLINE=off pinned so a fail-open would read OFF. Every failure has a working twin.
   const OFF = { CONFIRM_OUTLINE: "off" };
-  const presented = () => {
-    const t = session("outline");
-    X.turnMarker(t.sid, "outline", t.plan);
-    // #2935: plan-link records the presentation in this prompt turn; the Stop resolves no link itself.
-    const R = require("../feature-2729-presentation-receipt/fixture");
-    R.newPromptTurn(t.sid);
-    R.recordPresentation(t.sid, "outline", { link: R.recordLinkOf(t.sid, "outline", t.line) });
-    return [t, X.writeTranscript(t.sid, [U("write the plan", "u-prompt"), A("a-write", W(t.plan)), TR("w1", "u-tr"), A("a-anchor", T("Here is the plan.\n\n" + t.line))])];
-  };
   const healthy = withEnv(OFF, () => state("outline"));
   check("G3 control: CONFIRM_OUTLINE=off with a working probe reads OFF", healthy === "OFF", show(healthy));
   const s = session("outline");
@@ -117,10 +124,8 @@ caseBegin("G3-probe-failure-fails-closed-through-stop-hook", "hooks/stop-confirm
   check("G3 control: the CLI proceeds with a working probe", cc.action === "proceed" && cc.value === "OFF" && cc.cause === null, show([cc.value, cc.action, cc.out]));
   const ctl = checkpoint(s.sid, "outline", OFF);
   check("G3 control: CONFIRM_OUTLINE=off with a working probe is skipped", skipped(ctl), show(ctl.json));
-  const [t, tp] = presented();
-  const on = X.runStop(t.sid, tp);
-  const continued = on.rc === 2 && on.json.decision === "block" && on.reason.startsWith("[confirm-plan] continue:");
-  check("G3 control: the Stop hook continues with a working probe", continued, show({ rc: on.rc, out: on.out, err: on.err.slice(0, 200) }));
+  const quiet = stopAsks(OFF);
+  check("G3 control: CONFIRM_OUTLINE=off with a working probe keeps the Stop hook quiet", quiet.rc === 0 && quiet.out === "", show(quiet));
   // #2726/#2729: the plan-stage keys are read from the config file only (readDefaultEnvFile), so
   // the faults sit on that read. "exception" (the read throws) is ERROR with its cause named;
   // "unreadable" (the .env cannot be opened) reads as absent -> the default, so it must never be
@@ -141,17 +146,13 @@ caseBegin("G3-probe-failure-fails-closed-through-stop-hook", "hooks/stop-confirm
         cc.action === "proceed" && c.action === "ask" && (c.value === "ON" || c.value === "ERROR"), show([c.value, c.action, c.cause, c.out]));
     }
     check(`G3 probe failure (${fault}): the failing probe was taken once`, PC.count() - before === 1, show({ probes: PC.count() - before }));
-    // confirm-checkpoint: with the probe broken, CONFIRM_OUTLINE=off waives nothing; with the
-    // presentation receipt (#2729) the judge passes to the dialog.
-    X.seedReceipt(s.sid, "outline");
+    // confirm-checkpoint: with the probe broken, CONFIRM_OUTLINE=off waives nothing.
+    seedAsked(s.sid, "outline");
     const k = checkpoint(s.sid, "outline", OFF, fault);
     check(`G3 probe failure (${fault}): confirm-checkpoint shows the dialog, not [confirm-skipped]`, skipped(ctl) && dialog(k), show(k.json));
-    // Stop hook (#2729 stage 2: ERROR is treated as ON): the presented-plan turn still continues and
-    // writes the receipt, as with a working probe.
-    const [u, up] = presented();
-    const off = X.runStop(u.sid, up, { probeFault: fault });
-    check(`G3 probe failure (${fault}): the Stop hook treats the failed read as ON — continues and writes the receipt`,
-      continued && off.rc === 2 && off.reason.startsWith("[confirm-plan] continue:") && X.receiptExists(u.sid, "outline"), show({ rc: off.rc, out: off.out }));
+    // The Stop hook: the plan still waits for its approval, so the turn is continued with its line.
+    const st = stopAsks(OFF, fault);
+    check(`G3 probe failure (${fault}): the Stop hook still asks to continue`, quiet.out === "" && st.asks, show(st));
   }
 caseEnd();
 } else if (mode === "G4") {
@@ -163,7 +164,7 @@ caseBegin("G4-off-with-trailing-blank-is-on-at-checkpoint", "hooks/confirm-check
   const s = session("outline");
   const c = cli(s.sid, "CONFIRM_OUTLINE", { CONFIRM_OUTLINE: OFF_BLANK });
   check("G4 'off ': the CLI asks", c.action === "ask" && c.value === "ON", show([c.value, c.action, c.out]));
-  X.seedReceipt(s.sid, "outline");
+  seedAsked(s.sid, "outline");
   const k = checkpoint(s.sid, "outline", { CONFIRM_OUTLINE: OFF_BLANK });
   check("G4 'off ': confirm-checkpoint shows the dialog, not [confirm-skipped]", dialog(k), show(k.json));
 caseEnd();

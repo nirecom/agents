@@ -44,7 +44,7 @@ The `timeout` value of each registration is in `settings.json`; `tests/hooks/fea
 
 ## Stop confirm-plan guard budget (#2936)
 
-`hooks/stop-confirm-plan-guard.js` is not an allow-deny hook and does not use the decision time limit above. It builds one deadline from the process start (`createDeadline` in `hooks/stop-confirm-plan-guard/deadline.js`, `STOP_HOOK_TIMEOUT_MS` 5000), reads only a bounded transcript tail, and measures the flush retry and the continue's re-read against that deadline. An overrun falls to the undecidable path, so the receipt is written before the 5 s Stop timeout.
+`hooks/stop-confirm-plan-guard.js` is not an allow-deny hook and does not use the decision time limit above. It builds one deadline from the process start (`createDeadline` in `hooks/stop-confirm-plan-guard/deadline.js`, `STOP_HOOK_TIMEOUT_MS` 5000), and gives the gate probe, the git reads, the state lock and the bounded transcript read of Layer 2 only what is left of it. An overrun ends in a notice to the user before the 5 s Stop timeout, never in silence.
 
 ## Decision timing log
 
@@ -104,7 +104,7 @@ Traced by running each hook on a deny-side and a permitted-side input with every
 | `deny-llm-pm-command` | allow-deny hook | なし (none) | Skill-name match against a fixed list only; no state read, no child process |
 | `pre-tool-use-askuser-jev` | allow-deny hook | あり (with limit) | Reads the transcript and the session state file and sends one HTTP call to Jev (its own timeout); git, through the workflow session id resolver. On any error it prints nothing and the dialog reaches the user |
 | `block-post-edit-size`、`gate-plan-lang` | allow-deny hook | なし (none) | Reads only the content being written; no child process, no file scan |
-| `confirm-checkpoint` | allow-deny hook | なし (none) | Denies through `emitDeny`, so it is an allow-deny hook by definition; left out of #2676 by scope (classified only). No child process on the traced CONFIRM paths; the no-receipt recovery (#2935 b1) reads the transcript and the presentation records only. The `USER_VERIFIED` check (#2935) launches one forge read (`gh pr view`, 3 s) for the PR head and one `git diff --cached` for the dialog context, inside the hook's 15 s `timeout`, which `CONFIRM_HOOK_TIMEOUT_MS` (15000) mirrors; a failed read denies |
+| `confirm-checkpoint` | allow-deny hook | なし (none) | Denies through `emitDeny`, so it is an allow-deny hook by definition; left out of #2676 by scope (classified only). The CONFIRM paths launch local git only. The `USER_VERIFIED` check (#2935) launches one forge read (`gh pr view`, 3 s) for the PR head and local git reads, inside the hook's 15 s `timeout`; a failed read denies |
 | `rtk-rewrite`、`subagent-dispatch-prompt` | non-allow-deny hook | — | Rewrites the input through `updatedInput` only |
 | `jev-shadow-pre` | non-allow-deny hook | — | Displays or records only; never a permission decision |
 | `pre-bash-repo-ignore` | non-allow-deny hook | — | Registers the worktree base in each named repo's `info/exclude` (file reads and writes, no git); prints nothing and exits 0 |

@@ -1,10 +1,9 @@
 "use strict";
 // #2853 — confirm-checkpoint's plan step audit check: a CONFIRM_{INTENT|OUTLINE|DETAIL} echo reaches
-// the receipt check only when the step's pre-confirm audit (hooks/lib/pre-confirm-audit.js) is
+// the presentation check only when the step's pre-confirm audit (hooks/lib/pre-confirm-audit.js) is
 // settled CONTINUE / WARN or accepted, or past its run cap with a terminal WARN / CONTINUE last run
-// (#2873: the Allow records that acceptance). It runs before the receipt is consumed, so a deny keeps the
-// receipt for the next attempt. The WORKFLOW_OFF marker skips it (ARP-EXBG user exit); the receipt
-// check after it never reads that marker.
+// (#2873: the Allow records that acceptance). It runs before the presentation state moves, so a deny
+// leaves it for the next attempt. The WORKFLOW_OFF marker skips it (ARP-EXBG user exit).
 
 // Absence only: a path or fs failure throws to the caller, which denies (fail-closed).
 function workflowStateExists(sid) {
@@ -28,7 +27,7 @@ function recordStateless(sid, label) {
   return null;
 }
 
-// auditDenyReason(sid, step) -> the deny reason, or null when the receipt check may run.
+// auditDenyReason(sid, step) -> the deny reason, or null when the presentation check may run.
 function auditDenyReason(sid, stepArg) {
   const T = require("../workflow-state/plan-step-table");
   let step = stepArg;

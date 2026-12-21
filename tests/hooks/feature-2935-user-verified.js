@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2935-user-verified.js
 // Tests: hooks/confirm-checkpoint/user-verified.js, hooks/lib/resolve-cwd.js
-// Tags: TL1, hooks, confirm-checkpoint, user-verified, delivery-path, pr-link, head-sha, resolve-cwd, fail-closed, staged-files, standalone-echo, spend-before-consume, scope:issue-specific
-// TL3 gap: the module runs in-process with its collaborators (state read, session profile, receipt
-// read, forge head read) replaced on their cached module objects; not covered: a real session state
-// file and gh. The child-process routes live in feature-2731-r2-confirm-checkpoint.js (user-verified-routes).
-// #2935 S10: USER_VERIFIED skips the PR head check only when the session provably delivers by direct
-// push; a delivery that cannot be read runs the check (fail-closed). The cwd handed to the head read is
-// resolveInputCwd's (tool_input.cwd before input.cwd, trimmed, else process.cwd()).
+// Tags: TL1, hooks, confirm-checkpoint, user-verified, delivery-path, pr-link, head-sha, resolve-cwd, fail-closed, staged-files, standalone-echo, scope:issue-specific
+// TL3 gap: the module runs in-process with its collaborators (state read, session profile, audit and PM
+// verdicts, git and forge head reads) replaced on their cached module objects; the presentation state is
+// real. The child-process scenes live in feature-2935-approval-*.js; a real gh is not covered.
+// #2935: USER_VERIFIED skips the PR head check only when the session provably delivers without a PR
+// (direct push, bootstrap); a delivery that cannot be read runs the check (fail-closed). The cwd handed to
+// the head read is resolveInputCwd's (tool_input.cwd before input.cwd, trimmed, else process.cwd()).
 "use strict";
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
@@ -36,7 +36,10 @@ const UV = lib("hooks/confirm-checkpoint/user-verified.js");
 const STATE_IO = lib("hooks/workflow-state/state-io.js");
 const PROFILE = lib("hooks/workflow-state/session-profile.js");
 const PRL = lib("hooks/lib/pr-link.js");
-const PRC = lib("hooks/lib/presentation-receipt.js");
+const PST = lib("hooks/lib/presentation-state.js");
+const PEND = lib("hooks/lib/presentation-pending.js");
+const AUDIT = lib("hooks/workflow-gate/user-verified-audit.js");
+const PM = lib("hooks/workflow-gate/user-verified-pm-review.js");
 const { resolveInputCwd } = lib("hooks/lib/resolve-cwd.js");
 
 const SHOWN = "a".repeat(40);
@@ -76,13 +79,17 @@ function handle(input, s) {
 }
 const inputOf = (s, o) => Object.assign({ session_id: s, hook_event_name: "PreToolUse", tool_name: "Bash", cwd: SCRATCH,
   tool_input: { command: ECHO, cwd: SCRATCH } }, o || {});
-const receiptOf = (s, head) => ({ recordId: `rec-${s}`, identity: { headSha: head }, link: { kind: "url", value: URL }, anchorUuid: "a", writtenAt: new Date().toISOString() });
-// prCheck(s, head, readHead): the receipt shown at SHOWN is on record; readHead answers the PR head now.
+const MEMBER = UV.MEMBER;
+const stageOf = (s) => (PST.readState(s, MEMBER).state || {}).stage;
+// prCheck(s, readHead): the echo was asked for at SHOWN; the audit and the PM review are settled; readHead
+// answers the PR head now.
 function prCheck(s, readHead) {
   const calls = [];
+  assert.equal(PST.advance(s, MEMBER, { version: SHOWN, turnId: "t1", stage: PST.STAGES.SENTINEL_ASKED }), "advanced", "fixture: state");
   const stubs = [
-    [PRC, "readReceipt", () => ({ ok: true, receipt: receiptOf(s, SHOWN) })],
-    [PRC, "consumeReceipt", () => true],
+    [PEND, "isSuspended", () => false],
+    [AUDIT, "judgeUserVerifiedAudit", () => ({ action: "approve" })],
+    [PM, "checkUserVerifiedPmReview", () => ({ ok: true })],
     [PRL, "readHead", (cwd) => { calls.push(cwd); return readHead(cwd); }],
   ];
   return { stubs, calls };
@@ -96,22 +103,27 @@ const DELIVERY = {
 };
 const DIRECT = [[STATE_IO, "readState", () => ({})], [PROFILE, "resolveSessionProfile", () => ({ deliveryPath: "direct" })]];
 
-caseBegin("is-direct-delivery-only-on-proof", "hooks/confirm-checkpoint/user-verified.js");
-test("isDirectDelivery: true only for deliveryPath direct; every unreadable or other delivery is false", () => {
-  withStubs(DIRECT, () => assert.equal(UV.isDirectDelivery("s1", SCRATCH), true, "direct"));
-  for (const [name, stubs] of Object.entries(DELIVERY)) withStubs(stubs, () => assert.equal(UV.isDirectDelivery("s1", SCRATCH), false, name));
+const pushState = (decision) => [[STATE_IO, "readState", () => ({ steps: { push_branch: { decision } } })],
+  [PROFILE, "resolveSessionProfile", () => ({ deliveryPath: "pull_request" })]];
+
+caseBegin("delivers-without-pr-only-on-proof", "hooks/confirm-checkpoint/user-verified.js");
+test("deliversWithoutPr: true only for direct or bootstrap; every unreadable or other delivery is false", () => {
+  withStubs(DIRECT, () => assert.equal(UV.deliversWithoutPr("s1", SCRATCH), true, "direct"));
+  withStubs(pushState("bootstrap"), () => assert.equal(UV.deliversWithoutPr("s1", SCRATCH), true, "bootstrap"));
+  withStubs(pushState("pushed"), () => assert.equal(UV.deliversWithoutPr("s1", SCRATCH), false, "another push decision"));
+  for (const [name, stubs] of Object.entries(DELIVERY)) withStubs(stubs, () => assert.equal(UV.deliversWithoutPr("s1", SCRATCH), false, name));
 });
 caseEnd();
 
 caseBegin("unreadable-delivery-checks-the-head", "hooks/confirm-checkpoint/user-verified.js");
 for (const [name, dstubs] of Object.entries(DELIVERY)) {
-  test(`${name}: the head is read and a moved head is denied (content), no pr= line`, () => {
+  test(`${name}: the head is read and a moved head is denied (not-presented), no pr= line`, () => {
     const s = sid();
     const pc = prCheck(s, headAt(OTHER));
     const r = withStubs(dstubs.concat(pc.stubs), () => handle(inputOf(s), s));
     assert.equal(pc.calls.length, 1, `${name}: the PR head was not read`);
     assert.ok(r.denied && r.code === 0, `${name}: ${JSON.stringify(r.json)}`);
-    assert.match(r.reason, /\(content\)/, r.reason);
+    assert.match(r.reason, /\(not-presented\)/, r.reason);
     assert.ok(!/\bpr=/.test(r.msg), r.msg);
   });
 }
@@ -132,14 +144,12 @@ test("readState throws + the head as shown: the dialog with the pr= line of that
 caseEnd();
 
 caseBegin("direct-delivery-skips-the-head", "hooks/confirm-checkpoint/user-verified.js");
-test("deliveryPath direct: no receipt read, no head read, the staged context without pr=", () => {
+test("deliveryPath direct: no head read, the state untouched, the staged context without pr=", () => {
   const s = sid();
-  let receiptReads = 0;
   const pc = prCheck(s, headAt(OTHER));
-  const stubs = DIRECT.concat(pc.stubs, [[PRC, "readReceipt", () => { receiptReads++; return { ok: false, reason: "absent" }; }]]);
-  const r = withStubs(stubs, () => handle(inputOf(s), s));
+  const r = withStubs(DIRECT.concat(pc.stubs), () => handle(inputOf(s), s));
   assert.equal(pc.calls.length, 0, "the PR head was read on a direct push");
-  assert.equal(receiptReads, 0, "the receipt was read on a direct push");
+  assert.equal(stageOf(s), PST.STAGES.SENTINEL_ASKED, "a direct push moved the PR state");
   assert.ok(!r.denied && r.code === 0, JSON.stringify(r.json));
   assert.match(r.msg, /^\[user-verified\] staged=\d+/, r.msg);
   assert.ok(!/\bpr=/.test(r.msg), r.msg);
@@ -198,8 +208,8 @@ test("a cwd outside any repo: staged=0 and no staged-file line", () => {
 });
 caseEnd();
 
-// #2935 C5: only the standalone echo may consume the release receipt; any compound form is denied
-// (not-standalone) before the receipt or the PR head is read.
+// #2935: only the standalone echo may open the release dialog; any compound form is denied
+// (not-standalone) before the PR head is read, with the state unchanged.
 const UV_COMPOUND = [
   ["chained with &&", `${ECHO} && git push`],
   ["chained with ;", `${ECHO}; git push`],
@@ -209,27 +219,23 @@ const UV_COMPOUND = [
 caseBegin("user-verified-standalone-echo-only", "hooks/confirm-checkpoint/user-verified.js");
 function uvRun(command, extra) {
   const s = sid();
-  const seen = { consume: 0, read: 0 };
   const pc = prCheck(s, headAt(SHOWN));
-  const stubs = DELIVERY["deliveryPath pull_request"].concat(pc.stubs, [
-    [PRC, "readReceipt", () => { seen.read++; return { ok: true, receipt: receiptOf(s, SHOWN) }; }],
-    [PRC, "consumeReceipt", () => { seen.consume++; return true; }],
-  ], extra || []);
+  const stubs = DELIVERY["deliveryPath pull_request"].concat(pc.stubs, extra || []);
   const r = withStubs(stubs, () => handle(inputOf(s, { tool_input: { command, cwd: SCRATCH } }), s));
-  return Object.assign(r, seen, { heads: pc.calls.length });
+  return Object.assign(r, { stage: stageOf(s), heads: pc.calls.length });
 }
 for (const [name, command] of UV_COMPOUND) {
-  test(`USER_VERIFIED ${name}: denied (not-standalone); no receipt read, no head read, nothing consumed`, () => {
+  test(`USER_VERIFIED ${name}: denied (not-standalone); no head read, the state unchanged`, () => {
     const r = uvRun(command);
     assert.ok(r.denied && r.code === 0, `${name}: ${JSON.stringify(r.json)}`);
     assert.match(r.reason, /USER_VERIFIED denied \(not-standalone\)/, r.reason);
-    assert.deepEqual([r.read, r.heads, r.consume], [0, 0, 0], `${name}: reads/heads/consumes`);
+    assert.deepEqual([r.heads, r.stage], [0, PST.STAGES.SENTINEL_ASKED], `${name}: head reads/stage`);
   });
 }
-test("USER_VERIFIED echo alone padded with whitespace: the dialog, the receipt consumed once", () => {
+test("USER_VERIFIED echo alone padded with whitespace: the dialog, recorded as reached", () => {
   const r = uvRun(`  ${ECHO}  \n`);
   assert.ok(!r.denied && r.code === 0, JSON.stringify(r.json));
-  assert.equal(r.consume, 1, "consumeReceipt calls");
+  assert.equal(r.stage, PST.STAGES.DIALOG_REACHED);
   assert.ok(r.msg.includes(`[user-verified] pr=${URL}`), r.msg);
 });
 // The direct delivery pair: the standalone rule holds whatever the delivery path is.
@@ -244,42 +250,31 @@ test("USER_VERIFIED direct delivery, echo alone: the direct-push dialog", () => 
 });
 caseEnd();
 
-// #2935 C9: the record is spent before the receipt is consumed; a spend that fails (false or a throw)
-// denies spend-failed and leaves the receipt unconsumed, so no record stays unspent beside a consumed receipt.
-caseBegin("user-verified-spend-before-consume", "hooks/confirm-checkpoint/user-verified.js");
-const PREC = lib("hooks/lib/presentation-record.js");
-for (const [name, spend] of [["returns false", () => false], ["throws", () => { throw new Error("EIO"); }]]) {
-  test(`USER_VERIFIED: spendBeforeConsume ${name} -> denied (spend-failed), the receipt not consumed`, () => {
-    const order = [];
-    const r = uvRun(ECHO, [[PREC, "spendBeforeConsume", (...a) => { order.push(["spend", ...a]); return spend(); }]]);
+// A check that cannot finish denies, and the echo can be asked for again: the state stays as it was.
+caseBegin("user-verified-unfinished-check-denies", "hooks/confirm-checkpoint/user-verified.js");
+const boom = () => { throw new Error("injected"); };
+for (const [name, cause, extra] of [
+  ["the PR head read throws", "check-threw", [[PRL, "readHead", boom]]],
+  ["the audit judgment throws", "check-threw", [[AUDIT, "judgeUserVerifiedAudit", boom]]],
+  ["the state cannot be written", "unwritable-state", [[PST, "advance", () => "failed"]]],
+]) {
+  test(`USER_VERIFIED: ${name} -> denied (${cause}), the state unchanged`, () => {
+    const r = uvRun(ECHO, extra);
     assert.ok(r.denied && r.code === 0, JSON.stringify(r.json));
-    assert.match(r.reason, /spend-failed/, r.reason);
-    assert.equal(r.consume, 0, "consumeReceipt calls");
-    assert.deepEqual(order.map((o) => o.slice(2)), [["user_verification", `rec-f2935uv${n}`]], "spent by member and recordId");
+    assert.ok(r.reason.includes(`(${cause})`), r.reason);
+    assert.equal(r.stage, PST.STAGES.SENTINEL_ASKED);
   });
 }
-test("USER_VERIFIED: spendBeforeConsume true -> the dialog, the receipt consumed after the spend", () => {
-  const order = [];
-  const r = uvRun(ECHO, [[PREC, "spendBeforeConsume", () => { order.push("spend"); return true; }],
-    [PRC, "consumeReceipt", () => { order.push("consume"); return true; }]]);
-  assert.ok(!r.denied && r.code === 0, JSON.stringify(r.json));
-  assert.deepEqual(order, ["spend", "consume"], "the spend precedes the consume");
-});
 caseEnd();
 
 caseBegin("resolve-input-cwd-rule", "hooks/lib/resolve-cwd.js");
 test("resolveInputCwd: a trimmed non-empty string, else process.cwd()", () => {
   const cases = [
-    { name: "plain", raw: "/repo", want: "/repo" },
-    { name: "padded", raw: "  /repo \n", want: "/repo" },
-    { name: "empty", raw: "", want: process.cwd() },
-    { name: "blank", raw: "   ", want: process.cwd() },
-    { name: "undefined", raw: undefined, want: process.cwd() },
-    { name: "null", raw: null, want: process.cwd() },
-    { name: "number", raw: 42, want: process.cwd() },
-    { name: "object", raw: { cwd: "/repo" }, want: process.cwd() },
+    ["plain", "/repo", "/repo"], ["padded", "  /repo \n", "/repo"], ["empty", "", process.cwd()],
+    ["blank", "   ", process.cwd()], ["undefined", undefined, process.cwd()], ["null", null, process.cwd()],
+    ["number", 42, process.cwd()], ["object", { cwd: "/repo" }, process.cwd()],
   ];
-  for (const { name, raw, want } of cases) assert.equal(resolveInputCwd(raw), want, name);
+  for (const [name, raw, want] of cases) assert.equal(resolveInputCwd(raw), want, name);
 });
 test("USER_VERIFIED reads the head in tool_input.cwd, else input.cwd (trimmed), else process.cwd()", () => {
   const other = fs.mkdtempSync(path.join(SCRATCH, "cwd-"));

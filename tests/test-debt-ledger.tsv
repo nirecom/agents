@@ -373,52 +373,21 @@ xfail	local	tests/hooks/feature-2460-jev-shadow.sh	jev-c-provider	pinned	baselin
 xfail	local	tests/hooks/feature-2460-jev-shadow.sh	jev-e-pairing	pinned	baseline	-	g-c7d224a7f4c4	0	-
 xfail	local	tests/hooks/feature-2460-jev-shadow.sh	jev-h-block	pinned	baseline	-	g-c7d224a7f4c4	0	-
 xfail	local	tests/hooks/feature-2502-language-match-gate-self-impl.js	a new Pester test with a counter is blocked	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2513-confirm-deny-no-approval.sh	denied-echo-records-nothing-detail	pinned	baseline	-	g-4aba2bb5f7dc	0	-
-xfail	local	tests/hooks/feature-2513-confirm-deny-no-approval.sh	denied-echo-records-nothing-intent	pinned	baseline	-	g-4aba2bb5f7dc	0	-
-xfail	local	tests/hooks/feature-2513-confirm-deny-no-approval.sh	denied-echo-records-nothing-outline	pinned	baseline	-	g-4aba2bb5f7dc	0	-
-xfail	local	tests/hooks/feature-2513-confirm-turn-split.sh	continuation-without-echo-falls-back-detail	pinned	baseline	-	g-af02e7bd4ba5	0	-
-xfail	local	tests/hooks/feature-2513-confirm-turn-split.sh	continuation-without-echo-falls-back-intent	pinned	baseline	-	g-af02e7bd4ba5	0	-
-xfail	local	tests/hooks/feature-2513-confirm-turn-split.sh	continuation-without-echo-falls-back-outline	pinned	baseline	-	g-af02e7bd4ba5	0	-
-xfail	local	tests/hooks/feature-2513-confirm-turn-split.sh	continuation-without-echo-off-link-denies-detail	pinned	baseline	-	g-af02e7bd4ba5	0	-
-xfail	local	tests/hooks/feature-2513-confirm-turn-split.sh	continuation-without-echo-off-link-denies-intent	pinned	baseline	-	g-af02e7bd4ba5	0	-
-xfail	local	tests/hooks/feature-2513-confirm-turn-split.sh	continuation-without-echo-off-link-denies-outline	pinned	baseline	-	g-af02e7bd4ba5	0	-
-xfail	local	tests/hooks/feature-2513-plan-sync-e2e.sh	confirm-checkpoint-same-url	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2527-auto-merge-pr-fix.sh	clearDeliveryProfile: explicit RESET_FROM_branching_complete clears, re-branching re-records	pinned	baseline	-	g-14e67c6c7f6c	0	-
 xfail	local	tests/hooks/feature-2527-auto-merge-pr-fix.sh	clearDeliveryProfile: later resets keep the pinned profile	pinned	baseline	-	g-14e67c6c7f6c	0	-
 xfail	local	tests/hooks/feature-2527-branching-reconcile.sh	reset-from-branching-clears-and-rerecords	pinned	baseline	-	g-76f0331c3985	0	-
 xfail	local	tests/hooks/feature-2527-branching-reconcile.sh	reset-from-earlier-step-clears	pinned	baseline	-	g-76f0331c3985	0	-
 xfail	local	tests/hooks/feature-2527-step-table.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
-xfail	local	tests/hooks/feature-2610-transcript-reader.sh	layer2-reads-last-entry	pinned	baseline	-	g-a1250c5db507	0	-
-xfail	local	tests/hooks/feature-2610-transcript-reader.sh	plan-link-late-flush-scp-e3	pinned	baseline	-	g-a1250c5db507	0	-
 xfail	local	tests/hooks/feature-2631-code-size-gate-runtime.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/hooks/feature-2650-confirm-continuation.sh	b1-stop-no-continuation-after-trailing-text	pinned	baseline	-	g-b10bc60949ac	0	-
-xfail	local	tests/hooks/feature-2650-confirm-continuation.sh	continuation-predicates-and-wording	pinned	baseline	-	g-b10bc60949ac	0	-
-xfail	local	tests/hooks/feature-2650-confirm-continuation.sh	g3-probe-failure-is-error-for-every-caller	pinned	baseline	-	g-b10bc60949ac	0	-
 xfail	local	tests/hooks/feature-2688-legacy-state.js	legacy-grant-without-basis-is-silent	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2698-alert-audit-sequence.js	real gate: a null-key WARN arms before acceptance, approves after it, and re-arms once a comparand moves	pinned	baseline	-	g-e6e44416350b	0	-
 xfail	local	tests/hooks/feature-2698-alert-audit-sequence.js	real gate: an accepted null-key WARN is held again once the code comparand moves	pinned	baseline	-	g-e6e44416350b	0	-
 xfail	local	tests/hooks/feature-2726-off-waiver-stale-record.sh	intent-off-with-stale-record-stays-unapproved	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2729-presentation-receipt.sh	r1-repro-0731580d-dialog-after-task-notification	pinned	baseline	-	g-d8484817ab4b	0	-
-xfail	local	tests/hooks/feature-2729-presentation-receipt.sh	r10-blocked-turn-keeps-receipts	pinned	baseline	-	g-d8484817ab4b	0	-
-xfail	local	tests/hooks/feature-2729-presentation-receipt.sh	r11-unpublishable-path-receipt-and-not-published-block	pinned	baseline	-	g-d8484817ab4b	0	-
-xfail	local	tests/hooks/feature-2729-presentation-receipt.sh	r13-multi-stage-close-on-link-every-shown-stage	pinned	baseline	-	g-d8484817ab4b	0	-
-xfail	local	tests/hooks/feature-2729-presentation-receipt.sh	r3-stop-hook-active-writes-receipt	pinned	baseline	-	g-d8484817ab4b	0	-
-xfail	local	tests/hooks/feature-2729-presentation-receipt.sh	r6-two-stages-two-receipts	pinned	baseline	-	g-d8484817ab4b	0	-
 xfail	local	tests/hooks/feature-2731-r2-mechanism-check.js	english: additionalContext carries the explanation without the directive	pinned	baseline	-	g-bba7a62f879c	0	-
 xfail	local	tests/hooks/feature-2731-r2-mechanism-check.js	japanese: systemMessage is [mechanism-failure] <id>; additionalContext carries the explanation, prefixed once	pinned	baseline	-	g-bba7a62f879c	0	-
 xfail	local	tests/hooks/feature-2759-retired-downstream-field.js	C8 the table covers every EVENT_KINDS entry	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2764-askuser-jev.js	settings.json registers the hook on AskUserQuestion with timeout 10	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2768-plan-sync-hook-diff.js	turn diff line follows the unchanged plan-link block	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2768-plan-sync-turn-auth.js	auth backoff	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2771-undecidable-receipt.js	decidable-presentation-keeps-continue	pinned	baseline	-	g-a3fcf127f286	0	-
-xfail	local	tests/hooks/feature-2771-undecidable-receipt.js	r27-plan-lang-allowed-records-receipt	pinned	baseline	-	g-a3fcf127f286	0	-
-xfail	local	tests/hooks/feature-2804-receipt-sweep.js	downstream: Stop continues for the CONFIRM echo	pinned	baseline	-	g-8cfd7af08cc6	0	-
-xfail	local	tests/hooks/feature-2804-receipt-sweep.js	downstream: the echo after the sweep reaches the dialog	pinned	baseline	-	g-8cfd7af08cc6	0	-
-xfail	local	tests/hooks/feature-2804-receipt-sweep.js	downstream: the receipt is keyed by the runtime sid (<downSid>.confirm-plan-receipt-outline.json)	pinned	baseline	-	g-8cfd7af08cc6	0	-
-xfail	local	tests/hooks/feature-2804-receipt-sweep.js	downstream: the receipt survives the sweep	pinned	baseline	-	g-8cfd7af08cc6	0	-
-xfail	local	tests/hooks/feature-2820-receipt-step-boundary.js	stop-to-checkpoint-intent-round-trip	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2961-plan-presentation-turn.js	emitForArtifacts: intent approved, outline ready ON, detail ready OFF in one write	pinned	baseline	-	g-66985a746203	0	-
-xfail	local	tests/hooks/feature-2961-plan-presentation-turn.js	next-step --gate and stageReadiness read one classification	pinned	baseline	-	g-66985a746203	0	-
 xfail	local	tests/hooks/feature-3038-reset-skipped-table.js	write_tests and review_tests skipped outside BUGFIX: RESET_FROM_run_tests keeps them; settled	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-3143-step-reentry.js	step_reentry / reentry_approval / reentry_ask validate, malformed ones throw	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-405-final-report.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -435,20 +404,6 @@ xfail	local	tests/hooks/feature-canary6a-pkgmgr-interpc.sh	(file)	pinned	baselin
 xfail	local	tests/hooks/feature-enforce-worktree-session-override.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-feat-928-supervisor-report-format.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-parallel-sessions-worktree-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-blocks-once	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-gate-duty	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-gitlab-destination	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-last-assistant-message	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-layer-order	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-marker-url-in-final-text	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-mismatch-record-at-destination	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-no-url-needs-local-path	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-plan-sync-off-path-forms	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-ssh-github-destination	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-url-earlier-in-turn	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-url-exists-local-path-alone	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-url-only-previous-turn	pinned	baseline	-	g-bb4747ab38cd	0	-
-xfail	local	tests/hooks/feature-plan-url-stop-guard.sh	hook-wrong-or-hidden-url	pinned	baseline	-	g-bb4747ab38cd	0	-
 xfail	local	tests/hooks/feature-robust-workflow.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-sentinel-and-chain-gate.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-speculative-skip-complete.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -476,7 +431,6 @@ xfail	local	tests/hooks/fix-1899-parse-remote-url.sh	(file)	pinned	baseline	-	g-
 xfail	local	tests/hooks/fix-2279-lookahead-pending-readers.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-296-hook-cwd-drift-cleanup.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-296-hook-cwd-drift-enforce.sh	(file)	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/fix-524-confirm-plan-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-595-bypass-e2e.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-793-enforce-worktree-outside-repo-redirect.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-882-resolve-worktree-path.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -523,7 +477,6 @@ xfail	local	tests/install/main-session-sync-security-transaction.Tests.ps1	sessi
 xfail	local	tests/install/prompt-bash-node-calling-convention.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/TL3-complexity-stage-routing-live-judge.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feat-2430-in-skill-step-notation.sh	(file)	pinned	baseline	-	-	0	-
-xfail	local	tests/skills/feat-2490-gate-trigger-uniformity.sh	cpa3-defines-four-gate-actions	pinned	baseline	-	-	0	-
 xfail	local	tests/skills/feature-1371-scan-scope.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feature-1805-worker-subagent-naming.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/skills/feature-2063-prefill-comments-contract.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-

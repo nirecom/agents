@@ -15,11 +15,12 @@ function setup(F, tag) {
 function run(F) {
   F.guard("R1 same-turn writes a, b, a become one commit", () => {
     const s = setup(F, "r1");
-    const r1 = F.writeSync(s.repo, s.a, "a1\n", { turn: s.turn });
-    const r2 = F.writeSync(s.repo, s.b, "b1\n", { turn: s.turn });
-    const r3 = F.writeSync(s.repo, s.a, "a2\n", { turn: s.turn });
-    F.check("R1 every write pushed with its blob URL", [r1, r2, r3].every((r) => r.status === "pushed") &&
-      r1.url === F.blobUrl(s.a) && r2.url === F.blobUrl(s.b) && r3.url === F.blobUrl(s.a), JSON.stringify([r1, r2, r3]));
+    const sent = [[s.a, "a1\n"], [s.b, "b1\n"], [s.a, "a2\n"]].map(([rel, body]) => {
+      const r = F.writeSync(s.repo, rel, body, { turn: s.turn });
+      return { status: r.status, url: r.url, want: F.blobUrl(s.repo, rel) };
+    });
+    F.check("R1 every write pushed with the URL of its own commit", sent.every((r) => r.status === "pushed" && r.url === r.want) &&
+      sent[0].url !== sent[2].url, JSON.stringify(sent));
     F.check("R1 bare gained exactly one commit", F.bareCount(s.repo) === s.n0 + 1, `${s.n0} -> ${F.bareCount(s.repo)}`);
     const tip = F.bareTip(s.repo);
     F.check("R1 parent is the pre-turn tip", JSON.stringify(F.parentsOf(s.repo, tip)) === JSON.stringify([s.P]), F.parentsOf(s.repo, tip));
@@ -79,7 +80,7 @@ function runMore(F) {
     F.writeSync(s.repo, s.a, "same\n", { turn: s.turn });
     const tip = F.bareTip(s.repo);
     const r = F.sync(s.repo, s.a, { turn: s.turn });
-    F.check("R6 pushed with URL", r.status === "pushed" && r.url === F.blobUrl(s.a), JSON.stringify(r));
+    F.check("R6 pushed with URL", r.status === "pushed" && r.url === F.blobUrl(s.repo, s.a), JSON.stringify(r));
     F.check("R6 tip unchanged", F.bareTip(s.repo) === tip, `${tip} -> ${F.bareTip(s.repo)}`);
   });
   F.guard("R7 only rels whose bytes changed are listed", () => {
@@ -88,7 +89,7 @@ function runMore(F) {
     const P = F.bareTip(s.repo);
     F.writeSync(s.repo, s.a, "a1\n", { turn: s.turn });
     const same = F.sync(s.repo, s.c, { turn: s.turn });
-    F.check("R7 byte-equal c pushed with URL", same.status === "pushed" && same.url === F.blobUrl(s.c), JSON.stringify(same));
+    F.check("R7 byte-equal c pushed with URL", same.status === "pushed" && same.url === F.blobUrl(s.repo, s.c), JSON.stringify(same));
     F.check("R7 byte-equal c is not listed", JSON.stringify(F.tipTrailers(s.repo).rel) === JSON.stringify([s.a]), JSON.stringify(F.tipTrailers(s.repo).rel));
     F.writeSync(s.repo, s.c, "c1\n", { turn: s.turn });
     F.check("R7 changed c is listed after a", JSON.stringify(F.tipTrailers(s.repo).rel) === JSON.stringify([s.a, s.c]), JSON.stringify(F.tipTrailers(s.repo).rel));
@@ -111,7 +112,7 @@ function runMore(F) {
     F.check("R8 precondition: local main is ahead of the remote", L !== X &&
       F.git(s.repo.dir, ["merge-base", "--is-ancestor", X, L], true).status === 0, `${X} ${L}`);
     const r = F.writeSync(s.repo, s.a, "a2\n", { turn: s.turn });
-    F.check("R8 pushed with the blob URL", r.status === "pushed" && r.url === F.blobUrl(s.a), JSON.stringify(r));
+    F.check("R8 pushed with the blob URL", r.status === "pushed" && r.url === F.blobUrl(s.repo, s.a), JSON.stringify(r));
     const tip = F.bareTip(s.repo);
     F.check("R8 replaced: still one turn commit on P", F.bareCount(s.repo) === s.n0 + 1 && F.parentsOf(s.repo, tip)[0] === s.P,
       `${F.bareCount(s.repo) - s.n0} ${F.parentsOf(s.repo, tip)}`);
