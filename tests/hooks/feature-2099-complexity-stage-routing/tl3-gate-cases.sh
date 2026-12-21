@@ -105,10 +105,18 @@ d2099g_gate_branches() {
 # having been invoked — so the ON branch is observable without a token or a
 # network call. `$0`'s dirname is what the lane resolves SCRIPT_CHECKOUT_ROOT from, so the
 # lane is copied into the fake tree rather than pointed at it.
+# <record> is what the `claude` stub's transcript says of the session's agent: `requested` (the --agent value,
+# as the real CLI writes it), `none` (no agent record), `no-transcript`, or the name of another agent.
 d2099g_build_fake_lane() {
-    local fake="$1" ids="$2"
+    local fake="$1" ids="$2" record="${3:-requested}"
     mkdir -p "$fake/bin" "$fake/tests/skills" "$fake/tests/hooks" "$fake/path"
     cp "$D2099G_LANE" "$fake/tests/skills/$(basename "$D2099G_LANE")"
+    # The harness the lane sources (copied alone, it needs AGENTS_MAIN_ROOT on this test's decoy at
+    # launch), then the two files the lane copies into the judge's fixture project.
+    mkdir -p "$fake/tests/lib" "$fake/agents" "$fake/skills/_shared"
+    cp "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh" "$fake/tests/lib/"
+    printf 'stub\n' > "$fake/agents/complexity-judge.md"
+    printf 'stub\n' > "$fake/skills/_shared/judge-task-complexity.md"
     {
         printf '#!/bin/bash\n'
         printf '# --is-off RUN_TL3 off: exit 0 means OFF. This stub answers NOT off.\n'
@@ -116,7 +124,22 @@ d2099g_build_fake_lane() {
     } > "$fake/bin/get-config-var"
     # The lane's T-LIVE-CJ-1 seam spawns `claude -p` for a judge answer: the stub
     # answers the zero-signal line it expects, so the ON branch can run to rc 0.
-    printf '#!/bin/bash\necho "SIGNALS: none"\nexit 0\n' > "$fake/path/claude"
+    printf '#!/bin/bash\nexec node "%s" "%s" "$@"\n' "$fake/path/claude-stub.js" "$record" > "$fake/path/claude"
+    {
+        printf 'const fs = require("fs"), path = require("path");\n'
+        printf 'const [record, ...a] = process.argv.slice(2); const opt = (n) => a[a.indexOf(n) + 1];\n'
+        printf 'const sessionId = opt("--session-id"); const agentSetting = record === "requested" ? opt("--agent") : record;\n'
+        printf 'const d = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", "p"); fs.mkdirSync(d, { recursive: true });\n'
+        printf 'const recs = [{ type: "user", cwd: process.cwd(), sessionId }];\n'
+        printf 'if (record !== "none") recs.unshift({ type: "agent-setting", agentSetting, sessionId });\n'
+        printf 'if (record !== "no-transcript") fs.writeFileSync(path.join(d, sessionId + ".jsonl"), recs.map((r) => JSON.stringify(r)).join("\\n") + "\\n");\n'
+        printf 'console.error("stub-stderr-line"); console.log("SIGNALS: none");\n'
+    } > "$fake/path/claude-stub.js"
+    # The lane reads that transcript with the real reader; its two lazy dependencies resolve to this checkout.
+    mkdir -p "$fake/hooks/lib"
+    cp "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-turn-transcript.js" "$fake/tests/lib/"
+    printf 'module.exports = require("%s/tests/lib/tl3-tool-attempts.js");\n' "$(to_node_path "$SCRIPT_CHECKOUT_ROOT")" > "$fake/tests/lib/tl3-tool-attempts.js"
+    printf 'module.exports = require("%s/hooks/lib/claude-config-dir.js");\n' "$(to_node_path "$SCRIPT_CHECKOUT_ROOT")" > "$fake/hooks/lib/claude-config-dir.js"
     # ...and its normalize/derive hand-off CLIs (node scripts in the real tree) are
     # stubbed to the zero-signal outcome: this case measures the gate, not the CLIs.
     mkdir -p "$fake/bin/workflow"
@@ -138,9 +161,39 @@ d2099g_build_fake_lane() {
         "$fake/tests/hooks/feature-2099-complexity-stage-routing-stub.sh" 2>/dev/null || true
 }
 
+D2099G_ALL_IDS="PI-5 JT-1 JT-2 JT-3 JT-4 JT-5 JT-6 JT-7 JT-8 JT-9 JT-10 JT-11 JT-12 JT-13 JT-14 E2E-1 E2E-2 E2E-3 E2E-4"
+
+# d2099g_run_fake_lane <fake>: the copied lane against its stubs, with a Claude config dir of its own.
+d2099g_run_fake_lane() {
+    AGENTS_MAIN_ROOT="$ROOT_DECOY_DIR/main" CLAUDE_CONFIG_DIR="$(to_node_path "$1")/cfg" PATH="$1/path:$PATH" \
+        run_with_timeout bash "$1/tests/skills/$(basename "$D2099G_LANE")" 2>&1
+}
+
+# GATE-15..18: the judge's answer is right in every row; only what the CLI recorded about the agent differs.
+d2099g_lane_requires_the_agent_record() {
+    local record fake out rc id=15
+    for record in requested none general-purpose no-transcript; do
+        fake="$TMPDIR_BASE/gate-agent-$record"
+        rm -rf "$fake"
+        d2099g_build_fake_lane "$fake" "$D2099G_ALL_IDS" "$record"
+        rc=0
+        out=$(d2099g_run_fake_lane "$fake") || rc=$?
+        assert_contains "GATE-$id ($record) the judge's answer itself is accepted" "yielded empty signals and level=low" "$out"
+        if [ "$record" = requested ]; then
+            assert_eq "GATE-$id ($record) the lane passes on the judge's own agent record" "0" "$rc"
+            assert_contains "GATE-$id ($record) ... and says so" "PASS: T-LIVE-CJ-1 — the session transcript records complexity-judge" "$out"
+        else
+            assert_eq "GATE-$id ($record) the lane FAILS without the judge's agent record" "1" "$rc"
+            assert_contains "GATE-$id ($record) ... naming the missing record" "FAIL: T-LIVE-CJ-1 — the session transcript does not record complexity-judge" "$out"
+            assert_contains "GATE-$id ($record) ... with the judge's stderr" "stub-stderr-line" "$out"
+        fi
+        id=$((id + 1))
+    done
+}
+
 d2099g_lane_runs_when_on() {
     local fake out rc=0
-    local all="PI-5 JT-1 JT-2 JT-3 JT-4 JT-5 JT-6 JT-7 JT-8 JT-9 JT-10 JT-11 JT-12 JT-13 JT-14 E2E-1 E2E-2 E2E-3 E2E-4"
+    local all="$D2099G_ALL_IDS"
     if [ ! -f "$D2099G_LANE" ]; then
         fail "GATE-10 the RUN_TL3-ON lane is missing at $D2099G_LANE — its ON branch cannot be exercised"
         return
@@ -148,7 +201,7 @@ d2099g_lane_runs_when_on() {
     fake="$TMPDIR_BASE/gate-on-fake"
     rm -rf "$fake"
     d2099g_build_fake_lane "$fake" "$all"
-    out=$(PATH="$fake/path:$PATH" run_with_timeout bash "$fake/tests/skills/$(basename "$D2099G_LANE")" 2>&1) || rc=$?
+    out=$(d2099g_run_fake_lane "$fake") || rc=$?
     assert_eq "GATE-10 with the config stub answering 'not off', the lane runs to completion instead of exiting 77" \
         "0" "$rc"
     if [ -f "$fake/suite-was-invoked" ]; then
@@ -167,7 +220,7 @@ d2099g_lane_runs_when_on() {
     fake="$TMPDIR_BASE/gate-on-fake-missing"
     rm -rf "$fake"
     d2099g_build_fake_lane "$fake" "${all/ JT-10/}"
-    out=$(PATH="$fake/path:$PATH" run_with_timeout bash "$fake/tests/skills/$(basename "$D2099G_LANE")" 2>&1) || rc=$?
+    out=$(d2099g_run_fake_lane "$fake") || rc=$?
     if [ "$rc" -ne 0 ]; then
         pass "GATE-14 the lane FAILS when the suite stops emitting a mandatory live id (JT-10)"
     else
@@ -257,6 +310,10 @@ case_end
 
 case_begin "lane-runs-when-on" "tests/skills/TL3-complexity-stage-routing-live-judge.sh"
 d2099g_lane_runs_when_on
+case_end
+
+case_begin "lane-requires-the-agent-record" "tests/skills/TL3-complexity-stage-routing-live-judge.sh"
+d2099g_lane_requires_the_agent_record
 case_end
 
 case_begin "select-emits-lane" "bin/select-tests.sh"

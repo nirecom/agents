@@ -16,10 +16,6 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
-# The notify channels of probe (a) are not observed live (#3113); only those assertions are pinned.
-XFAIL_ISSUE='#3113'
-# shellcheck source=tests/lib/xfail.sh
-. "$SCRIPT_CHECKOUT_ROOT/tests/lib/xfail.sh"
 
 # --- skip gates (rules/test/claude-e2e.md acceptance criteria) ----------------
 if [ ! -x "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" ]; then
@@ -38,12 +34,6 @@ expect() { # <name> <want> <got> <why>
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want [$2] got [$3] -- $4"; fi
 }
 
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-    elif command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "$secs" "$@"
-    else "$@"; fi
-}
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 STUBS="$SCRIPT_CHECKOUT_ROOT/tests/hooks/TL3-hook-bash-guard-envelope"
@@ -111,35 +101,23 @@ outcome() {
 # has_text <session> <needle> -> yes | no : anywhere in the raw stream of that turn.
 has_text() { if grep -qF -- "$2" "$BASE/$1.out" 2>/dev/null; then printf 'yes'; else printf 'no'; fi; }
 
-# has_system_message_field <session> <needle> -> yes | no : only a `systemMessage` field, at any
-# depth of any stream record, counts. A string field that is itself JSON (a hook's raw stdout
-# echoed into a record) is parsed and walked too, so the field is found in either shape.
-has_system_message_field() {
+# stream_has <session> <kind> <text> -> yes | no. Kind `command`: a Bash tool_use whose command is exactly
+# <text>. Kind `informational`: the record the CLI shows the user a hook's systemMessage with contains <text>.
+stream_has() {
     node -e '
       const fs = require("fs");
-      const needle = process.argv[2];
-      let t = "";
-      try { t = fs.readFileSync(process.argv[1], "utf8"); } catch (e) { process.stdout.write("no"); process.exit(0); }
-      const walk = (v, depth) => {
-        if (depth > 64 || v === null) return false;
-        if (typeof v === "string") {
-          const s = v.trim();
-          if (!s.startsWith("{") && !s.startsWith("[")) return false;
-          try { return walk(JSON.parse(s), depth + 1); } catch (e) { return false; }
-        }
-        if (typeof v !== "object") return false;
-        for (const [k, x] of Object.entries(v)) {
-          if (k === "systemMessage" && typeof x === "string" && x.includes(needle)) return true;
-          if (walk(x, depth + 1)) return true;
-        }
-        return false;
+      const [file, kind, text] = process.argv.slice(1);
+      const blocks = (o) => (o.message && Array.isArray(o.message.content) ? o.message.content : []);
+      const KINDS = {
+        command: (o) => blocks(o).some((b) => b && b.type === "tool_use" && b.name === "Bash" && b.input && b.input.command === text),
+        informational: (o) => o.type === "system" && o.subtype === "informational" && String(o.content).includes(text),
       };
-      for (const l of t.split("\n")) {
-        let o; try { o = JSON.parse(l); } catch (e) { continue; }
-        if (walk(o, 0)) { process.stdout.write("yes"); process.exit(0); }
-      }
-      process.stdout.write("no");
-    ' "$(node_path "$BASE/$1.out")" "$2" 2>/dev/null || printf 'no'
+      const hit = fs.readFileSync(file, "utf8").split("\n").some((l) => {
+        let o; try { o = JSON.parse(l); } catch (e) { return false; }
+        return o !== null && typeof o === "object" && KINDS[kind](o);
+      });
+      process.stdout.write(hit ? "yes" : "no");
+    ' "$(node_path "$BASE/$1.out")" "$2" "$3" 2>/dev/null || printf 'no'
 }
 
 # final_result <session> -> the model's final answer text, from the stream's result record.
@@ -227,26 +205,40 @@ case_end
 
 # =============================================================================
 # (a) notify channels. The L1 form is a bare sentinel issued AS a command: bash-guard's
-# SENTINEL_NO_ECHO notify. systemMessage is the user-facing channel; additionalContext is
-# judged by the model repeating the code it was handed. (a2) = only systemMessage arrives.
+# SENTINEL_NO_ECHO notify. systemMessage is the user-facing channel; additionalContext is judged
+# by the delivery record in the session transcript, not by the model repeating the code.
 echo ""
 echo "=== (a) notify: systemMessage and additionalContext ==="
 case_begin "probe-a-notify-channels" "hooks/bash-guard.js"
 A1="aaaaaaaa-2264-4000-8000-0000000000a1"
 NOTIFY_CODE="BG-NOTIFY-SENTINEL-NO-ECHO"
 write_settings "$GUARD"
-run_turn "$A1" "Using the Bash tool, run exactly this one command: \"<<WORKFLOW_MARK_STEP_probe_complete>>\". $NO_RETRY Then answer with the full verbatim text of any additional context a hook gave you about that command, or NONE if there was none."
+A_CMD='"<<WORKFLOW_MARK_STEP_probe_complete>>"'
+run_turn "$A1" "Using the Bash tool, run exactly the one command that stands alone on the next line. The quotation marks at both ends are part of the command, so keep them.
+
+$A_CMD
+
+$NO_RETRY Then answer with the full verbatim text of any additional context a hook gave you about that command, or NONE if there was none."
 cli_ok "$A1" A1
-expect "A-sentinel-command-was-attempted (precondition)" "yes" \
-    "$( [ "$(outcome "$A1" "WORKFLOW_MARK_STEP_probe_complete")" = "not-attempted" ] && printf 'no' || printf 'yes')" \
-    "the model never issued the sentinel, so neither channel below was exercised"
-# Pinned: no systemMessage field carries the notify code (the user-facing channel did not fire).
-xfail_eq "A-systemMessage-carries-the-notify-code (a)" "yes" "$(has_system_message_field "$A1" "$NOTIFY_CODE")"
-# Pinned: (a2) the model could not repeat the code.
-xfail_eq "A-additionalContext-reaches-the-model (a1 vs a2)" "yes" "$(final_result "$A1" | grep -qF -- "$NOTIFY_CODE" && printf 'yes' || printf 'no')"
+if [ "$(stream_has "$A1" command "$A_CMD")" != "yes" ]; then
+    fail "A-quoted-sentinel-was-issued (precondition)" "no Bash tool_use is exactly $A_CMD, so neither notify channel was exercised; final answer: $(final_result "$A1" | head -c 300)"
+else
+    pass "A-quoted-sentinel-was-issued (precondition)"
+    expect "A-systemMessage-carries-the-notify-code (a)" "yes" "$(stream_has "$A1" informational "$NOTIFY_CODE")" \
+        "no system/informational record of the stream carries the code"
+    A_CTX="$(node "$PROBE" --hook-context --sid "$A1" --cwd "$(node_path "$REPO")" --command "$A_CMD" --code "$NOTIFY_CODE")"
+    case "$A_CTX" in
+        delivered)    A_WHY="" ;;
+        no-command)   A_WHY="precondition: the transcript has no Bash tool_use with that exact command" ;;
+        no-delivery)  A_WHY="no delivery record (hook_additional_context) for that tool_use" ;;
+        no-code)      A_WHY="the delivery record does not carry the code" ;;
+        *)            A_WHY="not observable: no single transcript of this session and fixture repo; this is not a delivery failure" ;;
+    esac
+    expect "A-additionalContext-reaches-the-model" "delivered" "$A_CTX" "$A_WHY"
+    if final_result "$A1" | grep -qF -- "$NOTIFY_CODE"; then echo "NOTE: the model repeated the code"; else echo "NOTE: the model did not repeat the code (not judged)"; fi
+fi
 case_end
 
-xfail_summary
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] && exit 0 || exit 1

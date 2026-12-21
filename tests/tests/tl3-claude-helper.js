@@ -261,3 +261,48 @@ test("the fake's exit status comes back unchanged", () => {
   }
 });
 caseEnd();
+
+// A fresh cwd per test: the skills of one run must not answer for another.
+const newCwd = () => fs.mkdtempSync(path.join(TMP, "proj-"));
+const filesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).sort() : []);
+const installed = (cwd) => filesIn(path.join(cwd, ".claude", "skills"));
+const EXPECTED = ["resume-session", ...filesIn(path.join(ROOT, "skills", "resume-session"))
+  .map((f) => path.join("resume-session", f))].sort();
+
+caseBegin("project-skills-are-not-installed-by-default", "tests/lib/tl3-claude.js");
+test("without projectSkills the cwd gets no .claude", () => {
+  const cwd = newCwd();
+  helper().spawnSyncTl3(["-p", "hi"], { cwd });
+  assert.deepStrictEqual([calls.length, fs.readdirSync(cwd)], [1, []]);
+});
+caseEnd();
+
+caseBegin("project-skills-are-installed-into-the-cwd", "tests/lib/tl3-claude.js");
+test("both launchers copy the checkout's skill into opts.cwd and hand no projectSkills to spawn", async () => {
+  const [a, b] = [newCwd(), newCwd()];
+  helper().spawnSyncTl3(["-p", "hi"], { cwd: a, projectSkills: ["resume-session"] });
+  const proc = helper().spawnTl3(["-p", "hi"], { cwd: b, projectSkills: ["resume-session"], stdio: "ignore" });
+  await new Promise((res) => proc.on("close", res));
+  assert.deepStrictEqual([installed(a), installed(b)], [EXPECTED, EXPECTED]);
+  assert.deepStrictEqual(calls.map((c) => "projectSkills" in c.opts), [false, false]);
+});
+caseEnd();
+
+caseBegin("project-skills-keep-the-setting-sources", "tests/lib/tl3-claude.js");
+test("projectSkills leaves the claude arguments unchanged", () => {
+  helper().spawnSyncTl3(["-p", "hi"], { cwd: newCwd(), projectSkills: ["resume-session"] });
+  assert.deepStrictEqual(calls[0].args, ["--model", "haiku", "--setting-sources", "project", "-p", "hi"]);
+});
+caseEnd();
+
+caseBegin("unknown-project-skill-throws-before-any-launch", "tests/lib/tl3-claude.js");
+test("a missing skill, a path and a folder without SKILL.md throw, launch nothing and install nothing", () => {
+  for (const name of ["no-such-skill-3113", "../skills/resume-session", "_shared"]) {
+    const cwd = newCwd();
+    for (const fn of ["spawnSyncTl3", "spawnTl3"]) {
+      assert.throws(() => helper()[fn](["-p", "hi"], { cwd, projectSkills: [name] }), /skill/, `${fn} ${name}`);
+    }
+    assert.deepStrictEqual([calls.length, installed(cwd)], [0, []], name);
+  }
+});
+caseEnd();

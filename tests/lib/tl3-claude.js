@@ -4,7 +4,7 @@
 // launching session or its settings happen to use. The role table is read from this checkout, never via
 // AGENTS_MAIN_ROOT (the root decoy points that at a stub). tests/lib/tl3-claude.sh calls the CLI below.
 // CLI: --print-model -> "model=<alias>\nsource=<export|env-file|default>"; --agent-model <name> -> "model=<alias>";
-// --check-model <alias> -> exit 0 when allowed, 2 otherwise.
+// --check-model <alias> -> exit 0 when allowed, 2 otherwise; --install-project-skill <name> <dir> -> installProjectSkill.
 
 const cp = require("node:child_process");
 const fs = require("node:fs");
@@ -12,6 +12,7 @@ const path = require("node:path");
 
 const CHECKOUT = path.join(__dirname, "..", "..");
 const roleModel = require(path.join(CHECKOUT, "hooks", "lib", "role-model.js"));
+const { toWindowsPath } = require(path.join(CHECKOUT, "hooks", "lib", "branch-diff.js"));
 
 // The session / model env a launching Claude Code session may leak into the child.
 const STRIPPED_ENV = Object.freeze(["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SUBAGENT_MODEL",
@@ -50,10 +51,20 @@ function tl3Env(base) {
   return env;
 }
 
-// Consumes `model` and `timeoutMs`; every other option and the return value pass through unchanged.
+// A launch loads project settings only, so a skill it must dispatch has to be a project skill of its cwd.
+function installProjectSkill(name, projectDir) {
+  if (!/^[A-Za-z0-9_-]+$/.test(String(name))) throw new Error(`tl3-claude: bad skill name "${name}"`);
+  const source = path.join(CHECKOUT, "skills", name);
+  if (!fs.existsSync(path.join(source, "SKILL.md"))) throw new Error(`tl3-claude: skills/${name}/SKILL.md not found`);
+  fs.cpSync(source, path.join(projectDir, ".claude", "skills", name), { recursive: true });
+}
+
+// Consumes `model`, `timeoutMs` and `projectSkills` (names, installed into the cwd); every other option and
+// the return value pass through unchanged.
 function launchParts(args, opts) {
-  const { model, timeoutMs, ...rest } = opts || {};
+  const { model, timeoutMs, projectSkills, ...rest } = opts || {};
   const m = model === undefined ? resolveTl3Model().model : assertAllowed(model, "model");
+  for (const name of projectSkills || []) installProjectSkill(name, toWindowsPath(String(rest.cwd || process.cwd())));
   const spawnOpts = { ...rest, timeout: timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : timeoutMs,
     env: tl3Env(rest.env || process.env) };
   return [tl3Argv(args, { model: m }), spawnOpts];
@@ -85,11 +96,15 @@ function main(argv) {
     process.stderr.write(`tl3-claude: model "${argv[1]}" is not one of ${roleModel.ALLOWED_MODEL_ALIASES.join("/")}\n`);
     return 2;
   }
-  process.stderr.write("usage: tl3-claude.js --print-model | --agent-model <name> | --check-model <alias>\n");
+  if (argv[0] === "--install-project-skill" && argv.length === 3) {
+    installProjectSkill(argv[1], toWindowsPath(argv[2]));
+    return 0;
+  }
+  process.stderr.write("usage: tl3-claude.js --print-model | --agent-model <name> | --check-model <alias> | --install-project-skill <name> <dir>\n");
   return 2;
 }
 
-module.exports = { STRIPPED_ENV, resolveTl3Model, agentModel, tl3Argv, tl3Env, spawnSyncTl3, spawnTl3 };
+module.exports = { STRIPPED_ENV, resolveTl3Model, agentModel, installProjectSkill, tl3Argv, tl3Env, spawnSyncTl3, spawnTl3 };
 
 if (require.main === module) {
   try {

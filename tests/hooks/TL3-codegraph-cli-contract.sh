@@ -92,7 +92,7 @@ case_begin "M38: prompt-hook no-op on unstructured prompt" "hooks/lib/codegraph-
 # --- M38: prompt-hook no-op contract on an unstructured prompt -------------
 HOOK38_STDOUT="$(mktemp)"
 HOOK38_STDERR="$(mktemp)"
-printf '{"prompt":"fix this typo","cwd":"%s"}' "$FIXTURE_PROJECT" \
+printf '{"prompt":"fix this typo","cwd":"%s"}' "$(np "$FIXTURE_PROJECT")" \
   | bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 60 codegraph prompt-hook >"$HOOK38_STDOUT" 2>"$HOOK38_STDERR"
 HOOK38_EXIT=$?
 HOOK38_ERR_BYTES="$(wc -c <"$HOOK38_STDERR" | tr -d '[:space:]')"
@@ -120,16 +120,19 @@ EOF
 INIT_STDOUT="$(mktemp)"
 INIT_STDERR="$(mktemp)"
 if ! bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 120 codegraph init -y "$FIXTURE_PROJECT" >"$INIT_STDOUT" 2>"$INIT_STDERR"; then
-  echo "SKIP: codegraph init -y failed or timed out in fixture project (R18)" >&2
+  # Building the fixture index depends on native parts, disk and time, so its failure alone is a SKIP (#2215 R18);
+  # an M37/M38 failure already recorded still decides the exit.
+  echo "SKIP: codegraph init -y failed or timed out in fixture project" >&2
   cat "$INIT_STDERR" >&2 || true
   rm -f "$INIT_STDOUT" "$INIT_STDERR"
+  [ "$FAIL" -eq 0 ] || { echo "Results: PASS=$PASS FAIL=$FAIL"; exit 1; }
   exit 77
 fi
 rm -f "$INIT_STDOUT" "$INIT_STDERR"
 
 HOOK39_STDOUT="$(mktemp)"
 HOOK39_STDERR="$(mktemp)"
-printf '{"prompt":"what does %s do?","cwd":"%s"}' "$FIXTURE_SYMBOL" "$FIXTURE_PROJECT" \
+printf '{"prompt":"what does %s do?","cwd":"%s"}' "$FIXTURE_SYMBOL" "$(np "$FIXTURE_PROJECT")" \
   | bash "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" 60 codegraph prompt-hook >"$HOOK39_STDOUT" 2>"$HOOK39_STDERR"
 HOOK39_EXIT=$?
 HOOK39_OUT="$(cat "$HOOK39_STDOUT")"
@@ -138,7 +141,6 @@ if [ "$HOOK39_EXIT" -eq 0 ]; then pass "M39: prompt-hook against fixture index e
 else fail "M39: prompt-hook against fixture index exited $HOOK39_EXIT (expected 0)"; fi
 case_end
 
-# Pinned in tests/test-debt-ledger.tsv: the real prompt-hook prints nothing for the fixture index (#3113).
 case_begin "m39-context-output" "hooks/lib/codegraph-boundary.js"
 case "$HOOK39_OUT" in '<codegraph_context'*) M39_CTX=yes ;; *) M39_CTX=no ;; esac
 if [ "$M39_CTX" = "yes" ]; then pass "M39: stdout starts with <codegraph_context"

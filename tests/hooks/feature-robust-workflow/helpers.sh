@@ -7,12 +7,16 @@ WORKFLOW_DIR="$TMPDIR_BASE/workflow-state"
 mkdir -p "$WORKFLOW_DIR"
 export WORKFLOW_STATE_DIR="$WORKFLOW_DIR"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
+# The session running this suite exports its id; a hook that inherits it would touch that live session.
+unset CLAUDE_CODE_SESSION_ID
 # session-start.js writes the global git ignore: keep HOME and git's global config in temp (#2662).
 # The real home is kept for the claude CLI in settings-e2e.sh, which needs its credentials.
 E2E_REAL_HOME="${HOME:-}"
 E2E_REAL_USERPROFILE="${USERPROFILE:-}"
-. "$DOTFILES_DIR/tests/lib/git-global-redirect.sh"
-. "$DOTFILES_DIR/tests/lib/home-userprofile-pin.sh"
+# Taken from this file, not $DOTFILES_DIR: fix-1138-workflow-gate-cross-repo.sh sources it without one.
+HELPERS_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+. "$HELPERS_CHECKOUT_ROOT/tests/lib/git-global-redirect.sh"
+. "$HELPERS_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
 redirect_git_global "$TMPDIR_BASE/git-global"
 mkdir -p "$TMPDIR_BASE/home"
 pin_home_and_userprofile "$TMPDIR_BASE/home"
@@ -45,51 +49,11 @@ write_state() {
 # Helper: all-complete state JSON
 # ---------------------------------------------------------------------------
 
-ALL_COMPLETE_JSON() {
-    local sid="${1:-test-session}"
-    cat <<EOF
-{
-  "version": 1,
-  "session_id": "$sid",
-  "created_at": "2026-04-11T10:00:00.000Z",
-  "steps": {
-    "research":          {"status": "complete", "updated_at": "2026-04-11T10:01:00.000Z"},
-    "outline":           {"status": "complete", "updated_at": "2026-04-11T10:02:00.000Z"},
-    "detail":            {"status": "complete", "updated_at": "2026-04-11T10:02:30.000Z"},
-    "write_tests":       {"status": "complete", "updated_at": "2026-04-11T10:03:00.000Z"},
-    "review_tests":      {"status": "skipped", "updated_at": "2026-04-11T10:03:30.000Z"},
-    "review_security":   {"status": "complete", "updated_at": "2026-04-11T10:04:30.000Z"},
-    "run_tests":         {"status": "complete", "updated_at": "2026-04-11T10:05:00.000Z"},
-    "docs":              {"status": "complete", "updated_at": "2026-04-11T10:06:00.000Z"},
-    "user_verification": {"status": "complete", "updated_at": "2026-04-11T10:07:00.000Z"},
-    "cleanup":           {"status": "complete", "updated_at": "2026-04-11T10:08:00.000Z"}
-  }
-}
-EOF
-}
+# shellcheck source=tests/lib/session-state-fixture.sh
+. "$HELPERS_CHECKOUT_ROOT/tests/lib/session-state-fixture.sh"
 
-ALL_PENDING_JSON() {
-    local sid="${1:-test-session}"
-    cat <<EOF
-{
-  "version": 1,
-  "session_id": "$sid",
-  "created_at": "2026-04-11T10:00:00.000Z",
-  "steps": {
-    "research":          {"status": "pending", "updated_at": null},
-    "outline":           {"status": "pending", "updated_at": null},
-    "detail":            {"status": "pending", "updated_at": null},
-    "write_tests":       {"status": "pending", "updated_at": null},
-    "review_tests":      {"status": "pending", "updated_at": null},
-    "review_security":   {"status": "pending", "updated_at": null},
-    "run_tests":         {"status": "pending", "updated_at": null},
-    "docs":              {"status": "pending", "updated_at": null},
-    "user_verification": {"status": "pending", "updated_at": null},
-    "cleanup":           {"status": "pending", "updated_at": null}
-  }
-}
-EOF
-}
+ALL_COMPLETE_JSON() { session_state_json "${1:-test-session}" --branch null; }
+ALL_PENDING_JSON() { session_state_pending_json "${1:-test-session}" --branch null; }
 
 COMMIT_JSON='{"tool_name":"Bash","tool_input":{"command":"git commit -m \"test\""},"session_id":"test-session"}'
 
@@ -154,22 +118,14 @@ run_mark_hook() {
     echo "$json" | CLAUDE_PROJECT_DIR="$repo" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$MARK_HOOK" 2>&1 || true
 }
 
-# Read the state file and extract steps.<step>.status using node.
-# Prints the status string, or "MISSING" if the file / step is absent.
+# Prints the step's status, or "MISSING" if the file / step is absent. Reads through readState, so
+# an event-stream file projects its steps (same reader as main-workflow-state-machine/common.sh).
 read_state_status() {
-    local sid="$1" step="$2"
-    local state_file="$WORKFLOW_DIR/${sid}.json"
-    if [ ! -f "$state_file" ]; then
-        echo "MISSING"
-        return
-    fi
-    node -e "
-      try {
-        const s = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
-        const step = s.steps && s.steps['$step'];
-        console.log(step && step.status ? step.status : 'MISSING');
-      } catch (e) { console.log('MISSING'); }
-    " "$state_file" 2>/dev/null || echo "MISSING"
+    local sid="$1" step="$2" out root
+    if [ ! -f "$WORKFLOW_DIR/${sid}.json" ]; then echo "MISSING"; return; fi
+    root="$(printf '%s' "$HELPERS_CHECKOUT_ROOT" | sed 's|^/\([a-zA-Z]\)/|\1:/|')"
+    out="$(WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$root/tests/lib/workflow-state-tool.js" "$root" field "$sid" "$step" status 2>/dev/null)" || out=""
+    case "$out" in ""|"(absent)"|ERR:*) echo "MISSING" ;; *) echo "$out" ;; esac
 }
 
 expect_state_step() {

@@ -57,8 +57,7 @@ require_defined \
     run_I1 run_I2 run_I3 run_I4 run_I5 run_I6 run_I7 \
     run_I10 run_I10b run_I11 run_I14
 
-# I1-I7 — session-inheritance adoption regression (#1794). Each known-gap row (#3113: SessionStart
-# no longer adopts the upstream) sits in its own case, pinned in tests/test-debt-ledger.tsv.
+# I1-I7 — session-inheritance adoption regression (#1794).
 case_begin "i1-inherited-projection-not-started" "hooks/workflow-state/lifecycle.js"
 run_I1
 case_end

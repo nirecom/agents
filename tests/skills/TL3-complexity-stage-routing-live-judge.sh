@@ -28,10 +28,10 @@ for _s in "$SCRIPT_CHECKOUT_ROOT"/tests/hooks/feature-2099-complexity-stage-rout
 done
 [ "${#SUITES[@]}" -gt 0 ] || { echo "FAIL: the #2099 suite is missing under $SCRIPT_CHECKOUT_ROOT/tests/hooks"; exit 1; }
 
-ERRORS=0
-fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); }
-pass() { echo "PASS: $1"; }
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh" || exit 1
 
+case_begin "suite-runs-every-live-id" "tests/hooks/feature-2099-complexity-stage-routing/_lib.sh"
 # D2099_REQUIRE_LIVE=1 turns the suite's `gated_skip` from SKIP into FAIL, so a
 # gate that is somehow still closed here is reported rather than passed over.
 OUT_FILE="$(mktemp)"
@@ -70,26 +70,33 @@ else
     fail "the #2099 suite exited $RC with the live gates open — see the failing lines below"
     grep -E '^FAIL:' "$OUT_FILE" | sed 's/^/    /' || true
 fi
+case_end
 
 # ---------------------------------------------------------------------------
 # T-LIVE-CJ-1 (#2223 scope 4) — live seam: spawn the opus-fixed complexity-judge
 # on a simple intent, capture its raw output, normalize it, and confirm routing
 # derives a valid level. Past the top RUN_TL3/claude gates this must not skip.
 # ---------------------------------------------------------------------------
-unset CLAUDECODE
+case_begin "complexity-judge-rates-a-trivial-intent-low" "skills/_shared/judge-task-complexity.md"
+unset CLAUDECODE CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_ENV_FILE
 # Exception: a stripped tree with no launch door (tl3-gate-cases.sh GATE-10 copies this lane alone
 # beside a `claude` stub) cannot resolve the tl3 role, so tl3_claude there still passes an explicit --model:
 # the caller's --model, else TL3_MODEL, else haiku (the tl3 role default in hooks/lib/role-model.js).
 # shellcheck source=tests/lib/tl3-claude.sh
-if [ -f "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh" ]; then . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"; else tl3_claude() { local m="${TL3_MODEL:-haiku}"; while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do if [ "$1" = "--model" ]; then m="$2"; shift; fi; shift; done; shift; claude --model "$m" "$@"; }; fi
+if [ -f "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh" ]; then . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"; else tl3_claude() { local m="${TL3_MODEL:-haiku}"; while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do if [ "$1" = "--project-skill" ]; then return 2; fi; if [ "$1" = "--model" ]; then m="$2"; shift; fi; shift; done; shift; claude --model "$m" "$@"; }; fi
 NORMALIZE_CLI="$SCRIPT_CHECKOUT_ROOT/bin/workflow/normalize-judge-signals"
 DERIVE_CLI="$SCRIPT_CHECKOUT_ROOT/bin/workflow/derive-complexity-level"
 if [ ! -f "$NORMALIZE_CLI" ] || [ ! -f "$DERIVE_CLI" ]; then
     fail "T-LIVE-CJ-1 — normalize/derive CLI missing; scope 4 not implemented"
 else
     CJ_TMP="$(mktemp -d)"
-    CJ_INTENT="$CJ_TMP/intent.md"
-    printf '# Intent\n\nAdd a single log line to one existing function.\n' > "$CJ_INTENT"
+    # The project scope is the fixture's own, so the judge under test is this checkout's, not the deployed one.
+    CJ_PROJECT="$CJ_TMP/project"
+    cj_built=1
+    mkdir -p "$CJ_PROJECT/.claude/agents" "$CJ_PROJECT/skills/_shared" || cj_built=0
+    cp "$SCRIPT_CHECKOUT_ROOT/agents/complexity-judge.md" "$CJ_PROJECT/.claude/agents/" || cj_built=0
+    cp "$SCRIPT_CHECKOUT_ROOT/skills/_shared/judge-task-complexity.md" "$CJ_PROJECT/skills/_shared/" || cj_built=0
+    printf '# Intent\n\nAdd a single log line to one existing function.\n' > "$CJ_PROJECT/intent.md" || cj_built=0
     CJ_RAW="$CJ_TMP/judge-raw.txt"
     # #2434: normalize writes, and derive reads, the derived <WORKFLOW_STATE_DIR>/<sid>.control/
     # detail-signals.txt; both dirs are pinned (dual-pin) for those two calls only.
@@ -97,12 +104,26 @@ else
     CJ_WF="$CJ_TMP/workflow-state"; CJ_PLANS="$CJ_TMP/plans"
     mkdir -p "$CJ_WF" "$CJ_PLANS"
     CJ_SIGNALS="$CJ_WF/$CJ_SID.control/detail-signals.txt"
-    CJ_PROMPT="Judge the complexity signals for the intent in $CJ_INTENT. Emit only the single SIGNALS: line."
+    CJ_PROMPT="Judge the complexity signals for the intent in intent.md. Emit only the single SIGNALS: line."
+    CJ_ERR="$CJ_TMP/judge-err.txt"; : > "$CJ_ERR"
+    CJ_UUID="$(node -e 'process.stdout.write(require("crypto").randomUUID())')"
     cj_rc=0
-    tl3_claude --agent-model complexity-judge -- -p --subagent complexity-judge --setting-sources user,project,local "$CJ_PROMPT" > "$CJ_RAW" 2>/dev/null || cj_rc=$?
-    if [ "$cj_rc" -ne 0 ] || [ ! -s "$CJ_RAW" ]; then
-        fail "T-LIVE-CJ-1 — complexity-judge spawn produced no output (rc=$cj_rc)"
+    if [ "$cj_built" -eq 1 ]; then
+        ( cd "$CJ_PROJECT" && tl3_claude --agent-model complexity-judge -- -p --agent complexity-judge --session-id "$CJ_UUID" "$CJ_PROMPT" ) > "$CJ_RAW" 2> "$CJ_ERR" || cj_rc=$?
+    fi
+    if [ "$cj_built" -ne 1 ]; then
+        fail "T-LIVE-CJ-1 — the judge's fixture project could not be built; nothing was launched"
+    elif [ "$cj_rc" -ne 0 ] || [ ! -s "$CJ_RAW" ]; then
+        fail "T-LIVE-CJ-1 — complexity-judge spawn produced no output (rc=$cj_rc; stderr: $(head -c 300 "$CJ_ERR"))"
     else
+        # A plain model can answer `SIGNALS: none` too: the CLI's own transcript must name the judge as the session's agent.
+        cj_cwd="$(cd "$CJ_PROJECT" && { pwd -W 2>/dev/null || pwd -P; })"
+        cj_agent="$(node "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-turn-transcript.js" --session-agent --sid "$CJ_UUID" --cwd "$cj_cwd" 2>&1)" || cj_agent="unreadable: $cj_agent"
+        if [ "$cj_agent" = "complexity-judge" ]; then
+            pass "T-LIVE-CJ-1 — the session transcript records complexity-judge as the session's agent"
+        else
+            fail "T-LIVE-CJ-1 — the session transcript does not record complexity-judge as the session's agent (got '$cj_agent'; stderr: $(head -c 300 "$CJ_ERR"))"
+        fi
         WORKFLOW_STATE_DIR="$CJ_WF" WORKFLOW_PLANS_DIR="$CJ_PLANS" \
             node "$NORMALIZE_CLI" --raw-file "$CJ_RAW" --session "$CJ_SID" --stage detail >/dev/null 2>&1 || true
         # C3: a single-log-line, one-file intent has no complexity signals, so the
@@ -117,17 +138,18 @@ else
         if [ -z "$cj_signals" ] && [ "$cj_level" = "low" ]; then
             pass "T-LIVE-CJ-1 — trivial intent yielded empty signals and level=low"
         else
-            fail "T-LIVE-CJ-1 — expected empty signals + level=low (signals='${cj_signals:-empty}' level='${cj_level:-empty}')"
+            fail "T-LIVE-CJ-1 — expected empty signals + level=low (signals='${cj_signals:-empty}' level='${cj_level:-empty}'; stderr: $(head -c 300 "$CJ_ERR"))"
         fi
     fi
     rm -rf "$CJ_TMP"
 fi
+case_end
 
 echo ""
 echo "=== Results ==="
-if [ "$ERRORS" -eq 0 ]; then
+if [ "$FAIL" -eq 0 ]; then
     echo "All tests passed!"
 else
-    echo "$ERRORS test(s) failed"
+    echo "$FAIL test(s) failed"
     exit 1
 fi
