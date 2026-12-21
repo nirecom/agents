@@ -9,13 +9,13 @@ Review test coverage of the source via Codex (up to 2 rounds: fix gaps and re-ru
 
 ## Procedure
 
-Read `rules/shell-commands.md` before the first Bash command, or before writing a file (this `context: fork` run may lack it).
+Read `rules/shell-commands.md` before the first Bash command, or before writing a file.
 Follow the `rules/shell-commands.md` Subagent Dispatch Prompts section as if this fork were a dispatched subagent, including its `Command-form deviations` report.
 
 RT-0. Run `node "$AGENTS_MAIN_ROOT/skills/review-tests/scripts/gate.js"` from the linked worktree's CWD (Bash, one standalone command with timeout 600000) and follow its ACTION and NEXT_HINT; its `WORKTREE` (empty = CWD fallback) and `SESSION` lines feed the later steps.
   - Count its `HIGH_COUNT` directly in RT-5c and never feed the `HIGH` rows into the RT-3 codex input; any of them makes RT-5 emit WARNINGS whatever the codex exit code.
-  - To accept a `HIGH` row, the exit is `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` (`## Rules`); name the file to the user before the sentinel.
-  - Judge each `JUDGE` row by its pointer file; feed a row it makes a gap into RT-3's review input and count it in RT-5c. Report `ADVISORY` and `NOTE` rows; never count them.
+  - To accept a `HIGH` row, the exit is `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` (`## Rules`); name the file to the user before the sentinel. Accepted, it stays `ADVISORY` this session until its file changes.
+  - Judge each `JUDGE` row by its pointer file; feed a row it makes a gap into RT-3's review input and count it in RT-5c. Report `ADVISORY` (incl. accepted) and `NOTE` rows; never count them.
   - On `ACTION=ask_user`, ask per the unsupported-language stop of append-vs-new.md before judging any row.
 RT-0a. Read:
    - `rules/core-principles.md`
@@ -30,8 +30,8 @@ RT-1. Identify staged test file(s) and source file(s):
     and ask the user for the files via `AskUserQuestion` (`metadata.source=review-tests.manual-files`).
   - If exit 4 (`bin/resolve-session-id` faulted): HALT, surface the script's stderr, and do NOT ask for a manual file.
   - Pick test and source files from `$STAGED` or the user's input.
-RT-1a. A gate `missed-append-target` row (a same-language candidate in the `viable` column) is a HIGH gap "append candidate existed but a new file was created", unless the candidate's language differs from the file's (its `language-differs` JUDGE row); no `dup-group-keep` tag waives it.
-RT-1d. The gate's `coverage-*` rows are `--branch` rows of `bin/test-language-coverage`: each `uncovered-language` or `unsupported` row is a HIGH gap, accepted only via the WARNINGS_ACCEPTED exit (`## Rules`); a `no-tests` row is never HIGH here (the write_tests gate owns uncovered code), nor is a path whose "do not test these paths" answer was confirmed per append-vs-new.md — take such a path out of `HIGH_COUNT`.
+RT-1a. A gate `HIGH=` `missed-append-target` row (a same-language candidate in the `viable` column) is a HIGH gap "append candidate existed but a new file was created", unless the candidate's language differs from the file's (its `language-differs` JUDGE row); no `dup-group-keep` tag waives it.
+RT-1d. The gate's `coverage-*` rows are `--branch` rows of `bin/test-language-coverage`: each `uncovered-language` or `unsupported` `HIGH=` row is a gap, accepted only via the WARNINGS_ACCEPTED exit (`## Rules`); a `no-tests` row is never HIGH here, nor is a path whose "do not test these paths" answer was confirmed per append-vs-new.md — take such a path out of `HIGH_COUNT`.
 RT-2. Select the review scope and assemble the review input: run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" --session <CC session id> --worktree <WORKTREE-or-empty> --output <PLANS_DIR>/<session-id>-test-review.md` as one standalone command with timeout 600000 (`<PLANS_DIR>`: `skills/_shared/resolve-plans-dir.md`). Non-zero exit → surface its stderr and take the stop below.
   Show the user `SCOPE` and `REASON` in one line (REASON vocabulary: `hooks/workflow-gate/review-scope-delta.js`).
   Stopping before RT-3 (any assemble exit 20–23; on exit 22 first stage the listed test paths and re-run RT-2): HALT without a sentinel and report the WARNINGS_ACCEPTED exit of `## Rules` (RT-2 recorded the evidence).

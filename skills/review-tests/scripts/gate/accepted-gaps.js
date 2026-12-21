@@ -1,58 +1,94 @@
 "use strict";
-// The session's accepted review-tests gaps (#3267): one JSON line {kind, row, reason} per gap the
-// user accepted. The key is kind + TAB + row, where row is the exact text the gate prints after
-// `HIGH=<kind> `, so an accept covers that one row only, never another row of the same kind.
+// The session's accepted review-tests gaps (#3267, #3313). A gate HIGH row is keyed by kind, path and
+// (case-markers) code= without its volatile fields, and bound to the content OID of that path; it is
+// demoted only when the session ledger holds both. The store lives under hooks/.
 
-const fs = require("node:fs");
 const { flat } = require("./format");
 
-const CONTROL_DIR = "../../../../hooks/workflow-state/state-io/control-dir";
-const NAME = "write-tests-accepted-gaps.jsonl";
-const keyOf = (kind, row) => kind + "\t" + flat(row);
+const STORE = "../../../../hooks/workflow-state/state-io/review-tests-accepted-gaps";
 
-// controlDirModule() -> the control-dir module, or null in a tree that ships the gate without hooks/.
-function controlDirModule() {
-  try { return require(CONTROL_DIR); } catch (e) {
-    if (e.code === "MODULE_NOT_FOUND" && String(e.message).includes("control-dir")) return null;
+// storeModule() -> the store module, or null in a tree that ships the gate without hooks/.
+function storeModule() {
+  try { return require(STORE); } catch (e) {
+    if (e.code === "MODULE_NOT_FOUND" && String(e.message).includes("review-tests-accepted-gaps")) return null;
     throw e;
   }
 }
 
-// acceptedKeys(sid) -> Set of keys; empty when there is no session or no ledger. Empty demotes
-// nothing, so every HIGH still stops the Completion.
-function acceptedKeys(sid) {
-  const keys = new Set();
-  const cd = sid ? controlDirModule() : null;
-  if (!cd) return keys;
-  let text;
-  try { text = fs.readFileSync(cd.controlPath(sid, NAME), "utf8"); } catch (e) {
-    if (e.code === "ENOENT") return keys;
-    throw e;
-  }
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const g = JSON.parse(line);
-      if (g && typeof g.kind === "string" && typeof g.row === "string") keys.add(keyOf(g.kind, g.row));
-    } catch (_) { /* a torn line accepts nothing */ }
-  }
-  return keys;
+const firstColumn = (text) => text.split(" | ")[0];
+const PARSERS = {
+  "heavy-hard": (t) => [(/^HEAVY: (.+?) tier=/.exec(t) || [])[1], "", "file+stem"],
+  "missed-append-target": (t) => [firstColumn(t), "", "file"],
+  "unvalidated-dup-group-keep": (t) => [firstColumn(t), "", "file"],
+  "case-markers": (t) => [(/^HIGH: (.+?)(?: \(| line \d+:)/.exec(t) || [])[1], (/\bcode=(\S+)/.exec(t) || [])[1], "file"],
+  "coverage-uncovered-language": (t) => [firstColumn(t), "", "file"],
+  "coverage-unsupported": (t) => [firstColumn(t), "", "file"],
+};
+
+// parseGap(kind, row) -> {key, path, scope} | null when the row matches no known shape.
+function parseGap(kind, row) {
+  const parse = Object.prototype.hasOwnProperty.call(PARSERS, kind) ? PARSERS[kind] : null;
+  if (!parse || typeof row !== "string") return null;
+  const [p, sub, scope] = parse(flat(row).trim());
+  if (!p || /\s\|\s|\t/.test(p) || sub === undefined) return null;
+  return { key: [kind, p, sub].join("\t"), path: p, scope };
 }
 
-// recordAccepted(sid, kind, row, reason) -> appends one ledger line.
-function recordAccepted(sid, kind, row, reason) {
-  fs.appendFileSync(require(CONTROL_DIR).controlPath(sid, NAME, { forWrite: true }), JSON.stringify({ kind, row, reason }) + "\n");
+const keyFor = (kind, row) => (parseGap(kind, row) || { key: null }).key;
+
+// withOids(entries, root, store) ->[{e, gap, oid}] for each entry with a key; oid null when unverifiable.
+function withOids(entries, root, store) {
+  const parsed = entries.map((e) => ({ e, gap: parseGap(e.kind, e.row) })).filter((x) => x.gap);
+  if (parsed.length === 0 || !store) return parsed.map((x) => Object.assign(x, { oid: null }));
+  const oids = store.contentOids(root, parsed.map((x) => ({ path: x.gap.path, scope: x.gap.scope })));
+  return parsed.map((x, i) => Object.assign(x, { oid: oids[i] }));
 }
 
-// demoteAccepted(lists, keys) -> {kept: lists without accepted entries, accepted: the entries removed}.
-function demoteAccepted(lists, keys) {
+// readLedger(sid) -> Map<key, Set<oid>>; empty with no session or no store, so nothing is demoted.
+function readLedger(sid) {
+  const store = sid ? storeModule() : null;
+  return store ? store.readLedger(sid) : new Map();
+}
+
+// demoteAccepted(lists, ledger, root) -> {kept, accepted}; a row is demoted only when key and OID both match.
+function demoteAccepted(lists, ledger, root) {
+  const all = lists.flat().filter((e) => ledger.has(keyFor(e.kind, e.row)));
+  const hit = new Set(withOids(all, root, storeModule())
+    .filter((x) => x.oid && ledger.get(x.gap.key).has(x.oid)).map((x) => x.e));
   const accepted = [];
   const kept = lists.map((list) => list.filter((e) => {
-    if (!keys.has(keyOf(e.kind, e.row))) return true;
+    if (!hit.has(e)) return true;
     accepted.push(e);
     return false;
   }));
   return { kept, accepted };
 }
 
-module.exports = { NAME, keyOf, acceptedKeys, recordAccepted, demoteAccepted };
+// snapshotOf(lists, root) -> the snapshot rows [{kind,key,path,scope,oid,row}]; rows without an OID are left out.
+function snapshotOf(lists, root) {
+  return withOids(lists.flat(), root, storeModule()).filter((x) => x.oid)
+    .map((x) => ({ kind: x.e.kind, key: x.gap.key, path: x.gap.path, scope: x.gap.scope, oid: x.oid, row: x.e.row }));
+}
+
+// replaceSnapshot(sid, root, rows) — the CLI gate's whole-file replace; best effort, a failure carries nothing.
+function replaceSnapshot(sid, root, rows) {
+  const store = sid ? storeModule() : null;
+  if (!store) return;
+  try {
+    store.writeSnapshot(sid, { v: 1, root: String(root || ""), at: new Date().toISOString(), rows });
+  } catch {
+    try { store.removeSnapshot(sid); } catch { /* nothing left to carry either way */ }
+  }
+}
+
+// recordAccepted(sid, kind, row, reason, root) -> the ledger record, or null when no key or OID can be derived.
+function recordAccepted(sid, kind, row, reason, root) {
+  const store = storeModule();
+  const [x] = withOids([{ kind, row }], root, store);
+  if (!store || !x || !x.oid) return null;
+  const rec = { kind, key: x.gap.key, path: x.gap.path, oid: x.oid, row, reason };
+  store.appendLedger(sid, [rec]);
+  return rec;
+}
+
+module.exports = { keyFor, parseGap, readLedger, demoteAccepted, snapshotOf, replaceSnapshot, recordAccepted };
