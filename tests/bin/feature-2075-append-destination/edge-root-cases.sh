@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-boundary-root.sh (rules/coding/file-split.md).
 # Cases G1, G2 (TL2): repo-root detection when --root is omitted.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # run_helper_at <cwd> <args...> — run_helper's sibling for the cases that must
 # NOT hand over --root. Same capture contract (OUT / ERR / RC).
 run_helper_at() {

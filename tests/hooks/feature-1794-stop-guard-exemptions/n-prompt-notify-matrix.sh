@@ -1,6 +1,7 @@
 # n-prompt-notify-matrix.sh — N1-N3: the promptNotify column (hooks/lib/stop-exemption-policy.js) cross-checked against hooks/user-prompt-submit-mechanism-check.js (#2169). Sourced by tests/hooks/feature-1794-stop-guard-exemptions.sh.
 # Tests: hooks/lib/stop-exemption-policy.js, hooks/user-prompt-submit-mechanism-check.js
 # Tags: stop-hook, exemption-matrix, prompt-notify, regression-2169, scope:issue-specific, pwsh-not-required, TL1
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1794-stop-guard-exemptions" ] || { echo "run through the feature-1794-stop-guard-exemptions entry" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
 # N1: the matrix rows registered promptNotify:true and the hook's own PROMPT_NOTIFY_EXEMPTIONS id list are identical, in the same order — the exact CPR-ORTH asymmetry #2169 was caused by (an unregistered consumer).

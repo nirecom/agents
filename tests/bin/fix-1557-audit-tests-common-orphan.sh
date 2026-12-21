@@ -39,10 +39,10 @@ fi
 # non-orphan states can both be exercised.
 new_repo() {
   local root; root="$(mktemp -d)"
-  git -C "$root" init -q
-  git -C "$root" config core.hooksPath /dev/null 2>/dev/null || true
-  git -C "$root" config user.email "t@example.com"
-  git -C "$root" config user.name "t"
+  git -C "${root:?}" init -q
+  git -C "${root:?}" config core.hooksPath /dev/null 2>/dev/null || true
+  git -C "${root:?}" config user.email "t@example.com"
+  git -C "${root:?}" config user.name "t"
   mkdir -p "$root/tests/bin" "$root/bin"
   echo "$root"
 }
@@ -76,8 +76,8 @@ add_bin() {
 
 commit() {
   local root="$1"
-  git -C "$root" add -A >/dev/null 2>&1
-  git -C "$root" commit -q -m fixture >/dev/null 2>&1 || true
+  git -C "${root:?}" add -A >/dev/null 2>&1
+  git -C "${root:?}" commit -q -m fixture >/dev/null 2>&1 || true
 }
 
 # run_common <root> [args...] -> sets OUT ERR RC
@@ -240,9 +240,9 @@ for tc8_mode in valid invalid-json missing; do
   install_test_language_registry "$root" "$REPO_ROOT"
   slash_write "$root/tests/bin/check-orphan.sh" '#!/usr/bin/env bash' '# Tests: bin/gone.sh' \
     '# Tags: TL2, scope:common' 'echo hi'
-  git -C "$root" add -A >/dev/null 2>&1
+  git -C "${root:?}" add -A >/dev/null 2>&1
   GIT_AUTHOR_DATE="2020-01-01T00:00:00" GIT_COMMITTER_DATE="2020-01-01T00:00:00" \
-    git -C "$root" commit -q --no-verify -m init >/dev/null 2>&1
+    git -C "${root:?}" commit -q --no-verify -m init >/dev/null 2>&1
   case "$tc8_mode" in
     invalid-json) printf '%s\n' '{ "schema": 1, "entries": [' >"$root/hooks/lib/test-language-registry.json" ;;
     missing) rm -f "$root/hooks/lib/test-language-registry.json" ;;
@@ -255,7 +255,7 @@ for tc8_mode in valid invalid-json missing; do
   OUT="$(cat "$outf")"; ERR="$(cat "$errf")"
   rm -f "$outf" "$errf"
   exists=no; [[ -f "$root/tests/bin/check-orphan.sh" ]] && exists=yes
-  staged="$(git -C "$root" diff --cached --name-only 2>/dev/null || true)"
+  staged="$(git -C "${root:?}" diff --cached --name-only 2>/dev/null || true)"
   if [[ "$tc8_mode" == valid ]]; then
     if [[ "$exists" == no && "$OUT$ERR" == *"DELETED: tests/bin/check-orphan.sh"* ]]; then
       pass "TC8 control: valid fixture table => --apply deletes the common orphan"

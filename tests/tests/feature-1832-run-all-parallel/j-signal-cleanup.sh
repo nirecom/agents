@@ -12,6 +12,7 @@
 # A surviving grandchild is a leak on every host. The probe below selects which
 # teardown path is under test (process-group kill vs descendant walk) — never a pass.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

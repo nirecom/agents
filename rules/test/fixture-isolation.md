@@ -25,8 +25,19 @@ Inline-only pins (`WORKFLOW_STATE_DIR=… node …` per call) and pins after the
 Point the cleanup trap at a `readonly` tmp-root variable, never at a pinned variable a case may re-point.
 For a default-path case, clear the pin on that one call with `env -u WORKFLOW_STATE_DIR …`.
 
-`bin/check-plans-dir-isolation.sh` is the gate (pre-commit `--staged`, CI whole tree): it scans `tests/**/*.sh` recursively and rejects any tracked file still carrying the retired variable name.
+`bin/check-plans-dir-isolation.sh` is the gate (pre-commit `--staged`, CI whole tree): it scans `tests/**/*.sh` recursively, rejects any tracked file still carrying the retired variable name, and applies the fixture git axes below.
 A sourced helper inherits a pin only through a statically resolvable `source` path (`$(dirname "$0")`, `${BASH_SOURCE%/*}`, a once-assigned dir variable) placed after the parent's pin, from every resolved parent; otherwise pin in the helper itself.
+
+## Guard fixture git calls
+
+Start every variable `git -C` argument with `"${NAME:?}"` (`"${1:?}"`, `"${TMPDIR_BASE:?}/x"`): an empty variable then stops the call instead of writing into the caller's repo.
+Treat every git call not proven to be a read as a write; `bin/check-plans-dir-isolation/fixture-git-verbs.js` owns the read table.
+Guard a write without `-C` (`git init "$x"`, `harness_git_init "$1"`) by hand; the gate does not see it.
+A fragment is a file under `tests/<cat>/<group>/` that runs only through its group's entry; make its first code line `[ "${TEST_FIXTURE_GROUP:-}" = "<group>" ] || { echo "run through the <group> entry" >&2; exit 1; }`.
+Make a sourced helper's first code line `if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "<file>: source only" >&2; exit 1; fi`.
+Export `TEST_FIXTURE_GROUP=<group>` in every entry before it sources or runs a group file.
+The gate axes: `G-unguarded-git-C` (unguarded `-C` on a write), `G-no-verify-without-C` (hook-skipping commit with no `-C`), `G-fragment-no-entry-check` (group file without either first line).
+Existing hits live in `tests/fixture-git-baseline.tsv`; shrink it with `--write-baseline`, never grow it — growth passes only through the WORKFLOW_OFF exit (`/enforce-workflow-off`).
 
 ## Unset inherited session IDs
 

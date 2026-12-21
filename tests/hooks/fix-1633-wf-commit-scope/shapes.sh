@@ -4,6 +4,7 @@
 # The second runCommands element and the second logical line are both judged.
 # Sourced by fix-1633-wf-commit-scope.sh, which holds the case markers;
 # relies on helpers from common.sh.
+[ "${TEST_FIXTURE_GROUP:-}" = "fix-1633-wf-commit-scope" ] || { echo "run through the fix-1633-wf-commit-scope entry" >&2; exit 1; }
 
 tc_shapes_begun_checked() {
   helper state shb detail "{\"cwd\":\"$A\"}"

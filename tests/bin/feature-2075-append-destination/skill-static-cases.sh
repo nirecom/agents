@@ -6,11 +6,7 @@
 # actually raising the gap is TL4 and stays out of scope (plan: Confirmed non-goals),
 # so these pin the SHAPE RT-1a must keep for that judgement to be possible.
 
-# shellcheck source=../../lib/harness.sh
-if ! declare -f pass >/dev/null 2>&1; then
-  AGENTS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-  source "$AGENTS_ROOT/tests/lib/harness.sh"
-fi
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
 
 assert_match() {
     if printf '%s\n' "$3" | grep -qE "$2"; then pass "$1"; else fail "$1 — nothing matched /$2/"; fi
@@ -49,11 +45,11 @@ assert_match "S9 settings-allow-commands.txt admits bin/find-tests-for-source.sh
 case_ran S10
 S10REPO="$(make_repo)"
 printf 'one\n' > "$S10REPO/tracked.txt"
-git -C "$S10REPO" add -A >/dev/null 2>&1
-git -C "$S10REPO" commit -q --no-verify -m fixture >/dev/null 2>&1
+git -C "${S10REPO:?}" add -A >/dev/null 2>&1
+git -C "${S10REPO:?}" commit -q --no-verify -m fixture >/dev/null 2>&1
 printf 'two\n' >> "$S10REPO/tracked.txt"
 printf 'new\n' > "$S10REPO/added.txt"
-git -C "$S10REPO" add -A >/dev/null 2>&1
+git -C "${S10REPO:?}" add -A >/dev/null 2>&1
 
 SOUT=""
 SRC=0
@@ -121,24 +117,24 @@ assert_match "S13 bin/list-staged-review-paths.js knows the --diff-filter=A spel
 case_ran S24
 S24REPO="$(make_repo)"
 S10REPO="$S24REPO"
-git -C "$S24REPO" checkout -q -b mainline >/dev/null 2>&1
+git -C "${S24REPO:?}" checkout -q -b mainline >/dev/null 2>&1
 printf 'impl v1\n' > "$S24REPO/impl.js"
-git -C "$S24REPO" add -A >/dev/null 2>&1
-git -C "$S24REPO" commit -q --no-verify -m base >/dev/null 2>&1
-git -C "$S24REPO" checkout -q -b feature >/dev/null 2>&1
+git -C "${S24REPO:?}" add -A >/dev/null 2>&1
+git -C "${S24REPO:?}" commit -q --no-verify -m base >/dev/null 2>&1
+git -C "${S24REPO:?}" checkout -q -b feature >/dev/null 2>&1
 printf 'echo branch\n' > "$S24REPO/tests/branch.sh"
-git -C "$S24REPO" add -A >/dev/null 2>&1
-git -C "$S24REPO" commit -q --no-verify -m branch >/dev/null 2>&1
-git -C "$S24REPO" checkout -q mainline >/dev/null 2>&1
+git -C "${S24REPO:?}" add -A >/dev/null 2>&1
+git -C "${S24REPO:?}" commit -q --no-verify -m branch >/dev/null 2>&1
+git -C "${S24REPO:?}" checkout -q mainline >/dev/null 2>&1
 mkdir -p "$S24REPO/tests"
 printf 'echo main\n' > "$S24REPO/tests/main-a.sh"
 printf 'impl v2\n' > "$S24REPO/impl.js"
-git -C "$S24REPO" add -A >/dev/null 2>&1
-git -C "$S24REPO" commit -q --no-verify -m main >/dev/null 2>&1
-git -C "$S24REPO" checkout -q feature >/dev/null 2>&1
-git -C "$S24REPO" merge -q --no-commit --no-ff mainline >/dev/null 2>&1
+git -C "${S24REPO:?}" add -A >/dev/null 2>&1
+git -C "${S24REPO:?}" commit -q --no-verify -m main >/dev/null 2>&1
+git -C "${S24REPO:?}" checkout -q feature >/dev/null 2>&1
+git -C "${S24REPO:?}" merge -q --no-commit --no-ff mainline >/dev/null 2>&1
 printf 'echo branch new\n' > "$S24REPO/tests/branch-new.sh"
-git -C "$S24REPO" add -- tests/branch-new.sh >/dev/null 2>&1
+git -C "${S24REPO:?}" add -- tests/branch-new.sh >/dev/null 2>&1
 if [[ -f "$S24REPO/.git/MERGE_HEAD" ]]; then
     pass "S24 fixture is mid-merge (MERGE_HEAD present)"
 else

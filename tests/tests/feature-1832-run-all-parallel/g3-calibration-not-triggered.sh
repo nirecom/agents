@@ -10,6 +10,7 @@
 # dir and TESTS_DIR; the closing case re-checks the real ~/.claude/run-all. TL3 gap: a real CI
 # wrapper outside tests/run-all.sh, mitigated by bin/check-verification-gate.sh.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 # isolation (#2512): pin state and plans dirs once for this file

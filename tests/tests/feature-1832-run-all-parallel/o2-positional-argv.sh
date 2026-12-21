@@ -10,6 +10,7 @@
 # fixture test records $#, $0 and every $n. Metacharacter rows must stay green.
 # TL3 gap: dispatcher plumbing (feature-1643 behavior test) and native-Windows argv.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

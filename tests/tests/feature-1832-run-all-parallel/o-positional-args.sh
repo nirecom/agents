@@ -9,6 +9,7 @@
 # TL3 gap: the real suite under load and native-Windows argv splitting;
 # mitigation: bin/check-verification-gate.sh at WORKFLOW_USER_VERIFIED preflight.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

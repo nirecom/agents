@@ -8,6 +8,7 @@
 # n + ceil(n/4), determinism, the feasibility gate, and the --dry-run report.
 # TL3 gap: the band's 20% hit-rate on a real host is not covered; seam stubs replace real runs.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"

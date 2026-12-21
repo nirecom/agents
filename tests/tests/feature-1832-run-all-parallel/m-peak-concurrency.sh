@@ -12,6 +12,7 @@
 # narrowed by the lane pool), or the built-in 4 when the lanes library is absent. No env or .env
 # layer sets it, and the automatic width never reads the measured record (the per-host cap).
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

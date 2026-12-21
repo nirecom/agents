@@ -10,6 +10,7 @@
 # and runner deps are copied in: the dispatcher's child env is allowlisted.
 # TL3 gap: real wall-clock speedup on a CI host (tests/bin/TL3-worker-dispatch-run-tests.sh).
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not found"; exit 77; }
@@ -37,7 +38,7 @@ fi
 
 TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/ra-k-$$")"
 mkdir -p "$TMPD"
-cleanup() { git -C "$MAIN_RAW" worktree remove --force "$LINKED_RAW" >/dev/null 2>&1 || true; rm -rf "$TMPD"; }
+cleanup() { git -C "${MAIN_RAW:?}" worktree remove --force "$LINKED_RAW" >/dev/null 2>&1 || true; rm -rf "$TMPD"; }
 trap cleanup EXIT
 
 nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
@@ -57,16 +58,16 @@ run_with_timeout() { local s="$1"; shift; bash "$SCRIPT_CHECKOUT_ROOT/bin/run-wi
 MAIN_RAW="$TMPD/mainrepo"
 LINKED_RAW="$TMPD/linked-wt"
 mkdir -p "$MAIN_RAW"
-git -C "$MAIN_RAW" init -q -b main
-git -C "$MAIN_RAW" config user.email "test@example.com"
-git -C "$MAIN_RAW" config user.name "Test"
-git -C "$MAIN_RAW" config core.hooksPath /dev/null
+git -C "${MAIN_RAW:?}" init -q -b main
+git -C "${MAIN_RAW:?}" config user.email "test@example.com"
+git -C "${MAIN_RAW:?}" config user.name "Test"
+git -C "${MAIN_RAW:?}" config core.hooksPath /dev/null
 echo init > "$MAIN_RAW/README.md"
 # #2473: the worker refuses a target without a tests section, so the family commits one (dummies sit in tests/ -> flat).
 printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' > "$MAIN_RAW/.agents.json"
-git -C "$MAIN_RAW" add README.md .agents.json >/dev/null 2>&1
-git -C "$MAIN_RAW" commit -q --no-verify -m initial >/dev/null 2>&1
-git -C "$MAIN_RAW" worktree add -q -b feature/lanes-probe "$LINKED_RAW" >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" add README.md .agents.json >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" commit -q --no-verify -m initial >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" worktree add -q -b feature/lanes-probe "$LINKED_RAW" >/dev/null 2>&1
 if [ ! -d "$LINKED_RAW" ]; then
     fail "k-lanes/fixture/linked-worktree" "git worktree add failed"
     echo ""; echo "Total: PASS=$PASS FAIL=$FAIL"; exit 1

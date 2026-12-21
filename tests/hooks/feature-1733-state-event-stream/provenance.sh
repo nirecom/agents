@@ -9,6 +9,7 @@
 # TL3 gap: the classifier's other consumers (evidence resolution, next-step advisories) are not
 # driven end-to-end here; mitigation: bin/check-verification-gate.sh category: hook-registration.
 # isolation (#2512): pin state and plans dirs once for this file
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1733-state-event-stream" ] || { echo "run through the feature-1733-state-event-stream entry" >&2; exit 1; }
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 _ISOLATION_TMP_ROOT="$(mktemp -d)"; readonly _ISOLATION_TMP_ROOT
 mkdir -p "$_ISOLATION_TMP_ROOT/workflow-state" "$_ISOLATION_TMP_ROOT/plans"

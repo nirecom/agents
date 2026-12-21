@@ -3,6 +3,7 @@
 # Tests: tests/run-all.sh, bin/lib/run-all-parallelism.sh
 # Tags: tests, bin, parallel, frontmatter, convention, boundary, table-driven, TL2, scope:issue-specific
 # Serial: observes real lane concurrency, so it must not share the host with another test
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 # WHY: writer and runner share ONE window for `# Serial: <reason>` — the registry

@@ -6,11 +6,7 @@
 # helper-cases.sh's H family. Broken-corpus cases (B4, B5) live in
 # edge-broken-cases.sh, repo-root detection (G1, G2) in edge-root-cases.sh.
 
-# shellcheck source=../../lib/harness.sh
-if ! declare -f pass >/dev/null 2>&1; then
-  AGENTS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-  source "$AGENTS_ROOT/tests/lib/harness.sh"
-fi
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
 
 case_begin "edge-series" "bin/find-tests-for-source.sh"
 

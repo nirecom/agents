@@ -5,6 +5,8 @@
 # Cases V1, V2, E1-E4 (TL2): CLI-surface robustness — V injection, E malformed input.
 # E5, E6 and I1 live in edge-input-limit-cases.sh; E7 in edge-batch-cases.sh, E8 in edge-batch-sources-cases.sh.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 case_begin "edge-input-series" "bin/find-tests-for-source.sh"
 
 # ── V1 embedded traversal is rejected, not normalized away ─────────────────

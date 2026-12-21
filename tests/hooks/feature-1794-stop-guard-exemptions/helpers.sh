@@ -6,6 +6,8 @@
 # exemption suite. Sourced by tests/hooks/feature-1794-stop-guard-exemptions*.sh.
 # Expects SCRIPT_CHECKOUT_ROOT, _SCRIPT_CHECKOUT_ROOT_NODE, RWT, and the pass/fail/skip counters.
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "helpers.sh: source only" >&2; exit 1; fi
+
 STATEIO_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io.js"
 WRITER_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-writer.js"
 SCHEMA_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-schema.js"

@@ -2,8 +2,7 @@
 # tests/bin/feature-sweep-worktrees/_lib.sh
 # Shared helpers for the feature-sweep-worktrees split test suite.
 #
-# Sourced by each split file (registry.sh / orphan.sh / gh-stub.sh /
-# empty-parent.sh / validation.sh) so the file can also run standalone.
+# Sourced by each split file (SPLIT_GROUPS in tests/bin/feature-sweep-worktrees.sh) so it runs standalone.
 #
 # Provides: SWEEP path, PASS / FAIL counters and pass / fail helpers,
 # run_with_timeout wrapper, TMPDIR_BASE + cleanup trap, init_repo / add_worktree /
@@ -37,6 +36,9 @@ run_with_timeout() {
 
 TMPDIR_BASE="$(mktemp -d)"
 trap 'chmod -R u+rwX "$TMPDIR_BASE" 2>/dev/null; rm -rf "$TMPDIR_BASE"' EXIT
+# #2442: an empty fixture base, so no case (T12 --apply included) ever scans the real worktree base.
+mkdir -p "$TMPDIR_BASE/empty-wbase"
+export WORKTREE_BASE_DIR="$TMPDIR_BASE/empty-wbase"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Repo / worktree setup helpers

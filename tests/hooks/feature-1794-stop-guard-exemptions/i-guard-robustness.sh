@@ -5,6 +5,7 @@
 # REAL inherited session-downstream (seed_upstream_and_inherit): I12 scope (only the C2 scheduled-review
 # arm is zeroed; a C1 sentinel hang still blocks), I13 idempotency (skills/_shared/test-design.md).
 # Sourced by tests/hooks/feature-1794-stop-guard-exemptions-inherited-robustness.sh.
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1794-stop-guard-exemptions" ] || { echo "run through the feature-1794-stop-guard-exemptions entry" >&2; exit 1; }
 
 # I12: inherited-only downstream + a real C1 sentinel-hang transcript and NO supervisor state; after two
 # positive anchors (inherited-only, detectSentinelHang fires) C2 must block with the C1 cause.

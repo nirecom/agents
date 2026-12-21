@@ -9,11 +9,7 @@
 # idempotence, subset, path containment): the plan fixes the candidate array's
 # ELEMENT format nowhere, so asserting a layout here would pin an invention.
 
-# shellcheck source=../../lib/harness.sh
-if ! declare -f case_begin >/dev/null 2>&1; then
-  AGENTS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-  source "$AGENTS_ROOT/tests/lib/harness.sh"
-fi
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
 
 f2075_join() { local IFS=","; printf '%s' "$*"; }
 

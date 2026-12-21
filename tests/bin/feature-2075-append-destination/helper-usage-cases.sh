@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-routing-usage.sh (rules/coding/file-split.md).
 # Cases H15, H16 (TL2): usage errors and the fail-closed environment error.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── H15 usage errors: exit 2 and not a single row on stdout ────────────────
 R="$(make_repo)"
 case_ran H15

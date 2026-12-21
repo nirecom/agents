@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-routing-viable.sh (rules/coding/file-split.md).
 # Cases H17, H18a, H18b (TL2): the viable column and the size tags.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── H17 the viable column is a predicate independent of the verdict ────────
 R="$(make_repo)"
 add_test_file "$R" "bin/a.sh" "src/x.sh" "scope:common" 20

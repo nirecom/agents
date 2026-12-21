@@ -6,6 +6,7 @@
 # WHY: hooks/workflow-run-tests.js needs exactly one RUN_CONTRACT stdout line plus a
 # matching exit code, unmoved by parallelism. Every assertion below runs at `--lanes 4`.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

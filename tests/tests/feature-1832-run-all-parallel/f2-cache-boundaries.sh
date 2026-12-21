@@ -9,6 +9,7 @@
 # ISOLATION: temp RUN_ALL_CACHE_DIR, absent RUN_ALL_CONFIG_VAR_CMD, the host-cap var unset.
 # TL3 gap: a host genuinely owning 1024 lanes is not exercised here.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 # isolation (#2512): pin state and plans dirs once for this file

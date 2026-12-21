@@ -2,6 +2,7 @@
 # Shared helpers and fixture repos for fix-1633-wf-commit-scope.sh.
 # Sourced by the entry script after harness_isolate pinned the state/plans dirs.
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "common.sh: source only" >&2; exit 1; fi
 AGENTS_NODE="$(np "$SCRIPT_CHECKOUT_ROOT")"
 GATE="$AGENTS_NODE/hooks/workflow-gate.js"
 MARK="$AGENTS_NODE/hooks/workflow-mark.js"
@@ -67,20 +68,20 @@ helper() { run_with_timeout 60 node "$(np "$HELPER")" "$AGENTS_NODE" "$@"; }
 corrupt() { printf '{not json' >"$WORKFLOW_STATE_DIR/$1.json"; }
 
 mk_repo() {
-  harness_git_init "$1"
-  git -C "$1" config user.email t@example.com
-  git -C "$1" config user.name t
-  git -C "$1" config core.autocrlf false
+  harness_git_init "${1:?}"
+  git -C "${1:?}" config user.email t@example.com
+  git -C "${1:?}" config user.name t
+  git -C "${1:?}" config core.autocrlf false
   echo "seed-${1##*/}" >"$1/README.md"
-  git -C "$1" add README.md
-  git -C "$1" commit -q --no-verify -m init
+  git -C "${1:?}" add README.md
+  git -C "${1:?}" commit -q --no-verify -m init
 }
 
 # big_staged <repo> — stage a code file over the 500-line HARD limit (Gate 2).
 big_staged() {
   local i
   for i in $(seq 1 620); do echo "const v$i = $i;"; done >"$1/big.js"
-  git -C "$1" add big.js
+  git -C "${1:?}" add big.js
 }
 
 # A: agents-like session-start repo; B: another repo; C: outside repo. Each has a linked worktree.
@@ -92,24 +93,24 @@ BL="$(np "$TMP_ROOT/repo-b-linked")"
 CL="$(np "$TMP_ROOT/repo-c-linked")"
 MISSING="$(np "$TMP_ROOT")/never-existed"
 for r in "$A" "$B" "$C"; do mk_repo "$r"; done
-git -C "$A" worktree add -q -b a-linked "$AL"
-git -C "$B" worktree add -q -b b-linked "$BL"
-git -C "$C" worktree add -q -b c-linked "$CL"
+git -C "${A:?}" worktree add -q -b a-linked "$AL"
+git -C "${B:?}" worktree add -q -b b-linked "$BL"
+git -C "${C:?}" worktree add -q -b c-linked "$CL"
 # G (+GL) is a clean session-start repo; H (+HL) holds a staged >500-line code file.
 G="$(np "$TMP_ROOT/repo-g")"
 H="$(np "$TMP_ROOT/repo-h")"
 GL="$(np "$TMP_ROOT/repo-g-linked")"
 HL="$(np "$TMP_ROOT/repo-h-linked")"
 for r in "$G" "$H"; do mk_repo "$r"; done
-git -C "$G" worktree add -q -b g-linked "$GL"
-git -C "$H" worktree add -q -b h-linked "$HL"
+git -C "${G:?}" worktree add -q -b g-linked "$GL"
+git -C "${H:?}" worktree add -q -b h-linked "$HL"
 big_staged "$H"
 # FS: outside repo with a staged change, the only additionalDirectory of ADD_HOME.
 FS="$(np "$TMP_ROOT/repo-fs")"
 ADD_HOME="$TMP_ROOT/home-additional"
 mk_repo "$FS"
 echo staged >"$FS/staged.txt"
-git -C "$FS" add staged.txt
+git -C "${FS:?}" add staged.txt
 mkdir -p "$ADD_HOME/.claude"
 printf '{"permissions":{"additionalDirectories":["%s"]}}\n' "$FS" >"$ADD_HOME/.claude/settings.json"
 

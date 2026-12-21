@@ -8,6 +8,7 @@
 # TL3 gap: hook registration and a real `git commit` refusal are unverified (F11 spawns the gate directly).
 # Closest-to-action mitigation: bin/check-verification-gate.sh category: hook-registration.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1733-state-event-stream" ] || { echo "run through the feature-1733-state-event-stream entry" >&2; exit 1; }
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 CASE_TAG="fr"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh
@@ -341,7 +342,7 @@ if run_case "F11/gate-live-verdicts"; then
         # reason. Kept tiny so the #1701 file-size gate has nothing to say about it.
         mkdir -p "$GATE_REPO/src"
         printf 'module.exports = 1;\n' > "$GATE_REPO/src/app.js"
-        git -C "$GATE_REPO" add src/app.js >/dev/null 2>&1
+        git -C "${GATE_REPO:?}" add src/app.js >/dev/null 2>&1
         GATE_REPO_JSON="$(json_path "$GATE_REPO")"
         GATE_PAYLOAD="$TMPROOT/gate-payload.json"
         # #1633: the gate checks only commits in the session-start repo, so the seed creates state there.

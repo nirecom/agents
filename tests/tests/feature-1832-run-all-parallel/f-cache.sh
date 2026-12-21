@@ -8,6 +8,7 @@
 # the entry point is line 1 of bin/test-lanes-status.sh. ISOLATION: temp RUN_ALL_CACHE_DIR, a
 # uname stub, absent RUN_ALL_CONFIG_VAR_CMD. TL3 gap: a real multi-core host and real $HOME.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 # isolation (#2512): pin state and plans dirs once for this file
