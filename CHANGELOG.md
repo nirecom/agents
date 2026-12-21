@@ -608,3 +608,7 @@ Changes: A name you give a PM session with `/rename` now stays; when the PM reti
 ### FEATURE: PR #3315 (2026-12-21)
 Background: fix(#2935): always reach the approval sentinel after an artifact URL is shown
 Changes: Fixed: after a plan or PR URL is shown, the approval dialog now follows without having to remind the session.
+
+### FEATURE: PR #3316 (2026-12-21)
+Background: fix(#3113): repair the main tests pinned in #3073 and remove their pins
+Changes: Fixed: a commit run as `git -C` with an MSYS-style drive path is no longer approved while a tracked file has unstaged changes.
