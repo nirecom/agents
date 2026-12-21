@@ -68,7 +68,7 @@ printf 'intent 8\n' > "$MF8/sf8-intent.md"
 psf_record "$MF8" sf8-intent.md github.com
 OUT="$(flow_bare "$F8_BARE"; export PLAN_SYNC_REMOTE_URL="$F8_URL"; sync_raw "$MF8" sf8-intent.md)"
 expect_eq "F8 pushed with the github.com blob URL" "$OUT" \
-  "pushed||https://github.com/test-owner/test-repo/blob/main/sf8-intent.md"
+  "pushed||$(psf_blob_base "$F8_BARE")/sf8-intent.md"
 expect_eq "F8 the destination holds the written file" \
   "$(git -C "$F8_BARE" show refs/heads/main:sf8-intent.md 2>&1)" "intent 8"
 

@@ -20,7 +20,7 @@ function run(F) {
     F.check("F1 first write pushed, no turnLinks yet", r1.status === "pushed" && r1.turnLinks === undefined, JSON.stringify(r1));
     const r2 = F.writeSync(repo, a, "a2\n", { turn });
     const X2 = F.bareTip(repo);
-    F.check("F1 second write pushed with URL", r2.status === "pushed" && r2.url === F.blobUrl(a), JSON.stringify(r2));
+    F.check("F1 second write pushed with URL", r2.status === "pushed" && r2.url === F.blobUrl(repo, a), JSON.stringify(r2));
     F.check("F1 appended on X1", F.parentsOf(repo, X2)[0] === X1 && X2 !== X1, F.parentsOf(repo, X2));
     F.check("F1 forceRejected recorded", F.config(repo.dir, "plansync.forceRejected") === "true", F.config(repo.dir, "plansync.forceRejected"));
     F.check("F1 remoteStateUrl recorded", F.config(repo.dir, "plansync.remoteStateUrl") === pushUrl, F.config(repo.dir, "plansync.remoteStateUrl"));

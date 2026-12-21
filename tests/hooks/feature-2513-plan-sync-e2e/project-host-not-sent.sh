@@ -19,7 +19,7 @@ not_sent_case() {
   else fail "$tag bare main unchanged" "before=$before after=$after"; fi
   case " $tree" in
     *" $f "*) fail "$tag plan absent from the bare repo" "tree=$tree" ;;
-    *" s2513e2e-intent.md "*) pass "$tag plan absent from the bare repo" ;;
+    *" 20260101-000001-intent.md "*) pass "$tag plan absent from the bare repo" ;;
     *) fail "$tag plan absent from the bare repo" "bare tree lost the earlier pushes: $tree" ;;
   esac
   state="$(psf_record_state "$PLANS" "$f" "$PSF_ORIGIN_E2E")"
@@ -49,7 +49,7 @@ case_end
 case_begin "later-matching-write-still-sent" "hooks/show-plan-link.js"
 printf 'e2e detail\n' > "$PLANS/s2513e2e-detail.md"
 hook_run "$SPL" "$(psf_write_json "$PLANS/s2513e2e-detail.md" test-sid-e2e "$PSF_PROJECT")"
-expect_ctx_url "E6 a matching project still gets the blob URL afterwards" PostToolUse "$BLOB/s2513e2e-detail.md" "$PLANS"
+expect_ctx_url "E6 a matching project still gets the blob URL afterwards" PostToolUse "$(psf_blob_base "$BARE")/s2513e2e-detail.md" "$PLANS"
 E6_TREE=" $(git -C "$BARE" ls-tree -r --name-only refs/heads/main 2>/dev/null | tr '\n' ' ')"
 expect_has "E6 bare repo holds the matching plan" "$E6_TREE" " s2513e2e-detail.md "
 case "$E6_TREE" in

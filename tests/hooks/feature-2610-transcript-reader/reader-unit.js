@@ -106,8 +106,8 @@ try {
     ok("no field — returned without waiting (<120ms)", ms < 120, "ms=" + ms);
   }
 
-  // Two text blocks in the final message, the URL only in the first: last_assistant_message may
-  // join both, but lastTextBlock is the second alone, so the plan-link check still blocks.
+  // Two text blocks in the final message: last_assistant_message may join both, but lastTextBlock
+  // is the second alone.
   {
     const p = tpath();
     const url = "https://example.invalid/owner/repo/blob/main/s-intent.md";
@@ -115,13 +115,6 @@ try {
     const r = tail({ transcript_path: p, last_assistant_message: "Plan: " + url + "\n\nDone." });
     ok("two text blocks — lastTextBlock is the second block only", textOf(r) === "Done.", show(r));
     ok("two text blocks — decided (joined message ends with the last block)", r && r.undecidable !== true, show(r));
-    let tc = null;
-    try { tc = require(process.env.TC_LIB); } catch (e) { ok("plan-link-turn-check loads", false, e.message); }
-    if (tc) {
-      const v = tc.checkPlanUrlInTurn({ stages: ["intent"], turnText: textOf(r) || "",
-        resolve: () => ({ url, kind: "blob", path: "/plans/s-intent.md" }) });
-      ok("two text blocks — plan-link check on lastTextBlock blocks", !!v && (v.block === true || v.decision === "block"), show(v));
-    }
   }
 
   // Empty and missing transcripts never throw.

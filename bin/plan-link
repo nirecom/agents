@@ -4,8 +4,7 @@
 // entryLine): the blob URL with the local path, the local path with a reason word, or
 // "<artifact>: (unavailable: <reason>)" when the plan file is absent. --step picks the artifact of
 // one workflow step; without it every plan artifact is printed. The session defaults to
-// the current session (hooks/workflow-state resolveSessionId). Network-free: it never fetches or
-// pushes; with --step it writes only the step's presentation record (#2935).
+// the current session (hooks/workflow-state resolveSessionId). It writes nothing and uses no network.
 // Exit: 0 at least one plan file resolved; 1 no plan file, or no usable session; 2 usage error.
 "use strict";
 const path = require("path");
@@ -57,8 +56,5 @@ try {
 
 const artifacts = args.step ? [rowFor(args.step).suffix] : PLAN_ARTIFACT_NAMES;
 const links = artifacts.map((stage) => ({ stage, ...PL.resolvePlanLink(sid, stage, { plansDir }) }));
-// #2935 S4: with --step the printed line is a presentation, so its link and the plan's content are
-// recorded (hooks/lib/presentation-record.js) before the line is printed; the line prints either way.
-if (args.step) PL.recordEntries(sid, links, "plan-link");
 process.stdout.write(links.map(PL.entryLine).join("\n") + "\n");
 process.exit(links.some((l) => l.path) ? 0 : 1);

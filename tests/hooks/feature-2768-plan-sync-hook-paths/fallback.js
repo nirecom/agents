@@ -23,7 +23,7 @@ function run(F) {
     F.check("H7 prompt-turn.json is gone", !fs.existsSync(F.promptTurnPath(sid)), JSON.stringify(F.readPromptTurnFile(sid)));
     F.writePlan(repo, a, "a2\n");
     const h = F.hookWrite(repo, a, { sid });
-    F.check("H7 exit 0 with the blob URL", h.code === 0 && h.ctx.includes(F.blobUrl(a)), h.err || h.ctx);
+    F.check("H7 exit 0 with the blob URL", h.code === 0 && h.ctx.includes(F.blobUrl(repo, a)), h.err || h.ctx);
     F.check("H7 X kept, new commit appended on it", F.bareCount(repo) === n0 + 2 && F.parentsOf(repo, F.bareTip(repo))[0] === X &&
       F.isAncestor(repo, X, F.bareTip(repo)) && F.showAt(repo, "refs/heads/main", a) === "a2", F.bareCount(repo) - n0);
     const tt = F.tipTrailers(repo);
@@ -64,7 +64,7 @@ function runForce(F) {
     const h2 = F.hookWrite(repo, a, { sid });
     const Y = F.bareTip(repo);
     F.check("H11 run 2 tried the replacement first (refused push + append push)", F.sshCalls("git-receive-pack") - p2 >= 2, F.sshCalls("git-receive-pack") - p2);
-    F.check("H11 run 2 exit 0 with the blob URL", h2.code === 0 && h2.ctx.includes(F.blobUrl(a)), h2.err || h2.ctx);
+    F.check("H11 run 2 exit 0 with the blob URL", h2.code === 0 && h2.ctx.includes(F.blobUrl(repo, a)), h2.err || h2.ctx);
     F.check("H11 run 2 appended on X", Y !== X && F.parentsOf(repo, Y)[0] === X && F.showAt(repo, "refs/heads/main", a) === "a2", Y);
     F.check("H11 run 2 compare line spans the turn", h2.ctx.includes(`[plan-sync] turn diff: ${F.compareUrl(P, Y)}`), h2.ctx);
     const pushes = F.sshCalls("git-receive-pack");
@@ -93,8 +93,10 @@ function runForce(F) {
     const line = `[plan-sync] turn diff: ${F.compareUrl(P, Y)}`;
     F.check("H12 second call exit 0, refused replacement appended on X", h2.code === 0 && Y !== X && F.parentsOf(repo, Y)[0] !== P, h2.err || Y);
     F.check("H12 the turn diff line appears once and spans the turn", h2.ctx.includes(line) && h2.ctx.split("[plan-sync] turn diff").length === 2, h2.ctx);
-    F.check("H12 plan-link line for the plan, none for progress", h2.ctx.includes(F.blobUrl(a)) && !h2.ctx.includes(F.blobUrl(pr)), h2.ctx);
-    F.check("H12 the turn diff line comes after the plan-link block", h2.ctx.indexOf(line) > h2.ctx.indexOf(F.blobUrl(a)), h2.ctx);
+    const urlSha = F.blobShaIn(h2.ctx, a); // the plan's own push; the progress push that follows moves the tip
+    F.check("H12 plan-link line opens this version of the plan, none for progress", Boolean(urlSha) && F.isAncestor(repo, urlSha, Y) &&
+      F.showAt(repo, urlSha, a) === "a2" && F.blobShaIn(h2.ctx, pr) === null, h2.ctx);
+    F.check("H12 the turn diff line comes after the plan-link block", h2.ctx.indexOf(line) > h2.ctx.indexOf(`/blob/${urlSha}/${a}`), h2.ctx);
     F.check("H12 both files at their latest content on the remote", F.showAt(repo, "refs/heads/main", a) === "a2" &&
       F.showAt(repo, "refs/heads/main", pr) === "p2", `${F.showAt(repo, "refs/heads/main", a)},${F.showAt(repo, "refs/heads/main", pr)}`);
     const own = F.firstParentLog(repo, 20).filter((h) => F.trailersOf(F.bodyOf(repo, h)).turn[0] === t.turn.turnId);

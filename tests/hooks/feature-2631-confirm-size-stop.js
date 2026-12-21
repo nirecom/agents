@@ -7,9 +7,9 @@
 // Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
 // via bin/check-verification-gate.sh category: hook-registration.
 "use strict";
-// #2631 stage 4, Stop: the Layer 2 re-check of a confirmed plan and the #2650 continuation both
-// block with "[confirm-plan] Layer 2/plan-size:" when the stage's artifact is over HARD; a
-// WORKFLOW_OFF session is left alone. In a resumed session the size check and the PLAN_LANG
+// #2631 stage 4, Stop: the Layer 2 re-check of a confirmed plan blocks with "[confirm-plan] Layer
+// 2/plan-size:" when the stage's artifact is over HARD; a WORKFLOW_OFF session is left alone. A plan
+// over HARD that is still to be approved is T24 of feature-2935-approval-stop.js. In a resumed session the size check and the PLAN_LANG
 // re-lint read the owner's file (first_session_id / a legacy upstream_session_id, #2748).
 // tests/hooks/fix-524-confirm-plan-guard.sh (layer2-cases.sh) stays the plan-lang regression.
 
@@ -24,8 +24,6 @@ const savedCwd = process.cwd();
 const C = require("./feature-2631-confirm-size/fixture");
 const { F } = C;
 process.chdir(F.work());
-const X = require("./feature-2650-confirm-continuation/fixture");
-const CONT = "[confirm-plan] continue:";
 after(() => {
   process.chdir(savedCwd);
   restore();
@@ -46,42 +44,6 @@ test("C6 layer2", () => noNewFailures(F.failureCount, () => F.run("C6 layer2", (
   F.writeMarker(off, "workflow-off");
   const r = C.stop(off, C.layer2Transcript("detail"));
   F.check("WORKFLOW_OFF session: HARD+1 stops quietly", C.quiet(r), r.raw);
-})));
-caseEnd();
-
-// present(s) -> the #2650 plan presentation turn: the plan is written, the turn closes on its plan-link line.
-function present(s) {
-  const entries = [X.U("write the plan", "u-prompt"), X.A("a-write", X.W(s.plan)), X.TR("w1", "u-tr")];
-  X.turnMarker(s.sid, s.stage, s.plan);
-  // #2935: closing on the plan-link line stands for plan-link having run, which records the presentation.
-  const R = require("./feature-2729-presentation-receipt/fixture");
-  R.newPromptTurn(s.sid);
-  R.recordPresentation(s.sid, s.stage, { link: R.recordLinkOf(s.sid, s.stage, s.line) });
-  entries.push(X.A("a-anchor", X.T("Here is the plan.\n\n" + s.line)));
-  return X.writeTranscript(s.sid, entries);
-}
-// markStarted(sid) — adds the mark-step event the size session gate looks for to a #2650 state.
-function markStarted(sid) {
-  const p = path.join(process.env.WORKFLOW_STATE_DIR, `${sid}.json`);
-  const st = JSON.parse(fs.readFileSync(p, "utf8"));
-  st.events.push({ kind: "step_status", step: "workflow_init", status: "complete", provenance: "observed",
-    origin: "mark-step", at: new Date().toISOString(), seq: st.events.length + 1 });
-  fs.writeFileSync(p, JSON.stringify(st, null, 2));
-}
-
-caseBegin("C6-continuation-over-hard-blocks", "hooks/stop-confirm-plan-guard.js");
-test("C6 continuation", () => noNewFailures(F.failureCount, () => F.run("C6 continuation", () => {
-  const h = C.HARD.detail;
-  const ok = X.sessionAt("detail", { body: C.planOf(h) });
-  markStarted(ok.sid);
-  F.startedSanity(ok.sid);
-  const rc = C.stop(ok.sid, present(ok));
-  F.check("control: a plan presentation turn at HARD is continued", rc.rc === 2 && rc.reason.startsWith(CONT), rc.raw);
-  const s = X.sessionAt("detail", { body: C.planOf(h + 1) });
-  markStarted(s.sid);
-  const r = C.stop(s.sid, present(s));
-  F.check("a plan presentation turn at HARD+1 blocks with the plan-size reason (no continuation)",
-    C.blockedWith(r, C.SIZE_PREFIX, [path.basename(s.plan), h + 1]), r.raw);
 })));
 caseEnd();
 

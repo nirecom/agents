@@ -29,7 +29,6 @@ SPL="$(psf_np "$SCRIPT_CHECKOUT_ROOT/hooks/show-plan-link.js")"
 CCP="$(psf_np "$SCRIPT_CHECKOUT_ROOT/hooks/confirm-checkpoint.js")"
 PLANS="$WORKFLOW_PLANS_DIR"
 BARE="$PSF_ROOT/bare.git"
-BLOB="https://github.com/test-owner/test-repo/blob/main"
 psf_make_bare "$BARE"
 setup_ssh_stub "$BARE"
 export PLAN_SYNC_REMOTE_URL="$PSF_ORIGIN_E2E"
@@ -117,12 +116,12 @@ else fail "E1 plan-sync-init exit 0" "rc=$RC out=$(cat "$PSF_ROOT/init.out" 2>/d
 # gh is off PATH, so init must warn; matched on the stable word "visibility", any case.
 if grep -qi 'visibility' "$PSF_ROOT/init.out" 2>/dev/null; then pass "E1 init warns that visibility was not verified"
 else fail "E1 init warns that visibility was not verified" "out=$(cat "$PSF_ROOT/init.out" 2>/dev/null)"; fi
-printf 'e2e intent\n' > "$PLANS/s2513e2e-intent.md"
-hook_run "$SPL" "$(psf_write_json "$PLANS/s2513e2e-intent.md" test-sid-e2e "$PSF_PROJECT")"
-expect_ctx_url "E1 additionalContext carries the GitHub blob URL" PostToolUse "$BLOB/s2513e2e-intent.md" "$PLANS"
+printf 'e2e intent\n' > "$PLANS/20260101-000001-intent.md"
+hook_run "$SPL" "$(psf_write_json "$PLANS/20260101-000001-intent.md" test-sid-e2e "$PSF_PROJECT")"
+expect_ctx_url "E1 additionalContext carries the GitHub blob URL" PostToolUse "$(psf_blob_base "$BARE")/20260101-000001-intent.md" "$PLANS"
 if [ -z "$H_MSG" ]; then pass "E1 success emits no systemMessage (D2)"
 else fail "E1 success emits no systemMessage (D2)" "msg=$(printf '%q' "$H_MSG")"; fi
-expect_has "E1 bare main holds the written content" "$(git -C "$BARE" show refs/heads/main:s2513e2e-intent.md 2>&1)" "e2e intent"
+expect_has "E1 bare main holds the written content" "$(git -C "$BARE" show refs/heads/main:20260101-000001-intent.md 2>&1)" "e2e intent"
 BM="$(git -C "$BARE" rev-parse --verify -q refs/heads/main)"
 expect_has "E1 local origin/main == bare main" "$(git -C "$PLANS" rev-parse --verify -q refs/remotes/origin/main 2>&1)/" "${BM:-no-bare-main}/"
 stub_log_ok "E1 every ssh request targets /test-owner/test-repo.git"
@@ -130,10 +129,14 @@ case_end
 
 case_begin "confirm-checkpoint-same-url" "hooks/confirm-checkpoint.js"
 CCP_JSON="$(psf_timeout 30 node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash",
-  tool_input: { command: "echo \"<<WORKFLOW_CONFIRM_INTENT>>\"" }, session_id: "test-sid-e2e" }));')"
+  tool_input: { command: "echo \"<<WORKFLOW_CONFIRM_INTENT>>\"" }, session_id: "20260101-000001" }));')"
+# The dialog opens only after the Stop hook asked for the sentinel on this version of the session's
+# own plan (<sid>-intent.md); seed that state.
+E2_SEED="$(WORKFLOW_PLANS_DIR="$PLANS" CLAUDE_PROJECT_DIR="$PSF_PROJECT" psf_timeout 30 node "$(psf_np "$SCRIPT_CHECKOUT_ROOT/tests/lib/presentation-state-seed.js")" 20260101-000001 intent 2>&1)"
+case "$E2_SEED" in *NONE*|"") fail "E2 sentinel-asked state seeded" "$E2_SEED" ;; *) pass "E2 sentinel-asked state seeded" ;; esac
 hook_run "$CCP" "$CCP_JSON"
-expect_has "E2 confirm-checkpoint shows the same blob URL" "$H_MSG" "$BLOB/s2513e2e-intent.md"
-expect_ctx_url "E2 confirm-checkpoint additionalContext carries the same blob URL" PreToolUse "$BLOB/s2513e2e-intent.md" "$PLANS"
+expect_has "E2 confirm-checkpoint shows the same blob URL" "$H_MSG" "$(psf_blob_base "$BARE")/20260101-000001-intent.md"
+expect_ctx_url "E2 confirm-checkpoint additionalContext carries the same blob URL" PreToolUse "$(psf_blob_base "$BARE")/20260101-000001-intent.md" "$PLANS"
 case_end
 
 case_begin "non-ff-through-stub" "hooks/show-plan-link.js"
@@ -143,13 +146,13 @@ RC="$(init_cli "$P2")"
 if [ "$RC" = 0 ]; then pass "E3 second machine init exit 0"; else fail "E3 second machine init exit 0" "rc=$RC"; fi
 printf 'other machine\n' > "$P2/s2513other-intent.md"
 hook_run "$SPL" "$(psf_write_json "$P2/s2513other-intent.md" test-sid-e2e2 "$PSF_PROJECT")" "$P2"
-expect_ctx_url "E3 second machine pushes first" PostToolUse "$BLOB/s2513other-intent.md" "$P2"
+expect_ctx_url "E3 second machine pushes first" PostToolUse "$(psf_blob_base "$BARE")/s2513other-intent.md" "$P2"
 printf 'e2e outline\n' > "$PLANS/s2513e2e-outline.md"
 hook_run "$SPL" "$(psf_write_json "$PLANS/s2513e2e-outline.md" test-sid-e2e "$PSF_PROJECT")"
-expect_ctx_url "E3 behind machine still gets the blob URL" PostToolUse "$BLOB/s2513e2e-outline.md" "$PLANS"
+expect_ctx_url "E3 behind machine still gets the blob URL" PostToolUse "$(psf_blob_base "$BARE")/s2513e2e-outline.md" "$PLANS"
 TREE="$(git -C "$BARE" ls-tree -r --name-only refs/heads/main 2>/dev/null | tr '\n' ' ')"
 expect_has "E3 remote keeps the earlier push and both local files" "$TREE" \
-  ".gitignore s2513e2e-intent.md s2513e2e-outline.md s2513other-intent.md "
+  ".gitignore 20260101-000001-intent.md s2513e2e-outline.md s2513other-intent.md "
 BM="$(git -C "$BARE" rev-parse --verify -q refs/heads/main)"
 expect_has "E3 local origin/main == bare main" "$(git -C "$PLANS" rev-parse --verify -q refs/remotes/origin/main 2>&1)/" "${BM:-no-bare-main}/"
 if [ -e "$PLANS/s2513other-intent.md" ]; then fail "E3 remote-only file not checked out" "found in PLANS"

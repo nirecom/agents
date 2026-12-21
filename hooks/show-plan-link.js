@@ -217,8 +217,6 @@ function emitForArtifacts(filePaths, input, opts) {
     let sid = null;
     try { sid = sessionOf(input || {}); } catch (_) { sid = null; }
     const entries = runs.map((r) => entryFor(r, Math.max(0, deadline - clock()), sid));
-    // #2935 S4: the written plan's link and content are recorded here, outside the Stop hook.
-    if (sid) require("./lib/plan-link").recordEntries(sid, entries, "after-write");
     const rows = renderModelContext(entries, { when: "after-write" });
     const ctx = withConvLangForToolCall([rows, ...notes].join("\n"), input);
     out.hookSpecificOutput = {

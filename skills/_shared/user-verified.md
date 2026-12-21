@@ -53,9 +53,10 @@ This gate runs after `check-unstaged-tracked.sh` and before the `WORKFLOW_USER_V
 ## Protocol
 
 **Present the PR first:** run `node "$AGENTS_MAIN_ROOT/bin/pr-link" --session "<session-id>"` as one standalone call.
-Write its `pr: <url> (#<N> <sha7>)` line verbatim as the last line of your reply and end the turn there — the line records which PR head the user is shown.
+Write its `pr: <url> (#<N> <sha7>)` line verbatim as the last line of your reply and end the turn there.
 When it prints `pr-link: <reason>` instead, show that line and stop; never echo the sentinel without a `pr:` line.
-Echo the sentinel only after the Stop hook's continue or the user's reply, as its own Bash call:
+When the Stop hook's continue does not come, wait for the user's reply, then write the line again and end the turn.
+Echo the sentinel only after that continue (under `WORKFLOW_OFF`, after the user's reply), as its own Bash call:
 
     echo "<<WORKFLOW_USER_VERIFIED: {reason}>>"
 
@@ -63,7 +64,7 @@ The `: <reason>` is mandatory — describe what the user is approving
 (e.g. `"PR #314 — approving merge to main"`). Set the Bash `description` to the
 same sentence so the permission dialog shows it.
 
-`hooks/confirm-checkpoint.js` checks the presented head against the PR's current head before the dialog; a mismatch (a push after the presentation) is denied — present again with `bin/pr-link`.
+`hooks/confirm-checkpoint.js` denies the echo when the local HEAD and the PR head differ, or the PR head changed after it was shown: push or pull, then present again with `bin/pr-link`.
 On a match it surfaces the dialog context itself (staged files and the `pr=` line); do not pre-print it in chat.
 
 **User answers the dialog**

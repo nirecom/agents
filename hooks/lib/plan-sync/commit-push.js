@@ -214,7 +214,7 @@ function syncPlanFile(plansDir, absPath, opts) {
 // publishedBlobUrl(plansDir, absPath, deps?) -> string | null — no network. A URL only when
 // the provisioned push URL is a known forge, the project-host record does not rule the plan
 // out (a mismatch or no-host record never gets one), and origin/main:<rel> is byte-identical
-// to the file — so without a record a URL appears only for content already at the destination.
+// to the file. The URL names the commit, so it keeps showing the content that was presented.
 function publishedBlobUrl(plansDir, absPath, deps) {
   try {
     const env = resolveRemoteUrl();
@@ -226,12 +226,14 @@ function publishedBlobUrl(plansDir, absPath, deps) {
     const state = readProjectHostState(absPath, cp.pushUrl);
     if (state !== "match" && state !== "missing") return null;
     const rel = path.basename(path.resolve(absPath));
-    const remoteBlob = G.blobAt(plansDir, G.ORIGIN_MAIN_REF, rel);
+    const sha = G.revParse(plansDir, G.ORIGIN_MAIN_REF);
+    if (!sha) return null;
+    const remoteBlob = G.blobAt(plansDir, sha, rel);
     const bytes = readVerifiedRegularFile(absPath);
     if (!remoteBlob || !bytes) return null;
     const localBlob = G.hashBytesId(plansDir, bytes);
     if (!localBlob || remoteBlob !== localBlob) return null;
-    return remoteUrl.blobUrlFor(target, "main", rel);
+    return remoteUrl.blobUrlFor(target, sha, rel);
   } catch (_) {
     return null;
   }

@@ -10,7 +10,7 @@
 // #2631 stage 4, PreToolUse: a CONFIRM_<STAGE> echo whose plan artifact is over HARD is denied
 // (sent back to the planner) before the dialog, whatever CONFIRM_<STAGE> says; at or under HARD
 // the dialog proceeds, with WARN advice above WARN. The size deny is disabled for WORKFLOW_OFF and
-// judges the owner's file in a resumed session. Every echo follows a presentation receipt (#2729).
+// judges the owner's file in a resumed session. Every echo follows the Stop hook's request (#2935).
 // The Stop-hook side: feature-2631-confirm-size-stop.js. F1-F9 (stage 9): the check fails closed —
 // a throwing relint, an unreadable plan, an unresolved sid and an unknown session state deny even
 // under CONFIRM_*=off; failing module loads come from throw-preload.js (`node -r`).
@@ -93,12 +93,12 @@ test("C3-intent", () => noNewFailures(F.failureCount, () => F.run("C3-intent", (
 })));
 caseEnd();
 
-caseBegin("C4-size-deny-repeats-and-precedes-the-receipt", "hooks/confirm-checkpoint.js");
+caseBegin("C4-size-deny-repeats-and-precedes-the-presentation-check", "hooks/confirm-checkpoint.js");
 test("C4", () => noNewFailures(F.failureCount, () => F.run("C4", () => {
   const n = C.HARD.detail + 1;
   const sid = C.session("detail", n);
   for (let i = 1; i <= 3; i++) denies(`size deny #${i} still denies (no deny cap)`, C.confirm(sid, "detail"), sid, "detail", n);
-  denies("without a presentation receipt the size deny still comes first", C.confirm(sid, "detail", { present: false }), sid, "detail", n);
+  denies("on a plan never presented the size deny still comes first", C.confirm(sid, "detail", { present: false }), sid, "detail", n);
 })));
 caseEnd();
 

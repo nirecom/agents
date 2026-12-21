@@ -139,7 +139,7 @@ if psf_make_provisioned "$G2" "$PSF_ORIGIN_GH" >/dev/null 2>&1; then
   for r in sl2-intent.md sl2d-outline.md sl2m-detail.md; do psf_record "$G2" "$r" github.com; done
   expect_eq "SL-5 publishedBlobUrl(regular, content on origin/main) -> URL" \
     "$(PLAN_SYNC_REMOTE_URL="$PSF_ORIGIN_GH" blob_url "$G2" "$G2/sl2-intent.md")" \
-    "https://github.com/test-owner/test-repo/blob/main/sl2-intent.md"
+    "$(psf_blob_base "$G2" refs/remotes/origin/main)/sl2-intent.md"
   rm -f "$G2/sl2-intent.md"
   if [ "$SL_CAN" != yes ]; then
     skip "SL-2 publishedBlobUrl(symlink): $SL_SKIP_MSG"
@@ -401,7 +401,7 @@ if psf_make_provisioned "$GHL" "$PSF_ORIGIN_GH" >/dev/null 2>&1; then
   cp "$HL_SECRET2" "$GHL/hlu-intent.md"
   psf_commit_file "$GHL" hlu-intent.md refs/remotes/origin/main
   psf_record "$GHL" hlu-intent.md github.com; psf_record "$GHL" reg1-outline.md github.com
-  HLU_URL="https://github.com/test-owner/test-repo/blob/main/hlu-intent.md"
+  HLU_URL="$(psf_blob_base "$GHL" refs/remotes/origin/main)/hlu-intent.md"
   expect_eq "HL positive control: publishedBlobUrl(regular, content on origin/main) -> URL" \
     "$(PLAN_SYNC_REMOTE_URL="$PSF_ORIGIN_GH" blob_url "$GHL" "$GHL/hlu-intent.md")" "$HLU_URL"
   expect_eq "TOC-1 publishedBlobUrl hashes verified bytes, never re-opens the path" \
@@ -465,7 +465,7 @@ if [ -d "$GHL/.git" ]; then
   psf_commit_file "$GHL" reg1-outline.md refs/remotes/origin/main
   expect_eq "REG-1 publishedBlobUrl(CRLF + UTF-8 content on origin/main) -> URL" \
     "$(PLAN_SYNC_REMOTE_URL="$PSF_ORIGIN_GH" blob_url "$GHL" "$GHL/reg1-outline.md")" \
-    "https://github.com/test-owner/test-repo/blob/main/reg1-outline.md"
+    "$(psf_blob_base "$GHL" refs/remotes/origin/main)/reg1-outline.md"
 else
   fail "REG-1 fixture" "GitHub-provisioned repo missing"
 fi

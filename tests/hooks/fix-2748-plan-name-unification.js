@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/workflow-state/plan-artifact-owner.js, bin/plan-artifact-path, hooks/lib/presentation-receipt.js, bin/lib/glossary-provenance.js, hooks/lib/plan-artifact-lang.js, bin/lib/resume-session/session-upstream-view.js
+// Tests: hooks/workflow-state/plan-artifact-owner.js, bin/plan-artifact-path, hooks/lib/presentation-version.js, bin/lib/glossary-provenance.js, hooks/lib/plan-artifact-lang.js, bin/lib/resume-session/session-upstream-view.js
 // Tags: TL2, regression-2748, scope:issue-specific, plan-artifact, pwsh-not-required
 // #2748 U1-U7: every generation of a session chain reads and writes the plan artifacts under the
 // first_session_id name. The chain here has three generations (first, session-upstream,
@@ -175,16 +175,16 @@ caseBegin("writers-no-longer-build-plan-paths-from-own-sid", "bin/plan-artifact-
 }
 caseEnd();
 
-caseBegin("approval-artifact-path-is-first-session-path", "hooks/lib/presentation-receipt.js");
+caseBegin("approval-artifact-path-is-first-session-path", "hooks/lib/presentation-version.js");
 {
   check("U4: approvalArtifactPath(downstream, intent) is <first>-intent.md", () => {
     const { firstSid, downstreamSid } = needChain();
-    const got = F.mod("hooks/lib/presentation-receipt").approvalArtifactPath(downstreamSid, "intent");
+    const got = F.mod("hooks/lib/presentation-version").approvalArtifactPath(downstreamSid, "intent");
     return samePath(got, planOf(firstSid, "intent")) ? undefined : `got=${show(got)}`;
   });
   check("U4: approvalArtifactPath(first, intent) stays <first>-intent.md", () => {
     const { firstSid } = needChain();
-    const got = F.mod("hooks/lib/presentation-receipt").approvalArtifactPath(firstSid, "intent");
+    const got = F.mod("hooks/lib/presentation-version").approvalArtifactPath(firstSid, "intent");
     return samePath(got, planOf(firstSid, "intent")) ? undefined : `got=${show(got)}`;
   });
 }
@@ -224,100 +224,6 @@ caseBegin("relint-resolves-first-session-artifact", "hooks/lib/plan-artifact-lan
     const { firstSid } = needChain();
     const r = F.mod("hooks/lib/plan-artifact-lang").relintPlanArtifact(firstSid, "intent");
     return r && samePath(r.artifactPath, planOf(firstSid, "intent")) ? undefined : `got=${show(r && r.artifactPath)}`;
-  });
-}
-caseEnd();
-
-// #2811 receipt mark API (continuedAt / isContinued / markContinued). #2935 retired carryMark: a
-// receipt keeps continuedAt only when formed again from the same presentation record (recordId).
-const PRM = () => F.mod("hooks/lib/presentation-receipt");
-const markFields = (sha, recordId) => ({ absPath: path.join(SCRATCH, "plan-2811.md"), link: { kind: "url", value: "https://example.test/p" },
-  recordId: recordId || "rec-a", identity: { contentSha: sha || "sha-a" }, anchorUuid: "a1" });
-const rawReceipt = (sid) => JSON.parse(fs.readFileSync(PRM().receiptPath(sid, "outline"), "utf8"));
-const tmpLeft = (sid) => fs.readdirSync(path.dirname(PRM().receiptPath(sid, "outline"))).filter((n) => n.startsWith(`${sid}.confirm-plan-receipt-outline`) && n.endsWith(".tmp"));
-// Runs fn with fs.writeFileSync wrapped so that `after` fires once, right after the receipt tmp file is written.
-function afterTmpWrite(after, fn) {
-  const orig = fs.writeFileSync;
-  let fired = false;
-  fs.writeFileSync = function (file, ...rest) {
-    const out = orig.call(this, file, ...rest);
-    if (!fired && typeof file === "string" && file.endsWith(".tmp") && file.includes("confirm-plan-receipt-")) { fired = true; after(); }
-    return out;
-  };
-  try { return fn(); } finally { fs.writeFileSync = orig; }
-}
-
-caseBegin("receipt-continued-mark-api", "hooks/lib/presentation-receipt.js");
-{
-  check("mark: a receipt without continuedAt reads ok, is not continued, and matches", () => {
-    const sid = crypto.randomUUID();
-    if (!PRM().writeReceipt(sid, "outline", markFields())) return "writeReceipt failed";
-    const r = PRM().readReceipt(sid, "outline");
-    return r.ok && !PRM().isContinued(r.receipt) && PRM().matchReceipt(r.receipt, markFields()).ok ? undefined : `got=${show(r)}`;
-  });
-  check("mark: a receipt carrying continuedAt reads ok, is continued, and still matches", () => {
-    const sid = crypto.randomUUID();
-    PRM().writeReceipt(sid, "outline", markFields());
-    const body = Object.assign(rawReceipt(sid), { continuedAt: new Date().toISOString() });
-    fs.writeFileSync(PRM().receiptPath(sid, "outline"), JSON.stringify(body));
-    const r = PRM().readReceipt(sid, "outline");
-    return r.ok && PRM().isContinued(r.receipt) && PRM().matchReceipt(r.receipt, markFields()).ok ? undefined : `got=${show(r)}`;
-  });
-  check("mark: isContinued is false for an empty or non-string continuedAt", () => {
-    const f = PRM().isContinued;
-    return typeof f === "function" && !f({ continuedAt: "" }) && !f({ continuedAt: 5 }) && !f({}) ? undefined : "isContinued missing or too lax";
-  });
-  check("mark: markContinued stamps the receipt and keeps every other field", () => {
-    const sid = crypto.randomUUID();
-    PRM().writeReceipt(sid, "outline", markFields());
-    const before = rawReceipt(sid);
-    if (PRM().markContinued(sid, "outline") !== true) return "markContinued did not return true";
-    const after = rawReceipt(sid);
-    const same = ["absPath", "recordId", "anchorUuid", "writtenAt"].every((k) => after[k] === before[k]) &&
-      show(after.link) === show(before.link) && show(after.identity) === show(before.identity);
-    return same && typeof after.continuedAt === "string" && after.continuedAt !== "" ? undefined : `after=${show(after)}`;
-  });
-  check("mark: markContinued on an absent receipt returns false and creates nothing", () => {
-    const sid = crypto.randomUUID();
-    return PRM().markContinued(sid, "outline") === false && !fs.existsSync(PRM().receiptPath(sid, "outline")) ? undefined : "created or true";
-  });
-  const carried = (sid, sha, recordId) => {
-    PRM().writeReceipt(sid, "outline", markFields(sha, recordId));
-    return rawReceipt(sid).continuedAt;
-  };
-  for (const [name, sha, recordId, want] of [
-    ["the same recordId and identity keeps continuedAt", "sha-a", "rec-a", true],
-    ["the same recordId with a changed contentSha keeps continuedAt (one prompt turn continues once)", "sha-b", "rec-a", true],
-    ["another recordId drops continuedAt", "sha-a", "rec-b", false],
-  ]) {
-    check(`carry: ${name}`, () => {
-      const sid = crypto.randomUUID();
-      PRM().writeReceipt(sid, "outline", markFields());
-      PRM().markContinued(sid, "outline");
-      const mark = rawReceipt(sid).continuedAt;
-      const got = carried(sid, sha, recordId);
-      return (want ? got === mark && typeof mark === "string" : got === undefined) ? undefined : `mark=${show(mark)} got=${show(got)}`;
-    });
-  }
-}
-caseEnd();
-
-caseBegin("receipt-mark-race-with-consume-or-replace", "hooks/lib/presentation-receipt.js");
-{
-  check("t: a receipt consumed between read and rename is not resurrected (false, no tmp)", () => {
-    const sid = crypto.randomUUID();
-    PRM().writeReceipt(sid, "outline", markFields());
-    const got = afterTmpWrite(() => PRM().consumeReceipt(sid, "outline"), () => PRM().markContinued(sid, "outline"));
-    return got === false && !fs.existsSync(PRM().receiptPath(sid, "outline")) && tmpLeft(sid).length === 0 ? undefined : `got=${show(got)} tmp=${show(tmpLeft(sid))}`;
-  });
-  check("u: a receipt replaced with another contentSha is left as replaced (false, no tmp)", () => {
-    const sid = crypto.randomUUID();
-    PRM().writeReceipt(sid, "outline", markFields());
-    // A rewrite from a newer version of the record: new identity and a new writtenAt.
-    const swapped = Object.assign(rawReceipt(sid), { identity: { contentSha: "sha-swapped" }, writtenAt: new Date(Date.now() + 1000).toISOString() });
-    const got = afterTmpWrite(() => fs.writeFileSync(PRM().receiptPath(sid, "outline"), JSON.stringify(swapped)), () => PRM().markContinued(sid, "outline"));
-    const now = rawReceipt(sid);
-    return got === false && now.identity && now.identity.contentSha === "sha-swapped" && now.continuedAt === undefined && tmpLeft(sid).length === 0 ? undefined : `got=${show(got)} now=${show(now)}`;
   });
 }
 caseEnd();

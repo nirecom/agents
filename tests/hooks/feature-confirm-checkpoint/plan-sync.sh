@@ -1,9 +1,9 @@
 # #2513 confirmation cases: T13 real publish -> blob URL, T14 push failure -> local path,
 # T15 TERM_PROGRAM=vscode -> no editor launch; T19 every stage, T20 no artifact; T21-T24 one case
-# per record state. Plan files are <SID>-<stage>.md (the only artifact the judge accepts). #2729:
-# each dialog case seeds the presentation receipt first; T14/T18/T20/T24 are fail-closed denies.
+# per record state. Plan files are <SID>-<stage>.md (the only artifact the judge accepts). #2935:
+# each dialog case seeds the sentinel-asked state first; T14/T18/T20/T24 are fail-closed denies.
 # Sourced by ../feature-confirm-checkpoint.sh (needs run_hook, make_bash_json,
-# extract_system_message, extract_decision, seed_receipt, write_marker, clear_markers).
+# extract_system_message, extract_decision, seed_asked, write_marker, clear_markers).
 # Publishing goes through bin/plan-sync-init + syncPlanFile (production deps) over the
 # test-only ssh stub into a local bare repo; GitHub-form origin, no network (gh off PATH in T13).
 
@@ -12,8 +12,6 @@ PUB="$CCP_PS_ROOT/plans"
 PUB_ABS="$PUB/$SID-intent.md"
 PUB_BARE="$CCP_PS_ROOT/bare.git"
 CCP_CLI="$(psf_np "$SCRIPT_CHECKOUT_ROOT_NATIVE/bin/plan-sync-init")"
-CCP_BLOB_BASE="https://github.com/test-owner/test-repo/blob/main"
-CCP_BLOB="$CCP_BLOB_BASE/$SID-intent.md"
 mkdir -p "$PUB" "$CCP_PS_ROOT/neutral"
 printf '[core]\n\thooksPath = /dev/null\n[user]\n\tname = ccp-test\n\temail = ccp-test@example.invalid\n' \
   > "$CCP_PS_ROOT/gitconfig"
@@ -41,12 +39,11 @@ ccp_sync() {
   { budgetMs: 20000 })).then((r) => process.stdout.write(r.status + "|" + (r.reason || "")));' "$PUB" "$1"
 }
 
-# ccp_seed_pub <stage> — seed_receipt inside the publish env, so the receipt binds the same link
-# (blob URL, or the local path for an unpublishable reason) the hook resolves there (#2729).
-ccp_seed_pub() { (ccp_ps_env >/dev/null 2>&1; seed_receipt "$1"); }
+# ccp_seed_pub <stage> — seed_asked inside the publish env, where the hook resolves the plan.
+ccp_seed_pub() { (ccp_ps_env >/dev/null 2>&1; seed_asked "$1"); }
 
-# ccp_expect_deny <name> — the last run denied the echo and showed no dialog (#2729 fail-closed;
-# #2731: the dialog has no "Click Allow" wording, so "no dialog" is "no systemMessage at all").
+# ccp_expect_deny <name> — the last run denied the echo and showed no dialog (fail-closed; #2731: the
+# dialog has no "Click Allow" wording, so "no dialog" is "no systemMessage at all").
 ccp_expect_deny() {
   if [ "$(extract_decision "$CCP_OUT")" = "deny" ] && [ -z "$CCP_MSG" ]; then pass "$1"
   else fail "$1 — expected a deny without the dialog, got: $CCP_OUT"; fi
@@ -129,6 +126,7 @@ if [ "$T13_REMOTE" = "published" ]; then
 else
   fail "T13 bare main missing the published blob — not implemented? got: $T13_REMOTE"
 fi
+CCP_BLOB="$(psf_blob_base "$PUB_BARE")/$SID-intent.md"
 write_marker "intent" "$PUB_ABS"
 ccp_seed_pub intent >/dev/null
 ccp_confirm_pub
@@ -141,19 +139,19 @@ ccp_expect_msg_path "T13 systemMessage also shows the local path" "$PUB"
 ccp_expect_ctx "T13 PreToolUse additionalContext line carries the same blob URL and the local path" "$CCP_BLOB" "$PUB"
 clear_markers
 
-echo "=== T20 (#2729, inverted): plan-sync on, no artifact for the stage -> deny, no dialog ==="
+echo "=== T20: plan-sync on, no artifact for the stage -> deny, no dialog ==="
 clear_markers
 ccp_confirm_pub OUTLINE
 ccp_expect_deny "T20 no artifact -> denied (unverifiable-artifact), no dialog systemMessage"
 clear_markers
 
-echo "=== T24 (#2729, inverted): no record, plan never sent (URL-capable env) -> deny as unpublished ==="
+echo "=== T24: no record, plan never sent (URL-capable env) -> deny as unpublished ==="
 printf 'never sent\n' > "$PUB/$SID-detail.md"
 psf_record_remove "$PUB" "$SID-detail.md"
 write_marker "detail" "$PUB/$SID-detail.md"
 T24_SEED="$(ccp_seed_pub detail)"
-if [ "$T24_SEED" = NONE ]; then pass "T24 precondition: an unpublished plan yields no receipt link (not-published)"
-else fail "T24 precondition: an unpublished plan yields no receipt link — seeded: $T24_SEED"; fi
+if [ "$T24_SEED" = NONE ]; then pass "T24 precondition: an unpublished plan has nothing presentable (not-published)"
+else fail "T24 precondition: an unpublished plan has nothing presentable — seeded: $T24_SEED"; fi
 ccp_confirm_pub DETAIL
 ccp_expect_deny "T24 no record, absent: the path-only echo is denied (unpublished), no dialog"
 case "$(psf_sysmsg "$CCP_OUT")$CCP_OUT" in
@@ -166,7 +164,6 @@ echo "=== T19: every stage (intent/outline/detail) published -> [stage] systemMe
 for T19_STAGE in intent outline detail; do
   T19_UP="$(printf '%s' "$T19_STAGE" | tr '[:lower:]' '[:upper:]')"
   T19_REL="$SID-$T19_STAGE.md"
-  T19_BLOB="$CCP_BLOB_BASE/$T19_REL"
   clear_markers
   if [ "$T19_STAGE" = intent ]; then
     # Published by T13; re-checked on the bare remote instead of re-syncing.
@@ -183,6 +180,7 @@ for T19_STAGE in intent outline detail; do
     pushed\|*) pass "T19 $T19_STAGE precondition: artifact published" ;;
     *) fail "T19 $T19_STAGE precondition: artifact published — not implemented or failed: $T19_SYNC" ;;
   esac
+  T19_BLOB="$(psf_blob_base "$PUB_BARE")/$T19_REL"
   write_marker "$T19_STAGE" "$PUB/$T19_REL"
   ccp_seed_pub "$T19_STAGE" >/dev/null
   ccp_confirm_pub "$T19_UP"
@@ -196,7 +194,7 @@ done
 clear_markers
 
 # T21-T23: the outline plan is at the destination with identical content (T19); only the record differs.
-CCP_OUTLINE_BLOB="$CCP_BLOB_BASE/$SID-outline.md"
+CCP_OUTLINE_BLOB="$(psf_blob_base "$PUB_BARE")/$SID-outline.md"
 for T21_ROW in "T21|gitlab.com|host-mismatch" "T22|none|no-project-host"; do
   T21_ID="${T21_ROW%%|*}"; T21_REASON="${T21_ROW##*|}"; T21_HOST="${T21_ROW#*|}"; T21_HOST="${T21_HOST%%|*}"
   echo "=== $T21_ID: record $T21_HOST, plan at the destination -> local path + $T21_REASON, never a URL ==="
@@ -238,8 +236,8 @@ T14_STATE=$(
 if [ "$T14_STATE" = "sync=failed|ahead=yes" ]; then
   pass "T14 unreachable remote -> sync failed, local commit ahead of origin/main"
   write_marker "intent" "$PUB_ABS"
-  # #2729 (inverted): the plan could have a URL but is not published, so a path-only presentation
-  # never passes; the echo is denied (unpublished) instead of showing the local path.
+  # The plan could have a URL but is not published, so a path-only presentation never passes; the
+  # echo is denied (unpublished) instead of showing the local path.
   T14_OUT=$(ccp_ps_env; export GIT_SSH_STUB_FAIL=offline; ccp_confirm_run; printf '%s' "$CCP_OUT")
   CCP_OUT="$T14_OUT"; CCP_MSG="$(psf_sysmsg "$T14_OUT")"
   ccp_expect_deny "T14 unpushed blob -> denied (unpublished), no dialog with the local path"
@@ -253,7 +251,7 @@ clear_markers
 T15_ABS="$PLANS_DIR/$SID-intent.md"
 touch "$T15_ABS"
 write_marker "intent" "$T15_ABS"
-seed_receipt intent >/dev/null
+seed_asked intent >/dev/null
 : > "$CODE_STUB_LOG"
 T15_OUT=$(
   export TERM_PROGRAM=vscode
@@ -291,17 +289,17 @@ clear_markers
 T17_ABS="$PLANS_DIR/$SID-intent.md"
 touch "$T17_ABS"
 write_marker "intent" "$T17_ABS"
-seed_receipt intent >/dev/null
+seed_asked intent >/dev/null
 ccp_confirm_run
 ccp_expect_ctx "T17 sync off -> PreToolUse additionalContext line carries plan-sync-off and the local path" "plan-sync-off" "$PLANS_DIR"
 if [ "$CCP_MSG" = "[intent] $T17_ABS" ]; then pass "T17 sync off -> systemMessage shows the local path"
 else fail "T17 sync off -> systemMessage shows the local path — got: $CCP_MSG"; fi
 clear_markers
 
-echo "=== T18 (#2729, inverted): plan-link throws -> fail-closed deny ==="
+echo "=== T18: plan-link throws -> fail-closed deny ==="
 # A preload makes require(".../plan-link") throw and leaves a canary, so the case proves the
-# hook really reached plan-link (non-vacuous). A valid receipt is seeded first, so the deny can
-# only come from the plan-link failure (unverifiable-link), never from a missing receipt.
+# hook really reached plan-link (non-vacuous). The sentinel-asked state is seeded first, so the
+# deny can only come from the plan-link failure (unverifiable-link), never from a missing state.
 T18_CANARY="$CCP_PS_ROOT/t18-plan-link-required"
 T18_PRELOAD="$CCP_PS_ROOT/t18-throw-plan-link.js"
 printf '%s\n' 'const M = require("module"); const fs = require("fs"); const orig = M._load;' \
@@ -313,7 +311,7 @@ printf '%s\n' 'const M = require("module"); const fs = require("fs"); const orig
   '};' > "$T18_PRELOAD"
 rm -f "$T18_CANARY"
 write_marker "intent" "$T17_ABS"
-seed_receipt intent >/dev/null
+seed_asked intent >/dev/null
 T18_OUT=$(
   export T18_CANARY NODE_OPTIONS="--require \"$(psf_np "$T18_PRELOAD")\""
   run_hook "$(make_bash_json "echo \"<<WORKFLOW_CONFIRM_INTENT>>\"")"

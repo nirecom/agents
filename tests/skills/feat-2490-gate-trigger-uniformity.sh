@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/skills/feat-2490-gate-trigger-uniformity.sh
 # Tests: skills/_shared/confirm-plan.md, skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/write-code/SKILL.md, skills/update-docs/SKILL.md, skills/worktree-start/SKILL.md
-# Tags: tl2, static, confirm-gate, skill-prompt, scope:issue-specific, pwsh-not-required, gate-duty, presentation-receipt
+# Tags: tl2, static, confirm-gate, skill-prompt, scope:issue-specific, pwsh-not-required
 # #2490 (c): the gate sections share one trigger line and no longer probe bin/confirm-off.
 
 # TL3 gap (what this test does NOT catch): whether a live model actually runs
@@ -95,11 +95,6 @@ branch_ok() {
   local b; b="$(branch "$(section "$1" "$2")" "$3")"
   if [ -n "$b" ] && [ "$(sec_count "$b" "$4")" -ge 1 ]; then echo yes; else echo no; fi
 }
-# cpa_def_ok <file> <value> <marker>: CPA-3 defines `<value>` once, as a bullet carrying <marker>.
-cpa_def_ok() {
-  local d; d="$(section "$1" CPA-3 | grep -E -- "^- \`$2\`( \([^)]*\))?:")"
-  if [ "$(sec_count "$d" "- \`$2\`")" -eq 1 ] && [ "$(sec_count "$d" "$3")" -ge 1 ]; then echo yes; else echo no; fi
-}
 file_of() {
   case "$1" in
     MOP-8) echo "$MOP" ;; MDP-7) echo "$MDP" ;;
@@ -129,59 +124,15 @@ case_begin "ci5-emits-confirm-intent" "skills/clarify-intent/SKILL.md"
 check "CI-5: ask branch carries its ON marker" yes "$(branch_ok "$CI" CI-5 ask 'WORKFLOW_CONFIRM_INTENT: {')"
 case_end
 
-case_begin "cpa3-defines-four-gate-actions" "skills/_shared/confirm-plan.md"
-check "CPA-3 proceed = the caller's OFF branch" yes "$(cpa_def_ok "$CPA" proceed "OFF branch")"
-check "CPA-3 proceed covers plan stages" yes "$(cpa_def_ok "$CPA" proceed "plan stages: print a one-paragraph prose summary")"
-check "CPA-3 ask = the caller's ON branch" yes "$(cpa_def_ok "$CPA" ask "ON branch")"
-check "CPA-3 present-and-stop ends the turn" yes "$(cpa_def_ok "$CPA" present-and-stop "end the turn")"
-check "CPA-3 none takes neither branch" yes "$(cpa_def_ok "$CPA" none "take neither branch")"
-case_end
-
-echo "=== #2729 stage 5: CPA-2 duty follows each stage's gate; receipt-based enforcement, no cap ==="
-case_begin "cpa2-gate-duty-and-receipt" "skills/_shared/confirm-plan.md"
-yn() { if "$@"; then echo yes; else echo no; fi; }
-S2="$(section "$CPA" CPA-2)"
-check "CPA-2 section extracted (non-empty)" yes "$(yn test -n "$S2")"
-check "Steps: no bare 'CPA-1 through CPA-3 always run.'" 0 "$(count_fixed 'CPA-1 through CPA-3 always run.' "$CPA")"
-check "Steps: CPA-1..3 run regardless of the gate, and the gate decides CPA-2's closing" yes \
-  "$(yn grep -qiE 'regardless of the gate.*CPA-2|CPA-2.*regardless of the gate|gate (decides|determines|selects).*CPA-2' "$CPA")"
-check "CPA-2: OFF puts the link once inside the summary" yes \
-  "$(printf '%s\n' "$S2" | grep -E '\bOFF\b' | grep -iE 'summary' | grep -qiE 'once' && echo yes || echo no)"
-check "CPA-2: ON / ERROR end the plan presentation turn with the link lines" yes \
-  "$(printf '%s\n' "$S2" | grep -E '\bON\b' | grep -E 'ERROR' | grep -qiE 'last text block|end' && echo yes || echo no)"
-check "CPA-2: no sentence after the link lines" yes "$(printf '%s\n' "$S2" | grep -qiE 'no (text|sentence|prose) after|nothing after|not follow' && echo yes || echo no)"
-check "CPA-2: URL-capable env without URL -> publish before presenting" yes \
-  "$(printf '%s\n' "$S2" | grep -qiE 'publish.*(before|first)|(before|first).*publish' && echo yes || echo no)"
-check "the 'does not read CONFIRM_<STEP>' sentence is gone" 0 "$(count_fixed 'does not read `CONFIRM_<STEP>`' "$CPA")"
-check "the deny-cap sentence (third echo passes) is gone" 0 "$(grep -ciE 'third echo passes|two denies in a row' "$CPA" || true)"
-check "Enforcement (PreToolUse) names confirm-checkpoint.js and the presentation receipt" yes \
-  "$(grep -F 'confirm-checkpoint.js' "$CPA" | grep -qiE 'receipt' && echo yes || echo no)"
-check "Enforcement states there is no cap" yes "$(yn grep -qiE 'no cap|without a cap|never passes after' "$CPA")"
-check "Enforcement (Stop): stop-confirm-plan-guard.js reads the gate" yes \
-  "$(grep -F 'stop-confirm-plan-guard.js' "$CPA" | grep -qiE 'gate' && echo yes || echo no)"
-case_end
-
-echo "=== #2729 stage 5: the gate line names CPA-3's branch; OFF proceed and Stop receipt wording ==="
-case_begin "cpa-gate-line-proceed-and-stop-receipt" "skills/_shared/confirm-plan.md"
-check "Steps: the regardless-of-the-gate line also names CPA-3's branch" yes \
-  "$(grep -E 'CPA-1.*regardless of the gate' "$CPA" | grep -F 'CPA-2' | grep -qF 'CPA-3' && echo yes || echo no)"
-check "CPA-3 proceed (OFF) no longer ends the last text block with the link" 0 \
-  "$(section "$CPA" CPA-3 | grep -E -- '^- `proceed`' | grep -cF 'last text block ends with the CPA-2 plan-link line' || true)"
-check "Enforcement (Stop): stop-confirm-plan-guard.js records the presentation receipt" yes \
-  "$(grep -F 'stop-confirm-plan-guard.js' "$CPA" | grep -qF 'receipt' && echo yes || echo no)"
-case_end
-
 echo "=== mutation probe: the branch assertions can fail (temp copies only) ==="
 case_begin "branch-assertion-mutation-probe" "skills/write-code/SKILL.md"
 MUT="$(make_tmp)"; trap 'rm -rf "$MUT"' EXIT
 sed -e 's/GATE_ACTION=proceed/GATE_ACTION=TMPSWAP/' -e 's/GATE_ACTION=ask/GATE_ACTION=proceed/' -e 's/GATE_ACTION=TMPSWAP/GATE_ACTION=ask/' "$WCD" > "$MUT/wcd-swapped.md"
 grep -vF '`GATE_ACTION=ask`' "$WCD" > "$MUT/wcd-no-ask.md"
-sed -e 's/OFF branch/ON-SWAP branch/' -e 's/ON branch/OFF branch/' -e 's/ON-SWAP branch/ON branch/' "$CPA" > "$MUT/cpa-swapped.md"
 check "control: the unmutated copy passes" yes "$(cp "$WCD" "$MUT/wcd-orig.md"; branch_ok "$MUT/wcd-orig.md" WCD-6 proceed "no user wait")"
 check "swapped branches: proceed marker check fails" no "$(branch_ok "$MUT/wcd-swapped.md" WCD-6 proceed "no user wait")"
 check "swapped branches: ask marker check fails" no "$(branch_ok "$MUT/wcd-swapped.md" WCD-6 ask "present the file list")"
 check "removed ask branch: ask check fails" no "$(branch_ok "$MUT/wcd-no-ask.md" WCD-6 ask "present the file list")"
-check "swapped CPA-3 OFF/ON: proceed definition check fails" no "$(cpa_def_ok "$MUT/cpa-swapped.md" proceed "OFF branch")"
 case_end
 
 echo ""

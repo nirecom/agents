@@ -90,7 +90,7 @@ Promise.resolve(ps.checkProvisioned(process.argv[1], process.argv[2], deps)).the
   Promise.resolve(ps.syncPlanFile(process.argv[1], path.join(process.argv[1], "svis-intent.md"), { budgetMs: 20000, deps }))
     .then((s) => process.stdout.write([cp.ok, s.status, s.url || s.reason || "", calls.length].join("|"))));' "$VD" "$VIS_URL")"
 expect_eq "V8 check ok, sync pushed with URL, repoVisibility called 0 times" "$OUT" \
-  "true|pushed|https://github.com/test-owner/test-repo/blob/main/svis-intent.md|0"
+  "true|pushed|$(psf_blob_base "$PSF_ROOT/vis-private-bare.git")/svis-intent.md|0"
 
 echo "=== V9: default seam (descriptor) — gh absent / stub codehost -> null -> warning note ==="
 # gh is off PATH here, so the github descriptor cannot answer and must yield null, not throw.

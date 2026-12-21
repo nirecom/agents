@@ -171,7 +171,15 @@ function commitUrlFor(target, sha) {
   return `${project}${forgeSep(target)}commit/${encodeURIComponent(sha)}`;
 }
 
+// prUrlFor(target, number) -> the forge's page of one PR / MR, or null.
+function prUrlFor(target, number) {
+  const project = projectWebUrl(target);
+  if (!project) return null;
+  return `${project}${target.type === "gitlab" ? "/-/merge_requests/" : "/pull/"}${number}`;
+}
+
 module.exports = {
+  prUrlFor,
   HOST_ALIASES,
   isAllowedRemoteUrl,
   isPlaceholderUrl,

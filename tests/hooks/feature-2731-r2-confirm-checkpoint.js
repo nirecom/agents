@@ -3,7 +3,7 @@
 // Tags: TL1, TL2, hooks, confirm-checkpoint, system-message-contract, conv-lang, scope:issue-specific, model-facing, user-verified, forge, release-dialog
 // #2731 S3-3: the CONFIRM dialog systemMessage carries facts only ([<stage>] <url> (<abs>) / <abs> /
 // plan-file=none), while the explanation goes to the additionalContext, which carries the CONV_LANG
-// directive exactly once. The deny reason (#2729 present-again) is prefixed once.
+// directive exactly once. The refusal and the continue wording are prefixed once too.
 // TL3 gap (what this test does NOT catch):
 // - how the real permission dialog renders the systemMessage above Allow / Deny
 // Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED
@@ -17,7 +17,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { after, test } = require("node:test");
 const C = require("../lib/system-message-contract");
-const RS = require("../lib/presentation-receipt-seed");
+const SEED = require("../lib/presentation-state-seed");
 const CE = require("../lib/confirm-env-fixture");
 
 const restore = isolate();
@@ -36,15 +36,15 @@ const { renderMessage } = require(HOOK);
 let seq = 0;
 function newSession(stage) {
   const sid = `2731cccc-${String(++seq).padStart(4, "0")}-4aaa-8bbb-${String(process.pid % 1e12).padStart(12, "0")}`;
-  const plan = CE.withConfirmEnv(CFG, () => RS.canonicalPlan(sid, stage));
+  const plan = path.join(process.env.WORKFLOW_PLANS_DIR, `${sid}-${stage}.md`);
   fs.mkdirSync(path.dirname(plan), { recursive: true });
   fs.writeFileSync(plan, `# ${stage} plan\n\nSynthetic plan body.\n`);
   return { sid, plan };
 }
-// seed(s, stage) -> the presentation receipt the Stop hook would write (plan-sync off: a path receipt).
+// seed(s, stage): the sentinel was asked for on the plan as it is now (plan-sync off: a local-path line).
 function seed(s, stage) {
-  const p = CE.withConfirmEnv(CFG, () => RS.seedReceipt(s.sid, stage), { PLAN_SYNC_REMOTE_URL: "" });
-  assert.ok(p, `fixture: a receipt was seeded for ${stage}`);
+  const p = CE.withConfirmEnv(CFG, () => SEED.seedAsked(s.sid, stage), { PLAN_SYNC_REMOTE_URL: "" });
+  assert.ok(p, `fixture: the state was seeded for ${stage}`);
 }
 // runHook(s, stage, lang, nodeArgs) -> the hook's parsed output; nodeArgs go before the hook path (e.g. ["-r", preload]).
 function runHook(s, stage, lang, nodeArgs = []) {
@@ -82,7 +82,7 @@ test("pass (japanese): systemMessage is the single fact line; additionalContext 
   const s = newSession("detail");
   seed(s, "detail");
   const r = runHook(s, "detail", "japanese");
-  assert.ok(!r.deny, `fixture: a seeded presentation receipt passes: ${JSON.stringify(r.json)}`);
+  assert.ok(!r.deny, `fixture: the asked-for echo passes: ${JSON.stringify(r.json)}`);
   assert.ok(/^\[detail\] \S+$/.test(r.msg) && r.msg.endsWith(`${s.sid}-detail.md`), `fact line: ${r.msg}`);
   C.assertSystemMessageContract(r.msg);
   assert.ok(C.prefixedOnce(r.ctx, "japanese"), `additionalContext prefixed once:\n${r.ctx}`);
@@ -98,20 +98,20 @@ test("pass (english): additionalContext carries no directive", () => {
 caseEnd();
 
 caseBegin("deny-conv-lang", "hooks/confirm-checkpoint.js");
-test("deny (japanese, no receipt): the block reason and permissionDecisionReason are prefixed once; no systemMessage", () => {
+test("deny (japanese, not presented): the block reason and permissionDecisionReason are prefixed once; no systemMessage", () => {
   const s = newSession("outline");
   const r = runHook(s, "outline", "japanese");
-  assert.ok(r.deny, `fixture: no receipt -> deny: ${JSON.stringify(r.json)}`);
+  assert.ok(r.deny, `fixture: not presented -> deny: ${JSON.stringify(r.json)}`);
   assert.ok(C.prefixedOnce(r.json.reason, "japanese"), `reason:\n${r.json.reason}`);
   assert.ok(C.prefixedOnce(r.json.hookSpecificOutput.permissionDecisionReason, "japanese"), "permissionDecisionReason");
   assert.strictEqual(r.msg, "", "a deny shows no dialog systemMessage");
 });
-test("deny (english, no receipt): the reason carries no directive", () => {
+test("deny (english, not presented): the reason carries no directive", () => {
   const s = newSession("intent");
   const r = runHook(s, "intent", "english");
   assert.ok(r.deny, `fixture: deny: ${JSON.stringify(r.json)}`);
   assert.strictEqual(C.countDirective(r.json.reason), 0, `english reason:\n${r.json.reason}`);
-  assert.ok(r.json.reason.startsWith("[confirm-plan] present"), "english reason is the unchanged body");
+  assert.ok(r.json.reason.startsWith("[confirm-plan] CONFIRM_INTENT denied (not-presented)"), `unchanged body: ${r.json.reason}`);
 });
 caseEnd();
 
@@ -126,30 +126,38 @@ const withLang = (lang, fn) => {
     else process.env.CONV_LANG = prev;
   }
 };
+// prefixed(what, head, build): the directive once at the head under japanese, the bare body under english.
+function prefixed(what, head, build) {
+  const ja = withLang("japanese", build);
+  assert.ok(C.prefixedOnce(ja, "japanese"), `${what}: japanese text starts with the directive once:\n${ja}`);
+  const en = withLang("english", build);
+  assert.strictEqual(C.countDirective(en), 0, `${what}: english text carries no directive:\n${en}`);
+  assert.ok(en.startsWith(head), `${what}: english text is the unchanged body:\n${en}`);
+  assert.ok(ja.includes(en), `${what}: the body survives the prefix:\n${ja}`);
+  return en;
+}
 
 caseBegin("continue-reason-conv-lang", "hooks/lib/confirm-continuation.js");
-for (const stage of STAGES) {
-  test(`continueReason(${stage}): japanese -> directive once at the head; english -> no directive`, () => {
-    const ja = withLang("japanese", () => CC.continueReason(stage));
-    assert.ok(C.prefixedOnce(ja, "japanese"), `japanese reason starts with the directive once:\n${ja}`);
-    assert.ok(ja.includes(`WORKFLOW_CONFIRM_${stage.toUpperCase()}`), "the sentinel form survives the prefix");
-    const en = withLang("english", () => CC.continueReason(stage));
-    assert.strictEqual(C.countDirective(en), 0, `english reason carries no directive:\n${en}`);
-    assert.ok(en.startsWith("[confirm-plan] continue:"), "english reason is the unchanged body");
+for (const member of [...STAGES, "user_verification"]) {
+  test(`${member}: the sentinel and the show-again continue carry the directive once`, () => {
+    const name = member === "user_verification" ? "USER_VERIFIED" : `CONFIRM_${member.toUpperCase()}`;
+    const ask = prefixed("sentinelReason", "[confirm-plan] continue:", () => CC.sentinelReason(member));
+    assert.ok(ask.includes(`echo "<<WORKFLOW_${name}:`), `the sentinel form: ${ask}`);
+    const again = prefixed("showAgainReason", "[confirm-plan] continue:",
+      () => CC.showAgainReason({ member }, { line: `${member}: LINE` }));
+    assert.ok(!again.includes("<<WORKFLOW_"), `a turn that has to show the line gets no sentinel form: ${again}`);
+    prefixed("waitingNotice", "[confirm-plan]", () => CC.waitingNotice({ member }, { line: `${member}: LINE` }, "why"));
   });
 }
 caseEnd();
 
-caseBegin("present-again-reason-conv-lang", "hooks/lib/confirm-continuation.js");
+caseBegin("echo-denied-reason-conv-lang", "hooks/lib/confirm-continuation.js");
 for (const stage of STAGES) {
-  for (const cause of ["no-receipt", "not-last", "unpublished"]) {
-    test(`presentAgainReason(${stage}, ${cause}): japanese -> directive once at the head; english -> no directive`, () => {
-      const ja = withLang("japanese", () => CC.presentAgainReason(stage, cause));
-      assert.ok(C.prefixedOnce(ja, "japanese"), `japanese reason starts with the directive once:\n${ja}`);
-      assert.ok(ja.includes(`present the ${stage} plan again (${cause})`), "the reason body survives the prefix");
-      const en = withLang("english", () => CC.presentAgainReason(stage, cause));
-      assert.strictEqual(C.countDirective(en), 0, `english reason carries no directive:\n${en}`);
-      assert.ok(en.startsWith(`[confirm-plan] present the ${stage} plan again`), "english reason is the unchanged body");
+  for (const cause of ["not-presented", "dialog-reached", "unpublished"]) {
+    test(`echoDeniedReason(${stage}, ${cause}): directive once, the cause and the line survive`, () => {
+      const en = prefixed("echoDeniedReason", `[confirm-plan] CONFIRM_${stage.toUpperCase()} denied (${cause})`,
+        () => CC.echoDeniedReason(stage, cause, { line: `${stage}: LINE` }));
+      assert.ok(en.includes(`${stage}: LINE`), `the present line is handed over: ${en}`);
     });
   }
 }
@@ -173,44 +181,17 @@ fs.writeFileSync(NO_CC, [
 
 caseBegin("deny-fallback-without-shared-wording", "hooks/confirm-checkpoint.js");
 for (const stage of STAGES) {
-  test(`deny fallback (${stage}, english, no receipt): the inline reason names the cause, plan-link and the continue prompt`, () => {
+  test(`deny fallback (${stage}): the inline reason names the cause and the plan-link step`, () => {
     const s = newSession(stage);
     const r = runHook(s, stage, "english", ["-r", NO_CC]);
-    assert.ok(r.deny, `fixture: no receipt -> deny: ${JSON.stringify(r.json)}`);
+    assert.ok(r.deny, `fixture: not presented -> deny: ${JSON.stringify(r.json)}`);
     const reason = r.json.reason || "";
-    assert.ok(reason.startsWith(`[confirm-plan] CONFIRM_${stage.toUpperCase()} denied (no-receipt) (`), `fallback head:\n${reason}`);
-    assert.ok(reason.includes("presentation-receipt-log.jsonl"), `fallback names the receipt log:\n${reason}`);
-    assert.ok(reason.includes("): present the plan again"), `fallback action:\n${reason}`);
+    assert.ok(reason.startsWith(`[confirm-plan] CONFIRM_${stage.toUpperCase()} denied (not-presented)`), `fallback head:\n${reason}`);
     // #2820: the fallback names the workflow step (clarify_intent for the intent artifact).
     const step = stage === "intent" ? "clarify_intent" : stage;
     assert.ok(reason.includes(`(plan-link --step ${step})`), `plan-link command:\n${reason}`);
-    assert.ok(reason.includes("on a \"[confirm-plan] continue:\" prompt emit only the echo"), `continue prompt:\n${reason}`);
-    assert.ok(!reason.includes(`present the ${stage} plan again (no-receipt)`), `the shared wording was not used:\n${reason}`);
     assert.strictEqual(r.json.hookSpecificOutput.permissionDecisionReason, reason, "permissionDecisionReason equals the block reason");
-    assert.strictEqual(C.countDirective(reason), 0, `english fallback carries no directive:\n${reason}`);
     assert.strictEqual(r.msg, "", "a deny shows no dialog systemMessage");
   });
 }
-test("deny fallback (outline, japanese, no receipt): the inline reason is prefixed once", () => {
-  const s = newSession("outline");
-  const r = runHook(s, "outline", "japanese", ["-r", NO_CC]);
-  assert.ok(r.deny, `fixture: deny: ${JSON.stringify(r.json)}`);
-  assert.ok(r.json.reason.includes("CONFIRM_OUTLINE denied (no-receipt)"), `fallback body:\n${r.json.reason}`);
-  assert.ok(C.prefixedOnce(r.json.reason, "japanese"), `reason prefixed once:\n${r.json.reason}`);
-});
-caseEnd();
-
-// #2935 S10/S14: USER_VERIFIED is checked against the PR head now (scripted gh stand-in, never real gh).
-const UV = require("./feature-2731-r2-confirm-checkpoint/user-verified-routes");
-const UV_BASE = path.join(TMP, "uv");
-fs.mkdirSync(UV_BASE);
-caseBegin("user-verified-routes", "hooks/confirm-checkpoint.js");
-test("R1: the creation record awaits no sentinel; the GA-3 pr-link turn forms the receipt and passes", () => UV.r1Creation(UV_BASE));
-test("R2: a new commit after the presentation -> deny (content); presenting again passes", () => UV.r2NewCommit(UV_BASE));
-test("R3: an amend after the presentation -> deny (content); presenting again passes", () => UV.r3Amend(UV_BASE));
-test("fail-closed: the forge read fails -> deny pointing at pr-link; the record stays unspent", () => UV.forgeFailure(UV_BASE));
-test("an explicit user approval does not override a head mismatch", () => UV.approvalNoOverride(UV_BASE));
-test("no presentation -> deny pointing at pr-link", () => UV.noReceipt(UV_BASE));
-test("b1: a cut-short Stop + a notification turn -> USER_VERIFIED recovers the receipt from the unspent record and passes", () => UV.recoverAtConfirm(UV_BASE));
-test("delivery_path direct skips the PR check; delivery_path pull_request does not", () => UV.deliveryPathRoutes(UV_BASE));
 caseEnd();

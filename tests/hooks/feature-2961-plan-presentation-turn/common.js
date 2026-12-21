@@ -6,9 +6,18 @@
 const fs = require("fs");
 const path = require("path");
 const assert = require("node:assert/strict");
-const R = require("../feature-2729-presentation-receipt/fixture");
+const X = require("../feature-2650-confirm-continuation/fixture");
+const PGD = require("../../lib/plan-gate-driver-fixture");
 const D = require("../feature-2853-pre-confirm-audit/driver");
 const S = require("../../lib/pre-confirm-audit-settle");
+
+// envFor({cfg, mode, env}) -> the child env of a config root, plan-sync replaced by publish-mode-preload.js.
+function envFor(o) {
+  const env = PGD.envFor(o.cfg || PGD.cfg());
+  delete env.STOP_CONFIRM_CONTINUE_T0_OFFSET_MS;
+  return Object.assign(env, { CC_PUBLISH_MODE: o.mode || "published", NODE_OPTIONS: X.nodeOptions([path.join(__dirname, "publish-mode-preload.js")]) }, o.env || {});
+}
+const R = Object.assign({}, X, { cfg: PGD.cfg, envFor });
 
 const ROOT = R.ROOT;
 const mod = (rel) => require(path.join(ROOT, rel));

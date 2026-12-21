@@ -101,12 +101,6 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: A fixed-form output line by which pre-commit marks entering a section of its checks.
 - **Related**: [architecture/claude-code/worker-dispatch/commit-push.md](../architecture/claude-code/worker-dispatch/commit-push.md)
 
-### presentation receipt
-
-- **Definition**: The record the Stop hook writes when a turn closes on the link line of a plan or a pull request: the link shown and the identity of what was shown, a plan content hash or a head commit.
-  The approval checkpoint lets the echo reach the dialog only while that identity still matches and spends it; it proves the user was shown the artifact, and is not an approval.
-- **Related**: [architecture/claude-code/settings/hooks.md](../architecture/claude-code/settings/hooks.md)
-
 ### prior-step decision
 - **Definition**: A decision made in an earlier plan step; a later plan step may not add to, relax, remove, or reinterpret it.
 - **Related**: [skills/_shared/priority-hierarchy.md](../../skills/_shared/priority-hierarchy.md)

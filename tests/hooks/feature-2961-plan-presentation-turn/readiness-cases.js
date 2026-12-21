@@ -4,9 +4,7 @@
 // verdict and that classification into the hooks' state (ready / not-ready / approved / unknown) and
 // the gate's action / audit. ready and unknown make the turn a plan presentation turn.
 // Called from ../feature-2961-plan-presentation-turn.js, which owns the case markers.
-const path = require("path");
 const assert = require("node:assert/strict");
-const { spawnSync } = require("child_process");
 const C = require("./common");
 const G = require("./gate-agree-cases");
 
@@ -165,22 +163,7 @@ function gateAgrees() {
   G.agree(G.baseRows());
 }
 
-// CONFIRM_INTENT=off: clarify_intent has no OFF waiver, so probesFor().gateFor reads ON and
-// readinessFor judges on that ON (a child, so the .env root is the only CONFIRM_* source).
-function intentOffReadsOn() {
-  const settled = C.at("intent");
-  const open = C.at("intent", { audit: false });
-  const scene = { root: C.ROOT, sids: [settled.sid, open.sid] };
-  const env = R.envFor({ cfg: R.cfg({ CONFIRM_INTENT: "off" }), env: { F2961_SCENE: JSON.stringify(scene) } });
-  const r = spawnSync(process.execPath, [path.join(__dirname, "probes-driver.js")], { env, encoding: "utf8", timeout: 60000, cwd: R.TDIR });
-  let out = {};
-  try { out = JSON.parse(r.stdout || "{}"); } catch (_) { out = { unparsed: r.stdout }; }
-  assert.equal(r.status, 0, `driver exit ${r.status}: ${r.stderr}`);
-  assert.equal(out.gate, "ON", show(out));
-  assert.deepEqual(out.readiness, ["ready", "not-ready"], show(out));
-}
-
 module.exports = {
   admitsTable, approvedNotWaived, waivedFollowsAudit, unapprovedByAuditState, capReached,
-  workflowOff, judgeThrows, otherVerdicts, gateAgrees, intentOffReadsOn,
+  workflowOff, judgeThrows, otherVerdicts, gateAgrees,
 };

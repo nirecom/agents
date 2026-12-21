@@ -21,7 +21,7 @@ function run(F) {
     F.useSsh(true);
     F.guard("A6 auth failure right after the write keeps the URL of published content", () => {
       const r = F.sync(repo, a, at(N));
-      F.check("A6 pushed with blob URL", r.status === "pushed" && r.url === F.blobUrl(a), JSON.stringify(r));
+      F.check("A6 pushed with blob URL", r.status === "pushed" && r.url === F.blobUrl(repo, a), JSON.stringify(r));
       F.check("A6 backoff recorded", until() === N + BACKOFF, F.config(repo.dir, "plansync.authBackoffUntil"));
       F.git(repo.dir, ["config", "--local", "--unset", "plansync.authBackoffUntil"], true);
     });
@@ -43,7 +43,7 @@ function run(F) {
     F.guard("A5 published content keeps its URL during the backoff", () => {
       const before = net(F);
       const r = F.sync(repo, b, at(N + 120000));
-      F.check("A5 pushed with blob URL", r.status === "pushed" && r.url === F.blobUrl(b), JSON.stringify(r));
+      F.check("A5 pushed with blob URL", r.status === "pushed" && r.url === F.blobUrl(repo, b), JSON.stringify(r));
       F.check("A5 no ssh call", net(F) === before, net(F) - before);
     });
     F.guard("A3 after the backoff the push is tried again", () => {
@@ -87,7 +87,7 @@ function run(F) {
     F.check("A4 breadcrumb names auth-backoff", h4.msg.includes("[plan-sync] auth-backoff — run node"), h4.msg || h4.out);
     F.check("A4 model context says not published", h4.ctx.includes("(no URL: not-published)"), h4.ctx);
     const h5 = F.hookWrite(repo, q, { sid: hsid });
-    F.check("A5 hook context has the blob URL", h5.ctx.includes(F.blobUrl(q)), h5.ctx || h5.out);
+    F.check("A5 hook context has the blob URL", h5.ctx.includes(F.blobUrl(repo, q)), h5.ctx || h5.out);
     F.check("A5 hook shows no systemMessage", h5.msg === "", h5.msg);
     F.check("A4/A5 hook touched no network", net(F) === before, net(F) - before);
   });
@@ -111,7 +111,7 @@ function leaseAuth(F) {
     const r1 = F.writeSync(repo, rel, "t1\n", at(N));
     const first = F.bareTip(repo);
     const n1 = F.bareCount(repo);
-    F.check("A11 precondition: the first turn commit is published", r1.status === "pushed" && r1.url === F.blobUrl(rel) && Boolean(first), JSON.stringify(r1));
+    F.check("A11 precondition: the first turn commit is published", r1.status === "pushed" && r1.url === F.blobUrl(repo, rel) && Boolean(first), JSON.stringify(r1));
     F.check("A11 precondition: no backoff yet", cfg("plansync.authBackoffUntil") === null, cfg("plansync.authBackoffUntil"));
     F.useSsh(true);
     const refused = F.sshCalls("auth-refused");
@@ -158,7 +158,7 @@ function twoRuns(F) {
     F.check("A10 run 2 touched no network", net(F) === before, net(F) - before);
     F.check("A10 run 2 pushed nothing", F.bareTip(repo) === tip, F.bareTip(repo));
     F.check("A10 run 2 breadcrumb names auth-backoff", h2.msg.includes("[plan-sync] auth-backoff — run node"), h2.msg || h2.out);
-    F.check("A10 run 2 model context says not published", h2.ctx.includes("(no URL: not-published)") && !h2.ctx.includes(F.blobUrl(p)), h2.ctx);
+    F.check("A10 run 2 model context says not published", h2.ctx.includes("(no URL: not-published)") && F.blobShaIn(h2.ctx, p) === null, h2.ctx);
     // The backoff belongs to the plans repository, not the session: another session's write waits too.
     const sid2 = F.newSid("a10b");
     F.startTurn(sid2);
@@ -190,7 +190,7 @@ function offline(F) {
   const pushes = F.sshCalls("git-receive-pack");
   const r2 = F.writeSync(repo, rel, "o3\n");
   F.check("A9 the next write tries the network again", F.sshCalls("git-receive-pack") > pushes, "no push attempt");
-  F.check("A9 the next write pushes", r2.status === "pushed" && r2.url === F.blobUrl(rel), JSON.stringify(r2));
+  F.check("A9 the next write pushes", r2.status === "pushed" && r2.url === F.blobUrl(repo, rel), JSON.stringify(r2));
 }
 
 const SECRET = "s3cr3t-token-2768";
