@@ -604,3 +604,7 @@ Changes: Merging main into a branch no longer invalidates an already approved te
 ### FEATURE: PR #3311 (2026-12-21)
 Background: fix(#3283): keep a PM session's /rename name and skip renaming when t...
 Changes: A name you give a PM session with `/rename` now stays; when the PM retires, it is marked retired once and then left alone.;A temporary failure to read the home repo no longer changes session titles to the long `owner/repo#N` form.
+
+### FEATURE: PR #3315 (2026-12-21)
+Background: fix(#2935): always reach the approval sentinel after an artifact URL is shown
+Changes: Fixed: after a plan or PR URL is shown, the approval dialog now follows without having to remind the session.
