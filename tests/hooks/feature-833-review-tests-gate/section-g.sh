@@ -23,8 +23,8 @@ STATE_IO_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io.js"
 # checkout when run directly), would resolve a non-null wsid and hide the null branch.
 unset CLAUDE_CODE_SESSION_ID
 G_NEUTRAL_REPO="$TMPDIR_BASE/g-neutral-repo"
-git init -q "$G_NEUTRAL_REPO"
-git -C "$G_NEUTRAL_REPO" config core.hooksPath /dev/null
+git init -q "${G_NEUTRAL_REPO:?}"
+git -C "${G_NEUTRAL_REPO:?}" config core.hooksPath /dev/null
 
 # g_mark_review_tests <sid> <manifest-json> [repo] — glossary record + markReviewTestsComplete from [repo], default the neutral one.
 g_mark_review_tests() {
@@ -213,8 +213,8 @@ process.stdout.write(rt ? rt.status : 'MISSING');
 run_g8() {
     # G8: the same writer, with a wsid the resolver can read from the repo's WORKTREE_NOTES.md.
     local sid="g8-$$-$RANDOM" repo="$TMPDIR_BASE/g-notes-repo"
-    git init -q "$repo"
-    git -C "$repo" config core.hooksPath /dev/null
+    git init -q "${repo:?}"
+    git -C "${repo:?}" config core.hooksPath /dev/null
     printf 'Session-ID: %s\n' "g8-notes-wsid" > "$repo/WORKTREE_NOTES.md"
     run_with_timeout 10 node -e "
 const m = require('$STATE_IO_NODE');
@@ -232,13 +232,13 @@ run_g7() {
     local mini_repo plans_tmp result
     mini_repo="$(mktemp -d)"
     plans_tmp="$(mktemp -d)"
-    git -C "$mini_repo" init -q -b main 2>/dev/null
-    git -C "$mini_repo" config core.hooksPath /dev/null 2>/dev/null || true
-    git -C "$mini_repo" config user.email "test@example.com"
-    git -C "$mini_repo" config user.name "Test"
+    git -C "${mini_repo:?}" init -q -b main 2>/dev/null
+    git -C "${mini_repo:?}" config core.hooksPath /dev/null 2>/dev/null || true
+    git -C "${mini_repo:?}" config user.email "test@example.com"
+    git -C "${mini_repo:?}" config user.name "Test"
     mkdir -p "$mini_repo/tests"
     printf '# g7 placeholder\n' > "$mini_repo/tests/g7-placeholder.sh"
-    git -C "$mini_repo" add "tests/g7-placeholder.sh" 2>/dev/null
+    git -C "${mini_repo:?}" add "tests/g7-placeholder.sh" 2>/dev/null
     local mini_node
     if command -v cygpath >/dev/null 2>&1; then
         mini_node="$(cygpath -m "$mini_repo")"

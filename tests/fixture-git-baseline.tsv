@@ -1015,7 +1015,7 @@ tests/hooks/TL3-hook-stop-confirm-plan-guard/continuation.sh	G-fragment-no-entry
 tests/hooks/TL3-hook-stop-confirm-plan-guard/continuation.sh	G-unguarded-git-C	2
 tests/hooks/TL3-hook-stop-confirm-plan-guard/helpers.sh	G-fragment-no-entry-check	1
 tests/hooks/TL3-hook-stop-confirm-plan-guard/main.sh	G-fragment-no-entry-check	1
-tests/hooks/TL3-hook-stop-confirm-plan-guard/main.sh	G-unguarded-git-C	5
+tests/hooks/TL3-hook-stop-confirm-plan-guard/main.sh	G-unguarded-git-C	3
 tests/hooks/TL3-hook-stop-final-report-guard/helpers.sh	G-fragment-no-entry-check	1
 tests/hooks/TL3-hook-stop-final-report-guard/main.sh	G-fragment-no-entry-check	1
 tests/hooks/TL3-hook-stop-final-report-guard/main.sh	G-unguarded-git-C	3
@@ -1355,7 +1355,6 @@ tests/hooks/feature-2411-gate-integration/existing.sh	G-fragment-no-entry-check	
 tests/hooks/feature-2411-gate-integration/existing.sh	G-unguarded-git-C	3
 tests/hooks/feature-2431-provenance-baseline-exclusion.sh	G-unguarded-git-C	13
 tests/hooks/feature-2431-run-tests-failing-list.sh	G-unguarded-git-C	2
-tests/hooks/feature-2513-confirm-deny-no-approval.sh	G-unguarded-git-C	1
 tests/hooks/feature-2513-plan-sync-lib.sh	G-unguarded-git-C	6
 tests/hooks/feature-2513-plan-sync-lib/host-equivalence.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-2513-plan-sync-lib/nonff.sh	G-fragment-no-entry-check	1
@@ -1426,7 +1425,6 @@ tests/hooks/feature-833-review-tests-gate.sh	G-unguarded-git-C	9
 tests/hooks/feature-833-review-tests-gate/section-e.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-833-review-tests-gate/section-f.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-833-review-tests-gate/section-g.sh	G-fragment-no-entry-check	1
-tests/hooks/feature-833-review-tests-gate/section-g.sh	G-unguarded-git-C	6
 tests/hooks/feature-833-review-tests-sentinel-ssot.sh	G-unguarded-git-C	3
 tests/hooks/feature-auto-branch.sh	G-unguarded-git-C	41
 tests/hooks/feature-canary5-6git/commit1-contract.sh	G-fragment-no-entry-check	1
