@@ -612,3 +612,7 @@ Changes: Fixed: after a plan or PR URL is shown, the approval dialog now follows
 ### FEATURE: PR #3316 (2026-12-21)
 Background: fix(#3113): repair the main tests pinned in #3073 and remove their pins
 Changes: Fixed: a commit run as `git -C` with an MSYS-style drive path is no longer approved while a tracked file has unstaged changes.
+
+### FEATURE: PR #3323 (2026-12-21)
+Background: fix(#3313): carry accepted review_tests HIGH gaps into the next revie...
+Changes: review_tests no longer asks you to accept the same HIGH test gap again within one session.

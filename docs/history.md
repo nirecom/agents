@@ -453,4 +453,8 @@ Changes: #2442: tests/bin/feature-sweep-worktrees now isolates WORKTREE_BASE_DIR
 
 ### FEATURE: PR #3327 — feature/2450-2450-reopen-fixture-git-guard (2026-12-21, 401790b659d53d55cd90326ea9561cfa03e26c89, #3327)
 Background: fix(#2450): guard the fixture git calls that left the baseline check failing on main
-Changes: #2450 (reopened): restored the fixture-git guard check that had been failing on main since e75202cc (merge skew with #3316). Guarded the unguarded `git -C` writes and `git init` calls in the review-tests-gate section G test, shrank `tests/fixture-git-baseline.tsv`, and added the seventh pre-commit gate (`check-md-contracts`) to the fail-closed fixture of the isolation-guard test, which had been failing before this change because that gate was not stubbed. <!-- compose-doc-append-sentinel: branch=feature/2450-2450-reopen-fixture-git-guard pr=#3327 -->
+Changes: #2450 (reopened): restored the fixture-git guard check that had been failing on main since e75202cc (merge skew with #3316). Guarded the unguarded `git -C` writes and `git init` calls in the review-tests-gate section G test, shrank `tests/fixture-git-baseline.tsv`, and added the seventh pre-commit gate (`check-md-contracts`) to the fail-closed fixture of the isolation-guard test, which had been failing before this change because that gate was not stubbed. <!-- compose-doc-append-sentinel: branch=feature/2450-2450-reopen-fixture-git-guard pr=#3327 -->
+
+### FEATURE: PR #3323 — feature/3313-review-tests-high-gap-session (2026-12-21, 13020c037af8457bd51bd72e25884a262d4e03e5, #3323)
+Background: fix(#3313): carry accepted review_tests HIGH gaps into the next revie...
+Changes: #3313: review_tests now carries HIGH gaps the user accepted into the next review of the same session, so the same row no longer has to be accepted again. <!-- compose-doc-append-sentinel: branch=feature/3313-review-tests-high-gap-session pr=#3323 -->
