@@ -2,8 +2,9 @@
 // Tests: hooks/lib/qcd-kpi/display.js, hooks/lib/qcd-kpi/inject.js, bin/lib/qcd-kpi/cli.js
 // Tags: TL1, scope:issue-specific, qcd-kpi, issue-3228, display, cli
 // #3228 detail ("display.js rules"): one display lib owns number rounding (formatNumber), the shown-line choice
-// (shownLine: non-reference HARD > SOFT > reference HARD) and the Jev mark, so the injected block and `bin/qcd-kpi show`
-// never disagree on a KPI's class or numbers. The 12-08 Q4 (reference HARD + broken SOFT) is the fixture of T-D3.
+// (shownLine: non-reference HARD > WARN > reference HARD) and the Jev mark, so the injected block and `bin/qcd-kpi show`
+// never disagree on a KPI's class or numbers. The 12-08 Q-ORC (reference HARD + broken WARN) is the fixture of T-D3.
+// #3328: ids are the identifier ids (rename table, hooks/lib/qcd-kpi/rename.js) and the first line is WARN (was SOFT).
 // TL3 gap: a real Claude Code host reading the injected block is not exercised.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
@@ -51,14 +52,18 @@ test("T-D1 formatNumber: one decimal above 1, two significant digits below 1, nu
 caseEnd();
 
 caseBegin("display-shown-line", "hooks/lib/qcd-kpi/display.js");
-test("T-D2 shownLine picks non-reference HARD over SOFT over reference HARD, with ranks in that order", () => {
-  const hard = D.shownLine(row({ hard: broke(["abs"]), soft: broke(["ratio"]) }));
-  const soft = D.shownLine(row({ hard: broke(["abs"], true), soft: broke(["ratio"]) }));
+// #3328 S2/S11: the first line is `warn` (was `soft`); RANK gains the spike parts {spikeBetter:0, refHard:1, warn:2, spikeWorse:3, hard:4}.
+test("T-D2 shownLine picks non-reference HARD over WARN over reference HARD, with ranks in that order", () => {
+  const hard = D.shownLine(row({ hard: broke(["abs"]), warn: broke(["ratio"]) }));
+  const warn = D.shownLine(row({ hard: broke(["abs"], true), warn: broke(["ratio"]) }));
   const ref = D.shownLine(row({ hard: broke(["abs"], true) }));
-  assert.deepStrictEqual([hard.kind, soft.kind, ref.kind], ["hard", "soft", "refHard"]);
-  assert.deepStrictEqual(soft.line.terms, ["ratio"]);
-  assert.ok((hard.rank < soft.rank && soft.rank < ref.rank) || (hard.rank > soft.rank && soft.rank > ref.rank), `ranks ${hard.rank} ${soft.rank} ${ref.rank}`);
-  assert.deepStrictEqual([D.RANK.hard, D.RANK.soft, D.RANK.refHard], [hard.rank, soft.rank, ref.rank]);
+  assert.deepStrictEqual([hard.kind, warn.kind, ref.kind], ["hard", "warn", "refHard"]);
+  assert.deepStrictEqual(warn.line.terms, ["ratio"]);
+  assert.ok(hard.rank > warn.rank && warn.rank > ref.rank, `ranks ${hard.rank} ${warn.rank} ${ref.rank}`);
+  assert.deepStrictEqual([D.RANK.hard, D.RANK.warn, D.RANK.refHard], [hard.rank, warn.rank, ref.rank]);
+});
+test("3328 S11: RANK orders spikeBetter < refHard < warn < spikeWorse < hard", () => {
+  assert.deepStrictEqual(Object.assign({}, D.RANK), { spikeBetter: 0, refHard: 1, warn: 2, spikeWorse: 3, hard: 4 });
 });
 test("T-D6 a measured KPI with no broken line: shownLine is null and show says ok", () => {
   assert.strictEqual(D.shownLine(row({ kpi_id: "OK1" })), null);
@@ -67,26 +72,34 @@ test("T-D6 a measured KPI with no broken line: shownLine is null and show says o
 caseEnd();
 
 caseBegin("display-inject-show-agree", "bin/lib/qcd-kpi/cli.js");
-test("T-D3 the 12-08 Q4: injected SOFT and show SOFT with ` +HARD (reference)`, same numbers", () => {
-  const { inject, show } = both([row({ kpi_id: "Q4", unit: "count", value: 21.38, baseline: 20, priority: 4, hard: broke(["abs"], true), soft: broke(["ratio"]) })]);
-  const i = lineOf(inject, "Q4");
-  const s = lineOf(show, "Q4");
-  assert.match(i, /^Q4 SOFT value=21\.4 count baseline=20 /, inject);
-  assert.match(s, /^Q4 v1 SOFT /, show);
+test("T-D3 the 12-08 Q-ORC: injected WARN and show WARN with ` +HARD (reference)`, same numbers", () => {
+  const { inject, show } = both([row({ kpi_id: "Q-ORC", unit: "count", value: 21.38, baseline: 20, priority: 4, hard: broke(["abs"], true), warn: broke(["ratio"]) })]);
+  const i = lineOf(inject, "Q-ORC");
+  const s = lineOf(show, "Q-ORC");
+  assert.match(i, /^Q-ORC WARN value=21\.4 count baseline=20 /, inject);
+  assert.match(s, /^Q-ORC v1 WARN /, show);
   assert.ok(s.includes(" +HARD (reference)"), s);
   assert.deepStrictEqual([field(s, "value"), field(s, "baseline")], [field(i, "value"), field(i, "baseline")]);
 });
 test("T-D3 counterpart: a non-reference HARD is HARD on both sides with no +HARD suffix", () => {
-  const { inject, show } = both([row({ kpi_id: "Q6", unit: "h", value: 200, hard: broke(["abs"]), soft: broke(["ratio"]) })]);
-  assert.match(lineOf(inject, "Q6"), /^Q6 HARD value=200 h /);
-  assert.match(lineOf(show, "Q6"), /^Q6 v1 HARD value=200 h /);
-  assert.ok(!lineOf(show, "Q6").includes("+HARD"), lineOf(show, "Q6"));
+  const { inject, show } = both([row({ kpi_id: "D-TTR", unit: "h", value: 200, hard: broke(["abs"]), warn: broke(["ratio"]) })]);
+  assert.match(lineOf(inject, "D-TTR"), /^D-TTR HARD value=200 h /);
+  assert.match(lineOf(show, "D-TTR"), /^D-TTR v1 HARD value=200 h /);
+  assert.ok(!lineOf(show, "D-TTR").includes("+HARD"), lineOf(show, "D-TTR"));
+});
+test("3328 S1/S3: an old-id `soft` row reads as the new id with WARN on both sides", () => {
+  const old = row({ kpi_id: "Q4", unit: "count", value: 21, baseline: 20, soft: broke(["ratio"]) });
+  delete old.warn;
+  const { inject, show } = both([old]);
+  assert.match(lineOf(inject, "Q-ORC"), /^Q-ORC WARN value=21 /, inject);
+  assert.match(lineOf(show, "Q-ORC"), /^Q-ORC v1 WARN /, show);
+  assert.deepStrictEqual([lineOf(inject, "Q4"), lineOf(show, "Q4")], ["", ""]);
 });
 test("T-D4 the baseline is rounded too, on both sides", () => {
-  const { inject, show } = both([row({ kpi_id: "Q2", unit: "%", value: 0.5, baseline: 12.380952380952381, soft: broke(["ratio"]) })]);
-  assert.strictEqual(field(lineOf(inject, "Q2"), "baseline"), "12.4", inject);
-  assert.strictEqual(field(lineOf(show, "Q2"), "baseline"), "12.4", show);
-  assert.strictEqual(field(lineOf(show, "Q2"), "value"), "0.5", show);
+  const { inject, show } = both([row({ kpi_id: "Q-XFD", unit: "%", value: 0.5, baseline: 12.380952380952381, warn: broke(["ratio"]) })]);
+  assert.strictEqual(field(lineOf(inject, "Q-XFD"), "baseline"), "12.4", inject);
+  assert.strictEqual(field(lineOf(show, "Q-XFD"), "baseline"), "12.4", show);
+  assert.strictEqual(field(lineOf(show, "Q-XFD"), "value"), "0.5", show);
 });
 caseEnd();
 
@@ -97,14 +110,14 @@ test("T-D5 jevMark: ` jev=unmeasured` only for jev_part unmeasured with a finite
   assert.strictEqual(D.jevMark(row({ value: 5 })), "");
 });
 test("T-D5 a broken KPI with a value and jev unmeasured is marked, not listed as unmeasured; show marks it too", () => {
-  const { inject, show } = both([row({ kpi_id: "Q3", unit: "h", value: 30, jev_part: "unmeasured", soft: broke(["ratio"]) })]);
-  assert.ok(lineOf(inject, "Q3").startsWith("Q3 SOFT ") && lineOf(inject, "Q3").includes(" jev=unmeasured"), inject);
-  assert.ok(!/^unmeasured: .*\bQ3\(/m.test(inject), inject);
-  assert.ok(lineOf(show, "Q3").endsWith(" jev=unmeasured"), show);
+  const { inject, show } = both([row({ kpi_id: "Q-CFR", unit: "h", value: 30, jev_part: "unmeasured", warn: broke(["ratio"]) })]);
+  assert.ok(lineOf(inject, "Q-CFR").startsWith("Q-CFR WARN ") && lineOf(inject, "Q-CFR").includes(" jev=unmeasured"), inject);
+  assert.ok(!/^unmeasured: .*\bQ-CFR\(/m.test(inject), inject);
+  assert.ok(lineOf(show, "Q-CFR").endsWith(" jev=unmeasured"), show);
 });
-test("T-D5 counterpart: with no value the KPI stays `Q3(jev)` on the `unmeasured:` line", () => {
-  const { inject } = both([row({ kpi_id: "Q3", value: null, jev_part: "unmeasured" })]);
-  assert.match(inject, /^unmeasured: .*\bQ3\(jev\)/m);
+test("T-D5 counterpart: with no value the KPI stays `Q-CFR(jev)` on the `unmeasured:` line", () => {
+  const { inject } = both([row({ kpi_id: "Q-CFR", value: null, jev_part: "unmeasured" })]);
+  assert.match(inject, /^unmeasured: .*\bQ-CFR\(jev\)/m);
   assert.ok(!inject.includes("jev=unmeasured"), inject);
 });
 caseEnd();
@@ -127,7 +140,7 @@ function measuredBlock(rows, values) {
   process.env.AGENTS_STATE_DIR = state;
   try { return Q.renderQcdKpiBlock(new Date(NOW)); } finally { if (saved === undefined) delete process.env.AGENTS_STATE_DIR; else process.env.AGENTS_STATE_DIR = saved; }
 }
-const noLines = (id) => F.row(id, { source: "fx-value", formula: { kind: "median", key: id }, baseline: { mode: "tracking" }, soft: [], hard: [] });
+const noLines = (id) => F.row(id, { source: "fx-value", formula: { kind: "median", key: id }, baseline: { mode: "tracking" }, warn: [], hard: [] });
 test("2020: a measured KPI with empty soft and hard is not shown in the injected block", () => {
   const block = measuredBlock([noLines("C3")], { C3: { value: 0.5 } });
   assert.ok(block === null || lineOf(block, "C3") === "", `block ${block}`);

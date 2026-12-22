@@ -1,8 +1,9 @@
 "use strict";
 // bin/qcd-kpi: `measure` runs each due KPI of the set through its source, judges it and appends one ledger
 // row; `show` prints the latest row of each KPI; `reserve-fixer` / `release-fixer` hold and free one QCD fixer
-// session of the host (./reserve.js). Exit 0 ok, 1 invalid set (the ledger is not touched), 2 usage, 3 a ledger
-// append or reservations write failed (the other rows are still written), 4 refused (reserve-fixer).
+// session of the host (./reserve.js); `backfill` / `trend` / `report` are the daily-series commands
+// (./daily/commands.js). Exit 0 ok, 1 invalid set (the ledger is not touched) or a backfill series failed, 2 usage,
+// 3 a ledger append or reservations write failed (the other rows are still written), 4 refused (reserve-fixer).
 // A source that throws, hangs or is unknown becomes an unmeasured row; the run goes on.
 const os = require("os");
 const path = require("path");
@@ -11,10 +12,13 @@ const SET = require("./set");
 const { judge } = require("./judge");
 const { resolveBaseline } = require("./baseline");
 const activation = require("./activation");
-const { applyEnvOverrides, loadEnvMap } = require("./env");
+const promote = require("./promote");
+const { applyEnvOverrides, envWarnings, loadEnvMap } = require("./env");
+const { isDay } = require("./daily/day");
 const ledger = require("../../../hooks/lib/qcd-kpi/ledger");
+const { canonicalId } = require("../../../hooks/lib/qcd-kpi/rename");
 const { isDue } = require("../../../hooks/lib/qcd-kpi/cadence");
-const { shownLine, formatNumber, jevMark } = require("../../../hooks/lib/qcd-kpi/display");
+const { shownLine, kindText, formatNumber, jevMark } = require("../../../hooks/lib/qcd-kpi/display");
 const { getStateRoot } = require("../../../hooks/workflow-state/state-io/state-root");
 const { getWorkflowPlansDir } = require("../../../hooks/lib/workflow-plans-dir");
 const { resolveLogDir } = require("../../../hooks/lib/jsonl-rotating-log");
@@ -28,14 +32,31 @@ const USAGE = [
   "       qcd-kpi show [--id <KPI id>]",
   "       qcd-kpi reserve-fixer --issue <owner/repo#N> [--now <ISO>]",
   "       qcd-kpi release-fixer --issue <owner/repo#N>",
+  "       qcd-kpi backfill [--now <ISO>] [--days <N> | --since <YYYY-MM-DD> | --all] [--id <KPI id>]",
+  "       qcd-kpi trend [--out <file>] [--now <ISO>]",
+  "       qcd-kpi report [--now <ISO>]",
 ].join("\n");
 const FLAGS = {
   measure: ["--now", "--set", "--source-registry"], show: ["--id"],
   "reserve-fixer": ["--issue", "--now"], "release-fixer": ["--issue"],
+  backfill: ["--now", "--days", "--since", "--all", "--id"], trend: ["--out", "--now"], report: ["--now"],
 };
+const SWITCHES = ["--all"];
 const NEEDS_ISSUE = ["reserve-fixer", "release-fixer"];
 
 class UsageError extends Error {}
+
+// checkBackfill(opts) -> opts with days as a number; throws UsageError on a malformed or conflicting range flag.
+function checkBackfill(opts) {
+  if (opts.days !== undefined) {
+    if (!/^\d+$/.test(opts.days)) throw new UsageError(`--days is not a whole number of days: ${opts.days}`);
+    opts.days = Number(opts.days);
+  }
+  if (opts.since !== undefined && !isDay(opts.since)) throw new UsageError(`--since is not a YYYY-MM-DD day: ${opts.since}`);
+  const given = ["days", "since", "all"].filter((k) => opts[k] !== undefined);
+  if (given.length > 1) throw new UsageError(`--${given.join(" and --")} cannot be combined`);
+  return opts;
+}
 
 // parseArgs(argv) -> {cmd, opts} | {help: true}; throws UsageError.
 function parseArgs(argv) {
@@ -47,6 +68,11 @@ function parseArgs(argv) {
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
     if (!FLAGS[cmd].includes(flag)) throw new UsageError(`unknown flag for ${cmd}: ${flag}`);
+    if (SWITCHES.includes(flag)) {
+      opts[flag.slice(2)] = true;
+      i -= 1;
+      continue;
+    }
     const v = rest[i + 1];
     if (v === undefined || v.startsWith("--")) throw new UsageError(`${flag} needs a value`);
     opts[flag.slice(2)] = v;
@@ -56,7 +82,7 @@ function parseArgs(argv) {
     opts.ref = parseIssue(opts.issue);
     if (!opts.ref) throw new UsageError(opts.issue === undefined ? `${cmd} needs --issue` : `--issue is not owner/repo#N: ${opts.issue}`);
   }
-  return { cmd, opts };
+  return { cmd, opts: cmd === "backfill" ? checkBackfill(opts) : opts };
 }
 
 const timeoutError = (ms) => new Error(`timeout after ${ms} ms`);
@@ -117,6 +143,11 @@ async function measureOne(row, registry, ctx, ms) {
   return m;
 }
 
+const rootsOf = () => ({
+  stateDir: getStateRoot(), plansDir: getWorkflowPlansDir(), logDir: resolveLogDir(),
+  transcriptBase: process.env.CLAUDE_TRANSCRIPT_BASE_DIR || path.join(os.homedir(), ".claude", "projects"),
+});
+
 const lineOf = (l) => ({ breached: l.breached, terms: l.terms, reference: l.reference });
 const NOT_JUDGED = { breached: false, terms: [], reference: false };
 
@@ -137,16 +168,14 @@ async function measure(opts, io) {
   const now = new Date(opts.now || Date.now());
   const ms = Number(process.env.QCD_KPI_SOURCE_TIMEOUT_MS) > 0 ? Number(process.env.QCD_KPI_SOURCE_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
   const env = loadEnvMap();
+  for (const w of envWarnings(env, set.kpis)) io.err(`qcd-kpi: ${w}`);
   const gh = runner("gh", ms);
-  const roots = {
-    stateDir: getStateRoot(), plansDir: getWorkflowPlansDir(), logDir: resolveLogDir(),
-    transcriptBase: process.env.CLAUDE_TRANSCRIPT_BASE_DIR || path.join(os.homedir(), ".claude", "projects"),
-  };
+  const roots = rootsOf();
   const { rows } = ledger.readRows();
   let written = 0;
   const failed = [];
   for (const raw of set.kpis) {
-    const past = ledger.series(raw.id, rows);
+    const past = ledger.series(canonicalId(raw.id), rows);
     const last = past.filter((r) => r.status === "measured" || r.status === "empty").pop() || null;
     if (!isDue(raw.cadence, last && last.measured_at, now)) continue;
     const row = applyEnvOverrides(raw, env);
@@ -158,16 +187,16 @@ async function measure(opts, io) {
     const measured = !m.unmeasured && !empty;
     const baseline = resolveBaseline(row, prev, measured ? m.value : null, hash);
     const reasons = [];
-    let soft = NOT_JUDGED;
+    let warn = NOT_JUDGED;
     let hard = NOT_JUDGED;
     if (measured) {
       const act = {};
-      for (const k of ["soft", "hard"]) if (row.activation && row.activation[k]) act[k] = activation.evaluate(row.activation[k], { gh });
+      for (const k of ["warn", "hard"]) if (row.activation && row.activation[k]) act[k] = activation.evaluate(row.activation[k], { gh });
       const j = judge(row, m, baseline, now, { adoptedAt: set.adopted_at, activation: act });
-      soft = lineOf(j.soft);
+      warn = promote.warnState(past, { warn: lineOf(j.warn), measured_at: now.toISOString(), definition_hash: hash });
       hard = lineOf(j.hard);
       if (m.reason) reasons.push(m.reason);
-      reasons.push(...j.soft.reasons.map((r) => `soft ${r}`), ...j.hard.reasons.map((r) => `hard ${r}`));
+      reasons.push(...j.warn.reasons.map((r) => `warn ${r}`), ...j.hard.reasons.map((r) => `hard ${r}`));
     } else reasons.push(empty ? m.empty : m.unmeasured);
     const out = {
       kpi_id: row.id, kpi_set_version: set.version, definition_hash: hash, method: row.method,
@@ -176,7 +205,7 @@ async function measure(opts, io) {
     };
     if (row.jev_part && !empty) out.jev_part = "unmeasured";
     Object.assign(out, {
-      unit: row.unit, measured_at: now.toISOString(), baseline, soft, hard,
+      unit: row.unit, measured_at: now.toISOString(), baseline, warn, hard,
       owner_pm: row.owner_pm, priority: row.priority, cadence: row.cadence,
     });
     const w = ledger.appendRow(out);
@@ -191,15 +220,14 @@ async function measure(opts, io) {
 
 const fmt = (v) => (v === null || v === undefined ? "-" : String(v));
 const num = (v) => formatNumber(v) ?? fmt(v);
-const KIND_TEXT = { hard: "HARD", soft: "SOFT", refHard: "HARD" };
-// lineMark(r): the class display.js shows in the injected block too; a SOFT row also flags a broken reference HARD.
+// lineMark(r): the class display.js shows in the injected block too; a WARN row also flags a broken reference HARD.
 function lineMark(r) {
   if (r.status === "empty") return `EMPTY (${fmt(r.reason)})`;
   if (r.status !== "measured") return `UNMEASURED (${fmt(r.reason)})`;
   const s = shownLine(r);
   if (!s) return "ok";
-  const refHard = s.kind === "soft" && r.hard && r.hard.breached && r.hard.reference ? " +HARD (reference)" : "";
-  return `${KIND_TEXT[s.kind]}${s.line.reference ? " (reference)" : ""}${refHard}`;
+  const refHard = s.kind === "warn" && r.hard && r.hard.breached && r.hard.reference ? " +HARD (reference)" : "";
+  return `${kindText(s)}${s.line.reference ? " (reference)" : ""}${refHard}`;
 }
 
 function show(opts, io) {
@@ -209,7 +237,8 @@ function show(opts, io) {
   }
   const { rows, corrupt } = ledger.readRows();
   const latest = ledger.latestById(rows);
-  const ids = Object.keys(latest).filter((id) => !opts.id || id === opts.id)
+  const want = opts.id ? canonicalId(opts.id) : null;
+  const ids = Object.keys(latest).filter((id) => !want || id === want)
     .sort((a, b) => (latest[a].priority || 0) - (latest[b].priority || 0) || a.localeCompare(b));
   for (const id of ids) {
     const r = latest[id];
@@ -239,8 +268,9 @@ async function main(argv, io) {
     o.out(USAGE);
     return 0;
   }
-  const run = { measure, show, "reserve-fixer": reserveFixer, "release-fixer": releaseFixer }[parsed.cmd];
-  return run(parsed.opts, o);
+  const daily = require("./daily/commands");
+  const run = { measure, show, "reserve-fixer": reserveFixer, "release-fixer": releaseFixer, backfill: daily.backfill, trend: daily.trend, report: daily.report }[parsed.cmd];
+  return run(parsed.opts, o, { runner, roots: rootsOf(), env: loadEnvMap() });
 }
 
 module.exports = { main, parseArgs, loadChecked, runner };

@@ -1,5 +1,5 @@
 "use strict";
-// Q4: PRs merged in the window that left review concerns open. A PR reaches its sessions through its closing
+// Q-ORC: PRs merged in the window that left review concerns open. A PR reaches its sessions through its closing
 // issues (getClosesIssues of each session's intent), matched on repo and number; a session's concern ledgers
 // sit in <stateDir>/<sid>.control.
 // value = PRs with an open MEDIUM-or-higher row, components.high = PRs with an open HIGH-or-higher row.
@@ -78,4 +78,4 @@ async function measure(ctx) {
   return { value, components: { high }, reason: unmatched ? `unmatched=${unmatched}` : null };
 }
 
-module.exports = { measure };
+module.exports = { measure, sessionsByIssue, openRank, RANK };

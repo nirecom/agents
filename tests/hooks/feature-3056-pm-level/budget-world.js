@@ -25,20 +25,24 @@ const T = (n) => new Date(Date.UTC(2026, 10, 1) + n * 1000).toISOString();
 const bytes = (s) => Buffer.byteLength(String(s), "utf8");
 const H = (level) => `[pm-instructions role=pm level=${level} timing=session-start]`;
 
-// sectionLines(h2, h3) -> the non-blank, comment-free body lines of one section of the real SSOT md.
+// sectionLines(h2, h3) -> the non-blank body lines of one section of the real SSOT md, as sections.js loadSections
+// reads them (#3328 S6: from whichever file the contract places the section in).
 function sectionLines(h2, h3) {
-  const lines = fs.readFileSync(SSOT_MD, "utf8").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/);
-  const a = lines.indexOf(`## ${h2}`);
-  if (a < 0) throw new Error(`the SSOT md has no ## ${h2}`);
-  const b = lines.indexOf(`### ${h3}`, a);
-  const out = [];
-  for (let i = b + 1; i < lines.length && !/^#{2,3} /.test(lines[i]); i++) if (lines[i].trim()) out.push(lines[i].trimEnd());
-  return out;
+  const saved = process.env[MD_ENV];
+  process.env[MD_ENV] = SSOT_MD;
+  let loaded;
+  try { loaded = require(path.join(W8.ROOT, "hooks", "lib", "pm-instructions", "sections.js")).loadSections(); } finally {
+    if (saved === undefined) delete process.env[MD_ENV]; else process.env[MD_ENV] = saved;
+  }
+  const hit = [...loaded.values()].find((s) => s.entry.h2 === h2 && s.entry.h3 === h3);
+  if (!hit) throw new Error(`the section contract has no ## ${h2} / ### ${h3}`);
+  return hit.body.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.trimEnd());
 }
 
 // ledgerRows(spec) -> QCD-KPI rows measured now: spec is [[id, kind, priority, over?], ...]. kind "HARD"|"SOFT" break
 // that line; "REF" (#3228 p3-10) breaks a reference HARD line and the SOFT line; "OK" breaks none; "EMPTY" is a row with
-// nothing to measure; "UNMEASURED" a failed measurement. over (an object) replaces fields of the row.
+// nothing to measure; "UNMEASURED" a failed measurement; "PROMOTED" (#3328 S5) a WARN broken since 10 days ago, shown
+// as HARD. over (an object) replaces fields of the row.
 const NOT_JUDGED = () => ({ breached: false, terms: [], reference: false });
 function ledgerRows(spec) {
   const now = new Date().toISOString();
@@ -51,6 +55,10 @@ function ledgerRows(spec) {
     };
     if (kind === "REF") row.hard.reference = true;
     if (kind === "OK") row.hard.breached = false;
+    if (kind === "PROMOTED") {
+      delete row.soft;
+      Object.assign(row, { hard: { breached: false, terms: [] }, warn: { breached: true, terms: ["value>20"], reference: false, since: new Date(Date.now() - 10 * 86400000).toISOString(), promoted: true } });
+    }
     if (kind === "EMPTY" || kind === "UNMEASURED") Object.assign(row, { status: kind === "EMPTY" ? "empty" : "unmeasured", value: null, reason: kind === "EMPTY" ? "no-data" : "gh-failed", hard: NOT_JUDGED(), soft: NOT_JUDGED() });
     return Object.assign(row, over || {});
   });
@@ -71,6 +79,21 @@ function bigLedgerSpec() {
   for (let i = 0; i < 6; i++) out.push([`kpi-hard-${String(i).padStart(2, "0")}`, "HARD", i]);
   for (let i = 0; i < 24; i++) out.push([`kpi-soft-${String(i).padStart(2, "0")}`, "SOFT", 10 + i]);
   return out;
+}
+
+// promotedSpec() -> 4 promoted WARN rows with the widest numbers (#3328 S11, as the S0 spike test's MAX_ROWS).
+const PROMOTED_IDS = ["D-TTR", "D-CLT", "C-UWT", "C-RTT"];
+function promotedSpec() {
+  return PROMOTED_IDS.map((id, i) => [id, "PROMOTED", i + 1, { unit: "h", value: 99999.9, baseline: 99999.9, owner_pm: "pm-longowner0001" }]);
+}
+// maxSpike() -> a fresh spike result with every daily series out of its limits at the widest numbers, so the
+// `spike:` line is as long as it gets (#3328 S11, as the S0 spike test's MAX_SPIKE).
+function maxSpike() {
+  const labels = [["D-OIS", "in"], ["D-OIS", "out"], ["Q-XFD", "in"], ["Q-XFD", "out"], ["Q-CFR", null], ["Q-ROP", null], ["Q-ORC", null],
+    ["D-TTR", null], ["D-CLT", null], ["C-TCR", null], ["C-UWT", null], ["C-RTT", null], ["C-RTR", null]];
+  const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const spikes = labels.map(([kpi, sub], i) => ({ kpi, sub, day, value: 123456.789 + i, ucl: 99999.99, lcl: -99999.99, direction: i % 2 ? "down" : "up", worse: i % 3 !== 0 }));
+  return { computed_at: new Date().toISOString(), day, spikes, data_short: 9999 };
 }
 
 // notices(n) -> n `lost` PML2 notices (each one inbox line of about 200 bytes).
@@ -138,6 +161,8 @@ function make(TMP) {
     const stateDir = path.join(TMP, `agents-state-${n}`);
     fs.mkdirSync(path.join(stateDir, "logs"), { recursive: true });
     if (o.ledger) fs.writeFileSync(path.join(stateDir, "logs", "qcd-kpi-ledger.jsonl"), ledgerRows(o.ledger).map((r) => JSON.stringify(r)).join("\n") + "\n");
+    // o.spike: the spike result to write; absent, a fresh one with no spikes (the older budgets predate #3328 S11).
+    fs.writeFileSync(path.join(stateDir, "logs", "qcd-kpi-spike.json"), JSON.stringify(o.spike || { computed_at: new Date().toISOString(), day: null, spikes: [], data_short: 0 }));
     const sid = P.uuid(0x30562000 + n);
     const id = `pm-budget${String(n).padStart(4, "0")}`;
     const name = `PM-budget-${n}`;
@@ -216,4 +241,4 @@ function pmBlock(ctx) {
 }
 const brief = (r) => `code=${r.code} bytes=${bytes(r.ctx)} err=${String(r.err).slice(0, 200)} head=${JSON.stringify(r.ctx.slice(0, 300))}`;
 
-module.exports = { W8, P, LIMIT, POINTER, TEASER, PART_HEAD_RE, PARTS_NOTICE_RE, OVER_RE, T, H, bytes, sectionLines, ledgerRows, bigLedgerSpec, ledger1208Spec, notices, make, pmBlock, brief };
+module.exports = { W8, P, LIMIT, POINTER, TEASER, PART_HEAD_RE, PARTS_NOTICE_RE, OVER_RE, T, H, bytes, sectionLines, ledgerRows, bigLedgerSpec, ledger1208Spec, PROMOTED_IDS, promotedSpec, maxSpike, notices, make, pmBlock, brief };

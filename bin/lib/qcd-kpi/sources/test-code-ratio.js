@@ -1,5 +1,5 @@
 "use strict";
-// C3: the median, over PRs merged in the window, of test lines added / code lines added. A test line is an
+// C-TCR: the median, over PRs merged in the window, of test lines added / code lines added. A test line is an
 // addition to a file isTestFilePath accepts (the write_tests evidence predicate); a code line, to any other file
 // with a CODE_FILE_EXTENSIONS extension, so a prompt .md counts as neither. A PR with no code line is not counted.
 // gh pr list --json files returns at most 100 files per PR, so a larger PR reads low.
@@ -37,4 +37,4 @@ async function measure(ctx) {
   return ratios.length ? { value: median(ratios) } : { empty: "no PR with code lines added merged in the window" };
 }
 
-module.exports = { measure };
+module.exports = { measure, prRatio };

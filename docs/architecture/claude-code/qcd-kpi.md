@@ -1,9 +1,11 @@
 # QCD-KPI
 
-The agents workflow is judged by ten QCD-KPI agreed in #3218: quality (Q1-Q7), delivery (D1) and cost (C1, C2); set v2 adds C3, an observation-only cost row (#2020).
+The agents workflow is judged by ten QCD-KPI agreed in #3218 for quality, delivery and cost; set v2 adds an observation-only cost row (#2020), and set v3 renames them all (#3328).
 Without standing measurement nobody notices when one gets worse, and nobody knows who acts or when.
 This document owns how a QCD-KPI is defined, measured, judged, recorded and delivered to the PM sessions (#3228).
 The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-supervisor-duties.md` (`## PM session`); this document does not repeat them.
+[qcd-kpi/daily-series.md](qcd-kpi/daily-series.md) owns the day-by-day series, spike detection and the trend view.
+`skills/qcd-kpi-report/SKILL.md` gives PML2 a daily report at `QCD_KPI_REPORT_TIME`; the PML2 `### Session start` duty registers it, so a restart or compaction registers it again after a `CronCreate` entry ends with Claude or expires.
 
 ## Flow
 
@@ -25,7 +27,7 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 
 | Field | Meaning |
 |---|---|
-| `id` | Stable id (`Q1`). Never reused for another meaning |
+| `id` | Stable id, `<Q\|C\|D>-<abbreviation>` (`D-OIS`). Never reused for another meaning |
 | `title`, `unit`, `subject`, `window`, `formula` | What is measured; `unit`, `subject`, `window`, `formula` are the meaning fields |
 | `method` | `deterministic` or `jev` |
 | `jev_part` | Optional `{method: "jev", desc}`: the part of a deterministic row that Jev would judge |
@@ -35,14 +37,18 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 | `priority` | Order of the QCD-KPI in the injection and in the PML2 fix assignment (1 first) |
 | `good` | `down` or `up`: the good direction of the value |
 | `baseline` | `{mode: "fixed", value}` or `{mode: "tracking"}` (QCD-KPI baseline, below) |
-| `soft`, `hard` | The two lines of the QCD-KPI threshold, each an array of terms |
-| `activation` | Optional `{soft?, hard?}` condition lists (below) |
+| `warn`, `hard` | The two lines of the QCD-KPI threshold, each an array of terms |
+| `activation` | Optional `{warn?, hard?}` condition lists (below) |
 
-Set v1 holds the ten QCD-KPI of #3218 v3.1; set v2 keeps those ten rows unchanged and adds C3, the median test-to-code line ratio of the merged PRs (#2020), with empty SOFT and HARD lines, so it is recorded and never breaks or reaches the injection.
-The newest set file is the only place the measured values (title, baseline, SOFT/HARD terms, cadence, owner, priority) are written, and `bin/qcd-kpi show` prints the latest row of each.
+Set v1 holds the ten QCD-KPI of #3218 v3.1; set v2 keeps those ten rows unchanged and adds the median test-to-code line ratio of the merged PRs (#2020), with empty threshold lines, so it is recorded and never breaks or reaches the injection.
+Set v3 changes names only: ids, titles, and the line name `soft` to `warn`. The loader reads `soft` of an older set as `warn`, and the id format is required from version 3.
+`hooks/lib/qcd-kpi/rename.js` is the one table of old and new ids.
 
-C1's token weights live only in its `formula` in the set file; they assume the ratio of Anthropic's standard prices, and a change of weights is a change of meaning.
-The dismissal line of the user's operating rules (an open-issue count) is kept outside the QCD-KPI set; Q1's HARD line in the set file is set to break before it.
+The ledger file is not rewritten: old rows are renamed as they are read, so a series continues across the rename, and `show --id` accepts an old id.
+The newest set file is the only place the measured values (title, baseline, WARN/HARD terms, cadence, owner, priority) are written, and `bin/qcd-kpi show` prints the latest row of each.
+
+C-RTT's token weights live only in its `formula` in the set file; they assume the ratio of Anthropic's standard prices, and a change of weights is a change of meaning.
+The dismissal line of the user's operating rules (an open-issue count) is kept outside the QCD-KPI set; D-OIS's HARD line in the set file is set to break before it.
 
 ### Id stability
 
@@ -58,7 +64,7 @@ It is recorded in every row and never filters an aggregation; a reader marks the
 ## Judgment
 
 One judge (`bin/lib/qcd-kpi/judge.js`) serves every QCD-KPI.
-A line (SOFT or HARD) breaks when any one of its terms breaks (OR).
+A line (WARN or HARD) breaks when any one of its terms breaks (OR).
 The boundary is strict: a value equal to the line never breaks.
 One line holds at most one term of each kind, so each term has exactly one `.env` name.
 
@@ -71,7 +77,7 @@ One line holds at most one term of each kind, so each term has exactly one `.env
 
 A term reads the component named by its optional `on`, else the value.
 A missing component never breaks the term; the reason is kept on the row.
-Q4 uses this: its source returns the merges with an open MEDIUM-or-higher concern as the value and those with an open HIGH as `components.high`, and the HARD term carries `on: "high"`.
+Q-ORC uses this: its source returns the merges with an open MEDIUM-or-higher concern as the value and those with an open HIGH as `components.high`, and the HARD term carries `on: "high"`.
 
 ### QCD-KPI baseline
 
@@ -79,22 +85,32 @@ Q4 uses this: its source returns the merges with an open MEDIUM-or-higher concer
 - `tracking`: restored from the newest measured row of the same id and definition_hash, then moved only in the good direction (`min` for `good=down`). With no such row, the current value becomes the QCD-KPI baseline, so the first measurement of a definition never breaks a ratio term.
 - Only a change of definition moves a QCD-KPI baseline in the bad direction; an id never changes definition (Id stability), so this happens only with a new id. Deleting the QCD-KPI ledger restarts tracking from the next value.
 
-Q2 reads "grew since last time" as "grew above the minimum so far": once worse, its HARD line stays broken until the value returns to that minimum.
+Q-XFD reads "grew since last time" as "grew above the minimum so far": once worse, its HARD line stays broken until the value returns to that minimum.
 
 ### Activation and reference lines
 
-`activation.soft` / `activation.hard` list conditions that must all hold before that line counts.
+`activation.warn` / `activation.hard` list conditions that must all hold before that line counts.
 Until then the line is still judged and recorded, with `reference: true`; the injection labels it as a reference line and PML2 takes no HARD action on it.
 Conditions are evaluated at measurement time by the registry in `bin/lib/qcd-kpi/activation.js`; v1 knows only `{kind: "issue-closed", issue}`.
 A failed or unknown evaluation counts as unmet (the safe side) and its reason is kept on the row.
 
-In v1 only Q4's HARD line has a condition (`v1.json` names the issue): it stays a reference line until the issue that clears stale open rows from the concern-ledger records Q4 reads closes. Q4's SOFT line has no condition.
+Only Q-ORC's HARD line has a condition (the set file names the issue): it stays a reference line until the issue that clears stale open rows from the concern-ledger records Q-ORC reads closes. Its WARN line has no condition.
+
+### WARN promotion
+
+A WARN that stays broken is one nobody acted on.
+When a non-reference WARN has been broken for more than 7 local calendar days, the row is shown as `HARD (WARN since <date>)` (`bin/lib/qcd-kpi/promote.js`).
+Unmeasured rows do not end the run; an unbroken, empty or reference row, or a row of another `definition_hash`, does.
+Only `measure` decides it, writing `warn: {breached, terms, reference, since, promoted}` on the row.
+The run ends when the value returns inside the line, or when an `.env` override moves the WARN line.
+The owning PM records a fix issue or the reason for accepting the value in an issue comment (the duty text is in `skills/_shared/pm-supervisor-duties/pml2-delta.md`).
 
 ### `.env` overrides
 
-`QCD_<ID>_<SOFT|HARD>_<ABS|RATIO|TARGET>=<number>` replaces the number of that term: the tolerance of a ratio term, the value of an abs or target term (`QCD_Q1_HARD_RATIO=0.03`).
+`QCD_<ID>_<WARN|HARD>_<ABS|RATIO|TARGET>=<number>` replaces the number of that term, with each `-` of the id written `_`: the tolerance of a ratio term, the value of an abs or target term (`QCD_D_OIS_HARD_RATIO=0.03`).
 Overrides are read from the config `.env` at the agents checkout root only; `.env.local` and the process environment are not read, because the nightly run has no project context.
 An empty or non-numeric value leaves the set's number in place.
+An unknown `QCD_` term name is warned on stderr, with the new name when it uses an old id; set validation refuses two ids that would share a name.
 `MAX_SESSIONS_PER_HOST` (default 7; read from the global `.env` only, never the process environment nor a project-local `.env`, because the limit is one per host) is read by the PML2 injection, not by the judge: the most Claude Code sessions the host runs at once, from which the session census derives the QCD fixer-session max (see Injection).
 The census counts every live session whose `workflow_init` is complete and whose cycle is neither closed (`merge_to_main` or `final_report` complete after the last `cycle_boundary`) nor aborted by its own `workflow_aborted`, paused and WORKFLOW_OFF ones included, plus every one whose state cannot be read; a live active PM counts as 0.25.
 A session with a session wait state counts as `waiting`, in neither `workflow` nor `pm` ([session-wait.md](session-wait.md#census)).
@@ -110,14 +126,14 @@ A source that throws, hangs, times out, is unknown or returns no number becomes 
 
 | Source | Ids | Reads |
 |---|---|---|
-| `gh-issues.js` | Q1, Q3, Q5, Q6, D1 | GitHub issues and merged PRs through `gh`; Q3 and Q6 match issue and PR references on repo and number (`gh repo view` gives the measured repo) |
-| `test-debt.js` | Q2 | `tests/test-debt-ledger.tsv` on `origin/main`, as left by the audit-test-debt job that completed by the previous night; with no completed audit run, or the newest one older than 30 h, Q2 is unmeasured |
-| `merge-review.js` | Q4 | merged PRs → closing issues → sessions holding them (matched on repo and number; a bare `#N` is the measured repo) → `<format>-concern-ledger.txt` rows with `STATE=open`; unmatched PRs are counted in `reason` (`unmatched=<n>`) |
-| `user-waits.js` | Q7 | `bin/step-durations` user waits minus the AskUserQuestion dialogs Jev answered (`askuser-routes.jsonl`), per session, floored at 0 |
-| `token-share.js` | C1 | usage of the main and subagent transcripts, each `message.id` once |
-| `step-reentry.js` | C2 | review_tests segments of the workflow state, minus one, per session |
+| `gh-issues.js` | D-OIS, Q-CFR, Q-ROP, D-TTR, D-CLT | GitHub issues and merged PRs through `gh`; Q-CFR and D-TTR match issue and PR references on repo and number (`gh repo view` gives the measured repo) |
+| `test-debt.js` | Q-XFD | `tests/test-debt-ledger.tsv` on `origin/main`, as left by the audit-test-debt job that completed by the previous night; with no completed audit run, or the newest one older than 30 h, Q-XFD is unmeasured |
+| `merge-review.js` | Q-ORC | merged PRs → closing issues → sessions holding them (matched on repo and number; a bare `#N` is the measured repo) → `<format>-concern-ledger.txt` rows with `STATE=open`; unmatched PRs are counted in `reason` (`unmatched=<n>`) |
+| `user-waits.js` | C-UWT | `bin/step-durations` user waits minus the AskUserQuestion dialogs Jev answered (`askuser-routes.jsonl`), per session, floored at 0 |
+| `token-share.js` | C-RTT | usage of the main and subagent transcripts, each `message.id` once |
+| `step-reentry.js` | C-RTR | review_tests segments of the workflow state, minus one, per session |
 
-The Jev parts of Q3 (whether a candidate really fixed the PR) and Q5 (sampling of issues closed without a PR) are not implemented: those rows carry `jev_part: "unmeasured"`, rather than a stub value. A row with no value is listed as `<id>(jev)` on the `unmeasured:` line; a row with a value is judged and shown like any other, ending with the ` jev=unmeasured` mark (injection and `show` alike).
+The Jev parts of Q-CFR (whether a candidate really fixed the PR) and Q-ROP (sampling of issues closed without a PR) are not implemented: those rows carry `jev_part: "unmeasured"`, rather than a stub value. A row with no value is listed as `<id>(jev)` on the `unmeasured:` line; a row with a value is judged and shown like any other, ending with the ` jev=unmeasured` mark (injection and `show` alike).
 
 ## QCD-KPI ledger
 
@@ -131,7 +147,7 @@ One row is one measurement of one QCD-KPI:
 | `value`, `components`, `unit` | The measurement |
 | `jev_part` | `"unmeasured"`, only on rows whose set row has a `jev_part` |
 | `measured_at`, `baseline` | When, and the QCD-KPI baseline used |
-| `soft`, `hard` | `{breached, terms, reference}` each |
+| `warn`, `hard` | `{breached, terms, reference}` each; `warn` adds `since` and `promoted` |
 | `owner_pm`, `priority`, `cadence` | Copied from the set so the injection never reads the set |
 
 The reader (`hooks/lib/qcd-kpi/ledger.js`) reads `.3`, `.2`, `.1`, then the live file, skips blank lines and counts corrupt ones.
@@ -157,15 +173,17 @@ The events that carry it are rows of the injection points table in [lang-directi
 
 ```
 [qcd-kpi qcd_max_fixer_sessions=<n> max=<m> workflow=<w> pm=<p> reserved=<r>]
-KPIs (v<n>): Q1 Q2 ... — read with `bin/qcd-kpi show`
-Q1 HARD value=<value> <unit> baseline=<baseline> line=ratio owner=<pm id> measured=<date>
-Q4 SOFT value=<value> <unit> baseline=<baseline> line=abs owner=<pm id> measured=<date>
-unmeasured: Q3(jev), Q5(jev), C1(stale)
+KPIs (v<n>): D-OIS Q-XFD ... — read with `bin/qcd-kpi show`
+D-OIS HARD value=<value> <unit> baseline=<baseline> line=ratio owner=<pm id> measured=<date>
+Q-ORC WARN value=<value> <unit> baseline=<baseline> line=abs owner=<pm id> measured=<date>
+spike: D-OIS.in ↑10 (UCL 4.8), ... ; data-short=<n>
+unmeasured: Q-CFR(jev), Q-ROP(jev), C-RTT(stale)
 ```
 
 - Header: `[qcd-kpi]` for every level but PML2. PML2 gets the session census of the host (`hooks/lib/session-census.js`, the only implementation of the formula): `qcd_max_fixer_sessions = max(0, floor(max − workflow − 0.25 × pm − reserved))`, where `workflow` and `pm` are the live sessions (pid alive in the Claude Code sessions dir, read through `hooks/lib/claude-sessions.js`) counted as in `.env` overrides above, `pm` is the unweighted count, and `reserved` is the subtracted fixer reservations; ` reserved=<r>` appears only when `r` is 1 or more. When the census cannot count (no sessions dir, an invalid reservations file, or its 500 ms budget passes) the header is `[qcd-kpi qcd_max_fixer_sessions=unknown max=<m>]`. The census runs at most once per assembled PM block (one holder shared by its full, minimal and budget forms) and afresh on every re-injection; PML2 reads `qcd_max_fixer_sessions` as the most HARD fixes it may assign.
 - PML2 only: the `KPIs (v<n>)` list line of the newest shipped set follows the header; its length is subtracted from the block's byte cap before the KPI lines are filled; it is left out when the set cannot be read.
-- One broken line per QCD-KPI in priority order: a non-reference HARD wins over SOFT, and SOFT wins over a reference HARD. Over the cap, reference HARD lines drop first, then SOFT, then HARD. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
+- One `spike:` line from the spike file, worse side first; a missing, corrupt or more than 2 days old file shows as `spike(stale)` on the `unmeasured:` line.
+- One broken line per QCD-KPI in priority order: a non-reference HARD (a promoted WARN included) wins over WARN, and WARN wins over a reference HARD. Over the cap, better-side spikes drop first, then reference HARD lines, then WARN, then worse-side spikes; a non-reference HARD drops last. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
 - `value` and `baseline` are rounded for display (one decimal, or two significant digits below 1); the line choice, the rounding and the Jev mark live in `hooks/lib/qcd-kpi/display.js`, shared with `bin/qcd-kpi show`.
 - One `unmeasured:` line lists the latest-unmeasured, stale and valueless Jev-part ids with their reasons; a fresh `empty` row is not listed.
 - No QCD-KPI ledger at all gives one no-ledger line, picked in this order (`hooks/lib/nightly-jobs-files.js` owns the file names):
@@ -173,7 +191,7 @@ unmeasured: Q3(jev), Q5(jev), C1(stale)
   - else the nightly install marker `nightly-install.json` exists: `no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)`.
   - else: `no QCD-KPI ledger (nightly jobs not installed)`.
   - The job log is checked first, so a host installed before the marker existed, whose runner did run, is not shown as not installed.
-- Nothing broken and nothing unmeasured gives no block (for PML2, the header and the list line).
+- Nothing broken, nothing unmeasured and no spike gives no block (for PML2, the header and the list line).
 - The block has its own 2048-byte cap: the lowest-priority broken lines drop first and a last line counts them. An over-long `unmeasured:` line keeps at most a quarter of the cap as whole leading ids plus `+N more`, so the count always survives.
 - It is left out when the block fails (fail-open) or when the duties block was already cut at its own cap.
 
@@ -205,7 +223,7 @@ An issue whose record a live counted session has claimed is refused with `REASON
 
 ## Nightly runner
 
-`bin/nightly-jobs [--bash <path>] [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, then `audit-test-debt`, so the measurement never waits for the audit.
+`bin/nightly-jobs [--bash <path>] [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, `qcd-kpi backfill`, then `audit-test-debt`, so the measurement never waits for the audit.
 Each job runs as `node <bin> <args…>` from the checkout root; a failed job does not stop the next.
 The job gets the runner's env with `dirname(process.execPath)` first on its PATH key (matched case-insensitively, created when absent), so a job that runs `node` by name finds the runner's own node under a scheduler's bare PATH.
 Each job appends `{ts, name, exit_code, duration_ms, stdout_tail, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
@@ -246,8 +264,9 @@ Uninstall removes both.
 
 `bin/qcd-kpi measure [--now <ISO>] [--set <file>] [--source-registry <file>]` measures every due QCD-KPI and appends one row each.
 `--set` and `--source-registry` are test seams.
+`bin/qcd-kpi backfill [--days <n> | --since <YYYY-MM-DD> | --all]` fills the daily series and exits 1 when a range failed; `bin/qcd-kpi trend [--out <file>]` renders it; `bin/qcd-kpi report` prints the PML2 block without the byte cap ([qcd-kpi/daily-series.md](qcd-kpi/daily-series.md)).
 `bin/qcd-kpi show [--id <id>]` prints each id's latest row, its definition changes and the corrupt-line count, for a human.
-Its mark names the class the injection shows (`hooks/lib/qcd-kpi/display.js`): `HARD`, `SOFT`, `HARD (reference)` or `SOFT (reference)`, a SOFT row adding ` +HARD (reference)` when its reference HARD is broken too, `ok` when nothing is broken, `EMPTY (<reason>)` / `UNMEASURED (<reason>)` otherwise; a valued Jev-unmeasured row ends with ` jev=unmeasured`.
+Its mark names the class the injection shows (`hooks/lib/qcd-kpi/display.js`): `HARD`, `HARD (WARN since <date>)`, `WARN`, `HARD (reference)` or `WARN (reference)`, a WARN row adding ` +HARD (reference)` when its reference HARD is broken too, `ok` when nothing is broken, `EMPTY (<reason>)` / `UNMEASURED (<reason>)` otherwise; a valued Jev-unmeasured row ends with ` jev=unmeasured`.
 
 | Exit | Meaning |
 |---|---|

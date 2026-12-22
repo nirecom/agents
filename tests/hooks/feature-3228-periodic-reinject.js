@@ -29,7 +29,7 @@ const CONV_HEAD = "Respond to the user in japanese.";
 const S = W8.makeShared(TMP);
 const w = W8.makeWorld(S, "reinject");
 const STATE = path.join(TMP, "agents-state");
-F.writeLines(F.ledgerPathIn(path.join(STATE, "logs")), [F.ledgerRow({ kpi_id: "Q6", unit: "h", value: 200, baseline: 24,
+F.writeLines(F.ledgerPathIn(path.join(STATE, "logs")), [F.ledgerRow({ kpi_id: "D-TTR", unit: "h", value: 200, baseline: 24,
   measured_at: new Date().toISOString(), hard: { breached: true, terms: ["abs"], reference: false } })]);
 const ENV = (lang) => ({ AGENTS_STATE_DIR: STATE, CONV_LANG: lang });
 const tpath = (sid) => path.join(S.transcripts, `${sid}.jsonl`);
@@ -91,7 +91,7 @@ test("3228 S8 (#3056 branch B): the PostToolUse right after PostCompact carries 
   w.hook("post-compact.js", sid, "PostCompact", ENV("japanese"));
   const r = post(sid, "japanese");
   assert.strictEqual(r.ctx.split("[pm-instructions role=pm ").length - 1, 1, r.ctx.slice(0, 300));
-  assert.ok(r.ctx.includes("[qcd-kpi") && /^Q6 HARD /m.test(r.ctx), r.ctx.slice(-400));
+  assert.ok(r.ctx.includes("[qcd-kpi") && /^D-TTR HARD /m.test(r.ctx), r.ctx.slice(-400));
   assert.strictEqual(post(sid, "japanese").ctx, "", "the PM payload must not come twice");
 });
 caseEnd();

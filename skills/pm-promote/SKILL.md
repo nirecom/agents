@@ -9,7 +9,7 @@ The UserPromptSubmit hook is the only writer of the PM state; this skill never w
 
 ## Procedure
 
-Follow the PML2 duties in `skills/_shared/pm-supervisor-duties.md` `## PML2 delta`.
+Follow the PML2 duties in `skills/_shared/pm-supervisor-duties/pml2-delta.md` `## PML2 delta`.
 
 ### PMP-1 — Read the hook result
 

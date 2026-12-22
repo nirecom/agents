@@ -1,6 +1,6 @@
 "use strict";
-// C2: per session, the number of review_tests segments minus one; the value is the median over the sessions
-// started in the window that ran review_tests. Also owns the session walk C1 and Q7 share.
+// C-RTR: per session, the number of review_tests segments minus one; the value is the median over the sessions
+// started in the window that ran review_tests. Also owns the session walk C-RTT and C-UWT share.
 const fs = require("fs");
 const { stateSegments } = require("../../../step-durations/sources");
 

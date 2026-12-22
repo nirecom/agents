@@ -1,7 +1,7 @@
 # PM level: PML1 and PML2 per repo (#3056)
 
 Detail of [§8 PM notification points](../cross-session-messaging.md#8-pm-notification-points); the terms are in [glossary/user.md](../../glossary/user.md).
-The duties of each level are [skills/_shared/pm-supervisor-duties.md](../../../skills/_shared/pm-supervisor-duties.md) `## PM session` and `## PML2 delta`.
+The duties of each level are [skills/_shared/pm-supervisor-duties.md](../../../skills/_shared/pm-supervisor-duties.md) `## PM session`, plus `## PML2 delta` in [pml2-delta.md](../../../skills/_shared/pm-supervisor-duties/pml2-delta.md) for a PML2.
 
 ## Why
 

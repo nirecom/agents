@@ -198,6 +198,8 @@ test("T3 renderQcdKpiBlock(now, {maxBytes}): SOFT lines drop before HARD ones an
   for (let i = 0; i < 10; i++) spec.push([`kpi-soft-u${i}`, "SOFT", i]);
   for (let i = 0; i < 5; i++) spec.push([`kpi-hard-u${i}`, "HARD", 10 + i]);
   fs.writeFileSync(path.join(dir, "logs", "qcd-kpi-ledger.jsonl"), ledgerRows(spec).map((x) => JSON.stringify(x)).join("\n") + "\n");
+  // A fresh spike result with no spikes, so no #3328 S11 `spike(stale)` line joins the 16 counted lines.
+  fs.writeFileSync(path.join(dir, "logs", "qcd-kpi-spike.json"), JSON.stringify({ computed_at: new Date().toISOString(), day: null, spikes: [], data_short: 0 }));
   const saved = process.env.AGENTS_STATE_DIR;
   process.env.AGENTS_STATE_DIR = dir;
   try {
@@ -344,7 +346,7 @@ test("p3 renderParts over a budget sweep: every budget keeps line bounds and ord
   for (let b = p.minimalBytes; b <= top + 64; b += 97) partsCover(p, b, `budget ${b}`);
 });
 test("p3 renderParts with 3-byte body lines: no line is split and text stays valid UTF-8", () => {
-  const ssot = fs.readFileSync(W8.SSOT_MD, "utf8").split(/\r?\n/);
+  const ssot = W8.contractText().split(/\r?\n/);
   const at = ssot.indexOf("### Session start") + 1;
   const ja = Array.from({ length: 12 }, (_, i) => `- JA-${i} ${String.fromCodePoint(0x3042).repeat(150)}`);
   const md = X.S.md("render-parts-ja", ssot.slice(0, at).concat(ja, ssot.slice(at)).join("\n"));

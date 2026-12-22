@@ -2,7 +2,8 @@
 // hooks/lib/size-limits.js — the one source of every file-size limit (#2631) and the shared
 // predicate the edit-time, CONFIRM and commit paths call. Pure: no fs, no child processes.
 // rules/coding/file-split.md carries the generated table (bin/print-size-limits --markdown-table).
-// Verdict: post > HARD is "hard" unless post < pre ("shrink"); WARN < post <= HARD is "warn".
+// Verdict: post > HARD is "hard" unless post < pre ("shrink"); WARN < post <= HARD is "warn", whose
+// action file-split.md `## Actions to take` owns.
 
 const LIMITS = Object.freeze({
   code: Object.freeze({ unit: "lines", warn: 300, hard: 500 }),

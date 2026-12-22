@@ -382,6 +382,8 @@ set `AUDIT_TEST_DEBT_SCHEDULE=off` in `.env` and re-run the installer to remove 
 The installer resolves `node` for the task at install time; set `NIGHTLY_JOBS_NODE` to an absolute path when it picks the wrong one (a relative path is refused).
 It resolves the bash the jobs run the same way (Git Bash on Windows); set `NIGHTLY_JOBS_BASH` to an absolute path when it picks the wrong one
 ([details](docs/architecture/claude-code/qcd-kpi.md#nightly-runner)).
+The same job keeps a day-by-day series of the QCD-KPI, which `bin/qcd-kpi trend` draws as a long-term trend with sudden rises and falls marked
+([details](docs/architecture/claude-code/qcd-kpi/daily-series.md)).
 
 ## Contributing
 

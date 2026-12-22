@@ -2,7 +2,8 @@
 // Shared fixture of the #3228 QCD-KPI tests (tests/bin/feature-3228-qcd-kpi-*.js and
 // tests/hooks/feature-3228-*.js). Not a test on its own; no case markers.
 // row() / set() build a schema-valid QCD-KPI set row and set (detail plan S1); ledgerRow() builds one
-// QCD-KPI ledger line (S3). Modules are loaded through load(): a module that does not exist yet becomes a
+// QCD-KPI ledger line (S3). Since #3328 S2 the first line is `warn` (was `soft`); a case that needs a pre-#3328
+// row passes `soft` itself and deletes `warn`. Modules are loaded through load(): a module that does not exist yet becomes a
 // stand-in whose every property throws the load error, so a case fails with that reason.
 
 const fs = require("node:fs");
@@ -32,7 +33,7 @@ function row(id, over = {}) {
     priority: 1,
     good: "down",
     baseline: { mode: "fixed", value: 10 },
-    soft: [{ kind: "abs", value: 12 }],
+    warn: [{ kind: "abs", value: 12 }],
     hard: [{ kind: "abs", value: 20 }],
   }, over);
 }
@@ -54,7 +55,7 @@ function ledgerRow(over = {}) {
     unit: "count",
     measured_at: "2026-12-04T03:00:00.000Z",
     baseline: 10,
-    soft: { breached: false, terms: [], reference: false },
+    warn: { breached: false, terms: [], reference: false },
     hard: { breached: false, terms: [], reference: false },
     owner_pm: "pm-fixture0001",
     priority: 1,

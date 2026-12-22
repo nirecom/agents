@@ -108,7 +108,7 @@ test("2020: CODE_FILE_EXTENSIONS set only in .env reaches the source through `qc
     `module.exports = { "gh-pr-test-code-ratio": { measure: (ctx) => src.measure(Object.assign({}, ctx, { gh })) } };`,
   ].join("\n"));
   const set = path.join(tmp, "set.json");
-  F.writeJson(set, F.set(1, [F.row("C3", { source: "gh-pr-test-code-ratio", window: { days: 30 }, formula: { kind: "median" }, soft: [], hard: [] })]));
+  F.writeJson(set, F.set(1, [F.row("C3", { source: "gh-pr-test-code-ratio", window: { days: 30 }, formula: { kind: "median" }, warn: [], hard: [] })]));
   const env = Object.assign({}, process.env, { AGENTS_STATE_DIR: state, AGENTS_MAIN_ROOT: tmp, CLAUDE_TRANSCRIPT_BASE_DIR: tmp });
   delete env.CLAUDE_CODE_SESSION_ID;
   const r = spawnSync(process.execPath, [F.CLI, "measure", "--now", NOW.toISOString(), "--set", set, "--source-registry", registry], { cwd: tmp, env, encoding: "utf8", timeout: 60000 });

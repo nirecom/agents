@@ -1,5 +1,5 @@
 "use strict";
-// The one judge for every QCD-KPI: a line (SOFT or HARD) breaks when any of its terms breaks (OR).
+// The one judge for every QCD-KPI: a line (WARN or HARD) breaks when any of its terms breaks (OR).
 // The boundary is strict ("worse than"); equal never breaks. A term reads its `on` component, else value.
 // A line whose activation is unmet is still judged but carries reference: true.
 
@@ -55,11 +55,11 @@ function judgeLine(row, which, m, baseline, now, opts) {
   return out;
 }
 
-// judge(row, {value, components?}, baseline, now, {adoptedAt, activation?: {soft?, hard?: {met, reason}}})
+// judge(row, {value, components?}, baseline, now, {adoptedAt, activation?: {warn?, hard?: {met, reason}}})
 function judge(row, measurement, baseline, now, opts) {
   const o = opts || {};
   const m = measurement || {};
-  return { soft: judgeLine(row, "soft", m, baseline, now, o), hard: judgeLine(row, "hard", m, baseline, now, o) };
+  return { warn: judgeLine(row, "warn", m, baseline, now, o), hard: judgeLine(row, "hard", m, baseline, now, o) };
 }
 
 module.exports = { judge };

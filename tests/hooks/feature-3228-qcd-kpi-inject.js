@@ -35,11 +35,13 @@ const NO_SESSIONS_CONFIG = path.join(TMP, "no-sessions", ".claude");
 const HOME = path.join(TMP, "home");
 let n = 0;
 
-// stateWith(rows) -> a fresh AGENTS_STATE_DIR whose ledger holds rows (null -> no ledger file).
+// stateWith(rows) -> a fresh AGENTS_STATE_DIR whose ledger holds rows (null -> no ledger file), next to a spike
+// result computed at NOW with no spikes, so no case sees the #3328 S11 `spike(stale)` mark (that file owns it).
 function stateWith(rows) {
   const dir = path.join(TMP, `state-${++n}`);
   fs.mkdirSync(path.join(dir, "logs"), { recursive: true });
   if (rows) F.writeLines(F.ledgerPathIn(path.join(dir, "logs")), rows);
+  fs.writeFileSync(path.join(dir, "logs", "qcd-kpi-spike.json"), JSON.stringify({ computed_at: NOW, day: NOW.slice(0, 10), spikes: [], data_short: 0 }));
   return dir;
 }
 // block(rows, env) -> renderQcdKpiBlock's output in a child (null, or the text).
@@ -56,9 +58,9 @@ const fresh = "2026-12-05T02:00:00.000Z";
 
 caseBegin("render-breaches", "hooks/lib/qcd-kpi/inject.js");
 const BREACH = [
-  F.ledgerRow({ kpi_id: "Q6", unit: "h", value: 200, baseline: 24, priority: 2, owner_pm: "pm-ownera0001", measured_at: fresh, hard: broke(["abs"]), soft: broke(["abs"]) }),
-  F.ledgerRow({ kpi_id: "Q1", unit: "count", value: 690, baseline: 680, priority: 1, owner_pm: "pm-ownerb0001", measured_at: fresh, soft: broke(["ratio"]) }),
-  F.ledgerRow({ kpi_id: "C2", value: 1, measured_at: fresh }),
+  F.ledgerRow({ kpi_id: "D-TTR", unit: "h", value: 200, baseline: 24, priority: 2, owner_pm: "pm-ownera0001", measured_at: fresh, hard: broke(["abs"]), warn: broke(["abs"]) }),
+  F.ledgerRow({ kpi_id: "D-OIS", unit: "count", value: 690, baseline: 680, priority: 1, owner_pm: "pm-ownerb0001", measured_at: fresh, warn: broke(["ratio"]) }),
+  F.ledgerRow({ kpi_id: "C-RTR", value: 1, measured_at: fresh }),
 ];
 test("3228 S8: with no level the header is exactly [qcd-kpi]; neither QCD_MAX_SESSIONS nor census fields appear", () => {
   const out = block(BREACH, { QCD_MAX_SESSIONS: "7" });
@@ -67,39 +69,39 @@ test("3228 S8: with no level the header is exactly [qcd-kpi]; neither QCD_MAX_SE
 });
 // #3228 p3-7: a space separates the value from its unit (`value=200 h`), was `value=200h`.
 test("3228 S8: a broken HARD line -> `<id> HARD value=<v> <unit> baseline=<b> line=<term> owner=<pm> measured=<date>`", () => {
-  assert.match(block(BREACH), /^Q6 HARD value=200 h baseline=24 line=.*abs.* owner=pm-ownera0001 measured=2026-12-05/m);
+  assert.match(block(BREACH), /^D-TTR HARD value=200 h baseline=24 line=.*abs.* owner=pm-ownera0001 measured=2026-12-05/m);
 });
-test("3228 S8: a broken SOFT line is shown with its own term", () => {
-  assert.match(block(BREACH), /^Q1 SOFT value=690 count baseline=680 line=.*ratio.* owner=pm-ownerb0001 measured=2026-12-05/m);
+test("3228 S8 (#3328 WARN): a broken WARN line is shown with its own term", () => {
+  assert.match(block(BREACH), /^D-OIS WARN value=690 count baseline=680 line=.*ratio.* owner=pm-ownerb0001 measured=2026-12-05/m);
 });
 test("3228 S8: a measured row with no broken line is not shown", () => {
-  assert.ok(!/^C2\b/m.test(block(BREACH)), block(BREACH));
+  assert.ok(!/^C-RTR\b/m.test(block(BREACH)), block(BREACH));
 });
 test("3228 S8: broken rows come in priority order", () => {
   const out = block(BREACH);
-  assert.ok(out.search(/^Q1 /m) < out.search(/^Q6 /m), out);
+  assert.ok(out.search(/^D-OIS /m) < out.search(/^D-TTR /m), out);
 });
 test("3228 S8: all measured, fresh and unbroken -> null", () => {
-  assert.strictEqual(block([F.ledgerRow({ kpi_id: "C2", measured_at: fresh })]), null);
+  assert.strictEqual(block([F.ledgerRow({ kpi_id: "C-RTR", measured_at: fresh })]), null);
 });
 caseEnd();
 
 caseBegin("render-unmeasured-and-stale", "hooks/lib/qcd-kpi/inject.js");
 const UNM = [
-  F.ledgerRow({ kpi_id: "Q4", measured_at: "2026-12-04T03:00:00.000Z" }),
-  F.ledgerRow({ kpi_id: "Q4", status: "unmeasured", value: null, reason: "timeout", measured_at: fresh }),
+  F.ledgerRow({ kpi_id: "Q-ORC", measured_at: "2026-12-04T03:00:00.000Z" }),
+  F.ledgerRow({ kpi_id: "Q-ORC", status: "unmeasured", value: null, reason: "timeout", measured_at: fresh }),
   // value null: a Jev-unmeasured KPI with a value is marked on its own line instead (#3228 T-D5, inject-p3-cases jevMark).
-  F.ledgerRow({ kpi_id: "Q3", jev_part: "unmeasured", value: null, measured_at: fresh }),
+  F.ledgerRow({ kpi_id: "Q-CFR", jev_part: "unmeasured", value: null, measured_at: fresh }),
   F.ledgerRow({ kpi_id: "Q9", cadence: "daily", measured_at: "2026-11-15T03:00:00.000Z" }),
 ];
 test("3228 S8: one `unmeasured:` line holds a just-written unmeasured row with its reason", () => {
   const lines = block(UNM).split("\n").filter((l) => l.startsWith("unmeasured:"));
   assert.strictEqual(lines.length, 1, block(UNM));
-  assert.match(lines[0], /\bQ4\(timeout\)/);
+  assert.match(lines[0], /\bQ-ORC\(timeout\)/);
 });
 test("3228 S8: a jev_part still unmeasured and a stale row join the same line", () => {
   const line = block(UNM).split("\n").find((l) => l.startsWith("unmeasured:")) || "";
-  assert.match(line, /\bQ3\(/);
+  assert.match(line, /\bQ-CFR\(/);
   assert.match(line, /\bQ9\(/);
 });
 test("3228 S8: no ledger -> `no QCD-KPI ledger (nightly jobs not installed)`", () => {
@@ -135,7 +137,7 @@ test("3228 D5: jsonl and marker both present -> ran wins", () => {
   assert.strictEqual(noLedger(["nightly-install.json", "nightly-jobs.jsonl"]), RAN);
 });
 test("3228 D5: a ledger present ignores the jsonl and the marker (no no-ledger line)", () => {
-  const dir = stateWith([F.ledgerRow({ kpi_id: "C2", measured_at: fresh })]);
+  const dir = stateWith([F.ledgerRow({ kpi_id: "C-RTR", measured_at: fresh })]);
   for (const f of ["nightly-jobs.jsonl", "nightly-install.json"]) fs.writeFileSync(path.join(dir, "logs", f), "{}\n");
   assert.ok(!/no QCD-KPI ledger/.test(String(block(null, { AGENTS_STATE_DIR: dir }))));
 });
@@ -147,17 +149,17 @@ caseEnd();
 
 caseBegin("render-reference-label", "hooks/lib/qcd-kpi/inject.js");
 const REF = [
-  F.ledgerRow({ kpi_id: "Q4", value: 1, components: { high: 1 }, measured_at: fresh, hard: broke(["abs"], true) }),
-  F.ledgerRow({ kpi_id: "Q1", value: 690, baseline: 680, priority: 2, measured_at: fresh, soft: broke(["ratio"]) }),
+  F.ledgerRow({ kpi_id: "Q-ORC", value: 1, components: { high: 1 }, measured_at: fresh, hard: broke(["abs"], true) }),
+  F.ledgerRow({ kpi_id: "D-OIS", value: 690, baseline: 680, priority: 2, measured_at: fresh, warn: broke(["ratio"]) }),
 ];
 test("3228 S8: a reference HARD line reads 参考値 under CONV_LANG=japanese", () => {
-  assert.match(block(REF, { CONV_LANG: "japanese" }), /^Q4 HARD 参考値 value=/m);
+  assert.match(block(REF, { CONV_LANG: "japanese" }), /^Q-ORC HARD 参考値 value=/m);
 });
 test("3228 S8: the same line reads `reference` under a noop CONV_LANG", () => {
-  assert.match(block(REF, { CONV_LANG: "english" }), /^Q4 HARD reference value=/m);
+  assert.match(block(REF, { CONV_LANG: "english" }), /^Q-ORC HARD reference value=/m);
 });
 test("3228 S8: a non-reference line carries no label", () => {
-  assert.match(block(REF, { CONV_LANG: "japanese" }), /^Q1 SOFT value=/m);
+  assert.match(block(REF, { CONV_LANG: "japanese" }), /^D-OIS WARN value=/m);
 });
 caseEnd();
 
@@ -258,7 +260,7 @@ const wf = W8.P.uuid(0x32280002);
 w.pm(pmSid, W8.P.pm({ id: "pm-qcdaaaaaaa", name: "PM-qcd", issues: [5101] }));
 w.plain(wf);
 w.intent(wf, ["#5101"]);
-const LED = { AGENTS_STATE_DIR: stateWith([F.ledgerRow({ kpi_id: "Q6", unit: "h", value: 200, baseline: 24, measured_at: new Date().toISOString(), hard: broke(["abs"]) })]) };
+const LED = { AGENTS_STATE_DIR: stateWith([F.ledgerRow({ kpi_id: "D-TTR", unit: "h", value: 200, baseline: 24, measured_at: new Date().toISOString(), hard: broke(["abs"]) })]) };
 test("3228 S8: the PM library output is the duties block followed by the QCD-KPI block", () => {
   const r = w.probe({ sid: pmSid, deadline: "hook" }, LED);
   const v = String(r.value);
@@ -287,7 +289,7 @@ for (const [file, event] of [["session-start.js", "SessionStart"], ["post-compac
   test(`3228 S8: ${event} gives a PM session the QCD-KPI block`, () => {
     const r = w.hook(file, pmSid, event, LED);
     assert.strictEqual(r.code, 0, r.err);
-    assert.ok(r.ctx.includes("[qcd-kpi") && /^Q6 HARD /m.test(r.ctx), r.ctx.slice(-600));
+    assert.ok(r.ctx.includes("[qcd-kpi") && /^D-TTR HARD /m.test(r.ctx), r.ctx.slice(-600));
   });
   test(`3228 S8: ${event} gives a workflow session no QCD-KPI block`, () => {
     const r = w.hook(file, wf, event, LED);

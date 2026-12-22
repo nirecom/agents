@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/qcd-kpi/set.js, bin/lib/qcd-kpi/sets/v1.json
-// Tags: TL1, scope:issue-specific, qcd-kpi, issue-3228, schema, id-stability, definition-hash
+// Tags: TL1, scope:issue-specific, qcd-kpi, issue-3228, issue-3328, schema, id-stability, definition-hash
 // #3228 S1: the QCD-KPI set schema, the v1 set (the ten #3218 v3.1 rows) and the id stability rules
 // (outline "id stability test"):a duplicate id in one version, and a changed meaning field (unit, subject,
 // window, formula) under a reused id, both fail; thresholds, sources and owners may change; an id that
@@ -51,10 +51,10 @@ test("3228 S1: Q1 is tracking with SOFT [ratio 0.01] and HARD [ratio 0.02] only"
   assert.strictEqual(q1.baseline.mode, "tracking");
   assert.deepStrictEqual([q1.soft, q1.hard], [[{ kind: "ratio", tolerance: 0.01 }], [{ kind: "ratio", tolerance: 0.02 }]]);
 });
-test("3228 S1: Q1 at baseline 680 -> SOFT line 686.8, HARD line 693.6", () => {
-  const q1 = byId("Q1");
+test("3228 S1: Q1 at baseline 680 -> SOFT (WARN since #3328) line 686.8, HARD line 693.6", () => {
+  const q1 = SET.loadSet(F.V1).kpis.find((k) => k.id === "Q1");
   const at = (v) => JUDGE.judge(q1, { value: v }, 680, new Date("2026-12-05T03:00:00Z"), { adoptedAt: "2026-12-01" });
-  assert.deepStrictEqual([at(686.7).soft.breached, at(686.9).soft.breached], [false, true]);
+  assert.deepStrictEqual([at(686.7).warn.breached, at(686.9).warn.breached], [false, true]);
   assert.deepStrictEqual([at(693.5).hard.breached, at(693.7).hard.breached], [false, true]);
 });
 caseEnd();
@@ -166,7 +166,7 @@ const BAD = [
   ["unknown good", (r) => { r.good = "sideways"; }],
   ["unknown baseline mode", (r) => { r.baseline = { mode: "drifting" }; }],
   ["fixed baseline without a value", (r) => { r.baseline = { mode: "fixed" }; }],
-  ["two terms of one kind in one line", (r) => { r.soft = [{ kind: "abs", value: 1 }, { kind: "abs", value: 2 }]; }],
+  ["two terms of one kind in one line", (r) => { r.warn = [{ kind: "abs", value: 1 }, { kind: "abs", value: 2 }]; }],
   ["unknown term kind", (r) => { r.hard = [{ kind: "vibes", value: 1 }]; }],
   ["target without due", (r) => { r.hard = [{ kind: "target", value: 1, shape: "deadline" }]; }],
   ["target with an unknown shape", (r) => { r.hard = [{ kind: "target", value: 1, due: "2027-01-31", shape: "curve" }]; }],
@@ -200,7 +200,7 @@ test("3228 S1: definitionHash is a sha256 hex of the meaning fields", () => {
 });
 test("3228 S1: thresholds, source, owner, cadence, priority, title do not change the hash", () => {
   const h = SET.definitionHash(F.row("A1"));
-  const other = F.row("A1", { soft: [{ kind: "ratio", tolerance: 0.3 }], hard: [{ kind: "abs", value: 99 }], source: "other", owner_pm: "pm-other00001", cadence: "weekly", priority: 9, title: "renamed", baseline: { mode: "tracking" } });
+  const other = F.row("A1", { warn: [{ kind: "ratio", tolerance: 0.3 }], hard: [{ kind: "abs", value: 99 }], source: "other", owner_pm: "pm-other00001", cadence: "weekly", priority: 9, title: "renamed", baseline: { mode: "tracking" } });
   assert.strictEqual(SET.definitionHash(other), h);
 });
 test("3228 S1: unit, subject, window, formula each change the hash", () => {
@@ -229,7 +229,7 @@ test("3228 S1 rule 1: a duplicate id in one version fails", () => {
   assert.ok(out.errors.join("\n").includes("A1"), JSON.stringify(out.errors));
 });
 test("3228 S1 rule 2: thresholds, source and owner may change under the same id", () => {
-  const fv2 = F.set(2, [F.row("A1", { soft: [{ kind: "abs", value: 1 }], source: "s2", owner_pm: "pm-other00001" }), F.row("B1")]);
+  const fv2 = F.set(2, [F.row("A1", { warn: [{ kind: "abs", value: 1 }], source: "s2", owner_pm: "pm-other00001" }), F.row("B1")]);
   assert.deepStrictEqual(SET.validateIdStability([fv1, fv2]), { ok: true, errors: [] });
 });
 for (const [field, value] of [["unit", "h"], ["subject", "other"], ["window", { days: 30 }], ["formula", { kind: "median" }]]) {

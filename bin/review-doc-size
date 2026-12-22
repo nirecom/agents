@@ -4,7 +4,7 @@
 # kind docs; rules/coding/file-split.md Pattern C). Stream records (history.md, CHANGELOG.md,
 # _archive/_archived) are exempt. --staged judges the staged blobs against HEAD and exits 1 when
 # a doc is over HARD and does not shrink, so a commit that performs a split passes. --all walks the
-# working tree, advisory only (exit 0). The modes are mutually exclusive; no mode is a SKIP.
+# working tree and always exits 0 (WARN takes file-split.md ## Actions to take). The modes are mutually exclusive; no mode is a SKIP.
 # A bin/size-check infrastructure error emits "## Doc-size Review: ERROR" and exits 2.
 
 set -uo pipefail
@@ -60,7 +60,7 @@ if [[ "$ALL_SCAN" -eq 1 ]]; then
   echo ""
   report_records
   echo ""
-  echo "  WARN/INFO are advisory in all-scan mode."
+  echo "  All-scan mode is advisory (exit 0). WARN findings take rules/coding/file-split.md ## Actions to take."
   exit 0
 fi
 
@@ -74,6 +74,6 @@ echo ""
 if [[ "$RS_TARGETS" -eq 0 ]]; then
   echo "  (no staged docs to review)"
 fi
-echo "  HARD findings block the commit (exit 1). WARN/INFO are advisory."
+echo "  HARD findings block the commit (exit 1). WARN findings take rules/coding/file-split.md ## Actions to take."
 
 [[ "$HARD_HIT" -eq 1 ]] && exit 1 || exit 0

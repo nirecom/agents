@@ -153,6 +153,10 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
   A PM session sees the broken ones in its injected QCD-KPI block.
 - **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md)
 
+### QCD-KPI backfill
+- **Definition**: Restoring the daily values of QCD-KPI as many days back as asked, filling missed days and keeping them in a log.
+- **Related**: [architecture/claude-code/qcd-kpi/daily-series.md](../architecture/claude-code/qcd-kpi/daily-series.md#backfill)
+
 ### QCD-KPI baseline
 
 - **Definition**: The reference value a ratio term of a QCD-KPI threshold is measured against; per QCD-KPI the QCD-KPI set fixes it or lets it follow the value in the good direction only, and the QCD-KPI ledger keeps it.
@@ -169,9 +173,13 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: A versioned collection of QCD-KPI definitions holding, per QCD-KPI, its definition, unit, judgment method, QCD-KPI threshold and owning PM; `bin/qcd-kpi` and the PM injection read it.
 - **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#qcd-kpi-set)
 
+### QCD-KPI spike
+- **Definition**: A sudden rise or fall in which a daily value goes beyond the control limits of an XmR control chart, separate from crossing WARN or HARD.
+- **Related**: [architecture/claude-code/qcd-kpi/daily-series.md](../architecture/claude-code/qcd-kpi/daily-series.md#spike-detection)
+
 ### QCD-KPI threshold
 
-- **Definition**: The two lines of one QCD-KPI: SOFT warns and HARD makes the countermeasure top priority; each line breaks when any of its terms breaks, and `.env` can override them.
+- **Definition**: The two lines of one QCD-KPI: WARN asks for action (Actions to take) and HARD makes the countermeasure the top priority. A line breaks when any one of its terms breaks, and `.env` can override it.
 - **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#judgment)
 
 ### reset allowance

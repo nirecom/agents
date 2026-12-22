@@ -5,6 +5,11 @@
     "args": ["measure"]
   },
   {
+    "name": "qcd-kpi-backfill",
+    "bin": "bin/qcd-kpi",
+    "args": ["backfill"]
+  },
+  {
     "name": "audit-test-debt",
     "bin": "bin/audit-test-debt"
   }

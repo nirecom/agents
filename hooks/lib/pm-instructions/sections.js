@@ -2,6 +2,7 @@
 // Section contract of the PM supervisor duties SSOT md (#3019): recipient x timing -> H2 / H3.
 // The keys live only in CONTRACT, never derived from the heading text, so a reworded heading
 // cannot silently change a key. PM_INSTRUCTIONS_MD_PATH (absolute) replaces the md location.
+// An entry's `md` names a part file relative to the md's directory (#3328); its heading is read there only.
 
 const fs = require("fs");
 const path = require("path");
@@ -13,7 +14,7 @@ const MD_ENV = "PM_INSTRUCTIONS_MD_PATH";
 
 const CONTRACT = Object.freeze([
   { recipient: "pm", timing: "session-start", h2: "PM session", h3: "Session start" },
-  { recipient: "pml2", timing: "session-start", h2: "PML2 delta", h3: "Session start" },
+  { recipient: "pml2", timing: "session-start", h2: "PML2 delta", h3: "Session start", md: "pm-supervisor-duties/pml2-delta.md" },
   { recipient: "workflow", timing: "issue-start", h2: "Workflow session", h3: "Issue start" },
   { recipient: "workflow", timing: "before-companions", h2: "Workflow session", h3: "Before companion presentation" },
   { recipient: "workflow", timing: "before-plan-confirm", h2: "Workflow session", h3: "Before plan confirmation sentinel" },
@@ -56,16 +57,32 @@ function parseSections(text) {
   return new Map([...out].map(([k, v]) => [k, v.join("\n").trim()]));
 }
 
-// loadSections() -> Map<"recipient/timing", {entry, body}>; throws SectionError (md_unreadable | heading_missing).
+const MAIN_NAME = path.posix.basename(MD_REL);
+const fileOf = (c) => c.md || MAIN_NAME;
+
+// mdRelOf(entry) -> the repo-relative path of the file holding the entry's heading.
+function mdRelOf(c) {
+  return c.md ? path.posix.join(path.posix.dirname(MD_REL), c.md) : MD_REL;
+}
+
+// loadSections() -> Map<"recipient/timing", {entry, body}>; reads each file once and finds every heading in its
+// own file. Throws SectionError: md_unreadable | heading_missing | heading_duplicate (a contract heading in 2+ files).
 function loadSections() {
-  let text;
-  try { text = fs.readFileSync(mdPath(), "utf8"); } catch (_) { throw new SectionError("md_unreadable"); }
-  const parsed = parseSections(text);
+  const dir = path.dirname(mdPath());
+  const parsed = new Map();
+  for (const f of new Set(CONTRACT.map(fileOf))) {
+    const p = f === MAIN_NAME ? mdPath() : path.join(dir, ...f.split("/"));
+    let text;
+    try { text = fs.readFileSync(p, "utf8"); } catch (_) { throw new SectionError(f === MAIN_NAME ? "md_unreadable" : "md_unreadable: part"); }
+    parsed.set(f, parseSections(text));
+  }
   const out = new Map();
   for (const c of CONTRACT) {
     const k = `${c.h2}/${c.h3}`;
-    if (!parsed.has(k)) throw new SectionError(`heading_missing: ${c.h2} / ${c.h3}`);
-    out.set(`${c.recipient}/${c.timing}`, { entry: c, body: parsed.get(k) });
+    const holders = [...parsed].filter(([, m]) => m.has(k)).map(([f]) => f);
+    if (holders.length > 1) throw new SectionError(`heading_duplicate: ${c.h2} / ${c.h3}`);
+    if (!parsed.get(fileOf(c)).has(k)) throw new SectionError(`heading_missing: ${c.h2} / ${c.h3}`);
+    out.set(`${c.recipient}/${c.timing}`, { entry: c, body: parsed.get(fileOf(c)).get(k) });
   }
   return out;
 }
@@ -79,4 +96,4 @@ function sectionsFor(recipients, timing, loaded) {
   return CONTRACT.map((c) => `${c.recipient}/${c.timing}`).filter((k) => want.has(k)).map((k) => loaded.get(k)).filter(Boolean);
 }
 
-module.exports = { MD_REL, MD_ENV, CONTRACT, BUNDLES, TIMINGS, SectionError, mdPath, parseSections, loadSections, sectionsFor };
+module.exports = { MD_REL, MD_ENV, CONTRACT, BUNDLES, TIMINGS, SectionError, mdPath, mdRelOf, parseSections, loadSections, sectionsFor };

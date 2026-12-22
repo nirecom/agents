@@ -1,11 +1,11 @@
 "use strict";
 // Tests: bin/lib/qcd-kpi/judge.js, bin/lib/qcd-kpi/baseline.js, bin/lib/qcd-kpi/activation.js, bin/lib/qcd-kpi/env.js
-// Tags: TL1, scope:issue-specific, qcd-kpi, issue-3228, judge, baseline, activation, env-override
+// Tags: TL1, scope:issue-specific, qcd-kpi, issue-3228, issue-3328, judge, baseline, activation, env-override
 // #3228 S2 (detail plan): the one judge for every QCD-KPI — OR of terms, strict boundary, `on` components,
 // tracking baselines that only move in the good direction, reference: true while activation is unmet.
-// Assumed API: judge(row, {value, components?}, baseline, now, {adoptedAt, activation?: {soft?, hard?: {met, reason}}})
-// -> {soft|hard: {breached, terms[], reference, reasons[]}}; resolveBaseline(row, prevRow|null, value, definitionHash);
-// evaluate(conds, {gh(args) -> stdout}) -> {met, reason}; applyEnvOverrides(row, envMap) -> new row.
+// Assumed API: judge(row, m, baseline, now, {adoptedAt, activation?: {warn?, hard?: {met, reason}}}) -> {warn|hard:
+// {breached, terms[], reference, reasons[]}} (#3328: `warn` was `soft`); resolveBaseline(row, prev, value, hash);
+// evaluate(conds, {gh}) -> {met, reason}; applyEnvOverrides(row, envMap); envWarnings(envMap, kpis) -> string[] (#3328 S4).
 // TL3 gap: none — pure functions; gh is a stub.
 
 const { caseBegin, caseEnd } = require("../lib/harness");
@@ -20,24 +20,24 @@ const E = F.load("bin/lib/qcd-kpi/env.js");
 const NOW = new Date("2026-12-08T03:00:00Z");
 const ADOPTED = "2026-12-01";
 const judge = (row, m, baseline, now, opts) => J.judge(row, m, baseline, now || NOW, Object.assign({ adoptedAt: ADOPTED }, opts || {}));
-const lineOf = (soft, hard, over) => F.row("A1", Object.assign({ soft, hard }, over || {}));
+const lineOf = (warn, hard, over) => F.row("A1", Object.assign({ warn, hard }, over || {}));
 
 caseBegin("abs-and-ratio-boundaries", "bin/lib/qcd-kpi/judge.js");
 test("3228 S2: abs, good=down -> breaks only above the value", () => {
   const r = lineOf([{ kind: "abs", value: 10 }], []);
-  assert.deepStrictEqual([judge(r, { value: 10 }, 0).soft.breached, judge(r, { value: 11 }, 0).soft.breached], [false, true]);
+  assert.deepStrictEqual([judge(r, { value: 10 }, 0).warn.breached, judge(r, { value: 11 }, 0).warn.breached], [false, true]);
 });
 test("3228 S2: abs, good=up -> breaks only below the value", () => {
   const r = lineOf([{ kind: "abs", value: 10 }], [], { good: "up" });
-  assert.deepStrictEqual([judge(r, { value: 10 }, 0).soft.breached, judge(r, { value: 9 }, 0).soft.breached], [false, true]);
+  assert.deepStrictEqual([judge(r, { value: 10 }, 0).warn.breached, judge(r, { value: 9 }, 0).warn.breached], [false, true]);
 });
 test("3228 S2: ratio, good=down -> value > baseline x (1 + tol); equal is not a breach", () => {
   const r = lineOf([{ kind: "ratio", tolerance: 0.5 }], []);
-  assert.deepStrictEqual([judge(r, { value: 150 }, 100).soft.breached, judge(r, { value: 151 }, 100).soft.breached], [false, true]);
+  assert.deepStrictEqual([judge(r, { value: 150 }, 100).warn.breached, judge(r, { value: 151 }, 100).warn.breached], [false, true]);
 });
 test("3228 S2: ratio, good=up -> value < baseline x (1 - tol); equal is not a breach", () => {
   const r = lineOf([{ kind: "ratio", tolerance: 0.5 }], [], { good: "up" });
-  assert.deepStrictEqual([judge(r, { value: 50 }, 100).soft.breached, judge(r, { value: 49 }, 100).soft.breached], [false, true]);
+  assert.deepStrictEqual([judge(r, { value: 50 }, 100).warn.breached, judge(r, { value: 49 }, 100).warn.breached], [false, true]);
 });
 test("3228 S2: ratio with tolerance 0 -> any step past the baseline breaks", () => {
   const r = lineOf([], [{ kind: "ratio", tolerance: 0 }]);
@@ -58,12 +58,12 @@ test("3228 S2: both terms breached -> both kinds listed", () => {
 test("3228 S2: no term breached -> breached false and terms []", () => {
   const r = lineOf([{ kind: "abs", value: 100 }], [{ kind: "abs", value: 200 }]);
   const out = judge(r, { value: 1 }, 1);
-  assert.deepStrictEqual([out.soft.breached, out.soft.terms, out.hard.breached, out.hard.terms], [false, [], false, []]);
+  assert.deepStrictEqual([out.warn.breached, out.warn.terms, out.hard.breached, out.hard.terms], [false, [], false, []]);
 });
-test("3228 S2: SOFT and HARD are judged independently", () => {
+test("3228 S2: WARN and HARD are judged independently", () => {
   const r = lineOf([{ kind: "abs", value: 10 }], [{ kind: "abs", value: 20 }]);
   const out = judge(r, { value: 15 }, 0);
-  assert.deepStrictEqual([out.soft.breached, out.hard.breached], [true, false]);
+  assert.deepStrictEqual([out.warn.breached, out.hard.breached], [true, false]);
 });
 caseEnd();
 
@@ -95,7 +95,7 @@ caseBegin("on-component", "bin/lib/qcd-kpi/judge.js");
 test("3228 S2: a term with on reads that component, not value", () => {
   const r = lineOf([{ kind: "abs", value: 0 }], [{ kind: "abs", value: 0, on: "high" }], { baseline: { mode: "fixed", value: 6 } });
   const out = judge(r, { value: 3, components: { high: 0 } }, 6);
-  assert.deepStrictEqual([out.soft.breached, out.hard.breached], [true, false]);
+  assert.deepStrictEqual([out.warn.breached, out.hard.breached], [true, false]);
   assert.strictEqual(judge(r, { value: 3, components: { high: 1 } }, 6).hard.breached, true);
 });
 test("3228 S2: a missing component -> the term does not break and the reason names it", () => {
@@ -136,7 +136,7 @@ test("3228 S2: an unmeasured previous row carries no baseline", () => {
   assert.strictEqual(B.resolveBaseline(tracking("down"), prev(null, { status: "unmeasured", value: null }), 45, HASH), 45);
 });
 test("3228 S2: Q2 shape — above the minimum so far breaks HARD ratio 0; the first measurement does not", () => {
-  const q2 = F.row("Q2", { good: "down", baseline: { mode: "tracking" }, soft: [{ kind: "abs", value: 0 }], hard: [{ kind: "ratio", tolerance: 0 }] });
+  const q2 = F.row("Q2", { good: "down", baseline: { mode: "tracking" }, warn: [{ kind: "abs", value: 0 }], hard: [{ kind: "ratio", tolerance: 0 }] });
   const h = SET.definitionHash(q2);
   const worse = B.resolveBaseline(q2, prev(40, { kpi_id: "Q2", definition_hash: h }), 41, h);
   assert.deepStrictEqual([worse, judge(q2, { value: 41 }, worse).hard.breached], [40, true]);
@@ -148,33 +148,76 @@ test("3228 S2: Q2 shape — above the minimum so far breaks HARD ratio 0; the fi
 caseEnd();
 
 caseBegin("env-overrides", "bin/lib/qcd-kpi/env.js");
-const envRow = () => F.row("Q1", { soft: [{ kind: "ratio", tolerance: 0.01 }], hard: [{ kind: "ratio", tolerance: 0.02 }, { kind: "abs", value: 900 }, { kind: "target", value: 0, due: "2027-01-31", shape: "deadline" }] });
+// #3328 S4: the id's `-` becomes `_` (QCD_D_OIS_WARN_RATIO); the line is WARN|HARD; old names are not aliases.
+const envRow = () => F.row("D-OIS", { warn: [{ kind: "ratio", tolerance: 0.01 }], hard: [{ kind: "ratio", tolerance: 0.02 }, { kind: "abs", value: 900 }, { kind: "target", value: 0, due: "2027-01-31", shape: "deadline" }] });
 const termOf = (line, kind) => line.find((t) => t.kind === kind);
-test("3228 S2: QCD_<ID>_<LINE>_<KIND> replaces that term's number", () => {
-  const out = E.applyEnvOverrides(envRow(), { QCD_Q1_SOFT_RATIO: "0.05", QCD_Q1_HARD_ABS: "950", QCD_Q1_HARD_TARGET: "3" });
-  assert.deepStrictEqual([termOf(out.soft, "ratio").tolerance, termOf(out.hard, "abs").value, termOf(out.hard, "target").value, termOf(out.hard, "ratio").tolerance], [0.05, 950, 3, 0.02]);
+test("3328 S4: QCD_<ID>_<LINE>_<KIND> with a hyphenated id replaces that term's number", () => {
+  const out = E.applyEnvOverrides(envRow(), { QCD_D_OIS_WARN_RATIO: "0.05", QCD_D_OIS_HARD_ABS: "950", QCD_D_OIS_HARD_TARGET: "3" });
+  assert.deepStrictEqual([termOf(out.warn, "ratio").tolerance, termOf(out.hard, "abs").value, termOf(out.hard, "target").value, termOf(out.hard, "ratio").tolerance], [0.05, 950, 3, 0.02]);
 });
 test("3228 S2: another id's variable, a non-number and an absent term are ignored", () => {
-  const out = E.applyEnvOverrides(envRow(), { QCD_Q2_SOFT_RATIO: "0.5", QCD_Q1_HARD_RATIO: "abc", QCD_Q1_SOFT_ABS: "7" });
-  assert.deepStrictEqual(out.soft, [{ kind: "ratio", tolerance: 0.01 }]);
+  const out = E.applyEnvOverrides(envRow(), { QCD_Q_XFD_WARN_RATIO: "0.5", QCD_D_OIS_HARD_RATIO: "abc", QCD_D_OIS_WARN_ABS: "7" });
+  assert.deepStrictEqual(out.warn, [{ kind: "ratio", tolerance: 0.01 }]);
   assert.strictEqual(termOf(out.hard, "ratio").tolerance, 0.02);
+});
+test("3328 S4: an old-form name (QCD_Q1_SOFT_RATIO) is not an alias and changes nothing", () => {
+  const out = E.applyEnvOverrides(envRow(), { QCD_Q1_SOFT_RATIO: "0.05", QCD_Q1_HARD_ABS: "950" });
+  assert.deepStrictEqual([termOf(out.warn, "ratio").tolerance, termOf(out.hard, "abs").value], [0.01, 900]);
+});
+test("3328 S4: the raw-hyphen spelling QCD_D-OIS_WARN_RATIO is not read", () => {
+  assert.strictEqual(termOf(E.applyEnvOverrides(envRow(), { "QCD_D-OIS_WARN_RATIO": "0.05" }).warn, "ratio").tolerance, 0.01);
 });
 test("3228 S2: the input row is not mutated", () => {
   const r = envRow();
-  E.applyEnvOverrides(r, { QCD_Q1_SOFT_RATIO: "0.05" });
-  assert.strictEqual(r.soft[0].tolerance, 0.01);
+  E.applyEnvOverrides(r, { QCD_D_OIS_WARN_RATIO: "0.05" });
+  assert.strictEqual(r.warn[0].tolerance, 0.01);
 });
 test("3228 S2: the judged line follows the override", () => {
-  const r = E.applyEnvOverrides(envRow(), { QCD_Q1_SOFT_RATIO: "0.05" });
-  assert.deepStrictEqual([judge(envRow(), { value: 104 }, 100).soft.breached, judge(r, { value: 104 }, 100).soft.breached], [true, false]);
+  const r = E.applyEnvOverrides(envRow(), { QCD_D_OIS_WARN_RATIO: "0.05" });
+  assert.deepStrictEqual([judge(envRow(), { value: 104 }, 100).warn.breached, judge(r, { value: 104 }, 100).warn.breached], [true, false]);
+});
+caseEnd();
+
+caseBegin("env-warnings", "bin/lib/qcd-kpi/env.js");
+const KPIS = [envRow(), F.row("Q-XFD")];
+test("3328 S4: every name a KPI owns -> no warning", () => {
+  assert.deepStrictEqual(E.envWarnings({ QCD_D_OIS_WARN_RATIO: "0.05", QCD_Q_XFD_HARD_ABS: "3" }, KPIS), []);
+});
+test("3328 S4: a known id whose line has no term of that kind -> one ignored warning per name", () => {
+  // D-OIS has abs and target on HARD only; Q-XFD has no ratio term.
+  for (const name of ["QCD_D_OIS_WARN_ABS", "QCD_D_OIS_WARN_TARGET", "QCD_Q_XFD_HARD_RATIO"]) {
+    assert.deepStrictEqual(E.envWarnings({ [name]: "1" }, KPIS), [`qcd-kpi: .env ${name} matches no KPI of the set and is ignored`]);
+  }
+});
+test("3328 S4: every (line, kind) a term exists for -> no warning", () => {
+  const env = { QCD_D_OIS_WARN_RATIO: "1", QCD_D_OIS_HARD_RATIO: "1", QCD_D_OIS_HARD_ABS: "1", QCD_D_OIS_HARD_TARGET: "1", QCD_Q_XFD_WARN_ABS: "1", QCD_Q_XFD_HARD_ABS: "1" };
+  assert.deepStrictEqual(E.envWarnings(env, KPIS), []);
+});
+test("3328 S4: an old-form name -> one warning that names the new spelling", () => {
+  const w = E.envWarnings({ QCD_Q1_SOFT_RATIO: "0.05" }, KPIS);
+  assert.strictEqual(w.length, 1, JSON.stringify(w));
+  assert.ok(w[0].includes("QCD_Q1_SOFT_RATIO") && w[0].includes("QCD_D_OIS_WARN_RATIO"), w[0]);
+});
+test("3328 S4: an old-form HARD name maps to the new id's HARD name", () => {
+  const w = E.envWarnings({ QCD_Q2_HARD_ABS: "1" }, KPIS);
+  assert.ok(w.length === 1 && w[0].includes("QCD_Q_XFD_HARD_ABS"), JSON.stringify(w));
+});
+test("3328 S4: an orphan name of no KPI -> one warning per name, without a suggested name", () => {
+  const w = E.envWarnings({ QCD_Z_ZZZ_WARN_ABS: "1", QCD_D_OIS_HARD_TARGET: "2", QCD_NOPE_HARD_RATIO: "3" }, KPIS);
+  assert.strictEqual(w.length, 2, JSON.stringify(w));
+  assert.ok(w.some((l) => l.includes("QCD_Z_ZZZ_WARN_ABS")) && w.some((l) => l.includes("QCD_NOPE_HARD_RATIO")), JSON.stringify(w));
+  assert.ok(!w.some((l) => l.includes("QCD_D_OIS_")), JSON.stringify(w));
+});
+test("3328 S4: QCD_* names outside (ABS|RATIO|TARGET) are not judged", () => {
+  assert.deepStrictEqual(E.envWarnings({ QCD_MAX_SESSIONS: "7", QCD_FX_VALUES: "x", QCD_KPI_REPORT_TIME: "09:00", PATH: "/bin" }, KPIS), []);
 });
 caseEnd();
 
 caseBegin("activation-reference", "bin/lib/qcd-kpi/judge.js");
-const q4 = () => F.row("Q4", { baseline: { mode: "fixed", value: 6 }, soft: [{ kind: "abs", value: 0 }], hard: [{ kind: "abs", value: 0, on: "high" }], activation: { hard: [{ kind: "issue-closed", issue: 3229 }] } });
+const q4 = () => F.row("Q-ORC", { baseline: { mode: "fixed", value: 6 }, warn: [{ kind: "abs", value: 0 }], hard: [{ kind: "abs", value: 0, on: "high" }], activation: { hard: [{ kind: "issue-closed", issue: 3229 }] } });
 test("3228 S2: activation not met -> the line is still judged and carries reference: true", () => {
   const out = judge(q4(), { value: 2, components: { high: 1 } }, 6, NOW, { activation: { hard: { met: false, reason: "issue #3229 open" } } });
-  assert.deepStrictEqual([out.hard.breached, out.hard.reference, out.soft.breached, out.soft.reference], [true, true, true, false]);
+  assert.deepStrictEqual([out.hard.breached, out.hard.reference, out.warn.breached, out.warn.reference], [true, true, true, false]);
 });
 test("3228 S2: activation met -> reference: false", () => {
   const out = judge(q4(), { value: 2, components: { high: 1 } }, 6, NOW, { activation: { hard: { met: true } } });

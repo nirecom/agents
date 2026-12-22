@@ -17,7 +17,7 @@ Use after `/update-docs`, once doc/changelog edits are staged, before commit.
 - README section order: SSOT is the parseable block in `rules/docs/readme.md`.
 - Glossary entry files: the glossary gate (`bin/review-doc-glossary`) enforces entry form, order and file ranges per `rules/docs/glossary.md`.
 - Judge each changed glossary entry's category fit against `rules/docs/glossary.md`, and apply `skills/_shared/combined-glossary.md` (reviewer directives) to the changed docs.
-- Fix every HARD (blocking) failure before emitting the completion sentinel; WARN findings are advisory.
+- Fix every HARD (blocking) failure before emitting the completion sentinel; on a size WARN, take `rules/coding/file-split.md` `## Actions to take`.
 
 ## Procedure
 

@@ -51,7 +51,7 @@ report_records() {
 Criteria SSOT: rules/prompt.md (§1 Form — directives, one-line, multi-step → CLI).
 
 EOF
-  echo "  HARD findings block the workflow (exit 1) in diff mode. WARN/INFO are advisory."
+  echo "  HARD findings block the workflow (exit 1) in diff mode; all-scan mode is advisory (exit 0). WARN findings take rules/coding/file-split.md ## Actions to take."
 }
 
 if [[ "$ALL_SCAN" -eq 1 ]]; then

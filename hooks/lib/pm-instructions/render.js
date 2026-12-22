@@ -6,7 +6,7 @@
 const { refDisplay } = require("../issue-identity");
 const { capWithHeader } = require("../user-instructions");
 const { HOOK_OUTPUT_MAX_BYTES, FULL_DUTIES } = require("../hook-output-budget");
-const { MD_REL } = require("./sections");
+const { mdRelOf } = require("./sections");
 
 const MAX_BYTES = HOOK_OUTPUT_MAX_BYTES;
 const POINTER = `${FULL_DUTIES}; the PM block above was cut to fit the hook output budget.`;
@@ -41,6 +41,17 @@ function factsOf(role) {
   return [...role.owners.map((o) => `Assigned PM of ${show(o.issue)}: ${pmLabel(o)}`), OWNER_LOOKUP];
 }
 
+// sourceOf(sections, h2s) -> "<file> ## <h2>, ..." with the file written before the first H2 it holds (#3328).
+function sourceOf(sections, h2s) {
+  let file = null;
+  return h2s.map((h) => {
+    const f = mdRelOf(sections.find((s) => s.entry.h2 === h).entry);
+    const at = f === file ? `## ${h}` : `${f} ## ${h}`;
+    file = f;
+    return at;
+  }).join(", ");
+}
+
 // layout(role, timing, sections) -> {header, head: fact lines, groups: one line list per section}.
 // For a PM the first section of each h2 carries the h2 line at every level, so the PM session body lines
 // (parts.js) do not change with the level (#3056 p3); a workflow session keeps the h2 line only across h2s.
@@ -56,7 +67,7 @@ function layout(role, timing, sections) {
     return { first: s.entry.h2 === h2s[0], lines: lines.concat([`### ${s.entry.h3}`, "", ...s.body.split("\n"), ""]) };
   });
   const facts = factsOf(role);
-  const head = [...facts, `Source: ${MD_REL} ${h2s.map((h) => `## ${h}`).join(", ")}`, ""];
+  const head = [...facts, `Source: ${sourceOf(sections, h2s)}`, ""];
   const waits = role.waitSummary && Array.isArray(role.waitLines) ? role.waitLines : [];
   return { header, head, groups, waits, waitsAt: facts.length };
 }

@@ -1,11 +1,11 @@
 "use strict";
-// QCD-KPI block of the PM injection (#3228 S8): reads only the QCD-KPI ledger and lists the broken
-// SOFT/HARD lines in priority order, one `unmeasured:` line, or the no-ledger line (ran / installed but never
-// ran / not installed, from hooks/lib/nightly-jobs-files). Null when there is
-// nothing to say. One line per KPI; at most MAX_BYTES: reference HARD rows, then SOFT, then HARD drop lowest priority
-// first and the last line counts them, and an over-long `unmeasured:` line keeps its leading ids plus a `+N more`
-// count instead of being dropped. Level pml2 adds the KPI list line after the header, outside the byte limit, and
-// its header carries the session census (hooks/lib/session-census.js). Row display rules: ./display.js.
+// QCD-KPI block of the PM injection (#3228 S8): reads only the QCD-KPI ledger and the spike result (./spike.js) and
+// lists the broken WARN/HARD lines in priority order, one `spike:` line, one `unmeasured:` line, or the no-ledger line
+// (ran / installed but never ran / not installed, from hooks/lib/nightly-jobs-files). Null when there is nothing to
+// say. One line per KPI; at most MAX_BYTES, dropping by fit() and counting the drops on the last line; an over-long
+// `unmeasured:` line keeps its leading ids plus a `+N more` count instead of being dropped. Level pml2 adds the KPI
+// list line after the header, counted in the byte limit, and its header carries the session census
+// (hooks/lib/session-census.js). Row display rules: ./display.js.
 // Throws on an unreadable ledger; the caller (pm-instructions/inject.js) fails open.
 
 const { loadDefaultEnv } = require("../load-env");
@@ -13,7 +13,8 @@ const { resolveConvLang } = require("../conv-lang");
 const { isStale } = require("./cadence");
 const { ledgerExists, readRows, latestById } = require("./ledger");
 const { kpiListLine } = require("./kpi-list");
-const { RANK, shownLine, formatNumber, jevMark } = require("./display");
+const { RANK, shownLine, kindText, formatNumber, jevMark } = require("./display");
+const { readSpike, spikeLine } = require("./spike");
 const { logExists, markerExists } = require("../nightly-jobs-files");
 const { takeCensus } = require("../session-census");
 
@@ -47,14 +48,14 @@ const priorityOf = (r) => (Number.isFinite(r.priority) ? r.priority : Number.MAX
 const broken = (line) => !!(line && line.breached);
 const shown = (v) => (v === null || v === undefined ? "n/a" : String(v));
 const num = (v) => formatNumber(v) ?? shown(v);
-const KIND_TEXT = { hard: "HARD", soft: "SOFT", refHard: "HARD" };
 
 function breachLine(r, label) {
-  const { kind, line } = shownLine(r);
+  const s = shownLine(r);
+  const { line } = s;
   const ref = line.reference ? ` ${label}` : "";
   const terms = Array.isArray(line.terms) ? line.terms.join(",") : "";
   const date = typeof r.measured_at === "string" ? r.measured_at.slice(0, 10) : "n/a";
-  return `${r.kpi_id} ${KIND_TEXT[kind]}${ref} value=${num(r.value)}${r.unit ? ` ${r.unit}` : ""} baseline=${num(r.baseline)} line=${terms} owner=${shown(r.owner_pm)} measured=${date}${jevMark(r)}`;
+  return `${r.kpi_id} ${kindText(s)}${ref} value=${num(r.value)}${r.unit ? ` ${r.unit}` : ""} baseline=${num(r.baseline)} line=${terms} owner=${shown(r.owner_pm)} measured=${date}${jevMark(r)}`;
 }
 
 // classify(latest, now) -> {breaches: rows by priority, unmeasured: ["<id>(<reason>)"]}. An empty row (no item in
@@ -73,7 +74,7 @@ function classify(latest, now) {
     }
     if (r.status === "empty") continue;
     if (r.jev_part === "unmeasured" && !jevMark(r)) unmeasured.push(`${r.kpi_id}(jev)`);
-    if (broken(r.hard) || broken(r.soft)) breaches.push(r);
+    if (broken(r.hard) || broken(r.warn)) breaches.push(r);
   }
   breaches.sort((a, b) => priorityOf(a) - priorityOf(b));
   return { breaches, unmeasured };
@@ -100,26 +101,34 @@ function lastIndex(rows, pred) {
   return -1;
 }
 
-// fit(header, body, unmeasured, max, keepHard) -> lines within max bytes; body is [{line, rank}] by priority.
-// The `unmeasured:` line keeps at most a quarter of max (cut at id boundaries), then lines drop from the end
-// lowest rank first (#3056) and the last line counts them; keepHard never drops a non-reference HARD line.
-function fit(header, body, unmeasured, max, keepHard) {
-  const text = (rows) => rows.map((r) => r.line);
+const DROP_ORDER = [RANK.spikeBetter, RANK.refHard, RANK.warn, RANK.spikeWorse];
+
+// fit(header, body, spike, unmeasured, max, keepHard) -> lines within max bytes; body is [{line, rank}] by priority,
+// spike is {parts: [{text, rank}], dataShort} folded into one `spike:` line after the body. The `unmeasured:` line
+// keeps at most a quarter of max (cut at id boundaries), then body lines and spike parts drop by DROP_ORDER, each
+// rank from its end (#3056, #3328), and the last line counts them; non-reference HARD lines drop last, from the end,
+// and keepHard never drops them.
+function fit(header, body, spike, unmeasured, max, keepHard) {
+  const render = (rows, parts, tail) => {
+    const s = spikeLine(parts.map((p) => p.text), spike.dataShort);
+    return [header, ...rows.map((r) => r.line), ...(s ? [s] : []), ...tail];
+  };
   const full = unmeasured.length ? [unmeasuredLine(unmeasured, unmeasured.length)] : [];
-  if (bytes([header, ...text(body), ...full]) <= max) return [header, ...text(body), ...full];
+  if (bytes(render(body, spike.parts, full)) <= max) return render(body, spike.parts, full);
   const tail = unmeasured.length ? [cutUnmeasured(unmeasured, max / 4)] : [];
-  if (bytes([header, ...text(body), ...tail]) <= max) return [header, ...text(body), ...tail];
+  if (bytes(render(body, spike.parts, tail)) <= max) return render(body, spike.parts, tail);
   const kept = body.slice();
+  const parts = spike.parts.slice();
   let dropped = 0;
   const note = () => `(${dropped} more broken lines dropped)`;
   for (;;) {
-    const ranked = (rank) => lastIndex(kept, (r) => r.rank === rank);
-    const weak = ranked(RANK.refHard) >= 0 ? ranked(RANK.refHard) : ranked(RANK.soft);
-    const i = weak >= 0 ? weak : (keepHard ? -1 : kept.length - 1);
-    if (i < 0) return [header, ...text(kept), ...tail, ...(dropped ? [note()] : [])];
-    kept.splice(i, 1);
+    const rank = DROP_ORDER.find((k) => kept.some((r) => r.rank === k) || parts.some((p) => p.rank === k));
+    const from = rank === undefined ? null : (rank === RANK.spikeBetter || rank === RANK.spikeWorse ? parts : kept);
+    const i = from ? lastIndex(from, (r) => r.rank === rank) : (keepHard ? -1 : kept.length - 1);
+    if (i < 0) return render(kept, parts, [...tail, ...(dropped ? [note()] : [])]);
+    (from || kept).splice(i, 1);
     dropped += 1;
-    if (bytes([header, ...text(kept), ...tail, note()]) <= max) return [header, ...text(kept), ...tail, note()];
+    if (bytes(render(kept, parts, [...tail, note()])) <= max) return render(kept, parts, [...tail, note()]);
   }
 }
 
@@ -142,11 +151,14 @@ function renderQcdKpiBlock(now, opts) {
   const list = o.level === "pml2" ? kpiListLine() : null;
   const listed = (lines) => (list ? [lines[0], list, ...lines.slice(1)] : lines).join("\n");
   if (!ledgerExists()) return listed([head, noLedgerLine()]);
-  const { breaches, unmeasured } = classify(latestById(readRows().rows), now || new Date());
-  if (!breaches.length && !unmeasured.length) return list ? listed([head]) : null;
+  const at = now || new Date();
+  const { breaches, unmeasured } = classify(latestById(readRows().rows), at);
+  const spike = readSpike(at);
+  if (spike.stale) unmeasured.push("spike(stale)");
+  if (!breaches.length && !unmeasured.length && !spikeLine(spike.parts.map((p) => p.text), spike.dataShort)) return list ? listed([head]) : null;
   const label = referenceLabel();
   const room = list ? Math.max(0, max - bytes([list]) - 1) : max;
-  return listed(fit(head, breaches.map((r) => ({ line: breachLine(r, label), rank: shownLine(r).rank })), unmeasured, room, !!o.keepHard));
+  return listed(fit(head, breaches.map((r) => ({ line: breachLine(r, label), rank: shownLine(r).rank })), spike, unmeasured, room, !!o.keepHard));
 }
 
 module.exports = { MAX_BYTES, NO_LEDGER, NO_LEDGER_RAN, NO_LEDGER_NEVER_RAN, renderQcdKpiBlock };

@@ -59,6 +59,45 @@ function fixtureMd(o = {}) {
   return out.join("\n");
 }
 
+// #3328 S6: a contract entry with `md` lives in that part file, relative to the duties md's directory. The
+// locations come from sections.js CONTRACT, so these helpers serve the md both before and after the split.
+const codeContract = () => require(path.join(ROOT, "hooks", "lib", "pm-instructions", "sections.js")).CONTRACT;
+const partFiles = (mainFile) => [...new Set(codeContract().filter((c) => c.md).map((c) => path.join(path.dirname(mainFile), c.md)))];
+
+// contractText() -> the text of the real duties md followed by each part file the contract names.
+function contractText() {
+  return [SSOT_MD, ...partFiles(SSOT_MD)].map((f) => fs.readFileSync(f, "utf8")).join("\n");
+}
+
+// h2Block(lines, h2) -> [start, end) of that H2 up to the next H1/H2, or null.
+function h2Block(lines, h2) {
+  const a = lines.indexOf(`## ${h2}`);
+  if (a < 0) return null;
+  let b = a + 1;
+  while (b < lines.length && !/^#{1,2} /.test(lines[b])) b++;
+  return [a, b];
+}
+
+// writeDuties(file, text) — the md at file; each contract H2 that the contract places in a part file moves
+// there (the part is written even when text lacks that H2, so a dropped heading stays heading_missing).
+function writeDuties(file, text) {
+  let lines = text.split(/\r?\n/);
+  const parts = new Map();
+  for (const c of codeContract().filter((x) => x.md)) {
+    const at = h2Block(lines, c.h2);
+    const part = parts.get(c.md) || ["# PM supervisor duties part (fixture)", ""];
+    if (at) { part.push(...lines.slice(at[0], at[1])); lines = lines.slice(0, at[0]).concat(lines.slice(at[1])); }
+    parts.set(c.md, part);
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, lines.join("\n"));
+  for (const [rel, part] of parts) {
+    const f = path.join(path.dirname(file), rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, part.join("\n"));
+  }
+}
+
 // headingPairs(text) -> {h2: Map<name, count>, pairs: Map<"h2/h3", count>} of the comment-free text.
 function headingPairs(text) {
   const clean = text.replace(/<!--[\s\S]*?-->/g, "").replace(/<!--[\s\S]*$/, "");
@@ -81,10 +120,11 @@ function makeShared(tmp) {
   const g = cp.spawnSync("git", ["-C", S.repo, "remote", "add", "origin", "https://github.com/o/r.git"], { encoding: "utf8", timeout: 30000 });
   if (g.status !== 0) throw new Error(`git remote add: ${g.stderr}`);
   fs.writeFileSync(path.join(S.ghBin, "gh"), `#!/bin/bash\nexec node '${P.fwd(FAKE_GH)}' "$@"\n`, { mode: 0o755 });
-  // md(name, text) -> the absolute path of a fixture md (text null -> a path that does not exist).
+  // md(name, text) -> the absolute path of a fixture md (text null -> a path that does not exist), in a directory
+  // of its own so its part files (writeDuties) never meet another fixture's.
   S.md = (name, text) => {
-    const f = path.join(S.mdDir, `${name}.md`);
-    if (text !== null) fs.writeFileSync(f, text);
+    const f = path.join(S.mdDir, name, path.basename(SSOT_MD));
+    if (text !== null) writeDuties(f, text);
     return f;
   };
   return S;
@@ -194,5 +234,5 @@ const firstLine = (s) => String(s).split("\n")[0];
 
 module.exports = {
   ROOT, SSOT_MD, CLI, MD_ENV, MAX_BYTES, CONTRACT, TIMING_KEYS, INTERIM_ISSUES, BUNDLE, mark, byKey,
-  fixtureMd, headingPairs, makeShared, makeWorld, brief, firstLine, P,
+  fixtureMd, headingPairs, contractText, writeDuties, makeShared, makeWorld, brief, firstLine, P,
 };
