@@ -624,3 +624,7 @@ Changes: Changed: Claude Code can no longer file task issues with a direct `gh i
 ### FEATURE: PR #3335 (2026-12-22)
 Background: fix(#2455): make find-tests-for-source --with-time fast on Windows
 Changes: Fixed: `find-tests-for-source.sh --with-time` no longer takes minutes on Windows with a large test corpus, so it stops tying up the machine across parallel sessions and stays within the review-tests time limit.
+
+### FEATURE: PR #3330 (2026-12-23)
+Background: feat(#3328): revise QCD-KPI thresholds and ids, add daily series, tre...
+Changes: QCD-KPI: SOFT is now WARN, ids are renamed (for example Q1 is now D-OIS), and a WARN left broken for more than 7 days is shown as HARD. `.env` override names change accordingly, and unknown old names are warned.;QCD-KPI: new `bin/qcd-kpi backfill`, `trend` and `report` commands, spike detection, and a daily `/qcd-kpi-report` for PML2 (time: `QCD_KPI_REPORT_TIME`).
