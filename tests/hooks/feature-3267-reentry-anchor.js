@@ -68,7 +68,6 @@ test("reset-gate approval and an over-limit accept of each known kind are anchor
     ["reset-gate approved step_reentry", [GATED()]],
     ["over-limit review-tests-warnings mark", [MARKED("review-tests-warnings")]],
     ["over-limit run-tests-unrunnable mark", [MARKED("run-tests-unrunnable")]],
-    ["over-limit run-tests-baseline-unobserved mark", [MARKED("run-tests-baseline-unobserved")]],
     ["over-limit review-residual mark (review_residual_accept)", [MARKED("review-residual", "review_residual_accept")]],
     ["legacy over-limit accept_answer_used", [LEGACY("accept_answer", true), LEGACY("accept_answer_used", true)]],
   ];

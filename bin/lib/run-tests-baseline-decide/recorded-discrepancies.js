@@ -43,8 +43,8 @@ const RECORDED_DISCREPANCIES = Object.freeze([
   }),
   base(2, "intended", "evidence", {
     reason: "A state-less result is read by rc alone. 137/143 on the branch side and 124/137/142/143 on the merge base side are ambiguous-exit-N.",
-    evidence: ["bin/lib/run-tests-baseline-branch.sh rtb_branch_run_one", "bin/workflow/lib/run-tests-baseline-evidence/disposition.js APPROVABLE_UNDETERMINED"],
-    dependsOn: ["APPROVABLE_UNDETERMINED"],
+    evidence: ["bin/lib/run-tests-baseline-branch.sh rtb_branch_run_one", "bin/workflow/lib/run-tests-baseline-evidence/disposition.js AUTO_UNDETERMINED"],
+    dependsOn: ["AUTO_UNDETERMINED"],
     combination: combo("either comparison side is ?/? with exit code 124/137/142/143",
       (r) => stateLess(r) && [124, 137, 142, 143].includes(r.exitCode)),
     liveReading: {

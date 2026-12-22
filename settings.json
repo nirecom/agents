@@ -230,7 +230,6 @@
       "Bash(echo \"<<WORKFLOW_CONFIRM_OUTLINE: *>>\")",
       "Bash(echo \"<<WORKFLOW_CONFIRM_DETAIL: *>>\")",
       "Bash(echo \"<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: *>>\")",
-      "Bash(echo \"<<WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_GLOSSARY_ACCEPTED: *>>\")",

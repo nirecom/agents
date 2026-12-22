@@ -1,21 +1,18 @@
 "use strict";
-// approval.js — the user approval of failing tests the base could not observe (#3067).
-// `record` prints approvalHint on exit 1 / 8 / 10; the workflow-mark handler for
-// WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED runs acceptGate (#3262), checks approvalRejection and writes
-// approvalEvents inside one appendEvents builder. What is approvable lives in disposition.js;
-// a pre-#3072 row (no base_observation) or an unknown observation is refused first (preconditions.js).
+// approval.js — the user's accept of block rows through the generic unrunnable exit (#3093 S9 / S10).
+// run-tests-accept-handler.js asks blockAcceptRejection on a failing run and records blockRowsOf; the commit
+// gate and the merge notice ask staleBinding, which re-computes scope and digest at the current merge base.
 
 const path = require("path");
+const { spawnSync } = require("child_process");
 const disposition = require(path.join(__dirname, "disposition"));
 const pre = require(path.join(__dirname, "preconditions"));
-const HOOKS = path.join(__dirname, "..", "..", "..", "..", "hooks");
-const { BASELINE_UNOBSERVED_BASIS } = require(path.join(HOOKS, "lib", "run-tests-completion-note"));
-const { acceptSentinelForm, acceptSentinelHint } =
-  require(path.join(HOOKS, "workflow-state", "reentry", "accept-gate"));
+const ROOT = path.join(__dirname, "..", "..", "..", "..");
+const { scopeRows } = require(path.join(ROOT, "bin", "workflow", "lib", "test-diff-scope"));
+const { BASELINE_BLOCK_ACCEPT_BASIS } = require(path.join(ROOT, "hooks", "lib", "run-tests-completion-note"));
+const { normalizeCwd } = require(path.join(ROOT, "hooks", "lib", "path-normalize"));
+const RESOLVE = path.join(ROOT, "bin", "resolve-merge-base.sh").replace(/\\/g, "/");
 
-const ACCEPT_KIND = "run-tests-baseline-unobserved";
-const APPROVAL_SENTINEL_FORM = acceptSentinelForm(ACCEPT_KIND, "run_tests");
-const HEAD_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const RERUN_BASELINE = "re-run bin/run-tests-baseline in the session's worktree";
 
 function classificationOf(entry) {
@@ -23,58 +20,75 @@ function classificationOf(entry) {
   return c && typeof c === "object" && Array.isArray(c.entries) ? c : null;
 }
 
-// approvalHint(entry, entries) — the stderr text offering the approval, or null when not approvable.
-function approvalHint(entry, entries) {
-  if (pre.unrunnablePrecondition(entry) !== null) return null;
-  const a = disposition.approvable(entries);
-  if (!a.ok) return null;
-  const details = [...new Set(a.rows.map((e) => e.detail))].join(", ");
-  return `\n${a.rows.length} failing test(s) were never observed at the base (${details}). ` +
-    `To have the user approve them without a base observation, ${acceptSentinelHint(ACCEPT_KIND, "run_tests")}.`;
-}
+const pathsOf = (rows) => rows.map((e) => e.path).join(", ");
 
-// approvalRejection({ sessionId, entry, currentHead }) — why the approval is refused, or null.
-function approvalRejection({ sessionId, entry, currentHead }) {
-  const why = pre.failingPrecondition(entry) || pre.dispatchPrecondition(sessionId, entry);
+// blockAcceptRejection({ sessionId, entry }) — why the block accept is refused, or null.
+function blockAcceptRejection({ sessionId, entry }) {
+  const why = pre.failingPrecondition(entry) || pre.dispatchPrecondition(sessionId, entry) || pre.unrunnablePrecondition(entry);
   if (why !== null) return why;
-  const unrunnable = pre.unrunnablePrecondition(entry);
-  if (unrunnable !== null) return unrunnable;
   const c = classificationOf(entry);
   if (c === null) return "no baseline classification is recorded; run bin/run-tests-baseline first";
-  if (typeof c.head !== "string" || !HEAD_RE.test(c.head)) {
-    return `the classification records no HEAD (recorded before #3067); ${RERUN_BASELINE}`;
-  }
-  if (c.head !== currentHead) {
-    return `HEAD moved since the classification (classified at ${c.head.slice(0, 7)}, ` +
-      `HEAD is ${String(currentHead).slice(0, 7)}); ${RERUN_BASELINE}`;
-  }
   const cover = pre.coverStatus(entry.failing_tests, c.entries);
   if (!cover.covered) {
-    return `classification does not cover failing_tests (missing=${cover.missing.length}, foreign=${cover.foreign.length})`;
+    return `classification does not cover failing_tests (missing=${cover.missing.length}, foreign=${cover.foreign.length}); ${RERUN_BASELINE}`;
   }
-  const obs = pre.observationPrecondition(c.entries, disposition.isApprovableKind);
-  if (obs !== null) return obs;
-  const a = disposition.approvable(c.entries);
-  if (a.blocking.length > 0) {
-    const details = [...new Set(a.blocking.map((e) => e.detail))].join(", ");
-    return `${a.blocking.length} failing test(s) are not approvable (${details}); fix them or prove them pre-existing`;
-  }
-  if (a.rows.length === 0) return "no failing test is awaiting an approval";
+  const other = c.entries.filter((e) => disposition.dispositionOf(e) === "pending" && !disposition.isBlockRow(e));
+  if (other.length > 0) return `${other.length} failing test(s) are not block rows (${pathsOf(other)}); fix them or prove them pre-existing`;
+  if (blockRowsOf(entry).length === 0) return "no block row is awaiting an accept";
   return null;
 }
 
-// approvalEvents(entry, reason, origin) — the events that complete run_tests on the approval.
-function approvalEvents(entry, reason, origin) {
+// blockRowsOf(entry) — the identifiers of the block rows the accept records.
+function blockRowsOf(entry) {
   const c = classificationOf(entry);
-  const tests = disposition.approvable(c.entries).rows.map((e) => ({ path: e.path, class: e.class, detail: e.detail }));
-  const annotation = (key, value) => ({ kind: "step_annotation", step: "run_tests", key, value, provenance: "declared", origin });
-  // run_outcome "pass": a failing value would make write-code-resume reopen write_code.
-  return [
-    annotation("run_outcome", "pass"),
-    annotation("completion_basis", BASELINE_UNOBSERVED_BASIS),
-    annotation("baseline_unobserved_accept", { reason, head: c.head, tests }),
-    { kind: "step_status", step: "run_tests", status: "complete", provenance: "declared", origin },
-  ];
+  return (c ? c.entries : []).filter(disposition.isBlockRow)
+    .map((e) => ({ path: e.path, class: e.class, detail: e.detail, scope: e.scope, digest: e.scope_digest }));
 }
 
-module.exports = { APPROVAL_SENTINEL_FORM, ACCEPT_KIND, HEAD_RE, approvalHint, approvalRejection, approvalEvents };
+// diffBoundAutoRows(entry) — the run's auto rows whose diff scope made them auto, as {path, scope, digest}.
+function diffBoundAutoRows(entry) {
+  const c = classificationOf(entry);
+  return (c ? c.entries : []).filter((e) => disposition.dispositionOf(e) === "auto" && disposition.isDiffBound(e))
+    .map((e) => ({ path: e.path, scope: e.scope, digest: e.scope_digest }));
+}
+
+const isRow = (r) => r && typeof r === "object" && ["path", "scope", "digest"].every((k) => typeof r[k] === "string");
+
+// boundRows(entry) — the rows whose scope and digest a completion depends on, or null when the block accept
+// record is missing or unreadable.
+function boundRows(entry) {
+  const auto = diffBoundAutoRows(entry);
+  if (entry.completion_basis !== BASELINE_BLOCK_ACCEPT_BASIS) return auto;
+  const acc = entry.baseline_block_accept;
+  return Array.isArray(acc) && acc.length > 0 && acc.every(isRow) ? acc.concat(auto) : null;
+}
+
+function mergeBaseOf(repoDir, sessionId) {
+  const args = [RESOLVE, "-C", repoDir.replace(/\\/g, "/"), "--format", "kv", "--no-fetch"]
+    .concat(sessionId ? ["--session", sessionId] : []);
+  const r = spawnSync("bash", args, { encoding: "utf8", timeout: 30000, windowsHide: true });
+  if (r.status !== 0) return null;
+  const kv = Object.fromEntries(String(r.stdout).split(/\r?\n/).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  if (!["RECORDED", "RESOLVED"].includes(kv.state) || !kv.base) return null;
+  const v = spawnSync("git", ["-C", repoDir, "rev-parse", "--verify", "--quiet", `${kv.base}^{commit}`],
+    { encoding: "utf8", timeout: 5000, windowsHide: true });
+  return v.status === 0 ? String(v.stdout).trim() : null;
+}
+
+// staleBinding(entry, { repoDir, sessionId }) — why the completion's scope / digest binding no longer holds at
+// the current merge base, or null when it holds (or the completion has none).
+function staleBinding(entry, { repoDir, sessionId }) {
+  const rows = boundRows(entry);
+  if (rows === null) return "the block accept record (baseline_block_accept) is missing or unreadable";
+  if (rows.length === 0) return null;
+  const dir = normalizeCwd(repoDir) || repoDir;
+  const base = dir ? mergeBaseOf(dir, sessionId) : null;
+  if (base === null) return `the merge base of ${repoDir} cannot be resolved`;
+  const now = scopeRows(dir, base, rows.map((r) => r.path));
+  const stale = rows.filter((r, i) => r.digest === "error" || now[i].digest === "error"
+    || now[i].scope !== r.scope || now[i].digest !== r.digest);
+  if (stale.length === 0) return null;
+  return `the diff scope or digest of ${stale.length} failing test(s) changed since run_tests completed (${pathsOf(stale)})`;
+}
+
+module.exports = { blockAcceptRejection, blockRowsOf, diffBoundAutoRows, staleBinding };

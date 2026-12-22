@@ -55,7 +55,9 @@ const PAUSE = 'echo "<<WORKFLOW_NEXT_STEP_PAUSE: probe pause>>"';
 caseBegin("approval-rows-match-ssot-both-ways", "hooks/lib/sentinel-patterns/ask-protected.js");
 test("settings.json ask <<WORKFLOW_ rows equal the SSOT askRow set both ways", () => {
   // #3267 S4: REVIEW_RESIDUAL_ACCEPTED_<step> adds one prefix row (24 -> 25).
-  assert.strictEqual(ASK_ROWS.length, 25, `25 ask rows expected, saw ${ASK_ROWS.length}`);
+  // #3093: RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED is retired (25 -> 24).
+  assert.strictEqual(ASK_ROWS.length, 24, `24 ask rows expected, saw ${ASK_ROWS.length}`);
+  assert.ok(!ASK_NAMES.includes("RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED"), "#3093: the retired sentinel has no ask row");
   const entries = entriesOf(need(SSOT, "ASK_PROTECTED"));
   const ssotRows = entries.map((e) => e.askRow).sort();
   assert.deepStrictEqual(ssotRows, [...ASK_ROWS].sort(), "askRow set == settings.json ask rows");
@@ -67,7 +69,8 @@ test("settings.json ask <<WORKFLOW_ rows equal the SSOT askRow set both ways", (
   assert.strictEqual(residual.acceptKind, "review-residual", "#3267: the residual entry carries acceptKind review-residual");
   const kinds = entries.filter((e) => e.acceptKind).map((e) => e.acceptKind).sort();
   assert.deepStrictEqual(kinds, ["reentry-approval", "review-residual", "review-tests-warnings",
-    "run-tests-baseline-unobserved", "run-tests-unrunnable"], "#3267: the 5 accept kinds");
+    "run-tests-unrunnable"], "#3093: the 4 accept kinds (run-tests-baseline-unobserved retired)");
+  assert.ok(!names.includes("RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED"), "#3093: the retired sentinel is out of ASK_PROTECTED");
   for (const e of entries) {
     assert.ok(Array.isArray(e.acceptedForms) && e.acceptedForms.length > 0, `${e.name}: acceptedForms`);
     for (const f of e.acceptedForms) assert.deepStrictEqual([f.tool, f.shape], ["Bash", "standalone-echo"], e.name);

@@ -62,8 +62,8 @@ cli_assert_completed() {
 }
 
 # ch_assert_ran_at_base <label> <test> <sentinel> <sid> — the comment-only verdict: the test really
-# ran at base, failed there, and run_tests completed. ch_repo_end gives the branch a different copy,
-# so the base failure is a file verdict (#2956 S8 table 1: test-file-changed, auto).
+# ran at base and failed there. ch_repo_end gives the branch a different copy, so the base failure
+# is a file verdict (#2956 S8 table 1: test-file-changed), which #3093 S6 always blocks.
 ch_assert_ran_at_base() {
   if printf '%s\n' "$RTB_CLI_OUT" | grep -qE "^BASELINE: file-verdict-preexisting[[:space:]]+$2[[:space:]]+test-file-changed"; then
     pass "$1: classified file-verdict-preexisting test-file-changed"
@@ -80,7 +80,13 @@ ch_assert_ran_at_base() {
   else
     fail "$1: the test body never ran at base (no sentinel)"
   fi
-  cli_assert_completed "$1" "$4"
+  local st
+  st="$(read_step_field "$4" run_tests status)"
+  if [ "$st" = '"pending"' ] && [ "$RTB_CLI_RC" -eq 1 ]; then
+    pass "$1: test-file-changed blocks (run_tests pending, exit 1)"
+  else
+    fail "$1: test-file-changed must block; status=$st rc=$RTB_CLI_RC"
+  fi
 }
 
 # ch_assert_undetermined <label> <test> <sentinel> <sid> — the fail-closed verdict: home-claude-ref,

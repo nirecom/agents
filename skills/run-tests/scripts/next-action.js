@@ -14,7 +14,6 @@ const PENDING = 'echo "<<WORKFLOW_MARK_STEP_run_tests_pending>>"';
 const ADVANCE = `node ${ROOT}/bin/workflow/next-step" --advance --step run_tests --complete --next`;
 const NEXT = `node ${ROOT}/bin/workflow/next-step" --next`;
 const STATUSES = ["pass", "fail", "timeout", "runner-error", "unrunnable", "skip"];
-const UNOBSERVED = "WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED";
 
 const baselineCmd = (sid, wt) => `bash ${ROOT}/bin/run-tests-baseline" --session ${sid} --worktree "${wt}"`;
 
@@ -26,31 +25,22 @@ const RERUN ="Partial re-run (fixing failures, or after BASELINE_HITS:): node \"
 // Per-status hints; the pending RUN line re-affirms status only, the hook owns run_outcome.
 const STATUS_HINTS = {
   pass: "Follow the ACTION / NEXT_SKILL / NEXT_HINT the advance call returns.A settle refused with run-evidence-ingest-pending: run bash \"$AGENTS_MAIN_ROOT/skills/run-tests/scripts/show-dispatch-outcome.sh\" --session <sid>, then repeat the settle; no-run-evidence, or a step still pending after a reported pass, means re-run the tests from RNT-6. Never emit the complete sentinel by hand.",
-  failing: "The pending sentinel is a status-only re-affirmation; the hook owns run_outcome. The baseline call classifies pre-existing failures unrelated to this diff: it re-runs each failing test path at the merge base with main. Give that Bash call timeout 600000 (the per-test timeout comes from the duration ledger and the whole loop stays inside the 600 s budget). Add --note \"<what you know about the failures>\" when the user supplied context (one line, kept as baseline_note). Never run --advance --step run_tests --complete yourself after a failing run (failing tests stay this step until the baseline settles them). A non-zero exit of the baseline call is its result, not a reason to stop: run it, then call this script again with --baseline-exit <its exit code>; when its stderr names " + UNOBSERVED + ", save that stderr with the Write tool and add --stderr-file <file>.",
+  failing: "The pending sentinel is a status-only re-affirmation; the hook owns run_outcome. The baseline call classifies pre-existing failures unrelated to this diff: it re-runs each failing test path at the merge base with main. Give that Bash call timeout 600000 (the per-test timeout comes from the duration ledger and the whole loop stays inside the 600 s budget). Add --note \"<what you know about the failures>\" when the user supplied context (one line, kept as baseline_note). Never run --advance --step run_tests --complete yourself after a failing run (failing tests stay this step until the baseline settles them). A non-zero exit of the baseline call is its result, not a reason to stop: run it, then call this script again with --baseline-exit <its exit code>.",
   unrunnable: "An unrunnable summary starting with Missing test files: N cannot be accepted; fix the test path(s) and re-run. Otherwise install the runtimes the summary Missing runtimes: names and re-run; when they cannot be installed, " + acceptSentinelHint("run-tests-unrunnable", "run_tests") + "." + HELD_EXITS,
   skip: "The step stays pending; surface summary / failing_tests / log_tail per RNT-10.",
 };
 
-// Per-baseline-exit outcome: run = RUN lines (besides the unobserved accept path), hint = the rest.
+// Per-baseline-exit outcome: run = RUN lines, hint = the rest.
 const BASELINE = {
   0: { run: [NEXT], hint: "The CLI completed run_tests; follow the ACTION the next-step call returns. " + TELL_USER },
-  1: { hint: "Show the BASELINE: lines verbatim in the same turn and stay pending for the user. A new-case-failure-on-branch line names failure lines the base never showed (its new=N head= tail): fix them as this branch own failures, never argue them away as pre-existing. " + TELL_USER + " " + RERUN + " A dispatch-unsettled pending: follow its demotion message." },
+  1: { hint: "Show the BASELINE: lines verbatim in the same turn and stay pending for the user. A new-case-failure-on-branch line names failure lines the base never showed (its new=N head= tail): fix them as this branch own failures, never argue them away as pre-existing. " + TELL_USER + " " + RERUN + " A dispatch-unsettled pending: follow its demotion message. When every pending row is a block row (no base comparison is possible for it), " + acceptSentinelHint("run-tests-unrunnable", "run_tests") + "." + HELD_EXITS },
   3: { hint: "Show stderr. A failing run that recorded no failing list: re-run the tests from RNT-6. Stay pending." },
   4: { hint: "Show stderr and let the user choose the base as in RNT-1, then run the baseline again. Stay pending." },
   5: { hint: "Show stderr. No baseline: stay pending until the branch merges main (or is rebased) onto a base that carries the current root names and writes case details; when the work is staged and the branch has no own commits, follow the steps on stderr." },
   6: { hint: "BASELINE_HITS: then HIT: lines: the run left unattributed hits, so no failure is classifiable. Show those lines verbatim, fix what the hits name, and re-run the tests (rerun-list, see below); stay pending. " + RERUN },
   8: { rerun: true, hint: "Re-run requested (budget, worktree or setup left a failure unclassified): re-run the same command only, Bash timeout 600000; classified results are kept until /run-tests runs again, so re-running /run-tests discards them. Then call this script again with --baseline-exit <its exit code>." },
-  10: { hint: "NO_PROGRESS: the same run_tests run, HEAD and merge base left at least as many re-run requests as before. Stop re-running and follow the NO_PROGRESS: lines on stderr; a merge base unresolved on both runs also stops here, so confirm the base as in RNT-1. A test whose stderr line says has no completed measurement never settles by re-running: run it to completion with /run-tests (RNT-7 timeout_seconds above its runtime), or fix it if it hangs. Stay pending." },
+  10: { hint: "NO_PROGRESS: the same run_tests run, HEAD and merge base left at least as many re-run requests as before. Stop re-running and follow the NO_PROGRESS: lines on stderr; a merge base unresolved on both runs also stops here, so confirm the base as in RNT-1. A test whose stderr line says has no completed measurement never settles by re-running: run it to completion with /run-tests (RNT-7 timeout_seconds above its runtime), or fix it if it hangs. Stay pending. If none of that clears it, ask the user to accept the rows with RUN_TESTS_UNRUNNABLE_ACCEPTED." },
 };
-const UNOBSERVED_EXITS = [1, 8, 10];
-
-function unobservedHint(exitCode) {
-  const first = exitCode === 8 ? "Re-run the baseline first (not re-running, or only approvable rows, stays pending). " : "";
-  return "Show the BASELINE: lines and the approvable rows details verbatim. " + first +
-    "Then " + acceptSentinelHint("run-tests-baseline-unobserved", "run_tests") +
-    ". After it, run " + NEXT + " as its own Bash call and follow its ACTION." + HELD_EXITS;
-}
-
 function emit(runLines, hint, reason) {
   if (runLines.length) {
     const extraLines = runLines.map((c) => formatRunLine(c).trimEnd());
@@ -66,12 +56,8 @@ function forStatus(s, sid, wt) {
   return emit([PENDING, baselineCmd(sid, wt)], STATUS_HINTS.failing, "status-" + s);
 }
 
-function forBaseline(n, sid, wt, stderrText) {
+function forBaseline(n, sid, wt) {
   const reason = "baseline-exit-" + n;
-  if (UNOBSERVED_EXITS.includes(n) && stderrText.includes(UNOBSERVED)) {
-    const run = n === 8 ? [baselineCmd(sid, wt)] : [];
-    return emit(run, unobservedHint(n), reason + "-unobserved");
-  }
   const b = BASELINE[n];
   if (!b) return emit([], "Unexpected bin/run-tests-baseline exit " + n + ": surface its stderr to the user and stay pending.", reason);
   const run = b.rerun ? [baselineCmd(sid, wt)] : (b.run || []);
@@ -98,11 +84,8 @@ function main(argv) {
     return;
   }
   if (!/^[0-9]{1,3}$/.test(o.exit)) usage("--baseline-exit must be a number");
-  let stderrText = "";
-  if (o.stderrFile !== undefined) {
-    try { stderrText = fs.readFileSync(o.stderrFile, "utf8"); } catch (e) { usage("--stderr-file unreadable: " + e.message); }
-  }
-  process.stdout.write(forBaseline(Number(o.exit), o.session, wt, stderrText));
+  if (o.stderrFile !== undefined && !fs.existsSync(o.stderrFile)) usage("--stderr-file unreadable: " + o.stderrFile);
+  process.stdout.write(forBaseline(Number(o.exit), o.session, wt));
 }
 
 if (require.main === module) main(process.argv.slice(2));

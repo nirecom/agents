@@ -6,6 +6,7 @@
 
 RTB_PRIOR_HEAD="" RTB_PRIOR_BASE=""
 declare -gA RTB_PRIOR_DISP=() RTB_PRIOR_A=() RTB_PRIOR_CLS=() RTB_PRIOR_DET=() RTB_PRIOR_NC=() RTB_PRIOR_NH=() RTB_PRIOR_OBS=()
+declare -gA RTB_PRIOR_SCOPE=() RTB_PRIOR_SDIG=()
 # shellcheck disable=SC2034  # RTB_CARRY is read by the decide shadow
 declare -ga RTB_CARRY=() RTB_PRIOR_ATT=()
 
@@ -24,11 +25,17 @@ rtb_carry_parse_line() {
                 [[ "$rest" == *$'\t'* ]] || return 0
                 f[k]="${rest%%$'\t'*}" rest="${rest#*$'\t'}"
             done
+            # #3093: a scope and its digest may precede the path; without them the row is undeterminable / `-`.
+            local scope="undeterminable" sdig="-" s="${rest%%$'\t'*}" r2="${rest#*$'\t'}"
+            if [[ "$rest" == *$'\t'* && "$r2" == *$'\t'* ]] && [[ "$s" == outside || "$s" == inside || "$s" == undeterminable ]]; then
+                scope="$s" sdig="${r2%%$'\t'*}" rest="${r2#*$'\t'}"
+            fi
             p="$rest"
             [[ -n "$p" ]] || return 0
             local disp="${f[0]}" att="${f[1]}" cls="${f[2]}" det="${f[3]}" nc="${f[4]}" nh="${f[5]}" obs="${f[6]}"
             RTB_PRIOR_DISP[$p]="$disp" RTB_PRIOR_A[$p]="$att" RTB_PRIOR_CLS[$p]="$cls" RTB_PRIOR_DET[$p]="$det"
-            RTB_PRIOR_NC[$p]="$nc" RTB_PRIOR_NH[$p]="$nh" RTB_PRIOR_OBS[$p]="$obs" ;;
+            RTB_PRIOR_NC[$p]="$nc" RTB_PRIOR_NH[$p]="$nh" RTB_PRIOR_OBS[$p]="$obs"
+            RTB_PRIOR_SCOPE[$p]="$scope" RTB_PRIOR_SDIG[$p]="$sdig" ;;
     esac
     return 0
 }
@@ -36,12 +43,12 @@ rtb_carry_parse_line() {
 _rtb_carry_clear() {
     RTB_PRIOR_HEAD="" RTB_PRIOR_BASE=""
     RTB_PRIOR_DISP=() RTB_PRIOR_A=() RTB_PRIOR_CLS=() RTB_PRIOR_DET=() RTB_PRIOR_NC=() RTB_PRIOR_NH=() RTB_PRIOR_OBS=()
-    RTB_PRIOR_ATT=()
+    RTB_PRIOR_SCOPE=() RTB_PRIOR_SDIG=() RTB_PRIOR_ATT=()
 }
 
 # rtb_carry_apply — reads the CLI's TESTS, HEAD_SHA and MB_KEY_BASE; fills CLS / DET / NEWC / NEWH,
-# RTB_LIVE_OBS and RTB_CARRY for each carried row, RTB_PRIOR_ATT for each re-run row.
-# shellcheck disable=SC2034  # CLS/DET/NEWC/NEWH are the CLI's arrays
+# SCOPE / SDIG / SREASON, RTB_LIVE_OBS and RTB_CARRY for each carried row, RTB_PRIOR_ATT for each re-run row.
+# shellcheck disable=SC2034  # CLS/DET/NEWC/NEWH/SCOPE/SDIG/SREASON are the CLI's arrays
 rtb_carry_apply() {
     local i t
     [[ -n "$RTB_PRIOR_HEAD" ]] || { _rtb_carry_clear; return 0; }
@@ -58,7 +65,8 @@ rtb_carry_apply() {
                 CLS[i]="${RTB_PRIOR_CLS[$t]}" DET[i]="${RTB_PRIOR_DET[$t]}"
                 NEWC[i]="${RTB_PRIOR_NC[$t]}" NEWH[i]="${RTB_PRIOR_NH[$t]}"
                 # RTB_LIVE_OBS is the live lib's associative array, keyed on path.
-                RTB_LIVE_OBS["$t"]="${RTB_PRIOR_OBS[$t]}" RTB_CARRY[i]=1 ;;
+                RTB_LIVE_OBS["$t"]="${RTB_PRIOR_OBS[$t]}" RTB_CARRY[i]=1
+                SCOPE[i]="${RTB_PRIOR_SCOPE[$t]}" SDIG[i]="${RTB_PRIOR_SDIG[$t]}" SREASON[i]="carried from the previous run" ;;
             rerun) RTB_PRIOR_ATT[i]="${RTB_PRIOR_A[$t]}" ;;
         esac
     done

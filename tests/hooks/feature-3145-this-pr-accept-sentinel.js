@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3145-this-pr-accept-sentinel.js
 // Tests: hooks/lib/sentinel-patterns.js, hooks/workflow-mark/this-pr-accept-handler.js, hooks/workflow-mark.js, settings.json
-// Tags: TL2, hooks, sentinel, workflow-mark, worktree-notes, this-pr, this-pr-finding-accepted, adversarial, regression-3145, scope:issue-specific, pwsh-not-required
+// Tags: TL2, hooks, sentinel, workflow-mark, worktree-notes, this-pr, this-pr-finding-accepted, adversarial, regression-3145, scope:issue-specific, pwsh-not-required, step-reentry, reentry-limit, accept-sentinel
 // #3145 T5: `echo "<<WORKFLOW_THIS_PR_FINDING_ACCEPTED: key=<8hex> <reason>>>"` writes a
 // user-accepted terminal only for a key that is open (fixed-unverified included); a LOOKSLIKE-only
 // form, a settled or absent key, or an unresolvable notes path is UNAPPLIED with the file
@@ -249,5 +249,72 @@ test("T5: the ask list carries the rule; the allow list does not", () => {
   const perms = JSON.parse(fs.readFileSync(path.join(F.ROOT, "settings.json"), "utf8")).permissions || {};
   assert.ok((perms.ask || []).includes(rule), "ask carries the rule");
   assert.ok(!(perms.allow || []).some((r) => r.includes("WORKFLOW_THIS_PR_FINDING_ACCEPTED")), "allow does not");
+});
+caseEnd();
+
+// ---- #3143 S8: <<WORKFLOW_REENTRY_APPROVED_<step>: reason>> is wired the same three ways (pattern,
+// workflow-mark dispatch, settings.json ask). Moved here from the retired #3067 handler test (#3093).
+// F.setup above already ran harness isolate(), which feature-3143-reentry/fixture requires first.
+delete process.env.CLAUDE_CODE_SESSION_ID;
+const { runMark, bashPayload } = require("../lib/workflow-mark-output");
+const RA_REASON = "base worktree could not start the test";
+// Its pattern export name is located by shape.
+const RA = (step, reason) => `echo "<<WORKFLOW_REENTRY_APPROVED_${step}: ${reason}>>"`;
+const RA_CASES = [ // [name, command, strict match expected]
+  ["valid", RA("run_tests", RA_REASON), true],
+  ["valid-accept-reason-form", RA("run_tests", "step=run_tests kind=reentry-approval over-limit user ok"), true],
+  ["valid-plan-step", RA("outline", "abc"), true],
+  ["step-upper-case", RA("RUN_TESTS", RA_REASON), false],
+  ["step-empty", RA("", RA_REASON), false],
+  ["step-hyphen", RA("run-tests", RA_REASON), false],
+  ["reason-gt", RA("run_tests", "retry > now"), false],
+  ["reason-two-chars", RA("run_tests", "ab"), false],
+  ["reason-none", 'echo "<<WORKFLOW_REENTRY_APPROVED_run_tests>>"', false],
+  ["chained", `${RA("run_tests", RA_REASON)} && echo done`, false],
+];
+
+caseBegin("reentry-approved-sentinel-patterns", "hooks/lib/sentinel-patterns.js");
+test("#3143: the REENTRY_APPROVED pattern accepts the strict form only", () => {
+  const sp = SP();
+  const name = Object.keys(sp).find((k) => k.includes("REENTRY_APPROVED") && /(^|_)RE(_|$)/.test(k) && k.includes("DQ"));
+  assert.ok(name && sp[name] instanceof RegExp, `a REENTRY_APPROVED DQ pattern is exported (exports: ${Object.keys(sp).join(",")})`);
+  for (const [label, cmd, ok] of RA_CASES) {
+    assert.strictEqual(sp[name].test(cmd), ok, `${label}: ${name} ${ok ? "matches" : "misses"} ${cmd}`);
+    assert.strictEqual(sp.isStrictSentinel(cmd), ok, `${label}: isStrictSentinel`);
+  }
+  assert.strictEqual(sp.isSentinel(RA("run_tests", RA_REASON)), true, "isSentinel");
+});
+caseEnd();
+
+caseBegin("workflow-mark-dispatches-reentry-approved", "hooks/workflow-mark.js");
+test("#3143: workflow-mark.js records a reentry_approval and releases the hold", () => {
+  const X = require("./feature-3143-reentry/fixture");
+  const E = X.env("f3143ra");
+  try {
+    const sid = X.session("ra", "run_tests", []);
+    X.F.append(sid, [1, 2, 3].map((i) => X.reentryEv("run_tests", "reset", `reset:fx-ra-${i}`)));
+    assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), true, "fixture: run_tests is held");
+    // #3262: a held step's reason carries the over-limit marker; the explanation is recorded and the
+    // reentry_approval itself carries the over-limit mark (no answer_seq any more).
+    const AS = require("../lib/accept-sentinel-fixture");
+    const text = "the user approved one more run_tests pass";
+    const reason = AS.reason("run_tests", "reentry-approval", { overLimit: true, text });
+    const r = runMark(bashPayload(RA("run_tests", reason), { sid, cwd: E.REPO }), { cwd: E.REPO, env: X.childEnv(E) });
+    assert.doesNotMatch(r.stdout + r.stderr, /no handler for this sentinel/, "a handler is registered");
+    const rec = X.ofKind(sid, "reentry_approval", "run_tests");
+    assert.strictEqual(rec.length, 1, `one reentry_approval via workflow-mark.js: ${JSON.stringify(rec)} rc=${r.code} ${r.stdout}${r.stderr}`);
+    assert.ok(String(rec[0].reason || "").includes(text), `the explanation is recorded: ${rec[0].reason}`);
+    assert.strictEqual(rec[0].answer_seq, undefined, "no answer_seq is recorded");
+    assert.strictEqual(rec[0].over_limit, true, "the reentry_approval carries the over-limit mark");
+    assert.strictEqual(X.reentry("isReentryHeld")(X.events(sid), "run_tests"), false, "the hold is released");
+  } finally { E.cleanup(); }
+});
+caseEnd();
+
+caseBegin("settings-asks-for-reentry-approved", "settings.json");
+test("#3143: the ask list carries the REENTRY_APPROVED rule; the allow list does not", () => {
+  const perms = JSON.parse(fs.readFileSync(path.join(F.ROOT, "settings.json"), "utf8")).permissions || {};
+  assert.ok((perms.ask || []).includes('Bash(echo "<<WORKFLOW_REENTRY_APPROVED_*: *>>")'), "permissions.ask carries the rule");
+  assert.ok(!(perms.allow || []).some((r) => r.includes("WORKFLOW_REENTRY_APPROVED")), "never auto-allowed");
 });
 caseEnd();

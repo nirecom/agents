@@ -109,7 +109,15 @@ dt_shared_budget_cases() {
   else
     fail "S5: expected only the second test to run on the rerun (first ran=$([ -e "$ran1" ] && echo yes || echo no), second ran=$([ -e "$ran2" ] && echo yes || echo no))"
   fi
-  cli_assert_completed "S4" "$sid"
+  # Both branch copies differ from base (ch_repo_end), so both rows are test-file-changed file
+  # verdicts, which #3093 S6 always blocks: the rerun leaves run_tests pending with exit 1.
+  local st
+  st="$(read_step_field "$sid" run_tests status)"
+  if [ "$st" = '"pending"' ] && [ "$RTB_CLI_RC" -eq 1 ]; then
+    pass "S4: test-file-changed rows block (run_tests pending, exit 1)"
+  else
+    fail "S4: test-file-changed rows must block; status=$st rc=$RTB_CLI_RC"
+  fi
 }
 
 # A value beyond Bash's integer range must never surface an arithmetic error: either a usage error

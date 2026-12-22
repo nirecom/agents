@@ -15,7 +15,9 @@ run_cli_unsupported_at_base_cases() {
   # *.test.ts is recognized-only (test-naming-convention; js is supported since #2501), so
   # run_all_exec reports UNSUPPORTED and never runs it.
   printf 'process.exit(1);\n' > "$repo/$t_uns"
-  printf '#!/usr/bin/env bash\nexit 78\n' > "$repo/$t_78"
+  # The header names only the test itself, unchanged on the branch: its diff scope is outside, so
+  # the no-case-records file verdict stays auto (#3093 S6; with no header it would be pending).
+  printf '#!/usr/bin/env bash\n# Tests: %s\nexit 78\n' "$t_78" > "$repo/$t_78"
   chmod +x "$repo/$t_78"
   git -C "$repo" add tests/
   git -C "$repo" commit -q -m "unsupported test and exit-78 test at base"

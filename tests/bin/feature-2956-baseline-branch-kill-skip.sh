@@ -5,7 +5,7 @@
 # #2956 S8 table 2 - a branch copy killed (137 / 143) is undetermined ambiguous-exit (auto); a skipped
 # branch copy (rc 77) has no records and goes to table 1: base records make it new-case-failure-on-branch
 # case-records-missing-on-branch (pending), no records on either side file-verdict-preexisting
-# no-case-records (auto); a timeout (124) that passes alone is flaky (#2688 T2).
+# no-case-records (routed by test-diff-scope, #3093 S6); a timeout (124) that passes alone is flaky (#2688 T2).
 # Interrupted / fails-alone / unjudgeable re-run rows: feature-2956-baseline-branch-paths.sh.
 # TL3 gap: a kill sent by the OS (OOM) rather than the test's own exit is out of scope.
 
@@ -64,13 +64,12 @@ case_begin "mixed-flaky-and-fails-alone-is-recorded" "bin/run-tests-baseline"
 R="$TMPROOT/mix2"; mk_repo "$R" 0; add_test "$R" u.sh 1 1; S="br-mix2-$$"; mkdir -p "$R.cache"
 seed "$S" '{"tests/bin/t.sh":124,"tests/bin/u.sh":124}' tests/bin/t.sh tests/bin/u.sh
 rtb "$R.cache" "$R" "$S"
-ck "mix2: exit 0 (flaky + file verdict)" 0 "$RTB_RC"
+ck "mix2: exit 1 (test-file-changed blocks, #3093 S6)" 1 "$RTB_RC"
 has_line "mix2: t is flaky" "BASELINE: flaky-timeout-on-branch tests/bin/t.sh"
 has_line "mix2: u is a file verdict" "BASELINE: file-verdict-preexisting tests/bin/u.sh test-file-changed"
 absent "mix2: t never ran at base" "$R.marks/base"
 present "mix2: u ran at base" "$R.marks/base-u"
-ck "mix2: completion_basis (one auto-accept wins)" "baseline-auto-accepted" "$(field "$S" completion_basis)"
-ck "mix2: run_tests complete" "complete" "$(field "$S" status)"
+ck "mix2: run_tests pending (the block beats the flaky auto-accept)" "pending" "$(field "$S" status)"
 case_end
 
 echo ""

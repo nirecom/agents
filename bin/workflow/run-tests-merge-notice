@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 "use strict";
-// bin/workflow/run-tests-merge-notice (#3193 D6)
+// bin/workflow/run-tests-merge-notice (#3193 D6, #3093 S10)
 // Run right after the default branch is merged into the branch (/merge-to-main MM-3). A run_tests
-// completed by the user's approval of an unobserved base is bound to the HEAD it was given at, so
-// the merge commit needs a new run and approval; this CLI says so before the commit gate does.
+// completed without a base comparison holds only while its rows' scope and digest hold; this CLI
+// runs the commit gate's own re-computation in the current directory and says so before the gate does.
 //
 // Usage: run-tests-merge-notice --session <sid>
-// Prints one `NOTICE=<text>` line when run_tests's completion_basis is baseline-unobserved, and
-// nothing otherwise (another basis, run_tests not complete, no state file). Read-only.
+// Prints one `NOTICE=<text>` line when that re-computation blocks, and nothing otherwise (fresh, another
+// basis, run_tests not complete, no state file). Read-only.
 // Exit: 0; 1 on a usage error or a malformed session id.
 
 const fs = require("fs");
@@ -40,11 +40,12 @@ function main() {
   if (!fs.existsSync(io.getStatePath(session))) return;
   const st = io.readState(session);
   const rt = st && st.steps && st.steps.run_tests;
-  const { BASELINE_UNOBSERVED_BASIS } = require(path.join(HOOKS, "lib", "run-tests-completion-note"));
-  if (!rt || rt.status !== "complete" || rt.completion_basis !== BASELINE_UNOBSERVED_BASIS) return;
-  const { REAPPROVE } = require(path.join(HOOKS, "workflow-gate", "run-tests-approval-checker"));
-  process.stdout.write(`NOTICE=run_tests was approved without a base observation, and that approval holds only on the HEAD ` +
-    `it was given at; the merge moved HEAD, so the commit gate will refuse it. ${REAPPROVE}\n`);
+  if (!rt || rt.status !== "complete") return;
+  const { checkBlockAcceptDigest } = require(path.join(HOOKS, "workflow-gate", "run-tests-approval-checker"));
+  const { normalizeCwd } = require(path.join(HOOKS, "lib", "path-normalize"));
+  const r = checkBlockAcceptDigest(rt, { repoDir: normalizeCwd(process.cwd()), sessionId: session });
+  if (r.action !== "block") return;
+  process.stdout.write(`NOTICE=after the merge the commit gate will refuse run_tests: ${r.reason}\n`);
 }
 
 main();

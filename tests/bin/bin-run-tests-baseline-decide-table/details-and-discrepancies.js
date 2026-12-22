@@ -79,7 +79,7 @@ test("DT-discrepancy-shape: fields and judgments of the records of discrepancies
       assert.equal(r.combination.matcher(lr.example), true, `${L} ${side}: the matcher matches the example`);
     }
   }
-  assert.ok(recs.find((r) => r.discrepancyNumber === 2).dependsOn.includes("APPROVABLE_UNDETERMINED"), "discrepancy 2 depends on APPROVABLE_UNDETERMINED");
+  assert.ok(recs.find((r) => r.discrepancyNumber === 2).dependsOn.includes("AUTO_UNDETERMINED"), "discrepancy 2 depends on AUTO_UNDETERMINED");
   for (const r of recs) {
     assert.equal(r.combination.matcher(S.IN(S.K.failNormal, S.K.failNormal)), false, `discrepancy ${r.discrepancyNumber}: does not match a plain FAIL pair`);
   }
@@ -110,15 +110,16 @@ test("DT-discrepancy-matcher: for intended, decide equals the current code on bo
 });
 caseEnd();
 
-caseBegin("DT-approvable-undetermined-reachable", "bin/lib/run-tests-baseline-decide/evaluate.js");
-test("DT-approvable: every APPROVABLE_UNDETERMINED detail is reachable from decide", () => {
-  const { APPROVABLE_UNDETERMINED } = require(S.DISPOSITION);
+caseBegin("DT-unverifiable-undetermined-reachable", "bin/lib/run-tests-baseline-decide/evaluate.js");
+test("DT-unverifiable: every scope-routed undetermined detail is reachable from decide", () => {
+  // #3093 S6 routes these by diff scope (disposition.js unverifiable()); the former #3067 set, pinned as data.
+  const UNVERIFIABLE_UNDETERMINED = ["unrunnable-at-base", "ambiguous-exit-124", "ambiguous-exit-142"];
   const reached = new Set();
   for (const input of S.D().enumerateDecideInputDomain()) {
     const out = S.D().decide(input);
     if (out.class === "undetermined") reached.add(out.detail);
   }
-  for (const d of APPROVABLE_UNDETERMINED) assert.ok(reached.has(d), `${d} is reachable`);
+  for (const d of UNVERIFIABLE_UNDETERMINED) assert.ok(reached.has(d), `${d} is reachable`);
 });
 caseEnd();
 

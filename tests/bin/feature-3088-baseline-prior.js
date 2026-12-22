@@ -46,7 +46,10 @@ const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const HEAD2 = "1123456789abcdef0123456789abcdef01234567";
 const BASE = "fedcba9876543210fedcba9876543210fedcba98";
 const BASE2 = "eedcba9876543210fedcba9876543210fedcba98";
-const SENTINEL_NAME = "WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED";
+// #3093 retired the dedicated approval sentinel; a run with re-run rows (exit 8 / 10) is refused by the generic
+// unrunnable exit (detail S9), so its stderr offers no accept sentinel at all.
+const RETIRED = /BASELINE_UNOBSERVED_ACCEPTED|run-tests-baseline-unobserved/;
+const ANY_ACCEPT = /WORKFLOW_RUN_TESTS_\w*ACCEPTED/;
 const PA = "tests/bin/a.sh";
 const PB = "tests/bin/b.sh";
 
@@ -124,6 +127,53 @@ test("seven-column-tsv-shape", () => {
 });
 caseEnd();
 
+// #3093: the 8th / 9th columns (scope, scope_digest). A 7-column row or an unknown scope reads as
+// undeterminable / `-`; 8 or 10 columns stay malformed.
+const DIG = "a".repeat(64);
+const SEVEN = [...SIX, "1"];
+// { name, input, want: [scope, scope_digest], or MALFORMED }
+const SCOPE_SHAPE = [
+  { name: "nine-outside", input: [...SEVEN, "outside", DIG].join("\t"), want: ["outside", DIG] },
+  { name: "nine-inside", input: [...SEVEN, "inside", DIG].join("\t"), want: ["inside", DIG] },
+  { name: "nine-undeterminable", input: [...SEVEN, "undeterminable", DIG].join("\t"), want: ["undeterminable", DIG] },
+  { name: "nine-scope-out-of-vocabulary", input: [...SEVEN, "maybe", DIG].join("\t"), want: ["undeterminable", "-"] },
+  { name: "seven-column-legacy", input: SEVEN.join("\t"), want: ["undeterminable", "-"] },
+  { name: "eight-column", input: [...SEVEN, "outside"].join("\t"), want: MALFORMED },
+  { name: "ten-column", input: [...SEVEN, "outside", DIG, "x"].join("\t"), want: MALFORMED },
+  { name: "nine-bad-attempted", input: [...SIX, "yes", "outside", DIG].join("\t"), want: MALFORMED },
+];
+
+caseBegin("nine-column-scope-shape", "bin/workflow/lib/run-tests-baseline-evidence.js");
+test("nine-column-scope-shape", () => {
+  const { parseClassification } = evidence();
+  for (const { name, input, want } of SCOPE_SHAPE) {
+    if (want instanceof RegExp) {
+      assert.throws(() => parseClassification(input), want, `${name}: rejected`);
+    } else {
+      const got = parseClassification(input);
+      assert.deepEqual(got.map((e) => [e.path, e.attempted, e.scope, e.scope_digest]), [[PA, true, ...want]], `${name}: accepted`);
+    }
+  }
+});
+caseEnd();
+
+caseBegin("record-and-failing-carry-the-scope", "bin/workflow/run-tests-baseline-evidence");
+test("record-and-failing-carry-the-scope", () => {
+  const id = fresh("scope-carry", [PA, PB]);
+  const raw = [[...BUDGET_A, "0", "[]", "not-observed", "1", "inside", DIG], [...PRE_B, "0", "[]", "not-observed", "1", "outside", DIG]]
+    .map((r) => r.join("\t"));
+  const r = recordRun(id, [], { raw });
+  assert.equal(r.rc, 8, `a budget-exhausted row is still a re-run request (stderr=${r.err})`);
+  const bc = entry(id).baseline_classification || {};
+  assert.deepEqual((bc.entries || []).map((e) => [e.path, e.scope, e.scope_digest]), [[PA, "inside", DIG], [PB, "outside", DIG]], "scope kept per entry");
+  assert.deepEqual(priorOut(cli(["failing", "--session", id]).out), [
+    `PRIOR_KEY\t${HEAD}\t${BASE}`,
+    `PRIOR\trerun\t1\tundetermined\tbudget-exhausted\t0\t[]\tnot-observed\tinside\t${DIG}\t${PA}`,
+    `PRIOR\tcarry\t1\tpreexisting\tbase-fail\t0\t[]\tnot-observed\toutside\t${DIG}\t${PB}`,
+  ]);
+});
+caseEnd();
+
 caseBegin("exit-code-table", "bin/workflow/lib/run-tests-baseline-evidence.js");
 test("exit-code-table", () => {
   const { EXIT } = evidence();
@@ -159,10 +209,11 @@ test("failing-hands-back-the-kept-classification", () => {
   const f = cli(["failing", "--session", id]);
   assert.equal(f.rc, 0, `failing still lists (stderr=${f.err})`);
   assert.ok(f.out.startsWith("SEQ="), "SEQ line stays first");
+  // #3093: a 7-column row reads as scope undeterminable / digest `-`, carried before the path.
   assert.deepEqual(priorOut(f.out), [
     `PRIOR_KEY\t${HEAD}\t${BASE}`,
-    `PRIOR\trerun\t0\tundetermined\tbudget-exhausted\t0\t[]\tnot-observed\t${PA}`,
-    `PRIOR\tcarry\t1\tpreexisting\tbase-fail\t0\t[]\tnot-observed\t${PB}`,
+    `PRIOR\trerun\t0\tundetermined\tbudget-exhausted\t0\t[]\tnot-observed\tundeterminable\t-\t${PA}`,
+    `PRIOR\tcarry\t1\tpreexisting\tbase-fail\t0\t[]\tnot-observed\tundeterminable\t-\t${PB}`,
   ]);
 });
 caseEnd();
@@ -267,7 +318,8 @@ test("rerun-reason-says-rerun-the-baseline-only", () => {
   assert.equal(r.rc, 8);
   assert.match(r.err, /1 failing test\(s\) could not be classified this time; re-run bin\/run-tests-baseline only/);
   assert.match(r.err, /re-running \/run-tests discards the kept classification/);
-  assert.ok(r.err.includes(SENTINEL_NAME), "the approval hint stays on exit 8");
+  assert.doesNotMatch(r.err, RETIRED, "exit 8: the retired baseline-unobserved hint is gone");
+  assert.doesNotMatch(r.err, ANY_ACCEPT, "exit 8: re-run rows are never offered an accept sentinel (S9)");
 });
 caseEnd();
 
@@ -284,7 +336,8 @@ test("no-progress-reason-content", () => {
   assert.match(r.err, /\/run-tests/, "budget guidance names a full /run-tests run");
   assert.match(r.err, /root-decoy-hit-at-base/, "the #3008 distinction sentence");
   assert.match(r.err, /home-claude-ref/, "the #3008 distinction sentence");
-  assert.ok(r.err.includes(SENTINEL_NAME), "approval hint appended");
+  assert.doesNotMatch(r.err, RETIRED, "exit 10: the retired baseline-unobserved hint is gone");
+  assert.doesNotMatch(r.err, ANY_ACCEPT, "exit 10: re-run rows are never offered an accept sentinel (S9)");
 });
 caseEnd();
 
@@ -381,12 +434,14 @@ const asLines = (x) => (Array.isArray(x) ? x : String(x || "").split("\n").filte
 caseBegin("prior-lines-shape", "bin/workflow/lib/run-tests-baseline-evidence/prior.js");
 test("prior-lines-shape", () => {
   const { priorLines } = prior();
-  const kept = { path: PB, class: "preexisting", detail: "base-fail", new_lines: { count: 2, head: ["x", "y\tz"] }, base_observation: "observed", attempted: true };
+  const kept = { path: PB, class: "preexisting", detail: "base-fail", new_lines: { count: 2, head: ["x", "y\tz"] }, base_observation: "observed", attempted: true,
+    scope: "outside", scope_digest: DIG };
+  // #3093: the scope and its digest ride before the path; an entry without them reads as undeterminable / `-`.
   const e = { updated_seq: 5, baseline_classification: P({ entries: [row("budget-exhausted", false), kept] }) };
   assert.deepEqual(asLines(priorLines(e)), [
     `PRIOR_KEY\t${HEAD}\t${BASE}`,
-    "PRIOR\trerun\t0\tundetermined\tbudget-exhausted\t0\t[]\tnot-observed\ttests/bin/budget-exhausted.sh",
-    `PRIOR\tcarry\t1\tpreexisting\tbase-fail\t2\t${JSON.stringify(["x", "y\tz"])}\tobserved\t${PB}`,
+    "PRIOR\trerun\t0\tundetermined\tbudget-exhausted\t0\t[]\tnot-observed\tundeterminable\t-\ttests/bin/budget-exhausted.sh",
+    `PRIOR\tcarry\t1\tpreexisting\tbase-fail\t2\t${JSON.stringify(["x", "y\tz"])}\tobserved\toutside\t${DIG}\t${PB}`,
   ]);
   for (const [name, bc] of [["seq-moved", P({ seq: 4 })], ["head-null", P({ head: null })], ["base-null", P({ base: null })], ["no-seq", P({ seq: undefined })]]) {
     assert.deepEqual(asLines(priorLines({ updated_seq: 5, baseline_classification: bc })), [], name);

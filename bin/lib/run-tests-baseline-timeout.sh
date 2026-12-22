@@ -14,6 +14,8 @@ esac
 . "$RTB_TIMEOUT_LIB_DIR/run-tests-baseline-ledger.sh" || return 1
 # shellcheck source=bin/lib/run-all-classify.sh
 . "$RTB_TIMEOUT_LIB_DIR/run-all-classify.sh" || return 1
+# shellcheck source=bin/lib/run-all-durations-window.sh
+. "$RTB_TIMEOUT_LIB_DIR/run-all-durations-window.sh" || return 1
 
 RTB_TIMEOUT_DEFAULT=300
 RTB_TIMEOUT_MARGIN_FACTOR=2
@@ -29,7 +31,7 @@ RTB_BUDGET_MIN_SLICE=30
 RTB_LIVE_BATCH_CAP=10
 RTB_LIVE_RESERVE=20
 
-declare -ga RTB_TIMEOUT_LEDGER=() RTB_TIMEOUT_LEDGER_TERM=()
+declare -ga RTB_TIMEOUT_LEDGER=() RTB_TIMEOUT_LEDGER_TERM=() RTB_TIMEOUT_WIN_N=() RTB_TIMEOUT_WIN_MAX=() RTB_TIMEOUT_EXCEEDS_SUFFIX=()
 RTB_TIMEOUT_DERIVED_OUT=""
 RTB_TIMEOUT_REQUESTED_OUT=""
 RTB_TIMEOUT_SRC_OUT=""
@@ -47,10 +49,11 @@ rtb_timeout_num_into() {
 
 # rtb_timeout_load_ledger <root> <workdir> <idx>:<rel>... — RTB_TIMEOUT_LEDGER[idx] = measured
 # seconds and RTB_TIMEOUT_LEDGER_TERM[idx] = the termination of that same (newest) line; unmeasured,
-# empty or non-numeric entries stay unset. Called once per baseline run, at its start.
+# empty or non-numeric entries stay unset. RTB_TIMEOUT_WIN_N / _MAX[idx] = count and maximum of the
+# newest RTB_LEDGER_WINDOW_N (default 3) completed measurements (#3093). Called once per run, at its start.
 rtb_timeout_load_ledger() {
-    local root="${1:-}" wd="${2:-}" item id s keys secs term
-    RTB_TIMEOUT_LEDGER=() RTB_TIMEOUT_LEDGER_TERM=()
+    local root="${1:-}" wd="${2:-}" item id s m keys secs term win
+    RTB_TIMEOUT_LEDGER=() RTB_TIMEOUT_LEDGER_TERM=() RTB_TIMEOUT_WIN_N=() RTB_TIMEOUT_WIN_MAX=()
     [ -n "$root" ] && [ -n "$wd" ] && shift 2 || return 0
     # Per-process names: concurrent baseline runs may share the work directory.
     keys="$wd/timeout.$$.keys" secs="$wd/timeout.$$.secs" term="$wd/timeout.$$.term"
@@ -63,6 +66,17 @@ rtb_timeout_load_ledger() {
         fi
     done >"$keys"
     run_all_dur_lookup "$root" "$keys" "$secs" "$term"
+    win="$wd/timeout.$$.win"
+    rtb_timeout_num_into "${RTB_LEDGER_WINDOW_N:-}" 3 3
+    [ "$RTB_TIMEOUT_NUM_OUT" -gt 0 ] || RTB_TIMEOUT_NUM_OUT=3
+    run_all_dur_window "$(run_all_dur_dir)" "$RTB_TIMEOUT_NUM_OUT" "$keys" >"$win" 2>/dev/null
+    while IFS="$(printf '\t')" read -r id s m; do
+        case "$id" in ''|*[!0-9]*) continue ;; esac
+        case "$s" in ''|0|*[!0-9]*) continue ;; esac
+        case "$m" in ''|*[!0-9]*) continue ;; esac
+        RTB_TIMEOUT_WIN_N[id]="$s" RTB_TIMEOUT_WIN_MAX[id]="$m"
+    done <"$win"
+    rm -f "$win"
     [ -f "$secs" ] || return 0
     while IFS="$(printf '\t')" read -r id s; do
         case "$id" in ''|*[!0-9]*) continue ;; esac
@@ -167,17 +181,20 @@ rtb_timeout_recordable() {
 
 # rtb_timeout_settle_into <idx> <reserve-secs> — how a test the budget left undecided settles:
 # RTB_TIMEOUT_SETTLE_OUT exceeds-budget when its newest duration-ledger line is completed and above
-# RTB_TIMEOUT_SETTLE_LIMIT (the stage's whole budget less <reserve-secs>, never elapsed time), else
-# budget-exhausted; RTB_TIMEOUT_SETTLE_WHY exceeds / unmeasured / not-completed:<term> / within-limit.
+# RTB_TIMEOUT_SETTLE_LIMIT (the stage's whole budget less <reserve-secs>, never elapsed time), or when
+# the maximum of its ledger window (#3093) is above that limit, else budget-exhausted;
+# RTB_TIMEOUT_SETTLE_WHY exceeds / unmeasured / not-completed:<term> / within-limit.
+# An exceeds-budget result sets RTB_TIMEOUT_EXCEEDS_SUFFIX[idx] for the BASELINE: line.
 # Reads only what rtb_timeout_load_ledger loaded at the call's start; baseline never writes that ledger.
 # shellcheck disable=SC2034  # RTB_TIMEOUT_SETTLE_OUT is read by the callers
 rtb_timeout_settle_into() {
-    local i="${1:-}" saved="$RTB_TIMEOUT_APPLIED_OUT" s t
+    local i="${1:-}" saved="$RTB_TIMEOUT_APPLIED_OUT" s t wn wm
     rtb_timeout_budget_into "" "${2:-0}"
     RTB_TIMEOUT_SETTLE_LIMIT="$RTB_TIMEOUT_APPLIED_OUT"
     RTB_TIMEOUT_APPLIED_OUT="$saved"
     RTB_TIMEOUT_SETTLE_OUT="budget-exhausted"
     s="${RTB_TIMEOUT_LEDGER[i]:-}" t="${RTB_TIMEOUT_LEDGER_TERM[i]:-}"
+    wn="${RTB_TIMEOUT_WIN_N[i]:-0}" wm="${RTB_TIMEOUT_WIN_MAX[i]:-}"
     RTB_TIMEOUT_SETTLE_SECS="$s"
     if [[ ! "$s" =~ ^[0-9]+$ ]]; then
         RTB_TIMEOUT_SETTLE_WHY="unmeasured"
@@ -187,6 +204,13 @@ rtb_timeout_settle_into() {
         RTB_TIMEOUT_SETTLE_WHY="within-limit"
     else
         RTB_TIMEOUT_SETTLE_OUT="exceeds-budget" RTB_TIMEOUT_SETTLE_WHY="exceeds"
+    fi
+    if [[ "$RTB_TIMEOUT_SETTLE_OUT" != "exceeds-budget" && "$wm" =~ ^[0-9]{1,9}$ ]] \
+        && [ "$((10#$wm))" -gt "$RTB_TIMEOUT_SETTLE_LIMIT" ]; then
+        RTB_TIMEOUT_SETTLE_OUT="exceeds-budget" RTB_TIMEOUT_SETTLE_WHY="exceeds" RTB_TIMEOUT_SETTLE_SECS="$wm"
+    fi
+    if [ "$RTB_TIMEOUT_SETTLE_OUT" = "exceeds-budget" ]; then
+        RTB_TIMEOUT_EXCEEDS_SUFFIX[i]=" ledger_n=$wn ledger_max=${wm:-$s} limit=$RTB_TIMEOUT_SETTLE_LIMIT"
     fi
     return 0
 }

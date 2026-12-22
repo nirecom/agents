@@ -1,9 +1,9 @@
 "use strict";
 // Tests: bin/workflow/run-tests-merge-notice, hooks/workflow-gate/run-tests-approval-checker.js
-// Tags: TL2, run-tests, baseline-unobserved, merge-to-main, notice, read-only, scope:issue-specific, issue-3193
-// #3193 D6: after the default branch is merged into the branch, run-tests-merge-notice prints one NOTICE=
-// line only when run_tests was completed by an approval of an unobserved base, and nothing otherwise. It is
-// read-only, and its re-approval wording is the commit-gate checker's exported REAPPROVE, not a copy.
+// Tags: TL2, run-tests, baseline-unobserved, merge-to-main, notice, read-only, scope:issue-specific, issue-3193, issue-3093
+// #3193 D6 / #3093 S10: after the default branch is merged into the branch, run-tests-merge-notice prints one
+// NOTICE= line when the commit gate's own re-computation finds the block accept's scope / digest stale, and
+// nothing otherwise (a HEAD that only moved is no longer announced). It is read-only.
 // TL3 gap (what this test does NOT catch):
 // - /merge-to-main MM-3 actually running the CLI after a failed gh pr merge and relaying the NOTICE line
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
@@ -23,9 +23,11 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true, maxRetri
 
 const stateIo = require(path.join(ROOT, "hooks", "workflow-state", "state-io.js"));
 const { appendEvents } = require(path.join(ROOT, "hooks", "workflow-state", "state-io", "events.js"));
-const { BASELINE_UNOBSERVED_BASIS } = require(path.join(ROOT, "hooks", "lib", "run-tests-completion-note"));
-const CHECKER = path.join(ROOT, "hooks", "workflow-gate", "run-tests-approval-checker.js");
+const BLOCK_BASIS = "baseline-block-accepted";
 const CLI = path.join(ROOT, "bin", "workflow", "run-tests-merge-notice");
+// The #3093 block-accept fixture: a git repo with an inside test, scope / digest from the test-diff-scope CLI.
+const X = require("./feature-3093-block-accept/fixture");
+after(() => X.cleanup());
 
 const INHERIT = { origin: "session-inherit", provenance: "backfilled" };
 let seq = 0;
@@ -43,7 +45,7 @@ function session(basis) {
   }
   return sid;
 }
-const notice = (sid) => spawnSync(process.execPath, [CLI, "--session", sid], { encoding: "utf8", cwd: TMP, env: process.env, timeout: 30000 });
+const notice = (sid, cwd) => spawnSync(process.execPath, [CLI, "--session", sid], { encoding: "utf8", cwd: cwd || TMP, env: process.env, timeout: 60000 });
 const noticeLines = (out) => String(out || "").split(/\r?\n/).filter((l) => l.startsWith("NOTICE="));
 const snapshot = () => {
   const dir = process.env.WORKFLOW_STATE_DIR;
@@ -53,14 +55,28 @@ const snapshot = () => {
   }));
 };
 
-caseBegin("notice-on-baseline-unobserved", "bin/workflow/run-tests-merge-notice");
-test("a run_tests completed by an unobserved-base approval prints one NOTICE= line carrying REAPPROVE", () => {
-  const { REAPPROVE } = require(CHECKER);
-  const r = notice(session(BASELINE_UNOBSERVED_BASIS));
-  assert.strictEqual(r.status, 0, r.stderr);
-  const lines = noticeLines(r.stdout);
-  assert.strictEqual(lines.length, 1, r.stdout);
-  assert.ok(typeof REAPPROVE === "string" && lines[0].includes(REAPPROVE), `NOTICE carries the checker's REAPPROVE:\n${r.stdout}`);
+// blockAccepted() -> {sid, dir}: run_tests completed by the block accept of tests/t-in.js (inside the diff).
+function blockAccepted() {
+  const r = X.repo();
+  const run = X.failingRun(X.classified(r.dir, [{ path: X.T_IN }]), { head: X.git(r.dir, "rev-parse", "HEAD") });
+  const a = X.accept(run.sid, r.dir);
+  assert.strictEqual(X.rt(run.sid).completion_basis, BLOCK_BASIS, `fixture: block accept (${a.unapplied})`);
+  return { sid: run.sid, dir: r.dir };
+}
+
+caseBegin("notice-on-stale-scope-digest", "bin/workflow/run-tests-merge-notice");
+test("HEAD moving alone prints nothing; a changed dependency of the accepted row prints one NOTICE= line", () => {
+  const { sid, dir } = blockAccepted();
+  X.commit(dir, "merge-like empty commit");
+  const moved = notice(sid, dir);
+  assert.strictEqual(moved.status, 0, moved.stderr);
+  assert.deepStrictEqual(noticeLines(moved.stdout), [], "HEAD moved only: no NOTICE");
+  X.commit(dir, "incoming change", { "lib/in.js": "module.exports = 12;\n" });
+  const stale = notice(sid, dir);
+  assert.strictEqual(stale.status, 0, stale.stderr);
+  const lines = noticeLines(stale.stdout);
+  assert.strictEqual(lines.length, 1, stale.stdout);
+  assert.match(lines[0], /run-tests/, "the NOTICE points at re-running /run-tests");
 });
 caseEnd();
 
@@ -81,21 +97,18 @@ caseEnd();
 
 caseBegin("cli-is-read-only", "bin/workflow/run-tests-merge-notice");
 test("the CLI leaves the state dir byte-for-byte unchanged, with and without a NOTICE", () => {
-  const sids = [session(BASELINE_UNOBSERVED_BASIS), session("baseline-preexisting")];
+  const sids = [session(BLOCK_BASIS), session("baseline-preexisting")];
   const before = snapshot();
   for (const sid of sids) assert.strictEqual(notice(sid).status, 0);
   assert.deepStrictEqual(snapshot(), before);
 });
 caseEnd();
 
-caseBegin("reapprove-shared-with-checker", "hooks/workflow-gate/run-tests-approval-checker.js");
-test("REAPPROVE is exported and is the wording the commit-gate block reason carries", () => {
-  const checker = require(CHECKER);
-  assert.strictEqual(typeof checker.REAPPROVE, "string");
-  assert.ok(checker.REAPPROVE.length > 0);
-  const r = checker.checkUnobservedApproval({ completion_basis: BASELINE_UNOBSERVED_BASIS }, { repoDir: TMP, docsOnly: false });
-  assert.strictEqual(r.action, "block");
-  assert.ok(r.reason.includes(checker.REAPPROVE), r.reason);
-  assert.deepStrictEqual(checker.checkUnobservedApproval({ completion_basis: "baseline-preexisting" }, { repoDir: TMP, docsOnly: false }), { action: "pass" });
+caseBegin("notice-shares-gate-recheck", "hooks/workflow-gate/run-tests-approval-checker.js");
+test("the NOTICE and the commit gate re-compute alike: fresh is silent and passes, stale notices and blocks", () => {
+  const { sid, dir } = blockAccepted();
+  assert.deepStrictEqual([noticeLines(notice(sid, dir).stdout).length, X.gate(sid, dir, false).blocked], [0, false], "fresh");
+  X.commit(dir, "spec change", { "docs/in-spec.md": "# in spec v9\n" });
+  assert.deepStrictEqual([noticeLines(notice(sid, dir).stdout).length, X.gate(sid, dir, true).blocked], [1, true], "stale (.md dep)");
 });
 caseEnd();

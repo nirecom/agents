@@ -75,10 +75,10 @@ function collectIncompleteSteps({ state, commitSnapshot, sessionId, repoDir, doc
       }
     }
 
-    // #3067: a baseline-unobserved approval holds only on the HEAD it was given at.
+    // #3093: a completion without a base comparison holds only while its rows' scope and digest hold.
     if (step === "run_tests") {
-      const { checkUnobservedApproval } = require("./run-tests-approval-checker");
-      const ra = checkUnobservedApproval(stepState, { repoDir, docsOnly });
+      const { checkBlockAcceptDigest } = require("./run-tests-approval-checker");
+      const ra = checkBlockAcceptDigest(stepState, { repoDir, sessionId });
       if (ra.action === "block") {
         incompleteReasons[step] = ra.reason;
         incomplete.push(step);

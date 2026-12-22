@@ -28,7 +28,6 @@ const ROWS = [
   ["CONFIRM_OUTLINE", { presents: "outline" }],
   ["CONFIRM_DETAIL", { presents: "detail" }],
   ["RUN_TESTS_UNRUNNABLE_ACCEPTED", { acceptKind: "run-tests-unrunnable" }],
-  ["RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED", { acceptKind: "run-tests-baseline-unobserved" }],
   ["RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED"],
   ["REVIEW_TESTS_WARNINGS_ACCEPTED", { acceptKind: "review-tests-warnings" }],
   ["GLOSSARY_ACCEPTED"],

@@ -12,7 +12,6 @@ const { acceptSentinelForm, REASON_RULE } = require("./accept-gate");
 // The exits whose sentinel name carries no step: the step each one settles.
 const FIXED_STEP = Object.freeze({
   "run-tests-unrunnable": "run_tests",
-  "run-tests-baseline-unobserved": "run_tests",
   "review-tests-warnings": "review_tests",
 });
 const EXITS = Object.freeze(ASK_PROTECTED.filter((e) => e.acceptKind));
@@ -56,21 +55,20 @@ function manifestComputable(sid, repo) {
   }
 }
 
-// judgeExit({sid, step, kind, overLimit, view, head, repo}) -> judge()'s verdict; a missing state, or a
+// judgeExit({sid, step, kind, overLimit, view, repo}) -> judge()'s verdict; a missing state, or a
 // review_tests branch whose manifest cannot be computed from repo (else the process cwd), is undeterminable.
 function judgeExit(o) {
   if (!o.view) return UNDETERMINABLE;
   const events = o.view.events || [];
   const needsRows = o.kind === "review-residual" || o.kind === "review-tests-warnings";
   const rows = needsRows ? rowsFor(o.sid, o.kind === "review-tests-warnings" ? "review_tests" : o.step) : {};
-  const v = judge({ step: o.step, kind: o.kind, view: o.view, events, rows, probe: { head: o.head || null },
-    overLimit: o.overLimit === true, sid: o.sid });
+  const v = judge({ step: o.step, kind: o.kind, view: o.view, events, rows, overLimit: o.overLimit === true, sid: o.sid });
   if (v.applicable && o.kind === "review-tests-warnings" && NEEDS_MANIFEST.includes(v.reason) &&
       !manifestComputable(o.sid, o.repo || process.cwd())) return UNDETERMINABLE;
   return v;
 }
 
-// availableExits({sid, step, view, head, repo}) -> the echo lines of the exits that apply to step now, with the
+// availableExits({sid, step, view, repo}) -> the echo lines of the exits that apply to step now, with the
 // over-limit marker when the step is held.
 function availableExits(o) {
   if (!o.view) return [];

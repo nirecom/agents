@@ -3,15 +3,19 @@
 //
 //   echo "<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable[ over-limit] <reason>>>"
 // Completes a run_tests left pending ONLY because selected tests could not run (current
-// contract, FAIL=0, UNRUNNABLE>0), once acceptGate (#3262) passes the reason. The verdict is read from the annotations
+// contract, FAIL=0, UNRUNNABLE>0), or a failing run whose baseline classification leaves block rows
+// alone (#3093, bound to their scope and digest), once acceptGate (#3262) passes the reason. The verdict is read from the annotations
 // workflow-run-tests.js recorded (CPR-SSOT), never from stdout; check and write share one
 // appendEvents builder so a newer run cannot slip in between. The next run clears the accept.
 
+const path = require("path");
 const { RUN_TESTS_UNRUNNABLE_ACCEPTED_RE_DQ, RUN_TESTS_UNRUNNABLE_ACCEPTED_LOOKSLIKE_RE } =
   require("../lib/sentinel-patterns");
 const { appendEvents } = require("../workflow-state/state-io");
 const { sanitizeLine } = require("../lib/output-sanitize");
-const { UNRUNNABLE_ACCEPT_BASIS } = require("../lib/run-tests-completion-note");
+const { UNRUNNABLE_ACCEPT_BASIS, BASELINE_BLOCK_ACCEPT_BASIS } = require("../lib/run-tests-completion-note");
+const { blockAcceptRejection, blockRowsOf } = require(path.join(
+  __dirname, "..", "..", "bin", "workflow", "lib", "run-tests-baseline-evidence", "approval"));
 
 const { acceptGate, parseAcceptReason, acceptSentinelHint, stampOverLimit } = require("../workflow-state/reentry/accept-gate");
 
@@ -20,12 +24,16 @@ const ORIGIN = "workflow-mark-run-tests-accept";
 const ACCEPT_KIND = "run-tests-unrunnable";
 const HINT = acceptSentinelHint(ACCEPT_KIND, "run_tests");
 
+const isFailing = (entry) => entry.last_run_failed === true || entry.run_outcome === "fail";
+
 // Why `entry` cannot be accepted, or null when it can. Order: settled, failed, unread, legacy.
-function rejection(entry) {
+// A failing run is accepted only when its baseline classification leaves block rows alone (#3093 S9).
+function rejection(entry, ctx) {
   if (!entry) return "no /run-tests run is recorded (no RUN_CONTRACT to accept)";
   if (entry.status !== "pending") return `run_tests is already ${entry.status} — nothing pending to accept`;
-  if (entry.last_run_failed === true || entry.run_outcome === "fail") {
-    return "the run reported FAIL>0 — a failing test is a code defect, not an unrunnable runtime";
+  if (isFailing(entry)) {
+    const why = blockAcceptRejection({ sessionId: (ctx || {}).sid, entry });
+    return why === null ? null : `the run reported FAIL>0 and its failures are not all block rows: ${why}`;
   }
   if (entry.contract_absent === true) return "the run left no trusted RUN_CONTRACT — re-run /run-tests";
   const count = entry.unrunnable_count;
@@ -66,11 +74,16 @@ function accept(sessionId, reason) {
     verdict.why = v.applicable ? null : reasonText(v.reason);
     verdict.entry = entry;
     if (verdict.why !== null) return [];
-    return stampOverLimit([
-      annotation("completion_basis", UNRUNNABLE_ACCEPT_BASIS),
+    verdict.blockRows = isFailing(entry) ? blockRowsOf(entry) : null;
+    // run_outcome "pass" on a block accept: a failing value would make write-code-resume reopen write_code.
+    const basis = verdict.blockRows
+      ? [annotation("run_outcome", "pass"), annotation("completion_basis", BASELINE_BLOCK_ACCEPT_BASIS),
+        annotation("baseline_block_accept", verdict.blockRows)]
+      : [annotation("completion_basis", UNRUNNABLE_ACCEPT_BASIS)];
+    return stampOverLimit(basis.concat([
       annotation("unrunnable_accept_reason", sanitizeLine(gate.display)),
       { kind: "step_status", step: "run_tests", status: "complete", provenance: "declared", origin: ORIGIN },
-    ], gate);
+    ]), gate);
   });
   return verdict;
 }
@@ -92,6 +105,11 @@ function handle(ctx) {
       const v = accept(sessionId, m[1]);
       if (v.why !== null) {
         pushUnapplied(`workflow-mark: ${LABEL} rejected — ${v.why}; state unchanged.`);
+        return true;
+      }
+      if (v.blockRows) {
+        pushMessage(`[workflow] ${LABEL}: run_tests complete with ${v.blockRows.length} failing test(s) accepted as ` +
+          "block rows; the commit gate re-checks their diff scope and digest. The Final Report and PR body must say so.");
         return true;
       }
       const runtimes = v.entry.unrunnable_runtimes || "unknown";

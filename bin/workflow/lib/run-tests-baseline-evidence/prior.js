@@ -6,7 +6,7 @@
 // both runs of the same seq and HEAD is the same interval for that stop (sameInterval), but never carries.
 
 const path = require("path");
-const { dispositionOf } = require(path.join(__dirname, "disposition"));
+const { SCOPES, dispositionOf } = require(path.join(__dirname, "disposition"));
 
 const RENAME_SUFFIX_RE = /-via-rename:.*$/;
 const BUDGET_DETAILS = new Set(["budget-exhausted", "exceeds-budget"]);
@@ -35,15 +35,17 @@ function rerunCount(entries) {
 }
 
 // priorLines(entry) — `PRIOR_KEY\t<head>\t<base>` then one `PRIOR\t<carry|rerun>\t<attempted>\t<class>\t
-// <detail>\t<count>\t<head-json>\t<obs>\t<path>` per entry; none unless the kept seq is the current one.
+// <detail>\t<count>\t<head-json>\t<obs>\t<scope>\t<scope_digest>\t<path>` per entry; none unless the kept
+// seq is the current one. An entry without a known scope carries undeterminable / `-` (#3093).
 function priorLines(entry) {
   const bc = entry && entry.baseline_classification;
   if (!bc || !comparable(bc, entry.updated_seq, bc.head, bc.base)) return [];
   const rows = bc.entries.map((e) => {
     const nl = e.new_lines || {};
+    const known = SCOPES.includes(e.scope) && typeof e.scope_digest === "string" && e.scope_digest !== "";
     return ["PRIOR", dispositionOf(e) === "rerun" ? "rerun" : "carry", e.attempted === true ? "1" : "0",
       e.class, e.detail, String(Number.isInteger(nl.count) ? nl.count : 0), JSON.stringify(Array.isArray(nl.head) ? nl.head : []),
-      e.base_observation, e.path].join("\t");
+      e.base_observation, known ? e.scope : "undeterminable", known ? e.scope_digest : "-", e.path].join("\t");
   });
   return [`PRIOR_KEY\t${bc.head}\t${bc.base}`].concat(rows);
 }
@@ -63,9 +65,10 @@ function noProgressReason(entries, opts) {
     lines.push("A row with attempted=0 was not launched this run; to reach it, apply one of the above to the attempted=1 rows, then re-run bin/run-tests-baseline.");
   }
   if (details.some((d) => ENV_DETAILS.has(d) || STATE_RE.test(d))) {
-    lines.push("worktree-create-failed / exec-setup-failed / state-*-at-base: fix the environment, then re-run bin/run-tests-baseline; when the base itself cannot be set up (e.g. this change fixes the base's environment), no re-run can observe it: use the approval below.");
+    lines.push("worktree-create-failed / exec-setup-failed / state-*-at-base: fix the environment, then re-run bin/run-tests-baseline.");
   }
   lines.push("root-decoy-hit-at-base and home-claude-ref are auto-accepted (listed under Unverified tests), so they never cause this exit.");
+  lines.push("When none of the above clears a row, the user can accept it unchecked with the RUN_TESTS_UNRUNNABLE_ACCEPTED sentinel (only when every other failing test is settled).");
   return lines.join("\n");
 }
 

@@ -89,7 +89,7 @@ const STEP_ANNOTATION_KEYS = [
   "failing_test_exits",
   "run_parts",
   "baseline_note",
-  "baseline_unobserved_accept",
+  "baseline_block_accept",
   "dispatch_abandon_accepts",
 ];
 
