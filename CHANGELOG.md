@@ -620,3 +620,7 @@ Changes: review_tests no longer asks you to accept the same HIGH test gap again 
 ### FEATURE: PR #3332 (2026-12-22)
 Background: feat(#2831): file issues from the Bash tool only through /issue-create
 Changes: Changed: Claude Code can no longer file task issues with a direct `gh issue create`, `glab issue create` or `gh api` call; it files them through `/issue-create`, which checks for duplicates and reviews the proposal first. Commands you run in your own terminal are not affected.
+
+### FEATURE: PR #3335 (2026-12-22)
+Background: fix(#2455): make find-tests-for-source --with-time fast on Windows
+Changes: Fixed: `find-tests-for-source.sh --with-time` no longer takes minutes on Windows with a large test corpus, so it stops tying up the machine across parallel sessions and stays within the review-tests time limit.
