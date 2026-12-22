@@ -134,7 +134,7 @@ run_all_dur_key_into() {
         ''|*'|'*) return 1 ;;
     esac
     case "$p" in
-        *"$(printf '\t')"*|*"$(printf '\r')"*) return 1 ;;
+        *$'\t'*|*$'\r'*) return 1 ;;
     esac
     [ "${#p}" -le "$RUN_ALL_DUR_MAX_KEY_BYTES" ] || return 1
     RUN_ALL_DUR_KEY_OUT="$p"
@@ -359,7 +359,7 @@ run_all_dur_append() {
     case "$secs" in ''|*[!0-9]*) return 0 ;; esac
     [ "${#secs}" -le "$RUN_ALL_DUR_MAX_SECS_DIGITS" ] || return 0
     case "$key" in ''|*'|'*) return 0 ;; esac
-    case "$key" in *"$(printf '\t')"*|*"$(printf '\r')"*) return 0 ;; esac
+    case "$key" in *$'\t'*|*$'\r'*) return 0 ;; esac
     [ "${#key}" -le "$RUN_ALL_DUR_MAX_KEY_BYTES" ] || return 0
     [ "${#RUN_ALL_DUR_REPO_ID}" -eq "$RUN_ALL_DUR_TOKEN_WIDTH" ] || return 0
     # A consolidation round may have taken an abandoned-looking segment; restart it headed.
