@@ -16,6 +16,9 @@ const codehostStub = {
   // No forge, no PR: the test debt audit reports "no PR means" (#2488).
   createPullRequest(_repoDir, _req, _opts) { return null; },
   openPullRequestForBranch(_repoDir, _branch, _opts) { return null; },
+  // An error, never "no PR": a disclosure nobody could check must not pass (#3229).
+  pullRequestBodyForBranch(_repoDir, _opts) { return { error: "no forge handler for the origin host" }; },
+  updatePullRequestBody(_repoDir, _number, _body, _opts) { return { error: "no forge handler for the origin host" }; },
   // No forge, no HTTPS rewrite: the test debt audit's git uses origin as it is (#2488).
   gitHttpsAccess(_remoteUrl, _settings) { return null; },
 };

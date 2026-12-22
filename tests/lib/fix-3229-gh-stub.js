@@ -4,6 +4,8 @@
 //   issue view <N> --json labels: GH3229_LABELS `<repo>#<N>` / `<N>` -> label names, or "FAIL".
 //   pr view: GH3229_PR_STATE OPEN|CLOSED|MERGED|NONE|FAIL; the body is the file GH3229_PR_BODY.
 //   pr edit --body <t> | --body-file <p|->: rewrites GH3229_PR_BODY (GH3229_PR_EDIT=FAIL -> exit 1).
+//   Both know one PR, #42 of example/repo: another number or --repo exits 1, and so does a call from outside
+//   GH3229_PR_CWD (when set), the checkout whose branch has that PR.
 // --jq `.labels[].name` / `[.labels[].name]` / `.<field>` are understood; otherwise the --json object.
 // Every call's argv (argv[0] = "issue" / "pr") is appended to GH3229_LOG as one JSON line.
 
@@ -33,6 +35,13 @@ if (path.basename(process.execPath).replace(/\.exe$/i, "").toLowerCase() === "gh
     const obj = {};
     for (const f of fields) obj[f] = f === "labels" ? labels : f === "state" ? "OPEN" : f === "number" ? Number(n) : null;
     out(JSON.stringify(obj));
+  }
+  if (a[0] === "pr") {
+    const real = (p) => fs.realpathSync.native(p).toLowerCase();
+    if (env.GH3229_PR_CWD && real(process.cwd()) !== real(env.GH3229_PR_CWD)) die("not the checkout of the PR: " + process.cwd());
+    const repo = opt("--repo") || opt("-R");
+    if (repo !== undefined && repo.toLowerCase() !== "example/repo") die("another repository: " + repo);
+    if (a[2] !== undefined && !a[2].startsWith("-") && a[2] !== "42") die("another pull request: " + a[2]);
   }
   if (a[0] === "pr" && a[1] === "view") {
     const st = env.GH3229_PR_STATE || "NONE";
@@ -74,7 +83,7 @@ function makeGh3229Stub(dir) {
   const preload = path.join(dir, "gh3229-stub-preload.js");
   fs.writeFileSync(preload, PRELOAD_SRC);
   let seq = 0;
-  // env({ labels, prState, prBody, prEdit, base }) — base (default process.env) with the stub first
+  // env({ labels, prState, prBody, prEdit, prCwd, base }) — base (default process.env) with the stub first
   // on PATH, the preload on, a fresh call log and a fresh PR body file.
   function env(opts = {}) {
     const e = Object.assign({}, opts.base || process.env);
@@ -88,6 +97,7 @@ function makeGh3229Stub(dir) {
     e.GH3229_PR_BODY = path.join(dir, `pr-body-${id}.md`);
     fs.writeFileSync(e.GH3229_PR_BODY, opts.prBody === undefined ? "" : opts.prBody);
     if (opts.prEdit) e.GH3229_PR_EDIT = opts.prEdit; else delete e.GH3229_PR_EDIT;
+    if (opts.prCwd) e.GH3229_PR_CWD = opts.prCwd; else delete e.GH3229_PR_CWD;
     delete e.CLAUDE_CODE_SESSION_ID;
     return e;
   }

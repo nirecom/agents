@@ -2,8 +2,8 @@
 # get-release-approval GA-2: release preflight before the USER_VERIFIED sentinel (#2527).
 # Usage: bash preflight.sh --session <sid> [--repo <dir>]
 # Stdout, in order: RUN_TL4=ON|OFF|ERROR, GATE_RC=<rc>, the check-verification-gate.sh
-#   CATEGORY lines, [PREFLIGHT_NOTE=EXIT_CODE=<n> and PREFLIGHT_NOTE=STDOUT_TAIL=<text> for a recorded
-#   reproduction run,] [PR_URL=<url>,] PR_NUMBER=<n>, then PREFLIGHT=<verdict> and PREFLIGHT_REASON=<text>.
+#   CATEGORY lines, [PREFLIGHT_NOTE=reproduction: <result> for a bug-fix session,] [PR_URL=<url>,]
+#   PR_NUMBER=<n>, then PREFLIGHT=<verdict> and PREFLIGHT_REASON=<text>.
 # PR mergeability (pull_request path only): CLEAN -> ok, MERGED -> merged_on_web, anything else -> blocked.
 # Web-merge channel (AUTO_MERGE_PR=off): MERGED -> web_merge_done, CLOSED -> web_merge_closed,
 #   OPEN + CLEAN -> web_merge_pending (with PR_URL); anything not ready -> web_merge_blocked (same texts).
@@ -57,7 +57,7 @@ fi
 # #3229 S10: the merge condition (reproduction evidence for a bug-fix session) stops every route.
 MC_REASON="$(bash "$SCRIPT_CHECKOUT_ROOT/skills/get-release-approval/scripts/preflight-merge-conditions.sh" --session "$SID" --repo "$TARGET_CHECKOUT_ROOT")" \
   || finish blocked "merge conditions unmet: ${MC_REASON:-the check could not run}"
-# The reproduction run's EXIT_CODE / STDOUT_TAIL lines become notes, never bare preflight lines.
+# The reproduction result line becomes a note, never a bare preflight line.
 if [[ -n "$MC_REASON" ]]; then printf '%s\n' "$MC_REASON" | sed 's/^/PREFLIGHT_NOTE=/'; fi
 
 # Fail closed: only an exact known route line decides; a CLI failure or anything else blocks.

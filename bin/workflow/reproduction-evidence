@@ -1,20 +1,15 @@
 #!/usr/bin/env node
 "use strict";
-// bin/workflow/reproduction-evidence
+// bin/workflow/reproduction-evidence run|check|disclose --session <sid> [run: --script <path> [--timeout <s, 600>]]
 // The post-fix reproduction run of a bug-fix session, its waiver and its PR disclosure (#3229 S9).
-//
-// Usage:
-//   reproduction-evidence run --session <sid> --script <path> [--timeout <seconds>]
-//   reproduction-evidence check --session <sid>
-//   reproduction-evidence disclose --session <sid>
-//
-// run: executes `bash <script>` itself in the session's worktree (default timeout 600 s) and appends
-//   the script body, stdout, stderr, exit code (124 on timeout), times, HEAD, the HEAD + worktree diff
-//   hash and the write_code updated_seq to <WORKFLOW_PLANS_DIR>/<sid>-reproduction-evidence.md. There
-//   is no way to pass output in. Exit 0 whatever the script's exit; it records, never judges.
-// check: 0 for a non-bugfix session, for a record bound to the current code, or for a waiver whose
-//   disclosure line is in the PR body (or no PR exists yet); 1 otherwise, an unreadable PR included.
-// disclose: adds the waiver's disclosure line to the open PR body once; no PR -> nothing to edit.
+// The script exits 0 when the bug no longer reproduces and non-zero when it still does.
+
+// run: executes `bash <script>` itself in the session's worktree and appends its output, exit code
+//   (124 on timeout) and the code state to <WORKFLOW_PLANS_DIR>/<sid>-reproduction-evidence.md; there
+//   is no way to pass output in. It records and never judges: exit 0 whatever the script's exit.
+// check: 0 for a non-bugfix session, for an exit-0 record bound to the current code, or for a waiver
+//   whose disclosure line is in the PR body (or no PR exists yet); 1 otherwise, an unreadable PR included.
+// disclose: adds the waiver's disclosure line to the open PR body once, on GitHub and GitLab.
 // Exit 2 on a malformed request.
 
 const fs = require("fs");
@@ -33,10 +28,12 @@ const RECORD_KEY = "reproduction_evidence";
 const CMD_TIMEOUT_MS = 60000;
 const EXITS = "record a run with `reproduction-evidence run --session <sid> --script <path>`, " +
   "or waive it through the reproduction-evidence.waive dialog and run `reproduction-evidence disclose --session <sid>`";
+const RUN_EXIT = "record a run with `reproduction-evidence run --session <sid> --script <path>` instead, which needs no disclosure";
 
 const SIO = () => require(path.join(HOOKS, "workflow-state", "state-io"));
 const NOTE = () => require(path.join(HOOKS, "lib", "run-tests-completion-note"));
 const { toWindowsPath } = require(path.join(HOOKS, "lib", "branch-diff"));
+const { disclosureForge } = require("./lib/reproduction-evidence/disclosure-forge");
 
 function die(code, message) {
   process.stderr.write(`${TOOL}: ${message}\n`);
@@ -147,7 +144,7 @@ function cmdRun(opts) {
   process.stdout.write(`REPRODUCTION_RECORDED=${file}\nEXIT_CODE=${exitCode}\nTIMED_OUT=${timedOut ? "yes" : "no"}\nSTDOUT_TAIL=${tail}\n`);
 }
 
-// recordMatches -> null when the record is bound to the current code, else the reason it is not.
+// recordMismatch -> null when the record is an exit-0 run bound to the current code, else why it is not.
 function recordMismatch(sid, state, repo) {
   const rec = ((state.steps || {}).write_code || {})[RECORD_KEY];
   if (!rec || typeof rec !== "object") return "no reproduction run is recorded";
@@ -158,35 +155,10 @@ function recordMismatch(sid, state, repo) {
   let code;
   try { code = codeState(repo); } catch (e) { return `${e.message}`; }
   if (code.diffHash !== rec.diff_hash) return "the code (HEAD or worktree) changed after the recorded run";
+  if (!Number.isInteger(rec.exit_code)) return "the exit code of the recorded run cannot be read";
+  if (rec.exit_code === 124) return "the recorded run timed out (exit code 124)";
+  if (rec.exit_code !== 0) return `the recorded run exited with exit code ${rec.exit_code} — the bug still reproduces, or the script failed`;
   return null;
-}
-
-// prView(repo) -> { none: true } | { pr: { state, body, number } } | { error }.
-function prView(repo) {
-  const r = spawnSync("gh", ["pr", "view", "--json", "state,body,number"], { cwd: repo, encoding: "utf8", timeout: CMD_TIMEOUT_MS, windowsHide: true });
-  if (r.error) return { error: `gh could not run: ${r.error.message}` };
-  if (r.status !== 0) {
-    const err = String(r.stderr || "").trim();
-    return /no (pull requests|open pull requests) found/i.test(err) ? { none: true } : { error: err.split("\n")[0] || `gh exit ${r.status}` };
-  }
-  try {
-    const pr = JSON.parse(r.stdout);
-    if (!pr || typeof pr.body !== "string") return { error: "the PR body could not be read" };
-    return { pr };
-  } catch (_) {
-    return { error: "the PR body could not be read" };
-  }
-}
-
-function forgeIsGithub(repo) {
-  try {
-    const url = git(repo, ["remote", "get-url", "origin"]).toString("utf8").trim();
-    const { readGitlabHostConfig } = require(path.join(HOOKS, "lib", "forge-router"));
-    const { resolveForgeTarget } = require(path.join(HOOKS, "lib", "parse-remote-url"));
-    return resolveForgeTarget(url, { gitlabHost: readGitlabHostConfig(repo) }).type === "github";
-  } catch (_) {
-    return false;
-  }
 }
 
 const disclosed = (body, reason) => body.includes(NOTE().reproductionLine(reason).replace(/^- /, ""));
@@ -204,13 +176,14 @@ function cmdCheck(opts) {
   }
   const reason = NOTE().reproductionWaiverReason(state);
   if (reason === null) die(1, `bug-fix session without reproduction evidence (${why}) — ${EXITS}`);
-  if (!forgeIsGithub(repo)) die(1, "waiver recorded but the PR body cannot be read on this forge — record a reproduction run instead");
-  const v = prView(repo);
+  const forge = disclosureForge(repo);
+  if (forge.error) die(1, `waiver recorded but the PR body cannot be read (${forge.error}) — ${RUN_EXIT}`);
+  const v = forge.host.pullRequestBodyForBranch(repo, { timeoutMs: CMD_TIMEOUT_MS });
   if (v.none) {
     process.stdout.write("REPRODUCTION=waived (no PR yet; the disclosure line goes into the PR body at creation)\n");
     return;
   }
-  if (v.error) die(1, `waiver recorded but the PR body could not be read (${v.error}) — re-run when gh answers`);
+  if (v.error) die(1, `waiver recorded but the PR body could not be read (${v.error}) — re-run when the forge answers, or ${RUN_EXIT}`);
   if (!disclosed(v.pr.body, reason)) die(1, "waiver recorded but the PR body lacks the disclosure line — run `reproduction-evidence disclose --session <sid>`");
   process.stdout.write("REPRODUCTION=waived (disclosed in the PR body)\n");
 }
@@ -225,13 +198,14 @@ function cmdDisclose(opts) {
   const { state, repo } = readSession(opts.session);
   const reason = NOTE().reproductionWaiverReason(state);
   if (reason === null) die(1, "no reproduction waiver is recorded — nothing to disclose");
-  if (!forgeIsGithub(repo)) die(1, "disclose supports GitHub pull requests only — add the line by hand");
-  const v = prView(repo);
+  const forge = disclosureForge(repo);
+  if (forge.error) die(1, `the PR body cannot be edited (${forge.error}) — ${RUN_EXIT}`);
+  const v = forge.host.pullRequestBodyForBranch(repo, { timeoutMs: CMD_TIMEOUT_MS });
   if (v.none) {
     process.stdout.write("DISCLOSE=no-pr (the line goes into the PR body at creation)\n");
     return;
   }
-  if (v.error) die(1, `the PR body could not be read (${v.error})`);
+  if (v.error) die(1, `the PR body could not be read (${v.error}) — re-run when the forge answers, or ${RUN_EXIT}`);
   if (disclosed(v.pr.body, reason)) {
     process.stdout.write("DISCLOSE=already-present\n");
     return;
@@ -240,11 +214,8 @@ function cmdDisclose(opts) {
   const line = NOTE().reproductionLine(reason);
   if (!scanClean(line)) die(1, "the outbound scan rejected the disclosure line — edit the waiver reason");
   const body = `${v.pr.body.replace(/\s+$/, "")}\n\n${line}\n`;
-  const args = ["pr", "edit"];
-  if (Number.isInteger(v.pr.number)) args.push(String(v.pr.number));
-  args.push("--body-file", "-");
-  const r = spawnSync("gh", args, { cwd: repo, input: body, encoding: "utf8", timeout: CMD_TIMEOUT_MS, windowsHide: true });
-  if (r.error || r.status !== 0) die(1, `gh pr edit failed: ${String((r.error && r.error.message) || r.stderr || "").trim()}`);
+  const edited = forge.host.updatePullRequestBody(repo, v.pr.number, body, { timeoutMs: CMD_TIMEOUT_MS });
+  if (edited.error) die(1, `the PR body could not be edited (${edited.error}) — re-run when the forge answers, or ${RUN_EXIT}`);
   process.stdout.write("DISCLOSE=added\n");
 }
 

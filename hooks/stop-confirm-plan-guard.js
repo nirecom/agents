@@ -2,6 +2,7 @@
 // Stop hook: moves a session that waits for an approval to its dialog, one continue at a time.
 // Dispatch only: which approval is awaited is hooks/lib/presentation-pending.js, how the turn ends is
 // hooks/stop-confirm-plan-guard/ending.js, the time budget is hooks/stop-confirm-plan-guard/deadline.js.
+// A web-merge wait has no dialog: hooks/stop-confirm-plan-guard/web-merge-result.js answers for it.
 "use strict";
 
 const fs = require("fs");
@@ -45,6 +46,16 @@ function readTurnId(sid) {
   }
 }
 
+// endWebMergeWait(sid, text, deadline): no approval is awaited here, so only the reproduction result can speak.
+function endWebMergeWait(sid, text, deadline) {
+  const ending = require("./stop-confirm-plan-guard/web-merge-result").webMergeEnding({ sid, text, deadline });
+  if (ending.kind === "continue") emitBlock(ending.reason);
+  if (ending.kind === "notice") {
+    fs.writeSync(1, JSON.stringify({ systemMessage: ending.text }));
+    appendNotice(sid, `the reproduction result reached the user as a notice: ${ending.why}`);
+  }
+}
+
 function main() {
   const { judgeUntil, workUntil } = stopBudget();
   const r = readHookInput();
@@ -72,6 +83,7 @@ function main() {
     fs.writeSync(1, JSON.stringify({ systemMessage: ending.text }));
     appendNotice(sid, `${pending.member || "an approval"} waits without its dialog: ${ending.why}`);
   }
+  if (ending.kind === "quiet") endWebMergeWait(sid, input.last_assistant_message, workUntil);
   process.exit(0);
 }
 

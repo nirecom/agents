@@ -50,12 +50,12 @@ function forgeRepo(label, url) {
   for (const a of [["init", "-q"], ["config", "core.hooksPath", "/dev/null"], ["remote", "add", "origin", url]]) realSpawn("git", a, { cwd: dir });
   return dir;
 }
-// forgeSpawn(answer) -> recorder: git passes through to real git; gh / glab are answered by answer(cmd, args).
+// forgeSpawn(answer) -> recorder: git passes through to real git; gh / glab are answered by answer(cmd, args, opts).
 function forgeSpawn(answer) {
   const fn = (cmd, args, opts) => {
     const c = { cmd, args: args || [], opts: opts || {} };
     fn.calls.push(c);
-    return base(c) === "git" ? realSpawn(cmd, args, Object.assign({ encoding: "utf8" }, opts)) : answer(base(c), c.args);
+    return base(c) === "git" ? realSpawn(cmd, args, Object.assign({ encoding: "utf8" }, opts)) : answer(base(c), c.args, c.opts);
   };
   fn.calls = [];
   fn.forge = () => fn.calls.filter((c) => base(c) !== "git");
@@ -97,6 +97,7 @@ test("PR2 github createPullRequest: gh pr create, each value a separate arg, URL
   for (const [flag, v] of [["--head", REQ.branch], ["--base", "main"], ["--title", NASTY.title], ["--body", NASTY.body]]) {
     assert.strictEqual(c.args[c.args.indexOf(flag) + 1], v, `${flag} in ${argv(c)}`);
   }
+  assert.strictEqual(c.opts.cwd, repo, "gh takes the target repository from its cwd");
   noShell(sp);
   assert.deepStrictEqual(r, { number: 42, url: "https://github.com/o/r/pull/42" });
 });
@@ -126,6 +127,7 @@ test("PR3 gitlab createPullRequest: glab api merge_requests, -f key=value args, 
   assert.strictEqual(extra, undefined, sp.forge().map(argv).join(" | "));
   assert.deepStrictEqual([base(c), c.args[0]], ["glab", "api"]);
   assert.ok(c.args.some((a) => /^projects\/g%2Fp\/merge_requests$/.test(a)), argv(c));
+  assert.match(argv(c), /--hostname gitlab\.com(\s|$)/);
   for (const [k, v] of [["source_branch", REQ.branch], ["target_branch", "main"], ["title", NASTY.title], ["description", NASTY.body]]) {
     assert.ok(hasArg(c, k, v), `${k} in ${argv(c)}`);
   }
@@ -138,7 +140,7 @@ test("PR3 gitlab openPullRequestForBranch: state=opened and source_branch=<b>; [
   const sp = forgeSpawn(() => ({ status: 0, stdout: JSON.stringify([{ iid: 3, web_url: "https://gitlab.com/g/p/-/merge_requests/3" }]) }));
   assert.deepStrictEqual(codehostGitlab.openPullRequestForBranch(repo, REQ.branch, OPTS(sp)), { number: 3, url: "https://gitlab.com/g/p/-/merge_requests/3" });
   const q = sp.forge().map(argv).join(" ");
-  for (const re of [/^glab api /, /state=opened/, /source_branch=audit-test-debt(\/|%2F)local/]) assert.match(q, re);
+  for (const re of [/^glab api /, /--hostname gitlab\.com(\s|$)/, /projects\/g%2Fp\/merge_requests/, /state=opened/, /source_branch=audit-test-debt(\/|%2F)local/]) assert.match(q, re);
   noShell(sp);
   assert.strictEqual(codehostGitlab.openPullRequestForBranch(repo, REQ.branch, OPTS(forgeSpawn(() => ({ status: 0, stdout: "[]" })))), null);
   assert.strictEqual(codehostGitlab.openPullRequestForBranch(repo, REQ.branch, OPTS(forgeSpawn(() => ({ status: 1, stdout: "" })))), null);
@@ -237,5 +239,171 @@ test("PR6 gitlab-pr: an answer without a positive iid and a web_url, or non-JSON
   }
   assert.deepStrictEqual(create(JSON.stringify({ iid: "8", web_url: "https://gitlab.com/g/p/-/merge_requests/8" })),
     { number: 8, url: "https://gitlab.com/g/p/-/merge_requests/8" }, "a numeric-string iid is read as its number");
+});
+caseEnd();
+
+// --- #3229: the PR body of the current branch, read and updated for the disclosure line ---
+const HOSTS = { github: ["hooks/lib/forge/github.js", "codehostGithub"], gitlab: ["hooks/lib/forge/gitlab.js", "codehostGitlab"],
+  stub: ["hooks/lib/forge/stub.js", "codehostStub"] };
+function hostFn(kind, name) {
+  const [rel, key] = HOSTS[kind];
+  const f = mod(rel)[key][name];
+  if (typeof f !== "function") throw new Error(`NOT YET IMPLEMENTED: ${key}.${name}`);
+  return f;
+}
+const readBody = (kind, repo, sp) => hostFn(kind, "pullRequestBodyForBranch")(repo, OPTS(sp));
+const writeBody = (kind, repo, number, text, sp) => hostFn(kind, "updatePullRequestBody")(repo, number, text, OPTS(sp));
+const ok = (v) => ({ status: 0, stdout: typeof v === "string" ? v : JSON.stringify(v), stderr: "" });
+// isError(r, label): the third result, and only that one, with a reason a person can read.
+function isError(r, label) {
+  assert.ok(r && typeof r.error === "string" && r.error.length > 0, `${label}: ${JSON.stringify(r)}`);
+  assert.ok(!r.none && !r.pr && !r.ok, `${label}: one result only: ${JSON.stringify(r)}`);
+}
+function onBranch(label, url, branch) {
+  const dir = forgeRepo(label, url);
+  realSpawn("git", ["symbolic-ref", "HEAD", `refs/heads/${branch}`], { cwd: dir });
+  return dir;
+}
+const GL_URL = "https://gitlab.com/g/p.git";
+const BRANCH = "fix/3229-body";
+const MR = (o) => Object.assign({ iid: 7, state: "opened", description: "body text\n", updated_at: "2026-12-01T00:00:00Z",
+  source_branch: BRANCH, web_url: "https://gitlab.com/g/p/-/merge_requests/7" }, o);
+const isOpenQuery = (args) => /state=opened/.test(args.join(" "));
+const BODY = "## Summary\n\n- Unverified reproduction: \"no\" $(touch pwned) ; `x`\n\u65E5\u672C\u8A9E\n";
+// MRs of another branch, newer than every MR of BRANCH: a query that drops source_branch picks these up.
+const OTHER_OPEN = MR({ iid: 20, source_branch: "other", description: "other open", updated_at: "2026-12-21T00:00:00Z" });
+const otherDone = (state) => MR({ iid: 9, state, source_branch: "other", description: "other done", updated_at: "2026-12-20T00:00:00Z" });
+// gitlabAnswer(rows) -> the MR list of gitlab.com g/p: like GitLab, it narrows by branch and state, orders by
+// updated_at, and cuts the page only as the query asks; another host, project or endpoint is a 404.
+const gitlabAnswer = (rows) => (cmd, args) => {
+  const q = args.join(" ");
+  const param = (k) => { const m = new RegExp(`(?:^|[?&\\s])${k}=([^&\\s]+)`).exec(q); return m ? decodeURIComponent(m[1]) : null; };
+  const host = args.includes("--hostname") ? args[args.indexOf("--hostname") + 1] : "gitlab.com";
+  if (cmd !== "glab" || args[0] !== "api" || host !== "gitlab.com" || !args.some((a) => /^\/?projects\/g%2Fp\/merge_requests(\?|$)/.test(a))) {
+    return { status: 1, stdout: "", stderr: "404 Not Found" };
+  }
+  const [branch, state, order] = [param("source_branch"), param("state"), param("order_by")];
+  const found = rows.filter((r) => (!branch || r.source_branch === branch) && (!state || state === "all" || r.state === state));
+  if (order === "updated_at") found.sort((a, b) => b.updated_at.localeCompare(a.updated_at) * (param("sort") === "asc" ? -1 : 1));
+  return ok(found.slice(0, Number(param("per_page")) || 20));
+};
+// ghView(repo, pr) -> `gh pr view`: the PR of the branch checked out in cwd, with the requested fields only;
+// another cwd, --repo or a selector other than BRANCH names another PR (99).
+const ghView = (repo, pr) => (_c, args, opts) => {
+  const sel = args[2] && !args[2].startsWith("-") ? args[2] : BRANCH;
+  const own = opts.cwd === repo && sel === BRANCH && !args.includes("--repo") && !args.includes("-R");
+  const from = own ? pr : { state: "OPEN", body: "another PR", number: 99 };
+  const fields = String(args[args.indexOf("--json") + 1]).split(",");
+  return ok(Object.fromEntries(fields.filter((f) => f in from).map((f) => [f, from[f]])));
+};
+
+caseBegin("github-pr-body-read-and-update", "hooks/lib/forge/github-pr.js");
+test("PR7 github pullRequestBodyForBranch: the PR as gh states it, none without a PR, error otherwise", () => {
+  const repo = onBranch("gh-body", "https://github.com/o/r.git", BRANCH);
+  for (const state of ["OPEN", "CLOSED", "MERGED"]) {
+    const sp = forgeSpawn(ghView(repo, { state, body: "b\n", number: 12 }));
+    assert.deepStrictEqual(readBody("github", repo, sp), { pr: { state, body: "b\n", number: 12 } }, state);
+    assert.deepStrictEqual([base(sp.forge()[0]), ...sp.forge()[0].args.slice(0, 2)], ["gh", "pr", "view"]);
+    assert.strictEqual(sp.forge()[0].opts.cwd, repo);
+    noShell(sp);
+  }
+  for (const msg of ['no pull requests found for branch "x"', 'no open pull requests found for branch "x"']) {
+    assert.deepStrictEqual(readBody("github", repo, forgeSpawn(() => ({ status: 1, stdout: "", stderr: msg }))), { none: true }, msg);
+  }
+  for (const [label, answer] of [["auth failure", () => ({ status: 1, stdout: "", stderr: "HTTP 401" })],
+    ["not JSON", () => ok("{oops")], ["spawn error", () => ({ error: new Error("ENOENT"), status: null, stdout: "" })],
+    ["body not a string", () => ok({ state: "OPEN", body: 5, number: 12 })],
+    ["throwing spawn", () => { throw new Error("boom"); }]]) isError(readBody("github", repo, forgeSpawn(answer)), label);
+});
+test("PR7 github updatePullRequestBody: gh pr edit reads the body from stdin; a failure is an error", () => {
+  const repo = forgeRepo("gh-edit", "https://github.com/o/r.git");
+  const sp = forgeSpawn(() => ok("https://github.com/o/r/pull/12\n"));
+  assert.deepStrictEqual(writeBody("github", repo, 12, BODY, sp), { ok: true });
+  const [c, extra] = sp.forge();
+  assert.strictEqual(extra, undefined, "one call");
+  assert.deepStrictEqual([base(c), ...c.args], ["gh", "pr", "edit", "12", "--body-file", "-"]);
+  assert.strictEqual(c.opts.cwd, repo, "PR 12 of this repository, not of the caller's cwd");
+  assert.strictEqual(String(c.opts.input), BODY, "the body goes to stdin");
+  noShell(sp);
+  isError(writeBody("github", repo, 12, BODY, forgeSpawn(() => ({ status: 1, stdout: "", stderr: "denied" }))), "edit failed");
+  isError(writeBody("github", repo, 12, BODY, forgeSpawn(() => { throw new Error("boom"); })), "throwing spawn");
+});
+caseEnd();
+
+caseBegin("gitlab-mr-body-read", "hooks/lib/forge/gitlab-pr.js");
+test("PR8 gitlab pullRequestBodyForBranch: one open MR of the current branch, state in gh's words", () => {
+  const repo = onBranch("gl-body", GL_URL, BRANCH);
+  const done = MR({ iid: 6, state: "merged", description: "done", updated_at: "2026-12-10T00:00:00Z" });
+  const sp = forgeSpawn(gitlabAnswer([OTHER_OPEN, done, MR()]));
+  assert.deepStrictEqual(readBody("gitlab", repo, sp), { pr: { state: "OPEN", body: "body text\n", number: 7 } });
+  const q = argv(sp.forge()[0]);
+  for (const re of [/^glab api /, /--hostname gitlab\.com/, /projects\/g%2Fp\/merge_requests/, /state=opened/, /source_branch=fix(\/|%2F)3229-body/]) assert.match(q, re);
+  assert.ok(!/--method|-X /.test(q), `a read only: ${q}`);
+  noShell(sp);
+  assert.deepStrictEqual(readBody("gitlab", repo, forgeSpawn(gitlabAnswer([OTHER_OPEN, MR({ description: null })]))), { pr: { state: "OPEN", body: "", number: 7 } }, "null description");
+});
+test("PR8 gitlab: no open MR -> the last updated closed / merged one; none at all -> none", () => {
+  const repo = onBranch("gl-closed", GL_URL, BRANCH);
+  const old = MR({ iid: 3, state: "closed", description: "old", updated_at: "2026-11-01T00:00:00Z" });
+  const late = (state) => MR({ iid: 5, state, description: "late", updated_at: "2026-12-05T00:00:00Z" });
+  for (const [state, want] of [["closed", "CLOSED"], ["merged", "MERGED"]]) {
+    for (const rows of [[old, late(state)], [late(state), old]]) {
+      const sp = forgeSpawn(gitlabAnswer([otherDone(state), OTHER_OPEN, ...rows]));
+      assert.deepStrictEqual(readBody("gitlab", repo, sp), { pr: { state: want, body: "late", number: 5 } }, state);
+    }
+  }
+  assert.deepStrictEqual(readBody("gitlab", repo, forgeSpawn(gitlabAnswer([]))), { none: true });
+  assert.deepStrictEqual(readBody("gitlab", repo, forgeSpawn(gitlabAnswer([OTHER_OPEN, otherDone("closed"), otherDone("merged")]))),
+    { none: true }, "MRs of another branch only");
+});
+test("PR8 gitlab: two open MRs, an unusable answer, a glab failure -> error", () => {
+  const repo = onBranch("gl-errors", GL_URL, BRANCH);
+  for (const [label, answer] of [["two open MRs", gitlabAnswer([MR(), MR({ iid: 8 })])], ["description a number", () => ok([MR({ description: 5 })])],
+    ["not JSON", () => ok("[oops")], ["an object, not a list", () => ok({ message: "404" })],
+    ["glab failed", () => ({ status: 1, stdout: "[]", stderr: "401 Unauthorized" })],
+    ["second read failed", (_c, args) => (isOpenQuery(args) ? ok([]) : { status: 1, stdout: "", stderr: "502" })],
+    ["glab missing", () => ({ error: new Error("ENOENT"), status: null, stdout: "" })],
+    ["throwing spawn", () => { throw new Error("boom"); }]]) isError(readBody("gitlab", repo, forgeSpawn(answer)), label);
+});
+test("PR8 gitlab: a detached HEAD or an origin that is not GitLab -> error with 0 glab calls", () => {
+  const detached = onBranch("gl-detached", GL_URL, BRANCH);
+  const id = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+  realSpawn("git", [...id, "commit", "-q", "--allow-empty", "--no-verify", "-m", "c"], { cwd: detached });
+  realSpawn("git", ["checkout", "-q", "--detach"], { cwd: detached });
+  for (const [label, repo] of [["detached", detached], ["github origin", onBranch("gl-body-gh", "https://github.com/o/r.git", BRANCH)]]) {
+    const sp = forgeSpawn(() => ok([MR()]));
+    isError(readBody("gitlab", repo, sp), label);
+    assert.deepStrictEqual(sp.forge(), [], `${label}: glab ran`);
+  }
+});
+caseEnd();
+
+caseBegin("gitlab-mr-body-update", "hooks/lib/forge/gitlab-pr.js");
+test("PR9 gitlab updatePullRequestBody: PUT with the description on stdin, never in argv", () => {
+  const repo = onBranch("gl-put", GL_URL, BRANCH);
+  const sp = forgeSpawn(() => ok(MR({ description: BODY })));
+  assert.deepStrictEqual(writeBody("gitlab", repo, 7, BODY, sp), { ok: true });
+  const [c, extra] = sp.forge();
+  assert.strictEqual(extra, undefined, "one call");
+  const q = argv(c);
+  for (const re of [/^glab api /, /--hostname gitlab\.com/, /--method PUT/, /--input -/, /projects\/g%2Fp\/merge_requests\/7(\s|$)/]) assert.match(q, re);
+  assert.ok(!/Unverified reproduction|pwned/.test(q), `the body is not in argv: ${q}`);
+  assert.deepStrictEqual(JSON.parse(String(c.opts.input)), { description: BODY });
+  noShell(sp);
+});
+test("PR9 gitlab updatePullRequestBody: any answer but the same iid is an error", () => {
+  const repo = onBranch("gl-put-bad", GL_URL, BRANCH);
+  for (const [label, answer] of [["another iid", () => ok(MR({ iid: 8 }))], ["no iid", () => ok({})], ["not JSON", () => ok("oops")],
+    ["glab failed", () => ({ status: 1, stdout: JSON.stringify(MR()), stderr: "403" })],
+    ["throwing spawn", () => { throw new Error("boom"); }]]) isError(writeBody("gitlab", repo, 7, BODY, forgeSpawn(answer)), label);
+});
+caseEnd();
+
+caseBegin("stub-pr-body-functions-answer-error", "hooks/lib/forge/stub.js");
+test("PR10 stub pullRequestBodyForBranch and updatePullRequestBody -> error, 0 spawns", () => {
+  const [repo, sp] = [forgeRepo("stub-body", "https://example.org/a/b.git"), forgeSpawn(() => ok("x"))];
+  isError(readBody("stub", repo, sp), "read");
+  isError(writeBody("stub", repo, 1, "b", sp), "update");
+  assert.strictEqual(sp.calls.length, 0);
 });
 caseEnd();

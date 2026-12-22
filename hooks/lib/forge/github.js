@@ -168,9 +168,11 @@ const codehostGithub = {
       return ms.unknownMergeState("gh answered malformed JSON");
     }
   },
-  // The test debt audit's ledger-update PR (#2488): github-pr.js owns both.
+  // The test debt audit's ledger-update PR (#2488) and the PR body (#3229): github-pr.js owns them.
   createPullRequest(repoDir, req, opts) { return require("./github-pr").createPullRequest(repoDir, req, opts); },
   openPullRequestForBranch(repoDir, branch, opts) { return require("./github-pr").openPullRequestForBranch(repoDir, branch, opts); },
+  pullRequestBodyForBranch(repoDir, opts) { return require("./github-pr").pullRequestBodyForBranch(repoDir, opts); },
+  updatePullRequestBody(repoDir, number, body, opts) { return require("./github-pr").updatePullRequestBody(repoDir, number, body, opts); },
   // gitHttpsAccess(remoteUrl) -> {httpsUrl, credentialBase, helper} | null: the HTTPS origin and gh's credential
   // helper the test debt audit's git uses instead of SSH (#2488). Pure: no spawn.
   gitHttpsAccess(remoteUrl) {

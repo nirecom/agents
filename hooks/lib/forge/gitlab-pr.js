@@ -3,6 +3,11 @@
 // opens its ledger-update PR through these). The project comes from repoDir's origin; glab api runs
 // without a shell, each value one argv element. Both answer {number, url} or null and never throw;
 // opts = {timeoutMs, projectRoot, spawnSync}.
+// The MR body pair (#3229: the waiver disclosure) answers {error} instead of null, so its caller can
+// tell "no MR" from "glab failed".
+
+const MR_STATES = new Map([["opened", "OPEN"], ["merged", "MERGED"], ["closed", "CLOSED"], ["locked", "CLOSED"]]);
+const BODY_UNREADABLE = "the PR body could not be read";
 
 function timeoutOf(opts) {
   const t = opts && Number(opts.timeoutMs);
@@ -71,4 +76,72 @@ function openPullRequestForBranch(repoDir, branch, opts) {
   }
 }
 
-module.exports = { createPullRequest, openPullRequestForBranch };
+// glabApi(repoDir, t, args, opts, input) -> {data} | {error}.
+function glabApi(repoDir, t, args, opts, input) {
+  const io = { cwd: repoDir, encoding: "utf8", timeout: timeoutOf(opts), windowsHide: true };
+  if (input !== undefined) io.input = input;
+  let r;
+  try { r = spawnOf(opts)("glab", ["api", "--hostname", t.hostArg, ...args], io); } catch (e) { r = { error: e }; }
+  if (!r || r.error) return { error: `glab could not run: ${(r && r.error && r.error.message) || "no result"}` };
+  if (r.status !== 0) return { error: String(r.stderr || "").trim().split("\n")[0].trim() || `glab exit ${r.status}` };
+  try {
+    return { data: JSON.parse(String(r.stdout || "").trim()) };
+  } catch {
+    return { error: BODY_UNREADABLE };
+  }
+}
+
+const NO_TARGET = { error: "the GitLab project of the origin remote could not be resolved" };
+
+function safeTarget(repoDir, opts) {
+  try { return target(repoDir, opts); } catch { return null; }
+}
+
+function currentBranch(repoDir, opts) {
+  try {
+    const r = spawnOf(opts)("git", ["symbolic-ref", "--short", "HEAD"],
+      { cwd: repoDir, encoding: "utf8", timeout: timeoutOf(opts), windowsHide: true });
+    return r && !r.error && r.status === 0 ? String(r.stdout || "").trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+function bodyOf(mr) {
+  const number = mr && typeof mr === "object" ? Number(mr.iid) : NaN;
+  const state = mr && MR_STATES.get(String(mr.state || "").toLowerCase());
+  const body = mr && mr.description === null ? "" : mr && mr.description;
+  if (!Number.isInteger(number) || number <= 0 || !state || typeof body !== "string") return { error: BODY_UNREADABLE };
+  return { pr: { state, body, number } };
+}
+
+// pullRequestBodyForBranch(repoDir, opts) -> {none: true} | {pr: {state, body, number}} | {error}, for the
+// MR of the branch checked out in repoDir: its opened one, else the one updated last.
+function pullRequestBodyForBranch(repoDir, opts) {
+  const t = safeTarget(repoDir, opts);
+  if (!t) return NO_TARGET;
+  const branch = currentBranch(repoDir, opts);
+  if (!branch) return { error: "no branch is checked out" };
+  const source = `source_branch=${encodeURIComponent(branch)}`;
+  const opened = glabApi(repoDir, t, [`${t.endpoint}?state=opened&${source}`], opts);
+  if (opened.error) return opened;
+  if (!Array.isArray(opened.data)) return { error: BODY_UNREADABLE };
+  if (opened.data.length > 1) return { error: "more than one open merge request has this source branch" };
+  if (opened.data.length === 1) return bodyOf(opened.data[0]);
+  const past = glabApi(repoDir, t, [`${t.endpoint}?${source}&order_by=updated_at&sort=desc`], opts);
+  if (past.error) return past;
+  if (!Array.isArray(past.data)) return { error: BODY_UNREADABLE };
+  return past.data.length === 0 ? { none: true } : bodyOf(past.data[0]);
+}
+
+// updatePullRequestBody(repoDir, number, body, opts) -> {ok: true} | {error}: replaces the whole description.
+function updatePullRequestBody(repoDir, number, body, opts) {
+  if (!Number.isInteger(number) || number <= 0) return { error: "the merge request number is not valid" };
+  const t = safeTarget(repoDir, opts);
+  if (!t) return NO_TARGET;
+  const r = glabApi(repoDir, t, ["--method", "PUT", "--input", "-", `${t.endpoint}/${number}`], opts, JSON.stringify({ description: body }));
+  if (r.error) return r;
+  return r.data && Number(r.data.iid) === number ? { ok: true } : { error: "glab answered for another merge request" };
+}
+
+module.exports = { createPullRequest, openPullRequestForBranch, pullRequestBodyForBranch, updatePullRequestBody };

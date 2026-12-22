@@ -2,11 +2,14 @@
 // hooks/confirm-checkpoint/user-verified.js — the USER_VERIFIED check of confirm-checkpoint.js: the
 // release dialog opens only for the PR head the Stop hook asked the echo for. Fail-closed: a forge
 // failure or any check it cannot complete denies and points at bin/pr-link. A delivery with no PR
-// (direct push, bootstrap) and a suspended workflow skip the check.
+// (direct push, bootstrap) and a suspended workflow skip the check. On every path a bug fix also shows
+// its reproduction result beside the dialog; one that cannot be read denies unless the workflow is
+// suspended (#3229).
 
 const { spawnSync } = require("child_process");
 
 const MEMBER = "user_verification";
+const UNREADABLE = "reproduction-unreadable";
 
 function deny(cause, shown) {
   let reason;
@@ -15,6 +18,30 @@ function deny(cause, shown) {
   } catch (_) {
     reason = `[confirm-plan] USER_VERIFIED denied (${cause}): present the release PR again (bin/pr-link --session <sid>) and close the turn.`;
   }
+  writeDeny(reason);
+}
+
+// denyUnreadable(sid, why) -> never returns: the deny whose exits settle the reproduction, not the PR.
+function denyUnreadable(sid, why) {
+  recordDenyFinding(sid, UNREADABLE, "the reproduction result must be recorded or waived");
+  const exits = [
+    `[confirm-plan] USER_VERIFIED denied (${UNREADABLE}): ${why}`,
+    "The user would approve this bug fix without seeing how its reproduction ended. Settle it, then ask for the release again:",
+    `- Record the post-fix run: \`reproduction-evidence run --session ${sid} --script <path>\`.`,
+    "- Or waive it: ask with AskUserQuestion (metadata.source=reproduction-evidence.waive), echo " +
+      `<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: <reason>>>, then run \`reproduction-evidence disclose --session ${sid}\`.`,
+  ];
+  let noExitWorks = true;
+  try { noExitWorks = why === require("../lib/reproduction-result").STATE_UNREADABLE; } catch (_) { /* a broken reader fails both exits too */ }
+  if (noExitWorks) {
+    exits.push("- When the state file cannot be repaired, both exits above fail: run /enforce-workflow-off.");
+  }
+  let reason = exits.join("\n");
+  try { reason = require("../lib/conv-lang").withConvLang(reason); } catch (_) { /* the bare reason still guides */ }
+  writeDeny(reason);
+}
+
+function writeDeny(reason) {
   process.stdout.write(JSON.stringify({
     decision: "block",
     reason,
@@ -23,12 +50,12 @@ function deny(cause, shown) {
   process.exit(0);
 }
 
-function recordDenyFinding(sid, cause) {
+function recordDenyFinding(sid, cause, next) {
   if (!sid) return;
   try {
     require("../lib/supervisor-state-writer").appendFinding(sid, {
       categories: ["workflow"], severity: "notice", reporter: "confirm-checkpoint",
-      detail: `confirm-checkpoint: USER_VERIFIED denied (${cause}) — the release PR must be presented again`,
+      detail: `confirm-checkpoint: USER_VERIFIED denied (${cause}) — ${next || "the release PR must be presented again"}`,
     });
   } catch (_) { /* the finding is advisory */ }
 }
@@ -77,8 +104,27 @@ function settledElsewhere(sid, cwd) {
   return require("../workflow-gate/user-verified-pm-review").checkUserVerifiedPmReview(sid, cwd).ok === true;
 }
 
-// judge(sid, cwd) -> {head} (open the dialog) | {silent: true} | {cause, shown}.
-function judge(sid, cwd) {
+// reproductionOf(sid) -> the result to show beside the dialog; without a session judge() denies on its own.
+function reproductionOf(sid) {
+  if (!sid) return { kind: "not-required", line: "", why: "" };
+  try {
+    return require("../lib/reproduction-result").resultOf(sid);
+  } catch (_) {
+    return { kind: "unreadable", line: "", why: "the reproduction result cannot be read" };
+  }
+}
+
+function suspended(sid) {
+  try {
+    return require("../lib/presentation-pending").isSuspended(sid) === true;
+  } catch (_) {
+    return false;
+  }
+}
+
+// judge(sid, cwd, result) -> {head} (open the dialog) | {silent: true} | {cause, shown}. The result is
+// judged before enterDialog, which spends the one echo the Stop hook asked for.
+function judge(sid, cwd, result) {
   if (!sid) return { cause: "unverifiable-session" };
   const head = require("../lib/pr-link").readHead(cwd);
   if (require("../lib/presentation-pending").isSuspended(sid)) return { head: head.ok ? head : null };
@@ -88,6 +134,7 @@ function judge(sid, cwd) {
   const unasked = gate.presentedCause(sid, MEMBER, head.headSha);
   if (unasked) return { cause: unasked, shown };
   if (!settledElsewhere(sid, cwd)) return { silent: true };
+  if (result && result.kind === "unreadable") return { cause: UNREADABLE };
   const cause = gate.enterDialog(sid, MEMBER, head.headSha);
   return cause ? { cause, shown } : { head };
 }
@@ -108,24 +155,30 @@ function handleUserVerified({ input, sid }) {
     const staged = stagedFiles(cwd);
     return [`[user-verified] staged=${staged.length}`].concat(staged.map((f) => `[user-verified] staged-file=${f}`));
   };
+  const result = reproductionOf(sid);
+  const emitDialog = (lines, ctx) => (result.kind === "shown"
+    ? emitContext(lines.concat([`[user-verified] ${result.line}`]), `${ctx}\nThe post-fix reproduction run of this bug fix ended as:\n${result.line}`)
+    : emitContext(lines, ctx));
   if (sid && deliversWithoutPr(sid, cwd)) {
-    emitContext(stagedLines(), "The release dialog approves a direct push; no PR is presented on this path.");
+    if (result.kind === "unreadable" && !suspended(sid)) denyUnreadable(sid, result.why);
+    emitDialog(stagedLines(), "The release dialog approves a direct push; no PR is presented on this path.");
   }
   let verdict;
   try {
-    verdict = judge(sid, cwd);
+    verdict = judge(sid, cwd, result);
   } catch (_) {
     verdict = { cause: "check-threw" };
   }
   if (verdict.silent) process.exit(0);
+  if (verdict.cause === UNREADABLE) denyUnreadable(sid, result.why);
   if (verdict.cause) {
     recordDenyFinding(sid, verdict.cause);
     deny(verdict.cause, verdict.shown);
   }
   const { head } = verdict;
   // Facts only: the dialog itself carries the Allow/Deny choice.
-  if (!head) emitContext(stagedLines(), "The workflow is suspended; the release dialog opens without a PR check.");
-  emitContext(stagedLines().concat([`[user-verified] pr=${head.url} (#${head.number} ${head.headSha.slice(0, 7)})`]),
+  if (!head) emitDialog(stagedLines(), "The workflow is suspended; the release dialog opens without a PR check.");
+  emitDialog(stagedLines().concat([`[user-verified] pr=${head.url} (#${head.number} ${head.headSha.slice(0, 7)})`]),
     `The release dialog shows this PR head:\n${lineOf(head)}`);
 }
 

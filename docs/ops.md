@@ -182,6 +182,12 @@ the merge. If the PR number at merge time differs from the approved one, `/merge
 `/get-release-approval` is re-run. The merge gate still blocks any merge or protected-branch push
 until `user_verification` is complete.
 
+A bug fix also needs its reproduction result here (#3229). `bin/workflow/reproduction-evidence run`
+takes a script that exits 0 when the bug no longer reproduces and non-zero when it still does. Release
+stays blocked until an exit-0 run of the current code is recorded, or you approve a waiver, which is
+written into the PR body (GitHub and GitLab). The result is shown beside the USER_VERIFIED dialog, or
+before you merge on the web.
+
 ### `AUTO_MERGE_PR=off` — you merge on the web
 
 Applies only to pull_request delivery (`ENFORCE_WORKTREE=on`); the value is fixed for the session

@@ -41,6 +41,14 @@ const PEND = lib("hooks/lib/presentation-pending.js");
 const AUDIT = lib("hooks/workflow-gate/user-verified-audit.js");
 const PM = lib("hooks/workflow-gate/user-verified-pm-review.js");
 const { resolveInputCwd } = lib("hooks/lib/resolve-cwd.js");
+// #3229: these sessions are not bug fixes. The state they read is stubbed, so the signal is given as the judgement;
+// the reproduction result itself is covered in feature-2935-approval-echo-retry.js.
+const RESULT_LIB = "hooks/lib/reproduction-result.js";
+const RESULT = fs.existsSync(path.join(ROOT, RESULT_LIB)) ? lib(RESULT_LIB) : {};
+const realResultOf = RESULT.resultOf;
+let asked = null; // the session handle() runs for; a result asked for another one refuses the dialog
+RESULT.resultOf = (s) => (s === asked ? { kind: "not-required", line: "", key: "", why: "" }
+  : { kind: "unreadable", line: "", key: "", why: `asked for ${s}, not ${asked}` });
 
 const SHOWN = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -58,6 +66,7 @@ function withStubs(stubs, fn) {
 // handle(input, s) -> {code, json}: handleUserVerified with process.exit and stdout captured. As with
 // the real exit, nothing written after the first exit counts (a caller's catch cannot write again).
 function handle(input, s) {
+  asked = s;
   const exit = process.exit;
   const write = process.stdout.write;
   let out = "";
@@ -140,6 +149,17 @@ test("readState throws + the head as shown: the dialog with the pr= line of that
   const r = withStubs(DELIVERY["readState throws"].concat(pc.stubs), () => handle(inputOf(s), s));
   assert.ok(!r.denied && r.code === 0, JSON.stringify(r.json));
   assert.ok(r.msg.includes(`[user-verified] pr=${URL} (#77 ${SHOWN.slice(0, 7)})`), r.msg);
+});
+test("#3229 readState throws, the result read for real: denied (reproduction-unreadable), /enforce-workflow-off named last", () => {
+  assert.equal(typeof realResultOf, "function", `NOT YET IMPLEMENTED: ${RESULT_LIB}`);
+  const s = sid();
+  const pc = prCheck(s, headAt(SHOWN));
+  const stubs = DELIVERY["readState throws"].concat(pc.stubs, [[RESULT, "resultOf", realResultOf]]);
+  const r = withStubs(stubs, () => handle(inputOf(s), s));
+  assert.ok(r.denied && /reproduction-unreadable/.test(r.reason), JSON.stringify(r.json));
+  const at = ["reproduction-evidence run", "WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED", "/enforce-workflow-off"].map((w) => r.reason.indexOf(w));
+  assert.ok(at[0] >= 0 && at[0] < at[1] && at[1] < at[2], `the ways out in order: ${r.reason}`);
+  assert.equal(stageOf(s), PST.STAGES.SENTINEL_ASKED, "the presentation is not used up");
 });
 caseEnd();
 

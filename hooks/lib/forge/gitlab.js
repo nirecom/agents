@@ -246,9 +246,11 @@ const codehostGitlab = {
       return ms.unknownMergeState("glab answered malformed JSON");
     }
   },
-  // The test debt audit's ledger-update MR (#2488): gitlab-pr.js owns both.
+  // The test debt audit's ledger-update MR (#2488) and the MR body (#3229): gitlab-pr.js owns them.
   createPullRequest(repoDir, req, opts) { return require("./gitlab-pr").createPullRequest(repoDir, req, opts); },
   openPullRequestForBranch(repoDir, branch, opts) { return require("./gitlab-pr").openPullRequestForBranch(repoDir, branch, opts); },
+  pullRequestBodyForBranch(repoDir, opts) { return require("./gitlab-pr").pullRequestBodyForBranch(repoDir, opts); },
+  updatePullRequestBody(repoDir, number, body, opts) { return require("./gitlab-pr").updatePullRequestBody(repoDir, number, body, opts); },
   // gitHttpsAccess(remoteUrl, settings?) -> {httpsUrl, credentialBase, helper} | null (#2488): the web host's
   // HTTPS URL (an SSH alias mapped through settings, as repoVisibility does) and glab's credential helper.
   gitHttpsAccess(remoteUrl, settings) {
