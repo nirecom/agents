@@ -11,7 +11,7 @@
 _bulk_run() {
     STDOUT_OUT="$TMP/dvbulk-$1-stdout.txt"
     RC=0
-    run_with_timeout 30 bash "$DISPATCH" --verdict bulk-sub-of --parent 100 --manifest "$MANIFEST" >"$STDOUT_OUT" 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" --verdict bulk-sub-of --parent 100 --manifest "$MANIFEST" >"$STDOUT_OUT" 2>/dev/null || RC=$?
     CREATE_COUNT="$(grep -c "issue create" "$GH_MOCK_ARGS_LOG" 2>/dev/null)" || true
     CREATE_COUNT="${CREATE_COUNT:-0}"
     ATTACH_COUNT="$(grep -c "repos/nirecom/agents/issues/100/sub_issues" "$GH_MOCK_ARGS_LOG" 2>/dev/null)" || true
@@ -66,7 +66,7 @@ case_dv_bulk2() {
     printf 'Second child\tBackground: b\\nChanges: b\n' >> "$MANIFEST"
     STDOUT_OUT="$TMP/dvbulk2-stdout.txt"
     STDERR_OUT="$TMP/dvbulk2-stderr.txt"
-    run_with_timeout 30 bash "$DISPATCH" --verdict bulk-sub-of --parent 100 --manifest "$MANIFEST" >"$STDOUT_OUT" 2>"$STDERR_OUT" || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" --verdict bulk-sub-of --parent 100 --manifest "$MANIFEST" >"$STDOUT_OUT" 2>"$STDERR_OUT" || RC=$?
     if [[ "$RC" -eq 1 ]] \
        && grep -qE "^https://github.com/.+/issues/400$" "$STDOUT_OUT" 2>/dev/null \
        && grep -qiE "retry|sub_issue_id|sub_issues" "$STDERR_OUT" 2>/dev/null; then
@@ -85,7 +85,7 @@ case_dv_bulk3() {
         fail "DV-BULK3: dispatch script missing — RED until implementation"; return 0
     fi
     setup_mock
-    run_with_timeout 30 bash "$DISPATCH" --verdict bulk-sub-of --parent 100 >/dev/null 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" --verdict bulk-sub-of --parent 100 >/dev/null 2>/dev/null || RC=$?
     if [[ "$RC" -eq 2 ]]; then
         pass "DV-BULK3: bulk-sub-of without --manifest → exit 2"
     else
@@ -104,7 +104,7 @@ case_dv_bulk4() {
     setup_mock
     MANIFEST="$TMP/bulk4-manifest.tsv"
     printf 'Only child\tBackground: a\\nChanges: a\n' > "$MANIFEST"
-    run_with_timeout 30 bash "$DISPATCH" --verdict bulk-sub-of --manifest "$MANIFEST" >/dev/null 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" --verdict bulk-sub-of --manifest "$MANIFEST" >/dev/null 2>/dev/null || RC=$?
     if [[ "$RC" -eq 2 ]]; then
         pass "DV-BULK4: bulk-sub-of without --parent → exit 2"
     else
@@ -123,7 +123,7 @@ case_dv_bulk5() {
     setup_mock
     MANIFEST="$TMP/bulk5-empty.tsv"
     : > "$MANIFEST"
-    run_with_timeout 30 bash "$DISPATCH" --verdict bulk-sub-of --parent 100 --manifest "$MANIFEST" >/dev/null 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" --verdict bulk-sub-of --parent 100 --manifest "$MANIFEST" >/dev/null 2>/dev/null || RC=$?
     if [[ "$RC" -eq 2 ]]; then
         pass "DV-BULK5: bulk-sub-of with empty manifest → exit 2"
     else

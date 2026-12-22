@@ -24,6 +24,7 @@ TMPROOT="$(make_tmp)"
 readonly TMPROOT
 trap 'rm -rf "$TMPROOT"' EXIT
 harness_isolate "$TMPROOT"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPROOT/transcripts"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR" "$TMPROOT/neutral" "$TMPROOT/mock-bin"
 # An empty Claude config dir: find-peer's name kind never reads the real ~/.claude/sessions.
@@ -93,8 +94,14 @@ posted() { cat "$MOCK_LOG_DIR/posted-body" 2>/dev/null; }
 marker_count() { posted | grep -c '<!-- origin-session: '; }
 last_line() { posted | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1; }
 ERR=""
+# #2831: issue-create.sh files only under an active claim (normally taken by dispatch). Each case
+# claims its own final artifact; target = CASE_N keeps the bytes, hence the claim sha, distinct.
 run_ic() {
     RC=0
+    unset ISSUE_CREATE_CLAIM
+    if ! { ica_write_artifact "$MOCK_LOG_DIR/final.json" example-owner/agents upheld sibling "$CASE_N" && ica_claim "$MOCK_LOG_DIR/final.json"; } 2>"$MOCK_LOG_DIR/claim-err"; then
+        echo "fixture: claim unavailable ($(head -c 200 "$MOCK_LOG_DIR/claim-err"))" >&2
+    fi
     ( cd "$TMPROOT/neutral" && run_with_timeout 60 bash "$CO/bin/github-issues/issue-create.sh" --title "clean title" "$@" ) >"$MOCK_LOG_DIR/out" 2>"$MOCK_LOG_DIR/err" || RC=$?
     ERR="$(head -c 600 "$MOCK_LOG_DIR/err")"
 }

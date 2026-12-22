@@ -58,6 +58,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/supervisor-off-proposal-shim.js` | PreToolUse | Yes | Yes (only when the OFF proposal's target is `worktree`) |
 | `hooks/workflow-gate.js` | PreToolUse | Yes | Yes (skips the unstaged-tracked Gate 1 check AND makes the Tier 3 worktree-entry early gate return `verdict: "dormant"`) |
 | `hooks/enforce-issue-close.js` | PreToolUse | Yes | No |
+| `hooks/enforce-issue-create.js` | PreToolUse | Yes | No |
 | `hooks/confirm-forge-target-ownership.js` | PreToolUse | No | No |
 | `hooks/protect-user-block.js` | PreToolUse | No | No |
 | `hooks/stop-confirm-plan-guard.js` (per check: the approval continue and notice honor WORKFLOW_OFF, through `hooks/lib/presentation-pending.js`; Layer 2 honors neither) | Stop | Partial (continue and notice only) | No |

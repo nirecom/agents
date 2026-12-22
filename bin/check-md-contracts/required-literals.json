@@ -112,8 +112,8 @@
     {
       "id": "supervisor-issue-create-env",
       "md": "agents/supervisor.md",
-      "has": "ISSUE_CREATE_SKILL=1",
-      "src": "bin/github-issues/issue-create.sh"
+      "has": "--final-artifact",
+      "src": "bin/github-issues/issue-create-dispatch.sh"
     },
     { "id": "next-action-cli", "md": ["skills/review-tests/SKILL.md", "skills/review-plan-security/SKILL.md", "skills/make-detail-plan/SKILL.md"], "has": "$AGENTS_MAIN_ROOT/bin/codex-review-loop-next-action" },
     { "id": "next-action-cli-outline", "md": "skills/make-outline-plan/SKILL.md", "has": "codex-review-loop-next-action", "src": "bin/codex-review-loop-next-action", "srcHas": "" },

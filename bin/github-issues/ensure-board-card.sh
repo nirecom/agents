@@ -53,20 +53,24 @@ _ebc_result() {
     exit 0
 }
 
+# Validate --repo format before any use (prevents flag-injection into gh and into the forge URL).
+if [[ -n "$REPO_ARG" ]] && ! [[ "$REPO_ARG" =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]]; then
+    echo "Error: invalid --repo value: $REPO_ARG" >&2
+    exit 2
+fi
+
 # Forge detection (#2308). GitLab Free has no Projects v2 board — status labels
-# are the board and wip-state.sh owns them. Nothing here applies.
-FORGE="$(node "$SCRIPT_DIR/../../bin/detect-forge-type" --repo-dir . --field type 2>/dev/null)"
+# are the board and wip-state.sh owns them. Nothing here applies. A full owner/repo
+# --repo is a github.com slug (#2831), so the cwd's origin does not decide its forge.
+if [[ "$REPO_ARG" == */* ]]; then
+    FORGE="$(node "$SCRIPT_DIR/../../bin/detect-forge-type" --url "https://github.com/$REPO_ARG" --field type 2>/dev/null)"
+else
+    FORGE="$(node "$SCRIPT_DIR/../../bin/detect-forge-type" --repo-dir . --field type 2>/dev/null)"
+fi
 [[ -z "$FORGE" ]] && FORGE="unknown"
 if [[ "$FORGE" == "gitlab" ]]; then
     echo "info: ensure-board-card: GitLab has no Projects v2 board — status labels are managed by wip-state.sh; skipping (exit 0)" >&2
     _ebc_result skipped gitlab
-fi
-
-# Validate --repo format before any use (prevents flag-injection into gh). The
-# charset is GitHub's; gitlab already returned above, so this stays github/unknown.
-if [[ -n "$REPO_ARG" ]] && ! [[ "$REPO_ARG" =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]]; then
-    echo "Error: invalid --repo value: $REPO_ARG" >&2
-    exit 2
 fi
 
 if ! command -v gh >/dev/null 2>&1; then

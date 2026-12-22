@@ -100,6 +100,7 @@ Traced by running each hook on a deny-side and a permitted-side input with every
 | `gate-worktree-notes-lang` | allow-deny hook | あり (with limit) | git (and a forge query) to tell a private repo |
 | `enforce-system-ops`、`block-main-audit-verdict` | allow-deny hook | なし (none) | Pattern match over the command text; no child process, no file scan |
 | `block-memory-direct`、`block-history-direct`、`block-shell-config`、`block-tests-direct`、`block-send-user-file`、`block-pm-state-write` | allow-deny hook | なし (none) | Path and command-text checks plus the session state file; no child process, no file scan |
+| `enforce-issue-create` | allow-deny hook | あり (with limit) | Command-text classification plus a read of the named final artifact and its claim record; no child process |
 | `enforce-issue-close`、`block-subagent-sentinels`、`gate-plan-skip-sentinel`、`gate-plan-skill-advance` | allow-deny hook | なし (none) | Command / skill-name match plus the session state file; no child process, no file scan |
 | `deny-llm-pm-command` | allow-deny hook | なし (none) | Skill-name match against a fixed list only; no state read, no child process |
 | `pre-tool-use-askuser-jev` | allow-deny hook | あり (with limit) | Reads the transcript and the session state file and sends one HTTP call to Jev (its own timeout); git, through the workflow session id resolver. On any error it prints nothing and the dialog reaches the user |

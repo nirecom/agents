@@ -89,16 +89,21 @@ function inScope(target) {
 // to be on the command line: --input, an @file field and a substituted value all
 // hand it over out of band. Only a document the guard can read, and can see is
 // not a mutation, earns passThrough.
-function classifyGraphql(flags, fullText) {
-  if (hasInputFlag(flags)) return inScope(null);
+function graphqlBodyReadable(flags) {
+  if (hasInputFlag(flags)) return false;
   for (const f of flags) {
     if (!f || !PAYLOAD_FIELD_FLAGS.has(f.flag)) continue;
-    if (typeof f.value !== "string") return inScope(null);
+    if (typeof f.value !== "string") return false;
     const eq = f.value.indexOf("=");
     const value = eq < 0 ? "" : f.value.slice(eq + 1);
-    if (value === "" || value[0] === "@") return inScope(null);
-    if (typeof f.raw === "string" && /[$`]/.test(f.raw)) return inScope(null);
+    if (value === "" || value[0] === "@") return false;
+    if (typeof f.raw === "string" && /[$`]/.test(f.raw)) return false;
   }
+  return true;
+}
+
+function classifyGraphql(flags, fullText) {
+  if (!graphqlBodyReadable(flags)) return inScope(null);
   return /\bmutation\b/.test(fullText || "") ? inScope(null) : { scope: "out" };
 }
 
@@ -230,6 +235,8 @@ function unrecognizedWrapperHead(ctx) {
 
 module.exports = {
   ghSubWords,
+  isIssueCreate,
+  graphqlBodyReadable,
   classifyEndpoint,
   ghScopeOf,
   argvHidesForgeWrite,

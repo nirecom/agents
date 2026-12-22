@@ -24,9 +24,8 @@ const { isInSessionScope, collectBashWriteTargets, areAllBashTargetsOutsideSessi
 const { isGitWriteIR } = require("../lib/bash-write-patterns/patterns");
 const { checkUniversalTargetAllow } = require("./universal-target-allow");
 const { classifyGitCWrite, decideGitCWrite } = require("./git-c-write-scope");
-const { buildExtras } = require("./report-extras");
 const { scannableCommandListOf } = require("../lib/scannable-command-list");
-const { hasGhIssueCreate, resolveCrossRepoIssueCreateRoot } = require("./gh-repo-target");
+const { issueCreateShape } = require("./gh-repo-target");
 const { resolveEffectiveTarget, naturalIdentity, decideEffectiveTarget, removePruneArmsAllowed, branchDeleteVerdict, OVERRIDE_LINE } = require("./effective-target");
 
 // #838: from a linked worktree, `git -C <main> worktree remove/prune` is allowed when
@@ -50,7 +49,7 @@ function isLinkedCwdTargetingOwnMain(cmd, cwdRoot) {
 // allow paths when any target hits a protected marker basename, falling
 // through to fail-closed enforcement (same idiom as parseFailure below).
 function handleBashWrite(ctx) {
-  const { toolName, toolInput, _toolCwd, reportContext, sessionCtx } = ctx;
+  const { toolName, toolInput, _toolCwd, sessionCtx } = ctx;
   // #1840: once an unplaceable target is known, every block reason issued here names it and the fix.
   let _notationHint = "";
   const done = (d) => ctx.done(d && d.block && _notationHint ? { ...d, reason: `${d.reason}\n${_notationHint}` } : d);
@@ -163,48 +162,15 @@ function handleBashWrite(ctx) {
   const _effVerdict = decideEffectiveTarget(eff, _allowGate);
   if (_effVerdict) done(_effVerdict.block ? _effVerdict : undefined);
 
-  // isGhWriteIR() classifies the WHOLE command as gh-write as soon as ANY segment
-  // matches, so `gh issue comment 1 --body hi && rm .workflow-off` could reach the
-  // unconditional allow below without the OTHER segment's marker write ever being
-  // checked — gating entry on `_markerHit` (computed at the top) closes that gap.
+  // Entry is gated on `_allowGate`: isGhWriteIR() marks the WHOLE command as a gh write, so
+  // `gh issue comment 1 --body hi && rm .workflow-off` must not ride the allow below.
+  // #2831 / #1978: a command whose writes are all `gh issue create|new` is allowed from any cwd
+  // (enforce-issue-create owns filing); a create riding with another write is judged on that write.
+  const _createShape = _allowGate ? "other" : issueCreateShape(ir);
+  if (_createShape === "creates-only") done();
 
-  // gh write commands (Group B) get an extra session-scope check before the
-  // standard main/worktree enforcement below. The whitelist defines the repos this
-  // session manages; gh writes outside the set are blocked even from a worktree,
-  // since out-of-session repos are not the current task's concern.
-  if (!_allowGate && isGhWriteCommand(ir)) {
-    // gh issue create skill-context gate: from the main worktree, require the
-    // ISSUE_CREATE_SKILL=1 inline prefix so /issue-create (survey-first +
-    // duplicate check) is used instead of a bare call. Linked worktrees are
-    // unrestricted. isMainCheckout is trivalue-aware — null routes to block,
-    // same as the main-path check below.
-    // #1246: a create whose --repo/-R/GH_REPO names ANOTHER session repo is not a
-    // CWD-repo create, so the skill gate (which guards the CWD repo) does not apply.
-    if (hasGhIssueCreate(ir, cmd)) {
-      const mainCheckoutResultGate = repoRoot ? isMainCheckout(repoRoot) : false;
-      const crossRepoRoot = mainCheckoutResultGate !== false
-        ? resolveCrossRepoIssueCreateRoot(ir, sessionRoots(), repoRoot) : null;
-      if (mainCheckoutResultGate !== false && crossRepoRoot === null) {
-        const SANCTIONED_RE =
-          /^[ \t]*(?:MSYS_NO_PATHCONV=1[ \t]+)?ISSUE_CREATE_SKILL=1[ \t]+gh[ \t]+issue[ \t]+create\b/;
-        if (!SANCTIONED_RE.test(cmd)) {
-          reportContext.extras = buildExtras(cmd, _toolCwd, repoRoot, mainCheckoutResultGate);
-          done({
-            block: true,
-            reason:
-              "ENFORCE_WORKTREE: bare `gh issue create` blocked from main worktree.\n" +
-              "Reason: /issue-create skill must be used (survey-first + duplicate check).\n" +
-              "Run `/issue-create --title ... --body ...` from this session, or from a linked\n" +
-              "worktree if you really need bare `gh issue create`.\n" +
-              "(`ISSUE_CREATE_SKILL=1` is a content-integrity marker — NOT a worktree-\n" +
-              " enforcement bypass.)",
-          });
-        }
-        // Sanctioned: fall through to session-scope check below.
-      }
-      // Linked worktree: fall through to session-scope check below.
-    }
-
+  // Other gh writes (Group B) get a session-scope check: repos outside the session set are blocked.
+  if (!_allowGate && _createShape === "other" && isGhWriteCommand(ir)) {
     const detected = repoRoot ? normalizeForCompare(repoRoot) : null;
 
     if (!detected) {

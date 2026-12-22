@@ -9,7 +9,7 @@ _bmp_run() {
     OUT="$TMP/bmp-$1-stdout.txt"
     ERR="$TMP/bmp-$1-stderr.txt"
     RC=0
-    run_with_timeout 30 bash "$BULK_SCRIPT" "$2" "${4:-100}" <"$3" >"$OUT" 2>"$ERR" || RC=$?
+    run_with_timeout 30 bash "$BULK_SCRIPT" "$2" "${4:-100}" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" <"$3" >"$OUT" 2>"$ERR" || RC=$?
 }
 
 # _bmp_two_rows <file> — the canonical 2-row TSV used as stdin.
@@ -46,7 +46,7 @@ run_case case_bmp_1
 _bmp_early_reject() {
     local started elapsed rc=0
     started=$SECONDS
-    run_with_timeout 30 bash "$BULK_SCRIPT" "$3" 100 < <(sleep 8) >"$TMP/bmp-$1-out.txt" 2>"$TMP/bmp-$1-err.txt" || rc=$?
+    run_with_timeout 30 bash "$BULK_SCRIPT" "$3" 100 --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" < <(sleep 8) >"$TMP/bmp-$1-out.txt" 2>"$TMP/bmp-$1-err.txt" || rc=$?
     elapsed=$((SECONDS - started))
     # Nothing may be written and the dispatcher mock (gh) must never run: a script that writes the invalid
     # path (or starts dispatching) before exiting 2 is wrong.
@@ -199,7 +199,7 @@ case_bmp_9() {
         export GH_MOCK_ISSUE_NUMS="$((500 + n))"
         export GH_MOCK_CREATE_CURSOR="$TMP/create-cursor-$n"
         rc=0
-        run_with_timeout 30 bash "$BULK_SCRIPT" "$TMP/$name" 100 <"$stdin_f" >"$TMP/bmp-9-$n-out.txt" 2>"$TMP/bmp-9-$n-err.txt" || rc=$?
+        run_with_timeout 30 bash "$BULK_SCRIPT" "$TMP/$name" 100 --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" <"$stdin_f" >"$TMP/bmp-9-$n-out.txt" 2>"$TMP/bmp-9-$n-err.txt" || rc=$?
         made=0; [[ -e "$TMP/$name" ]] && made=1
         if [[ "$verdict" == accept && ( "$rc" -ne 0 || "$made" -ne 1 ) ]]; then
             bad=$((bad + 1)); echo "BMP-9: '$name' should be accepted, got rc=$rc created=$made" >&2

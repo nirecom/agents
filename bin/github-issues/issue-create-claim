@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+"use strict";
+// bin/github-issues/issue-create-claim — script-side CLI over hooks/lib/issue-create-artifact.js.
+// validate <path> | target-repo <path> | claim <path> | peek <sha> | record-attempt <sha>
+// | record-created <sha> <url> | finish <sha> | workflow-off
+// Exit 0 = success / true; 1 = refused / false; 2 = usage.
+
+const path = require("path");
+const HOOKS = path.join(__dirname, "..", "..", "hooks");
+const ica = require(path.join(HOOKS, "lib", "issue-create-artifact.js"));
+
+const USAGE = "usage: issue-create-claim validate|target-repo|claim <path> | peek|record-attempt|finish <sha> | record-created <sha> <url> | workflow-off";
+
+function fail(msg) {
+  process.stderr.write(`issue-create-claim: ${msg}\n`);
+  return 1;
+}
+
+function workflowOff() {
+  let sid;
+  try { sid = require(path.join(HOOKS, "workflow-state")).resolveSessionId(); } catch (_) { sid = null; }
+  if (!sid) return 1;
+  return require(path.join(HOOKS, "lib", "session-markers")).isWorkflowOff(sid) ? 0 : 1;
+}
+
+function main(argv) {
+  const [sub, a, b] = argv;
+  try {
+    switch (sub) {
+      case "validate":
+      case "claim": {
+        if (argv.length !== 2) break;
+        const v = ica.validateFinalArtifact(a);
+        if (!v.ok) return fail(`final artifact rejected: ${v.reason}`);
+        if (sub === "claim") {
+          const c = ica.claim(v.sha);
+          if (!c.ok) return fail(`claim refused: ${c.reason}`);
+          process.stdout.write(`sha=${v.sha}\n`);
+          return 0;
+        }
+        process.stdout.write(`sha=${v.sha}\ntarget_repo=${v.targetRepo}\n`);
+        return 0;
+      }
+      case "target-repo": {
+        if (argv.length !== 2) break;
+        const t = ica.readTargetRepo(a);
+        if (!t) return fail("no owner/repo target_repo in the artifact");
+        process.stdout.write(`${t}\n`);
+        return 0;
+      }
+      case "peek":
+        if (argv.length !== 2) break;
+        process.stdout.write(`${ica.peek(a)}\n`);
+        return 0;
+      case "record-attempt":
+        if (argv.length !== 2) break;
+        ica.recordAttempt(a);
+        return 0;
+      case "record-created":
+        if (argv.length !== 3) break;
+        ica.recordCreated(a, b);
+        return 0;
+      case "finish":
+        if (argv.length !== 2) break;
+        process.stdout.write(`${ica.finish(a)}\n`);
+        return 0;
+      case "workflow-off":
+        if (argv.length !== 1) break;
+        return workflowOff();
+      default:
+        break;
+    }
+  } catch (e) {
+    return fail(`${sub}: ${e && e.message}`);
+  }
+  process.stderr.write(USAGE + "\n");
+  return 2;
+}
+
+process.exit(main(process.argv.slice(2)));

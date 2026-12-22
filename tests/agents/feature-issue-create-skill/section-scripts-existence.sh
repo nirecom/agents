@@ -171,7 +171,7 @@ case_ic_3013_symmetry() {
         M="$TMP/$name"
         rm -f "$M"
         bulk_rc=0
-        run_with_timeout 30 bash "$BULK_SCRIPT" "$M" 100 </dev/null >/dev/null 2>&1 || bulk_rc=$?
+        run_with_timeout 30 bash "$BULK_SCRIPT" "$M" 100 --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" </dev/null >/dev/null 2>&1 || bulk_rc=$?
         bulk_ok=0; [[ -e "$M" ]] && bulk_ok=1
         rm -f "$M"
         printf 'Alpha\tBackground: a\\nChanges: a\n' >"$M"

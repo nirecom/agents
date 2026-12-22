@@ -25,6 +25,8 @@ fail() { echo "FAIL: $1 — $2"; FAIL=$((FAIL + 1)); }
 WORK="$(mktemp -d)"; readonly WORK
 # #3142: issue-create.sh reaches the board resolver; keep its state and cache out of the real store.
 trap 'rm -rf "$WORK"' EXIT; export WORKFLOW_STATE_DIR="$WORK/wf-state" WORKFLOW_PLANS_DIR="$WORK/wf-plans"
+# shellcheck source=../lib/issue-create-artifact-fixture.sh
+. "$REPO_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 MOCKDIR="$WORK/bin"
 mkdir -p "$MOCKDIR"
 
@@ -67,10 +69,8 @@ mkdir -p "$MAIN_FIXTURE"
 # Sets $IC_RC to issue-create.sh's exit code (and also returns it).
 run_ic() {
     : > "$CAP"; : > "$CREATED"
-    GH_LABEL_CAPTURE="$CAP" \
-    GH_CREATE_LOG="$CREATED" \
-    PATH="$MOCKDIR:$PATH" \
-    ISSUE_CREATE_SKIP_SCHEMA=1 \
+    ica_claim_fresh "$WORK" test/repo  # #2831: issue-create.sh refuses without an active claim
+    GH_LABEL_CAPTURE="$CAP" GH_CREATE_LOG="$CREATED" PATH="$MOCKDIR:$PATH" ISSUE_CREATE_SKIP_SCHEMA=1 \
         env "AGENTS_MAIN_ROOT=$MAIN_FIXTURE" bash "$IC" "$@" >/dev/null 2>"$WORK/stderr.txt"
     IC_RC=$?
     return $IC_RC
@@ -205,10 +205,8 @@ printf '#!/usr/bin/env bash\ncase "$*" in *model-match.js*) exit 127 ;; esac\nex
 chmod +x "$BROKEN_NODE_DIR/node"
 
 : > "$CAP"; : > "$CREATED"
-GH_LABEL_CAPTURE="$CAP" \
-GH_CREATE_LOG="$CREATED" \
-PATH="$BROKEN_NODE_DIR:$MOCKDIR:$PATH" \
-ISSUE_CREATE_SKIP_SCHEMA=1 \
+ica_claim_fresh "$WORK" test/repo
+GH_LABEL_CAPTURE="$CAP" GH_CREATE_LOG="$CREATED" PATH="$BROKEN_NODE_DIR:$MOCKDIR:$PATH" ISSUE_CREATE_SKIP_SCHEMA=1 \
     env "AGENTS_MAIN_ROOT=$MAIN_FIXTURE" bash "$IC" --title t --body "b" \
         --reporter-model-text "You are powered by the model named DS4 Flash. The exact model ID is deepseek-v4-flash." \
         >/dev/null 2>>"$WORK/stderr.txt"
