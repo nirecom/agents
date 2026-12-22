@@ -28,7 +28,7 @@ const INVENTORY = [
   "block-memory-direct", "block-pm-state-write", "block-post-edit-size", "block-send-user-file",
   "block-shell-config", "block-subagent-sentinels", "block-tests-direct", "check-cross-platform",
   "check-japanese-in-docs", "confirm-checkpoint", "confirm-forge-target-ownership", "deny-llm-pm-command",
-  "enforce-issue-close", "enforce-system-ops", "enforce-worktree", "gate-plan-lang", "gate-plan-skill-advance",
+  "enforce-issue-close", "enforce-issue-create", "enforce-system-ops", "enforce-worktree", "gate-plan-lang", "gate-plan-skill-advance",
   "gate-plan-skip-sentinel", "gate-reset-from-sentinel", "gate-worktree-notes-lang", "jev-shadow-pre",
   "merged-allow-deny", "pre-bash-repo-ignore", "pre-tool-use-askuser-jev", "protect-user-block", "rtk-rewrite",
   "scan-outbound", "subagent-dispatch-prompt", "supervisor-off-proposal-shim",

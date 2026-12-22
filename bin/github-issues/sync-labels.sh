@@ -74,7 +74,12 @@ if [ ! -f "$LABELS_FILE" ]; then
 fi
 
 # Forge detection (#2308). No silent github fallback: gh runs only for FORGE=github.
-FORGE=$(node "$DETECT_FORGE_TYPE" --repo-dir . --field type 2>/dev/null)
+# --repo is a github.com slug (#2831): the cwd's origin does not decide its forge.
+if [ "$REPO_FLAG_SET" -eq 1 ]; then
+    FORGE=$(node "$DETECT_FORGE_TYPE" --url "https://github.com/$REPO_FLAG" --field type 2>/dev/null)
+else
+    FORGE=$(node "$DETECT_FORGE_TYPE" --repo-dir . --field type 2>/dev/null)
+fi
 GL_PROJECT=""
 GL_PROJECT_ENC=""
 

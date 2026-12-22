@@ -23,7 +23,8 @@ red()  { fail "$1" "RED-EXPECTED: issue-create-dispatch.sh does not support --no
 
 DISPATCH_PRESENT=no; [ -f "$DISPATCH" ] && DISPATCH_PRESENT=yes
 
-WORK="$(mktemp -d)"
+# #2831: the dispatcher takes a claim on non-reopen verdicts, so the state dirs are pinned here.
+WORK="$(mktemp -d)"; readonly WORK; export WORKFLOW_STATE_DIR="$WORK/state" WORKFLOW_PLANS_DIR="$WORK/plans"; unset CLAUDE_CODE_SESSION_ID
 trap 'rm -rf "$WORK"' EXIT
 MOCKDIR="$WORK/bin"; mkdir -p "$MOCKDIR"
 
@@ -32,10 +33,11 @@ MOCKDIR="$WORK/bin"; mkdir -p "$MOCKDIR"
 # script under test is run from a mirror tree: a byte-identical copy of the real
 # dispatcher, surrounded by recording shims instead of the real downstream scripts.
 # Nothing about the dispatcher itself is stubbed — only what it hands off to.
-ROOT="$WORK/root/bin/github-issues"
-mkdir -p "$ROOT"
-[ "$DISPATCH_PRESENT" = "yes" ] && cp "$DISPATCH" "$ROOT/issue-create-dispatch.sh"
-DISPATCH_COPY="$ROOT/issue-create-dispatch.sh"
+# #2831: the mirror also carries the dispatcher's private dir and a claim CLI wrapper.
+ROOT="$WORK/root/bin/github-issues"; mkdir -p "$ROOT"
+DISPATCH_COPY="$ROOT/issue-create-dispatch.sh"; [ "$DISPATCH_PRESENT" = "yes" ] && cp "$DISPATCH" "$DISPATCH_COPY"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
+ica_mirror_claim "$ROOT"
 
 # Each shim records its full argv, one invocation per line, so the test can assert not
 # only "was the note passed" but "to whom, and how many times". `printf %q` keeps
@@ -62,12 +64,13 @@ chmod +x "$MOCKDIR/gh"
 LOG="$WORK/argv.log"
 
 # run_dispatch <case> <args...> → sets DRC; argv lines land in $LOG
+# #2831: each call gets its own reviewed final artifact (the counter keeps the claim keys unique).
 run_dispatch() {
-    local case="$1"; shift
-    : > "$LOG"
+    local case="$1" v="none" p="" a; shift; : > "$LOG"
     [ "$DISPATCH_PRESENT" = "yes" ] || { DRC=127; return; }
-    ARGV_LOG="$LOG" PATH="$MOCKDIR:$PATH" \
-        "$RWT" 30 bash "$DISPATCH_COPY" "$@" >"$WORK/$case.out" 2>"$WORK/$case.err"
+    for a in "$@"; do [ "$p" = "--verdict" ] && v="$a"; p="$a"; done
+    RD_N=$(( ${RD_N:-0} + 1 )); ica_write_artifact "$WORK/final-$RD_N.json" nirecom/agents upheld "$v" "$RD_N"
+    ARGV_LOG="$LOG" PATH="$MOCKDIR:$PATH" "$RWT" 30 bash "$DISPATCH_COPY" --final-artifact "$WORK/final-$RD_N.json" "$@" >"$WORK/$case.out" 2>"$WORK/$case.err"
     DRC=$?
 }
 

@@ -17,14 +17,14 @@ GUARD_LIB="$SCRIPT_CHECKOUT_ROOT/bin/lib/gh-outbound-guard.sh"
 REAL_SCANNER="$SCRIPT_CHECKOUT_ROOT/bin/scan-outbound.sh"
 
 # Keep workflow state and plans inside a throwaway dir, never the live ~/.workflow-*.
-ISO_ROOT="$(mktemp -d)"
-readonly ISO_ROOT
+ISO_ROOT="$(mktemp -d)"; readonly ISO_ROOT
 trap 'rm -rf "$ISO_ROOT"' EXIT
 export WORKFLOW_STATE_DIR="$ISO_ROOT/state" WORKFLOW_PLANS_DIR="$ISO_ROOT/plans"
 unset CLAUDE_CODE_SESSION_ID
+# shellcheck source=../lib/issue-create-artifact-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 
-PASS=0
-FAIL=0
+PASS=0; FAIL=0
 
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
@@ -70,6 +70,8 @@ MOCKGH
     export PATH="$TMP/mock-bin:$PATH"
     export AGENTS_MAIN_ROOT="$TMP/fake_main_root"
     export ISSUE_CREATE_SKIP_SCHEMA=1
+    # #2831: an active claim, so a refusal below is the guard's own and not the missing claim.
+    ica_claim_fresh "$TMP" example-owner/example-repo
 }
 
 teardown() {
@@ -137,12 +139,13 @@ teardown
 # (exit $1); a PATH-first is-github-dotcom-remote leaves a marker and must never run.
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
 setup_checkout() {
-    CO="$TMP/co"
-    mkdir -p "$CO/bin" "$TMP/path-fake"
+    CO="$TMP/co"; mkdir -p "$CO/bin" "$TMP/path-fake"
     printf '#!/usr/bin/env bash\nexit %s\n' "$1" > "$CO/bin/is-github-dotcom-remote"
     chmod +x "$CO/bin/is-github-dotcom-remote"
     script_checkout_fixture_copy "$CO" bin || return 1
     node_entry_sandbox_copy "$CO" bin/scan-outbound.sh || return 1  # its Node closure lives in hooks/lib
+    # #2831: the copy's issue-create.sh checks the claim through its own claim CLI and module.
+    [ ! -f "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-create-claim" ] || node_entry_sandbox_copy "$CO" bin/github-issues/issue-create-claim || return 1
     # The copy is outside git, so its scanner reads the lists of the copy itself (never
     # AGENTS_MAIN_ROOT); without a blocklist there it fail-closes with rc 4 (#2589).
     : > "$CO/.private-info-allowlist"

@@ -2,50 +2,19 @@
 # tests/hooks/fix-1391-temp-path-gate-removal.sh
 # Tests: hooks/lib/bash-write-patterns/classify.js, hooks/enforce-worktree.js, hooks/lib/bash-write-patterns/patterns.js
 # Tags: enforce-worktree, classify, temp-path, gh-retire, scope:issue-specific
-#
-# Bug #1391 + retire #1296 (gh group). Fail-before-fix suite (BUGFIX session).
-#
-# What the fix does (source NOT yet applied when this file is first run):
-#   1. classify.js:98-111 temp-path redirect gate is REMOVED. isOsTempPath()
-#      returns true for ANY /tmp/ path — including repo paths under /tmp/ — so the
-#      gate demotes redirects into temp-located repos to "read", fast-allowing
-#      them past enforce-worktree.js:202 before the real IR scope pipeline runs.
-#      After removal classify() returns "write" for temp-path redirects, letting
-#      collectBashWriteTargets → areAllBashTargetsOutsideSessionScope decide.
-#   2. enforce-worktree.js:202 fast-allow gains a gh exception:
-#      `if (classify(ir) !== "write" && !isGhWriteCommand(ir)) done();`
-#   3. patterns.js: the 8 kind:"gh" WRITE_PATTERNS entries are removed;
-#      STRIP_KINDS loses "gh"; isGhWriteIR (IR-based) is the sole SSOT. Without
-#      the L202 exception, classify("gh pr merge") would become "read" and
-#      fast-allow gh writes past the gh session-scope gate at enforce-worktree.js:246.
-#
-# Fail-before-fix expectation (pre-fix run):
-#   Section A (A1/A2/A4/A5): classify currently returns "read" → these FAIL now,
-#     pass after the gate removal. THIS is the correct fail-before-fix evidence.
-#   A3 (tee, no redirect): "write" both before/after — sanity, always green.
-#   Sections B, C: green both before and after (guard that behavior is preserved).
-#   Section E (retire proof): classify("gh ...") is "write" pre-retire → the
-#     classify-"read" rows FAIL now, pass after the kind:"gh" group is removed.
-#     The WRITE_PATTERNS / STRIP_KINDS structural rows also FAIL now (gh entries
-#     still present) and pass after retire. isGhWriteIR rows are green both sides.
-#
-# L3 gap (what this test does NOT catch):
-#   - Real PreToolUse surface: only a live `claude -p` session fires
-#     enforce-worktree.js via the Anthropic hook protocol. Section D uses
-#     `node GUARD_JS` over stdin JSON, not the real hook dispatch.
-#   - Live-session env resolution (ENFORCE_WORKTREE, ADDITIONAL_REPOS) sourced
-#     from dotfiles / .env.local / system env — here injected as process env.
-#   - Windows path normalization of model-emitted backslash paths passed through
-#     the real shell to Node differs from the shell-normalized fixtures here.
-# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED
-# preflight via bin/check-verification-gate.sh category: hook-registration.
+# Bug #1391 + retire #1296: classify.js temp-path redirect gate removed; enforce-worktree.js
+# L202 fast-allow gains `!isGhWriteCommand(ir)`; kind:"gh" WRITE_PATTERNS retired (isGhWriteIR
+# is the SSOT). #2831 retires the /issue-create skill gate in enforce-worktree (D1/D2).
+# Sections: A/B classify, C isGhWriteIR coverage, D hook boundary, E retire proof.
+# L3 gap: Section D drives `node GUARD_JS` over stdin JSON, not a live `claude -p` hook
+# dispatch with live env and Windows paths; mitigated at the WORKFLOW_USER_VERIFIED preflight.
 
 set -u
 
 # isolation (#2512): pin state and plans dirs once for this file
 _ISOLATION_TMP_ROOT="$(mktemp -d)"; readonly _ISOLATION_TMP_ROOT
 mkdir -p "$_ISOLATION_TMP_ROOT/workflow-state" "$_ISOLATION_TMP_ROOT/plans"
-export WORKFLOW_STATE_DIR="$_ISOLATION_TMP_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$_ISOLATION_TMP_ROOT/plans"
+export WORKFLOW_STATE_DIR="$_ISOLATION_TMP_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$_ISOLATION_TMP_ROOT/plans"; unset CLAUDE_CODE_SESSION_ID
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if command -v cygpath >/dev/null 2>&1; then
@@ -87,12 +56,10 @@ gh_write_ir() {
 
 echo "=== Section A: classify temp-path gate removal — new contract ==="
 # Post-#1296: classify() returns "read" for POSIX write redirects and tee (their
-# WRITE_PATTERNS entries were retired). The intermediate classify VALUE is "read";
-# in-scope BLOCKING of these writes is now enforced at the IR fast-allow layer
-# (isPosixRedirWriteIR etc.) and is verified end-to-end by the L2 hook-decision
-# cases in tests/hooks/feature-canary5-6git/commit2-green-retire.sh. These rows pin the
-# new classify="read" contract (they also confirm the temp-path gate — which used
-# to force "read" only for temp paths — no longer special-cases temp vs non-temp).
+# WRITE_PATTERNS entries were retired); in-scope blocking now lives at the IR
+# fast-allow layer (isPosixRedirWriteIR), covered end-to-end by
+# tests/hooks/feature-canary5-6git/commit2-green-retire.sh. These rows also confirm
+# the temp-path gate no longer special-cases temp vs non-temp paths.
 while IFS='|' read -r name input want; do
     [[ -z "$name" || "$name" =~ ^[[:space:]]*# ]] && continue
     name="${name//[[:space:]]/}"
@@ -135,33 +102,12 @@ B3 | git status   | read
 TABLE
 
 echo "=== Section C: gh IR extractor coverage (isGhWriteIR — green now) ==="
-# Guards that the IR replacement covers every gh write form BEFORE the
-# kind:"gh" WRITE_PATTERNS group is removed. Positive + negative rows.
-# C11-C14: gh-api-mutate flag-form edge cases (C3). The removed regex used
-#   (?:-X[\s=]*|--method[\s=]+) which accepted `-X=DELETE`. isGhWriteIR NOW
-#   accepts `-X=DELETE` too — its second branch was widened to
-#   /^-X=?(POST|PUT|PATCH|DELETE)$/ in the #1296 retire to preserve the old
-#   regex's `-X=` gating coverage (fail-closed). So C12 asserts true, matching
-#   the retired regex. All other forms (-XDELETE no-space, --method=PATCH,
-#   lowercase `-X delete`) ARE covered → true.
-# C15-C16: env/assignment-prefixed gh writes (review C2). isGhWriteIR's segment
-#   loop resolves `env VAR=val gh ...` (synthetic seg via resolveEffectiveCommand)
-#   and `VAR=val gh ...` (inline-assignment cmd0). Both prefixes strip to the gh
-#   segment, so the write form is still detected → true. Verified against actual
-#   isGhWriteIR (patterns.js:230-250).
-# C17-C18: gh write NOT at argv position zero — sequenced after `;`, `&&`
-#   (review C3). isGhWriteIR iterates ir.segments to find the gh segment, so a gh
-#   write in a later segment is detected regardless of leading commands → true.
-#   Verified against actual isGhWriteIR (the `for (const seg of ir.segments)` loop).
-# C19-C22: gh GLOBAL FLAGS before the subcommand (#1296 retire bypass class).
-#   gh accepts `-R owner/repo` / `--repo o/r` / `--hostname h` before the
-#   subcommand, shifting argv so sub0 becomes the flag. Pre-FIX-1 the positional
-#   sub0/sub1 checks saw sub0="-R" → returned false → the gh mutation fast-allowed
-#   at enforce-worktree.js:202 with NO session-scope enforcement against the
-#   arbitrary `-R owner/repo` target. resolveGhSubArgv now skips leading global
-#   flags so C19-C21 (write subcommands behind a global flag) → true. C22 guards
-#   against over-block: a READ subcommand (`pr view`) behind a global flag stays
-#   false — the flag-skip must not blanket-flag every `-R`-prefixed gh command.
+# isGhWriteIR must cover every gh write form the retired kind:"gh" group covered.
+# C11-C14: `gh api` method flag forms (-XDELETE, -X=DELETE, --method=PATCH, lowercase).
+# C15-C16: env / inline-assignment prefixes strip to the gh segment → still true.
+# C17-C18: gh write in a later segment (after `;` / `&&`) → still true.
+# C19-C21: gh global flags (-R / --repo) before the subcommand → resolveGhSubArgv
+#   skips them, so the write is still detected; C22: a read behind -R stays false.
 while IFS='|' read -r name input want; do
     [[ -z "$name" || "$name" =~ ^[[:space:]]*# ]] && continue
     name="${name//[[:space:]]/}"
@@ -193,33 +139,12 @@ C21 | gh -R o/r release upload v1 f            | true
 C22 | gh -R o/r pr view 5                      | false
 TABLE
 
-echo "=== Section D: L2 enforce-worktree gh skill-gate integration ==="
-# Protection-fix Pattern 1 (negative assertion) + Pattern 2 (attack scenario).
-# The regression this guards: after the kind:"gh" WRITE_PATTERNS group is
-# removed, classify("gh issue create") becomes "read". WITHOUT the L202
-# `!isGhWriteCommand(ir)` exception, the fast-allow at enforce-worktree.js:202
-# fires first and the command never reaches the gh gate at L246 — so a bare
-# `gh issue create` from a MAIN worktree would leak past the /issue-create
-# skill-context gate (L252) as a bare allow {}.
-#
-# We assert at the hook boundary that a bare `gh issue create` from main is
-# BLOCKED (reaches the gate), and that the sanctioned ISSUE_CREATE_SKILL=1 form
-# is allowed. A single-repo fixture suffices: the cwd repo is always a session
-# root, so the block here comes from the skill gate, not session-scope.
-#
-# Pre-fix state (group still present, L202 unchanged): classify is "write" →
-# reaches the gate → bare form blocks, sanctioned form allows → both PASS now.
-# These stay green after the fix ONLY because of the L202 gh exception; without
-# it the bare form would bare-allow → D1 would FAIL. That is the regression
-# these cases lock in.
-#
-# C1 note (gh writes beyond issue-create): the L202 exception is
-# `!isGhWriteCommand(ir)`, which covers ALL gh writes — not just issue-create.
-# A single-repo `gh pr merge` from a main worktree would be gate-ALLOWED (the
-# cwd repo is its own session root — indistinguishable from a bare fast-allow by
-# decision alone), so a hook-boundary assertion cannot prove the L202 exception
-# specifically fired for it. We prove the exception's necessity + sufficiency at
-# the classify/IR layer instead in Section E (E-C1a..E-C1d).
+echo "=== Section D: L2 enforce-worktree gh hook-boundary integration ==="
+# #2831 retired the /issue-create skill-context gate (hooks/enforce-issue-create.js
+# now owns filing): enforce-worktree must ALLOW `gh issue create` from main with or
+# without the old ISSUE_CREATE_SKILL=1 prefix (D1/D2); pre-#2831, D1 is RED.
+# The L202 `!isGhWriteCommand(ir)` fast-allow exception is proven by D3 at the hook
+# boundary and by Section E (E-C1a..E-C1d) at the classify/IR layer.
 
 # Temp git repo (main worktree) via Node for Windows-safe path resolution.
 TMPDIR_BASE="$(node -e "
@@ -255,56 +180,40 @@ run_bash_guard() {
     (cd "$cwd" && echo "$payload" | run_with_timeout 30 env "$@" node "$GUARD_JS" 2>/dev/null)
 }
 
-# D1: bare `gh issue create` from a main worktree must NOT bare-allow — it must
-# reach the gh gate and be blocked by the /issue-create skill-context gate.
-test_d1_bare_gh_issue_create_from_main_blocked() {
+# D1 (#2831): bare `gh issue create` from a main worktree → enforce-worktree allows;
+# the skill-context gate is gone (enforce-issue-create.js owns filing).
+test_d1_bare_gh_issue_create_from_main_allowed() {
     local repo; repo="$(setup_main_checkout "d1-main")"
     local out
     out="$(run_bash_guard "gh issue create --title x" "$repo" ENFORCE_WORKTREE=on)"
     if echo "$out" | grep -q '"decision":"block"'; then
-        pass "D1: bare gh issue create from main → block (reaches gh skill gate, not bare-allowed)"
+        fail "D1: bare gh issue create from main still blocked by enforce-worktree — #2831 gate not retired ($out)"
     else
-        fail "D1: bare gh issue create from main bare-allowed — L202 fast-allow leaked past gh gate ($out)"
+        pass "D1: bare gh issue create from main → enforce-worktree allows (skill gate retired, #2831)"
     fi
 }
-test_d1_bare_gh_issue_create_from_main_blocked
+test_d1_bare_gh_issue_create_from_main_allowed
 
-# D2: sanctioned `ISSUE_CREATE_SKILL=1 gh issue create` from main → allow.
-# Confirms the block in D1 is the skill gate specifically, not a blanket gh
-# block — the gh gate is genuinely reached and evaluated.
+# D2: the old `ISSUE_CREATE_SKILL=1` prefix from main → allow, same as D1; together
+# they prove the prefix no longer changes the enforce-worktree verdict.
 test_d2_sanctioned_gh_issue_create_from_main_allowed() {
     local repo; repo="$(setup_main_checkout "d2-main")"
     local out
     out="$(run_bash_guard "ISSUE_CREATE_SKILL=1 gh issue create --title x" "$repo" ENFORCE_WORKTREE=on)"
     if echo "$out" | grep -q '"decision":"block"'; then
-        fail "D2: sanctioned gh issue create from main should allow, got block ($out)"
+        fail "D2: ISSUE_CREATE_SKILL=1 gh issue create from main should allow, got block ($out)"
     else
-        pass "D2: sanctioned ISSUE_CREATE_SKILL=1 gh issue create from main → allow"
+        pass "D2: ISSUE_CREATE_SKILL=1 gh issue create from main → allow (prefix is inert)"
     fi
 }
 test_d2_sanctioned_gh_issue_create_from_main_allowed
 
-# D3 (review C1): a NON-issue-create gh write (`gh pr merge`) must reach the gh
-# session-scope gate at enforce-worktree.js:246 rather than being fast-allowed at
-# L202. We exercise this by running it from a NON-git directory: there `repoRoot`
-# is null, so the gate's `if (!detected)` branch (L281) blocks with "cannot
-# determine repo root". That block message is ONLY reachable from inside the
-# `if (isGhWriteCommand(ir))` block — i.e. it proves isGhWriteCommand returned
-# true and the command entered the gh session-scope gate. If L202 had
-# fast-allowed instead, the decision would be a bare allow {} with no reason.
-#
-# Green both sides: pre-fix classify("gh pr merge")="write" → L202 no fast-allow
-# → gate reached → block. Post-fix classify="read" but the L202
-# `!isGhWriteCommand(ir)` exception keeps it reaching the gate → same block. This
-# is exactly the C1 regression: it locks in that a non-issue-create gh write
-# still hits the session-scope gate after the retire.
-#
-# FINDING (review C1 hypothesis correction): the gate keys session scope on the
-# CWD repo root (getSessionRepoRoots + repoRoot=findRepoRootForBash), NOT on the
-# gh `-R owner/repo` target. `gh pr merge -R otherowner/otherrepo` from an
-# in-session cwd is ALLOWED — the -R target does not participate in scope. So the
-# "target repo not in sessionRoots" framing does not apply; the reachable
-# self-contained block is the non-git-dir "cannot determine repo root" path.
+# D3 (review C1): a non-issue-create gh write (`gh pr merge`) must reach the gh
+# session-scope gate, not the L202 fast-allow. From a non-git dir the gate's
+# `!detected` branch blocks with "cannot determine repo root" — reachable only inside
+# `if (isGhWriteCommand(ir))`. Green both sides of the #1296 retire. Scope keys on
+# the CWD repo root, not on `gh -R owner/repo`, so the non-git path is the
+# self-contained block.
 test_d3_non_issue_create_gh_write_reaches_session_gate() {
     # Non-git directory: no repoRoot resolves → gate's !detected branch fires.
     local nongit; nongit="$(node -e "
@@ -324,38 +233,17 @@ test_d3_non_issue_create_gh_write_reaches_session_gate() {
 }
 test_d3_non_issue_create_gh_write_reaches_session_gate
 
-# SKIPPED: out-of-session gh write from a LINKED worktree blocked at the gh
-#   session-scope gate's !sessionRoots.has(detected) branch (enforce-worktree.js:289).
-# Because: D3 above reaches the gate via the sibling !detected branch (L281) with
-#   a self-contained non-git fixture. Exercising the DISTINCT !sessionRoots.has()
-#   branch (L289) needs a real repo whose CWD root resolves but is deliberately
-#   excluded from getSessionRepoRoots — impossible in a single-process fixture,
-#   because getSessionRepoRoots always adds the CWD repo root (session-scope.js:32-33),
-#   so any real git cwd is by construction in scope. Producing an out-of-session
-#   detected root requires the live hook's payload-derived-path wiring (issue #321)
-#   or ENFORCE_WORKTREE_ADDITIONAL_REPOS pointing elsewhere while cwd is a repo NOT
-#   auto-added — a state the current getSessionRepoRoots contract cannot manufacture
-#   in-process. That multi-repo/session-root wiring is covered by refactor-1045 R-20
-#   and is orthogonal to the #1391 gate/L202 regression under test here.
-# L3 gap: only a live claude -p session with real ADDITIONAL_REPOS env + payload-
-#   derived paths proves the !sessionRoots.has(detected) branch fires across repos
-#   under the true hook dispatch.
+# SKIPPED: the gate's `!sessionRoots.has(detected)` branch (out-of-session linked
+# worktree). getSessionRepoRoots always adds the CWD repo root, so a single-process
+# fixture cannot produce an out-of-session detected root; refactor-1045 R-20 covers
+# that multi-repo wiring. L3 gap: only a live session with ADDITIONAL_REPOS proves it.
 
 echo "=== Section E: retire proof (fail-before-fix) ==="
-# These prove the kind:"gh" retire actually happened. Current source (group
-# still present, STRIP_KINDS still has "gh") makes the structural + classify
-# rows FAIL now; they pass only after the retire. The isGhWriteIR rows are green
-# both sides (isGhWriteIR is already the SSOT — retire does not change it).
-#
-# C2 structural rows (E1/E2) require patterns.js and assert on its exports.
-# C2 classify rows (E3, E-C1a, E-C1c) expect "read": pre-retire classify still
-#   matches the kind:"gh" group → "write" → these FAIL now (correct fbf), pass
-#   after retire.
-# C1 pairs (E-C1a/E-C1b for gh pr merge; E-C1c/E-C1d for gh release delete):
-#   together prove the L202 `!isGhWriteCommand` exception is BOTH necessary
-#   (classify no longer returns "write" after retire → fast-allow would fire)
-#   AND sufficient (isGhWriteIR still true → the gate is still reached) for a
-#   non-issue-create gh write, not just issue-create.
+# Proves the kind:"gh" retire happened: E1/E2 assert on patterns.js exports; E3,
+# E-C1a and E-C1c expect classify "read" (pre-retire "write"). The C1 pairs
+# (E-C1a/b gh pr merge, E-C1c/d gh release delete) show the L202
+# `!isGhWriteCommand` exception is both necessary (classify no longer "write") and
+# sufficient (isGhWriteIR still true) for non-issue-create gh writes.
 
 # E1: WRITE_PATTERNS contains NO entry with kind === "gh".
 e1_gh_pattern_count() {

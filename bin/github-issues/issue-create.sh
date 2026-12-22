@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create a task issue with the enforced type:task label and attach to Projects v2.
-# Scope: task issues for the current repo only.
-# Incidents and cross-project issues: use gh issue create directly.
+# Scope: task issues for the current repo, or REPO_OVERRIDE / GH_REPO; only via issue-create-dispatch.sh's
+# claim (ISSUE_CREATE_CLAIM) or under WORKFLOW_OFF (#2831). Incidents: gh issue create --label type:incident.
 #
 # Usage:
 #   issue-create.sh --title "<title>" (--body "<body>" | --body-file <path>)
@@ -60,8 +60,23 @@ if ! command -v gh >/dev/null 2>&1; then
     echo "Error: gh CLI not found" >&2; exit 1
 fi
 
-if [[ -n "${REPO_OVERRIDE:-}" && ! "$REPO_OVERRIDE" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
-    echo "Error: REPO_OVERRIDE must be owner/repo, got: $REPO_OVERRIDE" >&2
+REPO_OVERRIDE="${REPO_OVERRIDE:-${GH_REPO:-}}"
+if [[ -n "$REPO_OVERRIDE" && ! "$REPO_OVERRIDE" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    echo "Error: REPO_OVERRIDE (or GH_REPO) must be owner/repo, got: $REPO_OVERRIDE" >&2
+    exit 2
+fi
+
+IC_CLAIM_CLI="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-create-claim"
+if command -v cygpath >/dev/null 2>&1; then IC_CLAIM_CLI="$(cygpath -m -- "$IC_CLAIM_CLI")"; fi
+if [ -n "${ISSUE_CREATE_CLAIM:-}" ]; then
+    _ic_claim_state="$(node "$IC_CLAIM_CLI" peek "$ISSUE_CREATE_CLAIM" | tr -d '\r')" || _ic_claim_state=""
+    if [ "$_ic_claim_state" != "active" ]; then
+        echo "Error: claim $ISSUE_CREATE_CLAIM is not active (${_ic_claim_state:-unreadable}); file through issue-create-dispatch.sh (/issue-create)" >&2
+        exit 2
+    fi
+elif ! node "$IC_CLAIM_CLI" workflow-off; then
+    echo "Error: issue-create.sh runs only through issue-create-dispatch.sh (/issue-create), which claims the reviewed final artifact." >&2
+    echo "Outside the workflow, the WORKFLOW_OFF exit (/enforce-workflow-off) lifts this requirement." >&2
     exit 2
 fi
 
@@ -113,14 +128,17 @@ if ! gh auth status 2>&1 | grep -q "'project'"; then
     echo "warn: Run 'gh auth refresh -s project' to add it (browser-based OAuth)." >&2
 fi
 
-if [ -n "${REPO_OVERRIDE:-}" ]; then
+if [ -n "$REPO_OVERRIDE" ]; then
     echo "note: REPO_OVERRIDE targets $REPO_OVERRIDE" >&2
 fi
 
 # Phase 0a — label auto-repair, GitHub remotes only (skills/issue-create/SKILL.md).
 # Only this checkout's copy decides; a PATH copy may belong to another checkout.
+# An owner/repo target is a github.com slug (same premise as sync-labels.sh --repo).
 _ic_is_github=1
-if [ -x "$SCRIPT_CHECKOUT_ROOT/bin/is-github-dotcom-remote" ]; then
+if [ -n "$REPO_OVERRIDE" ]; then
+    :
+elif [ -x "$SCRIPT_CHECKOUT_ROOT/bin/is-github-dotcom-remote" ]; then
     bash "$SCRIPT_CHECKOUT_ROOT/bin/is-github-dotcom-remote" >/dev/null 2>&1 || _ic_is_github=0
 else
     echo "warn: $SCRIPT_CHECKOUT_ROOT/bin/is-github-dotcom-remote not found; assuming a GitHub remote" >&2
@@ -204,7 +222,7 @@ fi
 
 # severity is never inferred here (#1763). SSOT: skills/_shared/severity.md.
 
-GH_ARGS=(issue create --title "$TITLE" --label "type:task")
+GH_ARGS=(issue create ${REPO_OVERRIDE:+--repo "$REPO_OVERRIDE"} --title "$TITLE" --label "type:task")
 if [ "$BODY_PROVIDED" -eq 1 ]; then
     GH_ARGS+=(--body "$BODY")
 else
@@ -221,13 +239,20 @@ done
 # shellcheck source=lib/resolve-project.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/resolve-project.sh"
 RESOLVER_OK=0
-if resolve_project_for_repo; then
+if resolve_project_for_repo ${REPO_OVERRIDE:+--repo "$REPO_OVERRIDE"}; then
     RESOLVER_OK=1
 fi
 
+# The attempt is recorded whatever WORKFLOW_OFF says now, so a claimed artifact never files twice.
+if [ -n "${ISSUE_CREATE_CLAIM:-}" ] && ! node "$IC_CLAIM_CLI" record-attempt "$ISSUE_CREATE_CLAIM"; then
+    echo "Error: could not record the create attempt for claim $ISSUE_CREATE_CLAIM — not filing" >&2; exit 2
+fi
 echo "[issue-create] gh issue create --title '$TITLE' [body omitted]" >&2
-if ! URL=$(MSYS_NO_PATHCONV=1 ISSUE_CREATE_SKILL=1 gh "${GH_ARGS[@]}"); then
+if ! URL=$(MSYS_NO_PATHCONV=1 gh "${GH_ARGS[@]}"); then
     echo "Error: gh issue create failed" >&2; exit 1
+fi
+if [ -n "${ISSUE_CREATE_CLAIM:-}" ] && ! node "$IC_CLAIM_CLI" record-created "$ISSUE_CREATE_CLAIM" "$(printf '%s' "$URL" | tail -n 1 | tr -d '\r')"; then
+    echo "warn: could not record the creation for claim $ISSUE_CREATE_CLAIM (the attempt is recorded; continuing)" >&2
 fi
 if [ -z "$URL" ]; then
     echo "Error: gh issue create returned no URL" >&2; exit 1
@@ -248,7 +273,7 @@ if [ "$RESOLVER_OK" -eq 1 ]; then
          _ISSUE_CREATE_INTERNAL_PROJECT_NUM="$RESOLVED_PROJECT_NUM" \
          _ISSUE_CREATE_INTERNAL_PROJECT_ID="$RESOLVED_PROJECT_ID" \
          _ISSUE_CREATE_INTERNAL_FIELD_ID="$RESOLVED_CONTENT_DATE_FIELD_ID" \
-         bash "$(cd "$(dirname "$0")" && pwd)/ensure-board-card.sh" "$ISSUE_NUM" 1>&2; then
+         bash "$(cd "$(dirname "$0")" && pwd)/ensure-board-card.sh" ${REPO_OVERRIDE:+--repo "$REPO_OVERRIDE"} "$ISSUE_NUM" 1>&2; then
         echo "warn: ensure-board-card.sh failed for #$ISSUE_NUM (continuing)" >&2
     fi
 else

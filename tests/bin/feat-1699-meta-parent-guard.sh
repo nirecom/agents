@@ -267,15 +267,9 @@ has_label() {  # <call-file> <label>
 
 gh_called_with() { grep -qF -- "$1" "$GH_MOCK_ARGS_LOG" 2>/dev/null; }
 
-# Runs the dispatcher with a timeout, capturing stdout/stderr/rc into globals.
-# Globals: OUT, ERR, RC — read immediately by the calling case.
-run_dispatch() {
-    OUT="$(bash "$RWT" 60 bash "$DISPATCH" "$@" 2>"$TMP/stderr.txt")"
-    RC=$?
-    ERR="$(cat "$TMP/stderr.txt")"
-}
-
 SECTION_DIR="$(dirname "${BASH_SOURCE[0]}")/feat-1699-meta-parent-guard"
+# run_dispatch (OUT/ERR/RC globals) and the per-call #2831 final artifact.
+. "$SECTION_DIR/run-dispatch.sh"
 
 # shellcheck source=./feat-1699-meta-parent-guard/guard.sh
 . "$SECTION_DIR/guard.sh"

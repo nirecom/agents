@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run-placement.sh --placement-into N|--placement-parent N --title T --background B --changes C
-#                  --out <artifact> --notes <path> --finding-key K...
+#                  --out <artifact> --notes <path> --finding-key K... [--target-repo owner/repo (#2831: artifact + GH_REPO)]
 # Applies the placement a notes-promotion final-list option carries (#3198). One stdout line ROUTE=:
 #   survey   — run the normal Phase 2: no resolved consult record of CLAUDE_CODE_SESSION_ID holds an
 #              option with exactly these keys and this placement, or the target fails placement-check.js.
@@ -16,7 +16,7 @@ SCRIPTS="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/scripts"
 source "$SCRIPTS/finding-key.sh"
 
 usage() {
-    echo "run-placement.sh: usage: --placement-into N|--placement-parent N --title T --background B --changes C --out <artifact> --notes <path> --finding-key K..." >&2
+    echo "run-placement.sh: usage: --placement-into N|--placement-parent N --title T --background B --changes C --out <artifact> --notes <path> --finding-key K... [--target-repo owner/repo]" >&2
     exit 2
 }
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
@@ -28,6 +28,7 @@ BACKGROUND=""
 CHANGES=""
 OUT=""
 NOTES_PATH=""
+TARGET_REPO=""
 FINDING_KEYS=()
 while [[ $# -gt 0 ]]; do
     [[ $# -ge 2 ]] || usage
@@ -40,12 +41,18 @@ while [[ $# -gt 0 ]]; do
         --changes) CHANGES="$2" ;;
         --out) OUT="$2" ;;
         --notes) NOTES_PATH="$2" ;;
+        --target-repo) [[ "$2" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage; TARGET_REPO="$2" ;;
         --finding-key) is_finding_key "$2" || usage; FINDING_KEYS+=("$2") ;;
         *) usage ;;
     esac
     shift 2
 done
 [[ -n "$KIND" && -n "$TITLE" && -n "$OUT" && -n "$NOTES_PATH" && ${#FINDING_KEYS[@]} -gt 0 ]] || usage
+MEV_REPO_ARGS=()
+if [[ -n "$TARGET_REPO" ]]; then
+    export GH_REPO="$TARGET_REPO"
+    MEV_REPO_ARGS=(--target-repo "$TARGET_REPO")
+fi
 
 # Only the placement the user saw in the consult dialog is applied; record.js names the reason on stderr.
 MATCH_ARGS=(match-placement --session "${CLAUDE_CODE_SESSION_ID:-}" --kind "$KIND" --number "$TARGET")
@@ -64,13 +71,13 @@ if [[ "$ELIGIBLE" != "yes" ]]; then
 fi
 
 if [[ "$KIND" == "parent" ]]; then
-    bash "$SCRIPTS/make-empty-verdict.sh" "$OUT" sub-of --title "$TITLE" --background "$BACKGROUND" --changes "$CHANGES" --parent "$TARGET" >/dev/null
+    bash "$SCRIPTS/make-empty-verdict.sh" "$OUT" sub-of --title "$TITLE" --background "$BACKGROUND" --changes "$CHANGES" --parent "$TARGET" ${MEV_REPO_ARGS[@]+"${MEV_REPO_ARGS[@]}"} >/dev/null
     echo "ROUTE=artifact"
     exit 0
 fi
 
 # into: G0 sees only the approvals (no claim); every key or nothing.
-bash "$SCRIPTS/make-empty-verdict.sh" "$OUT" none --title "$TITLE" --background "$BACKGROUND" --changes "$CHANGES" >/dev/null
+bash "$SCRIPTS/make-empty-verdict.sh" "$OUT" none --title "$TITLE" --background "$BACKGROUND" --changes "$CHANGES" ${MEV_REPO_ARGS[@]+"${MEV_REPO_ARGS[@]}"} >/dev/null
 G0_ARGS=(--session "${CLAUDE_CODE_SESSION_ID:-}" --review "$(node_path "$OUT")")
 for k in "${FINDING_KEYS[@]}"; do G0_ARGS+=(--finding-key "$k"); done
 G0="$(node "$(node_path "$SCRIPT_CHECKOUT_ROOT/bin/finding-filing-gate")" "${G0_ARGS[@]}" 2>/dev/null | sed -n 's/^g0: //p' | head -n 1)" || G0=""

@@ -20,6 +20,7 @@ readonly BASE="$(make_tmp)"
 trap 'rm -rf "$BASE"' EXIT
 harness_isolate "$BASE/iso"
 unset CLAUDE_CODE_SESSION_ID GH_REPO
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$BASE/transcripts"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR" "$BASE/cwd" "$BASE/main/bin"
 
@@ -231,6 +232,7 @@ CREATE_SPEC_URL="$(rule '^issue create' "$(txt "https://github.com/$R/issues/555
 case_begin "issue-create-body-with-block-stops" "bin/github-issues/issue-create.sh"
 spec "$CREATE_SPEC_URL"
 create_body "why $B"
+ica_claim_fresh "$BASE" "$R"  # #2831: without a claim the stop would be the claim refusal, not the guard
 run_wrapper "$BASE/cwd" bash "$GI/issue-create.sh" --title "A task" --body-file "$(np "$BASE/create-body.md")" --origin-session sid2940
 expect_no_write '"issue","create"' "create stop"
 [ "$RC" -ne 0 ] && pass "create stop: non-zero exit" || fail "create stop" "exit 0 although stopped"
@@ -239,6 +241,7 @@ case_end
 case_begin "issue-create-plain-body-passes" "bin/github-issues/issue-create.sh"
 spec "$CREATE_SPEC_URL"
 create_body "why it matters"
+ica_claim_fresh "$BASE" "$R"
 run_wrapper "$BASE/cwd" bash "$GI/issue-create.sh" --title "A task" --body-file "$(np "$BASE/create-body.md")" --origin-session sid2940
 expect_write '"issue","create"' "create pass"
 case_end

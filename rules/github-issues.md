@@ -51,7 +51,9 @@ GitHub Issues and PRs share the same number space. Distinguish them in prose:
 | `sibling` | Create the new issue with `Related to #N` cross-reference in body |
 
 - Enforce `type:task`; attach to Projects v2 automatically.
+- File every non-incident issue through `/issue-create`; `hooks/enforce-issue-create.js` blocks any other Bash-tool create (`gh issue create`, `glab issue create`, `gh api` issue POST or `createIssue`) from any worktree, and a dispatch without an unspent reviewed `--final-artifact`.
 - Incident issues: `gh issue create --label "type:incident"` directly (do not use this skill).
+- Outside the workflow, the WORKFLOW_OFF exit (`/enforce-workflow-off`) lifts the create block.
 - Non-GitHub remotes: skip the survey phase.
 - Projects v2 attach failure is non-fatal: issue created regardless; re-run `gh project item-add 1 --owner nirecom --url <issue-url>` to recover.
 - `severity:*` is judged only against HIGH in `skills/_shared/severity.md` (SSOT) — no script infers it.
@@ -92,6 +94,7 @@ An issue that already carries implementation work is not a meta parent, and labe
 - `docs/history.md` not written (`historyEntry=skipped_no_history_notes`). Use `/issue-reconcile` for backfill.
 
 - `enforce-issue-close.js`: blocks bare `gh issue close` from the Bash tool; error message points at `/issue-close-finalize`.
+- `enforce-issue-create.js`: the create-side counterpart; error message points at `/issue-create`.
 - Out-of-band closes (web UI, mobile, scripts): bypass the hook — use `/issue-reconcile` for backfill.
 
 ## Sub-issues

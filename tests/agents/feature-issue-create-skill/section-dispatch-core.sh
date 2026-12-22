@@ -13,7 +13,7 @@ case_dv1() {
     fi
     setup_mock
     STDOUT_OUT="$TMP/dv1-stdout.txt"
-    run_with_timeout 30 bash "$DISPATCH" --verdict none -- --title "T" --body "$(printf "$CANONICAL_BODY")" >"$STDOUT_OUT" 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents none)" --verdict none -- --title "T" --body "$(printf "$CANONICAL_BODY")" >"$STDOUT_OUT" 2>/dev/null || RC=$?
     CREATE_COUNT="$(grep -c "issue create" "$GH_MOCK_ARGS_LOG" 2>/dev/null)" || true
     CREATE_COUNT="${CREATE_COUNT:-0}"
     LAST_LINE="$(tail -1 "$STDOUT_OUT" 2>/dev/null)" || true
@@ -38,7 +38,7 @@ case_dv2() {
     fi
     setup_mock
     STDOUT_OUT="$TMP/dv2-stdout.txt"
-    run_with_timeout 30 bash "$DISPATCH" --verdict reopen --target 42 >"$STDOUT_OUT" 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents reopen)" --verdict reopen --target 42 >"$STDOUT_OUT" 2>/dev/null || RC=$?
     LAST_LINE="$(tail -1 "$STDOUT_OUT" 2>/dev/null)" || true
     if [[ ! -x "$REOPEN_SCRIPT" ]]; then
         fail "DV2: reopen-with-update.sh missing — RED until implementation"
@@ -71,7 +71,7 @@ case_dv2b() {
     setup_mock
     export GH_MOCK_REOPEN_LOG_COMMENT_BODY="<!-- reopen-log -->"
     STDOUT_OUT="$TMP/dv2b-stdout.txt"
-    run_with_timeout 30 bash "$DISPATCH" --verdict reopen --target 42 >"$STDOUT_OUT" 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents reopen)" --verdict reopen --target 42 >"$STDOUT_OUT" 2>/dev/null || RC=$?
     if [[ "$RC" -eq 0 ]] \
        && grep -q "issue reopen 42" "$GH_MOCK_ARGS_LOG" 2>/dev/null \
        && grep -qE "api.*-X PATCH.*repos/.*issues/comments/" "$GH_MOCK_ARGS_LOG" 2>/dev/null \
@@ -96,7 +96,7 @@ case_dv2c() {
     fi
     setup_mock
     export GH_MOCK_LABEL_FAIL=1
-    run_with_timeout 30 bash "$DISPATCH" --verdict reopen --target 42 >/dev/null 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents reopen)" --verdict reopen --target 42 >/dev/null 2>/dev/null || RC=$?
     if [[ "$RC" -eq 0 ]] \
        && grep -q "issue reopen 42" "$GH_MOCK_ARGS_LOG" 2>/dev/null; then
         pass "DV2-c: GH_MOCK_LABEL_FAIL=1 → exit 0 (label failure non-fatal), reopen still recorded"
@@ -115,7 +115,7 @@ case_dv3() {
     fi
     setup_mock
     STDOUT_OUT="$TMP/dv3-stdout.txt"
-    run_with_timeout 30 bash "$DISPATCH" --verdict sibling --related 42 -- --title "T" --body "$(printf 'Background: Original\nChanges: test')" >"$STDOUT_OUT" 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents sibling)" --verdict sibling --related 42 -- --title "T" --body "$(printf 'Background: Original\nChanges: test')" >"$STDOUT_OUT" 2>/dev/null || RC=$?
     LAST_LINE="$(tail -1 "$STDOUT_OUT" 2>/dev/null)" || true
     # Body suffix is injected with a real newline, so check the whole args log (multi-line).
     if [[ "$RC" -eq 0 ]] \
@@ -145,7 +145,7 @@ case_dv4_dv8() {
     setup_mock
     export GH_MOCK_NEW_ISSUE_NUM=200
     STDOUT_OUT="$TMP/dv4-stdout.txt"
-    run_with_timeout 30 bash "$DISPATCH" --verdict sub-of --parent 100 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >"$STDOUT_OUT" 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents sub-of)" --verdict sub-of --parent 100 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >"$STDOUT_OUT" 2>/dev/null || RC=$?
     LAST_LINE="$(tail -1 "$STDOUT_OUT" 2>/dev/null)" || true
     if [[ "$RC" -eq 0 ]] \
        && grep -q "api graphql" "$GH_MOCK_ARGS_LOG" 2>/dev/null \
@@ -184,7 +184,7 @@ case_dv5() {
     export GH_MOCK_ISSUE_NUMS="201,202"
     export GH_MOCK_CREATE_CURSOR="$TMP/dv5-create-cursor"
     STDOUT_OUT="$TMP/dv5-stdout.txt"
-    run_with_timeout 30 bash "$DISPATCH" --verdict make-parent --children 42,43 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >"$STDOUT_OUT" 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents make-parent)" --verdict make-parent --children 42,43 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >"$STDOUT_OUT" 2>/dev/null || RC=$?
     LAST_LINE="$(tail -1 "$STDOUT_OUT" 2>/dev/null)" || true
     ATTACH_201_COUNT="$(grep -c "repos/nirecom/agents/issues/201/sub_issues" "$GH_MOCK_ARGS_LOG" 2>/dev/null)" || true
     ATTACH_201_COUNT="${ATTACH_201_COUNT:-0}"
@@ -215,7 +215,7 @@ case_dv6() {
     setup_mock
     export GH_MOCK_SUBISSUE_API_FAIL=1
     export GH_MOCK_NEW_ISSUE_NUM=202
-    run_with_timeout 30 bash "$DISPATCH" --verdict sub-of --parent 100 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >/dev/null 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents sub-of)" --verdict sub-of --parent 100 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >/dev/null 2>/dev/null || RC=$?
     if [[ "$RC" -ne 0 ]]; then
         pass "DV6: sub-of + sub-issue API failure → non-zero exit"
     else
@@ -235,7 +235,7 @@ case_dv_graphql_fail() {
     setup_mock
     export GH_MOCK_GRAPHQL_DBID_FAIL=1
     export GH_MOCK_NEW_ISSUE_NUM=200
-    run_with_timeout 30 bash "$DISPATCH" --verdict sub-of --parent 100 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >/dev/null 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents sub-of)" --verdict sub-of --parent 100 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >/dev/null 2>/dev/null || RC=$?
     if [[ "$RC" -ne 0 ]]; then
         pass "DV-graphql-fail: gh api graphql databaseId failure → dispatch exits non-zero"
     else
@@ -264,7 +264,7 @@ case_dv9() {
         fail "DV9: dispatch script missing — RED until implementation"; return 0
     fi
     setup_mock
-    run_with_timeout 30 bash "$DISPATCH" --verdict reopen >/dev/null 2>/dev/null || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents reopen)" --verdict reopen >/dev/null 2>/dev/null || RC=$?
     if [[ "$RC" -eq 2 ]]; then
         pass "DV9: verdict=reopen without --target → exit 2"
     else
@@ -308,7 +308,7 @@ _dv_parent_state_run() {
     [[ -z "$reopen_fail" ]] || export GH_MOCK_REOPEN_FAIL_100=1
     STDOUT_OUT="$TMP/$id-stdout.txt"
     STDERR_OUT="$TMP/$id-stderr.txt"
-    run_with_timeout 30 bash "$DISPATCH" --verdict sub-of --parent 100 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >"$STDOUT_OUT" 2>"$STDERR_OUT" || RC=$?
+    run_with_timeout 30 bash "$DISPATCH" --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents sub-of)" --verdict sub-of --parent 100 -- --title "T" --body "$(printf "$CANONICAL_BODY")" >"$STDOUT_OUT" 2>"$STDERR_OUT" || RC=$?
     LAST_LINE="$(tail -1 "$STDOUT_OUT" 2>/dev/null)" || true
 }
 

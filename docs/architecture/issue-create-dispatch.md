@@ -2,6 +2,18 @@
 
 Behavior of `bin/github-issues/issue-create-dispatch.sh` and `bin/github-issues/issue-create.sh` that `/issue-create` (`skills/issue-create/SKILL.md`) relies on but does not direct.
 
+## Final artifact and claim (#2831)
+
+Why: a reviewed proposal must file once, into the repo it was reviewed for, and only after the review ran.
+
+- Final artifact: the Phase 3 output of `bin/github-issues/review-survey-verdict-codex.sh`, passed as `--final-artifact <path>`. It is valid when `review.status` is `upheld` or `disputed` and it carries `target_repo` (`owner/repo`, written in Phase 0b by the survey worker, `make-empty-verdict.sh` or `run-placement.sh`). `hooks/lib/issue-create-artifact.js` owns the validation.
+- Claim key: the sha256 of the artifact's bytes, so a copy of the file is the same claim. The record lives at `<state root>/issue-create-claims/<sha>.json`, created exclusively (`wx`), so of concurrent runs only one wins.
+- Lifecycle: the dispatcher takes the claim (`active`) and exports it as `ISSUE_CREATE_CLAIM`. `issue-create.sh` records an attempt before each `gh issue create` and the created URL after it; without an active claim it exits 2. On exit the dispatcher settles the claim: no attempt recorded → released (a retry may claim it again); any attempt, or unreadable attempts → `spent` (never claimable again; a re-file needs a new survey and review). A run killed before its EXIT trap leaves the claim `active`.
+- `reopen` creates nothing and takes no claim; it still validates the artifact and receives `GH_REPO`.
+- Target repo: the dispatcher exports `GH_REPO=<target_repo>` for every child script, and refuses a `GH_REPO` or passthrough `--repo` that names another repo. `sync-labels.sh`, `ensure-board-card.sh` and the project resolution follow `--repo` / `GH_REPO`, not the working directory's remote.
+- WORKFLOW_OFF: the dispatcher and `issue-create.sh` skip validation and claim; an artifact passed anyway (skipped or invalid included) still sets `GH_REPO` from its `target_repo`.
+- Bash-tool gate: `hooks/enforce-issue-create.js` blocks a raw create and a dispatch whose literal `--final-artifact` is invalid or already claimed; the dispatcher's own checks above stay authoritative against a race between the hook's peek and the claim.
+
 ## Projects v2 attach
 
 The linked Projects v2 (owner, number, node id) is auto-resolved from the git remote via `bin/github-issues/lib/resolve-project.sh` (#641).

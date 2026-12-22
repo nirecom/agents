@@ -280,7 +280,7 @@ case_begin "rtk-hook-enforce-worktree" "hooks/enforce-worktree.js"
 ew_expect block "H1. main CWD: git commit -m x → BLOCK (fixture sanity)" "$(run "$MAIN" 'git commit -m x')"
 ew_expect block "H2. main CWD: rtk git commit -m x → BLOCK" "$(run "$MAIN" 'rtk git commit -m x')"
 ew_expect allow "H3. linked CWD: rtk git commit -m x → ALLOW" "$(run "$LINKED" 'rtk git commit -m x')"
-ew_expect block "H4. main CWD: rtk gh issue create -t x -b y → BLOCK" "$(run "$MAIN" 'rtk gh issue create -t x -b y')"
+ew_expect allow "H4. main CWD: rtk gh issue create -t x -b y → ALLOW (#2831: filing gate left enforce-worktree)" "$(run "$MAIN" 'rtk gh issue create -t x -b y')"
 ew_expect allow "H5. main CWD: rtk git status → ALLOW (read-only)" "$(run "$MAIN" 'rtk git status')"
 ew_expect block "H7. main CWD: \"C:/x/WinGet/Links/rtk.exe\" git commit -m x → BLOCK" \
     "$(run "$MAIN" '"C:/x/WinGet/Links/rtk.exe" git commit -m x')"

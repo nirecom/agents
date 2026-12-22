@@ -34,9 +34,9 @@ run_case_sync case_f622
 # _resolver_isolate — a case-private gh mock dir ahead of the shared one, and a case-private
 # state/plans pair so the seeded resolver cache misses and the resolver really runs.
 _resolver_isolate() {
-    mkdir -p "$TMP/mock-bin"
-    export PATH="$TMP/mock-bin:$PATH"
+    mkdir -p "$TMP/mock-bin"; export PATH="$TMP/mock-bin:$PATH"
     export WORKFLOW_STATE_DIR="$TMP/state" WORKFLOW_PLANS_DIR="$TMP/plans"
+    ica_claim_fresh "$TMP" nirecom/agents  # #2831: re-take the claim in the re-pointed state dir
     unset ISSUE_CREATE_OWNER ISSUE_CREATE_PROJECT_NUM ISSUE_CREATE_PROJECT_ID ISSUE_CREATE_FIELD_ID
 }
 
