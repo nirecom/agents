@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bin/lib/test-route-destination/time.sh — source-only; the --with-time half of
 # test-route-destination.sh (#2932). One thj_judge pass over the corpus at prepare time;
-# every later lookup is fork-free parameter expansion. A HARD heavy test is excluded from
+# every later lookup is fork-free (shell builtins only). A HARD heavy test is excluded from
 # the append candidates like an over-size file; WARN only advises.
 
 _TRD_TIME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,13 +41,9 @@ trd_time_prepare() {
 # trd_time_tier <root-relative path> — prints and sets TRD_TIME_TIER (- WARN HARD ?);
 # TRD_TIME_ROW gets `tier<TAB>basis<TAB>samples`. A path the judge never saw is `?`.
 trd_time_tier() {
-  local p="${1-}" tab=$'\t' r
+  local p="${1-}" tab=$'\t'
   TRD_TIME_ROW="?$tab-${tab}0"
-  case "$_TRD_TIME_ROWS" in
-    *$'\n'"$p$tab"*)
-      r="${_TRD_TIME_ROWS#*$'\n'"$p$tab"}"
-      TRD_TIME_ROW="${r%%$'\n'*}" ;;
-  esac
+  [[ "$_TRD_TIME_ROWS" =~ $'\n'"$p$tab"([^$'\n']*) ]] && TRD_TIME_ROW="${BASH_REMATCH[1]}"
   TRD_TIME_TIER="${TRD_TIME_ROW%%"$tab"*}"
   printf '%s\n' "$TRD_TIME_TIER"
 }
