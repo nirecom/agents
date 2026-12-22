@@ -616,3 +616,7 @@ Changes: Fixed: a commit run as `git -C` with an MSYS-style drive path is no lon
 ### FEATURE: PR #3323 (2026-12-21)
 Background: fix(#3313): carry accepted review_tests HIGH gaps into the next revie...
 Changes: review_tests no longer asks you to accept the same HIGH test gap again within one session.
+
+### FEATURE: PR #3332 (2026-12-22)
+Background: feat(#2831): file issues from the Bash tool only through /issue-create
+Changes: Changed: Claude Code can no longer file task issues with a direct `gh issue create`, `glab issue create` or `gh api` call; it files them through `/issue-create`, which checks for duplicates and reviews the proposal first. Commands you run in your own terminal are not affected.

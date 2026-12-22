@@ -457,4 +457,8 @@ Changes: #2450 (reopened): restored the fixture-git guard check that had been fa
 
 ### FEATURE: PR #3323 — feature/3313-review-tests-high-gap-session (2026-12-21, 13020c037af8457bd51bd72e25884a262d4e03e5, #3323)
 Background: fix(#3313): carry accepted review_tests HIGH gaps into the next revie...
-Changes: #3313: review_tests now carries HIGH gaps the user accepted into the next review of the same session, so the same row no longer has to be accepted again. <!-- compose-doc-append-sentinel: branch=feature/3313-review-tests-high-gap-session pr=#3323 -->
+Changes: #3313: review_tests now carries HIGH gaps the user accepted into the next review of the same session, so the same row no longer has to be accepted again. <!-- compose-doc-append-sentinel: branch=feature/3313-review-tests-high-gap-session pr=#3323 -->
+
+### FEATURE: PR #3332 — feature/2831-issue-issue-create (2026-12-22, e34e59cef0cd0ed87e800b0413718f5fbce1dc2f, #3332)
+Background: feat(#2831): file issues from the Bash tool only through /issue-create
+Changes: #2831: task issues can now be filed from the Bash tool only through `/issue-create`. `issue-create-dispatch.sh` requires the reviewed final artifact, which files at most once and only into the repository it was reviewed for; this replaces the `ISSUE_CREATE_SKILL=1` marker. `/issue-create` resolves the target repository once, so filing into another repository also goes through the skill.;#2295: added the `enforce-issue-create` PreToolUse hook, which blocks `gh issue create`, `glab issue create` and `gh api` issue creation from any worktree and for any target repository. `type:incident` issues keep the direct path and `WORKFLOW_OFF` lifts the block. Raw `gh` calls inside a script body are not detected. <!-- compose-doc-append-sentinel: branch=feature/2831-issue-issue-create pr=#3332 -->
