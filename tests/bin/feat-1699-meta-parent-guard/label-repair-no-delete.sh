@@ -16,7 +16,14 @@ R_LABELS_YML="$SCRIPT_CHECKOUT_ROOT/.github/labels.yml"
 R_DOOMED="doomed-taxonomy-label"
 
 r_delete_calls() { grep -c '^label delete ' "$GH_MOCK_ARGS_LOG" 2>/dev/null || true; }
-r_created()      { grep -q "^label create $1 " "$GH_MOCK_ARGS_LOG" 2>/dev/null; }
+# r_created <label> [repo] — with repo, the create must target it (#2831: the dispatcher exports
+# GH_REPO, so sync-labels.sh runs with --repo); without, a bare cwd-repo create.
+r_created() {
+    local pre="label create "
+    [ -n "${2:-}" ] && pre="label create --repo $2 "
+    grep -q "^$pre$1 " "$GH_MOCK_ARGS_LOG" 2>/dev/null
+}
+R_TARGET="${GH_MOCK_SLUG:-nirecom/agents}"
 
 # assert_no_deletes <case-id> <what-ran>
 assert_no_deletes() {
@@ -89,7 +96,7 @@ else
     fail "R1a-make-parent-rc0" "want rc 0 (got: $RC); stderr: $ERR"
 fi
 # Non-vacuity: if `meta` was never created, sync never ran and "no deletes" is trivial.
-if r_created "meta"; then
+if r_created "meta" "$R_TARGET"; then
     pass "R1b-meta-was-repaired"
 else
     fail "R1b-meta-was-repaired" "the dispatcher must create the missing 'meta' label before the parent; log: $(tr '\n' ';' < "$GH_MOCK_ARGS_LOG")"
@@ -138,7 +145,7 @@ if printf '%s' "$ERR" | grep -qF "labels synced (type:task was missing)"; then
 else
     fail "R2b-repair-branch-taken" "issue-create.sh Phase 0a did not run the label repair — the assertion below would be vacuous (stderr: $(printf '%s' "$ERR" | head -c 400))"
 fi
-if r_created "type:task"; then
+if r_created "type:task" "$R_TARGET"; then
     pass "R2c-type-task-was-repaired"
 else
     fail "R2c-type-task-was-repaired" "the missing 'type:task' label must be created; log: $(tr '\n' ';' < "$GH_MOCK_ARGS_LOG")"

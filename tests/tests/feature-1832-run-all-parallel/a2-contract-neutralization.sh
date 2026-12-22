@@ -7,6 +7,7 @@
 # stdout+stderr concatenated — a contract-shaped child line forges a match on either surface
 # unless neutralized. Dummies cover stdout/stderr/indented (both regexes carry `^[ \t]*`).
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Case group: Section 3 — RESET_FROM hook.
 # Sourced by main-workflow-state-machine.sh; relies on helpers from common.sh.
-# The section is split into functions so the dispatcher can wrap each known-gap assertion
-# (#3113, pinned in tests/test-debt-ledger.tsv) in its own case; call them in the order below.
+# The section is split into functions so the dispatcher can wrap single assertions in their own
+# case; call them in the order below.
 
 # L3-a setup and its passing checks: RESET_FROM_write_tests → steps before write_tests=complete.
 run_reset_from_tests() {

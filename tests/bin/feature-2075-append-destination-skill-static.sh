@@ -21,6 +21,7 @@ trap 'chmod -R u+rwX "$TMPDIR_BASE" 2>/dev/null; rm -rf "$TMPDIR_BASE"' EXIT
 export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow"
 export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
 
+export TEST_FIXTURE_GROUP=feature-2075-append-destination
 # shellcheck source=feature-2075-append-destination/_lib.sh
 source "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2075-append-destination/_lib.sh"
 

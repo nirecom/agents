@@ -13,6 +13,7 @@
 # RED-FIRST: `--lanes` isn't parsed yet, so --lanes 4 rows currently measure the sequential
 # path or nothing at all.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

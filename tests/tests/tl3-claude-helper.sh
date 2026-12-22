@@ -148,8 +148,8 @@ case_end
 case_begin "agent-model-reads-the-agent-frontmatter" "tests/lib/tl3-claude.sh"
 CJ_MODEL="$(sed -n 's/^model:[[:space:]]*//p' "$SCRIPT_CHECKOUT_ROOT/agents/complexity-judge.md" | head -n 1 | tr -d '\r')"
 assert_eq "frontmatter model: $CJ_MODEL" "frontmatter model: opus"
-t3_run TL3_MODEL=sonnet :: --agent-model complexity-judge -- -p --subagent complexity-judge hi
-assert_eq "argv: $(rec_argv)" "argv: --model|$CJ_MODEL|--setting-sources|project|-p|--subagent|complexity-judge|hi|"
+t3_run TL3_MODEL=sonnet :: --agent-model complexity-judge -- -p --agent complexity-judge hi
+assert_eq "argv: $(rec_argv)" "argv: --model|$CJ_MODEL|--setting-sources|project|-p|--agent|complexity-judge|hi|"
 case_end
 
 case_begin "exit-status-passes-through" "tests/lib/tl3-claude.sh"
@@ -162,6 +162,39 @@ t3_run :: -- -p one
 T3_FIRST="$(rec_argv)"
 T3_TWICE="$(bash -c 'export PATH="$1:$PATH" TL3_FAKE_REC="$2" TL3_FAKE_RC=0; . "$3" 2>/dev/null || exit 97; tl3_claude -- -p one </dev/null >/dev/null 2>&1; tl3_claude -- -p one </dev/null >/dev/null 2>&1; tr "\n" "|" <"$2/argv"; wc -l <"$2/calls"' t3 "$FAKEBIN" "$REC" "$HELPER" | tr -d ' ')"
 assert_eq "first=$T3_FIRST after-two-more=$T3_TWICE" "first=--model|haiku|--setting-sources|project|-p|one| after-two-more=--model|haiku|--setting-sources|project|-p|one|3"
+case_end
+
+# installed_skills — the project skills under the cwd of the run, one word each.
+installed_skills() { if [ -d "$WORK/.claude/skills" ]; then ls "$WORK/.claude/skills" | tr '\n' ' '; fi; }
+same_tree() { if diff -r "$SCRIPT_CHECKOUT_ROOT/skills/$1" "$WORK/.claude/skills/$1" >/dev/null 2>&1; then printf 'same'; else printf 'differs'; fi; }
+
+case_begin "project-skill-is-not-installed-by-default" "tests/lib/tl3-claude.sh"
+rm -rf "$WORK/.claude"
+t3_run :: -- -p hello
+assert_eq "calls=$(rec_file calls)skills=$(installed_skills)" "calls=call skills="
+case_end
+
+case_begin "project-skill-installs-the-checkout-copy-into-the-cwd" "tests/lib/tl3-claude.sh"
+rm -rf "$WORK/.claude"
+t3_run :: --project-skill resume-session --project-skill clarify-intent -- -p hello
+assert_eq "rc=$T3_RC skills=$(installed_skills)" "rc=0 skills=clarify-intent resume-session "
+assert_eq "resume-session $(same_tree resume-session), clarify-intent $(same_tree clarify-intent)" "resume-session same, clarify-intent same"
+case_end
+
+case_begin "project-skill-keeps-the-setting-sources" "tests/lib/tl3-claude.sh"
+t3_run :: --project-skill resume-session -- -p hello
+assert_eq "argv: $(rec_argv)" "argv: --model|haiku|--setting-sources|project|-p|hello|"
+case_end
+
+case_begin "unknown-project-skill-stops-with-exit-2-unlaunched" "tests/lib/tl3-claude.sh"
+for T3_SKILL in no-such-skill-3113 ../skills/resume-session _shared; do
+  rm -rf "$WORK/.claude"
+  t3_run :: --project-skill "$T3_SKILL" -- -p hello
+  assert_eq "$T3_SKILL: rc=$T3_RC calls=$(rec_file calls) skills=$(installed_skills)" "$T3_SKILL: rc=2 calls= skills="
+done
+rm -rf "$WORK/.claude"
+t3_run :: --model gpt --project-skill resume-session -- -p hello
+assert_eq "bad model: rc=$T3_RC calls=$(rec_file calls) skills=$(installed_skills)" "bad model: rc=2 calls= skills="
 case_end
 
 echo ""

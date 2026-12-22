@@ -12,6 +12,7 @@
 # - submodules and `--separate-git-dir` layouts, neither of which this repo uses
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight, bin/check-verification-gate.sh category pwsh-required.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
@@ -60,12 +61,12 @@ ROOT="$(fx_new_git_root)" || { echo "SKIP: cannot build a git fixture repository
 
 fx_add_dummy "$ROOT" w1 --sleep 2
 fx_add_dummy "$ROOT" w2 --sleep 8
-git -C "$ROOT" add -A >/dev/null 2>&1
-git -C "$ROOT" commit -q -m "dummies" >/dev/null 2>&1 || {
+git -C "${ROOT:?}" add -A >/dev/null 2>&1
+git -C "${ROOT:?}" commit -q -m "dummies" >/dev/null 2>&1 || {
     echo "SKIP: cannot commit the git fixture" >&2; exit 77; }
 
 LINK="$FX_TMP_ROOT/linked-worktree"
-git -C "$ROOT" worktree add -q -b fx-link "$LINK" >/dev/null 2>&1 || {
+git -C "${ROOT:?}" worktree add -q -b fx-link "$LINK" >/dev/null 2>&1 || {
     echo "SKIP: git worktree add unavailable" >&2; exit 77; }
 [ -f "$(fx_runner "$LINK")" ] || { echo "SKIP: linked worktree has no runner copy" >&2; exit 77; }
 
@@ -128,6 +129,6 @@ else
     fx_fail "N13b. want EXECUTED=2, exit 0, w1 tier 1 and w2 tier 3, got EXECUTED=${W_EXEC:-absent} exit $RC w1='${T1:-absent}' w2='${T2:-absent}'"
 fi
 
-git -C "$ROOT" worktree remove --force "$LINK" >/dev/null 2>&1 || true
+git -C "${ROOT:?}" worktree remove --force "$LINK" >/dev/null 2>&1 || true
 
 fx_finish

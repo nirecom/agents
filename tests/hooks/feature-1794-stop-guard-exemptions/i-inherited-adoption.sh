@@ -3,6 +3,7 @@
 # Tags: stop-hook, supervisor-guard, session-inherit, provenance, regression-1794, scope:issue-specific, pwsh-not-required, TL1, TL2
 # I1-I9 (#1794): isWorkflowStarted() judges ADOPTION, not the projected view — a session-inherit downstream (nothing settled after upstream_copy_seq) must not fire C4/C2.
 # Drivers: helpers/inheritance.sh; TL1 truth tables: i-adoption-predicate.sh. Sourced by ../feature-1794-stop-guard-exemptions-inherited-adoption.sh (I1-I7) and -inherited-robustness.sh (I8/I9).
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1794-stop-guard-exemptions" ] || { echo "run through the feature-1794-stop-guard-exemptions entry" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
 # I1: an inherited-only downstream projects workflow_init=complete from the upstream's
@@ -25,7 +26,6 @@ console.log('projected=' + ((st.current.steps.workflow_init || {}).status) +
   ' post_non_backfilled=' + (postBad.join(',') || '0') +
   ' started=' + started());")
     rm -rf "$tmp" 2>/dev/null || true
-    # #3113 (ledger pin): SessionStart no longer adopts the upstream, so the downstream projects pending.
     f1794_assert_eq "I1: inherited-only downstream projects complete but isWorkflowStarted is false" \
         "projected=complete step_status_events=3 copied_observed=2 post_non_backfilled=0 started=false" "${out:-<err>}"
 }
@@ -48,7 +48,6 @@ run_I2() {
     rm -rf "$tmp" 2>/dev/null || true
     [ "$C4_RC" -eq 0 ] && [ -z "$C4_OUT" ] || problems="$problems [c4 rc=$C4_RC out=$C4_OUT]"
     [ "$ok" -eq 1 ] || problems="$problems [c4-recorded-a-finding]"
-    # #3113 (ledger pin): the inherited-only anchor fails — SessionStart no longer adopts the upstream.
     f1794_assert_eq "I2: C4 stays silent on a verified inherited-only downstream and records no finding" "" "$problems"
 }
 
@@ -70,7 +69,6 @@ run_I3() {
     inh_guard c2 "$tmp" "i3-downstream"
     rm -rf "$tmp" 2>/dev/null || true
     [ "$C2_RC" -eq 0 ] && [ -z "$C2_OUT" ] || problems="$problems [c2 rc=$C2_RC out=$C2_OUT]"
-    # #3113 (ledger pin): the inherited-only anchor fails — SessionStart no longer adopts the upstream.
     f1794_assert_eq "I3: C2 exits 0 silently for a verified inherited-only downstream with alert_armed_at" "" "$problems"
 }
 
@@ -93,7 +91,6 @@ run_I4() {
     [ "$C2_RC" -eq 2 ] || problems="$problems [c2-rc=$C2_RC]"
     echo "$C2_OUT" | grep -q '"decision":"block"' || problems="$problems [c2-not-block:$C2_OUT]"
     rm -rf "$tmp" 2>/dev/null || true
-    # #3113 (ledger pin): no inherited workflow_init, so C4 stays silent instead of re-arming.
     f1794_assert_eq "I4: one real mark-step settlement re-arms BOTH C4 and C2 on an inherited downstream" "" "$problems"
 }
 
@@ -190,7 +187,6 @@ console.log('auto=' + (e ? e.status + '/' + e.provenance + '/' + e.origin : 'MIS
     inh_guard c2 "$tmp" "i8-downstream"
     [ "$C2_RC" -eq 0 ] && [ -z "$C2_OUT" ] || problems="$problems [c2 rc=$C2_RC out=$C2_OUT]"
     rm -rf "$tmp" 2>/dev/null || true
-    # #3113 (ledger pin): next-step's auto-persisted clarify_intent event is missing from the downstream.
     f1794_assert_eq "I8: next-step's own auto-persist does not count as adoption; C4/C2 stay silent" "" "$problems"
 }
 
@@ -211,7 +207,6 @@ run_I9() {
     out=$(inh_probe "$tmp" "i9-downstream" "console.log('started=' + started());")
     [ "$out" = "started=false" ] || problems="$problems [predicate:$out]"
     rm -rf "$tmp" 2>/dev/null || true
-    # #3113 (ledger pin): next-step does not advance to survey-code on the (un-inherited) downstream.
     f1794_assert_eq "I9: next-step still advances the inherited progress while adoption stays false" "" "$problems"
 }
 

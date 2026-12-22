@@ -3,6 +3,8 @@
 # (edge-batch-sources-cases.sh). Holds no cases. Builds the corpus as R.
 # shellcheck shell=bash
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "_batch-fixture.sh: source only" >&2; exit 1; fi
+
 # ── E7 (EQ2) / E8 (EQ3) one batched call == the concatenation of K single calls
 # e78_check <id> <flag> <query...> — the batch must not reorder, merge or drop rows.
 e78_check() {

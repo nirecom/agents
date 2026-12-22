@@ -22,8 +22,9 @@ Bash write-detection uses `hooks/lib/bash-write-patterns.js`:
   `--method=`), GitHub Contents API PUT (`repos/.../contents/...`), Git Data API
   POST/PATCH (`repos/.../git/{blobs,trees,commits,refs}`). Write commands verify that
   the detected repo root is in-scope (CWD repo + `ENFORCE_WORKTREE_ADDITIONAL_REPOS`).
-  `gh issue create` is sanctioned only via the `/issue-create` skill — bare invocation
-  from the main worktree is blocked (#672).
+  Exception (#2831): a command whose only gh writes are `gh issue create|new` leaves the
+  session-scope check, from any worktree and any target repo; `hooks/enforce-issue-create.js`
+  owns the create judgment (sanctioned only via `/issue-create` and its final artifact).
 - **Classified "read" (guard never fires)**: `gh pr create/edit/close/comment/review`,
   `gh issue edit/close/comment`, `gh repo create/edit/rename/archive` — metadata-only,
   never changes tracked repo content.

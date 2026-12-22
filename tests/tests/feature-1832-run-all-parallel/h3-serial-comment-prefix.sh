@@ -2,6 +2,7 @@
 # tests/tests/feature-1832-run-all-parallel/h3-serial-comment-prefix.sh
 # Tests: tests/run-all.sh, bin/calibrate-test-parallelism.sh, bin/lib/run-all-parallelism.sh, bin/worker-dispatch/workers/test-runner.js
 # Tags: tests, bin, parallel, frontmatter, TL2, scope:issue-specific
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 # WHY (#2500): `Serial:` is read in each file's own registry header.commentPrefix, by

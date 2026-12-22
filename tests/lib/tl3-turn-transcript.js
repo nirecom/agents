@@ -4,12 +4,14 @@
 // `--output-format json` gives the final result record, the session `.jsonl` gives
 // the tool_use / tool_result records. Callers pass every file they found.
 // Modes: --is-error <file> -> true | false | unreadable; --init-model <file> -> the init record's model;
-//   --probe --needle <t> [--marker <t>] <file...>     -> key=value lines
+//   --session-agent --sid <s> --cwd <dir> -> its agent; --probe --needle <t> [--marker <t>] <file...> -> key=value lines
+//   --hook-context --sid <s> --cwd <dir> --command <t> --code <t> -> a verdict word (hookContextOf)
 // `attempted` answers "was it tried"; `marker` attributes a refusal to THIS guard;
 // `permission_denial` attributes one to the permission system — the only shape an
 // allow-only hook leaves when it declines. Both separate a deny from a crash.
 
 const fs = require("fs");
+const path = require("path");
 
 // Tool names whose input carries a shell command. Matched exactly: `BashOutput`
 // reads a background stream and would otherwise pass a substring test.
@@ -194,8 +196,59 @@ function initModelOf(file) {
   return null;
 }
 
+// The records of the one transcript of <sid> recorded in <cwd>; null when none or several match.
+// A TL3 sid is fixed, so a file of an earlier run carries it too: only the cwd tells them apart.
+function transcriptRecords(sid, cwd) {
+  const { claudeConfigDir } = require("../../hooks/lib/claude-config-dir");
+  const { keyOf } = require("./tl3-tool-attempts");
+  const wanted = keyOf(cwd);
+  const root = path.join(claudeConfigDir(), "projects");
+  let dirs = [];
+  try { dirs = fs.readdirSync(root); } catch (_e) { /* no projects dir: nothing to observe */ }
+  const inCwd = (r) => r !== null && typeof r === "object" && typeof r.cwd === "string" && keyOf(r.cwd) === wanted;
+  const found = dirs.map((d) => parseRecords(readText(path.join(root, d, `${sid}.jsonl`)))).filter((recs) => recs.some(inCwd));
+  return wanted !== null && found.length === 1 ? found[0] : null;
+}
+
+// Counts only the hook_additional_context attachment of that very tool call: hook_success and
+// hook_system_message show what the hook printed, not what the model was handed.
+function hookContextOf({ sid, cwd, command, code }) {
+  const records = transcriptRecords(sid, cwd);
+  if (records === null) return "unobservable";
+  const uses = collectBlocks(records).uses.filter((u) => u.name === "Bash" && commandTextOf(u) === command);
+  if (uses.length === 0) return "no-command";
+  const ids = new Set(uses.map((u) => u.id));
+  const delivered = records.map((r) => r && r.attachment)
+    .filter((a) => a && a.type === "hook_additional_context" && ids.has(a.toolUseID));
+  if (delivered.length === 0) return "no-delivery";
+  return delivered.some((a) => [].concat(a.content).join("\n").includes(code)) ? "delivered" : "no-code";
+}
+
+// The agent `--agent` started <sid> as, from the agent-setting record the CLI writes (measured on 2.1.353:
+// a run without --agent has none). null when absent or when the records disagree.
+function sessionAgentOf({ sid, cwd }) {
+  const names = new Set((transcriptRecords(sid, cwd) || [])
+    .filter((r) => r && r.type === "agent-setting" && r.sessionId === sid).map((r) => r.agentSetting));
+  const [name] = names;
+  return names.size === 1 && typeof name === "string" && name !== "" ? name : null;
+}
+
+function namedArgs(mode, keys, argv) {
+  const q = {};
+  for (let i = 0; i < argv.length; i += 2) q[argv[i].replace(/^--/, "")] = argv[i + 1];
+  for (const k of keys) if (!q[k]) die(`${mode} requires a non-empty --${k}`);
+  if (!/^[A-Za-z0-9-]+$/.test(q.sid)) die(`${mode}: bad --sid`);
+  return q;
+}
+
 function main(argv) {
   const mode = argv[0];
+  if (mode === "--hook-context") return hookContextOf(namedArgs(mode, ["sid", "cwd", "command", "code"], argv.slice(1)));
+  if (mode === "--session-agent") {
+    const agent = sessionAgentOf(namedArgs(mode, ["sid", "cwd"], argv.slice(1)));
+    if (agent === null) die("--session-agent: no single agent-setting record in this session's transcript");
+    return agent;
+  }
   if (mode === "--is-error") return isErrorOf(argv[1]);
   if (mode === "--init-model") {
     const model = initModelOf(argv[1]);
@@ -231,4 +284,6 @@ module.exports = {
   probe,
   isErrorOf,
   initModelOf,
+  hookContextOf,
+  sessionAgentOf,
 };

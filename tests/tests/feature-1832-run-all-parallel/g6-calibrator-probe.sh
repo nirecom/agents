@@ -8,6 +8,7 @@
 # probed, how, when it stops, and that ledger candidates always reach the sample or reserve.
 # TL3 gap: the probe's wall time on the real 2-level tree is not covered; stubs stand in.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"

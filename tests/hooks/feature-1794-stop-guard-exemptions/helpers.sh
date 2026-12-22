@@ -6,6 +6,8 @@
 # exemption suite. Sourced by tests/hooks/feature-1794-stop-guard-exemptions*.sh.
 # Expects SCRIPT_CHECKOUT_ROOT, _SCRIPT_CHECKOUT_ROOT_NODE, RWT, and the pass/fail/skip counters.
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "helpers.sh: source only" >&2; exit 1; fi
+
 STATEIO_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io.js"
 WRITER_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-writer.js"
 SCHEMA_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/lib/supervisor-state-schema.js"
@@ -164,9 +166,11 @@ process.stdout.write(JSON.stringify({ tool_name: 'Bash', session_id: process.env
     MARK_RC=$?
 }
 
-# run_next_step <tn> <sid> — real bin/workflow/next-step run. Sets NS_OUT.
+# run_next_step <tn> <sid> — real bin/workflow/next-step run. Sets NS_OUT. Runs from the
+# fixture's repo (<tn>/../repo) when it has one: next-step refuses a repo the session does not own.
 run_next_step() {
-    NS_OUT=$(WORKFLOW_STATE_DIR="$1" WORKFLOW_PLANS_DIR="$1" \
+    NS_OUT=$(if [ -d "$1/../repo" ]; then cd "$1/../repo" || exit 1; fi
+        WORKFLOW_STATE_DIR="$1" WORKFLOW_PLANS_DIR="$1" \
         "$RWT" 20 node "$NEXT_STEP" --session "$2" 2>/dev/null)
 }
 

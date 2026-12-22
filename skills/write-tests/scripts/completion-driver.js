@@ -35,7 +35,7 @@ function render(session) {
   }
   if (g.high.length > 0) {
     const hint = "The review-tests gate found settled HIGH rows; stage nothing and do not advance. Ask the user per HIGH row: fix the test, or accept the gap with " +
-      "node \"$AGENTS_MAIN_ROOT/skills/review-tests/scripts/gate.js\" --session " + session + " --accept-gap <kind> \"<row>\" --reason \"<why>\" (kind and row exactly as the HIGH line prints them). Then rerun this driver.";
+      "node \"$AGENTS_MAIN_ROOT/skills/review-tests/scripts/gate.js\" --session " + session + " --accept-gap <kind> \"<row>\" --reason \"<why>\" (kind and row exactly as the HIGH line prints them; the accept lapses once the file content, working tree or stage, changes). Then rerun this driver.";
     return formatLines([["ACTION", "ask_user"], ["ASK_ID", ASK_ID], ["NEXT_HINT", "'" + hint.replace(/'/g, "’") + "'"], ["REASON", "'write-tests-gate-high'"]]) +
       g.high.map((h) => "HIGH=" + h + "\n").join("");
   }

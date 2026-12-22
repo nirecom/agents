@@ -68,51 +68,16 @@ encode_path() {
     printf '%s' "$1" | tr -c 'A-Za-z0-9' '-'
 }
 
-ALL_COMPLETE_JSON() {
-    local sid="${1:-test-session}" branch="${2:-main}"
-    local branch_json
-    if [ "$branch" = "null" ]; then branch_json="null"; else branch_json="\"$branch\""; fi
-    cat <<EOF
-{
-  "version": 1, "session_id": "$sid", "git_branch": $branch_json,
-  "created_at": "2026-04-11T10:00:00.000Z",
-  "steps": {
-    "research":          {"status": "complete", "updated_at": "2026-04-11T10:01:00.000Z"},
-    "outline":           {"status": "complete", "updated_at": "2026-04-11T10:02:00.000Z"},
-    "detail":            {"status": "complete", "updated_at": "2026-04-11T10:02:30.000Z"},
-    "write_tests":       {"status": "complete", "updated_at": "2026-04-11T10:03:00.000Z"},
-    "review_tests":      {"status": "skipped", "updated_at": "2026-04-11T10:03:30.000Z"},
-    "review_security":   {"status": "complete", "updated_at": "2026-04-11T10:04:30.000Z"},
-    "run_tests":         {"status": "complete", "updated_at": "2026-04-11T10:05:00.000Z"},
-    "docs":              {"status": "complete", "updated_at": "2026-04-11T10:06:00.000Z"},
-    "user_verification": {"status": "complete", "updated_at": "2026-04-11T10:07:00.000Z"},
-    "cleanup":           {"status": "skipped",  "updated_at": "2026-04-11T10:08:00.000Z"}
-  }
-}
-EOF
-}
+# shellcheck source=tests/lib/session-state-fixture.sh
+. "$DOTFILES_DIR/tests/lib/session-state-fixture.sh"
 
-ALL_PENDING_JSON() {
-    local sid="${1:-test-session}" branch="${2:-main}"
-    local branch_json
-    if [ "$branch" = "null" ]; then branch_json="null"; else branch_json="\"$branch\""; fi
-    cat <<EOF
-{
-  "version": 1, "session_id": "$sid", "git_branch": $branch_json,
-  "created_at": "2026-04-11T10:00:00.000Z",
-  "steps": {
-    "research":          {"status": "pending", "updated_at": null},
-    "outline":           {"status": "pending", "updated_at": null},
-    "detail":            {"status": "pending", "updated_at": null},
-    "write_tests":       {"status": "pending", "updated_at": null},
-    "review_tests":      {"status": "pending", "updated_at": null},
-    "review_security":   {"status": "pending", "updated_at": null},
-    "run_tests":         {"status": "pending", "updated_at": null},
-    "docs":              {"status": "pending", "updated_at": null},
-    "user_verification": {"status": "pending", "updated_at": null}
-  }
-}
-EOF
+ALL_COMPLETE_JSON() { session_state_json "${1:-test-session}" --branch "${2:-main}" --step cleanup=skipped; }
+ALL_PENDING_JSON() { session_state_pending_json "${1:-test-session}" --branch "${2:-main}" --omit cleanup; }
+
+# mwsm_assert_blocked_steps <name> <want-steps> <gate-reply> — the gate blocked for these steps only.
+mwsm_assert_blocked_steps() {
+    if printf '%s' "$3" | grep -q '"block"' && [ "$(gate_blocked_steps "$3")" = "$2" ]; then pass "$1"
+    else fail "$1 — want a block naming only: $2, got: $3"; fi
 }
 
 # State with research+outline+detail complete; rest pending. Uses NOW_ISO to survive cleanupZombies.

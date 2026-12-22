@@ -109,7 +109,11 @@ cp "$GI/issue-create-dispatch.sh" "$BASE/gi/issue-create-dispatch.sh"
 printf '#!/usr/bin/env bash\necho "reopen $*" >>"%s"\nexit "${F2019_REOPEN_RC:-0}"\n' "$BASE/calls.log" >"$BASE/gi/reopen-with-update.sh"
 printf '#!/usr/bin/env bash\necho "merge $*" >>"%s"\nexit "${F2019_MERGE_RC:-0}"\n' "$BASE/calls.log" >"$BASE/gi/merge-finding-comment.sh"
 DISPATCH="$BASE/gi/issue-create-dispatch.sh"
-dispatch() { rm -f "$BASE/calls.log"; spec; run env F2019_REOPEN_RC="${REOPEN_RC:-0}" F2019_MERGE_RC="${MERGE_RC:-0}" bash "$DISPATCH" "$@"; }
+# #2831: the dispatcher requires a reviewed final artifact (reopen takes no claim but still reads it).
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
+ica_mirror_claim "$BASE/gi"
+ica_write_artifact "$BASE/final.json" example-owner/example-repo upheld reopen 41
+dispatch() { rm -f "$BASE/calls.log"; spec; run env F2019_REOPEN_RC="${REOPEN_RC:-0}" F2019_MERGE_RC="${MERGE_RC:-0}" bash "$DISPATCH" --final-artifact "$(np "$BASE/final.json")" "$@"; }
 logged() { grep -qE "$1" "$BASE/calls.log" 2>/dev/null; }
 
 case_begin "dispatch-reopen-calls-merge" "bin/github-issues/issue-create-dispatch.sh"

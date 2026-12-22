@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-boundary-broken.sh (rules/coding/file-split.md).
 # Cases B4, B5 (TL2): broken corpus files beside and instead of a valid candidate.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── B4 a broken corpus file alongside a valid candidate ────────────────────
 # Every shape below names src/x.sh in its (broken) header, so a helper reading
 # headers with grep instead of tdg_classify would rank it as a rival candidate.

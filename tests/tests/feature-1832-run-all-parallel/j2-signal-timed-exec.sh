@@ -8,6 +8,7 @@
 # the test unless timed_exec forwards it. A deadline abort, Ctrl-C (INT) and TERM must each
 # leave neither the wrapped bash test nor its grandchild alive 3s after the runner is gone.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 # shellcheck source=../../lib/harness.sh

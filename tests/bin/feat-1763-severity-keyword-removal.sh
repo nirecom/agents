@@ -21,6 +21,8 @@ fail() { echo "FAIL: $1 — $2"; FAIL=$((FAIL + 1)); }
 WORK="$(mktemp -d)"; readonly WORK
 # #3142: issue-create.sh reaches the board resolver; keep its state and cache out of the real store.
 trap 'rm -rf "$WORK"' EXIT; export WORKFLOW_STATE_DIR="$WORK/wf-state" WORKFLOW_PLANS_DIR="$WORK/wf-plans"
+# shellcheck source=../lib/issue-create-artifact-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 MOCKDIR="$WORK/bin"
 mkdir -p "$MOCKDIR"
 
@@ -49,14 +51,10 @@ run_ic() {
     # Config pinning (rules/test.md): severity must be decided by the label policy
     # regardless of how the review/provenance switches happen to be set in the
     # developer's .env, so both are declared here rather than inherited.
-    GH_LABEL_CAPTURE="$CAP" \
-    GH_CREATE_LOG="$CREATED" \
-    PATH="$MOCKDIR:$PATH" \
-    AGENTS_MAIN_ROOT="" \
-    ISSUE_VERDICT_REVIEW=off \
-    ISSUE_PROVENANCE=off \
-    ISSUE_CREATE_SKIP_SCHEMA=1 \
-        bash "$IC" "$@" >/dev/null 2>"$WORK/stderr.txt"
+    # #2831: issue-create.sh refuses without an active claim, so every run takes its own.
+    ica_claim_fresh "$WORK" test/repo
+    GH_LABEL_CAPTURE="$CAP" GH_CREATE_LOG="$CREATED" PATH="$MOCKDIR:$PATH" AGENTS_MAIN_ROOT="" \
+        ISSUE_VERDICT_REVIEW=off ISSUE_PROVENANCE=off ISSUE_CREATE_SKIP_SCHEMA=1 bash "$IC" "$@" >/dev/null 2>"$WORK/stderr.txt"
     IC_RC=$?
     return $IC_RC
 }

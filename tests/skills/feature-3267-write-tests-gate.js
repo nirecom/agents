@@ -7,7 +7,7 @@
 // moves to ADVISORY, so it no longer stops the Completion.
 // TL3 gap: a live session answering the ask_user and running the accept command.
 // Mitigation: the gate runs for real here over stub helpers; only the dialog itself is not exercised.
-const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
 const { test, after } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -20,10 +20,10 @@ const { spawnSync } = require("node:child_process");
 //     AGENTS_MAIN_ROOT here) from the CWD. Gate clean (HIGH_COUNT=0) -> exactly the two RUN lines,
 //     `git add tests/` then the write_tests advance. Gate with HIGH -> ACTION=ask_user, the gate's HIGH=
 //     lines, no RUN line. Gate blocked or worktree-unresolvable -> no RUN line, ACTION is not run.
-//   gate.js --session <sid> --accept-gap <kind> <row> --reason <text>: appends one JSON line holding
-//     kind, row and reason to <control dir of sid>/write-tests-accepted-gaps.jsonl and exits 0; no
-//     --reason -> exit 2, nothing written. A later gate run prints the matching HIGH as
-//     `ADVISORY=<kind> <row>` and leaves it out of HIGH_COUNT.
+//   gate.js --session <sid> --accept-gap <kind> <row> --reason <text>: appends {v:2, kind, key, path, oid,
+//     row, reason} to <control dir of sid>/review-tests-accepted-gaps.jsonl (#3313; the OID reads the git
+//     index, so WT is a git repo) and exits 0; no --reason -> exit 2, nothing written. A later gate run
+//     prints the matching HIGH as `ADVISORY=<kind> <row>` and leaves it out of HIGH_COUNT.
 //   The cases accept a heavy-hard row: it has no tab, so the HIGH= text and the key's row are one string.
 const ROOT = path.resolve(__dirname, "..", "..");
 const restore = isolate();
@@ -61,9 +61,14 @@ function buildTree() {
   }
   // accepted-gaps.js reaches the control dir through hooks/; link the real tree instead of copying it.
   fs.symlinkSync(path.join(ROOT, "hooks"), path.join(TREE, "hooks"), "junction");
+  gitInit(WT);
   fs.mkdirSync(path.join(WT, "tests", "skills"), { recursive: true });
   fs.writeFileSync(path.join(WT, "wt-marker"), "");
   fs.writeFileSync(path.join(WT, NEW_JS), "// Tags: TL2, scope:issue-specific\n");
+  fs.writeFileSync(path.join(WT, "tests", "a.sh"), "#!/usr/bin/env bash\necho a\n");
+  fs.writeFileSync(path.join(WT, "tests", "z.sh"), "#!/usr/bin/env bash\necho z\n");
+  const r = spawnSync("git", ["-C", WT, "add", "-A"], { encoding: "utf8" });
+  assert.strictEqual(r.status, 0, `git add: ${r.stderr}`);
 }
 // stub(codes, outs) -> rewrites every helper stub; codes / outs override a stub's exit code / stdout.
 function stub(codes = {}, outs = {}) {
@@ -88,8 +93,11 @@ const gate = () => node(GATE, ["--session", SID]);
 const accept = (kind, row, reason) => node(GATE, ["--session", SID, "--accept-gap", kind, row, ...(reason === undefined ? [] : ["--reason", reason])]);
 const unquote = (v) => (v.length >= 2 && v[0] === "'" && v[v.length - 1] === "'" ? v.slice(1, -1) : v);
 const valuesOf = (stdout, key) => stdout.split("\n").filter((l) => l.startsWith(key + "=")).map((l) => unquote(l.slice(key.length + 1)));
-const LEDGER = () => path.join(getSessionControlDir(SID), "write-tests-accepted-gaps.jsonl");
-const clearLedger = () => fs.rmSync(LEDGER(), { force: true });
+const LEDGER = () => path.join(getSessionControlDir(SID), "review-tests-accepted-gaps.jsonl");
+const clearLedger = () => {
+  fs.rmSync(LEDGER(), { force: true });
+  fs.rmSync(path.join(getSessionControlDir(SID), "write-tests-accepted-gaps.jsonl"), { force: true });
+};
 
 caseBegin("driver-stops-on-gate-high", "skills/write-tests/scripts/completion-driver.js");
 test("a clean gate -> exactly the stage and advance RUN lines", () => {
@@ -133,14 +141,16 @@ test("an unknown argument still exits 2", () => {
 caseEnd();
 
 caseBegin("accept-gap-records-and-demotes", "skills/review-tests/scripts/gate/accepted-gaps.js");
-test("--accept-gap appends kind, row and reason to the session's accepted-gaps ledger", () => {
+test("--accept-gap appends kind, key, path, OID, row and reason to the session's accepted-gaps ledger", () => {
   clearLedger();
   stub({}, HEAVY_ONLY);
   const r = accept("heavy-hard", HEAVY_HARD, "measured on a slow host; tracked in #9999");
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   const lines = fs.readFileSync(LEDGER(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.strictEqual(lines.length, 1);
-  assert.deepStrictEqual([lines[0].kind, lines[0].row, lines[0].reason], ["heavy-hard", HEAVY_HARD, "measured on a slow host; tracked in #9999"]);
+  const g = lines[0];
+  assert.deepStrictEqual([g.v, g.kind, g.path, g.row, g.reason], [2, "heavy-hard", "tests/a.sh", HEAVY_HARD, "measured on a slow host; tracked in #9999"]);
+  assert.ok(typeof g.key === "string" && g.key && typeof g.oid === "string" && g.oid, JSON.stringify(g));
 });
 test("--accept-gap without --reason exits 2 and records nothing", () => {
   clearLedger();

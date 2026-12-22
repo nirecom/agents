@@ -32,6 +32,8 @@ readonly TMP
 trap 'rm -rf "$TMP"' EXIT
 harness_isolate "$TMP/iso"
 unset CLAUDE_CODE_SESSION_ID
+# shellcheck source=tests/lib/issue-create-artifact-fixture.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 
 if [ ! -f "$LIB" ] || [ ! -f "$HIST" ] || [ ! -f "$IC" ]; then
     fail "precondition missing — $LIB / $HIST / $IC"
@@ -219,6 +221,7 @@ printf '#!/bin/bash\n: >"%s"\nexit 1\n' "$(norm "$GH_REACHED")" >"$STUB/gh"; chm
 IC_RC=0; IC_ERR="$TMP/ic.err"
 ic_run() {  # ic_run <body>; sets IC_RC, stderr in $IC_ERR; $GH_REACHED exists iff gh ran
     IC_RC=0; rm -f "$GH_REACHED"
+    ica_claim_fresh "$TMP" example-owner/example-repo  # #2831: so the verdict is the schema's, not the claim's
     ( cd "$TMP" && export PATH="$STUB:$PATH" ISSUE_CREATE_SKIP_SCHEMA=0 \
         && run_with_timeout 60 bash "$IC" --title "capture probe" --body "$1" ) >/dev/null 2>"$IC_ERR" || IC_RC=$?
 }

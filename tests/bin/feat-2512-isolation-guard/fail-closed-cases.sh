@@ -11,6 +11,7 @@ FC_CHECKERS=(
   bin/check-plans-artifacts
   bin/check-plans-dir-isolation.sh
   bin/check-root-names.sh
+  bin/check-md-contracts.sh
 )
 FC_MODULES=(
   bin/lib/check-on-demand-rules.js
@@ -19,6 +20,7 @@ FC_MODULES=(
   bin/check-plans-artifacts
   bin/check-plans-dir-isolation/main.js
   bin/check-root-names/main.js
+  bin/check-md-contracts/main.js
 )
 FC_RUNNER="$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/precommit-check-runner.js")"
 FC_TEMPLATE="$T/fc-template"

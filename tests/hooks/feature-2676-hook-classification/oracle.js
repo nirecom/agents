@@ -121,6 +121,12 @@ const ORACLE = {
     { label: "gh issue close", want: "deny", input: bash("gh issue close 1"), env: { ISSUE_CLOSE_SKILL: "" } },
     { label: "git status", want: "none", input: bash("git status"), env: { ISSUE_CLOSE_SKILL: "" } },
   ] },
+  // #2831: refuses a raw `gh issue create` through exit 2 with stderr only; an incident label passes.
+  "enforce-issue-create": { kind: "allow-deny", probes: [
+    { label: "raw gh issue create", want: "deny", input: bash("gh issue create -t x -b y", { session_id: sidOf("enforce-issue-create") }) },
+    { label: "gh issue create --label type:incident", want: "none",
+      input: bash("gh issue create -t x -b y --label type:incident", { session_id: sidOf("enforce-issue-create") }) },
+  ] },
   "confirm-forge-target-ownership": { kind: "allow-deny", probes: [
     { label: "gh issue create on an unproven owner", want: "ask",
       input: bash("gh issue create -R example-owner/example-repo -t x -b y"), setup: () => ({ env: withFakeGh() }) },

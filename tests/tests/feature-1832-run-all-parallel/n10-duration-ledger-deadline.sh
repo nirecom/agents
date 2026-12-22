@@ -9,6 +9,7 @@
 # TL3 gap: a real suite whose deadline lands mid-write on a slow filesystem — mitigated at
 # WORKFLOW_USER_VERIFIED preflight, bin/check-verification-gate.sh category pwsh-required.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

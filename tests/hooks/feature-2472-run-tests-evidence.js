@@ -100,3 +100,7 @@ caseEnd();
 caseBegin("run-tests-hook-lock-timeout-fails-closed", "hooks/workflow-run-tests.js");
 test("run-tests-hook-lock-timeout-fails-closed", () => noNewFailures(fails, lockHook.hookLockTimeoutFailsClosed));
 caseEnd();
+
+caseBegin("run-tests-hook-lock-freed-after-timeout", "hooks/workflow-run-tests.js");
+test("run-tests-hook-lock-freed-after-timeout", () => noNewFailures(fails, lockHook.hookLockTimeoutThenFreeDoesNotGrant));
+caseEnd();

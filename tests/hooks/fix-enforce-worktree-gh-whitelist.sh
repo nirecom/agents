@@ -2,18 +2,10 @@
 # tests/hooks/fix-enforce-worktree-gh-whitelist.sh
 # Tests: hooks/enforce-worktree.js, hooks/lib/bash-write-patterns.js
 # Tags: worktree, enforce, hook, intent, planning, scope:issue-specific
-#
-# Integration tests for the gh-command whitelist refactor in enforce-worktree.js.
-#
-# Targets:
-#   - hooks/lib/bash-write-patterns.js  (Group A → read, Group B → write,
-#                                        gh api flag-form coverage)
-#   - hooks/enforce-worktree.js         (session-scope: cwd repo + EXTRA_REPOS)
-#
-# Limitation: an "out-of-session repo" scenario via natural gh CLI is unreachable
-# because gh does not honor -C and CWD is always added to sessionRoots. The
-# session-scope BLOCK path is exercised in the sibling guard.sh test via
-# `git -C` indirection. --repo flag parsing is intentionally out of scope.
+# gh-command whitelist in enforce-worktree.js: bash-write-patterns Group A → read,
+# Group B → write (gh api flag forms); session scope = cwd repo + EXTRA_REPOS.
+# Out-of-session BLOCK via natural gh is unreachable (CWD is always a session root);
+# guard.sh covers it via `git -C`. --repo parsing: fix-enforce-worktree-gh-cross-repo.sh.
 
 set -u
 
@@ -620,44 +612,32 @@ test_win_path_case_insensitive_scope
 
 # ─────────────────────────────────────────────────────────────────────────────
 # E-series: gh issue create + shell-var body false-positive tests (#659)
-# Validate that BODY='...' prefix with dangerous content does not pollute
-# the classify/block reason when gh issue create is the actual command.
+# #2831: enforce-worktree no longer gates issue filing, so a BODY='...' prefix
+# with dangerous content must not turn a create into a file-op block either.
 # ─────────────────────────────────────────────────────────────────────────────
 
-test_e1_issue_create_sanctioned_main_worktree() {
-    require_guard "test_e1_issue_create_sanctioned_main_worktree" || return
+test_e1_issue_create_main_worktree_allowed() {
+    require_guard "test_e1_issue_create_main_worktree_allowed" || return
     local repo; repo="$(setup_main_checkout "E1-ic-main")"
-    # Sanctioned form: ISSUE_CREATE_SKILL=1 prefix — hook must allow from main worktree.
-    local cmd="ISSUE_CREATE_SKILL=1 gh issue create --title \"test\" --body \"normal body\""
+    local cmd="gh issue create --title \"test\" --body \"normal body\""
     local out; out="$(run_bash_guard "$cmd" "$repo" ENFORCE_WORKTREE=on)"
     if guard_decision "$out"; then
-        pass "E1: ISSUE_CREATE_SKILL=1 gh issue create from main worktree → allow"
+        pass "E1: gh issue create from main worktree → allow (no ISSUE_CREATE_SKILL gate)"
     else
-        fail "E1: sanctioned gh issue create should allow from main worktree, but was blocked ($out)"
+        fail "E1: gh issue create should allow from main worktree, but was blocked ($out)"
     fi
 }
 
 test_e2_issue_create_with_body_var_main_worktree() {
     require_guard "test_e2_issue_create_with_body_var_main_worktree" || return
     local repo; repo="$(setup_main_checkout "E2-ic-main-body")"
-    # Unsanctioned form from main worktree — hook must block.
-    # IMPORTANT: the block reason must mention /issue-create or gh-issue-create,
-    # NOT rm or file-op (shell var body must not pollute the block classification).
+    # The rm-like text lives in a shell var value; it must not classify as a file op.
     local cmd="BODY='multi line with rm -rf /tmp' gh issue create --title \"test\" --body \"\$BODY\""
     local out; out="$(run_bash_guard "$cmd" "$repo" ENFORCE_WORKTREE=on)"
     if guard_decision "$out"; then
-        fail "E2: unsanctioned gh issue create from main worktree should block, but was allowed ($out)"
-        return
-    fi
-    # Verify block reason: must mention /issue-create or gh-issue-create, NOT rm/file-op
-    if echo "$out" | grep -qi "issue.create\|/issue-create"; then
-        if echo "$out" | grep -qiE '"rm"|file.op|file_op'; then
-            fail "E2: block reason mentions rm/file-op (false-positive body pollution): $out"
-        else
-            pass "E2: unsanctioned gh issue create blocked with /issue-create reason (not rm/file-op)"
-        fi
+        pass "E2: gh issue create with BODY var from main worktree → allow (no body pollution)"
     else
-        fail "E2: block reason does not mention /issue-create or gh-issue-create: $out"
+        fail "E2: gh issue create with BODY var from main worktree should allow, but was blocked ($out)"
     fi
 }
 
@@ -675,10 +655,9 @@ test_e3_issue_create_with_body_var_linked_worktree() {
     fi
 }
 
-test_e1_issue_create_sanctioned_main_worktree
+test_e1_issue_create_main_worktree_allowed
 test_e2_issue_create_with_body_var_main_worktree
 test_e3_issue_create_with_body_var_linked_worktree
-
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"
 

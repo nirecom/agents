@@ -157,7 +157,7 @@ assert_allow "FP1 #1568 gh --body with literal newlines inside DQ" \
     "ISSUE_CREATE_SKILL=1 gh issue create --title T --body \"line1${LF}line2${LF}line3\""
 assert_block "FP1-attack #1568 newline injection on a non-sanctioned gh command" \
     "gh issue view 1${LF}rm -rf README.md"
-assert_block "FP1-attack #1568 bare gh issue create without the skill marker (#713)" \
+assert_allow "FP1-b #2831 bare gh issue create: enforce-worktree no longer gates filing" \
     "gh issue create --title T --body \"line1${LF}line2\""
 # NOTE (out of scope for #1569): a sanctioned `ISSUE_CREATE_SKILL=1 gh issue
 # create ...` short-circuits in the isGhWriteCommand branch of

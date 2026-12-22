@@ -26,7 +26,7 @@ const GATES = [
   ["bin/check-session-id-ssot.sh", "bin/check-session-id-ssot/main.js", "session-id env reads bypassing the SSOT resolver", "docs/architecture/claude-code/session-id-resolution.md", "working-tree", "--staged"],
   ["bin/check-migration-blocks.sh", "bin/lib/check-migration-blocks.js", "migration block format violations", "", "snapshot", "--staged"],
   ["bin/check-plans-artifacts", "bin/check-plans-artifacts", "plans-dir names that are not registered artifacts", "docs/architecture/claude-code/state-dirs.md", "working-tree-whole", "--source"],
-  ["bin/check-plans-dir-isolation.sh", "bin/check-plans-dir-isolation/main.js", "test fixture isolation violations", "rules/test/fixture-isolation.md", "snapshot", "--staged"],
+  ["bin/check-plans-dir-isolation.sh", "bin/check-plans-dir-isolation/main.js", "test fixture isolation violations (plans dir, fixture git guard)", "rules/test/fixture-isolation.md", "snapshot", "--staged"],
   ["bin/check-root-names.sh", "bin/check-root-names/main.js", "root-name and session-term violations", "docs/architecture/claude-code/root-names.md", "snapshot", "--staged"],
   ["bin/check-md-contracts.sh", "bin/check-md-contracts/main.js", "prompt and doc contracts that drift from the code owning them", "docs/architecture/claude-code/md-contracts-check.md", "snapshot", "--staged"],
 ];

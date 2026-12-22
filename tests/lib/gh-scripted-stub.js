@@ -76,7 +76,9 @@ function runStub(args) {
   }
   if (stdin === null && args.some((a, i) => a === "--input" && args[i + 1] === "-")) stdin = readMaybe(0);
   if (logFile) {
-    const rec = { args, cwd: fwd(process.cwd()), msysNoPathconv: process.env.MSYS_NO_PATHCONV || null, bodyFile, stdin };
+    // ghRepo: the GH_REPO a caller exported to aim a flag-less gh call at another repository (#2831).
+    const rec = { args, cwd: fwd(process.cwd()), msysNoPathconv: process.env.MSYS_NO_PATHCONV || null,
+      ghRepo: process.env.GH_REPO || null, bodyFile, stdin };
     fs.appendFileSync(logFile, JSON.stringify(rec) + "\n");
   }
   const joined = args.join(" ");

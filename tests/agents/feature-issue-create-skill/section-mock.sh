@@ -6,9 +6,9 @@
 
 # Settings root: a fixture with empty private-info lists, so the outbound scan reaches its verdict.
 mkdir -p "$IC_TMP_ROOT/agents-main" "$IC_TMP_ROOT/mock-bin" "$IC_TMP_ROOT/results" "$IC_TMP_ROOT/cwd"
-: > "$IC_TMP_ROOT/agents-main/.private-info-blocklist"
-: > "$IC_TMP_ROOT/agents-main/.private-info-allowlist"
+: > "$IC_TMP_ROOT/agents-main/.private-info-blocklist"; : > "$IC_TMP_ROOT/agents-main/.private-info-allowlist"
 export AGENTS_MAIN_ROOT="$IC_TMP_ROOT/agents-main"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"  # #2831: ica_claim_fresh, ica_case_artifact
 
 # Neutral CWD: a github.com-origin fixture repo, so Phase 0a and the origin resolver see the
 # same remote on every host instead of whatever repo the runner was launched from.
@@ -255,8 +255,9 @@ TMP=""
 # setup_mock — per-case scratch dir and args log; the mock itself is shared (written above).
 setup_mock() {
     TMP="$(mktemp -d "$IC_TMP_ROOT/case.XXXXXX")"
-    export GH_MOCK_ARGS_LOG="$TMP/gh-args.log"
-    : > "$GH_MOCK_ARGS_LOG"
+    export GH_MOCK_ARGS_LOG="$TMP/gh-args.log"; : > "$GH_MOCK_ARGS_LOG"
+    # #2831: a case-private claim for direct issue-create.sh runs (the dispatcher takes its own).
+    ica_claim_fresh "$TMP" nirecom/agents
 }
 
 # Canonical body for tests that don't specifically exercise schema validation

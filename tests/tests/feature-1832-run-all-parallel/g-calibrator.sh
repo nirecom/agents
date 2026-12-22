@@ -9,6 +9,7 @@
 # _cal-fixture.sh seam stub over a 2-level ledger corpus (#2079 S5); nothing times a real run.
 # TL3 gap: whether the knee heuristic picks a genuinely good value on real hardware is not covered.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"

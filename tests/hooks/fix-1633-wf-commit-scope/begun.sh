@@ -4,6 +4,7 @@
 # set is checked; a RESET back to workflow_init returns the session to not-begun.
 # Sourced by fix-1633-wf-commit-scope.sh, which holds the case markers;
 # relies on helpers from common.sh.
+[ "${TEST_FIXTURE_GROUP:-}" = "fix-1633-wf-commit-scope" ] || { echo "run through the fix-1633-wf-commit-scope entry" >&2; exit 1; }
 
 tc_begun_corrupt() {
   corrupt bcorrupt

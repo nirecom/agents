@@ -21,6 +21,8 @@ export WORKFLOW_STATE_DIR="$FIXTURE_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$FI
 # pass / fail / fixture_case_new / __LIB_SCRIPT_CHECKOUT_ROOT provided by _lib.sh.
 # shellcheck source=../../lib/script-checkout-fixture.sh
 . "$__LIB_SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
+# shellcheck source=../../lib/issue-create-artifact-fixture.sh
+. "$__LIB_SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 
 # Fake checkout, mocks and fake main root are built ONCE (the bin+hooks copy dominated
 # the run time); every mock reads its behaviour from env knobs, and issue-create.sh only
@@ -152,6 +154,8 @@ setup_mock() {
     # allow/block lists from the script checkout and fails CLOSED without the blocklist.
     : > "$FAKE_SCRIPT_CHECKOUT_ROOT/.private-info-allowlist"
     : > "$FAKE_SCRIPT_CHECKOUT_ROOT/.private-info-blocklist"
+    # #2831: issue-create.sh refuses without an active claim in the case's pinned state dir.
+    ica_claim_fresh "$TMP" "${GH_MOCK_OWNER_REPO:-nirecom/agents}"
 }
 
 teardown_mock() {
@@ -159,11 +163,8 @@ teardown_mock() {
     # setup_mock places allow/block lists in the shared checkout; later cases must not see them.
     rm -f "$FAKE_SCRIPT_CHECKOUT_ROOT/.private-info-allowlist" "$FAKE_SCRIPT_CHECKOUT_ROOT/.private-info-blocklist"
     export WORKFLOW_STATE_DIR="$FIXTURE_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$FIXTURE_ROOT/plans"
-    unset MOCK_LOG AGENTS_MAIN_ROOT \
-          GH_MOCK_LABELS_HAVE_TASK GH_MOCK_SYNC_LABELS_FAIL \
-          GH_MOCK_CREATE_ISSUE_FAIL GH_MOCK_OWNER_REPO \
-          GH_MOCK_PREFLIGHT_HARD_FAIL \
-          GH_MOCK_IS_GITHUB_REMOTE 2>/dev/null || true
+    unset MOCK_LOG AGENTS_MAIN_ROOT GH_MOCK_LABELS_HAVE_TASK GH_MOCK_SYNC_LABELS_FAIL GH_MOCK_CREATE_ISSUE_FAIL \
+          GH_MOCK_OWNER_REPO GH_MOCK_PREFLIGHT_HARD_FAIL GH_MOCK_IS_GITHUB_REMOTE ISSUE_CREATE_CLAIM 2>/dev/null || true
 }
 
 # Issue body with required Background + Changes fields
@@ -321,6 +322,7 @@ ISSUE_CREATE_SKIP_SCHEMA=1 bash "$TARGET_IC" --title "Run one" --body "$VALID_BO
 
 # --- Run 2: labels now present → no second sync ---
 export GH_MOCK_LABELS_HAVE_TASK=1
+ica_claim_fresh "$TMP" "${GH_MOCK_OWNER_REPO:-nirecom/agents}"  # run 1 spent the setup_mock claim
 RC2=0
 ISSUE_CREATE_SKIP_SCHEMA=1 bash "$TARGET_IC" --title "Run two" --body "$VALID_BODY" >/dev/null 2>&1 || RC2=$?
 

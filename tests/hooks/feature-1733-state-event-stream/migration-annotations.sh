@@ -9,6 +9,7 @@
 # TL3 gap: real v1 files from earlier releases (fixtures are synthesised); checked at
 # WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh hook-registration.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1733-state-event-stream" ] || { echo "run through the feature-1733-state-event-stream entry" >&2; exit 1; }
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 CASE_TAG="migann"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh

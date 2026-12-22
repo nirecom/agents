@@ -19,7 +19,7 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GATE_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate.js"
 
 # The harness supplies the case markers and the run-all case records; the local reporters below
-# keep this file's output and add the harness's per-case FAIL record (#3113's pin is in the ledger).
+# keep this file's output and add the harness's per-case FAIL record.
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 PASS=0; FAIL=0
@@ -65,14 +65,14 @@ GATE_CHECKOUT="$TEST_ROOT/gate-checkout"
 session_repo_fixture_create "$GATE_CHECKOUT" || { echo "FAIL: cannot copy the checkout for the gate"; exit 1; }
 GATE_HOOK="$(session_repo_fixture_path "$GATE_CHECKOUT" hooks/workflow-gate.js)"
 
-# Build a fresh git repo at $1. core.hooksPath is emptied so the agents
+# Build a fresh git repo at $1. core.hooksPath is /dev/null so the agents
 # pre-commit hook (ENFORCE_WORKTREE / scan-outbound) does not fire on the
 # throwaway repo's commit.
 mk_repo() {
     local r="$1"
     mkdir -p "$r"
     git -C "$r" init -q
-    git -C "$r" config core.hooksPath ""
+    git -C "$r" config core.hooksPath /dev/null
     git -C "$r" config user.email "test@example.com"
     git -C "$r" config user.name "Test"
     echo "init" > "$r/README.md"
@@ -85,41 +85,19 @@ mk_repo() {
 add_worktree() {
     local main="$1" wt="$2" branch="$3"
     git -C "$main" worktree add -q -b "$branch" "$wt" 2>/dev/null
-    git -C "$wt" config core.hooksPath ""
+    git -C "$wt" config core.hooksPath /dev/null
     echo "$wt"
 }
 
-# State JSON: every gated step complete EXCEPT $1, which is set to $2.
-# Omit $1/$2 to get an all-complete state. `research` is a NON_GATE_STEP so it
-# is always complete here (its status never gates).
+# state_with [odd_step] [odd_status] [cwd] [worktree] — a state the gate passes, EXCEPT $1, which is
+# set to $2; $3 is the session-start cwd (#1633 target set; none = set unknown); $4 is the session's
+# worktree, without which the delivery path reads as direct and owes no cleanup step.
 state_with() {
-    local odd_step="${1:-}" odd_status="${2:-}"
-    local s_detail=complete s_cleanup=complete s_uv=complete s_wt=complete
-    case "$odd_step" in
-        detail)  s_detail="$odd_status" ;;
-        cleanup) s_cleanup="$odd_status" ;;
-        user_verification) s_uv="$odd_status" ;;
-        write_tests) s_wt="$odd_status" ;;
-    esac
-    cat <<JSON
-{
-  "version": 1,
-  "session_id": "sess",
-  "created_at": "2026-06-27T10:00:00.000Z",
-  "steps": {
-    "research":          {"status": "complete"},
-    "outline":           {"status": "complete"},
-    "detail":            {"status": "$s_detail"},
-    "write_tests":       {"status": "$s_wt"},
-    "review_tests":      {"status": "skipped"},
-    "review_security":   {"status": "complete"},
-    "run_tests":         {"status": "complete"},
-    "docs":              {"status": "complete"},
-    "user_verification": {"status": "$s_uv"},
-    "cleanup":           {"status": "$s_cleanup"}
-  }
-}
-JSON
+    local flags=(--branch null)
+    [ -z "${1:-}" ] || flags+=(--step "$1=$2")
+    [ -z "${3:-}" ] || flags+=(--cwd "$3")
+    [ -z "${4:-}" ] || flags+=(--worktree "$4")
+    session_state_json sess "${flags[@]}"
 }
 
 # Run the gate against an explicit Windows-native WORKFLOW_DIR.
@@ -139,22 +117,17 @@ new_wf() {
     echo "$wf"
 }
 
-# with_cwd <state-json> <cwd> — the same state carrying the session-start cwd (#1633 target set).
-with_cwd() {
-    local s="$1"
-    printf '%s' "${s/\"created_at\"/\"cwd\": \"$2\", \"created_at\"}"
-}
-
 assert_approve() {
     local desc="$1" result="$2"
     if echo "$result" | grep -q '"approve"'; then pass "$desc"
     else fail "$desc — expected approve, got: $result"; fi
 }
 
+# assert_block <desc> <step> <gate-reply> — blocked for that one step and no other.
 assert_block() {
-    local desc="$1" result="$2"
-    if echo "$result" | grep -q '"block"'; then pass "$desc"
-    else fail "$desc — expected block, got: $result"; fi
+    local desc="$1" step="$2" result="$3"
+    if echo "$result" | grep -q '"block"' && [ "$(gate_blocked_steps "$result")" = "$step" ]; then pass "$desc"
+    else fail "$desc — expected block naming only $step, got: $result"; fi
 }
 
 COMMIT_JSON_TARGET() {
@@ -171,7 +144,7 @@ echo "=== fix-1138 / fix-1112: cross-repo bypass + cleanup exemption ==="
 # Case 1: begun, cwd=work repo, git -C <foreign-repo> + INCOMPLETE workflow → approve (outside the set).
 AGENTS1=$(mk_repo "$TEST_ROOT/c1-agents")
 FOREIGN1=$(mk_repo "$TEST_ROOT/c1-foreign")
-WF1=$(new_wf "c1" "$(with_cwd "$(state_with detail pending)" "$AGENTS1")")
+WF1=$(new_wf "c1" "$(state_with detail pending "$AGENTS1")")
 R1=$(run_gate_win "$WF1" "$FOREIGN1" "$AGENTS1" "$(COMMIT_JSON_TARGET "$FOREIGN1")")
 assert_approve "1. cwd=work repo + foreign repo commit + incomplete workflow → approve (outside the WF target set)" "$R1"
 
@@ -181,7 +154,7 @@ AGENTS1B=$(mk_repo "$TEST_ROOT/c1b-agents")
 FOREIGN1B=$(mk_repo "$TEST_ROOT/c1b-foreign")
 WF1B=$(new_wf "c1b" "$(state_with detail pending)")
 R1B=$(run_gate_win "$WF1B" "$FOREIGN1B" "$AGENTS1B" "$(COMMIT_JSON_TARGET "$FOREIGN1B")")
-assert_block "1b. no cwd (target set unknown) + foreign repo commit + incomplete → block" "$R1B"
+assert_block "1b. no cwd (target set unknown) + foreign repo commit + incomplete → block" detail "$R1B"
 
 # Case 1c: workflow_init pending (the WF has not begun) + commit to the work repo → approve.
 AGENTS1C=$(mk_repo "$TEST_ROOT/c1c-agents")
@@ -209,7 +182,7 @@ assert_approve "1c. workflow_init pending (not begun) + work repo commit + incom
 # Pins that a foreign-repo commit is never harder to land than a work-repo commit.
 AGENTS2=$(mk_repo "$TEST_ROOT/c2-agents")
 FOREIGN2=$(mk_repo "$TEST_ROOT/c2-foreign")
-WF2=$(new_wf "c2" "$(with_cwd "$(state_with)" "$AGENTS2")")
+WF2=$(new_wf "c2" "$(state_with "" "" "$AGENTS2")")
 R2=$(run_gate_win "$WF2" "$FOREIGN2" "$AGENTS2" "$(COMMIT_JSON_TARGET "$FOREIGN2")")
 assert_approve "2. foreign repo + complete agents workflow → approve (always exempt)" "$R2"
 
@@ -217,29 +190,29 @@ assert_approve "2. foreign repo + complete agents workflow → approve (always e
 # A linked worktree shares the git common-dir, so it is the same repo in the target set.
 AGENTS3=$(mk_repo "$TEST_ROOT/c3-agents")
 WT3=$(add_worktree "$AGENTS3" "$TEST_ROOT/c3-wt" "fix1138-c3")
-WF3=$(new_wf "c3" "$(with_cwd "$(state_with detail pending)" "$AGENTS3")")
+WF3=$(new_wf "c3" "$(state_with detail pending "$AGENTS3")")
 R3=$(run_gate_win "$WF3" "$WT3" "$AGENTS3" "$(COMMIT_JSON_TARGET "$WT3")")
-assert_block "3. linked worktree of agents + incomplete → block (same git common-dir → enforce)" "$R3"
+assert_block "3. linked worktree of agents + incomplete → block (same git common-dir → enforce)" detail "$R3"
 
 # Case 4: cwd=work repo, git -C <nonexistent-path> + INCOMPLETE → block (fail-closed).
 # A nonexistent target cannot be proven outside the set, so it is checked.
 AGENTS4=$(mk_repo "$TEST_ROOT/c4-agents")
 NONEXIST4="$TEST_ROOT/c4-does-not-exist-xyz"
-WF4=$(new_wf "c4" "$(with_cwd "$(state_with detail pending)" "$AGENTS4")")
+WF4=$(new_wf "c4" "$(state_with detail pending "$AGENTS4")")
 R4=$(run_gate_win "$WF4" "$NONEXIST4" "$AGENTS4" "$(COMMIT_JSON_TARGET "$NONEXIST4")")
-assert_block "4. nonexistent target path + incomplete → block (fail-closed)" "$R4"
+assert_block "4. nonexistent target path + incomplete → block (fail-closed)" detail "$R4"
 
 # ---------------------------------------------------------------------------
 # cleanup isWorktreeContext() exemption (#1112)
 # ---------------------------------------------------------------------------
 
 # Case 5: commit from linked-worktree context + cleanup=pending (all else complete)
-# → approve. A known gap (#3113), pinned in tests/test-debt-ledger.tsv: cleanup must be deferred
-# to the /worktree-end boundary in worktree context (parallel to user_verification's exemption).
+# → approve: cleanup is deferred to the /worktree-end boundary in worktree context (parallel to
+# user_verification's exemption).
 case_begin "cleanup-exempt-in-linked-worktree" "hooks/workflow-gate.js"
 AGENTS5=$(mk_repo "$TEST_ROOT/c5-agents")
 WT5=$(add_worktree "$AGENTS5" "$TEST_ROOT/c5-wt" "fix1112-c5")
-WF5=$(new_wf "c5" "$(state_with cleanup pending)")
+WF5=$(new_wf "c5" "$(state_with cleanup pending "" "$WT5")")
 # Provide cwd so the hook can confirm worktree context (mirrors real Claude Code).
 J5=$(printf '{"tool_name":"Bash","tool_input":{"command":"git -C %s commit -m x","cwd":"%s"},"session_id":"sess"}' "$WT5" "$WT5")
 R5=$(run_gate_win "$WF5" "$WT5" "$AGENTS5" "$J5")
@@ -250,10 +223,11 @@ case_end
 # → block. The cleanup exemption is worktree-scoped: in the main worktree the
 # cleanup gate still fires. GREEN now and after #1112.
 AGENTS6=$(mk_repo "$TEST_ROOT/c6-agents")
-WF6=$(new_wf "c6" "$(state_with cleanup pending)")
+WT6=$(add_worktree "$AGENTS6" "$TEST_ROOT/c6-wt" "fix1112-c6")
+WF6=$(new_wf "c6" "$(state_with cleanup pending "" "$WT6")")
 J6='{"tool_name":"Bash","tool_input":{"command":"git commit -m x"},"session_id":"sess"}'
 R6=$(run_gate_win "$WF6" "$AGENTS6" "$AGENTS6" "$J6")
-assert_block "6. main worktree context + cleanup=pending → block (cleanup not exempted outside worktree)" "$R6"
+assert_block "6. main worktree context + cleanup=pending → block (cleanup not exempted outside worktree)" cleanup "$R6"
 
 # ---------------------------------------------------------------------------
 # Summary

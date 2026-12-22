@@ -23,13 +23,13 @@ STATE_IO_NODE="$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io.js"
 # checkout when run directly), would resolve a non-null wsid and hide the null branch.
 unset CLAUDE_CODE_SESSION_ID
 G_NEUTRAL_REPO="$TMPDIR_BASE/g-neutral-repo"
-git init -q "$G_NEUTRAL_REPO"
-git -C "$G_NEUTRAL_REPO" config core.hooksPath /dev/null
+git init -q "${G_NEUTRAL_REPO:?}"
+git -C "${G_NEUTRAL_REPO:?}" config core.hooksPath /dev/null
 
-# g_mark_review_tests <sid> <manifest-json> — glossary record + markReviewTestsComplete from the neutral repo.
+# g_mark_review_tests <sid> <manifest-json> [repo] — glossary record + markReviewTestsComplete from [repo], default the neutral one.
 g_mark_review_tests() {
     (
-        cd "$G_NEUTRAL_REPO" || exit 1
+        cd "${3:-$G_NEUTRAL_REPO}" || exit 1
         glossary_check_record "$1" "." review_tests  # #2529: completing review_tests needs a current glossary_check
         run_with_timeout 10 node -e "
 const m = require('$STATE_IO_NODE');
@@ -37,10 +37,17 @@ m.markReviewTestsComplete(process.argv[1], JSON.parse(process.argv[2]), {});
 " -- "$1" "$2" 2>/dev/null
     )
 }
-# The wsid field is dropped from the projection when it is null (#3113): each wsid assertion sits in
-# its own case below, pinned in tests/test-debt-ledger.tsv. run_g3b / run_g6 leave the probe here.
-G3B_RESULT_WSID=""
-G6_RESULT_WSID=""
+# An unresolvable wsid is written as null, which the projection drops as a tombstone
+# (hooks/workflow-state/state-io/projection.js). Each wsid assertion sits in its own case below.
+G3B_RESULT_WSID="" G6_RESULT_WSID="" G8_RESULT_WSID=""
+# g_wsid_of <sid> — prints the recorded review_tests.wsid, NO_VALUE when absent or null, NO_STEP without the step.
+g_wsid_of() {
+    run_with_timeout 5 node -e "
+const s = require('$STATE_IO_NODE').readState(process.argv[1]);
+const rt = s && s.steps && s.steps.review_tests;
+process.stdout.write(!rt ? 'NO_STEP' : rt.wsid == null ? 'NO_VALUE' : String(rt.wsid));
+" -- "$1" 2>/dev/null
+}
 g_assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 — want=$(printf '%q' "$2") got=$(printf '%q' "$3")"; fi; }
 
 # ============================================================================
@@ -152,7 +159,7 @@ process.stdout.write(r.action === 'block' && r.reason === 'warnings-pending' ? '
 }
 
 run_g6() {
-    # G6: markReviewTestsComplete success -> wsid + review_scope_manifest written to state
+    # G6: markReviewTestsComplete success -> review_scope_manifest written, no value for an unresolvable wsid
     local sid result_wsid result_manifest
     sid="g6-$$-$RANDOM"
     run_with_timeout 10 node -e "
@@ -161,12 +168,7 @@ const state = m.createInitialState(process.argv[1], {cwd: '.'});
 m.writeState(process.argv[1], state);
 " -- "$sid" 2>/dev/null
     g_mark_review_tests "$sid" "{\"v\":3,\"head\":\"0123456789abcdef0123456789abcdef01234567\",\"files\":{\"tests/g6.sh\":\"abcdef1234567890\"},\"detail\":\"none\"}"
-    result_wsid=$(run_with_timeout 5 node -e "
-const m = require('$STATE_IO_NODE');
-const s = m.readState(process.argv[1]);
-const rt = s && s.steps && s.steps.review_tests;
-process.stdout.write(rt && 'wsid' in rt ? 'HAS_WSID' : 'NO_WSID');
-" -- "$sid" 2>/dev/null)
+    result_wsid=$(g_wsid_of "$sid")
     result_manifest=$(run_with_timeout 5 node -e "
 const m = require('$STATE_IO_NODE');
 const s = m.readState(process.argv[1]);
@@ -183,7 +185,7 @@ process.stdout.write(rsm && rsm.v === 3 && rsm.files ? 'HAS_MANIFEST' : 'NO_MANI
 }
 
 run_g3b() {
-    # G3b: markReviewTestsComplete -> wsid field always present (null or value), status=complete.
+    # G3b: markReviewTestsComplete with no resolvable wsid -> no wsid value, status=complete.
     # Exercises the null-coalescence branch: wsid = resolver() || null.
     local sid result_wsid result_status
     sid="g3b-$$-$RANDOM"
@@ -193,13 +195,7 @@ const state = m.createInitialState(process.argv[1], {cwd: '.'});
 m.writeState(process.argv[1], state);
 " -- "$sid" 2>/dev/null
     g_mark_review_tests "$sid" '{"v":3,"head":"0123456789abcdef0123456789abcdef01234567","files":{},"detail":"none"}'
-    result_wsid=$(run_with_timeout 5 node -e "
-const m = require('$STATE_IO_NODE');
-const s = m.readState(process.argv[1]);
-const rt = s && s.steps && s.steps.review_tests;
-// wsid field is always written (null or a sid string).
-process.stdout.write(rt && 'wsid' in rt ? 'HAS_WSID' : 'NO_WSID');
-" -- "$sid" 2>/dev/null)
+    result_wsid=$(g_wsid_of "$sid")
     result_status=$(run_with_timeout 5 node -e "
 const m = require('$STATE_IO_NODE');
 const s = m.readState(process.argv[1]);
@@ -214,6 +210,20 @@ process.stdout.write(rt ? rt.status : 'MISSING');
     G3B_RESULT_WSID="$result_wsid"
 }
 
+run_g8() {
+    # G8: the same writer, with a wsid the resolver can read from the repo's WORKTREE_NOTES.md.
+    local sid="g8-$$-$RANDOM" repo="$TMPDIR_BASE/g-notes-repo"
+    git init -q "${repo:?}"
+    git -C "${repo:?}" config core.hooksPath /dev/null
+    printf 'Session-ID: %s\n' "g8-notes-wsid" > "$repo/WORKTREE_NOTES.md"
+    run_with_timeout 10 node -e "
+const m = require('$STATE_IO_NODE');
+m.writeState(process.argv[1], m.createInitialState(process.argv[1], {cwd: '.'}));
+" -- "$sid" 2>/dev/null
+    g_mark_review_tests "$sid" '{"v":3,"head":"0123456789abcdef0123456789abcdef01234567","files":{},"detail":"none"}' "$repo"
+    G8_RESULT_WSID="$(g_wsid_of "$sid")"
+}
+
 run_g7() {
     # G7: checkReviewTests — resolvedWsid=null does not block (graceful degradation).
     # When resolvedWsid is null, the wsid-mismatch guard is false -> falls through to skip.
@@ -222,13 +232,13 @@ run_g7() {
     local mini_repo plans_tmp result
     mini_repo="$(mktemp -d)"
     plans_tmp="$(mktemp -d)"
-    git -C "$mini_repo" init -q -b main 2>/dev/null
-    git -C "$mini_repo" config core.hooksPath /dev/null 2>/dev/null || true
-    git -C "$mini_repo" config user.email "test@example.com"
-    git -C "$mini_repo" config user.name "Test"
+    git -C "${mini_repo:?}" init -q -b main 2>/dev/null
+    git -C "${mini_repo:?}" config core.hooksPath /dev/null 2>/dev/null || true
+    git -C "${mini_repo:?}" config user.email "test@example.com"
+    git -C "${mini_repo:?}" config user.name "Test"
     mkdir -p "$mini_repo/tests"
     printf '# g7 placeholder\n' > "$mini_repo/tests/g7-placeholder.sh"
-    git -C "$mini_repo" add "tests/g7-placeholder.sh" 2>/dev/null
+    git -C "${mini_repo:?}" add "tests/g7-placeholder.sh" 2>/dev/null
     local mini_node
     if command -v cygpath >/dev/null 2>&1; then
         mini_node="$(cygpath -m "$mini_repo")"
@@ -273,13 +283,17 @@ run_g1
 run_g2
 run_g3
 run_g3b
-case_begin "g3b-wsid-always-written" "hooks/workflow-state/state-io.js"
-g_assert_eq "G3b(wsid). markReviewTestsComplete always writes wsid field (null or sid)" HAS_WSID "$G3B_RESULT_WSID"
+case_begin "g3b-wsid-absent-when-unresolvable" "hooks/workflow-state/state-io.js"
+g_assert_eq "G3b(wsid). empty manifest, unresolvable wsid -> no wsid value" NO_VALUE "$G3B_RESULT_WSID"
 case_end
 run_g4
 run_g5
 run_g6
-case_begin "g6-wsid-written-on-success" "hooks/workflow-state/state-io.js"
-g_assert_eq "G6(wsid). markReviewTestsComplete success -> wsid field written to state" HAS_WSID "$G6_RESULT_WSID"
+case_begin "g6-wsid-absent-when-unresolvable" "hooks/workflow-state/state-io.js"
+g_assert_eq "G6(wsid). success, unresolvable wsid -> no wsid value" NO_VALUE "$G6_RESULT_WSID"
 case_end
 run_g7
+run_g8
+case_begin "g8-wsid-recorded-when-resolvable" "hooks/workflow-state/state-io.js"
+g_assert_eq "G8(wsid). resolvable wsid -> that value is recorded" g8-notes-wsid "$G8_RESULT_WSID"
+case_end

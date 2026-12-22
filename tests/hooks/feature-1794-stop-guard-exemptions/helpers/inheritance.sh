@@ -11,6 +11,8 @@
 # events verbatim up to upstream_copy_seq, plus backfilled revert events, as a live SessionStart writes.
 # Layout under <tmp>: wf/ (workflow+plans, dual-pinned), repo/, tr/, home/, cfg/.
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "inheritance.sh: source only" >&2; exit 1; fi
+
 SESSION_START_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js"
 
 # mk_fixture_repo <dir> — a real one-commit git repo with hooks disabled, so the
@@ -19,26 +21,29 @@ SESSION_START_HOOK="$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js"
 mk_fixture_repo() {
     local dir="$1"
     mkdir -p "$dir" || return 1
-    git -C "$dir" init -q >/dev/null 2>&1 || return 1
-    git -C "$dir" config core.hooksPath /dev/null >/dev/null 2>&1
-    git -C "$dir" config user.email "fixture@example.com" >/dev/null 2>&1
-    git -C "$dir" config user.name "1794 fixture" >/dev/null 2>&1
-    git -C "$dir" config commit.gpgsign false >/dev/null 2>&1
+    git -C "${dir:?}" init -q >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" config core.hooksPath /dev/null >/dev/null 2>&1
+    git -C "${dir:?}" config user.email "fixture@example.com" >/dev/null 2>&1
+    git -C "${dir:?}" config user.name "1794 fixture" >/dev/null 2>&1
+    git -C "${dir:?}" config commit.gpgsign false >/dev/null 2>&1
     printf 'fixture\n' > "$dir/README.md"
-    git -C "$dir" add README.md >/dev/null 2>&1 || return 1
-    git -C "$dir" commit -q --no-verify -m fixture >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" add README.md >/dev/null 2>&1 || return 1
+    git -C "${dir:?}" commit -q --no-verify -m fixture >/dev/null 2>&1 || return 1
 }
 
 # inh_node <tmp> <js|--hook> [sid] — one node launch under the full isolation
 # contract (dual-pinned WORKFLOW_STATE_DIR + WORKFLOW_PLANS_DIR, temp HOME,
 # fixture AGENTS_MAIN_ROOT / CLAUDE_PROJECT_DIR / CLAUDE_TRANSCRIPT_BASE_DIR,
 # inherited session ids unset), run from the fixture repo. `--hook` form pipes a
-# SessionStart payload for <sid> into the real hooks/session-start.js. Sets INH_OUT.
+# resumed-session payload for <sid> into the real hooks/session-start.js; its transcript is
+# $INH_TR_DIR/<sid>.jsonl, set by seed_upstream_and_inherit. Sets INH_OUT.
+INH_TR_DIR=""
 inh_node() {
-    local tmp="$1" js="$2" sid="${3:-}" wfn homn
+    local tmp="$1" js="$2" sid="${3:-}" wfn homn tpn
     wfn="$(node_path "$tmp/wf")"; homn="$(node_path "$tmp/home")"
     if [ "$js" = "--hook" ]; then
-        INH_OUT=$(cd "$tmp/repo" && printf '{"session_id":"%s"}' "$sid" | env \
+        tpn="$(node_path "$INH_TR_DIR/$sid.jsonl")"
+        INH_OUT=$(cd "$tmp/repo" && printf '{"session_id":"%s","source":"resume","transcript_path":"%s"}' "$sid" "$tpn" | env \
              -u CLAUDE_CODE_SESSION_ID \
             WORKFLOW_STATE_DIR="$wfn" WORKFLOW_PLANS_DIR="$wfn" \
             CLAUDE_TRANSCRIPT_BASE_DIR="$(node_path "$tmp/tr")" \
@@ -61,11 +66,10 @@ inh_node() {
 # seed_upstream_and_inherit <tmp> <upstream> <downstream> <ci-mode>
 # Builds the whole inheritance fixture and creates <downstream> through the REAL
 # SessionStart hook (which also spawns bin/workflow/next-step as a child — the
-# path I8 targets). <ci-mode>:
-#   complete — upstream finished clarify_intent; its <upstream>-intent.md MUST exist, or
-#              evaluateInheritance's S3 rule stops the upstream scan entirely.
-#   pending  — upstream left clarify_intent pending, <downstream>-intent.md planted up front so
-#              the downstream's own next-step resolves it from evidence (the C1 path).
+# path I8 targets). The downstream reads the intent.md its upstream owns (#2633). <ci-mode>:
+#   complete — upstream finished clarify_intent.
+#   pending  — upstream has every piece of completion evidence but no completion, so the
+#              downstream's own next-step resolves it from evidence (the C1 path).
 # Sets INH_OUT (session-start stdout+stderr).
 seed_upstream_and_inherit() {
     local tmp="$1" upstream="$2" downstream="$3" mode="$4" enc
@@ -77,33 +81,24 @@ seed_upstream_and_inherit() {
     mkdir -p "$tmp/tr/$enc"
     printf '{"type":"attachment","attachment":{"hookEvent":"SessionStart","exitCode":0,"stdout":"Current workflow session_id: %s"}}\n' \
         "$upstream" > "$tmp/tr/$enc/$upstream.jsonl"
-    if [ "$mode" = "complete" ]; then printf '# fixture intent\n' > "$tmp/wf/$upstream-intent.md"
-    else printf '# fixture intent\n\n## Issues\n- #1794\n' > "$tmp/wf/$downstream-intent.md"; fi
+    # Lineage evidence (#1305): the forkedFrom row is what makes <upstream> a legitimate upstream.
+    INH_TR_DIR="$tmp/tr/$enc"
+    printf '{"type":"user","uuid":"u1-%s","sessionId":"%s","forkedFrom":{"sessionId":"%s","messageUuid":"m1"}}\n' \
+        "$downstream" "$downstream" "$upstream" > "$INH_TR_DIR/$downstream.jsonl"
+    printf '# fixture intent\n' > "$tmp/wf/$upstream-intent.md"
+    # next-step blocks a pending clarify_intent whose intent.md names no issue.
+    [ "$mode" = "complete" ] || printf '\n## Issues\n- #1794\n' >> "$tmp/wf/$upstream-intent.md"
     inh_node "$tmp" "
 const S = require('$STATEIO_NODE');
+const G = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/glossary-check-record.js');
 const sid = '$upstream';
 S.writeState(sid, S.createInitialState(sid, S.getCurrentContext()));
 S.markStep(sid, 'workflow_init', 'complete');
-if ('$mode' === 'complete') {
-  // #2277: a gated complete needs the approval record (intent artifact written above).
-  require('$PLAN_FIXTURE_NODE').approveLive(sid, 'clarify_intent');
-  // The clarify_intent completion is glossary-gated: record the check from the fixture repo first.
-  require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/glossary-check-record.js')
-    .completeWithRecord(sid, 'clarify_intent', process.cwd(), S.markStep);
-}
+// #2277 / #2529: completing clarify_intent needs the approval and a glossary check from this repo.
+require('$PLAN_FIXTURE_NODE').approveLive(sid, 'clarify_intent');
+if ('$mode' === 'complete') G.completeWithRecord(sid, 'clarify_intent', process.cwd(), S.markStep);
+else if (G.recordGlossaryCheck(sid, 'clarify_intent', process.cwd()).code !== 0) process.exit(1);
 " || return 1
-    inh_node "$tmp" --hook "$downstream"
-    [ "$mode" = "complete" ] && return 0
-
-    # This upstream records no closes_issues, and next-step blocks clarify_intent on an empty
-    # set (REASON=closes_issues-empty), so the downstream's intent.md above names #1794 —
-    # the source the gate reads since #2654. The state stamp below serves only the
-    # pre-#2654 reader (state.closes_issues); it settles no step and appends no
-    # step_status event, and is dead once the gate reads intent.md. The SECOND
-    # SessionStart (state exists, buildWorkflowStatus still spawns the real
-    # next-step) then reaches the evidence resolution with zero user action.
-    inh_node "$tmp" "
-require('$STATEIO_NODE').updateTopLevel('$downstream', (r) => { r.closes_issues = [1794]; });" || return 1
     inh_node "$tmp" --hook "$downstream"
 }
 

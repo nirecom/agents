@@ -608,3 +608,19 @@ Changes: A name you give a PM session with `/rename` now stays; when the PM reti
 ### FEATURE: PR #3315 (2026-12-21)
 Background: fix(#2935): always reach the approval sentinel after an artifact URL is shown
 Changes: Fixed: after a plan or PR URL is shown, the approval dialog now follows without having to remind the session.
+
+### FEATURE: PR #3316 (2026-12-21)
+Background: fix(#3113): repair the main tests pinned in #3073 and remove their pins
+Changes: Fixed: a commit run as `git -C` with an MSYS-style drive path is no longer approved while a tracked file has unstaged changes.
+
+### FEATURE: PR #3323 (2026-12-21)
+Background: fix(#3313): carry accepted review_tests HIGH gaps into the next revie...
+Changes: review_tests no longer asks you to accept the same HIGH test gap again within one session.
+
+### FEATURE: PR #3332 (2026-12-22)
+Background: feat(#2831): file issues from the Bash tool only through /issue-create
+Changes: Changed: Claude Code can no longer file task issues with a direct `gh issue create`, `glab issue create` or `gh api` call; it files them through `/issue-create`, which checks for duplicates and reviews the proposal first. Commands you run in your own terminal are not affected.
+
+### FEATURE: PR #3335 (2026-12-22)
+Background: fix(#2455): make find-tests-for-source --with-time fast on Windows
+Changes: Fixed: `find-tests-for-source.sh --with-time` no longer takes minutes on Windows with a large test corpus, so it stops tying up the machine across parallel sessions and stays within the review-tests time limit.

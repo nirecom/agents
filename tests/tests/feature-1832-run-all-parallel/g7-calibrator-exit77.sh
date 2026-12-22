@@ -6,6 +6,7 @@
 # is still a valid timing sample, so measure.sh accepts rc 77 instead of calling it run-failed.
 # TL3 gap: a real host's all-skip corpus is not measured; the seam stub and a tiny suite stand in.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"

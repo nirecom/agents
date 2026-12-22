@@ -3,6 +3,7 @@
 # Tests: tests/run-all.sh, bin/calibrate-test-parallelism.sh, bin/lib/run-all-parallelism.sh, bin/worker-dispatch/workers/test-runner.js
 # Tags: tests, bin, parallel, hook, contract, security, TL2, scope:issue-specific
 # Serial: timing-sensitive parallelism measurements must not compete with other tests
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -u
 
 # WHY: hooks/workflow-run-tests.js requires EXACTLY ONE RUN_CONTRACT line in all

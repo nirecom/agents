@@ -7,7 +7,7 @@
 # model override pair, which tl3_claude must strip. The TL2 twin is tests/tests/tl3-claude-helper.sh.
 set -uo pipefail
 # TL3 gap (what this test does NOT catch):
-# - a subagent started inside the run (--subagent) choosing its own model; only the top-level init is read
+# - a subagent started inside the run (--agent) choosing its own model; only the top-level init is read
 # - a CLI that stops writing the init record (the reader then refuses, and this file fails loudly)
 # Closest-to-action mitigation: tests/tests/tl3-launch-model-guard.js keeps every TL3 launch on the helper.
 

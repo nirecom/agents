@@ -292,7 +292,7 @@ case_p5b_13() {
     printf 'First child\tBackground: a\\nChanges: a\n'  >  "$stdin_f"
     printf 'Second child\tBackground: b\\nChanges: b\n' >> "$stdin_f"
     drc=0
-    run_with_timeout 30 bash "$BULK_SCRIPT" "$M1" 100 <"$stdin_f" >"$TMP/p5-13a-dispatch.txt" 2>"$TMP/p5-13a-dispatch-err.txt" || drc=$?
+    run_with_timeout 30 bash "$BULK_SCRIPT" "$M1" 100 --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" <"$stdin_f" >"$TMP/p5-13a-dispatch.txt" 2>"$TMP/p5-13a-dispatch-err.txt" || drc=$?
     _p5_run 13a bulk-sub-of "$M1" "$TMP/p5-13a-dispatch.txt" --remove-manifest
     rc_a="$RC"; warns_a="$(_p5_warn_count)"
     gone_a=0; [[ ! -e "$M1" ]] || gone_a=1
@@ -305,7 +305,7 @@ case_p5b_13() {
     export GH_MOCK_ISSUE_NUMS="603,604"
     export GH_MOCK_CREATE_CURSOR="$TMP/create-cursor-b"
     drc=0
-    run_with_timeout 30 bash "$BULK_SCRIPT" "$M2" 200 <"$stdin_f" >"$TMP/p5-13b-dispatch.txt" 2>"$TMP/p5-13b-dispatch-err.txt" || drc=$?
+    run_with_timeout 30 bash "$BULK_SCRIPT" "$M2" 200 --final-artifact "$(ica_case_artifact "$TMP" nirecom/agents bulk-sub-of)" <"$stdin_f" >"$TMP/p5-13b-dispatch.txt" 2>"$TMP/p5-13b-dispatch-err.txt" || drc=$?
     printf 'https://github.com/example/repo/issues/605\n' >>"$TMP/p5-13b-dispatch.txt"
     _p5_run 13b bulk-sub-of "$M2" "$TMP/p5-13b-dispatch.txt" --remove-manifest
     kept_b=0; [[ -f "$M2" ]] || kept_b=1

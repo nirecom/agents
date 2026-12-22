@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-routing-category-skip.sh (rules/coding/file-split.md).
 # Cases H13d, H13e (TL2): paths outside the categorized corpus stay skipped (#2396).
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 case_begin "H13-H13e" "bin/lib/test-route-destination.sh"
 
 # ── H13d _archive path is still skipped/not-top-level after the fix ──────────

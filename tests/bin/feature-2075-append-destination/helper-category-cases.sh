@@ -5,6 +5,8 @@
 # Cases H13, H13b, H13c (TL2): which paths belong to the categorized corpus (#2396).
 # H13d, H13e live in helper-category-skip-cases.sh, H13f, H13g in helper-category-scope-cases.sh.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 case_begin "H13-H13e" "bin/lib/test-route-destination.sh"
 
 # ── H13 canonical-category test file IS in corpus after the fix (#2396) ─────

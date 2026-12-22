@@ -235,6 +235,138 @@ assert_eq "$(printf '%s\n' "$T_OUT" | paste -sd' ' -)" \
   "$T/th.sh=HARD $T/tw.sh=WARN $T/tq.sh=- $T/tn.sh=?"
 case_end
 
+# #2455: the lookup over a judged corpus of any path, driven through trd_time_prepare with
+# thj_judge replaced by a file of ready rows (time.sh loads the real one only when undeclared).
+# mode `table`: one `<stdout>:<TRD_TIME_TIER>:<TRD_TIME_ROW, tabs as />` line per query file line.
+# mode `cost`: `<CPU us per lookup of the queried path> <lookups timed> <TRD_TIME_ROW, tabs as />`.
+LOOKUP_DRIVER="$TMPBASE/lookup-driver.sh"
+cat > "$LOOKUP_DRIVER" <<'LOOKUPDRIVER'
+set -u
+. "$1/bin/lib/test-route-destination.sh" || exit 3
+. "$1/tests/lib/subshell-probe.sh" || exit 3
+thj_judge() { cat "$LK_ROWS" >"$3"; }
+. "$1/bin/lib/test-route-destination/time.sh" || exit 5
+trd_time_prepare "$2" || exit 6
+tab=$'\t'
+# ms <TIMEFORMAT output file> — user+sys CPU in ms, in MS.
+ms() { local u s; read -r u s <"$1"; u="${u//[.,]/}"; s="${s//[.,]/}"; MS=$((10#$u + 10#$s)); }
+if [ "$3" = table ]; then
+  : >"$LK_TMP.sub"
+  subshell_probe_on "$LK_TMP.sub"
+  while IFS= read -r q; do
+    trd_time_tier "$q" >"$LK_TMP.one"
+    IFS= read -r got <"$LK_TMP.one" || got=""
+    printf '%s:%s:%s\n' "$got" "$TRD_TIME_TIER" "${TRD_TIME_ROW//$tab//}"
+  done <"$LK_QUERIES"
+  subshell_probe_count "$LK_TMP.sub"; lookups="$SUBSHELL_PROBE_N"
+  : "$(printf control)"
+  subshell_probe_off
+  subshell_probe_count "$LK_TMP.sub"
+  printf 'subshells: lookups=%s control=%s\n' "$lookups" "$((SUBSHELL_PROBE_N - lookups))"
+else
+  # Doubles the batch until it spans many timer ticks: one lookup when it is slow, many when fast.
+  IFS= read -r q <"$LK_QUERIES"
+  TIMEFORMAT='%3U %3S'
+  n=1
+  while :; do
+    { time for ((i = 0; i < n; i++)); do trd_time_tier "$q" >/dev/null; done; } 2>"$LK_TMP.t"; ms "$LK_TMP.t"
+    [ "$MS" -lt 500 ] && [ "$n" -lt 65536 ] || break
+    n=$((n * 2))
+  done
+  printf '%s %s %s\n' "$((MS * 1000 / n))" "$n" "${TRD_TIME_ROW//$tab//}"
+fi
+LOOKUPDRIVER
+# lookup_run <mode> <rows-file> <queries-file> — sets LK_RC LK_OUT LK_ERR.
+lookup_run() {
+  LK_RC=0
+  ( cd "$REPO" || exit 99
+    export LK_ROWS="$2" LK_QUERIES="$3" LK_TMP="$TMPBASE/lk"
+    bash "$RWT" 100 bash "$LOOKUP_DRIVER" "$SCRIPT_CHECKOUT_ROOT" "$REPO" "$1"
+  ) >"$TMPBASE/lk.out" 2>"$TMPBASE/lk.err" || LK_RC=$?
+  LK_OUT="$(cat "$TMPBASE/lk.out")"; LK_ERR="$(cat "$TMPBASE/lk.err")"
+}
+
+# Rows are `<path>|<tier>|<basis>|<samples>`. Where a path holds a pattern character, the row
+# that the pattern reading would match stands before the literal one.
+LK_TABLE='t/first.sh|HARD|median|3
+t/aXb.sh|-|-|1
+t/a.b.sh|WARN|median|2
+t/starZ.sh|-|-|1
+t/star*.sh|HARD|timeout-floor|4
+t/q1.sh|-|-|1
+t/q?.sh|WARN|median|5
+t/seta.sh|-|-|1
+t/set[ab].sh|HARD|median|6
+t/open[x.sh|WARN|median|7
+t/par(x.sh|HARD|median|8
+t/pp.sh|-|-|1
+t/p+.sh|WARN|median|9
+t/end$.sh|HARD|median|10
+t/^top.sh|WARN|median|11
+t/w1.sh|-|-|1
+t/w\d.sh|HARD|median|12
+t/with space.sh|WARN|median|13
+t/'$'\xe3\x83\x86\xe3\x82\xb9\xe3\x83\x88''.sh|HARD|median|14
+t/long-name.sh|HARD|median+timeout-floor|15
+t/last.sh|WARN|median|16'
+LK_WANT=""
+: >"$TMPBASE/lk.rows"; : >"$TMPBASE/lk.q"
+printf '#heavy-judge reason=ok host=fixture suite_median=5 suite_files=21\n' >"$TMPBASE/lk.rows"
+while IFS='|' read -r _p _t _b _n; do
+  printf '%s\t%s\t%s\t%s\t9\t0\tabs\n' "$_p" "$_t" "$_b" "$_n" >>"$TMPBASE/lk.rows"
+  printf '%s\n' "$_p" >>"$TMPBASE/lk.q"
+  LK_WANT="$LK_WANT$_p => $_t:$_t:$_t/$_b/$_n"$'\n'
+done <<<"$LK_TABLE"
+# Not in the rows: a path that is only a part of one, one with more around it, and patterns.
+for _p in "t/long-name" "long-name.sh" "t/long-name.sh.bak" "x/t/long-name.sh" "t/long" "t/*" "t/last?sh" \
+  "t/[l]ast.sh" "t/.*" "t/(last|first).sh" "HARD" ""; do
+  printf '%s\n' "$_p" >>"$TMPBASE/lk.q"
+  LK_WANT="$LK_WANT$_p => ?:?:?/-/0"$'\n'
+done
+lookup_run table "$TMPBASE/lk.rows" "$TMPBASE/lk.q"
+
+case_begin "time-tier-lookup-is-a-literal-whole-path-match" "bin/lib/test-route-destination/time.sh"
+assert_eq "driver rc=$LK_RC err=$LK_ERR" "driver rc=0 err="
+_i=0
+while IFS= read -r _w; do
+  [ -n "$_w" ] || continue
+  assert_eq "${_w%% => *} => $(row "$LK_OUT" "$_i")" "$_w"
+  _i=$((_i + 1))
+done <<<"$LK_WANT"
+assert_eq "$(row "$LK_OUT" "$_i")" "subshells: lookups=0 control=1"
+case_end
+
+# lookup_cost <rows> — times the last-path lookup over that many judged paths; sets LC_US and LC_INFO.
+lookup_cost() {
+  local i n row f="$TMPBASE/lk-cost.rows"
+  printf '#heavy-judge reason=ok\n' >"$f"
+  for ((i = 1001; i < 1000 + $1; i++)); do
+    printf 'tests/bin/feature-%s-some-fixture-test-name.sh\t-\t-\t3\t9\t0\t-\n' "$i"
+  done >>"$f"
+  printf 'tests/bin/feature-last.sh\tHARD\tmedian\t7\t200\t0\tabs\n' >>"$f"
+  printf 'tests/bin/feature-last.sh\n' >"$TMPBASE/lk-cost.q"
+  lookup_run cost "$f" "$TMPBASE/lk-cost.q"
+  read -r LC_US n row <<<"$LK_OUT"
+  LC_US="${LC_US:-0}"
+  LC_INFO="$1 rows: rc=$LK_RC err=$LK_ERR row=$row"
+}
+# 8x apart; the agents repo holds about 2300 test files.
+lookup_cost 250; _us_small="$LC_US"; _info_small="$LC_INFO"
+lookup_cost 2000
+
+case_begin "time-tier-lookup-of-the-last-path-is-not-quadratic" "bin/lib/test-route-destination/time.sh"
+assert_eq "$_info_small" "250 rows: rc=0 err= row=HARD/median/7"
+assert_eq "$LC_INFO" "2000 rows: rc=0 err= row=HARD/median/7"
+# Linear grows 8x, quadratic 64x; the limit 22x is their geometric middle. Measured on Windows:
+# 7.5-8.2x for a linear lookup and 61-62x for the quadratic one, so 2.7x of margin on either side.
+_growth="$_us_small -> $LC_US us CPU per lookup for 8x the rows"
+if [ "$_us_small" -gt 0 ] && [ "$LC_US" -gt 0 ] && [ "$LC_US" -le "$((_us_small * 22))" ]; then
+  pass "last-path lookup cost grows at most 22x: $_growth ($((LC_US / _us_small))x)"
+else
+  fail "last-path lookup cost growth" "over 22x, or not measured: $_growth"
+fi
+case_end
+
 # An unreadable ledger: a node stub that fails only for the test-time limits thj_judge reads
 # (every other node call reaches the real node), so the judge reports reason=unreadable.
 U_BIN="$TMPBASE/limits-fail-bin"

@@ -50,6 +50,7 @@ MANIFEST=""
 # for a decision that was never made has no place on a freshly created issue.
 NOTE=""
 MERGED_FINDING_FILE=""
+FINAL_ARTIFACT=""
 PASSTHROUGH=()
 
 usage() {
@@ -95,6 +96,7 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { echo "Error: --note requires value" >&2; exit 2; }
             NOTE="$2"; shift 2 ;;
         --merged-finding-file) MERGED_FINDING_FILE="${2:?--merged-finding-file requires value}"; shift 2 ;;
+        --final-artifact) FINAL_ARTIFACT="${2:?--final-artifact requires value}"; shift 2 ;;
         --)          shift; PASSTHROUGH=("$@"); break ;;
         -h|--help)   usage ;;
         *) echo "Error: unknown argument before --: $1" >&2; exit 2 ;;
@@ -129,8 +131,12 @@ fi
 # its own helpers, not the deployed copy's.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ISSUE_CREATE_SH="$SCRIPT_DIR/issue-create.sh"
+# shellcheck source=issue-create-dispatch/claim.sh
+. "$SCRIPT_DIR/issue-create-dispatch/claim.sh"
+ic_claim_enter "$VERDICT" "$FINAL_ARTIFACT" "${PASSTHROUGH[@]}"
 
 get_repo_slug() {
+    [ -n "${GH_REPO:-}" ] && { _ic_slug "$GH_REPO"; echo; return 0; }
     gh repo view --json nameWithOwner --jq .nameWithOwner | tr -d '\r'
 }
 
@@ -234,7 +240,7 @@ inject_related_into_body() {
             # local and reviewable — sibling of review-survey-verdict-codex.sh's pin.
             chmod 600 "$tmp" 2>/dev/null || true
             TMP_BODY_FILE="$tmp"
-            trap 'rm -f "${TMP_BODY_FILE:-}"' EXIT
+            trap 'rm -f "${TMP_BODY_FILE:-}"; ic_claim_finish' EXIT
             cat "$src" > "$tmp"
             printf '\n\n%s\n' "$suffix" >> "$tmp"
             new+=("--body-file" "$tmp")
@@ -338,14 +344,14 @@ case "$VERDICT" in
         # The parent is unusable without the `meta` label — require-meta-parent.sh would
         # refuse it on the next attach. Repair the repo's label set before creating it.
         pf_rc=0
-        bash "$SCRIPT_DIR/issue-create-preflight.sh" --check-labels --label meta || pf_rc=$?
+        bash "$SCRIPT_DIR/issue-create-preflight.sh" --check-labels --label meta ${GH_REPO:+--repo "$GH_REPO"} || pf_rc=$?
         if [ "$pf_rc" -eq 1 ]; then
             # >&2: sync-labels reports per-label progress on stdout, and stdout here is
             # the URL contract (parent first, child last).
             # --no-delete: the goal is to CREATE one missing label. Without it sync-labels
             # also deletes every unprotected remote label absent from labels.yml, so
             # filing one issue would silently destroy a repo's own label taxonomy.
-            if ! bash "$SCRIPT_DIR/sync-labels.sh" --no-delete "$SCRIPT_DIR/../../.github/labels.yml" >&2; then
+            if ! bash "$SCRIPT_DIR/sync-labels.sh" --no-delete ${GH_REPO:+--repo "$GH_REPO"} "$SCRIPT_DIR/../../.github/labels.yml" >&2; then
                 echo "Error: label sync failed — 'meta' is missing and cannot be created" >&2
                 echo "No issue was created. A parent without its meta label is invisible to the guard." >&2
                 exit 1

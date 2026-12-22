@@ -1,17 +1,15 @@
 "use strict";
 // hooks/enforce-worktree/gh-repo-target.js
-// #1246: resolve the repo a `gh issue create` targets via --repo / -R / GH_REPO, so
-// the #713 main-worktree skill gate can tell a create aimed at ANOTHER managed
-// session repo (allowed) from one aimed at the CWD repo (gated). Every value is read
-// from IR argv, never raw text — a `--repo` inside a quoted body is just a value.
+// The `gh issue create|new` segments of a command and the repo each targets via --repo / -R /
+// GH_REPO. #2831: enforce-issue-create owns issue filing, so enforce-worktree only needs to know
+// whether a command's writes are all creates. Every value is read from IR argv, never raw text.
 
-const { spawnSync } = require("../lib/limited-child-process");
-const { stripQuotedArgs } = require("../lib/strip-quoted-args");
-const { resolveGhSegmentArgv, resolveGhSubArgv } = require("../lib/bash-write-patterns/patterns");
+const { parse } = require("../lib/command-ir");
+const { resolveGhSegmentArgv, resolveGhSubArgv, isGhWriteArgv } = require("../lib/bash-write-patterns/patterns");
 const { commandBasename } = require("../lib/bash-write-patterns/segment-utils");
-const { normalizeForCompare } = require("./git-repo-detection");
+const { detectWritePredicate } = require("./write-detector");
 
-const RAW_ISSUE_CREATE_RE = /\bgh\s+issue\s+create\b/;
+const ISSUE_CREATE_VERBS = new Set(["create", "new"]);
 // `gh issue create` flags that take no value; every other flag consumes one.
 const GH_ISSUE_CREATE_BOOLEAN_FLAGS = new Set(["-w", "--web", "-e", "--editor", "-h", "--help"]);
 
@@ -28,21 +26,9 @@ function toSlug(value) {
   return (owner + "/" + name).toLowerCase();
 }
 
-const _originSlugCache = new Map();
-function originSlugOf(root) {
-  if (_originSlugCache.has(root)) return _originSlugCache.get(root);
-  let slug = null;
-  try {
-    const r = spawnSync("git", ["-C", root, "remote", "get-url", "origin"], { encoding: "utf8", timeout: 2000 });
-    if (!r.error && r.status === 0) slug = toSlug((r.stdout || "").trim());
-  } catch (_) { slug = null; }
-  _originSlugCache.set(root, slug);
-  return slug;
-}
-
 function isIssueCreateArgv(ghArgv) {
   const sub = resolveGhSubArgv(ghArgv);
-  return sub[0] === "issue" && sub[1] === "create";
+  return sub[0] === "issue" && ISSUE_CREATE_VERBS.has(sub[1]);
 }
 
 // Distinct --repo / -R values in one gh argv (excluding `gh`).
@@ -83,42 +69,31 @@ function segmentTargetSlug(seg, ghArgv) {
   return [...slugs][0];
 }
 
-// True when any segment is (or textually looks like) a `gh issue create`.
-function hasGhIssueCreate(ir, cmd) {
-  if (RAW_ISSUE_CREATE_RE.test(stripQuotedArgs(cmd))) return true;
-  if (!ir || ir.parseFailure === true || !Array.isArray(ir.segments)) return false;
-  return ir.segments.some((seg) => {
-    const ghArgv = resolveGhSegmentArgv(seg);
-    return Array.isArray(ghArgv) && isIssueCreateArgv(ghArgv);
-  });
-}
+// fd duplication / close (`2>&1`, `>& 1`, `>&-`) and /dev/null write no file; `>& name` does.
+const isInertRedirect = (r) =>
+  !!r && (r.target === "/dev/null" ||
+    /^&(\d+|-)$/.test(r.targetRaw) ||
+    (String(r.op).endsWith(">&") && /^(\d+|-)$/.test(r.targetRaw)));
 
-// Session root that EVERY issue-create segment targets, when that root is a
-// session repo other than the CWD repo; otherwise null (the #713 gate applies).
-function resolveCrossRepoIssueCreateRoot(ir, sessionRoots, cwdRepoRoot) {
-  if (!ir || ir.parseFailure === true || !Array.isArray(ir.segments)) return null;
-  const targets = new Set();
+// "creates-only": every gh write is a `gh issue create|new` and nothing else writes;
+// "creates-and-other": the gh writes are all creates but another segment writes;
+// "other": some gh write is not a create (or there is none). Unparseable -> "other".
+function issueCreateShape(ir) {
+  if (!ir || ir.parseFailure === true || !Array.isArray(ir.segments)) return "other";
+  let creates = 0;
+  let otherWrite = false;
   for (const seg of ir.segments) {
     const ghArgv = resolveGhSegmentArgv(seg);
-    const isCreate = Array.isArray(ghArgv) && isIssueCreateArgv(ghArgv);
-    if (!isCreate) {
-      // A create the IR could not resolve (e.g. an ambiguous wrapper) cannot be vouched for.
-      if (RAW_ISSUE_CREATE_RE.test(stripQuotedArgs(seg.rawText || ""))) return null;
+    if (Array.isArray(ghArgv) && isIssueCreateArgv(ghArgv)) {
+      creates += 1;
+      if (!(seg.redirects || []).every(isInertRedirect)) otherWrite = true;
       continue;
     }
-    const slug = segmentTargetSlug(seg, ghArgv);
-    if (slug === null) return null;
-    targets.add(slug);
+    if (Array.isArray(ghArgv) && isGhWriteArgv(ghArgv)) return "other";
+    if (detectWritePredicate(parse(seg.rawText || ""))) otherWrite = true;
   }
-  if (targets.size !== 1) return null;
-  const slug = [...targets][0];
-  const cwdNorm = cwdRepoRoot ? normalizeForCompare(cwdRepoRoot) : null;
-  if (cwdNorm !== null && originSlugOf(cwdNorm) === slug) return null;
-  for (const root of sessionRoots || []) {
-    if (root === cwdNorm) continue;
-    if (originSlugOf(root) === slug) return root;
-  }
-  return null;
+  if (creates === 0) return "other";
+  return otherWrite ? "creates-and-other" : "creates-only";
 }
 
-module.exports = { hasGhIssueCreate, resolveCrossRepoIssueCreateRoot, toSlug };
+module.exports = { issueCreateShape, isIssueCreateArgv, segmentTargetSlug, toSlug };

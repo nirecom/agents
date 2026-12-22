@@ -175,9 +175,19 @@ test_BK3_tail_backward_compat() {
 # stdout carries the URL only on full success; a failed merged-finding comment exits 3 with stdout
 # empty, so a caller that annotates from the URL never marks a lost finding as promoted.
 R_BASE="$(mktemp -d)"
+readonly R_BASE
 trap 'rm -rf "$R_BASE"' EXIT
-mkdir -p "$R_BASE/gi" "$R_BASE/fakebin" "$R_BASE/cwd"
+# #2831: the dispatcher validates a reviewed final artifact (--final-artifact) through
+# issue-create-claim; pin the state / plans dirs so nothing reaches the real store.
+export WORKFLOW_STATE_DIR="$R_BASE/state" WORKFLOW_PLANS_DIR="$R_BASE/plans"
+unset CLAUDE_CODE_SESSION_ID
+mkdir -p "$R_BASE/gi" "$R_BASE/fakebin" "$R_BASE/cwd" "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
+# shellcheck source=tests/lib/issue-create-artifact-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 cp "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/issue-create-dispatch.sh" "$R_BASE/gi/issue-create-dispatch.sh"
+ica_mirror_claim "$R_BASE/gi"
+# verdict reopen: the dispatcher validates the artifact and exports GH_REPO but takes no claim.
+ica_write_artifact "$R_BASE/final.json" example-owner/example-repo upheld reopen 41
 printf '#!/usr/bin/env bash\nif [[ "$1 $2" == "repo view" ]]; then echo example-owner/example-repo; fi\n' >"$R_BASE/fakebin/gh"
 chmod +x "$R_BASE/fakebin/gh"
 printf '#!/usr/bin/env bash\necho "reopen $*" >>"%s"\nexit "${R_REOPEN_RC:-0}"\n' "$R_BASE/calls.log" >"$R_BASE/gi/reopen-with-update.sh"
@@ -198,7 +208,7 @@ r_dispatch() {
     rm -f "$R_BASE/calls.log"
     R_RC=0
     (cd "$R_BASE/cwd" && export PATH="$R_BASE/fakebin:$PATH" R_REOPEN_RC="$reopen_rc" R_MERGE_RC="$merge_rc" \
-        R_MERGE_STDOUT="${R_MERGE_STDOUT:-}" && r_timeout 60 bash "$R_BASE/gi/issue-create-dispatch.sh" "$@") >"$R_BASE/out.txt" 2>"$R_BASE/err.txt" || R_RC=$?
+        R_MERGE_STDOUT="${R_MERGE_STDOUT:-}" && r_timeout 60 bash "$R_BASE/gi/issue-create-dispatch.sh" --final-artifact "$R_BASE/final.json" "$@") >"$R_BASE/out.txt" 2>"$R_BASE/err.txt" || R_RC=$?
     R_OUT="$(tr -d '\r' <"$R_BASE/out.txt")"
     R_ERR="$(tr -d '\r' <"$R_BASE/err.txt")"
 }
@@ -237,7 +247,7 @@ test_R3_no_merged_file_no_comment() {
 
 test_R4_reopen_fails_no_comment() {
     r_dispatch 1 0 --verdict reopen --target 41 --merged-finding-file "$R_BASE/finding.md" --
-    if [[ "$R_RC" != "0" && -z "$R_OUT" ]] && ! r_logged '^merge'; then
+    if [[ "$R_RC" != "0" && -z "$R_OUT" ]] && r_logged '^reopen 41' && ! r_logged '^merge'; then
         pass "R4: reopen fails → non-zero, no URL, comment not attempted"
     else
         fail "R4: rc='$R_RC' out='$R_OUT' calls='$(cat "$R_BASE/calls.log" 2>/dev/null)'"

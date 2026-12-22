@@ -12,6 +12,7 @@
 
 # NOTE for the implementer: --deadline has no documented upper bound, so only its lower/ill-formed side is pinned refused; 86400 is pinned accepted.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-1832-run-all-parallel" ] || { echo "run through the feature-1832-run-all-parallel entry" >&2; exit 1; }
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

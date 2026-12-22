@@ -19,10 +19,16 @@ GNP_TMP="$(make_tmp)"
 readonly GNP_TMP
 trap 'rm -rf "$GNP_TMP"' EXIT
 harness_isolate "$GNP_TMP"
+# MSYS_NO_PATHCONV=1 below stops MSYS from converting env paths, so node (the #2831 claim CLI) needs them native.
+if command -v cygpath >/dev/null 2>&1; then
+  export WORKFLOW_STATE_DIR="$(cygpath -m "$WORKFLOW_STATE_DIR")" WORKFLOW_PLANS_DIR="$(cygpath -m "$WORKFLOW_PLANS_DIR")"
+fi
 export HOME="$GNP_TMP/home"
 export USERPROFILE="$HOME"
 mkdir -p "$HOME"
 unset CLAUDE_CODE_SESSION_ID CLAUDECODE REPO_OVERRIDE 2>/dev/null || true
+# shellcheck source=tests/lib/issue-create-artifact-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/issue-create-artifact-fixture.sh"
 
 LIB="$SCRIPT_CHECKOUT_ROOT/bin/lib/native-path.sh"
 EMPTY_BIN="$GNP_TMP/empty-bin"
@@ -152,6 +158,7 @@ gh_check() {
 case_begin "issue-create-body-file" "bin/github-issues/issue-create.sh"
 rm -f "$GNP_GH_LOG"
 cd "$GNP_TMP" || exit 1
+ica_claim_fresh "$GNP_TMP" example/repo  # #2831: issue-create.sh refuses without an active claim
 PATH="$STUB_BIN:$PATH" MSYS_NO_PATHCONV=1 ISSUE_CREATE_SKIP_SCHEMA=1 run_with_timeout 60 bash "$CO/bin/github-issues/issue-create.sh" \
   --title "ordinary title" --body-file "$BODY_FILE" >"$GNP_TMP/ic.out" 2>"$GNP_TMP/ic.err"
 IC_RC=$?

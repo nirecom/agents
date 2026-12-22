@@ -24,6 +24,7 @@ else
 fi
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 CASE_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-1794-stop-guard-exemptions"
+export TEST_FIXTURE_GROUP=feature-1794-stop-guard-exemptions
 
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
@@ -56,8 +57,7 @@ require_defined \
     inh_wf inh_guard inh_probe inh_anchor write_hang_transcript \
     run_I8 run_I9 run_I12 run_I13
 
-# I8/I9/I12/I13 — session-inheritance adoption regression (#1794). Each known-gap row (#3113:
-# SessionStart no longer adopts the upstream) sits in its own case, pinned in tests/test-debt-ledger.tsv.
+# I8/I9/I12/I13 — session-inheritance adoption regression (#1794).
 case_begin "i8-next-step-autopersist-not-adoption" "hooks/session-start.js"
 run_I8
 case_end

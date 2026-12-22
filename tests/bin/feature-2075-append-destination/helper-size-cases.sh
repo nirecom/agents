@@ -4,6 +4,8 @@
 # Part of tests/bin/feature-2075-append-destination-routing-size.sh (rules/coding/file-split.md).
 # Cases H4-H5 (TL2): candidates over the HARD size limit. H1-H3: helper-cases.sh.
 
+[ "${TEST_FIXTURE_GROUP:-}" = "feature-2075-append-destination" ] || { echo "run through the feature-2075-append-destination entry" >&2; exit 1; }
+
 # ── H4 the only candidate is over the HARD limit: split it, then append (#2685 S6) ─
 R="$(make_repo)"
 add_test_file "$R" "bin/big.sh" "src/x.sh" "scope:common" 60
