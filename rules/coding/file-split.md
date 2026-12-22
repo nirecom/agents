@@ -19,7 +19,7 @@ Each pattern has the same axis: entrypoint-private vs shared.
 ## Size limits
 
 `hooks/lib/size-limits.js` owns every number; regenerate this table with `bin/print-size-limits --markdown-table`, never edit its rows.
-Over WARN is a warning; over HARD is blocked unless the edit shrinks the file.
+Over HARD is blocked unless the edit shrinks the file; over WARN takes the `## Actions to take` below.
 The `history` row is the rotation threshold `bin/doc-rotate.py` uses, not a split limit.
 
 <!-- BEGIN GENERATED: size-limits -->
@@ -35,6 +35,12 @@ The `history` row is the rotation threshold `bin/doc-rotate.py` uses, not a spli
 | progress | The `## Current state` section of `<sid>-session-progress.md` | chars | 400 | 600 |
 | test-time | Median wall time of one top-level test file in the duration ledger — budget, judged by `bin/lib/test-heavy-judge.sh` | seconds | 60 | 150 |
 <!-- END GENERATED: size-limits -->
+
+## Actions to take
+
+- Over WARN on a `code`, `prompt` or `docs` row: split the file in the same PR by its Pattern below; when you do not split it, write the reason in the PR body.
+- Over WARN on the `test-time` row: split or lighten the test file in the same PR; when you do neither, write the reason in the PR body.
+- The plan artifact and `progress` rows take Pattern D and Pattern E; the `history` row takes rotation.
 
 ## Pattern A — Code files
 

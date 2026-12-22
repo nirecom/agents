@@ -4,8 +4,8 @@
 // Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, fail-open, truncation, utf8, pm-field, issue-2942, issue-3205
 // #3019: PM supervisor duties are read from one SSOT md and injected by role (PM state; a workflow's owner from the PM states, #3205) at
 // SessionStart / PostCompact and through bin/pm-instructions at the skill-step timings.
-// Dispatch only; the cases live in ./feature-3019-pm-instructions/ (Pattern A). Split for time: CLI / hook / #3144
-// cases run in ./feature-3019-pm-instructions-cli-hooks.js, role cases (#3056 p3) in ./feature-3019-pm-instructions-role.js.
+// Dispatch only (contract cases); cases live in ./feature-3019-pm-instructions/ (Pattern A). Split for time into
+// ./feature-3019-pm-instructions-{cli-hooks,role,render}.js (CLI / hook / #3144, role #3056 p3, render / role-repo #3328).
 // TL3 gap (what this test does NOT catch):
 // - a real Claude Code host injecting the SessionStart / PostCompact additionalContext into the model
 // - the LLM actually running bin/pm-instructions from the skill steps and following its output
@@ -18,8 +18,6 @@ const { after } = require("node:test");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { makeShared } = require("./feature-3019-pm-instructions/world");
 const C = require("./feature-3019-pm-instructions/contract-cases");
-const RR = require("./feature-3019-pm-instructions/role-repo-cases");
-const D = require("./feature-3019-pm-instructions/render-cases");
 
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pm-instr-3019-"));
@@ -44,21 +42,5 @@ caseEnd();
 
 caseBegin("skill-cli-calls", "skills/workflow-init/SKILL.md");
 C.skillCalls();
-caseEnd();
-
-caseBegin("missing-heading-null", "hooks/lib/pm-instructions/sections.js");
-D.missingHeading(S);
-caseEnd();
-
-caseBegin("role-current-generation", "hooks/lib/pm-instructions/role.js");
-RR.currentGeneration(S);
-caseEnd();
-
-caseBegin("role-home-repo", "hooks/lib/pm-instructions/role.js");
-RR.homeRepo(S);
-caseEnd();
-
-caseBegin("render-cap-utf8", "hooks/lib/pm-instructions/render.js");
-D.cap(S);
 caseEnd();
 

@@ -44,6 +44,20 @@ function run(jobs) {
   return r;
 }
 const order = () => (fs.existsSync(ORDER) ? fs.readFileSync(ORDER, "utf8").split("\n").filter(Boolean) : []);
+// swapInFixtureJobs(copy) — replaces every bin of the copy's jobs.json with one fixture per bin; jobs sharing a
+// bin are told apart by the args it receives, so ORDER holds the job name (or `unlisted <argv>`).
+function swapInFixtureJobs(copy) {
+  const raw = JSON.parse(fs.readFileSync(path.join(copy, "bin", "lib", "nightly-jobs", "jobs.json"), "utf8"));
+  const byBin = new Map();
+  for (const j of Array.isArray(raw) ? raw : raw.jobs) {
+    assert.ok(!path.isAbsolute(j.bin), `${j.name}: an absolute bin cannot be swapped in the copy`);
+    byBin.set(j.bin, Object.assign(byBin.get(j.bin) || {}, { [JSON.stringify(j.args || [])]: j.name }));
+  }
+  for (const [bin, names] of byBin) {
+    fs.writeFileSync(path.join(copy, bin), `const key = JSON.stringify(process.argv.slice(2));\n`
+      + `require("fs").appendFileSync(${JSON.stringify(ORDER)}, (${JSON.stringify(names)}[key] || "unlisted " + key) + "\\n");\n`);
+  }
+}
 
 caseBegin("runs-in-order-and-continues", "bin/lib/nightly-jobs/run.js");
 test("3228 S6: jobs run in list order and the ones after a failure still run", () => {
@@ -134,14 +148,16 @@ test("2488 D13: the log file itself never holds the token", () => {
 caseEnd();
 
 caseBegin("real-job-list", "bin/lib/nightly-jobs/jobs.json");
-// PM (PML2): audit-test-debt runs run-all --all under a 6h watchdog, so qcd-kpi measure runs first and never
-// waits for it (Q2 reads audit's last-run instead).
-test("3228 S6: jobs.json runs qcd-kpi measure, then audit-test-debt", () => {
+// PM (PML2): audit-test-debt runs run-all --all under a 6h watchdog, so both qcd-kpi jobs run first and never
+// wait for it (Q2 reads audit's last-run instead).
+const REAL_ORDER = ["qcd-kpi", "qcd-kpi-backfill", "audit-test-debt"];
+test("3228 S6: jobs.json runs qcd-kpi measure, then qcd-kpi backfill, then audit-test-debt", () => {
   const raw = JSON.parse(fs.readFileSync(path.join(F.ROOT, "bin", "lib", "nightly-jobs", "jobs.json"), "utf8"));
   const jobs = Array.isArray(raw) ? raw : raw.jobs;
-  assert.deepStrictEqual(jobs.map((j) => j.name), ["qcd-kpi", "audit-test-debt"]);
+  assert.deepStrictEqual(jobs.map((j) => j.name), REAL_ORDER);
   assert.deepStrictEqual(jobs[0], { name: "qcd-kpi", bin: "bin/qcd-kpi", args: ["measure"] });
-  assert.deepStrictEqual([jobs[1].name, jobs[1].bin], ["audit-test-debt", "bin/audit-test-debt"]);
+  assert.deepStrictEqual(jobs[1], { name: "qcd-kpi-backfill", bin: "bin/qcd-kpi", args: ["backfill"] });
+  assert.deepStrictEqual([jobs[2].name, jobs[2].bin], ["audit-test-debt", "bin/audit-test-debt"]);
 });
 test("3228 S6: every job's bin exists in the repo", () => {
   const raw = JSON.parse(fs.readFileSync(path.join(F.ROOT, "bin", "lib", "nightly-jobs", "jobs.json"), "utf8"));
@@ -153,20 +169,16 @@ test("3228 S6: every job's bin exists in the repo", () => {
 // No --jobs: a copy of bin/ + hooks/ runs with its own jobs.json; each listed bin in the copy is replaced by
 // a fixture job, so the real audit-test-debt never runs. Assumed: repo-relative bins resolve against the
 // runner's own checkout root.
-test("3228 S6: without --jobs the runner reads its own jobs.json and runs qcd-kpi, then audit-test-debt", () => {
+test("3228 S6: without --jobs the runner reads its own jobs.json and runs measure, backfill, audit-test-debt", () => {
   const COPY = path.join(TMP, "checkout");
   fs.rmSync(COPY, { recursive: true, force: true });
   for (const d of ["bin", "hooks"]) fs.cpSync(path.join(F.ROOT, d), path.join(COPY, d), { recursive: true, filter: (s) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(s) });
-  const raw = JSON.parse(fs.readFileSync(path.join(COPY, "bin", "lib", "nightly-jobs", "jobs.json"), "utf8"));
-  for (const j of Array.isArray(raw) ? raw : raw.jobs) {
-    assert.ok(!path.isAbsolute(j.bin), `${j.name}: an absolute bin cannot be swapped in the copy`);
-    fs.copyFileSync(job(j.name, 0).bin, path.join(COPY, j.bin));
-  }
+  swapInFixtureJobs(COPY);
   const env = Object.assign({}, process.env, { AGENTS_STATE_DIR: STATE, WORKFLOW_STATE_DIR: path.join(TMP, "wf"), WORKFLOW_PLANS_DIR: path.join(TMP, "plans") });
   delete env.CLAUDE_CODE_SESSION_ID;
   const r = spawnSync(process.execPath, [path.join(COPY, "bin", "nightly-jobs")], { cwd: TMP, env, encoding: "utf8", timeout: 60000 });
-  assert.deepStrictEqual([r.status, order()], [0, ["qcd-kpi", "audit-test-debt"]], String(r.stderr).slice(0, 300));
-  assert.deepStrictEqual(F.readLines(LOG).map((x) => x.name), ["qcd-kpi", "audit-test-debt"], "the qcd-kpi log row comes first");
+  assert.deepStrictEqual([r.status, order()], [0, REAL_ORDER], String(r.stderr).slice(0, 300));
+  assert.deepStrictEqual(F.readLines(LOG).map((x) => x.name), REAL_ORDER, "the qcd-kpi log rows come first");
 });
 caseEnd();
 
@@ -230,8 +242,7 @@ function markerCheckout() {
   if (markerCopy) return markerCopy;
   const COPY = path.join(TMP, "marker-checkout");
   for (const d of ["bin", "hooks"]) fs.cpSync(path.join(F.ROOT, d), path.join(COPY, d), { recursive: true, filter: (s) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(s) });
-  const raw = JSON.parse(fs.readFileSync(path.join(COPY, "bin", "lib", "nightly-jobs", "jobs.json"), "utf8"));
-  for (const j of Array.isArray(raw) ? raw : raw.jobs) fs.copyFileSync(job(j.name, 0).bin, path.join(COPY, j.bin));
+  swapInFixtureJobs(COPY);
   markerCopy = path.join(COPY, "bin", "nightly-jobs");
   return markerCopy;
 }

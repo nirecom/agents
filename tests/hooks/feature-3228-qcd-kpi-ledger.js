@@ -34,14 +34,14 @@ test("3228 S3: ledgerPath is resolveLogDir()/qcd-kpi-ledger.jsonl", () => {
   assert.strictEqual(path.resolve(L.ledgerPath()), path.resolve(FILE));
 });
 test("3228 S3: appendRow writes one JSON line per call", () => {
-  L.appendRow(F.ledgerRow({ kpi_id: "Q1" }));
-  L.appendRow(F.ledgerRow({ kpi_id: "Q2" }));
-  assert.deepStrictEqual(F.readLines(FILE).map((r) => r.kpi_id), ["Q1", "Q2"]);
+  L.appendRow(F.ledgerRow({ kpi_id: "D-OIS" }));
+  L.appendRow(F.ledgerRow({ kpi_id: "Q-XFD" }));
+  assert.deepStrictEqual(F.readLines(FILE).map((r) => r.kpi_id), ["D-OIS", "Q-XFD"]);
 });
 test("3228 S3: a row without kpi_id is never written", () => {
-  L.appendRow(F.ledgerRow({ kpi_id: "Q1" }));
+  L.appendRow(F.ledgerRow({ kpi_id: "D-OIS" }));
   try { L.appendRow(F.ledgerRow({ kpi_id: null })); } catch (_) { /* refusing by throw is fine */ }
-  assert.deepStrictEqual(F.readLines(FILE).map((r) => r.kpi_id), ["Q1"]);
+  assert.deepStrictEqual(F.readLines(FILE).map((r) => r.kpi_id), ["D-OIS"]);
 });
 caseEnd();
 
@@ -54,9 +54,9 @@ test("3228 S3: readRows reads .3, .2, .1, then the live file, oldest first", () 
   assert.deepStrictEqual(L.readRows().rows.map((r) => r.value), [3, 2, 1, 0]);
 });
 test("3228 S3: the latest row may sit in a rotated file when the live file has no row for that id", () => {
-  F.writeLines(`${FILE}.1`, [F.ledgerRow({ kpi_id: "Q6", value: 30, measured_at: "2026-11-20T03:00:00Z" })]);
-  F.writeLines(FILE, [F.ledgerRow({ kpi_id: "Q1", value: 1, measured_at: "2026-12-01T03:00:00Z" })]);
-  assert.strictEqual(pick(L.latestById(), "Q6").value, 30);
+  F.writeLines(`${FILE}.1`, [F.ledgerRow({ kpi_id: "D-TTR", value: 30, measured_at: "2026-11-20T03:00:00Z" })]);
+  F.writeLines(FILE, [F.ledgerRow({ kpi_id: "D-OIS", value: 1, measured_at: "2026-12-01T03:00:00Z" })]);
+  assert.strictEqual(pick(L.latestById(), "D-TTR").value, 30);
 });
 test("3228 S3: corrupt lines are counted and skipped", () => {
   F.writeLines(FILE, [F.ledgerRow({ value: 1 }), "{not json", "", F.ledgerRow({ value: 2 }), "[1,2"]);
@@ -72,31 +72,31 @@ caseEnd();
 caseBegin("latest-by-id-across-versions", "hooks/lib/qcd-kpi/ledger.js");
 test("3228 S3: latestById keys by id only — a v2 row replaces the v1 row of the same id", () => {
   F.writeLines(FILE, [
-    F.ledgerRow({ kpi_id: "Q1", kpi_set_version: 1, value: 10, measured_at: "2026-12-01T03:00:00Z" }),
-    F.ledgerRow({ kpi_id: "Q2", kpi_set_version: 1, value: 20, measured_at: "2026-12-01T03:00:00Z" }),
-    F.ledgerRow({ kpi_id: "Q1", kpi_set_version: 2, value: 11, measured_at: "2026-12-02T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "D-OIS", kpi_set_version: 1, value: 10, measured_at: "2026-12-01T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "Q-XFD", kpi_set_version: 1, value: 20, measured_at: "2026-12-01T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "D-OIS", kpi_set_version: 2, value: 11, measured_at: "2026-12-02T03:00:00Z" }),
   ]);
   const latest = L.latestById();
-  assert.deepStrictEqual([pick(latest, "Q1").value, pick(latest, "Q1").kpi_set_version, pick(latest, "Q2").value], [11, 2, 20]);
+  assert.deepStrictEqual([pick(latest, "D-OIS").value, pick(latest, "D-OIS").kpi_set_version, pick(latest, "Q-XFD").value], [11, 2, 20]);
 });
 test("3228 S3: an unmeasured row is the latest row when it is the newest", () => {
   F.writeLines(FILE, [
-    F.ledgerRow({ kpi_id: "Q4", value: 2, measured_at: "2026-12-01T03:00:00Z" }),
-    F.ledgerRow({ kpi_id: "Q4", status: "unmeasured", value: null, reason: "timeout", measured_at: "2026-12-02T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "Q-ORC", value: 2, measured_at: "2026-12-01T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "Q-ORC", status: "unmeasured", value: null, reason: "timeout", measured_at: "2026-12-02T03:00:00Z" }),
   ]);
-  assert.strictEqual(pick(L.latestById(), "Q4").status, "unmeasured");
+  assert.strictEqual(pick(L.latestById(), "Q-ORC").status, "unmeasured");
 });
 caseEnd();
 
 caseBegin("series-marks-hash-changes", "hooks/lib/qcd-kpi/ledger.js");
 test("3228 S3: series(id) returns only that id, oldest first, marking where definition_hash changed", () => {
   F.writeLines(FILE, [
-    F.ledgerRow({ kpi_id: "C1", definition_hash: "h-a", value: 1, measured_at: "2026-12-01T03:00:00Z" }),
-    F.ledgerRow({ kpi_id: "Q1", definition_hash: "h-q", value: 9, measured_at: "2026-12-01T03:00:00Z" }),
-    F.ledgerRow({ kpi_id: "C1", definition_hash: "h-a", value: 2, measured_at: "2026-12-02T03:00:00Z" }),
-    F.ledgerRow({ kpi_id: "C1", definition_hash: "h-b", kpi_set_version: 2, value: 3, measured_at: "2026-12-03T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "C-RTT", definition_hash: "h-a", value: 1, measured_at: "2026-12-01T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "D-OIS", definition_hash: "h-q", value: 9, measured_at: "2026-12-01T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "C-RTT", definition_hash: "h-a", value: 2, measured_at: "2026-12-02T03:00:00Z" }),
+    F.ledgerRow({ kpi_id: "C-RTT", definition_hash: "h-b", kpi_set_version: 2, value: 3, measured_at: "2026-12-03T03:00:00Z" }),
   ]);
-  const s = L.series("C1");
+  const s = L.series("C-RTT");
   assert.deepStrictEqual(s.map((r) => [r.value, !!r.hash_changed]), [[1, false], [2, false], [3, true]]);
 });
 caseEnd();

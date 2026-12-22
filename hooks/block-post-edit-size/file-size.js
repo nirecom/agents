@@ -1,7 +1,7 @@
 "use strict";
 // Edit-time file-size check of hooks/block-post-edit-size.js (#2631). Every Write/Edit/MultiEdit
 // target is classified (plan artifact, progress, or repo code/prompt/docs) and judged with the
-// size-limits predicate: over HARD blocks unless the edit shrinks it, over WARN advises. Runs only
+// size-limits predicate: over HARD blocks unless the edit shrinks it, over WARN names its Actions to take. Runs only
 // for a started, non-WORKFLOW_OFF session (size-session-gate). Fails open on anything unexpected.
 
 const path = require("path");
@@ -14,6 +14,7 @@ const { parseExtensions } = require("../lib/comment-block-scan");
 const RULE_DOC = "rules/coding/file-split.md";
 const TOOLS = ["Write", "Edit", "MultiEdit"];
 const PATTERN = { code: "A", prompt: "B", docs: "C", intent: "D", outline: "D", detail: "D", progress: "E" };
+const SPLIT_KINDS = new Set(["code", "prompt", "docs"]);
 const NONE = Object.freeze({});
 
 function classify(absPath, input, exts) {
@@ -81,7 +82,13 @@ function adviceText(t, v) {
   if (v.verdict === "shrink") {
     return `File size: ${label(t)} shrinks to ${v.value} ${v.unit} but stays over the HARD limit of ${v.hard} (${v.kind}). ${remedy(t.kind)}`;
   }
-  return `File size: ${label(t)} is ${v.value} ${v.unit}, over WARN ${v.warn} (HARD ${v.hard}, ${v.kind}). ${remedy(t.kind)}`;
+  return `File size: ${label(t)} is ${v.value} ${v.unit}, over WARN ${v.warn} (HARD ${v.hard}, ${v.kind}). ${warnRemedy(t.kind)}`;
+}
+
+// warnRemedy(kind) -> the WARN action: a split kind points to the rule's Actions to take; plan and progress keep theirs.
+function warnRemedy(kind) {
+  if (!SPLIT_KINDS.has(kind)) return remedy(kind);
+  return `Split it by Pattern ${PATTERN[kind]} in this PR, or write the reason not to in the PR body — see ${RULE_DOC} ## Actions to take.`;
 }
 
 // check(input, env) -> { blocks: [reason...], advice: [text...] } | {}

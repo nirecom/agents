@@ -1,5 +1,5 @@
 "use strict";
-// Section-reading and size-cap cases of tests/hooks/feature-3019-pm-instructions.js (#3019). No case markers.
+// Section-reading and size-cap cases of tests/hooks/feature-3019-pm-instructions-render.js (#3019). No case markers.
 const assert = require("node:assert");
 const fs = require("node:fs");
 const { test } = require("node:test");

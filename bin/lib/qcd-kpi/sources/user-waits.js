@@ -1,5 +1,5 @@
 "use strict";
-// Q7: per session started in the window, the user waits (scanTranscript userWaitCount) minus the
+// C-UWT: per session started in the window, the user waits (scanTranscript userWaitCount) minus the
 // AskUserQuestion dialogs Jev answered (askuser-routes.jsonl route "answered"), floored at 0; value = median.
 const fs = require("fs");
 const path = require("path");
@@ -42,4 +42,4 @@ async function measure(ctx) {
   return { value: median(perSession) };
 }
 
-module.exports = { measure };
+module.exports = { measure, answeredBySession, waitCount };

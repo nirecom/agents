@@ -96,9 +96,9 @@ test("I4 the real md's PML2 block stays within MAX_BYTES and carries the PML2 de
   assert.ok(!/\[interim: #3056\]/.test(r.out), "the interim marker remains");
 });
 
-// pml2Bullets() -> the bullet lines of the real md's ## PML2 delta section.
+// pml2Bullets() -> the bullet lines of the real md's ## PML2 delta section (in its part file after #3328 S6).
 function pml2Bullets() {
-  const text = fs.readFileSync(W8.SSOT_MD, "utf8");
+  const text = W8.contractText();
   const i = text.indexOf("\n## PML2 delta");
   assert.ok(i >= 0, "the real md has no ## PML2 delta");
   const rest = text.slice(i + 1);

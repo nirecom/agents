@@ -53,6 +53,8 @@ function make(ctx) {
     const agentsState = path.join(TMP, `agents-state-${n}`);
     fs.mkdirSync(path.join(agentsState, "logs"), { recursive: true });
     const ledgerFile = path.join(agentsState, "logs", "qcd-kpi-ledger.jsonl");
+    // A fresh spike result with no spikes, so no #3328 S11 `spike(stale)` line joins the counted QCD-KPI lines.
+    fs.writeFileSync(path.join(agentsState, "logs", "qcd-kpi-spike.json"), JSON.stringify({ computed_at: new Date().toISOString(), day: null, spikes: [], data_short: 0 }));
     const api = { n, home: F.W.home, md: SSOT_MD, hasLedger: false, pmN: 0 };
     const vars = () => ({ [MD_ENV]: api.md, AGENTS_STATE_DIR: agentsState, CONV_LANG: "english", QCD_MAX_SESSIONS: null });
     api.inProcess = (fn) => withEnv(vars(), fn);
@@ -165,7 +167,7 @@ function make(ctx) {
     api.delivery = () => load("hooks/lib/pm-instructions/delivery.js");
     api.inject = () => load("hooks/lib/pm-instructions/inject.js");
     api.delta = () => DELTA;
-    api.ssotLines = () => new Set(fs.readFileSync(SSOT_MD, "utf8").split(/\r?\n/).map((l) => l.trimEnd()));
+    api.ssotLines = () => new Set(B.W8.contractText().split(/\r?\n/).map((l) => l.trimEnd()));
     return api;
   }
 

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 "use strict";
-// bin/qcd-kpi — measure the QCD-KPI set into the ledger, show the latest rows, or reserve / release one QCD fixer
-// session of the host. Dispatch only; the logic is bin/lib/qcd-kpi/cli.js.
+// bin/qcd-kpi — measure the QCD-KPI set into the ledger, show the latest rows, reserve / release one QCD fixer
+// session of the host, or work the daily series (backfill, trend, report). Dispatch only; the logic is
+// bin/lib/qcd-kpi/cli.js.
 // Usage: qcd-kpi measure [--now ISO] [--set file] [--source-registry file]
 //        qcd-kpi show [--id KPI]
 //        qcd-kpi reserve-fixer --issue owner/repo#N [--now ISO] | release-fixer --issue owner/repo#N
-// Exit 0 ok, 1 invalid set or runtime error, 2 usage, 3 write failure, 4 refused.
+//        qcd-kpi backfill [--now ISO] [--days N | --since YYYY-MM-DD | --all] [--id KPI]
+//        qcd-kpi trend [--out file] [--now ISO] | report [--now ISO]
+// Exit 0 ok, 1 invalid set, runtime error or a failed backfill series, 2 usage, 3 write failure, 4 refused.
 const path = require("path");
 const { main } = require(path.join(__dirname, "lib", "qcd-kpi", "cli.js"));
 

@@ -1,7 +1,7 @@
 "use strict";
-// Q2: the distinct paths of the xfail rows of origin/main's tests/test-debt-ledger.tsv. qcd-kpi runs before
+// Q-XFD: the distinct paths of the xfail rows of origin/main's tests/test-debt-ledger.tsv. qcd-kpi runs before
 // audit-test-debt and does not wait for it, so the newest last-run across the audit's node dirs tells whether
-// an audit completed recently; without one Q2 is unmeasured. Nothing else fetches first, so Q2 fetches itself.
+// an audit completed recently; without one Q-XFD is unmeasured. Nothing else fetches first, so Q-XFD fetches itself.
 const fs = require("node:fs");
 const path = require("node:path");
 const { defaultCacheDir } = require("../../audit-test-debt/state");

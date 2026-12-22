@@ -1,6 +1,6 @@
 "use strict";
-// gh-backed QCD-KPI sources: Q1 open issues, Q3 merged PRs that needed a fix (candidates), Q5 reopen rate,
-// Q6 incident lead time, D1 PR lead time. ctx.gh(args) returns stdout; date filtering happens here.
+// gh-backed QCD-KPI sources: D-OIS open issues, Q-CFR merged PRs that needed a fix (candidates), Q-ROP reopen rate,
+// D-TTR incident lead time, D-CLT PR lead time. ctx.gh(args) returns stdout; date filtering happens here.
 
 const H = 3600 * 1000;
 const D = 24 * H;
@@ -84,7 +84,7 @@ async function reopenTimes(ctx, key) {
   return ((issue.timelineItems || {}).nodes || []).filter((x) => x.__typename === "ReopenedEvent").map((x) => Date.parse(x.createdAt));
 }
 
-// Q3 candidates: a later merged PR to the same closing issue (repo and number), or a reopen of that issue after the merge.
+// Q-CFR candidates: a later merged PR to the same closing issue (repo and number), or a reopen of that issue after the merge.
 async function prRework(ctx) {
   try {
     const prs = await mergedPrs(ctx, "number,mergedAt,closingIssuesReferences");
@@ -148,7 +148,7 @@ async function prCommitDates(ctx, primary, pr) {
   return commits;
 }
 
-// D1 asks a graphql search, not `gh pr list --json commits`: that field set carries authors, which costs nodes.
+// D-CLT asks a graphql search, not `gh pr list --json commits`: that field set carries authors, which costs nodes.
 async function prLeadTime(ctx) {
   try {
     const primary = await primaryRepo(ctx);
@@ -165,4 +165,4 @@ async function prLeadTime(ctx) {
   } catch (e) { return fail(e); }
 }
 
-module.exports = { openIssues, reopenRate, prRework, incidentLeadTime, prLeadTime, mergedPrs, inWindow, primaryRepo, refRepo };
+module.exports = { openIssues, reopenRate, prRework, incidentLeadTime, prLeadTime, mergedPrs, inWindow, primaryRepo, refRepo, refKey, prCommitDates, median, COMMIT_CONN };

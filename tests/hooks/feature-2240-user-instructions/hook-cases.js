@@ -128,7 +128,7 @@ function pmSessionQcdKpi(F) {
     P.seedPm(sid, P.pm({ id: "pm-uiqcd00001", name: "PM-ui", issues: [5301] }));
     const state = path.join(F.TMP, "agents-state-qcd");
     fs.mkdirSync(path.join(state, "logs"), { recursive: true });
-    fs.writeFileSync(path.join(state, "logs", "qcd-kpi-ledger.jsonl"), JSON.stringify({ kpi_id: "Q6", kpi_set_version: 1, definition_hash: "h", method: "deterministic", status: "measured", reason: null, value: 200, components: {}, unit: "h", measured_at: new Date().toISOString(), baseline: 24, soft: { breached: false, terms: [], reference: false }, hard: { breached: true, terms: ["abs"], reference: false }, owner_pm: "pm-uiqcd00001", priority: 1, cadence: "daily" }) + "\n");
+    fs.writeFileSync(path.join(state, "logs", "qcd-kpi-ledger.jsonl"), JSON.stringify({ kpi_id: "D-TTR", kpi_set_version: 1, definition_hash: "h", method: "deterministic", status: "measured", reason: null, value: 200, components: {}, unit: "h", measured_at: new Date().toISOString(), baseline: 24, soft: { breached: false, terms: [], reference: false }, hard: { breached: true, terms: ["abs"], reference: false }, owner_pm: "pm-uiqcd00001", priority: 1, cadence: "daily" }) + "\n");
     const tr = path.join(F.TRANSCRIPTS, `${sid}.jsonl`);
     fs.writeFileSync(tr, "x".repeat(200 * 1024));
     const env = { AGENTS_STATE_DIR: state, PM_INSTRUCTIONS_MD_PATH: path.join(ROOT, "skills", "_shared", "pm-supervisor-duties.md") };
@@ -140,7 +140,7 @@ function pmSessionQcdKpi(F) {
       check(`Q1: ${name} gives the PM session the QCD-KPI block after the duties block`, () => {
         ctx = run(hook, ev(sid, name), env);
         const at = [ctx.indexOf("[pm-instructions role=pm "), ctx.indexOf("[qcd-kpi")];
-        eq([at[0] >= 0, at[1] > at[0], /^Q6 HARD /m.test(ctx)], [true, true, true], `[duties, qcd after duties, Q6 line] in ${show(ctx.slice(-500))}`);
+        eq([at[0] >= 0, at[1] > at[0], /^D-TTR HARD /m.test(ctx)], [true, true, true], `[duties, qcd after duties, D-TTR line] in ${show(ctx.slice(-500))}`);
       });
       check(`Q2 (#3280): ${name} resets the reinject count to 0 and advances the epoch`, () => {
         seedCar({ count: 7, epoch: 3, calls: [{ id: "toolu_old" }] });

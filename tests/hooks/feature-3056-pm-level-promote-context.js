@@ -123,7 +123,7 @@ test("T2 promote fails open when PM_INSTRUCTIONS_MD_PATH names no file", () => w
   promotedWithMd(path.join(neutral, "no-such-pm-instructions.md"));
 }));
 test("T2 promote fails open when the md has no ## PML2 delta section", () => world(() => {
-  const lines = fs.readFileSync(B.W8.SSOT_MD, "utf8").split(/\r?\n/);
+  const lines = B.W8.contractText().split(/\r?\n/);
   const a = lines.indexOf("## PML2 delta");
   let b = a + 1;
   while (a >= 0 && b < lines.length && !/^## /.test(lines[b])) b++;

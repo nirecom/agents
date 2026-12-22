@@ -1,5 +1,5 @@
 "use strict";
-// C1: weighted token share inside the formula's step (review_tests), over the main and subagent transcripts of
+// C-RTT: weighted token share inside the formula's step (review_tests), over the main and subagent transcripts of
 // the sessions started in the window. A message.id counts once. Weights come only from ctx.formula.weights.
 const fs = require("fs");
 const path = require("path");
@@ -52,4 +52,4 @@ function measure(ctx) {
   return { value: (100 * inside) / total };
 }
 
-module.exports = { measure };
+module.exports = { measure, records, weighted };

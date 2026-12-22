@@ -9,7 +9,7 @@ The UserPromptSubmit hook is the only writer of the PM state; this skill never w
 
 ## Procedure
 
-Follow the PML2 duties in `skills/_shared/pm-supervisor-duties.md` `## PML2 delta`.
+Follow the PML2 duties in `skills/_shared/pm-supervisor-duties/pml2-delta.md` `## PML2 delta`.
 
 ### PMP-1 — Read the hook result
 
@@ -22,3 +22,4 @@ When no `[pm-session]` context is present, tell the user nothing was promoted an
 
 Report the PM name, the repos it is PML2 of now, and each stripped PM by PM name and PM id to the user in CONV_LANG.
 State that each stripped PM shows its notice at its next PM command or session start.
+Register the daily report by `skills/qcd-kpi-report/SKILL.md` `## Register`.

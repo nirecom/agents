@@ -1,5 +1,5 @@
 "use strict";
-// resolveRole cases of tests/hooks/feature-3019-pm-instructions.js (#3019, #2942, #3205) that call role.js directly
+// resolveRole cases of tests/hooks/feature-3019-pm-instructions-render.js (#3019, #2942, #3205) that call role.js directly
 // from a chosen cwd: the PM generation and the home-repo resolution of a bare #N. No case markers.
 const assert = require("node:assert");
 const cp = require("node:child_process");

@@ -1,11 +1,13 @@
 "use strict";
 // QCD-KPI ledger (#3228 S3): one JSONL row per KPI measurement under resolveLogDir(), rotated by
 // jsonl-rotating-log (.1 newest .. .3 oldest). Written by bin/qcd-kpi measure, read by the same CLI and
-// by the hook-side QCD-KPI block. Rows are keyed by kpi_id alone, whatever the set version.
+// by the hook-side QCD-KPI block. Rows are keyed by kpi_id alone, whatever the set version. Every read goes through
+// ./rename.js normalizeRow (#3328), so an old id or `soft` line comes back under its new id and as `warn`.
 
 const fs = require("fs");
 const path = require("path");
 const { DEFAULT_MAX_ROTATED, resolveLogDir, appendJsonlRotating } = require("../jsonl-rotating-log");
+const { canonicalId, normalizeRow } = require("./rename");
 
 const LEDGER_FILE = "qcd-kpi-ledger.jsonl";
 
@@ -51,7 +53,7 @@ function readRows() {
       if (line.trim() === "") continue;
       let v;
       try { v = JSON.parse(line); } catch { v = null; }
-      if (v && typeof v === "object" && !Array.isArray(v) && typeof v.kpi_id === "string") rows.push(v);
+      if (v && typeof v === "object" && !Array.isArray(v) && typeof v.kpi_id === "string") rows.push(normalizeRow(v));
       else corrupt += 1;
     }
   }
@@ -61,14 +63,15 @@ function readRows() {
 // latestById(rows?) -> {kpi_id: row}: the last row of each id wins, unmeasured rows included.
 function latestById(rows) {
   const out = {};
-  for (const r of rows || readRows().rows) out[r.kpi_id] = r;
+  for (const r of rows ? rows.map(normalizeRow) : readRows().rows) out[r.kpi_id] = r;
   return out;
 }
 
-// series(id, rows?) -> that id's rows oldest first, each copy carrying hash_changed.
+// series(id, rows?) -> that id's rows oldest first, each copy carrying hash_changed; an old id resolves to its new id.
 function series(id, rows) {
   let prev = null;
-  return (rows || readRows().rows).filter((r) => r.kpi_id === id).map((r, i) => {
+  const want = canonicalId(id);
+  return (rows ? rows.map(normalizeRow) : readRows().rows).filter((r) => r.kpi_id === want).map((r, i) => {
     const out = Object.assign({}, r, { hash_changed: i > 0 && r.definition_hash !== prev });
     prev = r.definition_hash;
     return out;

@@ -28,12 +28,15 @@ const timingsIn = (text) => [...String(text).matchAll(CALL_RE)].map((m) => m[1])
 
 // realMd: the SSOT md carries every contract heading once, the interim markers, and stays within its limits.
 function realMd(S) {
+  // #3328 S6: counted over the md and its part files together, so a heading in two files still counts 2.
   test("contract-md: every contract H2 appears exactly once", () => {
-    const { h2 } = headingPairs(readMd());
+    readMd();
+    const { h2 } = headingPairs(W8.contractText());
     for (const name of new Set(CONTRACT.map((c) => c.h2))) assert.strictEqual(h2.get(name), 1, `## ${name}: ${h2.get(name) || 0}`);
   });
   test("contract-md: every contract H2/H3 pair appears exactly once", () => {
-    const { pairs } = headingPairs(readMd());
+    readMd();
+    const { pairs } = headingPairs(W8.contractText());
     for (const c of CONTRACT) assert.strictEqual(pairs.get(`${c.h2}/${c.h3}`), 1, `${c.h2} / ${c.h3}: ${pairs.get(`${c.h2}/${c.h3}`) || 0}`);
   });
   test("contract-md: [interim: #NNNN] markers name exactly the six follow-up issues", () => {

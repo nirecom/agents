@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/qcd-kpi/sources/registry.js, bin/lib/qcd-kpi/sources/gh-issues.js, bin/lib/qcd-kpi/sources/test-debt.js, bin/lib/qcd-kpi/sources/merge-review.js, bin/lib/qcd-kpi/sources/user-waits.js, bin/lib/qcd-kpi/sources/token-share.js, bin/lib/qcd-kpi/sources/step-reentry.js
-// Tags: TL1, scope:issue-specific, qcd-kpi, issue-3228, sources, gh-stub, concern-ledger, step-durations, audit-freshness
+// Tags: TL1, scope:issue-specific, qcd-kpi, issue-3228, issue-3328, sources, gh-stub, concern-ledger, step-durations, audit-freshness
 // #3228 S5 (detail plan): each v1 row's source, reached through the registry ({<name>: {measure(ctx)}}), is
 // called with ctx {now, window, formula, gh(args)->stdout, git(args)->stdout, roots}; it returns
 // {value, components?, reason?} or {unmeasured: reason}. Ratio KPIs (Q3, Q5, C1) answer in percent (v1 unit "%").
@@ -31,6 +31,11 @@ test("3228 S5: every v1 row's source is a registry entry with a measure function
 });
 test("3228 S5: an unknown name is not in the registry", () => {
   assert.strictEqual(F.load("bin/lib/qcd-kpi/sources/registry.js")["no-such-source"], undefined);
+});
+test("3328 S2: every v3 row's source is a registry entry with a measure function", () => {
+  const registry = F.load("bin/lib/qcd-kpi/sources/registry.js");
+  const v3 = F.load("bin/lib/qcd-kpi/set.js").loadSet(require("node:path").join(require("node:path").dirname(F.V1), "v3.json"));
+  for (const r of v3.kpis) assert.ok(registry[r.source] && typeof registry[r.source].measure === "function", `${r.id} -> ${r.source}`);
 });
 caseEnd();
 

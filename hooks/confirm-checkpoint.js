@@ -122,7 +122,7 @@ function planSizeDeny(sid, artifact) {
     return { artifactPath, deny: `[${artifact}] plan-size: ${head}, over HARD ${size.hard} — not confirmable; ${SEND_BACK} ` +
       `(send it back to the planner to compress below HARD; limits: rules/coding/file-split.md).` };
   }
-  return { artifactPath, advice: `[${artifact}] plan-size WARN: ${head}, over WARN ${size.warn} (HARD ${size.hard}) — consider compressing it.\n` };
+  return { artifactPath, advice: `[${artifact}] plan-size WARN: ${head}, over WARN ${size.warn} (HARD ${size.hard}) — compress it per rules/coding/file-split.md Pattern D.\n` };
 }
 
 function emitBlock(reason) {

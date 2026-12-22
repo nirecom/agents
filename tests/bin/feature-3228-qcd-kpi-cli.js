@@ -72,11 +72,11 @@ test("3228 S3: measure exits 0 and writes one row per KPI with the row contract"
   const r = measure(s, { A1: { value: 15 }, B1: { value: 3, components: { high: 1 } } });
   assert.strictEqual(r.status, 0, r.stderr);
   const a = rowOf("A1");
-  const KEYS = ["kpi_id", "kpi_set_version", "definition_hash", "method", "status", "reason", "value", "components", "unit", "measured_at", "baseline", "soft", "hard", "owner_pm", "priority", "cadence"];
+  const KEYS = ["kpi_id", "kpi_set_version", "definition_hash", "method", "status", "reason", "value", "components", "unit", "measured_at", "baseline", "warn", "hard", "owner_pm", "priority", "cadence"];
   for (const k of KEYS) assert.ok(Object.prototype.hasOwnProperty.call(a, k), `A1 row lacks ${k}: ${JSON.stringify(a)}`);
   assert.deepStrictEqual([a.kpi_set_version, a.status, a.value, a.unit, a.measured_at, a.baseline, a.owner_pm, a.cadence], [1, "measured", 15, "count", NOW, 10, "pm-fixture0001", "daily"]);
   assert.strictEqual(a.definition_hash, SET.definitionHash(s.kpis[0]));
-  assert.deepStrictEqual([a.soft.breached, a.soft.terms, a.soft.reference, a.hard.breached], [true, ["abs"], false, false]);
+  assert.deepStrictEqual([a.warn.breached, a.warn.terms, a.warn.reference, a.hard.breached], [true, ["abs"], false, false]);
   assert.strictEqual(a.jev_part, undefined, "A1 has no jev_part");
 });
 test("3228 S3: a row with jev_part records jev_part: unmeasured and keeps components", () => {
@@ -147,14 +147,14 @@ caseEnd();
 
 caseBegin("measure-cadence-thinning", "bin/lib/qcd-kpi/cli.js");
 test("3228 S3: a weekly KPI is skipped a day later and measured again a week later; daily is measured each day", () => {
-  const s = F.set(1, [fx("W1", "fx-value", { cadence: "weekly" }), fx("D1", "fx-value")]);
-  const v = { W1: { value: 1 }, D1: { value: 1 } };
+  const s = F.set(1, [fx("W1", "fx-value", { cadence: "weekly" }), fx("DY", "fx-value")]);
+  const v = { W1: { value: 1 }, DY: { value: 1 } };
   assert.strictEqual(measure(s, v, NOW).status, 0);
   assert.strictEqual(measure(s, v, plusDays(NOW, 1)).status, 0);
   const count = (id) => rows().filter((r) => r.kpi_id === id).length;
-  assert.deepStrictEqual([count("W1"), count("D1")], [1, 2]);
+  assert.deepStrictEqual([count("W1"), count("DY")], [1, 2]);
   assert.strictEqual(measure(s, v, plusDays(NOW, 7)).status, 0);
-  assert.deepStrictEqual([count("W1"), count("D1")], [2, 3]);
+  assert.deepStrictEqual([count("W1"), count("DY")], [2, 3]);
 });
 caseEnd();
 
@@ -191,7 +191,7 @@ caseEnd();
 
 caseBegin("measure-empty-row-shape", "bin/lib/qcd-kpi/cli.js");
 // #3228 p3-5: a source's {empty: reason} is a row of status "empty": no value, lines not judged, baseline carried.
-const tracking = (over) => F.set(1, [fx("E1", "fx-value", Object.assign({ baseline: { mode: "tracking" }, soft: [{ kind: "abs", value: 0 }],
+const tracking = (over) => F.set(1, [fx("E1", "fx-value", Object.assign({ baseline: { mode: "tracking" }, warn:[{ kind: "abs", value: 0 }],
   hard: [{ kind: "abs", value: 0 }], jev_part: { method: "jev", desc: "sample" } }, over || {}))]);
 test("3228 p3-5: an empty result is written as status empty, value null, the reason, NOT_JUDGED lines and no jev_part", () => {
   assert.strictEqual(measure(tracking(), { E1: { value: 10 } }, NOW).status, 0);
@@ -199,7 +199,7 @@ test("3228 p3-5: an empty result is written as status empty, value null, the rea
   const e = rowOf("E1");
   assert.deepStrictEqual([e.status, e.value, e.reason], ["empty", null, "no PR merged in the window"], JSON.stringify(e));
   const NJ = { breached: false, terms: [], reference: false };
-  assert.deepStrictEqual([e.soft, e.hard], [NJ, NJ]);
+  assert.deepStrictEqual([e.warn, e.hard], [NJ, NJ]);
   assert.strictEqual(e.baseline, 10, "the baseline is carried from the last measured row, never 0");
   assert.ok(!Object.prototype.hasOwnProperty.call(e, "jev_part"), `no jev_part: ${JSON.stringify(e)}`);
 });
@@ -252,49 +252,49 @@ test("3228 S3: an unreadable --set path -> exit 1 and no ledger created", () => 
 caseEnd();
 
 caseBegin("measure-env-override", "bin/lib/qcd-kpi/cli.js");
-test("3228 S3: QCD_<ID>_SOFT_ABS in $AGENTS_MAIN_ROOT/.env moves the SOFT line the run judges with", () => {
+test("3228 S3: QCD_<ID>_WARN_ABS in $AGENTS_MAIN_ROOT/.env moves the WARN line the run judges with", () => {
   const s = F.set(1, [fx("A1", "fx-value")]);
-  fs.writeFileSync(path.join(CFG, ".env"), "QCD_A1_SOFT_ABS=\n");
+  fs.writeFileSync(path.join(CFG, ".env"), "QCD_A1_WARN_ABS=\n");
   assert.strictEqual(measure(s, { A1: { value: 15 } }).status, 0);
-  assert.strictEqual(rowOf("A1").soft.breached, true);
+  assert.strictEqual(rowOf("A1").warn.breached, true);
   fs.rmSync(path.join(STATE, "logs"), { recursive: true, force: true });
-  fs.writeFileSync(path.join(CFG, ".env"), "QCD_A1_SOFT_ABS=20\n");
+  fs.writeFileSync(path.join(CFG, ".env"), "QCD_A1_WARN_ABS=20\n");
   assert.strictEqual(measure(s, { A1: { value: 15 } }).status, 0);
-  assert.strictEqual(rowOf("A1").soft.breached, false);
+  assert.strictEqual(rowOf("A1").warn.breached, false);
 });
-test("3228 S3: QCD_<ID>_SOFT_ABS in the process env (not .env) does not move the SOFT line", () => {
+test("3228 S3: QCD_<ID>_WARN_ABS in the process env (not .env) does not move the WARN line", () => {
   const s = F.set(1, [fx("A1", "fx-value")]);
-  assert.strictEqual(measure(s, { A1: { value: 15 } }, NOW, { QCD_A1_SOFT_ABS: "20" }).status, 0);
-  assert.strictEqual(rowOf("A1").soft.breached, true);
+  assert.strictEqual(measure(s, { A1: { value: 15 } }, NOW, { QCD_A1_WARN_ABS: "20" }).status, 0);
+  assert.strictEqual(rowOf("A1").warn.breached, true);
 });
 caseEnd();
 
 caseBegin("measure-tracking-baseline-persists", "bin/lib/qcd-kpi/cli.js");
 test("3228 S3: a tracking baseline is restored from the ledger and only moves in the good direction", () => {
-  const s = F.set(1, [fx("Q2", "fx-value", { baseline: { mode: "tracking" }, soft: [{ kind: "abs", value: 0 }], hard: [{ kind: "ratio", tolerance: 0 }] })]);
-  assert.strictEqual(measure(s, { Q2: { value: 10 } }, NOW).status, 0);
-  assert.deepStrictEqual([rowOf("Q2").baseline, rowOf("Q2").hard.breached], [10, false]);
-  assert.strictEqual(measure(s, { Q2: { value: 12 } }, plusDays(NOW, 1)).status, 0);
-  assert.deepStrictEqual([rowOf("Q2").baseline, rowOf("Q2").hard.breached], [10, true]);
-  assert.strictEqual(measure(s, { Q2: { value: 8 } }, plusDays(NOW, 2)).status, 0);
-  assert.deepStrictEqual([rowOf("Q2").baseline, rowOf("Q2").hard.breached], [8, false]);
+  const s = F.set(1, [fx("TB", "fx-value", { baseline: { mode: "tracking" }, warn:[{ kind: "abs", value: 0 }], hard: [{ kind: "ratio", tolerance: 0 }] })]);
+  assert.strictEqual(measure(s, { TB: { value: 10 } }, NOW).status, 0);
+  assert.deepStrictEqual([rowOf("TB").baseline, rowOf("TB").hard.breached], [10, false]);
+  assert.strictEqual(measure(s, { TB: { value: 12 } }, plusDays(NOW, 1)).status, 0);
+  assert.deepStrictEqual([rowOf("TB").baseline, rowOf("TB").hard.breached], [10, true]);
+  assert.strictEqual(measure(s, { TB: { value: 8 } }, plusDays(NOW, 2)).status, 0);
+  assert.deepStrictEqual([rowOf("TB").baseline, rowOf("TB").hard.breached], [8, false]);
 });
 caseEnd();
 
 caseBegin("measure-v1-to-v2-migration", "bin/lib/qcd-kpi/cli.js");
 // #2020: the tracking baseline is restored by definition_hash, so moving from a set v1 to a v2 that only adds a
-// row leaves the ten v1 ids' baselines and SOFT/HARD verdicts as they would be under v1 alone.
+// row leaves the ten v1 ids' baselines and WARN/HARD verdicts as they would be under v1 alone.
 const MIG_IDS = ["T1", "T2", "T3", "T4", "T5", "T6", "X1", "X2", "X3", "X4"];
 const migRows = () => MIG_IDS.map((id, i) => fx(id, "fx-value", id.startsWith("T")
-  ? { good: i % 2 ? "up" : "down", baseline: { mode: "tracking" }, soft: [{ kind: "ratio", tolerance: 0.1 }], hard: [{ kind: "ratio", tolerance: 0 }] }
-  : { baseline: { mode: "fixed", value: 10 + i }, soft: [{ kind: "abs", value: 12 + i }], hard: [{ kind: "abs", value: 20 }] }));
+  ? { good: i % 2 ? "up" : "down", baseline: { mode: "tracking" }, warn:[{ kind: "ratio", tolerance: 0.1 }], hard: [{ kind: "ratio", tolerance: 0 }] }
+  : { baseline: { mode: "fixed", value: 10 + i }, warn:[{ kind: "abs", value: 12 + i }], hard: [{ kind: "abs", value: 20 }] }));
 const migValues = (day) => Object.fromEntries(MIG_IDS.map((id, i) => [id, { value: day === 0 ? 10 + i : (i % 2 ? 6 + i : 14 + i) }]));
 // The whole latest row of each id, less kpi_set_version (the one field the set change is meant to move).
 const verdicts = () => Object.fromEntries(MIG_IDS.map((id) => {
   const { kpi_set_version: _v, ...rest } = rowOf(id);
   return [id, rest];
 }));
-test("2020: v1 -> v2 keeps the ten ids' rows (baseline, SOFT/HARD verdicts and every other field) equal to v1 alone; the new row breaks nothing", () => {
+test("2020: v1 -> v2 keeps the ten ids' rows (baseline, WARN/HARD verdicts and every other field) equal to v1 alone; the new row breaks nothing", () => {
   const v1 = F.set(1, migRows());
   assert.strictEqual(measure(v1, migValues(0), NOW).status, 0);
   assert.strictEqual(measure(v1, migValues(1), plusDays(NOW, 1)).status, 0);
@@ -302,12 +302,12 @@ test("2020: v1 -> v2 keeps the ten ids' rows (baseline, SOFT/HARD verdicts and e
   assert.ok(MIG_IDS.filter((id) => id.startsWith("T")).every((id) => alone[id].hard.breached), `precondition: v1 alone breaks the tracking HARD lines ${JSON.stringify(alone)}`);
   fs.rmSync(path.join(STATE, "logs"), { recursive: true, force: true });
   assert.strictEqual(measure(v1, migValues(0), NOW).status, 0);
-  const v2 = F.set(2, [...migRows(), fx("C3", "fx-value", { baseline: { mode: "tracking" }, soft: [], hard: [] })]);
-  const r = measure(v2, Object.assign(migValues(1), { C3: { value: 0.5 } }), plusDays(NOW, 1));
+  const v2 = F.set(2, [...migRows(), fx("NW", "fx-value", { baseline: { mode: "tracking" }, warn: [], hard: [] })]);
+  const r = measure(v2, Object.assign(migValues(1), { NW: { value: 0.5 } }), plusDays(NOW, 1));
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(verdicts(), alone);
-  const c3 = rowOf("C3");
-  assert.deepStrictEqual([c3.kpi_set_version, c3.status, c3.value, c3.baseline, c3.definition_hash, c3.soft.breached, c3.soft.terms, c3.hard.breached, c3.hard.terms],
+  const c3 = rowOf("NW");
+  assert.deepStrictEqual([c3.kpi_set_version, c3.status, c3.value, c3.baseline, c3.definition_hash, c3.warn.breached, c3.warn.terms, c3.hard.breached, c3.hard.terms],
     [2, "measured", 0.5, 0.5, SET.definitionHash(v2.kpis[v2.kpis.length - 1]), false, [], false, []], JSON.stringify(c3));
 });
 test("2020: counterpart — a row whose definition changed under v2 does not inherit the v1 baseline", () => {
@@ -340,37 +340,37 @@ caseBegin("show-marks", "bin/lib/qcd-kpi/cli.js");
 const brk = (reference = false) => ({ breached: true, terms: ["abs"], reference });
 function showMarks() {
   F.writeLines(LEDGER, [
-    F.ledgerRow({ kpi_id: "H1", hard: brk(), soft: brk() }),
-    F.ledgerRow({ kpi_id: "S1", soft: brk() }),
+    F.ledgerRow({ kpi_id: "H1", hard: brk(), warn:brk() }),
+    F.ledgerRow({ kpi_id: "S1", warn:brk() }),
     F.ledgerRow({ kpi_id: "R1", hard: brk(true) }),
-    F.ledgerRow({ kpi_id: "Q4", unit: "count", value: 21, baseline: 20, hard: brk(true), soft: brk() }),
-    F.ledgerRow({ kpi_id: "RS", soft: brk(true) }),
+    F.ledgerRow({ kpi_id: "Q-ORC", unit: "count", value: 21, baseline: 20, hard: brk(true), warn:brk() }),
+    F.ledgerRow({ kpi_id: "RS", warn:brk(true) }),
     F.ledgerRow({ kpi_id: "OK", value: 7 }),
-    F.ledgerRow({ kpi_id: "F1", unit: "%", value: 12.380952380952381, baseline: 0.012345, soft: brk() }),
-    F.ledgerRow({ kpi_id: "J1", value: 30, jev_part: "unmeasured", soft: brk() }),
+    F.ledgerRow({ kpi_id: "F1", unit: "%", value: 12.380952380952381, baseline: 0.012345, warn:brk() }),
+    F.ledgerRow({ kpi_id: "J1", value: 30, jev_part: "unmeasured", warn:brk() }),
   ]);
   const r = cli(["show"]);
   assert.strictEqual(r.status, 0, r.stderr);
   return (id) => r.stdout.split("\n").find((l) => l.startsWith(`${id} `)) || "";
 }
-test("3228 display: a non-reference HARD is HARD, a SOFT is SOFT, a lone reference HARD is `HARD (reference)`", () => {
+test("3228 display: a non-reference HARD is HARD, a WARN is WARN, a lone reference HARD is `HARD (reference)`", () => {
   const line = showMarks();
   assert.match(line("H1"), /^H1 v1 HARD value=/);
-  assert.match(line("S1"), /^S1 v1 SOFT value=/);
+  assert.match(line("S1"), /^S1 v1 WARN value=/);
   assert.match(line("R1"), /^R1 v1 HARD \(reference\) value=/);
 });
-test("3228 display: the 12-08 Q4 (reference HARD + SOFT) is SOFT with ` +HARD (reference)`, `value=21 count`", () => {
-  const q4 = showMarks()("Q4");
-  assert.match(q4, /^Q4 v1 SOFT\b/);
+test("3228 display: the 12-08 Q-ORC (reference HARD + WARN) is WARN with ` +HARD (reference)`, `value=21 count`", () => {
+  const q4 = showMarks()("Q-ORC");
+  assert.match(q4, /^Q-ORC v1 WARN\b/);
   assert.ok(q4.includes(" +HARD (reference)") && q4.includes("value=21 count baseline=20"), q4);
 });
-test("3228 display: a reference SOFT is `SOFT (reference)`; an unbroken row stays `ok`", () => {
+test("3228 display: a reference WARN is `WARN (reference)`; an unbroken row stays `ok`", () => {
   const line = showMarks();
-  assert.match(line("RS"), /^RS v1 SOFT \(reference\) value=/);
+  assert.match(line("RS"), /^RS v1 WARN \(reference\) value=/);
   assert.match(line("OK"), /^OK v1 ok value=7 /);
 });
 test("3228 display: value and baseline are rounded (`value=12.4 %`, `baseline=0.012`)", () => {
-  assert.match(showMarks()("F1"), /^F1 v1 SOFT value=12\.4 % baseline=0\.012 /);
+  assert.match(showMarks()("F1"), /^F1 v1 WARN value=12\.4 % baseline=0\.012 /);
 });
 test("3228 display: a valued Jev-unmeasured row ends with ` jev=unmeasured`; others carry no mark", () => {
   const line = showMarks();

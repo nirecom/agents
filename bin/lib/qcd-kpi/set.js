@@ -1,9 +1,12 @@
 "use strict";
 // QCD-KPI set: load, schema validation, id stability across versions, definition_hash.
 // The meaning of an id is the definition_hash of its meaning fields; an id never changes meaning.
+// Since #3328 the first line is `warn`; a pre-#3328 `soft` line (and activation key) is read as `warn` on load.
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { canonicalId } = require("../../../hooks/lib/qcd-kpi/rename");
+const { envStem } = require("./env");
 
 const SETS_DIR = path.join(__dirname, "sets");
 const MEANING_FIELDS = ["unit", "subject", "window", "formula"];
@@ -11,14 +14,34 @@ const PM_ID_RE = /^pm-[0-9a-z]+$/;
 const ENUMS = { method: ["deterministic", "jev"], cadence: ["daily", "weekly"], good: ["down", "up"] };
 const TERM_KINDS = ["abs", "ratio", "target"];
 const SHAPES = ["deadline", "linear"];
+const LINES = ["warn", "hard"];
+const ID_FORMAT_FROM_VERSION = 3;
+const ID_FORMAT_RE = /^[QCD]-[A-Z]+$/;
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const isStr = (v) => typeof v === "string" && v !== "";
 const isDate = (v) => isStr(v) && Number.isFinite(Date.parse(v));
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// moveSoft(obj) -> a copy with `soft` renamed to `warn`; an object holding both is returned as it is, for validateSet.
+function moveSoft(obj) {
+  if (!isObj(obj) || !has(obj, "soft") || has(obj, "warn")) return obj;
+  const out = Object.assign({}, obj, { warn: obj.soft });
+  delete out.soft;
+  return out;
+}
+
+function normalizeKpi(r) {
+  const out = moveSoft(r);
+  if (!isObj(out) || !isObj(out.activation)) return out;
+  return Object.assign({}, out, { activation: moveSoft(out.activation) });
+}
 
 function loadSet(file) {
-  return JSON.parse(fs.readFileSync(file, "utf8"));
+  const s = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (isObj(s) && Array.isArray(s.kpis)) s.kpis = s.kpis.map(normalizeKpi);
+  return s;
 }
 
 // shippedSets() -> every sets/v<N>.json, oldest first.
@@ -68,10 +91,14 @@ function lineErrors(line, where) {
   return errs;
 }
 
-function rowErrors(r, i) {
-  const at = `kpis[${i}]${r && isStr(r.id) ? ` (${r.id})` : ""}`;
-  if (!isObj(r)) return [`${at}: must be an object`];
+function rowErrors(raw, i, version) {
+  const at = `kpis[${i}]${raw && isStr(raw.id) ? ` (${raw.id})` : ""}`;
+  if (!isObj(raw)) return [`${at}: must be an object`];
   const errs = [];
+  if (has(raw, "soft") && has(raw, "warn")) errs.push(`${at}: holds both soft and warn; keep warn only`);
+  if (isObj(raw.activation) && has(raw.activation, "soft") && has(raw.activation, "warn")) errs.push(`${at}: activation holds both soft and warn; keep warn only`);
+  const r = normalizeKpi(raw);
+  if (version >= ID_FORMAT_FROM_VERSION && isStr(r.id) && !ID_FORMAT_RE.test(r.id)) errs.push(`${at}: id ${r.id} must match ${ID_FORMAT_RE.source} from set v${ID_FORMAT_FROM_VERSION}`);
   for (const f of ["id", "title", "unit", "subject", "source"]) if (!isStr(r[f])) errs.push(`${at}: ${f} must be a non-empty string`);
   for (const f of ["window", "formula"]) if (!isObj(r[f])) errs.push(`${at}: ${f} must be an object`);
   for (const [f, allowed] of Object.entries(ENUMS)) if (!allowed.includes(r[f])) errs.push(`${at}: ${f} must be one of ${allowed.join("|")}`);
@@ -80,12 +107,13 @@ function rowErrors(r, i) {
   const b = r.baseline;
   if (!isObj(b) || !["fixed", "tracking"].includes(b.mode)) errs.push(`${at}: baseline mode must be fixed|tracking`);
   else if (b.mode === "fixed" && !isNum(b.value)) errs.push(`${at}: a fixed baseline needs a numeric value`);
-  errs.push(...lineErrors(r.soft, `${at}.soft`), ...lineErrors(r.hard, `${at}.hard`));
+  errs.push(...lineErrors(r.warn, `${at}.warn`), ...lineErrors(r.hard, `${at}.hard`));
   if (r.jev_part !== undefined && !(isObj(r.jev_part) && r.jev_part.method === "jev")) errs.push(`${at}: jev_part must be {method: "jev"}`);
   if (r.activation !== undefined) {
     if (!isObj(r.activation)) errs.push(`${at}: activation must be an object`);
     else for (const [k, conds] of Object.entries(r.activation)) {
-      if (!["soft", "hard"].includes(k)) errs.push(`${at}: activation key ${k} must be soft|hard`);
+      if (k === "soft") continue;
+      if (!LINES.includes(k)) errs.push(`${at}: activation key ${k} must be ${LINES.join("|")}`);
       else if (!Array.isArray(conds) || !conds.every((c) => isObj(c) && isStr(c.kind))) errs.push(`${at}: activation.${k} must be an array of {kind}`);
     }
   }
@@ -98,27 +126,46 @@ function validateSet(set) {
   if (!(Number.isInteger(set.version) && set.version >= 1)) errors.push("version must be a positive integer");
   if (!isDate(String(set.adopted_at || ""))) errors.push("adopted_at must be a date");
   if (!Array.isArray(set.kpis)) errors.push("kpis must be an array");
-  else set.kpis.forEach((r, i) => errors.push(...rowErrors(r, i)));
+  else {
+    set.kpis.forEach((r, i) => errors.push(...rowErrors(r, i, set.version)));
+    errors.push(...envNameErrors(set.kpis));
+  }
   return { ok: errors.length === 0, errors };
 }
 
-// sets oldest first. Rule 1: no duplicate id in one version. Rule 2: a reused id keeps the meaning it had
-// in every earlier version. Rule 3 (an id may return after vanishing) follows from comparing all versions.
+// envNameErrors(kpis) -> one error per `.env` name stem two ids share (A-B and A_B both read QCD_A_B_*).
+function envNameErrors(kpis) {
+  const byStem = new Map();
+  for (const r of kpis) {
+    if (!isObj(r) || !isStr(r.id)) continue;
+    const stem = envStem(r.id);
+    byStem.set(stem, (byStem.get(stem) || []).concat(r.id));
+  }
+  return [...byStem].filter(([, ids]) => ids.length > 1).map(([stem, ids]) => `.env name ${stem}_* is shared by ids ${ids.join(", ")}`);
+}
+
+// sets oldest first; ids compare through canonicalId, so a rename pair is one id. Rule 1: no duplicate id in one
+// version. Rule 2: a reused id keeps the meaning it had in every earlier version. Rule 3 (an id may return after
+// vanishing) follows from comparing all versions.
 function validateIdStability(sets) {
   const errors = [];
   const meaning = new Map();
   for (const s of sets) {
     const seen = new Set();
     for (const r of (s && Array.isArray(s.kpis) ? s.kpis : [])) {
-      if (seen.has(r.id)) errors.push(`v${s.version}: duplicate id ${r.id}`);
-      seen.add(r.id);
+      const id = canonicalId(r.id);
+      const named = id === r.id ? id : `${id} (${r.id})`;
+      if (seen.has(id)) errors.push(`v${s.version}: duplicate id ${named}`);
+      seen.add(id);
       const h = definitionHash(r);
-      const first = meaning.get(r.id);
-      if (!first) meaning.set(r.id, { h, version: s.version });
-      else if (first.h !== h) errors.push(`v${s.version}: id ${r.id} changed meaning since v${first.version} (unit, subject, window or formula)`);
+      const first = meaning.get(id);
+      if (!first) meaning.set(id, { h, version: s.version });
+      else if (first.h !== h) errors.push(`v${s.version}: id ${named} changed meaning since v${first.version} (unit, subject, window or formula)`);
     }
   }
   return { ok: errors.length === 0, errors };
 }
 
-module.exports = { SETS_DIR, MEANING_FIELDS, loadSet, shippedSets, definitionHash, validateSet, validateIdStability };
+module.exports = {
+  SETS_DIR, MEANING_FIELDS, ID_FORMAT_FROM_VERSION, loadSet, shippedSets, definitionHash, validateSet, validateIdStability,
+};

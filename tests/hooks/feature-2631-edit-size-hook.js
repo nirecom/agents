@@ -162,3 +162,15 @@ test("E13", () => noNewFailures(F.failureCount, () => F.run("E13", () => {
   H.blocks("control: default list blocks the same HARD+1 .js file", w("e13/default.js"), ["default.js", "501"]);
 })));
 caseEnd();
+
+// #3328 S7: a WARN is not advisory-only; its advice sends the reader to the "Actions to take" of
+// rules/coding/file-split.md (split in the same PR, or state the reason in the PR body). Matched by reference, not wording.
+caseBegin("E14-warn-advice-points-to-actions-to-take", "hooks/block-post-edit-size/file-size.js");
+test("E14", () => noNewFailures(F.failureCount, () => F.run("E14", () => {
+  const ref = ["rules/coding/file-split.md", "Actions to take"];
+  const w = (rel, n) => H.hook("Write", { file_path: H.repoPath(rel), content: F.codeLines(n) });
+  H.advises("code over WARN: the advice points to Actions to take", w("e14/warn.js", 301), ["warn.js", "301"].concat(ref));
+  H.advises("prompt over WARN: the advice points to Actions to take", w("rules/e14-warn.md", 101), ["e14-warn.md", "101"].concat(ref));
+  H.advises("docs over WARN: the advice points to Actions to take", w("docs/e14-warn.md", 301), ["e14-warn.md", "301"].concat(ref));
+})));
+caseEnd();

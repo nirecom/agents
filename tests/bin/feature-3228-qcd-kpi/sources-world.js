@@ -1,15 +1,14 @@
 "use strict";
 // World of tests/bin/feature-3228-qcd-kpi-sources.js (#3228 S5). No case markers. Pins every root to a temp
-// dir, builds sessions (state events, transcripts, intent, concern ledgers), the askuser route log, and a gh
-// stub. The gh stub answers JSON by subcommand and honors only --state and --label (any --search is ignored):
-// repo view -> example-owner/agents; issue list -> issues; issue view <n> -> that issue; pr list -> PRs; api graphql -> the issues under
-// data.repository.issues.nodes, data.search.nodes, data.nodes, plus data.repository.issue for a number= arg.
+// dir, builds sessions (state events, transcripts, intent, concern ledgers), the askuser route log, and re-exports
+// the gh stub of ./gh-stub.js (what each gh call answers is documented there).
 
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const F = require("./fixture");
 const P = require("../../lib/pm-state-fixture");
+const { gh } = require("./gh-stub");
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "qcd-sources-"));
 const ROOTS = {
@@ -39,62 +38,6 @@ function reset() {
 const cleanup = () => fs.rmSync(TMP, { recursive: true, force: true });
 
 const v1Row = (id) => JSON.parse(fs.readFileSync(F.V1, "utf8")).kpis.find((k) => k.id === id);
-
-function argValue(args, flag) {
-  const i = args.indexOf(flag);
-  return i >= 0 ? String(args[i + 1]) : null;
-}
-const hasLabel = (it, name) => (Array.isArray(it.labels) ? it.labels : (it.labels && it.labels.nodes) || []).some((l) => l.name === name);
-
-// #3228 p3: a graphql PR search (`... on PullRequest`) answers the merged PRs as one page, commits in
-// {pageInfo, nodes {commit}}; `pullRequest(number:)` answers that PR's commits. --slurp wraps the page in an array.
-const commitConn = (cs) => ({ pageInfo: { hasNextPage: false, endCursor: null },
-  nodes: (cs || []).map((c) => ({ commit: { authoredDate: c.authoredDate, committedDate: c.committedDate } })) });
-function prSearch(a, prs) {
-  const q = a.join(" ");
-  let page;
-  if (/pullRequest\s*\(/.test(q)) {
-    const m = q.match(/number[:=]\s*(\d+)/);
-    const p = m ? prs.find((x) => x.number === Number(m[1])) : null;
-    page = { data: { repository: { pullRequest: p ? { number: p.number, commits: commitConn(p.commits) } : null } } };
-  } else {
-    page = { data: { search: { pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: prs.filter((p) => p.mergedAt).map((p) => ({ number: p.number, mergedAt: p.mergedAt, commits: commitConn(p.commits) })) } } };
-  }
-  return JSON.stringify(a.includes("--slurp") ? [page] : page);
-}
-
-// gh({issues, prs, fail}) -> fn(args) returning stdout; fn.calls keeps every args array.
-function gh(data = {}) {
-  const issues = data.issues || [];
-  const prs = data.prs || [];
-  const fn = (args) => {
-    const a = args.map(String);
-    fn.calls.push(a);
-    if (data.fail) throw new Error("gh: HTTP 502 (fixture)");
-    const state = argValue(a, "--state");
-    const label = argValue(a, "--label");
-    if (a[0] === "repo" && a[1] === "view") return JSON.stringify({ nameWithOwner: "example-owner/agents" });
-    if (a[0] === "issue" && a[1] === "view") return JSON.stringify(issues.find((i) => String(i.number) === a[2].replace("#", "")) || {});
-    if (a[0] === "issue" && a[1] === "list") {
-      const want = state || "open";
-      return JSON.stringify(issues.filter((i) => (want === "all" || i.state.toLowerCase() === want) && (!label || hasLabel(i, label))));
-    }
-    if (a[0] === "pr" && a[1] === "list") {
-      const want = state || "open";
-      return JSON.stringify(prs.filter((p) => want === "all" || (want === "merged" ? !!p.mergedAt : !p.mergedAt)));
-    }
-    if (a[0] === "api" && a[1] === "graphql" && /on\s+PullRequest|pullRequest\s*\(/.test(a.join(" "))) return prSearch(a, prs);
-    if (a[0] === "api" && a[1] === "graphql") {
-      const m = a.join(" ").match(/number[:=]\s*(\d+)/);
-      const one = m ? issues.find((i) => i.number === Number(m[1])) : null;
-      return JSON.stringify({ data: { repository: { issues: { nodes: issues }, issue: one }, search: { nodes: issues }, nodes: issues } });
-    }
-    throw new Error(`gh fixture: unhandled ${a.join(" ")}`);
-  };
-  fn.calls = [];
-  return fn;
-}
 
 // issue(n, over) — one issue in both the gh list shape and the GraphQL shape; reopenedAt adds a ReopenedEvent.
 function issue(n, over = {}) {
