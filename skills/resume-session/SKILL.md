@@ -41,7 +41,6 @@ When the `--from` JSON carries `pm_retype_note` (a PM session-upstream reached t
 Whenever the `--from` JSON carries `wip_holder` or `pm_destinations`, report each one's counts of `retargeted`, `unchanged` and `failed` (zero included); for each `wip_holder` `failed` entry name its `issue` and `reason` and show the manual fix `bash "$AGENTS_MAIN_ROOT/bin/github-issues/wip-state.sh" set <N> --session-id <this-session-id>` (add `--repo <owner/repo>` for another repo's issue, run in this session's cwd).
 On a `[pm-session] op=inherit` context, report its `sequence=` value (`copied`, `copied-unverified`, `not-copied` or `none`), its `sequence_reason=` and its `Exit:` line to the user.
 After the `--from` inherit, run `node "$AGENTS_MAIN_ROOT/bin/pm-instructions" --timing session-start` for a workflow session-upstream only and follow non-empty stdout (non-zero exit: show its stderr line, continue); a PM gets its duties from the hook, and on a `[pm-session]` fallback note reads them as its FULL_DUTIES text says.
-When the PM block header says `level=pml2`, register the daily report by `skills/qcd-kpi-report/SKILL.md` `## Register`.
 When `transcript_tail.available` is `true`, launch a subagent per `skills/resume-session/scripts/summarize-transcript-tail.md`; never read that file into this conversation yourself.
 This route ends the skill at RSM-5 — never fall through to local detection.
 

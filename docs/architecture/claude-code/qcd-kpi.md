@@ -5,7 +5,7 @@ Without standing measurement nobody notices when one gets worse, and nobody know
 This document owns how a QCD-KPI is defined, measured, judged, recorded and delivered to the PM sessions (#3228).
 The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-supervisor-duties.md` (`## PM session`); this document does not repeat them.
 [qcd-kpi/daily-series.md](qcd-kpi/daily-series.md) owns the day-by-day series, spike detection and the trend view.
-`skills/qcd-kpi-report/SKILL.md` gives PML2 a daily report at `QCD_KPI_REPORT_TIME`; `/pm-promote` and `/resume-session` register it, because a `CronCreate` entry ends with its session.
+`skills/qcd-kpi-report/SKILL.md` gives PML2 a daily report at `QCD_KPI_REPORT_TIME`; the PML2 `### Session start` duty registers it, so a restart or compaction registers it again after a `CronCreate` entry ends with Claude or expires.
 
 ## Flow
 
