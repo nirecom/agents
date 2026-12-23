@@ -208,7 +208,7 @@ assert_eq "N5: an in_progress run holds the merge" "$(decision_of "$(gate_at "$M
 seed_state "$(seed_unsettled frozen __NONE__)" >/dev/null
 out="$(gate_at "$MERGE_CMD" "$REPO_NULL")"
 assert_eq "N6: a frozen run holds the merge" "$(decision_of "$out")" "block"
-assert_match "N6b: the frozen deny points at re-issuing the sentinel" "$(reason_of "$out")" 'USER_VERIFIED'
+assert_match "N6b: the frozen deny names bin/pr-link as the recovery" "$(reason_of "$out")" 'bin/pr-link'
 case_end
 
 case_begin "code-side-frozen-run-recovers-through-sentinel" "hooks/workflow-gate/user-verified-audit.js"

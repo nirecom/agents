@@ -1,8 +1,8 @@
 "use strict";
 // Tests: hooks/confirm-checkpoint.js, hooks/lib/presentation-pending.js, hooks/workflow-gate/user-verified-audit.js
 // Tags: TL2, hooks, stop-hook, pre-tool-use, confirm-gate, user-verified, approval, waiting, table-driven, scope:issue-specific
-// #2935: a PR waits for its approval once its line, or its URL in any other form, is shown, with nothing else
-// recorded; the TR5 audit holds the presentation only while it runs or blocks, and a bootstrap push has no PR to present.
+// #2935: an open PR waits for its approval whether or not its line was ever shown; until its TR5 audit is settled
+// the turn goes on with the release procedure, a BLOCK is left to the user, and a bootstrap push has no PR to present.
 // TL3 gap (what this test does NOT catch):
 // - a real claude turn showing the line and emitting the sentinel after the Stop block
 // - the dialog a bootstrap session opens, and a real forge without a PR
@@ -14,19 +14,22 @@ const assert = require("node:assert");
 const restore = isolate();
 const X = require("../lib/approval-scene-fixture");
 const J = require("../lib/approval-scene-judge");
+const B = require("../lib/approval-scene-background");
 after(() => { X.finish(); restore(); });
 
 const NO_LINE = "Nothing to show yet; waiting.";
 
-caseBegin("T25-a-tr5-audit-only-holds-the-presentation-while-it-runs-or-blocks", "hooks/workflow-gate/user-verified-audit.js");
-test("T25 pr: the TR5 audit has not run -> the sentinel (its echo starts the audit)", async () => {
+caseBegin("T25-an-unsettled-tr5-audit-never-leads-to-the-sentinel", "hooks/workflow-gate/user-verified-audit.js");
+test("T25 pr: the TR5 audit has not run, the line shown -> the release procedure, not the sentinel", async () => {
   const s = X.prScene({ noAudit: true });
-  J.continuesWithSentinel(s, await X.stop(s, X.line(s)), "T25 not run");
+  B.goesOn(s, await X.stop(s, X.line(s)), "T25 not run");
 });
-test("T25 pr: the TR5 audit is running -> quiet", () => {
+test("T25 pr: the TR5 audit is running but no work is open in the transcript -> the release procedure, with and without the line", async () => {
   const s = X.prScene({ noAudit: true });
   X.armPrAudit(s);
-  return J.quietBoth(s, "T25 running", NO_LINE);
+  B.goesOn(s, await X.stop(s, NO_LINE), "T25 running, no line");
+  X.newTurn(s);
+  B.goesOn(s, await X.stop(s, X.line(s)), "T25 running, the line");
 });
 test("T25 pr: the TR5 audit returned BLOCK -> quiet", () => {
   const s = X.prScene({ noAudit: true });
@@ -47,8 +50,9 @@ test("T28 pr: nothing recorded, the last message shows the PR line -> the USER_V
   J.continuesWithSentinel(s, await X.stop(s, `The PR is ready.\n\n${X.cliLine(s)}`), "T28 shown");
   J.dialog(await X.echo(s), "T28 shown");
 });
-test("T28 pr: nothing recorded, no line -> quiet", async () => {
-  J.quiet(await X.stop(neverPresented(), NO_LINE), "T28 not shown");
+test("T28 pr: nothing recorded, no line -> the release procedure", async () => {
+  const s = neverPresented();
+  B.goesOn(s, await X.stop(s, NO_LINE), "T28 not shown");
 });
 const URL_FORMS = [
   ["a markdown link in a list", (url) => `The PR is ready.\n\n- [the pull request](${url})`],

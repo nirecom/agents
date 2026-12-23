@@ -255,7 +255,7 @@ check_match "P19a: pending names the run, phase, and missing verdict" 'newer aud
 check_match "P19a2: pending points at the audit agent for that run" 'Run agents/supervisor-audit\.md for run-0012, then retry\.' "$d_pend"
 if printf '%s' "$d_pend" | grep -q 'USER_VERIFIED'; then fail "P19a3: pending does not suggest the sentinel" "$d_pend"; else pass "P19a3: pending does not suggest the sentinel"; fi
 d_frz="$(pred describe '{"unsettled":{"id":"run-0012","phase":"frozen"}}')"
-check_match "P19b: frozen points at re-issuing the USER_VERIFIED sentinel" 'USER_VERIFIED' "$d_frz"
+check_match "P19b: frozen names bin/pr-link as the recovery" 'bin/pr-link' "$d_frz"
 if printf '%s' "$d_frz" | grep -q 'supervisor-audit\.md'; then fail "P19b2: frozen does not suggest the audit agent" "$d_frz"; else pass "P19b2: frozen does not suggest the audit agent"; fi
 case_end
 

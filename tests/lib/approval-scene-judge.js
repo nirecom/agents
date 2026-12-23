@@ -83,13 +83,14 @@ function denied(e, what) {
   ran(e.checkpoint, what);
   assert.ok(denies(e.checkpoint) || denies(e.gate), `${what}: expected a refusal; ${showEcho(e)}`);
 }
-// deniedWithLine: the checkpoint refuses and hands over the present line. The echo reads the forge, so for a
-// PR the line itself is expected; the Stop hook uses no network and hands over the command instead.
+// deniedWithLine: the checkpoint refuses and hands over the way to the present line: the line of a plan; for a
+// PR the command, never a URL, because bin/pr-link alone shows it before the approval.
 function deniedWithLine(s, e, what) {
   ran(e.checkpoint, what);
   assert.ok(denies(e.checkpoint), `${what}: expected confirm-checkpoint.js to refuse; ${showEcho(e)}`);
   const t = reasonOf(e.checkpoint);
-  assert.ok(s.kind === "pr" ? t.includes(X.F.prLine(X.headOf(s))) : lineIn(s, t), `${what}: the refusal does not carry the present ${s.member} line; ${showEcho(e)}`);
+  if (s.kind === "pr") assert.doesNotMatch(t, /\/pull\/\d+/, `${what}: the refusal shows the PR URL; ${showEcho(e)}`);
+  assert.ok(lineIn(s, t), `${what}: the refusal does not lead to the present ${s.member} line; ${showEcho(e)}`);
 }
 // present(s): the ordinary way to the sentinel, the present line shown and the Stop hook asking for the echo.
 async function present(s, what, text) {
@@ -105,6 +106,28 @@ async function reachDialog(s, what) {
   dialog(e, `${what} (echo)`);
   return e;
 }
+// reopensNextTurn(s, how): the dialog ended ("refused" | "interrupted"); presenting in the next turn opens it again.
+async function reopensNextTurn(s, how, what) {
+  await reachDialog(s, `${what} setup`);
+  X.refuse(s, how);
+  X.newTurn(s, "show it to me again");
+  await present(s, what);
+  dialog(await X.echo(s), what);
+}
+// spentNotice: the notice of a turn whose instructions ran out names the version and the missing dialog.
+function spentNotice(s, r, what) {
+  notice(r, what);
+  assert.ok(lineIn(s, noteOf(r)), `${what}: the notice does not carry the present line; ${show(r)}`);
+  assert.match(noteOf(r), /the approval dialog has not been reached/, `${what}: the notice does not say that the dialog was not reached; ${show(r)}`);
+}
+// toldToEndTheTurn: the Stop hook, not the model, decides when the echo comes again; no PR URL on the way.
+function toldToEndTheTurn(e, what) {
+  assert.ok(denies(e.checkpoint), `${what}: expected confirm-checkpoint.js to refuse; ${showEcho(e)}`);
+  const why = reasonOf(e.checkpoint);
+  assert.match(why, /dialog-reached/, `${what}: another cause; ${showEcho(e)}`);
+  assert.doesNotMatch(why, /\/pull\/\d+/, `${what}: the refusal shows the PR URL; ${showEcho(e)}`);
+  assert.match(why, /\bend (the|this|your) turn\b/i, `${what}: the refusal does not say to end the turn; ${showEcho(e)}`);
+}
 
-module.exports = { each, quietBoth, show, showEcho, blocked, reasonOf, noteOf, sentinelIn, lineIn, denies, isDialog, continuesWithSentinel, continuesWithLine,
+module.exports = { reopensNextTurn, spentNotice, toldToEndTheTurn, each, quietBoth, show, showEcho, blocked, reasonOf, noteOf, sentinelIn, lineIn, denies, isDialog, continuesWithSentinel, continuesWithLine,
   continues, quiet, notice, opens, dialog, denied, deniedWithLine, present, reachDialog };

@@ -25,13 +25,13 @@ each("T8", X.ALL, "only the line was asked for, the echo comes without showing i
   J.continuesWithLine(s, await X.stop(s, X.unshown(s, NO_LINE)), "T8 setup");
   J.deniedWithLine(s, await X.echo(s), "T8 line not shown");
 });
-each("T8", X.ALL, "a notice turn comes between the request and the echo -> the dialog opens, and its refusal waits for the user", async (m) => {
+each("T8", X.ALL, "a notice turn comes between the request and the echo -> the dialog opens, and after its refusal the line shown leads to the sentinel again", async (m) => {
   const s = X.scene(m);
   await J.present(s, "T8 setup", X.cliLine(s));
   X.newTurn(s, "<task-notification>a background task finished</task-notification>");
   J.dialog(await X.echo(s), "T8 another turn");
   X.refuse(s);
-  J.quiet(await X.stop(s, X.line(s)), "T8 another turn, after the refusal");
+  J.continuesWithSentinel(s, await X.stop(s, X.line(s)), "T8 another turn, after the refusal");
 });
 each("T8", X.PLANS, "the shown plan is no longer published -> refused with the way to publish it again", async (m) => {
   const s = X.scene(m);

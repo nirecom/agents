@@ -29,7 +29,7 @@ async function approve(s) {
 }
 
 caseBegin("T16-a-change-after-the-approval-is-presented-again", "hooks/lib/presentation-pending.js");
-each("T16", X.PLANS, "approved, then changed -> presented again; a refused dialog leaves it waiting, not approved", async (m) => {
+each("T16", X.PLANS, "approved, then changed -> presented again; a refused dialog leaves it to be presented again, not approved", async (m) => {
   const s = X.scene(m);
   await approve(s);
   X.change(s, "changed after the approval");
@@ -37,9 +37,9 @@ each("T16", X.PLANS, "approved, then changed -> presented again; a refused dialo
   await J.present(s, "T16 again");
   J.dialog(await X.echo(s), "T16 again");
   X.refuse(s, "refused");
-  J.quiet(await X.stop(s, "The approval was refused; waiting."), "T16 after the refusal");
+  J.continuesWithLine(s, await X.stop(s, "The approval was refused; waiting."), "T16 after the refusal");
   X.newTurn(s, "what changed?");
-  J.quiet(await X.stop(s, "Only one section changed."), "T16 next turn without the line");
+  J.continuesWithLine(s, await X.stop(s, "Only one section changed."), "T16 next turn without the line");
   X.newTurn(s, "show it again");
   await J.present(s, "T16 presented after the refusal");
 });
