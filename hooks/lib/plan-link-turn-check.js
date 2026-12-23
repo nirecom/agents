@@ -56,4 +56,4 @@ function parseLines(text) {
   return stripFencedCode(text).split("\n").map((l) => parseLine(l.trim())).filter(Boolean);
 }
 
-module.exports = { parseLines };
+module.exports = { parseLines, stripFencedCode };

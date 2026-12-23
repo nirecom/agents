@@ -49,7 +49,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/check-cross-platform.js` | PreToolUse | **No** | **No** |
 | `hooks/block-capture-echo.js` | PreToolUse | **No** | **No** |
 | `hooks/check-japanese-in-docs.js` | PreToolUse | **No** | **No** |
-| `hooks/confirm-checkpoint.js` (per check: the pre-confirm audit, presentation-state and `USER_VERIFIED` PR-head checks honor WORKFLOW_OFF only; the size and standalone-echo checks honor neither) | PreToolUse | Partial (all but size and standalone echo) | **No** |
+| `hooks/confirm-checkpoint.js` (per check: the pre-confirm audit, presentation-state, `USER_VERIFIED` PR-head and `USER_VERIFIED` reproduction-result checks honor WORKFLOW_OFF only; the size and standalone-echo checks honor neither) | PreToolUse | Partial (all but size and standalone echo) | **No** |
 | `hooks/pr-created-link.js` | PostToolUse | **No** | **No** |
 | `hooks/gate-plan-skill-advance.js` | PreToolUse | **No** | **No** |
 | `hooks/deny-llm-pm-command.js` | PreToolUse | **No** | **No** |
@@ -61,7 +61,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/enforce-issue-create.js` | PreToolUse | Yes | No |
 | `hooks/confirm-forge-target-ownership.js` | PreToolUse | No | No |
 | `hooks/protect-user-block.js` | PreToolUse | No | No |
-| `hooks/stop-confirm-plan-guard.js` (per check: the approval continue and notice honor WORKFLOW_OFF, through `hooks/lib/presentation-pending.js`; Layer 2 honors neither) | Stop | Partial (continue and notice only) | No |
+| `hooks/stop-confirm-plan-guard.js` (per check: the approval continue and notice honor WORKFLOW_OFF, through `hooks/lib/presentation-pending.js`; the reproduction-result continue honors it too, its notice does not; Layer 2 honors neither) | Stop | Partial (continue and notice only) | No |
 | `hooks/stop-premature-stop-guard.js` | Stop | Yes | No |
 | `hooks/stop-final-report-guard.js` | Stop | Yes | No |
 | `hooks/stop-l2-findings-display.js` | Stop | Yes | No |
@@ -151,6 +151,11 @@ user still decides in the dialog. An aborted workflow is treated the same way. W
 presentation check is waived only by `CONFIRM_{INTENT|OUTLINE|DETAIL}=off`, read through the shared plan
 gate (`hooks/lib/confirm-gate/plan-gate.js`), which never covers intent. The size check is never lifted. The Skill gate denies only on an `unapproved` stage; a session with no
 state file reads as `not-applicable` and passes, so work outside the workflow is never stopped.
+
+For the reproduction result of a bug fix (#3229), `.workflow-off` lifts only the denial in
+`hooks/confirm-checkpoint/user-verified.js` and the continue in
+`hooks/stop-confirm-plan-guard/web-merge-result.js`. A result that can be read is still shown, in the
+dialog context or in a notice, because the user approves the release under the marker too.
 
 `hooks/scan-outbound.js` does not reference the marker at all — its PreToolUse private-info
 scan is unconditional, symmetric with the git-side `outbound-scan` check above (CPR-ORTH). Users

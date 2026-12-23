@@ -61,8 +61,9 @@ function script(s, exitCode = 3) {
 }
 function cli(s, args, gh = {}) {
   if (!fs.existsSync(F.rel(CLI_REL))) throw new Error(`NOT YET IMPLEMENTED: ${CLI_REL} does not exist`);
-  const env = GH.env(gh);
-  const r = F.runNode([F.rel(CLI_REL), ...args], { cwd: s.repo, env, timeout: 90000 });
+  // Called from outside the repo, and gh knows the PR only in it: the session's checkout decides, not the caller's cwd.
+  const env = GH.env(Object.assign({ prCwd: s.repo }, gh));
+  const r = F.runNode([F.rel(CLI_REL), ...args], { cwd: BASE, env, timeout: 90000 });
   return { r, env, show: `rc=${r.rc} out=${r.out.trim().slice(0, 600)} err=${r.err.trim().slice(0, 600)}` };
 }
 const run = (s, p, gh) => cli(s, ["run", "--session", s.sid, "--script", p], gh);
@@ -252,6 +253,7 @@ test("S9: disclose edits the open PR body once, is idempotent, and keeps the lin
   const after1 = GH.body(d1.env);
   assert.ok(after1.includes(body0.trim()), `original body kept: ${after1}`);
   assert.equal(count(after1, LINE), 1, `line added once: ${after1}`);
+  assert.deepEqual(GH.calls(d1.env).filter((a) => a[1] === "edit").map((a) => a[2]), ["42"], "one edit, of the PR that was read");
   const d2 = cli(s, ["disclose", "--session", s.sid], { prState: "OPEN", prBody: after1 });
   assert.equal(d2.r.rc, 0, d2.show);
   assert.equal(GH.body(d2.env), after1, "second disclose leaves the body unchanged");
@@ -269,5 +271,93 @@ test("S9: no PR -> no gh pr edit call", () => {
   waive(s);
   const d = cli(s, ["disclose", "--session", s.sid], { prState: "NONE" });
   assert.deepEqual(GH.calls(d.env).filter((a) => a[0] === "pr" && a[1] === "edit"), [], d.show);
+});
+caseEnd();
+
+// --- the exit code of the last run decides (detail Steps 1 and 13) ---
+const TIMEOUT_RE = /\btimed?[ -]?out\b/i;
+const EXIT_RE = /exit[ _-]?code|exited/i;
+// refused(c, label, ...res): check stopped, its reason matches every pattern and still names both ways out.
+function refused(c, label, ...res) {
+  assert.notEqual(c.r.rc, 0, `${label}: ${c.show}`);
+  const text = c.r.out + c.r.err;
+  for (const re of res) assert.match(text, re, `${label}: ${c.show}`);
+  assert.match(text, /reproduction-evidence run/, `${label}: the re-run way out: ${c.show}`);
+  assert.match(text, /reproduction-evidence\.waive|REPRODUCTION_UNVERIFIED_ACCEPTED/,`${label}: the waiver way out: ${c.show}`);
+}
+// rewriteExit(s, exitCode): the record stays bound to the code; only its exit code is replaced (undefined drops it).
+function rewriteExit(s, exitCode) {
+  const value = Object.assign({}, F.io().readState(s.sid).steps.write_code.reproduction_evidence);
+  delete value.exit_code;
+  if (exitCode !== undefined) value.exit_code = exitCode;
+  F.io().appendEvents(s.sid, [{ kind: "step_annotation", step: "write_code", key: "reproduction_evidence", value,
+    provenance: "observed", origin: "fix-3229-test" }]);
+}
+
+caseBegin("check stops on a failed run and names its exit code", "bin/workflow/reproduction-evidence");
+test("exit 1 stops with the exit code in the reason", () => {
+  const s = session();
+  assert.equal(run(s, script(s, 1).path).r.rc, 0, "the run itself is recorded");
+  refused(check(s), "exit 1", EXIT_RE, /\b1\b/);
+});
+test("a run cut by its timeout (124) stops and is called a timeout", () => {
+  const s = session();
+  const p = path.join(BASE, `${s.sid}-slow.sh`);
+  fs.writeFileSync(p, "#!/usr/bin/env bash\nwhile :; do sleep 1; done\n");
+  assert.equal(cli(s, ["run", "--session", s.sid, "--script", p, "--timeout", "1"]).r.rc, 0, "the cut run is recorded");
+  assert.equal(F.io().readState(s.sid).steps.write_code.reproduction_evidence.exit_code, 124, "fixture: recorded as 124");
+  refused(check(s), "timeout", TIMEOUT_RE);
+});
+caseEnd();
+
+caseBegin("check stops on a record whose exit code cannot be read", "bin/workflow/reproduction-evidence");
+test("a missing, string, null or fractional exit code stops with the exit code named as unreadable", () => {
+  const s = session();
+  assert.equal(run(s, script(s, 0).path).r.rc, 0);
+  assert.equal(check(s).r.rc, 0, "control: the untouched record passes");
+  for (const [label, v] of [["missing", undefined], ["string", "0"], ["empty string", ""], ["null", null], ["fraction", 0.5]]) {
+    rewriteExit(s, v);
+    refused(check(s), label, EXIT_RE);
+  }
+});
+caseEnd();
+
+caseBegin("only the last run counts", "bin/workflow/reproduction-evidence");
+test("failure then success passes; success then failure stops", () => {
+  const s = session();
+  run(s, script(s, 1).path);
+  run(s, script(s, 0).path);
+  const c = check(s);
+  assert.equal(c.r.rc, 0, `failure then success: ${c.show}`);
+  run(s, script(s, 5).path);
+  refused(check(s), "success then failure", EXIT_RE, /\b5\b/);
+});
+caseEnd();
+
+caseBegin("a failed run with a waiver goes the waiver way", "bin/workflow/reproduction-evidence");
+test("without the line in the open PR it stops for the disclosure; with the line it passes as waived", () => {
+  const s = session();
+  run(s, script(s, 1).path);
+  waive(s);
+  const without = check(s, { prState: "OPEN", prBody: "## Summary\n\nfix\n" });
+  assert.notEqual(without.r.rc, 0, without.show);
+  const withLine = check(s, { prState: "OPEN", prBody: `## Summary\n\nfix\n\n- ${LINE}\n` });
+  assert.equal(withLine.r.rc, 0, withLine.show);
+  assert.match(withLine.r.out, /REPRODUCTION=waived/, withLine.show);
+});
+caseEnd();
+
+caseBegin("a waiver on a remote that is neither GitHub nor GitLab stops", "bin/workflow/reproduction-evidence");
+test("the waiver cannot be disclosed there; the reason offers a recorded run, and a recorded run passes", () => {
+  const s = session();
+  F.git(["-C", s.repo, "remote", "set-url", "origin", "https://git.example.org/example/repo.git"]);
+  waive(s);
+  const c = check(s, { prState: "OPEN", prBody: `- ${LINE}\n` });
+  assert.notEqual(c.r.rc, 0, c.show);
+  assert.match(c.r.out + c.r.err, /reproduction run|reproduction-evidence run/i, c.show);
+  assert.deepEqual(GH.calls(c.env), [], `no forge is asked: ${c.show}`);
+  run(s, script(s, 0).path);
+  const ok = check(s);
+  assert.equal(ok.r.rc, 0, ok.show);
 });
 caseEnd();

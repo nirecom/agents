@@ -15,7 +15,7 @@ Run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/scripts/preflight.sh" -
 It first resolves TL4 readiness with the sanctioned reader `confirm-off RUN_TL4 off` and prints the verdict as `RUN_TL4=`.
 It then runs `bin/check-verification-gate.sh` and prints its exit as `GATE_RC=` followed by the classifier's `CATEGORY:` lines (`CATEGORY: <token>\tQUESTION: <text>`).
 It ends with `PREFLIGHT=` and `PREFLIGHT_REASON=` for the PR mergeability check.
-GA-3 shows every `PREFLIGHT_NOTE=` line (the reproduction run's exit code and stdout tail) to the user verbatim right before the sentinel; this is the one prelude the Protocol allows.
+A bug-fix session also prints `PREFLIGHT_NOTE=` with its reproduction result; write the text after it where "Protocol" or "Web-merge channel" says.
 
 ### RUN_TL4 gate (precedes all modes)
 
@@ -43,6 +43,7 @@ When `$CI` or `$CLAUDE_NON_INTERACTIVE` is set:
 
 `PREFLIGHT=web_merge_*` (pull_request + `AUTO_MERGE_PR=off`) → raise no `AskUserQuestion` in any mode and never emit the sentinel; log matched categories as in Non-interactive mode. <!-- askuser-none -->
 The human's merge on the web is the only approval; `/get-release-approval` owns the wait.
+In the reply that starts the wait, write the PR URL and then the text after `PREFLIGHT_NOTE=` verbatim on its own line, outside any code fence.
 
 ### Failure mode
 
@@ -54,6 +55,7 @@ This gate runs after `check-unstaged-tracked.sh` and before the `WORKFLOW_USER_V
 
 **Present the PR first:** run `node "$AGENTS_MAIN_ROOT/bin/pr-link" --session "<session-id>"` as one standalone call.
 Write its `pr: <url> (#<N> <sha7>)` line verbatim as the last line of your reply and end the turn there.
+When the preflight printed `PREFLIGHT_NOTE=`, write the text after it verbatim on its own line right before the `pr:` line.
 When it prints `pr-link: <reason>` instead, show that line and stop; never echo the sentinel without a `pr:` line.
 When the Stop hook's continue does not come, wait for the user's reply, then write the line again and end the turn.
 Echo the sentinel only after that continue (under `WORKFLOW_OFF`, after the user's reply), as its own Bash call:
@@ -65,7 +67,8 @@ The `: <reason>` is mandatory — describe what the user is approving
 same sentence so the permission dialog shows it.
 
 `hooks/confirm-checkpoint.js` denies the echo when the local HEAD and the PR head differ, or the PR head changed after it was shown: push or pull, then present again with `bin/pr-link`.
-On a match it surfaces the dialog context itself (staged files and the `pr=` line); do not pre-print it in chat.
+It also denies with `reproduction-unreadable` when a bug fix has no result to show: follow the exits the denial names.
+On a match it surfaces the dialog context itself; do not pre-print its staged files or `pr=` line in chat.
 
 **User answers the dialog**
 

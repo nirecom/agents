@@ -20,13 +20,17 @@ GA-2. **Preflight:** run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/sc
    `PREFLIGHT=web_merge_*` → raise no `AskUserQuestion`; follow that file's "Web-merge channel" (the web merge is the only approval). <!-- askuser-none -->
    `PREFLIGHT=blocked` with `PREFLIGHT_REASON` naming `bug-fix session` → the reproduction-gap handling below.
       - **Reproduction gap:** write the reproduction steps to a scratchpad `.sh` and run `node "$AGENTS_MAIN_ROOT/bin/workflow/reproduction-evidence" run --session "<session-id>" --script <path>`, then rerun GA-2.
+         Write that script to exit 0 when the bug no longer reproduces and non-zero when it does.
+         On a non-zero exit go back to the fix or take the waiver below; never rewrite the script to make it pass.
       - No reproduction possible → ask `AskUserQuestion` (`metadata.source=reproduction-evidence.waive`) with the reason; on approval run `echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: <reason>>>"` as its own Bash call, then `node "$AGENTS_MAIN_ROOT/bin/workflow/reproduction-evidence" disclose --session "<session-id>"`, then rerun GA-2; on Deny stop without the sentinel.
    Any other `PREFLIGHT=blocked` → show `PREFLIGHT_REASON` and its recovery (settle the THIS_PR_OPEN findings, rebase or update the branch, resolve conflicts, wait for CI or reviews, mark the PR ready), then stop without the sentinel.
    `PREFLIGHT=merged_on_web` → the PR was merged outside this session; continue to GA-3 with a reason that says so.
    `PREFLIGHT=ok` → continue to GA-3.
    `PREFLIGHT=web_merge_done` → the human merged on the web; no sentinel; go to GA-4.
    `PREFLIGHT=web_merge_closed` or `web_merge_blocked` → show `PREFLIGHT_REASON`, then stop without the sentinel.
-   `PREFLIGHT=web_merge_pending` → no sentinel; show `PR_URL` as the PR the human merges on the web, then GA-2b.
+   `PREFLIGHT=web_merge_pending` → no sentinel; go to GA-2b.
+      - Its waiting reply shows `PR_URL` as the PR the human merges on the web.
+      - The next line of that reply is the text after `PREFLIGHT_NOTE=`, verbatim, when the preflight printed one.
 
 GA-3. **Present the PR, then emit the sentinel** per `skills/_shared/user-verified.md` "Protocol": end the turn on the `bin/pr-link` line, and echo the sentinel as its own Bash call when that Protocol allows it.
    On the direct path (no PR) skip the presentation and emit directly.
@@ -36,7 +40,7 @@ GA-3. **Present the PR, then emit the sentinel** per `skills/_shared/user-verifi
 
 ## Web-merge wait
 
-GA-2b. **Wait for the web merge:** run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/scripts/wait-web-merge.sh" --session "<session-id>" --repo "<WORKTREE_PATH>"` with `run_in_background: true`, then end the turn.
+GA-2b. **Wait for the web merge:** run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/scripts/wait-web-merge.sh" --session "<session-id>" --repo "<WORKTREE_PATH>"` with `run_in_background: true`, then end the turn with the waiting reply of `PREFLIGHT=web_merge_pending`.
    On its completion notice read `WEB_MERGE=`: `merged` → GA-4; `closed` → say the PR was closed without merge and stop; `error` → surface its stderr and stop; `already-running` → end the turn (a poller already waits).
    `WEB_MERGE=timeout` → tell the human, in the conversation language, that polling has ended and that any message sent after the merge resumes the flow, then end the turn.
 

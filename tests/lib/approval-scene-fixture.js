@@ -77,6 +77,8 @@ function seedSteps(s, upTo) {
     // One batch of inherited completions: the glossary check of these steps is not the subject here.
     io().appendEvents(s.sid, before.map((step) => ({ kind: "step_status", step, status: "complete",
       provenance: "observed", origin: "session-inherit" })), { origin: "session-inherit" });
+    // The scene is not a bug fix, so its approval owes no reproduction run (#3229).
+    if (before.includes("branching_complete")) annotate(s, "branching_complete", "bugfix_signal", "not-bugfix");
   });
 }
 const stateOf = (s) => io().readState(s.sid);
