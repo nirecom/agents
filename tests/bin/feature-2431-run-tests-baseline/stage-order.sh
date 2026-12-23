@@ -70,6 +70,12 @@ run_cli_stage_order_cases() {
   so_has "note: RECORDED line names the auto basis" "RECORDED completion_basis=baseline-auto-accepted"
   so_ck "note: completion_basis" '"baseline-auto-accepted"' "$(read_step_field "$sid" run_tests completion_basis)"
   so_ck "note: baseline_note" '"seen skipped on main"' "$(read_step_field "$sid" run_tests baseline_note)"
+}
+
+# Split from run_cli_stage_order_cases for time (#3093): the two halves run under different entrypoints
+# (cli-launcher / cli-head) so neither entrypoint nor the ledger dispatcher crosses the test-time HARD row.
+run_cli_rerun_request_cases() {
+  local repo sid cache
 
   # Budget slice 0: neither the alone re-run nor base runs; a re-run request (exit 8) leaves it pending.
   repo="$TMPROOT/so-budget"; sid="so-budget-$$"; cache="$TMPROOT/so-budget.cache"; mkdir -p "$cache"

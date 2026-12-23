@@ -12,6 +12,8 @@
 [ "${TEST_FIXTURE_GROUP:-}" = "feature-1733-state-event-stream" ] || { echo "run through the feature-1733-state-event-stream entry" >&2; exit 1; }
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 CASE_TAG="migann"
+# shellcheck source=../../../lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 # shellcheck source=tests/hooks/feature-1733-state-event-stream/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
@@ -20,6 +22,7 @@ seed_v1() { (cd "$SCRIPT_CHECKOUT_ROOT" && "$SCRIPT_CHECKOUT_ROOT/bin/run-with-t
 
 # The v1 fixture's keys include retired ones (token, invalidate_reason); they must
 # still survive migration as step_annotation events (unknown keys pass through).
+case_begin "k0-nine-known-keys" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
 echo "== K0: all 9 v1 fixture annotation keys survive as step_annotation events =="
 if run_case "K0/nine-known-keys"; then
     next_sid
@@ -34,13 +37,16 @@ console.log("known_keys=" + KEYS.length + " missing_as_event=" + (missing.join("
 '
     assert_eq "K0/nine-known-keys" "known_keys=9 missing_as_event=0" "$NODE_OUT"
 fi
+case_end
 
-echo "== K0b: STEP_ANNOTATION_KEYS is the documented 28-key table (#2669 adds hit_count/hit_summary; #2633 adds inherit_revert_reason; #2688 drops baseline_accept, adds baseline_note/failing_test_exits/run_parts; #3067 adds baseline_unobserved_accept; #3119 adds dispatch_abandon_accepts) =="
+# The key table lives in events.js; v1-to-v2.js orders the migrated annotations by it.
+case_begin "k0b-annotation-key-table" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
+echo "== K0b: STEP_ANNOTATION_KEYS is the documented 28-key table (#2669 adds hit_count/hit_summary; #2633 adds inherit_revert_reason; #2688 drops baseline_accept, adds baseline_note/failing_test_exits/run_parts; #3119 adds dispatch_abandon_accepts; #3093 replaces baseline_unobserved_accept with baseline_block_accept) =="
 if run_case "K0b/annotation-key-table"; then
     next_sid
     nodejs "$SID" '
 const E = require("./hooks/workflow-state/state-io/events");
-const WANT = ["baseline_classification", "baseline_note", "baseline_unobserved_accept", "completion_basis", "dispatch_abandon_accepts", "dispatch_unsettled","failing_test_exits", "failing_tests", "hit_count", "hit_summary",
+const WANT = ["baseline_block_accept", "baseline_classification", "baseline_note", "completion_basis", "dispatch_abandon_accepts", "dispatch_unsettled","failing_test_exits", "failing_tests", "hit_count", "hit_summary",
               "inherit_revert_reason", "outcome_source", "reopen_reason", "reset_reason", "review_scope_manifest", "run_outcome", "run_parts", "skip_judgment", "skip_reason",
               "skip_verdict", "unrunnable_accept_reason", "unrunnable_count", "unrunnable_missing_files", "unrunnable_runtimes", "warnings_accepted_reason", "warnings_summary", "write_code_scope_manifest", "wsid"];
 const got = [...E.STEP_ANNOTATION_KEYS].sort();
@@ -48,7 +54,9 @@ console.log(JSON.stringify(got) === JSON.stringify(WANT) ? "MATCH" : "DIFFER got
 '
     assert_eq "K0b/annotation-key-table" "MATCH" "$NODE_OUT"
 fi
+case_end
 
+case_begin "k-a-pending-with-verdict-kept" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
 echo "== K-a: pending + updated_at:null + skip_verdict is NOT dropped =="
 if run_case "K-a/pending-with-verdict-kept"; then
     next_sid
@@ -67,7 +75,9 @@ console.log("status=" + e.status +
     assert_eq "K-a/pending-with-verdict-kept" \
         "status=pending verdict=skip reason=no security surface status_events=0" "$NODE_OUT"
 fi
+case_end
 
+case_begin "k-b-unknown-key-converted" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
 echo "== K-b: an unknown key (future_field) is converted like any other =="
 if run_case "K-b/unknown-key-converted"; then
     next_sid
@@ -81,7 +91,9 @@ console.log("event=" + (ev ? ev.step + "/" + ev.value : "MISSING") +
     assert_eq "K-b/unknown-key-converted" \
         "event=review_tests/unknown-key-must-survive projected=unknown-key-must-survive" "$NODE_OUT"
 fi
+case_end
 
+case_begin "k-c-recorded-at-wins" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
 echo "== K-c: an inner recorded_at becomes the event at-value with provenance observed =="
 if run_case "K-c/recorded-at-wins"; then
     next_sid
@@ -102,7 +114,9 @@ console.log([
         "verdict_at=2026-06-20T10:07:30.000Z verdict_provenance=observed verdict_at_estimated=false judgment_at=2026-06-20T10:09:00.000Z judgment_provenance=observed" \
         "$NODE_OUT"
 fi
+case_end
 
+case_begin "k-d-null-value-preserved" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
 echo "== K-d: a null-valued v1 field is preserved as a value:null annotation =="
 if run_case "K-d/null-value-preserved"; then
     next_sid
@@ -116,7 +130,9 @@ console.log("event_present=" + !!ev +
 '
     assert_eq "K-d/null-value-preserved" "event_present=true value=null projected_key_absent=true" "$NODE_OUT"
 fi
+case_end
 
+case_begin "k-e-started-at-discarded" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
 echo "== K-e: started_at is discarded everywhere (the retired #1640 field) =="
 if run_case "K-e/started-at-discarded"; then
     next_sid
@@ -129,7 +145,9 @@ console.log("in_file=" + /started_at/.test(raw()) +
 '
     assert_eq "K-e/started-at-discarded" "in_file=false in_projection=false" "$NODE_OUT"
 fi
+case_end
 
+case_begin "k-e2-status-before-annotations" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
 echo "== K-e2: a step_status event always precedes that step's annotations =="
 if run_case "K-e2/status-before-annotations"; then
     next_sid
@@ -145,7 +163,9 @@ console.log(bad.length ? "BAD " + bad.join(",") : "OK");
 '
     assert_eq "K-e2/status-before-annotations" "OK" "$NODE_OUT"
 fi
+case_end
 
+case_begin "k-f-property-round-trip" "hooks/workflow-state/state-io/projection.js"
 echo "== K-f: PROPERTY — projectState(migrate(v1)).steps deep-equals the v1 steps =="
 if run_case "K-f/property-round-trip"; then
     for preset in annotations ordering toplevel; do
@@ -204,7 +224,9 @@ else console.log(norm(want) === norm(got) ? "EQUAL" : "DIFFER\nwant=" + norm(wan
         assert_eq "K-f/property-round-trip[$preset]" "EQUAL" "$NODE_OUT"
     done
 fi
+case_end
 
+case_begin "k-g-shared-ordering-helper" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
 echo "== K-g: the annotation ordering rule is shared with session inheritance (CPR-E2C) =="
 if run_case "K-g/shared-ordering-helper"; then
     next_sid
@@ -221,5 +243,6 @@ console.log(JSON.stringify(a) === JSON.stringify(b) ? "STABLE " + a.join(",") : 
     # Known keys first in STEP_ANNOTATION_KEYS order, then the rest alphabetically.
     assert_eq "K-g/shared-ordering-helper" "STABLE review_scope_manifest,wsid,alpha,zeta" "$NODE_OUT"
 fi
+case_end
 
 finish "migration-annotations"

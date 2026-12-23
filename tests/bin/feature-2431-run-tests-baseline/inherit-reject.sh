@@ -27,17 +27,30 @@ ir_expect_rejected() {
   fi
 }
 
+# run_ledger_inherit_reject_cases [id...] — the named L8 cases (all three when none): the dispatchers
+# split them for the test-time budget (#3093).
 run_ledger_inherit_reject_cases() {
   local id
+  [ "$#" -gt 0 ] || set -- L8-non-descendant L8-subdir-changed L8-other-host
   if [ ! -f "$BASELINE_CLI" ]; then
-    for id in L8-non-descendant L8-subdir-changed L8-other-host; do
+    for id in "$@"; do
       fail "$id: bin/run-tests-baseline not found (impl pending)"
     done
     return
   fi
-  local t="tests/bin/test-flag.sh" repo cache b1 b2 seg
+  for id in "$@"; do
+    case "$id" in
+      L8-non-descendant) ir_non_descendant ;;
+      L8-subdir-changed) ir_subdir_changed ;;
+      L8-other-host) ir_other_host ;;
+      *) fail "$id: no such inherit-reject case" ;;
+    esac
+  done
+}
 
-  # ---- L8-non-descendant: new base B2 is a sibling of B1 (test file identical) ----
+# ---- L8-non-descendant: new base B2 is a sibling of B1 (test file identical) ----
+ir_non_descendant() {
+  local t="tests/bin/test-flag.sh" repo cache b1 b2
   repo="$TMPROOT/repo-ir-nd"; cache="$TMPROOT/cache-ir-nd"; mkdir -p "$cache"
   b1="$(mk_inherit_repo "$repo" | head -1)"
   if ir_seed_b1 irnd "$repo" "$cache" "$t"; then
@@ -62,8 +75,11 @@ run_ledger_inherit_reject_cases() {
   else
     fail "L8-non-descendant: seed run at B1 did not classify $t preexisting (rc=$RTB_CLI_RC)"
   fi
+}
 
-  # ---- L8-subdir-changed: only <dir>/ (tests/bin/test-flag/) changes between B1 and B2 ----
+# ---- L8-subdir-changed: only <dir>/ (tests/bin/test-flag/) changes between B1 and B2 ----
+ir_subdir_changed() {
+  local t="tests/bin/test-flag.sh" repo cache b1 b2
   repo="$TMPROOT/repo-ir-sd"; cache="$TMPROOT/cache-ir-sd"; mkdir -p "$cache"
   b1="$(mk_inherit_repo "$repo" | head -1)"
   if ir_seed_b1 irsd "$repo" "$cache" "$t"; then
@@ -86,8 +102,11 @@ run_ledger_inherit_reject_cases() {
   else
     fail "L8-subdir-changed: seed run at B1 did not classify $t preexisting (rc=$RTB_CLI_RC)"
   fi
+}
 
-  # ---- L8-other-host: the B1 fail record belongs to a different host token ----
+# ---- L8-other-host: the B1 fail record belongs to a different host token ----
+ir_other_host() {
+  local t="tests/bin/test-flag.sh" repo cache b1 seg
   repo="$TMPROOT/repo-ir-oh"; cache="$TMPROOT/cache-ir-oh"; mkdir -p "$cache"
   b1="$(mk_inherit_repo "$repo" | head -1)"
   if ir_seed_b1 iroh "$repo" "$cache" "$t"; then

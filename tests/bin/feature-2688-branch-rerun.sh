@@ -54,13 +54,15 @@ case_begin "fails-alone-goes-on-to-base" "bin/run-tests-baseline"
 R="$TMPROOT/j4"; mk_repo "$R" 1; S="br-j4-$$"; mkdir -p "$R.cache"
 seed "$S" '{"tests/bin/t.sh":124}' tests/bin/t.sh
 rtb "$R.cache" "$R" "$S"
-# #2956 S8 table 1: the branch copy differs from base, so the base failure is a file verdict (auto), not proof.
-ck "j4: exit 0 (file verdict at base, auto)" 0 "$RTB_RC"
+# #2956 S8 table 1: the branch copy differs from base, so the base failure is a file verdict, not proof;
+# test-file-changed blocks whatever its scope (#3093 S6).
+ck "j4: exit 1 (test-file-changed blocks)" 1 "$RTB_RC"
 present "j4: the branch copy ran alone first" "$R.marks/branch"
 present "j4: then the base copy ran" "$R.marks/base"
 has_line "j4: file-verdict line" "BASELINE: file-verdict-preexisting tests/bin/t.sh test-file-changed"
 lacks_line "j4: no flaky line" "flaky-timeout-on-branch"
-ck "j4: completion_basis" "baseline-auto-accepted" "$(field "$S" completion_basis)"
+ck "j4: run_tests stays pending" "pending" "$(field "$S" status)"
+ck "j4: no completion_basis" "(absent)" "$(field "$S" completion_basis)"
 case_end
 
 # With multiple failing tests, each is judged individually. If even one is pending, the whole result is pending (exit 1).

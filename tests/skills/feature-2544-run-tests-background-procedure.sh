@@ -130,8 +130,10 @@ case_begin "next-action-accept-forms" "skills/run-tests/scripts/show-dispatch-ou
 printf 'baseline unobserved; accept with WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED\n' >"$TMPROOT/baseline.err"
 UNOBS="$(na_out --baseline-exit 1 --session sid-2544 --worktree /tmp/wt --stderr-file "$TMPROOT/baseline.err")"
 UNRUN="$(na_out --status unrunnable --session sid-2544 --worktree /tmp/wt)"
-rx_has "#3262: the baseline-unobserved accept carries step=run_tests kind=run-tests-baseline-unobserved" \
-  'WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED: step=run_tests kind=run-tests-baseline-unobserved( over-limit)? <reason>' "$UNOBS"
+# #3093: the dedicated baseline-unobserved sentinel is retired; block rows take the generic unrunnable exit.
+rx_lacks "#3093: the retired baseline-unobserved accept is never surfaced" 'BASELINE_UNOBSERVED_ACCEPTED|run-tests-baseline-unobserved' "$UNOBS"
+rx_has "#3093: a baseline exit 1 points block rows at the generic unrunnable accept" \
+  'WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable( over-limit)? <reason>' "$UNOBS"
 rx_has "#3262: the unrunnable accept carries step=run_tests kind=run-tests-unrunnable" \
   'WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable( over-limit)? <reason>' "$UNRUN"
 rx_has "#3262: the user approves the accept sentinel in its ask dialog" 'ask (dialog|rule)' "$UNRUN"

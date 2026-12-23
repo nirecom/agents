@@ -15,7 +15,6 @@ const path = require("node:path");
 // array: one of those steps, #3267 REVIEW_RESIDUAL_ACCEPTED_<step>).
 const ACCEPT = Object.freeze({
   "review-tests-warnings": "review_tests",
-  "run-tests-baseline-unobserved": "run_tests",
   "run-tests-unrunnable": "run_tests",
   "reentry-approval": null,
   "review-residual": Object.freeze(["outline", "detail", "review_security"]),

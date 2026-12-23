@@ -2,18 +2,15 @@
 // hooks/workflow-state/reentry/exit-applicability.js — whether an exit (an accept sentinel) applies to a
 // step now (#3267 S2). One judgment for the PreToolUse guard (before the ask dialog), the held guidance
 // (which exits to offer) and every handler (the backstop), so the three never disagree.
-// judge({step, kind, view, events, rows, probe, overLimit, sid}) -> {applicable, reason, formats, residual}.
+// judge({step, kind, view, events, rows, overLimit, sid}) -> {applicable, reason, formats, residual}.
 //   rows: {<record format>: rows[] | null} (round-record.js rowsFor); null = unreadable -> "undeterminable".
-//   probe: {head} — the session's HEAD for run-tests-baseline-unobserved.
-// Pure apart from the baseline dispatch check, which approval.js owns.
+// Pure apart from the baseline dispatch check of a failing run, which approval.js owns.
 
-const path = require("path");
 const { isReentryHeld } = require("./count");
 const { windowFor, residualOf, recordFormatsOf } = require("./round-record");
 
 const RESIDUAL_STEPS = Object.freeze(["outline", "detail", "review_security"]);
 const REOPEN_REASONS = Object.freeze(["write-code-stale", "write-code-missing", "write-code-unavailable"]);
-const BASELINE = path.join(__dirname, "..", "..", "..", "bin", "workflow", "lib", "run-tests-baseline-evidence", "approval");
 
 const no = (reason) => ({ applicable: false, reason, formats: [], residual: false });
 const yes = (reason, formats, residual) => ({ applicable: true, reason, formats: formats || [], residual: !!residual });
@@ -67,33 +64,24 @@ function judgeTestsWarnings(input) {
 
 function judgeUnrunnable(input) {
   const { rejection } = require("../../workflow-mark/run-tests-accept-handler");
-  const why = rejection(entryOf(input.view, "run_tests"));
-  return why === null ? yes("unrunnable") : no(why);
-}
-
-function judgeBaseline(input) {
-  const head = input.probe && input.probe.head;
-  if (!head) return UNDETERMINABLE;
-  const { approvalRejection } = require(BASELINE);
   let why;
   try {
-    why = approvalRejection({ sessionId: input.sid, entry: entryOf(input.view, "run_tests"), currentHead: head });
+    why = rejection(entryOf(input.view, "run_tests"), { sid: input.sid });
   } catch {
     return UNDETERMINABLE;
   }
-  return why === null ? yes("baseline-unobserved") : no(why);
+  return why === null ? yes("unrunnable") : no(why);
 }
 
 const BY_KIND = Object.freeze({
   "reentry-approval": (input) => (isReentryHeld(input.events, input.step) ? yes("held") : no("not-held")),
   "review-tests-warnings": judgeTestsWarnings,
   "run-tests-unrunnable": judgeUnrunnable,
-  "run-tests-baseline-unobserved": judgeBaseline,
   "review-residual": judgeResidual,
 });
 
 function judge(input) {
-  const o = Object.assign({ events: [], rows: {}, probe: {} }, input || {});
+  const o = Object.assign({ events: [], rows: {} }, input || {});
   const rule = Object.prototype.hasOwnProperty.call(BY_KIND, o.kind) ? BY_KIND[o.kind] : null;
   if (!rule) return no("unknown-kind");
   // An over-limit accept spends the hold; on a step that is not held it is a decided refusal.

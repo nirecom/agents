@@ -54,21 +54,25 @@ amb_expect_ambiguous() {
 # With a state (the current launcher, used because the base has none of its own): the test
 # exits the code itself, well inside the timeout, so the launcher reports FAIL.
 run_cli_ambiguous_exit_cases() {
-  local repo="$TMPROOT/repo-ambig" rc t
+  local repo="$TMPROOT/repo-ambig" rc t st
   amb_repo "$repo"
   for rc in 124 142; do
     t="tests/bin/test-exit-$rc.sh"
     seed_failing "amb$rc-$$" "$t"
     rtb_cli_run "$(cli_case_cache "amb$rc")" "$repo" "amb$rc-$$"
     # A FAIL state is a real base failure; the test writes no case records on either side, so
-    # #2956 S8 table 1 judges it at file level (no-case-records, auto), not as proof.
+    # #2956 S8 table 1 judges it at file level (no-case-records), not as proof. #3093 S6: the
+    # fixture test has no Tests header, so its scope is undeterminable and the row blocks (exit 1).
     if printf '%s\n' "$RTB_CLI_OUT" | grep -qE "^BASELINE: file-verdict-preexisting[[:space:]]+$t[[:space:]]+no-case-records\$" \
       && printf '%s\n' "$RTB_CLI_OUT" | grep -qxF "$(baseline_summary 0 0 0 0 1 0)" \
-      && [ "$RTB_CLI_RC" -eq 0 ]; then
-      pass "C3-state-fail-exit-$rc: FAIL state with exit $rc at base is file-verdict-preexisting, exit 0"
+      && [ "$RTB_CLI_RC" -eq 1 ]; then
+      pass "C3-state-fail-exit-$rc: FAIL state with exit $rc at base is file-verdict-preexisting, blocked (exit 1)"
     else
-      fail "C3-state-fail-exit-$rc: expected file-verdict-preexisting no-case-records + summary file_verdict=1 + exit 0; rc=$RTB_CLI_RC ($(cli_baseline_lines))"
+      fail "C3-state-fail-exit-$rc: expected file-verdict-preexisting no-case-records + summary file_verdict=1 + exit 1; rc=$RTB_CLI_RC ($(cli_baseline_lines))"
     fi
+    st="$(read_step_field "amb$rc-$$" run_tests status)"
+    [ "$st" = '"pending"' ] && pass "C3-state-fail-exit-$rc: run_tests stays pending (block row)" \
+      || fail "C3-state-fail-exit-$rc: an undeterminable no-case-records row must block; status=$st"
   done
   for rc in 137 143; do
     amb_expect_ambiguous "C3-ambiguous-exit" "$repo" "$rc" amb
@@ -110,6 +114,10 @@ run_cli_launcher_setup_failed_cases() {
     elif printf '%s\n' "$RTB_CLI_OUT" | grep -qE "^BASELINE: file-verdict-preexisting[[:space:]]+$t[[:space:]]+no-case-records\$"; then
       # The stub launcher runs nothing on either side, so there are no case records (#2956 S8 table 1).
       pass "C3-launched-exit-2: a launched test exiting 2 at base is file-verdict-preexisting no-case-records"
+      # #3093 S6: no Tests header, so the scope is undeterminable and the row blocks.
+      [ "$RTB_CLI_RC" -eq 1 ] && [ "$(read_step_field "lsf$launched-$$" run_tests status)" = '"pending"' ] \
+        && pass "C3-launched-exit-2: the undeterminable no-case-records row blocks (exit 1, pending)" \
+        || fail "C3-launched-exit-2: expected exit 1 with run_tests pending; rc=$RTB_CLI_RC"
     else
       fail "C3-launched-exit-2: expected file-verdict-preexisting no-case-records; rc=$RTB_CLI_RC ($(cli_baseline_lines))"
     fi

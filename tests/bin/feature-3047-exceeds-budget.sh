@@ -4,7 +4,7 @@
 # Tags: run-tests, baseline, timeout, budget, ledger, cli, scope:issue-specific, pwsh-not-required, TL2
 # #3047: a failing test whose newest duration-ledger row is a completed run longer than the stage's
 # per-call limit (branch 403 s, base 553 s) settles as `exceeds-budget` (auto) instead of looping on
-# budget-exhausted; a timeout-only, shadowed, unmeasured or within-limit test stays budget-exhausted.
+# budget-exhausted; a timeout-only, unmeasured or within-limit test stays budget-exhausted (#3093 window).
 # The helper reads only what rtb_timeout_load_ledger read at the call's start (T1), the CLI never
 # writes the duration ledger (T2), and the limit follows RTB_BUDGET_TOTAL, not elapsed time (T4).
 # TL3 gap: no real 750 s test is run; the elapsed-time seams (TR_ADVANCE, SECONDS) reach budget 0.
@@ -71,7 +71,7 @@ case_begin "branch-timeout-only-stays-exhausted" "bin/lib/run-tests-baseline-bra
 eb_branch_timeout_only
 case_end
 
-case_begin "branch-newest-timeout-stays-exhausted" "bin/lib/run-tests-baseline-branch.sh"
+case_begin "branch-newest-timeout-window-exceeds" "bin/lib/run-tests-baseline-branch.sh"
 eb_branch_newest_timeout
 case_end
 
@@ -95,7 +95,7 @@ case_begin "base-timeout-only-stays-exhausted" "bin/lib/run-tests-baseline-class
 eb_base_timeout_only
 case_end
 
-case_begin "base-newest-timeout-stays-exhausted" "bin/lib/run-tests-baseline-classify.sh"
+case_begin "base-newest-timeout-window-exceeds" "bin/lib/run-tests-baseline-classify.sh"
 eb_base_newest_timeout
 case_end
 

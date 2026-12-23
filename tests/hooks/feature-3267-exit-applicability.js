@@ -9,7 +9,7 @@
 // the event stream; rows = { <record format>: rows[] | null }, null meaning the record could not be read;
 // an over-limit accept is passed as overLimit: true (its reason text also carries "over-limit");
 // window = { openSeq, openAt, reentry } as reenters.js windowOf builds it plus the step's current reentry.
-// run-tests-baseline-unobserved needs the session's HEAD: passed as probe.head (and sid for the dispatch check).
+// run-tests-unrunnable on a failing run receives sid (#3093 S9); the retired baseline-unobserved kind is unknown.
 
 const { test, after } = require("node:test");
 const assert = require("node:assert");
@@ -135,30 +135,35 @@ test("review-tests-warnings: the clearBranch states, or a pending step whose win
     assert.strictEqual(r.applicable, applicable, `${label}: applicable`);
   }
 });
-test("run-tests-unrunnable / run-tests-baseline-unobserved carry their handlers' annotation conditions", () => {
+test("run-tests-unrunnable carries its handler's annotation conditions; the retired baseline-unobserved kind never applies", () => {
   const U = "run-tests-unrunnable";
   const ok = pending({ run_outcome: "unrunnable", unrunnable_count: 2, unrunnable_missing_files: 0 });
   assert.strictEqual(call({ step: "run_tests", kind: U, view: view({ run_tests: ok }) }).applicable, true, "unrunnable pending");
   assert.strictEqual(call({ step: "run_tests", kind: U, view: view({ run_tests: pending({ run_outcome: "fail", last_run_failed: true }) }) }).applicable,
-    false, "a failing run");
+    false, "a failing run without a baseline classification");
   assert.strictEqual(call({ step: "run_tests", kind: U, view: view({ run_tests: { status: "complete" } }) }).applicable, false, "already complete");
   const B = "run-tests-baseline-unobserved";
-  assert.strictEqual(call({ step: "run_tests", kind: B, view: view({ run_tests: pending({ run_outcome: "fail", last_run_failed: true }) }) }).applicable,
-    false, "no baseline classification recorded");
+  const r = call({ step: "run_tests", kind: B, view: view({ run_tests: ok }) });
+  assert.deepStrictEqual([r.applicable, r.reason], [false, "unknown-kind"], "#3093: the retired kind is unknown");
 });
-// The entry approvalRejection accepts (tests/lib/baseline-unobserved-fixture.js seedPending): a failing run whose
-// only failing test the base never observed, classified at the HEAD judge receives as probe.head.
-test("run-tests-baseline-unobserved applies to an approvable classification at the current HEAD", () => {
-  const B = "run-tests-baseline-unobserved";
-  const HEAD = "c".repeat(40);
-  const entry = (head) => pending({ run_outcome: "fail", last_run_failed: true, failing_tests: ["tests/bin/a.sh"], unrunnable_count: 0,
-    baseline_classification: { base: "f".repeat(40), head, entries: [{ path: "tests/bin/a.sh", class: "undetermined",
-      detail: "unrunnable-at-base", new_lines: { count: 0, head: [] }, base_observation: "not-observed" }] } });
-  const sid = `f3267-baseline-${process.pid}`;
-  const at = (e, probe) => call({ step: "run_tests", kind: B, sid, view: view({ run_tests: e }), probe }).applicable;
-  assert.strictEqual(at(entry(HEAD), { head: HEAD }), true, "approvable rows at the classified HEAD");
-  assert.strictEqual(at(entry(HEAD), { head: "d".repeat(40) }), false, "HEAD moved since the classification");
-  assert.strictEqual(at(entry(undefined), { head: HEAD }), false, "a classification without head (before #3067)");
+// #3093 S9: a failing run whose remaining rows are all block rows (unmatchable, scope inside/undeterminable) takes
+// the generic run-tests-unrunnable exit; a rerun row (budget-exhausted) is a block row too, a pending non-block row refuses it.
+test("run-tests-unrunnable applies to a failing run whose classification leaves only block rows (#3093)", () => {
+  const blockRow = (p) => ({ path: p, class: "undetermined", detail: "unrunnable-at-base", new_lines: { count: 0, head: [] },
+    base_observation: "not-observed", scope: "inside", scope_digest: "d".repeat(64) });
+  const entry = (rows) => pending({ run_outcome: "fail", last_run_failed: true, failing_tests: rows.map((x) => x.path), unrunnable_count: 0,
+    baseline_classification: { base: "f".repeat(40), head: "c".repeat(40), entries: rows } });
+  const sid = `f3267-block-${process.pid}`;
+  const at = (e) => call({ step: "run_tests", kind: "run-tests-unrunnable", sid, view: view({ run_tests: e }) });
+  const blockOnly = at(entry([blockRow("tests/bin/a.sh")]));
+  assert.strictEqual(blockOnly.applicable, true, `block rows only: applicable (${blockOnly.reason})`);
+  const rerun = { path: "tests/bin/b.sh", class: "undetermined", detail: "budget-exhausted", new_lines: { count: 0, head: [] },
+    base_observation: "not-observed", scope: "-", scope_digest: "-" };
+  const withRerun = at(entry([blockRow("tests/bin/a.sh"), rerun]));
+  assert.strictEqual(withRerun.applicable, true, `a re-run row is a block row too: applicable (${withRerun.reason})`);
+  const broken = { path: "tests/bin/c.sh", class: "broken", detail: "base-pass", new_lines: { count: 0, head: [] },
+    base_observation: "observed", scope: "-", scope_digest: "-" };
+  assert.strictEqual(at(entry([rerun, broken])).applicable, false, "a pending non-block row left: not applicable");
 });
 caseEnd();
 

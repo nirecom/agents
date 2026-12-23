@@ -81,8 +81,9 @@ function formBody(kind) {
 //   (unrunnable names acceptSentinelForm("run-tests-unrunnable") in its hint, never as RUN=).
 // next-action.js --baseline-exit <n> --session <sid> --worktree <p> [--stderr-file <f>]
 //   0 -> RUN next-step --next; 8 -> RUN the baseline again; 1/3/4/5/6/10 -> ACTION=blocked, no RUN
-//   (6 names rerun-list, 10 NO_PROGRESS); 1/8/10 with a stderr naming the baseline-unobserved accept
-//   sentinel -> that form in the hint, never as RUN=. Only the pass RUN= line carries --complete.
+//   (6 names rerun-list, 10 NO_PROGRESS); 1 names the generic unrunnable accept form in the hint
+//   (#3093), never as RUN=; the retired baseline-unobserved sentinel is never surfaced. Only the
+//   pass RUN= line carries --complete.
 //   Bad --status, non-numeric exit, unknown flag, shell metacharacters in --session -> exit 2, no RUN.
 const na = (args) => run(NEXT_ACTION, args);
 const status = (s) => na(["--status", s, "--session", SID, "--worktree", WT]);
@@ -150,13 +151,22 @@ for (const [n, word] of [[1, ""], [3, ""], [4, ""], [5, ""], [6, "rerun-list"], 
     if (word) assert.ok((o.kv.NEXT_HINT || "").includes(word), `NEXT_HINT names ${word}: ${o.kv.NEXT_HINT}`);
   });
 }
-test("a stderr naming the baseline-unobserved accept sentinel surfaces its form, never as a RUN line", () => {
+// #3093: the dedicated baseline-unobserved sentinel is retired; block rows leave run_tests through the
+// generic unrunnable exit, so exit 1 names that form in its hint and never the retired one.
+test("baseline exit 1 names the generic run-tests-unrunnable accept form in the hint, never as a RUN line", () => {
+  const r = baseline(1);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes(formBody("run-tests-unrunnable")), r.stdout);
+  assert.ok(parse(r.stdout).run.every((l) => !l.includes("ACCEPTED")), r.stdout);
+});
+test("a stderr naming the retired baseline-unobserved sentinel no longer surfaces that sentinel", () => {
   const f = path.join(TMP, "baseline.err");
   fs.writeFileSync(f, "baseline unobserved; accept with WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED\n");
   for (const n of [1, 8, 10]) {
     const r = baseline(n, ["--stderr-file", fwd(f)]);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.ok(r.stdout.includes(formBody("run-tests-baseline-unobserved")), `exit ${n}: ${r.stdout}`);
+    assert.ok(!r.stdout.includes("BASELINE_UNOBSERVED_ACCEPTED"), `exit ${n}: ${r.stdout}`);
+    assert.ok(!r.stdout.includes("run-tests-baseline-unobserved"), `exit ${n}: ${r.stdout}`);
     assert.ok(parse(r.stdout).run.every((l) => !l.includes("ACCEPTED")), `exit ${n}`);
   }
 });

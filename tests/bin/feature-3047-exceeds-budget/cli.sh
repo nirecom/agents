@@ -103,10 +103,11 @@ eb_cli_exceeds() {
   seed_failing "eba-$$" tests/bin/t-x.sh
   eb_cli_run "$EB_CLI_CACHE" "$EB_CLI_REPO" "eba-$$"
   after="$(eb_cli_snapshot "$EB_CLI_CACHE")"
-  if printf '%s\n' "$RTB_CLI_OUT" | grep -qxF "BASELINE: undetermined tests/bin/t-x.sh exceeds-budget" && [ "$RTB_CLI_RC" -eq 0 ]; then
+  # #3093: an exceeds-budget line carries the ledger window and the limit.
+  if printf '%s\n' "$RTB_CLI_OUT" | grep -qxF "BASELINE: undetermined tests/bin/t-x.sh exceeds-budget ledger_n=1 ledger_max=927 limit=553" && [ "$RTB_CLI_RC" -eq 0 ]; then
     pass "T2: budget 0 at base with a completed 927 s measurement is exceeds-budget, exit 0"
   else
-    fail "T2: want 'BASELINE: undetermined tests/bin/t-x.sh exceeds-budget' and exit 0; rc=$RTB_CLI_RC ($(cli_baseline_lines))"
+    fail "T2: want 'BASELINE: undetermined tests/bin/t-x.sh exceeds-budget ledger_n=1 ledger_max=927 limit=553' and exit 0; rc=$RTB_CLI_RC ($(cli_baseline_lines))"
   fi
   if printf '%s\n' "$RTB_CLI_OUT" | grep -qF "run-tests-baseline: exceeds budget: tests/bin/t-x.sh measured 927s > 553s per call"; then
     pass "T2: stderr names 927s > 553s (the real base limit, reserve 0)"

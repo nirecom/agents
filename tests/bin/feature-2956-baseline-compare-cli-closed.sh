@@ -55,30 +55,23 @@ changed_note() {
     "$AGENTS_WIN" "$1" 2>/dev/null
 }
 
-# The changed test alone: test-file-changed is auto, so run_tests completes and the note is written.
+# The changed test alone: test-file-changed always blocks (#3093 S6), so run_tests stays pending
+# and no completion note is written.
 # This second run replaces RTB_CLI_OUT, so it stays after every case that reads the first run.
 cmp_run changednote changed
-case_begin "compare-cli-test-file-changed-new-line-disclosed" "bin/run-tests-baseline"
+case_begin "compare-cli-test-file-changed-blocks" "bin/run-tests-baseline"
 CHG_SID="changednote-$$"
 CHG_ST="$(read_step_field "$CHG_SID" run_tests status)"
-CHG_BASIS="$(read_step_field "$CHG_SID" run_tests completion_basis)"
-if [[ "$RTB_CLI_RC" -eq 0 && "$CHG_ST" == '"complete"' && "$CHG_BASIS" == '"baseline-auto-accepted"' ]]; then
-  pass "S9: a changed test with a new line completes on baseline-auto-accepted, exit 0"
+if [[ "$RTB_CLI_RC" -eq 1 && "$CHG_ST" == '"pending"' ]]; then
+  pass "S9: a changed test with a new line blocks (exit 1, run_tests pending)"
 else
-  fail "S9: expected auto-accepted completion; rc=$RTB_CLI_RC status=$CHG_ST basis=$CHG_BASIS ($(cli_baseline_lines))"
+  fail "S9: expected a block; rc=$RTB_CLI_RC status=$CHG_ST ($(cli_baseline_lines))"
 fi
 CHG_NOTE="$(changed_note "$CHG_SID")"
-CHG_WANT_AUTO="- Unverified tests: 1 failing test(s) auto-accepted without baseline proof (causes: test-file-changed; note: (none))"
-CHG_WANT_NEW="- Baseline new failure lines: tests/bin/t-changed.sh (1 new lines, file-verdict-preexisting: case-a"$'\t'"violation Z)"
-if printf '%s\n' "$CHG_NOTE" | grep -qxF -- "$CHG_WANT_AUTO"; then
-  pass "S9: the completion note names the Unverified tests reason (test-file-changed)"
+if [[ -z "$CHG_NOTE" ]]; then
+  pass "S9: no completion note is written for a blocked run"
 else
-  fail "S9: no '$CHG_WANT_AUTO' line; note=[$CHG_NOTE]"
-fi
-if printf '%s\n' "$CHG_NOTE" | grep -qxF -- "$CHG_WANT_NEW"; then
-  pass "S9: the completion note discloses the new line's count and head"
-else
-  fail "S9: no '$CHG_WANT_NEW' line; note=[$CHG_NOTE]"
+  fail "S9: a blocked run wrote a completion note: [$CHG_NOTE]"
 fi
 case_end
 

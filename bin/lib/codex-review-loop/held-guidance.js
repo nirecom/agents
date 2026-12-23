@@ -132,7 +132,7 @@ function guidanceLines({ sid: sidIn, step, repo, view: given }) {
   const row = lastRecordRow(sid, step);
   const lines = [
     `${step} is held at the reentry limit (${countSinceAnchor(view.events || [], step)} reentries since its anchor; limit ${REENTRY_LIMIT}).`,
-    exitsText(availableExits({ sid, step, view, repo: dir, head: gitLine(dir, ["rev-parse", "--verify", "--quiet", "HEAD"]) })),
+    exitsText(availableExits({ sid, step, view, repo: dir })),
   ];
   const open = openConcerns(sid, step);
   lines.push(open.length ? "Concerns open at the last review:" : "Concerns open at the last review: none in the ledger.");

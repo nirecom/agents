@@ -19,11 +19,11 @@ eb_base_exceeds() {
 }
 
 # Same cache: the stub's mid-call timeout row is the newest line for the next call.
+# #3093: the timeout row is not counted, so the completed 927 s stays in the ledger window.
 eb_base_reread_next_call() {
   eb_drive "$TMPROOT/c-bs-927" "${EB_BS_RUN}$EB_BS_EXIT"
   eb_ck "the next call reads the stub's timeout row" "M0 secs=400 term=timeout" "$(eb_line M0)"
-  eb_ck "newest row timeout: budget-exhausted" "R0 cls=undetermined det=budget-exhausted" "$(eb_line R0)"
-  eb_lacks "no exceeds-budget line on a timeout row" "exceeds budget:"
+  eb_ck "newest row timeout, window still holds 927 s: exceeds-budget" "R0 cls=undetermined det=exceeds-budget" "$(eb_line R0)"
 }
 
 eb_base_timeout_only() {
@@ -35,8 +35,7 @@ eb_base_timeout_only() {
 
 eb_base_newest_timeout() {
   eb_drive "$TMPROOT/c-bs-newest" "${EB_BS_RUN}eb_seed tests/bin/t.sh 927 FAIL; eb_seed tests/bin/t.sh 400 TIMEOUT; $EB_BS_EXIT"
-  eb_ck "newest row timeout over an older completed one: budget-exhausted" "R0 cls=undetermined det=budget-exhausted" "$(eb_line R0)"
-  eb_lacks "newest row timeout: no exceeds-budget line" "exceeds budget:"
+  eb_ck "#3093: a newer timeout row no longer hides the completed 927 s: exceeds-budget" "R0 cls=undetermined det=exceeds-budget" "$(eb_line R0)"
 }
 
 eb_base_unmeasured() {

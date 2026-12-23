@@ -335,6 +335,11 @@ run_cli_same_base_pass_cases() {
   else
     fail "C3-same-base-pass-control: expected re-run + file-verdict-preexisting test-file-changed; rc=$RTB_CLI_RC ran=$([ -e "$ran" ] && echo y || echo n) ($(cli_baseline_lines))"
   fi
+  # #3093 S6: test-file-changed blocks whatever its scope.
+  st="$(read_step_field "sbp0-$$" run_tests status)"
+  [ "$RTB_CLI_RC" -eq 1 ] && [ "$st" = '"pending"' ] \
+    && pass "C3-same-base-pass-control: test-file-changed blocks (exit 1, pending)" \
+    || fail "C3-same-base-pass-control: test-file-changed must block; rc=$RTB_CLI_RC status=$st"
 
   rm -f "$ran"
   cache="$(cli_case_cache sbp)"
@@ -373,15 +378,15 @@ run_cli_same_base_pass_cases() {
 }
 
 # #3067: the CLI hands `git rev-parse --verify HEAD` to record as --head, so the classification is
-# bound to the commit it was made on; an approvable row (here budget-exhausted, a re-run request)
-# gets the approval sentinel on stderr. A checkout whose HEAD cannot be read is a usage error (exit 2).
+# bound to the commit it was made on. #3093 retired the approval sentinel; a re-run row (here
+# budget-exhausted) is refused by the generic unrunnable exit (S9), so stderr offers no accept sentinel.
+# A checkout whose HEAD cannot be read is a usage error (exit 2).
 run_cli_head_cases() {
   if [ ! -f "$BASELINE_CLI" ]; then
     fail "C-head: bin/run-tests-baseline not found (impl pending)"
     return
   fi
   local repo="$TMPROOT/repo-head" t_slp="tests/bin/test-sleep.sh" head bc
-  local sentinel="WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED"
   mk_fixture_repo "$repo" >/dev/null
   head="$(git -C "$repo" rev-parse --verify HEAD)"
   seed_failing "hd-$$" "$t_slp"
@@ -392,9 +397,11 @@ run_cli_head_cases() {
   else
     fail "C-head: expected exit 8 and head=$head in baseline_classification; rc=$RTB_CLI_RC bc=$bc"
   fi
-  printf '%s\n' "$RTB_CLI_OUT" | grep -qF "$sentinel" \
-    && pass "C-head: stderr names $sentinel for the approvable budget-exhausted row" \
-    || fail "C-head: no $sentinel hint on stderr ($(cli_baseline_lines))"
+  if printf '%s\n' "$RTB_CLI_OUT" | grep -qE 'run-tests-baseline-unobserved|WORKFLOW_RUN_TESTS_[A-Z_]*ACCEPTED'; then
+    fail "C-head: the re-run row is offered an accept sentinel ($(cli_baseline_lines))"
+  else
+    pass "C-head: no accept sentinel (retired or generic) for the budget-exhausted re-run row"
+  fi
   cli_assert_not_completed "C-head" "hd-$$" "$t_slp"
 
   # Unborn HEAD in a checkout that still has a work tree: test-broken.sh passes alone on the

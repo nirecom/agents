@@ -134,12 +134,12 @@ const ROWS = [
   // and a near-miss spelling stay pending (exact match).
   ["undetermined", "root-decoy-hit-on-branch-via-rename:tests/bin/old.sh", 1, null],
   ["undetermined", "root-decoy-hit-on-branchX", 1, null],
-  // #2956 S8 table 1: a file-level verdict is auto for its two details only (a rename suffix is
-  // stripped before matching); a new failure on the branch is never registered, so it is pending.
-  ["file-verdict-preexisting", "test-file-changed", 0, AUTO],
-  ["file-verdict-preexisting", "no-case-records", 0, AUTO],
-  ["file-verdict-preexisting", "test-file-changed-via-rename:tests/bin/old-t.sh", 0, AUTO],
-  ["file-verdict-preexisting", "no-case-records-via-rename:tests/bin/old-t.sh", 0, AUTO],
+  // #3093 S6 (was #2956 table 1 auto): test-file-changed blocks whatever its scope, and a 7-column
+  // no-case-records row reads as scope undeterminable, so it blocks too (rename suffix stripped).
+  ["file-verdict-preexisting", "test-file-changed", 1, null],
+  ["file-verdict-preexisting", "no-case-records", 1, null],
+  ["file-verdict-preexisting", "test-file-changed-via-rename:tests/bin/old-t.sh", 1, null],
+  ["file-verdict-preexisting", "no-case-records-via-rename:tests/bin/old-t.sh", 1, null],
   ["file-verdict-preexisting", "fails-at-base-exit-1", 1, null],
   ["file-verdict-preexisting", "test-file-changedx", 1, null],
   ["new-case-failure-on-branch", "case-records-missing-on-branch", 1, null],
@@ -203,7 +203,7 @@ test("aggregate-new-case-failure-beats-file-verdict", () => {
   expectOutcome(record("agg5", [["tests/bin/g1.sh", "file-verdict-preexisting", "no-case-records"],
     ["tests/bin/g2.sh", "new-case-failure-on-branch", "case-records-missing-on-branch"]]), 1, null);
   expectOutcome(record("agg6", [["tests/bin/h1.sh", "preexisting", "base-fail"],
-    ["tests/bin/h2.sh", "file-verdict-preexisting", "test-file-changed"]]), 0, AUTO);
+    ["tests/bin/h2.sh", "file-verdict-preexisting", "test-file-changed"]]), 1, null);
 });
 caseEnd();
 
@@ -290,37 +290,131 @@ test("accept-subcommand-removed", () => {
 });
 caseEnd();
 
-// #3071 security fix: a state-shaped detail outside RERUN_STATE_RE (a non-word middle) is never
-// approvable under not-observed; the word form stays a rerun, and near-miss non-state shapes keep (b).
-// [detail, want isApprovable under not-observed]
-const STATE_SHAPE_CASES = [
-  ["state-foo-bar-at-base", false],
-  ["state--at-base", false],
-  ["state- -at-base", false],
-  ["state-a\nb-at-base", false],
-  ["state-x.y-at-base", false],
-  ["state-foo-bar-at-base-via-rename:tests/bin/old.sh", false],
-  ["state-RUNNING-at-base", true],
-  ["state-foo_bar-at-base", true],
-  ["state-9-at-base", true],
-  ["state-x", true],
-  ["x-state-y-at-base", true],
-  ["state-at-base", true],
-  ["state-foo-at-basex", true],
+// recordNine - rows are [path, class, detail, base_observation, scope], written as the #3093 9-column TSV.
+const DIG = "b".repeat(64);
+function recordNine(label, rows) {
+  const id = sid(label);
+  seed(id, rows.map((r) => r[0]));
+  return recordTsv(id, rows.map(([p, c, d, obs, scope]) => [p, c, d, "0", "[]", obs, "1", scope, DIG].join("\t")).join("\n") + "\n");
+}
+
+// #3093 S6: an unverifiable row (no-case-records, or a pending undetermined row the base never
+// completed) is auto only when its scope is outside; test-file-changed always blocks; the auto,
+// rerun and proof rows and the rename / compare-failed / observed exclusions do not move.
+// [class, detail, base_observation, scope, exit, basis]
+const FV = "file-verdict-preexisting";
+const SCOPE_ROWS = [
+  [FV, "no-case-records", "observed", "outside", 0, AUTO],
+  [FV, "no-case-records-via-rename:tests/bin/old-t.sh", "observed", "outside", 0, AUTO],
+  [FV, "no-case-records", "observed", "inside", 1, null],
+  [FV, "no-case-records", "observed", "undeterminable", 1, null],
+  [FV, "no-case-records", "observed", "maybe", 1, null],
+  [FV, "test-file-changed", "observed", "outside", 1, null],
+  ["undetermined", "unrunnable-at-base", "not-observed", "outside", 0, AUTO],
+  ["undetermined", "ambiguous-exit-124", "not-observed", "outside", 0, AUTO],
+  ["undetermined", "unrunnable-at-base", "not-observed", "inside", 1, null],
+  ["undetermined", "unrunnable-at-base", "not-observed", "undeterminable", 1, null],
+  ["undetermined", "unrunnable-at-base-via-rename:tests/bin/old.sh", "not-observed", "outside", 1, null],
+  ["undetermined", "compare-failed", "not-observed", "outside", 1, null],
+  ["undetermined", "missing-at-base", "observed", "outside", 1, null],
+  // User decision 2026-12-21: only an inside exceeds-budget row blocks; outside / undeterminable stay auto.
+  ["undetermined", "exceeds-budget", "observed", "inside", 1, null],
+  ["undetermined", "exceeds-budget", "observed", "outside", 0, AUTO],
+  ["undetermined", "exceeds-budget", "observed", "undeterminable", 0, AUTO],
+  ["undetermined", "timeout-at-base", "observed", "undeterminable", 0, AUTO],
+  ["undetermined", "budget-exhausted", "not-observed", "outside", 8, null],
+  ["preexisting", "base-fail", "observed", "inside", 0, PRE],
 ];
 
-caseBegin("state-shaped-non-word-detail-not-approvable", "bin/workflow/lib/run-tests-baseline-evidence/disposition.js");
-test("state-shaped-non-word-detail-not-approvable", async (t) => {
-  const { isApprovable, isApprovableKind, dispositionOf } = require(DISPOSITION_JS);
-  for (const [detail, want] of STATE_SHAPE_CASES) {
+caseBegin("scope-routes-unverifiable-rows", "bin/workflow/lib/run-tests-baseline-evidence/disposition.js");
+test("scope-routes-unverifiable-rows", async (t) => {
+  for (const [cls, detail, obs, scope, rc, basis] of SCOPE_ROWS) {
+    await t.test(`${cls}/${detail}/${obs}/${scope}`, () => {
+      expectOutcome(recordNine(detail, [["tests/bin/t.sh", cls, detail, obs, scope]]), rc, basis);
+    });
+  }
+});
+caseEnd();
+
+// #3093: the commit gate re-computes a row only when isDiffBound. An outside exceeds-budget auto row is
+// bound, since a later edit that puts it inside would block it; an outside timeout-at-base row stays auto either way.
+// [detail, base_observation, scope, disposition, isDiffBound]
+const BOUND_ROWS = [
+  ["exceeds-budget", "observed", "outside", "auto", true],
+  ["exceeds-budget", "observed", "inside", "pending", true],
+  ["exceeds-budget", "observed", "undeterminable", "auto", false],
+  ["timeout-at-base", "observed", "outside", "auto", false],
+  ["unrunnable-at-base", "not-observed", "outside", "auto", true],
+  // A re-run row is a block row whatever its scope (it can keep failing the same way), so the gate binds it.
+  ["budget-exhausted", "not-observed", "outside", "rerun", true],
+  ["worktree-create-failed", "not-observed", "inside", "rerun", true],
+  ["exec-setup-failed", "not-observed", "undeterminable", "rerun", true],
+  ["state-RUNNING-at-base", "not-observed", "inside", "rerun", true],
+  ["budget-exhausted-via-rename:tests/bin/old.sh", "not-observed", "inside", "rerun", true],
+];
+
+// isBlockRow: a re-run row is one; an auto row and a pending non-block row are not. [class, detail, obs, scope, block]
+const BLOCK_ROWS = [
+  ["undetermined", "budget-exhausted", "not-observed", "inside", true],
+  ["undetermined", "worktree-create-failed", "not-observed", "outside", true],
+  ["undetermined", "exec-setup-failed", "not-observed", "undeterminable", true],
+  ["undetermined", "state-foo_bar-at-base", "not-observed", "inside", true],
+  ["undetermined", "unrunnable-at-base", "not-observed", "inside", true],
+  ["undetermined", "timeout-at-base", "observed", "inside", false],
+  ["undetermined", "state-foo-bar-at-base", "not-observed", "inside", false],
+  ["broken", "base-pass", "observed", "inside", false],
+  ["preexisting", "base-fail", "observed", "inside", false],
+];
+
+caseBegin("rerun-rows-are-block-rows", "bin/workflow/lib/run-tests-baseline-evidence/disposition.js");
+test("rerun-rows-are-block-rows", async (t) => {
+  const { isBlockRow } = require(DISPOSITION_JS);
+  for (const [cls, detail, obs, scope, block] of BLOCK_ROWS) {
+    await t.test(`${cls}/${detail}/${scope}`, () => {
+      assert.equal(isBlockRow({ class: cls, detail, base_observation: obs, scope }), block);
+    });
+  }
+});
+caseEnd();
+
+caseBegin("diff-bound-rows-include-outside-exceeds-budget", "bin/workflow/lib/run-tests-baseline-evidence/disposition.js");
+test("diff-bound-rows-include-outside-exceeds-budget", async (t) => {
+  const { dispositionOf, isDiffBound } = require(DISPOSITION_JS);
+  for (const [detail, obs, scope, disposition, bound] of BOUND_ROWS) {
+    await t.test(`${detail}/${obs}/${scope}`, () => {
+      const row = { class: "undetermined", detail, base_observation: obs, scope };
+      assert.equal(dispositionOf(row), disposition, "disposition");
+      assert.equal(isDiffBound(row), bound, "isDiffBound");
+    });
+  }
+});
+caseEnd();
+
+// #3071 security fix, kept under #3093: a state-shaped detail outside RERUN_STATE_RE (a non-word
+// middle) never turns auto even when outside; the word form stays a rerun, and near-miss non-state
+// shapes are ordinary unverifiable rows. A detail with a newline cannot reach the TSV, so it is not listed.
+// [detail, exit under not-observed + outside]
+const STATE_SHAPE_CASES = [
+  ["state-foo-bar-at-base", 1],
+  ["state--at-base", 1],
+  ["state- -at-base", 1],
+  ["state-x.y-at-base", 1],
+  ["state-foo-bar-at-base-via-rename:tests/bin/old.sh", 1],
+  ["state-RUNNING-at-base", 8],
+  ["state-foo_bar-at-base", 8],
+  ["state-9-at-base", 8],
+  ["state-x", 0],
+  ["x-state-y-at-base", 0],
+  ["state-at-base", 0],
+  ["state-foo-at-basex", 0],
+];
+
+caseBegin("state-shaped-non-word-detail-never-auto", "bin/workflow/lib/run-tests-baseline-evidence/disposition.js");
+test("state-shaped-non-word-detail-never-auto", async (t) => {
+  for (const [detail, rc] of STATE_SHAPE_CASES) {
     await t.test(JSON.stringify(detail), () => {
-      const e = { class: "undetermined", detail, base_observation: "not-observed" };
-      assert.equal(isApprovable(e), want, `${JSON.stringify(detail)}: isApprovable(not-observed)`);
-      assert.equal(isApprovableKind(Object.assign({}, e, { base_observation: "unknown" })), want,
-        `${JSON.stringify(detail)}: isApprovableKind`);
-      const rerun = dispositionOf(e) === "rerun";
-      assert.equal(isApprovable(Object.assign({}, e, { base_observation: "observed" })), rerun,
-        `${JSON.stringify(detail)}: observed approves only a rerun`);
+      const r = recordNine(detail, [["tests/bin/t.sh", "undetermined", detail, "not-observed", "outside"]]);
+      expectOutcome(r, rc, rc === 0 ? AUTO : null);
     });
   }
 });

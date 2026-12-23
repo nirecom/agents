@@ -25,12 +25,11 @@ eb_branch_exceeds_after_run() {
 }
 
 # T1 (continued, same cache): the stub's timeout row is now the newest line, read at this call's start.
+# #3093: the timeout row is not counted, so the completed 748 s stays in the ledger window.
 eb_branch_reread_next_call() {
   eb_drive "$TMPROOT/c-br-748" "${EB_BR_RUN}$EB_BR_STAGE"
   eb_ck "the next call reads the timeout row the previous call's run appended" "M0 secs=400 term=timeout" "$(eb_line M0)"
-  eb_ck "the newest row is a timeout: budget-exhausted again" "R0 cls=undetermined det=budget-exhausted" "$(eb_line R0)"
-  eb_lacks "no exceeds-budget line on a timeout row" "exceeds budget:"
-  eb_match "the budget-exhausted line says there is no completed measurement" "$(eb_no_measure_re "$EB_T" 'not-completed:timeout')"
+  eb_ck "newest row timeout, window still holds 748 s: exceeds-budget" "R0 cls=undetermined det=exceeds-budget" "$(eb_line R0)"
 }
 
 # T1: the budget-0 exit, reached through elapsed time (TR_ADVANCE), not through RTB_BUDGET_TOTAL.
@@ -51,9 +50,8 @@ eb_branch_timeout_only() {
 
 eb_branch_newest_timeout() {
   eb_drive "$TMPROOT/c-br-newest" "${EB_BR_RUN}eb_seed tests/bin/t.sh 748 FAIL; eb_seed tests/bin/t.sh 400 TIMEOUT; $EB_BR_STAGE"
-  eb_ck "an older completed row is shadowed by the newer timeout row" "M0 secs=400 term=timeout" "$(eb_line M0)"
-  eb_ck "newest row timeout: budget-exhausted" "R0 cls=undetermined det=budget-exhausted" "$(eb_line R0)"
-  eb_lacks "newest row timeout: no exceeds-budget line" "exceeds budget:"
+  eb_ck "the load's newest row is still the timeout row" "M0 secs=400 term=timeout" "$(eb_line M0)"
+  eb_ck "#3093: a newer timeout row no longer hides the completed 748 s: exceeds-budget" "R0 cls=undetermined det=exceeds-budget" "$(eb_line R0)"
 }
 
 eb_branch_unmeasured() {

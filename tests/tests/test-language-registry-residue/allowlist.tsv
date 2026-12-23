@@ -39,3 +39,6 @@ tests/lib/mewg-groups.sh	"$SCRIPT_CHECKOUT_ROOT"/tests/hooks/main-enforce-worktr
 tests/lib/mewg-groups.sh	g="${g%.sh}"	follows the MEWG fragment file naming convention; not a test-language decision
 tests/lib/tl3-launch-scan.js	kind === "js" ? jsLaunches(String(text)) : shellLaunches(String(text))	picks the claude -p launch-call parser for the source syntax of a scanned TL3 file; not a launch per test language
 tests/lib/tl3-launch-scan.js	const kindOf = (rel) => (rel.endsWith(".js") ? "js" : "sh");	picks the launch-call parser for a scanned TL3 file by its extension; the language decides call syntax, not test discovery
+bin/workflow/lib/test-diff-scope/profiles.js	const JS_KINDS = new Set([".js", ".cjs", ".mjs"]);	maps a traced file's extension to the dependency parser for its source syntax, for every file the trace reaches; not test discovery
+bin/workflow/lib/test-diff-scope/profiles.js	const BASH_KINDS = new Set([".sh", ".bash"]);	maps a traced file's extension to the dependency parser for its source syntax, for every file the trace reaches; not test discovery
+bin/workflow/lib/test-diff-scope/trace-deps.js	r = kind === "js" ? analyzeJs(text, rel) : analyzeBash(text, rel);	picks the dependency parser for the source syntax of a traced file; not a launch per test language

@@ -3,11 +3,10 @@
 ## Why
 
 The step reentry limit (#3143) holds a step after `REENTRY_LIMIT` reentries until the user approves
-one more. Five sentinels settle a step without a passing review or run:
-`WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED`, `WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED`,
-`WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED`, `WORKFLOW_REENTRY_APPROVED_<step>` and
-`WORKFLOW_REVIEW_RESIDUAL_ACCEPTED_<step>` (#3267: the user accepts the concerns the step's last
-review left open).
+one more. Four sentinels settle a step without a passing review or run:
+`WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED`, `WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED`,
+`WORKFLOW_REENTRY_APPROVED_<step>` and `WORKFLOW_REVIEW_RESIDUAL_ACCEPTED_<step>` (#3267: the user
+accepts the concerns the step's last review left open).
 
 #3249 bound each of them to a recorded AskUserQuestion answer (`answer=<seq>`). #3262 replaced that
 dialog: every one of these sentinels is a `settings.json` `permissions.ask` row, so the user's Allow
@@ -35,8 +34,8 @@ fail-safe block as `Bash`.
 `step=<step> kind=<kind>[ over-limit] <explanation>`
 
 - `<step>` is the step the handler settles (`review_tests`, `run_tests`, or the reentry step).
-- `<kind>` is the accept kind: `review-tests-warnings`, `run-tests-baseline-unobserved`,
-  `run-tests-unrunnable`, `reentry-approval` or `review-residual` (each entry's `acceptKind` in ask-protected.js).
+- `<kind>` is the accept kind: `review-tests-warnings`, `run-tests-unrunnable`, `reentry-approval` or
+  `review-residual` (each entry's `acceptKind` in ask-protected.js).
 - ` over-limit` is present exactly when the step is held at the reentry limit.
 - `<explanation>` has at least 3 non-space characters and no `>`, quote, `$`, backtick or shell
   operator; it is what the user read in the dialog and what the handler records as the reason.
@@ -52,8 +51,7 @@ and `judge` (Exit applicability) reads the same predicates before the dialog.
 | Sentinel | The step state it accepts |
 |---|---|
 | `REVIEW_TESTS_WARNINGS_ACCEPTED` | review_tests `pending` with a write_code `reopen_reason`; `in_progress` with recovery evidence pinned to the current scope; `complete` with `warnings_summary` |
-| `RUN_TESTS_UNRUNNABLE_ACCEPTED` | run_tests `pending` with `run_outcome=unrunnable` from a current-shape contract |
-| `RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED` | `approvalRejection` is null (baseline classified at the current HEAD, only approvable rows left) |
+| `RUN_TESTS_UNRUNNABLE_ACCEPTED` | run_tests `pending` with `run_outcome=unrunnable` from a current-shape contract, or `pending` after a failing run with at least one block row and no other `pending` row; `rerun` rows are block rows (`blockAcceptRejection` is null; `test-result-contract.md`) |
 | `REENTRY_APPROVED_<step>` | the step is held (`isReentryHeld`) |
 | `REVIEW_RESIDUAL_ACCEPTED_<step>` | outline, detail or review_security, not yet complete or skipped, whose last review in the cycle left an open or reopened concern; review_security completes, outline / detail stay pending for their CONFIRM gate |
 

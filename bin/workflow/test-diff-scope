@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+"use strict";
+// bin/workflow/test-diff-scope --repo <dir> --base <merge-base> --paths-file <file> (#3093)
+//   One `<path>\t<scope>\t<digest>\t<reason>` row per input path; scope is outside, inside or
+//   undeterminable. Exit 0 with every row printed, 2 on a usage error.
+
+const fs = require("fs");
+const path = require("path");
+const { scopeRows } = require(path.join(__dirname, "lib", "test-diff-scope"));
+const { normalizeCwd } = require(path.join(__dirname, "..", "..", "hooks", "lib", "path-normalize"));
+
+const KNOWN = { "--repo": "repo", "--base": "base", "--paths-file": "pathsFile" };
+const USAGE = "usage: test-diff-scope --repo <dir> --base <merge-base> --paths-file <file>";
+
+function usage(msg) {
+  process.stderr.write(`test-diff-scope: ${msg}\n${USAGE}\n`);
+  process.exit(2);
+}
+
+const opts = {};
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i += 2) {
+  const key = KNOWN[argv[i]];
+  if (key === undefined || i + 1 >= argv.length) usage(`bad argument: ${argv[i]}`);
+  opts[key] = argv[i + 1];
+}
+if (!opts.repo || !opts.base || !opts.pathsFile) usage("--repo, --base and --paths-file are required");
+
+let text;
+try {
+  text = fs.readFileSync(normalizeCwd(opts.pathsFile) || opts.pathsFile, "utf8");
+} catch (e) {
+  usage(`cannot read --paths-file: ${e.message}`);
+}
+const paths = [...new Set(text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))];
+const rows = scopeRows(normalizeCwd(opts.repo) || opts.repo, opts.base, paths);
+process.stdout.write(rows.map((r) => `${r.path}\t${r.scope}\t${r.digest}\t${r.reason}\n`).join(""));

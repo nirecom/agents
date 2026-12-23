@@ -5,21 +5,13 @@
 // their state lock (the backstop). Only the ask-protected names that carry an acceptKind are judged; a call
 // acceptedFormViolation refuses is left to that guard.
 
-const { spawnSync } = require("child_process");
 const { acceptedFormViolation, commandTextsOf } = require("../lib/sentinel-patterns/ask-protected");
 const { normalizeCwd } = require("../lib/path-normalize");
 
 const ECHO_RE = /^echo "<<WORKFLOW_([A-Za-z0-9_]+)(?:: ([^"]*))?>>"$/;
 
-// The Bash call's cwd, else the hook's own: the repo the baseline HEAD and the accepted manifest come from.
+// The Bash call's cwd, else the hook's own: the repo the accepted manifest comes from.
 const repoOf = (toolInput) => normalizeCwd(toolInput && toolInput.cwd) || process.cwd();
-
-function headOf(dir) {
-  const r = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "HEAD"],
-    { encoding: "utf8", timeout: 2000, windowsHide: true });
-  const out = r.status === 0 ? String(r.stdout || "").trim() : "";
-  return out === "" ? null : out;
-}
 
 // deniedExit(toolName, toolInput, sid) -> the refusal message, or null when the call passes this guard.
 function deniedExit(toolName, toolInput, sid) {
@@ -42,8 +34,7 @@ function deniedExit(toolName, toolInput, sid) {
   let view;
   try { view = readState(sid); } catch { view = null; }
   const repo = repoOf(toolInput);
-  const head = exit.kind === "run-tests-baseline-unobserved" ? headOf(repo) : null;
-  const o = { sid, step: exit.step, kind: exit.kind, overLimit: parsed.overLimit, view, head, repo };
+  const o = { sid, step: exit.step, kind: exit.kind, overLimit: parsed.overLimit, view, repo };
   const verdict = judgeExit(o);
   if (verdict.applicable) return null;
   const why = view ? reasonText(verdict.reason) : "the workflow state of this session cannot be read";

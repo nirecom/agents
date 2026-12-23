@@ -114,7 +114,7 @@ present "fails-alone: first run re-ran the branch copy" "$R.marks/branch"
 rm -f "$R.marks/branch"
 seed "c4b-$$" '{"tests/bin/t.sh":124}' tests/bin/t.sh
 rtb "$R.cache" "$R" "c4b-$$"
-ck "fails-alone: second run exit 0 (file verdict, auto)" 0 "$RTB_RC"
+ck "fails-alone: second run exit 1 (test-file-changed blocks, #3093 S6)" 1 "$RTB_RC"
 absent "fails-alone: cached result skips the branch re-run" "$R.marks/branch"
 has_line "fails-alone: still goes on to base (file verdict, test changed)" \
   "BASELINE: file-verdict-preexisting tests/bin/t.sh test-file-changed"

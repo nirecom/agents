@@ -3,7 +3,7 @@
 # Tests: bin/run-tests-baseline, bin/lib/run-tests-baseline-ledger.sh, bin/lib/run-tests-baseline-worktree.sh, hooks/lib/baseline-checkout-marker.js
 # Tags: run-tests, baseline, ledger, worktree, stage-order, scope:issue-specific, pwsh-not-required, TL2
 #
-# One split group of the run-tests-baseline suite: ledger, worktree and stage-order cases.
+# One split group of the run-tests-baseline suite: ledger and worktree cases.
 # The sibling entrypoints tests/bin/feature-2431-run-tests-baseline-*.sh hold the other groups, so
 # run-all runs them in parallel; preamble and parts: feature-2431-run-tests-baseline/_entry.sh.
 #
@@ -21,10 +21,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 case_begin "baseline-ledger" "bin/lib/run-tests-baseline-ledger.sh"
 run_ledger_cases
-case_end
-
-case_begin "baseline-ledger-inherit" "bin/run-tests-baseline"
-run_ledger_inherit_cases
 case_end
 
 case_begin "baseline-ledger-prune" "bin/lib/run-tests-baseline-ledger.sh"
@@ -51,8 +47,8 @@ case_begin "baseline-worktree-guard" "bin/lib/run-tests-baseline-worktree.sh"
 run_worktree_guard_cases
 case_end
 
-case_begin "baseline-cli-stage-order-and-rerun-request" "bin/run-tests-baseline"
-run_cli_stage_order_cases
-case_end
+# The stage-order and re-run-request groups (stage-order.sh) run under the cli-launcher and cli-head
+# entrypoints, and baseline-ledger-inherit under -ledger-inherit.sh: this dispatcher's median crossed
+# the test-time HARD row with them (#3093).
 
 rtb_entry_finish

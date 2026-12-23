@@ -1,15 +1,13 @@
 "use strict";
 // run-tests-baseline-evidence.js — the state side of bin/run-tests-baseline (#2431).
 // `failing` hands the hook-recorded failing list to the CLI; `record` completes
-// run_tests when the classification passes the #2688 allow-list (disposition.js), and
-// otherwise offers the user approval when every blocker is approvable (approval.js, #3067).
-// Each check and its write share ONE appendEvents builder so no other run or reset
+// run_tests when the classification passes the #2688 allow-list (disposition.js); a run left with
+// block rows only takes the user's accept (approval.js, #3093). Each check and its write share ONE appendEvents builder so no other run or reset
 // can slip in between (observed evidence, Class O; not markStep).
 
 const fs = require("fs");
 const path = require("path");
 const disposition = require(path.join(__dirname, "run-tests-baseline-evidence", "disposition"));
-const { approvalHint } = require(path.join(__dirname, "run-tests-baseline-evidence", "approval"));
 const prior = require(path.join(__dirname, "run-tests-baseline-evidence", "prior"));
 const {
   NO_LIST, HITS_WHY, BASE_OBSERVATIONS, hitCount, failingPrecondition, dispatchPrecondition, unrunnablePrecondition, coverStatus,
@@ -19,6 +17,7 @@ const STATE_IO = path.join(__dirname, "..", "..", "..", "hooks", "workflow-state
 const ORIGIN = "run-tests-baseline-evidence";
 const VALID_CLASSES = ["preexisting", "preexisting-inherited", "broken", "undetermined",
   "flaky-timeout-on-branch", "passes-alone-on-branch", "file-verdict-preexisting", "new-case-failure-on-branch"];
+const { SCOPES } = disposition;
 
 // Exit codes: 0 completed / listed, 1 classification does not authorize
 // completion, 2 usage error, 3 state is not in the expected shape (or moved),
@@ -90,20 +89,22 @@ function parseHead(text) {
   return head;
 }
 
-// `<rel-path>\t<class>\t<detail>\t<new-count>\t<new-head-json>\t<base_observation>\t<attempted 0|1>` per
-// line (#2956 S8, #3072, #3088); blank lines ignored, bad lines (older 5/6-column forms included) are errors.
+// `<rel-path>\t<class>\t<detail>\t<new-count>\t<new-head-json>\t<base_observation>\t<attempted 0|1>
+// [\t<scope>\t<scope_digest>]` per line (#2956 S8, #3072, #3088, #3093); a 7-column line or a scope outside
+// the vocabulary reads as undeterminable / `-`. Blank lines ignored, other shapes are errors.
 function parseClassification(text) {
   const entries = [];
   for (const raw of String(text).replace(/\r\n/g, "\n").split("\n")) {
     if (raw.trim() === "") continue;
     const cols = raw.split("\t");
-    const [p, cls, detail, count, head, obs, att] = cols;
-    if (cols.length !== 7 || !p || !VALID_CLASSES.includes(cls)) throw new Error("malformed classification line");
+    const [p, cls, detail, count, head, obs, att, scope, digest] = cols;
+    if ((cols.length !== 7 && cols.length !== 9) || !p || !VALID_CLASSES.includes(cls)) throw new Error("malformed classification line");
     if (!/^(0|[1-9][0-9]*)$/.test(count)) throw new Error("malformed classification line (new-lines count)");
     if (!BASE_OBSERVATIONS.includes(obs)) throw new Error("malformed classification line (base_observation)");
     if (att !== "0" && att !== "1") throw new Error("malformed classification line (attempted)");
+    const known = SCOPES.includes(scope);
     entries.push({ path: p, class: cls, detail, new_lines: { count: Number(count), head: parseHead(head) },
-      base_observation: obs, attempted: att === "1" });
+      base_observation: obs, attempted: att === "1", scope: known ? scope : "undeterminable", scope_digest: known ? digest : "-" });
   }
   return entries;
 }
@@ -151,16 +152,14 @@ function record(sessionId, seq, entries, base, note, head) {
     const agg = disposition.aggregate(entries);
     if (agg.verdict === "pending") {
       verdict.code = EXIT.UNMET;
-      verdict.reason = `${agg.count} failing test(s) are neither pre-existing at the merge base nor an auto-accepted cause` +
-        (approvalHint(entry, entries) || "");
+      verdict.reason = `${agg.count} failing test(s) are neither pre-existing at the merge base nor an auto-accepted cause`;
       return classification;
     }
     if (agg.verdict === "rerun") {
       const stuck = prior.sameInterval(kept, seq, head || null, base || null) && prior.rerunCount(entries) >= prior.rerunCount(kept.entries);
       verdict.code = stuck ? EXIT.NO_PROGRESS : EXIT.RERUN;
       verdict.reason = (stuck ? prior.noProgressReason(entries, { baseUnresolved: !base })
-        : `${agg.count} failing test(s) could not be classified this time; re-run bin/run-tests-baseline only (re-running /run-tests discards the kept classification)`) +
-        (approvalHint(entry, entries) || "");
+        : `${agg.count} failing test(s) could not be classified this time; re-run bin/run-tests-baseline only (re-running /run-tests discards the kept classification)`);
       return classification;
     }
     const unrunnable = unrunnablePrecondition(entry);

@@ -7,7 +7,9 @@
 # Usage: bin/run-tests-baseline --session <sid> [--worktree <path>] [--per-test-timeout <sec>] [--note <text>]
 # Timeout: omitted -> derived from the duration ledger (2x measured, 300-540 s; unmeasured 300); any value is cut by one 600 s budget.
 # --note: what the user knows about the failures; kept as baseline_note and shown in the PR body.
-# Output: `BASELINE: <class> <path> <detail>[ new=<N> head=<json>]` lines, then `BASELINE_SUMMARY:
+# Output: `BASELINE: <class> <path> <detail>[ new=<N> head=<json>]` lines (exceeds-budget adds
+#   ` ledger_n=<n> ledger_max=<s> limit=<s>`), each followed, for a row routed by its diff scope (#3093),
+#   by `BASELINE-SCOPE: <path> <outside|inside|undeterminable> <reason>`; then `BASELINE_SUMMARY:
 #   preexisting=N inherited=N broken=N undetermined=N file_verdict=N new_on_branch=N`.
 # Exit:   0 run_tests completed (`RECORDED completion_basis=<basis>` on stderr), 1 otherwise,
 #   2 usage, 3 no hook-recorded failing list (or state moved), 4 merge base not trustworthy,
@@ -17,14 +19,14 @@
 #   8 re-run requested (re-run the same command only; classified results are kept until /run-tests runs again),
 #   10 no progress: the same interval (an unresolved base on both runs included) left at least as many
 #      re-run requests as the previous run; see stderr.
-#   On 1 / 8 / 10, stderr may offer the user approval sentinel when every blocker is approvable (#3067);
+#   On 1, block rows left alone leave run_tests through the generic unrunnable accept (#3093);
 #   the classification is bound to HEAD (`--head`), so a checkout whose HEAD cannot be read exits 2.
 # Child test output goes to log files only, never to stdout.
 
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-for _lib in ledger timeout worktree exec homeref carry mergebase branch rename compare classify; do
+for _lib in ledger timeout worktree exec homeref carry mergebase branch rename compare classify scope; do
   # shellcheck source=/dev/null
   . "$SCRIPT_CHECKOUT_ROOT/bin/lib/run-tests-baseline-$_lib.sh"
 done
@@ -58,7 +60,7 @@ while [ "$#" -gt 0 ]; do
     --worktree) [ "$#" -ge 2 ] || die 2 "--worktree needs a value"; WT_ARG="$2"; shift 2 ;;
     --per-test-timeout) [ "$#" -ge 2 ] || die 2 "--per-test-timeout needs a value"; PER_TEST_TIMEOUT="$2"; PTT_EXPLICIT=1; shift 2 ;;
     --note) [ "$#" -ge 2 ] || die 2 "--note needs a value"; NOTE="$2"; HAS_NOTE=1; shift 2 ;;
-    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die 2 "unknown argument: $1" ;;
   esac
 done
@@ -118,7 +120,7 @@ for i in "${!TESTS[@]}"; do ledger_args+=("$i:${TESTS[$i]}"); done
 rtb_timeout_load_ledger "$ROOT" "$TMP_BASE" "${ledger_args[@]}"
 
 # shellcheck disable=SC2034  # BR_* are filled by the branch stage, RUN_REL/RUN_OLD by the ledger stage
-declare -a CLS=() DET=() RERUN=() NEWC=() NEWH=() BR_RES=() BR_END=() BR_NOREC=() BR_DECOY=() BR_TIMEOUT=() RUN_REL=() RUN_OLD=() ATT=()
+declare -a SCOPE=() SDIG=() SREASON=() CLS=() DET=() RERUN=() NEWC=() NEWH=() BR_RES=() BR_END=() BR_NOREC=() BR_DECOY=() BR_TIMEOUT=() RUN_REL=() RUN_OLD=() ATT=()
 # This checkout's registry: it normalizes names and gives each language's timeout cap (#3035)
 # before the branch stage records a timeout (the base launches its own tests).
 # shellcheck source=bin/lib/test-language-registry.sh
@@ -220,6 +222,8 @@ if [ "${#RERUN[@]}" -gt 0 ]; then
 fi
 rtb_live_base_apply
 [ -d "$LOGDIR" ] && printf 'run-tests-baseline: base-run logs: %s\n' "$LOGDIR" >&2
+# 6b. The diff scope of the rows no base comparison settles (#3093 S6): run-tests-baseline-scope.sh.
+rtb_scope_stage
 
 # 7. Hand the classification to the state side; it alone may complete run_tests. Its
 #    output goes to stderr so a refusal's reason reaches the user (stdout stays BASELINE lines).
@@ -228,8 +232,8 @@ CLS_FILE="$TMP_BASE/classification-$(date +%s)-$$.tsv"
 N_PRE=0 N_INH=0 N_BRK=0 N_UND=0 N_FV=0 N_NEW=0
 for i in "${!TESTS[@]}"; do
   rtb_live_obs_into "${TESTS[$i]}"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${TESTS[$i]}" "${CLS[i]}" "${DET[i]}" "${NEWC[i]:-0}" "${NEWH[i]:-[]}" \
-    "$RTB_LIVE_OBS_OUT" "${ATT[i]:-0}" >>"$CLS_FILE"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${TESTS[$i]}" "${CLS[i]}" "${DET[i]}" "${NEWC[i]:-0}" "${NEWH[i]:-[]}" \
+    "$RTB_LIVE_OBS_OUT" "${ATT[i]:-0}" "${SCOPE[i]:--}" "${SDIG[i]:--}" >>"$CLS_FILE"
   case "${CLS[i]}" in
     preexisting) N_PRE=$((N_PRE + 1)) ;;
     preexisting-inherited) N_INH=$((N_INH + 1)) ;;
@@ -252,8 +256,11 @@ for i in "${!TESTS[@]}"; do
   if [ "${NEWC[i]:-0}" -gt 0 ] 2>/dev/null; then
     printf 'BASELINE: %s %s %s new=%s head=%s\n' "${CLS[i]}" "${TESTS[$i]}" "${DET[i]}" "${NEWC[i]}" "${NEWH[i]}"
   else
-    printf 'BASELINE: %s %s %s\n' "${CLS[i]}" "${TESTS[$i]}" "${DET[i]}"
+    sfx=""
+    [ "${DET[i]}" != "exceeds-budget" ] || sfx="${RTB_TIMEOUT_EXCEEDS_SUFFIX[i]:-}"
+    printf 'BASELINE: %s %s %s%s\n' "${CLS[i]}" "${TESTS[$i]}" "${DET[i]}" "$sfx"
   fi
+  ! rtb_scope_routed "$i" || printf 'BASELINE-SCOPE: %s %s %s\n' "${TESTS[$i]}" "${SCOPE[i]:-undeterminable}" "${SREASON[i]:-}"
 done
 printf 'BASELINE_SUMMARY: preexisting=%s inherited=%s broken=%s undetermined=%s file_verdict=%s new_on_branch=%s\n' \
   "$N_PRE" "$N_INH" "$N_BRK" "$N_UND" "$N_FV" "$N_NEW"

@@ -69,7 +69,7 @@ RNT-10. If status is not `pass`, surface: `summary` / `failing_tests` / `log_tai
 - Always pass an explicit list or `--all` to `tests/run-all.sh`.
 - Empty selection on non-doc changes requires user confirmation; no silent `--all` fallback.
 - Do not reimplement the merge-base resolution chain inside this skill (SSOT: bin/resolve-merge-base.sh).
-- Recover a pre-existing failure only through `bin/run-tests-baseline` (its allow-list auto-accepts the unprovable causes), which alone completes run_tests for it; only rows the base could not observe pass by the user's `BASELINE_UNOBSERVED_ACCEPTED` approval, which the commit gate refuses once HEAD moves. Never substitute a session-wide OFF sentinel.
+- Recover a pre-existing failure only through `bin/run-tests-baseline` (its allow-list auto-accepts the unprovable causes), which alone completes run_tests for it; only block rows pass by the user's `RUN_TESTS_UNRUNNABLE_ACCEPTED` accept, which the commit gate refuses once their diff scope or digest changes. Never substitute a session-wide OFF sentinel.
 - A failure counts as pre-existing only when its failure lines match the base's; never argue a `new-case-failure-on-branch` away as pre-existing.
 - Fall back to sequential execution with `"lanes": 1` in the payload; `test_args` cannot carry `--lanes 1` (its `rel-path-arg[]` type rejects a leading `-`).
 - The worker derives `--deadline max(30, timeout_seconds − 5)`, so the suite folds itself up before the dispatcher's budget expires; a deadline abort, like a lane wait-cap abort (exit 4), prints no `RUN_CONTRACT:` line and surfaces as `status: fail`.

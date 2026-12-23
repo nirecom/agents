@@ -111,12 +111,14 @@ commit_all "$R" rename
 S="rn-ren-$$"
 run_with_timeout 30 node "$(np "$SEED_JS")" "$AGENTS_WIN" "$S" tests/bin/new-t.sh >/dev/null 2>&1 || fail "fixture: seed $S"
 rtb "$R" "$S"
-# #2956 S8: the rename itself counts as a test-file change, so the base failure is a file verdict (auto).
-ck "rename: exit 0 (file verdict via the old path)" 0 "$RTB_RC"
+# #2956 S8: the rename itself counts as a test-file change, so the base failure is a file verdict;
+# test-file-changed (rename-sourced included) blocks whatever its scope (#3093 S6).
+ck "rename: exit 1 (test-file-changed via the old path blocks)" 1 "$RTB_RC"
 present "rename: the old path ran at base" "$R.marks/old-at-base"
 has_line "rename: file-verdict line for the new path" "BASELINE: file-verdict-preexisting tests/bin/new-t.sh test-file-changed"
 has_line "rename: detail names the old path" "-via-rename:tests/bin/old-t.sh"
-ck "rename: completion_basis" "baseline-auto-accepted" "$(field "$S" completion_basis)"
+ck "rename: run_tests stays pending" "pending" "$(field "$S" status)"
+ck "rename: no completion_basis" "(absent)" "$(field "$S" completion_basis)"
 # decide corpus (2): the merge base side capture (old path) is bound to the new path via RUN_REL, and the comparison matches.
 # The corpus (1) _lib uses the same file name in both commits, so only this case covers the rename mapping.
 # An adl_expect match checks that the COMPARED line's path is new-t.sh and that decide's (class, detail) equals live.
@@ -168,7 +170,8 @@ git -C "$R" add -A
 S="rn-stg-$$"
 run_with_timeout 30 node "$(np "$SEED_JS")" "$AGENTS_WIN" "$S" tests/bin/new-t.sh >/dev/null 2>&1 || fail "fixture: seed $S"
 rtb "$R" "$S"
-ck "staged: exit 0 (preexisting via the old path)" 0 "$RTB_RC"
+# The rename is a test-file change (#2956 S8): a test-file-changed file verdict, which blocks (#3093 S6).
+ck "staged: exit 1 (test-file-changed via the old path blocks)" 1 "$RTB_RC"
 present "staged: the old path ran at base" "$R.marks/old-at-base"
 has_line "staged: detail names the old path" "-via-rename:tests/bin/old-t.sh"
 lacks_line "staged: not missing-at-base" "missing-at-base"
@@ -186,7 +189,7 @@ git -C "$R" add -A
 S="rn-stg2-$$"
 run_with_timeout 30 node "$(np "$SEED_JS")" "$AGENTS_WIN" "$S" tests/bin/new-t.sh >/dev/null 2>&1 || fail "fixture: seed $S"
 rtb "$R" "$S"
-ck "committed+staged: exit 0" 0 "$RTB_RC"
+ck "committed+staged: exit 1 (test-file-changed blocks, #3093 S6)" 1 "$RTB_RC"
 has_line "committed+staged: detail names the old path" "-via-rename:tests/bin/old-t.sh"
 case_end
 
