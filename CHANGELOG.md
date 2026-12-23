@@ -628,3 +628,7 @@ Changes: Fixed: `find-tests-for-source.sh --with-time` no longer takes minutes o
 ### FEATURE: PR #3330 (2026-12-23)
 Background: feat(#3328): revise QCD-KPI thresholds and ids, add daily series, tre...
 Changes: QCD-KPI: SOFT is now WARN, ids are renamed (for example Q1 is now D-OIS), and a WARN left broken for more than 7 days is shown as HARD. `.env` override names change accordingly, and unknown old names are warned.;QCD-KPI: new `bin/qcd-kpi backfill`, `trend` and `report` commands, spike detection, and a daily `/qcd-kpi-report` for PML2 (time: `QCD_KPI_REPORT_TIME`).
+
+### FEATURE: PR #3338 (2026-12-23)
+Background: fix(#3229): require a passing reproduction run before release (PR 2/n)
+Changes: A bug fix can be released only after its reproduction script exits 0 on the current code, or after you approve a waiver.;The release approval now shows how the reproduction run ended, including when you merge on the web.;On GitLab, an approved waiver is now written into the merge request description and accepted.
