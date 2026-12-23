@@ -632,3 +632,7 @@ Changes: QCD-KPI: SOFT is now WARN, ids are renamed (for example Q1 is now D-OIS
 ### FEATURE: PR #3338 (2026-12-23)
 Background: fix(#3229): require a passing reproduction run before release (PR 2/n)
 Changes: A bug fix can be released only after its reproduction script exits 0 on the current code, or after you approve a waiver.;The release approval now shows how the reproduction run ended, including when you merge on the web.;On GitLab, an approved waiver is now written into the merge request description and accepted.
+
+### FEATURE: PR #3336 (2026-12-24)
+Background: feat(#3093): judge exceeds-budget from recent measurements and accept block rows by diff scope
+Changes: A failing test that cannot be compared with the merge base is now auto-accepted only when your change does not reach it; otherwise you accept it with `WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED`, and the accept stays valid until the related diff changes. `WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED` is removed.
