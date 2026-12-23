@@ -142,6 +142,57 @@ for (const [name, entries, state, pending] of TABLE) {
 }
 caseEnd();
 
+// #2935: openBackgroundTasks(entries) -> the launches of the whole transcript that are still open; it never gives up.
+const open = (entries) => {
+  const fn = require(MOD).openBackgroundTasks;
+  assert.strictEqual(typeof fn, "function", "openBackgroundTasks is not exported");
+  const r = fn(entries);
+  assert.ok(Array.isArray(r), `not an array: ${JSON.stringify(r)}`);
+  return r.length;
+};
+const bash = (id, taskId) => launch(id, { stdout: "", stderr: "", interrupted: false, backgroundTaskId: taskId });
+// stopped(taskId, fails): a TaskStop call and its result, as the transcript records them.
+const stopped = (taskId, fails) => [A({ type: "tool_use", id: `toolu_stop_${taskId}`, name: "TaskStop", input: { task_id: taskId } }), {
+  type: "user",
+  message: { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_stop_${taskId}`, content: fails ? "<tool_use_error>not running</tool_use_error>" : "{}", ...(fails ? { is_error: true } : {}) }] },
+  toolUseResult: fails ? "Error: not running" : { message: `Successfully stopped task: ${taskId} (sleep 9)`, task_id: taskId, task_type: "local_bash", command: "sleep 9" },
+}];
+const LATER = [A(T("Started.")), U("another question"), A(T("The answer.")), U("one more")];
+const OPEN_TABLE = [
+  ["isAsync launch", [U("go"), launch("toolu_i", { isAsync: true, agentId: "a1" })], 1],
+  ["status async_launched launch", [U("go"), launch("toolu_s", { status: "async_launched", agentId: "a1" })], 1],
+  ["backgroundTaskId launch", [U("go"), bash("toolu_b", "b1")], 1],
+  ["a launch of an earlier turn", [...base(), ...LATER], 1],
+  ["two launches, neither reported", two, 2],
+  ["one of two reported", [...two, NOTE.queue("toolu_a", "a1")], 1],
+  ["the same launch recorded twice", [...base(), asyncAgent("toolu_bg1")], 1],
+  ["the same task-id with another tool-use-id completes it", [...base(), NOTE.queue("toolu_other", "a3d0001")], 0],
+  ["an unmatched notification is ignored", [...base(), NOTE.queue("toolu_ghost", "zzz")], 1],
+  ["a notification without any id is ignored", [...base(), raw(block("<status>completed</status>"))], 1],
+  ["a successful TaskStop of a Bash", [U("go"), bash("toolu_b", "b1"), ...LATER, ...stopped("b1")], 0],
+  ["a successful TaskStop of an agent", [...base(), ...stopped("a3d0001")], 0],
+  ["a TaskStop of another task", [...base(), ...stopped("b9")], 1],
+  ["a failed TaskStop", [...base(), ...stopped("a3d0001", true)], 1],
+  ["a TaskStop call without its result yet", [...base(), stopped("a3d0001")[0]], 1],
+  ["a notification quoted by the assistant", [...base(), A(T(noteText("toolu_bg1")))], 1],
+  ["a notification quoted in a user prompt", [...base(), U(noteText("toolu_bg1"))], 1],
+  ["a forked agent and an empty backgroundTaskId are no launches", [U("go"), launch("toolu_f", { status: "forked", agentId: "f" }), bash("toolu_e", "")], 0],
+  ["no launch", [U("hi"), A(T("Hello."))], 0],
+  ["no entries", [], 0],
+  ["malformed entries only", [null, undefined, 7, "text", {}, { type: "user" }, { type: "user", message: null }, { type: "queue-operation" }], 0],
+  ["malformed entries around a launch", [null, {}, ...base(), { type: "user", toolUseResult: null }, 3], 1],
+  ["not an array", null, 0],
+];
+for (const shape of Object.keys(NOTE)) {
+  OPEN_TABLE.push([`completed by tool-use-id, ${shape}`, [...base(), ...LATER, NOTE[shape]("toolu_bg1")], 0]);
+  OPEN_TABLE.push([`completed by task-id only, ${shape}`, [...base(), ...LATER, NOTE[shape](null)], 0]);
+}
+caseBegin("open-tasks-of-the-whole-transcript", "hooks/lib/background-wait.js");
+for (const [name, entries, count] of OPEN_TABLE) {
+  test(`openBackgroundTasks: ${name} -> ${count} open`, () => assert.strictEqual(open(entries), count, name));
+}
+caseEnd();
+
 caseBegin("idempotence", "hooks/lib/background-wait.js");
 test("idempotent: the same entries give the same verdict and the input is not mutated", () => {
   const entries = [...base(), A(T("waiting"))];

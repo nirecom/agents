@@ -178,11 +178,9 @@ reason, with a hint to run `bin/plan-sync-init`.
   provisioned, host mismatch, …), the local path is the presentation. After Allow the next skill
   follows in that same turn (`skills/_shared/confirm-plan.md` CPA-2/CPA-3; the Stop table:
   [settings/hooks.md](settings/hooks.md)). The writers of the line keep no record of it.
-  The VS Code UI does not show a PostToolUse hook's `systemMessage` (checked live), so
-  `pr-created-link.js` puts the `pr:` line (on failure the bare URL, with the reason on another
-  line) in `additionalContext` and asks the model to write it as its reply's last line, on a line
-  of its own; the model is not guaranteed to follow. Whether that UI shows a Stop hook's notice is
-  not checked.
+  The PR's `pr:` line comes only from `bin/pr-link`, once the release may be approved.
+  The VS Code UI does not show a PostToolUse hook's `systemMessage` (checked live); whether it shows
+  a Stop hook's notice is not checked.
 - **Breadcrumb `systemMessage`.** `show-plan-link.js` shows the user `[plan-file]` plus a
   `[plan-sync]` status line only when something needs attention: no URL for a reason other
   than the project-host verdict. A published plan or a held-back plan shows nothing extra.

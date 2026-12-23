@@ -91,7 +91,7 @@ if (require.main === module) {
   // #2935 S8: the confirm guard's continue outranks every block below; the whole supervisor state is
   // left as it was, so the deferred block fires on the first Stop after the presentation settles.
   try {
-    if (require("./lib/stop-block-priority").yieldsToPresentation(sessionId, input.cwd, input.last_assistant_message)) process.exit(0);
+    if (require("./lib/stop-block-priority").yieldsToPresentation(sessionId, input.cwd)) process.exit(0);
   } catch (_) { /* fail-open */ }
 
   let state = null;

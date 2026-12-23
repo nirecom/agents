@@ -54,8 +54,7 @@ CP-2. **Dispatch commit/push/PR to the `commit-push` worker** per `skills/_share
    On `up_to_date`, `pushed`, `pr_created`, or `pr_reused`: continue to CP-2b.
    On any other outcome: stop without completing `push_branch`.
 
-CP-2b. **Show the PR URL:** on `pr_created` or `pr_reused`, run `node "$AGENTS_MAIN_ROOT/bin/pr-link" --session "<session-id>"` and write its `pr:` line verbatim in this turn's final response — the worker's `gh pr create` runs out of this conversation, so `hooks/pr-created-link.js` shows nothing here.
-   Fail-open: a `pr-link: <reason>` line never blocks the flow; write `<pr_url>` instead.
+CP-2b. **Tell the PR number:** on `pr_created` or `pr_reused`, write `PR #<N>` only, never the PR URL — `/get-release-approval` shows the URL when the release is ready to approve.
 
 CP-2c. **Complete the step:** `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step push_branch --complete --next`, then follow its `ACTION`.
    Never merge here — the merge belongs to `/merge-to-main` after `/get-release-approval`.

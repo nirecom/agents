@@ -70,13 +70,13 @@ function main() {
   const sid = resolveSessionId({ sessionIdFromInput: input.session_id, transcriptPath: input.transcript_path });
   if (!sid) process.exit(0);
 
-  const pending = require("./lib/presentation-pending").pendingPresentation(sid, { cwd: input.cwd, deadline: judgeUntil, text: input.last_assistant_message });
+  const pending = require("./lib/presentation-pending").pendingPresentation(sid, { cwd: input.cwd, deadline: judgeUntil });
   const followUp = followUpReason(sid, input, workUntil);
   if (followUp) emitBlock(followUp);
   try { require("./lib/turn-marker").readAndDeleteTurnMarkers(sid); } catch (_) { /* swept on the next Stop */ }
 
   const ending = require("./stop-confirm-plan-guard/ending").endingOf({
-    sid, text: input.last_assistant_message, cwd: input.cwd, turnId: readTurnId(sid), active: input.stop_hook_active === true, deadline: workUntil,
+    sid, input, text: input.last_assistant_message, cwd: input.cwd, turnId: readTurnId(sid), active: input.stop_hook_active === true, deadline: workUntil,
   }, pending);
   if (ending.kind === "continue") emitBlock(ending.reason);
   if (ending.kind === "notice") {

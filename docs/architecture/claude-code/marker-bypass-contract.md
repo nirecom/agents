@@ -50,7 +50,6 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/block-capture-echo.js` | PreToolUse | **No** | **No** |
 | `hooks/check-japanese-in-docs.js` | PreToolUse | **No** | **No** |
 | `hooks/confirm-checkpoint.js` (per check: the pre-confirm audit, presentation-state, `USER_VERIFIED` PR-head and `USER_VERIFIED` reproduction-result checks honor WORKFLOW_OFF only; the size and standalone-echo checks honor neither) | PreToolUse | Partial (all but size and standalone echo) | **No** |
-| `hooks/pr-created-link.js` | PostToolUse | **No** | **No** |
 | `hooks/gate-plan-skill-advance.js` | PreToolUse | **No** | **No** |
 | `hooks/deny-llm-pm-command.js` | PreToolUse | **No** | **No** |
 | `hooks/block-send-user-file.js` | PreToolUse | **No** | **No** |

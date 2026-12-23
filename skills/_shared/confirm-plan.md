@@ -19,8 +19,8 @@ When this environment can publish the plan but the line has no URL, publish it f
 In a turn that did not write the plan, run `node "$AGENTS_MAIN_ROOT/bin/plan-link" --step <step>` in that turn and write its output as-is; never copy a line from an earlier turn.
 Never hand the plan over with `SendUserFile`.
 Never copy the blob URL into a PR body, `history.md`, `CHANGELOG.md`, or a public issue — the plan repo is private; leak guard: `docs/architecture/claude-code/plan-sync.md`.
-While a ready stage waits for approval, a turn that does not show the plan's present version gets one `[confirm-plan] continue:` prompt with the line to write.
-A turn that shows it gets one `[confirm-plan] continue:` prompt for the CONFIRM echo alone; any later edit of the plan makes the line out of date.
+While a reviewed plan waits for approval, a turn that does not show its present version, or whose audit is not settled, gets one `[confirm-plan] continue:` prompt with the next step.
+A turn that shows it with the audit settled gets one `[confirm-plan] continue:` prompt for the CONFIRM echo alone; any later edit of the plan makes the line out of date.
 When a prompt did not help or the state cannot be judged, the user gets a notice with the line instead, and `confirm-checkpoint.js` denies an echo no prompt asked for.
 
 **CPA-3 — Gate check (`next-step --gate`).**
@@ -37,7 +37,7 @@ Never interpret ON/OFF yourself, and never read `GATE_ACTION` as a different val
   - CONFIRM echo (fallback): when no prompt came, let the turn close and wait for the user's reply; on a change request, revise and loop back to CPA-1, otherwise present the plan again and close the turn.
   - Under `WORKFLOW_OFF` no prompt comes: echo after the user's reply.
   - Denied echo: do what the deny reason says, then close the turn; echo again only on the next `[confirm-plan] continue:` prompt that asks for it.
-  - Next response: **Allow** → run the caller's completion, then co-emit the caller's next tool_use (Skill or Bash) in the same turn; **Deny** → the turn stops, so wait for the user's revision instructions.
+  - Next response: **Allow** → run the caller's completion, then co-emit the caller's next tool_use (Skill or Bash) in the same turn; **Deny** → answer the user's comment (on a change request, revise and loop back to CPA-1) and end the turn; do not echo until the `Stop` hook asks for it.
   - When the Allow's result carries `acceptance NOT recorded`, relay that line to the user.
   - `confirm-checkpoint.js` (PreToolUse) surfaces the dialog; `stop-confirm-plan-guard.js` (Stop, Layer 2) blocks the turn when no stage-valid follow-up comes after the Allowed echo's result in that same turn.
 - `present-and-stop` (detail only): follow `GATE_HINT` — present, then end the turn without the completion sentinel or `--advance`.

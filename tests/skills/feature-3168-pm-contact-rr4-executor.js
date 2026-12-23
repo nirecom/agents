@@ -99,8 +99,7 @@ test("3222 T4: PPC-2 judges presence by bin/find-peer --session <owner session_i
 });
 caseEnd();
 
-// #3225 decisions 12-13: RR-6 says what to do when HEAD changes after the PM's OK (re-issue the sentinel first, request
-// a new round from RR-2 only when the gate blocks), and its cap counts only the rounds not ended by the PM's OK.
+// #3225 decision 13: RR-6's cap counts only the rounds not ended by the PM's OK.
 function rrLines(n) {
   const sec = section(read(CONTACT_MD), /^## Review request: no answer and findings\s*$/) || "";
   const lines = sec.split(/\r?\n/);
@@ -108,19 +107,7 @@ function rrLines(n) {
   const j = lines.findIndex((l, k) => k > i && /^- \*\*RR-\d+\.\*\*/.test(l));
   return i < 0 ? [] : lines.slice(i, j < 0 ? lines.length : j);
 }
-const sentences = (text) => text.split(/(?<=[.;])\s+/);
-caseBegin("3225-contact-rr6-change-after-ok", "skills/_shared/pm-pre-pr-contact.md");
-test("3225: RR-6 has HEAD changed after the PM's OK re-issue the sentinel first, then request a new round from RR-2 if blocked", () => {
-  const text = rrLines(6).join(" ");
-  assert.ok(text, "no RR-6 bullet");
-  const s = sentences(text).filter((x) => /\bOK\b/.test(x) && /HEAD/.test(x));
-  assert.ok(s.length > 0, `RR-6 covers HEAD changing after the PM's OK: ${text}`);
-  const at = (re) => text.search(re);
-  const reissue = at(/(re-?issue|issue .* again)[^.]*(sentinel|WORKFLOW_USER_VERIFIED)|(sentinel|WORKFLOW_USER_VERIFIED)[^.]*again/i);
-  assert.ok(reissue >= 0, `RR-6 says to re-issue the sentinel: ${text}`);
-  const blocked = text.slice(reissue).search(/block[^.;]*RR-2|RR-2[^.;]*block/i);
-  assert.ok(blocked >= 0, `after the re-issue, a block leads to a new round from RR-2: ${text}`);
-});
+caseBegin("3225-contact-rr6-cap-count", "skills/_shared/pm-pre-pr-contact.md");
 test("3225: RR-6's cap counts only the rounds not ended by the PM's OK", () => {
   const text = rrLines(6).join(" ");
   assert.ok(/\bcap\b/i.test(text), `RR-6 names the cap: ${text}`);

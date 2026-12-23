@@ -32,5 +32,5 @@ On `push_failed` or `conflict`: surface summary + artifact_path, record blocked,
 On `this_pr_open`: the summary states what is already pushed; surface it verbatim (it lists the exits per key), record blocked, and stop without completing `<STEP>`.
 On `bootstrap_pending` (the remote has no default branch): nothing was pushed; record blocked; the caller's own step decides what follows.
 On `pushed` (no PR — direct path or a non-GitHub/GitLab remote): report the branch and record landed.
-On `pr_created` or `pr_reused`: extract the PR URL from the summary and record landed.
+On `pr_created` or `pr_reused`: take the PR number from the summary, never write the PR URL in the reply, and record landed.
 On `up_to_date` (nothing staged, nothing unpushed): treat as success — report it and record landed.

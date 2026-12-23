@@ -96,14 +96,6 @@ function emitContext(lines, ctx) {
 
 const lineOf = (head) => require("../lib/pr-link").prLine(head.url, head.number, head.headSha);
 
-// settledElsewhere(sid, cwd) -> whether workflow-gate.js lets the echo through; its own refusal
-// carries the reason, so this hook stays silent and keeps the state for the echo after it.
-function settledElsewhere(sid, cwd) {
-  const { action } = require("../workflow-gate/user-verified-audit").judgeUserVerifiedAudit(sid, cwd);
-  if (action !== "approve" && action !== "none") return false;
-  return require("../workflow-gate/user-verified-pm-review").checkUserVerifiedPmReview(sid, cwd).ok === true;
-}
-
 // reproductionOf(sid) -> the result to show beside the dialog; without a session judge() denies on its own.
 function reproductionOf(sid) {
   if (!sid) return { kind: "not-required", line: "", why: "" };
@@ -129,14 +121,14 @@ function judge(sid, cwd, result) {
   const head = require("../lib/pr-link").readHead(cwd);
   if (require("../lib/presentation-pending").isSuspended(sid)) return { head: head.ok ? head : null };
   if (!head.ok) return { cause: "unverifiable-head", shown: { reason: head.reason } };
-  const shown = { line: lineOf(head) };
   const gate = require("./dialog-gate");
   const unasked = gate.presentedCause(sid, MEMBER, head.headSha);
-  if (unasked) return { cause: unasked, shown };
-  if (!settledElsewhere(sid, cwd)) return { silent: true };
+  if (unasked) return { cause: unasked };
+  // workflow-gate.js refuses this echo with the reason; staying silent keeps the state for the next echo.
+  if (!require("../workflow-gate/release-readiness").judgeReleaseReadiness(sid, cwd).ready) return { silent: true };
   if (result && result.kind === "unreadable") return { cause: UNREADABLE };
   const cause = gate.enterDialog(sid, MEMBER, head.headSha);
-  return cause ? { cause, shown } : { head };
+  return cause ? { cause } : { head };
 }
 
 // handleUserVerified({input, sid}) -> never returns: writes the dialog context or the deny and exits.

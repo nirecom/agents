@@ -36,7 +36,7 @@ Cause labels are unified in the module; no caller invents its own. The
 | TR2 | `outline` confirm gate, before CONFIRM | `pre-confirm:outline` | pre-confirm | intent.md + outline.md | `intent-outline` |
 | TR3 | `detail` confirm gate, before CONFIRM | `pre-confirm:detail` | pre-confirm | intent.md + outline.md + detail.md | `outline-detail`, `declared-files-snapshot` |
 | TR4 | `write_code` complete | `step-complete:write_code` | edge | diff (`input_version`) | `detail-code`, `scope-drift`, `systemic-risk` |
-| TR5 | `USER_VERIFIED` issue attempt | `step-complete:user_verification` | edge | diff (`input_version`) | `recurrence-patterns` (+ on re-audit, TR4's sub-checks) |
+| TR5 | `bin/pr-link` call before the PR is shown, or `USER_VERIFIED` issue attempt | `step-complete:user_verification` | edge | diff (`input_version`) | `recurrence-patterns` (+ on re-audit, TR4's sub-checks) |
 | TR6 | `cumulative_severity` = error | `severity-threshold:error` | level | diff (`input_version`) | all sub-checks |
 
 TR4–TR5 are **edge** triggers: they fire once on the "incomplete → complete"
@@ -268,8 +268,10 @@ mismatch.
 
 ## TR5 — the user-verification hold
 
-TR5 arms once per `USER_VERIFIED` issue attempt and runs two stages before the
-sentinel is allowed.
+TR5 is judged at each `bin/pr-link` call and at each `USER_VERIFIED` issue attempt,
+in two stages, and either one arms the run it needs. `bin/pr-link` comes first and
+withholds the PR URL until the audit settles, so the approval dialog follows the URL
+with no audit in between (#2935); the sentinel check stays for a change made after that.
 
 **Stage 1 — unresolved-BLOCK hold.** Reads the last terminal run:
 

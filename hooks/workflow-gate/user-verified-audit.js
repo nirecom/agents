@@ -117,7 +117,7 @@ function armReason(armResult, ctx = {}) {
     lines.push(`It inherits the sub-checks of the deferred run ${safeRunId(r.superseded_run_id)}, which is superseded.`);
   }
   if (ctx.unsettled) lines.push(`It was armed because ${describeUnsettled(ctx.unsettled)}`);
-  lines.push("Run agents/supervisor-audit.md as a subagent, then re-issue the sentinel.");
+  lines.push("Run agents/supervisor-audit.md as a subagent, then run bin/pr-link again.");
   const tr5Run = ctx.tr5Run;
   if (ctx.nullKey && tr5Run && ACCEPTABLE_VERDICTS.includes(tr5Run.verdict)) {
     lines.push(`The freshness key is null, so every unaccepted ${tr5Run.verdict} verdict re-arms this audit.`,
@@ -286,6 +286,7 @@ function checkUserVerifiedAudit(sessionId, hookCwd, opts = {}) {
 module.exports = {
   checkUserVerifiedAudit,
   judgeUserVerifiedAudit,
+  launchAudit,
   snapshotStale,
   armJudgmentSet,
   coveredSetSettled,

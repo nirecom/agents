@@ -146,7 +146,7 @@ function describeUnsettled(unsettled) {
   const phase = safePhase(u.phase);
   const head = `a newer audit run (${id || "unknown"}, ${phase}) has no verdict yet, ` +
     "so changes since the TR5 verdict cannot be ruled out (fail-closed).";
-  if (phase === "frozen") return `${head} Re-issue the USER_VERIFIED sentinel to arm a fresh audit.`;
+  if (phase === "frozen") return `${head} Run bin/pr-link again to arm a fresh audit.`;
   return `${head} Run agents/supervisor-audit.md for ${id || "that run"}, then retry.`;
 }
 
@@ -176,7 +176,7 @@ function describeNullFreshnessRefusal(result) {
       return `${prefix} and the TR5 run recorded no per-artifact hashes to compare (fail-closed).`;
     case REFUSAL.NO_TRIGGER_KEY:
       return `${prefix} and the TR5 run recorded no trigger key to compare the code diff against (fail-closed).\n` +
-        "Make the code diff computable (a merge base, a full clone), then re-issue the USER_VERIFIED sentinel to arm a fresh audit.";
+        "Make the code diff computable (a merge base, a full clone), then run bin/pr-link again to arm a fresh audit.";
     case REFUSAL.NO_ARTIFACT_COMPARAND:
       return `${prefix} and every plan artifact is absent, so nothing is left to prove the inputs unchanged ` +
         "since the TR5 verdict; create the plan artifacts or make the code diff computable (fail-closed).";

@@ -1,7 +1,7 @@
 "use strict";
 // hooks/lib/presentation-state.js — how far the presentation of one member has come in one session:
 // one file per member holding {version, turnId, stage}. Within one version and one turn the stage
-// only moves forward; a new version or a new turn may start anywhere.
+// only moves forward, except out of dialog-reached; a new version or a new turn may start anywhere.
 
 const fs = require("fs");
 const path = require("path");
@@ -87,7 +87,8 @@ function advance(sid, member, next, opts) {
       const cur = readState(sid, member);
       if (cur.kind === "broken") return "failed";
       const s = cur.state;
-      if (s && s.version === next.version && s.turnId === next.turnId && ORDER.indexOf(s.stage) >= ORDER.indexOf(next.stage)) return "already";
+      const ahead = s && ORDER.indexOf(s.stage) > ORDER.indexOf(next.stage) && s.stage !== STAGES.DIALOG_REACHED;
+      if (s && s.version === next.version && s.turnId === next.turnId && (s.stage === next.stage || ahead)) return "already";
       const body = { version: next.version, turnId: next.turnId, stage: next.stage };
       return writeAtomic(file, body, until) ? "advanced" : "failed";
     });

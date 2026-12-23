@@ -28,12 +28,6 @@ function sentinelReason(member) {
     `${subjectOf(member)} is shown, and the same text written in your reply does not open the approval dialog.`);
 }
 
-// auditGateReason(member) -> the continue for a plan line shown before its pre-confirm audit ran.
-function auditGateReason(member) {
-  return withConvLang(`[confirm-plan] continue: ${subjectOf(member)} is shown, but its pre-confirm audit has not run — ` +
-    `run ${NEXT_STEP_GATE_COMMAND} and follow its GATE_ACTION; the approval echo is asked for after the audit admits the plan.`);
-}
-
 // republishText(member, reason) -> how to get a URL line for a plan whose line cannot be built now.
 function republishText(member, reason) {
   const why = PL.REASON_TEXT[reason] || "its link could not be resolved";
@@ -42,14 +36,19 @@ function republishText(member, reason) {
 
 // showLineText(member, {line, reason}) -> what the model has to do to show the present version.
 function showLineText(member, { line, reason }) {
-  if (!isPlan(member)) return `run ${PR_LINK_COMMAND} and write its line as-is in the reply`;
+  if (!isPlan(member)) return `run ${PR_LINK_COMMAND} and follow its output: write its \`pr:\` line as-is in the reply, or do what its reason says`;
   return line ? `write this line as-is in the reply: ${line}` : republishText(member, reason);
 }
 
-// showAgainReason(pending, shown) -> the continue for a turn that does not show the present version.
+// showAgainReason(pending, shown) -> the continue for a turn that ends before the present version is shown
+// and ready: go on with the member's own procedure from where it stands.
 function showAgainReason(pending, shown) {
-  return withConvLang(`[confirm-plan] continue: ${subjectOf(pending.member)} waits for approval, but this reply does not show its present version — ` +
-    `${showLineText(pending.member, shown)};${CLOSE_TURN}.`);
+  const { member } = pending;
+  const steps = isPlan(member)
+    ? `if the plan is still being written or reviewed, go on with that; once it is reviewed, run ${NEXT_STEP_GATE_COMMAND} and follow its GATE_ACTION. To show the plan, ${showLineText(member, shown)}`
+    : `go on with the /get-release-approval procedure from where it stands; when it reaches ${PR_LINK_COMMAND}, follow that command's output`;
+  return withConvLang(`[confirm-plan] continue: ${subjectOf(member)} waits for approval, but its present version is not both shown and ready — ` +
+    `${steps}. With something to wait for, write what is awaited and end the turn; otherwise show the line, ${CLOSE_TURN}.`);
 }
 
 const DENIED_WHY = Object.freeze({
@@ -60,13 +59,12 @@ const DENIED_WHY = Object.freeze({
 // echoDeniedReason(member, cause, shown) -> the refusal of an approval echo, with the way to the dialog.
 function echoDeniedReason(member, cause, shown) {
   const head = `[confirm-plan] ${sentinelOf(member)} denied (${cause}): ${DENIED_WHY[cause] || "it could not be verified"}`;
-  const line = shown.line ? `: ${shown.line}` : "";
   if (cause === "dialog-reached") {
-    return withConvLang(`${head} — wait for the user's reply. To open it again in a later turn, show the line and end the turn${line}`);
+    const line = shown.line ? ` The present line: ${shown.line}` : "";
+    return withConvLang(`${head} — answer the user's comment if there is one, and end the turn without the approval echo; the Stop hook moves the approval on from there.${line}`);
   }
   const why = !isPlan(member) && shown.reason ? ` (${shown.reason})` : "";
-  const show = shown.line ? `write this line as-is in the reply${line}` : showLineText(member, shown);
-  return withConvLang(`${head}${why} — ${show}; ${CLOSE_TURN}.`);
+  return withConvLang(`${head}${why} — ${showLineText(member, shown)}; ${CLOSE_TURN}.`);
 }
 
 // waitingNotice(pending, shown, why) -> the systemMessage for an approval that stands still.
@@ -79,4 +77,4 @@ function waitingNotice(pending, shown, why) {
     `Reply to let the session go on.${line}`);
 }
 
-module.exports = { presentPlanLine, sentinelReason, auditGateReason, showAgainReason, echoDeniedReason, waitingNotice };
+module.exports = { presentPlanLine, sentinelReason, showAgainReason, echoDeniedReason, waitingNotice };
