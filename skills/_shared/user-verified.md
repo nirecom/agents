@@ -62,9 +62,8 @@ Echo the sentinel only after that continue (under `WORKFLOW_OFF`, after the user
 
     echo "<<WORKFLOW_USER_VERIFIED: {reason}>>"
 
-The `: <reason>` is mandatory — describe what the user is approving
-(e.g. `"PR #314 — approving merge to main"`). Set the Bash `description` to the
-same sentence so the permission dialog shows it.
+The `: <reason>` is mandatory — describe what the user is approving; `/get-release-approval` GA-3 owns its format.
+Set the Bash `description` to the same sentence, PR URL included, so the permission dialog shows it.
 
 `hooks/confirm-checkpoint.js` denies the echo when the local HEAD and the PR head differ, or the PR head changed after it was shown: push or pull, then present again with `bin/pr-link`.
 It also denies with `reproduction-unreadable` when a bug fix has no result to show: follow the exits the denial names.
