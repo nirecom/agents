@@ -636,3 +636,7 @@ Changes: A bug fix can be released only after its reproduction script exits 0 on
 ### FEATURE: PR #3336 (2026-12-24)
 Background: feat(#3093): judge exceeds-budget from recent measurements and accept block rows by diff scope
 Changes: A failing test that cannot be compared with the merge base is now auto-accepted only when your change does not reach it; otherwise you accept it with `WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED`, and the accept stays valid until the related diff changes. `WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED` is removed.
+
+### FEATURE: PR #3339 (2026-12-24)
+Background: fix(#2935): open the approval dialog right after the URL, and again after a rejection
+Changes: Fixed: the release approval dialog no longer opens without the PR URL above it; the URL is shown only once the PM review and the audit have finished, and the dialog follows directly.;Changed: when you reject an approval dialog with a comment, the dialog opens again right after the answer, so you no longer have to type a reply first.;Changed: the release approval dialog shows the full PR URL instead of only the PR number.
