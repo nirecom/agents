@@ -4,7 +4,8 @@
 // name in every depth-1 directory of every root. The launch folder's own directory is
 // classified in full on every run. When any root lacks a trusted stamp or is past its
 // full-scan interval, every root takes the ordinary full walk together, so grouping always
-// spans roots. Verdicts and the acting half are shared with the full pass.
+// spans roots. Verdicts and the acting half are shared with the full pass. Both walks leave
+// out temp-derived depth-1 directories other than the launch folder's.
 'use strict';
 
 const fs = require('fs');
@@ -13,6 +14,7 @@ const path = require('path');
 const { caseFoldPath, realPathKey } = require('../primitives');
 const { SESSION_FILE_PATTERN, planPruneRoots, planGroups, classifySessionFile } = require('../prune');
 const { executePrunePlan } = require('./execute');
+const { tempDirSkip } = require('./temp-project-dirs');
 const stamp = require('./stamp');
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -39,8 +41,8 @@ function launchDirName(launchFolder) {
   }
 }
 
-// Depth-1 directories of root: [{ name, dir, root, mtimeMs }]; a read failure is a scan error.
-function listTopDirs(root, scanErrors) {
+// Depth-1 directories of root not skipped: [{ name, dir, root, mtimeMs }]; a read failure is a scan error.
+function listTopDirs(root, skip, scanErrors) {
   let dirents;
   try {
     dirents = fs.readdirSync(root, { withFileTypes: true });
@@ -50,7 +52,7 @@ function listTopDirs(root, scanErrors) {
   }
   const dirs = [];
   for (const d of dirents) {
-    if (!d.isDirectory() || d.isSymbolicLink()) continue;
+    if (!d.isDirectory() || d.isSymbolicLink() || skip(d.name)) continue;
     const dir = path.join(root, d.name);
     try {
       dirs.push({ name: d.name, dir, root, mtimeMs: fs.lstatSync(dir).mtimeMs });
@@ -126,8 +128,9 @@ function findCopies(dirs, names, scanErrors) {
 function planIncremental(entries, launchName, acc) {
   const allDirs = [];
   const fresh = [];
+  const skip = tempDirSkip(launchName);
   for (const { root, baseMs } of entries) {
-    for (const d of listTopDirs(root, acc.scanErrors)) {
+    for (const d of listTopDirs(root, skip, acc.scanErrors)) {
       allDirs.push(d);
       const isLaunch = launchName !== null && d.name.toLowerCase() === launchName;
       if (isLaunch) acc.launchFound = true;
@@ -174,12 +177,12 @@ function runIncremental(options) {
     entries.push({ root, baseMs: entry ? entry.baseMs : 0, fullScanMs: entry ? entry.fullScanMs : 0 });
   }
   let planned;
+  const launchName = launchDirName(options.launchFolder);
   if (fullReason) {
-    planned = planPruneRoots({ roots: options.roots });
+    planned = planPruneRoots({ roots: options.roots, launchName });
     acc.scanErrors.push(...planned.scanErrors);
     acc.scanned = planned.scanned;
   } else {
-    const launchName = options.launchFolder ? launchDirName(options.launchFolder) : null;
     planned = planIncremental(entries, launchName, acc);
   }
   const updates = entries.map((e) => ({ root: e.root, baseMs: now - BASE_MARGIN_MS, fullScanMs: fullReason ? now : e.fullScanMs }));
