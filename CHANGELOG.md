@@ -640,3 +640,7 @@ Changes: A failing test that cannot be compared with the merge base is now auto-
 ### FEATURE: PR #3339 (2026-12-24)
 Background: fix(#2935): open the approval dialog right after the URL, and again after a rejection
 Changes: Fixed: the release approval dialog no longer opens without the PR URL above it; the URL is shown only once the PM review and the audit have finished, and the dialog follows directly.;Changed: when you reject an approval dialog with a comment, the dialog opens again right after the answer, so you no longer have to type a reply first.;Changed: the release approval dialog shows the full PR URL instead of only the PR number.
+
+### FEATURE: PR #3340 (2026-12-24)
+Background: fix(#2826, #2567): avoid ENOBUFS and false partial in worktree-copy
+Changes: Fixed: creating a worktree in a repository with many ignored files now copies `.env` and other included files instead of failing with ENOBUFS.;Fixed: the worktree copy no longer reports `partial` just because `.worktree-backup/` or nested worktrees were skipped.
