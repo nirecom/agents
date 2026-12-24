@@ -1,23 +1,32 @@
 #!/usr/bin/env node
-// bin/pr-link --session <sid> [--cwd <dir>]
-// Prints the release PR's URL line `pr: <url> (#<N> <headSha7>)` (hooks/lib/pr-link.js presentPr).
-// The model closes the GA-3 turn on that line. One forge read for the PR head.
-// Exit: always 0. On any failure (no session id, no open PR, a forge failure) it prints one reason
-// line instead of the URL line, so a dispatcher step never aborts on it.
+// bin/pr-link --session <sid> [--cwd <dir>] [--restart-audit]
+// The only place that shows the release PR's URL before its approval: prints the line
+// `pr: <url> (#<N> <headSha7>)` once the PM review and the TR5 audit are settled. Until then, and on any
+// failure, it prints `pr-link: <reason and next action>` with no URL. A missing audit run is launched here;
+// --restart-audit replaces a run whose subagent is gone. A suspended workflow gets the line unchecked.
+// Exit: always 0, so a dispatcher step never aborts on it.
 "use strict";
 const path = require("path");
 
-function reason(msg) {
-  process.stdout.write(`pr-link: ${msg}\n`);
+const USAGE = "usage: pr-link --session <sid> [--cwd <dir>] [--restart-audit]";
+const hook = (rel) => require(path.join(__dirname, "..", "hooks", rel));
+
+function finish(line) {
+  process.stdout.write(`${line}\n`);
   process.exit(0);
 }
+const reason = (msg) => finish(`pr-link: ${msg}`);
 
 function parseArgs(argv) {
   const out = {};
   const keys = { "--session": "session", "--cwd": "cwd" };
   for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--restart-audit") {
+      out.restartAudit = true;
+      continue;
+    }
     const key = Object.prototype.hasOwnProperty.call(keys, argv[i]) ? keys[argv[i]] : null;
-    if (!key) reason("unknown argument (usage: pr-link --session <sid> [--cwd <dir>])");
+    if (!key) reason(`unknown argument (${USAGE})`);
     if (i + 1 >= argv.length || argv[i + 1].startsWith("--")) {
       out[key] = "";
       continue;
@@ -27,14 +36,37 @@ function parseArgs(argv) {
   return out;
 }
 
-let result;
-try {
-  const args = parseArgs(process.argv.slice(2));
-  const { presentPr } = require(path.join(__dirname, "..", "hooks", "lib", "pr-link.js"));
-  result = presentPr({ sid: args.session || "", cwd: args.cwd });
-} catch (_) {
-  result = { ok: false, reason: "the PR could not be presented" };
+const shellWord = (s) => `'${s.replace(/'/g, "'\\''")}'`;
+
+// auditReason(sid, audit, args) -> the next action for an unsettled audit; launches the run it needs.
+function auditReason(sid, audit, { cwd, restartAudit }) {
+  const A = hook("workflow-gate/user-verified-audit");
+  if (audit.action !== "arm") return audit.reason || A.gateFailedReason();
+  if (audit.openRun && !restartAudit) {
+    const cwdArg = cwd ? ` --cwd ${shellWord(cwd)}` : "";
+    return "the user_verification (TR5) audit has a run without a verdict. If its supervisor-audit subagent is running, " +
+      `end the turn and wait for it; if not, run bin/pr-link --session ${sid}${cwdArg} --restart-audit.`;
+  }
+  const launched = A.launchAudit({ ...audit, unsettled: audit.openRun });
+  return A.armReason(launched, { tr5Run: audit.tr5Run, nullKey: audit.nullKey, unsettled: audit.openRun });
 }
-if (!result.ok) reason(result.reason);
-process.stdout.write(`${result.line}\n`);
-process.exit(0);
+
+function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const { isUuid, presentPr } = hook("lib/pr-link");
+  const sid = args.session || "";
+  if (isUuid(sid) && !hook("lib/presentation-pending").isSuspended(sid)) {
+    const cwd = hook("lib/branch-diff").toWindowsPath(hook("lib/resolve-cwd").resolveInputCwd(args.cwd));
+    const judged = hook("workflow-gate/release-readiness").judgeReleaseReadiness(sid, cwd);
+    if (!judged.ready) reason(judged.reason || auditReason(sid, judged.audit, args));
+  }
+  const pr = presentPr({ sid, cwd: args.cwd });
+  if (!pr.ok) reason(pr.reason);
+  finish(pr.line);
+}
+
+try {
+  main();
+} catch (_) {
+  reason("the PR could not be presented");
+}

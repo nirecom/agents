@@ -15,6 +15,7 @@ const path = require("node:path");
 const restore = isolate();
 const X = require("../lib/approval-scene-fixture");
 const J = require("../lib/approval-scene-judge");
+const B = require("../lib/approval-scene-background");
 const JV = require("./feature-2461-jev/fixture");
 const mock = JV.startMock(path.join(X.PS.TMP, "jev-mock"));
 const { OTHERS, nextStep, sceneFor } = X.rivals(JV, mock);
@@ -46,13 +47,13 @@ caseEnd();
 // made, does not yield.
 caseBegin("T22-the-others-yield-only-while-the-confirm-guard-speaks", "hooks/lib/stop-block-priority.js");
 for (const [name, env] of Object.entries(OTHERS)) {
-  test(`T22 pr control: the PR line was not shown yet -> the supervisor and ${name} both block`, async () => {
+  test(`T22 pr: the PR line was not shown yet, the supervisor and ${name} block the same Stop -> the confirm guard's block alone`, async () => {
     const s = sceneFor("pr", name);
     X.armAlert(s);
     const r = await X.stopAll(s, "The PR is open. Shall I go on?", env(s));
-    J.quiet(r.confirm, "T22 control confirm");
-    assert.ok(J.blocked(r.supervisor), `T22 control: the supervisor blocks; ${J.show(r.supervisor)}`);
-    assert.ok(J.blocked(r.c4), `T22 control: ${name} blocks; ${J.show(r.c4)}`);
+    B.goesOn(s, r.confirm, "T22 not shown confirm");
+    J.quiet(r.supervisor, "T22 not shown supervisor");
+    J.quiet(r.c4, `T22 not shown ${name}`);
   });
 }
 test("T22 outline: judging the plan's audit throws -> a notice, and the supervisor and C4 still block", async () => {

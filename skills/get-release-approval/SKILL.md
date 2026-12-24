@@ -34,9 +34,9 @@ GA-2. **Preflight:** run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/sc
 
 GA-3. **Present the PR, then emit the sentinel** per `skills/_shared/user-verified.md` "Protocol": end the turn on the `bin/pr-link` line, and echo the sentinel as its own Bash call when that Protocol allows it.
    On the direct path (no PR) skip the presentation and emit directly.
-   Reason on the pull_request path: `PR #<PR_NUMBER> — approving merge to main` (or `PR #<PR_NUMBER> merged via web UI` for `merged_on_web`).
+   Reason on the pull_request path: `<PR_URL> — approving merge to main` (or `<PR_URL> merged via web UI` for `merged_on_web`); `<PR_URL>` is the full URL of the `pr:` line, never the number alone.
    Reason on the direct path: a one-line summary of what will be committed and pushed.
-   Deny → stop; do not retry.
+   Deny → answer the user's comment and end the turn; do not echo until the `Stop` hook asks for it.
 
 ## Web-merge wait
 
@@ -52,5 +52,5 @@ GA-4. **Continue:** after a web merge, run `node "$AGENTS_MAIN_ROOT/bin/pm-notif
 
 - Emit the sentinel at most once per approval, and never before the preflight returns `ok` or `merged_on_web`.
 - Never merge, push, or commit here — `/merge-to-main` performs the delivery operation.
-- Never emit on a blocked preflight, on Deny, or while waiting for CI.
+- Never emit on a blocked preflight or while waiting for CI; after Deny, emit only when the `Stop` hook asks for it.
 - Never emit on the web-merge channel (`web_merge_*`): the human's merge on the web is the approval.

@@ -34,7 +34,13 @@ test("C6 layer2", () => noNewFailures(F.failureCount, () => F.run("C6 layer2", (
   for (const stage of ["intent", "outline", "detail"]) {
     const h = C.HARD[stage];
     const ok = C.stop(C.session(stage, h), C.layer2Transcript(stage));
-    F.check(`${stage}: control: plan at HARD with the follow-up stops quietly`, C.quiet(ok), ok.raw);
+    // Only clarify_intent is awaited here, and its plan has no settled audit: that turn goes on with the procedure (#2935).
+    if (stage === "intent") {
+      F.check("intent: control: plan at HARD goes on with the procedure, with no size reason",
+        C.blockedWith(ok, "[confirm-plan] continue:") && !/plan-size|\bHARD\b/.test(ok.reason), ok.raw);
+    } else {
+      F.check(`${stage}: control: plan at HARD with the follow-up stops quietly`, C.quiet(ok), ok.raw);
+    }
     const sid = C.session(stage, h + 1);
     const r = C.stop(sid, C.layer2Transcript(stage));
     F.check(`${stage}: plan at HARD+1 blocks with the plan-size reason`,

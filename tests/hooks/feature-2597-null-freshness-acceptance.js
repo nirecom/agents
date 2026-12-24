@@ -181,7 +181,7 @@ test("P-A1c: code side + an accepted WARN / BLOCK with no stored trigger key -> 
       if (expected === "NO_TRIGGER_KEY") {
         const msg = describe(r);
         assert.ok(msg.includes("no trigger key"), `${tag}: ${msg}`);
-        assert.ok(/re-issue the USER_VERIFIED sentinel/.test(msg), `names the recovery: ${msg}`);
+        assert.ok(msg.includes("bin/pr-link"), `names the recovery: ${msg}`);
         assert.ok(!/inputs moved|recovery was refused/.test(msg), `a dedicated message: ${msg}`);
       }
     }

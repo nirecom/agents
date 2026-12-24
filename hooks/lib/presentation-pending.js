@@ -4,7 +4,6 @@
 
 const V = require("./presentation-version");
 const { memberForStep, memberRow } = require("./presentation-members");
-const { parseLines } = require("./plan-link-turn-check");
 
 const NONE = Object.freeze({ kind: "none" });
 // The caller still has to judge the message and write its output after this judgment.
@@ -71,41 +70,25 @@ function planPending({ sid, cwd, deadline }, step, member) {
   // Read through the module object so a preload that replaces the export is honored.
   const { state: readiness, audit } = require("./presentation-readiness").stageReadiness(sid, step, { gate });
   if (readiness === "unknown") return { kind: "unknown", ...base, why: "its pre-confirm audit could not be judged" };
-  // Not "pending": the other Stop guards must not yield while the plan is still being written.
-  const j = audit && audit.j;
-  if (readiness === "not-ready" && j && j.state === "unsettled" && !j.inFlight && base.version) return { kind: "unaudited", ...base };
-  if (readiness !== "ready") return NONE;
+  const unsettled = readiness === "not-ready" && !!audit && !!audit.j && audit.j.state === "unsettled";
+  if (readiness !== "ready" && !unsettled) return NONE;
   if (!base.version) return { kind: "unknown", ...base, why: "the plan file could not be read" };
-  return { kind: "pending", ...base };
+  return { kind: "pending", ready: !unsettled, ...base };
 }
 
-// prPresentable(sid, cwd) -> "yes" | "no" | "unknown": whether the release audit lets the PR be presented.
-function prPresentable(sid, cwd) {
-  const judged = require("../workflow-gate/user-verified-audit").judgeUserVerifiedAudit(sid, V.dirOf(cwd));
-  if (judged.action === "error") return "unknown";
-  if (judged.action === "approve" || judged.action === "none") return "yes";
-  return judged.action === "arm" && !judged.openRun ? "yes" : "no";
+function prPending({ sid, cwd, deadline, state, profile }, step, member) {
+  if (prExcluded(state, profile)) return NONE;
+  const base = { member, step, gate: "ON", version: V.currentVersion(sid, member, { cwd, deadline }) };
+  if (!base.version) return { kind: "unknown", ...base, why: "the PR branch on origin could not be read" };
+  const { action } = require("../workflow-gate/user-verified-audit").judgeUserVerifiedAudit(sid, V.dirOf(cwd));
+  if (action === "hold") return NONE;
+  if (action === "error" || action === "unreadable") return { kind: "unknown", ...base, why: "the release audit could not be judged" };
+  return { kind: "pending", ready: action !== "arm", ...base };
 }
 
-function prPending(ctx, step, member) {
-  const { sid, cwd, deadline, text } = ctx;
-  if (prExcluded(ctx.state, ctx.profile)) return NONE;
-  // A PR waits for approval once its line or any PR URL is shown, or while the state of its present version stands.
-  const shown = parseLines(text).some((l) => l.member === member) || require("./pr-link").urlInText(text) !== null;
-  const stage = require("./presentation-state").readState(sid, member);
-  if (!shown && stage.kind === "none") return NONE;
-  const version = V.currentVersion(sid, member, { cwd, deadline });
-  const base = { member, step, gate: "ON", version };
-  if (!version) return { kind: "unknown", ...base, why: "the PR branch on origin could not be read" };
-  if (!shown && stage.kind === "ok" && !V.sameVersion(stage.state.version, version)) return NONE;
-  const verdict = prPresentable(sid, cwd);
-  if (verdict === "no") return NONE;
-  if (verdict === "unknown") return { kind: "unknown", ...base, why: "the release audit could not be judged" };
-  return { kind: "pending", ...base };
-}
-
-// pendingPresentation(sid, {cwd, deadline, text}?) -> {kind: "none" | "pending" | "unaudited" | "unknown", member,
-// step, version, stage, gate, why}. text is the turn's last reply; stage is the member's presentation-state read.
+// pendingPresentation(sid, {cwd, deadline}?) -> {kind: "none" | "pending" | "unknown", ready, member, step,
+// version, stage, gate, why}. ready: the audit is settled, so the present version may be approved once shown;
+// stage is the member's presentation-state read.
 function pendingPresentation(sid, opts) {
   let found = {};
   try {
@@ -114,9 +97,9 @@ function pendingPresentation(sid, opts) {
     if (SIO.readRawState(sid) === null) return NONE;
     const state = SIO.readState(sid);
     if (!state || !state.steps) return { kind: "unknown", why: "the workflow state could not be read" };
-    const { cwd, deadline, text } = opts || {};
+    const { cwd, deadline } = opts || {};
     const profile = require("../workflow-state/session-profile").resolveSessionProfile(state, sid, { repoDir: V.dirOf(cwd) });
-    const ctx = { sid, cwd, deadline, text, state, profile };
+    const ctx = { sid, cwd, deadline, state, profile };
     const step = awaitedStep(ctx);
     const member = step ? memberForStep(step) : null;
     if (!member) return NONE;
@@ -130,9 +113,9 @@ function pendingPresentation(sid, opts) {
   }
 }
 
-// yieldsToPresentation(sid, cwd, text) -> whether another Stop guard leaves this turn to the approval.
-function yieldsToPresentation(sid, cwd, text) {
-  return pendingPresentation(sid, { cwd, text, deadline: Date.now() + YIELD_BUDGET_MS }).kind === "pending";
+// yieldsToPresentation(sid, cwd) -> whether another Stop guard leaves this turn to the approval.
+function yieldsToPresentation(sid, cwd) {
+  return pendingPresentation(sid, { cwd, deadline: Date.now() + YIELD_BUDGET_MS }).kind === "pending";
 }
 
 module.exports = { isSuspended, pendingPresentation, yieldsToPresentation };

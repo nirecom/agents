@@ -264,8 +264,8 @@ function line(s, o) {
   if (a.reason) return `${s.member}: \`${file}\` (no URL: ${a.reason})`;
   return `${s.member}: ${PS.GH_WEB}/blob/${a.commit || commitOfPlans(s)}/${s.rel} (\`${file}\`)`;
 }
-// unshown(s, text) -> a reply that leaves the waiting approval without its present line. A PR waits only once a
-// line of it is shown, so its reply carries the line of an older head.
+// unshown(s, text) -> a reply that leaves the waiting approval without its present line. For a PR it carries
+// the line of an older head, so an old line never counts as the present one.
 const unshown = (s, text) => (s.kind === "pr" ? `${text}\n\n${line(s, { head: F.git(s.repo, ["rev-parse", "HEAD~1"]) })}` : text);
 // cliLine(s) -> the line the real bin/plan-link or bin/pr-link prints, as a turn would copy it.
 function cliLine(s) {

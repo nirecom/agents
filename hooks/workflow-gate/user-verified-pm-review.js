@@ -43,7 +43,7 @@ const safe = (s) => String(s == null ? "" : s).replace(/[^A-Za-z0-9_.:#-]/g, "")
 function blockReason(why) {
   return withConvLang([
     `[EM Supervisor] user_verification PM review: ${why}`,
-    `Send the PR to the assigned PM by ${REQUEST} and re-issue the sentinel once the PM's OK is recorded for the current HEAD and PR,`,
+    `Send the PR to the assigned PM by ${REQUEST} and run bin/pr-link again once the PM's OK is recorded for the current HEAD and PR,`,
     `or, with the user's explicit choice of the conventional audit, run ${ECHO} ${BY_DIALOG}.`,
   ].join("\n"));
 }
@@ -52,7 +52,7 @@ function unconfirmedReason(lastReq) {
   const pr = lastReq ? safe(String(lastReq.run_id || "").slice(W().PR_RUN_PREFIX.length)) : "";
   return withConvLang([
     "[EM Supervisor] user_verification PM review: the forge did not answer, so the current PR cannot be confirmed.",
-    `Show the user the PR URL sent in the Review request${pr ? ` (PR #${pr})` : ""} and ask with AskUserQuestion ` +
+    `Name the PR sent in the Review request${pr ? ` (PR #${pr})` : ""} to the user by its number and ask with AskUserQuestion ` +
       "(metadata.source=pm-review.pr-unconfirmed): retry later, or, after checking that PR, " +
       `run ${ECHO} ${BY_DIALOG}.`,
   ].join("\n"));

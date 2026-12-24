@@ -56,15 +56,14 @@ This gate runs after `check-unstaged-tracked.sh` and before the `WORKFLOW_USER_V
 **Present the PR first:** run `node "$AGENTS_MAIN_ROOT/bin/pr-link" --session "<session-id>"` as one standalone call.
 Write its `pr: <url> (#<N> <sha7>)` line verbatim as the last line of your reply and end the turn there.
 When the preflight printed `PREFLIGHT_NOTE=`, write the text after it verbatim on its own line right before the `pr:` line.
-When it prints `pr-link: <reason>` instead, show that line and stop; never echo the sentinel without a `pr:` line.
+When it prints no `pr:` line, follow the guidance it prints; write neither the line nor the PR URL, and do not echo the sentinel.
 When the Stop hook's continue does not come, wait for the user's reply, then write the line again and end the turn.
 Echo the sentinel only after that continue (under `WORKFLOW_OFF`, after the user's reply), as its own Bash call:
 
     echo "<<WORKFLOW_USER_VERIFIED: {reason}>>"
 
-The `: <reason>` is mandatory — describe what the user is approving
-(e.g. `"PR #314 — approving merge to main"`). Set the Bash `description` to the
-same sentence so the permission dialog shows it.
+The `: <reason>` is mandatory — describe what the user is approving; `/get-release-approval` GA-3 owns its format.
+Set the Bash `description` to the same sentence, PR URL included, so the permission dialog shows it.
 
 `hooks/confirm-checkpoint.js` denies the echo when the local HEAD and the PR head differ, or the PR head changed after it was shown: push or pull, then present again with `bin/pr-link`.
 It also denies with `reproduction-unreadable` when a bug fix has no result to show: follow the exits the denial names.
@@ -73,7 +72,7 @@ On a match it surfaces the dialog context itself; do not pre-print its staged fi
 **User answers the dialog**
 
 - **Allow** → proceed to the next step (`/merge-to-main`).
-- **Deny** → stop. Do not retry.
+- **Deny** → answer the user's comment and end the turn. Do not echo until the `Stop` hook asks for it.
 
 ## Notes
 

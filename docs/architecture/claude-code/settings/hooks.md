@@ -131,7 +131,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
 - `confirm-checkpoint.js` (PreToolUse, CONFIRM sentinel) — reaches the dialog only when the Stop hook asked for the sentinel on the plan's present version (#2935, `hooks/confirm-checkpoint/dialog-gate.js`; the table is under `stop-confirm-plan-guard.js` below). Passing moves the state to `dialog-reached`, so of two concurrent echoes one passes. Anything else denies with the present line and the next step (`not-presented`, `dialog-reached`, `unpublished`, …), with no deny cap. A suspended session (`WORKFLOW_OFF`, abort) needs no state and writes none. The one fail-open is a hook input it cannot read, where not even the sentinel is known. Otherwise it emits the user-facing `systemMessage` plus `additionalContext` (`[plan-link]`); it never emits allow. The off waiver comes from `hooks/lib/confirm-gate/plan-gate.js` (`planGateState`), the same predicate `next-step --gate` uses; `ERROR` shows the dialog, and intent has no waiver.
   The same hook checks `USER_VERIFIED` (`hooks/confirm-checkpoint/user-verified.js`): the forge's PR head must be the local HEAD, and the state must ask for the sentinel on it. While `workflow-gate.js` would refuse the audit or the PM review, this hook stays silent and the state does not move. A pass emits the dialog context (`[user-verified] staged=…`, `staged-file=…`, `pr=<url> (#N sha7)`). A direct push or a bootstrap push has no PR and gets the staged context after the standalone-echo check alone.
   A bug fix adds its reproduction result on every path (#3229, `hooks/lib/reproduction-result.js`): the dialog context carries `[user-verified] reproduction: …`, so the user never approves a fix without seeing how its reproduction ended. A result that cannot be read denies with `reproduction-unreadable`, before the state moves.
-- `pr-created-link.js` (PostToolUse, matcher: `Bash`) — after a successful `gh pr create`, hands the model the `pr: <url> (#<N> <sha7>)` line through `systemMessage` and `additionalContext`; nothing opens a browser. The dispatcher path, where `gh pr create` runs in a worker, uses `bin/pr-link` (`skills/commit-push/SKILL.md` CP-2b).
+  Before the approval only `bin/pr-link` shows the PR URL: it prints the `pr: <url> (#<N> <sha7>)` line once the PM review and the release audit let the release through, and otherwise what to do next. It and the `USER_VERIFIED` check above share one judgment (`hooks/workflow-gate/release-readiness.js`).
 - `gate-plan-skill-advance.js` (PreToolUse, matcher: `Skill`) — denies `make-outline-plan` / `make-detail-plan` / `write-tests` while the preceding plan stage's approval is `unapproved` (#2277); every other state, including unreadable ones, passes silently. A deterrent only — the side-effect owners (`run-completion.sh`, the completion sentinels) fail closed.
 - `deny-llm-pm-command.js` (PreToolUse, matcher: `Skill`) — denies a `Skill` call naming a state-changing PM skill (`PM_STATE_SKILLS` in `hooks/pm-session/names.js`; a prefixed name is matched on its part after the last `:`), so the model never starts one (#3056); its deny text lets the model follow that `SKILL.md` only when the writer's `[pm-session] op=<op>` context shows the user's command is already recorded (see `docs/architecture/cross-session-messaging/pm-level.md#guard`); unreadable input is denied (fail-closed) and `WORKFLOW_OFF` does not bypass it.
 - `block-send-user-file.js` (PreToolUse, matcher: `SendUserFile`) — denies the tool so a plan is shown by its plan-link line in the response text, never sent as a file. Any other tool or unreadable stdin passes with no output.
@@ -188,23 +188,29 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   its branch has on origin (`hooks/lib/presentation-version.js`). `pendingPresentation`
   (`hooks/lib/presentation-pending.js`) answers which approval the session waits for: the first step
   that is unsettled, or the first plan step approved on another version. A plan waits when its gate is
-  not `OFF` and its review and audit are settled (`stageReadiness`, shared with `next-step --gate`). A
-  PR waits when the reply has its line or any PR URL, or a state of the present version exists, and the release
-  audit lets it through. How far the
+  not `OFF` and its review is settled (`stageReadiness`, shared with `next-step --gate`); a PR waits
+  from the push until the release is approved. Neither waits while an audit's findings must be fixed
+  first (release `hold`, plan `settled-block` or a `cap-reached` that cannot be accepted). `ready` says
+  the audit is settled too, so the version may be approved once shown. How far the
   presentation has come is one file per session and member (`hooks/lib/presentation-state.js`:
-  `present-asked`, `sentinel-asked`, `dialog-reached`), which only moves forward within one version
-  and one turn, so each continue comes at most once. The first matching row decides how the turn
-  ends (`hooks/stop-confirm-plan-guard/ending.js`); it reads only `last_assistant_message`, and the
-  line counts wherever it stands in it:
+  `present-asked`, `sentinel-asked`, `dialog-reached`). Within one version and one turn it only moves
+  forward, so each continue comes at most once; only `dialog-reached` can go back, after the user
+  rejected the dialog. The first matching row decides how the turn
+  ends (`hooks/stop-confirm-plan-guard/ending.js`); the
+  line counts wherever it stands in `last_assistant_message`:
 
   | Situation | Stop |
   |---|---|
   | No approval is awaited, or the step is paused and the reply has no line of it | Quiet |
   | It cannot be judged, the state cannot be written, or the time budget ran out | Notice |
-  | The dialog opened for this version in this turn, or earlier and the reply has no line | Quiet (the user decides) |
-  | The reply has no line of this version | Continue: show the present line, or publish the plan again |
-  | The reply shows this version | Continue: run only the sentinel echo with the Bash tool (text in the reply opens no dialog) |
+  | Not `ready` or no line of this version, and a background task of any turn is still open | Quiet (its completion resumes the flow) |
+  | The dialog was reached for this version in this turn, and the user did not reject it | Notice |
+  | `ready`, and the reply shows this version | Continue: run only the sentinel echo with the Bash tool (text in the reply opens no dialog) |
+  | Any other wait | Continue: the next step of the procedure — show the present line, publish the plan again, or go on with the audit |
   | That continue was already given in this turn | Notice |
+
+  After a rejection the last rows apply again, so the dialog reopens in the same turn once the model
+  has answered the user's comment (`hooks/lib/presentation-turn/echo-rejection.js`).
 
   A broken state file is discarded and the turn is judged as if none existed. When the turn id
   cannot be read, a first Stop records a placeholder id and a `stop_hook_active` Stop reuses the
@@ -219,7 +225,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   takes the `pending-presentation` exemption, and supervisor-guard stays silent and leaves its state
   as it is (`hooks/lib/stop-block-priority.js`).
 - `hooks/lib/transcript-reader.js` — the one transcript reader of the Stop and PreToolUse hooks (#2610); `readTurnTail` (#2936, window logic in `transcript-reader/tail-window.js`) reads from the end in a growing window until the caller's turn boundary and keeps the old full-read contract only for callers that need it. At Stop it waits until the transcript's last text block agrees with `last_assistant_message`, which only confirms the flush and is never judged as the body; a flush that never agrees reads as `undecidable` and the caller fails open. `splitTurns` and `isRealUserPrompt` give the turn boundaries that `lib/user-dialog-turn.js` and `lib/jev/conversation-point.js` read.
-- `hooks/lib/background-wait.js` — `backgroundWaitOf(entries)` (#3172): `waiting` when a background task the turn launched has no `<task-notification>` with its tool-use id yet, `none`, or `undecidable`; never reads assistant text.
+- `hooks/lib/background-wait.js` — `backgroundWaitOf(entries)` (#3172): `waiting` when a background task the turn launched has no `<task-notification>` with its tool-use id yet, `none`, or `undecidable`; never reads assistant text. `openBackgroundTasks(entries)` (#2935) lists the tasks of every turn read that have neither a completion notice nor a successful `TaskStop`.
 - `workflow-run-tests.js` (PostToolUse, matcher: `Bash`) — marks `run_tests` from the machine-readable
   `RUN_CONTRACT` line emitted by `tests/run-all.sh`, never from a raw exit code (#1242, contract-trust).
   Detects test runner commands over the shared command IR (`hooks/lib/command-ir.js` `parse()` +

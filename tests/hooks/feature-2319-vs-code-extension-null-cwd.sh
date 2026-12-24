@@ -321,7 +321,7 @@ JS
         bash "$RWT" 30 node -e "$js" 2>&1 )
 }
 s5_after() {
-    printf '%s\n' "$1" | awk 'hit { print; exit } /^Run agents\/supervisor-audit[.]md as a subagent, then re-issue the sentinel[.]$/ { hit = 1 }'
+    printf '%s\n' "$1" | awk 'hit { print; exit } /^Run agents\/supervisor-audit[.]md as a subagent, then / { hit = 1 }'
 }
 s5_model() { printf 'Subagent model: pass model: "%s" to the Agent tool.' "$1"; }
 

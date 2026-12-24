@@ -4,9 +4,11 @@
 // (isAsync / status async_launched) or carries a backgroundTaskId; a completion is a <task-notification>
 // in a queue-operation, a queued_command attachment or an origin task-notification user entry.
 // They pair by tool-use-id only; assistant text is never read. Direction-independent (#2995 reuses it).
+// openBackgroundTasks(entries): which background tasks of any turn are still open (#2935, below).
 
 const BLOCK_RE = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 const TOOL_USE_ID_RE = /<tool-use-id>\s*([^<\s]+)\s*<\/tool-use-id>/;
+const TASK_ID_RE = /<task-id>\s*([^<\s]+)\s*<\/task-id>/;
 
 const isObj = (x) => Boolean(x) && typeof x === "object" && !Array.isArray(x);
 
@@ -62,4 +64,30 @@ function backgroundWaitOf(entries) {
   return { state: pending.length > 0 ? "waiting" : "none", pending };
 }
 
-module.exports = { backgroundWaitOf };
+const contentItems = (e) => (e.message && Array.isArray(e.message.content) ? e.message.content.filter(isObj) : []);
+
+// openBackgroundTasks(entries) -> the tool-use-ids of the background tasks that have not finished, whichever
+// turn launched them. Finished: a notification names its tool-use-id or its task id, or TaskStop stopped it.
+function openBackgroundTasks(entries) {
+  const launched = new Map();
+  const stopCalls = new Map();
+  const finished = new Set();
+  for (const e of Array.isArray(entries) ? entries.filter(isObj) : []) {
+    for (const it of contentItems(e)) {
+      if (it.type === "tool_use" && it.name === "TaskStop" && isObj(it.input)) stopCalls.set(it.id, it.input.task_id);
+      if (it.type === "tool_result" && it.is_error !== true && stopCalls.has(it.tool_use_id)) finished.add(stopCalls.get(it.tool_use_id));
+    }
+    if (e.type === "user" && isLaunch(e.toolUseResult)) {
+      const id = toolUseIdOf(e);
+      if (id) launched.set(id, e.toolUseResult.agentId || e.toolUseResult.backgroundTaskId);
+    }
+    for (const text of notificationTexts(e)) {
+      for (const m of text.matchAll(BLOCK_RE)) {
+        for (const re of [TOOL_USE_ID_RE, TASK_ID_RE]) finished.add((re.exec(m[1]) || [])[1]);
+      }
+    }
+  }
+  return [...launched].filter(([id, taskId]) => !finished.has(id) && !(taskId && finished.has(taskId))).map(([id]) => id);
+}
+
+module.exports = { backgroundWaitOf, openBackgroundTasks };
