@@ -135,7 +135,13 @@ new linked worktree. Two files in the repo root control what is copied:
 .worktree-backup
 ```
 
-The copy is **blackbox** — Claude never reads file contents, only paths. The mechanism (`bin/worktree-copy-include.js`) returns a JSON report: `{ copied[], skipped[], denied[], errors[] }`.
+**Recursion roots** — `.worktree-backup/` and any worktree base inside the repo are left out of the file listing, so they are neither copied nor reported as denied. Paths that git lists anyway (a nested repository, or a root differing only in letter case) are stopped by a guard and counted in `recursionBlocked`; they do not make the copy `partial`.
+
+The copy is **blackbox** — Claude never reads file contents, only paths. The mechanism (`bin/worktree-copy-include.js`) returns a JSON report: `{ copied[], skipped[], denied[], errors[], recursionBlocked }`, where `denied` holds only `.worktree-copyignore` denials.
+
+With `--bounded-output` (used by the copy worker) the report stays within 64 KiB: `{ copied[], denied[], errors[], recursionBlocked, totals }`. The lists may be shortened; `totals` (`copied`, `skipped`, `denied`, `errors`) holds the exact counts.
+
+If the file listing exceeds its 32 MiB limit, nothing is copied and the report carries an error.
 
 Negation patterns (`!foo`) in `.worktree-copyignore` are stripped and warned — the denylist cannot be opt-out overridden.
 

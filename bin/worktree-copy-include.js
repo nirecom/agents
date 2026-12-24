@@ -1,23 +1,21 @@
 #!/usr/bin/env node
 // CLI entry point for the .worktreeinclude copy mechanism.
 //
-// Input arrives one of two ways (argv takes precedence when --target-main-root present):
-//   (1) argv flags: --target-main-root <p> --worktree-path <p> [--include-file <p>]
+// Input (argv takes precedence when --target-main-root is present):
+//   (1) argv: --target-main-root <p> --worktree-path <p> [--include-file <p>] [--bounded-output]
 //   (2) JSON object on stdin (legacy): { targetMainRoot, worktreePath, includeFile }
-// The argv form lets callers invoke the tool directly without constructing the
-// input JSON inline (#1102 — removed a `node -e` from the copy worker).
-//
-// Writes a JSON object to stdout:
-//   { copied: string[], skipped: string[], denied: string[], errors: string[] }
-//
-// Exits non-zero on bad input. Path normalization (backslash → forward slash)
-// is applied to all path fields to support Windows callers.
+// Writes one JSON object to stdout:
+//   { copied: string[], skipped: string[], denied: string[], errors: string[], recursionBlocked: n }
+// --bounded-output keeps it within 64 KiB: { copied, denied, errors, recursionBlocked, totals }, where
+//   the lists may be shortened and totals { copied, skipped, denied, errors } holds the exact counts.
+// Exits non-zero on bad input.
 
 "use strict";
 
 const fs = require("fs");
 const path = require("path");
 const { copyInclude } = require("../hooks/lib/worktree-copy");
+const { boundCopyReport } = require("../hooks/lib/worktree-copy-report");
 
 function parseArgv(argv) {
   const out = {};
@@ -25,6 +23,7 @@ function parseArgv(argv) {
     if (argv[i] === "--target-main-root") out.targetMainRoot = argv[++i];
     else if (argv[i] === "--worktree-path") out.worktreePath = argv[++i];
     else if (argv[i] === "--include-file") out.includeFile = argv[++i];
+    else if (argv[i] === "--bounded-output") out.boundedOutput = true;
   }
   return out;
 }
@@ -89,4 +88,4 @@ try {
   process.exit(1);
 }
 
-process.stdout.write(JSON.stringify(result) + "\n");
+process.stdout.write(JSON.stringify(argvInput.boundedOutput ? boundCopyReport(result) : result) + "\n");

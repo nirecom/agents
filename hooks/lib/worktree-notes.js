@@ -60,7 +60,7 @@ function formatBaseDir(baseDir) {
   return String(baseDir);
 }
 
-function buildNotesBody({ branch, createdDate, resolvedPath, targetMainRoot, baseDir, copiedFiles, sessionId, siblingWorktrees } = {}) {
+function buildNotesBody({ branch, createdDate, resolvedPath, targetMainRoot, baseDir, copiedFiles, copiedOmitted = 0, sessionId, siblingWorktrees } = {}) {
   const normalizedTargetMainRoot = targetMainRoot ? normalizePath(targetMainRoot) : "";
   const lines = [
     "# Worktree Notes",
@@ -78,13 +78,10 @@ function buildNotesBody({ branch, createdDate, resolvedPath, targetMainRoot, bas
     "## Gitignored files copied from main",
   );
 
-  if (!Array.isArray(copiedFiles) || copiedFiles.length === 0) {
-    lines.push("- (none)");
-  } else {
-    for (const f of copiedFiles) {
-      lines.push(`- ${f}`);
-    }
-  }
+  const copiedLines = (Array.isArray(copiedFiles) ? copiedFiles : []).map((f) => `- ${f}`);
+  if (copiedOmitted > 0) copiedLines.push(`- (+${copiedOmitted} more copied, not listed)`);
+  if (copiedLines.length === 0) copiedLines.push("- (none)");
+  for (const line of copiedLines) lines.push(line);
 
   lines.push(
     "",
@@ -140,9 +137,9 @@ function buildNotesBody({ branch, createdDate, resolvedPath, targetMainRoot, bas
   return lines.join("\n") + "\n";
 }
 
-function writeNotes({ worktreePath, branch, createdDate, resolvedPath, targetMainRoot, baseDir, copiedFiles, sessionId, siblingWorktrees }) {
+function writeNotes({ worktreePath, branch, createdDate, resolvedPath, targetMainRoot, baseDir, copiedFiles, copiedOmitted, sessionId, siblingWorktrees }) {
   const notesPath = path.join(worktreePath, "WORKTREE_NOTES.md");
-  const body = buildNotesBody({ branch, createdDate, resolvedPath, targetMainRoot, baseDir, copiedFiles, sessionId, siblingWorktrees });
+  const body = buildNotesBody({ branch, createdDate, resolvedPath, targetMainRoot, baseDir, copiedFiles, copiedOmitted, sessionId, siblingWorktrees });
   fs.writeFileSync(notesPath, body, { encoding: "utf8" });
   return { notesPath, notesWritten: true };
 }
@@ -168,6 +165,7 @@ function run(input) {
     resolvedPath,
     baseDir,
     copiedFiles,
+    copiedOmitted,
     excludePattern,
     baseExcludePattern,
     sessionId,
@@ -254,6 +252,7 @@ function run(input) {
       targetMainRoot,
       baseDir,
       copiedFiles,
+      copiedOmitted,
       sessionId,
       siblingWorktrees,
     });
