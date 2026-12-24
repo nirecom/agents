@@ -644,3 +644,7 @@ Changes: Fixed: the release approval dialog no longer opens without the PR URL a
 ### FEATURE: PR #3340 (2026-12-24)
 Background: fix(#2826, #2567): avoid ENOBUFS and false partial in worktree-copy
 Changes: Fixed: creating a worktree in a repository with many ignored files now copies `.env` and other included files instead of failing with ENOBUFS.;Fixed: the worktree copy no longer reports `partial` just because `.worktree-backup/` or nested worktrees were skipped.
+
+### FEATURE: PR #3345 (2026-12-25)
+Background: fix(#2508): skip temp-derived project directories in the stub session...
+Changes: `codes` no longer slows down when many sessions run under the OS temp directory (for example by tests) have piled up: stub session cleanup skips their project directories, except the one of the folder being opened.
