@@ -77,7 +77,7 @@ const approvals = () => require(rel("tests/lib/plan-approval-fixture"));
 // An upstream with a context-independent AND a worktree-dependent completion, so full and degraded
 // adoptions are told apart by write_tests / branching_complete alone. Gated steps are approved.
 function seedUpstream(sid, cwd) {
-  const s = io();
+  const s = require("../../lib/gated-state-io");
   s.writeState(sid, s.createInitialState(sid, { cwd, git_branch: "feature/up" }));
   s.markStep(sid, "workflow_init", "complete");
   approvals().approveLive(sid, "clarify_intent");

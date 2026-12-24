@@ -63,7 +63,7 @@ require('$SIO').markStep(process.env.SID, process.env.ST, 'in_progress', {},
 seed_complete() {
     WORKFLOW_STATE_DIR="$1" WORKFLOW_PLANS_DIR="$1" SID="$2" ST="$3" \
         "$RWT" 20 node -e "
-require('$SIO').markStep(process.env.SID, process.env.ST, 'complete');" >/dev/null 2>&1
+require('$N/tests/lib/gated-state-io.js').markStep(process.env.SID, process.env.ST, 'complete');" >/dev/null 2>&1
 }
 
 # seed_untouched <tn> <sid> — a state file that exists and records nothing.

@@ -80,10 +80,17 @@ run_gate_cross_repo() {
     echo "$json" | CLAUDE_PROJECT_DIR="$target_repo" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" AGENTS_MAIN_ROOT="$agents_repo" node "$GATE_HOOK" 2>/dev/null || true
 }
 
+# run_gate for a commit-ready session: it carries the glossary evidence, so a block names only other steps.
+run_gate_ready() {
+    . "$HELPERS_CHECKOUT_ROOT/tests/lib/glossary-check-record.sh"
+    glossary_check_record test-session "$1" >&2
+    run_gate "$1" "$2"
+}
+
 expect_approve_gate() {
     local desc="$1" repo="$2" json="$3"
     local result
-    result=$(run_gate "$repo" "$json")
+    result=$(run_gate_ready "$repo" "$json")
     if echo "$result" | grep -q '"approve"'; then pass "$desc"
     else fail "$desc — expected approve, got: $result"; fi
 }
@@ -99,7 +106,7 @@ expect_block_gate() {
 expect_block_gate_contains() {
     local desc="$1" repo="$2" json="$3" needle="$4"
     local result
-    result=$(run_gate "$repo" "$json")
+    result=$(run_gate_ready "$repo" "$json")
     if echo "$result" | grep -q '"block"' && echo "$result" | grep -qi "$needle"; then
         pass "$desc"
     else

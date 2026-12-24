@@ -109,7 +109,7 @@ run_G1() {
     require_granularity || return 0
     local out
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState, readRawState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
+const { writeState, createInitialState, markStep, readState, readRawState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const { applyInheritance } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance');
 const { isContextIndependentStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io/step-context-class');
 const upstreamSid = 'upstream-g1';
@@ -165,7 +165,7 @@ run_G2() {
     require_granularity || return 0
     local out
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const { applyInheritance } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance');
 const upstreamSid = 'upstream-g2';
 $UPSTREAM_JS
@@ -202,7 +202,7 @@ run_G3() {
     require_granularity || return 0
     local out
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const { adoptState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance/adopt');
 const problems = [];
 const upstreamSid = 'upstream-g3';
@@ -239,7 +239,7 @@ run_G4() {
     require_decide "G4" || return 0
     local out
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const { adoptState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance/adopt');
 const problems = [];
 const upstreamSid = 'upstream-g4';
@@ -281,7 +281,7 @@ run_G5() {
     main_n="$(node_path "$main")"; wt_n="$(node_path "$wt")"
     upstream_js_g5="${UPSTREAM_JS//\/fixture\/repo/$main_n}"
     out="$(run_node "
-const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/hooks/feat-2218-inheritance/gated-state-io');
+const { writeState, createInitialState, markStep, readState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const { adoptState } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/inheritance/adopt');
 const problems = [];
 const upstreamSid = 'upstream-g5';

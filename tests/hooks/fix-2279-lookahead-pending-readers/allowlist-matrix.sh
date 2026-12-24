@@ -45,12 +45,12 @@ EOF
 # current glossary_check record. The record and the seeding markStep both resolve the worktree
 # from the cwd git root, so both run inside one fixture repo; the detail record scans the plan.
 _m_seed_glossary() {
-    local tn="$1" repo="$2"
+    local tn="$1" repo="$2" p="${3:-m}" # p: sid prefix of the table being seeded
     git init -q "$repo"
     git -C "$repo" config core.hooksPath /dev/null
-    : > "$tn/m-detail-complete---detail.md"
-    WORKFLOW_STATE_DIR="$tn" WORKFLOW_PLANS_DIR="$tn" glossary_check_record "m-detail-complete--" "$repo" detail
-    WORKFLOW_STATE_DIR="$tn" WORKFLOW_PLANS_DIR="$tn" glossary_check_record "m-review_tests-complete--" "$repo" tests
+    : > "$tn/$p-detail-complete---detail.md"
+    WORKFLOW_STATE_DIR="$tn" WORKFLOW_PLANS_DIR="$tn" glossary_check_record "$p-detail-complete--" "$repo" detail
+    WORKFLOW_STATE_DIR="$tn" WORKFLOW_PLANS_DIR="$tn" glossary_check_record "$p-review_tests-complete--" "$repo" tests
 }
 
 # One node process for the whole table: every row is a separate sid inside one
@@ -223,7 +223,8 @@ EOF
 $(_m_composite_table)
 EOF
 
-    problems=$(WORKFLOW_STATE_DIR="$tn" WORKFLOW_PLANS_DIR="$tn" ROWS="$rows" "$RWT" 60 node -e "
+    _m_seed_glossary "$tn" "$tmp/repo" l11-S
+    problems=$(cd "$tmp/repo" && WORKFLOW_STATE_DIR="$tn" WORKFLOW_PLANS_DIR="$tn" ROWS="$rows" "$RWT" 60 node -e "
 const io = require('$SIO');
 const adopt = require('$ADOPT');
 const CA = require('$COMPLETION_APPROVAL');

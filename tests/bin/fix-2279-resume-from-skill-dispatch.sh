@@ -76,7 +76,7 @@ in_repo() {
 # session is not resumable either).
 seed_upstream() {
     in_repo "$UPSTREAM" "
-const io = require('$SIO');
+const io = require('$N/tests/lib/gated-state-io');
 io.markStep(process.env.SID, 'workflow_init', 'complete');
 io.markStep(process.env.SID, 'clarify_intent', 'complete');
 io.markStep(process.env.SID, 'research', 'in_progress');" >/dev/null
@@ -229,7 +229,7 @@ cleanup
 # confirm-sentinel approval first (#1133; reset-sentinel is no longer sanctioned, #2709).
 seed_mid_workflow() {
     in_repo "$1" "
-const io = require('$SIO');
+const io = require('$N/tests/lib/gated-state-io');
 const CA = require('$N/hooks/workflow-state/completion-approval.js');
 const PAF = require('$N/tests/lib/plan-approval-fixture.js');
 for (const s of ['workflow_init','clarify_intent','research','outline','detail','branching_complete','write_tests']) {

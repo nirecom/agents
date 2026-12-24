@@ -111,7 +111,7 @@ async function main() {
     // <notes-sid>, whose state (unless none) is bound to <cwd> via session_worktree and is either fully
     // settled or at clarify_intent. Prints notesSessionId|own step|resolveStep twice|stage.
     const [cwd, nsid, hsid, mode] = args;
-    const io = lib("hooks/workflow-state/state-io.js");
+    const io = lib("tests/lib/gated-state-io.js");
     const { resolveCurrentEffectiveStep } = lib("hooks/workflow-state/current-step.js");
     const adapter = lib("bin/workflow/lib/jev-complexity-adapter.js");
     fs.writeFileSync(path.join(cwd, "WORKTREE_NOTES.md"), "# Worktree Notes\n\nSession-ID: " + nsid + "\n");

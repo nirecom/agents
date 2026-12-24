@@ -84,18 +84,14 @@ xfail	local	tests/bin/feat-1761-candidate-body-safety.sh	(file)	pinned	baseline	
 xfail	local	tests/bin/feat-1761-reopen-note-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feat-1763-severity-keyword-removal.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feat-1912-same-fix-crosscheck.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/bin/feat-2218-repo-dir-guard-b.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feat-2218-resume-from-degradation.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/bin/feat-2490-next-step-gate.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/bin/feat-2490-next-step-value-line-matrix.sh	advance-next-gate-step-value-line	pinned	baseline	-	g-209b63035e44	0	-
-xfail	local	tests/bin/feat-2490-next-step-value-line-matrix.sh	advance-next-non-gate-step-no-value-line	pinned	baseline	-	g-209b63035e44	0	-
 xfail	local	tests/bin/feat-2490-next-step-value-line-matrix.sh	seven-gates-on-off-error-matrix	pinned	baseline	-	g-209b63035e44	0	-
 xfail	local	tests/bin/feat-2512-isolation-guard.sh	i10-staged-skips-scan	pinned	baseline	-	g-e7eb40e7dd67	0	-
 xfail	local	tests/bin/feat-2512-isolation-guard.sh	i9-residual-token	pinned	baseline	-	g-e7eb40e7dd67	0	-
 xfail	local	tests/bin/feat-2512-isolation-guard.sh	staged-reads-index	pinned	baseline	-	g-e7eb40e7dd67	0	-
 xfail	local	tests/bin/feat-2529-glossary-old-paths.js	t1-2-readers-find-moved-files	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feat-2529-glossary-promote.js	t3-5-layer-0-approval-pin-and-accepted	pinned	baseline	-	-	0	-
-xfail	local	tests/bin/feature-1094-reconcile-state.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-1117-wip-early-claim.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-1139-next-step-reset-write-tests.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-1226-env-os-filter.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -182,8 +178,6 @@ xfail	local	tests/bin/feature-2561-worker-payload-keys.sh	skill-texts-name-decla
 xfail	local	tests/bin/feature-2561-worker-payload-keys.sh	write-scope-names	pinned	baseline	-	g-b356e2bdf31e	0	-
 xfail	local	tests/bin/feature-2590-worktree-change-detect.sh	the-base-side-run-judges-foreign-the-same-way	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-2631-clarify-owner-paths.sh	static-both-scripts-resolve-intent-through-plan-artifact-path	pinned	baseline	-	-	0	-
-xfail	local	tests/bin/feature-2729-confirm-detail-off-path.sh	detail-off-path-with-a-stale-record	pinned	baseline	-	g-6ad8a621403c	0	-
-xfail	local	tests/bin/feature-2729-confirm-detail-off-path.sh	detail-off-path-without-a-record	pinned	baseline	-	g-6ad8a621403c	0	-
 xfail	local	tests/bin/feature-2764-askuser-dialog-ids.js	the low set is exactly the four reviewed dialogs, each with its declared steps	pinned	baseline	-	g-bf697b8a606f	0	-
 xfail	local	tests/bin/feature-2764-askuser-dialog-ids.js	the real checkout: every violation is in the recorded HEAD baseline	pinned	baseline	-	g-bf697b8a606f	0	-
 xfail	local	tests/bin/feature-2803-rerun-list.js	input-version-prints-a-digest	pinned	baseline	-	-	0	-
@@ -239,12 +233,10 @@ xfail	local	tests/bin/fix-1591-gh-outbound-guard-integration.sh	(file)	pinned	ba
 xfail	local	tests/bin/fix-1681-veto-derivation.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/fix-1756-next-step-fail-open-settled.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/fix-1756-next-step-split-contract.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/bin/fix-1947-advance-status-flag.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/fix-2025-module-load-failclosed.sh	load-5-guards-themselves	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/fix-2025-output-publish-protection.sh	publish-1-controls	pinned	baseline	-	g-709bd8c29d73	0	-
 xfail	local	tests/bin/fix-2025-output-publish-protection.sh	publish-2-directory-pre-placed	pinned	baseline	-	g-709bd8c29d73	0	-
 xfail	local	tests/bin/fix-2081-case-unit-refcount.sh	(file)	pinned	baseline	-	-	0	-
-xfail	local	tests/bin/fix-2279-resume-from-skill-dispatch.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/fix-708-meta-parent-body-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/fix-742-mcp-fs-hardening.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/bin/fix-953-split-robust-workflow.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -267,27 +259,10 @@ xfail	local	tests/hooks/cc-on-demand-skill-ownership.sh	(file)	pinned	baseline	-
 xfail	local	tests/hooks/cc-pre-commit-on-demand-rules.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/enforce-clearance-token-write.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/enforce-protected-marker-write.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	cli-list-and-from-agree-on-start-context	pinned	baseline	-	g-da7eec9560ea	0	-
-xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	degrading-context-listed-degraded	pinned	baseline	-	g-da7eec9560ea	0	-
-xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	list-granularity-matches-from-ladder	pinned	baseline	-	g-da7eec9560ea	0	-
 xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	list-injected-title-stays-inert-data	pinned	baseline	-	g-da7eec9560ea	0	-
-xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	merge-collapses-both-generators	pinned	baseline	-	g-da7eec9560ea	0	-
-xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	missing-intent-offered-when-from-adopts	pinned	baseline	-	g-da7eec9560ea	0	-
-xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	same-cwd-candidate-offered-full	pinned	baseline	-	g-da7eec9560ea	0	-
-xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	search-only-never-overadvertised	pinned	baseline	-	g-da7eec9560ea	0	-
-xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	start-context-only-downstream-same-on-both-paths	pinned	baseline	-	g-da7eec9560ea	0	-
 xfail	local	tests/hooks/feat-2511-session-relocation.sh	m11-sc9-after-sc8	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feat-2761-glossary-merge-consistency.js	C4: GLOSSARY_ACCEPTED grant binds to the narrowed fingerprint	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feat-progress-nudge-acceptance.sh	each-step-complete-reported-once	pinned	baseline	-	g-63e992c84612	0	-
-xfail	local	tests/hooks/feat-progress-nudge-acceptance.sh	prompt-heavy-run-is-not-asked-more	pinned	baseline	-	g-63e992c84612	0	-
-xfail	local	tests/hooks/feat-progress-nudge-acceptance.sh	unattended-run-is-asked-within-cap	pinned	baseline	-	g-63e992c84612	0	-
 xfail	local	tests/hooks/feat-progress-nudge-uncreatable.js	fresh-session-recovers-after-obstacle-removed	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feat-progress-pressure.sh	cap-and-inactive-gating	pinned	baseline	-	g-a3d5f7610e9c	0	-
-xfail	local	tests/hooks/feat-progress-pressure.sh	compaction-requests	pinned	baseline	-	g-a3d5f7610e9c	0	-
-xfail	local	tests/hooks/feat-progress-pressure.sh	race-overlapping-writers	pinned	baseline	-	g-a3d5f7610e9c	0	-
-xfail	local	tests/hooks/feat-progress-pressure.sh	request-wording	pinned	baseline	-	g-a3d5f7610e9c	0	-
-xfail	local	tests/hooks/feat-progress-pressure.sh	step-complete-requests	pinned	baseline	-	g-a3d5f7610e9c	0	-
-xfail	local	tests/hooks/feat-progress-pressure.sh	volume-requests	pinned	baseline	-	g-a3d5f7610e9c	0	-
 xfail	local	tests/hooks/feature-1027-stop-l2-findings-display.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1067-supervisor-alert-audit-emit.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1147-bugfix-write-tests-gate.sh	(file)	flaky	baseline	-	-	1	-
@@ -299,7 +274,6 @@ xfail	local	tests/hooks/feature-1402-canary7.sh	(file)	pinned	baseline	-	g-eeaf8
 xfail	local	tests/hooks/feature-1610-stop-exit-worktree-warn.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1611-append-only-archive-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1611-verbose-prompt-injection.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/hooks/feature-1624-next-step-pause-scope.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1642-workflow-gate-prompt-extraction.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1644-markstep-writer-registry.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1644-review-gap-c7-skip-authorization-security.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -312,7 +286,6 @@ xfail	local	tests/hooks/feature-1733-state-event-stream-final-report-robustness.
 xfail	local	tests/hooks/feature-1733-state-event-stream.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/hooks/feature-1834-precommit-lib-split.sh	renamed-to-new-path-judged	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-1894-precommit-comment-block-warn.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/hooks/feature-1979-stall-regression.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2013-step-in-flight-automark.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2037-minimized-escape-hatches.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2053-forge-target-ownership.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -327,24 +300,9 @@ xfail	local	tests/hooks/feature-2240-user-instructions.js	session-title-mechanis
 xfail	local	tests/hooks/feature-2256-command-tool-coverage.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2263-subagent-dispatch-prompt.sh	sdp-registration	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2277-plan-approval-gate.sh	skill-gate-registered	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	adopt-cli-granularity-flags-removed	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	adopt-refused-from-different-upstream	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	adopt-sibling-equal-content-still-degraded	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	all-pending-no-upstream-allowed-from-any	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	classify-cwd-cli-json	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	classify-upstream-cwd-four-classes	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	granularity-decided-from-where-downstream-runs	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	list-preview-agrees-with-overwrite-and-granularity	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	readopt-allowed-lookahead-and-environment-facts	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	readopt-refused-after-annotation-or-complete	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	readopt-refused-after-reapproval	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	readopt-same-context-repeatedly-is-idempotent	pinned	baseline	-	g-da2381290d38	0	-
-xfail	local	tests/hooks/feature-2297-readopt-and-session-upstream-cwd.js	readopt-same-upstream-recovers-full	pinned	baseline	-	g-da2381290d38	0	-
 xfail	local	tests/hooks/feature-2307-forge-router.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
-xfail	local	tests/hooks/feature-2311-previous-session-ids.js	from-cli-chain-persists-lineage	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2319-vs-code-extension-null-cwd.sh	s1-infinite-loop-regression	pinned	baseline	-	g-51fa7501b1a4	0	-
 xfail	local	tests/hooks/feature-2319-vs-code-extension-null-cwd.sh	s1-sentinel-approve-per-cwd-mode	pinned	baseline	-	g-51fa7501b1a4	0	-
-xfail	local	tests/hooks/feature-2327-clear-warnings-interleave.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2327-review-scope-fingerprint.sh	cli-exit-codes	pinned	baseline	-	g-022166bf97ea	0	-
 xfail	local	tests/hooks/feature-2327-review-scope-fingerprint.sh	fingerprint-determinism	pinned	baseline	-	g-022166bf97ea	0	-
 xfail	local	tests/hooks/feature-2327-review-scope-fingerprint.sh	manifest-scope-included-excluded	pinned	baseline	-	g-022166bf97ea	0	-
@@ -359,23 +317,16 @@ xfail	local	tests/hooks/feature-2411-gate-integration.sh	commit-pester-both-verd
 xfail	local	tests/hooks/feature-2411-gate-integration.sh	edit-pester-both-verdicts	pinned	baseline	-	g-d5d80ee46ee2	0	-
 xfail	local	tests/hooks/feature-2411-gate-integration.sh	existing-tests-are-not-asked-for-a-helper-load	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2411-gate-integration.sh	existing-tests-edit-time-approves-each-one	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2460-jev-broker.sh	b-resolve-step-notes-sid-is-hook-sid	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2460-jev-shadow.sh	jev-c-provider	pinned	baseline	-	g-c7d224a7f4c4	0	-
-xfail	local	tests/hooks/feature-2460-jev-shadow.sh	jev-e-pairing	pinned	baseline	-	g-c7d224a7f4c4	0	-
-xfail	local	tests/hooks/feature-2460-jev-shadow.sh	jev-h-block	pinned	baseline	-	g-c7d224a7f4c4	0	-
 xfail	local	tests/hooks/feature-2502-language-match-gate-self-impl.js	a new Pester test with a counter is blocked	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2527-auto-merge-pr-fix.sh	clearDeliveryProfile: explicit RESET_FROM_branching_complete clears, re-branching re-records	pinned	baseline	-	g-14e67c6c7f6c	0	-
 xfail	local	tests/hooks/feature-2527-auto-merge-pr-fix.sh	clearDeliveryProfile: later resets keep the pinned profile	pinned	baseline	-	g-14e67c6c7f6c	0	-
 xfail	local	tests/hooks/feature-2527-branching-reconcile.sh	reset-from-branching-clears-and-rerecords	pinned	baseline	-	g-76f0331c3985	0	-
 xfail	local	tests/hooks/feature-2527-branching-reconcile.sh	reset-from-earlier-step-clears	pinned	baseline	-	g-76f0331c3985	0	-
-xfail	local	tests/hooks/feature-2527-step-table.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/hooks/feature-2631-code-size-gate-runtime.sh	(file)	flaky	baseline	-	-	1	-
 xfail	local	tests/hooks/feature-2688-legacy-state.js	legacy-grant-without-basis-is-silent	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2698-alert-audit-sequence.js	real gate: a null-key WARN arms before acceptance, approves after it, and re-arms once a comparand moves	pinned	baseline	-	g-e6e44416350b	0	-
 xfail	local	tests/hooks/feature-2698-alert-audit-sequence.js	real gate: an accepted null-key WARN is held again once the code comparand moves	pinned	baseline	-	g-e6e44416350b	0	-
 xfail	local	tests/hooks/feature-2726-off-waiver-stale-record.sh	intent-off-with-stale-record-stays-unapproved	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2731-r2-mechanism-check.js	english: additionalContext carries the explanation without the directive	pinned	baseline	-	g-bba7a62f879c	0	-
-xfail	local	tests/hooks/feature-2731-r2-mechanism-check.js	japanese: systemMessage is [mechanism-failure] <id>; additionalContext carries the explanation, prefixed once	pinned	baseline	-	g-bba7a62f879c	0	-
 xfail	local	tests/hooks/feature-2759-retired-downstream-field.js	C8 the table covers every EVENT_KINDS entry	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2764-askuser-jev.js	settings.json registers the hook on AskUserQuestion with timeout 10	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2768-plan-sync-turn-auth.js	auth backoff	pinned	baseline	-	-	0	-
@@ -416,7 +367,6 @@ xfail	local	tests/hooks/fix-1780-round12-classifier-attack-shapes.sh	(file)	pinn
 xfail	local	tests/hooks/fix-1780-round13-gh-write-marker-gate.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-1840-enforce-worktree-notation-parity.js	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-1899-parse-remote-url.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/hooks/fix-2279-lookahead-pending-readers.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-296-hook-cwd-drift-cleanup.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/fix-296-hook-cwd-drift-enforce.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/fix-595-bypass-e2e.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -434,7 +384,6 @@ xfail	local	tests/hooks/fix-unblock-branch-d.sh	(file)	pinned	baseline	-	g-eeaf8
 xfail	local	tests/hooks/harden-1319-session-id-central-validation.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/main-check-cross-platform.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/main-enforce-worktree-guard-mixed-b.sh	(file)	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/main-workflow-and-chain.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/main-workflow-evidence.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/main-workflow-new-steps.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/main-workflow-run-tests.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-

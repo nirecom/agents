@@ -92,5 +92,5 @@ const post = (st) => st.events.filter((e) => e.seq > st.upstream_copy_seq);
 
 module.exports = {
   ROOT, mod, S, UP_CTX, statePath, raw, bytes, writeRaw, supervisorPath,
-  worktreeEvent, seedUpstream, seedDownstream, seedSupervisor, corruptSeq, pre, post,
+  completeGated, worktreeEvent, seedUpstream, seedDownstream, seedSupervisor, corruptSeq, pre, post,
 };

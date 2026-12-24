@@ -33,7 +33,7 @@ const CA = require('$COMPLETION_APPROVAL_NODE');
 if (process.env.STATUS === 'complete' && CA.isApprovalGatedStep(process.env.ST)) {
   require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/plan-approval-fixture.js').approveLive(process.env.SID, process.env.ST);
 }
-require('$STATEIO_NODE').markStep(process.env.SID, process.env.ST, process.env.STATUS);" >/dev/null 2>&1
+require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io.js').markStep(process.env.SID, process.env.ST, process.env.STATUS);" >/dev/null 2>&1
 }
 
 # seed_started <tn> <sid> — workflow_init + clarify_intent complete, so the

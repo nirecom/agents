@@ -24,7 +24,7 @@ _u14_fixture() {
     _u14_run "
 const fs = require('fs');
 const path = require('path');
-const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const NL = String.fromCharCode(10);
 const dir = '$TMP_NODE/u14/wf';
 fs.mkdirSync(dir, { recursive: true });
@@ -112,7 +112,7 @@ _u15_fixture() {
     _u15_run "
 const fs = require('fs');
 const path = require('path');
-const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const NL = String.fromCharCode(10);
 const dir = '$TMP_NODE/u15/wf';
 fs.mkdirSync(dir, { recursive: true });
@@ -222,7 +222,7 @@ _u16_fixture() {
     _u16_run "
 const fs = require('fs');
 const path = require('path');
-const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const NL = String.fromCharCode(10);
 const dir = '$TMP_NODE/u16/wf';
 fs.mkdirSync(dir, { recursive: true });

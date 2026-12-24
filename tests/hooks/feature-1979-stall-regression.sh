@@ -45,7 +45,7 @@ node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else 
 # stream, so the age is moved on write_tests' own events.
 seed_stall_fixture() {
     WORKFLOW_STATE_DIR="$2" WORKFLOW_PLANS_DIR="$2" SID="$3" "$RWT" 15 node -e "
-const wf = require('$STATEIO_NODE');
+const wf = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io.js');
 const CA = require('$COMPLETION_APPROVAL_NODE');
 for (const s of ['workflow_init','clarify_intent','research','outline','detail','branching_complete']) {
   if (CA.isApprovalGatedStep(s)) {

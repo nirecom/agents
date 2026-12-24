@@ -111,6 +111,20 @@ unq() { local v="$1"; v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"; printf
 count_re() { printf '%s\n' "$1" | grep -cE -- "$2" || true; }
 last_line() { printf '%s\n' "$1" | tail -n 1; }
 
+# #3090: completing a glossary-gated step needs a glossary_check record bound to a git repo,
+# so the record and the completing next-step call both run from this one.
+GT_REPO="$GT_BASE/glossary-repo"
+harness_git_init "$GT_REPO"
+# shellcheck source=../../lib/glossary-check-record.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/glossary-check-record.sh"
+ns_gated() { # <sid> <step> <next-step args...>: record <step>, then ns from the recorded repo
+  local sid="$1" step="$2"; shift 2
+  glossary_check_record "$sid" "$GT_REPO" "$step"
+  cd "$GT_REPO" || return 1
+  ns "$@"
+  cd "$GT_BASE/cwd" || return 1
+}
+
 gt_finish() {
   echo ""
   echo "Total: $PASS passed, $FAIL failed"

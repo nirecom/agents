@@ -39,7 +39,9 @@ approve_plan() {
   node "$S27_SCRIPT_CHECKOUT_ROOT/tests/lib/plan-approval-fixture.js" approve "$@" >/dev/null 2>&1 \
     || fail "fixture" "plan-approval-fixture.js approve $* failed"
 }
-approve_intent() { approve_plan "$1" clarify_intent; }
+source "$S27_SCRIPT_CHECKOUT_ROOT/tests/lib/glossary-check-record.sh"
+# #3090: completion also needs a glossary_check record for the intent as written.
+approve_intent() { approve_plan "$1" clarify_intent; glossary_check_record "$1" "$S27_REPO_M" clarify_intent; }
 
 # last_status <sid> <step> — last step_status of <step> in the raw stream.
 last_status() {
