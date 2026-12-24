@@ -203,7 +203,7 @@ test("from-cli-chain-persists-lineage", () => noNewFailures(failures, () => {
     io.markStep(a, "workflow_init", "complete");
     fs.writeFileSync(path.join(process.env.WORKFLOW_PLANS_DIR, `${a}-intent.md`), "**Title:** f2311 cli chain\n");
     require(path.join(F.ROOT, "tests/lib/plan-approval-fixture")).approveLive(a, "clarify_intent");
-    io.markStep(a, "clarify_intent", "complete");
+    F.completeGated(a, "clarify_intent");
     const b = adoptViaCli("f2311-cli-b", a);
     eq(b.upstream_session_id, a, "B upstream_session_id");
     eq(b.previous_session_ids, [a], "B persisted previous_session_ids");

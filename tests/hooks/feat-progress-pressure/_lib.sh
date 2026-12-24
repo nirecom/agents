@@ -35,7 +35,7 @@ cat > "$PP_TMP/js/state.js" <<'JS'
 const fs = require('fs');
 const path = require('path');
 const A = process.env.AGENTS;
-const S = require(A + '/hooks/workflow-state/state-io');
+const S = require(A + '/tests/lib/gated-state-io');
 const [op, sid, arg] = process.argv.slice(2);
 const T = process.env.PP_T + '/' + sid + '.jsonl';
 const stateDir = () => require(A + '/hooks/workflow-state').getSessionStateDir(sid);

@@ -4,7 +4,7 @@
 // plan-approval record and there is no migration, so fixtures carry one built by the real
 // computeArtifactSha / recordPlanApproval. The plan artifact is written into the pinned
 // WORKFLOW_PLANS_DIR only when absent.
-// CLI: approve <sid> <step...> (live, real writer) | inject <state-file> <step...> (raw v1/v2 file)
+// CLI: approve <sid> <step...> (live, real writer) | approve-checked <sid> <step...> (+ glossary record) | inject <state-file> <step...> (raw v1/v2 file)
 //      | inject-complete <state-file> <step...> (only steps recorded complete and unapproved)
 //      | plan <sid> <step...> (artifact only). Prints "ok", or one "ERR:<reason>" line + exit 1.
 const fs = require("fs");
@@ -53,6 +53,14 @@ function approveLive(sid, step) {
     source: "confirm-sentinel", reason: "fixture approval",
     artifactSha: sha, artifactHashStatus: "recorded",
   });
+}
+
+// approveChecked(sid, step): approval plus the glossary_check a gated complete also needs,
+// recorded from the process cwd so the hook run from that same cwd sees a matching record.
+function approveChecked(sid, step) {
+  ensurePlan(sid, step);
+  require("./glossary-check-record.js").recordGlossaryCheck(sid, step, process.cwd());
+  approveLive(sid, step);
 }
 
 // injectInto(stateObj, sid, step): v2 (events[]) gets a plan_approval event; v1 gets a
@@ -104,6 +112,7 @@ if (require.main === module) {
   try {
     if (!target || steps.length === 0) throw new Error("usage: <approve|inject|plan> <sid|state-file> <step...>");
     if (mode === "approve") for (const s of steps) approveLive(target, s);
+    else if (mode === "approve-checked") for (const s of steps) approveChecked(target, s);
     else if (mode === "inject") injectFile(target, steps, false);
     else if (mode === "inject-complete") injectFile(target, steps, true);
     else if (mode === "plan") for (const s of steps) ensurePlan(target, s);

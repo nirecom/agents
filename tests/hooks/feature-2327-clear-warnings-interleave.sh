@@ -61,7 +61,7 @@ try {
   delete require.cache[require.resolve(base + "review-tests")];
   const RT = require(base + "review-tests");
 
-  core.markStep(sid, "review_tests", "complete", {});
+  require(agents + "/tests/lib/gated-state-io").markStep(sid, "review_tests", "complete", {});
   origAppend(sid, [ann(W1, "c11-writer-early")]);
   const pre = core.readState(sid);
   out.pre_warn = (pre && pre.steps && pre.steps.review_tests && pre.steps.review_tests.warnings_summary) || "none";

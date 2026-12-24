@@ -79,7 +79,7 @@ function buildPayload() {
 // seed-step <sid> <step>: mark every VALID_STEPS entry before <step> complete.
 function seedStep() {
   const [sid, target] = args;
-  const io = require(path.join(REPO, "hooks", "workflow-state", "state-io.js"));
+  const io = require(path.join(REPO, "tests", "lib", "gated-state-io.js"));
   const { resolveCurrentEffectiveStep } = require(path.join(REPO, "hooks", "workflow-state", "current-step.js"));
   for (const s of io.VALID_STEPS) {
     if (s === target) break;

@@ -108,7 +108,7 @@ write_state "test-session" '{
     "cleanup":           {"status": "complete", "updated_at": "2026-04-11T10:08:00.000Z"}
   }
 }'
-RESULT=$(run_gate "$REPO" "$COMMIT_JSON")
+RESULT=$(run_gate_ready "$REPO" "$COMMIT_JSON")
 if echo "$RESULT" | grep -q '"block"' && echo "$RESULT" | grep -qi "detail" && echo "$RESULT" | grep -qi "write_tests"; then
     pass "6. Multiple pending steps → block, message contains both step names"
 else

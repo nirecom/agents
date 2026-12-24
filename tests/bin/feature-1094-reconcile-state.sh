@@ -126,7 +126,17 @@ touch "$PLANS_DIR/${SID}-intent.md"
 # without one the repair is refused (UnapprovedCompletionError).
 WORKFLOW_PLANS_DIR="$PLANS_DIR" node "$SCRIPT_CHECKOUT_ROOT/tests/lib/plan-approval-fixture.js" approve "$SID" clarify_intent >/dev/null 2>&1 || true
 
+# #3090: the repair also needs a glossary_check record, bound to the repo reconcile runs from.
+RS2_REPO="$TMPDIR_BASE/repo"
+git init -q "$RS2_REPO"
+git -C "${RS2_REPO:?}" config core.hooksPath /dev/null
+# shellcheck source=../lib/glossary-check-record.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/glossary-check-record.sh"
+WORKFLOW_PLANS_DIR="$PLANS_DIR" glossary_check_record "$SID" "$RS2_REPO" clarify_intent
+
+cd "$RS2_REPO" || exit 1
 run_reconcile --session "$SID"
+cd "$SCRIPT_CHECKOUT_ROOT" || exit 1
 
 ACTUAL=$(read_state_status "$SID" "clarify_intent")
 check "RS-2. intent.md present → clarify_intent=complete after reconcile" "complete" "$ACTUAL"

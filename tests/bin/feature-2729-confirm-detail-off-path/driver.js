@@ -3,8 +3,11 @@
 // to end through the real CLI and hooks: next-step --gate, show-plan-link after the detail Write,
 // the Stop guard with the link mid-summary, and next-step --advance --step detail --complete.
 // Modes: off-none | off-stale (approval record absent / stale hash) | export-only.
+const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { recordGlossaryCheck } = require("../../lib/glossary-check-record");
 
 const R = require("../../lib/plan-gate-driver-fixture");
 const { F, check, show } = R;
@@ -85,7 +88,17 @@ function offPath(record) {
   check(`${tag}: 3. control, CONFIRM_DETAIL on: the same stop asks for the sentinel`,
     on.blocked && R.stageOf(sid, "detail") === "sentinel-asked", show({ rc: on.rc, out: on.out, stage: R.stageOf(sid, "detail") }));
 
+  // #3090: completing detail needs a glossary_check record bound to the repo next-step runs from.
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "p2729-repo-"));
+  spawnSync("git", ["init", "-q", repo]);
+  spawnSync("git", ["-C", repo, "config", "core.hooksPath", "/dev/null"]);
+  const rec = recordGlossaryCheck(sid, "detail", repo);
+  check(`${tag}: 4. glossary_check record lands`, rec.code === 0, show(rec));
+  const back = process.cwd();
+  process.chdir(repo);
   const adv = nextStep(cfg, sid, ["--advance", "--step", "detail", "--complete"]);
+  process.chdir(back);
+  fs.rmSync(repo, { recursive: true, force: true });
   const state = WS.readState(sid) || {};
   const status = state.steps && state.steps.detail && (state.steps.detail.status || state.steps.detail);
   check(`${tag}: 4. --advance --step detail --complete passes without waiting for approval`,

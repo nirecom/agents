@@ -81,27 +81,8 @@ at_outline()  { make_state "$1" "workflow_init clarify_intent research"; }
 # Byte snapshot of the WHOLE state file: a refusal must half-apply nothing anywhere.
 state_snapshot() { cat "$WORKFLOW_DIR/${1}.json" 2>/dev/null || echo "SNAPSHOT_FAIL"; }
 
-# What a user CONFIRM sentinel leaves behind (mirrors seed_approval in
-# tests/hooks/fix-1133-next-step-mark-outline-detail.sh:304) — needed for the APPROVED verdict.
-seed_approval() {
-  local sid="$1" step="$2"
-  local artifact="$PLANS_DIR/${sid}-${step}.md"
-  [ -f "$artifact" ] || printf 'plan\n' > "$artifact"
-  run_with_timeout node -e "
-    const fs = require('fs'), crypto = require('crypto');
-    const [stateFile, artifact, step] = process.argv.slice(1);
-    const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    s.plan_approvals = s.plan_approvals || {};
-    s.plan_approvals[step] = {
-      source: 'confirm-sentinel',
-      reason: 'seeded by test fixture',
-      artifact_sha256: crypto.createHash('sha256').update(fs.readFileSync(artifact)).digest('hex'),
-      artifact_hash_status: 'verified',
-      recorded_at: '2026-06-20T10:00:00.000Z'
-    };
-    fs.writeFileSync(stateFile, JSON.stringify(s, null, 2));
-  " "$WORKFLOW_DIR/${sid}.json" "$artifact" "$step" </dev/null
-}
+# shellcheck source=../lib/seed-confirm-approval.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/seed-confirm-approval.sh"
 
 OUT=""; ERR=""; RC=0
 action_line_count() { printf '%s\n' "$OUT" | grep -c '^ACTION=' || true; }

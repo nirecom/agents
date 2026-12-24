@@ -181,7 +181,7 @@ run_F3() {
             "$RWT" 30 node -e "
 const fs = require('fs');
 const path = require('path');
-const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const dir = '$(node_path "$tmp")/wf';
 fs.mkdirSync(dir, { recursive: true });
 writeState('$1', createInitialState('$1', { cwd: '$2', git_branch: 'feature/downstream' }));

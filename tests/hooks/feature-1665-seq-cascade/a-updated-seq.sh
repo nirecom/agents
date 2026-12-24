@@ -65,8 +65,8 @@ console.log("A7.updated_at_type=" + typeof st6.steps.docs.updated_at);
 '
 if require_js_ok "A: durable-stream probe"; then
     assert_js "A1 every entry carries its last step_status seq" A1.mismatches "none"
-    # 5 (was 4): the #2277 fixture approval adds one plan_approval event to the stream.
-    assert_js "A1 re-marked step takes the LATER seq" A1.workflow_init "5"
+    # 6 (was 4): the #2277 fixture approval and the #2529 glossary_check record add one event each.
+    assert_js "A1 re-marked step takes the LATER seq" A1.workflow_init "6"
     assert_js "A2 never-settled step has null updated_seq" A2.untouched "null"
     assert_js "A3 seq before annotations_cleared" A3.before "1"
     assert_js "A3 seq survives annotations_cleared" A3.after "1"

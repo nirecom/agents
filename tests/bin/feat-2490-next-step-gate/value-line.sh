@@ -40,7 +40,7 @@ sid="vl-adv"
 set_gate CONFIRM_OUTLINE off
 write_state "$sid" "$(json_at outline)"
 put_plan "$sid" intent "$INTENT_FULL"; put_plan "$sid" outline "## Adopted approach"
-ns --session "$sid"
+ns_gated "$sid" outline --session "$sid"
 check "advanced: NEXT_SKILL=make-detail-plan" "make-detail-plan" "$(val NEXT_SKILL)"
 check "advanced: value line names the detail gate" "GATE_CONFIRM_DETAIL=ON" "$(last_line "$OUT")"
 check "advanced: no outline value line" 0 "$(count_re "$OUT" '^GATE_CONFIRM_OUTLINE=')"

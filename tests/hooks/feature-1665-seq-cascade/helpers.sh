@@ -39,7 +39,7 @@ unset CLAUDE_CODE_SESSION_ID CLAUDE_PROJECT_DIR
 cd "$TMPROOT" || exit 1
 
 # Module paths handed to node via env (keeps the -e scripts free of interpolation).
-M_SIO="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-state/state-io.js"; export M_SIO
+M_SIO="$SCRIPT_CHECKOUT_ROOT_N/tests/lib/gated-state-io.js"; export M_SIO
 M_CORE="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-state/state-io/core.js"; export M_CORE
 M_PROJ="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-state/state-io/projection.js"; export M_PROJ
 M_EVT="$SCRIPT_CHECKOUT_ROOT_N/hooks/workflow-state/state-io/events.js"; export M_EVT

@@ -26,7 +26,7 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const REPO = path.resolve(__dirname, "..", "..");
 const HOOK = path.join(REPO, "hooks", "user-prompt-submit-mechanism-check.js");
-const wf = require(path.join(REPO, "hooks", "workflow-state", "state-io"));
+const wf = require("../lib/gated-state-io");
 const CA = require(path.join(REPO, "hooks", "workflow-state", "completion-approval"));
 const PA = require("../lib/plan-approval-fixture");
 const TTL_MS = 4 * 60 * 60 * 1000;

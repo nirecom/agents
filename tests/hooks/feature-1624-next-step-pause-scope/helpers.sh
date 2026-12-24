@@ -63,7 +63,7 @@ assert_active() {
 # which is what makes an observed silence attributable to the pause marker.
 seed_started() {
     WORKFLOW_STATE_DIR="$1" WORKFLOW_PLANS_DIR="$1" "$RWT" 15 node -e "
-const wf = require('$STATEIO_NODE');
+const wf = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io.js');
 wf.markStep('$2', 'workflow_init', 'complete');
 require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/plan-approval-fixture.js').approveLive('$2', 'clarify_intent'); // #2277
 wf.markStep('$2', 'clarify_intent', 'complete');" >/dev/null 2>&1

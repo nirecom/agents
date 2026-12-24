@@ -86,61 +86,8 @@ expect_state_step() {
     else fail "$desc — expected steps.$step.status=$expected, got: $actual"; fi
 }
 
-# Build a state JSON where a single named step is given a raw object JSON literal.
-build_state_with_override() {
-    local sid="$1" step="$2" override_json="$3"
-    node -e "
-      const sid = process.argv[1];
-      const step = process.argv[2];
-      const override = JSON.parse(process.argv[3]);
-      const STEPS = ['research','outline','detail','write_tests','review_tests','run_tests','review_security','docs','user_verification'];
-      const steps = {};
-      for (const s of STEPS) {
-        steps[s] = { status: 'complete', updated_at: '2026-04-11T10:00:00.000Z' };
-      }
-      steps[step] = override;
-      const state = {
-        version: 1,
-        session_id: sid,
-        created_at: '2026-04-11T10:00:00.000Z',
-        steps,
-      };
-      console.log(JSON.stringify(state, null, 2));
-    " "$sid" "$step" "$override_json"
-}
-
-# Build a state JSON where MULTIPLE named steps are each given an override.
-# Usage: build_state_with_multi_override SID STEP1 JSON1 STEP2 JSON2 ...
-build_state_with_multi_override() {
-    local sid="$1"; shift
-    local args=("$sid")
-    args+=("$#")
-    while [ $# -gt 0 ]; do
-        args+=("$1")
-        shift
-    done
-    node -e "
-      const sid = process.argv[1];
-      const n = parseInt(process.argv[2], 10);
-      const STEPS = ['research','outline','detail','write_tests','review_tests','run_tests','review_security','docs','user_verification'];
-      const steps = {};
-      for (const s of STEPS) {
-        steps[s] = { status: 'complete', updated_at: '2026-04-11T10:00:00.000Z' };
-      }
-      for (let i = 0; i < n; i += 2) {
-        const step = process.argv[3 + i];
-        const override = JSON.parse(process.argv[3 + i + 1]);
-        steps[step] = override;
-      }
-      const state = {
-        version: 1,
-        session_id: sid,
-        created_at: '2026-04-11T10:00:00.000Z',
-        steps,
-      };
-      console.log(JSON.stringify(state, null, 2));
-    " "${args[@]}"
-}
+. "$DOTFILES_DIR/tests/lib/state-override-builders.sh"
+. "$DOTFILES_DIR/tests/lib/glossary-check-record.sh"
 
 to_node_path() {
     cygpath -m "$1" 2>/dev/null || echo "$1"
@@ -161,39 +108,6 @@ build_mark_json() {
     esc=${esc//\"/\\\"}
     printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"tool_response":{"exit_code":%s,"stdout":"%s\\n","stderr":""},"session_id":"%s"}' \
         "$esc" "$exit_code" "$esc" "$sid"
-}
-
-# State JSON where all steps are complete EXCEPT a given step (pending)
-ALL_COMPLETE_EXCEPT() {
-    local except_step="$1" sid="${2:-test-session}"
-    local research_status outline_status detail_status write_tests_status review_tests_status run_tests_status review_security_status docs_status user_ver_status
-    research_status=$([ "$except_step" = "research" ] && echo "pending" || echo "complete")
-    outline_status=$([ "$except_step" = "outline" ] && echo "pending" || echo "complete")
-    detail_status=$([ "$except_step" = "detail" ] && echo "pending" || echo "complete")
-    write_tests_status=$([ "$except_step" = "write_tests" ] && echo "pending" || echo "complete")
-    review_tests_status=$([ "$except_step" = "review_tests" ] && echo "skipped" || echo "complete")
-    run_tests_status=$([ "$except_step" = "run_tests" ] && echo "pending" || echo "complete")
-    review_security_status=$([ "$except_step" = "review_security" ] && echo "pending" || echo "complete")
-    docs_status=$([ "$except_step" = "docs" ] && echo "pending" || echo "complete")
-    user_ver_status=$([ "$except_step" = "user_verification" ] && echo "pending" || echo "complete")
-    cat <<EOF
-{
-  "version": 1,
-  "session_id": "$sid",
-  "created_at": "2026-04-11T10:00:00.000Z",
-  "steps": {
-    "research":          {"status": "$research_status", "updated_at": "2026-04-11T10:01:00.000Z"},
-    "outline":           {"status": "$outline_status", "updated_at": "2026-04-11T10:02:00.000Z"},
-    "detail":            {"status": "$detail_status", "updated_at": "2026-04-11T10:02:30.000Z"},
-    "write_tests":       {"status": "$write_tests_status", "updated_at": "2026-04-11T10:03:00.000Z"},
-    "review_tests":      {"status": "$review_tests_status", "updated_at": "2026-04-11T10:03:30.000Z"},
-    "run_tests":         {"status": "$run_tests_status", "updated_at": "2026-04-11T10:04:00.000Z"},
-    "review_security":   {"status": "$review_security_status", "updated_at": "2026-04-11T10:05:00.000Z"},
-    "docs":              {"status": "$docs_status", "updated_at": "2026-04-11T10:06:00.000Z"},
-    "user_verification": {"status": "$user_ver_status", "updated_at": "2026-04-11T10:07:00.000Z"}
-  }
-}
-EOF
 }
 
 ALL_PENDING_EXCEPT_LATER() {
@@ -335,7 +249,9 @@ cat > "$WORKFLOW_DIR/${SID}.json" <<H4_EOF
 }
 H4_EOF
 MARK_JSON=$(build_mark_json 'echo "<<WORKFLOW_MARK_STEP_research_complete>>" && echo "<<WORKFLOW_MARK_STEP_review_security_complete>>"' "$SID")
-MARK_OUT=$(run_mark "$MARK_JSON")
+REPO=$(setup_repo)
+glossary_check_record "$SID" "$REPO" review_security
+MARK_OUT=$(cd "$REPO" && run_mark "$MARK_JSON")
 
 expect_state_step "WS-AND-H4a. research=complete after chain" "$SID" "research" "complete"
 expect_state_step "WS-AND-H4b. review_security=complete after chain" "$SID" "review_security" "complete"
@@ -505,6 +421,7 @@ write_state "$SID" "$STATE_JSON"
 
 echo "source" > "$REPO/app.js"
 git -C "$REPO" add app.js
+glossary_check_record "$SID" "$REPO"
 
 GATE_INPUT=$(printf '{"tool_name":"Bash","tool_input":{"command":"git -C %s commit -m \\"test\\""},"session_id":"%s"}' "$REPO_N" "$SID")
 GATE_OUT=$(run_gate "$GATE_INPUT")

@@ -63,7 +63,11 @@ for row in "research|outline" "branching_complete|write_tests" "review_security|
     write_state "$sid" "$(json_at "$from")"
     put_plan "$sid" intent "$INTENT_FULL"
     export "$key=${v%%:*}"
-    ns --session "$sid" --advance --step "$from" --complete --next
+    if [ "$from" = "review_security" ]; then
+      ns_gated "$sid" "$from" --session "$sid" --advance --step "$from" --complete --next
+    else
+      ns --session "$sid" --advance --step "$from" --complete --next
+    fi
     check "$from->$to ${v%%:*}: exit 0" 0 "$RC"
     check "$from->$to ${v%%:*}: line 1 ADVANCED" "ADVANCED=$from status=complete" "$(line_n 1)"
     check "$from->$to ${v%%:*}: line 2 ADVANCE_SCOPE" "ADVANCE_SCOPE=current-step" "$(line_n 2)"
@@ -87,7 +91,11 @@ for row in "clarify_intent|research" "research|review_security"; do
   put_plan "$sid" intent "$INTENT_FULL"
   # #2277: completing clarify_intent requires an approval bound to the intent artifact.
   [ "$from" = "clarify_intent" ] && node "$SCRIPT_CHECKOUT_ROOT/tests/lib/plan-approval-fixture.js" approve "$sid" clarify_intent >/dev/null 2>&1
-  ns --session "$sid" --advance --step "$from" --complete --next
+  if [ "$from" = "clarify_intent" ]; then
+    ns_gated "$sid" "$from" --session "$sid" --advance --step "$from" --complete --next
+  else
+    ns --session "$sid" --advance --step "$from" --complete --next
+  fi
   check "$from->$to: exit 0" 0 "$RC"
   check "$from->$to: verdict block starts with ACTION=invoke" "ACTION=invoke" "$(line_n 3)"
   check "$from->$to: REASON names the new step" "$to" "$(unq "$(val REASON)")"

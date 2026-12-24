@@ -22,7 +22,7 @@ echo "=== one record per dispatch, with step and stage ==="
 case_begin "e-pair-one-record-outline" "hooks/jev-shadow-post.js"
 fx_new e-basic
 SID="jev2460-e-basic"
-check "fixture: the workflow state sits at outline" "outline" "$(hq seed-step "$SID" outline)"
+harness_git_init "$FX/cwd"; check "fixture: the workflow state sits at outline" "outline" "$(hq seed-step "$SID" outline)" # the hook re-reads the glossary record from its cwd repo
 mock_mode '{}'
 LLM_TEXT="SIGNALS: S2-architecture" pair "$SID" toolu_e_basic
 check "exactly one record for the tool_use_id" "1" "$(rq toolu_e_basic 'recs.length')"

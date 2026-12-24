@@ -242,7 +242,7 @@ run_R7b_cli() {
         WORKFLOW_STATE_DIR="$tmp/wf" WORKFLOW_PLANS_DIR="$tmp/wf" \
         HOME="$tmp/home" USERPROFILE="$tmp/home" \
         "$RWT" 30 node -e "
-const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/hooks/workflow-state/state-io');
+const { writeState, createInitialState, markStep } = require('$SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/gated-state-io');
 const st = createInitialState('$sid', { cwd: '$(node_path "$wt")' });
 st.closes_issues = [2218];
 writeState('$sid', st);

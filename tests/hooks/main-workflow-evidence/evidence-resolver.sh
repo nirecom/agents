@@ -70,6 +70,7 @@ run_evidence_resolver_tests() {
 {"version":1,"closes_issues":[1094],"steps":{"workflow_init":{"status":"complete","updated_at":"2026-04-11T10:00:30.000Z"},"clarify_intent":{"status":"pending","updated_at":null},"research":{"status":"pending","updated_at":null},"outline":{"status":"pending","updated_at":null},"detail":{"status":"pending","updated_at":null},"branching_complete":{"status":"pending","updated_at":null},"write_tests":{"status":"pending","updated_at":null},"review_tests":{"status":"pending","updated_at":null},"run_tests":{"status":"pending","updated_at":null},"review_security":{"status":"pending","updated_at":null},"docs":{"status":"pending","updated_at":null},"user_verification":{"status":"pending","updated_at":null},"cleanup":{"status":"pending","updated_at":null},"pre_final_report_gate":{"status":"pending","updated_at":null}}}
 STATEOF
       touch "$PLANS_TMP/${SID}-intent.md"
+      pushd "$(setup_repo)" >/dev/null || exit 1 # #3090: the glossary record and the gate need a git cwd
 
       GATE_INPUT=$(printf '{"tool_name":"Write","tool_input":{"file_path":"/tmp/test.txt","content":"x"},"session_id":"%s"}' "$SID")
       # #2277: intent.md alone is no longer completion evidence — the approval record is.
@@ -79,13 +80,14 @@ STATEOF
       else
         fail "WS-EV-16a. expected a clarify_intent block without an approval, got: $GATE_OUT"
       fi
-      WORKFLOW_PLANS_DIR="$PLANS_TMP" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$DOTFILES_DIR/tests/lib/plan-approval-fixture.js" approve "$SID" clarify_intent >/dev/null 2>&1
+      WORKFLOW_PLANS_DIR="$PLANS_TMP" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$DOTFILES_DIR/tests/lib/plan-approval-fixture.js" approve-checked "$SID" clarify_intent >/dev/null 2>&1
       GATE_OUT=$(WORKFLOW_PLANS_DIR="$PLANS_TMP" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$GATE_HOOK" <<< "$GATE_INPUT" 2>/dev/null)
       if echo "$GATE_OUT" | grep -q '"approve"' || ! echo "$GATE_OUT" | grep -q 'clarify_intent'; then
         pass "WS-EV-16b. intent.md + approval record → gate does not block clarify_intent"
       else
         fail "WS-EV-16b. expected gate to pass/not block clarify_intent, got: $GATE_OUT"
       fi
+      popd >/dev/null || exit 1
       rm -rf "$PLANS_TMP"
     else
       echo "SKIP: WS-EV-16 (evidence-resolver.js not yet implemented)"

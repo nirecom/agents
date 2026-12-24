@@ -152,7 +152,7 @@ case_end
 case_begin "h-step-hook-session-wins" "hooks/jev-shadow-post.js"
 fx_new h-wsid-own
 mock_mode '{}'
-check "fixture: the hook session sits at outline" "outline" "$(hq seed-step jev2460-h-own outline)"
+harness_git_init "$FX/cwd"; check "fixture: the hook session sits at outline" "outline" "$(hq seed-step jev2460-h-own outline)" # the hook re-reads the glossary record from its cwd repo
 check "fixture: the WORKTREE_NOTES session sits at clarify_intent" "clarify_intent" "$(hq seed-step jev2460-h-wsid2 clarify_intent)"
 check "fixture: the WORKTREE_NOTES session's state is bound to the payload cwd" "$(np "$FX/cwd")" \
   "$(hq bind-worktree jev2460-h-wsid2 "$(np "$FX/cwd")")"

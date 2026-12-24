@@ -119,31 +119,7 @@ build_mark_json_no_sid() {
         "$esc" "$exit_code" "$esc"
 }
 
-# All steps complete (new schema includes clarify_intent and branching_complete)
-ALL_COMPLETE_JSON() {
-    local sid="${1:-test-session}"
-    cat <<EOF
-{
-  "version": 1,
-  "session_id": "$sid",
-  "created_at": "2026-04-11T10:00:00.000Z",
-  "steps": {
-    "clarify_intent":    {"status": "complete", "updated_at": "2026-04-11T10:00:30.000Z"},
-    "research":          {"status": "complete", "updated_at": "2026-04-11T10:01:00.000Z"},
-    "outline":           {"status": "complete", "updated_at": "2026-04-11T10:02:00.000Z"},
-    "detail":            {"status": "complete", "updated_at": "2026-04-11T10:02:15.000Z"},
-    "branching_complete":{"status": "complete", "updated_at": "2026-04-11T10:02:30.000Z"},
-    "write_tests":       {"status": "complete", "updated_at": "2026-04-11T10:03:00.000Z"},
-    "review_tests":      {"status": "skipped", "updated_at": "2026-04-11T10:03:30.000Z"},
-    "run_tests":         {"status": "complete", "updated_at": "2026-04-11T10:04:00.000Z"},
-    "review_security":   {"status": "complete", "updated_at": "2026-04-11T10:04:30.000Z"},
-    "docs":              {"status": "complete", "updated_at": "2026-04-11T10:06:00.000Z"},
-    "user_verification": {"status": "complete", "updated_at": "2026-04-11T10:07:00.000Z"},
-    "cleanup":           {"status": "skipped",  "updated_at": "2026-04-11T10:08:00.000Z"}
-  }
-}
-EOF
-}
+. "$DOTFILES_DIR/tests/lib/all-complete-state.sh"
 
 # All steps complete except clarify_intent (pending)
 ALL_COMPLETE_CI_PENDING_JSON() {
@@ -684,8 +660,7 @@ fi
 REPO=$(setup_repo)
 SID="g3-$$"
 write_state "$SID" "$(ALL_COMPLETE_JSON "$SID")"
-echo "source" > "$REPO/app.js"
-git -C "$REPO" add app.js
+stage_app_js_reviewed "$REPO" "$SID"
 # Convert bash Unix-style path to native path for JSON embedding
 REPO_N=$(cygpath -m "$REPO" 2>/dev/null || echo "$REPO")
 G3_JSON=$(printf '{"tool_name":"Bash","tool_input":{"command":"git -C %s commit -m test"},"session_id":"%s"}' "$REPO_N" "$SID")
