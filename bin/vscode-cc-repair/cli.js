@@ -32,6 +32,8 @@ const USAGE = [
   '                           Session-store root to scan (absolute, repeatable).',
   '                           Requires --prune-stub-sessions. When given, the default',
   '                           ~/.claude/projects root is not scanned.',
+  '                           Under each root, directories derived from the OS temp',
+  '                           directory are not scanned, except the launch folder\'s.',
   '  --prune-incremental      Requires --prune-stub-sessions. Classify only the session',
   '                           files changed since the last successful run (stamp:',
   '                           ~/.claude/vscode-cc-repair/prune-stamp.json); a full scan',

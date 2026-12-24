@@ -66,6 +66,12 @@ the exit code is 1. `absent` and `already` directories do not stop the prune.
 
 `--prune-stub-sessions` is **destructive by default** — always run `--dry-run` first.
 
+Project directories derived from the OS temp directory are not scanned, by a full scan or an
+incremental run: sessions started by tests pile up there and would dominate the scan time.
+The project directory of the folder passed as `--launch-folder` is the exception. Project
+directory names are a lossy encoding of the path, so a sibling such as `/tmp-foo` is
+skipped along with `/tmp`.
+
 ### Incremental prune
 
 `--prune-incremental` (requires `--prune-stub-sessions`) classifies only the session files

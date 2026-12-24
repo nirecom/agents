@@ -29,6 +29,7 @@ const {
   verifyCounterpart,
 } = require('./prune/verify');
 const { executePrunePlan } = require('./prune/execute');
+const { tempDirSkip } = require('./prune/temp-project-dirs');
 
 // Home-relative, no platform branch — the same as the patch path's CANDIDATE_ROOTS.
 const DEFAULT_PROJECTS_ROOTS = [['.claude', 'projects']];
@@ -91,7 +92,7 @@ function dedupRoots(candidates) {
 // Symlinks — file and directory alike — are skipped outright: following them would let
 // a link decide what gets deleted, and a directory link pointing at an ancestor would
 // spin the walk forever.
-function listSessionFiles(root) {
+function listSessionFiles(root, skipTopDir) {
   const entries = [];
   const scanErrors = [];
   const stack = [String(root)];
@@ -109,6 +110,7 @@ function listSessionFiles(root) {
       if (dirent.isSymbolicLink()) continue;
       const full = path.join(dir, dirent.name);
       if (dirent.isDirectory()) {
+        if (skipTopDir && dir === String(root) && skipTopDir(dirent.name)) continue;
         stack.push(full);
       } else if (dirent.isFile() && SESSION_FILE_PATTERN.test(dirent.name)) {
         entries.push({ file: full, root });
@@ -267,8 +269,9 @@ function planPruneRoots(options) {
   const entries = [];
   const scanErrors = [];
   const seen = new Set();
+  const skip = tempDirSkip(opts.launchName || null);
   for (const root of roots) {
-    const listed = listSessionFiles(root);
+    const listed = listSessionFiles(root, skip);
     for (const error of listed.scanErrors) scanErrors.push(error);
     for (const entry of listed.entries) {
       // Realpath dedup across roots. Two overlapping roots (a directory and its own
