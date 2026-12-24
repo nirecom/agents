@@ -8,6 +8,8 @@
 
 const { run: spawnRun } = require("../spawn");
 const { tryWriteLog } = require("../worker-log");
+const { recursionExcludePathspecs } = require("../../../hooks/lib/worktree-copy");
+const { reportTotal } = require("../../../hooks/lib/worktree-copy-report");
 
 const GIT_TIMEOUT_MS = 120000;
 const COPY_TIMEOUT_MS = 300000;
@@ -28,15 +30,16 @@ function firstLine(text) {
 // means nothing downstream is trustworthy either.
 function inventory(ctx) {
   const counts = {};
+  const pathspecs = recursionExcludePathspecs(ctx.anchors.targetMainRoot);
   for (const [key, extra] of [["ignored", ["--ignored"]], ["untracked", []]]) {
     const res = spawnRun(ctx.entry, {
       anchors: ctx.anchors,
       command: "git",
-      args: ["ls-files", "--others", ...extra, "--exclude-standard", "-z"],
+      args: ["ls-files", "--others", ...extra, "--exclude-standard", "-z", ...pathspecs],
       cwd: ctx.anchors.targetMainRoot,
       timeoutMs: GIT_TIMEOUT_MS,
     });
-    if (res.timedOut) return { error: `git ls-files (${key}) exceeded its budget` };
+    if (res.timedOut) return { error: `git ls-files (${key}) exceeded its time budget or the 32 MiB output limit` };
     if (res.spawnError !== null) return { error: `git could not run: ${res.spawnError}` };
     if (res.status !== 0) return { error: firstLine(res.stderr) || `git ls-files exited ${res.status}` };
     counts[key] = countNulSeparated(res.stdout);
@@ -54,7 +57,7 @@ function copyInclude(ctx, worktreePath) {
       anchors: ctx.anchors,
       command: "node",
       script: "includeFilter",
-      args: ["--target-main-root", ctx.anchors.targetMainRoot, "--worktree-path", worktreePath],
+      args: ["--target-main-root", ctx.anchors.targetMainRoot, "--worktree-path", worktreePath, "--bounded-output"],
       cwd: ctx.anchors.targetMainRoot,
       timeoutMs: COPY_TIMEOUT_MS,
     });
@@ -138,12 +141,19 @@ function writeNotes(ctx, worktreePath, branch, sessionId, copiedJson, siblingJso
   return null;
 }
 
+function sectionLines(report, key, label) {
+  const listed = Array.isArray(report[key]) ? report[key] : [];
+  const omitted = reportTotal(report, key) - listed.length;
+  const lines = listed.map((item) => `  ${label}: ${item}`);
+  if (omitted > 0) lines.push(`  (+${omitted} more ${key}, not listed)`);
+  return lines;
+}
+
 function run(payload, ctx) {
   const { anchors } = ctx;
   const worktreePath = payload.worktree_path;
   const branch = payload.branch;
   const sessionId = typeof payload.session_id === "string" ? payload.session_id : "";
-  const notes = [];
 
   const inv = inventory(ctx);
   if (inv.error !== undefined) {
@@ -151,12 +161,10 @@ function run(payload, ctx) {
   }
 
   const copy = copyInclude(ctx, worktreePath);
-  const copied = copy.result && Array.isArray(copy.result.copied) ? copy.result.copied : [];
-  const denied = copy.result && Array.isArray(copy.result.denied) ? copy.result.denied : [];
-  const errors = copy.result && Array.isArray(copy.result.errors) ? copy.result.errors : [];
-  if (copy.error !== null) notes.push(copy.error);
-  for (const d of denied) notes.push(`denied: ${d}`);
-  for (const e of errors) notes.push(`error: ${e}`);
+  const report = copy.result || {};
+  const total = (key) => reportTotal(report, key);
+  const issues = total("denied") + total("errors") + (copy.error === null ? 0 : 1);
+  const blocked = Number.isInteger(report.recursionBlocked) && report.recursionBlocked >= 0 ? report.recursionBlocked : 0;
 
   const siblingJson = siblingWorktrees(ctx, sessionId);
 
@@ -169,10 +177,10 @@ function run(payload, ctx) {
     };
   }
 
-  const status = notes.length === 0 ? "complete" : "partial";
+  const status = issues === 0 ? "complete" : "partial";
   const summary =
-    `${copied.length} files copied; WORKTREE_NOTES.md written` +
-    (notes.length === 0 ? "" : `; ${notes.length} copy issue(s) — see the log`);
+    `${total("copied")} files copied; WORKTREE_NOTES.md written` +
+    (issues === 0 ? "" : `; ${issues} copy issue(s) — see the log`);
 
   // Log write is best-effort: the worktree is already correctly populated, and
   // losing the log must not downgrade a completed copy to a failure.
@@ -186,12 +194,16 @@ function run(payload, ctx) {
       `session-id: ${sessionId === "" ? "(none)" : sessionId}`,
       `ignored files in main: ${inv.counts.ignored}`,
       `untracked files in main: ${inv.counts.untracked}`,
-      `copied: ${copied.length}`,
-      `denied: ${denied.length}`,
-      `errors: ${errors.length}`,
+      `copied: ${total("copied")}`,
+      `skipped: ${total("skipped")}`,
+      `denied: ${total("denied")}`,
+      `errors: ${total("errors")}`,
+      `recursion guard blocked: ${blocked}`,
       `sibling worktrees: ${siblingJson}`,
-      ...copied.map((c) => `  copied: ${c}`),
-      ...notes.map((n) => `  ${n}`),
+      ...sectionLines(report, "copied", "copied"),
+      ...(copy.error === null ? [] : [`  ${copy.error}`]),
+      ...sectionLines(report, "denied", "denied"),
+      ...sectionLines(report, "errors", "error"),
       "",
     ].join("\n")
   );

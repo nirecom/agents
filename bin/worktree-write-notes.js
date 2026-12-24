@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Generate WORKTREE_NOTES.md and register it in <targetMainRoot>/.git/info/exclude. Usage:
 //   COPIED_JSON='<json>' node bin/worktree-write-notes.js <targetMainRoot> <worktreePath> <branch> [<baseDir>] [<sessionId>]
-// COPIED_JSON: worktree-copy-include.js stdout (.copied); empty → []; invalid JSON → exit 1.
+// COPIED_JSON: worktree-copy-include.js stdout (.copied; .totals.copied beyond the list is noted as
+// not listed) or a bare array; empty → []; invalid JSON → exit 1.
 // baseDir argv[5]: empty or missing → the resolver base (hooks/lib/worktree-base.js). sessionId
 // argv[6]: empty or missing → no Session-ID line. A base inside the main repo is appended to its
 // exclude; a failed append exits 1 unless git already ignores the base (then WARN, exit 0).
@@ -10,6 +11,7 @@
 
 const { spawnSync } = require("child_process");
 const lib = require("../hooks/lib/worktree-notes");
+const { reportTotal } = require("../hooks/lib/worktree-copy-report");
 const { resolveWorktreeBase, explicitWorktreeBase, inRepoRelative, inRepoBaseExcludePattern } = require("../hooks/lib/worktree-base");
 
 function die(msg) {
@@ -29,6 +31,7 @@ if (!targetMainRootRaw || !worktreePathRaw || !branch) {
 
 const copiedRaw = process.env.COPIED_JSON || "";
 let copiedFiles = [];
+let copiedOmitted = 0;
 if (copiedRaw.trim().length > 0) {
   let parsed;
   try {
@@ -36,10 +39,11 @@ if (copiedRaw.trim().length > 0) {
   } catch (e) {
     die(`Invalid JSON in COPIED_JSON: ${e.message}`);
   }
-  if (parsed && Array.isArray(parsed.copied)) {
-    copiedFiles = parsed.copied;
-  } else if (Array.isArray(parsed)) {
+  if (Array.isArray(parsed)) {
     copiedFiles = parsed;
+  } else {
+    if (parsed && Array.isArray(parsed.copied)) copiedFiles = parsed.copied;
+    copiedOmitted = reportTotal(parsed, "copied") - copiedFiles.length;
   }
 }
 
@@ -75,6 +79,7 @@ try {
     resolvedPath: worktreePath,
     baseDir,
     copiedFiles,
+    copiedOmitted,
     excludePattern: "WORKTREE_NOTES.md",
     baseExcludePattern: inRepoBaseExcludePattern(baseRel),
     sessionId,

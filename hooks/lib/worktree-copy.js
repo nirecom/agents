@@ -12,6 +12,9 @@ const { buildMatcher } = require("./worktree-include-match");
 const { IN_REPO_BASE_REL, resolveWorktreeBase, inRepoRelative } = require("./worktree-base");
 const { foldsCase } = require("./path-real-fold");
 
+const BACKUP_ROOT_REL = ".worktree-backup";
+const LIST_MAX_BUFFER = 32 * 1024 * 1024;
+
 // #1610: repo-relative roots never copied — the default in-repo base, plus the resolver base when
 // it lies inside this repo — so live nested worktrees never leak into a new one.
 function baseExcludeRoots(mainDir) {
@@ -20,6 +23,20 @@ function baseExcludeRoots(mainDir) {
   const rel = r.ok ? inRepoRelative(r.base, mainDir) : null;
   if (rel && !roots.includes(rel)) roots.push(rel);
   return roots;
+}
+
+// The one definition of what is never copied to avoid recursion (#637, #1610).
+function recursionRoots(mainDir) {
+  return [...new Set([BACKUP_ROOT_REL, ...baseExcludeRoots(mainDir)])];
+}
+
+function excludePathspecs(roots) {
+  return ["--", ...roots.map((root) => `:(exclude,top,literal)${root}`)];
+}
+
+// Trailing `git ls-files` arguments that keep the recursion roots out of a listing.
+function recursionExcludePathspecs(mainDir) {
+  return excludePathspecs(recursionRoots(mainDir));
 }
 
 function underAnyRoot(rel, roots, fold = foldsCase()) {
@@ -41,8 +58,8 @@ function readPatternFile(filePath) {
   }
 }
 
-function copyInclude({ targetMainRoot, worktreePath, includeFile }) {
-  const result = { copied: [], skipped: [], denied: [], errors: [] };
+function copyInclude({ targetMainRoot, worktreePath, includeFile, listMaxBuffer = LIST_MAX_BUFFER }) {
+  const result = { copied: [], skipped: [], denied: [], errors: [], recursionBlocked: 0 };
 
   const mainDir = targetMainRoot.replace(/\\/g, "/");
   const wtDir = worktreePath.replace(/\\/g, "/");
@@ -77,12 +94,17 @@ function copyInclude({ targetMainRoot, worktreePath, includeFile }) {
   });
 
   // Enumerate gitignored files in main worktree (NUL-delimited for safety)
+  const guardRoots = recursionRoots(mainDir);
   const lsResult = spawnSync(
     "git",
-    ["-C", mainDir, "ls-files", "--others", "--ignored", "--exclude-standard", "-z"],
-    { encoding: "buffer", windowsHide: true }
+    ["-C", mainDir, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", ...excludePathspecs(guardRoots)],
+    { encoding: "buffer", windowsHide: true, maxBuffer: listMaxBuffer }
   );
 
+  if (lsResult.error && lsResult.error.code === "ENOBUFS") {
+    result.errors.push(`git ls-files output exceeded ${listMaxBuffer} bytes (ENOBUFS); nothing was copied`);
+    return result;
+  }
   if (lsResult.error || lsResult.status !== 0) {
     const msg = lsResult.error
       ? lsResult.error.message
@@ -92,7 +114,6 @@ function copyInclude({ targetMainRoot, worktreePath, includeFile }) {
   }
 
   const gitignored = lsResult.stdout.toString("utf8").split("\0").filter(Boolean);
-  const baseRoots = baseExcludeRoots(mainDir);
 
   // Build matchers
   const includeMatcher = buildMatcher(includePatterns);
@@ -113,17 +134,10 @@ function copyInclude({ targetMainRoot, worktreePath, includeFile }) {
 
   // Process each gitignored file
   for (const relPath of gitignored) {
-    // Hardcoded recursion guard (issue #637): never copy anything whose
-    // relPath starts with .worktree-backup/. Defense-in-depth on top of the
-    // .worktreecopyexclude denylist — the denylist catches nested forms
-    // (outer/.worktree-backup/...) via gitignore semantics; this guard
-    // unconditionally catches the root-anchored form even if the denylist
-    // entry is removed or typo'd.
-    const normalizedRel = relPath.replace(/\\/g, "/");
-    if (normalizedRel === ".worktree-backup" ||
-        normalizedRel.startsWith(".worktree-backup/") ||
-        underAnyRoot(normalizedRel, baseRoots)) {
-      result.denied.push(relPath);
+    // git still lists a nested repository, or a root that differs only in letter case, despite
+    // the exclude pathspecs; this guard stops those.
+    if (underAnyRoot(relPath.replace(/\\/g, "/"), guardRoots)) {
+      result.recursionBlocked += 1;
       continue;
     }
 
@@ -186,4 +200,4 @@ function copyInclude({ targetMainRoot, worktreePath, includeFile }) {
   return result;
 }
 
-module.exports = { copyInclude, underAnyRoot, baseExcludeRoots };
+module.exports = { copyInclude, underAnyRoot, baseExcludeRoots, recursionRoots, recursionExcludePathspecs };

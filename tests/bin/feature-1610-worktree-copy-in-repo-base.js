@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/worktree-copy.js, bin/worker-dispatch/workers/worktree-copy.js
-// Tags: feature-1610, feature-1849, feature-3138, worktree-copy, worker-dispatch, in-repo-base, letter-case, config-dependent, scope:issue-specific, TL2, pwsh-not-required
+// Tags: feature-1610, feature-1849, feature-3138, worktree-copy, worker-dispatch, in-repo-base, letter-case, config-dependent, scope:issue-specific, TL2, pwsh-not-required, feature-2826, feature-2567, recursion-guard, enobufs
 // TL3 gap: a real /worktree-start that copies from a main repo holding live nested worktrees.
 // #1610: the copy never takes entries under the in-repo base (.claude/worktrees, or an explicit
 // in-repo base such as <repo>/wt-alt), and the worker fails when the notes CLI exits 1.
@@ -9,6 +9,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { test, after } = require("node:test");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const F = require("../lib/worktree-leftover-fixture");
@@ -169,5 +170,90 @@ test("under-any-root-is-exact-without-fold", () => {
   }
   const fold = process.platform === "win32" || process.platform === "darwin";
   assert.equal(under(".Claude/Worktrees/t/.env", ROOTS), fold, "default follows the platform rule");
+});
+caseEnd();
+
+// #2826 / #2567: the recursion roots leave the listing itself, and the listing has a 32 MiB buffer.
+const CALL_SRC = [
+  "const f = require(process.argv[1])[process.argv[2]];",
+  "if (typeof f !== 'function') { process.stderr.write('NOT YET IMPLEMENTED: ' + process.argv[2]); process.exit(3); }",
+  "process.stdout.write(JSON.stringify(f(JSON.parse(process.argv[3]))));",
+].join("\n");
+
+function callLib(main, name, arg, base) {
+  // Not F.runNode: the unbounded result itself can exceed the default 1 MiB maxBuffer.
+  const r = spawnSync(process.execPath, ["-e", CALL_SRC, COPY_LIB, name, JSON.stringify(arg)],
+    { cwd: main, env: childEnv(base), encoding: "utf8", timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(r.status, 0, `${name}: ${r.stderr || r.error}`);
+  return JSON.parse(r.stdout);
+}
+
+function copyReport(main, wt, { base, ...extra } = {}) {
+  fs.mkdirSync(wt, { recursive: true });
+  return callLib(main, "copyInclude", { targetMainRoot: fwd(main), worktreePath: fwd(wt), ...extra }, base);
+}
+
+caseBegin("recursion-roots-leave-the-listing", "hooks/lib/worktree-copy.js");
+test("recursion-roots-leave-the-listing", () => {
+  const main = copyFixture("x1", "wt-alt/\n.worktree-backup/\n");
+  const hidden = [".worktree-backup/old/.env", ".claude/worktrees/t/.env", "wt-alt/t/.env"];
+  for (const h of hidden) put(main, h);
+  const wt = path.join(SB, "x1", "wt");
+  const res = copyReport(main, wt, { base: fwd(path.join(main, "wt-alt")) });
+  assert.deepEqual(res.copied, [".env"]);
+  assert.deepEqual(res.denied, [], "a recursion root is not a denial");
+  assert.deepEqual(res.skipped, []);
+  assert.deepEqual(res.errors, []);
+  assert.equal(res.recursionBlocked, 0, "a plain file under a root never reaches the guard");
+  for (const h of hidden) assert.equal(fs.existsSync(path.join(wt, h)), false, `${h} is not copied`);
+});
+caseEnd();
+
+caseBegin("recursion-roots-and-pathspecs-shape", "hooks/lib/worktree-copy.js");
+test("recursion-roots-and-pathspecs-shape", () => {
+  const main = copyFixture("x2");
+  const rows = [
+    { base: undefined, want: [".claude/worktrees", ".worktree-backup"] },
+    { base: fwd(path.join(main, "wt-alt")), want: [".claude/worktrees", ".worktree-backup", "wt-alt"] },
+    { base: fwd(path.join(SB, "x2", "shared")), want: [".claude/worktrees", ".worktree-backup"] },
+  ];
+  for (const { base, want } of rows) {
+    const roots = callLib(main, "recursionRoots", fwd(main), base);
+    assert.deepEqual([...roots].sort(), want, `base=${base}`);
+    const specs = callLib(main, "recursionExcludePathspecs", fwd(main), base);
+    assert.deepEqual(specs, ["--", ...roots.map((r) => `:(exclude,top,literal)${r}`)], `base=${base}`);
+  }
+});
+caseEnd();
+
+caseBegin("ignored-listing-over-1mib-still-copies", "hooks/lib/worktree-copy.js");
+test("ignored-listing-over-1mib-still-copies", () => {
+  const main = copyFixture("x3", "bulk/\n");
+  // Three bytes per character: over 400 bytes an entry while the path stays inside the Windows limit.
+  const dir = path.join(main, "bulk", "\u3042".repeat(60));
+  fs.mkdirSync(dir, { recursive: true });
+  for (let i = 0; i < 2600; i++) fs.writeFileSync(path.join(dir, "\u3044".repeat(80) + i), "");
+  const ls = spawnSync("git", ["-C", main, "ls-files", "--others", "--ignored", "--exclude-standard", "-z"],
+    { maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+  assert.equal(ls.status, 0, String(ls.stderr || ls.error));
+  assert.ok(ls.stdout.length > 1024 * 1024, `the fixture listing must exceed 1 MiB: ${ls.stdout.length}`);
+  const wt = path.join(SB, "x3", "wt");
+  const res = copyReport(main, wt);
+  assert.deepEqual(res.errors, []);
+  assert.deepEqual(res.copied, [".env"]);
+  assert.equal(res.skipped.length, 2600);
+  assert.equal(fs.readFileSync(path.join(wt, ".env"), "utf8"), "SECRET=1\n");
+});
+caseEnd();
+
+caseBegin("listing-over-its-buffer-copies-nothing", "hooks/lib/worktree-copy.js");
+test("listing-over-its-buffer-copies-nothing", () => {
+  const main = copyFixture("x4");
+  for (let i = 0; i < 20; i++) put(main, `d${i}/.env`);
+  const wt = path.join(SB, "x4", "wt");
+  const res = copyReport(main, wt, { listMaxBuffer: 64 });
+  assert.deepEqual(res.copied, [], "a truncated listing is never used");
+  assert.deepEqual(fs.readdirSync(wt), [], "no file reaches the worktree");
+  assert.deepEqual(res.errors, ["git ls-files output exceeded 64 bytes (ENOBUFS); nothing was copied"]);
 });
 caseEnd();
