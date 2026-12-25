@@ -100,6 +100,7 @@ trace() { printf '%s|%s|%s' "$(clf_read "$(round_file "$1" "$F")")" "$(rows "$1"
 # exit3 <sid> — codex unusable: the wrapper ends exit 3 and leaves the rc 3 marker.
 exit3() {
     seed_rt "$1"
+    rt_input "$1"
     FX_RV=1 rwrap review-tests "$1"
     assert_eq "$1 setup: the wrapper exits 3" "3" "$W_RC"
     assert_eq "$1 setup: the rc 3 marker is armed" "3" "$(line1 "$(term "$1")")"

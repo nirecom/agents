@@ -76,9 +76,10 @@ function buildIncompleteStepsMessage(incomplete, incompleteReasons, docsOnly) {
         '    (note: run_tests is skipped, but the staged set is not docs-only — re-open it to run the tests: echo "<<WORKFLOW_RESET_FROM_run_tests: {reason}>>")'
       );
     }
-    // #2529: glossary-record-checker reasons arrive as "<step>: glossary-<code>... — run: ...".
+    // #2529: glossary-record-checker reasons arrive as "<step>: glossary-<code>... — run: ...";
+    // #2929: review-delta-checker reasons as "<step>: review-delta: <code> — ...".
     const reason = incompleteReasons[step];
-    if (typeof reason === "string" && reason.startsWith(`${step}: glossary-`)) {
+    if (typeof reason === "string" && (reason.startsWith(`${step}: glossary-`) || reason.startsWith(`${step}: review-delta: `))) {
       lines.push(`    (note: ${reason})`);
     }
   }

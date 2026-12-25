@@ -53,6 +53,7 @@ setup_wrapper_env() {
     local test_tmp="$1" mode="$2"
     local agents_dir="$test_tmp/agents"
     mkdir -p "$agents_dir/bin/lib" "$agents_dir/rules" "$test_tmp/plans" "$test_tmp/workflow-state"
+    git init -q "${agents_dir:?}" && git -C "${agents_dir:?}" config core.hooksPath /dev/null
     export WORKFLOW_STATE_DIR="$test_tmp/workflow-state"
     export WORKFLOW_PLANS_DIR="$test_tmp/plans"
     echo "# core principles stub" > "$agents_dir/rules/core-principles.md"
@@ -85,18 +86,17 @@ EOF
     chmod +x "$agents_dir/bin/review-plan-codex"
 
     local f
-    for f in run-codex-review-loop review-loop-verdict concern-ledger review-rounds; do
+    # The stage wrappers pass --repo-root, so the loop also runs bin/review-baseline (#2929).
+    for f in run-codex-review-loop review-loop-verdict concern-ledger review-rounds review-baseline \
+        resolve-accepted-tradeoffs-file plan-artifact-path workflow-control-dir extract-mandatory-sections; do
         [[ -f "$AGENTS_WORKTREE/bin/$f" ]] || continue
         cp "$AGENTS_WORKTREE/bin/$f" "$agents_dir/bin/$f"
         chmod +x "$agents_dir/bin/$f"
     done
     # #3143: the round comes from the review record, which bin/review-rounds keeps via hooks/.
     cp -R "$AGENTS_WORKTREE/hooks" "$agents_dir/hooks"
-    for f in codex-core.sh codex-timeout.sh cli-exec-guard.sh concern-ledger.sh safe-state-path.sh; do
-        [[ -f "$AGENTS_WORKTREE/bin/lib/$f" ]] && cp "$AGENTS_WORKTREE/bin/lib/$f" "$agents_dir/bin/lib/$f"
-    done
-    [[ -d "$AGENTS_WORKTREE/bin/lib/concern-ledger" ]] && cp -r "$AGENTS_WORKTREE/bin/lib/concern-ledger" "$agents_dir/bin/lib/"
-    [[ -d "$AGENTS_WORKTREE/bin/lib/codex-review-loop" ]] && cp -r "$AGENTS_WORKTREE/bin/lib/codex-review-loop" "$agents_dir/bin/lib/"
+    cp -R "$AGENTS_WORKTREE/bin/lib/." "$agents_dir/bin/lib/"
+    cp -R "$AGENTS_WORKTREE/bin/workflow" "$agents_dir/bin/workflow"
     # The stage wrappers find bin/ from their own location, so T1-T3 launch these copies.
     for f in "$DETAIL_REL" "$OUTLINE_REL"; do
         [[ -f "$AGENTS_WORKTREE/$f" ]] || continue
@@ -120,12 +120,13 @@ else
     setup_wrapper_env "$TMP" continue
     echo "# detail draft" > "$TMP/plans/sid1-detail.md"
     echo "# outline" > "$TMP/plans/sid1-outline.md"
-    AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid1" PLANS_DIR="$TMP/plans" \
-      run_with_timeout bash "$TMP/agents/$DETAIL_REL" >/dev/null 2>&1 || true
+    (cd "$TMP/agents" && AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid1" PLANS_DIR="$TMP/plans" \
+      run_with_timeout bash "$TMP/agents/$DETAIL_REL") >/dev/null 2>&1 || true
     rm -f "$TMP/workflow-state/sid1.control/detail-plan-concern-ledger.txt"
+    printf '\nrevised after round 1\n' >> "$TMP/plans/sid1-detail.md"  # #2929: an unchanged draft starts no round 2
     RC=0
-    AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid1" PLANS_DIR="$TMP/plans" \
-      run_with_timeout bash "$TMP/agents/$DETAIL_REL" >/dev/null 2>&1 || RC=$?
+    (cd "$TMP/agents" && AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid1" PLANS_DIR="$TMP/plans" \
+      run_with_timeout bash "$TMP/agents/$DETAIL_REL") >/dev/null 2>&1 || RC=$?
     CFILE="$TMP/workflow-state/sid1.control/detail-plan-round-number.txt"
     CVAL="$(tr -d '[:space:]' < "$CFILE" 2>/dev/null || echo absent)"
     if [[ "$RC" == "4" && "$CVAL" == "1" ]]; then
@@ -150,8 +151,8 @@ else
     echo "# intent" > "$TMP/plans/sid2-intent.md"
     # No outline draft: the loop refuses before any round is spent.
     RC=0
-    AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid2" PLANS_DIR="$TMP/plans" \
-      run_with_timeout bash "$TMP/agents/$OUTLINE_REL" >/dev/null 2>&1 || RC=$?
+    (cd "$TMP/agents" && AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid2" PLANS_DIR="$TMP/plans" \
+      run_with_timeout bash "$TMP/agents/$OUTLINE_REL") >/dev/null 2>&1 || RC=$?
     CFILE="$TMP/workflow-state/sid2.control/outline-plan-round-number.txt"
     if [[ "$RC" == "4" && ! -f "$CFILE" ]]; then
       pass "T2: exit 4 leaves no counter where there was none (outline wrapper)"
@@ -174,8 +175,8 @@ else
     echo "# detail draft" > "$TMP/plans/sid3-detail.md"
     echo "# outline" > "$TMP/plans/sid3-outline.md"
     RC=0
-    AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid3" PLANS_DIR="$TMP/plans" \
-      run_with_timeout bash "$TMP/agents/$DETAIL_REL" >/dev/null 2>&1 || RC=$?
+    (cd "$TMP/agents" && AGENTS_MAIN_ROOT="$TMP/agents" SESSION_ID="sid3" PLANS_DIR="$TMP/plans" \
+      run_with_timeout bash "$TMP/agents/$DETAIL_REL") >/dev/null 2>&1 || RC=$?
     CFILE="$TMP/workflow-state/sid3.control/detail-plan-round-number.txt"
     if [[ "$RC" == "1" ]] && [[ "$(tr -d '[:space:]' < "$CFILE" 2>/dev/null)" == "1" ]]; then
       pass "T3: CONTINUE (exit 1) preserves counter file at value 1"
@@ -468,6 +469,7 @@ if (
     assert_eq "legacy: precondition: legacy round counter reads 1" "1" "$(clf_read "$P/$SID-detail-plan-round-number.txt")"
     export CLF_ROUND_LOG="$TMP/lr-rounds.txt"
     : > "$CLF_ROUND_LOG"
+    printf '\nrevised after round 1\n' >> "$P/$SID-detail.md"  # #2929: an unchanged draft starts no round 2
     wrap make-detail-plan "$SID" 1
     # #3143: round 2 is the cap with no extension, so the continued round is terminal.
     assert_eq "legacy: the reviewer was handed round 2" "2" "$(tr -d '\r\n' < "$CLF_ROUND_LOG")"

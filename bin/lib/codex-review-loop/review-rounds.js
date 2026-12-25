@@ -1,6 +1,6 @@
 "use strict";
 // bin/lib/codex-review-loop/review-rounds.js — reading of the step-wide review record (#2938, #3143
-// schema v2: one row per (reentry, round)). Pure functions over rows; file I/O lives in review-rounds-store.js.
+// schema v2: one row per (reentry, round); #2929 v3 adds scope). Pure functions over rows; file I/O lives in review-rounds-store.js.
 
 const path = require("path");
 const { REENTRY_CAUSES } = require(path.join(__dirname, "..", "..", "..", "hooks", "workflow-state", "reentry", "constants"));
@@ -17,6 +17,9 @@ const NON_APPROVED_VERDICT = {
 // The pm-review round cap (#3144 S3-4) — mirrors the pm-review column of the same Parameters table.
 const PM_REVIEW_CAP = 2;
 
+// #2929 Step 7: the v3 review scope of a row; an extra-delta round is outside the round cap.
+const SCOPES = Object.freeze(["full", "delta", "extra-delta"]);
+
 const isNonApproved = (verdict, format) => verdict === "NEEDS_REVISION" || [].concat(NON_APPROVED_VERDICT[format]).includes(verdict);
 
 const isObj = (r) => r !== null && typeof r === "object";
@@ -29,6 +32,7 @@ function wellFormed(r) {
   return r.reentry === 0 ? r.reentry_cause === "" : REENTRY_CAUSES.includes(r.reentry_cause);
 }
 
+const isExtraDelta = (r) => isObj(r) && !isLegacy(r) && r.scope === SCOPES[2];
 const reentryOf = (r) => (isLegacy(r) ? 0 : r.reentry);
 const keyOf = (r) => (isLegacy(r) ? `legacy:${r.loop_cycle}/${r.row_no}` : `${r.reentry}/${r.round}`);
 const inWindow = (r, openAt) => !openAt || (typeof r.at === "string" && r.at >= openAt);
@@ -59,8 +63,14 @@ const roundsInReentry = (rows, reentry, openAt) => roundsInWindow(rows, openAt).
 function summarizeRows(rows, opts) {
   const o = opts || {};
   const { uniq, duplicates, bad } = dedup(rows, o.openAt);
+  const byScope = {};
+  for (const r of uniq) {
+    const s = isExtraDelta(r) ? SCOPES[2] : SCOPES.includes(r.scope) ? r.scope : "full";
+    byScope[s] = (byScope[s] || 0) + 1;
+  }
   return {
     rows: uniq.length,
+    by_scope: byScope,
     by_source: {
       codex: uniq.filter((r) => r.source === "codex").length,
       cc_fallback: uniq.filter((r) => r.source === "cc-fallback").length,
@@ -81,6 +91,6 @@ function summarize({ sid, format }) {
 }
 
 module.exports = {
-  NON_APPROVED_VERDICT, PM_REVIEW_CAP, isNonApproved, isLegacy, summarizeRows, summarize,
+  NON_APPROVED_VERDICT, PM_REVIEW_CAP, SCOPES, isNonApproved, isLegacy, isExtraDelta, summarizeRows, summarize,
   roundsInReentry, roundsInWindow,
 };

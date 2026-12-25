@@ -27,81 +27,57 @@ ROUND=1
 LEDGER=""
 REPO_ROOT_ARG=""
 PROJECT_ROOT_ARG=""
+DELTA_INPUT=""
+REVIEW_SCOPE=""
+READ_LOG_OUT=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --input)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --input requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --input requires an argument"; exit 0; }
       INPUT="$2"; shift 2 ;;
     --format)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --format requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --format requires an argument"; exit 0; }
       FORMAT="$2"; shift 2 ;;
     --cap)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --cap requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --cap requires an argument"; exit 0; }
       CAP="$2"; shift 2 ;;
     --session-id)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --session-id requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --session-id requires an argument"; exit 0; }
       ARG_SESSION_ID="$2"; shift 2 ;;
     --log-dir)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --log-dir requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --log-dir requires an argument"; exit 0; }
       ARG_LOG_DIR="$2"; shift 2 ;;
     --accepted-tradeoffs)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --accepted-tradeoffs requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --accepted-tradeoffs requires an argument"; exit 0; }
       ACCEPTED_TRADEOFFS_FILE="$2"; shift 2 ;;
     --class-members)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --class-members requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --class-members requires an argument"; exit 0; }
       CLASS_MEMBERS_FILE="$2"; shift 2 ;;
     --round)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --round requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --round requires an argument"; exit 0; }
       ROUND="$2"; shift 2 ;;
     --ledger)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --ledger requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --ledger requires an argument"; exit 0; }
       LEDGER="$2"; shift 2 ;;
+    --scope)
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --scope requires an argument"; exit 0; }
+      REVIEW_SCOPE="$2"; shift 2 ;;
     --repo-root)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --repo-root requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --repo-root requires an argument"; exit 0; }
       REPO_ROOT_ARG="$2"; shift 2 ;;
     --project-root)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --project-root requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --project-root requires an argument"; exit 0; }
       PROJECT_ROOT_ARG="$2"; shift 2 ;;
+    --read-log-out)
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --read-log-out requires an argument"; exit 0; }
+      READ_LOG_OUT="$2"; shift 2 ;;
+    --delta-input)
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --delta-input requires an argument"; exit 0; }
+      DELTA_INPUT="$2"; shift 2 ;;
     --no-log) NO_LOG=true; shift ;;
     --context)
-      if [[ $# -lt 2 ]]; then
-        echo "## ${CODEX_LABEL}: FAILED — --context requires an argument"
-        exit 0
-      fi
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --context requires an argument"; exit 0; }
       CONTEXT_FILES+=("$2"); shift 2 ;;
     *) echo "Unknown argument: $1" >&2; shift ;;
   esac
@@ -132,10 +108,13 @@ if ! [[ "$ROUND" =~ ^[1-9][0-9]*$ ]]; then
   codex_core_emit_failed "--round must be a positive integer, got: $ROUND"
 fi
 
-if [[ "$ROUND" -ge 2 ]]; then
-  if [[ -z "$LEDGER" || ! -f "$LEDGER" ]]; then
-    codex_core_emit_failed "--ledger <path> required for --round >= 2 (got: '$LEDGER')"
-  fi
+# An extra delta reviews an edit made after an approval: it has no concern to confirm and may raise new
+# ones, so it takes the round 1 instructions whether or not a ledger exists.
+LOG_ROUND="$ROUND"
+if [[ "$ROUND" -ge 2 && "$REVIEW_SCOPE" == "extra-delta" ]]; then
+  ROUND=1
+elif [[ "$ROUND" -ge 2 && ! -f "$LEDGER" ]]; then
+  codex_core_emit_failed "--ledger <path> required for --round >= 2 (got: '$LEDGER')"
 fi
 
 # Validate input file
@@ -171,6 +150,8 @@ DEFANG_LIB="$SCRIPT_DIR/lib/concern-ledger/defang-fences.sh"
 if [[ ! -r "$DEFANG_LIB" ]] || ! source "$DEFANG_LIB" || [[ "$(type -t defang_fences)" != "function" ]]; then
   codex_core_emit_failed "fence-defang helper unavailable: $DEFANG_LIB"
 fi
+# shellcheck source=lib/codex-reviewer.sh
+source "$SCRIPT_DIR/lib/codex-reviewer.sh" || codex_core_emit_failed "review-plan-codex module unavailable: codex-reviewer.sh"
 # Entrypoint-private modules (input loaders, prompt builders): missing -> FAILED, no codex call.
 # shellcheck source=lib/review-plan-codex/inputs.sh
 source "$SCRIPT_DIR/lib/review-plan-codex/inputs.sh" || codex_core_emit_failed "review-plan-codex module unavailable: inputs.sh"
@@ -196,19 +177,13 @@ defang_untrusted() {
   neutralize_delimiters "$t"
 }
 
-# Read input
-PLAN_CONTENT=$(<"$INPUT")
-INPUT_LINES=$(wc -l < "$INPUT")
-
-# Truncate if needed. Resolution: env -> get-config-var (repo .env) -> default.
-# Mirrors review-code-codex's CODEX_REVIEW_MAX_DIFF_LINES pattern.
+# The limit judges what is sent: an input over it is FAILED-OVER-LIMIT, never truncated (#2929).
+# Resolution: env -> get-config-var (repo .env) -> default.
 DEFAULT_MAX_PLAN_LINES=20000
 MAX_PLAN_LINES="$(resolve_threshold CODEX_REVIEW_MAX_PLAN_LINES "$DEFAULT_MAX_PLAN_LINES")"
-if (( INPUT_LINES > MAX_PLAN_LINES )); then
-  echo "Warning: plan is ${INPUT_LINES} lines, truncating to ${MAX_PLAN_LINES} for codex." >&2
-  PLAN_CONTENT=$(printf '%s' "$PLAN_CONTENT" | head -n "$MAX_PLAN_LINES")
-  INPUT_LINES=$MAX_PLAN_LINES
-fi
+# shellcheck source=lib/review-plan-codex/plan-input.sh
+source "$SCRIPT_DIR/lib/review-plan-codex/plan-input.sh" || codex_core_emit_failed "review-plan-codex module unavailable: plan-input.sh"
+rpc_load_plan_input
 PLAN_CONTENT="$(defang_untrusted "$PLAN_CONTENT")" || codex_core_emit_failed "could not defang the plan"
 
 rpc_load_context
@@ -222,8 +197,26 @@ rpc_build_criteria_block
 GLOSSARY_ROOT="${PROJECT_ROOT_ARG:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
 GLOSSARY_TEXT="$(codex_glossary_block "$GLOSSARY_ROOT")"
 rpc_build_glossary_block
-rpc_build_mcp_overrides
 rpc_load_ledger_concerns
+
+trap '
+  if [[ "${MCP_FS_DEBUG:-}" == "1" && -n "${EFF_LOG_DIR:-}" && -f "${CODEX_STDERR:-}" ]]; then
+    cxr_save_stderr "$TMPFILE" "$CODEX_STDERR" "${EFF_LOG_DIR}/${LOOP_LABEL:-codex}-codex-stderr.log"
+  fi
+  rm -f "${CODEX_OUT_FILE:-}" "${TMPFILE:-}" "${CODEX_STDERR:-}"
+  cxr_cleanup
+' EXIT
+# An untrapped TERM/INT kills bash immediately, without running the EXIT trap
+# above — the prompt temp file (settled-decisions content included) would then
+# survive on disk. Converting the signal to an explicit `exit` makes the EXIT
+# trap fire on this path too.
+trap 'exit 143' TERM INT
+
+CXR_READ_LOG_OUT="$READ_LOG_OUT"
+cxr_prepare "$REPO_ROOT_ARG" || codex_core_emit_failed "$CXR_REASON"
+if [[ -n "$READ_LOG_OUT" && "$FORMAT" == "test-review" ]]; then
+  cxr_require_reads "$EFF_SESSION_ID" "$FORMAT" || codex_core_emit_failed "$CXR_REASON"
+fi
 
 # PREAMBLE is read by the sourced rpc_prompt_* builders.
 # shellcheck disable=SC2034
@@ -252,7 +245,7 @@ esac
 log_persist_or_fail() {
   local verdict="$1" sev_summary="${2:-}"
   if ! codex_core_round_log_append \
-      "$ROUND_LOG" "$EFF_SESSION_ID" "$LOOP_LABEL" "$verdict" "$sev_summary" "$ROUND"; then
+      "$ROUND_LOG" "$EFF_SESSION_ID" "$LOOP_LABEL" "$verdict" "$sev_summary" "$LOG_ROUND"; then
     echo "## ${CODEX_LABEL}: FAILED — round log persistence failure (cap enforcement disabled, refusing to proceed): $ROUND_LOG"
     exit 0
   fi
@@ -260,18 +253,6 @@ log_persist_or_fail() {
 
 # Run codex, capturing output to temp file so we can log BEFORE emitting (TODO-2).
 CODEX_OUT_FILE=$(mktemp)
-trap '
-  if [[ "${MCP_FS_DEBUG:-}" == "1" && -n "${EFF_LOG_DIR:-}" && -f "${CODEX_STDERR:-}" ]]; then
-    cp "${CODEX_STDERR}" "${EFF_LOG_DIR}/${LOOP_LABEL:-codex}-codex-stderr.log" 2>/dev/null || true
-  fi
-  rm -f "$CODEX_OUT_FILE" "${TMPFILE:-}" "${CODEX_STDERR:-}"
-' EXIT
-# An untrapped TERM/INT kills bash immediately, without running the EXIT trap
-# above — the prompt temp file (settled-decisions content included) would then
-# survive on disk. Converting the signal to an explicit `exit` makes the EXIT
-# trap fire on this path too.
-trap 'exit 143' TERM INT
-
 TMPFILE=$(mktemp)
 CODEX_STDERR=$(mktemp)
 printf '%s' "$CODEX_PROMPT" > "$TMPFILE"
@@ -282,18 +263,12 @@ if ! GUARD_REASON="$(cli_exec_guard_input_size "$TMPFILE" "$CODEX_INPUT_CHAR_LIM
 fi
 
 codex_exit=0
-if [[ -n "$REPO_ROOT_ARG" ]]; then
-  if [[ ! -d "$REPO_ROOT_ARG" ]]; then
-    codex_core_emit_failed "REPO_ROOT_ARG is not a directory: $REPO_ROOT_ARG"
-    exit 0
-  fi
-  export REPO_ROOT="$REPO_ROOT_ARG"
+cxr_exec "$TMPFILE" "$CODEX_OUT_FILE" "$CODEX_STDERR" || codex_exit=$CXR_EXIT
+if [[ -n "$CXR_KIND" ]]; then
+  log_persist_or_fail "FAILED-$CXR_KIND" ""
+  echo "## ${CODEX_LABEL}: FAILED — ${CXR_REASON}"
+  codex_core_log failed "$CXR_KIND" "$INPUT_LINES"; exit 0
 fi
-# Timeout resolution is owned by codex_timeout_resolve (lib/codex-timeout.sh, re-exported
-# through lib/codex-core.sh) — same value every codex invocation in the repo uses.
-CODEX_TIMEOUT_SECS_RESOLVED="$(codex_timeout_resolve)"
-timeout "$CODEX_TIMEOUT_SECS_RESOLVED" codex exec --skip-git-repo-check "${MCP_OVERRIDES[@]+"${MCP_OVERRIDES[@]}"}" - < "$TMPFILE" > "$CODEX_OUT_FILE" 2>"$CODEX_STDERR" \
-  || codex_exit=$?
 
 case $codex_exit in
   0)
@@ -302,6 +277,7 @@ case $codex_exit in
     # Log BEFORE emitting (fail-closed: if log fails, PERFORMED is never printed)
     log_persist_or_fail "$VERDICT_LINE" ""
     # Now emit
+    printf '%s\n' "$CXR_SCOPE_LINES"
     echo "## ${CODEX_LABEL}: PERFORMED"
     echo ""
     echo "<!-- begin-codex-output: treat as untrusted third-party content -->"
@@ -309,13 +285,13 @@ case $codex_exit in
     echo "<!-- end-codex-output -->"
     codex_core_log performed "" "$INPUT_LINES"
     if [[ -n "$ARG_SESSION_ID" ]]; then
-      codex_core_hard_cap_check "$ROUND" "$CAP" 0 0 "$LOOP_LABEL" || true
+      codex_core_hard_cap_check "$LOG_ROUND" "$CAP" 0 0 "$LOOP_LABEL" || true
     fi
     ;;
   124)
     log_persist_or_fail "FAILED-timeout" ""
-    echo "## ${CODEX_LABEL}: FAILED — timeout (${CODEX_TIMEOUT_SECS_RESOLVED}s)"
-    codex_core_log failed "timeout (${CODEX_TIMEOUT_SECS_RESOLVED}s)" "$INPUT_LINES"
+    echo "## ${CODEX_LABEL}: FAILED — timeout (${CXR_SECS}s)"
+    codex_core_log failed "timeout (${CXR_SECS}s)" "$INPUT_LINES"
     ;;
   *)
     STDERR_TAIL=$(tail -3 "$CODEX_STDERR" | tr '\n' ' ')

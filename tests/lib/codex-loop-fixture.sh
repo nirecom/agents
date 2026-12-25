@@ -171,3 +171,12 @@ clf_run() {
     CLF_ERR="$(cat "$errf" 2>/dev/null)"
     rm -f "$errf"
 }
+
+# clf_rt_input <root> <repo> <plans> <sid> — RT-2 of /review-tests: the REAL assembler writes the
+# review input and records the version sent; without that record a test-review round is exit 11 (#2929).
+clf_rt_input() {
+    local out rc=0
+    out="$(cd "$2" && AGENTS_MAIN_ROOT="$1" node "$1/bin/assemble-test-review-input.js" \
+        --session "$4" --worktree "$2" --output "$3/$4-test-review.md" 2>&1)" || rc=$?
+    [ "$rc" = 0 ] || fail "clf_rt_input $4: the assembler exits $rc — $out"
+}

@@ -117,6 +117,18 @@ mkdir -p "$REPO_FIXTURE"
 git -C "$REPO_FIXTURE" init -q >/dev/null 2>&1
 git -C "$REPO_FIXTURE" config core.hooksPath /dev/null >/dev/null 2>&1
 
+# common.sh pinned both under $TMPROOT; re-export at top level so the isolation gate sees the pin.
+export WORKFLOW_STATE_DIR="$WORKFLOW_STATE_DIR" WORKFLOW_PLANS_DIR="$WORKFLOW_PLANS_DIR"
+
+# review-tests rows only: a repo with one staged test, so RT-2's assembler has an input to build.
+RT_REPO_FIXTURE="$TMPROOT/rt-repo"
+mkdir -p "$RT_REPO_FIXTURE/tests"
+git -C "${RT_REPO_FIXTURE:?}" init -q >/dev/null 2>&1
+git -C "${RT_REPO_FIXTURE:?}" config core.hooksPath /dev/null >/dev/null 2>&1
+git -C "${RT_REPO_FIXTURE:?}" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m base >/dev/null 2>&1
+printf 'echo u\n' > "$RT_REPO_FIXTURE/tests/u.sh"
+git -C "${RT_REPO_FIXTURE:?}" add tests/u.sh >/dev/null 2>&1
+
 # run_wrapper <tag> <stage> <draft-suffix> <present-suffixes(space-separated)>
 # → sets ARGV_TRADEOFFS / WRAP_RC / WRAP_PLANS / WRAP_SID
 run_wrapper() {
@@ -132,10 +144,18 @@ run_wrapper() {
   for s in $present; do
     printf '# %s\n\n## Accepted Tradeoffs (%s)\n\nsettled-%s\n' "$s" "$s" "$s" > "$WRAP_PLANS/$sid-$s.md"
   done
+  local repo="$REPO_FIXTURE" rt_rc=0
+  if [[ "$stage" == "review-tests" ]]; then
+    # RT-2 comes first: a round without the assembler's sent record is exit 11 (#2929).
+    repo="$RT_REPO_FIXTURE"
+    ( cd "$repo" && AGENTS_MAIN_ROOT="$FROOT" with_timeout node "$FROOT/bin/assemble-test-review-input.js" \
+        --session "$sid" --worktree "$repo" --output "$WRAP_PLANS/$sid-$draft.md" ) >/dev/null 2>&1 || rt_rc=$?
+    [[ "$rt_rc" == 0 ]] || fail "$tag precondition: the assembler exits $rt_rc"
+  fi
   rm -f "$ARGV_FILE" "$RESOLVER_CALLS"
   WRAP_RC=0
   (
-    cd "$REPO_FIXTURE" || exit 1
+    cd "$repo" || exit 1
     export AGENTS_MAIN_ROOT="$FROOT"
     export SESSION_ID="$sid"
     export PLANS_DIR="$WRAP_PLANS"

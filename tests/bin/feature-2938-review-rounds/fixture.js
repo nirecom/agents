@@ -1,5 +1,5 @@
 "use strict";
-// Private fixture of tests/bin/feature-2938-review-rounds*.js (#2938 T4, #3143 v2). The caller runs
+// Private fixture of tests/bin/feature-2938-review-rounds*.js (#2938 T4, #3143 v2, #2929 v3). The caller runs
 // isolate() from tests/lib/harness.js before the first helper call; the state, control-dir and
 // supervisor-state modules are required lazily so they resolve the pinned WORKFLOW_STATE_DIR.
 // Rows are written only through bin/review-rounds append (a CC-fallback round is a prestaged loop
@@ -74,11 +74,13 @@ function rr(args) {
   return { status: r.status, out: r.stdout || "", err: (r.stderr || "") + (r.error ? String(r.error) : "") };
 }
 // append(sid, fmt, round, exit, verdict, {source, fp}) — a wrapper row (asserted to succeed).
-// --counter-round is the loop's round flag; the store writes it to the v2 `round` column (#3143).
+// --counter-round is the loop's round flag; the store writes it to the `round` column (#3143).
+// --scope is the v3 review scope (#2929 Step 7); a full review unless o.scope says otherwise.
 function append(sid, fmt, cr, exit, verdict, o = {}) {
   runSeq += 1;
   const args = ["append", "--session", sid, "--format", fmt, "--counter-round", cr, "--exit", exit,
-    "--verdict", verdict, "--source", o.source || "codex", "--run-id", `0f${String(runSeq).padStart(6, "0")}`];
+    "--verdict", verdict, "--source", o.source || "codex", "--run-id", `0f${String(runSeq).padStart(6, "0")}`,
+    "--scope", o.scope || "full"];
   if (o.fp) args.push("--fingerprint", o.fp);
   const r = rr(args);
   assert.strictEqual(r.status, 0, `append ${sid} ${fmt} r${cr}: ${r.err}`);

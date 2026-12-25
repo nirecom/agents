@@ -30,7 +30,7 @@ function exitOfName(name) {
 
 const UNDETERMINABLE = Object.freeze({ applicable: false, reason: "undeterminable", formats: [], residual: false });
 // The review_tests verdicts whose handler branch records the accepted review-scope manifest.
-const NEEDS_MANIFEST = Object.freeze(["reopened", "in-progress-recovery", "reset-residual"]);
+const NEEDS_MANIFEST = Object.freeze(["reopened", "in-progress-recovery", "reset-residual", "extra-delta-residual", "dropped-pending"]);
 
 // The manifest error that is not about the repo: a missing approved detail plan, which the handler
 // itself reports when it records the manifest. It is checked before git, so the repo is probed apart.

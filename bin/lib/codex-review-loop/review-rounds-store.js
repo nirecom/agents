@@ -112,10 +112,11 @@ function readReentryOrRefuse(stateSid, format) {
   return rr;
 }
 
-// reviewFacts(input) -> {open_high?, head?}: what the held guidance (#3267 S10) compares against, kept
-// only when the caller gave them, so a row never carries an invented count or commit.
+// reviewFacts(input) -> {open_high?, head?, cap?}: what the held guidance (#3267 S10) and the round budget
+// (#2929) compare against, kept only when the caller gave them, so a row never carries an invented value.
 function reviewFacts(input) {
   const out = {};
+  if (Number.isInteger(input.cap) && input.cap > 0) out.cap = input.cap;
   if (Number.isInteger(input.open_high) && input.open_high >= 0) out.open_high = input.open_high;
   if (typeof input.head === "string" && /^[0-9a-f]{7,64}$/.test(input.head)) out.head = input.head;
   return out;
@@ -139,9 +140,12 @@ function appendRow(input) {
     const pinned = Number.isInteger(input.reentry);
     const reentry = pinned ? input.reentry : rr.reentry;
     const cause = pinned ? input.reentry_cause : rr.cause;
+    const scoped = input.scope !== undefined;
+    if (scoped && !rounds.SCOPES.includes(input.scope)) throw new StoreError(2, `--scope must be one of ${rounds.SCOPES.join("|")}: ${input.scope}`);
     const row = {
-      schema_version: 2, format: input.format, reentry, reentry_cause: reentry ? cause || "" : "",
+      schema_version: scoped ? 3 : 2, format: input.format, reentry, reentry_cause: reentry ? cause || "" : "",
       round: input.round === undefined ? input.counter_round : input.round,
+      ...(scoped ? { scope: input.scope } : {}),
       state_sid: input.state_sid, event_seq: Number.isInteger(input.untilSeq) ? input.untilSeq : rr.headSeq,
       fingerprint: fp, fingerprint_changed: prev && fp !== null && prevFp !== null ? fp !== prevFp : null,
       verdict: input.verdict, exit: input.exit === undefined ? null : input.exit, source: input.source,
@@ -154,8 +158,9 @@ function appendRow(input) {
   });
 }
 
-// nextRound({sid, format, stateSid}) -> {round, reentry}: the round the next review of format runs
-// as, counted in the record of the current reentry's window.
+// nextRound({sid, format, stateSid}) -> {round, reentry, capRounds}: the round the next review of
+// format runs as, counted in the record of the current reentry's window; capRounds leaves out the
+// extra-delta rounds (#2929 Step 7).
 function nextRound({ sid, format, stateSid }) {
   files(sid, format);
   const rr = readReentryOrRefuse(stateSid || sid, format);
@@ -167,7 +172,7 @@ function nextRound({ sid, format, stateSid }) {
   }
   const done = rounds.roundsInReentry(rows, rr.reentry, rr.openAt);
   const maxRound = done.reduce((m, r) => (Number.isInteger(r.round) ? Math.max(m, r.round) : m), 0);
-  return { round: Math.max(done.length, maxRound) + 1, reentry: rr.reentry };
+  return { round: Math.max(done.length, maxRound) + 1, reentry: rr.reentry, capRounds: done.filter((r) => !rounds.isExtraDelta(r)).length };
 }
 
 function readJson(p) {
@@ -200,6 +205,14 @@ function readUnrecorded(f) {
   return text.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l));
 }
 
+// parkedRows(sid, format) -> the parked inputs the next preflight replays, in row form (at = confirmed_at). A
+// reader that runs before a preflight counts them as rows. Throws on an unreadable file.
+function parkedRows(sid, format) {
+  return readUnrecorded(files(sid, format)).map((u) => Object.assign({}, u, {
+    round: u.round === undefined ? u.counter_round : u.round, reentry: Number.isInteger(u.reentry) ? u.reentry : 0, at: u.confirmed_at,
+  }));
+}
+
 function acceptGap({ sid, format, reason }) {
   const f = files(sid, format, { forWrite: true });
   const at = nowIso();
@@ -218,7 +231,8 @@ function acceptGap({ sid, format, reason }) {
   return lines.length;
 }
 
-const GAP_EXIT = (sid, format) => `fix the cause and re-run, or (with the user's approval) node "<agents root>/bin/review-rounds" accept-gap --session ${sid} --format ${format} --reason "<text>"`;
+// The store cannot tell whether the lost round recorded a reviewed version (#2929), so the text is conditional.
+const GAP_EXIT = (sid, format) => `fix the cause and re-run, or (with the user's approval) node "<agents root>/bin/review-rounds" accept-gap --session ${sid} --format ${format} --reason "<text>"; if the dropped round had recorded its reviewed version, the next review then exits 11 (BASELINE_FAILED) until a downstream reset (re-run /workflow-init)`;
 
 // refuseHeld(sid, format) — #3143 S8: a step at the reentry limit runs no review round until the user
 // approves it (code 1). A missing state holds nothing; an unreadable one is refused like appendRow's.
@@ -316,7 +330,7 @@ function appendFromWrapper(input) {
       format: input.format, round: input.round, exit: input.exit, verdict: input.verdict,
       source: input.source, run_id: input.run_id || null, fingerprint: input.fingerprint || null,
       state_sid: full.state_sid, event_seq: rr.headSeq, confirmed_at: confirmedAt, writer_sid: full.writer_sid,
-      ...reviewFacts(input),
+      ...(input.scope === undefined ? {} : { scope: input.scope }), ...reviewFacts(input),
     };
     // An unreadable park-time state pins nothing: the replay falls back to the then-current reentry.
     if (rr.state !== "unreadable") Object.assign(parked, { reentry: rr.reentry, reentry_cause: rr.reentry ? rr.cause : "" });
@@ -337,5 +351,5 @@ function appendFromWrapper(input) {
 }
 
 module.exports = {
-  StoreError, files, readRows, hasRun, appendRow, appendFromWrapper, acceptGap, preflight, closeInflight, nextRound,
+  StoreError, files, readRows, parkedRows, hasRun, appendRow, appendFromWrapper, acceptGap, preflight, closeInflight, nextRound,
 };

@@ -212,7 +212,6 @@ xfail	local	tests/bin/feature-issue-222.sh	(file)	pinned	baseline	-	g-eeaf8a4421
 xfail	local	tests/bin/feature-issue-521.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-issue-528-lang-enforce.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-issue-migration-stage-gate.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/bin/feature-mcp-fs-server.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-migrate-plans-dir.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-parent-all-closed-check.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-review-plan-codex.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
@@ -246,7 +245,6 @@ xfail	local	tests/bin/fix-2025-output-publish-protection.sh	publish-2-directory-
 xfail	local	tests/bin/fix-2081-case-unit-refcount.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/fix-2279-resume-from-skill-dispatch.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/fix-708-meta-parent-body-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/bin/fix-742-mcp-fs-hardening.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/bin/fix-953-split-robust-workflow.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/fix-gh-native-path.sh	sibling-gh-file-args	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/fix-issue-449-tracking-guard.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-

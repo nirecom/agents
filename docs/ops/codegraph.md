@@ -293,6 +293,7 @@ halt the pipeline that called it.
 | Windows shim resolution for `codegraph`/`claude` (no shell, no direct `.cmd`/`.bat` spawn) | [`hooks/lib/spawn-shimmed-cli.js`](../../hooks/lib/spawn-shimmed-cli.js) |
 | Telemetry constants | [`install/codegraph-constants.txt`](../../install/codegraph-constants.txt) |
 | OS installer steps | `install/win/codegraph.ps1`, `install/linux/codegraph.sh` |
+| CodeGraph for the codex reviewer — answers only from the index of the repository under review ([why](../architecture/claude-code/codex-reviewer-reading.md)) | `bin/lib/mcp-fs-server/codegraph.js`, `codegraph-output.js` |
 | Design rationale | [`docs/architecture/claude-code.md`](../architecture/claude-code.md) |
 
 The scope gate is a partial copy of upstream's own eligibility check, kept deliberately narrow (the

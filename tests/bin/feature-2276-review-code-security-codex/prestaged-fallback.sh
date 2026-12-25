@@ -20,6 +20,14 @@ scanner_report() {
     } > "$PRESTAGED"
 }
 complete_word() { if [ "$1" = "0" ]; then printf 'complete'; else printf 'incomplete'; fi; }
+# scanner_brief — the --fallback-brief before the scanner; it records the version sent (#2929: exit 11 without it).
+scanner_brief() {
+    local RL_EXTRA=()
+    run_loop_sc --fallback-brief
+    [ "$LAST_RC" -eq 0 ] || fail "scanner_brief: exit $LAST_RC — $LAST_OUT"
+}
+# author_edit — a revision between two rounds; an unedited tree starts no round (#2929).
+author_edit() { printf 'author revision\n' >> "${RL_REPO:?}/reviewed.txt"; }
 
 # --- P1: exit 3 then re-enter on the SAME round -----------------------------
 new_env
@@ -31,6 +39,7 @@ assert_eq "P1: codex unavailable is exit 3 with the counter rolled back" \
     "rc=3 counter=deleted" "rc=$LAST_RC counter=$(counter_state)"
 
 PRESTAGED="$PLANS/scanner.txt"
+scanner_brief
 scanner_report "$(anchored HIGH C1 'reviewed.txt' 5 'command injection' 'quote the argument')"
 RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PERFORMED)
 run_loop_sc
@@ -55,6 +64,8 @@ assert_not_contains "P2: the loop does not demand the absent codex producer" \
 
 # --- P3: prestaged rounds obey the same cap table ---------------------------
 RL_PATH="$NO_CODEX_PATH"
+author_edit
+scanner_brief
 RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PERFORMED)
 run_loop_sc
 # #3143: no extension round — an unresolved HIGH at the round-2 ceiling is HIGH_UNRESOLVED.
@@ -64,6 +75,7 @@ assert_eq "P3: an unresolved HIGH at the round-2 ceiling is HIGH_UNRESOLVED" \
 # path never drops a ledger that still holds open concerns (#2276 S8-d), so the
 # unresolved round persists for the next pass. Only the round counter is retired.
 assert_eq "P3: the terminal exit preserves the ledger for the next pass" "present" "$(file_state "$(ledger_file)")"
+author_edit
 run_loop_sc
 assert_eq "P3: a round past the cap is refused before review (ESCALATE, #3143 S10)" "2" "$LAST_RC"
 
@@ -71,6 +83,7 @@ assert_eq "P3: a round past the cap is refused before review (ESCALATE, #3143 S1
 new_env
 RL_PATH="$NO_CODEX_PATH"
 PRESTAGED="$PLANS/scanner-clean.txt"
+scanner_brief
 scanner_report
 RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PERFORMED)
 run_loop_sc
@@ -83,6 +96,7 @@ assert_eq "P4: the ledger is kept (closed) on approval" "present" "$(file_state 
 new_env
 RL_PATH="$NO_CODEX_PATH"
 PRESTAGED="$PLANS/scanner-partial.txt"
+scanner_brief
 scanner_report "$(anchored MEDIUM C1 'reviewed.txt' 7 'partial scan finding' 'rescan')"
 RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PARTIAL)
 run_loop_sc

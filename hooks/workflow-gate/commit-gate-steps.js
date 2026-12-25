@@ -9,6 +9,7 @@ const { commitGateOf } = require("../workflow-state/step-table");
 const { hasStagedTestChanges } = require("./staged-evidence");
 const { isWorktreeContext } = require("./worktree-context");
 const { checkGlossaryRecord, GATED_STEPS: GLOSSARY_GATED_STEPS } = require("./glossary-record-checker");
+const { checkReviewDelta } = require("./review-delta-checker");
 
 // write_tests counts as bypassed when staged tests/ evidence resolved it, or when
 // a BUGFIX session skipped it outside the skippable set yet staged tests (#833, #1147).
@@ -44,6 +45,17 @@ function collectIncompleteSteps({ state, commitSnapshot, sessionId, repoDir, doc
       const g = checkGlossaryRecord(step, { state, sessionId, repoDir });
       if (g.action === "block") {
         incompleteReasons[step] = g.reason;
+        incomplete.push(step);
+        continue;
+      }
+    }
+
+    // #2929: a complete step's review debt (extra-delta residual, unsent Dropped paths) is judged before the
+    // status short-circuit lets the step through.
+    if (status === "complete") {
+      const rd = checkReviewDelta(step, { state, sessionId });
+      if (rd.action === "block") {
+        incompleteReasons[step] = rd.reason;
         incomplete.push(step);
         continue;
       }

@@ -55,6 +55,11 @@ echo "--- prompt-injection 5: the other producer's text enters through the loop 
     (
         cd "$REPO" || exit 1
         export PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE"
+        # The scanner round is accepted only after the brief that shows it its input (#2929).
+        bash "$LOOP_BIN" --format security-code --session-id "$SID" --plans-dir "$PLANS" \
+            --cap 2 \
+            --accepted-tradeoffs "$SCAN_REPORT" --repo-root "$REPO" \
+            --fallback-brief >/dev/null 2>&1 || true
         bash "$LOOP_BIN" --format security-code --session-id "$SID" --plans-dir "$PLANS" \
             --cap 2 \
             --accepted-tradeoffs "$SCAN_REPORT" --repo-root "$REPO" \

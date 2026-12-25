@@ -81,7 +81,7 @@ for pair in make-outline-plan:outline-plan make-detail-plan:detail-plan review-p
     reply "$sid" "$fmt" 1 "APPROVED" "$MARK"
     if [ "$skill" = review-tests ]; then
         printf '#!/usr/bin/env bash\necho staged\n' > "$REPO/tests/t-staged.sh"
-        git -C "$REPO" add tests/t-staged.sh
+        git -C "${REPO:?}" add tests/t-staged.sh; rt_input "$sid"
     fi
     export FX_SC_BODY="$SC_BODY"
     wrap "$skill" "$sid"
@@ -244,20 +244,23 @@ fbreport() {
 agent_of() { case "$1" in make-outline-plan) printf outline-reviewer ;; make-detail-plan) printf detail-reviewer ;; review-plan-security) printf plan-security-reviewer ;; review-tests) printf test-reviewer ;; esac; }
 fmt_of() { case "$1" in make-outline-plan) printf outline-plan ;; make-detail-plan) printf detail-plan ;; review-plan-security) printf security-plan ;; review-tests) printf test-review ;; review-code-security) printf security-code ;; esac; }
 nr_of() { if [ "$1" = make-outline-plan ]; then printf 'MISSING_ALTERNATIVE: a third approach was not considered'; else printf NEEDS_REVISION; fi; }
-# rt_stage on|off — the staged test file review-tests needs to have something to review.
+# rt_stage on <sid>|off — the staged test file review-tests reviews, and RT-2's input made from it.
 rt_stage() {
     if [ "$1" = on ]; then
         printf '#!/usr/bin/env bash\necho staged\n' > "$REPO/tests/t-staged.sh"; git -C "$REPO" add tests/t-staged.sh
+        rt_input "$2"
     else
         git -C "$REPO" rm -q --cached tests/t-staged.sh; rm -f "$REPO/tests/t-staged.sh"
     fi
 }
-# fbwrap <skill> <sid> <report> [args...] — one fallback round through the wrapper.
+# fbwrap <skill> <sid> <report> [args...] — one fallback round through the wrapper: the brief, then the report.
 fbwrap() {
     local skill="$1" sid="$2" rep="$3"
     shift 3
-    [ "$skill" = review-tests ] && rt_stage on
+    [ "$skill" = review-tests ] && rt_stage on "$sid"
     export FX_RV=1
+    wrapa "$skill" "$sid" --fallback-brief
+    [ "$W_RC" = 0 ] || fail "fbwrap $skill $sid: the brief exits $W_RC — $W_ERR"
     wrapa "$skill" "$sid" --prestaged-report "$rep" --prestaged-producer "$(agent_of "$skill")" --prestaged-exec PERFORMED "$@"
     unset FX_RV
     [ "$skill" = review-tests ] && rt_stage off
@@ -319,7 +322,7 @@ for skill in make-outline-plan make-detail-plan review-plan-security review-test
     seed_sid "$sid"; st seed "$sid"
     reply "$sid" "$fmt" 1 "$(nr_of "$skill")" "$L_A5"
     : > "$FX_SPY_LOG"
-    [ "$skill" = review-tests ] && rt_stage on
+    [ "$skill" = review-tests ] && rt_stage on "$sid"
     export FX_SC_BODY="$SC_NR"
     wrap "$skill" "$sid"
     unset FX_SC_BODY
@@ -350,7 +353,7 @@ case_end
 case_begin "review-tests-input-error-after-rc-0-keeps-the-round" "skills/review-tests/scripts/run-codex-review-loop.sh"
 sid="jw-rt-detect"; seed_sid "$sid"; st seed "$sid"
 reply "$sid" test-review 1 "APPROVED" "$MARK" "INPUT_ERROR tests/missing.sh"
-rt_stage on
+rt_stage on "$sid"
 wrap review-tests "$sid"
 rt_stage off
 assert_eq "rt-detect: detect-input-error halts the wrapper (exit 4, precondition)" "4" "$W_RC"
@@ -390,7 +393,7 @@ for skill in make-outline-plan make-detail-plan review-plan-security review-test
     assert_eq "$skill fallback INPUT_ERROR: no per-call file is left behind" "0" "$(nbj "$sid")"
     # --fallback-brief: exec'd before bj_export_hash_out, so no journal and no .bj-* file.
     sid="jw-fbb-$fmt"; seed_sid "$sid"; st seed "$sid"
-    [ "$skill" = review-tests ] && rt_stage on
+    [ "$skill" = review-tests ] && rt_stage on "$sid"
     export FX_RV=1
     wrapa "$skill" "$sid" --fallback-brief
     unset FX_RV
@@ -415,6 +418,7 @@ for e in v2 -; do
 done
 sid="jw-fb-detail-plan"   # round 1 (numbered, echo v1) ran in the case above
 assert_eq "echo r1: the echo line is no journal row" "0" "$(jn "$sid" 'BOUNDARY_VERSION')"
+printf '\nrevised after round 1\n' >> "$P/$sid-detail.md"  # #2929: an unchanged draft starts no round 2
 fbreport "$FX_TMP/$sid-r2.md" v1 "NEEDS_REVISION" "C1: unresolved — the argument still reaches eval"
 fbwrap make-detail-plan "$sid" "$FX_TMP/$sid-r2.md"
 # #3143: round 2 is the cap and there is no extension, so an unresolved HIGH ends the loop (exit 6).
@@ -432,6 +436,7 @@ scan "$SCAN_HIGH" "$MARK" > "$FX_TMP/scan-findings.md"
 scan "(none)" "$MARK" > "$FX_TMP/scan-none.md"
 for v in findings none; do
     sid="jw-scfb-$v"; seed_sid "$sid"; st seed "$sid"
+    scanner_brief "$sid"
     wrapa review-code-security "$sid" --prestaged-report "$FX_TMP/scan-$v.md" --prestaged-producer security-scanner --prestaged-exec PERFORMED
     if [ "$v" = findings ]; then want=1; else want=0; fi
     assert_eq "scanner $v: the parse stays COMPLETE (exit $want, not 4)" "$want" "$W_RC"

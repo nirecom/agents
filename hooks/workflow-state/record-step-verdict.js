@@ -255,6 +255,7 @@ function resetDownstreamOfWorkflowInit(sessionId, cycleClosed) {
     return events;
   };
   appendEvents(sessionId, cycleClosed ? build : withReentry(build, { cause: "reset", prefix: "workflow-init", origin: "workflow-init-downstream-reset", sid: sessionId }));
+  try { require("../../bin/lib/review-baseline/store").clearBaseline({ sid: sessionId, cwd: process.cwd() }); } catch (_e) { /* #2929: the store already ignores a record older than the reset */ }
 }
 
 // ---- the writer ------------------------------------------------------------

@@ -83,4 +83,29 @@ echo "--- E: the finalize refusal on the sibling formats ---"
 }
 case_end
 
+# A reviewer started without the prior concerns would report them as new, or as gone.
+case_begin "prior-concerns-that-cannot-be-handed-over-stop-the-round" "bin/lib/codex-review-loop/ref-kind-input.sh"
+# p_check <label> <want-rc> <want-reviewer>: one round 2, then its exit code, the reviewer and the ledger.
+p_check() {
+    run_loop --round 2
+    cxf_make_readable "$FCLED"
+    assert_eq "P ($1): exit code" "$2" "$LAST_RC"
+    assert_eq "P ($1): the reviewer" "$3" "$(if [ -s "$LAST_PROMPT" ]; then printf 'started'; else printf 'not-started'; fi)"
+}
+fc_env 51; fc_shim none
+RL_CODEX_BODY="$(fc_body 51)"
+p_check "control, a readable ledger" 1 started
+fc_env 52; fc_shim render-prior
+p_check "render-prior fails" 4 not-started
+assert_eq "P (render-prior fails): the ledger" unchanged "$(fc_ledger_state)"
+fc_env 53; fc_shim none
+if cxf_make_unreadable "$FCLED"; then
+    p_check "an unreadable ledger" 4 not-started
+    assert_eq "P (an unreadable ledger): the ledger" unchanged "$(fc_ledger_state)"
+else
+    cxf_make_readable "$FCLED"
+    echo "SKIP: P: this environment still reads a file whose read permission was taken away"
+fi
+case_end
+
 sc_finish

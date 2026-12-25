@@ -12,6 +12,10 @@ export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans"
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMPDIR_BASE/transcripts"
 mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR" "$CLAUDE_TRANSCRIPT_BASE_DIR"
 cd "$TMPDIR_BASE" || exit 1
+# These suites do not look at the reviewer's file reads; their fake codex prints no MCP lines.
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$AGENTS_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 
 LOOP_BIN="$AGENTS_ROOT/bin/run-codex-review-loop"
 CLI="$AGENTS_ROOT/bin/concern-ledger"
@@ -169,7 +173,7 @@ LOOP_FORMAT="security-code"
 ENV_SEQ=0
 PLANS=""; SID=""
 RL_REPO="$REPO"; RL_PATH="$FULL_PATH"; RL_ROOT=""; RL_CODEX_BODY=""; RL_CODEX_EXIT=0
-RL_EXT_USED=0; RL_CAP=2; RL_MAXEXT=1; RL_EXTRA=()
+RL_EXT_USED=0; RL_CAP=2; RL_MAXEXT=1; RL_EXTRA=(); RL_EDIT=1
 LAST_OUT=""; LAST_ERR=""; LAST_RC=0; LAST_PROMPT=""
 RUN_SEQ=0
 new_env() {
@@ -190,12 +194,26 @@ new_env() {
     RL_CAP=2
     RL_MAXEXT=1
     RL_EXTRA=()
+    RL_EDIT=1
+}
+
+# rl_author_edit [args] — #2929: a round over an unedited tree is `unchanged` (no reviewer),
+# so every codex round first edits reviewed.txt as the author would. A prestaged re-entry
+# closes a round already reviewed and edits nothing; RL_EDIT=0 keeps the tree as it is.
+rl_author_edit() {
+    local a
+    [ "${RL_EDIT:-1}" = 1 ] || return 0
+    for a in "${RL_EXTRA[@]+"${RL_EXTRA[@]}"}" "$@"; do
+        [ "$a" = --prestaged-report ] && return 0
+    done
+    printf 'author edit %s %s\n' "$SID" "$RUN_SEQ" >> "${RL_REPO:?}/reviewed.txt"
 }
 
 # run_loop [extra args] — bin/run-codex-review-loop --format security-code with
 # the current RL_* environment. Sets LAST_OUT / LAST_ERR / LAST_RC / LAST_PROMPT.
 run_loop() {
     RUN_SEQ=$((RUN_SEQ + 1))
+    rl_author_edit "$@"
     LAST_PROMPT="$TMPDIR_BASE/prompt-$RUN_SEQ.txt"
     local errf="$TMPDIR_BASE/err-$RUN_SEQ.txt"
     : > "$LAST_PROMPT"; : > "$errf"

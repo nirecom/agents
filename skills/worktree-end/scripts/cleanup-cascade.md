@@ -51,6 +51,10 @@ On `failed` status: surface `summary` + `artifact_path`; WE-18 still runs. Recov
 
 Sibling repo fanout: parse `SIBLING_REPOS_JSON` from the env JSON (field added by capture-env.sh). One dispatch per entry where `pr_number` and `merge_sha` are non-empty — re-run WD-1 with `entry.worktree_path` so `<TARGET_MAIN_ROOT>` is that repo's own main worktree, and set `cwd: entry.worktree_path` so compose-doc-append-entry resolves `docs/history.md` relative to that repo root. All other fields (`notes_path`, `branch`, `pr_title`, `closes_issues_count`, `artifact_dir`) are shared from the session; give each sibling its own payload sequence suffix. Skip entries where `pr_number` or `merge_sha` is empty (capture-env.sh already emitted WARN). On `failed` status for any sibling: log `summary` + `artifact_path` and continue to the next sibling; WE-18 still runs.
 
+## WE-17a — Clear the reviewed versions
+`node "$AGENTS_MAIN_ROOT/bin/review-baseline" clear --session <sid> --repo <main>`
+Deletes the session's `refs/agents-review/<firstSid>/` refs (`docs/architecture/claude-code/review-baseline.md`). Non-fatal: on a non-zero exit print its stderr as a warning and proceed to WE-18.
+
 ## WE-18 — Verify cleanup
 `git -C <main> worktree list` — confirm no stale entries.
 

@@ -16,6 +16,9 @@ SCRIPT="$AGENTS_ROOT/bin/review-plan-codex"
 PASS=0
 FAIL=0
 . "$AGENTS_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$AGENTS_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 
 assert_eq() {
     local name="$1" want="$2" got="$3"
@@ -39,6 +42,7 @@ readonly TMPDIR_BASE
 trap 'cd / 2>/dev/null; rm -rf "$TMPDIR_BASE"' EXIT
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
 harness_isolate "$TMPDIR_BASE"
+cxf_work_repo "$TMPDIR_BASE"
 cd "$TMPDIR_BASE" || exit 1
 
 FWO="$(printf '\357\274\273')"

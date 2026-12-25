@@ -29,21 +29,52 @@ cl_cf_check_ids() {
 # shellcheck source=bin/lib/review-plan-codex/hierarchy.sh
 . "${BASH_SOURCE[0]%/*}/../review-plan-codex/hierarchy.sh" || return 5
 
-# cl_cf_target <format> <sid> — prints what the fix is judged against: the uncommitted diff for a
-# code/test review, the plan artifact for a plan review. The target is untrusted, so it is framed
-# by nonce-bearing START/END lines a forged line cannot close. rc 2 when it cannot be read.
+# _cl_cf_recorded <format> <sid> [draft] — the diff since the recorded review version into
+# CL_CF_DIFF (rc 0), rc 1 without a record, rc 2 when the record cannot be read. review-security-shared
+# names the ledger only: its review version is recorded under security-code.
+_cl_cf_recorded() {
+    local out format="$1"
+    [ "$format" != review-security-shared ] || format=security-code
+    out="$(node "${BASH_SOURCE[0]%/*}/../../review-baseline" confirm-target --session "$2" --format "$format" ${3:+--draft "$3"})" || {
+        printf 'concern-ledger-confirm-fixed: the recorded review version cannot be read; no target\n' >&2; return 2; }
+    case "$out" in
+        recorded=1*) CL_CF_DIFF="${out#recorded=1}"; CL_CF_DIFF="${CL_CF_DIFF#$'\n'}"; return 0 ;;
+    esac
+    return 1
+}
+
+# cl_cf_target <format> <sid> — prints what the fix is judged against: the diff since the recorded
+# review version when one exists, else the uncommitted diff (code/test) or the plan artifact (plan).
+# The target is untrusted, so it is framed by nonce-bearing START/END lines a forged line cannot
+# close. rc 2 when it cannot be read.
 cl_cf_target() {
-    local plan heading body
+    local plan heading body rc=0
     case "$1" in
         security-code|review-security-shared|test-review)
-            heading='## Target: the uncommitted change (git diff HEAD)'
-            body="$(git diff HEAD 2>/dev/null)" || { printf 'concern-ledger-confirm-fixed: git diff HEAD failed in %s\n' "$PWD" >&2; return 2; } ;;
+            _cl_cf_recorded "$1" "$2" || rc=$?
+            if (( rc == 0 )); then
+                heading='## Target: the change since the reviewed version'
+                body="$CL_CF_DIFF"
+            elif (( rc == 1 )); then
+                heading='## Target: the uncommitted change (git diff HEAD)'
+                body="$(git diff HEAD 2>/dev/null)" || { printf 'concern-ledger-confirm-fixed: git diff HEAD failed in %s\n' "$PWD" >&2; return 2; }
+            else
+                return 2
+            fi ;;
         detail-plan|security-plan|outline-plan)
             plan="${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}/$2-detail.md"
             [ "$1" = outline-plan ] && plan="${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}/$2-outline.md"
             [ -f "$plan" ] || { printf 'concern-ledger-confirm-fixed: plan artifact not found: %s\n' "$plan" >&2; return 2; }
-            heading="## Target: the plan artifact (${plan##*/})"
-            body="$(cat "$plan")" || return 2 ;;
+            _cl_cf_recorded "$1" "$2" "$plan" || rc=$?
+            if (( rc == 0 )); then
+                heading="## Target: the change of the plan artifact (${plan##*/}) since the reviewed version"
+                body="$CL_CF_DIFF"
+            elif (( rc == 1 )); then
+                heading="## Target: the plan artifact (${plan##*/})"
+                body="$(cat "$plan")" || return 2
+            else
+                return 2
+            fi ;;
         *) printf 'concern-ledger-confirm-fixed: format %s has no confirm target\n' "$1" >&2; return 2 ;;
     esac
     rpc_context_nonce || { printf 'concern-ledger-confirm-fixed: could not make the target nonce\n' >&2; return 2; }
@@ -58,7 +89,9 @@ cl_cf_prompt() {
     shift
     printf '%s\n' "You are confirming whether specific, already-reported review concerns are fixed in the target below." \
         "Judge ONLY the concerns listed. Do not report new findings. Answer with exactly one line per concern:" \
-        "C<N>: RESOLVED <one-line reason>   or   C<N>: NOT_RESOLVED <one-line reason>" "" "## Concerns"
+        "C<N>: RESOLVED <one-line reason>   or   C<N>: NOT_RESOLVED <one-line reason>" \
+        "Never answer RESOLVED for a concern you could not check, for instance because a file it needs could not be read: answer NOT_RESOLVED and name the file." \
+        "" "## Concerns"
     for id in "$@"; do
         row="$(_cl_cf_row "$ledger" "$id")" || continue
         IFS='|' read -r _ _ _ _ _ _ _ _ _ _ text <<< "$row"

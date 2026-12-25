@@ -26,8 +26,9 @@ const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
 const MAX_PATH_DIRS = 64;
 
 // npm's two generated shims, each naming the same target in its own dialect.
+// The POSIX one names it from $basedir or, in newer npm, from $basedir_win.
 const CMD_TARGET_PATTERN = /"%dp0%\\?([^"]+?\.[cm]?js)"\s*%\*/;
-const SHIM_TARGET_PATTERN = /"\$basedir\/([^"]+?\.[cm]?js)"/;
+const SHIM_TARGET_PATTERN = /"\$basedir(?:_win)?\/([^"]+?\.[cm]?js)"/;
 
 const resolveCache = new Map();
 

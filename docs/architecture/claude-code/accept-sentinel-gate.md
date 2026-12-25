@@ -89,6 +89,20 @@ review-round refusal) offers only applicable exits with the facts the user needs
 HIGH, files changed after the last review, the reentry note); the handlers re-check the same
 predicates inside their lock.
 
+Two reasons make an exit applicable even to a `complete` step (#2929), so a review after completion
+still has an exit without a new sentinel: `extra-delta-residual` (the last row of the round window is
+an extra-delta round that ended exit 2 or 6) and `dropped-pending` (paths are still Dropped, no accept
+has followed, and no re-run can send them: the round budget is used up, or the whole input is over the
+limit). While a round can still send them the exit is refused as `dropped-resend`, because an accept
+would skip a review that is still possible. An accept covers only the Dropped records that meet the
+condition, also when it is given for concerns. The plan steps and review_security take
+`REVIEW_RESIDUAL_ACCEPTED_<step>`, review_tests takes `REVIEW_TESTS_WARNINGS_ACCEPTED`; an accept
+records `accepted_at` on the Dropped record. A round record or a Dropped record that cannot be read
+makes the exit `undeterminable`, never applicable. The commit gate
+(`hooks/workflow-gate/review-delta-checker.js`) blocks on an extra-delta residual and on any
+unaccepted Dropped path, and names only the re-run while a round can still send it; the recorded
+review version itself is described in `review-baseline.md`.
+
 ## Count range and round range
 
 `hooks/workflow-state/reentry/window.js` separates the reentry count of a step (`reentriesOf`, the

@@ -71,7 +71,8 @@ check_contains "R3c: write_code_scope_manifest records unavailable" '"wc_manifes
 # R4: old token only, no review_scope_manifest → write-code-missing
 rr_state r4rere '{"status":"complete","token":"oldtoken"}'
 R4_OUT="$(rr_call r4rere "$R_REPO_N" advance)"
-check "R4: old token only → reopened as write-code-missing" '{"kind":"review-tests-reopened","detail":"write-code-missing"}' "$R4_OUT"
+check_not_contains "R4: old token only (missing) → no reopen (#2929)" 'review-tests-reopened' "$R4_OUT"
+check_contains "R4b: missing → review_delta_due, review_tests complete" '"rt_status":"complete","rt_reopen":null' "$(rr_view r4rere)"
 
 # R5: repoDir absent → resolved from state.session_worktree, never process cwd.
 # MAIN's index matches the record (fresh); LINKED adds tests/new.sh (stale).
@@ -85,7 +86,8 @@ rr_stage "$R5_LINKED" tests/new.sh "impl"
 R5_OID="$(rr_oid "$R5_MAIN" tests/x.sh)"
 rr_state r5rere "$(rr_rt "$R5_MAIN" "$R5_OID")" "" "$(np "$R5_LINKED")"
 R5_OUT="$(rr_call r5rere "" mark "$(np "$R5_MAIN")")"
-check "R5: repoDir absent → session worktree (stale), not cwd (fresh)" '{"kind":"review-tests-reopened","detail":"write-code-stale"}' "$R5_OUT"
+check_not_contains "R5: stale → no reopen (#2929)" 'review-tests-reopened' "$R5_OUT"
+check_contains "R5b: repoDir absent → session worktree (stale, delta due), not cwd (fresh)" '"rt_delta_due":1' "$(rr_view r5rere)"
 
 # R6: gate outside sentinel/advance/mark → {} and state untouched
 rr_state r6rere "$R_RT_RECORDED"

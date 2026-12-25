@@ -193,3 +193,50 @@ test("spawn-shimmed-cli on win32: the .exe and the .cmd-shim launches get window
   }
 });
 caseEnd();
+
+// The pair npm generates today: the POSIX half names the target under $basedir_win, not $basedir.
+function writeBasedirWinShim(dir, name, cmdTarget, posixTarget) {
+  const cmd = ["@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", "",
+    'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ") ELSE (", '  SET "_prog=node"', ")", "",
+    `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & set PATHEXT=%PATHEXT:;.JS;=;% & "%_prog%"  "%dp0%\\${cmdTarget.replace(/\//g, "\\")}" %*`, ""];
+  const posix = ["#!/bin/sh", "basedir=$(dirname \"$(echo \"$0\" | sed -e 's,\\\\,/,g')\")", 'basedir_win="$basedir"', "",
+    "case `uname -a` in", "  *CYGWIN*|*MINGW*|*MSYS*)", "    if command -v cygpath > /dev/null 2>&1; then",
+    '      basedir_win=`cygpath -w "$basedir"`', "    fi", "  ;;", "esac", "",
+    'PROG_EXE="$basedir/node.exe"', 'if ! [ -x "$PROG_EXE" ]; then', "  PROG_EXE=node", "fi", "",
+    `exec "$PROG_EXE"  "$basedir_win/${posixTarget}" "$@"`, ""];
+  fs.writeFileSync(path.join(dir, `${name}.cmd`), cmd.join("\r\n"));
+  fs.writeFileSync(path.join(dir, name), posix.join("\n"));
+  for (const target of [cmdTarget, posixTarget]) {
+    fs.mkdirSync(path.dirname(path.join(dir, target)), { recursive: true });
+    fs.writeFileSync(path.join(dir, target), "");
+  }
+}
+
+caseBegin("shimmed-cli-win32-basedir-win", "hooks/lib/spawn-shimmed-cli.js");
+test("spawn-shimmed-cli on win32: a shim naming its target under $basedir_win resolves and spawns that script", () => {
+  const dir = path.join(tmpRoot, "basedir-win-bin");
+  const target = "node_modules/@colbymchenry/codegraph/npm-shim.js";
+  fs.mkdirSync(dir, { recursive: true });
+  writeBasedirWinShim(dir, "codegraph", target, target);
+  withStub(({ calls, shim }) => withPlatform("win32", () => withEnv({ PATH: dir, PATHEXT: ".EXE;.CMD" }, () => {
+    const given = { ...CALLER };
+    const result = shim.spawnShimmedCli("codegraph", ["status", "--json"], given);
+    assert.strictEqual(result.error, undefined, "resolved, not ENOENT");
+    assertHidden(calls, "$basedir_win shim", given);
+    assert.deepStrictEqual(calls[0].args.slice(0, 2), [process.execPath, [path.join(dir, target), "status", "--json"]], "node runs the shim's script with the caller's arguments");
+  })));
+});
+caseEnd();
+
+caseBegin("shimmed-cli-win32-basedir-win-mismatch", "hooks/lib/spawn-shimmed-cli.js");
+test("spawn-shimmed-cli on win32: a $basedir_win shim whose halves name different scripts stays ENOENT", () => {
+  const dir = path.join(tmpRoot, "basedir-win-mismatch-bin");
+  fs.mkdirSync(dir, { recursive: true });
+  writeBasedirWinShim(dir, "codegraph", "node_modules/@scope/one/npm-shim.js", "node_modules/@scope/two/npm-shim.js");
+  withStub(({ calls, shim }) => withPlatform("win32", () => withEnv({ PATH: dir, PATHEXT: ".EXE;.CMD" }, () => {
+    const result = shim.spawnShimmedCli("codegraph", ["status"], { ...CALLER });
+    assert.strictEqual(result.error && result.error.code, "ENOENT", "disagreeing halves are not found");
+    assert.strictEqual(calls.length, 0, "nothing is spawned");
+  })));
+});
+caseEnd();

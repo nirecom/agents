@@ -7,6 +7,11 @@
 # shellcheck source=SCRIPTDIR/../codex-context-marker.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../codex-context-marker.sh" || return 1
 
+# rpc_refuse_unreadable <option> <file> — a file that exists but cannot be read must not leave the prompt silently.
+rpc_refuse_unreadable() {
+  cxr_readable "$2" || codex_core_emit_failed "unreadable $1 input: ${2//[[:cntrl:]]/?}"
+}
+
 resolve_threshold() { # <var-name> <default>
   local name="$1" def="$2" v=""
   v="${!name:-}"
@@ -61,6 +66,7 @@ rpc_load_context() {
       codex_core_emit_failed "refused --context input (symlink or credential-shaped name): ${ctx_file//[[:cntrl:]]/?}"
     fi
     [[ -f "$ctx_file" && -s "$ctx_file" ]] || continue
+    rpc_refuse_unreadable --context "$ctx_file"
     # Only a file whose bytes build-codex-context recorded is split; a same-named file stays one
     # untrusted part, its marker-looking lines defanged below.
     case "${ctx_file##*[/\\]}" in
@@ -151,6 +157,7 @@ ${TRADEOFFS_CONTENT}
 rpc_load_ledger_concerns() {
   LEDGER_CONCERNS=""
   if [[ -n "$LEDGER" && -f "$LEDGER" ]]; then
+    rpc_refuse_unreadable --ledger "$LEDGER"
     while IFS='|' read -r CID CSEV CTEXT; do
       [[ -n "$CID" ]] || continue
       LEDGER_LINE="$(defang_untrusted "${CID} [${CSEV}]: ${CTEXT}")" \

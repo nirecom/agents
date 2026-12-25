@@ -36,9 +36,12 @@ case_begin "t1-3-prestaged-pass-medium-downgrade-is-marked" "bin/lib/codex-revie
 sid="t1p"
 REP="$FX_TMP/scanner-medium.txt"
 delta "$REP" MEDIUM "[MEDIUM] C1 | reviewed.txt#5 | correctness | the error message omits the path"
+scanner_brief "$sid"
 prestaged "$sid" "$REP" --cap 2
 assert_eq "prestaged round 1 with a MEDIUM continues" "1" "$L_RC"
 assert_eq "its sentinel is NEEDS_REVISION" "REVIEW_LOOP_VERDICT: NEEDS_REVISION (exit 1)" "$(last_line "$L_OUT")"
+author_edit reviewed.txt
+scanner_brief "$sid"
 prestaged "$sid" "$REP" --cap 2
 assert_eq "prestaged MEDIUM only at the cap approves (exit 0)" "0" "$L_RC"
 assert_eq "the sentinel names APPROVED" "REVIEW_LOOP_VERDICT: APPROVED (exit 0)" "$(last_line "$L_OUT")"
@@ -61,6 +64,7 @@ delta "$HIGH_REP" HIGH "[HIGH] C1 | reviewed.txt#5 | correctness | unchecked inp
 
 case_begin "prestaged-advance-finalize-failure-records-and-keeps-the-round" "bin/lib/codex-review-loop/prestaged-pass.sh"
 sid="pa7"; F=security-code
+scanner_brief "$sid"
 prestaged "$sid" "$HIGH_REP" --cap 2
 assert_eq "precondition: prestaged ADVANCE round 1 with a HIGH continues" "1" "$L_RC"
 assert_eq "round 1 takes one record row" "1" "$(rows "$sid" "$F")"
@@ -70,6 +74,8 @@ ART="$(ctl "$sid")/review-security-shared-unresolved-concerns.json"
 DIAG="$P/$sid-review-security-shared-finalize-diagnostic.txt"
 rm -f "$ART" "$DIAG"
 mkdir -p "$ART" "$DIAG"
+author_edit reviewed.txt
+scanner_brief "$sid"
 prestaged "$sid" "$HIGH_REP" --cap 2
 assert_eq "reduce succeeds, finalize fails: exit 7" "7" "$L_RC"
 assert_eq "the exit 7 round adds exactly one row" "2" "$(rows "$sid" "$F")"
@@ -90,6 +96,7 @@ case_end
 
 case_begin "prestaged-reduce-failure-is-exit4-without-row-or-commit" "bin/lib/codex-review-loop/prestaged-pass.sh"
 sid="pr4"; F=security-code
+scanner_brief "$sid"
 CLB="$ROOT/bin/concern-ledger"
 mv "$CLB" "$CLB.real"
 printf '#!/usr/bin/env bash\n[ "${1:-}" = reduce ] && exit 1\nexec bash "%s.real" "$@"\n' "$CLB" > "$CLB"

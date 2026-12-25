@@ -10,6 +10,7 @@ const { assertValidSessionId, readState, markStep } = require("./core");
 // installed on the module is honoured.
 const events = require("./events");
 const markers = require("./review-tests-markers");
+const delta = require("./review-tests-delta");
 
 const REVIEW_TESTS_REOPEN_REASONS = ["write-code-stale", "write-code-missing", "write-code-unavailable"];
 
@@ -40,7 +41,9 @@ function markReviewTestsComplete(sessionId, files, extraFields = {}) {
   // extraFields.wsid is the caller's own evidence and must win over the ambient probe.
   // A clean COMPLETE drops a past round's warning and acceptance reason; the WARNINGS path overrides
   // via extraFields. Recorded as observed by markStep (cleared by the handler), not declared.
-  markStep(sessionId, "review_tests", "complete", { ...buildReviewScopeAnnotation(files),...warningsTombstoneFields(), wsid, ...extraFields });
+  const fields = { ...buildReviewScopeAnnotation(files), ...warningsTombstoneFields(), wsid, ...extraFields };
+  if (delta.confirmDeltaReview(sessionId, fields)) return;
+  markStep(sessionId, "review_tests", "complete", fields);
 }
 
 const CLEAR_OUTCOME = Object.freeze({
@@ -50,6 +53,7 @@ const CLEAR_OUTCOME = Object.freeze({
   RECOVERED_FALLBACK: "recovered-fallback",
   RECOVERED_UNREVIEWED: "recovered-unreviewed",
   WARNINGS_CLEARED: "warnings-cleared",
+  DELTA_ACCEPTED: delta.DELTA_ACCEPTED,
   NOTHING_TO_CLEAR: "nothing-to-clear",
   MANIFEST_UNAVAILABLE: "manifest-unavailable",
   STALE_EVIDENCE: "stale-evidence",
@@ -108,7 +112,7 @@ function reviewRecoveryEvidence(sessionId, opts = {}) {
   const term = markers.readControlMarker(sessionId, markers.TERMINAL_MARKER);
   if (term && (term.rc === "2" || term.rc === "6")) return okWith(`terminal-${term.rc}`);
   const unrev = markers.readControlMarker(sessionId, markers.UNREVIEWED_MARKER);
-  if (unrev && unrev.rc.startsWith("scope-full:")) return pinned(unrev) ? okWith(`unreviewed-${unrev.rc}`) : stale;
+  if (unrev && markers.isUnreviewedOrigin(unrev.rc)) return pinned(unrev) ? okWith(`unreviewed-${unrev.rc}`) : stale;
   if (term && term.rc === "3") {
     if (!pinned(term)) return stale;
     const raw = resolveFallbackRawPath(sessionId);
@@ -167,11 +171,14 @@ function clearReviewTestsWarnings(sessionId, reason, manifest, opts = {}) {
   const ann = (key, value, provenance, o = origin) => ({ kind: "step_annotation", step: "review_tests", key, value, provenance, origin: o });
   const gated = !!opts && Object.prototype.hasOwnProperty.call(opts, "acceptReason");
   let outcome = CLEAR_OUTCOME.NOTHING_TO_CLEAR;
+  let unsendable = [];
   events.appendEvents(sessionId, (_events, current) => {
     const out = clearBatch(sessionId, _events, current, { reason, files, ann, opts, gated });
     outcome = out.outcome;
+    if (outcome === CLEAR_OUTCOME.DELTA_ACCEPTED) unsendable = delta.acceptableDropped(sessionId, current, _events);
     return out.events;
   });
+  if (outcome === CLEAR_OUTCOME.DELTA_ACCEPTED) delta.acceptDropped(sessionId, opts.acceptReason || reason, unsendable);
   return outcome;
 }
 
@@ -271,6 +278,9 @@ function clearBranch(sessionId, current, c) {
       return [...buildRecoveryEvents(origin, files, reason, ann), { kind: "review_residual_accept", step: "review_tests",
         formats: ["test-review"], reason: reason || "", provenance: "declared", origin }];
     }
+    const debt = delta.deltaAccept(sessionId, current, { reason, files, ann, events: c.events });
+    if (debt) outcome = debt.outcome;
+    if (debt) return debt.events;
     if (!existing.warnings_summary) return []; // nothing to clear
     const out = [ann("warnings_summary", null, "observed"), ...warningsAcceptedReasonEvents(reason, ann)];
     if (files) {
@@ -300,13 +310,17 @@ function recordWriteCodeCompletionScope(sessionId, snapshot, decide) {
   const wcManifest = present ? { v: 1, files: present } : { v: 1, unavailable: true };
   const origin = "write-code-scope-drift";
   let reason = null;
+  let due = null;
   events.appendEvents(sessionId, (_events, current) => {
-    reason = null;
+    reason = due = null;
     const out = [{ kind: "step_annotation", step: "write_code", key: "write_code_scope_manifest",
       value: wcManifest, provenance: "observed", origin }];
     const rt = (current && current.steps && current.steps.review_tests) || {};
     if (rt.status !== "complete" || typeof decide !== "function") return out;
     reason = normalizeReopenDecision(decide(rt));
+    // #2929 Step 13: a stale / missing scope is reviewed as a delta; only an unavailable one reopens.
+    if (delta.DELTA_DUE_REASONS.includes(reason)) [due, reason] = [reason, null];
+    if (due) return out.concat(delta.deltaDueEvents(due, origin));
     if (!reason) return out;
     out.push({ kind: "step_status", step: "review_tests", status: "pending", provenance: "observed", origin });
     out.push({ kind: "step_annotation", step: "review_tests", key: "reopen_reason", value: reason, provenance: "observed", origin });
@@ -316,7 +330,7 @@ function recordWriteCodeCompletionScope(sessionId, snapshot, decide) {
     if (reentry) out.push(reentry);
     return out;
   });
-  return { reopened: !!reason, reason };
+  return { reopened: !!reason, reason: reason || due, deltaDue: !!due };
 }
 
 module.exports = {

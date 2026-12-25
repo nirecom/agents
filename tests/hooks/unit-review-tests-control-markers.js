@@ -63,9 +63,10 @@ test("record -> read round trip: rc, fp and sid; no .tmp left; a second write ov
   assert.strictEqual(got.sid, CC);
   assert.strictEqual(typeof got.mtimeMs, "number");
   assert.deepStrictEqual(fs.readdirSync(controlDir(CC)), [M.UNREVIEWED_MARKER]);
-  M.recordReviewTestsUnreviewed(CC, { origin: "scope-full:detail-changed", fingerprint: "fp-2" });
+  // #2929: the assemble's exit 21 writes over-limit:<scope>; the round trip carries it unchanged.
+  M.recordReviewTestsUnreviewed(CC, { origin: "over-limit:delta", fingerprint: "fp-2" });
   const again = M.readControlMarker(CC, M.UNREVIEWED_MARKER);
-  assert.deepStrictEqual([again.rc, again.fp], ["scope-full:detail-changed", "fp-2"]);
+  assert.deepStrictEqual([again.rc, again.fp], ["over-limit:delta", "fp-2"]);
   assert.deepStrictEqual(fs.readdirSync(controlDir(CC)), [M.UNREVIEWED_MARKER]);
 });
 

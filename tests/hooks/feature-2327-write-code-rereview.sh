@@ -125,7 +125,8 @@ try {
     rt_status: rt.status || null,
     rt_reopen: rt.reopen_reason || null,
     rt_manifest: rt.review_scope_manifest ? "kept" : "gone",
-    run_tests: (st.run_tests || {}).status || null
+    run_tests: (st.run_tests || {}).status || null,
+    rt_delta_due: (s && Array.isArray(s.events) ? s.events : []).filter((e) => e && e.step === "review_tests" && (e.kind === "review_delta_due" || e.key === "review_delta_due")).length
   }));
 }
 catch (e) { process.stdout.write("VIEW_ERROR:" + e.message); }

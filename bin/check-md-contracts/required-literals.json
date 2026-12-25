@@ -36,7 +36,7 @@
       "id": "test-review-targets-heading",
       "md": "agents/test-reviewer.md",
       "has": "## Review targets",
-      "src": "bin/assemble-test-review-input.js"
+      "src": "bin/lib/test-review-input/path-list.js"
     },
     {
       "id": "test-review-approved-plan",

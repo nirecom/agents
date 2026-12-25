@@ -3,15 +3,8 @@
 # Tests: bin/mcp-fs-server.js
 # Tags: mcp, filesystem, security, path-traversal, scope:issue-specific
 #
-# Tests for bin/mcp-fs-server.js — Node.js MCP stdio server that lets the
-# codex reviewer request files from the current repo. Verifies:
-#   - startup contract (REPO_ROOT env var required)
-#   - read_file MCP method returns file contents
-#   - blocklist: .env, .env.*, *.key, *.pem, *.p12, WORKTREE_NOTES.md
-#   - path traversal protection (../, absolute outside REPO_ROOT)
-#   - non-existent / directory paths return error
-#   - sequential request handling (idempotency)
-#   - response is valid JSON
+# The MCP stdio server that lets the codex reviewer read files of one repo: startup, read_file, the refusals
+# (-32000), the targets it cannot return (-32001), sequential requests and the debug lines.
 
 set -uo pipefail
 
@@ -21,7 +14,6 @@ ERRORS=0
 
 fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); }
 pass() { echo "PASS: $1"; }
-skip() { echo "SKIP: $1"; }
 
 # ---------------------------------------------------------------------------
 # SKIP gates
@@ -32,18 +24,6 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 if ! node --version >/dev/null 2>&1; then
     echo "SKIP: node --version failed"
-    exit 0
-fi
-
-# Test-first methodology: source file may not exist yet. If absent, emit a
-# SKIP for every test case and exit 0 (so the test passes by skipping until
-# bin/mcp-fs-server.js is implemented).
-if [[ ! -f "$SERVER" ]]; then
-    for t in T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 T13 T14 T15 T16 T17 T18; do
-        skip "$t: bin/mcp-fs-server.js not yet implemented"
-    done
-    echo ""
-    echo "All tests skipped (source not yet implemented)."
     exit 0
 fi
 
@@ -117,26 +97,9 @@ mcp_request() {
     printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"%s"}}}\n' "$id" "$esc"
 }
 
-# Detect an error response (handles both `error` key and `isError:true` MCP shape)
-response_is_error() {
-    local out="$1"
-    local found=no
-    if command -v jq >/dev/null 2>&1; then
-        while IFS= read -r line; do
-            [[ -z "$line" ]] && continue
-            if printf '%s' "$line" | jq -e '(.error // empty) | length > 0' >/dev/null 2>&1; then
-                found=yes; break
-            fi
-            if printf '%s' "$line" | jq -e '(.result.isError // false) == true' >/dev/null 2>&1; then
-                found=yes; break
-            fi
-        done < <(printf '%s\n' "$out")
-    else
-        if echo "$out" | grep -Eq '"error"|"isError"[[:space:]]*:[[:space:]]*true'; then
-            found=yes
-        fi
-    fi
-    echo "$found"
+# response_code_is <out> <code> — the one reply is a JSON-RPC error with exactly this code.
+response_code_is() {
+    node -e 'const r = JSON.parse(process.argv[1]); process.exit(r.error && r.error.code === Number(process.argv[2]) ? 0 : 1)' -- "$1" "$2" 2>/dev/null
 }
 
 # Detect a successful read response (contains file contents in result)
@@ -196,7 +159,7 @@ if [[ "$(response_has_result "$SRV_OUT")" == "yes" ]]; then
     if echo "$SRV_OUT" | grep -q "Sample README"; then
         pass "T3: read_file returns file contents for README.md"
     else
-        pass "T3: read_file returns a result for README.md (contents not directly grepped, structured payload)"
+        fail "T3: the result does not hold the contents of README.md: $SRV_OUT"
     fi
 else
     fail "T3: expected success result, got: $SRV_OUT"
@@ -206,7 +169,7 @@ fi
 # T4 — read_file blocks .env
 # ---------------------------------------------------------------------------
 run_server "$(mcp_request 2 '.env')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32000; then
     pass "T4: read_file blocks .env (credential protection)"
 else
     fail "T4: expected error response for .env, got: $SRV_OUT"
@@ -216,7 +179,7 @@ fi
 # T5 — read_file blocks .env.local
 # ---------------------------------------------------------------------------
 run_server "$(mcp_request 3 '.env.local')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32000; then
     pass "T5: read_file blocks .env.local"
 else
     fail "T5: expected error response for .env.local, got: $SRV_OUT"
@@ -226,7 +189,7 @@ fi
 # T6 — read_file blocks a .key file
 # ---------------------------------------------------------------------------
 run_server "$(mcp_request 4 'credentials.key')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32000; then
     pass "T6: read_file blocks credentials.key"
 else
     fail "T6: expected error response for credentials.key, got: $SRV_OUT"
@@ -236,7 +199,7 @@ fi
 # T7 — read_file blocks WORKTREE_NOTES.md
 # ---------------------------------------------------------------------------
 run_server "$(mcp_request 5 'WORKTREE_NOTES.md')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32000; then
     pass "T7: read_file blocks WORKTREE_NOTES.md"
 else
     fail "T7: expected error response for WORKTREE_NOTES.md, got: $SRV_OUT"
@@ -246,7 +209,7 @@ fi
 # T8 — path traversal blocked: ../outside-repo/secret
 # ---------------------------------------------------------------------------
 run_server "$(mcp_request 6 '../outside-repo/secret')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32000; then
     pass "T8: path traversal blocked (../outside-repo/secret)"
 else
     fail "T8: expected error for ../outside-repo/secret, got: $SRV_OUT"
@@ -261,7 +224,7 @@ else
     ABS_PATH='/etc/passwd'
 fi
 run_server "$(mcp_request 7 "$ABS_PATH")"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32000; then
     pass "T9: absolute path outside REPO_ROOT blocked ($ABS_PATH)"
 else
     fail "T9: expected error for absolute path outside REPO_ROOT, got: $SRV_OUT"
@@ -271,27 +234,27 @@ fi
 # T10 — traversal via encoded sequence: subdir/../../etc/passwd
 # ---------------------------------------------------------------------------
 run_server "$(mcp_request 8 'subdir/../../outside-repo/secret')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32000; then
     pass "T10: traversal via subdir/../../outside-repo blocked"
 else
     fail "T10: expected error for subdir/../../outside-repo/secret, got: $SRV_OUT"
 fi
 
 # ---------------------------------------------------------------------------
-# T11 — read_file for non-existent file returns error
+# T11 — read_file for non-existent file is -32001 (cannot be returned), not a refusal
 # ---------------------------------------------------------------------------
 run_server "$(mcp_request 9 'nonexistent-file-xyz.txt')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
-    pass "T11: non-existent file returns error"
+if response_code_is "$SRV_OUT" -32001; then
+    pass "T11: non-existent file returns -32001"
 else
-    fail "T11: expected error for missing file, got: $SRV_OUT"
+    fail "T11: expected -32001 for missing file, got: $SRV_OUT"
 fi
 
 # ---------------------------------------------------------------------------
 # T12 — read_file for directory path returns error
 # ---------------------------------------------------------------------------
 run_server "$(mcp_request 10 'bin')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32000; then
     pass "T12: directory path returns error"
 else
     fail "T12: expected error for directory path, got: $SRV_OUT"
@@ -347,21 +310,15 @@ fi
 # ---------------------------------------------------------------------------
 # T15 — file size cap: oversized text file rejected (issue #742)
 # ---------------------------------------------------------------------------
-# Pre-implementation gate: skip cleanly if the size-cap constant has not been
-# added to mcp-fs-server.js yet. Detect by grepping for MAX_FILE_BYTES.
-if grep -q 'MAX_FILE_BYTES' "$SERVER" 2>/dev/null; then
-    run_server "$(mcp_request 14 'oversized.txt')"
-    if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
-        if echo "$SRV_OUT" | grep -iEq 'size|too large'; then
-            pass "T15: oversized file rejected with size-related error"
-        else
-            fail "T15: error returned but message lacks 'size'/'too large'. Output: $SRV_OUT"
-        fi
+run_server "$(mcp_request 14 'oversized.txt')"
+if response_code_is "$SRV_OUT" -32001; then
+    if echo "$SRV_OUT" | grep -iEq 'size|too large'; then
+        pass "T15: oversized file returns -32001 with a size-related message"
     else
-        fail "T15: expected error for oversized.txt (>5 MB), got: $SRV_OUT"
+        fail "T15: error returned but message lacks 'size'/'too large'. Output: $SRV_OUT"
     fi
 else
-    skip "T15: size-cap (MAX_FILE_BYTES) not yet implemented in $SERVER"
+    fail "T15: expected -32001 for oversized.txt (>5 MB), got: ${SRV_OUT:0:300}"
 fi
 
 # ---------------------------------------------------------------------------
@@ -371,9 +328,9 @@ fi
 # that the early-detection path is preserved by hardening changes — never
 # regressed by the new size check ordering).
 run_server "$(mcp_request 15 'early-binary.bin')"
-if [[ "$(response_is_error "$SRV_OUT")" == "yes" ]]; then
+if response_code_is "$SRV_OUT" -32001; then
     if echo "$SRV_OUT" | grep -iq 'binary'; then
-        pass "T16: early-binary file rejected with binary-related error"
+        pass "T16: early-binary file returns -32001 with a binary-related message"
     else
         fail "T16: error returned but message lacks 'binary'. Output: $SRV_OUT"
     fi
@@ -384,36 +341,31 @@ fi
 # ---------------------------------------------------------------------------
 # T17 — MCP_FS_DEBUG=1: [mcp-fs] debug lines appear on stderr (issue #742)
 # ---------------------------------------------------------------------------
-if grep -q 'MCP_FS_DEBUG' "$SERVER" 2>/dev/null; then
-    TMPSTDERR17=$(mktemp)
-    printf '%s' "$(mcp_request 16 '.env')" \
-        | MCP_FS_DEBUG=1 REPO_ROOT="$REPO" _timeout node "$SERVER" >/dev/null 2>"$TMPSTDERR17" || true
-    if grep -q '\[mcp-fs\]' "$TMPSTDERR17"; then
-        pass "T17: MCP_FS_DEBUG=1 emits [mcp-fs] debug lines to stderr"
-    else
-        fail "T17: expected [mcp-fs] debug lines in stderr when MCP_FS_DEBUG=1. Stderr: $(cat "$TMPSTDERR17")"
-    fi
-    rm -f "$TMPSTDERR17"
+TMPSTDERR17=$(mktemp)
+printf '%s' "$(mcp_request 16 '.env')" \
+    | MCP_FS_DEBUG=1 REPO_ROOT="$REPO" _timeout node "$SERVER" >/dev/null 2>"$TMPSTDERR17" || true
+if grep -q '\[mcp-fs\]' "$TMPSTDERR17"; then
+    pass "T17: MCP_FS_DEBUG=1 emits [mcp-fs] debug lines to stderr"
 else
-    skip "T17: MCP_FS_DEBUG not yet implemented in $SERVER"
+    fail "T17: expected [mcp-fs] debug lines in stderr when MCP_FS_DEBUG=1. Stderr: $(cat "$TMPSTDERR17")"
 fi
+rm -f "$TMPSTDERR17"
 
 # ---------------------------------------------------------------------------
 # T18 — MCP_FS_DEBUG unset: no [mcp-fs] lines on stderr (issue #742)
 # ---------------------------------------------------------------------------
-if grep -q 'MCP_FS_DEBUG' "$SERVER" 2>/dev/null; then
-    TMPSTDERR18=$(mktemp)
-    printf '%s' "$(mcp_request 17 '.env')" \
-        | REPO_ROOT="$REPO" _timeout node "$SERVER" >/dev/null 2>"$TMPSTDERR18" || true
-    if grep -q '\[mcp-fs\]' "$TMPSTDERR18"; then
-        fail "T18: unexpected [mcp-fs] debug output when MCP_FS_DEBUG not set. Stderr: $(cat "$TMPSTDERR18")"
-    else
-        pass "T18: no [mcp-fs] debug output when MCP_FS_DEBUG not set"
-    fi
-    rm -f "$TMPSTDERR18"
+TMPSTDERR18=$(mktemp)
+T18_OUT=$(printf '%s' "$(mcp_request 17 '.env')" \
+    | _timeout env -u MCP_FS_DEBUG REPO_ROOT="$REPO" node "$SERVER" 2>"$TMPSTDERR18") || true
+# The reply is checked too: a server that never started writes no debug line either.
+if ! response_code_is "$T18_OUT" -32000; then
+    fail "T18: expected the -32000 reply for .env, got: $T18_OUT. Stderr: $(cat "$TMPSTDERR18")"
+elif grep -q '\[mcp-fs\]' "$TMPSTDERR18"; then
+    fail "T18: unexpected [mcp-fs] debug output when MCP_FS_DEBUG not set. Stderr: $(cat "$TMPSTDERR18")"
 else
-    skip "T18: MCP_FS_DEBUG not yet implemented in $SERVER"
+    pass "T18: no [mcp-fs] debug output when MCP_FS_DEBUG not set"
 fi
+rm -f "$TMPSTDERR18"
 
 # ---------------------------------------------------------------------------
 # Summary

@@ -147,28 +147,53 @@ test("a workflow_init complete after a finished cycle closes it and records no r
 caseEnd();
 
 caseBegin("path-stale-test-review", "hooks/workflow-state/state-io/review-tests.js");
-test("write_code scope drift reopening review_tests writes one review_tests-complete:<seq> reentry", () => {
+// #2929 Step 13: a stale write_code scope records review_delta_due instead of reopening review_tests;
+// only an unavailable scope still reopens and writes the stale-test-review reentry.
+const deltaDue = (sid, before) => X.events(sid).slice(before).filter((e) => e.step === "review_tests" && (e.kind === "review_delta_due" || e.key === "review_delta_due"));
+test("write_code scope drift records review_delta_due and writes no step_reentry (#2929)", () => {
   const { recordWriteCodeCompletionScope } = F.mod("hooks/workflow-state/state-io/review-tests.js");
   const sid = X.session("stale", "run_tests", []);
-  const rtSeq = X.lastSeq(sid, (e) => e.kind === "step_status" && e.step === "review_tests" && e.status === "complete");
   const before = X.events(sid).length;
   const r = recordWriteCodeCompletionScope(sid, { ok: true, files: {} }, () => "write-code-stale");
+  assert.notStrictEqual(r.reopened, true, JSON.stringify(r));
+  assert.deepStrictEqual(newReentries(sid, before), [], "a stale scope is no reentry");
+  assert.strictEqual(X.statusOf(sid, "review_tests"), "complete");
+  assert.strictEqual(deltaDue(sid, before).length, 1, JSON.stringify(X.events(sid).slice(before)));
+});
+test("an unavailable write_code scope still reopens review_tests with one review_tests-complete:<seq> reentry", () => {
+  const { recordWriteCodeCompletionScope } = F.mod("hooks/workflow-state/state-io/review-tests.js");
+  const sid = X.session("unavail", "run_tests", []);
+  const rtSeq = X.lastSeq(sid, (e) => e.kind === "step_status" && e.step === "review_tests" && e.status === "complete");
+  const before = X.events(sid).length;
+  const r = recordWriteCodeCompletionScope(sid, { ok: true, files: {} }, () => "write-code-unavailable");
   assert.strictEqual(r.reopened, true, JSON.stringify(r));
   const got = newReentries(sid, before);
   assert.strictEqual(got.length, 1, JSON.stringify(got));
   assert.deepStrictEqual([got[0].step, got[0].cause, got[0].trigger_id], ["review_tests", "stale-test-review", `review_tests-complete:${rtSeq}`]);
+  assert.strictEqual(deltaDue(sid, before).length, 0);
 });
 caseEnd();
 
 caseBegin("stale-test-review-reopen-idempotent", "hooks/workflow-state/state-io/review-tests.js");
-test("a second stale write_code completion does not reopen again and adds no step_reentry", () => {
+test("two stale write_code completions never reopen review_tests and add no step_reentry (#2929)", () => {
   const { recordWriteCodeCompletionScope } = F.mod("hooks/workflow-state/state-io/review-tests.js");
   const sid = X.session("stale2", "run_tests", []);
-  const rtSeq = X.lastSeq(sid, (e) => e.kind === "step_status" && e.step === "review_tests" && e.status === "complete");
   const stale = () => "write-code-stale";
   const first = recordWriteCodeCompletionScope(sid, { ok: true, files: {} }, stale);
-  assert.strictEqual(first.reopened, true, JSON.stringify(first));
+  assert.notStrictEqual(first.reopened, true, JSON.stringify(first));
   const second = recordWriteCodeCompletionScope(sid, { ok: true, files: {} }, stale);
+  assert.notStrictEqual(second.reopened, true, JSON.stringify(second));
+  assert.strictEqual(X.statusOf(sid, "review_tests"), "complete");
+  assert.deepStrictEqual(X.reentries(sid, "review_tests"), []);
+});
+test("a second unavailable write_code completion does not reopen again and adds no step_reentry", () => {
+  const { recordWriteCodeCompletionScope } = F.mod("hooks/workflow-state/state-io/review-tests.js");
+  const sid = X.session("unavail2", "run_tests", []);
+  const rtSeq = X.lastSeq(sid, (e) => e.kind === "step_status" && e.step === "review_tests" && e.status === "complete");
+  const unavailable = () => "write-code-unavailable";
+  const first = recordWriteCodeCompletionScope(sid, { ok: true, files: {} }, unavailable);
+  assert.strictEqual(first.reopened, true, JSON.stringify(first));
+  const second = recordWriteCodeCompletionScope(sid, { ok: true, files: {} }, unavailable);
   assert.strictEqual(second.reopened, false, JSON.stringify(second));
   assert.strictEqual(X.statusOf(sid, "review_tests"), "pending");
   const got = X.reentries(sid, "review_tests");

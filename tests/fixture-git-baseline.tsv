@@ -347,7 +347,7 @@ tests/bin/feature-1894-comment-block-size/staged-regression.sh	G-fragment-no-ent
 tests/bin/feature-1894-comment-block-size/staged-regression.sh	G-unguarded-git-C	9
 tests/bin/feature-1937-worktree-backup-dir-expand.sh	G-unguarded-git-C	9
 tests/bin/feature-1987-check-migration-blocks.sh	G-unguarded-git-C	25
-tests/bin/feature-2020-journal-wiring.sh	G-unguarded-git-C	4
+tests/bin/feature-2020-journal-wiring.sh	G-unguarded-git-C	3
 tests/bin/feature-2065-dup-group-inventory.sh	G-unguarded-git-C	7
 tests/bin/feature-2065-dup-group-inventory/comment-prefix.sh	G-fragment-no-entry-check	1
 tests/bin/feature-2065-dup-group-inventory/contract-cases.sh	G-fragment-no-entry-check	1
@@ -912,7 +912,6 @@ tests/bin/fix-2081-case-unit-refcount/group-q.sh	G-fragment-no-entry-check	1
 tests/bin/fix-2081-case-unit-refcount/group-q.sh	G-unguarded-git-C	6
 tests/bin/fix-2279-resume-from-skill-dispatch.sh	G-unguarded-git-C	4
 tests/bin/fix-277-doc-append-merge-union.sh	G-unguarded-git-C	25
-tests/bin/fix-3229-concern-ledger-confirm-fixed.sh	G-unguarded-git-C	9
 tests/bin/fix-847-sweep-plans-empty-prefix.sh	G-unguarded-git-C	1
 tests/bin/fix-992-bare-python.sh	G-unguarded-git-C	9
 tests/bin/fix-992-bare-python/exclusions.sh	G-fragment-no-entry-check	1

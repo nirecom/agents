@@ -12,6 +12,7 @@ echo "--- R: the ref-kind input chain, one round end to end ---"
 
 # --- R1: argument surface ---------------------------------------------------
 new_env
+RL_CODEX_BODY="$PLANS/body-args.txt"; mk_clean_body "$RL_CODEX_BODY"  # an empty reply is a failed review
 run_loop_sc
 assert_eq "R1: a security-code run needs no --draft-file at all" "0,1,5" \
     "$(case "$LAST_RC" in 0|1|5) printf '0,1,5';; *) printf 'rc=%s out=%s' "$LAST_RC" "$(printf '%s' "$LAST_OUT" | head -c 200)";; esac)"
@@ -29,10 +30,17 @@ LAST_OUT="$(cd "$RL_REPO" && PATH="$RL_PATH" bash "$LOOP_BIN" --format "$LOOP_FO
 assert_eq "R1: a missing --accepted-tradeoffs is still a usage error" "4" "$?"
 
 new_env
+RL_CODEX_BODY="$PLANS/body-badref.txt"; mk_clean_body "$RL_CODEX_BODY"  # a run that ignores the ref would approve
 RL_EXTRA=(--base-ref "no-such-ref-xyz")
 run_loop_sc
-assert_eq "R1: an unresolvable base ref fails closed rather than reviewing everything" \
+assert_eq "R1: the loop, which takes no base ref, refuses one rather than reviewing everything" \
     "not-0" "$(if [ "$LAST_RC" -eq 0 ]; then printf '0'; else printf 'not-0'; fi)"
+assert_eq "R1: ... and codex is never started for it" "missing" "$(file_state "$PLANS/prompt.txt")"
+# The reviewer is what resolves a base ref, so the unresolvable one is handed to it directly.
+LAST_OUT="$(cd "$RL_REPO" && PATH="$RL_PATH" CODEX_MOCK_BODY="$RL_CODEX_BODY" CODEX_MOCK_PROMPT="$PLANS/prompt.txt" \
+    bash "$CODEX_BIN" --base "no-such-ref-xyz" --base-state RECORDED --no-log 2>&1)"
+assert_contains "R1: the reviewer fails closed on an unresolvable base ref" "## Codex Review: FAILED" "$LAST_OUT"
+assert_eq "R1: ... and does not start codex either" "missing" "$(file_state "$PLANS/prompt.txt")"
 
 # --- R2: the prompt the reviewer receives -----------------------------------
 new_env
@@ -173,6 +181,10 @@ assert_eq "R9: an approved chain leaves no ledger behind" "missing" "$(file_stat
 echo ""
 echo "--- A: change-1 open-ledger prior injection (issue #2344) ---"
 
+# a_author_edit <tag> — #2929: a round over the tree reviewed last is `unchanged` (no reviewer,
+# no round), so the author edits the reviewed file between rounds. Appending keeps the anchors.
+a_author_edit() { printf 'author edit %s %s\n' "$SID" "$1" >> "${RL_REPO:?}/reviewed.txt"; }
+
 # --- A1: ROUND=1 with open C1 → rk_build_args must inject --concerns-file --
 # Seed run creates C1 open; reset counter; second run re-enters at ROUND=1.
 # RED now (ROUND<2 guard); GREEN after change 1 (ledger-entry guard replaces it).
@@ -187,6 +199,7 @@ run_loop_sc   # round 1 → C1 open, exit 1
 RL_CODEX_BODY="$PLANS/body-a1-r2.txt"
 mk_body "$RL_CODEX_BODY" \
     "$(anchored HIGH C1 'reviewed.txt' 3 'unvalidated input' 'validate-a1-r2')"
+a_author_edit a1
 run_loop_sc   # round 2 with existing open ledger
 
 A1_PROMPT="$(cat "$PLANS/prompt.txt" 2>/dev/null || true)"
@@ -211,6 +224,7 @@ run_loop_sc   # round 1 → C1 open, exit 1
 # ledger pass ends the loop HIGH_UNRESOLVED (exit 6) instead of continuing.
 RL_CODEX_BODY="$PLANS/body-a2-clean.txt"
 mk_clean_body "$RL_CODEX_BODY"
+a_author_edit a2
 run_loop_sc   # round 2, open ledger, APPROVED verdict from codex
 
 assert_eq \

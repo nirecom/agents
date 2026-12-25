@@ -32,8 +32,8 @@ unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true
 
 case_begin "accepted-restores-complete-after-reopen" "hooks/workflow-mark/review-tests-handler.js"
 R1="$TMPDIR_BASE/r1"; R1_N="$(np "$R1")"
-reopen_via_sentinel ar1sid "$R1" ',"warnings_summary":"warnings=2"'
-check "AR1-pre: write_code completion reopened review_tests" "pending" "$(sv ar1sid status)"
+seed_reopened_legacy ar1sid "$R1" ',"warnings_summary":"warnings=2"'
+check "AR1-pre: a legacy write_code reopen left review_tests pending" "pending" "$(sv ar1sid status)"
 check "AR1-pre: reopen_reason is write-code-stale" "write-code-stale" "$(sv ar1sid reopen)"
 check "AR1b-pre: freshness is stale right after the reopen" "false:stale" "$(fresh ar1sid "$R1_N")"
 AR1F_OUT="$(send_cmd_glossary ar1sid "$R1_N" "$(free_cmd "$REASON")")"
@@ -71,7 +71,7 @@ case_end
 
 case_begin "accepted-restores-without-warnings-summary" "hooks/workflow-state/state-io/review-tests.js"
 R4="$TMPDIR_BASE/r4"; R4_N="$(np "$R4")"
-reopen_via_sentinel ar4sid "$R4" ''
+seed_reopened_legacy ar4sid "$R4" ''
 check "AR4-pre: reopened without any warnings_summary" "pending:write-code-stale:gone" "$(sv ar4sid status):$(sv ar4sid reopen):$(sv ar4sid summary)"
 send_cmd_glossary ar4sid "$R4_N" "$(accept_cmd ar4sid)" >/dev/null
 check "AR4: recovers to complete (old early return removed)" "complete" "$(sv ar4sid status)"

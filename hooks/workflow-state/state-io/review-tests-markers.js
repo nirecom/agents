@@ -1,6 +1,6 @@
 "use strict";
 // review_tests control markers (#1361, #2664, #2842): the wrapper's terminal / continuing markers,
-// RT-2's unreviewed marker and the wsid pointer. Line 1 = origin (wrapper rc or scope-full:<REASON>),
+// the unreviewed marker and the wsid pointer. Line 1 = origin (wrapper rc or an UNREVIEWED_PREFIXES origin),
 // line 2 = review-scope fingerprint. The wrapper writes under the workflow session id (wsid); the
 // handler holds the CC session id, so every read and clear walks reviewControlSids(ccSid).
 // Entrypoint-private to state-io.js. Contracts: skills/_shared/codex-review-loop/exit-codes.md.
@@ -12,6 +12,10 @@ const TERMINAL_MARKER = "test-review-terminal.txt";
 const CONTINUING_MARKER = "test-review-continuing.txt";
 const UNREVIEWED_MARKER = "test-review-unreviewed.txt";
 const WSID_POINTER = "test-review-wsid.txt";
+// The unreviewed marker's origins: over-limit:<delta|full> (the assemble's exit 21, #2929) and the legacy
+// scope-full:<reason> an older RT-2 wrote.
+const UNREVIEWED_PREFIXES = Object.freeze(["over-limit:", "scope-full:"]);
+const isUnreviewedOrigin = (rc) => typeof rc === "string" && UNREVIEWED_PREFIXES.some((p) => rc.startsWith(p));
 
 // Trust boundary: local filesystem. Forgery is accepted unless PROJECT_NFR states a shared host
 // or several users; there, another user could forge a review marker unnoticed.
@@ -119,6 +123,8 @@ module.exports = {
   CONTINUING_MARKER,
   UNREVIEWED_MARKER,
   WSID_POINTER,
+  UNREVIEWED_PREFIXES,
+  isUnreviewedOrigin,
   controlMarkerPath,
   wsidOwnedBy,
   reviewControlSids,

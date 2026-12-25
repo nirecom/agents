@@ -5,7 +5,7 @@
 // only after a terminal exit (rc 2/6) but also after exit 1/5 (continuing marker) and after an
 // exit 3 fallback (any verdict since #3123 D3) — each only while the review scope still matches the
 // fingerprint the marker pinned (T-RT1..T-RT10d). The refusal cases and the #2842 unreviewed
-// recoveries (UA-*) live in feature-2478-review-tests-refusal-reason.js (moved there for time).
+// recoveries (UA-*) live in feature-2478-review-tests-unreviewed-recovery.js (moved there for time).
 // TL3 gap (what this test does NOT catch):
 // - the real run-codex-review-loop.sh writing the markers (tests/skills/feature-2664-review-tests-continuing-marker.sh)
 // - a real claude -p session firing the PostToolUse hook for the ACCEPTED sentinel

@@ -228,6 +228,31 @@ lib "$REAL" bj_flush_buffer "$FB/cp" detail-plan "$FB/cp/.bj-buf-detail-plan-tp"
 ck "flush: an append failure parks the rows for the next append" "yes" "$(yn grep -qsF row-park "$FB"/cp/detail-plan-journal-pending.*.txt)"
 case_end
 
+# #2929: `journal-flush --rc` takes any process exit code (0-255); a refused call leaves the buffer alone.
+case_begin "journal-flush-cli-rc-range" "bin/concern-ledger"
+n=0
+# --rc value | exit | row journaled | buffer left | stderr is empty
+while IFS='|' read -r rcv want journaled left quiet; do
+  n=$((n + 1)); s="sidflush$n"; ctl="$WORKFLOW_STATE_DIR/$s.control"; mkdir -p "$ctl"
+  buf="$ctl/.bj-buf-detail-plan-r$n"
+  # shellcheck disable=SC2059  # J1ROW is the printf format
+  printf "$J1ROW" "row-flush" > "$buf"
+  frc=0
+  run_with_timeout 60 bash "$REAL/bin/concern-ledger" journal-flush --session "$s" --format detail-plan --buffer "$buf" --rc "$rcv" > "$OUT" 2> "$ERR" < /dev/null || frc=$?
+  ck "flush --rc '$rcv': exit / journaled / buffer left / quiet stderr" "$want $journaled $left $quiet" \
+    "$frc $(yn grep -qsF row-flush "$(jfile "$s" detail-plan)") $(yn [ -e "$buf" ]) $(yn [ ! -s "$ERR" ])"
+  ck "flush --rc '$rcv': no row is parked" "no" "$(yn grep -qsF row-flush "$ctl"/detail-plan-journal-pending.*.txt)"
+done <<'TABLE'
+0|0|yes|no|yes
+11|0|no|no|yes
+12|0|no|no|yes
+255|0|no|no|yes
+256|2|no|yes|no
+|2|no|yes|no
+1x|2|no|yes|no
+TABLE
+case_end
+
 case_begin "reconcile-fallback-version" "bin/lib/codex-review-loop/boundary-journal.sh"
 RV="$BJ_ROOT/rec"; mkdir -p "$RV"
 printf 'APPROVED\n<!-- end-codex-output -->\nBOUNDARY_VERSION: v1\n' > "$RV/v1.txt"

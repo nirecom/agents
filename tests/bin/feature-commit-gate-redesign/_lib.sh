@@ -12,6 +12,9 @@ CODEX_BIN="$SCRIPT_CHECKOUT_ROOT/bin/review-code-codex"
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/fixture-template.sh"
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/glossary-check-record.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 
 PASS=0
 FAIL=0

@@ -13,11 +13,15 @@ set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 WR_ROOT="$(make_tmp)"
 readonly WR_ROOT
 trap 'cd / 2>/dev/null; rm -rf "$WR_ROOT"' EXIT
 harness_isolate "$WR_ROOT/iso"
 unset CLAUDE_CODE_SESSION_ID PROJECT_NFR CODEX_REVIEW_MAX_DIFF_LINES PLAN_LANG CONV_LANG
+cxf_work_repo "$WR_ROOT"
 cd "$WR_ROOT" || exit 1
 
 REAL="$SCRIPT_CHECKOUT_ROOT"

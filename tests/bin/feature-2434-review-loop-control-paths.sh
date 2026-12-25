@@ -25,6 +25,7 @@ case_begin "all-five-formats-write-control-dir-only" "bin/run-codex-review-loop"
 while IFS='|' read -r NAME SKILL FMT LFMT PROD; do
     SID="cp-$NAME"
     seed_sid "$SID"
+    rt_input "$SKILL" "$SID"
     wrap "$SKILL" "$SID"
     C="$(ctl "$SID")"
     assert_eq "$NAME: round 1 with an open HIGH continues (rc 1)" "1" "$W_RC"

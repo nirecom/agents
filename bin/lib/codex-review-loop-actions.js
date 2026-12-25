@@ -19,6 +19,8 @@ const QUICK_ROWS = [
   ["7", "FINALIZE_FAILED", "HALT; surface `## Concern Ledger: FINALIZE-FAILED` line; do not emit sentinel."],
   ["8", "re-invoked after terminal (every stage wrapper)", "HALT; unchanged since last terminal exit — AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`) per \"Escalation by format\"."],
   ["9", "exit 6 termination, content changed but residual HIGH neither closed in the ledger nor accepted (every stage wrapper)", "HALT; accept via `node \"$AGENTS_MAIN_ROOT/bin/accept-exit6-residual\"` (or `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` for review-tests) then re-run."],
+  ["11", "BASELINE_FAILED", "HALT; no fallback. Stderr names the case: the recorded review version cannot be read → discard it with a downstream reset (re-run `/workflow-init`); it could not be written or the ref moved under the update → remove the cause and re-run; no sent record → follow stderr."],
+  ["12", "OVER_LIMIT", "Nothing sent, no round used; the input is recorded as Dropped. Narrow the input and re-run, or accept the Dropped input through the step's accept exit (`docs/architecture/claude-code/accept-sentinel-gate.md`)."],
 ];
 
 const ESC_HEADER = ["exit", "`outline-plan`", "`detail-plan`", "`security-plan` / `security-code` / `test-review`"];
@@ -146,10 +148,15 @@ function haltRows(stage, s) {
       : `HALT; return to the exit 6 accept step (${ACCEPT_ASK(fmt, "fix and re-run")}), then re-run; a HIGH since closed in the ledger needs no accept.`],
   };
   if (rt) rows[10] = ["blocked", "HALT without a sentinel; tell the user there is no change to review and report the WARNINGS_ACCEPTED exit of ## Rules."];
+  rows[11] = ["blocked", `HALT; do not launch ${s.reviewer} or any fallback; emit no sentinel; surface the wrapper stderr verbatim. When it says the recorded review version cannot be read, discard the record with a downstream reset (re-run /workflow-init); when it says the version could not be written (or the ref moved under the update), remove the cause and re-run; when it says there is no record of the version sent, follow the steps it names.`];
+  const acceptDropped = rt
+    ? acceptSentinelHint("review-tests-warnings", "review_tests")
+    : acceptSentinelHint("review-residual", (s.residual && s.residual.step) || "detail");
+  rows[12] = ["blocked", `HALT; the review input is over the budget: nothing was sent, no round was used, and the input is recorded as Dropped; launch no fallback. Narrow the input and re-run, or leave the Dropped input unreviewed: ${acceptDropped}.`];
   return rows;
 }
 
-const NAMES = { 0: "APPROVED", 1: "CONTINUE", 2: "ESCALATE", 3: "CODEX_UNUSABLE", 4: "HALT", 6: "HIGH_UNRESOLVED", 7: "FINALIZE_FAILED", 8: "UNCHANGED_RERUN", 9: "EXIT6_NOT_ACCEPTED", 10: "EMPTY_SCOPE" };
+const NAMES = { 0: "APPROVED", 1: "CONTINUE", 2: "ESCALATE", 3: "CODEX_UNUSABLE", 4: "HALT", 6: "HIGH_UNRESOLVED", 7: "FINALIZE_FAILED", 8: "UNCHANGED_RERUN", 9: "EXIT6_NOT_ACCEPTED", 10: "EMPTY_SCOPE", 11: "BASELINE_FAILED", 12: "OVER_LIMIT" };
 
 function readLines(file) {
   try { return fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "").split("\n"); } catch { return null; }
