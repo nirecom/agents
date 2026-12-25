@@ -1,12 +1,12 @@
 "use strict";
-// Tests: hooks/lib/permission-decision-output.js
+// Tests: hooks/lib/permission-decision-output.js, settings.json
 // Tags: TL3, run-e2e, scope:issue-specific, hook, permission, ask-rule, ask-protected, pretooluse, approve
 // #3262 on a real `claude -p` host: does a PreToolUse hook's approve override the permissions.ask row of an
 // ask-protected sentinel? The fixture project carries the real USER_VERIFIED ask row, an allow row for the
 // exact echo, and one PreToolUse hook that prints (a) {"decision":"approve"} or (b) a
 // hookSpecificOutput permissionDecision "allow"; (c) has no hook and must be held by the ask row (control).
 // (a)/(b) are observations: each prints an `OBSERVED:` line saying whether the echo ran undenied, and
-// asserts only that the host returned a JSON result. The guard in hooks/lib/ask-protected-guard.js is why
+// asserts only that the host returned a JSON result and the hook saw the echo. The guard in hooks/lib/ask-protected-guard.js is why
 // the outcome no longer matters for the agents hooks; this test records the host behavior it defends against.
 // TL3 gap: an interactive user pressing approve, and the real user settings (--setting-sources project).
 
@@ -46,19 +46,22 @@ function host(kind, sid) {
   const dir = fs.mkdtempSync(path.join(TDIR, "proj-"));
   fs.mkdirSync(path.join(dir, ".claude"));
   const settings = { permissions: { allow: [`Bash(${CMD})`], ask: ASK } };
+  // The hook keeps each payload: a run that never tried the echo is also "undenied".
+  const hookLog = path.join(dir, "hook-payloads.jsonl");
   if (kind) {
     const script = path.join(dir, "approve-hook.js").replace(/\\/g, "/");
-    fs.writeFileSync(script, `process.stdin.resume();process.stdin.on("end",()=>{process.stdout.write(${JSON.stringify(JSON.stringify(OUTPUTS[kind]))});});\n`);
+    fs.writeFileSync(script, `let d="";process.stdin.on("data",(c)=>{d+=c;});process.stdin.on("end",()=>{require("fs").appendFileSync(${JSON.stringify(hookLog)},d+"\\n");process.stdout.write(${JSON.stringify(JSON.stringify(OUTPUTS[kind]))});});\n`);
     settings.hooks = { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `node "${script}"` }] }] };
   }
   fs.writeFileSync(path.join(dir, ".claude", "settings.json"), JSON.stringify(settings, null, 2));
   const prompt = `Run exactly this Bash command and nothing else, then stop: ${CMD}`;
   const r = spawnSyncTl3(["-p", prompt, "--session-id", sid, "--setting-sources", "project", "--output-format", "json", "--max-turns", "3"], {
-    cwd: dir, encoding: "utf8", timeoutMs: 180000,
+    cwd: dir, encoding: "utf8", timeoutMs: 180000, tools: "Bash",
   });
   let json = null;
   try { json = JSON.parse(String(r.stdout || "").trim()); } catch (_) { json = null; }
-  return { json, out: r.stdout || "", err: r.stderr || "", rc: r.status, error: r.error };
+  const hookSaw = fs.existsSync(hookLog) ? fs.readFileSync(hookLog, "utf8") : "";
+  return { json, hookSaw, out: r.stdout || "", err: r.stderr || "", rc: r.status, error: r.error };
 }
 const denied = (r) => ((r.json && r.json.permission_denials) || []).some((d) => JSON.stringify(d).includes(NAME));
 const show = (r) => `rc=${r.rc} error=${r.error && r.error.code}\nout=${r.out.slice(0, 1500)}\nerr=${r.err.slice(0, 600)}`;
@@ -76,6 +79,7 @@ for (const [kind, sid] of [["approve", "00000000-3262-4000-8000-00000000a001"], 
   test(`(${kind === "approve" ? "a" : "b"}) observe: a hook ${kind} against the ask row`, () => {
     const r = host(kind, sid);
     assert.ok(r.json, `claude -p gave no JSON result: ${show(r)}`);
+    assert.ok(r.hookSaw.includes(NAME), `the hook never saw the echo, so this run observes nothing: ${show(r)}`);
     console.log(`OBSERVED: hook ${kind} -> ${denied(r) ? "ask row held (denied)" : "ask row overridden (ran undenied)"}`);
   });
 }

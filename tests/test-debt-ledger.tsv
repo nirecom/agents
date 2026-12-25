@@ -247,7 +247,6 @@ xfail	local	tests/bin/fix-supervisor-write-layer3-routing.sh	(file)	pinned	basel
 xfail	local	tests/bin/main-block-dotenv.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/main-private-allowlist-external.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/main-private-blocklist-external.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/bin/refactor-1581-run-tl3.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/refactor-enforce-worktree-positive-allow.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/test_feature-2631-doc-append-rotate-flow.py	tests/bin/test_feature-2631-doc-append-rotate-flow.py::test_append_with_failing_size_limit_cli_reports_rotate_failure	pinned	baseline	-	g-cb48c230e4c9	0	-
 xfail	local	tests/bin/test_feature-2631-doc-append-rotate-flow.py	tests/bin/test_feature-2631-doc-append-rotate-flow.py::test_compose_reaching_warn_uploads_history_and_archive	pinned	baseline	-	g-cb48c230e4c9	0	-

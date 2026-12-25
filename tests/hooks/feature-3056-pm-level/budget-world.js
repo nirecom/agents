@@ -90,7 +90,7 @@ function promotedSpec() {
 // `spike:` line is as long as it gets (#3328 S11, as the S0 spike test's MAX_SPIKE).
 function maxSpike() {
   const labels = [["D-OIS", "in"], ["D-OIS", "out"], ["Q-XFD", "in"], ["Q-XFD", "out"], ["Q-CFR", null], ["Q-ROP", null], ["Q-ORC", null],
-    ["D-TTR", null], ["D-CLT", null], ["C-TCR", null], ["C-UWT", null], ["C-RTT", null], ["C-RTR", null]];
+    ["D-TTR", null], ["D-CLT", null], ["C-TCR", null], ["C-UWT", null], ["C-RTT", null], ["C-RTR", null], ["C-RCT", null]];
   const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const spikes = labels.map(([kpi, sub], i) => ({ kpi, sub, day, value: 123456.789 + i, ucl: 99999.99, lcl: -99999.99, direction: i % 2 ? "down" : "up", worse: i % 3 !== 0 }));
   return { computed_at: new Date().toISOString(), day, spikes, data_short: 9999 };

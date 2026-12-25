@@ -22,6 +22,9 @@ unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMP_ROOT/transcripts"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR" "$TMP_ROOT/work"
 cd "$TMP_ROOT/work" || exit 1
+TL3_LAUNCH_LEDGER="$(np "$TMP_ROOT")/ledger.jsonl"
+TL3_TRANSCRIPT_COPY_BASE="$(np "$TMP_ROOT")/copy-base"
+export TL3_LAUNCH_LEDGER TL3_TRANSCRIPT_COPY_BASE
 
 HELPER="$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-fixture-home.sh"
 CFG_JS="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/lib/claude-config-dir.js")"

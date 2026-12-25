@@ -26,4 +26,16 @@ function readHeaders(content, matchPath) {
   return { tests: headerLine(lines, max, `${prefix} Tests:`), tags: headerLine(lines, max, `${prefix} Tags:`) };
 }
 
-module.exports = { readHeaders };
+const TL3_SELECT_MAX_LINES = 10;
+const TL3_SELECT_RE = /^(?:#|\/\/) TL3-select:[ \t]*([^\s—]*)[ \t]*(?:—[ \t]*)?(.*)$/;
+
+// readTl3Select(text) -> null | { value, reason } of "<comment> TL3-select: <value> — <reason>".
+function readTl3Select(text) {
+  for (const line of linesOf(text).slice(0, TL3_SELECT_MAX_LINES)) {
+    const m = TL3_SELECT_RE.exec(line.replace(/\r$/, ""));
+    if (m) return { value: m[1], reason: m[2].trim() };
+  }
+  return null;
+}
+
+module.exports = { readHeaders, readTl3Select };

@@ -136,7 +136,8 @@ ril_run_claude() {
         export WORKFLOW_STATE_DIR="$(node_path "$wf")"
         export WORKFLOW_PLANS_DIR="$(node_path "$plans")"
         [ -n "$RIL_ENV_KIND" ] && export "$RIL_ENV_KIND=$RIL_ENV_VALUE"
-        tl3_claude --timeout 180 -- -p \
+        # --claude-md: the helper turns rules and CLAUDE.md off, and with them InstructionsLoaded.
+        tl3_claude --timeout 180 --claude-md -- -p \
             'Output the exact text: RIL_PROBE_DONE' \
             --session-id "$sid" \
             --dangerously-skip-permissions \

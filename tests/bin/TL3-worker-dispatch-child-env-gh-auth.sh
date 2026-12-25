@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/TL3-worker-dispatch-child-env-gh-auth.sh
-# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js
-# Tags: worker-dispatch, child-env, config-path, gh-cli, auth-resolution, real-environment, TL3, scope:common
+# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/anchor.js
+# Tags: worker-dispatch, child-env, config-path, gh-cli, auth-resolution, real-environment, TL3, scope:common, test-lang-exception:e2e
 # TL3: fences #1719 — buildEnv() copied the wrong env members, breaking gh's
 # config directory resolution, visible only with the real gh binary. Kept apart
 # from TL3-worker-dispatch-gh-contract.sh, whose gate ("gh exists") is looser.

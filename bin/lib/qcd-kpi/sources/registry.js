@@ -13,6 +13,7 @@ module.exports = {
   "merge-review": require("./merge-review"),
   "user-waits": require("./user-waits"),
   "token-share": require("./token-share"),
+  "test-token-share": require("./test-token-share"),
   "step-reentry": require("./step-reentry"),
   "gh-pr-test-code-ratio": require("./test-code-ratio"),
 };

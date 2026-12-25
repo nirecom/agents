@@ -34,13 +34,14 @@ module.exports = () => ({
     test("3328 S8: the series list holds every daily series and its good direction (.in down, .out up, others the KPI's)", () => {
       const list = SRC.seriesList(ctx());
       const names = list.map(label);
-      for (const n of ["D-OIS.in", "D-OIS.out", "Q-XFD.in", "Q-XFD.out", "Q-CFR", "Q-ROP", "Q-ORC", "D-TTR", "D-CLT", "C-TCR", "C-UWT", "C-RTT", "C-RTR"]) {
+      for (const n of ["D-OIS.in", "D-OIS.out", "Q-XFD.in", "Q-XFD.out", "Q-CFR", "Q-ROP", "Q-ORC", "D-TTR", "D-CLT", "C-TCR", "C-UWT", "C-RTT", "C-RTR", "C-RCT"]) {
         assert.ok(names.includes(n), `missing ${n} in ${names.join(",")}`);
       }
       const good = Object.fromEntries(list.map((s) => [label(s), s.good]));
       assert.deepStrictEqual([good["D-OIS.in"], good["D-OIS.out"], good["Q-XFD.in"], good["Q-XFD.out"]], ["down", "up", "down", "up"]);
       const v3 = SET.loadSet(require("node:path").join(F.ROOT, "bin/lib/qcd-kpi/sets/v3.json"));
       for (const id of ["Q-CFR", "Q-ROP", "D-TTR", "D-CLT", "C-RTR"]) assert.strictEqual(good[id], v3.kpis.find((k) => k.id === id).good, id);
+      assert.strictEqual(good["C-RCT"], "down");
     });
     test("3328 S8: Q-ORC is restorable only from the day before now; Q-XFD from the first ledger commit's day", async () => {
       const git = D.git({ ledger: [{ sha: "a1", at: D.at("2026-12-03", 10), paths: ["tests/a.sh"] }] });

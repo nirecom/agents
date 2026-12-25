@@ -1,13 +1,15 @@
 "use strict";
 // Session-backed daily series of ./sources.js (#3328 S8): C-UWT, C-RTT and C-RTR per local day a session ended,
-// read from the workflow state files and transcripts under ctx.roots. Each answers Map<day, value> for the days
-// with a session that counts; ./sources.js fills the other days with null.
+// read from the workflow state files and transcripts under ctx.roots, and C-RCT (#3333) per local day of each message,
+// read from the transcripts and the launch ledger. Each answers Map<day, value> for the days with something that
+// counts; ./sources.js fills the other days with null.
 const fs = require("node:fs");
 const path = require("node:path");
-const { localDay } = require("./day");
+const { localDay, dayShift, dayStartMs, dayEndMs } = require("./day");
 const { findTranscripts, scanTranscript, stateSegments } = require("../../../step-durations/sources");
 const { stepSegments, median } = require("../sources/step-reentry");
 const { records, weighted } = require("../sources/token-share");
+const { launchesOf, scanUsage } = require("../sources/test-token-share");
 const { answeredBySession, waitCount } = require("../sources/user-waits");
 
 const SID_STATE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/;
@@ -32,6 +34,8 @@ function medianByDay(pairs) {
   for (const [d, v] of pairs) by.set(d, (by.get(d) || []).concat(v));
   return new Map([...by].map(([d, vs]) => [d, median(vs)]));
 }
+
+const sharePerDay = (sums) => new Map([...sums].filter(([, s]) => s.total > 0).map(([d, s]) => [d, (100 * s.inside) / s.total]));
 
 // C-UWT: per day, the median user waits (minus the dialogs Jev answered) of the transcripts ended that day.
 async function userWaits(ctx, r) {
@@ -72,7 +76,7 @@ function tokenShare(ctx, r, formula) {
     }
     sums.set(day, s);
   }
-  return new Map([...sums].filter(([, s]) => s.total > 0).map(([d, s]) => [d, (100 * s.inside) / s.total]));
+  return sharePerDay(sums);
 }
 
 // C-RTR: per day, the median (formula.step segments - 1) of that day's sessions that ran the step.
@@ -82,4 +86,30 @@ function stepReentries(ctx, r, formula) {
   return medianByDay(pairs.map(([d, n]) => [d, n - 1]));
 }
 
-module.exports = { userWaits, tokenShare, stepReentries };
+// launchLedgerStart(ctx, now) -> the first day the launch ledger covers whole: the day after its oldest row. Without a
+// row no day before now can be recovered. An existing ledger that cannot be read throws, so the next run retries.
+function launchLedgerStart(ctx, now) {
+  const l = launchesOf(ctx);
+  if (!l.ok && l.error !== "ENOENT") throw new Error(`launch ledger unreadable (${l.error})`);
+  return l.oldestAt === null ? localDay(now) : dayShift(localDay(l.oldestAt), 1);
+}
+
+// C-RCT: per local day of the messages, the weighted token share (%) of the sessions in the launch ledger.
+function testTokenShare(ctx, r, formula) {
+  const w = formula.weights || {};
+  const l = launchesOf(ctx);
+  if (!l.ok) throw new Error(`launch ledger unreadable (${l.error})`);
+  const launched = new Set(l.rows.map((x) => x.session_id));
+  const sums = new Map();
+  scanUsage(ctx.roots.transcriptBase, { from: dayStartMs(r.from), to: dayEndMs(r.to) - 1 }, (sid, ts, usage) => {
+    const day = localDay(ts);
+    const s = sums.get(day) || { inside: 0, total: 0 };
+    const v = weighted(usage, w);
+    s.total += v;
+    if (launched.has(sid)) s.inside += v;
+    sums.set(day, s);
+  });
+  return sharePerDay(sums);
+}
+
+module.exports = { userWaits, tokenShare, stepReentries, launchLedgerStart, testTokenShare };

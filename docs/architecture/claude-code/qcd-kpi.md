@@ -1,6 +1,6 @@
 # QCD-KPI
 
-The agents workflow is judged by ten QCD-KPI agreed in #3218 for quality, delivery and cost; set v2 adds an observation-only cost row (#2020), and set v3 renames them all (#3328).
+The agents workflow is judged by ten QCD-KPI agreed in #3218 for quality, delivery and cost; set v2 adds an observation-only cost row (#2020), set v3 renames them all (#3328), and set v4 adds C-RCT, another observation-only cost row (#3333).
 Without standing measurement nobody notices when one gets worse, and nobody knows who acts or when.
 This document owns how a QCD-KPI is defined, measured, judged, recorded and delivered to the PM sessions (#3228).
 The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-supervisor-duties.md` (`## PM session`); this document does not repeat them.
@@ -43,6 +43,7 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 Set v1 holds the ten QCD-KPI of #3218 v3.1; set v2 keeps those ten rows unchanged and adds the median test-to-code line ratio of the merged PRs (#2020), with empty threshold lines, so it is recorded and never breaks or reaches the injection.
 Set v3 changes names only: ids, titles, and the line name `soft` to `warn`. The loader reads `soft` of an older set as `warn`, and the id format is required from version 3.
 `hooks/lib/qcd-kpi/rename.js` is the one table of old and new ids.
+Set v4 keeps the v3 rows unchanged and adds C-RCT with empty threshold lines (see C-RCT below); the set file holds its definition.
 
 The ledger file is not rewritten: old rows are renamed as they are read, so a series continues across the rename, and `show --id` accepts an old id.
 The newest set file is the only place the measured values (title, baseline, WARN/HARD terms, cadence, owner, priority) are written, and `bin/qcd-kpi show` prints the latest row of each.
@@ -132,6 +133,24 @@ A source that throws, hangs, times out, is unknown or returns no number becomes 
 | `user-waits.js` | C-UWT | `bin/step-durations` user waits minus the AskUserQuestion dialogs Jev answered (`askuser-routes.jsonl`), per session, floored at 0 |
 | `token-share.js` | C-RTT | usage of the main and subagent transcripts, each `message.id` once |
 | `step-reentry.js` | C-RTR | review_tests segments of the workflow state, minus one, per session |
+| `test-token-share.js` | C-RCT | usage of every main and subagent transcript of the host, and the launch ledger |
+
+### C-RCT
+
+A real-Claude test spends tokens in sessions of its own, which no workflow session shows; C-RCT makes that cost visible.
+The launch ledger is what tells a test session from any other: the TL3 helpers append one row per launch, before the launch, and `hooks/lib/tl3-launch-ledger.js` owns its place (`TL3_LAUNCH_LEDGER` moves it), its row and its reader.
+A subagent transcript belongs to the session whose directory holds it.
+
+- Measured: the token counts, from the usage the API returned, by message time, each `message.id` once at its first record.
+- Assumed: the token weights, the same as C-RTT's, so the value is neither a share of raw tokens nor of the bill.
+- Approximated: C-RCT comes out lower than the truth by the launches whose transcript is missing, since their tokens are in no file.
+
+Every result carries three counts and two daily averages, in `components` when measured and in `reason` when unmeasured.
+The counts are of distinct session ids over the whole window:
+`test_sessions` (in the launch ledger, with usage in the window), `all_sessions` (with usage in the window) and `missing_transcripts` (launched in the window with no main transcript in the standard place; mostly a test killed from outside, or a launch that failed at once).
+The averages are window totals divided by the window length in days, rounded to 2 decimals: `test_sessions_per_day` is `test_sessions` over the days, so a session that crosses midnight counts once, and `test_calls_per_day` is the API calls of those sessions over the days, one call per usage the value counts.
+The PM who proposes the threshold reads these figures to judge how far the value can be trusted.
+C-RCT is unmeasured when the launch ledger is missing, unreadable or empty, when its oldest row is later than the window start, or when the window holds no usage: a value covering part of the window is never given.
 
 The Jev parts of Q-CFR (whether a candidate really fixed the PR) and Q-ROP (sampling of issues closed without a PR) are not implemented: those rows carry `jev_part: "unmeasured"`, rather than a stub value. A row with no value is listed as `<id>(jev)` on the `unmeasured:` line; a row with a value is judged and shown like any other, ending with the ` jev=unmeasured` mark (injection and `show` alike).
 

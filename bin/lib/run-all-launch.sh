@@ -40,7 +40,7 @@ run_all_pin_state_dirs() {
 _RUN_ALL_DECOY_LIB="$RUN_ALL_LAUNCH_DIR/../../tests/lib/root-decoy.sh"
 _RUN_ALL_DECOY_RUN=""
 _RUN_ALL_DECOY_SINCE=""
-_RUN_ALL_CARRIED_KEYS="RUN_TL3 RUN_TL4 TL3_MODEL"
+_RUN_ALL_CARRIED_KEYS="RUN_TL3 RUN_TL4 TL3_MODEL TL3_LAUNCH_LEDGER"
 
 # run_all_pin_root_decoy — points AGENTS_MAIN_ROOT and the retired root names at the stub trees
 # of tests/lib/root-decoy.sh; non-zero (nothing switched) when the decoy is unavailable.
@@ -80,8 +80,8 @@ _run_all_real_setting() {
   env ${bridge[@]+"${bridge[@]}"} bash "$getcv" "$1" 2>/dev/null || true
 }
 
-# run_all_carried_read — prints one KEY=VALUE line per carried key (the TL3 / TL4 gates and the TL3
-# test model) with a non-empty value (an environment value wins over the real settings; a value
+# run_all_carried_read — prints one KEY=VALUE line per carried key (the TL3 / TL4 gates, the TL3
+# test model and the TL3 launch ledger) with a non-empty value (an environment value wins over the real settings; a value
 # with a line break is dropped with a stderr warning); read-only and always 0. Call it before the root
 # decoy switch, and export each line after it (run_all_pin_test_env and rtb_exec_one do).
 run_all_carried_read() {

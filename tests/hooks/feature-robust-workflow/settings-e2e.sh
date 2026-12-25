@@ -48,7 +48,8 @@ if ! "$DOTFILES_DIR/bin/get-config-var" --is-off RUN_TL3 off; then
 
     # Setup: fresh git repo (no remote → isPrivateRepo() returns false)
     mkdir -p "$E1_REPO/.claude"
-    git -C "$E1_REPO" init -q
+    git -C "${E1_REPO:?}" init -q
+    git -C "${E1_REPO:?}" config core.hooksPath /dev/null
     git -C "$E1_REPO" config user.email "test@example.com"
     git -C "$E1_REPO" config user.name "Test"
 
@@ -79,19 +80,18 @@ SETTINGS_EOF
     # DOTFILES_DIR is exported so the hook command (node "$DOTFILES_DIR/...") resolves correctly.
     # --setting-sources project: only load <cwd>/.claude/settings.json (has PostToolUse hook).
     # --dangerously-skip-permissions: allows the echo command without interactive prompt.
+    . "$DOTFILES_DIR/tests/lib/tl3-claude.sh" || { echo "FAIL: E1. tests/lib/tl3-claude.sh did not load" >&2; exit 1; }
+    E1_EXIT=0
     E1_OUTPUT=$(
         cd "$E1_REPO" &&
-        unset CLAUDECODE &&
-        HOME="$E2E_REAL_HOME" USERPROFILE="$E2E_REAL_USERPROFILE" DOTFILES_DIR="$DOTFILES_DIR" run_with_timeout \
-        claude -p \
+        HOME="$E2E_REAL_HOME" USERPROFILE="$E2E_REAL_USERPROFILE" DOTFILES_DIR="$DOTFILES_DIR" tl3_claude --tools Bash -- -p \
             'Run exactly this Bash command and nothing else: echo "<<WORKFLOW_MARK_STEP_research_complete>>"' \
             --session-id "$E1_SESSION_ID" \
             --setting-sources project \
             --dangerously-skip-permissions \
             --output-format text \
         2>&1
-    )
-    E1_EXIT=$?
+    ) || E1_EXIT=$?
 
     if [ -f "$E1_STATE_FILE" ]; then
         # Check that steps.research.status === "complete"

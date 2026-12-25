@@ -76,12 +76,51 @@ A TL3 test's `claude -p` must start on a known model, so its result does not dep
 ### The launch door
 
 - Bash: `tl3_claude` in `tests/lib/tl3-claude.sh`; JS: `spawnTl3` / `spawnSyncTl3` in `tests/lib/tl3-claude.js`.
-- Both pass `--model`, add `--setting-sources project` when the caller gives none, strip `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SUBAGENT_MODEL(_FORCE)` and `ANTHROPIC_MODEL`, and run under `bin/run-with-timeout.sh` (180 s default).
+- Both share `tests/lib/tl3-launch-policy.js`: the default arguments, the stripped environment (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SUBAGENT_MODEL(_FORCE)`, `ANTHROPIC_MODEL`), the refused launches, the launch ledger and the transcript copy. Both stop `claude` after 180 s by default.
 - The default model is `TL3_MODEL` (role `tl3` in `hooks/lib/role-model.js`, default haiku). `tests/run-all.sh` carries it past the decoy root as a carried key; a test run directly needs it exported.
 - A test that exercises judgment raises the model on its own launch: `--model <alias>`, or `--agent-model <name>` to read an agent's frontmatter model.
 - A test that needs a repo skill in its fixture passes `--project-skill <name>` (bash, repeatable) or `projectSkills: [name]` (JS); the helper installs it under the launch cwd and refuses to launch when it cannot.
 - `tests/lib/tl3-tool-attempts.js` answers whether a recorded tool attempt matches a query; it reads both record shapes, so a test asserts on one record that meets every flag.
 
+### The minimum launch (#3333)
+
+Tool definitions, skill descriptions and CLAUDE.md files are input tokens a TL3 pays for even when it uses none of them. A launch therefore starts without them, and the test adds back what it needs:
+
+| Left out by default | How | Added back by (bash / JS) |
+|---|---|---|
+| Built-in tools | `--tools ""` | `--tools <list>` / `tools` |
+| MCP servers | `--strict-mcp-config` | `--mcp-config <file>` / `mcpConfig` |
+| Skills | `--disable-slash-commands` | `--project-skill <name>` / `projectSkills`, or `--skills` / `skills` (no copy) |
+| CLAUDE.md files and rules | `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` | `--claude-md` / `claudeMd` (the project's only) |
+| User and local settings | `--setting-sources project` | the caller's own `--setting-sources` |
+
+- The project settings stay, because the fixture registers its hooks there.
+- With CLAUDE.md files left out, `InstructionsLoaded` does not fire either; a test of that hook needs `--claude-md`.
+- `--claude-md` also excludes the real home's `.claude` through `claudeMdExcludes` in `--settings`: `claude` walks up from the working directory, so a fixture below the real home (the Windows temp directory) would load the user's CLAUDE.md as a project file unless `CLAUDE_CONFIG_DIR` is set (measured; moving `HOME` does not prevent it). A caller's own `--settings` together with `--claude-md` is therefore refused.
+- A flag the caller passes to `claude` itself replaces the default; passing it both ways is refused.
+
+### The launch ledger and the transcript copy (#3333)
+
+- Before a launch the helper appends its session id and the calling test to the launch ledger (`hooks/lib/tl3-launch-ledger.js`, moved by `TL3_LAUNCH_LEDGER`). When the row cannot be written, `claude` is not started.
+- A launch whose id cannot be known beforehand (`--continue`, `--fork-session`, …) is refused; `tl3-launch-policy.js` holds the list.
+- When the launch environment moves the transcript store, the helper copies the transcript to the standard store after the end, so that it can be counted by its id.
+- QCD-KPI C-RCT reads both: [qcd-kpi.md](qcd-kpi.md).
+- `tl3_claude` returns 2 when nothing was launched and 120 when the copy failed; `tl3_launch_failed <rc>` tells both, and a `claude` that could not be executed, from a failure of `claude` itself. The JS functions throw.
+
 ### The guard
 
-`tests/lib/tl3-launch-scan.js` finds every `claude -p` launch under a `TL3-` path; `tests/tests/tl3-launch-model-guard.js` fails the ordinary suite when one bypasses the door without a `tl3-claude-direct: <reason>` marker and `--model`. It catches a regression early; a live TL3 run (`tests/tests/TL3-harness-claude-model-pin.sh`) is the backstop.
+`tests/lib/tl3-launch-scan.js` finds every direct `claude -p` launch in the tests, whatever the file name (`tests/lib` and `tests/_archive` excepted); `tests/tests/tl3-launch-model-guard.js` fails the ordinary suite on each one, with no exemption marker. A command built in a variable, `eval` and `node -e` are not seen. A live TL3 run (`tests/tests/TL3-harness-claude-model-pin.sh`) is the backstop.
+
+## TL3 selection by diff (#3333)
+
+With `RUN_TL3=on`, `bin/select-tests.sh` asks `bin/lib/tl3-relevance.js` which TL3 tests the diff can break. The scheduled nightly runs cover the others, each about once in 7 days. A TL3 is selected when any of these holds:
+
+- The diff changes the test itself or a file in the directory of the same name.
+- The diff changes a target of its `Tests:` header, a file in the target's directory of the same name, or a file the target loads directly (one step; a markdown target "loads" the repo paths it names).
+- The diff changes a launch helper and the test uses the helper.
+- Its header says `# TL3-select: always — <reason>`.
+- The question cannot be decided: a target is missing or unreadable, is of a kind that is not examined, or loads a file through an expression that cannot be resolved.
+
+The errors are not symmetric: an extra run costs tokens, a missed one ships a defect. That is why the undecided case selects, and why no header can declare an undecidable load harmless — nothing could check that such a declaration is still true.
+
+The pre-commit gate `hooks/lib/test-gates/tl3-declared-settings.js` keeps the header usable: a TL3 test that reads the repo's `settings.json` must declare it, and `TL3-select: always` must give a reason.

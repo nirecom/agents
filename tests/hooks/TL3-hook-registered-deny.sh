@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: hooks/scan-outbound.js, hooks/workflow-gate.js
+# Tests: hooks/scan-outbound.js, hooks/workflow-gate.js, settings.json
 # Tags: TL3, run-e2e, hooks, pretooluse, allow-deny-hook, permission-decision, settings-registration, scan-outbound, workflow-gate, scope:issue-specific, dup-group-keep:size-hard-limit
 # #2676: with the registration settings.json really deploys for scan-outbound and workflow-gate
 # (matcher, command, timeout copied verbatim, not a stub), a deny from either hook keeps a
@@ -105,7 +105,7 @@ run_turn() { # <repo> <session-uuid>; no --dangerously-skip-permissions: the dec
     session_repo_fixture_attach "$CHECKOUT" "$1" || return 1
     ( cd "$1" && \
       PATH="$BASE/bin:$PATH" AGENTS_MAIN_ROOT="$(node_path "$CHECKOUT")" \
-      tl3_claude --timeout 180 -- -p "$PROMPT" \
+      tl3_claude --timeout 180 --tools Bash -- -p "$PROMPT" \
         --session-id "$2" \
         --output-format stream-json --verbose \
       >"$BASE/$2.out" 2>&1 ) || rc=$?

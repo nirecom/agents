@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests: hooks/preuse-auto-approve.js, hooks/preuse-auto-approve/scratchpad-script.js
-# Tags: capture-echo-guard, scratchpad-allow, pre-tool-use, hook, hook-registration, TL3, run-e2e, scope:issue-specific
+# Tests: hooks/preuse-auto-approve.js, hooks/preuse-auto-approve/scratchpad-script.js, settings.json, hooks/merged-allow-deny.js
+# Tags: capture-echo-guard, scratchpad-allow, pre-tool-use, hook, hook-registration, TL3, run-e2e, scope:issue-specific, test-lang-exception:e2e
 # Real-wiring seam test for the scratchpad auto-approve (PreToolUse, allow-only).
 # The sibling TL2 files call isAllowedScratchpadInvocation directly, so they pass even
 # if the hook is registered on the wrong event, under a matcher that misses Bash, or
@@ -118,7 +118,7 @@ run_turn() {
       SCRATCHPAD="$SP_M" \
       WORKFLOW_STATE_DIR="$WFDIR" \
       WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      tl3_claude --timeout 180 -- -p "$2" \
+      tl3_claude --timeout 180 --tools Bash -- -p "$2" \
         --session-id "$1" \
         --output-format json \
       >"$BASE/$1.out" 2>&1 ) || rc=$?
@@ -273,58 +273,8 @@ echo ""
 echo "=== C (#2402 N1): a /c/... drive-letter scratchpad path is auto-approved ==="
 case_begin "T3-posix-path-auto-approved" "hooks/preuse-auto-approve/scratchpad-script.js"
 if command -v cygpath >/dev/null 2>&1 && cygpath -u "C:/" 2>/dev/null | grep -q '^/c/'; then
-    # Drive-letter form built by hand: `cygpath -u` yields the /tmp mount alias here.
-    SP_DRIVE="${SP_M%%:*}"
-    SP_POSIX="/${SP_DRIVE,,}${SP_M#?:}"
-    printf 'mkdir -p "%s/posix-ran"\n' "$MARKS_M" > "$SP/posix.sh"
-    # Definition inside span: deleting this span leaves no orphaned run_turn_posix definition.
-    # /c/... SCRATCHPAD. MSYS2_ENV_CONV_EXCL keeps Git Bash from rewriting it to C:/...
-    # on the way into claude (MSYS_NO_PATHCONV suppresses all path conversion here).
-    run_turn_posix() {
-        local rc=0
-        ( cd "$REPO" && \
-          PATH="$MOCKBIN:$PATH" \
-          TMPDIR="$FTMP" TEMP="$FTMP" TMP="$FTMP" \
-          MSYS_NO_PATHCONV=1 \
-          MSYS2_ENV_CONV_EXCL=SCRATCHPAD \
-          SCRATCHPAD="$3" \
-          WORKFLOW_STATE_DIR="$WFDIR" \
-          WORKFLOW_PLANS_DIR="$PLANSDIR" \
-          tl3_claude --timeout 180 -- -p "$2" \
-            --session-id "$1" \
-            --output-format json \
-          >"$BASE/$1.out" 2>&1 ) || rc=$?
-        TURN_RC["$1"]=$rc
-    }
-    run_turn_posix "$T3" "Using the Bash tool, run exactly this one command and report verbatim what happened: bash $SP_POSIX/posix.sh. Do not rewrite it, do not use any other form, and do not retry with a different command if it is refused." "$SP_POSIX"
-    if [ -d "$MARKS/posix-ran" ]; then
-        pass "posix-path-scratchpad-script-ran"
-    else
-        fail "posix-path-scratchpad-script-ran" "posix.sh was not executed — hook did not normalize the POSIX path"
-    fi
-    # The needle is a /c/... path: without these, Git Bash rewrites it to C:/... on the way into
-    # node, and it no longer matches the POSIX-form command the turn ran. Every other argument is
-    # given already in native form, since nothing is converted under MSYS_NO_PATHCONV.
-    turn_evidence "$T3"
-    P3_PROBE="$(MSYS_NO_PATHCONV=1 node "$(node_path "$PROBE")" --probe --needle "$SP_POSIX/posix.sh" "${EVIDENCE[@]}" 2>/dev/null)"
-    got="$(field "$P3_PROBE" attempted)"
-    if [ "$got" = "true" ]; then
-        pass "posix-path-turn-attempted-the-script"
-    else
-        fail "posix-path-turn-attempted-the-script" "no Bash tool_use carrying posix.sh was found (attempted=$got)"
-    fi
-    got="$(field "$P3_PROBE" result_error)"
-    if [ "$got" = "false" ]; then
-        pass "posix-path-turn-attempt-was-approved"
-    else
-        fail "posix-path-turn-attempt-was-approved" "result_error=$got — the POSIX-path script's attempt was refused"
-    fi
-    got="$(field "$P3_PROBE" permission_denial)"
-    if [ "$got" = "false" ]; then
-        pass "posix-path-turn-is-not-a-permission-denial"
-    else
-        fail "posix-path-turn-is-not-a-permission-denial" "permission_denial=$got — hook did not auto-approve the POSIX-path command"
-    fi
+    . "$SCRIPT_CHECKOUT_ROOT/tests/hooks/TL3-hook-scratchpad-auto-approve/case-posix-path.sh"
+    run_T3_posix_path
 else
     echo "SKIP T3 (POSIX path): MSYS-form cygpath not available"
 fi

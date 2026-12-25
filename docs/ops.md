@@ -274,9 +274,12 @@ When `claude` is not on `PATH`, gates also exit 77
 (`command -v claude >/dev/null 2>&1 || exit 77`). This keeps CI green on hosts
 where Claude Code is unavailable.
 
-Each `claude -p` invocation is wrapped in `run_with_timeout 180` per
-[`rules/test/macos-timeout.md`](../rules/test/macos-timeout.md). The 180-second
-budget covers cold-start + plan + execute + Stop hook on a typical workstation.
+Each `claude -p` invocation goes through the launch helper (`tests/lib/tl3-claude.sh`
+or `tl3-claude.js`), which stops it after 180 seconds by default. That budget covers
+cold-start + plan + execute + Stop hook on a typical workstation. The helper also
+writes one row per launch to `~/.agents/tl3-launch-ledger/launches.jsonl`; when that
+file cannot be written the test fails without launching, and `TL3_LAUNCH_LEDGER`
+moves it.
 
 Native-environment caveat: WSL sessions launched through the Windows-native
 Claude Code binary do not propagate `CLAUDECODE` into the WSL shell and read

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: hooks/merged-allow-deny.js
+# Tests: hooks/merged-allow-deny.js, settings.json
 # Tags: TL3, run-e2e, hooks, pretooluse, allow-deny-hook, merged-allow-deny, settings-registration, scope:issue-specific, dup-group-keep:distinct-layer
 # #2676 Step 4: the two merged allow-deny hook registrations copied from settings.json, in a
 # REAL `claude -p` permission flow: (1) a read-only command bash-guard allows runs without a
@@ -85,7 +85,7 @@ run_turn() { # <session-uuid> <prompt> [repo]; no --dangerously-skip-permissions
     ( cd "$repo" && \
       PATH="$MOCKBIN:$PATH" \
       WORKFLOW_STATE_DIR="$WFDIR" WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      tl3_claude --timeout 180 -- -p "$2" \
+      tl3_claude --timeout 180 --tools Bash,Read -- -p "$2" \
         --session-id "$1" \
         --output-format stream-json --verbose \
       >"$BASE/$1.out" 2>&1 ) || rc=$?

@@ -1,15 +1,11 @@
 # Part of tests/bin/TL3-worker-dispatch-child-env-gh-auth.sh — sourced, not run.
-# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js
-# Tags: worker-dispatch, child-env, config-path, gh-cli, auth-resolution, real-environment, TL3, scope:common
-#
-# The node probe (one process per mode, emitting `key=value` lines) and the
-# shell-side helpers that read it: run_probe / pv / expect_class, plus
-# trim() and exit_verdict(). Depends on fixtures/counters defined before
-# this file is sourced.
-#
-# Two probe modes:
-#   direct    child_process.spawnSync of gh with this process's own env —
-#             the dispatcher is not in the call path at all.
+# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/anchor.js
+# Tags: worker-dispatch, child-env, config-path, gh-cli, auth-resolution, real-environment, TL3, scope:common, test-lang-exception:e2e
+# The node probe (one process per mode, emitting `key=value` lines) and the shell-side helpers that
+# read it: run_probe / pv / expect_class, plus trim() and exit_verdict(). Depends on
+# fixtures/counters defined before this file is sourced. Two probe modes:
+#   direct    child_process.spawnSync of gh with this process's own env — the dispatcher is not
+#             in the call path at all.
 #   dispatch  spawnMod.run(), i.e. the env buildEnv() assembled.
 # Both emit only `class` / `status` / `timedout` / `spawn_error`.
 PROBE="$TMPD/probe.js"

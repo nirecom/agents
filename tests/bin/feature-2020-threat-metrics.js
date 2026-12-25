@@ -323,7 +323,7 @@ caseEnd();
 
 const hasClaude = () => spawnSync("bash", ["-c", "command -v claude"], { encoding: "utf8" }).status === 0;
 const TL3_SKIP = !tl3Enabled() || !hasClaude();
-const REAL = { CLAUDE_BIN: undefined };
+const REAL = { CLAUDE_BIN: path.join(__dirname, "..", "lib", "tl3-claude-bin.sh").replace(/\\/g, "/") };
 const FINDINGS = ["an unquoted argument from the issue title reaches eval in bin/x.sh",
   "a network attacker on the path could replace the downloaded script", "a malicious co-tenant could read the temp file",
   "the README names a flag that was removed", "the helper name drifts from the naming convention",

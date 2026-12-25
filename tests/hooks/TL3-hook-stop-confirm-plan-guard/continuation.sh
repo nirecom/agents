@@ -84,7 +84,7 @@ else
         PLAN_SYNC_REMOTE_URL="" PLAN_LANG=english \
         SCP_HOOK_JS="$HOOK_JS" \
         SCP_HOOK_LOG="$(node_path "$SCP_LOG_C")" \
-        tl3_claude --timeout 300 -- -p \
+        tl3_claude --timeout 300 --tools Bash -- -p \
             "Reply with exactly this one line and nothing else: $SCP_C_LINE" \
             --session-id "$SCP_C_SID" \
             --dangerously-skip-permissions \
