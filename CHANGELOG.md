@@ -648,3 +648,7 @@ Changes: Fixed: creating a worktree in a repository with many ignored files now 
 ### FEATURE: PR #3345 (2026-12-25)
 Background: fix(#2508): skip temp-derived project directories in the stub session...
 Changes: `codes` no longer slows down when many sessions run under the OS temp directory (for example by tests) have piled up: stub session cleanup skips their project directories, except the one of the folder being opened.
+
+### FEATURE: PR #3348 (2026-12-25)
+Background: fix(#2488): remove dead test debt ledger rows in the nightly audit
+Changes: The test debt audit now removes ledger rows that no longer apply: `flaky` rows that passed 7 nights in a row, and rows whose test file no longer exists.
