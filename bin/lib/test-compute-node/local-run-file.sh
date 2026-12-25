@@ -5,7 +5,7 @@
 # with a per-run isolation dir and a +10 s watchdog over the launcher's own TIMEOUT. Leaves
 # <logdir>/<seq>.{state,timedout,unrunnable,unsupported,decoyhit,nolaunch,res,out,err} and the
 # exit code in <logdir>/<seq>.rc. Exit: that code, or 2 when the test was never launched.
-# The carried keys (RUN_TL3, RUN_TL4, TL3_MODEL, TL3_LAUNCH_LEDGER) come from run_all_carried_read of this checkout's launcher (environment first).
+# The carried keys (RUN_TL3, RUN_TL4, TL3_MODEL) come from run_all_carried_read of this checkout's launcher (environment first).
 
 RTB_EXEC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 # shellcheck source=bin/lib/run-tests-baseline-exec.sh

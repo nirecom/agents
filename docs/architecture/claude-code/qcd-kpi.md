@@ -138,7 +138,7 @@ A source that throws, hangs, times out, is unknown or returns no number becomes 
 ### C-RCT
 
 A real-Claude test spends tokens in sessions of its own, which no workflow session shows; C-RCT makes that cost visible.
-The launch ledger is what tells a test session from any other: the TL3 helpers append one row per launch, before the launch, and `hooks/lib/tl3-launch-ledger.js` owns its place (`TL3_LAUNCH_LEDGER` moves it), its row and its reader.
+The launch ledger is what tells a test session from any other: the TL3 helpers append one row per launch, before the launch, and `hooks/lib/tl3-launch-ledger.js` owns its place (the process environment variable `TL3_LAUNCH_LEDGER` moves it, not a `.env` setting), its row and its reader.
 A subagent transcript belongs to the session whose directory holds it.
 
 - Measured: the token counts, from the usage the API returned, by message time, each `message.id` once at its first record.

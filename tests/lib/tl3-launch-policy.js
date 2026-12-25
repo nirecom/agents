@@ -107,7 +107,7 @@ function recordLaunch(sessionId, testFile) {
   const r = appendLaunch({ sessionId, test: repoRelative(testFile) });
   if (!r.ok) {
     throw new Error(`tl3-claude: cannot write the launch ledger ${r.path} (${r.error}); not launched. ` +
-      "Set TL3_LAUNCH_LEDGER to a writable file to move it");
+      "Export the environment variable TL3_LAUNCH_LEDGER with a writable file to move it");
   }
 }
 

@@ -1,8 +1,10 @@
 "use strict";
-// #3333 S6 cases of tests/bin/feature-3333-qcd-kpi-c-rct.js: a launch ledger without a usable row, which env names the
-// ledger, and a launched session whose transcript is older than the window (No case markers: the entry wraps this).
+// #3333 S6 cases of tests/bin/feature-3333-qcd-kpi-c-rct.js: a launch ledger without a usable row, a ledger path in ctx.env
+// (the `.env` map) that must not count, and a launched session whose transcript is older than the window.
+// No case markers: the entry wraps this.
 const { test } = require("node:test");
 const assert = require("node:assert");
+const os = require("node:os");
 const path = require("node:path");
 
 // register(H) — H: the entry's world and helpers { D, WINDOW_START, LEDGER, OLD, F, launch, ledger, transcript, input,
@@ -23,28 +25,30 @@ module.exports = function register(H) {
     });
   }
 
-  // Session 1 holds 25% of the tokens and session 2 holds 75%, so the value tells which ledger was read.
-  const SECOND_LEDGER = path.join(path.dirname(LEDGER), "second.jsonl");
-  function twoLedgers() {
+  // The value tells which ledger was read: 25 the one of ctx.env, 75 the one of process.env, 100 the default one.
+  const HOME = path.join(path.dirname(LEDGER), "home");
+  const DOTENV_LEDGER = path.join(path.dirname(LEDGER), "dotenv.jsonl");
+  async function measureWithDotenvLedger() {
     ledger(OLD, launch(2, at));
-    F.writeLines(SECOND_LEDGER, [OLD, launch(1, at)]);
+    F.writeLines(DOTENV_LEDGER, [OLD, launch(1, at)]);
+    F.writeLines(path.join(HOME, ".agents", "tl3-launch-ledger", "launches.jsonl"), [OLD, launch(1, at), launch(2, at)]);
     transcript(1, [input("m1", 100, at)]);
     transcript(2, [input("m2", 300, at)]);
+    const realUserInfo = os.userInfo; // the default place ignores HOME / USERPROFILE
+    os.userInfo = (...a) => Object.assign({}, realUserInfo(...a), { homedir: HOME });
+    try { return await measure(undefined, { TL3_LAUNCH_LEDGER: DOTENV_LEDGER }); } finally { os.userInfo = realUserInfo; }
   }
-  const measureWithCtxEnv = () => measure(undefined, { TL3_LAUNCH_LEDGER: SECOND_LEDGER });
 
-  test("3333 S6: TL3_LAUNCH_LEDGER set in ctx.env alone names the launch ledger", async () => {
-    twoLedgers();
+  test("3333 S6: a TL3_LAUNCH_LEDGER in `.env` is ignored when process.env has its own", async () => {
+    const r = await measureWithDotenvLedger();
+    assert.strictEqual(r.value, 75, JSON.stringify(r));
+  });
+  test("3333 S6: a TL3_LAUNCH_LEDGER in `.env` is ignored when process.env has none, and the default place is read", async () => {
     const saved = process.env.TL3_LAUNCH_LEDGER;
     delete process.env.TL3_LAUNCH_LEDGER;
     let r;
-    try { r = await measureWithCtxEnv(); } finally { process.env.TL3_LAUNCH_LEDGER = saved; }
-    assert.strictEqual(r.value, 25, JSON.stringify(r));
-  });
-  test("3333 S6: TL3_LAUNCH_LEDGER of process.env wins over the one of ctx.env", async () => {
-    twoLedgers();
-    const r = await measureWithCtxEnv();
-    assert.strictEqual(r.value, 75, JSON.stringify(r));
+    try { r = await measureWithDotenvLedger(); } finally { process.env.TL3_LAUNCH_LEDGER = saved; }
+    assert.strictEqual(r.value, 100, JSON.stringify(r));
   });
 
   test("3333 S6: a session launched in the window whose transcript was last modified before it is not missing a transcript", async () => {

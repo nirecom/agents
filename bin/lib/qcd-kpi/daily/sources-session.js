@@ -6,10 +6,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { localDay, dayShift, dayStartMs, dayEndMs } = require("./day");
+const { readLaunches } = require("../../../../hooks/lib/tl3-launch-ledger");
 const { findTranscripts, scanTranscript, stateSegments } = require("../../../step-durations/sources");
 const { stepSegments, median } = require("../sources/step-reentry");
 const { records, weighted } = require("../sources/token-share");
-const { launchesOf, scanUsage } = require("../sources/test-token-share");
+const { scanUsage } = require("../sources/test-token-share");
 const { answeredBySession, waitCount } = require("../sources/user-waits");
 
 const SID_STATE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/;
@@ -86,10 +87,10 @@ function stepReentries(ctx, r, formula) {
   return medianByDay(pairs.map(([d, n]) => [d, n - 1]));
 }
 
-// launchLedgerStart(ctx, now) -> the first day the launch ledger covers whole: the day after its oldest row. Without a
+// launchLedgerStart(now) -> the first day the launch ledger covers whole: the day after its oldest row. Without a
 // row no day before now can be recovered. An existing ledger that cannot be read throws, so the next run retries.
-function launchLedgerStart(ctx, now) {
-  const l = launchesOf(ctx);
+function launchLedgerStart(now) {
+  const l = readLaunches();
   if (!l.ok && l.error !== "ENOENT") throw new Error(`launch ledger unreadable (${l.error})`);
   return l.oldestAt === null ? localDay(now) : dayShift(localDay(l.oldestAt), 1);
 }
@@ -97,7 +98,7 @@ function launchLedgerStart(ctx, now) {
 // C-RCT: per local day of the messages, the weighted token share (%) of the sessions in the launch ledger.
 function testTokenShare(ctx, r, formula) {
   const w = formula.weights || {};
-  const l = launchesOf(ctx);
+  const l = readLaunches();
   if (!l.ok) throw new Error(`launch ledger unreadable (${l.error})`);
   const launched = new Set(l.rows.map((x) => x.session_id));
   const sums = new Map();

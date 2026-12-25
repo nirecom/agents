@@ -253,14 +253,15 @@ carry_probe "$CARRY_FX_MODEL" "$CARRY_WT" tests/bin/test-skip.sh "$CARRY_LOGS/mo
 assert_eq "exported TL3_MODEL: $(carry_out "$CARRY_LOGS/model-env")" "exported TL3_MODEL: MODEL=opus "
 case_end
 
-case_begin "carry-launch-ledger-reaches-the-base-test-and-the-copy-base-does-not" "bin/lib/run-tests-baseline-exec.sh"
-# TL3_LAUNCH_LEDGER is a carried key (#3333); TL3_TRANSCRIPT_COPY_BASE is not, even when the settings answer it.
+case_begin "carry-launch-ledger-reaches-the-base-test-from-the-environment-only" "bin/lib/run-tests-baseline-exec.sh"
+# TL3_LAUNCH_LEDGER (#3333) and TL3_TRANSCRIPT_COPY_BASE are no carried keys, even when the settings answer them; an
+# exported value is inherited. RUN_TL3 is the control that the settings are read.
 CARRY_FX_LEDGER="$TMPBASE/carry-fx-ledger"
 carry_lib "$CARRY_FX_LEDGER" || fail "carry: fixture error - carry_lib failed"
-printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in TL3_LAUNCH_LEDGER) echo cfg-ledger ;; TL3_TRANSCRIPT_COPY_BASE) echo cfg-copies ;; esac' 'exit 0' >"$CARRY_FX_LEDGER/bin/get-config-var"
-printf '%s\n' 'run_all_exec() {' '  printf "LEDGER=%s COPIES=%s\n" "${TL3_LAUNCH_LEDGER-<unset>}" "${TL3_TRANSCRIPT_COPY_BASE-<unset>}" >"$2"' '  return 0' '}' >"$CARRY_WT/bin/lib/run-all-launch.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in RUN_TL3) echo on ;; TL3_LAUNCH_LEDGER) echo cfg-ledger ;; TL3_TRANSCRIPT_COPY_BASE) echo cfg-copies ;; esac' 'exit 0' >"$CARRY_FX_LEDGER/bin/get-config-var"
+printf '%s\n' 'run_all_exec() {' '  printf "TL3=%s LEDGER=%s COPIES=%s\n" "${RUN_TL3-<unset>}" "${TL3_LAUNCH_LEDGER-<unset>}" "${TL3_TRANSCRIPT_COPY_BASE-<unset>}" >"$2"' '  return 0' '}' >"$CARRY_WT/bin/lib/run-all-launch.sh"
 CARRY_R="$(carry_probe "$CARRY_FX_LEDGER" "$CARRY_WT" tests/bin/test-skip.sh "$CARRY_LOGS/ledger-settings")"
-assert_eq "settings-only ledger: $(carry_out "$CARRY_LOGS/ledger-settings") ${CARRY_R%% *}" "settings-only ledger: LEDGER=cfg-ledger COPIES=<unset>  RET=0"
+assert_eq "settings-only ledger: $(carry_out "$CARRY_LOGS/ledger-settings") ${CARRY_R%% *}" "settings-only ledger: TL3=on LEDGER=<unset> COPIES=<unset>  RET=0"
 carry_probe "$CARRY_FX_LEDGER" "$CARRY_WT" tests/bin/test-skip.sh "$CARRY_LOGS/ledger-env" TL3_LAUNCH_LEDGER=env-ledger >/dev/null
-assert_eq "exported ledger: $(carry_out "$CARRY_LOGS/ledger-env")" "exported ledger: LEDGER=env-ledger COPIES=<unset> "
+assert_eq "exported ledger: $(carry_out "$CARRY_LOGS/ledger-env")" "exported ledger: TL3=on LEDGER=env-ledger COPIES=<unset> "
 case_end

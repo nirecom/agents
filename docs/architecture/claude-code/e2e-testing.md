@@ -101,7 +101,7 @@ Tool definitions, skill descriptions and CLAUDE.md files are input tokens a TL3 
 
 ### The launch ledger and the transcript copy (#3333)
 
-- Before a launch the helper appends its session id and the calling test to the launch ledger (`hooks/lib/tl3-launch-ledger.js`, moved by `TL3_LAUNCH_LEDGER`). When the row cannot be written, `claude` is not started.
+- Before a launch the helper appends its session id and the calling test to the launch ledger (`hooks/lib/tl3-launch-ledger.js`, moved by the process environment variable `TL3_LAUNCH_LEDGER`, not a `.env` setting). When the row cannot be written, `claude` is not started.
 - A launch whose id cannot be known beforehand (`--continue`, `--fork-session`, …) is refused; `tl3-launch-policy.js` holds the list.
 - When the launch environment moves the transcript store, the helper copies the transcript to the standard store after the end, so that it can be counted by its id.
 - QCD-KPI C-RCT reads both: [qcd-kpi.md](qcd-kpi.md).

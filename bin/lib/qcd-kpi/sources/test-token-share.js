@@ -14,9 +14,6 @@ const DAY_MS = 86400000;
 const listDir = (dir) => { try { return fs.readdirSync(dir).sort(); } catch { return []; } };
 const mtimeOf = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return -Infinity; } };
 
-// launchesOf(ctx) -> readLaunches of the ledger the TL3 helpers write: the process env first, then the `.env` map.
-const launchesOf = (ctx) => readLaunches(Object.assign({}, ctx.env, process.env));
-
 // sessionFiles(base) -> [{sid, main, file}] of every main and subagent transcript in every project directory.
 function* sessionFiles(base) {
   for (const proj of listDir(base)) {
@@ -67,7 +64,7 @@ function measure(ctx) {
   const w = ctx.formula && ctx.formula.weights;
   if (!w) return { unmeasured: "formula has no weights" };
   const range = windowBounds(ctx);
-  const launches = launchesOf(ctx);
+  const launches = readLaunches();
   const launched = new Set(launches.rows.map((r) => r.session_id));
   let inside = 0;
   let total = 0;
@@ -91,4 +88,4 @@ function measure(ctx) {
   return { value: (100 * inside) / total, components };
 }
 
-module.exports = { measure, launchesOf, scanUsage };
+module.exports = { measure, scanUsage };

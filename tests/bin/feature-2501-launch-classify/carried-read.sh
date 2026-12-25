@@ -2,8 +2,8 @@
 # Tests: bin/lib/run-all-launch.sh
 # Tags: TL2, bin, run-all, launch, carried-settings, scope:issue-specific
 # shellcheck shell=bash
-# run_all_carried_read (#2997, #3243, #3333): prints KEY=VALUE for RUN_TL3 / RUN_TL4 / TL3_MODEL / TL3_LAUNCH_LEDGER — the
-# environment first, else the real setting (a stub get-config-var here) — and omits an empty value. Sourced by the dispatcher.
+# run_all_carried_read (#2997, #3243): prints KEY=VALUE for RUN_TL3 / RUN_TL4 / TL3_MODEL — the environment
+# first, else the real setting (a stub get-config-var here) — and omits an empty value. Sourced by the dispatcher.
 # TL3 gap (not caught here): a stub get-config-var always succeeds, so a real session whose actual
 # settings read fails (settings dir not found, bridge names unreadable) still carries nothing; only a
 # real run-tests session shows it. Mitigated at WORKFLOW_USER_VERIFIED preflight via
@@ -86,13 +86,13 @@ case_end
 case_begin "carried-read-prefers-the-environment-over-the-settings" "bin/lib/run-all-launch.sh"
 rm -f "$CRF/calls"
 assert_eq "RUN_TL3=off exported: $(cr_run "$CRF" RUN_TL3=off)" "RUN_TL3=off exported: RUN_TL3=off|RUN_TL4=cfg-RUN_TL4|rc=0"
-assert_eq "settings asked for: $(file_text "$CRF/calls")" "settings asked for: RUN_TL4 TL3_MODEL TL3_LAUNCH_LEDGER "
+assert_eq "settings asked for: $(file_text "$CRF/calls")" "settings asked for: RUN_TL4 TL3_MODEL "
 case_end
 
 case_begin "carried-read-prefers-the-environment-for-the-second-key-too" "bin/lib/run-all-launch.sh"
 rm -f "$CRF/calls"
 assert_eq "RUN_TL4=off exported: $(cr_run "$CRF" RUN_TL4=off)" "RUN_TL4=off exported: RUN_TL3=on|RUN_TL4=off|rc=0"
-assert_eq "settings asked for: $(file_text "$CRF/calls")" "settings asked for: RUN_TL3 TL3_MODEL TL3_LAUNCH_LEDGER "
+assert_eq "settings asked for: $(file_text "$CRF/calls")" "settings asked for: RUN_TL3 TL3_MODEL "
 case_end
 
 # Integration through run_all_pin_test_env: settings-only values reach the test environment.
@@ -109,7 +109,7 @@ case_end
 case_begin "carried-read-omits-an-empty-value" "bin/lib/run-all-launch.sh"
 rm -f "$CRF/calls"
 assert_eq "RUN_TL3 empty: $(cr_run "$CRF" RUN_TL3=)" "RUN_TL3 empty: RUN_TL4=cfg-RUN_TL4|rc=0"
-assert_eq "settings asked for: $(file_text "$CRF/calls")" "settings asked for: RUN_TL4 TL3_MODEL TL3_LAUNCH_LEDGER "
+assert_eq "settings asked for: $(file_text "$CRF/calls")" "settings asked for: RUN_TL4 TL3_MODEL "
 case_end
 
 # Regression detection (security): a value with a line break is dropped, so it cannot add a forged
@@ -164,15 +164,17 @@ cr_model_fixture "$CRM" || fail "fixture (carried TL3_MODEL)" "cr_model_fixture 
 assert_eq "pin_test_env, TL3_MODEL exported: $(cr_model_pin_run "$CRM" TL3_MODEL=opus)" "pin_test_env, TL3_MODEL exported: TL3_MODEL=opus rc=0"
 case_end
 
-# TL3_LAUNCH_LEDGER (#3333): the fourth carried key. The stub settings answer it and TL3_TRANSCRIPT_COPY_BASE.
+# TL3_LAUNCH_LEDGER (#3333) is a plain environment variable, not a setting. The stub settings answer it and
+# TL3_TRANSCRIPT_COPY_BASE all the same, plus RUN_TL3 as the control that they are read.
 CRL="$TMPBASE/co-carried-ledger"
-cr_fixture "$CRL" || fail "fixture (carried TL3_LAUNCH_LEDGER)" "cr_fixture failed"
-printf '%s\n' '#!/usr/bin/env bash' \
-  'case "$1" in TL3_LAUNCH_LEDGER) echo /cfg/launches.jsonl ;; TL3_TRANSCRIPT_COPY_BASE) echo /cfg/copies ;; esac' 'exit 0' >"$CRL/bin/get-config-var"
+cr_fixture "$CRL" || fail "fixture (TL3_LAUNCH_LEDGER in the settings)" "cr_fixture failed"
+printf '%s\n' '#!/usr/bin/env bash' "printf '%s\\n' \"\$1\" >>\"$CRL/calls\"" \
+  'case "$1" in RUN_TL3) echo on ;; TL3_LAUNCH_LEDGER) echo /cfg/launches.jsonl ;; TL3_TRANSCRIPT_COPY_BASE) echo /cfg/copies ;; esac' 'exit 0' >"$CRL/bin/get-config-var"
 
-case_begin "carried-read-carries-the-launch-ledger-path" "bin/lib/run-all-launch.sh"
-assert_eq "ledger in settings: $(cr_run "$CRL")" "ledger in settings: TL3_LAUNCH_LEDGER=/cfg/launches.jsonl|rc=0"
-assert_eq "ledger exported: $(cr_run "$CRL" TL3_LAUNCH_LEDGER=C:/env/launches.jsonl)" "ledger exported: TL3_LAUNCH_LEDGER=C:/env/launches.jsonl|rc=0"
+case_begin "carried-read-neither-reads-nor-carries-the-launch-ledger" "bin/lib/run-all-launch.sh"
+assert_eq "ledger in settings: $(cr_run "$CRL")" "ledger in settings: RUN_TL3=on|rc=0"
+assert_eq "settings asked for: $(file_text "$CRL/calls")" "settings asked for: RUN_TL3 RUN_TL4 TL3_MODEL "
+assert_eq "ledger exported: $(cr_run "$CRL" TL3_LAUNCH_LEDGER=C:/env/launches.jsonl)" "ledger exported: RUN_TL3=on|rc=0"
 case_end
 
 # Only a test with a fake claude sets the copy base, so it is never carried.

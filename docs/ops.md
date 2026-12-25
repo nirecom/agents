@@ -278,8 +278,8 @@ Each `claude -p` invocation goes through the launch helper (`tests/lib/tl3-claud
 or `tl3-claude.js`), which stops it after 180 seconds by default. That budget covers
 cold-start + plan + execute + Stop hook on a typical workstation. The helper also
 writes one row per launch to `~/.agents/tl3-launch-ledger/launches.jsonl`; when that
-file cannot be written the test fails without launching, and `TL3_LAUNCH_LEDGER`
-moves it.
+file cannot be written the test fails without launching. The process environment
+variable `TL3_LAUNCH_LEDGER` moves it; it is not a `.env` setting.
 
 Native-environment caveat: WSL sessions launched through the Windows-native
 Claude Code binary do not propagate `CLAUDECODE` into the WSL shell and read
