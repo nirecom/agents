@@ -69,8 +69,11 @@ STUB
 chmod +x "$ROOT/bin/review-plan-codex"
 
 # review-code-codex: $FX_SC_BODY (a Concern Delta file) when set, else one open HIGH.
+# --input-out (the fallback input, no codex) stays the real builder.
+mv "$ROOT/bin/review-code-codex" "$ROOT/bin/review-code-codex.real"
 cat > "$ROOT/bin/review-code-codex" <<'STUB'
 #!/usr/bin/env bash
+case " $* " in *" --input-out "*) exec bash "$(dirname "${BASH_SOURCE[0]}")/review-code-codex.real" "$@" ;; esac
 [[ -n "${FX_ROUND_LOG:-}" ]] && printf 'security-code codex\n' >> "$FX_ROUND_LOG"
 [[ -n "${FX_MID:-}" ]] && bash -c "$FX_MID"
 printf '## Codex Review: %s\n\n' "${FX_HEADER:-PERFORMED}"
@@ -180,6 +183,19 @@ loop() {
     )" || L_RC=$?
     L_ERR="$(cat "$errf" 2>/dev/null)"
 }
+
+# author_edit <repo-path> — the author's revision between two rounds (an unedited input is `unchanged`, #2929).
+author_edit() { printf '# revision %s\n' "$((AE_SEQ = ${AE_SEQ:-0} + 1))" >> "${REPO:?}/$1"; git -C "${REPO:?}" add -- "$1"; }
+
+# scanner_brief <sid> — the --fallback-brief before the scanner: it writes the input the scanner reads
+# and records the version sent, without which a prestaged ADVANCE is exit 11 (#2929).
+scanner_brief() {
+    loop "$1" security-code --fallback-brief --cap 2
+    [ "$L_RC" = 0 ] || fail "scanner_brief $1: exit $L_RC — $L_ERR"
+}
+
+# rt_input <sid> — RT-2 of /review-tests: the assembler writes the review input and records the version sent.
+rt_input() { clf_rt_input "$ROOT" "$REPO" "$P" "$1"; }
 
 # prestaged <sid> <report> [args...] — a security-scanner fallback pass of security-code.
 prestaged() {

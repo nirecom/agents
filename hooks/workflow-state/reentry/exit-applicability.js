@@ -7,7 +7,7 @@
 // Pure apart from the baseline dispatch check of a failing run, which approval.js owns.
 
 const { isReentryHeld } = require("./count");
-const { windowFor, residualOf, recordFormatsOf } = require("./round-record");
+const { windowFor, residualOf, recordFormatsOf, extraDeltaResidualOf, droppedDebtOf } = require("./round-record");
 
 const RESIDUAL_STEPS = Object.freeze(["outline", "detail", "review_security"]);
 const REOPEN_REASONS = Object.freeze(["write-code-stale", "write-code-missing", "write-code-unavailable"]);
@@ -26,15 +26,38 @@ function residualFormats(input, formats) {
   return formats.filter((f) => residualOf(rows[f] || [], win));
 }
 
+// deltaVerdict(input, step) -> the #2929 review debt of step, applicable even on a complete step: the window's
+// last row an extra-delta round left with concerns ("extra-delta-residual"), or a Dropped record no rerun can
+// send ("dropped-pending"); one a rerun can still send is refused ("dropped-resend"), and null means no debt.
+// An unreadable record or Dropped is undeterminable.
+function deltaVerdict(input, step) {
+  const formats = recordFormatsOf(step);
+  const rows = input.rows || {};
+  if (formats.some((f) => rows[f] === null)) return UNDETERMINABLE;
+  const dropped = droppedDebtOf(input.sid, step, input);
+  if (dropped.unreadable.length) return UNDETERMINABLE;
+  const win = windowFor(input.view, input.events, step);
+  const xd = formats.filter((f) => extraDeltaResidualOf(rows[f] || [], win, input.events, step));
+  if (xd.length) return yes("extra-delta-residual", xd, true);
+  if (dropped.acceptable.length) return yes("dropped-pending", dropped.acceptable, true);
+  return dropped.pending.length ? no("dropped-resend") : null;
+}
+
 function judgeResidual(input) {
   const { canonicalFormat } = require("../../workflow-mark/high-reject-handler");
   if (!RESIDUAL_STEPS.includes(input.step)) return no("not-a-residual-step");
+  const canon = (v) => (v.applicable ? yes(v.reason, v.formats.map(canonicalFormat), true) : v);
   const status = (entryOf(input.view, input.step) || {}).status;
-  if (status === "complete" || status === "skipped") return no(`already-${status}`);
+  if (status === "skipped") return no("already-skipped");
+  if (status === "complete") {
+    const d = deltaVerdict(input, input.step);
+    return d ? canon(d) : no("already-complete");
+  }
   const found = residualFormats(input, recordFormatsOf(input.step));
   if (found === null) return UNDETERMINABLE;
-  if (found.length === 0) return no("no-residual");
-  return yes("residual", found.map(canonicalFormat), true);
+  if (found.length) return yes("residual", found.map(canonicalFormat), true);
+  const d = deltaVerdict(input, input.step);
+  return d ? canon(d) : no("no-residual");
 }
 
 // judgeInProgress(sid, entry) — the in_progress recovery evidence, without a fingerprint (the handler pins it).
@@ -56,6 +79,7 @@ function judgeTestsWarnings(input) {
   if (e.status === "pending" && REOPEN_REASONS.includes(e.reopen_reason)) return yes("reopened");
   if (e.status === "in_progress") return judgeInProgress(input.sid, e);
   if (e.warnings_summary) return yes("warnings-recorded");
+  if (e.status === "complete") return deltaVerdict(input, "review_tests") || no("nothing-to-clear");
   if (e.status !== "pending") return no("nothing-to-clear");
   const found = residualFormats(Object.assign({}, input, { step: "review_tests" }), ["test-review"]);
   if (found === null) return UNDETERMINABLE;
@@ -97,6 +121,9 @@ const REASON_TEXT = Object.freeze({
   "no-residual": "the step's last review in this cycle left no concerns",
   "not-a-residual-step": "only outline, detail and review_security take a review-residual accept",
   "nothing-to-clear": "review_tests has no warning, reopen or residual to accept",
+  "extra-delta-residual": "the step's extra delta review after completion left concerns",
+  "dropped-pending": "a review round could not send every changed path, and the unsent paths are not accepted yet",
+  "dropped-resend": "a review round could not send every changed path, and the step can still run a review round; re-run the step's review to send them",
   "evidence-refused": "the review_tests recovery evidence was refused; re-run /review-tests on the current scope",
   "unknown-kind": "the sentinel names no exit kind",
 });

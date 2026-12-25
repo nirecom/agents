@@ -200,7 +200,11 @@ case_end
 # (no viable alternative) and NEEDS_REVISION (every other non-approval) — in Round 1 and Round 2+.
 # A mock codex captures the prompt the real review-plan-codex builds.
 V3_DIR="$_ISOLATION_TMP_ROOT/v3077"
-mkdir -p "$V3_DIR/mock-bin" "$V3_DIR/cwd"
+mkdir -p "$V3_DIR/mock-bin"
+# shellcheck source=../lib/codex-reviewer-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
+cxf_work_repo "$V3_DIR/cwd"
 V3_CAP="$V3_DIR/prompt.txt"
 printf '#!/usr/bin/env bash\ncat > "%s"\necho "APPROVED"\nexit 0\n' "$V3_CAP" >"$V3_DIR/mock-bin/codex"
 chmod +x "$V3_DIR/mock-bin/codex"

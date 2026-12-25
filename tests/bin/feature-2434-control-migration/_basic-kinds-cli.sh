@@ -22,11 +22,14 @@ final-report-env.json supervisor-state.json wi-checkpoint.json wt-cleanup-active
 risk-signal.json progress-pressure.json
 ?handoff.md ?handoff-risk.json ?handoff-pressure.json ?handoff-flush-mark.json
 workflow-init-aborted-pathA-multiN-label-failure.md companion-precheck.json intent-scan-block.txt
-worker-main.json worker-main-1.json worker-main-1.dispatched
+worker-main.json worker-main-1.json worker-main-1.dispatched worker-main-1.abandoned
 SAMPLES
 for fmt in outline-plan detail-plan test-review security-code security-plan review-security-shared; do
   for sfx in round-number.txt last-round.txt terminal.txt unresolved-concerns.json concern-ledger.txt \
-             concern-ledger-cycle1.txt concern-ledger-cap-snapshot.txt concern-carrier.md round-1-delta-codex.txt concern-journal.tsv; do
+             concern-ledger-cycle1.txt concern-ledger-cap-snapshot.txt concern-carrier.md round-1-delta-codex.txt concern-journal.tsv \
+             review-cycle.txt upstream-seen.tsv upstream-decisions.tsv upstream-return.tsv terminal-ledger.txt \
+             review-rounds.jsonl review-rounds-unrecorded.jsonl review-rounds-inflight-0a1b2c.json \
+             review-rounds-gap-accepted.jsonl review-sent.json review-dropped.json review-delta-input.md; do
     printf '%s\n' "${fmt}-${sfx}" >> "$T/samples.txt"
   done
   printf '%s\n' "codex-context.${fmt}.built" >> "$T/samples.txt"

@@ -51,6 +51,7 @@ st seed fp-rt
 # review-tests fingerprints the staged diff only; the fixture's change is committed, so stage one.
 printf '#!/usr/bin/env bash\necho staged\n' > "$REPO/tests/t-staged.sh"
 git -C "$REPO" add tests/t-staged.sh
+rt_input fp-rt
 # #3143: the fingerprint's detail element reads the CC session's state; bind it to fp-rt for this call only.
 CLAUDE_CODE_SESSION_ID=fp-rt wrap review-tests fp-rt
 git -C "$REPO" rm -q --cached tests/t-staged.sh
@@ -73,13 +74,10 @@ unset FX_RV
 assert_eq "codex failure is exit 3 (precondition)" "3" "$W_RC"
 REP="$FX_TMP/fp-scanner.txt"
 delta "$REP" HIGH "[HIGH] C1 | reviewed.txt#5 | correctness | unchecked input reaches the shell"
-W_RC=0
-W_OUT="$( cd "$REPO" || exit 1
-    export AGENTS_MAIN_ROOT="$ROOT"
-    SESSION_ID=fp-scp PLANS_DIR="$P" bash "$ROOT/skills/review-code-security/scripts/run-codex-review-loop.sh" \
-        --prestaged-report "$REP" --prestaged-producer security-scanner --prestaged-exec PERFORMED 2>"$FX_TMP/wrap.err"
-)" || W_RC=$?
-assert_ne "the prestaged ADVANCE runs (precondition, not HALT)" "4" "$W_RC"
+wrapa review-code-security fp-scp --fallback-brief
+assert_eq "the wrapper's --fallback-brief exits 0 (precondition)" "0" "$W_RC"
+wrapa review-code-security fp-scp --prestaged-report "$REP" --prestaged-producer security-scanner --prestaged-exec PERFORMED
+assert_eq "the prestaged ADVANCE continues with its HIGH (precondition)" "1" "$W_RC"
 has_fp "security-code: the prestaged ADVANCE row carries a fingerprint" fp-scp security-code
 case_end
 
@@ -95,16 +93,15 @@ case_end
 # plan_wrapper_fallback <skill> <fmt> — through the real stage wrapper: --fallback-brief on a fresh
 # state names round 1, and one prestaged fallback report becomes exactly one counted cc-fallback row.
 plan_wrapper_fallback() {
-    local skill="$1" F="$2" sid="fb-$1" bsid="fbb-$1" rep
-    seed_sid "$bsid"
-    st seed "$bsid"
-    wrapa "$skill" "$bsid" --fallback-brief
-    assert_eq "$skill --fallback-brief on a fresh state: exit 0" "0" "$W_RC"
-    assert_eq "$skill --fallback-brief: the first line names round 1" "FALLBACK_ROUND=1" "$(printf '%s\n' "$W_OUT" | tr -d '\r' | sed -n '1p')"
-    assert_eq "$skill --fallback-brief persists no round" "absent" "$(clf_read "$(round_file "$bsid" "$F")")"
-    assert_eq "$skill --fallback-brief adds no row" "0" "$(rows "$bsid" "$F")"
+    local skill="$1" F="$2" sid="fb-$1" rep
     seed_sid "$sid"
     st seed "$sid"
+    wrapa "$skill" "$sid" --fallback-brief
+    assert_eq "$skill --fallback-brief on a fresh state: exit 0" "0" "$W_RC"
+    assert_eq "$skill --fallback-brief: the first line names round 1" "FALLBACK_ROUND=1" "$(printf '%s\n' "$W_OUT" | tr -d '\r' | sed -n '1p')"
+    assert_eq "$skill --fallback-brief persists no round" "absent" "$(clf_read "$(round_file "$sid" "$F")")"
+    assert_eq "$skill --fallback-brief adds no row" "0" "$(rows "$sid" "$F")"
+    # The report closes the round the brief opened: the brief leaves the record of the version sent (#2929).
     rep="$FX_TMP/$sid-r1.md"
     report "$rep" "$(verdict_of "$F")" "C1. [HIGH] the fallback round bypasses the wrapper"
     FX_RV=1 wrapa "$skill" "$sid" --prestaged-report "$rep" --prestaged-producer "$(producer_of "$F")" --prestaged-exec PERFORMED
@@ -112,7 +109,7 @@ plan_wrapper_fallback() {
     assert_not_contains "$skill: the wrapper forwards the prestaged report" "not permitted" "$W_ERR"
     assert_eq "$skill: exactly one row" "1" "$(rows "$sid" "$F")"
     assert_eq "$skill: the row is the fallback's" "cc-fallback" "$(row "$sid" "$F" 1 source)"
-    assert_eq "$skill: the row is (reentry 0, round 1), schema v2 (#3143)" "0|1|2" \
+    assert_eq "$skill: the row is (reentry 0, round 1), schema v3 (#2929)" "0|1|3" \
         "$(row "$sid" "$F" 1 reentry)|$(row "$sid" "$F" 1 round)|$(row "$sid" "$F" 1 schema_version)"
     assert_eq "$skill: ROUND_FILE is 1" "1" "$(clf_read "$(round_file "$sid" "$F")")"
 }

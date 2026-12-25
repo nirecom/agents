@@ -30,6 +30,8 @@ prestaged_advance_round() {
   prestaged_next_round > /dev/null || exit $?
   ROUND="$RR_DERIVED_ROUND"
   round_cap_precheck
+  # The path-kind pass has written or checked its sent record in bl_build_input.
+  [[ "${INPUT_KIND:-}" == "ref" ]] && bl_require_sent
   write_round_file "$ROUND"
   PRESTAGED_ADVANCED=1
   # A path-kind round 1 starts its cycle in parse_round1_numbered; starting it here too
@@ -48,6 +50,10 @@ prestaged_advance_round() {
 # per-round completeness -> reduce -> verdict -> per-round terminal artifact
 # when unconverged (#2276 S8-d).
 run_prestaged_pass() {
+  # Loaded first: a missing report is a config fault (exit 4) whatever the round state is.
+  TMP_OUT=$(mktemp) || die "mktemp failed"
+  rk_load_prestaged
+
   # Two ways to enter a prestaged round (#2276 S8-d):
   #  - JOIN (--round / --force-round named): the reviewer pass already opened
   #    this round and owns its counter (X-chain fch_scan --round N). Re-enter
@@ -67,11 +73,11 @@ run_prestaged_pass() {
       exit 4
     fi
   else
+    # The row scope, the extra-delta cap bypass and the version record need it (#2929 Steps 4/6).
+    # bl_build_input is not called: the sent record is the one --fallback-brief wrote.
+    bl_derive_scope
     prestaged_advance_round
   fi
-
-  TMP_OUT=$(mktemp) || die "mktemp failed"
-  rk_load_prestaged
 
   FINAL_EXIT=0
   HIGH_N=0; MED_N=0; LOW_N=0

@@ -46,6 +46,7 @@ frs() {
 exit3() {
     seed_sid "$1"
     st seed "$1"
+    rt_input "$1"
     FX_RV=1 wrap review-tests "$1"
     assert_eq "$1 setup: the wrapper exits 3" "3" "$W_RC"
     assert_eq "$1 setup: the rc 3 marker is armed" "3" "$(line1 "$(term "$1")")"

@@ -25,6 +25,8 @@ LED="$C/detail-plan-concern-ledger.txt"
 wrap make-detail-plan "$sid"
 assert_eq "r1 continues on the open HIGH (precondition)" "1" "$W_RC"
 # #3143: round 2 is the cap and there is no extension, so the open HIGH ends on exit 6.
+# #2929: an unedited draft is `unchanged` (no reviewer, last exit), so the author edits between rounds.
+printf 'r2 edit\n' >> "$P/$sid-detail.md"
 wrap make-detail-plan "$sid"
 assert_eq "r2 at the cap ends on exit 6" "6" "$W_RC"
 assert_contains "the ledger the loop used holds the open HIGH" "|HIGH|open|" "$(cat "$LED" 2>/dev/null)"
@@ -45,6 +47,7 @@ to_exit6() {
     C="$(ctl "$1")"
     LED="$C/detail-plan-concern-ledger.txt"
     wrap make-detail-plan "$1"
+    printf 'r2 edit\n' >> "$P/$1-detail.md"
     wrap make-detail-plan "$1"
 }
 

@@ -1,10 +1,11 @@
 "use strict";
 // Tests: hooks/workflow-gate/review-scope-delta.js
-// Tags: workflow, gate, review-tests, scope-delta, large-change, detail-changed, pure-function, TL1, scope:issue-specific, issue-3143, issue-3193, deleted-test
+// Tags: workflow, gate, review-tests, scope-delta, unchanged, pure-function, TL1, scope:issue-specific, issue-3143, issue-3193, issue-2929, deleted-test
 // #2327 / #3143: decideReviewScope(recorded, current). The review scope holds staged tests only
-// (implementation paths are not reviewed by /review-tests), plus the detail-plan hash. A changed
-// detail re-reviews every test (full detail-changed); a tests-only change is a delta unless its
-// review set exceeds LARGE_CHANGE_REVIEW_RATIO of the staged tests. Only v3 records are valid (#3193).
+// (implementation paths are not reviewed by /review-tests). Only v3 records are valid (#3193).
+// #2929: detail-changed, large-change and LARGE_CHANGE_REVIEW_RATIO are gone. An empty change set
+// (a detail-only change included) is scope unchanged / reason no-change with nothing to review;
+// any tests change is a delta (tests-only), whatever its share of the staged tests.
 // #3193 D1: a "-" value (no index entry: a deleted test) is absent for the change set, never reviewed
 // or listed in the inventory, and listed in deleted, in full scope too.
 // The module is required inside each test, so a missing module or export fails every case.
@@ -44,49 +45,63 @@ function assertFull(r, reason, review) {
   assert.deepStrictEqual(r.deleted, []);
 }
 
-caseBegin("detail-changed-full", "hooks/workflow-gate/review-scope-delta.js");
-test("a changed detail hash re-reviews every staged test (full detail-changed)", () => {
+// unchanged / no-change: nothing to review. Inventory and deleted are left to the implementation.
+function assertUnchanged(r) {
+  assert.strictEqual(r.scope, "unchanged", JSON.stringify(r));
+  assert.strictEqual(r.reason, "no-change", JSON.stringify(r));
+  assert.deepStrictEqual(r.review, [], JSON.stringify(r));
+}
+
+function assertDelta(r, review) {
+  assert.strictEqual(r.scope, "delta", JSON.stringify(r));
+  assert.strictEqual(r.reason, "tests-only", JSON.stringify(r));
+  assert.deepStrictEqual(r.review, review);
+}
+
+caseBegin("detail-change-is-not-a-scope-reason", "hooks/workflow-gate/review-scope-delta.js");
+test("a changed detail hash with unchanged tests is unchanged / no-change", () => {
   const t = tests(["a", "b", "c"]);
-  assertFull(drs(rec(t.before, D0), cur(t.after, D1)), "detail-changed", [T("a"), T("b"), T("c")]);
+  assertUnchanged(drs(rec(t.before, D0), cur(t.after, D1)));
 });
-test("detail none -> hash and hash -> none are detail changes too", () => {
+test("detail none -> hash and hash -> none with unchanged tests are unchanged too", () => {
   const t = tests(["a", "b"]);
-  assertFull(drs(rec(t.before, "none"), cur(t.after, D0)), "detail-changed", [T("a"), T("b")]);
-  assertFull(drs(rec(t.before, D0), cur(t.after, "none")), "detail-changed", [T("a"), T("b")]);
+  assertUnchanged(drs(rec(t.before, "none"), cur(t.after, D0)));
+  assertUnchanged(drs(rec(t.before, D0), cur(t.after, "none")));
 });
-test("a detail change outranks a small tests-only delta", () => {
+test("a detail change next to a small tests change is a delta over the changed test only", () => {
   const t = tests(["a", "b", "c", "d"], ["a"]);
-  assertFull(drs(rec(t.before, D0), cur(t.after, D1)), "detail-changed", [T("a"), T("b"), T("c"), T("d")]);
+  const r = drs(rec(t.before, D0), cur(t.after, D1));
+  assertDelta(r, [T("a")]);
+  assert.deepStrictEqual(r.inventory, [T("b"), T("c"), T("d")]);
 });
-test("a detail change with 0 staged tests is full detail-changed with an empty review", () => {
-  assertFull(drs(rec({}, D0), cur({}, D1)), "detail-changed", []);
+test("a detail change with 0 staged tests is unchanged", () => {
+  assertUnchanged(drs(rec({}, D0), cur({}, D1)));
 });
-test("an unchanged detail and unchanged tests is explicit-rereview", () => {
+test("an unchanged detail and unchanged tests is unchanged / no-change (no explicit-rereview)", () => {
   const t = tests(["a", "b"]);
-  assertFull(drs(rec(t.before, D0), cur(t.after, D0)), "explicit-rereview", [T("a"), T("b")]);
+  assertUnchanged(drs(rec(t.before, D0), cur(t.after, D0)));
 });
 caseEnd();
 
 caseBegin("impl-paths-out-of-scope", "hooks/workflow-gate/review-scope-delta.js");
-test("an implementation-only change never yields a delta over impl (impl is out of scope)", () => {
+test("an implementation-only change is unchanged (impl is out of scope)", () => {
   const t = tests(["a", "b", "c"]);
   const r = drs(rec({ ...t.before, [IMPL]: "old" }), cur({ ...t.after, [IMPL]: "new" }));
-  assertFull(r, "explicit-rereview", [T("a"), T("b"), T("c")]);
+  assertUnchanged(r);
   assert.ok(!r.review.includes(IMPL), JSON.stringify(r));
 });
 test("a tests change next to an impl change is tests-only; impl is never reviewed or listed", () => {
   const t = tests(["a", "b", "c"], ["a"]);
   const r = drs(rec({ ...t.before, [IMPL]: "old" }), cur({ ...t.after, [IMPL]: "new" }));
-  assert.strictEqual(r.scope, "delta", JSON.stringify(r));
-  assert.strictEqual(r.reason, "tests-only");
-  assert.deepStrictEqual(r.review, [T("a")]);
+  assertDelta(r, [T("a")]);
   assert.deepStrictEqual(r.inventory, [T("b"), T("c")]);
 });
-test("the result carries no sources field and no impl-path reason", () => {
+test("the result carries no sources field and no removed reason", () => {
   const t = tests(["a", "b", "c"], ["a"]);
-  for (const r of [drs(rec(t.before), cur(t.after)), drs(null, cur(t.after)), drs(rec(t.before, D0), cur(t.after, D1))]) {
+  const t0 = tests(["a", "b"]);
+  for (const r of [drs(rec(t.before), cur(t.after)), drs(null, cur(t.after)), drs(rec(t.before, D0), cur(t.after, D1)), drs(rec(t0.before, D0), cur(t0.after, D1))]) {
     assert.ok(!Object.prototype.hasOwnProperty.call(r, "sources"), JSON.stringify(r));
-    assert.ok(!["impl-changed", "impl-uncovered", "header-map-unavailable"].includes(r.reason), r.reason);
+    assert.ok(!["impl-changed", "impl-uncovered", "header-map-unavailable", "detail-changed", "large-change", "explicit-rereview"].includes(r.reason), r.reason);
   }
 });
 caseEnd();
@@ -95,36 +110,34 @@ caseBegin("tests-only-delta", "hooks/workflow-gate/review-scope-delta.js");
 test("a tests-only change reviews the changed tests; the rest is inventory", () => {
   const t = tests(["a", "b", "c", "d", "e"], ["d"]);
   const r = drs(rec(t.before, D0), cur({ ...t.after, [T("new")]: "n" }, D0));
-  assert.strictEqual(r.scope, "delta", JSON.stringify(r));
-  assert.strictEqual(r.reason, "tests-only");
-  assert.deepStrictEqual(r.review, [T("d"), T("new")]);
+  assertDelta(r, [T("d"), T("new")]);
   assert.deepStrictEqual(r.inventory, [T("a"), T("b"), T("c"), T("e")]);
   assert.deepStrictEqual(r.deleted, []);
 });
 test("a deleted test is listed in deleted, not reviewed", () => {
   const t = tests(["a", "b", "c", "d"], ["a"]);
   const r = drs(rec({ ...t.before, [T("gone")]: "g" }), cur(t.after));
-  assert.strictEqual(r.scope, "delta", JSON.stringify(r));
-  assert.strictEqual(r.reason, "tests-only");
-  assert.deepStrictEqual(r.review, [T("a")]);
+  assertDelta(r, [T("a")]);
   assert.deepStrictEqual(r.deleted, [T("gone")]);
   assert.deepStrictEqual(r.inventory, [T("b"), T("c"), T("d")]);
 });
 caseEnd();
 
-caseBegin("large-change-threshold", "hooks/workflow-gate/review-scope-delta.js");
-test("LARGE_CHANGE_REVIEW_RATIO is exported and is 0.5", () => {
-  assert.strictEqual(mod().LARGE_CHANGE_REVIEW_RATIO, 0.5);
+caseBegin("no-large-change-threshold", "hooks/workflow-gate/review-scope-delta.js");
+test("LARGE_CHANGE_REVIEW_RATIO is no longer exported", () => {
+  assert.strictEqual(mod().LARGE_CHANGE_REVIEW_RATIO, undefined);
 });
-test("tests-only: 2/4 delta, 3/5 and 1/1 full large-change", () => {
+test("2/4, 3/5 and 1/1 changed tests are all deltas (no large-change fallback to full)", () => {
   const t4 = tests(["a", "b", "c", "d"], ["a", "b"]);
-  const r4 = drs(rec(t4.before), cur(t4.after));
-  assert.strictEqual(r4.scope, "delta", JSON.stringify(r4));
-  assert.strictEqual(r4.reason, "tests-only");
+  assertDelta(drs(rec(t4.before), cur(t4.after)), [T("a"), T("b")]);
   const t5 = tests(["a", "b", "c", "d", "e"], ["a", "b", "c"]);
-  assertFull(drs(rec(t5.before), cur(t5.after)), "large-change", Object.keys(t5.after).sort());
+  const r5 = drs(rec(t5.before), cur(t5.after));
+  assertDelta(r5, [T("a"), T("b"), T("c")]);
+  assert.deepStrictEqual(r5.inventory, [T("d"), T("e")]);
   const t1 = tests(["a"], ["a"]);
-  assertFull(drs(rec(t1.before), cur(t1.after)), "large-change", [T("a")]);
+  const r1 = drs(rec(t1.before), cur(t1.after));
+  assertDelta(r1, [T("a")]);
+  assert.deepStrictEqual(r1.inventory, []);
 });
 caseEnd();
 
@@ -137,15 +150,13 @@ test("no record and a v1 record are both no-record", () => {
 test("a v2 record (no head) is no-record; the same content as v3 is not (#3193 D1)", () => {
   const files = { [T("a")]: "a" };
   assertFull(drs({ v: 2, files, detail: "none" }, cur(files)), "no-record", [T("a")]);
-  assert.strictEqual(drs(rec(files), cur(files)).reason, "explicit-rereview", "control: the v3 record is valid");
+  assert.strictEqual(drs(rec(files), cur(files)).reason, "no-change", "control: the v3 record is valid");
 });
 test("changes to excluded paths (docs/, CHANGELOG.md) are not changes", () => {
   const t = tests(["a", "b", "c"], ["a"]);
   const r = drs(rec({ ...t.before, "docs/guide.md": "d1", "CHANGELOG.md": "c1" }),
     cur({ ...t.after, "docs/guide.md": "d2", "CHANGELOG.md": "c2" }));
-  assert.strictEqual(r.scope, "delta", JSON.stringify(r));
-  assert.strictEqual(r.reason, "tests-only");
-  assert.deepStrictEqual(r.review, [T("a")]);
+  assertDelta(r, [T("a")]);
 });
 caseEnd();
 
@@ -171,32 +182,23 @@ caseBegin("deleted-marker-decide-review-scope", "hooks/workflow-gate/review-scop
 test("delta: a test now \"-\" is in deleted only, never in review or inventory", () => {
   const t = tests(["a", "b", "c", "d"], ["a"]);
   const r = drs(rec({ ...t.before, [T("gone")]: "g" }), cur({ ...t.after, [T("gone")]: "-" }));
-  assert.strictEqual(r.scope, "delta", JSON.stringify(r));
-  assert.strictEqual(r.reason, "tests-only");
-  assert.deepStrictEqual(r.review, [T("a")]);
+  assertDelta(r, [T("a")]);
   assert.deepStrictEqual(r.deleted, [T("gone")]);
   assert.deepStrictEqual(r.inventory, [T("b"), T("c"), T("d")]);
 });
-test("a \"-\" on both sides is no change: the rest unchanged is explicit-rereview without the \"-\" path", () => {
+test("a \"-\" on both sides is no change: the rest unchanged is unchanged / no-change", () => {
   const t = tests(["a", "b"]);
   const r = drs(rec({ ...t.before, [T("gone")]: "-" }), cur({ ...t.after, [T("gone")]: "-" }));
-  assert.strictEqual(r.scope, "full", JSON.stringify(r));
-  assert.strictEqual(r.reason, "explicit-rereview");
-  assert.deepStrictEqual(r.review, [T("a"), T("b")]);
-  assert.deepStrictEqual(r.inventory, []);
-  assert.deepStrictEqual(r.deleted, [T("gone")], "full scope lists the current \"-\" path in deleted");
+  assertUnchanged(r);
+  assert.ok(!(r.inventory || []).includes(T("gone")), "a \"-\" path is never inventory");
 });
-test("full scope (no-record, detail-changed): the current \"-\" paths go to deleted, never to review", () => {
+test("full scope (no-record): the current \"-\" paths go to deleted, never to review", () => {
   const t = tests(["a", "b"]);
   const curFiles = { ...t.after, [T("gone")]: "-", [T("gone2")]: "-" };
-  for (const [label, recorded, curDetail, reason] of [
-    ["no record", null, "none", "no-record"],
-    ["v2 record", { v: 2, files: t.before, detail: "none" }, "none", "no-record"],
-    ["detail changed", rec(t.before, D0), D1, "detail-changed"],
-  ]) {
-    const r = drs(recorded, cur(curFiles, curDetail));
+  for (const [label, recorded] of [["no record", null], ["v2 record", { v: 2, files: t.before, detail: "none" }]]) {
+    const r = drs(recorded, cur(curFiles, "none"));
     assert.strictEqual(r.scope, "full", `${label}: ${JSON.stringify(r)}`);
-    assert.strictEqual(r.reason, reason, label);
+    assert.strictEqual(r.reason, "no-record", label);
     assert.deepStrictEqual(r.review, [T("a"), T("b")], label);
     assert.deepStrictEqual(r.inventory, [], label);
     assert.deepStrictEqual(r.deleted, [T("gone"), T("gone2")], label);
@@ -208,14 +210,49 @@ test("only \"-\" paths staged with no record: full no-record with an empty revie
   assert.deepStrictEqual(r.review, []);
   assert.deepStrictEqual(r.deleted, [T("gone")]);
 });
-test("the large-change ratio counts only present tests: \"-\" paths do not dilute it", () => {
-  // 2 of 3 present tests changed is over 0.5; six "-" paths would make it 2/9 if they counted.
+test("many \"-\" paths next to a 2/3 tests change stay a delta over the changed tests", () => {
   const t = tests(["a", "b", "c"], ["a", "b"]);
   const dashes = {};
   for (const n of ["d1", "d2", "d3", "d4", "d5", "d6"]) dashes[T(n)] = "-";
   const r = drs(rec({ ...t.before, ...dashes }), cur({ ...t.after, ...dashes }));
-  assert.strictEqual(r.scope, "full", JSON.stringify(r));
-  assert.strictEqual(r.reason, "large-change");
-  assert.deepStrictEqual(r.review, [T("a"), T("b"), T("c")]);
+  assertDelta(r, [T("a"), T("b")]);
+  assert.deepStrictEqual(r.inventory, [T("c")]);
+});
+caseEnd();
+
+// #2929 Step 19-5: current.dropped = the paths of the pending test-review Dropped record ([] when none).
+const withDropped = (files, dropped) => Object.assign(cur(files), { dropped });
+
+caseBegin("dropped-paths-stay-in-the-delta", "hooks/workflow-gate/review-scope-delta.js");
+test("an unchanged manifest with Dropped paths is a dropped-pending delta over exactly those paths", () => {
+  const t = tests(["a", "b", "c"]);
+  const r = drs(rec(t.before), withDropped(t.after, [T("b")]));
+  assert.strictEqual(r.scope, "delta", JSON.stringify(r));
+  assert.strictEqual(r.reason, "dropped-pending", JSON.stringify(r));
+  assert.deepStrictEqual(r.review, [T("b")]);
+  assert.deepStrictEqual(r.inventory, [T("a"), T("c")], "a dropped path is reviewed, not listed as unchanged");
+});
+test("Dropped paths join the changed tests once each", () => {
+  const t = tests(["a", "b", "c", "d"], ["c"]);
+  const r = drs(rec(t.before), withDropped(t.after, [T("a"), T("c")]));
+  assert.strictEqual(r.scope, "delta", JSON.stringify(r));
+  assert.deepStrictEqual([...r.review].sort(), [T("a"), T("c")]);
+  assert.deepStrictEqual(r.inventory, [T("b"), T("d")]);
+});
+test("a Dropped path that is not in files, or is \"-\", never enters review", () => {
+  const t = tests(["a", "b"]);
+  const dash = { [T("gone")]: "-" };
+  const recorded = rec({ ...t.before, ...dash });
+  const current = { ...t.after, ...dash };
+  const unsendable = [T("nowhere"), T("gone")];
+  assert.deepStrictEqual(drs(recorded, withDropped(current, unsendable)).review, []);
+  assert.deepStrictEqual(drs(recorded, withDropped(current, [...unsendable, T("b")])).review, [T("b")], "control: a staged Dropped path is reviewed");
+});
+test("no Dropped path keeps the old answers: unchanged, and tests-only for a change", () => {
+  const same = tests(["a", "b"]);
+  assertUnchanged(drs(rec(same.before), withDropped(same.after, [])));
+  assertUnchanged(drs(rec(same.before), cur(same.after)));
+  const changed = tests(["a", "b"], ["a"]);
+  assertDelta(drs(rec(changed.before), withDropped(changed.after, [])), [T("a")]);
 });
 caseEnd();

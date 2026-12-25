@@ -45,7 +45,8 @@ rr_state s2rere '{"status":"complete","review_scope_manifest":{"v":1,"files":{"t
 check "S2a: recordWriteCodeCompletionScope exists and callable" "CALLED" "$(rio_record s2rere '{"v":1,"files":{"hooks/thing.js":"newoid"}}')"
 S2_VIEW="$(rr_view s2rere)"
 check_contains "S2b: write_code_scope_manifest = snapshot" '"wc_manifest":{"v":1,"files":{"hooks/thing.js":"newoid"}}' "$S2_VIEW"
-check_contains "S2c: review_tests reopened as write-code-stale" '"rt_status":"pending","rt_reopen":"write-code-stale"' "$S2_VIEW"
+check_contains "S2c: stale records review_delta_due, review_tests stays complete (#2929)" '"rt_status":"complete","rt_reopen":null' "$S2_VIEW"
+check_contains "S2e: review_delta_due recorded once" '"rt_delta_due":1' "$S2_VIEW"
 check_contains "S2d: review_scope_manifest kept, run_tests untouched" '"rt_manifest":"kept","run_tests":"pending"' "$S2_VIEW"
 
 # S3: review_tests already pending → no reopen_reason stamped

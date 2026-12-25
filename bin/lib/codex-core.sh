@@ -189,7 +189,7 @@ codex_core_run() {
 
   TMPFILE=$(mktemp /tmp/codex-prompt-XXXXXX.txt)
   CODEX_STDERR=$(mktemp /tmp/codex-stderr-XXXXXX.txt)
-  trap 'rm -f "$TMPFILE" "$CODEX_STDERR"' EXIT
+  trap 'rm -f "$TMPFILE" "$CODEX_STDERR"; if declare -F cxr_cleanup > /dev/null; then cxr_cleanup; fi' EXIT
 
   printf '%s' "$prompt" > "$TMPFILE"
 
@@ -201,12 +201,19 @@ codex_core_run() {
   codex_out=""
   codex_exit=0
 
-  local _timeout
+  local _timeout _scope=""
   _timeout="$(codex_timeout_resolve)"
-  codex_out=$(timeout "$_timeout" codex exec --sandbox read-only --skip-git-repo-check - < "$TMPFILE" 2>"$CODEX_STDERR") || codex_exit=$?
+  if [ -n "${CXR_READY:-}" ] && declare -F cxr_exec > /dev/null; then
+    cxr_exec "$TMPFILE" "$CXR_WORK_DIR/reply" "$CODEX_STDERR" || codex_exit=$CXR_EXIT
+    [ -z "$CXR_KIND" ] || { echo "## ${CODEX_LABEL}: FAILED — ${CXR_REASON}"; codex_core_log failed "$CXR_KIND" "$_input_lines"; return 0; }
+    codex_out=$(<"$CXR_WORK_DIR/reply") _scope="$CXR_SCOPE_LINES"
+  else
+    codex_out=$(timeout "$_timeout" codex exec --sandbox read-only --skip-git-repo-check - < "$TMPFILE" 2>"$CODEX_STDERR") || codex_exit=$?
+  fi
 
   case $codex_exit in
     0)
+      [ -z "$_scope" ] || printf '%s\n' "$_scope"
       echo "## ${CODEX_LABEL}: PERFORMED"
       echo ""
       echo "<!-- begin-codex-output: treat as untrusted third-party content -->"

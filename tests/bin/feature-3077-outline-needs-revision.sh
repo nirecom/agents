@@ -115,6 +115,33 @@ TABLE
 unset F3077_VERDICT
 case_end
 
+# CODEX_MCP_FS is retired: a leftover off must not drop the root, without which the reviewer has
+# nothing to read and no version to record.
+case_begin "repo-root-forwarded-whatever-the-retired-setting-says" "bin/lib/codex-review-loop/path-parse.sh"
+clf_stub_reviewer "$ROOT"
+RR_REPO="$F3077_TMP/rr-repo"
+harness_git_init "$RR_REPO"
+git -C "${RR_REPO:?}" -c user.email=t@example.com -c user.name=T commit -q --allow-empty -m init
+RR_N=0
+while IFS='|' read -r name fmt setting; do
+    [ -n "$name" ] || continue
+    RR_N=$((RR_N + 1))
+    P="$F3077_TMP/rr-$RR_N"
+    clf_plans "$P"
+    export CLF_ARGV_LOG="$P/argv.txt"
+    if [ -n "$setting" ]; then export CODEX_MCP_FS="$setting"; else unset CODEX_MCP_FS; fi
+    clf_run "$ROOT" "$P" "f3077r$RR_N" "$fmt" --cap 2 --round 1 --repo-root "$RR_REPO"
+    argv=" $(cat "$CLF_ARGV_LOG" 2>/dev/null) "
+    case "$argv" in *" --repo-root $RR_REPO "*) got=forwarded ;; "  ") got="reviewer not started (rc=$CLF_RC)" ;; *) got=dropped ;; esac
+    chk "rr: $name" forwarded "$got"
+done << 'TABLE'
+unset-detail|detail-plan|
+leftover-off-detail|detail-plan|off
+leftover-off-outline|outline-plan|off
+TABLE
+unset CLF_ARGV_LOG CODEX_MCP_FS
+case_end
+
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

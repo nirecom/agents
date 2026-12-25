@@ -10,15 +10,23 @@ PP_ARCHIVE_PATH=""
 PP_SNAPSHOT_DIR=""
 PP_SNAPSHOT_FILES=()
 
-# fallback_brief — the round the next fallback ADVANCE will parse, and (round >= 2) the prior
-# the reviewer may speak about. Reads only; exits 0, 1 on an unreadable reentry state, else 4.
+# fallback_brief — the round the next fallback ADVANCE will parse, (round >= 2) the prior the
+# reviewer may speak about, and FALLBACK_INPUT (the diff-only input once a version is recorded,
+# #2929). Exits 0, 1 on an unreadable reentry state, 11 on an unusable baseline, else 4.
+# FALLBACK_ROUND names the report form: an extra delta takes the round 1 form, as path_ledger_pass reads it.
 fallback_brief() {
-  local next
+  local next form
   next="$(prestaged_next_round)" || exit $?
-  printf 'FALLBACK_ROUND=%s\n' "$next"
-  if [[ -f "$LEDGER" ]]; then
+  form="$next"
+  if [[ "$INPUT_KIND" == "path" ]] && _bl_repo_given; then
+    _bl_read_scope
+    [[ "$BL_SCOPE" == "extra-delta" ]] && form=1
+  fi
+  printf 'FALLBACK_ROUND=%s\n' "$form"
+  if [[ -f "$LEDGER" && "$form" == "$next" ]]; then
     ledger_cli render-prior || exit 4
   fi
+  bl_fallback_input
   exit 0
 }
 
@@ -103,7 +111,9 @@ run_prestaged_path_pass() {
   acquire_round_lock
   next="$(prestaged_next_round)" || exit $?
   ROUND="$next"
+  bl_derive_scope
   round_cap_precheck
+  bl_build_input
 
   pp_round_snapshot
   prestaged_advance_round

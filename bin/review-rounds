@@ -88,12 +88,16 @@ const COMMANDS = {
   append: (o) => {
     if (o.format === "pm-review") return pmReviewAppend(o);
     need(o, "counter-round", "exit", "verdict", "source", "run-id");
+    const scope = o.scope === undefined ? "full" : o.scope;
+    if (!rounds.SCOPES.includes(scope)) throw new store.StoreError(2, `--scope must be one of ${rounds.SCOPES.join("|")}: ${scope}`);
     store.appendFromWrapper(Object.assign(base(o), {
+      scope,
       round: int(o["counter-round"], "counter-round"), exit: int(o.exit, "exit"), verdict: o.verdict,
       source: o.source, run_id: o["run-id"], fingerprint: o.fingerprint || null, noPark: o["no-park"] === true,
       // #3267 S10: the open HIGH count and the reviewed HEAD the held guidance compares against; optional.
       ...(o["open-high"] === undefined ? {} : { open_high: int(o["open-high"], "open-high") }),
       ...(o["input-head"] === undefined ? {} : { head: o["input-head"] }),
+      ...(o.cap === undefined ? {} : { cap: int(o.cap, "cap") }),
     }));
   },
   "has-run": (o) => { need(o, "run-id"); return `recorded=${store.hasRun(Object.assign(base(o), { runId: o["run-id"] })) ? 1 : 0}`; },
@@ -109,7 +113,7 @@ const COMMANDS = {
   },
   "next-round": (o) => {
     const n = store.nextRound(Object.assign(base(o), { stateSid: o["state-sid"] || o.session }));
-    return `round=${n.round}\nreentry=${n.reentry}`;
+    return `round=${n.round}\nreentry=${n.reentry}\ncap_rounds=${n.capRounds}`;
   },
 };
 

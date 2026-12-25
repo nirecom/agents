@@ -114,6 +114,8 @@ function acceptedMessage(outcome, manifest, refusalReason) {
       return `review_tests state unchanged — the accept reason was refused: ${refusalReason || "unknown"}.`;
     case CLEAR_OUTCOME.WARNINGS_CLEARED:
       return "warnings cleared — /write-code unblocked.";
+    case CLEAR_OUTCOME.DELTA_ACCEPTED:
+      return "review delta accepted — review_tests stays complete; the extra delta review's concerns and any unsent paths are accepted.";
     case CLEAR_OUTCOME.MANIFEST_UNAVAILABLE:
       return `review_tests state unchanged — review-scope manifest unavailable (${manifest.error}); ` +
         "re-issue this sentinel from a cwd that resolves the session worktree.";

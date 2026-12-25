@@ -32,6 +32,8 @@ assert_eq "signal written to the control dir" "touches a security boundary" \
 assert_eq "nothing written under PLANS_DIR" "absent" "$(state "$P/$SID-detail-risk-signal.txt")"
 wrap make-detail-plan "$SID" 0
 assert_eq "round 1 continues" "1" "$W_RC"
+# #2929: an unchanged draft starts no round 2, so the draft is revised between the rounds.
+printf '\nrevised after round 1\n' >> "$P/$SID-detail.md"
 # #3143: round 2 is the cap and there is no extension, so it is the final verdict.
 wrap make-detail-plan "$SID" 0
 assert_eq "round 2 at cap with the signal -> ESCALATE (exit 2)" "2" "$W_RC"
@@ -44,6 +46,7 @@ SID="rs-detail-none"
 seed_sid "$SID"
 wrap make-detail-plan "$SID" 0
 assert_eq "round 1 continues (precondition)" "1" "$W_RC"
+printf '\nrevised after round 1\n' >> "$P/$SID-detail.md"
 wrap make-detail-plan "$SID" 0
 assert_eq "round 2 at cap without a signal -> HIGH_UNRESOLVED (exit 6)" "6" "$W_RC"
 case_end

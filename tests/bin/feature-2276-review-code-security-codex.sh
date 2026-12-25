@@ -22,6 +22,9 @@ CODEX_BIN="$AGENTS_ROOT/bin/review-code-codex"
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$AGENTS_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$AGENTS_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
@@ -198,6 +201,45 @@ for _sec in static-contracts.sh ref-input-chain.sh base-state-fallback.sh presta
     else
         fail "section file missing: feature-2276-review-code-security-codex/$_sec"
     fi
+done
+case_end
+
+# A reviewer that is not told about the earlier concerns re-reports them under new ids, so a
+# ledger that exists but cannot be rendered stops the round before the reviewer starts.
+case_begin "ledger-that-cannot-be-rendered-stops-the-round" "bin/lib/codex-review-loop/ref-kind-input.sh"
+PRIOR_TREE="$TMPDIR_BASE/prior-tree"
+mkdir -p "$PRIOR_TREE"
+cp -R "$AGENTS_ROOT/bin" "$AGENTS_ROOT/hooks" "$AGENTS_ROOT/rules" "$AGENTS_ROOT/skills" "$PRIOR_TREE/"
+printf '%s\n' '#!/usr/bin/env bash' 'for a in "$@"; do [ "$a" = render-prior ] && { echo "render-prior broke" >&2; exit 1; }; done' \
+    "exec bash \"$AGENTS_ROOT/bin/concern-ledger\" \"\$@\"" > "$PRIOR_TREE/bin/concern-ledger"
+LOOP_BIN_REAL="$LOOP_BIN"
+for _why in none unreadable render-prior; do
+    new_env
+    RL_REPO="$TMPDIR_BASE/repo-prior-$_why"
+    mk_repo "$RL_REPO" 5
+    RL_CODEX_BODY="$PLANS/body.txt"
+    mk_body "$RL_CODEX_BODY" "$(anchored HIGH C1 'reviewed.txt' 3 'line 3 is unchecked' 'an input reaches it')"
+    run_loop_sc
+    assert_eq "$_why: round 1 leaves one open HIGH" "1 open" "$LAST_RC $(entry_state "$(ledger_file)" C1)"
+    PRIOR_DIGEST="$(cksum < "$(ledger_file)")"
+    printf 'a later line\n' >> "$RL_REPO/reviewed.txt"
+    git -C "${RL_REPO:?}" commit -qam "later" >/dev/null 2>&1
+    rm -f "$PLANS/prompt.txt"
+    case "$_why" in
+        # The same second round with nothing broken must reach the reviewer.
+        none) run_loop_sc
+            assert_eq "$_why: round 2 starts the reviewer" "present" "$(file_state "$PLANS/prompt.txt")"
+            continue ;;
+        unreadable) cxf_make_unreadable "$(ledger_file)" || { echo "SKIP: this account reads every file"; continue; }
+            run_loop_sc
+            cxf_make_readable "$(ledger_file)" ;;
+        render-prior) LOOP_BIN="$PRIOR_TREE/bin/run-codex-review-loop"
+            run_loop_sc
+            LOOP_BIN="$LOOP_BIN_REAL" ;;
+    esac
+    assert_eq "$_why: exits 4" "4" "$LAST_RC"
+    assert_eq "$_why: the reviewer is not started" "missing" "$(file_state "$PLANS/prompt.txt")"
+    assert_eq_nz "$_why: the ledger is unchanged" "$PRIOR_DIGEST" "$(cksum < "$(ledger_file)")"
 done
 case_end
 

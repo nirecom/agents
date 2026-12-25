@@ -12,6 +12,9 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 # The 2937 fixture pins WORKFLOW_STATE_DIR / WORKFLOW_PLANS_DIR at top level (harness_isolate),
 # unsets CLAUDE_CODE_SESSION_ID, points CLAUDE_TRANSCRIPT_BASE_DIR at an empty dir, cds to FX_TMP.
 # shellcheck source=tests/bin/feature-2937-review-loop/fixture.sh
@@ -22,6 +25,7 @@ export WORKFLOW_STATE_DIR="$WORKFLOW_STATE_DIR" WORKFLOW_PLANS_DIR="$WORKFLOW_PL
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
 mkdir -p "$FX_TMP/home"
 pin_home_and_userprofile "$FX_TMP/home"
+cxf_work_repo "$FX_TMP"  # the plan reviewer runs from FX_TMP and needs a repo there
 
 # The fixture stubs both reviewers; this file needs the real ones, so only codex is stubbed.
 cp -f "$SCRIPT_CHECKOUT_ROOT/bin/review-code-codex" "$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex" "$ROOT/bin/"

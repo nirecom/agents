@@ -12,6 +12,8 @@
 #   4 wrapper/config/parser failure -> caller MUST halt, no fallback
 #   6 HIGH_UNRESOLVED (high-severity concerns remain at budget ceiling)
 #   7 FINALIZE-FAILED (the unresolved-concerns artifact could not be written)
+#  11 BASELINE_FAILED (the reviewed version cannot be read or recorded) -> HALT, no fallback
+#  12 OVER_LIMIT (the review input is over the budget; recorded as Dropped, no round used)
 set -uo pipefail
 REDUCE_COMMITTED=false
 PRESTAGED_MODE=0
@@ -219,6 +221,7 @@ fi
 
 if [[ -z "$REPO_ROOT_ARG" ]]; then
   REPO_ROOT_ARG="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  BL_REPO_IMPLICIT=1
 fi
 
 if [[ -n "$REPO_ROOT_ARG" ]] && [[ ! -d "$REPO_ROOT_ARG" ]]; then
@@ -254,6 +257,8 @@ source "$CRL_LIB/review-record.sh"   || die "required library failed to load: re
 source "$CRL_LIB/path-ledger-pass.sh" || die "required library failed to load: path-ledger-pass.sh"
 # shellcheck source=bin/lib/codex-review-loop/prestaged-path-pass.sh
 source "$CRL_LIB/prestaged-path-pass.sh" || die "required library failed to load: prestaged-path-pass.sh"
+# shellcheck source=bin/lib/codex-review-loop/baseline-pass.sh
+source "$CRL_LIB/baseline-pass.sh"   || die "required library failed to load: baseline-pass.sh"
 
 resolve_concern_ledger || die "concern-ledger not found in this checkout (${SCRIPT_CHECKOUT_ROOT}) or beside the wrapper ($(dirname "$(dirname "$0")")); repair the agents checkout"
 
@@ -272,7 +277,7 @@ fi
 
 FINAL_RC=4
 # An unrecorded path-kind fallback round is undone before the counter settles (#2478 S1-4).
-trap 'pp_round_settle; settle_round_counter "$FINAL_RC"; release_round_lock; rr_close_inflight; rm -f "${TMP_OUT:-}"' EXIT
+trap 'pp_round_settle; settle_round_counter "$FINAL_RC"; release_round_lock; rr_close_inflight; rm -f "${TMP_OUT:-}" "${BL_SCOPE_OUT:-}" "${BL_READ_LOG:-}"' EXIT
 rr_preflight
 
 # PRESTAGED pass: path-kind is the CC-fallback ADVANCE (#2478); ref-kind is the scanner
@@ -299,6 +304,7 @@ if [[ -n "$REQ_ROUND" ]] && [[ "$REQ_ROUND" != "$RR_DERIVED_ROUND" ]]; then
   exit 4
 fi
 ROUND="$RR_DERIVED_ROUND"
+bl_derive_scope
 round_cap_precheck
 write_round_file "$ROUND"
 ROUND_WRITTEN="$ROUND"
@@ -345,6 +351,7 @@ else
   # ref-kind (security-code): review-code-codex diffs the tree; no --input.
   rk_build_args
 fi
+bl_build_input
 
 bash "$REVIEWER" "${ARGS[@]}" > "$TMP_OUT"
 RV=$?
@@ -362,6 +369,7 @@ fi
 # a stale reviewer emitting it yields an empty HEADER -> unrecognized -> exit 4.
 HEADER=$(grep -m1 '^## Codex Review: ' "$TMP_OUT" | tr -d '\r')
 STATUS="${HEADER##*Review: }"
+bl_header_exit "$STATUS"
 
 case "$STATUS" in
   PERFORMED)

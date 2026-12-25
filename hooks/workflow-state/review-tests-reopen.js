@@ -1,5 +1,6 @@
 "use strict";
-// write_code completion → review_tests reopen (#2327). Shared by record-step-verdict
+// write_code completion → review_tests reopen (#2327), or, for a stale / missing scope, a review delta due with
+// review_tests kept complete (#2929). Shared by record-step-verdict
 // (the single writer every write_code completion passes through) and the three
 // notice sites (mark-step-handler, next-step advance, next-step --mark).
 
@@ -42,6 +43,7 @@ function reopenReviewTestsAfterWriteCode(sessionId, repoDir, gate) {
       return f.fresh ? { reopen: false } : { reopen: true, reason: REASON_BY_FRESHNESS[f.reason] };
     };
     const res = reviewTests.recordWriteCodeCompletionScope(sessionId, current, decide);
+    if (res && res.deltaDue) return { kind: "review-tests-delta-due", detail: res.reason };
     return res && res.reopened ? { kind: "review-tests-reopened", detail: res.reason } : {};
   } catch (e) {
     // write_code is already recorded; the commit gate re-checks freshness.
@@ -55,6 +57,10 @@ function formatReviewTestsReopenNotice(res) {
   if (kind === "review-tests-reopened") {
     return `review_tests reopened to pending (${res.detail}): write_code changed the review scope — ` +
       "run next-step; it routes to /review-tests.";
+  }
+  if (kind === "review-tests-delta-due") {
+    return `review_tests stays complete (${res.detail}): write_code changed the review scope — ` +
+      "run /review-tests before the commit; it reviews only the change since the passing review.";
   }
   if (kind === "review-tests-reopen-failed") {
     return `review_tests reopen failed (${res.detail}); the commit gate re-checks review-scope freshness.`;

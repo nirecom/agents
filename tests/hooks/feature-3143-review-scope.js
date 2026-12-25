@@ -1,9 +1,9 @@
 "use strict";
 // Tests: hooks/workflow-gate/review-tests-evidence.js, hooks/workflow-state/review-tests-reopen.js, hooks/workflow-gate/review-tests-checker.js, bin/select-review-scope.js, hooks/workflow-gate/review-scope-delta.js
-// Tags: TL2, review-tests, review-scope, detail-hash, fingerprint, reopen, commit-gate, real-git, scope:issue-specific, issue-3143
+// Tags: TL2, review-tests, review-scope, detail-hash, fingerprint, reopen, commit-gate, real-git, scope:issue-specific, issue-3143, issue-2929
 // #3143 S6: the review scope is the staged tests plus the detail-plan hash (manifest v3). An
 // impl-only change leaves review_tests fresh; a test or detail change makes it stale, which the
-// write_code reopen (review_tests -> pending) and the commit gate (block) both act on. A complete
+// commit gate blocks; since #2929 write_code no longer reopens review_tests on stale. A complete
 // detail step whose plan cannot be read fails closed (fingerprint-unavailable); a v1 record is missing.
 // TL3 gap (what this test does NOT catch):
 // - a real /write-code -> /review-tests loop in a live session reacting to the reopen notice
@@ -130,14 +130,14 @@ test("a complete detail step gives a 16-hex hash that moves with the plan text",
   assert.match(m2.detail, HEX16);
   assert.notStrictEqual(m2.detail, m1.detail);
 });
-test("a changed detail of a complete step is stale, and decideReviewScope says detail-changed", () => {
+test("a changed detail of a complete step is stale, and decideReviewScope says unchanged / no-change (#2929)", () => {
   const fx = fixture(T1, { detail: "complete", detailBody: "# Detail\nv1\n" });
   const rec = fx.record();
   fs.writeFileSync(detailPath(fx.sid), "# Detail\nv2\n");
   assert.deepStrictEqual(fresh(fx, rec), { fresh: false, reason: "stale" });
   const r = decideReviewScope(rec, fx.manifest());
-  assert.strictEqual(r.scope, "full", JSON.stringify(r));
-  assert.strictEqual(r.reason, "detail-changed");
+  assert.strictEqual(r.scope, "unchanged", JSON.stringify(r));
+  assert.strictEqual(r.reason, "no-change");
 });
 test("C3: with 0 test files a detail change still moves the (non-null) fingerprint", () => {
   const fx = fixture(IMPL_ONLY, { detail: "complete", detailBody: "# Detail\nv1\n" });
@@ -184,18 +184,19 @@ test("a v1 record reads as missing and blocks with fingerprint-missing", () => {
 });
 caseEnd();
 
+// #2929: select-review-scope no longer writes the unreviewed marker (the assemble's exit 21 writes
+// over-limit:<scope>); the manifest and current fingerprints still agree.
 caseBegin("select-review-scope-fingerprint-matches", "bin/select-review-scope.js");
-test("C4: the fingerprint select-review-scope records is the current scope fingerprint", () => {
+test("C4: select-review-scope writes no unreviewed marker; the manifest fingerprint is the current one", () => {
   for (const opts of [{}, { detail: "complete", detailBody: "# Detail\nv1\n" }]) {
     const fx = fixture(T1, opts);
     const res = spawnSync(process.execPath, [CLI, "--session", fx.sid, "--worktree", fx.repo], { encoding: "utf8", timeout: 60000 });
     assert.strictEqual(res.status, 0, res.stderr);
     assert.ok(/^REASON=no-record$/m.test(res.stdout), res.stdout);
     const marker = path.join(process.env.WORKFLOW_STATE_DIR, `${fx.sid}.control`, "test-review-unreviewed.txt");
-    const lines = fs.readFileSync(marker, "utf8").split(/\r?\n/);
+    assert.strictEqual(fs.existsSync(marker), false, `no marker: ${JSON.stringify(opts)}`);
     const m = fx.manifest();
-    assert.strictEqual(lines[1], ev.fingerprintOfManifest(m.files, m.detail), JSON.stringify(opts));
-    assert.strictEqual(lines[1], fx.current().fingerprint, JSON.stringify(opts));
+    assert.strictEqual(ev.fingerprintOfManifest(m.files, m.detail), fx.current().fingerprint, JSON.stringify(opts));
   }
 });
 caseEnd();
@@ -217,29 +218,32 @@ test("C2: write_code reopen with an unreadable plan reports write-code-unavailab
   assert.deepStrictEqual(reopen(fx), { kind: "review-tests-reopened", detail: "write-code-unavailable" });
   assert.strictEqual(stepOf(fx.sid, "review_tests").status, "pending");
 });
-test("C3: 0 staged tests with a complete detail still writes the unreviewed marker with a non-null fingerprint", () => {
+test("C3: 0 staged tests with a complete detail is no-record with a non-null fingerprint and no marker (#2929)", () => {
   const fx = fixture(IMPL_ONLY, { detail: "complete", detailBody: "# Detail\nv1\n" });
   const res = runCli(fx);
   assert.strictEqual(res.status, 0, res.stderr);
   assert.ok(/^REASON=no-record$/m.test(res.stdout), res.stdout);
   const marker = path.join(process.env.WORKFLOW_STATE_DIR, `${fx.sid}.control`, "test-review-unreviewed.txt");
-  assert.ok(fs.existsSync(marker), "unreviewed marker written");
-  const lines = fs.readFileSync(marker, "utf8").split(/\r?\n/);
-  assert.match(lines[1], HEX16);
-  assert.strictEqual(lines[1], fx.current().fingerprint);
+  assert.strictEqual(fs.existsSync(marker), false, "no unreviewed marker");
+  assert.match(String(fx.current().fingerprint), HEX16);
 });
 caseEnd();
 
 caseBegin("zero-tests-only-detail-changed", "hooks/workflow-state/review-tests-reopen.js");
-test("(1) 0 tests, only the detail changed: stale, reopen to pending, commit gate blocks", () => {
+// #2929 Step 13: a stale scope records review_delta_due instead of reopening review_tests.
+const assertNotReopened = (fx, label) => {
+  const res = reopen(fx);
+  assert.notStrictEqual(res.kind, "review-tests-reopened", `${label}: ${JSON.stringify(res)}`);
+  assert.strictEqual(stepOf(fx.sid, "review_tests").status, "complete", `${label}: review_tests stays complete`);
+};
+test("(1) 0 tests, only the detail changed: stale, commit gate blocks, review_tests is not reopened", () => {
   const fx = fixture(IMPL_ONLY, { detail: "complete", detailBody: "# Detail\nv1\n" });
   const rec = fx.record();
   completeReviewTests(fx, rec);
   fs.writeFileSync(detailPath(fx.sid), "# Detail\nv2\n");
   assert.deepStrictEqual(fresh(fx, rec), { fresh: false, reason: "stale" });
   assert.deepStrictEqual(gate(fx, rec), { action: "block", reason: "stale-fingerprint" });
-  assert.deepStrictEqual(reopen(fx), { kind: "review-tests-reopened", detail: "write-code-stale" });
-  assert.strictEqual(stepOf(fx.sid, "review_tests").status, "pending");
+  assertNotReopened(fx, "detail-only");
 });
 caseEnd();
 
@@ -280,17 +284,16 @@ test("a staged test change after a passing review blocks the commit gate with st
 caseEnd();
 
 caseBegin("test-change-reopens-review-tests", "hooks/workflow-state/review-tests-reopen.js");
-test("a staged test change after a passing review reopens review_tests as write-code-stale", () => {
+test("a staged test change after a passing review leaves review_tests complete (review_delta_due, #2929)", () => {
   const fx = fixture(T1);
   completeReviewTests(fx, fx.record());
   fx.change("tests/a.sh", "#!/usr/bin/env bash\n# Tests: hooks/impl.js\necho changed\n");
-  assert.deepStrictEqual(reopen(fx), { kind: "review-tests-reopened", detail: "write-code-stale" });
-  assert.strictEqual(stepOf(fx.sid, "review_tests").status, "pending");
+  assertNotReopened(fx, "test-change");
 });
 caseEnd();
 
 caseBegin("recorded-test-deletion-with-complete-detail-goes-stale", "hooks/workflow-state/review-tests-reopen.js");
-test("C1: staging the deletion of a recorded test (detail complete) is stale, blocks the gate and reopens review_tests", () => {
+test("C1: staging the deletion of a recorded test (detail complete) is stale and blocks the gate; no reopen (#2929)", () => {
   const fx = fixture(T1, { detail: "complete", detailBody: "# Detail\nv1\n" });
   const git = (...a) => {
     const r = spawnSync("git", ["-C", fx.repo, "-c", "commit.gpgsign=false", ...a], { encoding: "utf8", timeout: 30000 });
@@ -305,7 +308,6 @@ test("C1: staging the deletion of a recorded test (detail complete) is stale, bl
   git("rm", "-q", "-f", "--", "tests/a.sh");
   assert.deepStrictEqual(fresh(fx, rec), { fresh: false, reason: "stale" });
   assert.deepStrictEqual(gate(fx, rec), { action: "block", reason: "stale-fingerprint" });
-  assert.deepStrictEqual(reopen(fx), { kind: "review-tests-reopened", detail: "write-code-stale" });
-  assert.strictEqual(stepOf(fx.sid, "review_tests").status, "pending");
+  assertNotReopened(fx, "deletion");
 });
 caseEnd();

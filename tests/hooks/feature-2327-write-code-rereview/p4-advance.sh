@@ -39,29 +39,29 @@ rr_state adv1 "$ADV_RT"
 adv_run adv1 "$ADV_STALE_N" "$ADV_STALE_N" "$TMPDIR_BASE/adv1.err" >/dev/null
 ADV1_VIEW="$(rr_view adv1)"
 check_contains "A1a: write_code complete" '"wc_status":"complete"' "$ADV1_VIEW"
-check_contains "A1b: review_tests reopened as write-code-stale" '"rt_status":"pending","rt_reopen":"write-code-stale"' "$ADV1_VIEW"
-check_contains "A1c: review_scope_manifest kept, run_tests untouched" '"rt_manifest":"kept","run_tests":"pending"' "$ADV1_VIEW"
+check_contains "A1b: stale → review_tests stays complete, no reopen_reason (#2929)" '"rt_status":"complete","rt_reopen":null' "$ADV1_VIEW"
+check_contains "A1c: review_scope_manifest kept, run_tests untouched, review_delta_due once" '"rt_manifest":"kept","run_tests":"pending","rt_delta_due":1' "$ADV1_VIEW"
 check_contains "A1d: write_code_scope_manifest = staged set at completion" "\"tests/new.sh\"" "$ADV1_VIEW"
-check_contains "A1e: stderr notice = formatReviewTestsReopenNotice" "$ADV_NOTICE" "$(cat "$TMPDIR_BASE/adv1.err" 2>/dev/null)"
+check_not_contains "A1e: no reopen notice on stderr" "$ADV_NOTICE" "$(cat "$TMPDIR_BASE/adv1.err" 2>/dev/null)"
 
-# A2: --next still emits the notice and routes to review-tests
+# A2: --next records the delta due as well and does not reopen
 rr_state adv2 "$ADV_RT"
 ADV2_OUT="$(adv_run adv2 "$ADV_STALE_N" "$ADV_STALE_N" "$TMPDIR_BASE/adv2.err" --next)"
-check_contains "A2a: --next does not suppress the notice" "$ADV_NOTICE" "$(cat "$TMPDIR_BASE/adv2.err" 2>/dev/null)"
+check_not_contains "A2a: --next emits no reopen notice" "$ADV_NOTICE" "$(cat "$TMPDIR_BASE/adv2.err" 2>/dev/null)"
 check_contains "A2b: --next ACTION=invoke" "ACTION=invoke" "$ADV2_OUT"
-check_contains "A2c: --next NEXT_SKILL=review-tests" "NEXT_SKILL=review-tests" "$ADV2_OUT"
+check_contains "A2c: --next leaves review_tests complete with review_delta_due" '"rt_status":"complete","rt_reopen":null' "$(rr_view adv2)"
 
 # A3: C2 — CLAUDE_PROJECT_DIR points at a repo matching the record; cwd is stale.
 # The trusted repo is the real cwd, so review_tests still reopens as stale.
 rr_state adv3 "$ADV_RT"
 adv_run adv3 "$ADV_STALE_N" "$ADV_FRESH_N" "$TMPDIR_BASE/adv3.err" >/dev/null
-check_contains "A3: forged CLAUDE_PROJECT_DIR ignored; cwd stale → reopened" '"rt_status":"pending","rt_reopen":"write-code-stale"' "$(rr_view adv3)"
+check_contains "A3: forged CLAUDE_PROJECT_DIR ignored; cwd stale → delta due" '"rt_delta_due":1' "$(rr_view adv3)"
 
 # A3b: cwd = main worktree (matches the record) → falls back to the recorded
 # session worktree (stale), so review_tests still reopens as stale.
 rr_state adv3b "$ADV_RT" "" "$ADV_STALE_N"
 adv_run adv3b "$ADV_MAIN_N" "$ADV_MAIN_N" "$TMPDIR_BASE/adv3b.err" >/dev/null
-check_contains "A3b: main-worktree cwd → session worktree → reopened" '"rt_status":"pending","rt_reopen":"write-code-stale"' "$(rr_view adv3b)"
+check_contains "A3b: main-worktree cwd → session worktree → delta due" '"rt_delta_due":1' "$(rr_view adv3b)"
 
 # A4: staged set equals the record → no reopen, write_code still records its manifest
 rr_state adv4 "$ADV_RT"

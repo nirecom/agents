@@ -3,9 +3,11 @@
 // fresh: rebase (v) and an unreadable head object (v-b), committing the reviewed content (vi), deletions (vii), a write_code change after a
 // commit (viii), the unchanged detectMergeIncoming (ix), a v2 record, and the origin default-ref resolver.
 const assert = require("node:assert");
+const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "..", "..", "..");
+const { reopenReviewTestsAfterWriteCode } = require(path.join(ROOT, "hooks", "workflow-state", "review-tests-reopen.js"));
 const { seedManifest } = require(path.join(ROOT, "tests", "lib", "review-scope-fixture.js"));
 const { appendEvents } = require(path.join(ROOT, "hooks", "workflow-state", "state-io", "events.js"));
 const INHERIT = { origin: "session-inherit", provenance: "backfilled" };
@@ -13,7 +15,18 @@ const INHERIT = { origin: "session-inherit", provenance: "backfilled" };
 module.exports = function register(h) {
   const { caseBegin, caseEnd, test, world, body, gate, reopen, assertStale, mergeIncoming, incomingList, INCOMING, mergeMain } = h;
   const SKIP = { action: "skip" };
-  const REOPENED = { kind: "review-tests-reopened", detail: "write-code-stale" };
+  // #2929 Step 13: a stale / missing scope after write_code records review_delta_due once and leaves
+  // review_tests complete with no step_reentry; only an unavailable scope keeps the reopen.
+  const rawEvents = (fx) => JSON.parse(fs.readFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${fx.sid}.json`), "utf8")).events || [];
+  const assertDeltaDue = (fx, label) => {
+    const res = reopen(fx);
+    assert.notStrictEqual(res.kind, "review-tests-reopened", `${label}: no reopen (${JSON.stringify(res)})`);
+    assert.strictEqual(fx.stepStatus("review_tests"), "complete", `${label}: review_tests stays complete`);
+    const evs = rawEvents(fx).filter((e) => e && e.step === "review_tests");
+    assert.strictEqual(evs.filter((e) => e.kind === "step_reentry").length, 0, `${label}: no step_reentry`);
+    assert.strictEqual(evs.filter((e) => e.kind === "review_delta_due" || e.key === "review_delta_due").length, 1,
+      `${label}: review_delta_due recorded once`);
+  };
 
   caseBegin("rebase-head-not-ancestor", "hooks/workflow-gate/review-tests-evidence.js");
   test("(v) a rebase leaves a recorded head that is no ancestor: stale with recorded-head-not-ancestor, select full", () => {
@@ -31,14 +44,15 @@ module.exports = function register(h) {
     assert.match(JSON.stringify(g), /recorded-head-not-ancestor/, "the block names the detail");
     const s = fx.select();
     assert.strictEqual(s.status, 0, s.stderr);
+    // #3193 D2/D3, unchanged by #2929 (its Step 10 diff base is the assemble's, not RT-2's scope):
+    // a recorded head that is no ancestor reviews the record side's scope in full.
     assert.deepStrictEqual([s.scope, s.reason], ["full", "no-record"], s.stdout);
-    assert.deepStrictEqual(reopen(fx), REOPENED, "write_code reopens review_tests after the rebase");
-    assert.strictEqual(fx.stepStatus("review_tests"), "pending");
+    assertDeltaDue(fx, "after the rebase");
   });
   caseEnd();
 
   caseBegin("unreadable-head-object-not-ancestor", "hooks/workflow-gate/review-tests-evidence.js");
-  test("(v-b) a recorded head with no object in the repo: stale with recorded-head-not-ancestor, and write_code reopens", () => {
+  test("(v-b) a recorded head with no object in the repo: stale with recorded-head-not-ancestor, review_delta_due", () => {
     const fx = world(h.TMP);
     fx.change("tests/a.sh", body("reviewed"));
     const r = fx.record();
@@ -47,13 +61,27 @@ module.exports = function register(h) {
     appendEvents(fx.sid, [{ kind: "step_annotation", step: "review_tests", key: "review_scope_manifest", value: bogus, ...INHERIT }], INHERIT);
     const g = assertStale(fx, bogus, "unreadable head");
     assert.match(JSON.stringify(g), /recorded-head-not-ancestor/, "the block names the detail");
-    assert.deepStrictEqual(reopen(fx), REOPENED);
+    assertDeltaDue(fx, "unreadable head");
+  });
+  caseEnd();
+
+  caseBegin("unavailable-scope-keeps-reopen", "hooks/workflow-state/review-tests-reopen.js");
+  test("(v-c) a scope that cannot be computed (no repo) still reopens review_tests with write-code-unavailable", () => {
+    const fx = world(h.TMP);
+    fx.change("tests/a.sh", body("reviewed"));
+    fx.record();
+    const nogit = path.join(h.TMP, `nogit-${fx.sid}`);
+    fs.mkdirSync(nogit, { recursive: true });
+    const res = reopenReviewTestsAfterWriteCode(fx.sid, nogit, "sentinel");
+    assert.deepStrictEqual(res, { kind: "review-tests-reopened", detail: "write-code-unavailable" });
     assert.strictEqual(fx.stepStatus("review_tests"), "pending");
+    const due = rawEvents(fx).filter((e) => e && (e.kind === "review_delta_due" || e.key === "review_delta_due"));
+    assert.strictEqual(due.length, 0, "no review_delta_due on unavailable");
   });
   caseEnd();
 
   caseBegin("reviewed-content-committed-stays-match", "hooks/workflow-gate/review-tests-evidence.js");
-  test("(vi) committing the reviewed content stays match; select is full explicit-rereview with nothing deleted", () => {
+  test("(vi) committing the reviewed content stays match; select is unchanged no-change with nothing deleted (#2929)", () => {
     const fx = world(h.TMP);
     fx.change("tests/a.sh", body("reviewed"));
     const r = fx.record();
@@ -64,7 +92,7 @@ module.exports = function register(h) {
     assert.deepStrictEqual(reopen(fx), {});
     const s = fx.select();
     assert.strictEqual(s.status, 0, s.stderr);
-    assert.deepStrictEqual([s.scope, s.reason, s.deleted], ["full", "explicit-rereview", []], s.stdout);
+    assert.deepStrictEqual([s.scope, s.reason, s.deleted], ["unchanged", "no-change", []], s.stdout);
   });
   caseEnd();
 
@@ -89,7 +117,7 @@ module.exports = function register(h) {
   caseEnd();
 
   caseBegin("write-code-change-after-commit", "hooks/workflow-gate/review-tests-evidence.js");
-  test("(viii) after a commit, one changed test reopens review_tests and select reviews only that test", () => {
+  test("(viii) after a commit, one changed test records review_delta_due and select reviews only that test", () => {
     const fx = world(h.TMP);
     fx.change("tests/a.sh", body("reviewed a"));
     fx.change("tests/b.sh", body("reviewed b"));
@@ -97,8 +125,7 @@ module.exports = function register(h) {
     fx.git("commit", "-q", "-m", "reviewed");
     assert.strictEqual(r.rec.head, r.at, JSON.stringify(r.rec));
     fx.change("tests/b.sh", body("write_code change"));
-    assert.deepStrictEqual(reopen(fx), { kind: "review-tests-reopened", detail: "write-code-stale" });
-    assert.strictEqual(fx.stepStatus("review_tests"), "pending");
+    assertDeltaDue(fx, "write_code change");
     const s = fx.select();
     assert.strictEqual(s.status, 0, s.stderr);
     assert.deepStrictEqual(s.review, ["tests/b.sh"], s.stdout);

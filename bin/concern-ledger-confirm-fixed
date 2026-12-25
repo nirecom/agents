@@ -4,7 +4,7 @@
 # uncommitted diff for a code/test review, the plan artifact for a plan review) and closes each one
 # codex answers RESOLVED. Use it after an exit 6/9 instead of rejecting a fixed HIGH concern.
 # Exit: 0 every named ID resolved, 1 some stayed open, 2 usage / invalid or ineligible ID / no target,
-# 3 codex failed (nothing changed), 5 library load failure.
+# 3 codex failed, or its answer is void because it could not read the files (nothing changed), 5 library load failure.
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,11 +14,14 @@ if ! . "$SELF_DIR/lib/concern-ledger.sh"; then
 fi
 # shellcheck source=bin/lib/concern-ledger/confirm-fixed.sh
 . "$SELF_DIR/lib/concern-ledger/confirm-fixed.sh" || exit 5
+# shellcheck source=bin/lib/codex-reviewer.sh
+. "$SELF_DIR/lib/codex-reviewer.sh" || { printf 'concern-ledger-confirm-fixed: failed to load codex-reviewer.sh\n' >&2; exit 5; }
 # shellcheck source=bin/lib/codex-review-loop/boundary-journal.sh
 . "$SELF_DIR/lib/codex-review-loop/boundary-journal.sh" 2>/dev/null \
     || printf 'concern-ledger-confirm-fixed: boundary-journal.sh not loaded; closes are not journaled\n' >&2
 
 usage() { printf 'usage: concern-ledger-confirm-fixed --format F --session S --ids C<N>[,C<N>...]\n' >&2; exit 2; }
+refuse() { printf 'concern-ledger-confirm-fixed: %s; nothing changed\n' "$1" >&2; exit 3; }
 
 FORMAT=""; SID=""; IDS=""; HAVE_IDS=0
 while [ $# -gt 0 ]; do
@@ -50,19 +53,20 @@ done
 cl_cf_check_ids "$LEDGER" "${ID_LIST[@]}" || exit 2
 
 WORK="$(mktemp -d)" || exit 2
-trap 'rm -rf "$WORK"' EXIT
-{ cl_cf_prompt "$LEDGER" "${ID_LIST[@]}" && cl_cf_target "$FORMAT" "$SID"; } > "$WORK/prompt.txt" || exit 2
+trap 'rm -rf "$WORK"; cxr_cleanup' EXIT
+{ cl_cf_prompt "$LEDGER" "${ID_LIST[@]}" && cl_cf_target "$FORMAT" "$SID"; } > "$WORK/body.txt" || exit 2
 
-CODEX_RC=0
-if command -v timeout >/dev/null 2>&1; then
-    timeout "${CODEX_TIMEOUT_SECS:-600}" codex exec --sandbox read-only --skip-git-repo-check - \
-        < "$WORK/prompt.txt" > "$WORK/reply.txt" 2>"$WORK/codex.err" || CODEX_RC=$?
-else
-    codex exec --sandbox read-only --skip-git-repo-check - < "$WORK/prompt.txt" > "$WORK/reply.txt" 2>"$WORK/codex.err" || CODEX_RC=$?
-fi
-if [ "$CODEX_RC" -ne 0 ]; then
-    printf 'concern-ledger-confirm-fixed: codex exited %s; nothing changed\n' "$CODEX_RC" >&2
+cxr_prepare || refuse "$CXR_REASON"
+{ printf '%s' "$CXR_PROMPT_NOTE" && cat "$WORK/body.txt"; } > "$WORK/prompt.txt" || exit 2
+
+CXR_RC=0
+cxr_exec "$WORK/prompt.txt" "$WORK/reply.txt" "$WORK/codex.err" || CXR_RC=$?
+if [ "$CXR_RC" -eq 1 ]; then
     tail -n 5 "$WORK/codex.err" >&2 2>/dev/null
-    exit 3
+    refuse "codex exited $CXR_EXIT"
 fi
+[ "$CXR_RC" -eq 0 ] || refuse "$CXR_REASON"
+printf '%s\n' "$CXR_SCOPE_LINES" >&2
+# A file the read rules keep back leaves the answer without its evidence.
+[ -z "$CXR_UNSAFE" ] || refuse "the reviewer was not allowed to read: $CXR_UNSAFE"
 cl_cf_apply "$LEDGER" "$WORK/reply.txt" "${ID_LIST[@]}"

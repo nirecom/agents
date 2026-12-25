@@ -36,6 +36,10 @@ mkdir -p "$CLEAN_CFG"
 export AGENTS_MAIN_ROOT="$CLEAN_CFG"
 # shellcheck source=../../lib/script-checkout-fixture.sh
 source "$AGENTS_ROOT/tests/lib/script-checkout-fixture.sh"
+# These suites do not look at the reviewer's file reads; the mock codex prints no MCP lines.
+# shellcheck source=../../lib/codex-reviewer-fixture.sh
+. "$AGENTS_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 # #2814: review-code-codex reads these from its own script checkout and fails closed without them,
 # so every copied checkout that must reach a PERFORMED review carries them too.
 RCC_REVIEW_CRITERIA_PATHS=(skills/_shared/review-criteria.md skills/_shared/severity.md)

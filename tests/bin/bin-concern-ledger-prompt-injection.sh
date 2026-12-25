@@ -34,6 +34,9 @@ FAIL=0
 # shellcheck source=./lib/xfail.sh
 . "$AGENTS_ROOT/tests/lib/xfail.sh"
 . "$AGENTS_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$AGENTS_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 

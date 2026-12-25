@@ -134,7 +134,7 @@ parse_round2_cnref() {
 # draft (--input), the loop budget flags, the ledger whenever one exists, and every
 # context file. The ref-kind sibling is rk_build_args. Caller globals: ARGS
 # DRAFT FORMAT SID CONTROL_DIR CAP TRADEOFFS ROUND LEDGER
-# CONTEXT_OUT EXTRA_CTX CORE_PRINCIPLES REPO_ROOT_ARG CODEX_MCP_FS CLASS_MEMBERS.
+# CONTEXT_OUT EXTRA_CTX CORE_PRINCIPLES REPO_ROOT_ARG CLASS_MEMBERS.
 path_build_args() {
   local ctx
   ARGS=(
@@ -157,12 +157,8 @@ path_build_args() {
     [[ -f "$ctx" && -s "$ctx" ]] && ARGS+=(--context "$ctx")
   done
   ARGS+=(--context "$CORE_PRINCIPLES")
-  # --repo-root is the MCP filesystem sandbox (suppressed when CODEX_MCP_FS=off);
-  # --project-root is the NFR lookup root and is forwarded regardless.
-  if [[ "${CODEX_MCP_FS:-}" != "off" ]] && [[ -n "$REPO_ROOT_ARG" ]]; then
-    ARGS+=(--repo-root "$REPO_ROOT_ARG")
-  fi
-  [[ -n "$REPO_ROOT_ARG" ]] && ARGS+=(--project-root "$REPO_ROOT_ARG")
+  # --repo-root is what the reviewer may read through MCP; --project-root is the NFR lookup root.
+  [[ -n "$REPO_ROOT_ARG" ]] && ARGS+=(--repo-root "$REPO_ROOT_ARG" --project-root "$REPO_ROOT_ARG")
 }
 
 # path_verdict — extract the reviewer's verdict from its begin/end-codex-output

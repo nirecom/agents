@@ -55,7 +55,7 @@ usage: concern-ledger <subcommand> [options]
   journal         --session S --format F --round N --producer P --reviewer codex|cc-fallback
                   --rows concern|marker|all --from-report FILE [--criteria-hash H]
                   [--boundary-version v<N>] [--buffer B]
-  journal-flush   --session S --format F --buffer B --rc 0-9
+  journal-flush   --session S --format F --buffer B --rc 0-255
   close-on-approve --plans-dir D --session-id S --format F [--downgraded-medium N]
   apply-accepts | max-id --plans-dir D --session-id S --format F
 EOF
@@ -151,10 +151,12 @@ validate_journal() {
     [ -f "$REPORT" ] || { printf 'concern-ledger: --from-report does not exist: %s\n' "$REPORT" >&2; exit 2; }
 }
 
-# validate_flush — journal-flush: a one-digit wrapper exit code and a buffer to flush.
+# validate_flush — journal-flush: a wrapper exit code (0-255) and a buffer to flush.
 validate_flush() {
     need "$SID" --session; need "$FORMAT" --format; need "$BUFFER" --buffer
-    [[ "$FLUSH_RC" =~ ^[0-9]$ ]] || { printf 'concern-ledger: --rc must be one digit 0-9 (got: %s)\n' "$FLUSH_RC" >&2; exit 2; }
+    if [[ ! "$FLUSH_RC" =~ ^(0|[1-9][0-9]{0,2})$ ]] || [ "$FLUSH_RC" -gt 255 ]; then
+        printf 'concern-ledger: --rc must be an exit code 0-255 (got: %s)\n' "$FLUSH_RC" >&2; exit 2
+    fi
     _cl_reject_bad_tokens journal-flush "$FORMAT" || exit 2
 }
 

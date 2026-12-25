@@ -19,7 +19,7 @@ LIB_TIMEOUT="$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-timeout.sh"
 LIB_CORE="$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-core.sh"
 SRC_PLAN="$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex"
 SRC_SURVEY="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
-SOURCES=("$LIB_TIMEOUT" "$LIB_CORE" "$SRC_PLAN" "$SRC_SURVEY")
+SOURCES=("$LIB_TIMEOUT" "$LIB_CORE" "$SRC_PLAN" "$SRC_SURVEY" "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-reviewer.sh")
 
 # Fixture isolation (rules/test/fixture-isolation.md): never resolve the live
 # session, and never let a child read the developer's real config .env.
@@ -172,7 +172,7 @@ assert_eq "F1b: no get-config-var + process env 4321 falls back to the process e
     "4321" "$(PATH="$ROOT/stub" CODEX_TIMEOUT_SECS=4321 "$BASH_BIN" -c 'source "$0"; codex_timeout_resolve' "$LIB_ALONE")"
 
 # ---------------------------------------------------------------------------
-# G1 (CPR-SSOT): across the four sources, the default numeric literal appears in
+# G1 (CPR-SSOT): across the five sources, the default numeric literal appears in
 #     executable code exactly once — on the CODEX_TIMEOUT_SECS_DEFAULT= line —
 #     and no reintroduced 300 (or any other timeout literal) sits at a call site.
 # ---------------------------------------------------------------------------
@@ -237,18 +237,20 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# G4: review-plan-codex's timeout invocation goes through codex_timeout_resolve.
+# G4: the shared reviewer launch resolves its timeout through codex_timeout_resolve,
+#     and review-plan-codex keeps no launch of its own beside it. The value that
+#     arrives is observed in tests/bin/codex-reviewer-launch.sh.
 # ---------------------------------------------------------------------------
 run_G4() {
     local problems=""
-    awk '!/^[[:space:]]*#/ && /CODEX_TIMEOUT_SECS_RESOLVED="\$\(codex_timeout_resolve\)"/' "$SRC_PLAN" |
-        grep -q . || problems="$problems [no CODEX_TIMEOUT_SECS_RESOLVED=\$(codex_timeout_resolve)]"
-    awk '!/^[[:space:]]*#/ && /^timeout "\$CODEX_TIMEOUT_SECS_RESOLVED"/' "$SRC_PLAN" |
-        grep -q . || problems="$problems [timeout is not invoked with the resolved value]"
+    awk '!/^[[:space:]]*#/ && /codex_timeout_resolve/' "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-reviewer.sh" 2>/dev/null |
+        grep -q . || problems="$problems [codex-reviewer.sh does not call codex_timeout_resolve]"
+    awk '!/^[[:space:]]*#/ && /^[[:space:]]*timeout[[:space:]]/' "$SRC_PLAN" |
+        grep -q . && problems="$problems [review-plan-codex still starts codex by itself]"
     if [ -z "$problems" ]; then
-        pass "G4: review-plan-codex resolves through codex_timeout_resolve and passes it to timeout"
+        pass "G4: the plan reviewer starts codex only through the shared launch and its resolved timeout"
     else
-        fail "G4: review-plan-codex call site wrong;$problems"
+        fail "G4: reviewer launch wiring wrong;$problems"
     fi
 }
 run_G4
@@ -277,7 +279,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# G6: all four sources are syntactically valid bash.
+# G6: all five sources are syntactically valid bash.
 # ---------------------------------------------------------------------------
 run_G6() {
     local f problems=""
@@ -285,7 +287,7 @@ run_G6() {
         "$BASH_BIN" -n "$f" 2>/dev/null || problems="$problems [$(basename "$f")]"
     done
     if [ -z "$problems" ]; then
-        pass "G6: all four codex-timeout sources pass bash -n"
+        pass "G6: all five codex-timeout sources pass bash -n"
     else
         fail "G6: bash -n failed for;$problems"
     fi

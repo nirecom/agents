@@ -86,16 +86,25 @@ function staleReviewSession(tag) {
   return { sid, repo };
 }
 
+// #2929 Step 13: a stale scope at a completion gate records review_delta_due and keeps review_tests complete.
+const deltaDue = (sid) => (JSON.parse(fs.readFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${sid}.json`), "utf8")).events || [])
+  .filter((e) => e && e.step === "review_tests" && (e.kind === "review_delta_due" || e.key === "review_delta_due")).length;
+const assertDeltaDue = (sid, res, label) => {
+  assert.notStrictEqual((res || {}).kind, "review-tests-reopened", `${label}: no reopen (${JSON.stringify(res)})`);
+  assert.strictEqual(recorded(sid, "review_tests").status, "complete", `${label}: review_tests stays complete`);
+  assert.strictEqual(deltaDue(sid), 1, `${label}: review_delta_due recorded once`);
+};
+
 caseBegin("reopen-gates", "hooks/workflow-state/review-tests-reopen.js");
-test("on a stale review scope the mark gate reopens review_tests; the reset and recorded-verdict gates do not", () => {
+test("on a stale review scope the mark gate records review_delta_due; the reset and recorded-verdict gates do not", () => {
   const { reopenReviewTestsAfterWriteCode } = require(path.join(ROOT, "hooks", "workflow-state", "review-tests-reopen.js"));
   const { sid, repo } = staleReviewSession("reopen");
   assert.deepStrictEqual(reopenReviewTestsAfterWriteCode(sid, repo, "reset"), {});
   assert.deepStrictEqual(reopenReviewTestsAfterWriteCode(sid, repo, "recorded-verdict"), {});
   assert.strictEqual(recorded(sid, "review_tests").status, "complete", "reset / recorded-verdict left review_tests complete");
-  // Control: the same fixture is reopenable, so the two {} above are the gate's verdict, not the fixture's.
-  assert.deepStrictEqual(reopenReviewTestsAfterWriteCode(sid, repo, "mark"), { kind: "review-tests-reopened", detail: "write-code-stale" });
-  assert.strictEqual(recorded(sid, "review_tests").status, "pending", "the mark gate reopened review_tests");
+  assert.strictEqual(deltaDue(sid), 0, "reset / recorded-verdict record no review_delta_due");
+  // Control: the same fixture is stale, so the two {} above are the gate's verdict, not the fixture's.
+  assertDeltaDue(sid, reopenReviewTestsAfterWriteCode(sid, repo, "mark"), "the mark gate");
 });
 
 test("a recorded-verdict skip never completes write_code nor reopens review_tests", () => {
@@ -143,7 +152,7 @@ const reviewTestsIo = () => require(path.join(ROOT, "hooks", "workflow-state", "
 const reopenOf = () => require(path.join(ROOT, "hooks", "workflow-state", "review-tests-reopen.js")).reopenReviewTestsAfterWriteCode;
 
 caseBegin("reopen-recorded-head-changed-under-the-lock", "hooks/workflow-state/review-tests-reopen.js");
-test("#3193 D2: a recorded head that changed between the outside-lock read and decide reopens as stale", () => {
+test("#3193 D2: a recorded head that changed between the outside-lock read and decide reads as stale (review_delta_due)", () => {
   const control = committedReviewSession("lock-ctl");
   assert.deepStrictEqual(reopenOf()(control.sid, control.repo, "mark"), {}, "control: the record at h0 is fresh after the commit");
   const fx = committedReviewSession("lock-swap");
@@ -166,19 +175,18 @@ test("#3193 D2: a recorded head that changed between the outside-lock read and d
   }
   assert.strictEqual(swapped, fx.h1, "premise: the in-lock decide runs on a record whose head moved from h0 to h1");
   assert.notStrictEqual(fx.h0, fx.h1, "premise: h0 and h1 differ");
-  assert.deepStrictEqual(res, { kind: "review-tests-reopened", detail: "write-code-stale" });
-  assert.strictEqual(recorded(fx.sid, "review_tests").status, "pending");
+  assertDeltaDue(fx.sid, res, "head moved under the lock");
 });
 caseEnd();
 
 caseBegin("write-code-snapshot-has-no-deleted-marker", "hooks/workflow-state/review-tests-reopen.js");
-test("#3193 D2: a recorded test removed from the index reopens review_tests; write_code_scope_manifest holds no \"-\"", () => {
+test("#3193 D2: a recorded test removed from the index is stale (review_delta_due); write_code_scope_manifest holds no \"-\"", () => {
   const fx = committedReviewSession("wc-del");
   fx.git("rm", "-q", "--", "tests/x.sh");
   const ev = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-evidence.js"));
   const cur = ev.computeReviewScopeManifest(fx.repo, { sessionId: fx.sid, baseHead: fx.h0 });
   assert.strictEqual(((cur && cur.files) || {})["tests/x.sh"], "-", `premise: the verify side holds "-" for the removed test: ${JSON.stringify(cur)}`);
-  assert.deepStrictEqual(reopenOf()(fx.sid, fx.repo, "mark"), { kind: "review-tests-reopened", detail: "write-code-stale" });
+  assertDeltaDue(fx.sid, reopenOf()(fx.sid, fx.repo, "mark"), "removed test");
   let wc = recorded(fx.sid, "write_code").write_code_scope_manifest;
   if (typeof wc === "string") wc = JSON.parse(wc);
   assert.ok(wc && wc.v === 1 && wc.files && typeof wc.files === "object", `a v1 snapshot is recorded: ${JSON.stringify(wc)}`);

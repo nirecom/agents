@@ -452,7 +452,7 @@ rm -f "$ARGS_CAPTURE"
     --format detail-plan --session-id loopB2 --plans-dir "$LOOP_PLANS" \
     --draft-file "$LOOP_DRAFT" --cap 3 \
     --accepted-tradeoffs "$LOOP_TRADEOFFS" --repo-root "$REPO_LOOP" >/dev/null 2>&1) || true
-assert_eq "T2223H-loop-mcp-off-project-root-value" "$REPO_LOOP" \
+assert_eq "T2223H-loop-retired-setting-project-root-value" "$REPO_LOOP" \
     "$(arg_after "$ARGS_CAPTURE" "--project-root")"
 
 # End-to-end: a shim that execs the REAL review-plan-codex, so the mock codex

@@ -3,10 +3,22 @@
 # codex reviewer pass and the path-kind CC-fallback pass (#2478, CPR-SSOT). Sourced by
 # bin/run-codex-review-loop; reads/writes its caller-scope round and ledger globals.
 
+# _plp_restate_open — add the ledger's still-open rows to $DELTA_SRC. An extra delta answers in the round 1
+# form and names no earlier ID, so without this the reduce would read their absence as resolved.
+_plp_restate_open() {
+  [[ -f "$LEDGER" ]] || return 0
+  local id sev state text
+  while IFS='|' read -r id sev state _ _ _ _ _ _ _ text; do
+    [[ "$id" =~ ^C[0-9]+$ && "$state" == "open" ]] || continue
+    printf '%s. [%s] %s\n' "${id#C}" "$sev" "$text" >> "$DELTA_SRC" || return 1
+  done < "$LEDGER"
+}
+
 # path_ledger_pass <producer> — parse the round's concerns from $TMP_OUT, stage them under
 # <producer>, reduce, and dispatch the verdict into FINAL_EXIT. `exit` ends the process.
 path_ledger_pass() {
-  local producer="$1"
+  local producer="$1" admit_new=0
+  [[ "$INPUT_KIND" == "path" && "${BL_ROW_SCOPE:-}" == "extra-delta" ]] && admit_new=1
   # Checked before the reduce commits the round: a missing verdict engine halts while
   # REDUCE_COMMITTED is still false, so the counter rolls back instead of leaving a record gap.
   require_verdict_bin
@@ -17,12 +29,15 @@ path_ledger_pass() {
   if [[ "$INPUT_KIND" == "path" ]]; then
     # A record-derived round >= 2 with no ledger (legacy rows, #3143 S10) leaves the reviewer's
     # C<N> references nothing to name: escalate rather than judge (an explicit round was refused).
-    if [[ "$ROUND" != "1" && ! -f "$LEDGER" ]]; then
+    if [[ "$ROUND" != "1" && ! -f "$LEDGER" ]] && (( admit_new == 0 )); then
       # shellcheck disable=SC2034  # printed by vs_emit
       VS_DIAG="run-codex-review-loop: round ${ROUND} has no concern ledger to carry; escalating"
       vs_emit 2
     fi
-    if [[ "$ROUND" == "1" ]]; then
+    if (( admit_new == 1 )); then
+      parse_round1_numbered
+      _plp_restate_open || die "cannot restate the open concerns of: $LEDGER"
+    elif [[ "$ROUND" == "1" ]]; then
       parse_round1_numbered
     else
       parse_round2_cnref
@@ -51,7 +66,7 @@ path_ledger_pass() {
     exit 4
   fi
   REDUCE_RC=0
-  TALLY="$(ledger_cli reduce --round "$ROUND" 2>/dev/null)" || REDUCE_RC=$?
+  TALLY="$(CL_ADMIT_NEW="$admit_new" ledger_cli reduce --round "$ROUND" 2>/dev/null)" || REDUCE_RC=$?
   rm -f "$DELTA_SRC"
   if (( REDUCE_RC != 0 )) || [[ -z "$TALLY" ]] || [[ ! -f "$LEDGER" ]]; then
     echo "run-codex-review-loop: round ${ROUND} could not be folded into the ledger (reduce rc=${REDUCE_RC}); refusing to judge it from the previous round's tally" >&2

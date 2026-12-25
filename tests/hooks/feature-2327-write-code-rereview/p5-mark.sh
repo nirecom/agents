@@ -29,14 +29,14 @@ mark_run() {
   (cd "$2" && run_with_timeout node "$NEXT_STEP_N" --session "$1" --mark write_code 2>"$3" >/dev/null) || true
 }
 
-# M1: stale session worktree → reopened, notice on stderr
+# M1: stale session worktree → review_delta_due, no reopen (#2929 Step 13)
 rr_state mk1rere "$MARK_RT" "" "$MARK_STALE_N"
 mark_run mk1rere "$MARK_STALE_N" "$TMPDIR_BASE/mk1.err"
 MK1_VIEW="$(rr_view mk1rere)"
 check_contains "M1a: --mark sets write_code complete" '"wc_status":"complete"' "$MK1_VIEW"
-check_contains "M1b: --mark reopens review_tests as write-code-stale" '"rt_status":"pending","rt_reopen":"write-code-stale"' "$MK1_VIEW"
-check_contains "M1c: review_scope_manifest kept, run_tests untouched" '"rt_manifest":"kept","run_tests":"pending"' "$MK1_VIEW"
-check_contains "M1d: stderr notice = formatReviewTestsReopenNotice" "$(rr_notice review-tests-reopened write-code-stale)" "$(cat "$TMPDIR_BASE/mk1.err" 2>/dev/null)"
+check_contains "M1b: --mark leaves review_tests complete, no reopen_reason" '"rt_status":"complete","rt_reopen":null' "$MK1_VIEW"
+check_contains "M1c: review_scope_manifest kept, run_tests untouched, review_delta_due once" '"rt_manifest":"kept","run_tests":"pending","rt_delta_due":1' "$MK1_VIEW"
+check_not_contains "M1d: no stale reopen notice on stderr" "$(rr_notice review-tests-reopened write-code-stale)" "$(cat "$TMPDIR_BASE/mk1.err" 2>/dev/null)"
 
 # M2: session worktree matches the record → no reopen, no notice
 rr_state mk2rere "$MARK_RT" "" "$MARK_SAME_N"

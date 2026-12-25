@@ -5,7 +5,7 @@
 // #3275 commit 3: the codex review loop's exit -> action table becomes data, a CLI and a generated doc table.
 // The fixture (feature-3275-codex-review-loop-actions/*.md) is the pre-#3275 Markdown, copied verbatim.
 // Assumed API - print-codex-review-loop-actions: --markdown-table prints the Quick reference table
-// (header, separator, 9 rows), --escalation-table the "Escalation by format" table; else exit 2.
+// (header, separator, 9 rows + #2929's rows 11 and 12), --escalation-table the "Escalation by format" table; else exit 2.
 // codex-review-loop-actions.js exports rawFileName(format, sessionId, round) -> RAW_FILE basename.
 // next-action CLI: see the header of the "next-action" cases below.
 
@@ -76,9 +76,20 @@ function controlDir(files) {
 const next = (stage, exit, dir) =>
   run(NEXT, ["--format", STAGES[stage], "--stage", stage, "--exit", String(exit), "--control-dir", dir || controlDir()]);
 
+// #2929 adds Quick reference rows 11 (BASELINE_FAILED) and 12 (OVER_LIMIT); their wording is the
+// implementation's, so the pre-#3275 rows are compared with those two rows taken out.
+const NEW_2929_EXITS = ["11", "12"];
+const exitCell = (row) => (row.match(/^\| *(\d+) *\|/) || [])[1];
+const withoutNewRows = (rows) => rows.filter((r) => !NEW_2929_EXITS.includes(exitCell(r)));
+const assertNewRows = (rows, label) => {
+  for (const e of NEW_2929_EXITS) assert.ok(rows.some((r) => exitCell(r) === e), `${label} lacks the exit ${e} row`);
+};
+
 caseBegin("fixture-matches-pre-change-doc", "skills/_shared/codex-review-loop.md");
-test("the fixture is the Quick reference table of codex-review-loop.md", () => {
-  assert.deepStrictEqual(docTable(LOOP_MD, "| Exit | Name | Orchestrator action |"), fixture("quick-reference.md"));
+test("the fixture is the Quick reference table of codex-review-loop.md (plus the #2929 rows 11 and 12)", () => {
+  const doc = docTable(LOOP_MD, "| Exit | Name | Orchestrator action |");
+  assert.deepStrictEqual(withoutNewRows(doc), fixture("quick-reference.md"));
+  assertNewRows(doc, "codex-review-loop.md");
 });
 test("the fixture is the Escalation by format table of exit-codes.md", () => {
   const head = fixture("escalation-by-format.md")[0];
@@ -87,10 +98,11 @@ test("the fixture is the Escalation by format table of exit-codes.md", () => {
 caseEnd();
 
 caseBegin("data-rows-match-fixture", "bin/print-codex-review-loop-actions");
-test("--markdown-table renders the Quick reference rows 1:1", () => {
+test("--markdown-table renders the Quick reference rows 1:1, plus the #2929 rows 11 and 12", () => {
   const r = printTable("--markdown-table");
   assert.strictEqual(r.rc, 0, r.err);
-  assert.deepStrictEqual(lines(r.out), fixture("quick-reference.md"));
+  assert.deepStrictEqual(withoutNewRows(lines(r.out)), fixture("quick-reference.md"));
+  assertNewRows(lines(r.out), "--markdown-table");
 });
 test("--escalation-table renders the Escalation by format rows 1:1", () => {
   const r = printTable("--escalation-table");
@@ -233,6 +245,39 @@ test("exit 10 is a HALT row of stage review-tests only", () => {
     const r = next(stage, 10);
     assert.strictEqual(r.rc, 2, `${stage} exit 10 must be an unknown row`);
     assert.doesNotMatch(r.out, /^ACTION=/m);
+  }
+});
+caseEnd();
+
+// #2929 Step 5 / 8: exit 11 (BASELINE_FAILED) is HALT on every stage, never falls back, and separates
+// "record unreadable -> downstream reset" from "write failed -> remove the cause, rerun"; exit 12
+// (OVER_LIMIT) is a known row on every stage that does not fall back either.
+caseBegin("next-action-exit11-12-every-stage", "bin/lib/codex-review-loop-actions.js");
+test("exit 11: HALT without fallback, naming both the reset recovery and the rerun recovery", () => {
+  for (const stage of Object.keys(STAGES)) {
+    const r = next(stage, 11);
+    assert.strictEqual(r.rc, 0, `${stage} exit 11: rc ${r.rc} ${r.err}`);
+    assert.match(r.out, HALT, `${stage}: ${r.out}`);
+    assert.ok(!runLines(r.out).some((l) => /--fallback-brief|run-fallback-review\.sh/.test(l)), `${stage}: ${r.out}`);
+    assert.match(r.out, /reset/i, `${stage} exit 11 names the downstream reset: ${r.out}`);
+    assert.match(r.out, /re-?run/i, `${stage} exit 11 names the rerun: ${r.out}`);
+  }
+});
+test("exit 12: HALT with nothing to run, offering the accept sentinel of the stage's own step", () => {
+  const ACCEPT = {
+    "review-tests": ["review-tests-warnings", "review_tests"],
+    "review-code-security": ["review-residual", "review_security"],
+    "review-plan-security": ["review-residual", "detail"],
+    "make-outline-plan": ["review-residual", "outline"],
+    "make-detail-plan": ["review-residual", "detail"],
+  };
+  for (const stage of Object.keys(STAGES)) {
+    const r = next(stage, 12);
+    assert.strictEqual(r.rc, 0, `${stage} exit 12: rc ${r.rc} ${r.err}`);
+    assert.match(r.out, HALT, `${stage}: ${r.out}`);
+    assert.deepStrictEqual(runLines(r.out), [], `${stage}: ${r.out}`);
+    assert.ok(ACCEPT[stage], `${stage}: no expected accept sentinel in this table`);
+    assert.ok(r.out.includes(acceptSentinelHint(...ACCEPT[stage])), `${stage}: ${r.out}`);
   }
 });
 caseEnd();

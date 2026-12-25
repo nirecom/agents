@@ -113,12 +113,16 @@ settle_round_counter() {
   release_round_lock
 }
 
-# round_cap_precheck — exit 2 (ESCALATE) before any reviewer runs when ROUND > CAP:
-# the record already holds CAP rounds and there is no extension round (#3143 S10).
+# round_cap_precheck — exit 2 (ESCALATE) before any reviewer runs when the next cap round > CAP:
+# the record already holds CAP rounds and there is no extension round (#3143 S10). The cap round
+# leaves out extra-delta rounds (RR_CAP_ROUNDS, #2929 Step 7); an extra-delta round skips the check.
 round_cap_precheck() {
   [[ "$CAP" =~ ^[1-9][0-9]*$ ]] || die "--cap must be a positive integer (got: $CAP)"
-  (( ROUND > CAP )) || return 0
-  echo "## Codex Review: FAILED — round cap reached (round ${ROUND} > cap ${CAP})" >&2
+  [[ "${BL_ROW_SCOPE:-}" == "extra-delta" ]] && return 0
+  local cap_round="$ROUND"
+  [[ "${RR_CAP_ROUNDS:-}" =~ ^[0-9]+$ ]] && cap_round=$(( RR_CAP_ROUNDS + 1 ))
+  (( cap_round > CAP )) || return 0
+  echo "## Codex Review: FAILED — round cap reached (round ${cap_round} > cap ${CAP})" >&2
   echo "run-codex-review-loop: round cap reached; no reviewer was started and nothing was recorded" >&2
   exit 2
 }

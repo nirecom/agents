@@ -200,9 +200,11 @@ Four skills use **Codex as the review reviewer**: `make-outline-plan`, `make-det
 review). Each drives a generator (planner) against Codex as an independent critic.
 
 **Provider selection:** When Codex is authenticated and reachable, Codex is the reviewer.
-When it is unavailable (not installed, not authenticated, or unreachable — signalled by
-exit 3), the skill falls back to a Claude Code reviewer subagent for the same review. The
-result format is identical either way, so the calling skill is agnostic to which provider ran.
+When it is unavailable (not installed, not authenticated, or unreachable), or could not read
+what the review needs, the loop signals exit 3 and the skill falls back to a Claude Code
+reviewer subagent for the same review. The result format is identical either way, so the
+calling skill is agnostic to which provider ran. How Codex reads the repository, and when a
+review is void: [claude-code/codex-reviewer-reading.md](claude-code/codex-reviewer-reading.md).
 
 **Shared invocation path:** All four skills share the same call chain. Only the thin
 per-skill wrapper differs (it selects the `--format` and the draft file to review); the loop
@@ -211,7 +213,8 @@ control, verdict parsing, and Codex CLI invocation are common code:
 ```
 per-skill wrapper (skills/*/scripts/run-codex-review-loop.sh)
    └→ bin/run-codex-review-loop   ← shared: loop control, verdict parsing, exit codes
-        └→ bin/review-plan-codex   ← shared: the actual Codex CLI invocation
+        └→ bin/review-plan-codex   ← shared: prompt assembly and result handling
+             └→ bin/lib/codex-reviewer.sh   ← shared: the actual Codex CLI invocation
 ```
 
 Adding a new review format is therefore an allowlist + prompt-body change in the two shared

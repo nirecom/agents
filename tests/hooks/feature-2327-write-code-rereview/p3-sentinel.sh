@@ -24,9 +24,9 @@ SE_SID="serere"
 rr_state "$SE_SID" "$(rr_rt "$SE_REPO" "$SE_OID")"
 
 SENTINEL_CMD='echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"'
-# Neutral process cwd + no CLAUDE_PROJECT_DIR: the fixture repo is reachable
-# only through the payload's top-level cwd, never through the runner's checkout.
-SE_NEUTRAL_N="$(np "$TMPDIR_BASE")"
+# No CLAUDE_PROJECT_DIR; the hook runs inside the fixture repo, since #3145 refuses a write_code
+# completion outside a repo (a neutral cwd left write_code pending). Never the runner's checkout.
+SE_NEUTRAL_N="$SE_REPO_N"
 SE_OUT="$(SE_SID="$SE_SID" SE_REPO_N="$SE_REPO_N" SE_NEUTRAL_N="$SE_NEUTRAL_N" run_with_timeout node - <<'JS' 2>&1
 const { execSync } = require("child_process");
 const path = require("path");
@@ -54,12 +54,12 @@ check_not_contains "SE1: sentinel completes without crash" "Error:" "$SE_OUT"
 
 SE_STATE="$(rr_view "$SE_SID")"
 check_contains "SE2: write_code is complete after sentinel" '"wc_status":"complete"' "$SE_STATE"
-check_contains "SE3: review_tests reopened as write-code-stale" '"rt_status":"pending","rt_reopen":"write-code-stale"' "$SE_STATE"
-check_contains "SE4: review_scope_manifest kept, run_tests untouched" '"rt_manifest":"kept","run_tests":"pending"' "$SE_STATE"
+check_contains "SE3: stale → review_tests stays complete, no reopen_reason (#2929)" '"rt_status":"complete","rt_reopen":null' "$SE_STATE"
+check_contains "SE4: review_scope_manifest kept, run_tests untouched, review_delta_due once" '"rt_manifest":"kept","run_tests":"pending","rt_delta_due":1' "$SE_STATE"
 check_contains "SE5: write_code_scope_manifest = staged set at completion" "\"tests/impl.sh\":\"$SE_IMPL_OID\"" "$SE_STATE"
 
-# SE6: notice text in mark hook output equals formatReviewTestsReopenNotice output
-check_contains "SE6: mark hook message contains formatReviewTestsReopenNotice output" "$(rr_notice review-tests-reopened write-code-stale)" "$SE_OUT"
+# SE6: no reopen notice (formatReviewTestsReopenNotice of a stale reopen) in the mark hook output
+check_not_contains "SE6: mark hook message has no stale reopen notice" "$(rr_notice review-tests-reopened write-code-stale)" "$SE_OUT"
 
 # SE7: idempotent — write_code already complete and the staged set differs from
 # the record (would be stale), yet the sentinel does not re-fire the reopen.
