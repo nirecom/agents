@@ -63,3 +63,32 @@ test("judgeXfail: a reproduced FAIL with an absolute-path case name ledgers (fil
   assert.deepEqual(ledger().validate(r.entries), { ok: true, errors: [] });
 });
 caseEnd();
+
+const OK = "tests/ok.sh";
+const OTHER = "tests/other.sh";
+const flaky = (p, over) => S.entry(Object.assign({ path: p, state: "flaky", flaky: "2" }, over));
+const rowsOf = (r) => r.entries.map((e) => [e.path, e.case, e.state, e.flaky].join(" ")).sort();
+const judge = (over) => S.lib("judge-xfail").judgeXfail(Object.assign({ node: "local", newRange: "1111aaaa2222..3333bbbb4444" }, over,
+  { run: Object.assign({ fail: [], xfail: [], xpass: [], timeout: [], unrunnable: [], pass: [], skip: [], hits: [] }, over.run) }));
+
+caseBegin("judge-xfail-due-drops-flaky-rows-only", "bin/lib/audit-test-debt/judge-xfail.js");
+test("judgeXfail: a due path loses its flaky rows; its pinned row and another path's flaky row stay", () => {
+  const ledgerRows = [flaky(OK), S.entry({ path: OK, case: "pinned-case", flaky: "0" }), flaky(OTHER)];
+  const r = judge({ ledger: ledgerRows, due: new Set([OK]), run: { pass: [OK, OTHER] } });
+  assert.deepEqual(rowsOf(r), [`${OK} pinned-case pinned 0`, `${OTHER} (file) flaky 2`]);
+});
+caseEnd();
+
+caseBegin("judge-xfail-without-due-keeps-flaky", "bin/lib/audit-test-debt/judge-xfail.js");
+test("judgeXfail: without due a PASS keeps the flaky row", () => {
+  assert.deepEqual(rowsOf(judge({ ledger: [flaky(OK)], run: { pass: [OK] } })), [`${OK} (file) flaky 2`]);
+});
+caseEnd();
+
+caseBegin("judge-xfail-due-path-failing-again-is-flaky", "bin/lib/audit-test-debt/judge-xfail.js");
+test("judgeXfail: a due path whose FAIL is not reproduced in this run still has a flaky row", () => {
+  const r = judge({ ledger: [flaky(OK)], due: new Set([OK]), run: { fail: [{ path: OK, exit: 1 }] },
+    rerun: { [OK]: { exit: 0, resDir: S.tmpDir("passed") } } });
+  assert.deepEqual(r.entries.map((e) => [e.path, e.case, e.state]), [[OK, "(file)", "flaky"]]);
+});
+caseEnd();

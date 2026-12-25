@@ -17,13 +17,7 @@ ERRORS=0
 fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); }
 pass() { echo "PASS: $1"; }
 
-run_with_timeout() {
-    if command -v timeout >/dev/null 2>&1; then
-        timeout 120 "$@"
-    else
-        perl -e 'alarm 120; exec @ARGV' -- "$@"
-    fi
-}
+run_with_timeout() { if command -v timeout >/dev/null 2>&1; then timeout 120 "$@"; else perl -e 'alarm 120; exec @ARGV' -- "$@"; fi; }
 
 if [[ ! -f "$DETAIL_WRAPPER" ]]; then
     echo "SKIP: $DETAIL_WRAPPER does not exist"
@@ -122,6 +116,14 @@ for _f in "$DETAIL_WRAPPER" "$OUTLINE_WRAPPER"; do
     cp "$AGENTS_WORKTREE/$_f" "$MOCK/$_f"
 done
 
+# #2929: the wrapper passes its cwd's repository as --repo-root and the loop writes the review
+# baseline (objects, refs) there, so every wrapper runs from this fixture repo, never the checkout.
+FX_REPO="$TMPROOT_673/repo"
+harness_git_init "${FX_REPO:?}"
+printf 'init\n' > "$FX_REPO/README.md"
+git -C "${FX_REPO:?}" add README.md
+git -C "${FX_REPO:?}" -c user.email=test@example.com -c user.name=Test -c commit.gpgsign=false commit -q -m init
+
 ENV_SEQ=0
 mk_env() {
     ENV_SEQ=$((ENV_SEQ + 1))
@@ -167,8 +169,9 @@ seed_drafts() {
 # invoke_detail <sid> → prints the wrapper's exit code
 invoke_detail() {
     local rc=0
-    SESSION_ID="$1" PLANS_DIR="$PLANS" \
-        run_with_timeout bash "$MOCK/${DETAIL_WRAPPER#"$AGENTS_WORKTREE/"}" >/dev/null 2>"$PLANS/.wrapper-err.txt" || rc=$?
+    # #2929: the author edits the draft before each round; an unedited draft is `unchanged` (no reviewer).
+    ( cd "$FX_REPO" || exit 1; printf 'edit\n' >> "$PLANS/$1-detail.md"; SESSION_ID="$1" PLANS_DIR="$PLANS" \
+        run_with_timeout bash "$MOCK/${DETAIL_WRAPPER#"$AGENTS_WORKTREE/"}" >/dev/null 2>"$PLANS/.wrapper-err.txt" ) || rc=$?
     echo "$rc"
 }
 
@@ -303,8 +306,8 @@ case_begin "counter-address-per-format" "bin/run-codex-review-loop"
 
     if [[ -f "$OUTLINE_WRAPPER" ]]; then
         set_body mysid "MISSING_ALTERNATIVE: a third approach was never considered" "1. [HIGH] $CONCERN"
-        SESSION_ID="mysid" PLANS_DIR="$PLANS" \
-            run_with_timeout bash "$MOCK/${OUTLINE_WRAPPER#"$AGENTS_WORKTREE/"}" >/dev/null 2>&1 || true
+        ( cd "$FX_REPO" || exit 1; SESSION_ID="mysid" PLANS_DIR="$PLANS" \
+            run_with_timeout bash "$MOCK/${OUTLINE_WRAPPER#"$AGENTS_WORKTREE/"}" >/dev/null 2>&1 ) || true
         OEXPECTED="$WORKFLOW_STATE_DIR/mysid.control/outline-plan-round-number.txt"
         DVAL="$(counter_value "$EXPECTED")"
         if [[ -f "$OEXPECTED" || "$DVAL" == "1" ]]; then

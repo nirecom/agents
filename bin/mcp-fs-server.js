@@ -1,156 +1,126 @@
 #!/usr/bin/env node
 'use strict';
+// bin/mcp-fs-server.js — the MCP stdio server a codex reviewer reads one repository through (#2929 Step 20).
+// This file is the RPC exchange and the tool list; bin/lib/mcp-fs-server/ holds the tools and the access rule.
+// Error codes: -32000 refused (a denied name, outside the root, an unknown tool, a bad argument), -32001 the target cannot be
+// returned (missing, too large, binary), -32603 a failure of the server or of its read record.
 
-const fs   = require('node:fs');
-const path = require('node:path');
 const readline = require('node:readline');
+const { resolveRoot, statTarget, readTarget } = require('./lib/mcp-fs-server/access');
+const { searchText } = require('./lib/mcp-fs-server/search');
+const { served, unserved, appendRecords } = require('./lib/mcp-fs-server/read-log');
 
-const REPO_ROOT = process.env.REPO_ROOT;
-if (!REPO_ROOT) {
+if (!process.env.REPO_ROOT) {
   process.stderr.write('REPO_ROOT not set\n');
   process.exit(2);
 }
+const ROOT = resolveRoot(process.env.REPO_ROOT);
 
-const REPO_ROOT_REAL = fs.realpathSync(REPO_ROOT);
+const REFUSED = -32000;
+const NOT_RETURNED = -32001;
+const FAILED = -32603;
+const CODE_OF = { denied: REFUSED, missing: NOT_RETURNED, 'too-large': NOT_RETURNED, binary: NOT_RETURNED, unreadable: FAILED };
 
-// Credential/sensitive-file blocklist
-const BLOCKED_NAMES = new Set([
-  'WORKTREE_NOTES.md',
-  '.netrc', '.npmrc', '.pypirc', '.gitconfig',
-  '.private-info-blocklist', '.private-info-allowlist',
-]);
-const BLOCKED_EXT = new Set([
-  '.key', '.pem', '.p12', '.pfx', '.crt', '.cer', '.der',
-  '.keystore', '.jks', '.gpg', '.asc', '.ppk', '.kdbx',
-]);
-const BLOCKED_DOTENV = /^\.env(\..+)?$/;
-// SSH private key basenames (allow .pub)
-const BLOCKED_SSH_KEY = /^id_(rsa|dsa|ecdsa|ed25519|xmss)$/;
-// Directories whose entire subtree is blocked
-const BLOCKED_DIR_PREFIXES = ['.git', '.ssh'];
-
-const MAX_FILE_BYTES = 5 * 1024 * 1024;  // 5 MB defensive cap (MEDIUM-4)
-const BINARY_PROBE_BYTES = 8192;         // binary scan window in bytes
 const MCP_FS_DEBUG = process.env.MCP_FS_DEBUG === '1';
 function dbg(msg) { if (MCP_FS_DEBUG) process.stderr.write('[mcp-fs] ' + msg + '\n'); }
 
-function isBlocked(relPath) {
-  const parts = relPath.split(path.sep);
-  // Block entire .git/ and .ssh/ subtrees
-  if (BLOCKED_DIR_PREFIXES.includes(parts[0])) return true;
-  const base = parts[parts.length - 1];
-  if (BLOCKED_DOTENV.test(base)) return true;
-  if (BLOCKED_NAMES.has(base)) return true;
-  if (BLOCKED_SSH_KEY.test(base)) return true;
-  if (BLOCKED_EXT.has(path.extname(base).toLowerCase())) return true;
-  return false;
+// A tool returns { text, records? } or { error: { code, message }, records? }.
+const refused = (message) => ({ error: { code: REFUSED, message } });
+
+function notReturned({ status, rel, message }) {
+  const code = CODE_OF[status];
+  return { error: { code, message }, records: code === NOT_RETURNED ? [unserved(rel, 'target', status)] : [] };
 }
 
-function isBinary(buf) {
-  // Scan first 8 KB for null bytes
-  const sample = buf.slice(0, 8192);
-  for (let i = 0; i < sample.length; i++) {
-    if (sample[i] === 0) return true;
-  }
-  return false;
+function readFile(args) {
+  if (typeof args.path !== 'string' || args.path === '') return refused('path argument required');
+  const target = statTarget(ROOT, args.path);
+  const read = target.status === 'ok' ? readTarget(target) : target;
+  if (read.status !== 'ok') return notReturned(read);
+  dbg('serve: ' + args.path);
+  return { text: read.bytes.toString('utf8'), records: [served(read.rel, read.bytes)] };
 }
 
-function deny(id, message) {
-  dbg('deny: ' + message);
-  return { jsonrpc: '2.0', id, error: { code: -32000, message } };
+function search(args) {
+  const found = searchText(ROOT, args);
+  if (found.status !== 'ok') return notReturned(found);
+  return { text: found.text, records: found.unread.map(({ rel, reason }) => unserved(rel, 'search', reason)) };
 }
 
-function ok(id, content) {
-  return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: content }] } };
-}
-
-function handleReadFile(id, args) {
-  const filePath = (args && args.path) ? String(args.path) : '';
-  if (!filePath) return deny(id, 'path argument required');
-
-  // Resolve absolute path: treat paths as relative to REPO_ROOT
-  const abs = path.isAbsolute(filePath)
-    ? filePath
-    : path.join(REPO_ROOT_REAL, filePath);
-
-  // Canonicalize to resolve any symlinks in the path components
-  let real;
-  try {
-    real = fs.realpathSync(abs);
-  } catch (_) {
-    // File doesn't exist or can't be resolved
-    return deny(id, `file not found: ${filePath}`);
-  }
-
-  // Boundary check — must be inside REPO_ROOT_REAL
-  const rel = path.relative(REPO_ROOT_REAL, real);
-  if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
-    return deny(id, 'path outside REPO_ROOT');
-  }
-
-  // Blocklist check
-  if (isBlocked(rel)) {
-    return deny(id, `file is blocked: ${path.basename(rel)}`);
-  }
-
-  // Must be a regular file (not a directory)
-  let stat;
-  try {
-    stat = fs.statSync(real);
-  } catch (_) {
-    return deny(id, `cannot stat: ${filePath}`);
-  }
-  if (!stat.isFile()) {
-    return deny(id, `not a regular file: ${filePath}`);
-  }
-
-  if (stat.size > MAX_FILE_BYTES) {
-    return deny(id, `file too large: ${stat.size} bytes (cap ${MAX_FILE_BYTES})`);
-  }
-
-  let fd;
-  try {
-    fd = fs.openSync(real, 'r');
-    const fstat = fs.fstatSync(fd);
-    const fileSize = fstat.size;
-    const probe = Buffer.alloc(BINARY_PROBE_BYTES);
-    const probeLen = fs.readSync(fd, probe, 0, BINARY_PROBE_BYTES, 0);
-    if (isBinary(probe.slice(0, probeLen))) {
-      return deny(id, `binary file not served: ${filePath}`);
-    }
-    const full = Buffer.alloc(fileSize);
-    probe.copy(full, 0, 0, probeLen);
-    if (fileSize > probeLen) {
-      fs.readSync(fd, full, probeLen, fileSize - probeLen, probeLen);
-    }
-    dbg('serve: ' + filePath);
-    return ok(id, full.toString('utf8'));
-  } catch (e) {
-    return deny(id, 'read error: ' + e.message);
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
-
-// List tools (MCP initialize / tools/list)
-function handleToolsList(id) {
-  return {
-    jsonrpc: '2.0',
-    id,
-    result: {
-      tools: [{
-        name: 'read_file',
-        description: 'Read a text file from the repository (REPO_ROOT-confined)',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: 'Repo-relative or absolute path' },
-          },
-          required: ['path'],
-        },
-      }],
+const TOOLS = [
+  {
+    name: 'read_file',
+    description: 'Read a text file from the repository (REPO_ROOT-confined)',
+    run: readFile,
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Repo-relative or absolute path' } },
+      required: ['path'],
     },
-  };
+  },
+  {
+    name: 'search_text',
+    description: 'Find a literal text (not a regular expression) in the repository, line by line; returns <path>:<line>: <text>',
+    run: search,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'The text to find, case-sensitive, within one line' },
+        path: { type: 'string', description: 'The directory or file to search; the whole repository when omitted' },
+      },
+      required: ['query'],
+    },
+  },
+];
+
+// Loaded only when on: off must touch neither the command nor the index.
+if (process.env.CODEGRAPH === 'on') {
+  const { codegraphExplore } = require('./lib/mcp-fs-server/codegraph');
+  TOOLS.push({
+    name: 'codegraph_explore',
+    description: 'Source, callers and call paths of the symbols a query names, from the index of the repository; the index can lag behind the files',
+    run: (args) => codegraphExplore(ROOT.real, args),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Symbol names, file names or a question (up to 1000 characters)' },
+        max_files: { type: 'integer', minimum: 1, maximum: 20, description: 'The most files to return source from' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  });
+}
+
+function callTool(params) {
+  const { name, arguments: args } = params || {};
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) return refused(`unknown tool: ${name}`);
+  try {
+    const reply = tool.run(args && typeof args === 'object' ? args : {});
+    try {
+      appendRecords(reply.records || []);
+    } catch {
+      return { error: { code: FAILED, message: 'the read record cannot be written' } };
+    }
+    return reply;
+  } catch {
+    return { error: { code: FAILED, message: `${name} failed` } };
+  }
+}
+
+function handleToolsCall(id, params) {
+  const { text, error } = callTool(params);
+  if (error) {
+    dbg('deny: ' + error.message);
+    return { jsonrpc: '2.0', id, error };
+  }
+  return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }] } };
+}
+
+function handleToolsList(id) {
+  const tools = TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  return { jsonrpc: '2.0', id, result: { tools } };
 }
 
 function handleInitialize(id) {
@@ -169,7 +139,7 @@ function dispatch(line) {
   let msg;
   try {
     msg = JSON.parse(line);
-  } catch (_) {
+  } catch {
     return { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } };
   }
   const { id, method, params } = msg;
@@ -180,13 +150,8 @@ function dispatch(line) {
       return null; // notification, no response
     case 'tools/list':
       return handleToolsList(id);
-    case 'tools/call': {
-      const toolName = params && params.name;
-      if (toolName === 'read_file') {
-        return handleReadFile(id, params && params.arguments);
-      }
-      return deny(id, `unknown tool: ${toolName}`);
-    }
+    case 'tools/call':
+      return handleToolsCall(id, params);
     default:
       return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };
   }

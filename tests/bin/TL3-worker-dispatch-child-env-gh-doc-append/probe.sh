@@ -1,6 +1,6 @@
 # Part of tests/bin/TL3-worker-dispatch-child-env-gh-doc-append.sh — sourced, not run.
-# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js
-# Tags: worker-dispatch, child-env, gh-cli, doc-append, real-environment, TL3, scope:common
+# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/anchor.js
+# Tags: worker-dispatch, child-env, gh-cli, doc-append, real-environment, TL3, scope:common, test-lang-exception:e2e
 # The node probe (unit / direct / dispatch modes) and the shell-side readers
 # that consume it. Sourced so the counters and fixtures above are shared
 # (rules/coding/file-split.md Pattern A).

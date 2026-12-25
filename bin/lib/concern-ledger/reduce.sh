@@ -142,8 +142,9 @@ cl_reduce() {
     done
 
     # --- closed admission: plan formats never mint an invented ID -------------
+    # CL_ADMIT_NEW=1 opens it for an extra delta, a review of an edit made after an approval (#2929).
     cl_read_v1_or_v2 "$inl" "$round" > "$tmpd/ledger.txt"
-    if [ "$(cl_admission "$fmt" "$round")" = "closed" ]; then
+    if [ "${CL_ADMIT_NEW:-0}" != "1" ] && [ "$(cl_admission "$fmt" "$round")" = "closed" ]; then
         local dropped="" keep="$tmpd/delta-keep.txt" ref kd
         local -A known_d=()
         for kd in "${CL_IDS[@]:-}"; do [ -n "${CL_E_DISCRIM[$kd]:-}" ] && known_d[${CL_E_DISCRIM[$kd]}]=1; done

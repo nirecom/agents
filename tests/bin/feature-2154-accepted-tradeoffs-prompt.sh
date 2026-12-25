@@ -12,6 +12,9 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 # shellcheck source=./feature-2154-accepted-tradeoffs-fallback/common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/feature-2154-accepted-tradeoffs-fallback/common.sh"
 # shellcheck source=./feature-2154-accepted-tradeoffs-fallback/mock-codex.sh
@@ -25,6 +28,11 @@ case_begin "layer-b-prompt-assembly" "bin/review-plan-codex"
 . "$CASE_DIR/prompt-delimiter-forgery.sh"
 # shellcheck source=./feature-2154-accepted-tradeoffs-fallback/prompt-guard-placement.sh
 . "$CASE_DIR/prompt-guard-placement.sh"
+case_end
+
+case_begin "delta-input-and-over-limit" "bin/review-plan-codex"
+# shellcheck source=./feature-2154-accepted-tradeoffs-fallback/delta-input.sh
+. "$CASE_DIR/delta-input.sh"
 case_end
 
 finish_results

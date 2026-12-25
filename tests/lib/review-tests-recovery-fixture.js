@@ -1,7 +1,7 @@
 "use strict";
 // tests/lib/review-tests-recovery-fixture.js
 // Shared WARNINGS_ACCEPTED recovery fixture of tests/hooks/feature-2664-review-tests-recovery.js and
-// tests/hooks/feature-2478-review-tests-refusal-reason.js. make() runs after harness isolate(): it builds
+// tests/hooks/feature-2478-review-tests-unreviewed-recovery.js (and feature-2929-unreviewed-over-limit.js). make() runs after harness isolate(): it builds
 // the temp tree, points AGENTS_MAIN_ROOT and the transcript dir at it, and returns the helpers.
 const assert = require("node:assert");
 const fs = require("node:fs");

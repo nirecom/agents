@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+"use strict";
+// bin/review-baseline — CLI of the reviewed version of each review format (#2929). Dispatch only:
+// the subcommands live in bin/lib/review-baseline/commands.js. Run with the repo as cwd (or --repo).
+// Exit: 0 ok, 2 usage, 11 BASELINE_FAILED (stderr names the recovery: a read failure is a downstream
+// reset, a write failure is remove-the-cause-and-rerun).
+const path = require("path");
+
+const SWITCHES = new Set(["from-sent", "over-limit", "hunks-only", "partial", "changed", "keep-changed"]);
+const NO_FORMAT = new Set(["clear"]);
+
+function parse(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--([a-z-]+)$/.exec(argv[i]);
+    if (!m) throw new Error(`unexpected argument: ${argv[i]}`);
+    if (SWITCHES.has(m[1])) { o[m[1]] = true; continue; }
+    if (argv[i + 1] === undefined) throw new Error(`--${m[1]} needs a value`);
+    o[m[1]] = argv[i + 1];
+    i += 1;
+  }
+  return o;
+}
+
+let commands;
+let BaselineError;
+try {
+  commands = require(path.join(__dirname, "lib", "review-baseline", "commands"));
+  ({ BaselineError } = require(path.join(__dirname, "lib", "review-baseline", "git")));
+} catch (e) {
+  process.stderr.write(`review-baseline: the modules cannot be loaded (${e.message}); remove the cause and rerun\n`);
+  process.exit(11);
+}
+
+const [sub, ...rest] = process.argv.slice(2);
+try {
+  const cmd = commands[sub];
+  if (!cmd) throw Object.assign(new Error(`usage: review-baseline <${Object.keys(commands).join("|")}> --session S --format F ...`), { usage: true });
+  let o;
+  try { o = parse(rest); } catch (e) { throw Object.assign(e, { usage: true }); }
+  if (!o.session) throw Object.assign(new Error("--session is required"), { usage: true });
+  if (!NO_FORMAT.has(sub) && !o.format) throw Object.assign(new Error("--format is required"), { usage: true });
+  const out = cmd(o);
+  if (out) process.stdout.write(`${out}\n`);
+} catch (e) {
+  const text = e.usage ? `review-baseline: ${e.message}` : `review-baseline: ${e.message}; remove the cause and rerun the review loop`;
+  process.stderr.write(`${e instanceof BaselineError ? e.message : text}\n`);
+  process.exit(e.usage ? 2 : 11);
+}

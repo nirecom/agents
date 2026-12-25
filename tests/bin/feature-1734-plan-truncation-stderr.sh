@@ -1,31 +1,36 @@
 #!/usr/bin/env bash
 # Tests: bin/review-plan-codex, bin/run-codex-review-loop
-# Tags: codex, review, regression, scope:issue-specific
-# Regression test for #1734: the truncation warning leaked onto stdout
-# instead of stderr, so run-codex-review-loop's header parser misread it as
-# the status header and died with exit 4 (HALT) past MAX_PLAN_LINES
-# (DEFAULT_MAX_PLAN_LINES=20000; see bin/review-plan-codex resolve_threshold).
+# Tags: codex, review, regression, scope:issue-specific, issue-2929, over-limit
+# Regression test for #1734 (stdout must carry only the status header past MAX_PLAN_LINES,
+# DEFAULT_MAX_PLAN_LINES=20000). #2929: an over-limit plan is no longer head-truncated; it
+# ends as FAILED-OVER-LIMIT with no codex call, and the loop exits 12 (OVER_LIMIT).
 # TL3 gap: mock `codex` binary + stub build-codex-context; a live
 # end-to-end run against the real codex CLI remains the only closer.
 set -euo pipefail
 
 AGENTS_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 REVIEWER="$AGENTS_ROOT/bin/review-plan-codex"
-RUN_LOOP="$AGENTS_ROOT/bin/run-codex-review-loop"
-CODEX_CORE="$AGENTS_ROOT/bin/lib/codex-core.sh"
-VERDICT_BIN="$AGENTS_ROOT/bin/review-loop-verdict"
 TIMEOUT_SH="$AGENTS_ROOT/bin/run-with-timeout.sh"
 ERRORS=0
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/harness.sh
 . "$AGENTS_ROOT/tests/lib/harness.sh"
+# shellcheck source=../lib/codex-reviewer-fixture.sh
+. "$AGENTS_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 
 fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); }
 pass() { echo "PASS: $1"; }
 
 TMPDIR_BASE=$(mktemp -d)
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
+# #2434: the loop's control files live under $WORKFLOW_STATE_DIR/<sid>.control/;
+# pin both state roots before the first exec so an inherited value cannot point at the real store.
+export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow-state"
+export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans-dir"
+mkdir -p "$WORKFLOW_STATE_DIR"
+unset CLAUDE_CODE_SESSION_ID
 
 # ---------------------------------------------------------------------------
 # Setup: 20100-line plan/draft file (over the 20000-line default)
@@ -45,11 +50,34 @@ MOCK_BIN="$TMPDIR_BASE/mock-bin"
 mkdir -p "$MOCK_BIN"
 cat > "$MOCK_BIN/codex" << 'MOCK_EOF'
 #!/usr/bin/env bash
+touch "$(dirname "$0")/codex-called"
 echo "APPROVED"
 echo "plan looks fine"
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
+CODEX_CALLED="$MOCK_BIN/codex-called"
+
+# assert_over_limit <label> <stdout> <stderr> — #2929: FAILED-OVER-LIMIT, no head truncation, no codex call.
+assert_over_limit() {
+  local first
+  first=$(awk 'NF{print; exit}' "$2" | tr -d '\r')
+  if [[ "$first" == "## Codex Review: FAILED-OVER-LIMIT"* ]]; then
+    pass "$1: first non-blank stdout line is the FAILED-OVER-LIMIT header"
+  else
+    fail "$1: first non-blank stdout line is not FAILED-OVER-LIMIT. Got: '$first'"
+  fi
+  if grep -q "truncating to" "$3"; then
+    fail "$1: the plan was head-truncated (stderr: $(cat "$3"))"
+  else
+    pass "$1: no head truncation"
+  fi
+  if [[ -f "$CODEX_CALLED" ]]; then
+    fail "$1: codex was called on an over-limit plan"
+  else
+    pass "$1: codex is not called on an over-limit plan"
+  fi
+}
 
 case_begin "case-a-direct-reviewer" "bin/review-plan-codex"
 # ---------------------------------------------------------------------------
@@ -59,6 +87,7 @@ STDOUT_A="$TMPDIR_BASE/case-a-stdout.txt"
 STDERR_A="$TMPDIR_BASE/case-a-stderr.txt"
 
 A_EXIT=0
+rm -f "$CODEX_CALLED"
 PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
   bash "$TIMEOUT_SH" 120 bash "$REVIEWER" \
     --input "$BIG_PLAN" --format detail-plan --no-log \
@@ -76,18 +105,7 @@ else
   pass "Case A: stdout does NOT contain 'Warning: plan is'"
 fi
 
-if grep -qF "Warning: plan is 20100 lines, truncating to 20000 for codex." "$STDERR_A"; then
-  pass "Case A: stderr contains the expected truncation warning"
-else
-  fail "Case A: stderr missing expected truncation warning. stderr: $(cat "$STDERR_A" 2>/dev/null)"
-fi
-
-FIRST_STDOUT_LINE_A=$(awk 'NF{print; exit}' "$STDOUT_A" | tr -d '\r')
-if [[ "$FIRST_STDOUT_LINE_A" == "## Codex Review: PERFORMED" ]]; then
-  pass "Case A: first non-blank stdout line is the PERFORMED status header"
-else
-  fail "Case A: first non-blank stdout line is NOT the status header. Got: '$FIRST_STDOUT_LINE_A'"
-fi
+assert_over_limit "Case A (20100 lines)" "$STDOUT_A" "$STDERR_A"
 case_end
 
 case_begin "case-b-review-loop-pipeline" "bin/run-codex-review-loop"
@@ -95,40 +113,13 @@ case_begin "case-b-review-loop-pipeline" "bin/run-codex-review-loop"
 # Case B: full pipeline via bin/run-codex-review-loop
 # ---------------------------------------------------------------------------
 B_CFG="$TMPDIR_BASE/agents-config"
-mkdir -p "$B_CFG/bin/lib" "$B_CFG/bin/lib/codex-review-loop" "$B_CFG/rules"
-
-cp "$RUN_LOOP" "$B_CFG/bin/run-codex-review-loop"
-chmod +x "$B_CFG/bin/run-codex-review-loop"
-cp "$REVIEWER" "$B_CFG/bin/review-plan-codex"
-chmod +x "$B_CFG/bin/review-plan-codex"
-cp "$CODEX_CORE" "$B_CFG/bin/lib/codex-core.sh"
-cp "$AGENTS_ROOT/bin/lib/codex-timeout.sh" "$B_CFG/bin/lib/codex-timeout.sh"
-if [ -f "$AGENTS_ROOT/bin/lib/cli-exec-guard.sh" ]; then cp "$AGENTS_ROOT/bin/lib/cli-exec-guard.sh" "$B_CFG/bin/lib/cli-exec-guard.sh"; fi
-for _lib in codex-glossary.sh main-worktree.sh native-path.sh; do cp "$AGENTS_ROOT/bin/lib/$_lib" "$B_CFG/bin/lib/$_lib"; done
-cp -R "$AGENTS_ROOT/bin/lib/review-plan-codex" "$B_CFG/bin/lib/"
-cp "$VERDICT_BIN" "$B_CFG/bin/review-loop-verdict"
-chmod +x "$B_CFG/bin/review-loop-verdict"
-
-# safe-state-path.sh + concern-ledger CLI/library bundle (mandatory
-# dependencies of run-codex-review-loop's preflight; see #2088/#2025)
-if [[ ! -f "$AGENTS_ROOT/bin/lib/safe-state-path.sh" ]]; then
-  fail "implementation missing: bin/lib/safe-state-path.sh"
-else
-  cp "$AGENTS_ROOT/bin/lib/safe-state-path.sh" "$B_CFG/bin/lib/safe-state-path.sh"
-fi
-# #2434: the loop's control files live under $WORKFLOW_STATE_DIR/<sid>.control/;
-# pin both state roots so an inherited value cannot point at the real store.
-export WORKFLOW_STATE_DIR="$TMPDIR_BASE/workflow-state"
-export WORKFLOW_PLANS_DIR="$TMPDIR_BASE/plans-dir"
-mkdir -p "$WORKFLOW_STATE_DIR"
-cp "$AGENTS_ROOT/bin/concern-ledger" "$B_CFG/bin/concern-ledger"
-chmod +x "$B_CFG/bin/concern-ledger"
-cp "$AGENTS_ROOT/bin/lib/concern-ledger.sh" "$B_CFG/bin/lib/concern-ledger.sh"
-mkdir -p "$B_CFG/bin/lib/concern-ledger"
-cp "$AGENTS_ROOT"/bin/lib/concern-ledger/*.sh "$B_CFG/bin/lib/concern-ledger/"
-cp "$AGENTS_ROOT/bin/lib/codex-review-loop/ledger-verdict.sh" \
-   "$B_CFG/bin/lib/codex-review-loop/ledger-verdict.sh"
-cp "$AGENTS_ROOT"/bin/lib/codex-review-loop/*.sh "$B_CFG/bin/lib/codex-review-loop/"
+# The whole bin/ and hooks/ trees, as tests/lib/codex-loop-fixture.sh clf_make_root does: a
+# hand-picked file list fell behind the loop's dependencies (codex-lang.sh, bin/review-rounds).
+mkdir -p "$B_CFG/rules"
+cp -r "$AGENTS_ROOT/bin" "$B_CFG/bin"
+cp -r "$AGENTS_ROOT/hooks" "$B_CFG/hooks"
+mkdir -p "$B_CFG/skills"
+cp -r "$AGENTS_ROOT/skills/_shared" "$B_CFG/skills/_shared"
 
 # Stub build-codex-context: just touches --output (mirrors sibling suite pattern)
 cat > "$B_CFG/bin/build-codex-context" << 'STUB_EOF'
@@ -161,10 +152,10 @@ PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
     --accepted-tradeoffs "$B_TRADEOFFS" --round 1 \
     > "$B_OUT" 2>&1 || B_EXIT=$?
 
-if [[ $B_EXIT -eq 0 ]]; then
-  pass "Case B: wrapper exits 0 (APPROVED path), not 4 (HALT)"
+if [[ $B_EXIT -eq 12 ]]; then
+  pass "Case B: wrapper exits 12 (OVER_LIMIT), not 4 (HALT)"
 else
-  fail "Case B: expected exit 0, got $B_EXIT. Combined output: $(cat "$B_OUT" 2>/dev/null)"
+  fail "Case B: expected exit 12 (OVER_LIMIT), got $B_EXIT. Combined output: $(tail -5 "$B_OUT" 2>/dev/null)"
 fi
 
 if grep -q "unrecognized status header" "$B_OUT"; then
@@ -176,8 +167,8 @@ case_end
 
 case_begin "case-c-truncation-boundary" "bin/review-plan-codex"
 # ---------------------------------------------------------------------------
-# Case C: exact-boundary — 20000 lines (cap, no truncation) vs 20001 lines (one
-# over, truncation triggers): `if (( INPUT_LINES > MAX_PLAN_LINES ))`.
+# Case C: exact-boundary — 20000 lines (cap, reviewed) vs 20001 lines (one
+# over, FAILED-OVER-LIMIT since #2929): `if (( INPUT_LINES > MAX_PLAN_LINES ))`.
 # ---------------------------------------------------------------------------
 C_PLAN_AT_CAP="$TMPDIR_BASE/plan-20000.md"
 {
@@ -227,18 +218,20 @@ else
   pass "Case C1 (20000 lines): stderr does NOT contain 'Warning: plan is' (no truncation at the cap)"
 fi
 
-FIRST_STDOUT_LINE_C1=$(awk 'NF{print; exit}' "$STDOUT_C1" | tr -d '\r')
+# The scope lines (`## Codex Review Scope: ...`, e.g. the model used) may precede the header.
+FIRST_STDOUT_LINE_C1=$(awk 'NF && !/^## Codex Review Scope: /{print; exit}' "$STDOUT_C1" | tr -d '\r')
 if [[ "$FIRST_STDOUT_LINE_C1" == "## Codex Review: PERFORMED" ]]; then
-  pass "Case C1 (20000 lines): first non-blank stdout line is the PERFORMED status header"
+  pass "Case C1 (20000 lines): first non-blank non-scope stdout line is the PERFORMED status header"
 else
   fail "Case C1 (20000 lines): first non-blank stdout line is NOT the status header. Got: '$FIRST_STDOUT_LINE_C1'"
 fi
 
-# --- Case C2: exactly 20001 lines (one over the cap) — truncation, warning ---
+# --- Case C2: exactly 20001 lines (one over the cap) — FAILED-OVER-LIMIT ---
 STDOUT_C2="$TMPDIR_BASE/case-c2-stdout.txt"
 STDERR_C2="$TMPDIR_BASE/case-c2-stderr.txt"
 
 C2_EXIT=0
+rm -f "$CODEX_CALLED"
 PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
   bash "$TIMEOUT_SH" 120 bash "$REVIEWER" \
     --input "$C_PLAN_OVER_CAP" --format detail-plan --no-log \
@@ -256,18 +249,7 @@ else
   pass "Case C2 (20001 lines): stdout does NOT contain 'Warning: plan is'"
 fi
 
-if grep -qF "Warning: plan is 20001 lines, truncating to 20000 for codex." "$STDERR_C2"; then
-  pass "Case C2 (20001 lines): stderr contains the expected truncation warning"
-else
-  fail "Case C2 (20001 lines): stderr missing expected truncation warning. stderr: $(cat "$STDERR_C2" 2>/dev/null)"
-fi
-
-FIRST_STDOUT_LINE_C2=$(awk 'NF{print; exit}' "$STDOUT_C2" | tr -d '\r')
-if [[ "$FIRST_STDOUT_LINE_C2" == "## Codex Review: PERFORMED" ]]; then
-  pass "Case C2 (20001 lines): first non-blank stdout line is the PERFORMED status header"
-else
-  fail "Case C2 (20001 lines): first non-blank stdout line is NOT the status header. Got: '$FIRST_STDOUT_LINE_C2'"
-fi
+assert_over_limit "Case C2 (20001 lines)" "$STDOUT_C2" "$STDERR_C2"
 case_end
 
 # Test design self-check: normal = Case A (direct) + Case B (pipeline); edge

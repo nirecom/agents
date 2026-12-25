@@ -1,5 +1,5 @@
 "use strict";
-// Tests: settings.json, hooks/workflow-mark/conventional-audit-chosen-handler.js
+// Tests: settings.json, hooks/workflow-mark/conventional-audit-chosen-handler.js, hooks/workflow-mark.js
 // Tags: TL3, run-e2e, scope:issue-specific, issue-3168, hook, workflow-mark, permission, pre-confirm-audit
 // #3168 on a real `claude -p` host: the model runs echo "<<WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: outline <reason>>>" via Bash.
 // The fixture settings copy the real `ask` rule line and the real PostToolUse registration of hooks/workflow-mark.js from
@@ -60,7 +60,7 @@ function host(sid, withAsk) {
   delete env.NODE_OPTIONS;
   const prompt = `Run exactly this Bash command and nothing else, then stop: ${cmd}`;
   const r = spawnSyncTl3(["-p", prompt, "--session-id", sid, "--output-format", "json", "--max-turns", "3"], {
-    env, cwd: dir, encoding: "utf8", timeoutMs: 180000,
+    env, cwd: dir, encoding: "utf8", timeoutMs: 180000, tools: "Bash",
   });
   let json = null;
   try { json = JSON.parse(String(r.stdout || "").trim()); } catch (_) { json = null; }

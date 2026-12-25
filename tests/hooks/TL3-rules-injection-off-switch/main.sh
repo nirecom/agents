@@ -36,6 +36,11 @@ for attempt in "project:$SID_G0P" "configdir:$SID_G0C" "home:$SID_G0H"; do
     strategy="${attempt%%:*}"; g0sid="${attempt##*:}"
     ril_prepare "$strategy" "$RIL_BASE/g0-$strategy" base || continue
     g0rc="$(ril_run_claude "$g0sid" "$RIL_WF" "$RIL_PLANS")"
+    # A launch that never ran says nothing about the strategy, with or without a receipt.
+    if tl3_launch_failed "$g0rc"; then
+        fail "G0. strategy '$strategy': the claude launch itself failed (rc=$g0rc)"
+        continue
+    fi
     if ril_entry_paths "$RIL_WF" "$g0sid" | grep -q 'probe-control-1.md'; then
         RIL_STRATEGY="$strategy"
         pass "G0. config-root substitution works via '$strategy' (nonce A1 receipt observed)"
@@ -92,7 +97,7 @@ if [ "$RIL_ABORT" -eq 1 ] && [ -n "$RIL_STRATEGY" ] && [ -d "$(ril_receipt_dir "
         export WORKFLOW_STATE_DIR="$(node_path "$RIL_WF")"
         export WORKFLOW_PLANS_DIR="$(node_path "$RIL_PLANS")"
         [ -n "$RIL_ENV_KIND" ] && export "$RIL_ENV_KIND=$RIL_ENV_VALUE"
-        tl3_claude --timeout 180 -- -p \
+        tl3_claude --timeout 180 --claude-md -- -p \
             "For each of $RIL_NONCE_A1 and $RIL_NONCE_B, answer whether that exact string is present in your context. Reply with exactly two words: the A1 answer then the B answer, each present or absent." \
             --session-id "7b1c0a10-0000-0000-0000-0000000000f1" \
             --dangerously-skip-permissions --output-format json 2>&1

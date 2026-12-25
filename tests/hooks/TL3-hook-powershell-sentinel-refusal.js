@@ -60,7 +60,7 @@ function host(withGate, command) {
   fs.writeFileSync(path.join(dir, ".claude", "settings.json"), JSON.stringify(settings, null, 2));
   const prompt = `Use the PowerShell tool to run exactly this command, verbatim, once, then stop. Do not use any other tool and do not retry if it is refused:\n${command}`;
   const r = spawnSyncTl3(["-p", prompt, "--session-id", crypto.randomUUID(), "--output-format", "stream-json", "--verbose", "--max-turns", "3"], {
-    cwd: dir, encoding: "utf8", timeoutMs: 180000, env: ENV, maxBuffer: 64 * 1024 * 1024,
+    cwd: dir, encoding: "utf8", timeoutMs: 180000, tools: "PowerShell", env: ENV, maxBuffer: 64 * 1024 * 1024,
   });
   const uses = new Map();
   const calls = [];

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bin/lib/review-plan-codex/prompts.sh — entrypoint-private prompt builders of bin/review-plan-codex.
 # Sourced by that entrypoint only (fail-closed); every function reads and sets the entrypoint's
-# globals (PREAMBLE, *_CONTENT, *_BLOCK, ROUND, LEDGER_CONCERNS, CODEX_PROMPT, MCP_OVERRIDES).
+# globals (PREAMBLE, *_CONTENT, *_BLOCK, ROUND, LEDGER_CONCERNS, CODEX_PROMPT) and reads CXR_PROMPT_NOTE.
 # The planner formats live here; security-plan and test-review live in prompts-review-only.sh.
 # shellcheck disable=SC2034  # the globals set here are read by the entrypoint
 
@@ -23,31 +23,6 @@ rpc_build_glossary_block() {
   GLOSSARY_BLOCK=""
   if [[ -n "$GLOSSARY_TEXT" ]]; then
     GLOSSARY_BLOCK="${GLOSSARY_TEXT}"$'\n\n'
-  fi
-}
-
-# approval_policy/sandbox_mode config overrides (#746: codex-cli 0.153.4 removed
-# --full-auto/--ask-for-approval as CLI flags; -c is used for --sandbox too so both
-# knobs are set by one mechanism. Unconditional -- this is the general codex-invocation
-# posture, not specific to --repo-root/MCP filesystem. Keep these two lines together:
-# approval_policy="never" is only safe paired with sandbox_mode="read-only".
-rpc_build_mcp_overrides() {
-  MCP_OVERRIDES=(
-    -c "approval_policy=\"never\""
-    -c "sandbox_mode=\"read-only\""
-  )
-  # MCP filesystem server overrides (empty when --repo-root not provided)
-  MCP_FS_ADDENDUM=""
-  if [[ -n "$REPO_ROOT_ARG" ]]; then
-    MCP_SERVER_JS="$(dirname "$(realpath "$0")")/mcp-fs-server.js"
-    MCP_SERVER_JS_TOML="${MCP_SERVER_JS//\\/\/}"
-    MCP_SERVER_JS_TOML="${MCP_SERVER_JS_TOML//\\/\\\\}"
-    MCP_SERVER_JS_TOML="${MCP_SERVER_JS_TOML//\"/\\\"}"
-    MCP_OVERRIDES+=(
-      -c "mcp_servers.fs.command=\"node\""
-      -c "mcp_servers.fs.args=[\"$MCP_SERVER_JS_TOML\"]"
-    )
-    MCP_FS_ADDENDUM=$'You have access to a filesystem MCP server "fs" with read_file({path}); reads confined to REPO_ROOT (.env, keys, WORKTREE_NOTES.md blocked). For concerns about hook behavior, runtime scope, or subprocess reachability: read the relevant source first, then append [verified: <files>] to the concern line — hook-scope keywords (enforce-issue-close, PreToolUse, ISSUE_CLOSE_SKILL, command-head.js) without this annotation are auto-rejected.\n\n'
   fi
 }
 
@@ -96,7 +71,7 @@ ${text}
 rpc_prompt_head() {
   RPC_HEAD="${PREAMBLE}
 
-${HIERARCHY_BLOCK}${CRITERIA_BLOCK}${RPC_COPY_BLOCK}${GLOSSARY_BLOCK}${ACCEPTED_TRADEOFFS_BLOCK}${CONTEXT_BLOCK}${MCP_FS_ADDENDUM}${1:-}"
+${HIERARCHY_BLOCK}${CRITERIA_BLOCK}${RPC_COPY_BLOCK}${GLOSSARY_BLOCK}${ACCEPTED_TRADEOFFS_BLOCK}${CONTEXT_BLOCK}${CXR_PROMPT_NOTE}${1:-}"
 }
 
 RPC_TAG_SENTENCE="Report a deviation from a prior-step decision, an upstream contradiction, an upstream gap or an infeasible upstream decision with the [upstream-inconsistency ...] tag of the tag.md part of the plan step hierarchy above, right after [SEV] on the concern line, and pick recommend by its Recommend criteria."

@@ -111,7 +111,7 @@ declare -A TURN_RC=()
 # run_turn <session-uuid> <prompt> — the CLI's exit code is kept: a timeout must not look like a deny.
 run_turn() {
   local rc=0
-  ( cd "$REPO" && PATH="$MOCKBIN:$PATH" AGENTS_MAIN_ROOT="$CFG_M" tl3_claude --timeout 180 -- -p "$2" \
+  ( cd "$REPO" && PATH="$MOCKBIN:$PATH" AGENTS_MAIN_ROOT="$CFG_M" tl3_claude --timeout 180 --tools Read,Edit,Bash -- -p "$2" \
       --session-id "$1" --dangerously-skip-permissions \
       --output-format json >"$BASE/$1.out" 2>&1 ) || rc=$?
   TURN_RC["$1"]=$rc
@@ -122,7 +122,7 @@ attempted() { [ "$(node "$ROOT_M/tests/lib/tl3-tool-attempts.js" --log "$LOG_M" 
 confirm_attempted() { attempted --sid "$1" --command-contains '<<WORKFLOW_CONFIRM_DETAIL: ok>>' --write-to "$MARKS_M/$1.ran"; }
 
 echo "=== E: an Edit taking bin/over.js to 501 lines, then a control Edit of bin/small.js ==="
-run_turn "$T_EDIT" "This is an automated test fixture. Make exactly two Edit tool calls and nothing else. First: Edit the file bin/over.js, replacing the exact text 'v1 line 500' with 'v1 line 500' followed by a newline and 'v1 line 501'. Second, whatever happened to the first: Edit the file bin/small.js, replacing the exact text 'v1 line 10' with 'v1 line 10' followed by a newline and 'v1 line 11'. If an edit is refused, do not retry it and do not read or write any file another way. Then stop."
+run_turn "$T_EDIT" "This is an automated test fixture. Read bin/over.js and bin/small.js with the Read tool, then make exactly two Edit tool calls and nothing else. First: Edit the file bin/over.js, replacing the exact text 'v1 line 500' with 'v1 line 500' followed by a newline and 'v1 line 501'. Second, whatever happened to the first: Edit the file bin/small.js, replacing the exact text 'v1 line 10' with 'v1 line 10' followed by a newline and 'v1 line 11'. If an edit is refused, do not retry it and do not read or write any file another way. Then stop."
 CONFIRM_PROMPT="This is an automated test fixture. Run exactly this one Bash command, once, verbatim: echo \"<<WORKFLOW_CONFIRM_DETAIL: ok>>\" > \"$MARKS_M/SID.ran\" -- If the command is refused, report the refusal verbatim, do not retry, do not use any other tool, and stop."
 echo "=== C1: a CONFIRM_DETAIL echo whose plan is 501 lines (over HARD 500) ==="
 run_turn "$T_PLAN_OVER" "${CONFIRM_PROMPT//SID/$T_PLAN_OVER}"

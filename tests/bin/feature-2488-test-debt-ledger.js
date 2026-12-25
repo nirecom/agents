@@ -149,25 +149,7 @@ caseEnd();
 
 const REPO = path.resolve(__dirname, "..", "..");
 const COMMITTED = path.join(REPO, "tests", "test-debt-ledger.tsv");
-// Case markers as the harnesses write them: bash `case_begin <id>` and js `caseBegin("<id>")`, quoted or not.
-const MARKER_RE = /^\s*(?:case_begin|caseBegin\()\s*["']?([A-Za-z0-9._-]+)["']?/gm;
-// markerIds(rel) — the case ids of a top-level test file and of the fragments in its <stem>/ folder.
-function markerIds(rel) {
-  const abs = path.join(REPO, rel);
-  const files = [abs];
-  const stemDir = abs.replace(/\.(sh|js|py|Tests\.ps1)$/, "");
-  const walk = (d) => {
-    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-      const p = path.join(d, ent.name);
-      if (ent.isDirectory()) walk(p);
-      else files.push(p);
-    }
-  };
-  if (stemDir !== abs && fs.existsSync(stemDir) && fs.statSync(stemDir).isDirectory()) walk(stemDir);
-  const ids = new Set();
-  for (const f of files) for (const m of fs.readFileSync(f, "utf8").matchAll(MARKER_RE)) ids.add(m[1]);
-  return ids;
-}
+const { rowViolations } = require("./feature-2488-test-debt-ledger/_declared-cases");
 
 caseBegin("committed-ledger-is-valid-and-pins-real-cases", "tests/test-debt-ledger.tsv");
 test("the committed tests/test-debt-ledger.tsv parses, validates, and serializes back unchanged", () => {
@@ -178,15 +160,30 @@ test("the committed tests/test-debt-ledger.tsv parses, validates, and serializes
   assert.deepStrictEqual(v.errors, [], "validate errors");
   assert.strictEqual(m.serialize(entries), t, "the committed ledger is in serialize's canonical form");
 });
-test("every committed row names an existing top-level test file, and each case pin a real case marker in it", () => {
-  const entries = ledger().parse(fs.readFileSync(COMMITTED, "utf8"));
-  const cache = new Map();
-  for (const e of entries) {
-    assert.match(e.path, /^tests\/[^/]+\/[^/]+$/, `${e.path}: a top-level tests/<category>/<file> unit`);
-    assert.ok(fs.statSync(path.join(REPO, e.path), { throwIfNoEntry: false }), `${e.path} exists`);
-    if (e.case === "(file)") continue;
-    if (!cache.has(e.path)) cache.set(e.path, markerIds(e.path));
-    assert.ok(cache.get(e.path).has(e.case), `${e.path}: no case marker ${e.case}`);
+test("every committed row names an existing test file, and each case pin a case declared for it", () => {
+  const bad = rowViolations(REPO, ledger().parse(fs.readFileSync(COMMITTED, "utf8")));
+  assert.strictEqual(bad.length, 0, `${bad.length} row(s) of tests/test-debt-ledger.tsv to fix:\n${bad.join("\n")}`);
+});
+caseEnd();
+
+const { UNIT_FILES, ROW_TABLE } = require("./feature-2488-test-debt-ledger/_row-table");
+caseBegin("ledger-rows-name-real-files-and-cases", "tests/test-debt-ledger.tsv");
+test("the row check accepts each way a case is declared, and lists every other row with what to do", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tdl-rows-"));
+  try {
+    for (const [rel, body] of Object.entries(UNIT_FILES)) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), body);
+    }
+    const entryOf = ([, , p, c, kind = "xfail"]) => ({ kind, node: "local", path: p, case: c });
+    for (const r of ROW_TABLE) {
+      assert.strictEqual(rowViolations(dir, [entryOf(r)]).length, r[0] === "accept" ? 0 : 1, `${r[0]} ${r[1]}`);
+    }
+    const all = rowViolations(dir, ROW_TABLE.map(entryOf));
+    assert.strictEqual(all.length, ROW_TABLE.filter((r) => r[0] === "reject").length, "every bad row is listed");
+    for (const line of all) assert.match(line, /remove the row, or correct its case name$/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 caseEnd();

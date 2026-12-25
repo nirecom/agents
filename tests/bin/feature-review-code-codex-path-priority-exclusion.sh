@@ -9,6 +9,9 @@ AGENTS_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=../lib/harness.sh
 . "$AGENTS_ROOT/tests/lib/harness.sh"
 . "$AGENTS_ROOT/tests/bin/feature-review-code-codex/_lib.sh"
+# The security-code loop (P12/P13) writes workflow state through Node, which on Windows ignores the
+# HOME override; pin both dirs into the fixture so no row reads or writes the real ~/.workflow-state.
+harness_isolate "${TMPDIR_BASE:?}/isolate"
 
 . "$AGENTS_ROOT/tests/bin/feature-review-code-codex/path-priority/helpers.sh"
 pp_install_capturing_mock

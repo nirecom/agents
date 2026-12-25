@@ -252,6 +252,6 @@ if (( DETECT_RC != 0 )); then
 fi
 arm_terminal_guard "$RC" || true
 case "$RC" in
-  4|7) record_codex_exit "$RC" "HALT" ;;
+  4|7|11|12) record_codex_exit "$RC" "HALT" ;;
 esac
 exit "$RC"

@@ -1,9 +1,10 @@
 "use strict";
-// Tests: bin/compute-review-scope-fingerprint.js, bin/select-review-scope.js, hooks/workflow-mark/review-tests-handler.js
+// Tests: bin/compute-review-scope-fingerprint.js, bin/select-review-scope.js, hooks/workflow-mark/review-tests-handler.js, bin/assemble-test-review-input.js
 // Tags: TL2, review-tests, review-scope, fingerprint, record-side, unreviewed-marker, warnings-accepted, real-git, cli, scope:issue-specific, issue-3193
 // #3193 D1: after a recorded review and a commit, the record side (the fingerprint CLI, the handler,
-// the select unreviewed marker, the ACCEPTED manifest) diffs from the current HEAD, never from the
-// recorded head, so the four agree and WARNINGS_ACCEPTED recovers from the select marker.
+// the unreviewed marker, the ACCEPTED manifest) diffs from the current HEAD, never from the
+// recorded head, so the four agree and WARNINGS_ACCEPTED recovers from the marker. Since #2929 select
+// reads a delta and writes no marker; the over-limit assemble (exit 21) writes over-limit:delta.
 // TL3 gap (what this test does NOT catch):
 // - a real /review-tests run echoing the sentinels; the PostToolUse hook is spawned directly here
 const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
@@ -98,7 +99,7 @@ test("#3193: record -> commit -> stage; the CLI, the handler, select's marker an
   assert.strictEqual((rt(sid).review_scope_manifest || {}).head, recordedHead, `v3 head recorded: ${JSON.stringify(rt(sid).review_scope_manifest)}`);
   git(d, "commit", "-qm", "reviewed");
   put(d, "tests/y.sh", "#!/usr/bin/env bash\n# Tests: hooks/impl.js\n");
-  // A changed detail plan makes select choose full, so it writes the unreviewed marker.
+  // #2929: a changed detail plan no longer forces full (detail-changed is gone); select reads a delta.
   fs.writeFileSync(path.join(PLANS, `${sid}-detail.md`), "# detail\nchanged\n");
   WS.markStep(sid, "review_tests", "in_progress");
 
@@ -109,10 +110,19 @@ test("#3193: record -> commit -> stage; the CLI, the handler, select's marker an
 
   const sel = spawnSync(process.execPath, [path.join(ROOT, "bin", "select-review-scope.js"), "--session", sid, "--worktree", d], { encoding: "utf8", timeout: 30000 });
   assert.strictEqual(sel.status, 0, sel.stderr);
-  assert.match(sel.stdout, /^SCOPE=full$/m, sel.stdout);
-  const marker = fs.readFileSync(path.join(STATE, `${sid}.control`, "test-review-unreviewed.txt"), "utf8").split(/\r?\n/);
-  assert.match(marker[0], /^scope-full:/, `marker origin: ${marker[0]}`);
-  assert.strictEqual(marker[1], cli, "select's unreviewed marker is pinned to the record-side fingerprint");
+  assert.match(sel.stdout, /^SCOPE=delta$/m, sel.stdout);
+  assert.match(sel.stdout, /^REVIEW\t.*tests\/y\.sh$/m, `the delta reviews the new test: ${sel.stdout}`);
+  assert.doesNotMatch(sel.stdout, /^REVIEW\t.*tests\/x\.sh$/m, `the reviewed test is not reviewed again: ${sel.stdout}`);
+  const markerPath = path.join(STATE, `${sid}.control`, "test-review-unreviewed.txt");
+  assert.strictEqual(fs.existsSync(markerPath), false, "select writes no unreviewed marker (#2929)");
+
+  // #2929 Step 10: an over-limit assemble is the writer of the unreviewed marker now.
+  const asm = spawnSync(process.execPath, [path.join(ROOT, "bin", "assemble-test-review-input.js"), "--session", sid, "--worktree", d, "--output", path.join(TMP, "asm.txt")],
+    { env: Object.assign({}, process.env, { CODEX_REVIEW_MAX_PLAN_LINES: "1" }), encoding: "utf8", timeout: 60000 });
+  assert.strictEqual(asm.status, 21, `the assemble is over the limit (exit 21): ${asm.stdout}${asm.stderr}`);
+  const marker = fs.readFileSync(markerPath, "utf8").split(/\r?\n/);
+  assert.strictEqual(marker[0], "over-limit:delta", `marker origin: ${marker[0]}`);
+  assert.strictEqual(marker[1], cli, "the unreviewed marker is pinned to the record-side fingerprint");
 
   const out2 = send(sid, d, A.sentinelLine("WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED", "review_tests", "review-tests-warnings", { text: "user accepts the unreviewed scope" }));
   assert.strictEqual(rt(sid).status, "complete", `WARNINGS_ACCEPTED recovers from the marker: ${out2}`);

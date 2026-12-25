@@ -73,6 +73,9 @@ seed_sid() {
     printf '# Test review\n' > "$P/$1-test-review.md"
 }
 
+# rt_input <skill> <sid> — before a review-tests round: RT-2's assembler (other skills need nothing).
+rt_input() { if [ "$1" = review-tests ]; then clf_rt_input "$ROOT" "$REPO" "$P" "$2"; fi; }
+
 # wrap <skill> <sid> [extensions-used] — one real stage-wrapper run. Sets W_RC / W_ERR.
 wrap() {
     local errf="$TMP/wrap-$2.err"
@@ -122,6 +125,7 @@ check_exit9_accept() {
     run_bin "$SCRIPT_CHECKOUT_ROOT/bin/accept-exit6-residual" --session "$sid" --format "$fmt" \
         --reason "user accepted residual HIGH" >/dev/null 2>&1 || arc=$?
     assert_eq "$fmt: the accept CLI exits 0" "0" "$arc"
+    rt_input "$skill" "$sid"
     wrap "$skill" "$sid"
     assert_eq "$fmt: after the accept the wrapper runs a real round (rc 1, not 9)" "1" "$W_RC"
 }

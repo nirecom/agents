@@ -162,14 +162,13 @@ make_repo() {
 }
 # manifest_json <oid>: the record of tests/x.sh at <oid>, taken at the last make_repo's HEAD.
 manifest_json() { run_with_timeout 30 node "$RSF_JS" seed "{\"tests/x.sh\":\"$1\"}" "$DETAIL_HASH" "${TESTS_HEAD:-}"; }
-# reopen_via_sentinel <sid> <repo> <extra-rt-fields>: complete with the reviewed manifest,
-# then write_code re-stages tests/x.sh and its real completion sentinel reopens review_tests.
-reopen_via_sentinel() {
+# seed_reopened_legacy <sid> <repo> <extra-rt-fields>: the state an older write_code completion left
+# (review_tests pending, reopen_reason write-code-stale, the reviewed manifest), then tests/x.sh is
+# re-staged so the scope is stale. #2929 Step 13: a write_code completion no longer reopens on stale
+# (feature-2327-write-code-rereview/p3-sentinel.sh), so the reopened state is seeded, not driven.
+seed_reopened_legacy() {
   make_repo "$2"
-  seed_state "$1" "{\"status\":\"complete\",\"review_scope_manifest\":$(manifest_json "$TESTS_OID")$3}" pending
+  seed_state "$1" "{\"status\":\"pending\",\"reopen_reason\":\"write-code-stale\",\"review_scope_manifest\":$(manifest_json "$TESTS_OID")$3}" complete
   rr_stage "$2" tests/x.sh "echo x-rewritten"
   TESTS_OID="$(rr_oid "$2" tests/x.sh)"
-  # The hook runs inside <repo>: since #3145 a write_code completion outside a repo is refused
-  # (this-pr findings cannot be checked), which left review_tests complete.
-  SID="$1" CWDP="$(np "$2")" CMD="$WC_CMD" RUNCWD="$(np "$2")" run_with_timeout 60 node -e "$SEND_JS" >/dev/null
 }

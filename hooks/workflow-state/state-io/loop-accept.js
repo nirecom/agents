@@ -7,12 +7,15 @@
 // terminal gains its exit6 marker, so hasUnresolvedReviewCycle and the wrapper's exit 9 guard release.
 // Whether the accept applies is exit-applicability.js judge()'s verdict: the caller's gates the call, and a
 // re-judgment on the rows read inside the builder decides the recorded formats.
+// A complete step takes the accept only for its #2929 review debt (extra-delta residual, pending Dropped): the
+// status stays. The Dropped records of the step that no rerun can send are marked accepted; the others stay.
 
 const fs = require("fs");
 const events = require("./events");
 const CD = require("./control-dir");
 const { writeExit6Marker, terminalOf } = require("./exit6-marker");
 
+const DROPPED = require("path").join(__dirname, "..", "..", "..", "bin", "lib", "review-baseline", "records.js");
 const ORIGIN = "review-residual-accept";
 const COMPLETING_STEPS = Object.freeze(["review_security"]);
 
@@ -26,11 +29,11 @@ function closeReviewCycle(sid, step, formats, reason) {
   }
 }
 
-// buildBatch(step, formats, reason) -> the accept batch; the accept event is last, so the over-limit
-// stamp (the new reentry anchor) lands on it.
-function buildBatch(step, formats, reason) {
+// buildBatch(step, formats, reason, complete) -> the accept batch; the accept event is last, so the over-limit
+// stamp (the new reentry anchor) lands on it. A step already complete keeps its status.
+function buildBatch(step, formats, reason, complete) {
   const out = [];
-  if (COMPLETING_STEPS.includes(step)) {
+  if (COMPLETING_STEPS.includes(step) && !complete) {
     out.push({ kind: "step_status", step, status: "complete", provenance: "declared", origin: ORIGIN });
     out.push({ kind: "step_annotation", step, key: "completion_basis", value: "review-residual-accepted",
       provenance: "declared", origin: ORIGIN });
@@ -49,14 +52,17 @@ function applyResidualAccept(sid, step, reason, verdict, opts = {}) {
   let why = "state was not examined";
   let recorded = reason;
   let formats = [];
+  let unsendable = [];
+  let complete = false;
   events.appendEvents(sid, (evs, view) => {
     const status = (((view && view.steps) || {})[step] || {}).status;
-    if (status === "complete" || status === "skipped") {
+    // The caller's verdict was judged before the lock; the rows read here decide what is recorded.
+    const fresh = status === "skipped" ? null : rejudge(sid, step, view, evs);
+    complete = status === "complete";
+    if (!fresh || (complete && !fresh.applicable)) {
       why = `${step} is already ${status}`;
       return [];
     }
-    // The caller's verdict was judged before the lock; the rows read here decide what is recorded.
-    const fresh = rejudge(sid, step, view, evs);
     if (!fresh.applicable) {
       why = require("../reentry/exit-applicability").reasonText(fresh.reason);
       return [];
@@ -73,11 +79,21 @@ function applyResidualAccept(sid, step, reason, verdict, opts = {}) {
       recorded = gate.display;
     }
     why = null;
-    const batch = buildBatch(step, formats, recorded);
+    unsendable = unsendableOf(sid, step, view, evs);
+    const batch = buildBatch(step, formats, recorded, complete);
     return gate ? require("../reentry/accept-gate").stampOverLimit(batch, gate) : batch;
   });
-  if (why === null && !COMPLETING_STEPS.includes(step)) closeReviewCycle(sid, step, formats, recorded);
-  return why;
+  if (why !== null) return why;
+  if (!COMPLETING_STEPS.includes(step)) closeReviewCycle(sid, step, formats, recorded);
+  for (const format of unsendable) require(DROPPED).acceptDropped(sid, format, recorded);
+  return null;
+}
+
+// unsendableOf(sid, step, view, evs) -> the formats whose Dropped paths no rerun can send (#2929). Judged before
+// the batch, which may open a new reentry; a Dropped a rerun can still send is never accepted here.
+function unsendableOf(sid, step, view, evs) {
+  const { droppedDebtOf, rowsFor } = require("../reentry/round-record");
+  return droppedDebtOf(sid, step, { view, events: evs || [], rows: rowsFor(sid, step) }).acceptable;
 }
 
 // rejudge(sid, step, view, evs) -> judge()'s review-residual verdict on the round record read now.

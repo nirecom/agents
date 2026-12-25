@@ -119,6 +119,7 @@ mkdir -p "$TIMEOUT_BIN"
 cat > "$TIMEOUT_BIN/timeout" << 'MOCK_EOF'
 #!/usr/bin/env bash
 shift  # drop the timeout duration arg
+case " $* " in *" debug models "*) exec "$@" ;; esac  # only the review itself times out
 "$@" >/dev/null 2>&1 || true
 exit 124
 MOCK_EOF

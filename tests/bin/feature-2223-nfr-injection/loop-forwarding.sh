@@ -64,16 +64,16 @@ assert_file_has "T2223D-loop-forwards-project-root-flag" "$ARGS_CAPTURE" "--proj
 assert_eq "T2223D-loop-forwards-project-root-value" "$REPO_LOOP" \
     "$(arg_after "$ARGS_CAPTURE" "--project-root")"
 
-# CODEX_MCP_FS=off suppresses --repo-root; --project-root is a different concern
-# and must still be forwarded, or NFR silently vanishes for MCP-off users.
+# CODEX_MCP_FS is retired: a leftover off must not take either root away, or the version
+# record and the NFR silently vanish for whoever still sets it.
 rm -f "$ARGS_CAPTURE"
 (cd "$REPO_LOOP" && AGENTS_MAIN_ROOT="$CFG_LOOP" PATH="$MOCK_BIN:$PATH" CODEX_MCP_FS=off \
     run_with_timeout 60 bash "$LOOP_BIN" \
     --format detail-plan --session-id loopB --plans-dir "$LOOP_PLANS" \
     --draft-file "$LOOP_DRAFT" --cap 3 \
     --accepted-tradeoffs "$LOOP_TRADEOFFS" --repo-root "$REPO_LOOP" >/dev/null 2>&1) || true
-assert_file_has "T2223D-loop-project-root-survives-mcp-off" "$ARGS_CAPTURE" "--project-root"
-assert_file_lacks "T2223D-loop-repo-root-suppressed-mcp-off" "$ARGS_CAPTURE" "--repo-root"
+assert_file_has "T2223D-loop-project-root-survives-the-retired-setting" "$ARGS_CAPTURE" "--project-root"
+assert_eq "T2223D-loop-repo-root-survives-the-retired-setting" "$REPO_LOOP" "$(arg_after "$ARGS_CAPTURE" "--repo-root")"
 
 # No explicit --repo-root: the wrapper defaults it from git, and --project-root
 # must follow that same default rather than being dropped.

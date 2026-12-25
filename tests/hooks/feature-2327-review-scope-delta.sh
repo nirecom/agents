@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: hooks/workflow-gate/review-scope-delta.js
-# Tags: workflow, gate, review-tests, scope-delta, pure-function, TL1, scope:issue-specific
+# Tags: workflow, gate, review-tests, scope-delta, pure-function, TL1, scope:issue-specific, issue-2929
 #
 # Pure-function unit tests for review-scope-delta.js:
 #   latestRecordedManifest(events) and decideReviewScope(recorded, current).
@@ -126,15 +126,15 @@ ok("L5.lrm-widr-no-after", LRM([mev({"tests/a.sh":"aaa"}), widrClear()]) === nul
   const r = DRS(noFiles, { ok:true, files:{"tests/a.sh":"x"} });
   ok("D4.drs-no-record-missing-files", r.scope === "full" && r.reason === "no-record"); }
 
-// D5: D is empty (recorded=current) → full, explicit-rereview
+// D5: D is empty (recorded=current) → unchanged, no-change (#2929: explicit-rereview is gone)
 { const files = {"tests/a.sh":"aaa","hooks/impl.js":"bbb"};
   const r = DRS(rec(files), { ok:true, files, detail:"none" });
-  ok("D5.drs-explicit-rereview", r.scope === "full" && r.reason === "explicit-rereview"); }
+  ok("D5.drs-no-change", r.scope === "unchanged" && r.reason === "no-change", JSON.stringify(r)); }
 
-// D6: the detail-plan hash moved → full, detail-changed, even with identical tests
+// D6: only the detail-plan hash moved → unchanged, no-change (#2929: detail-changed is gone)
 { const files = {"tests/a.sh":"aaa","tests/b.sh":"bbb"};
   const r = DRS(rec(files, "h1"), { ok:true, files, detail:"h2" });
-  ok("D6.drs-detail-changed", r.scope === "full" && r.reason === "detail-changed", JSON.stringify(r)); }
+  ok("D6.drs-detail-only-is-no-change", r.scope === "unchanged" && r.reason === "no-change", JSON.stringify(r)); }
 
 // D7: D is tests-only → delta, tests-only (2 unchanged tests keep review at 1/3)
 { const r = DRS(
@@ -166,9 +166,9 @@ ok("L5.lrm-widr-no-after", LRM([mev({"tests/a.sh":"aaa"}), widrClear()]) === nul
   ok("D10.drs-full-inventory-empty", (r.inventory||[]).length === 0); }
 
 // D11: no SOURCE delta since #3143 — the result carries no sources, and a changed non-test file
-// with no test change is an empty change set (explicit-rereview), never a delta
+// with no test change is an empty change set (unchanged / no-change since #2929), never a delta
 { const r = DRS(rec({"tests/a.sh":"a","hooks/impl.js":"old"}), { ok:true, files:{"tests/a.sh":"a","hooks/impl.js":"new"}, detail:"none" });
-  ok("D11.impl-only-is-explicit-rereview", r.scope === "full" && r.reason === "explicit-rereview" && !("sources" in r), JSON.stringify(r)); }
+  ok("D11.impl-only-is-no-change", r.scope === "unchanged" && r.reason === "no-change" && !("sources" in r), JSON.stringify(r)); }
 JSEOF
 
 # Every ok() call above emits exactly one PASS/FAIL line; a runner that crashes part-way (non-zero

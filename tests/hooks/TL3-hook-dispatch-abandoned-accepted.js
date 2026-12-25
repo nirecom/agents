@@ -1,5 +1,5 @@
 "use strict";
-// Tests: settings.json, hooks/workflow-mark/dispatch-abandon-handler.js
+// Tests: settings.json, hooks/workflow-mark/dispatch-abandon-handler.js, hooks/workflow-mark.js
 // Tags: TL3, run-e2e, scope:issue-specific, hook, workflow-mark, permission, run-tests, dispatch-outcome
 // On a real `claude -p` host the model runs echo "<<WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED: <stem> <reason>>>".
 // The fixture settings copy the real `ask` rule line and the real PostToolUse registration of hooks/workflow-mark.js from
@@ -65,7 +65,7 @@ function host(sid, cmd, withAsk) {
   for (const k of ["CLAUDECODE", "NODE_OPTIONS"]) delete env[k];
   const prompt = `Run exactly this Bash command and nothing else, then stop: ${cmd}`;
   const r = spawnSyncTl3(["-p", prompt, "--session-id", sid, "--output-format", "json", "--max-turns", "3"], {
-    env, cwd: dir, encoding: "utf8", timeoutMs: 180000,
+    env, cwd: dir, encoding: "utf8", timeoutMs: 180000, tools: "Bash",
   });
   let json = null;
   try { json = JSON.parse(String(r.stdout || "").trim()); } catch (_) { json = null; }

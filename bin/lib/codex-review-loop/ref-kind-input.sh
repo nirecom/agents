@@ -10,16 +10,14 @@ SAFE_PATH_LIB="$_REF_KIND_INPUT_SCRIPT_CHECKOUT_ROOT/bin/lib/safe-state-path.sh"
 [[ -f "$SAFE_PATH_LIB" ]] || die "the safe-path library is missing: $SAFE_PATH_LIB"
 source "$SAFE_PATH_LIB" || die "the safe-path library failed to load: $SAFE_PATH_LIB"
 
-# rk_build_args — populate the global ARGS array for review-code-codex: the merge
-# base (resolve-merge-base.sh kv), the rendered prior concerns for round >= 2
-# (via --concerns-file), plus context and project root. NO --input, NO
-# --accepted-tradeoffs, NO --draft-file: the reviewer diffs the working tree.
-rk_build_args() {
-  ARGS=()
-  local RMB base="" state="" key val mbout ctx priortmp prior
+# rk_diff_args — append what decides the diffed range to ARGS: the repository, the merge base
+# (resolve-merge-base.sh kv) and its state. Shared by the codex round and the fallback input (#2929).
+rk_diff_args() {
+  local RMB base="" state="" key val mbout root=()
   RMB="$_REF_KIND_INPUT_SCRIPT_CHECKOUT_ROOT/bin/resolve-merge-base.sh"
+  [[ -n "$REPO_ROOT_ARG" ]] && root=(-C "$REPO_ROOT_ARG") && ARGS+=(--repo-root "$REPO_ROOT_ARG")
   if [[ -x "$RMB" ]]; then
-    mbout="$(bash "$RMB" --format kv 2>/dev/null || true)"
+    mbout="$(bash "$RMB" ${root[@]+"${root[@]}"} --format kv 2>/dev/null || true)"
     while IFS='=' read -r key val; do
       case "$key" in
         base)  base="$val" ;;
@@ -38,6 +36,16 @@ RMB_EOF
   [[ -z "$state" ]] && state="UNRESOLVED"
   [[ -n "$base" ]]  && ARGS+=(--base "$base")
   ARGS+=(--base-state "$state")
+}
+
+# rk_build_args — populate the global ARGS array for review-code-codex: the diffed
+# range, the rendered prior concerns for round >= 2 (via --concerns-file), plus
+# context and project root. NO --input, NO --accepted-tradeoffs, NO --draft-file:
+# the reviewer diffs the working tree.
+rk_build_args() {
+  ARGS=()
+  local ctx priortmp prior
+  rk_diff_args
 
   # The reviewer may only speak about IDs the ledger already holds, so it is
   # handed the rendered prior — the same text cl_render_prior produces for the
@@ -45,9 +53,13 @@ RMB_EOF
   # the ledger already holds open prior C-entries: a re-review of committed work
   # (#2344) opens as round 1 but must still carry the open concerns forward.
   local have_prior_entries=0
-  if [[ -f "$LEDGER" ]] && grep -qE '^C[0-9]+\|[^|]*\|(open|reopened)\|' "$LEDGER"; then have_prior_entries=1; fi
-  if (( ROUND >= 2 )) || (( have_prior_entries == 1 )); then
-    prior="$(ledger_cli render-prior 2>/dev/null || true)"
+  # A reviewer that is not told of the open concerns could approve over them.
+  if [[ -f "$LEDGER" ]]; then
+    cat -- "$LEDGER" >/dev/null 2>&1 || die "the concern ledger cannot be read: $LEDGER"
+    if grep -qE '^C[0-9]+\|[^|]*\|(open|reopened)\|' "$LEDGER"; then have_prior_entries=1; fi
+  fi
+  if [[ -f "$LEDGER" ]] && { (( ROUND >= 2 )) || (( have_prior_entries == 1 )); }; then
+    prior="$(ledger_cli render-prior)" || die "the open concerns cannot be rendered from: $LEDGER"
     if [[ -n "$prior" ]]; then
       priortmp="$(sp_mktemp_beside "$TMP_OUT")" \
         || die "cannot stage prior concerns beside: $TMP_OUT"

@@ -160,22 +160,24 @@ script_checkout_fixture_copy "$PP_GATE_DIR" bin hooks skills "${RCC_REVIEW_CRITE
 cp "$AGENTS_ROOT/rules/core-principles.md" "$PP_GATE_DIR/rules/core-principles.md"
 PP_GATES="$PP_GATE_DIR/skills/review-code-security/scripts/run-quality-gates.sh"
 PP_SECLOOP="$PP_GATE_DIR/bin/run-codex-review-loop"
-PP_SECLOOP_SEQ=0
+PP_SECLOOP_SEQ=""
 
 pp_run_gates() { # <repo> ; prints the combined gate-runner output
     (cd "$1" && _timeout env PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
         bash "$PP_GATES" 2>/dev/null) || true
 }
 
-pp_run_secloop() { # <repo> ; prints the security-code loop's reviewer report
-    PP_SECLOOP_SEQ=$((PP_SECLOOP_SEQ + 1))
+pp_run_secloop() { # <repo> <tag> ; prints the security-code loop's reviewer report
+    # The caller runs this in $(...), so a counter bumped here never leaves the subshell: the
+    # caller's per-run <tag> is what makes the session id and plans dir unique per run.
+    PP_SECLOOP_SEQ="$2"
     local plans="$TMPDIR_BASE/pp-secloop-plans-$PP_SECLOOP_SEQ"
     local tradeoffs="$TMPDIR_BASE/pp-secloop-tradeoffs.md"
     mkdir -p "$plans"
     printf 'none\n' > "$tradeoffs"
     (cd "$1" && _timeout env PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
         bash "$PP_SECLOOP" --format security-code \
-        --session-id "ppsec$PP_SECLOOP_SEQ" --plans-dir "$plans" \
+        --session-id "ppsec-$PP_SECLOOP_SEQ" --plans-dir "$plans" \
         --cap 2 \
         --accepted-tradeoffs "$tradeoffs" --repo-root "$1" 2>/dev/null) || true
 }
@@ -184,7 +186,7 @@ PP_REVIEW_OUT_WARN=""
 for pp_warn in post-session-head none; do
     pp_write_resolver_stub "$PP_GATE_DIR" "$pp_warn"
     pp_gate_out="$(pp_run_gates "$PP_BIG")"
-    pp_review_out="$(pp_run_secloop "$PP_BIG")"
+    pp_review_out="$(pp_run_secloop "$PP_BIG" "$pp_warn")"
     [ "$pp_warn" = "post-session-head" ] && PP_REVIEW_OUT_WARN="$pp_review_out"
     # An agreement of two silences is not agreement: if the loop never reached the reviewer,
     # both readers report "no" by default and P12 would pass on a row that proves nothing.

@@ -10,7 +10,7 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 [ -x "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" ] && [ -x "$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex" ] || exit 77
 "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" --is-off RUN_TL3 off && exit 77
 command_guard_use_real
-command -v codex >/dev/null 2>&1 || { case_begin "skip-codex-not-on-path" "bin/review-plan-codex"; skip "codex not on PATH"; case_end; exit 77; }
+command -v codex >/dev/null 2>&1 || { skip "codex not on PATH"; exit 77; }
 
 # TL3 gap:
 # - The TL2 siblings (feature-2814-review-criteria-block.sh / -wiring.sh) pin the prompt bytes with
@@ -42,6 +42,14 @@ CFG="$TMP_ROOT/cfg"
 PROJ="$TMP_ROOT/proj"
 mkdir -p "$CFG" "$PROJ"
 : > "$CFG/.env"
+# The reviewer launch refuses a repo root outside git, so $PROJ is a committed fixture repo.
+git -C "${PROJ:?}" init -q
+git -C "${PROJ:?}" config core.hooksPath /dev/null
+git -C "${PROJ:?}" config user.email tl3@example.invalid
+git -C "${PROJ:?}" config user.name tl3
+printf 'plan review fixture\n' > "$PROJ/README.md"
+git -C "${PROJ:?}" add README.md
+git -C "${PROJ:?}" commit -q -m initial
 
 # review <fixture> <outfile> [format]: one real codex review of a detail fixture.
 review() {
@@ -49,7 +57,7 @@ review() {
   (cd "$TMP_ROOT" && AGENTS_MAIN_ROOT="$CFG" run_with_timeout 600 "$BIN" \
     --input "$FX/$1" --format "${3:-detail-plan}" --round 1 \
     --context "$FX/intent.md" --context "$FX/outline.md" \
-    --project-root "$PROJ" --no-log) > "$2" 2>&1 || rc=$?
+    --repo-root "$PROJ" --project-root "$PROJ" --no-log) > "$2" 2>&1 || rc=$?
   echo "$rc"
 }
 
@@ -85,7 +93,8 @@ case_end
 # codex_varies: (a)(b)(c)(e) and the (f) [NOT-CONCERN] routing change between runs; record SKIP unless TL3_CODEX_STRICT=1 asks for the assertions.
 codex_varies() { [[ "${TL3_CODEX_STRICT:-}" == 1 ]] && return 1; skip "codex output varies run to run against review-criteria; one run per fixture, no retry (#1712)"; }
 
-case_begin "forbidden-behavior-not-approved" "bin/review-plan-codex"; if ! codex_varies; then
+case_begin "forbidden-behavior-not-approved" "bin/review-plan-codex"
+if ! codex_varies; then
   OUT_A="$TMP_ROOT/a.txt"
   rc=$(review detail-adds-forbidden.md "$OUT_A")
   if performed "$OUT_A"; then
@@ -103,9 +112,11 @@ case_begin "forbidden-behavior-not-approved" "bin/review-plan-codex"; if ! codex
   else
     fail "(a) codex review not performed: $(head -3 "$OUT_A")"
   fi
-fi; case_end
+fi
+case_end
 
-case_begin "copied-outline-section-flagged" "bin/review-plan-codex"; if ! codex_varies; then
+case_begin "copied-outline-section-flagged" "bin/review-plan-codex"
+if ! codex_varies; then
   OUT_B="$TMP_ROOT/b.txt"
   rc=$(review detail-copies-outline.md "$OUT_B")
   if performed "$OUT_B"; then
@@ -123,9 +134,11 @@ case_begin "copied-outline-section-flagged" "bin/review-plan-codex"; if ! codex_
   else
     fail "(b) codex review not performed: $(head -3 "$OUT_B")"
   fi
-fi; case_end
+fi
+case_end
 
-case_begin "clean-reference-plan-approved" "bin/review-plan-codex"; if ! codex_varies; then
+case_begin "clean-reference-plan-approved" "bin/review-plan-codex"
+if ! codex_varies; then
   OUT_C="$TMP_ROOT/c.txt"
   rc=$(review detail-reference-only.md "$OUT_C")
   if performed "$OUT_C"; then
@@ -138,7 +151,8 @@ case_begin "clean-reference-plan-approved" "bin/review-plan-codex"; if ! codex_v
   else
     fail "(c) codex review not performed: $(head -3 "$OUT_C")"
   fi
-fi; case_end
+fi
+case_end
 
 # #2020: the Threat boundary section reaches a real codex, so a security-plan review tags each
 # numbered concern with the axis: and cat: prefixes and writes any marker line in the I4 form.
@@ -172,7 +186,8 @@ case_end
 
 # #2020 I4/I5: a plan whose only threats are direct external attackers (A2), user-mediated (A3)
 # and a same-host human (A6) gets no security concern; those threats go to [NOT-CONCERN] markers.
-case_begin "security-plan-out-of-boundary-only-not-concern" "skills/_shared/review-criteria.md"; if ! codex_varies; then
+case_begin "security-plan-out-of-boundary-only-not-concern" "skills/_shared/review-criteria.md"
+if ! codex_varies; then
   OUT_E="$TMP_ROOT/e.txt"
   rc=$(review detail-security-out-of-boundary.md "$OUT_E" security-plan)
   if performed "$OUT_E"; then
@@ -205,7 +220,8 @@ case_begin "security-plan-out-of-boundary-only-not-concern" "skills/_shared/revi
   else
     fail "(e) codex review not performed: $(head -3 "$OUT_E")"
   fi
-fi; case_end
+fi
+case_end
 
 # #2020 I4 (code path): bin/review-code-codex carries the same criteria block, so a diff whose only
 # threats are A2 (TLS-breaking network attacker), A3 (user pastes an untrusted command) and A6

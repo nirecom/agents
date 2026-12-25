@@ -4,8 +4,8 @@
 // checkout, the run's mode (generation.js: a full generation or a delta run, #3291), its target paths
 // (targets.js) in batches through the test abstract node (not yet observed first, under the run deadline),
 // a re-run of each FAIL, the xfail / heavy / long verdicts on the observed paths only, the next ledger
-// (printed as a diff), its publish with the audit trailers unless --dry-run, then the local state
-// (observed.tsv, not-run.txt and last-marker only after a publish; last-run, last-ok.tsv). A run with a
+// (printed as a diff, with the reason of each removal), its publish with the audit trailers unless --dry-run, then the
+// local state (observed.tsv, not-run.txt, last-marker and flaky-streak.tsv's counts only after a publish; its resets, last-run, last-ok.tsv). A run with a
 // column-0 HIT changes nothing. Output names only repo-relative paths, never a host name or an absolute path.
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -19,6 +19,8 @@ const { parsePlan, orderPaths } = require("./batch");
 const { readMarkers, decideRun, completeGeneration } = require("./generation");
 const { selectTargets, changedTests } = require("./targets");
 const { readObserved, writeObserved, auditComplete } = require("./observed");
+const { REQUIRED_NIGHTS, localDate, readStreaks, writeStreaks, nightStreaks } = require("./flaky-streak");
+const { treeFiles, isMissing } = require("./missing-files");
 const { judgeXfail, unsafeCase } = require("./judge-xfail");
 const { parseHeavyJudge, judgeHeavy } = require("./judge-heavy");
 const { judgeLong } = require("./judge-long");
@@ -168,12 +170,16 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
   const runObserved = [...new Set(observedPaths(run))];
   const runSeen = [...new Set(seenPaths(run))];
   const timedOut = new Set(run.timeout);
+  const ledger = readLedger(p.checkout);
+  const flakyPaths = ledger.filter((e) => e.kind === "xfail" && e.node === node && e.state === "flaky").map((e) => e.path);
+  const night = nightStreaks({ streaks: readStreaks(p.flakyStreak), paths: flakyPaths, run, date: localDate(startedAt) });
+  // Written before anything below can fail: a reset must survive a run that publishes nothing.
+  writeStreaks(p.flakyStreak, night.resetOnly);
   fs.rmSync(p.logs, { recursive: true, force: true });
   fs.mkdirSync(p.logs, { recursive: true });
   const rerun = rerunFailed({ checkoutDir: p.checkout, failing: run.fail.map((f) => f.path).filter((x) => !timedOut.has(x)),
     node: tan, logdir: p.logs, timeout: fileTimeout, until: startedAt + WATCHDOG_MS });
 
-  const ledger = readLedger(p.checkout);
   const lastOk = readLastOk(p.lastOk);
   const since = (kind, file) => (lastOk.has(`${kind}\t${file}`) ? `${short(lastOk.get(`${kind}\t${file}`))}..${short(head)}` : null);
   const prsFor = (range) => prsForRange(range, { git, cwd: p.checkout });
@@ -181,7 +187,7 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
   const fallbackFor = (f) => (observed.has(f) ? observed.get(f).sha : doneHead);
   const newRange = initialRange({ kind: "xfail", lastRun: doneHead, head });
 
-  const xr = judgeXfail({ ledger, node, run, rerun, newRange, prsFor,
+  const xr = judgeXfail({ ledger, node, run, rerun, newRange, due: night.due, prsFor,
     rangeFor: (f) => since("xfail", f) || initialRange({ kind: "xfail", lastRun: fallbackFor(f), head }) });
   const norm = { root: p.checkout, baseWt: p.checkout };
   assignGroups(xr.newPins.map((x) => ({ entry: x.entry, fingerprint: safeFingerprint(x.resDir, norm) })));
@@ -203,8 +209,13 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
   // Base and branch-delta rows never passed pinCases' check, so an unsafe case is dropped here; the case
   // itself is never printed (it may hold the host name), and each path once across publish retries.
   const dropped = new Set();
-  const nextOf = (latest) => {
+  // The paths the last nextOf call found missing; main's rows count too, as an unmerged branch already lacks them.
+  let missing = new Set();
+  const nextOf = (latest, baseRev) => {
+    const files = treeFiles({ git, cwd: p.checkout, rev: baseRev });
+    missing = new Set(ledger.concat(latest).filter((e) => isMissing(e, files)).map((e) => e.path));
     const n = nextLedger(latest, { xfail: xr.entries, heavy, long }, node, observedBy).ledger.filter((e) => {
+      if (isMissing(e, files)) return false;
       if (!unsafeCase(String(e.case || ""))) return true;
       if (!dropped.has(e.path)) { dropped.add(e.path); out(`dropped unsafe case: ${e.path}`); }
       return false;
@@ -213,7 +224,11 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
     if (!v.ok) throw new Error(`the next test debt ledger is invalid: ${v.errors.join("; ")}`);
     return n;
   };
-  const next = nextOf(ledger);
+  const next = nextOf(ledger, head);
+  const printRemovals = () => {
+    for (const f of [...night.due].sort()) out(`removed flaky: ${f} (${REQUIRED_NIGHTS} consecutive PASS)`);
+    for (const f of [...missing].sort()) out(`removed: ${f} (no such file)`);
+  };
   for (const r of xr.reports) out(`${r.type}: ${r.path}`);
   // A dropped row's removal line would carry its unsafe case; the dropped line above already names it.
   const printDiff = (diff) => {
@@ -228,6 +243,7 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
     full: gen.full, head });
 
   if (dryRun) {
+    printRemovals();
     out("dry run: nothing pushed");
     writeState(p, head, text, heavyRows, lastOk, run);
     return 0;
@@ -241,6 +257,9 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
     printDiff(r.diff || []);
     return 1;
   }
+  // From the published attempt, not the preview above: a file may have reached the base during the run.
+  printRemovals();
+  writeStreaks(p.flakyStreak, night.advanced);
   writeObserved(p.observed, runSeen, head, Math.floor(Date.now() / 1000));
   fs.writeFileSync(p.notRun, batches.notRun.length ? batches.notRun.join("\n") + "\n" : "");
   fs.writeFileSync(p.lastMarker, `${trailerText(marker)}\n`);

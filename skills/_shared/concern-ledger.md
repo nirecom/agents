@@ -184,6 +184,6 @@ Callers treat a failed finalize as terminal: `bin/run-codex-review-loop` returns
 | `finalize --mode M --reason R --round N` | Write the unresolved-concerns artifact |
 | `check-finalized` | Verify that artifact; exit 1 when it cannot be trusted |
 | `journal --session SID --format F --round N --producer P --reviewer codex\|cc-fallback --rows concern\|marker\|all --from-report FILE [--criteria-hash H] [--boundary-version v<N>\|unknown] [--buffer B]` | Append a report's rows to the concern journal, or to buffer `B` when given; addressed by `--session`, not `--plans-dir`; exit 5 when it cannot append |
-| `journal-flush --session SID --format F --buffer B --rc 0-9` | Move a buffer's rows into the journal when wrapper exit code `--rc` counts the round, else drop them |
+| `journal-flush --session SID --format F --buffer B --rc 0-255` | Move a buffer's rows into the journal when wrapper exit code `--rc` counts the round, else drop them |
 
 Exit codes: 0 ok, 2 usage, 4 refused for a `[glossary-drift]` or `[upstream-inconsistency]` concern, 5 finalize could not produce the artifact. `render-concerns-log` additionally uses exit 3 for "no ledger / nothing to carry" (benign) and exit 5 for a true render/merge failure.

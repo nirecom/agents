@@ -15,6 +15,9 @@ ERRORS=0
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/harness.sh
 . "$AGENTS_WORKTREE/tests/lib/harness.sh"
+# shellcheck source=../lib/codex-reviewer-fixture.sh
+. "$AGENTS_WORKTREE/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 # shellcheck source=../lib/fixture-template.sh
 . "$AGENTS_WORKTREE/tests/lib/fixture-template.sh"
 
@@ -201,6 +204,12 @@ build_real_rpc_tree() {
     cp "$AGENTS_WORKTREE/bin/lib/$lib" "$mock_dir/bin/lib/$lib"
   done
   cp -R "$AGENTS_WORKTREE/bin/lib/concern-ledger" "$AGENTS_WORKTREE/bin/lib/review-plan-codex" "$mock_dir/bin/lib/"
+  if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-reviewer.sh" ]]; then
+    cp "$AGENTS_WORKTREE/bin/lib/codex-reviewer.sh" "$mock_dir/bin/lib/codex-reviewer.sh"
+  fi
+  if [[ -d "$AGENTS_WORKTREE/bin/lib/codex-reviewer" ]]; then
+    cp -R "$AGENTS_WORKTREE/bin/lib/codex-reviewer" "$mock_dir/bin/lib/"
+  fi
 }
 
 invoke_real_review_plan_codex() {

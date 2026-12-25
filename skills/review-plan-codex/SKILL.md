@@ -39,6 +39,8 @@ Always emits exactly one of these as a `## Codex Review: ` status line on stdout
 ## Codex Review: FAILED — <reason>
 ```
 
+`## Codex Review Scope: MODEL` / `UNREAD` lines may precede it; neither changes the verdict. Their meaning, and the `FAILED` reasons of a void review: `docs/architecture/claude-code/codex-reviewer-reading.md`.
+
 On `PERFORMED`, the codex output follows, wrapped in safety fences:
 
 ```

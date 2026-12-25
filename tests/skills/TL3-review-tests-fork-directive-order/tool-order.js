@@ -1,22 +1,15 @@
 // Tests: skills/review-tests/SKILL.md, rules/shell-commands.md
-// Parses a `claude -p --output-format json` transcript (argv[2]) and prints the ordered
-// index of the first Read of rules/shell-commands.md and the first Bash tool_use, among the
-// assistant's tool_use blocks only (text blocks are not counted). -1 means "not seen".
+// Parses the `claude -p --output-format stream-json` events (argv[2], one JSON per line) and
+// prints the ordered index of the first Read of rules/shell-commands.md and the first Bash
+// tool_use, among the assistant's tool_use blocks only. -1 means "not seen".
 const fs = require('fs');
 
-let data;
-try {
-    data = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-} catch (e) {
-    console.log('READ_IDX=-1 BASH_IDX=-1 TOTAL=0');
-    process.exit(0);
-}
-
-const msgs = Array.isArray(data.messages) ? data.messages : [];
 const seq = [];
-for (const m of msgs) {
-    if (m.role !== 'assistant') continue;
-    for (const c of m.content || []) {
+for (const line of fs.readFileSync(process.argv[2], 'utf8').split('\n')) {
+    let event;
+    try { event = JSON.parse(line); } catch (e) { continue; }
+    if (!event || event.type !== 'assistant' || !event.message) continue;
+    for (const c of event.message.content || []) {
         if (c.type === 'tool_use') seq.push(c);
     }
 }

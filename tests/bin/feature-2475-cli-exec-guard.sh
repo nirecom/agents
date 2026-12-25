@@ -11,6 +11,9 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/harness.sh
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=../lib/codex-reviewer-fixture.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 
 CEG_TMP="$(make_tmp)"
 trap 'rm -rf "$CEG_TMP"' EXIT
@@ -195,9 +198,10 @@ case_end
 RPC_DIR="$CEG_TMP/rpc"
 mkdir -p "$RPC_DIR/bin/lib" "$CEG_TMP/rpc-log"
 cp "$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex" "$RPC_DIR/bin/review-plan-codex"
-for _lib in codex-core.sh codex-timeout.sh cli-exec-guard.sh codex-glossary.sh main-worktree.sh native-path.sh; do
+for _lib in codex-core.sh codex-timeout.sh cli-exec-guard.sh codex-glossary.sh main-worktree.sh native-path.sh codex-reviewer.sh; do
   if [ -f "$SCRIPT_CHECKOUT_ROOT/bin/lib/$_lib" ]; then cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/$_lib" "$RPC_DIR/bin/lib/$_lib"; fi
 done
+if [ -d "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-reviewer" ]; then cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-reviewer" "$RPC_DIR/bin/lib/"; fi
 cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib/concern-ledger" "$SCRIPT_CHECKOUT_ROOT/bin/lib/review-plan-codex" "$RPC_DIR/bin/lib/"
 # rpc <sid> <input> <mock-exit>
 rpc() {

@@ -21,6 +21,10 @@ mkdir -p "$AGENTS_STATE_DIR"
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The skills' documented commands spell their CLI through this root: pin it to the checkout under test.
 export AGENTS_MAIN_ROOT="$SCRIPT_CHECKOUT_ROOT"
+# This file does not look at the reviewer's file reads; its fake codex prints no MCP lines.
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 . "$(dirname "$0")/feature-2099-complexity-stage-routing/_lib.sh"
 CASE_DIR="$(dirname "$0")/feature-2099-complexity-stage-routing"
 

@@ -13,6 +13,13 @@ set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NFR_SENTINEL="NFRSENTINEL7QX"
+# For the case markers; the reporters below keep this file's own argument order.
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# This file does not look at the reviewer's file reads; its mock codex prints no MCP lines.
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
@@ -23,6 +30,7 @@ export HOME="$TMP_ROOT/home"
 export WORKFLOW_STATE_DIR="$TMP_ROOT/workflow"
 export WORKFLOW_PLANS_DIR="$TMP_ROOT/plans"
 mkdir -p "$HOME" "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
+cxf_work_repo "$TMP_ROOT"
 unset CLAUDE_CODE_SESSION_ID
 unset CLAUDE_PROJECT_DIR
 unset PROJECT_NFR
@@ -105,6 +113,11 @@ make_cfg() {
     cp "$SCRIPT_CHECKOUT_ROOT/bin/resolve-merge-base.sh" "$dir/bin/resolve-merge-base.sh" 2>/dev/null || true
     chmod +x "$dir/bin/resolve-merge-base.sh" 2>/dev/null || true
     cp "$SCRIPT_CHECKOUT_ROOT/rules/core-principles.md" "$dir/rules/core-principles.md" 2>/dev/null || true
+    # Only the roots a loop is launched from need its round records; copying them for all is slow.
+    case "$name" in
+        loop|loope2e) cp -R "$SCRIPT_CHECKOUT_ROOT/hooks" "$dir/hooks"
+            cp "$SCRIPT_CHECKOUT_ROOT/bin/review-rounds" "$SCRIPT_CHECKOUT_ROOT/bin/review-baseline" "$dir/bin/" ;;
+    esac
     : > "$dir/.env"
     local line
     for line in "$@"; do printf '%s\n' "$line" >> "$dir/.env"; done
@@ -140,6 +153,7 @@ fi
 # ---------------------------------------------------------------------------
 # Part A — codex_core_project_nfr_block itself.
 # ---------------------------------------------------------------------------
+case_begin "nfr-block-frame" "bin/lib/codex-core.sh"
 CFG_PLAIN="$(make_cfg plain "PROJECT_NFR=$NFR_SENTINEL must hold")"
 PROJ_PLAIN="$(make_project plain)"
 BLOCK_FILE="$TMP_ROOT/block.txt"
@@ -147,6 +161,7 @@ nfr_block "$CFG_PLAIN" "$PROJ_PLAIN" > "$BLOCK_FILE"
 assert_file_has "T2223B-nfr-block-carries-value" "$BLOCK_FILE" "$NFR_SENTINEL"
 assert_file_has "T2223B-nfr-block-start-delimiter" "$BLOCK_FILE" "[PROJECT NFR START]"
 assert_file_has "T2223B-nfr-block-end-delimiter" "$BLOCK_FILE" "[PROJECT NFR END]"
+case_end
 
 CFG_EMPTY="$(make_cfg empty "CODE_LANG=english")"
 PROJ_EMPTY="$(make_project empty)"
@@ -296,6 +311,7 @@ run_plan() {
         >/dev/null 2>&1) || true
 }
 
+case_begin "nfr-in-every-plan-prompt" "bin/review-plan-codex"
 while IFS='|' read -r name format round; do
     name="$(trim "$name")"
     [ -n "$name" ] || continue
@@ -312,6 +328,7 @@ test-review-r2   | test-review   | 2
 outline-plan-r1  | outline-plan  | 1
 outline-plan-r2  | outline-plan  | 2
 TABLE
+case_end
 
 # Placement: the block sits after the adversarial preamble and before the
 # accepted-tradeoffs block, so line order is the assertion.
@@ -390,10 +407,12 @@ run_code() {
         bash "$SCRIPT_CHECKOUT_ROOT/bin/review-code-codex" "$@" >/dev/null 2>&1) || true
 }
 
+case_begin "nfr-in-the-code-prompt" "bin/review-code-codex"
 CFG_CODE="$(make_cfg code "PROJECT_NFR=$NFR_SENTINEL must hold" "CODE_LANG=japanese")"
 REPO_CODE="$(make_repo code)"
 run_code "$REPO_CODE" --base main --project-root "$REPO_CODE"
 assert_file_has "T2223C-review-code-nfr-present" "$CAPTURE" "$NFR_SENTINEL"
+case_end
 assert_file_has "T2223C-noregress-diff-start" "$CAPTURE" "[DIFF START]"
 assert_file_has "T2223C-noregress-diff-end" "$CAPTURE" "[DIFF END]"
 assert_file_has "T2223C-noregress-diff-body" "$CAPTURE" "changed line for review"
@@ -420,6 +439,7 @@ assert_file_lacks "T2223C-code-process-env-injection-blocked" "$CAPTURE" "CODEIN
 # #2276 replaced the review-code-ledger wrapper with the shared loop's
 # input_kind=ref branch, which launches review-code-codex directly. The NFR must
 # survive that hop, which is the one the security review actually takes now.
+case_begin "nfr-through-the-security-code-loop" "bin/run-codex-review-loop"
 CFG_CODE="$(make_cfg codeloop "PROJECT_NFR=$NFR_SENTINEL must hold")"
 REPO_SECLOOP="$(make_repo secloop)"
 SECLOOP_PLANS="$TMP_ROOT/secloop-plans"
@@ -433,8 +453,9 @@ rm -f "$CAPTURE"
     --session-id nfrsecloop --plans-dir "$SECLOOP_PLANS" \
     --cap 2 \
     --accepted-tradeoffs "$SECLOOP_TRADEOFFS" --repo-root "$REPO_SECLOOP" \
-    --project-root "$REPO_SECLOOP" >/dev/null 2>&1) || true
+    >/dev/null 2>&1) || true
 assert_file_has "T2223C-security-code-loop-nfr-present" "$CAPTURE" "$NFR_SENTINEL"
+case_end
 
 # ---------------------------------------------------------------------------
 # Parts D-H and the remaining case files live in the sibling folder because this
@@ -442,6 +463,7 @@ assert_file_has "T2223C-security-code-loop-nfr-present" "$CAPTURE" "$NFR_SENTINE
 # sourced (not executed) so it shares the helpers, fixtures and counters above.
 # Order is load-bearing: loop-forwarding defines the fixtures Parts E-H reuse.
 # ---------------------------------------------------------------------------
+case_begin "nfr-remaining-case-files" "bin/run-codex-review-loop"
 for _case in loop-forwarding cli-guards-and-caps utf8-tail-trim \
              prompt-tmpfile-cleanup env-file-access production-entry-point \
              severity-criterion; do
@@ -452,6 +474,7 @@ for _case in loop-forwarding cli-guards-and-caps utf8-tail-trim \
         fail "T2223-cases-file-present-$_case — $_case_file missing"
     fi
 done
+case_end
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

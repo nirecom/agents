@@ -1,13 +1,13 @@
 #!/bin/bash
 # tests/hooks/feature-2099-complexity-stage-routing/review-plan-codex-threshold-cases.sh
 # Tests: bin/review-plan-codex, bin/lib/codex-core.sh, bin/get-config-var
-# Tags: complexity, routing, codex, review-plan, threshold, truncation, subprocess, scope:issue-specific
+# Tags: complexity, routing, codex, review-plan, threshold, truncation, over-limit, issue-2929, subprocess, scope:issue-specific
 # Sourced by the feature-2099-complexity-stage-routing-*.sh entrypoints — helpers come from there.
 
 # Why: #2099 replaced review-plan-codex's hard-coded MAX_PLAN_LINES=5000 with a
 # three-tier resolve_threshold (process env -> bin/get-config-var -> built-in
-# 20000). Nothing exercised it end-to-end, so a plan silently reaching codex
-# truncated — the failure this change exists to prevent — was unobservable.
+# 20000). Nothing exercised it end-to-end. Since #2929 a plan past the threshold
+# is never head-truncated: it ends as FAILED-OVER-LIMIT and codex is not called.
 
 D2099RP_SRC="$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex"
 D2099RP_PLAN_LINES=30
@@ -19,15 +19,14 @@ D2099RP_PLAN_LINES=30
 # which is itself one of the branches (`-x` false).
 d2099rp_mock() {
     local root="$1" gcv="${2-}"
-    mkdir -p "$root/bin/lib" "$root/stub" "$root/home"
+    mkdir -p "$root/bin" "$root/stub" "$root/home" "$root/skills"
+    cxf_work_repo "$root"
     cp "$D2099RP_SRC" "$root/bin/review-plan-codex"
     chmod +x "$root/bin/review-plan-codex"
-    cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-core.sh" "$root/bin/lib/codex-core.sh"
-    cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-timeout.sh" "$root/bin/lib/codex-timeout.sh"
-    if [ -f "$SCRIPT_CHECKOUT_ROOT/bin/lib/cli-exec-guard.sh" ]; then cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/cli-exec-guard.sh" "$root/bin/lib/cli-exec-guard.sh"; fi
-    local lib
-    for lib in codex-glossary.sh main-worktree.sh native-path.sh; do cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/$lib" "$root/bin/lib/$lib"; done
-    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib/concern-ledger" "$SCRIPT_CHECKOUT_ROOT/bin/lib/review-plan-codex" "$root/bin/lib/"
+    # The whole bin/lib: a hand-picked list fell behind the wrapper's module graph
+    # (codex-context-marker.sh, codex-lang.sh, ...). bin/get-config-var stays out — its absence is a branch.
+    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib" "$root/bin/lib"
+    cp -R "$SCRIPT_CHECKOUT_ROOT/skills/_shared" "$root/skills/_shared"
     printf '#!/usr/bin/env bash\nc=$(grep -c "PLANLINE-")\necho "PLANLINE-count-is-${c:-0}"\nexit 0\n' > "$root/stub/codex"
     chmod +x "$root/stub/codex"
     # codex-timeout.sh falls back to a get-config-var on PATH when none sits beside it:
@@ -41,16 +40,25 @@ d2099rp_mock() {
     seq 1 "$D2099RP_PLAN_LINES" | sed 's/^/PLANLINE-/' > "$root/plan.md"
 }
 
-# One run. Prints "<warned-threshold-or-none> <plan-lines-codex-received>".
-# The warning names the resolved threshold and the count proves the truncation
-# actually happened, so neither half can pass on its own.
+# d2099rp_summarize <stdout-text> <stderr-file> — prints "<limit> <plan-lines-codex-received>":
+# <limit> is OVER-LIMIT (FAILED-OVER-LIMIT header), truncated-<n> (the retired head-truncation
+# warning) or none; the count proves whether codex ran, so neither half can pass on its own.
+d2099rp_summarize() {
+    local out="$1" err="$2" limit warned lines
+    warned=$(grep -m1 -o 'truncating to [0-9]* for codex' "$err" 2>/dev/null | grep -o '[0-9]*')
+    if printf '%s\n' "$out" | grep -q '^## Codex Review: FAILED-OVER-LIMIT'; then limit=OVER-LIMIT
+    elif [ -n "$warned" ]; then limit="truncated-$warned"
+    else limit=none; fi
+    lines=$(printf '%s\n' "$out" | grep -m1 -o 'PLANLINE-count-is-[0-9]*' | grep -o '[0-9]*')
+    printf '%s %s' "$limit" "${lines:-NO_CODEX_OUTPUT}"
+}
+
+# One run. Prints the d2099rp_summarize line.
 d2099rp_run() {
-    local root="$1" envval="$2" out err warned lines
+    local root="$1" envval="$2" out err
     err="$root/stderr.txt"
     out=$(d2099rp_invoke "$root" "$envval" 2>"$err")
-    warned=$(grep -m1 -o 'truncating to [0-9]* for codex' "$err" 2>/dev/null | grep -o '[0-9]*')
-    lines=$(printf '%s\n' "$out" | grep -m1 -o 'PLANLINE-count-is-[0-9]*' | grep -o '[0-9]*')
-    printf '%s %s' "${warned:-none}" "${lines:-NO_CODEX_OUTPUT}"
+    d2099rp_summarize "$out" "$err"
 }
 
 # The invocation itself, in a subshell so the exported fixture env — including
@@ -112,11 +120,11 @@ d2099rp_env_tier() {
     out="$out$(d2099rp_case env-at-plan-size "" 30)"$'\n'
     out="$out$(d2099rp_case env-one-below "" 29)"$'\n'
     out="$out$(d2099rp_case env-above-plan "" 100)"$'\n'
-    assert_block "RP-3 a usable CODEX_REVIEW_MAX_PLAN_LINES truncates at exactly that many lines" \
+    assert_block "RP-3 a usable CODEX_REVIEW_MAX_PLAN_LINES is the over-limit boundary (no head truncation, #2929)" \
         "$(printf '%s' "$out")" <<'EOF'
-env-below-plan -> 5 5
+env-below-plan -> OVER-LIMIT NO_CODEX_OUTPUT
 env-at-plan-size -> none 30
-env-one-below -> 29 29
+env-one-below -> OVER-LIMIT NO_CODEX_OUTPUT
 env-above-plan -> none 30
 EOF
 }
@@ -160,15 +168,16 @@ EOF
 d2099rp_config_var_tier() {
     local out=""
     out="$out$(d2099rp_case gcv-used 7 __UNSET__)"$'\n'
-    out="$out$(d2099rp_case gcv-overridden-by-env 7 4)"$'\n'
+    # The plan fits the env's 100 but not get-config-var's 7, so only the env winning lets codex run.
+    out="$out$(d2099rp_case gcv-overridden-by-env 7 100)"$'\n'
     out="$out$(d2099rp_case gcv-consulted-when-env-malformed 7 "abc")"$'\n'
     out="$out$(d2099rp_case gcv-garbage 'not-a-number' __UNSET__)"$'\n'
     out="$out$(d2099rp_case gcv-zero 0 __UNSET__)"$'\n'
     assert_block "RP-5 get-config-var is the second tier: consulted only when the env declined, and validated the same way" \
         "$(printf '%s' "$out")" <<'EOF'
-gcv-used -> 7 7
-gcv-overridden-by-env -> 4 4
-gcv-consulted-when-env-malformed -> 7 7
+gcv-used -> OVER-LIMIT NO_CODEX_OUTPUT
+gcv-overridden-by-env -> none 30
+gcv-consulted-when-env-malformed -> OVER-LIMIT NO_CODEX_OUTPUT
 gcv-garbage -> none 30
 gcv-zero -> none 30
 EOF
@@ -190,7 +199,7 @@ d2099rp_builtin_default() {
 # One run with ONLY the pre-#2153 variable name exported. Same shape as
 # d2099rp_run so its "<warned> <lines>" output is directly comparable.
 d2099rp_run_legacy_name() {
-    local root="$1" out err warned lines
+    local root="$1" out err
     err="$root/stderr-legacy.txt"
     out=$(
         (
@@ -205,9 +214,7 @@ d2099rp_run_legacy_name() {
                 --round 1 --cap 1 --no-log
         ) 2>"$err"
     )
-    warned=$(grep -m1 -o 'truncating to [0-9]* for codex' "$err" 2>/dev/null | grep -o '[0-9]*')
-    lines=$(printf '%s\n' "$out" | grep -m1 -o 'PLANLINE-count-is-[0-9]*' | grep -o '[0-9]*')
-    printf '%s %s' "${warned:-none}" "${lines:-NO_CODEX_OUTPUT}"
+    d2099rp_summarize "$out" "$err"
 }
 
 # RP-9/RP-10: #2153 renamed CODEX_REVIEW_PLAN_MAX_LINES to

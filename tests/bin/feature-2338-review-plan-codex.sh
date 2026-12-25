@@ -12,6 +12,9 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 
 # Pinned before the delegate below so no bin/ exec can run before isolation (#2512).
 TMPD="$(make_tmp)"
@@ -34,6 +37,7 @@ command -v node >/dev/null 2>&1 || { echo "SKIP: node not available"; [ "$FAIL" 
 command -v jq   >/dev/null 2>&1 || { echo "SKIP: jq not available (review-plan-codex prerequisite)"; [ "$FAIL" -eq 0 ] || exit 1; exit 77; }
 
 unset CLAUDE_CODE_SESSION_ID CLAUDE_PROJECT_DIR 2>/dev/null || true
+cxf_work_repo "$TMPD"
 cd "$TMPD" || exit 1
 
 FAKE_BIN="$TMPD/fakebin"

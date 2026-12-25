@@ -225,9 +225,12 @@ export FX_RV=1
 seed_sid "$sid"
 PA=(--prestaged-producer test-reviewer --prestaged-exec PERFORMED)
 report "$FX_TMP/$sid-r1.md" "NEEDS_REVISION" "C1. [HIGH] the wrapper drops the fallback round"
+rt_input "$sid"
 wrapa review-tests "$sid" --prestaged-report "$FX_TMP/$sid-r1.md" "${PA[@]}"
 assert_eq "wrapper round 1: exit 1" "1" "$W_RC"
 report "$FX_TMP/$sid-r2.md" "NEEDS_REVISION" "C1: unresolved — still dropped"
+author_edit tests/t.sh
+rt_input "$sid"
 wrapa review-tests "$sid" --prestaged-report "$FX_TMP/$sid-r2.md" "${PA[@]}"
 assert_eq "wrapper round 2 (the cap) with HIGH open: exit 6, never 5" "6" "$W_RC"
 assert_eq "two rows, the last from the fallback at round 2" "2|cc-fallback|2" \

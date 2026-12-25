@@ -1,14 +1,12 @@
 # Tests: bin/review-plan-codex, bin/run-codex-review-loop, skills/_shared/codex-review-loop.md, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md
 # Tags: outline, planning, detail, codex, review, scope:common
-# Issue #723/#746: --repo-root forwarding, CODEX_MCP_FS kill-switch, MCP addendum, sandbox/approval_policy overrides (A1-A8)
+# Issue #723/#746: --repo-root forwarding, the read server and its prompt note, sandbox/approval_policy overrides (A1-A8)
 
 case_begin "repo-root-mcp-a-forwarding-policy" "bin/run-codex-review-loop"
 # ---------------------------------------------------------------------------
 # A1–A6: --repo-root forwarding + MCP filesystem server integration (#723, #746)
 
-# Verify --repo-root forwarding, CODEX_MCP_FS=off kill-switch, and MCP addendum
-# injection (see #723, #746 for full contract; approval_policy/sandbox_mode
-# config overrides, not --full-auto/--sandbox/--ask-for-approval).
+# See #723, #746 for the full contract.
 # ---------------------------------------------------------------------------
 
 # Pre-check: skip A1-A5 if the source files have not been updated yet.
@@ -34,35 +32,23 @@ else
 # ---------------------------------------------------------------------------
 A_TMP=$(mktemp -d)
 A_REPO="$A_TMP/test-repo"
-mkdir -p "$A_REPO"
-echo "# test repo" > "$A_REPO/README.md"
+# A real repo: the reviewer's root is checked, and the loop works in it (A3, A4).
+cxf_init_repo "$A_REPO"
 
-# Mock codex that records argv + env to files so tests can inspect them.
+# These rows look at the reads, so the fake codex prints what codex prints for them.
 A_MOCK_BIN="$A_TMP/mock-bin"
-mkdir -p "$A_MOCK_BIN"
-A_CODEX_ARGS="$A_TMP/codex.args"
-A_CODEX_ENV="$A_TMP/codex.env"
-A_CODEX_STDIN="$A_TMP/codex.stdin"
-cat > "$A_MOCK_BIN/codex" << MOCK_EOF
-#!/usr/bin/env bash
-printf '%s\n' "\$@" > "$A_CODEX_ARGS"
-{
-  echo "REPO_ROOT=\${REPO_ROOT:-__UNSET__}"
-  echo "CODEX_MCP_FS=\${CODEX_MCP_FS:-__UNSET__}"
-} > "$A_CODEX_ENV"
-cat > "$A_CODEX_STDIN"
-echo "APPROVED"
-exit 0
-MOCK_EOF
-chmod +x "$A_MOCK_BIN/codex"
+A_CODEX_LOG="$A_TMP/codex-log"
+cxf_write_codex "$A_MOCK_BIN" "$A_CODEX_LOG"
+A_CODEX_ARGS="$A_CODEX_LOG/argv.1"
+A_CODEX_STDIN="$A_CODEX_LOG/prompt.1"
 
 # ---------------------------------------------------------------------------
 # A1 — --repo-root flag is forwarded to codex exec as MCP override
 # ---------------------------------------------------------------------------
 A_EXIT=0
-PATH="$A_MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" _timeout bash "$SCRIPT" \
+( cxf_isolate; PATH="$A_MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" _timeout bash "$SCRIPT" \
   --input "$PLAN_FILE" --format detail-plan \
-  --repo-root "$A_REPO" --no-log >/dev/null 2>&1 || A_EXIT=$?
+  --repo-root "$A_REPO" --no-log >/dev/null 2>&1 ) || A_EXIT=$?
 
 if [[ -f "$A_CODEX_ARGS" ]] && grep -qE 'mcp_servers\.fs' "$A_CODEX_ARGS"; then
     pass "A1: --repo-root forwarded as mcp_servers.fs config override to codex"
@@ -71,33 +57,30 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# A2 — REPO_ROOT env var is exported in codex process when --repo-root is set
-# (exact-value match only: an ambient REPO_ROOT inherited from the calling
-# shell must not let a script that fails to set it false-green here)
+# A2 — the read server is told its root through its own config: codex does not hand
+# its own environment on to an MCP server, so an exported REPO_ROOT never arrives.
 # ---------------------------------------------------------------------------
-if [[ -f "$A_CODEX_ENV" ]] && grep -q "^REPO_ROOT=$A_REPO$" "$A_CODEX_ENV"; then
-    pass "A2: REPO_ROOT exported in codex environment"
+A2_ROOT="$(cxf_argv "$A_CODEX_ARGS" config mcp_servers.fs.env.REPO_ROOT 2>/dev/null)"
+if [[ "$(np "${A2_ROOT:-(absent)}")" == "$(np "$A_REPO")" ]]; then
+    pass "A2: the read server's config names the repo root"
 else
-    fail "A2: REPO_ROOT not exported (expected exact value $A_REPO). Env capture: $(cat "$A_CODEX_ENV" 2>/dev/null || echo MISSING)"
+    fail "A2: mcp_servers.fs.env.REPO_ROOT should be $A_REPO; got: $A2_ROOT"
 fi
 
 # ---------------------------------------------------------------------------
-# A5 — MCP addendum injected into codex prompt (TMPFILE / stdin) when --repo-root
+# A5 — the prompt names the read tool the reviewer is given
 # (run while we still have stdin/args from the A1/A2 invocation)
 # ---------------------------------------------------------------------------
-if [[ -f "$A_CODEX_STDIN" ]] && \
-   grep -qiE 'filesystem MCP server|mcp_servers\.fs|read_file' "$A_CODEX_STDIN"; then
-    pass "A5: MCP addendum text injected into codex prompt"
+if [[ -f "$A_CODEX_STDIN" ]] && grep -q 'read_file' "$A_CODEX_STDIN"; then
+    pass "A5: the prompt names read_file"
 else
-    fail "A5: expected MCP addendum in codex prompt. Stdin head: $(head -c 400 "$A_CODEX_STDIN" 2>/dev/null || echo MISSING)"
+    fail "A5: expected read_file in the codex prompt. Stdin head: $(head -c 400 "$A_CODEX_STDIN" 2>/dev/null || echo MISSING)"
 fi
 
 # ---------------------------------------------------------------------------
-# A6 — approval_policy/sandbox_mode config overrides replace --full-auto /
-# --sandbox (codex-cli 0.153.4 dropped both flags); --ask-for-approval stays
-# absent (#746). (reuses $A_CODEX_ARGS from the A1 invocation above; the mock
-# codex writes one arg per line via `printf '%s\n' "$@"`, so an exact-line
-# match on `--sandbox` cannot false-match the substring `sandbox_mode`.)
+# A6 — the reviewer runs read-only through `--sandbox read-only` and never asks:
+# approval_policy=never, no --full-auto and no --ask-for-approval (#746). Reuses
+# $A_CODEX_ARGS from the A1 invocation above, one argument per line.
 # ---------------------------------------------------------------------------
 # Exact-value check: a -c line must be followed by the specific key=value pair, not just the key substring.
 if [[ -f "$A_CODEX_ARGS" ]] && grep -A1 -- '^-c$' "$A_CODEX_ARGS" | grep -q -- 'approval_policy=.*never'; then
@@ -106,10 +89,12 @@ else
     fail "A6: expected -c line followed by approval_policy=...never...; got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
 fi
 
-if [[ -f "$A_CODEX_ARGS" ]] && grep -A1 -- '^-c$' "$A_CODEX_ARGS" | grep -q -- 'sandbox_mode=.*read-only'; then
-    pass "A6: -c sandbox_mode=...read-only... config override present in codex args (exact value)"
+# Every --sandbox value, not the first one: codex lets a later flag win.
+A6_SANDBOX="$(awk 'prev == "--sandbox" { print } { prev = $0 }' "$A_CODEX_ARGS" 2>/dev/null | sort -u)"
+if [[ "$A6_SANDBOX" == "read-only" ]]; then
+    pass "A6: --sandbox read-only is the only sandbox given"
 else
-    fail "A6: expected -c line followed by sandbox_mode=...read-only...; got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
+    fail "A6: expected --sandbox read-only alone; got: $A6_SANDBOX"
 fi
 
 if [[ -f "$A_CODEX_ARGS" ]] && ! grep -q -- '--full-auto' "$A_CODEX_ARGS"; then
@@ -124,18 +109,12 @@ else
     fail "A6: --ask-for-approval must not be in codex args; got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
 fi
 
-if [[ -f "$A_CODEX_ARGS" ]] && ! grep -qx -- '--sandbox' "$A_CODEX_ARGS"; then
-    pass "A6: standalone --sandbox flag absent from codex args"
-else
-    fail "A6: --sandbox flag must not be in codex args (removed in codex-cli 0.153.4); got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
-fi
-
 # Negative check: no other -c approval_policy=/sandbox_mode= line may co-occur with
 # a permissive value. grep -q on the positive checks above only proves a matching
 # line EXISTS; it does not prove no OTHER, more permissive override also exists
 # (e.g. a duplicate -c sandbox_mode=danger-full-access later in argv, where the
 # real codex CLI's last-wins semantics would silently defeat the read-only guarantee).
-if [[ -f "$A_CODEX_ARGS" ]] && grep -A1 -- '^-c$' "$A_CODEX_ARGS" | grep -qE -- 'sandbox_mode=(workspace-write|danger-full-access)'; then
+if [[ ! -f "$A_CODEX_ARGS" ]] || grep -A1 -- '^-c$' "$A_CODEX_ARGS" | grep -qE -- 'sandbox_mode="?(workspace-write|danger-full-access)'; then
     fail "A6: a permissive sandbox_mode override (workspace-write/danger-full-access) must not co-occur; got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
 else
     pass "A6: no permissive sandbox_mode override co-occurs with the read-only one"
@@ -154,7 +133,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# A3 — CODEX_MCP_FS=off suppresses --repo-root forwarding through the loop
+# A3 — the loop forwards --repo-root, whatever the retired CODEX_MCP_FS still says
 # ---------------------------------------------------------------------------
 # Set up a mock agents checkout with required structure.
 A_CFG="$A_TMP/agents"
@@ -208,7 +187,7 @@ echo "# Draft plan" > "$A_DRAFT"
 A_TRADEOFFS="$A_PLANS/tradeoffs.txt"
 : > "$A_TRADEOFFS"
 
-# A3 — kill switch: CODEX_MCP_FS=off → no --repo-root passed to review-plan-codex
+# A3 — a leftover setting changes nothing
 A_EXIT=0
 CODEX_MCP_FS=off _timeout bash "$A_CFG/bin/run-codex-review-loop" \
   --format detail-plan \
@@ -221,25 +200,21 @@ CODEX_MCP_FS=off _timeout bash "$A_CFG/bin/run-codex-review-loop" \
   --repo-root "$A_REPO" \
   >/dev/null 2>&1 || A_EXIT=$?
 
-if [[ -f "$A_RPC_ARGS" ]] && ! grep -q -- '--repo-root' "$A_RPC_ARGS"; then
-    pass "A3: CODEX_MCP_FS=off suppresses --repo-root forwarding"
+A3_ROOT="$(awk '/^--repo-root$/{getline; print; exit}' "$A_RPC_ARGS" 2>/dev/null)"
+if [[ "$A3_ROOT" == "$A_REPO" ]]; then
+    pass "A3: --repo-root is forwarded with a leftover CODEX_MCP_FS=off"
 else
-    fail "A3: expected no --repo-root with CODEX_MCP_FS=off; got: $(cat "$A_RPC_ARGS" 2>/dev/null || echo MISSING)"
+    fail "A3: expected --repo-root $A_REPO with CODEX_MCP_FS=off; got: $(cat "$A_RPC_ARGS" 2>/dev/null || echo MISSING)"
 fi
 
 # ---------------------------------------------------------------------------
 # A4 — --repo-root defaults to git rev-parse --show-toplevel
 # ---------------------------------------------------------------------------
-# Make A_REPO a real git repo so git rev-parse works
-( cd "$A_REPO" && git init -q && git config core.hooksPath /dev/null && git config user.email "t@example.com" \
-    && git config user.name "T" && git add README.md \
-    && git commit -q -m "init" ) >/dev/null 2>&1 || true
-
 # Clear the args file before running
 : > "$A_RPC_ARGS"
 
 A_EXIT=0
-( cd "$A_REPO" && \
+( cxf_isolate; cd "$A_REPO" && \
   _timeout bash "$A_CFG/bin/run-codex-review-loop" \
     --format detail-plan \
     --session-id "a4-session" \
@@ -290,16 +265,14 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# A8 — approval_policy/sandbox_mode overrides (#746) are unconditional: they
-# must still be present in the codex_exec argv on the default path where
-# --repo-root is omitted entirely, not only on the --repo-root-forwarding
-# path A1/A2/A6 exercise. Without this case the default sandbox posture for
-# the (more common) no-repo-root invocation is unverified.
+# A8 — the approval policy and the read-only sandbox (#746) are unconditional:
+# they hold on the default path too, where --repo-root is omitted and the root is
+# the repo the reviewer is started in.
 # ---------------------------------------------------------------------------
-rm -f "$A_CODEX_ARGS"
+cxf_reset "$A_CODEX_LOG"
 A8_EXIT=0
-PATH="$A_MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" _timeout bash "$SCRIPT" \
-  --input "$PLAN_FILE" --format detail-plan --no-log >/dev/null 2>&1 || A8_EXIT=$?
+( cxf_isolate; cd "$A_REPO" && PATH="$A_MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" _timeout bash "$SCRIPT" \
+  --input "$PLAN_FILE" --format detail-plan --no-log >/dev/null 2>&1 ) || A8_EXIT=$?
 
 if [[ -f "$A_CODEX_ARGS" ]] && grep -A1 -- '^-c$' "$A_CODEX_ARGS" | grep -q -- 'approval_policy=.*never'; then
     pass "A8: approval_policy=...never... present without --repo-root"
@@ -307,16 +280,17 @@ else
     fail "A8: expected -c approval_policy=...never... without --repo-root; got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
 fi
 
-if [[ -f "$A_CODEX_ARGS" ]] && grep -A1 -- '^-c$' "$A_CODEX_ARGS" | grep -q -- 'sandbox_mode=.*read-only'; then
-    pass "A8: sandbox_mode=...read-only... present without --repo-root"
+A8_SANDBOX="$(awk 'prev == "--sandbox" { print } { prev = $0 }' "$A_CODEX_ARGS" 2>/dev/null | sort -u)"
+if [[ "$A8_SANDBOX" == "read-only" ]]; then
+    pass "A8: --sandbox read-only is the only sandbox given without --repo-root"
 else
-    fail "A8: expected -c sandbox_mode=...read-only... without --repo-root; got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
+    fail "A8: expected --sandbox read-only alone without --repo-root; got: $A8_SANDBOX"
 fi
 
-if [[ -f "$A_CODEX_ARGS" ]] && ! grep -qE -- '(--full-auto|--ask-for-approval)' "$A_CODEX_ARGS" && ! grep -qx -- '--sandbox' "$A_CODEX_ARGS"; then
-    pass "A8: removed codex-cli 0.153.4 flags absent without --repo-root"
+if [[ -f "$A_CODEX_ARGS" ]] && ! grep -qE -- '(--full-auto|--ask-for-approval)' "$A_CODEX_ARGS"; then
+    pass "A8: --full-auto and --ask-for-approval absent without --repo-root"
 else
-    fail "A8: removed flags must stay absent without --repo-root; got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
+    fail "A8: those flags must stay absent without --repo-root; got: $(cat "$A_CODEX_ARGS" 2>/dev/null || echo MISSING)"
 fi
 
 rm -rf "$A_TMP"

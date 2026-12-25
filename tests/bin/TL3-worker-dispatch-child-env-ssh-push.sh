@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/bin/TL3-worker-dispatch-child-env-ssh-push.sh
-# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js
-# Tags: worker-dispatch, child-env, ssh-agent, ssh-auth-sock, commit-push, auth-resolution, real-environment, TL3, scope:common, dup-group-keep:size-hard-limit
+# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/anchor.js
+# Tags: worker-dispatch, child-env, ssh-agent, ssh-auth-sock, commit-push, auth-resolution, real-environment, TL3, scope:common, dup-group-keep:size-hard-limit, test-lang-exception:e2e
+# TL3-select: always — it skips on a host whose ssh-agent reports no socket and pid, so each run shows whether this host verified it.
 # The SSH seam, not the gh seam: commit-push is the only worker that runs
 # `git push`, and over an ssh remote a live ssh-agent reached through
 # SSH_AUTH_SOCK is the only thing that can authenticate it. The registry

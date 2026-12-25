@@ -3,7 +3,8 @@
 # bin/lib/review-code-codex/priority-collect.sh — path-priority diff collection for
 # bin/review-code-codex (sourced, not executed). Reads REPO_ROOT, BASE, BASE_STATE and
 # MAX_DIFF_LINES from the entrypoint and calls lib/codex-core.sh, which the entrypoint sources
-# first; fills the CP_* globals below.
+# first; fills the CP_* globals below. A non-empty BASELINE_TREE lists the paths through the delta
+# mode of priority-delta.sh instead (#2929); withholding and adoption are shared.
 # Per-path, not one diff cut with `head -n`: a raw line cut keeps whatever git sorted first, so
 # the session's own files can fall past the budget unseen (#1976). Paths are listed, ordered,
 # and whole chunks adopted until the budget stops adoption.
@@ -46,13 +47,11 @@ _cp_lines() { # <text> ; the #1750-correct line count (a final line with no newl
   printf '%s\n' "$1" | wc -l | tr -d '[:space:]'
 }
 
-# A credential-shaped path (any kind: committed, staged, intent-to-add, untracked) or an
-# untracked symlink (whose target may sit outside the repository) is disclosed by name only;
-# its content never reaches the prompt. The match runs over the full repo-relative path
-# (codex_core_credential_shaped_path in lib/codex-core.sh owns the patterns). Succeeds when withheld.
+# A withheld path (rule: wte_withheld) is disclosed by name only. Succeeds when withheld.
 _cp_withheld() { # <kind> <path>
-  [[ "$1" == *untracked && -L "$REPO_ROOT/$2" ]] && return 0
-  codex_core_credential_shaped_path "$2"
+  local untracked=0
+  [[ "$1" == *untracked ]] && untracked=1
+  wte_withheld "$untracked" "$2"
 }
 
 # The path is passed as an argv element, never interpolated into a command string.
@@ -63,6 +62,7 @@ _cp_chunk() { # <kind> <path> ; sets CP_CHUNK, returns 1 on a real git failure
   local kind="$1" path="$2" rc=0 head_part=""
   CP_CHUNK=""
   case "$kind" in
+    delta|delta-untracked) cpd_chunk "$kind" "$path"; return ;;
     committed)
       CP_CHUNK=$(git -C "$REPO_ROOT" -c core.quotePath=false --literal-pathspecs diff --no-renames "${CP_MB:?merge-base unset}" -- "$path" 2>/dev/null) || rc=$? ;;
     committed+untracked|uncommitted+untracked)
@@ -81,20 +81,9 @@ _cp_chunk() { # <kind> <path> ; sets CP_CHUNK, returns 1 on a real git failure
     uncommitted)
       CP_CHUNK=$(git -C "$REPO_ROOT" -c core.quotePath=false --literal-pathspecs diff --no-renames HEAD -- "$path" 2>/dev/null) || rc=$? ;;
     untracked)
-      # --no-index exits 1 both when the two files differ (the expected case here) and when
-      # "$path" has disappeared or become inaccessible since enumeration — the latter prints no
-      # stdout, so treating every rc==1 as "differs" silently records a vanished file as an
-      # empty-but-reviewed diff. Checking existence first (relative to REPO_ROOT, matching how
-      # the name was enumerated) tells the two cases apart; a path that no longer exists is a
-      # genuine failure, not a zero-line diff. The -- terminator stops a leading-dash filename
-      # (e.g. "--output=victim") from being parsed as a git option.
       # Withheld paths never get here: codex_priority_collect filters them out first.
-      if [[ ! -e "$REPO_ROOT/$path" ]]; then
-        rc=1
-      else
-        CP_CHUNK=$(git -C "$REPO_ROOT" -c core.quotePath=false --literal-pathspecs diff --no-index -- /dev/null "$path" 2>/dev/null) || rc=$?
-        (( rc == 1 )) && rc=0
-      fi ;;
+      wte_untracked_chunk "$path" || rc=$?
+      CP_CHUNK="$WTE_CHUNK" ;;
   esac
   if (( rc != 0 )); then
     CP_CHUNK=""
@@ -103,43 +92,27 @@ _cp_chunk() { # <kind> <path> ; sets CP_CHUNK, returns 1 on a real git failure
   return 0
 }
 
-# Report-side path rendering: C0 controls, DEL and the bidi controls U+202A-U+202E /
-# U+2066-U+2069 become '?' (a newline would forge a report line, a bidi override would make
-# the line read differently than it is), the list is capped, and entries are separated by
-# ", " so a filename's own comma cannot read as a delimiter.
-_CP_BIDI=()
-for _cp_b in $'\xaa' $'\xab' $'\xac' $'\xad' $'\xae'; do _CP_BIDI+=($'\xe2\x80'"$_cp_b"); done
-for _cp_b in $'\xa6' $'\xa7' $'\xa8' $'\xa9'; do _CP_BIDI+=($'\xe2\x81'"$_cp_b"); done
-unset _cp_b
-
-cp_format_paths() { # <cap> [path...]
-  local cap="$1"; shift
-  local total=$# n=0 out="" p r b
-  for p in "$@"; do
-    n=$(( n + 1 ))
-    (( n > cap )) && break
-    [[ -n "$out" ]] && out+=", "
-    r="$(printf '%s' "$p" | LC_ALL=C tr '\000-\037\177' '[?*]')"
-    for b in "${_CP_BIDI[@]}"; do r="${r//"$b"/?}"; done
-    out+="$r"
-  done
-  (( total > cap )) && out+=", … and $(( total - cap )) more"
-  printf '%s' "$out"
-}
+# shellcheck source=format-paths.sh
+source "${BASH_SOURCE[0]%/*}/format-paths.sh" || return 1
+# shellcheck source=../review-baseline/worktree-entries.sh
+source "${BASH_SOURCE[0]%/*}/../review-baseline/worktree-entries.sh" || return 1
 
 codex_priority_collect() { # <workdir>
   local wd="$1" err="$1/git-err"
-  local -a committed=() unc=() unt=() ord_paths=() ord_kinds=()
+  local -a ord_paths=() ord_kinds=()
   local p i n total=0 stopped=0 first_over=-1 fallback=0
+  WTE_ROOT="$REPO_ROOT"
 
-  if ! git -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only -z "${BASE}...HEAD" >"$wd/committed" 2>"$err"; then
-    CP_ERR="git diff failed: $(tr '\n' ' ' <"$err")"
-    return 1
+  if [[ -n "${BASELINE_TREE:-}" ]]; then
+    cpd_enumerate || return 1
+  else
+    _cp_enumerate_full || return 1
   fi
-  if ! git -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only -z HEAD >"$wd/uncommitted" 2>"$err"; then
-    CP_ERR="git diff HEAD failed: $(tr '\n' ' ' <"$err")"
-    return 1
-  fi
+  _cp_adopt
+}
+
+# _cp_list_untracked — $wd/untracked, or only the count under an untrusted base state.
+_cp_list_untracked() {
   : >"$wd/untracked"
   # Untracked files are enumerated only under a trusted base state (RECORDED/RESOLVED); every
   # other state — degraded, omitted, or an invalid value normalised to UNKNOWN — withholds them
@@ -163,6 +136,21 @@ codex_priority_collect() { # <workdir>
         CP_UNTRACKED_WITHHELD=-1
       fi ;;
   esac
+}
+
+# _cp_enumerate_full — the merge-base ordering into the caller's ord_paths / ord_kinds / fallback.
+_cp_enumerate_full() {
+  local -a committed=() unc=() unt=()
+  local p
+  if ! git -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only -z "${BASE}...HEAD" >"$wd/committed" 2>"$err"; then
+    CP_ERR="git diff failed: $(tr '\n' ' ' <"$err")"
+    return 1
+  fi
+  if ! git -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only -z HEAD >"$wd/uncommitted" 2>"$err"; then
+    CP_ERR="git diff HEAD failed: $(tr '\n' ' ' <"$err")"
+    return 1
+  fi
+  _cp_list_untracked || return 1
 
   _cp_read_names "$wd/committed";   committed=( ${CP_NAMES[@]+"${CP_NAMES[@]}"} )
   _cp_read_names "$wd/uncommitted"; unc=( ${CP_NAMES[@]+"${CP_NAMES[@]}"} )
@@ -217,7 +205,10 @@ codex_priority_collect() { # <workdir>
     done
     fallback=1
   fi
+}
 
+# _cp_adopt — withholding and budget adoption over the caller's ord_paths / ord_kinds.
+_cp_adopt() {
   # Withheld paths leave the ordering before adoption, so neither their content nor their
   # path can reach CP_DIFF; the caller reports them by name on stdout only.
   local -a kept_paths=() kept_kinds=()
@@ -242,6 +233,9 @@ codex_priority_collect() { # <workdir>
     if (( stopped )); then
       CP_DROPPED+=("$p")
       continue
+    fi
+    if [[ -n "${SCOPE_OUT:-}" ]]; then
+      wte_pin "${ord_kinds[$i]}" "$p" || { _cpd_baseline_fail "$WTE_ERR"; return 1; }
     fi
     if ! _cp_chunk "${ord_kinds[$i]}" "$p"; then
       CP_ERR="git diff failed while extracting the diff chunk for a changed path"

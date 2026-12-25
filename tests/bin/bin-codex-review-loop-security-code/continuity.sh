@@ -54,4 +54,24 @@ echo "--- K: ID continuity across rounds, cross-session re-read ---"
         "r1=$(file_state "$(delta_file "$PLANS" "$SID" 1 security-scanner)") r2=$(file_state "$(delta_file "$PLANS" "$SID" 2 security-scanner)")"
     assert_eq "K9: no round 3 artifact was created by a two-round review" \
         "missing" "$(file_state "$(delta_file "$PLANS" "$SID" 3 review-code-codex)")"
+
+    # K10. #2929: a round over the tree reviewed last is `unchanged` — no reviewer is started,
+    # no round is used, no row is added, and the loop exits with the last row's exit.
+    RREC="$(ctl_dir "$SID")/$LOOP_FORMAT-review-rounds.jsonl"
+    ROWS_BEFORE="$(grep -c . "$RREC" 2>/dev/null || true)"
+    PREV_EXIT="$(tail -n 1 "$RREC" 2>/dev/null | grep -o '"exit":[0-9]*' | cut -d: -f2)"
+    assert_match "K10: the record holds a last exit (precondition)" '^[0-9]+$' "$PREV_EXIT"
+    RL_EDIT=0
+    run_loop --round 3
+    RL_EDIT=1
+    assert_eq "K10: no reviewer was started (the codex prompt stays empty)" \
+        "0" "$(trim "$(wc -c < "$LAST_PROMPT")")"
+    assert_contains "K10: the loop reports the unchanged scope" "## Codex Review: UNCHANGED" "$LAST_OUT"
+    assert_eq "K10: the exit is the last row's exit" "$PREV_EXIT" "$LAST_RC"
+    assert_eq "K10: no row is added to the round record" \
+        "$ROWS_BEFORE" "$(grep -c . "$RREC" 2>/dev/null || true)"
+    assert_eq "K10: no round is used" \
+        "2" "$(trim "$(cat "$(round_file "$PLANS" "$SID")" 2>/dev/null || true)")"
+    assert_eq "K10: no round 3 artifact appears" \
+        "missing" "$(file_state "$(delta_file "$PLANS" "$SID" 3 review-code-codex)")"
 }

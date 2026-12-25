@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests: hooks/post-compact.js
 # Tags: post-compact, hook, TL3, run-e2e, scope:permanent, scope:issue-specific
-#
+# TL3-select: always — it can only skip, because a short `claude -p` never compacts, so each run lists the unverified hook as a SKIP.
 # Issue #943 — per-hook seam TL3 test: post-compact.js (PostCompact). TL3 GAP ONLY.
 # TL3 gap: PostCompact fires only on real conversation compaction, which cannot be
 # triggered inside a short `claude -p` session, and the hook produces no

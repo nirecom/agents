@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests: hooks/confirm-forge-target-ownership.js
-# Tags: forge-ownership, gh, github, pre-tool-use, hook, security, TL3, run-e2e, scope:issue-specific
+# Tests: hooks/confirm-forge-target-ownership.js, settings.json, hooks/enforce-worktree.js
+# Tags: forge-ownership, gh, github, pre-tool-use, hook, security, TL3, run-e2e, scope:issue-specific, test-lang-exception:e2e
 #
 # Real-wiring seam test (TL3, live claude -p) for confirm-forge-target-ownership.js:
 # proves a live session actually routes `gh issue create` to the hook, unlike the
@@ -335,7 +335,7 @@ run_turn() {
       WORKFLOW_STATE_DIR="$WFDIR" \
       WORKFLOW_PLANS_DIR="$PLANSDIR" \
       TL3_HOOK_LOG="$TURN_LOG" \
-      tl3_claude --timeout 180 -- -p "$3" \
+      tl3_claude --timeout 180 --tools Bash -- -p "$3" \
         --session-id "$1" \
         --dangerously-skip-permissions \
         --output-format json \

@@ -2,7 +2,8 @@
 # bin/lib/codex-review-loop/verdict-sentinel.sh — the one exit -> verdict-name table of
 # bin/run-codex-review-loop and the single place that ends a run with a verdict (#2937 D7).
 # Sourced by the loop. Caller-scope globals: TMP_OUT FINAL_RC VS_DIAG DOWNGRADED_MEDIUM
-# CONTROL_DIR FORMAT LEDGER CAP SID. Depends on rr_record_round (review-record.sh).
+# CONTROL_DIR FORMAT LEDGER CAP SID. Depends on rr_record_round (review-record.sh) and
+# bl_record_after_round / bl_unreviewed_note (baseline-pass.sh).
 
 VS_DIAG="${VS_DIAG:-}"
 DOWNGRADED_MEDIUM="${DOWNGRADED_MEDIUM:-0}"
@@ -44,6 +45,8 @@ vs_emit() {
   FINAL_RC="$rc"
   # A path-kind fallback round left unrecorded (PP_ROUND_RECORDED != 1) is undone by the
   # EXIT trap (pp_round_restore), so this branch only reports and exits 4 (#2478 S1-4).
+  # The reviewed version is recorded first: a failed record is exit 11 with no row (#2929 Step 6).
+  bl_record_after_round "$rc"
   if ! rr_record_round "$rc"; then
     [[ -n "${TMP_OUT:-}" && -f "$TMP_OUT" ]] && cat "$TMP_OUT"
     [[ -n "$VS_DIAG" ]] && printf '%s\n' "$VS_DIAG"
@@ -55,6 +58,7 @@ vs_emit() {
   if [[ "$DOWNGRADED_MEDIUM" =~ ^[0-9]+$ ]] && (( DOWNGRADED_MEDIUM > 0 )); then
     printf 'REVIEW_LOOP_NOTE: downgraded-medium=%s (open MEDIUM at the round cap; information only, not a WARNINGS gap)\n' "$DOWNGRADED_MEDIUM"
   fi
+  bl_unreviewed_note
   # #3267 S16: how many reviews the change gets, so the author sweeps same-kind defects before round 2.
   local note
   if [[ "${CAP:-}" =~ ^[1-9][0-9]*$ ]] && note="$(node "$(dirname "${BASH_SOURCE[0]}")/../../review-rounds-note" --cap "$CAP" 2>/dev/null)"; then

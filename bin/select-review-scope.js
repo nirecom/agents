@@ -3,22 +3,25 @@
 
 // bin/select-review-scope.js — /review-tests RT-2 scope selection (#2327).
 // Usage: select-review-scope.js --session <sid> --worktree <path-or-empty>
-// Stdout, one item per line: SCOPE=<full|delta>, REASON=<...> (vocabulary:
+// Stdout, one item per line: SCOPE=<full|delta|unchanged>, REASON=<...> (vocabulary:
 // hooks/workflow-gate/review-scope-delta.js), REVIEW\t<abs>,
 // DELETED\t<rel>, INVENTORY\t<rel>.
 // Exit: 0 ok; 2 usage / malformed session id; 4 input error (manifest failure, or a
-// REVIEW path missing from the worktree — the #1455 deterministic pre-check).
-// Side effect (#2842): writes / clears the unreviewed control marker (recordUnreviewedEvidence).
+// REVIEW path missing from the worktree — the #1455 deterministic pre-check); 11 the Dropped record or
+// the reviewed version cannot be read (#2929).
+// Side effect: a delta selection clears the unreviewed control marker (clearUnreviewedEvidence).
 
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { SESSION_ID_VALID_RE } = require("../hooks/workflow-state/state-io/core");
-const { readState, recordReviewTestsUnreviewed, clearReviewTestsUnreviewed } = require("../hooks/workflow-state/state-io");
+const { readState, clearReviewTestsUnreviewed } = require("../hooks/workflow-state/state-io");
 const { resolveSessionWorktreePath } = require("../hooks/workflow-state/resolve-worktree-path");
-const { computeReviewScopeManifest, computeVerifySide, fingerprintOfScope, isValidRecordedManifest } = require("../hooks/workflow-gate/review-tests-evidence");
+const { computeReviewScopeManifest, computeVerifySide, isValidRecordedManifest } = require("../hooks/workflow-gate/review-tests-evidence");
 const { latestRecordedManifest, decideReviewScope } = require("../hooks/workflow-gate/review-scope-delta");
 const { toWindowsPath } = require("../hooks/lib/branch-diff");
+const { BaselineError } = require("./lib/review-baseline/store");
+const { pendingDroppedOf, recordedChangesOf } = require("./lib/test-review-input/index-record");
 
 const NAME = "select-review-scope";
 
@@ -54,16 +57,12 @@ function resolveWorktree(sid, explicit) {
   }
 }
 
-// #2842: a full selection leaves "not reviewed yet" evidence (the wrapper deletes it right before
-// it launches the review), so WARNINGS_ACCEPTED has an exit when /review-tests stops before RT-3.
-// A delta selection clears it. Fail-open: a failed write only leaves the old stuck state.
-function recordUnreviewedEvidence(sid, decision, manifest) {
+// #2929: the selection writes no unreviewed marker (the over-limit:<scope> marker is the assemble's);
+// a delta selection clears an earlier one. Fail-open: a failed clear only leaves the old stuck state.
+function clearUnreviewedEvidence(sid, decision) {
+  if (decision.scope !== "delta") return;
   try {
-    const fingerprint = fingerprintOfScope(manifest);
-    if (decision.scope !== "full") clearReviewTestsUnreviewed(sid);
-    else if (fingerprint) {
-      recordReviewTestsUnreviewed(sid, { origin: `scope-full:${decision.reason}`, fingerprint });
-    }
+    clearReviewTestsUnreviewed(sid);
   } catch (e) {
     process.stderr.write(`${NAME}: unreviewed evidence not updated: ${String((e && e.message) || e).replace(/\s+/g, " ")}\n`);
   }
@@ -95,9 +94,16 @@ function main(argv) {
     return 4;
   }
   const current = verify.notAncestor ? recordSide : verify;
-  const decision = !state
-    ? { ...decideReviewScope(null, current), reason: "no-state" }
-    : decideReviewScope(verify.notAncestor ? null : recorded, current);
+  let decision;
+  if (!state) {
+    decision = { ...decideReviewScope(null, current), reason: "no-state" };
+  } else if (verify.notAncestor) {
+    decision = decideReviewScope(null, current);
+  } else {
+    // Without an accepted manifest the recorded version alone finds the change since the last review.
+    const p = (isValidRecordedManifest(recorded) ? pendingDroppedOf : recordedChangesOf)(args.session, worktree);
+    decision = decideReviewScope(recorded, { ...current, ...p, files: { ...p.files, ...current.files } });
+  }
 
   const root = slash(worktree);
   const abs = (rel) => `${root}/${rel}`;
@@ -107,7 +113,7 @@ function main(argv) {
     return 4;
   }
 
-  if (state) recordUnreviewedEvidence(args.session, decision, recordSide);
+  if (state) clearUnreviewedEvidence(args.session, decision);
   const lines = [`SCOPE=${decision.scope}`, `REASON=${decision.reason}`];
   for (const rel of decision.review) lines.push(`REVIEW\t${abs(rel)}`);
   for (const rel of decision.deleted) lines.push(`DELETED\t${rel}`);
@@ -122,6 +128,7 @@ if (require.main === module) {
     code = main(process.argv.slice(2));
   } catch (e) {
     process.stderr.write(`${NAME}: ${(e && e.message) || e}\n`);
+    if (e instanceof BaselineError) code = 11;
   }
   process.exit(code);
 }

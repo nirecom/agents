@@ -35,6 +35,8 @@ mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
 unset CLAUDE_CODE_SESSION_ID
 export HOME="$TMPROOT/home"
 mkdir -p "$HOME"
+# A reviewer run needs a repo; only the dispatchers that run one load codex-reviewer-fixture.sh.
+if declare -F cxf_work_repo >/dev/null; then cxf_work_repo "$TMPROOT"; fi
 cd "$TMPROOT" || exit 1
 
 with_timeout() {

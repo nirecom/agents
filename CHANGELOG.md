@@ -644,3 +644,15 @@ Changes: Fixed: the release approval dialog no longer opens without the PR URL a
 ### FEATURE: PR #3340 (2026-12-24)
 Background: fix(#2826, #2567): avoid ENOBUFS and false partial in worktree-copy
 Changes: Fixed: creating a worktree in a repository with many ignored files now copies `.env` and other included files instead of failing with ENOBUFS.;Fixed: the worktree copy no longer reports `partial` just because `.worktree-backup/` or nested worktrees were skipped.
+
+### FEATURE: PR #3345 (2026-12-25)
+Background: fix(#2508): skip temp-derived project directories in the stub session...
+Changes: `codes` no longer slows down when many sessions run under the OS temp directory (for example by tests) have piled up: stub session cleanup skips their project directories, except the one of the folder being opened.
+
+### FEATURE: PR #3348 (2026-12-25)
+Background: fix(#2488): remove dead test debt ledger rows in the nightly audit
+Changes: The test debt audit now removes ledger rows that no longer apply: `flaky` rows that passed 7 nights in a row, and rows whose test file no longer exists.
+
+### FEATURE: PR #3351 (2026-12-26)
+Background: feat(#2929): review only the delta from the second codex round on
+Changes: #2929: from the second round on, codex reviews only what changed since the last reviewed version.;#2929: the codex reviewer can read and search the repository under review for context, and follows the newest Sol model at high effort automatically. A review that could not read what it needed falls back to the Claude reviewer instead of passing.;#2929: the `CODEX_MCP_FS` setting is gone; remove it from your `.env` if you set it.

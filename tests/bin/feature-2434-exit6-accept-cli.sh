@@ -137,6 +137,8 @@ printf 'hand-placed reason\n' > "$(ctl "$SID")/security-plan-risk-signal.txt"
 printf 'hand-placed reason\n' > "$P/$SID-security-plan-risk-signal.txt"
 wrap review-plan-security "$SID" 0
 assert_eq "round 1 continues" "1" "$W_RC"
+# #2929: an unchanged draft starts no round 2, so the draft is revised between the rounds.
+printf '\nrevised after round 1\n' >> "$P/$SID-detail.md"
 # #3143: round 2 is the cap and there is no extension, so its open HIGH ends the loop.
 wrap review-plan-security "$SID" 0
 assert_eq "round 2 at cap stays HIGH_UNRESOLVED (exit 6), not ESCALATE" "6" "$W_RC"

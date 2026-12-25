@@ -12,11 +12,15 @@ set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=tests/lib/codex-reviewer-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-reviewer-fixture.sh"
+cxf_own_codex
 TMPROOT="$(make_tmp)"  # raw form: a C:/ spelling would split PATH at its colon
 readonly TMPROOT
 trap 'cd / 2>/dev/null; rm -rf "$TMPROOT"' EXIT
 harness_isolate "$TMPROOT/iso"
 unset CLAUDE_CODE_SESSION_ID
+cxf_work_repo "$TMPROOT"
 cd "$TMPROOT" || exit 1
 
 R="$SCRIPT_CHECKOUT_ROOT"

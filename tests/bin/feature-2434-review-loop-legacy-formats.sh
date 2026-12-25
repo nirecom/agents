@@ -93,6 +93,7 @@ while IFS='|' read -r NAME SKILL FMT LFMT PROD; do
     } > "$P/$SID-$LFMT-concern-ledger.txt"
     export CLF_ROUND_LOG="$TMP/lg-rounds-$NAME.txt"
     : > "$CLF_ROUND_LOG"
+    rt_input "$SKILL" "$SID"
     wrap "$SKILL" "$SID"
     C="$(ctl "$SID")"
     # #3143: round 2 is the cap with no extension, so it is terminal (rc 6) and retires the counter.
