@@ -69,7 +69,8 @@ guard refuse every model write there without touching the artifact workflow.
 | `<fmt>-finalize-diagnostic.txt` | `concern-ledger finalize` (on failure) | Human |
 | `worker-<name>[-<seq>].draft.json` | Model (WD-2) | `bin/worker-dispatch-payload` only; deleted on publish |
 | `notes-backup/` | `capture-env.sh` | worktree-end |
-| `issue-create-dispatch.txt`, `issue-create-survey.json`, `sweep-issues-{survivors,decisions}.tsv`, `refactor-prompts-scan.json`, `sweep-plans-approved-sessions.txt` | Model, subagents, scratchpad scripts | Owning skill |
+| `issue-create-dispatch.txt`, `issue-create-survey.json`, `refactor-prompts-scan.json`, `sweep-plans-approved-sessions.txt` | Model, subagents, scratchpad scripts | Owning skill |
+| `sweep-issues-{batch,result}-<k>.json` (one pair per subagent, deleted once ingested) | `bin/sweep-issues/pipeline.js begin` (batch), `sweep-issues-auditor` (result) | The auditor reads the batch, `pipeline.js ingest` the result |
 | `issue-create-confirm.log` | `skills/issue-create/scripts/record-confirm-decision.sh` (Phase 3 confirm decision, auto or asked) | Human (traces a filing CC decided without asking) |
 | `followup-consult.json`, `followup-consult-message.md`, `followup-consult-self.txt` | `worktree-notes-triage.js consult prepare` (record, PM message, empty self file); the model fills the self file; `consult resolve` marks the record consumed | `consult resolve`, `consult dialog`, `/issue-create` `run-placement.sh` (a placement is used only when the resolved record holds it) |
 | `note-<topic>.{md,txt,json,tsv}` | Model scratch notes | Human |
@@ -110,6 +111,7 @@ Named exceptions:
 - The sid-less `cache/` lives at `<WORKFLOW_STATE_DIR>/cache/`.
 - Sid-less worker logs live at `<WORKFLOW_STATE_DIR>/worker-logs/` (see "Worker logs").
 - The sid-less `codex-context-built/` holds one empty file per live `build-codex-context` output, named by the sha256 of its bytes; `review-plan-codex` splits a `<fmt>-codex-context.md` by its section markers only when that record exists, so a same-named file from anywhere else stays untrusted text (#2814). Owner: `bin/lib/codex-context-marker.sh`.
+- The sid-less `sweep-issues/<owner>__<repo>/` holds the candidates and the last verification dates of `/sweep-issues` (`state.json`, `candidates/<N>.json`, `surveys/<id>.moves.tsv`, `store.lock`), so a candidate outlives the session that found it. Only `bin/sweep-issues/pipeline.js` writes it, and no sweep removes it.
 - Never moved: `*.lock`, `*.tmp`, `*.migrating.*.tmp`, `.sg-*`, `.prev-*`. `guard-attempt.tmp` is a short-lived marker that expires in place (`MIGRATABLE_KINDS` excludes it).
 - Never migrated from the plans dir: `worker-outcome` and `worker-ingested`, so a
   forged outcome placed there cannot be carried into the control dir (#2544).
