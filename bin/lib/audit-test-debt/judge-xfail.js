@@ -4,6 +4,7 @@
 //   there is no case record or a failure outside any case ("-" in fail-details.tsv).
 // - FAIL not reproduced: flaky (file), count +1, the range start kept.
 // - XPASS unpins exactly its own entry; a pinned XFAIL stays as it is.
+// - A due path (flaky-streak.js) loses its flaky rows, never a pinned one.
 // - TIMEOUT files belong to the heavy judgment; UNRUNNABLE is reported, never ledgered.
 // - One column-0 HIT makes the whole run invalid: no entries at all.
 const os = require("node:os");
@@ -37,13 +38,16 @@ function base(node, p, c, range) {
   return { kind: "xfail", node, path: p, case: c, state: "pinned", range, prs: "-", group: "-", flaky: "0", value: "-" };
 }
 
-// judgeXfail({ledger, node, run, rerun, newRange, rangeFor?, prsFor?}) -> {invalid, entries, reports, newPins}.
+// judgeXfail({ledger, node, run, rerun, newRange, due?, rangeFor?, prsFor?}) -> {invalid, entries, reports, newPins}.
 // rangeFor(path) gives a record-based range start (last-ok); prsFor(range) the attribution of a new entry.
-function judgeXfail({ ledger, node, run, rerun = {}, newRange, rangeFor = () => null, prsFor = () => "-" }) {
+function judgeXfail({ ledger, node, run, rerun = {}, newRange, due = new Set(), rangeFor = () => null, prsFor = () => "-" }) {
   const reports = (run.unrunnable || []).map((p) => ({ type: "unrunnable", path: p }));
   if ((run.hits || []).length > 0) return { invalid: true, entries: null, reports, newPins: [] };
   const cur = new Map();
-  for (const e of ledger) if (e.kind === "xfail" && e.node === node) cur.set(keyOf(e.path, e.case), Object.assign({}, e));
+  for (const e of ledger) {
+    if (e.kind !== "xfail" || e.node !== node || (e.state === "flaky" && due.has(e.path))) continue;
+    cur.set(keyOf(e.path, e.case), Object.assign({}, e));
+  }
   for (const x of run.xpass || []) cur.delete(keyOf(x.path, x.case));
   const timedOut = new Set(run.timeout || []);
   const newPins = [];

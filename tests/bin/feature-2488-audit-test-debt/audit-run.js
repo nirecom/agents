@@ -144,7 +144,10 @@ function sharedRun() {
   if (shared) return shared;
   try {
     const base = SAFE.concat(BASE_HOST, BASE_TABLE);
-    const f = S.auditedRepo({ [LEDGER_REL]: ledgerLib.serialize(base) });
+    // Every row's test file exists, so a row can go only for its unsafe case, never for a missing file.
+    const files = { [LEDGER_REL]: ledgerLib.serialize(base), "tests/rival.sh": S.lines(1) };
+    for (const e of base.concat(DELTA_ABS, DELTA_HOST)) files[e.path] = S.lines(1);
+    const f = S.auditedRepo(files);
     S.sh(f.repo, "checkout", "-q", "-b", "audit-test-debt/local");
     S.commit(f.repo, { [LEDGER_REL]: ledgerLib.serialize(base.concat(DELTA_ABS, DELTA_HOST)) }, "an earlier audit");
     S.sh(f.repo, "push", "-q", "origin", "audit-test-debt/local");
