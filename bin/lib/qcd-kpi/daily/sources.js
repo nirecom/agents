@@ -37,6 +37,7 @@ function seriesList(ctx) {
     entry("C-UWT", null, { read: (r) => S.userWaits(ctx, r), empty: null }),
     entry("C-RTT", null, { read: async (r) => S.tokenShare(ctx, r, formula("C-RTT")), empty: null }),
     entry("C-RTR", null, { read: async (r) => S.stepReentries(ctx, r, formula("C-RTR")), empty: null }),
+    entry("C-RCT", null, { read: async (r) => S.testTokenShare(ctx, r, formula("C-RCT")), restorableFrom: async (now) => S.launchLedgerStart(now || ctx.now), empty: null }),
     entry("PR", "merged", { good: "up", read: (r) => G.mergedNotes(q, r), empty: [] }),
   ];
 }

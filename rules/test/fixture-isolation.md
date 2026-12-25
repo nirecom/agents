@@ -48,6 +48,13 @@ Point `CLAUDE_TRANSCRIPT_BASE_DIR` at an empty fixture directory whenever the
 code under test can reach the default resolution chain: its last stage picks
 the most recently modified transcript, which is some other live session.
 
+## TL3 launch ledger and transcript copy
+
+The TL3 launch helper (`tests/lib/tl3-claude.sh`, `tl3-claude.js`) writes to the real home on purpose: one launch-ledger row per launch, and the transcript copy when the launch moved its home; QCD-KPI C-RCT counts both.
+Point both `TL3_LAUNCH_LEDGER` and `TL3_TRANSCRIPT_COPY_BASE` into the temp directory in every test that runs the helper with a stub `claude`; otherwise the stub's launches are counted as real ones.
+Point `HOME` and `USERPROFILE` at an empty temp directory in the same test; otherwise every launch walks the whole real transcript store.
+Leave `TL3_LAUNCH_LEDGER` and `TL3_TRANSCRIPT_COPY_BASE` unset in a test that launches the real `claude`.
+
 ## Neutral CWD and fixture project dir
 
 Run from a temp directory, not the worktree: hooks that call

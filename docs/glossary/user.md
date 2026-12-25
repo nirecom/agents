@@ -182,6 +182,10 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: The two lines of one QCD-KPI: WARN asks for action (Actions to take) and HARD makes the countermeasure the top priority. A line breaks when any one of its terms breaks, and `.env` can override it.
 - **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#judgment)
 
+### real-Claude test
+- **Definition**: A test that starts a real Claude session and checks its answer or behavior; the test selection, the launch helpers and QCD-KPI C-RCT use the term.
+- **Related**: [architecture/claude-code/e2e-testing.md](../architecture/claude-code/e2e-testing.md)
+
 ### reset allowance
 - **Definition**: The number of `RESET_FROM` sentinels a session may still run without a permission prompt; it starts at 2, drops by 1 for each reset the hook allows, and returns to 2 when the user approves a reset to a pre-implementation step.
 - **Related**: [hooks.md](../architecture/claude-code/settings/hooks.md)

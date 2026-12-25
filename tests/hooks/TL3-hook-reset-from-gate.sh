@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: hooks/gate-reset-from-sentinel.js, settings.json
+# Tests: hooks/gate-reset-from-sentinel.js, settings.json, hooks/workflow-mark.js
 # Tags: TL3, run-e2e, hooks, pretooluse, reset-from, reentry-limit, permission, settings-registration, scope:issue-specific, pwsh-not-required, test-lang-exception:e2e
 # The RESET_FROM PreToolUse hook copied from settings.json, in a REAL `claude -p` permission flow:
 # (A) below the reentry limit the canonical echo runs with no prompt and PostToolUse records
@@ -74,7 +74,7 @@ run_turn() { # <session-uuid> <prompt>; no --dangerously-skip-permissions: the d
     local rc=0
     ( cd "$REPO" && \
       PATH="$MOCKBIN:$PATH" AGENTS_MAIN_ROOT="$AGENTS_M" CLAUDE_TRANSCRIPT_BASE_DIR="$NO_TRANSCRIPTS" \
-      tl3_claude --timeout 180 -- -p "$2" \
+      tl3_claude --timeout 180 --tools Bash -- -p "$2" \
         --session-id "$1" \
         --output-format stream-json --verbose \
       >"$BASE/$1.out" 2>&1 ) || rc=$?

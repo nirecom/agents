@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/TL3-hook-record-off-skill-invocation.sh
-# Tests: hooks/record-off-skill-invocation.js, hooks/workflow-mark.js, hooks/workflow-mark/enforce-override-handlers/off-clearance.js
+# Tests: hooks/record-off-skill-invocation.js, hooks/workflow-mark.js, hooks/workflow-mark/enforce-override-handlers/off-clearance.js, settings.json
 # Tags: off-clearance, emergency-off, provenance, hook, userpromptsubmit, posttooluse, TL3, run-e2e, scope:common
 # The sibling TL2 feeds the recorder synthetic stdin, so it cannot show that the
 # runtime fires UserPromptSubmit for a typed slash command at all, nor hands the
@@ -128,7 +128,7 @@ LAST_STATUS=0
 run_turn() {
     local sid="$1" prompt="$2"; shift 2
     ( cd "$REPO" && \
-      tl3_claude --timeout 90 -- -p "$prompt" \
+      tl3_claude --timeout 90 --skills -- -p "$prompt" \
         --session-id "$sid" \
         --dangerously-skip-permissions \
         --output-format json \

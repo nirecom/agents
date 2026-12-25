@@ -1007,7 +1007,6 @@ tests/hooks/TL3-hook-session-start/helpers.sh	G-fragment-no-entry-check	1
 tests/hooks/TL3-hook-session-start/main.sh	G-fragment-no-entry-check	1
 tests/hooks/TL3-hook-session-start/main.sh	G-unguarded-git-C	3
 tests/hooks/TL3-hook-size-limit-block.sh	G-unguarded-git-C	4
-tests/hooks/TL3-hook-skill-dispatch-payload.sh	G-unguarded-git-C	4
 tests/hooks/TL3-hook-skill-dispatch-payload/seed.sh	G-fragment-no-entry-check	1
 tests/hooks/TL3-hook-skill-dispatch-payload/seed.sh	G-unguarded-git-C	1
 tests/hooks/TL3-hook-stop-confirm-plan-guard/continuation.sh	G-fragment-no-entry-check	1
@@ -1234,7 +1233,6 @@ tests/hooks/feature-2099-complexity-stage-routing/skip-aggregate-cases.sh	G-frag
 tests/hooks/feature-2099-complexity-stage-routing/skip-delegation-cases.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-2099-complexity-stage-routing/state-probe-helpers.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-2099-complexity-stage-routing/tl3-gate-cases.sh	G-fragment-no-entry-check	1
-tests/hooks/feature-2099-complexity-stage-routing/tl3-gate-cases.sh	G-unguarded-git-C	4
 tests/hooks/feature-2099-complexity-stage-routing/traversal-attack-cases.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-2099-complexity-stage-routing/validate-table-cases.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-2099-complexity-stage-routing/writer-api-arg-cases.sh	G-fragment-no-entry-check	1
@@ -1450,7 +1448,7 @@ tests/hooks/feature-robust-workflow/helpers.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-robust-workflow/helpers.sh	G-unguarded-git-C	5
 tests/hooks/feature-robust-workflow/session-start.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-robust-workflow/settings-e2e.sh	G-fragment-no-entry-check	1
-tests/hooks/feature-robust-workflow/settings-e2e.sh	G-unguarded-git-C	3
+tests/hooks/feature-robust-workflow/settings-e2e.sh	G-unguarded-git-C	2
 tests/hooks/feature-robust-workflow/workflow-gate.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-robust-workflow/workflow-mark.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-robust-workflow/workflow-state.sh	G-fragment-no-entry-check	1

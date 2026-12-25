@@ -1,22 +1,22 @@
 "use strict";
-// tests/lib/tl3-claude.js — the one door a TL3 test launches `claude -p` through (#3243).
+// tests/lib/tl3-claude.js — the one door a TL3 test launches `claude -p` through (#3243, #3333).
 // Every launch pins --model (TL3_MODEL, default haiku) so the child never follows whatever model the
-// launching session or its settings happen to use. The role table is read from this checkout, never via
-// AGENTS_MAIN_ROOT (the root decoy points that at a stub). tests/lib/tl3-claude.sh calls the CLI below.
-// CLI: --print-model -> "model=<alias>\nsource=<export|env-file|default>"; --agent-model <name> -> "model=<alias>";
-// --check-model <alias> -> exit 0 when allowed, 2 otherwise; --install-project-skill <name> <dir> -> installProjectSkill.
+// launching session or its settings happen to use; the rest of the policy is tl3-launch-policy.js. The role table
+// is read from this checkout, never via AGENTS_MAIN_ROOT (the root decoy points that at a stub).
+// CLI for tl3-claude.sh: --print-model -> "model=<alias>\nsource=<export|env-file|default>"; --agent-model <name>
+// -> "model=<alias>"; --before-launch <test file> [tl3_claude's launch options] -- <claude args>
+// -> records the launch, prints session= / unset= / env= / arg= lines; --after-launch <session id> -> copies the transcript.
 
 const cp = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const policy = require("./tl3-launch-policy.js");
 
 const CHECKOUT = path.join(__dirname, "..", "..");
 const roleModel = require(path.join(CHECKOUT, "hooks", "lib", "role-model.js"));
 const { toWindowsPath } = require(path.join(CHECKOUT, "hooks", "lib", "branch-diff.js"));
 
-// The session / model env a launching Claude Code session may leak into the child.
-const STRIPPED_ENV = Object.freeze(["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SUBAGENT_MODEL",
-  "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "ANTHROPIC_MODEL"]);
+const { STRIPPED_ENV } = policy;
 const DEFAULT_TIMEOUT_MS = 180000;
 
 function resolveTl3Model() {
@@ -39,16 +39,15 @@ function agentModel(name) {
   return assertAllowed(m[1], `agents/${name}.md model`);
 }
 
-function tl3Argv(args, { model }) {
-  const argv = ["--model", model];
-  if (!args.includes("--setting-sources")) argv.push("--setting-sources", "project");
-  return [...argv, ...args];
+function tl3Argv(args, options) {
+  return [...policy.launchDefaults(args, options).args, ...args];
 }
 
-function tl3Env(base) {
+function tl3Env(base, options) {
+  const defaults = policy.launchDefaults([], options);
   const env = { ...base };
-  for (const k of STRIPPED_ENV) delete env[k];
-  return env;
+  for (const k of defaults.unset) delete env[k];
+  return Object.assign(env, defaults.env);
 }
 
 // A launch loads project settings only, so a skill it must dispatch has to be a project skill of its cwd.
@@ -59,25 +58,72 @@ function installProjectSkill(name, projectDir) {
   fs.cpSync(source, path.join(projectDir, ".claude", "skills", name), { recursive: true });
 }
 
-// Consumes `model`, `timeoutMs` and `projectSkills` (names, installed into the cwd); every other option and
-// the return value pass through unchanged.
+// Everything that can stop a launch, the ledger row last: a launch that did not start leaves no row.
+// `added` is what goes in front of the caller's claude arguments.
+function beforeLaunch({ args, options, cwd, testFile }) {
+  const model = options.model === undefined ? resolveTl3Model().model : assertAllowed(options.model, "model");
+  const session = policy.sessionIdOf(args);
+  const defaults = policy.launchDefaults(args, { ...options, model });
+  for (const name of options.projectSkills || []) installProjectSkill(name, toWindowsPath(String(cwd || process.cwd())));
+  policy.recordLaunch(session.sessionId, testFile);
+  return { ...defaults, sessionId: session.sessionId, added: [...defaults.args, ...session.args] };
+}
+
+// Consumes `timeoutMs`, `model`, `tools` (a list as one string), `projectSkills` (names, installed into the cwd),
+// `skills` (true), `claudeMd` (true) and `mcpConfig` (a file); every other option passes through unchanged.
 function launchParts(args, opts) {
-  const { model, timeoutMs, projectSkills, ...rest } = opts || {};
-  const m = model === undefined ? resolveTl3Model().model : assertAllowed(model, "model");
-  for (const name of projectSkills || []) installProjectSkill(name, toWindowsPath(String(rest.cwd || process.cwd())));
+  const { timeoutMs, model, tools, projectSkills, skills, claudeMd, mcpConfig, ...rest } = opts || {};
+  const options = { model, tools, projectSkills, skills, claudeMd, mcpConfig };
+  const testFile = (require.main && require.main.filename) || process.argv[1];
+  const launch = beforeLaunch({ args, options, cwd: rest.cwd, testFile });
   const spawnOpts = { ...rest, timeout: timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : timeoutMs,
-    env: tl3Env(rest.env || process.env) };
-  return [tl3Argv(args, { model: m }), spawnOpts];
+    env: tl3Env(rest.env || process.env, options) };
+  return { sessionId: launch.sessionId, argv: [...launch.added, ...args], spawnOpts };
+}
+
+// afterLaunch — a failed copy throws and names how claude itself ended.
+function afterLaunch(sessionId, env, status, signal) {
+  try {
+    policy.copyTranscript(sessionId, env);
+  } catch (e) {
+    throw new Error(`${e.message} (claude itself ended with ${status === null ? signal : status})`, { cause: e });
+  }
 }
 
 function spawnSyncTl3(args, opts) {
-  const [argv, spawnOpts] = launchParts(args, opts);
-  return cp.spawnSync("claude", argv, spawnOpts);
+  const { sessionId, argv, spawnOpts } = launchParts(args, opts);
+  const r = cp.spawnSync("claude", argv, spawnOpts);
+  afterLaunch(sessionId, spawnOpts.env, r.status, r.signal);
+  return r;
 }
 
+// The copy runs in the first "exit" listener, so a failed one ends node before the caller can report success.
 function spawnTl3(args, opts) {
-  const [argv, spawnOpts] = launchParts(args, opts);
-  return cp.spawn("claude", argv, spawnOpts);
+  const { sessionId, argv, spawnOpts } = launchParts(args, opts);
+  const child = cp.spawn("claude", argv, spawnOpts);
+  child.on("exit", (status, signal) => afterLaunch(sessionId, spawnOpts.env, status, signal));
+  return child;
+}
+
+function printBeforeLaunch([testFile, ...argv]) {
+  const end = argv.indexOf("--");
+  const options = { projectSkills: [] };
+  const given = argv.slice(0, end);
+  while (given.length > 0) {
+    const name = given.shift();
+    if (name === "--skills") options.skills = true;
+    else if (name === "--claude-md") options.claudeMd = true;
+    else if (name === "--model") options.model = given.shift();
+    else if (name === "--agent-model") options.model = agentModel(given.shift());
+    else if (name === "--project-skill") options.projectSkills.push(given.shift());
+    else if (name === "--tools") options.tools = given.shift();
+    else if (name === "--mcp-config") options.mcpConfig = given.shift();
+    else throw new Error(`tl3-claude: unknown option ${name}`);
+  }
+  const launch = beforeLaunch({ args: argv.slice(end + 1), options, testFile });
+  const lines = [`session=${launch.sessionId}`, ...launch.unset.map((k) => `unset=${k}`),
+    ...Object.entries(launch.env).map(([k, v]) => `env=${k}=${v}`), ...launch.added.map((a) => `arg=${a}`)];
+  process.stdout.write(`${lines.join("\n")}\n`);
 }
 
 function main(argv) {
@@ -91,16 +137,15 @@ function main(argv) {
     process.stdout.write(`model=${agentModel(argv[1])}\n`);
     return 0;
   }
-  if (argv[0] === "--check-model" && argv.length === 2) {
-    if (roleModel.ALLOWED_MODEL_ALIASES.includes(argv[1])) return 0;
-    process.stderr.write(`tl3-claude: model "${argv[1]}" is not one of ${roleModel.ALLOWED_MODEL_ALIASES.join("/")}\n`);
-    return 2;
-  }
-  if (argv[0] === "--install-project-skill" && argv.length === 3) {
-    installProjectSkill(argv[1], toWindowsPath(argv[2]));
+  if (argv[0] === "--before-launch" && argv.indexOf("--") >= 2) {
+    printBeforeLaunch(argv.slice(1));
     return 0;
   }
-  process.stderr.write("usage: tl3-claude.js --print-model | --agent-model <name> | --check-model <alias> | --install-project-skill <name> <dir>\n");
+  if (argv[0] === "--after-launch" && argv.length === 2) {
+    policy.copyTranscript(argv[1], process.env);
+    return 0;
+  }
+  process.stderr.write("usage: tl3-claude.js --print-model | --agent-model <name> | --before-launch <test file> [options] -- <claude args> | --after-launch <session id>\n");
   return 2;
 }
 

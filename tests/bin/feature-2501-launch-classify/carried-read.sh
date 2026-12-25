@@ -2,8 +2,8 @@
 # Tests: bin/lib/run-all-launch.sh
 # Tags: TL2, bin, run-all, launch, carried-settings, scope:issue-specific
 # shellcheck shell=bash
-# run_all_carried_read (#2997, #3243): prints KEY=VALUE for RUN_TL3 / RUN_TL4 / TL3_MODEL — the environment first, else the
-# real setting (a stub get-config-var here) — and omits an empty value. Sourced by the dispatcher.
+# run_all_carried_read (#2997, #3243): prints KEY=VALUE for RUN_TL3 / RUN_TL4 / TL3_MODEL — the environment
+# first, else the real setting (a stub get-config-var here) — and omits an empty value. Sourced by the dispatcher.
 # TL3 gap (not caught here): a stub get-config-var always succeeds, so a real session whose actual
 # settings read fails (settings dir not found, bridge names unreadable) still carries nothing; only a
 # real run-tests session shows it. Mitigated at WORKFLOW_USER_VERIFIED preflight via
@@ -30,7 +30,7 @@ cr_run() {
   local d="$1" a out rc
   shift
   out="$(
-    unset RUN_TL3 RUN_TL4 TL3_MODEL
+    unset RUN_TL3 RUN_TL4 TL3_MODEL TL3_LAUNCH_LEDGER TL3_TRANSCRIPT_COPY_BASE
     for a in "$@"; do export "$a"; done
     run_with_timeout 60 bash -c '. "$1/bin/lib/run-all-launch.sh" || exit 95; run_all_carried_read' cr_run "$d" 2>/dev/null
     printf 'rc=%s' "$?"
@@ -43,7 +43,7 @@ cr_err() {
   local d="$1" a out
   shift
   out="$(
-    unset RUN_TL3 RUN_TL4 TL3_MODEL
+    unset RUN_TL3 RUN_TL4 TL3_MODEL TL3_LAUNCH_LEDGER TL3_TRANSCRIPT_COPY_BASE
     for a in "$@"; do export "$a"; done
     run_with_timeout 60 bash -c '. "$1/bin/lib/run-all-launch.sh" || exit 95; run_all_carried_read >/dev/null' cr_err "$d" 2>&1
   )"
@@ -58,7 +58,7 @@ cr_pin_run() {
   shift
   mkdir -p "$d/pin/workflow"
   (
-    unset RUN_TL3 RUN_TL4 TL3_MODEL
+    unset RUN_TL3 RUN_TL4 TL3_MODEL TL3_LAUNCH_LEDGER TL3_TRANSCRIPT_COPY_BASE
     for a in "$@"; do export "$a"; done
     export WORKFLOW_STATE_DIR="$d/pin/workflow"
     run_with_timeout 60 bash -c '. "$1/bin/lib/run-all-launch.sh" || exit 95; run_all_pin_root_decoy() { :; }; run_all_pin_state_dirs() { :; }; _run_all_fixture_pins_inherited() { return 0; }; run_all_pin_test_env "$1/pin"; rc=$?; printf "TL3=%s TL4=%s rc=%s" "${RUN_TL3-<unset>}" "${RUN_TL4-<unset>}" "$rc"' cr_pin_run "$d" 2>/dev/null
@@ -143,7 +143,7 @@ cr_model_pin_run() {
   shift
   mkdir -p "$d/pin/workflow"
   (
-    unset RUN_TL3 RUN_TL4 TL3_MODEL
+    unset RUN_TL3 RUN_TL4 TL3_MODEL TL3_LAUNCH_LEDGER TL3_TRANSCRIPT_COPY_BASE
     for a in "$@"; do export "$a"; done
     export WORKFLOW_STATE_DIR="$d/pin/workflow"
     run_with_timeout 60 bash -c 'CR_D="$1"; . "$CR_D/bin/lib/run-all-launch.sh" || exit 95; run_all_pin_root_decoy() { printf "%s\n" "#!/usr/bin/env bash" "echo decoy-model" >"$CR_D/bin/get-config-var"; }; run_all_pin_state_dirs() { :; }; _run_all_fixture_pins_inherited() { return 0; }; run_all_pin_test_env "$CR_D/pin"; rc=$?; printf "TL3_MODEL=%s rc=%s" "${TL3_MODEL-<unset>}" "$rc"' cr_model_pin_run "$d" 2>/dev/null
@@ -162,4 +162,24 @@ cr_model_fixture "$CRM" || fail "fixture (carried TL3_MODEL)" "cr_model_fixture 
 assert_eq "pin_test_env, TL3_MODEL from settings: $(cr_model_pin_run "$CRM")" "pin_test_env, TL3_MODEL from settings: TL3_MODEL=sonnet rc=0"
 cr_model_fixture "$CRM" || fail "fixture (carried TL3_MODEL)" "cr_model_fixture failed"
 assert_eq "pin_test_env, TL3_MODEL exported: $(cr_model_pin_run "$CRM" TL3_MODEL=opus)" "pin_test_env, TL3_MODEL exported: TL3_MODEL=opus rc=0"
+case_end
+
+# TL3_LAUNCH_LEDGER (#3333) is a plain environment variable, not a setting. The stub settings answer it and
+# TL3_TRANSCRIPT_COPY_BASE all the same, plus RUN_TL3 as the control that they are read.
+CRL="$TMPBASE/co-carried-ledger"
+cr_fixture "$CRL" || fail "fixture (TL3_LAUNCH_LEDGER in the settings)" "cr_fixture failed"
+printf '%s\n' '#!/usr/bin/env bash' "printf '%s\\n' \"\$1\" >>\"$CRL/calls\"" \
+  'case "$1" in RUN_TL3) echo on ;; TL3_LAUNCH_LEDGER) echo /cfg/launches.jsonl ;; TL3_TRANSCRIPT_COPY_BASE) echo /cfg/copies ;; esac' 'exit 0' >"$CRL/bin/get-config-var"
+
+case_begin "carried-read-neither-reads-nor-carries-the-launch-ledger" "bin/lib/run-all-launch.sh"
+assert_eq "ledger in settings: $(cr_run "$CRL")" "ledger in settings: RUN_TL3=on|rc=0"
+assert_eq "settings asked for: $(file_text "$CRL/calls")" "settings asked for: RUN_TL3 RUN_TL4 TL3_MODEL "
+assert_eq "ledger exported: $(cr_run "$CRL" TL3_LAUNCH_LEDGER=C:/env/launches.jsonl)" "ledger exported: RUN_TL3=on|rc=0"
+case_end
+
+# Only a test with a fake claude sets the copy base, so it is never carried.
+case_begin "carried-read-never-carries-the-transcript-copy-base" "bin/lib/run-all-launch.sh"
+CRL_OUT="$(cr_run "$CRL")$(cr_run "$CRL" TL3_TRANSCRIPT_COPY_BASE=C:/env/copies)"
+case "$CRL_OUT" in *TL3_TRANSCRIPT_COPY_BASE*) CRL_SEEN=carried ;; *rc=0*rc=0) CRL_SEEN=absent ;; *) CRL_SEEN="unreadable: $CRL_OUT" ;; esac
+assert_eq "copy base: $CRL_SEEN" "copy base: absent"
 case_end

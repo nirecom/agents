@@ -84,7 +84,7 @@ CLAUDE_RC=0
 CLAUDE_OUT=""
 run_claude() {
   CLAUDE_OUT="$(cd "$E_REPO" && unset CLAUDECODE && \
-    tl3_claude --timeout 180 -- -p "$2" \
+    tl3_claude --timeout 180 --tools Bash,Agent -- -p "$2" \
       --session-id "$1" \
       --dangerously-skip-permissions \
       --output-format json 2>&1)" && CLAUDE_RC=0 || CLAUDE_RC=$?

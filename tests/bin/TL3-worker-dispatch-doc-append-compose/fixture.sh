@@ -1,6 +1,6 @@
 # Part of tests/bin/TL3-worker-dispatch-doc-append-compose.sh — sourced, not run.
-# Tests: bin/worker-dispatch/workers/doc-append.js, bin/compose-doc-append-entry
-# Tags: worker-dispatch, doc-append, compose, gh-cli, real-environment, TL3, scope:common
+# Tests: bin/worker-dispatch/workers/doc-append.js, bin/compose-doc-append-entry, bin/worker-dispatch.js
+# Tags: worker-dispatch, doc-append, compose, gh-cli, real-environment, TL3, scope:common, test-lang-exception:e2e
 # The fixture is a real git repo whose `origin` points at the probe repo, so the
 # grandchild's own `gh repo view` — not a --repo flag this worker never passes —
 # is what resolves the target. WORKTREE_NOTES.md carries History Notes bullets
