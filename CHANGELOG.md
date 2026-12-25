@@ -652,3 +652,7 @@ Changes: `codes` no longer slows down when many sessions run under the OS temp d
 ### FEATURE: PR #3348 (2026-12-25)
 Background: fix(#2488): remove dead test debt ledger rows in the nightly audit
 Changes: The test debt audit now removes ledger rows that no longer apply: `flaky` rows that passed 7 nights in a row, and rows whose test file no longer exists.
+
+### FEATURE: PR #3349 (2026-12-26)
+Background: feat(#3333): run only the real-Claude tests a change can affect
+Changes: With `RUN_TL3=on`, a workflow test run now starts only the real-Claude tests your change can affect, plus those it cannot decide; the scheduled nightly runs cover the others, each about once in 7 days.;QCD-KPI: new observation-only C-RCT, the percentage of weighted Claude Code tokens used by real-Claude tests. It stays unmeasured until the launch record covers its whole window.
