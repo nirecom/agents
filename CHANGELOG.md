@@ -653,6 +653,6 @@ Changes: `codes` no longer slows down when many sessions run under the OS temp d
 Background: fix(#2488): remove dead test debt ledger rows in the nightly audit
 Changes: The test debt audit now removes ledger rows that no longer apply: `flaky` rows that passed 7 nights in a row, and rows whose test file no longer exists.
 
-### FEATURE: PR #3349 (2026-12-26)
-Background: feat(#3333): run only the real-Claude tests a change can affect
-Changes: With `RUN_TL3=on`, a workflow test run now starts only the real-Claude tests your change can affect, plus those it cannot decide; the scheduled nightly runs cover the others, each about once in 7 days.;QCD-KPI: new observation-only C-RCT, the percentage of weighted Claude Code tokens used by real-Claude tests. It stays unmeasured until the launch record covers its whole window.
+### FEATURE: PR #3351 (2026-12-26)
+Background: feat(#2929): review only the delta from the second codex round on
+Changes: #2929: from the second round on, codex reviews only what changed since the last reviewed version.;#2929: the codex reviewer can read and search the repository under review for context, and follows the newest Sol model at high effort automatically. A review that could not read what it needed falls back to the Claude reviewer instead of passing.;#2929: the `CODEX_MCP_FS` setting is gone; remove it from your `.env` if you set it.
