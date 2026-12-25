@@ -95,7 +95,7 @@ function attempt({ checkoutDir, node, base, ledgerRel, head, complete, notRun, f
   must(git, ["fetch", "-q", "--prune", "origin"], checkoutDir);
   const baseRef = `refs/remotes/origin/${base}`;
   const { baseLedger, latest, open } = branchLedger({ git, cwd: checkoutDir, base, ledgerRel, branch, forge, lease });
-  const entries = nextOf(latest);
+  const entries = nextOf(latest, baseRef);
   const diff = ledgerDiff(baseLedger, entries);
   must(git, ["checkout", "-q", "-f", "--detach", baseRef], checkoutDir);
   fs.writeFileSync(path.join(checkoutDir, ledgerRel), ledgerLib.serialize(entries));
@@ -110,7 +110,7 @@ function attempt({ checkoutDir, node, base, ledgerRel, head, complete, notRun, f
 }
 
 // publishAudit({checkoutDir, node, base, ledgerRel, head, complete, notRun, full, nextOf, forge, git}) ->
-// {action, message, pr, pushed, diff}; nextOf(latest entries) gives the entries to write.
+// {action, message, pr, pushed, diff}; nextOf(latest entries, base rev) gives the entries to write on that rev.
 // action: marker (marker-only, no PR) | reused | created | no-pr-means | conflict (retries used up).
 function publishAudit(o) {
   const branch = branchOf(o.node);

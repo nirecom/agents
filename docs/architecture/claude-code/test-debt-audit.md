@@ -46,6 +46,7 @@ The forge lookups for pull requests keep the unwrapped git. Before any fetch, `b
 | `observed.tsv` | `path<TAB>sha<TAB>epoch`: the last published observation of each test path (a `SKIP` counts). Written only after a successful publish, so the paths a run observed but could not publish run again first next time; a lost file makes every plan path count as not yet observed, so the next run targets all of them, in plan order |
 | `not-run.txt` | the paths the last published run did not reach (one per line); written only after a successful publish |
 | `last-marker` | the trailers of the last commit this host published; the generation record when the audit branch has none (deleted, or an old tip). Written only after a successful publish |
+| `flaky-streak.tsv` | `path<TAB>count<TAB>YYYY-MM-DD`: for each `flaky` row of this node on the default branch, the nights in a row the path passed in the first run, and the day last counted ("Removing a `flaky` row" below) |
 | `durations/` | this node's own duration ledger (`RUN_ALL_DUR_DIR`), so the audit's measurements never mix with sessions'. Lanes stay under `RUN_ALL_CACHE_DIR`, so the host-wide lane cap is shared with sessions |
 | `lock` | `{pid, startedAt}` of the running audit |
 | `checkout/` | the linked worktree the suite runs in |
@@ -73,14 +74,14 @@ The state is local to the host. Keeping it on a test compute node that does not 
 4. The run deadline is 20 h from the start (`RUN_DEADLINE_MS`). A batch starts only while the time left covers the longest batch so far (2 h before any batch finished), and gets the time left as its `--deadline`; a 23 h watchdog (`WATCHDOG_MS`) bounds the whole run. A batch that exits 0, 1 or 77 is completed. One that exits 3 (its deadline) or is killed by the watchdog, and every batch not started, is not run: its paths are reported as `not run: <n> (rotated to the next run)`, listed in `not-run.txt`, and come first next time because they stay unobserved. A batch exiting 2 or 4 aborts the run (exit 1, nothing published).
 5. A column-0 `HIT:` line in the plan or a completed batch makes the run invalid: the HIT lines are printed with the checkout, repository and state paths replaced by `<dir>`, the exit is 1, and neither the ledger nor the state changes.
 6. Each FAIL that did not time out is re-run once through `runFile`, so a failure is pinned only when it reproduces. A re-run that could not finish before the watchdog is not started and is reported `not-rerun`.
-7. The xfail, heavy and long judgments below build the next ledger. A row whose case name is not a safe case name (the same check as the run's own pins) is dropped before validation with `dropped unsafe case: <path>`, once per path, and its diff line is never printed, so an unchecked string from `cases.tsv` never reaches a pushed ledger. The ledger is then validated and printed as a diff (`test debt ledger diff (test compute node <node>, <sha>):`, then `- row` / `+ row`, or `(no change)`).
-8. A `running` generation turns `done` at HEAD (`Audit-Full-Done-Head`) once every plan path was seen in this run or observed since `Audit-Full-Started`. Unless `--dry-run`, the ledger is published with the trailers; only a publish that lands writes `observed.tsv` (the paths of the completed batches at HEAD, `SKIP` included), `not-run.txt` and `last-marker`, then `last-ok.tsv` and `last-run`. A publish that does not land prints the last diff and exits 1 with no state written, so the next run repeats the same mode and targets. `--dry-run` writes `last-ok.tsv` and `last-run`, never `observed.tsv`, `not-run.txt` or `last-marker`.
+7. The xfail, heavy and long judgments below build the next ledger. A row whose case name is not a safe case name (the same check as the run's own pins) is dropped before validation with `dropped unsafe case: <path>`, once per path, and its diff line is never printed, so an unchecked string from `cases.tsv` never reaches a pushed ledger. Rows that name a missing file are dropped too ("Removing a row whose file is gone" below). The ledger is then validated and printed as a diff (`test debt ledger diff (test compute node <node>, <sha>):`, then `- row` / `+ row`, or `(no change)`). Each removal under the two "Removing" rules is named with its reason, `removed flaky: <path> (7 consecutive PASS)` or `removed: <path> (no such file)`. These lines come from the publish attempt that landed (under `--dry-run`, after the diff), so a file that reached the base during the run is not reported as removed.
+8. A `running` generation turns `done` at HEAD (`Audit-Full-Done-Head`) once every plan path was seen in this run or observed since `Audit-Full-Started`. Unless `--dry-run`, the ledger is published with the trailers; only a publish that lands writes `observed.tsv` (the paths of the completed batches at HEAD, `SKIP` included), `not-run.txt` and `last-marker`, then `last-ok.tsv` and `last-run`. A publish that does not land prints the last diff and exits 1 without writing these, so the next run repeats the same mode and targets. `--dry-run` writes `last-ok.tsv` and `last-run`, never `observed.tsv`, `not-run.txt` or `last-marker`. `flaky-streak.tsv` differs: a count goes up only when the publish lands, while a reset to 0 is written before publishing, so it also survives a failed publish and `--dry-run`.
 
 The rotation is local to the host: test compute nodes share only the published `Audit-Complete` marker, never their `observed.tsv`. Output names only repository-relative paths, never a host name or an absolute path.
 
 ## Judgments
 
-Each judgment replaces only this node's rows of its kind whose path this run observed; a not-run path keeps its row, and other nodes' rows stay. Observed means: for xfail, a path a completed batch reported `PASS`, `FAIL`, `XFAIL`, `XPASS`, `TIMEOUT` or `UNRUNNABLE`; for heavy, a path the duration judgment measured or that timed out; for long, every path, as it is judged from the HEAD tree alone. A `SKIP` (the file skipped itself) counts as observed for the generation and the completeness, but is never judged, so it neither adds nor removes a row. An unchanged result leaves the ledger untouched.
+Each judgment replaces only this node's rows of its kind whose path this run observed; a not-run path keeps its row, and other nodes' rows stay (the one exception is a row whose file is gone, below). Observed means: for xfail, a path a completed batch reported `PASS`, `FAIL`, `XFAIL`, `XPASS`, `TIMEOUT` or `UNRUNNABLE`; for heavy, a path the duration judgment measured or that timed out; for long, every path, as it is judged from the HEAD tree alone. A `SKIP` (the file skipped itself) counts as observed for the generation and the completeness, but is never judged, so it neither adds nor removes a row. An unchanged result leaves the ledger untouched.
 
 | Kind | Observation | Ledger result |
 |---|---|---|
@@ -95,6 +96,25 @@ Each judgment replaces only this node's rows of its kind whose path this run obs
 | heavy | measured, not HARD, enough samples (`TEST_TIME.minHardSamples`) | the row is cleared |
 | heavy | not measured | the row is kept |
 | long | a `tests/**` `.sh` / `.js` / `.py` / `.ps1` file (outside `_archive`) over the code HARD line limit | `long`, value = line count; an existing row keeps its range and prs |
+
+A `long` row may name a file at any depth, because it names the file to split; an xfail or heavy row names a top-level test file `tests/<category>/<file>`.
+
+### Removing a `flaky` row
+
+A `flaky` row on the default branch is removed once its path passes in the audit's first run on 7 nights in a row (`flaky-streak.js`); a `pinned` row of the same path still leaves only through `XPASS`.
+
+- A night is the host-local calendar day the audit started, and one day adds at most one, `--force` reruns included.
+- Only a first-run `PASS` counts. A re-run runs the file alone, so counting it would remove a row that fails in every batch and then register it again.
+- A first-run FAIL, `XFAIL` or timeout sets the count to 0, also later on the same day. `SKIP`, `UNRUNNABLE`, a not-run path and a skipped audit leave it unchanged.
+- A run made invalid by a HIT, or aborted by a batch, records nothing.
+- While the removal is unmerged, each observed `PASS` removes the row again. A FAIL restores it, and a row gone from the default branch loses its count.
+- A `flaky` row that exists only on the audit branch still leaves on one `PASS`.
+
+Why 7: in the 7 audited nights measured for #2488, 4 nights already removed no row that failed again, but two rows had passed 3 nights, failed, then passed 3 more; 7 is the longest run the measurement supports. The count is local to the host, so a lost file only delays a removal. A rarely failing test can still pass 7 nights in a row; it is registered again on its next FAIL, and as `flaky` rows are not pins no session result changes.
+
+### Removing a row whose file is gone
+
+An xfail or heavy row of any node whose path is not in the tree is dropped. The tree is the base rev each publish attempt writes on (the audited HEAD for the printed preview and `--dry-run`), so a file added to the base during the run keeps its row. A tree that cannot be listed fails the run instead of reading as empty. `long` rows are judged from the whole tree anyway. A renamed file loses its old row and is registered under the new path when an audit sees it fail or run long again.
 
 ## Attribution
 
@@ -128,6 +148,6 @@ The full generation record follows as five trailers, written together or not at 
 
 **Marker-only commit.** When the ledger to write equals the base's (no verdict change and no branch delta left), the commit is `--allow-empty` and carries only the trailers: the branch moves to record the audit, an open PR is updated by the push, and no PR is created.
 
-**Retry.** A push the lease refused (`! [rejected]`: the branch moved) is retried on a fresh fetch with the branch delta and ledger rebuilt, up to 3 times (`PUBLISH_RETRIES`); then the run prints the last diff and exits 1 with no state written, and can simply be run again. A hook's `[remote rejected]` or a network error is never retried and also exits 1.
+**Retry.** A push the lease refused (`! [rejected]`: the branch moved) is retried on a fresh fetch with the branch delta and ledger rebuilt, up to 3 times (`PUBLISH_RETRIES`); then the run prints the last diff and exits 1, writing no state but the `flaky-streak.tsv` resets, and can simply be run again. A hook's `[remote rejected]` or a network error is never retried and also exits 1.
 
 An open PR for that branch is reused (its content is updated by the push), so repeated audits never open duplicates; otherwise, when the ledger changed, one is created through the forge (`openPullRequestForBranch` / `createPullRequest` in `hooks/lib/forge/`). A forge with no means to open one gets the branch pushed and the message `open the PR by hand`. A merge is always a human's.
