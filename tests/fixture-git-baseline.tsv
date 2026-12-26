@@ -307,7 +307,6 @@ tests/bin/feature-1644-sibling-cli-advance.sh	G-unguarded-git-C	1
 tests/bin/feature-1673-commit-push-gate.sh	G-unguarded-git-C	7
 tests/bin/feature-1673-finalize-multipass.sh	G-unguarded-git-C	6
 tests/bin/feature-1673-finalize-state-validation.sh	G-unguarded-git-C	6
-tests/bin/feature-1673-issue-close-stage-behavior.sh	G-unguarded-git-C	7
 tests/bin/feature-1812-worker-dispatch-env-scope.sh	G-unguarded-git-C	7
 tests/bin/feature-1812-worker-dispatch-secret-leak-errors/arms.sh	G-fragment-no-entry-check	1
 tests/bin/feature-1812-worker-dispatch-secret-leak-errors/arms.sh	G-unguarded-git-C	11

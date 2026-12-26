@@ -68,7 +68,7 @@ for STEP in "${STEPS[@]}"; do
             rc=0
             gh api -X PATCH \
                 "repos/$OWNER_REPO/issues/comments/$COMMENT_ID" \
-                -f body="<!-- issue-close-sentinel: appended -->" || rc=$?
+                -f body="<!-- issue-close-sentinel: appended -->" >/dev/null || rc=$?
             if [[ "$rc" -ne 0 ]]; then
                 printf 'STATUS=error\nSUMMARY=F: PATCH failed (comment %s)\n' "$COMMENT_ID"
                 exit 0
