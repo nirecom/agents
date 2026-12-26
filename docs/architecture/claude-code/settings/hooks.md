@@ -41,6 +41,12 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   identification via `agent_id` presence (see `hooks/lib/subagent-detect.js`). Fail-open: malformed JSON
   approves (stdin contract: [hook-stdin-input.md](../hook-stdin-input.md)), as do an absent `agent_id` or an empty `ADVANCE_ORIGINS` roster. Defense-in-depth with
   the `workflow-mark.js` PostToolUse backstop (C2).
+- `block-sweep-issues-auditor-write.js` (PreToolUse, matcher: every shell and file-write tool) — keeps
+  the `sweep-issues-auditor` subagent read-only, because it reads issue text anyone can write. It may
+  run one plain read-only command (`hooks/bash-guard/readonly-class.js`) or one of the two evidence
+  scripts of `bin/sweep-issues/`, and Write only its own session's result file. A permitted call prints
+  nothing, so `permissions.ask` still applies. Unreadable input blocks; WORKFLOW_OFF lifts it. Not
+  covered: what a test run by the evidence script does, and a Claude Code that sends no `agent_type` (issue #2708).
 - `block-history-direct.js` — blocks direct writes to the **append-only document family**:
   the canonical documents (`docs/history.md`, `CHANGELOG.md`) *and* their rotated archives
   (`docs/history/*.md`, `changelog/*.md`, `docs/changelog/*.md`). Rotation moves entries out of

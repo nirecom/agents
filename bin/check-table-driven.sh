@@ -22,6 +22,9 @@ PARSER_TARGETS=(
     "hooks/lib/strip-quoted-args.js"
     "bin/scan-outbound.sh"
     "bin/sweep-issues/scan-stale-paths.js"
+    "bin/sweep-issues/moved-paths.js"
+    "bin/sweep-issues/issue-refs.js"
+    "bin/sweep-issues/deep-order.js"
     ".private-info-blocklist"
     ".private-info-allowlist"
 )

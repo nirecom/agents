@@ -1,450 +1,337 @@
 #!/bin/bash
 # tests/bin/bin-sweep-issues-tiers.sh
-# Tests: bin/sweep-issues.sh, bin/sweep-issues/close-batch.sh, bin/sweep-issues/meta-parent-scan.sh
-# Tags: sweep, issues, tier, dry-run, deep, scope:common, TL2
-# Pins the two orthogonal axes of /sweep-issues: write mode (no flag = apply, tier 1
-# really closes | --dry-run = write nothing) and depth (no flag = tier 1 only | --deep =
-# tier 2 gate blocks). --deep must NOT change the write mode; --dry-run suppresses closes.
-# Technique: a shadow checkout holds real copies of bin/sweep-issues* plus RECORDING STUBS
-# for every bin/github-issues/ close helper; each stub appends "<helper> <args>" to a record
-# file (call ORDER and ARGUMENTS; post-close-sentinels must get the issue number ONLY).
+# Tests: bin/sweep-issues.sh, bin/sweep-issues/close-actions.sh, bin/sweep-issues/verify-candidate.sh, bin/sweep-issues/meta-parent-scan.sh
+# Tags: sweep, issues, tier, dry-run, deep, scope:common, TL2, semantic-sweep
+# Pins that the scan never writes: tier 1 only reaches `pipeline.js begin`, the retired options
+# stop before any gh call, and the close functions (called directly) keep their order.
+# Technique: a shadow checkout holds real copies of bin/sweep-issues* plus RECORDING STUBS for
+# gh, every bin/github-issues/ close helper, pipeline.js and moved-paths.js. The fixture is
+# built once; each case only empties the records.
 # TL3 gap: real gh API + SKILL.md gates stubbed; checked at USER_VERIFIED preflight (bin/check-verification-gate.sh).
 
 set -uo pipefail
 
-# isolation (#2512): pin state and plans dirs once for this file
-_ISOLATION_TMP_ROOT="$(mktemp -d)"; readonly _ISOLATION_TMP_ROOT
-mkdir -p "$_ISOLATION_TMP_ROOT/workflow-state" "$_ISOLATION_TMP_ROOT/plans"
-export WORKFLOW_STATE_DIR="$_ISOLATION_TMP_ROOT/workflow-state" WORKFLOW_PLANS_DIR="$_ISOLATION_TMP_ROOT/plans"
-
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ORCH="$SCRIPT_CHECKOUT_ROOT/bin/sweep-issues.sh"
-REPO_SLUG="testowner/testrepo"
+# shellcheck source=tests/lib/harness.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
-PASS=0
-FAIL=0
-
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
-
-run_with_timeout() {
-    if command -v timeout >/dev/null 2>&1; then
-        timeout 120 "$@"
-    else
-        perl -e 'alarm 120; exec @ARGV' -- "$@"
-    fi
-}
-
-TMPDIR_BASE="$(mktemp -d)"
+TMPDIR_BASE="$(make_tmp)"; readonly TMPDIR_BASE
 trap 'chmod -R u+rwX "$TMPDIR_BASE" 2>/dev/null; rm -rf "$TMPDIR_BASE"' EXIT
+harness_isolate "$TMPDIR_BASE/isolation"
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Fixture builder — sets FAKE / REPO / RECORD / GHREC / GHDIR for tag $1.
-# ─────────────────────────────────────────────────────────────────────────────
+REPO_SLUG="testowner/testrepo"
+FIXTURE_SID="fixture-sid-2708"
+FAKE="$TMPDIR_BASE/agents"
+REPO="$TMPDIR_BASE/repo"
+GHDIR="$TMPDIR_BASE/ghbin"
+RECORD="$TMPDIR_BASE/record.txt"
+GHREC="$TMPDIR_BASE/gh-calls.txt"
+BEGIN_REC="$TMPDIR_BASE/begin-calls.txt"
+BEGIN_TIER1="$TMPDIR_BASE/begin-tier1.txt"
+ERRF="$TMPDIR_BASE/stderr.txt"
+OUT=""
+RC=0
 
 make_fixture() {
-    local tag="$1"
-    FAKE="$TMPDIR_BASE/$tag/agents"
-    REPO="$TMPDIR_BASE/$tag/repo"
-    RECORD="$TMPDIR_BASE/$tag/record.txt"
-    GHREC="$TMPDIR_BASE/$tag/gh-calls.txt"
-    GHDIR="$TMPDIR_BASE/$tag/ghbin"
+    mkdir -p "$FAKE/bin/github-issues" "$FAKE/hooks" "$GHDIR" "$REPO/bin"
+    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/sweep-issues" "$SCRIPT_CHECKOUT_ROOT/bin/lib" "$FAKE/bin/"
+    # The outbound guards are launchers over bin/*.d and hooks/lib; without those and a
+    # blocklist (here a synthetic one) every write is refused.
+    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/sweep-issues.sh" "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" \
+          "$SCRIPT_CHECKOUT_ROOT/bin/scan-outbound.sh" "$SCRIPT_CHECKOUT_ROOT/bin/scan-outbound.d" \
+          "$SCRIPT_CHECKOUT_ROOT/bin/user-block-guard" "$SCRIPT_CHECKOUT_ROOT/bin/user-block-guard.d" "$FAKE/bin/"
+    cp -R "$SCRIPT_CHECKOUT_ROOT/hooks/lib" "$FAKE/hooks/lib"
+    printf 'synthetic-blocked-token\n' > "$FAKE/.private-info-blocklist"
+    printf '#!/bin/bash\nexit "${FIXTURE_REMOTE_RC:-0}"\n' > "$FAKE/bin/is-github-dotcom-remote"
 
-    mkdir -p "$FAKE/bin/sweep-issues" "$FAKE/bin/github-issues" "$FAKE/bin/lib" \
-             "$GHDIR" "$REPO/bin"
-    : > "$RECORD"
-    : > "$GHREC"
-
-    cp "$SCRIPT_CHECKOUT_ROOT/bin/sweep-issues.sh"   "$FAKE/bin/"                 2>/dev/null
-    cp "$SCRIPT_CHECKOUT_ROOT"/bin/sweep-issues/*    "$FAKE/bin/sweep-issues/"    2>/dev/null
-    cp "$SCRIPT_CHECKOUT_ROOT"/bin/lib/*.sh          "$FAKE/bin/lib/"             2>/dev/null
-    cp "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" "$FAKE/bin/"               2>/dev/null
-    [ -f "$SCRIPT_CHECKOUT_ROOT/bin/workflow-plans-dir" ] && \
-        cp "$SCRIPT_CHECKOUT_ROOT/bin/workflow-plans-dir" "$FAKE/bin/" 2>/dev/null
-    # gh-outbound-guard.sh (sourced by close-batch.sh) resolves scan-outbound.sh
-    # at runtime from its own sibling bin/ and is fail-closed if it is
-    # missing — see assert_fixture_lib_deps_resolved below for the general check.
-    cp "$SCRIPT_CHECKOUT_ROOT/bin/scan-outbound.sh"  "$FAKE/bin/"                 2>/dev/null
-    chmod -R u+rwx "$FAKE/bin" 2>/dev/null
-    # scan-outbound.sh itself guards both of these with `-f` (absence tolerated),
-    # but copy them when present so the fixture's scan behaviour matches production.
-    [ -f "$SCRIPT_CHECKOUT_ROOT/.private-info-allowlist" ] && \
-        cp "$SCRIPT_CHECKOUT_ROOT/.private-info-allowlist" "$FAKE/" 2>/dev/null
-    [ -f "$SCRIPT_CHECKOUT_ROOT/.private-info-blocklist" ] && \
-        cp "$SCRIPT_CHECKOUT_ROOT/.private-info-blocklist" "$FAKE/" 2>/dev/null
-
-    printf '#!/bin/bash\nexit 0\n' > "$FAKE/bin/is-github-dotcom-remote"
-    chmod +x "$FAKE/bin/is-github-dotcom-remote"
-
-    # Recording stubs for every close helper (SSOT of "what was actually called").
     local h
-    for h in parent-body-update close-completed post-close-sentinels wip-state; do
+    for h in parent-body-update close-completed post-close-sentinels wip-state close-not-planned; do
         cat > "$FAKE/bin/github-issues/$h.sh" <<STUB
 #!/bin/bash
 printf '%s %s [GH_REPO=%s]\n' "$h" "\$*" "\${GH_REPO:-}" >> "$RECORD"
-exit 0
-STUB
-        chmod +x "$FAKE/bin/github-issues/$h.sh"
-    done
-
-    # close-not-planned: fails for the issue named in CNP_FAIL_FOR (partial-mutation case).
-    cat > "$FAKE/bin/github-issues/close-not-planned.sh" <<STUB
-#!/bin/bash
-printf '%s %s [GH_REPO=%s]\n' "close-not-planned" "\$*" "\${GH_REPO:-}" >> "$RECORD"
 for a in "\$@"; do
-    if [ -n "\${CNP_FAIL_FOR:-}" ] && [ "\$a" = "\$CNP_FAIL_FOR" ]; then exit 1; fi
+    if [ "$h" = close-not-planned ] && [ "\$a" = "\${CNP_FAIL_FOR:-}" ]; then exit 1; fi
 done
 exit 0
 STUB
-    chmod +x "$FAKE/bin/github-issues/close-not-planned.sh"
+    done
 
     # parent-all-closed-check.sh <owner/repo> <N>: 0=all closed, 1=has open, 2=no sub-issues.
-    cat > "$FAKE/bin/github-issues/parent-all-closed-check.sh" <<STUB
+    cat > "$FAKE/bin/github-issues/parent-all-closed-check.sh" <<'STUB'
 #!/bin/bash
-printf '%s %s\n' "parent-all-closed-check" "\$*" >> "$RECORD"
-case "\$2" in
+case "$2" in
     900) exit 0 ;;
     901) exit 2 ;;
     *)   exit 1 ;;
 esac
 STUB
-    chmod +x "$FAKE/bin/github-issues/parent-all-closed-check.sh"
 
-    # gh stub: records every invocation, serves the band and the meta-parent list.
     cat > "$GHDIR/gh" <<STUB
 #!/bin/bash
 printf '%s\n' "\$*" >> "$GHREC"
 case "\$*" in
     *"--label meta"*)
-        printf '%s\n' '[{"number":900,"title":"Group: alpha"},{"number":901,"title":"Group: beta"},{"number":902,"title":"Group: gamma"}]'
-        exit 0 ;;
+        printf '%s\n' '[{"number":900,"title":"Group: alpha"},{"number":901,"title":"Group: beta"},{"number":902,"title":"Group: gamma"}]' ;;
     *"issue list"*)
-        printf '%s\n' '[{"number":101,"title":"a","body":"broken bin/gone-a.sh","labels":[],"createdAt":"2024-01-01T00:00:00Z"},{"number":102,"title":"b","body":"live bin/existing.sh","labels":[],"createdAt":"2024-01-02T00:00:00Z"},{"number":103,"title":"c","body":"broken bin/gone-c.sh","labels":[],"createdAt":"2024-01-03T00:00:00Z"},{"number":104,"title":"d","body":"broken bin/gone-d.sh","labels":[],"createdAt":"2024-01-04T00:00:00Z"}]'
-        exit 0 ;;
+        printf '%s\n' '[{"number":101,"title":"a","body":"broken bin/gone-a.sh","labels":[],"createdAt":"2024-01-01T00:00:00Z"},{"number":102,"title":"b","body":"live bin/existing.sh","labels":[],"createdAt":"2024-01-02T00:00:00Z"},{"number":103,"title":"c","body":"broken bin/gone-c.sh","labels":[],"createdAt":"2024-01-03T00:00:00Z"},{"number":104,"title":"d","body":"broken bin/gone-d.sh","labels":[],"createdAt":"2024-01-04T00:00:00Z"}]' ;;
     *"repo view"*)
-        printf '%s\n' "$REPO_SLUG"; exit 0 ;;
-    *)
-        exit 0 ;;
+        printf '%s\n' "$REPO_SLUG" ;;
 esac
-STUB
-    chmod +x "$GHDIR/gh"
-
-    # Working repo: bin/existing.sh exists so issue 102 classifies as live.
-    git -c init.defaultBranch=main init -q "$REPO"
-    git -C "$REPO" config core.hooksPath /dev/null 2>/dev/null || true
-    git -C "$REPO" config user.email t@example.com
-    git -C "$REPO" config user.name t
-    printf '#!/bin/bash\n' > "$REPO/bin/existing.sh"
-    git -C "$REPO" add -A 2>/dev/null
-    git -C "$REPO" commit -q --no-verify -m init
-
-    assert_fixture_lib_deps_resolved "$tag"
-}
-
-# Guard-completeness precondition (SI-6 class): a bin/lib/*.sh sourced by the
-# copied entrypoints may resolve a sibling helper by basename at runtime; if it
-# is absent from the fixture bin/, the security gate fails closed silently rather
-# than exercising the real scan path. Discovered dynamically from the copied
-# files (not a hardcoded name). Hard-aborts on an incomplete fixture: that is a
-# setup defect, not a test-case outcome.
-assert_fixture_lib_deps_resolved() {
-    local tag="$1"
-    local sourced_libs missing="" lib dep libpath
-
-    sourced_libs="$(grep -hoE 'lib/[A-Za-z0-9_-]+\.sh' \
-        "$FAKE/bin/sweep-issues.sh" "$FAKE/bin/sweep-issues/"*.sh 2>/dev/null | sort -u)"
-
-    for lib in $sourced_libs; do
-        libpath="$FAKE/bin/$lib"
-        if [ ! -f "$libpath" ]; then
-            missing="$missing $lib(not-copied-to-fixture)"
-            continue
-        fi
-        while IFS= read -r dep; do
-            [ -z "$dep" ] && continue
-            [ "$dep" = "$(basename "$libpath")" ] && continue
-            find "$FAKE/bin" -name "$dep" 2>/dev/null | grep -q . || \
-                missing="$missing $dep(referenced-by:$lib)"
-        done < <(grep -oE '[A-Za-z0-9_-]+\.sh\b' "$libpath" | sort -u)
-    done
-
-    if [ -n "$missing" ]; then
-        fail "fixture[$tag]: shadow bin/ is missing helper(s) that a sourced library resolves at runtime:$missing"
-        echo ""
-        echo "Results: $PASS passed, $FAIL failed"
-        exit 1
-    fi
-}
-
-# Replace the real verify-candidate.sh with a recorder (pass-2 wiring assertions).
-stub_verify_candidate() {
-    cat > "$FAKE/bin/sweep-issues/verify-candidate.sh" <<STUB
-#!/bin/bash
-printf '%s %s\n' "verify-candidate" "\$*" >> "$RECORD"
-printf 'EVIDENCE-GREP: stubbed for %s\n' "\$*"
 exit 0
 STUB
-    chmod +x "$FAKE/bin/sweep-issues/verify-candidate.sh"
+
+    # begin: records its argv and the all-closed rows it was handed.
+    cat > "$FAKE/bin/sweep-issues/pipeline.js" <<'STUB'
+const fs = require("fs"), path = require("path");
+const base = path.join(__dirname, "../../..");
+const argv = process.argv.slice(2);
+fs.appendFileSync(path.join(base, "begin-calls.txt"), argv.join(" ") + "\n");
+const file = argv.includes("--tier1") ? argv[argv.indexOf("--tier1") + 1] : "";
+const rows = file ? fs.readFileSync(file, "utf8").split("\n").filter((l) => l.split("\t")[1] === "all-closed") : [];
+rows.forEach((l) => fs.appendFileSync(path.join(base, "begin-tier1.txt"), l + "\n"));
+process.stdout.write(`TIER1_SAVED=${rows.length}\nACTION=done\nREASON=nothing-to-approve\n`);
+STUB
+    cat > "$FAKE/bin/sweep-issues/moved-paths.js" <<'STUB'
+const fs = require("fs"), path = require("path");
+const opt = (k) => process.argv[process.argv.indexOf(k) + 1];
+const seen = new Set();
+for (const i of JSON.parse(fs.readFileSync(opt("--issues"), "utf8"))) {
+  for (const p of `${i.title}\n${i.body}`.match(/bin\/[a-z-]+\.sh/g) || []) seen.add(p);
+}
+const rows = [...seen].map((p) => `${p}\t${fs.existsSync(path.join(opt("--repo-root"), p)) ? "exists" : "gone"}\t-\t-`);
+process.stdout.write(["# moved-paths/1 head=0000000 history=complete reason=-", ...rows, ""].join("\n"));
+STUB
+    chmod -R u+rwx "$FAKE/bin" "$GHDIR"
+
+    printf '#!/bin/bash\n' > "$REPO/bin/existing.sh"
+    harness_git_init "${REPO:?}"
+    git -C "${REPO:?}" config user.email t@example.com
+    git -C "${REPO:?}" config user.name t
+    git -C "${REPO:?}" add -A 2>/dev/null
+    git -C "${REPO:?}" commit -q --no-verify -m init
+    assert_fixture_lib_deps_resolved
 }
 
-# Run the orchestrator from the fixture repo. Sets globals OUT and RC.
-# (Globals, not stdout: `x=$(run_sweep)` would run the whole function in a
-# subshell and RC would never reach the caller.)
-run_sweep() {
-    OUT="$(cd "$REPO" && PATH="$GHDIR:$PATH" AGENTS_MAIN_ROOT="$FAKE" \
-        CNP_FAIL_FOR="${CNP_FAIL_FOR:-}" \
-        run_with_timeout bash "$FAKE/bin/sweep-issues.sh" --repo "$REPO_SLUG" "$@" 2>&1)"
-    RC=$?
-}
-OUT=""
-RC=0
-
-# `--` is required: needles start with `--`, which grep would otherwise eat as flags.
-record_has() { grep -qF -- "$1" "$RECORD" 2>/dev/null; }
-
-# Mutating helpers only. parent-all-closed-check is a READ and is expected to run
-# even in --dry-run, so "wrote nothing" must not be spelled as "record is empty".
-WRITE_HELPERS_RE='^(parent-body-update|close-completed|post-close-sentinels|wip-state|close-not-planned) '
-record_no_writes() { ! grep -qE "$WRITE_HELPERS_RE" "$RECORD" 2>/dev/null; }
-record_writes() { grep -E "$WRITE_HELPERS_RE" "$RECORD" 2>/dev/null | tr '\n' ' '; }
-
-# Assert the tier-1 helper sequence G→H→J→K ran in order for issue $1.
-assert_tier1_sequence() {
-    local name="$1" issue="$2"
-    local seq
-    seq="$(grep -E '^(parent-body-update|close-completed|post-close-sentinels|wip-state) ' "$RECORD" 2>/dev/null \
-        | grep -F "$issue" | awk '{print $1}' | tr '\n' ',')"
-    if [ "$seq" = "parent-body-update,close-completed,post-close-sentinels,wip-state," ]; then
-        pass "$name: tier 1 helpers ran G→H→J→K for #$issue"
-    else
-        fail "$name: tier 1 order for #$issue was '$seq', want 'parent-body-update,close-completed,post-close-sentinels,wip-state,'"
-    fi
-
-    # J must receive the issue number ONLY (no commit hash → appended sentinel only).
-    local jline jargs
-    jline="$(grep -E '^post-close-sentinels ' "$RECORD" | grep -F "$issue" | head -1)"
-    jargs="${jline%% \[GH_REPO*}"
-    jargs="${jargs#post-close-sentinels }"
-    if [ "$jargs" = "$issue" ]; then
-        pass "$name: post-close-sentinels called with #$issue only (no commit hash)"
-    else
-        fail "$name: post-close-sentinels args were '$jargs', want '$issue' (a 2nd arg posts resolved-by)"
-    fi
-}
-
-if [ ! -f "$ORCH" ]; then
-    fail "setup: orchestrator not found at $ORCH (bin/sweep-issues.sh is not implemented yet)"
-    echo ""
+# A bin/lib/*.sh sourced by the copied entrypoints may resolve a sibling helper by basename;
+# absent from the fixture, its guard fails closed instead of running. Aborts: a setup defect.
+assert_fixture_lib_deps_resolved() {
+    local missing="" lib dep names
+    names=" $(find "$FAKE/bin" -name '*.sh' | sed 's|.*/||' | tr '\n' ' ')"
+    for lib in $(grep -rhoE --include='*.sh' 'lib/[A-Za-z0-9_-]+\.sh' "$FAKE/bin/sweep-issues.sh" "$FAKE/bin/sweep-issues" | sort -u); do
+        if [ ! -f "$FAKE/bin/$lib" ]; then missing="$missing $lib(not-copied)"; continue; fi
+        while IFS= read -r dep; do
+            [[ "$names" == *" $dep "* ]] || missing="$missing $dep(referenced-by:$lib)"
+        done < <(grep -oE '[A-Za-z0-9_-]+\.sh\b' "$FAKE/bin/$lib" | sort -u)
+    done
+    [ -z "$missing" ] && return 0
+    fail "fixture: shadow bin/ is missing helper(s) that a sourced library resolves at runtime:$missing"
     echo "Results: $PASS passed, $FAIL failed"
     exit 1
-fi
-
-# ── C1: default (no flags) — tier 1 closes, tier 2 reports, never interactive ──
-C1_default_closes_tier1_only() {
-    make_fixture c1
-    local out; run_sweep; out="$OUT"
-    [ "$RC" -eq 0 ] && pass "C1 default: exit 0" || fail "C1 default: exit=$RC, out=$out"
-    assert_tier1_sequence "C1 default" 900
-    echo "$out" | grep -q 'TIER2-CANDIDATE:' \
-        && pass "C1 default: tier 2 reported as TIER2-CANDIDATE lines" \
-        || fail "C1 default: no TIER2-CANDIDATE line, out=$out"
-    echo "$out" | grep -q 'TIER2-GATE' \
-        && fail "C1 default: emitted a TIER2-GATE block without --deep, out=$out" \
-        || pass "C1 default: no TIER2-GATE block (stays non-interactive)"
 }
 
-# ── C2: --dry-run — nothing written at all ────────────────────────────────────
-C2_dry_run_writes_nothing() {
-    make_fixture c2
-    local out; run_sweep --dry-run; out="$OUT"
-    if record_no_writes; then
-        pass "C2 --dry-run: no close helper was invoked"
-    else
-        fail "C2 --dry-run: helpers ran: $(tr '\n' ' ' < "$RECORD")"
-    fi
-    echo "$out" | grep -q 'DRY-RUN:' \
-        && pass "C2 --dry-run: planned closes reported as DRY-RUN lines" \
-        || fail "C2 --dry-run: no DRY-RUN line, out=$out"
-    echo "$out" | grep -q 'TIER2-GATE' \
-        && fail "C2 --dry-run: emitted TIER2-GATE without --deep" \
-        || pass "C2 --dry-run: no TIER2-GATE block"
+reset_records() { : > "$RECORD"; : > "$GHREC"; : > "$BEGIN_REC"; : > "$BEGIN_TIER1"; }
+
+# run_sweep [args...] — the orchestrator from the fixture repo. Sets OUT (stdout + stderr) and RC.
+run_sweep() {
+    reset_records
+    OUT="$(cd "$REPO" && PATH="$GHDIR:$PATH" AGENTS_MAIN_ROOT="$FAKE" CLAUDE_CODE_SESSION_ID="$FIXTURE_SID" \
+        run_with_timeout 60 bash "$FAKE/bin/sweep-issues.sh" --repo "$REPO_SLUG" "$@" 2>"$ERRF")"
+    RC=$?
+    OUT="$OUT"$'\n'"$(cat "$ERRF")"
 }
 
-# ── C3: --deep — gate block appears AND tier 1 still closes ───────────────────
-C3_deep_gates_but_still_applies() {
-    make_fixture c3
-    local out; run_sweep --deep; out="$OUT"
-    echo "$out" | grep -q '<<<TIER2-GATE-SI3' \
-        && pass "C3 --deep: TIER2-GATE-SI3 block emitted" \
-        || fail "C3 --deep: TIER2-GATE-SI3 block missing, out=$out"
-    record_has "close-completed 900" \
-        && pass "C3 --deep: tier 1 still closed (--deep does not change write mode)" \
-        || fail "C3 --deep: tier 1 did not close; record=$(tr '\n' ' ' < "$RECORD")"
+# run_actions <function> — runs it in a subshell that sourced close-actions.sh the way its
+# caller does. Sets OUT.
+run_actions() {
+    reset_records
+    OUT="$(actions_body "$1" 2>"$ERRF")"
+    OUT="$OUT"$'\n'"$(cat "$ERRF")"
+}
+actions_body() {
+    cd "$REPO" || exit 70
+    export PATH="$GHDIR:$PATH" GH_REPO="$REPO_SLUG"
+    # shellcheck disable=SC2034  # read by the sourced file
+    HELPER_DIR="$FAKE/bin/github-issues" DRY_RUN=0 CLOSED=0 SKIPPED=0 PARTIAL=0
+    # shellcheck disable=SC1091
+    source "$FAKE/bin/sweep-issues/close-actions.sh" || { echo "LOAD-FAILED"; exit 70; }
+    close_actions_step() { printf 'STEP-%s: %s\n' "$1" "$2"; }
+    "$1"
+    printf 'COUNTS: closed=%s skipped=%s partial=%s\n' "$CLOSED" "$SKIPPED" "$PARTIAL"
+}
+act() {
+    local rc=0
+    "$@" || rc=$?
+    printf 'RESULT-%s: rc=%s outcome=%s last=%s\n' "$2" "$rc" "${ACTION_OUTCOME:-}" "${ACTION_LAST_STEP:-}"
 }
 
-# ── C4: --deep --dry-run — the two axes are independent ──────────────────────
-C4_deep_and_dry_run_are_orthogonal() {
-    make_fixture c4
-    local out; run_sweep --deep --dry-run; out="$OUT"
-    echo "$out" | grep -q '<<<TIER2-GATE-SI3' \
-        && pass "C4 --deep --dry-run: gate block still emitted" \
-        || fail "C4 --deep --dry-run: gate block missing, out=$out"
-    record_no_writes \
-        && pass "C4 --deep --dry-run: no close helper invoked" \
-        || fail "C4 --deep --dry-run: helpers ran: $(tr '\n' ' ' < "$RECORD")"
+# ok / no <label> <command...> — the command must succeed / fail.
+ok() { local n="$1"; shift; if "$@"; then pass "$n"; else fail "$n" "rc=$RC out=${OUT//$'\n'/ | } record=$(writes)"; fi; }
+no() { local n="$1"; shift; if "$@"; then fail "$n" "rc=$RC out=${OUT//$'\n'/ | } record=$(writes)"; else pass "$n"; fi; }
+
+out_has()      { grep -qF -- "$1" <<<"$OUT"; }
+out_has_line() { grep -qxF -- "$1" <<<"$OUT"; }
+record_has()   { grep -qF -- "$1" "$RECORD"; }
+begin_has()    { grep -qF -- "$1" "$BEGIN_REC"; }
+line_count()   { [ "$(grep -c '' "$1")" -eq "$2" ]; }
+action_lines() { [ "$(grep -c '^ACTION=' <<<"$OUT")" -eq "$1" ]; }
+
+# Everything that changes GitHub: the close helpers and the gh write subcommands.
+writes() {
+    grep -E '^(parent-body-update|close-completed|post-close-sentinels|wip-state|close-not-planned) ' "$RECORD" | tr '\n' ' '
+    grep -E '^(issue (comment|edit|close|create|delete|reopen)|api .*(-X|--method) *(POST|PATCH|PUT|DELETE))' "$GHREC" | tr '\n' ' '
+}
+no_writes() { [ -z "$(writes)" ]; }
+
+# retired <label> <args...> — exit 2 with its own guidance, before gh or the store is touched.
+retired() {
+    local n="$1"; shift
+    run_sweep "$@"
+    ok "$n: exits 2" test "$RC" -eq 2
+    ok "$n: stderr carries a message" grep -q '[^[:space:]]' "$ERRF"
+    no "$n: the message is the retirement notice, not a usage error" grep -qE 'unknown argument|requires --deep|mutually exclusive|requires an argument' "$ERRF"
+    ok "$n: gh was never called" line_count "$GHREC" 0
+    ok "$n: pipeline.js was never called" line_count "$BEGIN_REC" 0
 }
 
-# ── C5: --deep is mandatory for both tier 2 passes; modes are exclusive ──────
-C5_deep_required_symmetry() {
-    make_fixture c5
-    local tsv="$TMPDIR_BASE/c5.tsv"
-    printf '101\tbin/gone-a.sh\tresolved\n' > "$tsv"
-    local dec="$TMPDIR_BASE/c5-dec.tsv"
-    printf '101\tcompleted\t-\tdone\n' > "$dec"
+make_fixture
+printf '101\tbin/gone-a.sh\tresolved\n' > "$TMPDIR_BASE/survivors.tsv"
+printf '101\tcompleted\t-\tdone\n' > "$TMPDIR_BASE/decisions.tsv"
 
-    run_sweep --verify-candidates "$tsv" >/dev/null
-    [ "$RC" -eq 2 ] && pass "C5a --verify-candidates without --deep exits 2" \
-                    || fail "C5a --verify-candidates without --deep exit=$RC, want 2"
-    run_sweep --decisions "$dec" >/dev/null
-    [ "$RC" -eq 2 ] && pass "C5b --decisions without --deep exits 2" \
-                    || fail "C5b --decisions without --deep exit=$RC, want 2"
-    run_sweep --deep --verify-candidates "$tsv" --decisions "$dec" >/dev/null
-    [ "$RC" -eq 2 ] && pass "C5c --verify-candidates + --decisions together exits 2" \
-                    || fail "C5c mutually exclusive modes exit=$RC, want 2"
+case_begin "c1-default-saves-tier1-without-closing" "bin/sweep-issues.sh"
+run_sweep
+ok "C1 exit 0" test "$RC" -eq 0
+ok "C1 nothing is written to GitHub" no_writes
+ok "C1 begin ran once" line_count "$BEGIN_REC" 1
+ok "C1 begin got #900 as an all-closed tier-1 row" grep -q "^900"$'\t'"all-closed" "$BEGIN_TIER1"
+ok "C1 the subcommand is begin" grep -q '^begin ' "$BEGIN_REC"
+ok "C1 begin got the repo" begin_has "--repo $REPO_SLUG"
+ok "C1 begin got the session id" begin_has "--session $FIXTURE_SID"
+ok "C1 tier 2 reported as TIER2-CANDIDATE lines" out_has "TIER2-CANDIDATE: issue=101"
+no "C1 no TIER2-GATE block" out_has "TIER2-GATE"
+ok "C1 exactly one ACTION= line" action_lines 1
+case_end
+
+# Reads the run of C1: the same arguments, so no second sweep.
+case_begin "c10-only-an-all-closed-parent-is-tier1" "bin/sweep-issues/meta-parent-scan.sh"
+ok "C10 begin got #900 and no other parent" test "$(cut -f1 "$BEGIN_TIER1" | tr '\n' ',')" = "900,"
+ok "C10a #901 is classified as no-sub-issues" grep -qE '^TIER1-META: issue=901 verdict=no-sub-issues' <<<"$OUT"
+no "C10a #901 is not closed" record_has "close-completed 901"
+no "C10c #902 (open sub-issues) is not closed" record_has "close-completed 902"
+case_end
+
+case_begin "c2-dry-run-writes-nothing" "bin/sweep-issues.sh"
+run_sweep --dry-run
+ok "C2 begin got --dry-run" begin_has " --dry-run"
+ok "C2 nothing is written to GitHub" no_writes
+no "C2 no planned close line" out_has "DRY-RUN: close"
+no "C2 no TIER2-GATE block" out_has "TIER2-GATE"
+case_end
+
+case_begin "c3-deep-is-retired" "bin/sweep-issues.sh"
+retired "C3 --deep" --deep
+case_end
+
+case_begin "c4-deep-with-dry-run-is-retired" "bin/sweep-issues.sh"
+retired "C4 --deep --dry-run" --deep --dry-run
+case_end
+
+case_begin "c5-pass2-and-pass3-options-are-retired" "bin/sweep-issues.sh"
+retired "C5a --verify-candidates" --verify-candidates "$TMPDIR_BASE/survivors.tsv"
+retired "C5b --decisions" --decisions "$TMPDIR_BASE/decisions.tsv"
+retired "C5c both" --verify-candidates "$TMPDIR_BASE/survivors.tsv" --decisions "$TMPDIR_BASE/decisions.tsv"
+case_end
+
+# run_verify <args...> — verify-candidate.sh for issue 103. Sets OUT and RC.
+run_verify() {
+    reset_records
+    OUT="$(PATH="$GHDIR:$PATH" run_with_timeout 60 bash "$FAKE/bin/sweep-issues/verify-candidate.sh" \
+        --issue 103 --repo-root "$REPO" "$@" 2>&1)"
+    RC=$?
 }
+{
+    printf '# moved-paths/1 head=0000000 history=incomplete reason=shallow\n'
+    printf '%s\t%s\t%s\t%s\n' \
+        bin/existing.sh exists - - bin/old.sh moved bin/existing.sh - bin/two.sh ambiguous - multiple-targets \
+        bin/typo.sh never-existed - - bin/gone-c.sh gone - - bin/dim.sh unknown - shallow
+} > "$TMPDIR_BASE/moves.tsv"
 
-# ── C6: pass 2 verifies exactly the survivors listed, and writes nothing ─────
-C6_pass2_scoped_and_readonly() {
-    make_fixture c6
-    stub_verify_candidate
-    local tsv="$TMPDIR_BASE/c6.tsv"
-    printf '103\tbin/gone-c.sh\trefactored-away\n' > "$tsv"
+case_begin "c6-evidence-carries-the-path-state" "bin/sweep-issues/verify-candidate.sh"
+run_verify --moves "$TMPDIR_BASE/moves.tsv" --tokens "bin/existing.sh,bin/old.sh,bin/two.sh,bin/typo.sh,bin/gone-c.sh,bin/dim.sh"
+ok "C6 exit 0" test "$RC" -eq 0
+while read -r c6_token c6_state c6_target; do
+    ok "C6 $c6_state line" out_has_line "EVIDENCE-PATH: issue=103 token=$c6_token state=$c6_state target=$c6_target"
+done <<'TABLE'
+bin/existing.sh exists -
+bin/old.sh moved bin/existing.sh
+bin/two.sh ambiguous -
+bin/typo.sh never-existed -
+bin/gone-c.sh gone -
+bin/dim.sh unknown -
+TABLE
+ok "C6 one EVIDENCE-PATH line per token" test "$(grep -c '^EVIDENCE-PATH:' <<<"$OUT")" -eq 6
+ok "C6 EVIDENCE-GREP lines still emitted" out_has "EVIDENCE-GREP: issue=103"
+ok "C6 read-only" no_writes
+run_verify --tokens "bin/gone-c.sh"
+ok "C6 tokens without --moves exit 2" test "$RC" -eq 2
+run_verify --tokens ""
+ok "C6 no tokens needs no --moves" test "$RC" -eq 0
+case_end
 
-    local out; run_sweep --deep --verify-candidates "$tsv"; out="$OUT"
-    record_has "verify-candidate --issue 103" \
-        && pass "C6a pass 2: verify-candidate received --issue from TSV column 1" \
-        || fail "C6a pass 2: no '--issue 103' call; record=$(tr '\n' ' ' < "$RECORD")"
-    record_has "--tokens bin/gone-c.sh" \
-        && pass "C6b pass 2: verify-candidate received --tokens from TSV column 2" \
-        || fail "C6b pass 2: no '--tokens bin/gone-c.sh' call; record=$(tr '\n' ' ' < "$RECORD")"
-    record_has "verify-candidate --issue 101" \
-        && fail "C6c pass 2: verified issue 101 which is not in the survivors TSV" \
-        || pass "C6c pass 2: only TSV-listed issues were verified"
-    grep -qE '^(close-completed|close-not-planned|parent-all-closed-check) ' "$RECORD" \
-        && fail "C6d pass 2: SI-7 / close path ran during pass 2; record=$(tr '\n' ' ' < "$RECORD")" \
-        || pass "C6d pass 2: neither SI-7 nor any close helper ran"
-    echo "$out" | grep -q 'EVIDENCE-' \
-        && pass "C6e pass 2: EVIDENCE- lines emitted" \
-        || fail "C6e pass 2: no EVIDENCE- line, out=$out"
+case_begin "c7-non-github-remote-skips" "bin/sweep-issues.sh"
+FIXTURE_REMOTE_RC=1 run_sweep
+ok "C7 exit 0 (cron-safe)" test "$RC" -eq 0
+ok "C7 nothing is written to GitHub" no_writes
+ok "C7 says ACTION=done" out_has_line "ACTION=done"
+ok "C7 names the reason" out_has_line "REASON=skipped"
+case_end
+
+c8_calls() {
+    act do_scope_reduce 800 "narrowed to the parser only"
+    act do_not_planned 801 migrated 950 "folded into 950"
+    act do_completed 804 "resolved on main" yes 902
+    act do_completed 805 "resolved on main"
+    act do_scope_reduce 806 "mentions synthetic-blocked-token here"
 }
+helpers_for() { grep -E "^[a-z-]+ (.* )?$1( 902)? \[" "$RECORD" | awk '{print $1}' | tr '\n' ','; }
+steps_of() { grep "^STEP-$1: " <<<"$OUT" | cut -d' ' -f2- | tr '\n' ','; }
 
-# ── C7: non-GitHub remote — skip cleanly, never close ────────────────────────
-C7_non_github_remote_skips() {
-    make_fixture c7
-    printf '#!/bin/bash\nexit 1\n' > "$FAKE/bin/is-github-dotcom-remote"
-    chmod +x "$FAKE/bin/is-github-dotcom-remote"
-    local out; run_sweep; out="$OUT"
-    [ "$RC" -eq 0 ] && pass "C7 non-GitHub remote: exit 0 (cron-safe)" \
-                    || fail "C7 non-GitHub remote: exit=$RC, out=$out"
-    record_no_writes && pass "C7 non-GitHub remote: no close helper invoked" \
-                 || fail "C7 non-GitHub remote: helpers ran: $(tr '\n' ' ' < "$RECORD")"
+# Also the control for every "nothing is written" check above: the same stubs record here.
+case_begin "c8-close-actions-write-contract" "bin/sweep-issues/close-actions.sh"
+run_actions c8_calls
+ok "C8c migrated row gets --type/--into only" record_has "close-not-planned --type migrated --into 950 801 ["
+no "C8d no --repo passed to close-not-planned" grep -qE '^close-not-planned .*--repo' "$RECORD"
+ok "C8e GH_REPO exported to the helper environment" grep -qE "^close-not-planned .*\[GH_REPO=$REPO_SLUG\]" "$RECORD"
+ok "C8f scope-reduce succeeded" out_has "RESULT-800: rc=0 outcome=done"
+no "C8f scope-reduce row 800 is not closed" grep -qE '^close-.* 800 ' "$RECORD"
+ok "C8g the rationale of #800 is posted with gh issue comment" grep -qE '^issue comment .*800' "$GHREC"
+ok "C8h completed runs G, H, J, K" test "$(helpers_for 804)" = "parent-body-update,close-completed,post-close-sentinels,wip-state,"
+ok "C8h step names, write-start first" test "$(steps_of 804)" = "write-start,G parent-body-update,rationale comment,H close-completed,J post-close-sentinels,K wip-clear,"
+ok "C8i post-close-sentinels gets the number only" record_has "post-close-sentinels 804 ["
+ok "C8j the parent body is left alone by default" test "$(helpers_for 805)" = "close-completed,post-close-sentinels,wip-state,"
+ok "C8k a blocked rationale is refused" out_has "RESULT-806: rc=1 outcome=refused last="
+ok "C8k a blocked rationale is a SKIP line" out_has "SKIP: issue=806"
+no "C8k a blocked rationale is not posted" grep -qE '^issue comment .*806' "$GHREC"
+bash "$FAKE/bin/sweep-issues/close-actions.sh" >/dev/null 2>&1
+ok "C8l running the file directly exits 1" test "$?" -eq 1
+case_end
+
+case_begin "c9-band-boundaries" "bin/sweep-issues.sh"
+run_sweep --band-size 2 --band-index 1
+ok "C9a band 1 of size 2 includes the 3rd issue (#103)" out_has "issue=103"
+no "C9b band 1 of size 2 excludes the 1st issue (#101)" out_has "issue=101"
+case_end
+
+c11_calls() {
+    act do_not_planned 802 migrated 951 "folded into 951"
+    act do_not_planned 803 cancelled - "no longer relevant"
 }
-
-# ── C8: pass 3 runs SI-6 only, and honours the close-not-planned contract ────
-C8_pass3_is_si6_only() {
-    make_fixture c8
-    local dec="$TMPDIR_BASE/c8.tsv"
-    {
-        printf '800\tscope-reduce\t-\tnarrowed to the parser only\n'
-        printf '801\tmigrated\t950\tfolded into 950\n'
-    } > "$dec"
-
-    local out; run_sweep --deep --decisions "$dec"; out="$OUT"
-    if grep -q 'issue list' "$GHREC" 2>/dev/null; then
-        fail "C8a pass 3: SI-1 band fetch ran (gh issue list called): $(tr '\n' ' ' < "$GHREC")"
-    else
-        pass "C8a pass 3: no band fetch — SI-1/SI-2 did not run"
-    fi
-    record_has "parent-all-closed-check" \
-        && fail "C8b pass 3: SI-7 ran during pass 3" \
-        || pass "C8b pass 3: SI-7 did not run"
-    record_has "close-not-planned --type migrated --into 950 801" \
-        && pass "C8c pass 3: migrated row called close-not-planned with --type/--into only" \
-        || fail "C8c pass 3: expected 'close-not-planned --type migrated --into 950 801'; record=$(tr '\n' ' ' < "$RECORD")"
-    grep -E '^close-not-planned ' "$RECORD" | grep -q -- '--repo' \
-        && fail "C8d pass 3: --repo passed to close-not-planned (it exits 1 on unknown flags)" \
-        || pass "C8d pass 3: no --repo passed to close-not-planned"
-    grep -E '^close-not-planned ' "$RECORD" | grep -qF "[GH_REPO=$REPO_SLUG]" \
-        && pass "C8e pass 3: GH_REPO exported to the helper environment" \
-        || fail "C8e pass 3: GH_REPO not exported; record=$(tr '\n' ' ' < "$RECORD")"
-    grep -E '^(close-completed|close-not-planned) ' "$RECORD" | grep -q '800' \
-        && fail "C8f pass 3: scope-reduce row 800 was closed (must comment only)" \
-        || pass "C8f pass 3: scope-reduce row 800 not closed"
-    grep -q 'issue comment' "$GHREC" 2>/dev/null \
-        && pass "C8g pass 3: rationale posted via gh issue comment" \
-        || fail "C8g pass 3: no gh issue comment recorded; gh calls=$(tr '\n' ' ' < "$GHREC")"
-}
-
-# ── C9: band slicing ────────────────────────────────────────────────────────
-C9_band_boundaries() {
-    make_fixture c9
-    local out; run_sweep --band-size 2 --band-index 1; out="$OUT"
-    echo "$out" | grep -q 'issue=103' \
-        && pass "C9a band 1 of size 2 includes the 3rd issue (#103)" \
-        || fail "C9a band slice missing #103, out=$out"
-    echo "$out" | grep -q 'issue=101' \
-        && fail "C9b band 1 of size 2 leaked the 1st issue (#101), out=$out" \
-        || pass "C9b band 1 of size 2 excludes the 1st issue (#101)"
-}
-
-# ── C10: exit 2 from parent-all-closed-check is NOT a tier 1 close ───────────
-C10_no_sub_issues_is_conservative() {
-    make_fixture c10
-    local out; run_sweep; out="$OUT"
-    record_has "close-completed 901" \
-        && fail "C10a issue 901 (exit 2 = no sub-issues) was auto-closed; must be conservative" \
-        || pass "C10a issue 901 (no sub-issues) not auto-closed"
-    echo "$out" | grep -q 'no-sub-issues' \
-        && pass "C10b issue 901 classified as no-sub-issues" \
-        || fail "C10b no 'no-sub-issues' verdict in output, out=$out"
-    record_has "close-completed 902" \
-        && fail "C10c issue 902 (exit 1 = has open sub-issues) was auto-closed" \
-        || pass "C10c issue 902 (has open sub-issues) not auto-closed"
-}
-
-# ── C11: a helper failure is reported as PARTIAL and does not stop the batch ─
-C11_partial_mutation_reported() {
-    make_fixture c11
-    local dec="$TMPDIR_BASE/c11.tsv"
-    {
-        printf '802\tmigrated\t951\tfolded into 951\n'
-        printf '803\tcancelled\t-\tno longer relevant\n'
-    } > "$dec"
-
-    local out
-    CNP_FAIL_FOR=802
-    run_sweep --deep --decisions "$dec"
-    CNP_FAIL_FOR=""
-    out="$OUT"
-    echo "$out" | grep -q 'PARTIAL:' && echo "$out" | grep -q '802' \
-        && pass "C11a failing helper row reported as PARTIAL: 802" \
-        || fail "C11a no 'PARTIAL:' line for 802, out=$out"
-    record_has "close-not-planned --type cancelled" \
-        && pass "C11b batch continued to the next row (803) after the failure" \
-        || fail "C11b row 803 was not processed; record=$(tr '\n' ' ' < "$RECORD")"
-}
-
-C1_default_closes_tier1_only
-C2_dry_run_writes_nothing
-C3_deep_gates_but_still_applies
-C4_deep_and_dry_run_are_orthogonal
-C5_deep_required_symmetry
-C6_pass2_scoped_and_readonly
-C7_non_github_remote_skips
-C8_pass3_is_si6_only
-C9_band_boundaries
-C10_no_sub_issues_is_conservative
-C11_partial_mutation_reported
+case_begin "c11-partial-mutation-reported" "bin/sweep-issues/close-actions.sh"
+CNP_FAIL_FOR=802 run_actions c11_calls
+ok "C11a the failing row is reported as PARTIAL" out_has "PARTIAL: issue=802 last_successful_step=rationale comment"
+ok "C11a the failure returns 1 with the last step" out_has_line "RESULT-802: rc=1 outcome=write-failed last=rationale comment"
+ok "C11b the next row (803) still runs" record_has "close-not-planned --type cancelled 803 ["
+ok "C11b counters" out_has_line "COUNTS: closed=1 skipped=0 partial=1"
+case_end
 
 echo ""
 echo "─────────────────────────────────────────"

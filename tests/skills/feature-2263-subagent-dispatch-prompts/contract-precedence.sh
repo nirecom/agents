@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # tests/skills/feature-2263-subagent-dispatch-prompts/contract-precedence.sh
-# Tests: agents/web-researcher.md, agents/security-scanner.md, agents/issue-create-survey-worker.md, rules/shell-commands.md
+# Tests: agents/web-researcher.md, agents/security-scanner.md, agents/issue-create-survey-worker.md, rules/shell-commands.md, agents/sweep-issues-auditor.md
 # Tags: TL2, agents, rules, dispatch, output-contract, scope:issue-specific, pwsh-not-required
 # Agents whose output contract fixes the exact reply shape must not get a trailing
 # Command-form deviations section: each is either write-less exempt (never receives the line)
@@ -13,7 +13,7 @@ FIXED_CONTRACT_AGENTS=(
   plan-security-reviewer plan-skip-judge security-scanner test-reviewer web-researcher
 )
 WRITELESS_JUDGES=" complexity-judge plan-skip-judge "
-JSON_INPUT_AGENTS=(issue-create-survey-worker security-scanner web-researcher)
+JSON_INPUT_AGENTS=(issue-create-survey-worker security-scanner sweep-issues-auditor web-researcher)
 
 # contract_class <root> <agent> -> exempt | unless | unclassified
 contract_class() {

@@ -7,13 +7,14 @@
 const fs = require("fs");
 const path = require("path");
 const { listStateRoots } = require("../../hooks/workflow-state/state-io/state-root");
+const { renameWithRetry } = require("../../hooks/workflow-state/state-io/rename-retry");
 
 const stateRootFile = (name) => path.join(listStateRoots()[0], name);
 
 function readJsonFile(p) {
   try {
     return JSON.parse(fs.readFileSync(p, "utf8"));
-  } catch (_) {
+  } catch {
     return null;
   }
 }
@@ -23,9 +24,9 @@ function writeJsonAtomic(p, value) {
   const tmp = `${p}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(value));
-    fs.renameSync(tmp, p);
+    renameWithRetry(tmp, p);
   } catch (e) {
-    try { fs.rmSync(tmp, { force: true }); } catch (_) { /* the temp file may not exist */ }
+    try { fs.rmSync(tmp, { force: true }); } catch { /* the temp file may not exist */ }
     throw e;
   }
 }
