@@ -192,6 +192,8 @@ root to fire only inside the agents repo (not in every repo on the machine that 
 `settings.json` (`__dirname`-relative from `hooks/lib/`). Linked worktrees are not used
 as assembler input.
 
+Whether a merged PR asks the user to re-run the installer: [installer-rerun.md](claude-code/installer-rerun.md).
+
 
 ## 7. Codex Review Reviewer
 

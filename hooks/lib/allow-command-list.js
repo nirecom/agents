@@ -63,13 +63,13 @@ function loadAllowTargets(root) {
   return targets;
 }
 
-function firstLine(file) {
+function readHead(file) {
   let fd = null;
   try {
     fd = fs.openSync(file, "r");
     const buf = Buffer.alloc(SHEBANG_READ_BYTES);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    return buf.slice(0, n).toString("utf8").split("\n")[0].replace(/\r$/, "");
+    return buf.slice(0, n).toString("utf8");
   } catch (_e) {
     return null;
   } finally {
@@ -77,6 +77,20 @@ function firstLine(file) {
       try { fs.closeSync(fd); } catch (_e) { /* already closed */ }
     }
   }
+}
+
+/**
+ * @param {string|null} text a script's content, or its head
+ * @returns {"bash"|"node"|null} the shebang interpreter, or null when absent or unsupported
+ */
+function interpreterOfText(text) {
+  if (typeof text !== "string" || !text.startsWith("#!")) return null;
+  const line = text.split("\n", 1)[0].replace(/\r$/, "");
+  const tokens = line.slice(2).trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+  let name = path.posix.basename(tokens[0]);
+  if (name === "env") name = tokens.length > 1 ? path.posix.basename(tokens[1]) : null;
+  return INTERPRETERS.includes(name) ? name : null;
 }
 
 /**
@@ -88,13 +102,7 @@ function interpreterOf(root, entry) {
   try {
     if (!isValidEntry(entry)) return null;
     const base = typeof root === "string" && root !== "" ? root : DEFAULT_ROOT;
-    const line = firstLine(path.join(base, entry));
-    if (!line || !line.startsWith("#!")) return null;
-    const tokens = line.slice(2).trim().split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return null;
-    let name = path.posix.basename(tokens[0]);
-    if (name === "env") name = tokens.length > 1 ? path.posix.basename(tokens[1]) : null;
-    return INTERPRETERS.includes(name) ? name : null;
+    return interpreterOfText(readHead(path.join(base, entry)));
   } catch (_e) {
     return null;
   }
@@ -206,6 +214,7 @@ module.exports = {
   INTERPRETERS,
   loadAllowTargets,
   interpreterOf,
+  interpreterOfText,
   checkoutAt,
   resolveScript,
   resolveEntry,
