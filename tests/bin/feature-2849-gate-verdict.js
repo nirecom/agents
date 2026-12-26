@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/worker-dispatch/workers/commit-push/gate.js, bin/worker-dispatch/workers/commit-push/procedure.js, hooks/lib/worker-dispatch-registry.js
-// Tags: TL1, worker-dispatch, commit-push, commit-gate, decision-time-limit, fake-spawn, scope:issue-specific, dup-group-keep:size-hard-limit
+// Tags: TL1, TL2, worker-dispatch, commit-push, commit-gate, decision-time-limit, fake-spawn, scope:issue-specific, dup-group-keep:size-hard-limit
 // #2849 / #2781: the commit-push worker reads the workflow-gate verdict in both shapes (legacy
 // `decision` and hookSpecificOutput.permissionDecision), and hands the gate child a decision time
 // limit of GATE_TIMEOUT_MS - 10000 through WORKFLOW_DECISION_TIME_LIMIT_MS. A new file beside
@@ -74,9 +74,11 @@ function fixture() {
   return { ctx, payload };
 }
 
-// gateCall(stdout) -> { verdict, gateOpts }: runGate once with the gate child answering `stdout`.
-function gateCall(stdout) {
+// gateCall(stdout, overrides, gitArgs) -> { verdict, gateOpts, payload }: runGate once with the gate
+// child answering `stdout`.
+function gateCall(stdout, overrides, gitArgs) {
   const { ctx, payload } = fixture();
+  Object.assign(payload, overrides);
   let gateOpts = null;
   handler = (_entry, opts) => {
     if (opts.command === "node" && opts.script === "workflowGate") {
@@ -86,8 +88,8 @@ function gateCall(stdout) {
     return ok("");
   };
   const g = gate();
-  const verdict = g.runGate(ctx, payload, g.resolveGateEnv(payload, ctx), ["commit", "-m", "x"], []);
-  return { verdict, gateOpts };
+  const verdict = g.runGate(ctx, payload, g.resolveGateEnv(payload, ctx), gitArgs || ["commit", "-m", "x"], []);
+  return { verdict, gateOpts, payload };
 }
 const hso = (permissionDecision, permissionDecisionReason) =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } });
@@ -227,6 +229,42 @@ test("registry: commit-push declares the env, so spawn.buildEnv accepts it; it i
   const { gateOpts } = gateCall(JSON.stringify({ decision: "approve" }));
   const env = realSpawn.buildEnv(entry, gateOpts.anchors, gateOpts.extraEnv, gateOpts.envScope);
   assert.strictEqual(env[LIMIT_ENV], "110000");
+});
+caseEnd();
+
+// ---- commit scope of the payload runGate builds (#3353) ------------------------------------
+const APPROVE = JSON.stringify({ decision: "approve" });
+caseBegin("gate-payload-carries-top-level-cwd", "bin/worker-dispatch/workers/commit-push/gate.js");
+test("runGate: the stdin payload carries top-level cwd = worktree_path beside the unchanged fields", () => {
+  const { gateOpts, payload } = gateCall(APPROVE, {}, ["commit", "-F", "-"]);
+  assert.deepStrictEqual(JSON.parse(gateOpts.input), {
+    tool_name: "Bash",
+    tool_input: { command: "git commit -F -", cwd: payload.worktree_path },
+    session_id: payload.session_id,
+    cwd: payload.worktree_path,
+  });
+});
+caseEnd();
+
+caseBegin("gate-payload-places-commit-in-its-own-repo", "bin/worker-dispatch/workers/commit-push/gate.js");
+test("runGate payload -> decideCommitScope: a repo outside the target set is approved, the session-start repo is checked", async (t) => {
+  const S = require("./feature-2849-gate-verdict/scope-fixture");
+  const sid = "00000000-0000-4000-8000-000000003353";
+  const start = S.repoPair(TMP, "start");
+  const sibling = S.repoPair(TMP, "sibling");
+  S.seedBegunWorkflow(sid, start.main);
+  const rows = [
+    ["sibling linked worktree", sibling.linked, "on", "approve"],
+    ["session-start linked worktree", start.linked, "on", "check"],
+    ["sibling main checkout", sibling.main, "off", "approve"],
+    ["session-start main checkout", start.main, "off", "check"],
+  ];
+  for (const [label, dir, enforce, action] of rows) {
+    await t.test(label, () => {
+      const { gateOpts } = gateCall(APPROVE, { session_id: sid, worktree_path: dir, enforce_worktree: enforce }, ["commit", "-F", "-"]);
+      assert.deepStrictEqual(S.scopeOf(gateOpts), { action, repoDir: action === "check" ? S.norm(dir) : undefined });
+    });
+  }
 });
 caseEnd();
 

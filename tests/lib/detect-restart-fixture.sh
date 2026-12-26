@@ -24,8 +24,10 @@ dr_init() {
 # files.jsonl must already be there, and its line count is the default changed_files.
 dr_answers() {
   local count="${3:-$(grep -c . "$1/files.jsonl")}"
-  printf '{"base":"%s","head":"%s","changed_files":%s}\n' "$DR_BASE_TIP" "$DR_HEAD" "$count" > "$1/pull.json"
-  printf '%s\n' "$2" > "$1/merge-base.txt"
+  printf '{"base":{"ref":"main","sha":"%s"},"head":{"ref":"feature/x","sha":"%s"},"changed_files":%s}\n' \
+    "$DR_BASE_TIP" "$DR_HEAD" "$count" > "$1/pull.json"
+  printf '{"status":"diverged","base_commit":{"sha":"%s"},"merge_base_commit":{"sha":"%s"}}\n' \
+    "$DR_BASE_TIP" "$2" > "$1/compare.json"
   [ -f "$1/diff.txt" ] || : > "$1/diff.txt"
 }
 

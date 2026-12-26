@@ -101,8 +101,7 @@ run_detect() {
   GH_LOG="$st/gh.log"
   mkdir -p "$st"
   : > "$GH_LOG"
-  printf '%s\n' "$2" > "$st/view.txt"
-  sed 's/.*/{"filename":"&","status":"modified"}/' "$st/view.txt" > "$st/files.jsonl"
+  printf '%s\n' "$2" | sed 's/.*/{"filename":"&","status":"modified"}/' > "$st/files.jsonl"
   cp "$3" "$st/diff.txt"
   dr_answers "$st" "$(git -C "${1:?}" rev-parse HEAD)"
   dr_run "$DETECT" "$(np "$1")" "$st" "${4:-}" 999

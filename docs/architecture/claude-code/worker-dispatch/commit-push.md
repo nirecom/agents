@@ -76,6 +76,10 @@ hand-written approximation. The push argv is therefore decided BEFORE the gate
 runs. A bare `git push` is never issued: `merge-detect.js` decides on explicit
 refspecs, so the bare form can slip past the classifier.
 
+The payload carries the worktree as its top-level `cwd`, as a real PreToolUse
+payload does. The gate picks the repository it judges from that field, so
+without it a sibling-repo commit is judged against the session-start repo.
+
 No payload free text is ever part of that argv. The commit message reaches git
 on stdin (`git commit -F -`) because the gate resolves the repository it judges
 by scanning the command string — `hooks/workflow-gate/repo-resolution.js` looks

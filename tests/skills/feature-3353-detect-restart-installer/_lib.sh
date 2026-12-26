@@ -100,7 +100,6 @@ scn() {
   cp -r "$TEMPLATE" "$WT"
   mkdir -p "$ST"
   : > "$ST/files.jsonl"
-  : > "$ST/view.txt"
   MERGE_BASE="$TEMPLATE_SHA" FAIL_MODE="" COUNT="" PR=999 SCRIPT="$CHECKOUT_SCRIPT" WT_ARG="$(np "$WT")"
 }
 
@@ -117,7 +116,6 @@ _record() {
   local prev=""
   [ -z "${3:-}" ] || prev=",\"previous_filename\":\"$3\""
   printf '{"filename":"%s","status":"%s"%s}\n' "$2" "$1" "$prev" >> "$ST/files.jsonl"
-  printf '%s\n' "$2" >> "$ST/view.txt"
 }
 put() { _fixture_check [ -f "$WT/$1" ]; write_file "$WT" "$1" "${2:-edited $1}"; _record modified "$1"; }
 add() { _fixture_check [ ! -e "$WT/$1" ]; write_file "$WT" "$1" "${2:-new $1}"; _record added "$1"; }
