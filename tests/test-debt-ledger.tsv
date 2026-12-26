@@ -60,7 +60,6 @@ xfail	local	tests/bin/bin-concern-ledger-reducer-merge.sh	reducer-backslash-redu
 xfail	local	tests/bin/bin-concern-ledger-reducer-merge.sh	reducer-cycle-migration-static	pinned	baseline	-	g-097323eeee33	0	-
 xfail	local	tests/bin/bin-concern-ledger-reducer-merge.sh	reducer-transitions	pinned	baseline	-	g-097323eeee33	0	-
 xfail	local	tests/bin/bin-run-all-duration-counts.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/bin-sweep-issues-tiers.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/bin-verify-case-embed.sh	backup-dir-omitted-is-announced	pinned	baseline	-	g-34fa291743e7	0	-
 xfail	local	tests/bin/bin-verify-case-embed.sh	check1-marker-state	pinned	baseline	-	g-34fa291743e7	0	-
 xfail	local	tests/bin/bin-verify-case-embed.sh	check2-same-result	pinned	baseline	-	g-34fa291743e7	0	-
