@@ -6,14 +6,11 @@
 
 const { classifyLines } = require("../../../hooks/lib/comment-block-scan");
 const { fenceStep } = require("../../../hooks/lib/markdown-fence");
-const { CAMEL_RE } = require("./context");
+const { CAMEL_RE, CAMEL_WORD_RE, KEBAB_WORD_RE } = require("./context");
 
 const EDGE_PUNCT_RE = /^["'([{<]+|["')\]}>,;:!?.]+$/g;
 const PATH_EXT_RE = /[A-Za-z0-9_-]\.[A-Za-z][A-Za-z0-9]{0,7}$/;
 const CODE_SPAN_RE = /(`+)[^`]*?\1/g;
-const KEBAB_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
-// Lower-case first: a PascalCase token such as `WorkFlow` stays a prose variant.
-const CAMEL_TOKEN_RE = /^[a-z][A-Za-z0-9]*$/;
 
 const spaces = (s) => " ".repeat(s.length);
 const blankAll = (s, re) => s.replace(re, spaces);
@@ -65,7 +62,7 @@ function trimEdges(token) {
 // Prose layer only (#3169): a kebab-case or camelCase token names an identifier, not a term.
 function isIdentifierShaped(token) {
   const core = trimEdges(token);
-  return KEBAB_RE.test(core) || (CAMEL_TOKEN_RE.test(core) && CAMEL_RE.test(core));
+  return KEBAB_WORD_RE.test(core) || (CAMEL_WORD_RE.test(core) && CAMEL_RE.test(core));
 }
 
 const blankIdentifierShaped = (line) => line.replace(/\S+/g, (t) => (isIdentifierShaped(t) ? spaces(t) : t));
@@ -141,14 +138,14 @@ function commentLines(text, lines) {
   return { body, kept };
 }
 
-// extractLayers(text, format) -> { prose, ident, commentLines }; format: "markdown" | "code".
-// commentLines is empty for markdown.
+// extractLayers(text, format) -> { prose, ident, commentLines, source }; format: "markdown" | "code".
+// commentLines is empty for markdown; source holds the unprocessed lines (code: the comment body).
 function extractLayers(text, format) {
   const src = typeof text === "string" ? text.replace(/^[\u{FEFF}]/u, "") : "";
   const lines = src.split("\n").map((l) => l.replace(/\r$/, ""));
   const code = format === "code" ? commentLines(src, lines) : { body: lines, kept: new Set() };
   const { prose, ident } = markdownPass(code.body);
-  return { prose: prose.join("\n"), ident: ident.join("\n"), commentLines: code.kept };
+  return { prose: prose.join("\n"), ident: ident.join("\n"), commentLines: code.kept, source: code.body };
 }
 
 // extractCheckableText(text, format) -> the prose layer (the contract of #2529 S3).
