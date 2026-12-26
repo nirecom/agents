@@ -1,51 +1,43 @@
 ---
 name: sweep-issues
-description: Triages open GitHub issues. Closes finished meta parents by default; --deep adds human-gated tier-2 triage.
+description: Surveys open GitHub issues for finished, obsolete, duplicate, partly done, or outdated ones, stores the candidates, and closes or edits only what the user approves.
 user-invocable: true
 model: sonnet
 ---
 
-Sweeps the open-issue backlog.
+Sweeps the open-issue backlog in three steps: survey, approval, execution. Nothing on GitHub changes before the user approves it.
 
-- tier 1 — meta parents whose sub-issues are all closed. Closed on every run.
-- tier 2 — issues whose referenced repository paths all no longer exist. Listed on every run; closed only under `--deep`, one at a time with the user's approval.
+- tier 1 — meta parents whose sub-issues are all closed.
+- tier 2 — issues whose referenced repository paths are all gone; listed, and handed to the semantic sweep as suspicious.
+- semantic sweep — subagents read the oldest-verified issues against the current code.
 
-The user types at most `--deep` and `--dry-run`. Passes 2 and 3 are this skill's own calls (SI-5, SI-7) — the user never supplies a TSV path.
+User options: `--light` (no semantic sweep), `--survey-only` (store the candidates, ask nothing), `--dry-run` (store and write nothing), `--deep-count N`. The rest: `bin/sweep-issues.sh --help`.
 
 ## Procedure
 
 Read `rules/github-issues.md` before SI-1 — on-demand-only, never auto-injected; it owns the close paths, the `status:migrated` / `status:cancelled` labels, and meta-parent handling.
 
-SI-1. Run `bash "$AGENTS_MAIN_ROOT/bin/sweep-issues.sh"` forwarding the user's other flags verbatim (pass 1).
-SI-2. Print stdout verbatim. Do not summarize or filter.
-SI-3. Stop here when the output carries no `<<<TIER2-GATE-SI3` block.
-SI-4. With the block: use `AskUserQuestion` (`metadata.source=sweep-issues.false-positive`) to separate false positives (artifact not built yet) from real staleness.
-   Write the survivors to `<PLANS_DIR>/<session-id>-sweep-issues-survivors.tsv`; resolve `<PLANS_DIR>` via `skills/_shared/resolve-plans-dir.md`.
-   Columns: `number` / `tokens_csv` / `class`. Copy columns 1-2 from the gate template rows.
-   `class` ∈ `resolved` | `refactored-away` | `duplicate` | `obsolete` | `partial`.
-SI-5. Re-run with `--verify-candidates <survivors.tsv> --deep` (pass 2) and print every `EVIDENCE-` line verbatim.
-SI-6. Present the `<<<TIER2-GATE-SI5` candidates plus their evidence in one batched `AskUserQuestion` (`metadata.source=sweep-issues.close-decisions`).
-   Write only the approved rows to `<session-id>-sweep-issues-decisions.tsv`.
-   Columns: `number` / `action` / `arg` / `rationale`. `arg` is the surviving issue for `migrated`, else `-`.
-SI-7. Emit `<<WORKFLOW_ISSUE_CLOSE_VERIFIED: sweep-issues batch triage>>`, re-run with `--decisions <decisions.tsv> --deep` (pass 3), then emit `<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END: sweep-issues batch triage done>>`.
-   Report every `PARTIAL:` line verbatim.
+SI-1. Run `bash "$AGENTS_MAIN_ROOT/bin/sweep-issues.sh"` forwarding the user's flags verbatim.
+SI-2. Print the stdout of this and every later command verbatim, then follow its `ACTION=` line: `dispatch` → SI-3, `ask` → SI-4, `execute` → SI-5, `done` → SI-6.
+SI-3. Launch one `sweep-issues-auditor` subagent per `DISPATCH=<k>` line, in parallel; each prompt is a JSON object with `batch_file` (the first path of that line), `agents_main_root` (absolute path), and `dispatch_directive` (the canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section).
+   Once all have ended, failed ones included, run the `NEXT=` command and return to SI-2.
+SI-4. Ask with `AskUserQuestion` (`metadata.source=sweep-issues.apply-candidates`): one question per `QUESTION:` line, at most 4 per call, showing its issue numbers, with the options approve all / approve some (type the numbers) / decline.
+   Run the `NEXT=` command once per answer, adding `--category <C> --answer all|some|decline`, plus `--numbers "<the user's numbers>"` for `some`; follow the `ACTION=` line of the last one only.
+   When the user picked "approve some" without numbers, ask for them in the conversation before running that command.
+   When the user dismisses the dialog, stop and report that the unanswered candidates stay `pending`.
+SI-5. Run `echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED: sweep-issues approved candidates>>"`, then the `COMMAND=` command, then, even when it failed, `echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END: sweep-issues approved candidates done>>"`.
+SI-6. Report the `REASON=` or the final `SUMMARY:` line, and every `PARTIAL:`, `WRITE-FAILED:`, and `NOTE:` line verbatim.
 
 ## Rules
 
-- Applies by default; `--dry-run` suppresses tier-1 closes too.
-- `--deep` never changes the write mode, and never widens the candidate set — SI-2 scans identically with and without it. It decides only whether the tier-2 candidates reach the human gate or are dropped after being listed.
-- `--verify-candidates` / `--decisions` are this skill's protocol with the script, not user flags. Never surface them in a suggestion to the user; never expect the user to pass one.
-- Pass `--deep` on every tier-2 call (SI-5 and SI-7); omitting it exits 2.
-- The flagless run is non-interactive. Never place `AskUserQuestion` on the default path. <!-- askuser-none -->
-- Pair `--deep` with a small band (e.g. `--band-size 20`) — SI-5 runs real tests and large bands do not finish in usable time.
-- pass-1 scans every band by default; the loop runs in the script, not here. pass-2/3 have no band concept.
-- `--deep` aggregates all-bands candidates into one gate block; total candidates scale linearly with open-issue count. To bound the gate size, use `--max-bands N`, not `--band-size`.
-- Under `--dry-run`, SI-5 reports the test it would run instead of running it; running a repository script is an effect.
-- A pass-1 run exits non-zero when any sub-step failed. Treat a non-zero exit as "this band was not swept", never as "nothing to do".
+- Run `NEXT=` and `COMMAND=` exactly as printed; the CLI owns every branch, path, and option in them.
+- Never answer a question for the user, and never turn an unclear answer into an approval.
+- Never re-ask a category the CLI reported as `DECIDE-REJECTED`; report it, and its candidates stay for the next run.
+- Pass `--survey-only` when no user is present to answer; a later `--light` run asks about the stored candidates.
+- Treat a non-zero exit as "not swept", never as "nothing to do". When the command of SI-3 exits 1, run it once more; the survey stays open until it succeeds.
+- Run `pipeline.js repair`, `resolve`, or `reverify` only when the user asks for it: `repair` loses verification dates, and `resolve` needs the user to have checked the issue on GitHub.
 - `--repo` must name the working tree's own repository; pass `--repo-root DIR` when sweeping a repository checked out elsewhere, or the run aborts.
-- Close only through the existing helpers. Never call `gh issue close` directly.
+- Close and edit only through `COMMAND=`. Never call `gh issue close` or `gh issue edit` directly.
 - The judgement axis table's SSOT is the header of `bin/sweep-issues/close-batch.sh`; it is not restated here.
-- SI-5 evidence never rests on the issue body's own claims.
-- Write both intermediate TSVs outside the repo, under `${WORKFLOW_PLANS_DIR}` — in-repo writes are blocked by `enforce-worktree.js`.
-- After a run that closed several tier-1 children of one parent, recommend `/issue-reconcile`: `parent-body-update.sh` can lose an update between concurrent closes.
-- This skill sets no `context: fork`, unlike its sweep siblings, because its human gates need the parent conversation.
+- After a run that closed several children of one parent, recommend `/issue-reconcile`: `parent-body-update.sh` can lose an update between concurrent closes.
+- This skill sets no `context: fork`, unlike its sweep siblings, because its approval dialog needs the parent conversation.

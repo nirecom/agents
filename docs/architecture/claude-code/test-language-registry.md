@@ -262,7 +262,7 @@ Tools that select, run or audit tests fail closed (an exit code of their own or 
 | `check-table-driven.sh`, `check-test-frontmatter.sh`, `audit-tests.sh`, `audit-tests-common.sh`, `run-tests-baseline`, `mutation-probe.sh`, `calibrate-test-parallelism.sh` | exit 2 with one stderr line |
 | `normalize-harness-position.py` | exit 1 with one stderr line |
 | `review-e2e-coverage` | prints `SKIPPED` for its section, exit 0 |
-| `sweep-issues/verify-candidate.sh` | `EVIDENCE-NOTE` line, no test is run |
+| `sweep-issues/run-evidence-test.sh` | `EVIDENCE-REJECT` line (`reason=not-a-bash-test`), exit 3, no test is run |
 | `check-plans-dir-isolation.sh` | one stderr line, nothing scanned |
 | `trp_enumerate_cases` | marks the file malformed with reason `reader` |
 | pre-commit frontmatter / case-marker gates | one stderr line, gate skipped, commit continues |

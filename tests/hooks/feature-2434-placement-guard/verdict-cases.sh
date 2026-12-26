@@ -58,7 +58,7 @@ case_begin "plans-allowed" "hooks/block-clearance-token-write/placement-guard.js
 A1="$SID-detail.md"
 A2="$SID-worker-x-1.draft.json"
 A3="$SID-note-x.md"
-A4="$SID-sweep-issues-survivors.tsv"
+A4="$SID-sweep-issues-batch-1.json"
 A5="some-random-file.txt"
 A6="$SID-user-requested-x.md"
 
@@ -66,9 +66,9 @@ for bn in "$A1" "$A2" "$A3" "$A4" "$A5" "$A6"; do
     expect_approve "c-allow $bn" "$(local_classify "$(local_run_hook "$WFN" "$(mk_file_in Write "$PLDN/$bn")")")"
 done
 
-# Bash write to ${WORKFLOW_PLANS_DIR:-default}/<sid>-decisions.tsv must allow
-DECISIONS_CMD="echo x > \${WORKFLOW_PLANS_DIR:-$WORKFLOW_PLANS_DIR}/$SID-sweep-issues-decisions.tsv"
-expect_approve "c-allow bash-decisions-tsv" "$(local_classify "$(local_run_hook "$WFN" "$(mk_bash_in "$DECISIONS_CMD")")")"
+# Bash write to ${WORKFLOW_PLANS_DIR:-default}/<sid>-sweep-issues-result-<k>.json must allow
+RESULT_CMD="echo x > \${WORKFLOW_PLANS_DIR:-$WORKFLOW_PLANS_DIR}/$SID-sweep-issues-result-1.json"
+expect_approve "c-allow bash-sweep-issues-result" "$(local_classify "$(local_run_hook "$WFN" "$(mk_bash_in "$RESULT_CMD")")")"
 # Sanctioned-artifact counterpart of c-block bash-plansvar-control.
 expect_approve "c-allow bash-plansvar-artifact" \
     "$(local_classify "$(local_run_hook "$WFN" "$(mk_bash_in "echo x > \${WORKFLOW_PLANS_DIR}/$SID-detail.md")")")"

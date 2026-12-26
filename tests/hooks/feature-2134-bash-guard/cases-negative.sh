@@ -30,7 +30,14 @@ find-exec       ~ find . -name '*.tmp' -exec rm {} \;           ~ passThrough
 quoted-semi     ~ grep 'a;b' file.txt                           ~ allow
 quoted-pipe     ~ cat "my|file.txt"                             ~ allow
 semi-in-path    ~ cat '/tmp/weird;dir/file.txt'                 ~ allow
+quoted-gt       ~ gh issue list --jq ".a > 1"                   ~ allow
+quoted-gt-lt    ~ gh issue list --jq '.a > 1 and .a < 9'        ~ allow
 quoted-sentinel ~ echo "<<WORKFLOW_RESET_FROM_detail: reason>>" ~ passThrough
+glued-out       ~ cat a>b                                       ~ passThrough
+glued-append    ~ cat a>>b                                      ~ passThrough
+glued-in        ~ cat a<b                                       ~ passThrough
+glued-option    ~ git log -1>x                                  ~ passThrough
+glued-quote     ~ cat "a">x                                     ~ passThrough
 arith-expansion ~ echo $((1+2))                                 ~ passThrough
 fd-dup          ~ ls 2>&1                                       ~ passThrough
 fd-close        ~ ls 2>&-                                       ~ passThrough
@@ -43,6 +50,8 @@ TABLE
 # Since #2403 the read-only classes turn the plain git/grep/cat rows into allow; find -exec
 # (exec-capable, and a `;` separator), the fd-redirect rows (not a plain single command) and
 # echo (no class) stay passThrough.
+# The glued-* rows are real redirects that the parser keeps inside one argument, so detect()
+# has no hit to deny; what they pin is that the read-only classes do not allow them.
 bg_batched n1_non_hits
 case_end
 

@@ -76,8 +76,9 @@ allowed by a positive argv judge instead of a spelling.
   path-qualified or `.exe` command word, `builtin` wrapper, or `command` used as a wrapper
   (`command -v` / `-V` lookups are a generic class of their own). Any argv that touches a
   credential or dotenv path (`hooks/lib/credential-check.js`, `hooks/lib/dotenv-check.js`) never
-  allows, whichever class matched. Neither does an argument the shell would expand (unquoted
-  glob/brace, `$`, backtick or backslash outside single quotes) nor a query/fragment-suffixed or
+  allows, whichever class matched. Neither does an argument the shell would expand or redirect
+  (unquoted glob/brace, unquoted `<` or `>` even without spaces, as in `a>b`, and `$`, backtick
+  or backslash outside single quotes) nor a query/fragment-suffixed or
   percent-encoded spelling of such a path. A malformed data file fails closed to "no class".
 - Newline guard: a `\n` or `\r` anywhere in the command skips the whole allow path — the
   self-script allow included — because the IR does not split on newlines (#1253).

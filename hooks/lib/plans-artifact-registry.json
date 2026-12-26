@@ -69,7 +69,7 @@
     { "kind": "issue-create-survey", "source": "issue-create-survey\\.json", "retention": "non-plan" },
     { "kind": "issue-create-confirm", "source": "issue-create-confirm\\.log", "retention": "non-plan" },
     { "kind": "issue-create-bulk-manifest", "source": "bulk-dispatch-[^/]*\\.tsv", "retention": "non-plan" },
-    { "kind": "sweep-issues", "source": "sweep-issues-(?:survivors|decisions)\\.tsv", "retention": "non-plan" },
+    { "kind": "sweep-issues", "source": "sweep-issues-(?:batch|result)-[0-9]+\\.json", "retention": "non-plan" },
     { "kind": "refactor-prompts-scan", "source": "refactor-prompts-scan\\.json", "retention": "non-plan" },
     { "kind": "followup-consult", "source": "followup-consult(?:\\.json|-message\\.md|-self\\.txt)", "retention": "non-plan", "note": "The notes-promotion follow-up consultation of bin/worktree-notes-triage/consult (#3198): record, PM message, the session's own judgment." },
     { "kind": "note", "source": "note-[a-z0-9]+(?:-[a-z0-9]+)*\\.(?:md|txt|json|tsv)", "retention": "non-plan" },

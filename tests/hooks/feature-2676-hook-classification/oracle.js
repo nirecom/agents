@@ -89,6 +89,14 @@ const ORACLE = {
     { label: "Write a temp file", want: "approve", setup: (context) => ({
       input: call("Write", { file_path: `${context.tempDir("bpsw")}/a.json`, content: "{\"pm\": {}}\n" }) }) },
   ] },
+  // Both refusals are settled before the assigned-PM lookup, so no probe starts gh or git.
+  "block-session-wait-write": { kind: "allow-deny", probes: [
+    { label: "pm-state wait on the caller's own session", want: "deny", input: bash(
+      `node bin/pm-state wait --session ${sidOf("block-session-wait-write")} --clear`, { session_id: sidOf("block-session-wait-write") }) },
+    { label: "pm-state wait without --session", want: "deny",
+      input: bash("node bin/pm-state wait --clear", { session_id: sidOf("block-session-wait-write") }) },
+    { label: "git status", want: "approve", input: bash("git status", { session_id: sidOf("block-session-wait-write") }) },
+  ] },
   "block-memory-direct": { kind: "allow-deny", probes: [
     { label: "Write into the auto-memory dir", want: "deny", input: call("Write", {
       file_path: path.join(os.homedir(), ".claude", "projects", "c-" + "-git-agents", "memory", "example.md"), content: "x\n" },
@@ -152,6 +160,14 @@ const ORACLE = {
       input: bash("node bin/supervisor-write-audit-verdict --verdict CONTINUE", { session_id: sidOf("block-main-audit-verdict") }) },
     { label: "the same write from a subagent", want: "approve",
       input: bash("node bin/supervisor-write-audit-verdict --verdict CONTINUE", { agent_id: "agent-f2676", session_id: sidOf("block-main-audit-verdict") }) },
+  ] },
+  "block-sweep-issues-auditor-write": { kind: "allow-deny", probes: [
+    { label: "gh issue close from the sweep-issues auditor", want: "deny",
+      input: bash("gh issue close 1", { agent_type: "sweep-issues-auditor", agent_id: "agent-f2676", session_id: sidOf("block-sweep-issues-auditor-write") }) },
+    { label: "git log from the same subagent", want: "none",
+      input: bash("git log --oneline -5", { agent_type: "sweep-issues-auditor", agent_id: "agent-f2676", session_id: sidOf("block-sweep-issues-auditor-write") }) },
+    { label: "gh issue close from the main conversation", want: "none",
+      input: bash("gh issue close 1", { session_id: sidOf("block-sweep-issues-auditor-write") }) },
   ] },
   "workflow-gate": { kind: "allow-deny", probes: [
     { label: "input that is not JSON", want: "deny", input: "{not json", env: { ENFORCE_WORKTREE: "on" } },

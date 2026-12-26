@@ -1,38 +1,17 @@
 #!/usr/bin/env node
 'use strict';
 
-//
-// bin/sweep-issues/scan-stale-paths.js — SI-2 path-token stale detector AND the
-// repository SSOT for what counts as a safe path token.
-//
-// No network, no `gh`, no writes: the only file I/O is an existence probe under
-// --repo-root.
-//
-//   stdin  : a `gh issue list --json number,title,body` shaped JSON array
-//   stdout : headerless TSV — number / status / missing_count / total_count / tokens_csv
-//   status : stale     >= 1 token and every token missing  (close candidate)
-//            live      >= 1 token and at least one exists  (never a candidate)
-//            no-tokens no usable path token at all
-//   exit   : 0 normally; 2 on unparseable stdin (diagnostic on stderr)
-//
-// Flags: --repo-root <dir> (default process.cwd()), --all (emit non-stale rows),
-//        --check-tokens <csv> (token-validation mode, see below), -h.
-//
-// --check-tokens <csv> does not read stdin. It re-applies this file's token
-// grammar to a CSV that was produced elsewhere and emits, one row per token:
-//     accept<TAB>token          |  reject<TAB>token<TAB>reason
-// It exists so that downstream consumers (bin/sweep-issues/verify-candidate.sh)
-// re-apply THIS rule instead of hand-rolling a second copy of it (CPR-SSOT). The
-// tokens reaching those consumers ultimately derive from attacker-authored
-// GitHub issue text, so the invariant must hold at every consumer, not just at
-// the point of extraction.
-//
-// Column 5 (tokens_csv) is a contract seam: it is transcribed verbatim into
-// column 2 of the survivors TSV, so it must never contain a TAB.
-//
+// bin/sweep-issues/scan-stale-paths.js — the only place that finds repository paths in issue text
+// (extractPaths), the SSOT for what is a safe path token (tokenRejectReason), and the tier-2 scan.
+// CLI: reads an issue JSON array on stdin and the state of each path from the moved-paths TSV of
+// --moves; writes a headerless TSV: number / status / missing_count / total_count / tokens_csv.
+// status: stale (every path gone), undetermined (some unknown, the rest gone), live, no-tokens.
+// SECURITY: tokens derive from issue text anyone can write, so each consumer of a CSV of them
+// (verify-candidate.sh, run-evidence-test.sh) re-applies this grammar through --check-tokens.
+// tokens_csv is a TSV column of its own: it must never contain a TAB.
 
 const fs = require('fs');
-const path = require('path');
+const { parseMoves } = require('./moves-tsv');
 
 // Parser/regex SSOT for this file (registered in bin/check-table-driven.sh
 // PARSER_TARGETS). Only these top-level directories and extensions are
@@ -43,6 +22,10 @@ const TOKEN_PATTERN =
 const TOKEN_RE = new RegExp(`\\b${TOKEN_PATTERN}\\b`, 'g');
 const TOKEN_ANCHORED_RE = new RegExp(`^${TOKEN_PATTERN}$`);
 
+// A path with one of these next to it is part of a URL or of a longer path.
+const GLUED_BEFORE_RE = /[A-Za-z0-9_./\\:@$~%#?&=+-]$/;
+const GLUED_AFTER_RE = /^(?:[A-Za-z0-9_/\\-]|\.[A-Za-z0-9])/;
+
 // The single definition of "this token is not a usable repository path".
 // Returns '' when the token is safe, otherwise a short machine-readable reason.
 function tokenRejectReason(token) {
@@ -52,84 +35,80 @@ function tokenRejectReason(token) {
   return '';
 }
 
-// Punctuation that commonly trails a token in prose or markdown.
-const TRAILING_PUNCT_RE = /[.,)]+$/;
-
 const USAGE = [
-  'Usage: scan-stale-paths.js [--repo-root <dir>] [--all]',
+  'Usage: scan-stale-paths.js --moves <file> [--repo-root <dir>] [--all]',
   '       scan-stale-paths.js --check-tokens <csv>',
   '',
   'Reads a `gh issue list --json number,title,body` array on stdin and writes',
   'a headerless TSV: number / status / missing_count / total_count / tokens_csv.',
   '',
-  '  --repo-root <dir>    Root the path tokens are probed against (default: cwd).',
-  '  --all                Also emit `live` and `no-tokens` rows (default: stale only).',
+  '  --moves <file>       The TSV of moved-paths.js that holds the state of each path.',
+  '  --repo-root <dir>    Accepted for compatibility; the disk is not probed.',
+  '  --all                Also emit `live` and `no-tokens` rows (default: `stale` and',
+  '                       `undetermined` only).',
   '  --check-tokens <csv> Validation mode: no stdin; emits accept/reject rows for',
   '                       each CSV token against this file\'s token grammar.',
 ].join('\n');
 
+function fail(message) {
+  process.stderr.write(`ERROR: ${message}\n`);
+  process.exit(2);
+}
+
 function parseArgs(argv) {
-  const opts = { repoRoot: process.cwd(), all: false, checkTokens: null };
+  const opts = { moves: null, all: false, checkTokens: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--repo-root') {
-      if (i + 1 >= argv.length) {
-        process.stderr.write('ERROR: --repo-root requires an argument\n');
-        process.exit(2);
-      }
-      opts.repoRoot = argv[i + 1];
+    if (['--moves', '--repo-root', '--check-tokens'].includes(arg)) {
+      if (i + 1 >= argv.length) fail(`${arg} requires an argument`);
       i += 1;
-    } else if (arg === '--check-tokens') {
-      if (i + 1 >= argv.length) {
-        process.stderr.write('ERROR: --check-tokens requires an argument\n');
-        process.exit(2);
-      }
-      opts.checkTokens = argv[i + 1];
-      i += 1;
+      if (arg === '--moves') opts.moves = argv[i];
+      if (arg === '--check-tokens') opts.checkTokens = argv[i];
     } else if (arg === '--all') {
       opts.all = true;
     } else if (arg === '-h' || arg === '--help') {
       process.stdout.write(`${USAGE}\n`);
       process.exit(0);
     } else {
-      process.stderr.write(`ERROR: unknown argument: ${arg}\n`);
-      process.exit(2);
+      fail(`unknown argument: ${arg}`);
     }
   }
   return opts;
 }
 
-// Extract unique, traversal-free path tokens from a text blob, preserving
-// first-seen order so the caller's TSV is stable.
-function extractTokens(text, seen, out) {
-  if (typeof text !== 'string' || text.length === 0) return;
-  TOKEN_RE.lastIndex = 0;
-  let match = TOKEN_RE.exec(text);
-  while (match !== null) {
-    const token = match[0].replace(TRAILING_PUNCT_RE, '');
-    // Same rule the --check-tokens consumers apply — path traversal is never a
-    // real repository path, so it is dropped outright at extraction too.
-    if (tokenRejectReason(token) === '' && !seen.has(token)) {
-      seen.add(token);
-      out.push(token);
+// extractPaths({title, body}) -> [{path, field, start, end, independent}], every occurrence, title
+// first; start / end index the original string. A traversal token is never a repository path.
+function extractPaths(issue) {
+  const found = [];
+  for (const field of ['title', 'body']) {
+    const text = issue[field];
+    if (typeof text !== 'string') continue;
+    for (const match of text.matchAll(TOKEN_RE)) {
+      if (tokenRejectReason(match[0]) !== '') continue;
+      const start = match.index;
+      const end = start + match[0].length;
+      const independent =
+        !GLUED_BEFORE_RE.test(text.slice(Math.max(0, start - 1), start)) &&
+        !GLUED_AFTER_RE.test(text.slice(end, end + 2));
+      found.push({ path: match[0], field, start, end, independent });
     }
-    match = TOKEN_RE.exec(text);
   }
+  return found;
 }
 
-function classify(issue, repoRoot) {
-  const seen = new Set();
-  const tokens = [];
-  extractTokens(issue.title, seen, tokens);
-  extractTokens(issue.body, seen, tokens);
+const uniquePaths = (occurrences) => [...new Set(occurrences.map((o) => o.path))];
 
-  let missing = 0;
-  for (const token of tokens) {
-    if (!fs.existsSync(path.join(repoRoot, token))) missing += 1;
-  }
+// classifyIssue(issue, moves) — a path the Map does not list counts as unknown.
+function classifyIssue(issue, moves) {
+  const tokens = uniquePaths(extractPaths(issue));
+  const count = (state) =>
+    tokens.filter((token) => (moves.has(token) ? moves.get(token).state : 'unknown') === state).length;
+  const missing = count('gone');
 
-  let status = 'no-tokens';
-  if (tokens.length > 0) status = missing === tokens.length ? 'stale' : 'live';
+  let status = 'live';
+  if (tokens.length === 0) status = 'no-tokens';
+  else if (missing === tokens.length) status = 'stale';
+  else if (missing + count('unknown') === tokens.length) status = 'undetermined';
 
   return {
     number: issue.number,
@@ -138,6 +117,10 @@ function classify(issue, repoRoot) {
     total: tokens.length,
     tokensCsv: tokens.join(','),
   };
+}
+
+function writeLines(lines) {
+  if (lines.length > 0) process.stdout.write(`${lines.join('\n')}\n`);
 }
 
 // --check-tokens: re-apply the grammar to a CSV produced elsewhere. Emits one
@@ -152,48 +135,52 @@ function checkTokensMode(csv) {
     const reason = tokenRejectReason(token);
     lines.push(reason === '' ? `accept\t${token}` : `reject\t${token}\t${reason}`);
   }
-  if (lines.length > 0) process.stdout.write(`${lines.join('\n')}\n`);
-  process.exit(0);
+  writeLines(lines);
 }
 
-function main() {
-  const opts = parseArgs(process.argv.slice(2));
+function readMoves(file) {
+  try {
+    return parseMoves(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    return fail(`cannot use --moves ${file}: ${err.message}`);
+  }
+}
 
-  if (opts.checkTokens !== null) checkTokensMode(opts.checkTokens);
-
+function readIssues() {
   let raw = '';
   try {
     raw = fs.readFileSync(0, 'utf8');
   } catch (err) {
-    process.stderr.write(`ERROR: cannot read stdin: ${err.message}\n`);
-    process.exit(2);
+    fail(`cannot read stdin: ${err.message}`);
   }
-
   let issues;
   try {
     issues = JSON.parse(raw.trim() === '' ? '[]' : raw);
   } catch (err) {
-    process.stderr.write(`ERROR: stdin is not valid JSON: ${err.message}\n`);
-    process.exit(2);
+    fail(`stdin is not valid JSON: ${err.message}`);
   }
-
-  if (!Array.isArray(issues)) {
-    process.stderr.write('ERROR: stdin JSON must be an array of issues\n');
-    process.exit(2);
-  }
-
-  const lines = [];
-  for (const issue of issues) {
-    if (issue === null || typeof issue !== 'object') continue;
-    const row = classify(issue, opts.repoRoot);
-    if (!opts.all && row.status !== 'stale') continue;
-    lines.push(
-      [row.number, row.status, row.missing, row.total, row.tokensCsv].join('\t'),
-    );
-  }
-
-  if (lines.length > 0) process.stdout.write(`${lines.join('\n')}\n`);
-  process.exit(0);
+  if (!Array.isArray(issues)) fail('stdin JSON must be an array of issues');
+  return issues.filter((issue) => issue !== null && typeof issue === 'object');
 }
 
-main();
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.checkTokens !== null) {
+    checkTokensMode(opts.checkTokens);
+    return;
+  }
+  if (!opts.moves) fail('--moves <file> is required');
+
+  const moves = readMoves(opts.moves);
+  const shown = opts.all ? null : ['stale', 'undetermined'];
+  const rows = readIssues().map((issue) => classifyIssue(issue, moves));
+  writeLines(
+    rows
+      .filter((row) => shown === null || shown.includes(row.status))
+      .map((row) => [row.number, row.status, row.missing, row.total, row.tokensCsv].join('\t')),
+  );
+}
+
+module.exports = { extractPaths, uniquePaths, classifyIssue, tokenRejectReason };
+
+if (require.main === module) main();

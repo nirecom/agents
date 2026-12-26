@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/skills/feature-2263-subagent-dispatch-prompts.sh
-# Tests: agents/web-researcher.md, agents/security-scanner.md, agents/issue-create-survey-worker.md, rules/shell-commands.md, skills/write-code/SKILL.md, skills/write-tests/SKILL.md
+# Tests: agents/web-researcher.md, agents/security-scanner.md, agents/issue-create-survey-worker.md, rules/shell-commands.md, skills/write-code/SKILL.md, skills/write-tests/SKILL.md, agents/sweep-issues-auditor.md
 # Tags: TL2, skills, agents, rules, prompt, dispatch, subagent, inventory, scope:issue-specific, pwsh-not-required
 # #2263: every Agent-tool dispatch site points at the Subagent Dispatch Prompts section of
 # rules/shell-commands.md (inventory), no dispatch site escapes the tables (detection), and

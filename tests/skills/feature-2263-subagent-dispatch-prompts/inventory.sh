@@ -27,4 +27,5 @@ INV_ROWS=(
   '17|skills/sweep-tests/SKILL.md|^STE-4\. |0|2|plain'
   '18|skills/survey-code/SKILL.md|Use Explore subagents|-1|2|plain'
   '19|agents/test-reviewer.md|^Do not call Edit/Write|0|2|plain'
+  '20|skills/sweep-issues/SKILL.md|^SI-[0-9]+\. .*sweep-issues-auditor|0|2|json'
 )

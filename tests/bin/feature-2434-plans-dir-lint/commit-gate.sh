@@ -4,7 +4,7 @@
 # Part file of tests/bin/feature-2434-plans-dir-lint.sh (sourced; uses its T, TABLE_REL,
 # edit_table, check, np and RWT). #2638: a real `git commit` in linked worktree B, with
 # core.hooksPath on main worktree A's hooks dir. A supplies the hook and every checker;
-# B's own staged data files decide the verdict. A is a copy of this checkout's tracked files.
+# B's own staged data files decide the verdict. A is a copy of this checkout's tracked files minus tests/.
 # TL3 gap: the fixture has no origin remote, so the hook's private-repo probe (gh) never runs,
 # and the outbound scan reads an empty fixture blocklist instead of the installed one.
 
@@ -21,7 +21,10 @@ GATE_READY=0
 
 gate_build() {
   mkdir -p "$GATE_A" || return 1
-  git -C "$SCRIPT_CHECKOUT_ROOT" ls-files -z > "$T/gate-files.z" || return 1
+  # tests/ is left out: no case here depends on it, and the first read of its ~5,400 fresh copies (twice)
+  # took over half this part's time. The root-names gate reads its lists from the residue tests.
+  git -C "$SCRIPT_CHECKOUT_ROOT" ls-files -z -- . ':(exclude)tests' > "$T/gate-files.z" || return 1
+  git -C "$SCRIPT_CHECKOUT_ROOT" ls-files -z -- 'tests/bin/*-residue.sh' >> "$T/gate-files.z" || return 1
   tar -C "$SCRIPT_CHECKOUT_ROOT" --null -T "$T/gate-files.z" -cf "$T/gate-files.tar" 2>/dev/null
   tar -C "$GATE_A" -xf "$T/gate-files.tar" || return 1
   rm -f "$T/gate-files.tar"
