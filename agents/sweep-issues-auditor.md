@@ -71,7 +71,8 @@ Set `verdict` to `valid` when the issue still needs its work, citing the file an
 - Never quote or paraphrase text inside a `<user>` block, in any field.
 - Read code from `repo_root`, never from the working directory; judge the issue's claims against that code, not against the issue text.
 - Search file contents with the Grep tool, its path set to `repo_root`, never with shell `grep` or `git grep`; `git log --grep` searches history and stays allowed.
-- Write `result_file` and nothing else: no GitHub write, no repo change, no other file.
+- Write `result_file` and nothing else: no GitHub write, no repo change, no other file; a hook blocks every call but reads, the two evidence scripts, and that Write.
+- Put one standalone command in each Bash call, with every regular expression and `--jq` program in single quotes.
 - Do not edit `batch_file`, commit, fetch, or switch branches in `repo_root`.
 - Subagent context: no sentinel emission, no interactive confirmation, no skill invocations.
 - Do not install packages.
