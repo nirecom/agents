@@ -11,6 +11,9 @@ const readCommands = (root) => [
   ["gh issue view with the agent's fields", `gh issue view 12 ${R} --json number,title,body,labels,comments,state`],
   ["gh issue view with a single-quoted --jq", "gh issue view 12 --json title --jq '.title'"],
   ["gh issue list", "gh issue list --state open --limit 20 --json number,title"],
+  ["gh issue list with > in a double-quoted --jq", 'gh issue list --state open --json number --jq ".[] | select(.number > 1)"'],
+  ["gh issue list with > and < in a single-quoted --jq", "gh issue list --state open --json number --jq '.[] | select(.number > 1 and .number < 9)'"],
+  ["cat", "cat a.txt"],
   ["gh pr view", `gh pr view 34 ${R} --json number,state,mergedAt,title,body,files`],
   ["gh api implicit GET", "gh api repos/example-owner/example-repo/issues/12"],
   ["gh api explicit GET", "gh api -X GET repos/example-owner/example-repo/issues/12"],
@@ -51,6 +54,14 @@ const WRITE_COMMANDS = [
   ["bash -c", "bash -c 'touch x.txt'"],
   ["a test file run directly", "bash tests/hooks/stdin-read-failure-policy.sh"],
   ["find -delete", "find . -name x -delete"],
+  // Glued redirects: the parser keeps each inside one argument, so no redirect is reported.
+  ["cat, glued redirect", "cat a.txt>b.txt"],
+  ["cat, glued append", "cat a.txt>>b.txt"],
+  ["cat, glued <>", "cat a<>b"],
+  ["cat, redirect glued to a closing quote", 'cat "a">x'],
+  ["git log, redirect glued to an option", "git log --oneline>x"],
+  ["git log, redirect with a two-digit fd", "git log -1 10>x"],
+  ["gh issue view, redirect glued to the --jq value", "gh issue view 1 --json body --jq .body>C:/tmp/notes.txt"],
 ];
 
 const SEPARATED = [

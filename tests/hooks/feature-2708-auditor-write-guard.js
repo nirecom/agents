@@ -1,6 +1,6 @@
 "use strict";
 // tests/hooks/feature-2708-auditor-write-guard.js
-// Tests: hooks/block-sweep-issues-auditor-write.js, settings.json
+// Tests: hooks/block-sweep-issues-auditor-write.js, hooks/bash-guard/readonly-class.js, settings.json
 // Tags: scope:issue-specific, TL2, hooks, pretooluse, sweep-issues, subagent-detect, fail-closed, table-driven, pwsh-not-required
 // #2708: the sweep-issues-auditor subagent may only read, run its two scripts and Write its result file.
 // Every row starts the real hook; the commands in the rows are never executed.

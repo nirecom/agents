@@ -5,7 +5,7 @@
 // judges the argv read-only allows with that class's code. git/gh delegate to their own
 // positive judges; every other entry goes through a syntax adapter. Reads of credential or
 // dotenv paths never allow, whichever class matched; neither does any argument the shell
-// would expand (glob, brace, variable, escape) nor a URL spelling (query/fragment suffix,
+// would expand or redirect (glob, brace, variable, escape, `<` `>`) nor a URL spelling (query/fragment suffix,
 // percent-encoding) that resolves to such a path. Any doubt or exception is null.
 
 const { resolveEffectiveSegment } = require("../lib/command-ir");
@@ -37,11 +37,12 @@ function isPlainName(seg) {
 
 const OPTION_LETTER_RE = /[A-Za-z0-9]/;
 const DOUBLE_QUOTE_ACTIVE = "$`\\";
-const UNQUOTED_ACTIVE = DOUBLE_QUOTE_ACTIVE + "*?[{";
+const UNQUOTED_ACTIVE = DOUBLE_QUOTE_ACTIVE + "*?[{<>";
 
 // True when the shell would expand the raw token (variable, substitution, escape, glob,
-// brace): the path it finally reads is then unknowable from the literal text.
-function isShellExpanded(raw) {
+// brace) or redirect at it: the parser keeps a glued `a>b` as one argument, so the files it
+// finally reads or writes are not what the literal text says.
+function hasActiveShellSyntax(raw) {
   let quote = "";
   for (const ch of raw) {
     if (quote === "'") {
@@ -84,7 +85,7 @@ function urlSpellings(v) {
 function touchesSensitivePath(seg, argv) {
   const raws = seg.argvRaw;
   if (!Array.isArray(raws) || raws.length !== argv.length) return true;
-  if (raws.some((r) => typeof r !== "string" || isShellExpanded(r))) return true;
+  if (raws.some((r) => typeof r !== "string" || hasActiveShellSyntax(r))) return true;
   const texts = [[seg.cmd0, ...argv].join(" ")];
   if (typeof seg.rawText === "string" && seg.rawText !== "") texts.push(seg.rawText);
   const paths = [];
@@ -121,8 +122,8 @@ function touchesSensitivePath(seg, argv) {
     return true;
   }
   // The root-anchored check only knows ~/, $HOME and /root; any other spelling of a home
-  // (/c//Users/u, ~u, ../../Users/u, \\?\C:\Users\u) is caught by the credential directory
-  // segment itself, whatever precedes it.
+  // (a doubled slash, ~user, a relative path through .., a \\?\ prefix) is caught by the
+  // credential directory segment itself, whatever precedes it.
   return paths.some(isCredentialGlobPattern) || texts.some((t) => commandTouchesCredentials(t) || touchesDotenv(t));
 }
 
