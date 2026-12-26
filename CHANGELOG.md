@@ -656,3 +656,7 @@ Changes: The test debt audit now removes ledger rows that no longer apply: `flak
 ### FEATURE: PR #3351 (2026-12-26)
 Background: feat(#2929): review only the delta from the second codex round on
 Changes: #2929: from the second round on, codex reviews only what changed since the last reviewed version.;#2929: the codex reviewer can read and search the repository under review for context, and follows the newest Sol model at high effort automatically. A review that could not read what it needed falls back to the Claude reviewer instead of passing.;#2929: the `CODEX_MCP_FS` setting is gone; remove it from your `.env` if you set it.
+
+### FEATURE: PR #3356 (2026-12-26)
+Background: fix(#2286): keep the step F API response off the stage chain's stdout
+Changes: Fixed: closing an issue no longer reports an error after Phase 1 has actually succeeded.
