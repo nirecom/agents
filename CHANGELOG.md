@@ -660,3 +660,7 @@ Changes: #2929: from the second round on, codex reviews only what changed since 
 ### FEATURE: PR #3356 (2026-12-26)
 Background: fix(#2286): keep the step F API response off the stage chain's stdout
 Changes: Fixed: closing an issue no longer reports an error after Phase 1 has actually succeeded.
+
+### FEATURE: PR #3359 (2026-12-26)
+Background: fix(#3346): keep the audit's duration ledger out of the tests run-all...
+Changes: Fixed: the test debt audit no longer reports false first-run failures for tests that measure durations themselves, and those tests no longer write into the audit's own duration records.
