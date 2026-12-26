@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/qcd-kpi/daily/sources.js, bin/lib/qcd-kpi/daily/day.js, bin/lib/qcd-kpi/daily/sources-gh.js, bin/lib/qcd-kpi/daily/sources-session.js, bin/lib/qcd-kpi/daily/store.js, bin/lib/qcd-kpi/daily/backfill.js, bin/lib/qcd-kpi/cli.js
-// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3328, daily-series, backfill, store, malformed-input, boundary
+// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3328, daily-series, backfill, store, malformed-input, boundary, issue-3333, c-rct
 // #3328 S8/S9: the daily series (fixture gh / git stubs), the daily store and QCD-KPI backfill, and the
 // `qcd-kpi backfill` usage errors. The cases live in ./feature-3328-qcd-kpi-daily/ (Pattern A); this entry only
 // wraps each exported case function in caseBegin/caseEnd. Every root is pinned to a temp dir by the world.
@@ -19,6 +19,7 @@ const SRC = require("./feature-3328-qcd-kpi-daily/sources-cases")();
 const ST = require("./feature-3328-qcd-kpi-daily/store-cases")();
 const BF = require("./feature-3328-qcd-kpi-daily/backfill-cases")();
 const DB = require("./feature-3328-qcd-kpi-daily/day-boundary-cases")();
+const RCT = require("./feature-3328-qcd-kpi-daily/c-rct-cases")();
 
 caseBegin("daily-series-catalog", "bin/lib/qcd-kpi/daily/sources.js");
 SRC.seriesCatalog();
@@ -58,6 +59,12 @@ DB.sessionBoundary();
 caseEnd();
 caseBegin("daily-session-end-day", "bin/lib/qcd-kpi/daily/sources-session.js");
 DB.sessionEndDay();
+caseEnd();
+caseBegin("daily-c-rct-day-values", "bin/lib/qcd-kpi/daily/sources-session.js");
+RCT.dayValues();
+caseEnd();
+caseBegin("daily-c-rct-restorable", "bin/lib/qcd-kpi/daily/sources.js");
+RCT.restorable();
 caseEnd();
 
 caseBegin("daily-store-last-row", "bin/lib/qcd-kpi/daily/store.js");

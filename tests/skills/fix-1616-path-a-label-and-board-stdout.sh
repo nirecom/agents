@@ -3,9 +3,9 @@
 # Tests: skills/workflow-init/scripts/path-a-label-and-board.sh
 # Tags: workflow-init, github, issues, stdout-contract, gh-cli, scope:common, pwsh-not-required
 # #1616: the one gh call site (site1 `gh issue edit --add-label`) is `>/dev/null 2>&1` so stdout
-# stays empty, with fail-closed semantics intact (abort marker + stderr + exit 1). The board call
-# (ensure-board-card.sh) is out of scope (#1589); its mock is stdout-SILENT, so T3-1 speaks to site1 only.
-# TL3 gap: real gh stdout/banners, real API rejections, real board-card stdout; mitigated at
+# stays empty, with fail-closed semantics intact (abort marker + stderr + exit 1). The board call runs
+# the REAL ensure-board-card.sh against the gh mock; its BOARD_CARD= line must land on stderr (T3-4).
+# TL3 gap: real gh stdout/banners, real API rejections, real Projects v2 board; mitigated at
 # WORKFLOW_USER_VERIFIED preflight (bin/check-verification-gate.sh category: skill-orchestration).
 
 set -u
@@ -48,13 +48,13 @@ TMP=""
 #                         `issue edit --add-label`, the way the real CLI does,
 #                         so the leak under test is observable.
 #   MOCK_GH_LABEL_RC=<n> forces the gh label edit failure path.
-#   ensure-board-card.sh — stdout-SILENT stub (see header): #1616 does not
-#                         redirect this call site.
-#   MOCK_BOARD_RC=<n>    forces the ensure-board-card.sh failure path.
+#                         It also answers the reads of the real ensure-board-card.sh
+#                         (issue URL, card item id), so no call reaches GitHub.
+#   _ISSUE_CREATE_INTERNAL_* — pins the board, so no resolver query or cache.
 setup_mock() {
     TMP="$(mktemp -d)"
     FAKE_AGENTS_ROOT="$TMP/agents-root"
-    mkdir -p "$TMP/mock-bin" "$TMP/plans" "$FAKE_AGENTS_ROOT/bin/github-issues"
+    mkdir -p "$TMP/mock-bin" "$TMP/plans" "$FAKE_AGENTS_ROOT"
 
     cat > "$TMP/mock-bin/gh" <<'MOCKGH'
 #!/usr/bin/env bash
@@ -74,23 +74,22 @@ case "$ARGS" in
     echo "https://github.com/nirecom/agents/issues/LABELED"
     exit 0
     ;;
+  issue\ view\ *--json\ url*)
+    echo "https://github.com/example-owner/example-repo/issues/1"
+    exit 0
+    ;;
+  api\ graphql*)
+    echo "PVTI_mockitem"
+    exit 0
+    ;;
 esac
 exit 0
 MOCKGH
     chmod +x "$TMP/mock-bin/gh"
 
-    cat > "$FAKE_AGENTS_ROOT/bin/github-issues/ensure-board-card.sh" <<'MOCKBOARD'
-#!/usr/bin/env bash
-exit "${MOCK_BOARD_RC:-0}"
-MOCKBOARD
-    chmod +x "$FAKE_AGENTS_ROOT/bin/github-issues/ensure-board-card.sh"
-
-    # #2434: the abort marker is a control file resolved via $AGENTS_MAIN_ROOT/bin/workflow-control-dir;
-    # the fake agents root delegates to the real CLI (which resolves hooks/ from its own __dirname).
-    local real_cli="$SCRIPT_CHECKOUT_ROOT/bin/workflow-control-dir"
-    command -v cygpath >/dev/null 2>&1 && real_cli="$(cygpath -m "$real_cli")"
-    printf 'require(%s);\n' "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$real_cli")" \
-        > "$FAKE_AGENTS_ROOT/bin/workflow-control-dir"
+    export _ISSUE_CREATE_INTERNAL_OWNER="example-owner"
+    export _ISSUE_CREATE_INTERNAL_PROJECT_NUM="1"
+    export _ISSUE_CREATE_INTERNAL_PROJECT_ID="PVT_mockproject"
     mkdir -p "$TMP/workflow"
     export WORKFLOW_STATE_DIR="$TMP/workflow"
     export WORKFLOW_PLANS_DIR="$TMP/plans"
@@ -108,15 +107,16 @@ teardown_mock() {
         export PATH="${PATH#"$TMP/mock-bin:"}"
         rm -rf "$TMP" 2>/dev/null || true
     fi
-    unset MOCK_GH_LOG MOCK_GH_LABEL_RC MOCK_BOARD_RC \
+    unset MOCK_GH_LOG MOCK_GH_LABEL_RC _ISSUE_CREATE_INTERNAL_OWNER \
+          _ISSUE_CREATE_INTERNAL_PROJECT_NUM _ISSUE_CREATE_INTERNAL_PROJECT_ID \
           PLANS_DIR SESSION_ID WORKFLOW_STATE_DIR WORKFLOW_PLANS_DIR 2>/dev/null || true
     TMP=""
 }
 
 # ---------------------------------------------------------------------------
 # T3-1: one sibling, all calls succeed → exit 0 AND stdout completely empty.
-# The gh mock emits on stdout, so this is RED if site1 loses its redirection.
-# (The board mock is silent, so this assertion speaks only to site1.)
+# The gh mock emits on stdout, so this is RED if site1 loses its redirection
+# or the board script's result line leaks to stdout.
 # ---------------------------------------------------------------------------
 setup_mock
 OUT=$(run_with_timeout 15 bash "$SCRIPT" 101 102 2>/dev/null)
@@ -176,6 +176,25 @@ else
 $T3_3_BAD"
     fi
 fi
+
+# ---------------------------------------------------------------------------
+# T3-4: the real ensure-board-card.sh's result line reaches stderr, one per
+# issue, and never stdout.
+# ---------------------------------------------------------------------------
+setup_mock
+ERR_FILE="$TMP/stderr.txt"
+OUT=$(run_with_timeout 60 bash "$SCRIPT" --repo-map 0:example-owner/example-repo \
+    --repo-map 1:example-owner/example-repo 101 102 2>"$ERR_FILE")
+RC=$?
+ERR=$(cat "$ERR_FILE" 2>/dev/null)
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ] \
+   && echo "$ERR" | grep -qx "BOARD_CARD=existing issue=101 reason=existing" \
+   && echo "$ERR" | grep -qx "BOARD_CARD=existing issue=102 reason=existing"; then
+    pass "T3-4: BOARD_CARD= lines on stderr, stdout empty"
+else
+    fail "T3-4: expected BOARD_CARD=existing for 101 and 102 on stderr only; got rc=$RC stdout='$OUT' stderr='$ERR'"
+fi
+teardown_mock
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

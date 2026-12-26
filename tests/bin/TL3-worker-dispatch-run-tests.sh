@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/TL3-worker-dispatch-run-tests.sh
-# Tests: bin/worker-dispatch.js, bin/worker-dispatch/workers/test-runner.js, bin/worker-dispatch/emit.js, bin/worker-dispatch/spawn.js, tests/run-all.sh
-# Tags: worker-dispatch, test-runner, real-environment, yaml, log-tail, sentinel, TL3, scope:common
+# Tests: bin/worker-dispatch.js, bin/worker-dispatch/workers/test-runner.js, bin/worker-dispatch/emit.js, bin/worker-dispatch/spawn.js, tests/run-all.sh, hooks/workflow-run-tests.js
+# Tags: worker-dispatch, test-runner, real-environment, yaml, log-tail, sentinel, TL3, scope:common, test-lang-exception:e2e
 # TL3 — single real seam: the real bin/worker-dispatch.js drives the real
 # tests/run-all.sh through the real bash, against the real PLANS_DIR. Nothing is
 # stubbed; the sibling TL2 files cannot cover the real run-all.sh output format,

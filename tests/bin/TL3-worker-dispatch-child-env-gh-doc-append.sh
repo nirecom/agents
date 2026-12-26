@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/TL3-worker-dispatch-child-env-gh-doc-append.sh
-# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js
-# Tags: worker-dispatch, child-env, gh-cli, doc-append, auth-resolution, real-environment, TL3, scope:common, dup-group-keep:size-hard-limit
+# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/anchor.js
+# Tags: worker-dispatch, child-env, gh-cli, doc-append, auth-resolution, real-environment, TL3, scope:common, dup-group-keep:size-hard-limit, test-lang-exception:e2e
 # doc-append's gh is a GRANDCHILD: the dispatcher starts `bash`, which runs
 # bin/compose-doc-append-entry, which calls `gh repo view` / `gh api`. That
 # shape cannot be expressed in TL3-worker-dispatch-child-env-gh-auth.sh, whose

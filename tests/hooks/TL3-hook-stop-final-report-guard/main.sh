@@ -63,7 +63,10 @@ SFR_RC=$?
 set -e
 
 # PRIMARY assert: claude exits non-zero because the Stop hook blocked (deterministic).
-if [ "$SFR_RC" -ne 0 ]; then
+# A failed launch and a timeout (124) are non-zero too, but neither shows a block.
+if tl3_launch_failed "$SFR_RC" || [ "$SFR_RC" -eq 124 ]; then
+    fail "SFR-E1. the claude launch failed or timed out (rc=$SFR_RC) — the exit code says nothing about the Stop block. output: $SFR_OUTPUT"
+elif [ "$SFR_RC" -ne 0 ]; then
     pass "SFR-E1. stop-final-report-guard.js blocked missing Final Report → claude exit non-zero (rc=$SFR_RC)"
 else
     fail "SFR-E1. expected non-zero exit from Stop block, got rc=0. output: $SFR_OUTPUT"

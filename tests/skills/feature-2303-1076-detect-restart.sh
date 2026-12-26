@@ -4,7 +4,8 @@
 # Tags: scope:issue-specific, TL2, worktree-end, detect-restart, post-merge, settings, skill-md, deployed-sources, pwsh-not-required, rules-injection
 #
 # #2303: any settings(-extension).json change → cc_restart and installer_rerun both required; Stage C
-# reads install/deployed-sources.txt. #1076: a SKILL.md add/delete/frontmatter change → cc_restart
+# reads the PR side's install/deployed-sources.txt (#3353: its other rules are in
+# feature-3353-detect-restart-installer.sh). #1076: a SKILL.md add/delete/frontmatter change → cc_restart
 # required (gh pr diff fetched only when a SKILL.md is in the PR). Always exit 0 (fail-safe).
 # TL3 gap: the real `gh` against a merged PR is stubbed; checked at WORKFLOW_USER_VERIFIED preflight
 # via bin/check-verification-gate.sh category: skill-orchestration.
@@ -18,36 +19,34 @@ _ISOLATION_TMP_ROOT="$(make_tmp)"; readonly _ISOLATION_TMP_ROOT
 harness_isolate "$_ISOLATION_TMP_ROOT"
 trap 'rm -rf "$_ISOLATION_TMP_ROOT"' EXIT
 
-REAL_SCRIPTS="$SCRIPT_CHECKOUT_ROOT/skills/worktree-end/scripts"
-STUB_BIN="$_ISOLATION_TMP_ROOT/stub-bin"
+# shellcheck source=../lib/detect-restart-fixture.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/detect-restart-fixture.sh"
+DETECT="$SCRIPT_CHECKOUT_ROOT/skills/worktree-end/scripts/detect-restart.sh"
 DATA="$_ISOLATION_TMP_ROOT/data"
-mkdir -p "$STUB_BIN" "$DATA"
+mkdir -p "$DATA"
+dr_init "$_ISOLATION_TMP_ROOT" || exit 1
 
-# Stub gh: `pr view` prints $STUB_GH_FILES, `pr diff` prints $STUB_GH_DIFF; every call is logged.
-# STUB_GH_FAIL=view|diff makes that subcommand exit 1.
-cat > "$STUB_BIN/gh" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$STUB_GH_LOG"
-case "${1:-} ${2:-}" in
-  "pr view") [ "${STUB_GH_FAIL:-}" = view ] && exit 1; cat "$STUB_GH_FILES" ;;
-  "pr diff") [ "${STUB_GH_FAIL:-}" = diff ] && exit 1; cat "$STUB_GH_DIFF" ;;
-  *) exit 1 ;;
-esac
-STUB
-chmod +x "$STUB_BIN/gh"
+# Every path a case names; each exists before and after the PR and is reported as modified.
+FIXTURE_PATHS=(CLAUDE.md CLAUDE.local.md settings.json settings-extension.json keybindings.json .vscode/settings.json
+  install.sh install.ps1 sub/install.sh install/lib/x.js install/lib/settings-assembly.js rules/workflow-off.md
+  skills/foo/SKILL.md bin/some-tool.js docs/unrelated.md extra/deployed.conf legacy/old.json
+  install/readonly-command-classes.json install/settings-allow-commands.txt)
 
-# fixture_tree <name> <declaration-file|none|dir> — a checkout copy holding detect-restart.sh (and
-# the SKILL.md helper when present) at its real relative path; the declaration is copied, absent, or a dir.
+# fixture_tree <name> <declaration-file|none|dir> — a committed PR-side worktree with FIXTURE_PATHS
+# and the rules policy; the declaration is copied, absent, or a directory. Prints its path.
 fixture_tree() {
-  local fx="$_ISOLATION_TMP_ROOT/fx-$1"
-  mkdir -p "$fx/skills/worktree-end/scripts" "$fx/install" "$fx/hooks/lib"
-  cp "$REAL_SCRIPTS/detect-restart.sh" "$fx/skills/worktree-end/scripts/"
-  for h in detect-restart-skill-md.js detect-restart-rules.js; do [ -f "$REAL_SCRIPTS/$h" ] && cp "$REAL_SCRIPTS/$h" "$fx/skills/worktree-end/scripts/"; done; cp "$SCRIPT_CHECKOUT_ROOT"/hooks/lib/rules-{policy-reader,injection-policy}.js "$fx/hooks/lib/"
+  local fx="$_ISOLATION_TMP_ROOT/fx-$1" f
+  mkdir -p "$fx/hooks/lib"
+  dr_git_init "$fx" || return 1
+  for f in "${FIXTURE_PATHS[@]}"; do mkdir -p "$fx/$(dirname "$f")"; printf 'fixture\n' > "$fx/$f"; done
+  cp "$SCRIPT_CHECKOUT_ROOT/hooks/lib/rules-injection-policy.js" "$fx/hooks/lib/"
+  cp "$SCRIPT_CHECKOUT_ROOT/install/path-exposed-commands.txt" "$fx/install/"
   case "$2" in
     none) ;;
-    dir) mkdir -p "$fx/install/deployed-sources.txt" ;;
+    dir) mkdir -p "$fx/install/deployed-sources.txt"; : > "$fx/install/deployed-sources.txt/keep" ;;
     *) cp "$2" "$fx/install/deployed-sources.txt" ;;
   esac
+  dr_commit "$fx" > /dev/null || return 1
   printf '%s' "$fx"
 }
 
@@ -69,82 +68,23 @@ DECL
 DECL_CRLF="$DATA/decl-crlf.txt"
 printf '# fixture declaration\r\nsettings-base settings.json required\r\nsettings-extension settings-extension.json optional\r\n' > "$DECL_CRLF"
 
-FX_STD="$(fixture_tree std "$DECL_STD")"
-FX_CRLF="$(fixture_tree crlf "$DECL_CRLF")"
-FX_EXTRA="$(fixture_tree extra "$DECL_EXTRA")"
-FX_NODECL="$(fixture_tree nodecl none)"
-FX_DIRDECL="$(fixture_tree dirdecl dir)"
+# Built in parallel to stay inside the file's time budget; each prints its path into fx-out.
+mkdir -p "$DATA/fx-out"
+FX_PIDS=()
+start_fixture() { fixture_tree "$1" "$2" > "$DATA/fx-out/$1" & FX_PIDS+=("$!"); }
+start_fixture std "$DECL_STD"
+start_fixture crlf "$DECL_CRLF"
+start_fixture extra "$DECL_EXTRA"
+start_fixture nodecl none
+start_fixture dirdecl dir
+start_fixture real "$SCRIPT_CHECKOUT_ROOT/install/deployed-sources.txt"
+for pid in "${FX_PIDS[@]}"; do wait "$pid" || { echo "fixture is broken" >&2; exit 1; }; done
+FX_STD="$(cat "$DATA/fx-out/std")" FX_CRLF="$(cat "$DATA/fx-out/crlf")" FX_EXTRA="$(cat "$DATA/fx-out/extra")"
+FX_NODECL="$(cat "$DATA/fx-out/nodecl")" FX_DIRDECL="$(cat "$DATA/fx-out/dirdecl")" FX_REAL="$(cat "$DATA/fx-out/real")"
 
-# Diff fixtures (heredocs so no marker-looking text sits in a quoted string).
-DIFF_PERMS="$DATA/diff-perms.txt"
-cat > "$DIFF_PERMS" <<'DIFF'
-diff --git a/settings.json b/settings.json
-index 1111111..2222222 100644
---- a/settings.json
-+++ b/settings.json
-@@ -10,6 +10,7 @@
-       "allow": [
-         "Bash(git status)",
-+        "Bash(git log *)",
-         "Bash(ls *)"
-       ],
-DIFF
-DIFF_SKILL_NEW="$DATA/diff-skill-new.txt"
-cat > "$DIFF_SKILL_NEW" <<'DIFF'
-diff --git a/skills/foo/SKILL.md b/skills/foo/SKILL.md
-new file mode 100644
-index 0000000..1111111
---- /dev/null
-+++ b/skills/foo/SKILL.md
-@@ -0,0 +1,4 @@
-+---
-+name: foo
-+---
-+body
-DIFF
-DIFF_SKILL_DEL="$DATA/diff-skill-del.txt"
-cat > "$DIFF_SKILL_DEL" <<'DIFF'
-diff --git a/skills/foo/SKILL.md b/skills/foo/SKILL.md
-deleted file mode 100644
-index 1111111..0000000
---- a/skills/foo/SKILL.md
-+++ /dev/null
-@@ -1,4 +0,0 @@
-----
--name: foo
-----
--body
-DIFF
-DIFF_SKILL_FM="$DATA/diff-skill-fm.txt"
-cat > "$DIFF_SKILL_FM" <<'DIFF'
-diff --git a/skills/foo/SKILL.md b/skills/foo/SKILL.md
-index 1111111..2222222 100644
---- a/skills/foo/SKILL.md
-+++ b/skills/foo/SKILL.md
-@@ -1,6 +1,6 @@
- ---
- name: foo
--user-invocable: true
-+user-invocable: false
- description: x
- ---
-
-DIFF
-DIFF_SKILL_BODY="$DATA/diff-skill-body.txt"
-cat > "$DIFF_SKILL_BODY" <<'DIFF'
-diff --git a/skills/foo/SKILL.md b/skills/foo/SKILL.md
-index 1111111..2222222 100644
---- a/skills/foo/SKILL.md
-+++ b/skills/foo/SKILL.md
-@@ -20,7 +20,7 @@
- context a
- context b
- context c
--old step
-+new step
- context d
- context e
-DIFF
+export TEST_FIXTURE_GROUP=feature-2303-1076-detect-restart
+# shellcheck source=feature-2303-1076-detect-restart/diffs.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/skills/feature-2303-1076-detect-restart/diffs.sh"
 EMPTY="$DATA/empty.txt"
 : > "$EMPTY"
 
@@ -152,19 +92,20 @@ RUN_OUT=""
 RUN_RC=0
 GH_LOG=""
 RUN_SEQ=0
-# run_detect <fixture-root> <files-list> <diff-file> [fail-mode] — runs the fixture's detect-restart.sh
-# with the stub gh first on PATH; sets RUN_OUT, RUN_RC, GH_LOG (log path).
+# run_detect <PR worktree> <files-list> <diff-file> [fail-mode] — runs detect-restart.sh with the stub
+# gh first on PATH and the worktree's HEAD as merge-base; sets RUN_OUT, RUN_RC, GH_LOG (log path).
 run_detect() {
-  local fx="$1" files="$2" diff="$3" failmode="${4:-}"
+  local st
   RUN_SEQ=$((RUN_SEQ + 1))
-  local files_file="$DATA/files-$RUN_SEQ.txt"
-  GH_LOG="$DATA/gh-$RUN_SEQ.log"
-  printf '%s\n' "$files" > "$files_file"
+  st="$DATA/run-$RUN_SEQ"
+  GH_LOG="$st/gh.log"
+  mkdir -p "$st"
   : > "$GH_LOG"
-  RUN_RC=0
-  RUN_OUT="$(cd "$_ISOLATION_TMP_ROOT" && run_with_timeout 60 env PATH="$STUB_BIN:$PATH" \
-    STUB_GH_LOG="$GH_LOG" STUB_GH_FILES="$files_file" STUB_GH_DIFF="$diff" STUB_GH_FAIL="$failmode" \
-    bash "$fx/skills/worktree-end/scripts/detect-restart.sh" 999 "$fx" 2>/dev/null)" || RUN_RC=$?
+  printf '%s\n' "$2" | sed 's/.*/{"filename":"&","status":"modified"}/' > "$st/files.jsonl"
+  cp "$3" "$st/diff.txt"
+  dr_answers "$st" "$(git -C "${1:?}" rev-parse HEAD)"
+  dr_run "$DETECT" "$(np "$1")" "$st" "${4:-}" 999
+  RUN_OUT="$(cat "$st/out")" RUN_RC="$(cat "$st/rc")"
 }
 
 # line_of <key> — the output line for one category.
@@ -179,6 +120,7 @@ check_prefix() { # <name> <prefix> <got>
 diff_calls() { grep -c '^pr diff' "$GH_LOG" 2>/dev/null || true; }
 
 INSTALLER_DECL_REASON="installer_rerun=required|installer-deployed source modified in PR"
+CANNOT_JUDGE="installer_rerun=required|installer rerun could not be judged"
 SKILL_REASON="cc_restart=required|SKILL.md added, removed or frontmatter changed"
 
 case_begin "settings-json-permissions-only" "skills/worktree-end/scripts/detect-restart.sh"
@@ -198,6 +140,14 @@ case_end
 case_begin "real-declaration-settings-json" "install/deployed-sources.txt"
 run_detect "$SCRIPT_CHECKOUT_ROOT" "settings.json" "$DIFF_PERMS"
 check_eq "real checkout declaration: settings.json → installer_rerun required" "$INSTALLER_DECL_REASON" "$(line_of installer_rerun)"
+case_end
+
+# FX_REAL holds the working-tree declaration on both sides, so an uncommitted row counts too.
+case_begin "real-declaration-runtime-data" "install/deployed-sources.txt"
+for rel in install/readonly-command-classes.json install/settings-allow-commands.txt; do
+  run_detect "$FX_REAL" "$rel" "$EMPTY"
+  check_eq "real checkout declaration: $rel → installer_rerun not_required" "installer_rerun=not_required|" "$(line_of installer_rerun)"
+done
 case_end
 
 case_begin "declared-extra-entry-detected" "skills/worktree-end/scripts/detect-restart.sh"
@@ -261,20 +211,22 @@ run_detect "$FX_NODECL" "$(printf 'settings.json\nkeybindings.json')" "$DIFF_PER
 check_eq "no declaration: exit 0" "0" "$RUN_RC"
 check_prefix "no declaration: cc_restart still judged" "cc_restart=required|" "$(line_of cc_restart)"
 check_eq "no declaration: vscode_reload still judged" "vscode_reload=required|keybindings.json modified" "$(line_of vscode_reload)"
-check_eq "no declaration: declaration row skipped" "installer_rerun=not_required|" "$(line_of installer_rerun)"
+check_eq "no declaration: installer_rerun cannot be judged" "$CANNOT_JUDGE" "$(line_of installer_rerun)"
 run_detect "$FX_NODECL" "install.sh" "$EMPTY"
 check_eq "no declaration: installer body rows still judged" "installer_rerun=required|install.sh modified in PR" "$(line_of installer_rerun)"
 run_detect "$FX_DIRDECL" "settings.json" "$DIFF_PERMS"
 check_eq "unreadable declaration (a directory): exit 0" "0" "$RUN_RC"
-check_eq "unreadable declaration: declaration row skipped" "installer_rerun=not_required|" "$(line_of installer_rerun)"
+check_eq "unreadable declaration: installer_rerun cannot be judged" "$CANNOT_JUDGE" "$(line_of installer_rerun)"
 case_end
 
 case_begin "gh-failure-fail-safe" "skills/worktree-end/scripts/detect-restart.sh"
 run_detect "$FX_STD" "settings.json" "$DIFF_PERMS" view
 check_eq "gh pr view failure: exit 0" "0" "$RUN_RC"
-check_eq "gh pr view failure: four not_required lines" "4" "$(printf '%s\n' "$RUN_OUT" | grep -cE '^(cc_restart|vscode_reload|installer_rerun|os_reboot)=not_required\|$')"
+check_eq "gh pr view failure: three not_required lines" "3" "$(printf '%s\n' "$RUN_OUT" | grep -cE '^(cc_restart|vscode_reload|os_reboot)=not_required\|$')"
+check_eq "gh pr view failure: installer_rerun still judged" "$INSTALLER_DECL_REASON" "$(line_of installer_rerun)"
 run_detect "$FX_STD" "$(printf 'skills/foo/SKILL.md\nkeybindings.json')" "$DIFF_SKILL_NEW" diff
 check_eq "gh pr diff failure: exit 0" "0" "$RUN_RC"
+check_eq "gh pr diff failure: the failing call was made" "1" "$(diff_calls)"
 check_eq "gh pr diff failure: SKILL.md row fails safe" "cc_restart=not_required|" "$(line_of cc_restart)"
 check_eq "gh pr diff failure: other rows still judged" "vscode_reload=required|keybindings.json modified" "$(line_of vscode_reload)"
 case_end
@@ -296,9 +248,15 @@ SINGLE_PATH_TABLE=(
 )
 
 case_begin "single-path-reason-table" "skills/worktree-end/scripts/detect-restart.sh"
-for row in "${SINGLE_PATH_TABLE[@]}"; do
-  IFS=$'\t' read -r t_path t_diff t_key t_want <<< "$row"
-  run_detect "$FX_STD" "$t_path" "$t_diff"
+# Row i runs in the background as run-<1001+i>, then the rows are checked in order.
+for i in "${!SINGLE_PATH_TABLE[@]}"; do
+  IFS=$'\t' read -r t_path t_diff t_key t_want <<< "${SINGLE_PATH_TABLE[$i]}"
+  (RUN_SEQ=$((1000 + i)); run_detect "$FX_STD" "$t_path" "$t_diff") &
+done
+wait
+for i in "${!SINGLE_PATH_TABLE[@]}"; do
+  IFS=$'\t' read -r t_path t_diff t_key t_want <<< "${SINGLE_PATH_TABLE[$i]}"
+  RUN_OUT="$(cat "$DATA/run-$((1001 + i))/out")" RUN_RC="$(cat "$DATA/run-$((1001 + i))/rc")"
   check_eq "table $t_path: exit 0" "0" "$RUN_RC"
   check_eq "table $t_path: $t_key line" "$t_want" "$(line_of "$t_key")"
 done

@@ -22,11 +22,19 @@ DISPATCH_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch.js"
 PRELOAD="$SCRIPT_CHECKOUT_ROOT/tests/feature-1643-worker-dispatch-lib/spawn-stub.js"
 CHAIN_SH="$SCRIPT_CHECKOUT_ROOT/skills/issue-close-stage/scripts/run-stage-chain.sh"
 WORKER_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/workers/issue-close-stage.js"
+# Loaded for the case markers; the local helpers below override the harness ones.
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 PASS=0
 FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; [ -n "${2:-}" ] && echo "    detail: $2"; FAIL=$((FAIL + 1)); }
+fail() {
+    echo "FAIL: $1"
+    [ -n "${2:-}" ] && echo "    detail: $2"
+    FAIL=$((FAIL + 1))
+    _harness_detail_record "$1${2:+ — $2}"
+    _harness_case_failed
+}
 assert_eq() {
     local name="$1" want="$2" got="$3"
     if [ "$want" = "$got" ]; then pass "$name"
@@ -104,15 +112,15 @@ group_chain_kv() {
 # ===========================================================================
 MAIN_RAW="$TMPD/mainrepo"
 mkdir -p "$MAIN_RAW"
-git -C "$MAIN_RAW" init -q -b main
-git -C "$MAIN_RAW" config user.email "test@example.com"
-git -C "$MAIN_RAW" config user.name "Test"
-git -C "$MAIN_RAW" config core.hooksPath /dev/null
+git -C "${MAIN_RAW:?}" init -q -b main
+git -C "${MAIN_RAW:?}" config user.email "test@example.com"
+git -C "${MAIN_RAW:?}" config user.name "Test"
+git -C "${MAIN_RAW:?}" config core.hooksPath /dev/null
 echo init > "$MAIN_RAW/README.md"
-git -C "$MAIN_RAW" add README.md >/dev/null 2>&1
-git -C "$MAIN_RAW" commit -q --no-verify -m initial >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" add README.md >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" commit -q --no-verify -m initial >/dev/null 2>&1
 LINKED_RAW="$TMPD/linked-wt"
-git -C "$MAIN_RAW" worktree add -q -b feature/ics-probe "$LINKED_RAW" >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" worktree add -q -b feature/ics-probe "$LINKED_RAW" >/dev/null 2>&1
 PLANS_RAW="$TMPD/plans"; mkdir -p "$PLANS_RAW"
 WF_PIN="$(nodepath "$TMPD/wf")"; mkdir -p "$TMPD/wf"   # #2558: worker logs live under the workflow dir
 
@@ -129,13 +137,14 @@ CALLLOG="$TMPD/calls.jsonl"
 # write_canned <origin-url> <chain-stdout> [chain-exit-status] — the probe OUTPUT is itself a test
 # input (credential group below); set_chain pins it to the credential-free form.
 write_canned() {
-    node -e '
+    node - "$(nodepath "$CANNED")" "$1" "$2" "${3:-0}" <<'EOJS'
 const fs = require("fs");
-fs.writeFileSync(process.argv[1], JSON.stringify([
-  { match: "remote get-url origin", stdout: process.argv[2] + "\n", status: 0 },
-  { match: "stageChain", stdout: process.argv[3], status: Number(process.argv[4] || 0) },
+fs.writeFileSync(process.argv[2], JSON.stringify([
+  { match: "remote get-url origin", stdout: process.argv[3] + "\n", status: 0 },
+  { match: "stageChain", stdout: process.argv[4], status: Number(process.argv[5] || 0) },
   { stdout: "", status: 0 },
-]));' "$(nodepath "$CANNED")" "$1" "$2" "${3:-0}"
+]));
+EOJS
 }
 
 set_chain() {
@@ -150,25 +159,25 @@ line_count() { printf '%s\n' "$DOUT" | grep -c '' | tr -d ' '; }
 dispatch_stage() {
     DRC=0
     : > "$CALLLOG"
-    DOUT="$(run_with_timeout 90 env -u CLAUDE_CODE_SESSION_ID "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF_PIN" \
+    DOUT=$(run_with_timeout 90 env -u CLAUDE_CODE_SESSION_ID "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF_PIN" \
         "WD_SPAWN_MODULE=$(nodepath "$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/spawn.js")" \
         "WD_CANNED=$(nodepath "$CANNED")" \
         "WD_CALL_LOG=$(nodepath "$CALLLOG")" \
         node -r "$(nodepath "$PRELOAD")" "$(nodepath "$DISPATCH_JS")" \
-        issue-close-stage "$MAIN" "$1" 2>/dev/null)" || DRC=$?
+        issue-close-stage "$MAIN" "$1" 2>/dev/null) || DRC=$?
 }
 # call_field <field> [row-index] — row 0 is the `git remote get-url origin` repo
 # probe (#1899; formerly `gh repo view`), row 1 the chain spawn. The index is explicit so an added or reordered child process
 # shows up as a want!=got instead of silently re-pointing an assertion.
 call_field() {
-    node -e '
+    node - "$(nodepath "$CALLLOG")" "$1" "${2:-0}" <<'EOJS'
 const fs = require("fs");
-const raw = fs.readFileSync(process.argv[1], "utf8").trim();
+const raw = fs.readFileSync(process.argv[2], "utf8").trim();
 if (!raw) { process.stdout.write("(no-calls)"); process.exit(0); }
 const rows = raw.split("\n").filter(Boolean).map(JSON.parse);
-const f = process.argv[2];
+const f = process.argv[3];
 if (f === "count") { process.stdout.write(String(rows.length)); process.exit(0); }
-const idx = Number(process.argv[3] || 0);
+const idx = Number(process.argv[4] || 0);
 const r = rows[idx];
 if (!r) { process.stdout.write("(no-row-" + idx + ")"); process.exit(0); }
 if (f === "args") { process.stdout.write(r.args.join(" ")); process.exit(0); }
@@ -177,17 +186,17 @@ if (f === "script_base") {
   process.exit(0);
 }
 process.stdout.write(String(r[f] === null || r[f] === undefined ? "(null)" : r[f]));
-' "$(nodepath "$CALLLOG")" "$1" "${2:-0}"
+EOJS
 }
 # artifact_text <path> — read the on-disk worker log. Read through node, not
 # `cat`: artifact_path comes back as a native absolute path, which on Windows is
 # a drive-letter form the shell would not open the same way node does.
 artifact_text() {
-    node -e '
+    node - "$1" <<'EOJS'
 const fs = require("fs");
-try { process.stdout.write(fs.readFileSync(process.argv[1], "utf8")); }
+try { process.stdout.write(fs.readFileSync(process.argv[2], "utf8")); }
 catch (e) { process.stdout.write("(unreadable: " + (e && e.code ? e.code : "unknown") + ")"); }
-' "$1"
+EOJS
 }
 # The renderer is status-triple-quoted, so the artifact_path slot arrives wrapped
 # in double quotes.
@@ -366,13 +375,69 @@ group_no_eval() {
     fi
 }
 
+case_begin "chain-kv-contract" "skills/issue-close-stage/scripts/run-stage-chain.sh"
 group_chain_kv
+case_end
+case_begin "status-mapping" "bin/worker-dispatch/workers/issue-close-stage.js"
 group_status_mapping
+case_end
+case_begin "fail-closed" "bin/worker-dispatch/workers/issue-close-stage.js"
 group_fail_closed
+case_end
+case_begin "quoting-resilience" "bin/worker-dispatch/workers/issue-close-stage.js"
 group_quoting_resilience
+case_end
+case_begin "spawn-seam" "bin/worker-dispatch/workers/issue-close-stage.js"
 group_spawn_seam
+case_end
+case_begin "origin-credential-redaction" "bin/worker-dispatch/workers/issue-close-stage.js"
 group_origin_credential_redaction
+case_end
+case_begin "no-eval" "bin/worker-dispatch/workers/issue-close-stage.js"
 group_no_eval
+case_end
+
+# ===========================================================================
+# Group D — #2286: `gh api` JSON with no trailing newline must not glue onto STATUS=. The worker runs
+# the fixture chain copy as a real child, so its stdout crosses the real spawn.js boundary.
+# ===========================================================================
+# patch_through_worker <name> <gh-api-exit-status>
+patch_through_worker() {
+    local p apilog="$TMPD/gh-api-$1.log"
+    : > "$apilog"
+    # Real `git remote get-url origin` probe; a local read, nothing is fetched.
+    git -C "${MAIN_RAW:?}" config remote.origin.url "https://github.com/example-owner/example-repo.git"
+    p="$(write_payload "stage-$1" "$PAYLOAD_JSON")"
+    DRC=0
+    DOUT=$(run_with_timeout 90 env -u CLAUDE_CODE_SESSION_ID -u GH_TOKEN -u GITHUB_TOKEN \
+        "PATH=$TMPD/ghbin:$PATH" "GH_CONFIG_DIR=$(nodepath "$TMPD/no-gh-config")" \
+        "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF_PIN" \
+        STUB_STEPS=D,F "STUB_GH_API_RC=$2" 'STUB_GH_API_OUT={"id":987654}' "STUB_GH_API_LOG=$apilog" \
+        "WD_SPAWN_MODULE=$(nodepath "$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/spawn.js")" \
+        "ICS_FAKE_ROOT=$(nodepath "$FAKE_SCRIPT_CHECKOUT_ROOT")" \
+        node -r "$(nodepath "$SCRIPT_CHECKOUT_ROOT/tests/feature-1673-issue-close-stage-lib/real-chain-preload.js")" \
+        "$(nodepath "$DISPATCH_JS")" issue-close-stage "$MAIN" "$p" 2>/dev/null) || DRC=$?
+    assert_contains "$1/patch-reached-gh-stub" "api -X PATCH" "$(cat "$apilog")"
+}
+
+group_patch_stdout_success() {
+    patch_through_worker patch-json-ok 0
+    assert_eq "patch-json-ok/status" "phase1_done" "$(field_of status)"
+    assert_contains "patch-json-ok/summary" "Phase 1 complete for #12" "$(field_of summary)"
+}
+
+group_patch_stdout_failure() {
+    patch_through_worker patch-json-fail 1
+    assert_eq "patch-json-fail/status" "error" "$(field_of status)"
+    assert_contains "patch-json-fail/summary" "F: PATCH failed (comment 987654)" "$(field_of summary)"
+}
+
+case_begin "patch-json-success-stays-phase1-done" "skills/issue-close-stage/scripts/run-stage-chain.sh"
+group_patch_stdout_success
+case_end
+case_begin "patch-json-failure-reports-step-f" "skills/issue-close-stage/scripts/run-stage-chain.sh"
+group_patch_stdout_failure
+case_end
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"

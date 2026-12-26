@@ -13,7 +13,7 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # --all / no argument sweeps RUN_ALL_TARGET_ROOT (#2473; default this checkout) per its .agents.json;
 # a non-empty TESTS_DIR overrides it and skips the settings file. Target tests reach this checkout's helpers via AGENTS_TEST_HARNESS_DIR.
-TARGET_ROOT="${RUN_ALL_TARGET_ROOT:-$SCRIPT_CHECKOUT_ROOT}" TESTS_DIR_OVERRIDE="${TESTS_DIR:-}"; unset RUN_ALL_TARGET_ROOT # never inherited by the tests
+TARGET_ROOT="${RUN_ALL_TARGET_ROOT:-$SCRIPT_CHECKOUT_ROOT}" TESTS_DIR_OVERRIDE="${TESTS_DIR:-}"; unset RUN_ALL_TARGET_ROOT; export -n RUN_ALL_DUR_DIR # never inherited by the tests
 command -v cygpath >/dev/null 2>&1 && TARGET_ROOT="$(cygpath -u "$TARGET_ROOT")"
 TESTS_DIR="${TESTS_DIR:-$TARGET_ROOT/tests}"
 export AGENTS_TEST_HARNESS_DIR="$SCRIPT_CHECKOUT_ROOT/tests/lib"

@@ -31,14 +31,16 @@ rfdo_build_repo "$POS_REPO"
 POS_OUT="$RFDO_BASE/pos.json"
 pos_rc="$(rfdo_run_claude "$POS_REPO" "$SID_POS" "$RFDO_POS_PROMPT" "$POS_OUT")"
 
-if [ "$pos_rc" != "0" ] || [ ! -s "$POS_OUT" ]; then
+if tl3_launch_failed "$pos_rc"; then
+    fail "D1. the claude launch itself failed (rc=$pos_rc)"
+elif [ "$pos_rc" != "0" ] || [ ! -s "$POS_OUT" ]; then
     skip "D1. claude -p invocation failed or produced no output (rc=$pos_rc) -- inconclusive, not a mechanism failure"
 else
     pos_order="$(rfdo_tool_order "$POS_OUT")"
     pos_read_idx="$(printf '%s' "$pos_order" | tr ' ' '\n' | grep '^READ_IDX=' | cut -d= -f2)"
     pos_bash_idx="$(printf '%s' "$pos_order" | tr ' ' '\n' | grep '^BASH_IDX=' | cut -d= -f2)"
     if [ -z "${pos_bash_idx:-}" ] || [ "$pos_bash_idx" = "-1" ]; then
-        skip "D1. model never issued the requested Bash call (order: $pos_order) -- inconclusive, not a mechanism failure"
+        fail "D1. the requested Bash call never happened (order: $pos_order) -- the run shows nothing about the ordering"
     elif [ -z "${pos_read_idx:-}" ] || [ "$pos_read_idx" = "-1" ]; then
         fail "D1. directive present, but no Read of rules/shell-commands.md preceded the Bash call (order: $pos_order)"
     elif [ "$pos_read_idx" -lt "$pos_bash_idx" ]; then
@@ -54,14 +56,16 @@ rfdo_build_repo "$NEG_REPO"
 NEG_OUT="$RFDO_BASE/neg.json"
 neg_rc="$(rfdo_run_claude "$NEG_REPO" "$SID_NEG" "$RFDO_NEG_PROMPT" "$NEG_OUT")"
 
-if [ "$neg_rc" != "0" ] || [ ! -s "$NEG_OUT" ]; then
+if tl3_launch_failed "$neg_rc"; then
+    fail "D2. the claude launch itself failed (rc=$neg_rc)"
+elif [ "$neg_rc" != "0" ] || [ ! -s "$NEG_OUT" ]; then
     skip "D2. claude -p invocation failed or produced no output (rc=$neg_rc) -- inconclusive, not a mechanism failure"
 else
     neg_order="$(rfdo_tool_order "$NEG_OUT")"
     neg_read_idx="$(printf '%s' "$neg_order" | tr ' ' '\n' | grep '^READ_IDX=' | cut -d= -f2)"
     neg_bash_idx="$(printf '%s' "$neg_order" | tr ' ' '\n' | grep '^BASH_IDX=' | cut -d= -f2)"
     if [ -z "${neg_bash_idx:-}" ] || [ "$neg_bash_idx" = "-1" ]; then
-        skip "D2. model never issued the requested Bash call (order: $neg_order) -- inconclusive"
+        fail "D2. the requested Bash call never happened (order: $neg_order) -- the control run shows nothing"
     elif [ -z "${neg_read_idx:-}" ] || [ "$neg_read_idx" = "-1" ] || [ "$neg_read_idx" -ge "$neg_bash_idx" ]; then
         pass "D2 (anti-vacuity). directive absent: no Read-before-Bash ordering observed (order: $neg_order) -- proves D1's pass is not a model default"
     else

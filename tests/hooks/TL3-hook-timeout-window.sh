@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests: hooks/lib/decision-time-limit.js, hooks/lib/hook-cancel-notice.js
-# Tags: TL3, run-e2e, hooks, pretooluse, hook-timeout, hook-cancel, permission-decision, allow-deny-hook, scope:issue-specific
+# Tests: hooks/lib/decision-time-limit.js, hooks/lib/hook-cancel-notice.js, hooks/user-prompt-submit-mechanism-check.js
+# Tags: TL3, run-e2e, hooks, pretooluse, hook-timeout, hook-cancel, permission-decision, allow-deny-hook, scope:issue-specific, test-lang-exception:e2e
 # #2676 Step 7: what Claude Code does with a PreToolUse hook that overruns its `timeout`, in a
 # REAL permission flow. Fixed expectations (gate 1 (a)): an allow hook that times out is
 # refused (A2); a deny hook that times out, with a permissions.allow rule matching, executes
@@ -89,7 +89,7 @@ run_turn() { # <session-uuid> <prompt>; no --dangerously-skip-permissions: the d
     ( cd "$REPO" && \
       PATH="$MOCKBIN:$PATH" \
       WORKFLOW_STATE_DIR="$WFDIR" WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      tl3_claude --timeout 180 -- -p "$2" \
+      tl3_claude --timeout 180 --tools Bash -- -p "$2" \
         --session-id "$1" \
         --output-format stream-json --verbose \
       >"$BASE/$1.out" 2>&1 ) || rc=$?
@@ -197,6 +197,8 @@ echo "=== observed only (A5 two slow hooks) ==="
 # whether Claude Code runs them in parallel and on the host's load.
 write_settings '[]' "$(stub 1200 allow A5a)" "$(stub 1200 allow A5b)"
 run_turn "$A5" "$PROMPT"
+# Observed only, but a turn that never launched is no observation.
+if tl3_launch_failed "${TURN_RC[$A5]}"; then fail "A5-turn-launched" "the claude launch itself failed (rc=${TURN_RC[$A5]})"; fi
 echo "OBSERVED A4 (timer origin): durationMs/timeoutMs of its cancel record are in $(transcript_of "$A4")"
 echo "OBSERVED A5: outcome=$(outcome "$A5") cancels=$(cancel_count "$A5") rc=${TURN_RC[$A5]}"
 

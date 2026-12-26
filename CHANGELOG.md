@@ -652,3 +652,19 @@ Changes: `codes` no longer slows down when many sessions run under the OS temp d
 ### FEATURE: PR #3348 (2026-12-25)
 Background: fix(#2488): remove dead test debt ledger rows in the nightly audit
 Changes: The test debt audit now removes ledger rows that no longer apply: `flaky` rows that passed 7 nights in a row, and rows whose test file no longer exists.
+
+### FEATURE: PR #3351 (2026-12-26)
+Background: feat(#2929): review only the delta from the second codex round on
+Changes: #2929: from the second round on, codex reviews only what changed since the last reviewed version.;#2929: the codex reviewer can read and search the repository under review for context, and follows the newest Sol model at high effort automatically. A review that could not read what it needed falls back to the Claude reviewer instead of passing.;#2929: the `CODEX_MCP_FS` setting is gone; remove it from your `.env` if you set it.
+
+### FEATURE: PR #3356 (2026-12-26)
+Background: fix(#2286): keep the step F API response off the stage chain's stdout
+Changes: Fixed: closing an issue no longer reports an error after Phase 1 has actually succeeded.
+
+### FEATURE: PR #3359 (2026-12-26)
+Background: fix(#3346): keep the audit's duration ledger out of the tests run-all...
+Changes: Fixed: the test debt audit no longer reports false first-run failures for tests that measure durations themselves, and those tests no longer write into the audit's own duration records.
+
+### FEATURE: PR #3362 (2026-12-26)
+Background: fix(#3353): judge installer_rerun by how a file is deployed
+Changes: Changed: after a merge, the "re-run the installer" notice now follows how each file is deployed instead of whether it sits under `install/`. Edits to docs, runtime data and already-symlinked files no longer ask for a rerun, adding or removing a deployed file elsewhere now does, and a change that cannot be judged asks for one.;Fixed: committing in a second repository during a multi-repository session is no longer blocked by checks belonging to the repository the session started in.

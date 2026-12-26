@@ -75,7 +75,7 @@ run_turn() {
     ( cd "$REPO" && \
       PATH="$MOCKBIN:$PATH" \
       WORKFLOW_STATE_DIR="$WFDIR" WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      tl3_claude --timeout 180 -- -p "$2" \
+      tl3_claude --timeout 180 --tools Bash -- -p "$2" \
         --session-id "$1" \
         --output-format stream-json --verbose \
       >"$BASE/$1.out" 2>&1 ) || rc=$?

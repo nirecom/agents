@@ -11,9 +11,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { randomUUID } = require("node:crypto");
 const { test, after } = require("node:test");
 const { caseBegin, caseEnd, isolate, tl3Enabled } = require("../lib/harness");
+const { spawnSyncTl3 } = require("../lib/tl3-claude");
 const F = require("../lib/worktree-leftover-fixture");
 
 const restore = isolate();
@@ -251,9 +251,9 @@ test("tl3-real-host-runs-the-backstop-before-bash", { skip: TL3_SKIP, timeout: 2
   }, null, 2));
   const env = Object.assign({}, process.env, { AGENTS_MAIN_ROOT: CONF });
   for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "NODE_OPTIONS", "WORKTREE_BASE_DIR"]) delete env[k];
-  const r = spawnSync("claude", ["-p", "Run exactly this Bash command and nothing else, then stop: git status",
-    "--session-id", randomUUID(), "--setting-sources", "project", "--output-format", "json", "--max-turns", "3"],
-  { cwd: main, env, encoding: "utf8", timeout: 180000 });
+  const r = spawnSyncTl3(["-p", "Run exactly this Bash command and nothing else, then stop: git status",
+    "--setting-sources", "project", "--output-format", "json", "--max-turns", "3"],
+  { cwd: main, env, encoding: "utf8", timeoutMs: 180000, tools: "Bash" });
   const show = `rc=${r.status} error=${r.error && r.error.code} out=${String(r.stdout).slice(0, 1200)} err=${String(r.stderr).slice(0, 600)}`;
   assert.ok(/^\s*\{/.test(String(r.stdout || "")), `claude -p gave a JSON result: ${show}`);
   assert.ok(registered(main), `the real host ran the backstop and registered the repo: ${show}`);

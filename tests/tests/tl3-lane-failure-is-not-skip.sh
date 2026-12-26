@@ -16,7 +16,13 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP_ROOT="$(make_tmp)"; readonly TMP_ROOT
 trap 'rm -rf "$TMP_ROOT"' EXIT
 harness_isolate "$TMP_ROOT/state"
-unset CLAUDE_CODE_SESSION_ID
+# The skill-dispatch lane launches the fake through tl3_claude: its ledger row and transcript copy stay in temp.
+export TL3_LAUNCH_LEDGER="$TMP_ROOT/ledger/launches.jsonl" TL3_TRANSCRIPT_COPY_BASE="$TMP_ROOT/copy-base"
+# An empty home: every launch looks for its transcript there, and the real one takes seconds to search.
+mkdir -p "$TMP_ROOT/home"
+HOME="$TMP_ROOT/home" USERPROFILE="$(np "$TMP_ROOT")/home"
+export HOME USERPROFILE
+unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not found (the skill-dispatch lane needs it)"; exit 77; }
 
 FAKEBIN="$TMP_ROOT/fakebin"

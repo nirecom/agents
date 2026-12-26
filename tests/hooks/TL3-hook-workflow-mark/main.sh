@@ -51,7 +51,7 @@ WM_OUTPUT=$(
     unset CLAUDECODE &&
     WORKFLOW_STATE_DIR="$WM_WORKFLOW_DIR" \
     WORKFLOW_PLANS_DIR="$WM_PLANS_DIR" \
-    tl3_claude --timeout 180 -- -p \
+    tl3_claude --timeout 180 --tools Bash -- -p \
         'Run exactly this Bash command and nothing else: echo "<<WORKFLOW_MARK_STEP_research_complete>>"' \
         --session-id "$WM_SID" \
         --dangerously-skip-permissions \

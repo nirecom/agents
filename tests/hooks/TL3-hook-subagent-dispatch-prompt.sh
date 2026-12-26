@@ -118,7 +118,7 @@ run_case() {
   local d="$FX/$1"
   mkdir -p "$d"
   run_with_timeout 30 node "$(np "$FX/io/mk-settings.js")" "$(np "$d/settings.json")" "$(np "$2")" "$(np "$FX/io/record.js")" "$(np "$d")" "$3"
-  ( cd "$REPO_FX" && unset CLAUDECODE && tl3_claude --timeout 180 -- -p "$4" \
+  ( cd "$REPO_FX" && unset CLAUDECODE && tl3_claude --timeout 180 --tools Agent,Bash,Read -- -p "$4" \
       --output-format json --settings "$(np "$d/settings.json")" \
       > "$d/response.json" 2> "$d/claude.err" )
   printf '%s' "$?" > "$d/rc"
@@ -138,6 +138,10 @@ run_case p1 "$HOOK_JS" allow "$ECHO_PROMPT"
 run_case p3 "$FX/io/tee-rewriter.js" deny "$ECHO_PROMPT"
 run_case p5 "$HOOK_JS" allow "$P5_PROMPT"
 run_case aux "$FX/io/prompt-only.js" allow "$ECHO_PROMPT"
+# p1's exit code is asserted below; the other three are read only through their records.
+for c in p3 p5 aux; do
+  if tl3_launch_failed "$(rc_of "$c")"; then fail "$c: the claude launch ran" "launch failure rc=$(rc_of "$c")"; fi
+done
 
 case_begin "P1-subagent-receives-line" "hooks/subagent-dispatch-prompt.js"
 check "P1: the default (no deny) run finishes in time with no approval hang" "0" "$(rc_of p1)"

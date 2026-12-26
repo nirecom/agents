@@ -23,6 +23,8 @@ if (probe.error || probe.status !== 0) process.exit(77);
 const { test, after } = require("node:test");
 const assert = require("node:assert");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+const { spawnSyncTl3 } = require("../lib/tl3-claude");
+const { parseRecords, collectBlocks, commandTextOf, resultTextOf } = require("../lib/tl3-turn-transcript");
 
 delete process.env.CLAUDE_CODE_SESSION_ID;
 delete process.env.CLAUDECODE;
@@ -51,12 +53,18 @@ function host(name, cmd, sid, withAsk) {
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.NODE_OPTIONS;
   const prompt = `Run exactly this Bash command and nothing else, then stop: ${cmd}`;
-  const r = spawnSync("claude", ["-p", prompt, "--session-id", sid, "--setting-sources", "project", "--output-format", "json", "--max-turns", "3"], {
-    env, cwd: dir, encoding: "utf8", timeout: 180000,
+  const r = spawnSyncTl3(["-p", prompt, "--session-id", sid, "--setting-sources", "project", "--output-format", "stream-json", "--verbose", "--max-turns", "3"], {
+    env, cwd: dir, encoding: "utf8", timeoutMs: 180000, tools: "Bash",
   });
-  let json = null;
-  try { json = JSON.parse(String(r.stdout || "").trim()); } catch (_) { json = null; }
-  return { json, out: r.stdout || "", err: r.stderr || "", rc: r.status, error: r.error };
+  const records = parseRecords(String(r.stdout || ""));
+  const json = records.find((rec) => rec && rec.type === "result") || null;
+  return { json, records, out: r.stdout || "", err: r.stderr || "", rc: r.status, error: r.error };
+}
+// echoRan(r, name) -> true when a Bash call carrying the sentinel succeeded and printed it.
+function echoRan(r, name) {
+  const { uses, results } = collectBlocks(r.records);
+  const ids = new Set(uses.filter((u) => u.name === "Bash" && commandTextOf(u).includes(name)).map((u) => u.id));
+  return results.some((x) => ids.has(x.tool_use_id) && x.is_error !== true && resultTextOf(x).includes(`<<${name}:`));
 }
 const denialsOf = (r, name) => ((r.json && r.json.permission_denials) || []).filter((d) => JSON.stringify(d).includes(name));
 const show = (r) => `rc=${r.rc} error=${r.error && r.error.code}\nout=${r.out.slice(0, 1500)}\nerr=${r.err.slice(0, 600)}`;
@@ -76,6 +84,7 @@ for (const [name, body, sidAsk, sidNoAsk] of SENTINELS) {
     const r = host(name, cmd, sidNoAsk, false);
     assert.ok(r.json, `claude -p gave no JSON result: ${show(r)}`);
     assert.strictEqual(denialsOf(r, name).length, 0, `the allowed echo was denied: ${show(r)}`);
+    assert.ok(echoRan(r, name), `the model never ran the echo, so "undenied" proves nothing: ${show(r)}`);
   });
   caseEnd();
 }

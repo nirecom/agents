@@ -5,7 +5,8 @@
 #
 # TL3 gap: actual get-config-var/.env invocation and AGENTS_MAIN_ROOT≠SCRIPT_CHECKOUT_ROOT
 # behavior only testable in a real run-tests session. Mitigation: pwsh-required gate.
-# Issue #1581: RUN_E2E→RUN_TL3 rename; #1689: TL3 skipped for empty/docs-only diffs.
+# Issue #1581: RUN_E2E→RUN_TL3 rename; #1689: TL3 skipped for empty/docs-only diffs;
+# #3333: a code diff adds only the TL3 tests it can break.
 
 set -u
 
@@ -13,192 +14,110 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SELECT_SH="${SCRIPT_CHECKOUT_ROOT}/bin/select-tests.sh"
 ENV_EXAMPLE="${SCRIPT_CHECKOUT_ROOT}/.env.example"
 
-PASS=0
-FAIL=0
+# shellcheck source=../lib/harness.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
+TMPDIR_BASE="$(make_tmp)"
+readonly TMPDIR_BASE
+mkdir -p "$TMPDIR_BASE/no-env"
+trap 'rm -rf "$TMPDIR_BASE"' EXIT
+harness_isolate "$TMPDIR_BASE/iso"
 
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then
-        timeout "$secs" "$@"
-    elif command -v perl >/dev/null 2>&1; then
-        perl -e 'alarm shift; exec @ARGV' "$secs" "$@"
-    else
-        "$@"
-    fi
+SETTINGS='{"tests":{"dir":"tests","categorization":"by-target","categories":[{"dir":"bin","covers":["bin"]},{"dir":"hooks","covers":["hooks"]}],"supportDirs":["lib"],"testHarness":"off","caseMarker":"off"}}'
+
+# tl3_fixture <repo> <test-rel> <declared-target> — an empty TL3 test declaring one target.
+tl3_fixture() {
+    mkdir -p "$1/$(dirname "$2")"
+    printf '#!/usr/bin/env bash\n# Tests: %s\n# Tags: TL3\n' "$3" > "$1/$2"
 }
 
-TMPDIR_BASE="$(mktemp -d 2>/dev/null || echo "/tmp/r1581-$$")"
-mkdir -p "$TMPDIR_BASE"
-trap 'rm -rf "$TMPDIR_BASE"' EXIT
-
-# Build a temp git repo: base commit + HEAD commit touching given paths.
-# select-tests.sh runs `git diff` in this CWD but resolves TESTS_DIR from its
-# own location (the real worktree tests/), so real TL3-*.sh are the search set.
+# Build a temp git repo: base commit + HEAD commit touching given paths. The base holds three TL3 tests
+# and an archived one, so what a case reads back depends on the diff alone, never on this repo's tests.
 make_repo() {
     local repo="$1"; shift
-    mkdir -p "$repo/bin" "$repo/docs"
+    mkdir -p "$repo/bin" "$repo/docs" "$repo/hooks"
     git -C "$repo" init -q
     git -C "$repo" config user.email "test@example.com"
     git -C "$repo" config user.name  "Test"
+    printf '%s\n' "$SETTINGS" > "$repo/.agents.json"
     : > "$repo/docs/history.md"
-    : > "$repo/bin/select-tests.sh"
+    : > "$repo/bin/unrelated.sh"
+    : > "$repo/bin/somefile.sh"
+    : > "$repo/hooks/workflow-mark.js"
+    : > "$repo/hooks/other.js"
+    tl3_fixture "$repo" tests/bin/TL3-first.sh bin/somefile.sh
+    tl3_fixture "$repo" tests/bin/TL3-second.sh hooks/other.js
+    tl3_fixture "$repo" tests/hooks/TL3-hook-workflow-mark.sh hooks/workflow-mark.js
+    tl3_fixture "$repo" tests/_archive/TL3-archived.sh bin/somefile.sh
     git -C "$repo" add -A
     git -C "$repo" -c core.hooksPath= commit -q -m "base"
     git -C "$repo" branch -f base HEAD
     for f in "$@"; do
         mkdir -p "$repo/$(dirname "$f")"
-        echo "change" >> "$repo/$f"
+        echo "# change" >> "$repo/$f"
     done
     git -C "$repo" add -A
     git -C "$repo" -c core.hooksPath= commit -q -m "head" --allow-empty
 }
 
-# C1a (#1689): RUN_TL3=on + docs-only diff → NO TL3-*.sh. The tier exists to exercise real
-# hooks, shells and installers; a change to docs/history.md cannot break any of them, and
-# paying minutes for that on every docs commit is what this half removes.
+# expect_tl3 <case> <RUN_TL3|unset> <changed-path> <want> — the selector exits 0 and lists exactly the
+# TL3 files in <want> (sorted names, each followed by a space; a repeated line shows up twice).
+# The exit code matters: a selector that stops early also lists nothing.
+expect_tl3() {
+    local name="$1" toggle="$2" want="$4" repo="$TMPDIR_BASE/$1" out rc=0 got
+    make_repo "$repo" "$3"
+    # run_with_timeout is a shell function: RUN_TL3 is set or unset in the subshell, not via `env`.
+    # The empty main root keeps the developer's own .env out of the default.
+    out="$(
+        cd "$repo" && export AGENTS_MAIN_ROOT="$TMPDIR_BASE/no-env" || exit 1
+        if [ "$toggle" = unset ]; then unset RUN_TL3; else export RUN_TL3="$toggle"; fi
+        run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null
+    )" || rc=$?
+    got="$(printf '%s\n' "$out" | sed -n 's|.*/\(TL3-[^/]*\)$|\1|p' | LC_ALL=C sort | tr '\n' ' ')"
+    if [ "$rc" -eq 0 ] && [ "$got" = "$want" ]; then
+        pass "$name: RUN_TL3=$toggle, $3 changed -> TL3 [$want]"
+    else
+        fail "$name: RUN_TL3=$toggle, $3 changed -> want TL3 [$want], got [$got] (exit $rc)
+--- output ---
+$out"
+    fi
+}
+
+# C1a (#1689): a docs-only diff breaks no hook, shell or installer, so it pays for no TL3.
 test_C1a_tl3_on_docs_only_absent() {
-    local repo="$TMPDIR_BASE/c1a"
-    make_repo "$repo" "docs/history.md"
-    local out
-    out="$(cd "$repo" && RUN_TL3=on run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null)"
-    if echo "$out" | grep -qE "tests/TL3-.*\.sh"; then
-        fail "C1a_tl3_on_docs_only_absent: TL3-*.sh appended for a docs-only diff (implementation pending)
---- output ---
-$out"
-    else
-        pass "C1a_tl3_on_docs_only_absent: RUN_TL3=on skips TL3-*.sh when the diff is docs-only"
-    fi
+    expect_tl3 C1a_tl3_on_docs_only_absent on docs/history.md ""
 }
 
-# C1b: the other half — a code diff still gets ALL of them. Without this row, C1a is
-# satisfied by an implementation that never appends TL3 at all. The exact count (not "at
-# least one") is what keeps a hardcoded-file implementation out.
-test_C1b_tl3_on_code_diff_appends() {
-    local repo="$TMPDIR_BASE/c1b"
-    make_repo "$repo" "bin/somefile.sh"
-    local out expected_count actual_count
-    expected_count="$(find "$SCRIPT_CHECKOUT_ROOT/tests" -maxdepth 1 -name "TL3-*.sh" | wc -l | tr -d ' ')"
-    out="$(cd "$repo" && RUN_TL3=on run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null)"
-    actual_count="$(echo "$out" | grep -cE "tests/TL3-.*\.sh" || true)"
-    if [ "$actual_count" -eq "$expected_count" ] && [ "$expected_count" -gt 0 ]; then
-        pass "C1b_tl3_on_code_diff_appends: RUN_TL3=on appends all $expected_count TL3-*.sh files on a code diff"
-    elif [ "$actual_count" -gt 0 ] && [ "$actual_count" -lt "$expected_count" ]; then
-        fail "C1b_tl3_on_code_diff_appends: only $actual_count/$expected_count TL3-*.sh files appended (partial implementation?)
---- output ---
-$out"
-    else
-        fail "C1b_tl3_on_code_diff_appends: expected $expected_count TL3-*.sh lines, got $actual_count
---- output ---
-$out"
-    fi
+# C1b: the other half — a code diff gets the TL3 that declares the changed file, and no other.
+test_C1b_tl3_on_code_diff_adds_the_related_tl3() {
+    expect_tl3 C1b_tl3_on_code_diff_adds_the_related_tl3 on bin/somefile.sh "TL3-first.sh "
 }
 
-# C2: RUN_TL3=off → no TL3-*.sh in output.
-# The fixture is a CODE diff on purpose. With a docs-only one the row would be green under
-# #1689's new skip regardless of the toggle, and would stop testing the toggle at all.
+# C2, C3: the diff is one C1b selects for, so only the toggle can keep the TL3 out.
 test_C2_tl3_off_absent() {
-    local repo="$TMPDIR_BASE/c2"
-    make_repo "$repo" "bin/somefile.sh"
-    local out
-    out="$(cd "$repo" && RUN_TL3=off run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null)"
-    if echo "$out" | grep -qE "tests/TL3-.*\.sh"; then
-        fail "C2_tl3_off_absent: TL3-*.sh leaked with RUN_TL3=off
---- output ---
-$out"
-    else
-        pass "C2_tl3_off_absent: RUN_TL3=off does not append TL3-*.sh"
-    fi
+    expect_tl3 C2_tl3_off_absent off bin/somefile.sh ""
 }
 
-# C3: RUN_TL3 unset (default off) → no TL3-*.sh appended.
-# Code diff for the same reason as C2 — the default must be what suppresses the append here.
 test_C3_tl3_unset_absent() {
-    local repo="$TMPDIR_BASE/c3"
-    make_repo "$repo" "bin/somefile.sh"
-    local out
-    # run_with_timeout is a shell function: unset in the $( ) subshell, not via `env -u`.
-    out="$(cd "$repo" && unset RUN_TL3 && run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null)"
-    if echo "$out" | grep -qE "tests/TL3-.*\.sh"; then
-        fail "C3_tl3_unset_absent: TL3-*.sh appended with RUN_TL3 unset
---- output ---
-$out"
-    else
-        pass "C3_tl3_unset_absent: unset RUN_TL3 (default off) does not append TL3-*.sh"
-    fi
+    expect_tl3 C3_tl3_unset_absent unset bin/somefile.sh ""
 }
 
-# C_new (HIGH-1): RUN_TL3=on + a code diff that stem-matches NOTHING → TL3-*.sh appended.
-# "No test file is named after this path" is not the same as "this path is harmless", so the
-# TL3 tier is still owed. This is the case #1689 must keep: only docs-only and empty diffs
-# lose the append.
-test_Cnew_tl3_on_non_docs_non_matching() {
-    local repo="$TMPDIR_BASE/cnew"
-    make_repo "$repo" "bin/somefile.sh"
-    local out
-    out="$(cd "$repo" && RUN_TL3=on run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null)"
-    if echo "$out" | grep -qE "tests/TL3-.*\.sh"; then
-        pass "Cnew_tl3_on_non_docs_non_matching: RUN_TL3=on appends TL3-*.sh even for non-docs/non-matching diff"
-    else
-        fail "Cnew_tl3_on_non_docs_non_matching: expected TL3-*.sh with RUN_TL3=on + bin/somefile.sh diff (implementation pending)
---- output ---
-$out"
-    fi
+# C_new (#3333): a code diff no TL3 depends on adds none. Before #3333 it added every TL3.
+test_Cnew_tl3_on_unrelated_code_diff_absent() {
+    expect_tl3 Cnew_tl3_on_unrelated_code_diff_absent on bin/unrelated.sh ""
 }
 
-# C4: RUN_TL3=1 (numeric on) is treated as ON → TL3-*.sh appended.
+# C4: RUN_TL3=1 (numeric on) is treated as ON.
 # Note: true/off normalization is delegated to get-config-var; this test exercises
 # the numeric alias only. Other truthy variants (true, yes) are out of scope here.
 test_C4_tl3_numeric_on() {
-    local repo="$TMPDIR_BASE/c4"
-    make_repo "$repo" "bin/somefile.sh"
-    local out
-    out="$(cd "$repo" && RUN_TL3=1 run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null)"
-    if echo "$out" | grep -qE "tests/TL3-.*\.sh"; then
-        pass "C4_tl3_numeric_on: RUN_TL3=1 treated as ON, appends TL3-*.sh"
-    else
-        fail "C4_tl3_numeric_on: expected TL3-*.sh with RUN_TL3=1 (implementation pending)
---- output ---
-$out"
-    fi
+    expect_tl3 C4_tl3_numeric_on 1 bin/somefile.sh "TL3-first.sh "
 }
 
-# C5: RUN_TL3=on + stem match on hooks/workflow-mark.js (stems to "workflow-mark",
-# which matches tests/hooks/TL3-hook-workflow-mark.sh) → both the stem-match path and the
-# RUN_TL3 unconditional-append path try to include the same file.
-# The shared `seen` map must prevent it from appearing twice.
-# Also assert count == 1.
+# C5: hooks/workflow-mark.js is both the stem of TL3-hook-workflow-mark.sh and its declared target, so
+# the stem step and the TL3 step each produce the file. The shared `seen` set must list it once.
 test_C5_no_duplicate_lines() {
-    local repo="$TMPDIR_BASE/c5"
-    make_repo "$repo" "hooks/workflow-mark.js"
-    local out dups
-    out="$(cd "$repo" && RUN_TL3=on run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null)"
-    dups="$(echo "$out" | grep -v '^$' | sort | uniq -d)"
-    if [ -n "$dups" ]; then
-        fail "C5_no_duplicate_lines: duplicate lines in output
---- duplicates ---
-$dups
---- output ---
-$out"
-        return
-    fi
-    # Also verify a specific TL3-hook file appears exactly once (count == 1 assert).
-    local hook_count
-    hook_count="$(echo "$out" | grep -cE 'TL3-hook-workflow-mark\.sh' || true)"
-    # Exactly one — not "at most one". Zero occurrences is a FAILURE, not a deferred
-    # assertion: both the stem-match path and the RUN_TL3 append path are supposed to
-    # produce this file, so an empty output means BOTH are broken (or have been deleted)
-    # and the de-duplication this row exists to check was never exercised. Accepting zero
-    # is what lets a regression that drops the file entirely read as a pass.
-    if [ "$hook_count" -eq 1 ]; then
-        pass "C5_no_duplicate_lines: RUN_TL3=on + stem match produces no duplicate paths; TL3-hook-workflow-mark.sh appears exactly once"
-    else
-        fail "C5_no_duplicate_lines: TL3-hook-workflow-mark.sh appears $hook_count times (expected exactly 1; 0 means neither the stem-match nor the RUN_TL3 append path produced it)
---- output ---
-$out"
-    fi
+    expect_tl3 C5_no_duplicate_lines on hooks/workflow-mark.js "TL3-hook-workflow-mark.sh "
 }
 
 # C6 (static): .env.example has RUN_TL3=off and no RUN_E2E entry.
@@ -213,12 +132,12 @@ test_C6_env_example_renamed() {
     if [ "$has_tl3" -ge 1 ] && [ "$has_e2e" -eq 0 ]; then
         pass "C6_env_example_renamed: RUN_TL3=off present, RUN_E2E entry absent"
     else
-        fail "C6_env_example_renamed: expected RUN_TL3=off and no RUN_E2E (tl3=$has_tl3 e2e=$has_e2e; implementation pending)"
+        fail "C6_env_example_renamed: expected RUN_TL3=off and no RUN_E2E (tl3=$has_tl3 e2e=$has_e2e)"
     fi
 }
 
-# C7 (static): every top-level tests/TL3-hook-*.sh dispatcher file uses
-# --is-off RUN_TL3, not RUN_E2E. Only top-level dispatchers have skip-gates;
+# C7 (static): every tests/<category>/TL3-hook-*.sh dispatcher file uses
+# --is-off RUN_TL3, not RUN_E2E. Only the dispatchers have skip-gates;
 # TL3-hook-*/main.sh and helpers.sh are sourced bodies with no independent gate.
 test_C7_tl3_hooks_use_run_tl3() {
     local bad=""
@@ -234,13 +153,13 @@ test_C7_tl3_hooks_use_run_tl3() {
         if grep -qE -- '--is-off RUN_E2E' "$f"; then
             bad="${bad}\n  still uses --is-off RUN_E2E: $rel"
         fi
-    done < <(find "$SCRIPT_CHECKOUT_ROOT/tests" -maxdepth 1 -name "TL3-hook-*.sh" | sort)
+    done < <(find "$SCRIPT_CHECKOUT_ROOT/tests" -mindepth 2 -maxdepth 2 -name "TL3-hook-*.sh" -not -path "*/_archive/*" | sort)
     if [ "$found" -eq 0 ]; then
-        fail "C7_tl3_hooks_use_run_tl3: no TL3-hook-* shell files found (recursive)"
+        fail "C7_tl3_hooks_use_run_tl3: no TL3-hook-* shell files found under tests/<category>/"
     elif [ -z "$bad" ]; then
         pass "C7_tl3_hooks_use_run_tl3: all $found TL3-hook-* shell files use --is-off RUN_TL3 (no RUN_E2E)"
     else
-        fail "C7_tl3_hooks_use_run_tl3: violations (implementation pending):$(echo -e "$bad")"
+        fail "C7_tl3_hooks_use_run_tl3: violations:$(echo -e "$bad")"
     fi
 }
 
@@ -250,32 +169,37 @@ if [ ! -f "$SELECT_SH" ]; then
     exit 1
 fi
 
-# C8: RUN_TL3=on + tests/_archive/TL3-*.sh → archive entries NEVER appear in output.
-# The new TL3-append uses find -maxdepth 1 which should exclude _archive/ subdirectory.
+# C8: tests/_archive/TL3-archived.sh is changed itself, the strongest reason to select a TL3, and must
+# still never be listed. TL3-first.sh, changed in the same way in C8b, shows such a change does select.
 test_C8_tl3_archive_excluded() {
-    local repo="$TMPDIR_BASE/c8"
-    make_repo "$repo" "bin/somefile.sh"
-    local out
-    out="$(cd "$repo" && RUN_TL3=on run_with_timeout 120 bash "$SELECT_SH" base 2>/dev/null)"
-    if echo "$out" | grep -q "_archive/"; then
-        fail "C8_tl3_archive_excluded: _archive/TL3-*.sh entry leaked into RUN_TL3=on output
---- output ---
-$out"
-    else
-        pass "C8_tl3_archive_excluded: tests/_archive/ entries never returned with RUN_TL3=on"
-    fi
+    expect_tl3 C8_tl3_archive_excluded on tests/_archive/TL3-archived.sh ""
+    expect_tl3 C8b_changed_tl3_outside_archive_selected on tests/bin/TL3-first.sh "TL3-first.sh "
 }
 
+case_begin "tl3-on-adds-only-the-tl3-the-diff-can-break" "bin/select-tests.sh"
 test_C1a_tl3_on_docs_only_absent
-test_C1b_tl3_on_code_diff_appends
+test_C1b_tl3_on_code_diff_adds_the_related_tl3
+test_Cnew_tl3_on_unrelated_code_diff_absent
+test_C4_tl3_numeric_on
+case_end
+
+case_begin "tl3-off-or-unset-adds-none" "bin/select-tests.sh"
 test_C2_tl3_off_absent
 test_C3_tl3_unset_absent
-test_C4_tl3_numeric_on
+case_end
+
+case_begin "tl3-listed-once-and-never-from-the-archive" "bin/select-tests.sh"
 test_C5_no_duplicate_lines
-test_C6_env_example_renamed
-test_C7_tl3_hooks_use_run_tl3
 test_C8_tl3_archive_excluded
-test_Cnew_tl3_on_non_docs_non_matching
+case_end
+
+case_begin "env-example-names-run-tl3" ".env.example"
+test_C6_env_example_renamed
+case_end
+
+case_begin "tl3-hook-files-gate-on-run-tl3" "tests/hooks/TL3-hook-workflow-mark.sh"
+test_C7_tl3_hooks_use_run_tl3
+case_end
 
 echo ""
 echo "Results: PASS=$PASS FAIL=$FAIL"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: hooks/record-finding-approval-answer.js
+# Tests: hooks/record-finding-approval-answer.js, hooks/pre-tool-use-askuser-jev.js
 # Tags: TL3, hooks, posttooluse, askuserquestion, finding-approval, approval-key, live-host-dispatch, scope:issue-specific, pwsh-not-required, test-lang-exception:e2e
 # #2019 S7: a real `claude -p` AskUserQuestion on the `issue-create.confirm-gate` dialog, answered by
 # the host through the stdio permission prompt, reaches the PreToolUse + PostToolUse hook pair; the
@@ -53,7 +53,7 @@ cat >"$BASE/io/driver.js" <<'DRIVER'
 const fs = require("fs");
 const [sid, prompt, pick, outFile, tl3Lib] = process.argv.slice(2);
 const c = require(tl3Lib).spawnTl3(["-p", "--session-id", sid, "--input-format", "stream-json",
-  "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"], { stdio: ["pipe", "pipe", "inherit"], shell: process.platform === "win32" });
+  "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"], { tools: "AskUserQuestion", stdio: ["pipe", "pipe", "inherit"], shell: process.platform === "win32" });
 const out = fs.createWriteStream(outFile);
 const send = (o) => c.stdin.write(JSON.stringify(o) + "\n");
 send({ type: "user", message: { role: "user", content: prompt } });

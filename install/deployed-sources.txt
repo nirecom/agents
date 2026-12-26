@@ -1,12 +1,40 @@
-# deployed-sources.txt
-# Single source of truth (CPR-SSOT) for the repo sources outside install/ that the installers
-# deploy by copy or assemble. Read by install/lib/settings-assembly.js (the only copy/assemble
-# path both installers share) and by skills/worktree-end/scripts/detect-restart.sh (Stage C).
+# deployed-sources.txt — how the installers deploy each repo file (single source of truth).
+# This header owns the format; other repos that carry the same file refer to it.
+# Readers: install/lib/settings-assembly.js (the two settings-* rows) and
+# skills/worktree-end/scripts/detect-restart-installer.js (does a PR need an installer rerun?).
 #
 # Format: `<role> <repo-relative-path> <required|optional>`; `#` starts a comment line.
+# A path ending in `/` covers everything under that directory; the `/` is mandatory for one.
 # `optional` marks a source the checkout may lack, e.g. a .gitignore'd developer overlay.
-# Do NOT list symlink-deployed targets (CLAUDE.md, rules/, skills/, agents/).
-# When an installer gains a new copy/assemble target, add it here in the same change.
+
+# Roles, and the change that needs a rerun:
+#   settings-base, settings-extension   assembled into settings.json; any change (one row each)
+#   copy-source, apply-source           copied, or read and applied, by an installer; any change
+#   symlink-source                      the declared path itself appears or disappears
+#   launcher-source                     appears, disappears, or its shebang interpreter changes
+#   launcher-list                       any change; bin/<name> of each listed name is judged as
+#                                       symlink-source and launcher-source
+#   runtime-data, docs, unreached       never: read at run time, prose, or run by no installer
+
+# A path may have several rows; all of them count. An undeclared path needs a rerun when it is
+# under install/ and none elsewhere, so scripts the installers run stay undeclared.
+# When an installer starts or stops using a file, update its rows in the same change; declare
+# `unreached` or `runtime-data` only after checking every path from install.sh and install.ps1.
 
 settings-base settings.json required
 settings-extension settings-extension.json optional
+
+symlink-source CLAUDE.md required
+symlink-source skills/ required
+symlink-source rules/ required
+symlink-source agents/ required
+symlink-source skills/workflow-init/ required
+
+launcher-list install/path-exposed-commands.txt required
+# Hand-written `uv run` launchers embed only the path, so existence is all that matters.
+symlink-source bin/doc-append.py required
+symlink-source bin/doc-append-plain.py required
+symlink-source bin/repo-visibility.py required
+
+runtime-data install/readonly-command-classes.json required
+runtime-data install/settings-allow-commands.txt required

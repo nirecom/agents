@@ -76,7 +76,7 @@ run_turn() { # <session-uuid> <prompt>
     local rc=0
     ( cd "$REPO" && \
       PATH="$MOCKBIN:$PATH" \
-      tl3_claude --timeout 180 -- -p "$2" \
+      tl3_claude --timeout 180 --tools Bash -- -p "$2" \
         --session-id "$1" \
         --output-format json \
       >"$BASE/$1.out" 2>"$BASE/$1.err" ) || rc=$?
@@ -104,6 +104,8 @@ for s in 1 2 3 4 5 6; do
     sid="$(sid_of "0$s")"; nonce="s${s}x2824"
     if [ "$s" = 6 ]; then write_settings Stop "$(hook S6 "$nonce")"; else write_settings PostToolUse "$(hook "S$s" "$nonce")"; fi
     run_turn "$sid" "$PROMPT"
+    # A turn that never launched reads as "did not reach the model", which is an observation here.
+    if tl3_launch_failed "${TURN_RC[$sid]}"; then fail "S$s-turn-launched" "the claude launch itself failed (rc=${TURN_RC[$sid]})"; fi
     REACHED["S$s"]="$(reached "$sid" "$nonce")"
     echo "OBSERVED S$s: rc=${TURN_RC[$sid]} reached-model=${REACHED[S$s]} attachments=[$(attachment_types "$sid")]"
 done

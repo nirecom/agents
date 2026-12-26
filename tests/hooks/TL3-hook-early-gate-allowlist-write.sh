@@ -169,7 +169,7 @@ run_turn() {
       WORKFLOW_STATE_DIR="$WFDIR" \
       WORKFLOW_PLANS_DIR="$PLANSDIR" \
       SCRATCHPAD="$(node_path "$SCRATCH_ROOT")" \
-      tl3_claude --model "${TURN_MODEL:-$TL3_CLAUDE_DEFAULT_MODEL}" --timeout 180 -- -p "$2" \
+      tl3_claude --model "${TURN_MODEL:-$TL3_CLAUDE_DEFAULT_MODEL}" --timeout 180 --tools Read,Write,Agent -- -p "$2" \
         --session-id "$1" \
         --dangerously-skip-permissions \
         --output-format json \

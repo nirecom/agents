@@ -1,6 +1,6 @@
 # Part of tests/bin/TL3-worker-dispatch-ssh-transport.sh — sourced, not run.
-# Tests: bin/worker-dispatch/workers/commit-push/push.js, bin/worker-dispatch/spawn.js
-# Tags: worker-dispatch, commit-push, ssh-agent, canary, adversarial, real-environment, TL3, scope:common
+# Tests: bin/worker-dispatch/workers/commit-push/push.js, bin/worker-dispatch/spawn.js, bin/worker-dispatch.js
+# Tags: worker-dispatch, commit-push, ssh-agent, canary, adversarial, real-environment, TL3, scope:common, test-lang-exception:e2e
 # The hostile-repository fixture: an ssh:// remote whose transport is a
 # repo-local core.sshCommand wrapper, plus canary hooks on core.hooksPath —
 # both plantable by a compromised repo with no privilege, both executed by the

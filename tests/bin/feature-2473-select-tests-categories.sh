@@ -210,6 +210,11 @@ case_begin "target-repo-missing-required-keys-guides-migrate" "bin/select-tests.
 assert_guides_migrate "$T_NOSWITCH"
 case_end
 
+# #3333: which TL3 tests RUN_TL3=on adds.
+export TEST_FIXTURE_GROUP=feature-2473-select-tests-categories
+# shellcheck source=feature-2473-select-tests-categories/tl3-relevance-selection.sh
+source "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2473-select-tests-categories/tl3-relevance-selection.sh"
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"
 if [ "$FAIL" -gt 0 ]; then

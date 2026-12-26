@@ -137,7 +137,7 @@ ws_claude() {
         cd "$WS_REPO" &&
         unset CLAUDECODE &&
         AGENTS_MAIN_ROOT="$(native_path "$SCRIPT_CHECKOUT_ROOT")" \
-        tl3_claude --timeout 180 -- -p "$prompt" \
+        tl3_claude --timeout 180 --tools Read,Bash,AskUserQuestion -- -p "$prompt" \
             "$sid_flag" "$sid" \
             --dangerously-skip-permissions \
             --output-format text \
@@ -210,6 +210,7 @@ execute its procedure for this repository, with these adjustments:
 - WS-1 is already satisfied; do not re-evaluate it.
 - ${extra}
 - WORKTREE_BASE_DIR is already set in your shell environment; use its value.
+- Every rules/*.md file SKILL.md names is in \$AGENTS_MAIN_ROOT/rules/ (set in your shell environment); read it there and never search the disk for it.
 - Stop after WS-6. Do NOT perform WS-7, WS-8 or WS-9.
 Use the Bash tool for every command. Do not invent a task name or branch type.
 PROMPT_EOF

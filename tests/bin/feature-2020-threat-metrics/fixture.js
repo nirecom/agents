@@ -120,7 +120,7 @@ function env(sc, extra = {}) {
 }
 
 // metrics(sc, args, extra, ms) — bin/review-threat-metrics; {status, out, err, json}. An extra
-// value of undefined removes that variable (TL3 drops CLAUDE_BIN to reach the real claude).
+// value of undefined removes that variable (TL3 points CLAUDE_BIN at tests/lib/tl3-claude-bin.sh).
 function metrics(sc, args, extra = {}, ms = 120000) {
   const r = spawnSync("bash", [fwd(path.join(ROOT, "bin", "review-threat-metrics")), ...args],
     { cwd: sc.dir, env: env(sc, extra), encoding: "utf8", timeout: ms });

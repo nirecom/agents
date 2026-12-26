@@ -228,9 +228,8 @@ if [[ ${#stems[@]} -gt 0 ]]; then
   done < <(_list_tests)
 fi
 
-# RUN_TL3=on: append TL3-*.sh (real-environment tier) — but only when the diff could
-# plausibly break it. The append used to be unconditional, so a docs-only or empty diff pulled
-# in the whole expensive tier and any unrelated TL3 failure stopped run_tests dead (#1689).
+# RUN_TL3=on: append the TL3-* tests (real-environment tier) the diff could plausibly break:
+# none for a docs-only or empty diff (#1689), else those bin/lib/tl3-relevance.js picks (#3333).
 # The `changed` set from above is reused, so this applies equally to --auto and the positional
 # form rather than only to the new path.
 _tl3_wanted() {
@@ -248,14 +247,33 @@ _tl3_wanted() {
   esac
 }
 
+# Candidates travel repo-relative: Git Bash and node spell the same absolute path differently.
+_tl3_relevance_input() {
+  local path
+  while IFS= read -r path; do
+    [[ -n "${path}" ]] && printf 'diff\t%s\n' "${path}"
+  done <<< "${changed}"
+  printf 'candidate\t%s\n' "${tl3_candidates[@]}"
+}
+
 if [[ -x "${SCRIPT_CHECKOUT_ROOT}/bin/get-config-var" ]]; then
   if ! "${SCRIPT_CHECKOUT_ROOT}/bin/get-config-var" --is-off RUN_TL3 off 2>/dev/null; then
     if _tl3_wanted; then
       _load_registry
+      tl3_candidates=()
       while IFS= read -r tl3; do
         [[ -f "${tl3}" && "${tl3##*/}" == TL3-* ]] || continue
-        _emit_if_new "${tl3}"
+        tl3_candidates+=("${tl3#"${TARGET_ROOT}"/}")
       done < <(_list_tests)
+      if [[ ${#tl3_candidates[@]} -gt 0 ]]; then
+        if ! tl3_selected="$(_tl3_relevance_input | node "${SCRIPT_CHECKOUT_ROOT}/bin/lib/tl3-relevance.js" "${TARGET_ROOT}" 2>/dev/null)"; then
+          echo "[select-tests] bin/lib/tl3-relevance.js gave no answer; selecting every TL3 test." >&2
+          tl3_selected="$(printf '%s\n' "${tl3_candidates[@]}")"
+        fi
+        while IFS= read -r tl3; do
+          [[ -n "${tl3}" ]] && _emit_if_new "${TARGET_ROOT}/${tl3}"
+        done <<< "${tl3_selected}"
+      fi
     fi
   fi
 fi

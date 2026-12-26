@@ -104,7 +104,7 @@ use_rollback_registry
   unset JEV_HTTP_TIMEOUT_MS JEV_PENDING_TTL_MS
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 AGENTS_MAIN_ROOT="$REPO_N" JEV=on TYPESAFE_API_KEY="$SENTINEL_KEY" JEV_BASE_URL="$MOCK_URL" \
     TL3_RECORD_FILE="$(np "$RECORD")" \
-    tl3_claude --timeout 180 -- -p \
+    tl3_claude --timeout 180 --tools Agent,Read -- -p \
     "Use the Agent tool once with subagent_type complexity-judge and prompt 'classify this task', then stop." \
     --output-format json --session-id "$SESSION_UUID" --settings "$(np "$SETTINGS_FX")" \
     > "$FX/io/response.json" 2> "$FX/io/claude.err" )

@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests/skills/TL3-complexity-stage-routing-live-judge.sh
-# Tests: skills/_shared/judge-task-complexity.md, bin/workflow/derive-complexity-level, tests/hooks/feature-2099-complexity-stage-routing/_lib.sh
-# Tags: complexity, routing, judge, live-agent, prompt-injection, threshold, TL3, run-e2e, scope:common
+# Tests: skills/_shared/judge-task-complexity.md, bin/workflow/derive-complexity-level, tests/hooks/feature-2099-complexity-stage-routing/_lib.sh, bin/workflow/normalize-judge-signals, agents/complexity-judge.md
+# Tags: complexity, routing, judge, live-agent, prompt-injection, threshold, TL3, run-e2e, scope:common, test-lang-exception:e2e
 # Serial: spawns real `claude -p` live-agent judges (slow, rate-limited); its state dirs are already mktemp-unique
 # RUN_TL3-ON lane for #2099. The suite's live-agent cases (PI-5, JT-*) carry their
 # own in-function gate and SKIP on an ordinary run; `bin/select-tests.sh` picks this
@@ -109,7 +109,7 @@ else
     CJ_UUID="$(node -e 'process.stdout.write(require("crypto").randomUUID())')"
     cj_rc=0
     if [ "$cj_built" -eq 1 ]; then
-        ( cd "$CJ_PROJECT" && tl3_claude --agent-model complexity-judge -- -p --agent complexity-judge --session-id "$CJ_UUID" "$CJ_PROMPT" ) > "$CJ_RAW" 2> "$CJ_ERR" || cj_rc=$?
+        ( cd "$CJ_PROJECT" && tl3_claude --agent-model complexity-judge --tools Read,Glob,Grep -- -p --agent complexity-judge --session-id "$CJ_UUID" "$CJ_PROMPT" ) > "$CJ_RAW" 2> "$CJ_ERR" || cj_rc=$?
     fi
     if [ "$cj_built" -ne 1 ]; then
         fail "T-LIVE-CJ-1 — the judge's fixture project could not be built; nothing was launched"

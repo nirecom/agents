@@ -128,7 +128,7 @@ caseEnd();
 
 caseBegin("spike-byte-budget", "hooks/lib/qcd-kpi/inject.js");
 const LABELS = [["D-OIS", "in"], ["D-OIS", "out"], ["Q-XFD", "in"], ["Q-XFD", "out"], ["Q-CFR", null], ["Q-ROP", null], ["Q-ORC", null],
-  ["D-TTR", null], ["D-CLT", null], ["C-TCR", null], ["C-UWT", null], ["C-RTT", null], ["C-RTR", null]];
+  ["D-TTR", null], ["D-CLT", null], ["C-TCR", null], ["C-UWT", null], ["C-RTT", null], ["C-RTR", null], ["C-RCT", null]];
 const MAX_SPIKE = spikeOf(LABELS.map(([k, s], i) => pt(k, s, 123456.789 + i, i % 2 ? "down" : "up", i % 3 !== 0, 99999.99, -99999.99)), { data_short: 9999 });
 const MAX_ROWS = ["D-TTR", "D-CLT", "C-UWT", "C-RTT"].map((id) => F.ledgerRow({ kpi_id: id, unit: "h", value: 99999.9, baseline: 99999.9,
   measured_at: fresh, warn: PROMOTED, owner_pm: "pm-longowner0001" }));

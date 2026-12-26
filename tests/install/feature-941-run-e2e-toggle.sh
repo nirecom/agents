@@ -4,13 +4,6 @@
 # Serial: captures into the fixed paths /tmp/941-rev.out and /tmp/941-c2..c5.out, and re-runs the feature-644 phase5 suite
 # Tests for issue #941 — migrate RUN_TL3 from ad-hoc env var to .env-keyed toggle.
 
-# Test-first (TDD): the implementation has not yet been applied — these tests
-# are expected to FAIL initially (RED state). After implementation:
-#   1. .env.example gains a RUN_TL3 entry
-#   2. feature-robust-workflow.sh guard migrates to bin/get-config-var --is-off
-#   3. phase5-main-transcript-no-delegated-output.sh adds a RUN_TL3 guard
-# all six cases must PASS.
-
 # L3 gap (what this test does NOT catch):
 # - Actual claude -p invocation when RUN_TL3=on (requires real Anthropic API + billing)
 # - feature-robust-workflow.sh E1 block execution end-to-end (heavy test suite, not run here)
@@ -43,7 +36,7 @@ run_with_timeout() {
 # real execution skipped"), and we assert exit != 77 only when the FEATURE_644
 # and RUN_TL3 guards together let the script reach the claude check.
 STUB_DIR="$(mktemp -d 2>/dev/null || echo "/tmp/feature-941-stub-$$")"
-mkdir -p "$STUB_DIR"
+mkdir -p "$STUB_DIR/home"
 cat > "$STUB_DIR/claude" <<'STUB_EOF'
 #!/usr/bin/env bash
 # Stub claude — succeeds immediately so the guard-pass test sees a non-skip exit.
@@ -122,8 +115,10 @@ echo "=== Case 3: phase5 + RUN_TL3=on (guards pass) ==="
 if [ ! -f "$PHASE5_SCRIPT" ]; then
     fail "3. phase5 script not found"
 else
+    # The stub is launched through tl3_claude: its ledger row and transcript copy stay in temp, and the
+    # transcript is looked for in an empty home, because the real one takes seconds to search.
     set +e
-    PATH="$STUB_DIR:$PATH" FEATURE_644_PHASE=5 RUN_TL3=on \
+    HOME="$STUB_DIR/home" USERPROFILE="$STUB_DIR/home" CLAUDE_CONFIG_DIR="" TL3_LAUNCH_LEDGER="$STUB_DIR/ledger.jsonl" TL3_TRANSCRIPT_COPY_BASE="$STUB_DIR/copy" PATH="$STUB_DIR:$PATH" FEATURE_644_PHASE=5 RUN_TL3=on \
         run_with_timeout 60 bash "$PHASE5_SCRIPT" >/tmp/941-c3.out 2>&1
     rc=$?
     set -e

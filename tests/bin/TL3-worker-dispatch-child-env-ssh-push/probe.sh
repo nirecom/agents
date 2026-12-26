@@ -1,6 +1,6 @@
 # Part of tests/bin/TL3-worker-dispatch-child-env-ssh-push.sh — sourced, not run.
-# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js
-# Tags: worker-dispatch, child-env, ssh-agent, commit-push, real-environment, TL3, scope:common
+# Tests: bin/worker-dispatch/spawn.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/anchor.js
+# Tags: worker-dispatch, child-env, ssh-agent, commit-push, real-environment, TL3, scope:common, test-lang-exception:e2e
 # The node probe (two modes) plus the shell-side readers. `unit` calls the real
 # buildEnv() against the LIVE registry entries; `dispatch` runs the real
 # spawn.js run() with command `bash` and reports the child's own stdout, so the

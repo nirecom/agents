@@ -1,12 +1,13 @@
 # shellcheck shell=bash
-# tests/lib/tl3-claude.sh — tl3_claude, the one door a TL3 bash test launches `claude -p` through (#3243).
-# Source it after the test's fixture pins. Sourcing resolves the default model once through
-# tests/lib/tl3-claude.js (TL3_MODEL, default haiku) and logs `tl3-claude: model=<m> source=<s>` on stderr.
-# Usage: tl3_claude [--model <alias>] [--agent-model <name>] [--project-skill <name>]... [--timeout <secs>] -- <claude args...>
-# Runs `claude --model <m> [--setting-sources project] <args>` under bin/run-with-timeout.sh (default 180 s)
-# with the session / model env of the launching session removed. --project-skill copies the checkout's
-# skills/<name> into the cwd's .claude/skills first. A disallowed --model or a skill that cannot be
-# installed returns 2 unlaunched. Sets no shell options: the caller's stay as they are.
+# tests/lib/tl3-claude.sh — tl3_claude, the one door a TL3 bash test launches `claude -p` through (#3243, #3333).
+# Source it after the test's fixture pins: it resolves the default model once and logs it on stderr. Sets no shell options.
+# Usage: tl3_claude [--model <alias> | --agent-model <name>] [--timeout <secs>] [--pass-stdin] [what to add] -- <claude args...>
+# claude starts with no tool, MCP server, skill or CLAUDE.md. Add only what the test needs: --tools <list> (--allowedTools adds none),
+# --mcp-config <file>, --project-skill <name> (copies skills/<name> into the cwd, repeatable), --skills (no copy), --claude-md (project's).
+# tl3-claude.js records the launch before the start and copies the transcript after the end; claude runs under
+# bin/run-with-timeout.sh (default 180 s) with /dev/null as stdin unless --pass-stdin is given.
+# Returns 2 = not launched, 120 = the transcript copy failed (claude's own code is on stderr), else the code of
+# claude or of the timeout wrapper. A test that accepts a non-zero claude checks tl3_launch_failed <rc>.
 
 case "${BASH_SOURCE[0]}" in
   */*) _TL3_CLAUDE_LIB_DIR="${BASH_SOURCE[0]%/*}" ;;
@@ -18,7 +19,7 @@ if command -v cygpath >/dev/null 2>&1; then _TL3_CLAUDE_JS="$(cygpath -m "$_TL3_
 
 _tl3_claude_init() {
   local out line source=""
-  out="$(node "$_TL3_CLAUDE_JS" --print-model)" || return 1
+  out="$(node "$_TL3_CLAUDE_JS" --print-model </dev/null)" || return 1
   TL3_CLAUDE_DEFAULT_MODEL=""
   while IFS= read -r line; do
     line="${line%$'\r'}"
@@ -31,32 +32,42 @@ _tl3_claude_init() {
   printf 'tl3-claude: model=%s source=%s\n' "$TL3_CLAUDE_DEFAULT_MODEL" "$source" >&2
 }
 
+# tl3_launch_failed <rc> — true when the helper or the start itself failed, not claude.
+tl3_launch_failed() {
+  case "${1:-}" in 2 | 120 | 126 | 127) return 0 ;; *) return 1 ;; esac
+}
+
 tl3_claude() {
-  local model="$TL3_CLAUDE_DEFAULT_MODEL" secs=180 out a
-  local -a pre skills=()
+  local secs=180 pass_stdin="" out line sid="" rc=0
+  local -a opts=(--model "$TL3_CLAUDE_DEFAULT_MODEL") pre=() child_env=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --model) [ "$#" -ge 2 ] || return 2; model="$2"; shift 2 ;;
-      --agent-model)
-        [ "$#" -ge 2 ] || return 2
-        out="$(node "$_TL3_CLAUDE_JS" --agent-model "$2")" || return 2
-        model="${out#model=}"; model="${model%$'\r'}"; shift 2 ;;
-      --project-skill) [ "$#" -ge 2 ] || return 2; skills+=("$2"); shift 2 ;;
+      --model | --agent-model | --project-skill | --tools | --mcp-config) [ "$#" -ge 2 ] || return 2; opts+=("$1" "$2"); shift 2 ;;
+      --skills | --claude-md) opts+=("$1"); shift ;;
       --timeout) [[ "${2:-}" =~ ^[0-9]+$ ]] || return 2; secs="$2"; shift 2 ;;
+      --pass-stdin) pass_stdin=1; shift ;;
       --) shift; break ;;
       *) printf 'tl3_claude: unknown option %s (put claude args after --)\n' "$1" >&2; return 2 ;;
     esac
   done
-  node "$_TL3_CLAUDE_JS" --check-model "$model" || return 2
-  for a in ${skills[@]+"${skills[@]}"}; do
-    node "$_TL3_CLAUDE_JS" --install-project-skill "$a" "$(cygpath -m "$PWD" 2>/dev/null || printf '%s' "$PWD")" || return 2
-  done
-  pre=(--model "$model" --setting-sources project)
-  for a in "$@"; do
-    if [ "$a" = "--setting-sources" ]; then pre=(--model "$model"); fi
-  done
-  bash "$_TL3_CLAUDE_RWT" "$secs" env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_SUBAGENT_MODEL \
-    -u CLAUDE_CODE_SUBAGENT_MODEL_FORCE -u ANTHROPIC_MODEL claude "${pre[@]}" "$@"
+  out="$(node "$_TL3_CLAUDE_JS" --before-launch "${BASH_SOURCE[1]:-$0}" "${opts[@]}" -- "$@" </dev/null)" || return 2
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    case "$line" in
+      session=*) sid="${line#session=}" ;;
+      unset=*) child_env+=(-u "${line#unset=}") ;;
+      env=*) child_env+=("${line#env=}") ;;
+      arg=*) pre+=("${line#arg=}") ;;
+    esac
+  done <<<"$out"
+  [ -n "$sid" ] || return 2
+  set -- bash "$_TL3_CLAUDE_RWT" "$secs" env "${child_env[@]}" claude "${pre[@]}" "$@"
+  if [ -n "$pass_stdin" ]; then "$@" || rc=$?; else "$@" </dev/null || rc=$?; fi
+  if ! node "$_TL3_CLAUDE_JS" --after-launch "$sid" </dev/null; then
+    printf 'tl3_claude: claude itself exited %s\n' "$rc" >&2
+    return 120
+  fi
+  return "$rc"
 }
 
 _tl3_claude_init || return 1

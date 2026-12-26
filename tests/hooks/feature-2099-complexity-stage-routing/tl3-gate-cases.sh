@@ -25,22 +25,6 @@ d2099g_lane_skips_when_off() {
     assert_not_contains "GATE-2 ... without having run the suite behind the gate" "=== Results ===" "$out"
 }
 
-# GATE-3: being selectable is what makes the lane more than opt-in. bin/select-tests.sh
-# appends the expensive tier by the TL3- FILENAME PREFIX at any depth under tests/
-# (bin/select-tests.sh, TL3- selection) — the same expression is re-run here, so a
-# rename that drops the lane out of the tier fails. The lane lives in tests/skills/.
-d2099g_lane_is_selected() {
-    local found selector
-    found=$(find "$SCRIPT_CHECKOUT_ROOT/tests" -type f -name "TL3-*.sh" | grep -c "/$(basename "$D2099G_LANE")\$")
-    assert_eq "GATE-3 the lane matches the TL3 tier's own selection expression" "1" "$found"
-    selector=$(grep -c 'TL3-' "$SCRIPT_CHECKOUT_ROOT/bin/select-tests.sh" 2>/dev/null || echo 0)
-    if [ "$selector" -ge 1 ]; then
-        pass "GATE-4 bin/select-tests.sh still selects the tier by the TL3- name prefix"
-    else
-        fail "GATE-4 bin/select-tests.sh no longer selects by the 'TL3-' name prefix — the lane's wiring assumption is stale"
-    fi
-}
-
 # GATE-5..: the gate's own two branches, on the real case files. A harness with
 # no-op assertion helpers sources each live case file against an SCRIPT_CHECKOUT_ROOT that
 # carries no gate binary, so the first gate is closed by construction. The
@@ -163,9 +147,11 @@ d2099g_build_fake_lane() {
 
 D2099G_ALL_IDS="PI-5 JT-1 JT-2 JT-3 JT-4 JT-5 JT-6 JT-7 JT-8 JT-9 JT-10 JT-11 JT-12 JT-13 JT-14 E2E-1 E2E-2 E2E-3 E2E-4"
 
-# d2099g_run_fake_lane <fake>: the copied lane against its stubs, with a Claude config dir of its own.
+# d2099g_run_fake_lane <fake>: the copied lane against its stubs, with a Claude config dir, a launch
+# ledger and a transcript copy base of its own, so a stub launch never lands in the real records (#3333).
 d2099g_run_fake_lane() {
-    AGENTS_MAIN_ROOT="$ROOT_DECOY_DIR/main" CLAUDE_CONFIG_DIR="$(to_node_path "$1")/cfg" PATH="$1/path:$PATH" \
+    TL3_LAUNCH_LEDGER="$(to_node_path "$1")/launches.jsonl" TL3_TRANSCRIPT_COPY_BASE="$(to_node_path "$1")/transcripts" \
+        AGENTS_MAIN_ROOT="$ROOT_DECOY_DIR/main" CLAUDE_CONFIG_DIR="$(to_node_path "$1")/cfg" PATH="$1/path:$PATH" \
         run_with_timeout bash "$1/tests/skills/$(basename "$D2099G_LANE")" 2>&1
 }
 
@@ -229,79 +215,8 @@ d2099g_lane_runs_when_on() {
     assert_contains "GATE-14a ... naming the id that vanished" "JT-10 produced no PASS/FAIL line" "$out"
 }
 
-# GATE-3b: the lane must not just EXIST with the right prefix; bin/select-tests.sh
-# must actually EMIT it. Build a minimal fake SCRIPT_CHECKOUT_ROOT with a real git
-# repo (so git diff is usable), the TL3 lane, a stub get-config-var (RUN_TL3 on),
-# the real select-tests.sh + stem lib, and a minimal test-language-registry.sh
-# stub (avoids requiring node to load the full registry against a fake tree).
-d2099g_select_emits_lane() {
-    local fake lane_base out base rc wrap
-    fake="$TMPDIR_BASE/gate-select-emits"
-    lane_base="$(basename "$D2099G_LANE")"
-    rm -rf "$fake"
-    mkdir -p "$fake/bin/lib" "$fake/tests/skills" "$fake/tests/hooks" \
-             "$fake/tests/bin" "$fake/tests/agents" "$fake/tests/install" \
-             "$fake/tests/tests" "$fake/hooks/lib"
-
-    # Real git repo: initial commit (the merge-base), then add the lane and a
-    # hooks .js file so _tl3_wanted() sees a non-empty, non-docs-only diff.
-    harness_git_init "$fake"
-    printf 'initial\n' > "$fake/README.md"
-    git -C "$fake" -c user.name=test -c user.email=test@example.com add README.md
-    git -C "$fake" -c user.name=test -c user.email=test@example.com \
-        -c commit.gpgsign=false commit -q -m "initial" 2>/dev/null
-    base=$(git -C "$fake" rev-parse HEAD 2>/dev/null) || true
-    if [ -z "$base" ]; then
-        fail "GATE-3b could not initialize fake git tree for select-tests.sh exercise"
-        return
-    fi
-
-    printf 'changed\n' > "$fake/hooks/lib/stub.js"
-    cp "$D2099G_LANE" "$fake/tests/skills/$lane_base"
-    git -C "$fake" -c user.name=test -c user.email=test@example.com add .
-    git -C "$fake" -c user.name=test -c user.email=test@example.com \
-        -c commit.gpgsign=false commit -q -m "add lane" 2>/dev/null
-
-    # get-config-var stub: exit 1 = RUN_TL3 NOT off (so the TL3 block runs).
-    printf '#!/bin/bash\nexit 1\n' > "$fake/bin/get-config-var"
-    chmod +x "$fake/bin/get-config-var"
-
-    # Real select-tests.sh + stem lib + repo settings reader (#2473: the category dirs); the script
-    # resolves SCRIPT_CHECKOUT_ROOT from its own dirname, so it finds the stub get-config-var too.
-    cp "$SCRIPT_CHECKOUT_ROOT/bin/select-tests.sh" "$fake/bin/"
-    cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/select-tests-stem.sh" "$fake/bin/lib/"
-    if ! install_repo_settings "$fake" "$SCRIPT_CHECKOUT_ROOT"; then
-        fail "GATE-3b could not install the repo settings reader into the fake tree"
-        return
-    fi
-
-    # Stub test-language-registry.sh: tlr_load is a no-op; tlr_list_dir lists
-    # .sh files from the given dir directly (avoids running node against a fake tree).
-    {
-        printf 'tlr_load() { return 0; }\n'
-        printf 'tlr_list_dir() { local d="$1"; [ -d "$d" ] || return 0; find "$d" -maxdepth 1 -name "*.sh" -type f; }\n'
-    } > "$fake/bin/lib/test-language-registry.sh"
-
-    # Wrapper: cd into the fake tree so git diff resolves against the fake repo.
-    wrap="$TMPDIR_BASE/run-select-emits.sh"
-    printf '#!/bin/bash\ncd "%s" && exec bash "%s/bin/select-tests.sh" "$@"\n' "$fake" "$fake" > "$wrap"
-    chmod +x "$wrap"
-
-    rc=0
-    out=$(run_with_timeout bash "$wrap" "$base" 2>&1) || rc=$?
-    if printf '%s\n' "$out" | grep -qF "$lane_base"; then
-        pass "GATE-3b bin/select-tests.sh emits the TL3 lane in its output when RUN_TL3 is on"
-    else
-        fail "GATE-3b bin/select-tests.sh does not emit the TL3 lane (rc=$rc) — a TL3 rename would silently break tier selection"
-    fi
-}
-
 case_begin "lane-skips-when-off" "tests/skills/TL3-complexity-stage-routing-live-judge.sh"
 d2099g_lane_skips_when_off
-case_end
-
-case_begin "lane-is-selected" "tests/skills/TL3-complexity-stage-routing-live-judge.sh"
-d2099g_lane_is_selected
 case_end
 
 case_begin "gate-branches" "tests/hooks/feature-2099-complexity-stage-routing/_lib.sh"
@@ -316,6 +231,5 @@ case_begin "lane-requires-the-agent-record" "tests/skills/TL3-complexity-stage-r
 d2099g_lane_requires_the_agent_record
 case_end
 
-case_begin "select-emits-lane" "bin/select-tests.sh"
-d2099g_select_emits_lane
-case_end
+# GATE-3, 3b and 4: which diffs make bin/select-tests.sh pick the lane.
+. "$(dirname "${BASH_SOURCE[0]}")/tl3-selection-cases.sh"

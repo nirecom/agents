@@ -1,12 +1,10 @@
 "use strict";
 // Tests: tests/lib/tl3-launch-scan.js
 // Tags: TL2, tl3-support, model-routing, static-guard, launcher, node-test, scope:common, test-lang-exception:text-only
-// Static guard (#3243 S6): every TL3 test launches `claude -p` through tl3_claude / spawnTl3 /
-// spawnSyncTl3, so its model is pinned. Part (i) checks the detection rules of tests/lib/tl3-launch-scan.js
-// on fixture text — the six launch shapes, argument order, multi-line arrays, the non-launches (messages,
-// comments, --version probes, tl3_claude) and the four tl3-claude-direct marker combinations in bash and
-// JS. Part (ii) runs `--violations` over the real tree and expects nothing; it reads files only, so it
-// does not depend on RUN_TL3.
+// Static guard (#3243 S6, #3333): every test launches `claude -p` through tl3_claude / spawnTl3 /
+// spawnSyncTl3; a direct launch is a violation and no marker permits it. Part (i) checks the detection
+// rules of tests/lib/tl3-launch-scan.js on fixture text and fixture trees. Part (ii) runs `--violations`
+// over the real tree and expects nothing; it reads files only, so it does not depend on RUN_TL3.
 // TL3 gap: a launch built at run time (a command assembled in a variable) is invisible to a text scan;
 // the RUN_TL3 run of TL3-harness-claude-model-pin.sh checks the model the helper really starts.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
@@ -37,9 +35,17 @@ function launchLines(text, kind) {
 function violationLines(text, kind) {
   return scan().violationsOf(text, kind);
 }
-function cli(args) {
-  const r = spawnSync(process.execPath, [SCAN, ...args], { cwd: TMP, encoding: "utf8", timeout: 60000 });
+function cli(args, nodeArgs = []) {
+  const r = spawnSync(process.execPath, [...nodeArgs, SCAN, ...args], { cwd: TMP, encoding: "utf8", timeout: 60000 });
   return { rc: r.status, out: r.stdout || "", err: r.stderr || "" };
+}
+const outLines = (r) => r.out.split(/\r?\n/).filter(Boolean).sort();
+function writeTree(root, files) {
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), body);
+  }
+  return root;
 }
 
 // Part (i) ------------------------------------------------------------------
@@ -89,56 +95,52 @@ test("JS: a --version probe, spawnTl3 and a string mention are not launches", ()
     'spawnTl3(["-p", x]);', 'const msg = "spawnSync(claude, -p) failed";', '// spawnSync("claude", ["-p"])'].join("\n");
   assert.deepStrictEqual(launchLines(js, "js"), []);
 });
+test("bash: prose about claude -p inside a heredoc is not a launch, and the command after it still is", () => {
+  const sh = ["cat > \"$NOTE\" <<'EOF'", "claude -p hi", "Don't run claude -p here; it isn't pinned.", "EOF",
+    "claude --version", "claude -p hi"].join("\n");
+  assert.deepStrictEqual(launchLines(sh, "sh"), [6]);
+});
 caseEnd();
 
-caseBegin("marker-needs-a-model-and-a-model-needs-the-marker", "tests/lib/tl3-launch-scan.js");
-test("bash: the four marker / model combinations", () => {
-  assert.deepStrictEqual(violationLines("run_with_timeout 180 claude --model haiku -p hi", "sh"), [1], "model without marker");
-  assert.deepStrictEqual(violationLines("# tl3-claude-direct: probes the CLI itself\nrun_with_timeout 180 claude -p hi", "sh"), [2],
-    "marker without model");
-  assert.deepStrictEqual(violationLines("# tl3-claude-direct: probes the CLI itself\nrun_with_timeout 180 claude --model haiku -p hi", "sh"), [],
-    "marker + --model");
-  assert.deepStrictEqual(violationLines("run_with_timeout 180 env ANTHROPIC_MODEL=haiku claude -p hi # tl3-claude-direct: env form", "sh"), [],
-    "marker + ANTHROPIC_MODEL=");
-});
-test("bash: a marker two lines above does not cover the launch", () => {
-  assert.deepStrictEqual(violationLines("# tl3-claude-direct: too far\n\nclaude --model haiku -p hi", "sh"), [3]);
-});
-test("JS: the four marker / model combinations", () => {
-  assert.deepStrictEqual(violationLines('spawnSync("claude", ["--model", "haiku", "-p"]);', "js"), [1], "model without marker");
-  assert.deepStrictEqual(violationLines('// tl3-claude-direct: reason\nspawnSync("claude", ["-p", x]);', "js"), [2], "marker without model");
-  assert.deepStrictEqual(violationLines('// tl3-claude-direct: reason\nspawnSync("claude", ["--model", "haiku", "-p", x]);', "js"), [],
-    "marker + --model");
-  assert.deepStrictEqual(violationLines('// tl3-claude-direct: reason\nspawnSync("claude", ["-p", x], { env: { ...process.env, ANTHROPIC_MODEL: "haiku" } });', "js"), [],
-    "marker + ANTHROPIC_MODEL");
-});
-test("a marker without a reason does not count, in both languages", () => {
-  assert.deepStrictEqual(violationLines("# tl3-claude-direct:\nrun_with_timeout 180 claude --model haiku -p hi", "sh"), [2]);
-  assert.deepStrictEqual(violationLines("# tl3-claude-direct:   \nclaude --model haiku -p hi", "sh"), [2]);
-  assert.deepStrictEqual(violationLines('// tl3-claude-direct:\nspawnSync("claude", ["--model", "haiku", "-p", x]);', "js"), [2]);
-});
-test("bash: a leading ANTHROPIC_MODEL= assignment with a reasoned marker is a pinned launch", () => {
-  assert.deepStrictEqual(violationLines("# tl3-claude-direct: env prefix form\nANTHROPIC_MODEL=haiku claude -p hi", "sh"), []);
-  assert.deepStrictEqual(violationLines("ANTHROPIC_MODEL=haiku claude -p hi", "sh"), [1], "prefix without marker");
-});
-test("bash: the second launch on one line is checked too", () => {
+caseBegin("a-quote-inside-a-regex-literal-does-not-flip-the-scan", "tests/lib/tl3-launch-scan.js");
+const LAUNCH = 'const r = spawnSync("claude", ["-p", x]);';
+const QUOTED = "const m = 'spawnSync(\"claude\", [\"-p\"])';";
+test("JS: a launch after a regex holding a quote is found, and a quoted mention after it is not", () => {
   const cases = [
-    ["# tl3-claude-direct: r\nclaude --model haiku -p a; claude -p b", [2], "pinned then unpinned"],
-    ["# tl3-claude-direct: r\nclaude -p a; claude --model haiku -p b", [2], "unpinned then pinned"],
-    ["# tl3-claude-direct: r\nclaude --model haiku -p a; claude --model haiku -p b", [], "both pinned"],
+    { name: "the feature-3166 shape", line: 'const e = (h) => /hooks\\/pre-bash-repo-ignore\\.js"/.test(String(h.command || ""));' },
+    { name: "a double quote alone", line: 'x.replace(/"/g, "");' },
+    { name: "a single quote", line: "x.split(/'/);" },
+    { name: "a backtick", line: "const re = /`/;" },
+    { name: "a slash and a quote in a character class", line: 'const re = /[/"]/;' },
+    { name: "a regex after return", line: 'function f(s) { return /"/.test(s); }' },
+    { name: "a division is not a regex", line: 'const q = a / b; const s = "x / y";' },
   ];
-  for (const [text, want, label] of cases) assert.deepStrictEqual(violationLines(text, "sh"), want, label);
-  assert.deepStrictEqual(launchLines("claude --model haiku -p a; claude -p b", "sh"), [1, 1]);
+  for (const { name, line } of cases) {
+    assert.deepStrictEqual(launchLines(`${line}\n${LAUNCH}`, "js"), [2], `${name}: the launch is found`);
+    assert.deepStrictEqual(launchLines(`${line}\n${QUOTED}`, "js"), [], `${name}: the mention is not a launch`);
+  }
 });
-test("an empty, undefined or null ANTHROPIC_MODEL pins nothing", () => {
+caseEnd();
+
+caseBegin("no-marker-or-model-permits-a-direct-launch", "tests/lib/tl3-launch-scan.js");
+test("a direct launch is a violation with the retired tl3-claude-direct marker, a model, both or neither", () => {
   const cases = [
-    ['// tl3-claude-direct: r\nspawnSync("claude", ["-p", x], { env: { ANTHROPIC_MODEL: undefined } });', "js"],
-    ['// tl3-claude-direct: r\nspawnSync("claude", ["-p", x], { env: { ANTHROPIC_MODEL: null } });', "js"],
-    ['// tl3-claude-direct: r\nspawnSync("claude", ["-p", x], { env: { ANTHROPIC_MODEL: "" } });', "js"],
-    ["# tl3-claude-direct: r\nANTHROPIC_MODEL= claude -p hi", "sh"],
-    ["# tl3-claude-direct: r\nANTHROPIC_MODEL=\"\" claude -p hi", "sh"],
+    { name: "sh, plain", kind: "sh", text: '"$TIMEOUT" 180 claude -p hi', want: [1] },
+    { name: "sh, model", kind: "sh", text: "run_with_timeout 180 claude --model haiku -p hi", want: [1] },
+    { name: "sh, marker", kind: "sh", text: "# tl3-claude-direct: probes the CLI\nclaude -p hi", want: [2] },
+    { name: "sh, marker and model", kind: "sh", text: "# tl3-claude-direct: probes the CLI\nclaude --model haiku -p hi", want: [2] },
+    { name: "sh, marker on the same line and env model", kind: "sh", text: "env ANTHROPIC_MODEL=haiku claude -p hi # tl3-claude-direct: env form", want: [1] },
+    { name: "sh, two launches on one line", kind: "sh", text: "# tl3-claude-direct: r\nclaude --model haiku -p a; claude --model haiku -p b", want: [2] },
+    { name: "js, plain", kind: "js", text: 'spawnSync("claude", ["-p", x]);', want: [1] },
+    { name: "js, model", kind: "js", text: 'spawnSync("claude", ["--model", "haiku", "-p"]);', want: [1] },
+    { name: "js, marker", kind: "js", text: '// tl3-claude-direct: r\nspawnSync("claude", ["-p", x]);', want: [2] },
+    { name: "js, marker and model", kind: "js", text: '// tl3-claude-direct: r\nspawnSync("claude", ["--model", "haiku", "-p", x]);', want: [2] },
+    { name: "js, marker and env model", kind: "js",
+      text: '// tl3-claude-direct: r\nspawnSync("claude", ["-p", x], { env: { ...process.env, ANTHROPIC_MODEL: "haiku" } });', want: [2] },
+    { name: "sh, through the helper", kind: "sh", text: "tl3_claude --model haiku -- -p hi", want: [] },
+    { name: "js, through the helper", kind: "js", text: 'spawnSyncTl3(["-p", x], { encoding: "utf8" });', want: [] },
   ];
-  for (const [text, kind] of cases) assert.deepStrictEqual(violationLines(text, kind), [2], text);
+  for (const { name, kind, text, want } of cases) assert.deepStrictEqual(violationLines(text, kind), want, name);
 });
 test("JS: a launch written inside a string literal is not a launch", () => {
   const cases = [
@@ -149,38 +151,43 @@ test("JS: a launch written inside a string literal is not a launch", () => {
   for (const js of cases) assert.deepStrictEqual(launchLines(js, "js"), [], js);
   assert.deepStrictEqual(launchLines('log("x"); spawnSync("claude", ["-p", x]);', "js"), [1], "a launch after a string still counts");
 });
-test("an unmarked plain launch is a violation in both languages", () => {
-  assert.deepStrictEqual(violationLines('"$TIMEOUT" 180 claude -p hi', "sh"), [1]);
-  assert.deepStrictEqual(violationLines('spawnSync("claude", ["-p", x]);', "js"), [1]);
-});
 caseEnd();
 
 caseBegin("scan-range-and-entry-mapping", "tests/lib/tl3-launch-scan.js");
-test("tl3Files takes TL3- segments under tests/ (sh and js), not tests/lib, not other names", () => {
-  const root = path.join(TMP, "range");
-  const files = {
+test("--violations covers every sh and js test, TL3 or not, except tests/lib and tests/_archive", () => {
+  const root = writeTree(path.join(TMP, "range"), {
     "tests/hooks/TL3-a.sh": 'run_with_timeout 180 claude -p hi\n',
     "tests/hooks/TL3-b.js": 'spawnSync("claude", ["-p", x]);\n',
     "tests/x/TL3-foo/main.sh": 'bash "$RUN_TO" 180 claude -p hi\n',
     "tests/x/TL3-foo/helpers.sh": 'tl3_claude -- -p hi\n',
     "tests/x/TL3-foo.sh": '. "$(dirname "$0")/TL3-foo/main.sh"\n',
     "tests/lib/TL3-lib.sh": 'claude -p hi\n',
+    "tests/_archive/hooks/TL3-old.sh": 'claude -p hi\n',
     "tests/hooks/feature-1-claude.sh": 'claude -p hi\n',
+    "tests/hooks/feature-2-group/part.js": 'spawnSync("claude", ["-p", x]);\n',
+    "tests/hooks/feature-3-version.sh": 'claude --version\n',
     "tests/hooks/TL3-c.md": 'claude -p hi\n',
     "bin/TL3-tool.sh": 'claude -p hi\n',
-  };
-  for (const [rel, body] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
-    fs.writeFileSync(path.join(root, rel), body);
-  }
-  const got = scan().tl3Files(root).map((p) => p.split(path.sep).join("/")).sort();
-  assert.deepStrictEqual(got, ["tests/hooks/TL3-a.sh", "tests/hooks/TL3-b.js", "tests/x/TL3-foo.sh",
-    "tests/x/TL3-foo/helpers.sh", "tests/x/TL3-foo/main.sh"]);
+  });
   const v = cli(["--violations", root]);
-  assert.deepStrictEqual(v.out.trim().split(/\r?\n/).sort(),
-    ["tests/hooks/TL3-a.sh:1", "tests/hooks/TL3-b.js:1", "tests/x/TL3-foo/main.sh:1"], `stderr: ${v.err}`);
+  assert.deepStrictEqual(outLines(v), ["tests/hooks/TL3-a.sh:1", "tests/hooks/TL3-b.js:1", "tests/hooks/feature-1-claude.sh:1",
+    "tests/hooks/feature-2-group/part.js:1", "tests/x/TL3-foo/main.sh:1"], `stderr: ${v.err}`);
   const e = cli(["--entries", root]);
-  assert.deepStrictEqual(e.out.trim().split(/\r?\n/).sort(), ["tests/hooks/TL3-a.sh", "tests/hooks/TL3-b.js", "tests/x/TL3-foo.sh"]);
+  assert.deepStrictEqual(outLines(e).filter((l) => l.includes("/TL3-")),
+    ["tests/hooks/TL3-a.sh", "tests/hooks/TL3-b.js", "tests/x/TL3-foo.sh"], `stderr: ${e.err}`);
+});
+test("a test file that cannot be read is listed as a violation, and the rest of the tree is still scanned", () => {
+  const root = writeTree(path.join(TMP, "unreadable"), {
+    "tests/hooks/feature-1-locked.sh": "echo hi\n",
+    "tests/hooks/feature-2-open.sh": "claude -p hi\n",
+  });
+  const preload = path.join(TMP, "deny-read.js");
+  fs.writeFileSync(preload, ['"use strict";', 'const fs = require("node:fs");', "const real = fs.readFileSync;",
+    "fs.readFileSync = function (p, ...rest) {", '  if (!String(p).includes("feature-1-locked")) return real.call(this, p, ...rest);',
+    '  throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });', "};"].join("\n"));
+  const lines = outLines(cli(["--violations", root], ["--require", preload]));
+  assert.ok(lines.some((l) => l.startsWith("tests/hooks/feature-1-locked.sh")), `the unreadable file is listed: ${lines}`);
+  assert.ok(lines.includes("tests/hooks/feature-2-open.sh:1"), `the readable violation is listed: ${lines}`);
 });
 test("entryOf maps a file inside a TL3- directory to the sibling entry file", () => {
   assert.strictEqual(scan().entryOf("tests/x/TL3-foo/main.sh"), "tests/x/TL3-foo.sh");
@@ -192,10 +199,10 @@ caseEnd();
 
 // Part (ii) -----------------------------------------------------------------
 
-caseBegin("real-tree-has-no-unpinned-tl3-launch", "tests/lib/tl3-launch-scan.js");
+caseBegin("real-tree-has-no-direct-launch","tests/lib/tl3-launch-scan.js");
 test("--violations over this checkout prints nothing", () => {
   const r = cli(["--violations", ROOT]);
   assert.strictEqual(r.rc, 0, `scan failed: ${r.err}`);
-  assert.strictEqual(r.out.trim(), "", `unpinned TL3 launches (migrate to tl3_claude / spawnTl3 / spawnSyncTl3):\n${r.out}`);
+  assert.strictEqual(r.out.trim(), "", `direct launches (migrate to tl3_claude / spawnTl3 / spawnSyncTl3):\n${r.out}`);
 });
 caseEnd();

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/TL3-worker-dispatch-doc-append-compose.sh
-# Tests: bin/worker-dispatch/workers/doc-append.js, bin/compose-doc-append-entry, bin/worker-dispatch/spawn.js
-# Tags: worker-dispatch, doc-append, compose, gh-cli, gh-token, github-token, auth-resolution, real-environment, TL3, scope:common
+# Tests: bin/worker-dispatch/workers/doc-append.js, bin/compose-doc-append-entry, bin/worker-dispatch/spawn.js, bin/worker-dispatch.js
+# Tags: worker-dispatch, doc-append, compose, gh-cli, gh-token, github-token, auth-resolution, real-environment, TL3, scope:common, test-lang-exception:e2e
 # The real dispatcher -> real doc-append worker -> real bin/compose-doc-append-entry
 # -> real `gh repo view` / `gh api` network reads, authenticated ONLY by the env
 # token #1744 added to the entry. The sibling child-env-gh-doc-append.sh

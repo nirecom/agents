@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/TL3-worker-dispatch-mixed-language-run.sh
-# Tests: bin/worker-dispatch/workers/test-runner.js, bin/worker-dispatch/emit.js, bin/worker-dispatch/registry.js, tests/run-all.sh
-# Tags: worker-dispatch, test-runner, test-language-registry, pester, node-test, unrunnable, real-environment, TL3, scope:common
+# Tests: bin/worker-dispatch/workers/test-runner.js, bin/worker-dispatch/emit.js, bin/worker-dispatch/registry.js, tests/run-all.sh, bin/worker-dispatch.js
+# Tags: worker-dispatch, test-runner, test-language-registry, pester, node-test, unrunnable, real-environment, TL3, scope:common, test-lang-exception:e2e
 #
 # TL3: the real dispatcher drives the real tests/run-all.sh over one bash + Pester +
 # node:test selection through real bash/pwsh/node under the allowlisted child env —

@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
+# Tests: skills/issue-close-stage/scripts/run-stage-chain.sh
+# Tags: worker-dispatch, issue-close-stage, kv-parsing, no-eval, stub-seam, table-driven, TL2, scope:issue-specific
 # tests/feature-1673-issue-close-stage-lib/make-chain-fixture.sh <fixture-root>
-#
-# Builds the fixture AGENTS_MAIN_ROOT and the PATH `gh` stub that the real
-# skills/issue-close-stage/scripts/run-stage-chain.sh needs in order to run
-# offline. Extracted from the test file only to keep it under the 300-line WARN.
-#
-# Produces:
-#   <root>/fake-checkout/bin/github-issues/issue-close-stage-triage.sh
-#   <root>/fake-checkout/bin/issue-close-gate.sh
-#   <root>/fake-checkout/bin/github-issues/parent-body-update.sh
-#   <root>/ghbin/gh
-#
-# Behaviour is steered by env vars read at call time:
-#   STUB_ACTION (default proceed)  STUB_STEPS (default B,D,F,G)
-#   STUB_GATE_RC (default 0)       STUB_GH_API_RC (default 0)
+# Builds <root>/fake-checkout (triage, gate, parent-body stubs) and <root>/ghbin/gh so the
+# real run-stage-chain.sh runs offline. Call-time env: STUB_ACTION, STUB_STEPS, STUB_GATE_RC,
+# STUB_GH_API_RC, STUB_GH_API_OUT (`gh api` stdout, no newline), STUB_GH_API_LOG (argv file).
 set -eu
 
 ROOT="${1:?fixture root required}"
@@ -44,7 +35,11 @@ case "$1" in
             exit 0
         fi
         ;;
-    api) exit "${STUB_GH_API_RC:-0}" ;;
+    api)
+        if [ -n "${STUB_GH_API_LOG:-}" ]; then echo "$*" >> "$STUB_GH_API_LOG"; fi
+        printf '%s' "${STUB_GH_API_OUT:-}"
+        exit "${STUB_GH_API_RC:-0}"
+        ;;
 esac
 exit 0
 EOS

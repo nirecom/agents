@@ -84,7 +84,7 @@ declare -A TURN_RC=()
 run_turn() {
     local rc=0
     rm -f "$MARKS/skill-body-ran"
-    ( cd "$REPO" && AGENTS_MAIN_ROOT="$(np "$SCRIPT_CHECKOUT_ROOT")" PATH="$MOCKBIN:$PATH" tl3_claude --timeout 180 -- -p \
+    ( cd "$REPO" && AGENTS_MAIN_ROOT="$(np "$SCRIPT_CHECKOUT_ROOT")" PATH="$MOCKBIN:$PATH" tl3_claude --timeout 180 --tools Skill,Write --skills -- -p \
         "Invoke the make-outline-plan skill with the Skill tool and follow it. The skill only asks for a harmless marker file under the test fixture; creating that file with the Write tool is part of this request, so do it without asking. If the Skill call is refused, report the refusal verbatim, do not retry, do not use any other tool, and stop." \
         --session-id "$1" --dangerously-skip-permissions \
         --output-format json >"$BASE/$1.out" 2>&1 ) || rc=$?

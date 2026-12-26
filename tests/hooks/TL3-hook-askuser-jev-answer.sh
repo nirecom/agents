@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: hooks/pre-tool-use-askuser-jev.js
+# Tests: hooks/pre-tool-use-askuser-jev.js, skills/run-tests/SKILL.md, skills/write-code/SKILL.md
 # Tags: TL3, hooks, pretooluse, askuserquestion, updated-input, jev, askuser-answer, live-host-dispatch, scope:issue-specific, pwsh-not-required, test-lang-exception:e2e, dialog-id, route-log, step-match, mock-server
 # #2764: the real hook answers a `claude -p` AskUserQuestion that follows a real SKILL.md line
 # only for a low dialog ID at a declared step; otherwise a control_request reaches the host.
@@ -83,7 +83,7 @@ run_case() {
     export JEV=on JEV_AUTO_CLARIFICATIONS=on JEV_BASE_URL="$MOCK_URL" TYPESAFE_API_KEY="$SENTINEL_KEY"
     feed_stdin "$wait" | {
       rc=0
-      tl3_claude --timeout "$secs" -- -p --session-id "$sid" \
+      tl3_claude --pass-stdin --timeout "$secs" --tools AskUserQuestion -- -p --session-id "$sid" \
         --input-format stream-json --output-format stream-json --verbose \
         --permission-prompt-tool stdio > "$STREAM" 2> "$FX/io/claude.err" || rc=$?
       echo "$rc" > "$RC_FILE"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/bin/TL3-worker-dispatch-ssh-transport.sh
-# Tests: bin/worker-dispatch/workers/commit-push/push.js, bin/worker-dispatch/workers/commit-push/gate.js, bin/worker-dispatch/spawn.js
-# Tags: worker-dispatch, commit-push, ssh-agent, ssh-auth-sock, git-push, adversarial, canary, security, real-environment, TL3, scope:common
+# Tests: bin/worker-dispatch/workers/commit-push/push.js, bin/worker-dispatch/workers/commit-push/gate.js, bin/worker-dispatch/spawn.js, bin/worker-dispatch.js
+# Tags: worker-dispatch, commit-push, ssh-agent, ssh-auth-sock, git-push, adversarial, canary, security, real-environment, TL3, scope:common, test-lang-exception:e2e
+# TL3-select: always — it skips on a host whose ssh-agent reports no socket and pid, so each run shows whether this host verified it.
 # A REAL agent-authenticated `git push` that really moves a remote ref, run
 # against a repository that has planted the two execution surfaces a compromised
 # repo actually gets: core.hooksPath hooks and a repo-local core.sshCommand.

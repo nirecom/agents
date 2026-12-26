@@ -27,11 +27,14 @@ The store, the spike file and the HTML live in the log directory, never in the r
 | Q-ORC | Merges that left a concern open | the previous day: the concern-ledger holds current state only |
 | D-TTR, D-CLT, C-TCR | Median of the items that ended that day | repository start |
 | C-UWT, C-RTT, C-RTR | Median or rate of the sessions that ended that local day | the oldest remaining transcript or workflow state |
+| C-RCT | Share over the messages of that local day, so a session over midnight is split between its days | the day after the launch ledger's oldest row, the first day it covers whole |
 | `PR.merged` | Merged PR numbers and titles, shown as notes and never judged | repository start |
 
 A count series is zero on a day with nothing to count; a median or rate series has no value that day.
 Q-CFR and Q-ROP count on the day the event happened, so a later event never changes a past value.
 A number that cannot be recovered is stored as `unrestorable` rather than estimated.
+Without a launch ledger every past day of C-RCT is `unrestorable`; a launch ledger that exists but cannot be read fails the range instead, so the next run retries it.
+A day of C-RCT carries no session counts; [the weekly row](../qcd-kpi.md#c-rct) does, and its known gap holds for the daily values too.
 
 ## Store
 

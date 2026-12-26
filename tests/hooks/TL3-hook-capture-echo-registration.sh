@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests: hooks/block-capture-echo.js, settings.json
-# Tags: capture-echo-guard, pre-tool-use, hook, hook-registration, security, TL3, run-e2e, scope:issue-specific
+# Tests: hooks/block-capture-echo.js, settings.json, hooks/merged-allow-deny.js
+# Tags: capture-echo-guard, pre-tool-use, hook, hook-registration, security, TL3, run-e2e, scope:issue-specific, test-lang-exception:e2e
 # Real-wiring seam test for block-capture-echo.js (PreToolUse). The sibling TL2 files
 # assert the classifier verdict and the process contract; both still pass if the hook
 # is registered on the wrong event, under a matcher that misses Bash, or if the
@@ -95,7 +95,7 @@ run_turn() {
       PATH="$MOCKBIN:$PATH" \
       WORKFLOW_STATE_DIR="$WFDIR" \
       WORKFLOW_PLANS_DIR="$PLANSDIR" \
-      tl3_claude --timeout 180 -- -p "$2" \
+      tl3_claude --timeout 180 --tools Bash -- -p "$2" \
         --session-id "$1" \
         --dangerously-skip-permissions \
         --output-format json \

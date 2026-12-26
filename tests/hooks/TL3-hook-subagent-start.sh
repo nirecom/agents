@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests: hooks/subagent-start.js
 # Tags: subagent-start, hook, TL3, run-e2e, scope:permanent, scope:issue-specific
-#
+# TL3-select: always — it can only skip, because the hook leaves no observable side effect, so each run lists the unverified hook as a SKIP.
 # Issue #943 — per-hook seam TL3 test: subagent-start.js (SubagentStart). TL3 GAP ONLY.
 # TL3 gap: the hook injects additionalContext into a spawned sub-agent but leaves
 # no observable side-effect file; the only signal is the sub-agent's output

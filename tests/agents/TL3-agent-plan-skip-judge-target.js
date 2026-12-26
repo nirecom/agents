@@ -1,5 +1,5 @@
 "use strict";
-// Tests: agents/plan-skip-judge.md, hooks/lib/jev/two-stage/jev-input.js
+// Tests: agents/plan-skip-judge.md, hooks/lib/jev/two-stage/jev-input.js, skills/_shared/judge-plan-skip.md, bin/workflow/lib/jev-skip-adapter/answer.js
 // Tags: TL3, claude-e2e, agents, jev, plan-skip-judge, judgment-header, answer-file, test-lang-exception:e2e, scope:issue-specific, pwsh-not-required
 // A real plan-skip-judge answers the checklist the Jev input header's `target` names. Fixture: the
 // shape of ticket 14060103a3801e1e (outline-skip, stage complexity, intent only), built by the
@@ -15,8 +15,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { randomUUID } = require("node:crypto");
 const { after, test } = require("node:test");
+const { spawnSyncTl3 } = require("../lib/tl3-claude");
 
 const REPO = path.resolve(__dirname, "..", "..");
 const SID = "14060103-0000-4000-8000-000000002985";
@@ -87,9 +87,9 @@ test("tl3: plan-skip-judge answers the outline checklist the header names", { sk
   ].join("\n");
   const env = Object.assign({}, process.env);
   for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "NODE_OPTIONS"]) delete env[k];
-  const r = spawnSync("claude", ["-p", prompt, "--system-prompt", agentBody(), "--model", "sonnet",
-    "--allowedTools", "Read", "--setting-sources", "project", "--session-id", randomUUID(),
-    "--output-format", "json", "--max-turns", "8"], { cwd, env, encoding: "utf8", timeout: 180000 });
+  const r = spawnSyncTl3(["-p", prompt, "--system-prompt", agentBody(), "--allowedTools", "Read",
+    "--output-format", "json", "--max-turns", "8"],
+  { model: "sonnet", tools: "Read", cwd, env, encoding: "utf8", timeoutMs: 180000 });
   const show = `rc=${r.status} error=${r.error && r.error.code} out=${String(r.stdout).slice(0, 1500)} err=${String(r.stderr).slice(0, 600)}`;
   let result;
   try { result = JSON.parse(String(r.stdout)).result; } catch (_e) { assert.fail(`claude -p gave a JSON result: ${show}`); }

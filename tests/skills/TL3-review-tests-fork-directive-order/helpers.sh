@@ -44,16 +44,16 @@ rfdo_build_repo() {
 }
 
 # rfdo_run_claude <repo-dir> <session-id> <prompt> <out-file> -- one claude -p run.
-# Echoes the exit code; stdout (the JSON transcript) lands in <out-file>.
+# Echoes the exit code; stdout (the stream-json events, which carry every tool_use) lands in <out-file>.
 rfdo_run_claude() {
     local repo="$1" sid="$2" prompt="$3" out="$4" rc=0
     (
         cd "$repo" || exit 90
         unset CLAUDECODE
-        tl3_claude --timeout 180 -- -p "$prompt" \
+        tl3_claude --timeout 180 --tools Read,Bash -- -p "$prompt" \
             --session-id "$sid" \
             --dangerously-skip-permissions \
-            --output-format json \
+            --output-format stream-json --verbose \
             > "$out" 2>/dev/null
     ) || rc=$?
     echo "$rc"
