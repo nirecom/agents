@@ -28,7 +28,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Related**: [architecture/claude-code/workflow.md](../architecture/claude-code/workflow.md)
 
 ### detail plan
-- **Definition**: The file-level implementation plan made from the approved approach; produced by `/make-detail-plan` after outline.
+- **Definition**: The file-level implementation plan made from the approved approach; produced by `/make-detail-plan` after outline. The workflow step that produces it goes by the same name.
 - **Short forms**: `detail`
 - **Related**: [skills/make-detail-plan/SKILL.md](../../skills/make-detail-plan/SKILL.md)
 
@@ -81,7 +81,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Related**: [rules/github-issues.md](../../rules/github-issues.md)
 
 ### outline plan
-- **Definition**: The plan that selects one high-level approach, listing rejected alternatives only when a viable one exists; produced by `/make-outline-plan` between intent and detail.
+- **Definition**: The plan that selects one high-level approach, listing rejected alternatives only when a viable one exists; produced by `/make-outline-plan` between intent and detail. The workflow step that produces it goes by the same name.
 - **Short forms**: `outline`
 - **Related**: [skills/make-outline-plan/SKILL.md](../../skills/make-outline-plan/SKILL.md)
 
