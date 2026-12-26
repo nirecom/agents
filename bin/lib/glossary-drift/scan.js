@@ -9,8 +9,8 @@ const { indexTerms, termRecord } = require("./terms");
 const { findVariants } = require("./match");
 
 function driftWith(text, format, index) {
-  const { prose, ident, commentLines } = extractLayers(text, format);
-  return findVariants(prose, null, { index, commentLines })
+  const { prose, ident, commentLines, source } = extractLayers(text, format);
+  return findVariants(prose, null, { index, commentLines, source })
     .concat(findVariants(ident, null, { index, layer: "ident" }))
     .sort((a, b) => a.line - b.line || a.col - b.col);
 }
