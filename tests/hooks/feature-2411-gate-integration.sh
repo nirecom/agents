@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests: hooks/pre-commit, hooks/block-case-markers.js, settings.json, hooks/lib/test-language-registry.json, bin/check-test-frontmatter.sh
+# Tests: hooks/pre-commit, hooks/block-case-markers.js, settings.json, hooks/lib/test-language-registry.json
 # Tags: TL2, hooks, case-markers, test-language-registry, pre-commit, scope:issue-specific
 # Issue #2411: the marker gate reached the way a user reaches it — a real `git commit` with
 # core.hooksPath at the checkout's hooks directory, and the edit hook run as the command
-# settings.json registers. bash rows hold today's verdicts; the other languages need #2411.
+# settings.json registers. The tests already in HEAD: feature-2411-gate-integration-existing.sh.
 # TL3 gap: Claude Code itself routing a live Write through settings.json, and core.hooksPath
 # arriving from the installer's global git config (mitigation: the matcher and the command
 # string are read from settings.json here; tests/hooks/feature-2388-block-case-markers.sh).
@@ -18,60 +18,16 @@ if ! command -v node >/dev/null 2>&1; then
   exit 77
 fi
 
-TMPBASE="$(make_tmp)"
+TMPBASE="$(make_tmp)" && [ -n "$TMPBASE" ] || { fail "fixture setup" "make_tmp"; exit 1; }
 readonly TMPBASE
 trap 'rm -rf "$TMPBASE"' EXIT
-harness_isolate "$TMPBASE/iso"
+harness_isolate "$TMPBASE/iso" || { fail "fixture setup" "harness_isolate"; exit 1; }
 unset CLAUDE_CODE_SESSION_ID CLAUDE_PROJECT_DIR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX CODE_LANG
 
+export TEST_FIXTURE_GROUP=feature-2411-gate-integration
 CASE_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-2411-gate-integration"
-HOOKS_DIR="$SCRIPT_CHECKOUT_ROOT/hooks"
-SETTINGS_JSON="$SCRIPT_CHECKOUT_ROOT/settings.json"
-BLOCKED_LINE="Commit blocked: new test file(s) fail the case-marker gate."
-
-NEUTRAL_CWD="$TMPBASE/neutral"
-BODIES="$TMPBASE/bodies"
-EMPTY_ROOT="$TMPBASE/agents-config"
-mkdir -p "$NEUTRAL_CWD" "$BODIES" "$EMPTY_ROOT"
-
-# lang_set <id> <stem> — LF the test file name, LBODY the body name prefix, LREQ the command
-# the language's case reader runs under.
-lang_set() {
-  case "$1" in
-    bash) LF="$2.sh"; LBODY="sh"; LREQ="bash" ;;
-    pester) LF="$2.Tests.ps1"; LBODY="pester"; LREQ="pwsh" ;;
-    pytest) LF="test_$2.py"; LBODY="pytest"; LREQ="uv" ;;
-    js) LF="$2.js"; LBODY="js"; LREQ="node" ;;
-    *) LF=""; LBODY=""; LREQ="" ;;
-  esac
-}
-
-# has <label> <haystack> <fixed-string>
-has() {
-  case "$2" in
-    *"$3"*) pass "$1: has [$3]" ;;
-    *) fail "$1" "lacks [$3]: $(printf '%s' "$2" | tr '\n' ' ')" ;;
-  esac
-}
-
-# The fixture repo: HEAD carries one helper library stub per language and the sources the
-# bodies name. Its hooks stay off (harness_git_init) until a commit case arms its own copy.
-TEMPLATE="$TMPBASE/template"
-harness_git_init "$TEMPLATE"
-git -C "$TEMPLATE" config user.email t@example.com
-git -C "$TEMPLATE" config user.name t
-git -C "$TEMPLATE" config core.autocrlf false
-git -C "$TEMPLATE" config commit.gpgsign false
-mkdir -p "$TEMPLATE/tests/lib" "$TEMPLATE/tests/hooks" "$TEMPLATE/bin"
-for _ext in sh ps1 py js; do
-  printf '\n' > "$TEMPLATE/tests/lib/harness.$_ext"
-  printf '\n' > "$TEMPLATE/bin/a.$_ext"
-  printf '\n' > "$TEMPLATE/bin/b.$_ext"
-done
-git -C "$TEMPLATE" add -A >/dev/null 2>&1
-git -C "$TEMPLATE" update-index --chmod=+x -- tests/lib/harness.sh bin/a.sh bin/b.sh >/dev/null 2>&1
-git -C "$TEMPLATE" commit -q -m init >/dev/null 2>&1
-git -C "$TEMPLATE" remote add origin https://example.invalid/gate-fixture.git
+# shellcheck source=feature-2411-gate-integration/fixture.sh
+. "$CASE_DIR/fixture.sh"
 
 case_begin "fixture-repo-is-ready-and-the-checkout-ships-the-hook" "hooks/pre-commit"
 assert_eq "template commits=$(git -C "$TEMPLATE" rev-list --count HEAD 2>/dev/null)" "template commits=1"
@@ -91,10 +47,10 @@ case_end
 . "$CASE_DIR/bodies.sh"
 # shellcheck source=feature-2411-gate-integration/commit.sh
 . "$CASE_DIR/commit.sh"
+# shellcheck source=feature-2411-gate-integration/registered-command.sh
+. "$CASE_DIR/registered-command.sh"
 # shellcheck source=feature-2411-gate-integration/edit.sh
 . "$CASE_DIR/edit.sh"
-# shellcheck source=feature-2411-gate-integration/existing.sh
-. "$CASE_DIR/existing.sh"
 
 # Load-line rows: the regex is read from the registry the way bin/check-test-frontmatter.sh
 # reads it, and a line is matched the way its check_harness_source matches staged content.
