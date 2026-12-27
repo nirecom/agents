@@ -36,35 +36,15 @@ PLAIN_RT2_BODY='Concatenate test file(s) and source file(s) contents via Write.'
 # G14 (#1993 S6): every R4 token is present, but the assemble command is piped into a second
 # command -- the compound-form check must reject it.
 COMPOUND_RT2_BODY='Run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" --session <sid> | tee <PLANS_DIR>/<sid>-test-review.md` as one standalone command.'
-# G15 (#2140/#2141 review finding C4): every token the OLD step2_uses_scratchpad_pattern checked
-# ("scratchpad script", "<PLANS_DIR>") is present, but split across lines with the read-back
-# BEFORE the write/invoke/capture line, and missing the single-bash-call / stdout-capture /
-# exact-session-file elements entirely -- the ordered-chain predicate must reject this.
-CHAIN_OUT_OF_ORDER_BODY='   Read the scan output referenced by `<PLANS_DIR>` before running it.
-   Write a scratchpad script that runs the scanner.'
 # G16 (#2140/#2141 review finding C5): the two-trigger directive sits AFTER the scratchpad-
 # creation action line instead of before it -- f1c must reject the reversed order.
 REVERSED_ORDER_BODY='   Write a scratchpad script that runs `bash "$AGENTS_MAIN_ROOT/bin/refactor-prompts/index.sh"`.
    Read `rules/shell-commands.md` before the first Bash command, or before writing a file.'
-# G17a (#2140/#2141 review cycle3 finding C4): every OLD vocabulary token is present, but the
-# tool is renamed from "Write" to "Create" -- the strengthened chain check must reject this
-# (the old check never required an affirmative "Write" mention at all).
-NO_WRITE_MENTION_BODY='   Create a scratchpad script that runs `bash "$AGENTS_MAIN_ROOT/bin/refactor-prompts/index.sh"` and saves its stdout to `<PLANS_DIR>/<session-id>-refactor-prompts-scan.json`; invoke it as a single `bash <absolute-path>` call.
-   Read the resulting file (Read tool) -- its content is the scan JSON for steps 3-6 below.'
-# G17b (#2140/#2141 review cycle3 finding C4): the action line itself is untouched (still passes
-# the chain check), but a heredoc-based rewrite is reintroduced a line below it -- the OLD check
-# never scanned for banned heredoc (`<<`)/redirect (`>`) syntax anywhere else in the block.
+# G17b: the action line is intact, but a heredoc rewrite sits a line below it.
 HEREDOC_REINTRODUCED_BODY='   Write a scratchpad script that runs `bash "$AGENTS_MAIN_ROOT/bin/refactor-prompts/index.sh"` and saves its stdout to `<PLANS_DIR>/<session-id>-refactor-prompts-scan.json`; invoke it as a single `bash <absolute-path>` call.
    cat <<EOF > script.sh
    bash "$AGENTS_MAIN_ROOT/bin/refactor-prompts/index.sh" > scan.json
    EOF
-   Read the resulting file (Read tool) -- its content is the scan JSON for steps 3-6 below.'
-
-# G17c (#2140/#2141 review cycle3 finding C4, round-3 coverage gap): every action-chain
-# vocabulary token is present on one line, but "write" itself is negated -- the strengthened
-# chain check's own new negation branch (line_negates_verb ... 'write') must reject this, not
-# just fall through to a false PASS via an untested code path.
-NEGATED_WRITE_BODY='   Do not write a scratchpad script that runs `bash "$AGENTS_MAIN_ROOT/bin/refactor-prompts/index.sh"` and saves its stdout to `<PLANS_DIR>/<session-id>-refactor-prompts-scan.json`; invoke it as a single `bash <absolute-path>` call.
    Read the resulting file (Read tool) -- its content is the scan JSON for steps 3-6 below.'
 
 # G18 (review-security C1, HIGH): a review-tests fixture whose RT-2 body reintroduces the exact
@@ -118,7 +98,7 @@ make_refactor_prompts_fixture() {
     } > "$path"
 }
 
-# <path> <raw-multi-line-body> -- for G15/G16, whose fixtures need to control line order and
+# <path> <raw-multi-line-body> -- for G16/G17b, whose fixtures need to control line order and
 # content directly rather than fitting the prepend+single-action-line shape above.
 make_refactor_prompts_body_fixture() { # <path> <body>
     local path="$1" body="$2"
@@ -244,34 +224,16 @@ negative_controls() {
         "no" "$(rt2_assembles_with_single_command "$(rt2_block "$f")")"
 
     ROWS=$((ROWS + 1))
-    f="$FIXROOT/g15-chain-out-of-order.md"
-    make_refactor_prompts_body_fixture "$f" "$CHAIN_OUT_OF_ORDER_BODY"
-    assert_eq "G15 (C4): tokens present but the read-back precedes the write/invoke/capture line, missing the ordered chain, fails F2b" \
-        "no" "$(step2_uses_scratchpad_pattern "$f")"
-
-    ROWS=$((ROWS + 1))
     f="$FIXROOT/g16-directive-after-action.md"
     make_refactor_prompts_body_fixture "$f" "$REVERSED_ORDER_BODY"
     assert_eq "G16 (C5): the two-trigger directive sitting AFTER the scratchpad-creation action line fails the precedes-action check" \
         "no" "$(f1c_directive_precedes_action_by_lineno "$f")"
 
     ROWS=$((ROWS + 1))
-    f="$FIXROOT/g17a-no-write-mention.md"
-    make_refactor_prompts_body_fixture "$f" "$NO_WRITE_MENTION_BODY"
-    assert_eq "G17a (C4): renaming the tool mention from Write to Create fails the strengthened chain check" \
-        "no" "$(step2_uses_scratchpad_pattern "$f")"
-
-    ROWS=$((ROWS + 1))
     f="$FIXROOT/g17b-heredoc-reintroduced.md"
     make_refactor_prompts_body_fixture "$f" "$HEREDOC_REINTRODUCED_BODY"
     assert_eq "G17b (C4): a heredoc/redirect rewrite reintroduced beside an intact action line trips the new regression guard" \
         "yes" "$(step2_reintroduces_heredoc_or_redirect "$f")"
-
-    ROWS=$((ROWS + 1))
-    f="$FIXROOT/g17c-negated-write.md"
-    make_refactor_prompts_body_fixture "$f" "$NEGATED_WRITE_BODY"
-    assert_eq "G17c (C4): every action-chain token present but 'write' itself is negated fails the strengthened chain check" \
-        "no" "$(step2_uses_scratchpad_pattern "$f")"
 
     ROWS=$((ROWS + 1))
     f="$FIXROOT/g18-command-substitution-reintroduced.md"

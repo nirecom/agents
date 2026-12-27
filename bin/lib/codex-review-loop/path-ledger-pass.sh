@@ -17,7 +17,7 @@ _plp_restate_open() {
 # path_ledger_pass <producer> — parse the round's concerns from $TMP_OUT, stage them under
 # <producer>, reduce, and dispatch the verdict into FINAL_EXIT. `exit` ends the process.
 path_ledger_pass() {
-  local producer="$1" admit_new=0
+  local producer="$1" admit_new=0 exec_label=PERFORMED
   [[ "$INPUT_KIND" == "path" && "${BL_ROW_SCOPE:-}" == "extra-delta" ]] && admit_new=1
   # Checked before the reduce commits the round: a missing verdict engine halts while
   # REDUCE_COMMITTED is still false, so the counter rolls back instead of leaving a record gap.
@@ -34,15 +34,17 @@ path_ledger_pass() {
       VS_DIAG="run-codex-review-loop: round ${ROUND} has no concern ledger to carry; escalating"
       vs_emit 2
     fi
+    # Under TRUNCATED the reduce keeps an open row the reviewer did not name, and marks it stale (#3337).
+    if grep -q '^## Codex Review Scope: TRUNCATED' "$TMP_OUT"; then exec_label=TRUNCATED; fi
     if (( admit_new == 1 )); then
       parse_round1_numbered
-      _plp_restate_open || die "cannot restate the open concerns of: $LEDGER"
+      [[ "$exec_label" == TRUNCATED ]] || _plp_restate_open || die "cannot restate the open concerns of: $LEDGER"
     elif [[ "$ROUND" == "1" ]]; then
       parse_round1_numbered
     else
       parse_round2_cnref
     fi
-    STAGE_EXEC_ARGS=(--exec PERFORMED --parser "$PARSER")
+    STAGE_EXEC_ARGS=(--exec "$exec_label" --parser "$PARSER")
   else
     # ref-kind: the whole raw output is the anchored delta; the exec label is
     # auto-derived from the reviewer header, so NO --exec is passed.

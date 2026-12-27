@@ -258,16 +258,6 @@ fx_q() { # <tag> <mode> [arg] -> string
         "line-status": () => one(at(arg), "status"),
         "line-entry": () => one(at(arg), "entry"),
         "entry-count": () => String(occ.filter((o) => o.entry === arg).length),
-        // Per-FILE reading, which entry-count cannot give: "<file>::<entry>,<entry>;<file>::..."
-        // counts ok occurrences matching a pair, so one file losing its converted call shows.
-        "pin-ok": () => {
-          const specs = arg.split(";").filter((s) => s.length > 0).map((s) => {
-            const p = s.split("::");
-            return { file: p[0], entries: new Set(list(p[1] || "")) };
-          });
-          return String(occ.filter((o) => o.status === "ok" &&
-            specs.some((s) => s.file === o.file && s.entries.has(o.entry))).length);
-        },
         "nonok-among": () => {
           const s = uniq(nonok.filter((o) => list(arg).includes(o.file)).map((o) => o.file));
           return s.length === 0 ? "none" : "OVERLAP:" + s.join(",");

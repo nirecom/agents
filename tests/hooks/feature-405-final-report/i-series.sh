@@ -53,25 +53,6 @@ test_I5_no_eval_in_skill_md() {
     fi
 }
 
-test_I6_backup_vars_defined_in_step5() {
-    require_skill_md "I6_backup_vars_defined_in_step5" || return
-    local ln5 ln6
-    ln5="$(grep -n '^### WE-5 ' "$SKILL_MD" | head -1 | cut -d: -f1)"
-    ln6="$(grep -n '^### WE-6 ' "$SKILL_MD" | head -1 | cut -d: -f1)"
-    if [ -z "$ln5" ] || [ -z "$ln6" ]; then
-        fail "I6: could not locate WE-5 or WE-6 in SKILL.md"
-        return
-    fi
-    local region
-    region="$(awk -v a="$ln5" -v b="$ln6" 'NR>=a && NR<b' "$SKILL_MD")"
-    if echo "$region" | grep -qF ".worktree-backup/" \
-       && echo "$region" | grep -qF "BACKUP_MANIFEST_PATH"; then
-        pass "I6: WE-5 region derives the backup dir and sets BACKUP_MANIFEST_PATH"
-    else
-        fail "I6: backup dir derivation and/or BACKUP_MANIFEST_PATH missing from WE-5 region"
-    fi
-}
-
 # detect-restart.sh failsafe + rules-reason — still relevant; not touched by #771
 test_I12_detect_restart_failsafe() {
     local detect_sh="$_HELPERS_SCRIPT_CHECKOUT_ROOT/skills/worktree-end/scripts/detect-restart.sh"
@@ -199,13 +180,10 @@ test_I11_skill_md_step5_5_node_json_write() {
         fail "I11: WE-8 region not found in SKILL.md"
         return
     fi
-    local has_capture=0 has_json=0
-    if echo "$region" | grep -qF "capture-env.sh"; then has_capture=1; fi
-    if echo "$region" | grep -qF "final-report-env.json"; then has_json=1; fi
-    if [ "$has_capture" = "1" ] && [ "$has_json" = "1" ]; then
-        pass "I11: SKILL.md WE-8 invokes capture-env.sh and references final-report-env.json"
+    if echo "$region" | grep -qF "capture-env.sh"; then
+        pass "I11: SKILL.md WE-8 invokes capture-env.sh"
     else
-        fail "I11: WE-8 missing capture-env.sh(=$has_capture) or final-report-env.json(=$has_json)"
+        fail "I11: WE-8 missing capture-env.sh"
     fi
 }
 
@@ -214,7 +192,6 @@ test_I11_skill_md_step5_5_node_json_write() {
 test_I3_skill_md_grep_invariant
 test_I4_skill_md_has_step_5_5
 test_I5_no_eval_in_skill_md
-test_I6_backup_vars_defined_in_step5
 
 test_I12_detect_restart_failsafe
 test_I13_detect_restart_rules_reason

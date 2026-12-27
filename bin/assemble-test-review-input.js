@@ -3,8 +3,9 @@
 
 // bin/assemble-test-review-input.js — /review-tests RT-2 input assembler (#1993 S5).
 // Usage: assemble-test-review-input.js --session <sid> --worktree <wt> --output <path>
-// Writes the three sections of skills/_shared/test-review-input-contract.md: a full review lists its
-// targets, a delta review shows their diffs, both of the index version. Stdout: the SCOPE= / REASON= lines of bin/select-review-scope.js.
+// Writes the three sections of skills/_shared/test-review-input-contract.md: the targets are listed at their index
+// version; the sent record holds the version each is diffed against. Stdout: the SCOPE= / REASON= lines of
+// bin/select-review-scope.js.
 // Exit: 0 written (SCOPE=unchanged: nothing written); 2 usage; 11 the reviewed version cannot be read,
 // or the sent / over-limit record cannot be written; 20 no review target and no deleted test; 21 over
 // the input limit (never truncated; marker and Dropped recorded); 22 an unstaged or untracked test;
@@ -17,7 +18,7 @@ const { spawnSync } = require("child_process");
 const { SESSION_ID_VALID_RE } = require("../hooks/workflow-state/state-io/core");
 const { computeWorkingTreeDiff, toWindowsPath } = require("../hooks/lib/branch-diff");
 const { isReviewScopePath, dropMergeIncomingPaths } = require("../hooks/workflow-gate/review-tests-evidence");
-const { deltaTargets, recordOverLimit, BaselineError } = require("./lib/test-review-input/delta-render");
+const { deltaBases, fullBases, recordOverLimit, BaselineError } = require("./lib/test-review-input/delta-render");
 const { changesSinceReviewed, clearRevertedDropped, clearSentRecord, writeSentRecord } = require("./lib/test-review-input/index-record");
 const { splitRefused, fullTargets, render } = require("./lib/test-review-input/path-list");
 
@@ -25,7 +26,6 @@ const NAME = "assemble-test-review-input";
 const EXIT = { OK: 0, USAGE: 2, BASELINE_FAILED: 11, EMPTY: 20, OVER_LIMIT: 21, UNSTAGED: 22, SELECT_FAILED: 23 };
 // D2: the CLI input limit minus the room kept for the fixed context and the plan bundle.
 const CHAR_MARGIN = 262144;
-const DEFAULT_MAX_LINES = 20000;
 
 function err(msg) {
   process.stderr.write(`${NAME}: ${msg}\n`);
@@ -120,18 +120,6 @@ function relOf(wt, abs) {
   return p.startsWith(root) ? p.slice(root.length) : p;
 }
 
-// Line limit: env -> bin/get-config-var -> default (review-plan-codex resolve_threshold order).
-function maxLines() {
-  const ok = (v) => /^[0-9]{1,18}$/.test(String(v || "")) && !/^0+$/.test(String(v));
-  const env = process.env.CODEX_REVIEW_MAX_PLAN_LINES;
-  if (ok(env)) return Number(env);
-  const r = spawnSync("bash", [path.join(__dirname, "get-config-var"), "CODEX_REVIEW_MAX_PLAN_LINES", String(DEFAULT_MAX_LINES)], {
-    encoding: "utf8", windowsHide: true,
-  });
-  const v = r.status === 0 ? String(r.stdout || "").trim() : "";
-  return ok(v) ? Number(v) : DEFAULT_MAX_LINES;
-}
-
 // Code-point limit read from the guard's assignment line; null (fail-closed) when unreadable.
 function maxCodePoints() {
   try {
@@ -157,17 +145,15 @@ function codePoints(text) {
   return n;
 }
 
-function checkLimits(text) {
+function checkLimit(text) {
   const charLimit = maxCodePoints();
   if (charLimit === null) {
     err("CODEX_INPUT_CHAR_LIMIT is unreadable from bin/lib/cli-exec-guard.sh; refusing to write (fail-closed)");
     return false;
   }
-  const lineLimit = maxLines();
-  const lines = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
   const chars = codePoints(text);
-  if (lines <= lineLimit && chars <= charLimit) return true;
-  err(`input over the limit: ${lines} lines (limit ${lineLimit}), ${chars} code points (limit ${charLimit}); not truncated — narrow the staged tests`);
+  if (chars <= charLimit) return true;
+  err(`input over the limit: ${chars} code points (limit ${charLimit}); not truncated — narrow the staged tests`);
   return false;
 }
 
@@ -225,6 +211,7 @@ function main(argv) {
   const deletedSet = new Set(sel.deleted);
   let sorted;
   let split;
+  let bases;
   let targets;
   let incoming;
   try {
@@ -235,7 +222,8 @@ function main(argv) {
     for (const p of since.changed) (index.has(p) ? rels : deletedSet).add(p);
     sorted = Array.from(rels).sort();
     split = splitRefused(wt, sorted);
-    targets = sel.scope === "delta" ? deltaTargets(wt, args.session, split.readable) : fullTargets(wt, split.readable);
+    bases = sel.scope === "delta" ? deltaBases(wt, args.session, split.readable) : fullBases(wt, split.readable);
+    targets = fullTargets(wt, split.readable);
   } catch (e) {
     if (!(e instanceof BaselineError) || e.kind !== "read") throw e;
     err(e.message);
@@ -249,15 +237,17 @@ function main(argv) {
   }
 
   const text = render({ targets, refused: split.refused, deleted, inventory: sel.inventory });
-  if (!checkLimits(text)) {
+  if (!checkLimit(text)) {
     const failed = recordOverLimit(args.session, wt, sel.scope, [...sorted, ...deleted]);
     for (const m of failed) err(m);
     return failed.length ? EXIT.BASELINE_FAILED : EXIT.OVER_LIMIT;
   }
   try {
     writeSentRecord(args.session, wt, [...sorted, ...deleted, ...incoming], {
-      mustRead: sel.scope === "full" ? split.readable : [],
+      mustRead: split.readable,
       dropped: split.refused,
+      bases,
+      scope: sel.scope,
     });
   } catch (e) {
     err(`sent record not written: ${e.message}`);

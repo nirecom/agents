@@ -1,6 +1,6 @@
 "use strict";
-// bin/lib/test-review-input/path-list.js — renders the RT-2 input (#2929 Step 19-7): a full review lists its targets
-// for the reviewer to read itself, a delta review shows their diffs, and a path no reviewer may see is only named.
+// bin/lib/test-review-input/path-list.js — renders the RT-2 input (#2929 Step 19-7): it lists the targets for the
+// reviewer to read itself, and a path no reviewer may see is only named. A delta's fallback shows the diffs instead.
 const { spawnSync } = require("child_process");
 const { resolveRoot, judgePath } = require("../mcp-fs-server/access");
 const { resolveMergeBase } = require("../../../hooks/lib/branch-diff");
@@ -53,7 +53,7 @@ function targetLines(t) {
   return [`### ${t.rel}`, "", `${fence}${t.info || ""}`, t.body.replace(/\n$/, ""), fence, ""];
 }
 
-// render({targets, refused, deleted, inventory}) — targets of fullTargets (listed) or deltaTargets (shown).
+// render({targets, refused, deleted, inventory}) — targets of fullTargets (listed) or diffTargets (shown).
 function render({ targets, refused, deleted, inventory }) {
   const listed = targets.length > 0 && targets[0].body === undefined;
   const out = [H_TARGETS, "", ...(listed ? [FULL_INTRO, ""] : [])];
@@ -67,4 +67,16 @@ function render({ targets, refused, deleted, inventory }) {
   return out.join("\n");
 }
 
-module.exports = { splitRefused, fullTargets, render };
+// withDiffs(text, targets) -> the rendered list with the line of each target replaced by its diff, for a reviewer
+// without the file server.
+function withDiffs(text, targets) {
+  const byRel = new Map(targets.map((t) => [t.rel, t]));
+  const lines = text.replace(`${FULL_INTRO}\n\n`, "").split("\n");
+  const end = lines.indexOf(H_DELETED);
+  return lines.flatMap((line, i) => {
+    const listed = i < end && line.match(/^- (.*) \(\d+ lines, \d+ bytes, (?:added|modified)\)$/);
+    return listed && byRel.has(listed[1]) ? targetLines(byRel.get(listed[1])) : [line];
+  }).join("\n");
+}
+
+module.exports = { splitRefused, fullTargets, render, withDiffs };

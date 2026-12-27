@@ -277,7 +277,7 @@ fi
 
 FINAL_RC=4
 # An unrecorded path-kind fallback round is undone before the counter settles (#2478 S1-4).
-trap 'pp_round_settle; settle_round_counter "$FINAL_RC"; release_round_lock; rr_close_inflight; rm -f "${TMP_OUT:-}" "${BL_SCOPE_OUT:-}" "${BL_READ_LOG:-}"' EXIT
+trap 'pp_round_settle; settle_round_counter "$FINAL_RC"; release_round_lock; rr_close_inflight; rm -f "${TMP_OUT:-}" "${BL_SCOPE_OUT:-}" "${BL_READ_LOG:-}" "${BL_TARGETS:-}"' EXIT
 rr_preflight
 
 # PRESTAGED pass: path-kind is the CC-fallback ADVANCE (#2478); ref-kind is the scanner
@@ -317,12 +317,18 @@ if [[ "$FORMAT" == "test-review" ]]; then
     echo "[run-codex-review-loop] test-review: clearing stale built marker for fresh context rebuild" >&2
   fi
   rm -f "$MARKER"
+elif [[ "$FORMAT" == "security-code" && -f "$CONTEXT_OUT" && ! -f "$CONTEXT_OUT.plan-files.json" ]]; then
+  # Built without --plan-refs by an earlier version: it holds the plan bodies (#3337).
+  rm -f "$MARKER"
 fi
 
 if [[ ! -f "$MARKER" ]]; then
   # The approved detail joins only the code / tests bundles (#1993 D10); a failed build fails closed.
+  # Only a grouped review can read the plans by itself; a test review without a baseline is not grouped.
   DETAIL_OPT=()
-  [[ "$FORMAT" == "test-review" || "$FORMAT" == "security-code" ]] && DETAIL_OPT=(--with-detail)
+  [[ "$FORMAT" == "test-review" ]] && DETAIL_OPT=(--with-detail)
+  [[ "$FORMAT" == "test-review" && "${BL_ACTIVE:-0}" == 1 ]] && DETAIL_OPT+=(--plan-refs)
+  [[ "$FORMAT" == "security-code" ]] && DETAIL_OPT=(--with-detail --plan-refs)
   if ! bash "$BUILDER" --plans-dir "$PLANS_DIR" --session-id "$SID" --output "$CONTEXT_OUT" ${DETAIL_OPT[@]+"${DETAIL_OPT[@]}"}; then
     die "build-codex-context failed"
   fi
@@ -415,13 +421,14 @@ HIGH_N=0; MED_N=0; LOW_N=0
 # reduce against the prior entries rather than delete them — so the guard keys on
 # the presence of prior open C-rows, not on ROUND >= 2 (closed rows carried from
 # an earlier cycle adjudicate nothing). A codex-only APPROVED pass must not close
-# a scanner-owned concern. Path-kind APPROVED, and a ref-kind APPROVED with no
-# open entries to adjudicate, keep the clean-exit shortcut
-# (close_ledger_on_approve, exit 0).
+# a scanner-owned concern. A path-kind APPROVED enters only when the review was
+# TRUNCATED: it says nothing about a concern on an unread file (#3337). Every other
+# APPROVED keeps the clean-exit shortcut (close_ledger_on_approve, exit 0).
 NEEDS_LEDGER_PASS=0
 if [[ ! "$VERDICT" =~ ^APPROVED($|[[:space:]]) ]]; then
   NEEDS_LEDGER_PASS=1
-elif [[ "$INPUT_KIND" != "path" ]] && [[ -f "$LEDGER" ]] \
+elif [[ -f "$LEDGER" ]] \
+     && { [[ "$INPUT_KIND" != "path" ]] || grep -q '^## Codex Review Scope: TRUNCATED' "$TMP_OUT"; } \
      && grep -qE '^C[0-9]+\|[^|]*\|(open|reopened)\|' "$LEDGER"; then
   NEEDS_LEDGER_PASS=1
 fi

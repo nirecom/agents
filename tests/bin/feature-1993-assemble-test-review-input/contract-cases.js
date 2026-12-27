@@ -7,8 +7,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
-const { ROOT, CLI, TMP, H_TARGETS, H_DELETED, H_INVENTORY, git, write, repo, run, section, assertStopped,
-  assertWritten, recordReview, control } = require("./fixture");
+const { ROOT, CLI, TMP, H_TARGETS, H_DELETED, H_INVENTORY, CHAR_MARGIN, git, write, writeMany, repo, run, runLimited, section,
+  assertStopped, assertWritten, recordReview, control } = require("./fixture");
 
 const sentOf = (sid) => JSON.parse(fs.readFileSync(control(sid, "test-review-review-sent.json"), "utf8"));
 const linesOn = (text, rel) => text.split("\n").filter((l) => l.includes(rel));
@@ -39,6 +39,20 @@ exports.fullListsPathsOnly = () => {
     }
     assert.ok(!/LISTED-/.test(r.text), "no body anywhere in the input");
     assert.deepStrictEqual(sentOf("f1993-atri-list").must_read.slice().sort(), Object.keys(files).sort());
+    const atMergeBase = git(dir, "rev-parse", "main:tests/edit.sh").trim();
+    assert.deepStrictEqual(sentOf("f1993-atri-list").bases, { "tests/add.sh": "-", "tests/edit.sh": atMergeBase, "tests/日本 語.sh": "-" });
+  });
+  test("#2929: the base of a full stays the merge base after a branch commit and a staged change on top of it", () => {
+    const dir = repo({ "tests/edit.sh": "echo old\n" });
+    const atMergeBase = git(dir, "rev-parse", "main:tests/edit.sh").trim();
+    write(dir, "tests/edit.sh", "echo committed on the branch\n");
+    git(dir, "commit", "-q", "-am", "edit on the branch");
+    write(dir, "tests/edit.sh", "echo staged on top\n");
+    git(dir, "add", "tests/edit.sh");
+    const r = run(dir, {}, "f1993-atri-branchbase");
+    assertWritten(r);
+    assert.match(r.res.stdout, /^SCOPE=full$/m);
+    assert.deepStrictEqual(sentOf("f1993-atri-branchbase").bases, { "tests/edit.sh": atMergeBase });
   });
   test("#2929: the size is the index version where autocrlf makes the worktree longer", () => {
     const dir = repo();
@@ -79,7 +93,7 @@ exports.deniedNames = () => {
     assert.ok(!r.text.includes("NAMEMARK"));
     assert.deepStrictEqual(sentOf("f1993-atri-deny").must_read.slice().sort(), ["tests/a.sh", "tests/secret-token-scan.sh"]);
   });
-  test("#2929: a delta does not carry their body or diff either, while a plain test keeps its diff", () => {
+  test("#2929: a delta names them the same way, and only the plain test is to be read", () => {
     const sid = "f1993-atri-denydelta";
     const dir = scene("NAMEMARK-V1\n");
     recordReview(dir, sid);
@@ -89,10 +103,10 @@ exports.deniedNames = () => {
     const r = run(dir, {}, sid);
     assertWithheld(r, sid);
     assert.match(r.res.stdout, /^SCOPE=delta$/m);
-    assert.match(section(r.text, H_TARGETS), /^\+PLAIN-V2$/m);
-    // tests/a.sh had the marker as its V1, so its own removed line is the only one.
-    assert.deepStrictEqual(r.text.match(/.*NAMEMARK.*/g), ["-NAMEMARK-V1"]);
-    assert.deepStrictEqual(sentOf(sid).must_read || [], [], "a delta has nothing to read");
+    assert.ok(section(r.text, H_TARGETS).includes("tests/a.sh"));
+    assert.ok(!/NAMEMARK|PLAIN-V2/.test(r.text), "no body and no diff in the input");
+    assert.deepStrictEqual(sentOf(sid).must_read, ["tests/a.sh"]);
+    assert.deepStrictEqual(Object.keys(sentOf(sid).bases || {}), ["tests/a.sh"], "no diff is made of a withheld test");
   });
 };
 
@@ -207,13 +221,12 @@ exports.refusesEmpty = () => {
   });
 };
 
-// D2: the code-point limit is CODEX_INPUT_CHAR_LIMIT (read from cli-exec-guard.sh, not copied
-// here) minus a 262144 code-point margin; the line limit stays at its default for these cases.
+// D2: the code-point limit is CODEX_INPUT_CHAR_LIMIT (read from cli-exec-guard.sh, not copied here) minus the margin.
 const guardSrc = fs.readFileSync(path.join(ROOT, "bin", "lib", "cli-exec-guard.sh"), "utf8");
-const CHAR_LIMIT = Number((guardSrc.match(/^CODEX_INPUT_CHAR_LIMIT=(\d+)\s*$/m) || [])[1]) - 262144;
+const CHAR_LIMIT = Number((guardSrc.match(/^CODEX_INPUT_CHAR_LIMIT=(\d+)\s*$/m) || [])[1]) - CHAR_MARGIN;
 
 exports.refusesOverLimit = () => {
-  // reviewed(sid) — a session that already reviewed one test, so the next input is a delta with bodies.
+  // reviewed(sid) — a session that already reviewed one test, so the next input is a delta.
   const reviewed = (sid) => {
     const dir = repo();
     write(dir, "tests/a.sh", "echo a\n");
@@ -222,11 +235,21 @@ exports.refusesOverLimit = () => {
     return dir;
   };
   const WIDE = `${"x".repeat(Math.ceil(CHAR_LIMIT / 3) + 1000)}\n`.repeat(3);
-  test("#2929: a full list longer than the line limit -> exit 21, no output, never truncated", () => {
+  test("#3337: a list longer than the code-point limit -> exit 21 naming the limit, no output, never truncated", () => {
+    for (const { name, dir } of [{ name: "full", dir: repo() }, { name: "delta", dir: reviewed("f1993-atri-longlist-delta") }]) {
+      writeMany(dir);
+      const r = runLimited(dir, 300, `f1993-atri-longlist-${name}`);
+      assertStopped(r, 21);
+      assert.match(r.res.stdout, new RegExp(`^SCOPE=${name}$`, "m"));
+      assert.match(r.res.stderr, /\b300\b/, `${name}: stderr names the code-point limit: ${r.res.stderr}`);
+    }
+  });
+  test("#3337: only code points limit the list: the line limit of a plan review does not", () => {
     const dir = repo();
-    for (let i = 0; i < 40; i++) write(dir, `tests/many-${i}.sh`, "echo x\n");
-    git(dir, "add", "tests");
-    assertStopped(run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: "30" }), 21);
+    const paths = writeMany(dir);
+    const r = run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: "5" });
+    assertWritten(r);
+    for (const p of paths) assert.ok(section(r.text, H_TARGETS).includes(p), p);
   });
   test("#2929: a full over tests far larger than either limit is one short list", () => {
     assert.ok(CHAR_LIMIT > 0, "fixture: CODEX_INPUT_CHAR_LIMIT read from bin/lib/cli-exec-guard.sh");
@@ -239,25 +262,29 @@ exports.refusesOverLimit = () => {
     assertListed(r.text, "tests/wide.sh", { lines: 3, bytes: WIDE.length, state: "added" });
     assertListed(r.text, "tests/long.sh", { lines: 400, bytes: 2800, state: "added" });
   });
-  test("a delta with long lines over the code-point limit -> exit 21 naming the limit, no output, never truncated", () => {
+  test("#3337: a delta whose diff is past every limit is one short list too, never exit 21", () => {
     const sid = "f1993-atri-widedelta";
     const dir = reviewed(sid);
     write(dir, "tests/wide.sh", WIDE);
     git(dir, "add", "tests/wide.sh");
-    const r = run(dir, {}, sid);
-    assertStopped(r, 21);
-    assert.ok(r.res.stderr.includes(String(CHAR_LIMIT)), `stderr names the code-point limit ${CHAR_LIMIT}: ${r.res.stderr}`);
+    const r = run(dir, { CODEX_REVIEW_MAX_DIFF_LINES: "1" }, sid);
+    assertWritten(r);
+    assert.match(r.res.stdout, /^SCOPE=delta$/m);
+    assert.ok(section(r.text, H_TARGETS).includes("tests/wide.sh"));
+    assert.ok(r.text.length < 5000, `no diff in the input: ${r.text.length} characters`);
   });
-  test("a delta over the limit in bytes but under it in code points -> exit 0, written whole", () => {
-    const sid = "f1993-atri-kanadelta";
-    const dir = reviewed(sid);
-    const n = Math.floor(CHAR_LIMIT / 2);
-    const body = `${String.fromCodePoint(0x3042).repeat(n)}\n`;
-    assert.ok(Buffer.byteLength(body, "utf8") > CHAR_LIMIT, "fixture: the byte length exceeds the limit");
-    write(dir, "tests/kana.sh", body);
-    git(dir, "add", "tests/kana.sh");
-    const r = run(dir, {}, sid);
-    assert.strictEqual(r.res.status, 0, `code points, not bytes, are counted: rc ${r.res.status}: ${r.res.stderr}`);
-    assert.ok(section(r.text, H_TARGETS).includes(body.trimEnd()), "the body is written untruncated");
+  test("a list over the limit in bytes but under it in code points -> exit 0, written whole", () => {
+    const dir = repo();
+    const rel = `tests/${String.fromCodePoint(0x3042).repeat(60)}.sh`;
+    write(dir, rel, "echo x\n");
+    git(dir, "add", "tests");
+    const sid = "f1993-atri-kana";
+    const whole = run(dir, {}, sid);
+    assertWritten(whole);
+    const chars = [...whole.text].length;
+    assert.ok(Buffer.byteLength(whole.text, "utf8") > chars, "fixture: the byte length exceeds the limit");
+    const r = runLimited(dir, chars, sid);
+    assertWritten(r);
+    assert.strictEqual(r.text, whole.text, "the list is written untruncated");
   });
 };

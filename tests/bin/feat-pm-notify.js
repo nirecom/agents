@@ -188,10 +188,10 @@ test("C2 session-close records its own notification (SC-6a), sends it through pm
 test("C5 session-close Pre-flight stops on every pm-state show answer other than {\"pm\":null}, a PM with a null id included", () => {
   const text = fs.readFileSync(path.join(P.ROOT, "skills", "session-close", "SKILL.md"), "utf8");
   const pre = (/^## Pre-flight\n([\s\S]*?)^## /m.exec(text.replace(/\r\n/g, "\n")) || [])[1] || "";
-  const line = pre.split("\n").find((l) => l.includes("bin/pm-state\" show")) || "";
-  assert.match(line, /anything other than `\{"pm":null\}`/, line || pre);
-  assert.match(line, /`id` is null/, line);
-  assert.match(line, /stop/, line);
+  assert.ok(pre.includes("bin/pm-state\" show"), pre);
+  assert.match(pre, /anything other than `\{"pm":null\}`/, pre);
+  assert.match(pre, /`id` is null/, pre);
+  assert.match(pre, /stop/, pre);
   const show = (s) => {
     const env = Object.assign({}, process.env);
     delete env.CLAUDE_CODE_SESSION_ID;

@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests/skills/feature-worktree-start-non-interactive/skill-static.sh
 # Tests: skills/worktree-start/SKILL.md
-# Tags: worktree, start, skill, static, TL2, scope:issue-specific
+# Tags: worktree, start, skill, static, TL2, scope:common
 # Static cases (TC1-TC9) against skills/worktree-start/SKILL.md.
 # Part of the feature-worktree-start-non-interactive suite — see the dispatcher.
 
@@ -165,15 +165,16 @@ fi
 # --- TC15 (#1610): reuse-safety comparison folds MSYS drive paths -------------
 # git under Git Bash can print the drive-path form while WORKTREE_PATH= carries the
 # drive-letter form; without the fold a reusable worktree reads as a collision.
-# Both placeholder tokens are pinned on the Reuse-safety line itself.
-REUSE_LINE="$(printf '%s\n' "$WS2_BLOCK" | grep -F '**Reuse-safety check**')"
-if [ -z "$REUSE_LINE" ]; then
+# Both placeholder tokens are pinned inside the Reuse-safety paragraph: its line
+# and the lines that follow, up to the first blank line.
+REUSE_BLOCK="$(printf '%s\n' "$WS2_BLOCK" | awk 'index($0, "**Reuse-safety check**") { inb = 1 } inb && /^[[:space:]]*$/ { exit } inb')"
+if [ -z "$REUSE_BLOCK" ]; then
     fail "TC15: WS-2 has no **Reuse-safety check** line"
-elif printf '%s\n' "$REUSE_LINE" | grep -qF '/<drive>/<rest>' \
-    && printf '%s\n' "$REUSE_LINE" | grep -qF '<DRIVE>:/<rest>'; then
+elif printf '%s\n' "$REUSE_BLOCK" | grep -qF '/<drive>/<rest>' \
+    && printf '%s\n' "$REUSE_BLOCK" | grep -qF '<DRIVE>:/<rest>'; then
     pass "TC15: the Reuse-safety check names the MSYS drive-path normalization (both forms)"
 else
-    fail "TC15: the Reuse-safety check does not name both MSYS drive-path forms (line='$REUSE_LINE')"
+    fail "TC15: the Reuse-safety check does not name both MSYS drive-path forms (block='$REUSE_BLOCK')"
 fi
 
 finish

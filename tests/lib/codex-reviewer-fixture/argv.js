@@ -5,7 +5,8 @@
 //   server            command, args and env of the fs MCP server as JSON, for serve.js
 //   disabled          every --disable name, sorted
 //   reading           the arguments that decide what the reviewer can read, one per line, sorted; the read
-//                     record is a new file per run, so it shows as <file>
+//                     record is a new file per run, so it shows as <file>; the review manifest is the
+//                     input of the diff reviewers, not a setting, and is left out
 //   has <argument>    yes | no
 const fs = require("node:fs");
 
@@ -109,7 +110,8 @@ function main([file, query, arg]) {
   if (query === "has") return argv.includes(arg) ? "yes" : "no";
   if (query === "reading") {
     const flags = argv.filter((a, n) => a.startsWith("--") && argv[n - 1] !== "-c");
-    const conf = [...config].map(([k, v]) => `${k}=${k.endsWith(".MCP_FS_READ_LOG") ? "<file>" : show(v)}`);
+    const conf = [...config].filter(([k]) => !k.endsWith(".MCP_FS_REVIEW_MANIFEST"))
+      .map(([k, v]) => `${k}=${k.endsWith(".MCP_FS_READ_LOG") ? "<file>" : show(v)}`);
     const sandbox = argv[argv.indexOf("--sandbox") + 1];
     return [...new Set(flags), `sandbox=${sandbox}`, ...disabled.map((d) => `off:${d}`), ...conf].sort().join("\n");
   }

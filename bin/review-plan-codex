@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Plan review via OpenAI Codex CLI, against the plan step hierarchy (intent > outline > detail).
-# Usage: review-plan-codex --input <file> --format {detail-plan|outline-plan|security-plan|test-review} [--cap N] [--session-id ID] [--log-dir DIR] [--accepted-tradeoffs FILE] [--class-members FILE] [--context FILE]... [--no-log]
+# Usage: review-plan-codex --input <file> --format {detail-plan|outline-plan|security-plan|test-review} [--cap N] [--session-id ID] [--log-dir DIR] [--accepted-tradeoffs FILE] [--class-members FILE] [--context FILE]... [--targets FILE [--plan-files FILE]] [--no-log]
+# --targets FILE (test-review): the files under review; codex then runs once per file group (docs/architecture/claude-code/review-groups.md).
+# --plan-files FILE: the plan files codex may read, as build-codex-context --plan-refs listed them.
 # --accepted-tradeoffs FILE: source for the Accepted Tradeoffs section (outline/detail carry it forward).
 # --class-members FILE: source for the Class members section (intent.md, the Class members SSOT, #2228).
 # Emits "## Codex Review: PERFORMED|SKIPPED — <reason>|FAILED — <reason>".
@@ -30,6 +32,8 @@ PROJECT_ROOT_ARG=""
 DELTA_INPUT=""
 REVIEW_SCOPE=""
 READ_LOG_OUT=""
+TARGETS=""
+PLAN_FILES=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -72,6 +76,12 @@ while [[ $# -gt 0 ]]; do
     --read-log-out)
       [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --read-log-out requires an argument"; exit 0; }
       READ_LOG_OUT="$2"; shift 2 ;;
+    --targets)
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --targets requires an argument"; exit 0; }
+      TARGETS="$2"; shift 2 ;;
+    --plan-files)
+      [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --plan-files requires an argument"; exit 0; }
+      PLAN_FILES="$2"; shift 2 ;;
     --delta-input)
       [[ $# -ge 2 ]] || { echo "## ${CODEX_LABEL}: FAILED — --delta-input requires an argument"; exit 0; }
       DELTA_INPUT="$2"; shift 2 ;;
@@ -212,6 +222,26 @@ trap '
 # trap fire on this path too.
 trap 'exit 143' TERM INT
 
+# log_persist_or_fail: appends round to log; emits FAILED and exits on failure (fail-closed).
+log_persist_or_fail() {
+  local verdict="$1" sev_summary="${2:-}"
+  if ! codex_core_round_log_append \
+      "$ROUND_LOG" "$EFF_SESSION_ID" "$LOOP_LABEL" "$verdict" "$sev_summary" "$LOG_ROUND"; then
+    echo "## ${CODEX_LABEL}: FAILED — round log persistence failure (cap enforcement disabled, refusing to proceed): $ROUND_LOG"
+    exit 0
+  fi
+}
+
+if [[ "$FORMAT" == "test-review" ]]; then
+  PREAMBLE=$(codex_core_plan_review_preamble "test coverage review" "test files" plan)
+  rpc_append_round1_scope "test files"
+  if [[ -n "$TARGETS" ]]; then
+    # shellcheck source=lib/review-plan-codex/grouped-run.sh
+    source "$SCRIPT_DIR/lib/review-plan-codex/grouped-run.sh" || codex_core_emit_failed "review-plan-codex module unavailable: grouped-run.sh"
+    rpc_run_grouped
+  fi
+fi
+
 CXR_READ_LOG_OUT="$READ_LOG_OUT"
 cxr_prepare "$REPO_ROOT_ARG" || codex_core_emit_failed "$CXR_REASON"
 if [[ -n "$READ_LOG_OUT" && "$FORMAT" == "test-review" ]]; then
@@ -232,24 +262,12 @@ case "$FORMAT" in
     rpc_prompt_security_plan
     ;;
   test-review)
-    PREAMBLE=$(codex_core_plan_review_preamble "test coverage review" "test files" plan)
-    rpc_append_round1_scope "test files"
     rpc_prompt_test_review
     ;;
   outline-plan)
     rpc_prompt_outline_plan
     ;;
 esac
-
-# log_persist_or_fail: appends round to log; emits FAILED and exits on failure (fail-closed).
-log_persist_or_fail() {
-  local verdict="$1" sev_summary="${2:-}"
-  if ! codex_core_round_log_append \
-      "$ROUND_LOG" "$EFF_SESSION_ID" "$LOOP_LABEL" "$verdict" "$sev_summary" "$LOG_ROUND"; then
-    echo "## ${CODEX_LABEL}: FAILED — round log persistence failure (cap enforcement disabled, refusing to proceed): $ROUND_LOG"
-    exit 0
-  fi
-}
 
 # Run codex, capturing output to temp file so we can log BEFORE emitting (TODO-2).
 CODEX_OUT_FILE=$(mktemp)

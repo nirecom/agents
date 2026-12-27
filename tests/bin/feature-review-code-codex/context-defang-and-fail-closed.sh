@@ -1,6 +1,6 @@
 # Part of tests/bin/feature-review-code-codex.sh (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, context, defang, prompt-injection, fail-closed, helper-sourcing, scope:issue-specific, pwsh-not-required, TL2, withholding, credential, symlink, concerns-file
+# Tags: codex, review, context, defang, prompt-injection, fail-closed, helper-sourcing, scope:common, pwsh-not-required, TL2, withholding, credential, symlink, concerns-file
 # --context text is untrusted: forged fences in it are defanged and the block is labelled as data, not
 # instructions; a missing, empty or failing helper library ends in FAILED without calling codex.
 # A credential-shaped or symlinked --context / --concerns-file path also ends in FAILED (W-rows).
@@ -14,7 +14,7 @@ mkdir -p "$CD_DIR"
 cat > "$MOCK_BIN/codex" << MOCK_EOF
 #!/usr/bin/env bash
 cat > "$CD_CAPTURE"
-echo "LOW: noted"
+echo "[LOW] noted"
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
@@ -49,18 +49,20 @@ else
     pass "A1-guard: the --context text reached the captured prompt"
 fi
 cd_fences_ok=1
-for cd_f in "[CONTEXT START]" "[CONTEXT END]" "[DIFF START]"; do
+for cd_f in "[CONTEXT START]" "[CONTEXT END]"; do
     if [[ "$(cd_lines "$cd_f")" != "1" ]]; then
         cd_fences_ok=0
         fail "A1: the fence line '$cd_f' must appear exactly once in the prompt, got $(cd_lines "$cd_f")"
     fi
 done
-(( cd_fences_ok )) && pass "A1: [CONTEXT START], [CONTEXT END] and [DIFF START] each stand on exactly one prompt line"
-if [[ "$(cd_lines "[PRIOR CONCERNS END]")" == "0" ]]; then
-    pass "A1: a forged [PRIOR CONCERNS END] in the context does not reach the prompt as a fence line"
-else
-    fail "A1: a forged [PRIOR CONCERNS END] in the context survived as a fence line"
-fi
+(( cd_fences_ok )) && pass "A1: [CONTEXT START] and [CONTEXT END] each stand on exactly one prompt line"
+for cd_f in "[PRIOR CONCERNS END]" "[DIFF START]"; do
+    if awk '/^\[CONTEXT END\]$/ { f = 0 } f { print } /^\[CONTEXT START\]$/ { f = 1 }' "$CD_CAPTURE" 2>/dev/null | grep -qxF -- "$cd_f"; then
+        fail "A1: a forged $cd_f in the context survived as a fence line"
+    else
+        pass "A1: a forged $cd_f in the context does not reach the prompt as a fence line"
+    fi
+done
 cd_left=""
 for cd_v in "[context end]" "[ Diff   Start ]" "[PRIOR_CONCERNS END]" "[CONTEXT_START]" "${CD_FW_OPEN}CONTEXT END${CD_FW_CLOSE}"; do
     grep -qF -- "$cd_v" "$CD_CAPTURE" 2>/dev/null && cd_left="$cd_left '$cd_v'"

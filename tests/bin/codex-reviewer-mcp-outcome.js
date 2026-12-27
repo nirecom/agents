@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/codex-reviewer/mcp-outcome.js
-// Tags: TL1, scope:issue-specific, issue-2929, codex, review, mcp, parser
+// Tags: TL1, scope:common, issue-2929, codex, review, mcp, parser
 // #2929 Step 23: classifyOutcome({ stderr, reply, prompt, readLog, filesBefore }) tells whether the reviewer could
 // read what it asked for. The stderr blocks have the shape measured with codex-cli 0.179.0: the reason is the
 // indented line after "Caused by:". readLog is the text of the server's read record, filesBefore the files of the
@@ -119,6 +119,24 @@ test("an unreadable record and a -32001 it does not hold are unknown outcomes", 
     const got = run(events, { readLog });
     assert.deepStrictEqual([got.status, got.kind], ["invalid", "mcp-outcome-unknown"], name);
     assert.match(got.reason, /^MCP-OUTCOME-UNKNOWN: \S/, name);
+  }
+});
+caseEnd();
+
+caseBegin("a-record-of-an-unknown-kind", "bin/lib/codex-reviewer/mcp-outcome.js");
+test("a line of an unknown kind is passed over, with or without a path", () => {
+  const unknown = [
+    { kind: "served-plan", name: "outline", from: 1, to: 1, total: 1 }, { kind: "kind-of-tomorrow", path: "a.txt" },
+    { kind: "diff-returned", path: "a.txt", blob: "0".repeat(40) },
+  ];
+  assert.deepStrictEqual(run(done("read_plan_file"), { readLog: logOf(...unknown) }), { status: "valid", unread: [] });
+  const got = run(failed("read_file", NOT_SERVED), { readLog: logOf(unserved("a.txt", "binary"), ...unknown) });
+  assert.deepStrictEqual(got.unread.map((u) => [u.path, u.reason]), [["a.txt", "binary"]]);
+});
+test("a line without a kind, with a kind that is no text or without the fields of its kind stays broken", () => {
+  for (const bad of ['{"path":"a.txt"}', '{"kind":5}', "null", '"served"', '{"kind":"served"}', '{"kind":"served-plan"']) {
+    const got = run(done("read_file"), { readLog: `${bad}\n` });
+    assert.deepStrictEqual([got.status, got.kind], ["invalid", "mcp-outcome-unknown"], bad);
   }
 });
 caseEnd();

@@ -10,7 +10,7 @@
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
-agent_in() { printf '({tool_name: "Agent", tool_input: {subagent_type: "general-purpose", description: "d", prompt: %s}})' "$1"; }
+agent_in() { printf '({tool_name: "Agent", tool_input: {subagent_type: "Explore", description: "d", prompt: %s}})' "$1"; }
 
 # shellcheck disable=SC2016  # JS source.
 JSON_OK='(() => { const o = JSON.parse(P); const src = JSON.parse(inp.tool_input.prompt); return Object.keys(src).filter((k) => k !== "dispatch_directive").every((k) => JSON.stringify(o[k]) === JSON.stringify(src[k])) && o.dispatch_directive === canon && P.trimEnd().endsWith("}"); })()'

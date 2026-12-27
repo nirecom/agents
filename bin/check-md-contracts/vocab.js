@@ -75,13 +75,39 @@ function finalizeActions(tree) {
   return got.filter((a) => !want.includes(a)).map((a) => ({ file, message: `ACTION ${a} is not set by issue-close-finalize-triage.sh` }));
 }
 
-// The canonical line has one owner (rules/shell-commands.md); a dispatch site references it.
+const DISPATCH_RULE = "rules/shell-commands.md";
+const DISPATCH_TEMPLATES = "hooks/lib/dispatch-line-templates.json";
+const DISPATCH_LINE_MAX = 200;
+
+function dispatchFormFailures(ruleLines, name, template, marker) {
+  const fail = (message) => ({ file: DISPATCH_RULE, message });
+  // The copy scan looks for the marker, so a template without it would make that scan vacuous.
+  if (typeof template !== "string" || !template.includes(marker)) {
+    return [fail(`${name} of ${DISPATCH_TEMPLATES} lacks ${JSON.stringify(marker)}`)];
+  }
+  const line = template.split("{RULE_PATH}").join(`<AGENTS_MAIN_ROOT>/${DISPATCH_RULE}`);
+  const out = [];
+  const count = ruleLines.filter((l) => l === line).length;
+  if (count !== 1) out.push(fail(`has ${count} lines equal to ${name} of ${DISPATCH_TEMPLATES}, not 1`));
+  const length = [...line].length;
+  if (length > DISPATCH_LINE_MAX) out.push(fail(`the ${name} line has ${length} characters, over ${DISPATCH_LINE_MAX}`));
+  return out;
+}
+
+// The two canonical lines have one owner (rules/shell-commands.md); a dispatch site references them.
 function dispatchLineNotCopied(tree) {
-  const rule = "rules/shell-commands.md";
-  const marker = "counting every blocked or rejected command";
-  if (!tree.need(rule).includes(marker)) return [{ file: rule, message: `no longer has ${JSON.stringify(marker)}` }];
-  return tree.files.filter((rel) => isPrompt(rel) && rel !== rule && (tree.read(rel) || "").includes(marker))
-    .map((file) => ({ file, message: `copies the canonical dispatch line that ${rule} owns` }));
+  const ruleLines = md.lines(tree.need(DISPATCH_RULE));
+  const templates = tree.json(DISPATCH_TEMPLATES);
+  const marker = templates.MARKER;
+  if (typeof marker !== "string" || marker.trim() === "") return [{ file: DISPATCH_TEMPLATES, message: "has no MARKER" }];
+  const forms = ["CANONICAL_TEMPLATE", "LOADED_TEMPLATE"].flatMap((name) => dispatchFormFailures(ruleLines, name, templates[name], marker));
+  if (templates.CANONICAL_TEMPLATE === templates.LOADED_TEMPLATE) {
+    forms.push({ file: DISPATCH_TEMPLATES, message: "CANONICAL_TEMPLATE and LOADED_TEMPLATE are the same line" });
+  }
+  const copies = tree.files
+    .filter((rel) => isPrompt(rel) && rel !== DISPATCH_RULE && (tree.read(rel) || "").includes(marker))
+    .map((file) => ({ file, message: `copies the canonical dispatch line that ${DISPATCH_RULE} owns` }));
+  return [...forms, ...copies];
 }
 
 module.exports = {

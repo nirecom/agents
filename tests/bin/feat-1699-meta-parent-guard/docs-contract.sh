@@ -1,20 +1,13 @@
 # tests/bin/feat-1699-meta-parent-guard/docs-contract.sh
 # Tests: rules/github-issues.md, skills/issue-create/SKILL.md
 # Tags: issue-create, docs, meta-parent, admin-close-path, contract, scope:issue-specific, pwsh-not-required, TL1
-# TL3 gap (what this test does NOT catch):
-# - Whether the DEPLOYED $HOME/.claude copies of these files match the worktree, and
-#   whether a model reading them actually behaves as they say. Static text checks only.
-# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
-# via bin/check-verification-gate.sh category: skill-orchestration.
+# TL3 gap (what this test does NOT catch): whether a model reading these files behaves as they
+# say, or the deployed copies match. Mitigation: WORKFLOW_USER_VERIFIED preflight
+# (bin/check-verification-gate.sh category: skill-orchestration).
 #
-# Group D2 — the prose contract for the meta model.
-#
-# rules/github-issues.md and skills/issue-create/SKILL.md are what a human (and every model
-# that loads them) reads before touching this route. #1699 changed two claims code alone
-# cannot hold: the `Group: ` prefix is now dispatcher-enforced on make-parent, and
-# make-parent creates two issues rather than promoting the proposal. A doc describing the
-# old shape will be followed, so both claims are pinned — including the retired wording,
-# in the negative.
+# Group D2 — the section names and tokens the scripts refer to, plus the retired wording in the
+# negative. Two-issue creation, URL order, `Group: ` prefix and the parent guard are behaviour,
+# tested by the sibling case files.
 
 DOC_RULES="$SCRIPT_CHECKOUT_ROOT/rules/github-issues.md"
 DOC_SKILL="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/SKILL.md"
@@ -89,30 +82,9 @@ doc_section_has D2.1c-admin-close-path-conditions "$DOC_RULES" "$META_SEC" \
     'admin_close_path.*(all sub-issues closed|OPEN)' \
     "admin_close_path must state WHEN it applies, not merely that it exists"
 
-# Both the new claim and the absence of the old one are asserted: adding the new sentence
-# while leaving the old one gives a self-contradicting doc.
-doc_section_has D2.2-group-prefix-is-code-enforced-on-make-parent "$DOC_RULES" "$META_SEC" \
-    'Group: .*(applied automatically|automatic).*make-parent|make-parent.*(applied automatically|automatic)' \
-    "the meta section owns the title convention, so it is where the automatic-prefix claim has to live"
 doc_lacks D2.2b-retired-not-code-enforced-claim "$DOC_RULES" \
     'not code-enforced|no code enforcement' \
     "the pre-#1699 claim that the Group: prefix is not code-enforced contradicts the dispatcher"
-
-# The verdict table and its notes live under `## Issue creation`; that is the section a
-# reader consults before dispatching, so that is where these four claims must be.
-CREATE_SEC='^##[[:space:]]+Issue creation'
-doc_section_has D2.3-make-parent-creates-two-issues "$DOC_RULES" "$CREATE_SEC" \
-    'make-parent.*TWO issues|make-parent.*two issues' \
-    "the issue-creation section must state that make-parent creates two issues (meta parent + the proposal as its child)"
-doc_section_has D2.3b-make-parent-stdout-order "$DOC_RULES" "$CREATE_SEC" \
-    'parent first, child last|parent first' \
-    "the doc must state the stdout order, because every caller extracts the proposal with tail -n 1"
-doc_section_has D2.4-guard-named-in-rules "$DOC_RULES" "$CREATE_SEC" \
-    'require-meta-parent\.sh' \
-    "sub-of / bulk-sub-of abort on an ineligible parent — the doc must name the guard that does it"
-doc_section_has D2.4b-guard-aborts-before-creation "$DOC_RULES" "$CREATE_SEC" \
-    'before any issue is created|aborts before' \
-    "the doc must state that the abort happens BEFORE creation — that ordering is the whole point of the guard"
 
 # --- D2.5: the conversion procedure is the documented alternative to a label bypass -------
 # require-meta-parent.sh's rc=3 message points here by name. A pointer to a section that
@@ -120,10 +92,6 @@ doc_section_has D2.4b-guard-aborts-before-creation "$DOC_RULES" "$CREATE_SEC" \
 doc_has D2.5-conversion-section-exists "$DOC_RULES" \
     '^#+ .*[Cc]onverting an issue into a meta parent' \
     "require-meta-parent.sh's recovery message names this section by title"
-doc_section_has D2.5b-conversion-rejects-label-only "$DOC_RULES" \
-    '^##[[:space:]]+Converting an issue into a meta parent' \
-    'labelling it .*meta.* does not make it one|label would only hide' \
-    "the section must say that adding the label alone is not a conversion — that is the bypass the guard exists to block"
 if [ -f "$DOC_RULES" ]; then
     steps=$(awk '/[Cc]onverting an issue into a meta parent/ { inSec = 1; next }
                  inSec && /^#+ / { inSec = 0 }
@@ -154,9 +122,6 @@ doc_section_has D2.6c-skill-proposal-is-the-child "$DOC_SKILL" "$DISPATCH_SEC" \
 doc_section_has D2.7-skill-stdout-two-lines "$DOC_SKILL" "$DISPATCH_SEC" \
     'make-parent emits two|two \(parent first' \
     "the stdout contract must state make-parent's two lines and their order"
-doc_section_has D2.7b-skill-tail-n-1-still-works "$DOC_SKILL" "$DISPATCH_SEC" \
-    'tail -n 1' \
-    "the skill must keep the tail -n 1 extraction idiom visible — it is what the parent-first ordering protects"
 doc_section_has D2.8-skill-guard-exit-codes "$DOC_SKILL" "$DISPATCH_SEC" \
     'exit 2.*exit 1|not .*meta.*exit 2' \
     "the skill must distinguish the ineligible-parent exit (2) from the indeterminate one (1)"

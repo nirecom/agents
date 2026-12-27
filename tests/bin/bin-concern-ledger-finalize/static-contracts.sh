@@ -25,7 +25,7 @@ ref_files() {
     shift
     for r in "$@"; do roots+=("$AGENTS_ROOT/$r"); done
     grep -rn -F -- "$lit" "${roots[@]}" 2>/dev/null \
-        | grep -Ev ':[0-9]+:[[:space:]]*#' \
+        | grep -Ev ':[0-9]+:[[:space:]]*#|/check-md-contracts/required-literals\.json:' \
         | cut -d: -f1 \
         | sed "s|^$AGENTS_ROOT/||" \
         | sort -u \

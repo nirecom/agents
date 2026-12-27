@@ -19,7 +19,7 @@ INV_ROWS=(
   '9|skills/review-plan-security/SKILL.md|launch .plan-security-reviewer. subagent|0|2|plain'
   '10a|skills/review-tests/SKILL.md|^## Procedure|0|8|plain'
   '10b|skills/review-tests/SKILL.md|launch .test-reviewer. in the foreground|0|2|plain'
-  '11|skills/review-code-security/SKILL.md|^RCS-2\. |0|2|json'
+  '11|skills/review-code-security/SKILL.md|^RCS-2\. |0|8|json'
   '12|skills/issue-create/SKILL.md|^2b\. Invoke the .issue-create-survey-worker.|0|2|json'
   '13|skills/deep-research/SKILL.md|^DR-1\. |0|8|json'
   '14|skills/refactor-prompts/SKILL.md|Resolve .<PLANS_DIR>.|0|2|plain'

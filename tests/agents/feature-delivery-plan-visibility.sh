@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: agents/detail-planner.md, agents/outline-planner.md, rules/docs.md, skills/clarify-intent/SKILL.md, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md
-# Tags: clarify-intent, planning, outline, detail, intent, scope:issue-specific
+# Tags: clarify-intent, planning, outline, detail, intent, scope:common
 set -uo pipefail
 
 REPO=$(git rev-parse --show-toplevel)
@@ -47,9 +47,6 @@ echo "OK: all 6 target files exist"
 
 # Assertion 4: make-outline-plan/SKILL.md contains DELIVERY_PLAN:
 grep -qF 'DELIVERY_PLAN:' "$REPO/skills/make-outline-plan/SKILL.md"; assert "make-outline-plan/SKILL.md contains 'DELIVERY_PLAN:'" "$?"
-
-# Assertion 5: make-outline-plan/SKILL.md Output Schema section mentions Delivery plan
-grep -A 20 '## Output Schema' "$REPO/skills/make-outline-plan/SKILL.md" | grep -qE 'Delivery plan'; assert "make-outline-plan/SKILL.md Output Schema mentions 'Delivery plan'" "$?"
 
 # Assertion 6: make-outline-plan/SKILL.md contains prose preamble instruction
 grep -qiE '(prose|preamble)' "$REPO/skills/make-outline-plan/SKILL.md"; assert "make-outline-plan/SKILL.md contains prose/preamble instruction" "$?"

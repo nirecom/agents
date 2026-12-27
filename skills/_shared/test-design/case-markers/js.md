@@ -4,23 +4,19 @@
 
 ## Helper library
 
-- Load line: `const { caseBegin, caseEnd } = require("../lib/harness");` — `require("../lib/harness")` is the one canonical form.
-- Place it at the top of the file, before the first marker; list the further helpers you use in the same braces.
+- Put `const { caseBegin, caseEnd } = require("../lib/harness");` at the top of the file, with that exact path.
+  - Add the further helpers you use to the same braces.
+- Require node:test (`const { test } = require("node:test");`) and write each case as `test(...)`.
+  - A file without it is refused with `MISSING_TEST_RUNNER`, new or existing.
 - Skip a real-environment test with `{ skip: !tl3Enabled() }`.
 - Write a known failure as `xfail("<name>", fn)`.
-- The helper library also checks the pairing at run time: an unclosed or doubled marker fails the run.
-- Also require node:test (`const { test } = require("node:test");`) and write each case as `test(...)`.
-- A test file without node:test is refused with `MISSING_TEST_RUNNER`, new or existing.
 
 ## Notation
 
-- Open a case with `caseBegin("<name>", "<target>");` and close it with `caseEnd();`.
-- Write both directly at column 0, each on one line.
-- Call them by those names: a call through a variable or another object is not seen, and the file then reads as having no markers.
+- Open a case with `caseBegin("<name>", "<target>");` and close it with `caseEnd();`, each on one line at column 0.
+- Call them by those names, never through a variable or another object.
 - Write name and target as one-line string literals with no `${...}` and no escape other than a quote or a backslash.
 - Never write a marker call inside a block comment or a multi-line template string.
-- The reader reads lines and never parses or runs the file, so JavaScript syntax is not checked here.
-- The range runs from the `caseBegin` line to the `caseEnd` line.
 
 ## Malformed reasons
 
@@ -35,15 +31,8 @@
 | `balance` | `caseEnd()` without an open case, or a case never closed |
 | `nested-target` | An indented `caseBegin` with a name and a target |
 
-- A marker-looking line inside a block comment or a multi-line template string is reported as `UNCERTAIN_CASE_MARKER` (WARN).
-- A machine without `node` gets `CASE_MARKER_RUNTIME_UNAVAILABLE` (WARN): the markers are not checked there.
-
-## Examples
-
-Correct — after the load line, three lines, each at column 0:
+## Example
 
 - `caseBegin("missing-header-blocks", "hooks/block-case-markers.js");`
 - `test("rejects a file without a Tests header", () => assert.equal(run(FIXTURE), 1));`
 - `caseEnd();`
-
-Incorrect (indented marker — `nested-target`): the same `caseBegin` line indented inside a `describe("header", () => { ... });` body.

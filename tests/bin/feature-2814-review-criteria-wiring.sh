@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2814-review-criteria-wiring.sh
 # Tests: bin/review-plan-codex, bin/review-code-codex, bin/lib/review-plan-codex/prompts.sh, bin/lib/codex-core.sh, bin/lib/codex-review-criteria.sh
-# Tags: TL2, codex, review, review-criteria, severity, prompt, fail-closed, issue-2814, issue-2020, threat-boundary, scope:issue-specific, pwsh-not-required
+# Tags: TL2, codex, review, review-criteria, severity, prompt, fail-closed, issue-2814, issue-2020, threat-boundary, scope:issue-specific, pwsh-not-required, issue-3337, prompt-criteria
 # #2814 reopen T1 / R1-6: every codex review prompt (4 plan formats x round 1/2, and the code
-# diff review) carries the [REVIEW CRITERIA] and [SEVERITY DEFINITION] blocks; the code review
+# diff review) carries the [REVIEW CRITERIA], [SEVERITY DEFINITION] and [PROMPT CRITERIA] (#3337) blocks; the code review
 # no longer asks for "the safest and simplest" approach; without --project-root the blocks stay
 # and only the NFR frame drops; the code preamble's language line follows the plan preamble's;
-# a copied tree without the criteria or severity file reports FAILED and never calls codex.
+# a copied tree without the criteria, severity or prompt file reports FAILED and never calls codex.
 # TL3 gap (what this test does NOT catch):
 # - a live codex applying the criteria; the mock codex records the prompt only.
 set -uo pipefail
@@ -30,6 +30,11 @@ ck() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want=$(printf '%q' "$
 yn() { if "$@"; then printf yes; else printf no; fi; }
 called() { if [ -s "$1" ]; then printf called; else printf no-call; fi; }
 has_line() { if grep -q -x -F -- "$2" "$1" 2>/dev/null; then printf yes; else printf no; fi; }
+# prompt_frames <cap> — '<START lines> <END lines> <filled|empty>' of the PROMPT CRITERIA block (#3337).
+prompt_frames() {
+  printf '%s %s %s' "$(grep -c -x -F '[PROMPT CRITERIA START]' "$1" 2>/dev/null)" "$(grep -c -x -F '[PROMPT CRITERIA END]' "$1" 2>/dev/null)" \
+    "$(awk '$0=="[PROMPT CRITERIA END]"{f=0} f && NF{n=1} $0=="[PROMPT CRITERIA START]"{f=1} END{print (n ? "filled" : "empty")}' "$1" 2>/dev/null)"
+}
 has_text() { if grep -q -F -- "$2" "$1" 2>/dev/null; then printf yes; else printf no; fi; }
 # tb_in_criteria <cap> — yes when a "Threat boundary" heading sits inside the criteria block (#2020).
 tb_in_criteria() {
@@ -115,6 +120,7 @@ for fmt in $FORMATS; do
     ck "$fmt r$round: [REVIEW CRITERIA END] is in the prompt" "yes" "$(has_line "$cap" '[REVIEW CRITERIA END]')"
     ck "$fmt r$round: [SEVERITY DEFINITION START] is in the prompt" "yes" "$(has_line "$cap" '[SEVERITY DEFINITION START]')"
     ck "$fmt r$round: [SEVERITY DEFINITION END] is in the prompt" "yes" "$(has_line "$cap" '[SEVERITY DEFINITION END]')"
+    ck "$fmt r$round: one filled PROMPT CRITERIA block is in the prompt" "1 1 filled" "$(prompt_frames "$cap")"
     ck "$fmt r$round: the plan body still reaches codex" "yes" "$(has_text "$cap" 'Change the loop.')"
     ck "$fmt r$round: the Threat boundary section rides inside the criteria block" "yes" "$(tb_in_criteria "$cap")"
   done
@@ -131,11 +137,10 @@ ck "code: the script exits 0" "0" "$RUN_RC"
 ck "code: codex received a prompt (precondition)" "called" "$(called "$CODE_CAP")"
 ck "code: [REVIEW CRITERIA START] is in the prompt" "yes" "$(has_line "$CODE_CAP" '[REVIEW CRITERIA START]')"
 ck "code: [SEVERITY DEFINITION START] is in the prompt" "yes" "$(has_line "$CODE_CAP" '[SEVERITY DEFINITION START]')"
-rce="$(grep -n -m1 -x -F '[SEVERITY DEFINITION END]' "$CODE_CAP" 2>/dev/null | cut -d: -f1)"
-dfs="$(grep -n -m1 -F '[DIFF START]' "$CODE_CAP" 2>/dev/null | cut -d: -f1)"
-ck "code: the severity definition closes (precondition)" "yes" "$(yn [ "${rce:-0}" -gt 0 ])"
-ck "code: the criteria blocks precede the diff" "yes" "$(yn [ "${rce:-0}" -lt "${dfs:-0}" ])"
-ck "code: the diff still reaches codex" "yes" "$(has_text "$CODE_CAP" 'changed line for review')"
+ck "code: one filled PROMPT CRITERIA block is in the prompt" "1 1 filled" "$(prompt_frames "$CODE_CAP")"
+rce="$(grep -n -m1 -x -F '[PROMPT CRITERIA END]' "$CODE_CAP" 2>/dev/null | cut -d: -f1)"
+ck "code: the prompt criteria, the last criteria block, close" "yes" "$(yn [ "${rce:-0}" -gt 0 ])"
+ck "code: the changed file is still named to codex" "yes" "$(has_text "$CODE_CAP" 'README.md')"
 ck "code: the Threat boundary section rides inside the criteria block (#2020)" "yes" "$(tb_in_criteria "$CODE_CAP")"
 case_end
 
@@ -163,6 +168,7 @@ for fmt in detail-plan test-review; do
   ck "no root $fmt: the script exits 0 and codex is called (precondition)" "0 called" "$RUN_RC $(called "$cap")"
   ck "no root $fmt: [REVIEW CRITERIA START] is in the prompt" "yes" "$(has_line "$cap" '[REVIEW CRITERIA START]')"
   ck "no root $fmt: [SEVERITY DEFINITION START] is in the prompt" "yes" "$(has_line "$cap" '[SEVERITY DEFINITION START]')"
+  ck "no root $fmt: one filled PROMPT CRITERIA block is in the prompt" "1 1 filled" "$(prompt_frames "$cap")"
   ck "no root $fmt: [PROJECT NFR START] is absent" "no" "$(has_line "$cap" '[PROJECT NFR START]')"
 done
 cap="$WR_ROOT/noroot-code.txt"
@@ -170,6 +176,7 @@ run_code "$REAL/bin/review-code-codex" "$cap" -
 ck "no root code: the script exits 0 and codex is called (precondition)" "0 called" "$RUN_RC $(called "$cap")"
 ck "no root code: [REVIEW CRITERIA START] is in the prompt" "yes" "$(has_line "$cap" '[REVIEW CRITERIA START]')"
 ck "no root code: [SEVERITY DEFINITION START] is in the prompt" "yes" "$(has_line "$cap" '[SEVERITY DEFINITION START]')"
+ck "no root code: one filled PROMPT CRITERIA block is in the prompt" "1 1 filled" "$(prompt_frames "$cap")"
 case_end
 
 # pre <fn> <args>... — one codex-core preamble under a pinned language (PLAN_LANG / CONV_LANG).
@@ -196,7 +203,8 @@ case_end
 
 # A copied tree without skills/_shared/review-criteria.md: both scripts must fail closed.
 TREE="$WR_ROOT/tree"
-mkdir -p "$TREE/skills" "$TREE/agents" "$TREE/hooks"
+mkdir -p "$TREE/skills" "$TREE/agents" "$TREE/hooks" "$TREE/rules"
+cp "$REAL/rules/prompt.md" "$TREE/rules/prompt.md"
 cp -r "$REAL/bin" "$TREE/bin"
 cp -r "$REAL/skills/_shared" "$TREE/skills/_shared"
 cp -r "$REAL/hooks/lib" "$TREE/hooks/lib"
@@ -204,7 +212,8 @@ rm -f "$TREE/skills/_shared/review-criteria.md"
 
 # A second copy that keeps the criteria but lacks skills/_shared/severity.md.
 TREE_SEV="$WR_ROOT/tree-sev"
-mkdir -p "$TREE_SEV/skills" "$TREE_SEV/agents" "$TREE_SEV/hooks"
+mkdir -p "$TREE_SEV/skills" "$TREE_SEV/agents" "$TREE_SEV/hooks" "$TREE_SEV/rules"
+cp "$REAL/rules/prompt.md" "$TREE_SEV/rules/prompt.md"
 cp -r "$REAL/bin" "$TREE_SEV/bin"
 cp -r "$REAL/skills/_shared" "$TREE_SEV/skills/_shared"
 cp -r "$REAL/hooks/lib" "$TREE_SEV/hooks/lib"
@@ -257,6 +266,19 @@ case_begin "missing-severity-fails-closed" "bin/lib/codex-review-criteria.sh"
 ck "tree-sev: the criteria file is present and severity.md absent (precondition)" "present absent" \
   "$([ -s "$TREE_SEV/skills/_shared/review-criteria.md" ] && printf present || printf absent) $([ -e "$TREE_SEV/skills/_shared/severity.md" ] && printf present || printf absent)"
 fails_closed tree-sev "$TREE_SEV"
+case_end
+
+# #3337: the same tree with severity.md back and rules/prompt.md gone. The control runs with both
+# present, so the failure below is the missing prompt.md alone.
+case_begin "missing-prompt-criteria-fails-closed" "bin/lib/codex-review-criteria.sh"
+cp "$REAL/skills/_shared/severity.md" "$TREE_SEV/skills/_shared/severity.md"
+cap="$WR_ROOT/tree-prompt-ctl.txt"
+run_plan "$TREE_SEV/bin/review-plan-codex" detail-plan 1 "$cap"
+ck "tree-prompt plan: the complete tree reaches codex (control)" "called" "$(called "$cap")"
+run_code "$TREE_SEV/bin/review-code-codex" "$cap"
+ck "tree-prompt code: the complete tree reaches codex (control)" "called" "$(called "$cap")"
+rm -f "$TREE_SEV/rules/prompt.md"
+fails_closed tree-prompt "$TREE_SEV"
 case_end
 
 echo ""

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/codex-reviewer-outcome.sh — codex runs that never count as a review (#2929 Steps 22-25); codex-reviewer-outcome-usable.sh owns those that do.
 # Tests: bin/lib/codex-reviewer.sh
-# Tags: scope:issue-specific, codex, review, mcp, TL2
+# Tags: scope:common, codex, review, mcp, TL2
 #
 # TL3 gap (what this test does NOT catch):
 # - a real codex whose failed MCP call is written differently from the measured stderr
@@ -24,10 +24,13 @@ cxf_isolate
 cd "$CXF_REPO" || exit 1
 
 # ck_invalid <name> <who> <reason-prefix> [reviews started] — FAILED with its reason, no PERFORMED, no reply body.
+# A code review runs per file group, so its reason names the group; a plan review has no group.
 ck_invalid() {
-    ck_has "$1 ($2): $3" "## Codex Review: FAILED — $3" "$CXF_OUT"
+    local group=""
+    [ "$2" != code ] || group="group 1/1: "
+    ck_has "$1 ($2): $group$3" "## Codex Review: FAILED — $group$3" "$CXF_OUT"
     ck_lacks "$1 ($2): it is not PERFORMED" "PERFORMED" "$CXF_OUT"
-    ck_lacks "$1 ($2): the reply is not shown" "APPROVED" "$CXF_OUT"
+    ck_lacks "$1 ($2): the reply is not shown" "$(cxf_approval "$2")" "$CXF_OUT"
     ck "$1 ($2): the reviews codex ran" "${4:-1}" "$(cxf_calls "$CXF_LOG_DIR")"
 }
 

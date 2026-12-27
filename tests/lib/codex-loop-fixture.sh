@@ -84,6 +84,8 @@ clf_make_root() {
     [[ -d "$root/hooks" ]] || cp -r "$src/hooks" "$root/hooks"
     cp "$src/rules/core-principles.md" "$root/rules/core-principles.md" 2>/dev/null || \
         printf '# stub\n' > "$root/rules/core-principles.md"
+    # The review criteria block reads it (fail-closed) once the caller adds skills/_shared.
+    cp "$src/rules/prompt.md" "$root/rules/prompt.md"
     cat > "$root/bin/build-codex-context" <<'STUB'
 #!/usr/bin/env bash
 while [[ $# -gt 0 ]]; do case "$1" in --output) : > "$2"; shift 2 ;; *) shift ;; esac; done

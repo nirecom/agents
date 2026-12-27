@@ -28,7 +28,8 @@ function writeJson(file, body) {
 
 // readSent(sid, format) -> {entries, modes, dropped, withheld, base_tree, head} or null when absent; throws on a torn
 // file. must_read (the paths listed for the reviewer to read itself) is there only when it names some, partial
-// only for a cut-off input. A record older than the latest downstream reset is of a discarded round: null.
+// only for a cut-off input, scope and bases ({path: oid|"-"}, what each listed path is diffed against) only for a
+// test review. A record older than the latest downstream reset is of a discarded round: null.
 function readSent(sid, format) {
   assertFormat(format);
   const file = sentPath(sid, format);
@@ -51,6 +52,8 @@ function readSent(sid, format) {
     head: typeof j.head === "string" && j.head ? j.head : null,
     ...(Array.isArray(j.must_read) && j.must_read.length ? { must_read: j.must_read } : {}),
     ...(j.partial === true ? { partial: true } : {}),
+    ...(["full", "delta"].includes(j.scope) ? { scope: j.scope } : {}),
+    ...(j.bases && typeof j.bases === "object" ? { bases: j.bases } : {}),
   };
 }
 

@@ -1,16 +1,15 @@
 "use strict";
 // bin/lib/review-baseline/served.js — settles which listed test-review targets were really read (#2929 Step 19-7).
-// A target of must_read counts as reviewed only when the version sent is still the one on disk, the MCP server
-// returned exactly those bytes, and the reviewer did not declare it UNREVIEWED. Everything else is Dropped.
-// readLog null (the Claude fallback, which reads without the server) leaves the other two conditions.
-const crypto = require("crypto");
+// A target of must_read counts as reviewed only when the version sent is still the staged one, the reviewer did not
+// declare it UNREVIEWED, and the grouped review returned the whole diff of the blob sent. Everything else is
+// Dropped, a file opened only with read_file included: the report's TRUNCATED lines name it too.
+// readLog null (the Claude fallback, which reads without the server): the file on disk must be that version instead.
 const fs = require("fs");
 const { BaselineError, openRepo, withTempIndex, run } = require("./git");
 const { READ_HINT, WRITE_HINT } = require("./store");
 const { resolveRoot, statTarget, readTarget } = require("../mcp-fs-server/access");
 
 const zList = (text) => text.split("\0").filter(Boolean);
-const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 
 function git(cwd, args) {
   const r = run(args, { cwd });
@@ -18,22 +17,24 @@ function git(cwd, args) {
   return r.out;
 }
 
-// servedHashes(file) -> Map(path -> Set(sha256)). A record that is absent or torn proves nothing: it throws.
-function servedHashes(file) {
+// readProofs(file) -> Map(path -> Set(blob)) of the diff-returned lines.
+// A record that is absent or torn proves nothing: it throws. A line of another kind is passed over.
+function readProofs(file) {
   const fail = (why) => new BaselineError("write", `review-baseline: the read record ${file} cannot be used (${why}); ${WRITE_HINT}`);
   let text;
   try { text = fs.readFileSync(file, "utf8"); } catch (e) { throw fail(e.message); }
-  const served = new Map();
+  const proofs = new Map();
   for (const line of text.split("\n").filter((l) => l.trim() !== "")) {
     let rec;
     try { rec = JSON.parse(line); } catch (e) { throw fail(e.message); }
-    if (!rec || typeof rec.path !== "string" || !["served", "unserved"].includes(rec.kind)) throw fail("a line has another form");
-    if (rec.kind !== "served") continue;
-    if (typeof rec.sha256 !== "string") throw fail("a served line has no sha256");
-    if (!served.has(rec.path)) served.set(rec.path, new Set());
-    served.get(rec.path).add(rec.sha256);
+    if (!rec || typeof rec.kind !== "string") throw fail("a line has another form");
+    if (rec.kind !== "diff-returned") continue;
+    if (typeof rec.path !== "string") throw fail("a line has another form");
+    if (typeof rec.blob !== "string") throw fail("a diff-returned line has no blob");
+    if (!proofs.has(rec.path)) proofs.set(rec.path, new Set());
+    proofs.get(rec.path).add(rec.blob);
   }
-  return served;
+  return proofs;
 }
 
 // declaredUnread(answer) — the paths of the "UNREVIEWED: <path>" lines, which start at the line head.
@@ -42,7 +43,7 @@ function declaredUnread(answer) {
 }
 
 function unreadTargets({ cwd, sent, readLog, declared }) {
-  const served = readLog === null ? null : servedHashes(readLog);
+  const proofs = readLog === null ? null : readProofs(readLog);
   const edited = new Set(zList(git(cwd, ["diff", "--name-only", "-z"])));
   const index = new Map();
   for (const rec of zList(git(cwd, ["ls-files", "-s", "-z"]))) {
@@ -51,11 +52,11 @@ function unreadTargets({ cwd, sent, readLog, declared }) {
   }
   const root = resolveRoot(cwd);
   const wasRead = (p) => {
-    if (declared.has(p) || edited.has(p) || index.get(p) !== sent.entries[p]) return false;
+    if (declared.has(p) || index.get(p) !== sent.entries[p]) return false;
+    if (proofs !== null) return proofs.has(p) && proofs.get(p).has(sent.entries[p]);
+    if (edited.has(p)) return false;
     const target = statTarget(root, p);
-    const file = target.status === "ok" ? readTarget(target) : target;
-    if (file.status !== "ok") return false;
-    return served === null || Boolean(served.get(file.rel) && served.get(file.rel).has(sha256(file.bytes)));
+    return target.status === "ok" && readTarget(target).status === "ok";
   };
   return sent.must_read.filter((p) => !wasRead(p));
 }

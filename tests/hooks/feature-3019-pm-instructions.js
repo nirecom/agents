@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/lib/pm-instructions.js, hooks/lib/pm-instructions/sections.js, hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions/render.js, bin/pm-instructions, skills/_shared/pm-supervisor-duties.md, skills/workflow-init/SKILL.md, skills/clarify-intent/SKILL.md, skills/resume-session/SKILL.md, skills/session-close/SKILL.md, skills/pm-init/SKILL.md, skills/pm-add/SKILL.md, skills/pm-remove/SKILL.md
+// Tests: hooks/lib/pm-instructions.js, hooks/lib/pm-instructions/sections.js, hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions/render.js, bin/pm-instructions, skills/_shared/pm-supervisor-duties.md, skills/session-close/SKILL.md
 // Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, fail-open, truncation, utf8, pm-field, issue-2942, issue-3205
 // #3019: PM supervisor duties are read from one SSOT md and injected by role (PM state; a workflow's owner from the PM states, #3205) at
 // SessionStart / PostCompact and through bin/pm-instructions at the skill-step timings.
@@ -40,7 +40,7 @@ caseBegin("section-duties-real-md", "skills/_shared/pm-supervisor-duties.md");
 C.realDuties(S);
 caseEnd();
 
-caseBegin("skill-cli-calls", "skills/workflow-init/SKILL.md");
+caseBegin("skill-cli-calls", "skills/session-close/SKILL.md");
 C.skillCalls();
 caseEnd();
 

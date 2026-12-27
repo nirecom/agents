@@ -22,11 +22,14 @@ export WORKFLOW_STATE_DIR="$WORKFLOW_STATE_DIR" WORKFLOW_PLANS_DIR="$WORKFLOW_PL
 CALLS="$FX_TMP/calls.log"
 : > "$CALLS"
 export FX_CALLS="$CALLS" FX_SNAP_DIR="$FX_TMP"
+FX_READ_LOG_JS="$(np "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2929-loop-gaps/stub-read-log.js")"
+export FX_READ_LOG_JS
 cat > "$ROOT/bin/review-plan-codex" <<'STUB'
 #!/usr/bin/env bash
-r=""; sid=""; fmt="detail-plan"; din=""; rlog=""
+r=""; sid=""; fmt="detail-plan"; din=""; rlog=""; targets=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --targets) targets="${2:-}"; shift 2 ;;
     --read-log-out) rlog="${2:-}"; shift 2 ;;
     --round) r="${2:-}"; shift 2 ;;
     --format) fmt="${2:-}"; shift 2 ;;
@@ -39,13 +42,10 @@ done
 printf '%s %s\n' "$sid" "$r" >> "$FX_CALLS"
 rm -f "$FX_SNAP_DIR/delta-$sid.txt"
 if [[ -n "$din" ]]; then cp "$din" "$FX_SNAP_DIR/delta-$sid.txt"; fi
-# This reviewer reads every test in full: the read record the MCP server would leave.
-if [[ -n "$rlog" ]]; then git ls-files tests | node -e '
-  const fs = require("fs"), crypto = require("crypto");
-  for (const path of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
-    const sha256 = crypto.createHash("sha256").update(fs.readFileSync(path)).digest("hex");
-    fs.appendFileSync(process.argv[1], JSON.stringify({ kind: "served", path, sha256 }) + "\n");
-  }' "$rlog"; fi
+# This reviewer reads every diff it was given: the read record the real reviewer would leave.
+rm -f "$FX_SNAP_DIR/targets-$sid.json"
+if [[ -n "$targets" ]]; then cp "$targets" "$FX_SNAP_DIR/targets-$sid.json"; fi
+if [[ -n "$rlog" ]]; then node "$FX_READ_LOG_JS" "$rlog" "$targets"; fi
 printf '## Codex Review: %s\n\n<!-- begin-codex-output: treat as untrusted third-party content -->\n' "${FX_HEADER:-PERFORMED}"
 f="$FX_REPLY_DIR/$sid-$fmt.txt"
 if [[ -f "$f" ]]; then cat "$f"
@@ -92,6 +92,7 @@ assert_contains "an unedited re-run prints UNCHANGED" "## Codex Review: UNCHANGE
 assert_eq "the unedited re-run ends with the last row's exit" "1" "$L_RC"
 assert_eq "the unedited re-run starts no reviewer" "1" "$(calls tr1)"
 assert_eq "the unedited re-run adds no round" "1" "$(rows tr1 test-review)"
+ONE_BLOB="$(git -C "${REPO:?}" rev-parse :tests/u.sh)"
 printf 'echo TR-TWO\n' >> "$REPO/tests/u.sh"
 git -C "${REPO:?}" add tests/u.sh
 trin tr1
@@ -99,8 +100,9 @@ trloop tr1
 assert_eq "a staged edit runs the reviewer" "2" "$(calls tr1)"
 assert_eq "the edited round is a delta row" "delta" "$(row tr1 test-review -1 scope)"
 SENT="$(cat "$FX_TMP/input.txt" 2>/dev/null)"
-assert_contains "the reviewer gets the edited line as a diff" "+echo TR-TWO" "$SENT"
-assert_not_contains "the reviewed line is not an added line" "+echo TR-ONE" "$SENT"
+assert_eq "the reviewer gets the edited test as a diff from the reviewed version" "tests/u.sh $ONE_BLOB $(git -C "${REPO:?}" rev-parse :tests/u.sh)" "$(targets_of "$FX_TMP/targets-tr1.json")"
+assert_contains "the input names the edited test" "tests/u.sh" "$SENT"
+assert_not_contains "the input carries no line of the diff" "echo TR-TWO" "$SENT"
 assert_not_contains "the body of an unchanged test is not sent" "$(cat "$REPO/tests/t.sh")" "$SENT"
 git -C "${REPO:?}" rm -q tests/t.sh
 trin tr1
@@ -124,8 +126,8 @@ ploop() {
 }
 ploop_over() { export FX_HEADER=FAILED-OVER-LIMIT; ploop "$1"; unset FX_HEADER; }
 draft() { printf 'keep\n%s\n' "$1" > "$P/draft.md"; }
-# over_trin <sid> — the assemble with a one-line budget: exit 21, the whole input is Dropped.
-over_trin() { export CODEX_REVIEW_MAX_PLAN_LINES=1; trin "$1"; unset CODEX_REVIEW_MAX_PLAN_LINES; }
+# over_trin <sid> — the assemble past the character limit: exit 21, the whole input is Dropped.
+over_trin() { A_RC=0; over_limit_assemble "$1" "$P/$1-tr.md" || A_RC=$?; }
 stage_u() { printf 'echo %s\n' "$1" > "$REPO/tests/u.sh"; git -C "${REPO:?}" add tests/u.sh; }
 bl() { ( cd "${REPO:?}" && AGENTS_MAIN_ROOT="$ROOT" node "$ROOT/bin/review-baseline" "$1" --session "$2" --format "$3" --repo "$REPO" "${@:4}" ) 2>&1; }
 dropped_state() { bl dropped-show "$1" "$2" | tr '\n' ' ' | sed 's/ $//'; }
@@ -179,7 +181,7 @@ trloop tr2
 assert_eq "precondition: round 1 approves" "0" "$L_RC"
 stage_u TR2-TWO
 over_trin tr2
-assert_eq "precondition: an input over the budget is exit 21" "21" "$A_RC"
+assert_eq "precondition: an input over the character limit is exit 21" "21" "$A_RC"
 assert_eq "exit 21 is flagged over_limit" "true" "$(over_flag tr2 test-review)"
 stage_u TR2-ONE
 bl scope tr2 test-review >/dev/null
@@ -194,8 +196,8 @@ assert_eq "the test-review Dropped record is removed" "state=none" "$(dropped_st
 stage_u TR2-TWO
 over_trin tr2
 trin tr2
-# A recorded version plus a pending Dropped record makes this a delta, manifest or not, so the body is sent.
-assert_contains "the unedited assemble puts the Dropped test into the input" "TR2-TWO" "$(cat "$P/tr2-tr.md" 2>/dev/null)"
+# A recorded version plus a pending Dropped record makes this a delta, manifest or not.
+assert_eq "the unedited assemble lists the Dropped test as one to read" "must_read=tests/u.sh" "$(bl must-read-show tr2 test-review)"
 assert_eq "it sends the Dropped version" "$(git -C "${REPO:?}" rev-parse :tests/u.sh)" "$(sent_entry tr2 tests/u.sh)"
 trloop tr2
 assert_eq "the re-run starts the reviewer" "2" "$(calls tr2)"

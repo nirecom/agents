@@ -97,16 +97,8 @@ case_end
 
 case_begin "verdict-split-make-outline-plan-skill" "skills/make-outline-plan/SKILL.md"
 if [ ! -f "$LOCAL_SKILL_MD" ]; then
-    fail "V3077-9" "LOCAL_SKILL_MD not found: $LOCAL_SKILL_MD"
+    fail "V3077-10" "LOCAL_SKILL_MD not found: $LOCAL_SKILL_MD"
 else
-    # V3077-9: MOP-5's NON_APPROVED_VERDICT parameter names both outline non-approvals.
-    _v3077_p="$(grep -F 'NON_APPROVED_VERDICT=' "$LOCAL_SKILL_MD")"
-    if printf '%s' "$_v3077_p" | grep -qF 'MISSING_ALTERNATIVE' && printf '%s' "$_v3077_p" | grep -qF 'NEEDS_REVISION'; then
-        pass "V3077-9: NON_APPROVED_VERDICT= names MISSING_ALTERNATIVE and NEEDS_REVISION"
-    else
-        fail "V3077-9" "NON_APPROVED_VERDICT= line: ${_v3077_p:-(absent)}"
-    fi
-
     # V3077-10: the exit-1 upstream-inconsistency pause no longer rides on MISSING_ALTERNATIVE.
     if grep -F '[upstream-inconsistency' "$LOCAL_SKILL_MD" | grep -qF 'MISSING_ALTERNATIVE'; then
         fail "V3077-10" "an [upstream-inconsistency line of LOCAL_SKILL_MD still names MISSING_ALTERNATIVE"

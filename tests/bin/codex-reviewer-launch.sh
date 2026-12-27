@@ -49,6 +49,12 @@ tools_named() {
     printf '%s' "${named:-none}"
 }
 
+# The two tools of a review whose diff is not in the prompt; only the grouped code review is given them here.
+REVIEW_TOOLS='mcp_servers.fs.tools.read_plan_file.approval_mode=approve mcp_servers.fs.tools.read_review_diff.approval_mode=approve'
+# review_tools <reading line> / other_reading <reading line> — the arguments that name one of the two, and all others.
+review_tools() { printf '%s\n' "$1" | tr ' ' '\n' | grep -E 'read_(review_diff|plan_file)' | paste -sd' ' -; }
+other_reading() { printf '%s\n' "$1" | tr ' ' '\n' | grep -vE 'read_(review_diff|plan_file)' | paste -sd' ' -; }
+
 # The first runs go through a recording timeout, with a value no default carries.
 TMO_LOG="$CXF_TMP/timeout-first-args"
 TMO_REAL="$(command -v timeout || true)"
@@ -75,12 +81,14 @@ done
 rm -f "$CXF_BIN/timeout"
 export CODEX_TIMEOUT_SECS=30
 
-case_begin "three-callers-get-the-same-reading-arguments" "bin/lib/codex-reviewer.sh"
+case_begin "only-the-code-review-gets-more-reading-arguments" "bin/lib/codex-reviewer.sh"
 for who in plan code confirm; do
     ck "$who starts codex once" 1 "$(cat "$CXF_TMP/calls.$who")"
     ck_has "$who opens the fs server" "mcp_servers.fs.command=" "$(cat "$CXF_TMP/reading.$who")"
 done
-ck "code review reads like plan review" "$(cat "$CXF_TMP/reading.plan")" "$(cat "$CXF_TMP/reading.code")"
+ck "code review is given the two review tools" "$REVIEW_TOOLS" "$(review_tools "$(cat "$CXF_TMP/reading.code")")"
+ck "plan review is given neither" "" "$(review_tools "$(cat "$CXF_TMP/reading.plan")")"
+ck "code review otherwise reads like plan review" "$(cat "$CXF_TMP/reading.plan")" "$(other_reading "$(cat "$CXF_TMP/reading.code")")"
 ck "confirm-fixed reads like plan review" "$(cat "$CXF_TMP/reading.plan")" "$(cat "$CXF_TMP/reading.confirm")"
 case_end
 
@@ -195,7 +203,7 @@ case_begin "a-leftover-codex-mcp-fs-off-is-ignored" "bin/lib/codex-reviewer.sh"
 export CODEX_MCP_FS=off
 for who in plan code confirm; do
     start "$who" "$CXF_REPO"
-    ck "$who still gets the same reading arguments" "$(cat "$CXF_TMP/reading.plan")" "$(cxf_argv "$ARGV" reading 2>&1 | paste -sd' ' -)"
+    ck "$who still gets the same reading arguments" "$(cat "$CXF_TMP/reading.$who")" "$(cxf_argv "$ARGV" reading 2>&1 | paste -sd' ' -)"
 done
 start plan "$CXF_TMP/no-git"
 ck "and a root is still needed" 0 "$(cxf_calls "$CXF_LOG_DIR")"

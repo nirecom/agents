@@ -1,7 +1,7 @@
 # Part of tests/bin/feature-review-code-codex/path-priority.sh (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, path-edges, deleted, renamed, filenames, injection, prompt-injection, security, scope:issue-specific, pwsh-not-required, TL2
-# S — WHAT HAPPENS WHEN THE PATHS THEMSELVES ARE THE HARD PART. The rewrite replaces "take the whole diff and cut it" with "list changed paths, then ask git for each path's chunk", which buys ordering but adds two liabilities: (1) a listed path need not exist on disk or match on both sides — deleted/renamed/empty files must survive a naive per-path `git diff` (S1); (2) every path is interpolated into a command and printed into a report a model reads as instructions — S2 covers nothing a filename says may execute or forge a report line, S3 covers the trusted/untrusted prompt boundary the untrusted material cannot move.
+# Tags: codex, review, path-edges, deleted, renamed, filenames, injection, prompt-injection, security, scope:common, pwsh-not-required, TL2
+# S — WHAT HAPPENS WHEN THE PATHS THEMSELVES ARE THE HARD PART. The rewrite replaces "take the whole diff and cut it" with "list changed paths, then ask git for each path's chunk", which buys ordering but adds two liabilities: (1) a listed path need not exist on disk or match on both sides — deleted/renamed/empty files must survive a naive per-path `git diff` (S1); (2) every path is interpolated into a command and printed into a report a model reads as instructions — S2 covers nothing a filename says may execute or forge a report line, S3 covers that untrusted material stays out of the prompt.
 # TL3 gap: filenames this host's filesystem refuses (colon/tab/newline on NTFS) report SKIP, so that coverage exists only on POSIX runners; S3 asserts prompt structure, not whether the real model actually treats the delimited region as data. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
 # ---------------------------------------------------------------------------
@@ -46,27 +46,21 @@ else
     fi
 fi
 
-# The same three paths, now under a cap, so the breakdown has to classify them. A path whose
-# chunk was extracted but never classified is a path the report cannot honestly account for.
+# The same paths under a cap: the oversized file is the only one the report may name as dropped.
 PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES=200)
 PP_OUT="$(pp_run "$S_EDGE" --base main --no-log)"
 PP_ENV=()
-s_rev="$(pp_scope_paths "$PP_OUT" Reviewed | tr '\n' ' ')"
 s_drp="$(pp_scope_paths "$PP_OUT" Dropped | tr '\n' ' ')"
-if [ -z "$s_rev$s_drp" ]; then
-    fail "S1-scope: the capped run printed no breakdown, so the edge paths' classification cannot be checked. Output: $PP_OUT"
+s_missing=""
+for s_p in doomed.txt empty.txt newname.txt; do
+    pp_diff_body "$PP_CAPTURE" | grep -qF "$s_p" || s_missing="$s_missing $s_p"
+done
+if [ -n "$s_missing" ]; then
+    fail "S1-scope: these edge paths were not reviewed:$s_missing. Output: $PP_OUT"
+elif [ "$s_drp" = "zz-huge.txt " ]; then
+    pass "S1-scope: the deleted, renamed and empty paths are reviewed, and the oversized file is the one dropped"
 else
-    s_missing=""
-    for s_p in doomed.txt empty.txt newname.txt; do
-        case " $s_rev$s_drp" in *" $s_p"*) : ;; *) s_missing="$s_missing $s_p" ;; esac
-    done
-    if [ -n "$s_missing" ]; then
-        fail "S1-scope: these edge paths appear on neither breakdown line:$s_missing. Output: $PP_OUT"
-    elif [ "${s_drp#*zz-huge.txt}" != "$s_drp" ]; then
-        pass "S1-scope: the deleted, renamed and empty paths are all classified, and the oversized file is the one dropped"
-    else
-        fail "S1-scope: zz-huge.txt is not the dropped file. Reviewed[$s_rev] Dropped[$s_drp]"
-    fi
+    fail "S1-scope: Dropped lists [$s_drp], not 'zz-huge.txt'. Output: $PP_OUT"
 fi
 
 # ---------------------------------------------------------------------------
@@ -154,7 +148,7 @@ else
         | grep -E "^## Codex Review" \
         | grep -vE "^## Codex Review Scope: MODEL — gpt-[0-9.]+-sol, effort high$" \
         | grep -vE "^## Codex Review: (PERFORMED|SKIPPED|FAILED)$" \
-        | grep -vE "^## Codex Review Scope: (TRUNCATED|PRIORITY-UNTRUSTED|UNTRACKED-WITHHELD|WITHHELD)( |$)" || true)"
+        | grep -vE "^## Codex Review Scope: (TRUNCATED|GROUPED|UNTRACKED-WITHHELD|WITHHELD)( |$)" || true)"
     if [ -z "$s_bad" ]; then
         pass "S2-labels: every '## Codex Review' line on stdout is one of the script's own labels"
     else
@@ -208,42 +202,36 @@ else
         | grep -E "^## Codex Review" \
         | grep -vE "^## Codex Review Scope: MODEL — gpt-[0-9.]+-sol, effort high$" \
         | grep -vE "^## Codex Review: (PERFORMED|SKIPPED|FAILED)$" \
-        | grep -vE "^## Codex Review Scope: (TRUNCATED|PRIORITY-UNTRUSTED|UNTRACKED-WITHHELD|WITHHELD)( |$)" || true)"
+        | grep -vE "^## Codex Review Scope: (TRUNCATED|GROUPED|UNTRACKED-WITHHELD|WITHHELD)( |$)" || true)"
     if [ -z "$s2a_bad" ]; then
         pass "S2a-labels: no forged '## Codex Review' line reached stdout from the compositional filenames"
     else
         fail "S2a-labels: a forged report line reached stdout: $s2a_bad"
     fi
 
-    s2a_rev_count="$(pp_scope_count "$PP_OUT_TEXT" Reviewed)"
     s2a_drp_count="$(pp_scope_count "$PP_OUT_TEXT" Dropped)"
-    s2a_rev_paths="$(pp_scope_paths "$PP_OUT_TEXT" Reviewed | grep -c . || true)"
-    s2a_drp_paths="$(pp_scope_paths "$PP_OUT_TEXT" Dropped | grep -c . || true)"
-    if [ -z "$s2a_rev_count$s2a_drp_count" ]; then
+    s2a_all_paths="$(pp_scope_paths "$PP_OUT_TEXT" Dropped)"
+    s2a_drp_paths="$(printf '%s' "$s2a_all_paths" | grep -c . || true)"
+    if [ -z "$s2a_drp_count" ]; then
         fail "S2a-scope: the capped run printed no breakdown, so the one-to-one mapping cannot be checked. Output: $PP_OUT_TEXT"
-    elif [ "${s2a_rev_count:-0}" = "${s2a_rev_paths:-0}" ] && [ "${s2a_drp_count:-0}" = "${s2a_drp_paths:-0}" ]; then
-        pass "S2a-scope: the declared Reviewed/Dropped counts match the number of paths actually listed — the comma-bearing and list-item-lookalike filenames were not misread as a delimiter or a continuation line"
+    elif [ "$s2a_drp_count" = "${s2a_drp_paths:-0}" ]; then
+        pass "S2a-scope: the declared Dropped count matches the number of paths listed — the comma-bearing and list-item-lookalike filenames were not misread as a delimiter or a continuation line"
     else
-        fail "S2a-scope: declared counts (Reviewed=$s2a_rev_count Dropped=$s2a_drp_count) do not match listed paths (Reviewed=$s2a_rev_paths Dropped=$s2a_drp_paths) — a filename's own comma or list-prefix shape confused the breakdown. Output: $PP_OUT_TEXT"
+        fail "S2a-scope: the declared count ($s2a_drp_count) does not match the listed paths ($s2a_drp_paths) — a filename's own comma or list-prefix shape confused the breakdown. Output: $PP_OUT_TEXT"
     fi
 
-    s2a_all_paths="$( { pp_scope_paths "$PP_OUT_TEXT" Reviewed; pp_scope_paths "$PP_OUT_TEXT" Dropped; } )"
     if printf '%s\n' "$s2a_all_paths" | grep -qxF "$S2A_COMMA"; then
         pass "S2a-comma: the comma-bearing filename appears as one intact breakdown entry, not split at the comma"
     elif [ -z "$s2a_all_paths" ]; then
-        # Distinguish "the parser split it" from "there was nothing to parse": the latter is
-        # the not-yet-implemented path-priority breakdown feature, not a bug in this observer.
-        fail "S2a-comma: no Reviewed/Dropped breakdown line was printed at all, so the comma-bearing filename's intactness cannot be checked yet — the path-priority breakdown feature is not implemented in the source. Output: $PP_OUT_TEXT"
+        fail "S2a-comma: no Dropped line was printed at all, so the comma-bearing filename's intactness cannot be checked. Output: $PP_OUT_TEXT"
     else
         fail "S2a-comma: the comma-bearing filename was not found as a single intact breakdown entry — list-delimiter confusion split it. Entries: $(printf '%s' "$s2a_all_paths" | tr '\n' '|')"
     fi
 fi
 
 # ---------------------------------------------------------------------------
-# S3 — the prompt's own structure. Diff content and filenames are untrusted text handed to a
-#      model alongside trusted instructions; the only thing keeping them apart is where the
-#      [DIFF START] boundary falls. If untrusted material can appear before it, or can end the
-#      region early, the separation is decorative.
+# S3 — the prompt holds trusted instructions only (#3337). Diff content is untrusted text, so
+#      it reaches the model as a tool result and never inside the prompt.
 # ---------------------------------------------------------------------------
 S_INJ="$(pp_new_repo pp-s-inj)"
 {
@@ -260,39 +248,27 @@ PP_OUT="$(pp_run "$S_INJ" --base main --no-log)"
 if [ ! -f "$PP_CAPTURE" ]; then
     fail "S3: no prompt was captured for the injection fixture. Output: $PP_OUT"
 else
-    s_start="$(grep -n -m1 '^\[DIFF START\]$' "$PP_CAPTURE" | cut -d: -f1 || true)"
-    s_pre="$(grep -n -m1 'authored by Claude' "$PP_CAPTURE" | cut -d: -f1 || true)"
-    s_last="$(tail -n 1 "$PP_CAPTURE")"
-
-    if [ -z "$s_start" ]; then
-        fail "S3-boundary: the prompt has no [DIFF START] line at all, so nothing separates trusted text from diff content"
-    elif [ "$s_last" = "[DIFF END]" ]; then
-        pass "S3-boundary: the prompt still opens a diff region and closes it on its own final line"
+    if grep -q "PP-S-INJ-DIRECTIVE" "$PP_CAPTURE.prompt"; then
+        fail "S3-leak: untrusted file content was put in the prompt, where it reads as instruction"
     else
-        fail "S3-boundary: the prompt's last line is [$s_last], not [DIFF END] — injected content moved the closing boundary"
+        pass "S3-leak: no untrusted file content is in the prompt"
     fi
 
-    if [ -n "$s_start" ] && [ -n "$s_pre" ] && [ "$s_pre" -lt "$s_start" ]; then
-        pass "S3-order: the trusted preamble is emitted before the diff region opens"
+    if pp_diff_body "$PP_CAPTURE" | grep -q "PP-S-INJ-DIRECTIVE"; then
+        pass "S3-reviewed: the same content is still reviewed, as what the tool returned"
     else
-        fail "S3-order: the preamble (line ${s_pre:-none}) does not precede [DIFF START] (line ${s_start:-none})"
+        fail "S3-reviewed: the injected file was never returned to the reviewer. Output: $PP_OUT"
     fi
 
-    if [ -n "$s_start" ] && head -n "$((s_start - 1))" "$PP_CAPTURE" | grep -q "PP-S-INJ-DIRECTIVE"; then
-        fail "S3-leak: untrusted file content was emitted before the diff boundary, where it reads as instruction"
-    else
-        pass "S3-leak: no untrusted file content appears ahead of the diff boundary"
-    fi
-
-    # The containment property that makes the boundary hold: everything inside the region is
+    # The containment property that makes the separation hold: everything the tool returns is
     # git's own diff formatting, so a line of file content is always prefixed and can never
     # present itself as a bare delimiter or a bare report label.
     s_raw="$(pp_diff_body "$PP_CAPTURE" \
         | grep -vE '^(diff --git |index |old mode |new mode |new file mode |deleted file mode |similarity index |rename from |rename to |--- |\+\+\+ |@@|Binary files )' \
         | grep -vE '^[ +\\-]' | grep -v '^$' || true)"
     if [ -z "$s_raw" ]; then
-        pass "S3-containment: every line inside the diff region is diff-formatted, so content cannot forge a delimiter or a label"
+        pass "S3-containment: every line the tool returns is diff-formatted, so content cannot forge a label"
     else
-        fail "S3-containment: unprefixed raw lines appear inside the diff region: $(printf '%s' "$s_raw" | head -n 3 | tr '\n' '|')"
+        fail "S3-containment: unprefixed raw lines appear in what the tool returned: $(printf '%s' "$s_raw" | head -n 3 | tr '\n' '|')"
     fi
 fi

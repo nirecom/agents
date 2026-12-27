@@ -30,18 +30,20 @@ two_tests() {
     trin "$1"
 }
 index_blob() { git -C "${REPO:?}" rev-parse ":$1"; }
-# reviewed_then_edited <sid> — round 1 reviews both tests, then both are edited to TWO. Sets V1_LONG.
+# reviewed_then_edited <sid> — round 1 reviews both tests, then both are edited to TWO. Sets V1_* and V2_*.
 reviewed_then_edited() {
     st seed "$1"
     reply "$1" "$T" any NEEDS_REVISION "1. [HIGH] old gap"
     two_tests "$1" ONE
     run_fmt "$1" "$T"
     V1_LONG="$(index_blob tests/long.sh)"
+    V1_OTHER="$(index_blob tests/other.sh)"
     assert_eq "precondition: round 1 records tests/long.sh" "1 $V1_LONG" "$L_RC $(rec_blob "$1" "$T" tests/long.sh)"
     two_tests "$1" TWO
-    assert_eq "precondition: the input is a delta that lists no target to read" "" "$(bl must-read-show "$1" "$T")"
-    assert_contains "precondition: the input shows the edit as a diff" "-echo ONE" "$(cat "$P/$1-tr.md" 2>/dev/null)"
+    V2_LONG="$(index_blob tests/long.sh)"; V2_OTHER="$(index_blob tests/other.sh)"
+    assert_eq "precondition: the input is a delta that lists both edited tests to read" "must_read=tests/long.sh must_read=tests/other.sh" "$(must_read "$1")"
 }
+must_read() { bl must-read-show "$1" "$T" | tr '\n' ' ' | sed 's/ $//'; }
 
 case_begin "declared-unreviewed-path-of-a-delta-is-sent-again" "bin/lib/codex-review-loop/baseline-pass.sh"
 reviewed_then_edited ja
@@ -49,21 +51,19 @@ reply ja "$T" any APPROVED "UNREVIEWED: tests/long.sh"
 run_fmt ja "$T"
 assert_eq "precondition: the delta round is APPROVED" "0 delta" "$L_RC $(row ja "$T" -1 scope)"
 SENT="$(sent_text ja)"
-assert_contains "without a manifest the reviewer gets the removed line" "-echo ONE" "$SENT"
-assert_contains "and the added line" "+echo TWO" "$SENT"
-assert_not_contains "but not the rest of the edited test" "keep-05" "$SENT"
+assert_eq "the reviewer gets the diff of each edited test, from its reviewed version" "tests/long.sh $V1_LONG $V2_LONG"$'\n'"tests/other.sh $V1_OTHER $V2_OTHER" "$(sent_targets ja)"
+assert_not_contains "the input text carries no part of a diff" "echo TWO" "$SENT"
+assert_not_contains "nor the rest of the edited test" "keep-05" "$SENT"
 assert_not_contains "nor the body of an unchanged test" "untouched-body" "$SENT"
 assert_eq "the declared path is a pending Dropped record" "state=pending path=tests/long.sh" "$(dropped_state ja "$T")"
 assert_eq "its last reviewed version neither moves nor disappears" "$V1_LONG" "$(rec_blob ja "$T" tests/long.sh)"
 assert_eq "the path not declared is recorded at the sent version" "$(index_blob tests/other.sh)" "$(rec_blob ja "$T" tests/other.sh)"
 reply ja "$T" any APPROVED
 trin ja
+assert_eq "the unedited rerun lists the declared path alone" "must_read=tests/long.sh" "$(must_read ja)"
 run_fmt ja "$T"
 assert_eq "the unedited rerun starts the reviewer" "3" "$(calls ja)"
-SENT="$(cat "$P/ja-tr.md" 2>/dev/null)"
-assert_contains "it sends the declared path again" "echo TWO" "$SENT"
-assert_contains "as a diff from the reviewed version" "-echo ONE" "$SENT"
-assert_not_contains "not as the whole body" "keep-05" "$SENT"
+assert_eq "it sends the declared path again, as a diff from the reviewed version" "tests/long.sh $V1_LONG $V2_LONG" "$(sent_targets ja)"
 assert_eq "the path then leaves the Dropped record" "state=none" "$(dropped_state ja "$T")"
 case_end
 

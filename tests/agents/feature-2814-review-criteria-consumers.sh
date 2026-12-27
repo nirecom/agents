@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/agents/feature-2814-review-criteria-consumers.sh
-# Tests: skills/_shared/nfr-severity-calibration.md, agents/outline-reviewer.md, agents/plan-security-reviewer.md, agents/test-reviewer.md, agents/security-scanner.md, skills/_shared/severity.md, skills/issue-create/SKILL.md, skills/_shared/test-design.md, skills/review-tests/SKILL.md, rules/mid-workflow-findings.md, rules/github-issues.md, .github/labels.yml, bin/github-issues/issue-create.sh, skills/_shared/codex-review-loop/upstream-inconsistency-pause.md, agents/supervisor-audit.md, agents/supervisor-audit/course-correction-lookup.md
+# Tests: skills/_shared/nfr-severity-calibration.md, agents/outline-reviewer.md, agents/plan-security-reviewer.md, agents/test-reviewer.md, agents/security-scanner.md, skills/_shared/severity.md, skills/issue-create/SKILL.md, skills/_shared/test-design.md, skills/review-tests/SKILL.md, rules/mid-workflow-findings.md, rules/github-issues.md, .github/labels.yml, bin/github-issues/issue-create.sh, skills/_shared/codex-review-loop/upstream-inconsistency-pause.md, agents/supervisor-audit.md
 # Tags: TL1, static, review-criteria, severity, upstream-inconsistency, course-correction, issue-2814, issue-2020, threat-boundary, scope:issue-specific, pwsh-not-required
 # #2814 reopen T1/T2/T7 (static part): the CC reviewers fetch the review criteria block through
 # the calibration doc; severity has one definition (skills/_shared/severity.md) that every former
@@ -76,8 +76,6 @@ ck "pause: the fork returns list-args" "yes" "$(has "$PAUSE" 'list-args:')"
 ck "pause: the fork returns the surviving count" "yes" "$(has "$PAUSE" 'Other surviving concerns:')"
 ck "pause: a course-correction row is not asked again" "yes" "$(has "$PAUSE" 'prior_choice=course-correction')"
 ck "supervisor-audit: names the lookup file" "yes" "$(has agents/supervisor-audit.md 'agents/supervisor-audit/course-correction-lookup.md')"
-ck "lookup: records through decide --choice course-correction" "yes" "$(has agents/supervisor-audit/course-correction-lookup.md '--choice course-correction')"
-ck "core.md: a course-correction record is not a deviation" "yes" "$(has skills/_shared/priority-hierarchy/core.md '## User course corrections')"
 case_end
 
 echo ""

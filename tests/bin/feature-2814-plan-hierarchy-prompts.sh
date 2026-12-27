@@ -163,9 +163,11 @@ for f in $FORMATS; do assert_round2 "$f"; done
 case_end
 
 TREE="$PH_ROOT/tree"
-mkdir -p "$TREE/skills"
+mkdir -p "$TREE/skills" "$TREE/rules"
 cp -r "$SCRIPT_CHECKOUT_ROOT/bin" "$TREE/bin"
 cp -r "$SCRIPT_CHECKOUT_ROOT/skills/_shared" "$TREE/skills/_shared"
+# The review criteria block reads it from the same tree (fail-closed when unreadable).
+cp "$SCRIPT_CHECKOUT_ROOT/rules/prompt.md" "$TREE/rules/prompt.md"
 TREE_CORE="$TREE/skills/_shared/priority-hierarchy/core.md"
 
 case_begin "core-md-missing-fails-closed" "skills/_shared/priority-hierarchy/core.md"

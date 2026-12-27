@@ -1,6 +1,6 @@
 # Part of tests/bin/feature-review-code-codex.sh (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, merge-base, base-state, truncation, boundary, prompt-order, scope:issue-specific, pwsh-not-required, TL2
+# Tags: codex, review, merge-base, base-state, truncation, boundary, prompt-order, scope:common, pwsh-not-required, TL2
 # Y (#1638) covers what X1-X6 (SUSPECT/RESOLVED) cannot: the remaining base states FALLBACK/UNRESOLVED/RECORDED (Y3-Y5, each a different review-coverage caveat), the exact `>` vs `>=` truncation boundary (Y1-Y2, built to an exact `wc -l`), and whether the scope warning precedes the adversarial preamble (Y6) — a caveat appended after the instruction is read as material, not constraint.
 # TL3 gap: codex CLI is mocked (only enough to make PROMPT observable); merge-base states are injected via --base-state, not produced by the real resolver. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
@@ -28,16 +28,16 @@ else
     fi
 
     Y_OUT="$(y_run "$Y_OVER_REPO" --base main --no-log)"
-    if echo "$Y_OUT" | grep -q "^## Codex Review Scope: TRUNCATED"; then
-        pass "Y2: one line past the cap is announced as TRUNCATED"
+    if echo "$Y_OUT" | grep -q "^## Codex Review Scope: TRUNCATED" && echo "$Y_OUT" | grep -qE "^Dropped \(1\): .*exact\.txt"; then
+        pass "Y2: a file one line past the cap is announced as TRUNCATED and Dropped"
     else
-        fail "Y2: a diff of 5001 lines was truncated without a TRUNCATED scope line. Output: $Y_OUT"
+        fail "Y2: a file of 5001 lines has no TRUNCATED scope line, or is not named as Dropped. Output: $Y_OUT"
     fi
     # The word the reader acts on. "TRUNCATED" alone describes the mechanism; the line has to
     # say the review is INCOMPLETE, because that is the part that changes what the reader does
     # with a PERFORMED verdict.
     if echo "$Y_OUT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -qi "INCOMPLETE"; then
-        pass "Y2-incomplete: and the line says the review is incomplete, not merely that a diff was cut"
+        pass "Y2-incomplete: and the line says the review is incomplete, not merely that a file was left out"
     else
         fail "Y2-incomplete: the TRUNCATED line does not tell the reader the review is INCOMPLETE. Output: $Y_OUT"
     fi
@@ -91,26 +91,19 @@ else
     fi
 fi
 
-# The truncation caveat has the same obligation and a different trigger, so it is a separate
-# row: an implementation can inject the base-state warning correctly and still append the
-# truncation notice to the end of the prompt.
+# Y7: a file nobody reviews is still named to the reviewer, which otherwise takes the change for
+# whole. The prompt lists every changed file; the diff itself is not in it.
 if [ -n "$Y_OVER_REPO" ]; then
     rm -f "$Y_CAPTURE"
     y_run "$Y_OVER_REPO" --base main --no-log >/dev/null
     if [ ! -f "$Y_CAPTURE" ]; then
         fail "Y7: no prompt was captured for the truncated run"
+    elif grep -q "generated line 1$" "$Y_CAPTURE"; then
+        fail "Y7: part of the over-the-cap diff is in the prompt"
+    elif grep -qF "exact.txt" "$Y_CAPTURE"; then
+        pass "Y7: the prompt names the file that is over the cap, without any of its diff"
     else
-        y_trunc_line="$(grep -n -i -m1 -E "truncat|incomplete" "$Y_CAPTURE" | cut -d: -f1 || true)"
-        y_preamble_line="$(grep -n -m1 "authored by Claude" "$Y_CAPTURE" | cut -d: -f1 || true)"
-        if [ -z "$y_trunc_line" ]; then
-            fail "Y7: the prompt for a truncated diff never says the diff was cut — the model reviews a partial diff believing it is whole"
-        elif [ -z "$y_preamble_line" ]; then
-            fail "Y7: the adversarial preamble is missing from the captured prompt, so ordering cannot be asserted"
-        elif [ "$y_trunc_line" -lt "$y_preamble_line" ]; then
-            pass "Y7: the truncation notice also precedes the preamble"
-        else
-            fail "Y7: the truncation notice is at line $y_trunc_line, after the preamble at line $y_preamble_line"
-        fi
+        fail "Y7: the prompt never names the file that is over the cap — the model takes the change for whole"
     fi
 fi
 

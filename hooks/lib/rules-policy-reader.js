@@ -2,8 +2,7 @@
 
 // Reads hooks/lib/rules-injection-policy.js AS DATA — never require()s it, since that file is
 // contributor-editable and require()-ing it would execute a PR's module body pre-review. The source
-// text is scanned for six constant declarations (ON_DEMAND_TOKEN, ON_DEMAND_MARKER_RE,
-// ON_DEMAND_READERS, EXPECTED_UNCONDITIONAL, MINIMIZED_UNCONDITIONAL, MINIMIZED_MAX_BYTES), each
+// text is scanned for the constant declarations loadPolicyAsData returns, each
 // anchored to a real `const`/`let`/`var` statement at line start so a commented-out declaration can't
 // win. This module itself is agents-owned code, not contributor-editable, so consumers require() it
 // normally — and it is the only place allowed to DERIVE one declaration from another (e.g.
@@ -89,6 +88,7 @@ function loadPolicyAsData(policyPath) {
     // declares the minimized class is a different state from one that declares it empty.
     MINIMIZED_UNCONDITIONAL: readPairArrayConst(src, "MINIMIZED_UNCONDITIONAL"),
     MINIMIZED_MAX_BYTES: readStringConst(src, "MINIMIZED_MAX_BYTES"),
+    RULES_INJECTED_AGENT_TYPES: readStringArrayConst(src, "RULES_INJECTED_AGENT_TYPES") || [],
   };
 }
 

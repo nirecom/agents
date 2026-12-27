@@ -5,43 +5,33 @@ model: sonnet
 context: fork
 ---
 
-Update `infrastructure.md` to reflect infrastructure changes across all stacks and hosts
-
 ## Target files
 
-- `infrastructure.md` path: read from the project's `CLAUDE.local.md` before proceeding.
-  (The path is not stored here because this skill lives in a public repo.)
-
-- Source repos (for detecting changes):
-  - langchain-stack: `../langchain-stack/` → `git@github.com:nirecom/langchain-stack.git`
-  - open-webui-stack: `../open-webui-stack/` → `git@github.com:nirecom/open-webui-stack.git`
-  - portable-llm-server: `../portable-llm-server/` → `git@github.com:nirecom/portable-llm-server.git`
-
-- Related design docs (already-documented changes to reflect):
-  - `langchain/architecture.md` (subdirectory of infrastructure.md's directory)
-  - `langchain/ops.md` (subdirectory of infrastructure.md's directory)
+- `infrastructure.md`: read its path from the project's `CLAUDE.local.md` first.
+  - Never write the path in this public repo.
+- Source repos: `../langchain-stack/`, `../open-webui-stack/`, `../portable-llm-server/` (remotes `git@github.com:nirecom/<name>.git`).
+- Design docs, under infrastructure.md's directory: `langchain/architecture.md`, `langchain/ops.md`.
 
 ## Procedure
 
-UI-1. **Gather recent changes**: For each source repo, run `git log --oneline -20`. Also check `langchain/architecture.md` and `langchain/ops.md` for recently documented changes not yet in infrastructure.md
-UI-2. **Read current infrastructure.md**: Understand what is already documented
-UI-3. **Identify gaps**: Compare against infrastructure.md. Look for:
-   - Host service changes (Windows host services, Mac services, QNAP docker-stacks)
-   - Stack additions or removals
-   - Port allocation changes
-   - Connection topology changes
-   - Docker network changes
-   - Hardware or network equipment changes
-UI-4. **Propose updates**: Present a summary of proposed changes to the user:
-   - Which sections need updating and why
-   - Specific additions or modifications
-UI-5. **Apply after confirmation**: Edit the file only after user approval
+UI-1. Run `git log --oneline -20` in each source repo, and read the design docs for recent changes.
+UI-2. Read `infrastructure.md`.
+UI-3. Find changes it lacks:
+   - Host services (Windows host services, Mac services, QNAP docker-stacks)
+   - Stacks added or removed
+   - Port allocation
+   - Connection topology
+   - Docker networks
+   - Hardware or network equipment
+UI-4. Present the proposed additions and modifications to the user, with the sections affected and why.
+UI-5. Edit the file only after user approval.
 
 ## Rules
 
-- Language: Japanese/English mixed (match existing style per section)
-- infrastructure.md is pasted into a Claude.ai web project — keep it concise (~200 lines)
-- Show **structure only** — do not add operational procedures (those belong in `langchain/ops.md`)
-- Do not duplicate design details — reference `langchain/architecture.md` instead
-- Do not add phase progress — reference `langchain/progress.md` instead
-- The "Coding Guidelines" and "Agent Context File Conventions" sections are maintained separately; do not modify unless explicitly requested
+- Mix Japanese and English, matching each section's existing style.
+- Keep the file to ~200 lines.
+- Show structure only.
+  - Operational procedures belong in `langchain/ops.md`.
+- Reference `langchain/architecture.md` for design details and `langchain/progress.md` for phase progress.
+  - Never copy them.
+- Never modify the "Coding Guidelines" and "Agent Context File Conventions" sections unless explicitly requested.

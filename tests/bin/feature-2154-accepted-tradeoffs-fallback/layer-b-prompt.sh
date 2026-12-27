@@ -92,9 +92,9 @@ assert_in_prompt "8b: re-raising a documented deferral as MISSING is forbidden" 
 assert_in_prompt "8b2: the suppression is conditioned on the context documenting the deferral" \
   "When context documents a category as deferred, N/A, or delegated to manual verification"
 assert_in_prompt "8b3: categories NOT documented as deferred stay fully in scope" \
-  "Categories not documented as deferred/N/A remain fully subject to the checklist below."
-assert_in_prompt "8c: test-review prompt still demands exhaustive category evaluation" \
-  "Evaluate coverage against every category and sub-category in it."
+  "Categories not documented as deferred/N/A remain subject to the test demand."
+LB_COVERAGE="report a gap only when it meets the test demand of the REVIEW CRITERIA block"
+assert_in_prompt "8c: the test-review prompt judges coverage by the test demand" "$LB_COVERAGE"
 assert_not_in_prompt "8d: withdrawn broad wording never reaches the test-review prompt" \
   "prioritize the plan's committed test scope over exhaustive checklist enumeration"
 
@@ -198,10 +198,10 @@ assert_eq "12e: exactly one settled-decisions authority sentence in the prompt" 
 # 12f/12g — the surrounding prompt STRUCTURE survives: the test-review
 # instructions still appear once each, and still after the block.
 assert_eq "12f: the exhaustive-coverage instruction still appears exactly once" \
-  "1" "$(prompt_count 'Evaluate coverage against every category and sub-category in it.')"
+  "1" "$(prompt_count "$LB_COVERAGE")"
 assert_eq "12g: the #2154 limiting sentence still appears exactly once" \
   "1" "$(prompt_count 'report that category as N/A citing the documented decision')"
-LB_INSTR_LINE="$(prompt_first_line 'Evaluate coverage against every category and sub-category in it.')"
+LB_INSTR_LINE="$(prompt_first_line "$LB_COVERAGE")"
 if [[ -z "$LB_INSTR_LINE" || -z "$LB_END_LINE" ]]; then
   fail "12g2: could not locate the block end or the coverage instruction in the captured prompt"
 elif [[ "$LB_INSTR_LINE" -gt "$LB_END_LINE" ]]; then
@@ -266,7 +266,7 @@ lb_empty_case() {
   # The review instructions are unaffected: still exactly one of each, never
   # duplicated by the empty branch and never dropped with the block.
   assert_eq "${tag}e ($what): the exhaustive-coverage instruction still appears exactly once" \
-    "1" "$(prompt_count 'Evaluate coverage against every category and sub-category in it.')"
+    "1" "$(prompt_count "$LB_COVERAGE")"
   assert_eq "${tag}f ($what): the #2154 limiting sentence still appears exactly once" \
     "1" "$(prompt_count 'report that category as N/A citing the documented decision')"
   # Fail-closed reading of that sentence: its precondition names the settled block

@@ -292,7 +292,7 @@ fi
 # 15l — the anti-blanket clause survives: without it "everything in the block is
 # settled" could be read as suppressing the whole checklist.
 assert_eq "15l: the 'not documented as deferred' clause still appears exactly once" \
-  "1" "$(prompt_count 'Categories not documented as deferred/N/A remain fully subject to the checklist below.')"
+  "1" "$(prompt_count 'Categories not documented as deferred/N/A remain subject to the test demand.')"
 
 # 15m — the genuinely OPEN category is named in the checklist codex evaluates against,
 # and no occurrence of it sits inside the Accepted Tradeoffs sub-section. The category

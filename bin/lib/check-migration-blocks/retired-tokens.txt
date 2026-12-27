@@ -118,7 +118,6 @@ A token is an error outside its migration's temporary block; a registered block 
 # allow jobs-to-lanes hooks/lib/{basename-glob-normalize.js,nightly-jobs-files.js} non-resource job sense, line-reviewed 2026-12-16 #2687
 # allow jobs-to-lanes hooks/lib/qcd-kpi/inject.js non-resource job sense, line-reviewed 2026-12-16 #2687
 # allow jobs-to-lanes hooks/workflow-state/state-io/core.js non-resource job sense, line-reviewed 2026-12-16 #2687
-# allow jobs-to-lanes skills/_shared/concern-ledger.md non-resource job sense, line-reviewed 2026-12-16 #2687
 # allow jobs-to-lanes tests/agents/feature-issue-create-skill/case-runner.sh non-resource job sense, line-reviewed 2026-12-16 #2687
 # allow jobs-to-lanes tests/feature-1643-worker-dispatch-lib/spawn-stub.js non-resource job sense, line-reviewed 2026-12-16 #2687
 # allow jobs-to-lanes tests/fix-1532-node-guard/absolute-contract.sh non-resource job sense, line-reviewed 2026-12-16 #2687

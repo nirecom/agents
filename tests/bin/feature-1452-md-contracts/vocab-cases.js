@@ -3,6 +3,7 @@
 // hold: each row is a clean mock tree and one mutation in the direction the check detects.
 // Holds no case markers.
 const { contract } = require("./check-cases");
+const { DISPATCH, DISPATCH_MARKER, inRule, dispatchRule, dispatchHook } = require("./fixtures");
 
 function vocabChecks(F) {
   contract(F, "each supervisor agent branches on the script's STATUS set", "supervisor-status",
@@ -35,9 +36,43 @@ function vocabChecks(F) {
     { [fin]: "If ACTION=close_now go; if ACTION=reopen stop.\n" }, "ACTION reopen is not set by issue-close-finalize-triage.sh");
   contract(F, "a skill that names no ACTION fails", "finalize-actions", triage,
     { [fin]: "nothing\n" }, "names no triage ACTION value");
-  const line = "counting every blocked or rejected command";
-  contract(F, "the owning rule must keep the dispatch line", "dispatch-line-not-copied",
-    { "rules/shell-commands.md": `${line}\n` }, { "rules/shell-commands.md": "gone\n" }, "rules/shell-commands.md: no longer has");
+  dispatchForms(F);
+}
+
+// sizedForm(form, n) — a mock template of exactly n code points once its slot is filled, whatever length
+// the real line has; one of them lies outside the BMP, so counting UTF-16 units reads one too many.
+const sizedForm = (form, total) => {
+  const base = `${form} {RULE_PATH}: ${DISPATCH_MARKER} `;
+  const pad = total - [...inRule(base)].length;
+  return `${base}\u{20BB7}${"x".repeat(pad - 1)}`;
+};
+
+function dispatchForms(F) {
+  const id = "dispatch-line-not-copied";
+  const owner = "rules/shell-commands.md: ";
+  const { read, loaded } = DISPATCH;
+  const good = { ...dispatchRule(read, loaded), ...dispatchHook(DISPATCH) };
+  contract(F, "the forms pass in either order; the rule must keep them", id,
+    { ...good, ...dispatchRule(loaded, read) }, { "rules/shell-commands.md": "gone\n" }, owner);
+  contract(F, "the Read form is missing", id, good, dispatchRule(loaded), owner);
+  contract(F, "the loaded form is missing", id, good, dispatchRule(read), owner);
+  contract(F, "the Read form appears twice", id, good, dispatchRule(read, loaded, read), owner);
+  contract(F, "the loaded form appears twice", id, good, dispatchRule(read, loaded, loaded), owner);
+  const data = "hooks/lib/dispatch-line-templates.json: ";
+  for (const marker of ["", " "]) contract(F, `the marker ${JSON.stringify(marker)} fails`, id, good, dispatchHook({ ...DISPATCH, marker }), `${data}has no MARKER`);
+  contract(F, "both templates are the same line", id, good, { ...dispatchRule(read), ...dispatchHook({ read, loaded: read }) },
+    `${data}CANONICAL_TEMPLATE and LOADED_TEMPLATE are the same line`);
+  for (const form of ["read", "loaded"]) {
+    contract(F, `the ${form} template lost the marker`, id, good,
+      dispatchHook({ ...DISPATCH, [form]: DISPATCH[form].replace("blocked or rejected", "blocked") }), "lacks ");
+    contract(F, `the hook's ${form} template drifts from the rule`, id, good,
+      dispatchHook({ ...DISPATCH, [form]: DISPATCH[form].replace("is fixed", "is set") }), "rules/shell-commands.md");
+    const sized = (total) => {
+      const forms = { ...DISPATCH, [form]: sizedForm(form, total) };
+      return { ...dispatchRule(forms.read, forms.loaded), ...dispatchHook(forms) };
+    };
+    contract(F, `a ${form} form of 200 code points passes and one of 201 fails`, id, sized(200), sized(201), owner);
+  }
 }
 
 module.exports = { vocabChecks };

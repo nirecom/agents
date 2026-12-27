@@ -26,15 +26,9 @@ RULES_REL="rules/shell-commands.md"
 RULES="$SCRIPT_CHECKOUT_ROOT/$RULES_REL"
 
 # THE CONTRACT UNDER TEST. One `## Tool Selection Priority` section is added to
-# rules/shell-commands.md immediately BEFORE Command-Line Issuance Discipline, carrying five
-# normative elements: reading defaults to Read/Glob/Grep; writing file content through shell
-# syntax (heredoc, redirect, in-place edit) is not done in Bash; Bash-launched dedicated tools
-# whose purpose IS writing (formatters, generators, dependency managers, git commit) are exempt
-# as a CLASS, not as a list of examples; the scratchpad script the next section demands is
-# itself created with the Write tool; and this section outranks a platform-injected reminder
-# that says otherwise. The file stays in EXPECTED_UNCONDITIONAL so all three delivery routes
-# receive it, and BOTH writer dispatch sites (WCD-4, WT-7) carry the same wording in the named
-# agent each dispatches since #3275 (agents/code-writer.md, agents/test-writer.md).
+# rules/shell-commands.md BEFORE Command-Line Issuance Discipline. Only its presence, position
+# and delivery are tested; its wording is prose and free to change (#3337). The file stays in EXPECTED_UNCONDITIONAL so all three delivery routes
+# receive it; the writer agents no longer order a Read of it since #3337.
 
 POLICY="$SCRIPT_CHECKOUT_ROOT/hooks/lib/rules-injection-policy.js"
 
@@ -51,8 +45,6 @@ NEXT_HEADING='## Command-Line Issuance Discipline'
 # policy SSOT is parsed as DATA (never require()d — U11 guards that), and nothing is injected,
 # dispatched, or executed as a prompt. The negative controls run the SAME predicates over
 # throwaway fixture files under $FIXROOT — never over rules/shell-commands.md or a real SKILL.md.
-
-RULES_LINE_BUDGET=200  # rules/coding/file-split.md Pattern B HARD; see u5_line_budget in section-contract.sh
 
 # SKIPPED: driving a real session with auto mode on and observing whether the section arrives
 #          and whether the model follows it over the platform reminder.
@@ -72,9 +64,9 @@ FAIL=0
 # and the per-session receipt written by hooks/instructions-loaded-audit.js.
 
 ROWS=0
-# U2: 5, U2N: 16, U6: 1, U7: 6, U8b: 2, U6g: 4, U6h: 2, UAL: 1 (heading), U6i: 4 (2 real + 2
-# wrong-way). U6c/U10a-d/U11a-b are non-loop single assertions, no ROWS.
-ROWS_EXPECTED=41
+# U8b: 2, U6g: 4, U6i: 2 (1 real + 1 wrong-way).
+# U1/U3/U6c/U10a-d/U11a-b are non-loop single assertions, no ROWS.
+ROWS_EXPECTED=8
 
 assert_eq() {
     local name="$1" want="$2" got="$3"
@@ -93,20 +85,6 @@ heading_lineno() { # <file> <heading-literal> -> 1-based line number, or 0
     printf '%s' "${n:-0}"
 }
 
-# The heading line plus every line up to (not including) the next `## ` heading. An absent
-# heading yields empty output, which is what makes U2's rows report "the section is missing"
-# instead of crashing on an unset variable.
-section_body() { # <file> <heading-literal>
-    local f="$1" h="$2" start rel end total
-    [ -f "$f" ] || return 0
-    start="$(heading_lineno "$f" "$h")"
-    [ "$start" != "0" ] || return 0
-    total="$(wc -l < "$f" | tr -d ' ')"
-    rel="$(tail -n +"$((start + 1))" "$f" | grep -n -m1 -E '^## ' | cut -d: -f1)"
-    if [ -n "$rel" ]; then end=$((start + rel - 1)); else end="$total"; fi
-    sed -n "${start},${end}p" "$f"
-}
-
 PART_DIR="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2124-tool-selection-priority"
 
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/read-directive-negation.sh"
@@ -117,7 +95,7 @@ PART_DIR="$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2124-tool-selection-priority"
 # EXECUTED-ROW BUDGET. Every table-driven loop in the part files increments ROWS; U9 asserts
 # the exact total. An empty table, a drifted heredoc delimiter, or an early return in front of
 # a loop all leave a file that counts only failures reporting green.
-assert_eq "U9: U2 / U2N / U6 / U7 / U8b together executed every case row (a short count means an empty or unreachable table)" \
+assert_eq "U9: U8b / U6g / U6i together executed every case row (a short count means an empty or unreachable table)" \
     "$ROWS_EXPECTED" "$ROWS"
 
 echo ""

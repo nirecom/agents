@@ -26,7 +26,8 @@ Apply the TERMS line of hooks/lib/lang-directives.txt and the Writer directives 
 
 Runs before Pre-flight. Resolves the target repo, then detects a missing Projects v2 board and offers to run `/migrate-tracker`. Independent of Phase 0a (label auto-repair in `issue-create.sh`) — one's result never affects the other.
 
-- Resolve `<target_repo>` (`owner/repo`) once: the caller's explicit `--repo`, else `gh repo view --json nameWithOwner --jq .nameWithOwner`; pass this one value to every later phase as `--target-repo` / `target_repo` / `--repo`.
+- Resolve `<target_repo>` (`owner/repo`) once: the caller's explicit `--repo`, else `gh repo view --json nameWithOwner --jq .nameWithOwner`.
+- Pass this one value to every later phase as `--target-repo` / `target_repo` / `--repo`.
 - Skip the board check and proceed to Pre-flight only when the caller gave no `--repo` and `bin/is-github-dotcom-remote` returns non-zero (non-GitHub remote).
 - Run `bash "$AGENTS_MAIN_ROOT/bin/github-issues/issue-create-preflight.sh" --check-project --repo <target_repo>`.
 - On rc=1 (no board), AskUserQuestion (`metadata.source=issue-create.no-board`):
@@ -38,8 +39,7 @@ Runs before Pre-flight. Resolves the target repo, then detects a missing Project
 
 - `AGENTS_MAIN_ROOT` must be set.
 - `gh` must be authenticated against the current repository.
-- `gh` must have the `project` scope for Projects v2 attach. Add with
-  `gh auth refresh -s project`.
+- `gh` must have the `project` scope for Projects v2 attach. Add with `gh auth refresh -s project`.
 - The `type:task` label must exist. `issue-create.sh` Phase 0a auto-syncs it when missing (run `/migrate-tracker` to initialize a fresh repo).
 
 ## Mid-workflow gate
@@ -56,11 +56,9 @@ IC-1. Resolve session intent:
 
 IC-1a. Read `rules/mid-workflow-findings.md` — on-demand-only, never auto-injected; it owns the capture paths the IC-3 notice points the user at.
 
-IC-2. Parse `closes_issues` with one standalone call (pass the path as a script
-   argument — never use `node -e`):
+IC-2. Parse `closes_issues` with one standalone call (pass the path as a script argument — never use `node -e`):
    `node "$AGENTS_MAIN_ROOT/bin/parse-closes-issues" "<INTENT_MD>"`.
-   If its stdout is `[]`, empty, or the call fails: skip the gate silently and
-   proceed to Phase 1.
+   If its stdout is `[]`, empty, or the call fails: skip the gate silently and proceed to Phase 1.
 
 IC-3. When `CLOSES` is non-empty, emit a notice:
    - **Interactive:** "A goal of `closes_issues` (#N, ...) returns to this session as a this-pr
@@ -80,7 +78,9 @@ Four phases: **Gather → Survey → Confirm → Dispatch**.
 
 Collect title and canonical-schema body from the user.
 A `/issue-create` the user types is approved by its own typed-command record, which G0 (Phase 3) consumes; never ask whether to file it.
-Write `Changes` so the done state reads from it; never add a separate DoD field. Give each item one line: the adoption condition it meets (`## Reporting minimum` of `skills/_shared/review-criteria.md`) for an LLM-added item, or a quote of the user's statement for a user-directed one; omit an item that has neither.
+Write `Changes` so the done state reads from it; never add a separate DoD field.
+Give each item one line: the adoption condition it meets (`## Reporting minimum` of `skills/_shared/review-criteria.md`) for an LLM-added item, or a quote of the user's statement for a user-directed one.
+Omit an item that has neither.
 
 Required body schema for `type:task` (enforced by `bin/github-issues/issue-create.sh` exit 3):
 
@@ -104,7 +104,9 @@ Of that artifact the main conversation reads only `verdict` / `target` / `childr
 
 If invoked with `--skip-survey` (caller already ran a bulk dedupe pass and supplies an explicit `--verdict bulk-sub-of --parent N --manifest FILE`): skip Phase 2 entirely, write the artifact by the form above with verdict `bulk-sub-of` and target `--parent N`, and proceed to Phase 3 with the caller-supplied verdict.
 
-If invoked with `--placement-into N` or `--placement-parent N`, first run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-placement.sh" --target-repo <target_repo> <that flag> N --title T --background B --changes C --out <out-path> --notes auto --finding-key K...` and follow its `ROUTE=`: `survey` → continue this phase; `artifact` → Phase 3 with `<out-path>`; `merged` / `stopped` / `failed` → report it and stop.
+If invoked with `--placement-into N` or `--placement-parent N`, first run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-placement.sh" --target-repo <target_repo> <that flag> N --title T --background B --changes C --out <out-path> --notes auto --finding-key K...` and follow its `ROUTE=`:
+`survey` → continue this phase; `artifact` → Phase 3 with `<out-path>`.
+`merged` / `stopped` / `failed` → report it and stop.
 
 Skip this phase only when the caller gave no `--repo` and `bin/is-github-dotcom-remote` returns non-zero (non-GitHub remote) — write the artifact by the form above with verdict `none` and proceed to Phase 3 with `verdict: none`.
 
@@ -119,16 +121,21 @@ Skip this phase only when the caller gave no `--repo` and `bin/is-github-dotcom-
 ### Phase 3 — Review and confirm
 
 3a. Review the survey verdict: `bash "$AGENTS_MAIN_ROOT/bin/github-issues/review-survey-verdict-codex.sh" --artifact <survey-artifact> --out <final-artifact>`.
-3b. Of `<final-artifact>` read only `verdict` / `target` / `children` / `related` / `reason` / `review.status` / `review.worth_filing` / `review.verdict` / `review.target` / `review.children` / `review.related` / `review.reason`. Phase 4 dispatches on these, not on the Phase 2 values. When `review.reason` starts with `changes-unmet:`, drop the listed items from `Changes` before Phase 4, unless the user says to keep one: then keep it with the user's statement quoted.
+3b. Of `<final-artifact>` read only `verdict` / `target` / `children` / `related` / `reason` / `review.status` / `review.worth_filing` / `review.verdict` / `review.target` / `review.children` / `review.related` / `review.reason`. Phase 4 dispatches on these, not on the Phase 2 values.
+    When `review.reason` starts with `changes-unmet:`, drop the listed items from `Changes` before Phase 4, unless the user says to keep one: then keep it with the user's statement quoted.
     When `verdict` (or `review.verdict`) is `fix-in-session`: run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-fix-in-session.sh" <final-artifact> auto --closes <IC-2 numbers> --title "<Phase 1 title>" [--severity S] [--finding-key K]...` (every key received), report its output lines verbatim, run 3c, and stop — never file, never ask.
-3c. Delete the Phase 2 survey artifact (`rm -f <survey-artifact>`) when Phase 3 ends (before Phase 4, or on a stop), never before 3d: G0 reads the claim from it via `review.artifact_path`. It is the only file holding full candidate bodies. Skip silently if absent.
-3d. Classify the gate: `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh" <final-artifact> [--finding-key <key>]...` (every key received) — stdout is `confirm: yes|no`, `reasons: <G-list>`, the info line `worth_filing: true|false|unknown`, and `defer: yes` when G0 defers — a HIGH claim the reviewer could not judge, with no approval record to consume (an unconsumed approval record is the user's decision and passes G0 instead), or a bundle of several keys missing any key's approval: then stop without filing and leave the finding in the notes.
+3c. Delete the Phase 2 survey artifact (`rm -f <survey-artifact>`) when Phase 3 ends (before Phase 4, or on a stop), never before 3d: G0 reads the claim from it via `review.artifact_path`. It is the only file holding full candidate bodies.
+    Skip silently if absent.
+3d. Classify the gate: `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh" <final-artifact> [--finding-key <key>]...` (every key received) — stdout is `confirm: yes|no`, `reasons: <G-list>`, the info line `worth_filing: true|false|unknown`, and `defer: yes` when G0 defers — a HIGH claim the reviewer could not judge, with no approval record to consume (an unconsumed approval record is the user's decision and passes G0 instead), or a bundle of several keys missing any key's approval.
+    `defer: yes` → stop without filing and leave the finding in the notes.
 3e. `confirm: no` → proceed to Phase 4 without asking.
 3f. Applies only when `confirm: yes`, `review.status` is not `disputed`, and neither G0 nor G3 fired → check the fired conditions against the verdict and placement yourself.
-When you agree, first record with `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/record-confirm-decision.sh" '<PLANS_DIR>' '<session-id>' auto '<reasons>' '<rationale>'`; proceed to Phase 4 without asking only when that exits 0, and tell the main conversation why in 1–2 sentences.
+When you agree, first record with `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/record-confirm-decision.sh" '<PLANS_DIR>' '<session-id>' auto '<reasons>' '<rationale>'`.
+  Proceed to Phase 4 without asking only when that exits 0, and tell the main conversation why in 1–2 sentences.
 Single-quote every argument of record-confirm-decision.sh and drop any `'` from the text you substitute (rationale is free text; double quotes would expand `$(...)`).
 3g. Otherwise (`disputed`, G0 or G3 fired, you disagree or are unsure, or the 3f record exited non-zero) → AskUserQuestion (`metadata.source=issue-create.confirm-gate`) before Phase 4, naming the fired conditions (for `disputed`, both verdicts), and record it the same way with `asked`.
-When G0 fired, end the approving option's label with `[k:<key>]` (the notes entry key, else 8 hex digits you choose); after approval re-run 3d with `--finding-key <key>` and proceed only when G0 is gone from `reasons`.
+When G0 fired, end the approving option's label with `[k:<key>]` (the notes entry key, else 8 hex digits you choose).
+  After approval re-run 3d with `--finding-key <key>` and proceed only when G0 is gone from `reasons`.
 
 The gate is the logical OR of five conditions; the script owns the decision, this list only supplies the question text:
 - G0 — no filing approval: neither the HIGH auto condition (claim, `## Severity` evidence and reviewer severity agree) nor an unconsumed approval record for this finding (`bin/finding-filing-gate`)
@@ -159,10 +166,14 @@ Run one standalone call: `bash "$AGENTS_MAIN_ROOT/bin/github-issues/issue-create
 - parent is unreadable → exit 1
 - recover per `rules/github-issues.md` "Converting an issue into a meta parent"
 
-**Stdout contract**: `none|reopen|sub-of|sibling` emit exactly one URL line on success (last line of stdout); `make-parent` emits two (parent first, proposal last); `bulk-sub-of` emits N URL lines (one per child, manifest order, end of stdout). All other output goes to stderr. Single-verdict callers read the last stdout line and take the trailing digits of that URL as the issue number — no pipeline; `bulk-sub-of` callers loop over all trailing URL lines. Enforced by `bin/github-issues/issue-create-dispatch.sh`.
+**Stdout contract**: `none|reopen|sub-of|sibling` emit exactly one URL line on success (last line of stdout).
+`make-parent` emits two (parent first, proposal last).
+`bulk-sub-of` emits N URL lines (one per child, manifest order, end of stdout). All other output goes to stderr.
+Single-verdict callers read the last stdout line and take the trailing digits of that URL as the issue number — no pipeline; `bulk-sub-of` callers loop over all trailing URL lines. Enforced by `bin/github-issues/issue-create-dispatch.sh`.
 
 For `bulk-sub-of`, the manifest path is `<PLANS_DIR>/<session-id>-bulk-dispatch-<n>.tsv` with n the parent issue number (Phase 5 reuses this value).
-Pipe TSV rows (one `title<TAB>body` per child) to `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-bulk-dispatch.sh" "<manifest path>" N --final-artifact <final artifact> [-- passthrough flags]`; the script writes the manifest there and calls the dispatcher; stdout is N URL lines (one per child, manifest order).
+Pipe TSV rows (one `title<TAB>body` per child) to `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-bulk-dispatch.sh" "<manifest path>" N --final-artifact <final artifact> [-- passthrough flags]`.
+The script writes the manifest there and calls the dispatcher; stdout is N URL lines (one per child, manifest order).
 
 ### Phase 5 — Record to WORKTREE_NOTES.md (primary-path capture)
 

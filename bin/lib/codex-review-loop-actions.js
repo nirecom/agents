@@ -17,19 +17,19 @@ const QUICK_ROWS = [
   ["4", "HALT", "Surface stderr verbatim; do not fall back."],
   ["6", "HIGH_UNRESOLVED", "Present HIGH concern summary → stop loop; do not proceed to write/confirm."],
   ["7", "FINALIZE_FAILED", "HALT; surface `## Concern Ledger: FINALIZE-FAILED` line; do not emit sentinel."],
-  ["8", "re-invoked after terminal (every stage wrapper)", "HALT; unchanged since last terminal exit — AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`) per \"Escalation by format\"."],
-  ["9", "exit 6 termination, content changed but residual HIGH neither closed in the ledger nor accepted (every stage wrapper)", "HALT; accept via `node \"$AGENTS_MAIN_ROOT/bin/accept-exit6-residual\"` (or `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` for review-tests) then re-run."],
-  ["11", "BASELINE_FAILED", "HALT; no fallback. Stderr names the case: the recorded review version cannot be read → discard it with a downstream reset (re-run `/workflow-init`); it could not be written or the ref moved under the update → remove the cause and re-run; no sent record → follow stderr."],
-  ["12", "OVER_LIMIT", "Nothing sent, no round used; the input is recorded as Dropped. Narrow the input and re-run, or accept the Dropped input through the step's accept exit (`docs/architecture/claude-code/accept-sentinel-gate.md`)."],
+  ["8", "unchanged re-run after terminal", "HALT; AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`) per \"Escalation by format\"."],
+  ["9", "re-run after exit 6, residual HIGH open", "HALT; close or accept the residual HIGH per \"Escalation by format\", then re-run."],
+  ["11", "BASELINE_FAILED", "HALT; no fallback. Unreadable review version → re-run `/workflow-init`; failed write or moved ref → remove the cause, re-run; no sent record → follow stderr."],
+  ["12", "OVER_LIMIT", "Nothing sent, no round used. Narrow the input and re-run, or accept it as Dropped (`docs/architecture/claude-code/accept-sentinel-gate.md`)."],
 ];
 
 const ESC_HEADER = ["exit", "`outline-plan`", "`detail-plan`", "`security-plan` / `security-code` / `test-review`"];
 const ESC_ROWS = [
-  ["2 ESCALATE", "Present the concern summary, stop the loop, confirm direction via AskUserQuestion (`metadata.source=codex-review-loop.escalate`), then re-clarify with `/clarify-intent` (MOP-6). No accept CLI.", "Present the `review-loop-summarize-concerns` summary, stop the loop, wait for the user's decision. No accept CLI.", "Only a round-cap refusal (no risk signal here): follow the NEXT_HINT."],
-  ["6 HIGH_UNRESOLVED", "Present the summary, stop, ask with the last column's dialog: return to `/clarify-intent` / accept residual HIGH / abort. Accept as in the last column.", "Present the summary, stop, ask with the last column's dialog: fix the plan and re-run / accept residual HIGH / abort. Accept as in the last column.", "Present the summary, stop, AskUserQuestion (`metadata.source=codex-review-loop.high-unresolved-accept`): fix and re-run / accept residual HIGH / abort. Accept → `node \"$AGENTS_MAIN_ROOT/bin/accept-exit6-residual\" --session <session-id> --format <outline-plan\\|detail-plan\\|security-plan\\|security-code\\|test-review> --reason \"<text>\"` (review-tests may use its sentinel instead)."],
-  ["8 unchanged re-run after terminal", "AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`): fix the content / abort.", "Same.", "Same (review-tests may emit its sentinel instead)."],
-  ["9 re-run after exit 6 without accept", "Return to the exit 6 accept step. A HIGH since closed in the ledger needs no accept (the wrapper releases the guard); an accept applies only to that exit 6 terminal and lapses when a new terminal is armed.", "Same.", "Same."],
-  ["4 infrastructure failure (incl. control-dir migration failure)", "HALT; surface stderr verbatim.", "Same.", "Same."],
+  ["2 ESCALATE (no accept CLI)", "AskUserQuestion (`metadata.source=codex-review-loop.escalate`), then `/clarify-intent` (MOP-6).", "Wait for the user's decision.", "Follow the NEXT_HINT."],
+  ["6 HIGH_UNRESOLVED", "AskUserQuestion (`metadata.source=codex-review-loop.high-unresolved-accept`): `/clarify-intent` / accept / abort.", "Same, with fix and re-run first.", "As `detail-plan`."],
+  ["8 unchanged re-run after terminal", "AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`): fix / abort.", "Same.", "Same (review-tests: or its sentinel)."],
+  ["9 re-run after exit 6 without accept", "Redo the exit 6 row; a HIGH closed in the ledger needs no accept, and an accept lapses at the next terminal exit.", "Same.", "Same."],
+  ["4 infrastructure failure", "HALT; surface stderr verbatim.", "Same.", "Same."],
 ];
 
 function renderTable(header, rows) {
@@ -118,7 +118,7 @@ function stageRows(stage, s) {
         [formatRunLine('echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=<FINGERPRINT>>>"').trimEnd()]],
       1: ["invoke", "present the gaps with suggested test cases → RT-5 WARNINGS (blocking); after the gaps are addressed and the tests re-staged, re-run /review-tests — the round counter survives, so the re-run counts as the next round.", null, stage],
       2: ["stop", "present the concern summary below → RT-5 WARNINGS; terminal: do not re-invoke write-tests or re-run /review-tests — the user accepts the gaps (WARNINGS_ACCEPTED exit of ## Rules) or they are addressed in a new session."],
-      3: ["fallback", `CC fallback via test-reviewer (${MODEL}), four standalone Bash/Write steps under the same exports: 1. run the RUN line (bash ${brief} --brief); its stdout (FALLBACK_ROUND, the prior findings, the APPROVED_PLAN lines) is the brief. 2. silently launch test-reviewer in the foreground — never with run_in_background — and wait for its verdict, passing the brief verbatim; its dispatch prompt says: Read and follow rules/shell-commands.md before the first Bash command, and carries the canonical line of its Subagent Dispatch Prompts section and the BOUNDARY_VERSION: echo line of skills/_shared/codex-review-loop.md. 3. write its output via the Write tool to <PLANS_DIR>/<session-id>-test-review-fallback-raw.md. 4. run bash ${brief} <that file> and handle its exit code by this CLI again (an INPUT_ERROR <path> report → exit 4, HALT, no sentinel); ${BRIEF_EXIT}.`,
+      3: ["fallback", `CC fallback via test-reviewer (${MODEL}), four standalone Bash/Write steps under the same exports: 1. run the RUN line (bash ${brief} --brief); its stdout (FALLBACK_ROUND, the prior findings, the APPROVED_PLAN lines) is the brief. 2. silently launch test-reviewer in the foreground — never with run_in_background — and wait for its verdict, passing the brief verbatim; its dispatch prompt carries the canonical line of the rules/shell-commands.md Subagent Dispatch Prompts section and the BOUNDARY_VERSION: echo line of skills/_shared/codex-review-loop.md. 3. write its output via the Write tool to <PLANS_DIR>/<session-id>-test-review-fallback-raw.md. 4. run bash ${brief} <that file> and handle its exit code by this CLI again (an INPUT_ERROR <path> report → exit 4, HALT, no sentinel); ${BRIEF_EXIT}.`,
         [formatRunLine(`bash ${brief} --brief`).trimEnd()]],
       6: ["stop", `present the unresolved HIGH concerns below → RT-5 WARNINGS (never REVIEW_TESTS_COMPLETE); terminal as exit 2. To accept the residual HIGH: ${acceptSentinelHint("review-tests-warnings", "review_tests")}; or node ${ACCEPT(fmt)} (guard clear only).`],
     };

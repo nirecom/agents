@@ -132,7 +132,7 @@ function toolFlags(tree) {
       const tool = m[1];
       if (!tree.has(tool)) continue;
       const args = m[2].split("$AGENTS_MAIN_ROOT")[0];
-      for (const f of args.matchAll(/(?:^|\s)(--[a-z][a-z0-9-]*)/g)) {
+      for (const f of args.matchAll(/(?:^|[\s[])(--[a-z][a-z0-9-]*)/g)) {
         const key = `${tool} ${f[1]}`;
         if (!seen.has(key)) seen.set(key, toolFiles(tree, tool).some((rel) => knows(stripComments(tree.read(rel) || ""), f[1])));
         if (!seen.get(key)) out.push({ file, message: `passes ${f[1]} to ${tool}, whose files never mention it` });

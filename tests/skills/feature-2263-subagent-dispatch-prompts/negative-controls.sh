@@ -9,7 +9,6 @@ NC="$TMPROOT/nc"
 mkdir -p "$NC/skills/s" "$NC/agents" "$NC/rules"
 nc_skill() { printf '%s\n' "$@" > "$NC/skills/s/SKILL.md"; }
 nc_agent() { printf -- '---\nname: %s\ntools: %s\n---\n%s\n' "$1" "$2" "${3:-body}" > "$NC/agents/$1.md"; }
-nc_rule() { printf '# R\n\n## Subagent Dispatch Prompts\n\n%s\n\n## Next\n' "$1" > "$NC/rules/shell-commands.md"; }
 
 echo "=== negative controls: fixtures exercise every verdict ==="
 case_begin "NC-inventory-verdicts" "rules/shell-commands.md"
@@ -53,14 +52,9 @@ case_end
 
 case_begin "NC-contract-class" "agents/web-researcher.md"
 nc_agent fx-worker 'Bash, Read' 'Respond with exactly three lines:'
-nc_rule 'Read `<AGENTS_MAIN_ROOT>/rules/shell-commands.md` before the first Bash command and end with a `Command-form deviations` section.'
-ck "NC-CP: Bash agent + rule without the unless clause -> unclassified" "unclassified" "$(contract_class "$NC" fx-worker)"
-nc_rule 'Read `<AGENTS_MAIN_ROOT>/rules/shell-commands.md` first, and end with a `Command-form deviations` section unless your own output contract fixes the exact shape of your reply.'
-ck "NC-CP: Bash agent + rule with the unless clause -> unless" "unless" "$(contract_class "$NC" fx-worker)"
+ck "NC-CP: an agent with Bash is not exempt" "no" "$(agent_exempt "$NC/agents/fx-worker.md")"
 nc_agent fx-worker 'Read'
-ck "NC-CP: Read-only agent -> exempt" "exempt" "$(contract_class "$NC" fx-worker)"
-nc_rule 'Some other line unless your own output contract fixes the exact shape of your reply.'
-ck "NC-CP: the clause on a non-canonical line does not count" "no" "$(rule_has_unless "$NC/rules/shell-commands.md")"
+ck "NC-CP: Read-only agent -> exempt" "yes" "$(agent_exempt "$NC/agents/fx-worker.md")"
 printf -- '---\nname: j\ntools: Read\n---\n## Input contract\n\nReceive a JSON object with: `topic`\n\n## Output\n\ndispatch_directive\n' > "$NC/agents/fx-json.md"
 ck "NC-CP: key only outside ## Input contract -> no" "no" "$(input_contract_has_key "$NC/agents/fx-json.md")"
 printf -- '---\nname: j\ntools: Read\n---\n## Input contract\n\n- `dispatch_directive`: string\n' > "$NC/agents/fx-json.md"

@@ -174,6 +174,24 @@ ck "with detail: the real markers are intent, outline, detail, issues (issues la
 ck "with detail: the detail part holds the detail body, the issues part does not" "yes no" "$(part_body "$CTX4" detail | grep -q -F DETAIL-TOKEN && printf yes || printf no) $(part_body "$CTX4" issues | grep -q -F DETAIL-TOKEN && printf yes || printf no)"
 case_end
 
+# #3337: --plan-refs names the plans for read_plan_file; only the intent body stays in the context.
+case_begin "plan-refs-names-the-issue-snapshot-without-its-body" "bin/build-codex-context"
+CTX5="$TMPROOT/d4/refs-codex-context.md"
+BUILD_RC=0
+run_with_timeout 60 env PATH="$STUB:$PATH" NODE_OPTIONS="--require $(np "$PRELOAD")" GH_STUB_DATA="$(np "$TMPROOT/gh-data")" \
+  bash "$BUILD" --plans-dir "$WORKFLOW_PLANS_DIR" --session-id "$SID4" --output "$CTX5" --with-detail --plan-refs >/dev/null 2>&1 || BUILD_RC=$?
+in5() { yn grep -q -F -e "$1" "$CTX5" 2>/dev/null; }
+ck "control: without the flag the same session's context has the issue body" "yes" "$(yn grep -q -F -e FORGE-B0 "$CTX4")"
+ck "plan-refs: the build exits 0" "0" "$BUILD_RC"
+ck "plan-refs: the intent body stays" "yes" "$(in5 INTENT-TOKEN)"
+ck "plan-refs: no outline, detail or issue body, no snapshot title" "no no no no" "$(in5 OUTLINE-TOKEN) $(in5 DETAIL-TOKEN) $(in5 FORGE-B0) $(in5 'snapshot title 101')"
+listed="$(node -e 'const fs=require("fs"),p=require("path");const rows=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const i=rows.find((r)=>r.name==="issues");console.log([...rows.map((r)=>r.name),i&&p.basename(i.path),i&&fs.existsSync(i.path)].join(" "))' "$(np "$CTX5.plan-files.json")" 2>/dev/null | tr -d '\r')"
+ck "plan-refs: the plan list names outline, detail and issues, issues being a real issues.md" "outline detail issues issues.md true" "$listed"
+for role in outline detail issues; do
+  ck "plan-refs: the $role part tells the reader to read it by name" "yes" "$(part_body "$CTX5" "$role" | tr -d '\r' | grep -q -E "read_plan_file.*name: $role\$" && printf yes || printf no)"
+done
+case_end
+
 echo ""
 echo "Total: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

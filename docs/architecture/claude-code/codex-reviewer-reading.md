@@ -3,9 +3,9 @@
 ## Why
 
 A review prompt cannot carry everything a judgement needs. A delta round sends only what changed, and
-a full test review no longer fits in one prompt. The reviewer therefore has to read callers,
-definitions and siblings itself, without gaining a way to read secrets or files outside the
-repository through this repository's own tools.
+the prompt of a code or test review carries no diff at all ([review-groups.md](review-groups.md)). The
+reviewer therefore has to read the change, callers, definitions and siblings itself, without gaining a
+way to read secrets or files outside the repository through this repository's own tools.
 
 Two properties matter more than convenience:
 
@@ -29,7 +29,7 @@ fails; it is never retried with the restriction removed.
 
 The shell is disabled and `bin/mcp-fs-server.js` is the intended way to read. A shell cannot be
 limited by file name, while a server judges each path. `bin/lib/mcp-fs-server/access.js` owns that
-judgement for all tools: the path must stay inside the repository after links and Windows aliases are
+judgement for the tools that read the repository: the path must stay inside the repository after links and Windows aliases are
 resolved, and must not have a denied name. A refusal has one wording, so it does not tell whether the
 file exists.
 
@@ -38,6 +38,7 @@ file exists.
 | `read_file` | one whole file |
 | `search_text` | literal search; lists the files it could not read, so a miss is not mistaken for absence |
 | `codegraph_explore` | symbols, callers and call paths; offered only when `CODEGRAPH=on` |
+| `read_review_diff`, `read_plan_file` | the change under review and its plan files; offered only to a code or test review, and limited to the files the launcher listed ([review-groups.md](review-groups.md)) |
 
 ### Why CodeGraph is called behind the server
 
@@ -80,6 +81,7 @@ log. A void review is `FAILED`, and the loop goes on to the Claude fallback.
 | `MCP-READ-NONE` | none of the files the review had to read was served |
 | `MODEL-UNRESOLVED` | no model could be chosen |
 | `empty reviewer output` | codex ended without an answer |
+| `no assigned diff was read` | a review group read none of its files ([review-groups.md](review-groups.md#when-a-group-fails)) |
 
 One failed read voids the review even when a later read succeeds: codex's output does not name the
 path, so the two cannot be matched.
@@ -90,23 +92,20 @@ tries paths that need not exist. `bin/concern-ledger-confirm-fixed` is stricter:
 concern needs its evidence, so a file that vanished, is too large or is binary leaves the ledger
 unchanged.
 
-## Full test review
+## Which test targets count as reviewed
 
-A full test review lists its targets as paths, and the reviewer reads them. "Sent" then no longer
-means "seen", so `bin/lib/review-baseline/served.js` counts a target as reviewed only when all of
-these hold:
+A test review lists its targets as paths, and the reviewer reads them. "Sent" then no longer means
+"seen", so `bin/lib/review-baseline/served.js` counts a target as reviewed only when all of these hold:
 
 - its staged version is still the one that was listed;
-- the working tree does not differ from it;
-- the server returned exactly those bytes;
+- the server returned it: its whole diff ([review-groups.md](review-groups.md#which-files-count-as-reviewed)),
+  or, in a full review, the whole file with the same bytes and no difference in the working tree;
 - the reviewer did not name it on an `UNREVIEWED:` line.
 
-Any other target becomes Dropped and is sent again ([review-baseline.md](review-baseline.md)). The
-Claude fallback does not read through the server, so the third condition is not checked for it.
-
-In a delta test review only the last condition applies to a target sent as a diff. A target named on an
-`UNREVIEWED:` line becomes Dropped and keeps its last reviewed version, so the next round sends the
-diff from that version. The name must match a sent path exactly; any other name is only a warning.
+Any other target becomes Dropped and keeps its last reviewed version, so the next round sends the
+difference from that version ([review-baseline.md](review-baseline.md)). A name on an `UNREVIEWED:` line
+must match a sent path exactly; any other name is only a warning. The Claude fallback does not read
+through the server, so for it the second condition is not checked.
 
 ## Remaining limits
 

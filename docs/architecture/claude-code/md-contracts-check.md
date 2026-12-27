@@ -21,6 +21,9 @@ Each check id prints as the first field of a violation line (`<check>: <file>: <
 | Worker contracts | `commit-push-outcomes`, `worktree-worker-status`, `close-worker-status`, `worker-payload` | the worker modules under `bin/worker-dispatch/` and the `payloadSpec` of `hooks/lib/worker-dispatch-registry.js` |
 | Token vocabularies | `supervisor-status`, `pr-state-values`, `migrate-ids-values`, `release-wait-reasons`, `abort-reasons`, `confirm-gates`, `skip-condition-keys`, `finalize-actions`, `dispatch-line-not-copied` | the script or module that prints each value (`bin/check-md-contracts/vocab.js`); for the dispatch line, `rules/shell-commands.md` |
 | Procedures | `upstream-pause`, `upstream-causes`, `raw-file-names`, `notes-promotion`, `sweep-hub`, `scanner-input-contract`, `verdict-tokens`, `review-tests-exits` | the parser or producer of each name, grammar or set (`bin/check-md-contracts/procedures.js`) |
+| Names in prompts | `step-names`, `step-refs`, `pm-timings`, `gate-actions`, `dispatch-exempt-tools`, `plan-steps`, `jev-points` | every `--advance --step` name is in `stepNames()` of `hooks/workflow-state/step-table.js`; every `<file> <PREFIX>-<N>` reference is defined in that file; every `--timing` is in `TIMINGS` of `hooks/lib/pm-instructions/sections.js`; the gate verdicts of `skills/_shared/confirm-plan.md` and the glossary equal the `HINTS` of `gate-mode.js`; the exempt tools of `rules/shell-commands.md` equal `WRITE_CAPABLE_TOOLS` of the dispatch hook; every `plan-artifact-path --step` is a key of `PLAN_STEP_TABLE`; the (point, stage) pairs prompts pass to `jev-two-stage-judge.md` equal those of `hooks/lib/jev/registry.js` (`bin/check-md-contracts/refs.js`) |
+
+`bin/check-askuser-dialog-ids`, not this check, covers each dialog ID (`metadata.source=<id>`).
 
 A hook's own files are its entry, `hooks/<name>/` and `hooks/lib/<name>/`; a call through a shared library is not the hook's own decision, so it does not demand a row.
 A sentinel that only appears in a transcript and no code reads is declared in `textSentinels` of the JSON table with its reason.
@@ -36,5 +39,5 @@ A JSON table row with an unknown key, or one that checks nothing (neither `has` 
 
 ## Adding a contract
 
-Put a value check in `values.js`, `workers.js`, `vocab.js` or `procedures.js` when code owns the value; put a fixed literal in `required-literals.json`, naming its source file.
+Put a value check in `values.js`, `workers.js`, `vocab.js`, `procedures.js` or `refs.js` when code owns the value; put a fixed literal in `required-literals.json`, naming its source file.
 Never add a row that only pins wording; a rewording that keeps the contract must pass.

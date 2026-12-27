@@ -23,6 +23,7 @@ const CHECKS = Object.assign(
   require("./workers").checks,
   require("./vocab").checks,
   require("./procedures").checks,
+  require("./refs").checks,
 );
 
 class UsageError extends Error {}

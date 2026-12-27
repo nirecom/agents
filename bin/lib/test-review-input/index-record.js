@@ -93,10 +93,11 @@ function clearSentRecord(sid) {
   fs.rmSync(sentPath(sid, FORMAT, { forWrite: true }), { force: true });
 }
 
-// writeSentRecord(sid, wt, paths, {mustRead, dropped}) — what this input sends, at the index version ("-" =
-// deleted). mustRead: listed for the reviewer to read itself; dropped: only named, never shown.
+// writeSentRecord(sid, wt, paths, {mustRead, dropped, bases, scope}) — what this input sends, at the index version
+// ("-" = deleted). mustRead: listed for the reviewer to read itself; dropped: only named, never shown;
+// bases: the version each mustRead path is diffed against ("-" = none).
 // base_tree is the whole index: without an earlier record, what is not listed counts as unchanged.
-function writeSentRecord(sid, wt, paths, { mustRead = [], dropped = [] } = {}) {
+function writeSentRecord(sid, wt, paths, { mustRead = [], dropped = [], bases, scope } = {}) {
   openRepo(wt);
   const index = indexEntries(wt);
   const entries = {};
@@ -111,6 +112,8 @@ function writeSentRecord(sid, wt, paths, { mustRead = [], dropped = [] } = {}) {
     modes,
     dropped,
     ...(mustRead.length ? { must_read: mustRead } : {}),
+    bases,
+    scope,
     base_tree: git(wt, ["write-tree"], "write").trim(),
     head: head.status === 0 ? head.out.trim() : null,
   });

@@ -74,27 +74,28 @@ assert_eq "PL-1c-scanner-detects-a-planted-violation" "detected" "$got"
 rm -f "$FIXTURE"
 
 # --- PL-2: PLANS_DIR consumers use the BARE resolver form -------------------------
-# id|file|must-contain|must-not-contain (regex; empty field = skip that direction)
+# id|file|must-not-contain (regex)|"delegates" when the file points at resolve-plans-dir.md
+# (that reference's presence is owned by bin/check-md-contracts, row resolve-plans-dir-reference).
 # The bare form is one exact literal, so it is matched with grep -F; the forbidden
 # capture form varies in quoting, so its side stays a regex.
 BARE_FORM='bash "$AGENTS_MAIN_ROOT/bin/workflow-plans-dir"'
-while IFS='|' read -r id rel unwanted; do
+while IFS='|' read -r id rel unwanted owner; do
     [ -z "$id" ] && continue
     f="$SCRIPT_CHECKOUT_ROOT/$rel"
-    grep -qF -- "$BARE_FORM" "$f" && got=yes || got=no
-    assert_eq "$id-uses-bare-resolver" "yes" "$got"
+    grep -qF -e "$BARE_FORM" -- "$f" && got=yes || got=no
+    [ -n "$owner" ] || assert_eq "$id-uses-bare-resolver" "yes" "$got"
     grep -qE -- "$unwanted" "$f" && got=yes || got=no
     assert_eq "$id-no-variable-capture" "no" "$got"
 done <<TABLE
 PL-2a|skills/_shared/resolve-plans-dir.md|PLANS_DIR="?[$]\(
-PL-2b|skills/session-close/SKILL.md|PLANS_DIR="?[$]\(
+PL-2b|skills/session-close/SKILL.md|PLANS_DIR="?[$]\(|delegates
 PL-2c|skills/survey-code/SKILL.md|PLANS_DIR="?[$]\(
-PL-2d|skills/worktree-end/SKILL.md|PLANS_DIR="?[$]\(
+PL-2d|skills/worktree-end/SKILL.md|PLANS_DIR="?[$]\(|delegates
 PL-2e|docs/ops.md|PLANS_DIR="?[$]\(
 TABLE
 
 # --- PL-3: no caller-side `||` fallback duplicating the bridge's own chain ---------
-# resolve-plans-dir.md "Fallback chain" forbids it; it also forces the capture form.
+# The bridge owns the fallback; a caller-side one also forces the capture form.
 for rel in $CHANGED_DOCS; do
     hitn="$(grep -c -E 'workflow-plans-dir"? *2?>?[^|]*\|\|' "$SCRIPT_CHECKOUT_ROOT/$rel" || true)"
     assert_eq "PL-3-no-caller-side-fallback-[$rel]" "0" "$hitn"
@@ -102,7 +103,7 @@ done
 
 # --- PL-4: the issuance rule still names the capture-then-echo prohibition ---------
 RULE="$SCRIPT_CHECKOUT_ROOT/rules/shell-commands.md"
-for token in '$(...)' 'scratchpad script' 'Write tool'; do
+for token in '$(...)' 'scratchpad script'; do
     grep -qF -- "$token" "$RULE" && got=yes || got=no
     assert_eq "PL-4-shell-commands-mentions-[$token]" "yes" "$got"
 done

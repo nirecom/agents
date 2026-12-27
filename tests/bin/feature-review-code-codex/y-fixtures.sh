@@ -1,6 +1,6 @@
 # Part of the feature-review-code-codex entrypoints (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, merge-base, base-state, boundary, fixture, scope:issue-specific, pwsh-not-required, TL2
+# Tags: codex, review, merge-base, base-state, boundary, fixture, scope:common, pwsh-not-required, TL2
 # The Y-series helpers and the exact-size repos Y_AT_REPO / Y_OVER_REPO, moved verbatim out of base-state-scope.sh (#2723) so that -path-priority can reuse them without running the Y rows.
 
 Y_CAPTURE="$TMPDIR_BASE/captured-scope-prompt.txt"
@@ -11,7 +11,7 @@ y_install_capturing_mock() {
     cat > "$MOCK_BIN/codex" <<MOCK_EOF
 #!/usr/bin/env bash
 cat > "$Y_CAPTURE"
-echo "HIGH: Something looks risky."
+echo "[HIGH] Something looks risky."
 exit 0
 MOCK_EOF
     chmod +x "$MOCK_BIN/codex"
@@ -21,7 +21,7 @@ y_install_quiet_mock() {
     cat > "$MOCK_BIN/codex" <<'MOCK_EOF'
 #!/usr/bin/env bash
 cat >/dev/null
-echo "No findings."
+echo "(none)"
 exit 0
 MOCK_EOF
     chmod +x "$MOCK_BIN/codex"

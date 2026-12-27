@@ -1,14 +1,15 @@
 # Manual Review Checklist: Non-GitHub Remote Gate
 
 Layer 2 test checklist for `bin/is-github-dotcom-remote` gate behavior.
-Automated tests in `tests/bin/feature-gh-skip-non-github-helper.sh` and
-`tests/skills/feature-gh-skip-non-github-static.sh` cover mechanical correctness (Layer 1).
+`tests/bin/feature-gh-skip-non-github-helper.sh` and `bin/check-md-contracts.sh`
+cover mechanical correctness (Layer 1).
 This checklist covers agent behavior that cannot be tested mechanically.
 
 ## Before review: prerequisites
 
-- [ ] Run automated tests: `bash tests/bin/feature-gh-skip-non-github-helper.sh && bash tests/skills/feature-gh-skip-non-github-static.sh`
-- [ ] Both test suites pass
+- [ ] Run the helper test: `bash tests/bin/feature-gh-skip-non-github-helper.sh`
+- [ ] Run the prompt contract check: `bash bin/check-md-contracts.sh`
+- [ ] Both pass
 
 ## workflow-init gate (Step 3 routing)
 

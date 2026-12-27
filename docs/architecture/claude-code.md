@@ -206,7 +206,9 @@ When it is unavailable (not installed, not authenticated, or unreachable), or co
 what the review needs, the loop signals exit 3 and the skill falls back to a Claude Code
 reviewer subagent for the same review. The result format is identical either way, so the
 calling skill is agnostic to which provider ran. How Codex reads the repository, and when a
-review is void: [claude-code/codex-reviewer-reading.md](claude-code/codex-reviewer-reading.md).
+review is void: [claude-code/codex-reviewer-reading.md](claude-code/codex-reviewer-reading.md). How a
+large code or test change is split over several Codex runs:
+[claude-code/review-groups.md](claude-code/review-groups.md).
 
 **Shared invocation path:** All four skills share the same call chain. Only the thin
 per-skill wrapper differs (it selects the `--format` and the draft file to review); the loop

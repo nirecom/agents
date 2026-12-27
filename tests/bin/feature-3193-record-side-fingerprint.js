@@ -117,8 +117,13 @@ test("#3193: record -> commit -> stage; the CLI, the handler, select's marker an
   assert.strictEqual(fs.existsSync(markerPath), false, "select writes no unreviewed marker (#2929)");
 
   // #2929 Step 10: an over-limit assemble is the writer of the unreviewed marker now.
-  const asm = spawnSync(process.execPath, [path.join(ROOT, "bin", "assemble-test-review-input.js"), "--session", sid, "--worktree", d, "--output", path.join(TMP, "asm.txt")],
-    { env: Object.assign({}, process.env, { CODEX_REVIEW_MAX_PLAN_LINES: "1" }), encoding: "utf8", timeout: 60000 });
+  // #3337: only the length of the list text can cause it, so the assembler runs from a copy with a tiny limit.
+  const copy = path.join(TMP, "limited");
+  for (const dir of ["bin", "hooks"]) fs.cpSync(path.join(ROOT, dir), path.join(copy, dir), { recursive: true });
+  const guard = path.join(copy, "bin", "lib", "cli-exec-guard.sh");
+  fs.writeFileSync(guard, fs.readFileSync(guard, "utf8").replace(/^CODEX_INPUT_CHAR_LIMIT=\d+/m, "CODEX_INPUT_CHAR_LIMIT=262145"));
+  const asm = spawnSync(process.execPath, [path.join(copy, "bin", "assemble-test-review-input.js"), "--session", sid, "--worktree", d, "--output", path.join(TMP, "asm.txt")],
+    { encoding: "utf8", timeout: 60000 });
   assert.strictEqual(asm.status, 21, `the assemble is over the limit (exit 21): ${asm.stdout}${asm.stderr}`);
   const marker = fs.readFileSync(markerPath, "utf8").split(/\r?\n/);
   assert.strictEqual(marker[0], "over-limit:delta", `marker origin: ${marker[0]}`);

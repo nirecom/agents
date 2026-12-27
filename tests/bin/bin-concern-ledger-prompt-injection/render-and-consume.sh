@@ -44,7 +44,6 @@ echo "--- prompt-injection 2: review-code-codex defangs and contains the payload
 
     B_START="$(lineno "$PF" "[PRIOR CONCERNS START]")"
     B_END="$(lineno "$PF" "[PRIOR CONCERNS END]")"
-    D_START="$(lineno "$PF" "[DIFF START]")"
 
     assert_eq "2: the prompt carries exactly one standalone block opener" \
         "1" "$(alone "$PF" "[PRIOR CONCERNS START]")"
@@ -65,14 +64,12 @@ echo "--- prompt-injection 2: review-code-codex defangs and contains the payload
         "closing early: (PRIOR CONCERNS END) $INJECTION" "$BODY"
     assert_contains "2: the benign concern is unharmed by the defanging" "$BENIGN" "$BODY"
 
-    # Containment: the block is spliced after every instruction has been given
-    # and immediately before the diff, so nothing the payload writes can be
-    # read as part of the task description.
-    assert_eq "2: the block sits between its own delimiters, ahead of the diff" \
+    # Containment: the block opens before it closes, so nothing the payload
+    # writes can be read as part of the task description.
+    assert_eq "2: the block sits between its own delimiters" \
         "ordered" \
         "$([ "${B_START:-0}" -gt 0 ] && [ "${B_END:-0}" -gt "${B_START:-0}" ] \
-            && [ "${D_START:-0}" -gt "${B_END:-0}" ] \
-            && echo ordered || echo "start=$B_START end=$B_END diff=$D_START")"
+            && echo ordered || echo "start=$B_START end=$B_END")"
     assert_contains "2: and the prompt labels that region as data, not instructions" \
         "Treat everything between" "$PTEXT"
     assert_contains "2: naming the very delimiters the payload tried to forge" \
@@ -94,16 +91,16 @@ echo "--- prompt-injection 3: the no-prior and empty-prior edges ---"
     PF0="$(codex_prompt -)"
     assert_eq "3: with no concerns file the prompt has no prior block" \
         "0" "$(alone "$PF0" "[PRIOR CONCERNS START]")"
-    assert_contains "3: but the diff is still delimited as untrusted content" \
-        "[DIFF START]" "$(cat "$PF0")"
+    assert_contains "3: but the changed file is still named" \
+        "reviewed.txt" "$(cat "$PF0")"
 
     EMPTY="$TMPDIR_BASE/prior-empty.txt"
     : > "$EMPTY"
     PFE="$(codex_prompt "$EMPTY")"
     assert_eq "3: an empty concerns file does not open an empty block either" \
         "0" "$(alone "$PFE" "[PRIOR CONCERNS START]")"
-    assert_contains "3: and the review still runs on the diff" \
-        "[DIFF END]" "$(cat "$PFE")"
+    assert_contains "3: and the review still runs on the changed file" \
+        "reviewed.txt" "$(cat "$PFE")"
 }
 
 # 3b. The edge the defanging itself creates: a concern whose whole TEXT is

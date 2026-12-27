@@ -9,7 +9,8 @@
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
-GP_INPUT='({tool_name: "Agent", tool_input: {subagent_type: "general-purpose", description: "fixture task", prompt: "Summarise the README.", model: "sonnet", run_in_background: true, x_future: {k: [1, 2]}}})'
+# Explore is never declared as rules-injected, so every case here expects the Read form.
+GP_INPUT='({tool_name: "Agent", tool_input: {subagent_type: "Explore", description: "fixture task", prompt: "Summarise the README.", model: "sonnet", run_in_background: true, x_future: {k: [1, 2]}}})'
 
 echo "=== decide(): plain-text append ==="
 case_begin "D1-append-canonical-line" "hooks/subagent-dispatch-prompt.js"
@@ -30,12 +31,12 @@ case_end
 
 case_begin "D4-idempotent" "hooks/subagent-dispatch-prompt.js"
 check "D4: feeding D1's output back in is a passthrough ({})" \
-  "{}" "$(sdp_probe "$PASSTHROUGH" '({tool_name: "Agent", tool_input: {subagent_type: "general-purpose", description: "d", prompt: "Summarise the README.\n\n" + canon}})')"
+  "{}" "$(sdp_probe "$PASSTHROUGH" '({tool_name: "Agent", tool_input: {subagent_type: "Explore", description: "d", prompt: "Summarise the README.\n\n" + canon}})')"
 case_end
 
 case_begin "D5-task-tool-name" "hooks/subagent-dispatch-prompt.js"
 check "D5: the legacy Task tool name gets the same append" \
-  "true" "$(sdp_probe 'P === inp.tool_input.prompt + "\n\n" + canon' '({tool_name: "Task", tool_input: {subagent_type: "general-purpose", description: "d", prompt: "Summarise the README."}})')"
+  "true" "$(sdp_probe 'P === inp.tool_input.prompt + "\n\n" + canon' '({tool_name: "Task", tool_input: {subagent_type: "Explore", description: "d", prompt: "Summarise the README."}})')"
 case_end
 
 case_begin "D6-out-of-scope-passthrough" "hooks/subagent-dispatch-prompt.js"

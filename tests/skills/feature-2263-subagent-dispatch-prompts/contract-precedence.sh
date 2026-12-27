@@ -3,8 +3,7 @@
 # Tests: agents/web-researcher.md, agents/security-scanner.md, agents/issue-create-survey-worker.md, rules/shell-commands.md, agents/sweep-issues-auditor.md
 # Tags: TL2, agents, rules, dispatch, output-contract, scope:issue-specific, pwsh-not-required
 # Agents whose output contract fixes the exact reply shape must not get a trailing
-# Command-form deviations section: each is either write-less exempt (never receives the line)
-# or covered by the canonical line's "unless your own output contract fixes..." clause.
+# Command-form deviations section; the one-line judges are write-less exempt (never receive the line).
 
 FIXED_CONTRACT_ERE='Respond with exactly|No other output|exactly one (output )?line|exactly one of these two|end your reply with exactly'
 # #2460: plan-skip-judge is complexity-judge's sibling (one SKIP_CONDITIONS: line, tools: Read).
@@ -12,15 +11,8 @@ FIXED_CONTRACT_AGENTS=(
   complexity-judge detail-planner detail-reviewer issue-create-survey-worker outline-planner
   plan-security-reviewer plan-skip-judge security-scanner test-reviewer web-researcher
 )
-WRITELESS_JUDGES=" complexity-judge plan-skip-judge "
+WRITELESS_JUDGES=(complexity-judge plan-skip-judge)
 JSON_INPUT_AGENTS=(issue-create-survey-worker security-scanner sweep-issues-auditor web-researcher)
-
-# contract_class <root> <agent> -> exempt | unless | unclassified
-contract_class() {
-  if [ "$(agent_exempt "$1/agents/$2.md")" = "yes" ]; then printf 'exempt'
-  elif [ "$(rule_has_unless "$1/rules/shell-commands.md")" = "yes" ]; then printf 'unless'
-  else printf 'unclassified'; fi
-}
 
 # input_contract_has_key <agent-md> -> yes|no : the "## Input contract" section names the key
 input_contract_has_key() {
@@ -38,12 +30,10 @@ ck "CP1: fixed-contract agent count" "10" "${#FIXED_CONTRACT_AGENTS[@]}"
 case_end
 
 case_begin "CP2-classification" "rules/shell-commands.md"
-for a in "${FIXED_CONTRACT_AGENTS[@]}"; do
+for a in "${WRITELESS_JUDGES[@]}"; do
   ROWS=$((ROWS + 1))
-  want="unless"
-  [[ "$WRITELESS_JUDGES" == *" $a "* ]] && want="exempt"
-  ck "CP2: $a is classified (exempt by tools, or covered by the canonical line's unless clause)" \
-    "$want" "$(contract_class "$SCRIPT_CHECKOUT_ROOT" "$a")"
+  ck "CP2: $a is write-less exempt by its tools line" \
+    "yes" "$(agent_exempt "$SCRIPT_CHECKOUT_ROOT/agents/$a.md")"
 done
 case_end
 

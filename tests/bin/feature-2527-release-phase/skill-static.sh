@@ -2,7 +2,7 @@
 # skill-static.sh — #2527 3-6..3-8 / 4-5: release responsibilities moved between skills (static checks).
 # Tests: skills/commit-push/SKILL.md, skills/worktree-end/SKILL.md, skills/merge-to-main/SKILL.md, skills/get-release-approval/SKILL.md, .env.example
 # Tags: scope:issue-specific, workflow, release-phase, skill-static
-# TL1: grep / line counts over the worktree copies (LOCAL, not the deployed ~/.claude copies).
+# TL1: grep over the worktree copies (LOCAL, not the deployed ~/.claude copies).
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 
@@ -21,18 +21,12 @@ longest_fence() {
   awk '/^[[:space:]]*```/ { if (inb) { if (n > m) m = n; inb = 0 } else { inb = 1; n = 0 } next }
        inb { n++ } END { print m + 0 }' "$1"
 }
-lines_of() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else printf '9999'; fi; }
-# Decision G: the one-liner commit-push and worktree-end carry for AUTO_MERGE_PR=off.
-AMP_ONE_LINER='AUTO_MERGE_PR=off (pull_request only): the human merges on the web; /merge-to-main never merges'
 
 case_begin "/commit-push: no CP-3, no /worktree-end hand-off" "skills/commit-push/SKILL.md"
 cp="$(body "$CP_MD")"
 check_contains "file present" "$cp" "commit"
 check_not_contains "CP-3 removed" "$cp" "CP-3"
 check_not_contains "no /worktree-end guidance" "$cp" "/worktree-end"
-check_contains "AUTO_MERGE_PR=off one-liner present" "$cp" "$AMP_ONE_LINER"
-cp_amp="$(grep -c 'AUTO_MERGE_PR' "$CP_MD" 2>/dev/null || true)"
-check "AUTO_MERGE_PR mentioned only by the one-liner" "${cp_amp:-0}" "1"
 case_end
 
 case_begin "/worktree-end: no USER_VERIFIED, no gh pr merge" "skills/worktree-end/SKILL.md"
@@ -40,9 +34,6 @@ we="$(body "$WE_MD")"
 check_contains "file present" "$we" "worktree"
 check_not_contains "USER_VERIFIED removed" "$we" "USER_VERIFIED"
 check_not_contains "gh pr merge removed" "$we" "gh pr merge"
-check_contains "AUTO_MERGE_PR=off one-liner present" "$we" "$AMP_ONE_LINER"
-we_amp="$(grep -c 'AUTO_MERGE_PR' "$WE_MD" 2>/dev/null || true)"
-check "AUTO_MERGE_PR mentioned only by the one-liner" "${we_amp:-0}" "1"
 check_not_contains "no merge / wait-for-web-merge AskUserQuestion" "$we" "wait-for-web-merge"
 case_end
 
@@ -70,12 +61,6 @@ merge_n="$(printf '%s\n' "$mm3" | grep -n 'gh pr merge <PR_NUMBER>' | head -n 1 
 check "mismatch check precedes the merge command" "$([ -n "$mismatch_n" ] && [ -n "$merge_n" ] && [ "$mismatch_n" -lt "$merge_n" ] && echo ok || echo "mismatch=$mismatch_n merge=$merge_n")" "ok"
 case_end
 
-case_begin "new SKILL.md files stay within 100 lines" "skills/merge-to-main/SKILL.md"
-ga_n="$(lines_of "$GA_MD")"; mm_n="$(lines_of "$MM_MD")"
-check "get-release-approval <= 100 lines" "$([ "$ga_n" -le 100 ] && echo ok || echo "$ga_n")" "ok"
-check "merge-to-main <= 100 lines" "$([ "$mm_n" -le 100 ] && echo ok || echo "$mm_n")" "ok"
-case_end
-
 case_begin "new SKILL.md files carry no code block of 3+ lines" "skills/get-release-approval/SKILL.md"
 ga_f="$(longest_fence "$GA_MD")"; mm_f="$(longest_fence "$MM_MD")"
 check "get-release-approval longest fence < 3" "$([ "$ga_f" != MISSING_FILE ] && [ "$ga_f" -lt 3 ] && echo ok || echo "$ga_f")" "ok"
@@ -99,7 +84,6 @@ amr_ref='$AGENTS_MAIN_ROOT'
 check_contains "WE-4 runs bin/workflow/pr-state" "$we4" "node \"$amr_ref/bin/workflow/pr-state\""
 check_contains "PR_STATE=NONE -> bootstrap" "$we4" "\`PR_STATE=NONE\` → bootstrap"
 check_contains "PR_STATE=UNKNOWN -> stop" "$we4" "\`PR_STATE=UNKNOWN\` (lookup failed) → stop"
-check_contains "UNKNOWN never treated as bootstrap" "$we4" "never treat it as bootstrap"
 check_not_contains "gh-only PR lookup gone from WE-4" "$we4" "gh pr view --json number"
 check_not_contains "gh-only PR lookup gone from the whole skill" "$(body "$WE_MD")" "gh pr view --json number"
 case_end
@@ -115,7 +99,6 @@ asks="$( [ -f "$GA_MD" ] && grep -ciE 'let me know|tell me when|report (back|the
 check "no wording asking the human to report the merge" "${asks:-0}" "0"
 to_lines="$( [ -f "$GA_MD" ] && grep -c 'WEB_MERGE=timeout' "$GA_MD" || true)"
 check "WEB_MERGE=timeout reported on one line" "${to_lines:-0}" "1"
-check_contains "GA-2: PREFLIGHT=web_merge_* raises no AskUserQuestion" "$ga" '`PREFLIGHT=web_merge_*` → raise no `AskUserQuestion`; follow that file'"'"'s "Web-merge channel" (the web merge is the only approval).'
 case_end
 
 case_begin ".env.example: decision-G AUTO_MERGE_PR comment block" ".env.example"

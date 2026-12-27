@@ -196,13 +196,9 @@ lacks "exit 7 carries no 127 diagnosis" "resolves in parent"
 case_end
 
 RPC_DIR="$CEG_TMP/rpc"
-mkdir -p "$RPC_DIR/bin/lib" "$CEG_TMP/rpc-log"
-cp "$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex" "$RPC_DIR/bin/review-plan-codex"
-for _lib in codex-core.sh codex-timeout.sh cli-exec-guard.sh codex-glossary.sh main-worktree.sh native-path.sh codex-reviewer.sh; do
-  if [ -f "$SCRIPT_CHECKOUT_ROOT/bin/lib/$_lib" ]; then cp "$SCRIPT_CHECKOUT_ROOT/bin/lib/$_lib" "$RPC_DIR/bin/lib/$_lib"; fi
-done
-if [ -d "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-reviewer" ]; then cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-reviewer" "$RPC_DIR/bin/lib/"; fi
-cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib/concern-ledger" "$SCRIPT_CHECKOUT_ROOT/bin/lib/review-plan-codex" "$RPC_DIR/bin/lib/"
+mkdir -p "$RPC_DIR" "$CEG_TMP/rpc-log"
+# Whole trees: a hand-picked file list fell behind the reviewer's dependencies (codex-lang.sh, rules/prompt.md).
+for _d in bin hooks rules skills; do cp -R "$SCRIPT_CHECKOUT_ROOT/$_d" "$RPC_DIR/$_d"; done
 # rpc <sid> <input> <mock-exit>
 rpc() {
   rm -f "$MOCK_CALLED"

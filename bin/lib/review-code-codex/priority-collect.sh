@@ -1,28 +1,23 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # the CP_* globals are read by the entrypoint
-# bin/lib/review-code-codex/priority-collect.sh — path-priority diff collection for
-# bin/review-code-codex (sourced, not executed). Reads REPO_ROOT, BASE, BASE_STATE and
-# MAX_DIFF_LINES from the entrypoint and calls lib/codex-core.sh, which the entrypoint sources
-# first; fills the CP_* globals below. A non-empty BASELINE_TREE lists the paths through the delta
-# mode of priority-delta.sh instead (#2929); withholding and adoption are shared.
-# Per-path, not one diff cut with `head -n`: a raw line cut keeps whatever git sorted first, so
-# the session's own files can fall past the budget unseen (#1976). Paths are listed, ordered,
-# and whole chunks adopted until the budget stops adoption.
+# shellcheck disable=SC2034,SC2154  # the CP_* globals are read by the entrypoint; wd and err are the caller's
+# bin/lib/review-code-codex/priority-collect.sh — the changed paths of bin/review-code-codex and the diff
+# of each (sourced, not executed). Reads REPO_ROOT, BASE and BASE_STATE from the entrypoint and calls
+# lib/codex-core.sh, which the entrypoint sources first; fills the CP_* globals below. The caller is
+# rg_chunks_code (../review-groups/chunks.sh): with a BASELINE_TREE it lists the paths through the delta
+# mode of priority-delta.sh instead (#2929).
 
-CP_DIFF=""
-CP_DIFF_LINES=0
 CP_TOTAL=0
 CP_ADOPTED=()
 CP_DROPPED=()
-CP_PARTIAL=""
 CP_FALLBACK=0
-CP_TRUNCATED=0
 CP_UNTRACKED=0
 CP_UNTRACKED_WITHHELD=0
 CP_WITHHELD=()
 CP_ERR=""
 CP_CHUNK=""
 CP_MB=""
+# The commit the review started on: a commit made while codex runs must not move the recorded base.
+CP_HEAD="HEAD"
 CP_NAMES=()
 
 _cp_read_names() { # <NUL-delimited file> ; fills CP_NAMES
@@ -40,11 +35,6 @@ _cp_contains() { # <needle> [haystack...]
     [[ "$x" == "$needle" ]] && return 0
   done
   return 1
-}
-
-_cp_lines() { # <text> ; the #1750-correct line count (a final line with no newline counts)
-  [[ -n "$1" ]] || { printf '0'; return 0; }
-  printf '%s\n' "$1" | wc -l | tr -d '[:space:]'
 }
 
 # A withheld path (rule: wte_withheld) is disclosed by name only. Succeeds when withheld.
@@ -79,9 +69,9 @@ _cp_chunk() { # <kind> <path> ; sets CP_CHUNK, returns 1 on a real git failure
       fi
       return 0 ;;
     uncommitted)
-      CP_CHUNK=$(git -C "$REPO_ROOT" -c core.quotePath=false --literal-pathspecs diff --no-renames HEAD -- "$path" 2>/dev/null) || rc=$? ;;
+      CP_CHUNK=$(git -C "$REPO_ROOT" -c core.quotePath=false --literal-pathspecs diff --no-renames "$CP_HEAD" -- "$path" 2>/dev/null) || rc=$? ;;
     untracked)
-      # Withheld paths never get here: codex_priority_collect filters them out first.
+      # Withheld paths never get here: rg_chunks_code filters them out first.
       wte_untracked_chunk "$path" || rc=$?
       CP_CHUNK="$WTE_CHUNK" ;;
   esac
@@ -96,20 +86,6 @@ _cp_chunk() { # <kind> <path> ; sets CP_CHUNK, returns 1 on a real git failure
 source "${BASH_SOURCE[0]%/*}/format-paths.sh" || return 1
 # shellcheck source=../review-baseline/worktree-entries.sh
 source "${BASH_SOURCE[0]%/*}/../review-baseline/worktree-entries.sh" || return 1
-
-codex_priority_collect() { # <workdir>
-  local wd="$1" err="$1/git-err"
-  local -a ord_paths=() ord_kinds=()
-  local p i n total=0 stopped=0 first_over=-1 fallback=0
-  WTE_ROOT="$REPO_ROOT"
-
-  if [[ -n "${BASELINE_TREE:-}" ]]; then
-    cpd_enumerate || return 1
-  else
-    _cp_enumerate_full || return 1
-  fi
-  _cp_adopt
-}
 
 # _cp_list_untracked — $wd/untracked, or only the count under an untrusted base state.
 _cp_list_untracked() {
@@ -142,11 +118,12 @@ _cp_list_untracked() {
 _cp_enumerate_full() {
   local -a committed=() unc=() unt=()
   local p
-  if ! git -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only -z "${BASE}...HEAD" >"$wd/committed" 2>"$err"; then
+  CP_HEAD="$(git -C "$REPO_ROOT" rev-parse -q --verify HEAD 2>/dev/null)" || CP_HEAD="HEAD"
+  if ! git -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only -z "${BASE}...${CP_HEAD}">"$wd/committed" 2>"$err"; then
     CP_ERR="git diff failed: $(tr '\n' ' ' <"$err")"
     return 1
   fi
-  if ! git -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only -z HEAD >"$wd/uncommitted" 2>"$err"; then
+  if ! git -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only -z "$CP_HEAD" >"$wd/uncommitted" 2>"$err"; then
     CP_ERR="git diff HEAD failed: $(tr '\n' ' ' <"$err")"
     return 1
   fi
@@ -161,7 +138,7 @@ _cp_enumerate_full() {
     # TREE against merge-base(BASE, HEAD). Excluding uncommitted/untracked files left staged
     # fixes unreviewable, so a review loop could never confirm one. Anchoring on the merge-base
     # rather than BASE's tip keeps changes made only on BASE after the branch point out.
-    if ! CP_MB=$(git -C "$REPO_ROOT" merge-base "$BASE" HEAD 2>"$err"); then
+    if ! CP_MB=$(git -C "$REPO_ROOT" merge-base "$BASE" "$CP_HEAD" 2>"$err"); then
       CP_ERR="git merge-base failed: $(tr '\n' ' ' <"$err")"
       return 1
     fi
@@ -205,80 +182,4 @@ _cp_enumerate_full() {
     done
     fallback=1
   fi
-}
-
-# _cp_adopt — withholding and budget adoption over the caller's ord_paths / ord_kinds.
-_cp_adopt() {
-  # Withheld paths leave the ordering before adoption, so neither their content nor their
-  # path can reach CP_DIFF; the caller reports them by name on stdout only.
-  local -a kept_paths=() kept_kinds=()
-  for (( i = 0; i < ${#ord_paths[@]}; i++ )); do
-    if _cp_withheld "${ord_kinds[$i]}" "${ord_paths[$i]}"; then
-      CP_WITHHELD+=("${ord_paths[$i]}")
-    else
-      kept_paths+=("${ord_paths[$i]}"); kept_kinds+=("${ord_kinds[$i]}")
-    fi
-  done
-  ord_paths=( ${kept_paths[@]+"${kept_paths[@]}"} )
-  ord_kinds=( ${kept_kinds[@]+"${kept_kinds[@]}"} )
-  (( fallback )) && [[ ${#ord_paths[@]} -gt 0 ]] && CP_FALLBACK=1
-  CP_TOTAL=${#ord_paths[@]}
-
-  # Stop-at-first-skip adoption. A chunk that does not fit ends adoption outright: leapfrogging
-  # it to take a smaller chunk further down would report a review of "the small files" while the
-  # larger change it skipped is the one that mattered. The leftover budget is left unspent on
-  # purpose.
-  for (( i = 0; i < ${#ord_paths[@]}; i++ )); do
-    p="${ord_paths[$i]}"
-    if (( stopped )); then
-      CP_DROPPED+=("$p")
-      continue
-    fi
-    if [[ -n "${SCOPE_OUT:-}" ]]; then
-      wte_pin "${ord_kinds[$i]}" "$p" || { _cpd_baseline_fail "$WTE_ERR"; return 1; }
-    fi
-    if ! _cp_chunk "${ord_kinds[$i]}" "$p"; then
-      CP_ERR="git diff failed while extracting the diff chunk for a changed path"
-      return 1
-    fi
-    n=$(_cp_lines "$CP_CHUNK")
-    if (( total + n <= MAX_DIFF_LINES )); then
-      if [[ -n "$CP_CHUNK" ]]; then
-        [[ -n "$CP_DIFF" ]] && CP_DIFF+=$'\n'
-        CP_DIFF+="$CP_CHUNK"
-      fi
-      total=$(( total + n ))
-      CP_ADOPTED+=("$p")
-    elif (( total == 0 )); then
-      # Nothing has been adopted yet and this path alone is past the whole budget. Stopping
-      # here would make the review empty, so the path is dropped and the scan continues; the
-      # anti-leapfrog rule only has to hold once adoption has actually begun. The first such
-      # path is remembered as the fallback in case no path ever fits.
-      (( first_over < 0 )) && first_over=$i
-      CP_TRUNCATED=1
-      CP_DROPPED+=("$p")
-    else
-      CP_TRUNCATED=1
-      stopped=1
-      CP_DROPPED+=("$p")
-    fi
-  done
-
-  # No path fit the budget at all: review the head of the first oversized one rather than
-  # nothing, and declare it partial. It is CP_DROPPED[0] — it was dropped before any other.
-  if [[ ${#CP_ADOPTED[@]} -eq 0 && $first_over -ge 0 ]]; then
-    p="${ord_paths[$first_over]}"
-    if ! _cp_chunk "${ord_kinds[$first_over]}" "$p"; then
-      CP_ERR="git diff failed while extracting the diff chunk for a changed path"
-      return 1
-    fi
-    CP_DIFF=$(printf '%s\n' "$CP_CHUNK" | head -n "$MAX_DIFF_LINES")
-    CP_ADOPTED+=("$p")
-    CP_PARTIAL="$p"
-    CP_DROPPED=( ${CP_DROPPED[@]+"${CP_DROPPED[@]:1}"} )
-  fi
-
-  CP_DIFF_LINES=$(_cp_lines "$CP_DIFF")
-  [[ ${#CP_DROPPED[@]} -gt 0 ]] && CP_TRUNCATED=1
-  return 0
 }

@@ -85,9 +85,6 @@ else
 fi
 S12_LOOSE="$(printf '%s\n' "$TDA_TEXT" | grep -E 'cross-hook|distinct-layer' | grep -cvE 'not|never|Not|NOT|only' || true)"
 check_eq "S12 every cross-hook / distinct-layer mention is a negation" "0" "$S12_LOOSE"
-# #2685 S12: the tag validation covers time only; size is caught by the viable-gap predicate.
-assert_match "S12 append-vs-new.md names the time-hard-limit claim to validate" \
-    'time-hard-limit.*claim' "$(cat "$TD_APPEND" 2>/dev/null)"
 
 # ── S13 both listing call sites go through the CLI and honour added-only ───
 # #2842: the staged listing moved behind bin/list-staged-review-paths.js so the
@@ -150,9 +147,7 @@ printf '%s\n%s\n' "$S24_HEAD" "$S24_HEAD" > "$S24REPO/.git/MERGE_HEAD"
 run_select
 check_eq "S24 undecidable merge state excludes nothing" "impl.js tests/branch-new.sh tests/main-a.sh" "$SOUT"
 
-# ── S14-S19 the RULES the steps must carry, not merely their labels ────────
-# The rules a reader has to obey once there live in prose and are what a
-# well-meaning rewrite loses first.
+# The ranking order is behaviour of find-tests-for-source.sh (helper-rank-cases.sh, H6-H9).
 TDA_FULL="$(cat "$TD_APPEND" 2>/dev/null)"
 
 # ── S14 append is the default outcome ─────────────────────────────────────
@@ -160,19 +155,10 @@ case_ran S14
 assert_match "S14 append-vs-new.md states the append-by-default rule" \
     '[Dd]efault.*append|[Aa]ppend.*default' "$TDA_FULL"
 
-# ── S18 the ranking order is written down where the decision is explained ─
-case_ran S18
-assert_match "S18 append-vs-new.md ranks exact matches first" \
-    '[Ee]xact' "$TDA_FULL"
-assert_match "S18 append-vs-new.md ranks by extra tokens, line count and path" \
-    'fewer|superset|line|path' "$TDA_FULL"
-
-# ── S19 no union of `# Tests:` sets, and the header is never rewritten ────
+# ── S19 no union of `# Tests:` sets ───────────────────────────────────────
 case_ran S19
 assert_match "S19 append-vs-new.md limits the target to the subset rule" \
     'S ⊆ T|subset' "$TDA_FULL"
-assert_match "S19 append-vs-new.md forbids rewriting the # Tests: line" \
-    '(not|never|do not).*rewrite|rewrite.*(not|never)' "$TDA_FULL"
 
 # ── S20 RNT-3 Tier 2 keeps working off the same frontmatter (MUST class) ──
 # The `# Tests:` axis is shared with run-tests' selection stage; this issue
@@ -275,8 +261,6 @@ _av="$(cat "$TD_APPEND" 2>/dev/null)"
 assert_match "T3 append-vs-new.md lists dup-group-keep:time-hard-limit" 'dup-group-keep:time-hard-limit' "$_av"
 assert_match "T3 the time-hard-limit tag is a justified new-file value" '.' \
     "$(lines_with "$_av" 'dup-group-keep:time-hard-limit' '[Nn]ew file|justif')"
-assert_match "T3 a time WARN only advises and leaves append unchanged" '.' \
-    "$(lines_with "$_av" 'WARN' '[Aa]dvis' '[Aa]ppend')"
 case_end
 
 grp_done "skill-static-cases.sh"

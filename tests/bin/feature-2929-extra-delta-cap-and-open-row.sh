@@ -40,4 +40,18 @@ assert_new_finding ck detail-plan C2
 assert_eq "C1, absent from the answer, stays open" "C1 open" "$(lrow ck detail-plan 'old gap')"
 case_end
 
+# #3337: a review that left files unread did not re-judge C1, so the row says so instead of looking freshly raised.
+case_begin "truncated-extra-delta-marks-the-open-row-stale" "bin/lib/codex-review-loop/path-ledger-pass.sh"
+approved_with_ledger ct detail-plan
+LED="$(ledger_of ct detail-plan)"
+awk -F'|' -v OFS='|' '$1 == "C1" { $3 = "open" } { print }' "$LED" > "$FX_TMP/ct.txt"
+cp "$FX_TMP/ct.txt" "$LED"
+export FX_SCOPE="TRUNCATED — 1/2 changed files were reviewed."
+extra_codex ct detail-plan
+unset FX_SCOPE
+assert_eq "the new finding is open" "C2 open" "$(lrow ct detail-plan 'a new gap in the edit')"
+assert_eq "C1 stays open" "C1 open" "$(lrow ct detail-plan 'old gap')"
+assert_eq "C1 is marked stale" "1" "$(grep -cE '^C1\|HIGH\|open\|([^|]*\|){6}[^|]*stale' "$LED")"
+case_end
+
 finish

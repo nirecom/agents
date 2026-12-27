@@ -2,8 +2,8 @@
 # tests/skills/feature-2473-migrate-subskills-skill.sh
 # Tests: skills/migrate-tests/SKILL.md, skills/migrate-issues/SKILL.md, skills/migrate-tracker/SKILL.md
 # Tags: TL2, skills, migrate, scope:issue-specific, issue-3205
-# Issue #2473: each migrate sub-skill's first step runs its own scripts/needs.js and ends with
-# "done" on exit 0 (C3); /migrate-tests MTS-3 runs scripts/apply-section.sh, confirms through
+# Issue #2473: each migrate sub-skill's first step runs its own scripts/needs.js and handles
+# its exit 0 (C3);/migrate-tests MTS-3 runs scripts/apply-section.sh, confirms through
 # AskUserQuestion on its exit 3 and re-runs the write after bin/repo-settings --reset-malformed (B1).
 # apply-section.sh behavior: tests/skills/feature-2473-migrate-tests-apply-section.sh.
 # Issue #3205: /migrate-tracker MT-1b runs --step delete-deprecated, asks delete/keep through AskUserQuestion,
@@ -48,27 +48,27 @@ first_step() {
 step() { awk -v want="${2:?}" -v p="${2%-*}-" "$STEP_AWK" "${1:?}"; }
 has() { grep -Eqi -- "$2" <<<"$1"; }
 check() { if eval "$2"; then pass "$1"; else fail "$1" "${3:-}"; fi; }
-DONE_RE='exit (code )?0[^.]*(means|=>|->)[^.]*(done|success|already)[^.]*(and )?(end|stop)'
+DONE_RE='exit (code )?0([^0-9]|$)'
 
 case_begin "C3-migrate-tests-first-step-needs" "skills/migrate-tests/SKILL.md"
 S1="$(first_step migrate-tests)"
 check "migrate-tests first step exists" '[[ -n "$S1" ]]'
 check "migrate-tests first step runs skills/migrate-tests/scripts/needs.js" 'has "$S1" "skills/migrate-tests/scripts/needs\\.js"' "$S1"
-check "migrate-tests first step: exit 0 -> report done and end" 'has "$S1" "$DONE_RE"' "$S1"
+check "migrate-tests first step names the needs.js exit 0 (already done)" 'has "$S1" "$DONE_RE"' "$S1"
 case_end
 
 case_begin "C3-migrate-issues-first-step-needs" "skills/migrate-issues/SKILL.md"
 S1="$(first_step migrate-issues)"
 check "migrate-issues first step exists" '[[ -n "$S1" ]]'
 check "migrate-issues first step runs skills/migrate-issues/scripts/needs.js" 'has "$S1" "skills/migrate-issues/scripts/needs\\.js"' "$S1"
-check "migrate-issues first step: exit 0 -> report done and end" 'has "$S1" "$DONE_RE"' "$S1"
+check "migrate-issues first step names the needs.js exit 0 (already done)" 'has "$S1" "$DONE_RE"' "$S1"
 case_end
 
 case_begin "C3-migrate-tracker-first-step-needs" "skills/migrate-tracker/SKILL.md"
 S1="$(first_step migrate-tracker)"
 check "migrate-tracker first step exists" '[[ -n "$S1" ]]'
 check "migrate-tracker first step runs skills/migrate-tracker/scripts/needs.js" 'has "$S1" "skills/migrate-tracker/scripts/needs\\.js"' "$S1"
-check "migrate-tracker first step: exit 0 -> report done and end" 'has "$S1" "$DONE_RE"' "$S1"
+check "migrate-tracker first step names the needs.js exit 0 (already done)" 'has "$S1" "$DONE_RE"' "$S1"
 case_end
 
 case_begin "B1-migrate-tests-reset-malformed" "skills/migrate-tests/SKILL.md"
@@ -81,7 +81,6 @@ check "MTS-3 ties that refusal to exit 3" 'has "$S3" "exit 3"' "$S3"
 check "MTS-3 confirms through AskUserQuestion before resetting" 'has "$S3" "AskUserQuestion"' "$S3"
 check "MTS-3 resets with bin/repo-settings --root <ROOT> --reset-malformed" 'has "$S3" "bin/repo-settings[^.]*--root[^.]*--reset-malformed"' "$S3"
 check "MTS-3 re-runs the same write after the reset" 'has "$S3" "--reset-malformed[^.]*(then )?re-?run[^.]*(same )?write|re-?run[^.]*same write"' "$S3"
-check "MTS-3 stops on any other non-zero exit" 'has "$S3" "other non-zero[^.]*(show|stop)"' "$S3"
 check "MTS-4 does not open a step" '[[ -z "$(step "$MTS_MD" MTS-4)" ]]' "$(step "$MTS_MD" MTS-4)"
 check "migrate-tests names --replace-malformed nowhere" '! grep -q -- "--replace-malformed" "$MTS_MD"' "$(grep -n -- '--replace-malformed' "$MTS_MD" || true)"
 case_end

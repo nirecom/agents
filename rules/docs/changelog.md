@@ -6,13 +6,12 @@ paths:
 
 ## CHANGELOG.md Rules
 
-User-facing release log. Write only changes the user feels:
-- A serious bug got fixed, or this fix introduced a new known issue.
-- Behaviour changes — workflow steps, command outputs, default behaviour.
-- Configuration changes — new env vars, renamed/removed options, breaking format changes.
+Write only changes the user feels:
+- A serious bug got fixed, or the fix introduced a new known issue.
+- Behaviour changes — workflow steps, command outputs, defaults.
+- Configuration changes — new env vars, renamed or removed options, breaking format changes.
 
-Do NOT include internal function / module / hook names — those belong in `history.md`.
-Written by `/update-docs` via `doc-append CHANGELOG.md` (no `--commits`).
-Rotation archives old entries to `docs/changelog/<year>.md`; a retired `changelog/` dir beside a root `CHANGELOG.md` is moved there by the next local `doc-rotate.py` run.
-
-Under `ENFORCE_WORKTREE=on`, `/update-docs` stages user-facing bullets (public repos only) into `WORKTREE_NOTES.md` `## Changelog Notes`. `bin/compose-doc-append-entry` appends them to `CHANGELOG.md` during `/worktree-end` Step WE-17.
+Put internal function / module / hook names in `history.md`, never here.
+Append with `doc-append CHANGELOG.md` (no `--commits`).
+Under `ENFORCE_WORKTREE=on`, write the bullets (public repos only) to `WORKTREE_NOTES.md` `## Changelog Notes` instead.
+`/worktree-end` WE-17 appends them.

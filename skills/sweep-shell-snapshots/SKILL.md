@@ -6,13 +6,8 @@ model: sonnet
 context: fork
 ---
 
-# /sweep-shell-snapshots
+Run `bin/sweep-shell-snapshots.sh` with the user's arguments.
 
-Reclaim corrupted shell snapshots under `~/.claude/shell-snapshots/`.
-
-## Usage
-
-Invoke `bin/sweep-shell-snapshots.sh` with forwarded arguments.
-
-Candidates are deleted by default. Pass `--dry-run` to preview without deleting.
-Pass `--min-age-minutes N` to hold back snapshots younger than N minutes (default: 1440).
+- No flag deletes the candidates.
+- `--dry-run` previews.
+- `--min-age-minutes N` holds back snapshots younger than N minutes (default 1440).

@@ -3,8 +3,8 @@
 # Tests: agents/web-researcher.md, agents/security-scanner.md, agents/issue-create-survey-worker.md, rules/shell-commands.md, skills/write-code/SKILL.md, skills/write-tests/SKILL.md, agents/sweep-issues-auditor.md
 # Tags: TL2, skills, agents, rules, prompt, dispatch, subagent, inventory, scope:issue-specific, pwsh-not-required
 # #2263: every Agent-tool dispatch site points at the Subagent Dispatch Prompts section of
-# rules/shell-commands.md (inventory), no dispatch site escapes the tables (detection), and
-# fixed-output-contract / JSON-input agents are classified against the canonical line.
+# rules/shell-commands.md (inventory), no dispatch site escapes the tables (detection), the
+# fixed-output-contract judges stay write-less, and JSON-input agents name the key.
 
 # TL3 gap (what this test does NOT catch): whether a dispatching model actually copies the
 # canonical line into its prompt; only the SKILL text is read. The hook in
@@ -55,17 +55,8 @@ agent_exempt() {
   printf '%s' "$t" | grep -qE -- "$WRITE_TOOLS_ERE" && printf 'no' || printf 'yes'
 }
 
-# rule_has_unless <rules-md> -> yes|no : the section's canonical line carries the
-# output-contract unless clause (same token as S3 in the feature-2140 dispatch-prompts part).
-rule_has_unless() {
-  [ -f "$1" ] || { printf 'no'; return; }
-  awk '/^## Subagent Dispatch Prompts[[:space:]]*$/ { on = 1; next } on && /^## / { exit } on { print }' "$1" \
-    | grep -E -- '^[[:space:]]*([>-][[:space:]]*)?Read `<AGENTS_MAIN_ROOT>/rules/shell-commands\.md`' \
-    | grep -qE -- 'unless .*output contract.*exact shape' && printf 'yes' || printf 'no'
-}
-
 ROWS=0
-ROWS_EXPECTED=33  # detection coverage 23 + contract-precedence CP2 10 (#2460, #3275).
+ROWS_EXPECTED=18  # detection coverage 16 + contract-precedence CP2 2 (#2460, #3275).
 
 PART_DIR="$SCRIPT_CHECKOUT_ROOT/tests/skills/feature-2263-subagent-dispatch-prompts"
 . "$PART_DIR/inventory.sh"

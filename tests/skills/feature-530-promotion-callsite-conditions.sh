@@ -2,26 +2,11 @@
 # tests/skills/feature-530-promotion-callsite-conditions.sh
 # Tests: skills/worktree-end/SKILL.md, skills/session-close/SKILL.md, skills/issue-close-finalize/SKILL.md, bin/worktree-notes-triage/resolve.js
 # Tags: notes-promotion, worktree-notes, skill-orchestration, static, prompt-contract, TL1, scope:issue-specific
-#
-# Issue #530 — the three promotion callsites are NOT interchangeable. Each one
-# runs under a different condition, and getting the condition wrong is invisible
-# until a live session either promotes twice or never promotes at all:
-#
-#   WE-11 (worktree-end)          unconditional, path from --worktree
-#   SC-8  (session-close)         after the Final Report, only if entries remain
-#   ICF   (issue-close-finalize)  residual pass, NOT under --from-session
-#                                 (session-close owns that run — see SC-8)
-#
-# This test pins each condition to its own block so a copy-paste between the
-# three cannot pass. It is a companion to
-# tests/skills/feature-530-notes-promotion-protocol.sh, which checks the shared
-# protocol file itself.
-#
-# TL1 (static): the subject is prompt text plus the caller-name enum in
-# bin/worktree-notes-triage/resolve.js.
-#
-# RED before write-code: none of the three blocks exists yet, so groups A–D fail
-# with "no block found"; group E skips (resolve.js absent).
+# Issue #530 — conditions on the promotion callsites' resolve.js blocks:
+#   worktree-end          --worktree, never --from-session, no conditional marker
+#   issue-close-finalize  its --from-session condition is worded as an exclusion
+# Each callsite's arguments are rows of bin/check-md-contracts.
+# The shared protocol file: tests/skills/feature-530-notes-promotion-protocol.sh.
 
 set -u
 
@@ -114,11 +99,9 @@ group_we11() {
 
     block_has '--caller worktree-end' || missing="$missing --caller=worktree-end"
     block_has '--worktree'            || missing="$missing --worktree"
-    # "unconditional" is the whole point of WE-11: the worktree is about to be
-    # deleted, so there is no later run to defer to.
-    block_hasE 'unconditional|無条件' || missing="$missing unconditional-marker"
 
-    # Conditional markers belong to SC-8 / ICF, not here.
+    # The worktree is about to be deleted, so there is no later run to defer to:
+    # conditional markers belong to SC-8 / ICF, not here.
     block_hasE 'only when|only if'  && forbidden="$forbidden only-when"
     block_hasE '(^|[^-])\bif\b'     && forbidden="$forbidden bare-if"
     block_has '--from-session'   && forbidden="$forbidden --from-session"
@@ -131,51 +114,15 @@ group_we11() {
 }
 
 # ===========================================================================
-# Group B — SC-8: after the Final Report, only if entries remain
-# ===========================================================================
-group_sc8() {
-    load_block "B" "$SC_MD" "session-close" || return
-    local missing=""
-
-    block_has '--caller session-close' || missing="$missing --caller=session-close"
-    block_has '--session-id'           || missing="$missing --session-id"
-    # Ordering: SC-8 runs AFTER the Final Report is emitted.
-    if block_hasE 'Final Report|送出後'; then
-        block_hasE 'after|後' || missing="$missing after-marker"
-    else
-        missing="$missing final-report-ordering"
-    fi
-    # Conditionality: only when something is still unpromoted.
-    block_hasE 'remain|残|only|if ' || missing="$missing remaining-entries-condition"
-
-    if [ -z "$missing" ]; then
-        pass "B: SC-8 runs after the Final Report, keyed on --session-id, only if entries remain"
-    else
-        fail "B: SC-8 condition wrong" "missing:$missing"
-    fi
-}
-
-# ===========================================================================
-# Group C — ICF residual: not under --from-session (SC-8 owns that run)
+# Group C — ICF residual: the --from-session exclusion is worded as one
 # ===========================================================================
 group_icf() {
     load_block "C" "$ICF_MD" "issue-close-finalize" || return
-    local missing=""
 
-    block_has '--caller issue-close-finalize' || missing="$missing --caller=issue-close-finalize"
-    block_has '--issue'                       || missing="$missing --issue"
-    # The exclusion must be explicit: --from-session runs are session-close's.
-    if block_has '--from-session'; then
-        block_hasE 'only|unless|以外' || missing="$missing from-session-exclusion-word"
+    if block_hasE 'only|unless'; then
+        pass "C: ICF residual pass words its --from-session condition as an exclusion"
     else
-        missing="$missing --from-session"
-    fi
-    block_has 'SC-8' || missing="$missing SC-8-handoff-reference"
-
-    if [ -z "$missing" ]; then
-        pass "C: ICF residual pass excludes --from-session runs and points at SC-8"
-    else
-        fail "C: ICF residual condition wrong" "missing:$missing"
+        fail "C: ICF residual condition wrong" "missing: from-session-exclusion-word"
     fi
 }
 
@@ -232,7 +179,6 @@ group_caller_enum_matches_resolve() {
 }
 
 group_we11
-group_sc8
 group_icf
 group_no_ask
 group_caller_enum_matches_resolve

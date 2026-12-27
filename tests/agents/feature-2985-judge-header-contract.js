@@ -1,7 +1,7 @@
 "use strict";
-// Tests: agents/plan-skip-judge.md, agents/complexity-judge.md, skills/_shared/jev-two-stage-judge.md
+// Tests: agents/plan-skip-judge.md, agents/complexity-judge.md
 // Tags: TL2, agents, jev, two-stage, judgment-header, static, prompt-contract, plan-skip-judge, complexity-judge, scope:issue-specific
-// #2985 D2: both judge subagents and JJ-2 read the judgment target from the Jev input header
+// #2985 D2: both judge subagents read the judgment target from the Jev input header
 // (`point`, `target`), not from the dispatch prompt. plan-skip-judge picks its checklist from the
 // header's `target` and outputs nothing when the header has no target or names another point;
 // complexity-judge answers `SIGNALS: S0-undecidable` when the header's `point` is not its own.
@@ -60,14 +60,5 @@ test("complexity-judge: a header `point` other than complexity-judge -> SIGNALS:
   const input = section(read("agents/complexity-judge.md"), "## Input");
   const hits = linesWith(input, [HEADER, POINT, /complexity-judge/, /`?SIGNALS: S0-undecidable`?/]);
   assert.strictEqual(hits.length, 1, `one Input line ties the header \`point\` to S0-undecidable:\n${input}`);
-});
-caseEnd();
-
-caseBegin("jj2-names-header-point-and-target", "skills/_shared/jev-two-stage-judge.md");
-test("JJ-2: the judgment target is in the Jev input header (`point`, `target`)", () => {
-  const jj2 = section(read("skills/_shared/jev-two-stage-judge.md"), "## JJ-2 Subagent (only on `RESULT=need-subagent`)");
-  const hits = linesWith(jj2, [HEADER, POINT, TARGET]);
-  assert.strictEqual(hits.length, 1, `one JJ-2 line names the header's \`point\` and \`target\`:\n${jj2}`);
-  assert.ok(/\bprompt\b/i.test(hits[0]), `the line says the prompt does not name the target: ${hits[0]}`);
 });
 caseEnd();

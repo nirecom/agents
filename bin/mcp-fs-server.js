@@ -92,6 +92,11 @@ if (process.env.CODEGRAPH === 'on') {
   });
 }
 
+if (process.env.MCP_FS_REVIEW_MANIFEST) {
+  const { reviewInputTools } = require('./lib/mcp-fs-server/review-input');
+  TOOLS.push(...reviewInputTools({ REFUSED, NOT_RETURNED }));
+}
+
 function callTool(params) {
   const { name, arguments: args } = params || {};
   const tool = TOOLS.find((t) => t.name === name);

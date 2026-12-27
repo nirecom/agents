@@ -29,95 +29,8 @@ someone remembered to write frontmatter.
 
 ## The second axis: subagent dispatch shape
 
-Scope decides which rules a session loads. Dispatch shape decides whether a subagent
-launched from that session inherits them at all — a rule can be unconditional and still
-be absent from the context that needs it.
-
-Two shapes exist. **Named dispatch** sets `subagent_type` to an agent backed by an
-`agents/*.md` system prompt; that context receives the `EXPECTED_UNCONDITIONAL` rule
-bodies verbatim, exactly as the main conversation does. **General-purpose dispatch**
-omits `subagent_type` and runs with `mode: "default"`; it does not.
-
-`skills/write-code/SKILL.md` (WCD-4) and `skills/write-tests/SKILL.md` (WT-7) are the only
-general-purpose dispatch sites in the repo. Writing code and writing tests need an
-iterative Edit-plus-Bash self-repair loop over existing files. Nothing about the named-agent
-shape prevents granting `Edit` — it is a configuration choice, not a platform limit — but no
-named agent is configured with it today: the widest ones, `detail-planner` and
-`outline-planner`, stop at `Read, Glob, Grep, Bash, WebFetch, Write`. Until a named agent is
-given that access, general-purpose dispatch is the only shape that supports the loop.
-
-Every Agent-tool dispatch, whatever its shape, follows the Subagent Dispatch Prompts section of
-`rules/shell-commands.md` (#2263): the prompt carries that section's canonical line, which Reads
-the rule and asks for a `Command-form deviations` section in the final report. A subagent that
-has never seen the Command-Line Issuance Discipline issues compound command lines and only learns
-they are denied. The remedy is not a new mechanism: it is the same explicit-Read pattern the
-on-demand rules already use, as `agents/detail-planner.md` does for `rules/coding.md`.
-
-The two general-purpose sites additionally name the other rules their subagent depends on:
-`rules/user-escalation.md` in both, since a subagent that has never seen its Rule 1/Rule 3
-guardrails has no brake on issuing an unapproved system-state-changing command, plus the
-per-site Reads described below. Auditing the remaining `EXPECTED_UNCONDITIONAL` rules against
-both sites is tracked separately (#2141).
-
-The canonical line reaches a subagent by a **third** delivery path, beside injection and the
-named agent's own system prompt: `hooks/subagent-dispatch-prompt.js` (PreToolUse, `Agent|Task`)
-appends it to a prompt that lacks it, or sets the reserved `dispatch_directive` key when the
-prompt is a JSON object. The dispatcher still writes the line itself; the hook is a backstop.
-
-The effect is asymmetric. A named subagent already receives the rule bodies, so for it the Read
-directive is a redundant safety net and the deviation report is what the line adds — except
-where the agent's own output contract fixes the shape of its reply, which wins. A named agent
-whose tool list has none of Bash, Write, Edit is out of scope. For general-purpose, Explore and
-Plan subagents both halves take effect. A `context: fork` skill is not an Agent-tool dispatch,
-so the hook never sees it; the skill's own text carries the directive.
-
-The Read directive for `rules/shell-commands.md` carries two triggers rather than one: the
-subagent needs that file not only before issuing a Bash command but also before writing a
-file, because its Tool Selection Priority section decides whether the write goes through the
-Write tool or through shell syntax at all — a subagent told to Read it only "before the first
-Bash command" has already made that choice wrongly by the time the directive fires.
-
-A **third** shape exists: `context: fork`, official frontmatter introduced in #501. Named
-dispatch and general-purpose dispatch each hand a subagent one bounded task; a forked skill
-instead runs its whole procedure — every step, every tool call — in a forked session rather
-than in the main conversation.
-
-What follows is an observation about effect, not a claim about the loader. In review-tests
-RT-2 a fork execution assembled its review input by issuing a compound Bash command carrying
-prohibited literals, and the guard refused it. That is evidence the `rules/shell-commands.md`
-text was not effectively available at Bash-issuance time. It is **not** proof that the fork
-loader withholds `EXPECTED_UNCONDITIONAL`: the fork-time injection path itself was not
-verified in this session, and verifying it needs a TL3-grade real-environment test, which is
-out of scope here. Because the cause is unidentified, the countermeasure is chosen to hold
-whatever the cause turns out to be — an explicit Read directive in the skill's own text,
-reusing the same pattern general-purpose dispatch already relies on.
-
-Concretely: `skills/review-tests/SKILL.md` carries that `rules/shell-commands.md` directive at
-the top of its `## Procedure`, ahead of RT-0, and `skills/refactor-prompts/SKILL.md` carries it
-in step 2, ahead of the command substitution that step issues. The same pass closed two gaps on
-the general-purpose sites — WCD-4 gained a Read of `rules/ops.md`, and WT-7 gained Reads of the
-`rules/coding.md` hub and of `rules/test.md`.
-
-`rules/ops.md` was deliberately **not** added to WT-7. The filter is action-triggered, not
-symmetric: write-code already acknowledges that ops.md applies inside WCD-4's self-repair loop,
-whereas WT-7's procedure names no action ops.md governs and has no counterpart to that
-acknowledgement. Adding it on symmetry alone would not pass the filter.
-
-The five remaining unconditional rules — `core-principles`, `git`, `stop-guard-exemptions`,
-`supervisor-reporting`, `workflow-off` — were likewise not added to WCD-4 or WT-7. They govern
-the parent orchestrator's own conduct, and that responsibility stays with the orchestrator.
-
-The rest of the fork population was inventoried and is out of scope. The other 14
-`context: fork` skills — `review-plan-security`, `save-research`, `update-infrastructure`,
-`sweep-branches`, `sweep-plans`, `sweep-supervisor-state`, `sweep-worktrees`, `create-key`,
-`sweep-shell-snapshots`, and the five `aws-scan` skills — only invoke fixed scripts or enumerate
-single CLI calls. None assembles free-form Bash, so none can reproduce RT-2's shape.
-
-The two axes must not be conflated. The invariant "general-purpose dispatch sites are exactly
-two", pinned by `tests/bin/feature-2124-tool-selection-priority/injection-policy.sh` U8a, counts
-`mode: "default"` sites. `context: fork` is a different axis, contributes nothing to that count,
-and leaves it unchanged. The Subagent Dispatch Prompts rule is independent of that count as
-well: it applies to every shape and adds no `mode: "default"` site.
+An unconditional rule still does not reach every subagent: whether it does depends on the agent type.
+What each type was measured to receive, and the dispatch line that covers the rest: [rules-injection/dispatch-shape.md](rules-injection/dispatch-shape.md).
 
 ## The on-demand notation
 
@@ -147,7 +60,7 @@ nothing reads is not "on demand", it is dead.
 
 ## SSOT
 
-`hooks/lib/rules-injection-policy.js` declares six constants and nothing else:
+`hooks/lib/rules-injection-policy.js` declares seven constants and nothing else:
 
 | Constant | Meaning |
 |---|---|
@@ -157,6 +70,7 @@ nothing reads is not "on demand", it is dead.
 | `EXPECTED_UNCONDITIONAL` | every rule that is deliberately unconditional |
 | `MINIMIZED_UNCONDITIONAL` | one `rule\|pointer` row per escape-hatch rule — a subset of `EXPECTED_UNCONDITIONAL`, disjoint from `ON_DEMAND_READERS` |
 | `MINIMIZED_MAX_BYTES` | the byte ceiling every minimized rule must stay under, written as a string literal because the parser reads strings only |
+| `RULES_INJECTED_AGENT_TYPES` | every agent type measured to receive the unconditional rules at launch ([dispatch-shape.md](rules-injection/dispatch-shape.md)) |
 
 `ON_DEMAND_FILES` is **not** declared. It is a value the reader derives from the key
 column of `ON_DEMAND_READERS`, so the set of on-demand rules and their obliged readers
@@ -172,7 +86,8 @@ reviewer's privileges, merely because a session started on that branch.
 Keep every declaration a plain one-line literal so that reader keeps working.
 
 The reader is one shared implementation, `hooks/lib/rules-policy-reader.js`, used by
-`bin/check-on-demand-rules.sh`, `hooks/instructions-loaded-audit.js` and
+`bin/check-on-demand-rules.sh`, `hooks/instructions-loaded-audit.js`,
+`hooks/subagent-dispatch-prompt.js` and
 `skills/worktree-end/scripts/detect-restart-rules.js`. The last one decides whether a PR
 needs a Claude Code restart: only a changed rule in `EXPECTED_UNCONDITIONAL` (expanded at
 session start) does. It reads the PR-side worktree's policy, not the local main's, because
@@ -189,15 +104,17 @@ reserved token genuinely suppresses auto-injection in a live session, with no `S
 and no missing receipt. That result is what authorized moving rules off the unconditional
 set rather than merely documenting the notation.
 
-Eight rules are on demand. The table below is the declaration's own content
+Ten rules are on demand. The table below is the declaration's own content
 (`ON_DEMAND_READERS`), not a second copy of it — the obliged readers live there:
 
 | Rule | Read by |
 |---|---|
+| `rules/architecture-principles.md` | `/make-outline-plan`, `/make-detail-plan`, `/write-code` |
 | `rules/branch.md` | `/make-detail-plan`, `/worktree-start` |
-| `rules/coding.md` | `/write-code`, `/issue-create`, `/commit-push`, `/update-docs`, `/worktree-end`, `/issue-close-stage`, `/issue-close-finalize`, `/write-tests` |
+| `rules/coding.md` | `/write-code`, `/issue-create`, `/commit-push`, `/update-docs`, `/worktree-end`, `/issue-close-stage`, `/issue-close-finalize` |
 | `rules/docs.md` | `/update-docs` |
 | `rules/github-issues.md` | `/issue-create`, `/issue-close-stage`, `/issue-close-finalize`, `/issue-reconcile`, `/issue-close-migrated`, `/clarify-intent`, `/commit-push`, `/worktree-end`, `/workflow-init`, `/sweep-issues`, `/migrate-tracker` |
+| `rules/host-shell.md` | `/write-code`, `/update-docs` |
 | `rules/mid-workflow-findings.md` | `/issue-create`, `/worktree-end` |
 | `rules/ops.md` | `/worktree-end`, `/write-code`, `/worktree-start` |
 | `rules/test.md` | `/write-tests`, `/review-tests`, `/run-tests` |
@@ -206,7 +123,7 @@ Eight rules are on demand. The table below is the declaration's own content
 A declared reader is the skill that MUST carry a Read step; agents and skills that also
 Read a rule opportunistically are not obliged and are not declared.
 
-`EXPECTED_UNCONDITIONAL` therefore holds **7** entries, down from 14.
+`EXPECTED_UNCONDITIONAL` holds **8** entries, down from 14.
 
 ## Making a rule on demand
 

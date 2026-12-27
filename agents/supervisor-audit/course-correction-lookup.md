@@ -1,19 +1,15 @@
 # Course-Correction Lookup Mode
 
-Criterion: artifact–conversation drift, the audit role of `agents/supervisor-audit.md` (#708).
-
-## Inputs
-
 The prompt carries the transcript path, `--session`, `--format` and the `review-loop-upstream list` rows.
-The trailing `DIALOG_SOURCE=` lines of `list` are not rows; skip them.
+Skip the trailing `DIALOG_SOURCE=` lines.
 
 ## Per row
 
-- Search the transcript for a user statement made after the upstream plan step's approval that directed the deviation the row's quote and defect describe.
-- When found, take the `uuid` of that user entry.
-- Record it: `bash "$AGENTS_MAIN_ROOT/bin/review-loop-upstream" decide --session S --format F --id C<N> --text-hash H --choice course-correction --transcript P --uuid U --reason "<1 line>"`.
-- Never copy the user's words yourself; the CLI extracts the record.
-- When none is found, record nothing.
+- Search the transcript for a user statement, made after the upstream plan step's approval, that directed the deviation in the row's quote and defect.
+- When found, take that user entry's `uuid` and run the command below.
+  When not, record nothing.
+  - `bash "$AGENTS_MAIN_ROOT/bin/review-loop-upstream" decide --session S --format F --id C<N> --text-hash H --choice course-correction --transcript P --uuid U --reason "<1 line>"`
+- Never copy the user's words yourself.
 
 ## Reply
 

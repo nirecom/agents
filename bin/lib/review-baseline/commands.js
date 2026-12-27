@@ -173,10 +173,31 @@ function recordFromSent(o) {
   return ["recorded=1", `commit=${commit}`, ...unread].join("\n");
 }
 
-// must-read-show — must_read=<path> for each target this round's input lists for the reviewer to read itself.
+// must-read-show [--targets-out <file>] — must_read=<path> for each target this round's input lists for the reviewer
+// to read itself; the file gets [{path, base, blob}], what review-plan-codex --targets takes.
 function mustReadShow(o) {
   const sent = readSentOrFail(o.session, o.format);
-  return ((sent && sent.must_read) || []).map((p) => `must_read=${p}`).join("\n");
+  const paths = (sent && sent.must_read) || [];
+  if (o["targets-out"]) {
+    const targets = paths.map((p) => ({ path: p, base: (sent.bases && sent.bases[p]) || "-", blob: sent.entries[p] }));
+    fs.writeFileSync(path.resolve(toWindowsPath(o["targets-out"])), `${JSON.stringify(targets, null, 2)}\n`);
+  }
+  return paths.map((p) => `must_read=${p}`).join("\n");
+}
+
+// render-test-targets --draft <file> --out <file> — the test-review input for a reviewer without the file server:
+// a delta's listed targets are replaced by their diffs, a full review's input is copied.
+function renderTestTargets(o) {
+  if (!o.draft || !o.out) throw Object.assign(new Error("--draft and --out are required"), { usage: true });
+  const { text } = readInputFile(o, "draft");
+  const sent = readSentOrFail(o.session, o.format);
+  const { diffTargets } = require("../test-review-input/delta-render");
+  const { withDiffs } = require("../test-review-input/path-list");
+  const shown = sent && sent.scope === "delta"
+    ? withDiffs(text, diffTargets(cwdOf(o), sent.must_read || [], sent.bases || {}, sent.entries))
+    : text;
+  fs.writeFileSync(path.resolve(toWindowsPath(o.out)), shown);
+  return `fallback_input=${o.out}`;
 }
 
 function show(o) {
@@ -248,6 +269,7 @@ module.exports = {
   probe: (o) => { store.probe({ sid: o.session, format: o.format, cwd: cwdOf(o) }); return ""; },
   record: recordFromSent,
   "must-read-show": mustReadShow,
+  "render-test-targets": renderTestTargets,
   show,
   scope,
   "render-plan-delta": renderPlan,

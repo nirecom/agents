@@ -7,5 +7,5 @@
 | 4 | HALT | Surface stderr verbatim; do not fall back. |
 | 6 | HIGH_UNRESOLVED | Present HIGH concern summary → stop loop; do not proceed to write/confirm. |
 | 7 | FINALIZE_FAILED | HALT; surface `## Concern Ledger: FINALIZE-FAILED` line; do not emit sentinel. |
-| 8 | re-invoked after terminal (every stage wrapper) | HALT; unchanged since last terminal exit — AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`) per "Escalation by format". |
-| 9 | exit 6 termination, content changed but residual HIGH neither closed in the ledger nor accepted (every stage wrapper) | HALT; accept via `node "$AGENTS_MAIN_ROOT/bin/accept-exit6-residual"` (or `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` for review-tests) then re-run. |
+| 8 | unchanged re-run after terminal | HALT; AskUserQuestion (`metadata.source=codex-review-loop.unchanged-rerun`) per "Escalation by format". |
+| 9 | re-run after exit 6, residual HIGH open | HALT; close or accept the residual HIGH per "Escalation by format", then re-run. |

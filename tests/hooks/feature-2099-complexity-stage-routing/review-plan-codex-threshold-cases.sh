@@ -27,6 +27,9 @@ d2099rp_mock() {
     # (codex-context-marker.sh, codex-lang.sh, ...). bin/get-config-var stays out — its absence is a branch.
     cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib" "$root/bin/lib"
     cp -R "$SCRIPT_CHECKOUT_ROOT/skills/_shared" "$root/skills/_shared"
+    # The review criteria block reads it too, and the wrapper stops without it.
+    mkdir -p "$root/rules"
+    cp "$SCRIPT_CHECKOUT_ROOT/rules/prompt.md" "$root/rules/prompt.md"
     printf '#!/usr/bin/env bash\nc=$(grep -c "PLANLINE-")\necho "PLANLINE-count-is-${c:-0}"\nexit 0\n' > "$root/stub/codex"
     chmod +x "$root/stub/codex"
     # codex-timeout.sh falls back to a get-config-var on PATH when none sits beside it:

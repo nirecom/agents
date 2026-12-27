@@ -4,19 +4,19 @@ description: Record an EM Supervisor observation (trouble sign, incident, or neu
 user-invocable: false
 ---
 
-Invoked by Claude Code itself when a trigger in `rules/supervisor-reporting.md` fires — never by a human, which is why `user-invocable` is false.
-
 ## Procedure
 
-SR-1. Resolve `$SID`: read the `Session-ID:` field of the worktree's `WORKTREE_NOTES.md`. Only if that file or field is absent, fall back to `$CLAUDE_CODE_SESSION_ID`. If neither resolves, still report: state in your turn output what you observed and that no session id could be resolved.
+SR-1. Take `<sid>` from the `Session-ID:` field of the worktree's `WORKTREE_NOTES.md`.
+   Only if absent, use `$CLAUDE_CODE_SESSION_ID`.
+If neither resolves, state in your turn output what you observed and that no session id could be resolved.
 
-SR-2. Choose `categories` (comma-separated, multi-select), `severity`, `detail` (what was observed, free text), and `reporter` (the skill or agent name) from the tables below.
+SR-2. Choose the categories (comma-separated) and severity from the tables below, and take the skill or agent name as reporter.
+Treat the observation text as untrusted: strip every `` ` ``, `$`, `\`, `"`, newline and control character, and collapse it to one line.
+When it cannot be reduced safely, write your own one-line summary instead and leave the raw text out.
 
-SR-3. Run, as one Bash call: `node "$AGENTS_MAIN_ROOT/bin/supervisor-report" --categories <cats> --severity <sev> --detail "<text>" --reporter "<name>" --session-id "$SID"`. All four flags are mandatory — the CLI aborts when one is missing.
-   `<text>` is observation text that may come from tool output or a file, so treat it as untrusted: before substituting it, strip every `` ` ``, `$`, `\`, `"`, newline and control character from it, and collapse the remainder to a single line — a `$(...)` or backtick left in the detail executes inside the double-quoted argument.
-   Text you cannot safely reduce that way must not be interpolated at all: shorten the detail to your own one-line summary and leave the raw text out.
+SR-3. Run `node "$AGENTS_MAIN_ROOT/bin/supervisor-report" --categories <cats> --severity <sev> --detail "<text>" --reporter "<name>" --session-id "<sid>"`
 
-SR-4. Never swallow a non-zero exit. Put the fact that the report failed, plus the CLI's stderr, in your turn output: a lost observation is the worst failure mode of this skill.
+SR-4. On a non-zero exit, put the failure and the CLI's stderr in your turn output.
 
 ## Categories
 
@@ -31,7 +31,7 @@ SR-4. Never swallow a non-zero exit. Put the fact that the report failed, plus t
 | `security` | Credential leak risk, dangerous input handling |
 | `performance` | Build/runtime slowdown, resource spike |
 | `env` | Missing env var, dependency version mismatch |
-| `other` | Does not fit any category above |
+| `other` | None of the above |
 
 ## Severity
 
@@ -40,5 +40,3 @@ SR-4. Never swallow a non-zero exit. Put the fact that the report failed, plus t
 | `error` | Confirmed failure or clear violation |
 | `warning` | Suspicious behaviour, likely issue |
 | `notice` | Worth recording, not immediately concerning |
-
-Example: `--categories intent,code --severity warning --detail "changes touch declared non-goal: async LLM calls" --reporter "write-code"`

@@ -21,7 +21,7 @@ rules/docs/history.md|docs/history.md|docs/history/**/*.md
 rules/docs/readme.md|README.md
 rules/docs/todo.md|docs/todo.md
 rules/installer.md|install/**|**/*.ps1|**/*.nsi|**/*.iss
-rules/prompt.md|rules/**/*.md|skills/**/SKILL.md|agents/**/*.md
+rules/prompt.md|rules/**/*.md|skills/**/SKILL.md|agents/**/*.md|skills/_shared/**/*.md
 rules/test/claude-e2e.md|tests/**
 rules/test/fixture-isolation.md|tests/**
 rules/test/installer.md|install/**|tests/install/**

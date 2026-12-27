@@ -10,7 +10,7 @@
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
-agent_in() { printf '({tool_name: "Agent", tool_input: {subagent_type: "general-purpose", description: "d", prompt: %s}})' "$1"; }
+agent_in() { printf '({tool_name: "Agent", tool_input: {subagent_type: "Explore", description: "d", prompt: %s}})' "$1"; }
 
 echo "=== canonical line present: skip the append ==="
 case_begin "CM-skip-when-present" "hooks/subagent-dispatch-prompt.js"
@@ -34,7 +34,7 @@ CM_N_ROWS=(
   'N2-pasted-rule-placeholder|"Review this rule text:\n\n## Subagent Dispatch Prompts\n\n" + canonFor("<AGENTS_MAIN_ROOT>/rules/shell-commands.md") + "\n\nIs it clear?"'
   'N3-relative-path|"Do the task.\n\n" + canonFor("rules/shell-commands.md")'
   'N4-embedded-mid-sentence|"Do the task, and note: " + canon + " Thanks."'
-  'N5-reworded-no-unless|"Do the task.\n\n" + canon.replace(/ unless your own output contract fixes the exact shape of your reply\./, ".")'
+  'N5-reworded-no-unless|"Do the task.\n\n" + canon.replace(/, unless your reply format is fixed\./, ".")'
   'N5-reworded-no-deviations|"Do the task.\n\n" + canon.replace("`Command-form deviations`", "`deviations`")'
   'N6-unexpanded-env|"Do the task.\n\n" + canonFor("$AGENTS_MAIN_ROOT/rules/shell-commands.md")'
 )

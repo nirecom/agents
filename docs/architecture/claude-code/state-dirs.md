@@ -92,7 +92,7 @@ guard refuse every model write there without touching the artifact workflow.
 | `worker-<name>[-<seq>].json`, `.dispatched` | `bin/worker-dispatch-payload`; the dispatcher writes `.dispatched` | worker-dispatch |
 | `worker-<name>[-<seq>].outcome.json` | The worker-dispatch dispatcher (test-runner only, exclusive create) | `hooks/workflow-run-tests.js`, `run-tests-baseline-evidence`, `show-dispatch-outcome.sh` |
 | `worker-<name>[-<seq>].ingested` | `hooks/workflow-run-tests.js` after it recorded that outcome | `dispatch-settlement.js`, the run_tests hook |
-| `<fmt>-codex-context.md` (legacy `codex-context.md`), `codex-context.<fmt>.built`, `plan.jsonl`, `changed-files.txt` | `build-codex-context`, `run-codex-review-loop`, `review-plan-codex` | Wrappers |
+| `<fmt>-codex-context.md` (legacy `codex-context.md`) and its `<fmt>-codex-context.md.plan-files.json`, `codex-context.<fmt>.built`, `plan.jsonl`, `changed-files.txt` | `build-codex-context`, `run-codex-review-loop`, `review-plan-codex` | Wrappers |
 | `{complexity,outline,detail,write-tests,write-code}-signals.txt` | `normalize-judge-signals` | `derive-complexity-level`, handoff-record |
 | `finalize-state-<N>.json`, `finalize-binding-<N>.json`, `issue-close-outcome.json`, `session-close-gate.json`, `final-report-env.json` | Workers, `issue-close-write-outcome.js`, `capture-env.sh` | Close-family skills, stop-final-report-guard, session-close-build-env |
 | `cycle-archive/<N>/` | `hooks/workflow-state/cycle-state.js` (`CONTROL_FILES` owns which files move) when a re-init closes cycle `<N>` | Nobody automatically; kept as the closed cycle's evidence |

@@ -33,12 +33,9 @@ u4_unconditional_injection() {
         "no" "$(policy_field listed-in-on-demand)"
 }
 
-# U6/U7 are pinned to two named files, so U8 pins the population those two are drawn from --
-# from BOTH ends. The count catches a THIRD dispatch site added later, which would inherit none
-# of the timing wiring and say nothing about it. The names catch the opposite drift: a site
-# renamed or moved keeps the count at 2 while U6 quietly stops testing a live dispatch, and
-# `dispatch_timing_updated` answers `no` on a missing file exactly as it does on a stale one.
-# #3275: the two sites dispatch the named writer agents, which carry the timing wiring.
+# U8 pins the writer-agent dispatch sites from BOTH ends: the count catches a THIRD site added
+# later, and the names catch a site renamed or moved while the count stays at 2.
+# #3275: the two sites dispatch the named writer agents.
 u8_dispatch_sites() {
     local n rel agent label got
     n="$(grep -rlE 'subagent_type: *"?(code|test)-writer' "$SCRIPT_CHECKOUT_ROOT/skills" --include='SKILL.md' 2>/dev/null | grep -c . || true)"

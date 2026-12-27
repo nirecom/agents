@@ -13,6 +13,8 @@ const DROPPED = "test-review-review-dropped.json";
 const RECORDS = path.join(F.ROOT, "bin", "lib", "review-baseline", "records.js");
 const droppedFile = (sid) => F.control(sid, DROPPED);
 const readDropped = (sid) => JSON.parse(fs.readFileSync(droppedFile(sid), "utf8"));
+const basesOf = (sid) => JSON.parse(fs.readFileSync(F.control(sid, "test-review-review-sent.json"), "utf8")).bases;
+const blobOf = (body) => spawnSync("git", ["hash-object", "--stdin"], { input: body, encoding: "utf8" }).stdout.trim();
 const V1 = (n) => `echo DROP-${n}-V1\n`;
 const V2 = (n) => `echo DROP-${n}-V2\n`;
 
@@ -37,8 +39,8 @@ exports.droppedPathsAreSent = () => {
     assert.match(r.res.stdout, /^REASON=dropped-pending$/m);
     assert.ok(r.text, "the input is written");
     const targets = F.section(r.text, F.H_TARGETS);
-    assert.match(targets, /^-echo DROP-b-V1$/m, "the diff starts at the version the reviewer saw");
-    assert.match(targets, /^\+echo DROP-b-V2$/m);
+    assert.ok(targets.includes("tests/b.sh"), "the Dropped path is a target");
+    assert.deepStrictEqual(basesOf(sid), { "tests/b.sh": blobOf(V1("b")) }, "its diff starts at the version the reviewer saw");
     assert.ok(!/tests\/[ac]\.sh/.test(targets), "only the Dropped path is a target");
   });
   test("the same session with no Dropped record stays unchanged: exit 0 and no input", () => {
@@ -79,7 +81,7 @@ exports.revertedIsCleared = () => {
     const r = F.run(scene(sid, { b: V1("b") }, ["a", "b"]), {}, sid);
     F.assertWritten(r);
     assert.match(r.res.stdout, /^SCOPE=delta$/m);
-    assert.match(F.section(r.text, F.H_TARGETS), /^\+echo DROP-b-V2$/m);
+    assert.ok(F.section(r.text, F.H_TARGETS).includes("tests/b.sh"));
     assert.ok(readDropped(sid).paths.includes("tests/b.sh"), "tests/b.sh is still Dropped");
   });
 };
@@ -90,9 +92,9 @@ exports.overLimitFlag = () => {
     const dir = F.repo();
     F.seedState(sid);
     F.writeMany(dir);
-    F.assertStopped(F.run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: "5" }, sid), 21);
+    F.assertStopped(F.runLimited(dir, 300, sid), 21);
     assert.strictEqual(readDropped(sid).over_limit, true);
-    F.assertWritten(F.run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: "500" }, sid));
+    F.assertWritten(F.run(dir, {}, sid));
     // What the loop runs after a verdict.
     const rec = spawnSync(process.execPath, [path.join(F.ROOT, "bin", "review-baseline"), "record", "--from-sent",
       "--session", sid, "--format", "test-review", "--repo", dir, "--round", "1", "--scope", "full"], { cwd: dir, encoding: "utf8" });
@@ -120,14 +122,14 @@ function overLimitDeleted(sid, many, limit) {
   F.seedState(sid);
   const changed = many ? F.writeMany(dir) : [];
   F.git(dir, "rm", "-q", "tests/old.sh");
-  F.assertStopped(F.run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: limit }, sid), 21);
+  F.assertStopped(F.runLimited(dir, limit, sid), 21);
   const d = require(RECORDS).readDropped(sid, "test-review");
   const paths = d.record ? d.record.paths : [];
   for (const p of changed) assert.ok(paths.includes(p), `changed ${p} is not in Dropped: ${JSON.stringify(paths)}`);
   assert.ok(paths.includes("tests/old.sh"), `deleted tests/old.sh is not in Dropped (state ${d.state}): ${JSON.stringify(paths)}`);
   assert.strictEqual(d.state, "pending");
   F.recordReview(dir, sid);
-  const next = F.run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: "5000" }, sid);
+  const next = F.run(dir, {}, sid);
   F.assertWritten(next);
   assert.match(next.res.stdout, /^SCOPE=delta$/m);
   assert.ok(next.text, "the input is written");
@@ -136,9 +138,9 @@ function overLimitDeleted(sid, many, limit) {
 
 exports.overLimitKeepsDeleted = () => {
   test("exit 21 with changed and deleted tests -> Dropped holds both, and the next round sends the deletion", () => {
-    overLimitDeleted("f1993-drop-over-del", true, "5");
+    overLimitDeleted("f1993-drop-over-del", true, 300);
   });
   test("exit 21 with only a deleted test -> Dropped is pending, and the next round is a delta, not unchanged", () => {
-    overLimitDeleted("f1993-drop-over-delonly", false, "1");
+    overLimitDeleted("f1993-drop-over-delonly", false, 20);
   });
 };

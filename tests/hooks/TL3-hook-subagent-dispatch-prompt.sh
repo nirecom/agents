@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: hooks/subagent-dispatch-prompt.js, hooks/jev-shadow-pre.js
-# Tags: TL3, hooks, subagent-dispatch, updated-input, live-host-dispatch, spike, scope:issue-specific, pwsh-not-required
+# Tags: TL3, hooks, subagent-dispatch, updated-input, live-host-dispatch, spike, scope:common, pwsh-not-required
 # The #2263 Step 2 spike: does a real `claude -p` host apply a PreToolUse updatedInput to an
 # Agent call (P1), keep the other fields (P2), keep permissions (P3), coexist with another
 # Agent|Task hook (P4), and keep a JSON-input fixed-contract agent working (P5)?
@@ -146,15 +146,15 @@ done
 case_begin "P1-subagent-receives-line" "hooks/subagent-dispatch-prompt.js"
 check "P1: the default (no deny) run finishes in time with no approval hang" "0" "$(rc_of p1)"
 P1_POST="$(first_agent "$FX/p1/post.jsonl")"
-check "P1: the host launched the subagent with a prompt carrying the appended line (section and this checkout's rule path)" "yes|yes" \
-  "$(jq -rn --argjson b "${P1_POST:-null}" --arg p "$SDP_RULE_PATH" '(($b.tool_response.prompt // "") as $t | [($t | contains("Subagent Dispatch Prompts")), ($t | contains($p))] | map(if . then "yes" else "no" end) | join("|"))' 2>/dev/null)"
+check "P1: the host launched the subagent with a prompt carrying the appended line (deviations count and this checkout's rule path)" "yes|yes" \
+  "$(jq -rn --argjson b "${P1_POST:-null}" --arg p "$SDP_RULE_PATH" '(($b.tool_response.prompt // "") as $t | [($t | contains("Command-form deviations")),($t | contains($p))] | map(if . then "yes" else "no" end) | join("|"))' 2>/dev/null)"
 case_end
 
 case_begin "P2-fields-preserved" "hooks/subagent-dispatch-prompt.js"
 PRE1="$(first_agent "$FX/p1/pre.jsonl")"
 POST1="$(first_agent "$FX/p1/post.jsonl")"
 check "P2: PostToolUse tool_input keeps description and subagent_type and carries the rewritten prompt" "true|true|true" \
-  "$(jq -rn --argjson a "${PRE1:-null}" --argjson b "${POST1:-null}" --arg c "$SDP_CANON_PRE$SDP_RULE_PATH$SDP_CANON_POST" \
+  "$(jq -rn --argjson a "${PRE1:-null}" --argjson b "${POST1:-null}" --arg c "$SDP_LOADED_PRE$SDP_RULE_PATH$SDP_LOADED_POST" \
     '[($a.tool_input.description == $b.tool_input.description and $b.tool_input.description != null), ($a.tool_input.subagent_type == $b.tool_input.subagent_type and $b.tool_input.subagent_type != null), ($b.tool_input.prompt == ($a.tool_input.prompt + "\n\n" + $c))] | map(tostring) | join("|")' 2>/dev/null)"
 AUX_POST="$(first_agent "$FX/aux/post.jsonl")"
 echo "INFO: P2 auxiliary (prompt-only updatedInput, not judged): $(jq -n --argjson b "${AUX_POST:-null}" '{description: ($b.tool_input.description != null), subagent_type: ($b.tool_input.subagent_type != null), prompt_marked: (($b.tool_input.prompt // "") | contains("PROMPT-ONLY-MARK"))}' 2>/dev/null)"
@@ -172,7 +172,7 @@ case_end
 
 case_begin "P4-coexists-with-observer" "hooks/subagent-dispatch-prompt.js"
 check "P4: the parallel Agent|Task observer fired and saw the pre-rewrite prompt" "true" \
-  "$(jq -n --argjson a "${PRE1:-null}" '($a != null) and (($a.tool_input.prompt // "") | contains("Subagent Dispatch Prompts") | not)' 2>/dev/null)"
+  "$(jq -n --argjson a "${PRE1:-null}" '($a != null) and (($a.tool_input.prompt // "") | contains("Command-form deviations") | not)' 2>/dev/null)"
 case_end
 
 case_begin "P5-json-fixed-contract" "hooks/subagent-dispatch-prompt.js"

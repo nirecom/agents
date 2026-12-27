@@ -28,7 +28,6 @@ trap 'rm -rf "$CTRL_DIR"' EXIT
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
-check_eq() { if [ "$3" = "$2" ]; then pass "$1"; else fail "$1 -- expected [$2] got [$3]"; fi; }
 
 # --- scan scope --------------------------------------------------------------
 # Include: every *.md a model reads as instruction. skills/** is NOT narrowed to
@@ -215,38 +214,22 @@ fi
 echo ""
 echo "=== S4: the migrated call sites carry the NEW form (table-driven) ==="
 # Fixed-string pins, symmetric to feature-1644-no-prose-in-advance.sh S1: the ban
-# above says what must be gone, these say what must be there. The count column is
-# not decoration — make-outline-plan and run-tests each carry the same migrated
-# literal TWICE (prose + call), and a bare grep -q would go green after only one
-# of each pair was migrated. `1+` means "at least once".
-# Columns: file|literal|want(1+ or an exact count)
+# above says what must be gone, these say what must be there. The prompt files'
+# own lines are rows of bin/check-md-contracts.
+# Columns: file|literal (at least once)
 run_pin_matrix() {
-  local f t want got
-  while IFS='|' read -r f t want; do
+  local f t
+  while IFS='|' read -r f t; do
     case "$f" in ''|'#'*) continue ;; esac
     if [ ! -f "$f" ]; then fail "S4: $f exists -- file not found"; continue; fi
-    got="$(grep -cF -- "$t" "$f" || true)"
-    if [ "$want" = "1+" ]; then
-      if [ "$got" -ge 1 ]; then pass "S4: $f carries [$t]"
-      else fail "S4: $f does not carry the migrated literal [$t]"; fi
-    else
-      check_eq "S4: $f carries [$t] exactly $want time(s)" "$want" "$got"
-    fi
+    if grep -qF -- "$t" "$f"; then pass "S4: $f carries [$t]"
+    else fail "S4: $f does not carry the migrated literal [$t]"; fi
   done
 }
 
 run_pin_matrix <<'MATRIX'
-skills/make-detail-plan/SKILL.md|--advance --step detail --complete --next|1+
-skills/make-outline-plan/SKILL.md|--advance --step outline --complete --next|2
-skills/run-tests/SKILL.md|--advance --step run_tests --skipped --skip-reason "<reason>" --next|1+
-skills/run-tests/SKILL.md|--advance --step run_tests --complete --next|2
-CLAUDE.md|--advance --step <step> --complete|1+
-docs/architecture/claude-code/workflow.md|--advance --step run_tests --skipped|1+
-docs/architecture/claude-code/workflow.md|**`--mark <step>`**|1+
-docs/architecture/claude-code/workflow.md|--mark <step>` marks one step complete|1+
-skills/deep-research/SKILL.md|--advance --step research --complete --next|1+
-docs/architecture/claude-code/workflow.md|--advance --step write_tests --complete|1+
-docs/architecture/claude-code/workflow.md|--advance --step research --complete|1+
+docs/architecture/claude-code/workflow.md|**`--mark <step>`**
+docs/architecture/claude-code/workflow.md|--mark <step>` marks one step complete
 MATRIX
 
 echo ""
@@ -363,31 +346,23 @@ else
 fi
 
 echo ""
-echo "=== S10: the two migrated doors no longer instruct the sentinel echo (#2102) ==="
-# S4 says the new CLI form arrived; S10 says the old sentinel literal LEFT the two
-# doors that #2102 migrates. Row 3 is the non-vacuity control: the same literal
-# legitimately survives in make-outline-plan's entry driver (mop-entry-driver.js, the
-# research_complete RUN line, #3275), so a broken migration that stripped it from every
-# file would still leave S10 green without it.
-# Columns: file|literal|present|absent
+echo "=== S10: the entry driver keeps the research_complete sentinel (#2102) ==="
+# The literal legitimately survives in make-outline-plan's entry driver (the
+# research_complete RUN line, #3275); deep-research's side of #2102 is a row of
+# bin/check-md-contracts.
+# Columns: file|literal
 run_literal_matrix() {
-  local f t want got
-  while IFS='|' read -r f t want; do
+  local f t
+  while IFS='|' read -r f t; do
     case "$f" in ''|'#'*) continue ;; esac
     if [ ! -f "$f" ]; then fail "S10: $f exists -- file not found"; continue; fi
-    got="$(grep -cF -- "$t" "$f" || true)"
-    if [ "$want" = "absent" ]; then
-      check_eq "S10: $f no longer carries [$t]" 0 "$got"
-    else
-      if [ "$got" -ge 1 ]; then pass "S10: $f still carries [$t] (control)"
-      else fail "S10: $f lost [$t] -- the absent-rows above are now vacuous"; fi
-    fi
+    if grep -qF -- "$t" "$f"; then pass "S10: $f still carries [$t]"
+    else fail "S10: $f lost [$t]"; fi
   done
 }
 
 run_literal_matrix <<'MATRIX'
-skills/deep-research/SKILL.md|WORKFLOW_MARK_STEP_research_complete|absent
-skills/make-outline-plan/scripts/mop-entry-driver.js|WORKFLOW_MARK_STEP_research_complete|present
+skills/make-outline-plan/scripts/mop-entry-driver.js|WORKFLOW_MARK_STEP_research_complete
 MATRIX
 
 echo ""

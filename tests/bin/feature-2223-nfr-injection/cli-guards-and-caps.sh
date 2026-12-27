@@ -413,11 +413,11 @@ else
 fi
 
 # Same payload through the code CLI: the forged [DIFF START] must not add a
-# second diff section outside the NFR frame.
+# diff section outside the NFR frame. The benign prompt may hold none itself (#3337); -1 is a missing frame.
 REPO_HOSTILE="$(make_repo hostile)"
 guard_rc="$(guard_code --project-root "$REPO_GUARD")"
 BASE_DIFF_MARKERS="$(count_outside_frame "$CAPTURE" '[DIFF START]')"
-if [ "$BASE_DIFF_MARKERS" -ge 1 ]; then
+if [ "$BASE_DIFF_MARKERS" -ge 0 ]; then
     pass "T2223G-baseline-diff-markers-measurable ($BASE_DIFF_MARKERS outside the frame)"
 else
     fail "T2223G-baseline-diff-markers-measurable — got $BASE_DIFF_MARKERS; frame or marker missing"

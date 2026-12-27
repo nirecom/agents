@@ -39,13 +39,11 @@ cpd_chunk() {
 cp_write_scope_out() {
   local base
   if [[ -n "${BASELINE_TREE:-}" ]]; then base="$BASELINE_TREE"
-  elif [[ -n "$CP_MB" ]]; then base="$(git -C "$REPO_ROOT" rev-parse -q --verify "${CP_MB}^{tree}" 2>/dev/null)"
-  else base="$(git -C "$REPO_ROOT" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null)"; fi
+  else base="$(git -C "$REPO_ROOT" rev-parse -q --verify "${CP_MB:-$CP_HEAD}^{tree}" 2>/dev/null)"; fi
   WTE_ROOT="$REPO_ROOT"
   WTE_ADOPTED=( ${CP_ADOPTED[@]+"${CP_ADOPTED[@]}"} )
   WTE_DROPPED=( ${CP_DROPPED[@]+"${CP_DROPPED[@]}"} )
   WTE_WITHHELD=( ${CP_WITHHELD[@]+"${CP_WITHHELD[@]}"} )
   WTE_INCOMING=( ${CP_INCOMING[@]+"${CP_INCOMING[@]}"} )
-  WTE_PARTIAL="$CP_PARTIAL"
   wte_scope_out "$1" "${base:-}" || { _cpd_baseline_fail "$WTE_ERR"; return 1; }
 }
