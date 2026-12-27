@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: skills/_shared/judge-task-complexity.md, skills/make-detail-plan/SKILL.md
-# Tags: detail, planning, skill, bin, env, scope:issue-specific
+# Tags: detail, planning, skill, bin, env, scope:common
 # Structural tests for judge-task-complexity routing implementation.
 # Grep-only — no LLM calls.
 
@@ -48,7 +48,7 @@ check_re() {
 
 JUDGE="$SCRIPT_CHECKOUT_ROOT/skills/_shared/judge-task-complexity.md"
 
-check "judge: file exists" "Shared rubric" "$JUDGE"
+if [[ -f "$JUDGE" ]]; then pass "judge: file exists"; else fail "judge: file exists — missing: $JUDGE"; fi
 check "judge: signal S1b-wide-change" "S1b-wide-change" "$JUDGE"
 check "judge: signal S2-architecture" "S2-architecture" "$JUDGE"
 check "judge: signal S3-security" "S3-security" "$JUDGE"

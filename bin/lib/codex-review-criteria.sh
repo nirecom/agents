@@ -29,14 +29,34 @@ _codex_core_strip_examples() {
   _codex_core_strip_markers "$1" 0
 }
 
+# _codex_core_criteria_readable <file> — rc 0, or one stderr line and return 1.
+_codex_core_criteria_readable() {
+  [[ -f "$1" && -r "$1" ]] && return 0
+  printf 'codex_core_review_criteria_block: file unreadable: %s\n' "$1" >&2
+  return 1
+}
+
+# _codex_core_prompt_body <file>
+# Echoes <file> without CRs and its leading YAML frontmatter, or one stderr line and return 1
+# (an unclosed frontmatter or an empty body included).
+_codex_core_prompt_body() {
+  _codex_core_criteria_readable "$1" || return 1
+  awk '
+    { sub(/\r$/, "") }
+    NR == 1 && $0 == "---" { fm = 1; next }
+    fm { if ($0 == "---") fm = 0; next }
+    { if ($0 != "") seen = 1; print }
+    END { exit (fm || !seen) }
+  ' "$1" && return 0
+  printf 'codex_core_review_criteria_block: malformed frontmatter or empty body: %s\n' "$1" >&2
+  return 1
+}
+
 # _codex_core_criteria_body <file> [keep_code_review]
 # Echoes the stripped body of <file>, or one stderr line and return 1.
 _codex_core_criteria_body() {
   local f="$1" keep="${2:-0}" body
-  if [[ ! -f "$f" || ! -r "$f" ]]; then
-    printf 'codex_core_review_criteria_block: file unreadable: %s\n' "$f" >&2
-    return 1
-  fi
+  _codex_core_criteria_readable "$f" || return 1
   # The trailing x keeps the body's final newline through command substitution.
   if ! body="$(_codex_core_strip_markers "$f" "$keep" && printf x)"; then
     printf 'codex_core_review_criteria_block: malformed marker block: %s\n' "$f" >&2
@@ -82,23 +102,25 @@ _codex_core_boundary_version() {
 }
 
 # codex_core_review_criteria_block [project-root] [format]
-# Echoes the REVIEW CRITERIA block, the SEVERITY DEFINITION block, then (root given)
-# the PROJECT NFR block. Only format security-code keeps the code-review-only section. Returns 1 when either source is unreadable or malformed, or when the
-# PROJECT NFR could not be read (a review without it would judge the boundary without the NFR).
+# Echoes the REVIEW CRITERIA, SEVERITY DEFINITION and PROMPT CRITERIA (rules/prompt.md) blocks,
+# then (root given) the PROJECT NFR block. Only format security-code keeps the code-review-only
+# section. Returns 1 when any source is unreadable or malformed, or when the PROJECT NFR could not be read (a review without it would judge the boundary without the NFR).
 # With REVIEW_CRITERIA_HASH_OUT set, also writes to that file codex_core_sha12 of the output
 # (line 1), the boundary version (line 2) and whether a PROJECT NFR block was delivered
 # (line 3: nfr:present | nfr:absent).
 codex_core_review_criteria_block() {
-  local root="${1:-}" keep=0 _dir crit sev nfr="x" out
+  local root="${1:-}" keep=0 _dir crit sev prompt_crit nfr="x" out
   [[ "${2:-}" == "security-code" ]] && keep=1
   _dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
   crit="$(_codex_core_criteria_body "$_dir/../../skills/_shared/review-criteria.md" "$keep" && printf x)" || return 1
   sev="$(_codex_core_criteria_body "$_dir/../../skills/_shared/severity.md" && printf x)" || return 1
+  prompt_crit="$(_codex_core_prompt_body "$_dir/../../rules/prompt.md" && printf x)" || return 1
   if [[ -n "$root" ]] && ! nfr="$(_codex_core_project_nfr_fetch "$root" && printf x)"; then
     printf 'codex_core_review_criteria_block: PROJECT_NFR could not be read under %s\n' "$root" >&2
     return 1
   fi
-  out="$(printf '[REVIEW CRITERIA START]\n%s[REVIEW CRITERIA END]\n\n[SEVERITY DEFINITION START]\n%s[SEVERITY DEFINITION END]\n\n%sx' "${crit%x}" "${sev%x}" "${nfr%x}")"
+  out="$(printf '[REVIEW CRITERIA START]\n%s[REVIEW CRITERIA END]\n\n[SEVERITY DEFINITION START]\n%s[SEVERITY DEFINITION END]\n\n[PROMPT CRITERIA START]\n%s[PROMPT CRITERIA END]\n\n%sx' \
+    "${crit%x}" "${sev%x}" "${prompt_crit%x}" "${nfr%x}")"
   out="${out%x}"
   printf '%s' "$out"
   if [[ -n "${REVIEW_CRITERIA_HASH_OUT:-}" ]]; then

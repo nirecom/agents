@@ -5,23 +5,20 @@ model: opus
 context: fork
 ---
 
+When only one phase is needed, invoke that sub-skill directly.
+Exit early on QNAP ($OSDIST = "qnap").
+
 ## Procedure
 
-AS-1. Verify: `aws --version`, AWS_PROFILE set, AWS_STATE_DIR set (default ~/.aws-state). Create dir if absent.
-AS-2. Invoke /aws-scan-resources
-AS-3. Invoke /aws-scan-security
-AS-4. Invoke /aws-scan-cost
-AS-5. Invoke /aws-scan-apps
-AS-6. Write consolidated summary to $AWS_STATE_DIR/scan-<YYYYMMDD>.md
+AS-1. Verify `aws --version`, AWS_PROFILE, and AWS_STATE_DIR (default ~/.aws-state).
+   - Create the dir if absent.
+AS-2. Invoke in order: /aws-scan-resources, /aws-scan-security, /aws-scan-cost, /aws-scan-apps.
+AS-3. Write a consolidated summary to $AWS_STATE_DIR/scan-<YYYYMMDD>.md.
 
 ## Rules
 
-- Read-only API calls only. Never mutate resources.
-- All output to $AWS_STATE_DIR only. Never write to public repo paths.
-- Account IDs, ARNs, IP addresses must NOT appear in conversation.
-- AWS_STATE_DIR and AWS_WORK_DIR never hardcoded. Default AWS_STATE_DIR to ~/.aws-state if unset.
-- Exit early on QNAP ($OSDIST = "qnap").
-
-## Skip Conditions
-
-Invoke a sub-skill directly when only one phase is needed.
+- Use only read-only API calls.
+- Never mutate resources.
+- Write only under $AWS_STATE_DIR, never to public repo paths.
+- Never show account IDs, ARNs, or IP addresses in conversation.
+- Never hardcode AWS_STATE_DIR or AWS_WORK_DIR.

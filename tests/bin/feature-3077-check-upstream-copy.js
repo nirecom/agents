@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: bin/check-upstream-copy, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md, skills/_shared/no-upstream-copy.md
+// Tests: bin/check-upstream-copy, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md
 // Tags: TL2, bin, plan-copy, no-upstream-copy, table-driven, feature-3077, scope:issue-specific
 // #3077 S11: bin/check-upstream-copy --plan <file> --upstream <file>... detects a draft line that
 // copies upstream text (conditions a / b / c after normalization, code-point lengths), prints the
@@ -24,7 +24,6 @@ const ROOT = path.join(__dirname, "..", "..");
 const CLI = path.join(ROOT, "bin", "check-upstream-copy");
 const MOP = path.join(ROOT, "skills", "make-outline-plan", "SKILL.md");
 const MDP = path.join(ROOT, "skills", "make-detail-plan", "SKILL.md");
-const NUC = path.join(ROOT, "skills", "_shared", "no-upstream-copy.md");
 let seq = 0;
 
 // An intent-like file with one `## Goal` section.
@@ -53,17 +52,6 @@ const wantClean = (r) => assert.equal(r.rc, 0, `want exit 0; rc=${r.rc} err=${r.
 function wantError(r) {
   assert.ok(cliPresent() && r.rc !== null && r.rc !== 0 && r.rc !== 1 && r.rc !== 127,
     `want the CLI present and an exit other than 0, 1 and 127; present=${cliPresent()} rc=${r.rc}`);
-}
-// The lines under one H2 up to the next H2.
-function sectionBody(file, heading) {
-  const out = [];
-  let on = false;
-  for (const l of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
-    if (l === heading) { on = true; continue; }
-    if (/^## /.test(l)) on = false;
-    if (on) out.push(l);
-  }
-  return out;
 }
 // The first 1-based line number containing <needle> (or matching a RegExp), or 0.
 function lineNo(file, needle) {
@@ -217,25 +205,5 @@ test("check-upstream-copy runs after the MDP-4 draft and before the MDP-5 review
   const mdp4 = lineNo(MDP, "### MDP-4 ");
   const review = lineNo(MDP, "run-codex-review-loop.sh");
   assert.ok(check > 0 && check > mdp4 && check < review, `check=${check} mdp4=${mdp4} review=${review}`);
-});
-caseEnd();
-
-const namesDialog = (lines) => lines.some((l) => l.includes("mid-round") && l.includes("upstream-copy.accept-unfixed"));
-
-caseBegin("outline-rules-mid-round-exception-names-dialog", "skills/make-outline-plan/SKILL.md");
-test("make-outline-plan Rules: the mid-round exception names upstream-copy.accept-unfixed", () => {
-  assert.ok(namesDialog(sectionBody(MOP, "## Rules")));
-});
-caseEnd();
-
-caseBegin("detail-rules-mid-round-exception-names-dialog", "skills/make-detail-plan/SKILL.md");
-test("make-detail-plan Rules: the mid-round exception names upstream-copy.accept-unfixed", () => {
-  assert.ok(namesDialog(sectionBody(MDP, "## Rules")));
-});
-caseEnd();
-
-caseBegin("no-upstream-copy-exit-names-dialog", "skills/_shared/no-upstream-copy.md");
-test("no-upstream-copy.md ## Exit names upstream-copy.accept-unfixed", () => {
-  assert.ok(sectionBody(NUC, "## Exit").some((l) => l.includes("upstream-copy.accept-unfixed")));
 });
 caseEnd();

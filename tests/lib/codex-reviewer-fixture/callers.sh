@@ -39,6 +39,9 @@ cxf_seed_concern() {
         'C1|HIGH|open|1|2|plan#s:correctness|a1a1a1a1|review-plan-codex|review-plan-codex|-|the guard is missing' > "$CXF_LEDGER"
 }
 
+# cxf_approval <plan|code> — the reply the fake codex gives by default (codex-body.sh).
+cxf_approval() { if [ "$1" = code ]; then printf '## Concern Delta\n\n(none)'; else printf 'APPROVED'; fi; }
+
 # cxf_run <plan|code|confirm> <cwd> [extra args] — one real caller with the fake codex first on PATH.
 # Sets CXF_OUT, CXF_ERR and CXF_STATUS.
 cxf_run() {

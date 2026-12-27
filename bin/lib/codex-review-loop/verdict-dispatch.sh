@@ -4,7 +4,7 @@
 # the reviewer-pass verdict dispatch, the prestaged/fallback-pass completeness
 # gate, and the prestaged verdict+finalize. Caller globals: ROUND HIGH_N MED_N
 # LOW_N CAP RISK_SIGNAL FINAL_EXIT FINAL_RC
-# LEDGER_FORMAT PLANS_DIR SID TMP_OUT CL_CLI INPUT_KIND PRESTAGED_MODE PRESTAGED_EXEC
+# LEDGER LEDGER_FORMAT PLANS_DIR SID TMP_OUT CL_CLI INPUT_KIND PRESTAGED_MODE PRESTAGED_EXEC
 # ROUND_EXPLICIT BL_ROW_SCOPE.
 _VERDICT_DISPATCH_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
@@ -62,11 +62,22 @@ dispatch_codex_verdict() {
 
   case "$VERDICT_RC" in
     0)
-      # An APPROVED with open MEDIUM is the cap downgrade; vs_emit notes it (#2937 D7).
-      # shellcheck disable=SC2034
-      if (( MED_N > 0 )); then DOWNGRADED_MEDIUM="$MED_N"; fi
-      close_ledger_on_approve
-      FINAL_EXIT=0
+      # A review that left files unread can close neither a MEDIUM nor a LOW it did not judge (stale) (#3337).
+      if grep -qE '^## Codex Review Scope: (TRUNCATED|BASE-)' "$TMP_OUT" \
+        && { (( MED_N > 0 )) || grep -qE '^C[0-9]+\|LOW\|open\|([^|]*\|){6}[^|]*stale' "$LEDGER"; }; then
+        if (( MED_N > 0 || ROUND >= CAP )); then
+          finalize_ledger escalate "$( (( MED_N > 0 )) && echo medium || echo low ) concerns remain at the budget ceiling and the review did not cover every file" 2
+          FINAL_EXIT=2
+        else
+          FINAL_EXIT=1
+        fi
+      else
+        # An APPROVED with open MEDIUM is the cap downgrade; vs_emit notes it (#2937 D7).
+        # shellcheck disable=SC2034
+        if (( MED_N > 0 )); then DOWNGRADED_MEDIUM="$MED_N"; fi
+        close_ledger_on_approve
+        FINAL_EXIT=0
+      fi
       ;;
     1) FINAL_EXIT=1 ;;
     2)

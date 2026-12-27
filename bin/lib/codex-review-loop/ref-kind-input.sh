@@ -4,7 +4,7 @@
 # #2276 S8-b/S8-d). review-code-codex diffs the tree directly; the raw output is
 # the anchored round delta; the scanner fallback re-enters via --prestaged-report.
 # Caller globals: TMP_OUT DELTA_SRC ROUND CONTEXT_OUT CORE_PRINCIPLES EXTRA_CTX
-# REPO_ROOT_ARG PRESTAGED_REPORT VERDICT ARGS BASE_STATE_ARG.
+# REPO_ROOT_ARG PRESTAGED_REPORT VERDICT ARGS BASE_STATE_ARG LEDGER LEDGER_FORMAT CONTROL_DIR.
 _REF_KIND_INPUT_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SAFE_PATH_LIB="$_REF_KIND_INPUT_SCRIPT_CHECKOUT_ROOT/bin/lib/safe-state-path.sh"
 [[ -f "$SAFE_PATH_LIB" ]] || die "the safe-path library is missing: $SAFE_PATH_LIB"
@@ -44,7 +44,7 @@ RMB_EOF
 # the reviewer diffs the working tree.
 rk_build_args() {
   ARGS=()
-  local ctx priortmp prior
+  local ctx priortmp prior anchors delta
   rk_diff_args
 
   # The reviewer may only speak about IDs the ledger already holds, so it is
@@ -64,12 +64,19 @@ rk_build_args() {
       priortmp="$(sp_mktemp_beside "$TMP_OUT")" \
         || die "cannot stage prior concerns beside: $TMP_OUT"
       printf '%s\n' "$prior" > "$priortmp"
-      ARGS+=(--concerns-file "$priortmp")
+      anchors="$(sp_mktemp_beside "$TMP_OUT")" || die "cannot stage the concern anchors beside: $TMP_OUT"
+      # A ledger row holds only the hash of its slot; the staged delta rows pair the hash with the path.
+      for delta in "$LEDGER" "$CONTROL_DIR/$LEDGER_FORMAT"-round-*-delta-*.txt; do
+        [[ -f "$delta" ]] || continue
+        cat -- "$delta" >> "$anchors" || die "cannot read the concern anchors of: $delta"
+      done
+      ARGS+=(--concerns-file "$priortmp" --concern-anchors "$anchors")
     fi
   fi
 
   if [[ -f "$CONTEXT_OUT" && -s "$CONTEXT_OUT" ]]; then
     ARGS+=(--context "$CONTEXT_OUT")
+    [[ -f "$CONTEXT_OUT.plan-files.json" ]] && ARGS+=(--plan-files "$CONTEXT_OUT.plan-files.json")
   fi
   for ctx in "${EXTRA_CTX[@]+"${EXTRA_CTX[@]}"}"; do
     [[ -z "$ctx" ]] && continue

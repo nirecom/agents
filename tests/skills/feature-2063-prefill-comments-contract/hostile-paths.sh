@@ -145,7 +145,9 @@ fi
 # route W9b takes cannot cover it; the rule is therefore EXTRACTED and APPLIED, never
 # recognized by keyword. A wrong documented replacement produces a wrong transform and
 # fails here — which a test carrying its own idea of the escape sequence could not do.
-W9C_TO="$(SKILL_LINE_IN="$B1_LINE" node -e '
+# The rule may sit on a child line of B1: read the B1 line and its indented lines, up to B2.
+B1_BLOCK="$(awk 'inb && (/^- \*\*B2\.\*\*/ || !/^[ \t]/) { exit } /^- \*\*B1\.\*\*/ { inb = 1 } inb' "$SKILL")"
+W9C_TO="$(SKILL_LINE_IN="$B1_BLOCK" node -e '
 const line = process.env.SKILL_LINE_IN || "";
 const AP = "\u0027";
 const re = /`([^`]*)`/g;
@@ -164,9 +166,9 @@ for (let i = 0; i < spans.length; i++) {
 process.stdout.write("");
 ')"
 if [ -n "$W9C_TO" ]; then
-    pass "W9c: the B1 line carries an extractable apostrophe-escaping rule (replacement: [$W9C_TO])"
+    pass "W9c: the B1 step carries an extractable apostrophe-escaping rule (replacement: [$W9C_TO])"
 else
-    fail "W9c: SKILL.md has no escaping rule to test yet — the B1 line names no \`'\` → replacement pair, and under W9's mandatory single quoting a path containing an apostrophe cannot be pasted at all: '$(printf '%s' "$B1_LINE" | head -c 200)'"
+    fail "W9c: SKILL.md has no escaping rule to test yet — the B1 step names no \`'\` → replacement pair, and under W9's mandatory single quoting a path containing an apostrophe cannot be pasted at all: '$(printf '%s' "$B1_BLOCK" | head -c 200)'"
 fi
 W9C_PATH="$INJ_ROOT/plans-apostrophe/plans'dir"
 W9C_STAGED=0

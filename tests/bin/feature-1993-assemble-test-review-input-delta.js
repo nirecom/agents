@@ -1,7 +1,7 @@
 "use strict";
 // Tests: bin/assemble-test-review-input.js
 // Tags: TL2, review-tests, review-input, test-review-input-contract, fail-closed, scope:issue-specific, issue-2929, review-baseline, dropped-pending
-// #2929 — the RT-2 input assembler on a re-review: the input holds the diff from the reviewed version, paths
+// #2929 — the RT-2 input assembler on a re-review: the input lists the changed tests and the sent record their reviewed version, paths
 // a round could not send stay in the input until they are sent, an unreadable base or record is exit 11, a
 // failed scope selection is exit 23, and the over-limit and sent records are written.
 // The contract file and the refusals 20 / 21 / 22 are in feature-1993-assemble-test-review-input.js.
@@ -21,8 +21,8 @@ caseBegin("delta-sections-place-paths-and-bodies", "bin/assemble-test-review-inp
 D.sectionsPlacePathsAndBodies();
 caseEnd();
 
-caseBegin("delta-target-is-a-diff-block", "bin/assemble-test-review-input.js");
-D.targetIsADiffBlock();
+caseBegin("delta-target-has-its-base-in-the-sent-record", "bin/assemble-test-review-input.js");
+D.targetHasItsBase();
 caseEnd();
 
 caseBegin("delta-base-ref-wins-over-manifest", "bin/assemble-test-review-input.js");

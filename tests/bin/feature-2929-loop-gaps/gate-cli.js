@@ -10,9 +10,8 @@
 //   gate-cli.js gate   <sid> <step> <repo>   "blocked" when the commit gate names <step>, else "open"
 //   gate-cli.js accept <sid> <step> <repo>   the accept sentinel through hooks/workflow-mark.js: "applied" or its output
 
-const { spawnSync } = require("node:child_process");
-const path = require("node:path");
 const F = require("../../hooks/feature-2852-reset-allowance/fixture");
+const { recordGlossaryCheck } = require("../../lib/glossary-check-record");
 const MARK = require("../../lib/workflow-mark-output");
 const A = require("../../lib/accept-sentinel-fixture");
 
@@ -20,11 +19,9 @@ const [op, sid, step, repo] = process.argv.slice(2);
 const kind = step === "review_tests" ? "review-tests-warnings" : "review-residual";
 const sentinel = step === "review_tests" ? "WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED" : `WORKFLOW_REVIEW_RESIDUAL_ACCEPTED_${step}`;
 
-// The commit gate and the accept both refuse review_tests without the glossary-drift record the stage makes.
-function glossaryRecord() {
-  spawnSync(process.execPath, [path.join(__dirname, "../../../bin/check-glossary-drift"), "--session", sid, "--step", "review_tests", "--record"],
-    { cwd: repo, env: { ...process.env, CLAUDE_PROJECT_DIR: repo }, windowsHide: true });
-}
+// The commit gate and the accept both refuse a step without the glossary-drift record its stage makes. The record is
+// bound to the repo as it stands, so it is made right before the judge: a "blocked" then has another cause.
+const glossaryRecord = () => recordGlossaryCheck(sid, step, repo);
 
 const OPS = {
   seed() {
@@ -43,6 +40,7 @@ const OPS = {
     return `${v.applicable} ${v.reason}`;
   },
   gate() {
+    glossaryRecord();
     const { collectIncompleteSteps } = F.mod("hooks/workflow-gate/commit-gate-steps.js");
     const g = collectIncompleteSteps({ state: F.read(sid), commitSnapshot: null, sessionId: sid, repoDir: repo,
       docsOnly: false, isWip: false, skippable: [] });
@@ -50,7 +48,7 @@ const OPS = {
     return g.incomplete.some((s) => (s && s.step ? s.step : s) === step) ? "blocked" : "open";
   },
   accept() {
-    if (step === "review_tests") glossaryRecord();
+    glossaryRecord();
     const r = MARK.runMark(MARK.bashPayload(A.sentinelLine(sentinel, step, kind), { sid, cwd: repo }), { cwd: repo });
     const out = `${r.stdout}${r.stderr}`;
     return r.code === 0 && !out.includes(MARK.PREFIX) && MARK.additionalContextOf(MARK.parseStdout(r.stdout)) !== "" ? "applied" : `rc=${r.code} ${out.slice(0, 400)}`;

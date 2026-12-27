@@ -3,7 +3,9 @@
 // (exit 0) and one mutation of it (exit 1 naming the check id). Holds no case markers.
 const assert = require("node:assert");
 const { test } = require("node:test");
-const { ROOT_REF } = require("./fixtures");
+const { ROOT_REF, DISPATCH, inRule, dispatchRule, dispatchHook } = require("./fixtures");
+
+const dispatchFiles = { ...dispatchRule(DISPATCH.read, DISPATCH.loaded), ...dispatchHook(DISPATCH) };
 
 const skill = (name, extra = "") => `---\nname: ${name}\ndescription: d\n${extra}---\n`;
 const agent = (tools) => `---\nname: a\ndescription: d\ntools: ${tools}\n---\n`;
@@ -31,6 +33,10 @@ function literalChecks(F) {
     { "CLAUDE.md": `run \`node "${ROOT_REF}/bin/tool.js" --alpha x\`\n`, "bin/tool.js": 'require("./tool/args.js");\n', "bin/tool/args.js": 'if (a === "--alpha") {}\n' },
     { "CLAUDE.md": `run \`node "${ROOT_REF}/bin/tool.js" --beta x\`\n` },
     "passes --beta to bin/tool.js");
+  contract(F, "an optional flag shown in square brackets is checked too", "tool-flags",
+    { "CLAUDE.md": `run \`node "${ROOT_REF}/bin/tool.js" [--alpha <n>]\`\n`, "bin/tool.js": 'if (a === "--alpha") {}\n' },
+    { "CLAUDE.md": `run \`node "${ROOT_REF}/bin/tool.js" [--no-such <n>]\`\n` },
+    "passes --no-such to bin/tool.js");
   contract(F, "a shown sentinel must be known to the patterns or to hook code", "sentinels",
     {
       "hooks/lib/sentinel-patterns.js": 'exports.isSentinel = (c) => c.includes("WORKFLOW_PATTERNED");\n',
@@ -55,10 +61,10 @@ function literalChecks(F) {
 
 // isPrompt counts CLAUDE.md, so each check that scans the prompts scans it too.
 function claudeMdIsPrompt(F) {
-  const line = "counting every blocked or rejected command";
+  const line = inRule(DISPATCH.read);
   contract(F, "CLAUDE.md is a prompt for the dispatch-line copy", "dispatch-line-not-copied",
-    { "rules/shell-commands.md": `${line}\n`, "docs/x.md": `${line}\n` },
-    { "CLAUDE.md": `${line}\n` }, "CLAUDE.md: copies the canonical dispatch line");
+    { ...dispatchFiles, "docs/x.md": `${line}\n` },
+    { "CLAUDE.md": `${line}\n` },"CLAUDE.md: copies the canonical dispatch line");
   contract(F, "CLAUDE.md is a prompt for referenced paths", "referenced-paths",
     { "CLAUDE.md": "x\n", "bin/tool": "x\n" },
     { "CLAUDE.md": `run \`${ROOT_REF}/bin/no-such-tool\`\n` }, "CLAUDE.md: names");
@@ -185,11 +191,12 @@ function vocabChecks(F) {
     { "skills/issue-create/scripts/eval-confirm-gate.sh": 'REASONS+=("G1")\n' }, "the code has [G1]");
   contract(F, "an empty code set does not pass an equally empty md", "confirm-gates", gates,
     { "skills/issue-create/scripts/eval-confirm-gate.sh": "renamed\n", "skills/issue-create/SKILL.md": "no gates\n" }, "the md has [], the code has []");
-  const line = "counting every blocked or rejected command";
-  contract(F, "only the owning rule carries the dispatch line", "dispatch-line-not-copied",
-    { "rules/shell-commands.md": `${line}\n` },
-    { "skills/z/SKILL.md": `${line}\n` },
-    "skills/z/SKILL.md: copies the canonical dispatch line");
+  for (const [form, template] of Object.entries(DISPATCH)) {
+    contract(F, `only the owning rule carries the dispatch line (${form} form)`, "dispatch-line-not-copied",
+      dispatchFiles,
+      { "skills/z/SKILL.md": `${inRule(template)}\n` },
+      "skills/z/SKILL.md: copies the canonical dispatch line");
+  }
 }
 
 function procedureChecks(F) {

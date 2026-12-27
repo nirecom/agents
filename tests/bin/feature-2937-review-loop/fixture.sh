@@ -197,7 +197,19 @@ scanner_brief() {
 # rt_input <sid> — RT-2 of /review-tests: the assembler writes the review input and records the version sent.
 rt_input() { clf_rt_input "$ROOT" "$REPO" "$P" "$1"; }
 
-# prestaged <sid> <report> [args...] — a security-scanner fallback pass of security-code.
+# over_limit_assemble <sid> <output> — the copied assembler while the input limit of the copy is one code point
+# past the assembler's own margin, so any list is too long: exit 21. A long diff cannot cause it (#3337).
+over_limit_assemble() {
+    local guard="$ROOT/bin/lib/cli-exec-guard.sh" rc=0
+    cp "$guard" "$FX_TMP/guard.orig"
+    sed 's/^CODEX_INPUT_CHAR_LIMIT=.*/CODEX_INPUT_CHAR_LIMIT=262145/' "$FX_TMP/guard.orig" > "$guard"
+    ( cd "${REPO:?}" && AGENTS_MAIN_ROOT="$ROOT" node "$ROOT/bin/assemble-test-review-input.js" --session "$1" --worktree "$REPO" --output "$2" ) >/dev/null 2>"$FX_TMP/trin.err" || rc=$?
+    cp "$FX_TMP/guard.orig" "$guard"
+    return "$rc"
+}
+# targets_of <file> — "<path> <base> <blob>" of each entry of a --targets file.
+targets_of() { node -e 'for (const t of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) console.log(t.path, t.base, t.blob);' "$(np "$1")" 2>/dev/null | tr -d '\r'; }
+# prestaged <sid> <report> [args...] —a security-scanner fallback pass of security-code.
 prestaged() {
     local sid="$1" rep="$2"
     shift 2

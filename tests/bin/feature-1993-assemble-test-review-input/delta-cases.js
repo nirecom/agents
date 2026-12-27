@@ -1,11 +1,11 @@
 "use strict";
 // Private part of tests/bin/feature-1993-assemble-test-review-input-delta.js (Pattern A): #2929, the delta input
-// (diff blocks against the reviewed version), exit 11, the over-limit records, the sent record, exit 23.
+// (the paths, and the reviewed version of each in the sent record), exit 11, the over-limit records, the sent record, exit 23.
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { H_TARGETS, H_DELETED, H_INVENTORY, git, write, repo, run, section, assertStopped, stateIo, appendEvents,
+const { H_TARGETS, H_DELETED, H_INVENTORY, git, write, repo, run, runLimited, section, assertStopped, stateIo, appendEvents,
   seedState, recordReview, control, recordRef, writeMany } = require("./fixture");
 
 exports.sectionsPlacePathsAndBodies = () => {
@@ -24,64 +24,54 @@ exports.sectionsPlacePathsAndBodies = () => {
     const inventory = section(r.text, H_INVENTORY);
     const deleted = section(r.text, H_DELETED);
     assert.ok(targets.includes("tests/a.sh"), "the changed test is a review target");
-    const at = targets.indexOf("tests/a.sh");
-    const bodyAt = targets.indexOf("echo BODY-A-V2");
-    assert.ok(bodyAt > at, `the changed test's index body follows its path in Review targets (${at}, ${bodyAt})`);
-    // #2929 Step 10: a delta target is the diff from the recorded blob to the index blob.
-    assert.match(targets, /^-echo BODY-A-V1$/m, "the recorded line appears as a removed diff line");
-    assert.match(targets, /^\+echo BODY-A-V2$/m, "the index line appears as an added diff line");
     for (const n of ["b", "c"]) {
       assert.ok(!targets.includes(`tests/${n}.sh`), `tests/${n}.sh is not a review target`);
       assert.ok(inventory.includes(`tests/${n}.sh`), `tests/${n}.sh is listed under Test inventory`);
     }
     assert.ok(!inventory.includes("tests/a.sh"), "the review target is not repeated in the inventory");
-    assert.ok(!/BODY-/.test(inventory), "the inventory holds paths only, no body");
     assert.ok(!deleted.includes("tests/"), "nothing is listed under Deleted");
-    assert.ok(!/BODY-[BC]/.test(r.text), "no inventory body anywhere in the file");
+    assert.ok(!/BODY-/.test(r.text), "no body and no diff anywhere in the file");
   });
 };
 
-exports.targetIsADiffBlock = () => {
-  test("#2929: a one-line change deep in a long test carries the changed hunk, not the whole body", () => {
+const sentOf = (sid) => JSON.parse(fs.readFileSync(control(sid, "test-review-review-sent.json"), "utf8"));
+
+// #3337: the diff of a target reaches the reviewer through read_review_diff; the input only lists the path, and
+// the sent record holds the version the diff starts from.
+exports.targetHasItsBase = () => {
+  test("#3337: each delta target has its base in the sent record: the reviewed blob, or '-' for a new test", () => {
     const dir = repo();
-    const sid = "f1993-atri-hunk";
-    const lines = Array.from({ length: 80 }, (_, i) => `echo LINE-${String(i + 1).padStart(2, "0")}`);
-    write(dir, "tests/long.sh", `${lines.join("\n")}\n`);
+    const sid = "f1993-atri-bases";
+    write(dir, "tests/a.sh", "echo BASE-V1\n");
     git(dir, "add", "tests");
+    const reviewed = git(dir, "rev-parse", ":tests/a.sh").trim();
     recordReview(dir, sid);
-    lines[79] = "echo LINE-80-CHANGED";
-    write(dir, "tests/long.sh", `${lines.join("\n")}\n`);
-    git(dir, "add", "tests/long.sh");
+    write(dir, "tests/a.sh", "echo BASE-V2\n");
+    write(dir, "tests/new.sh", "echo BASE-NEW\n");
+    git(dir, "add", "tests");
     const r = run(dir, {}, sid);
     assert.strictEqual(r.res.status, 0, `rc ${r.res.status}: ${r.res.stderr}`);
-    const targets = section(r.text, H_TARGETS);
-    const block = targets.match(/^(`{3,}|~{3,})diff\n([\s\S]*?)\n\1$/m);
-    assert.ok(block, `the target is a fence labeled diff: ${targets}`);
-    assert.match(block[2], /^\+echo LINE-80-CHANGED$/m, "the changed line is an added line inside it");
-    assert.match(targets, /^-echo LINE-80$/m, "the recorded line is a removed diff line");
-    assert.ok(!targets.includes("echo LINE-01"), "a line far from the hunk is not carried");
+    assert.match(r.res.stdout, /^SCOPE=delta$/m);
+    assert.deepStrictEqual(sentOf(sid).bases, { "tests/a.sh": reviewed, "tests/new.sh": "-" });
+    assert.deepStrictEqual(sentOf(sid).must_read.slice().sort(), ["tests/a.sh", "tests/new.sh"], "every readable target is to be read");
+    assert.ok(!r.text.includes("BASE-"), "no body and no diff in the input");
   });
 };
 
 exports.refWinsOverManifest = () => {
-  test("#2929 Step 10: when the ref and the manifest disagree, the diff base is the ref's blob", () => {
+  test("#2929 Step 10: when the ref and the manifest disagree, the base is the ref's blob", () => {
     const dir = repo();
     const sid = "f1993-atri-refwins";
-    const lines = Array.from({ length: 80 }, (_, i) => `echo LINE-${String(i + 1).padStart(2, "0")}`);
-    const body = () => `${lines.join("\n")}\n`;
-    write(dir, "tests/long.sh", body());
+    write(dir, "tests/a.sh", "echo A\n");
     git(dir, "add", "tests");
     recordReview(dir, sid); // the manifest holds version A
-    lines[39] = "echo LINE-40-B";
-    recordRef(dir, sid, "tests/long.sh", body()); // the ref holds version B
-    lines[79] = "echo LINE-80-C";
-    write(dir, "tests/long.sh", body());
-    git(dir, "add", "tests/long.sh"); // the index holds version C
+    recordRef(dir, sid, "tests/a.sh", "echo B\n"); // the ref holds version B
+    write(dir, "tests/a.sh", "echo C\n");
+    git(dir, "add", "tests/a.sh"); // the index holds version C
     const r = run(dir, {}, sid);
     assert.strictEqual(r.res.status, 0, `rc ${r.res.status}: ${r.res.stderr}`);
-    const targets = section(r.text, H_TARGETS);
-    assert.match(targets, /^\+echo LINE-80-C$/m, "the change since the ref's version is carried");
-    assert.ok(!/^[-+]echo LINE-40/m.test(targets), `the A -> B change is not re-sent (the manifest is not the base): ${targets}`);
+    const refBlob = git(dir, "rev-parse", `refs/agents-review/${sid}/test-review:tests/a.sh`).trim();
+    assert.deepStrictEqual(sentOf(sid).bases, { "tests/a.sh": refBlob });
   });
 };
 
@@ -109,7 +99,7 @@ exports.overLimitRecords = () => {
     const sid = "f1993-atri-overlimit";
     seedState(sid);
     const paths = writeMany(dir);
-    const r = run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: "5" }, sid);
+    const r = runLimited(dir, 300, sid);
     assertStopped(r, 21);
     const marker = control(sid, "test-review-unreviewed.txt");
     assert.ok(fs.existsSync(marker), "the unreviewed marker is written");
@@ -130,11 +120,11 @@ exports.unwritableDropped = () => {
     writeMany(dir);
     const dropped = control(sid, "test-review-review-dropped.json");
     fs.mkdirSync(path.join(dropped, "blocker"), { recursive: true }); // a directory where the record file goes
-    const blocked = run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: "5" }, sid);
+    const blocked = runLimited(dir, 300, sid);
     assertStopped(blocked, 11);
     assert.match(blocked.res.stderr, /Dropped record not written/, `the failed write is named: ${blocked.res.stderr}`);
     fs.rmSync(dropped, { recursive: true, force: true });
-    const writable = run(dir, { CODEX_REVIEW_MAX_PLAN_LINES: "5" }, sid);
+    const writable = runLimited(dir, 300, sid);
     assertStopped(writable, 21);
     assert.ok(fs.statSync(dropped).isFile(), "the Dropped record is written once the path is writable");
   });

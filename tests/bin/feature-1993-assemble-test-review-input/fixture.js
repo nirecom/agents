@@ -26,7 +26,7 @@ function write(repo, rel, body) {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), body);
 }
-// writeMany(repo) -> the 12 staged test paths, sorted: enough list lines to pass a line limit of 5 (#2929).
+// writeMany(repo) -> the 12 staged test paths, sorted: a list of more than 300 characters.
 function writeMany(repo) {
   const paths = Array.from({ length: 12 }, (_, i) => `tests/many-${String(i).padStart(2, "0")}.sh`);
   for (const p of paths) write(repo, p, "echo x\n");
@@ -53,16 +53,32 @@ function repo(files = {}) {
 }
 // run(dir, env) — a fresh session id and output path; a stale output is planted first so every
 // stop can be checked for "no old input left behind".
-function run(dir, env = {}, sid = `f1993-atri-${seq}`) {
-  assert.ok(fs.existsSync(CLI), `bin/assemble-test-review-input.js is not implemented yet (${CLI})`);
+function run(dir, env = {}, sid = `f1993-atri-${seq}`, cli = CLI) {
+  assert.ok(fs.existsSync(cli), `bin/assemble-test-review-input.js is not implemented yet (${cli})`);
   const out = path.join(TMP, `${sid}-test-review.md`);
   fs.writeFileSync(out, "STALE INPUT\n");
-  const res = spawnSync(process.execPath, [CLI, "--session", sid, "--worktree", dir, "--output", out], {
+  const res = spawnSync(process.execPath, [cli, "--session", sid, "--worktree", dir, "--output", out], {
     cwd: dir, encoding: "utf8", timeout: 60000,
     env: { ...process.env, DEFAULT_BRANCHES: "main", REVIEW_TESTS_FULL_SCAN: "", ...env },
   });
   const text = fs.existsSync(out) ? fs.readFileSync(out, "utf8") : null;
   return { res, out, text };
+}
+// runLimited(dir, chars, sid) — run() by a copy of the tool whose own code-point limit is <chars>: the tool reads
+// the limit beside itself, and a list longer than the real one needs thousands of files.
+const CHAR_MARGIN = 262144;
+let copy = null;
+function runLimited(dir, chars, sid) {
+  if (!copy) {
+    copy = path.join(TMP, "limited");
+    for (const d of ["bin", "hooks"]) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true });
+  }
+  const guard = path.join(copy, "bin", "lib", "cli-exec-guard.sh");
+  const src = fs.readFileSync(guard, "utf8");
+  const body = src.replace(/^CODEX_INPUT_CHAR_LIMIT=\d+/m, `CODEX_INPUT_CHAR_LIMIT=${CHAR_MARGIN + chars}`);
+  assert.ok(body.includes(`CODEX_INPUT_CHAR_LIMIT=${CHAR_MARGIN + chars}`), "fixture: the limit is set in the copy");
+  fs.writeFileSync(guard, body);
+  return run(dir, {}, sid, path.join(copy, "bin", "assemble-test-review-input.js"));
 }
 // section(text, heading) — the body between <heading> and the next "## " heading.
 function section(text, heading) {
@@ -114,6 +130,6 @@ function recordRef(dir, sid, rel, body) {
 }
 
 module.exports = {
-  ROOT, CLI, TMP, H_TARGETS, H_DELETED, H_INVENTORY, cleanup, git, write, writeMany, repo, run, section, assertStopped,
+  ROOT, CLI, TMP, H_TARGETS, H_DELETED, H_INVENTORY, CHAR_MARGIN, cleanup, git, write, writeMany, repo, run, runLimited, section, assertStopped,
   assertWritten, stateIo, appendEvents, seedState, recordReview, control, recordRef,
 };

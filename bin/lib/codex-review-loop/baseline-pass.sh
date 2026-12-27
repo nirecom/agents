@@ -14,6 +14,7 @@ BL_HEAD=""
 BL_SCOPE_OUT=""
 BL_LAST=""
 BL_READ_LOG=""
+BL_TARGETS=""
 BL_UNREVIEWED=()
 BL_PLAN_ENTRY="draft.md"
 
@@ -184,12 +185,11 @@ bl_build_input() {
   elif [[ "$FORMAT" == "test-review" ]]; then
     bl_require_sent
     [[ "${PRESTAGED_MODE:-0}" == 1 ]] && return 0
-    # The codex reviewer reads the listed targets through the MCP server, which logs what it returned.
-    _bl_run out must-read-show
-    if [[ -n "$out" ]]; then
-      BL_READ_LOG="$(mktemp)" || die "mktemp failed"
-      ARGS+=(--read-log-out "$BL_READ_LOG")
-    fi
+    # The codex reviewer reads the targets through the MCP server, which logs what it returned.
+    BL_READ_LOG="$(mktemp)" || die "mktemp failed"
+    BL_TARGETS="$(mktemp)" || die "mktemp failed"
+    _bl_run out must-read-show --targets-out "$BL_TARGETS"
+    ARGS+=(--targets "$BL_TARGETS" --read-log-out "$BL_READ_LOG")
   fi
   return 0
 }
@@ -285,9 +285,15 @@ bl_fallback_input() {
     return 0
   fi
   [[ "$INPUT_KIND" == "path" ]] || return 0
-  if [[ "$FORMAT" == "test-review" ]]; then printf 'FALLBACK_INPUT=%s\n' "$DRAFT"; return 0; fi
-  _bl_repo_given || return 0
   local out="" din="$CONTROL_DIR/$FORMAT-review-delta-input.md"
+  if [[ "$FORMAT" == "test-review" ]]; then
+    # The rendered copy differs from the draft only in a delta, where it carries the diffs.
+    if _bl_repo_given; then _bl_run out render-test-targets --draft "$DRAFT" --out "$din"; fi
+    if ! _bl_repo_given || cmp -s "$DRAFT" "$din"; then din="$DRAFT"; fi
+    printf 'FALLBACK_INPUT=%s\n' "$din"
+    return 0
+  fi
+  _bl_repo_given || return 0
   _bl_run out scope --draft "$DRAFT"
   if [[ $'\n'"$out"$'\n' != *$'\n'recorded=1$'\n'* ]]; then
     # A full review reads the draft itself, but the version it starts from is recorded here all the same.

@@ -13,14 +13,11 @@ paths:
 
 # File Split Rule
 
-Keep all prompt and code files compact. Split at the thresholds below.
-Each pattern has the same axis: entrypoint-private vs shared.
-
 ## Size limits
 
-`hooks/lib/size-limits.js` owns every number; regenerate this table with `bin/print-size-limits --markdown-table`, never edit its rows.
-Over HARD is blocked unless the edit shrinks the file; over WARN takes the `## Actions to take` below.
-The `history` row is the rotation threshold `bin/doc-rotate.py` uses, not a split limit.
+Change numbers only in `hooks/lib/size-limits.js`, then regenerate this table with `bin/print-size-limits --markdown-table`; never edit its rows.
+Over HARD, only an edit that shrinks the file passes.
+Over WARN, follow `## Actions to take`.
 
 <!-- BEGIN GENERATED: size-limits -->
 | Kind | Applies to | Unit | WARN (over) | HARD (over) |
@@ -38,41 +35,37 @@ The `history` row is the rotation threshold `bin/doc-rotate.py` uses, not a spli
 
 ## Actions to take
 
-- Over WARN on a `code`, `prompt` or `docs` row: split the file in the same PR by its Pattern below; when you do not split it, write the reason in the PR body.
-- Over WARN on the `test-time` row: split or lighten the test file in the same PR; when you do neither, write the reason in the PR body.
-- The plan artifact and `progress` rows take Pattern D and Pattern E; the `history` row takes rotation.
+- Over WARN on `code`, `prompt`, or `docs`: split the file by its Pattern in the same PR, or write the reason in the PR body.
+- Over WARN on `test-time`: split or lighten the test file in the same PR, or write the reason in the PR body.
+- Plan artifact rows: Pattern D.
+- `progress`: Pattern E.
+- `history`: rotate.
 
 ## Pattern A — Code files
 
-- Limit: the `code` row.
-- Keep `<name>.<ext>` as dispatch + re-export only; no logic inside it.
-- Entrypoint-private modules: sibling `<name>/` folder.
-- Shared across multiple entrypoints: adjacent `lib/` (e.g., `hooks/lib/`).
-- Long comment blocks inside a code file: `bin/review-comment-block-size` owns that threshold.
+- Keep `<name>.<ext>` as dispatch + re-export only.
+- Entrypoint-private modules: sibling `<name>/`.
+- Shared across entrypoints: adjacent `lib/`.
 
 ## Pattern B — Prompt files (SKILL.md, rules/*.md, agents/*.md, skills/_shared/*.md)
 
-- Limit: the `prompt` row.
-- Keep `SKILL.md` as the prompt entrypoint; never reduce it to dispatch-only.
+- Never reduce `SKILL.md` to dispatch-only.
 - Skill-private procedures (3+ steps): `skills/<name>/scripts/<verb>.sh`.
-- Shared across multiple skills or tools: `bin/<tool>`.
-- `rules/*.md` / `agents/*.md` / `skills/_shared/*.md`: split into a sibling `<name>/` directory when the HARD limit is exceeded.
+- Shared across skills or tools: `bin/<tool>`.
+- Other prompt files over HARD: split into a sibling `<name>/` directory.
 
 ## Pattern C — Documentation files (`docs/**/*.md`, `README.md`)
 
-- Limit: the `docs` row.
-- `bin/review-doc-size` owns this check; the `review_docs` step blocks the commit on a HARD violation.
-- Over the limit: trim, or split the topic into a `docs/<topic>/` sibling and leave a summary + pointer (CPR-SSOT).
-- Exempt (append-only / stream records, never split on size): `history.md`, `CHANGELOG.md`, and any `_archive`/`_archived` path.
-- README.md also obeys the section-importance order in `rules/docs/readme.md`, enforced by the same step.
+- Over the limit: trim, or split the topic into a `docs/<topic>/` sibling and leave a summary + pointer.
+- Never split on size: `history.md`, `CHANGELOG.md`, and any `_archive`/`_archived` path.
+- README.md also obeys the section order in `rules/docs/readme.md`.
 
 ## Pattern D — Plan artifacts (`<sid>-intent.md`, `<sid>-outline.md`, `<sid>-detail.md`)
 
-- Limit: the `intent`, `outline`, and `detail` rows.
 - Over WARN: compress — drop restatement, keep decisions and their reasons.
 - Over HARD: return the plan to its planner for a compressed revision; never split a plan file.
 
 ## Pattern E — Session progress (`## Current state` of `<sid>-session-progress.md`)
 
-- Limit: the `progress` row, counted in characters of that section only.
-- Over the limit: rewrite `Current state` as a few lines of now and next; move durable facts to their own sections.
+- Over the limit: rewrite `Current state` as a few lines of now and next.
+  - Move durable facts to their own sections.

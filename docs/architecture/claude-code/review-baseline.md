@@ -21,9 +21,9 @@ review round actually saw, so the next round sends only what changed since then.
   previous record's tree, and moves the ref only when it still holds the commit read
   (`update-ref <new> <old>`).
 - `<format>-review-dropped.json` holds the paths no review has covered yet: over the input limit,
-  withheld from a test review, listed in a full test review and not confirmed as read
-  ([codex-reviewer-reading.md](codex-reviewer-reading.md)), or changed in a round that ended without
-  a review of the change (a refused extra delta, a fallback scanner that did not cover it). It is `pending` until accepted; an accept
+  withheld from a test review, sent and not confirmed as read ([review-groups.md](review-groups.md)),
+  or changed in a round that ended without a review of the change (a refused extra delta, a fallback
+  scanner that did not cover it). It is `pending` until accepted; an accept
   stamps `accepted_at`, and `over_limit` marks an input that no re-run can send.
 
 A record older than the session's latest downstream reset (`workflow-init-downstream-reset`) reads
@@ -65,20 +65,22 @@ reads the same way.
 The review_tests input (`bin/assemble-test-review-input.js`) reuses the same record. The review-scope
 manifest is written only when a review is accepted, so after a rejected round the record alone
 decides that the next input is a delta. With no manifest and nothing changed the input stays full:
-`unchanged` would read as an approval that round never gave. A full review
-lists its targets as paths for the reviewer to read, while a delta review renders a target as a
-`diff` block against the reviewed blob and a target with no reviewed version with its whole text
-(`skills/_shared/test-review-input-contract.md`). The CC fallback receives the same input through
-`FALLBACK_INPUT=<path>`. For security-code the brief has `bin/review-code-codex --input-out` build it
-with the codex round's own arguments, so the exclusions, the order and the line budget are the same;
-the file names the paths the budget cut or dropped. For security-code and the plan formats the brief
+`unchanged` would read as an approval that round never gave. The input only
+lists the targets, in a full and in a delta review (`skills/_shared/test-review-input-contract.md`);
+the sent record holds the base version of each target, from which the diffs are built. How codex gets
+the diffs of a test or code review: [review-groups.md](review-groups.md).
+
+The CC fallback receives its input through `FALLBACK_INPUT=<path>`. For a test-review delta that is the
+same list with the diffs put in. For security-code the brief has `bin/review-code-codex --input-out`
+build it with the codex round's own arguments, so the exclusions, the order and the line budget for one
+file are the same; the file names the dropped paths. For security-code and the plan formats the brief
 also writes the sent record, in a full review too, so the fallback verdict records the version the
 input showed, not the version at report time. A report passed without a brief is therefore exit 11.
 
 A round that commits must have that sent record; without one it is exit 11 and names the missing
 step. Two cases keep a stale record out: a security-code codex round deletes a leftover one before
-it starts, and one older than the latest downstream reset reads as absent. A cut-off fallback input
-makes the round PARTIAL, as it does for codex.
+it starts, and one older than the latest downstream reset reads as absent. A fallback input that leaves
+out an oversize file makes the round PARTIAL, as it does for codex.
 
 When codex cannot run and the scanner alone carries a security-code round, "no findings" is an
 approval only if the scanner saw the change. Two rounds therefore never approve: one whose scanner
@@ -86,7 +88,18 @@ did not run (`--prestaged-exec ABSENT`), in any scope, and one whose scanner cov
 an extra delta, which has no next round for the rest. Such a round is counted but records no
 version, leaves every changed path Dropped, and exits 2 even in round 1 unless its open concerns
 already ask for a revision. A scanner that joins a round codex has reviewed does not change this
-way, since codex saw the input. A PARTIAL full or delta round keeps the ordinary verdict.
+way, since codex saw the input.
+
+### Incomplete reviews
+
+A reviewer round is PARTIAL when its report has a `TRUNCATED` or `BASE-<STATE>` scope line. At the round
+cap, open MEDIUM concerns are normally accepted and the round approves. A PARTIAL round does not get
+that: it ends with exit 2 and leaves the ledger open, because nobody can tell what the unread files would
+have added. An open LOW of an earlier round that the PARTIAL round did not report again (stale) is not
+closed either: the round ends with exit 1, or exit 2 at the cap. In every other case, a PARTIAL round
+without open concerns included, the ordinary verdict stands, and the unread files are held by the
+Dropped record. A fallback report keeps the ordinary
+verdict too.
 
 ## Dropped paths
 
@@ -146,4 +159,5 @@ are recorded as Dropped. The exit applicability judge and the commit gate read t
   — read the round record and the Dropped record only, never the loop.
 
 How the reviewer reads what the input leaves out:
-[codex-reviewer-reading.md](codex-reviewer-reading.md).
+[codex-reviewer-reading.md](codex-reviewer-reading.md). How a large change is split over several codex
+runs: [review-groups.md](review-groups.md).

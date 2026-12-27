@@ -15,7 +15,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The worktree copy is the state under test — never the deployed ~/.claude one.
 PRECOMMIT="$SCRIPT_CHECKOUT_ROOT/hooks/pre-commit"
 LOCAL_SCANNER="$SCRIPT_CHECKOUT_ROOT/bin/review-comment-block-size"
-FILE_SPLIT_RULE="$SCRIPT_CHECKOUT_ROOT/rules/coding/file-split.md"
 CASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/feature-1894-precommit-comment-block-warn"
 
 PASS=0

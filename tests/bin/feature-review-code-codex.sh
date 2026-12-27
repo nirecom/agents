@@ -63,8 +63,8 @@ fi
 # ---------------------------------------------------------------------------
 cat > "$MOCK_BIN/codex" << 'MOCK_EOF'
 #!/usr/bin/env bash
-echo "HIGH: The implementation looks risky."
-echo "LOW: Minor style nit."
+echo "[HIGH] The implementation looks risky."
+echo "[LOW] Minor style nit."
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
@@ -109,7 +109,7 @@ else
     pass "FAILED case: exits 0 despite codex failure"
 fi
 
-if echo "$OUTPUT" | grep -q "## Codex Review: FAILED — codex exec exit code 2"; then
+if echo "$OUTPUT" | grep -qF "## Codex Review: FAILED — group 1/1: codex exec exit code 2"; then
     pass "FAILED case: correct status label present"
 else
     fail "FAILED case: status label missing. Output: $OUTPUT"
@@ -156,7 +156,7 @@ else
     pass "TIMEOUT case: exits 0 despite codex timeout"
 fi
 
-if echo "$OUTPUT" | grep -q "## Codex Review: FAILED — timeout"; then
+if echo "$OUTPUT" | grep -qF "## Codex Review: FAILED — group 1/1: timeout"; then
     pass "TIMEOUT case: correct status label present"
 else
     fail "TIMEOUT case: status label missing. Output: $OUTPUT"
@@ -190,7 +190,7 @@ git -C "$INJECTION_REPO" commit -q -m "evil commit"
 
 cat > "$MOCK_BIN/codex" << 'MOCK_EOF'
 #!/usr/bin/env bash
-echo "codex ran safely"
+echo "(none)"
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
@@ -219,7 +219,7 @@ fi
 # ---------------------------------------------------------------------------
 cat > "$MOCK_BIN/codex" << 'MOCK_EOF'
 #!/usr/bin/env bash
-echo "clean"
+echo "(none)"
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
@@ -241,7 +241,7 @@ fi
 rm -rf "$LOG_DIR"
 cat > "$MOCK_BIN/codex" << 'MOCK_EOF'
 #!/usr/bin/env bash
-echo "findings"
+echo "[LOW] findings"
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
@@ -310,7 +310,7 @@ CAPTURE_FILE="$TMPDIR_BASE/captured-code-prompt.txt"
 cat > "$MOCK_BIN/codex" << MOCK_EOF
 #!/usr/bin/env bash
 cat > "$CAPTURE_FILE"
-echo "HIGH: Something looks risky."
+echo "[HIGH] Something looks risky."
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
@@ -336,7 +336,7 @@ echo "unstaged edit" >> "$FRESH_REPO/README.md"
 
 cat > "$MOCK_BIN/codex" << 'MOCK_EOF'
 #!/usr/bin/env bash
-echo "HIGH: noted"
+echo "[HIGH] noted"
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"

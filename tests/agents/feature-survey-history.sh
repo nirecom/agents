@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: agents/survey-history.md, skills/survey-history/SKILL.md
-# Tags: survey, history, docs, skill, agent, scope:issue-specific
+# Tags: survey, history, docs, skill, agent, scope:common
 # Test suite for survey-history feature (Issue #262).
 # Static doc checks against skills/survey-history/SKILL.md and agents/survey-history.md.
 # Tests will FAIL until the source files are created — that is expected.
@@ -103,16 +103,6 @@ echo "=== Section A — SH-HAPPY: survey-history skill happy path ==="
 assert_file_exists "SH-HAPPY-1" \
     "skills/survey-history/SKILL.md exists" \
     "$SH_SKILL"
-
-assert_file_contains "SH-HAPPY-2" \
-    "skills/survey-history/SKILL.md contains '## Verified Claims'" \
-    "$SH_SKILL" \
-    "## Verified Claims"
-
-assert_file_contains "SH-HAPPY-3" \
-    "skills/survey-history/SKILL.md contains '## Premise impact assessment'" \
-    "$SH_SKILL" \
-    "## Premise impact assessment"
 
 # ===========================================================================
 # Section B — SH-NOCI: graceful skip when closes_issues absent

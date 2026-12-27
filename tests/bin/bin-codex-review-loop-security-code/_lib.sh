@@ -101,7 +101,7 @@ mk_repo "$REPO_BIG" 6000
 MOCK_BIN="$TMPDIR_BASE/mock-bin"
 mkdir -p "$MOCK_BIN"
 printf '%s\n' '#!/usr/bin/env bash' \
-    'cat > "${CODEX_MOCK_PROMPT:-/dev/null}"' \
+    'cat >> "${CODEX_MOCK_PROMPT:-/dev/null}"' \
     'if [ -n "${CODEX_MOCK_BODY:-}" ] && [ -f "${CODEX_MOCK_BODY}" ]; then cat "${CODEX_MOCK_BODY}"; fi' \
     'exit "${CODEX_MOCK_EXIT:-0}"' > "$MOCK_BIN/codex"
 chmod +x "$MOCK_BIN/codex"
@@ -210,7 +210,8 @@ rl_author_edit() {
 }
 
 # run_loop [extra args] — bin/run-codex-review-loop --format security-code with
-# the current RL_* environment. Sets LAST_OUT / LAST_ERR / LAST_RC / LAST_PROMPT.
+# the current RL_* environment. Sets LAST_OUT / LAST_ERR / LAST_RC / LAST_PROMPT: all the reviewer got, the
+# prompt and then the diffs its tool returned (#3337); $LAST_PROMPT.prompt is the prompt alone.
 run_loop() {
     RUN_SEQ=$((RUN_SEQ + 1))
     rl_author_edit "$@"
@@ -222,13 +223,15 @@ run_loop() {
         cd "$RL_REPO" || exit 1
         export PATH="$RL_PATH" HOME="$TMPDIR_BASE"
         export CODEX_MOCK_PROMPT="$LAST_PROMPT" CODEX_MOCK_BODY="$RL_CODEX_BODY" \
-               CODEX_MOCK_EXIT="$RL_CODEX_EXIT"
+               CODEX_MOCK_EXIT="$RL_CODEX_EXIT" CXF_SEEN="$LAST_PROMPT.seen"
         bash "$RL_ROOT/bin/run-codex-review-loop" --format "$LOOP_FORMAT" \
             --session-id "$SID" --plans-dir "$PLANS" --cap "$RL_CAP" \
             --accepted-tradeoffs "$PLANS/tradeoffs.md" --repo-root "$RL_REPO" \
             "${RL_EXTRA[@]+"${RL_EXTRA[@]}"}" "$@" 2>"$errf"
     )" || LAST_RC=$?
     LAST_ERR="$(cat "$errf" 2>/dev/null || true)"
+    [ ! -s "$LAST_PROMPT" ] || cp "$LAST_PROMPT" "$LAST_PROMPT.prompt"
+    [ ! -f "$LAST_PROMPT.seen.diff" ] || cat "$LAST_PROMPT.seen.diff" >> "$LAST_PROMPT"
 }
 
 # run_codex_direct — bin/review-code-codex on its own, the stdout baseline.

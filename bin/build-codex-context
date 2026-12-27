@@ -5,6 +5,8 @@
 # and the issue snapshot (bin/issue-snapshot). Handles absent/empty inputs,
 # atomic writes, trailing-newline injection, and stale-output cleanup, and records
 # the output's provenance (bin/lib/codex-context-marker.sh) so only it is split by marker.
+# --plan-refs keeps the intent body and writes, for the other parts, only the name the MCP tool
+# read_plan_file takes; <output>.plan-files.json lists those names as [{name, path}].
 set -euo pipefail
 
 # --- Argument parsing ---
@@ -12,6 +14,7 @@ PLANS_DIR=""
 SID=""
 OUTPUT=""
 WITH_DETAIL=0
+PLAN_REFS=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -19,6 +22,7 @@ while [[ $# -gt 0 ]]; do
         --session-id) [[ $# -ge 2 ]] || { echo "build-codex-context: $1 needs a value" >&2; exit 1; }; SID="$2";       shift 2 ;;
         --output)     [[ $# -ge 2 ]] || { echo "build-codex-context: $1 needs a value" >&2; exit 1; }; OUTPUT="$2";    shift 2 ;;
         --with-detail) WITH_DETAIL=1; shift ;;
+        --plan-refs) PLAN_REFS=1; shift ;;
         *) echo "build-codex-context: unknown argument: $1" >&2; exit 1 ;;
     esac
 done
@@ -43,6 +47,10 @@ sp_valid_token "$SID" || { echo "build-codex-context: --session-id is not a safe
 MARKER_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/codex-context-marker.sh"
 # shellcheck source=SCRIPTDIR/lib/codex-context-marker.sh
 source "$MARKER_LIB" || { echo "build-codex-context: required library failed to load: $MARKER_LIB" >&2; exit 1; }
+
+# Removed before any exit below: the list of an earlier build must never go with this one's context.
+PLAN_LIST="$OUTPUT.plan-files.json"
+rm -f "$PLAN_LIST"
 
 # Plans are named after first_session_id (#2748): only the basename comes from
 # bin/plan-artifact-path, so PLANS_DIR keeps its spelling. Unresolvable = absent.
@@ -96,7 +104,8 @@ OUT_DIR="$(_sp_dirname "$OUTPUT")"
 mkdir -p "$OUT_DIR"
 
 TMP_OUT="$(sp_mktemp_beside "$OUTPUT")" || { echo "build-codex-context: cannot create a temporary file beside $OUTPUT" >&2; exit 1; }
-trap 'rm -f "$TMP_OUT"' EXIT
+TMP_LIST=""
+trap 'rm -f "$TMP_OUT" ${TMP_LIST:+"$TMP_LIST"}' EXIT
 
 inject_trailing_newline_if_missing() {
     local file="$1"
@@ -116,6 +125,18 @@ write_part() {
     inject_trailing_newline_if_missing "$2"
 }
 
+# write_plan <role> <file> — write_part, or with --plan-refs the marker, the heading and the name to read.
+PLAN_FILES=()
+write_plan() {
+    [[ "$PLAN_REFS" -eq 1 ]] || { write_part "$1" "$2"; return; }
+    {
+        printf '%s\n' "$(ccm_marker_line "$1" "$2")"
+        printf '## %s\n' "$1"
+        printf 'Not included here. Read it with the read_plan_file tool, name: %s\n' "$1"
+    } >> "$TMP_OUT"
+    PLAN_FILES+=("$1" "$2")
+}
+
 if [[ "$INTENT_PRESENT" -eq 1 ]]; then
     write_part intent "$INTENT"
 fi
@@ -125,12 +146,12 @@ if [[ "$INTENT_PRESENT" -eq 1 && "$OUTLINE_PRESENT" -eq 1 ]]; then
 fi
 
 if [[ "$OUTLINE_PRESENT" -eq 1 ]]; then
-    write_part outline "$OUTLINE"
+    write_plan outline "$OUTLINE"
 fi
 
 if [[ "$DETAIL_PRESENT" -eq 1 ]]; then
     [[ "$INTENT_PRESENT" -eq 1 || "$OUTLINE_PRESENT" -eq 1 ]] && printf '\n---\n\n' >> "$TMP_OUT"
-    write_part detail "$DETAIL"
+    write_plan detail "$DETAIL"
 fi
 
 # The issue snapshot (#2924) is reference data for copy detection, never a plan step. A failed
@@ -140,7 +161,7 @@ SNAPSHOT="$(node "$(dirname "${BASH_SOURCE[0]}")/issue-snapshot" --session "$SID
 SNAPSHOT="${SNAPSHOT%[[:cntrl:]]}"
 printf '\n' >> "$TMP_OUT"  # the marker alone bounds the part; `---` stays the plan separator
 if [[ -n "$SNAPSHOT" && -f "$SNAPSHOT" && -s "$SNAPSHOT" && -r "$SNAPSHOT" ]]; then
-    write_part issues "$SNAPSHOT"
+    write_plan issues "$SNAPSHOT"
 else
     # The snapshot lives in the session control dir, never in the plans dir (state-dirs.md).
     CONTROL_DIR="$(node "$(dirname "${BASH_SOURCE[0]}")/workflow-control-dir" --session "$SID" 2>/dev/null)" || CONTROL_DIR="control"
@@ -150,6 +171,20 @@ else
         # lang-check: ignore — the unavailable marker of skills/_shared/no-upstream-copy.md (functional data).
         printf '## issues\nsnapshot なし\n'
     } >> "$TMP_OUT"
+fi
+
+if [[ "$PLAN_REFS" -eq 1 ]]; then
+    TMP_LIST="$(sp_mktemp_beside "$PLAN_LIST")" || { echo "build-codex-context: cannot create a temporary file beside $PLAN_LIST" >&2; exit 1; }
+    # The expansion guards an empty array, which bash 3.2 rejects under `set -u`.
+    node -e '
+const path = require("node:path");
+const [branchDiff, ...args] = process.argv.slice(1);
+const { toWindowsPath } = require(branchDiff);
+const rows = [];
+for (let i = 0; i < args.length; i += 2) rows.push({ name: args[i], path: path.resolve(toWindowsPath(args[i + 1])) });
+process.stdout.write(JSON.stringify(rows, null, 2) + "\n");
+' "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/hooks/lib/branch-diff.js" ${PLAN_FILES[@]+"${PLAN_FILES[@]}"} > "$TMP_LIST"
+    sp_publish_file "$TMP_LIST" "$PLAN_LIST" || { echo "build-codex-context: could not publish the plan list to $PLAN_LIST" >&2; exit 1; }
 fi
 
 # The danger of mv here is success, not failure: with a directory at $OUTPUT it

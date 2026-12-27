@@ -1,11 +1,11 @@
 # Part of tests/bin/feature-review-code-codex.sh (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, truncation, base-state, scope, verdict-family, scope:issue-specific, pwsh-not-required, TL2
+# Tags: codex, review, truncation, base-state, scope, verdict-family, scope:common, pwsh-not-required, TL2
 # The X-series (#1638), moved verbatim out of the parent at the 500-line hard split limit. Reuses TMPDIR_BASE, REPO, MOCK_BIN, SCRIPT, _timeout, fail, pass from the parent; leaves BIG_REPO set for later parts.
-# TL3 gap: codex is a shell mock, so a prompt correctly announced as truncated may still exceed the live model's context window, and the real CLI's arg/exit-code handling is unexercised; X rows pass --base-state directly rather than letting a real resolver derive it. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
+# TL3 gap: codex is a shell mock, so the live model's own reading of the scope is unexercised, and the real CLI's arg/exit-code handling is unexercised; X rows pass --base-state directly rather than letting a real resolver derive it. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
 
-# X (#1638) — PERFORMED says a review ran, not that it saw the whole change: a truncated diff or an untrustworthy
+# X (#1638) — PERFORMED says a review ran, not that it saw the whole change: a file over the cap or an untrustworthy
 # base each get a line under the DISTINCT `## Codex Review Scope:` label (X6 pins the separation from the verdict).
 
 # BIG_REPO: a committed diff comfortably past the cap (shared with -path-priority).
@@ -15,17 +15,17 @@
 # The mock from case 4 is still on disk; make sure a PERFORMED verdict is what we get.
 cat > "$MOCK_BIN/codex" << 'MOCK_EOF'
 #!/usr/bin/env bash
-echo "Nothing concerning found."
+printf 'Nothing concerning found.\n\n## Concern Delta\n\n(none)\n'
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
 
 # --- X1: a diff past the cap declares the truncation where the verdict is read.
 X_OUT="$( (cd "$BIG_REPO" && PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" _timeout bash "$SCRIPT" --base main --no-log 2>/dev/null) || true )"
-if echo "$X_OUT" | grep -q "## Codex Review Scope: TRUNCATED"; then
-    pass "X1: a diff past MAX_DIFF_LINES prints a TRUNCATED scope line on stdout"
+if echo "$X_OUT" | grep -q "## Codex Review Scope: TRUNCATED — 0/1 changed files were reviewed"; then
+    pass "X1: a file past MAX_DIFF_LINES prints a TRUNCATED scope line on stdout, counted as not reviewed"
 else
-    fail "X1: no '## Codex Review Scope: TRUNCATED' line. Output: $X_OUT"
+    fail "X1: no '## Codex Review Scope: TRUNCATED — 0/1 changed files were reviewed' line. Output: $X_OUT"
 fi
 if echo "$X_OUT" | grep -q "INCOMPLETE"; then
     pass "X1-wording: and says the coverage is INCOMPLETE, not merely that truncation happened"

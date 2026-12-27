@@ -1,7 +1,7 @@
 # Part of tests/bin/feature-review-code-codex/path-priority.sh (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, working-tree, merge-base, budget, deletion, scope:issue-specific, pwsh-not-required, TL2
-# P20-P23 (E24 redefinition, origin #1702): the working tree vs merge-base(BASE, HEAD) is the review target — a committed deletion recreated untracked, a committed path deleted in the working tree, the budget judged on the combined chunk, and the TRUNCATED M/N count spanning all four kinds of path; P24-P25 cover an index-removed path re-added untracked and the committed+untracked chunk's one-chunk budget and first-tier order; P26-P27 cover the uncommitted+untracked chunk's one-chunk budget and its once-only listing in the empty-committed fallback. Split out beside exclusion-and-cross-reference.sh at the 500-line hard limit.
+# Tags: codex, review, working-tree, merge-base, budget, deletion, scope:common, pwsh-not-required, TL2
+# P20-P23 (E24 redefinition, origin #1702): the working tree vs merge-base(BASE, HEAD) is the review target — a committed deletion recreated untracked, a committed path deleted in the working tree, the budget judged on the combined chunk, and the TRUNCATED M/N count spanning all four kinds of path; P24-P25 cover an index-removed path re-added untracked and the committed+untracked chunk's one-chunk budget; P26-P27 cover the uncommitted+untracked chunk's one-chunk budget and its once-only listing in the empty-committed fallback. Split out beside exclusion-and-cross-reference.sh at the 500-line hard limit.
 # TL3 gap: codex is a shell mock, so these rows observe which diff the script assembled, never what the installed binary did with it; deletions and recreations are built by explicit git commands, so editor-driven renames are unexercised. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
 # Earlier sub-files stub the reviewer or swap the mock; every row here needs the plain recorder.
@@ -108,7 +108,7 @@ fi
 # ---------------------------------------------------------------------------
 # P22 — the budget is judged on the COMBINED chunk (committed + staged on top). Committed
 #       alone is 96 lines and would fit a 100-line cap; with 30 staged lines on top the chunk
-#       is 126 lines, so the path cannot be adopted whole: TRUNCATED, body within the cap.
+#       is 126 lines, so the path is oversize: TRUNCATED, and no part of it is handed over.
 #       P22-wide is the pair: a 5000-line cap adopts the whole chunk, staged lines included.
 # ---------------------------------------------------------------------------
 PP_R22="$(pp_new_repo pp-p22)"
@@ -124,10 +124,10 @@ PP_ENV=()
 pp_22_lines="$(pp_diff_body_lines "$PP_CAPTURE")"
 if ! pp_has "$PP_OUT" "^## Codex Review Scope: TRUNCATED"; then
     fail "P22-narrow: the 126-line combined chunk passed a 100-line cap untruncated — the budget was judged on the committed part alone. Output: $PP_OUT"
-elif [ "${pp_22_lines:-0}" -gt 100 ]; then
-    fail "P22-narrow: the body is $pp_22_lines lines, past the 100-line cap"
+elif [ "${pp_22_lines:-0}" -ne 0 ] || ! pp_dropped_for "$PP_OUT" "combined.txt" oversize; then
+    fail "P22-narrow: the over-budget chunk was cut ($pp_22_lines lines handed over) or not Dropped as oversize. Output: $PP_OUT"
 else
-    pass "P22-narrow: the combined chunk is judged against the cap (TRUNCATED, body $pp_22_lines lines)"
+    pass "P22-narrow: the combined chunk is judged against the cap and Dropped whole"
 fi
 
 PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES=5000)
@@ -144,8 +144,8 @@ fi
 
 # ---------------------------------------------------------------------------
 # P23 — the TRUNCATED M/N count spans every kind of path. One huge committed file, one
-#       uncommitted-only file, one untracked file, cap 300: the two small paths are adopted
-#       first and the huge committed path is the only one dropped, so the headline says 2/3.
+#       uncommitted-only file, one untracked file, cap 300: the two small paths are
+#       reviewed and the huge committed path is the only one dropped, so the headline says 2/3.
 # ---------------------------------------------------------------------------
 PP_R23="$(pp_new_base_repo pp-p23)"
 pp_gen "$PP_R23/unc-only.txt" 5 "pp-p23-unc-base"
@@ -246,11 +246,10 @@ done
 PP_ENV=()
 
 # ---------------------------------------------------------------------------
-# P25 — a committed+untracked path is budgeted as ONE chunk and adopted first. z-reborn.txt
-#       (deleted on the branch, recreated untracked) sorts after a-first.txt (committed only).
-#       P25-whole: the cap fits the deletion side and a-first.txt but not the combined chunk,
-#       so z-reborn.txt is dropped whole. P25-order: the cap fits the combined chunk but not
-#       both paths, so tier order — not name order — decides that a-first.txt is dropped.
+# P25 — a committed+untracked path is budgeted as ONE chunk. z-reborn.txt is deleted on the
+#       branch and recreated untracked. P25-whole: the cap fits the deletion side and a-first.txt
+#       but not the combined chunk, so z-reborn.txt is dropped whole. P25-both: the cap fits
+#       either file but not both, so both are reviewed, in two groups.
 # ---------------------------------------------------------------------------
 PP_R25="$(pp_new_base_repo pp-p25)"
 pp_gen "$PP_R25/z-reborn.txt" 5 "pp-p25-original"
@@ -294,21 +293,19 @@ PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES="$pp_25_cap_order")
 PP_OUT="$(pp_run "$PP_R25" --base main --base-state RECORDED --no-log)"
 PP_ENV=()
 pp_25_body="$(pp_diff_body "$PP_CAPTURE")"
-pp_25_dropped="$(pp_scope_paths "$PP_OUT" Dropped | tr '\n' ' ')"
-if [[ "$pp_25_dropped" != "a-first.txt " ]]; then
-    fail "P25-order: Dropped lists [$pp_25_dropped], not 'a-first.txt' — the committed+untracked path was not adopted first (cap $pp_25_cap_order). Output: $PP_OUT"
-elif ! pp_has "$pp_25_body" "^+pp-p25-recreated line 39"; then
-    fail "P25-order: the recreated content of the first-tier path is missing from the body. Output: $PP_OUT"
+if pp_has "$PP_OUT" "^Dropped ("; then
+    fail "P25-both: a file that fits the cap was left out (cap $pp_25_cap_order). Output: $PP_OUT"
+elif ! pp_has "$pp_25_body" "^+pp-p25-recreated line 39" || ! pp_has "$pp_25_body" "^+pp-p25-first line 19"; then
+    fail "P25-both: one of the two files is missing from the body. Output: $PP_OUT"
 else
-    pass "P25-order: the committed+untracked path is adopted before a committed-only path that sorts earlier"
+    pass "P25-both: two files that fit the cap one at a time are both reviewed"
 fi
 
 # ---------------------------------------------------------------------------
-# P26 — the uncommitted+untracked chunk is budgeted as ONE chunk. keep.txt (index-removed,
-#       re-added untracked) is first tier; other.txt (committed only) is last tier.
-#       P26-whole: the cap fits the deletion side and other.txt but not the combined chunk, so
-#       keep.txt is dropped whole with no deletion-only partial. P26-wide: the cap fits the
-#       combined chunk, so keep.txt is adopted once and other.txt is the one dropped.
+# P26 — the uncommitted+untracked chunk is budgeted as ONE chunk (keep.txt: index-removed, re-added
+#       untracked). P26-whole: the cap fits the deletion side and other.txt but not the combined
+#       chunk, so keep.txt is dropped whole with no deletion-only partial. P26-wide: the cap fits
+#       either file but not both, so both are reviewed, in two groups.
 # ---------------------------------------------------------------------------
 PP_R26="$(pp_new_base_repo pp-p26)"
 pp_gen "$PP_R26/keep.txt" 5 "pp-p26-original"
@@ -354,16 +351,15 @@ PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES="$pp_26_cap_wide")
 PP_OUT="$(pp_run "$PP_R26" --base main --base-state RECORDED --no-log)"
 PP_ENV=()
 pp_26_body="$(pp_diff_body "$PP_CAPTURE")"
-pp_26_reviewed="$(pp_scope_paths "$PP_OUT" Reviewed | tr '\n' ' ')"
 pp_26_readded_n="$(pp_count_matching "$pp_26_body" "^+pp-p26-readded line 0$")"
-if [[ "$pp_26_reviewed" != "keep.txt " ]]; then
-    fail "P26-wide: Reviewed lists [$pp_26_reviewed], not 'keep.txt' once (cap $pp_26_cap_wide). Output: $PP_OUT"
+if pp_has "$PP_OUT" "^Dropped (" || ! pp_has "$pp_26_body" "^+pp-p26-other line 2"; then
+    fail "P26-wide: a file that fits the cap was left out (cap $pp_26_cap_wide). Output: $PP_OUT"
 elif [[ "$pp_26_readded_n" != "1" ]]; then
     fail "P26-wide: the re-added content appears $pp_26_readded_n times in the body, not once. Output: $PP_OUT"
 elif ! pp_has "$pp_26_body" "^-pp-p26-original line 4"; then
     fail "P26-wide: the deletion side of keep.txt is missing from the body. Output: $PP_OUT"
 else
-    pass "P26-wide: keep.txt is adopted once as one chunk, both sides in the body"
+    pass "P26-wide: both files are reviewed; keep.txt is one chunk with both sides, handed over once"
 fi
 
 # ---------------------------------------------------------------------------
@@ -428,7 +424,7 @@ for pp_state in SUSPECT FALLBACK UNRESOLVED; do
 done
 PP_ENV=()
 
-# A big untracked file forces TRUNCATED: keep.txt fits and is adopted, big.txt is dropped.
+# A big untracked file forces TRUNCATED: keep.txt fits and is reviewed, big.txt is dropped.
 pp_gen "$PP_R27/big.txt" 400 "pp-p27-big"
 PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES=300)
 PP_OUT="$(pp_run "$PP_R27" --base main --base-state RECORDED --no-log)"
@@ -439,11 +435,11 @@ if printf '%s\n' "$PP_OUT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep 
 else
     fail "P27-total: the TRUNCATED headline does not report 1/2 changed files — keep.txt counted twice. Output: $PP_OUT"
 fi
-pp_27_listed="$( { pp_scope_paths "$PP_OUT" Reviewed; pp_scope_paths "$PP_OUT" Dropped; } | grep -cx "keep.txt" || true)"
-if [[ "$pp_27_listed" == "1" ]]; then
-    pass "P27-listed-once: keep.txt appears once across Reviewed and Dropped"
+pp_27_dropped="$(pp_scope_paths "$PP_OUT" Dropped | tr '\n' ' ')"
+if [[ "$pp_27_dropped" == "big.txt " ]]; then
+    pass "P27-dropped: only big.txt is listed as Dropped"
 else
-    fail "P27-listed-once: keep.txt appears $pp_27_listed times across Reviewed and Dropped. Output: $PP_OUT"
+    fail "P27-dropped: Dropped lists [$pp_27_dropped], not 'big.txt'. Output: $PP_OUT"
 fi
 pp_27_readded_n="$(pp_count_matching "$pp_27_body" "^+pp-p27-readded line 0$")"
 if [[ "$pp_27_readded_n" == "1" ]]; then

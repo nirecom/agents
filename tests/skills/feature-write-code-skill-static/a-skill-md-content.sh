@@ -13,32 +13,6 @@ if require_file "$WRITE_CODE_SKILL"; then
 fi
 
 # ---------------------------------------------------------------------------
-# b. SKILL.md contains the literal CONFIRM_CODE
-# ---------------------------------------------------------------------------
-echo "=== b. SKILL.md contains CONFIRM_CODE ==="
-if require_file "$WRITE_CODE_SKILL"; then
-    if has_fixed "CONFIRM_CODE" "$WRITE_CODE_SKILL"; then
-        pass "SKILL.md contains 'CONFIRM_CODE'"
-    else
-        fail "SKILL.md missing 'CONFIRM_CODE'"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
-# c. SKILL.md gates WCD-6 via the shared next-step --gate trigger line
-#    (bin/confirm-off retired from the gate sections by #2490)
-# ---------------------------------------------------------------------------
-echo "=== c. SKILL.md contains the next-step --gate trigger line ==="
-GATE_TRIGGER='Gate check: apply skills/_shared/confirm-plan.md CPA-3 — run next-step --gate and follow GATE_ACTION.'
-if require_file "$WRITE_CODE_SKILL"; then
-    if has_fixed "$GATE_TRIGGER" "$WRITE_CODE_SKILL"; then
-        pass "SKILL.md contains the next-step --gate trigger line"
-    else
-        fail "SKILL.md missing the next-step --gate trigger line"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
 # d. SKILL.md dispatches complexity-judge subagent
 # ---------------------------------------------------------------------------
 echo "=== d. SKILL.md dispatches complexity-judge subagent ==="

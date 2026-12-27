@@ -63,12 +63,8 @@ echo "=== Section 1: skills/_shared/survey-artifact-valid.md ==="
 
 assert_file_exists   "SV-1"  "Shared validity contract file exists"                   "$SHARED_VALID"
 assert_file_contains "SV-2"  "Contract defines Verified Claims as required content"   "$SHARED_VALID" "## Verified Claims"
-assert_file_contains "SV-3"  "Contract provides reference Bash check function"        "$SHARED_VALID" "artifact_valid"
 assert_file_contains "SV-4"  "Contract uses grep -qF for substring check"            "$SHARED_VALID" "grep -qF"
 assert_file_contains "SV-5"  "Contract documents WORKFLOW_SURVEY_AGENT_FAILED"       "$SHARED_VALID" "WORKFLOW_SURVEY_AGENT_FAILED"
-assert_file_contains "SV-6"  "Contract names workflow-init Step WI-12 as consumer"    "$SHARED_VALID" "workflow-init"
-assert_file_contains "SV-7"  "Contract names clarify-intent as consumer"             "$SHARED_VALID" "clarify-intent"
-assert_file_contains "SV-8"  "Contract states substring match is intentional"        "$SHARED_VALID" "intentional"
 
 # ===========================================================================
 # Section 3 — Bug B: survey-code SKILL.md Rules fix

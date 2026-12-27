@@ -282,6 +282,8 @@ cp -r "$AGENTS_ROOT/skills/_shared/priority-hierarchy" "$TREE/skills/_shared/pri
 # #2814: the review criteria block is read from the same tree (fail-closed when unreadable).
 cp "$AGENTS_ROOT/skills/_shared/severity.md" "$TREE/skills/_shared/severity.md"
 cp "$AGENTS_ROOT/skills/_shared/review-criteria.md" "$TREE/skills/_shared/review-criteria.md"
+mkdir -p "$TREE/rules"
+cp "$AGENTS_ROOT/rules/prompt.md" "$TREE/rules/prompt.md"
 # The plan prompts carry the upstream copy rule from the same tree (fail-closed when unreadable).
 cp "$AGENTS_ROOT/skills/_shared/no-upstream-copy.md" "$TREE/skills/_shared/no-upstream-copy.md"
 CAP_OK="$TMPDIR_BASE/prompt-tree-ok.txt"

@@ -3,7 +3,7 @@
 // Tests: bin/lib/codex-review-loop-actions.js, bin/codex-review-loop-next-action, bin/print-codex-review-loop-actions, skills/_shared/codex-review-loop.md, skills/_shared/codex-review-loop/exit-codes.md
 // Tags: TL2, codex-review-loop, directive-output, doc-sync, feature-3275, scope:issue-specific, pwsh-not-required
 // #3275 commit 3: the codex review loop's exit -> action table becomes data, a CLI and a generated doc table.
-// The fixture (feature-3275-codex-review-loop-actions/*.md) is the pre-#3275 Markdown, copied verbatim.
+// The fixture (feature-3275-codex-review-loop-actions/*.md) is the expected Markdown, reworded by #3337.
 // Assumed API - print-codex-review-loop-actions: --markdown-table prints the Quick reference table
 // (header, separator, 9 rows + #2929's rows 11 and 12), --escalation-table the "Escalation by format" table; else exit 2.
 // codex-review-loop-actions.js exports rawFileName(format, sessionId, round) -> RAW_FILE basename.

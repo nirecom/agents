@@ -1,0 +1,5 @@
+{
+  "CANONICAL_TEMPLATE": "Read `{RULE_PATH}` before Bash or file writes; end with `Command-form deviations` counting every blocked or rejected command (or `0`), unless your reply format is fixed.",
+  "LOADED_TEMPLATE": "Follow `{RULE_PATH}` (already loaded); end with `Command-form deviations` counting every blocked or rejected command (or `0`), unless your reply format is fixed.",
+  "MARKER": "counting every blocked or rejected command"
+}

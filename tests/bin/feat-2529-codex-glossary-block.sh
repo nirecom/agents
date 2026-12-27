@@ -455,17 +455,16 @@ case_begin "code-prompt-carries-block" "bin/review-code-codex"
 # ============================================================================
 REPO_CODE="$(make_repo code)"
 run_code "$REPO_CODE" --base main --project-root "$REPO_CODE"
-assert_file_has "C1/prompt-captured" "$CAPTURE" "[DIFF START]"
+assert_file_has "C1/prompt-names-the-changed-file" "$CAPTURE" "README.md"
 assert_file_lacks "C1/glossary-not-in-diff" "$CAPTURE" "+- **Definition**: $GLOSS_SENTINEL"
 assert_file_has "C1/glossary-definition-present" "$CAPTURE" "$GLOSS_SENTINEL"
 assert_count "C1/one-glossary-start" "$CAPTURE" "$START_DELIM" 1
 nfr_end="$(first_line_no "$CAPTURE" "[PROJECT NFR END]")"
 gl_first="$(first_line_no "$CAPTURE" "${FRAG_FIRST:-__no_fragment__}")"
-diff_start="$(first_line_no "$CAPTURE" "[DIFF START]")"
-if [ -n "$nfr_end" ] && [ -n "$gl_first" ] && [ -n "$diff_start" ] && [ "$gl_first" -gt "$nfr_end" ] && [ "$gl_first" -lt "$diff_start" ]; then
-    pass "C1/glossary-between-nfr-and-diff"
+if [ -n "$nfr_end" ] && [ -n "$gl_first" ] && [ "$gl_first" -gt "$nfr_end" ]; then
+    pass "C1/glossary-after-nfr"
 else
-    fail "C1/glossary-between-nfr-and-diff" "nfr_end=${nfr_end:-none} glossary=${gl_first:-none} diff=${diff_start:-none}"
+    fail "C1/glossary-after-nfr" "nfr_end=${nfr_end:-none} glossary=${gl_first:-none}"
 fi
 case_end
 
@@ -475,7 +474,7 @@ case_begin "code-prompt-block-without-project-root" "bin/review-code-codex"
 # No --project-root: the git top level of the reviewed repo is the root.
 REPO_NOROOT="$(make_repo noroot)"
 run_code "$REPO_NOROOT" --base main
-assert_file_has "C2/prompt-captured" "$CAPTURE" "[DIFF START]"
+assert_file_has "C2/prompt-names-the-changed-file" "$CAPTURE" "README.md"
 assert_file_has "C2/glossary-from-git-toplevel" "$CAPTURE" "$GLOSS_SENTINEL"
 case_end
 

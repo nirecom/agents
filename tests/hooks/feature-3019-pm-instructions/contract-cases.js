@@ -7,7 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const W8 = require("./world");
 
-const { ROOT, SSOT_MD, P, MAX_BYTES, CONTRACT, TIMING_KEYS, INTERIM_ISSUES, headingPairs, makeWorld, brief } = W8;
+const { ROOT, SSOT_MD, P, MAX_BYTES, CONTRACT, INTERIM_ISSUES, headingPairs, makeWorld, brief } = W8;
 const PROMPT_HARD_LINES = 200;
 const readMd = () => {
   assert.ok(fs.existsSync(SSOT_MD), "skills/_shared/pm-supervisor-duties.md does not exist");
@@ -138,33 +138,9 @@ function realDuties(S) {
   });
 }
 
-// skillCalls: each skill calls bin/pm-instructions at its timing (or references the md), with contract keys only.
+// skillCalls: the order of session-close's after-final-report call. The calls and references
+// themselves are rows of bin/check-md-contracts.
 function skillCalls() {
-  test("skill-calls: every --timing value in the seven skills is a contract key", () => {
-    for (const name of ["workflow-init", "clarify-intent", "resume-session", "session-close", "pm-init", "pm-add", "pm-remove"]) {
-      for (const t of timingsIn(skill(name))) assert.ok(TIMING_KEYS.includes(t), `${name}: --timing ${t}`);
-    }
-  });
-  test("skill-calls: workflow-init WI-2a calls session-start with the driver checkpoint", () => {
-    const s = section(skill("workflow-init"), /^### WI-2a\b/);
-    assert.ok(s, "no ### WI-2a section");
-    assert.ok(timingsIn(s).includes("session-start"), s);
-    assert.ok(s.includes("--checkpoint"), s);
-  });
-  test("skill-calls: clarify-intent calls before-companions", () => assert.ok(timingsIn(skill("clarify-intent")).includes("before-companions")));
-  // #3056 p3: resume-session keeps the session-start call for a workflow session-upstream; a PM gets its duties from the
-  // hook, so no line runs bin/pm-instructions for a PM by hand.
-  test("skill-calls: resume-session calls session-start for a workflow session-upstream only, never for a PM", () => {
-    const text = skill("resume-session");
-    assert.ok(timingsIn(text).includes("session-start"), "resume-session lost its session-start call");
-    const calls = text.split(/\r?\n/).filter((l) => /bin\/pm-instructions"? --timing/.test(l));
-    assert.ok(calls.length >= 1, "no bin/pm-instructions call line");
-    for (const l of calls) {
-      assert.match(l, /for a workflow session-upstream only/, l);
-      assert.doesNotMatch(l, /for a PM and a workflow|PM and a workflow session-upstream alike|the CLI resolves the role/, l);
-    }
-    assert.match(text, /a PM gets its duties from the hook/, "the PM route to its duties is not named");
-  });
   test("skill-calls: session-close SC-7a sits between SC-7 and SC-8 and calls after-final-report", () => {
     const text = skill("session-close");
     const at = (re) => text.split(/\r?\n/).findIndex((l) => re.test(l));
@@ -172,18 +148,6 @@ function skillCalls() {
     assert.ok(i7 >= 0 && i7a > i7 && i8 > i7a, `SC-7=${i7} SC-7a=${i7a} SC-8=${i8}`);
     assert.ok(timingsIn(section(text, /^## SC-7a\b/)).includes("after-final-report"));
   });
-  // #3056 p3: the SessionStart / promote hooks deliver a PM's duties, so pm-init runs no bin/pm-instructions call.
-  test("skill-calls: pm-init leaves the duties to the hook (no bin/pm-instructions call)", () => {
-    const text = skill("pm-init");
-    assert.deepStrictEqual(timingsIn(text), [], "pm-init still calls bin/pm-instructions --timing");
-    assert.ok(!text.includes("bin/pm-instructions"), "pm-init still names bin/pm-instructions");
-  });
-  for (const name of ["pm-add", "pm-remove"]) {
-    test(`skill-calls: ${name} references the PM session section of the SSOT md`, () => {
-      const text = skill(name);
-      assert.ok(text.includes("pm-supervisor-duties.md") && text.includes("PM session"), `${name} has no reference line`);
-    });
-  }
 }
 
 module.exports = { realMd, realDuties, skillCalls };

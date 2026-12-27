@@ -37,10 +37,7 @@ long	local	tests/tests/feature-2080-shared-harness.sh	(file)	pinned	f60658830406
 xfail	local	tests/agents/feature-2814-review-criteria-consumers.sh	reviewers-fetch-criteria-via-calibration	pinned	baseline	-	-	0	-
 xfail	local	tests/agents/feature-agents-repo-split.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/agents/feature-blocklist-warn-mode-pretooluse.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/agents/feature-survey-history.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/agents/feature-wip-state-new.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/agents/feature-workflow-init-survey-shift-left.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/agents/fix-fix-497-survey-artifact-write.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/agents/fix-pre-commit-dotenv-order.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/agents/refactor-design-principles.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/TL3-issue-close-stage-dispatch.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -279,7 +276,6 @@ xfail	local	tests/hooks/feature-1733-state-event-stream-concurrency-migration.sh
 xfail	local	tests/hooks/feature-1733-state-event-stream-final-report-robustness.sh	(file)	flaky	baseline	-	-	1	-
 xfail	local	tests/hooks/feature-1733-state-event-stream.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/hooks/feature-1834-precommit-lib-split.sh	renamed-to-new-path-judged	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-1894-precommit-comment-block-warn.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2013-step-in-flight-automark.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2037-minimized-escape-hatches.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-2053-forge-target-ownership.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -396,18 +392,12 @@ xfail	local	tests/install/feature-supervisor-settings-registration.sh	(file)	pin
 xfail	local	tests/install/fix-supervisor-subagent-lang.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/install/main-session-sync-security-transaction.Tests.ps1	session-sync-init.ps1 migration transaction.keeps the success verdict when Phase 3 cleanup fails	pinned	baseline	-	g-aeb6c097eef9	0	-
 xfail	local	tests/install/main-session-sync-security-transaction.Tests.ps1	session-sync-init.ps1 migration transaction.leaves only bare final names on the success path	pinned	baseline	-	g-aeb6c097eef9	0	-
-xfail	local	tests/install/prompt-bash-node-calling-convention.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/TL3-complexity-stage-routing-live-judge.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feat-2430-in-skill-step-notation.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/skills/feature-1371-scan-scope.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feature-1805-worker-subagent-naming.sh	(file)	pinned	baseline	-	-	0	-
 xfail	local	tests/skills/feature-2063-prefill-comments-contract.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/skills/feature-2263-subagent-dispatch-prompts.sh	DET-no-uncovered-hit	pinned	baseline	-	g-b3dbd5aab87d	0	-
-xfail	local	tests/skills/feature-2263-subagent-dispatch-prompts.sh	DET-rows-valid	pinned	baseline	-	g-b3dbd5aab87d	0	-
 xfail	local	tests/skills/feature-798-workflow-init-all-none-related-unlabeled.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/skills/feature-session-model-ssot.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/skills/feature-skill-shrink-renumber-size.sh	size-make-detail-plan	pinned	baseline	-	g-387cb73ce10a	0	-
-xfail	local	tests/skills/feature-skill-shrink-renumber-size.sh	size-workflow-init	pinned	baseline	-	g-387cb73ce10a	0	-
 xfail	local	tests/skills/feature-sweep-hub.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feature-test-cleanup-944.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/feature-worktree-end-no-inline-js.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-

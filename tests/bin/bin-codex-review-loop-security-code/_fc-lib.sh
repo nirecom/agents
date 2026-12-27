@@ -22,6 +22,7 @@ cp "$AGENTS_ROOT/rules/core-principles.md" "$FC_ROOT/rules/core-principles.md" 2
 mkdir -p "$FC_ROOT/skills/_shared"
 cp "$AGENTS_ROOT/skills/_shared/review-criteria.md" "$FC_ROOT/skills/_shared/review-criteria.md"
 cp "$AGENTS_ROOT/skills/_shared/severity.md" "$FC_ROOT/skills/_shared/severity.md"
+cp "$AGENTS_ROOT/rules/prompt.md" "$FC_ROOT/rules/prompt.md"
 
 # fc_shim <subcommand|none> — install a CLI that fails exactly one subcommand.
 fc_shim() {

@@ -109,6 +109,85 @@ if pp_has_fixed "$B" "bigdrop line 0"; then pass "the dropped big.txt is in the 
 if pp_has_fixed "$B" "+small-edit-2929"; then fail "the sent a.txt edit is not sent again"; else pass "the sent a.txt edit is not sent again"; fi
 case_end
 
+case_begin "unread-path-reappears-in-the-next-delta" "bin/lib/review-code-codex/priority-collect.sh"
+R="$(feature_repo cd6)"
+TREE="$(git -C "${R:?}" rev-parse 'HEAD^{tree}')"
+HEAD1="$(git -C "${R:?}" rev-parse HEAD)"
+printf 'read-edit-3337\n' >> "$R/a.txt"
+printf 'unread-edit-3337\n' >> "$R/b.txt"
+SHOWN_OID="$(git -C "${R:?}" hash-object a.txt)"
+# The reviewer asks for a.txt only, and the author edits a.txt again before the review ends.
+PP_ENV=(CXF_MCP="diff=a.txt edit=a.txt")
+delta_run "$R" "$TREE" "$HEAD1"
+PP_ENV=()
+if [ "$(awk -F'\t' '$1 == "ADOPTED" { print $2, $3 }' "$SCOPE_OUT" 2>/dev/null)" = "a.txt $SHOWN_OID" ]; then pass "only a.txt is adopted, in the version the reviewer was shown"; else fail "only a.txt is adopted, in the version the reviewer was shown — got: $(cat "$SCOPE_OUT" 2>/dev/null)"; fi
+if scope_has '^dropped' b.txt; then pass "scope-out lists the unread b.txt as dropped"; else fail "scope-out lists the unread b.txt as dropped"; fi
+if record_scope_out "$R" f3337-cd6 "$TREE" "$HEAD1"; then pass "review-baseline record --from-sent accepts the scope-out"; else fail "review-baseline record --from-sent accepts the scope-out"; fi
+TREE2="$(git -C "${R:?}" rev-parse -q --verify 'refs/agents-review/f3337-cd6/security-code^{tree}' 2>/dev/null)"
+delta_run "$R" "${TREE2:-$TREE}" "$HEAD1"
+B="$(body)"
+if pp_has_fixed "$B" "+unread-edit-3337"; then pass "the unread b.txt is in the next delta"; else fail "the unread b.txt is in the next delta"; fi
+if pp_has_fixed "$B" "+edited during the review"; then pass "the edit made during the review is in the next delta"; else fail "the edit made during the review is in the next delta"; fi
+if pp_has_fixed "$B" "+read-edit-3337"; then fail "the a.txt edit that was read is not sent again"; else pass "the a.txt edit that was read is not sent again"; fi
+case_end
+
+case_begin "an-edit-between-the-kept-version-and-the-diff-is-sent-again" "bin/lib/review-code-codex/priority-collect.sh"
+R="$(feature_repo cd7)"
+TREE="$(git -C "${R:?}" rev-parse 'HEAD^{tree}')"
+HEAD1="$(git -C "${R:?}" rev-parse HEAD)"
+printf 'first-edit-3337\n' >> "$R/a.txt"
+# The author edits a.txt once, right after whichever comes first: the hash that keeps its version, or its diff.
+EDITOR_BIN="$TMPDIR_BASE/git-editor"
+mkdir -p "$EDITOR_BIN"
+cat > "$EDITOR_BIN/git" <<SH
+#!/usr/bin/env bash
+"$REAL_GIT" "\$@"
+rc=\$?
+case " \$* " in
+    *" --name-only "*) ;;
+    *" hash-object -w "*" a.txt "|*" diff "*" a.txt ")
+        if [ ! -e "$EDITOR_BIN/done" ]; then : > "$EDITOR_BIN/done"; printf 'second-edit-3337\n' >> "$R/a.txt"; fi ;;
+esac
+exit "\$rc"
+SH
+chmod +x "$EDITOR_BIN/git"
+PP_ENV=(PATH="$EDITOR_BIN:$MOCK_BIN:$PATH")
+delta_run "$R" "$TREE" "$HEAD1"
+PP_ENV=()
+if pp_has_fixed "$(cat "$R/a.txt")" "second-edit-3337"; then pass "precondition: the edit happened while the diffs were made"; else fail "precondition: the edit happened while the diffs were made"; fi
+if record_scope_out "$R" f3337-cd7 "$TREE" "$HEAD1"; then pass "review-baseline record --from-sent accepts the scope-out"; else fail "review-baseline record --from-sent accepts the scope-out"; fi
+TREE2="$(git -C "${R:?}" rev-parse -q --verify 'refs/agents-review/f3337-cd7/security-code^{tree}' 2>/dev/null)"
+delta_run "$R" "${TREE2:-$TREE}" "$HEAD1"
+if pp_has_fixed "$(body)" "+second-edit-3337"; then pass "the edit is in the next delta"; else fail "the edit is in the next delta"; fi
+if pp_has_fixed "$(body)" "+first-edit-3337"; then fail "the version that was kept is not sent again"; else pass "the version that was kept is not sent again"; fi
+case_end
+
+case_begin "a-commit-made-during-a-full-review-is-in-the-next-delta" "bin/lib/review-code-codex/priority-collect.sh"
+R="$(pp_new_repo cd8)"
+TREE="$(git -C "${R:?}" rev-parse 'HEAD^{tree}')"
+printf 'uncommitted-3337\n' >> "$R/README.md"
+cat > "$MOCK_BIN/codex" <<SH
+#!/usr/bin/env bash
+cat >> "$PP_CAPTURE"
+printf 'late-commit-3337\n' > "$R/late.txt"
+"$REAL_GIT" -C "$R" add late.txt
+"$REAL_GIT" -C "$R" commit -q -m late late.txt
+echo "(none)"
+SH
+rm -f "$SCOPE_OUT"
+pp_exec "$R" --base main --scope-out "$SCOPE_OUT"
+pp_install_capturing_mock
+if [ "$(git -C "${R:?}" log -1 --format=%s)" = late ]; then pass "precondition: a commit was made during the review"; else fail "precondition: a commit was made during the review"; fi
+if pp_has_fixed "$(body)" "late-commit-3337"; then fail "precondition: the review did not see it"; else pass "precondition: the review did not see it"; fi
+BASE_TREE="$(awk -F'\t' '$1 == "BASE_TREE" { print $2 }' "$SCOPE_OUT")"
+if [ "$BASE_TREE" = "$TREE" ]; then pass "the record starts from the commit the review started on"; else fail "the record starts from the commit the review started on — want $TREE, got ${BASE_TREE:-none}"; fi
+if record_scope_out "$R" f3337-cd8 "$BASE_TREE" "$(git -C "${R:?}" rev-parse HEAD)"; then pass "review-baseline record --from-sent accepts the scope-out"; else fail "review-baseline record --from-sent accepts the scope-out"; fi
+TREE2="$(git -C "${R:?}" rev-parse -q --verify 'refs/agents-review/f3337-cd8/security-code^{tree}' 2>/dev/null)"
+delta_run "$R" "${TREE2:-$TREE}" "$(git -C "${R:?}" rev-parse HEAD)"
+if pp_has_fixed "$(body)" "+late-commit-3337"; then pass "the commit is in the next delta"; else fail "the commit is in the next delta"; fi
+if pp_has_fixed "$(body)" "+uncommitted-3337"; then fail "the edit that was reviewed is not sent again"; else pass "the edit that was reviewed is not sent again"; fi
+case_end
+
 case_begin "withheld-path-is-named-only" "bin/lib/review-code-codex/priority-collect.sh"
 R="$(feature_repo cd4)"
 TREE="$(git -C "${R:?}" rev-parse 'HEAD^{tree}')"
@@ -117,7 +196,7 @@ printf 'TOKEN=secret-value-2929\n' > "$R/.env"
 git -C "${R:?}" add -f .env
 printf 'visible-2929\n' >> "$R/a.txt"
 delta_run "$R" "$TREE" "$HEAD1"
-if pp_has_fixed "$(cat "$PP_CAPTURE" 2>/dev/null)" "secret-value-2929"; then fail "the .env content never reaches the prompt"; else pass "the .env content never reaches the prompt"; fi
+if pp_has_fixed "$(cat "$PP_CAPTURE" 2>/dev/null)$(body)" "secret-value-2929"; then fail "the .env content reaches neither the prompt nor the diff tool"; else pass "the .env content reaches neither the prompt nor the diff tool"; fi
 if pp_has_fixed "$(body)" "+visible-2929"; then pass "the ordinary edit is reviewed"; else fail "the ordinary edit is reviewed"; fi
 if scope_has withheld .env; then pass "scope-out names .env as withheld"; else fail "scope-out names .env as withheld"; fi
 if pp_has_fixed "$PP_OUT_TEXT" ".env"; then pass "stdout names the withheld .env"; else fail "stdout names the withheld .env"; fi

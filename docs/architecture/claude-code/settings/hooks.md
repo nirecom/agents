@@ -93,8 +93,10 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
 - `pre-tool-use-askuser-jev.js` (PreToolUse, matcher: `AskUserQuestion`) — with `JEV` and `JEV_AUTO_CLARIFICATIONS` on, answers a dialog whose `metadata.source` dialog ID the classification table rates `low`, raised in a step the row names, through `updatedInput` when Jev is confident of every answer; otherwise prints nothing. Every identified dialog appends one route record; routes and levels: [jev.md](../../jev.md).
   `stop-premature-stop-guard.js` likewise asks Jev (continue-on-stop, question-on-stop) only where it would let the stop pass; a background task not yet reported back is never judged as a question. Contract: [jev.md](../../jev.md).
 - `subagent-dispatch-prompt.js` (PreToolUse, matcher: `Agent|Task`, own group) — backstop for the
-  `rules/shell-commands.md` Subagent Dispatch Prompts canonical line: appends it (absolute rule path)
-  unless one trimmed prompt line fully matches it; a JSON-object prompt gets it under `dispatch_directive`.
+  `rules/shell-commands.md` Subagent Dispatch Prompts canonical lines: appends one (absolute rule path)
+  unless one trimmed prompt line fully matches a form the agent type accepts; a JSON-object prompt gets it
+  under `dispatch_directive`. A type in `RULES_INJECTED_AGENT_TYPES` gets the Follow form and accepts both;
+  any other type gets the Read form and accepts only that ([dispatch-shape.md](../rules-injection/dispatch-shape.md)).
   Named agents whose `tools:` line has none of Bash/Write/Edit are skipped. Returns only `updatedInput`
   (all original fields carried forward), never a permission verdict; fail-open. Whether the host replaces
   or merges `updatedInput` is unverified (the TL3 spike is pending). Do not add another hook that returns `updatedInput`

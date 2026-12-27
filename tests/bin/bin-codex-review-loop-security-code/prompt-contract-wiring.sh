@@ -92,18 +92,6 @@ pcw_report() {
 #     author how the scanner's report re-enters the loop.
 # ---------------------------------------------------------------------------
 {
-    W2_SKILL="$(cat "$PCW_SKILL" 2>/dev/null || true)"
-    assert_eq "W2: the review-code-security SKILL is readable" "present" "$(file_state "$PCW_SKILL")"
-    assert_contains "W2: it drives the shared loop rather than a private chain" \
-        "run-codex-review-loop" "$W2_SKILL"
-    assert_contains "W2: and hands the scanner report back through the prestaged flag" \
-        "--prestaged-report" "$W2_SKILL"
-    assert_contains "W2: naming the producer the report is filed under" \
-        "security-scanner" "$W2_SKILL"
-    assert_not_contains "W2: the retired round opener is no longer instructed" \
-        "open-concern-round.sh" "$W2_SKILL"
-    assert_not_contains "W2: nor the retired close-out" "close-concern-round.sh" "$W2_SKILL"
-    assert_not_contains "W2: nor the retired ledger wrapper" "review-code-ledger" "$W2_SKILL"
     # #1301: the orchestrator saves the scanner's reply itself, under the registered raw name.
     # #3275: the exit-3 branch may move behind bin/codex-review-loop-next-action, so
     # the instruction read is RCS-2 plus that CLI's stdout for security-code exit 3.

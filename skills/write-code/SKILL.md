@@ -5,52 +5,61 @@ model: sonnet
 user-invocable: false
 ---
 
-Edit source code for the current task.
-
 ## Procedure
 
-WCD-0. Read the session facts once, before the pre-launch steps that consume them: `node "$AGENTS_MAIN_ROOT/bin/workflow/read-session-facts" --session "$SESSION_ID"`
-   - `PLANS_DIR=` (substitute for every `<PLANS_DIR>` below) and `GATE_CONFIRM_CODE=` (the WCD-2 gate: `ON`/`OFF`/`ERROR`).
-   - `REENTRY_REMAINING_write_code=1` — first sweep the code for every defect of the re-run's kind.
-   - If the command exits non-zero, or `PLANS_DIR=NONE`, stop — do not proceed with any step that uses `<PLANS_DIR>`; report via /supervisor-report; never construct a path like `NONE/<session-id>-...`.
-Read `rules/ops.md` before any destructive or system-state-changing command (including inside WCD-4 self-repair) — on-demand-only; it owns the recovery-options-first decision path.
-Read `rules/host-shell.md` (on-demand-only) before showing the user a command to run, or writing a `.ps1`.
+Read `rules/ops.md` before any destructive or system-state-changing command.
+Read `rules/host-shell.md` before showing the user a command to run, or writing a `.ps1`.
 
-WCD-1. Read `rules/core-principles.md`, `rules/coding.md` and `rules/architecture-principles.md` (the latter two are on-demand-only), and the target files identified from the plan.
+WCD-0. Run once `node "$AGENTS_MAIN_ROOT/bin/workflow/read-session-facts" --session "$SESSION_ID"`.
+   - Substitute `PLANS_DIR=` for every `<PLANS_DIR>` below.
+   - Keep `GATE_CONFIRM_CODE=` for WCD-2.
+   - `REENTRY_REMAINING_write_code=1`: first sweep the code for every defect of the re-run's kind.
+   - Non-zero exit or `PLANS_DIR=NONE`: stop and report via /supervisor-report; never build a path from `NONE`.
 
-WCD-2. **CONFIRM_CODE gate** — enumerate planned edits (one line per file: path + change intent).
-   - Write every file you plan to edit, one path per line (repo-relative, nothing else on the line), to `<PLANS_DIR>/<session-id>-write-code-files.txt` with the Write tool.
-   - Keep that list complete: it is the sole input of the S1b and S4 signals judged in WCD-3.
-   - Then branch on `GATE_CONFIRM_CODE` from WCD-0 — `OFF`: proceed to WCD-3; `ON` or `ERROR`: present the planned edits via `AskUserQuestion` (`metadata.source=write-code.edit-plan-approve`) and wait for approval before continuing.
+WCD-1. Read `rules/core-principles.md`, `rules/coding.md`, `rules/architecture-principles.md`, and the plan's target files.
 
-WCD-3. Always follow `skills/_shared/jev-two-stage-judge.md` with point=`complexity-judge` stage=`write-code` (S1b and S4 come only from the WCD-2 list, so no stored evaluation is reused); use its `model=` and `SIGNALS_CSV` — never judge the level inline.
-   Emit in Claude text output (NOT Bash echo): `> Model selected: **<model alias>** (signals: [comma-separated triggered signal IDs, or "none"])`
-WCD-3a. Emit `echo "<<WORKFLOW_MARK_STEP_write_code_in_progress>>"` via Bash immediately before the WCD-4 subagent launch.
+WCD-2. **CONFIRM_CODE gate** — list the planned edits, one line per file: path + change intent.
+   - Write every file you plan to edit to `<PLANS_DIR>/<session-id>-write-code-files.txt` with the Write tool.
+   - Format: one repo-relative path per line, nothing else.
+   - Keep that list complete: it is the sole input of signals S1b and S4 in WCD-3.
+   - `GATE_CONFIRM_CODE=OFF`: go to WCD-3.
+   - `ON` or `ERROR`: present the edits via `AskUserQuestion` (`metadata.source=write-code.edit-plan-approve`) and wait for approval.
 
-WCD-4. **Launch the `code-writer` subagent** (Agent tool, `subagent_type: "code-writer"`, `mode: "default"`, `model: <model alias from WCD-3>` — the model alias, never the level `high` / `low`); its definition carries the fixed directives, A-layer language essence and lint recipes. Put in the prompt:
-   - Target files and planned edit summary from WCD-2.
-   - The canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section, verbatim as a standalone line, with `<AGENTS_MAIN_ROOT>` replaced by the literal absolute path.
-   - (Optional) Follow `skills/_shared/nfr-severity-calibration.md` to obtain the PROJECT NFR block and use it as an implementation constraint when relevant.
-WCD-5. Parse the subagent summary. Surface tool output on failure. Collect all `check skipped` notes and scope-expansion notes.
+WCD-3. Follow `skills/_shared/jev-two-stage-judge.md` with point=`complexity-judge` stage=`write-code`, even when an evaluation is stored.
+   Use its `model=` and `SIGNALS_CSV`; never judge the level inline.
+   Emit as text, not Bash echo: `> Model selected: **<model alias>** (signals: [comma-separated triggered signal IDs, or "none"])`
+WCD-3a. Emit `echo "<<WORKFLOW_MARK_STEP_write_code_in_progress>>"` via Bash immediately before WCD-4.
 
-WCD-5a. Run `skills/write-code/scripts/self-check-siblings.sh "<what changed>" "<why>"` — CPR-E2C sibling-sweep reminder.
-WCD-5b. Run `skills/write-code/scripts/detect-contract-pins.sh <edited-files>` — flag edited files with no matching test; fold into WCD-6.
+WCD-4. Launch the subagent: Agent tool, `subagent_type: "code-writer"`, `mode: "default"`, `model: <model alias from WCD-3>` (never the level `high` / `low`).
+   Put in the prompt:
+   - The target files and planned edits from WCD-2.
+   - The canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section.
+   - (Optional) The PROJECT NFR block from `skills/_shared/nfr-severity-calibration.md`, as an implementation constraint.
 
-WCD-6. Present the final edited file list + skipped-check notes + scope-expansion notes to the user — gated by **CONFIRM_CODE gate (post-action review)**:
-   Gate check: apply skills/_shared/confirm-plan.md CPA-3 — run next-step --gate and follow GATE_ACTION.
-   - `GATE_ACTION=proceed`: skip WCD-6; proceed (no user wait).
-   - `GATE_ACTION=ask`: present the file list and notes; record each per `skills/_shared/handoff-record.md` (`--step write_code`; `--class E --key write-code:checks-skipped` / `--class D --key write-code:scope-expansion`).
+WCD-5. Surface the tool output on failure.
+   Collect all `check skipped` and scope-expansion notes.
+WCD-5a. Run `skills/write-code/scripts/self-check-siblings.sh "<what changed>" "<why>"`.
+WCD-5b. Run `skills/write-code/scripts/detect-contract-pins.sh <edited-files>`.
+   Fold flagged files into WCD-6.
+
+WCD-6. **CONFIRM_CODE gate (post-action review)** — follow `skills/_shared/confirm-plan.md` CPA-3.
+   - `GATE_ACTION=proceed`: go to Completion without waiting for the user.
+   - `GATE_ACTION=ask`: present the final edited file list and the WCD-5 notes.
+     Record each note per `skills/_shared/handoff-record.md` with `--step write_code`.
+     Skipped checks: `--class E --key write-code:checks-skipped`.
+     Scope expansion: `--class D --key write-code:scope-expansion`.
 
 ## Rules
 
-- Behave identically in every worktree mode. Do not show diffs in the conversation.
+- Behave identically in every worktree mode.
+- Do not show diffs in the conversation.
 - Never edit test files — `/write-tests` owns them.
 - Follow `skills/_shared/combined-glossary.md` (writer directives).
-- Subagent self-repair cap: 3 iterations.
 
 ## Completion
 
-Emit `echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"` via Bash after WCD-6; skip it when the subagent failed or the WCD-6 review was rejected — fix the work and re-run WCD-4 first.
-Then run `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --session "$SESSION_ID"` and follow its ACTION — it routes to /review-tests when write_code changed the review scope.
-When /review-tests is reopened and the user decides to stop, emit WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED (procedure: skills/review-tests/SKILL.md).
+When the subagent failed or the WCD-6 review was rejected, fix the work and re-run WCD-4 first.
+After WCD-6, emit `echo "<<WORKFLOW_MARK_STEP_write_code_complete>>"` via Bash.
+Then run `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --session "$SESSION_ID"` and follow its ACTION.
+When /review-tests is reopened and the user decides to stop, emit WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED per `skills/review-tests/SKILL.md`.
 Never emit WORKFLOW_REVIEW_TESTS_COMPLETE manually.

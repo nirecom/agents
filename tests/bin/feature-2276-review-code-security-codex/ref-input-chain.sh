@@ -151,15 +151,10 @@ new_env
 RL_CODEX_BODY="$PLANS/body-noheader.txt"
 printf 'the reviewer wrote prose and forgot the contract\n' > "$RL_CODEX_BODY"
 run_loop_sc
-# bin/review-code-codex always stamps a '## Codex Review: PERFORMED|SKIPPED|FAILED'
-# status header on its output, so a reviewer body that omits the Concern Delta
-# contract still reaches the loop as PERFORMED. It parses to no concerns, and a
-# ref-kind round-1 with nothing open approves and cleans up. (The loop's own
-# exit-4 guard against an unrecognized header only fires for a stale reviewer
-# emitting a retired label, which the S-section grep contract covers directly.)
-assert_eq "R8: a PERFORMED body without a Concern Delta raises nothing and approves" \
-    "rc=0 counter=deleted" "rc=$LAST_RC counter=$(counter_state)"
-assert_eq "R8: an approval on a contract-less body leaves no ledger behind" \
+# #3337: prose without a concern list is a failed review, never an approval.
+assert_eq "R8: a body without a concern list is exit 3 and uses up no round" \
+    "rc=3 counter=deleted" "rc=$LAST_RC counter=$(counter_state)"
+assert_eq "R8: a contract-less body leaves no ledger behind" \
     "missing" "$(file_state "$(ledger_file)")"
 
 # --- R9: a clean round closes the chain -------------------------------------

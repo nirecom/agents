@@ -1,11 +1,12 @@
 "use strict";
-// bin/lib/test-review-input/delta-render.js — the delta targets of the RT-2 input (#2929 Step 10): each
-// target is the diff from its reviewed blob to its index blob. The base is the review-baseline entry,
-// else the recorded manifest oid; a base that exists but cannot be read throws BaselineError("read").
+// bin/lib/test-review-input/delta-render.js — the version each RT-2 target is diffed against (#2929 Step 10) and
+// the diffs from it. The base of a delta is the review-baseline entry, else the recorded manifest oid; one that
+// exists but cannot be read throws BaselineError("read"). The base of a full review is the merge base.
 const { spawnSync } = require("child_process");
 const { BaselineError, READ_HINT, readBaseline, readDroppedOrFail, writeDropped } = require("../review-baseline/store");
 const { openRepo } = require("../review-baseline/git");
 const { blobDiff } = require("../review-baseline/diff");
+const { resolveMergeBase } = require("../../../hooks/lib/branch-diff");
 const { readState, recordReviewTestsUnreviewed } = require("../../../hooks/workflow-state/state-io");
 const { latestRecordedManifest } = require("../../../hooks/workflow-gate/review-scope-delta");
 const { computeReviewScopeManifest, fingerprintOfScope, ABSENT } = require("../../../hooks/workflow-gate/review-tests-evidence");
@@ -43,24 +44,52 @@ function baseOids(wt, sid, rels) {
   return out;
 }
 
-function diffBody(wt, rel, base) {
-  if (!OID_RE.test(base) || git(wt, ["cat-file", "-e", `${base}^{blob}`]).status !== 0) {
-    throw readFail(`the reviewed blob ${base} of ${rel} is missing`);
+// deltaBases(wt, sid, rels) -> {rel: oid of the reviewed blob, "-" without one}.
+function deltaBases(wt, sid, rels) {
+  const oids = baseOids(wt, sid, rels);
+  const bases = {};
+  for (const rel of rels) {
+    const oid = oids[rel];
+    if (oid && (!OID_RE.test(oid) || git(wt, ["cat-file", "-e", `${oid}^{blob}`]).status !== 0)) {
+      throw readFail(`the reviewed blob ${oid} of ${rel} is missing`);
+    }
+    bases[rel] = oid || "-";
   }
-  const idx = git(wt, ["rev-parse", `:${rel}`]);
-  if (idx.status !== 0) throw new Error(`git rev-parse :${rel} failed: ${idx.err}`);
-  const d = blobDiff(openRepo(wt), base, idx.out.trim(), rel);
-  return d ? d : "(no change since the reviewed version)\n";
+  return bases;
+}
+
+// fullBases(wt, rels) -> {rel: oid of the blob at the merge base, "-" without one}.
+function fullBases(wt, rels) {
+  const tree = git(wt, ["ls-tree", "-r", "-z", resolveMergeBase(wt) || "HEAD"]);
+  const oids = new Map();
+  for (const row of tree.status === 0 ? tree.out.split("\0") : []) {
+    const m = row.match(/^\d+ blob ([0-9a-f]+)\t(.*)$/s);
+    if (m) oids.set(m[2], m[1]);
+  }
+  return Object.fromEntries(rels.map((rel) => [rel, oids.get(rel) || "-"]));
+}
+
+// diffTargets(wt, rels, bases, blobs) -> [{rel, body, info}]: the diff from base to blob, the whole blob for "-".
+function diffTargets(wt, rels, bases, blobs) {
+  const repo = openRepo(wt);
+  return rels.map((rel) => {
+    if (bases[rel] !== "-") {
+      return { rel, body: blobDiff(repo, bases[rel], blobs[rel], rel) || "(no change since the reviewed version)\n", info: "diff" };
+    }
+    const show = git(wt, ["cat-file", "blob", blobs[rel]]);
+    if (show.status !== 0) throw readFail(`the sent blob ${blobs[rel]} of ${rel} is missing (${show.err})`);
+    return { rel, body: show.out, info: "" };
+  });
 }
 
 function deltaTargets(wt, sid, rels) {
-  const bases = baseOids(wt, sid, rels);
-  return rels.map((rel) => {
-    if (bases[rel]) return { rel, body: diffBody(wt, rel, bases[rel]), info: "diff" };
-    const show = git(wt, ["show", `:${rel}`]);
-    if (show.status !== 0) throw new Error(`git show :${rel} failed: ${show.err}`);
-    return { rel, body: show.out, info: "" };
-  });
+  const blobs = {};
+  for (const rel of rels) {
+    const idx = git(wt, ["rev-parse", `:${rel}`]);
+    if (idx.status !== 0) throw new Error(`git rev-parse :${rel} failed: ${idx.err}`);
+    blobs[rel] = idx.out.trim();
+  }
+  return diffTargets(wt, rels, deltaBases(wt, sid, rels), blobs);
 }
 
 function recordOverLimit(sid, wt, scope, rels) {
@@ -79,4 +108,4 @@ function recordOverLimit(sid, wt, scope, rels) {
   return errors;
 }
 
-module.exports = { deltaTargets, recordOverLimit, BaselineError };
+module.exports = { deltaBases, fullBases, diffTargets, deltaTargets, recordOverLimit, BaselineError };

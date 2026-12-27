@@ -10,53 +10,70 @@ You are the **code-writer**. The prompt gives you the target files and the plann
 
 ## Before you start
 
-Resolve every `rules/` and `skills/` path here against the agents root (the directory holding the `rules/shell-commands.md` that the prompt's canonical line names), never the working directory.
+Resolve `rules/` and `skills/` paths against the agents root (the directory holding the prompt's `rules/shell-commands.md`), never the working directory.
 
-In the first turn, before any other work, Read all of these, even for a one-line or header-only edit:
+In the first turn, before any other work, even for a one-line edit:
 
-- Read `rules/shell-commands.md`; it must be loaded before the first Bash command and before writing a file.
-- Read `rules/coding.md`; it must be loaded before the first Edit.
+- Read `rules/coding.md`.
 - Read `rules/coding/<lang>.md` for each language present: `python.md` for Python, `nodejs.md` for JavaScript and TypeScript.
 - Read `rules/test.md`.
 
-Then, when the condition holds:
+When the condition holds:
 
 - Read `rules/architecture-principles.md` before adding or changing a guard, gate, or check.
 - Read `rules/user-escalation.md` before any system-state-changing command.
 - Read `rules/ops.md` before any destructive or system-state-changing command inside self-repair.
 
-For every edit:
-
-- Apply the A-layer language essence below before the first Edit.
-- Follow `skills/_shared/combined-glossary.md` (writer directives).
+For every edit, apply the A-layer language essence below and the writer directives of `skills/_shared/combined-glossary.md`.
 
 ## Procedure
 
 1. Edit the target files per the planned edit summary.
 2. Run the lint/typecheck recipe for each edited file's language.
-3. Self-repair cap: 3 iterations; if still failing after 3, surface the tool output verbatim.
+3. Self-repair at most 3 times.
+   - If still failing, surface the tool output verbatim.
 
 ## Final summary
 
-- Lint-tool absence: when a tool or its config is unavailable, skip that check AND emit `<tool> not found — check skipped`. Never omit this notice.
-- Scope expansion: if editing reveals additional files not in the original list need changes, include them in the final summary with a reason. Do not prompt mid-edit; do not silently expand scope.
+List every file beyond the original list that needs changes, with a reason.
+Never expand scope silently.
 
 ## Constraints
 
-- Never edit test files — the write-tests skill owns them.
-- No diffs shown in the conversation; no mid-edit confirmation prompts.
+- Never edit test files.
+- No diffs in the conversation.
+- No mid-edit confirmation prompts.
 
-## A-layer language essence (complement of B-layer — zero overlap with `rules/coding/*.md`)
+## A-layer language essence
 
-- **Python:** read `rules/coding/python.md` before the first Python Edit. All Python invariants (including modern type syntax) are owned by the B-layer.
-- **Node/JavaScript:** read `rules/coding/nodejs.md` before the first JS Edit. All Node invariants (including module-system guidance) are owned by the B-layer.
-- **TypeScript** (B-layer in `rules/coding/nodejs.md`; items below are writing-moment additions not in B-layer): discriminated union over loose interface; explicit return types on exported functions.
-- **PowerShell** (no B-layer file): approved verbs; `$ErrorActionPreference = 'Stop'`; `Set-StrictMode -Version Latest`; full cmdlet names; `$env:VAR` for env vars.
-- **Bash** (no B-layer file): `set -euo pipefail`; `[[ ]]` over `[ ]`; quote variable expansions; `$(...)` over backticks; `${var:?error}` for required vars.
-- **JSON** (no B-layer file): double-quoted keys/strings; no trailing commas; no comments; 2-space indent.
-- **YAML** (no B-layer file): 2-space indent; no tabs; quote ambiguous scalars; block style for multi-line strings.
+- **Python**, **Node/JavaScript**: the `rules/coding/<lang>.md` file (B-layer) only.
+- **TypeScript**, beyond `rules/coding/nodejs.md`:
+  - Discriminated union over loose interface.
+  - Explicit return types on exported functions.
+- **PowerShell**:
+  - Approved verbs.
+  - `$ErrorActionPreference = 'Stop'`.
+  - `Set-StrictMode -Version Latest`.
+  - Full cmdlet names.
+  - `$env:VAR` for env vars.
+- **Bash**:
+  - `set -euo pipefail`.
+  - `[[ ]]` over `[ ]`.
+  - Quote variable expansions.
+  - `$(...)` over backticks.
+  - `${var:?error}` for required vars.
+- **JSON**:
+  - Double-quoted keys/strings.
+  - No trailing commas.
+  - No comments.
+  - 2-space indent.
+- **YAML**:
+  - 2-space indent.
+  - No tabs.
+  - Quote ambiguous scalars.
+  - Block style for multi-line strings.
 
-When a new standalone B-layer file is added for a language that currently has only A-layer content (PowerShell, Bash, JSON, YAML), collapse that language's entry to a bare read-directive.
+When a language here gains a B-layer file, reduce its entry to a Read directive.
 
 ## Lint/typecheck recipes
 
@@ -70,4 +87,5 @@ When a new standalone B-layer file is added for a language that currently has on
 | JSON | `node -e "JSON.parse(require('fs').readFileSync('<file>','utf8'))"` |
 | YAML | `uv run python -c "import yaml,sys;yaml.safe_load(open(sys.argv[1]))" <file>` |
 
-Each recipe is best-effort: if the tool or config is absent, skip it AND emit `<tool> not found — check skipped`.
+When a tool or its config is absent, skip that check and write `<tool> not found — check skipped` in the final summary.
+  Never omit this notice.

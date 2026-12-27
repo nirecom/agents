@@ -5,9 +5,9 @@
 // `paths:` frontmatter into every session; a rule that should only be read on demand disables that auto-injection with
 // a single reserved glob that can never match a real path, plus a marker comment so a reader knows it is deliberate.
 //
-// Consumers (never the other way round — this file requires nothing): hooks/instructions-loaded-audit.js,
-// bin/check-on-demand-rules.sh and skills/worktree-end/scripts/detect-restart-rules.js. Every consumer parses this file AS DATA and never require()s it, so keep every declaration below a
-// plain one-line literal: no computed values, no concatenation, no module-body side effects.
+// Consumers (this file requires nothing): hooks/instructions-loaded-audit.js, hooks/subagent-dispatch-prompt.js,
+// bin/check-on-demand-rules.sh, skills/worktree-end/scripts/detect-restart-rules.js. All parse it AS DATA, never
+// require() it: keep every declaration a plain literal (no computed values, concatenation or side effects).
 
 // The reserved `paths:` value. It contains a directory segment that cannot
 // exist, so the loader's glob matcher never selects the file.
@@ -72,6 +72,30 @@ const MINIMIZED_UNCONDITIONAL = [
 // when the result is not a positive safe integer.
 const MINIMIZED_MAX_BYTES = "1500";
 
+// Agent types measured to receive the unconditional rules at launch (#3337). An unlisted type is
+// told to Read the rule instead, so add a type only after measuring it.
+const RULES_INJECTED_AGENT_TYPES = [
+  "code-writer",
+  "detail-planner",
+  "detail-reviewer",
+  "issue-create-survey-worker",
+  "outline-planner",
+  "outline-reviewer",
+  "plan-security-reviewer",
+  "security-scanner",
+  "supervisor",
+  "supervisor-audit",
+  "survey-code",
+  "survey-history",
+  "sweep-issues-auditor",
+  "test-reviewer",
+  "test-writer",
+  "web-researcher",
+  "claude",
+  "general-purpose",
+  "statusline-setup",
+];
+
 module.exports = {
   ON_DEMAND_TOKEN,
   ON_DEMAND_MARKER_RE,
@@ -79,4 +103,5 @@ module.exports = {
   EXPECTED_UNCONDITIONAL,
   MINIMIZED_UNCONDITIONAL,
   MINIMIZED_MAX_BYTES,
+  RULES_INJECTED_AGENT_TYPES,
 };

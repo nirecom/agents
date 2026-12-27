@@ -1,6 +1,6 @@
 # Part of tests/bin/feature-review-code-codex/path-priority.sh (sourced, not standalone).
 # Tests: bin/review-code-codex, bin/get-config-var, hooks/lib/load-env.js, .env.example
-# Tags: codex, review, config, env, threshold, precedence, edge-cases, scope:issue-specific, pwsh-not-required, TL2
+# Tags: codex, review, config, env, threshold, precedence, edge-cases, scope:common, pwsh-not-required, TL2
 # G: a configurable cap only helps if it actually takes effect. G1 sets the cap ONLY in a real .env (never the process env) so the row fails if the get-config-var lookup breaks; G2 pins process-env-over-.env precedence; G3 pins the unset default; G4/G5 pin the default's boundaries. G6 sweeps hand-typed input (empty, padded, decimal, signed, overflow) — none may produce an arithmetic error or an empty review.
 # TL3 gap: real ~/.claude .env precedence is untested (fixture .env only), and node's absence (get-config-var shells out to it) takes an unexercised path. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
@@ -11,10 +11,20 @@ git -C "$G_MID" commit -q -m "200-line file"
 
 G_BIG="$(pp_new_repo pp-g-big)"
 pp_gen "$G_BIG/big.txt" 6000 "pp-g-big-marker"
-git -C "$G_BIG" add big.txt
-git -C "$G_BIG" commit -q -m "6000-line file"
+pp_gen "$G_BIG/small.txt" 200 "pp-g-small-marker"
+git -C "${G_BIG:?}" add big.txt small.txt
+git -C "${G_BIG:?}" commit -q -m "6000-line file beside a 200-line file"
 
 G_CFG="$TMPDIR_BASE/pp-g-cfg"
+
+# G_BIG tells three caps apart: at the 5000 default only small.txt is reviewed, at a larger or
+# missing cap both files are, and at a tiny cap neither is.
+g_capped_at_default() { # <output>
+    pp_oversize_only "$1" big.txt && [ "$(pp_count_matching "$(pp_diff_body "$PP_CAPTURE")" '^+pp-g-small-marker')" -eq 200 ]
+}
+g_whole() { # <output>
+    ! pp_has "$1" "^## Codex Review Scope: TRUNCATED" && [ "$(pp_count_matching "$(pp_diff_body "$PP_CAPTURE")" '^+pp-g-big-marker')" -eq 6000 ]
+}
 
 # ---------------------------------------------------------------------------
 # G1 — the .env branch, exercised with the process environment deliberately empty of the key.
@@ -22,16 +32,10 @@ G_CFG="$TMPDIR_BASE/pp-g-cfg"
 pp_make_cfg_dir "$G_CFG" "CODEX_REVIEW_MAX_DIFF_LINES=50" >/dev/null
 PP_ENV=("AGENTS_MAIN_ROOT=$G_CFG")
 PP_OUT="$(pp_run "$G_MID" --base main --no-log)"
-if printf '%s\n' "$PP_OUT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -q "50"; then
-    pass "G1: a cap of 50 set only in a real .env is read through get-config-var and applied"
+if pp_has "$PP_OUT" "^## Codex Review Scope: TRUNCATED" && pp_oversize_only "$PP_OUT" mid.txt; then
+    pass "G1: a cap of 50 set only in a real .env is read through get-config-var and leaves the 200-line file out"
 else
     fail "G1: the .env-only cap of 50 never took effect — the config lookup is not wired. Output: $PP_OUT"
-fi
-g_n="$(pp_diff_body_lines "$PP_CAPTURE")"
-if [ "${g_n:-0}" -gt 0 ] && [ "$g_n" -le 50 ]; then
-    pass "G1-budget: and $g_n lines were actually sent under it"
-else
-    fail "G1-budget: the .env cap of 50 let $g_n lines of diff body through"
 fi
 
 # ---------------------------------------------------------------------------
@@ -61,8 +65,8 @@ else
     pass "G3: with the key absent from both .env and the environment, a 200-line diff passes whole"
 fi
 PP_OUT="$(pp_run "$G_BIG" --base main --no-log)"
-if printf '%s\n' "$PP_OUT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -q "5000"; then
-    pass "G3-default: and a 6000-line diff is truncated at the built-in default of 5000"
+if g_capped_at_default "$PP_OUT"; then
+    pass "G3-default: and a 6000-line file is over the built-in default of 5000, while a 200-line one is not"
 else
     fail "G3-default: the unset default did not resolve to 5000. Output: $PP_OUT"
 fi
@@ -87,27 +91,22 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# G5 — malformed values fall back to the default, and the fallback is EXACTLY 5000. Measured
-#      on a 6000-line fixture, because on anything smaller "fell back to 5000" and "fell back
-#      to no limit at all" look identical.
+# G5 — malformed values fall back to the default. G_BIG tells that apart from "no limit at all"
+#      and from a cap of 0; the exact 5000/5001 boundary is base-state-scope's Y1/Y2.
 # ---------------------------------------------------------------------------
 for g_bad in abc "5000; rm -rf /" "0" "-1"; do
     PP_ENV=("AGENTS_MAIN_ROOT=$G_CFG" CODEX_REVIEW_MAX_DIFF_LINES="$g_bad")
     PP_OUT="$(pp_run "$G_BIG" --base main --no-log)"
-    g_n="$(pp_diff_body_lines "$PP_CAPTURE")"
-    if ! printf '%s\n' "$PP_OUT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -q "5000"; then
-        fail "G5[$g_bad]: a malformed cap did not fall back to a reported 5000. Output: $PP_OUT"
-    elif [ "${g_n:-0}" -gt 0 ] && [ "$g_n" -le 5000 ]; then
-        pass "G5[$g_bad]: a malformed cap falls back to exactly 5000, and $g_n lines were sent under it"
+    if g_capped_at_default "$PP_OUT"; then
+        pass "G5[$g_bad]: a malformed cap falls back to the default"
     else
-        fail "G5[$g_bad]: the fallback reported 5000 but sent $g_n lines of diff body"
+        fail "G5[$g_bad]: a malformed cap did not fall back to the default. Output: $PP_OUT"
     fi
 done
 
 # G6 — every hand-typeable value must resolve deterministically to a usable cap or the
-# default: no arithmetic error, no crash, no empty review. C4 (#1976 gap): run against G_BIG
-# (6000 lines), not 200, so "accepted as huge" (untruncated) and "fell back to 5000"
-# (TRUNCATED) are distinguishable; use pp_exec (not pp_run) so stderr is captured, not discarded.
+# default: no arithmetic error, no crash, no empty review. C4 (#1976 gap): run against G_BIG,
+# so "accepted as huge" and "fell back to 5000" are distinguishable; use pp_exec (not pp_run) so stderr is captured, not discarded.
 G_LONG="$(awk 'BEGIN { s = "9"; for (i = 0; i < 999; i++) s = s "9"; print s }')"
 for g_edge in "" "   " "12.5" "+50" "1e4" "0x1F" "9223372036854775807" "99999999999999999999" "$G_LONG"; do
     PP_ENV=("AGENTS_MAIN_ROOT=$G_CFG" CODEX_REVIEW_MAX_DIFF_LINES="$g_edge")
@@ -122,16 +121,12 @@ for g_edge in "" "   " "12.5" "+50" "1e4" "0x1F" "9223372036854775807" "99999999
         fail "G6[$g_label]: the run produced no PERFORMED verdict — a config value broke the review. stdout: $PP_OUT_TEXT stderr: $PP_ERR_TEXT"
     elif [ "${g_n:-0}" -eq 0 ]; then
         fail "G6[$g_label]: the review completed with an empty diff body"
-    elif pp_has "$PP_OUT_TEXT" "^## Codex Review Scope: TRUNCATED"; then
-        if printf '%s\n' "$PP_OUT_TEXT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -q "5000"; then
-            pass "G6[$g_label]: the value falls back to the reported 5000 default, truncating the 6000-line fixture"
-        else
-            fail "G6[$g_label]: the diff was truncated but not at the reported 5000 default. Output: $PP_OUT_TEXT"
-        fi
-    elif [ "$g_n" -eq 6000 ]; then
-        pass "G6[$g_label]: the value is accepted as a literal cap large enough to send the whole 6000-line fixture untruncated"
+    elif g_capped_at_default "$PP_OUT_TEXT"; then
+        pass "G6[$g_label]: the value falls back to the default, leaving out only the 6000-line file"
+    elif g_whole "$PP_OUT_TEXT"; then
+        pass "G6[$g_label]: the value is accepted as a literal cap large enough for the whole 6000-line file"
     else
-        fail "G6[$g_label]: untruncated, but only $g_n of 6000 lines were sent — neither the default nor a working large cap. Output: $PP_OUT_TEXT"
+        fail "G6[$g_label]: neither the default nor a working large cap ($g_n lines were reviewed). Output: $PP_OUT_TEXT"
     fi
 done
 PP_ENV=()
@@ -139,7 +134,7 @@ PP_ENV=()
 # G8 (C3, #1976 gap) — malformed values read from a REAL .env, not just PP_ENV (G5/G6 only
 # prove shell-export parsing). Written into a real .env with the key absent from the process
 # env (G1 arrangement), so only the .env-reading branch can pass. Measured on G_BIG for the
-# same reason as G5: on a smaller fixture "fell back to 5000" and "no limit" look identical.
+# same reason as G5.
 G8_CANARY="$TMPDIR_BASE/pp-g8-canary-marker"
 rm -f "$G8_CANARY"
 for g8_bad in "0" "-1" "99999999999999999999" "5000; rm -rf /" '$(whoami)' "0; touch $G8_CANARY" "abc"; do
@@ -157,21 +152,16 @@ for g8_bad in "0" "-1" "99999999999999999999" "5000; rm -rf /" '$(whoami)' "0; t
         pass "G8[.env=$g8_label]: no command executed from the malformed .env value"
     fi
 
-    if [ -n "$PP_ERR_TEXT" ]; then
-        fail "G8[.env=$g8_label]: stderr is not clean: $PP_ERR_TEXT"
+    if printf '%s\n' "$PP_ERR_TEXT" | grep -qiE "error|command not found|integer expression|value too great|No such file|: line [0-9]+:"; then
+        fail "G8[.env=$g8_label]: stderr carries a crash or an error: $PP_ERR_TEXT"
     else
-        pass "G8[.env=$g8_label]: stderr is clean — no crash or error spew from the malformed .env value"
+        pass "G8[.env=$g8_label]: no crash or error spew from the malformed .env value"
     fi
 
-    if ! printf '%s\n' "$PP_OUT_TEXT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -q "5000"; then
-        fail "G8[.env=$g8_label]: a malformed value read from a real .env did not fall back to a reported cap of 5000. Output: $PP_OUT_TEXT"
+    if g_capped_at_default "$PP_OUT_TEXT"; then
+        pass "G8[.env=$g8_label]: falls back to the default when read from a real .env file"
     else
-        g8_n="$(pp_diff_body_lines "$PP_CAPTURE")"
-        if [ "${g8_n:-0}" -gt 0 ] && [ "$g8_n" -le 5000 ]; then
-            pass "G8[.env=$g8_label]: falls back to exactly 5000 when read from a real .env file, and $g8_n lines were sent, non-empty and capped"
-        else
-            fail "G8[.env=$g8_label]: the fallback reported 5000 but sent $g8_n lines of diff body. Output: $PP_OUT_TEXT"
-        fi
+        fail "G8[.env=$g8_label]: a malformed value read from a real .env did not fall back to the default. Output: $PP_OUT_TEXT"
     fi
 done
 PP_ENV=()

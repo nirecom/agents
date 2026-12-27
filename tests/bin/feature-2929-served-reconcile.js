@@ -8,7 +8,6 @@
 // - a real codex reading the listed files and declaring UNREVIEWED: lines in its answer
 // Closest-to-action mitigation: tests/bin/TL3-codex-reviewer-mcp-fs.sh; bin/check-verification-gate.sh category: wrapper-exec
 const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
-
 const assert = require("node:assert");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
@@ -37,8 +36,10 @@ const B = "tests/b.sh";
 const ODD = "tests/日本 語$(x).sh";
 const V1 = "echo one\necho two\n";
 const V2 = "echo one\necho changed\n";
-const sha = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
-const line = (rel, bytes) => JSON.stringify({ kind: "served", path: rel, sha256: sha(bytes) });
+const hash = (algo, text) => crypto.createHash(algo).update(text).digest("hex");
+// line(rel, bytes) — the server returned the whole diff of <rel> at the version that holds <bytes>.
+const line = (rel, bytes) => JSON.stringify({ kind: "diff-returned", path: rel, blob: hash("sha1", `blob ${Buffer.byteLength(bytes)}\0${bytes}`) });
+const servedWhole = (rel, bytes) => JSON.stringify({ kind: "served", path: rel, sha256: hash("sha256", bytes) });
 
 let seq = 0;
 // fixture(files) — a repo with <files> staged, and the sent record a full round over all of them writes.
@@ -93,11 +94,11 @@ for (const { name, act } of [
     name: "index and worktree differ by the autocrlf conversion only",
     act: (fx) => {
       fx.git("config", "core.autocrlf", "true");
-      const crlf = V1.replace(/\n/g, "\r\n");
-      fx.write(A, crlf);
-      fx.setLog(line(A, crlf), line(B, V1));
+      fx.write(A, V1.replace(/\n/g, "\r\n"));
     },
   },
+  { name: "only the worktree changed after the return", act: (fx) => fx.write(A, V2) },
+  { name: "the file left the worktree, not the index", act: (fx) => fs.rmSync(path.join(fx.repo, A)) },
 ]) {
   test(`${name}: nothing is Dropped`, () => {
     const fx = fixture();
@@ -131,13 +132,12 @@ caseBegin("not-returned-or-changed-is-dropped", "bin/lib/review-baseline/served.
 for (const { name, act } of [
   { name: "no line in the record", act: (fx) => fx.setLog(line(B, V1)) },
   { name: "only an unserved line", act: (fx) => fx.setLog(JSON.stringify({ kind: "unserved", path: A, scope: "target", reason: "binary" }), line(B, V1)) },
-  { name: "other bytes were returned than the worktree holds", act: (fx) => fx.setLog(line(A, V2), line(B, V1)) },
-  { name: "the worktree changed after the return", act: (fx) => fx.write(A, V2) },
+  { name: "only a line that the file itself was served, not its diff", act: (fx) => fx.setLog(servedWhole(A, V1), line(B, V1)) },
+  { name: "another version was returned than the sent one", act: (fx) => fx.setLog(line(A, V2), line(B, V1)) },
   { name: "the worktree version was returned but the index holds another", act: (fx) => { fx.write(A, V2); fx.setLog(line(A, V2), line(B, V1)); } },
   { name: "the index changed after the return, the worktree did not", act: (fx) => { fx.stage(A, V2); fx.write(A, V1); } },
   { name: "index and worktree moved on from the sent version, and that was returned", act: (fx) => { fx.stage(A, V2); fx.setLog(line(A, V2), line(B, V1)); } },
   { name: "the sent record names another blob", act: (fx) => { fx.sent.entries[A] = "1".repeat(40); } },
-  { name: "the file left the worktree", act: (fx) => fs.rmSync(path.join(fx.repo, A)) },
   { name: "the file left the index", act: (fx) => fx.git("rm", "-q", "--cached", A) },
 ]) {
   test(`${name}: that path is Dropped, the other is not`, () => {
@@ -203,6 +203,29 @@ for (const { name, act } of [
   test(`a read record that ${name} is an error, never an empty record`, () => {
     const fx = fixture();
     act(fx);
+    assert.throws(() => settle(fx), (e) => e instanceof store.BaselineError);
+  });
+}
+caseEnd();
+
+caseBegin("records-of-a-grouped-review", "bin/lib/review-baseline/served.js");
+const returned = (rel, blob) => JSON.stringify({ kind: "diff-returned", path: rel, blob });
+const droppedAfter = (fx, ...log) => { fx.setLog(...log); return settle(fx).dropped; };
+test("a returned diff counts as read only when its blob is the one sent", () => {
+  const fx = fixture();
+  assert.deepStrictEqual(droppedAfter(fx, returned(A, fx.sent.entries[A]), line(B, V1)), []);
+  assert.deepStrictEqual(droppedAfter(fx, returned(A, "1".repeat(40)), line(B, V1)), [A]);
+});
+test("a line of an unknown kind is passed over, with or without a path, and proves nothing", () => {
+  const fx = fixture();
+  const unknown = [{ kind: "served-plan", name: "outline", from: 1, to: 1, total: 1 }, { kind: "kind-of-tomorrow", path: A }].map((r) => JSON.stringify(r));
+  assert.deepStrictEqual(droppedAfter(fx, ...unknown, line(A, V1), line(B, V1)), []);
+  assert.deepStrictEqual(droppedAfter(fx, ...unknown, line(B, V1)), [A]);
+});
+for (const bad of ['{"path":"tests/a.sh"}', '{"kind":5}', "null", '"served"', '{"kind":"diff-returned","path":"tests/a.sh"}', '{"kind":"diff-returned","blob":"1"}', '{"kind":"served-plan"']) {
+  test(`the line ${bad} is still an error`, () => {
+    const fx = fixture();
+    fx.setLog(line(A, V1), line(B, V1), bad);
     assert.throws(() => settle(fx), (e) => e instanceof store.BaselineError);
   });
 }

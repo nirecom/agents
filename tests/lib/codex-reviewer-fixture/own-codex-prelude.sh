@@ -13,8 +13,13 @@ if [ "${1:-}" = exec ]; then
     cat > "$cxf_prompt"
     { printf 'OpenAI Codex v0.179.0\n--------\nworkdir: %s\nmodel: stub\n--------\nuser\n' "$PWD"
       cat "$cxf_prompt"
-      printf '\ncodex\n'; } >&2
+      printf '\ncodex\n'
+      # A reviewer that is handed a review manifest reads its diffs through the server (mcp-events.js).
+      case "$*" in *MCP_FS_REVIEW_MANIFEST*)
+          printf '%s\n' "$@" > "$cxf_prompt.argv"
+          node "${BASH_SOURCE[0]%/*}/mcp-events.js" "$cxf_prompt.argv" ;;
+      esac; } >&2
     exec 0< "$cxf_prompt"
-    rm -f "$cxf_prompt"
+    rm -f "$cxf_prompt" "$cxf_prompt.argv"
     unset cxf_prompt
 fi

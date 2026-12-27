@@ -5,20 +5,19 @@
 ## Helper library
 
 - Path line: `sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))`.
-- Load line: `import harness` (or `from harness import <name>`), on a line of its own after the path line.
+- Load line: `import harness  # noqa: E402` (or `from harness import <name>`), on a line of its own after the path line.
 - Place both at module top, before the first `@pytest.mark.target`.
-- Importing the helper library registers the `target` mark, so no unknown-mark warning appears.
 - Call `harness.require_tl3()` as the first statement of a test that needs the real environment.
-- Write a known failure as `@pytest.mark.xfail(strict=True)`; the helper library adds no wrapper for it.
+- Write a known failure as `@pytest.mark.xfail(strict=True)`.
 
 ## Notation
 
-- A case is a module-level `test_*` function (sync or async) or a module-level `Test*` class.
+- A case is a module-level `test_*` function (sync or async) or a module-level `Test*` class; its name is the case name.
 - Decorate every case with `@pytest.mark.target("<path>")`, spelled with the `pytest.` prefix.
 - Pass exactly one positional string literal and no keyword argument.
 - Never put the mark on a method, a nested function, a fixture, or a helper.
-- The case name is the function or class name; the range runs from the first decorator line to the last body line.
-- The reader parses the file and never runs it, so a `pytestmark` variable or a mark added at run time is not seen.
+- Never use a `pytestmark` variable or add the mark at run time; the reader does not see it.
+- The range runs from the first decorator line to the last body line.
 
 ## Malformed reasons
 
@@ -31,14 +30,6 @@
 | `missing-target` | A module-level case without the mark beside one that has it |
 | `nested-target` | The mark below module level or on a definition that is not a case |
 
-- A machine without `uv` gets `CASE_MARKER_RUNTIME_UNAVAILABLE` (WARN): the markers are not checked there.
+## Example
 
-## Examples
-
-Correct — after the path line and `import harness  # noqa: E402` at module top:
-
-- `@pytest.mark.target("bin/normalize-harness-position.py")` at column 0.
-- `def test_missing_header_blocks():` on the next line.
-- A body such as `assert run_tool(FIXTURE) == 1`.
-
-Incorrect (mark on a method — `nested-target`): the same mark on `def test_missing_header_blocks(self): ...` indented inside `class TestHeader:`.
+`@pytest.mark.target("bin/normalize-harness-position.py")` at column 0, `def test_missing_header_blocks():` on the next line.

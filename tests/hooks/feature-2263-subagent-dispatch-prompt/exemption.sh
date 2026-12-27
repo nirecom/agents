@@ -54,7 +54,7 @@ case_end
 case_begin "E3-no-definition-file" "hooks/subagent-dispatch-prompt.js"
 for t in general-purpose Explore Plan fixture-unknown; do
   check "E3[$t]: a name with no definition file gets the append" \
-    "true" "$(sdp_probe "$APPENDED_ONCE" "$(typed_in "$t")" "$FX_OPTS")"
+    "true" "$(sdp_probe "$APPENDED_EITHER_ONCE" "$(typed_in "$t")" "$FX_OPTS")"
 done
 case_end
 
@@ -70,7 +70,7 @@ case_end
 case_begin "E5-real-bash-agents-not-exempt" "hooks/subagent-dispatch-prompt.js"
 for t in web-researcher security-scanner issue-create-survey-worker; do
   check "E5[$t]: the real Bash-carrying agent gets the append" \
-    "true" "$(sdp_probe "$APPENDED_ONCE" "$(typed_in "$t")")"
+    "true" "$(sdp_probe "$APPENDED_EITHER_ONCE" "$(typed_in "$t")")"
 done
 case_end
 

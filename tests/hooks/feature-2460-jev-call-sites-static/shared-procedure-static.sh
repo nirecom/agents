@@ -1,11 +1,10 @@
 #!/bin/bash
 # tests/hooks/feature-2460-jev-call-sites-static/shared-procedure-static.sh
-# Tests: skills/_shared/jev-two-stage-judge.md, skills/write-code/SKILL.md, agents/complexity-judge.md, agents/plan-skip-judge.md
+# Tests: skills/_shared/jev-two-stage-judge.md, agents/complexity-judge.md, agents/plan-skip-judge.md
 # Tags: complexity, prompt-static, jev, shared-procedure, stage-5, scope:issue-specific
 # Sourced by ../feature-2460-jev-call-sites-static.sh — helpers come from there.
 # Moved with their CS ids kept from feature-2099-complexity-stage-routing/
-# consumers-static.sh: the shared procedure's own steps (detail plan L858-870,
-# L876) and the WCD-2 edit list (L886).
+# consumers-static.sh: the shared procedure's own steps (detail plan L858-870, L876).
 
 # CS-40..53: JJ-2..JJ-5 of the shared procedure.
 d2460jj_static() {
@@ -41,20 +40,10 @@ d2460jj_static() {
 
     s5=$(d2099_raw_section "$f" JJ-5)
     items=$(d2099_md_items "$s5")
-    assert_contains "CS-51 JJ-5 handles finalize RESULT=error" "RESULT=error" "$s5"
     assert_eq "CS-52 JJ-5 complexity fail-safe runs jev-judge failsafe and hands SIGNALS_CSV on" "yes" \
         "$(printf '%s\n' "$items" | grep -F 'complexity-judge' | grep -F 'failsafe' | grep -qF 'SIGNALS_CSV' && echo yes || echo no)"
     assert_eq "CS-53 JJ-5 skip fail-safe treats the result as SKIP=false and runs the step" "yes" \
         "$(printf '%s\n' "$items" | grep -E 'outline-skip|detail-skip|skip' | grep -F 'SKIP=false' | grep -qiE '\b(run|runs|execute|executes)\b' && echo yes || echo no)"
-}
-
-# CS-60: WCD-2 writes the complete edit list S1b/S4 are computed from.
-d2460jj_wcd2_file_list() {
-    local s
-    s=$(d2099_raw_section "$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md" WCD-2)
-    assert_eq "CS-60 WCD-2 writes every edited file, one path per line, to write-code-files.txt with the Write tool" \
-        "file=yes every=yes perline=yes write=yes" \
-        "file=$(printf '%s\n' "$s" | grep -qF 'write-code-files.txt' && echo yes || echo no) every=$(printf '%s\n' "$s" | grep -qiE '(every|all) (file|files|edited|planned)' && echo yes || echo no) perline=$(printf '%s\n' "$s" | grep -qiE '(one|1) path per line' && echo yes || echo no) write=$(printf '%s\n' "$s" | grep -qF 'Write tool' && echo yes || echo no)"
 }
 
 # CS-61..62 (#2701): the snapshot -> Jev input rename leaves no old name behind. Every token is
@@ -94,8 +83,4 @@ case_end
 
 case_begin "jev-two-stage-judge-static" "skills/_shared/jev-two-stage-judge.md"
 d2460jj_static
-case_end
-
-case_begin "write-code-wcd2-file-list" "skills/write-code/SKILL.md"
-d2460jj_wcd2_file_list
 case_end

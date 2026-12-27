@@ -1,6 +1,6 @@
 # Part of tests/bin/feature-review-code-codex/path-priority.sh (sourced FIRST, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, helpers, fixtures, budget, scope:issue-specific, pwsh-not-required, TL2
+# Tags: codex, review, helpers, fixtures, budget, scope:common, pwsh-not-required, TL2
 # Fixture builders + observation helpers shared by every P-row, split out because the rows now span six files. pp_diff_body_*/pp_scope_* matter most: they separate "was reviewed" from "name appeared in a caveat" and "budget honoured" from "whole diff sent, one line printed".
 # TL3 gap: every helper observes a shell mock's stdin, so a prompt inside the line budget may still exceed the real model's context window; pp_new_repo fixtures use whatever path encoding this host's filesystem allows, so a refused name is never exercised. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
@@ -21,11 +21,22 @@ PP_ERR_TEXT=""
 pp_install_capturing_mock() {
     cat > "$MOCK_BIN/codex" <<MOCK_EOF
 #!/usr/bin/env bash
-cat > "$PP_CAPTURE"
-echo "No findings."
+cat >> "$PP_CAPTURE"
+echo call >> "$PP_CAPTURE.calls"
+echo "(none)"
 exit 0
 MOCK_EOF
     chmod +x "$MOCK_BIN/codex"
+}
+
+# What the reviewer got (#3337): the diffs come from its tool, not from the prompt. After pp_run / pp_exec,
+# $PP_CAPTURE is every prompt followed by every diff returned; $PP_CAPTURE.prompt and .seen.diff hold them apart.
+pp_calls() { grep -c . "$PP_CAPTURE.calls" 2>/dev/null || true; } # reviews of the last run, one per file group
+pp_capture_clear() { rm -f "$PP_CAPTURE" "$PP_CAPTURE.calls" "$PP_CAPTURE.prompt" "$PP_CAPTURE.seen.diff" "$PP_CAPTURE.seen.manifest"; }
+pp_capture_join() {
+    [ -f "$PP_CAPTURE" ] || return 0
+    cp "$PP_CAPTURE" "$PP_CAPTURE.prompt"
+    [ ! -f "$PP_CAPTURE.seen.diff" ] || cat "$PP_CAPTURE.seen.diff" >> "$PP_CAPTURE"
 }
 
 # The same recorder, but exiting non-zero — for the rows that need a FAILED verdict without
@@ -33,7 +44,7 @@ MOCK_EOF
 pp_install_failing_mock() {
     cat > "$MOCK_BIN/codex" <<MOCK_EOF
 #!/usr/bin/env bash
-cat > "$PP_CAPTURE"
+cat >> "$PP_CAPTURE"
 echo "codex exec exploded" >&2
 exit 2
 MOCK_EOF
@@ -52,9 +63,11 @@ MOCK_EOF
 pp_run() { # <repo> [args...] ; prints stdout, leaves the prompt in $PP_CAPTURE
     local repo="$1"
     shift
-    rm -f "$PP_CAPTURE"
+    pp_capture_clear
     (cd "$repo" && _timeout env -u CODEX_REVIEW_MAX_DIFF_LINES PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
+        CXF_SEEN="$PP_CAPTURE.seen" \
         ${PP_ENV[@]+"${PP_ENV[@]}"} bash "${PP_SCRIPT:-$SCRIPT}" "$@" 2>/dev/null) || true
+    pp_capture_join
 }
 
 # The status-preserving twin. pp_run discards the exit code by design (most rows read only
@@ -64,12 +77,14 @@ pp_run() { # <repo> [args...] ; prints stdout, leaves the prompt in $PP_CAPTURE
 pp_exec() { # <repo> [args...] ; sets PP_RC / PP_OUT_TEXT / PP_ERR_TEXT
     local repo="$1"
     shift
-    rm -f "$PP_CAPTURE"
+    pp_capture_clear
     PP_RC=0
     # Same C2 rationale as pp_run: strip the ambient CODEX_REVIEW_MAX_DIFF_LINES before PP_ENV
     # is applied, so callers that assume the default/pinned budget are deterministic.
     (cd "$repo" && _timeout env -u CODEX_REVIEW_MAX_DIFF_LINES PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" \
+        CXF_SEEN="$PP_CAPTURE.seen" \
         ${PP_ENV[@]+"${PP_ENV[@]}"} bash "${PP_SCRIPT:-$SCRIPT}" "$@") >"$PP_STDOUT" 2>"$PP_STDERR" || PP_RC=$?
+    pp_capture_join
     PP_OUT_TEXT="$(cat "$PP_STDOUT")"
     PP_ERR_TEXT="$(cat "$PP_STDERR")"
 }
@@ -132,13 +147,10 @@ pp_count_matching() { # <text> <pattern> ; prints how many lines match
     printf '%s\n' "$1" | grep -c -- "$2" || true
 }
 
-# Everything the script actually handed the model as reviewable material: the span from the
-# first [DIFF START] marker to the last line of the prompt, exclusive of both. Anchored that
-# way on purpose — diff content is untrusted and may carry a forged copy of either marker, and
-# a naive `/START/,/END/` range would let the content itself move the boundary.
+# Everything the tool returned to the model as reviewable material, over all file groups.
 pp_diff_body() { # <capture-file>
-    [ -f "$1" ] || return 0
-    awk 'f { print } /^\[DIFF START\]$/ { f = 1 }' "$1" | sed '$d'
+    [ -f "$1.seen.diff" ] || return 0
+    cat "$1.seen.diff"
 }
 
 pp_diff_body_lines() { # <capture-file> ; prints the line count of the reviewed body
@@ -155,14 +167,27 @@ pp_scope_count() { # <output> <Reviewed|Dropped>
 
 # The paths a breakdown line actually lists, one per line, trimmed. The `… and N more` continuation is dropped: it is a count, not a path, and a caller comparing sets of paths must not be handed it as one.
 # C5 (#1976 review gap): entries are separated by the two-character sequence ", " (comma + space) — never a bare comma. A bare-comma split (the previous implementation) corrupts any filename that legitimately contains a comma, fragmenting it into fake "paths" and making the observation helper itself the source of the failure (see S2a-comma in path-edges-and-security.sh, fixture `combo,comma,name.txt`). This is a documented format assumption, not an observed fact about the not-yet-rewritten source: none of its commas are followed by a space, so splitting on ", " leaves it intact.
+# A Dropped entry may carry its reason beside the path (#3337); the reason is not part of the path.
 pp_scope_paths() { # <output> <Reviewed|Dropped>
     printf '%s\n' "$1" \
         | grep -E "^$2 \([0-9]+\):" \
         | sed -E "s/^$2 \([0-9]+\): //" \
         | sed -E 's/, /\n/g' \
         | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+        | sed -E 's/[^[:alnum:]]+(oversize|unserved)[^[:alnum:]]*$//' \
         | grep -v '^$' \
         | grep -v '^… and [0-9]* more$' || true
+}
+
+# Is <path> reported as dropped for <reason>? The reason may stand beside the path or on a line below it.
+pp_dropped_for() { # <output> <path> <oversize|unserved>
+    local region
+    region="$(printf '%s\n' "$1" | grep -A 12 -E '^Dropped \(' || true)"
+    pp_has_fixed "$region" "$2" && pp_has_fixed "$region" "$3"
+}
+
+pp_oversize_only() { # <output> <path> ; the path is dropped as oversize and not one byte of it was handed over
+    pp_dropped_for "$1" "$2" oversize && ! pp_diff_body "$PP_CAPTURE" | grep -qF -- "$2"
 }
 
 # A resolve-merge-base.sh that reports a fixed answer, so the cross-reference rows assert

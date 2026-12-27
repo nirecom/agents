@@ -283,8 +283,8 @@ st seed jcc
 st handover jcc jroot
 stage_u J-ONE
 RC=0
-( cd "${REPO:?}" && CODEX_REVIEW_MAX_PLAN_LINES=1 AGENTS_MAIN_ROOT="$ROOT" node "$ROOT/bin/assemble-test-review-input.js" --session jcc --worktree "$REPO" --output "$P/jcc-test-review.md" ) >/dev/null 2>&1 || RC=$?
-assert_eq "precondition: an input over the budget is exit 21" "21" "$RC"
+over_limit_assemble jcc "$P/jcc-test-review.md" || RC=$?
+assert_eq "precondition: an input over the character limit is exit 21" "21" "$RC"
 assert_contains "the downstream id sees the Dropped test" "path=tests/u.sh" "$(tr_dropped jcc)"
 assert_eq "the first id sees the same Dropped record" "$(tr_dropped jcc)" "$(tr_dropped jroot)"
 rt_input jcc

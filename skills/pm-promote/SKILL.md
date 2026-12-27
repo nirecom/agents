@@ -1,11 +1,12 @@
 ---
 name: pm-promote
-description: Make this PM session the PML2 of repos — the issue-title hook records the level and strips those repos from the PM that held them, leaving it a notice; this skill reports the result. Usage — /pm-promote [--repo <repo>]… | --all
+description: Make this PM session the PML2 of repos, stripping them from the PM that held them, and report the result. Usage — /pm-promote [--repo <repo>]… | --all
 user-invocable: true
 disable-model-invocation: true
 ---
 
-The UserPromptSubmit hook is the only writer of the PM state; this skill never writes it.
+Never write the PM state.
+The UserPromptSubmit hook is its only writer.
 
 ## Procedure
 
@@ -13,12 +14,10 @@ Follow the PML2 duties in `skills/_shared/pm-supervisor-duties/pml2-delta.md` `#
 
 ### PMP-1 — Read the hook result
 
-Read the `[pm-session] op=promote` context the hook added to this prompt; its `pml2_repos=` line is this PM's PML2 record and `stripped=` names each PM that lost a repo.
-When the hook refused the prompt (not a PM session, an ended one, an older generation, or malformed arguments), this skill does not run; the user sees the refusal reason.
-When the hook stopped part-way, report the PMs it names as already stripped and that the user types the same `/pm-promote` again to finish.
+Read the `[pm-session] op=promote` context in this prompt: `pml2_repos=` is this PM's PML2 record, `stripped=` names each PM that lost a repo.
 When no `[pm-session]` context is present, tell the user nothing was promoted and stop.
 
 ### PMP-2 — Report
 
-Report the PM name, the repos it is PML2 of now, and each stripped PM by PM name and PM id to the user in CONV_LANG.
+Report to the user in CONV_LANG the PM name, the repos it is PML2 of now, and each stripped PM by PM name and PM id.
 State that each stripped PM shows its notice at its next PM command or session start.

@@ -27,7 +27,7 @@ else
         cat > "$MOCK_BIN/codex" <<MOCK_EOF
 #!/usr/bin/env bash
 cat > "$CAPTURE"
-echo "ok"
+printf '%s\n' "## Concern Delta" "" "(none)"
 exit 0
 MOCK_EOF
         chmod +x "$MOCK_BIN/codex"
@@ -44,10 +44,10 @@ MOCK_EOF
     OUT_22="$(cd "$REPO_22" && PATH="$MOCK_BIN_PATH:$PATH" HOME="$TMPDIR_BASE" \
         run_with_timeout 60 bash "$CODEX_BIN" --base main --no-log 2>&1 || true)"
     if echo "$OUT_22" | grep -q "## Codex Review: PERFORMED" && \
-       [ -f "$CAPTURE" ] && grep -q "$SENTINEL_STAGED" "$CAPTURE"; then
-        pass "E22. fresh branch + staged → PERFORMED with staged diff forwarded"
+       [ -f "$CAPTURE" ] && grep -q "staged.txt" "$CAPTURE"; then
+        pass "E22. fresh branch + staged → PERFORMED with the staged file under review"
     else
-        fail "E22. expected PERFORMED+staged-sentinel; capture-exists=$([ -f "$CAPTURE" ] && echo y || echo n) out: $OUT_22"
+        fail "E22. expected PERFORMED+staged.txt; capture-exists=$([ -f "$CAPTURE" ] && echo y || echo n) out: $OUT_22"
     fi
 
     # 23. Fresh branch, no commits, no staged → SKIPPED mentioning empty
@@ -63,7 +63,7 @@ MOCK_EOF
     fi
 
     # 24. Branch has commits past base + also has staged → PERFORMED over the working tree vs
-    #     merge-base: committed AND staged-only sentinels both in the prompt, no EXCLUDED line
+    #     merge-base: committed AND staged-only files both named in the prompt, no EXCLUDED line
     REPO_24="$(setup_main_checkout "codex-repo-24")"
     git -C "$REPO_24" checkout -q -b feature-24
     echo "$SENTINEL_COMMIT line" > "$REPO_24/committed.txt"
@@ -78,11 +78,11 @@ MOCK_EOF
         run_with_timeout 60 bash "$CODEX_BIN" --base main --no-log 2>&1 || true)"
     if echo "$OUT_24" | grep -q "## Codex Review: PERFORMED" \
        && [ -f "$CAPTURE" ] \
-       && grep -q "$SENTINEL_COMMIT" "$CAPTURE" \
-       && grep -q "$SENTINEL_STAGED" "$CAPTURE" \
+       && grep -q "committed.txt" "$CAPTURE" \
+       && grep -q "staged-only.txt" "$CAPTURE" \
        && ! echo "$OUT_24" | grep -q "^## Codex Review Scope: EXCLUDED"; then
-        pass "E24. branch w/ commits + staged → PERFORMED with committed and staged sentinels, no EXCLUDED line"
+        pass "E24. branch w/ commits + staged → PERFORMED with committed and staged files under review, no EXCLUDED line"
     else
-        fail "E24. expected PERFORMED+commit-sentinel+staged-sentinel and no EXCLUDED line; capture-exists=$([ -f "$CAPTURE" ] && echo y || echo n) out: $OUT_24"
+        fail "E24. expected PERFORMED+committed.txt+staged-only.txt and no EXCLUDED line; capture-exists=$([ -f "$CAPTURE" ] && echo y || echo n) out: $OUT_24"
     fi
 fi

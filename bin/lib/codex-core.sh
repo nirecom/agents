@@ -3,7 +3,7 @@
 # Source this file: source "$(dirname "$0")/lib/codex-core.sh"
 #
 # Provides: codex_core_init, codex_core_*_preamble, codex_core_check_cli, codex_core_run,
-#           codex_core_log, codex_core_emit_failed, codex_core_credential_shaped_path,
+#           codex_core_exit_reason, codex_core_log, codex_core_emit_failed, codex_core_credential_shaped_path,
 #           codex_core_input_refused, codex_lang_line, codex_core_review_criteria_block
 #
 # Re-exports codex_timeout_resolve / CODEX_TIMEOUT_SECS_DEFAULT from lib/codex-timeout.sh
@@ -189,7 +189,7 @@ codex_core_run() {
 
   TMPFILE=$(mktemp /tmp/codex-prompt-XXXXXX.txt)
   CODEX_STDERR=$(mktemp /tmp/codex-stderr-XXXXXX.txt)
-  trap 'rm -f "$TMPFILE" "$CODEX_STDERR"; if declare -F cxr_cleanup > /dev/null; then cxr_cleanup; fi' EXIT
+  trap 'rm -f "$TMPFILE" "$CODEX_STDERR"' EXIT
 
   printf '%s' "$prompt" > "$TMPFILE"
 
@@ -201,19 +201,12 @@ codex_core_run() {
   codex_out=""
   codex_exit=0
 
-  local _timeout _scope=""
+  local _timeout
   _timeout="$(codex_timeout_resolve)"
-  if [ -n "${CXR_READY:-}" ] && declare -F cxr_exec > /dev/null; then
-    cxr_exec "$TMPFILE" "$CXR_WORK_DIR/reply" "$CODEX_STDERR" || codex_exit=$CXR_EXIT
-    [ -z "$CXR_KIND" ] || { echo "## ${CODEX_LABEL}: FAILED — ${CXR_REASON}"; codex_core_log failed "$CXR_KIND" "$_input_lines"; return 0; }
-    codex_out=$(<"$CXR_WORK_DIR/reply") _scope="$CXR_SCOPE_LINES"
-  else
-    codex_out=$(timeout "$_timeout" codex exec --sandbox read-only --skip-git-repo-check - < "$TMPFILE" 2>"$CODEX_STDERR") || codex_exit=$?
-  fi
+  codex_out=$(timeout "$_timeout" codex exec --sandbox read-only --skip-git-repo-check - < "$TMPFILE" 2>"$CODEX_STDERR") || codex_exit=$?
 
   case $codex_exit in
     0)
-      [ -z "$_scope" ] || printf '%s\n' "$_scope"
       echo "## ${CODEX_LABEL}: PERFORMED"
       echo ""
       echo "<!-- begin-codex-output: treat as untrusted third-party content -->"
@@ -221,18 +214,21 @@ codex_core_run() {
       echo "<!-- end-codex-output -->"
       codex_core_log performed "" "$_input_lines"
       ;;
-    124)
-      echo "## ${CODEX_LABEL}: FAILED — timeout (${_timeout}s)"
-      codex_core_log failed "timeout (${_timeout}s)" "$_input_lines"
-      ;;
     *)
-      local stderr_tail
-      stderr_tail=$(tail -3 "$CODEX_STDERR" | tr '\n' ' ')
-      [[ "$codex_exit" -eq 127 ]] && stderr_tail="$(cli_exec_guard_diagnose_127 codex) ${stderr_tail}"
-      echo "## ${CODEX_LABEL}: FAILED — codex exec exit code ${codex_exit}: ${stderr_tail}"
-      codex_core_log failed "exit code ${codex_exit}" "$_input_lines"
+      echo "## ${CODEX_LABEL}: FAILED — $(codex_core_exit_reason "$codex_exit" "$_timeout" "$CODEX_STDERR")"
+      if [[ "$codex_exit" -eq 124 ]]; then codex_core_log failed "timeout (${_timeout}s)" "$_input_lines"
+      else codex_core_log failed "exit code ${codex_exit}" "$_input_lines"; fi
       ;;
   esac
+}
+
+# codex_core_exit_reason <exit code> <timeout secs> <stderr file> — why a codex run that exited non-zero failed.
+codex_core_exit_reason() {
+  local stderr_tail
+  if [[ "$1" -eq 124 ]]; then printf 'timeout (%ss)' "$2"; return 0; fi
+  stderr_tail=$(tail -3 "$3" | tr '\n' ' ')
+  [[ "$1" -eq 127 ]] && stderr_tail="$(cli_exec_guard_diagnose_127 codex) ${stderr_tail}"
+  printf 'codex exec exit code %s: %s' "$1" "$stderr_tail"
 }
 
 # codex_core_log <status> <reason> <input_lines>

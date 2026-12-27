@@ -42,7 +42,7 @@ source "$AGENTS_ROOT/tests/lib/script-checkout-fixture.sh"
 cxf_own_codex
 # #2814: review-code-codex reads these from its own script checkout and fails closed without them,
 # so every copied checkout that must reach a PERFORMED review carries them too.
-RCC_REVIEW_CRITERIA_PATHS=(skills/_shared/review-criteria.md skills/_shared/severity.md)
+RCC_REVIEW_CRITERIA_PATHS=(skills/_shared/review-criteria.md skills/_shared/severity.md rules/prompt.md)
 
 # Built once (hooks disabled, one initial commit); each repo below is a copy of it.
 # shellcheck source=../../lib/fixture-template.sh

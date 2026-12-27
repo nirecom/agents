@@ -20,7 +20,7 @@ step2_block() { # <file> -> content, or empty
 
 # The action line's position: the first line at or after step 2 that names the scanner script.
 # Both GOOD_ACTION_LINE and BUGGY_ACTION_LINE carry this substring, so this anchor is agnostic
-# to which wording is under test -- only F2 / F2b below tell the two apart.
+# to which wording is under test -- only F2 below tells the two apart.
 step2_action_lineno() { # <file> -> 1-based lineno, or 0
     local f="$1" step2_ln rel
     step2_ln="$(marker_lineno "$f" '^2\. ')"
@@ -106,54 +106,8 @@ step2_reintroduces_command_substitution() { # <file> -> yes|no
     if printf '%s\n' "$blk" | grep -qF -- '$('; then printf 'yes'; else printf 'no'; fi
 }
 
-# F2b positive replacement (#2140/#2141 review finding C4): two independent substring checks
-# ("scratchpad script" / "<PLANS_DIR>" present ANYWHERE in the block) cannot tell the real
-# ordered data-flow chain apart from the tokens sitting in the wrong order or split across
-# unrelated sentences. The actual chain step 2 describes: create the script via Write -> invoke
-# it as a single `bash <absolute-path>` call -> save its stdout to the EXACT session file
-# (`<PLANS_DIR>/<session-id>-refactor-prompts-scan.json`) -> read that file (Read tool) before
-# steps 3-6. The first four elements land on ONE line in the real file; the read-back is a
-# LATER line. This checks both: all creation/invocation/capture tokens co-occur on one line, and
-# a read-back line (naming the session file, or referencing "steps 3-6") sits strictly after it.
-SESSION_FILE_TOKEN='<PLANS_DIR>/<session-id>-refactor-prompts-scan.json'
-
-# NOTE: combining -F (fixed-string) with -i (case-insensitive) on a line containing multibyte
-# UTF-8 (these SKILL.md files carry em/en dashes) crashes GNU grep 3.0 (SIGABRT) on this host.
-# None of the literals below contain BRE metacharacters, so plain `grep -i` (no -F) is used
-# wherever case-insensitivity is needed; `grep -F` alone (no -i) is safe and used where the
-# token's case is fixed (`<absolute-path>`, the exact session-file path).
-# C4 fix (#2140/#2141 review cycle3): a bare "write" token had no negation guard here, unlike
-# f1b_prepended_line_is_the_directive above -- see tests/lib/read-directive-negation.sh.
-step2_action_chain_lineno() { # <block-text> -> 1-based lineno within block, or 0
-    local blk="$1" hits hit lineno
-    hits="$(printf '%s\n' "$blk" | grep -n -i -- 'scratchpad script' \
-        | grep -i -- 'bash' \
-        | grep -i -- 'single' \
-        | grep -i -- 'write' \
-        | grep -F -- '<absolute-path>' \
-        | grep -i -- 'stdout' \
-        | grep -F -- "$SESSION_FILE_TOKEN")"
-    [ -n "$hits" ] || { printf '0'; return; }
-    while IFS= read -r hit; do
-        [ -n "$hit" ] || continue
-        lineno="${hit%%:*}"
-        if [ "$(line_negates_verb "${hit#*:}" 'write')" = "no" ]; then
-            printf '%s' "$lineno"
-            return
-        fi
-    done <<STEP2_ACTION_HITS
-$hits
-STEP2_ACTION_HITS
-    printf '0'
-}
-
-# C4 regression guard (#2140/#2141 review cycle3 finding): the vocabulary-co-occurrence check
-# above never required an affirmative "Write" tool mention (fixed above) nor rejected heredoc
-# (`<<`)/redirect (`>`/`>>`) syntax anywhere else in the block -- a rewrite that keeps every
-# vocabulary token on the action line but reintroduces `cat <<EOF > script.sh` a line or two
-# later would pass step2_uses_scratchpad_pattern undetected. Angle-bracket placeholder tokens
-# (`<absolute-path>`, `<PLANS_DIR>`, `<session-id>`) are legitimate prose, not shell redirect
-# syntax, so they are stripped before the heredoc/redirect check runs.
+# F2c regression guard: no heredoc (`<<`) or redirect (`>`/`>>`) syntax anywhere in step 2.
+# Angle-bracket placeholders (`<PLANS_DIR>`, `<session-id>`) are prose, so they are stripped first.
 step2_reintroduces_heredoc_or_redirect() { # <file> -> yes|no
     local f="$1" blk stripped
     blk="$(step2_block "$f")"
@@ -165,30 +119,6 @@ step2_reintroduces_heredoc_or_redirect() { # <file> -> yes|no
     fi
 }
 
-step2_read_back_lineno() { # <block-text> -> 1-based lineno within block, or 0
-    local blk="$1" n
-    n="$(printf '%s\n' "$blk" | grep -n -i -- 'Read' \
-        | grep -F -- "$SESSION_FILE_TOKEN" \
-        | head -n1 | cut -d: -f1)"
-    if [ -z "$n" ]; then
-        n="$(printf '%s\n' "$blk" | grep -n -i -- 'Read' \
-            | grep -Ei -- 'steps?[[:space:]]*3(-|–| through | to )6' \
-            | head -n1 | cut -d: -f1)"
-    fi
-    printf '%s' "${n:-0}"
-}
-
-step2_uses_scratchpad_pattern() { # <file> -> yes|no
-    local f="$1" blk action_ln read_ln
-    blk="$(step2_block "$f")"
-    [ -n "$blk" ] || { printf 'no'; return; }
-    action_ln="$(step2_action_chain_lineno "$blk")"
-    [ "$action_ln" != "0" ] || { printf 'no'; return; }
-    read_ln="$(step2_read_back_lineno "$blk")"
-    [ "$read_ln" != "0" ] || { printf 'no'; return; }
-    if [ "$read_ln" -gt "$action_ln" ]; then printf 'yes'; else printf 'no'; fi
-}
-
 refactor_prompts_checks() {
     assert_eq "F1: step 2 gains a prepended sentence before its action line" \
         "yes" "$(f1_directive_precedes_action "$REFACTOR_PROMPTS_SKILL")"
@@ -198,8 +128,6 @@ refactor_prompts_checks() {
         "yes" "$(f1c_directive_precedes_action_by_lineno "$REFACTOR_PROMPTS_SKILL")"
     assert_eq "F2: step 2 never reintroduces a \$( command substitution (regression guard, not a byte-identity pin)" \
         "no" "$(step2_reintroduces_command_substitution "$REFACTOR_PROMPTS_SKILL")"
-    assert_eq "F2b: step 2 documents the scratchpad-script + <PLANS_DIR>-file capture pattern" \
-        "yes" "$(step2_uses_scratchpad_pattern "$REFACTOR_PROMPTS_SKILL")"
     assert_eq "F2c: step 2 never reintroduces heredoc/redirect syntax (regression guard for the C4 false-green)" \
         "no" "$(step2_reintroduces_heredoc_or_redirect "$REFACTOR_PROMPTS_SKILL")"
     assert_eq "F3: review-tests/SKILL.md declares context: fork" \

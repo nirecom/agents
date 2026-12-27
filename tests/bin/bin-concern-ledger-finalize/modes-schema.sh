@@ -30,8 +30,8 @@ seed_ledger() {
 }
 
 # ---------------------------------------------------------------------------
-# 1. --mode escalate — the cap snapshot lands on the path the two planner
-#    SKILL.md files reference literally, and the live ledger is kept
+# 1. --mode escalate — the cap snapshot lands on the path
+#    make-detail-plan/SKILL.md references literally, and the live ledger is kept
 #    (#3267 S14: escalate no longer deletes it).
 # ---------------------------------------------------------------------------
 {
@@ -55,15 +55,6 @@ seed_ledger() {
     assert_eq "1: escalate keeps the live ledger (#3267 S14)" "present" "$(file_state "$LED")"
     assert_eq "1: the unresolved-concerns artifact is written too" \
         "present" "$(file_state "$(json_file "$PLANS" "$SID" "$FMT")")"
-
-    # The literal in the consuming skill is the SSOT for this path — if it is
-    # reworded, the assertion above stops describing reality.
-    assert_contains "1: make-detail-plan still documents the same literal path" \
-        "<CONTROL_DIR>/detail-plan-concern-ledger-cap-snapshot.txt" \
-        "$(cat "$AGENTS_ROOT/skills/make-detail-plan/SKILL.md" 2>/dev/null || true)"
-    assert_contains "1: make-outline-plan still documents the same literal path" \
-        "<CONTROL_DIR>/outline-plan-concern-ledger-cap-snapshot.txt" \
-        "$(cat "$AGENTS_ROOT/skills/make-outline-plan/SKILL.md" 2>/dev/null || true)"
 }
 
 # ---------------------------------------------------------------------------

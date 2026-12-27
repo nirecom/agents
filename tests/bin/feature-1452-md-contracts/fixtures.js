@@ -57,4 +57,20 @@ function makeFixtures(tmpRoot, gitInit) {
 // The spelling a mock prompt uses; kept apart from the path so no line here reads as a real join.
 const ROOT_REF = "$AGENTS_MAIN_ROOT";
 
-module.exports = { makeFixtures, ROOT_REF };
+// The two dispatch-line forms of the dispatch-line-not-copied check, as the hook spells them.
+const DISPATCH_TAIL = "end with `Command-form deviations` counting every blocked or rejected command (or `0`), unless your reply format is fixed.";
+const DISPATCH = {
+  read: `Read \`{RULE_PATH}\` before Bash or file writes; ${DISPATCH_TAIL}`,
+  loaded: `Follow \`{RULE_PATH}\` (already loaded); ${DISPATCH_TAIL}`,
+};
+// inRule(template) — the template as the rule file spells it, with its slot filled.
+const inRule = (template) => template.split("{RULE_PATH}").join("<AGENTS_MAIN_ROOT>/rules/shell-commands.md");
+const dispatchRule = (...templates) => ({ "rules/shell-commands.md": `# Rule\n\n${templates.map(inRule).join("\n\n")}\n` });
+const DISPATCH_MARKER = "counting every blocked or rejected command";
+// The hook fails when it is loaded: the check reads the data file and runs no hook code.
+const dispatchHook = ({ read, loaded, marker = DISPATCH_MARKER }) => ({
+  "hooks/subagent-dispatch-prompt.js": 'throw new Error("the check ran the hook");\n',
+  "hooks/lib/dispatch-line-templates.json": JSON.stringify({ CANONICAL_TEMPLATE: read, LOADED_TEMPLATE: loaded, MARKER: marker }),
+});
+
+module.exports = { makeFixtures, ROOT_REF, DISPATCH, DISPATCH_MARKER, inRule, dispatchRule, dispatchHook };

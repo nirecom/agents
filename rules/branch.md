@@ -6,15 +6,9 @@ paths:
 
 # Feature Branch Operations
 
-When `ENFORCE_WORKTREE=on` (default): always work from a **linked worktree** on a feature branch.
-The `enforce-worktree` (PreToolUse) and `pre-commit` hooks block edits and commits from the
-main worktree and on the default branch.
-
-For parallel sessions, use `/worktree-start` to create the worktree — see `worktree.md`.
-
-> **Note:** `ENFORCE_WORKTREE=on` makes `hooks/enforce-worktree.js` block all writes from the **main worktree** regardless of
-> which branch is checked out there. A feature branch alone does not satisfy the guard —
-> you must work from a **linked worktree** (via `/worktree-start`) or set `ENFORCE_WORKTREE=off`.
+When `ENFORCE_WORKTREE=on` (default), work only from a **linked worktree** on a feature branch.
+A feature branch in the main worktree is still blocked.
+Create the worktree with `/worktree-start` — see `worktree.md`.
 
 ## How to Start
 
@@ -24,24 +18,24 @@ Branch names must be ASCII (`[a-zA-Z0-9]` + `-`, `_`, `/`).
 
 ## How to Finish
 
-- **PR flow (standard):** push → `gh pr create` → merge via `/commit-push` or `/worktree-end`.
-
-No dedicated `branch-start` / `branch-end` skills — `/commit-push` and `/worktree-end` are sufficient.
+Push → `gh pr create` → merge via `/commit-push` or `/worktree-end`.
 
 ## When `ENFORCE_WORKTREE=off` (opt-out)
 
-For genuinely trivial changes (one-line typo, lockfile-only update), set
-`ENFORCE_WORKTREE=off` in `.env` to disable the guard. Then the table below
-applies for the branch-vs-main decision. Re-enable after.
+For genuinely trivial changes (one-line typo, lockfile-only update), set `ENFORCE_WORKTREE=off` in `.env`.
+Re-enable it afterwards.
 
-| Scene | Reason |
-|---|---|
-| Multi-commit change meant to land as a single unit | Can be reviewed or reverted atomically |
-| Keeping main green (CI / build) while work is in progress | Intermediate states never touch main |
-| High-risk changes (refactors, dependency upgrades, build config, installer changes) | main stays at a known-good state |
-| Experimental work that may be abandoned mid-way | Branch can simply be deleted |
-| Collaborative work requiring pre-merge review | Standard PR review flow |
+While off, still use a branch for:
 
-**Not a fit (off-mode):** single-commit typo / doc fixes, small already-verified config tweaks,
-trivial dependency additions (lock-file-only update), investigation commits under 30 minutes.
-Work directly on main for these (with `ENFORCE_WORKTREE=off`).
+- a multi-commit change meant to land as a single unit
+- work in progress that would break main's CI or build
+- high-risk changes (refactors, dependency upgrades, build config, installer changes)
+- experimental work that may be abandoned
+- collaborative work requiring pre-merge review
+
+While off, work directly on main for:
+
+- single-commit typo or doc fixes
+- small already-verified config tweaks
+- lockfile-only dependency additions
+- investigation commits under 30 minutes

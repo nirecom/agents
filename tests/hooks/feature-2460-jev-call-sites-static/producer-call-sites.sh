@@ -9,13 +9,21 @@
 d2460ps_mop_file() { echo "$SCRIPT_CHECKOUT_ROOT/skills/make-outline-plan/SKILL.md"; }
 d2460ps_cos_file() { echo "$SCRIPT_CHECKOUT_ROOT/skills/_shared/complexity-and-outline-skip.md"; }
 
+# The first line of $1 (text) matching $2 plus the lines indented deeper than it.
+d2460ps_item_block() {
+    printf '%s\n' "$1" | RE="$2" awk '
+        !on && $0 ~ ENVIRON["RE"] { on = 1; match($0, /^[[:space:]]*/); depth = RLENGTH; print; next }
+        on { match($0, /^[[:space:]]*/); if (RLENGTH <= depth || !/[^[:space:]]/) exit; print }
+    '
+}
+
 # MOP-1d is item `d.` of MOP-1 (or a line naming MOP-1d once it is relabelled).
 d2460ps_mop1d() {
-    local f own item
+    local f sec
     f=$(d2460ps_mop_file)
-    own=$(d2099_raw_section "$f" MOP-1d | grep -m1 '[^[:space:]]')
-    item=$(d2099_raw_section "$f" MOP-1 | grep -m1 -E '^[[:space:]]*d\.|MOP-1d')
-    printf '%s\n' "${own:-$item}"
+    sec=$(d2099_raw_section "$f" MOP-1d)
+    [ -n "$sec" ] || sec=$(d2099_raw_section "$f" MOP-1)
+    d2460ps_item_block "$sec" '^[[:space:]]*d[.]|MOP-1d'
 }
 
 # PO-10..PO-14: the outline stage's three call sites of the shared judge.
@@ -23,9 +31,8 @@ d2460ps_outline_call_sites() {
     local mop d1 m2 c1 jj_ln adv_ln
     mop=$(d2460ps_mop_file)
     d1=$(d2460ps_mop1d)
-    assert_eq "PO-10 MOP-1d runs the shared procedure (point=outline-skip, stage=outline)" "yes" \
-        "$(d2099_jj_ref_state "$d1" outline-skip outline)"
-    assert_contains "PO-10a ... and goes to Completion when SKIP=true" "SKIP=true" "$d1"
+    assert_eq "PO-10a MOP-1d goes to Completion when SKIP=true" "yes" \
+        "$(printf '%s\n' "$d1" | grep -F 'SKIP=true' | grep -qF 'Completion' && echo yes || echo no)"
     assert_eq "PO-10b ... with no zero-signal script and no direct skip record" "no no" \
         "$(printf '%s' "$d1" | grep -qF check-outline-skip.sh && echo yes || echo no) $(printf '%s' "$d1" | grep -qF record-skip-judgment && echo yes || echo no)"
 
@@ -94,10 +101,10 @@ case_end
 # skip against the intent (point=detail-skip, stage=complexity); the SKIP=false branch is untouched.
 case_begin "cos3-outline-skip-runs-complexity-detail-skip" "skills/_shared/complexity-and-outline-skip.md"
 D2460PS_S3="$(d2099_raw_section "$(d2460ps_cos_file)" COS-3)"
-D2460PS_S3_TRUE="$(printf '%s\n' "$D2460PS_S3" | grep -F 'SKIP=true')"
-assert_eq "PO-24 COS-3 has a SKIP=true line (precondition)" "yes" "$([ -n "$D2460PS_S3_TRUE" ] && echo yes || echo no)"
-assert_eq "PO-24a ... which runs the shared procedure with point=detail-skip stage=complexity" "yes" \
-    "$(d2099_jj_ref_state "$D2460PS_S3_TRUE" detail-skip complexity)"
-assert_eq "PO-24b ... and the SKIP=false line does not run the detail-skip judge" "no" \
-    "$(d2099_jj_ref_state "$(printf '%s\n' "$D2460PS_S3" | grep -F 'SKIP=false')" detail-skip complexity)"
+D2460PS_S3_TRUE="$(d2460ps_item_block "$D2460PS_S3" 'SKIP=true')"
+D2460PS_S3_FALSE="$(d2460ps_item_block "$D2460PS_S3" 'SKIP=false')"
+assert_eq "PO-24 COS-3 has a SKIP=true and a SKIP=false item (precondition)" "yes" \
+    "$([ -n "$D2460PS_S3_TRUE" ] && [ -n "$D2460PS_S3_FALSE" ] && echo yes || echo no)"
+assert_eq "PO-24b ... and the SKIP=false item does not run the detail-skip judge" "no" \
+    "$(d2099_jj_ref_state "$D2460PS_S3_FALSE" detail-skip complexity)"
 case_end

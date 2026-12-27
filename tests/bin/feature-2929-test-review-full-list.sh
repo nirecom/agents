@@ -2,8 +2,8 @@
 # Tests: bin/run-codex-review-loop, bin/lib/codex-review-loop/baseline-pass.sh, bin/lib/codex-review-loop/prestaged-path-pass.sh
 # Tags: TL2, scope:issue-specific, issue-2929, review-baseline, codex-review-loop, test-review, mcp-fs, full-review
 #
-# #2929 Step 19-7: a full test review sends the list of the tests, and only a test the reviewer really read
-# counts as reviewed. The real assemble, loop, review-plan-codex and MCP file server run from a throwaway
+# #2929 Step 19-7, #3337: a test review sends the list of the tests, and only a test whose diff the reviewer
+# really read counts as reviewed. The real assemble, loop, review-plan-codex and MCP file server run from a throwaway
 # checkout; the fake codex starts the server of its own command line and reads the files a case names.
 # TL3 gap: no real codex decides what to read, and no real reviewer agent writes the UNREVIEWED: lines.
 set -uo pipefail
@@ -62,6 +62,7 @@ blob() { git -C "${REPO:?}" rev-parse ":$1"; }
 dropped() {
     ( cd "${REPO:?}" && AGENTS_MAIN_ROOT="$ROOT" node "$ROOT/bin/review-baseline" dropped-show --session "$1" --format test-review --repo "$REPO" ) 2>&1 | tr -d '\r' | tr '\n' ' ' | sed 's/ $//'
 }
+must_read() { ( cd "${REPO:?}" && AGENTS_MAIN_ROOT="$ROOT" node "$ROOT/bin/review-baseline" must-read-show --session "$1" --format test-review --repo "$REPO" ) 2>&1 | tr -d '\r' | tr '\n' ' ' | sed 's/ $//'; }
 # note — the lines of the last run that name what was not reviewed.
 note() { printf '%s\n%s\n' "$L_OUT" "$L_ERR" | grep 'REVIEW_LOOP_NOTE:'; }
 # exit_of <sid> — [applicable, reason] of the accept exit of review_tests, as if the step had ended.
@@ -82,7 +83,7 @@ trin fl1
 assert_eq "precondition: the assemble writes the input" "0" "$A_RC"
 assert_contains "the full input names a test" "tests/b.sh" "$IN"
 assert_not_contains "the full input carries no test body" "$A_BODY" "$IN"
-export CXF_MCP="real=tests/a.sh real=tests/t.sh"
+export CXF_MCP="diff-real=tests/a.sh diff-real=tests/t.sh"
 trloop fl1 3
 assert_eq "precondition: one review ran" "1" "$(cxf_calls "$CX")"
 assert_eq "precondition: the reviewer started the file server for each read" "2" "$(starts)"
@@ -96,15 +97,15 @@ assert_eq "the version lacks the test that was not read" "" "$(tr_ref fl1 tests/
 assert_eq "no accept while the next run can send them" '[false,"dropped-resend"]' "$(exit_of fl1)"
 # No manifest exists yet: the completion sentinel writes it, and that comes after this second run.
 trin fl1
-assert_contains "the next input carries the body of the unread test" "$B_BODY" "$IN"
-assert_not_contains "the next input does not repeat the reviewed test" "$A_BODY" "$IN"
+assert_eq "the next input lists the unread test alone as one to read" "must_read=tests/b.sh" "$(must_read fl1)"
+assert_not_contains "the next input carries no test body" "$B_BODY" "$IN"
 assert_contains "the next input names the refused file" "tests/x.pem" "$IN"
 assert_not_contains "the next input keeps the refused body out" "$X_BODY" "$IN"
 unset CXF_MCP
 trloop fl1 3
 assert_eq "the second run is reviewed too" "2" "$(cxf_calls "$CX")"
 assert_eq "the round after an approval is the extra one" "extra-delta" "$(row fl1 test-review -1 scope)"
-assert_eq "the version now holds the test sent as text" "$(blob tests/b.sh)" "$(tr_ref fl1 tests/b.sh)"
+assert_eq "the version now holds the test read in the second run" "$(blob tests/b.sh)" "$(tr_ref fl1 tests/b.sh)"
 assert_eq "only the refused file is left" "state=pending path=tests/x.pem" "$(dropped fl1)"
 assert_eq "with every round used, the refused file can be accepted" '[true,"dropped-pending"]' "$(exit_of fl1)"
 case_end
@@ -118,16 +119,16 @@ unread_round() {
     assert_eq "$what: precondition: one review ran" "1" "$(cxf_calls "$CX")"
     assert_eq "$what: precondition: the file server ran" "$reads" "$(starts)"
     assert_eq "$what: the loop hands over to the fallback" "3" "$L_RC"
-    assert_contains "$what: the status names the reason" "FAILED — $reason" "$L_OUT"
+    assert_contains "$what: the status names the failed group" "## Codex Review: FAILED — group 1/1: $reason" "$L_OUT"
     assert_eq "$what: no round is recorded" "0" "$(rows "$sid" test-review)"
     assert_eq "$what: no version is recorded" "" "$(tr_ref "$sid")"
     assert_eq "$what: nothing is marked as left over" "state=none" "$(dropped "$sid")"
 }
 fresh fl2
-export CXF_MCP="real=README.md"
-unread_round fl2 "only a file outside the list was read" MCP-READ-NONE 1
+export CXF_MCP="diff-none real=README.md"
+unread_round fl2 "only a file outside the list was read" "no assigned diff was read" 1
 fresh fl3
-export CXF_MCP="real=tests/a.sh real=tests/b.sh real=tests/t.sh" CXF_READ_LOG=removed
+export CXF_MCP="diff-real=tests/a.sh diff-real=tests/b.sh diff-real=tests/t.sh" CXF_READ_LOG=removed
 unread_round fl3 "the read record is gone" MCP-OUTCOME-UNKNOWN 3
 case_end
 
@@ -162,7 +163,7 @@ exit_seen() { printf '%s %s %s' "$(rows "$1" test-review)" "$(dropped "$1")" "$(
 assert_eq "a refused file, last round used" '1 state=pending path=tests/x.pem [true,"dropped-pending"]' "$(exit_seen fl4)"
 git -C "${REPO:?}" rm -qf tests/x.pem
 fresh fl6
-export CXF_REPLY="$REVISE"$'\nUNREVIEWED: tests/a.sh' CXF_MCP="real=tests/a.sh real=tests/t.sh"
+export CXF_REPLY="$REVISE"$'\nUNREVIEWED: tests/a.sh' CXF_MCP="diff=tests/a.sh diff=tests/t.sh"
 trin fl6
 trloop fl6 1
 assert_eq "precondition: one review ran" "1" "$(cxf_calls "$CX")"

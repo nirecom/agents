@@ -66,6 +66,8 @@ cxf_unusable() {
     ck_has "precondition: the records compared below hold the Dropped record" "review-dropped.json" "$before"
     while IFS='|' read -r kind mcp mode rc reply models calls; do
         cxf_reset "$CXF_LOG_DIR"
+        # A usable answer of the format, so only the row's own fault makes the review unusable.
+        [ "$fmt:$reply" != security-code:APPROVED ] || reply="(none)"
         export CXF_MCP="$mcp" CXF_STDERR="$mode" CXF_RC="$rc" CXF_REPLY="$reply" CXF_MODELS="$models"
         cxf_loop "$fmt" "$sid"
         ck "$kind: reviews codex was asked for" "$calls" "$(cxf_calls "$CXF_LOG_DIR")"

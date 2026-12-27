@@ -49,8 +49,9 @@ function failureReason(lines, from) {
   return "";
 }
 
-const isRecord = (r) => Boolean(r) && typeof r.path === "string"
-  && (r.kind === "served" || (r.kind === "unserved" && typeof r.scope === "string" && typeof r.reason === "string"));
+const KINDS = ["served", "unserved"];
+const isRecord = (r) => typeof r.path === "string"
+  && (r.kind === "served" || (typeof r.scope === "string" && typeof r.reason === "string"));
 
 function parseReadLog(text) {
   if (typeof text !== "string") return null;
@@ -59,6 +60,8 @@ function parseReadLog(text) {
     if (line === "") continue;
     let record;
     try { record = JSON.parse(line); } catch { return null; }
+    if (!record || typeof record.kind !== "string") return null;
+    if (!KINDS.includes(record.kind)) continue;
     if (!isRecord(record)) return null;
     records.push(record);
   }

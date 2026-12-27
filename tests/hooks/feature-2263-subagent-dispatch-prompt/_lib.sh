@@ -19,11 +19,15 @@ HOOK_N="$(np "$HOOK_JS")"
 REPO_N="$(np "$SCRIPT_CHECKOUT_ROOT")"
 RULES_FILE="$SCRIPT_CHECKOUT_ROOT/rules/shell-commands.md"
 
-# The canonical line, split at its rule-path slot; the SSOT is the rule's own line, which
-# line-sync.sh compares against this split and against the hook's output.
+# The two forms of the canonical line (Read / already loaded, #3337), each split at its rule-path
+# slot. The rule's lines and the hook's templates are compared by the dispatch-line-not-copied check.
+SDP_TAIL='; end with `Command-form deviations` counting every blocked or rejected command (or `0`), unless your reply format is fixed.'
 CANON_PRE='Read `'
-CANON_POST='` before the first Bash command and before writing a file, follow its Subagent Dispatch Prompts section, and end the final report with a `Command-form deviations` section counting every blocked or rejected command (write `0` when none) unless your own output contract fixes the exact shape of your reply.'
+CANON_POST='` before Bash or file writes'"$SDP_TAIL"
+LOADED_PRE='Follow `'
+LOADED_POST='` (already loaded)'"$SDP_TAIL"
 export SDP_CANON_PRE="$CANON_PRE" SDP_CANON_POST="$CANON_POST" SDP_RULE_PATH="$REPO_N/rules/shell-commands.md"
+export SDP_LOADED_PRE="$LOADED_PRE" SDP_LOADED_POST="$LOADED_POST"
 
 check() { if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi; }
 
@@ -35,7 +39,7 @@ finish() {
 PROBE_N=0
 # sdp_probe <check-expr> <input-expr> [opts-expr]
 # Evaluates decide(<input>, <opts>) in-process and prints <check-expr>. In scope for every
-# expression: canon (the line carrying THIS checkout's absolute rule path), canonFor(path),
+# expression: canon (the Read form carrying THIS checkout's absolute rule path), canonFor(path),
 # env (process.env). In <check-expr> also: out (decide's return), inp, P (updatedInput.prompt).
 # Expressions travel through files, so Git Bash never rewrites a path-looking argument.
 sdp_probe() {
@@ -81,4 +85,7 @@ sdp_main() {
 # Expression shorthands shared by the fragments.
 # shellcheck disable=SC2016  # JS source, not shell expansion.
 APPENDED_ONCE='typeof P === "string" && P.split(/\r?\n/).filter((l) => l.trim() === canon).length === 1'
+# For a real agent type, whose form depends on the shipped declaration.
+# shellcheck disable=SC2016  # JS source, not shell expansion.
+APPENDED_EITHER_ONCE='typeof P === "string" && P.split(/\r?\n/).filter((l) => l.trim() === canon || l.trim() === env.SDP_LOADED_PRE + env.SDP_RULE_PATH + env.SDP_LOADED_POST).length === 1'
 PASSTHROUGH='JSON.stringify(out)'

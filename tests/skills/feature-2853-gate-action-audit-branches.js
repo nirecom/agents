@@ -1,9 +1,9 @@
 "use strict";
 // tests/skills/feature-2853-gate-action-audit-branches.js
-// Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/_shared/confirm-plan.md, bin/workflow/lib/next-step/gate-mode.js, docs/glossary/internal.md
+// Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, bin/workflow/lib/next-step/gate-mode.js
 // Tags: scope:issue-specific, TL1, pre-confirm-audit, next-step-gate, confirm-gate, test-lang-exception:text-only, issue-3183
-// #2853: the plan-stage gate gains audit-wait / audit-block; the places that state the GATE_ACTION
-// vocabulary (gate-mode.js, CPA-3, the two planner skills, the glossary) name the same values.
+// #2853: the plan-stage gate gains audit-wait / audit-block; gate-mode.js and the two planner skills
+// name them. CPA-3 and the glossary are matched to gate-mode.js by bin/check-md-contracts (gate-actions).
 // TL3 gap: text-only; whether a live model takes these branches needs a real Claude Code session.
 
 const { caseBegin, caseEnd } = require("../lib/harness");
@@ -35,8 +35,6 @@ function skillNamesBoth(rel) {
   for (const v of NEW) check(`(a) ${rel} mentions ${v}`, text.includes(v), "absent");
 }
 
-const cpa3 = () => { const m = /\*\*CPA-3[\s\S]*?(?=\n## |$)/.exec(read("skills/_shared/confirm-plan.md")); return m ? m[0] : ""; };
-
 // The vocabulary gate-mode.js can print: the keys of its HINTS table.
 function gateVocabulary() {
   const m = /const HINTS = \{([\s\S]*?)\n\};/.exec(read("bin/workflow/lib/next-step/gate-mode.js"));
@@ -54,14 +52,6 @@ caseBegin("(a) make-detail-plan names both audit branches", "skills/make-detail-
 test("(a) make-detail-plan names both audit branches", checked(() => skillNamesBoth("skills/make-detail-plan/SKILL.md")));
 caseEnd();
 
-caseBegin("(b) CPA-3 defines audit-wait and audit-block", "skills/_shared/confirm-plan.md");
-test("(b) CPA-3 defines audit-wait and audit-block", checked(() => {
-  const sec = cpa3();
-  check("(b) CPA-3 section found", sec.length > 0, "no CPA-3");
-  for (const v of NEW) check(`(b) CPA-3 has a branch bullet for ${v}`, new RegExp("^- `" + v + "`", "m").test(sec), "no bullet");
-}));
-caseEnd();
-
 caseBegin("(c) gate-mode.js vocabulary includes the audit values", "bin/workflow/lib/next-step/gate-mode.js");
 test("(c) gate-mode.js vocabulary includes the audit values", checked(() => {
   const vocab = gateVocabulary();
@@ -69,45 +59,5 @@ test("(c) gate-mode.js vocabulary includes the audit values", checked(() => {
   for (const v of NEW) check(`(c) gate-mode.js HINTS has ${v}`, vocab.includes(v), JSON.stringify(vocab));
   const header = read("bin/workflow/lib/next-step/gate-mode.js").split("\n").slice(0, 8).join(" ");
   for (const v of vocab) check(`(c) gate-mode.js header comment lists ${v}`, header.includes(v), header);
-}));
-caseEnd();
-
-caseBegin("(c) glossary GATE_ACTION definition matches gate-mode.js", "docs/glossary/internal.md");
-test("(c) glossary GATE_ACTION definition matches gate-mode.js", checked(() => {
-  const vocab = gateVocabulary();
-  const def = read("docs/glossary/internal.md").split("\n").find((l) => l.includes("closed-vocabulary confirm gate verdict")) || "";
-  check("(c) glossary definition line found", def.length > 0, "missing");
-  const listed = [...def.matchAll(/`([a-z-]+)`/g)].map((x) => x[1]).sort();
-  check("(c) glossary lists exactly the gate-mode.js vocabulary", JSON.stringify(listed) === JSON.stringify(vocab), `glossary=${JSON.stringify(listed)} gate=${JSON.stringify(vocab)}`);
-}));
-caseEnd();
-
-caseBegin("(c) CPA-3 branch bullets match gate-mode.js", "skills/_shared/confirm-plan.md");
-test("(c) CPA-3 branch bullets match gate-mode.js", checked(() => {
-  const vocab = gateVocabulary();
-  const bullets = [...cpa3().matchAll(/^- `([a-z-]+)`/gm)].map((x) => x[1]).sort();
-  check("(c) CPA-3 has one branch bullet per gate value", JSON.stringify(bullets) === JSON.stringify(vocab), `cpa3=${JSON.stringify(bullets)} gate=${JSON.stringify(vocab)}`);
-}));
-caseEnd();
-
-// auditBlockSubBullets() -> the indented lines under CPA-3's `audit-block` bullet, up to the next top-level line.
-function auditBlockSubBullets() {
-  const lines = cpa3().split(/\r?\n/);
-  const i = lines.findIndex((l) => l.startsWith("- `audit-block`"));
-  if (i < 0) return [];
-  const out = [];
-  for (const l of lines.slice(i + 1)) { if (!/^\s+\S/.test(l)) break; out.push(l); }
-  return out;
-}
-
-// #3183: the user only decides; the main conversation runs the acceptance and the dialog Allow records it.
-const ACCEPTANCE_ORDER = /only after the user replies that they accept[^\n]*run that command via Bash from the main conversation[^\n]*the user's Allow in the permission dialog[^\n]*records the acceptance[^\n]*rerun `--gate`/;
-caseBegin("cpa3-acceptance-run-by-main-conversation", "skills/_shared/confirm-plan.md");
-test("cpa3-acceptance-run-by-main-conversation", checked(() => {
-  check("(d) CPA-3 section found", cpa3().length > 0, "no CPA-3");
-  const acc = auditBlockSubBullets().find((l) => /^\s+- Acceptance\b/.test(l)) || "";
-  check("(d) audit-block has an Acceptance sub-bullet", acc.length > 0, JSON.stringify(auditBlockSubBullets()));
-  check("(d) Acceptance: the user accepts, the main conversation runs it via Bash, the dialog Allow records it, then --gate reruns",
-    ACCEPTANCE_ORDER.test(acc), acc);
 }));
 caseEnd();

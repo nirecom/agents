@@ -2,10 +2,14 @@
 // mcp-events.js <argv-file> — plays the events of $CXF_MCP for the fake codex: prints the block codex writes for
 // each MCP call and keeps the read record a real server would have kept, in the file the recorded command
 // line hands to the server. An event is `name` or `name=<path relative to the repo root>`.
+// A reviewer that is handed a review manifest also reads every diff of its group (`diff-ok`), unless its
+// events name what it does with them; those events are in review-input-events.js. $CXF_MCP_<n> replaces
+// $CXF_MCP for the n-th review.
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { parse, serverOf } = require("./argv");
+const { reviewInput } = require("./review-input-events");
 const { callServer } = require("./serve");
 
 // The one place that knows how a line of the read record is written.
@@ -55,9 +59,18 @@ const EVENTS = {
     if (answer.result) completed("read_file");
     else failed("read_file", `Mcp error: ${answer.error.code}: ${answer.error.message}`);
   },
+  // The author edits a file while the review runs; a record line of a kind no reader knows.
+  edit: (rel) => fs.appendFileSync(path.join(root, rel), "edited during the review\n"),
+  "unknown-record": () => record({ kind: "served-by-a-later-version", path: "x" }),
 };
 
-for (const event of (process.env.CXF_MCP || "").split(/\s+/).filter(Boolean)) {
+const input = reviewInput({ server, record, completed, failed });
+Object.assign(EVENTS, input ? input.events : {});
+const nth = process.env[`CXF_MCP_${process.env.CXF_CALL || (input ? input.group : 1)}`];
+const events = (nth === undefined ? process.env.CXF_MCP || "" : nth).split(/\s+/).filter(Boolean);
+if (input && !events.some((e) => e.startsWith("diff"))) events.unshift("diff-ok");
+
+for (const event of events) {
   const [name, rel] = event.split(/=(.*)/s);
   if (!EVENTS[name]) throw new Error(`unknown CXF_MCP event: ${event}`);
   EVENTS[name](rel);

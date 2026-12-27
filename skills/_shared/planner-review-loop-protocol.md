@@ -1,9 +1,8 @@
 ## Risk-Signal File
 
-Outline and detail planners only: when ANY of the following conditions apply, run `node "$AGENTS_MAIN_ROOT/bin/record-risk-signal" --session <session-id> --planner <PLANNER_TYPE> --reason "<one line>"`. Do NOT include any text in the plan draft itself:
+Outline and detail planners only: when any condition below holds, run `node "$AGENTS_MAIN_ROOT/bin/record-risk-signal" --session <session-id> --planner <PLANNER_TYPE> --reason "<one line>"`.
+Keep the reason one short line with no marker or prefix, and write nothing about it in the plan draft.
 
-1. The requirements in intent.md cannot be achieved by this plan (scope conflict or missing information).
-2. The reviewer keeps raising the same concern without referencing source files (non-convergence risk).
-3. An unresolved security concern exists (credential exposure, unsafe input handling, privilege escalation, etc.).
-
-`--reason`: one short line only (no markers, no prefix). If none of the conditions apply, do not run it.
+- This plan cannot achieve the requirements in intent.md (scope conflict or missing information).
+- The reviewer keeps raising the same concern without referencing source files.
+- An unresolved security concern exists.

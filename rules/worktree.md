@@ -6,29 +6,18 @@ paths:
 
 # Worktree Operations
 
-When starting or ending a worktree operation, always use the following skills —
-do not call `git worktree add` / `git worktree remove` directly:
-
-- Start: `/worktree-start`
-- End (merge + cleanup): `/worktree-end`
-
-With `ENFORCE_WORKTREE=on` (default): the main worktree is reserved for merge/pull only.
-All writes must happen from a linked worktree. Use `/worktree-start` to create one.
-With `ENFORCE_WORKTREE=off`: direct main work is allowed (trivial changes only).
-Set this in agents config (`.env`) when the isolation cost exceeds the benefit.
-To lift enforcement for one session instead of globally, run `/enforce-workflow-off`.
-
-When the main worktree branch has diverged from its remote (ahead AND behind), recover per `rules/ops.md` "Diverged Main Worktree Recovery".
-
-See `branch.md` for branch naming and the standard branch flow.
-See `docs/parallel-sessions.md` for the full lifecycle guide.
+- Start a worktree with `/worktree-start` and end it (merge + cleanup) with `/worktree-end`.
+- Never call `git worktree add` / `git worktree remove` directly.
+- With `ENFORCE_WORKTREE=on` (default), use the main worktree for merge/pull only; write from a linked worktree.
+- With `ENFORCE_WORKTREE=off` in agents config (`.env`), direct main work is allowed for trivial changes only; set it when the isolation cost exceeds the benefit.
+- To lift enforcement for one session, run `/enforce-workflow-off`.
+- When the main worktree branch is ahead of AND behind its remote, recover per `rules/ops.md` "Diverged Main Worktree Recovery".
+- Branch naming and flow: `rules/branch.md`. Full lifecycle: `docs/parallel-sessions.md`.
 
 ## Standard Path
 
-Worktrees follow a two-level layout: `<base>/<task-name>/<repo-name>`.
+Layout: `<base>/<task-name>/<repo-name>`.
 
-- **base**: unset `WORKTREE_BASE_DIR` → each repo's own `<repo>/.claude/worktrees`; set it in agents config (`.env`) for one base shared by every repo. `bin/worktree-base` owns the resolution — never rebuild the path by hand.
-- **task-name**: short identifier for the work (`[a-zA-Z0-9][a-zA-Z0-9_-]*`), shared across repos.
-- **repo-name**: the repository name (e.g. `agents`, `dotfiles`).
-
-Example: a task `my-feature` in `agents` uses `agents/.claude/worktrees/my-feature/agents/` by default.
+- **base**: `<repo>/.claude/worktrees`, or `WORKTREE_BASE_DIR` in agents config (`.env`) for one base shared by every repo.
+- Get the base from `bin/worktree-base`; never rebuild it by hand.
+- **task-name**: short identifier (`[a-zA-Z0-9][a-zA-Z0-9_-]*`), shared across repos.

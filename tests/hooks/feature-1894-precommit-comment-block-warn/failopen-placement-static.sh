@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-1894-precommit-comment-block-warn/failopen-placement-static.sh
-# Tests: hooks/pre-commit, bin/review-comment-block-size, rules/coding/file-split.md
+# Tests: hooks/pre-commit, bin/review-comment-block-size
 # Tags: comment-block-size, pre-commit, hook, fail-open, ordering, static-guard, scope:issue-specific, scope:feature-1894, layer:TL2
 
 # Part 2 (prefix F) — placement and fail-open: only scanner rc 1 blocks; other rcs pass with
@@ -239,88 +239,6 @@ s2b_old_inline_comparison_is_gone() {
     fi
 }
 
-s3_file_split_rule_cross_reference() {
-    # rules/coding/file-split.md "Pattern A" is where a developer looks up the
-    # 300/500-line policy; the new scanner is the tool that enforces the
-    # comment-block half of it, so the reference belongs in that section and
-    # nowhere else (CPR-SSOT).
-    if [ ! -f "$FILE_SPLIT_RULE" ]; then
-        fail "S3: $FILE_SPLIT_RULE not found"
-        return
-    fi
-    local section
-    section="$(awk '/^## Pattern A/{f=1;next} /^## /{f=0} f' "$FILE_SPLIT_RULE")"
-    if [ -z "$section" ]; then
-        fail "S3: rules/coding/file-split.md has no '## Pattern A' section"
-        return
-    fi
-    if printf '%s\n' "$section" | grep -qF 'bin/review-comment-block-size'; then
-        pass "S3: Pattern A cross-references bin/review-comment-block-size"
-    else
-        fail "S3: Pattern A does not mention bin/review-comment-block-size" \
-             "Issue #1894 adds that cross-reference line to the Pattern A section."
-    fi
-}
-
-s3b_file_split_rule_thresholds_survive() {
-    # S3 only proves a line was ADDED. The edit lands inside a rule file that is
-    # itself under a >100-line prompt budget, so the cheapest way to make room is
-    # to reword or drop a neighbouring bullet — and the neighbours here are the
-    # numbers every split decision in this repo is made against. This case pins
-    # them verbatim so an accidental rewrite is a test failure, not a silent
-    # policy change.
-    #
-    # Each expected line is quoted exactly as rules/coding/file-split.md holds it
-    # today; a deliberate policy change is expected to update this table in the
-    # same commit.
-    if [ ! -f "$FILE_SPLIT_RULE" ]; then
-        fail "S3b: $FILE_SPLIT_RULE not found"
-        return
-    fi
-    local body_a body_b
-    body_a="$(awk '/^## Pattern A/{f=1;next} /^## /{f=0} f' "$FILE_SPLIT_RULE")"
-    body_b="$(awk '/^## Pattern B/{f=1;next} /^## /{f=0} f' "$FILE_SPLIT_RULE")"
-    if [ -z "$body_a" ] || [ -z "$body_b" ]; then
-        fail "S3b: rules/coding/file-split.md is missing a Pattern A or Pattern B section"
-        return
-    fi
-    local name pattern want
-    while IFS='|' read -r name pattern want; do
-        [ -z "${name//[[:space:]]/}" ] && continue
-        [[ "$name" =~ ^[[:space:]]*# ]] && continue
-        name="${name//[[:space:]]/}"
-        pattern="${pattern//[[:space:]]/}"
-        want="${want# }"
-        want="${want%"${want##*[![:space:]]}"}"
-        local hay
-        case "$pattern" in
-            A) hay="$body_a" ;;
-            *) hay="$body_b" ;;
-        esac
-        if printf '%s\n' "$hay" | grep -qF -- "$want"; then
-            pass "S3b/$name"
-        else
-            fail "S3b/$name" \
-                 "Pattern $pattern no longer contains: $want"
-        fi
-    done <<'TABLE'
-pattern-a-line-thresholds   | A | - WARN: >300 lines. HARD (must split): >500 lines.
-pattern-a-dispatch-only     | A | Keep `<name>.<ext>` as dispatch + re-export only; no logic inside it.
-pattern-a-private-sibling   | A | Entrypoint-private modules: sibling `<name>/` folder.
-pattern-a-shared-lib        | A | Shared across multiple entrypoints: adjacent `lib/`
-pattern-b-line-thresholds   | B | - WARN: >100 lines. HARD (must split): >200 lines.
-pattern-b-skill-entrypoint  | B | Keep `SKILL.md` as the prompt entrypoint; never reduce it to dispatch-only.
-TABLE
-    # The two budgets must stay distinct: collapsing Pattern B onto Pattern A's
-    # numbers would read as "prompt files may grow to 300 lines".
-    if printf '%s\n' "$body_b" | grep -qF -- '>300 lines'; then
-        fail "S3b/patterns-not-conflated" \
-             "Pattern B now carries Pattern A's 300-line threshold."
-    else
-        pass "S3b/patterns-not-conflated"
-    fi
-}
-
 f1_fail_open_on_internal_error
 f1b_fail_open_on_unnamed_rc
 f2_clean_run_is_silent
@@ -332,5 +250,3 @@ s2_static_initialisation
 s2c_exit_is_confined_to_the_rc1_branch
 s2d_section_reads_no_session_marker
 s2b_old_inline_comparison_is_gone
-s3_file_split_rule_cross_reference
-s3b_file_split_rule_thresholds_survive

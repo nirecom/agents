@@ -1,117 +1,84 @@
-# Part of tests/bin/feature-review-code-codex/path-priority.sh (sourced, not standalone).
+# Part of tests/bin/feature-review-code-codex-path-priority-exclusion.sh (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, truncation, budget, breakdown, reviewed-dropped, scope:issue-specific, pwsh-not-required, TL2
-# B checks the two claims the truncation report makes — "Truncated to N lines" and "K of T files reviewed, these D not" — against what was actually sent, by reading the captured prompt rather than grepping for the label (grepping alone passes an implementation that announces 5000 but forwards 6007, or lists a path Reviewed with its chunk never sent). B1 measures diff body vs every configured cap; B2 reconciles Reviewed/Dropped path by path.
-# TL3 gap: real codex CLI's own context-window limit is untested (line count != tokens), and whether a human reading the breakdown draws the right conclusion is unverified. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
+# Tags: codex, review, truncation, budget, breakdown, file-groups, scope:common, pwsh-not-required, TL2
+# B checks the report against what was actually handed over: B1 the size of one review against several caps, B2 the
+# TRUNCATED / Dropped lines path by path. A label alone would pass a script that says one thing and sends another.
+# TL3 gap: real codex CLI's own context-window limit is untested (line count != tokens). Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
-# ---------------------------------------------------------------------------
-# B1 — the cap is enforced, not merely printed. Measured at several budgets on one oversized
-#      fixture, because a hardcoded `head -n 5000` satisfies any single-cap assertion whose
-#      cap happens to be 5000 and nothing else.
-# ---------------------------------------------------------------------------
-B_HUGE="$(pp_new_repo pp-b-huge)"
-pp_gen "$B_HUGE/huge.txt" 6000 "pp-b-huge-marker"
-git -C "$B_HUGE" add huge.txt
-git -C "$B_HUGE" commit -q -m "6000-line file"
+# B1 — no single review is given more lines than the cap. Four files of 90 to 120 diff lines, several caps.
+B_FOUR="$(pp_new_repo pp-b-four)"
+for b_f in a b c d; do pp_gen "$B_FOUR/$b_f.txt" 100 "pp-b1-$b_f"; done
+git -C "${B_FOUR:?}" add a.txt b.txt c.txt d.txt
+git -C "${B_FOUR:?}" commit -q -m "four files of one size"
 
-for b_cap in 10 137 1000 4999; do
+# b_largest_group — the most diff lines the manifest gave to one group; empty without a manifest.
+b_largest_group() {
+    node -e 'try { const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const by = {}; for (const f of m.files) if (f.group !== null) by[f.group] = (by[f.group] || 0) + f.lines;
+console.log(Math.max(0, ...Object.values(by))); } catch (e) { /* no manifest: nothing */ }' "$PP_CAPTURE.seen.manifest"
+}
+
+for b_cap in 137 250 4999; do
     PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES="$b_cap")
-    PP_OUT="$(pp_run "$B_HUGE" --base main --no-log)"
-    b_n="$(pp_diff_body_lines "$PP_CAPTURE")"
+    PP_OUT="$(pp_run "$B_FOUR" --base main --no-log)"
+    PP_ENV=()
+    b_n="$(b_largest_group)"
+    b_all=1
+    for b_f in a b c d; do pp_diff_body "$PP_CAPTURE" | grep -q "pp-b1-$b_f line 99" || b_all=0; done
     if [ -z "$b_n" ] || [ "$b_n" -eq 0 ]; then
-        fail "B1[cap=$b_cap]: nothing reviewable was delimited in the prompt — the budget was enforced by sending an empty review. Output: $PP_OUT"
-    elif [ "$b_n" -le "$b_cap" ]; then
-        pass "B1[cap=$b_cap]: $b_n lines of diff body were actually sent, inside the configured cap"
+        fail "B1[cap=$b_cap]: no group was given any diff. Output: $PP_OUT"
+    elif [ "$b_n" -le "$b_cap" ] && [ "$b_all" = 1 ]; then
+        pass "B1[cap=$b_cap]: the largest review holds $b_n lines, and all four files are read to their last line"
     else
-        fail "B1[cap=$b_cap]: $b_n lines of diff body were sent under a cap of $b_cap — the cap is a label, not a limit"
+        fail "B1[cap=$b_cap]: one review holds $b_n lines, or a file is missing (all read: $b_all). Output: $PP_OUT"
     fi
 done
-PP_ENV=()
 
-# The default cap is subject to the same measurement: nothing configured, 6000 lines offered.
-PP_OUT="$(pp_run "$B_HUGE" --base main --no-log)"
-b_n="$(pp_diff_body_lines "$PP_CAPTURE")"
-if [ "${b_n:-0}" -gt 0 ] && [ "$b_n" -le 5000 ]; then
-    pass "B1-default: with nothing configured, $b_n lines were sent — inside the 5000 default"
-else
-    fail "B1-default: the default cap let $b_n lines of diff body through. Output: $PP_OUT"
-fi
-
-# B2 — the breakdown is exact: four files, a cap admitting precisely the first two, and
-# stop-at-first-skip adoption in path order, so the expected split is known in advance.
-# Four separate assertions (counts, listed paths, disjointness, content match) because they
-# fail separately — a path listed Reviewed with its chunk never sent costs a reader the most.
+# B2 — four files, two of them over the cap on their own: the expected split is known in advance.
 B_MIX="$(pp_new_repo pp-b-mix)"
 pp_gen "$B_MIX/a-keep.txt" 10 "pp-b-a-marker"
 pp_gen "$B_MIX/b-keep.txt" 10 "pp-b-b-marker"
 pp_gen "$B_MIX/c-drop.txt" 500 "pp-b-c-marker"
 pp_gen "$B_MIX/d-drop.txt" 500 "pp-b-d-marker"
-git -C "$B_MIX" add a-keep.txt b-keep.txt c-drop.txt d-drop.txt
-git -C "$B_MIX" commit -q -m "four files, two small two large"
+git -C "${B_MIX:?}" add a-keep.txt b-keep.txt c-drop.txt d-drop.txt
+git -C "${B_MIX:?}" commit -q -m "four files, two small two large"
 
 PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES=200)
 PP_OUT="$(pp_run "$B_MIX" --base main --no-log)"
 PP_ENV=()
 
-b_rc="$(pp_scope_count "$PP_OUT" Reviewed)"
 b_dc="$(pp_scope_count "$PP_OUT" Dropped)"
-b_rp="$(pp_scope_paths "$PP_OUT" Reviewed | sort | tr '\n' ' ')"
 b_dp="$(pp_scope_paths "$PP_OUT" Dropped | sort | tr '\n' ' ')"
-
-if [ -z "$b_rc" ] || [ -z "$b_dc" ]; then
-    fail "B2-counts: the truncated four-file review printed no Reviewed/Dropped counts at all. Output: $PP_OUT"
-elif [ "$b_rc" = "2" ] && [ "$b_dc" = "2" ]; then
-    pass "B2-counts: the breakdown declares 2 reviewed and 2 dropped, matching the 4 changed files"
+if [ "$b_dc" = "2" ]; then
+    pass "B2-counts: the report declares 2 dropped files"
 else
-    fail "B2-counts: the breakdown declares $b_rc reviewed and $b_dc dropped, not 2 and 2. Output: $PP_OUT"
+    fail "B2-counts: the report declares [$b_dc] dropped files, not 2. Output: $PP_OUT"
+fi
+if [ "$b_dp" = "c-drop.txt d-drop.txt " ] && pp_dropped_for "$PP_OUT" "c-drop.txt" oversize; then
+    pass "B2-dropped: Dropped names exactly the two files over the cap, as oversize"
+else
+    fail "B2-dropped: Dropped lists [$b_dp], not 'c-drop.txt d-drop.txt' as oversize. Output: $PP_OUT"
 fi
 
-if [ "$b_rp" = "a-keep.txt b-keep.txt " ]; then
-    pass "B2-reviewed: Reviewed names exactly the two files the budget could take"
-else
-    fail "B2-reviewed: Reviewed lists [$b_rp], not 'a-keep.txt b-keep.txt'. Output: $PP_OUT"
-fi
-if [ "$b_dp" = "c-drop.txt d-drop.txt " ]; then
-    pass "B2-dropped: Dropped names exactly the two files that did not fit"
-else
-    fail "B2-dropped: Dropped lists [$b_dp], not 'c-drop.txt d-drop.txt'. Output: $PP_OUT"
-fi
-
-# Disjointness is its own row: a path in both lists tells the reader it was reviewed and
-# tells them it was not, and whichever half they act on, the other half was a lie.
-b_both=""
-for b_p in $(pp_scope_paths "$PP_OUT" Reviewed); do
-    if pp_scope_paths "$PP_OUT" Dropped | grep -qxF -- "$b_p"; then b_both="$b_both $b_p"; fi
-done
-if [ -z "$b_both" ]; then
-    pass "B2-disjoint: no path is listed as both reviewed and dropped"
-else
-    fail "B2-disjoint: these paths appear on both lines:$b_both. Output: $PP_OUT"
-fi
-
-# And the claim reconciled against the captured content — the half that a report generated
-# independently of the adoption loop would fail.
 b_body_ok=1
 for b_m in pp-b-a-marker pp-b-b-marker; do
-    if ! { [ -f "$PP_CAPTURE" ] && pp_diff_body "$PP_CAPTURE" | grep -q "$b_m"; }; then
+    if ! pp_diff_body "$PP_CAPTURE" | grep -q "$b_m"; then
         b_body_ok=0
-        fail "B2-content: $b_m is listed under Reviewed but its content never reached the prompt"
+        fail "B2-content: $b_m belongs to a file that fits, but its diff never reached the reviewer"
     fi
 done
 for b_m in pp-b-c-marker pp-b-d-marker; do
-    if [ -f "$PP_CAPTURE" ] && pp_diff_body "$PP_CAPTURE" | grep -q "$b_m"; then
+    if [ -f "$PP_CAPTURE" ] && grep -q "$b_m" "$PP_CAPTURE"; then
         b_body_ok=0
-        fail "B2-content: $b_m is listed under Dropped yet its content was sent to the model anyway"
+        fail "B2-content: $b_m belongs to a Dropped file, yet its content was sent to the model"
     fi
 done
 if [ "$b_body_ok" = "1" ]; then
-    pass "B2-content: every path listed under Reviewed has its content in the prompt, and every dropped one has none of it"
+    pass "B2-content: every file not listed under Dropped was handed over, and every dropped one was not"
 fi
 
-# The totals have to close. K + D that does not equal T means some changed file was accounted
-# for on neither line, which is exactly the file a reader would never think to ask about.
 if printf '%s\n' "$PP_OUT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -q "2/4 changed files"; then
-    pass "B2-total: the TRUNCATED headline reconciles as 2/4, agreeing with both breakdown lines"
+    pass "B2-total: the TRUNCATED headline reconciles as 2/4, agreeing with the Dropped line"
 else
     fail "B2-total: the TRUNCATED headline does not report 2/4 changed files. Output: $PP_OUT"
 fi

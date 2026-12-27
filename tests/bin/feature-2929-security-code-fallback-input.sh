@@ -60,7 +60,8 @@ assert_eq "a round over the whole input stays PERFORMED" "PERFORMED" "$(staging_
 assert_eq "and approves once the scanner no longer raises it" "0" "$LAST_RC"
 case_end
 
-case_begin "single-path-over-budget-is-named-as-partially-shown" "bin/lib/codex-review-loop/baseline-pass.sh"
+# #3337: a file over the limit is never cut; the input leaves it out whole and names it.
+case_begin "single-path-over-budget-is-dropped-whole" "bin/lib/codex-review-loop/baseline-pass.sh"
 new_env
 use_repo fi-cut
 RL_CAP=5
@@ -69,11 +70,30 @@ big_lines cutline >> "$RL_REPO/reviewed.txt"
 export CODEX_REVIEW_MAX_DIFF_LINES=60
 brief
 unset CODEX_REVIEW_MAX_DIFF_LINES
-assert_contains "the head of the only path is shown" "cutline 0" "$FB_TEXT"
-assert_not_contains "its tail is not" "cutline 399" "$FB_TEXT"
-assert_contains "the input names the cut path" "Partially shown (cut at the budget): reviewed.txt" "$FB_TEXT"
+assert_eq "the brief is written" "0" "$LAST_RC"
+assert_contains "the input names the path over the limit" "Dropped, not shown (1): reviewed.txt" "$FB_TEXT"
+assert_not_contains "no part of its diff is shown" "cutline" "$FB_TEXT"
 scanned "$SCAN_NONE"
-assert_eq "a cut path makes the round PARTIAL" "PARTIAL" "$(staging_field "$(delta_file "$PLANS" "$SID" 1 security-scanner)" 5)"
+assert_eq "a path that is not shown makes the round PARTIAL" "PARTIAL" "$(staging_field "$(delta_file "$PLANS" "$SID" 1 security-scanner)" 5)"
+assert_eq "it is pending for the next round" "state=pending path=reviewed.txt" "$(dropped_state)"
+case_end
+
+# #3337: a diff that codex would get in groups goes to the one scanner as one input, and leaves nothing out.
+case_begin "a-diff-of-several-groups-is-one-whole-input" "bin/lib/review-code-codex/input-out.sh"
+new_env
+use_repo fi-groups
+RL_CAP=5
+RL_EXTRA=(--base-state RECORDED)
+for f in one two three; do for i in $(seq 1 40); do printf '%s-%s\n' "$f" "$i"; done > "$RL_REPO/$f.txt"; done
+git -C "${RL_REPO:?}" add one.txt two.txt three.txt
+export CODEX_REVIEW_MAX_DIFF_LINES=60
+brief
+unset CODEX_REVIEW_MAX_DIFF_LINES
+for f in one two three; do assert_contains "$f.txt is shown to its last line" "+$f-40" "$FB_TEXT"; done
+assert_not_contains "nothing is left out" "Dropped, not shown" "$FB_TEXT"
+scanned "$SCAN_NONE"
+assert_eq "the round stays PERFORMED" "PERFORMED" "$(staging_field "$(delta_file "$PLANS" "$SID" 1 security-scanner)" 5)"
+assert_eq "no path is pending" "state=none" "$(dropped_state)"
 case_end
 
 case_begin "brief-needs-no-codex-cli" "bin/lib/review-code-codex/input-out.sh"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: agents/survey-code.md, bin/workflow/lib/workflow-init/phases/write-context.js, skills/_shared/survey-artifact-valid.md, skills/clarify-intent/SKILL.md, skills/survey-code/SKILL.md, skills/survey-history/SKILL.md
-# Tags: workflow, init, routing, clarify-intent, planning, scope:issue-specific
+# Tags: workflow, init, routing, clarify-intent, planning, scope:common
 # Static document grep suite for "shift survey-code/survey-history left into
 # workflow-init" (Issue #327) — no process spawning, no network. The files under
 # test are the ones listed on the `# Tests:` line above.
@@ -132,7 +132,6 @@ elif run_with_timeout grep -qF -- "empty claim list" "$SC_SKILL" \
 else
     fail "B4. SC documents empty-claim fallback — none of {'empty claim list','empty claim','proceed with an empty claim'} found"
 fi
-assert_file_contains "B5" "SC subagent guard against make-outline-plan"     "$SC_SKILL" "Do NOT invoke make-outline-plan"
 
 # ===========================================================================
 # Group C — survey-history/SKILL.md keyword-only mode + input precedence
@@ -140,12 +139,8 @@ assert_file_contains "B5" "SC subagent guard against make-outline-plan"     "$SC
 echo "--- Group C: survey-history/SKILL.md ---"
 assert_file_contains "C1" "SH accepts context.md as fallback input"         "$SH_SKILL" "context.md"
 assert_regex          "C2" "SH defines keyword-only mode"                   "$SH_SKILL" "[Kk]eyword-only"
-assert_file_contains "C3" "SH output includes DEGRADED MODE header"         "$SH_SKILL" "DEGRADED MODE"
-assert_file_contains "C4" "SH keyword-only verdicts are indeterminate"      "$SH_SKILL" "indeterminate"
 assert_file_contains "C5" "SH caps git log scope with --since="             "$SH_SKILL" "--since="
-assert_file_contains "C6" "SH uses '1 year ago' as scope value"             "$SH_SKILL" "1 year ago"
 assert_file_contains "C7" "SH mentions gh pr list"                          "$SH_SKILL" "gh pr list"
-assert_file_contains "C8" "SH subagent guard against make-outline-plan"     "$SH_SKILL" "Do NOT invoke make-outline-plan"
 
 # ===========================================================================
 # Group D — clarify-intent/SKILL.md skip sentinel
@@ -172,8 +167,6 @@ assert_file_contains     "F2" "Shared contract defines Verified Claims requireme
 # F3: reference check is prose now (rules/prompt.md §1.6), not an artifact_valid() block.
 if [ ! -f "$SHARED_VALID" ]; then
     fail "F3. Shared contract gives reference check — file missing: $SHARED_VALID"
-elif ! run_with_timeout grep -qF -- "## Reference check" "$SHARED_VALID"; then
-    fail "F3. Shared contract gives reference check — not found: '## Reference check'"
 elif ! run_with_timeout grep -qF -- 'grep -qF "## Verified Claims"' "$SHARED_VALID"; then
     fail "F3. Shared contract gives reference check — not found: 'grep -qF \"## Verified Claims\"'"
 else

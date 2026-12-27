@@ -3,9 +3,9 @@
 # Tests: agents/test-writer.md, agents/code-writer.md, skills/write-tests/SKILL.md, skills/write-code/SKILL.md
 # Tags: TL1, static, prompt, agents, named-agent, dispatch, write-tests, write-code, scope:issue-specific, pwsh-not-required
 # #3275 commit 7: the fixed directives of WT-7 (write-tests) and WCD-4 (write-code) move into the
-# named agents test-writer and code-writer. Each agent Reads rules/test.md, rules/coding.md and
-# rules/shell-commands.md itself, stays within the prompt WARN (100 lines), and the two SKILL.md
-# dispatch steps name the agent instead of repeating the directives.
+# named agents test-writer and code-writer. Each agent Reads rules/test.md and rules/coding.md
+# itself (rules/shell-commands.md is injected, #3337), and the two SKILL.md dispatch steps name the
+# agent instead of repeating the directives.
 #
 # TL3 gap: whether a live named agent receives auto-injected rules and actually performs the Reads.
 set -euo pipefail
@@ -22,12 +22,10 @@ cd "$TMPROOT" || exit 1
 R="$SCRIPT_CHECKOUT_ROOT"
 TW="$R/agents/test-writer.md"
 CW="$R/agents/code-writer.md"
-CANON_TOKEN='counting every blocked or rejected command'
 ck() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "want=$(printf '%q' "$2") got=$(printf '%q' "${3:0:300}")"; fi; }
 has() { if grep -q -F -e "$2" "$1" 2>/dev/null; then printf yes; else printf no; fi; }
 hasE() { if grep -q -E -e "$2" "$1" 2>/dev/null; then printf yes; else printf no; fi; }
 yn() { if "$@"; then printf yes; else printf no; fi; }
-lines_of() { if [[ -f "$1" ]]; then awk 'END{print NR}' "$1"; else printf missing; fi; }
 # fm_value <file> <key> — the value of <key>: in the leading --- frontmatter (empty when absent).
 fm_value() { awk -v k="$2" 'NR == 1 && $0 != "---" { exit } /^---$/ { n++; if (n == 2) exit; next } n == 1 && index($0, k ":") == 1 { sub("^" k ":[[:space:]]*", ""); print; exit }' "$1" 2>/dev/null || true; }
 # read_line <file> <rule-path> <ere> — "yes" when one line names <rule-path>, says Read, and matches <ere>.
@@ -35,9 +33,9 @@ read_line() { if grep -F -e "$2" "$1" 2>/dev/null | grep -i -E -e 'read' | grep 
 # step_block <file> <anchor-ere> — the step from its anchor line up to the next numbered step or heading.
 step_block() { awk -v a="$2" '$0 ~ a { on = 1; print; next } on && /^(WT|WCD)-[0-9]+\. |^## / { exit } on { print }' "$1" 2>/dev/null || true; }
 
-# check_shape <agent> — frontmatter, write tools (so the canonical-line duty still holds), size.
+# check_shape <agent> — frontmatter and write tools (so the canonical-line duty still holds).
 check_shape() {
-  local f="$R/agents/$1.md" tools n
+  local f="$R/agents/$1.md" tools
   ck "agents/$1.md exists" "yes" "$(yn test -s "$f")"
   ck "agents/$1.md frontmatter name is $1" "$1" "$(fm_value "$f" name)"
   ck "agents/$1.md has a description" "yes" "$(yn test -n "$(fm_value "$f" description)")"
@@ -45,21 +43,16 @@ check_shape() {
   for t in Read Bash Write Edit; do
     ck "agents/$1.md tools include $t" "yes" "$(printf '%s' "$tools" | grep -qE -- "\\b$t\\b" && printf yes || printf no)"
   done
-  n="$(lines_of "$f")"
-  ck "agents/$1.md is at most 100 lines (got $n)" "yes" "$([[ "$n" != missing ]] && [[ "$n" -le 100 ]] && printf yes || printf no)"
 }
 
-# check_reads <agent> — the three Reads of the plan, plus the per-language and escalation Reads.
+# check_reads <agent> — the test and coding Reads, plus the per-language and escalation Reads.
 check_reads() {
   local f="$R/agents/$1.md"
   ck "$1 Reads rules/test.md" "yes" "$(read_line "$f" 'rules/test.md' '.')"
   ck "$1 Reads rules/coding.md" "yes" "$(read_line "$f" 'rules/coding.md' '.')"
-  ck "$1 Reads rules/shell-commands.md before the first Bash command and before writing a file" "yes" \
-    "$(read_line "$f" 'rules/shell-commands.md' 'before the first Bash command.*before writing a file')"
   ck "$1 Reads rules/coding/<lang>.md for each language present" "yes" "$(has "$f" 'rules/coding/<lang>.md')"
   ck "$1 Reads rules/user-escalation.md before a system-state-changing command" "yes" \
     "$(read_line "$f" 'rules/user-escalation.md' 'system-state-changing')"
-  ck "$1 does not copy the canonical line (the dispatch prompt carries it; CPR-SSOT)" "no" "$(has "$f" "$CANON_TOKEN")"
   ck "$1 forbids presenting diffs or waiting for confirmation" "yes" "$(hasE "$f" '[Dd]o not present diffs|[Nn]o diffs')"
 }
 
@@ -90,11 +83,11 @@ case_begin "code-writer-definition-shape" "agents/code-writer.md"
 check_shape code-writer
 case_end
 
-case_begin "test-writer-reads-three-rules" "agents/test-writer.md"
+case_begin "test-writer-reads-its-rules" "agents/test-writer.md"
 check_reads test-writer
 case_end
 
-case_begin "code-writer-reads-three-rules" "agents/code-writer.md"
+case_begin "code-writer-reads-its-rules" "agents/code-writer.md"
 check_reads code-writer
 case_end
 
@@ -105,12 +98,10 @@ ck "test-writer runs tests with a timeout" "yes" "$(hasE "$TW" '[Tt]imeout')"
 case_end
 
 case_begin "code-writer-carries-wcd4-policies" "agents/code-writer.md"
-ck "code-writer Reads rules/coding.md before the first Edit" "yes" "$(read_line "$CW" 'rules/coding.md' 'before the first Edit')"
 ck "code-writer Reads rules/architecture-principles.md before a guard, gate, or check" "yes" "$(read_line "$CW" 'rules/architecture-principles.md' 'guard')"
 ck "code-writer Reads rules/ops.md before a destructive or system-state-changing command" "yes" "$(read_line "$CW" 'rules/ops.md' 'destructive')"
 ck "code-writer keeps the lint-tool absence notice" "yes" "$(has "$CW" 'check skipped')"
 ck "code-writer caps self-repair at 3 iterations" "yes" "$(hasE "$CW" '[Ss]elf-repair.*3')"
-ck "code-writer reports scope expansion in the final summary" "yes" "$(hasE "$CW" '[Ss]cope.expansion')"
 case_end
 
 # bys_line <file> <ere> <after> — the number of the first line of "## Before you start" that comes after
@@ -130,7 +121,7 @@ check_first_turn() {
   marker="$(bys_line "$f" 'even for a one-line|header-only' 0)"
   ck "$1 states the first Reads hold even for a one-line or header-only edit" "yes" "$(yn test "$marker" -gt 0)"
   esc="$(bys_line "$f" 'rules/user-escalation[.]md' 0)"
-  for p in 'rules/shell-commands[.]md' 'rules/coding[.]md' 'rules/coding/<lang>[.]md' 'rules/test[.]md'; do
+  for p in 'rules/coding[.]md' 'rules/coding/<lang>[.]md' 'rules/test[.]md'; do
     n="$(bys_line "$f" "$p" "$marker")"
     ck "$1 lists $p between the unconditional marker and the first conditional Read" "yes" \
       "$([[ "$marker" -gt 0 && "$n" -gt 0 && "$n" -lt "$esc" ]] && printf yes || printf no)"

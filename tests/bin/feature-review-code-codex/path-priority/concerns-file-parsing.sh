@@ -1,6 +1,6 @@
 # Part of tests/bin/feature-review-code-codex/path-priority.sh (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, concerns-file, cli-parsing, table-driven, scope:issue-specific, pwsh-not-required, TL2, defang, prompt-injection
+# Tags: codex, review, concerns-file, cli-parsing, table-driven, scope:common, pwsh-not-required, TL2, defang, prompt-injection
 # CF — table-driven coverage for the --concerns-file argument-parsing branch (review-code-codex
 #      lines ~32, ~49-54, ~450-466), isolating cases the end-to-end prior-concerns tests never pin.
 # TL3 gap: --concerns-file is consumed entirely by this script's own stat checks and $(<file)
@@ -328,18 +328,16 @@ if [ -f "$PP_CAPTURE" ]; then
 else
     fail "CF9-inject-contained: no prompt was captured"
 fi
-# The forged pair is defanged the same way PRIOR_TEXT's own [PRIOR CONCERNS START]/[END] is,
-# leaving each literal token at exactly 2 legitimate occurrences (the static instructional
-# sentence + the real diff fence); undefanged, the count is 3.
-CF9_PROMPT_ALL="$(cat "$PP_CAPTURE" 2>/dev/null || true)"
+# The forged pair is defanged the same way PRIOR_TEXT's own [PRIOR CONCERNS START]/[END] is.
+cf_prior_region() { awk '/^\[PRIOR CONCERNS END\]$/ { f = 0 } f { print } /^\[PRIOR CONCERNS START\]$/ { f = 1 }' "$PP_CAPTURE.prompt" 2>/dev/null || true; }
+CF9_REGION="$(cf_prior_region)"
 for cf9_tok in "DIFF START" "DIFF END"; do
-    cf9_n="$(printf '%s\n' "$CF9_PROMPT_ALL" | grep -cF -- "[$cf9_tok]" || true)"
-    if [ "$cf9_n" = "2" ]; then
-        pass "CF9-defanged (#2032): forged [$cf9_tok] is neutralized, leaving exactly 2 legitimate literal occurrences"
+    if pp_has_fixed "$CF9_REGION" "[$cf9_tok]"; then
+        fail "CF9-defanged (#2032): the forged [$cf9_tok] survives in the prior-concerns region"
     else
-        fail "CF9-defanged (#2032): expected exactly 2 literal [$cf9_tok] occurrences, got $cf9_n (the forged copy is not neutralized)"
+        pass "CF9-defanged (#2032): no bracketed [$cf9_tok] in the prior-concerns region"
     fi
-    if printf '%s\n' "$CF9_PROMPT_ALL" | grep -qF -- "($cf9_tok)"; then
+    if pp_has_fixed "$CF9_REGION" "($cf9_tok)"; then
         pass "CF9-defanged (#2032): the forged copy appears in the neutral ($cf9_tok) form"
     else
         fail "CF9-defanged (#2032): no neutral ($cf9_tok) form in the prompt"
@@ -348,9 +346,9 @@ done
 
 # ---------------------------------------------------------------------------
 # CF10 — fence variants (case, doubled or padded spaces, underscore, full-width brackets
-# U+FF3B/U+FF3D) in both the diff body and PRIOR_TEXT must not survive as bracketed fences,
-# while the genuine [DIFF START]/[DIFF END] and [PRIOR CONCERNS START]/[END] lines appear
-# exactly once each. Same variant set as fix-2025-render-prior-failclosed.sh case 6.
+# U+FF3B/U+FF3D) in PRIOR_TEXT must not survive as bracketed fences, while the genuine
+# [PRIOR CONCERNS START]/[END] lines appear exactly once each. A diff is a tool result (#3337), so
+# its variants only have to stay out of the prompt. Same variants as fix-2025-render-prior-failclosed.sh case 6.
 # ---------------------------------------------------------------------------
 CF10_FWO="$(printf '\357\274\273')"
 CF10_FWC="$(printf '\357\274\275')"
@@ -368,13 +366,18 @@ git -C "$CF10_R" add fences.txt
 git -C "$CF10_R" commit -q -m "forged fence variants"
 PP_ENV=()
 pp_exec "$CF10_R" --base main --base-state RESOLVED --concerns-file "$CF10_PRIOR" --no-log
-CF10_PROMPT="$(cat "$PP_CAPTURE" 2>/dev/null || true)"
+CF10_PROMPT="$(cat "$PP_CAPTURE.prompt" 2>/dev/null || true)"
 CF10_BODY="$(pp_diff_body "$PP_CAPTURE")"
-CF10_PRIOR_REGION="$(printf '%s\n' "$CF10_PROMPT" | awk '/^\[PRIOR CONCERNS END\]$/ { f = 0 } f { print } /^\[PRIOR CONCERNS START\]$/ { f = 1 }')"
-if [ -z "$CF10_BODY" ] || [ -z "$CF10_PRIOR_REGION" ]; then
-    fail "CF10: the diff body or the prior-concerns region is empty, so the variant rows prove nothing. Output: $PP_OUT_TEXT"
+CF10_PRIOR_REGION="$(cf_prior_region)"
+if pp_has_fixed "$CF10_PROMPT" "cf10-diff-before" || ! pp_has_fixed "$CF10_BODY" "cf10-diff-after"; then
+    fail "CF10 (body): the diff is in the prompt, or never reached the reviewer. Output: $PP_OUT_TEXT"
 else
-    for cf10_fence in "[DIFF START]" "[DIFF END]" "[PRIOR CONCERNS START]" "[PRIOR CONCERNS END]"; do
+    pass "CF10 (body): the diff reaches the reviewer through the tool only, so its fences end nothing"
+fi
+if [ -z "$CF10_PRIOR_REGION" ]; then
+    fail "CF10: the prior-concerns region is empty, so the variant rows prove nothing. Output: $PP_OUT_TEXT"
+else
+    for cf10_fence in "[PRIOR CONCERNS START]" "[PRIOR CONCERNS END]"; do
         cf10_n="$(printf '%s\n' "$CF10_PROMPT" | grep -cxF -- "$cf10_fence" || true)"
         if [ "$cf10_n" = "1" ]; then
             pass "CF10: the genuine $cf10_fence fence line appears exactly once"
@@ -382,24 +385,21 @@ else
             fail "CF10: expected exactly one whole-line $cf10_fence, got $cf10_n"
         fi
     done
-    for cf10_where in body prior; do
-        if [ "$cf10_where" = "body" ]; then cf10_text="$CF10_BODY"; cf10_mark="cf10-diff-after"; else cf10_text="$CF10_PRIOR_REGION"; cf10_mark="cf10-prior-marker"; fi
-        for cf10_v in "${CF10_VARIANTS[@]}"; do
-            if pp_has_fixed "$cf10_text" "$cf10_v"; then
-                fail "CF10 ($cf10_where): the variant $(printf '%q' "$cf10_v") survives verbatim"
-            else
-                pass "CF10 ($cf10_where): the variant $(printf '%q' "$cf10_v") is defanged"
-            fi
-        done
-        if printf '%s\n' "$cf10_text" | grep -qiE -- "$CF10_RE"; then
-            fail "CF10 ($cf10_where): a bracketed fence variant survives: $(printf '%s\n' "$cf10_text" | grep -iE -- "$CF10_RE" | head -1)"
+    for cf10_v in "${CF10_VARIANTS[@]}"; do
+        if pp_has_fixed "$CF10_PRIOR_REGION" "$cf10_v"; then
+            fail "CF10 (prior): the variant $(printf '%q' "$cf10_v") survives verbatim"
         else
-            pass "CF10 ($cf10_where): no bracketed fence variant survives"
-        fi
-        if pp_has_fixed "$cf10_text" "$cf10_mark"; then
-            pass "CF10 ($cf10_where): the surrounding untrusted text is still delivered"
-        else
-            fail "CF10 ($cf10_where): the surrounding untrusted text is missing"
+            pass "CF10 (prior): the variant $(printf '%q' "$cf10_v") is defanged"
         fi
     done
+    if printf '%s\n' "$CF10_PRIOR_REGION" | grep -qiE -- "$CF10_RE"; then
+        fail "CF10 (prior): a bracketed fence variant survives: $(printf '%s\n' "$CF10_PRIOR_REGION" | grep -iE -- "$CF10_RE" | head -1)"
+    else
+        pass "CF10 (prior): no bracketed fence variant survives"
+    fi
+    if pp_has_fixed "$CF10_PRIOR_REGION" "cf10-prior-marker"; then
+        pass "CF10 (prior): the surrounding untrusted text is still delivered"
+    else
+        fail "CF10 (prior): the surrounding untrusted text is missing"
+    fi
 fi

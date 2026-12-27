@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bin/lib/codex-review-loop/path-parse.sh — the path-kind (planner-format)
 # reviewer-output parsers for bin/run-codex-review-loop. Sourced by the loop;
-# caller-scope globals: TMP_OUT DELTA_SRC LEDGER ROUND.
+# caller-scope globals: TMP_OUT DELTA_SRC LEDGER ROUND VERDICT.
 # Each function writes the round's delta records into $DELTA_SRC, rewrites
 # $TMP_OUT to the transformed content, sets $PARSER, and exits nonzero on a
 # structural fault (fail-closed) rather than returning.
@@ -54,7 +54,7 @@ parse_round1_numbered() {
     fi
   done < "$TMP_OUT"
 
-  if [[ $ID_COUNTER -eq $ID_BASE ]]; then
+  if [[ $ID_COUNTER -eq $ID_BASE && ! "${VERDICT:-}" =~ ^APPROVED($|[[:space:]]) ]]; then
     echo "run-codex-review-loop: NEEDS_REVISION with no parseable concerns" >&2
     exit 4
   fi
@@ -151,6 +151,7 @@ path_build_args() {
   [[ -f "$LEDGER" ]] && ARGS+=(--ledger "$LEDGER")
   if [[ -f "$CONTEXT_OUT" && -s "$CONTEXT_OUT" ]]; then
     ARGS+=(--context "$CONTEXT_OUT")
+    [[ -f "$CONTEXT_OUT.plan-files.json" ]] && ARGS+=(--plan-files "$CONTEXT_OUT.plan-files.json")
   fi
   for ctx in "${EXTRA_CTX[@]+"${EXTRA_CTX[@]}"}"; do
     [[ -z "$ctx" ]] && continue

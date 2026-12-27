@@ -1,10 +1,11 @@
 # Stop Guard Quiet Layer
 
-Session-scoped conditions that keep the C4 premature-stop guard quiet during long-running work. Never an enforcement bypass.
+Keep the C4 premature-stop guard quiet during long-running work in this session.
+This never bypasses enforcement.
 
-## When to use
+- When long-running work that no delegated step covers starts, emit `<<WORKFLOW_NEXT_STEP_PAUSE: {reason}>>`.
+- When it ends, emit `<<WORKFLOW_NEXT_STEP_RESUME: {reason}>>` yourself.
+  - The marker's 4h expiry is only a backstop.
+- Declare nothing while `write_code` or a step on the allow-list of `hooks/lib/step-in-flight-policy.js` is in flight.
 
-- Long-running work that no delegated step covers: emit `<<WORKFLOW_NEXT_STEP_PAUSE: {reason}>>`, then `<<WORKFLOW_NEXT_STEP_RESUME: {reason}>>` when it ends — the marker expires 4h after it is set, but that is a backstop, so still emit the RESUME sentinel yourself.
-- While `write_code`, or a step on the `hooks/lib/step-in-flight-policy.js` allow-list (`research`, `detail`, `write_tests`, `review_tests`), is in flight, C4 is already quiet — declare nothing.
-
-Which condition silences what, and the primitive behind each: `hooks/lib/stop-exemption-policy.js` (`EXEMPTION_MATRIX`).
+Which condition silences what: `EXEMPTION_MATRIX` in `hooks/lib/stop-exemption-policy.js`.

@@ -413,19 +413,9 @@ REPO_CODE="$(make_repo code)"
 run_code "$REPO_CODE" --base main --project-root "$REPO_CODE"
 assert_file_has "T2223C-review-code-nfr-present" "$CAPTURE" "$NFR_SENTINEL"
 case_end
-assert_file_has "T2223C-noregress-diff-start" "$CAPTURE" "[DIFF START]"
-assert_file_has "T2223C-noregress-diff-end" "$CAPTURE" "[DIFF END]"
-assert_file_has "T2223C-noregress-diff-body" "$CAPTURE" "changed line for review"
+assert_file_has "T2223C-noregress-changed-file-named" "$CAPTURE" "README.md"
 assert_file_has "T2223C-noregress-preamble" "$CAPTURE" "authored by Claude"
 assert_file_lacks "T2223C-code-lang-not-in-prompt" "$CAPTURE" "CODE_LANG"
-
-nfr_line="$(grep -nF "$NFR_SENTINEL" "$CAPTURE" 2>/dev/null | head -1 | cut -d: -f1)"
-diff_line="$(grep -nF '[DIFF START]' "$CAPTURE" 2>/dev/null | head -1 | cut -d: -f1)"
-if [ -n "$nfr_line" ] && [ -n "$diff_line" ] && [ "$nfr_line" -lt "$diff_line" ]; then
-    pass "T2223C-nfr-precedes-diff"
-else
-    fail "T2223C-nfr-precedes-diff — nfr=${nfr_line:-none} diff=${diff_line:-none}"
-fi
 
 CFG_CODE="$(make_cfg codenoenv "CODE_LANG=english")"
 REPO_ENV="$(make_repo codeenv)"

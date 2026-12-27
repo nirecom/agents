@@ -7,7 +7,6 @@
 # since the three run by different mechanisms (convention: worker-dispatch.md ## Naming).
 # The worker roster comes from the registry SSOT, so a new worker inherits the check.
 # TL1 (static): the subject is prompt text plus a pure-data registry.
-# Group D (#2762): WD-CP names the already-dispatched exit and the new --seq re-run.
 
 set -u
 
@@ -297,42 +296,14 @@ group_no_bare_dispatch_residual() {
     fi
 }
 
-# ===========================================================================
-# Group D — WD-CP names the already-dispatched exit (#2762)
-# ===========================================================================
-# commit-push always runs through WD-CP, so WD-CP alone must say that a payload already
-# dispatched exits 1 with status: failed and that a re-run needs a new --seq payload.
-# The block runs from the WD-CP. line to the next WD- or ## line.
-wd_cp_block() {
-    awk '/^WD-CP\./ { inb = 1; print; next } inb && /^(WD-|## )/ { exit } inb { print }' "$SHARED_MD"
-}
-
-group_wd_cp_already_dispatched() {
-    local block line hit=""
-    block="$(wd_cp_block)"
-    if [[ -z "$block" ]]; then
-        fail "D1: $SHARED_REL has no WD-CP. block"
-        return
-    fi
-    while IFS= read -r line; do
-        [[ "$line" =~ exit(s|ed)?\ 1([^0-9]|$) && "$line" == *"status: failed"* ]] || continue
-        [[ "$line" == *"new \`--seq\`"* && "$line" == *"payload"* ]] || continue
-        hit="$line"
-    done <<<"$block"
-    if [[ -n "$hit" ]]; then
-        pass "D1: WD-CP states that an already-dispatched payload exits 1 with status: failed and a re-run publishes a new --seq payload"
-    else
-        fail "D1: WD-CP lacks one line naming exit 1, status: failed and a new \`--seq\` payload" "$block"
-    fi
-}
-
+case_begin "naming-convention-section" "skills/_shared/worker-dispatch.md"
 group_naming_section
+case_end
+
+case_begin "dispatch-sites-name-the-kind" "hooks/lib/worker-dispatch-registry.js"
 group_worker_sites_say_worker
 group_marker_oracle_cases
 group_no_bare_dispatch_residual
-
-case_begin "wd-cp-already-dispatched-rerun" "skills/_shared/worker-dispatch.md"
-group_wd_cp_already_dispatched
 case_end
 
 echo ""

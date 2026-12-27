@@ -35,8 +35,6 @@ ENV_EXAMPLE="$REPO_ROOT/.env.example"
 CLAUDE_MD="$REPO_ROOT/CLAUDE.md"
 NODEJS_RULES="$REPO_ROOT/rules/coding/nodejs.md"
 PYTHON_RULES="$REPO_ROOT/rules/coding/python.md"
-JEV_JUDGE_PROC="$REPO_ROOT/skills/_shared/jev-two-stage-judge.md"
-COMPLEXITY_JUDGE_AGENT="$REPO_ROOT/agents/complexity-judge.md"
 
 case_begin() { echo "--- group: $1 ---"; }
 case_end()   { :; }

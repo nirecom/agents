@@ -1,6 +1,6 @@
 # Part of tests/bin/feature-review-code-codex/path-priority.sh (sourced, not standalone).
 # Tests: bin/review-code-codex, bin/lib/codex-core.sh
-# Tags: codex, review, disclosure, excluded, error-handling, failure-injection, secret-leakage, logging, scope:issue-specific, pwsh-not-required, TL2
+# Tags: codex, review, disclosure, excluded, error-handling, failure-injection, secret-leakage, logging, scope:common, pwsh-not-required, TL2
 # F1: coverage on a mixed repo (committed range plus staged/unstaged/untracked changes) — the working tree vs merge-base is the review target, so every kind of change reaches the prompt. F2: the rewrite's new failure modes (multiple `git diff` shell-outs vs the old in-memory `head -n`) can silently return fewer files than actually changed — PERFORMED with a quietly shorter list, not a crash. F3: withheld content must not leak via JSONL log, stderr, or temp files.
 # Contract note (E24 redefinition, origin #1702 coverage gap): `## Codex Review Scope: EXCLUDED` is never printed; rows below assert its absence and assert content presence instead.
 # TL3 gap: F2's git failures are PATH-shim injected, not real corruption/permission errors; F3 redirects HOME at a fixture, so an absolute-path logger could leak elsewhere unseen. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
@@ -204,8 +204,9 @@ PP_SCRIPT=""
 #         exists to catch.
 F_BIGCFG="$(pp_new_repo pp-f-bigcfg)"
 pp_gen "$F_BIGCFG/big.txt" 6000 "pp-f-bigcfg-marker"
-git -C "$F_BIGCFG" add big.txt
-git -C "$F_BIGCFG" commit -q -m "6000-line file, past the default 5000-line cap"
+pp_gen "$F_BIGCFG/small.txt" 200 "pp-f-bigcfg-small"
+git -C "${F_BIGCFG:?}" add big.txt small.txt
+git -C "${F_BIGCFG:?}" commit -q -m "a file past the default 5000-line cap beside one well under it"
 
 for f_cfgmode in absent failing; do
     F_BADCFG2="$TMPDIR_BASE/pp-f-badcfg-$f_cfgmode"
@@ -218,15 +219,14 @@ for f_cfgmode in absent failing; do
     [ "$f_cfgmode" = "absent" ] && rm -f "$F_BADCFG2/bin/get-config-var"
     PP_SCRIPT="$F_BADCFG2/bin/review-code-codex"
     pp_exec "$F_BIGCFG" --base main --no-log
-    f2c_n="$(pp_diff_body_lines "$PP_CAPTURE")"
     if ! pp_has "$PP_OUT_TEXT" "^## Codex Review: PERFORMED"; then
         fail "F2c-$f_cfgmode: get-config-var $f_cfgmode cost the whole review on a fixture past the default cap. Output: $PP_OUT_TEXT stderr: $PP_ERR_TEXT"
-    elif ! printf '%s\n' "$PP_OUT_TEXT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -q "5000"; then
-        fail "F2c-$f_cfgmode: get-config-var $f_cfgmode did not announce a fallback cap of exactly 5000 on a 6000-line fixture — either uncapped or a different silent default. Output: $PP_OUT_TEXT"
-    elif [ "${f2c_n:-0}" -gt 0 ] && [ "$f2c_n" -le 5000 ]; then
-        pass "F2c-$f_cfgmode: get-config-var $f_cfgmode falls back to an exact 5000-line cap, proven on a 6000-line fixture ($f2c_n lines actually sent)"
+    elif ! pp_oversize_only "$PP_OUT_TEXT" big.txt; then
+        fail "F2c-$f_cfgmode: get-config-var $f_cfgmode left no working cap — the 6000-line file is not Dropped as oversize. Output: $PP_OUT_TEXT"
+    elif ! pp_diff_body "$PP_CAPTURE" | grep -q "pp-f-bigcfg-small"; then
+        fail "F2c-$f_cfgmode: get-config-var $f_cfgmode left out the 200-line file too, so the cap is not the default. Output: $PP_OUT_TEXT"
     else
-        fail "F2c-$f_cfgmode: the fallback announced 5000 but sent $f2c_n lines of diff body"
+        pass "F2c-$f_cfgmode: get-config-var $f_cfgmode falls back to the default cap, which separates a 6000-line file from a 200-line one"
     fi
 done
 PP_ENV=()

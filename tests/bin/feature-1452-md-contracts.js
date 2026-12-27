@@ -1,5 +1,5 @@
 "use strict";
-// Tests: bin/check-md-contracts/main.js, bin/check-md-contracts/tree.js, bin/check-md-contracts/literals.js, bin/check-md-contracts/markers.js, bin/check-md-contracts/values.js, bin/check-md-contracts/frontmatter.js, bin/check-md-contracts/workers.js, bin/check-md-contracts/vocab.js, bin/check-md-contracts/procedures.js, bin/check-md-contracts/md.js
+// Tests: bin/check-md-contracts/main.js, bin/check-md-contracts/tree.js, bin/check-md-contracts/literals.js, bin/check-md-contracts/markers.js, bin/check-md-contracts/values.js, bin/check-md-contracts/frontmatter.js, bin/check-md-contracts/workers.js, bin/check-md-contracts/vocab.js, bin/check-md-contracts/procedures.js, bin/check-md-contracts/md.js, bin/check-md-contracts/refs.js
 // Tags: TL2, md-contracts, pre-commit, real-git, scope:issue-specific
 // #1452: behavior of the prompt/doc contract checker over mock trees; no real prompt or doc is read.
 // TL3 gap: the fixtures are minimal mock trees; whether each check still fits the real layout is
@@ -28,6 +28,15 @@ const values = require("./feature-1452-md-contracts/value-cases");
 const vocab = require("./feature-1452-md-contracts/vocab-cases");
 const procs = require("./feature-1452-md-contracts/procedure-cases");
 const workers = require("./feature-1452-md-contracts/worker-cases");
+const refs = require("./feature-1452-md-contracts/ref-cases");
+
+caseBegin("reference-checks", "bin/check-md-contracts/refs.js");
+refs.refChecks(F);
+caseEnd();
+
+caseBegin("reference-check-sources-missing", "bin/check-md-contracts/refs.js");
+refs.missingInputs(F);
+caseEnd();
 
 caseBegin("literal-checks", "bin/check-md-contracts/literals.js");
 checks.literalChecks(F);

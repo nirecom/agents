@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests/bin/TL3-codex-reviewer-mcp-fs.sh
 # Tests: bin/lib/codex-reviewer.sh, bin/review-plan-codex
-# Tags: codex, codex-reviewer, mcp, codegraph, bin, tl3, scope:issue-specific
+# Tags: codex, codex-reviewer, mcp, codegraph, bin, tl3, scope:common
 # A real codex reads the repo only through the fs MCP server, and a broken server never yields a review.
 
 # Skip gates before set -uo pipefail; the codex gate needs the real PATH, not harness's exit-97 guard stub.
@@ -83,7 +83,7 @@ explain_failure() {
 shim_checkout() {
   local d
   mkdir -p "$1"
-  for d in bin hooks install skills; do cp -R "$SCRIPT_CHECKOUT_ROOT/$d" "$1/$d"; done
+  for d in bin hooks install rules skills; do cp -R "$SCRIPT_CHECKOUT_ROOT/$d" "$1/$d"; done
   mv "$1/bin/mcp-fs-server.js" "$1/bin/mcp-fs-server-real.js"
   cp "$SHIM_JS" "$1/bin/mcp-fs-server.js"
   printf '{"mode":"%s","log":"%s"}\n' "$2" "${3:-}" > "$1/bin/shim.json"

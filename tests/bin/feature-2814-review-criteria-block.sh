@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2814-review-criteria-block.sh
 # Tests: bin/lib/codex-review-criteria.sh, bin/review-criteria-block, bin/lib/codex-core.sh, skills/_shared/review-criteria.md, skills/_shared/severity.md
-# Tags: TL2, codex, review, review-criteria, severity, nfr, prompt, fail-closed, issue-2814, scope:issue-specific, pwsh-not-required, issue-2020, threat-boundary, criteria-hash, issue-3143, criteria-format
+# Tags: TL2, codex, review, review-criteria, severity, nfr, prompt, fail-closed, issue-2814, scope:issue-specific, pwsh-not-required, issue-2020, threat-boundary, criteria-hash, issue-3143, criteria-format, issue-3337, prompt-criteria
 # #2814 reopen R1 (T2, T10): codex_core_review_criteria_block emits [REVIEW CRITERIA], then
-# [SEVERITY DEFINITION], then the PROJECT NFR block; example blocks are stripped before delivery
+# [SEVERITY DEFINITION], [PROMPT CRITERIA] (#3337), then the PROJECT NFR block; example blocks are stripped before delivery
 # (CRLF tag lines too); a malformed example block or a missing file fails closed; the CLI is
 # byte-equal to the function; HIGH is defined in severity.md only.
 # TL3 gap (what this test does NOT catch):
@@ -52,11 +52,12 @@ line_of() { local n; n="$(grep -n -m1 -x -F -- "$2" "$1" 2>/dev/null | cut -d: -
 # between <file> <start> <end> — the lines strictly between two exact delimiter lines.
 between() { awk -v s="$2" -v e="$3" '$0==e{f=0} f{print} $0==s{f=1}' "$1"; }
 
-case_begin "block-order-three-frames" "bin/lib/codex-review-criteria.sh"
+case_begin "block-order-four-frames" "bin/lib/codex-review-criteria.sh"
 fn "$REAL" codex_core_review_criteria_block "$PROJ"
 ck "order: exits 0" "0" "$FN_RC"
 rcs="$(line_of "$OUT" '[REVIEW CRITERIA START]')"; rce="$(line_of "$OUT" '[REVIEW CRITERIA END]')"
 sds="$(line_of "$OUT" '[SEVERITY DEFINITION START]')"; sde="$(line_of "$OUT" '[SEVERITY DEFINITION END]')"
+pcs="$(line_of "$OUT" '[PROMPT CRITERIA START]')"; pce="$(line_of "$OUT" '[PROMPT CRITERIA END]')"
 nfs="$(line_of "$OUT" '[PROJECT NFR START]')"
 ck "order: criteria opens on line 1" "1" "$rcs"
 ck "order: criteria closes after it opens" "yes" "$(yn [ "$rce" -gt "$rcs" ])"
@@ -64,18 +65,26 @@ ck "order: a blank line follows the criteria end" "" "$(sed -n "$((rce + 1))p" "
 ck "order: then the severity definition opens" "$((rce + 2))" "$sds"
 ck "order: severity closes after it opens" "yes" "$(yn [ "$sde" -gt "$sds" ])"
 ck "order: a blank line follows the severity end" "" "$(sed -n "$((sde + 1))p" "$OUT")"
-ck "order: then the NFR block opens" "$((sde + 2))" "$nfs"
-for t in '[REVIEW CRITERIA START]' '[REVIEW CRITERIA END]' '[SEVERITY DEFINITION START]' '[SEVERITY DEFINITION END]' '[PROJECT NFR START]'; do
+ck "order: then the prompt criteria open" "$((sde + 2))" "$pcs"
+ck "order: prompt criteria close after they open" "yes" "$(yn [ "$pce" -gt "$pcs" ])"
+ck "order: a blank line follows the prompt criteria end" "" "$(sed -n "$((pce + 1))p" "$OUT")"
+ck "order: then the NFR block opens" "$((pce + 2))" "$nfs"
+for t in '[REVIEW CRITERIA START]' '[REVIEW CRITERIA END]' '[SEVERITY DEFINITION START]' '[SEVERITY DEFINITION END]' '[PROMPT CRITERIA START]' '[PROMPT CRITERIA END]' '[PROJECT NFR START]'; do
   ck "order: '$t' appears once" "1" "$(grep -c -x -F -- "$t" "$OUT")"
 done
 case_end
 
-# A copied tree whose two canonical files are fixtures; root stays empty (no NFR lookup).
+# A copied tree whose three canonical files are fixtures; root stays empty (no NFR lookup).
 TREE="$RC_ROOT/tree"
-mkdir -p "$TREE/bin" "$TREE/skills/_shared"
+mkdir -p "$TREE/bin" "$TREE/skills/_shared" "$TREE/rules"
 cp -r "$REAL/bin/lib" "$TREE/bin/lib"
 [ -f "$REAL/bin/review-criteria-block" ] && cp "$REAL/bin/review-criteria-block" "$TREE/bin/review-criteria-block"
-T_CRIT="$TREE/skills/_shared/review-criteria.md"; T_SEV="$TREE/skills/_shared/severity.md"
+T_CRIT="$TREE/skills/_shared/review-criteria.md"; T_SEV="$TREE/skills/_shared/severity.md"; T_PROMPT="$TREE/rules/prompt.md"
+# #3337: the body keeps its own `---` pair and `paths:` line; only the leading frontmatter goes.
+WANT_PROMPT="$RC_ROOT/want-prompt.txt"
+printf '%s\n' '# Fixture prompt' 'PROMPTBODY-1' '---' 'paths: body-line' '---' 'PROMPTBODY-2' > "$WANT_PROMPT"
+printf '%s\n' '---' 'paths:' '  - "FRONTSECRET/**/*.md"' '---' > "$T_PROMPT"
+cat "$WANT_PROMPT" >> "$T_PROMPT"
 printf '# Fixture criteria\n## Scope\nkeep-1\n<!-- example -->\nEXSECRET-A\n<!-- /example -->\nkeep-2\n<!-- example -->\r\nEXSECRET-B\r\n<!-- /example -->\r\nkeep-3\r\nInline <!-- example --> mention stays\n' > "$T_CRIT"
 printf '# Fixture severity\n- HIGH: fixture\n<!-- example -->\nEXSECRET-C\n<!-- /example -->\n' > "$T_SEV"
 WANT_CRIT="$RC_ROOT/want-crit.txt"
@@ -83,7 +92,9 @@ printf '# Fixture criteria\n## Scope\nkeep-1\nkeep-2\nkeep-3\nInline <!-- exampl
 WANT_BLOCK="$RC_ROOT/want-block.txt"
 printf '[REVIEW CRITERIA START]\n' > "$WANT_BLOCK"
 cat "$WANT_CRIT" >> "$WANT_BLOCK"
-printf '[REVIEW CRITERIA END]\n\n[SEVERITY DEFINITION START]\n# Fixture severity\n- HIGH: fixture\n[SEVERITY DEFINITION END]\n\n' >> "$WANT_BLOCK"
+printf '[REVIEW CRITERIA END]\n\n[SEVERITY DEFINITION START]\n# Fixture severity\n- HIGH: fixture\n[SEVERITY DEFINITION END]\n\n[PROMPT CRITERIA START]\n' >> "$WANT_BLOCK"
+cat "$WANT_PROMPT" >> "$WANT_BLOCK"
+printf '[PROMPT CRITERIA END]\n\n' >> "$WANT_BLOCK"
 
 case_begin "strip-examples-lf-and-crlf" "bin/lib/codex-review-criteria.sh"
 fn "$TREE" _codex_core_strip_examples "$T_CRIT"
@@ -120,25 +131,75 @@ case_begin "empty-root-no-nfr-frame" "bin/lib/codex-review-criteria.sh"
 fn "$REAL" codex_core_review_criteria_block ""
 ck "empty root: exits 0" "0" "$FN_RC"
 ck "empty root: no NFR frame" "0" "$(grep -c -F '[PROJECT NFR' "$OUT")"
-ck "empty root: the severity definition still closes the block" "yes" "$(yn grep -q -x -F '[SEVERITY DEFINITION END]' "$OUT")"
+ck "empty root: the prompt criteria close the block" "[PROMPT CRITERIA END]" "$(grep . "$OUT" | tail -n 1)"
 fn "$REAL" codex_core_review_criteria_block "$PROJ_BARE"
 ck "root without PROJECT_NFR: exits 0" "0" "$FN_RC"
 ck "root without PROJECT_NFR: no NFR frame" "0" "$(grep -c -F '[PROJECT NFR' "$OUT")"
 case_end
 
 case_begin "missing-file-fails-closed" "bin/review-criteria-block"
-for leg in crit sev; do
+for leg in crit sev prompt; do
   f="$T_CRIT"; want='skills/_shared/review-criteria\.md'
   [ "$leg" = sev ] && f="$T_SEV" && want='skills/_shared/severity\.md'
+  [ "$leg" = prompt ] && f="$T_PROMPT" && want='rules/prompt\.md'
   mv "$f" "$f.hidden"
   fn "$TREE" codex_core_review_criteria_block ""
   ck "missing $leg: the function returns 1" "1" "$FN_RC"
   ck "missing $leg: no stdout" "0" "$(wc -c < "$OUT" | tr -d ' ')"
-  ck "missing $leg: one stderr line '<fn>: <reason>: <path>'" "1" "$(grep -c -E "^codex_core_review_criteria_block: [^:]+: .*$want" "$ERR")"
+  ck "missing $leg: one stderr line '<fn>: <reason>: <path>'" "1" "$(grep -c -E "^codex_core_review_criteria_block: file unreadable: .*$want\$" "$ERR")"
+  ck "missing $leg: nothing else on stderr" "1" "$(wc -l < "$ERR" | tr -d ' ')"
   cli "$TREE" "$RC_ROOT/cli-missing.txt"
   ck "missing $leg: the CLI exits 1" "1" "$CLI_RC"
+  ck "missing $leg: no CLI stdout" "0" "$(wc -c < "$RC_ROOT/cli-missing.txt" | tr -d ' ')"
   mv "$f.hidden" "$f"
+  fn "$TREE" codex_core_review_criteria_block ""
+  ck "restored $leg: the function exits 0 again" "0" "$FN_RC"
 done
+case_end
+
+# #3337: a prompt.md that exists but cannot be read. A directory in its place is unreadable on every
+# OS; the permission leg runs only where chmod really takes the read right away.
+case_begin "unreadable-prompt-fails-closed" "bin/lib/codex-review-criteria.sh"
+mv "$T_PROMPT" "$T_PROMPT.hidden"
+for leg in directory mode-000; do
+  if [ "$leg" = directory ]; then mkdir "$T_PROMPT"; else cp "$T_PROMPT.hidden" "$T_PROMPT"; chmod 000 "$T_PROMPT"; fi
+  if [ "$leg" = mode-000 ] && [ -r "$T_PROMPT" ]; then
+    skip "unreadable ($leg): chmod 000 leaves the file readable here (Windows ACL or root)"
+  else
+    fn "$TREE" codex_core_review_criteria_block ""
+    ck "unreadable ($leg): rc 1" "1" "$FN_RC"
+    ck "unreadable ($leg): no stdout" "0" "$(wc -c < "$OUT" | tr -d ' ')"
+    ck "unreadable ($leg): the one stderr line names the path" "1 1" \
+      "$(wc -l < "$ERR" | tr -d ' ') $(grep -c -E '^codex_core_review_criteria_block: file unreadable: .*rules/prompt\.md$' "$ERR")"
+  fi
+  if [ "$leg" = directory ]; then rmdir "$T_PROMPT"; else rm -f "$T_PROMPT"; fi
+done
+mv "$T_PROMPT.hidden" "$T_PROMPT"
+case_end
+
+case_begin "prompt-criteria-delivered-for-every-format" "bin/review-criteria-block"
+for f in "" security-code security-plan detail-plan test-review; do
+  tag="format=${f:-none}"
+  fn "$TREE" codex_core_review_criteria_block "" "$f"
+  ck "prompt ($tag): the function exits 0 with the expected bytes" "0 same" "$FN_RC $(same "$OUT" "$WANT_BLOCK")"
+  ck "prompt ($tag): the body is delivered once" "1 1" "$(grep -c -x -F 'PROMPTBODY-1' "$OUT") $(grep -c -x -F 'PROMPTBODY-2' "$OUT")"
+  CLI_RC=0
+  AGENTS_MAIN_ROOT="$CFG" run_with_timeout 60 bash "$TREE/bin/review-criteria-block" ${f:+--format "$f"} > "$RC_ROOT/pc-cli.txt" 2> "$ERR" || CLI_RC=$?
+  ck "prompt ($tag): the CLI exits 0 with the expected bytes" "0 same" "$CLI_RC $(same "$RC_ROOT/pc-cli.txt" "$WANT_BLOCK")"
+done
+ck "prompt: no frontmatter line is delivered" "0" "$(grep -c -E 'FRONTSECRET|^paths:$' "$RC_ROOT/pc-cli.txt")"
+case_end
+
+case_begin "prompt-criteria-frontmatter-and-crlf" "bin/lib/codex-review-criteria.sh"
+cp "$T_PROMPT" "$T_PROMPT.good"
+sed 's/$/\r/' "$T_PROMPT.good" > "$T_PROMPT"
+ck "crlf: every fixture line ends in CR (precondition)" "$(wc -l < "$T_PROMPT" | tr -d ' ')" "$(tr -cd '\r' < "$T_PROMPT" | wc -c | tr -d ' ')"
+fn "$TREE" codex_core_review_criteria_block ""
+ck "crlf: the block equals the LF one byte for byte" "0 same" "$FN_RC $(same "$OUT" "$WANT_BLOCK")"
+cp "$WANT_PROMPT" "$T_PROMPT"
+fn "$TREE" codex_core_review_criteria_block ""
+ck "no frontmatter: the whole file is delivered" "0 same" "$FN_RC $(same "$OUT" "$WANT_BLOCK")"
+mv "$T_PROMPT.good" "$T_PROMPT"
 case_end
 
 case_begin "cli-byte-equal-to-function" "bin/review-criteria-block"
@@ -257,7 +318,7 @@ case_end
 
 # The pin: sha256 of the delivered Threat boundary body minus its Version line, keyed by the version.
 # A meaning change bumps Version and re-pins; a wording-only edit keeps Version and re-pins.
-BOUNDARY_PIN="v1=49c92030153c1001273303c990a914910d80d4364efd8c11d56e70924cc4a88f"
+BOUNDARY_PIN="v1=a663672426f0097eb5d9d125cb40d26da638ebb46ee41dbffa20a985e88f6ace"
 case_begin "boundary-body-pinned-to-version" "skills/_shared/review-criteria.md"
 fn "$REAL" codex_core_review_criteria_block ""
 between "$OUT" '[REVIEW CRITERIA START]' '[REVIEW CRITERIA END]' | tb_section /dev/stdin > "$RC_ROOT/pin-sec.txt"
@@ -297,7 +358,8 @@ case_end
 # #3143 S7: a <!-- code-review-only --> … <!-- /code-review-only --> section reaches the reviewer only
 # for format security-code; every other format drops it. The marker lines never reach anyone.
 FT="$RC_ROOT/fmt-tree"
-mkdir -p "$FT/bin" "$FT/skills/_shared"
+mkdir -p "$FT/bin" "$FT/skills/_shared" "$FT/rules"
+cp "$T_PROMPT" "$FT/rules/prompt.md"
 cp -r "$REAL/bin/lib" "$FT/bin/lib"
 [ -f "$REAL/bin/review-criteria-block" ] && cp "$REAL/bin/review-criteria-block" "$FT/bin/review-criteria-block"
 FT_CRIT="$FT/skills/_shared/review-criteria.md"

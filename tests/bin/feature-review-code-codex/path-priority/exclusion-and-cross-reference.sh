@@ -1,9 +1,9 @@
 # Part of tests/bin/feature-review-code-codex/path-priority.sh (sourced, not standalone).
 # Tests: bin/review-code-codex, bin/resolve-merge-base.sh, bin/run-codex-review-loop, skills/review-code-security/scripts/run-quality-gates.sh
-# Tags: codex, review, exclusion, stop-at-first-skip, cross-reference, path-encoding, scope:issue-specific, pwsh-not-required, TL2, working-tree, merge-base, priority
-# lang-check: ignore — P15 fixture uses a non-ASCII filename intentionally, to test that git's octal-escaping of such names doesn't drop them from the priority set.
-# P10-P16 (#1976 / #1750): WHICH paths are judged, not how many lines fit. P17-P19 (E24 redefinition, origin #1702): merge-base anchoring, four-kind adoption order, degraded-state untracked withholding with a committed diff. Split out of path-priority.sh at the 500-line hard limit; fixtures/helpers/shared vars come from path-priority/helpers.sh, path-priority.sh, and the suite entrypoint respectively.
-# TL3 gap: real codex CLI arg/stdin handling and live model context limits are untested; P8/P12 stub resolve-merge-base.sh so `warn` is an asserted input; P15's non-ASCII path encoding is only exercised as this runner's own filesystem happens to encode it. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
+# Tags: codex, review, exclusion, file-groups, cross-reference, path-encoding, scope:common, pwsh-not-required, TL2, working-tree, merge-base
+# lang-check: ignore — P15 fixture uses a non-ASCII filename intentionally, to test that git's octal-escaping of such names doesn't drop them from the review.
+# P10-P16 (#1976 / #1750 / #3337): WHICH paths are judged, not how many lines fit. P17-P19 (E24 redefinition, origin #1702): merge-base anchoring, path order, degraded-state untracked withholding with a committed diff.
+# TL3 gap: real codex CLI arg/stdin handling and live model context limits are untested; P12 stubs resolve-merge-base.sh so `warn` is an asserted input; P15's non-ASCII path encoding is only exercised as this runner's own filesystem happens to encode it. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
 # P10 — a path can be in the committed range AND still carry a staged edit on top. The review
 #       target is the working tree vs merge-base (E24 redefinition), so the staged edit must be
@@ -39,10 +39,8 @@ fi
 # P10b — the same dual membership, now asked as an arithmetic question. The changed-path set
 #        is a UNION of three sources, and mixed.txt is a member of two of them. If the union
 #        is built by concatenation rather than by deduplication, nothing visibly breaks: the
-#        path is simply counted twice, its chunk is measured twice against the budget, and a
-#        file at the far end of the queue is dropped to pay for a duplicate. The report stays
-#        internally consistent while under-reviewing, which is why presence alone cannot catch
-#        this and each of the three counts below is asserted separately.
+#        path is simply counted twice and its chunk is read twice. Presence alone cannot catch
+#        this, so each count below is asserted separately.
 # ---------------------------------------------------------------------------
 PP_R10B="$(pp_new_repo pp-p10b)"
 pp_gen "$PP_R10B/mixed.txt" 100 "pp-p10b-mixed"
@@ -65,19 +63,12 @@ else
     fail "P10b-count: the changed-file total does not read 3/4, so the path in two sets was counted twice. Output: $PP_OUT"
 fi
 
-pp_10b_listed="$(pp_scope_paths "$PP_OUT" Reviewed | grep -cxF "mixed.txt" || true)"
-if [ "$pp_10b_listed" = "1" ]; then
-    pass "P10b-listed: it appears exactly once in the Reviewed breakdown"
-else
-    fail "P10b-listed: mixed.txt appears $pp_10b_listed time(s) on the Reviewed line. Output: $PP_OUT"
-fi
-
 pp_10b_chunks=0
 if [ -f "$PP_CAPTURE" ]; then
     pp_10b_chunks="$(pp_diff_body "$PP_CAPTURE" | grep -c "^diff --git a/mixed.txt" || true)"
 fi
 if [ "$pp_10b_chunks" = "1" ]; then
-    pass "P10b-budget: and its chunk was adopted exactly once, so duplicate membership cannot spend the budget twice"
+    pass "P10b-budget: and its chunk was handed over exactly once"
 else
     fail "P10b-budget: mixed.txt's chunk appears $pp_10b_chunks time(s) in the reviewed body"
 fi
@@ -91,65 +82,37 @@ else
     fail "P10b-no-excluded: mixed.txt's staged-on-top content appears $pp_10b_staged time(s) in the body (want exactly 1). Output: $PP_OUT"
 fi
 
-# ---------------------------------------------------------------------------
-# P11 — stop-at-first-skip, and the tradeoff it makes on purpose. Greedy first-fit would
-#       leapfrog the oversized chunk and adopt the small one behind it, which reads as a
-#       review that covered "the small files" while the large change it skipped is the one
-#       that mattered. Adoption therefore stops dead at the first chunk that does not fit,
-#       and the leftover budget is deliberately left unspent — asserted here so the
-#       unspent budget is recorded as a decision, not discovered later as a bug.
-# ---------------------------------------------------------------------------
+# P11 — an oversize file in the middle costs only itself (#3337): the file after it is still reviewed.
 PP_R11="$(pp_new_repo pp-p11)"
 pp_gen "$PP_R11/a-medium.txt" 100 "pp-p11-a-marker"
 pp_gen "$PP_R11/b-large.txt" 300 "pp-p11-b-marker"
 pp_gen "$PP_R11/c-small.txt" 5 "pp-p11-c-marker"
 
-PP_A_LINES="$(pp_untracked_chunk_lines "$PP_R11" a-medium.txt)"
-PP_C_LINES="$(pp_untracked_chunk_lines "$PP_R11" c-small.txt)"
-PP_BUDGET=200
-PP_LEFTOVER=$((PP_BUDGET - PP_A_LINES))
-
-PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES="$PP_BUDGET")
+PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES=200)
 # --base-state RESOLVED: the chunks are untracked, and UNKNOWN withholds untracked content (H1).
 PP_OUT="$(pp_run "$PP_R11" --base main --base-state RESOLVED --no-log)"
-
-if [ "$PP_LEFTOVER" -le 0 ] || [ "$PP_C_LINES" -gt "$PP_LEFTOVER" ]; then
-    # The premise: without room left for C, "C was not adopted" would be ordinary budgeting
-    # and would say nothing about stop-at-first-skip.
-    fail "P11: fixture premise broken — chunk A is $PP_A_LINES lines of a $PP_BUDGET budget, leaving $PP_LEFTOVER for a $PP_C_LINES-line chunk C"
-else
-    pass "P11-premise: chunk C ($PP_C_LINES lines) would fit the $PP_LEFTOVER lines left after chunk A, so skipping it is a choice"
-    if [ -f "$PP_CAPTURE" ] && grep -q "pp-p11-a-marker" "$PP_CAPTURE"; then
-        pass "P11: the first chunk, which fits, is adopted"
-    else
-        fail "P11: the first chunk was not adopted although it fits the budget. Output: $PP_OUT"
-    fi
-    if [ -f "$PP_CAPTURE" ] && grep -q "pp-p11-c-marker" "$PP_CAPTURE"; then
-        fail "P11: adoption leapfrogged the oversized chunk B and took chunk C — this is greedy first-fit, not stop-at-first-skip"
-    else
-        pass "P11: adoption stops at the first chunk that does not fit; the later small chunk is not leapfrogged"
-    fi
-    if printf '%s\n' "$PP_OUT" | grep -E "^Dropped \(" | grep -q "c-small.txt"; then
-        pass "P11: and the chunk that was passed over is reported dropped rather than left unmentioned"
-    else
-        fail "P11: c-small.txt is not named on a Dropped line. Output: $PP_OUT"
-    fi
-fi
 PP_ENV=()
+for pp_11 in a c; do
+    if pp_diff_body "$PP_CAPTURE" | grep -q "pp-p11-$pp_11-marker"; then
+        pass "P11[$pp_11]: a file that fits the budget is reviewed, whatever stands before it"
+    else
+        fail "P11[$pp_11]: a file that fits the budget was not handed to the reviewer. Output: $PP_OUT"
+    fi
+done
+if pp_oversize_only "$PP_OUT" "b-large.txt" && [ "$(pp_scope_count "$PP_OUT" Dropped)" = "1" ]; then
+    pass "P11: and the oversize file is the only one Dropped"
+else
+    fail "P11: b-large.txt is not the one file Dropped as oversize. Output: $PP_OUT"
+fi
 
-# P12/P13 — two independent readers of one warn value: run-quality-gates.sh prints
-#       `## merge-base: NOTE`, and review-code-codex — reached since #2276 through
-#       `run-codex-review-loop --format security-code` rather than from the gate script —
-#       decides PRIORITY-UNTRUSTED. If they can disagree, the reader is told two different
-#       things about one baseline. P13 keeps the ordering claim inside the reviewer's own
-#       report, where both lines still live: a caveat after the finding reads as an
-#       afterthought.
+# P12 — run-quality-gates.sh prints `## merge-base: NOTE` when the baseline is warned about, and leaves the
+#       codex review to `run-codex-review-loop --format security-code` (#2276).
 PP_GATE_DIR="$TMPDIR_BASE/pp-gates-agents"
 # run-codex-review-loop and run-quality-gates.sh resolve their ENTIRE toolchain — the reviewer,
 # build-codex-context, the ledger CLI, the merge-base resolver, and every library each of them
 # sources — from the script checkout they themselves live in. A curated subset always
 # leaves one more dependency missing (the loop dies at a pre-flight `source` or a tool lookup
-# before review-code-codex is ever reached, and P12/P13 see an empty report), so the fixture
+# before review-code-codex is ever reached, and P12 sees an empty report), so the fixture
 # is a wholesale fake script checkout and both entrypoints are launched from inside it. The
 # resolver stub written per-iteration below then overlays bin/resolve-merge-base.sh on top of
 # this copy to drive the merge-base warn value.
@@ -182,63 +145,46 @@ pp_run_secloop() { # <repo> <tag> ; prints the security-code loop's reviewer rep
         --accepted-tradeoffs "$tradeoffs" --repo-root "$1" 2>/dev/null) || true
 }
 
-PP_REVIEW_OUT_WARN=""
 for pp_warn in post-session-head none; do
     pp_write_resolver_stub "$PP_GATE_DIR" "$pp_warn"
     pp_gate_out="$(pp_run_gates "$PP_BIG")"
     pp_review_out="$(pp_run_secloop "$PP_BIG" "$pp_warn")"
-    [ "$pp_warn" = "post-session-head" ] && PP_REVIEW_OUT_WARN="$pp_review_out"
-    # An agreement of two silences is not agreement: if the loop never reached the reviewer,
-    # both readers report "no" by default and P12 would pass on a row that proves nothing.
-    if ! pp_has "$pp_review_out" "^## Codex Review: PERFORMED"; then
-        fail "P12[warn=$pp_warn]: the codex review was not PERFORMED, so this row cannot prove NOTE/PRIORITY-UNTRUSTED agreement. Output: $pp_review_out"
-        continue
+    if pp_has "$pp_review_out" "^## Codex Review: PERFORMED"; then
+        pass "P12[warn=$pp_warn]: the loop completes its codex review whatever the baseline warns"
+    else
+        fail "P12[warn=$pp_warn]: the codex review was not PERFORMED. Output: $pp_review_out"
     fi
     # The counterpart of the move: the gate must not be a second reviewer call site.
     if pp_has "$pp_gate_out" "^## Codex Review: "; then
         fail "P12[warn=$pp_warn]: run-quality-gates.sh still runs a codex review of its own, so the diff is reviewed twice. Output: $pp_gate_out"
         continue
     fi
-    pp_note=no; pp_untrusted=no
+    pp_note=no; pp_want=no
+    [ "$pp_warn" = "none" ] || pp_want=yes
     pp_has "$pp_gate_out" "^## merge-base: NOTE" && pp_note=yes
-    pp_has "$pp_review_out" "^## Codex Review Scope: PRIORITY-UNTRUSTED" && pp_untrusted=yes
-    if [ "$pp_note" = "$pp_untrusted" ]; then
-        pass "P12[warn=$pp_warn]: the gate runner's NOTE ($pp_note) and review-code-codex's PRIORITY-UNTRUSTED ($pp_untrusted) agree about one baseline"
+    if [ "$pp_note" = "$pp_want" ]; then
+        pass "P12[warn=$pp_warn]: the gate runner's NOTE follows the baseline's warning ($pp_note)"
     else
-        fail "P12[warn=$pp_warn]: the two independent readers of warn=$pp_warn disagree — NOTE=$pp_note, PRIORITY-UNTRUSTED=$pp_untrusted. Gate: $pp_gate_out Review: $pp_review_out"
+        fail "P12[warn=$pp_warn]: NOTE printed: $pp_note, wanted: $pp_want. Gate: $pp_gate_out"
     fi
 done
 
-pp_unt_line="$(printf '%s\n' "$PP_REVIEW_OUT_WARN" | grep -n -m1 "^## Codex Review Scope: PRIORITY-UNTRUSTED" | cut -d: -f1 || true)"
-pp_verdict_line="$(printf '%s\n' "$PP_REVIEW_OUT_WARN" | grep -n -m1 "^## Codex Review: " | cut -d: -f1 || true)"
-if [ -z "$pp_unt_line" ] || [ -z "$pp_verdict_line" ]; then
-    fail "P13: the reviewer report is missing the PRIORITY-UNTRUSTED line ($pp_unt_line) or the verdict header ($pp_verdict_line), so their order cannot be asserted"
-elif [ "$pp_unt_line" -lt "$pp_verdict_line" ]; then
-    pass "P13: the baseline caveat precedes the verdict header it qualifies"
-else
-    fail "P13: PRIORITY-UNTRUSTED is at line $pp_unt_line, after the verdict header at line $pp_verdict_line"
-fi
-
-# ---------------------------------------------------------------------------
-# P14 — the two settings that turn a cap into a review of nothing. `head -n 0` prints
-#       nothing at all, and a negative cap is not a number head takes; both would produce an
-#       empty prompt behind a PERFORMED verdict, which is the exact failure this whole file
-#       exists to prevent.
-# ---------------------------------------------------------------------------
+# P14 — a cap of 0 or less must not make every file oversize: that is a review of nothing.
+#       A 200-line file beside the 6000-line one tells "the 5000 default" from "no limit".
+pp_gen "$PP_BIG/pp-p14-small.txt" 200 "pp-p14-small-marker"
+git -C "${PP_BIG:?}" add pp-p14-small.txt
 for pp_bad in 0 -1; do
     PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES="$pp_bad")
     PP_OUT="$(pp_run "$PP_BIG" --base main --no-log)"
-    if printf '%s\n' "$PP_OUT" | grep -E "^## Codex Review Scope: TRUNCATED" | grep -q "5000"; then
-        pass "P14[cap=$pp_bad]: a non-positive cap falls back to the 5000 default"
+    if pp_has "$PP_OUT" "^## Codex Review Scope: TRUNCATED" && [ "$(pp_scope_count "$PP_OUT" Dropped)" = "1" ] \
+        && pp_diff_body "$PP_CAPTURE" | grep -q "pp-p14-small-marker"; then
+        pass "P14[cap=$pp_bad]: a non-positive cap falls back to the 5000 default: only the 6000-line file is oversize"
     else
-        fail "P14[cap=$pp_bad]: the cap was not reported as the 5000 default. Output: $PP_OUT"
-    fi
-    if [ -f "$PP_CAPTURE" ] && grep -q "^diff --git" "$PP_CAPTURE"; then
-        pass "P14[cap=$pp_bad]: and the prompt still carries diff content"
-    else
-        fail "P14[cap=$pp_bad]: the prompt carries no diff content — a non-positive cap produced an empty review"
+        fail "P14[cap=$pp_bad]: the default was not applied. Output: $PP_OUT"
     fi
 done
+git -C "${PP_BIG:?}" rm -q -f --cached pp-p14-small.txt
+rm -f "$PP_BIG/pp-p14-small.txt"
 PP_ENV=()
 
 # ---------------------------------------------------------------------------
@@ -277,28 +223,30 @@ fi
 # ---------------------------------------------------------------------------
 # P15 — paths are not words. A name with a space splits in two under any line-based read of
 #       a name list, and a non-ASCII name comes back from git octal-escaped and quoted unless
-#       core.quotePath is off — either one silently drops a real file out of the priority set
-#       while the report still claims to have listed everything.
+#       core.quotePath is off — either one silently drops a real file out of the review.
+#       The second run makes the file oversize, so that the report has to name it.
 # ---------------------------------------------------------------------------
 PP_R15="$(pp_new_repo pp-p15)"
 PP_UNI='日本語 ファイル.txt'
-pp_gen "$PP_R15/$PP_UNI" 5 "pp-p15-uni-marker"
-pp_gen "$PP_R15/zz-huge.txt" 6000 "pp-p15-huge-marker"
+pp_gen "$PP_R15/$PP_UNI" 20 "pp-p15-uni-marker"
 
 if [ ! -f "$PP_R15/$PP_UNI" ]; then
     fail "P15: the fixture path with a space and non-ASCII characters could not be created on this filesystem"
 else
     # --base-state RESOLVED: both files are untracked, and UNKNOWN withholds their content (H1).
     PP_OUT="$(pp_run "$PP_R15" --base main --base-state RESOLVED --no-log)"
-    if [ -f "$PP_CAPTURE" ] && grep -q "pp-p15-uni-marker" "$PP_CAPTURE"; then
-        pass "P15: the content of a path with a space and non-ASCII characters is extracted into the prompt"
+    if pp_diff_body "$PP_CAPTURE" | grep -q "pp-p15-uni-marker"; then
+        pass "P15: the diff of a path with a space and non-ASCII characters is handed to the reviewer"
     else
-        fail "P15: the awkward path's content is missing from the prompt — it was mis-split or never classified. Output: $PP_OUT"
+        fail "P15: the awkward path's diff is missing — it was mis-split or never classified. Output: $PP_OUT"
     fi
-    if printf '%s\n' "$PP_OUT" | grep -E "^(Reviewed|Dropped) \(" | grep -qF "$PP_UNI"; then
-        pass "P15: and the breakdown names it verbatim"
+    PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES=10)
+    PP_OUT="$(pp_run "$PP_R15" --base main --base-state RESOLVED --no-log)"
+    PP_ENV=()
+    if pp_dropped_for "$PP_OUT" "$PP_UNI" oversize; then
+        pass "P15: and the Dropped line names it verbatim"
     else
-        fail "P15: no breakdown line names the awkward path verbatim. Output: $PP_OUT"
+        fail "P15: no Dropped line names the awkward path verbatim. Output: $PP_OUT"
     fi
     if printf '%s\n' "$PP_OUT" | grep -q '\\3[0-7][0-7]'; then
         fail "P15: the report carries octal-escaped path bytes — core.quotePath was left on. Output: $PP_OUT"
@@ -308,9 +256,8 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# P16 — the resolver the two cross-reference call sites both consult. If it can answer the
-#       same question twice with two different answers against an unchanged tree, P12's
-#       agreement is coincidence. Both calls happen in this one process against one state.
+# P16 — the resolver behind P12 answers the same question twice with the same answer against an
+#       unchanged tree. Both calls happen in this one process against one state.
 # ---------------------------------------------------------------------------
 PP_R16="$(pp_new_repo pp-p16)"
 echo "an uncommitted edit" >> "$PP_R16/README.md"
@@ -372,11 +319,8 @@ else
     fi
 fi
 
-# ---------------------------------------------------------------------------
-# P18 — adoption order across the four kinds of path: committed paths still being edited, then
-#       uncommitted-only, then untracked-only, then the remaining committed paths. File names
-#       sort in the REVERSE of that order, so git's own ordering cannot satisfy the row.
-# ---------------------------------------------------------------------------
+# P18 — path order (#3337): committed, uncommitted and untracked paths are handed over in one path
+#       order, whatever kind they are; no kind is put in front of another.
 PP_R18="$(pp_new_base_repo pp-p18)"
 pp_gen "$PP_R18/c-unc.txt" 5 "pp-p18-unc-base"
 git -C "$PP_R18" add c-unc.txt
@@ -394,7 +338,7 @@ PP_ENV=(CODEX_REVIEW_MAX_DIFF_LINES=5000)
 PP_OUT="$(pp_run "$PP_R18" --base main --base-state RECORDED --no-log)"
 PP_ENV=()
 pp_18_order=""
-for pp_18_p in d-edited.txt c-unc.txt b-untracked.txt a-rest.txt; do
+for pp_18_p in a-rest.txt b-untracked.txt c-unc.txt d-edited.txt; do
     pp_18_n="$(pp_diff_body "$PP_CAPTURE" | grep -n -m1 "^diff --git a/$pp_18_p " | cut -d: -f1 || true)"
     pp_18_order="$pp_18_order ${pp_18_n:-missing}"
 done
@@ -405,9 +349,9 @@ for pp_18_n in $pp_18_order; do
     pp_18_prev="$pp_18_n"
 done
 if [ "$pp_18_ok" = "1" ]; then
-    pass "P18: chunks are adopted committed-still-edited, uncommitted-only, untracked-only, remaining-committed (body lines:$pp_18_order)"
+    pass "P18: the four kinds of path are handed over in path order (body lines:$pp_18_order)"
 else
-    fail "P18: chunk order is wrong or a chunk is missing — want d-edited, c-unc, b-untracked, a-rest; body lines:$pp_18_order. Output: $PP_OUT"
+    fail "P18: the order is wrong or a file is missing — want a-rest, b-untracked, c-unc, d-edited; body lines:$pp_18_order. Output: $PP_OUT"
 fi
 
 # ---------------------------------------------------------------------------

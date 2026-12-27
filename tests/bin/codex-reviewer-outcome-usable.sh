@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/codex-reviewer-outcome-usable.sh — codex runs that stay a review, and the files they list as unread (#2929 Steps 22-25).
 # Tests: bin/lib/codex-reviewer.sh
-# Tags: scope:issue-specific, codex, review, mcp, TL2
+# Tags: scope:common, codex, review, mcp, TL2
 # lang-check: ignore -- the non-ASCII file name is the fixture under test.
 #
 # TL3 gap (what this test does NOT catch):
@@ -36,7 +36,7 @@ while IFS='|' read -r name mcp who extra; do
     if [ -n "$extra" ]; then cxf_run "$who" "$CXF_REPO" --context "$CXF_TMP/quoting-plan.md"; else cxf_run "$who" "$CXF_REPO"; fi
     ck_has "$name ($who): PERFORMED" "## Codex Review: PERFORMED" "$CXF_OUT"
     ck_lacks "$name ($who): not FAILED" "FAILED" "$(printf '%s\n' "$CXF_OUT" | grep '^## Codex Review: ')"
-    ck_has "$name ($who): the reply is shown" "APPROVED" "$CXF_OUT"
+    ck_has "$name ($who): the reply is shown" "$(cxf_approval "$who")" "$CXF_OUT"
     ck_has "$name ($who): the model and effort are named" "$MODEL_LINE" "$CXF_OUT"
     ck_lacks "$name ($who): nothing is listed as unread" "$UNREAD" "$CXF_OUT"
 done <<'ROWS'
@@ -73,7 +73,7 @@ while IFS='|' read -r name mcp who format want where; do
     ck "$name ($who${format:+ $format}): the line" "$UNREAD$want" "$(printf '%s\n' "$CXF_OUT" | grep -F "$UNREAD")"
     ck "$name ($who${format:+ $format}): it stands before PERFORMED" "UNREAD PERFORMED" \
         "$(printf '%s\n' "$CXF_OUT" | sed -n 's/^## Codex Review Scope: \(UNREAD\) .*/\1/p; s/^## Codex Review: \(PERFORMED\).*/\1/p' | paste -sd' ' -)"
-    ck_has "$name ($who${format:+ $format}): the verdict is still shown" "APPROVED" "$CXF_OUT"
+    ck_has "$name ($who${format:+ $format}): the verdict is still shown" "$(cxf_approval "$who")" "$CXF_OUT"
 done <<'ROWS'
 deleted during the review|vanish=gone.txt|plan||1: gone.txt (vanished)|
 deleted during the review|vanish=gone.txt|code||1: gone.txt (vanished)|

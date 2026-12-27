@@ -13,7 +13,8 @@ Two properties make an example safe to copy:
 - **Absolute** — a repo tool is spelled `node "$AGENTS_MAIN_ROOT/bin/<tool>" …` or `bash "$AGENTS_MAIN_ROOT/bin/<tool>" …`, with the interpreter taken from the tool's shebang, so it runs from any cwd.
 
 The issuance discipline itself (what counts as compound, the scratchpad procedure, the forbidden literals) is owned by `rules/shell-commands.md`; this page does not restate it.
-Whether a subagent inherits that rule depends on its dispatch shape (`rules-injection.md`), so dispatch prompts carry its canonical line — see the Subagent Dispatch Prompts section there and `rules-injection.md`.
+Whether a subagent receives that rule at launch depends on its agent type, so a dispatch prompt carries one of the rule's two canonical lines: one tells the subagent to Read the rule, the other to follow the copy it already has.
+The lines are in the rule's Subagent Dispatch Prompts section; which type takes which, and why: [rules-injection/dispatch-shape.md](rules-injection/dispatch-shape.md).
 
 Argument-less name-only references (`bin/resolve-merge-base.sh` resolves the base) are prose, not invocations, and stay as they are.
 

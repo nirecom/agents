@@ -25,14 +25,13 @@ assert_contains "$SKILL_MD" "outline-reviewer" \
 assert_contains "$SKILL_MD" "revision_rounds|2.*round|round.*2" \
     "N4: 2-round max mentioned in SKILL_MD"
 
-# N5: the MOP-8 write instruction targets <OUTLINE_MD>, and <OUTLINE_MD> is resolved from
-# bin/plan-artifact-path --step outline (#2748). Anchored to the MOP-8 line so the description and
-# Output Schema heading cannot satisfy it. Checks the repo copy (LOCAL_SKILL_MD), never $HOME.
+# N5: the MOP-8 write instruction targets <OUTLINE_MD> (#2748). Anchored to the MOP-8 line so the
+# description and Output Schema heading cannot satisfy it. Checks the repo copy (LOCAL_SKILL_MD),
+# never $HOME. How <OUTLINE_MD> is resolved is checked by bin/check-md-contracts.
 _N5_PATTERN='^MOP-8\. Write the chosen approach to `<OUTLINE_MD>`'
-_N5_DEF_PATTERN='bin/plan-artifact-path" --step clarify_intent` and `\.\.\. --step outline`.*substitute the outputs for every .*`<OUTLINE_MD>`'
-_n5_check() { [ -f "$1" ] && grep -qE "$_N5_PATTERN" "$1" && grep -qE "$_N5_DEF_PATTERN" "$1"; }
+_n5_check() { [ -f "$1" ] && grep -qE "$_N5_PATTERN" "$1"; }
 if _n5_check "$LOCAL_SKILL_MD"; then
-    pass "N5: MOP-8 writes to <OUTLINE_MD>, defined from bin/plan-artifact-path --step outline"
+    pass "N5: MOP-8 writes to <OUTLINE_MD>"
 else
     fail "N5" "pattern $_N5_PATTERN not found in $LOCAL_SKILL_MD"
 fi
@@ -86,16 +85,6 @@ else
         else
             fail "N8c: MOP-2 outline-planner dispatch line (subagent_type: outline-planner) has no model:"
         fi
-    fi
-    # N8d: the rule line that binds EVERY outline-planner launch site to the MOP-2
-    # model (detail.md Step 5). Stable tokens: outline-planner, MOP-2, model, and
-    # each launch-site id — MOP-3, MOP-4, MOP-4a, MOP-5, MOP-8 — on one line.
-    _n8d="$(grep -F 'outline-planner' "$LOCAL_SKILL_MD" 2>/dev/null | grep -F 'MOP-2' | grep -F 'model' \
-        | grep -F 'MOP-3' | grep -F 'MOP-4a' | grep -F 'MOP-5' | grep -F 'MOP-8' | grep -cE 'MOP-4([^a0-9]|$)')"
-    if [ "${_n8d:-0}" -ge 1 ]; then
-        pass "N8d: rule line says every outline-planner launch site (MOP-3/4/4a/5/8) passes the MOP-2 model"
-    else
-        fail "N8d: no rule line binding every outline-planner launch site (MOP-3/4/4a/5/8) to the MOP-2 model"
     fi
 fi
 

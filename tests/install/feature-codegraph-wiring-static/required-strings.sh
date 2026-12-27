@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Tests: .env.example, install.ps1, install.sh, install/win/codegraph.ps1, install/linux/codegraph.sh, install/codegraph-mcp.js, bin/codegraph-lifecycle.js, bin/codegraph-lifecycle/index-health.js, hooks/lib/codegraph-boundary.js, hooks/codegraph-context-inject.js, skills/worktree-start/SKILL.md, skills/worktree-end/SKILL.md, skills/worktree-end/scripts/cleanup-cascade.md, skills/sweep-worktrees/SKILL.md, settings.json
-# Tags: codegraph, wiring, static, table-driven, TL2, pwsh-not-required, scope:issue-specific
+# Tests: .env.example, install.ps1, install.sh, install/win/codegraph.ps1, install/linux/codegraph.sh, install/codegraph-mcp.js, bin/codegraph-lifecycle.js, bin/codegraph-lifecycle/index-health.js, hooks/lib/codegraph-boundary.js, hooks/codegraph-context-inject.js, skills/worktree-start/SKILL.md, skills/worktree-end/scripts/cleanup-cascade.md, settings.json
+# Tags: codegraph, wiring, static, table-driven, TL2, pwsh-not-required, scope:common
 # W1 — presence table. Every row is "this repo-relative file contains this exact
 # text". A missing implementation file fails the row rather than skipping it: the
 # whole point of this suite is to stay red until the wiring lands.
@@ -52,14 +52,6 @@ W1-20 | skills/worktree-end/scripts/cleanup-cascade.md | ## WE-10c
 W1-21 | skills/worktree-end/scripts/cleanup-cascade.md | codegraph-lifecycle.js
 # the one tool the agents deliberately expose is pre-approved (ST-10)
 W1-22 | settings.json                        | mcp__codegraph__codegraph_explore
-# the two removal-path skill documents. worktree-end/SKILL.md carries the ST-13
-# discovery pointer (the procedure itself stays in cleanup-cascade.md); the
-# sweeper SKILL.md carries the ST-15 rule that records the same obligation for
-# the third deletion path. Both are MUST rows of the plan's Files to modify table.
-W1-23 | skills/worktree-end/SKILL.md         | WE-10c
-W1-24 | skills/worktree-end/SKILL.md         | CodeGraph index lock
-W1-25 | skills/sweep-worktrees/SKILL.md      | CodeGraph index lock
-W1-26 | skills/sweep-worktrees/SKILL.md      | never killed
 # runInit's re-sync note must stay bound to a real daemon replacement (S4-1/S4-4)
 W1-27 | bin/codegraph-lifecycle.js          | only once a new daemon serves this index
 # the prompt-hook scope gate lives in the boundary module and the hook must call it,

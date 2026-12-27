@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: skills/_shared/judge-task-complexity.md, skills/write-code/SKILL.md, CLAUDE.md, .env.example, rules/coding/python.md, rules/coding/nodejs.md
+# Tests: skills/write-code/SKILL.md, CLAUDE.md, .env.example, rules/coding/python.md, rules/coding/nodejs.md
 # Tags: skill, bin, env, config, tests, scope:common, lint
 # Static grep-based checks for the /write-code skill implementation: SKILL.md
 # content, CLAUDE.md's write-code step docs, .env.example's CONFIRM_CODE, and
@@ -24,7 +24,7 @@ case_begin "coding-rules" "rules/coding/python.md"
 . "$SUITE_DIR/c-coding-rules.sh"
 case_end
 
-case_begin "complexity-and-gates" "skills/_shared/judge-task-complexity.md"
+case_begin "complexity-and-gates" "skills/write-code/SKILL.md"
 . "$SUITE_DIR/d-complexity-and-gates.sh"
 case_end
 

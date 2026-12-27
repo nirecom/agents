@@ -1,6 +1,6 @@
 # Part of tests/bin/feature-review-code-codex.sh (sourced, not standalone).
 # Tests: bin/review-code-codex
-# Tags: codex, review, uncommitted, untracked, staged, fallback, scope:issue-specific, pwsh-not-required, TL2
+# Tags: codex, review, uncommitted, untracked, staged, fallback, scope:common, pwsh-not-required, TL2
 # Cases 15-17, moved verbatim out of the parent at the 500-line hard split limit. Reuses TMPDIR_BASE, MOCK_BIN, SCRIPT, _timeout, fail, pass from the parent.
 # TL3 gap: codex is a shell mock, so these rows observe which diff the script assembled, never what the installed binary did with it; staged/unstaged/untracked states are built by explicit git commands, so index states a real editor or merge conflict produces (partial staging, unmerged entries) are unexercised. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
@@ -51,13 +51,13 @@ CAPTURE_FILE16="$TMPDIR_BASE/captured-t16.txt"
 cat > "$MOCK_BIN/codex" << MOCK_EOF
 #!/usr/bin/env bash
 cat > "$CAPTURE_FILE16"
-echo "HIGH: noted"
+echo "[HIGH] noted"
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
 
 # --base-state RESOLVED: an omitted state (UNKNOWN) withholds untracked content fail-closed (H1).
-OUTPUT=$(cd "$UNTRACKED_REPO" && PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" _timeout bash "$SCRIPT" --base main --base-state RESOLVED --no-log 2>&1) || true
+OUTPUT=$(cd "$UNTRACKED_REPO" && PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" CXF_SEEN="$CAPTURE_FILE16.seen" _timeout bash "$SCRIPT" --base main --base-state RESOLVED --no-log 2>&1) || true
 
 if echo "$OUTPUT" | grep -q "## Codex Review: PERFORMED"; then
     pass "Untracked-only: review PERFORMED"
@@ -65,17 +65,17 @@ else
     fail "Untracked-only: review not PERFORMED. Output: $OUTPUT"
 fi
 
-if [[ -f "$CAPTURE_FILE16" ]] && grep -q "brand-new-content-xyz" "$CAPTURE_FILE16"; then
-    pass "Untracked-only: untracked file content present in codex prompt"
+if grep -q "brand-new-content-xyz" "$CAPTURE_FILE16.seen.diff" 2>/dev/null; then
+    pass "Untracked-only: the untracked file's content was returned to the reviewer"
 else
-    fail "Untracked-only: untracked file content missing from prompt. File exists: $([ -f "$CAPTURE_FILE16" ] && echo yes || echo no)"
+    fail "Untracked-only: the untracked file's content never reached the reviewer. Prompt captured: $([ -f "$CAPTURE_FILE16" ] && echo yes || echo no)"
 fi
 
 # ---------------------------------------------------------------------------
 # 17. Committed+uncommitted: when a committed diff exists (BASE...HEAD non-empty),
 #     the review target is the WORKING TREE against merge-base(BASE, HEAD) (E24
 #     redefinition, origin #1702 coverage gap): the unstaged edit on top of the
-#     committed path and the untracked file both reach the prompt, and no
+#     committed path and the untracked file both reach the reviewer, and no
 #     '## Codex Review Scope: EXCLUDED' line is printed (see also P10 in
 #     path-priority/exclusion-and-cross-reference.sh for the staged-on-top case).
 # ---------------------------------------------------------------------------
@@ -99,12 +99,12 @@ CAPTURE_FILE17="$TMPDIR_BASE/captured-t17.txt"
 cat > "$MOCK_BIN/codex" << MOCK_EOF
 #!/usr/bin/env bash
 cat > "$CAPTURE_FILE17"
-echo "HIGH: noted"
+echo "[HIGH] noted"
 exit 0
 MOCK_EOF
 chmod +x "$MOCK_BIN/codex"
 
-OUTPUT=$(cd "$COMMITTED_REPO" && PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" CODEX_REVIEW_MAX_DIFF_LINES=5000 _timeout bash "$SCRIPT" --base main --base-state RESOLVED --no-log 2>&1) || true
+OUTPUT=$(cd "$COMMITTED_REPO" && PATH="$MOCK_BIN:$PATH" HOME="$TMPDIR_BASE" CODEX_REVIEW_MAX_DIFF_LINES=5000 CXF_SEEN="$CAPTURE_FILE17.seen" _timeout bash "$SCRIPT" --base main --base-state RESOLVED --no-log 2>&1) || true
 
 if echo "$OUTPUT" | grep -q "## Codex Review: PERFORMED"; then
     pass "Committed+uncommitted: review PERFORMED"
@@ -112,23 +112,13 @@ else
     fail "Committed+uncommitted: review not PERFORMED. Output: $OUTPUT"
 fi
 
-if [[ -f "$CAPTURE_FILE17" ]] && grep -q "base content" "$CAPTURE_FILE17"; then
-    pass "Committed+uncommitted: committed diff content present in prompt"
-else
-    fail "Committed+uncommitted: committed diff content missing. File exists: $([ -f "$CAPTURE_FILE17" ] && echo yes || echo no)"
-fi
-
-if [[ -f "$CAPTURE_FILE17" ]] && grep -q "^+uncommitted edit" "$CAPTURE_FILE17"; then
-    pass "Committed+uncommitted: the unstaged edit on top of the committed file is in the prompt"
-else
-    fail "Committed+uncommitted: the unstaged edit to tracked-file.txt is missing from the prompt. Output: $OUTPUT"
-fi
-
-if [[ -f "$CAPTURE_FILE17" ]] && grep -q "untracked-content-xyz" "$CAPTURE_FILE17"; then
-    pass "Committed+uncommitted: untracked file content is in the prompt"
-else
-    fail "Committed+uncommitted: untracked file content missing from the prompt. Output: $OUTPUT"
-fi
+for t17_row in "+base content|the committed content" "+uncommitted edit|the unstaged edit on top of the committed file" "+untracked-content-xyz|the untracked file"; do
+    if grep -qxF -- "${t17_row%%|*}" "$CAPTURE_FILE17.seen.diff" 2>/dev/null; then
+        pass "Committed+uncommitted: ${t17_row#*|} was returned to the reviewer"
+    else
+        fail "Committed+uncommitted: ${t17_row#*|} never reached the reviewer. Output: $OUTPUT"
+    fi
+done
 
 if echo "$OUTPUT" | grep -q "^## Codex Review Scope: EXCLUDED"; then
     fail "Committed+uncommitted: an EXCLUDED line was printed although nothing is excluded any more. Output: $OUTPUT"

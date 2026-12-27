@@ -158,8 +158,7 @@ process.stdout.write(m.SIGNAL_IDS.concat([m.UNDECIDABLE_SIGNAL]).sort().join(","
     fi
 }
 
-# L3 (#2460): the rubric's end-state structure. S1/S6 sections are gone, the
-# rules are split by audience, and S1b/S4 are described as code-computed.
+# L3 (#2460): the rubric's end-state structure. S1/S6 sections are gone.
 d2099_rubric_layer3() {
     local doc_ids
     doc_ids=",$(d2099_rubric_heading_ids "$RUBRIC"),"
@@ -167,38 +166,6 @@ d2099_rubric_layer3() {
         ",S1-multi-file," "$doc_ids"
     assert_not_contains "RB-14 the rubric has no S6-long-plan definition section" \
         ",S6-long-plan," "$doc_ids"
-
-    local headings
-    headings=$(RUBRIC_PATH="$RUBRIC" run_with_timeout node - 2>&1 <<'JS'
-const lines = require("fs").readFileSync(process.env.RUBRIC_PATH, "utf8").split(/\r?\n/);
-function has(h) { return lines.some(function (l) { return l.trim() === h; }) ? "yes" : "no"; }
-console.log(["judgment_rules=" + has("## Judgment rules"), "output_rules=" + has("## Output rules"), "plain_rules=" + has("## Rules")].join(" "));
-JS
-)
-    assert_eq "RB-15 the rubric splits its rules into Judgment rules and Output rules headings" \
-        "judgment_rules=yes output_rules=yes plain_rules=no" "$headings"
-
-    # S1b/S4 are deterministic: the word must appear in the id's own definition
-    # section or on a line naming the id.
-    local det
-    det=$(RUBRIC_PATH="$RUBRIC" run_with_timeout node - 2>&1 <<'JS'
-const src = require("fs").readFileSync(process.env.RUBRIC_PATH, "utf8")
-  .replace(/<!-- BEGIN GENERATED:[\s\S]*?<!-- END GENERATED: [a-z-]+ -->/g, "");
-const lines = src.split(/\r?\n/);
-function described(id) {
-  const start = lines.findIndex(function (l) { return /^#{2,4}\s/.test(l) && l.indexOf(id) !== -1; });
-  if (start !== -1) {
-    let end = lines.length;
-    for (let i = start + 1; i < lines.length; i++) { if (/^#{2,4}\s/.test(lines[i])) { end = i; break; } }
-    if (/deterministic/i.test(lines.slice(start, end).join("\n"))) { return "yes"; }
-  }
-  return lines.some(function (l) { return l.indexOf(id) !== -1 && /deterministic/i.test(l); }) ? "yes" : "no";
-}
-console.log("S1b=" + described("S1b-wide-change") + " S4=" + described("S4-installer"));
-JS
-)
-    assert_eq "RB-16 the rubric describes S1b-wide-change and S4-installer as deterministic" \
-        "S1b=yes S4=yes" "$det"
 }
 
 case_begin "rubric-generated-blocks-and-wording" "skills/_shared/judge-task-complexity.md"

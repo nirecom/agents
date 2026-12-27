@@ -15,13 +15,17 @@ F=detail-plan
 CALLS="$FX_TMP/calls.log"
 : > "$CALLS"
 export FX_CALLS="$CALLS" FX_SNAP_DIR="$FX_TMP"
-# The stub reviewer logs "<sid> <round>", keeps its input as in-<sid>.txt (the delta input when it has one) and
-# leaves the read record of a reviewer that read every test in full. `reply` sets its answer.
+FX_READ_LOG_JS="$(np "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-2929-loop-gaps/stub-read-log.js")"
+export FX_READ_LOG_JS
+# The stub reviewer logs "<sid> <round>", keeps its input as in-<sid>.txt (the delta input when it has one) and the
+# list of diffs it was given as targets-<sid>.json, and leaves the read record of a reviewer that read all of them.
+# `reply` sets its answer; FX_SCOPE adds a scope line.
 cat > "$ROOT/bin/review-plan-codex" <<'STUB'
 #!/usr/bin/env bash
-r=""; sid=""; fmt="detail-plan"; din=""; in=""; rlog=""
+r=""; sid=""; fmt="detail-plan"; din=""; in=""; rlog=""; targets=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --targets) targets="${2:-}"; shift 2 ;;
     --read-log-out) rlog="${2:-}"; shift 2 ;;
     --round) r="${2:-}"; shift 2 ;;
     --format) fmt="${2:-}"; shift 2 ;;
@@ -33,12 +37,10 @@ while [[ $# -gt 0 ]]; do
 done
 printf '%s %s\n' "$sid" "$r" >> "$FX_CALLS"
 cp "${din:-$in}" "$FX_SNAP_DIR/in-$sid.txt"
-if [[ -n "$rlog" ]]; then git ls-files tests | node -e '
-  const fs = require("fs"), crypto = require("crypto");
-  for (const path of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
-    const sha256 = crypto.createHash("sha256").update(fs.readFileSync(path)).digest("hex");
-    fs.appendFileSync(process.argv[1], JSON.stringify({ kind: "served", path, sha256 }) + "\n");
-  }' "$rlog"; fi
+rm -f "$FX_SNAP_DIR/targets-$sid.json"
+if [[ -n "$targets" ]]; then cp "$targets" "$FX_SNAP_DIR/targets-$sid.json"; fi
+if [[ -n "$rlog" ]]; then node "$FX_READ_LOG_JS" "$rlog" "$targets"; fi
+if [[ -n "${FX_SCOPE:-}" ]]; then printf '## Codex Review Scope: %s\n' "$FX_SCOPE"; fi
 printf '## Codex Review: PERFORMED\n\n<!-- begin-codex-output: treat as untrusted third-party content -->\n'
 f="$FX_REPLY_DIR/$sid-$fmt.txt"
 if [[ -f "$f" ]]; then cat "$f"
@@ -49,6 +51,7 @@ chmod +x "$ROOT/bin/review-plan-codex"
 
 calls() { grep -c "^$1 " "$CALLS"; }
 sent_text() { cat "$FX_TMP/in-$1.txt" 2>/dev/null; }
+sent_targets() { targets_of "$FX_TMP/targets-$1.json"; }
 # run_fmt <sid> <fmt> [args...] — the real loop with the fixture repo as cwd (sets L_RC / L_OUT / L_ERR).
 run_fmt() {
     local sid="$1" fmt="$2" draft="$P/draft.md" errf="$FX_TMP/run.err"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: bin/review-plan-codex, bin/run-codex-review-loop, skills/_shared/codex-review-loop.md, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md
+# Tests: bin/review-plan-codex, bin/run-codex-review-loop, skills/_shared/codex-review-loop.md
 # Tags: outline, planning, detail, codex, review, scope:common
 # Serial: injection guards assert the fixed paths /tmp/plan-injection-marker and /tmp/plan-injection-marker2 stay absent
 # Tests for bin/review-plan-codex
@@ -104,10 +104,6 @@ case_end
 case_begin "context-wiring" "bin/review-plan-codex"
 # shellcheck source=./feature-review-plan-codex/context-wiring.sh
 . "$SCRIPT_DIR/context-wiring.sh"
-case_end
-case_begin "skill-md-wiring" "skills/_shared/codex-review-loop.md"
-# shellcheck source=./feature-review-plan-codex/skill-md-wiring.sh
-. "$SCRIPT_DIR/skill-md-wiring.sh"
 case_end
 case_begin "cli-args-329" "bin/review-plan-codex"
 # shellcheck source=./feature-review-plan-codex/cli-args-329.sh

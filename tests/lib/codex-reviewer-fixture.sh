@@ -19,12 +19,13 @@ cxf_own_codex() { cxf_isolate; export BASH_ENV="$_CXF_LIB_DIR/codex-reviewer-fix
 # cxf_write_codex <bin-dir> <log-dir> — a fake codex whose stderr has the shape measured on codex-cli
 # 0.179.0: header, the prompt echoed back, one block per MCP call, then the answer. It records argv.<n>
 # (one argument per line), prompt.<n>, one line per review in `calls`, one per model list in `model-calls`.
-#   CXF_REPLY       the final answer (default APPROVED); CXF_REPLY_FILE wins over it
+#   CXF_REPLY       the final answer (default: an approval in the form of the review); CXF_REPLY_FILE wins
 #   CXF_STDERR      measured (default) | empty | no-header
 #   CXF_RC          exit status (default 0)
 #   CXF_MODELS      the JSON file `debug models` prints (default models.json) | fail | hang
 #   CXF_MCP         the MCP calls, space-separated: the EVENTS of codex-reviewer-fixture/mcp-events.js
 #   CXF_READ_LOG    what is left of the read record: kept (default) | removed | directory
+# The knobs of one review out of several, CXF_SLEEP and CXF_SEEN are in codex-reviewer-fixture/codex-body.sh.
 cxf_write_codex() {
     local bin="${1:?}" log="${2:?}" shared="$_CXF_LIB_DIR/codex-reviewer-fixture"
     mkdir -p "$bin" "$log"
@@ -65,8 +66,10 @@ cxf_model_calls() { if [ -f "$1/model-calls" ]; then wc -l < "$1/model-calls" | 
 
 # cxf_reset <log-dir> — forget the recorded calls and every knob.
 cxf_reset() {
-    rm -f "${1:?}"/calls "$1"/model-calls "$1"/argv.* "$1"/prompt.*
-    unset CXF_REPLY CXF_REPLY_FILE CXF_MCP CXF_STDERR CXF_RC CXF_MODELS CXF_READ_LOG 2>/dev/null || true
+    local knob
+    rm -f "${1:?}"/calls "$1"/model-calls "$1"/argv.* "$1"/prompt.* "$1"/seen.*
+    unset CXF_STDERR CXF_MODELS CXF_READ_LOG CXF_SEEN 2>/dev/null || true
+    for knob in "${!CXF_MCP@}" "${!CXF_REPLY@}" "${!CXF_RC@}" "${!CXF_SLEEP@}"; do unset "$knob"; done
 }
 
 # cxf_argv <argv-file> <query> [arg] — read a recorded command line; the queries are in argv.js.

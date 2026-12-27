@@ -95,7 +95,7 @@ run_secloop() { run_secloop_in "$CFG_PROD" "$REPO_PROD" "$@"; }
 
 # The prompt must exist before any claim about its contents counts as evidence.
 run_secloop
-assert_file_has "T2223L-production-argv-produces-a-prompt" "$CAPTURE" "[DIFF START]"
+assert_file_has "T2223L-production-argv-produces-a-prompt" "$CAPTURE" "README.md"
 assert_file_has "T2223L-production-argv-carries-project-nfr" "$CAPTURE" "$PROD_SENTINEL"
 assert_file_has "T2223L-production-argv-frames-project-nfr" "$CAPTURE" "[PROJECT NFR START]"
 
@@ -113,7 +113,7 @@ assert_file_has "T2223L-same-fixture-with-project-root-frames-nfr" "$CAPTURE" "[
 CFG_BARE="$(make_cfg prodbare "CODE_LANG=english")"
 REPO_BARE="$(make_repo prodbare)"
 run_secloop_in "$CFG_BARE" "$REPO_BARE"
-assert_file_has "T2223L-no-nfr-anywhere-still-produces-a-prompt" "$CAPTURE" "[DIFF START]"
+assert_file_has "T2223L-no-nfr-anywhere-still-produces-a-prompt" "$CAPTURE" "README.md"
 assert_file_lacks "T2223L-no-nfr-anywhere-no-frame-start" "$CAPTURE" "[PROJECT NFR START]"
 assert_file_lacks "T2223L-no-nfr-anywhere-no-frame-end" "$CAPTURE" "[PROJECT NFR END]"
 assert_file_lacks "T2223L-no-nfr-anywhere-no-trust-label" "$CAPTURE" \
