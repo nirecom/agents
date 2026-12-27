@@ -112,8 +112,6 @@ tests/bin/bin-run-tests-baseline-decide-shadow-isolation/budget.sh	G-fragment-no
 tests/bin/bin-run-tests-baseline-decide-shadow-isolation/cases.sh	G-fragment-no-entry-check	1
 tests/bin/bin-run-tests-baseline-decide-shadow-isolation/fault.sh	G-fragment-no-entry-check	1
 tests/bin/bin-select-tests-stem.sh	G-unguarded-git-C	8
-tests/bin/bin-sweep-issues-tiers-all-bands.sh	G-unguarded-git-C	5
-tests/bin/bin-sweep-issues-tiers.sh	G-unguarded-git-C	5
 tests/bin/bin-sweep-write-mode-default/callers.sh	G-fragment-no-entry-check	1
 tests/bin/bin-sweep-write-mode-default/members.sh	G-fragment-no-entry-check	1
 tests/bin/bin-sweep-write-mode-default/members.sh	G-unguarded-git-C	21
@@ -1341,13 +1339,9 @@ tests/hooks/feature-2327-review-tests-handler-fingerprint/p1-fingerprint.sh	G-un
 tests/hooks/feature-2327-review-tests-handler-fingerprint/p4-clean-complete-clears-warnings.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-2327-write-code-rereview.sh	G-unguarded-git-C	8
 tests/hooks/feature-2388-block-case-markers.sh	G-unguarded-git-C	5
-tests/hooks/feature-2411-gate-integration.sh	G-unguarded-git-C	8
 tests/hooks/feature-2411-gate-integration/bodies.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-2411-gate-integration/commit.sh	G-fragment-no-entry-check	1
 tests/hooks/feature-2411-gate-integration/commit.sh	G-unguarded-git-C	3
-tests/hooks/feature-2411-gate-integration/edit.sh	G-fragment-no-entry-check	1
-tests/hooks/feature-2411-gate-integration/existing.sh	G-fragment-no-entry-check	1
-tests/hooks/feature-2411-gate-integration/existing.sh	G-unguarded-git-C	3
 tests/hooks/feature-2431-provenance-baseline-exclusion.sh	G-unguarded-git-C	13
 tests/hooks/feature-2431-run-tests-failing-list.sh	G-unguarded-git-C	2
 tests/hooks/feature-2513-plan-sync-lib.sh	G-unguarded-git-C	6
@@ -1632,7 +1626,7 @@ tests/hooks/main-workflow-evidence/gate-and-mark.sh	G-fragment-no-entry-check	1
 tests/hooks/main-workflow-evidence/gate-and-mark.sh	G-unguarded-git-C	6
 tests/hooks/main-workflow-evidence/worktree-notes.sh	G-fragment-no-entry-check	1
 tests/hooks/main-workflow-evidence/worktree-notes.sh	G-unguarded-git-C	12
-tests/hooks/main-workflow-new-steps.sh	G-unguarded-git-C	8
+tests/hooks/main-workflow-new-steps.sh	G-unguarded-git-C	7
 tests/hooks/main-workflow-skip-sentinels.sh	G-unguarded-git-C	6
 tests/hooks/main-workflow-skip-sentinels/combo-security.sh	G-fragment-no-entry-check	1
 tests/hooks/main-workflow-skip-sentinels/gate-migration.sh	G-fragment-no-entry-check	1
