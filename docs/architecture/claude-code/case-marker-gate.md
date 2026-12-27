@@ -149,10 +149,11 @@ edit-time and commit-time verdicts come from one place and a commit never shows 
 
 Overlap with #2440: deciding whether an existing file gained a case (`pair` and `caseAddition` under
 `hooks/lib/test-gates/language-match/`) and collecting existing-file edits at edit time
-(`hooks/lib/block-case-markers/language-match-candidates.js`) are what #2440 needs to enforce case
+(`collectStates` in `hooks/block-case-markers.js`) are what #2440 needs to enforce case
 markers on existing files. Both are private to this check for now; #2440 should expose them as a
 shared entry point and call them from both checks. The case-marker check itself still
 judges new files only.
+A new edit-time check is added in `selectRuns` of `hooks/lib/block-case-markers/select-runs.js`, which alone decides which checks an edit launches.
 
 ### Reverse direction
 

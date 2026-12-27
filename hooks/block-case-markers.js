@@ -19,38 +19,14 @@ const { armDecisionTimeLimit } = require("./lib/decision-time-limit");
 const { readPre, applyEdits, resolveTargetPath, groupEditTargets } = require("./lib/post-edit-content");
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
 const { runChecker, MOVE_SOURCE_GUIDANCE_EDIT } = require("./lib/block-case-markers/run-checker");
-const { collectLanguageMatchCandidates, headBlobOf } = require("./lib/block-case-markers/language-match-candidates");
+const { selectRuns, anyCheckerExists, LANGUAGE_MATCH_CHECKER, PROSE_READ_CHECKER } = require("./lib/block-case-markers/select-runs");
 
 const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit"]);
-// A missing CLI file skips that CLI only.
-const binOf = (n) => path.resolve(__dirname, "..", "bin", n);
-const SELF_IMPL_CHECKER = binOf("check-self-impl.sh");
-const TEST_RUNNER_CHECKER = binOf("check-test-runner.sh");
-const CHECKERS = [binOf("check-case-markers.sh"), SELF_IMPL_CHECKER, TEST_RUNNER_CHECKER];
-const LANGUAGE_MATCH_CHECKER = binOf("check-test-language-match.sh");
-const PROSE_READ_CHECKER = binOf("check-prose-read.sh");
+const HEAD_BLOB_MAX_BYTES = 16 * 1024 * 1024;
 const PRH = require("./lib/block-case-markers/prose-read");
 
 // The case-marker placement lives in lib/test-gates/placement.js (shared with pre-commit).
-const { readerEntry, isCaseMarkerTarget, isReaderlessCaseMarkerTarget } = require("./lib/test-gates/placement");
-const TR = require("./lib/test-gates/registry");
-const CASE_MARKER_CHECKER = CHECKERS[0];
-
-// The CLIs .agents.json switches off for root (#2473): caseMarker off drops the case-marker CLI,
-// testHarness off the self-impl CLI. An uninitialized repo keeps all of them.
-function switchedOff(root) {
-  const l = TR.layoutFor(root);
-  if (!l.initialized) return new Set();
-  const off = new Set();
-  if (l.caseMarker === "off") off.add(CASE_MARKER_CHECKER);
-  if (l.testHarness === "off") off.add(SELF_IMPL_CHECKER);
-  return off;
-}
-
-// The reader loads only once a target under tests/ is seen.
-function registry() {
-  return require("./lib/test-language-registry");
-}
+const { isCaseMarkerTarget, isReaderlessCaseMarkerTarget } = require("./lib/test-gates/placement");
 
 // Each violation carries `high` (case-marker/self-impl/test-runner CLIs), `lmHigh` (language-match CLI)
 // and `prHigh` (prose-read CLI);
@@ -146,6 +122,17 @@ function isInHead(top, rel) {
   return r.stdout.length > 0;
 }
 
+// headBlobOf — the HEAD blob of rel as a Buffer, or null when git cannot give it.
+function headBlobOf(top, rel) {
+  const r = spawnSync("git", ["show", `HEAD:${rel}`], {
+    cwd: top,
+    timeout: 5000,
+    maxBuffer: HEAD_BLOB_MAX_BYTES, windowsHide: true,
+  });
+  if (r.error || r.status !== 0 || !Buffer.isBuffer(r.stdout)) return null;
+  return r.stdout;
+}
+
 function postContentOf(group, absPath) {
   if (group.kind === "Write") return typeof group.content === "string" ? group.content : null;
   const pre = readPre(absPath);
@@ -153,53 +140,34 @@ function postContentOf(group, absPath) {
   return applyEdits(pre, group.edits);
 }
 
-// collectCandidates — the case-marker entrypoints this call writes ({..., head}: the HEAD blob of
-// an existing one, null for a new one; a new reader-less file carries readerless: true), or null
-// when the registry is unreadable (the caller then
-// fails open). An existing one whose HEAD blob git cannot give is left out, as in
-// collectLanguageMatchCandidates: judging it as new could block a self-impl HEAD already had.
-// notes collects the REPO_SETTINGS_UNINITIALIZED WARN when a candidate is dropped only because an
-// uninitialized repo lacks the helper library (#2473).
-function collectCandidates(input, toolName, toolInput, notes = []) {
+// lazyState — head and post are read once, on first use: a file every filter drops costs no git call.
+function lazyState({ top, rel }, group, absPath) {
+  let head;
+  let post;
+  return {
+    rel,
+    top,
+    // undefined (HEAD has it, git cannot give it) must not read as null (a new file).
+    get head() {
+      if (!head) head = { value: isInHead(top, rel) ? headBlobOf(top, rel) || undefined : null };
+      return head.value;
+    },
+    get post() {
+      if (!post) post = { value: postContentOf(group, absPath) };
+      return post.value;
+    },
+  };
+}
+
+// collectStates — the state selectRuns takes for each tests/ file this call writes.
+function collectStates(input, toolName, toolInput) {
   const out = [];
-  let reg;
   for (const group of groupEditTargets(toolName, toolInput, input)) {
     const absPath = resolveTargetPath(input, group.rawPath);
     if (!absPath) continue;
     const loc = repoRelOf(absPath);
     if (!loc || !loc.rel.startsWith("tests/")) continue;
-    if (reg === undefined) {
-      try {
-        reg = registry().loadRegistry();
-      } catch (e) {
-        try { fs.writeSync(2, `[block-case-markers] test language registry not readable — check skipped: ${String(e.message).split("\n")[0]}\n`); } catch (_) {}
-        return null;
-      }
-    }
-    const entry = readerEntry(loc.rel, reg, loc.top);
-    if (!entry) {
-      // A new reader-less one goes to the case-marker CLI for its WARN, helper library or not.
-      if (!isReaderlessCaseMarkerTarget(loc.rel, reg, loc.top) || isInHead(loc.top, loc.rel)) continue;
-      const post = postContentOf(group, absPath);
-      if (typeof post === "string") out.push({ rel: loc.rel, top: loc.top, post, entry: null, head: null, readerless: true });
-      continue;
-    }
-    if (!entry.helperLibrary) continue;
-    if (!TR.layoutFor(loc.top).initialized && !fs.existsSync(path.join(loc.top, ...entry.helperLibrary.path.split("/")))) {
-      const w = TR.uninitializedWarn(loc.top);
-      if (w) notes.push(w);
-      continue;
-    }
-    let head = null;
-    if (isInHead(loc.top, loc.rel)) {
-      head = headBlobOf(loc.top, loc.rel);
-      if (head === null) continue;
-    }
-    const post = postContentOf(group, absPath);
-    if (typeof post !== "string") continue;
-    // Content identical to HEAD has nothing new for check-self-impl --head; skip its spawn.
-    if (head !== null && head.equals(Buffer.from(post))) continue;
-    out.push({ rel: loc.rel, top: loc.top, post, entry, head });
+    out.push(lazyState(loc, group, absPath));
   }
   return out;
 }
@@ -220,35 +188,9 @@ function main() {
   const toolInput = input.tool_input;
   if (!toolInput || typeof toolInput !== "object") approve();
 
-  const clis = CHECKERS.filter((c) => fs.existsSync(c));
-  const lmCli = fs.existsSync(LANGUAGE_MATCH_CHECKER) ? LANGUAGE_MATCH_CHECKER : null;
-  const prCli = fs.existsSync(PROSE_READ_CHECKER) ? PROSE_READ_CHECKER : null;
-  if (clis.length === 0 && !lmCli && !prCli) approve();
+  if (!anyCheckerExists()) approve();
 
-  // Two candidate sets: case-marker entrypoints — a new one for the case-marker, self-impl and
-  // test-runner CLIs, an existing one for the self-impl and test-runner CLIs (with its HEAD copy; the
-  // case-marker check stays on new files, #2440); a new reader-less one for the case-marker CLI only
-  // (its WARN) — and every tests/ file (new or existing) for the language-match CLI and, in a
-  // language it judges, the prose-read CLI (#1452; the session's WORKFLOW_OFF skips it with a notice).
-  const runs = [];
-  const notes = [];
-  for (const c of (clis.length > 0 && collectCandidates(input, toolName, toolInput, notes)) || []) {
-    const off = switchedOff(c.top);
-    const cs = (c.readerless
-      ? clis.filter((cli) => cli !== SELF_IMPL_CHECKER && cli !== TEST_RUNNER_CHECKER)
-      : c.head === null ? clis : clis.filter((cli) => cli === SELF_IMPL_CHECKER || cli === TEST_RUNNER_CHECKER)).filter((cli) => !off.has(cli));
-    if (cs.length > 0) runs.push({ ...c, clis: cs });
-  }
-  if (lmCli || prCli) {
-    const helpers = { repoRelOf, isInHead, postContentOf };
-    const cands = collectLanguageMatchCandidates(input, toolName, toolInput, helpers);
-    const prOff = prCli && cands.some(PRH.isProseReadCandidate) && PRH.proseReadOff(input);
-    if (prOff) notes.push(PRH.PROSE_READ_BYPASS_NOTICE);
-    for (const c of cands) {
-      const cs = [lmCli, !prOff && PRH.isProseReadCandidate(c) && prCli].filter(Boolean);
-      if (cs.length > 0) runs.push({ ...c, entry: null, clis: cs });
-    }
-  }
+  const { runs, notes } = selectRuns(collectStates(input, toolName, toolInput), { proseReadOff: () => PRH.proseReadOff(input) });
   if (runs.length === 0) approve(notes);
 
   const byRel = new Map();
