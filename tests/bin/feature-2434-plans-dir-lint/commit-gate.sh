@@ -4,7 +4,8 @@
 # Part file of tests/bin/feature-2434-plans-dir-lint.sh (sourced; uses its T, TABLE_REL,
 # edit_table, check, np and RWT). #2638: a real `git commit` in linked worktree B, with
 # core.hooksPath on main worktree A's hooks dir. A supplies the hook and every checker;
-# B's own staged data files decide the verdict. A is a copy of this checkout's tracked files.
+# B's own staged data files decide the verdict. A is a copy of this checkout's tracked files,
+# minus the tests/ files no gate of these commits reads (gate_files).
 # TL3 gap: the fixture has no origin remote, so the hook's private-repo probe (gh) never runs,
 # and the outbound scan reads an empty fixture blocklist instead of the installed one.
 
@@ -19,9 +20,27 @@ GATE_RETIRED="CLAUDE_""SESSION_ID"
 GATE_BASE=""
 GATE_READY=0
 
+# gate_files — NUL-separated tracked files A needs. Of tests/ that is the two retired-name lists
+# check-root-names reads from the index, and the tests covering a file the cases stage (naming a
+# checker, or all of bin/): the reverse language-match gate judges the staged code by them.
+gate_files() {
+  git -C "$SCRIPT_CHECKOUT_ROOT" ls-files -z -- . ':!tests' || return 1
+  git -C "$SCRIPT_CHECKOUT_ROOT" ls-files -z -- tests/bin/feature-2561-root-names-residue.sh \
+    tests/bin/feature-2759-session-terms-residue.sh tests/bin/feature-shell-reserved-identifiers.sh || return 1
+  git -C "$SCRIPT_CHECKOUT_ROOT" grep -lzF -e bin/check-plans-artifacts -e bin/check-session-id-ssot -- tests
+}
+
+# gate_seed — copies the checkout's indexed blobs into A as one pack, so `add` writes only what
+# differs instead of thousands of loose objects. Speed only: without it `add` writes them all.
+gate_seed() {
+  git -C "$SCRIPT_CHECKOUT_ROOT" ls-files -s -- . ':!tests' | awk '{print $2}' |
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="$(git -C "$SCRIPT_CHECKOUT_ROOT" rev-parse --path-format=absolute --git-path objects)" \
+      git -C "${GATE_A:?}" pack-objects -q .git/objects/pack/pack >/dev/null 2>&1
+}
+
 gate_build() {
   mkdir -p "$GATE_A" || return 1
-  git -C "$SCRIPT_CHECKOUT_ROOT" ls-files -z > "$T/gate-files.z" || return 1
+  gate_files > "$T/gate-files.z" || return 1
   tar -C "$SCRIPT_CHECKOUT_ROOT" --null -T "$T/gate-files.z" -cf "$T/gate-files.tar" 2>/dev/null
   tar -C "$GATE_A" -xf "$T/gate-files.tar" || return 1
   rm -f "$T/gate-files.tar"
@@ -31,9 +50,12 @@ gate_build() {
   git -C "$GATE_A" config core.autocrlf false
   git -C "$GATE_A" config user.email "test@example.com"
   git -C "$GATE_A" config user.name "Test"
+  gate_seed
   git -C "$GATE_A" add -A || return 1
   git -C "$GATE_A" commit -q -m "base" || return 1
-  git -C "$GATE_A" worktree add -q -b feature/gate-probe "$GATE_B" || return 1
+  git -C "${GATE_A:?}" -c checkout.workers=0 worktree add -q -b feature/gate-probe "$GATE_B" || return 1
+  # Speed only: an on-access virus scan makes the first read of each new file slow, and the gates read one at a time.
+  git -C "$GATE_B" ls-files -z | (cd "$GATE_B" && xargs -0 -n 100 -P 8 cat >/dev/null 2>&1)
   # The scanner reads this list from the main worktree only; without one it blocks every commit.
   printf '%s\n' "# fixture: no patterns" > "$GATE_A/.private-info-blocklist"
   GATE_HOOKS="$(np "$GATE_A/hooks")"

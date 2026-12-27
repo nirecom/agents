@@ -5,6 +5,19 @@
 # Functions consumed: validate_n, preflight_field_ids, ensure_resolved,
 #   effective_session_id, resolve_item_id. Value compared: the raw session id.
 
+# _wip_verdict <status> <holder> <own sid> <session-id field id> — WIP_VERDICT: same|other|none.
+# Shared with cmd-check-many.sh. In Progress without a session-id field: the holder cannot be shown to
+# be us → other. The field is never created or renamed here (only `set` recovers it).
+_wip_verdict() {
+    if [ "$1" != "In Progress" ]; then
+        WIP_VERDICT=none
+    elif [ -n "$4" ] && [ -n "$2" ] && [ "$2" = "$3" ]; then
+        WIP_VERDICT=same
+    else
+        WIP_VERDICT=other
+    fi
+}
+
 # ---------------------------------------------------------------------------
 # Verb: check <N>
 #   Prints same|other|none on stdout. Exit 1 on gh read failure (stdout empty).
@@ -67,20 +80,8 @@ cmd_check() {
         exit 1
     fi
 
-    if [ "$status" != "In Progress" ]; then
-        echo none
-        exit 0
-    fi
-
-    # In Progress without a session-id field: the holder cannot be shown to be us → other.
-    # Never creates or renames the field (only `set` recovers it).
-    if [ -z "${WIP_STATE_SESSION_ID_FIELD_ID:-}" ]; then
-        echo other
-        exit 0
-    fi
-
-    local holder
-    if ! holder=$(gh api graphql \
+    local holder=""
+    if [ "$status" = "In Progress" ] && [ -n "${WIP_STATE_SESSION_ID_FIELD_ID:-}" ] && ! holder=$(gh api graphql \
             -F itemId="$item_id" \
             --jq "[.data.node.fieldValues.nodes[]? | select(.field.id == \"$WIP_STATE_SESSION_ID_FIELD_ID\") | .text] | first // \"\"" \
             -f query="$query" 2>/dev/null); then
@@ -89,10 +90,7 @@ cmd_check() {
     fi
 
     holder=$(printf '%s' "$holder" | tr -d '\r' | head -1)
-    if [ -n "$holder" ] && [ "$holder" = "$sid" ]; then
-        echo same
-    else
-        echo other
-    fi
+    _wip_verdict "$status" "$holder" "$sid" "${WIP_STATE_SESSION_ID_FIELD_ID:-}"
+    echo "$WIP_VERDICT"
     exit 0
 }

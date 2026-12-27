@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 # Tests: hooks/lib/plans-artifact-registry.js
 # Tags: scope:issue-specific, TL2, plans-dir-lint, feature-2434, feature-2478, plans-dir, control-dir, registry, classification, table-driven, pwsh-not-required
-# Part file of tests/bin/feature-2434-plans-dir-lint.sh (sourced; uses its reg
-# driver, check, trim_f and SID_* fixtures). The registry's classification: the
+# Part file of tests/bin/feature-2434-plans-dir-lint.sh (sourced; uses its row /
+# run_rows, check and SID_* fixtures). The registry's classification: the
 # inventory table, sid shapes, unregistered/no-sid, ambiguity and the kind sets.
 
 case_begin "inventory-table-verdicts" "hooks/lib/plans-artifact-registry.js"
 # Every inventory row, under a UUID sid. The verdict is the whole contract:
 # control rows move, artifact rows stay, and nothing in the table is ambiguous.
-while IFS='|' read -r name want; do
-    [ -z "$name" ] && continue
-    case "$name" in \#*) continue ;; esac
-    name="$(trim_f "$name")"; want="$(trim_f "$want")"
-    check "inventory: $name is $want" "$want" "$(reg classify "$SID_UUID-$name")"
+while IFS='| ' read -r name want; do
+    case "$name" in ''|\#*) continue ;; esac
+    row "inventory: $name is $want" "$want" classify "$SID_UUID-$name"
 done <<'TABLE'
 # control — review loop state
 detail-plan-round-number.txt                        | control
@@ -54,6 +52,7 @@ risk-signal.json                                    | control
 wt-cleanup-active                                   | control
 workflow-init-aborted-pathA-multiN-label-failure.md | control
 companion-precheck.json                             | control
+pm-destination.json                                 | control
 intent-scan-block.txt                               | control
 guard-attempt.tmp                                   | control
 # artifacts — stay in PLANS_DIR
@@ -90,69 +89,70 @@ user-requested-topic.md                             | artifact
 sweep-plans-approved-sessions.txt                   | artifact
 jev-0123456789abcdef-answer.txt                     | artifact
 TABLE
+run_rows
 case_end
 
 case_begin "sid-shapes-parse-alike" "hooks/lib/plans-artifact-registry.js"
 # The kind is parsed from the remainder, never carved from the sid's shape, so
 # a sid holding dashes of its own must still come back whole.
 for SID in "$SID_UUID" "$SID_DATE" "$SID_DERIVED" "$SID_TEST"; do
-    check "sid shape $SID: the round-number control file parses to its sid" \
-        "sid=$SID kind=set" "$(reg parse "$SID-detail-plan-round-number.txt")"
-    check "sid shape $SID: the detail artifact parses to its sid" \
-        "sid=$SID kind=set" "$(reg parse "$SID-detail.md")"
-    check "sid shape $SID: round-number classifies as control" \
-        "control" "$(reg classify "$SID-detail-plan-round-number.txt")"
-    check "sid shape $SID: detail.md classifies as artifact" \
-        "artifact" "$(reg classify "$SID-detail.md")"
+    row "sid shape $SID: the round-number control file parses to its sid" \
+        "sid=$SID kind=set" parse "$SID-detail-plan-round-number.txt"
+    row "sid shape $SID: the detail artifact parses to its sid" \
+        "sid=$SID kind=set" parse "$SID-detail.md"
+    row "sid shape $SID: round-number classifies as control" \
+        "control" classify "$SID-detail-plan-round-number.txt"
+    row "sid shape $SID: detail.md classifies as artifact" \
+        "artifact" classify "$SID-detail.md"
 done
 # The derived sid's files are its own: '<uuid>' cut leaves 'b1-...', which is
 # no kind, so the only candidate is the full '<uuid>-b1'.
-check "a derived sid's control file is not mistaken for its parent's" \
-    "sid=$SID_DERIVED kind=set" "$(reg parse "$SID_DERIVED-test-review-round-number.txt")"
+row "a derived sid's control file is not mistaken for its parent's" \
+    "sid=$SID_DERIVED kind=set" parse "$SID_DERIVED-test-review-round-number.txt"
+run_rows
 case_end
 
 case_begin "unregistered-and-no-sid" "hooks/lib/plans-artifact-registry.js"
 # A name matching no kind is a session's file when a session provably exists
 # under that prefix (its context / intent in PLANS, or its state json in WF).
 : > "$WORKFLOW_PLANS_DIR/$SID_UUID-context.md"
-check "an unknown name under a sid with a context.md is unregistered" \
-    "unregistered" "$(reg classify "$SID_UUID-foo.md")"
+row "an unknown name under a sid with a context.md is unregistered" \
+    "unregistered" classify "$SID_UUID-foo.md"
 # #2558: worker logs left PLANS_DIR, so the session-close log is no longer a kind.
-check "a sid-prefixed session-close worker log is unregistered (#2558)" \
-    "unregistered" "$(reg classify "$SID_UUID-session-close-worker.log")"
-check "a sid-prefixed stamped finalize worker log is unregistered (#2558)" \
-    "unregistered" "$(reg classify "$SID_UUID-finalize-worker-2026-09-28T01-02-03-456Z.log")"
+row "a sid-prefixed session-close worker log is unregistered (#2558)" \
+    "unregistered" classify "$SID_UUID-session-close-worker.log"
+row "a sid-prefixed stamped finalize worker log is unregistered (#2558)" \
+    "unregistered" classify "$SID_UUID-finalize-worker-2026-09-28T01-02-03-456Z.log"
+run_rows
 : > "$WORKFLOW_STATE_DIR/$SID_DATE.json"
-check "an unknown name under a sid with a workflow state json is unregistered" \
-    "unregistered" "$(reg classify "$SID_DATE-scratch.txt")"
-check "a worker stamp log with no session behind any prefix is no-sid" \
-    "no-sid" "$(reg classify "2026-09-28T01-02-03-456Z-commit-push.log")"
+row "an unknown name under a sid with a workflow state json is unregistered" \
+    "unregistered" classify "$SID_DATE-scratch.txt"
+row "a worker stamp log with no session behind any prefix is no-sid" \
+    "no-sid" classify "2026-09-28T01-02-03-456Z-commit-push.log"
 # The fast path: the guard's current sid needs no stat at all.
-check "an unknown name under the caller's own sid is unregistered without evidence" \
-    "unregistered" "$(reg classify "20991231-235959-anything.bin" "20991231-235959")"
-check "the same name with no ctx sid and no evidence is no-sid" \
-    "no-sid" "$(reg classify "20991231-235959-anything.bin")"
+row "an unknown name under the caller's own sid is unregistered without evidence" \
+    "unregistered" classify "20991231-235959-anything.bin" "20991231-235959"
+row "the same name with no ctx sid and no evidence is no-sid" \
+    "no-sid" classify "20991231-235959-anything.bin"
+run_rows
 case_end
 
 case_begin "ambiguous-kind-table" "hooks/lib/plans-artifact-registry.js"
 # With a test-only table in which 'x-y.txt' and 'y.txt' are both kinds,
 # 'a-x-y.txt' splits two ways — ambiguous is reported, never a silent pick.
-check "a name that parses under two sid prefixes is ambiguous" \
-    "ambiguous" "$(reg parse-injected "a-x-y.txt")"
-check "and a name with a single parse is not" \
-    "not-ambiguous" "$(reg parse-injected "a-q-y.txt")"
+row "a name that parses under two sid prefixes is ambiguous" "ambiguous" parse-injected "a-x-y.txt"
+row "and a name with a single parse is not" "not-ambiguous" parse-injected "a-q-y.txt"
+run_rows
 case_end
 
 case_begin "session-progress-name-boundaries" "hooks/lib/plans-artifact-registry.js"
 # #2594: the progress artifact is <sid>-session-progress.md. Its old name <sid>-progress.md
 # collided with user-requested topics ending in "progress" (ambiguous under two sid splits).
 PG_SID="9d66b47d-8d7d-4798-a4ce-83a78b939281"
-while IFS='|' read -r name want; do
-    [ -z "$name" ] && continue
-    case "$name" in \#*) continue ;; esac
-    name="$(trim_f "$name")"; want="$(trim_f "$want")"
+while IFS='| ' read -r name want; do
+    case "$name" in ''|\#*) continue ;; esac
     name="${name//__SID__/$PG_SID}"; want="${want//__SID__/$PG_SID}"
-    check "session-progress: $name parses as $want" "$want" "$(reg parse-kind "$name")"
+    row "session-progress: $name parses as $want" "$want" parse-kind "$name"
 done <<'TABLE'
 __SID__-session-progress.md                     | artifact:progress:__SID__
 __SID__-user-requested-project-progress.md      | artifact:user-requested:__SID__
@@ -162,28 +162,28 @@ __SID__-progress.md                             | null
 # ending in "session" also reads as progress at a longer sid; a parser change must surface here.
 __SID__-user-requested-x-session-progress.md    | ambiguous
 TABLE
+run_rows
 case_end
 
 case_begin "format-tokens-and-kind-sets" "hooks/lib/plans-artifact-registry.js"
-check "FORMAT_TOKENS lists exactly the six review formats" \
-    "detail-plan,outline-plan,review-security-shared,security-code,security-plan,test-review" \
-    "$(reg format-tokens)"
-check "no format token is a dash-suffix of another" "none" "$(reg suffix-collisions)"
-check "MIGRATABLE_KINDS is a subset of CONTROL_KINDS" "subset" "$(reg migratable-subset)"
-check "a switched control kind is migratable" "yes" "$(reg migratable "detail-plan-terminal.txt")"
-check "the short-lived guard-attempt marker is not migratable" "no" "$(reg migratable "guard-attempt.tmp")"
-check "legacyBasename is the pre-#2434 <sid>-<name> spelling" \
-    "$SID_UUID-detail-plan-terminal.txt" "$(reg legacy "$SID_UUID" "detail-plan-terminal.txt")"
-check "getPlansArtifactPath throws on an unregistered kind" "threw" "$(reg artifact-path-unknown)"
-check "SOURCE_LINT_EXCEPTIONS is an array" "array" "$(reg lint-exceptions)"
+row "FORMAT_TOKENS lists exactly the six review formats" \
+    "detail-plan,outline-plan,review-security-shared,security-code,security-plan,test-review" format-tokens
+row "no format token is a dash-suffix of another" "none" suffix-collisions
+row "MIGRATABLE_KINDS is a subset of CONTROL_KINDS" "subset" migratable-subset
+row "a switched control kind is migratable" "yes" migratable "detail-plan-terminal.txt"
+row "the short-lived guard-attempt marker is not migratable" "no" migratable "guard-attempt.tmp"
+row "legacyBasename is the pre-#2434 <sid>-<name> spelling" \
+    "$SID_UUID-detail-plan-terminal.txt" legacy "$SID_UUID" "detail-plan-terminal.txt"
+row "getPlansArtifactPath throws on an unregistered kind" "threw" artifact-path-unknown
+row "SOURCE_LINT_EXCEPTIONS is an array" "array" lint-exceptions
 # #2478: the loop records the fallback round itself, so the `review-rounds` kind drops the pending and
 # discarded hand-off files; the plan-stage fallback raw is the plan-fallback-raw artifact kind.
 # #1993 S12: <fmt>-codex-context.md is the codex-context kind under the session's own sid, not <sid>-<fmt>.
 RR_SID="9d66b47d-8d7d-4798-a4ce-83a78b939281"
-while IFS='|' read -r name want; do
+while IFS='| ' read -r name want; do
     [ -z "$name" ] && continue
-    name="$(trim_f "$name")"; want="$(trim_f "$want")"; want="${want//__SID__/$RR_SID}"
-    check "kind set: $name parses as $want" "$want" "$(reg parse-kind "$RR_SID-$name")"
+    want="${want//__SID__/$RR_SID}"
+    row "kind set: $name parses as $want" "$want" parse-kind "$RR_SID-$name"
 done <<'TABLE'
 detail-plan-review-rounds.jsonl                     | control:review-rounds:__SID__
 security-plan-review-rounds-unrecorded.jsonl        | control:review-rounds:__SID__
@@ -197,7 +197,9 @@ security-code-fallback-raw.md                       | artifact:security-code-fal
 codex-context.md                                   | control:codex-context:__SID__
 test-review-codex-context.md                        | control:codex-context:__SID__
 security-code-codex-context.md                      | control:codex-context:__SID__
+pm-destination.json                                 | control:pm-destination:__SID__
 TABLE
+run_rows
 case_end
 
 case_begin "sid-grammar-single-source" "hooks/lib/plans-artifact-registry.js"

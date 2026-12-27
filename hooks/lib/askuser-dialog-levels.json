@@ -5,6 +5,7 @@
     { "id": "clarify-intent.sibling-worktree-path", "level": "low", "steps": ["clarify_intent"], "reason": "A path entry; free text, so the adapter never answers it." },
     { "id": "clarify-intent.closes-issues-add", "level": "high", "reason": "Publication: the merge closes the added issues." },
     { "id": "clarify-intent.companion-batch", "level": "high", "reason": "Publication: the merge closes the companion issues." },
+    { "id": "clarify-intent.companion-add-confirm", "level": "high", "reason": "Publication: the merge closes the added companion issues." },
     { "id": "clarify-intent.wf-meta-confirm", "level": "high", "reason": "Approval: switches the session to WF-META." },
     { "id": "clarify-intent.closed", "level": "high", "reason": "Recovery from a closed issue." },
     { "id": "clarify-intent.scan-blocked", "level": "high", "reason": "Recovery from a blocked outbound scan." },

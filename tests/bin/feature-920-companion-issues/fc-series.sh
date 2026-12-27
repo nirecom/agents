@@ -3,26 +3,10 @@
 # Tests: bin/github-issues/find-companion-issues.sh
 # Tags: companion-issues, find-companion-issues, wip-filter, parent-filter, scope:issue-specific
 #
-# FC-series (#1117 Step 3): the candidate loop in find-companion-issues.sh gains
-# two extra exclusion axes layered on top of the existing CLOSED/meta filters:
-#   - WIP filter: a candidate already owned by ANOTHER session (wip-state check
-#     prints "other") is excluded. "none"/"same" do NOT exclude. A wip-state
-#     probe error is fail-open (candidate kept).
-#   - parent filter: when the primary HAS a parent (PASS_C_PARENT_N non-empty),
-#     a candidate whose number equals the primary's parent is excluded — the
-#     parent itself is never proposed as a companion. When the primary has no
-#     parent, the filter is disabled.
-#
-# Split from a-series.sh to keep each file under the 500-line HARD cap
-# (rules/coding/file-split.md). Mirrors the existing a/b/c-d split convention.
-# FC-1..FC-8 are the new RED contract — they pass once Step 3 rewrites the
-# candidate loop. The split test suite is collected by feature-920-companion.sh.
-#
+# FC-series (#1117): the WIP filter drops only a candidate held by another session ("other"; an
+# error keeps it), and the parent filter drops the primary's own parent.
 # L3 gap (what these tests do NOT catch):
-# - Whether the real wip-state.sh fingerprint logic classifies live sessions
-#   identically to the mock (mock returns a fixed token).
-# - Whether the live Projects v2 parent linkage matches the mocked
-#   gh api `.parent.number` shape.
+# - the verdicts of the real wip-state.sh and the parent shape of the live API.
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via
 # bin/check-verification-gate.sh category: skill-orchestration.
 
@@ -93,7 +77,8 @@ else
 fi
 teardown_mock
 
-# FC-4 (A21): wip-state probe errors (rc=1) → fail-open, candidate included.
+# FC-4 (A21): wip-state probe errors (rc=1) → fail-open: the candidate stays, marked
+# unverified, and the result is partial (exit 3, #1682).
 setup_mock
 seed_xref_201
 export GH_MOCK_ISSUE_100='{"parent":null}'
@@ -101,10 +86,10 @@ export MOCK_WIP_STATE_GET_RC=1
 if [ -x "$FIND_SCRIPT" ]; then
     OUT=$(run_with_timeout 10 bash "$FIND_SCRIPT" --primary 100 2>/dev/null)
     RC=$?
-    if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -qE '^201	'; then
-        pass "FC-4: wip-state rc=1 → fail-open, candidate #201 included"
+    if [ "$RC" -eq 3 ] && printf '%s\n' "$OUT" | grep -qE '^201	.*	unverified$'; then
+        pass "FC-4: wip-state rc=1 → fail-open, #201 included as unverified, exit 3"
     else
-        fail "FC-4: expected #201 present (wip-state error fail-open); got rc=$RC out=$OUT"
+        fail "FC-4: expected #201 unverified with exit 3 (wip-state error fail-open); got rc=$RC out=$OUT"
     fi
 else
     fail "FC-4: find-companion-issues.sh not found at $FIND_SCRIPT"

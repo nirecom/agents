@@ -71,14 +71,8 @@ check "judged-no-table: the fallback notice is exactly one stderr line" \
 case_end
 
 case_begin "static-registry-exceptions-have-reason" "hooks/lib/plans-artifact-registry.js"
-REG="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/lib/plans-artifact-registry.js")"
-REG_RC=0
-REG_OUT="$(run_with_timeout 15 node "$T/check-reg.js" "$REG" 2>&1)" || REG_RC=$?
-if [ "$REG_RC" = "0" ]; then
-  pass "static-registry-exceptions-have-reason"
-else
-  fail "static-registry-exceptions-have-reason" "exit $REG_RC: $REG_OUT"
-fi
+row "static-registry-exceptions-have-reason" "none" exceptions-without-reason
+run_rows
 case_end
 
 case_begin "dir-unregistered-warning" "bin/check-plans-artifacts"

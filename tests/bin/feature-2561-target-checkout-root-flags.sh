@@ -213,7 +213,10 @@ readonly FIND_COPY="$TMP/agents-root/bin/github-issues/find-companion-issues.sh"
 mkdir -p "$TMP/other-root/skills/zebra-crossing" "$TMP/other-root/rules"
 mkdir -p "$TMP/third-root/skills/lantern-keeper" "$TMP/third-root/rules"
 export GH_MOCK_VIEW_100='{"number":100,"title":"Add supervisor-report to zebra-crossing and lantern-keeper","body":""}'
-export GH_MOCK_BODY_COMMENTS_100='{"body":"","comments":[]}' GH_MOCK_ISSUE_100='{"parent":null}'
+# A word match alone is no companion (#1682), so each candidate also shares a file name with #100.
+export GH_MOCK_BODY_COMMENTS_100='{"body":"src/harbor.sh","comments":[]}' GH_MOCK_ISSUE_100='{"parent":null}'
+export GH_MOCK_BODY_COMMENTS_201='{"body":"lib/harbor.sh","comments":[]}' GH_MOCK_BODY_COMMENTS_202='{"body":"lib/harbor.sh","comments":[]}'
+export GH_MOCK_BODY_COMMENTS_203='{"body":"lib/harbor.sh","comments":[]}'
 export GH_MOCK_SEARCH_supervisor_report='[{"number":201}]' GH_MOCK_SEARCH_zebra_crossing='[{"number":202}]'
 export GH_MOCK_SEARCH_lantern_keeper='[{"number":203}]'
 export GH_MOCK_CAND_201='{"number":201,"title":"Improve supervisor-report output","labels":[],"state":"OPEN"}'
@@ -221,9 +224,9 @@ export GH_MOCK_CAND_202='{"number":202,"title":"Repaint zebra-crossing lines","l
 export GH_MOCK_CAND_203='{"number":203,"title":"Polish lantern-keeper glass","labels":[],"state":"OPEN"}'
 
 # Columns: case | flag root | agents main root | issue found (- = none) | its reason.
-readonly FIND_ROWS='the-flag-wins-over-the-agents-main-root|third-root|other-root|203|ident:lantern-keeper
-the-flag-alone-is-enough|third-root|-|203|ident:lantern-keeper
-the-agents-main-root-is-the-fallback|-|other-root|202|ident:zebra-crossing
+readonly FIND_ROWS='the-flag-wins-over-the-agents-main-root|third-root|other-root|203|ident:lantern-keeper,file:harbor.sh
+the-flag-alone-is-enough|third-root|-|203|ident:lantern-keeper,file:harbor.sh
+the-agents-main-root-is-the-fallback|-|other-root|202|ident:zebra-crossing,file:harbor.sh
 neither-root-finds-nothing|-|-|-|'
 
 case_begin "companions-are-matched-against-the-target-checkout-root" "bin/github-issues/find-companion-issues.sh"

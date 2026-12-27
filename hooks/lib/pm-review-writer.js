@@ -24,6 +24,7 @@ const SID_RE = /^[A-Za-z0-9_-]+$/;
 const FP_RE = /^[0-9a-f]{40}$/;
 const RUN_TOKEN_RE = /(?:^|\s)run=([A-Za-z0-9_-]+)(?=$|\s)/;
 const PM_TOKEN_RE = /(?:^|\s)pm=([A-Za-z0-9_-]+)(?=$|\s)/;
+const ONCE_TOKEN_RE = /(?:^|\s)pick=once(?=$|\s)/;
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const common = () => require(path.join(ROOT, "bin", "lib", "pm-notify", "common.js"));
@@ -36,10 +37,12 @@ const runTokenOf = (detail) => { const m = RUN_TOKEN_RE.exec(String(detail || ""
 
 // destFinding(runId, pmSid) / fallbackFinding(runId) -> the S2-2 / S2-4 findings. A null runId leaves the
 // run token out; armCore adds `run=<id>` once the run id exists, in the same commit as the run.
-function destFinding(runId, pmSid) {
+// once (#3118) marks a PM the user named for this run only, which no record holds.
+function destFinding(runId, pmSid, { once } = {}) {
   const run = runId ? ` run=${runId}` : "";
+  const pick = once === true ? " pick=once" : "";
   return { categories: ["workflow"], severity: "notice", reporter: REPORTER_DEST,
-    detail: `pm-review destination: the assigned PM reviews this pre-confirm run pm=${pmSid}${run}` };
+    detail: `pm-review destination: the assigned PM reviews this pre-confirm run pm=${pmSid}${pick}${run}` };
 }
 function fallbackFinding(runId) {
   const run = runId ? ` run=${runId}` : "";
@@ -59,6 +62,9 @@ function destOfRun(findings, runId) {
 }
 const isFallbackRun = (findings, runId) => (Array.isArray(findings) ? findings : [])
   .some((f) => f && f.reporter === REPORTER_FALLBACK && runTokenOf(f.detail) === runId);
+// Any one marked destination finding counts: a PM hand-over appends an unmarked one for the same run.
+const isOnceRun = (findings, runId) => (Array.isArray(findings) ? findings : [])
+  .some((f) => f && f.reporter === REPORTER_DEST && runTokenOf(f.detail) === runId && ONCE_TOKEN_RE.test(String(f.detail)));
 
 // pmCandidatesOf(targetSid, opts?) -> {decided, cands:[{id, name, session_id}], undecided:[{ref, reason}], reason}.
 // Several holders of one issue are each a decided candidate, so the route asks among them (several-assigned-pms).
@@ -277,7 +283,7 @@ function retargetReviewRequest(targetSid, oldSids, newSid) {
 module.exports = {
   REPORTER_DEST, REPORTER_FALLBACK, SOURCE_REQUEST_PREFIX, SOURCE_USER, SOURCE_USER_PR_UNCONFIRMED, SOURCE_PM,
   PR_RUN_PREFIX, FORMAT, VERDICT_REQUESTED, SID_RE, FP_RE,
-  destFinding, fallbackFinding, destOfRun, destOfRequest, isFallbackRun, runTokenOf, pmCandidatesOf,
+  destFinding, fallbackFinding, destOfRun, destOfRequest, isFallbackRun, isOnceRun, runTokenOf, pmCandidatesOf,
   readPmRows, roundState, nextRoundAllowed, judgePmWrite, judgeRequestWrite,
   auditRetargetRefusal, reviewRetargetRefusal, retargetReviewRequest,
 };

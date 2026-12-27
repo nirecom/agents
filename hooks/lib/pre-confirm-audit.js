@@ -181,8 +181,9 @@ function auditAdmits(j, action, isCap) {
 // armStage(sid, step, ctx, opts?) -> the armAuditRun result. Never arms past the cap, and returns the
 // in-flight run as-is when it already judges the current plan, so a rerun gate counts nothing.
 // #3144 S2-2/S2-3/S2-4 opts: force skips that reuse (a new counted run replaces the in-flight one); dest
-// (a PM session id) / fallback record the route as a finding in the arm's own commit. A forced arm at
-// the cap releases the stage's in-flight run (released: true), so the gate re-judges into the cap procedure.
+// (a PM session id) / fallback record the route as a finding in the arm's own commit; once marks a dest the
+// user named for this run only (#3118). A forced arm at the cap releases the stage's in-flight run
+// (released: true), so the gate re-judges into the cap procedure.
 function armStage(sid, step, ctx, opts) {
   const o = opts || {};
   const trigger = requireTrigger(step);
@@ -201,7 +202,7 @@ function armStage(sid, step, ctx, opts) {
   const findings = [];
   if (o.dest !== undefined && o.dest !== null) {
     if (typeof o.dest !== "string" || !W.SID_RE.test(o.dest)) return { ok: false, audit_run_id: null, run_id: null, reason: "invalid-dest" };
-    findings.push(W.destFinding(null, o.dest));
+    findings.push(W.destFinding(null, o.dest, { once: o.once === true }));
   }
   if (o.fallback === true) findings.push(W.fallbackFinding(null));
   return AR.armAuditRun(sid, {
