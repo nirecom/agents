@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/github-issues/wip-state.sh — WIP signaling for issues via GitHub Projects v2.
-# Verbs: set <N> | check <N> | clear <N> | abandon <N> | setup | holder <N>
+# Verbs: set <N> | check <N> | clear <N> | abandon <N> | setup | holder <N> | check-many --need <n> <N>...
 # Value: raw session id in the session-id field (docs/architecture/wip-signaling.md).
 # GraphQL: writes via gh project item-edit; reads via gh api graphql.
 # Run from the target repo's worktree.
@@ -12,6 +12,7 @@ N=""
 INJECTED_SID=""
 SID_SET=0
 REPO_OVERRIDE=""
+MANY_ARGS=()  # check-many: its own options and every number, parsed in wip-state/cmd-check-many.sh
 
 usage() {
     sed -n '2,6p' "$0" >&2
@@ -50,10 +51,14 @@ while [ $# -gt 0 ]; do
         -h|--help) usage 0 ;;
         --) shift; break ;;
         -*)
-            echo "Error: unknown option: $1" >&2; exit 2
+            case "$CMD $1" in
+                "check-many --need"|"check-many --gh-max"|"check-many --gh-timeout") MANY_ARGS+=("$1"); shift ;;
+                *) echo "Error: unknown option: $1" >&2; exit 2 ;;
+            esac
             ;;
         *)
             if [ -z "$CMD" ]; then CMD="$1"
+            elif [ "$CMD" = "check-many" ]; then MANY_ARGS+=("$1")
             elif [ -z "$N" ]; then N="$1"
             else echo "Error: extra positional argument: $1" >&2; exit 2
             fi
@@ -63,8 +68,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$CMD" in
-    set|check|clear|abandon|setup|holder) ;;
-    *) echo "Error: usage: wip-state.sh {set|check|clear|abandon|setup|holder} [<N>] [--session-id <SID>]" >&2; exit 2 ;;
+    set|check|check-many|clear|abandon|setup|holder) ;;
+    *) echo "Error: usage: wip-state.sh {set|check|check-many|clear|abandon|setup|holder} [<N>] [--session-id <SID>]" >&2; exit 2 ;;
 esac
 
 if [ "$CMD" = "holder" ] && [ "$SID_SET" -eq 1 ]; then
@@ -230,6 +235,8 @@ _WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/wip-state"
 . "$_WS_DIR/cmd-set.sh"
 # shellcheck source=wip-state/cmd-check.sh
 . "$_WS_DIR/cmd-check.sh"
+# shellcheck source=wip-state/cmd-check-many.sh
+[ "$CMD" != "check-many" ] || . "$_WS_DIR/cmd-check-many.sh"
 # shellcheck source=wip-state/cmd-clear.sh
 . "$_WS_DIR/cmd-clear.sh"
 # shellcheck source=wip-state/cmd-setup.sh
@@ -260,6 +267,7 @@ if [ "$FORGE" = "gitlab" ]; then
     case "$CMD" in
         set)     gl_cmd_set     "$N" ;;
         check)   gl_cmd_check   "$N" ;;
+        check-many) gl_cmd_check_many ${MANY_ARGS[@]+"${MANY_ARGS[@]}"} ;;
         clear)   gl_cmd_clear   "$N" ;;
         setup)   gl_cmd_setup ;;
         abandon) gl_cmd_abandon "$N" ;;
@@ -277,6 +285,7 @@ fi
 case "$CMD" in
     set)   cmd_set   "$N" ;;
     check) cmd_check "$N" ;;
+    check-many) cmd_check_many ${MANY_ARGS[@]+"${MANY_ARGS[@]}"} ;;
     clear) cmd_clear "$N" ;;
     setup) cmd_setup ;;
     abandon) cmd_abandon "$N" ;;

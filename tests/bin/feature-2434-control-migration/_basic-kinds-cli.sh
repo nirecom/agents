@@ -21,7 +21,7 @@ finalize-state-1.json finalize-binding-1.json issue-close-outcome.json session-c
 final-report-env.json supervisor-state.json wi-checkpoint.json wt-cleanup-active
 risk-signal.json progress-pressure.json
 ?handoff.md ?handoff-risk.json ?handoff-pressure.json ?handoff-flush-mark.json
-workflow-init-aborted-pathA-multiN-label-failure.md companion-precheck.json intent-scan-block.txt
+workflow-init-aborted-pathA-multiN-label-failure.md companion-precheck.json pm-destination.json intent-scan-block.txt
 worker-main.json worker-main-1.json worker-main-1.dispatched worker-main-1.abandoned
 SAMPLES
 for fmt in outline-plan detail-plan test-review security-code security-plan review-security-shared; do

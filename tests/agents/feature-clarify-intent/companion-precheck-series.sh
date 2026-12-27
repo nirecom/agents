@@ -38,26 +38,34 @@ assert_contains "$JUDGE_DECOMP" '\(companion-driven\)' \
     "CI-JD-3: judge-decomposition.md contains (companion-driven) text (pre-implementation until rework)"
 
 # ---------------------------------------------------------------------------
-# PC-SH-*: behavioral tests for precheck-companions.sh. Mock strategy: the script is COPIED into
-# a fake AGENTS_MAIN_ROOT tree next to a companion-search.sh mock (also on PATH, with a permissive
-# gh mock), so both $AGENTS_MAIN_ROOT-based and dirname-$0 sibling resolution hit the mock.
-# PC-SH-4/5 need bin/ + hooks/ too, so they run from a tracked-file checkout copy instead.
+# PC-SH-*: behavioral tests for precheck-companions.sh. Mock strategy: the script runs from a
+# checkout copy, next to a companion-search.sh mock (also on PATH, with a permissive gh mock), so
+# both $AGENTS_MAIN_ROOT-based and dirname-$0 sibling resolution hit the mock.
+# The mock is placed AFTER the copy (the copy never overwrites, the mock does).
 # The whole file already runs under a 120s alarm (re-exec guard in _lib.sh).
 # ---------------------------------------------------------------------------
 if [ -f "$PRECHECK" ]; then
     PC_TMP="$(mktemp -d)"
-    PC_AGENTS_ROOT="$PC_TMP/agents-root"
+    PC_AGENTS_ROOT="$PC_TMP/checkout"
     PC_SCRIPTS="$PC_AGENTS_ROOT/skills/clarify-intent/scripts"
-    mkdir -p "$PC_SCRIPTS" "$PC_TMP/mock-bin"
-    cp "$PRECHECK" "$PC_SCRIPTS/precheck-companions.sh"
     PC_RUN="$PC_SCRIPTS/precheck-companions.sh"
+    mkdir -p "$PC_TMP/mock-bin"
+    script_checkout_fixture_copy "$PC_AGENTS_ROOT" bin hooks skills/clarify-intent \
+        || fail "PC-SH: script_checkout_fixture_copy failed -- no precheck case was exercised"
+    mkdir -p "$PC_SCRIPTS"
+    # The copy takes tracked files only; the script's own parts may not be staged yet.
+    for PC_REL in skills/clarify-intent/scripts/precheck-companions bin/github-issues/lib; do
+        [ -d "$LOCAL_REPO_ROOT/$PC_REL" ] || continue
+        mkdir -p "$PC_AGENTS_ROOT/$PC_REL"
+        cp -R "$LOCAL_REPO_ROOT/$PC_REL/." "$PC_AGENTS_ROOT/$PC_REL/"
+    done
 
     write_companion_search_mock() {
-        # $1 = variant: "one" (one ident-only candidate) | "none" (exit 1)
-        if [ "$1" = "none" ]; then
-            printf '#!/usr/bin/env bash\nexit 1\n' > "$PC_SCRIPTS/companion-search.sh"
+        # $1 = variant: "one" (one verified sibling) | "failed" (the extraction failed, exit 4)
+        if [ "$1" = "failed" ]; then
+            printf '#!/usr/bin/env bash\nexit 4\n' > "$PC_SCRIPTS/companion-search.sh"
         else
-            printf '#!/usr/bin/env bash\nprintf "201\\tSome title\\tident:worktree-end\\tOPEN\\n"\nexit 0\n' > "$PC_SCRIPTS/companion-search.sh"
+            printf '#!/usr/bin/env bash\nprintf "201\\tSome title\\txref,file:a.js\\tOPEN\\tsibling\\tchecked\\n"\nexit 0\n' > "$PC_SCRIPTS/companion-search.sh"
         fi
         chmod +x "$PC_SCRIPTS/companion-search.sh"
         cp "$PC_SCRIPTS/companion-search.sh" "$PC_TMP/mock-bin/companion-search.sh"
@@ -72,56 +80,55 @@ if [ -f "$PRECHECK" ]; then
     export PATH="$PC_TMP/mock-bin:$PATH"
     export AGENTS_MAIN_ROOT="$PC_AGENTS_ROOT"
 
-    # PC-SH-1: candidates exist → exit 0, first stdout line has 7 TSV columns
+    # PC-SH-1: candidates exist → exit 0; RUN_ID, STATUS, then the candidate's row of 8 columns
     write_companion_search_mock one
-    OUT=$(bash "$PC_RUN" --seed 100 --exclude 100 2>/dev/null)
+    OUT=$(bash "$PC_RUN" --seed 100 --exclude 100 2>/dev/null | tr -d '\r'; exit "${PIPESTATUS[0]}")
     RC=$?
-    COL_COUNT=$(printf '%s\n' "$OUT" | head -1 | awk -F'\t' '{print NF}')
-    if [ "$RC" -eq 0 ] && [ "$COL_COUNT" -eq 7 ]; then
-        pass "PC-SH-1: precheck-companions.sh exits 0, first line has 7 tab-separated columns"
+    HEAD_LINES="$(printf '%s\n' "$OUT" | sed -n '1,2p' | sed 's/^RUN_ID=[A-Za-z0-9_-][A-Za-z0-9_-]*$/RUN_ID/' | tr '\n' ' ')"
+    ROW="$(printf '%s\n' "$OUT" | grep $'^201\t')"
+    COL_COUNT=$(printf '%s\n' "$ROW" | awk -F'\t' '{print NF}')
+    if [ "$RC" -eq 0 ] && [ "$HEAD_LINES" = "RUN_ID STATUS=complete " ] && [ "$COL_COUNT" = 8 ]; then
+        pass "PC-SH-1: precheck-companions.sh exits 0 and prints RUN_ID, STATUS and a row of 8 tab-separated columns"
     else
-        fail "PC-SH-1: expected exit=0 7-col TSV; got rc=$RC cols=${COL_COUNT:-0} out='$OUT'"
+        fail "PC-SH-1: expected exit=0, RUN_ID + STATUS=complete and one 8-col row; got rc=$RC cols=${COL_COUNT:-0} out='$OUT'"
     fi
 
-    # PC-SH-2: ident-only candidate (no file/xref/sibling/kw tag) is annotated
-    # low-purity in the purity-flag column — not dropped.
-    if printf '%s\n' "$OUT" | head -1 | grep -q "low-purity"; then
-        pass "PC-SH-2: ident-only candidate carries low-purity purity-flag"
+    # PC-SH-2: the extraction's sibling and WIP verdicts reach the row as they are.
+    if [ "$(printf '%s\n' "$ROW" | cut -f5,8)" = $'sibling\tchecked' ]; then
+        pass "PC-SH-2: the row carries the sibling verdict (column 5) and the WIP verdict (column 8)"
     else
-        fail "PC-SH-2: expected low-purity flag for ident-only candidate; got out='$OUT'"
+        fail "PC-SH-2: expected sibling / checked in columns 5 and 8; got out='$OUT'"
     fi
 
-    # PC-SH-3: no candidates (companion-search exits 1) → exit 1
-    write_companion_search_mock none
+    # PC-SH-3: a failed extraction (exit 4) is never reported as "no candidates" (exit 1)
+    write_companion_search_mock failed
     bash "$PC_RUN" --seed 100 --exclude 100 >/dev/null 2>&1
     RC3=$?
-    if [ "$RC3" -eq 1 ]; then
-        pass "PC-SH-3: no candidates (companion-search exits 1) → precheck exits 1"
+    if [ "$RC3" -eq 4 ]; then
+        pass "PC-SH-3: the extraction failed (companion-search exits 4) → precheck exits 4"
     else
-        fail "PC-SH-3: expected exit=1 when no candidates; got rc=$RC3"
+        fail "PC-SH-3: expected exit=4 when the extraction fails; got rc=$RC3"
     fi
 
     # PC-SH-4: --session <sid> → <WORKFLOW_STATE_DIR>/<sid>.control/companion-precheck.json with
-    # the baseline verdict/signals + per-candidate entries. The path is resolved through
-    # bin/workflow-control-dir from the script's own checkout, so the script runs from a copy;
-    # the stub is placed AFTER the copy (the copy never overwrites, the stub does).
-    PC4_ROOT="$PC_TMP/checkout"
+    # the printed RUN_ID, the baseline verdict/signals and the per-candidate entries. The path is
+    # resolved through bin/workflow-control-dir from the script's own checkout.
     PC4_SID="pc-sh-4-session"
     PC4_SNAPSHOT="$WORKFLOW_STATE_DIR/$PC4_SID.control/companion-precheck.json"
-    if script_checkout_fixture_copy "$PC4_ROOT" bin hooks skills/clarify-intent; then
-        PC4_RUN="$PC4_ROOT/skills/clarify-intent/scripts/precheck-companions.sh"
-        printf '#!/usr/bin/env bash\nprintf "201\\tSome title\\tident:worktree-end\\tOPEN\\n"\nexit 0\n' \
-            > "$PC4_ROOT/skills/clarify-intent/scripts/companion-search.sh"
-        chmod +x "$PC4_ROOT/skills/clarify-intent/scripts/companion-search.sh"
-        bash "$PC4_RUN" --seed 100 --exclude 100 --session "$PC4_SID" >/dev/null 2>&1
+    if [ -f "$PC_AGENTS_ROOT/bin/workflow-control-dir" ]; then
+        write_companion_search_mock one
+        PC4_RUN="$PC_RUN"
+        PC4_ID="$(bash "$PC4_RUN" --seed 100 --exclude 100 --session "$PC4_SID" 2>/dev/null | tr -d '\r' | sed -n '1s/^RUN_ID=//p'; exit "${PIPESTATUS[0]}")"
         RC4=$?
-        PC4_SHAPE="$(jq -r '[(.seed|tostring), .baseline_verdict, (.baseline_signals|type),
-            (.candidates|length|tostring), (.candidates[0].number|tostring),
-            .candidates[0].purity] | join("|")' "$PC4_SNAPSHOT" 2>/dev/null || printf 'UNREADABLE')"
-        if [ "$RC4" -eq 0 ] && [ "$PC4_SHAPE" = "100|wf-code|array|1|201|low-purity" ]; then
-            pass "PC-SH-4: --session writes <sid>.control/companion-precheck.json with seed, baseline_verdict, baseline_signals and candidates"
+        PC4_WANT="2|${PC4_ID:-<none printed>}|100|complete|wf-code|array|1|201|sibling|checked|no-purity"
+        PC4_SHAPE="$(jq -r '[(.schema_version|tostring), .run_id, (.seed|tostring), .status, .baseline_verdict,
+            (.baseline_signals|type), (.candidates|length|tostring), (.candidates[0].number|tostring),
+            .candidates[0].sibling, .candidates[0].wip,
+            (if .candidates[0]|has("purity") then "purity" else "no-purity" end)] | join("|")' "$PC4_SNAPSHOT" 2>/dev/null | tr -d '\r')"
+        if [ "$RC4" -eq 0 ] && [ "$PC4_SHAPE" = "$PC4_WANT" ]; then
+            pass "PC-SH-4: --session writes <sid>.control/companion-precheck.json with this run's id, seed, status, baseline and candidates"
         else
-            fail "PC-SH-4: expected exit=0 + snapshot shape 100|wf-code|array|1|201|low-purity at $PC4_SNAPSHOT; got rc=$RC4 shape=$PC4_SHAPE"
+            fail "PC-SH-4: expected exit=0 + snapshot shape $PC4_WANT at $PC4_SNAPSHOT; got rc=$RC4 shape=$PC4_SHAPE"
         fi
 
         # PC-SH-5: SECURITY -- --output-file is accepted only as the legacy session-prefixed
@@ -145,11 +152,11 @@ if [ -f "$PRECHECK" ]; then
         PC5B_SNAPSHOT="$WORKFLOW_STATE_DIR/$PC5B_SID.control/companion-precheck.json"
         bash "$PC4_RUN" --seed 100 --exclude 100 --session "$PC5B_SID" --output-file "$PC5B_LEGACY" >/dev/null 2>&1
         RC5B=$?
-        PC5B_SEED="$(jq -r '.seed|tostring' "$PC5B_SNAPSHOT" 2>/dev/null || printf 'UNREADABLE')"
-        if [ "$RC5B" -eq 0 ] && [ "$PC5B_SEED" = "100" ] && [ ! -e "$PC5B_LEGACY" ]; then
+        PC5B_SEED="$(jq -r '"\(.schema_version)|\(.seed)"' "$PC5B_SNAPSHOT" 2>/dev/null | tr -d '\r')"
+        if [ "$RC5B" -eq 0 ] && [ "$PC5B_SEED" = "2|100" ] && [ ! -e "$PC5B_LEGACY" ]; then
             pass "PC-SH-5b: the legacy session-prefixed plans-dir --output-file is accepted and writes the snapshot into <sid>.control/"
         else
-            fail "PC-SH-5b: expected exit=0, seed 100 at $PC5B_SNAPSHOT and nothing at the legacy path; got rc=$RC5B seed=$PC5B_SEED legacy_exists=$([ -e "$PC5B_LEGACY" ] && echo yes || echo no)"
+            fail "PC-SH-5b: expected exit=0, schema|seed 2|100 at $PC5B_SNAPSHOT and nothing at the legacy path; got rc=$RC5B schema|seed=$PC5B_SEED legacy_exists=$([ -e "$PC5B_LEGACY" ] && echo yes || echo no)"
         fi
     else
         fail "PC-SH-4: script_checkout_fixture_copy failed -- the --session route was not exercised"

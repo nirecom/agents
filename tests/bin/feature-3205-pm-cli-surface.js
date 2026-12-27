@@ -19,6 +19,7 @@ const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pm-cli-surface-"));
 after(() => { fs.rmSync(cwd, { recursive: true, force: true }); restore(); });
 const ROOT = path.resolve(__dirname, "..", "..");
 const { main } = require(path.join(ROOT, "bin", "lib", "pm-notify", "cli"));
+const P3144 = require("../hooks/feature-3144-pm-review-writer/fixture");
 
 // notify(argv) -> {code, out, err} of an in-process bin/pm-notify run.
 function notify(argv) {
@@ -83,5 +84,41 @@ test("S2 --audit-route without --gate exits 64; without a value it exits 1", () 
   const bare = nextStep(["--gate", "--audit-route"]);
   assert.strictEqual(bare.code, 1, JSON.stringify(bare));
   assert.match(bare.err, /--audit-route requires an argument/, JSON.stringify(bare));
+});
+// #3118: the values the gate accepts, judged where the gate reads them (pickRequested) under the owner stub.
+const F = P3144.make(cwd);
+const pick = (sid, value) => require(path.join(ROOT, "bin", "workflow", "lib", "next-step", "pm-audit-route.js")).pickRequested(sid, value);
+test("S3 --audit-route takes pm, pm:<id|name>, pm-session:<sid> and pm-once:<id|name>", () => {
+  require(P3144.PRELOAD).install();
+  const A = F.pm("PM-alpha");
+  const B = F.pm("PM-beta");
+  F.setOwners({ 3901: A, 3902: B });
+  const rows = [
+    { value: `pm:${B.id}`, once: false },
+    { value: "pm:PM-beta", once: false },
+    { value: `pm-session:${B.session_id}`, once: false },
+    { value: `pm-once:${B.id}`, once: true },
+    { value: "pm-once:PM-beta", once: true },
+  ];
+  for (const { value, once } of rows) {
+    const r = pick(F.target([3901, 3902]), value);
+    assert.deepStrictEqual([r.pm && r.pm.session_id, r.once], [B.session_id, once], `${value}: ${JSON.stringify(r)}`);
+    if (once) assert.strictEqual(r.recorded, false, value);
+  }
+  const one = pick(F.target([3901]), "pm");
+  assert.deepStrictEqual([one.pm && one.pm.session_id, one.once, one.recorded], [A.session_id, false, false], JSON.stringify(one));
+  const several = pick(F.target([3901, 3902]), "pm");
+  assert.deepStrictEqual([several.refused, several.pms.length], ["several-assigned-pms", 2], JSON.stringify(several));
+  F.setOwners({ 3901: null });
+  assert.strictEqual(pick(F.target([3901]), "pm").subagent, true);
+});
+test("S4 any other --audit-route value is refused as audit-route-invalid without a PM", () => {
+  require(P3144.PRELOAD).install();
+  F.setOwners({ 3901: F.pm("PM-alpha") });
+  const sid = F.target([3901]);
+  for (const value of ["", "subagent", "PM", "pm:", "pm-session", "pm-session:", "pm-once", "pm-once:", "pm:a b", "pm-session:a/b", "pm-other:x", "xpm:x", "pm:x\npm"]) {
+    const r = pick(sid, value);
+    assert.deepStrictEqual([r.refused, r.pm], ["audit-route-invalid", undefined], `${JSON.stringify(value)}: ${JSON.stringify(r)}`);
+  }
 });
 caseEnd();

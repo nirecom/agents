@@ -167,8 +167,8 @@ function registerWrite(t) {
   });
 }
 
-// T3b-T3e: after a partial-failure ask, rerunning the gate with the user's chosen route arms the decided candidate X, and
-// a rerun without arguments reuses that run (pickRequested / decideArm handle partial candidates as-is). A whole failure arms nothing.
+// T3b-T3e: after a partial-failure ask, rerunning the gate with the named PM arms the decided candidate X, and a rerun
+// without arguments reuses that run. `pm` without a name (#3118) and a whole failure arm nothing.
 function registerPick(t) {
   const { test, assert, PR, D, F, W } = ctxOf(t);
   const audit = (caller, sid, runId) => W().judgePmWrite({ callerSid: caller, targetSid: sid, kind: "audit", runId });
@@ -179,19 +179,24 @@ function registerPick(t) {
     F.setOwners({ [base]: Xp, [base + 1]: "timeout", [base + 2]: null });
     return { Xp, H, sid: PR.session([base, base + 1, base + 2]) };
   }
-  for (const [label, route] of [["pm:<X>", (Xp) => `pm:${Xp.id}`], ["pm", () => "pm"]]) {
-    test(`T3${label === "pm" ? "c" : "b"} partial failure with --audit-route ${label}: arms X, X can write the audit, another PM is refused`, () => {
-      const { Xp, H, sid } = partial(label === "pm" ? 3974 : 3971);
-      const g = PR.gateAt(sid, ["--audit-route", route(Xp)]);
-      const run = PR.runOf(g);
-      assert.ok(run !== "" && PR.destNames(sid, run, Xp), `armed for X: ${g.out || g.err}`);
-      assert.ok(g.reason.includes("pm-route:pm"), g.reason);
-      const okX = audit(Xp.session_id, sid, run);
-      assert.ok(okX && okX.ok, `X writes the audit: ${D.show(okX)}`);
-      const noH = audit(H.session_id, sid, run);
-      assert.ok(noH && !noH.ok, `a PM that is not the destination writes: ${D.show(noH)}`);
-    });
-  }
+  test("T3b partial failure with --audit-route pm:<X>: arms X, X can write the audit, another PM is refused", () => {
+    const { Xp, H, sid } = partial(3971);
+    const g = PR.gateAt(sid, ["--audit-route", `pm:${Xp.id}`]);
+    const run = PR.runOf(g);
+    assert.ok(run !== "" && PR.destNames(sid, run, Xp), `armed for X: ${g.out || g.err}`);
+    assert.ok(g.reason.includes("pm-route:pm"), g.reason);
+    const okX = audit(Xp.session_id, sid, run);
+    assert.ok(okX && okX.ok, `X writes the audit: ${D.show(okX)}`);
+    const noH = audit(H.session_id, sid, run);
+    assert.ok(noH && !noH.ok, `a PM that is not the destination writes: ${D.show(noH)}`);
+  });
+  // #3118 row 1: a partial failure never picks the one decided candidate on its own.
+  test("T3c partial failure with --audit-route pm: asks, arms nothing, still offers X", () => {
+    const { Xp, sid } = partial(3974);
+    const g = PR.gateAt(sid, ["--audit-route", "pm"]);
+    assert.ok(g.reason.includes("pm-route:ask") && PR.runOf(g) === "" && PR.ledgerLen(sid) === 0, `nothing armed: ${g.out || g.err}`);
+    assert.ok(g.hint.includes(`--audit-route pm:${Xp.id}`), g.hint);
+  });
   test("T3e partial failure, armed for pm:<X>, then gate rerun without arguments: reuses the in-flight run, does not return to ask", () => {
     const { Xp, sid } = partial(3979);
     const r1 = PR.runOf(PR.gateAt(sid, ["--audit-route", `pm:${Xp.id}`]));

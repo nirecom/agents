@@ -14,7 +14,9 @@ SPLIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/feature-920-companion-i
 
 SPLIT_GROUPS=(
     "a-series.sh"
+    "a-wip-series.sh"
     "b-series.sh"
+    "b-search-series.sh"
     "c-d-series.sh"
     "fc-series.sh"
     "g-series.sh"

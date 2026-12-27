@@ -117,6 +117,22 @@ test("control: a near-miss name is not the security-code raw", () => {
 });
 caseEnd();
 
+// #3118: pm keeps the session's destination in <sid>.control/pm-destination.json.
+caseBegin("pm-destination-control-kind", "hooks/lib/plans-artifact-registry.json");
+test("pm-destination.json is its own control kind", () => {
+  const p = REG.parsePlansEntry(`${SID}-pm-destination.json`);
+  assert.deepStrictEqual(p && { sid: p.sid, kind: p.kind, verdict: p.verdict },
+    { sid: SID, kind: "pm-destination", verdict: "control" });
+  assert.strictEqual(REG.classifyPlansEntry(`${SID}-pm-destination.json`), "control");
+});
+test("control: near-miss names are not the pm destination", () => {
+  for (const name of ["pm-destination.txt", "pm-destination.json.tmp", "pm-destinationXjson"]) {
+    const p = REG.parsePlansEntry(`${SID}-${name}`);
+    assert.ok(!p || p.kind !== "pm-destination", `${name}: ${JSON.stringify(p)}`);
+  }
+});
+caseEnd();
+
 // ── #2434 classification ─────────────────────────────────────────────────────
 // The inventory table, sid shapes, unregistered / no-sid, ambiguity and the kind sets. The lint,
 // retention and commit-gate consumers are in tests/bin/feature-2434-plans-dir-lint.sh.
@@ -185,6 +201,7 @@ const inventory = {
     "wt-cleanup-active",
     "workflow-init-aborted-pathA-multiN-label-failure.md",
     "companion-precheck.json",
+    "pm-destination.json",
     "intent-scan-block.txt",
     "guard-attempt.tmp",
   ],

@@ -208,7 +208,12 @@ function auditRoute(check) {
   };
   refused("id not a candidate", { 3901: A, 3902: B }, [3901, 3902], [`pm:${H.id}`]);
   refused("no id with two candidates", { 3901: A, 3902: B }, [3901, 3902], ["pm"]);
-  refused("empty candidate set", { 3901: null }, [3901], ["pm"]);
+  // #3118: `pm` without a name follows the destination table, so nobody assigned means the conventional audit.
+  F.setOwners({ 3901: null });
+  sid = session([3901]);
+  g = gateAt(sid, ["--audit-route", "pm"]);
+  check("R5 --audit-route pm with no candidate: the subagent run is armed, no destination", g.reason.includes("pm-route:subagent") && LAUNCH_RE.test(g.hint) &&
+    runOf(g) !== "" && findingsOf(sid, "route:pm-dest", runOf(g)).length === 0, g.out || g.err);
   const r = refused("undecidable, a non-candidate's id", { 3901: "timeout" }, [3901], [`pm:${H.id}`]);
   check("R5 refused (undecidable): the answer is ask, never the non-candidate", r.reason.includes("pm-route:ask") && !r.hint.includes(H.session_id), r.out || r.err);
   refused("subagent is not a route value", { 3901: A }, [3901], ["subagent"]);

@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# find-companion-issues.sh --primary <N> [--exclude <N>[,<N>...]] [--max-candidates <int>]
-#                          [--target-checkout-root <dir>]
-# Discover open GitHub issues related to <primary>: (A) cross-reference (#M in primary
-# body+comments), (B) identifier overlap (token in both titles AND in the target checkout's
-# {skills,hooks,bin,agents,rules} names; omitted, the agents main root), (C) sub-issue
-# siblings (only when Pass B fires).
-# stdout (TSV, no header): <issue-number>\t<title>\t<reason>\t<state>, sorted by tag count
-# desc then issue number asc; reason = xref | ident:<tok> | sibling-of:#<P>, comma-joined.
-# Exit: 0 search completed; 1 gh failure / non-GitHub remote / unreachable primary;
-#       2 bad arguments.
+# find-companion-issues.sh --primary <N> [--exclude <N>[,<N>...]] [--max-candidates <int>] [--target-checkout-root <dir>]
+# Open issues that can be settled with <primary>. This part checks the arguments and the remote and lists the
+# identifiers (names in the target checkout; omitted, the agents main root); find-companion-issues/main.js does the rest.
+# stdout, TSV: <N> <title> <reason> <state> <sibling|not-sibling|unknown> <checked|unverified>, most reasons first,
+#   then UNREADABLE <N> <code>, UNREADABLE_REST <count>, NOTICE <code> <detail>. reason = xref | ident:<name> |
+#   sibling-of:#<P> | file:<name> | kw:<n>, comma-joined; ident and kw alone make no companion.
+# stderr: [companion] REASON=<code> <detail>, and last [companion] GH_CALLS=<n>. Limits: find-companion-issues/limits.js.
+# Exit: 0 complete, candidates or not; 1 non-GitHub remote; 2 bad arguments; 3 partial, the rows are valid and a
+#   NOTICE or UNREADABLE says what is missing; 4 failed, no candidate rows (a NOTICE says why, if it got that far).
 set -euo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -48,12 +47,12 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ -z "$PRIMARY" ]] || [[ ! "$PRIMARY" =~ ^[0-9]+$ ]]; then
+if [[ ! "$PRIMARY" =~ ^0*[1-9][0-9]*$ ]]; then
     echo "[find-companion-issues] --primary <N> required (numeric)" >&2
     exit 2
 fi
 
-if [[ ! "$MAX_CANDIDATES" =~ ^[0-9]+$ ]] || [[ "$MAX_CANDIDATES" -lt 1 ]]; then
+if [[ ! "$MAX_CANDIDATES" =~ ^0*[1-9][0-9]*$ ]]; then
     echo "[find-companion-issues] --max-candidates must be a positive integer" >&2
     exit 2
 fi
@@ -72,94 +71,13 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/companion-passes.sh
 . "$SCRIPT_DIR/lib/companion-passes.sh"
-
-if ! PRIMARY_JSON=$(gh issue view "$PRIMARY" --json number,title,body 2>/dev/null); then
-    echo "[find-companion-issues] gh issue view failed for #$PRIMARY" >&2
-    exit 1
-fi
-PRIMARY_TITLE=$(printf '%s' "$PRIMARY_JSON" | jq -r '.title // ""')
-
-# Build exclude set. Primary is always excluded first.
-declare -A EXCLUDE_SET
-EXCLUDE_SET["$PRIMARY"]=1
-if [[ -n "$EXCLUDE_CSV" ]]; then
-    IFS=',' read -ra EXCLUDE_ARR <<< "$EXCLUDE_CSV"
-    for n in "${EXCLUDE_ARR[@]}"; do
-        n="${n// /}"
-        if [[ -n "$n" ]] && [[ "$n" =~ ^[0-9]+$ ]]; then
-            EXCLUDE_SET["$n"]=1
-        fi
-    done
-fi
-
-companion_pass_a "$PRIMARY"
 companion_pass_b_identifiers "$TARGET_CHECKOUT_ROOT"
-companion_pass_b_candidates "$PRIMARY_TITLE"
-companion_pass_c "$PRIMARY"
 
-declare -A CAND_SEEN
-declare -a CANDIDATES=()
-add_candidate() {
-    local n="$1"
-    [ -z "$n" ] && return
-    [[ ! "$n" =~ ^[0-9]+$ ]] && return
-    [ -n "${EXCLUDE_SET[$n]:-}" ] && return
-    [ -n "${CAND_SEEN[$n]:-}" ] && return
-    CAND_SEEN[$n]=1
-    CANDIDATES+=("$n")
-}
-while IFS= read -r n; do add_candidate "$n"; done <<< "$PASS_A_NUMBERS"
-while IFS= read -r n; do add_candidate "$n"; done <<< "$PASS_B_NUMBERS"
-while IFS= read -r n; do add_candidate "$n"; done <<< "$PASS_C_SIBLINGS"
-
-[ "${#CANDIDATES[@]}" -eq 0 ] && exit 0
-
-for n in "${CANDIDATES[@]}"; do
-    if ! cand_json=$(gh issue view "$n" --json number,title,labels,state 2>/dev/null); then
-        continue
-    fi
-    cand_title=$(printf '%s' "$cand_json" | jq -r '.title // ""' | tr -d '\t\n\r')
-    cand_state=$(printf '%s' "$cand_json" | jq -r '.state // ""')
-    cand_labels=$(printf '%s' "$cand_json" | jq -r '[.labels[].name] | join(",")' 2>/dev/null || true)
-    [ "$cand_state" = "OPEN" ] || continue
-    if printf '%s' ",$cand_labels," | grep -q ',meta,'; then continue; fi
-
-    # 3-axis filter axis 1: CLOSED — handled above (cand_state=OPEN check)
-    # 3-axis filter axis 2: parent filter — skip if candidate IS the primary's parent issue
-    # (PASS_C_PARENT_N holds the primary's parent number from companion_pass_c; empty = no parent)
-    if [[ -n "$PASS_C_PARENT_N" ]] && [[ "$n" = "$PASS_C_PARENT_N" ]]; then continue; fi
-    # 3-axis filter axis 3: WIP filter — skip if owned by another session
-    _wip_check_result=""
-    _wip_rc=0
-    _wip_check_result=$(bash "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/wip-state.sh" check "$n" 2>/dev/null) || _wip_rc=$?
-    if [[ $_wip_rc -eq 0 ]] && [[ "$_wip_check_result" = "other" ]]; then continue; fi
-
-    reasons=""
-    if printf '%s\n' "$PASS_A_NUMBERS" | grep -qx "$n"; then
-        reasons="xref"
-    fi
-    pb=$(companion_pass_b "$PRIMARY_TITLE" "$cand_title")
-    if [ -n "$pb" ]; then
-        reasons="${reasons:+$reasons,}$pb"
-    fi
-    if [ -n "$pb" ] && [ -n "$PASS_C_PARENT_N" ] && \
-       printf '%s\n' "$PASS_C_SIBLINGS" | grep -qx "$n"; then
-        reasons="${reasons:+$reasons,}sibling-of:#${PASS_C_PARENT_N}"
-    fi
-    # file overlap pass (#1048)
-    while IFS= read -r file_tag; do
-        [[ -z "$file_tag" ]] && continue
-        reasons="${reasons:+$reasons,}$file_tag"
-    done < <(companion_pass_file_overlap "$PRIMARY" "$n")
-    # keyword density pass (#1048)
-    kw_tag=$(companion_pass_keyword_density "$PRIMARY_TITLE" "$cand_title")
-    if [ -n "$kw_tag" ]; then
-        reasons="${reasons:+$reasons,}$kw_tag"
-    fi
-
-    [ -z "$reasons" ] && continue
-    tag_count=$(( $(printf '%s' "$reasons" | tr -cd , | wc -c) + 1 ))
-    printf '%d\t%s\t%s\t%s\n' "$tag_count" "$n" "$cand_title" "$reasons"
-done | sort -t $'\t' -k1,1nr -k2,2n \
-     | awk -F'\t' -v OFS='\t' '{print $2, $3, $4, "OPEN"}' \
-     | head -n "$MAX_CANDIDATES"
+rc=0
+bash "$SCRIPT_DIR/lib/companion-launch.sh" extract node "$SCRIPT_DIR/find-companion-issues/main.js" \
+    --primary "$PRIMARY" --exclude "$EXCLUDE_CSV" --max-candidates "$MAX_CANDIDATES" <<<"$IDENTIFIER_SET" || rc=$?
+[[ -z "${COMPANION_PID_DIR:-}" ]] || rm -f "$COMPANION_PID_DIR/extract.pid"
+case "$rc" in
+    0|2|3|4) exit "$rc" ;;
+    *) echo "[find-companion-issues] the extraction ended with exit code $rc" >&2; exit 4 ;;
+esac
