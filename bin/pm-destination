@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+"use strict";
+// bin/pm-destination (#3118): which assigned PM this workflow session contacts now.
+//   --session <sid> [--pm <PM id|name> | --pm-session <session id>] [--once]
+//   --session <sid> --audit-run <run id>       the PM an armed plan audit goes to; never records
+// stdout: DESTINATION=pm|none|ask, ROW, PM_ID, PM_NAME, PM_SESSION_ID, RECORDED=yes|no, REASON; on ask also
+// CANDIDATE_<i>=<id or ->\t<name>\t<the argument that names this candidate>.
+// Exit 0 pm / none, 3 ask, 2 usage, 1 internal failure (the reason on stderr, no DESTINATION line).
+
+const path = require("path");
+const PD = require("./lib/pm-destination");
+const { SESSION_ID_VALID_RE } = require(path.join(__dirname, "..", "hooks", "workflow-state", "state-io", "core"));
+
+const LOOKUP_TIMEOUT_MS = 15000;
+const VALUED = ["session", "pm", "pm-session", "audit-run"];
+const USAGE = "Usage: pm-destination --session <sid> [--pm <PM id|name> | --pm-session <session id>] [--once]\n" +
+  "       pm-destination --session <sid> --audit-run <run id>\n";
+
+// parse(argv) -> {o} | {error}
+function parse(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    const name = argv[i].replace(/^--/, "");
+    if (argv[i] === "--once") { o.once = true; continue; }
+    if (!argv[i].startsWith("--") || !VALUED.includes(name)) return { error: `unexpected argument: ${argv[i]}` };
+    const value = argv[++i];
+    if (value === undefined || value === "" || value.startsWith("--")) return { error: `--${name} needs a value` };
+    o[name] = value;
+  }
+  const chosen = o.pm !== undefined || o["pm-session"] !== undefined;
+  if (!o.session || !SESSION_ID_VALID_RE.test(o.session)) return { error: "--session <sid> is required" };
+  if (o.pm !== undefined && o["pm-session"] !== undefined) return { error: "--pm and --pm-session exclude each other" };
+  if (o["audit-run"] !== undefined && (chosen || o.once)) return { error: "--audit-run takes no --pm, --pm-session or --once" };
+  if (o.once && !chosen) return { error: "--once needs --pm or --pm-session" };
+  return { o };
+}
+
+const clean = (v) => String(v === null || v === undefined ? "" : v).replace(/[\t\r\n]+/g, " ");
+
+function render(r) {
+  const pm = r.dest === "pm" ? r.pm : {};
+  const lines = [
+    `DESTINATION=${r.dest}`, `ROW=${clean(r.row)}`, `PM_ID=${clean(pm.id)}`, `PM_NAME=${clean(pm.name)}`,
+    `PM_SESSION_ID=${clean(pm.session_id)}`, `RECORDED=${r.recorded ? "yes" : "no"}`, `REASON=${clean(r.reason)}`,
+  ];
+  if (r.dest === "ask") {
+    r.pms.forEach((c, i) => {
+      const arg = c.id ? `--pm ${c.id}` : `--pm-session ${c.session_id}`;
+      lines.push(`CANDIDATE_${i + 1}=${clean(c.id || "-")}\t${clean(c.name)}\t${clean(arg)}`);
+    });
+  }
+  return lines.join("\n") + "\n";
+}
+
+function main(argv) {
+  const { o, error } = parse(argv);
+  if (error) {
+    process.stderr.write(`pm-destination: ${error}\n${USAGE}`);
+    return 2;
+  }
+  let explicit = null;
+  if (o.pm !== undefined) explicit = { pm: o.pm };
+  else if (o["pm-session"] !== undefined) explicit = { pmSession: o["pm-session"] };
+  let r;
+  try {
+    r = o["audit-run"] !== undefined
+      ? PD.resolveAuditRun(o.session, o["audit-run"], { timeoutMs: LOOKUP_TIMEOUT_MS })
+      : PD.resolve(o.session, { explicit, once: o.once === true, mayWrite: true, timeoutMs: LOOKUP_TIMEOUT_MS });
+  } catch (e) {
+    process.stderr.write(`pm-destination: ${e.message}\n`);
+    return 1;
+  }
+  process.stdout.write(render(r));
+  return r.dest === "ask" ? 3 : 0;
+}
+
+process.exitCode = main(process.argv.slice(2));

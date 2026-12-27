@@ -48,11 +48,26 @@ Tolerated:
 - A capital first letter on the first word of a sentence.
 - A capital first letter on every word of a heading line or a table header row (`## Glossary Drifts`).
 
-Not read (#3169): a token that names an identifier, in markdown prose and in code comments alike.
+Not read (#3169, #2763): a spelling used as an identifier, in markdown prose and in code comments
+alike. Each hit is judged on the unprocessed line, one whitespace-separated run at a time. When every
+run is an identifier, there is no drift; when only some are, those count as spelled like the term and
+the rest must pass the tolerances above. A run is an identifier in these cases:
 
-- The token is the text between whitespace, with edge punctuation and the emphasis markers `*`, `_` and `~` trimmed.
-- It is skipped when the whole of it is lower-case kebab-case (two or more segments of lower-case letters and digits, joined by single hyphens, such as `foo-bar`) or camelCase (a lower-case first letter and a later capital, such as `fooBar`).
-- Still read: a hyphenated form with a capital (`Foo-Bar`), PascalCase (`FooBar`), a token with attached text such as `'s` or a Japanese particle, the code-span layer of `identifier context`, and `snake_case`.
+- **camelCase** (a lower-case first letter and a later capital, such as `fooBar`), whatever stands next to it.
+- **Lower-case kebab-case** (such as `foo-bar`), when each side is a line edge, whitespace, or ASCII or Japanese punctuation. A letter, a Japanese particle or `'s` attached to it keeps it prose.
+- **One lower-case word** (such as `foo`) whose term is one word spelled with capitals, when the line shows one of these uses:
+  - Quoted: the same quote mark on both sides.
+  - A key: `:` right after it, then a closed value (a quoted string, a number, `true` / `false` / `null`, or a bracketed value), with no prose after the value.
+  - An option between `|`, outside a table row.
+  - Beside a container word: `key`, `field`, `value`, `recipient`, `record`, `enum`, `flag`, `column` or `property`. A container word before it may be joined by the Japanese particle "ni" or "no"; one after it follows a blank.
+
+The container words are a closed list: fix a new false positive with backticks, never by adding a word.
+They name the kinds of thing that hold a name or a value, so the list does not grow with the glossary.
+That is the difference from the per-term idiom list rejected on 2026-11-01.
+
+Still read: a hyphenated form with a capital (`Foo-Bar`), PascalCase (`FooBar`), `snake_case`, a key
+whose value is followed by prose, `|` cells of a table row, and the code-span layer of
+`identifier context`.
 
 Still drift:
 
@@ -65,8 +80,8 @@ A whitespace break counts only where the term itself has a word break: for a ter
 **Lowercase acronym in code comment.** In a comment line of a code file, a term spelled wholly in
 capitals (`RTK`, `WF-CODE`) and written wholly in lower case with the same separators is not drift:
 the lower-case form there is the command or value name. Markdown does not get this rule, because
-markdown marks an identifier with backticks and a bare lower-case word stays prose (a hyphenated one
-is skipped as above).
+markdown marks an identifier with backticks: a bare lower-case word there stays prose unless the line
+shows it in use as an identifier, as above.
 
 **`Short forms` field.** A glossary entry's `Short forms` field lists shorter spellings of the term,
 each a proper subsequence of its words. The matcher does not match them: a short form is neither
@@ -116,3 +131,13 @@ Resolve these through the accept path, or by putting the spelling in backticks:
 - A proper noun that capitalizes a term mid-sentence (`AWS Step Functions`), or put it in backticks.
 - Ordinary English that spells out an identifier term's words in order, such as the words foo, bars and dir against `FOO_BARS_DIR`.
 - A distinct identifier that differs from an identifier term only by a plural word.
+- A bare lower-case word used as an identifier in a way the line does not show (`foo is set`).
+- A multi-word hit of which a code span covers only a part: its text differs from the unprocessed line, so the identifier judgment is skipped.
+- A key whose quoted value holds an unbalanced bracket or an escaped quote, or whose next key is an empty string.
+
+## Known misses
+
+The identifier judgment accepts these real variants, because no line-level rule separates them from identifiers:
+
+- A lower-case hyphen variant set off by punctuation or whitespace, such as `foo-bar` between a Japanese comma and a blank, for the term `foo bar`.
+- A quoted lower-case acronym used as a word, such as `The "foo" classifier` for the term `FOO`.

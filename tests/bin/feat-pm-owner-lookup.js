@@ -185,3 +185,55 @@ test("K4 the forge kind lives at bin/lib/forge-kind.js; the pm-field directory i
   assert.ok(!fs.existsSync(path.join(P.ROOT, "bin", "lib", "pm-field")), "bin/lib/pm-field still exists");
 });
 caseEnd();
+
+// #3118: --holders lists every active PM holding the issue; several holders are an answer there, not a refusal.
+caseBegin("owner-holders", "bin/lib/pm-state/cli.js");
+const byId = (l) => l.slice().sort((a, b) => (a.id < b.id ? -1 : 1));
+test("H1 --holders: none, one and several holders are exit 0 with the list", () => {
+  const a = seed({ id: "pm-holdaaaaa", name: "PM-hold-a", issues: [I(10201), I(10202)] });
+  const b = seed({ id: "pm-holdbbbbb", name: "PM-hold-b", issues: [I(10202)] });
+  const A = { id: "pm-holdaaaaa", name: "PM-hold-a", session_id: a };
+  const B = { id: "pm-holdbbbbb", name: "PM-hold-b", session_id: b };
+  G.setMap({ "o/r#10203": {} });
+  for (const [num, want] of [[10203, []], [10201, [A]], [10202, [A, B]]]) {
+    const r = owner(["--issue", `#${num}`, "--holders"]);
+    assert.strictEqual(r.code, 0, `#${num}: ${brief(r)}`);
+    assert.deepStrictEqual(Object.keys(r.json || {}), ["holders"], brief(r));
+    assert.deepStrictEqual(byId(r.json.holders), want, brief(r));
+  }
+});
+test("H2 --holders of an unlisted issue lists every holder of its nearest held ancestor", () => {
+  seed({ id: "pm-upperaaaa", name: "PM-upper-a", issues: [I(10212)] });
+  seed({ id: "pm-upperbbbb", name: "PM-upper-b", issues: [I(10212)] });
+  G.setMap({ "o/r#10211": { parent: R(10212) }, "o/r#10212": {} });
+  const r = owner(["--issue", "#10211", "--holders"]);
+  assert.strictEqual(r.code, 0, brief(r));
+  assert.deepStrictEqual(byId(r.json.holders).map((h) => h.id), ["pm-upperaaaa", "pm-upperbbbb"], brief(r));
+});
+test("H3 --holders when the ancestors cannot be read: exit 1, no list", () => {
+  seed({ id: "pm-undecaaaa", name: "PM-undec", issues: [I(10223)] });
+  G.setMap({ "o/r#10221": { parent: R(10222) } });
+  G.mode("fail");
+  let r;
+  try { r = owner(["--issue", "#10221", "--holders"]); } finally { G.mode(null); }
+  assert.strictEqual(r.code, 1, brief(r));
+  assert.strictEqual(r.json, undefined, brief(r));
+});
+test("H4 --holders takes exactly one --issue: two are a usage error (exit 2)", () => {
+  seed({ id: "pm-usageaaaa", name: "PM-usage", issues: [I(10231)] });
+  G.setMap({ "o/r#10232": {} });
+  assert.strictEqual(owner(["--issue", "#10231", "--holders"]).code, 0, "one --issue is accepted");
+  const r = owner(["--issue", "#10231", "--issue", "#10232", "--holders"]);
+  assert.strictEqual(r.code, 2, brief(r));
+  assert.strictEqual(r.json, undefined, brief(r));
+});
+test("H5 without --holders the output is unchanged: one owner object, pm:null, and several holders stay exit 1", () => {
+  const a = seed({ id: "pm-plainaaaa", name: "PM-plain-a", issues: [I(10241), I(10242)] });
+  seed({ id: "pm-plainbbbb", name: "PM-plain-b", issues: [I(10242)] });
+  G.setMap({ "o/r#10243": {} });
+  assert.deepStrictEqual(owner(["--issue", "#10241"]).json, { id: "pm-plainaaaa", name: "PM-plain-a", session_id: a });
+  assert.deepStrictEqual(owner(["--issue", "#10243"]).json, { pm: null });
+  const r = owner(["--issue", "#10242"]);
+  assert.deepStrictEqual([r.code, r.json], [1, undefined], brief(r));
+});
+caseEnd();

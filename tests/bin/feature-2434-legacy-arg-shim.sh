@@ -80,7 +80,13 @@ case_begin "precheck-output-file-accepts-the-legacy-basename" "skills/clarify-in
 SC="$ROOT/skills/clarify-intent/scripts"
 mkdir -p "$SC"
 cp "$SCRIPT_CHECKOUT_ROOT/skills/clarify-intent/scripts/precheck-companions.sh" "$SC/"
-printf '#!/usr/bin/env bash\nprintf "201\\tSome title\\tident:x\\tOPEN\\n"\nexit 0\n' > "$SC/companion-search.sh"
+# The script starts its own worker and process helpers from the same tree.
+for REL in skills/clarify-intent/scripts/precheck-companions bin/github-issues/lib bin/lib/timed-exec.sh bin/run-with-timeout.sh; do
+    [ -e "$SCRIPT_CHECKOUT_ROOT/$REL" ] || continue
+    mkdir -p "$(dirname "$ROOT/$REL")"
+    cp -R "$SCRIPT_CHECKOUT_ROOT/$REL" "$(dirname "$ROOT/$REL")/"
+done
+printf '#!/usr/bin/env bash\nprintf "201\\tSome title\\txref,ident:x\\tOPEN\\tnot-sibling\\tchecked\\n"\nexit 0\n' > "$SC/companion-search.sh"
 chmod +x "$SC/companion-search.sh"
 pre() {
     C_RC=0

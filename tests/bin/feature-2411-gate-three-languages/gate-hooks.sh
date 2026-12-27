@@ -151,8 +151,8 @@ pc_run "$REPO_OLD"
 assert_eq "commit-time rc=$PC_RC out=$PC_OUT err=$PC_ERR" "commit-time rc=0 out= err=$PC_UNINIT_WARN"
 case_end
 
-# The edit-time half — one hook run per existing file — is in
-# tests/hooks/feature-2411-gate-integration.sh, where it runs the registered command.
+# The edit-time half — every existing file, and representatives through the registered command —
+# is in tests/hooks/feature-2411-gate-integration-existing.sh.
 case_begin "gate-existing-tests-list-comes-from-the-registry" "hooks/lib/test-language-registry.json"
 assert_eq "languages with a name pattern=$(printf '%s\n' ${OLD_PAT_IDS[@]+"${OLD_PAT_IDS[@]}"} | sort -u | paste -sd, -)" \
   "languages with a name pattern=$(printf '%s\n' "${LANGS[@]}" | sort -u | paste -sd, -)"

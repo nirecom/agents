@@ -2,7 +2,7 @@
 // bin/pm-state (#2941): the read side of the `pm` state key and the one writer of pm.sequence.
 //   show --session <sid>                       {id, name, issues, archived, current, sequence, level, scope} or {pm:null}
 //   owner --issue <ref>… [--timeout-ms <n>]    {id, name, session_id} | {pm:null}; 2+ --issue: {owners:[…]}
-//                                              (owner.js; several holders or undecidable: exit 1)
+//     --holders (one --issue)                  {holders:[…]}, also for several; without it several or undecidable: exit 1
 //   list | pml2 [--repo <r> | --issue <ref>]   {pms: [{id, name, archived, level, scope}]} every PM | ./pml2.js
 //   set-sequence [--session <sid>] --file <f> | --revalidate   the caller's table, after the range check
 //   set-reason --text <reason>                 fills the caller's last unstated assignment_log entry
@@ -121,10 +121,11 @@ function list(argv) {
 // owner: one --issue prints {id, name, session_id} | {pm:null} (the #2991 gate's contract); several print
 // {owners:[{issue, ...owner} | {issue, pm:null}]} in input order, from one batched forge read.
 function owner(argv, d) {
-  const o = parseFlags(argv, ["issue", "timeout-ms"], [], ["issue"]);
+  const o = parseFlags(argv, ["issue", "timeout-ms"], ["holders"], ["issue"]);
   const raws = o.issue || [];
   const refs = raws.map(parseIssueFlagValue);
   if (refs.length === 0 || refs.some((r) => !r)) fail(2, "--issue <N | #N | owner/repo#N> is required");
+  if (o.holders && refs.length > 1) fail(2, "--holders takes exactly one --issue");
   let timeoutMs;
   if (o["timeout-ms"] !== undefined) {
     if (!/^[1-9][0-9]*$/.test(o["timeout-ms"])) fail(2, "--timeout-ms takes a positive integer (milliseconds)");
@@ -136,6 +137,7 @@ function owner(argv, d) {
   const forgeKind = (d.forgeKindOf || forgeKindOf)({ cwd: process.cwd() });
   // No memoized ancestry here: only the direct batch read carries the --timeout-ms deadline.
   const rs = resolveOwners(norm, Object.assign({}, ctx, { timeoutMs, forgeKind, ancestry: null, fetchAncestorChains: d.fetchAncestorChains }));
+  if (o.holders && (rs[0].ok || rs[0].several)) return { holders: (rs[0].several || [rs[0].owner]).filter(Boolean).map(({ id, name, session_id }) => ({ id, name, session_id })) };
   rs.forEach((r, i) => {
     if (!r.ok && Array.isArray(r.several)) fail(1, `${raws[i]} is held by several PMs (${r.several.map((w) => w.name || w.id).join(", ")}); ask the user to type /pm-remove in all but one of those PM sessions`);
     if (!r.ok) fail(1, `the owner of ${raws[i]} could not be decided (${r.reason}); check \`gh auth status\` and retry`);

@@ -213,3 +213,25 @@ test("P7 batchedGraphql passes spec.tolerate to the classifier (fake gh answerin
   } finally { G.setMap({}); }
 });
 caseEnd();
+
+// #1682: the companion extraction builds its own batches with buildQuery and reads the answer with the classifier.
+caseBegin("build-query-is-exported", "bin/lib/forge-issue-links.js");
+const ref = (number, owner, name) => ({ key: `${owner}/${name}#${number}`, number, owner, name, repoKey: `${owner}/${name}` });
+test("buildQuery gives one aliased query and one slot per ref, readable by classifyGraphqlResult", () => {
+  assert.strictEqual(typeof L().buildQuery, "function", "buildQuery is not exported");
+  const { query, slots } = L().buildQuery([ref(11, "o", "r"), ref(12, "x", "y"), ref(13, "o", "r")], "number title");
+  assert.deepStrictEqual(slots.map((s) => s.key).sort(), ["o/r#11", "o/r#13", "x/y#12"]);
+  for (const [number, owner] of [[11, "o"], [12, "x"], [13, "o"]]) {
+    const [repoAlias, issueAlias] = slots.find((s) => s.key.endsWith(`#${number}`)).path;
+    assert.match(query, new RegExp(`${repoAlias}\\s*:\\s*repository\\(\\s*owner\\s*:\\s*"${owner}"`), `repo alias of ${number}`);
+    assert.match(query, new RegExp(`${issueAlias}\\s*:\\s*issue\\(\\s*number\\s*:\\s*${number}\\s*\\)\\s*\\{\\s*number title\\s*\\}`), `issue alias of ${number}`);
+  }
+  const data = {};
+  for (const { key, path: [r, i] } of slots) data[r] = { ...data[r], [i]: key.endsWith("#12") ? null : { number: Number(key.split("#")[1]) } };
+  const missing = slots.find((s) => s.key === "x/y#12").path;
+  const res = L().classifyGraphqlResult(
+    { status: 1, stdout: JSON.stringify({ data, errors: [{ type: "NOT_FOUND", path: missing, message: "none" }] }), stderr: "" },
+    slots, (node) => ({ ok: true, n: node.number }));
+  assert.deepStrictEqual(res.results, { "o/r#11": { ok: true, n: 11 }, "o/r#13": { ok: true, n: 13 }, "x/y#12": { ok: false, reason: "issue_not_found" } });
+});
+caseEnd();

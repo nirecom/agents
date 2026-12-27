@@ -45,7 +45,7 @@ for _lang in "${LANGS[@]}"; do
 done
 case_end
 # The same exemption over every tracked non-bash test of this checkout is in
-# tests/hooks/feature-2411-gate-integration.sh (one long check run, kept out of this file).
+# tests/hooks/feature-2411-gate-integration-existing.sh (one long check run, kept out of this file).
 
 case_begin "gate-load-proof-js-boundary" "bin/check-test-frontmatter.sh"
 stage "$REPO_LOAD" tests/hooks/direct.js js-noload

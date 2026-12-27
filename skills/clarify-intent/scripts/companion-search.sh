@@ -5,9 +5,8 @@
 # --seed is the positional reference issue used to discover companions; it has
 # no "primary" semantic status (closes_issues entries are all symmetric).
 #
-# Exits: 0 — candidates found (confirmation needed);
-#        1 — skip (non-GitHub remote, no candidates, or missing --seed)
-# On exit 0: TSV to stdout — <N>\t<title>\t<reason>\t<state>
+# stdout, stderr and exit code are those of find-companion-issues.sh, whose header describes them:
+# 0 complete (possibly no candidate), 1 non-GitHub remote, 2 bad arguments, 3 partial, 4 failed.
 set -euo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -22,17 +21,11 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[ -z "$SEED" ] && exit 1
+[ -n "$SEED" ] || { echo "companion-search: --seed <N> is required" >&2; exit 2; }
 
 # GitHub gate
 "$SCRIPT_CHECKOUT_ROOT/bin/is-github-dotcom-remote" >/dev/null 2>&1 || exit 1
 
-# Run search
-RESULTS=$(bash "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/find-companion-issues.sh" \
+exec bash "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/find-companion-issues.sh" \
     --primary "$SEED" \
-    ${EXCLUDE_CSV:+--exclude "$EXCLUDE_CSV"} \
-    2>/dev/null) || RESULTS=""
-
-[ -z "$RESULTS" ] && exit 1
-
-printf '%s\n' "$RESULTS"
+    ${EXCLUDE_CSV:+--exclude "$EXCLUDE_CSV"}

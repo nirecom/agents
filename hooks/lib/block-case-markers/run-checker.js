@@ -15,14 +15,20 @@ function shellPath(p) {
   return p.split(path.sep).join("/");
 }
 
+// checkerArgs — the arguments after the CLI path.
+function checkerArgs({ cli, rel, tmpFile, headCopy }) {
+  const args = ["--rel", rel];
+  if (headCopy) args.push("--head", shellPath(headCopy));
+  else if (SOURCE_POOL_CLIS.has(path.basename(cli))) args.push("--source-pool", "worktree");
+  args.push(shellPath(tmpFile));
+  return args;
+}
+
 // runChecker — {high, warn} lines of one CLI run. HIGH lines count only with rc 1; WARN lines
 // count at any exit. A spawn error, a timeout or no stdout yields nothing (fail-open). Lines
 // name rel; a leftover temp path is rewritten anyway.
 function runChecker({ cli, rel, tmpFile, headCopy, top }) {
-  const args = [shellPath(cli), "--rel", rel];
-  if (headCopy) args.push("--head", shellPath(headCopy));
-  else if (SOURCE_POOL_CLIS.has(path.basename(cli))) args.push("--source-pool", "worktree");
-  args.push(shellPath(tmpFile));
+  const args = [shellPath(cli), ...checkerArgs({ cli, rel, tmpFile, headCopy })];
   const r = spawnSync("bash", args, { cwd: top, encoding: "utf8", timeout: CHECK_TIMEOUT_MS, windowsHide: true });
   if (r.error || typeof r.stdout !== "string") return { high: [], warn: [] };
   const temps = [tmpFile, headCopy].filter(Boolean);
@@ -33,4 +39,4 @@ function runChecker({ cli, rel, tmpFile, headCopy, top }) {
   };
 }
 
-module.exports = { runChecker, shellPath, CHECK_TIMEOUT_MS, MOVE_SOURCE_GUIDANCE_EDIT };
+module.exports = { runChecker, checkerArgs, shellPath, CHECK_TIMEOUT_MS, MOVE_SOURCE_GUIDANCE_EDIT };

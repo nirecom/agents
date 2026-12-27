@@ -178,6 +178,6 @@ const fetchIssueStates = (refs, opts) => batchedGraphql(refs, {
 }, opts);
 
 module.exports = {
-  resolveOwnerRepoFromOrigin, parseOwnerRepoFromApiUrl, fetchAncestorChains, fetchIssueStates, classifyGraphqlResult, batchedGraphql, refKey, META_LABEL,
+  resolveOwnerRepoFromOrigin, parseOwnerRepoFromApiUrl, fetchAncestorChains, fetchIssueStates, buildQuery, classifyGraphqlResult, batchedGraphql, refKey, META_LABEL,
   MAX_ANCESTOR_DEPTH, OWNER_REPO_RE,
 };

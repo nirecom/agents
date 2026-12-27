@@ -27,9 +27,9 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
   It only drops workflow steps; it never reorders them.
 - **Related**: [architecture/claude-code/workflow.md](../architecture/claude-code/workflow.md)
 
-### detail
-
-- **Definition**: The workflow step that turns the approved approach into a file-level implementation plan; produced by `/make-detail-plan` after outline.
+### detail plan
+- **Definition**: The file-level implementation plan made from the approved approach; produced by `/make-detail-plan` after outline. The workflow step that produces it goes by the same name.
+- **Short forms**: `detail`
 - **Related**: [skills/make-detail-plan/SKILL.md](../../skills/make-detail-plan/SKILL.md)
 
 ### fixed assignment
@@ -41,9 +41,9 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: A workflow step after detail, where the approved plan is implemented, tested, and released.
 - **Related**: [workflow.md](../architecture/claude-code/workflow.md)
 
-### intent
-
+### intent plan
 - **Definition**: The scope, motivation, and non-goals that `/clarify-intent` settles with the user; the agreed baseline every later plan starts from.
+- **Short forms**: `intent`
 - **Related**: [skills/clarify-intent/SKILL.md](../../skills/clarify-intent/SKILL.md)
 
 ### issue sequence table
@@ -75,14 +75,14 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: approach が 1 通りで未決の判断が残るときに、通常の detail の代わりに走る detail step の形。未決の判断と、その決定と理由だけを書き、review と `CONFIRM_DETAIL` を通る。
 - **Related**: [skills/make-detail-plan/SKILL.md](../../skills/make-detail-plan/SKILL.md)
 
-### meta
-
+### meta issue
 - **Definition**: A planning or architecture GitHub issue with no implementation, marked by a `Group:` title prefix and the `meta` label; its sub-issues carry the work.
+- **Short forms**: `meta`
 - **Related**: [rules/github-issues.md](../../rules/github-issues.md)
 
-### outline
-
-- **Definition**: 上位の approach を 1 つ選ぶ workflow step。却下案は、成り立つ代替案があるときだけ挙げる。intent と detail の間で `/make-outline-plan` が作る。
+### outline plan
+- **Definition**: The plan that selects one high-level approach, listing rejected alternatives only when a viable one exists; produced by `/make-outline-plan` between intent and detail. The workflow step that produces it goes by the same name.
+- **Short forms**: `outline`
 - **Related**: [skills/make-outline-plan/SKILL.md](../../skills/make-outline-plan/SKILL.md)
 
 ### plan artifact name
@@ -200,11 +200,6 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: Rust Token Killer, a third-party CLI that compresses Bash command output to cut LLM input tokens; enabled with `RTK=on`.
 - **Related**: [architecture/rtk.md](../architecture/rtk.md)
 
-### sentinel
-
-- **Definition**: A marker string of the form `<<WORKFLOW_...>>` that hooks detect to drive workflow state — step-complete marks, skip declarations, OFF switches, and the like.
-- **Related**: [skills/enforce-workflow-off/SKILL.md](../../skills/enforce-workflow-off/SKILL.md)
-
 ### session wait state
 
 - **Definition**: The state that a workflow session is stopped waiting for a preceding issue to complete; the user meets it in the session title and the PM injection.
@@ -258,8 +253,13 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 ### workflow
 
-- **Definition**: The end-to-end sequence from clarify through outline, detail, implementation, and verification to close, numbered with `WF-<TYPE>-N` and driven by hooks and sentinels.
+- **Definition**: The end-to-end sequence from clarify through outline, detail, implementation, and verification to close, numbered with `WF-<TYPE>-N` and driven by hooks and sentinels. Other workflows, such as GitHub Actions or the `Workflow` tool of Claude Code, are not meant.
 - **Related**: [CLAUDE.md](../../CLAUDE.md)
+
+### workflow sentinel
+- **Definition**: A marker string of the form `<<WORKFLOW_...>>` that hooks detect to drive workflow state — step-complete marks, skip declarations, OFF switches, and the like.
+- **Short forms**: `sentinel`
+- **Related**: [skills/enforce-workflow-off/SKILL.md](../../skills/enforce-workflow-off/SKILL.md)
 
 ### workflow session
 
@@ -269,4 +269,5 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 ### workflow step
 
 - **Definition**: One unit of `next-step --list`, from `workflow_init` to `final_report`.
+- **Short forms**: `step`
 - **Related**: [architecture/claude-code/workflow.md](../architecture/claude-code/workflow.md)

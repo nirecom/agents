@@ -668,3 +668,15 @@ Changes: Fixed: the test debt audit no longer reports false first-run failures f
 ### FEATURE: PR #3362 (2026-12-26)
 Background: fix(#3353): judge installer_rerun by how a file is deployed
 Changes: Changed: after a merge, the "re-run the installer" notice now follows how each file is deployed instead of whether it sits under `install/`. Edits to docs, runtime data and already-symlinked files no longer ask for a rerun, adding or removing a deployed file elsewhere now does, and a change that cannot be judged asks for one.;Fixed: committing in a second repository during a multi-repository session is no longer blocked by checks belonging to the repository the session started in.
+
+### FEATURE: PR #3354 (2026-12-26)
+Background: feat(#2708): read issues in context when sweeping, and act only after approval
+Changes: #2708: `/sweep-issues` now reads open issues against the current code, 60 per run by default (`--deep-count N`), and finds finished, obsolete, duplicate and slightly outdated ones. `--light` skips the reading, `--survey-only` stores candidates without asking, and `--dry-run` writes nothing.;#2708: `/sweep-issues` closes or edits an issue only after you approve it, once per category. This now includes meta parents whose sub-issues are all closed.;#2708: `/sweep-issues --deep` was removed and is now a usage error, and `/sweep` runs `sweep-issues` last.;#2708: `bash-guard` no longer allows a command automatically when an argument contains an unquoted `<` or `>`, such as `git log -1>x`.
+
+### FEATURE: PR #3364 (2026-12-26)
+Background: feat(#2763): rename colliding glossary terms, stop reading identifiers
+Changes: Glossary terms `detail`, `intent`, `outline`, `meta` and `sentinel` are now `detail plan`, `intent plan`, `outline plan`, `meta issue` and `workflow sentinel`; the old words remain as short forms.;The glossary drift check no longer reports identifiers such as `sameContentHead` or `review-rounds` as misspelled terms.
+
+### FEATURE: PR #3366 (2026-12-28)
+Background: feat(#3118): bound the companion search and offer only related issues
+Changes: #3118: `/clarify-intent` no longer offers companion issues that only share a word with your issue. Each question shows at most 3 candidates and has its own option to take none of them.;#3118: When several PMs are assigned to the issues of a session, you are asked only once which PM to contact.;#1682: The companion search of `/clarify-intent` now stops within about 95 seconds at worst, and says so when it could not check everything instead of showing no result.

@@ -3,16 +3,9 @@
 # Tests: bin/github-issues/find-companion-issues.sh
 # Tags: companion-issues, find-companion-issues, scope:issue-specific
 #
-# A-series: functional tests for find-companion-issues.sh — 3-pass detection
-# (Pass A: xref / Pass B: identifier-namespace / Pass C: sibling-of-parent).
-# A1-A3 PASS now (preserve current arg-parse + NON_GITHUB gate). A4-A10 are
-# the new RED contract that will pass once the source is rewritten.
-#
+# A-series: find-companion-issues.sh arguments, the reasons (xref, ident, sibling-of) and injection.
 # L3 gap (what these tests do NOT catch):
-# - Whether find-companion-issues.sh performs correctly against a real GitHub API
-#   (live network, real JSON pagination, real rate limits).
-# - Whether CI-2b in clarify-intent correctly invokes this script at runtime in
-#   a live Claude Code session and renders reason in AskUserQuestion.
+# - the real GitHub API (network, paging, rate limits) and the CI-2b run in a live session.
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via
 # bin/check-verification-gate.sh category: skill-orchestration.
 
@@ -91,7 +84,7 @@ fi
 teardown_mock
 
 # A5: Pass B only — identifier `supervisor-report` in primary title; matching
-# candidate via search; no xref, no parent. Expect reason=ident:supervisor-report.
+# candidate via search; no xref, no parent. #1682: a word match alone is no companion.
 setup_mock
 export GH_MOCK_VIEW_100='{"number":100,"title":"Add supervisor-report hook","body":""}'
 export GH_MOCK_BODY_COMMENTS_100='{"body":"","comments":[]}'
@@ -104,10 +97,10 @@ if [ -x "$FIND_SCRIPT" ]; then
     OUT=$(run_with_timeout 10 bash "$FIND_SCRIPT" --primary 100 2>/dev/null)
     RC=$?
     REASON=$(reason_col3 "$OUT")
-    if [ "$RC" -eq 0 ] && [ "$REASON" = "ident:supervisor-report" ]; then
-        pass "A5: Pass B only → reason=ident:supervisor-report"
+    if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then
+        pass "A5: Pass B only → excluded, exit 0 with no row"
     else
-        fail "A5: expected reason=ident:supervisor-report; got rc=$RC reason='$REASON' out=$OUT"
+        fail "A5: expected no row; got rc=$RC reason='$REASON' out=$OUT"
     fi
 else
     fail "A5: find-companion-issues.sh not found at $FIND_SCRIPT"
@@ -207,54 +200,18 @@ else
 fi
 teardown_mock
 
-# A10: two Pass-A-only candidates, equal tag count → ascending sort by issue number.
-setup_mock
-export GH_MOCK_VIEW_100='{"number":100,"title":"Foo","body":"See #201 and #202"}'
-export GH_MOCK_BODY_COMMENTS_100='{"body":"See #201 and #202","comments":[]}'
-export GH_MOCK_ISSUE_100='{"parent":null}'
-export GH_MOCK_CAND_201='{"number":201,"title":"X","labels":[],"state":"OPEN"}'
-export GH_MOCK_CAND_202='{"number":202,"title":"Y","labels":[],"state":"OPEN"}'
-if [ -x "$FIND_SCRIPT" ]; then
-    # 30s (not 10s): full Pass A/B/C over 2 retained candidates spawns many
-    # gh/jq processes; Windows process-spawn cost sits near the old 10s edge.
-    OUT=$(run_with_timeout 30 bash "$FIND_SCRIPT" --primary 100 2>/dev/null)
-    RC=$?
-    FIRST_NUM=$(printf '%s\n' "$OUT" | head -1 | awk -F'\t' '{print $1}')
-    if [ "$RC" -eq 0 ] && [ "$FIRST_NUM" = "201" ]; then
-        pass "A10: equal tag count → ascending sort by issue number (201 first)"
-    else
-        fail "A10: expected 201 first; got rc=$RC first='$FIRST_NUM' out=$OUT"
-    fi
-else
-    fail "A10: find-companion-issues.sh not found at $FIND_SCRIPT"
-fi
-teardown_mock
+# A10, A11, A14, A16 (order and --max-candidates) live in a-wip-series.sh.
 
-# A11: --max-candidates 0 (invalid, must be ≥1) → exit 2
-setup_mock
-if [ -x "$FIND_SCRIPT" ]; then
-    run_with_timeout 10 bash "$FIND_SCRIPT" --primary 100 --max-candidates 0 >/dev/null 2>&1
-    RC=$?
-    if [ "$RC" -eq 2 ]; then
-        pass "A11: --max-candidates 0 → exit 2"
-    else
-        fail "A11: expected exit 2 for --max-candidates 0; got rc=$RC"
-    fi
-else
-    fail "A11: find-companion-issues.sh not found at $FIND_SCRIPT"
-fi
-teardown_mock
-
-# A12: primary fetch fails (gh issue view returns non-zero) → exit 1
+# A12: primary fetch fails → exit 4 (#1682; exit 1 now means "not on GitHub" only)
 setup_mock
 export GH_MOCK_VIEW_100=fail
 if [ -x "$FIND_SCRIPT" ]; then
     ERR=$(run_with_timeout 10 bash "$FIND_SCRIPT" --primary 100 2>&1 >/dev/null)
     RC=$?
-    if [ "$RC" -eq 1 ]; then
-        pass "A12: gh issue view failure → exit 1"
+    if [ "$RC" -eq 4 ]; then
+        pass "A12: primary fetch failure → exit 4"
     else
-        fail "A12: expected exit 1 on fetch failure; got rc=$RC err=$ERR"
+        fail "A12: expected exit 4 on fetch failure; got rc=$RC err=$ERR"
     fi
 else
     fail "A12: find-companion-issues.sh not found at $FIND_SCRIPT"
@@ -278,29 +235,6 @@ if [ -x "$FIND_SCRIPT" ]; then
     fi
 else
     fail "A13: find-companion-issues.sh not found at $FIND_SCRIPT"
-fi
-teardown_mock
-
-# A14: --max-candidates 1 with 2 Pass-A candidates → only 1 emitted
-setup_mock
-export GH_MOCK_VIEW_100='{"number":100,"title":"Foo","body":"See #201 and #202"}'
-export GH_MOCK_BODY_COMMENTS_100='{"body":"See #201 and #202","comments":[]}'
-export GH_MOCK_ISSUE_100='{"parent":null}'
-export GH_MOCK_CAND_201='{"number":201,"title":"X","labels":[],"state":"OPEN"}'
-export GH_MOCK_CAND_202='{"number":202,"title":"Y","labels":[],"state":"OPEN"}'
-if [ -x "$FIND_SCRIPT" ]; then
-    # 30s (not 10s): full Pass A/B/C over 2 retained candidates spawns many
-    # gh/jq processes; Windows process-spawn cost sits near the old 10s edge.
-    OUT=$(run_with_timeout 30 bash "$FIND_SCRIPT" --primary 100 --max-candidates 1 2>/dev/null)
-    RC=$?
-    LINE_COUNT=$(printf '%s\n' "$OUT" | grep -cE '^[0-9]+' || true)
-    if [ "$RC" -eq 0 ] && [ "$LINE_COUNT" -eq 1 ]; then
-        pass "A14: --max-candidates 1 caps output to 1 line"
-    else
-        fail "A14: expected 1 line rc=0; got rc=$RC lines=$LINE_COUNT out=$OUT"
-    fi
-else
-    fail "A14: find-companion-issues.sh not found at $FIND_SCRIPT"
 fi
 teardown_mock
 
@@ -396,21 +330,6 @@ if [ -x "$FIND_SCRIPT" ]; then
     fi
 else
     fail "A-sec3: find-companion-issues.sh not found at $FIND_SCRIPT"
-fi
-teardown_mock
-
-# A16: --max-candidates non-numeric string → exit 2 (same validation as A11)
-setup_mock
-if [ -x "$FIND_SCRIPT" ]; then
-    run_with_timeout 10 bash "$FIND_SCRIPT" --primary 100 --max-candidates abc >/dev/null 2>&1
-    RC=$?
-    if [ "$RC" -eq 2 ]; then
-        pass "A16: --max-candidates abc → exit 2"
-    else
-        fail "A16: expected exit 2 for --max-candidates abc; got rc=$RC"
-    fi
-else
-    fail "A16: find-companion-issues.sh not found at $FIND_SCRIPT"
 fi
 teardown_mock
 

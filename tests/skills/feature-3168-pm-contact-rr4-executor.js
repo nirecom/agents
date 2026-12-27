@@ -9,8 +9,12 @@
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const { test } = require("node:test");
-const { caseBegin, caseEnd } = require("../lib/harness");
+const { test, after } = require("node:test");
+const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+
+const restore = isolate();
+after(() => { restore(); });
+const { P, runCli, brief } = require("../bin/feature-3118-pm-destination/ctx");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const CONTACT_MD = path.join(ROOT, "skills", "_shared", "pm-pre-pr-contact.md");
@@ -53,7 +57,7 @@ test("3168 C3: no RR-4 line tells the user to run the echo", () => {
 });
 caseEnd();
 
-// #3222 (#3205 Step 13): the PM to contact comes from `bin/pm-state owner` of closes_issues, run at each contact;
+// #3222 (#3205 Step 13): the PM to contact comes from the owners of closes_issues, looked up at each contact;
 // a received role=pm header and session-progress.md are no longer inputs, and check-header is gone.
 const ppc = (n) => section(read(CONTACT_MD), new RegExp(`^## PPC-${n}\\.`)) || "";
 caseBegin("3222-contact-target-from-owner", "skills/_shared/pm-pre-pr-contact.md");
@@ -64,16 +68,23 @@ test("3222 T1: no Recording-the-PM section, no check-header, no session-progress
   assert.doesNotMatch(md, /session-progress/);
   assert.doesNotMatch(md, /header-mismatch/);
 });
-test("3222 T2: PPC-1 runs pm-state owner --issue and branches on its result (CP-2, one PM, else ask with owner-unresolved)", () => {
-  const s = ppc(1);
-  assert.ok(s, "no ## PPC-1 section");
-  assert.match(s, /bin\/pm-state"? owner --issue/, s);
-  assert.match(s, /CP-2/, s);
-  assert.match(s, /pm:\s*null/, s);
-  assert.match(s, /`owners`/, s);
-  assert.match(s, /stderr/, s);
-  assert.match(s, /pm-pre-pr-contact\.owner-unresolved/, s);
-  assert.doesNotMatch(s, /from-session|pm-issues/, s);
+// #3118: PPC-1 branches on the exit code and key lines of bin/pm-destination, so its contract is what is pinned here.
+test("3118 T2: what PPC-1 branches on: nobody -> none, one PM -> its session, several -> ask, then the shown argument answers", () => {
+  const F = P.make(process.env.WORKFLOW_PLANS_DIR);
+  const cli = (sid, ...args) => runCli(["--session", sid, ...args]);
+  const [A, B] = [F.pm("PM-alpha"), F.pm("PM-beta")];
+  F.setOwners({ 3901: null, 3902: A, 3903: B });
+  const none = cli(F.target([3901]));
+  assert.deepStrictEqual([none.code, none.keys.DESTINATION, none.keys.PM_SESSION_ID], [0, "none", ""], brief(none));
+  const one = cli(F.target([3902]));
+  assert.deepStrictEqual([one.code, one.keys.DESTINATION, one.keys.PM_SESSION_ID], [0, "pm", A.session_id], brief(one));
+  const sid = F.target([3902, 3903]);
+  const ask = cli(sid);
+  assert.deepStrictEqual([ask.code, ask.keys.DESTINATION, ask.keys.REASON, ask.cands.length], [3, "ask", "several-assigned-pms", 2], brief(ask));
+  const chosen = ask.cands.find((c) => c[2] === "PM-beta")[3].split(" ");
+  assert.strictEqual(cli(sid, ...chosen).keys.PM_SESSION_ID, B.session_id);
+  const next = cli(sid);
+  assert.deepStrictEqual([next.code, next.keys.PM_SESSION_ID], [0, B.session_id], `the next contact is not asked: ${brief(next)}`);
 });
 // #3056 p3 S3: PPC-2 judges the owner by `bin/pm-state role` (find-peer only for pml1/pml2); the name prefix rule is gone.
 test("3222 T3: PPC-2 asks bin/pm-state role for the owner's session_id and drops the name prefix rule, not by an issue number", () => {

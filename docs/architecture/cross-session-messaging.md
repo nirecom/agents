@@ -180,8 +180,13 @@ procedure is [skills/_shared/pm-pre-pr-contact.md](../../skills/_shared/pm-pre-p
   of `closes_issues`, §8 "PM name, PM id and the owner"), run at each contact. A received `role=pm`
   header and any record of it are not inputs: the PM state is the only source of who is assigned,
   and a header of another or an older generation would point at a stale session.
-- No owner skips the step. One PM id contacts that PM; two PM ids, several PMs on one issue, or an
-  undecidable answer go to the user (`pm-pre-pr-contact.owner-unresolved`).
+- No owner skips the step. One PM id contacts that PM; several PM ids or an undecidable answer go to
+  the user (`pm-pre-pr-contact.owner-unresolved`).
+- The user's pick among several PMs holds for the whole session chain and for every kind of contact
+  (plan review, pre-PR, PR review), so the question comes once. It is recorded with the candidates it
+  was made from and used only while the lookup still returns exactly those; a changed set, a
+  failed lookup, a PM without an id, or a record that cannot be read asks again. The lookup stays the source of who is assigned: the record
+  only chooses among its results (`bin/lib/pm-destination.js`, shared by the CLI and the audit route).
 - The PM is found in ListAgents by the session-name suffix of the owner's `session_id`, since
   ListAgents shows names, not full ids. When no entry has it (the PM restarted with a new id, or was
   not started again by hand after an OS restart), the step stops for a user question.
@@ -260,7 +265,7 @@ workflow. Notes the PM could not take land in its mailbox; `pm-notify close` rep
 Why: one value was both the name people type and the key of the mailbox, the notes and the owner lookup, so a rename had to rewrite every holder. The two are separate values now.
 - PM id (`pm-` and ten base32 characters, `hooks/pm-session/pm-id.js`) is assigned by `/pm-init` inside the PM lock; it never changes and is never reused, and the PM state, the mailbox and the notes key on it.
 - PM name is the changeable display name. It is unique case-insensitively among the unfinished PMs on one PC only; an ended PM's name is free again, and a rename leaves the PM id and every holder untouched.
-- An input that takes a name or an id (`--audit-route pm:<…>`) resolves by exact PM id first, then by PM name. A value that is one PM's id and another PM's name resolves to the first and reports the second with its id, which is named by `pm:<PM id>`; a name shaped like a PM id is accepted with a warning.
+- An input that takes a name or an id (`--audit-route pm:<…>`, `bin/pm-destination --pm <…>`) resolves by exact PM id first, then by PM name. A value that is one PM's id and another PM's name resolves to the first and reports the second with its id, which is named by `pm:<PM id>`; a name shaped like a PM id is accepted with a warning.
 - The PM state is the only source of who is assigned; the Project `pm` field is retired. The owner of an issue is its own assignment, else, on GitHub, the nearest ancestor's (meta or not), read through the sub-issue links; GitLab reads the direct assignment only. The lookup has four results: one owner, none, undecidable (a PM state cannot be read, or the forge does not answer) and several; every consumer reads them alike, and several or undecidable never counts as "no owner".
 - The PM instructions injected into a workflow session name each assigned PM by PM name and PM id only, never by session id: a session id goes stale when the PM restarts, so the session runs `bin/pm-state owner --issue <N>` before each contact and uses the session id it prints then.
 - `/pm-init` and `/pm-add` refuse an issue whose ancestor or descendant is assigned to any unfinished PM, this PM included, and two issues of one command that overlap that way; a chain that cannot be read refuses (fail-closed).

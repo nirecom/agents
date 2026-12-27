@@ -305,8 +305,6 @@ xfail	local	tests/hooks/feature-2327-write-code-rereview.sh	sentinel-entry	pinne
 xfail	local	tests/hooks/feature-2388-block-case-markers.sh	invocation-shape-and-timeout	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2411-gate-integration.sh	commit-pester-both-verdicts	pinned	baseline	-	g-d5d80ee46ee2	0	-
 xfail	local	tests/hooks/feature-2411-gate-integration.sh	edit-pester-both-verdicts	pinned	baseline	-	g-d5d80ee46ee2	0	-
-xfail	local	tests/hooks/feature-2411-gate-integration.sh	existing-tests-are-not-asked-for-a-helper-load	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feature-2411-gate-integration.sh	existing-tests-edit-time-approves-each-one	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2502-language-match-gate-self-impl.js	a new Pester test with a counter is blocked	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-2527-auto-merge-pr-fix.sh	clearDeliveryProfile: explicit RESET_FROM_branching_complete clears, re-branching re-records	pinned	baseline	-	g-14e67c6c7f6c	0	-
 xfail	local	tests/hooks/feature-2527-auto-merge-pr-fix.sh	clearDeliveryProfile: later resets keep the pinned profile	pinned	baseline	-	g-14e67c6c7f6c	0	-
