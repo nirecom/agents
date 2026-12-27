@@ -2,12 +2,12 @@
 # Tests: bin/check-plans-artifacts, hooks/lib/plans-artifact-registry.js
 # Tags: scope:issue-specific, TL2, plans-dir-lint, feature-2434, plans-dir, registry, table-driven, pwsh-not-required
 # Part file of tests/bin/feature-2434-plans-dir-lint.sh (sourced; uses its T, TABLE_REL,
-# FALLBACK_WORD, make_tree, table_tree, edit_table, run_source, run_source_gate, np and check).
+# FALLBACK_WORD, make_tree, table_tree, edit_table, run_source, run_source_gate, np, check and trim_f).
 # #2638: a --source run judges with the table of the tree it scans — replaced, never
 # merged with the checker's own; a present but broken table stops the run (exit 2).
 # TL3 gap: the lint firing from the real pre-commit hook of a linked worktree.
 
-has() { if [[ "$1" == *"$2"* ]]; then printf yes; else printf no; fi; }
+has() { if printf '%s\n' "$1" | grep -qF -- "$2"; then printf yes; else printf no; fi; }
 has_word() { if printf '%s\n' "$1" | grep -qi -- "$2"; then printf yes; else printf no; fi; }
 
 CONTROL_REF='cat "$PLANS_DIR/$SID-detail-plan-terminal.txt"'
@@ -47,8 +47,10 @@ break_table() {
 
 # Rows: <shape> | <expected exit>. "intact" is the control: the same tree passes untouched.
 case_begin "judged-table-broken-stops-the-run" "bin/check-plans-artifacts"
-while IFS='| ' read -r SHAPE WANT_RC; do
-  case "$SHAPE" in ''|\#*) continue ;; esac
+while IFS='|' read -r SHAPE WANT_RC; do
+  [ -z "$SHAPE" ] && continue
+  case "$SHAPE" in \#*) continue ;; esac
+  SHAPE="$(trim_f "$SHAPE")"; WANT_RC="$(trim_f "$WANT_RC")"
   FX="$T/jt-broken-$SHAPE"
   table_tree "jt-broken/$SHAPE: fixture tree with the data file" "$FX" || continue
   if ! break_table "$FX" "$SHAPE" 2>/dev/null; then

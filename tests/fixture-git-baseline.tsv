@@ -442,7 +442,6 @@ tests/bin/feature-2434-plans-dir-lint/consumers.sh	G-fragment-no-entry-check	1
 tests/bin/feature-2434-plans-dir-lint/consumers.sh	G-unguarded-git-C	6
 tests/bin/feature-2434-plans-dir-lint/judged-table.sh	G-fragment-no-entry-check	1
 tests/bin/feature-2434-plans-dir-lint/lint.sh	G-fragment-no-entry-check	1
-tests/bin/feature-2434-plans-dir-lint/registry.sh	G-fragment-no-entry-check	1
 tests/bin/feature-2434-plans-dir-lint/retention.sh	G-fragment-no-entry-check	1
 tests/bin/feature-2434-review-loop/fixture.sh	G-fragment-no-entry-check	1
 tests/bin/feature-2434-review-loop/fixture.sh	G-unguarded-git-C	8

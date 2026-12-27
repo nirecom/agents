@@ -26,12 +26,26 @@ function requestOf(argv, stdinText) {
   return out;
 }
 
+// jq runs over each of the documents in turn and its outputs follow one another, as gh does per page.
+function jqOver(expr, documents) {
+  const input = documents.map((d) => `${JSON.stringify(d)}\n`).join("");
+  const r = spawnSync("jq", ["-r", expr], { input, encoding: "utf8", windowsHide: true });
+  return { code: r.status === 0 ? 0 : 1, stdout: String(r.stdout || "").replace(/\r/g, ""), stderr: String(r.stderr || "") };
+}
+
 function withJq(argv, value) {
   const expr = flagValue(argv, ["--jq", "-q"]);
-  const text = `${JSON.stringify(value)}\n`;
-  if (expr === undefined) return { code: 0, stdout: text, stderr: "" };
-  const r = spawnSync("jq", ["-r", expr], { input: text, encoding: "utf8", windowsHide: true });
-  return { code: r.status === 0 ? 0 : 1, stdout: String(r.stdout || "").replace(/\r/g, ""), stderr: String(r.stderr || "") };
+  return expr === undefined ? { code: 0, stdout: `${JSON.stringify(value)}\n`, stderr: "" } : jqOver(expr, [value]);
+}
+
+// A REST list comes 30 rows a page (per_page changes that, up to 100). Without --paginate gh reads the first page only;
+// with it, --jq is applied to every page, and without --jq the pages come joined into one array.
+function restList(argv, route, rows) {
+  const size = Math.min(Number((/[?&]per_page=(\d+)/.exec(route) || [])[1] || 30), 100);
+  const pages = [rows.slice(0, size)];
+  if (argv.includes("--paginate")) for (let i = size; i < rows.length; i += size) pages.push(rows.slice(i, i + size));
+  const expr = flagValue(argv, ["--jq", "-q"]);
+  return expr === undefined ? withJq(argv, pages.flat()) : jqOver(expr, pages);
 }
 
 function answer(argv, stdinText, store) {
@@ -55,7 +69,7 @@ function answer(argv, stdinText, store) {
     const rows = store.children(Number(sub[2])).map((c) => ({
       number: c.number, state: c.state || "open", repository_url: `https://api.github.com/repos/${c.repo || store.repo}`,
     }));
-    return { kind: "siblings", numbers: [Number(sub[2])], ...withJq(argv, rows) };
+    return { kind: "siblings", numbers: [Number(sub[2])], ...restList(argv, sub.input, rows) };
   }
   return { kind: "other", code: 1, stdout: "", stderr: `fake gh: no answer for ${argv.slice(0, 2).join(" ")}\n` };
 }

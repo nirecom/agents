@@ -5,7 +5,9 @@
 
 const { singular, compactKey, identKey, identFoldedKey } = require("../../../hooks/lib/glossary-term");
 const { closest, indexTerms, isAllCapsSpelling } = require("./terms");
-const { BOUNDARY_RE, CAMEL_RE, headingLines, identifierRanges, declaredRanges, isCapsWord } = require("./context");
+const {
+  BOUNDARY_RE, CAMEL_RE, headingLines, tableRows, identifierRanges, declaredRanges, isCapsWord, identifierRun,
+} = require("./context");
 
 const SEPARATOR_RE = /^(?:[ \t]+|-)$/;
 const WORD_RE = /[A-Za-z0-9_]+/g;
@@ -141,16 +143,45 @@ function lookup(index, w, ctx) {
   return ids.length > 0 ? closest(ids, w.seq).term : null;
 }
 
+// The runs joined by a space, each identifier run respelled as the term spells the same letters.
+function respelled(runs, term) {
+  const isSeparator = (ch) => /[-\s]/.test(ch);
+  let at = 0;
+  return runs.map((run, k) => {
+    while (at < term.length && isSeparator(term[at])) at++;
+    const from = at;
+    for (let left = run.text.replace(/-/g, "").length; left > 0 && at < term.length; at++) if (!isSeparator(term[at])) left--;
+    if (!run.identifier) return run.text;
+    return term.slice(from, k === runs.length - 1 ? term.length : at);
+  }).join(" ");
+}
+
+// usedAsIdentifier(row, w, col, index, ctx) -> the hit is no drift: each whitespace-separated run of it
+// is an identifier, or the hit is tolerated once its identifier runs are spelled as the term.
+function usedAsIdentifier(row, w, col, index, ctx) {
+  if (!row.text.startsWith(w.seq, col)) return false;
+  const isCapitalTerm = (run) => {
+    const entry = index.plain.get(compactKey(run));
+    return !!entry && entry.candidates.some((c) => /^[A-Za-z0-9]+$/.test(c.term) && c.term !== run && c.term.toLowerCase() === run);
+  };
+  const runs = [...w.seq.matchAll(/\S+/g)].map((m) => ({ text: m[0], identifier: identifierRun(row, col + m.index, m[0], isCapitalTerm) }));
+  if (runs.every((r) => r.identifier)) return true;
+  return runs.some((r) => r.identifier) && plainFits(index, w).some((c) => tolerated(respelled(runs, c.term), c.term, ctx));
+}
+
 // findVariants(text, terms, opts) -> [{ term, variant, line, col }] over one layer. opts.layer
 // "ident" makes every word an identifier word; opts.commentLines holds the code comment lines;
+// opts.source holds the unprocessed lines, which leave out the words used as identifiers;
 // opts.index reuses a built term index. Non-ASCII terms match exactly only.
 function findVariants(text, terms, opts) {
   const o = opts || {};
   const index = o.index || indexTerms(terms);
   const lines = String(text == null ? "" : text).split("\n");
   const headings = headingLines(lines);
+  const tables = o.source ? tableRows(o.source) : null;
   const out = [];
   lines.forEach((line, idx) => {
+    const row = o.source ? { text: o.source[idx], inTable: tables.has(idx) } : null;
     const words = markedWords(line, o.layer === "ident", index.declared);
     const base = { heading: headings.has(idx), codeComment: !!(o.commentLines && o.commentLines.has(idx + 1)) };
     for (let i = 0; i < words.length; i++) {
@@ -163,7 +194,7 @@ function findVariants(text, terms, opts) {
         const w = windowAt(line, words, i, n);
         if (w === null || index.exact.has(w.seq)) continue;
         const term = lookup(index, w, ctx);
-        if (term) out.push({ term, variant: w.seq, line: idx + 1, col: words[i].start });
+        if (term && !(row && usedAsIdentifier(row, w, words[i].start, index, ctx))) out.push({ term, variant: w.seq, line: idx + 1, col: words[i].start });
       }
     }
   });

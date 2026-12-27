@@ -205,7 +205,27 @@ command() { case "${1:-}" in -v|-V) if _hidden "$@"; then return 1; fi ;; esac; 
 type() { if _hidden "$@"; then return 1; fi; builtin type "$@"; }
 hash() { if _hidden "$@"; then return 1; fi; builtin hash "$@"; }
 NOWATCHDOG
+    # forker.sh <started file> <token> <loops> — that many loops in one tree, each making one child after the other.
+    cat > "$TMP_ROOT/forker.sh" <<'FORKER'
+fork_on() { while [ "$SECONDS" -lt 40 ]; do x="$(:)"; [ -s "$1" ] || echo "$$" > "$1"; done; }
+for ((n = 1; n < $3; n++)); do fork_on "$1" & done
+fork_on "$1"
+FORKER
     chmod +x "$TMP_ROOT/tools/gh" "$TMP_ROOT/shim/mv"
+}
+
+# state_of <pid> — the state letter of a process, T = suspended; empty when it is gone. Needs /proc.
+state_of() { sed 's/.*) \(.\).*/\1/' "/proc/$1/stat" 2>/dev/null; }
+# until_state <pid> <case pattern> — waits up to 3 s for a state, then prints the one it has.
+until_state() {
+    local s="" _
+    for _ in $(seq 1 30); do
+        s="$(state_of "$1")"
+        # shellcheck disable=SC2254 # the pattern is meant to be one
+        case "$s" in $2) break ;; esac
+        sleep 0.1
+    done
+    printf '%s\n' "$s"
 }
 
 record_of() { printf '%s\n' "$WORKFLOW_STATE_DIR/sid-$TOKEN_ALL-$1.control/companion-precheck.json"; }

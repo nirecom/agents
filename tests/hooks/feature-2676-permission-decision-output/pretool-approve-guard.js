@@ -26,7 +26,7 @@ const SETTINGS = JSON.parse(fs.readFileSync(path.join(ROOT, "settings.json"), "u
 const INVENTORY = [
   "block-case-markers", "block-clearance-token-write", "block-history-direct", "block-main-audit-verdict",
   "block-memory-direct", "block-pm-state-write", "block-post-edit-size", "block-send-user-file",
-  "block-shell-config", "block-subagent-sentinels", "block-tests-direct", "check-cross-platform",
+  "block-session-wait-write", "block-shell-config", "block-subagent-sentinels", "block-sweep-issues-auditor-write", "block-tests-direct", "check-cross-platform",
   "check-japanese-in-docs", "confirm-checkpoint", "confirm-forge-target-ownership", "deny-llm-pm-command",
   "enforce-issue-close", "enforce-issue-create", "enforce-system-ops", "enforce-worktree", "gate-plan-lang", "gate-plan-skill-advance",
   "gate-plan-skip-sentinel", "gate-reset-from-sentinel", "gate-worktree-notes-lang", "jev-shadow-pre",

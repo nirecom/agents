@@ -26,10 +26,10 @@ SSOT for how writers and reviewers use the combined glossary: the agreed terms o
 - Check the artifact against each glossary term's definition, and raise a concern for every synonym, rewording, or spelling variant the matching rules (`docs/architecture/claude-code/glossary-check.md#matching-rules`) count as drift that stands in for a glossary term.
 - Tell `identifier context` from `prose context` by that section before raising a spelling-variant concern.
 - Treat a fixed schema heading (`## Steps`) as `identifier context`; raise no glossary-drift concern for it.
-- Raise no concern for a form the matching rules tolerate: a regular plural, a sentence-initial or heading capital, or a spelling declared in the entry's Identifier field.
+- Raise no concern for a form the matching rules tolerate: a regular plural, a sentence-initial or heading capital, a spelling declared in the entry's Identifier field, or a spelling those rules do not read because it is used as an identifier; this exempts only the spelling concern, never the LOW concern below for an identifier without backticks.
 - A generic use ("step by step") of a word from a term, or of a short form declared in the entry's `Short forms` field, is no rewording of the term; its mere presence raises no concern.
 - Never map a Japanese expression to a glossary term.
-- In markdown prose, an identifier written without backticks (a term holding `_`, or a command name or value spelled like a term) gets an untagged LOW concern, with no `[glossary-drift ...]` tag.
+- In markdown prose, an identifier written without backticks (a term holding `_`, or a command name or value spelled like a term) gets an untagged LOW concern, with no `[glossary-drift ...]` tag; a bare lower-case word written as an identifier is resolved by wrapping it in backticks.
 - Raise a misspelled identifier as a glossary-drift concern, backticked or not, including one split at whitespace or hyphens, split into lower-case words, or with a missing or extra character.
 - Raise a concern for a glossary term used in a meaning its definition does not cover, and for a new term coined without being named as a glossary candidate.
 - Start the text of every such glossary-drift concern with the tag `[glossary-drift term=<term>]`, right after `[SEV]` (anchored form: at the start of the field after `ref|path#anchor|cat|`), never at line start, where the parser drops it.

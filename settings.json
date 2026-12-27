@@ -643,6 +643,16 @@
         ]
       },
       {
+        "matcher": "Bash|runInTerminal|runCommands|PowerShell|Monitor|Edit|Write|MultiEdit|editFiles|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/block-sweep-issues-auditor-write.js\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
         "matcher": "Bash|runInTerminal|runCommands|PowerShell",
         "hooks": [
           {

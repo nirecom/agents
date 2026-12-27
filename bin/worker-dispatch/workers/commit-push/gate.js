@@ -161,6 +161,9 @@ function runGate(ctx, payload, gateEnv, gitArgs, log) {
   const input = JSON.stringify({
     tool_name: "Bash",
     tool_input: { command, cwd: payload.worktree_path },
+    // The gate resolves the commit's repo from the top-level cwd only; without it
+    // a sibling-repo commit is judged against the session-start repo.
+    cwd: payload.worktree_path,
     session_id: payload.session_id,
   });
 

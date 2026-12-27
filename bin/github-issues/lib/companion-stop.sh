@@ -4,6 +4,8 @@
 # Exit: 0 = nothing registered is left, 1 = something is left after 5 s, 2 = usage or no directory.
 # Order: mark, list, stop. Run it before a watchdog's TERM: on Windows a signal can remove the Git Bash
 # PID and leave the native process it became, and then nothing leads to that process any more.
+# On Windows the tree is frozen (SIGSTOP) before taskkill: a child whose parent ends in the middle of fork()
+# stays, and nothing leads to it. A stop takes effect after the fork, when the child can be seen.
 set -uo pipefail
 
 name=""
@@ -49,21 +51,83 @@ list_alive() {
 }
 
 TASKKILL_PID=""
+TREE=()
+FROZEN=()
 ending() { [[ -n "$TASKKILL_PID" ]] && alive "$TASKKILL_PID"; }
+
+# freeze_tree — TREE[pid]=winpid: PIDS and all Git Bash processes under them, standing still. One listing at
+# least; no new one after 3 s, which leaves taskkill the rest of the limit.
+freeze_tree() {
+    local line pid grew i
+    local row='^. *([0-9]+) +([0-9]+) +[0-9]+ +([0-9]+) +[^/<]*(.*)$'
+    local -a parent=() win=() native=() self=() busy=()
+    TREE=()
+    while :; do
+        parent=() win=() native=() self=()
+        while IFS= read -r -t 2 line; do
+            [[ "$line" =~ $row && "${BASH_REMATCH[4]}" != '<defunct>'* ]] || continue
+            pid="${BASH_REMATCH[1]}"
+            parent[pid]="${BASH_REMATCH[2]}" win[pid]="${BASH_REMATCH[3]}"
+            # A native program (by its path) never stops, and writes to its stderr when told to.
+            case "${BASH_REMATCH[4]}" in /[a-zA-Z]/*|/mingw*|//*) native[pid]=1 ;; esac
+        done < <(ps -e 2>/dev/null)
+        # A listing without this script is no listing.
+        [[ -n "${win[$$]:-}" ]] || break
+        pid=$$
+        while [[ -n "${parent[pid]:-}" && -z "${self[pid]:-}" ]]; do self[pid]=1 pid="${parent[pid]}"; done
+        TREE=()
+        for pid in "${PIDS[@]}"; do
+            [[ -z "${win[pid]:-}" || -n "${self[pid]:-}" ]] || TREE[pid]="${win[pid]}"
+        done
+        grew=1
+        while [[ -n "$grew" ]]; do
+            grew=""
+            for pid in "${!win[@]}"; do
+                [[ -z "${TREE[pid]:-}" && -z "${self[pid]:-}" && -n "${TREE[${parent[pid]}]:-}" ]] || continue
+                TREE[pid]="${win[pid]}" grew=1
+            done
+        done
+        busy=()
+        for pid in "${!TREE[@]}"; do
+            [[ -z "${native[pid]:-}" && "${FROZEN[pid]:-}" != still ]] || continue
+            busy[pid]=1
+            [[ -n "${FROZEN[pid]:-}" ]] || { kill -STOP "$pid" 2>/dev/null; FROZEN[pid]=told; }
+        done
+        [[ ${#busy[@]} -gt 0 && $SECONDS -lt 3 ]] || break
+        # Only a listing begun after all stood still shows every child; ps is slow, so ask /proc before it.
+        for ((i = 0; i < 20 && ${#busy[@]} > 0; i++)); do
+            for pid in "${!busy[@]}"; do
+                line=""
+                { IFS= read -r line < "/proc/$pid/stat"; } 2>/dev/null
+                [[ "${line##*) }" != T* ]] || { FROZEN[pid]=still; unset "busy[pid]"; }
+            done
+        done
+    done
+    for pid in "${PIDS[@]}"; do
+        [[ -z "${TREE[pid]:-}" && -z "${self[pid]:-}" ]] || continue
+        { IFS= read -r line < "/proc/$pid/winpid"; } 2>/dev/null && TREE[pid]="$line"
+    done
+}
+
+# Whatever is still there must be able to act on the caller's own kill.
+thaw() {
+    local pid
+    for pid in "${!FROZEN[@]}"; do kill -CONT "$pid" 2>/dev/null; done
+}
 
 # end_windows — the whole native tree of every PID, in one taskkill. In the background, as one that does not
 # answer must not hold the limit; one at a time, as each takes seconds and several slow each other down.
 end_windows() {
-    local pid winpid
+    local winpid
     local -a targets=()
     if [[ -n "$TASKKILL_PID" ]]; then
         # PIDS may be older than its end: list again before starting another.
         ending || TASKKILL_PID=""
         return 0
     fi
-    for pid in "${PIDS[@]}"; do
-        winpid=""
-        { IFS= read -r winpid < "/proc/$pid/winpid"; } 2>/dev/null
+    trap thaw EXIT
+    freeze_tree
+    for winpid in "${TREE[@]}"; do
         [[ "$winpid" =~ ^[1-9][0-9]*$ ]] && targets+=(/PID "$winpid")
     done
     [[ ${#targets[@]} -gt 0 ]] || return 0

@@ -70,3 +70,32 @@ caseEnd();
 caseBegin("kebab-camel-token-exclusion-through-the-cli", "bin/check-glossary-drift");
 test("kebab-camel-token-exclusion-through-the-cli", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/kebab-camel").runAcceptance(F)));
 caseEnd();
+
+// A word that its raw line shows in use as an identifier is no prose finding.
+caseBegin("identifier-use-examples-and-casing", "bin/lib/glossary-drift.js");
+test("identifier-use-examples-and-casing", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/identifier-use").runCasing(F)));
+caseEnd();
+
+caseBegin("identifier-use-keys-options-and-tables", "bin/lib/glossary-drift.js");
+test("identifier-use-keys-options-and-tables", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/identifier-use").runKeysAndOptions(F)));
+caseEnd();
+
+caseBegin("identifier-use-container-words", "bin/lib/glossary-drift.js");
+test("identifier-use-container-words", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/identifier-use").runContainers(F)));
+caseEnd();
+
+caseBegin("identifier-use-container-word-list", "bin/lib/glossary-drift.js");
+test("identifier-use-container-word-list", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/identifier-use").runContainerList(F)));
+caseEnd();
+
+caseBegin("identifier-use-bare-and-multi-word", "bin/lib/glossary-drift.js");
+test("identifier-use-bare-and-multi-word", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/identifier-use").runBareAndMultiWord(F)));
+caseEnd();
+
+caseBegin("identifier-use-linear-time", "bin/lib/glossary-drift.js");
+test("identifier-use-linear-time", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/identifier-use").runPerf(F)));
+caseEnd();
+
+caseBegin("identifier-use-through-stage-inputs", "bin/lib/glossary-drift.js");
+test("identifier-use-through-stage-inputs", () => noNewFailures(F.failureCount, () => require("./feature-2763-glossary-drift-contexts/stage-inputs").runIdentifierUse(F)));
+caseEnd();

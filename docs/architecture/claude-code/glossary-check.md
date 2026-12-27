@@ -99,9 +99,9 @@ on stderr, until its temporary migration under `hooks/lib/temporary-migrations/`
 Words are matched in one of two contexts (#2763). In `identifier context` (code spans, chunks with
 `_ = $ { }`, capital words, fixed-format lines) a naming-convention difference is not drift, but a
 changed word form or a whitespace split is. In `prose context` a regular plural and the capitals of a
-sentence start, a heading line or a table header row are tolerated, and a lower-case kebab-case or
-camelCase token is not read (#3169); case mid-sentence, a hyphen for a space, and an identifier split
-into words stay drift. The full rules, with examples, are in
+sentence start, a heading line or a table header row are tolerated, and a camelCase, lower-case
+kebab-case or lower-case one-word spelling used as an identifier is not read (#3169, #2763); case
+mid-sentence, a hyphen for a space, and a split identifier stay drift. The full rules are in
 [matching-rules.md](glossary-check/matching-rules.md).
 
 ### Scan scope

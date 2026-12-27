@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/agents/feat-artifact-writing-contract.sh
-# Tests: agents/security-scanner.md, agents/web-researcher.md, agents/survey-code.md, agents/survey-history.md, agents/outline-planner.md, agents/detail-planner.md, agents/issue-create-survey-worker.md, agents/detail-reviewer.md, agents/outline-reviewer.md, agents/plan-security-reviewer.md, agents/test-reviewer.md, agents/supervisor.md, agents/supervisor-audit.md
+# Tests: agents/security-scanner.md, agents/web-researcher.md, agents/survey-code.md, agents/survey-history.md, agents/outline-planner.md, agents/detail-planner.md, agents/issue-create-survey-worker.md, agents/detail-reviewer.md, agents/outline-reviewer.md, agents/plan-security-reviewer.md, agents/test-reviewer.md, agents/supervisor.md, agents/supervisor-audit.md, agents/sweep-issues-auditor.md
 # Tags: TL1, agents, static, scope:common, test-lang-exception:text-only, artifact-writing-contract, reply-return-form, pwsh-not-required
 # #1301: an agent whose body declares an artifact-writing contract (it writes a report file) must
 # hold the Write tool; Bash writes into PLANS_DIR are blocked from the main worktree. A
@@ -14,10 +14,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 AGENT_DEFS_DIR="$SCRIPT_CHECKOUT_ROOT/agents"
-SIGNAL_ERE='artifact_dir|artifact_path|Write report|Writing the output artifact|Write tool is permitted'
+SIGNAL_ERE='artifact_dir|artifact_path|result_file|Write report|Writing the output artifact|Write tool is permitted'
 REPLY_RETURN=(detail-reviewer outline-reviewer plan-security-reviewer test-reviewer security-scanner)
 EXCLUDED=(supervisor supervisor-audit)
-POSITIVE=(survey-code survey-history outline-planner detail-planner issue-create-survey-worker web-researcher)
+POSITIVE=(survey-code survey-history outline-planner detail-planner issue-create-survey-worker web-researcher sweep-issues-auditor)
 
 # awc_front / awc_body <file> — the leading `---` frontmatter block, and everything after it.
 awc_front() { awk 'NR==1{sub(/\r$/,""); if($0=="---"){f=1; next}} f{sub(/\r$/,""); if($0=="---") exit; print}' "$1"; }
@@ -48,12 +48,13 @@ printf -- '---\nname: bad\ntools: Read, Bash\n---\nWrite the report to `artifact
 printf -- '---\nname: fm-only\ndescription: mentions artifact_dir here only\ntools: Read\n---\nReturn the report as the reply.\n' > "$FIX/fm-only.md"
 printf -- '---\nname: good\ntools: Read, Bash, Write\n---\nWrite report to `artifact_dir`.\n' > "$FIX/good.md"
 printf -- '---\nname: body-tools\ntools: Read, WebFetch\n---\ntools: Write\nWriting the output artifact is required.\n' > "$FIX/body-tools.md"
+printf -- '---\nname: result-no-write\ntools: Read, Bash\n---\nPut the verdicts at `result_file`.\n' > "$FIX/result-no-write.md"
 printf -- '---\nname: wrapper\ntools: Read, Bash\n---\nThe Write tool is permitted for the verdict.\n' > "$FIX/wrapper.md"
 printf -- '---\r\nname: crlf\r\ntools: Write, Read\r\n---\r\nPut the file at artifact_path.\r\n' > "$FIX/crlf.md"
 
 case_begin "checker-verdicts-on-fixture-agents" "agents/web-researcher.md"
 FIX_GOT="$(awc_violations "$FIX" wrapper | tr '\n' ' ')"
-assert_eq "$FIX_GOT" "bad body-tools "
+assert_eq "$FIX_GOT" "bad body-tools result-no-write "
 if awc_has_signal "$FIX/fm-only.md"; then fail "a frontmatter-only artifact_dir is no body signal" "fm-only.md flagged"
 else pass "a frontmatter-only artifact_dir is no body signal"; fi
 if awc_has_write "$FIX/body-tools.md"; then fail "a tools: line in the body is not the frontmatter tools" "body-tools.md read as holding Write"

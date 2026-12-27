@@ -1,6 +1,7 @@
 "use strict";
+// lang-check: ignore — the Japanese lines of USE_TEXT are test data.
 // stage-inputs-intent-fields part of tests/bin/feature-2763-glossary-drift-contexts.js (#2763 S3-5).
-// Holds no case markers; the entrypoint wraps run() in one.
+// Holds no case markers; the entrypoint wraps run() / runIdentifierUse() in one each.
 // scanStageInputs builds term records from the intent rows: a V3 row's fields replace the glossary
 // record's fields of the same term, and a delete row is decided by record.term.
 // Rows: [name, glossaryTerms, intentRows, [[term, variant]]], over two code comment lines.
@@ -48,4 +49,29 @@ function run(F) {
   }
 }
 
-module.exports = { run };
+// #2763: identifier uses in a markdown artifact, with the terms on the intent add rows only.
+const USE_TEXT = [
+  "出口、review-round store の lock", "", "(recipient pml2 だけ)", "", "pml2 に昇格する", "",
+  "名前 | 判定", "--- | ---", "手動 | pml2", "",
+].join("\n");
+const addRow = (term) => ({ term, category: "internal", operation: "add", definition: "A term.", identifiers: [], shortForms: [] });
+const USE_WANT = [["PML2", "pml2", 5], ["PML2", "pml2", 9]];
+
+function runIdentifierUse(F) {
+  const drift = F.mod("bin/lib/glossary-drift.js");
+  if (!drift) return;
+  let got;
+  try {
+    got = drift.scanStageInputs({
+      glossary: { terms: [] },
+      intentRows: { rows: ["review round store", "PML2"].map(addRow) },
+      artifact: { files: [{ path: "outline.md", kind: "markdown", text: USE_TEXT }] },
+    }).map((h) => [h.term, h.variant, h.line]);
+  } catch (e) {
+    got = `threw ${e && e.message}`;
+  }
+  F.check(`scanStageInputs identifier uses in markdown: -> ${JSON.stringify(USE_WANT)}`,
+    JSON.stringify(got) === JSON.stringify(USE_WANT), JSON.stringify(got));
+}
+
+module.exports = { run, runIdentifierUse };

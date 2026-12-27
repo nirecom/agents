@@ -94,6 +94,10 @@ eq "every gh call together is within the total" "yes" "$([ "$TOTAL" -gt "$SEARCH
 eq "and it is the count the run reports" "$TOTAL" "$(tr -d '\r' < "$TMP_ROOT/c/wide/err" | sed -n 's/^\[companion\] GH_CALLS=//p')" wide
 case_end
 
+case_begin "call-cap-reason-reaches-stderr" "skills/clarify-intent/scripts/companion-search.sh"
+eq "the reason of the cut search is on stderr, once" "1" "$(tr -d '\r' < "$TMP_ROOT/c/wide/err" | grep -c '^\[companion\] REASON=call-cap phase=search ')" wide
+case_end
+
 case_begin "wide-run-is-recorded-and-leaves-nothing" "skills/clarify-intent/scripts/precheck-companions.sh"
 RUN_ID="$(run_id wide)"
 eq "the record carries the RUN_ID printed" "${RUN_ID:-<missing>} partial 201 203" "$(rec wide '[.run_id, .status, (.candidates[] | .number)] | map(tostring) | join(" ")')" wide

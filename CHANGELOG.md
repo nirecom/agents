@@ -664,3 +664,15 @@ Changes: Fixed: closing an issue no longer reports an error after Phase 1 has ac
 ### FEATURE: PR #3359 (2026-12-26)
 Background: fix(#3346): keep the audit's duration ledger out of the tests run-all...
 Changes: Fixed: the test debt audit no longer reports false first-run failures for tests that measure durations themselves, and those tests no longer write into the audit's own duration records.
+
+### FEATURE: PR #3362 (2026-12-26)
+Background: fix(#3353): judge installer_rerun by how a file is deployed
+Changes: Changed: after a merge, the "re-run the installer" notice now follows how each file is deployed instead of whether it sits under `install/`. Edits to docs, runtime data and already-symlinked files no longer ask for a rerun, adding or removing a deployed file elsewhere now does, and a change that cannot be judged asks for one.;Fixed: committing in a second repository during a multi-repository session is no longer blocked by checks belonging to the repository the session started in.
+
+### FEATURE: PR #3354 (2026-12-26)
+Background: feat(#2708): read issues in context when sweeping, and act only after approval
+Changes: #2708: `/sweep-issues` now reads open issues against the current code, 60 per run by default (`--deep-count N`), and finds finished, obsolete, duplicate and slightly outdated ones. `--light` skips the reading, `--survey-only` stores candidates without asking, and `--dry-run` writes nothing.;#2708: `/sweep-issues` closes or edits an issue only after you approve it, once per category. This now includes meta parents whose sub-issues are all closed.;#2708: `/sweep-issues --deep` was removed and is now a usage error, and `/sweep` runs `sweep-issues` last.;#2708: `bash-guard` no longer allows a command automatically when an argument contains an unquoted `<` or `>`, such as `git log -1>x`.
+
+### FEATURE: PR #3364 (2026-12-26)
+Background: feat(#2763): rename colliding glossary terms, stop reading identifiers
+Changes: Glossary terms `detail`, `intent`, `outline`, `meta` and `sentinel` are now `detail plan`, `intent plan`, `outline plan`, `meta issue` and `workflow sentinel`; the old words remain as short forms.;The glossary drift check no longer reports identifiers such as `sameContentHead` or `review-rounds` as misspelled terms.

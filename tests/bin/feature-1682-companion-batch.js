@@ -149,6 +149,12 @@ test("a sibling list that fails midway keeps its complete lines and not the cut 
   const r = world.run(siblingStore(children, { rules: [{ kind: "siblings", do: "cut" }] }));
   assert.deepEqual([r.status, r.codes, numbersOf(r)], [3, ["parent-lookup-failed"], [201, 202]], r.stderr);
 });
+test("a sibling that only the second page of the list names is a candidate", () => {
+  // gh gives 30 sub-issues a page; closed ones fill the first.
+  const firstPage = span(301, 30).map((number) => ({ number, state: "closed" }));
+  const r = world.run(siblingStore([...firstPage, { number: 201 }]));
+  assert.deepEqual([r.status, r.codes, numbersOf(r)], [0, [], [201]], r.stderr);
+});
 test("a sub-issue of another repository does not bring in the local issue of the same number", () => {
   const r = world.run(siblingStore([{ number: 201, repo: "acme/orchard" }, { number: 202, repo: "Acme/Lantern" }, { number: 203 }]));
   assert.deepEqual([r.status, r.gh("batch").map((c) => c.numbers), numbersOf(r)], [0, [[202, 203]], [202, 203]], r.stderr);

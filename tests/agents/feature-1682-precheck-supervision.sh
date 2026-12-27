@@ -52,6 +52,11 @@ stand() {
     mkdir -p "$TMP_ROOT/c/$3" "$1"
     COMPANION_PID_DIR="$1" bash "$LAUNCH" "$2" node "$STANDIN" "$(np "$TMP_ROOT/c/$3")" "$TOKEN_ALL-$3" 40 </dev/null >/dev/null 2>&1 &
 }
+# stand_forks <pid dir> <name> <case> <loops> — the same with a bash that forks all the time.
+stand_forks() {
+    mkdir -p "$TMP_ROOT/c/$3" "$1"
+    COMPANION_PID_DIR="$1" bash "$LAUNCH" "$2" bash "$TMP_ROOT/forker.sh" "$TMP_ROOT/c/$3/started" "$TOKEN_ALL-$3" "$4" </dev/null >/dev/null 2>&1 &
+}
 wait_started() {
     local _
     for _ in $(seq 1 75); do
@@ -110,6 +115,12 @@ eq "all three stand-ins run" "yes yes yes" "$(noted scope-gh started) $(noted sc
 eq "--name wip: exit 0" "0" "$(stop_rc "$TMP_ROOT/p-scope" --name wip)"
 snapshot 'scope-(wip|inner)'
 eq_left "--name wip ends wip and its inner gh, and leaves the other gh" "gh:yes wip:0 inner:0" "gh:$([ "$(left scope-gh)" != 0 ] && echo yes) wip:$(left scope-wip) inner:$(left scope-inner)" 'scope-[a-z]+'
+# w rows come from list_windows alone, and a stand-in notes its Windows pid: /proc cannot stand in for that list.
+if [ -r "/proc/$$/winpid" ]; then
+    eq_left "the Windows list alone shows the running native stand-in" "1" "$(listed scope-gh | grep -c "^w$(head -1 "$TMP_ROOT/c/scope-gh/started")"$'\t')" scope-gh
+else
+    skip "the Windows list alone shows the running native stand-in: only Windows has native processes outside the shell's own list"
+fi
 # The other gh is a real leftover here: the list is kept for the next case.
 LEAK_OUT="$(dry_checks eq_left "gone" "0" "$(left scope-gh)" scope-gh)"
 T0=$SECONDS
@@ -137,48 +148,44 @@ case_begin "silent-taskkill-does-not-hold-the-stop" "bin/github-issues/lib/compa
 if [ -r "/proc/$$/winpid" ]; then
     # The stand-in is a child of the fake, so it keeps whatever output the fake was given.
     mkdir -p "$TMP_ROOT/slow" "$TMP_ROOT/c/tk"
-    printf '#!/usr/bin/env bash\nnode "$STANDIN" "$CASE_DIR" "$TOKEN" 40\n' > "$TMP_ROOT/slow/taskkill"
+    cat > "$TMP_ROOT/slow/taskkill" <<'TASKKILL'
+#!/usr/bin/env bash
+[ -z "${HELD_PID:-}" ] || sed 's/.*) \(.\).*/\1/' "/proc/$HELD_PID/stat" > "$CASE_DIR/held"
+node "$STANDIN" "$CASE_DIR" "$TOKEN" 40
+TASKKILL
     chmod +x "$TMP_ROOT/slow/taskkill"
     pre tk-pre gh 5 PATH="$TMP_ROOT/slow:$PATH" &
     PRE_PID=$!
     stand "$TMP_ROOT/p-tk" gh-1 tk-gh
-    wait_started tk-gh
+    stand_forks "$TMP_ROOT/p-tk" gh-2 tk-forks 1
+    wait_started tk-gh; wait_started tk-forks
+    HELD_PID="$(cat "$TMP_ROOT/p-tk/gh-2.pid")"
     T0=$SECONDS
     RC=0
-    OUT="$(CASE_DIR="$(np "$TMP_ROOT/c/tk")" TOKEN="$TOKEN_ALL-tk" COMPANION_PID_DIR="$TMP_ROOT/p-tk" PATH="$TMP_ROOT/slow:$PATH" bash "$STOP" 2>&1)" || RC=$?
+    OUT="$(HELD_PID="$HELD_PID" CASE_DIR="$(np "$TMP_ROOT/c/tk")" TOKEN="$TOKEN_ALL-tk" COMPANION_PID_DIR="$TMP_ROOT/p-tk" PATH="$TMP_ROOT/slow:$PATH" bash "$STOP" 2>&1)" || RC=$?
     SPENT=$((SECONDS - T0))
     eq "a taskkill that never answers: exit 1, nothing printed" "yes 1 " "$(noted tk started) $RC $OUT"
     eq "the stop still ends after its 5 s, its output closed" "yes" "$([ "$SPENT" -ge 5 ] && [ "$SPENT" -lt 20 ] && echo yes || echo "no: ${SPENT}s")"
+    # The caller's own kill comes next: a process left suspended would never act on it.
+    STATE="$(until_state "$HELD_PID" '[!T]')"
+    kill -TERM "$HELD_PID" 2>/dev/null
+    eq "suspended for the taskkill, let go by the stop that gave up, ended by a plain TERM" "T yes gone" \
+        "$(cat "$TMP_ROOT/c/tk/held") $(case "$STATE" in ""|T) echo "no: $STATE" ;; *) echo yes ;; esac) $(STATE="$(until_state "$HELD_PID" "")"; echo "${STATE:-gone}")"
     wait "$PRE_PID"
     eq "the pre-check with that taskkill: exit 4, outer-kill" "4 failed 1" "$(rc_of tk-pre) $(status_of tk-pre) $(out tk-pre | grep -cx $'NOTICE\touter-kill')" tk-pre
+    # The stop at 5 s cannot end it here; the follow-up kill comes at 11 s, the stand-in's own end at 40 s.
+    SPENT="$(cat "$TMP_ROOT/c/tk-pre/spent")"
+    eq "the follow-up kill ends it, not the stand-in's own end" "yes yes" "$(noted tk-pre started) $([ "$SPENT" -ge 10 ] && [ "$SPENT" -lt 40 ] && echo yes || echo "no: ${SPENT}s")" tk-pre
     kill_own
 else
     skip "silent-taskkill-does-not-hold-the-stop: taskkill is used on Windows only"
 fi
 case_end
 
-case_begin "stop-during-launch-leaves-nothing" "bin/github-issues/lib/companion-launch.sh"
-# The stop falls before, into and after the launch's registration: a real race, so many staggered tries.
-# Four at a time: twelve taskkill side by side slow each other past the 5 s one stop has.
-race() {
-    local d="$TMP_ROOT/p-race-$1"
-    stand "$d" "$3" "race-$1"
-    sleep "$2"
-    stop_rc "$d" > "$TMP_ROOT/c/race-$1/stop-rc"
-}
-I=0
-for delay in 0 0.02 0.04 0.06 0.08 0.1 0.13 0.16 0.2 0.25 0.3 0.4; do
-    I=$((I + 1))
-    race "$I" "$delay" "$([ $((I % 2)) -eq 0 ] && echo wip.gh-1 || echo gh-1)" &
-    [ $((I % 4)) -ne 0 ] || wait
-done
-sleep 1
-RCS="$(cat "$TMP_ROOT"/c/race-*/stop-rc | tr -d '\n')"
-eq "12 stops during a launch: each reports that nothing is left" "000000000000" "$RCS"
-snapshot 'race-[0-9]+'
-eq_left "12 stops during a launch: no stand-in is left" "000000000000 0" "$RCS $(left 'race-[0-9]+')" 'race-[0-9]+'
-[ -n "$LIST_OK" ] && [ -z "$LIST" ] || kill_own
-case_end
+# shellcheck source=tests/agents/feature-1682-precheck-supervision/stop-during-launch.sh
+. "$PARTS/stop-during-launch.sh"
+# shellcheck source=tests/agents/feature-1682-precheck-supervision/stop-whole-tree.sh
+. "$PARTS/stop-whole-tree.sh"
 
 case_begin "stop-at-any-stage-is-reported-as-failure" "skills/clarify-intent/scripts/precheck-companions.sh"
 STAGES="resolve gh wip write"
@@ -188,8 +195,11 @@ pre gh gh 10 &
 pre wip wip 10 &
 pre write rows 10 RENAME_MODE=hang PATH="$TMP_ROOT/shim:$PATH" NODE_OPTIONS="--require=$RENAME_SHIM" &
 wait
+snapshot 'resolve|gh|wip|write'
+# Asked by PID too, and before the release: after it the process would end by itself.
+RENAMER="$(tr -d '\r' < "$TMP_ROOT/c/write/renamed")"
+eq_left "write: the process in the rename is gone while still held" "gone 0" "$(node -e 'try { process.kill(Number(process.argv[1]), 0); console.log("alive"); } catch (e) { console.log(e.code === "ESRCH" ? "gone" : e.code); }' "${RENAMER:-none}") $(left write)" write
 touch "$TMP_ROOT/c/write/release"
-snapshot 'resolve|gh|wip'
 for c in $STAGES; do expect_outer_kill "$c" 10; done
 eq "resolve: stopped before the extraction" "yes no" "$(noted resolve started) $(noted resolve searched)"
 eq_left "resolve: its process is gone" "4 0" "$(rc_of resolve) $(left resolve)" resolve

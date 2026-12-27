@@ -2,8 +2,8 @@
 // tests/install/feature-2303-deployed-sources.js
 // Tests: install/deployed-sources.txt, install/lib/settings-assembly.js
 // Tags: scope:issue-specific, TL2, install, settings, deployed-sources, ssot, fail-closed, pwsh-not-required
-// #2303: install/deployed-sources.txt declares every install/-external source the installers copy or
-// assemble; settings-assembly.js derives BASE_REL / EXT_REL from it and fails closed without it.
+// #2303 / #3353: install/deployed-sources.txt declares how the installers deploy each repo source
+// (role column); settings-assembly.js derives BASE_REL / EXT_REL from it and fails closed without it.
 // Module cases copy settings-assembly.js into a temp tree (module-relative read), never the real installer.
 // TL3 gap: the real install.sh / install.ps1 run through dotfileslink is not exercised; checked at
 // WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: installer.
@@ -23,7 +23,20 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "f2303-"));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 const EXPORTS = ["BASE_REL", "DEFAULT_ROOT", "EXT_REL", "GenError", "buildAssembledSettings", "deployedSettingsPath", "mergeSettings"];
-const SYMLINK_DEPLOYED = (p) => p === "CLAUDE.md" || /^(rules|skills|agents)\//.test(p);
+// #3353 role names; any other name still means "always rerun" to detect-restart, so a typo is caught here.
+const KNOWN_ROLES = ["settings-base", "settings-extension", "copy-source", "apply-source", "symlink-source",
+  "launcher-source", "launcher-list", "runtime-data", "docs", "unreached"];
+
+const isDir = (rel) => { try { return fs.statSync(path.join(ROOT, rel)).isDirectory(); } catch { return false; } };
+
+// namedSources(text, re) — the repo-relative sources (capture 1) a link script's text names.
+const namedSources = (text, re) => [...text.matchAll(re)].map((m) => m[1].split("\\").join("/"));
+
+// linkSources(script, re) — namedSources of a checkout script, `/`-ended for a directory.
+function linkSources(script, re) {
+  const found = namedSources(fs.readFileSync(path.join(ROOT, script), "utf8"), re);
+  return found.map((rel) => (isDir(rel) ? `${rel}/` : rel));
+}
 
 // parseDecl(text) -> [{role, rel, kind}] for every non-blank, non-# line.
 function parseDecl(text) {
@@ -65,7 +78,7 @@ const BASE_DOC = JSON.stringify({ permissions: { allow: ["Bash(fx-base *)"], den
 const EXT_DOC = JSON.stringify({ permissions: { allow: ["Bash(fx-ext *)"] } });
 
 caseBegin("declaration-format", "install/deployed-sources.txt");
-test("declaration-format: every entry is <role> <path> <required|optional> with unique roles", () => {
+test("declaration-format: every entry is <known role> <path> <required|optional>; the settings roles are unique", () => {
   const text = readDecl();
   assert.notStrictEqual(text, null, `missing: ${DECL}`);
   const entries = parseDecl(text);
@@ -73,10 +86,13 @@ test("declaration-format: every entry is <role> <path> <required|optional> with 
   for (const e of entries) {
     assert.ok(e.role && e.rel && e.kind && e.rest.length === 0, `malformed entry: ${JSON.stringify(e)}`);
     assert.ok(e.kind === "required" || e.kind === "optional", `bad kind: ${e.kind}`);
-    assert.ok(!path.isAbsolute(e.rel) && !e.rel.split("/").includes(".."), `path escapes the repo: ${e.rel}`);
+    const badSegment = e.rel.replace(/\/$/, "").split("/").some((s) => ["", ".", ".."].includes(s));
+    assert.ok(!badSegment && !/^[A-Za-z]:|\\/.test(e.rel), `path is not a plain repo-relative path: ${e.rel}`);
+    assert.ok(KNOWN_ROLES.includes(e.role), `unknown role: ${e.role} ${e.rel}`);
   }
-  const roles = entries.map((e) => e.role);
-  assert.strictEqual(new Set(roles).size, roles.length, `duplicate role: ${roles.join(",")}`);
+  for (const role of ["settings-base", "settings-extension"]) {
+    assert.strictEqual(entries.filter((e) => e.role === role).length, 1, `${role} must have exactly one row`);
+  }
 });
 caseEnd();
 
@@ -100,13 +116,58 @@ test("declaration-required-paths-exist: every required path exists; optional pat
 caseEnd();
 
 caseBegin("declaration-scope", "install/deployed-sources.txt");
-test("declaration-scope: no symlink-deployed target and no install/ path", () => {
-  const entries = parseDecl(readDecl() || "");
-  assert.ok(entries.length > 0, "no entries");
-  for (const e of entries) {
-    assert.ok(!SYMLINK_DEPLOYED(e.rel), `symlink-deployed target listed: ${e.rel}`);
-    assert.ok(!e.rel.startsWith("install/"), `install/ path listed (Stage C already covers install/): ${e.rel}`);
-  }
+const LINK_SCRIPTS = [
+  {
+    script: "install/linux/dotfileslink.sh",
+    re: /^[^#\n]*\b_link_one[ \t]+(?:\\\r?\n[ \t]*)?"\$(?:SCRIPT_CHECKOUT_ROOT|\{SCRIPT_CHECKOUT_ROOT\})\/([^"$\n]+)"/gm,
+    spellings: ['_link_one "$SCRIPT_CHECKOUT_ROOT/a" "$HOME/a"', '    _link_one "${SCRIPT_CHECKOUT_ROOT}/b" "$HOME/b"',
+      'if ! _link_one "${SCRIPT_CHECKOUT_ROOT}/c" "$HOME/c"; then :; fi', '_link_one \\\n    "$SCRIPT_CHECKOUT_ROOT/d" "$HOME/d"',
+      '# _link_one "$SCRIPT_CHECKOUT_ROOT/commented" "$HOME/x"'],
+  },
+  {
+    script: "install/win/dotfileslink.ps1",
+    re: /^[^#\n]*\bSource[ \t]*=[ \t]*["']([^"'$\n]+)["']/gm,
+    spellings: ['    @{ Source = "a"; Dest = "x" }', "    @{Source='b'; Dest='x'}", '    @{ Dest = "x"; Source = "c" }',
+      '        Source = "d"', '# @{ Source = "commented" }'],
+  },
+];
+for (const { script, re, spellings } of LINK_SCRIPTS) {
+  test(`declaration-scope: the extractor for ${script} reads each normal spelling and skips comments`, () => {
+    assert.deepStrictEqual(namedSources(spellings.join("\n"), re), ["a", "b", "c", "d"]);
+  });
+  test(`declaration-scope: every symlink source of ${script} is declared symlink-source`, () => {
+    const sources = linkSources(script, re);
+    assert.ok(sources.includes("CLAUDE.md") && sources.includes("skills/"), `link sources not found: ${sources.join(",")}`);
+    const declared = parseDecl(readDecl() || "").filter((e) => e.role === "symlink-source").map((e) => e.rel);
+    assert.deepStrictEqual(sources.filter((s) => !declared.includes(s)), [], "undeclared symlink sources");
+  });
+}
+// The hand-written `uv run` launchers deploy a source too, without a link.
+const LAUNCHER_RE = /^[^#\n]*uv run `?"\$SCRIPT_CHECKOUT_ROOT[\/\\](bin[\/\\][^"`$\s]+)/gm;
+test("declaration-scope: every symlink-source row is linked or wrapped in a launcher by a link script", () => {
+  const deployed = LINK_SCRIPTS.flatMap(({ script, re }) => {
+    const launched = linkSources(script, LAUNCHER_RE);
+    assert.ok(launched.length > 0, `no launcher sources found in ${script}`);
+    return [...linkSources(script, re), ...launched];
+  });
+  const declared = parseDecl(readDecl() || "").filter((e) => e.role === "symlink-source").map((e) => e.rel);
+  assert.deepStrictEqual(declared.filter((rel) => !deployed.includes(rel)), [], "symlink-source rows nothing deploys");
+});
+test("declaration-scope: exactly one launcher-list row, pointing at install/path-exposed-commands.txt", () => {
+  const rows = parseDecl(readDecl() || "").filter((e) => e.role === "launcher-list");
+  assert.deepStrictEqual(rows.map((e) => e.rel), ["install/path-exposed-commands.txt"]);
+});
+test("declaration-scope: a declared directory ends with / and a declared file does not", () => {
+  // The slash is stripped before the lookup: "<file>/" does not exist on POSIX and would be skipped.
+  const bare = (rel) => rel.replace(/\/$/, "");
+  const wrong = parseDecl(readDecl() || "")
+    .filter((e) => fs.existsSync(path.join(ROOT, bare(e.rel))) && isDir(bare(e.rel)) !== e.rel.endsWith("/"));
+  assert.deepStrictEqual(wrong.map((e) => e.rel), []);
+});
+test("declaration-scope: the declaration file, which settings-assembly.js reads, is not declared rerun-free", () => {
+  const free = parseDecl(readDecl() || "").filter((e) => ["runtime-data", "docs", "unreached", "symlink-source"].includes(e.role))
+    .filter((e) => e.rel.endsWith("/") ? "install/deployed-sources.txt".startsWith(e.rel) : e.rel === "install/deployed-sources.txt");
+  assert.deepStrictEqual(free, []);
 });
 caseEnd();
 
@@ -152,6 +213,16 @@ test("assembly-crlf-declaration: a CRLF declaration resolves both roles without 
   const dir = fixtureTree("crlf", decl);
   const got = probe(dir, { "crlf-base.json": BASE_DOC, "crlf-ext.json": EXT_DOC });
   assert.deepStrictEqual(got, { ok: true, base: "crlf-base.json", ext: "crlf-ext.json", allow: ["Bash(fx-base *)", "Bash(fx-ext *)"] });
+});
+caseEnd();
+
+caseBegin("assembly-ignores-other-roles", "install/lib/settings-assembly.js");
+test("assembly-ignores-other-roles: repeated and directory rows of the #3353 roles leave the merge unchanged", () => {
+  const decl = ["symlink-source skills/ required", "settings-base settings.json required", "symlink-source CLAUDE.md required",
+    "settings-extension settings-extension.json optional", "launcher-list install/path-exposed-commands.txt required",
+    "docs settings.json required", "unreached install/x.js required", "runtime-data install/data/ optional"].join("\n");
+  const got = probe(fixtureTree("other-roles", decl), { "settings.json": BASE_DOC, "settings-extension.json": EXT_DOC });
+  assert.deepStrictEqual(got, { ok: true, base: "settings.json", ext: "settings-extension.json", allow: ["Bash(fx-base *)", "Bash(fx-ext *)"] });
 });
 caseEnd();
 

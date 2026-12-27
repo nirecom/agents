@@ -2,13 +2,14 @@
 # Detect post-merge action requirements and output one line per category.
 # Output format: key=required_or_not_required|reason
 # Categories: cc_restart, vscode_reload, installer_rerun, os_reboot
-# Always exits 0 (fail-safe). On any gh failure, outputs all not_required|.
-# Args: $1 = PR_NUMBER, $2 = PR-side worktree path (rules-injection policy source; missing => fail-safe required)
+# Always exits 0. No PR_NUMBER => all not_required|. On a gh failure, cc_restart and vscode_reload
+# stay not_required| while installer_rerun is required (it could not be judged).
+# Args: $1 = PR_NUMBER, $2 = PR-side worktree path (rules-injection policy and installer declaration
+# source; missing => fail-safe required).
 # reason strings are fixed sentinels (not variable filenames) — see each stage below;
 # os_reboot is always not_required at this layer (env override lives in SKILL.md).
 set -euo pipefail
 
-SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 emit_all_not_required() {
@@ -19,7 +20,7 @@ emit_all_not_required() {
 }
 
 PR_NUMBER="${1:-}"
-# $2 = PR-side worktree path (policy source for Stage A); normalized to mixed form for node.
+# $2 = PR-side worktree path (read by Stages A and C); normalized to mixed form for node.
 WORKTREE="${2:-}"
 if [[ -n "$WORKTREE" ]] && command -v cygpath >/dev/null 2>&1; then
   WORKTREE="$(cygpath -m "$WORKTREE" 2>/dev/null || printf '%s' "$WORKTREE")"
@@ -29,15 +30,10 @@ if [[ -z "$PR_NUMBER" ]]; then
   exit 0
 fi
 
-# Single gh API call shared by stages A/B/C.
+# Single gh API call shared by stages A/B; empty on failure, which matches none of their rows.
 # gh pr view --json files fetches via GitHub API and is independent of local
 # branch state — squash-merge does not break it.
 CC_FILES="$(gh pr view "$PR_NUMBER" --json files --jq '.files[].path' 2>/dev/null || true)"
-
-if [[ -z "$CC_FILES" ]]; then
-  emit_all_not_required
-  exit 0
-fi
 
 # skill_md_changed — yes when a SKILL.md in the PR is added, removed or has its frontmatter
 # changed (#1076). gh pr diff works after squash-merge; captured first to avoid SIGPIPE.
@@ -99,29 +95,12 @@ elif printf '%s\n' "$CC_FILES" | grep -qE '^\.vscode/(extensions|settings)\.json
   VSCODE_LINE="vscode_reload=required|vscode settings modified"
 fi
 
-# declared_source_changed — any path in column 2 of install/deployed-sources.txt (required and
-# optional alike) is in the PR (#2303). An unreadable declaration skips only this row.
-declared_source_changed() {
-  local decl="$SCRIPT_CHECKOUT_ROOT/install/deployed-sources.txt" role rel _kind
-  [[ -f "$decl" && -r "$decl" ]] || return 1
-  while read -r role rel _kind; do
-    [[ -z "$role" || "$role" == \#* || -z "$rel" ]] && continue
-    printf '%s\n' "$CC_FILES" | grep -qxF -- "${rel%$'\r'}" && return 0
-  done < "$decl"
-  return 1
-}
-
-# Stage C: installer_rerun
-# Priority: install.ps1 > install.sh > install/ subtree > declared deployed source
-INSTALLER_LINE="installer_rerun=not_required|"
-if printf '%s\n' "$CC_FILES" | grep -qE '(^|/)install\.ps1$'; then
-  INSTALLER_LINE="installer_rerun=required|install.ps1 modified in PR"
-elif printf '%s\n' "$CC_FILES" | grep -qE '(^|/)install\.sh$'; then
-  INSTALLER_LINE="installer_rerun=required|install.sh modified in PR"
-elif printf '%s\n' "$CC_FILES" | grep -qE '^install/'; then
-  INSTALLER_LINE="installer_rerun=required|installer script modified in PR"
-elif declared_source_changed; then
-  INSTALLER_LINE="installer_rerun=required|installer-deployed source modified in PR"
+# Stage C: installer_rerun — judged from how each changed file is deployed (#3353).
+# The helper fetches its own file list (rename origins, truncation check). No line from it means
+# nothing was judged, so a rerun is asked for.
+INSTALLER_LINE="$(node "$SCRIPT_DIR/detect-restart-installer.js" "$PR_NUMBER" "$WORKTREE" 2>/dev/null)" || INSTALLER_LINE=""
+if [[ ! "$INSTALLER_LINE" =~ ^installer_rerun=(required|not_required)\| ]]; then
+  INSTALLER_LINE="installer_rerun=required|installer rerun could not be judged"
 fi
 
 # Stage D: os_reboot

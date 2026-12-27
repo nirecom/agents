@@ -75,6 +75,7 @@ Ending the shell is not enough. On Windows a signal can remove the Git Bash proc
 So every long-running child registers its process id first (`companion-launch.sh`), and `companion-stop.sh` ends what is registered.
 
 - The stop writes its mark, then lists, then ends; a start registers, then looks for the mark. One of the two always sees the other, so no child slips through between them.
+- On Windows the stop first suspends the registered process tree. If `taskkill` ended a shell in the middle of a fork, the half-made child would stay, and nothing would point at it.
 - Windows ends the native process tree; POSIX sends TERM to the process group, then KILL after 3 seconds. A stop gives up after 5 to 6 seconds, also when `taskkill` does not answer.
 - The time limits inside call the same stop before the plain timeout does, for the same reason.
 - After a watchdog stop the output is thrown away even if the worker finished meanwhile: `STATUS=failed`, `NOTICE outer-kill`, exit 4.
