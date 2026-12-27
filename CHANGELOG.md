@@ -676,3 +676,7 @@ Changes: #2708: `/sweep-issues` now reads open issues against the current code, 
 ### FEATURE: PR #3364 (2026-12-26)
 Background: feat(#2763): rename colliding glossary terms, stop reading identifiers
 Changes: Glossary terms `detail`, `intent`, `outline`, `meta` and `sentinel` are now `detail plan`, `intent plan`, `outline plan`, `meta issue` and `workflow sentinel`; the old words remain as short forms.;The glossary drift check no longer reports identifiers such as `sameContentHead` or `review-rounds` as misspelled terms.
+
+### FEATURE: PR #3366 (2026-12-28)
+Background: feat(#3118): bound the companion search and offer only related issues
+Changes: #3118: `/clarify-intent` no longer offers companion issues that only share a word with your issue. Each question shows at most 3 candidates and has its own option to take none of them.;#3118: When several PMs are assigned to the issues of a session, you are asked only once which PM to contact.;#1682: The companion search of `/clarify-intent` now stops within about 95 seconds at worst, and says so when it could not check everything instead of showing no result.
