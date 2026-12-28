@@ -53,7 +53,8 @@ command_guard_ensure() {
     fi
     dir="$TEST_RUN_ROOT/command-guard"
     if [[ ! -f "$dir/guard.conf" ]]; then
-      if ! realgit="$(PATH="$stripped" command -v git)" || [[ -z "$realgit" ]]; then
+      # Assign PATH inside the subshell: bash 3.2 answers `PATH=x command -v` from its hash table.
+      if ! realgit="$(PATH="$stripped"; command -v git)" || [[ -z "$realgit" ]]; then
         echo "command_guard_ensure: no git on PATH outside the guard" >&2
         return 1
       fi

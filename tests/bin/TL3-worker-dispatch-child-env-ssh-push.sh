@@ -21,6 +21,8 @@ set -u
 # Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight
 # via bin/check-verification-gate.sh.
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Harness supplies pass/fail/skip and the case records; this file's own counters and helpers follow.
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 # Stage 1 (buildEnv unit cases) runs BEFORE and INDEPENDENT of the RUN_TL3
 # gate: those cases are what must show the gap on an ungated host. Stage 2
@@ -29,10 +31,6 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Assertions read the LIVE registry, never a hardcoded expected array.
 # Exit contract: FAIL>0 -> 1; INCONCLUSIVE!=0 or PROVEN<REQUIRED -> 77; else 0.
 PASS=0; FAIL=0; SKIP=0; PROVEN=0; INCONCLUSIVE=0; REQUIRED=0
-
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
-skip() { echo "SKIP: $1"; SKIP=$((SKIP + 1)); }
 
 assert_eq() {
     local name="$1" want="$2" got="$3"
@@ -73,7 +71,7 @@ command -v bash >/dev/null 2>&1 || gate_unmet "bash is not on PATH"
 command -v ssh-agent >/dev/null 2>&1 || gate_unmet "ssh-agent is not on PATH"
 command -v ssh-add >/dev/null 2>&1 || gate_unmet "ssh-add is not on PATH"
 
-TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/wd-sshpush-$$")"
+TMPD="$(b="${TMPDIR:-/tmp}"; b="${b%/}"; mktemp -d "$b/wd-sshpush.XXXXXX" 2>/dev/null || echo "$b/wd-sshpush-$$")"
 mkdir -p "$TMPD"
 AGENT_PID=""
 cleanup() { [ -n "$AGENT_PID" ] && kill "$AGENT_PID" 2>/dev/null; rm -rf "$TMPD"; }
@@ -126,11 +124,13 @@ assert_eq "exitcode/all-required-arms-proven-is-a-pass" "0" "$(exit_verdict 0 0 
 
 # Stage 1 — ungated. Needs node only; a host without node says so rather than
 # passing vacuously.
+case_begin "buildenv-passes-only-declared-names" "bin/worker-dispatch/spawn.js"
 if [ "$HAVE_NODE" = "1" ]; then
     run_unit_cases
 else
     skip "unit/* — node is not on PATH, buildEnv contract unchecked"
 fi
+case_end
 
 if [ "$GATE_OK" != "1" ]; then
     finish_unmet "environment gate unmet — $GATE_REASON"
@@ -155,7 +155,9 @@ if [ "$DIRECT_RC" = "2" ] || [ -z "$DIRECT_RC" ]; then
 fi
 pass "gate/real-ssh-agent-is-reachable-without-the-dispatcher"
 
+case_begin "dispatched-child-reaches-the-real-agent" "hooks/lib/worker-dispatch-registry.js"
 run_arm_table
+case_end
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL SKIP=$SKIP PROVEN=$PROVEN/$REQUIRED"

@@ -78,6 +78,11 @@ try {
         exit 1
     }
 
+    # Later steps need npm, so unlike them this one stops the installer.
+    $_failedBefore = $script:FailedSteps.Count
+    Invoke-InstallStep "Installing Node.js LTS (when npm is missing)" "$SCRIPT_CHECKOUT_ROOT\install\win\node.ps1"
+    if ($script:FailedSteps.Count -gt $_failedBefore) { exit 1 }
+
     # Wait for Claude Code once; the children's wait helper answers from WAIT_CC_RESULT.
     # Left unset on a launch failure so each child falls back to its own wait.
     Remove-Item Env:WAIT_CC_RESULT -ErrorAction SilentlyContinue
@@ -162,7 +167,7 @@ try {
     $script:NightlyStatus = if ($script:FailedSteps.Count -gt $_failedBefore) { "failed (see the list below)" } else { "ran" }
 } finally {
     Remove-Item Env:WAIT_CC_RESULT -ErrorAction SilentlyContinue
-    # Runs on the early `exit 1` (fnm missing) and on throw too, so every run reports the nightly status.
+    # Runs on the early `exit 1` (fnm missing, Node step failed) and on throw too, so every run reports the nightly status.
     Write-Host ""
     Write-Host "Nightly jobs schedule: $script:NightlyStatus"
 }

@@ -38,10 +38,13 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$T2_BIN/brew"
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$T2_BIN/sudo"
 chmod +x "$T2_BIN/apt-get" "$T2_BIN/brew" "$T2_BIN/sudo"
 
-if [ "$GLAB_SH_OK" = "1" ]; then
+# The inherited PATH holds a glab (the host's or the command guard's), so T2 replaces it.
+if ! NO_GLAB_PATH="$(tsp_base_path "$TMP/no-glab-path" glab)"; then
+    fail "T2: setup: no PATH without glab"
+elif [ "$GLAB_SH_OK" = "1" ]; then
     STDOUT_FILE="$TMP/t2-stdout.log"
     STDERR_FILE="$TMP/t2-stderr.log"
-    run_glab_sh 15 "$TMP/home-t2" "$T2_BIN" GITLAB=on \
+    run_glab_sh 15 "$TMP/home-t2" "$T2_BIN" PATH="$T2_BIN:$NO_GLAB_PATH" GITLAB=on \
         >"$STDOUT_FILE" 2>"$STDERR_FILE" </dev/null
     RC=$?
     COMBINED="$(cat "$STDOUT_FILE" "$STDERR_FILE" 2>/dev/null)"
@@ -71,7 +74,7 @@ case "$*" in
   *) exit 0 ;;
 esac
 GLAB_STUB
-sed -i "s|LOGIN_MARKER_PLACEHOLDER|$T3_LOGIN_MARKER|" "$T3_BIN/glab"
+fill_stub "$T3_BIN/glab" "s|LOGIN_MARKER_PLACEHOLDER|$T3_LOGIN_MARKER|"
 chmod +x "$T3_BIN/glab"
 
 if [ "$GLAB_SH_OK" = "1" ]; then
@@ -100,7 +103,7 @@ case "$*" in
   *) exit 0 ;;
 esac
 GLAB_STUB
-sed -i "s|LOGIN_MARKER_PLACEHOLDER|$T4_LOGIN_MARKER|" "$T4_BIN/glab"
+fill_stub "$T4_BIN/glab" "s|LOGIN_MARKER_PLACEHOLDER|$T4_LOGIN_MARKER|"
 chmod +x "$T4_BIN/glab"
 
 if [ "$GLAB_SH_OK" = "1" ]; then
@@ -138,7 +141,7 @@ case "$1" in
   *) exit 0 ;;
 esac
 GLAB_STUB
-sed -i -e "s|AUTH_ARGS_PLACEHOLDER|$T5_AUTH_ARGS|" -e "s|STDIN_PLACEHOLDER|$T5_STDIN|" "$T5_BIN/glab"
+fill_stub "$T5_BIN/glab" -e "s|AUTH_ARGS_PLACEHOLDER|$T5_AUTH_ARGS|" -e "s|STDIN_PLACEHOLDER|$T5_STDIN|"
 chmod +x "$T5_BIN/glab"
 # Probe seam (#2476): the fake timeout records its args and exits 0 WITHOUT exec, so the
 # TCP probe never opens a real connection to example.com:443.
@@ -185,7 +188,7 @@ case "$1" in
   *) exit 0 ;;
 esac
 GLAB_STUB
-sed -i "s|CONFIG_ARGS_PLACEHOLDER|$T6_CONFIG_ARGS|" "$T6_BIN/glab"
+fill_stub "$T6_BIN/glab" "s|CONFIG_ARGS_PLACEHOLDER|$T6_CONFIG_ARGS|"
 chmod +x "$T6_BIN/glab"
 # Probe seam reports reachable so the subfolder step is reached without real network.
 make_probe_timeout "$T6_BIN/timeout" 0 "$TMP/t6-probe-args.txt"

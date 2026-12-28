@@ -52,17 +52,20 @@ function commentRun(n) {
 
 // hook(toolName, toolInput, opts) -> { out, decision, reason, ctx, raw }
 // opts.sid: null drops session_id; opts.cfg overrides the config root; opts.hookPath runs another
-// copy of the hook; opts.command runs a registered command line through the shell instead.
+// copy of the hook; opts.command runs a registered command line through the shell instead;
+// opts.cwd / opts.plansDir give another spelling of the repo (cwd and project dir) / plans dir.
 function hook(toolName, toolInput, opts) {
   const o = opts || {};
-  const input = { tool_name: toolName, tool_input: toolInput, cwd: ctx.repo, hook_event_name: "PreToolUse" };
+  const repo = o.cwd || ctx.repo;
+  const input = { tool_name: toolName, tool_input: toolInput, cwd: repo, hook_event_name: "PreToolUse" };
   const sid = o.sid === undefined ? ctx.sid : o.sid;
   if (sid) input.session_id = sid;
   const env = Object.assign({}, process.env, {
     AGENTS_MAIN_ROOT: o.cfg || ctx.cfgOn,
-    CLAUDE_PROJECT_DIR: ctx.repo,
+    CLAUDE_PROJECT_DIR: repo,
     CLAUDE_TRANSCRIPT_BASE_DIR: ctx.noTranscripts,
   });
+  if (o.plansDir) env.WORKFLOW_PLANS_DIR = o.plansDir;
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.COMMENT_BLOCK_ENFORCE;
   delete env.COMMENT_BLOCK_MAX_LINES;

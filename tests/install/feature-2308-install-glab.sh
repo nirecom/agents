@@ -14,6 +14,7 @@ set -u
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 source "$SCRIPT_CHECKOUT_ROOT/tests/lib/home-userprofile-pin.sh"
+source "$SCRIPT_CHECKOUT_ROOT/tests/lib/tool-shim-path.sh"
 
 INSTALL_SH="$SCRIPT_CHECKOUT_ROOT/install.sh"
 GLAB_SH="$SCRIPT_CHECKOUT_ROOT/install/linux/glab.sh"

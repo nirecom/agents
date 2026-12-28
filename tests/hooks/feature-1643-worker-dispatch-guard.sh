@@ -53,7 +53,7 @@ run_with_timeout() {
     fi
 }
 
-TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/wd-guard-$$")"
+TMPD="$(make_tmp || echo "${TMPDIR:-/tmp}/wd-guard-$$")"
 mkdir -p "$TMPD"
 trap 'rm -rf "$TMPD"' EXIT
 
@@ -90,9 +90,9 @@ EVIL_RAW="$TMPD/plans-evil"; mkdir -p "$EVIL_RAW"
 printf '{}' > "$PLANS_RAW/p.json"
 printf '{}' > "$EVIL_RAW/p.json"
 
-MAIN="$(nodepath "$MAIN_RAW")"
-ALT="$(nodepath "$ALT_RAW")"
-LINKED="$(nodepath "$LINKED_RAW")"
+MAIN="$(nodepath "$(cd "$MAIN_RAW" && pwd -P)")"   # physical, as git reports it (macOS: /var -> /private/var)
+ALT="$(nodepath "$(cd "$ALT_RAW" && pwd -P)")"
+LINKED="$(nodepath "$(cd "$LINKED_RAW" && pwd -P)")"
 OTHER_SCRIPT_CHECKOUT_ROOT="$(nodepath "$OTHER_SCRIPT_CHECKOUT_ROOT_RAW")"
 PLANS="$(nodepath "$PLANS_RAW")"
 EVIL="$(nodepath "$EVIL_RAW")"
@@ -263,7 +263,7 @@ group_fail_closed() {
         return
     fi
     local cmd got
-    cmd="node \"$(nodepath "$sandbox")/bin/worker-dispatch.js\" test-runner $MAIN $PLANS/p.json"
+    cmd="node \"$(nodepath "$(cd "$sandbox" && pwd -P)")/bin/worker-dispatch.js\" test-runner $MAIN $PLANS/p.json"
     got="$(cd "$MAIN_RAW" && run_with_timeout 30 env \
         "WORKFLOW_PLANS_DIR=$PLANS" \
         node "$PROBE_JS" "$(nodepath "$copied")" "$cmd" "$MAIN" 2>&1)"

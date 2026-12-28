@@ -13,7 +13,17 @@ _D_PWSH_GUIDANCE_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.
 # early. bash is launched by absolute path; the few real tools pwsh.sh needs get wrapper shims.
 BASH_ABS="$(command -v bash)"
 PWSH_SH="$_D_PWSH_GUIDANCE_SCRIPT_CHECKOUT_ROOT/install/linux/pwsh.sh"
-REAL_TOOLS="mktemp tee tail rm"
+REAL_TOOLS="mktemp tee tail rm chmod"
+
+# real_tool <name> — absolute path of the system's own tool. A wrapper earlier on PATH that looks up
+# the next <name> on PATH would find the shim again and loop, so the system directories come first.
+real_tool() {
+  local d
+  for d in /usr/bin /bin; do
+    if [ -x "$d/$1" ]; then printf '%s\n' "$d/$1"; return 0; fi
+  done
+  command -v "$1"
+}
 
 # make_shim <dir> <uname-answer> — <dir>/shim with uname plus wrappers that exec the real tools by
 # absolute path (no symlinks, so Git Bash works) and record each call in <dir>/calls/<tool>.
@@ -23,7 +33,7 @@ make_shim() {
   printf '#!/bin/bash\necho %s\n' "$2" >"$d/shim/uname"
   chmod +x "$d/shim/uname"
   for t in $REAL_TOOLS; do
-    p="$(command -v "$t")"
+    p="$(real_tool "$t")"
     cat >"$d/shim/$t" <<EOF
 #!/bin/bash
 printf 'was-called\n' >>"$d/calls/$t"
@@ -36,7 +46,7 @@ EOF
 #!/bin/bash
 printf 'was-called\n' >>"$d/calls/mktemp"
 case "\$1" in *XXXXXX) ;; *) exit 1 ;; esac
-exec "$(command -v mktemp)" "\$@"
+exec "$(real_tool mktemp)" "\$@"
 EOF
 }
 

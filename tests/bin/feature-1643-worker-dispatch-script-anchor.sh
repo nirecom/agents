@@ -57,7 +57,7 @@ impl_missing() {
     return 0
 }
 
-TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/wd-scriptanchor-$$")"
+_TMP_BASE="${TMPDIR:-/tmp}"; TMPD="$(mktemp -d "${_TMP_BASE%/}/wd-scriptanchor.XXXXXX" 2>/dev/null || echo "${_TMP_BASE%/}/wd-scriptanchor-$$")"
 mkdir -p "$TMPD"
 trap 'rm -rf "$TMPD"' EXIT
 

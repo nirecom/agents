@@ -188,8 +188,12 @@ np() {
 }
 
 # make_tmp — portable temp directory (macOS and Linux). Caller owns cleanup;
-# no EXIT trap here (one trap per shell, and the caller owns it).
-make_tmp() { mktemp -d 2>/dev/null || mktemp -d -t harness; }
+# no EXIT trap here (one trap per shell, and the caller owns it). The template names TMPDIR
+# because macOS `mktemp -d` ignores it, which lands outside the run root the command guard allows.
+make_tmp() {
+  local base="${TMPDIR:-/tmp}"
+  mktemp -d "${base%/}/harness.XXXXXX" 2>/dev/null || mktemp -d -t harness.XXXXXX
+}
 
 # run_with_timeout <seconds> <command...> — per rules/test/macos-timeout.md.
 RWT="${RWT:-$_HARNESS_SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh}"
