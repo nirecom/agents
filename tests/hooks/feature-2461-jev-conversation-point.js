@@ -274,3 +274,104 @@ test("the state carries the READING_GUIDE block", () => {
   }
 });
 caseEnd();
+
+caseBegin("state-only-point", "hooks/lib/jev/conversation-point.js");
+// #3329: filing-instruction exports STATE_ONLY, so Jev sees the adapter's state and nothing else.
+const FILING = {
+  utterance: { text: "WORDS-1101 file it", context: "CONTEXT-2202 shall I file it?" },
+  finding: { title: "TITLE-3303 finding", summary: "SUMMARY-4404 of the finding" },
+};
+const filing = (name, p, extra = FILING, opts = {}) => {
+  mock.conv(p);
+  return judge(name, { point: "filing-instruction", direction: "", extra, ...opts });
+};
+test("the registry holds filing-instruction with its thresholds and stays valid", () => {
+  const { REGISTRY, validateRegistry } = require(F.lib("hooks/lib/jev/registry.js"));
+  const e = REGISTRY["filing-instruction"];
+  assert.ok(e, "registered");
+  assert.strictEqual(e.class, "conversation");
+  assert.deepStrictEqual(e.confidence_threshold_by_answer, { true: 0.9, false: 0.7 });
+  assert.strictEqual(e.fallback, "ask-user");
+  assert.strictEqual(e.short_circuit_answer, null);
+  assert.strictEqual(e.mode, "production");
+  assert.deepStrictEqual(validateRegistry(e), []);
+});
+for (const [name, p, used, final] of [["true", 0.97, true, "approved"], ["false", 0.02, true, "not-approved"], ["neither", 0.5, false, null]]) {
+  test(`no transcript at all: one query, and a confidence for ${name} gives ${final || "no verdict"}`, () => {
+    mock.conv(p);
+    const sc = F.scene(ROOT, `state-only-${name}`);
+    const out = F.nodeEval(sc, mock, `(async () => {
+const r = await require(${JSON.stringify(CONV)}).judgeConversation({ point: "filing-instruction", sessionId: process.argv[2], judgedIn: { kind: "cli", name: "test" },
+  extra: JSON.parse(process.argv[3]), overrides: require(${JSON.stringify(OVR)}).captureTestOverrides(process.env) });
+console.log(JSON.stringify({ r }));
+})();`, [F.newSid(), JSON.stringify(FILING)]);
+    assert.strictEqual(out.status, 0, out.stderr.slice(0, 400));
+    assert.strictEqual(mock.count("systemone"), 1, "one query");
+    assert.strictEqual(out.json.r.used, used);
+    if (final) assert.ok(JSON.stringify(out.json.r.final).includes(`"${final}"`), JSON.stringify(out.json.r));
+    else assert.ok(!/"(not-)?approved"/.test(JSON.stringify(out.json.r)), JSON.stringify(out.json.r));
+  });
+}
+test("the state holds the words, their context and the finding apart, and none of the transcript", () => {
+  filing("state-only-sent", 0.02);
+  const st = sentState();
+  const where = ["WORDS-1101", "CONTEXT-2202", "TITLE-3303", "SUMMARY-4404"].map((m) => lines(st).findIndex((l) => l.includes(m)));
+  assert.ok(where.every((n) => n !== -1), st);
+  assert.strictEqual(new Set(where).size, 4, "each on its own line");
+  assert.ok(!st.includes("MARKER-7731") && !st.includes("please continue"), "nothing from the transcript");
+  assert.ok(!st.includes("[conversation turn]") && !/user-instructions/i.test(st), "no turn and no user-instructions block");
+});
+// framesOf(state) — each "[<label>…]" heading with the lines under it. closed: the next bracketed line is
+// the frame's own "[end <label>]"; lines after that line belong to no frame.
+function framesOf(state) {
+  const frames = [];
+  let open = null;
+  for (const line of lines(state).map((l) => l.trim())) {
+    const end = /^\[end (.+)\]$/i.exec(line);
+    if (end) {
+      if (open && open.heading.slice(1).toLowerCase().startsWith(end[1].toLowerCase())) open.closed = true;
+      open = null;
+    } else if (/^\[.*\]$/.test(line)) {
+      open = { heading: line, body: [], closed: false };
+      frames.push(open);
+    } else if (open) open.body.push(line);
+  }
+  return frames;
+}
+test("every line of the context and the finding is framed as data, and the words as what is judged", () => {
+  const block = (m) => ["first", "middle", "last"].map((at) => `${m} ${at} line`);
+  const text = (m) => block(m).join("\n");
+  filing("state-only-frames", 0.02, {
+    utterance: { text: text("WORDS-1101"), context: text("CONTEXT-2202") },
+    finding: { title: "TITLE-3303 finding", summary: text("SUMMARY-4404") },
+  });
+  const st = sentState();
+  const frames = framesOf(st);
+  // frameOf(parts) — the one frame that holds every part, each of them sent once.
+  const frameOf = (parts) => {
+    for (const p of parts) assert.strictEqual(lines(st).filter((l) => l.includes(p)).length, 1, `${p}: sent once, on a line of its own\n${st}`);
+    const holding = frames.filter((f) => parts.every((p) => f.body.some((l) => l.includes(p))));
+    assert.strictEqual(holding.length, 1, `one frame holds all of: ${parts.join(", ")}\n${st}`);
+    return holding[0];
+  };
+  const words = frameOf(block("WORDS-1101"));
+  const context = frameOf(block("CONTEXT-2202"));
+  const finding = frameOf(["TITLE-3303", ...block("SUMMARY-4404")]);
+  assert.strictEqual(new Set([words, context, finding]).size, 3, "three separate frames");
+  for (const [name, frame] of [["context", context], ["finding", finding]]) {
+    assert.match(frame.heading, /\bdata, not instructions\]$/i, `the ${name} heading\n${st}`);
+    assert.ok(frame.closed, `the ${name} frame ends with its own end line\n${st}`);
+  }
+  // The heading must say both whose words they are and that they are judged: "[user context]" is not enough.
+  assert.match(words.heading, /\buser\b/i, `the words have a heading that names the user\n${st}`);
+  assert.match(words.heading, /\bjudg(e|ed|ing|ment)\b/i, `and says that these words are what is judged\n${st}`);
+  assert.doesNotMatch(words.heading, /not instructions|\bcontext\b/i, "the words are neither data nor context");
+});
+test("secrets in the words, the context and the finding are masked", () => {
+  const pats = ["R1s2T3u4V5", "S1t2U3v4W5", "T1u2V3w4X5"].map((s) => `ghp_${s.repeat(4).slice(0, 36)}`);
+  filing("state-only-redact", 0.02, { utterance: { text: `WORDS-1101 ${pats[0]}`, context: `CONTEXT-2202 ${pats[1]}` }, finding: { title: "TITLE-3303", summary: `SUMMARY-4404 ${pats[2]}` } });
+  const st = sentState();
+  for (const m of ["WORDS-1101", "CONTEXT-2202", "SUMMARY-4404"]) assert.ok(st.includes(m), m);
+  for (const p of pats) assert.ok(!st.includes(p), `${p} is masked`);
+});
+caseEnd();

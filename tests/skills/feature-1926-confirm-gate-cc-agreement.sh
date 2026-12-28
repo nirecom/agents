@@ -25,7 +25,8 @@ RECORD="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/scripts/record-confirm-decisio
 
 check() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "want=[$3] got=[$2]"; fi; }
 # #2019: approve holds G0 at pass (a fresh typed-command approval record) so these cases isolate G1..G4.
-approve() { node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify({version:1,session_id:process.argv[2],pending:[],records:[{type:"typed-command",at:new Date().toISOString()}]}))' "$(np "$WORKFLOW_STATE_DIR/$G0_SID.finding-filing-approval")" "$G0_SID"; }
+approval_rows() { node "$SCRIPT_CHECKOUT_ROOT/tests/lib/filing-approval-rows.js" "$(np "$WORKFLOW_STATE_DIR")" "$G0_SID" "$@"; }
+approve() { approval_rows typed; }
 
 # mkfinal <name> <verdict> <survey-verdict> <review-status> <worth-json> — writes a final JSON.
 # A worth of "-" leaves worth_filing out of review; a status of "-" leaves review out entirely.
@@ -135,11 +136,6 @@ case_end
 # ---- #2019 G0 wiring: eval-confirm-gate hands the survey artifact (review.artifact_path) to the gate ----
 G0_APPROVAL="$WORKFLOW_STATE_DIR/$G0_SID.finding-filing-approval"
 G0_HIGH_BODY=$'Crash on save.\n\n## Severity\nHIGH — data loss on every save of a CRLF file'
-# g0_approval <records-json> — a fresh approval file whose records carry `at` = now.
-g0_approval() {
-  node -e 'const fs=require("fs");const at=new Date().toISOString();const r=JSON.parse(process.argv[2]).map(x=>Object.assign({at},x));fs.writeFileSync(process.argv[1],JSON.stringify({version:1,session_id:process.argv[3],pending:[],records:r}));' "$(np "$G0_APPROVAL")" "$1" "$G0_SID"
-}
-g0_has_record() { grep -qF "$1" "$G0_APPROVAL" 2>/dev/null; }
 # g0_ev <args...> — runs the gate without approve(); sets RC and EOUT.
 g0_ev() {
   RC=0
@@ -159,14 +155,14 @@ g0_ev "$(np "$CG_TMP/g0-final.json")"
 assert_eq "$RC" "0"
 assert_eq "$(g0_line_of confirm)" "yes"
 if g0_line_of reasons | grep -q 'G0'; then pass "reasons names G0"; else fail "reasons names G0" "$EOUT"; fi
-g0_approval '[{"type":"typed-command"}]'
+approve
 g0_ev "$(np "$CG_TMP/g0-final.json")"
 assert_eq "$(g0_line_of confirm)" "no"
-g0_approval '[{"type":"askuser-answer","dialog_id":"issue-create.confirm-gate","keys":["7c7c8d8d"]}]'
+approval_rows answer 7c7c8d8d
 g0_ev "$(np "$CG_TMP/g0-final.json")" --finding-key 7c7c8d8d
 assert_eq "$RC" "0"
 assert_eq "$(g0_line_of confirm)" "no"
-if g0_has_record 7c7c8d8d; then fail "the answer key is consumed"; else pass "the answer key is consumed"; fi
+check "the answer is consumed" "$(approval_rows left)" ""
 case_end
 
 case_begin "eval-g0-defer" "skills/issue-create/scripts/eval-confirm-gate.sh"

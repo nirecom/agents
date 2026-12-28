@@ -72,9 +72,7 @@ run_review() {
 echo "=== W1: web search is OFF by default — no flag, and the prompt never offers it ==="
 # ISSUE_VERDICT_WEB_SEARCH is passed empty so an operator's exported value cannot decide
 # this case: emptiness sends the script down its configured-default path, which ships off.
-# The launch flag and the prompt text are asserted together because they are one decision
-# read twice — a script that adds the flag but not the instructions (or the reverse) is
-# broken in a way neither assertion alone would show.
+# The launch flag and the prompt text are one decision, so they are asserted together.
 run_review w1 ISSUE_VERDICT_WEB_SEARCH=
 if [ "$RS_PRESENT" != "yes" ]; then
     red "W1-argv-has-no-web-search-config"; red "W1-argv-still-exec-skip-git"
@@ -156,9 +154,7 @@ fi
 
 echo ""
 echo "=== W4: the review timeout is read from CODEX_TIMEOUT_SECS ==="
-# The old ISSUE_VERDICT_REVIEW_TIMEOUT_SECS name is retired with the switch it was
-# named after. A wrapper that still read the old name would silently fall back to the
-# default, so the rename has to be observable rather than cosmetic.
+# A wrapper still reading the retired ISSUE_VERDICT_REVIEW_TIMEOUT_SECS would silently use the default.
 if [ "$RS_PRESENT" != "yes" ]; then
     red "W4-new-timeout-name-honoured"; red "W4-old-timeout-name-gone"
 else
@@ -170,9 +166,7 @@ sleep 10
 SLOW
     chmod +x "$MOCKDIR/codex"
 
-    # Elapsed time is the discriminating assertion, not the verdict: a wrapper that
-    # ignores CODEX_TIMEOUT_SECS still folds to invalid once the 10s mock finishes with
-    # no output, so "invalid" alone would be green against an unread variable.
+    # Elapsed time discriminates: an ignored CODEX_TIMEOUT_SECS also ends in "invalid" once the mock finishes.
     T0=$(date +%s)
     run_review w4 CODEX_TIMEOUT_SECS=2
     ELAPSED=$(( $(date +%s) - T0 ))
@@ -261,18 +255,23 @@ dispute_case() { REVIEW_OUT="$2" run_review "$1"
     local got="$LAST|$(review_field "$FINAL" status)|$(top_field "$FINAL" verdict)|$(top_field "$FINAL" target)"
     [ "$got" = "review_result: disputed|disputed|none|null" ] && pass "$1-disputed-survey-kept" \
         || fail "$1-disputed-survey-kept" "want last|status|verdict|target = review_result: disputed|disputed|none|null (got: $got)"; }
+# survey_vs_review <name> <survey fields> <reviewer fields> <status> — both verdicts keep their own fields; #12 is an added candidate.
+survey_vs_review() { local plain="$ART" got; ART="$WORK/$1.json"
+    node -e 'const fs = require("fs"), a = { ...JSON.parse(fs.readFileSync(process.argv[1], "utf8")), ...JSON.parse(process.argv[3]) }; a.candidates.push({ ...a.candidates[0], number: 12 }); fs.writeFileSync(process.argv[2], JSON.stringify(a));' "$(node_path "$plain")" "$(node_path "$ART")" "$2"
+    REVIEW_OUT="${3%\}},\"reason\":\"r\",\"worth_filing\":true,\"same_fix\":false}" run_review "$1"; ART="$plain"
+    got="$(node -e 'const p = (o) => JSON.stringify({ verdict: o.verdict, target: o.target, children: o.children, related: o.related }); try { const a = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write([a.review.status, p(a), p(a.review)].join("|")); } catch (e) { process.stdout.write("UNREADABLE"); }' "$(node_path "$FINAL")")"
+    [ "$LAST|$got" = "review_result: $4|$4|$2|$3" ] && pass "$1" || fail "$1" "want status $4 and each side's own fields (got: $LAST|$got)"; }
 if [ "$RS_PRESENT" != "yes" ]; then
-    red "D1-disputed-survey-kept"; red "D2-disputed-survey-kept"; red "D3-upheld-unchanged"; red "D4-no-review-nulls"; red "S1-severity-and-sha-recorded"; red "S2-out-of-vocabulary-severity-absent"
+    red "D1-disputed-survey-kept"; red "D2-related-only-difference-upheld"; red "D2-target-difference-disputed"; red "D2-children-difference-disputed"; red "D3-upheld-unchanged"; red "D4-no-review-nulls"; red "S1-severity-and-sha-recorded"; red "S2-out-of-vocabulary-severity-absent"
     red "S3-MEDIUM-severity-recorded"; red "S3-LOW-severity-recorded"; red "S3-NOT-DEFECT-severity-recorded"; red "S4-prompt-requests-independent-severity"
 else
     dispute_case D1 '{"verdict":"make-parent","target":null,"children":[10,11],"related":[],"reason":"umbrella","worth_filing":true,"same_fix":false}'
     got="$(review_field "$FINAL" verdict)|$(review_field "$FINAL" children)|$(review_field "$FINAL" related)|$(top_field "$FINAL" children)"
     [ "$got" = "make-parent|10,11||" ] && pass "D1-review-carries-make-parent-children" \
         || fail "D1-review-carries-make-parent-children" "want review verdict|children|related|top children = make-parent|10,11|| (got: $got)"
-    dispute_case D2 '{"verdict":"sibling","target":null,"children":[],"related":[11],"reason":"neighbour","worth_filing":true,"same_fix":false}'
-    got="$(review_field "$FINAL" verdict)|$(review_field "$FINAL" target)|$(review_field "$FINAL" children)|$(review_field "$FINAL" related)|$(top_field "$FINAL" related)"
-    [ "$got" = "sibling|null||11|" ] && pass "D2-review-carries-sibling-related" \
-        || fail "D2-review-carries-sibling-related" "want review verdict|target|children|related|top related = sibling|null||11| (got: $got)"
+    survey_vs_review D2-related-only-difference-upheld '{"verdict":"sibling","target":null,"children":[],"related":[10]}' '{"verdict":"sibling","target":null,"children":[],"related":[11]}' upheld
+    survey_vs_review D2-target-difference-disputed '{"verdict":"sub-of","target":10,"children":[],"related":[]}' '{"verdict":"sub-of","target":11,"children":[],"related":[]}' disputed
+    survey_vs_review D2-children-difference-disputed '{"verdict":"make-parent","target":null,"children":[10,11],"related":[]}' '{"verdict":"make-parent","target":null,"children":[10,12],"related":[]}' disputed
     run_review D3
     got="$LAST|$(review_field "$FINAL" status)|$(top_field "$FINAL" verdict)|$(review_field "$FINAL" children)|$(review_field "$FINAL" related)"
     [ "$got" = "review_result: upheld|upheld|none||" ] && pass "D3-upheld-unchanged" \

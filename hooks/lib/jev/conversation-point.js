@@ -1,6 +1,7 @@
 "use strict";
 // hooks/lib/jev/conversation-point.js — judgeConversation: one Jev query about the current
-// conversation turn for a conversation-class point (continuation, askuser-answer). Every path
+// conversation turn for a conversation-class point (continuation, askuser-answer), or about the
+// text the adapter alone supplies (STATE_ONLY: filing-instruction, #3329). Every path
 // fails open: the caller gets {used: false} and carries on as if Jev were never asked.
 // Every judgment that reached the key check leaves one decision record; JEV off leaves none.
 
@@ -65,8 +66,23 @@ function renderEntry(e, opts = {}) {
   return out;
 }
 
+// The input of a STATE_ONLY adapter: its own text alone, with no transcript and no user instructions.
+function stateOnlyInput(adapter, ctx) {
+  const { MAX_STATE_CHARS, redactOutbound } = require(COMMON);
+  const text = redactOutbound(adapter.stateText(ctx));
+  const state = text.slice(0, MAX_STATE_CHARS);
+  return {
+    state,
+    summary: {
+      bytes: Buffer.byteLength(state, "utf8"), sha256: crypto.createHash("sha256").update(state).digest("hex"),
+      truncated: text.length > state.length, sources: ["adapter_state"],
+    },
+  };
+}
+
 // The redacted state text and its input summary, or null when the transcript holds nothing.
 function buildInput(transcriptPath, adapter, ctx) {
+  if (adapter.STATE_ONLY === true) return stateOnlyInput(adapter, ctx);
   // The bounded tail (#2936) grows back to the non-sidechain prompt that opened the turn.
   const tail = readTurnTail({ input: { transcript_path: transcriptPath }, reachedBy: (e) => isRealUserPrompt(e) && e.isSidechain !== true });
   const entries = Array.isArray(tail.entries) ? tail.entries : parseLines(tail.lines);

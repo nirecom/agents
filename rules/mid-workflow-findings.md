@@ -21,7 +21,8 @@ An unsettled `this-pr` finding blocks `write_code` completion, push, and release
 Settle it by an exit the refusal prints.
 
 Never add a mid-workflow issue to the current session's `closes_issues`.
-A finding that blocks the current work: ask with AskUserQuestion, dialog `mid-workflow-findings.blocking-file`.
+A finding that blocks the current work: run `node "$AGENTS_MAIN_ROOT/bin/filing-approval-dialog" blocking-file --title "<title>"`.
+Pass its output unchanged to AskUserQuestion.
 On approval run `/issue-create` from the linked worktree.
 A `/issue-create` the user types needs no further approval.
 

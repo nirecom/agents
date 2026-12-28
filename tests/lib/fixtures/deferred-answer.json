@@ -1,0 +1,5 @@
+{
+  "source": "User entries of session transcripts (message.content) holding an AskUserQuestion answer that arrived after the dialog had been left, read 2026-12 for #3329; the UserPromptSubmit hook input of this form was not captured. `prompt` is the form for one question and `prompt_multiple` the form for several; the lead-in and the list form are kept as recorded, and the questions and answers were replaced with made-up values.",
+  "prompt": "Answering your earlier question \"Which fixture color should be used?\": Blue",
+  "prompt_multiple": "Answering your earlier questions:\n- \"Which fixture color should be used?\": Blue\n- \"Which fixture size should be used?\": Large"
+}

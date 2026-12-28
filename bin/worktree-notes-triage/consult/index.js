@@ -11,6 +11,7 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { getWorkflowPlansDir } = require("../../../hooks/lib/workflow-plans-dir");
 const { findingKey } = require("../../../hooks/lib/finding-approval");
+const { issueDialog } = require("../../lib/filing-dialog");
 const { checkPlacement } = require("../../github-issues/placement-check");
 const { triageEntries } = require("../groups");
 const { collectCandidates, displayTitle } = require("./candidates");
@@ -192,7 +193,15 @@ function dialog(io, notesPath, f) {
       options.push(singleOption({ key: m[1], severity: hit[0].severity || null, title: displayTitle(hit[0].body) }));
     }
   }
-  process.stdout.write(`${JSON.stringify(layout(options))}\n`);
+  const { dialog: shown, overflow, selections } = layout(options);
+  let payload;
+  try {
+    payload = issueDialog(f["--session"], shown);
+  } catch (e) {
+    io.err(`the issued record cannot be written, so no dialog is printed: ${e.message}. The user can approve one filing by typing /issue-create.`);
+    return 1;
+  }
+  process.stdout.write(`${JSON.stringify({ questions: payload.questions, overflow, selections, metadata: payload.metadata })}\n`);
   return 0;
 }
 

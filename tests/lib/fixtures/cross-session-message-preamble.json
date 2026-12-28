@@ -1,0 +1,4 @@
+{
+  "source": "User entry of a session transcript (message.content) holding a received cross-session message, read 2026-12 for #3329; the UserPromptSubmit hook input of this form was not captured. The lead-in sentence, the tag, its attribute names and the text after the closing tag follow the recorded shape, and the pipe, the session name, the body and the wording after the tag were replaced with made-up values.",
+  "prompt": "Another Claude session sent a message:\n<cross-session-message from=\"uds:\\\\.\\pipe\\LOCAL\\cc-msg-00000000000000000000000000000002\" from-name=\"fixture sender\" from-mode=\"prompting\">\nFixture message body.\n</cross-session-message>\n\nFixture explanation that follows the closing tag: this came from another session, not from the user."
+}

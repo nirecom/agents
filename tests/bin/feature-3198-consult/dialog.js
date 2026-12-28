@@ -1,14 +1,12 @@
 "use strict";
 // dialog cases of tests/bin/feature-3198-consult.js: --add-single, the 16 cap after merging,
-// the 4x4 layout, the no-file option, labels and the bundle tag.
+// the 4x4 layout, the no-file option, labels and the approvals of the issued record (#3329).
 // Assumed output: one JSON line { questions: [{ header, question, multiSelect, options: [{ label,
 // description }] }], overflow: [...] } (the AskUserQuestion shape).
 
 const assert = require("node:assert");
-const path = require("node:path");
+const fs = require("node:fs");
 const F = require("./fixture");
-
-const tagOf = (label) => (/\[(k|kb):[^\]]*\]/.exec(label) || [""])[0];
 
 function layoutOk(d, what) {
   const qs = F.questions(d);
@@ -18,7 +16,10 @@ function layoutOk(d, what) {
     assert.ok(n >= 2 && n <= 4, `${what}: each question has 2..4 options (${n})`);
     assert.ok(typeof q.header === "string" && q.header.length >= 1 && q.header.length <= 12, `${what}: header <= 12 chars: ${q.header}`);
   }
-  for (const o of F.allOptions(d)) assert.ok(o.label.length <= 80, `${what}: label <= 80 chars: ${o.label}`);
+  for (const o of F.allOptions(d)) {
+    assert.ok(o.label.length <= 80, `${what}: label <= 80 chars: ${o.label}`);
+    assert.ok(!/\[kb?:/.test(o.label), `${what}: no key tag in a label: ${o.label}`);
+  }
 }
 function dialog(w, adds) {
   const args = ["--session", w.sid];
@@ -37,6 +38,7 @@ function prepared(entries, selfOf) {
   return w;
 }
 const titles = (n, p) => Array.from({ length: n }, (_v, i) => `${p} item ${String(i + 1).padStart(2, "0")}`);
+const sorted = (keys) => keys.slice().sort();
 
 function addSingleGoesLast() {
   const T = titles(3, "add");
@@ -44,9 +46,10 @@ function addSingleGoesLast() {
   const hk = w.keys["deferred high"];
   const d = dialog(w, [hk]);
   layoutOk(d, "add-single");
-  const opts = F.allOptions(d);
+  const opts = F.approvals(w, d);
   assert.strictEqual(opts.length, 4, "three candidates + one added HIGH");
-  assert.strictEqual(tagOf(opts[opts.length - 1].label), `[k:${hk}]`, `the added HIGH is the last option, single [k:]: ${opts[opts.length - 1].label}`);
+  const { approve, keys } = opts[opts.length - 1];
+  assert.deepStrictEqual({ approve, keys }, { approve: true, keys: [hk] }, "the added HIGH is the last option and approves its own key");
 }
 
 function capCountsAfterMerge() {
@@ -55,29 +58,30 @@ function capCountsAfterMerge() {
   const w = prepared(T.map((t) => ({ t, s: "medium" })), pairs);
   const d = dialog(w, []);
   layoutOk(d, "merged");
-  assert.strictEqual(F.allOptions(d).length, 14, "18 candidates in 4 bundles + 10 singles = 14 options");
+  const opts = F.approvals(w, d);
+  assert.strictEqual(opts.length, 14, "18 candidates in 4 bundles + 10 singles = 14 options");
   assert.strictEqual((d.overflow || []).length, 0, "nothing overflows after merging");
-  const covered = F.allOptions(d).map((o) => o.label).join(" ");
-  for (const t of T) assert.ok(covered.includes(w.keys[t]), `${t} is reachable`);
-  const { bundleTag } = require(path.join(F.ROOT, "hooks", "lib", "finding-approval.js"));
-  const b = F.allOptions(d).find((o) => tagOf(o.label).startsWith("[kb:"));
-  assert.ok(b, "a bundle option exists");
-  const keys = tagOf(b.label).slice(4, -1).split("+");
-  assert.strictEqual(tagOf(b.label), bundleTag(keys), "[kb:] equals bundleTag(keys)");
+  assert.deepStrictEqual(sorted(opts.flatMap((o) => o.keys)), sorted(T.map((t) => w.keys[t])), "every candidate is approved by exactly one option");
+  const bundles = opts.filter((o) => o.keys.length > 1).map((o) => sorted(o.keys).join("+"));
+  assert.deepStrictEqual(sorted(bundles), sorted([0, 2, 4, 6].map((i) => sorted([w.keys[T[i]], w.keys[T[i + 1]]]).join("+"))), "a bundle option approves its whole key set");
+  const issued = F.issuedOf(w);
+  assert.deepStrictEqual(sorted(issued.shown_keys), sorted(T.map((t) => w.keys[t])), "every shown item is in shown_keys");
+  assert.deepStrictEqual([issued.dialog_id, issued.records_approval], ["notes-promotion.final-list", true], "the record names the final list");
   const w2 = prepared(T.map((t) => ({ t, s: "medium" })), (x) => F.singles(x, T));
   const d2 = dialog(w2, []);
   layoutOk(d2, "unmerged");
   assert.strictEqual(F.allOptions(d2).length, 16, "18 singles: 16 options");
   assert.strictEqual((d2.overflow || []).length, 2, "18 singles: 2 overflow");
+  assert.strictEqual(F.issuedOf(w2).shown_keys.length, 16, "an overflowed item was not shown");
 }
 
 function lonelyOptionGetsNoFile() {
   const w = prepared([{ t: "only one", s: "medium" }], (x) => F.singles(x, ["only one"]));
   const d = dialog(w, []);
   layoutOk(d, "one option");
-  const opts = F.allOptions(d);
+  const opts = F.approvals(w, d);
   assert.strictEqual(opts.length, 2, "one candidate + a no-file option");
-  assert.strictEqual(opts.filter((o) => tagOf(o.label) === "").length, 1, "exactly one option carries no key tag");
+  assert.deepStrictEqual(opts.map(({ approve, keys }) => ({ approve, keys })), [{ approve: true, keys: [w.keys["only one"]] }, { approve: false, keys: null }], "the no-file option approves nothing");
 }
 
 function alwaysShown() {
@@ -85,7 +89,7 @@ function alwaysShown() {
   const w = prepared(T.map((t) => ({ t, s: "medium" })).concat([{ t: "kept high", s: "high" }]), (x) => T.map((t) => `exclude ${x.keys[t]} basis=not-defect`));
   const d = dialog(w, [w.keys["kept high"]]);
   layoutOk(d, "all excluded");
-  assert.ok(F.allOptions(d).some((o) => tagOf(o.label) === `[k:${w.keys["kept high"]}]`), "all excluded: the added HIGH is still shown");
+  assert.deepStrictEqual(F.approvals(w, d).filter((o) => o.approve).map((o) => o.keys), [[w.keys["kept high"]]], "all excluded: the added HIGH is still shown");
   const w2 = F.world([{ t: "no reply a", s: "medium" }, { t: "no reply b", s: "medium" }]);
   F.setPm({ 12: F.OWNER });
   const p2 = F.prepare(w2, "12");
@@ -96,9 +100,50 @@ function alwaysShown() {
 
 function longLabel() {
   const long = `long ${"x".repeat(150)}`;
-  const w = prepared([{ t: long, s: "medium" }, { t: "short", s: "medium" }], (x) => F.singles(x, [long, "short"]));
-  const o = F.allOptions(dialog(w, [])).find((x) => x.label.includes(w.keys[long]));
-  assert.ok(o && o.label.length <= 80 && o.label.endsWith(`[k:${w.keys[long]}]`), `a long title is cut before the tag: ${o && o.label}`);
+  const twin = `${long} but another tail`;
+  const w = prepared([long, twin, "short"].map((t) => ({ t, s: "medium" })), (x) => F.singles(x, [long, twin, "short"]));
+  const d = dialog(w, []);
+  layoutOk(d, "long titles");
+  const opts = F.approvals(w, d);
+  assert.strictEqual(new Set(opts.map((o) => o.label)).size, opts.length, `titles cut to the same text get different labels: ${JSON.stringify(opts.map((o) => o.label))}`);
+  for (const t of [long, twin]) {
+    const own = opts.filter((o) => o.keys && o.keys.includes(w.keys[t]));
+    assert.ok(own.length === 1 && own[0].label.startsWith("long x"), `the cut label still opens with its title: ${JSON.stringify(own)}`);
+  }
 }
 
-module.exports = { addSingleGoesLast, capCountsAfterMerge, lonelyOptionGetsNoFile, alwaysShown, longLabel };
+function unwritableIssuedRecord() {
+  const w = prepared([{ t: "first", s: "medium" }, { t: "second", s: "medium" }], (x) => F.singles(x, ["first", "second"]));
+  fs.mkdirSync(F.issuedPath(w), { recursive: true });
+  const res = F.consult(w, "dialog", ["--session", w.sid]);
+  assert.notStrictEqual(res.status, 0, "the issued record cannot be written: non-zero exit");
+  assert.ok(!res.stdout.includes('"questions"'), `and no dialog to show: ${res.stdout}`);
+}
+
+// The caller of the dialog gets the chosen label only, so the label alone must lead to the arguments.
+function selectionsMapLabels() {
+  const long = `long ${"x".repeat(150)}`;
+  const T = [long, `${long} but another tail`, "pair one", "pair two", "plain"];
+  const w = prepared(T.map((t) => ({ t, s: "medium" })).concat([{ t: "added high", s: "high" }]), (x) => [
+    ...F.singles(x, [T[0], T[1], T[4]]), `group ${x.keys[T[2]]}+${x.keys[T[3]]} class=pair into=21`,
+  ]);
+  const lone = prepared([{ t: "only one", s: "medium" }], (x) => F.singles(x, ["only one"]));
+  const many = titles(18, "sel");
+  const over = prepared(many.map((t) => ({ t, s: "medium" })), (x) => F.singles(x, many));
+  for (const [name, world, adds, count] of [["mixed", w, [w.keys["added high"]], 5], ["lone item", lone, [], 1], ["overflow", over, [], 16]]) {
+    const d = dialog(world, adds);
+    const items = F.approvals(world, d).filter((o) => o.approve);
+    assert.strictEqual(items.length, count, `${name}: premise: the shown items`);
+    assert.ok(Array.isArray(d.selections), `${name}: selections is an array`);
+    assert.deepStrictEqual(d.selections.map((s) => Object.keys(s).sort()), items.map(() => ["issueCreateArgs", "label"]), `${name}: one entry per shown item`);
+    assert.strictEqual(new Set(d.selections.map((s) => s.label)).size, count, `${name}: a label names one entry`);
+    for (const { label, keys } of items) {
+      const { issueCreateArgs: args } = d.selections.find((s) => s.label === label) || {};
+      assert.ok(Array.isArray(args), `${name}: ${label} has its arguments`);
+      const passed = args.filter((_a, i) => args[i - 1] === "--finding-key");
+      assert.deepStrictEqual(sorted(passed), sorted(keys), `${name}: ${label} passes its own keys`);
+    }
+  }
+}
+
+module.exports = { selectionsMapLabels, addSingleGoesLast, capCountsAfterMerge, lonelyOptionGetsNoFile, alwaysShown, longLabel, unwritableIssuedRecord };

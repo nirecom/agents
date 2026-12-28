@@ -1,0 +1,152 @@
+#!/usr/bin/env node
+"use strict";
+
+// filing-approval-dialog — prints one filing-approval dialog as an AskUserQuestion payload (#3329).
+//   confirm-gate --final <final.json> --claim <survey-artifact> --reasons <G-list> [--finding-key K]... [--text-unjudged]
+//   blocking-file --title T
+//   final-list-item --claim <artifact> [--into N] [--finding-key K]... [--text-unjudged]
+//     --into: the approved finding is recorded as a comment on #N, and the dialog says so.
+// Session: CLAUDE_CODE_SESSION_ID. An approval covers only the title shown; --finding-key adds keys whose
+// earlier approvals the dialog replaces. No payload and a non-zero exit when the arguments are wrong,
+// there is no session or title, or the issued record cannot be written.
+// Contract: docs/architecture/claude-code/filing-approval.md.
+
+const { titleKey, normalizeText, APPROVAL_DIALOG_IDS } = require("../hooks/lib/finding-approval");
+const { resolveSessionId } = require("../hooks/workflow-state/session-id");
+const { isObj, readJson, claimTitle, readFinal, reviewedClaimPath } = require("./lib/filing-claim");
+const { isJapanese, issueDialog } = require("./lib/filing-dialog");
+
+const [CONFIRM_GATE_ID, FINAL_LIST_ID, BLOCKING_FILE_ID] = APPROVAL_DIALOG_IDS;
+const SID_RE = /^[A-Za-z0-9_-]+$/;
+const REASON_RE = /^G[0-4]$/;
+const RECORDING_REASONS = ["G0", "G3"];
+const COMMANDS = {
+  "confirm-gate": { required: ["--final", "--claim", "--reasons"], aboutText: true, build: confirmGate },
+  "blocking-file": { required: ["--title"], aboutText: false, build: blockingFile },
+  "final-list-item": { required: ["--claim"], optional: ["--into"], aboutText: true, build: finalListItem },
+};
+
+const EN = {
+  header: "File issue",
+  file: ["File it", "Create the issue."],
+  skip: ["Do not file it", "Leave this finding unfiled."],
+  confirm: (title, why) => `File this issue: "${title}"? Asked because ${why.join("; ")}.`,
+  blocking: (title) => `File this blocking finding as an issue now: "${title}"?`,
+  item: (title) => `File this follow-up as an issue: "${title}"?`,
+  into: (title, n) => `Record this follow-up as a comment on #${n}: "${title}"?`,
+  record: ["Record it", "Add the comment."],
+  drop: ["Do not record it", "Leave this finding unrecorded."],
+  unjudged: "Your message could not be judged as an approval or a refusal. Choosing an option below is enough to continue.",
+  G0: "no approval to file it is on record",
+  G1: (v) => `it changes existing issues (${v})`,
+  G2: "the survey and the final result differ",
+  G3: "the review result is unreadable",
+  G4: "the review was not completed",
+  disputed: (s, r) => `the survey says ${s} and the reviewer says ${r}`,
+  none: "no verdict",
+};
+// lang-check: ignore -- the JA strings are user-facing dialog text shown when CONV_LANG is Japanese.
+const JA = {
+  header: "起票の確認",
+  file: ["起票する", "この issue を作成します。"],
+  skip: ["起票しない", "この所見は起票せずに残します。"],
+  confirm: (title, why) => `「${title}」を起票しますか? 確認する理由: ${why.join("、")}。`,
+  blocking: (title) => `作業を止めている所見「${title}」を、いま issue として起票しますか?`,
+  item: (title) => `後続の所見「${title}」を issue として起票しますか?`,
+  into: (title, n) => `後続の所見「${title}」を #${n} への comment として記録しますか?`,
+  record: ["記録する", "comment を追加します。"],
+  drop: ["記録しない", "この所見は記録せずに残します。"],
+  unjudged: "入力された文が起票の承認かどうかを判定できませんでした。下の選択肢を選べば先に進めます。",
+  G0: "起票の承認の記録がない",
+  G1: (v) => `既存の issue を変更する (${v})`,
+  G2: "survey と最終の結論が異なる",
+  G3: "review の結果を読めない",
+  G4: "review が完了していない",
+  disputed: (s, r) => `survey は ${s}、review は ${r} としている`,
+  none: "結論なし",
+};
+
+function parseArgs(argv) {
+  const spec = Object.prototype.hasOwnProperty.call(COMMANDS, argv[0]) ? COMMANDS[argv[0]] : null;
+  if (!spec) return null;
+  const args = { spec, keys: [], unjudged: false };
+  for (let i = 1; i < argv.length; i++) {
+    const flag = argv[i];
+    if (flag === "--text-unjudged" && spec.aboutText) {
+      args.unjudged = true;
+      continue;
+    }
+    const value = argv[++i];
+    if (value === undefined || value === "") return null;
+    if (flag === "--finding-key" && spec.aboutText) args.keys.push(value);
+    else if ([...spec.required, ...(spec.optional || [])].includes(flag) && args[flag] === undefined) args[flag] = value;
+    else return null;
+  }
+  return spec.required.every((f) => args[f] !== undefined) ? args : null;
+}
+
+const claimTitleOf = (file) => claimTitle(readJson(file).json);
+
+function reasonWords(reasons, final, words) {
+  const verdictOf = (v) => (typeof v === "string" && v !== "" ? v : words.none);
+  const out = reasons.map((g) => (g === "G1" ? words.G1(verdictOf(final && final.verdict)) : words[g]));
+  if (!final && !reasons.includes("G3")) out.push(words.G3);
+  const review = final && isObj(final.review) ? final.review : {};
+  if (review.status === "disputed") out.push(words.disputed(verdictOf(isObj(final.survey) && final.survey.verdict), verdictOf(review.verdict)));
+  return out;
+}
+
+function confirmGate(args, words) {
+  const reasons = args["--reasons"].split(/[,\s]+/).filter(Boolean);
+  if (reasons.length === 0 || !reasons.every((g) => REASON_RE.test(g))) throw new Error(`--reasons must list G0 to G4: ${args["--reasons"]}`);
+  const final = readFinal(args["--final"]);
+  const title = claimTitleOf(reviewedClaimPath(final) || args["--claim"]);
+  return {
+    dialogId: CONFIRM_GATE_ID, title, question: words.confirm(normalizeText(title), reasonWords(reasons, final, words)),
+    recordsApproval: reasons.some((g) => RECORDING_REASONS.includes(g)),
+  };
+}
+
+function blockingFile(args, words) {
+  const title = args["--title"];
+  return { dialogId: BLOCKING_FILE_ID, title, question: words.blocking(normalizeText(title)), unkeyed: true };
+}
+
+function finalListItem(args, words) {
+  const title = claimTitleOf(args["--claim"]);
+  const into = args["--into"];
+  if (into === undefined) return { dialogId: FINAL_LIST_ID, title, question: words.item(normalizeText(title)) };
+  if (!/^[1-9][0-9]*$/.test(into)) throw new Error(`--into must be an issue number: ${into}`);
+  return { dialogId: FINAL_LIST_ID, title, question: words.into(normalizeText(title), into), choices: [words.record, words.drop] };
+}
+
+function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (!args) throw new Error("usage: filing-approval-dialog confirm-gate|blocking-file|final-list-item [...]; see the header of the script");
+  const sid = resolveSessionId() || "";
+  if (!SID_RE.test(sid)) throw new Error("no session id in CLAUDE_CODE_SESSION_ID");
+  const words = isJapanese() ? JA : EN;
+  const d = args.spec.build(args, words);
+  if (d.title.trim() === "") throw new Error("the finding has no title");
+  const key = titleKey(d.title);
+  const option = ([label, description]) => ({ label, description });
+  const payload = issueDialog(sid, {
+    dialogId: d.dialogId,
+    questions: [{
+      header: words.header, question: args.unjudged ? `${words.unjudged} ${d.question}` : d.question,
+      multiSelect: false, options: (d.choices || [words.file, words.skip]).map(option),
+    }],
+    approvals: [[{ approve: true, keys: d.unkeyed ? null : [key] }, { approve: false, keys: null }]],
+    shown: [{ title: normalizeText(d.title), keys: [key] }],
+    shownKeys: [key, ...args.keys],
+    recordsApproval: d.recordsApproval,
+  });
+  process.stdout.write(`${JSON.stringify(payload)}\n`);
+}
+
+try {
+  main();
+} catch (e) {
+  process.stderr.write(`filing-approval-dialog: ${e.message}\nNo dialog was printed. The user can still approve one filing by typing /issue-create.\n`);
+  process.exitCode = 1;
+}

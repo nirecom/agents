@@ -43,8 +43,9 @@ Run the steps in this order at every callsite.
   - G0 `defer` → pass the entry's key to the final-list dialog as `--add-single key=<key>`.
   - G0 `confirm` → the confirm dialog of `/issue-create` Phase 3.
 - `finalList`: ask with one AskUserQuestion call, `metadata.source=notes-promotion.final-list`.
-  - Take its questions as printed by `T consult dialog "<notesPath>" --session "$CLAUDE_CODE_SESSION_ID" [--add-single key=<key>]...`.
-  - Run `/issue-create` once per selected option with that option's `issueCreateArgs`, one at a time.
+  - Pass `questions` and `metadata` unchanged as printed by `T consult dialog "<notesPath>" --session "$CLAUDE_CODE_SESSION_ID" [--add-single key=<key>]...`.
+  - Treat an item the user asks in writing to file as selected; G0 judges the text.
+  - Run `/issue-create` once per selected item with the `issueCreateArgs` its label has in `selections`, one at a time.
   - Add the dialog's `overflow` to the `overflow` group.
 - `discard`: print every entry as `[discarded] <title>`, then `T dispose "<notesPath>" <lineNumber> discard`.
 - Unselected options: print every entry or bundle member as `[declined] <title>`, then one batch `T dispose "<notesPath>" key=<k>,key=<k>... discard`.

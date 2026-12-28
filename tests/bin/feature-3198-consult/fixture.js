@@ -3,6 +3,7 @@
 // (node scripts reached through PM_STATE_BIN / PEER_MSG_BIN, an assumed seam), a scripted gh, and
 // helpers that drive `worktree-notes-triage.js consult <verb>` as a real subprocess.
 
+const assert = require("node:assert");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -129,8 +130,21 @@ const optKeys = (o) => [].concat(o.keys || []).slice().sort();
 // questions(d) -> the dialog's questions array (the AskUserQuestion shape is assumed).
 const questions = (d) => (Array.isArray(d.questions) ? d.questions : []);
 const allOptions = (d) => questions(d).reduce((a, q) => a.concat(q.options || []), []);
+// #3329: the dialog's approvals live in the issued record, not in its labels.
+const issuedPath = (w) => path.join(process.env.WORKFLOW_STATE_DIR, `${w.sid}.finding-filing-issued`);
+// issuedOf(w) -> the record of the last dialog printed for w.
+function issuedOf(w) {
+  assert.ok(fs.existsSync(issuedPath(w)), "printing the dialog writes its issued record");
+  return JSON.parse(fs.readFileSync(issuedPath(w), "utf8").split("\n").filter(Boolean).pop());
+}
+// approvals(w, d) -> [{ label, approve, keys }] for every option of the printed dialog, in order.
+function approvals(w, d) {
+  const issued = issuedOf(w);
+  assert.deepStrictEqual(issued.questions, questions(d), "the issued record holds the printed questions");
+  return questions(d).flatMap((q, i) => q.options.map((o, j) => ({ label: o.label, ...issued.approvals[i][j] })));
+}
 
 module.exports = {
   ROOT, TMP, PM_NAME, PM_ID, OWNER, PM_SID, fwd, world, setPm, setPeer, readLog, resetLogs, consult, kv, lastJson,
-  prepare, writeAck, resolveWith, singles, recordPath, argStr, optKeys, questions, allOptions, gh,
+  prepare, writeAck, resolveWith, singles, recordPath, argStr, optKeys, questions, allOptions, issuedPath, issuedOf, approvals, gh,
 };

@@ -1,0 +1,4 @@
+{
+  "source": "UserPromptSubmit hook input, field `prompt`, sent when a run_in_background command ended in a session started by `claude -p --input-format stream-json` (permission_mode: default), captured 2026-12 for #3329; the element names, their order and the summary form are kept as captured, and the ids, the output-file path and the command name were replaced with made-up values. Not captured in an interactive session.",
+  "prompt": "<task-notification>\n<task-id>b00000002</task-id>\n<tool-use-id>toolu_00000000000000000000000003</tool-use-id>\n<output-file>C:\\fixture\\tmp\\claude\\project\\session\\tasks\\b00000002.output</output-file>\n<status>completed</status>\n<summary>Background command \"Fixture command\" completed (exit code 0)</summary>\n</task-notification>"
+}

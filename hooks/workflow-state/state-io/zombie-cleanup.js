@@ -142,6 +142,8 @@ function cleanupRoot(workflowDir, maxAgeDays) {
       file.endsWith(".stall-reported") ||
       file.endsWith(".off-emergency-invoked") ||
       file.endsWith(".finding-filing-approval") ||
+      file.endsWith(".finding-filing-prompt") ||
+      file.endsWith(".finding-filing-issued") ||
       file.endsWith(".off-clearance") ||
       file.endsWith(".off-clearance.claimed")
     ) {

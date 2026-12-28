@@ -64,7 +64,8 @@ gh_called() { [[ -s "$T_ROOT/gh-calls.jsonl" ]] && echo yes || echo no; }
 commented() { grep -q '"comment"' "$T_ROOT/gh-calls.jsonl" 2>/dev/null && echo yes || echo no; }
 # comment_calls — "<count>|<targets>|<body-has-title>" over every `gh issue comment` call.
 comment_calls() { node -e 'let c=[];try{c=require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(JSON.parse).filter(r=>r.args[0]==="issue"&&r.args[1]==="comment")}catch(e){}process.stdout.write(c.length+"|"+c.map(r=>r.args[2]).join(",")+"|"+c.every(r=>String(r.bodyFile||"").includes("Save encoding bugs")))' "$(np "$T_ROOT/gh-calls.jsonl")"; }
-approve() { printf '{"version":1,"session_id":"%s","pending":[],"records":[{"type":"askuser-answer","dialog_id":"notes-promotion.final-list","keys":[%s],"at":"%s"}]}' "$CLAUDE_CODE_SESSION_ID" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$APPROVAL"; }
+# approve <keys-json> — one fresh final-list answer approving exactly this key set.
+approve() { local k; IFS=, read -r -a k <<< "${1//\"/}"; node "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/filing-approval-rows.js")" "$(np "$WORKFLOW_STATE_DIR")" "$CLAUDE_CODE_SESSION_ID" answer "${k[@]}"; }
 
 B1="Save drops the CRLF ending"; B2="Save rewrites the BOM"
 K1="$(key BugsFound "$B1")"; K2="$(key BugsFound "$B2")"
@@ -89,11 +90,24 @@ check_contains "merged: first key annotated" "$(grep -F "$B1" "$NOTES" || true)"
 check_contains "merged: second key annotated" "$(grep -F "$B2" "$NOTES" || true)" "<!-- promoted: #21 -->"
 case_end
 
+case_begin "into-artifact-body-carries-background-and-changes" "skills/issue-create/scripts/run-placement.sh"
+# G0 judges the user's words against proposal.body, so it must hold more than the title on both outcomes.
+body_has() { node -e 'let b="";try{b=String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).proposal.body)}catch(e){}process.stdout.write(process.argv.slice(2).map(s=>b.includes(s)).join("/"))' "$ART" "$@"; }
+for want in merged stopped; do
+  notes; spec 0; consult_record "$BOTH" into 21
+  if [[ "$want" == "merged" ]]; then approve "$BOTH"; fi
+  out="$(place --placement-into 21)"
+  check "body, $want: premise: ROUTE=$want" "$(route "$out")" "$want"
+  check "body, $want: background and changes" "$(body_has "Two save bugs" "Fix both")" "true/true"
+done
+case_end
+
 case_begin "into-without-every-approval-stops-and-marks-nothing" "skills/issue-create/scripts/run-placement.sh"
 notes; spec 0; approve "\"$K1\""; consult_record "$BOTH" into 21
 before="$(sha "$NOTES")"
 out="$(place --placement-into 21)"
 check "stopped: ROUTE=stopped" "$(route "$out")" "stopped"
+check "stopped: no DIALOG= line, the user wrote no text" "$(printf '%s\n' "$out" | grep -c '^DIALOG=')" "0"
 check "stopped: no comment" "$(commented)" "no"
 check "stopped: notes unchanged" "$(sha "$NOTES")" "$before"
 case_end

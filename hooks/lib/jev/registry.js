@@ -109,6 +109,17 @@ const REGISTRY = freezeDeep({
     backup_subagent: null,
     fallback: "ask-user",
   },
+  "filing-instruction": {
+    class: "conversation",
+    adapter: path.join(ADAPTER_DIR, "filing-instruction.js"),
+    stages: [],
+    required_sections_by_stage: {},
+    mode: "production",
+    confidence_threshold_by_answer: { true: 0.9, false: 0.7 },
+    short_circuit_answer: null,
+    backup_subagent: null,
+    fallback: "ask-user",
+  },
 });
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
