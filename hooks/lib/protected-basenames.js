@@ -40,6 +40,8 @@ const SESSION_MARKER_KINDS = [
   "stall-reported", // authorizes suppressing a mechanism-failure report (#1997)
   EMERGENCY_PROVENANCE_MARKER_KIND,
   FINDING_APPROVAL_MARKER_KIND, // authorizes filing a finding without a confirm dialog (#2019)
+  "finding-filing-prompt", // the input id the approval rows are bound to (#3329)
+  "finding-filing-issued", // the dialogs whose options may approve (#3329)
 ];
 
 // #2053: session state the forge-target-ownership guard trusts to stay
@@ -59,7 +61,7 @@ const PROTECTED_MARKER_SUFFIXES = PROTECTED_STATE_KINDS.reduce(
 
 // The consume-claim wrapper's shape, unanchored, shared by the classifier
 // regex and the mention gates (single source, CPR-SSOT).
-const CONSUMING_CLAIM_SUFFIX_BODY = "\\.consuming-[0-9a-f]{16}\\.tmp";
+const CONSUMING_CLAIM_SUFFIX_BODY = "\\.(?:consuming|writing)-[0-9a-f]{16}\\.tmp";
 
 // Tail the filesystem discards before create; included so mention gates read
 // a name the same way classifyProtectedPath does — without it a trailing-dot

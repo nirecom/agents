@@ -6,14 +6,12 @@
 
 const rules = require("../../lib/finding-rules");
 const { sanitizeUntrustedField } = require("../../../hooks/lib/output-sanitize");
-const { neutralizeTags } = require("../../../hooks/lib/finding-approval");
 const { groupEntries } = require("../groups");
 
 const TITLE_MAX = 200;
 const PATH_TOKEN_RE = /^(?:[A-Za-z]:)?[^\s]*[\\/][^\s]*$/;
 
-// Neutralize after sanitizing: removed characters could otherwise join into a tag.
-const displayTitle = (body) => neutralizeTags(sanitizeUntrustedField(body, TITLE_MAX));
+const displayTitle = (body) => sanitizeUntrustedField(body, TITLE_MAX);
 
 function sentText(e, tags) {
   let s = String(e.body || "");

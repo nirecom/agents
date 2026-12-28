@@ -45,8 +45,19 @@ function hook(file, payload) {
   const r = spawnSync(process.execPath, [file], { input: JSON.stringify(payload), env, cwd: SCRATCH, encoding: "utf8", timeout: 30000 });
   return { status: r.status, stdout: String(r.stdout || ""), stderr: String(r.stderr || "") };
 }
-const pre = (sid, id, src, qs, extra) => hook(PRE, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", session_id: sid,
-  tool_use_id: id, cwd: SCRATCH, tool_input: Object.assign({ questions: qs, metadata: { source: src } }, extra || {}) });
+// issueApproval(sid, dialogId, qs) — the issued record (#3329) a script leaves before an approval dialog
+// is shown; the hook writes no approval pending without it. Each option's key is the one in its label.
+function issueApproval(sid, dialogId, qs) {
+  const approvals = qs.map((q) => q.options.map(({ label }) => ({ approve: true, keys: [label.match(/\[k:([0-9a-f]{8})\]/)[1]] })));
+  const shown = qs.flatMap((q, i) => q.options.map(({ label }, j) => ({ title: label, keys: approvals[i][j].keys })));
+  const row = { dialog_id: dialogId, questions: qs, approvals, shown, shown_keys: shown.flatMap((s) => s.keys), records_approval: true, at: new Date().toISOString() };
+  fs.appendFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${sid}.finding-filing-issued`), `\n${JSON.stringify(row)}`);
+}
+function pre(sid, id, src, qs, extra) {
+  if (src === "issue-create.confirm-gate") issueApproval(sid, src, qs);
+  return hook(PRE, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", session_id: sid,
+    tool_use_id: id, cwd: SCRATCH, tool_input: Object.assign({ questions: qs, metadata: { source: src } }, extra || {}) });
+}
 const postWith = (file) => (sid, id, src, qs, answers) => hook(file, { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion",
   session_id: sid, tool_use_id: id, cwd: SCRATCH, tool_input: { questions: qs, metadata: { source: src } },
   tool_response: { questions: qs, answers } });

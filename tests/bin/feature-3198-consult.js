@@ -54,12 +54,12 @@ caseBegin("resolve-second-run-is-a-no-op-after-the-consumed-mark", "bin/worktree
 test("resolve-second-run-is-a-no-op-after-the-consumed-mark", R.consumedMark);
 caseEnd();
 
-caseBegin("dialog-add-single-high-goes-last-as-a-single-k-tag", "bin/worktree-notes-triage/consult/plan.js");
-test("dialog-add-single-high-goes-last-as-a-single-k-tag", D.addSingleGoesLast);
+caseBegin("dialog-add-single-high-goes-last-and-approves-its-key", "bin/worktree-notes-triage/consult/plan.js");
+test("dialog-add-single-high-goes-last-and-approves-its-key", D.addSingleGoesLast);
 caseEnd();
 
-caseBegin("dialog-cap-is-counted-after-merging-and-kb-matches-bundle-tag", "bin/worktree-notes-triage/consult/plan.js");
-test("dialog-cap-is-counted-after-merging-and-kb-matches-bundle-tag", D.capCountsAfterMerge);
+caseBegin("dialog-cap-is-counted-after-merging-and-a-bundle-approves-its-set", "bin/worktree-notes-triage/consult/plan.js");
+test("dialog-cap-is-counted-after-merging-and-a-bundle-approves-its-set", D.capCountsAfterMerge);
 caseEnd();
 
 caseBegin("dialog-never-asks-a-one-option-question", "bin/worktree-notes-triage/consult/plan.js");
@@ -70,14 +70,22 @@ caseBegin("dialog-is-shown-whenever-an-option-exists", "bin/worktree-notes-triag
 test("dialog-is-shown-whenever-an-option-exists", D.alwaysShown);
 caseEnd();
 
-caseBegin("dialog-label-stays-within-the-cap", "bin/worktree-notes-triage/consult/plan.js");
-test("dialog-label-stays-within-the-cap", D.longLabel);
+caseBegin("dialog-labels-stay-within-the-cap-and-differ", "bin/worktree-notes-triage/consult/plan.js");
+test("dialog-labels-stay-within-the-cap-and-differ", D.longLabel);
 caseEnd();
 
-caseBegin("candidate-title-neutralizes-body-tags-and-keeps-the-key", "bin/worktree-notes-triage/consult/candidates.js");
-test("candidate-title-neutralizes-body-tags-and-keeps-the-key", N.candidateTitles);
+caseBegin("dialog-selections-give-each-label-its-own-arguments", "bin/worktree-notes-triage/consult/plan.js");
+test("dialog-selections-give-each-label-its-own-arguments", D.selectionsMapLabels);
 caseEnd();
 
-caseBegin("dialog-label-yields-only-its-own-keys", "bin/worktree-notes-triage/consult/index.js");
-test("dialog-label-yields-only-its-own-keys", N.dialogLabels);
+caseBegin("dialog-is-not-printed-without-its-issued-record", "bin/worktree-notes-triage/consult/index.js");
+test("dialog-is-not-printed-without-its-issued-record", D.unwritableIssuedRecord);
+caseEnd();
+
+caseBegin("candidate-key-ignores-key-shaped-body-text", "bin/worktree-notes-triage/consult/candidates.js");
+test("candidate-key-ignores-key-shaped-body-text", N.candidateKeys);
+caseEnd();
+
+caseBegin("dialog-option-approves-only-its-own-keys", "bin/worktree-notes-triage/consult/index.js");
+test("dialog-option-approves-only-its-own-keys", N.dialogApprovals);
 caseEnd();

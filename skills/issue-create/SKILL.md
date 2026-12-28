@@ -4,18 +4,13 @@ description: Create a task GitHub Issue with the type:task label and add it to P
 user-invocable: true
 ---
 
-The sanctioned path for creating **task issues** (`type:task`) from a Claude Code
-session. Surveys existing issues first, classifies the relationship semantically,
-then dispatches to a wrapper that handles reopen / sub-issue attach / new-parent
-reclassification / sibling cross-reference / plain creation. The dispatcher
-delegates new-issue creation to `bin/github-issues/issue-create.sh`.
+The sanctioned path for creating **task issues** (`type:task`) from a Claude Code session: survey existing issues, classify the relationship semantically, then dispatch.
+The dispatcher handles reopen / sub-issue attach / new-parent reclassification / sibling cross-reference, and delegates new-issue creation to `bin/github-issues/issue-create.sh`.
 
 ## Scope
 
 - **In scope**: task issues (`type:task`) for the current repository.
-- **Out of scope**: incident issues (use the web UI incident template or a
-  `--label "type:incident"` invocation of your own); issues for other repos or
-  projects, which take the cross-repo path below.
+- **Out of scope**: incident issues (use the web UI incident template or your own `--label "type:incident"` call); issues for other repos or projects, which take the cross-repo path below.
 - Cross-repo work: confirm the ownership of the target repository before filing the issue — an issue lands publicly in whichever repo `gh` resolves, and that resolution follows the working directory when no target is named.
 
 Required reading: Read `rules/github-issues.md` before Pre-flight — it is on-demand-only and never auto-injected.
@@ -44,14 +39,12 @@ Runs before Pre-flight. Resolves the target repo, then detects a missing Project
 
 ## Mid-workflow gate
 
-Runs after Pre-flight, before Phase 1. Detects mid-workflow context to surface
-adjacent-issue awareness to the user. Informational-only — never aborts the skill.
-Phase 1 runs regardless of gate outcome.
+Runs after Pre-flight, before Phase 1. Detects mid-workflow context to surface adjacent-issue awareness to the user.
+Informational-only — never aborts the skill; Phase 1 runs regardless of gate outcome.
 
 IC-1. Resolve session intent:
-   Resolve `<PLANS_DIR>` with one standalone Bash call —
-   `bash "$AGENTS_MAIN_ROOT/bin/workflow-plans-dir"` — and read `<SESSION_ID>`
-   from `$CLAUDE_CODE_SESSION_ID`. `<INTENT_MD>` is the output of `node "$AGENTS_MAIN_ROOT/bin/plan-artifact-path" --step clarify_intent --session <SESSION_ID>` (a failed call counts as no intent).
+   Resolve `<PLANS_DIR>` with one standalone Bash call — `bash "$AGENTS_MAIN_ROOT/bin/workflow-plans-dir"` — and read `<SESSION_ID>` from `$CLAUDE_CODE_SESSION_ID`.
+   `<INTENT_MD>` is the output of `node "$AGENTS_MAIN_ROOT/bin/plan-artifact-path" --step clarify_intent --session <SESSION_ID>` (a failed call counts as no intent).
    Skip the gate silently when `<SESSION_ID>` is empty or `<INTENT_MD>` does not exist.
 
 IC-1a. Read `rules/mid-workflow-findings.md` — on-demand-only, never auto-injected; it owns the capture paths the IC-3 notice points the user at.
@@ -61,10 +54,8 @@ IC-2. Parse `closes_issues` with one standalone call (pass the path as a script 
    If its stdout is `[]`, empty, or the call fails: skip the gate silently and proceed to Phase 1.
 
 IC-3. When `CLOSES` is non-empty, emit a notice:
-   - **Interactive:** "A goal of `closes_issues` (#N, ...) returns to this session as a this-pr
-     entry (`fix-in-session`); anything else is filed now, and its implementation belongs to a separate session.
-     Fallback: write to `<worktree>/WORKTREE_NOTES.md` — see
-     `rules/mid-workflow-findings.md`." Then proceed to Phase 1.
+   - **Interactive:** "A goal of `closes_issues` (#N, ...) returns to this session as a this-pr entry (`fix-in-session`); anything else is filed now and implemented in a separate session.
+     Fallback: write to `<worktree>/WORKTREE_NOTES.md` — see `rules/mid-workflow-findings.md`." Then proceed to Phase 1.
    - **Non-interactive:** print the same notice to stderr. Proceed to Phase 1.
 
 ## Procedure
@@ -106,7 +97,10 @@ If invoked with `--skip-survey` (caller already ran a bulk dedupe pass and suppl
 
 If invoked with `--placement-into N` or `--placement-parent N`, first run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-placement.sh" --target-repo <target_repo> <that flag> N --title T --background B --changes C --out <out-path> --notes auto --finding-key K...` and follow its `ROUTE=`:
 `survey` → continue this phase; `artifact` → Phase 3 with `<out-path>`.
-`merged` / `stopped` / `failed` → report it and stop.
+`stopped` with `DIALOG=final-list-item` → ask by the item dialog with `--claim <out-path> --into N`, re-run the same command once after the answer, and follow its `ROUTE=`.
+`merged` / `failed` / `stopped` without `DIALOG=` or on the re-run → report it and stop.
+Item dialog: run `node "$AGENTS_MAIN_ROOT/bin/filing-approval-dialog" final-list-item --claim <file> [--into N] [--finding-key K]... --text-unjudged` (every key received).
+Pass its output unchanged to AskUserQuestion (`metadata.source=notes-promotion.final-list`).
 
 Skip this phase only when the caller gave no `--repo` and `bin/is-github-dotcom-remote` returns non-zero (non-GitHub remote) — write the artifact by the form above with verdict `none` and proceed to Phase 3 with `verdict: none`.
 
@@ -126,18 +120,24 @@ Skip this phase only when the caller gave no `--repo` and `bin/is-github-dotcom-
     When `verdict` (or `review.verdict`) is `fix-in-session`: run `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/run-fix-in-session.sh" <final-artifact> auto --closes <IC-2 numbers> --title "<Phase 1 title>" [--severity S] [--finding-key K]...` (every key received), report its output lines verbatim, run 3c, and stop — never file, never ask.
 3c. Delete the Phase 2 survey artifact (`rm -f <survey-artifact>`) when Phase 3 ends (before Phase 4, or on a stop), never before 3d: G0 reads the claim from it via `review.artifact_path`. It is the only file holding full candidate bodies.
     Skip silently if absent.
-3d. Classify the gate: `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh" <final-artifact> [--finding-key <key>]...` (every key received) — stdout is `confirm: yes|no`, `reasons: <G-list>`, the info line `worth_filing: true|false|unknown`, and `defer: yes` when G0 defers — a HIGH claim the reviewer could not judge, with no approval record to consume (an unconsumed approval record is the user's decision and passes G0 instead), or a bundle of several keys missing any key's approval.
-    `defer: yes` → stop without filing and leave the finding in the notes.
+3d. Classify the gate: `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh" <final-artifact> [--finding-key <key>]...` (every key received).
+    Stdout is `confirm: yes|no`, `reasons: <G-list>`, the info line `worth_filing: true|false|unknown`, and, only when they apply, `defer: yes`, `text: unjudged`, `dialog: final-list-item`.
+    `dialog: final-list-item` → ask by the Phase 2 item dialog with `--claim <survey-artifact>`, then re-run 3d once.
+    `defer: yes` without `dialog:` or on the re-run → stop without filing and leave the finding in the notes.
 3e. `confirm: no` → proceed to Phase 4 without asking.
 3f. Applies only when `confirm: yes`, `review.status` is not `disputed`, and neither G0 nor G3 fired → check the fired conditions against the verdict and placement yourself.
 When you agree, first record with `bash "$AGENTS_MAIN_ROOT/skills/issue-create/scripts/record-confirm-decision.sh" '<PLANS_DIR>' '<session-id>' auto '<reasons>' '<rationale>'`.
   Proceed to Phase 4 without asking only when that exits 0, and tell the main conversation why in 1–2 sentences.
 Single-quote every argument of record-confirm-decision.sh and drop any `'` from the text you substitute (rationale is free text; double quotes would expand `$(...)`).
-3g. Otherwise (`disputed`, G0 or G3 fired, you disagree or are unsure, or the 3f record exited non-zero) → AskUserQuestion (`metadata.source=issue-create.confirm-gate`) before Phase 4, naming the fired conditions (for `disputed`, both verdicts), and record it the same way with `asked`.
-When G0 fired, end the approving option's label with `[k:<key>]` (the notes entry key, else 8 hex digits you choose).
-  After approval re-run 3d with `--finding-key <key>` and proceed only when G0 is gone from `reasons`.
+3g. Otherwise (`disputed`, G0 or G3 fired, you disagree or are unsure, or the 3f record exited non-zero) → ask before Phase 4, and record it the same way with `asked`.
+    Run `node "$AGENTS_MAIN_ROOT/bin/filing-approval-dialog" confirm-gate --final <final-artifact> --claim <survey-artifact> --reasons <G-list> [--finding-key K]...` (every key received).
+    Add `--text-unjudged` when 3d printed `text: unjudged`.
+    Pass the output unchanged to AskUserQuestion (`metadata.source=issue-create.confirm-gate`).
+    G0 fired → after approval re-run 3d with the same `--finding-key` set, or none; proceed only when G0 is gone from `reasons`.
+    G3 fired → on approval restart from 3a, whose 3d uses the recorded approval; on a second G3 report it and stop.
+    Neither fired → read the answer and follow it.
 
-The gate is the logical OR of five conditions; the script owns the decision, this list only supplies the question text:
+The gate is the logical OR of five conditions; the scripts own the decision and the question text:
 - G0 — no filing approval: neither the HIGH auto condition (claim, `## Severity` evidence and reviewer severity agree) nor an unconsumed approval record for this finding (`bin/finding-filing-gate`)
 - G1 — final verdict is `reopen`, `make-parent`, `sub-of` or `bulk-sub-of` (mutates existing state; `sub-of` / `bulk-sub-of` may reopen closed ancestors of the parent chain)
 - G2 — `review.status` is `disputed`, or the survey and final verdicts differ

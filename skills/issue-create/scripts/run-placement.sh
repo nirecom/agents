@@ -7,6 +7,7 @@
 #   artifact — parent: --out holds a sub-of artifact for that meta parent; continue at Phase 3.
 #   merged   — into: G0 passed, the finding went in as one comment, Phase 5 recorded every key.
 #   stopped  — into: G0 did not pass; failed — the comment failed. Neither marks any notes entry.
+#              A second line DIALOG=final-list-item follows stopped when the user's text could not be judged (#3329).
 # Exit: 0 with a ROUTE= line; 2 bad arguments.
 set -euo pipefail
 
@@ -76,14 +77,18 @@ if [[ "$KIND" == "parent" ]]; then
     exit 0
 fi
 
-# into: G0 sees only the approvals (no claim); every key or nothing.
-bash "$SCRIPTS/make-empty-verdict.sh" "$OUT" none --title "$TITLE" --background "$BACKGROUND" --changes "$CHANGES" ${MEV_REPO_ARGS[@]+"${MEV_REPO_ARGS[@]}"} >/dev/null
-G0_ARGS=(--session "${CLAUDE_CODE_SESSION_ID:-}" --review "$(node_path "$OUT")")
+# into: every key or nothing. The artifact is the claim, for its title and summary; it holds no severity.
+# G0 takes the summary from the body, so a written instruction is judged against more than the title.
+CLAIM_BODY="$(printf 'Background: %s\nChanges: %s' "$BACKGROUND" "$CHANGES")"
+bash "$SCRIPTS/make-empty-verdict.sh" "$OUT" none --title "$TITLE" --background "$BACKGROUND" --changes "$CHANGES" --body "$CLAIM_BODY" ${MEV_REPO_ARGS[@]+"${MEV_REPO_ARGS[@]}"} >/dev/null
+G0_ARGS=(--session "${CLAUDE_CODE_SESSION_ID:-}" --review "$(node_path "$OUT")" --claim "$(node_path "$OUT")")
 for k in "${FINDING_KEYS[@]}"; do G0_ARGS+=(--finding-key "$k"); done
-G0="$(node "$(node_path "$SCRIPT_CHECKOUT_ROOT/bin/finding-filing-gate")" "${G0_ARGS[@]}" 2>/dev/null | sed -n 's/^g0: //p' | head -n 1)" || G0=""
+G0_OUT="$(node "$(node_path "$SCRIPT_CHECKOUT_ROOT/bin/finding-filing-gate")" "${G0_ARGS[@]}" 2>/dev/null)" || G0_OUT=""
+G0="$(sed -n 's/^g0: //p' <<< "$G0_OUT" | head -n 1)"
 if [[ "$G0" != "pass" ]]; then
     echo "run-placement.sh: G0 did not pass (g0: ${G0:-none}); nothing merged into #$TARGET" >&2
     echo "ROUTE=stopped"
+    if [[ $'\n'"$G0_OUT"$'\n' == *$'\ntext: unjudged\n'* ]]; then echo "DIALOG=final-list-item"; fi
     exit 0
 fi
 

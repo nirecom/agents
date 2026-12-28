@@ -105,7 +105,7 @@ run_chain() {
     fi
     local out
     # One argument (#1926); #2019 G0 is held at pass by a fresh approval record for the fixture session.
-    node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify({version:1,session_id:process.argv[2],pending:[],records:[{type:"typed-command",at:new Date().toISOString()}]}))' "$(node_path "$WORKFLOW_STATE_DIR/$G0_SID.finding-filing-approval")" "$G0_SID"; out=$(CLAUDE_CODE_SESSION_ID="$G0_SID" "$RWT" 20 bash "$GATE" "$FINAL" 2>/dev/null)
+    node "$SCRIPT_CHECKOUT_ROOT/tests/lib/filing-approval-rows.js" "$(node_path "$WORKFLOW_STATE_DIR")" "$G0_SID" typed; out=$(CLAUDE_CODE_SESSION_ID="$G0_SID" "$RWT" 20 bash "$GATE" "$FINAL" 2>/dev/null)
     GATE_RC=$?
     CONFIRM=$(printf '%s\n' "$out" | sed -n 's/^confirm: *//p' | head -n 1 | tr -d '[:space:]')
     REASONS=$(printf '%s\n' "$out" | sed -n 's/^reasons: *//p' | head -n 1 | tr -d '[:space:]')

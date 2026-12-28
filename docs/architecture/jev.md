@@ -8,6 +8,7 @@ required dependency.
   the outline or detail plan; with Jev off, down or unsure, a subagent judges.
 - Two conversation points read the current turn: `continuation`
   (wait-on-invoke / continue-on-stop / question-on-stop) and `askuser-answer`. Unsure or failing, they change nothing.
+- `filing-instruction` judges one user message against one finding ([filing-approval.md](claude-code/filing-approval.md)).
 
 ## Why it exists
 
@@ -333,12 +334,13 @@ With `JEV=on`, data leaves the machine for `api.typesafe.ai`:
 | `complexity-judge`, `outline-skip`, `detail-skip` | The stage's sources (issue body, plan sections), redacted and capped |
 | `continuation` (next-step invoke, Stop) | The current turn: user and assistant text, tool inputs and results, redacted, capped at `MAX_STATE_CHARS` |
 | `askuser-answer` (`low` AskUserQuestion only) | The current turn's user and assistant text and tool names (no tool inputs or results), and the dialog's questions and options |
+| `filing-instruction` (G0 of `/issue-create`) | One user message, the words before it, and the finding's title and summary, redacted; nothing else of the turn |
 
-Both conversation points also send the user prompt that opened the turn, in its own block that
+Both points that read the turn also send the user prompt that opened the turn, in its own block that
 the turn's truncation never cuts: it is the user's own words, the evidence a judgment rests on.
 Meta injections (skill expansions, hook context), compaction summaries and sidechain entries are
 never sent as the user's words.
-`user-instructions-jev.md`, when present, goes with both conversation points.
+`user-instructions-jev.md`, when present, goes with those two points.
 Redaction removes secret-shaped strings only; `JEV=off` stops every send and
 `JEV_AUTO_CLARIFICATIONS=off` stops the dialog point's, and `JEV_AUTO_CONTINUE=off` the Stop guard's.
 

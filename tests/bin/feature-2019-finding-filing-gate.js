@@ -4,7 +4,8 @@
 // Tags: TL2, bin, issue-create, confirm-gate, g0, finding-approval, severity, proposal-sha256, fail-closed, table-driven, scope:issue-specific, bundle-approval, notes-promotion, security, issue-3198
 // #2019 S4-4: finding-filing-gate prints `g0: pass|confirm|defer` + `reason:` — pass on a consumed
 // approval record or the HIGH auto condition (HIGH claim, `## Severity` HIGH — reason, reviewer HIGH,
-// matching proposal_sha256); defer on a HIGH claim the reviewer could not judge; confirm otherwise.
+// matching proposal_sha256; an approval is spent first when there is one); defer on a HIGH claim the
+// reviewer could not judge; confirm otherwise. Texts and Jev: tests/bin/feature-3329-filing-gate.js.
 // Assumption: the claim JSON carries severity/title/body at the top level and under `proposal`.
 // The eval-confirm-gate.sh wiring: tests/skills/feature-2019-finding-filing-gate.sh.
 // TL3 gap: the live Phase 3 hand-off (SKILL.md 3f/3g) and a real codex review.
@@ -33,10 +34,18 @@ const REVIEW = path.join(SCRATCH, "review.json");
 const HIGH_BODY = "Crash on save.\n\n## Severity\nHIGH — data loss on every save of a CRLF file";
 const ZERO_SHA = "0".repeat(64);
 
-// approval(records) — a fresh approval file whose records carry `at` = now.
+// approval(records) — a fresh approval record of one user input, one row per record (#3329 format).
+// `keys` holds one key set per slot; a typed command has keys null.
 function approval(records) {
   const at = new Date().toISOString();
-  fs.writeFileSync(APPROVAL, JSON.stringify({ version: 1, session_id: SID, pending: [], records: records.map((r) => Object.assign({ at }, r)) }));
+  const prompt_id = "a1b2c3d4e5f60718";
+  fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${SID}.finding-filing-prompt`), JSON.stringify({ id: prompt_id }));
+  fs.writeFileSync(APPROVAL, records.map((r, i) => {
+    const keys = r.keys || null;
+    const record = { id: `rec-${i}`, dialog_id: null, slots: keys ? keys.length : 1, at, ...r, keys };
+    const row = keys ? { event: "answer", tool_use_id: `toolu_${i}`, records: [record] } : { event: "prompt", record };
+    return `\n${JSON.stringify({ prompt_id, at, ...row })}`;
+  }).join(""));
 }
 // claim(severity, body) — the proposal JSON (top level and under `proposal`).
 function claim(severity, body) {
@@ -62,7 +71,14 @@ function g0(args) {
   return { status: r.status, g0: m ? m[1] : "", reason: why ? why[1] : "", reasons: (out.match(/^reason:/gm) || []).length };
 }
 const gate = (...extra) => g0(["--session", SID, "--review", REVIEW, "--claim", CLAIM, ...extra]);
-const hasRecord = (s) => fs.existsSync(APPROVAL) && fs.readFileSync(APPROVAL, "utf8").includes(s);
+const rawApproval = () => (fs.existsSync(APPROVAL) ? fs.readFileSync(APPROVAL, "utf8") : "");
+// leftKeys() — the keys (or the type) of the records no `used` row names.
+function leftKeys() {
+  const rows = rawApproval().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const used = new Set(rows.filter((r) => r.event === "used").map((r) => r.record_id));
+  return rows.flatMap((r) => (r.record ? [r.record] : r.records || [])).filter((r) => !used.has(r.id)).flatMap((r) => (r.keys ? r.keys.flat() : [r.type])).sort();
+}
+const hasRecord = (s) => leftKeys().includes(s);
 
 caseBegin("pass-on-approval-record", "bin/finding-filing-gate");
 test("pass-on-approval-record: one record passes once; a keyed answer passes only its key", () => {
@@ -73,7 +89,7 @@ test("pass-on-approval-record: one record passes once; a keyed answer passes onl
   assert.strictEqual(first.g0, "pass", "typed-command record: pass");
   assert.strictEqual(first.reasons, 1, "exactly one reason line");
   assert.strictEqual(gate().g0, "confirm", "the record is spent");
-  approval([{ type: "askuser-answer", dialog_id: "issue-create.confirm-gate", keys: ["9a9a1b1b"] }]);
+  approval([{ type: "askuser-answer", dialog_id: "issue-create.confirm-gate", keys: [["9a9a1b1b"]] }]);
   assert.strictEqual(gate("--finding-key", "0f0f0f0f").g0, "confirm", "another key: confirm");
   assert.strictEqual(gate("--finding-key", "9a9a1b1b").g0, "pass", "the answered key: pass");
   assert.strictEqual(gate("--finding-key", "9a9a1b1b").g0, "confirm", "the answer is spent");
@@ -95,14 +111,15 @@ test("typed-command-files-a-low-claim: the typed /issue-create passes a LOW clai
 caseEnd();
 
 caseBegin("high-auto-condition", "bin/finding-filing-gate");
-test("high-auto-condition: HIGH claim + evidence + reviewer HIGH + same sha passes without consuming", () => {
+test("high-auto-condition: HIGH claim + evidence + reviewer HIGH + same sha passes with or without an approval", () => {
   claim("HIGH", HIGH_BODY);
-  approval([{ type: "typed-command" }]);
   for (const st of ["upheld", "disputed"]) {
     review(st, "HIGH", sha(CLAIM));
-    assert.strictEqual(gate().g0, "pass", `${st}: pass`);
+    approval([{ type: "typed-command" }]);
+    assert.strictEqual(gate().g0, "pass", `${st}, approval present: pass`);
+    assert.ok(!hasRecord("typed-command"), `${st}: the approval is spent first`);
+    assert.strictEqual(gate().g0, "pass", `${st}, approval spent: pass`);
   }
-  assert.ok(hasRecord("typed-command"), "auto pass does not consume the approval");
   fs.rmSync(APPROVAL, { force: true });
 });
 caseEnd();
@@ -178,8 +195,6 @@ caseEnd();
 const [KH, KM, KX] = ["a1a1b2b2", "c3c3d4d4", "e5e5f6f6"];
 const FINAL = "notes-promotion.final-list";
 const keysArgs = (...keys) => keys.flatMap((k) => ["--finding-key", k]);
-const rawApproval = () => (fs.existsSync(APPROVAL) ? fs.readFileSync(APPROVAL) : null);
-const leftKeys = () => (fs.existsSync(APPROVAL) ? JSON.parse(fs.readFileSync(APPROVAL, "utf8")).records.flatMap((r) => r.keys || [r.type]).sort() : []);
 // highAuto() — a HIGH claim that meets every leg of the #2019 auto condition.
 function highAuto() {
   claim("HIGH", HIGH_BODY);
@@ -208,19 +223,19 @@ caseEnd();
 caseBegin("bundle-partial-approval-consumes-nothing", "bin/finding-filing-gate");
 test("bundle-partial-approval-consumes-nothing: one approved key out of two defers and leaves the file byte-identical", () => {
   highAuto();
-  approval([{ type: "askuser-answer", dialog_id: FINAL, keys: [KH] }]);
+  approval([{ type: "askuser-answer", dialog_id: FINAL, keys: [[KH]] }]);
   const before = rawApproval();
   const r = gate(...keysArgs(KH, KM));
   assert.strictEqual(r.g0, "defer", "partial bundle approval defers");
   assert.match(r.reason, /bundle approval incomplete/, "bundle defer reason");
-  assert.ok(before.equals(rawApproval()), "the approval file is byte-identical: the approved key is not spent");
+  assert.strictEqual(rawApproval(), before,"the approval file is byte-identical: the approved key is not spent");
 });
 caseEnd();
 
 caseBegin("bundle-full-approval-passes-once", "bin/finding-filing-gate");
 test("bundle-full-approval-passes-once: every key approved passes and consumes all of them; a rerun defers", () => {
   highAuto();
-  approval([{ type: "askuser-answer", dialog_id: FINAL, keys: [KH, KM, KX] }]);
+  approval([[KH, KM], [KX]].map((keys) => ({ type: "askuser-answer", dialog_id: FINAL, keys: [keys] })));
   const r = gate(...keysArgs(KH, KM));
   assert.strictEqual(r.g0, "pass", "fully approved bundle passes");
   assert.deepStrictEqual(leftKeys(), [KX], "both bundle keys consumed; the unrelated key stays");
@@ -239,12 +254,12 @@ test("single-key-unchanged: one --finding-key keeps the #2019 results", () => {
   highAuto();
   approval([{ type: "typed-command" }]);
   assert.strictEqual(gate(...keysArgs(KH)).g0, "pass", "HIGH auto condition passes for one key");
-  assert.deepStrictEqual(leftKeys(), ["typed-command"], "the auto pass consumes nothing");
+  assert.deepStrictEqual(leftKeys(), [], "the auto pass spends the approval first");
   claim("MEDIUM", "Slow.");
   review("upheld", "MEDIUM", sha(CLAIM));
   fs.rmSync(APPROVAL, { force: true });
   assert.strictEqual(gate(...keysArgs(KM)).g0, "confirm", "MEDIUM, no approval: confirm (not the bundle defer)");
-  approval([{ type: "askuser-answer", dialog_id: FINAL, keys: [KM] }]);
+  approval([{ type: "askuser-answer", dialog_id: FINAL, keys: [[KM]] }]);
   assert.strictEqual(gate(...keysArgs(KM)).g0, "pass", "MEDIUM with its approval: pass");
 });
 caseEnd();

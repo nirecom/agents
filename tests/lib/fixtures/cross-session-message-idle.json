@@ -1,0 +1,4 @@
+{
+  "source": "UserPromptSubmit hook input, field `prompt`, of a message sent with SendMessage to an idle session started by `claude -p --input-format stream-json` (permission_mode: default), captured 2026-12 for #3329; the tag, its attribute names and the line breaks are kept as captured, and the pipe, the session name and the body were replaced with made-up values. Not captured in an interactive session.",
+  "prompt": "<cross-session-message from=\"uds:\\\\.\\pipe\\LOCAL\\cc-msg-00000000000000000000000000000001\" from-name=\"fixture sender\" from-mode=\"prompting\">\nFixture message body, first line.\nFixture message body, second line.\n</cross-session-message>"
+}

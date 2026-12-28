@@ -134,10 +134,10 @@ bypass: see `hooks/lib/protected-basenames.js`.
 reason: they record a shadow comparison and never block, so a session override has nothing
 to suspend. Their only switch is `JEV` — see [jev.md](../jev.md).
 
-`hooks/record-finding-approval-prompt.js` and `hooks/record-finding-approval-answer.js` (#2019) are **No/No**:
-they only write the `<sid>.finding-filing-approval` record that G0 of `/issue-create` consumes, and never block.
-That record is protected state, not a bypass marker (`hooks/lib/protected-basenames.js`); a session override
-neither creates it nor lets CC write it.
+`hooks/record-finding-approval-prompt.js` and `hooks/record-finding-approval-answer.js` (#2019, #3329) are **No/No**:
+they only record what the user typed or chose, which G0 of `/issue-create` consumes, and never block.
+Those records are protected state, not bypass markers (`hooks/lib/protected-basenames.js`); a session override
+neither creates them nor lets CC write them. Format and lifetime: [filing-approval.md](filing-approval.md).
 
 `hooks/subagent-dispatch-prompt.js` (#2263) is **No/No** as well: it only rewrites a dispatch
 prompt through `updatedInput` and never blocks, so there is no marker for it to read.

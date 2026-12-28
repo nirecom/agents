@@ -442,8 +442,7 @@ const norm = (v) => JSON.stringify(v === undefined ? null : v);
 const same =
   a.verdict === r.verdict &&
   norm(a.target) === norm(r.target) &&
-  norm(Array.isArray(a.children) ? a.children : []) === norm(r.children) &&
-  norm(Array.isArray(a.related) ? a.related : []) === norm(r.related);
+  norm(Array.isArray(a.children) ? a.children : []) === norm(r.children);
 process.stdout.write(same ? "yes" : "no");' "$(node_path "$ARTIFACT")" 2>/dev/null)"
 
 if [[ "$SAME" == "yes" ]]; then

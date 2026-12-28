@@ -17,7 +17,7 @@ source "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 GATE_PRESENT=no; [ -f "$GATE" ] && GATE_PRESENT=yes
 
 WORK="$(mktemp -d)"; export WORKFLOW_STATE_DIR="$WORK/state" WORKFLOW_PLANS_DIR="$WORK/plans"; mkdir -p "$WORK/state" "$WORK/plans"; G0_SID="1763a0c0-2019-4e01-8a9b-0c1d2e3f4e01"
-trap 'rm -rf "$WORK"' EXIT; approve() { node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify({version:1,session_id:process.argv[2],pending:[],records:[{type:"typed-command",at:new Date().toISOString()}]}))' "$WORKFLOW_STATE_DIR/$G0_SID.finding-filing-approval" "$G0_SID"; }
+trap 'rm -rf "$WORK"' EXIT; approval_rows() { node "$SCRIPT_CHECKOUT_ROOT/tests/lib/filing-approval-rows.js" "$(np "$WORKFLOW_STATE_DIR")" "$G0_SID" "$@"; }; approve() { approval_rows typed; }
 
 # mk_json <file> <final-verdict> <survey-verdict> <review-status> <worth-filing-json|__OMIT__>
 # Shape is the review `--out` artifact plus a MEDIUM proposal for G0 (#2019); no candidate bodies.
@@ -276,11 +276,9 @@ mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR"
 APPROVAL="$WORKFLOW_STATE_DIR/$G0_SID.finding-filing-approval"
 KH="a1a1b2b2"; KM="c3c3d4d4"; KX="e5e5f6f6"
 check() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "want=[$3] got=[$2]"; fi; }
-# approve_keys <k...> — one fresh final-list askuser-answer record holding the given keys.
-approve_keys() {
-  node -e 'const [f,s,...k]=process.argv.slice(1);require("fs").writeFileSync(f,JSON.stringify({version:1,session_id:s,pending:[],records:[{type:"askuser-answer",dialog_id:"notes-promotion.final-list",keys:k,at:new Date().toISOString()}]}))' "$(np "$APPROVAL")" "$G0_SID" "$@"
-}
-left_keys() { [[ -f "$APPROVAL" ]] || return 0; node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(j.records.flatMap(r=>r.keys||[r.type]).sort().join(","))' "$(np "$APPROVAL")"; }
+# approve_keys <k...> — one fresh final-list answer approving exactly this key set.
+approve_keys() { approval_rows answer "$@"; }
+left_keys() { approval_rows left; }
 key_gate() { G_OUT="$(CLAUDE_CODE_SESSION_ID="$G0_SID" "$RWT" 20 bash "$GATE" "$@" 2>"$WORK/gate.err")"; G_RC=$?; }
 BUNDLE="$WORK/bundle.json"
 mk_json "$BUNDLE" none none upheld true

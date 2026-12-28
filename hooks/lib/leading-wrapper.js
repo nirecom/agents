@@ -53,4 +53,15 @@ function stripLeadingWrappers(prompt) {
   return { ok: true, text };
 }
 
-module.exports = { stripLeadingWrappers, TERMINAL };
+// typedWords(prompt) -> what the user typed, or "" when that cannot be told apart from wrapper text
+// (#3329). A wrapper body that holds its own closing tag ends the strip early, and the real closing
+// tag then survives in the remainder: such a remainder is wrapper text, so none of it is returned.
+// A prompt that had nothing removed is returned whole: a tag quoted there ends no wrapper.
+function typedWords(prompt) {
+  const stripped = stripLeadingWrappers(prompt);
+  if (!stripped.ok) return "";
+  if (stripped.text === prompt.replace(/^\s+/, "")) return stripped.text;
+  return [...STRIP].some((kind) => stripped.text.includes(`</${kind}>`)) ? "" : stripped.text;
+}
+
+module.exports = { stripLeadingWrappers, typedWords, TERMINAL };

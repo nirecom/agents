@@ -56,6 +56,7 @@ Record version 2 (`version: 2`):
 | CLI ticket, absent finalize, CLI orphan, settle | The ticket hand's value, `{kind: "cli", name: "jev-judge"}`; an older hand reads the same, since only the CLI makes tickets |
 | `continuation` | `{kind: "cli", name: "next-step"}` for wait-on-invoke, `{kind: "hook", name: "stop-premature-stop-guard"}` for continue-on-stop, question-on-stop and continue-and-question-on-stop |
 | `askuser-answer` | `{kind: "hook", name: "pre-tool-use-askuser-jev"}` |
+| `filing-instruction` | `{kind: "cli", name: "finding-filing-gate"}` |
 
 ### `final` of a conversation point
 
@@ -66,6 +67,9 @@ Record version 2 (`version: 2`):
   chosen key per question — or `{route: "ask-user", keys: []}` when any
   question lacks exactly one confident option. Question text and option labels
   are never recorded; the hook holds the labels in memory only.
+- `filing-instruction`: `"approved"` or `"not-approved"`, or null when Jev's
+  answer was not adopted. The message and the finding are never recorded
+  ([filing-approval.md](../claude-code/filing-approval.md)).
 
 A conversation point records nothing while `JEV` is off. Every other outcome,
 including no key, an open breaker and a failed query, leaves one record with its

@@ -273,13 +273,14 @@ caseEnd();
 
 caseBegin("finding-approval-marker-swept-2019", "hooks/workflow-state/state-io/zombie-cleanup.js");
 {
-  // #2019: `<sid>.finding-filing-approval` joins the session markers reaped by mtime past maxAgeDays (7).
-  const body = { version: 1, session_id: "x", pending: [], records: [] };
-  put("f2019-old.finding-filing-approval", body, 8);
-  put("f2019-new.finding-filing-approval", body, 6);
+  // #2019, #3329: the finding-filing files join the session markers reaped by mtime past maxAgeDays (7);
+  // the temp file of the input id goes after 24 hours, like every other `.tmp`.
+  const TMP = ".finding-filing-prompt.writing-0123456789abcdef.tmp";
+  const ROWS = [[`f3329-old${TMP}`, 25 / 24, false], [`f3329-new${TMP}`, 23 / 24, true]];
+  for (const kind of ["approval", "prompt", "issued"]) ROWS.push([`f2019-old.finding-filing-${kind}`, 8, false], [`f2019-new.finding-filing-${kind}`, 6, true]);
+  for (const [name, age] of ROWS) put(name, "{}", age);
   const threw = sweep();
   check("F2019: the sweep does not throw", threw === null, threw);
-  check("F2019: an approval marker 8 days old is removed", !exists("f2019-old.finding-filing-approval"), "8-day marker kept");
-  check("F2019: an approval marker 6 days old is kept", exists("f2019-new.finding-filing-approval"), "6-day marker removed");
+  for (const [name, age, kept] of ROWS) check(`F2019: ${name} at ${age.toFixed(2)} days is ${kept ? "kept" : "removed"}`, exists(name) === kept, `exists=${exists(name)}`);
 }
 caseEnd();

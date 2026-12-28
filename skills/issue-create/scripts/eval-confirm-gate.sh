@@ -6,6 +6,7 @@
 # G0 (#2019) is bin/finding-filing-gate: session from CLAUDE_CODE_SESSION_ID, claim = the file at `review.artifact_path`.
 # stdout: "confirm: yes|no", "reasons: G0,G3" (none → "reasons: "), the info line
 #         "worth_filing: true|false|unknown" (never used for gating), and "defer: yes" when G0 defers.
+#         A user text G0 could not judge (#3329) adds "text: unjudged" to G0, "dialog: final-list-item" to a bundle defer.
 # exit:   0 whenever it classifies; 2 ONLY on a wrong argument shape.
 # Every classifiable failure lands on `confirm: yes` — fail-closed by construction.
 
@@ -14,12 +15,14 @@ set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 WORTH_FILING="unknown"
 DEFER="no"
+EXTRA=""
 
 emit() {  # <yes|no> <reasons-csv>
     printf 'confirm: %s\n' "$1"
     printf 'reasons: %s\n' "$2"
     printf 'worth_filing: %s\n' "$WORTH_FILING"
     [[ "$DEFER" == "yes" ]] && printf 'defer: yes\n'
+    [[ -n "$EXTRA" ]] && printf '%s\n' "$EXTRA"
     exit 0
 }
 
@@ -76,11 +79,20 @@ G0_ARGS=(--session "${CLAUDE_CODE_SESSION_ID:-}" --review "$(node_path "$FINAL_J
 CLAIM_SRC="$(node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const p=a.review&&typeof a.review.artifact_path==="string"?a.review.artifact_path:"";if(p&&fs.existsSync(p))process.stdout.write(p);' "$(node_path "$FINAL_JSON")" 2>/dev/null)"
 [[ -n "$CLAIM_SRC" ]] && G0_ARGS+=(--claim "$CLAIM_SRC")
 for k in "${FINDING_KEYS[@]}"; do G0_ARGS+=(--finding-key "$k"); done
-G0="$(node "$(node_path "$SCRIPT_CHECKOUT_ROOT/bin/finding-filing-gate")" "${G0_ARGS[@]}" 2>/dev/null | sed -n 's/^g0: //p' | head -n 1)"
+G0_OUT="$(node "$(node_path "$SCRIPT_CHECKOUT_ROOT/bin/finding-filing-gate")" "${G0_ARGS[@]}" 2>/dev/null)"
+G0="$(sed -n 's/^g0: //p' <<< "$G0_OUT" | head -n 1)"
+UNJUDGED="no"
+[[ $'\n'"$G0_OUT"$'\n' == *$'\ntext: unjudged\n'* ]] && UNJUDGED="yes"
 case "$G0" in
     pass) ;;
-    defer) DEFER="yes" ;;
-    *) REASONS+=("G0") ;;
+    defer)
+        DEFER="yes"
+        [[ "$UNJUDGED" == "yes" && ${#FINDING_KEYS[@]} -gt 1 ]] && EXTRA="dialog: final-list-item"
+        ;;
+    *)
+        REASONS+=("G0")
+        [[ "$UNJUDGED" == "yes" ]] && EXTRA="text: unjudged"
+        ;;
 esac
 
 # G1 — the verdict itself changes existing issues rather than only adding one.

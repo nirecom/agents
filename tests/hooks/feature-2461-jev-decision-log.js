@@ -190,6 +190,7 @@ caseBegin("conversation-records", "hooks/lib/jev/conversation-point.js");
 for (const [point, direction, extra] of [
   ["continuation", "continue-on-stop", {}],
   ["askuser-answer", undefined, { questions: [{ question: "Pick one?", header: "Pick", multiSelect: false, options: [{ label: "A", description: "a" }, { label: "B", description: "b" }] }] }],
+  ["filing-instruction", undefined, { utterance: { text: "File it.", context: "Shall I file it?" }, finding: { title: "Alpha finding", summary: "One line." } }],
 ]) {
   test(`${point}: Scope-3 fields, judged_in from the caller, executor null`, () => {
     const sc = F.scene(ROOT, `conv-${point}`);
