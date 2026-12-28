@@ -684,3 +684,7 @@ Changes: #3118: `/clarify-intent` no longer offers companion issues that only sh
 ### FEATURE: PR #3371 (2026-12-28)
 Background: feat(#3337): shorten prompt files and review large diffs in file groups
 Changes: Prompt files (`rules/`, `skills/`, `agents/`) are about 28% shorter, so sessions and subagents read less text for the same instructions.;Code and test reviews no longer skip the files past `CODEX_REVIEW_MAX_DIFF_LINES`: a large change is split into groups, and the limit now applies to one group. A single file above the limit is reported as not reviewed.;`rules/prompt.md` now limits a prompt line to 200 characters and one step or condition, and plan and code reviews check changed prompt files against it.
+
+### FEATURE: PR #3375 (2026-12-29)
+Background: fix(#3329): record issue filing approval from what the user typed or chose
+Changes: Issue filing approval now survives messages from other sessions and background completion notices, and a written instruction to file an issue counts as approval.
