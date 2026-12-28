@@ -680,3 +680,7 @@ Changes: Glossary terms `detail`, `intent`, `outline`, `meta` and `sentinel` are
 ### FEATURE: PR #3366 (2026-12-28)
 Background: feat(#3118): bound the companion search and offer only related issues
 Changes: #3118: `/clarify-intent` no longer offers companion issues that only share a word with your issue. Each question shows at most 3 candidates and has its own option to take none of them.;#3118: When several PMs are assigned to the issues of a session, you are asked only once which PM to contact.;#1682: The companion search of `/clarify-intent` now stops within about 95 seconds at worst, and says so when it could not check everything instead of showing no result.
+
+### FEATURE: PR #3371 (2026-12-28)
+Background: feat(#3337): shorten prompt files and review large diffs in file groups
+Changes: Prompt files (`rules/`, `skills/`, `agents/`) are about 28% shorter, so sessions and subagents read less text for the same instructions.;Code and test reviews no longer skip the files past `CODEX_REVIEW_MAX_DIFF_LINES`: a large change is split into groups, and the limit now applies to one group. A single file above the limit is reported as not reviewed.;`rules/prompt.md` now limits a prompt line to 200 characters and one step or condition, and plan and code reviews check changed prompt files against it.
