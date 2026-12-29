@@ -7,6 +7,7 @@ const {
   BaselineError, READ_HINT, WRITE_HINT, readBaseline, readDroppedOrFail, clearPendingDropped, writeSent,
 } = require("../review-baseline/store");
 const { sentPath } = require("../review-baseline/records");
+const { resolveMergeBase } = require("../../../hooks/lib/branch-diff");
 const { detectIncomingSince } = require("../../../hooks/lib/merge-incoming");
 const { isReviewScopePath } = require("../../../hooks/workflow-gate/review-tests-evidence");
 
@@ -47,10 +48,13 @@ function indexEntries(wt) {
   return index;
 }
 
-// droppedToSend(wt, record, paths) -> the Dropped paths whose index version is not the recorded one.
+// droppedToSend(wt, record, paths) -> the Dropped paths whose index version is not the recorded one, and those neither
+// holds that are at the merge base: the record took them out, so the deletion was never reviewed.
 function droppedToSend(wt, record, paths) {
   const index = indexEntries(wt);
-  return paths.filter((p) => (index[p] ? index[p].oid : "-") !== (record.entries[p] || "-"));
+  const isGone = (p) => !index[p] && !record.entries[p];
+  const atBase = paths.some(isGone) ? new Set(zList(git(wt, ["ls-tree", "-r", "--name-only", "-z", resolveMergeBase(wt) || "HEAD"]))) : new Set();
+  return paths.filter((p) => (isGone(p) ? atBase.has(p) : (index[p] ? index[p].oid : "-") !== (record.entries[p] || "-")));
 }
 
 // clearRevertedDropped(sid, wt) — removes the pending Dropped record when every path in it is back at the

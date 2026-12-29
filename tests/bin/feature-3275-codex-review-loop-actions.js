@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/lib/codex-review-loop-actions.js, bin/codex-review-loop-next-action, bin/print-codex-review-loop-actions, skills/_shared/codex-review-loop.md, skills/_shared/codex-review-loop/exit-codes.md
-// Tags: TL2, codex-review-loop, directive-output, doc-sync, feature-3275, scope:issue-specific, pwsh-not-required
+// Tags: TL2, codex-review-loop, directive-output, doc-sync, feature-3275, issue-3373, scope:issue-specific, pwsh-not-required
 // #3275 commit 3: the codex review loop's exit -> action table becomes data, a CLI and a generated doc table.
 // The fixture (feature-3275-codex-review-loop-actions/*.md) is the expected Markdown, reworded by #3337.
 // Assumed API - print-codex-review-loop-actions: --markdown-table prints the Quick reference table
@@ -16,6 +16,8 @@ const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+const { launchesReviewer, briefFailure, groupedFallback } = require("./feature-3275-codex-review-loop-actions/fallback-cases");
+const { exits11And12, roundCap } = require("./feature-3275-codex-review-loop-actions/stop-cases");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const FIX = path.join(__dirname, "feature-3275-codex-review-loop-actions");
@@ -170,25 +172,14 @@ caseEnd();
 //        (ACTION=invoke, NEXT_SKILL=<stage>), planner stages re-delegate to PLANNER_AGENT.
 //   2 -> the loop stops (never invoke/done), no accept CLI; outline-plan confirms direction with
 //        AskUserQuestion (codex-review-loop.escalate) then /clarify-intent, no other stage does.
-//   3 -> not HALT; launches REVIEWER_AGENT with the reviewer model (resolver command or its value)
-//        and gives the stage wrapper's --fallback-brief run as a RUN= line.
+//   3 -> not HALT; gives the stage wrapper's --fallback-brief run as a RUN= line. The plan stages launch
+//        REVIEWER_AGENT with the reviewer model (resolver command or its value); the two grouped reviews
+//        (#3373) follow the NEXT: line of the brief instead.
 const REVIEW_ONLY = ["review-tests", "review-plan-security", "review-code-security"];
 const PLANNER = { "make-outline-plan": "outline-planner", "make-detail-plan": "detail-planner" };
-const REVIEWER = {
-  "make-outline-plan": "outline-reviewer",
-  "make-detail-plan": "detail-reviewer",
-  "review-tests": "test-reviewer",
-  "review-plan-security": "plan-security-reviewer",
-  "review-code-security": "security-scanner",
-};
 const field = (out, key) => (out.match(new RegExp(`^${key}=(.*)$`, "m")) || [])[1];
 const runLines = (out) => out.split("\n").filter((l) => l.startsWith("RUN="));
-const reviewerModel = () => {
-  const r = spawnSync(process.execPath, [path.join(ROOT, "bin", "resolve-role-model"), "--role", "reviewer"], {
-    cwd: NEUTRAL, encoding: "utf8", timeout: 30000,
-  });
-  return ((r.stdout || "").match(/^model=(\S+)/m) || [])[1];
-};
+const CTX = { ROOT, NEUTRAL, STAGES, HALT, next, field, runLines, controlDir, acceptSentinelHint };
 
 caseBegin("next-action-exit0-3-per-format", "bin/codex-review-loop-next-action");
 test("exit 0: no HALT, no ask; only review-tests fires WORKFLOW_REVIEW_TESTS_COMPLETE", () => {
@@ -223,19 +214,7 @@ test("exit 2: the loop stops with no accept CLI; only outline-plan asks and retu
     assert.strictEqual(out.includes("/clarify-intent"), outline, `${stage}: ${out}`);
   }
 });
-test("exit 3: REVIEWER_AGENT launch with the reviewer model, the --fallback-brief run as a RUN= line", () => {
-  const model = reviewerModel();
-  for (const stage of Object.keys(STAGES)) {
-    const out = next(stage, 3).out;
-    assert.doesNotMatch(out, /^ACTION=(blocked|abort|done)$/m, `${stage}: ${out}`);
-    assert.ok(out.includes(REVIEWER[stage]), `${stage} exit 3 names ${REVIEWER[stage]}: ${out}`);
-    const viaResolver = out.includes("resolve-role-model") && /--role reviewer([^-a-z]|$)/m.test(out);
-    const viaValue = Boolean(model) && new RegExp(`model[=:] ?\`?${model}([^-a-z0-9]|$)`, "m").test(out);
-    assert.ok(viaResolver || viaValue, `${stage} exit 3 passes the reviewer model: ${out}`);
-    const brief = runLines(out).filter((l) => l.includes(`skills/${stage}/scripts/`));
-    assert.ok(brief.some((l) => /--fallback-brief|run-fallback-review\.sh/.test(l)), `${stage} RUN= fallback: ${out}`);
-  }
-});
+launchesReviewer(CTX);
 caseEnd();
 
 caseBegin("next-action-exit10-review-tests-only", "bin/codex-review-loop-next-action");
@@ -253,33 +232,7 @@ caseEnd();
 // "record unreadable -> downstream reset" from "write failed -> remove the cause, rerun"; exit 12
 // (OVER_LIMIT) is a known row on every stage that does not fall back either.
 caseBegin("next-action-exit11-12-every-stage", "bin/lib/codex-review-loop-actions.js");
-test("exit 11: HALT without fallback, naming both the reset recovery and the rerun recovery", () => {
-  for (const stage of Object.keys(STAGES)) {
-    const r = next(stage, 11);
-    assert.strictEqual(r.rc, 0, `${stage} exit 11: rc ${r.rc} ${r.err}`);
-    assert.match(r.out, HALT, `${stage}: ${r.out}`);
-    assert.ok(!runLines(r.out).some((l) => /--fallback-brief|run-fallback-review\.sh/.test(l)), `${stage}: ${r.out}`);
-    assert.match(r.out, /reset/i, `${stage} exit 11 names the downstream reset: ${r.out}`);
-    assert.match(r.out, /re-?run/i, `${stage} exit 11 names the rerun: ${r.out}`);
-  }
-});
-test("exit 12: HALT with nothing to run, offering the accept sentinel of the stage's own step", () => {
-  const ACCEPT = {
-    "review-tests": ["review-tests-warnings", "review_tests"],
-    "review-code-security": ["review-residual", "review_security"],
-    "review-plan-security": ["review-residual", "detail"],
-    "make-outline-plan": ["review-residual", "outline"],
-    "make-detail-plan": ["review-residual", "detail"],
-  };
-  for (const stage of Object.keys(STAGES)) {
-    const r = next(stage, 12);
-    assert.strictEqual(r.rc, 0, `${stage} exit 12: rc ${r.rc} ${r.err}`);
-    assert.match(r.out, HALT, `${stage}: ${r.out}`);
-    assert.deepStrictEqual(runLines(r.out), [], `${stage}: ${r.out}`);
-    assert.ok(ACCEPT[stage], `${stage}: no expected accept sentinel in this table`);
-    assert.ok(r.out.includes(acceptSentinelHint(...ACCEPT[stage])), `${stage}: ${r.out}`);
-  }
-});
+exits11And12(CTX);
 caseEnd();
 
 caseBegin("next-action-exit6-accept-line", "bin/codex-review-loop-next-action");
@@ -317,73 +270,16 @@ caseEnd();
 
 // Round cap used up: post-round writes `round-cap` as line 1 of <format>-finalize-check.txt (exit 2 only).
 caseBegin("next-action-round-cap", "bin/lib/codex-review-loop-actions.js");
-const checkDir = (stage, body) => controlDir({ [`${STAGES[stage]}-finalize-check.txt`]: body });
-for (const stage of Object.keys(STAGES)) {
-  test(`exit 2 with round-cap: ${stage} stops with the dedicated hint`, () => {
-    const r = next(stage, 2, checkDir(stage, "round-cap\n"));
-    assert.strictEqual(r.rc, 0, r.err);
-    assert.strictEqual(field(r.out, "ACTION"), "stop", r.out);
-    assert.deepStrictEqual(runLines(r.out), [], r.out);
-    const hint = field(r.out, "NEXT_HINT");
-    assert.match(hint, /round cap/i);
-    assert.match(hint, /no reviewer|nothing (was|is) recorded/i);
-    assert.match(hint, /(do not|never)[^.]*re-?run/i);
-    assert.match(hint, /(do not|never)[^.]*WORKFLOW_RESET_FROM/i);
-    assert.ok(!r.out.includes("not finalized"), r.out);
-    assert.ok(!r.out.includes("accept-exit6-residual"), r.out);
-    const accept = acceptSentinelHint("review-tests-warnings", "review_tests");
-    assert.strictEqual(r.out.includes(accept), stage === "review-tests", r.out);
-    assert.strictEqual(r.out.includes("WARNINGS_ACCEPTED"), stage === "review-tests", r.out);
-    if (stage !== "make-outline-plan") {
-      assert.ok(!r.out.includes("codex-review-loop.escalate"), r.out);
-      assert.ok(!r.out.includes("/clarify-intent"), r.out);
-    }
-  });
-}
-test("round-cap leaves the other finalize-check values and exit 6 alone", () => {
-  for (const stage of Object.keys(STAGES)) {
-    const failed = next(stage, 2, checkDir(stage, "failed\nFINALIZE-STDERR-3275\n")).out;
-    assert.match(failed, HALT, `${stage}: ${failed}`);
-    assert.ok(failed.includes("not finalized"), `${stage}: ${failed}`);
-    assert.ok(!failed.includes("accept-exit6-residual"), `${stage}: ${failed}`);
-    assert.doesNotMatch(next(stage, 2, checkDir(stage, "ok\n")).out, /round cap/i, stage);
-    assert.doesNotMatch(next(stage, 6, checkDir(stage, "round-cap\n")).out, /round cap/i, stage);
-  }
-});
-for (const stage of ["review-plan-security", "review-code-security"]) {
-  test(`round-cap: ${stage} points at the SUMMARY lines, else at its RAW_FILE, and prints a kept summary`, () => {
-    const format = STAGES[stage];
-    const r = next(stage, 2, controlDir({
-      [`${format}-finalize-check.txt`]: "round-cap\n",
-      [`${format}-escalation-summary.txt`]: "CAP-SUMMARY-3275 C1\nCAP-SUMMARY-3275 C2\n",
-    }));
-    const hint = field(r.out, "NEXT_HINT");
-    assert.match(hint, /round cap/i);
-    assert.match(hint, /SUMMARY lines.*RAW_FILE/);
-    assert.ok(hint.includes(`<session-id>-${format}-codex-round-<N>-raw.md`), hint);
-    assert.match(r.out, /^SUMMARY: CAP-SUMMARY-3275 C1\nSUMMARY: CAP-SUMMARY-3275 C2$/m);
-    assert.doesNotMatch(next(stage, 2, checkDir(stage, "round-cap\n")).out, /^SUMMARY: /m);
-  });
-}
-test("round-cap: review-tests returns neither sentinel and no RUN-IN-MAIN line", () => {
-  const hint = field(next("review-tests", 2, checkDir("review-tests", "round-cap\n")).out, "NEXT_HINT");
-  assert.match(hint, /neither sentinel/i);
-  assert.match(hint, /no RUN-IN-MAIN line/i);
-});
+roundCap(CTX);
 caseEnd();
 
 caseBegin("next-action-exit3-brief-failure", "bin/lib/codex-review-loop-actions.js");
-for (const stage of Object.keys(STAGES)) {
-  test(`exit 3: ${stage} covers a non-zero exit of the brief step`, () => {
-    const hint = field(next(stage, 3).out, "NEXT_HINT");
-    const near = /(brief|RUN line|step 1)[^\n]{0,160}non-?zero(?!-size)|non-?zero(?!-size)[^\n]{0,160}(brief|RUN line|step 1)/i;
-    assert.match(hint, near);
-  });
-  test(`exit 3: ${stage} treats exit 1 of the brief run as a refusal, not a round`, () => {
-    const refusal = (field(next(stage, 3).out, "NEXT_HINT").match(/exit 1 of the brief run[^;]*/) || [""])[0];
-    for (const want of [/refusal/i, /HALT/, /no reviewer/i, /no sentinel/i]) assert.match(refusal, want);
-  });
-}
+briefFailure(CTX);
+caseEnd();
+
+// #3373: the two reviews that hand the fallback out in file groups, and the rounds that leave files unread.
+caseBegin("next-action-grouped-fallback", "bin/lib/codex-review-loop-actions.js");
+groupedFallback(CTX);
 caseEnd();
 
 caseBegin("skill-md-pointer", "bin/codex-review-loop-next-action");

@@ -12,21 +12,26 @@ PP_SNAPSHOT_FILES=()
 
 # fallback_brief — the round the next fallback ADVANCE will parse, (round >= 2) the prior the
 # reviewer may speak about, and FALLBACK_INPUT (the diff-only input once a version is recorded,
-# #2929). Exits 0, 1 on an unreadable reentry state, 11 on an unusable baseline, else 4.
+# #2929). A grouped review holds the prior in its group inputs instead (#3373).
+# Exits 0, 1 on an unreadable reentry state, 2 when no fallback round is left, 11 on an unusable baseline, else 4.
 # FALLBACK_ROUND names the report form: an extra delta takes the round 1 form, as path_ledger_pass reads it.
 fallback_brief() {
   local next form
   next="$(prestaged_next_round)" || exit $?
   form="$next"
-  if [[ "$INPUT_KIND" == "path" ]] && _bl_repo_given; then
+  if _bl_repo_given && { [[ "$INPUT_KIND" == "path" ]] || fbc_grouped; }; then
     _bl_read_scope
-    [[ "$BL_SCOPE" == "extra-delta" ]] && form=1
+    [[ "$INPUT_KIND" == "path" && "$BL_SCOPE" == "extra-delta" ]] && form=1
+    if fbc_grouped && [[ "$BL_SCOPE" == "extra-exhausted" ]]; then
+      echo "run-codex-review-loop: round cap reached (the extra delta review is spent), so no fallback review can start; accept the residual through the step's accept exit" >&2
+      exit 2
+    fi
   fi
   printf 'FALLBACK_ROUND=%s\n' "$form"
-  if [[ -f "$LEDGER" && "$form" == "$next" ]]; then
+  if [[ -f "$LEDGER" && "$form" == "$next" ]] && ! fbc_grouped; then
     ledger_cli render-prior || exit 4
   fi
-  bl_fallback_input
+  bl_fallback_input "$next" "$form"
   exit 0
 }
 
@@ -37,6 +42,13 @@ _pp_stage_name() {
     detail-plan) printf 'detail' ;;
     *) printf '%s' "$FORMAT" ;;
   esac
+}
+
+pp_keep_raw() {
+  local raw stage
+  stage="$(_pp_stage_name)"
+  raw="$PLANS_DIR/$SID-${stage}-fallback-raw.md"
+  [[ "$PRESTAGED_REPORT" -ef "$raw" ]] || cp -f "$PRESTAGED_REPORT" "$raw" || die "cannot keep the fallback raw at: $raw"
 }
 
 # pp_round_snapshot — copy every control file this round may rewrite (the one list, SSOT);
@@ -105,7 +117,7 @@ pp_round_settle() {
 # run_prestaged_path_pass — one path-kind CC-fallback round (S1-3 a-j). Steps a-c persist
 # nothing; any failure after the snapshot is undone by the EXIT trap (pp_round_restore).
 run_prestaged_path_pass() {
-  local next raw stage
+  local next coverage
   # Held until the EXIT trap (release_round_lock), so the snapshot, the round and its undo or
   # settle never interleave with another run (#2478 C2).
   acquire_round_lock
@@ -113,6 +125,10 @@ run_prestaged_path_pass() {
   ROUND="$next"
   bl_derive_scope
   round_cap_precheck
+  if fbc_grouped; then
+    fbc_load_settled
+    fbc_check_round
+  fi
   bl_build_input
 
   pp_round_snapshot
@@ -127,23 +143,26 @@ run_prestaged_path_pass() {
 
   TMP_OUT=$(mktemp) || die "mktemp failed"
   rk_load_prestaged
-  stage="$(_pp_stage_name)"
-  raw="$PLANS_DIR/$SID-${stage}-fallback-raw.md"
-  if [[ ! "$PRESTAGED_REPORT" -ef "$raw" ]]; then
-    cp -f "$PRESTAGED_REPORT" "$raw" || die "cannot keep the fallback raw at: $raw"
-  fi
+  pp_keep_raw
   if ! bash "$CRL_LIB/detect-input-error.sh" "$TMP_OUT"; then
     echo "run-codex-review-loop: the fallback report carries INPUT_ERROR (or is unreadable); the round is not counted" >&2
     exit 4
   fi
   # shellcheck disable=SC2034  # read by path_verdict (path-parse.sh)
   HEADER=""
-  PATH_VERDICT_FAIL_RC=4 path_verdict
+  coverage="$(fbc_exec)"
+  VERDICT=""
+  [[ "$coverage" == "ABSENT" ]] || PATH_VERDICT_FAIL_RC=4 path_verdict
 
   FINAL_EXIT=0
   # shellcheck disable=SC2034  # overwritten and read by path_ledger_pass / vs_emit
   HIGH_N=0 MED_N=0 LOW_N=0
-  if [[ "$VERDICT" =~ ^APPROVED($|[[:space:]]) ]]; then
+  if [[ "$coverage" != "COMPLETE" || "$FBC_WAS_DROPPED" == 1 ]] && ! path_has_findings && ! path_ledger_has_rows; then
+    # Nothing to fold: a header-only ledger must not appear, so the verdict is judged with no open concern.
+    dispatch_prestaged_verdict
+    # shellcheck disable=SC2034  # read by round-counter.sh (srn_commits, _srn_rollback)
+    REDUCE_COMMITTED=true
+  elif [[ "$coverage" == "COMPLETE" && "$VERDICT" =~ ^APPROVED($|[[:space:]]) ]]; then
     close_ledger_on_approve
     # shellcheck disable=SC2034  # read by round-counter.sh (srn_commits, _srn_rollback)
     REDUCE_COMMITTED=true

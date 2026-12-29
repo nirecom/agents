@@ -130,6 +130,55 @@ parse_round2_cnref() {
   printf '%s' "$RETAINED_CONTENT" > "$TMP_OUT"
 }
 
+# path_has_findings — whether $TMP_OUT's block holds a numbered finding or a C<N> answer.
+path_has_findings() {
+  awk '
+    /^<!-- *begin-codex-output/ { inblock=1; next }
+    /^<!-- *end-codex-output/ { inblock=0; next }
+    inblock && /^(C?[0-9]+\. \[|C[0-9]+:)/ { found=1; exit }
+    END { exit !found }
+  ' "$TMP_OUT"
+}
+
+path_ledger_has_rows() { [[ -f "$LEDGER" ]] && grep -qE '^C[0-9]+\|' "$LEDGER"; }
+
+# parse_first_reviews — round 2+ of a fallback review whose report also raises findings on files reviewed for the first
+# time (#3373 Step 11): an unresolved C<N> is restated with its ledger text, a new finding keeps the free number the
+# merge gave it. Sets PARSER=numbered.
+parse_first_reviews() {
+  local line id sev state text reason inblock=0
+  local validator="${_PATH_PARSE_SCRIPT_CHECKOUT_ROOT}/bin/validate-hook-scope-concern"
+  local -A rows=()
+  if [[ -f "$LEDGER" ]]; then
+    while IFS='|' read -r id sev state _ _ _ _ _ _ _ text; do
+      [[ "$id" =~ ^C[0-9]+$ ]] && rows["$id"]="[$sev] $text"
+    done < "$LEDGER"
+  fi
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^\<!--[[:space:]]*(begin|end)-codex-output ]]; then
+      inblock=0
+      [[ "${BASH_REMATCH[1]}" == begin ]] && inblock=1
+    elif (( inblock == 0 )); then
+      continue
+    elif [[ "$line" =~ ^(C[0-9]+):[[:space:]]*(.*)$ ]]; then
+      id="${BASH_REMATCH[1]}"
+      if [[ ! "${BASH_REMATCH[2]}" =~ ^resolved($|[[:space:]]) && -v rows["$id"] ]]; then
+        printf '%s. %s\n' "${id#C}" "${rows[$id]}" >> "$DELTA_SRC"
+      fi
+    elif [[ "$line" =~ ^[0-9]+\.[[:space:]]\[(HIGH|MEDIUM|LOW)\][[:space:]](.+)$ ]]; then
+      if [[ -x "$validator" ]] && ! reason="$("$validator" "${BASH_REMATCH[2]}" 2>&1)"; then
+        echo "run-codex-review-loop: auto-rejected concern (${line%%.*}): $reason" >&2
+        continue
+      fi
+      printf '%s\n' "$line" >> "$DELTA_SRC"
+    elif [[ "$line" =~ ^[0-9]+\.[[:space:]] ]]; then
+      echo "run-codex-review-loop: severity format violation in concern: $line" >&2
+      exit 4
+    fi
+  done < "$TMP_OUT"
+  PARSER="numbered"
+}
+
 # path_build_args — populate the global ARGS array for review-plan-codex: the
 # draft (--input), the loop budget flags, the ledger whenever one exists, and every
 # context file. The ref-kind sibling is rk_build_args. Caller globals: ARGS

@@ -17,8 +17,10 @@ _plp_restate_open() {
 # path_ledger_pass <producer> — parse the round's concerns from $TMP_OUT, stage them under
 # <producer>, reduce, and dispatch the verdict into FINAL_EXIT. `exit` ends the process.
 path_ledger_pass() {
-  local producer="$1" admit_new=0 exec_label=PERFORMED
-  [[ "$INPUT_KIND" == "path" && "${BL_ROW_SCOPE:-}" == "extra-delta" ]] && admit_new=1
+  local producer="$1" is_extra=0 admit_new=0 exec_label=PERFORMED is_partial=0
+  [[ "$INPUT_KIND" == "path" && "${BL_ROW_SCOPE:-}" == "extra-delta" ]] && is_extra=1
+  (( is_extra == 1 || FBC_FIRST_REVIEWS == 1 )) && admit_new=1
+  [[ -n "$FBC_SETTLED" && "$(fbc_exec)" != "COMPLETE" ]] && is_partial=1
   # Checked before the reduce commits the round: a missing verdict engine halts while
   # REDUCE_COMMITTED is still false, so the counter rolls back instead of leaving a record gap.
   require_verdict_bin
@@ -29,18 +31,26 @@ path_ledger_pass() {
   if [[ "$INPUT_KIND" == "path" ]]; then
     # A record-derived round >= 2 with no ledger (legacy rows, #3143 S10) leaves the reviewer's
     # C<N> references nothing to name: escalate rather than judge (an explicit round was refused).
-    if [[ "$ROUND" != "1" && ! -f "$LEDGER" ]] && (( admit_new == 0 )); then
+    if [[ "$ROUND" != "1" && ! -f "$LEDGER" ]] && (( is_extra == 0 && FBC_WAS_DROPPED == 0 )); then
       # shellcheck disable=SC2034  # printed by vs_emit
       VS_DIAG="run-codex-review-loop: round ${ROUND} has no concern ledger to carry; escalating"
       vs_emit 2
     fi
     # Under TRUNCATED the reduce keeps an open row the reviewer did not name, and marks it stale (#3337).
     if grep -q '^## Codex Review Scope: TRUNCATED' "$TMP_OUT"; then exec_label=TRUNCATED; fi
-    if (( admit_new == 1 )); then
+    if (( is_partial == 1 )); then exec_label="$(fbc_exec)"; fi
+    if (( is_partial == 1 )) && ! path_has_findings; then
+      if (( ROUND == 1 || is_extra == 1 )); then
+        ledger_cli begin-round --round 1 >/dev/null || die "the next concern cycle could not be started on: $LEDGER"
+      fi
+      PARSER="numbered"
+    elif (( is_extra == 1 )); then
       parse_round1_numbered
-      [[ "$exec_label" == TRUNCATED ]] || _plp_restate_open || die "cannot restate the open concerns of: $LEDGER"
+      [[ "$exec_label" != PERFORMED ]] || _plp_restate_open || die "cannot restate the open concerns of: $LEDGER"
     elif [[ "$ROUND" == "1" ]]; then
       parse_round1_numbered
+    elif (( admit_new == 1 )); then
+      parse_first_reviews
     else
       parse_round2_cnref
     fi
@@ -75,7 +85,8 @@ path_ledger_pass() {
     exit 4
   fi
 
-  if [[ -f "$LEDGER" ]] && ! grep -qE '^C[0-9]+\|' "$LEDGER"; then
+  # A settled round 2+ may lose every finding to the auto-reject; its tally must then say so.
+  if ! path_ledger_has_rows && { [[ -z "$FBC_SETTLED" || "$ROUND" == "1" ]] || [[ "$TALLY" =~ open_[a-z]+=[1-9] ]]; }; then
     echo "run-codex-review-loop: ledger exists but contains no valid concern entries after reduce (round ${ROUND}); refusing to judge from a header-only ledger" >&2
     exit 4
   fi
@@ -97,5 +108,5 @@ path_ledger_pass() {
   [[ "$MED_N"  =~ ^[0-9]+$ ]] || MED_N=0
   [[ "$LOW_N"  =~ ^[0-9]+$ ]] || LOW_N=0
 
-  dispatch_codex_verdict
+  if (( is_partial == 1 )); then dispatch_prestaged_verdict; else dispatch_codex_verdict; fi
 }

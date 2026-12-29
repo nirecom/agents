@@ -42,7 +42,9 @@ function declaredUnread(answer) {
   return Array.from(String(answer || "").matchAll(/^UNREVIEWED: (.+?)[ \t]*\r?$/gm), (m) => m[1]);
 }
 
-function unreadTargets({ cwd, sent, readLog, declared }) {
+// unreadTargets({..., paths}) — paths defaults to the targets the reviewer opens itself; a deleted one ("-") is still
+// the version sent while the index does not hold it.
+function unreadTargets({ cwd, sent, readLog, declared, paths = sent.must_read }) {
   const proofs = readLog === null ? null : readProofs(readLog);
   const edited = new Set(zList(git(cwd, ["diff", "--name-only", "-z"])));
   const index = new Map();
@@ -52,13 +54,15 @@ function unreadTargets({ cwd, sent, readLog, declared }) {
   }
   const root = resolveRoot(cwd);
   const wasRead = (p) => {
-    if (declared.has(p) || index.get(p) !== sent.entries[p]) return false;
+    if (declared.has(p)) return false;
+    if (sent.entries[p] === "-") return !index.has(p);
+    if (index.get(p) !== sent.entries[p]) return false;
     if (proofs !== null) return proofs.has(p) && proofs.get(p).has(sent.entries[p]);
     if (edited.has(p)) return false;
     const target = statTarget(root, p);
     return target.status === "ok" && readTarget(target).status === "ok";
   };
-  return sent.must_read.filter((p) => !wasRead(p));
+  return paths.filter((p) => !wasRead(p));
 }
 
 // treeWithout(cwd, tree, paths) — tree minus paths: a path left in it would count as reviewed.
@@ -76,6 +80,13 @@ function treeWithout(cwd, tree, paths) {
   });
 }
 
+// withDropped(cwd, sent, paths) — a copy of the sent record with paths dropped and out of base_tree.
+function withDropped(cwd, sent, paths) {
+  const dropped = Array.from(new Set(sent.dropped.concat(paths)));
+  const cut = Boolean(sent.base_tree) && dropped.length > 0;
+  return { ...sent, dropped, base_tree: cut ? treeWithout(cwd, sent.base_tree, dropped) : sent.base_tree };
+}
+
 // reconcileServed({cwd, sent, readLog, answer}) -> a copy of the sent record with the unread targets and every
 // sent path declared UNREVIEWED (a delta's shown diff included) added to dropped, and every dropped path taken
 // out of base_tree. Throws BaselineError.
@@ -88,9 +99,7 @@ function reconcileServed({ cwd, sent, readLog, answer }) {
     if (!known.has(p) && !isSent(p)) process.stderr.write(`review-baseline: UNREVIEWED names a path this round did not list: ${p}\n`);
   }
   const unread = (mustRead.length ? unreadTargets({ cwd, sent, readLog, declared }) : []).concat([...declared].filter(isSent));
-  const dropped = Array.from(new Set(sent.dropped.concat(unread)));
-  const cut = Boolean(sent.base_tree) && dropped.length > 0;
-  return { ...sent, dropped, base_tree: cut ? treeWithout(cwd, sent.base_tree, dropped) : sent.base_tree };
+  return withDropped(cwd, sent, unread);
 }
 
-module.exports = { reconcileServed };
+module.exports = { reconcileServed, unreadTargets, declaredUnread, withDropped };

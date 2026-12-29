@@ -24,7 +24,8 @@ review round actually saw, so the next round sends only what changed since then.
   withheld from a test review, sent and not confirmed as read ([review-groups.md](review-groups.md)),
   or changed in a round that ended without a review of the change (a refused extra delta, a fallback
   scanner that did not cover it). It is `pending` until accepted; an accept
-  stamps `accepted_at`, and `over_limit` marks an input that no re-run can send.
+  stamps `accepted_at`, and `over_limit` marks an input that no re-run can send. A round sets the mark
+  when every path it leaves Dropped is one that cannot be sent.
 
 A record older than the session's latest downstream reset (`workflow-init-downstream-reset`) reads
 as absent, so a reset discards it even when the ref was not cleaned. `clear` deletes the session's
@@ -70,36 +71,45 @@ lists the targets, in a full and in a delta review (`skills/_shared/test-review-
 the sent record holds the base version of each target, from which the diffs are built. How codex gets
 the diffs of a test or code review: [review-groups.md](review-groups.md).
 
-The CC fallback receives its input through `FALLBACK_INPUT=<path>`. For a test-review delta that is the
-same list with the diffs put in. For security-code the brief has `bin/review-code-codex --input-out`
-build it with the codex round's own arguments, so the exclusions, the order and the line budget for one
-file are the same; the file names the dropped paths. For security-code and the plan formats the brief
-also writes the sent record, in a full review too, so the fallback verdict records the version the
-input showed, not the version at report time. A report passed without a brief is therefore exit 11.
+The CC fallback receives its input through `FALLBACK_INPUT=<path>`: one for a plan format, and one per
+file group for security-code and test-review ([review-groups.md](review-groups.md#the-claude-fallback)).
+For security-code and the plan formats the brief also writes the sent record, in a full review too, so
+the fallback verdict records the version the input showed, not the version at report time.
 
-A round that commits must have that sent record; without one it is exit 11 and names the missing
-step. Two cases keep a stale record out: a security-code codex round deletes a leftover one before
-it starts, and one older than the latest downstream reset reads as absent. A fallback input that leaves
-out an oversize file makes the round PARTIAL, as it does for codex.
+A grouped fallback report enters the loop only with the run that a brief started and the settle CLI
+finished; without it the loop ends with exit 4 and asks for a new brief. Any other round that commits
+must have the sent record; without one it is exit 11 and names the missing step. Two cases keep a stale
+record out: a security-code codex round deletes a leftover one before it starts, and one older than the
+latest downstream reset reads as absent.
 
-When codex cannot run and the scanner alone carries a security-code round, "no findings" is an
-approval only if the scanner saw the change. Two rounds therefore never approve: one whose scanner
-did not run (`--prestaged-exec ABSENT`), in any scope, and one whose scanner covered only a part of
-an extra delta, which has no next round for the rest. Such a round is counted but records no
-version, leaves every changed path Dropped, and exits 2 even in round 1 unless its open concerns
-already ask for a revision. A scanner that joins a round codex has reviewed does not change this
-way, since codex saw the input.
+After a grouped fallback round only the files its settled result names as reviewed enter the recorded
+version; the others become Dropped. A round nobody reviewed (ABSENT) records no version and leaves
+every path its inputs showed Dropped. Merged-in paths, which no input showed, are never among them.
 
 ### Incomplete reviews
 
-A reviewer round is PARTIAL when its report has a `TRUNCATED` or `BASE-<STATE>` scope line. At the round
+A codex round is PARTIAL when its report has a `TRUNCATED` or `BASE-<STATE>` scope line. At the round
 cap, open MEDIUM concerns are normally accepted and the round approves. A PARTIAL round does not get
 that: it ends with exit 2 and leaves the ledger open, because nobody can tell what the unread files would
 have added. An open LOW of an earlier round that the PARTIAL round did not report again (stale) is not
 closed either: the round ends with exit 1, or exit 2 at the cap. In every other case, a PARTIAL round
 without open concerns included, the ordinary verdict stands, and the unread files are held by the
-Dropped record. A fallback report keeps the ordinary
-verdict too.
+Dropped record.
+
+A fallback round gets its level from the settled result, or from `--prestaged-exec` when its input has
+no groups. One rule (`bin/lib/codex-review-loop/fallback-coverage.sh`) gives the verdict:
+
+| Level | Open concern | Round left | Last round (cap or extra delta) |
+|---|---|---|---|
+| COMPLETE | any | the ordinary verdict | the ordinary verdict |
+| PARTIAL | yes, a LOW included | exit 1 | exit 2, or 6 for a HIGH |
+| PARTIAL | none | exit 0 | exit 0 |
+| ABSENT | any | exit 1 | exit 2, or 6 for a HIGH |
+
+Only an exit 0 closes the ledger, so an approval of a part never closes a concern of the rest (#2777).
+A PARTIAL round without a concern may approve because the Dropped record still holds the commit.
+A scanner that joins a round codex has reviewed follows the PARTIAL rows even when it is ABSENT, since
+codex saw the input.
 
 ## Dropped paths
 
@@ -150,7 +160,7 @@ are recorded as Dropped. The exit applicability judge and the commit gate read t
 
 - `bin/run-codex-review-loop` (`bin/lib/codex-review-loop/baseline-pass.sh`) — scope, render, record.
 - `bin/review-code-codex` — the ref-kind input: paths changed since the recorded tree; with
-  `--input-out` it writes that input to a file for the fallback and starts no codex.
+  `--group-inputs-out` it writes the file groups and their diffs for the fallback and starts no codex.
 - `bin/assemble-test-review-input.js` — the review_tests input.
 - `bin/lib/concern-ledger/confirm-fixed.sh` — `confirm-target`: the confirm target is the change
   since the reviewed version when one is recorded; a read failure stops it (no fall-back to the full

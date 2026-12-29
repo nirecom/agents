@@ -56,6 +56,7 @@
     { "kind": "test-review-fallback-raw", "source": "test-review-fallback-raw\\.md", "retention": "non-plan" },
     { "kind": "security-code-fallback-raw", "source": "security-code-fallback-raw\\.md", "retention": "non-plan", "note": "The security-scanner reply, saved by review-code-security RCS-2 (#1301)." },
     { "kind": "plan-fallback-raw", "source": "(?:outline|detail|security-plan)-fallback-raw\\.md", "retention": "non-plan", "note": "The plan stages' CC-fallback report, kept by bin/run-codex-review-loop (#2478)." },
+    { "kind": "fallback-group-report", "source": "(?:test-review|security-code)-fallback-g[0-9]+-a[0-9]+-[0-9a-f]+\\.md", "retention": "non-plan", "note": "One reviewer reply of a grouped CC fallback, read by bin/settle-fallback-review (#3373)." },
     { "kind": "concerns-log", "source": "(?:%STAGE%-)?concerns-log\\.md", "retention": "non-plan" },
     { "kind": "codex-round-raw", "source": "(?:%STAGE%-)?codex-round-[0-9]+-raw\\.md", "retention": "non-plan" },
     { "kind": "debug-log", "source": "%STAGE%-debug\\.log", "retention": "non-plan" },

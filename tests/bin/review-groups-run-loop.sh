@@ -26,16 +26,19 @@ cd "$CXF_REPO" || exit 1
 . "$AGENTS_ROOT/tests/lib/codex-reviewer-fixture/loop.sh"
 # shellcheck source=tests/bin/review-groups-run/_lib.sh
 . "$AGENTS_ROOT/tests/bin/review-groups-run/_lib.sh"
+# shellcheck source=tests/lib/fallback-settle.sh
+. "$AGENTS_ROOT/tests/lib/fallback-settle.sh"
 
 export CODEX_REVIEW_MAX_DIFF_LINES=40
 REPORT="$CXF_TMP/scan.md"
 printf '# Security Scan Report\n\n## Concern Delta\n(none)\n' > "$REPORT"
-# fallback_settles <label> <sid> — the prestaged report takes the round codex could not review.
+# fallback_settles <label> <sid> — the settled report of every group takes the round codex could not review.
 fallback_settles() {
     cxf_loop security-code "$2" --fallback-brief
     ck "$1: the fallback gets its input" 0 "$L_RC"
-    ck_has "$1: as one file" "FALLBACK_INPUT=" "$L_OUT"
-    cxf_loop security-code "$2" --prestaged-report "$REPORT" --prestaged-producer security-scanner --prestaged-exec PERFORMED
+    ck "$1: one input per group" 3 "$(printf '%s\n' "$L_OUT" | grep -c '^FALLBACK_INPUT=')"
+    fbs_settle "$AGENTS_ROOT" security-code "$L_OUT" "$REPORT"
+    cxf_loop security-code "$2" --prestaged-report "$FBS_REPORT" --prestaged-producer security-scanner --prestaged-exec PERFORMED
     ck "$1: the prestaged report settles the round" 0 "$L_RC"
 }
 

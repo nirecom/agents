@@ -154,23 +154,32 @@ function readInputFile(o, flag) {
   }
 }
 
-// record --from-sent [--read-log <file>] [--answer <file>] — the read record of the MCP server and the
-// reviewer's final answer. With either, a test-review target not read is Dropped and printed as
-// unreviewed=<path>; without them the round is recorded as sent.
+// readSettled(o) — the settled.json of a grouped fallback review (--settled), or null (#3373).
+function readSettled(o) {
+  const file = readInputFile(o, "settled");
+  return file && JSON.parse(file.text);
+}
+
+const unreviewedLines = (paths, unsendable = []) => paths.map((p) => `${unsendable.includes(p) ? "unsendable" : "unreviewed"}=${p}`);
+
+// record --from-sent [--read-log <file>] [--answer <file>] | --settled <file> — the read record of the MCP server and
+// the reviewer's final answer. With either, a test-review target not read is Dropped and printed as
+// unreviewed=<path>; --settled brings the unreviewed files already decided; without them the round is recorded as sent.
 function recordFromSent(o) {
   const log = readInputFile(o, "read-log");
   const answer = readInputFile(o, "answer");
+  const settled = readSettled(o);
   const built = readSentOrFail(o.session, o.format);
   if (!built) return "recorded=0";
-  const settles = o.format === "test-review" && (log || answer);
-  const sent = settles
-    ? require("./served").reconcileServed({ cwd: cwdOf(o), sent: built, readLog: log ? log.file : null, answer: answer ? answer.text : "" })
-    : built;
-  const meta = { round: o.round ? Number(o.round) : null, scope: o.scope || null, run: o["run-id"] || null };
+  const settles = Boolean(settled) || (o.format === "test-review" && Boolean(log || answer));
+  let sent = built;
+  if (settled) sent = require("./served").withDropped(cwdOf(o), built, settled.dropped);
+  else if (settles) sent = require("./served").reconcileServed({ cwd: cwdOf(o), sent: built, readLog: log ? log.file : null, answer: answer ? answer.text : "" });
+  const unsendable = settled ? settled.unsendable : [];
+  const meta = { round: o.round ? Number(o.round) : null, scope: o.scope || null, run: o["run-id"] || null, unsendable };
   const commit = store.recordBaseline({ sid: o.session, format: o.format, cwd: cwdOf(o), sent, meta });
   try { clearSent(o); } catch (e) { throw store.afterRecordFail("the sent record could not be removed", e); }
-  const unread = settles ? sent.dropped.map((p) => `unreviewed=${p}`) : [];
-  return ["recorded=1", `commit=${commit}`, ...unread].join("\n");
+  return ["recorded=1", `commit=${commit}`, ...(settles ? unreviewedLines(sent.dropped, unsendable) : [])].join("\n");
 }
 
 // must-read-show [--targets-out <file>] — must_read=<path> for each target this round's input lists for the reviewer
@@ -183,21 +192,6 @@ function mustReadShow(o) {
     fs.writeFileSync(path.resolve(toWindowsPath(o["targets-out"])), `${JSON.stringify(targets, null, 2)}\n`);
   }
   return paths.map((p) => `must_read=${p}`).join("\n");
-}
-
-// render-test-targets --draft <file> --out <file> — the test-review input for a reviewer without the file server:
-// a delta's listed targets are replaced by their diffs, a full review's input is copied.
-function renderTestTargets(o) {
-  if (!o.draft || !o.out) throw Object.assign(new Error("--draft and --out are required"), { usage: true });
-  const { text } = readInputFile(o, "draft");
-  const sent = readSentOrFail(o.session, o.format);
-  const { diffTargets } = require("../test-review-input/delta-render");
-  const { withDiffs } = require("../test-review-input/path-list");
-  const shown = sent && sent.scope === "delta"
-    ? withDiffs(text, diffTargets(cwdOf(o), sent.must_read || [], sent.bases || {}, sent.entries))
-    : text;
-  fs.writeFileSync(path.resolve(toWindowsPath(o.out)), shown);
-  return `fallback_input=${o.out}`;
 }
 
 function show(o) {
@@ -230,12 +224,14 @@ function droppedShow(o) {
   return lines.join("\n");
 }
 
-// dropped-write --paths <a,b> | --changed — add the named paths, or every path that differs from the recorded
-// version, to the pending Dropped record. Code without a recorded version counts from the merge base, the range
-// of a full review (worktree-entries.sh resolves an empty tree to it).
+// dropped-write --paths <a,b> | --settled <file> | --changed — add the named paths, or every path that differs from the
+// recorded version, to the pending Dropped record. Code without a recorded version counts from the merge base, the
+// range of a full review (worktree-entries.sh resolves an empty tree to it).
 function droppedWrite(o) {
+  const settled = readSettled(o);
   let paths;
-  if (o.changed) {
+  if (settled) paths = settled.dropped;
+  else if (o.changed) {
     const fromBase = !o.draft && o.format !== "test-review" ? { tree: "", head: "" } : null;
     const record = store.readBaseline({ sid: o.session, format: o.format, cwd: cwdOf(o) }) || fromBase;
     if (!record) throw new BaselineError("read", `review-baseline: no recorded version to compare with; ${store.READ_HINT}`);
@@ -249,10 +245,12 @@ function droppedWrite(o) {
   if (paths.length) {
     store.writeDropped(o.session, o.format, {
       paths: carried.concat(paths), round: o.round ? Number(o.round) : null, scope: o.scope || null,
-      over_limit: o["over-limit"] === true || Boolean(carried.length && prior.record.over_limit),
+      over_limit: settled
+        ? carried.concat(paths).every((p) => settled.unsendable.includes(p))
+        : o["over-limit"] === true || Boolean(carried.length && prior.record.over_limit),
     });
   }
-  return `dropped=${paths.length}`;
+  return [`dropped=${paths.length}`, ...(settled ? unreviewedLines(paths, settled.unsendable) : [])].join("\n");
 }
 
 // dropped-clear [--keep-changed] — with the flag a record whose path still differs from the version stays (kept=1).
@@ -269,7 +267,6 @@ module.exports = {
   probe: (o) => { store.probe({ sid: o.session, format: o.format, cwd: cwdOf(o) }); return ""; },
   record: recordFromSent,
   "must-read-show": mustReadShow,
-  "render-test-targets": renderTestTargets,
   show,
   scope,
   "render-plan-delta": renderPlan,

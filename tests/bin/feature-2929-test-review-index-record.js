@@ -205,3 +205,15 @@ test("a session id that climbs out of the state directory neither deletes nor ov
   assert.strictEqual(fs.readFileSync(victim, "utf8"), "keep");
 });
 caseEnd();
+
+caseBegin("dropped-deletion-is-sent-again", "bin/lib/test-review-input/index-record.js");
+test("#3373: a Dropped deletion of a test that main holds is sent although no version records it", () => {
+  const { droppedToSend } = require(path.join(LIB, "test-review-input", "index-record.js"));
+  const fx = fixture({ "tests/old.sh": "old\n" });
+  fx.git("checkout", "-q", "-b", "feature");
+  fx.git("rm", "-q", "tests/old.sh");
+  assert.deepStrictEqual(droppedToSend(fx.repo, { entries: {} }, ["tests/old.sh"]), ["tests/old.sh"]);
+  // A test created and deleted within the session leaves nothing to review.
+  assert.deepStrictEqual(droppedToSend(fx.repo, { entries: {} }, ["tests/never-on-main.sh"]), []);
+});
+caseEnd();

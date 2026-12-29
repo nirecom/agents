@@ -17,6 +17,8 @@ fi
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/codex-loop-fixture.sh"
 # shellcheck source=tests/lib/script-checkout-fixture.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
+# shellcheck source=tests/lib/fallback-settle.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/fallback-settle.sh"
 PASS=0; FAIL=0; SKIP=0
 
 FX_TMP="$(make_tmp)"
@@ -69,11 +71,11 @@ STUB
 chmod +x "$ROOT/bin/review-plan-codex"
 
 # review-code-codex: $FX_SC_BODY (a Concern Delta file) when set, else one open HIGH.
-# --input-out (the fallback input, no codex) stays the real builder.
+# --group-inputs-out (the fallback inputs, no codex) and the --input-out it replaces stay the real builder.
 mv "$ROOT/bin/review-code-codex" "$ROOT/bin/review-code-codex.real"
 cat > "$ROOT/bin/review-code-codex" <<'STUB'
 #!/usr/bin/env bash
-case " $* " in *" --input-out "*) exec bash "$(dirname "${BASH_SOURCE[0]}")/review-code-codex.real" "$@" ;; esac
+case " $* " in *" --input-out "* | *" --group-inputs-out "*) exec bash "$(dirname "${BASH_SOURCE[0]}")/review-code-codex.real" "$@" ;; esac
 [[ -n "${FX_ROUND_LOG:-}" ]] && printf 'security-code codex\n' >> "$FX_ROUND_LOG"
 [[ -n "${FX_MID:-}" ]] && bash -c "$FX_MID"
 printf '## Codex Review: %s\n\n' "${FX_HEADER:-PERFORMED}"
@@ -192,6 +194,7 @@ author_edit() { printf '# revision %s\n' "$((AE_SEQ = ${AE_SEQ:-0} + 1))" >> "${
 scanner_brief() {
     loop "$1" security-code --fallback-brief --cap 2
     [ "$L_RC" = 0 ] || fail "scanner_brief $1: exit $L_RC — $L_ERR"
+    SB_SID="$1" SB_OUT="$L_OUT"
 }
 
 # rt_input <sid> — RT-2 of /review-tests: the assembler writes the review input and records the version sent.
@@ -209,10 +212,15 @@ over_limit_assemble() {
 }
 # targets_of <file> — "<path> <base> <blob>" of each entry of a --targets file.
 targets_of() { node -e 'for (const t of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) console.log(t.path, t.base, t.blob);' "$(np "$1")" 2>/dev/null | tr -d '\r'; }
-# prestaged <sid> <report> [args...] —a security-scanner fallback pass of security-code.
+# prestaged <sid> <report> [args...] — a security-scanner fallback pass of security-code. After a scanner_brief of the
+# session the report is settled first (#3373); a pass of its own round (--round) hands it in as it is.
 prestaged() {
     local sid="$1" rep="$2"
     shift 2
+    if [ "${SB_SID:-}" = "$sid" ] && [[ " $* " != *" --round "* ]]; then
+        fbs_settle "$ROOT" security-code "$SB_OUT" "$rep"
+        rep="$FBS_REPORT" SB_SID=""
+    fi
     loop "$sid" security-code --prestaged-report "$rep" --prestaged-producer security-scanner \
         --prestaged-exec PERFORMED "$@"
 }

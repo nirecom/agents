@@ -189,7 +189,8 @@ if [[ -n "$PRESTAGED_REPORT$PRESTAGED_PRODUCER$PRESTAGED_EXEC" ]]; then
   esac
   # A path-kind CC-fallback round is always a whole-review ADVANCE (#2478 S1-3).
   if [[ "$INPUT_KIND" == "path" ]]; then
-    [[ "$PRESTAGED_EXEC" == "PERFORMED" ]] \
+    # A grouped test-review fallback takes its completeness from the settled run (#3373), not from this label.
+    [[ "$PRESTAGED_EXEC" == "PERFORMED" ]] || [[ "$FORMAT" == "test-review" && -n "$REPO_ROOT_ARG" ]] \
       || die "--prestaged-exec must be PERFORMED for path-kind format ${FORMAT} (got: $PRESTAGED_EXEC)"
     [[ -z "$ROUND" ]] || die "--round is not accepted for a path-kind fallback round; the loop allocates it"
     [[ -z "$FORCE_ROUND" ]] || die "--force-round is not accepted for a path-kind fallback round; the loop allocates it"
@@ -259,6 +260,10 @@ source "$CRL_LIB/path-ledger-pass.sh" || die "required library failed to load: p
 source "$CRL_LIB/prestaged-path-pass.sh" || die "required library failed to load: prestaged-path-pass.sh"
 # shellcheck source=bin/lib/codex-review-loop/baseline-pass.sh
 source "$CRL_LIB/baseline-pass.sh"   || die "required library failed to load: baseline-pass.sh"
+# shellcheck source=bin/lib/codex-review-loop/fallback-coverage.sh
+source "$CRL_LIB/fallback-coverage.sh" || die "required library failed to load: fallback-coverage.sh"
+# shellcheck source=bin/lib/codex-review-loop/fallback-input.sh
+source "$CRL_LIB/fallback-input.sh"  || die "required library failed to load: fallback-input.sh"
 
 resolve_concern_ledger || die "concern-ledger not found in this checkout (${SCRIPT_CHECKOUT_ROOT}) or beside the wrapper ($(dirname "$(dirname "$0")")); repair the agents checkout"
 

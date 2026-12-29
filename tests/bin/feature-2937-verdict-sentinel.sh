@@ -110,7 +110,9 @@ assert_contains "and says it is not a WARNINGS ground" "WARNINGS" "$b"
 # #2478 (S3-3): the fallback round goes through the loop (brief, then the prestaged report).
 b="$(exit_text review-tests test-review 3)"
 assert_contains "the exit 3 instruction asks the loop for the fallback brief" "--brief" "$b"
-assert_contains "and keeps the reviewer output as the fallback raw" "test-review-fallback-raw.md" "$b"
+# #3373: the loop keeps the fallback raw itself, so the instruction only hands over to the brief's NEXT: line.
+assert_contains "and hands over to the NEXT: line of the brief" "NEXT: line" "$b"
+assert_contains "of the run the brief opened" 'settle-fallback-review" --run' "$b"
 assert_not_contains "the retired record-fallback route is gone" "record-fallback" "$b"
 case_end
 

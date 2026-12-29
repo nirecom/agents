@@ -16,6 +16,7 @@ BL_LAST=""
 BL_READ_LOG=""
 BL_TARGETS=""
 BL_UNREVIEWED=()
+BL_UNSENDABLE=()
 BL_PLAN_ENTRY="draft.md"
 
 _bl_cli() {
@@ -199,12 +200,17 @@ bl_build_input() {
 bl_record_after_round() {
   (( BL_ACTIVE == 1 )) || return 0
   srn_commits "$1" || return 0
-  local out="" locked=0 line sargs=()
+  local out="" locked=0 sargs=()
   if (( ROUND_LOCK_HELD != 1 )); then acquire_round_lock; locked=1; fi
   # shellcheck disable=SC2034  # read by the loop's EXIT trap (settle_round_counter)
   FINAL_RC=11
   if vd_unreviewed_round; then
-    _bl_drop_changed "$BL_ROW_SCOPE" "the change was not reviewed in full (fallback scanner: ${PRESTAGED_EXEC})"
+    if [[ -n "${FBC_SETTLED:-}" ]]; then
+      _bl_run out dropped-write --settled "$FBC_SETTLED" --round "$ROUND" --scope "$BL_ROW_SCOPE"
+      _bl_read_unreviewed "$out"
+    else
+      _bl_drop_changed "$BL_ROW_SCOPE" "the change was not reviewed in full (fallback scanner: ${PRESTAGED_EXEC})"
+    fi
     _bl_run out sent-clear
     FINAL_RC="$1"
     (( locked == 1 )) && release_round_lock
@@ -214,26 +220,43 @@ bl_record_after_round() {
     _bl_run out sent-from-scope-out --scope-out "$BL_SCOPE_OUT" --base-tree "${BL_TREE:-}" --head "${BL_HEAD:-}"
     rm -f "$BL_SCOPE_OUT"
   fi
-  if [[ "$FORMAT" == "test-review" ]]; then
+  if [[ -n "${FBC_SETTLED:-}" ]]; then
+    sargs=(--settled "$FBC_SETTLED")
+  elif [[ "$FORMAT" == "test-review" ]]; then
     sargs=(--answer "$TMP_OUT")
     [[ -n "$BL_READ_LOG" ]] && sargs+=(--read-log "$BL_READ_LOG")
   fi
   _bl_run out record --from-sent --round "$ROUND" --scope "$BL_ROW_SCOPE" --run-id "$RR_RUN_ID" "${sargs[@]+"${sargs[@]}"}"
   [[ $'\n'"$out"$'\n' == *$'\n'recorded=1$'\n'* ]] || _bl_fail_no_sent
-  while IFS= read -r line; do
-    [[ "$line" == unreviewed=* ]] && BL_UNREVIEWED+=("${line#unreviewed=}")
-  done <<< "$out"
+  _bl_read_unreviewed "$out"
   FINAL_RC="$1"
   (( locked == 1 )) && release_round_lock
   return 0
 }
 
-# bl_unreviewed_note — the REVIEW_LOOP_NOTE naming the targets this round did not review; silent without one.
+# _bl_read_unreviewed <CLI stdout> — its unreviewed= paths into BL_UNREVIEWED, its unsendable= ones into BL_UNSENDABLE.
+_bl_read_unreviewed() {
+  local line
+  while IFS= read -r line; do
+    case "$line" in
+      unreviewed=*) BL_UNREVIEWED+=("${line#unreviewed=}") ;;
+      unsendable=*) BL_UNSENDABLE+=("${line#unsendable=}") ;;
+    esac
+  done <<< "$1"
+}
+
+# bl_unreviewed_note — the REVIEW_LOOP_NOTE lines naming the targets this round did not review; silent without one.
 bl_unreviewed_note() {
   local n="${#BL_UNREVIEWED[@]}" list
-  (( n > 0 )) || return 0
-  printf -v list ', %s' "${BL_UNREVIEWED[@]}"
-  printf 'REVIEW_LOOP_NOTE: unreviewed=%s (recorded as Dropped; the next run sends them again): %s\n' "$n" "${list#, }"
+  if (( n > 0 )); then
+    printf -v list ', %s' "${BL_UNREVIEWED[@]}"
+    printf 'REVIEW_LOOP_NOTE: unreviewed=%s (recorded as Dropped; the next run sends them again): %s\n' "$n" "${list#, }"
+  fi
+  n="${#BL_UNSENDABLE[@]}"
+  if (( n > 0 )); then
+    printf -v list ', %s' "${BL_UNSENDABLE[@]}"
+    printf 'REVIEW_LOOP_NOTE: no run can send these %s file(s) (over the size limit or withheld), so they stay Dropped until the residual is accepted: %s\n' "$n" "${list#, }"
+  fi
 }
 
 # bl_header_exit <status> — the two baseline headers, matched before the generic FAILED*.
@@ -254,52 +277,4 @@ bl_header_exit() {
       fi ;;
   esac
   return 0
-}
-
-# _bl_ref_fallback_input — the security-code fallback input: review-code-codex builds it with the args of the
-# codex round and stops before codex. Also the sent record of what it shows, recorded after the verdict.
-_bl_ref_fallback_input() {
-  local out="" text sout din="$CONTROL_DIR/$FORMAT-review-delta-input.md" sargs=()
-  _bl_read_scope
-  sout="$(mktemp)" || die "mktemp failed"
-  ARGS=()
-  rk_diff_args
-  _bl_ref_version_args "$sout"
-  text="$(bash "$REVIEWER" "${ARGS[@]}" --input-out "$din")" || text="## Codex Review: FAILED — the input builder exited non-zero"$'\n'"$text"
-  if [[ $'\n'"$text"$'\n' != *$'\n''## Codex Review: INPUT-WRITTEN'$'\n'* ]]; then
-    rm -f "$sout"
-    printf '%s\n' "$text" >&2
-    _bl_fail_version "$text"
-  fi
-  [[ "$text" == *"## Codex Review Scope: TRUNCATED"* || "$text" == *"## Codex Review Scope: BASE-"* ]] && sargs=(--partial)
-  _bl_run out sent-from-scope-out --scope-out "$sout" "${sargs[@]+"${sargs[@]}"}"
-  rm -f "$sout"
-  printf 'FALLBACK_INPUT=%s\n' "$din"
-}
-
-# bl_fallback_input — the --fallback-brief line naming the input the CC fallback reviews (#2929 Step 12).
-bl_fallback_input() {
-  if [[ "$INPUT_KIND" == "ref" ]]; then
-    _bl_repo_given || return 0
-    _bl_ref_fallback_input
-    return 0
-  fi
-  [[ "$INPUT_KIND" == "path" ]] || return 0
-  local out="" din="$CONTROL_DIR/$FORMAT-review-delta-input.md"
-  if [[ "$FORMAT" == "test-review" ]]; then
-    # The rendered copy differs from the draft only in a delta, where it carries the diffs.
-    if _bl_repo_given; then _bl_run out render-test-targets --draft "$DRAFT" --out "$din"; fi
-    if ! _bl_repo_given || cmp -s "$DRAFT" "$din"; then din="$DRAFT"; fi
-    printf 'FALLBACK_INPUT=%s\n' "$din"
-    return 0
-  fi
-  _bl_repo_given || return 0
-  _bl_run out scope --draft "$DRAFT"
-  if [[ $'\n'"$out"$'\n' != *$'\n'recorded=1$'\n'* ]]; then
-    # A full review reads the draft itself, but the version it starts from is recorded here all the same.
-    _bl_run out render-plan-delta --draft "$DRAFT"
-    return 0
-  fi
-  _bl_run out render-plan-delta --draft "$DRAFT" --out "$din"
-  printf 'FALLBACK_INPUT=%s\n' "$din"
 }

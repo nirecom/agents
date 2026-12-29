@@ -3,7 +3,7 @@
 # Usage: review-code-codex [--base <ref>] [--base-state <STATE>] [--no-log]
 #        [--baseline-tree <tree> --baseline-head <commit>] [--scope-out <file>]  (#2929 delta review)
 #        [--repo-root <dir>]   the repository to diff (default: the one of the working directory)
-#        [--input-out <file>]  write the diff input there and stop: no codex CLI is needed or started
+#        [--group-inputs-out <dir>]  write the file groups and their diffs there and stop: no codex CLI is needed
 #        [--concern-anchors <file>]  the ledger rows and the staged delta rows (they hold the paths) that tell each
 #                              file group which prior concerns to confirm (default: the --concerns-file)
 #        [--plan-files <file>] the plan files codex may read, as build-codex-context --plan-refs listed them
@@ -14,7 +14,7 @@
 #   ## Codex Review: SKIPPED — <reason>
 #   ## Codex Review: FAILED — <reason>
 #   ## Codex Review: FAILED-BASELINE — <reason>   (a reviewed version could not be read or written)
-#   ## Codex Review: INPUT-WRITTEN                (--input-out only)
+#   ## Codex Review: INPUT-WRITTEN                (--group-inputs-out only)
 #
 # May additionally emit, BEFORE the verdict and in a separate label family:
 #   ## Codex Review Scope: TRUNCATED — ...
@@ -57,14 +57,14 @@ NO_LOG=false
 CONCERNS_FILE="" CONCERN_ANCHORS=""
 PROJECT_ROOT_ARG=""
 CONTEXT_FILES=()
-BASELINE_TREE="" BASELINE_HEAD="" SCOPE_OUT="" INPUT_OUT="" DIFF_START_DIR="." PLAN_FILES=""
+BASELINE_TREE="" BASELINE_HEAD="" SCOPE_OUT="" GROUP_INPUTS_OUT="" DIFF_START_DIR="." PLAN_FILES=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --baseline-tree|--baseline-head|--scope-out|--input-out|--repo-root|--concern-anchors|--plan-files)
+    --baseline-tree|--baseline-head|--scope-out|--group-inputs-out|--repo-root|--concern-anchors|--plan-files)
       [[ $# -ge 2 && ( -n "$2" || "$1" == --baseline-* ) ]] || { echo "## ${CODEX_LABEL}: FAILED — $1 requires an argument"; exit 0; }
       case "$1" in
         --baseline-tree) BASELINE_TREE="$2" ;; --baseline-head) BASELINE_HEAD="$2" ;;
-        --scope-out) SCOPE_OUT="$2" ;; --input-out) INPUT_OUT="$2" ;; --concern-anchors) CONCERN_ANCHORS="$2" ;;
+        --scope-out) SCOPE_OUT="$2" ;; --group-inputs-out) GROUP_INPUTS_OUT="$2" ;; --concern-anchors) CONCERN_ANCHORS="$2" ;;
         --plan-files) PLAN_FILES="$2" ;;
         *) DIFF_START_DIR="$2" ;;
       esac
@@ -133,7 +133,7 @@ esac
 codex_core_init "$CODEX_LABEL"
 
 # Check codex CLI (the fallback input is built exactly when codex may be missing)
-[[ -n "$INPUT_OUT" ]] || codex_core_check_cli
+[[ -n "$GROUP_INPUTS_OUT" ]] || codex_core_check_cli
 
 # ---- truncation budget ------------------------------------------------------
 # Resolution order: process env -> bin/get-config-var (the repo's .env) -> built-in default.
@@ -185,7 +185,7 @@ fi
 # ---- diff chunks and file groups --------------------------------------------
 rcc_source_lib "$SCRIPT_DIR/lib/review-code-codex/priority-collect.sh" _cp_enumerate_full
 rcc_source_lib "$SCRIPT_DIR/lib/review-code-codex/priority-delta.sh" cp_write_scope_out
-rcc_source_lib "$SCRIPT_DIR/lib/review-code-codex/input-out.sh" rcc_write_input
+rcc_source_lib "$SCRIPT_DIR/lib/review-code-codex/input-out.sh" rcc_write_common
 rcc_source_lib "$SCRIPT_DIR/lib/codex-reviewer.sh" cxr_prepare
 rcc_source_lib "$SCRIPT_DIR/lib/review-groups/run.sh" rg_run
 
@@ -201,8 +201,13 @@ rcc_write_scope() {
 }
 
 # Collect — treat git failure as FAILED (not SKIPPED) to avoid silent coverage gaps.
-CP_WORKDIR=$(mktemp -d /tmp/codex-diff-XXXXXX)
-trap 'rm -rf "$CP_WORKDIR"; cxr_cleanup' EXIT
+if [[ -n "$GROUP_INPUTS_OUT" ]]; then
+  CP_WORKDIR="$GROUP_INPUTS_OUT"
+  trap 'cxr_cleanup' EXIT
+else
+  CP_WORKDIR=$(mktemp -d /tmp/codex-diff-XXXXXX)
+  trap 'rm -rf "$CP_WORKDIR"; cxr_cleanup' EXIT
+fi
 trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 RG_FORMAT="security-code" RG_MAX_LINES=$(( 10#$MAX_DIFF_LINES ))
 [[ -z "$PLAN_FILES" ]] || RG_PLAN_FILES=("$PLAN_FILES")
@@ -242,7 +247,7 @@ if (( ! CP_UNTRACKED && CP_UNTRACKED_WITHHELD != 0 )); then
   fi
 fi
 
-if (( DIFF_LINES == 0 && OVERSIZE_COUNT == 0 )) && [[ -z "$INPUT_OUT" ]]; then
+if (( DIFF_LINES == 0 && OVERSIZE_COUNT == 0 )) && [[ -z "$GROUP_INPUTS_OUT" ]]; then
   rcc_write_scope ${RG_RETURNED[@]+"${RG_RETURNED[@]}"}
   SKIP_WHY="no committed changes vs ${BASE}, no uncommitted changes"
   if (( WITHHELD_COUNT > 0 )); then
@@ -281,10 +286,10 @@ if [[ -n "$UNTRACKED_WITHHELD_TEXT" ]]; then
   SCOPE_WARNING+="SCOPE CAVEAT: ${UNTRACKED_WITHHELD_TEXT} are not in this review, so changes in them were not reviewed."$'\n'
 fi
 
-if [[ -n "$INPUT_OUT" ]]; then
+if [[ -n "$GROUP_INPUTS_OUT" ]]; then
   rcc_write_scope ${RG_RETURNED[@]+"${RG_RETURNED[@]}"}
   rg_print_dropped
-  rcc_write_input "$CP_WORKDIR" "$INPUT_OUT" || codex_core_emit_failed "the input file cannot be written: $(cp_format_paths 1 "$INPUT_OUT")"
+  rcc_write_common "$CP_WORKDIR" || codex_core_emit_failed "the group inputs cannot be written: $(cp_format_paths 1 "$GROUP_INPUTS_OUT")"
   echo "## ${CODEX_LABEL}: INPUT-WRITTEN"
   exit 0
 fi

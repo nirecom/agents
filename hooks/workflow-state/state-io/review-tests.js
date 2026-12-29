@@ -175,10 +175,10 @@ function clearReviewTestsWarnings(sessionId, reason, manifest, opts = {}) {
   events.appendEvents(sessionId, (_events, current) => {
     const out = clearBatch(sessionId, _events, current, { reason, files, ann, opts, gated });
     outcome = out.outcome;
-    if (outcome === CLEAR_OUTCOME.DELTA_ACCEPTED) unsendable = delta.acceptableDropped(sessionId, current, _events);
+    if (out.events.length > 0) unsendable = delta.acceptableDropped(sessionId, current, _events);
     return out.events;
   });
-  if (outcome === CLEAR_OUTCOME.DELTA_ACCEPTED) delta.acceptDropped(sessionId, opts.acceptReason || reason, unsendable);
+  if (unsendable.length > 0) delta.acceptDropped(sessionId, opts.acceptReason || reason, unsendable);
   return outcome;
 }
 

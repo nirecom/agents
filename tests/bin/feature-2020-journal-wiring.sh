@@ -261,6 +261,7 @@ fbwrap() {
     export FX_RV=1
     wrapa "$skill" "$sid" --fallback-brief
     [ "$W_RC" = 0 ] || fail "fbwrap $skill $sid: the brief exits $W_RC — $W_ERR"
+    [ "$skill" = review-tests ] && { fbs_settle "$ROOT" test-review "$W_OUT" "$rep"; rep="$FBS_REPORT"; }  # #3373
     wrapa "$skill" "$sid" --prestaged-report "$rep" --prestaged-producer "$(agent_of "$skill")" --prestaged-exec PERFORMED "$@"
     unset FX_RV
     [ "$skill" = review-tests ] && rt_stage off
@@ -383,12 +384,14 @@ for skill in make-outline-plan make-detail-plan review-plan-security review-test
         assert_eq "$skill fallback needs-revision: '$needle' reviewer / producer / version" "cc-fallback $agent v1" \
             "$(jf "$sid" "$needle" 7) $(jf "$sid" "$needle" 6) $(col16 "$sid" "$needle")"
     done
-    # INPUT_ERROR: exit 4, the round is given back, nothing is journaled.
+    # INPUT_ERROR: exit 4, the round is given back, nothing is journaled. For the file groups of review-tests it
+    # is an unusable answer (#3373): resent once, then ABSENT, so the round counts as not approved.
+    if [ "$skill" = review-tests ]; then want=1; else want=4; fi
     sid="jw-fbe-$fmt"; seed_sid "$sid"; st seed "$sid"
     fbreport "$FX_TMP/$sid.md" v1 "$(nr_of "$skill")" "$L_A5" "$MARK"
     { printf 'INPUT_ERROR %s/missing-input.md\n' "$P"; cat "$FX_TMP/$sid.md"; } > "$FX_TMP/$sid-e.md"
     fbwrap "$skill" "$sid" "$FX_TMP/$sid-e.md"
-    assert_eq "$skill fallback INPUT_ERROR: exit 4" "4" "$W_RC"
+    assert_eq "$skill fallback INPUT_ERROR: exit $want" "$want" "$W_RC"
     assert_eq "$skill fallback INPUT_ERROR: no journal row" "0" "$(jall "$sid" | grep -c .)"
     assert_eq "$skill fallback INPUT_ERROR: no per-call file is left behind" "0" "$(nbj "$sid")"
     # --fallback-brief: exec'd before bj_export_hash_out, so no journal and no .bj-* file.
@@ -437,7 +440,8 @@ scan "(none)" "$MARK" > "$FX_TMP/scan-none.md"
 for v in findings none; do
     sid="jw-scfb-$v"; seed_sid "$sid"; st seed "$sid"
     scanner_brief "$sid"
-    wrapa review-code-security "$sid" --prestaged-report "$FX_TMP/scan-$v.md" --prestaged-producer security-scanner --prestaged-exec PERFORMED
+    fbs_settle "$ROOT" security-code "$SB_OUT" "$FX_TMP/scan-$v.md"
+    wrapa review-code-security "$sid" --prestaged-report "$FBS_REPORT" --prestaged-producer security-scanner --prestaged-exec PERFORMED
     if [ "$v" = findings ]; then want=1; else want=0; fi
     assert_eq "scanner $v: the parse stays COMPLETE (exit $want, not 4)" "$want" "$W_RC"
     assert_eq "scanner $v: the marker row (reviewer / producer / fmt / version)" "cc-fallback security-scanner security-code v1" \

@@ -84,6 +84,9 @@ function fallbackRaw(fmt) {
   return `<PLANS_DIR>/<session-id>-${stage}-fallback-raw.md`;
 }
 
+const UNREVIEWED_ONLY = "when no concern is open and only unreviewed files are left (REVIEW_LOOP_NOTE lines), there is nothing to fix: re-run it as it is";
+const groupedFallback = (then) => `the fallback is split into file groups: run the RUN line (the brief) and ${then}; ${BRIEF_EXIT}.`;
+
 // rows(stage, s) -> { exit: [action, hint, runLines?, skill?] } for exits 0-3, 6 (shared HALT rows added below).
 function stageRows(stage, s) {
   const fmt = s.format;
@@ -116,19 +119,20 @@ function stageRows(stage, s) {
     return {
       0: ["proceed", "→ RT-5 COMPLETE (skip RT-4): end the final report with the RUN line as the RT-5b RUN-IN-MAIN line, FINGERPRINT from RT-5a; never run it in the fork. A REVIEW_LOOP_NOTE: downgraded-medium=<N> line is information only, never a WARNINGS ground.",
         [formatRunLine('echo "<<WORKFLOW_REVIEW_TESTS_COMPLETE: fingerprint=<FINGERPRINT>>>"').trimEnd()]],
-      1: ["invoke", "present the gaps with suggested test cases → RT-5 WARNINGS (blocking); after the gaps are addressed and the tests re-staged, re-run /review-tests — the round counter survives, so the re-run counts as the next round.", null, stage],
+      1: ["invoke", "present the gaps with suggested test cases → RT-5 WARNINGS (blocking); after the gaps are addressed and the tests re-staged, re-run /review-tests — the round counter survives, so the re-run counts as the next round; " + UNREVIEWED_ONLY + ".", null, stage],
       2: ["stop", "present the concern summary below → RT-5 WARNINGS; terminal: do not re-invoke write-tests or re-run /review-tests — the user accepts the gaps (WARNINGS_ACCEPTED exit of ## Rules) or they are addressed in a new session."],
-      3: ["fallback", `CC fallback via test-reviewer (${MODEL}), four standalone Bash/Write steps under the same exports: 1. run the RUN line (bash ${brief} --brief); its stdout (FALLBACK_ROUND, the prior findings, the APPROVED_PLAN lines) is the brief. 2. silently launch test-reviewer in the foreground — never with run_in_background — and wait for its verdict, passing the brief verbatim; its dispatch prompt carries the canonical line of the rules/shell-commands.md Subagent Dispatch Prompts section and the BOUNDARY_VERSION: echo line of skills/_shared/codex-review-loop.md. 3. write its output via the Write tool to <PLANS_DIR>/<session-id>-test-review-fallback-raw.md. 4. run bash ${brief} <that file> and handle its exit code by this CLI again (an INPUT_ERROR <path> report → exit 4, HALT, no sentinel); ${BRIEF_EXIT}.`,
+      3: ["fallback", groupedFallback(`leave its NEXT: line to the main conversation, which launches test-reviewer with ${MODEL}, since a fork launches no subagent: end the final report, without a sentinel, with this last line: RUN-IN-MAIN (one standalone Bash call, then follow its NEXT: line): bash ${ROOT}/bin/settle-fallback-review" --run <the FALLBACK_RUN path of the brief> --list`),
         [formatRunLine(`bash ${brief} --brief`).trimEnd()]],
       6: ["stop", `present the unresolved HIGH concerns below → RT-5 WARNINGS (never REVIEW_TESTS_COMPLETE); terminal as exit 2. To accept the residual HIGH: ${acceptSentinelHint("review-tests-warnings", "review_tests")}; or node ${ACCEPT(fmt)} (guard clear only).`],
     };
   }
   // review-code-security
   return {
-    0: ["proceed", "APPROVED → Completion: the loop closed the open rows of the ledger, skip check-finalized; report no RISK items and emit the Completion sentinel."],
-    1: ["invoke", "triage per RCS-3, report the findings, emit no sentinel; fix the code, then re-run /review-code-security — the round counter survives.", null, stage],
+    0: ["proceed", "APPROVED → Completion: the loop closed the open rows of the ledger, skip check-finalized; report no RISK items and emit the Completion sentinel. While another round can run and a REVIEW_LOOP_NOTE: unreviewed= line is printed, re-run /review-code-security before Completion; " +
+      `when no round is left, ${acceptSentinelHint("review-residual", s.residual.step)}.`],
+    1: ["invoke", "triage per RCS-3, report the findings, emit no sentinel; fix the code, then re-run /review-code-security — the round counter survives; " + UNREVIEWED_ONLY + ".", null, stage],
     2: ["stop", "present the concern summary below; triage per RCS-3; emit the Completion sentinel only on the all-rejected path."],
-    3: ["fallback", `1. run the RUN line (FALLBACK_ROUND and, from round 2, the prior concerns). 2. render the carrier via bash ${ROOT}/bin/concern-ledger" render-concerns-log --plans-dir <PLANS_DIR> --session-id <session-id> --format review-security-shared and, if the returned path is non-empty and non-zero-size, export it as CTX_CONCERNS_LOG in the security-scanner environment so rejected concerns are not re-raised. 3. Launch the security-scanner subagent with ${MODEL} (JSON prompt keys: RCS-2), passing the brief. 4. save its reply verbatim with the Write tool to ${fallbackRaw(fmt)}. 5. re-run the wrapper with --prestaged-report <that path> --prestaged-producer security-scanner --prestaged-exec <COMPLETE|PARTIAL|ABSENT>, mapping the first-line status: of the reply complete→COMPLETE / partial→PARTIAL / failed→ABSENT; on failed still re-run with --prestaged-exec ABSENT so the round is recorded. Handle the step 5 exit code by this CLI again; ${BRIEF_EXIT}.`,
+    3: ["fallback", groupedFallback(`follow its NEXT: line and those printed after it: launch the security-scanner of each group with ${MODEL} (JSON prompt keys: RCS-2) and pass the printed FALLBACK_COMPLETENESS as --prestaged-exec; handle the exit code of that last run by this CLI again`),
       [wrapperRun(stage, "--fallback-brief")]],
     6: ["stop", `HALT with the HIGH concern summary below; ${ACCEPT_ASK(fmt, "fix and re-run")} (terminate if rejected), then re-run.`],
   };

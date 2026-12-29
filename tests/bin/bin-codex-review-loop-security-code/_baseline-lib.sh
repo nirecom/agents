@@ -21,15 +21,46 @@ rec_blob() { git -C "${RL_REPO:?}" rev-parse -q --verify "refs/agents-review/$SI
 bl() { (cd "$RL_REPO" && HOME="$TMPDIR_BASE" node "$AGENTS_ROOT/bin/review-baseline" "$1" --session "$SID" --format security-code --repo "$RL_REPO" "${@:2}") 2>&1; }
 dropped_state() { bl dropped-show | tr '\n' ' ' | sed 's/ $//'; }
 
-# brief — one --fallback-brief run; FB_TEXT is the input file it names.
+fb_values() { printf '%s\n' "$1" | tr -d '\r' | sed -n "s/^$2=//p"; }
+# brief — one --fallback-brief run; FB_TEXT is every group input it names, FB_GROUPS their number.
 brief() {
     RL_EDIT=0 run_loop --fallback-brief
     local f
-    f="$(printf '%s\n' "$LAST_OUT" | sed -n 's/^FALLBACK_INPUT=//p' | tr -d '\r' | head -n 1)"
-    FB_TEXT="$(cat "${f:-$TMPDIR_BASE/no-input}" 2>/dev/null)"
+    FB_TEXT="" FB_GROUPS=0
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        FB_GROUPS=$((FB_GROUPS + 1))
+        FB_TEXT+="$(cat "$f" 2>/dev/null)"$'\n'
+    done <<< "$(fb_values "$LAST_OUT" FALLBACK_INPUT)"
+    FB_SID="$SID" FB_RUN="$(fb_values "$LAST_OUT" FALLBACK_RUN | head -n 1)" FB_REPORTS="$(fb_values "$LAST_OUT" FALLBACK_GROUP_REPORT)"
 }
-# scanned <report> [exec] — the fallback round: the scanner's report enters the loop with no --round.
-scanned() { run_loop --prestaged-report "$1" --prestaged-producer security-scanner --prestaged-exec "${2:-PERFORMED}"; }
+fb_settle() { (cd "$RL_REPO" && HOME="$TMPDIR_BASE" bash "$RL_ROOT/bin/settle-fallback-review" --run "$FB_RUN") 2>&1; }
+# settled <report> [exec] — sets SETTLED, the report to hand to the loop. After a brief that opened a run (#3373), the
+# first group answers <report> and the others nothing to raise (ABSENT: no group answers); with no run it is <report>.
+settled() {
+    local report="$1" exec="${2:-PERFORMED}" to out answer="$1"
+    if [ -n "${FB_RUN:-}" ] && [ "${FB_SID:-}" = "$SID" ]; then
+        while IFS= read -r to; do
+            [ -n "$to" ] && [ "$exec" != ABSENT ] || continue
+            { printf 'status: complete\n\n'; cat "$answer"; } > "$to"
+            answer="$SCAN_NONE"
+        done <<< "$FB_REPORTS"
+        out="$(fb_settle)"
+        case "$out" in *FALLBACK_GROUP_REPORT=*) out="$(fb_settle)" ;; esac
+        report="$(fb_values "$out" FALLBACK_REPORT | head -n 1)"
+        [ -n "$report" ] || { fail "the fallback run did not settle: $out"; report="$1"; }
+        # The settled run decides the coverage, so a case that names one must have built it.
+        case "$exec" in
+            ABSENT | PARTIAL | COMPLETE) assert_eq "precondition: the run settles as $exec" "$exec" "$(fb_values "$out" FALLBACK_COMPLETENESS | head -n 1)" ;;
+        esac
+    fi
+    SETTLED="$report"
+}
+# scanned <report> [exec] — the fallback round, with no --round, over the settled report.
+scanned() {
+    settled "$@"
+    run_loop --prestaged-report "$SETTLED" --prestaged-producer security-scanner --prestaged-exec "${2:-PERFORMED}"
+}
 
 # incoming <repo> <file> <text> — origin's default branch gains <file>; the feature branch merges it.
 # The side commit is made in a linked worktree: the loop's own edit keeps the feature worktree dirty,

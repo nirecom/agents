@@ -81,12 +81,17 @@ trin() {
     A_OUT="$( cd "${REPO:?}" && AGENTS_MAIN_ROOT="$ROOT" node "$ROOT/bin/assemble-test-review-input.js" --session "$1" --worktree "$REPO" --output "$P/$1-tr.md" 2>"$FX_TMP/trin.err" )" || A_RC=$?
 }
 # fb_brief <sid> <fmt> / fb_report <sid> <fmt> <line...> — the two halves of a CC-fallback round.
-fb_brief() { run_fmt "$1" "$2" --fallback-brief; }
+# A test-review report is the answer to the brief's file group, settled before the loop takes it.
+fb_brief() { run_fmt "$1" "$2" --fallback-brief; FB_OUT="$L_OUT"; }
 fb_report() {
-    local sid="$1" fmt="$2"
+    local sid="$1" fmt="$2" rep="$FX_TMP/fb-$1.md"
     shift 2
-    report "$FX_TMP/fb-$sid.md" "$@"
-    run_fmt "$sid" "$fmt" --prestaged-report "$FX_TMP/fb-$sid.md" --prestaged-producer "$(producer_of "$fmt")" --prestaged-exec PERFORMED
+    report "$rep" "$@"
+    if [ "$fmt" = test-review ]; then
+        fbs_settle "$ROOT" test-review "$FB_OUT" "$rep"
+        rep="$FBS_REPORT"
+    fi
+    run_fmt "$sid" "$fmt" --prestaged-report "$rep" --prestaged-producer "$(producer_of "$fmt")" --prestaged-exec PERFORMED
 }
 brief_round() { printf '%s\n' "$L_OUT" | sed -n 's/^FALLBACK_ROUND=//p' | tr -d '\r' | head -n 1; }
 

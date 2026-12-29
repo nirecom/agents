@@ -113,6 +113,14 @@ fresh_raw() {
     report "$r" "$@"
     touch -d "@$(( $(date +%s) + 2 ))" "$r"
 }
+# settled_raw <sid> <line...> — brief, one answer, settle: the merged report (FBS_REPORT) is what the loop takes
+# (#3373). The raw file stays newer than the marker, as after a real fallback.
+settled_raw() {
+    rwrapa review-tests "$1" --fallback-brief
+    assert_eq "$1 setup: the brief hands out the review" "0" "$W_RC"
+    fresh_raw "$@"
+    fbs_settle "$ROOT" "$F" "$W_OUT" "$(raw_of "$1" "$F")"
+}
 accepted() {
     assert_eq "$1: review_tests restored to complete" "complete" "$(rt_status "$2")"
     assert_not_contains "$1: the sentinel is applied" "NOT APPLIED" "$A_OUT"
@@ -163,9 +171,10 @@ echo "=== T8 D3: a fallback round that ends exit 4 still leaves an acceptable rc
 case_begin "fallback-round-with-failed-append-is-accepted" "skills/review-tests/scripts/run-codex-review-loop.sh"
 exit3 d3a
 before="$(trace d3a)"
-fresh_raw d3a APPROVED
-FX_RV=1 FX_APPEND_FAIL=1 rwrapa review-tests d3a --prestaged-report "$(raw_of d3a "$F")" "${PA[@]}"
+settled_raw d3a APPROVED
+FX_RV=1 FX_APPEND_FAIL=1 rwrapa review-tests d3a --prestaged-report "$FBS_REPORT" "${PA[@]}"
 assert_eq "the fallback round reaches the append and fails (exit 4)" "4" "$W_RC"
+assert_not_contains "it is not refused as an unsettled report" "no review round was used" "$W_ERR"
 assert_not_contains "it is not refused by the guard" "terminal exit" "$W_ERR"
 assert_not_contains "it is not refused as unsupported" "not permitted" "$W_ERR"
 assert_eq "the rc 3 marker survives the exit 4" "3" "$(line1 "$(term d3a)")"
@@ -190,7 +199,7 @@ exit3 d4
 before="$(trace d4)"
 fresh_raw d4
 FX_RV=1 rwrapa review-tests d4 --prestaged-report "$(raw_of d4 "$F")" "${PA[@]}"
-assert_eq "an empty verdict block halts (exit 4)" "4" "$W_RC"
+assert_eq "an empty verdict block handed over without a settle halts (exit 4)" "4" "$W_RC"
 assert_not_contains "not the guard's exit 8" "terminal exit" "$W_ERR"
 assert_eq "the rc 3 marker survives" "3" "$(line1 "$(term d4)")"
 accept d4
@@ -200,15 +209,15 @@ case_end
 echo "=== T10: a recorded fallback round replaces the rc 3 marker ==="
 case_begin "recorded-fallback-round-replaces-the-rc3-marker" "skills/review-tests/scripts/run-codex-review-loop.sh"
 exit3 t10c
-fresh_raw t10c NEEDS_REVISION "C1. [HIGH] the marker outlives the round"
-FX_RV=1 rwrapa review-tests t10c --prestaged-report "$(raw_of t10c "$F")" "${PA[@]}"
+settled_raw t10c NEEDS_REVISION "C1. [HIGH] the marker outlives the round"
+FX_RV=1 rwrapa review-tests t10c --prestaged-report "$FBS_REPORT" "${PA[@]}"
 assert_eq "rc 1: the fallback round continues" "1" "$W_RC"
 assert_eq "rc 1: one row" "1" "$(rows t10c "$F")"
 assert_eq "rc 1: the rc 3 marker is gone" "absent" "$(line1 "$(term t10c)")"
 assert_eq "rc 1: continuing evidence is armed" "1" "$(line1 "$(cont t10c)")"
 exit3 t10a
-fresh_raw t10a APPROVED
-FX_RV=1 rwrapa review-tests t10a --prestaged-report "$(raw_of t10a "$F")" "${PA[@]}"
+settled_raw t10a APPROVED
+FX_RV=1 rwrapa review-tests t10a --prestaged-report "$FBS_REPORT" "${PA[@]}"
 assert_eq "rc 0: the fallback round approves" "0" "$W_RC"
 assert_eq "rc 0: the rc 3 marker is gone" "absent" "$(line1 "$(term t10a)")"
 assert_eq "rc 0: no continuing evidence" "absent" "$(line1 "$(cont t10a)")"

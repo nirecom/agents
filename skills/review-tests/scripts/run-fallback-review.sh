@@ -2,10 +2,10 @@
 # skills/review-tests/scripts/run-fallback-review.sh — the CC-fallback round of review-tests
 # (#2478 S3-3), run after the wrapper ends exit 3 (codex unusable). Both uses go through the
 # same wrapper, so the round counter, the 2-round cap and the terminal guard apply unchanged.
-#   --brief    print FALLBACK_ROUND=<n> (and the prior for round >= 2), FALLBACK_INPUT=<path>
-#              (the review input the test-reviewer reads), then one
-#              APPROVED_PLAN<TAB><role><TAB><path> line per approved plan (#1993 S8); counts nothing
-#   <report>   the test-reviewer report, run as one prestaged ADVANCE (one counted round)
+#   --brief    print FALLBACK_ROUND=<n>, the FALLBACK_GROUP lines (one input and one report path per
+#              file group) with their NEXT: line, then one APPROVED_PLAN<TAB><role><TAB><path> line
+#              per approved plan (#1993 S8); counts nothing
+#   <report>   the settled report of bin/settle-fallback-review, run as one prestaged ADVANCE
 # Output and exit code are the wrapper's (RT-3 table). Caller env: SESSION_ID PLANS_DIR.
 set -uo pipefail
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

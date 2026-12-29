@@ -40,9 +40,11 @@ RT-2. Assemble the review input: run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-
 RT-3. Invoke `"$AGENTS_MAIN_ROOT/skills/review-tests/scripts/run-codex-review-loop.sh"` (Bash), exporting `AGENTS_MAIN_ROOT`, `SESSION_ID` (plan-artifact prefix), `PLANS_DIR`; never set `CTX_CONCERNS_LOG`.
 - After each wrapper run, run `node "$AGENTS_MAIN_ROOT/bin/codex-review-loop-next-action" --format test-review --stage review-tests --exit <rc> --control-dir <CONTROL_DIR>` (`<CONTROL_DIR>` = `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id>`) and follow its ACTION and NEXT_HINT.
 - `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED` also restores an `in_progress` review_tests to `complete` when exit-codes.md "Accepted-warning recovery" admits the evidence; a changed review scope refuses it — re-run `/review-tests`.
-- exit 8 (review scope unchanged) and exit 9 → HALT per the CLI.
-- exit 10 (empty scan scope), exit 11 (review version record failed), exit 12 (over the limit, Dropped) → HALT without a sentinel per the CLI.
-- exit 3 → the CLI's four fallback steps: `run-fallback-review.sh`, launch `test-reviewer` in the foreground as a subagent — never with `run_in_background`, its prompt carrying the `rules/shell-commands.md` Subagent Dispatch Prompts line and the brief's `FALLBACK_INPUT` file as its review input, output to `<PLANS_DIR>/<session-id>-test-review-fallback-raw.md`; an `INPUT_ERROR` report → HALT.
+- exit 8, exit 9, exit 10, exit 11, exit 12 → HALT per the CLI.
+- exit 3 → end the final report with the NEXT_HINT's `RUN-IN-MAIN` line and no sentinel.
+- Only the main conversation, never this fork, may launch `test-reviewer` in the foreground, per the `rules/shell-commands.md` Subagent Dispatch Prompts section.
+- Resumed with the argument `fallback-report=<path>`: skip RT-1 to RT-2, and in the first RT-3 run `run-fallback-review.sh <path>` (same directory) in place of the codex wrapper.
+- Treat that run's exit code as this round's result from RT-3a on; ignore the argument once RT-3a returns to RT-2.
 RT-3a. While a round is left and a `REVIEW_LOOP_NOTE: unreviewed=` line names a path the RT-2 input does not mark `withheld`, re-run from RT-2 before the RT-5b sentinel.
   Report the paths still named after the last run; the gate holds them until reviewed or accepted.
 RT-4. Triage the concerns against `skills/_shared/priority-hierarchy.md`: a concern that contradicts an approved intent.md / outline.md / detail.md decision — including a documented TL3 gap or a deferral to manual verification — or fails the adoption conditions is rejected, not a gap. State each rejection and its decision or unmet condition, and exclude it from the RT-5c warnings count. Skip on exit 0.
