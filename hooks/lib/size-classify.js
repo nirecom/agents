@@ -6,6 +6,7 @@
 const path = require("path");
 const { isExemptRepoPath } = require("./size-limits");
 const { hasScannableExtension, isExcludedPath } = require("./comment-block-scan");
+const { realResolve } = require("./path-containment");
 
 const PROMPT_RE = /^(skills\/.+\/SKILL\.md|rules\/.+\.md|agents\/.+\.md|skills\/_shared\/.+\.md)$/;
 const PLAN_STAGE_KIND = Object.freeze({
@@ -22,12 +23,22 @@ function samePath(a, b) {
   return process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
 
+// physicalTarget(p) -> p with its parent directory resolved and its basename kept, so a symlink is
+// judged by where it sits, not by where it points. Throws when the parent cannot be resolved.
+function physicalTarget(p) {
+  return path.join(realResolve(path.dirname(p)), path.basename(p));
+}
+
+// opts.lexicalOnly skips the physical comparison that otherwise follows a lexical miss.
 function classifyPlansPath(absPath, opts) {
   try {
     if (typeof absPath !== "string" || absPath.length === 0) return null;
     const { getWorkflowPlansDir } = require("./workflow-plans-dir");
     const plansDir = (opts && opts.plansDir) || getWorkflowPlansDir();
-    if (!samePath(path.dirname(absPath), plansDir)) return null;
+    if (!samePath(path.dirname(absPath), plansDir)) {
+      if (opts && opts.lexicalOnly) return null;
+      if (!samePath(path.dirname(physicalTarget(absPath)), realResolve(plansDir))) return null;
+    }
     const { syncedArtifactStage } = require("./plans-artifact-registry");
     const stage = syncedArtifactStage(path.basename(absPath));
     return (stage && PLAN_STAGE_KIND[stage]) || null;
@@ -60,4 +71,4 @@ function matchesKind(kind, rel, exts) {
   return false;
 }
 
-module.exports = { classifyPlansPath, classifyRepoPath, matchesKind };
+module.exports = { classifyPlansPath, classifyRepoPath, matchesKind, physicalTarget };

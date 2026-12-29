@@ -74,7 +74,12 @@ if [ ! -s "$NVM_DIR/nvm.sh" ]; then
     echo "Restart your terminal and re-run install.sh."
     exit 1
 fi
-. "$NVM_DIR/nvm.sh"
+# nvm.sh can return non-zero (e.g. default points to a missing version); the npm checks decide instead.
+. "$NVM_DIR/nvm.sh" || true
+if ! type npm >/dev/null 2>&1; then
+    "$SCRIPT_CHECKOUT_ROOT/install/linux/node.sh"
+    . "$NVM_DIR/nvm.sh" || true
+fi
 if ! type npm >/dev/null 2>&1; then
     printf "${C_YELLOW}Error: nvm is installed but npm not found. Run: nvm install --lts${C_RESET}\n" >&2
     exit 1
@@ -182,6 +187,8 @@ run_step "Installing gh (GitHub CLI)" "$SCRIPT_CHECKOUT_ROOT/install/linux/gh.sh
 run_step "Installing glab (GitLab CLI) [GITLAB=on to enable]" "$SCRIPT_CHECKOUT_ROOT/install/linux/glab.sh"
 
 run_step "Installing jq" "$SCRIPT_CHECKOUT_ROOT/install/linux/jq.sh"
+
+run_step "Installing bash" "$SCRIPT_CHECKOUT_ROOT/install/linux/bash.sh"
 
 run_step "Installing shellcheck" "$SCRIPT_CHECKOUT_ROOT/install/linux/shellcheck.sh"
 

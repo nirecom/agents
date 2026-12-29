@@ -39,7 +39,7 @@ run_with_timeout() {
     fi
 }
 
-TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/wd-schema-$$")"
+_TMP_BASE="${TMPDIR:-/tmp}"; TMPD="$(mktemp -d "${_TMP_BASE%/}/wd-schema.XXXXXX" 2>/dev/null || echo "${_TMP_BASE%/}/wd-schema-$$")"
 mkdir -p "$TMPD"
 trap 'rm -rf "$TMPD"' EXIT
 

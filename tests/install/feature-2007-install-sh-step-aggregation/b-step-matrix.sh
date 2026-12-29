@@ -11,8 +11,10 @@ _B_STEP_MATRIX_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../
 # The classification is the detail plan's: three required steps stay fail-stop, every other step runs
 # through run_step under its current heading. A step install.sh gains without a row here fails the
 # coverage check below, so a new step cannot slip past the matrix.
+# "conditional" runs only when npm is missing (#3372); every sandbox here has npm, so it must stay uncalled.
 STEP_MATRIX=$(cat <<'TABLE'
-dotfileslink     | required | Creating symlinks
+node             | conditional | (none: runs only without npm)
+dotfileslink    | required | Creating symlinks
 npm              | required | Updating npm
 claude-code      | required | Installing Claude Code
 codex            | optional | Installing Codex
@@ -22,6 +24,7 @@ global-gitignore | optional | Setting up global gitignore (WORKTREE_NOTES.md)
 gh               | optional | Installing gh (GitHub CLI)
 glab             | optional | Installing glab (GitLab CLI) [GITLAB=on to enable]
 jq               | optional | Installing jq
+bash             | optional | Installing bash
 shellcheck       | optional | Installing shellcheck
 pwsh             | optional | Installing pwsh (PowerShell) and Pester
 codegraph        | optional | Configuring CodeGraph
@@ -38,9 +41,11 @@ case_end
 
 # Every row runs in parallel (one sandbox each), then the assertions read the results.
 ROWS=()
+CONDITIONAL_STEPS=" "
 while IFS='|' read -r m_step m_kind m_heading; do
   m_step="$(trim "$m_step")"
   [ -n "$m_step" ] || continue
+  if [ "$(trim "$m_kind")" = "conditional" ]; then CONDITIONAL_STEPS="$CONDITIONAL_STEPS$m_step "; continue; fi
   ROWS+=("$m_step|$(trim "$m_kind")|$(trim "$m_heading")")
   SB="$(make_sandbox "row-$m_step")"
   printf '1' >"$SB/rc/$m_step"
@@ -60,9 +65,20 @@ for row in "${ROWS[@]}"; do
   missing=""
   for s in $STEPS; do
     [ "$s" = "$m_step" ] && continue
+    case "$CONDITIONAL_STEPS" in *" $s "*) continue ;; esac
     [ "$(called "$SB" "$s")" = "yes" ] || missing="$missing $s"
   done
   ck "$m_step: every other step still ran" "" "$missing"
+done
+case_end
+
+case_begin "conditional-step-not-called-with-npm-present" "install.sh"
+for s in $CONDITIONAL_STEPS; do
+  callers=""
+  for row in "${ROWS[@]}"; do
+    [ "$(called "$ROOT/row-${row%%|*}" "$s")" = "no" ] || callers="$callers ${row%%|*}"
+  done
+  ck "$s: not called in any run" "" "$callers"
 done
 case_end
 

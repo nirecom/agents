@@ -23,7 +23,7 @@ Exception: a copy of `bin/lib` without `hooks/lib` (run-tests baseline fixtures)
 
 | Caller | Operation | Notes |
 |---|---|---|
-| `bin/worker-dispatch/workers/test-runner.js` (the `/run-tests` run) | `runSuite` | `launch` is the worker's own spawn, so its invariants (fixed binary, env allowlist, family cwd) stay in the worker. It also passes `RUN_ALL_PIN_BASE` (the merge base, or `none`). `hooks/lib/worker-dispatch-registry.js` lets `RUN_ALL_TARGET_ROOT`, `RUN_ALL_TEST_COMPUTE_NODE` and `RUN_ALL_PIN_BASE` through |
+| `bin/worker-dispatch/workers/test-runner.js` (the `/run-tests` run) | `runSuite` | `launch` is the worker's own spawn, so its invariants (fixed binary, env allowlist, family cwd) stay in the worker. It also passes `RUN_ALL_PIN_BASE` (the merge base, or `none`). `hooks/lib/worker-dispatch-registry.js` lets `RUN_ALL_TARGET_ROOT`, `RUN_ALL_TEST_COMPUTE_NODE` and `RUN_ALL_PIN_BASE` through, and `USER`: without it `claude` on macOS reports "Not logged in", so TL3 tests fail |
 | `rtb_exec_one` (`bin/lib/run-tests-baseline-exec.sh`), the run-tests baseline re-run | `runFile`, through the CLI | A thin wrapper: it reads `RUN_TL3` / `RUN_TL4`, then runs `node bin/lib/test-abstract-node.js run-file` and builds `RTB_EXEC_*` from the markers. Its name, arguments and outputs are unchanged |
 | `bin/audit-test-debt` ([test-debt-audit.md](test-debt-audit.md)) | `runSuite`, then `runFile` per FAIL | `launch` is a plain `spawnSync` of `<bash> tests/run-all.sh` (`AGENTS_BASH_PATH`, else `bash`) |
 

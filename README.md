@@ -140,7 +140,7 @@ git clone https://github.com/nirecom/agents ~/git/agents
 cd ~/git/agents && ./install.sh
 ```
 
-> If nvm was just installed, restart your terminal before re-running `./install.sh` so that Node.js (npm) is available.
+> If nvm was just installed, restart your terminal and re-run `./install.sh`; the re-run installs Node.js LTS automatically. A new terminal finds Node.js only when your shell profile initializes [nvm](https://github.com/nvm-sh/nvm).
 
 The installer appends the profile sourcing to your shell rc file (`~/.bashrc`, `~/.zshrc`, or
 `~/.profile`) automatically — open a new terminal afterward to load it.
@@ -153,7 +153,7 @@ Set-Location $HOME\git\agents
 .\install.ps1
 ```
 
-> If fnm was just installed, restart your terminal before re-running `.\install.ps1` so that Node.js (npm) is available.
+> If fnm was just installed, restart your terminal and re-run `.\install.ps1`; the re-run installs Node.js LTS automatically. A new terminal finds Node.js only when your PowerShell profile [initializes fnm](https://github.com/Schniz/fnm#shell-setup); the installer does not add that initialization.
 
 The installer appends the profile sourcing to your PowerShell `$PROFILE` automatically — open a
 new terminal afterward to load it. It also enables git long-path support (`core.longpaths`) so
@@ -342,9 +342,9 @@ The installer brings in everything marked **✓** automatically; the rest must a
 | Tool | Purpose | Installed by the installer |
 |------|---------|:--:|
 | `git` | Repo clone; `core.hooksPath` is set to the repo's `hooks/` directory | — (needed to clone the repo first) |
-| `bash` | All shell hooks (`pre-commit`, `commit-msg`) and `bin/` scripts | — |
+| `bash` | All shell hooks (`pre-commit`, `commit-msg`) and `bin/` scripts | ✓ (on macOS / Linux when older than 4: `brew` on macOS, `apt` on Linux) |
 | PowerShell 5+ (Windows) | Bootstraps `install.ps1` | — (needed to run the installer) |
-| Node.js | All Claude Code hooks in `settings.json` run via `node hooks/*.js` | ✓ (installs `nvm`/`fnm`, then Node via npm; npm itself is updated to latest — skipped when package-manager-managed, not writable, or unsupported by the current Node) |
+| Node.js | All Claude Code hooks in `settings.json` run via `node hooks/*.js` | ✓ (installs `nvm`/`fnm`, then Node.js LTS when npm is missing; npm itself is updated to latest — skipped when package-manager-managed, not writable, or unsupported by the current Node) |
 | [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) | The framework targets Claude Code; without it, hooks/skills have no host | ✓ |
 | `jq` (≥1.6) | JSON encoding in `bin/review-plan-codex` and the doc-append pipeline | ✓ |
 | [GitHub CLI (`gh`)](https://cli.github.com/) | Issue/PR operations, private-repo detection, and Projects v2 throughout the workflow | ✓ (run `gh auth refresh -s project` for the `project` scope) |

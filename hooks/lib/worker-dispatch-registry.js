@@ -140,7 +140,8 @@ const workers = {
         runAllShared: { anchor: "script-checkout-root", rel: "tests/run-all.sh" },
       },
     },
-    envPassthrough: ["RUN_ALL_TARGET_ROOT", "RUN_ALL_TEST_COMPUTE_NODE", "RUN_ALL_PIN_BASE"],
+    // USER: on macOS `claude` reports "Not logged in" without it, which fails every TL3 test.
+    envPassthrough: ["RUN_ALL_TARGET_ROOT", "RUN_ALL_TEST_COMPUTE_NODE", "RUN_ALL_PIN_BASE", "USER"],
     writeScopes: [OUTCOME_SCOPE],
     renderer: "test-runner-yaml",
   },

@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/worker-dispatch.js, bin/worker-dispatch/payload.js, hooks/lib/worker-dispatch-registry.js
-// Tags: TL2, worker-dispatch, dispatcher, payload, schema, scope:issue-specific
+// Tags: TL2, worker-dispatch, dispatcher, payload, schema, scope:issue-specific, child-env
 // Issue #1643: an invalid payload is rejected with no side effect — no child process, no file
 // change. The argv / free-text / registry half is feature-1643-worker-dispatch-schema.sh.
 // TL3 gap: real skill round-trips and PLANS_DIR resolution. Mitigation: bin/check-verification-gate.sh.
@@ -98,4 +98,38 @@ for (const { name, body, rejected } of cases) {
     assert.deepStrictEqual(snapshot(), r.before, `${name}: a file changed`);
   });
 }
+caseEnd();
+
+// #3372: on macOS `claude` is logged out without USER, so only the test-runner's child gets it.
+const { buildEnv } = require("../../bin/worker-dispatch/spawn");
+const { workers } = require("../../hooks/lib/worker-dispatch-registry");
+
+// childEnvs(user) — the child env of every worker while the parent's USER is `user` (null: unset).
+function childEnvs(user) {
+  const saved = process.env.USER;
+  try {
+    if (user === null) delete process.env.USER;
+    else process.env.USER = user;
+    return Object.fromEntries(Object.entries(workers).map(([name, entry]) => [name, buildEnv(entry, {})]));
+  } finally {
+    if (saved === undefined) delete process.env.USER;
+    else process.env.USER = saved;
+  }
+}
+
+caseBegin("USER reaches the test-runner child", "hooks/lib/worker-dispatch-registry.js");
+test("the test-runner child env carries the parent's USER", () => {
+  assert.strictEqual(childEnvs("fixture-user")["test-runner"].USER, "fixture-user");
+});
+caseEnd();
+
+caseBegin("USER stays out of every other child env", "hooks/lib/worker-dispatch-registry.js");
+test("USER is absent when the parent has none", () => {
+  assert.ok(!("USER" in childEnvs(null)["test-runner"]));
+});
+test("no other worker's child env carries USER", () => {
+  const others = Object.entries(childEnvs("fixture-user")).filter(([name]) => name !== "test-runner");
+  assert.ok(others.length > 0, "the registry lists other workers");
+  assert.deepStrictEqual(others.filter(([, env]) => "USER" in env).map(([name]) => name), []);
+});
 caseEnd();

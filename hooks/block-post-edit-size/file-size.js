@@ -6,7 +6,8 @@
 
 const path = require("path");
 const { LIMITS, measure, judge, newlineDelta, codePointDelta } = require("../lib/size-limits");
-const { classifyPlansPath, classifyRepoPath } = require("../lib/size-classify");
+const { classifyPlansPath, classifyRepoPath, physicalTarget } = require("../lib/size-classify");
+const { realResolve } = require("../lib/path-containment");
 const { resolveTargetPath, readPre, applyEdits, groupEditTargets } = require("../lib/post-edit-content");
 const { resolveRepoCwd } = require("../lib/path-normalize");
 const { parseExtensions } = require("../lib/comment-block-scan");
@@ -17,12 +18,25 @@ const PATTERN = { code: "A", prompt: "B", docs: "C", intent: "D", outline: "D", 
 const SPLIT_KINDS = new Set(["code", "prompt", "docs"]);
 const NONE = Object.freeze({});
 
+function isOutside(rel) {
+  return rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel);
+}
+
+// Both lexical comparisons come first: the physical ones may only add a kind, never change one.
 function classify(absPath, input, exts) {
+  const repoDir = resolveRepoCwd({ input });
+  const rel = path.relative(repoDir, absPath);
+  const outside = isOutside(rel);
+  const lexical = classifyPlansPath(absPath, { lexicalOnly: true }) || (outside ? null : classifyRepoPath(rel, exts));
+  if (lexical) return lexical;
   const plan = classifyPlansPath(absPath);
-  if (plan) return plan;
-  const rel = path.relative(resolveRepoCwd({ input }), absPath);
-  if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) return null;
-  return classifyRepoPath(rel, exts);
+  if (plan || !outside) return plan;
+  try {
+    const physicalRel = path.relative(realResolve(repoDir), physicalTarget(absPath));
+    return isOutside(physicalRel) ? null : classifyRepoPath(physicalRel, exts);
+  } catch (_) {
+    return null;
+  }
 }
 
 function sessionActive(input) {

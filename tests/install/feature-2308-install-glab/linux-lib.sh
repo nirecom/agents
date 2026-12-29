@@ -8,6 +8,18 @@ make_probe_timeout() {  # $1=path  $2=rc  $3=record file
     chmod +x "$1"
 }
 
+# fill_stub <file> <sed-arg…> — substitute the *_PLACEHOLDER names in a stub. No `sed -i`: BSD and
+# GNU disagree on its suffix argument. A leftover placeholder fails the test, since a stub that
+# records to the wrong path makes a "never called" assertion pass falsely.
+fill_stub() {
+    local file="$1"; shift
+    if sed "$@" "$file" > "$file.tmp" && mv "$file.tmp" "$file" && ! grep -q '_PLACEHOLDER' "$file"; then
+        return 0
+    fi
+    fail "setup: placeholders not filled in $file"
+    return 1
+}
+
 # run_glab_sh <secs> <home> <bin-dir> [NAME=VALUE…] — run install/linux/glab.sh under
 # `env -i` with HOME and USERPROFILE both pinned at <home>; the caller redirects.
 # Subshell: the pin must not outlive this run.
