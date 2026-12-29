@@ -20,7 +20,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "f2842mx-"));
 // #3193 D5: the manifest excludes only paths whose MERGE_HEAD is reachable from the default ref.
-// These repos have no origin, so the local refs/heads/<DEFAULT_BRANCHES> fallback names mainline.
+// #3325: only an origin ref counts. There is no origin/HEAD here, so <DEFAULT_BRANCHES> picks origin/mainline.
 const PRIOR_DEFAULT_BRANCHES = process.env.DEFAULT_BRANCHES;
 process.env.DEFAULT_BRANCHES = "mainline";
 after(() => {
@@ -81,6 +81,7 @@ function merging() {
   put(d, "hooks/both.js", "both main");
   gitOk(d, "add", "-A");
   gitOk(d, "commit", "-qm", "main");
+  gitOk(d, "update-ref", "refs/remotes/origin/mainline", "mainline");
   gitOk(d, "checkout", "-q", "feature");
   git(d, "merge", "-q", "--no-commit", "--no-ff", "mainline");
   assert.ok(fs.existsSync(path.join(d, ".git", "MERGE_HEAD")), "fixture reached a merge in progress");

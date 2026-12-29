@@ -148,7 +148,7 @@ wte_changed() {
   _wte_exclude_incoming "$head" "$wd"
 }
 
-# _wte_exclude_incoming <head> <workdir> — drop the paths a merge brought in since <head>
+# _wte_exclude_incoming <head> <workdir> — drop the paths brought in from main since <head>
 # (hooks/lib/merge-incoming.js); a path edited again but not staged is the session's own change. The version left
 # out is pinned before that check, and an edit since wte_changed listed it (its local `seen`) keeps the path in.
 _wte_exclude_incoming() {

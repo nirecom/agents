@@ -25,7 +25,7 @@ function scene(sid, seen, dropped) {
   for (const n of ["a", "b", "c"]) F.write(dir, `tests/${n}.sh`, V2(n));
   F.git(dir, "add", "tests");
   F.recordReview(dir, sid);
-  for (const n of ["a", "b", "c"]) F.recordRef(dir, sid, `tests/${n}.sh`, seen[n] || V2(n));
+  F.recordRef(dir, sid, Object.fromEntries(["a", "b", "c"].map((n) => [`tests/${n}.sh`, seen[n] || V2(n)])));
   if (dropped) require(RECORDS).writeDropped(sid, "test-review", { paths: dropped.map((n) => `tests/${n}.sh`), round: 1, scope: "delta" });
   return dir;
 }

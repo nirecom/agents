@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/test-review-input/index-record.js
-// Tags: TL2, scope:issue-specific, issue-2929, review-baseline, test-review, index-blob, merge-incoming, real-git, pwsh-not-required
+// Tags: TL2, scope:issue-specific, issue-2929, review-baseline, test-review, index-blob, merge-incoming, real-git, pwsh-not-required, issue-3325
 // #2929: the test-review side of the review baseline on real fixture repos — what one round sends is
 // recorded at its index version, and later index changes are split into own and merge-incoming ones.
 // lang-check: ignore -- the non-ASCII path is the fixture under test.
@@ -122,17 +122,26 @@ test("only staged test paths that differ from the reviewed version are listed, u
 });
 caseEnd();
 
+// origin's default branch gains tests/shared.sh (changed) and tests/new-on-main.sh. The commit is made in a
+// linked worktree: one made in fx.repo would count as the session's own (#3325).
+function mainMoves(fx) {
+  const side = `${fx.repo}-side`;
+  const git = (...args) => fx.git("-C", side, ...args);
+  fx.git("worktree", "add", "-q", "-b", "side", side, "main");
+  for (const rel of ["tests/shared.sh", "tests/new-on-main.sh"]) fs.writeFileSync(path.join(side, rel), "from main\n");
+  git("add", "--", "tests");
+  git("commit", "-q", "-m", "main moves");
+  fx.git("update-ref", "refs/remotes/origin/main", "side");
+  fx.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+}
+
 caseBegin("merge-incoming-split", "bin/lib/test-review-input/index-record.js");
 test("a test the default branch brought in is incoming until the session edits it", () => {
   const fx = fixture({ "tests/own.sh": "1\n", "tests/shared.sh": "1\n" });
   fx.git("checkout", "-q", "-b", "feature");
   review(fx, ["tests/own.sh"]);
-  fx.git("checkout", "-q", "main");
-  fx.stage("tests/shared.sh", "from main\n");
-  fx.stage("tests/new-on-main.sh", "from main\n");
-  fx.git("commit", "-q", "-m", "main moves");
-  fx.git("checkout", "-q", "feature");
-  fx.git("merge", "-q", "--no-ff", "--no-commit", "main");
+  mainMoves(fx);
+  fx.git("merge", "-q", "--no-ff", "--no-commit", "origin/main");
   fx.stage("tests/own.sh", "2\n");
   const split = () => {
     const r = changesSinceReviewed(fx.sid, fx.repo);
@@ -148,7 +157,28 @@ test("a test the default branch brought in is incoming until the session edits i
 });
 caseEnd();
 
-caseBegin("unmerged-index-write-error", "bin/lib/test-review-input/index-record.js");
+caseBegin("incoming-after-rebase-or-fast-forward", "bin/lib/test-review-input/index-record.js");
+test("#3325: after a rebase or a fast-forward onto main its tests are incoming, the session's edit is changed", () => {
+  const incoming = ["tests/new-on-main.sh", "tests/shared.sh"];
+  for (const [label, move] of [["rebase", ["rebase", "-q", "origin/main"]], ["fast-forward", ["merge", "-q", "--ff-only", "origin/main"]]]) {
+    const fx = fixture({ "tests/own.sh": "1\n", "tests/shared.sh": "1\n" });
+    fx.git("checkout", "-q", "-b", "feature");
+    if (label === "rebase") {
+      fx.stage("tests/own.sh", "2\n");
+      fx.git("commit", "-q", "-m", "own");
+    }
+    review(fx, ["tests/own.sh"]);
+    mainMoves(fx);
+    fx.git(...move);
+    const since = changesSinceReviewed(fx.sid, fx.repo);
+    assert.deepStrictEqual({ changed: since.changed, incoming: since.incoming.sort() },{ changed: [], incoming }, label);
+    fx.stage("tests/own.sh", "3\n");
+    assert.deepStrictEqual(changesSinceReviewed(fx.sid, fx.repo).changed, ["tests/own.sh"], `${label}: own edit`);
+  }
+});
+caseEnd();
+
+caseBegin("unmerged-index-write-error","bin/lib/test-review-input/index-record.js");
 test("an index with a conflict raises a write error and leaves no sent record", () => {
   const fx = fixture({ "tests/a.sh": "base\n" });
   fx.git("checkout", "-q", "-b", "feature");

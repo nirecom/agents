@@ -4,8 +4,8 @@
 // hash (manifest v3 { v, head, files, detail }), and their 16-hex digest. Shared by the commit gate,
 // the review-tests sentinel handler, the write_code completion reopen and the re-review selector.
 //
-// Scope: every changed test path for which isReviewScopeExcludedPath is false, minus the paths a
-// default-branch merge brought in since the base (detectIncomingSince). A path absent from the index
+// Scope: every changed test path for which isReviewScopeExcludedPath is false, minus the paths brought
+// in from the default branch since the base (detectIncomingSince). A path absent from the index
 // is "-"; a conflicted one is an error. detail is "none" unless the detail step is complete.
 
 const { execFileSync } = require("../lib/limited-child-process");
@@ -89,14 +89,16 @@ function emptyTree(repoDir) {
   })).toString("utf8").trim();
 }
 
-// A null head (unborn at record time) is an ancestor of every later HEAD.
-function isAncestorOfHead(repoDir, head) {
+// A null head (unborn at record time) is readable. Throws when git gave no exit code (a timeout, a failed
+// start): that says nothing about the head.
+function isHeadReadable(repoDir, head) {
   if (head === null) return true;
   try {
-    git(repoDir, ["merge-base", "--is-ancestor", head, "HEAD"]);
+    git(repoDir, ["cat-file", "-e", `${head}^{commit}`]);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e && typeof e.status === "number") return false;
+    throw e;
   }
 }
 
@@ -184,27 +186,18 @@ function isValidRecordedManifest(rec) {
     typeof rec.detail === "string" && !!rec.files && typeof rec.files === "object" && !Array.isArray(rec.files);
 }
 
-// Fork point of a readable recorded head and HEAD, or null (unreadable object, no common history).
-function forkPoint(repoDir, head) {
-  try {
-    return Buffer.from(git(repoDir, ["merge-base", head, "HEAD"])).toString("utf8").trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-// Verify side (#3193 D2/D3): diff from the recorded v3 head. With no valid record the record side's
-// basis stands. A recorded head that is no ancestor of HEAD is flagged notAncestor (stale, select
-// full) and diffs from the fork point, so a rebase that left a clean index is no no-tests; with no
-// fork point (unreadable head) the record side stands. compute: fingerprint or manifest; opts pass.
+// Verify side (#3193 D2/D3, #3325): diff from the recorded v3 head, an ancestor of HEAD or not. With no valid
+// record, or an unreadable head (flagged headUnreadable: stale, select full), the record side's basis stands.
 function computeVerifySide(repoDir, rec, opts = {}, compute = computeReviewScopeFingerprint) {
   if (!isValidRecordedManifest(rec)) return compute(repoDir, opts);
-  const extraPaths = Object.keys(rec.files);
-  if (!isAncestorOfHead(repoDir, rec.head)) {
-    const fork = forkPoint(repoDir, rec.head);
-    return { ...compute(repoDir, fork ? { ...opts, baseHead: fork, extraPaths } : opts), notAncestor: true };
+  let readable;
+  try {
+    readable = isHeadReadable(repoDir, rec.head);
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e).split("\n")[0], fingerprint: null, testCount: 0 };
   }
-  return compute(repoDir, { ...opts, baseHead: rec.head, extraPaths });
+  if (!readable) return { ...compute(repoDir, opts), headUnreadable: true };
+  return compute(repoDir, { ...opts, baseHead: rec.head, extraPaths: Object.keys(rec.files) });
 }
 
 function withoutPaths(files, drop) {
@@ -214,13 +207,13 @@ function withoutPaths(files, drop) {
 }
 
 // Freshness SSOT shared by the commit gate and the write_code completion reopen. Order: unavailable →
-// no-tests → missing → not-ancestor → match | stale. current.incoming leaves both sides (D5).
+// no-tests → missing → head-unreadable → match | stale. current.incoming leaves both sides (D5).
 function evaluateReviewScopeFreshness(stepState, current) {
   if (!current || current.ok !== true) return { fresh: false, reason: "unavailable" };
   if (current.testCount === 0 && (current.detail || "none") === "none") return { fresh: true, reason: "no-tests" };
   const rec = stepState && stepState.review_scope_manifest;
   if (!isValidRecordedManifest(rec)) return { fresh: false, reason: "missing" };
-  if (current.notAncestor) return { fresh: false, reason: "stale", detail: "recorded-head-not-ancestor" };
+  if (current.headUnreadable) return { fresh: false, reason: "stale", detail: "recorded-head-unreadable" };
   if (current.head !== undefined && current.head !== rec.head) return { fresh: false, reason: "stale" };
   const currentFp = current.fingerprint || fingerprintOfManifest(current.files || {}, current.detail);
   const recFiles = withoutPaths(rec.files, new Set(current.incoming || []));

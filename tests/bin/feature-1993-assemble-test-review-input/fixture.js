@@ -1,6 +1,6 @@
 "use strict";
-// Fixture shared by tests/bin/feature-1993-assemble-test-review-input.js and its -delta.js sibling. Each
-// entry runs isolate() before any case, so the state modules are required lazily and resolve the pinned WORKFLOW_STATE_DIR.
+// Fixture shared by tests/bin/feature-1993-assemble-test-review-input.js and its -delta.js sibling. Each entry
+// runs isolate() before any case, so the state modules are required lazily and resolve the pinned WORKFLOW_STATE_DIR.
 const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -26,18 +26,27 @@ function write(repo, rel, body) {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), body);
 }
-// writeMany(repo) -> the 12 staged test paths, sorted: a list of more than 300 characters.
+// writeMany(repo) -> the 6 staged test paths, sorted: a list of more than 300 characters. The names are long
+// because the tool starts git for each path.
 function writeMany(repo) {
-  const paths = Array.from({ length: 12 }, (_, i) => `tests/many-${String(i).padStart(2, "0")}.sh`);
+  const paths = Array.from({ length: 6 }, (_, i) => `tests/many-${i}-${"x".repeat(50)}.sh`);
   for (const p of paths) write(repo, p, "echo x\n");
   git(repo, "add", "tests");
   return paths;
 }
 let seq = 0;
-// repo(files) — main holds README.md plus <files> (rel -> body); HEAD is feature/x, no own commits.
+const templates = new Map();
+// repo(files) — main holds README.md plus <files> (rel -> body); HEAD is feature/x, no own commits. A copy of
+// the repo first made for the same <files>: a copy starts no git.
 function repo(files = {}) {
+  const key = JSON.stringify(files);
+  if (!templates.has(key)) templates.set(key, newRepo(path.join(TMP, `template${templates.size}`), files));
   seq += 1;
   const dir = path.join(TMP, `r${seq}`);
+  fs.cpSync(templates.get(key), dir, { recursive: true, preserveTimestamps: true });
+  return dir;
+}
+function newRepo(dir, files) {
   fs.mkdirSync(dir);
   gitInit(dir);
   git(dir, "config", "user.email", "t@example.com");
@@ -93,6 +102,16 @@ function assertStopped(r, rc) {
   assert.strictEqual(r.text, null, "the output file must not exist after a stop (stale input removed)");
 }
 const assertWritten = (r) => assert.strictEqual(r.res.status, 0, `rc ${r.res.status}: ${r.res.stderr}`);
+const linesOn = (text, rel) => text.split("\n").filter((l) => l.includes(rel));
+// assertListed(text, rel, {lines, bytes, state}) — one line of Review targets holds the path and its size;
+// the sizes are free-standing numbers, state is "added" or "modified".
+function assertListed(text, rel, { lines, bytes, state }) {
+  const at = linesOn(section(text, H_TARGETS), rel);
+  assert.strictEqual(at.length, 1, `${rel} is on one line: ${JSON.stringify(at)}`);
+  const rest = at[0].replace(rel, "");
+  assert.deepStrictEqual((rest.match(/\d+/g) || []).map(Number).sort((a, b) => a - b), [lines, bytes].sort((a, b) => a - b), at[0]);
+  assert.deepStrictEqual(rest.match(/\b(added|modified)\b/g), [state], at[0]);
+}
 
 const stateIo = () => require(path.join(ROOT, "hooks", "workflow-state", "state-io.js"));
 const appendEvents = (...a) => require(path.join(ROOT, "hooks", "workflow-state", "state-io", "events.js")).appendEvents(...a);
@@ -113,23 +132,25 @@ function recordReview(dir, sid, edit) {
 }
 const control = (sid, name) => require(path.join(ROOT, "hooks", "workflow-state", "state-io", "control-dir.js")).controlPath(sid, name);
 
-// recordRef(dir, sid, rel, body) — the review-baseline record refs/agents-review/<sid>/test-review:
-// a commit whose tree holds <rel> -> blob(<body>) (detail Step 1 layout, built with plain git). A second
-// call for the same session adds its path to the same tree.
-function recordRef(dir, sid, rel, body) {
-  const oid = spawnSync("git", ["-C", dir, "hash-object", "-w", "--stdin"], { input: body, encoding: "utf8" }).stdout.trim();
+// recordRef(dir, sid, files) — the review-baseline record refs/agents-review/<sid>/test-review:
+// a commit whose tree holds each rel -> blob(body) of <files> (detail Step 1 layout, built with plain git).
+function recordRef(dir, sid, files) {
   const env = { ...process.env, GIT_INDEX_FILE: path.join(TMP, `${sid}.ref-index`) };
   const g = (...args) => {
     const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env });
     assert.strictEqual(r.status, 0, `fixture: git ${args.join(" ")} failed: ${r.stderr}`);
     return r.stdout.trim();
   };
-  g("update-index", "--add", "--cacheinfo", `100644,${oid},${rel}`);
+  const entries = Object.entries(files).flatMap(([rel, body]) => {
+    const oid = spawnSync("git", ["-C", dir, "hash-object", "-w", "--stdin"], { input: body, encoding: "utf8" }).stdout.trim();
+    return ["--cacheinfo", `100644,${oid},${rel}`];
+  });
+  g("update-index", "--add", ...entries);
   const commit = g("commit-tree", g("write-tree"), "-m", "review-baseline record");
   g("update-ref", `refs/agents-review/${sid}/test-review`, commit);
 }
 
 module.exports = {
   ROOT, CLI, TMP, H_TARGETS, H_DELETED, H_INVENTORY, CHAR_MARGIN, cleanup, git, write, writeMany, repo, run, runLimited, section, assertStopped,
-  assertWritten, stateIo, appendEvents, seedState, recordReview, control, recordRef,
+  assertWritten, linesOn, assertListed, stateIo, appendEvents, seedState, recordReview, control, recordRef,
 };

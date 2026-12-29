@@ -1,6 +1,6 @@
 "use strict";
 // Cases of tests/hooks/feature-3193-merge-incoming-freshness.js that need no merge of origin/main to stay
-// fresh: rebase (v) and an unreadable head object (v-b), committing the reviewed content (vi), deletions (vii), a write_code change after a
+// fresh: rebase (v, v-d) and an unreadable head object (v-b), committing the reviewed content (vi), deletions (vii), a write_code change after a
 // commit (viii), the unchanged detectMergeIncoming (ix), a v2 record, and the origin default-ref resolver.
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -15,21 +15,10 @@ const INHERIT = { origin: "session-inherit", provenance: "backfilled" };
 module.exports = function register(h) {
   const { caseBegin, caseEnd, test, world, body, gate, reopen, assertStale, mergeIncoming, incomingList, INCOMING, mergeMain } = h;
   const SKIP = { action: "skip" };
-  // #2929 Step 13: a stale / missing scope after write_code records review_delta_due once and leaves
-  // review_tests complete with no step_reentry; only an unavailable scope keeps the reopen.
-  const rawEvents = (fx) => JSON.parse(fs.readFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${fx.sid}.json`), "utf8")).events || [];
-  const assertDeltaDue = (fx, label) => {
-    const res = reopen(fx);
-    assert.notStrictEqual(res.kind, "review-tests-reopened", `${label}: no reopen (${JSON.stringify(res)})`);
-    assert.strictEqual(fx.stepStatus("review_tests"), "complete", `${label}: review_tests stays complete`);
-    const evs = rawEvents(fx).filter((e) => e && e.step === "review_tests");
-    assert.strictEqual(evs.filter((e) => e.kind === "step_reentry").length, 0, `${label}: no step_reentry`);
-    assert.strictEqual(evs.filter((e) => e.kind === "review_delta_due" || e.key === "review_delta_due").length, 1,
-      `${label}: review_delta_due recorded once`);
-  };
+  const { rawEvents, assertDeltaDue, assertAllFresh, assertDueStagedAndCommitted, incoming } = require("./judgments")(h);
 
   caseBegin("rebase-head-not-ancestor", "hooks/workflow-gate/review-tests-evidence.js");
-  test("(v) a rebase leaves a recorded head that is no ancestor: stale with recorded-head-not-ancestor, select full", () => {
+  test("(v) a rebase leaves a recorded head that is no ancestor: the reviewed content stays fresh, one changed test is a delta (#3325)", () => {
     const fx = world(h.TMP);
     fx.change("tests/a.sh", body("first"));
     fx.git("commit", "-q", "-m", "first");
@@ -40,19 +29,32 @@ module.exports = function register(h) {
     fx.git("rebase", "-q", "origin/main");
     assert.ok(!fx.merging(), "MERGE_HEAD is absent");
     assert.ok(!fx.isAncestor(r.rec.head, fx.head()), "fixture: the rebase rewrote the recorded head away");
-    const g = assertStale(fx, r.rec, "after the rebase");
-    assert.match(JSON.stringify(g), /recorded-head-not-ancestor/, "the block names the detail");
-    const s = fx.select();
-    assert.strictEqual(s.status, 0, s.stderr);
-    // #3193 D2/D3, unchanged by #2929 (its Step 10 diff base is the assemble's, not RT-2's scope):
-    // a recorded head that is no ancestor reviews the record side's scope in full.
-    assert.deepStrictEqual([s.scope, s.reason], ["full", "no-record"], s.stdout);
-    assertDeltaDue(fx, "after the rebase");
+    assertAllFresh(fx, r.rec, "after the rebase");
+    fx.change("tests/b.sh", body("one test changed"));
+    assertDueStagedAndCommitted(fx, r.rec, "tests/b.sh");
   });
   caseEnd();
 
-  caseBegin("unreadable-head-object-not-ancestor", "hooks/workflow-gate/review-tests-evidence.js");
-  test("(v-b) a recorded head with no object in the repo: stale with recorded-head-not-ancestor, review_delta_due", () => {
+  // The path leaves the verify side as incoming, so it must leave the recorded manifest it is compared with too.
+  caseBegin("rebase-drops-a-reviewed-commit-main-already-has", "hooks/workflow-gate/review-tests-evidence.js");
+  test("(v-d) a reviewed test whose patch landed on main first stays fresh after the rebase skips the branch commit (#3325)", () => {
+    const fx = world(h.TMP);
+    fx.change("tests/a.sh", body("landed on main first"));
+    fx.change("tests/b.sh", body("on the branch only"));
+    const { rec } = fx.record();
+    assert.deepStrictEqual(Object.keys(rec.files).sort(), ["tests/a.sh", "tests/b.sh"], "fixture: both tests are recorded");
+    fx.git("commit", "-q", "-m", "a", "--", "tests/a.sh");
+    fx.git("commit", "-q", "-m", "b", "--", "tests/b.sh");
+    fx.advanceMain(({ write }) => write("tests/a.sh", body("landed on main first")));
+    fx.git("rebase", "-q", "origin/main");
+    assert.strictEqual(fx.git("log", "--format=%s", "origin/main..HEAD").stdout, "b\n", "fixture: the rebase skipped the commit main has");
+    assert.deepStrictEqual(incoming(fx, rec), ["tests/a.sh", ...INCOMING], "the recorded test is incoming");
+    assertAllFresh(fx, rec, "after the rebase");
+  });
+  caseEnd();
+
+  caseBegin("unreadable-head-object-not-ancestor","hooks/workflow-gate/review-tests-evidence.js");
+  test("(v-b) a recorded head with no object in the repo: stale with recorded-head-unreadable, review_delta_due", () => {
     const fx = world(h.TMP);
     fx.change("tests/a.sh", body("reviewed"));
     const r = fx.record();
@@ -60,8 +62,11 @@ module.exports = function register(h) {
     assert.notStrictEqual(fx.tryGit("cat-file", "-e", `${bogus.head}^{commit}`).status, 0, "fixture: the head object is unreadable");
     appendEvents(fx.sid, [{ kind: "step_annotation", step: "review_tests", key: "review_scope_manifest", value: bogus, ...INHERIT }], INHERIT);
     const g = assertStale(fx, bogus, "unreadable head");
-    assert.match(JSON.stringify(g), /recorded-head-not-ancestor/, "the block names the detail");
+    assert.strictEqual(g.detail, "recorded-head-unreadable", "the block names the detail");
     assertDeltaDue(fx, "unreadable head");
+    const s = fx.select();
+    assert.deepStrictEqual([s.scope, s.reason, s.review], ["full", "no-record", ["tests/a.sh"]], s.stdout);
+    assertAllFresh(fx, fx.record().rec, "after the full review is recorded");
   });
   caseEnd();
 
