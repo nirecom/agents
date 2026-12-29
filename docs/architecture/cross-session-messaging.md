@@ -39,10 +39,18 @@ for a manual `/rename` of a workflow session.
 - PM session: the PM name right after `[PM]` shows the PM to people; the PM id (§8) identifies it. The issues are its assigned list
   from the PM state, and the title is the title of the first issue only (the titles of B, C are
   never fetched), or the `/pm-init` theme when the list is empty.
-- The issue-title hook names a PM session from its state, each time the list changes through
-  `/pm-init`, `/pm-add`, `/pm-remove` or `/resume-session --from`. A name the user set by
-  `/rename` stays while the PM is in office (#3283); `/rename` with the output of
-  `bin/session-name --kind pm` returns the session to automatic naming.
+- The issue-title hook names a PM session from its state, so the name follows `/pm-rename` and each
+  change of the list. `/rename` with the output of `bin/session-name --kind pm` returns a session
+  the user named to automatic naming.
+- Whose name it is (#3326, `title-judge.js`): the hook replaces only its own names and titles the LLM
+  gave unasked; a user's name stays (#3283). A `renameSession` call in the transcript tells them
+  apart by `isAskedFor`, as long as no other title or `/rename` came after it. A title of unknown
+  origin counts as the user's, and so does `--name` at launch.
+- A `sessionTitle` does not reach the Claude app (last item), so in an attended VS Code session the hook also
+  asks the LLM to call `renameSession`: with the same name, or, once per session for a `none` name, with a short
+  summary of the first request plus the session-name suffix. A summary that looks like a secret is replaced (`title-check.js`).
+- `/resume-session --from` hands the session-upstream's title over, unless the user already named this session or
+  the inherit failed. Only a session-name suffix that is the session-upstream's own becomes this session's; none is added.
 - While the home repo cannot be read, the hook leaves the name as it is: it never falls back to
   the full `<owner/repo>#N` form on a failed read.
 - `none` name: the repo part of the origin URL, falling back to the cwd basename.

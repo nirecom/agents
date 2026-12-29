@@ -122,6 +122,17 @@ function redactSecrets(input) {
   return out;
 }
 
+// secretHits(input) -> {shaped, values}: whether a vendor or credential shape is in the text, and the values that a
+// secret-ish word names. The caller judges the values: the word forms also match ordinary prose.
+// search() and matchAll() leave no lastIndex on the shared global patterns.
+function secretHits(input) {
+  const text = String(input === null || input === undefined ? "" : input);
+  return {
+    shaped: SECRET_VALUE_PATTERNS.some((re) => text.search(re) >= 0),
+    values: [AUTH_SCHEME_RE, SECRET_OPTION_RE, SECRET_ASSIGN_RE].flatMap((re) => [...text.matchAll(re)].map((m) => m[2])),
+  };
+}
+
 // The full pass for text another session or a producer wrote. Collapse FIRST:
 // SECRET_OPTION_RE is space-anchored, so a secret split across a literal newline
 // is only reassembled into one matchable line by collapsing.
@@ -133,6 +144,7 @@ module.exports = {
   collapseControl,
   redactSentinels,
   redactSecrets,
+  secretHits,
   sanitizeLine,
   sanitizeUntrustedField,
   SENTINEL_REDACT_RE,

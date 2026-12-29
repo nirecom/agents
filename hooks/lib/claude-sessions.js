@@ -16,23 +16,27 @@ const VALIDATORS = {
   name: (v) => typeof v === "string" && v !== "",
   updatedAt: (v) => typeof v === "number" && Number.isFinite(v),
   pid: (v) => Number.isSafeInteger(v) && v > 0,
+  entrypoint: (v) => typeof v === "string" && v !== "",
 };
 
-// entryOf(text, fields) -> an object holding only fields when each passes its validator, else null.
-function entryOf(text, fields) {
+// entryOf(text, fields, optional) -> an object holding only fields when each passes its validator, else null; a field of
+// optional that fails is left out instead.
+function entryOf(text, fields, optional) {
   let o;
   try { o = JSON.parse(text); } catch { return null; }
   if (!o || typeof o !== "object" || Array.isArray(o)) return null;
   const out = {};
   for (const f of fields) {
-    if (!VALIDATORS[f](o[f])) return null;
-    out[f] = o[f];
+    if (VALIDATORS[f](o[f])) out[f] = o[f];
+    else if (!optional.includes(f)) return null;
   }
   return out;
 }
 
-// readSessionsEntries(fields, {deadline, now}) -> [entry] | UNAVAILABLE (no dir, unreadable, or no valid entry) |
-// DEADLINE_EXCEEDED (the clock reached deadline before a file was opened; the partial list is discarded).
+// readSessionsEntries(fields, {deadline, now, optional, strict}) -> [entry] | UNAVAILABLE (no dir, unreadable, or no
+// valid entry) | DEADLINE_EXCEEDED (the clock reached deadline before a file was opened; the partial list is discarded).
+// strict: one entry that cannot be read or is not valid makes the whole read UNAVAILABLE, since nothing tells whose it
+// was; a file gone after the listing (ENOENT) is a session that ended, so it is only left out.
 // Throws on a field name outside VALIDATORS: a caller bug.
 function readSessionsEntries(fields, opts) {
   for (const f of fields) if (!Object.prototype.hasOwnProperty.call(VALIDATORS, f)) throw new Error(`claude-sessions: unknown field: ${f}`);
@@ -47,9 +51,15 @@ function readSessionsEntries(fields, opts) {
     if (!ent.isFile() || !ent.name.endsWith(".json")) continue;
     if (late()) return DEADLINE_EXCEEDED;
     let text;
-    try { text = fs.readFileSync(path.join(dir, ent.name), "utf8"); } catch { continue; }
-    const e = entryOf(text, fields);
+    try {
+      text = fs.readFileSync(path.join(dir, ent.name), "utf8");
+    } catch (e) {
+      if (o.strict && !(e && e.code === "ENOENT")) return UNAVAILABLE;
+      continue;
+    }
+    const e = entryOf(text, fields, o.optional || []);
     if (e) out.push(e);
+    else if (o.strict) return UNAVAILABLE;
   }
   return out.length > 0 ? out : UNAVAILABLE;
 }

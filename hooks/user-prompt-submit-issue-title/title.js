@@ -1,16 +1,21 @@
 "use strict";
 // run(input, deps) -> the session name to emit, or null (#299, #2668, #2993). A session with issues gets
-// the work name, a PM session the pm name (#2941), one without gets the none name once, unless its
-// transcript already holds a custom-title (a /rename from before the hook): that name stays. The record
-// makes each name emit once, so a later /rename stays too. After a resume the first prompt gives a
+// the work name, a PM session the PM name (#2941), one without gets the none name once. A name the user
+// gave stays (./title-judge.js). The records make each name emit once. After a resume the first prompt gives a
 // " sid-xxxxxxxx" name again while it is still ours; candidateFor is shared with bin/session-name so the
-// CLI names a PM session as the hook does.
+// CLI names a PM session as the hook does. respond() also returns the text that has the model set the same
+// name with renameSession (#3326, ./rename-note.js).
 // deps: {fetchTitle?(ref), now?(), spawnSync?, budget?, origin?} — test seams; fail-open, never throws. budget is the
 // hook's (hooks/pm-session/budget.js): the tracker read gets min(TRACKER_TIMEOUT_MS, left) and is skipped under GH_MIN_CALL_MS.
 
 const path = require("path");
 const { targetFor, refKey } = require("./target");
-const { recordSid, readRecord, writeRecord, readOwn, writeOwn, setNewest } = require("./record");
+const { recordSid, readRecord, readOwn, setNewest } = require("./record");
+const TJ = require("./title-judge");
+const { pmCandidate, staleHeadName } = require("./pm-candidate");
+const { NOTHING, saveRecords, publishName } = require("./publish-name");
+const { canRename } = require("./rename-capable");
+const { noteFor } = require("./rename-note");
 const SN = require("../lib/session-name");
 const { ORIGIN_TIMEOUT_MS } = require("../../bin/lib/forge-kind");
 const { GH_MIN_CALL_MS, createHookBudget } = require("../pm-session/budget");
@@ -19,6 +24,8 @@ const TRACKER_TIMEOUT_MS = 3000;
 const MAX_ATTEMPTS = 3;
 const COOLDOWN_MS = 10 * 60 * 1000;
 const { TITLE_MAX, cleanTitle } = SN;
+// The one place every emitted name is made a single line within NAME_MAX.
+const tidy = (name) => (name ? SN.fitName(SN.oneLine(name)) : null);
 
 // originRead(cwd, d) -> {url, failed}; d.origin / d.originFailed (the writer's cached read, null included) spare a
 // second git read.
@@ -74,82 +81,41 @@ function titleFor(ref, rec, d, cwd, now) {
   return title;
 }
 
-// The transcript's latest custom-title, read incrementally through rec.manual (./custom-title.js).
-const latestCustomTitle = (rec, transcriptPath) => require("./custom-title").latestCustomTitleCached(rec, transcriptPath);
-
-// resumeName(sid, rec, transcriptPath) -> the emitted name again (its suffix moved to this session id)
-// when the transcript's latest custom-title still equals it and it ends in the sid- suffix; null
-// otherwise (a /rename wins; an old-form or suffix-less name has no reader and is not given again).
-function resumeName(sid, rec, transcriptPath) {
-  if (typeof rec.last_emitted !== "string") return null;
-  const m = rec.last_emitted.match(SN.SESSION_NAME_SUFFIX_RE);
-  if (!m || !transcriptPath) return null;
-  if (latestCustomTitle(rec, transcriptPath) !== rec.last_emitted) return null;
+// resumeName(sid, rec, o) -> the emitted name again (its suffix moved to this session id) when the title seen still
+// equals it and it ends in the sid- suffix; null otherwise (a user's name wins; an old-form or suffix-less name has
+// no reader and is not given again).
+function resumeName(sid, rec, o) {
+  const m = typeof rec.last_emitted === "string" && rec.last_emitted.match(SN.SESSION_NAME_SUFFIX_RE);
+  if (!m || o.seen.title !== rec.last_emitted || o.judge(null).kind === "user") return null;
   return rec.last_emitted.slice(0, m.index) + SN.sessionSuffix(sid);
 }
 
-// pmCandidate(...candidateFor's arguments) -> the PM / retired name, or null. With o (the hook, not the CLI) the
-// custom-title is judged against the own record (#3283): a user's name stays, and gets the retired head once on
-// retiring; the candidate typed back is taken in as the hook's. A /clear's copied name is kept in own.copied.
-function pmCandidate(target, rec, d, cwd, now, sid, transcriptPath, home, o) {
-  const own = o && o.own;
-  // A scratch record: this peek leaves rec (and its manual cache) as it was.
-  const raw = transcriptPath ? latestCustomTitle({ manual: rec.manual }, transcriptPath) : null;
-  if (own && d && d.copiedName && own.last_emitted === null) own.copied = raw;
-  const copied = Boolean(d && d.copiedName) || Boolean(own && own.copied !== null && raw === own.copied);
-  const last = copied ? null : raw;
-  if (unresolved(home)) return null;
-  if (own && target.kind === "retired") {
-    if (own.retired_done) return null;
-    own.retired_done = true;
-  }
-  const shown = SN.parseHead(last);
-  if (shown && shown.state === "obsolete") return null;
-  // No title for #A (none, or given up): the refs stay, with the objective as the title (#3203), or none at all.
-  const fetched = target.refs.length > 0 ? titleFor(target.refs[0], rec, d, cwd, now) : null;
-  const title = fetched || target.objective || null;
-  const cand = SN.composeSessionName({ kind: "pm", retired: target.kind === "retired", name: target.name, level: target.level, refs: target.refs, title, sessionId: sid, home });
-  if (!own || last === null) return cand;
-  if (last === cand) {
-    own.last_emitted = cand;
-    own.copied = null;
-    return null;
-  }
-  const UN = require("./user-name");
-  const user = UN.userNameOf(last, o);
-  if (user === null) return cand;
-  return target.kind === "retired" ? UN.retiredUserName(user, target.level) : null;
+function repoName(cwd, d, sid) {
+  const repo = repoFor(cwd, d);
+  return repo ? SN.composeSessionName({ kind: "none", repo, sessionId: sid }) : null;
+}
+
+// wantsRepoName(rec, d, transcriptPath, o) -> whether a session without issues still has no name of its own: neither one
+// this hook gave nor a custom-title (even an empty one, or a --name). A name a /clear copied over is not its own, and a
+// refused title (./title-check.js) is none.
+function wantsRepoName(rec, d, transcriptPath, o) {
+  if (o) return o.copied || o.refused() || (o.own.last_emitted === null && o.seen.title === null && !o.own.launch_name);
+  if (d && d.copiedName) return true;
+  return rec.last_emitted === null && (!transcriptPath || require("./custom-title").latestCustomTitleCached(rec, transcriptPath) === null);
 }
 
 // candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home, o?) -> the name this prompt asks for, or null.
-// A transcript that already carries a custom-title (a /rename from before the record, even an empty one) is the user's: no none name.
 // home (the cwd's home repo, #3026) makes its refs show as #N. d.copiedName (the first prompt after a /clear, #3056 p3):
 // the custom-title Claude Code copied over is not the user's, so this session's own name is given once.
 // The last name is read for display only (#3056 p3 S3): a hand-made "-obsolete" head stays; the role comes from target.
-// o = {own, prevLast(), sharedLast} (title.run only; bin/session-name passes none and judges nothing).
+// o is run's context (./title-judge.js, ./pm-candidate.js); bin/session-name passes none and judges nothing.
 function candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home, o) {
-  const copied = Boolean(d && d.copiedName);
-  if (target.kind === "none") {
-    if (rec.last_emitted !== null && !copied) return null;
-    if (transcriptPath && !copied && latestCustomTitle(rec, transcriptPath) !== null) return null;
-    const repo = repoFor(cwd, d);
-    return repo ? SN.composeSessionName({ kind: "none", repo, sessionId: sid }) : null;
-  }
+  if (target.kind === "none") return wantsRepoName(rec, d, transcriptPath, o) ? repoName(cwd, d, sid) : null;
   if (target.kind === "pm" || target.kind === "retired") return pmCandidate(target, rec, d, cwd, now, sid, transcriptPath, home, o);
   if (unresolved(home)) return null;
   const title = titleFor(target.refs[0], rec, d, cwd, now);
   if (!title) return null;
   return SN.composeSessionName({ kind: target.kind, refs: target.refs, title: target.objective || title, sessionId: sid, home });
-}
-
-// staleHeadName(target, rec, sid, transcriptPath) -> for a session without `pm` (state says workflow), its last name with
-// an active level head moved to that level's retired head (#3056 p3 S3 (f)); null for any other name. Display only.
-// A name ending in another session's sid- suffix was copied over (/clear) and speaks for that session: left alone.
-function staleHeadName(target, rec, sid, transcriptPath) {
-  if ((target.kind !== "none" && target.kind !== "work") || !transcriptPath) return null;
-  const last = latestCustomTitle({ manual: rec.manual }, transcriptPath);
-  const m = typeof last === "string" ? last.match(SN.SESSION_NAME_SUFFIX_RE) : null;
-  return m && m[1] !== sid.slice(0, 8) ? null : SN.retireHead(last);
 }
 
 // homeFor(rec, cwd, d, refs, given?) -> the cwd's home repo through rec.home, null, or HOME_UNRESOLVED (home-repo.js);
@@ -161,11 +127,11 @@ function homeFor(rec, cwd, d, refs, given) {
   return homeRepoCached(rec, cwd, () => { const r = originRead(cwd, d); d.origin = r.url; d.originFailed = r.failed; return r; }, given);
 }
 
-// prevOwnLast(state) -> the last_emitted of the previous session's own record, or null.
-function prevOwnLast(state) {
-  const { stateAncestors } = require("../workflow-state/state-ancestry");
-  const anc = state ? stateAncestors(state) : [];
-  return anc.length > 0 ? readOwn(anc[anc.length - 1]).last_emitted : null;
+// prevSidOf(state) -> the previous session of the chain, or null.
+const prevSidOf = (state) => (state && require("../workflow-state/state-ancestry").stateAncestors(state).at(-1)) || null;
+
+function isTypedResume(prompt) {
+  return require("../lib/typed-slash-command").classifyTypedSlashCommand(prompt, ["resume-session"]).status === "hit";
 }
 
 // writerFailure(input, e) -> the refusal for a PM-command prompt (hit or undecidable) whose writer threw,
@@ -218,10 +184,14 @@ function respond(input, deps) {
   // One user notice: the /clear hand-over's (its stale-name notice, S4), the writer's and /session-wait's.
   const notice = [ch.notice, w.notice, sw.notice].filter(Boolean).join("\n") || null;
   const retired = require("../pm-session/retired-notice").contextFor(input && input.session_id);
-  return { block: null, context: [ch.context, w.context, retired].filter(Boolean).join("\n") || null, notice, title: run(input, d) };
+  const named = nameSession(input, d);
+  return { block: null, context: [ch.context, w.context, retired, named.note].filter(Boolean).join("\n") || null, notice, title: named.title };
 }
 
-function run(input, deps) {
+const run = (input, deps) => nameSession(input, deps).title;
+
+// nameSession(input, deps) -> {title, note}: the name to emit and the text asking the model to carry it into the tab.
+function nameSession(input, deps) {
   try {
     const { readState, SESSION_ID_VALID_RE } = require("../workflow-state");
     const { toWindowsPath } = require("../lib/branch-diff");
@@ -229,63 +199,67 @@ function run(input, deps) {
     // Always a copy: homeFor memoizes the origin in d.origin for this run only.
     const d = cached ? Object.assign({}, deps, { origin: input.__origin }) : Object.assign({}, deps);
     const sid = input && input.session_id;
-    if (typeof sid !== "string" || !SESSION_ID_VALID_RE.test(sid)) return null;
+    if (typeof sid !== "string" || !SESSION_ID_VALID_RE.test(sid)) return NOTHING;
     const state = readState(sid);
     // No state: no chain to follow, so the record lives in this session's own control dir.
     const recSid = state ? recordSid(sid, state) : sid;
-    if (!recSid) return null;
+    if (!recSid) return NOTHING;
     const mark = SN.takeResumeMark(sid);
     if (mark === "clear") d.copiedName = true;
+    const now = typeof d.now === "function" ? d.now() : Date.now();
     const own = readOwn(sid);
     const ownBefore = JSON.stringify(own);
+    if (own.started_at === undefined) own.started_at = now;
     // A /clear hand-over without a resume mark: the copied custom-title is not the user's until this session writes.
     if (d.clearInherited && !own.exists) d.copiedName = true;
     const rec = readRecord(recSid);
     const before = JSON.stringify(rec);
-    let prev;
-    const o = { own, sharedLast: rec.last_emitted, prevLast: () => (prev === undefined ? (prev = prevOwnLast(state)) : prev) };
     const target = targetFor(sid, state, input.prompt, rec);
-    const now = typeof d.now === "function" ? d.now() : Date.now();
     const cwd = toWindowsPath(typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd());
     const ctx = state && state.session_start_context;
     const rawT = typeof input.transcript_path === "string" && input.transcript_path ? input.transcript_path : ctx && ctx.transcript_path;
     const transcriptPath = typeof rawT === "string" && rawT ? toWindowsPath(rawT) : null;
     const given = cached ? { url: input.__origin, failed: input.__originFailed === true } : undefined;
     const home = target.kind === "none" ? null : homeFor(rec, cwd, d, target.refs, given);
-    let name = candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home, o);
+    const prevSid = prevSidOf(state);
+    const o = { own, rec, sid, ...TJ.openTitle({ own, rec, d, mark, sid, transcriptPath, launch: input.session_title }) };
+    let judged;
+    o.prevLast = () => (prevSid ? readOwn(prevSid) : { last_emitted: null });
+    o.noneName = () => repoName(cwd, d, sid);
+    o.judge = (candidate) => judged || (judged = TJ.judge(o, candidate));
+    const refusedAt = TJ.refusal(o);
+    o.refused = () => refusedAt !== null;
+    let capable;
+    const able = () => capable ?? (capable = canRename(sid));
     const mine = target.kind === "pm" || target.kind === "retired";
     const wait = state && state.session_wait;
     const waitHome = home || (wait ? homeFor(rec, cwd, d, wait.refs, given) : null);
+    // /resume-session gives a session without issues its name itself, so this prompt gives none (#3326) — unless the
+    // session cannot rename, or shows a title that must not stay.
+    const deferred = target.kind === "none" && isTypedResume(input.prompt) && !o.refused() && able();
+    let name = deferred ? null : tidy(candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home, o));
     // An unresolved home stops every emit of this prompt, the fallbacks included (no candidate is another matter).
     // The wait decoration is skipped with them, so rec.wait_base stays for a later prompt to restore.
-    if (unresolved(home) || unresolved(waitHome)) name = null;
+    if (deferred || unresolved(home) || unresolved(waitHome)) name = null;
     else {
+      const refused = o.judge(name).kind === "rejected";
+      if (refused && !name) name = tidy(o.noneName());
       // A session wait state decorates a work / none name and restores it on clear (#3228, ./wait-name.js).
-      const waited = require("./wait-name").nameFor({ target, rec, wait, candidate: name, transcriptPath, copied: Boolean(d.copiedName), home: waitHome });
-      if (waited) name = waited.name;
-      if (name === (mine ? own.last_emitted : rec.last_emitted)) name = null;
-      const keep = Boolean(waited && waited.keep);
-      if (!name && !keep && mark === "resume") name = resumeName(sid, rec, transcriptPath);
-      if (!name && !keep && !d.copiedName) name = staleHeadName(target, rec, sid, transcriptPath);
+      const waited = mine ? null : require("./wait-name").nameFor({ target, rec, own, wait, candidate: name, judged, copied: o.copied, home: waitHome, sid, prevSid });
+      if (waited) { name = tidy(waited.name); o.userBase = waited.userBase; }
+      if (!refused && name === (mine ? own.last_emitted : rec.last_emitted)) name = null;
+      const keep = refused || Boolean(waited && waited.keep);
+      if (!name && !keep && mark === "resume") name = tidy(resumeName(sid, rec, o));
+      if (!name && !keep) name = tidy(staleHeadName(target, sid, o));
     }
-    if (!name) {
-      if (JSON.stringify(rec) !== before) writeRecord(recSid, rec);
-      if (JSON.stringify(own) !== ownBefore) writeOwn(sid, own);
-      return null;
-    }
-    const sharedBefore = rec.last_emitted;
-    rec.last_emitted = name;
-    own.last_emitted = name;
-    own.copied = null;
-    // Shared first: an own record must not remember a name (or the one retired emit) that was never given.
-    if (!writeRecord(recSid, rec)) return null;
-    if (writeOwn(sid, own) || !mine) return name;
-    // Nothing emitted: a shared record left ahead would make the shown hook name look like the user's next prompt.
-    rec.last_emitted = sharedBefore;
-    writeRecord(recSid, rec);
-    return null;
+    rec.manual = o.manual;
+    const records = { recSid, sid, rec, own, before, ownBefore, cleared: Boolean(d.copiedName) };
+    if (!name) return saveRecords(records);
+    const isRepoName = () => target.kind === "none" && name === o.noneName();
+    const note = noteFor({ sid, name, title: o.seen.title, own, judged, now, isRepoName, canRename: able });
+    return publishName({ ...records, name, userBase: o.userBase, seen: o.seen, now, needsOwn: mine || Boolean(o.userBase), note });
   } catch (_) {
-    return null;
+    return NOTHING;
   }
 }
 

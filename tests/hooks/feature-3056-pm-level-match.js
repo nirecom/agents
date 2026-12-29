@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3056-pm-level-match.js
 // Tests: hooks/lib/session-name.js, bin/peer-msg.d/remarks.js
-// Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, peer-msg, issue-3056
+// Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, peer-msg, issue-3056, issue-3326
 // lang-check: ignore -- the Japanese reply bodies are the input under test.
 // #3056 T8: every reader of the PM head accepts "[PML2] " as well as "[PM] ": parseHead (display only; it replaced
 // PM_NAME_PREFIX_RE in S3 of p3, and also reads the retired and obsolete forms),
@@ -109,4 +109,28 @@ test("T8 remarks drops a bare [PML2] tag like a bare [PM] tag", () => {
   assert.strictEqual(r.code, 0, X.brief(r));
   assert.deepStrictEqual(body(r), ["条件: test を足す"], X.brief(r));
 });
+caseEnd();
+
+caseBegin("session-name-one-line-fit", "hooks/lib/session-name.js");
+// #3326: oneLine(raw) cleans without a cut; fitName(name) cuts only the body, a trailing sid of any session stays.
+const fn = (name) => { const f = SN()[name]; assert.strictEqual(typeof f, "function", `${name} is not exported`); return f; };
+for (const [label, raw, want] of [
+  ["control characters become spaces", "a\u0000b\u0007c\u001bd\u007fe", "a b c d e"],
+  ["runs of white space collapse", "a \r\n\t  b\n\nc", "a b c"],
+  ["a clean name is unchanged", `#1 T${SFX}`, `#1 T${SFX}`],
+  ["no cut above NAME_MAX", `${"x".repeat(500)}${SFX}`, `${"x".repeat(500)}${SFX}`],
+]) test(`oneLine: ${label}`, () => assert.strictEqual(fn("oneLine")(raw), want));
+for (const [label, sfx] of [["this session's sid", SFX], ["another session's sid", " sid-0badc0de"], ["no sid", ""]]) {
+  test(`fitName: ${label} — cut to NAME_MAX, suffix kept, idempotent`, () => {
+    const { NAME_MAX } = SN();
+    const out = fn("fitName")(`[PM-retired] ${"m".repeat(400)}${sfx}`);
+    assert.ok(out.length <= NAME_MAX && out.length > NAME_MAX - 10, `${out.length} characters`);
+    assert.ok(out.startsWith("[PM-retired] mmm") && out.endsWith(sfx), out);
+    assert.strictEqual(fn("fitName")(out), out);
+  });
+  test(`fitName: ${label} — a name of NAME_MAX or less is unchanged`, () => {
+    const full = "m".repeat(SN().NAME_MAX - sfx.length) + sfx;
+    for (const name of [`#1 T${sfx}`, full]) assert.strictEqual(fn("fitName")(name), name);
+  });
+}
 caseEnd();
