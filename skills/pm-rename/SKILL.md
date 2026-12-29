@@ -18,7 +18,14 @@ Without a `[pm-session]` context, tell the user nothing was renamed and stop.
 ### PMN-2 — Report
 
 Report the old and new PM names to the user in CONV_LANG.
-State that the PM id is unchanged, the old PM name is free for another PM, and the session name stays until the user renames it.
+State that the PM id is unchanged and the old PM name is free for another PM.
+Report the session name apart from the PM name:
+
+- The PM rename has succeeded even when the session name does not change.
+- The session name normally takes the new PM name in this prompt.
+- When the hook could not read the home repo or write its record, the session name changes on the next prompt where it can.
+- A name the user gave the session stays; to return to automatic naming, `/rename` it with the output of `bin/session-name --kind pm`.
+
 When the hook warns that the new name equals the form of a PM id, pass the warning on: that PM is reached with `pm:<its id>`.
 
 ## Rules

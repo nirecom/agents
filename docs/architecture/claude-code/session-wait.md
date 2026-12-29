@@ -68,8 +68,12 @@ The caller is the hook input's `session_id`, never the environment.
 ## Session name
 
 - A waiting work or none session is named `-#A wait #B, #C +K <rest> sid-xxxxxxxx`, or `-wait <refs> <name>` without a leading ref.
-- The name before the decoration is kept as `wait_base` and given back on clear; a `/rename` during the wait becomes that name.
-- A name the user gave (`work_user_name`) is never replaced by the hook's own name.
+- To stay within `NAME_MAX`, the decorated name loses its `<rest>` first, then the refs of the session's own issues past the first, then `#C`; an issue ref is never cut in the middle, and a wait whose first ref does not fit is not shown.
+- The name before the decoration is kept whole as `wait_base` and given back on clear; a `/rename` during the wait becomes that name.
+- The name that gets the decoration is the first that exists of: the user's name, the name the hook composed for this prompt, the hook-side title in force (an LLM summary included), the last name in the session's own record, the last name in the shared record.
+- When that is a decorated name the hook gave, `wait_base` is used instead, since the decorated name may be cut.
+- A name the user gave (`work_user_name`) is never replaced by the hook's own name; whose name a title is: [cross-session-messaging.md §2](../cross-session-messaging.md#2-session-name-format).
+- In a name taken over from the session-upstream, `wait_base` included, only a session-name suffix that is the session-upstream's own is changed to this session's; any other suffix stays, and a name without one gets none.
 - The name changes on the session's next prompt; the typed command changes it on its own prompt.
 
 ## PM procedure

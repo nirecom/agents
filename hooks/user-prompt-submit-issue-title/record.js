@@ -1,7 +1,7 @@
 "use strict";
 // The chain record <WORKFLOW_STATE_DIR>/<first_sid>.control/issue-title.json:
-// {v:1, last_emitted, titles:{<key>:{title}}, failures:{<key>:{attempts,last_failed_at}}, manual?, home?, level?}
-// (manual: ./custom-title.js; home: hooks/lib/home-repo.js homeRepoCached; level: ./level.js).
+// {v:1, last_emitted, titles:{<key>:{title}}, failures:{<key>:{attempts,last_failed_at}}, manual?, home?, level?, adopted?}
+// (manual: ./custom-title.js; home: hooks/lib/home-repo.js homeRepoCached; level: ./level.js; adopted: ./title-judge.js).
 // Where it lives, whether this session may use it, and its read / atomic write.
 // The own record <WORKFLOW_STATE_DIR>/<sid>.control/issue-title-own.json (#3283), written only by this session's
 // hook: {v:1, last_emitted, copied, retired_done} — the name this session last emitted, the name a /clear copied
@@ -59,6 +59,7 @@ function readRecord(sid) {
   if (require("../lib/home-repo").isHome(body.home)) rec.home = body.home;
   if (isLevel(body.level)) rec.level = body.level;
   for (const k of ["work_user_name", "wait_base"]) if (typeof body[k] === "string") rec[k] = body[k];
+  if (body.adopted === true) rec.adopted = true;
   return rec;
 }
 
@@ -89,8 +90,32 @@ function publish(sid, file, body) {
 // writeRecord(sid, rec) -> true when the record was published.
 const writeRecord = (sid, rec) => publish(sid, RECORD_FILE, rec);
 
-// readOwn(sid) -> {exists, last_emitted, copied, retired_done} of the own record; absent or malformed reads as
-// {exists:false} with the defaults, and a field of the wrong type takes its default.
+const isTrue = (v) => v === true;
+const isText = (v) => typeof v === "string" && v !== "";
+const isTime = (v) => Number.isFinite(v);
+// OWN_OPTIONAL (#3326), times in ms: started_at (the hook's first run here), emitted_at (the last emit), adopted
+// (last_emitted is a title the LLM gave), user_base (the user's name and the display the hook last gave from it),
+// replaced / replaced_turns (the transcript's title and its turns at the last emit), launch_name (--name),
+// copy_pending (a /clear copy not seen yet), noted_name (the last name of a note), summary_noted_at (the one summary
+// note), rejected_at (the refused run a note was given for).
+const OWN_OPTIONAL = {
+  started_at: isTime,
+  emitted_at: isTime,
+  adopted: isTrue,
+  user_base: (v) => Boolean(isMap(v)) && isText(v.name) && isText(v.shown),
+  replaced: isText,
+  replaced_turns: (v) => Number.isInteger(v),
+  launch_name: isText,
+  copy_pending: isTrue,
+  noted_name: isText,
+  summary_noted_at: isTime,
+  rejected_at: isTime,
+};
+const optionalOf = (o) => Object.fromEntries(Object.keys(OWN_OPTIONAL).filter((k) => OWN_OPTIONAL[k](o[k])).map((k) => [k, o[k]]));
+
+// readOwn(sid) -> {exists, last_emitted, copied, retired_done, …OWN_OPTIONAL} of the own record; absent or malformed
+// reads as {exists:false} with the defaults, a field of the wrong type takes its default, an optional one is left out.
+// A record of started_at alone says nothing about a name, so it reads as {exists:false} too.
 function readOwn(sid) {
   const none = { exists: false, last_emitted: null, copied: null, retired_done: false };
   let body;
@@ -101,18 +126,22 @@ function readOwn(sid) {
     return none;
   }
   if (!isMap(body)) return none;
-  return {
-    exists: true,
+  const optional = optionalOf(body);
+  const own = {
     last_emitted: typeof body.last_emitted === "string" ? body.last_emitted : null,
     copied: typeof body.copied === "string" ? body.copied : null,
     retired_done: body.retired_done === true,
   };
+  const startOnly = Object.keys(optional).join() === "started_at" && own.last_emitted === null && own.copied === null && !own.retired_done;
+  return { exists: !startOnly, ...own, ...optional };
 }
 
 // writeOwn(sid, own) -> true when the own record was published.
 function writeOwn(sid, own) {
   const o = own || {};
-  return publish(sid, OWN_FILE, { v: 1, last_emitted: o.last_emitted ?? null, copied: o.copied ?? null, retired_done: o.retired_done === true });
+  return publish(sid, OWN_FILE, {
+    v: 1, last_emitted: o.last_emitted ?? null, copied: o.copied ?? null, retired_done: o.retired_done === true, ...optionalOf(o),
+  });
 }
 
 module.exports = { RECORD_FILE, OWN_FILE, KEEP, recordSid, readRecord, writeRecord, readOwn, writeOwn, setNewest };

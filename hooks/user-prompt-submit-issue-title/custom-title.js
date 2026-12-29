@@ -9,6 +9,7 @@
 
 const crypto = require("crypto");
 const nodeFs = require("fs");
+const renameLog = require("./rename-log");
 
 const WINDOW_MAX = 4096;
 const CHUNK = 4096;
@@ -24,29 +25,32 @@ function isManual(m) {
     && isInt(m.end_offset) && m.end_offset >= 0 && isInt(m.window_len) && m.window_len >= 0 && typeof m.window_hash === "string";
 }
 
-// titleOf(line) -> {complete, title}: whether the line parses as JSON, and its customTitle when it is a custom-title record.
-function titleOf(line) {
+// rowOf(line) -> {complete, row, title}: whether the line parses as JSON, the row, and its customTitle when it is a
+// custom-title record.
+function rowOf(line) {
   const s = line.toString("utf8");
   try {
     const r = JSON.parse(s);
-    return { complete: true, title: r && r.type === "custom-title" && typeof r.customTitle === "string" ? r.customTitle : null };
+    return { complete: true, row: r, title: r && r.type === "custom-title" && typeof r.customTitle === "string" ? r.customTitle : null };
   } catch (_) {
-    return { complete: false, title: null };
+    return { complete: false, row: null, title: null };
   }
 }
 
-// scan(buf, base) -> {anchor:{offset, hash, name}|null, end}: the last custom-title among buf's lines (buf starts
-// at file offset base) and where the read ends (the start of a half-written last line, else base + buf.length).
-function scan(buf, base) {
+// scan(buf, base, log, shown) -> {anchor:{offset, hash, name}|null, end}: the last custom-title among buf's lines (buf
+// starts at file offset base) and where the read ends (the start of a half-written last line, else base + buf.length).
+// The renameSession rows go into log (./rename-log.js) unless it is null; shown is the custom-title before buf, or null.
+function scan(buf, base, log, shown) {
   let anchor = null;
   let start = 0;
   while (start < buf.length) {
     const nl = buf.indexOf(NL, start);
     const last = nl < 0;
     const line = buf.subarray(start, last ? buf.length : nl);
-    if (line.includes("custom-title") || last) {
-      const t = line.length > 0 ? titleOf(line) : { complete: true, title: null };
+    if (line.includes("custom-title") || last || (log && renameLog.wants(log, line))) {
+      const t = line.length > 0 ? rowOf(line) : { complete: true, row: null, title: null };
       if (last && !t.complete) return { anchor, end: base + start };
+      if (log) renameLog.apply(log, t.row, anchor ? anchor.name : shown);
       if (t.title !== null) anchor = { offset: base + start, hash: sha(line), name: t.title };
     }
     if (last) break;
@@ -80,19 +84,25 @@ function anchorLine(fsx, fd, m) {
   return Buffer.concat(parts);
 }
 
-function record(rec, transcript, anchor, end, windowBuf) {
+function record(rec, transcript, anchor, end, windowBuf, log) {
   const w = windowBuf.subarray(Math.max(0, windowBuf.length - Math.min(WINDOW_MAX, end)));
   rec.manual = {
     transcript, name: anchor ? anchor.name : null, anchor_offset: anchor ? anchor.offset : -1, anchor_hash: anchor ? anchor.hash : "",
     end_offset: end, window_len: w.length, window_hash: sha(w),
   };
+  if (log) rec.manual.renames = log;
   return rec.manual.name;
 }
 
-// incremental(fsx, rec, p) -> the name, or undefined when the cached check no longer holds.
-function incremental(fsx, rec, p) {
+const cachedLog = (m) => (m && renameLog.isLog(m.renames) ? renameLog.cloneLog(m.renames) : null);
+
+// incremental(fsx, rec, p, needLog) -> the name, or undefined when the cached check no longer holds (needLog: also
+// when the cache has no renames).
+function incremental(fsx, rec, p, needLog) {
   const m = rec.manual;
   if (!isManual(m) || m.transcript !== p || m.window_len !== Math.min(WINDOW_MAX, m.end_offset)) return undefined;
+  const log = cachedLog(m);
+  if (needLog && !log) return undefined;
   const fd = fsx.openSync(p, "r");
   try {
     const size = fsx.fstatSync(fd).size;
@@ -101,25 +111,35 @@ function incremental(fsx, rec, p) {
     const win = readAt(fsx, fd, m.end_offset - m.window_len, m.window_len);
     if (win.length !== m.window_len || sha(win) !== m.window_hash) return undefined;
     const growth = readAt(fsx, fd, m.end_offset, size - m.end_offset);
-    const s = scan(growth, m.end_offset);
+    const s = scan(growth, m.end_offset, log, m.name);
     const anchor = s.anchor || (m.anchor_offset >= 0 ? { offset: m.anchor_offset, hash: m.anchor_hash, name: m.name } : null);
-    return record(rec, p, anchor, s.end, Buffer.concat([win, growth.subarray(0, s.end - m.end_offset)]));
+    return record(rec, p, anchor, s.end, Buffer.concat([win, growth.subarray(0, s.end - m.end_offset)]), log);
   } finally {
     fsx.closeSync(fd);
   }
 }
 
-function latestCustomTitleCached(rec, transcriptPath, fsDeps) {
+function latest(rec, transcriptPath, fsDeps, needLog) {
   if (typeof transcriptPath !== "string" || !transcriptPath) return null;
   const fsx = fsDeps || nodeFs;
   try {
-    const hit = incremental(fsx, rec, transcriptPath);
+    const hit = incremental(fsx, rec, transcriptPath, needLog);
     if (hit !== undefined) return hit;
   } catch (_) { /* unreadable: read in full below */ }
+  const log = needLog || cachedLog(rec.manual) ? renameLog.emptyLog() : null;
   let buf;
   try { buf = fsx.readFileSync(transcriptPath); } catch (_) { delete rec.manual; return null; }
-  const s = scan(buf, 0);
-  return record(rec, transcriptPath, s.anchor, s.end, buf.subarray(0, s.end));
+  const s = scan(buf, 0, log, null);
+  return record(rec, transcriptPath, s.anchor, s.end, buf.subarray(0, s.end), log);
 }
 
-module.exports = { latestCustomTitleCached, isManual, WINDOW_MAX };
+const latestCustomTitleCached = (rec, transcriptPath, fsDeps) => latest(rec, transcriptPath, fsDeps, false);
+
+// readTitle(rec, transcriptPath, fsDeps) -> {title, renames}: latestCustomTitleCached and the renameSession log
+// (#3326) of one read; the log stays in rec.manual.renames, and a cache without it is read again in full once.
+function readTitle(rec, transcriptPath, fsDeps) {
+  const title = latest(rec, transcriptPath, fsDeps, true);
+  return { title, renames: cachedLog(rec.manual) || renameLog.emptyLog() };
+}
+
+module.exports = { latestCustomTitleCached, readTitle, isManual, WINDOW_MAX };

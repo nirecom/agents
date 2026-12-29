@@ -20,6 +20,11 @@ const RETIRED_POSTFIX = "-retired";
 const OBSOLETE_POSTFIX = "-obsolete";
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const retiredHead = (level) => `${LEVEL_HEAD[level].slice(0, -1)}${RETIRED_POSTFIX}]`;
+// levelHead(level, retired) -> the head of a PM session at level.
+function levelHead(level, retired) {
+  const lv = Object.hasOwn(LEVEL_HEAD, level) ? level : "pml1";
+  return retired ? retiredHead(lv) : LEVEL_HEAD[lv];
+}
 // HEAD_FORMS: [head, {level, state}] for the 6 display heads (active, retired, obsolete per level).
 const HEAD_FORMS = Object.keys(LEVEL_HEAD).flatMap((level) => [
   [LEVEL_HEAD[level], { level, state: "active" }],
@@ -41,15 +46,20 @@ function retireHead(name) {
   const h = parseHead(name);
   return h && h.state === "active" ? retiredHead(h.level) + name.slice(LEVEL_HEAD[h.level].length) : null;
 }
+// stripHead(name) -> name without its level head (any HEAD_FORMS) and the space after it.
+const stripHead = (name) => name.replace(HEAD_RE, "").trim();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = Object.freeze(["work", "pm", "none"]);
 
-// cleanTitle(raw) -> control characters and space runs collapsed, cut at TITLE_MAX code points; null when empty.
-function cleanTitle(raw) {
-  if (typeof raw !== "string") return null;
+// oneLine(raw) -> control characters and space runs collapsed, never cut; "" for a non-string.
+function oneLine(raw) {
   // eslint-disable-next-line no-control-regex
-  const t = Array.from(raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()).slice(0, TITLE_MAX).join("").trim();
-  return t || null;
+  return typeof raw === "string" ? raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim() : "";
+}
+
+// cleanTitle(raw) -> oneLine cut at TITLE_MAX code points; null when empty.
+function cleanTitle(raw) {
+  return Array.from(oneLine(raw)).slice(0, TITLE_MAX).join("").trim() || null;
 }
 
 // sessionSuffix(sessionId) -> " sid-xxxxxxxx", or "" when the id is not a UUID.
@@ -67,6 +77,14 @@ function cutTo(text, budget) {
     out += cp;
   }
   return out ? out + ELLIPSIS : null;
+}
+
+// fitName(name) -> name within NAME_MAX: whole, or its body cut with a trailing "…" and its sid suffix kept.
+function fitName(name) {
+  if (name.length <= NAME_MAX) return name;
+  const m = SESSION_NAME_SUFFIX_RE.exec(name);
+  const suffix = m ? m[0] : "";
+  return (cutTo(name.slice(0, name.length - suffix.length), NAME_MAX - suffix.length) || "") + suffix;
 }
 
 const joined = (parts) => parts.filter(Boolean).join(" ");
@@ -93,8 +111,7 @@ function composeSessionName(o) {
     const r = cleanTitle(repo);
     return (r ? cutTo(r, room) || "" : "") + suffix;
   }
-  const lv = Object.hasOwn(LEVEL_HEAD, level) ? level : "pml1";
-  const head = kind === "pm" ? [o.retired ? retiredHead(lv) : LEVEL_HEAD[lv], typeof name === "string" && name ? `${name}:` : null] : [];
+  const head = kind === "pm" ? [levelHead(level, o.retired), typeof name === "string" && name ? `${name}:` : null] : [];
   const labels = (Array.isArray(refs) ? refs : []).map((ref) => refDisplay(ref, home));
   const base = joined([...head, ...labels]);
   const t = cleanTitle(title);
@@ -180,6 +197,6 @@ function takeResumeMark(sid) {
 
 module.exports = {
   TITLE_MAX, NAME_MAX, SESSION_NAME_SUFFIX_RE, LEVEL_HEAD, RETIRED_POSTFIX, HEAD_DISPLAY_SOURCE, KINDS, RESUME_MARK_FILE,
-  parseHead, retireHead, retiredHead, cutTo, cleanTitle, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
+  parseHead, retireHead, retiredHead, levelHead, stripHead, cutTo, oneLine, cleanTitle, fitName, sessionSuffix, composeSessionName, splitLeadingRefs, parsePmInitArgs, parsePmAssignArgs, repoNameOf,
   armResumeMark, takeResumeMark,
 };

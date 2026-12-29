@@ -1,11 +1,18 @@
 #!/usr/bin/env node
-"use strict";
-// Tests: hooks/lib/state-handoff-record/legacy-handoff-md.js, bin/lib/resume-session/session-upstream-view.js, bin/resume-session-detect, bin/lib/resume-session/render.js
-// Tags: TL2, session, resume, handoff, state-handoff-record, input-validation, path-traversal, security, symlink, regression-2576, regression-2302, regression-2652, regression-2920, workflow-abort, scope:issue-specific, pwsh-not-required
+// Tests: hooks/lib/state-handoff-record/legacy-handoff-md.js, bin/lib/resume-session/session-upstream-view.js, bin/resume-session-detect, bin/lib/resume-session/render.js, hooks/user-prompt-submit-issue-title/inherited-title.js, hooks/user-prompt-submit-issue-title/title-check.js, hooks/user-prompt-submit-issue-title/pm-candidate.js
+// Tags: TL2, session, resume, handoff, state-handoff-record, input-validation, path-traversal, security, symlink, regression-2576, regression-2302, regression-2652, regression-2920, workflow-abort, scope:issue-specific, pwsh-not-required, issue-3326, resume-session, session-title, session-name, pm-session
 // #2576/#2652: `--from` shows the session-upstream's state handoff records (and, during the
 // migration, its pre-#2652 <sid>.control/handoff.md) through the state handoff reader, not an
 // artifact. #2302: an id failing SESSION_ID_VALID_RE resolves nothing — unknown-session, exit 3.
-// Dispatch only; the parts live in feature-2576-from-handoff/.
+// #3326: the title this session takes over (rename-title). Dispatch only; the parts live in feature-2576-from-handoff/.
+"use strict";
+// TL3 gap (what this test does NOT catch):
+// - an LLM that does not pass rename.name and rename.is_asked_for on to renameSession as they are
+// - the title VS Code and the Claude app show after /resume-session
+// - the values of CLAUDE_CODE_ENTRYPOINT and CLAUDE_CODE_SESSION_ATTENDED that reach the CLI
+// - when Claude Code writes the custom-title rows, relative to the CLI's run
+// - a real `claude --bg --name` session as the session-upstream
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 const { after, test } = require("node:test");
 const { caseBegin, caseEnd } = require("../lib/harness");
@@ -16,6 +23,8 @@ const validation = require("./feature-2576-from-handoff/validation");
 const handoffFile = require("./feature-2576-from-handoff/handoff-file");
 const errors = require("./feature-2576-from-handoff/errors");
 const workflowAborted = require("./feature-2576-from-handoff/workflow-aborted");
+const renameTitle = require("./feature-2576-from-handoff/rename-title");
+const renameCheck = require("./feature-2576-from-handoff/rename-title-check");
 
 const { totals } = C;
 const fails = () => totals.failed;
@@ -87,4 +96,28 @@ caseEnd();
 
 caseBegin("from-warns-on-unrecorded-upstream-abort", "bin/lib/resume-session/render.js");
 test("from-warns-on-unrecorded-upstream-abort", () => noNewFailures(fails, workflowAborted.abortWarnings));
+caseEnd();
+
+caseBegin("from-rename-order", "bin/resume-session-detect");
+renameTitle.order();
+caseEnd();
+
+caseBegin("from-rename-choice", "hooks/user-prompt-submit-issue-title/inherited-title.js");
+renameTitle.choice();
+caseEnd();
+
+caseBegin("from-rename-assembly", "hooks/user-prompt-submit-issue-title/inherited-title.js");
+renameTitle.assembly();
+caseEnd();
+
+caseBegin("from-rename-check", "hooks/user-prompt-submit-issue-title/title-check.js");
+renameCheck.check();
+caseEnd();
+
+caseBegin("from-rename-pm-body", "hooks/user-prompt-submit-issue-title/pm-candidate.js");
+renameCheck.body();
+caseEnd();
+
+caseBegin("from-rename-evidence", "hooks/user-prompt-submit-issue-title/inherited-title.js");
+renameCheck.evidence();
 caseEnd();

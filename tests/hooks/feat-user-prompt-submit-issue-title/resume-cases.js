@@ -202,7 +202,8 @@ function resumeNames(F) {
 
 // suffixForms(F, R) — resumeName after the suffix change (#2941 Steps 4): a name ending in the new
 // form moves to this session id; an old-form or suffix-less name is not given again (no old-form
-// reader) and its record stays as it was; a prompt that can build a name gives the new form.
+// reader) and its record gains only the transcript cache (manual); a prompt that can build a name
+// gives the new form.
 function suffixForms(F, R) {
   const SN = require(require("node:path").join(F.ROOT, "hooks", "lib", "session-name.js"));
   // armed(lastEmitted) -> a session whose record holds lastEmitted, whose transcript's latest
@@ -221,11 +222,15 @@ function suffixForms(F, R) {
     const s = armed("#12 Title12 sid-0badc0de");
     assert.strictEqual(R.prompt(s.sid, "hello", s.tpath), `#12 Title12${sfx(s.sid)}`);
   });
-  test("N6 resume of an old-form name with no candidate gives nothing and leaves the record unchanged", () => {
+  test("N6 resume of an old-form name with no candidate gives nothing and adds only the transcript cache to the record", () => {
     const s = armed("x [0badc0de]");
-    const before = fs.readFileSync(F.recordPath(s.sid), "utf8");
+    const before = F.readRecord(s.sid);
+    assert.strictEqual(before.last_emitted, "x [0badc0de]");
     assert.strictEqual(R.prompt(s.sid, "hello", s.tpath), null);
-    assert.strictEqual(fs.readFileSync(F.recordPath(s.sid), "utf8"), before);
+    const { manual, ...rest } = F.readRecord(s.sid);
+    assert.deepStrictEqual(rest, before);
+    assert.strictEqual(manual && manual.name, "x [0badc0de]", `no transcript cache was saved: ${JSON.stringify(manual)}`);
+    assert.strictEqual(manual.end_offset, fs.statSync(s.tpath).size, "the cache does not cover the whole transcript");
   });
   test("N6 resume of an old-form name where the prompt builds a name gives the new form", () => {
     const s = armed("#12 Title12 [0badc0de]");
