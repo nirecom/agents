@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: bin/lib/glossary-provenance.js, bin/check-glossary-provenance, bin/review-doc-glossary, bin/review-doc-gates, hooks/workflow-gate/review-docs-checker.js, hooks/workflow-gate/commit-gate-steps.js, hooks/workflow-state/completion-approval.js, hooks/workflow-mark/glossary-accept-handler.js
+// Tests: bin/lib/glossary-provenance.js, bin/check-glossary-provenance, bin/review-doc-glossary, bin/review-doc-gates, hooks/workflow-gate/review-docs-checker.js, hooks/workflow-gate/commit-gate-steps.js, hooks/workflow-state/completion-approval.js
 // Tags: TL2, bin, hooks, glossary, provenance, commit-gate, sentinel, approval, scope:issue-specific
 // #2529 S1 — glossary provenance: every staged glossary operation (add / delete / redefine per
-// category) must match a row of the CONFIRM_INTENT-approved intent glossary or be accepted with
-// GLOSSARY_ACCEPTED. Parts live in feat-2529-glossary-provenance/: ops (T3-1), split (T3-2),
-// read-failure (T3-3), gate (T3-4), accepted (T3-6), pin (T3-7). T3-5 is feat-2529-glossary-promote.js.
-// This entry wires T3-1/T3-2; for the per-file time budget T3-3 runs in -read-failure.js and
-// T3-4 in -gate.js, T3-6 in -accepted.js and T3-7 in -pin.js.
+// category) must match a row of the CONFIRM_INTENT-approved intent glossary.
+// Parts live in feat-2529-glossary-provenance/: ops (T3-1), split (T3-2), read-failure (T3-3),
+// gate (T3-4), pin (T3-7). T3-5 is feat-2529-glossary-promote.js. This entry wires T3-1/T3-2; for
+// the per-file time budget T3-3 runs in -read-failure.js, T3-4 in -gate.js and T3-7 in -pin.js.
 
-// TL3 gap: Claude Code itself does not deliver the PostToolUse call; the tests feed the real
-// workflow-mark hook its input JSON, and the commit gate is driven through checkReviewDocs.
+// TL3 gap: Claude Code itself does not run the commit; the gate is driven through checkReviewDocs.
 
 const { after, test } = require("node:test");
 const { caseBegin, caseEnd } = require("../lib/harness");
@@ -42,8 +40,8 @@ caseBegin("t3-1-operations-fingerprint", "bin/lib/glossary-provenance.js");
 test("t3-1-operations-fingerprint", () => noNewFailures(fails, ops.fingerprints));
 caseEnd();
 
-caseBegin("t3-1-definition-matching-and-grants", "bin/lib/glossary-provenance.js");
-test("t3-1-definition-matching-and-grants", () => noNewFailures(fails, ops.definitionMatching));
+caseBegin("t3-1-definition-matching", "bin/lib/glossary-provenance.js");
+test("t3-1-definition-matching", () => noNewFailures(fails, ops.definitionMatching));
 caseEnd();
 
 caseBegin("t3-1-intent-row-checks", "bin/lib/glossary-provenance.js");

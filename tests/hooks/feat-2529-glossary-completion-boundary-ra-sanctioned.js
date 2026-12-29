@@ -1,11 +1,12 @@
 "use strict";
 // Tests: hooks/workflow-state/glossary-check/record.js, hooks/workflow-state/glossary-check/scope.js, hooks/workflow-state/state-io/events.js, hooks/workflow-state/effective-state.js, hooks/workflow-gate/glossary-record-checker.js, bin/check-glossary-drift
 // Tags: TL2, hooks, workflow-state, glossary, glossary-check, completion-boundary, fingerprint, commit-gate, scope:issue-specific
-// #2529 T6-1..T6-3: the glossary_check completion predicate. The in-process write boundary
-// refuses a ->complete of the 6 stages without a current, resolved record; sanctioned tokens and
-// recorded completes are not re-judged; the early-gate snapshot self-repairs only with a valid
-// record. Real routes, T6-4 and T6-7 live in feat-2529-glossary-completion-routes-binding.js
-// (split for the per-test cap). Fixture: tests/lib/glossary-check-fixture.js; parts: ./feat-2529-glossary-completion/.
+// #2529 T6-1 (R-A steps), T6-2, T6-3: the write boundary refuses a ->complete without a current,
+// resolved record; sanctioned completions and recorded completes are not re-judged; the early-gate
+// snapshot self-repairs only with a valid record. Split for the test-time budget: T6-1 for the R-S
+// steps runs in feat-2529-glossary-completion-boundary-rs.js, and real routes, T6-4 and T6-7 in
+// feat-2529-glossary-completion-routes-binding.js.
+// Fixture: tests/lib/glossary-check-fixture.js; parts: ./feat-2529-glossary-completion/.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 
 const fs = require("node:fs");
@@ -36,9 +37,9 @@ function guarded(name, fn) {
   }
 }
 
-caseBegin("completion boundary refuses missing stale unresolved records and accepts current ones for all six stages", "hooks/workflow-state/glossary-check/record.js");
-test("completion boundary refuses missing stale unresolved records and accepts current ones for all six stages", () =>
-  noNewFailures(F.failureCount, () => guarded("boundary matrix", boundary.matrix)));
+caseBegin("completion boundary refuses missing stale unresolved records and accepts current ones for the R-A steps", "hooks/workflow-state/glossary-check/record.js");
+test("completion boundary refuses missing stale unresolved records and accepts current ones for the R-A steps", () =>
+  noNewFailures(F.failureCount, () => guarded("boundary matrix", () => boundary.matrix(F.RA_STEPS))));
 caseEnd();
 
 caseBegin("session-inherit and RESET_FROM completions are not judged by the glossary boundary", "hooks/workflow-state/glossary-check/record.js");

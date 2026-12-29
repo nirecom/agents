@@ -4,7 +4,7 @@
 # Layer 2 (#842): a CONFIRM_<STAGE> in the LATEST assistant turn needs a stage-valid follow-up
 # after it (intent -> make-outline-plan, outline -> make-detail-plan, detail -> write-tests or
 # WORKFLOW_BRANCHING_COMPLETE), else decision:block + exit 2. An echo whose tool call was refused
-# asks for nothing. The session has no workflow state, so no approval is awaited and only Layer 2 can block.
+# asks for nothing. With no workflow state no approval is awaited (only Layer 2 blocks) and L2i, a #3314 regression, is a first approval.
 
 # TL3 gap (what this test does NOT catch):
 # - stop-confirm-plan-guard.js firing as a real Claude Code Stop hook in a live session
@@ -73,6 +73,7 @@ expect pass "L2c CONFIRM_DETAIL + WORKFLOW_BRANCHING_COMPLETE" "$(turn "$(confir
 
 echo "=== no follow-up after the echo blocks, naming the next skill ==="
 expect block "L2b CONFIRM_INTENT with a Skill before it only" "$(turn "$(skill_item clarify-intent),$(confirm_item INTENT)")" make-outline-plan
+expect block "L2i CONFIRM_INTENT + a glossary check re-run at the first approval" "$(turn "$(confirm_item INTENT),$(bash_item 'node bin/check-glossary-provenance --staged')")" make-outline-plan
 expect block "L2d branching-complete before CONFIRM_DETAIL only" "$(turn "$BRANCHING,$(confirm_item DETAIL)")" write-tests
 expect block "L2e CONFIRM_OUTLINE alone" "$(turn "$(confirm_item OUTLINE)")" make-detail-plan
 expect block "L2w CONFIRM_OUTLINE + the skill of another stage" "$(turn "$(confirm_item OUTLINE),$(skill_item write-tests)")" make-detail-plan

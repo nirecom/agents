@@ -1,11 +1,11 @@
 "use strict";
-// Tests: hooks/workflow-state/glossary-check/scope.js, hooks/workflow-state/glossary-check/record.js, bin/check-glossary-drift, hooks/workflow-mark/glossary-accept-handler.js, hooks/workflow-gate/glossary-record-checker.js
+// Tests: hooks/workflow-state/glossary-check/scope.js, hooks/workflow-state/glossary-check/record.js, bin/check-glossary-drift, hooks/workflow-gate/glossary-record-checker.js
 // Tags: TL2, hooks, workflow-state, glossary, glossary-check, fingerprint, scope:issue-specific
-// #2529 T7-1, T7-5 (invariant I-FP): one artifact byte alone stales a valid record + grant for all
-// six stages, the stale detail names only that input, the old grant is not inherited, and only
+// #2529 T7-1, T7-5 (invariant I-FP): one artifact byte alone stales a current record for all
+// six stages, the stale detail names only that input, a re-record leaves the finding open, and only
 // scope.js reads the inputs. To fit the 180s per-test budget the other inputs run elsewhere:
-// T7-3 in feat-2529-glossary-fingerprint-intent-rows-{ra,rs}.js, T7-4 in
-// feat-2529-glossary-fingerprint-rules.js, T7-2 in feat-2529-glossary-fingerprint-glossary{,-ra,-rs}.js.
+// T7-3 in feat-2529-glossary-fingerprint-intent-rows-{ra,rs-security-docs}.js, T7-4 in
+// feat-2529-glossary-fingerprint-rules.js, T7-2 in feat-2529-glossary-fingerprint-glossary{,-ra,-rs-security-docs}.js.
 // Fixture: tests/lib/glossary-check-fixture.js; parts: ./feat-2529-glossary-fingerprint-inputs/.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 

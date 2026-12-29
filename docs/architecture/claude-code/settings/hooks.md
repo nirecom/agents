@@ -189,7 +189,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   artifact against a strict `PLAN_LANG` (`[confirm-plan] Layer 2/plan-lang:`), blocks a plan over the
   HARD size limit (`[confirm-plan] Layer 2/plan-size:`, #2631), and then requires a
   stage-valid follow-up tool_use after the Allowed echo's result in the same turn (`[confirm-plan] Layer 2/follow-up:`);
-  a denied echo needs none. The re-lint resolves `<sid>-<stage>.md` only for UUID or timestamp
+  a denied echo needs none, and on a re-approval the resumed workflow operation counts too (#3314). The re-lint resolves `<sid>-<stage>.md` only for UUID or timestamp
   session ids; any other id, an absent or unreadable artifact, or a non-strict policy skips it.
   Presentation (#2935): one comparison decides everything — is the version shown, asked for or
   approved the same as the version now? A plan's version is its git blob id, a PR's is the commit

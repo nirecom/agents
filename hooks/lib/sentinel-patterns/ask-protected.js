@@ -30,7 +30,6 @@ const ROWS = [
   ["RUN_TESTS_UNRUNNABLE_ACCEPTED", { acceptKind: "run-tests-unrunnable" }],
   ["RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED"],
   ["REVIEW_TESTS_WARNINGS_ACCEPTED", { acceptKind: "review-tests-warnings" }],
-  ["GLOSSARY_ACCEPTED"],
   ["SUPERVISOR_VERDICT_ACCEPTED"],
   ["ABORT_ACCEPTED"],
   ["CONVENTIONAL_AUDIT_CHOSEN"],

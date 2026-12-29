@@ -1,10 +1,9 @@
 "use strict";
-// Tests: hooks/workflow-state/glossary-check/scope.js, hooks/workflow-state/glossary-check/record.js, bin/check-glossary-drift, hooks/workflow-mark/glossary-accept-handler.js, hooks/workflow-gate/glossary-record-checker.js
+// Tests: hooks/workflow-state/glossary-check/scope.js, hooks/workflow-state/glossary-check/record.js, bin/check-glossary-drift, hooks/workflow-gate/glossary-record-checker.js
 // Tags: TL2, hooks, workflow-state, glossary, glossary-check, fingerprint, scope:issue-specific
-// #2529 T7-3 (invariant I-FP, input 3) for the R-S stages (tests, code, docs): each intent
-// glossary row change alone stales a valid record + grant and an edit outside ## Glossary does
-// not move intent_rows. Split from feat-2529-glossary-fingerprint-inputs.js to fit the 180s
-// per-test budget; the R-A stages and provenanceFingerprint run in
+// #2529 T7-3 (invariant I-FP, input 3) for review_security and review_docs: each intent
+// glossary row change alone stales a current record and an edit outside ## Glossary does not move
+// intent_rows. Split for the test-time budget: the other steps and provenanceFingerprint run in
 // feat-2529-glossary-fingerprint-intent-rows-ra.js.
 // Fixture: tests/lib/glossary-check-fixture.js; part: ./feat-2529-glossary-fingerprint-inputs/intent-rows.js.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
@@ -38,5 +37,5 @@ function guarded(name, fn) {
 
 caseBegin("each intent glossary row change stales the record and edits outside it do not", "hooks/workflow-state/glossary-check/scope.js");
 test("each intent glossary row change stales the record and edits outside it do not", () =>
-  noNewFailures(F.failureCount, () => guarded("intent_rows input", () => intentRows.runRows(F.RS_STEPS))));
+  noNewFailures(F.failureCount, () => guarded("intent_rows input", () => intentRows.runRows(["review_security", "review_docs"]))));
 caseEnd();

@@ -65,8 +65,8 @@ CI-3b. **Multi-repo probe** (run after CI-3a, before writing intent.md):
 
    After all probes: CI-4 writes a `## worktrees` section with the collected results.
 
-CI-3c. Decide the terms this session newly introduces; check each against the combined glossary per `skills/_shared/combined-glossary.md` and reuse the existing term when it is a rewording.
-Pick each term's category per `rules/docs/glossary.md`; CI-4 records the new terms in `## Glossary`.
+CI-3c. Decide the terms this session adds, redefines, or deletes; check each added term against the combined glossary per `skills/_shared/combined-glossary.md` and reuse the existing term when it is a rewording.
+Pick each term's category per `rules/docs/glossary.md`; CI-4 records every added, redefined, and deleted term in `## Glossary`.
 
 CI-4. Write the intent (Write tool, no mkdir) to the path `node "$AGENTS_MAIN_ROOT/bin/plan-artifact-path" --step clarify_intent` prints (`<PLANS_DIR>/<first_session_id>-intent.md`); when the CLI fails with a session id set, do not write — halt and report its stderr. With no session id, write `<PLANS_DIR>/YYYYMMDD-HHMMSS-intent.md`. Section order, per-section schemas, and language rules: `reference/intent-md-schema.md`. Split the issue's work items into do / not-do by the adoption conditions (`skills/_shared/review-criteria.md` `## Reporting minimum`); an item the user directs is a do item. `## Issues` is the single SSOT for `closes_issues` (canonical parser: `hooks/lib/parse-closes-issues.js`).
 After the write, run `node "$AGENTS_MAIN_ROOT/bin/issue-snapshot" --session "$SESSION_ID"`; a non-zero exit is non-fatal — note it and continue.

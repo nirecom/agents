@@ -2,12 +2,21 @@
 // T6-1: the completion boundary refuses a ->complete transition of any of the 6 glossary
 // steps unless the step's glossary_check record is present, current and resolved.
 // matrix() drives the in-process appendEvents boundary; routes() drives each step's real
-// completion route (hook or CLI) once with and once without a record.
+// completion route (hook or CLI) once with and once without a record. For #3314 only the
+// "older state's grant" checks are new behavior; the rest is regression.
 
 const path = require("node:path");
 const F = require("../../lib/glossary-check-fixture");
 
-const ZERO_FP = "0".repeat(64);
+// Rewrites the step's artifact with the main spelling; a plan artifact is approved again.
+function spellRight(s, step) {
+  if (F.RS_STEPS.includes(step)) {
+    F.stageFile(s.repo, F.TARGET[step], F.targetBody(step, F.TERM));
+    return;
+  }
+  F.writePlan(s.sid, F.ARTIFACT_OF[step], F.planBody(F.ARTIFACT_OF[step], F.TERM));
+  F.appendRaw(s.sid, [F.approvalEvent(s.sid, step)]);
+}
 
 function expectRefused(label, res, code, sid, step) {
   F.check(`${label}: refused with ${code}`, F.refusedWith(res, code), JSON.stringify(res));
@@ -46,15 +55,18 @@ function matrixFor(step) {
   expectRefused(`${step} unresolved finding`, F.completeInProcess(s.sid, step, s.repo),
     "glossary-findings-unresolved", s.sid, step);
 
-  s = F.setupStep(`granted-${step}`, step, F.VARIANT);
-  recordOk(`${step} granted`, F.drift(s.sid, step, s.repo), 1);
-  F.check(`${step} granted: grant written`, F.grantFindings(s.sid, step), "no record to grant");
-  expectCompleted(`${step} finding granted at the record fingerprint`, F.completeInProcess(s.sid, step, s.repo), s.sid, step);
+  spellRight(s, step);
+  recordOk(`${step} spelling fixed`, F.drift(s.sid, step, s.repo), 0);
+  expectCompleted(`${step} finding fixed in the artifact and re-recorded`, F.completeInProcess(s.sid, step, s.repo), s.sid, step);
 
+  // #3314: the grants an older state still holds are ignored, at the record's fingerprint too.
   s = F.setupStep(`oldgrant-${step}`, step, F.VARIANT);
-  recordOk(`${step} old grant`, F.drift(s.sid, step, s.repo), 1);
-  F.grantFindings(s.sid, step, ZERO_FP);
-  expectRefused(`${step} grant bound to another fingerprint`, F.completeInProcess(s.sid, step, s.repo),
+  recordOk(`${step} older state's grant`, F.drift(s.sid, step, s.repo), 1);
+  const old = F.recordOf(s.sid, step) || {};
+  const grants = (old.findings || []).map((f) => ({ norm: f.norm, fingerprint: old.fingerprint, reason: "older state" }));
+  F.check(`${step} older state's grant: the record holds a finding`, grants.length > 0, JSON.stringify(old));
+  F.appendRaw(s.sid, [F.annotationEvent(step, "glossary_check", Object.assign({}, old, { grants }))]);
+  expectRefused(`${step} older state's grant`, F.completeInProcess(s.sid, step, s.repo),
     "glossary-findings-unresolved", s.sid, step);
 
   if (!F.RS_STEPS.includes(step)) return;
@@ -68,8 +80,8 @@ function matrixFor(step) {
   expectCompleted(`${step} empty target with an empty-target record`, F.completeInProcess(s.sid, step, s.repo), s.sid, step);
 }
 
-function matrix() {
-  for (const step of F.GLOSSARY_STEPS) matrixFor(step);
+function matrix(steps = F.GLOSSARY_STEPS) {
+  for (const step of steps) matrixFor(step);
 }
 
 // Review-scope fingerprint the REVIEW_TESTS_COMPLETE handler re-derives from the index.

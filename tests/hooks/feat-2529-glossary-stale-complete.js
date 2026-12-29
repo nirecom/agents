@@ -4,7 +4,7 @@
 // #2529 review fix: a plan step (clarify_intent / outline / detail) already recorded complete whose
 // glossary_check record the completion predicate now refuses reads pending in
 // reconcileEffectiveState, resolved_from the refusal code: glossary-check-stale (a fresh --record
-// restores complete), glossary-findings-unresolved (a grant restores it) and
+// restores complete), glossary-findings-unresolved (fixing the artifact restores it) and
 // glossary-fingerprint-unavailable (fixing the unreadable input restores it). next-step names the
 // same code with its per-code recovery. A complete with no record (recorded before #2529) keeps
 // reading complete. Split from feat-2529-glossary-completion.js for the per-file time budget;
@@ -31,6 +31,16 @@ after(() => {
   restoreIsolation();
   F.finish();
 });
+
+// The way out of an open finding: reword the plan artifact so it spells neither finding of this
+// file, re-approve it, and re-record.
+function fixPlan(s, step) {
+  const artifact = F.ARTIFACT_OF[step];
+  F.writePlan(s.sid, artifact, F.planBody(artifact, F.TERM).replace("is checked", "was checked"));
+  F.appendRaw(s.sid, [F.approvalEvent(s.sid, step)]);
+  const r = F.drift(s.sid, step, s.repo);
+  F.check(`${step}: the re-record of the fixed artifact exits 0`, r.code === 0, `exit=${r.code} ${r.out}${r.err}`);
+}
 
 function guarded(name, fn) {
   try {
@@ -62,9 +72,9 @@ test("an already-complete plan step with a stale glossary record reads pending u
     const again = F.drift(s.sid, step, s.repo);
     F.check(`${step}: re-record reports the new finding (exit 1)`, again.code === 1 && again.out.includes(F.DRIFTING_TERM),
       `exit=${again.code} ${again.out}${again.err}`);
-    F.check(`${step}: a grant is recorded for the new finding`, F.grantFindings(s.sid, step) === true, "no record");
+    fixPlan(s, step);
     eff = effective(s, step);
-    F.check(`${step}: a fresh granted record restores ${step} complete`, eff && eff.status === "complete", JSON.stringify(eff));
+    F.check(`${step}: a fresh record of the fixed artifact restores ${step} complete`, eff && eff.status === "complete", JSON.stringify(eff));
   }
 })));
 caseEnd();
@@ -106,8 +116,8 @@ test("glossaryRefusalOfComplete leaves R-S steps to the commit gate", () => noNe
 })));
 caseEnd();
 
-caseBegin("an already-complete plan step with unresolved findings reads pending until granted", "hooks/workflow-state/effective-state.js");
-test("an already-complete plan step with unresolved findings reads pending until granted", () => noNewFailures(F.failureCount, () => guarded("unresolved complete", () => {
+caseBegin("an already-complete plan step with unresolved findings reads pending until fixed", "hooks/workflow-state/effective-state.js");
+test("an already-complete plan step with unresolved findings reads pending until fixed", () => noNewFailures(F.failureCount, () => guarded("unresolved complete", () => {
   for (const step of F.RA_STEPS) {
     const s = F.setupStep(`unres-${step}`, step, F.VARIANT, { ownStatus: "complete" });
     const r = F.drift(s.sid, step, s.repo);
@@ -116,22 +126,23 @@ test("an already-complete plan step with unresolved findings reads pending until
     F.check(`${step}: open findings read ${step} pending (glossary-findings-unresolved)`,
       eff && eff.status === "pending" && eff.resolved_from === "glossary-findings-unresolved", JSON.stringify(eff));
     F.check(`${step}: the recorded status stays complete (read-time only)`, F.statusOf(s.sid, step) === "complete", F.statusOf(s.sid, step));
-    F.check(`${step}: a grant is recorded for the finding`, F.grantFindings(s.sid, step) === true, "no record");
+    fixPlan(s, step);
     eff = effective(s, step);
-    F.check(`${step}: the granted record restores ${step} complete`, eff && eff.status === "complete", JSON.stringify(eff));
+    F.check(`${step}: the record of the fixed artifact restores ${step} complete`, eff && eff.status === "complete", JSON.stringify(eff));
   }
 })));
 caseEnd();
 
-caseBegin("next-step routes an unresolved already-complete clarify_intent to the accept-or-fix recovery", "bin/workflow/lib/next-step/approval-reason.js");
-test("next-step routes an unresolved already-complete clarify_intent to the accept-or-fix recovery", () => noNewFailures(F.failureCount, () => guarded("next-step unresolved", () => {
+caseBegin("next-step routes an unresolved already-complete clarify_intent to the fix recovery", "bin/workflow/lib/next-step/approval-reason.js");
+test("next-step routes an unresolved already-complete clarify_intent to the fix recovery", () => noNewFailures(F.failureCount, () => guarded("next-step unresolved", () => {
   const s = F.setupStep("unres-next", "clarify_intent", F.VARIANT, { ownStatus: "complete" });
   F.drift(s.sid, "clarify_intent", s.repo);
   const r = F.runNode("bin/workflow/next-step", ["--session", s.sid], { cwd: s.repo, env: { CLAUDE_PROJECT_DIR: s.repo } });
   F.check("next-step: names glossary-findings-unresolved for clarify_intent", /glossary-findings-unresolved: clarify_intent/.test(r.out), `${r.out}${r.err}`);
   F.check("next-step: the hint names the open term", r.out.includes(`(${F.TERM})`), r.out);
-  F.check("next-step: the hint gives the GLOSSARY_ACCEPTED form with the step",
-    /WORKFLOW_GLOSSARY_ACCEPTED: term=<term> step=clarify_intent/.test(r.out), r.out);
+  F.check("next-step: the hint names the re-record command",
+    /check-glossary-drift --session \S+ --step clarify_intent --record/.test(r.out), r.out);
+  F.check("next-step: the hint offers no accept sentinel (#3314)", !/GLOSSARY_ACCEPTED/.test(r.out), r.out);
   F.check("next-step: the hint says a recorded complete restores itself", /already recorded complete/.test(r.out), r.out);
   F.check("next-step: the NEXT_HINT line carries no inner single quote", /^NEXT_HINT='[^']*'$/m.test(r.out), r.out);
   F.check("next-step: does not abort", !/ACTION=abort/.test(r.out), r.out);

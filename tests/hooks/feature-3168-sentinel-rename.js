@@ -88,6 +88,37 @@ test("T10 the handler and gate hint read the name from sentinel-patterns (holdin
 });
 caseEnd();
 
+// #3314: the retired accept sentinel is no sentinel, and its echo records nothing even while a glossary
+// provenance check block that it used to clear is open.
+caseBegin("retired-glossary-accept-records-nothing", "hooks/workflow-mark.js");
+for (const [form, body] of [
+  ["a term", "term=glossary drift"],
+  ["a term with op= and cat=", "term=glossary drift op=redefine cat=user"],
+  ["a term with step=", "term=glossary drift step=review_docs"],
+  ["the batch form", "term=* batch=definition-only"],
+]) {
+  test(`the retired glossary accept echo naming ${form} is no sentinel and leaves the state file unchanged`, () => {
+    PR.fx();
+    const s = X.sessionAt("intent", { audit: false });
+    const file = path.join(process.env.WORKFLOW_STATE_DIR, `${s.sid}.json`);
+    const state = JSON.parse(fs.readFileSync(file, "utf8"));
+    const blocked = [{ term: "glossary drift", norm: "glossary drift", operation: "redefine", category: "user", fields_changed: false }];
+    state.events.push({
+      at: new Date().toISOString(), seq: state.events.length + 1, kind: "step_annotation", step: "review_docs", key: "glossary_provenance",
+      value: { v: 1, fingerprint: "a".repeat(64), inputs: {}, session_source: "explicit", blocked, unmatched: blocked },
+      provenance: "observed", origin: "test-fixture",
+    });
+    fs.writeFileSync(file, JSON.stringify(state, null, 2));
+    const before = fs.readFileSync(file, "utf8");
+    const command = `echo "<<WORKFLOW_GLOSSARY_ACCEPTED: ${body} — approved by the user>>"`;
+    const out = PR.mark(s.sid, command);
+    assert.ok(fs.readFileSync(file, "utf8") === before, `the state file changed: ${out}`);
+    assert.strictEqual(SP().isSentinel(command), false, "isSentinel");
+    assert.strictEqual(SP().isStrictSentinel(command), false, "isStrictSentinel");
+  });
+}
+caseEnd();
+
 // #3262: an ask-protected sentinel takes effect only in a form the permissions.ask row matches (the
 // cases live in the fragment).
 require("./feature-3168-sentinel-rename/ask-rule-match").register();

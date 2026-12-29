@@ -1,7 +1,7 @@
 "use strict";
 // hooks/workflow-state/glossary-check/scope.js — the single reader of the glossary-check inputs
-// (#2529 invariant I-FP): artifact, combined glossary, intent rows and rules. The scan, the grant
-// handlers and the commit gate read loadStepInputs' result and never re-read an input.
+// (#2529 invariant I-FP): artifact, combined glossary, intent rows and rules. The scan, the
+// ledger rescan and the commit gate read loadStepInputs' result and never re-read an input.
 // Artifact rules R-A / R-S live in scope/artifact.js; inputs 2 and 3 in scope/sources.js.
 // Every key here is a workflow step (#2820).
 
@@ -69,18 +69,19 @@ function resolveRepoDir(sid, opts) {
 }
 
 // loadStepInputs(sid, step, opts) -> { ok: true, step, repoDir, artifact, glossary, intentRows,
-// rules } | { ok: false, error, detail }. Each input is read exactly once.
+// rules } | { ok: false, error, detail }; an intent rows failure also carries the artifact. Each input
+// is read exactly once. opts.base: the commit an R-S step compares the index with (default HEAD).
 function loadStepInputs(sid, step, opts) {
   const o = opts || {};
   if (!isGlossaryStep(step)) return { ok: false, error: "unknown-step", detail: step };
   const repoDir = resolveRepoDir(sid, o);
   if (!repoDir) return { ok: false, error: "worktree-unresolved", detail: null };
-  const art = RA_STEPS.includes(step) ? artifactRA(sid, step) : artifactRS(repoDir, step, reviewStepOfFile);
+  const art = RA_STEPS.includes(step) ? artifactRA(sid, step) : artifactRS(repoDir, step, reviewStepOfFile, o.base);
   if (!art.ok) return art;
   const glossary = combinedGlossary({ repoDir });
   if (!glossary.ok) return { ok: false, error: glossary.error, detail: glossary.detail };
   const intentRows = intentRowsOf(sid, step === "clarify_intent" ? art.rangeText : undefined);
-  if (!intentRows.ok) return { ok: false, error: intentRows.error, detail: intentRows.detail };
+  if (!intentRows.ok) return { ok: false, error: intentRows.error, detail: intentRows.detail, artifact: art.artifact };
   const rules = rulesVersion(o);
   if (!rules.digest) return { ok: false, error: rules.error, detail: rules.detail };
   return {
@@ -119,6 +120,6 @@ function provenanceFingerprint(args) {
 
 module.exports = {
   GLOSSARY_STEPS, RA_STEPS, RS_STEPS, LEDGER_FORMAT_OF_STEP, RULE_MODULES,
-  stepOfLedgerFormat, reviewStepOfFile, rulesVersion, combinedGlossary,
+  stepOfLedgerFormat, reviewStepOfFile, rulesVersion, combinedGlossary, gitRootOfCwd,
   loadStepInputs, fingerprintOf, stepFingerprint, provenanceFingerprint,
 };

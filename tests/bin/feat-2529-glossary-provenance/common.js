@@ -244,15 +244,6 @@ function prov(repo, sid, opts) {
   args.push("--repo", repo);
   return runNode("bin/check-glossary-provenance", args, Object.assign({ cwd: repo }, opts || {}));
 }
-// accept(sid, repo, term, ids, reason) — one real PostToolUse call of hooks/workflow-mark.js
-// carrying the GLOSSARY_ACCEPTED sentinel (ids: "op=add cat=user" or "").
-function accept(sid, repo, term, ids, reason) {
-  const disc = ids ? ` ${ids}` : "";
-  const command = `echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=${term}${disc} — ${reason || "user accepted this change"}>>"`;
-  const input = { session_id: sid, cwd: repo, tool_name: "Bash", tool_input: { command },
-    tool_response: { exit_code: 0, stdout: "", stderr: "" } };
-  return runNode("hooks/workflow-mark.js", [], { cwd: repo, input: JSON.stringify(input), env: { CLAUDE_PROJECT_DIR: repo } });
-}
 
 const has = (blocked, term, operation, category, reason) => blocked.some((b) =>
   String(b.term).toLowerCase() === term && b.operation === operation && b.category === category &&
@@ -263,5 +254,5 @@ module.exports = {
   TMP, ROOT, STATE_DIR, PLANS_DIR, fwd, totals, check, eq, ok, show, clip, mod,
   DEFS, entry, glossaryText, BASE, git, writeFile, readFile, stage, commit, mkRepo, stageUser, stageInternal, U0, I0,
   newSid, intentPath, statePath, intentText, writeIntent, intentSha, writeState, approvedSession, reapprove,
-  readState, provRecord, blockedOf, childEnv, runNode, runBash, prov, accept, has,
+  readState, provRecord, blockedOf, childEnv, runNode, runBash, prov, has,
 };

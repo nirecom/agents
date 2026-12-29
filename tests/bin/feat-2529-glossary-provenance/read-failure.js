@@ -3,14 +3,15 @@
 // Tags: TL2, bin, glossary, provenance, session, fail-closed, scope:issue-specific
 // T3-3: the read-failure classes — A (no intent.md), C (no / broken `## Glossary`), B (session
 // only from CLAUDE_CODE_SESSION_ID), the no-session named exception — each blocks per operation,
-// is recorded on the resolved session, and is escaped by GLOSSARY_ACCEPTED; zero operations
-// pass without any session; --all never runs the glossary provenance check.
+// is recorded on the resolved session, and is left by an approved intent.md holding the row (A, C)
+// or an explicit --session (B); zero operations pass without any session; --all never runs the
+// glossary provenance check.
 
 const { caseBegin, caseEnd, gitInit } = require("../../lib/harness");
 const fs = require("fs");
 const path = require("path");
-const { check, eq, ok, TMP, STATE_DIR, DEFS, BASE, fwd, git, stage, mkRepo, stageUser, newSid, writeState,
-  approvedSession, provRecord, blockedOf, prov, accept, runBash, has } = require("./common");
+const { check, eq, ok, TMP, STATE_DIR, DEFS, BASE, fwd, git, stage, mkRepo, stageUser, newSid, writeIntent, writeState,
+  approvedSession, reapprove, provRecord, blockedOf, prov, runBash, has } = require("./common");
 
 const BETA = "A hand-written fixture term.";
 const BETA_ROW = [["beta", "user", "add", BETA]];
@@ -35,9 +36,9 @@ function caseA() {
   check("T3-3 A: glossary_provenance.blocked records beta add user as intent-missing", () => {
     ok(has(blockedOf(sid), "beta", "add", "user", "intent-missing"), `blocked: ${JSON.stringify(provRecord(sid))}`);
   });
-  check("T3-3 A: GLOSSARY_ACCEPTED for the term, then the re-run passes", () => {
-    const h = accept(sid, repo, "beta", "op=add cat=user");
-    eq(h.code, 0, `hook exit (${h.all})`);
+  check("T3-3 A: intent.md written with the row and approved, then the re-run passes", () => {
+    writeIntent(sid, BETA_ROW);
+    reapprove(sid);
     const r = prov(repo, sid);
     eq(r.code, 0, `re-run exit (out: ${r.all})`);
   });
@@ -61,8 +62,9 @@ function caseC() {
     check(`T3-3 C (${name}): blocked records beta add user as intent-unreadable`, () => {
       ok(has(blockedOf(sid), "beta", "add", "user", "intent-unreadable"), `record: ${JSON.stringify(provRecord(sid))}`);
     });
-    check(`T3-3 C (${name}): GLOSSARY_ACCEPTED for the term, then the re-run passes`, () => {
-      eq(accept(sid, repo, "beta", "op=add cat=user").code, 0, "hook exit");
+    check(`T3-3 C (${name}): the section repaired and approved again, then the re-run passes`, () => {
+      writeIntent(sid, BETA_ROW);
+      reapprove(sid);
       eq(prov(repo, sid).code, 0, "re-run exit");
     });
   }
@@ -84,7 +86,7 @@ function zeroOpsAndAllScan() {
     const r = runBash("bin/review-doc-glossary", ["--all"], { cwd: hand });
     eq(r.code, 0, `exit (out: ${r.all})`);
     ok(/PERFORMED \(all-scan mode\)/.test(r.out), `want the all-scan header, got: ${r.all}`);
-    ok(!/no-session|session-unverified|provenance|ACCEPTED/i.test(r.all), `provenance output in --all: ${r.all}`);
+    ok(!/no-session|session-unverified|provenance/i.test(r.all), `provenance output in --all: ${r.all}`);
   });
 }
 caseEnd();
@@ -104,11 +106,6 @@ function caseB() {
     eq(rec.session_source, "env", "session_source");
     ok(has(rec.blocked || [], "beta", "add", "user", "session-unverified"), `blocked: ${JSON.stringify(rec.blocked)}`);
     ok(typeof rec.fingerprint === "string" && rec.fingerprint.length > 0, "fingerprint recorded");
-  });
-  check("T3-3 B: GLOSSARY_ACCEPTED on the same session, then the same env-only run exits 0", () => {
-    eq(accept(sid, repo, "beta", "op=add cat=user").code, 0, "hook exit");
-    const r = prov(repo, null, { env: { CLAUDE_CODE_SESSION_ID: sid } });
-    eq(r.code, 0, `re-run exit (out: ${r.all})`);
   });
 
   for (const bad of ["../x", "a b"]) {
@@ -139,12 +136,11 @@ caseBegin("t3-3-no-session", "bin/check-glossary-provenance");
 function noSession() {
   const repo = handAdd("nosess");
   for (const [label, sid] of [["no --session and no env", null], ["an invalid --session and no env", "../x"]]) {
-    check(`T3-3 no-session (${label}): BLOCK no-session, exit 1, no state file touched, no ACCEPTED hint`, () => {
+    check(`T3-3 no-session (${label}): BLOCK no-session, exit 1, no state file touched`, () => {
       const before = stateFiles();
       const r = prov(repo, sid);
       eq(r.code, 1, `exit (out: ${r.all})`);
       ok(/BLOCK: no-session/.test(r.all), `want 'BLOCK: no-session', got: ${r.all}`);
-      ok(!/GLOSSARY_ACCEPTED/.test(r.all), `the no-session output must not suggest ACCEPTED: ${r.all}`);
       eq(stateFiles(), before, "state files");
     });
   }

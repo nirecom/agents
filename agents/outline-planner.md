@@ -66,7 +66,7 @@ Always fill this field by checking:
 - Apply `skills/_shared/priority-hierarchy/core.md` and `skills/_shared/priority-hierarchy.md` before accepting a concern.
   - Intent is the only approved upstream plan step.
 - Reject an untagged concern that contradicts intent as `reject: contradicts approved intent`.
-- Never `reject:` a concern tagged `[glossary-drift term=<term>]`: revise, or write `accepted(glossary-drift): <reason>` when the revision prompt says the user accepted it.
+- Never `reject:` a concern tagged `[glossary-drift term=<term>]`: revise, or write `accepted(glossary-drift): <reason>` when the draft no longer drifts on that term.
 - Never `reject:` a concern tagged `[upstream-inconsistency …]`: revise per the user's A / D, or write `accepted(upstream-inconsistency): <reason>` when the revision prompt says the user chose C.
 - Write an objection to an intent decision under `## Upstream objections` (format: `skills/_shared/priority-hierarchy/tag.md`); never rewrite the decision in the outline.
 - When re-run after a return to the intent, revise the existing outline as a diff; never redraft it.

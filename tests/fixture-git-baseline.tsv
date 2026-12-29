@@ -177,8 +177,6 @@ tests/bin/feat-2529-glossary-ledger-tag/common.sh	G-fragment-no-entry-check	1
 tests/bin/feat-2529-glossary-ledger-tag/core-four-formats.sh	G-fragment-no-entry-check	1
 tests/bin/feat-2529-glossary-ledger-tag/fail-closed.sh	G-fragment-no-entry-check	1
 tests/bin/feat-2529-glossary-ledger-tag/format-names.sh	G-fragment-no-entry-check	1
-tests/bin/feat-2529-glossary-ledger-tag/grant-binding.sh	G-fragment-no-entry-check	1
-tests/bin/feat-2529-glossary-ledger-tag/list-drift.sh	G-fragment-no-entry-check	1
 tests/bin/feat-2529-glossary-ledger-tag/no-ledger.sh	G-fragment-no-entry-check	1
 tests/bin/feat-2529-glossary-ledger-tag/no-ledger.sh	G-unguarded-git-C	2
 tests/bin/feat-2529-glossary-ledger-tag/parse-position.sh	G-fragment-no-entry-check	1

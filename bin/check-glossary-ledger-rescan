@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+"use strict";
+// bin/check-glossary-ledger-rescan --session <sid> --format <format> --term <term> (#3314) — does a
+// [glossary-drift] concern's term still drift? The concern-ledger `accept` path asks this CLI.
+// Exit 0 no drift, 1 still drifting, 2 undecided (the cause and the way out are on stderr).
+
+const path = require("path");
+const HOOKS = path.join(__dirname, "..", "hooks");
+const { SESSION_ID_VALID_RE } = require(path.join(HOOKS, "workflow-state", "state-io"));
+const { normalizeTerm } = require(path.join(HOOKS, "lib", "glossary-term"));
+const { rescanLedgerTerm } = require(path.join(HOOKS, "workflow-state", "glossary-check", "ledger-rescan"));
+
+const USAGE = "usage: check-glossary-ledger-rescan --session <sid> --format <format> --term <term>";
+const say = (msg) => process.stderr.write("check-glossary-ledger-rescan: " + msg + "\n");
+const fail = (msg) => {
+  say(msg);
+  process.exit(2);
+};
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const m = /^--(session|format|term)$/.exec(argv[i]);
+    if (!m || argv[i + 1] === undefined || out[m[1]] !== undefined) fail(USAGE);
+    out[m[1]] = argv[i + 1];
+  }
+  for (const k of ["session", "format", "term"]) if (!out[k]) fail(USAGE);
+  return out;
+}
+
+const a = parseArgs(process.argv.slice(2));
+if (!SESSION_ID_VALID_RE.test(a.session)) fail("invalid session id: " + a.session);
+if (!normalizeTerm(a.term)) fail("empty term; " + USAGE);
+try {
+  require(path.join(HOOKS, "lib", "load-env")).loadDefaultEnv();
+} catch (e) {
+  say("the .env could not be read, so the defaults apply: " + (e && e.message ? e.message : String(e)));
+}
+
+const r = rescanLedgerTerm({ sid: a.session, format: a.format, term: a.term, rerun: "concern-ledger accept" });
+if (r.notice) say(r.notice);
+if (r.verdict === "undecided") fail(r.reason);
+if (r.verdict === "drift") {
+  for (const h of r.hits) say(`still drifting: ${h.path}:${h.line} "${h.variant}" -> "${h.term}"`);
+  say("fix the text, or record the change in the Glossary section of intent.md, then re-run: concern-ledger accept");
+  process.exit(1);
+}
+process.stdout.write("CLEAN\n");

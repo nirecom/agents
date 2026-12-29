@@ -56,12 +56,12 @@ A token is an error outside its migration's temporary block; a registered block 
 # word stage-to-step isConfirmOffForStageFromFile
 # word stage-to-step stage-to-step
 # word stage-to-step STAGES@{hooks/lib/plan-link.js,hooks/lib/plan-link-turn-check.js,hooks/lib/presentation-receipt.js,hooks/lib/confirm-continuation.js,hooks/stop-confirm-plan-guard/undecidable.js,hooks/lib/plan-artifact-lang.js,bin/plan-artifact-path,bin/check-glossary-drift}
-# re stage-to-step --stage(?![\w-])@{bin/check-glossary-drift,bin/plan-artifact-path,bin/plan-link,bin/check-glossary-ledger-grant,hooks/lib/plan-link.js,hooks/workflow-state/glossary-check/**,hooks/workflow-mark/glossary-accept-handler.js,hooks/workflow-gate/glossary-record-checker.js,hooks/confirm-checkpoint.js,hooks/confirm-checkpoint/**}
+# re stage-to-step --stage(?![\w-])@{bin/check-glossary-drift,bin/plan-artifact-path,bin/plan-link,hooks/lib/plan-link.js,hooks/workflow-state/glossary-check/**,hooks/workflow-gate/glossary-record-checker.js,hooks/confirm-checkpoint.js,hooks/confirm-checkpoint/**}
 # re stage-to-step (plan-artifact-path|plan-link|check-glossary-drift)\b[^\n]*--stage(?![\w-])
-# re stage-to-step \bstage=@{hooks/workflow-mark/glossary-accept-handler.js,hooks/lib/sentinel-patterns.js,hooks/workflow-state/glossary-check/record.js,bin/check-glossary-drift}
-# re stage-to-step \|stage\)=@{hooks/workflow-mark/glossary-accept-handler.js,hooks/lib/sentinel-patterns.js,hooks/workflow-state/glossary-check/record.js,bin/check-glossary-drift}
-# re stage-to-step (===|!==|==|case)\s*["'](tests|code|docs)["']@{hooks/workflow-state/glossary-check/**,bin/check-glossary-drift,bin/check-glossary-ledger-grant,hooks/workflow-gate/glossary-record-checker.js,hooks/workflow-mark/glossary-accept-handler.js,bin/workflow/lib/jev-complexity-adapter.js,hooks/workflow-state/plan-skip-allowance.js,hooks/lib/plan-confirm-flag.js,hooks/confirm-checkpoint.js,hooks/lib/presentation-receipt.js}
-# re stage-to-step \b(tests|code|docs)\s*:\s*["'](review_|write_tests)@{hooks/workflow-state/glossary-check/**,bin/check-glossary-drift,bin/check-glossary-ledger-grant,hooks/workflow-gate/glossary-record-checker.js,hooks/workflow-mark/glossary-accept-handler.js,bin/workflow/lib/jev-complexity-adapter.js,hooks/workflow-state/plan-skip-allowance.js,hooks/lib/plan-confirm-flag.js,hooks/confirm-checkpoint.js,hooks/lib/presentation-receipt.js}
+# re stage-to-step \bstage=@{hooks/lib/sentinel-patterns.js,hooks/workflow-state/glossary-check/record.js,bin/check-glossary-drift}
+# re stage-to-step \|stage\)=@{hooks/lib/sentinel-patterns.js,hooks/workflow-state/glossary-check/record.js,bin/check-glossary-drift}
+# re stage-to-step (===|!==|==|case)\s*["'](tests|code|docs)["']@{hooks/workflow-state/glossary-check/**,bin/check-glossary-drift,hooks/workflow-gate/glossary-record-checker.js,bin/workflow/lib/jev-complexity-adapter.js,hooks/workflow-state/plan-skip-allowance.js,hooks/lib/plan-confirm-flag.js,hooks/confirm-checkpoint.js,hooks/lib/presentation-receipt.js}
+# re stage-to-step \b(tests|code|docs)\s*:\s*["'](review_|write_tests)@{hooks/workflow-state/glossary-check/**,bin/check-glossary-drift,hooks/workflow-gate/glossary-record-checker.js,bin/workflow/lib/jev-complexity-adapter.js,hooks/workflow-state/plan-skip-allowance.js,hooks/lib/plan-confirm-flag.js,hooks/confirm-checkpoint.js,hooks/lib/presentation-receipt.js}
 # migration retired-downstream-field retired-downstream-field
 # scope retired-downstream-field **
 # re retired-downstream-field (?<![A-Za-z0-9])heir_session_id(?![A-Za-z0-9])

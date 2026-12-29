@@ -267,7 +267,9 @@ caseBegin("own registry re: stage= discriminator in the sentinel owners", "bin/l
 test("own registry re: stage= discriminator in the sentinel owners", () => {
   expectHit({ "hooks/lib/sentinel-patterns.js": "const D = /(?:op|cat|stage)=[a-z_-]+/;\n" }, "hooks/lib/sentinel-patterns.js", "|stage)=");
   expectHit({ "hooks/workflow-state/glossary-check/record.js": "const hint = \" stage=\" + s;\n" }, "hooks/workflow-state/glossary-check/record.js", "stage= in record.js");
-  expectHit({ "hooks/workflow-mark/glossary-accept-handler.js": "const FORM = \"[stage=<stage>]\";\n" }, "hooks/workflow-mark/glossary-accept-handler.js", "stage= in the accept handler");
+  expectHit({ "bin/check-glossary-drift": "const FORM = \"[stage=<stage>]\";\n" }, "bin/check-glossary-drift", "stage= in the drift check");
+  // #3314: the accept handler file is deleted, so the ranges no longer name it.
+  expectBoth(ownRegistry({ "hooks/workflow-mark/glossary-accept-handler.js": "const FORM = \"[stage=<stage>]\";\n" }), 0, "stage= in the deleted accept handler");
   expectBoth(ownRegistry({
     "hooks/other.js": "const hint = \" stage=\" + s;\n",
     "hooks/lib/sentinel-patterns.js": "const D = /(?:op|cat|step)=[a-z_-]+/;\nconst backstage= 1;\n",

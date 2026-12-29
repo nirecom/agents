@@ -1,8 +1,7 @@
 # tests/bin/feat-2529-glossary-ledger-tag/no-ledger.sh
 # T8-11: clarify_intent and review_docs have no ledger. Their recorded check depends only on the
 # deterministic scan — tagged concerns in every other format's ledger change
-# neither the exit code, the fingerprint nor the findings — and ACCEPTED there
-# records no ledger grant (handler side: T4-2).
+# neither the exit code, the fingerprint nor the findings.
 
 LT_DRIFT_CLI="$LT_AGENTS_N/bin/check-glossary-drift"
 LT_NL_REPO="$LT_ROOT/nl-repo"
@@ -21,9 +20,22 @@ lt_nl_record() {
   printf '%s|%s|%s' "$rc" "$fp" "$fd"
 }
 
+# lt_nl_approve <sid> — a session whose intent.md, as written now, was approved: a step after
+# clarify_intent reads the ## Glossary rows of an approved intent only (#3314).
+lt_nl_approve() {
+  local out
+  out="$(run_with_timeout 30 node -e '
+    const [, root, sid, cwd] = process.argv;
+    const F = require(root + "/tests/lib/glossary-check-fixture");
+    F.writeState(sid, { steps: { workflow_init: "complete", clarify_intent: "complete" }, approve: ["clarify_intent"], cwd });
+  ' "$LT_AGENTS_N" "$1" "$(np "$LT_NL_REPO")" 2>&1)"
+  [ -z "$out" ] || fail "fixture: the intent of $1 is approved" "$out"
+}
+
 for step in clarify_intent review_docs; do
   sid="$(lt_sid nl "$step")"
   printf '# Intent\n\n## Issues\n\n- #1: fixture\n\n## Glossary\n\n| Term | Category | Definition |\n|---|---|---|\n| foo bar | user | A fixture term. |\n\n## Background/Motivation\n\nThe foo-bar flow and the Foo Bar flow.\n' > "$WORKFLOW_PLANS_DIR/$sid-intent.md"
+  [ "$step" = clarify_intent ] || lt_nl_approve "$sid"
   first="$(lt_nl_record "$sid" "$step")"
   rc="${first%%|*}"; rest="${first#*|}"; fp="${rest%%|*}"
   # node exits 1 on a missing script too, so rc alone does not prove the CLI ran.
@@ -36,17 +48,4 @@ for step in clarify_intent review_docs; do
   # Two absent records are equal without proving anything; compare only a real record.
   if [ -z "$fp" ] || [ "$fp" = "(absent)" ]; then fail "$step: tagged ledgers change neither rc, fingerprint nor findings" "no first record to compare"
   else lt_eq "$step: tagged ledgers change neither rc, fingerprint nor findings" "$first" "$second"; fi
-
-  # ACCEPTED at a ledgerless step records no ledger grant.
-  sid="$(lt_sid nla "$step")"
-  for fmt in $LT_FORMATS; do lt_build "$sid" "$fmt"; done
-  lt_seed_current "$sid" "$step"
-  lt_mark "$sid" "$(lt_accepted "foo bar" "$step")"
-  lt_eq "$step: ACCEPTED records no ledger_grants on $step" "(absent)" "$(lt_grants_of "$sid" "$step")"
 done
-
-# Positive control: the same sentinel at a ledger step does record the grant.
-sid="$(lt_sid nlctl test-review)"; lt_build "$sid" test-review
-lt_seed_current "$sid" review_tests
-lt_mark "$sid" "$(lt_accepted "foo bar" review_tests)"
-lt_has "control: ACCEPTED at review_tests records C1's ledger grant" "$LT_D1" "$(lt_grants_of "$sid" review_tests)"

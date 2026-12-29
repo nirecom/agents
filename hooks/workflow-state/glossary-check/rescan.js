@@ -5,12 +5,28 @@
 // and no recorded norm's matching fields (term_fields) moved. Any other change is stale as before.
 
 const path = require("path");
-const { sameTermFields, termIn } = require("./grant-carry");
 
 const SCAN = path.join(__dirname, "..", "..", "..", "bin", "lib", "glossary-drift", "scan.js");
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const keyOf = (f) => JSON.stringify([f && f.norm, f && f.variant, f && f.where]);
+
+// sameTermFields(prevFields, nowFields, norm) -> whether the norm's matching-field sha is unchanged;
+// false for a record written before #2962 (no term_fields).
+function sameTermFields(prevFields, nowFields, norm) {
+  if (!prevFields || typeof prevFields !== "object" || !Object.prototype.hasOwnProperty.call(prevFields, norm)) return false;
+  const now = nowFields && Object.prototype.hasOwnProperty.call(nowFields, norm) ? nowFields[norm] : null;
+  return prevFields[norm] === now;
+}
+
+const termIn = (list, norm) => {
+  const hit = asArray(list).find((x) => x && x.norm === norm && x.term !== undefined);
+  return hit ? String(hit.term) : String(norm);
+};
+
+// termsText(terms) -> the distinct terms joined by ", ", single quotes dropped (next-step wraps
+// NEXT_HINT in them).
+const termsText = (terms) => [...new Set(asArray(terms).map((t) => String(t).replace(/'/g, "")))].join(", ");
 
 // rescanVerdict(rec, changed, loaded, termFields) -> { current: true } | { current: false, terms? }
 // | { error }. terms: the terms whose finding appeared or vanished, or whose matching fields moved.
@@ -36,4 +52,4 @@ function rescanVerdict(rec, changed, loaded, termFields) {
   return terms.size === 0 ? { current: true } : { current: false, terms: [...terms] };
 }
 
-module.exports = { rescanVerdict };
+module.exports = { rescanVerdict, termsText };

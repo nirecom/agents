@@ -120,14 +120,14 @@ test("S6: handle() declines other sentinels and owns the abort sentinel", () => 
 caseEnd();
 
 caseBegin("handlers-registration", "hooks/workflow-mark.js");
-test("S6: HANDLERS lists the abort handler after glossaryAcceptHandler and before markStepHandler", () => {
+test("S6: HANDLERS lists the abort handler before markStepHandler", () => {
   const src = fs.readFileSync(path.join(X.ROOT, "hooks", "workflow-mark.js"), "utf8");
   const req = src.match(/const (\w+) = require\("\.\/workflow-mark\/workflow-abort-handler"\)/);
   assert.ok(req, "workflow-abort-handler is not required");
   const list = (src.match(/const HANDLERS = \[([\s\S]*?)\];/) || [])[1] || "";
   const pos = (n) => list.search(new RegExp(`\\b${n}\\b`));
-  const [g, w, m] = [pos("glossaryAcceptHandler"), pos(req[1]), pos("markStepHandler")];
-  assert.ok(g >= 0 && w > g && m > w, `order glossary=${g} abort=${w} markStep=${m}`);
+  const [w, m] = [pos(req[1]), pos("markStepHandler")];
+  assert.ok(w >= 0 && m > w, `order abort=${w} markStep=${m}`);
 });
 caseEnd();
 

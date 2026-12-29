@@ -1,6 +1,6 @@
 "use strict";
 // Child-process driver for the #2849 review-docs-checker cases in
-// feat-2529-glossary-provenance-accepted.js: arms the decision time limit as hooks/workflow-gate.js
+// feat-2529-glossary-provenance-gate.js: arms the decision time limit as hooks/workflow-gate.js
 // does (the limit read from this process's env), swaps bin/review-doc-gates for a hung node child,
 // then runs checkReviewDocs once. argv: <repoDir>.
 // stdout: the ask, or one JSON line {"result":...} when checkReviewDocs returned.

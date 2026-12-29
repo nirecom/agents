@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # tests/bin/feat-2529-glossary-ledger-tag-core-review.sh
-# Tests: bin/concern-ledger, bin/lib/concern-ledger/drift-tag.sh, bin/check-glossary-ledger-grant, hooks/workflow-mark/glossary-accept-handler.js
-# Tags: TL1, TL2, concern-ledger, glossary, glossary-drift, ledger-tag, issue-2529, scope:issue-specific, pwsh-not-required
+# Tests: bin/concern-ledger, bin/lib/concern-ledger/drift-tag.sh, bin/check-glossary-ledger-rescan
+# Tags: TL1, TL2, concern-ledger, glossary, glossary-drift, ledger-tag, ledger-rescan, issue-2529, issue-3314, scope:issue-specific, pwsh-not-required, test-lang-exception:e2e
 # #2529 T8-1..4, review formats (test-review, review-security-shared); the plan formats run in
 # feat-2529-glossary-ledger-tag.sh. Split from it on the time budget, same parts and fixture.
-# TL3 gap (what this test does NOT catch):
-# - a live reviewer emitting the tag and a live user typing the sentinel.
-# Closest-to-action mitigation: core-four-formats drives the real workflow-mark.js hook.
+# TL3 gap (what this test does NOT catch): a live reviewer emitting the tag.
+# Closest-to-action mitigation: core-four-formats runs the real rescan on a real staged diff.
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

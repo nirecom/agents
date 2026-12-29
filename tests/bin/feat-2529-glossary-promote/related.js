@@ -44,7 +44,7 @@ function writesLink() {
 }
 
 // (a) an add that is actually written but has no pair: exit 1, nothing written, the terms listed,
-// and the way out (hand edit + GLOSSARY_ACCEPTED) on one line.
+// and the way out (a hand edit checked by check-glossary-provenance) on one line.
 function missingRelated() {
   for (const [label, related] of [["no pair at all", {}], ["one of two pairs", { beta: LINK }]]) {
     const s = session("rel-missing", TWO_ADDS);
@@ -55,7 +55,8 @@ function missingRelated() {
       unchanged(s.repo, before);
       ok(/\blima\b/.test(r.err), `stderr names lima: ${r.err}`);
       if (!related.beta) ok(/\bbeta\b/.test(r.err), `stderr names beta: ${r.err}`);
-      ok(r.err.split("\n").some((l) => /GLOSSARY_ACCEPTED/.test(l) && /hand|by hand|edit/.test(l)), `one exit line: ${r.err}`);
+      ok(r.err.split("\n").some((l) => /check-glossary-provenance/.test(l) && /hand|edit/.test(l)), `one exit line: ${r.err}`);
+      ok(!/GLOSSARY_ACCEPTED/.test(r.err), `no retired sentinel: ${r.err}`);
     });
   }
 }
