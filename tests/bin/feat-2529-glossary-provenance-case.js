@@ -4,7 +4,7 @@
 // Tags: TL1, TL2, bin, glossary, provenance, case-rename, fingerprint, scope:issue-specific
 // #2529 review fix: provenance matching and the operations fingerprint are case-exact on the term,
 // as computeOperations is. Intent rows approving `Alpha -> alpha` must not authorize the staged
-// `alpha -> Alpha`, and the two directions must not share a fingerprint (so no grant carries over).
+// `alpha -> Alpha`, and the two directions must not share a fingerprint.
 // Split from feat-2529-glossary-provenance.js for the per-file time budget; same fixture library.
 
 const fs = require("fs");
@@ -36,19 +36,19 @@ const reverseRows = () => [row("Alpha", "user", "delete"), row("alpha", "user", 
 caseBegin("case-exact-rows-authorize-only-their-own-direction", "bin/lib/glossary-provenance.js");
 test("case-exact-rows-authorize-only-their-own-direction", () => noNewFailures(fails, () => {
   check("rows approving alpha -> Alpha match the staged alpha -> Alpha", () => {
-    eq(reasons(gp().matchOperations(lowerToUpper(), forwardRows(), [])), []);
+    eq(reasons(gp().matchOperations(lowerToUpper(), forwardRows())), []);
   });
   check("rows approving Alpha -> alpha do not authorize the staged alpha -> Alpha", () => {
-    eq(reasons(gp().matchOperations(lowerToUpper(), reverseRows(), [])),
+    eq(reasons(gp().matchOperations(lowerToUpper(), reverseRows())),
       ["Alpha/add/user:not-in-intent", "alpha/delete/user:not-in-intent"]);
   });
   check("rows approving alpha -> Alpha do not authorize the staged Alpha -> alpha", () => {
-    eq(reasons(gp().matchOperations(upperToLower(), forwardRows(), [])),
+    eq(reasons(gp().matchOperations(upperToLower(), forwardRows())),
       ["Alpha/delete/user:not-in-intent", "alpha/add/user:not-in-intent"]);
   });
   check("a redefine row spelled in another case does not match the redefine", () => {
     const ops = gp().computeOperations(sets([["Alpha", DEFS.alpha]]), sets([["Alpha", "The first fixture term!"]]));
-    eq(reasons(gp().matchOperations(ops, [row("alpha", "user", "redefine", "The first fixture term!")], [])),
+    eq(reasons(gp().matchOperations(ops, [row("alpha", "user", "redefine", "The first fixture term!")])),
       ["Alpha/redefine/user:not-in-intent"]);
   });
 }));
@@ -100,12 +100,11 @@ const payloadCases = [
   { name: "a $(...) heading", tag: "dollar", term: (m) => `x$(touch ${m})` },
   { name: "a backtick heading", tag: "backtick", term: (m) => "x`touch " + m + "`" },
 ];
-caseBegin("copyable-accept-command-does-not-execute-the-term", "bin/check-glossary-provenance");
-test("copyable-accept-command-does-not-execute-the-term", () => noNewFailures(fails, () => {
+caseBegin("printed-commands-do-not-execute-the-term", "bin/check-glossary-provenance");
+test("printed-commands-do-not-execute-the-term", () => noNewFailures(fails, () => {
   for (const c of payloadCases) {
-    // A forbidden-character term gets no copyable accept command, only a fix-the-heading line;
-    // any echo line printed anyway is run, and the payload must still not execute.
-    check(`no GLOSSARY_ACCEPTED command is printed for ${c.name}, and its payload never runs`, () => {
+    // Any echo line the block prints is run as a user would copy it; the payload must not execute.
+    check(`no copyable command is printed for ${c.name}, and its payload never runs`, () => {
       const repo = C.mkRepo(`inj-${c.tag}`, { [P_USER]: glossaryText("user", [["alpha", DEFS.alpha]]), [P_INT]: glossaryText("internal", [["kilo", DEFS.kilo]]) });
       const marker = C.fwd(path.join(C.TMP, `pwned-${c.tag}-${path.basename(repo)}`));
       const term = c.term(marker);
@@ -116,8 +115,7 @@ test("copyable-accept-command-does-not-execute-the-term", () => noNewFailures(fa
       const echoes = r.all.split("\n").filter((l) => l.includes("echo "));
       for (const l of echoes) spawnSync("bash", ["-c", l.slice(l.indexOf("echo "))], { cwd: C.TMP, encoding: "utf8", timeout: 30000 });
       ok(!fs.existsSync(marker), `${c.name}: a printed command ran the payload (marker created)`);
-      ok(!r.all.split("\n").some((l) => l.includes("echo \"<<WORKFLOW_GLOSSARY_ACCEPTED") && l.includes(term)),
-        `${c.name}: a copyable accept command names the hostile term (${r.all})`);
+      ok(!echoes.some((l) => l.includes(term)), `${c.name}: a copyable command names the hostile term (${r.all})`);
     });
   }
 }));
@@ -147,10 +145,34 @@ caseBegin("#2969 the early cases (no approval) never skip the comparison", "bin/
 test("#2969 the early cases (no approval) never skip the comparison", () => noNewFailures(fails, tr.earlyCaseCompares));
 caseEnd();
 
-caseBegin("#2969 a HINT line offers the batch grant only for definition-only redefines", "bin/check-glossary-provenance");
-test("#2969 a HINT line offers the batch grant only for definition-only redefines", () => noNewFailures(fails, tr.hintLine));
+caseBegin("#3314 a blocked redefine passes after its row is corrected and approved again", "bin/check-glossary-provenance");
+test("#3314 a blocked redefine passes after its row is corrected and approved again", () => noNewFailures(fails, tr.redefineApprovedWordForWord));
 caseEnd();
 
-caseBegin("#2969 no HINT line without a pending definition-only redefine", "bin/check-glossary-provenance");
-test("#2969 no HINT line without a pending definition-only redefine", () => noNewFailures(fails, tr.noHintLine));
+// #3314 / #2607 part: operations brought in by a merge (feat-2529-glossary-provenance/merge-incoming.js).
+// "outside a merge" is a regression case: it passes before #3314 too.
+const mi = require("./feat-2529-glossary-provenance/merge-incoming");
+
+caseBegin("#3314 a merge bringing in only upstream terms needs no session", "bin/check-glossary-provenance");
+test("#3314 a merge bringing in only upstream terms needs no session", () => noNewFailures(fails, mi.incomingOnly));
+caseEnd();
+
+caseBegin("#3314 a merge of a non-main branch excludes its operations too", "bin/check-glossary-provenance");
+test("#3314 a merge of a non-main branch excludes its operations too", () => noNewFailures(fails, mi.incomingFromAnotherBranch));
+caseEnd();
+
+caseBegin("#3314 a merge holding a session change asks only for that change", "bin/check-glossary-provenance");
+test("#3314 a merge holding a session change asks only for that change", () => noNewFailures(fails, mi.mixedWithSessionChange));
+caseEnd();
+
+caseBegin("#3314 an incoming term resolved differently stays a session change", "bin/check-glossary-provenance");
+test("#3314 an incoming term resolved differently stays a session change", () => noNewFailures(fails, mi.resolvedDifferently));
+caseEnd();
+
+caseBegin("#3314 outside a merge every operation is judged", "bin/check-glossary-provenance");
+test("#3314 outside a merge every operation is judged", () => noNewFailures(fails, mi.notMerging));
+caseEnd();
+
+caseBegin("#3314 an undecidable merge state excludes nothing and says why", "bin/check-glossary-provenance");
+test("#3314 an undecidable merge state excludes nothing and says why", () => noNewFailures(fails, mi.undecidableJudgesEverything));
 caseEnd();

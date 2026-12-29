@@ -30,7 +30,7 @@ const LEGACY_STAGE_OF = {
   clarify_intent: "intent", outline: "outline", detail: "detail",
   review_tests: "tests", review_security: "code", review_docs: "docs",
 };
-const GLOSSARY_CODES = /glossary-(check-missing|check-stale|findings-unresolved|fingerprint-unavailable)/;
+const GLOSSARY_CODES = /glossary-(check-missing|check-stale|findings-unresolved|fingerprint-unavailable|unapproved)/;
 
 // The glossary term every fixture artifact uses, and its merged variant (a DRIFT finding).
 // #3169: not the lowercase kebab form — a whole kebab token is left out of the prose scan.
@@ -314,17 +314,6 @@ function refusedWith(res, code) {
   return !!res && res.ok === false && (res.code === code || String(res.message || "").includes(code));
 }
 
-// Adds an ACCEPTED-style grant for every finding of the step's record, bound to `fingerprint`
-// (default: the record's own fingerprint).
-function grantFindings(sid, step, fingerprint) {
-  const rec = recordOf(sid, step);
-  if (!rec) return false;
-  const fp = fingerprint || rec.fingerprint;
-  const grants = (rec.findings || []).map((f) => ({ norm: f.norm, fingerprint: fp, reason: "fixture grant" }));
-  appendRaw(sid, [annotationEvent(step, "glossary_check", Object.assign({}, rec, { grants }))]);
-  return true;
-}
-
 // The module under test, or null when it is not there yet (the red reason is then logged).
 function mod(rel) {
   try {
@@ -358,5 +347,5 @@ module.exports = {
   GLOSSARY_FILES, TARGET, targetBody, planBody, newSid, slash, git, writeFile, stageFile, commit, mkRepo,
   addWorktree, planPath, writePlan, statePath, stepStatusEvent, annotationEvent, implSha, approvalEvent,
   writeState, appendRaw, readState, statusOf, recordOf, seedSession, runNode, drift, driftLegacy, mark, advance,
-  completeInProcess, refusedWith, grantFindings, setupStep, touchGlossary, touchGlossaryMatch, addUnrelatedEntry, addDriftingEntry, DRIFTING_TERM, gateCheck, gatePasses, gateBlocks, mod, sha256, check, finish, failureCount, clip,
+  completeInProcess, refusedWith, setupStep, touchGlossary, touchGlossaryMatch, addUnrelatedEntry, addDriftingEntry, DRIFTING_TERM, gateCheck, gatePasses, gateBlocks, mod, sha256, check, finish, failureCount, clip,
 };

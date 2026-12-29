@@ -71,7 +71,7 @@ Each `C<N>|` line is one concern of eleven pipe-delimited fields:
 A tagged concern (TEXT holds `[glossary-drift ` or `[upstream-inconsistency `) cannot be rejected (exit 4).
 Close it only with `accept`, which records it as `rejected` and needs:
 
-- `[glossary-drift `: a `WORKFLOW_GLOSSARY_ACCEPTED` grant matching its term and DISCRIM. Rule owner: `bin/lib/concern-ledger/drift-tag.sh`.
+- `[glossary-drift `: a rescan of the current text that finds no drift of its term. Rule owner: `bin/lib/concern-ledger/drift-tag.sh`.
 - `[upstream-inconsistency `: the user's C or a course-correction record from `bin/review-loop-upstream decide` in the current return cycle. Rule owner: `bin/lib/concern-ledger/upstream-tag.sh`.
 
 ## Vocabulary
@@ -144,8 +144,7 @@ Treat a failed finalize as terminal: `bin/run-codex-review-loop` exits 7 in plac
 | `apply-accepts` / `max-id` | Apply pending user acceptances (every other read does this first) / print the highest `C<N>` number |
 | `render-concerns-log` | Rebuild the carrier and print its path; exit 3 = nothing to carry (benign), 5 = failure |
 | `reject --id C<N> --reason R` | Dismiss an untagged concern, reason into the carrier |
-| `accept --id C<N> --reason R` | Close a tagged concern; exit 4 without a grant or record, 2 when untagged |
-| `list-drift` | Print open tagged concerns as `DISCRIM<TAB>term`; no ledger = empty, exit 0; unreadable = exit 1 |
+| `accept --id C<N> --reason R` | Close a tagged concern; exit 4 without a clean rescan or record, 2 when untagged |
 | `stage --producer P --from-report F` | Parse one report into the round's delta |
 | `check-staged --round N` | Run before `reduce`; exit 1 prints `<producer>:<reason>` for each producer not completely staged |
 | `reduce --round N` | Bind, merge, and update the ledger from the deltas |

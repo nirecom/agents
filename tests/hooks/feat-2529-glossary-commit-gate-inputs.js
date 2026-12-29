@@ -4,7 +4,8 @@
 // #2529 T6-6, T7-6: a staged-blob swap and a glossary-only change both block
 // glossary-check-stale at the commit gate with the changed component named. Split from
 // feat-2529-glossary-commit-gate.js for the per-test cap; parts: ./feat-2529-glossary-commit-gate/.
-// Also: a current record with an ungranted finding blocks until the matching grant is recorded.
+// Also: a current record with an open finding blocks until the text is fixed or the spelling is
+// approved in the intent (#3314).
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 
 const fs = require("node:fs");
@@ -40,7 +41,7 @@ test("commit gate blocks a staged blob swap and a glossary-only change naming th
   noNewFailures(F.failureCount, () => guarded("commit gate inputs", inputs.run)));
 caseEnd();
 
-caseBegin("commit gate blocks a current record with an unresolved finding until the matching grant is recorded", "hooks/workflow-gate/commit-gate-steps.js");
-test("commit gate blocks a current record with an unresolved finding until the matching grant is recorded", () =>
+caseBegin("commit gate blocks a current record with an unresolved finding until the text is fixed or the intent approves the spelling", "hooks/workflow-gate/commit-gate-steps.js");
+test("commit gate blocks a current record with an unresolved finding until the text is fixed or the intent approves the spelling", () =>
   noNewFailures(F.failureCount, () => guarded("commit gate unresolved findings", unresolved.run)));
 caseEnd();

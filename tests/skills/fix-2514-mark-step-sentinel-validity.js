@@ -349,34 +349,6 @@ test("prototype-key-step-names-get-only-the-unknown-step-refusal", () => {
 });
 caseEnd();
 
-// #2962: the GLOSSARY_ACCEPTED pattern takes the batch discriminator (`term=* batch=definition-only`);
-// the existing shapes keep matching and an unknown discriminator name still does not.
-const GA = (body) => `echo "<<WORKFLOW_GLOSSARY_ACCEPTED: ${body} — user accepted the reworded definitions>>"`;
-const GLOSSARY_MATRIX = [
-  [true, "batch-definition-only", "term=* batch=definition-only", "*", " batch=definition-only"],
-  [true, "batch-with-cat", "term=* batch=definition-only cat=user", "*", " batch=definition-only cat=user"],
-  [true, "existing-step-form", "term=glossary drift step=review_security", "glossary drift", " step=review_security"],
-  [true, "existing-op-cat-form", "term=glossary drift op=redefine cat=user", "glossary drift", " op=redefine cat=user"],
-  [false, "unknown-discriminator", "term=* bulk=definition-only", null, null],
-  [false, "batch-upper-case-value", "term=* batch=DEFINITION", null, null],
-];
-
-caseBegin("glossary-accepted-pattern-takes-the-batch-discriminator", "hooks/lib/sentinel-patterns.js");
-test("glossary-accepted-pattern-takes-the-batch-discriminator", () => {
-  const SP = require(path.join(ROOT, "hooks", "lib", "sentinel-patterns.js"));
-  if (Array.isArray(SP.GLOSSARY_DISCRIMINATOR_NAMES)) {
-    assert.ok(SP.GLOSSARY_DISCRIMINATOR_NAMES.includes("batch"), "GLOSSARY_DISCRIMINATOR_NAMES lacks batch");
-  }
-  const wrong = [];
-  for (const [want, name, body, term, discs] of GLOSSARY_MATRIX) {
-    const m = SP.GLOSSARY_ACCEPTED_RE_DQ.exec(GA(body));
-    if (!!m !== want) { wrong.push(`${name}: want match=${want}, got ${!!m}`); continue; }
-    if (m && (m[1] !== term || m[2] !== discs)) wrong.push(`${name}: captured term=${m[1]} discriminators=${m[2]}`);
-  }
-  assert.deepStrictEqual(wrong, [], wrong.join("\n"));
-});
-caseEnd();
-
 caseBegin("run-tests-skip-stays-evidence-gated", "hooks/workflow-mark/mark-step-handler.js");
 test("run-tests-skip-stays-evidence-gated", () => {
   const X = fx();

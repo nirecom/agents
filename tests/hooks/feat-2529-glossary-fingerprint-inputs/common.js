@@ -1,8 +1,8 @@
 "use strict";
-// Shared steps of T7 (invariant I-FP): build a valid record + grant for one glossary step, change
-// exactly one input, then require (i) only that input's digest moved, (ii) evaluateGlossaryCheck says
-// glossary-check-stale naming only that component, (iii) the re-record drops the old grant —
-// except an artifact-only change, whose re-record carries it (#2770) — and (iv) granting passes.
+// Shared steps of T7 (invariant I-FP): record one glossary step with an open finding, change exactly
+// one input, then require (i) only that input's digest moved, (ii) evaluateGlossaryCheck says
+// glossary-check-stale naming only that component, and (iii) the re-record is current again and its
+// finding is still open (#3314: re-recording alone closes nothing). Regression cases for #3314.
 
 const F = require("../../lib/glossary-check-fixture");
 
@@ -41,35 +41,34 @@ function evaluate(m, ctx, extra) {
 }
 
 const passes = (v) => !!v && v.ok === true;
+// The record matches the inputs and its finding is open: staleness is judged first, so this code
+// means the record is current.
+const openFinding = (v) => !!v && v.ok === false && v.code === "glossary-findings-unresolved";
 
-// Records the step through the CLI, grants every finding, and checks the pair passes.
-function recordAndGrant(m, ctx, label) {
+// Records the step through the CLI and checks the record is current with its finding open.
+function recordOpen(m, ctx, label) {
   F.drift(ctx.sid, ctx.step, ctx.cwd || ctx.repo);
   const rec = F.recordOf(ctx.sid, ctx.step);
-  F.grantFindings(ctx.sid, ctx.step);
   const v = evaluate(m, ctx);
-  F.check(`${ctx.step} ${label}: recorded + granted record passes`, passes(v), JSON.stringify({ v, rec }));
+  F.check(`${ctx.step} ${label}: the record is current with an open finding`,
+    openFinding(v) && !!rec && Array.isArray(rec.findings) && rec.findings.length > 0, JSON.stringify({ v, rec }));
   return rec;
 }
 
-// A fresh glossary step whose artifact carries VARIANT (one spelling finding), recorded and granted.
+// A fresh glossary step whose artifact carries VARIANT (one spelling finding), recorded.
 function baseline(m, tag, step, opts) {
   const s = F.setupStep(tag, step, F.VARIANT, opts);
   const ctx = { sid: s.sid, repo: s.repo, step };
-  const rec = recordAndGrant(m, ctx, "baseline");
-  F.check(`${step} baseline: the record holds a finding to grant`,
-    !!rec && Array.isArray(rec.findings) && rec.findings.length > 0, JSON.stringify(rec));
+  recordOpen(m, ctx, "baseline");
   return ctx;
 }
 
 // One change of one input. `expect` is the component (or list) whose digest must move.
 // opts.stale === false (#2962): a glossary-only change that moves no finding and no matching field
-// (`Identifier` / `Short forms` / heading) of a recorded term — the record stays usable and the
-// re-record carries the grant, as an artifact-only change does.
+// (`Identifier` / `Short forms` / heading) of a recorded term does not stale the record.
 function cycle(m, ctx, label, expect, mutate, opts) {
   const want = [].concat(expect).sort();
   const name = `${ctx.step} ${label}`;
-  const stale = !(opts && opts.stale === false);
   const before = fp(m, ctx);
   mutate();
   const after = fp(m, ctx);
@@ -77,34 +76,16 @@ function cycle(m, ctx, label, expect, mutate, opts) {
   F.check(`${name}: only ${want.join("+")} moves`, !!moved && moved.join(",") === want.join(","),
     JSON.stringify({ moved, before: before.error, after: after.error }));
   const v = evaluate(m, ctx);
-  if (stale) {
+  if (opts && opts.stale === false) {
+    F.check(`${name}: the record is not stale (no finding or matching field moved)`, openFinding(v), JSON.stringify(v));
+  } else {
     F.check(`${name}: evaluateGlossaryCheck is glossary-check-stale naming only ${want.join("+")}`,
       !!v && v.ok === false && v.code === "glossary-check-stale" && named(v.detail).join(",") === want.join(","),
       JSON.stringify(v));
-  } else {
-    F.check(`${name}: evaluateGlossaryCheck does not stale the granted record (no finding or matching field moved)`,
-      passes(v), JSON.stringify(v));
   }
-  F.drift(ctx.sid, ctx.step, ctx.cwd || ctx.repo);
-  const rec = F.recordOf(ctx.sid, ctx.step);
-  if (want.join(",") === "artifact" || !stale) {
-    // #2770: an artifact-only change with the same variants carries the grant to the new fingerprint.
-    const moved = rec && (rec.grants || []).filter((g) => g.fingerprint === rec.fingerprint);
-    F.check(`${name}: the re-record carries the grant to the new fingerprint`,
-      !!rec && rec.fingerprint === after.fingerprint && moved.length > 0 && moved.length === rec.grants.length,
-      JSON.stringify(rec));
-    F.check(`${name}: the re-record with the carried grant passes`, passes(evaluate(m, ctx)), "not ok");
-    return;
-  }
-  const kept = rec && (rec.grants || []).filter((g) => g.fingerprint !== rec.fingerprint);
-  F.check(`${name}: the re-record is current and carries no grant of the old fingerprint`,
-    !!rec && rec.fingerprint === after.fingerprint && (rec.grants || []).length === 0 && kept.length === 0,
-    JSON.stringify(rec));
-  const u = evaluate(m, ctx);
-  F.check(`${name}: the ungranted re-record is glossary-findings-unresolved`,
-    !!u && u.ok === false && u.code === "glossary-findings-unresolved", JSON.stringify(u));
-  F.grantFindings(ctx.sid, ctx.step);
-  F.check(`${name}: granting the re-record passes`, passes(evaluate(m, ctx)), "not ok");
+  const rec = recordOpen(m, ctx, `${label}, re-recorded`);
+  F.check(`${name}: the re-record holds the new fingerprint`,
+    !!rec && after.ok && rec.fingerprint === after.fingerprint, JSON.stringify(rec));
 }
 
 // An input change that must not move the fingerprint nor stale the record.
@@ -114,7 +95,8 @@ function unchanged(m, ctx, label, mutate) {
   const after = fp(m, ctx);
   F.check(`${ctx.step} ${label}: the fingerprint does not move`,
     before.ok && after.ok && before.fingerprint === after.fingerprint, JSON.stringify({ before, after }));
-  F.check(`${ctx.step} ${label}: the record stays current`, passes(evaluate(m, ctx)), "not ok");
+  const v = evaluate(m, ctx);
+  F.check(`${ctx.step} ${label}: the record stays current`, openFinding(v), JSON.stringify(v));
 }
 
 // Wraps a part section so an entry file can run it alone; a no-op when scope.js/record.js are missing.
@@ -123,4 +105,4 @@ const withModules = (fn) => (...args) => {
   if (m) fn(m, ...args);
 };
 
-module.exports = { COMPONENTS, modules, withModules, named, fp, evaluate, passes, recordAndGrant, baseline, cycle, unchanged };
+module.exports = { COMPONENTS, modules, withModules, named, fp, evaluate, passes, openFinding, recordOpen, baseline, cycle, unchanged };

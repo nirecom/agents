@@ -42,22 +42,25 @@ function glossaryOnly(step) {
   F.check(`${label}: the reason names the glossary component`, /\bglossary\b/.test(text), reason);
   F.check(`${label}: the reason does not name the artifact component`, !/\bartifact\b/.test(text), reason);
   G.recordOk(`${label} re-record`, F.drift(s.sid, step, s.repo), 1);
-  F.check(`${label}: grant written for the new finding`, F.grantFindings(s.sid, step), "no record to grant");
-  G.passes(`${label}: after re-record and grant`, G.scan(s.sid, s.repo), step);
+  const open = G.blocks(`${label}: the new finding is recorded`, G.scan(s.sid, s.repo), step, "glossary-findings-unresolved", true);
+  F.check(`${label}: the reason names the new term`, open.includes(`(${F.DRIFTING_TERM})`), open);
+  F.stageFile(s.repo, F.TARGET[step], F.targetBody(step, F.TERM).replace("is checked", "runs"));
+  if (step === "review_tests") G.recordReviewScope(s.sid, s.repo);
+  G.recordOk(`${label} text fixed`, F.drift(s.sid, step, s.repo), 0);
+  G.passes(`${label}: after the text is fixed and recorded`, G.scan(s.sid, s.repo), step);
 }
 
-// #2909: with a granted finding, the glossary-only stale reason names the term whose grant lapses.
-function glossaryOnlyGranted(step) {
-  const label = `glossary input ${step} with a grant`;
-  const s = F.setupStep(`ginput-g-${step}`, step, F.VARIANT, { ownStatus: "complete" });
+// #2909: with an open finding, the glossary-only stale reason names the term whose matching fields moved.
+function glossaryOnlyOpenFinding(step) {
+  const label = `glossary input ${step} with an open finding`;
+  const s = F.setupStep(`ginput-f-${step}`, step, F.VARIANT, { ownStatus: "complete" });
   if (step === "review_tests") G.recordReviewScope(s.sid, s.repo);
   G.recordOk(label, F.drift(s.sid, step, s.repo), 1);
-  F.check(`${label}: grant written`, F.grantFindings(s.sid, step), "no record to grant");
-  G.passes(`${label}: record current and granted`, G.scan(s.sid, s.repo), step);
+  G.blocks(`${label}: record current`, G.scan(s.sid, s.repo), step, "glossary-findings-unresolved", true);
   F.touchGlossaryMatch(s.repo);
   const reason = G.blocks(`${label}: main glossary changed`, G.scan(s.sid, s.repo), step, "glossary-check-stale", true);
-  F.check(`${label}: the reason names the term whose grant lapses`,
-    reason.includes(`the grants for ${F.TERM} lapse`) && reason.includes(`term=${F.TERM} step=${step}`), reason);
+  F.check(`${label}: the reason names the changed input and the term`,
+    reason.includes(`changed: glossary; terms: ${F.TERM})`), reason);
   F.check(`${label}: the reason does not name the artifact component`, !/\bartifact\b/.test(componentText(reason)), reason);
 }
 
@@ -65,7 +68,7 @@ function run() {
   for (const step of F.RS_STEPS) {
     blobSwap(step);
     glossaryOnly(step);
-    glossaryOnlyGranted(step);
+    glossaryOnlyOpenFinding(step);
   }
 }
 

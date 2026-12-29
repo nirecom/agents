@@ -6,7 +6,6 @@
 
 const fs = require("fs");
 const crypto = require("crypto");
-const { normalizeTerm } = require("../../hooks/lib/glossary-term");
 const { parseIntentGlossary, checkIntentGlossary } = require("../../hooks/lib/intent-glossary");
 const { parseGlossaryPath } = require("./glossary-format/files");
 const { parseGlossaryFile, entryFields } = require("./glossary-format/entries");
@@ -93,7 +92,7 @@ function computeOperations(base, next) {
 }
 
 // The term is taken as written: computeOperations is case-sensitive, so `Alpha -> alpha` and
-// `alpha -> Alpha` are different operation sets and must not share a fingerprint (or a grant).
+// `alpha -> Alpha` are different operation sets and must not share a fingerprint.
 // The fields join only an op that changes them, so an op without a fields change keeps its fingerprint.
 function opsFingerprint(ops) {
   const lines = (ops || []).map((o) => {
@@ -104,9 +103,15 @@ function opsFingerprint(ops) {
   return crypto.createHash("sha256").update(lines.join("\n")).digest("hex");
 }
 
-function grantCovers(grants, op) {
-  const norm = normalizeTerm(op.term);
-  return (grants || []).some((g) => g && g.norm === norm && g.operation === op.operation && g.category === op.category);
+// dropIncomingOperations(ops, indexSets, mergeSets) -> the ops whose term ends up in the index
+// other than on the merge source: absent on both sides, or the same heading, Definition and fields,
+// means the merge brought the operation in.
+function dropIncomingOperations(ops, indexSets, mergeSets) {
+  const stateOf = (set, key) => (set.has(key) ? JSON.stringify([headingOf(set, key), set.get(key), fieldsOf(set, key)]) : null);
+  return (ops || []).filter((o) => {
+    const key = lower(o.term);
+    return stateOf(indexSets[o.category], key) !== stateOf(mergeSets[o.category], key);
+  });
 }
 
 // compareDefinition === false (#2969): the Definition was translated, so its text is not compared.
@@ -127,14 +132,13 @@ function reasonFor(op, rows, compareDefinition) {
   return "not-in-intent";
 }
 
-// matchOperations(ops, intentRows, grants, opts) -> { unmatched: [{ term, category, operation, reason }] }.
-// The caller checks the grant fingerprints first. opts.compareDefinition defaults to true.
-function matchOperations(ops, intentRows, grants, opts) {
+// matchOperations(ops, intentRows, opts) -> { unmatched: [{ term, category, operation, reason }] }.
+// opts.compareDefinition defaults to true.
+function matchOperations(ops, intentRows, opts) {
   const rows = intentRows || [];
   const compare = !(opts && opts.compareDefinition === false);
   const unmatched = [];
   for (const op of ops || []) {
-    if (grantCovers(grants, op)) continue;
     const reason = reasonFor(op, rows, compare);
     if (reason) unmatched.push({ term: op.term, category: op.category, operation: op.operation, reason });
   }
@@ -190,19 +194,9 @@ function resolveProvenanceSession(argSid) {
   return { sid, source: sid === argSid ? "explicit" : "env" };
 }
 
-function approvalOf(sid) {
-  try {
-    const { readState } = require("../../hooks/workflow-state/state-io");
-    const { readPlanApproval } = require("../../hooks/workflow-state/completion-approval");
-    return readPlanApproval(readState(sid), "clarify_intent");
-  } catch (_) {
-    return null;
-  }
-}
-
 // loadIntentGlossary(sid) -> { ok: true, rows, approvalSha } | { ok: false, case, reason, detail }.
 // One read of <first_session_id>-intent.md (#2748); the approval sha and the parse come from the
-// same bytes. The approval record is the current session's, bound to first_session_id.
+// same bytes.
 function loadIntentGlossary(sid) {
   const fail = (c, reason, detail) => ({ ok: false, case: c, reason, detail: detail || null });
   let buf;
@@ -214,25 +208,19 @@ function loadIntentGlossary(sid) {
   } catch (e) {
     return fail("A", "intent-missing", e && e.code ? e.code : String(e && e.message));
   }
-  const rec = approvalOf(sid);
-  if (!rec || rec.source !== "confirm-sentinel" || typeof rec.artifact_sha256 !== "string" ||
-    rec.artifact_sha256 === "" || rec.artifact_session_id !== firstSid) {
-    return fail("P", "intent-unapproved");
-  }
-  const { shaOfArtifactBuffer } = require("../../hooks/workflow-state/completion-approval");
-  const sha = shaOfArtifactBuffer(Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf), "utf8"), "clarify_intent");
-  if (sha !== rec.artifact_sha256) return fail("P", "intent-modified");
+  const approval = require("../../hooks/workflow-state/glossary-check/intent-approval").intentApprovalOf(sid, firstSid, buf);
+  if (!approval.ok) return fail("P", approval.reason);
   const text = Buffer.isBuffer(buf) ? buf.toString("utf8") : String(buf);
   const violations = checkIntentGlossary(text);
   const parsed = parseIntentGlossary(text);
   if (parsed.glossaryLines.length === 0 || violations.length > 0) {
     return fail("C", "intent-unreadable", violations.map((v) => `${v.lineNumber}: ${v.reason}`));
   }
-  return { ok: true, rows: parsed.rows, approvalSha: sha };
+  return { ok: true, rows: parsed.rows, approvalSha: approval.sha };
 }
 
 module.exports = {
-  normalizeDefinition, readTermSets, computeOperations, opsFingerprint, matchOperations,
+  normalizeDefinition, readTermSets, computeOperations, dropIncomingOperations, opsFingerprint, matchOperations,
   checkIntentRows, resolveProvenanceSession, loadIntentGlossary,
 };
 

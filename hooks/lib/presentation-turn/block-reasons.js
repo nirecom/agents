@@ -4,6 +4,7 @@
 
 const path = require("path");
 const SP = require("../sentinel-patterns");
+const RF = require("./reapproval-follow-up");
 const { rowFor, stepForSuffix } = require("../../workflow-state/plan-step-table");
 
 // The table's next skill for a plan artifact name; detail may also branch straight to BRANCHING_COMPLETE.
@@ -45,6 +46,13 @@ function planRelintReason(sid, stage) {
 }
 
 function layer2Reason(sid, content, entries) {
+  const reapproval = RF.isReapproval(sid);
+  const operations = reapproval ? RF.operationsAfterApproval(entries, (id) => resultIsError(entries, id)) : null;
+  if (operations) {
+    const relint = planRelintReason(sid, "intent");
+    const reason = relint ? relint.reason : RF.followUpReason(sid, operations);
+    if (reason) return reason;
+  }
   let confirmIdx = -1;
   let stage = null;
   for (let i = 0; i < content.length; i++) {
@@ -54,6 +62,7 @@ function layer2Reason(sid, content, entries) {
     if (typeof c !== "string") continue;
     stage = SP.CONFIRM_INTENT_RE_DQ.test(c) ? "intent" : SP.CONFIRM_OUTLINE_RE_DQ.test(c) ? "outline"
       : SP.CONFIRM_DETAIL_RE_DQ.test(c) ? "detail" : null;
+    if (stage === "intent" && reapproval) stage = null;
     if (stage) { confirmIdx = i; break; }
   }
   if (confirmIdx === -1) return null;

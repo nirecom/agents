@@ -143,3 +143,22 @@ caseEnd();
 caseBegin("#2969 prototype-named keys in the translation file are refused unless a row holds the term", "bin/glossary-promote");
 test("#2969 prototype-named keys in the translation file are refused unless a row holds the term", () => noNewFailures(fails, translated.hostileKeys));
 caseEnd();
+
+// #3314: rows already applied by hand (part: feat-2529-glossary-promote-atomic/already-applied.js).
+const applied = require("./feat-2529-glossary-promote-atomic/already-applied");
+
+caseBegin("#3314 an add already applied by hand is skipped and sent to the provenance check", "bin/glossary-promote");
+test("#3314 an add already applied by hand is skipped and sent to the provenance check", () => noNewFailures(fails, applied.addApplied));
+caseEnd();
+
+caseBegin("#3314 a skipped add with another Definition is caught by the provenance check", "bin/glossary-promote");
+test("#3314 a skipped add with another Definition is caught by the provenance check", () => noNewFailures(fails, applied.addWithAnotherDefinition));
+caseEnd();
+
+caseBegin("#3314 a redefine or delete already applied by hand is sent to the provenance check", "bin/glossary-promote");
+test("#3314 a redefine or delete already applied by hand is sent to the provenance check", () => noNewFailures(fails, applied.redefineAndDeleteApplied));
+caseEnd();
+
+caseBegin("#3314 applied and pending rows mixed: the rest is applied by hand", "bin/glossary-promote");
+test("#3314 applied and pending rows mixed: the rest is applied by hand", () => noNewFailures(fails, applied.appliedAndPendingMixed));
+caseEnd();

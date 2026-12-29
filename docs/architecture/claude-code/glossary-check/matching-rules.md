@@ -111,7 +111,7 @@ a V3 intent glossary row), each reported under its owning term. The gate admits 
 only when its raw key equals the term's.
 
 The matching fields of an entry are its heading, `Identifier` and `Short forms`; a change to them
-concerns the entry's findings and grants, while a Definition or Related change does not (#2962).
+concerns the entry's findings, while a Definition or Related change does not (#2962).
 `termFieldsOf` (`glossary-check/scope/sources.js`) hashes those fields per norm into the record's `term_fields`.
 
 A declared spelling removes only its exact occurrences. A naming-convention variant (snake case, all
@@ -126,7 +126,7 @@ Terms that share a separator-stripped form (`workflow`, `work flow`) are all can
 
 ## Known false positives
 
-Resolve these through the accept path, or by putting the spelling in backticks:
+Resolve these by rewording the text, or by putting the spelling in backticks:
 
 - A proper noun that capitalizes a term mid-sentence (`AWS Step Functions`), or put it in backticks.
 - Ordinary English that spells out an identifier term's words in order, such as the words foo, bars and dir against `FOO_BARS_DIR`.

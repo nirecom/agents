@@ -36,13 +36,18 @@ function rows(m, steps = F.GLOSSARY_STEPS) {
     const ctx = C.baseline(m, `t73-${step}`, step);
     const want = step === "clarify_intent" ? ["artifact", "intent_rows"] : "intent_rows";
     let cur = [BASE_ROW];
+    // #3314: a later step reads the rows only from an approved intent, so each edit is re-approved.
+    const writeIntent = (goal) => {
+      F.writePlan(ctx.sid, "intent", intentBody(step, cur, goal));
+      if (step !== "clarify_intent") F.appendRaw(ctx.sid, [F.approvalEvent(ctx.sid, "clarify_intent")]);
+    };
     for (const [label, next] of rowMutations()) {
       C.cycle(m, ctx, `intent ## Glossary: ${label}`, want, () => {
         cur = next(cur);
-        F.writePlan(ctx.sid, "intent", intentBody(step, cur));
+        writeIntent();
       });
     }
-    const outside = () => F.writePlan(ctx.sid, "intent", intentBody(step, cur, `Each ${F.VARIANT} goal is reworded.`));
+    const outside = () => writeIntent(`Each ${F.VARIANT} goal is reworded.`);
     if (step === "clarify_intent") C.cycle(m, ctx, "an intent edit outside ## Glossary", "artifact", outside);
     else C.unchanged(m, ctx, "an intent edit outside ## Glossary", outside);
   }

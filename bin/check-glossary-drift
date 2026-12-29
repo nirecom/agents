@@ -2,17 +2,16 @@
 "use strict";
 // bin/check-glossary-drift — the deterministic spelling-drift check of one glossary step (#2529 S3).
 // Usage: check-glossary-drift --session <sid> --step <clarify_intent|outline|detail|review_tests|review_security|review_docs> [--record]
-// Exit: 0 no unresolved finding; 1 unresolved findings; 2 usage error, unreadable artifact or
-// fingerprint unavailable. --record writes the step's glossary_check record (findings, the
-// grants bound to the current fingerprint, every ledger grant).
+// Exit: 0 no unresolved finding; 1 unresolved findings, or an intent Glossary section that is not the
+// version approved with CONFIRM_INTENT; 2 usage error, unreadable artifact or fingerprint unavailable.
+// --record writes the step's glossary_check record (findings).
 
 const path = require("path");
 const ROOT = path.join(__dirname, "..");
 const { GLOSSARY_STEPS, loadStepInputs, fingerprintOf } = require(path.join(ROOT, "hooks/workflow-state/glossary-check/scope"));
-const { RECORD_KEY, checkRecordEvents } = require(path.join(ROOT, "hooks/workflow-state/glossary-check/record"));
-const { carryReportOf, causeText, reacceptText } = require(path.join(ROOT, "hooks/workflow-state/glossary-check/grant-carry"));
+const { recoveryFor, checkRecordEvents } = require(path.join(ROOT, "hooks/workflow-state/glossary-check/record"));
+const { INTENT_UNAPPROVED_CODE, reapprovalText } = require(path.join(ROOT, "hooks/workflow-state/glossary-check/intent-approval"));
 const { scanStageInputs } = require(path.join(ROOT, "bin/lib/glossary-drift"));
-const { unsafeTermChars, describeTermChars } = require(path.join(ROOT, "hooks/lib/glossary-term"));
 
 const USAGE = "usage: check-glossary-drift --session <sid> --step <" + GLOSSARY_STEPS.join("|") + "> [--record]";
 
@@ -45,11 +44,6 @@ function fail(code, message) {
   process.exit(code);
 }
 
-const recordIn = (projection, step) => {
-  const entry = projection && projection.steps && projection.steps[step];
-  return (entry && entry[RECORD_KEY]) || null;
-};
-
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.error) fail(2, `${args.error}\n${USAGE}`);
@@ -58,6 +52,9 @@ function main() {
   const { step, session: sid } = args;
 
   const loaded = loadStepInputs(sid, step, {});
+  if (loaded.error === INTENT_UNAPPROVED_CODE) {
+    fail(1, `${INTENT_UNAPPROVED_CODE} — ${recoveryFor(sid, step, INTENT_UNAPPROVED_CODE, { cause: loaded.detail })}`);
+  }
   if (!loaded.ok) fail(2, `cannot read the ${step} inputs (${loaded.error}${loaded.detail ? `: ${loaded.detail}` : ""})`);
   const mi = loaded.artifact && loaded.artifact.mergeIncoming;
   if (mi && mi.state === "merging" && mi.excluded > 0) {
@@ -69,46 +66,24 @@ function main() {
   if (!fp.ok) fail(2, `fingerprint unavailable (${fp.error})`);
   const findings = scanStageInputs(loaded);
 
-  let value;
-  let prev = null;
   if (args.record) {
     try {
-      ws.appendEvents(sid, (events, current) => {
-        prev = recordIn(current, step);
-        const evs = checkRecordEvents(prev, step, fp, findings, undefined, events);
-        value = evs[0].value;
-        return evs;
-      });
+      ws.appendEvents(sid, () => checkRecordEvents(null, step, fp, findings));
     } catch (e) {
       fail(2, `failed to write the glossary_check record — ${e && e.message ? e.message : e}`);
     }
-  } else {
-    const state = ws.readState(sid);
-    prev = recordIn(state, step);
-    value = checkRecordEvents(prev, step, fp, findings, undefined, state && state.events)[0].value;
   }
 
-  const report = carryReportOf(prev, value);
-  if (report.carried.length > 0) {
-    process.stdout.write(`check-glossary-drift: carried ${report.carried.length} grant(s) (changed: ${report.changed.join(", ")}): ${report.carried.join(", ")}\n`);
-  }
-  for (const e of report.expired) {
-    process.stdout.write(`  EXPIRED: grant for "${e.term}" — ${causeText(e)}; ${reacceptText(e.term, step, "cli")}\n`);
-  }
-
-  const granted = new Set(value.grants.map((g) => g.norm));
-  const open = findings.filter((f) => !granted.has(f.norm));
-  for (const f of open) {
+  for (const f of findings) {
     process.stdout.write(`  DRIFT: ${step} "${f.variant}" -> "${f.term}" at ${f.path}:${f.line}\n`);
-    const unsafe = unsafeTermChars(f.term);
-    if (unsafe.length > 0) {
-      process.stdout.write(`    accept: the term has a forbidden character (${describeTermChars(unsafe)}), so it cannot be accepted with GLOSSARY_ACCEPTED — fix the heading or record it in the intent glossary\n`);
-    } else {
-      process.stdout.write(`    accept: echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=${f.term} step=${step} — <reason>>>"\n`);
-    }
   }
-  if (args.record) process.stdout.write(`check-glossary-drift: recorded glossary_check for ${step} (${open.length} open)\n`);
-  process.exit(open.length > 0 ? 1 : 0);
+  if (findings.length > 0) {
+    const rerun = `check-glossary-drift --session ${sid} --step ${step} --record`;
+    process.stdout.write(`  FIX: write the registered spelling in the text; when the term itself changes, ${reapprovalText(sid, rerun)}; ` +
+      "when the finding is a false detection, reword the text.\n");
+  }
+  if (args.record) process.stdout.write(`check-glossary-drift: recorded glossary_check for ${step} (${findings.length} open)\n`);
+  process.exit(findings.length > 0 ? 1 : 0);
 }
 
 main();

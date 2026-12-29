@@ -1,13 +1,12 @@
 "use strict";
-// Tests: hooks/workflow-state/glossary-check/scope/artifact.js, bin/check-glossary-drift, hooks/workflow-mark/glossary-accept-handler.js, hooks/workflow-gate/glossary-record-checker.js
+// Tests: hooks/workflow-state/glossary-check/scope/artifact.js, bin/check-glossary-drift, hooks/workflow-gate/glossary-record-checker.js
 // Tags: TL2, hooks, glossary, glossary-check, merge, fingerprint, commit-gate, scope:issue-specific
-// #2761 C group: during a merge, --record, stepFingerprint, the GLOSSARY_ACCEPTED grant, the
-// commit gate and the completion boundary all see the same narrowed artifact, so their
-// fingerprints agree; an undecidable merge state agrees too (every staged path on both sides).
+// #2761 C group: during a merge, --record, stepFingerprint, the commit gate and the completion
+// boundary all see the same narrowed artifact, so their fingerprints agree; an undecidable merge
+// state agrees too (every staged path on both sides). All regression cases for #3314.
 // TL3 gap (what this test does NOT catch):
 // - the real commit gate hook firing on a merge commit issued by a claude session.
-// Fixtures: tests/lib/glossary-check-fixture.js, tests/bin/feat-2529-glossary-drift/fixture.js,
-// tests/hooks/feat-2529-glossary-commit-gate/gate.js, ./feat-2761-glossary-merge/fixture.js.
+// Fixtures: tests/lib/glossary-check-fixture.js, tests/hooks/feat-2529-glossary-commit-gate/gate.js, ./feat-2761-glossary-merge/fixture.js.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { noNewFailures } = require("../lib/case-verdict");
 
@@ -23,12 +22,12 @@ delete process.env.CLAUDE_CODE_SESSION_ID;
 process.chdir(os.tmpdir());
 
 const F = require("../lib/glossary-check-fixture");
-const D = require("../bin/feat-2529-glossary-drift/fixture");
 const G = require("./feat-2529-glossary-commit-gate/gate");
 const M = require("./feat-2761-glossary-merge/fixture");
 const { stepFingerprint } = require(path.join(F.ROOT, "hooks/workflow-state/glossary-check/scope"));
 
 const WORD = F.VARIANT;
+const FIXED = `# Fixed\n\nEach ${F.TERM} is checked.\n`;
 after(() => {
   restoreIsolation();
   F.finish();
@@ -85,8 +84,9 @@ test("C2: commit gate judges the narrowed steps", verdict("C2", () => {
   G.blocks("C2 review_docs record with the resolved file's finding", after, "review_docs", "glossary-findings-unresolved", "review_docs");
   G.passes("C2 review_security without a record (empty after subtraction)", after, "review_security");
   G.passes("C2 review_tests without a record (empty after subtraction)", after, "review_tests");
-  F.check("C2 matching grant written", F.grantFindings(s.sid, "review_docs"), "no record to grant");
-  G.passes("C2 review_docs after the grant", G.scan(s.sid, s.repo), "review_docs");
+  M.apply(s.repo, { "docs/shared.md": FIXED });
+  G.recordOk("C2 review_docs after the fix", F.drift(s.sid, "review_docs", s.repo), 0);
+  G.passes("C2 review_docs after the fixed file is recorded", G.scan(s.sid, s.repo), "review_docs");
 }));
 caseEnd();
 
@@ -107,28 +107,6 @@ test("C3: completion boundary still asks for a record of an empty narrowed step"
 }));
 caseEnd();
 
-caseBegin("GLOSSARY_ACCEPTED grant binds to the narrowed fingerprint", "hooks/workflow-mark/glossary-accept-handler.js");
-test("C4: GLOSSARY_ACCEPTED grant binds to the narrowed fingerprint", verdict("C4", () => {
-  const variant = D.TERM.replace(/ /g, "-");
-  const repo = D.mkRepo("c4");
-  M.standardMerge(repo, variant);
-  const sid = D.newSid("c4");
-  D.writeIntent(sid);
-  D.seedAt(sid, "review_docs", repo);
-  const r = D.drift(sid, "review_docs", repo, true);
-  const rec = D.recordOf(sid, "review_docs");
-  F.check("C4 precondition: --record wrote a review_docs record with a finding", D.reached(r) && !!rec && rec.findings.length > 0, `exit=${r.code} ${r.all}`);
-  fpAgrees("C4 record", sid, "review_docs", repo, rec);
-  const m = D.mark(sid, D.accepted(D.TERM, "step=review_docs", "user accepted this spelling"), repo);
-  const grants = (D.recordOf(sid, "review_docs") || {}).grants || [];
-  F.check("C4 the grant's fingerprint is the record's fingerprint",
-    grants.length === 1 && !!rec && grants[0].fingerprint === rec.fingerprint, `${JSON.stringify(grants)} ${m.all}`);
-  fpAgrees("C4 grant", sid, "review_docs", repo, { fingerprint: grants[0] && grants[0].fingerprint });
-  D.appendRaw(sid, [D.statusEvent("review_docs", "complete")]);
-  G.passes("C4 commit gate after the grant", G.scan(sid, repo), "review_docs");
-}));
-caseEnd();
-
 caseBegin("undecidable merge state agrees between record and gate", "hooks/workflow-gate/glossary-record-checker.js");
 test("C5: undecidable merge state agrees between record and gate", verdict("C5", () => {
   const repo = F.mkRepo("c5");
@@ -142,15 +120,16 @@ test("C5: undecidable merge state agrees between record and gate", verdict("C5",
     !!rec && rec.findings.some((f) => /docs\/main-only\.md/.test(String(f.where || f.path || ""))), JSON.stringify(rec && rec.findings));
   const gate = G.scan(sid, repo);
   F.check("C5 the gate does not call the record stale", !/glossary-check-stale/.test(G.reasonOf(gate, "review_docs")), G.reasonOf(gate, "review_docs"));
-  F.check("C5 matching grant written", F.grantFindings(sid, "review_docs"), "no record to grant");
-  G.passes("C5 review_docs after the grant", G.scan(sid, repo), "review_docs");
+  M.apply(repo, { "docs/shared.md": FIXED, "docs/main-only.md": FIXED });
+  G.recordOk("C5 review_docs after the fix", F.drift(sid, "review_docs", repo), 0);
+  G.passes("C5 review_docs after the fixed files are recorded", G.scan(sid, repo), "review_docs");
 }));
 caseEnd();
 
-// #2909 scenario 1: a merge moves the artifact and a pulled rule module moves the rules digest
-// together; with the same variants the re-record keeps the grant and the step passes.
-caseBegin("merge moving artifact and rules together keeps the grant on re-record", "bin/check-glossary-drift");
-test("C6: merge moving artifact and rules together keeps the grant on re-record", verdict("C6", () => {
+// A merge moves the artifact and a pulled rule module moves the rules digest together: the record
+// is stale, and its re-record is current again with the finding still open.
+caseBegin("merge moving artifact and rules together stales the record until the re-record", "bin/check-glossary-drift");
+test("C6: merge moving artifact and rules together stales the record until the re-record", verdict("C6", () => {
   const rules = require("./feat-2529-glossary-fingerprint-inputs/rules");
   const R = require(path.join(F.ROOT, "hooks/workflow-state/glossary-check/record"));
   const { loadStepInputs } = require(path.join(F.ROOT, "hooks/workflow-state/glossary-check/scope"));
@@ -159,8 +138,8 @@ test("C6: merge moving artifact and rules together keeps the grant on re-record"
   M.standardMerge(repo, WORD);
   const sid = F.seedSession("c6", "review_docs", { cwd: repo });
   F.drift(sid, "review_docs", repo);
-  F.check("C6 precondition: a review_docs record with a finding is granted", F.grantFindings(sid, "review_docs"), "no record to grant");
   const rec = F.recordOf(sid, "review_docs");
+  F.check("C6 precondition: a review_docs record with a finding", !!rec && rec.findings.length > 0, JSON.stringify(rec));
   M.apply(repo, { "docs/shared.md": `# Shared (resolved)\n\nPlain text, edited after the merge.\n\nEach ${WORD} is checked.\n` });
   const c = rules.copies("c6");
   if (!c) return;
@@ -169,12 +148,13 @@ test("C6: merge moving artifact and rules together keeps the grant on re-record"
   const now = stepFingerprint(sid, "review_docs", opts);
   F.check("C6 artifact and rules both moved", now.ok && !!rec && now.inputs.artifact !== rec.inputs.artifact &&
     now.inputs.rules !== rec.inputs.rules && now.inputs.glossary === rec.inputs.glossary, JSON.stringify({ now, rec }));
+  const before = R.evaluateGlossaryCheck(sid, "review_docs", F.readState(sid), opts);
+  F.check("C6 the old record is stale", !!before && before.code === "glossary-check-stale", JSON.stringify(before));
   const findings = scanStageInputs(loadStepInputs(sid, "review_docs", opts));
   const value = R.checkRecordEvents(rec, "review_docs", now, findings)[0].value;
-  F.check("C6 the re-record keeps the grant on the new fingerprint",
-    (value.grants || []).length > 0 && value.grants.every((g) => g.fingerprint === now.fingerprint), JSON.stringify(value));
   F.appendRaw(sid, [F.annotationEvent("review_docs", "glossary_check", value)]);
   const v = R.evaluateGlossaryCheck(sid, "review_docs", F.readState(sid), opts);
-  F.check("C6 evaluateGlossaryCheck passes under the same rule modules", !!v && v.ok === true, JSON.stringify(v));
+  F.check("C6 the re-record is current under the same rule modules, its finding open",
+    !!v && v.ok === false && v.code === "glossary-findings-unresolved", JSON.stringify(v));
 }));
 caseEnd();

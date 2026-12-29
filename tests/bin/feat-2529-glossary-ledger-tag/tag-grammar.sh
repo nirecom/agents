@@ -21,15 +21,16 @@ empty term;[glossary-drift term=] tagged but termless;0;
 term not first;[glossary-drift cat=user term=foo] tagged but termless;0;
 TABLE
 
-# End to end: "term not first" is tagged, so reject refuses, and termless, so a
-# grant for "foo" opens nothing.
-fmt=outline-plan; sid="$(lt_sid tg "$fmt")"; led="$(lt_ledger "$sid" "$fmt")"
-tx="[glossary-drift cat=user term=foo] tagged but termless"
-printf '#concern-ledger-v2|%s|%s|cycle=1\n' "$fmt" "$sid" > "$led"; lt_row "$led" C1 HIGH open "$tx"
-lt_seed_grants "$sid" outline "$(lt_gj foo "$(lt cl_discrim "$tx")")"
-before="$(lt_snap "$sid" "$fmt")"
-lt_accept "$sid" "$fmt" C1
-lt_eq "termless tag with a grant for foo: accept refuses (4)" 4 "$LT_RC"
-lt_reject "$sid" "$fmt" C1
-lt_eq "termless tag: reject refuses (4)" 4 "$LT_RC"
-lt_eq "termless tag refusals write nothing" "$before" "$(lt_snap "$sid" "$fmt")"
+# End to end: "no term" and "term not first" are tagged, so reject refuses, and termless, so accept
+# refuses too, even on a session whose text has no drift at all.
+fmt=outline-plan
+for tx in "the overview drifts [glossary-drift ] in the summary" "[glossary-drift cat=user term=foo] tagged but termless"; do
+  sid="$(lt_sid "tg${#tx}" "$fmt")"; led="$(lt_ledger "$sid" "$fmt")"; lt_session "$sid" "$fmt"
+  printf '#concern-ledger-v2|%s|%s|cycle=1\n' "$fmt" "$sid" > "$led"; lt_row "$led" C1 HIGH open "$tx"
+  before="$(lt_snap "$sid" "$fmt")"
+  lt_accept "$sid" "$fmt" C1
+  lt_eq "termless tag on a clean text: accept refuses (4): $tx" 4 "$LT_RC"
+  lt_reject "$sid" "$fmt" C1
+  lt_eq "termless tag: reject refuses (4): $tx" 4 "$LT_RC"
+  lt_eq "termless tag refusals write nothing: $tx" "$before" "$(lt_snap "$sid" "$fmt")"
+done

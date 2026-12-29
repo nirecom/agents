@@ -84,8 +84,6 @@ xfail	local	tests/bin/feat-2490-next-step-value-line-matrix.sh	seven-gates-on-of
 xfail	local	tests/bin/feat-2512-isolation-guard.sh	i10-staged-skips-scan	pinned	baseline	-	g-e7eb40e7dd67	0	-
 xfail	local	tests/bin/feat-2512-isolation-guard.sh	i9-residual-token	pinned	baseline	-	g-e7eb40e7dd67	0	-
 xfail	local	tests/bin/feat-2512-isolation-guard.sh	staged-reads-index	pinned	baseline	-	g-e7eb40e7dd67	0	-
-xfail	local	tests/bin/feat-2529-glossary-old-paths.js	t1-2-readers-find-moved-files	pinned	baseline	-	-	0	-
-xfail	local	tests/bin/feat-2529-glossary-promote.js	t3-5-layer-0-approval-pin-and-accepted	pinned	baseline	-	-	0	-
 xfail	local	tests/bin/feature-1117-wip-early-claim.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-1139-next-step-reset-write-tests.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-1226-env-os-filter.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
@@ -252,7 +250,6 @@ xfail	local	tests/hooks/enforce-clearance-token-write.sh	(file)	pinned	baseline	
 xfail	local	tests/hooks/enforce-protected-marker-write.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feat-2218-session-upstream-search.sh	list-injected-title-stays-inert-data	pinned	baseline	-	g-da7eec9560ea	0	-
 xfail	local	tests/hooks/feat-2511-session-relocation.sh	m11-sc9-after-sc8	pinned	baseline	-	-	0	-
-xfail	local	tests/hooks/feat-2761-glossary-merge-consistency.js	C4: GLOSSARY_ACCEPTED grant binds to the narrowed fingerprint	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feat-progress-nudge-uncreatable.js	fresh-session-recovers-after-obstacle-removed	pinned	baseline	-	-	0	-
 xfail	local	tests/hooks/feature-1027-stop-l2-findings-display.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/hooks/feature-1067-supervisor-alert-audit-emit.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-

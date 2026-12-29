@@ -42,4 +42,4 @@ Add no heading other than the H1 and the `### <term>` entries.
 
 ## Enforcement
 
-Gates, records, and the `WORKFLOW_GLOSSARY_ACCEPTED` grant: `docs/architecture/claude-code/glossary-check.md`.
+Gates, records, and the re-approval of the intent glossary: `docs/architecture/claude-code/glossary-check.md`.

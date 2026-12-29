@@ -10,7 +10,18 @@ combined glossary is owned by [combined-glossary.md](../../../skills/_shared/com
 | deterministic drift | does a step's artifact spell a glossary term with a variant the [matching rules](#matching-rules) count as drift? | `bin/check-glossary-drift`, `bin/lib/glossary-drift.js` |
 | tagged concern | did a reviewer raise a glossary-drift concern that is still open? | `bin/lib/concern-ledger/drift-tag.sh` |
 
-The user lifts any of the three, term by term, with one sentinel: `WORKFLOW_GLOSSARY_ACCEPTED`.
+No sentinel lifts a check (#3314). A stop is cleared by fixing the text, or by changing the approved intent glossary.
+
+## Re-approval of the intent glossary
+
+The approved intent glossary is the one place that records which terms change, so the way out of every
+check goes back to it. An acceptance stored beside it would be a second record of the same decision,
+bound to a fingerprint and lost with every unrelated edit.
+
+A changed Glossary section counts only after a new `CONFIRM_INTENT`; `glossary-check/intent-approval.js` owns
+both that judgment and the one recovery text that every check prints. The Stop hook then asks the
+session to resume the step that stopped, not to start the outline again
+(`hooks/lib/presentation-turn/reapproval-follow-up.js`).
 
 ## Steps
 
@@ -83,14 +94,12 @@ A changed matcher therefore stales every record, exactly as a changed artifact o
 spelling variants only — intent Accepted Tradeoff "the deterministic drift check covers spelling variants only".
 Which variants count is set by the [matching rules](#matching-rules).
 A term an intent row deletes is no longer canonical, so its variants are not checked, even while the worktree's glossary file still lists it; a delete paired with an add of the same term (a category move) keeps it. A delete row matches its own spelling only (case-insensitive, not singularized), so deleting `workflows` keeps a distinct `workflow`.
-Meaning drift stays with the reviewers. It reads the current intent.md, not the approved version.
+Meaning drift stays with the reviewers. The `clarify_intent` step reads its own rows as they are, since it runs before the approval;
+every later step counts intent rows only when the approved version holds them (#3314).
 
-Exit codes: `0` no open finding, `1` open findings, `2` usage error, unreadable inputs, or fingerprint
-unavailable. Each open finding prints
-
-`  DRIFT: <step> "<variant>" -> "<term>" at <file>:<line>`
-
-followed by a narrow accept example (`term=<term> step=<step>`).
+Exit codes: `0` no open finding, `1` open findings or unapproved intent rows, `2` usage error, unreadable inputs, or
+fingerprint unavailable. Each open finding prints `  DRIFT: <step> "<variant>" -> "<term>" at <file>:<line>`,
+and one `FIX:` line gives the ways out: fix the text, or re-approve the intent glossary.
 The former flag name and its plan artifact name values stay accepted as a deprecated alias that warns
 on stderr, until its temporary migration under `hooks/lib/temporary-migrations/` is removed.
 
@@ -116,28 +125,6 @@ filter still applies. The artifact digest stays over the staged pairs. The `clar
 and `detail` steps scan their whole range, apart from the [title lines](#steps): a plan file has no
 HEAD to diff against.
 
-### Grant carry-over
-
-A re-record keeps the grants of the new fingerprint. A check record also moves a grant of the previous
-one to the new one (#2770, #2909, #2962, #3169) when every current variant of the granted norm is one
-the user approved and either every changed input is in the role set (`CARRY_ROLES` in
-`glossary-check/grant-carry.js`: artifact and rules) or the glossary changed, alone or with the
-artifact, and the norm's `term_fields` sha is unchanged. So a main merge, a rule module update or a
-Definition / Related edit keeps the grant. The approved set is the grant's own `variants`, written
-when the user accepts, so a record without findings in between does not lose the approval. Otherwise
-the grant lapses: cause `fields` (the norm's heading, `Identifier` or `Short forms` changed, or the
-previous record was written before #2962 and has no `term_fields`), `variants` (a variant outside the
-approved set), or `inputs` (any other changed input, such as an intent row, alone or in a mix). The
-provenance record uses the role set ops, rules and definition_match and compares the granted norm's
-unmatched entries (see [`glossary_provenance` record](#glossary_provenance-record) for the key), so a
-spelling or reason change, or a definition change under a definition-keyed entry, lapses its grant.
-A lapsed grant is kept in `expired_grants` (`{norm, term, cause, changed, fingerprint}`, provenance adds
-operation and category) while its finding stays open, and the record output names it: a `carried`
-line, an `EXPIRED` line per lapsed term with its cause and the re-accept command, and a
-`(the grant lapsed: …)` note on the provenance BLOCK line.
-The carry-over is decided at record time, so an unrelated edit stales the record at most once and the
-agent's re-record clears it without a new `WORKFLOW_GLOSSARY_ACCEPTED`.
-
 ### `glossary_check` record
 
 `--record` writes a step annotation on its step (provenance `observed`, origin
@@ -147,16 +134,13 @@ agent's re-record clears it without a new `WORKFLOW_GLOSSARY_ACCEPTED`.
 { "v": 1, "step": "review_docs", "fingerprint": "<sha256>",
   "inputs": { "artifact": "…", "glossary": "…", "intent_rows": "…", "rules": "…" },
   "findings": [ { "source": "deterministic", "class": "spelling", "term": "…", "norm": "…", "variant": "…", "where": "…" } ],
-  "grants": [ { "norm": "…", "fingerprint": "<sha256>", "reason": "…", "variants": ["…"] } ],
-  "ledger_grants": [ { "norm": "…", "discrim": "…", "reason": "…" } ], "term_fields": { "<norm>": "<sha256>" },
-  "expired_grants": [ { "norm": "…", "term": "…", "cause": "inputs", "changed": ["glossary"], "fingerprint": "<sha256>" } ] }
+  "term_fields": { "<norm>": "<sha256>" } }
 ```
 
-On re-record `grants` with the new fingerprint carry over, plus those the [grant carry-over](#grant-carry-over) rule moves; `ledger_grants` always carry over.
-`term_fields` maps each norm of the findings and grants to the sha of its entry's matching fields
+A re-record replaces the whole value, so nothing in an older record can settle a finding: the grant fields that
+records written before #3314 still hold are never read.
+`term_fields` maps each norm of the findings to the sha of its entry's matching fields
 ([Term set](glossary-check/matching-rules.md#term-set)), null when no entry has it; it stays out of the fingerprint.
-A record holding only `ledger_grants` has no fingerprint and counts as missing. A record written before
-#2820 names its plan artifact or review kind instead of the step; the sentinel's grant copy rewrites it.
 
 ### Evaluation
 
@@ -164,9 +148,9 @@ A record holding only `ledger_grants` has no fingerprint and counts as missing. 
 
 1. Commit mode, an R-S step, and `artifact.empty` — ok (this commit stages nothing for the step, including when every staged path of the step is a merge-incoming file).
 2. No record, or no `fingerprint` in it — `glossary-check-missing`.
-3. The current fingerprint cannot be computed — `glossary-fingerprint-unavailable`.
-4. The fingerprints differ — when only the glossary changed and the record has `term_fields`, `glossary-check/rescan.js` scans the step inputs again: the same findings (`[norm, variant, where]`) and `term_fields` keep the record current (go on to 5), and a failed scan is `glossary-fingerprint-unavailable` (`error: rescan-failed`). Otherwise `glossary-check-stale`, with `detail.changed` (the changed inputs), `detail.terms` (the terms the re-scan saw move), `detail.carry` (`possible` when the changed inputs and `term_fields` let the carry-over rule keep every grant, else `none`; the variants are judged only at record time) and `detail.granted_terms`.
-5. A finding without a grant of the same fingerprint and norm — `glossary-findings-unresolved`, with `detail.expired` holding its open `expired_grants` entries.
+3. The Glossary section of intent.md is not the approved version — `intent-glossary-unapproved`; any other input that cannot be read — `glossary-fingerprint-unavailable`.
+4. The fingerprints differ — when only the glossary changed and the record has `term_fields`, `glossary-check/rescan.js` scans the step inputs again: the same findings (`[norm, variant, where]`) and `term_fields` keep the record current (go on to 5), and a failed scan is `glossary-fingerprint-unavailable` (`error: rescan-failed`). Otherwise `glossary-check-stale`, with `detail.changed` (the changed inputs) and `detail.terms` (the terms the re-scan saw move).
+5. Any finding in the record — `glossary-findings-unresolved`.
 
 ### Completion boundary
 
@@ -226,137 +210,39 @@ The glossary provenance check compares category-file term sets only, so the form
 
 | Source | Result |
 |---|---|
-| none | `BLOCK: no-session` on stdout, nothing recorded, no ACCEPTED hint, exit 1 |
+| none | `BLOCK: no-session` on stdout, nothing recorded, exit 1 |
 | env | case B: every operation blocked as `session-unverified`, recorded on the env session, hint to re-run with `--session` |
 | explicit | `loadIntentGlossary` judges, in order: A `intent-missing`; P `intent-unapproved` (no confirm-sentinel approval, no sha, or another session's id); P `intent-modified` (sha differs); C `intent-unreadable`; else `matchOperations` reasons `not-in-intent`, `category-mismatch`, `session-term`, `definition-mismatch` (only when the definition is compared), `fields-mismatch` (a V3 row whose Identifier or `Short forms` differ from the entry), `fields-unrecorded` (a V1 or V2 row on an operation that changes those fields) |
 
-An operation passes when a grant of the same fingerprint covers its `{norm, operation, category}`. A
-failed record write still exits 1 and prints the recovery. Each remaining block prints
+During a merge, whichever branch is merged, an operation whose entry in the index equals the merge source's entry is
+not judged (#3314): it was checked where it was committed, and this branch's intent has no reason to hold it.
+An undecidable merge state, or a merge source whose glossary cannot be read, drops nothing, because an exit 2 there would leave no way on.
 
-`  BLOCK: <term> <op> <cat>: <reason> — record it in the intent glossary, or on the user's decision: echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=… op=… cat=… — <reason>>>"`
-
-When any remaining block is a definition-only redefine, one line follows the BLOCK lines (it is no BLOCK line):
-
-`  HINT: <n> definition-only redefine(s) above can be accepted at once on the user's decision: echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=* batch=definition-only — <reason>>>"`
+A failed record write still exits 1 and prints the recovery. Each blocked operation prints
+`  BLOCK: <term> <op> <cat>: <reason>`, and one `FIX:` line names the [re-approval](#re-approval-of-the-intent-glossary).
 
 Callers: `bin/glossary-promote` before its write, and the commit gate through
 `commit-gate-steps` → `review-docs-checker` → `bin/review-doc-gates` → `bin/review-doc-glossary` →
 `bin/check-glossary-provenance`, which forwards the session id only when it is valid.
 
-### `glossary_provenance` record
-
-Written on `review_docs` (origin `check-glossary-provenance`):
-
-```json
-{ "v": 1, "fingerprint": "<sha256>",
-  "inputs": { "ops": "…", "intent_rows": "<approval sha or null>", "rules": "…" },
-  "session_source": "explicit",
-  "blocked": [ { "term": "…", "norm": "…", "operation": "redefine", "category": "user", "reason": "…", "definition": "…", "fields_changed": false } ],
-  "unmatched": [ "…the same entry shape as blocked…" ],
-  "grants": [ { "norm": "…", "operation": "redefine", "category": "user", "basis": "definition-only", "fingerprint": "<sha256>", "reason": "…" } ] }
-```
-
-`unmatched` lists every operation the intent does not cover, before grants; `blocked` is the part no
-grant covers. A record written before #2770 has no `unmatched`, and its `blocked` stands in for it.
-`fields_changed`: the operation changes the `Identifier` / `Short forms` fields (a `definition-only` grant needs false).
-
-`provenanceFingerprint` binds `ops` (`opsFingerprint`), the approval sha (null for cases B / A / P / C)
-and `rulesVersion`; `inputs.definition_match` is `"skip"` only when the definition is not compared, and absent otherwise.
-`session_source` is `explicit` or `env`.
-A grant without `basis` keys its entries by `[term, operation, category, reason, definition]`, with the
-definition null for a `fields-mismatch` / `fields-unrecorded` entry; a `basis` grant keys them by
-`[term, operation, category, fields_changed]`.
-
-### Named exceptions
-
-Intent Accepted Tradeoff "two named exceptions to S1 (ACCEPTED lifts the block)" — ACCEPTED cannot lift:
-
-- `no-session`: there is no session to record a grant on.
-- The `bin/glossary-promote` pre-write block: layer 0 pins the approved intent (A / P / C), layer 1 is `checkIntentRows`,
-  layer 2 is `computeOperations` + `matchOperations`. Promotion writes only what the approved intent glossary says.
-  Each add entry takes its Related from `--related "<term>=<link>"` (#2962): a missing value, or one that is not exactly one
-  Markdown link on one line (`relatedErrors`), stops promotion before the write; a redefine keeps the entry's Related.
-  `--translated-definitions "<file>"` (#2969) takes a JSON object (term → translated Definition) and writes those
-  Definitions; layers 1 and 2 still judge the intent rows, layer 2 without the definition comparison.
-  It is a usage error (exit 2) before the write when `definitionTranslation` answers no translation, or when the file
-  is unreadable, not an object, has a non-string, empty or multi-line value, a key that is no add / redefine row,
-  or two keys differing only in case.
-
-## `WORKFLOW_GLOSSARY_ACCEPTED`
-
-One sentinel lifts all three checks — intent Accepted Tradeoff "there is only one kind of ACCEPTED sentinel":
-
-`echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=<term> [op=<add|delete|redefine>] [cat=<user|internal>] [step=<step>] — <reason>>>"`
-
-`GLOSSARY_ACCEPTED_RE_DQ` (`hooks/lib/sentinel-patterns.js`) parses it; a `LOOKSLIKE` match that fails
-the strict form gets a malformed message. The former discriminator key with a plan artifact name or
-review kind as its value stays accepted and is mapped to the step by a temporary migration.
-`hooks/workflow-mark/glossary-accept-handler.js` rejects a value outside the domain, a repeated
-discriminator, `op=` / `cat=` mixed with `step=`, `batch=` mixed with `step=` / `op=` or without `term=*`,
-and a reason of fewer than 3 non-space characters; a missing session id is fatal. The `ask` permission
-rule in `settings.json` makes every grant a user decision.
-
-Grant targets, all for the normalized term:
-
-- **(a) Finding.** An open deterministic finding of the current step and of every other step that
-  holds one, or only of `step=` when given; skipped when `op=` or `cat=` is given. The handler
-  recomputes each fingerprint before the lock and grants only when it equals the record's; otherwise it
-  names the step and answers that the record is older than its inputs and to re-run `--record`.
-- **(b) Glossary provenance check block.** Entries of `glossary_provenance.blocked` with the same norm, narrowed by
-  `op=` / `cat=`; skipped when `step=` is given. `term=* batch=definition-only [cat=…]` (#2962) instead grants
-  every redefine with `fields_changed` false, with `basis: "definition-only"`. The grant is bound to the
-  record's fingerprint; freshness is checked on the next gate run.
-- **(c) Tagged concern.** On a step with a ledger, the handler runs `bin/concern-ledger list-drift`
-  and adds `{norm, discrim, reason}` to `ledger_grants` for each open or reopened tagged concern of the
-  term. A failed listing adds nothing (fail-closed).
-
-When nothing matches, the handler answers "nothing pending" and the state is unchanged. A grant never completes a
-step. The current step is read from the `composeStateView` view `readState` returns, so a resumed session resolves it.
+The `glossary_provenance` record on `review_docs`, and how `bin/glossary-promote` writes only what the
+approved intent glossary says, are in [provenance.md](glossary-check/provenance.md).
 
 ## Tagged concerns
 
-Reviewers start every glossary-drift concern with `[glossary-drift term=<term>]` right after `[SEV]`,
-never at line start. A tag, not a severity, marks drift — intent Accepted Tradeoff "drift is marked by a tag,
-not by HIGH"; a reviewer forgetting the tag is accepted — "a forgotten tag is tolerated".
-
-`bin/lib/concern-ledger/drift-tag.sh` owns the tag:
-
-- Recognition: the prefix `[glossary-drift ` anywhere in the text; the term is read with
-  `\[glossary-drift term=([^]|]+)\]`.
-- `cl_guard_reject` returns 4 for a tagged concern, unconditionally: a tagged concern is never rejected.
-- `cl_accept` closes a tagged concern only (rc 2 when untagged), and only when
-  `bin/check-glossary-ledger-grant` of the checkout that holds `drift-tag.sh` confirms a ledger grant with the same norm and
-  DISCRIM (field 7). Every other failure is rc 4. It writes the label `accepted(glossary-drift)`.
-- `cl_list_drift` prints `DISCRIM<TAB>term` per open or reopened tagged concern; no ledger is an empty
-  success, an unreadable ledger rc 1.
-
-`bin/check-glossary-ledger-grant --session <sid> --format <format> --norm <norm> --discrim <D>` exits 0
-granted, 1 not granted (or a format that belongs to no step), 2 usage or state error.
-
-Per step — intent Accepted Tradeoff "in outline, detail, intent and docs nothing blocks mechanically; the user decides":
-
-- **outline / detail.** The planner directive forbids `reject:` for a tagged concern and offers
-  `accepted(glossary-drift): <reason>` after the user's ACCEPTED. The mid-round AskUserQuestion is the
-  named exception to the no-pause rule of `make-outline-plan` and `make-detail-plan`.
-- **tests / code.** Triage (RT-4a / RCS-3) counts a tagged concern as unresolved whatever reject
-  returns. After ESCALATE deletes the ledger (APPROVED keeps it, its open rows closed), reject returns 1, and the existing terminal paths apply:
-  RT-5c warnings with `WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED`, or the code escalation path.
-- **intent / docs.** No ledger concern is accepted by sentinel; the findings reach the user on the
-  approval list.
-
-The approval list (term, finding, Claude's handling) covers intent, outline, detail and docs; it enters
-through `confirm-plan.md` and `update-docs` UD-4a / UD-5. The full procedure:
-[glossary-drift-check.md](../../../skills/_shared/glossary-drift-check.md).
+A reviewer marks a glossary-drift concern with the tag `[glossary-drift term=<term>]`. It is never rejected, and
+it closes only when a rescan finds the term no longer drifts in the text under review. The tag, the
+rescan's range and checkout, and the rule per step are in [tagged-concerns.md](glossary-check/tagged-concerns.md).
 
 ## WORKFLOW_OFF hole
 
 The git `pre-commit` hook calls no review-doc or glossary check. A commit under `WORKFLOW_OFF` therefore
 skips both the glossary provenance check and the entry-form check. Afterwards, an entry-form error still surfaces in a later session's advisory `review-doc-gates --all` scan, but an unapproved add, delete or redefine is not detected: the glossary provenance check compares staged content with HEAD, and the change is already in HEAD.
 
-## Approval and grant migrations (temporary)
+## Approval migration (temporary)
 
-Both bridge state recorded before #3169; the modules live in `hooks/lib/temporary-migrations/`. Each
-block here and its code blocks carry the same marker lines and are deleted together.
+It bridges state recorded before #3169; the module lives in `hooks/lib/temporary-migrations/`. This
+block and its code blocks carry the same marker lines and are deleted together.
 
 `--- BEGIN temporary: whole-file outline/detail approval sha -> ## Issues-cut approval sha migration added 2026-11-28 ---`
 deletion-condition: no workflow state holds an outline / detail plan_approval recorded before the #3169 merge
@@ -366,15 +252,6 @@ the whole file still approves while the whole file hashes to the recorded sha. T
 checked: the whole-file match alone admits it.
 
 `--- END temporary: whole-file outline/detail approval sha -> ## Issues-cut approval sha migration ---`
-
-`--- BEGIN temporary: check grant without variants -> check grant with variants migration added 2026-11-28 ---`
-deletion-condition: no workflow state holds a glossary_check grant without `variants` (granted before the #3169 merge)
-
-`glossary-grant-variants.js`: a check grant without `variants` gets them from the findings of the
-newest accept-handler record that added the grant, else from the previous record's findings. When that
-source has no finding of the norm, the set is empty and any variant lapses the grant.
-
-`--- END temporary: check grant without variants -> check grant with variants migration ---`
 
 ## Migration (temporary)
 

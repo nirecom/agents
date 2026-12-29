@@ -394,16 +394,15 @@ test("--base that cannot be read: no REVIEW line, one line says so, exit 0", () 
 });
 caseEnd();
 
-// #3077 S11: the upstream-copy accept-unfixed exit is an approval dialog at the glossary-drift level.
+// #3077 S11: the upstream-copy accept-unfixed exit is an approval dialog.
+// #3314: the glossary accept is retired, so its glossary-drift row is gone while this one stays.
 caseBegin("upstream-copy-accept-unfixed-level", "hooks/lib/askuser-dialog-levels.json");
-test("upstream-copy.accept-unfixed is one high row, at the level of glossary-drift.accept-unfixed", () => {
+test("upstream-copy.accept-unfixed is one high row; glossary-drift.accept-unfixed has none", () => {
   const rows = realRows();
   const mine = rows.filter((r) => r.id === "upstream-copy.accept-unfixed");
-  const peer = rows.filter((r) => r.id === "glossary-drift.accept-unfixed");
   assert.strictEqual(mine.length, 1, "upstream-copy.accept-unfixed has exactly one row");
-  assert.strictEqual(peer.length, 1, "glossary-drift.accept-unfixed has exactly one row");
+  assert.deepStrictEqual(rows.filter((r) => r.id === "glossary-drift.accept-unfixed"), [], "the glossary-drift row is retired");
   assert.strictEqual(mine[0].level, "high");
-  assert.strictEqual(mine[0].level, peer[0].level, "same level as glossary-drift.accept-unfixed");
   assert.strictEqual(mine[0].steps, undefined, "a high row declares no steps");
   assert.ok(typeof mine[0].reason === "string" && mine[0].reason.trim() !== "", "the row carries a reason");
   const { classify } = require(path.join(REPO, "hooks", "lib", "askuser-dialog-levels.js"));

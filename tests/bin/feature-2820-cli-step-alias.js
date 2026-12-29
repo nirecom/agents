@@ -53,9 +53,11 @@ function glossaryPerStep() {
     const lines = F.driftLines(r.out);
     F.check(`check-glossary-drift --step ${step}: DRIFT lines name the step`,
       lines.length > 0 && lines.every((d) => d.step === step), r.out);
-    const accepts = r.out.split(/\r?\n/).filter((l) => l.includes("<<WORKFLOW_GLOSSARY_ACCEPTED"));
-    F.check(`check-glossary-drift --step ${step}: accept line carries step=${step}`,
-      accepts.length > 0 && accepts.every((l) => l.includes(` step=${step} — `) && !/\bstage=/.test(l)), r.out);
+    // #3314: the exit is a re-approved intent, not an accept sentinel; clarify_intent runs before that approval.
+    F.check(`check-glossary-drift --step ${step}: no accept sentinel is offered`, !r.all.includes("GLOSSARY_ACCEPTED") && !/\bstage=/.test(r.all), r.all);
+    if (step !== "clarify_intent") {
+      F.check(`check-glossary-drift --step ${step}: the exit names the intent gate`, r.all.includes("CONFIRM_INTENT") && r.all.includes("--gate"), r.all);
+    }
     F.check(`check-glossary-drift --step ${step}: no deprecation warning`, !DEPRECATED.test(r.err), r.err);
 
     const l = drift(["--session", sid, "--stage", legacy], repo);

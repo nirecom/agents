@@ -2,7 +2,7 @@
 // #2962 part of tests/bin/feat-2529-glossary-promote.js: bin/check-glossary-provenance records,
 // on each unmatched (and blocked) entry, `fields_changed` — false for a redefine that changes
 // only the Definition, true for a redefine that changes the `Identifier` / `Short forms` fields.
-// The batch=definition-only grant keys on it. Holds no case markers.
+// Holds no case markers.
 
 const c = require("./lib");
 

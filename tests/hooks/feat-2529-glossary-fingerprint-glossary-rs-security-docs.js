@@ -1,10 +1,10 @@
 "use strict";
 // Tests: hooks/workflow-state/glossary-check/scope.js, hooks/workflow-state/glossary-check/record.js, bin/check-glossary-drift
 // Tags: TL2, hooks, workflow-state, glossary, glossary-check, fingerprint, scope:issue-specific
-// #2529 T7-2 (invariant I-FP, input 2) for the R-S stages (tests, code, docs): each combined
-// glossary change alone stales a valid record + grant, and the legacy switch is reported as
-// glossary.legacy. Split from feat-2529-glossary-fingerprint-glossary.js to fit the 180s per-test
-// budget; the R-A stages run in feat-2529-glossary-fingerprint-glossary-ra.js.
+// #2529 T7-2 (invariant I-FP, input 2) for review_security and review_docs: each combined
+// glossary change moves only its digest, a matching-field change stales the record, and the legacy
+// switch is reported as glossary.legacy. Split for the test-time budget: the other steps run in
+// feat-2529-glossary-fingerprint-glossary-ra.js.
 // Fixture: tests/lib/glossary-check-fixture.js; part: ./feat-2529-glossary-fingerprint-inputs/glossary.js.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 
@@ -29,7 +29,7 @@ after(() => {
 caseBegin("each combined glossary change stales the record and the main worktree glossary is read", "hooks/workflow-state/glossary-check/scope.js");
 test("each combined glossary change stales the record and the main worktree glossary is read", () => noNewFailures(F.failureCount, () => {
   try {
-    glossary.runEachChange(F.RS_STEPS);
+    glossary.runEachChange(["review_security", "review_docs"]);
   } catch (e) {
     F.check("glossary input ran to the end", false, (e && e.stack) || e);
   }

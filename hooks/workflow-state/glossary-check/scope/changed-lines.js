@@ -44,10 +44,11 @@ function parseChangedLines(patch) {
   return out;
 }
 
-// changedLinesOf(git, repoDir) -> Map(path -> [line]) over the whole index; git(repoDir, args).
-function changedLinesOf(git, repoDir) {
+// changedLinesOf(git, repoDir, base) -> Map(path -> [line]) over the whole index; git(repoDir, args).
+// base: the commit to compare the index with, HEAD when absent.
+function changedLinesOf(git, repoDir, base) {
   const patch = git(repoDir, ["-c", "core.quotePath=false", "diff", "--cached", "-U0", "--no-renames", "--text",
-    "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"]);
+    "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"].concat(base ? [base, "--"] : []));
   return parseChangedLines(patch.toString("utf8"));
 }
 

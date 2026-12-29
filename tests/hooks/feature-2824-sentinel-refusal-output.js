@@ -1,5 +1,5 @@
 "use strict";
-// Tests: hooks/workflow-mark.js, hooks/workflow-mark/review-tests-handler.js, hooks/workflow-mark/mark-step-handler.js, hooks/workflow-mark/glossary-accept-handler.js, hooks/workflow-mark/run-tests-accept-handler.js, hooks/workflow-mark/reset-handler.js
+// Tests: hooks/workflow-mark.js, hooks/workflow-mark/review-tests-handler.js, hooks/workflow-mark/mark-step-handler.js, hooks/workflow-mark/run-tests-accept-handler.js, hooks/workflow-mark/reset-handler.js
 // Tags: TL2, hooks, workflow-mark, sentinel, output-channel, migrate, accept-sentinel, scope:issue-specific
 // #2824 Steps 1-2: a refused sentinel always reaches the main conversation on the strong channel
 // (exit 2 or {decision:"block"}, per emit.STRONG_CHANNEL) with a [NOT APPLIED] line and the state
@@ -11,14 +11,11 @@ const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after } = require("node:test");
 
 const restore = isolate();
-// Loaded before make(): its provenance fixture pins the workflow dirs both fixtures then share.
-const glossaryGrant = require("./feature-2824-sentinel-refusal-output/glossary-grant");
 const X = require("./feature-2824-sentinel-refusal-output/fixture").make();
 after(() => { X.cleanup(); restore(); });
 const reviewTests = require("./feature-2824-sentinel-refusal-output/review-tests");
 const reviewTestsRecovery = require("./feature-2824-sentinel-refusal-output/review-tests-recovery");
 const markStep = require("./feature-2824-sentinel-refusal-output/mark-step");
-const glossary = require("./feature-2824-sentinel-refusal-output/glossary-accept");
 const runTests = require("./feature-2824-sentinel-refusal-output/run-tests-accept");
 const reset = require("./feature-2824-sentinel-refusal-output/reset");
 const dispatch = require("./feature-2824-sentinel-refusal-output/dispatch");
@@ -41,18 +38,6 @@ caseEnd();
 
 caseBegin("mark-step-success-uses-the-normal-channel", "hooks/workflow-mark/mark-step-handler.js");
 test("mark-step: an applied MARK_STEP stays on the normal channel", () => markStep.applied(X));
-caseEnd();
-
-caseBegin("glossary-accept-refusals-use-the-strong-channel", "hooks/workflow-mark/glossary-accept-handler.js");
-test("glossary-accept: malformed, nothing-pending, failed state write -> strong channel", () => glossary.refusals(X));
-caseEnd();
-
-caseBegin("glossary-accept-success-uses-the-normal-channel", "hooks/workflow-mark/glossary-accept-handler.js");
-test("glossary-accept: a grant recorded against a pending provenance block stays INFO", () => glossaryGrant.applied());
-caseEnd();
-
-caseBegin("parallel-glossary-accept-never-lost", "hooks/workflow-mark/glossary-accept-handler.js");
-test("concurrent GLOSSARY_ACCEPTED: every grant is recorded or refused with a reason, never lost", () => glossaryGrant.parallel());
 caseEnd();
 
 caseBegin("run-tests-accept-refusals-use-the-strong-channel", "hooks/workflow-mark/run-tests-accept-handler.js");

@@ -42,6 +42,8 @@ Immediately after `## Issues`. The intent glossary lists only the terms this ses
 - Write the heading always; leave the body empty when no term changes — no fixed placeholder such as `(none)`.
 - Non-empty body: one table with the header `| Term | Category | Operation | Definition |`, a separator row, then one row per change.
 - Operation: `add` (a new term), `delete` (remove the term; Definition may be empty), `redefine` (replace the definition of an existing term in the same category).
+- Write a row for every change this session makes to a main glossary entry, `redefine` and `delete` included.
+- Write no row for a change a merge brings in from main.
 - Rename: a `delete` row for the old term plus an `add` row for the new one. Category move: a `delete` row in the old category plus an `add` row in the new one.
 - A same-category redefinition is one `redefine` row; a `delete` + `add` pair for the same term and category is a BLOCK (`use-redefine`); terms that differ only in case are a heading rename, written as that `delete` + `add` pair.
 - A legacy 3-column table (`| Term | Category | Definition |`) is still accepted; every row reads as `add`.

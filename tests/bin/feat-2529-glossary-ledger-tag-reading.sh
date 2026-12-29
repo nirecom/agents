@@ -2,9 +2,9 @@
 # tests/bin/feat-2529-glossary-ledger-tag-reading.sh
 # Tests: bin/concern-ledger, bin/lib/concern-ledger/drift-tag.sh, bin/lib/concern-ledger/parse.sh, bin/lib/concern-ledger/finalize.sh, hooks/workflow-state/glossary-check/scope.js
 # Tags: TL1, TL2, concern-ledger, glossary, glossary-drift, ledger-tag, issue-2529, scope:issue-specific, pwsh-not-required
-# #2529 T8-8..15 except T8-11: how the tag is read — list-drift, untagged mentions, grammar,
-# the format-to-stage map, parsers, after ESCALATE. Split from
-# feat-2529-glossary-ledger-tag.sh (which keeps T8-11) on the time budget.
+# #2529 T8-6 and T8-9..15 except T8-11: how the tag is read — a rescan that cannot answer, untagged
+# mentions, grammar, the format-to-stage map, parsers, after ESCALATE. Split from
+# feat-2529-glossary-ledger-tag.sh (which keeps T8-7 and T8-11) on the time budget.
 # TL3 gap (what this test does NOT catch):
 # - a live reviewer/planner emitting the tag.
 set -uo pipefail
@@ -25,9 +25,9 @@ cd "$LT_ROOT" || exit 1
 LT_PARTS="$SCRIPT_CHECKOUT_ROOT/tests/bin/feat-2529-glossary-ledger-tag"
 . "$LT_PARTS/common.sh"
 
-# T8-8: list-drift names the open/reopened tagged concerns, nothing else.
-case_begin "list-drift-lists-open-tagged" "bin/concern-ledger"
-. "$LT_PARTS/list-drift.sh"
+# T8-6: every failure on the accept path refuses (rc 4) and writes nothing.
+case_begin "accept-fails-closed" "bin/lib/concern-ledger/drift-tag.sh"
+. "$LT_PARTS/fail-closed.sh"
 case_end
 
 # T8-9: text that only mentions the words is not tagged.
@@ -40,7 +40,7 @@ case_begin "tag-grammar" "bin/lib/concern-ledger/drift-tag.sh"
 . "$LT_PARTS/tag-grammar.sh"
 case_end
 
-# T8-12: one format-to-stage map, and the grant reader honors it.
+# T8-12: one format-to-stage map.
 case_begin "format-stage-names" "hooks/workflow-state/glossary-check/scope.js"
 . "$LT_PARTS/format-names.sh"
 case_end

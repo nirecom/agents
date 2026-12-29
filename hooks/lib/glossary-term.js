@@ -27,8 +27,8 @@ function normalizeTerm(s) {
   return folded.slice(0, folded.length - m[2].length) + singular(m[2]);
 }
 
-// A term is printed inside the double-quoted, shell-copyable GLOSSARY_ACCEPTED echo command, so
-// any character the shell expands or splits there (CWE-78) is refused at every inflow.
+// A term is passed to CLIs and printed in shell-copyable command text, so any character the shell
+// expands or splits there (CWE-78) is refused at every inflow.
 const UNSAFE_TERM_CHAR_RE = /[$`"\\()<>;|&=\u0000-\u001f\u007f]/g;
 
 // unsafeTermChars(term) -> the distinct forbidden characters of term in first-appearance order.

@@ -18,7 +18,7 @@ const MARKDOWN = [
   ["link URL", "See [the page](https://example.com/q?Glossary-Drift) for more."],
   ["link anchor", "See [the section](#Glossary-Drifts) below."],
   ["HTML comment", "Mid-line <!-- Glossary-Drift --> comment."],
-  ["sentinel notation", "Mid-line <<WORKFLOW_GLOSSARY_ACCEPTED: term=Glossary-Drift step=outline — fixture>> here."],
+  ["sentinel notation", "Mid-line <<WORKFLOW_CONFIRM_OUTLINE: Glossary-Drift — fixture>> here."],
   ["path-shaped word", "Mid-line see hooks/Glossary-Drift.js for the path."],
   ["sentence start: line head", "Glossary drift starts this line."],
   ["sentence start: after a period", "Done here. Glossary drift follows a period."],

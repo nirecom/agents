@@ -105,9 +105,9 @@ put_decision() {
 # cmd_decide — cl_upstream_accept closes a tagged concern only against a C or course-correction
 # row in decisions.tsv, so such a ledger row is committed first, then accepted; a failed accept
 # restores the prior file and removes the record, so no such row outlives an open concern (the
-# drift-grant wait aside, where it is meant to stand alone).
+# wait for the drift fix aside, where it is meant to stand alone).
 cmd_decide() {
-    local v cyc ledger presence rc row f7 rest dec own bak="" rec="" resolved=0
+    local v cyc ledger presence rc row dec own bak="" rec="" resolved=0
     for v in "$SID" "$FMT" "$ID" "$HASH" "$CHOICE" "$REASON" "$TRANSCRIPT" "$UUID"; do
         cl_upstream_reject_control "$v" || die 2 "a control character (tab, CR, LF) is refused"
     done
@@ -148,10 +148,9 @@ cmd_decide() {
     put_decision "$dec" "$row" || { rm_given "$bak" "$rec"; die 1 "decisions.tsv could not be written"; }
     [ "$resolved" -eq 1 ] && [ "$presence" = present ] || return 0
     rc=0; cl_accept "$ledger" "$ID" "$REASON" "$SID" "$FMT" || rc=$?
-    if [ "$rc" -eq 4 ] && row="$(_cl_drift_row "$ledger" "$ID")" && cl_is_drift_tagged "$row" \
-        && IFS='|' read -r _ _ _ _ _ _ f7 _ _ _ rest <<< "$row" && ! _cl_drift_granted "$rest" "$f7" "$SID" "$FMT"; then
+    if [ "$rc" -eq 4 ] && [ "$CL_DRIFT_HELD" -eq 1 ]; then
         [ -z "$bak" ] || rm -f -- "$bak"
-        printf 'review-loop-upstream: %s is recorded; %s also carries a glossary-drift tag and stays open until its WORKFLOW_GLOSSARY_ACCEPTED grant\n' "$CHOICE" "$ID" >&2
+        printf 'review-loop-upstream: %s is recorded; %s also carries a glossary-drift tag and stays open until its term no longer drifts, then run concern-ledger accept\n' "$CHOICE" "$ID" >&2
         return 0
     fi
     if [ "$rc" -eq 0 ]; then rm_given "$bak"; return 0; fi
