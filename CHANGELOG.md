@@ -700,3 +700,7 @@ Changes: #3373: When Codex is unavailable, the Claude fallback for code security
 ### FEATURE: PR #3379 (2026-12-29)
 Background: fix(#3325): do not count changes brought in from main as this branch's changes
 Changes: After you rebase or fast-forward a branch, the test, code and security reviews and the commit gate no longer treat the changes that came in from main as changes of your branch. When it cannot tell where a change came from, the change is still reviewed.
+
+### FEATURE: PR #3381 (2026-12-30)
+Background: feat(#3314, #2607, #2978): exclude main-origin glossary entries from ...
+Changes: Glossary entries that come in from main are no longer inspected as changes of your branch, including during a merge.;A redefinition of a glossary term is now accepted when you approve the intent.;The WORKFLOW_GLOSSARY_ACCEPTED sentinel is removed. A grant held by a session in progress no longer takes effect: declare the term in the Glossary section of intent.md and approve the intent again.
