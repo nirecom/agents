@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/agents/feature-2100-model-effort-lint.sh
 # Tests: agents/outline-planner.md, agents/detail-planner.md, agents/outline-reviewer.md, agents/detail-reviewer.md, agents/test-reviewer.md, agents/plan-security-reviewer.md, agents/security-scanner.md, agents/supervisor-audit.md, agents/supervisor.md, agents/complexity-judge.md, agents/plan-skip-judge.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/review-docs/SKILL.md, skills/review-tests/SKILL.md, skills/review-plan-security/SKILL.md, skills/review-code-security/SKILL.md, skills/review-code-codex/SKILL.md, skills/review-plan-codex/SKILL.md, skills/commit-push/SKILL.md
-# Tags: agents, skills, frontmatter, lint, model-routing, static, scope:issue-specific
+# Tags: agents, skills, frontmatter, lint, model-routing, static, scope:issue-specific, plan-impact
 # L-1..L-6 (#2100, TL1): model:/effort: frontmatter lint. Only the FIRST `---`
 # pair is frontmatter; body mentions never count. L-1 routed-agent fallback
 # model: pins, L-2 orchestrator sonnet pins, L-3 effort-free, L-4 commit-push,
@@ -179,6 +179,10 @@ if [ -e "$SCRIPT_CHECKOUT_ROOT/agents/skip-verifier.md" ]; then
 else
     pass "L-5 skip-verifier is retired"
 fi
+case_end
+# #2929: the judge of a changed plan.
+case_begin "L-5 plan-impact-judge" "agents/plan-impact-judge.md"
+lint_value "L-5 plan-impact-judge" "agents/plan-impact-judge.md" model sonnet
 case_end
 
 # --- L-6: negative control — the extractor detects planted keys, ignores body -

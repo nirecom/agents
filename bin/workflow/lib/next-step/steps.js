@@ -57,6 +57,15 @@ const STEP_HINT = Object.freeze({
 });
 // Skill-backed steps carry no STEP_HINT: verdict.js builds their hint from STEP_TO_SKILL.
 
+// stepHintOf(step, state) -> the STEP_HINT; #2929: a reset session keeps the worktree it already has.
+function stepHintOf(step, state) {
+  const tree = step === "branching_complete" && state.session_worktree;
+  if (!tree || tree.includes("'")) return STEP_HINT[step];
+  const { isOwnedLinkedWorktree } = require("../../../../hooks/workflow-state/resolve-worktree-path");
+  if (!isOwnedLinkedWorktree(tree)) return STEP_HINT[step];
+  return "This session already has its worktree " + tree + ": do not run /worktree-start. Work in that worktree and emit echo \"<<WORKFLOW_BRANCHING_COMPLETE: " + tree + ">>\".";
+}
+
 // #2327: NEXT_HINT when review_tests was reopened by a write_code completion.
 const REVIEW_TESTS_REOPEN_HINT = "Run /review-tests via the Skill tool: write_code changed the review scope after the first review. When it completes, run next-step again and follow its ACTION; do not re-run /write-code.";
 
@@ -100,4 +109,4 @@ function isTerminalStep(step) {
   checkNoQuote({ REVIEW_TESTS_REOPEN_HINT }, "REVIEW_TESTS_REOPEN_HINT");
 })();
 
-module.exports = { STEP_TO_SKILL, STEP_DESC, STEP_HINT, REVIEW_TESTS_REOPEN_HINT, isTerminalStep };
+module.exports = { STEP_TO_SKILL, STEP_DESC, STEP_HINT, stepHintOf, REVIEW_TESTS_REOPEN_HINT, isTerminalStep };

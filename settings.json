@@ -241,6 +241,7 @@
       "Bash(echo \"<<WORKFLOW_REVIEW_RESIDUAL_ACCEPTED_*: *>>\")",
       "Bash(echo \"<<WORKFLOW_HIGH_REJECT_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: *>>\")",
+      "Bash(echo \"<<WORKFLOW_PLAN_IMPACT_USER_VERDICT: *>>\")",
       "Bash(uv run bin/doc-rotate.py *)",
       "Bash(node *bin/plan-sync-scan-skip*)",
       "Bash(node *\\bin\\plan-sync-scan-skip*)",

@@ -26,13 +26,28 @@ function glossaryWaitFor(sid, step, state) {
   return { reason: v.code + ": " + step, hint };
 }
 
+// #2929: a confirmed plan whose file no longer is the confirmed version, or that a reset reopened
+// with its CONFIRM gate off, completes again through its own skill.
+function recompletionWaitFor(sid, step, state, verdict) {
+  const { differsFromConfirmed, wasConfirmed, statusOf } = require("../../../../hooks/workflow-state/plan-impact/version-check");
+  const complete = statusOf(state, step) === "complete";
+  if (complete ? !differsFromConfirmed(sid, step, state) : !(wasConfirmed(state, step) && verdict.source === "confirm-flag-off")) return null;
+  const why = complete ? "changed after its last confirmed version" : "was reopened, and its file alone does not complete it";
+  return {
+    reason: "plan-completion-again: " + step,
+    hint: "The " + step + " plan " + why + ". Finish it through the named skill, review and audit included, and complete the " + step + " step again.",
+  };
+}
+
 // approvalWaitFor(sid, currentStep, state) -> {reason, hint} | null.
 // The hint is emitted inside single quotes, so it must contain none.
 function approvalWaitFor(sid, currentStep, state) {
   try {
     if (!isApprovalGatedStep(currentStep)) return null;
-    if (!hasCompletionEvidence(currentStep, sid, { state })) return null;
-    if (evaluateCompletionApproval(sid, currentStep, state).approved) return glossaryWaitFor(sid, currentStep, state);
+    const verdict = evaluateCompletionApproval(sid, currentStep, state);
+    const again = recompletionWaitFor(sid, currentStep, state, verdict);
+    if (!hasCompletionEvidence(currentStep, sid, { state })) return again;
+    if (verdict.approved) return again || glossaryWaitFor(sid, currentStep, state);
     const sentinel = confirmSentinelFor(currentStep);
     const hint =
       "The " + currentStep + " plan has no approval on record. Resume the named skill at its confirm " +

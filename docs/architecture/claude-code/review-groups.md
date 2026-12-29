@@ -135,8 +135,8 @@ that does not match the run, its round or its sent record.
   line, and the current version is still the one that was sent.
 - A full test review shows no content, so there the report must also name the file on a `READ:` line.
 
-The result is COMPLETE when every file and every open concern was answered, ABSENT when no group gave a
-usable answer, and PARTIAL in between. `settled.json` holds it with the reviewed and unreviewed files;
+The result is COMPLETE when every file was reviewed, ABSENT when no group gave a usable answer, and
+PARTIAL in between. Unanswered open concerns do not lower it. `settled.json` holds it with the reviewed and unreviewed files;
 the verdict and the record both read that file, so they cannot disagree.
 [review-baseline.md](review-baseline.md#incomplete-reviews) owns the verdict for each level.
 

@@ -107,6 +107,14 @@ review version itself is described in `review-baseline.md`.
 whole stream) from the round range (`roundWindow`, from the last `cycle_boundary`), which decides
 which review-round rows belong to the current cycle. `reviewCycleOf` (`reenters.js`) never repeats.
 
+## Plan impact user verdict
+
+`WORKFLOW_PLAN_IMPACT_USER_VERDICT: result=<none|step> key=<8 hex> reason=<reason>` (#2929) shares the
+accepted form, the ask dialog and the output guard above, but accepts no step: it records the user's
+verdict on a changed plan. It has no `acceptKind`, so `acceptGate` and the reentry anchor do not apply.
+Its own checks are the current `key` and unedited plans; see
+[plan-impact-judgment.md](plan-impact-judgment.md).
+
 ## Legacy events
 
 State files written under #3249 may hold `accept_answer` and `accept_answer_used` events. They are no

@@ -53,6 +53,27 @@
       "srcHas": ""
     },
     {
+      "id": "plan-impact-verdict-line",
+      "md": "agents/plan-impact-judge.md",
+      "has": "`PLAN_IMPACT: key=<key> result=<none|return> return_step=<step|->`",
+      "src": "bin/workflow/lib/plan-impact/reply.js",
+      "srcHas": "/^PLAN_IMPACT: key=([0-9a-f]{8}) result=(none|return) return_step=(\\S+)$/"
+    },
+    {
+      "id": "plan-impact-reason-line",
+      "md": "agents/plan-impact-judge.md",
+      "has": "`REASON: <one line>`",
+      "src": "bin/workflow/lib/plan-impact/reply.js",
+      "srcHas": "/^REASON: "
+    },
+    {
+      "id": "plan-impact-fix-line",
+      "md": "agents/plan-impact-judge.md",
+      "has": "`FIX: <step> | <path> | <what to fix>`",
+      "src": "bin/workflow/lib/plan-impact/reply.js",
+      "srcHas": "/^FIX: (\\S+) \\| "
+    },
+    {
       "id": "issue-snapshot-absolute",
       "md": ["agents/outline-reviewer.md", "agents/detail-reviewer.md"],
       "has": "node \"$AGENTS_MAIN_ROOT/bin/issue-snapshot\" --session"

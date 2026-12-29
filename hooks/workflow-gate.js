@@ -443,6 +443,11 @@ if (require.main === module) {
     block(describeUnreadableState(sessionId));
   }
 
+  let planImpactReason = null;
+  try { planImpactReason = require("./workflow-gate/plan-impact-checker").checkPlanImpact(sessionId, state, repoDir); }
+  catch (e) { block(`workflow-gate: plan-impact check failed (${e.message}). Remove the cause and re-run next-step.`); }
+  if (planImpactReason) block(planImpactReason);
+
   // Derived view for the commit gate (#1681). resolveAll:true — every gated step
   // must be judged, not just those up to the current one. evidencePolicy
   // "staged-only" reproduces the gate's historical write_tests rule (staged

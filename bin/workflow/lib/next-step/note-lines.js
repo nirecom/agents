@@ -1,8 +1,10 @@
 "use strict";
 // The advisory note lines of next-step's verdict: DELIVERY_PATH_MISMATCH (#2527),
-// GLOSSARY_AFTER_PUSH (#2909) and REENTRY_NOTE (#3267 S10a), only the non-empty ones, one per line.
+// GLOSSARY_AFTER_PUSH (#2909), REENTRY_NOTE (#3267 S10a) and PLAN_IMPACT_* (#2929), only the
+// non-empty ones, one per line.
 
 const { deliveryPathNoteLine } = require("./delivery-path-note");
+const { planImpactNoteLines } = require("./plan-impact");
 const { glossaryAfterPushNoteLine } = require("./glossary-after-push-note");
 const { reentryNotePrompt } = require("./reentry-note-prompt");
 
@@ -14,7 +16,8 @@ function reentryNoteLines(state) {
 }
 
 function noteLinesOf(profile, sid, repoDir, state) {
-  return [deliveryPathNoteLine(profile, sid, repoDir), glossaryAfterPushNoteLine(state, sid, repoDir), ...reentryNoteLines(state)]
+  return [deliveryPathNoteLine(profile, sid, repoDir), glossaryAfterPushNoteLine(state, sid, repoDir), ...reentryNoteLines(state),
+    ...planImpactNoteLines(profile, sid, repoDir, state)]
     .filter((l) => l).join("\n");
 }
 

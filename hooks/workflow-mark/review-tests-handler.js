@@ -26,6 +26,7 @@ const {
 } = require("../workflow-state");
 const { CLEAR_OUTCOME, reviewRecoveryEvidence } = require("../workflow-state/state-io/review-tests");
 const { hasCompletionEvidence } = require("../workflow-state/evidence-resolver");
+const { testsNeedDeclaration } = require("../workflow-state/plan-impact/version-check");
 const {
   computeReviewScopeManifest,
   fingerprintOfManifest,
@@ -134,7 +135,7 @@ function backfillWriteTests(sessionId, repoCwd, pushMessage) {
     const st = readState(sessionId);
     if (!st) return;
     if (((st.steps && st.steps.write_tests) || {}).status !== "pending") return;
-    if (!hasCompletionEvidence("write_tests", sessionId, { repoDir: repoCwd })) return;
+    if (testsNeedDeclaration(st) || !hasCompletionEvidence("write_tests", sessionId, { repoDir: repoCwd })) return;
     markStep(sessionId, "write_tests", "complete");
     pushMessage("[workflow] write_tests: complete (auto-backfilled from review_tests evidence).");
   } catch (e) {

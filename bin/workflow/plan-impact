@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+"use strict";
+// bin/workflow/plan-impact (#2929) — the judge's input file, and the record of the judge's reply.
+//
+// Usage:
+//   plan-impact input --session <sid>                        prints the path of the input file
+//   plan-impact record --session <sid> --reply-file <path>   records the reply as an agent verdict
+//
+// Refusal: prints the reason on stderr, exit 1, and records nothing.
+
+const fs = require("fs");
+const path = require("path");
+
+const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
+const USAGE = "plan-impact input --session <sid> | plan-impact record --session <sid> --reply-file <path>";
+const FLAGS = Object.freeze({ "--session": "session", "--reply-file": "replyFile" });
+
+function die(msg) {
+  process.stderr.write(`plan-impact: ${msg}\n`);
+  process.exit(1);
+}
+
+function parse(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = FLAGS[argv[i]];
+    if (!key || argv[i + 1] === undefined) die(`bad argument: ${argv[i]}\n${USAGE}`);
+    o[key] = argv[i + 1];
+  }
+  if (!SESSION_ID_RE.test(o.session || "")) die(`--session is required and must match ${SESSION_ID_RE}\n${USAGE}`);
+  return o;
+}
+
+function record(o) {
+  if (!o.replyFile) die(`--reply-file is required\n${USAGE}`);
+  const { toWindowsPath } = require(path.join(__dirname, "..", "..", "hooks", "lib", "branch-diff"));
+  const reply = require("./lib/plan-impact/reply").parseReply(fs.readFileSync(toWindowsPath(o.replyFile), "utf8"));
+  if (!reply.ok) die(`reply refused, nothing recorded: ${reply.message}`);
+  const { recordVerdict } = require(path.join(__dirname, "..", "..", "hooks", "workflow-state", "plan-impact", "record"));
+  const done = recordVerdict(o.session, { ...reply.verdict, by: "agent" });
+  if (!done.ok) die(`verdict refused, nothing recorded: ${done.message}`);
+  process.stdout.write(`RECORDED plan_impact_verdict result=${reply.verdict.result} return_step=${reply.verdict.return_step || "-"}\nRun next-step again and follow its ACTION.\n`);
+}
+
+function main() {
+  const [verb, ...rest] = process.argv.slice(2);
+  if (verb !== "input" && verb !== "record") die(USAGE);
+  const o = parse(rest);
+  try {
+    if (verb === "record") return record(o);
+    const r = require("./lib/plan-impact/input").writeInput(o.session);
+    if (!r.ok) die(r.message);
+    process.stdout.write(`${r.path}\n`);
+  } catch (e) {
+    die(e.message);
+  }
+}
+
+main();

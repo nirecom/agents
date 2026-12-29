@@ -107,6 +107,8 @@ guard refuse every model write there without touching the artifact workflow.
 | `sweep-plans-gate.tsv` | `bin/sweep-plans/gate-artifact.js` (pass 1 of `--include-plan-and-user-requested`) | The same script in pass 2, which consumes it |
 | `prompt-turn.json` | `hooks/user-prompt-submit-turn-id.js` via `hooks/lib/prompt-turn-id.js` (unlink, then temp file + rename, once per user prompt) | `hooks/show-plan-link.js` (plan-sync's turn commit, [plan-sync/turn-commit.md](plan-sync/turn-commit.md)) |
 | `issue-title.json` (in `<first_session_id>.control/`, shared by the chain) | `hooks/user-prompt-submit-issue-title.js` (temp file + rename) | The same hook only (last emitted title, title and failure caches) |
+| `plan-confirmed-<step>-<sha256>.md` (in `<first_session_id>.control/`, shared by the chain) | `hooks/workflow-state/plan-impact/confirm-capture.js`, when a plan version is confirmed (temp file + rename) | `bin/workflow/lib/plan-impact/plan-diff.js` ([plan-impact-judgment.md](plan-impact-judgment.md)) |
+| `plan-impact-input-<key>.md`, `plan-impact-changes.md` | `bin/workflow/plan-impact input`; `next-step` while a plan change is being fixed | The `plan-impact-judge` agent; the main conversation |
 
 Named exceptions:
 
