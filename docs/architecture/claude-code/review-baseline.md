@@ -124,11 +124,43 @@ the security-code input (codex and fallback), the `unchanged` judgement and the 
   record and what was last sent.
 - Untracked content counts only under a trusted base state.
 - A reviewed path that became untracked and ignored is shown once as deleted; its content is not sent.
-- Merge-incoming paths are left out, and recorded at their current version so a later round does not
-  send them.
+- Merge-incoming paths ([below](#merge-incoming-paths)) are left out, and recorded at their current
+  version so a later round does not send them.
 
 test-review reviews index blobs, so `bin/lib/test-review-input/index-record.js` applies the same
-change and merge-incoming rules to the index.
+change and merge-incoming rules to the index. The review-scope manifest of the commit gate and the
+test-review selection leaves the same paths out.
+
+### Merge-incoming paths
+
+A merge, a rebase and a fast-forward all bring in changes of main that this branch did not make.
+Sending them for review costs a round and blocks the commit gate for work already reviewed elsewhere.
+`detectIncomingSince` in `hooks/lib/merge-incoming.js` is the one owner of the decision, for the test,
+code and security reviews and the commit gate. It compares with one version of main: `MERGE_HEAD` while a merge from
+origin's default branch is in progress, otherwise the merge base of HEAD and that branch. A path is
+left out only when all three hold:
+
+- Main changed it since the merge base of the recorded head and that version.
+- The index holds main's version, and so does HEAD unless that version is `MERGE_HEAD`. A staged
+  change made after main came in stays in review, even one that restores main's version.
+- No commit of this branch touched it. A merge commit touches only the paths whose result differs from
+  every parent.
+
+The commits of this branch are the ones main does not reach, plus the ones made in this worktree after
+the recorded head and since pushed to main. Only the HEAD reflog can tell the latter from main's own
+(`hooks/lib/merge-incoming/own-commits.js`), so the reflog must run unbroken from the recorded head to
+HEAD. An operation it does not recognise counts as this branch's. The name of the current branch plays
+no part, so the default branch and a detached HEAD follow the same rules.
+
+When the origin of a change cannot be told, nothing is left out: a wrong exclusion lets an unreviewed
+change through, while a missing one costs only an extra review. This covers a git failure, no single
+merge base, a missing, incomplete or reftable reflog, and no default ref of origin (a local branch
+does not replace it). A default-branch commit made in the same worktree and then merged is also
+reviewed, since the reflog shows it as made here.
+
+A recorded head that a rebase left outside HEAD's history still serves as the base of the comparison
+while its commit can be read, so reviewed tests stay reviewed after a rebase. Only an unreadable
+recorded head makes the commit gate ask for a full review (`recorded-head-unreadable`).
 
 ## Failures
 

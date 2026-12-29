@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tests: bin/review-code-codex, bin/lib/review-code-codex/priority-collect.sh
-# Tags: TL2, scope:issue-specific, issue-2929, review-baseline, delta-review, codex, review, merge-incoming, credential, exit-11, pwsh-not-required
+# Tags: TL2, scope:issue-specific, issue-2929, issue-3325, review-baseline, delta-review, codex, review, merge-incoming, rebase, fast-forward, credential, exit-11, pwsh-not-required
 # #2929 Steps 2/9: --baseline-tree/--baseline-head/--scope-out send only the change since the recorded
-# tree, minus merge-incoming changes; the scope-out lines carry ADOPTED/DROPPED/WITHHELD + path (detail plan).
+# tree, minus what main brought in by a merge, a rebase or a fast-forward (#3325); the scope-out lines carry
+# ADOPTED/DROPPED/WITHHELD + path (detail plan).
 # A hash-object failure ends as "## Codex Review: FAILED-BASELINE" (loop exit 11: feature-2929-run-loop-delta.sh).
 # TL3 gap: no real codex model runs (the mock records the prompt); between rounds the scope-out -> sent.json
 # step is a fixture script (the record itself is the real review-baseline); a hash-object failure is forced by a git shim.
@@ -38,15 +39,39 @@ record_scope_out() {
     node "$AGENTS_ROOT/tests/bin/feature-2929-code-delta/scope-out-to-sent.js" "$AGENTS_ROOT" "$2" "$SCOPE_OUT" "$3" "$4" || return 1
     (cd "${1:?}" && AGENTS_MAIN_ROOT="$AGENTS_ROOT" node "$AGENTS_ROOT/bin/review-baseline" record --from-sent --session "$2" --format security-code)
 }
-# feature_repo <name> — main holds README.md; the feature branch commits a.txt and b.txt.
+# feature_repo <name> — main holds README.md; the feature branch commits a.txt and b.txt. A copy of one
+# template, so no case pays for the git calls that build it.
+TEMPLATE="$(pp_new_repo template)"
+pp_gen "${TEMPLATE:?}/a.txt" 10 alpha
+pp_gen "${TEMPLATE:?}/b.txt" 10 bravo
+git -C "${TEMPLATE:?}" add a.txt b.txt
+git -C "${TEMPLATE:?}" commit -q -m feature
 feature_repo() {
-    local R
-    R="$(pp_new_repo "$1")"
-    pp_gen "${R:?}/a.txt" 10 alpha
-    pp_gen "${R:?}/b.txt" 10 bravo
-    git -C "${R:?}" add a.txt b.txt
-    git -C "${R:?}" commit -q -m feature
-    printf '%s' "$R"
+    cp -Rp "$TEMPLATE" "$TMPDIR_BASE/$1"
+    printf '%s' "$TMPDIR_BASE/$1"
+}
+# move_main <repo> <name> — origin/main moves ahead to a c.txt commit while the local main stays behind, so
+# --base main alone still shows c.txt. #3193 D5: only what origin's default ref reaches is incoming.
+# #3325: the commit is made in a linked worktree, since one made in <repo> would count as the branch's own.
+move_main() {
+    local side="$TMPDIR_BASE/side-$2"
+    git -C "${1:?}" worktree add -q -b side "$side" main
+    printf 'incoming-line\n' > "$side/c.txt"
+    git -C "${side:?}" add c.txt
+    git -C "${side:?}" commit -q -m incoming
+    git -C "${1:?}" update-ref refs/remotes/origin/main side
+    git -C "${1:?}" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+}
+# assert_main_left_out <repo> <tree> <head> — the delta since the record shows the own edit, never main's c.txt.
+assert_main_left_out() {
+    local b
+    if pp_has_fixed "$(git -C "$1" diff main)" "+incoming-line"; then pass "precondition: the change against main carries c.txt"; else fail "precondition: the change against main carries c.txt"; fi
+    delta_run "$1" "$2" "$3"
+    b="$(body)"
+    if pp_has_fixed "$b" "+own-edit"; then pass "the branch's own edit is in the delta"; else fail "the branch's own edit is in the delta"; fi
+    if pp_has_fixed "$b" "incoming-line"; then fail "main's c.txt is left out of the delta"; else pass "main's c.txt is left out of the delta"; fi
+    if [ "$(awk -F'\t' '$2 == "c.txt" { print $1 }' "$SCOPE_OUT")" = INCOMING ]; then pass "scope-out lists c.txt as incoming only"; else fail "scope-out lists c.txt as incoming only — got: $(cat "$SCOPE_OUT")"; fi
+    if scope_has '^adopted' a.txt; then pass "scope-out lists a.txt as adopted"; else fail "scope-out lists a.txt as adopted"; fi
 }
 
 case_begin "delta-chunk-is-the-change-since-the-recorded-tree" "bin/lib/review-code-codex/priority-collect.sh"
@@ -54,8 +79,7 @@ R="$(feature_repo cd1)"
 TREE="$(git -C "${R:?}" rev-parse 'HEAD^{tree}')"
 HEAD1="$(git -C "${R:?}" rev-parse HEAD)"
 printf 'delta-line-2929\n' >> "$R/a.txt"
-pp_exec "$R" --base main
-if pp_has_fixed "$(body)" "b.txt"; then pass "precondition: the full review carries b.txt (changed vs main)"; else fail "precondition: the full review carries b.txt"; fi
+if pp_has_fixed "$(git -C "$R" diff main)" "b.txt"; then pass "precondition: the change against main carries b.txt"; else fail "precondition: the change against main carries b.txt"; fi
 delta_run "$R" "$TREE" "$HEAD1"
 B="$(body)"
 if pp_has_fixed "$B" "+delta-line-2929"; then pass "the delta carries the edit since the record"; else fail "the delta carries the edit since the record"; fi
@@ -68,23 +92,34 @@ case_begin "merge-incoming-change-is-excluded-from-the-delta" "bin/lib/review-co
 R="$(feature_repo cd2)"
 TREE="$(git -C "${R:?}" rev-parse 'HEAD^{tree}')"
 HEAD1="$(git -C "${R:?}" rev-parse HEAD)"
-# #3193 D5: only a merge reachable from origin's default ref is incoming. origin/main moves ahead to the
-# c.txt commit while the local main stays behind, so --base main alone still shows c.txt in a full review.
-git -C "${R:?}" checkout -q -b side main
-printf 'incoming-2929\n' > "$R/c.txt"
-git -C "${R:?}" add c.txt
-git -C "${R:?}" commit -q -m incoming
-git -C "${R:?}" update-ref refs/remotes/origin/main side
-git -C "${R:?}" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-git -C "${R:?}" checkout -q feature-cd2
+move_main "$R" cd2
 git -C "${R:?}" merge -q --no-edit side
-printf 'own-edit-2929\n' >> "$R/a.txt"
-pp_exec "$R" --base main
-if pp_has_fixed "$(body)" "incoming-2929"; then pass "precondition: the full review carries the merged-in c.txt"; else fail "precondition: the full review carries the merged-in c.txt"; fi
-delta_run "$R" "$TREE" "$HEAD1"
-B="$(body)"
-if pp_has_fixed "$B" "+own-edit-2929"; then pass "the session's own edit is in the delta"; else fail "the session's own edit is in the delta"; fi
-if pp_has_fixed "$B" "incoming-2929"; then fail "the merged-in c.txt is excluded"; else pass "the merged-in c.txt is excluded"; fi
+printf 'own-edit\n' >> "$R/a.txt"
+assert_main_left_out "$R" "$TREE" "$HEAD1"
+case_end
+
+case_begin "code-delta-after-a-rebase" "bin/lib/review-code-codex/priority-collect.sh"
+R="$(feature_repo rebase)"
+TREE="$(git -C "${R:?}" rev-parse 'HEAD^{tree}')"
+HEAD1="$(git -C "${R:?}" rev-parse HEAD)"
+move_main "$R" rebase
+git -C "${R:?}" rebase -q side
+if git -C "${R:?}" merge-base --is-ancestor "$HEAD1" HEAD; then fail "precondition: the rebase rewrote the recorded head"; else pass "precondition: the rebase rewrote the recorded head"; fi
+printf 'own-edit\n' >> "$R/a.txt"
+assert_main_left_out "$R" "$TREE" "$HEAD1"
+if pp_has_fixed "$(body)" "+alpha line 0"; then fail "the rebased, already reviewed lines are not sent again"; else pass "the rebased, already reviewed lines are not sent again"; fi
+case_end
+
+case_begin "code-delta-after-a-fast-forward" "bin/lib/review-code-codex/priority-collect.sh"
+R="$(pp_new_repo ff)"
+TREE="$(git -C "${R:?}" rev-parse 'HEAD^{tree}')"
+HEAD1="$(git -C "${R:?}" rev-parse HEAD)"
+move_main "$R" ff
+git -C "${R:?}" merge -q --ff-only side
+if [ "$(git -C "${R:?}" rev-parse HEAD)" = "$(git -C "${R:?}" rev-parse side)" ]; then pass "precondition: HEAD was fast-forwarded to main"; else fail "precondition: HEAD was fast-forwarded to main"; fi
+printf 'own-edit\n' > "$R/a.txt"
+git -C "${R:?}" add a.txt
+assert_main_left_out "$R" "$TREE" "$HEAD1"
 case_end
 
 case_begin "dropped-path-reappears-in-the-next-delta" "bin/lib/review-code-codex/priority-collect.sh"

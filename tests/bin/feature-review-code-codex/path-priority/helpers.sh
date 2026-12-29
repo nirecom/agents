@@ -4,6 +4,8 @@
 # Fixture builders + observation helpers shared by every P-row, split out because the rows now span six files. pp_diff_body_*/pp_scope_* matter most: they separate "was reviewed" from "name appeared in a caveat" and "budget honoured" from "whole diff sent, one line printed".
 # TL3 gap: every helper observes a shell mock's stdin, so a prompt inside the line budget may still exceed the real model's context window; pp_new_repo fixtures use whatever path encoding this host's filesystem allows, so a refused name is never exercised. Mitigation: WORKFLOW_USER_VERIFIED preflight, category merge-base-suspect.
 
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "helpers.sh: source only" >&2; exit 1; fi
+
 PP_CAPTURE="$TMPDIR_BASE/captured-path-priority.txt"
 PP_STDOUT="$TMPDIR_BASE/pp-stdout.txt"
 PP_STDERR="$TMPDIR_BASE/pp-stderr.txt"
@@ -95,7 +97,7 @@ pp_new_repo() { # <name> ; prints the repo path, on a feature branch off main
     local name="$1"
     local repo
     repo="$(pp_new_base_repo "$name")"
-    git -C "$repo" checkout -q -b "feature-$name"
+    git -C "${repo:?}" checkout -q -b "feature-$name"
     printf '%s' "$repo"
 }
 
@@ -106,14 +108,14 @@ pp_new_base_repo() { # <name> ; prints the repo path, HEAD on main, nothing bran
     local repo="$TMPDIR_BASE/$name"
     rm -rf "$repo"
     mkdir -p "$repo"
-    git -C "$repo" init -q
-    git -C "$repo" config core.hooksPath "$repo/.git/no-such-hooks"
-    git -C "$repo" config user.email "test@example.com"
-    git -C "$repo" config user.name "Test"
-    git -C "$repo" config commit.gpgsign false
+    git -C "${repo:?}" -c init.defaultBranch=main init -q
+    git -C "${repo:?}" config core.hooksPath "$repo/.git/no-such-hooks"
+    git -C "${repo:?}" config user.email "test@example.com"
+    git -C "${repo:?}" config user.name "Test"
+    git -C "${repo:?}" config commit.gpgsign false
     echo "init" > "$repo/README.md"
-    git -C "$repo" add README.md
-    git -C "$repo" commit -q -m "initial"
+    git -C "${repo:?}" add README.md
+    git -C "${repo:?}" commit -q -m "initial"
     printf '%s' "$repo"
 }
 

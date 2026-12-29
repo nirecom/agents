@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/lib/codex-review-loop/held-guidance.js, hooks/workflow-state/reentry/changed-files.js, bin/workflow/lib/next-step/reentry-note-prompt.js, bin/workflow/record-reentry-note, bin/lib/codex-review-loop/review-rounds-store.js
-// Tags: TL2, step-reentry, reentry-limit, held-guidance, reentry-note, review-rounds, git-fixture, table-driven, scope:issue-specific, pwsh-not-required, issue-3193, recorded-head
+// Tags: TL2, step-reentry, reentry-limit, held-guidance, reentry-note, review-rounds, git-fixture, table-driven, scope:issue-specific, pwsh-not-required, issue-3193, recorded-head, issue-3325
 // #3267 S10 / S10a: the guidance a held step gives (exits as ready echo lines, changes since the last
 // review, a one-line warning, the note recorded after the anchor or "not recorded"), the prompt to
 // record a note, the record-reentry-note CLI, and the open_high / head fields appendRow keeps.
@@ -251,7 +251,44 @@ test("review_tests (#3193 D2): committing the reviewed tests lists only a later 
 });
 caseEnd();
 
-caseBegin("guidance-plan-draft-against-fingerprint", "bin/lib/codex-review-loop/held-guidance.js");
+caseBegin("guidance-review-tests-after-rebase", "bin/lib/codex-review-loop/held-guidance.js");
+test("review_tests (#3325): after a rebase onto main the own change is listed; an unreadable recorded head reads as unknown", () => {
+  const r = repo();
+  git(r.dir, ["branch", "side"]);
+  const own = path.join(r.dir, "tests", "own.test.js");
+  fs.mkdirSync(path.dirname(own));
+  fs.writeFileSync(own, "// reviewed\n");
+  git(r.dir, ["add", "tests"]);
+  git(r.dir, ["commit", "-q", "-m", "own test"]);
+  const files = { "tests/own.test.js": hashObject(r.dir, "tests/own.test.js") };
+  const recordedAt = (head) => {
+    const sid = sessionAt("review_tests", [Object.assign(manifestEvent(files, head), tag)]);
+    rowOf(sid, "test-review", { exit: 2, verdict: "NEEDS_REVISION" });
+    return sid;
+  };
+  const sid = recordedAt(git(r.dir, ["rev-parse", "HEAD"]));
+  const side = `${r.dir}-side`;
+  git(r.dir, ["worktree", "add", "-q", side, "side"]);
+  fs.mkdirSync(path.join(side, "tests"));
+  fs.writeFileSync(path.join(side, "tests", "from-main.test.js"), "// main\n");
+  git(side, ["add", "tests"]);
+  git(side, ["commit", "-q", "-m", "main moves"]);
+  git(r.dir, ["update-ref", "refs/remotes/origin/main", "side"]);
+  git(r.dir, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+  git(r.dir, ["rebase", "-q", "origin/main"]);
+  fs.writeFileSync(own, "// edited after the rebase\n");
+  git(r.dir, ["add", "tests"]);
+  const out = guide(sid, "review_tests", r.dir);
+  assert.match(out, /^ {2}tests\/own\.test\.js$/m, `the own change is listed:\n${out}`);
+  assert.ok(!out.includes("tests/from-main.test.js"), `main's test is not listed:\n${out}`);
+
+  const lost = guide(recordedAt("1".repeat(40)), "review_tests", r.dir);
+  assert.match(lost, /unknown — not listed/, `an unreadable head reads as unknown:\n${lost}`);
+  assert.ok(!lost.includes("tests/own.test.js"), `no list without a readable head:\n${lost}`);
+});
+caseEnd();
+
+caseBegin("guidance-plan-draft-against-fingerprint","bin/lib/codex-review-loop/held-guidance.js");
 test("outline / detail: the draft's git hash-object against the last row's fingerprint decides changed or unchanged", () => {
   const r = repo();
   for (const [step, format] of [["outline", "outline-plan"], ["detail", "detail-plan"]]) {

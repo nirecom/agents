@@ -1,45 +1,24 @@
 "use strict";
 // Tests: hooks/lib/merge-incoming.js, hooks/lib/origin-default-ref.js, hooks/workflow-gate/review-tests-evidence.js
-// Tags: TL2, review-tests, review-scope, merge-incoming, fingerprint, reopen, commit-gate, real-git, security, scope:issue-specific, issue-3193
-// #3193 D2-D5/D7: the verify side diffs against the recorded head and drops the paths a merge from origin's
-// default branch brought in, on both sides, during the merge (MERGE_HEAD) and after its commit (second parent).
-// A merge of a branch origin/main cannot reach, a hand-resolved path, and a path the merge never changed stay
-// in scope. A rebase leaves a recorded head that is no ancestor (stale, recorded-head-not-ancestor).
+// Tags: TL2, review-tests, review-scope, merge-incoming, fingerprint, reopen, commit-gate, real-git, security, scope:issue-specific, issue-3193, issue-3325
+// #3193 D2-D5/D7, #3325: the verify side diffs against the recorded head and drops the paths origin's default
+// branch brought in by a merge (during it and after its commit), a fast-forward or a rebase. A path this branch's
+// commits touched, a merge of a branch origin/main cannot reach, a hand-resolved path, and a path main never
+// changed stay in scope. Only an unreadable recorded head is stale by itself (recorded-head-unreadable).
+// The rest is in feature-3193-merge-incoming-freshness-{moved-main,nothing-excluded}.js.
 // TL3 gap (what this test does NOT catch):
 // - a real /review-tests -> /merge-to-main loop in a live session, where gh pr merge fails on a moved base
 // - a clone whose origin/HEAD is unset and whose default branch is neither DEFAULT_BRANCHES nor local
-const { caseBegin, caseEnd, isolate } = require("../lib/harness");
+const { caseBegin, caseEnd } = require("../lib/harness");
 
 const assert = require("node:assert");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { after, test } = require("node:test");
+const { test } = require("node:test");
+const h = require("./feature-3193-merge-incoming-freshness/setup")({ caseBegin, caseEnd, test });
+const G = require("./feature-3193-merge-incoming-freshness/gitlink")(h);
+const F = require("./feature-3193-merge-incoming-freshness/git-failure")(h);
 
-const ROOT = path.resolve(__dirname, "..", "..");
-delete process.env.CLAUDE_CODE_SESSION_ID;
-const restore = isolate();
-const savedBranches = process.env.DEFAULT_BRANCHES;
-process.env.DEFAULT_BRANCHES = "main";
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "f3193-merge-"));
-after(() => {
-  restore();
-  if (savedBranches === undefined) delete process.env.DEFAULT_BRANCHES;
-  else process.env.DEFAULT_BRANCHES = savedBranches;
-  fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-});
-
-const { world, body, incomingList, INCOMING } = require("./feature-3193-merge-incoming-freshness/fixture");
-const mergeIncoming = require(path.join(ROOT, "hooks", "lib", "merge-incoming.js"));
-const { checkReviewTests } = require(path.join(ROOT, "hooks", "workflow-gate", "review-tests-checker.js"));
-const { reopenReviewTestsAfterWriteCode } = require(path.join(ROOT, "hooks", "workflow-state", "review-tests-reopen.js"));
-
+const { TMP, world, body, gate, reopen, assertStale, mergeIncoming, incomingList, INCOMING, mergeMain, commitMerge } = h;
 const SKIP = { action: "skip" };
-const gate = (fx, rec) => checkReviewTests("review_tests", { status: "complete", review_scope_manifest: rec },
-  { docsOnly: false, writeTestsEvidenceBypassed: false, repoDir: fx.repo, sessionId: fx.sid });
-const reopen = (fx) => reopenReviewTestsAfterWriteCode(fx.sid, fx.repo, "sentinel");
-const mergeMain = (fx) => fx.git("merge", "--no-commit", "--no-ff", "-q", "origin/main");
-const commitMerge = (fx) => fx.git("commit", "-q", "--no-edit");
 
 // The PM condition 2 checks at one stage: the gate skips, write_code does not reopen, select names no incoming path.
 function assertIncomingIgnored(fx, rec, stage) {
@@ -52,12 +31,6 @@ function assertIncomingIgnored(fx, rec, stage) {
     assert.ok(!s.review.includes(rel) && !s.deleted.includes(rel), `${stage}: ${rel} is neither REVIEW nor DELETED\n${s.stdout}`);
   }
 }
-const assertStale = (fx, rec, stage) => {
-  const g = gate(fx, rec);
-  assert.strictEqual(g.action, "block", `${stage}: ${JSON.stringify(g)}`);
-  assert.strictEqual(g.reason, "stale-fingerprint", `${stage}: ${JSON.stringify(g)}`);
-  return g;
-};
 
 caseBegin("incoming-recorded-before-merge", "hooks/workflow-gate/review-tests-evidence.js");
 test("(i) a review recorded before the merge stays fresh during the merge and after its commit", () => {
@@ -161,4 +134,16 @@ test("(iv) a reviewed test deleted on the branch is not excluded because main la
 });
 caseEnd();
 
-require("./feature-3193-merge-incoming-freshness/no-merge")({ TMP, caseBegin, caseEnd, test, world, body, gate, reopen, assertStale, mergeIncoming, incomingList, INCOMING, mergeMain });
+caseBegin("ignored-submodule-change-stays-in-scope", "hooks/lib/merge-incoming.js");
+G.ignoredSubmoduleChange();
+caseEnd();
+
+caseBegin("staged-main-gitlink-on-older-head-stays-in-scope", "hooks/lib/merge-incoming.js");
+G.stagedMainGitlinkOnOlderHead();
+caseEnd();
+
+caseBegin("unreadable-default-ref-candidate-excludes-nothing", "hooks/lib/merge-incoming.js");
+F.defaultRefSearch();
+caseEnd();
+
+require("./feature-3193-merge-incoming-freshness/no-merge")(h);

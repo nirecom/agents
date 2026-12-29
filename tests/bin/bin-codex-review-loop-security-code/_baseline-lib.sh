@@ -31,10 +31,10 @@ brief() {
 # scanned <report> [exec] — the fallback round: the scanner's report enters the loop with no --round.
 scanned() { run_loop --prestaged-report "$1" --prestaged-producer security-scanner --prestaged-exec "${2:-PERFORMED}"; }
 
-# incoming <repo> <file> <text> — origin's default branch gains <file>; the feature branch merges it.
+# advance_main <repo> <file> <text> — origin's default branch gains <file>.
 # The side commit is made in a linked worktree: the loop's own edit keeps the feature worktree dirty,
 # so a checkout there would abort and the "incoming" commit would land on the feature branch instead.
-incoming() {
+advance_main() {
     local side="$TMPDIR_BASE/side-$SID"
     git -C "${1:?}" worktree add -q -b side "$side" main
     printf '%s\n' "$3" > "$side/$2"
@@ -42,6 +42,10 @@ incoming() {
     git -C "${side:?}" commit -q -m incoming
     git -C "${1:?}" update-ref refs/remotes/origin/main side
     git -C "${1:?}" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+}
+# incoming <repo> <file> <text> — advance_main, then the feature branch merges it.
+incoming() {
+    advance_main "$@"
     git -C "${1:?}" merge -q --no-edit side
     assert_eq "precondition: the incoming merge is a two-parent commit" "1" "$(git -C "${1:?}" rev-parse -q --verify HEAD^2 >/dev/null && echo 1 || echo 0)"
 }

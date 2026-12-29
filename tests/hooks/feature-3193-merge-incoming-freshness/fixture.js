@@ -1,5 +1,5 @@
 "use strict";
-// Fixture for tests/hooks/feature-3193-merge-incoming-freshness.js: a work clone of a bare origin.
+// Fixture for tests/hooks/feature-3193-merge-incoming-freshness*.js: a work clone of a bare origin.
 // The base commit holds tests/a.sh, tests/b.sh, tests/main-moved.sh and hooks/impl.js. After the clone,
 // origin/main moves on: it adds tests/incoming.sh and changes tests/main-moved.sh. The clone sits on
 // branch `feature` at the base commit with origin/main fetched. The caller pins the state and plans dirs.
@@ -36,14 +36,10 @@ function writeFile(repo, rel, text) {
   fs.writeFileSync(path.join(repo, rel), text);
 }
 
-let seq = 0;
-function world(tmp) {
-  seq += 1;
-  const dir = path.join(tmp, `w-${seq}`).replace(/\\/g, "/");
+function buildTemplate(dir) {
   const seed = `${dir}/seed`;
   const origin = `${dir}/origin.git`;
   const repo = `${dir}/work`;
-  const sid = `f3193-merge-${seq}`;
   gitInit(seed);
   configure(seed);
   runGit(seed, ["checkout", "-q", "-b", "main"]);
@@ -66,11 +62,39 @@ function world(tmp) {
   runGit(seed, ["push", "-q", "origin", "main"]);
   runGit(repo, ["fetch", "-q", "origin"]);
   runGit(repo, ["checkout", "-q", "-b", "feature"]);
-  stateIo.writeState(sid, stateIo.createInitialState(sid, { cwd: "." }));
-  return makeFx(repo, sid);
+  // The sample hooks are most of the files a copy would carry.
+  for (const gitDir of [`${seed}/.git`, origin, `${repo}/.git`]) fs.rmSync(`${gitDir}/hooks`, { recursive: true, force: true });
 }
 
-function makeFx(repo, sid) {
+let seq = 0;
+// The history is built once and copied per case; the copies differ only in the remote url.
+function world(tmp) {
+  seq += 1;
+  const template = path.join(tmp, "template").replace(/\\/g, "/");
+  if (!fs.existsSync(template)) buildTemplate(template);
+  const dir = path.join(tmp, `w-${seq}`).replace(/\\/g, "/");
+  const sid = `f3193-merge-${seq}`;
+  fs.cpSync(template, dir, { recursive: true });
+  for (const clone of ["seed", "work"]) {
+    const config = `${dir}/${clone}/.git/config`;
+    const text = fs.readFileSync(config, "utf8");
+    assert.ok(text.includes(`${template}/origin.git`), `fixture: the remote url is in ${config}`);
+    fs.writeFileSync(config, text.replaceAll(`${template}/origin.git`, `${dir}/origin.git`));
+  }
+  stateIo.writeState(sid, stateIo.createInitialState(sid, { cwd: "." }));
+  return makeFx(`${dir}/work`, sid, `${dir}/seed`);
+}
+
+function makeFx(repo, sid, seed) {
+  // advanceMain(edit): one more commit on origin/main, made in the seed clone and fetched here.
+  const advanceMain = (edit) => {
+    runGit(seed, ["pull", "-q", "--ff-only", "origin", "main"]);
+    edit({ dir: seed, write: (rel, text) => writeFile(seed, rel, text), git: (...a) => runGit(seed, a) });
+    runGit(seed, ["add", "-A"]);
+    runGit(seed, ["commit", "-q", "-m", "main moves again"]);
+    runGit(seed, ["push", "-q", "origin", "main"]);
+    runGit(repo, ["fetch", "-q", "origin"]);
+  };
   const git = (...a) => runGit(repo, a);
   const tryGit = (...a) => runGit(repo, a, { allowFail: true });
   const change = (rel, text) => { writeFile(repo, rel, text); git("add", "--", rel); };
@@ -102,7 +126,7 @@ function makeFx(repo, sid) {
       review: of("REVIEW").map((a) => a.slice(repo.length + 1)), deleted: of("DELETED") };
   };
   const stepStatus = (step) => { const s = stateIo.readState(sid); return ((s && s.steps && s.steps[step]) || {}).status; };
-  return { repo, sid, git, tryGit, change, head, merging, isAncestor, record, assertRecordedBeforeMerge, select, stepStatus };
+  return { repo, sid, git, tryGit, change, advanceMain, head, merging, isAncestor, record, assertRecordedBeforeMerge, select, stepStatus };
 }
 
 // incomingList(r): the path list of a detectIncomingSince / detectMergeIncoming result, sorted.

@@ -2,26 +2,35 @@
 // detectMergeIncoming(repoDir, stagedPaths): which staged paths are merge-incoming files — paths whose
 // index state (blob and mode, or absence) equals MERGE_HEAD's. Returns one of three states and never
 // throws: not-merging | merging { mergeHead, paths ⊆ stagedPaths } | undecidable { reason }.
+// detectIncomingSince(repoDir, paths, { sinceHead }) → { paths: Set, defaultRef }: which paths main changed since
+// sinceHead and this branch did not, by merge, rebase or fast-forward (#3193, #3325); never throws, and
+// excludes nothing when git fails. Its rules: docs/architecture/claude-code/review-baseline.md.
 // The merge state itself comes from merge-state.js (readMergeState); git inherits GIT_DIR /
 // GIT_INDEX_FILE, so the temporary index of a `git commit <paths>` pre-commit (#2507) is compared.
-// The diff peels the oid with ^{commit}: a tree or blob oid in MERGE_HEAD is undecidable (diff-failed).
 
 const { readMergeState, runGit, MERGE_STATE, undecidable } = require("./merge-state");
 const { originDefaultRef } = require("./origin-default-ref");
+const { ownCommitPaths } = require("./merge-incoming/own-commits");
 
 const MERGE_INCOMING_STATE = MERGE_STATE;
+const OID_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/;
 
 const nulList = (stdout) => stdout.split("\0").filter(Boolean);
+
+// The options keep a user's diff.renames and diff.ignoreSubmodules from hiding an old path or a changed gitlink.
+function diffPaths(repoDir, revs) {
+  const r = runGit(repoDir, ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", ...revs]);
+  return r.ok ? new Set(nulList(r.stdout)) : null;
+}
 
 function detect(repoDir, stagedPaths) {
   if (typeof repoDir !== "string" || repoDir === "" || !Array.isArray(stagedPaths)) return undecidable("invalid-argument");
   const ms = readMergeState(repoDir);
   if (ms.state !== MERGE_STATE.MERGING) return ms;
   const mergeHead = ms.mergeHead;
-  // --ignore-submodules=none: a user's diff.ignoreSubmodules must not hide a changed gitlink.
-  const diff = runGit(repoDir, ["diff", "--cached", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", `${mergeHead}^{commit}`]);
-  if (!diff.ok) return undecidable("diff-failed");
-  const differing = new Set(nulList(diff.stdout));
+  // ^{commit}: a tree or blob oid in MERGE_HEAD is undecidable, not compared.
+  const differing = diffPaths(repoDir, ["--cached", `${mergeHead}^{commit}`]);
+  if (!differing) return undecidable("diff-failed");
   return { state: MERGE_STATE.MERGING, mergeHead, paths: new Set(stagedPaths.filter((p) => !differing.has(p))) };
 }
 
@@ -33,56 +42,66 @@ function detectMergeIncoming(repoDir, stagedPaths) {
   }
 }
 
-// Merge pairs (M, P): the in-progress (MERGE_HEAD, HEAD), then every two-parent merge in
-// sinceHead..HEAD as (second parent, first parent). An octopus or undecidable MERGE_HEAD adds none.
-function mergePairs(repoDir, sinceHead) {
-  const pairs = [];
+function resolveDefaultRef(repoDir) {
+  return originDefaultRef((args) => {
+    const r = runGit(repoDir, args);
+    if (!r.ok && r.status !== 1) throw new Error(`git ${args[0]} failed`);
+    return r;
+  });
+}
+
+// The only merge base, or null on none, several, or a git failure.
+function soleMergeBase(repoDir, a, b) {
+  const r = runGit(repoDir, ["merge-base", "--all", a, b]);
+  const bases = r.ok ? r.stdout.split(/\r?\n/).filter(Boolean) : [];
+  return bases.length === 1 ? bases[0] : null;
+}
+
+// → { oid, inHead } of the version of main to compare with, or null. inHead: HEAD already holds it (the fork
+// point), unlike the MERGE_HEAD of a merge from main in progress.
+function mainVersion(repoDir, ref, head) {
   const ms = readMergeState(repoDir);
-  if (ms.state === MERGE_STATE.MERGING) pairs.push({ m: ms.mergeHead, p: "HEAD" });
-  const range = typeof sinceHead === "string" && sinceHead !== "" ? `${sinceHead}..HEAD` : "HEAD";
-  const log = runGit(repoDir, ["rev-list", "--merges", "--parents", range]);
-  if (!log.ok) return pairs;
-  for (const line of log.stdout.split(/\r?\n/)) {
-    const oids = line.trim().split(/\s+/).filter(Boolean);
-    if (oids.length === 3) pairs.push({ m: oids[2], p: oids[1] });
+  if (ms.state === MERGE_STATE.UNDECIDABLE && ms.reason !== "octopus") return null;
+  if (ms.state === MERGE_STATE.MERGING) {
+    const onMain = runGit(repoDir, ["merge-base", "--is-ancestor", ms.mergeHead, ref]);
+    if (onMain.ok) return { oid: ms.mergeHead, inHead: false };
+    if (onMain.status !== 1) return null;
   }
-  return pairs;
+  const oid = soleMergeBase(repoDir, head, ref);
+  return oid && { oid, inHead: true };
 }
 
-function pairIncoming(repoDir, ref, pair, wanted) {
-  if (!runGit(repoDir, ["merge-base", "--is-ancestor", pair.m, ref]).ok) return [];
-  const base = runGit(repoDir, ["merge-base", "--all", pair.p, pair.m]);
-  const bases = base.ok ? base.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
-  if (bases.length !== 1) return [];
-  const changed = runGit(repoDir, ["diff", "--name-only", "--no-renames", "-z", bases[0], pair.m]);
-  if (!changed.ok) return [];
-  const byM = new Set(nulList(changed.stdout));
-  const idx = runGit(repoDir, ["diff", "--cached", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", `${pair.m}^{commit}`]);
-  if (!idx.ok) return [];
-  const differing = new Set(nulList(idx.stdout));
-  return wanted.filter((p) => byM.has(p) && !differing.has(p));
+function incomingSince(repoDir, wanted, ref, sinceHead) {
+  const headRev = runGit(repoDir, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]);
+  const head = headRev.stdout.trim();
+  if (!headRev.ok || !OID_RE.test(head)) return [];
+  const main = mainVersion(repoDir, ref, head);
+  const base = main && soleMergeBase(repoDir, sinceHead, main.oid);
+  const byMain = base && diffPaths(repoDir, [base, main.oid]);
+  let found = byMain ? wanted.filter((p) => byMain.has(p)) : [];
+  for (const side of main && main.inHead ? ["--cached", head] : ["--cached"]) {
+    if (found.length === 0) return [];
+    const differing = diffPaths(repoDir, [side, main.oid]);
+    if (!differing) return [];
+    found = found.filter((p) => !differing.has(p));
+  }
+  if (found.length === 0) return [];
+  const own = ownCommitPaths(repoDir, { sinceHead, base, main: main.oid, head });
+  return own ? found.filter((p) => !own.has(p)) : [];
 }
 
-// detectIncomingSince(repoDir, paths, { sinceHead }) (#3193 D4) → { paths: Set, defaultRef }; never throws.
-// A pair counts only when M is reachable from origin's default ref; a path is incoming when M changed
-// it against the single merge base of P and M and the index state equals M's. No default ref → none.
 function detectIncomingSince(repoDir, paths, opts = {}) {
-  const found = new Set();
+  const none = (defaultRef) => ({ paths: new Set(), defaultRef });
   try {
-    if (typeof repoDir !== "string" || repoDir === "" || !paths || typeof paths[Symbol.iterator] !== "function") return { paths: found, defaultRef: null };
+    if (typeof repoDir !== "string" || repoDir === "" || !paths || typeof paths[Symbol.iterator] !== "function") return none(null);
     const wanted = [...new Set(paths)];
-    if (wanted.length === 0) return { paths: found, defaultRef: null };
-    const ref = originDefaultRef((args) => {
-      const r = runGit(repoDir, args);
-      return { status: r.ok ? 0 : 1, stdout: r.stdout };
-    });
-    if (!ref) return { paths: found, defaultRef: null };
-    for (const pair of mergePairs(repoDir, opts.sinceHead)) {
-      for (const p of pairIncoming(repoDir, ref, pair, wanted)) found.add(p);
-    }
-    return { paths: found, defaultRef: ref };
+    if (wanted.length === 0) return none(null);
+    const ref = resolveDefaultRef(repoDir);
+    // A local branch cannot show that origin's default branch holds the change.
+    if (!ref || ref.startsWith("refs/heads/") || !OID_RE.test(String(opts.sinceHead))) return none(ref);
+    return { paths: new Set(incomingSince(repoDir, wanted, ref, opts.sinceHead)), defaultRef: ref };
   } catch {
-    return { paths: found, defaultRef: null };
+    return none(null);
   }
 }
 

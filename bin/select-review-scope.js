@@ -79,8 +79,8 @@ function main(argv) {
     process.stderr.write(`${NAME}: no worktree resolved (pass --worktree)\n`);
     return 4;
   }
-  // #3193 D2/D3: the scope compares against the recorded head (verify side); a recorded head that is
-  // no ancestor reviews the record side's scope in full (no-record). The unreviewed evidence
+  // #3193 D2/D3: the scope compares against the recorded head (verify side); a recorded head that
+  // cannot be read reviews the record side's scope in full (no-record). The unreviewed evidence
   // fingerprint is always the record side's, the basis computeAcceptedManifest recomputes.
   const opts = { sessionId: args.session };
   const state = readState(args.session);
@@ -93,11 +93,11 @@ function main(argv) {
     process.stderr.write(`${NAME}: review-scope manifest failed: ${failed.error}\n`);
     return 4;
   }
-  const current = verify.notAncestor ? recordSide : verify;
+  const current = verify.headUnreadable ? recordSide : verify;
   let decision;
   if (!state) {
     decision = { ...decideReviewScope(null, current), reason: "no-state" };
-  } else if (verify.notAncestor) {
+  } else if (verify.headUnreadable) {
     decision = decideReviewScope(null, current);
   } else {
     // Without an accepted manifest the recorded version alone finds the change since the last review.

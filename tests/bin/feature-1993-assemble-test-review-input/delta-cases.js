@@ -65,7 +65,7 @@ exports.refWinsOverManifest = () => {
     write(dir, "tests/a.sh", "echo A\n");
     git(dir, "add", "tests");
     recordReview(dir, sid); // the manifest holds version A
-    recordRef(dir, sid, "tests/a.sh", "echo B\n"); // the ref holds version B
+    recordRef(dir, sid, { "tests/a.sh": "echo B\n" }); // the ref holds version B
     write(dir, "tests/a.sh", "echo C\n");
     git(dir, "add", "tests/a.sh"); // the index holds version C
     const r = run(dir, {}, sid);

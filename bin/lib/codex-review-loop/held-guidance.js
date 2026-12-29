@@ -57,8 +57,8 @@ function testChanges(view, repo) {
   const recorded = latestRecordedManifest(view.events || []);
   const current = isValidRecordedManifest(recorded)
     ? computeVerifySide(repo, recorded, { withDetail: false }, computeReviewScopeManifest) : null;
-  if (!current || !current.ok || current.notAncestor) {
-    return ["Changes after the last review: unknown — not listed (no recorded test manifest, no readable index, or a recorded head that is no ancestor of HEAD)."];
+  if (!current || !current.ok || current.headUnreadable) {
+    return ["Changes after the last review: unknown — not listed (no recorded test manifest, no readable index, or a recorded head that cannot be read)."];
   }
   const d = changeSet(inScope(recorded.files, new Set(current.incoming)), inScope(current.files));
   const all = [...d.added, ...d.modified, ...d.deleted].sort();
