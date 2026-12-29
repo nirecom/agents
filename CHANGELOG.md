@@ -696,3 +696,7 @@ Changes: The installer now installs Node.js LTS and makes it the default when np
 ### FEATURE: PR #3378 (2026-12-29)
 Background: feat(#3373, #2777): review the Claude fallback in file groups and keep the ledger on partial reviews
 Changes: #3373: When Codex is unavailable, the Claude fallback for code security and test reviews now reviews large changes in the same file groups as Codex.;#2777: A partial review with open concerns is no longer reported as approved, and its concerns are kept.
+
+### FEATURE: PR #3379 (2026-12-29)
+Background: fix(#3325): do not count changes brought in from main as this branch's changes
+Changes: After you rebase or fast-forward a branch, the test, code and security reviews and the commit gate no longer treat the changes that came in from main as changes of your branch. When it cannot tell where a change came from, the change is still reviewed.
