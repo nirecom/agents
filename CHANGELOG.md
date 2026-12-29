@@ -692,3 +692,7 @@ Changes: Issue filing approval now survives messages from other sessions and bac
 ### FEATURE: PR #3376 (2026-12-29)
 Background: feat(#3372): install Node.js LTS and bash 4+ from the installer
 Changes: The installer now installs Node.js LTS and makes it the default when npm is missing, instead of stopping and asking you to install it. If nvm or fnm was only just installed, restart the terminal and re-run the installer once. (#3372);On macOS and Linux the installer now installs bash 4 or later when the bash on PATH is older. (#3372)
+
+### FEATURE: PR #3378 (2026-12-29)
+Background: feat(#3373, #2777): review the Claude fallback in file groups and keep the ledger on partial reviews
+Changes: #3373: When Codex is unavailable, the Claude fallback for code security and test reviews now reviews large changes in the same file groups as Codex.;#2777: A partial review with open concerns is no longer reported as approved, and its concerns are kept.
