@@ -688,3 +688,7 @@ Changes: Prompt files (`rules/`, `skills/`, `agents/`) are about 28% shorter, so
 ### FEATURE: PR #3375 (2026-12-29)
 Background: fix(#3329): record issue filing approval from what the user typed or chose
 Changes: Issue filing approval now survives messages from other sessions and background completion notices, and a written instruction to file an issue counts as approval.
+
+### FEATURE: PR #3376 (2026-12-29)
+Background: feat(#3372): install Node.js LTS and bash 4+ from the installer
+Changes: The installer now installs Node.js LTS and makes it the default when npm is missing, instead of stopping and asking you to install it. If nvm or fnm was only just installed, restart the terminal and re-run the installer once. (#3372);On macOS and Linux the installer now installs bash 4 or later when the bash on PATH is older. (#3372)
