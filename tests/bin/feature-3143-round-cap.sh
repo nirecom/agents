@@ -223,19 +223,25 @@ sid="d3"
 F=test-review
 export FX_RV=1
 seed_sid "$sid"
-PA=(--prestaged-producer test-reviewer --prestaged-exec PERFORMED)
+st seed "$sid"
+# rt_fallback <report> — RT-2's input, the brief, and the settled <report> (#3373) back through the wrapper.
+rt_fallback() {
+    rt_input "$sid"
+    wrapa review-tests "$sid" --fallback-brief
+    fbs_settle "$ROOT" test-review "$W_OUT" "$1"
+    PA=(--prestaged-report "$FBS_REPORT" --prestaged-producer test-reviewer --prestaged-exec PERFORMED)
+    wrapa review-tests "$sid" "${PA[@]}"
+}
 report "$FX_TMP/$sid-r1.md" "NEEDS_REVISION" "C1. [HIGH] the wrapper drops the fallback round"
-rt_input "$sid"
-wrapa review-tests "$sid" --prestaged-report "$FX_TMP/$sid-r1.md" "${PA[@]}"
+rt_fallback "$FX_TMP/$sid-r1.md"
 assert_eq "wrapper round 1: exit 1" "1" "$W_RC"
 report "$FX_TMP/$sid-r2.md" "NEEDS_REVISION" "C1: unresolved — still dropped"
 author_edit tests/t.sh
-rt_input "$sid"
-wrapa review-tests "$sid" --prestaged-report "$FX_TMP/$sid-r2.md" "${PA[@]}"
+rt_fallback "$FX_TMP/$sid-r2.md"
 assert_eq "wrapper round 2 (the cap) with HIGH open: exit 6, never 5" "6" "$W_RC"
 assert_eq "two rows, the last from the fallback at round 2" "2|cc-fallback|2" \
     "$(rows "$sid" "$F")|$(row "$sid" "$F" -1 source)|$(row "$sid" "$F" -1 round)"
-wrapa review-tests "$sid" --prestaged-report "$FX_TMP/$sid-r2.md" "${PA[@]}"
+wrapa review-tests "$sid" "${PA[@]}"
 assert_eq "wrapper rerun with the same input: exit 8" "8" "$W_RC"
 assert_eq "the refused rerun adds no row" "2" "$(rows "$sid" "$F")"
 unset FX_RV

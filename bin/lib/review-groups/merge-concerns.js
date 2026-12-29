@@ -100,4 +100,4 @@ function mergeConcernDeltas(answers) {
   ];
 }
 
-module.exports = { mergeConcernDeltas, norm, higherSeverity, alsoRaisedBy };
+module.exports = { mergeConcernDeltas, parseConcern, concernLine, splitDelta, norm, higherSeverity, alsoRaisedBy };

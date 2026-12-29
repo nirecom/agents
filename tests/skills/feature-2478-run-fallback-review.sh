@@ -4,7 +4,7 @@
 #
 # #2478 S3-3: after the review-tests wrapper ends exit 3 (codex unusable), run-fallback-review.sh
 # drives the CC-fallback round through the same wrapper: --brief prints FALLBACK_ROUND=<n> without
-# counting a round, and <report> forwards the test-reviewer report as a prestaged ADVANCE, which
+# counting a round, and <report> forwards the settled report (#3373) as a prestaged ADVANCE, which
 # records one cc-fallback row and replaces the rc 3 marker. The real wrapper and loop run here.
 # TL3 gap: the real test-reviewer agent writing the report in a live session (the report is stubbed).
 
@@ -71,9 +71,10 @@ case_end
 echo "=== S3-3 <report>: the fallback report becomes one counted round ==="
 case_begin "report-after-exit3-records-one-fallback-round" "skills/review-tests/scripts/run-fallback-review.sh"
 exit3 rep
-RAW="$(raw_of rep "$F")"
-report "$RAW" NEEDS_REVISION "C1. [HIGH] the fallback round is not counted"
-FX_RV=1 frs rep "$RAW"
+frs rep --brief
+report "$FX_TMP/rep-answer.md" NEEDS_REVISION "C1. [HIGH] the fallback round is not counted"
+fbs_settle "$ROOT" "$F" "$S_OUT" "$FX_TMP/rep-answer.md"
+FX_RV=1 frs rep "$FBS_REPORT"
 assert_eq "<report> NEEDS_REVISION: exit 1 (continue)" "1" "$S_RC"
 assert_not_contains "<report> is not refused by the terminal guard" "terminal exit" "$S_ERR"
 assert_not_contains "<report> is accepted as a prestaged producer" "not permitted" "$S_ERR"

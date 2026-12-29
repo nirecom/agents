@@ -144,6 +144,13 @@ test("Dropped: dedupe + sort, accept only a pending record, unreadable on a torn
   assert.strictEqual(REC.readDropped(sid, CODE).state, "unreadable");
   assert.strictEqual(REC.acceptDropped(sid, CODE, "x"), false, "an unreadable record is never accepted");
 });
+test("Dropped (#3373): over_limit waits until no path that can be sent is left, a carried one included", () => {
+  const sid = session("over");
+  const settle = (entries, dropped) => REC.settleDropped(sid, CODE, { entries, dropped }, { round: 1, scope: "full", unsendable: ["big.js"] });
+  const state = () => { const { record } = REC.readDropped(sid, CODE); return `${record.paths} ${record.over_limit === true}`; };
+  const states = [[{ "b.js": "1" }, ["a.js", "big.js"]], [{ "b.js": "1" }, ["big.js"]], [{ "a.js": "1" }, ["big.js"]]].map((round) => { settle(...round); return state(); });
+  assert.deepStrictEqual(states,["a.js,big.js false", "a.js,big.js false", "big.js true"]);
+});
 caseEnd();
 
 caseBegin("diff-blob-relabel-context-and-plan-input", "bin/lib/review-baseline/diff.js");

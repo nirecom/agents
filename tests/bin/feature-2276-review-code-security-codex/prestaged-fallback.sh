@@ -8,6 +8,9 @@
 # producer set closed against anything else.
 # Sourced last: opening this case closes the parent's suite case, so the parent's closing marker is a no-op.
 
+# shellcheck source=tests/lib/fallback-settle.sh
+. "$AGENTS_ROOT/tests/lib/fallback-settle.sh"
+
 case_begin "feature-2276-prestaged-fallback" "bin/run-codex-review-loop"
 echo ""
 echo "--- P: the prestaged security-scanner fallback ---"
@@ -25,6 +28,13 @@ scanner_brief() {
     local RL_EXTRA=()
     run_loop_sc --fallback-brief
     [ "$LAST_RC" -eq 0 ] || fail "scanner_brief: exit $LAST_RC — $LAST_OUT"
+    BRIEF_OUT="$LAST_OUT"
+}
+# scanner_round — settles the brief's run with $PRESTAGED as the scanner's answer (#3373) and re-enters the loop.
+scanner_round() {
+    fbs_settle "$AGENTS_ROOT" security-code "$BRIEF_OUT" "$PRESTAGED"
+    RL_EXTRA=(--prestaged-report "$FBS_REPORT" --prestaged-producer security-scanner --prestaged-exec "$FBS_LEVEL")
+    run_loop_sc
 }
 # author_edit — a revision between two rounds; an unedited tree starts no round (#2929).
 author_edit() { printf 'author revision\n' >> "${RL_REPO:?}/reviewed.txt"; }
@@ -41,8 +51,7 @@ assert_eq "P1: codex unavailable is exit 3 with the counter rolled back" \
 PRESTAGED="$PLANS/scanner.txt"
 scanner_brief
 scanner_report "$(anchored HIGH C1 'reviewed.txt' 5 'command injection' 'quote the argument')"
-RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PERFORMED)
-run_loop_sc
+scanner_round
 assert_eq "P1: the fallback re-run consumes round 1, not round 2" "1" "$(counter_state)"
 assert_eq "P1: a HIGH from the scanner still asks for a revision at round 1" "1" "$LAST_RC"
 assert_eq "P1: the scanner report is staged under its own producer name" "present" \
@@ -66,8 +75,7 @@ assert_not_contains "P2: the loop does not demand the absent codex producer" \
 RL_PATH="$NO_CODEX_PATH"
 author_edit
 scanner_brief
-RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PERFORMED)
-run_loop_sc
+scanner_round
 # #3143: no extension round — an unresolved HIGH at the round-2 ceiling is HIGH_UNRESOLVED.
 assert_eq "P3: an unresolved HIGH at the round-2 ceiling is HIGH_UNRESOLVED" \
     "rc=6 counter=deleted" "rc=$LAST_RC counter=$(counter_state)"
@@ -76,7 +84,9 @@ assert_eq "P3: an unresolved HIGH at the round-2 ceiling is HIGH_UNRESOLVED" \
 # unresolved round persists for the next pass. Only the round counter is retired.
 assert_eq "P3: the terminal exit preserves the ledger for the next pass" "present" "$(file_state "$(ledger_file)")"
 author_edit
-run_loop_sc
+# #3373: only a settled report of this tree reaches the cap check, so the third round has its own brief.
+scanner_brief
+scanner_round
 assert_eq "P3: a round past the cap is refused before review (ESCALATE, #3143 S10)" "2" "$LAST_RC"
 
 # --- P4: a clean scanner report approves ------------------------------------
@@ -85,8 +95,7 @@ RL_PATH="$NO_CODEX_PATH"
 PRESTAGED="$PLANS/scanner-clean.txt"
 scanner_brief
 scanner_report
-RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PERFORMED)
-run_loop_sc
+scanner_round
 assert_eq "P4: a clean scanner-only round approves and cleans up" \
     "rc=0 counter=deleted" "rc=$LAST_RC counter=$(counter_state)"
 # Approval closes the ledger instead of deleting it (#3267 D4 S14 close-on-approve).
@@ -98,8 +107,10 @@ RL_PATH="$NO_CODEX_PATH"
 PRESTAGED="$PLANS/scanner-partial.txt"
 scanner_brief
 scanner_report "$(anchored MEDIUM C1 'reviewed.txt' 7 'partial scan finding' 'rescan')"
-RL_EXTRA=(--prestaged-report "$PRESTAGED" --prestaged-producer security-scanner --prestaged-exec PARTIAL)
-run_loop_sc
+# The settled run decides the coverage (#3373), so the scanner itself names a file it did not review.
+{ printf 'UNREVIEWED: reviewed.txt\n\n'; cat "$PRESTAGED"; } > "$PRESTAGED.partial"
+PRESTAGED="$PRESTAGED.partial"
+scanner_round
 assert_eq "P5: a PARTIAL scanner run is staged PARTIAL" "PARTIAL" \
     "$(staging_field "$(delta_file 1 security-scanner)" 5)"
 assert_eq "P5: completeness collapses to PARTIAL with a PARTIAL exec" "PARTIAL" \

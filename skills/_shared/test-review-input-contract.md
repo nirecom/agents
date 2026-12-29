@@ -12,6 +12,7 @@ The review input file carries three sections.
 - In a prompt headed `REVIEW GROUP`, Read with `read_review_diff`, not the full files, the diffs of the group's targets and of any other group's file a finding depends on.
 - Neither Read nor judge a target marked `withheld`.
 - In the fallback input of a delta review, a target fenced `diff` carries only the change since the reviewed version: judge that change, and Read the full file only when a finding needs it.
+- `## First review in this round` (some fallback inputs only) — lists the targets no earlier round reviewed.
 - `## Deleted tests (paths only, do not Read)` — judge only whether the deletion leaves a coverage gap.
 - `## Test inventory (paths only)` — tests already reviewed; read one only when a finding needs it.
 

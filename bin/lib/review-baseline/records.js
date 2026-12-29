@@ -140,7 +140,8 @@ function clearDropped(sid, format) {
 
 // settleDropped(sid, format, sent, meta) — paths the round sent leave the record; the round's own
 // dropped paths join it. An accepted record is replaced only when new paths are dropped.
-function settleDropped(sid, format, sent, meta) {
+// meta.unsendable: paths no rerun can send; a record that holds nothing else is over_limit.
+function settleDropped(sid, format, sent, { unsendable = [], ...meta } = {}) {
   const prior = readDropped(sid, format);
   const sentNow = new Set(Object.keys(sent.entries).filter((p) => !sent.dropped.includes(p)));
   const carried = prior.record && prior.state === "pending" ? prior.record.paths.filter((p) => !sentNow.has(p)) : [];
@@ -149,7 +150,8 @@ function settleDropped(sid, format, sent, meta) {
     if (prior.state === "pending" || prior.state === "accepted") clearDropped(sid, format);
     return;
   }
-  writeDropped(sid, format, Object.assign({ paths }, meta || {}));
+  const allUnsendable = paths.every((p) => unsendable.includes(p));
+  writeDropped(sid, format, { paths, ...meta, ...(allUnsendable ? { over_limit: true } : {}) });
 }
 
 module.exports = {

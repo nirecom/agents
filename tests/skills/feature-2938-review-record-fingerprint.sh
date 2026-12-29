@@ -76,7 +76,8 @@ REP="$FX_TMP/fp-scanner.txt"
 delta "$REP" HIGH "[HIGH] C1 | reviewed.txt#5 | correctness | unchecked input reaches the shell"
 wrapa review-code-security fp-scp --fallback-brief
 assert_eq "the wrapper's --fallback-brief exits 0 (precondition)" "0" "$W_RC"
-wrapa review-code-security fp-scp --prestaged-report "$REP" --prestaged-producer security-scanner --prestaged-exec PERFORMED
+fbs_settle "$ROOT" security-code "$W_OUT" "$REP"
+wrapa review-code-security fp-scp --prestaged-report "$FBS_REPORT" --prestaged-producer security-scanner --prestaged-exec PERFORMED
 assert_eq "the prestaged ADVANCE continues with its HIGH (precondition)" "1" "$W_RC"
 has_fp "security-code: the prestaged ADVANCE row carries a fingerprint" fp-scp security-code
 case_end

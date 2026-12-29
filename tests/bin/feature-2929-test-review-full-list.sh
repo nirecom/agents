@@ -135,7 +135,11 @@ case_end
 # The fallback reviewer reads the files itself, so its own UNREVIEWED: lines are what is known.
 case_begin "a-fallback-report-declares-what-it-did-not-review" "bin/lib/codex-review-loop/prestaged-path-pass.sh"
 # Cap 1: both rounds below are also the last one, so the next case can ask for the accept exit.
-fb_round() { trloop "$1" 1 --prestaged-report "$2" --prestaged-producer "$(producer_of test-review)" --prestaged-exec PERFORMED; }
+fb_round() {
+    trloop "$1" 1 --fallback-brief
+    fbs_settle "$ROOT" test-review "$L_OUT" "$2"
+    trloop "$1" 1 --prestaged-report "$FBS_REPORT" --prestaged-producer "$(producer_of test-review)" --prestaged-exec PERFORMED
+}
 trloop fl3 3 --fallback-brief
 FB_IN="$(printf '%s\n' "$L_OUT" | tr -d '\r' | sed -n 's/^FALLBACK_INPUT=//p')"
 assert_contains "the fallback gets the list of the tests" "tests/b.sh" "$(cat "$FB_IN" 2>/dev/null)"
@@ -145,6 +149,8 @@ report "$FX_TMP/declared.md" "$REVISE" "UNREVIEWED: tests/b.sh"
 fresh fl4
 trin fl4
 fb_round fl4 "$FX_TMP/plain.md"
+# The review_tests recovery reads the time of this file, so a grouped round keeps its name.
+assert_eq "the merged report is kept as the raw answer" "$(cat "${FBS_REPORT:-/nonexistent}" 2>/dev/null)" "$(cat "$(raw_of fl4 test-review)" 2>/dev/null || echo missing)"
 PLAIN_RC="$L_RC"; PLAIN_ROWS="$(ledger_rows fl4 test-review | wc -l | tr -d ' ')"
 assert_eq "precondition: the report without a declaration records a round" "1" "$(rows fl4 test-review)"
 assert_eq "precondition: it opens one concern" "1" "$PLAIN_ROWS"

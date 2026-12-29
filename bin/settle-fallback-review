@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# bin/settle-fallback-review — settles the grouped fallback review that run-codex-review-loop --fallback-brief started
+# (#3373). Run it after the reviewer of every FALLBACK_GROUP has saved its report, then follow its NEXT: line.
+# Usage: settle-fallback-review --run <run.json> [--list]
+#   --list   print the groups to review now (or the settled result); changes nothing
+# Prints the FALLBACK_GROUP= / FALLBACK_INPUT= / FALLBACK_GROUP_REPORT= lines of the groups to ask again (once per
+# run), or FALLBACK_REPORT= and FALLBACK_COMPLETENESS=<COMPLETE|PARTIAL|ABSENT>.
+# Exit: 0 printed, 1 the run cannot be settled, 2 wrong argument, 4 the approved plans cannot be read.
+set -euo pipefail
+
+_SFR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SETTLE="$_SFR_DIR/lib/review-groups/fallback-settle.js"
+RUN_FILE=""
+LIST=0
+
+usage() { echo "usage: settle-fallback-review --run <run.json> [--list]" >&2; exit 2; }
+fail() { echo "settle-fallback-review: $2" >&2; exit "$1"; }
+
+while (( $# > 0 )); do
+  case "$1" in
+    --run) [[ -n "${2:-}" ]] || usage; RUN_FILE="$2"; shift 2 ;;
+    --list) LIST=1; shift ;;
+    *) usage ;;
+  esac
+done
+[[ -n "$RUN_FILE" ]] || usage
+[[ -f "$RUN_FILE" ]] || fail 2 "no such run file: $RUN_FILE"
+
+FORMAT=""; REPO=""; SID=""; PLANS=""
+{ IFS= read -r FORMAT; IFS= read -r REPO; IFS= read -r SID; IFS= read -r PLANS; } < <(node -e \
+  'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); for (const k of ["format", "repo", "session", "plans_dir"]) console.log(r[k]);' \
+  "$RUN_FILE") || fail 2 "not a run file: $RUN_FILE"
+
+# write_versions <paths, NUL-ended> <out> — each path with its worktree entry now. A file git ignores and never tracked
+# is no part of the change, so it reads as absent, as in the version sent.
+write_versions() {
+  local path entry
+  # shellcheck source=lib/review-baseline/worktree-entries.sh
+  source "$_SFR_DIR/lib/review-baseline/worktree-entries.sh"
+  WTE_ROOT="$REPO"
+  while IFS= read -r -d '' path; do
+    entry="$(wte_entry "$path")" || fail 1 "git could not hash $path"
+    if [[ "$entry" != "-" ]] && _wte_unindexed "$path" \
+      && git -C "$REPO" --literal-pathspecs check-ignore -q -- "$path"; then
+      entry="-"
+    fi
+    printf '%s\0%s\0' "$path" "$entry"
+  done < "$1" > "$2"
+}
+
+args=(--run "$RUN_FILE")
+(( LIST == 0 )) || args+=(--list 1)
+if [[ "$FORMAT" == "security-code" ]] && (( LIST == 0 )); then
+  VERSIONS="$(mktemp)"
+  trap 'rm -f "$VERSIONS"' EXIT
+  write_versions "$(dirname "$RUN_FILE")/lists/shown" "$VERSIONS"
+  args+=(--versions "$VERSIONS")
+fi
+
+rc=0
+out="$(node "$SETTLE" "${args[@]}")" || rc=$?
+(( rc == 0 )) || exit "$rc"
+
+plans=""
+if [[ "$FORMAT" == "test-review" && "$out" == *"FALLBACK_GROUP="* ]]; then
+  plans="$(WORKFLOW_PLANS_DIR="$PLANS" node "$_SFR_DIR/approved-plan-paths" --session "$SID")" \
+    || fail 4 "the approved plans cannot be read; no group is printed"
+fi
+while IFS= read -r line; do
+  if [[ "$line" == NEXT:* && -n "$plans" ]]; then
+    while IFS=$'\t' read -r role path; do
+      if [[ -n "$role" && -n "$path" ]]; then printf 'APPROVED_PLAN\t%s\t%s\n' "$role" "${path%$'\r'}"; fi
+    done <<< "$plans"
+  fi
+  printf '%s\n' "$line"
+done <<< "$out"

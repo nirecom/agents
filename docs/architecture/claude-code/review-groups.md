@@ -89,18 +89,57 @@ A review with a `TRUNCATED` or `BASE-<STATE>` line is PARTIAL.
 
 The groups run one after another, each with its own timeout. The first failure ends the review: the
 other groups are not run, and the report is `FAILED — group <i>/<n>: <reason>`, also for a single
-group. The loop answers with exit 3 and the Claude fallback reviews the whole input, because a merge
-without one group would look like a complete review.
+group. The loop answers with exit 3 and the Claude fallback reviews every group again, because a merge
+of this report without one group would look like a complete review.
 
 A group that was assigned files and read none of them is a failure too (`no assigned diff was read`).
 
 When every changed file is `oversize` or withheld, codex still runs once without files, so that open
 concerns and deleted tests are judged. The Dropped record then keeps the commit gate closed.
 
-## The fallback input
+## The Claude fallback
 
-The Claude fallback has no such tools, so its input carries the diffs in one file, without groups.
+A reviewer that gets a large change in one piece misses parts of it, whichever model it is. The
+fallback of a code review and of a test review therefore gets the same groups as codex, from the same
+`plan.js` (#3373). A plan review has no files to divide and keeps its one input.
 
-- Code review: `--input-out` writes the diffs of all files that are not `oversize`.
-- Test review, delta: `bin/review-baseline render-test-targets` puts the diffs into the input.
-- Test review, full: the input stays a list of paths, which the fallback reads itself.
+The reviewer subagent has no read tools whose log could prove what was served. Each group input
+therefore holds what the group must judge, and the group report is checked afterwards.
+
+- Code review: `bin/review-code-codex --group-inputs-out` prepares the diffs with the arguments of the
+  codex round. A group input lists all changed files and shows the diffs of its own.
+- Test review, delta: a group input shows the diffs of its own tests.
+- Test review, full: a group input lists its own tests, which the reviewer reads itself.
+
+### From the brief to the round
+
+| Stage | Owner | Result |
+|---|---|---|
+| Brief | `run-codex-review-loop --fallback-brief` | `run.json`, one input and one report path per group |
+| Review | the main conversation, one subagent per group | one saved report per group |
+| Settle | `bin/settle-fallback-review` | one merged report and `settled.json` |
+| Record | `run-codex-review-loop --prestaged-report` | the verdict, the row and the reviewed version |
+
+`/review-tests` runs in a fork, and a fork cannot launch a subagent. It returns one line that starts the
+settle CLI in the main conversation, and is resumed with the path of the merged report.
+
+Every brief makes a new run with its own run id, and the report names carry that id, so a report of an
+earlier brief is never merged. The loop refuses with exit 4, before it uses a round, a merged report
+that does not match the run, its round or its sent record.
+
+### What the settle accepts
+
+- A group whose report is missing, broken or incomplete is sent once more, with only what was not
+  answered. What the first answer already gave stays in the merge.
+- A file counts as reviewed when its group's report is complete, does not name it on an `UNREVIEWED:`
+  line, and the current version is still the one that was sent.
+- A full test review shows no content, so there the report must also name the file on a `READ:` line.
+
+The result is COMPLETE when every file and every open concern was answered, ABSENT when no group gave a
+usable answer, and PARTIAL in between. `settled.json` holds it with the reviewed and unreviewed files;
+the verdict and the record both read that file, so they cannot disagree.
+[review-baseline.md](review-baseline.md#incomplete-reviews) owns the verdict for each level.
+
+From round 2 on a test reviewer may only answer earlier concerns. A file that was Dropped has never
+been judged, so its group input names it under `## First review in this round`, and new findings are
+taken for that file only.

@@ -111,21 +111,16 @@ dispatch_codex_verdict() {
   fi
 }
 
-# vd_unreviewed_round — the single test for a scanner-only round that must not approve, records no version and
-# leaves its change Dropped (bl_record_after_round): the scanner did not run, or it covered only a part of an
-# extra delta, which has no next round for the rest. A JOIN follows a codex review of the same input: never one.
+# vd_unreviewed_round — the single test for a fallback round that records no version and leaves its change Dropped
+# (bl_record_after_round): no reviewer ran. A JOIN follows a codex review of the same input: never one.
 vd_unreviewed_round() {
-  [[ "$INPUT_KIND" == "ref" && "${PRESTAGED_MODE:-0}" == 1 && "${ROUND_EXPLICIT:-0}" != 1 ]] || return 1
-  case "$PRESTAGED_EXEC" in
-    ABSENT) return 0 ;;
-    PERFORMED|COMPLETE) return 1 ;;
-    *) [[ "${BL_ROW_SCOPE:-}" == "extra-delta" ]] ;;
-  esac
+  [[ "${PRESTAGED_MODE:-0}" == 1 && "${ROUND_EXPLICIT:-0}" != 1 && "${PRESTAGED_EXEC:-}" == "ABSENT" ]]
 }
 
 # dispatch_prestaged_verdict — the fallback/scanner pass. Same verdict engine as
-# the reviewer pass, but every unconverged round ends with a per-round terminal
-# artifact (converged:false) regardless of cap position (#2276 S8-d / X1).
+# the reviewer pass; what an incomplete review may conclude is fbc_verdict (fallback-coverage.sh).
+# Every unconverged ref-kind round ends with a per-round terminal artifact (converged:false)
+# regardless of cap position (#2276 S8-d / X1), a path-kind one only in its last round.
 # terminal mode never deletes the ledger, so the round persists for the next
 # pass; a refused finalize exits 7.
 dispatch_prestaged_verdict() {
@@ -136,18 +131,10 @@ dispatch_prestaged_verdict() {
   [[ -n "$RISK_SIGNAL" ]] && VERDICT_ARGS+=("--risk-signal" "$RISK_SIGNAL")
   "$VERDICT_BIN" "${VERDICT_ARGS[@]}" >/dev/null
   VERDICT_RC=$?
-  # No open concern is no approval when the change was not reviewed, and round 1 has no revision to
-  # hand back for it: exit 2 in every round. A verdict on open concerns (1, 6) stands.
-  if [[ "$VERDICT_RC" == [02] ]] && vd_unreviewed_round; then
-    VERDICT_RC=2
-    why="the change was not reviewed in full (fallback scanner: ${PRESTAGED_EXEC})"
-  else
-    # Round-1 continuation, symmetric with the reviewer pass (#2276 S9-c): the
-    # first fallback round hands back a revision (exit 1) rather than escalating,
-    # while its per-round terminal artifact is still written below.
-    case "$VERDICT_RC" in
-      1|2|6) if (( ROUND <= 1 )); then VERDICT_RC=1; fi ;;
-    esac
+  if [[ "$VERDICT_RC" == [0126] ]]; then
+    fbc_verdict "$VERDICT_RC"
+    VERDICT_RC="$FBC_RC"
+    vd_unreviewed_round && why="the change was not reviewed (fallback review: ABSENT)"
   fi
 
   case "$VERDICT_RC" in
@@ -159,8 +146,7 @@ dispatch_prestaged_verdict() {
       FINAL_EXIT=0
       return 0
       ;;
-    1|2|6) FINAL_EXIT="$VERDICT_RC"
-       [[ "$FINAL_EXIT" == "1" && "${BL_ROW_SCOPE:-}" == "extra-delta" ]] && FINAL_EXIT=2 ;;
+    1|2|6) FINAL_EXIT="$VERDICT_RC" ;;
     4)
       echo "run-codex-review-loop: review-loop-verdict argument error (round=$ROUND high=$HIGH_N med=$MED_N low=$LOW_N)" >&2
       exit 4
@@ -171,5 +157,6 @@ dispatch_prestaged_verdict() {
       ;;
   esac
 
+  if [[ "$INPUT_KIND" == "path" && "$FINAL_EXIT" == "1" ]] && (( ROUND < CAP )); then return 0; fi
   finalize_ledger terminal "$why" "$FINAL_EXIT"
 }

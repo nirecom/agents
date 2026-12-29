@@ -19,38 +19,8 @@ SUITE_DIR="$AGENTS_ROOT/tests/bin/bin-codex-review-loop-security-code"
 . "$SUITE_DIR/_lib.sh" || exit 1
 harness_isolate "$TMPDIR_BASE/iso"
 
-HIGH_BODY="$TMPDIR_BASE/body-high.txt"
-mk_body "$HIGH_BODY" "$(anchored HIGH - reviewed.txt 5 correctness 'unchecked input reaches the shell')"
-
-# use_repo <name> — a fresh feature-branch repo (main + feature-test) for this case.
-use_repo() { RL_REPO="$TMPDIR_BASE/$1"; mk_repo "$RL_REPO" 20; }
-rec_file() { printf '%s/security-code-review-rounds.jsonl' "$(ctl_dir "$SID")"; }
-nrows() { if [ -f "$(rec_file)" ]; then grep -c . "$(rec_file)"; else printf '0'; fi; }
-# last_row <key> — field <key> of the last review-rounds row.
-last_row() { node -e 'const l = require("fs").readFileSync(process.argv[1], "utf8").split(/\r?\n/).filter(Boolean).pop(); process.stdout.write(String(l ? JSON.parse(l)[process.argv[2]] : ""));' "$(rec_file)" "$1" 2>/dev/null; }
-# rec_blob <path> — the blob of <path> in the security-code record ("" when absent).
-rec_blob() { git -C "${RL_REPO:?}" rev-parse -q --verify "refs/agents-review/$SID/security-code${1:+:$1}" 2>/dev/null; }
-# brief — one --fallback-brief run; FB_TEXT is the input file it names.
-brief() {
-    RL_EDIT=0 run_loop --fallback-brief
-    local f
-    f="$(printf '%s\n' "$LAST_OUT" | sed -n 's/^FALLBACK_INPUT=//p' | tr -d '\r' | head -n 1)"
-    FB_TEXT="$(cat "${f:-$TMPDIR_BASE/no-input}" 2>/dev/null)"
-}
-# incoming <repo> <file> <text> — origin's default branch gains <file>; the feature branch merges it.
-# The side commit is made in a linked worktree: the loop's own edit keeps the feature worktree dirty,
-# so a checkout there would abort and the "incoming" commit would land on the feature branch instead.
-incoming() {
-    local side="$TMPDIR_BASE/side-$SID"
-    git -C "${1:?}" worktree add -q -b side "$side" main
-    printf '%s\n' "$3" > "$side/$2"
-    git -C "${side:?}" add "$2"
-    git -C "${side:?}" commit -q -m incoming
-    git -C "${1:?}" update-ref refs/remotes/origin/main side
-    git -C "${1:?}" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-    git -C "${1:?}" merge -q --no-edit side
-    assert_eq "precondition: the incoming merge is a two-parent commit" "1" "$(git -C "${1:?}" rev-parse -q --verify HEAD^2 >/dev/null && echo 1 || echo 0)"
-}
+# shellcheck source=bin-codex-review-loop-security-code/_baseline-lib.sh
+. "$SUITE_DIR/_baseline-lib.sh" || exit 1
 
 case_begin "unedited-rerun-is-unchanged-and-keeps-the-extra-delta" "bin/lib/codex-review-loop/baseline-pass.sh"
 new_env
@@ -79,8 +49,9 @@ BRIEF_OID="$(git -C "${RL_REPO:?}" hash-object reviewed.txt)"
 brief
 assert_eq "the brief exits 0" "0" "$LAST_RC"
 assert_contains "the fallback input shows the change" "brief-time-2929" "$FB_TEXT"
+settled "$SCAN_NONE"
 printf 'after-brief-2929\n' >> "$RL_REPO/reviewed.txt"
-run_loop --prestaged-report "$SCAN_NONE" --prestaged-producer security-scanner --prestaged-exec PERFORMED
+run_loop --prestaged-report "$SETTLED" --prestaged-producer security-scanner --prestaged-exec PERFORMED
 assert_eq "the fallback round (no --round) approves" "0" "$LAST_RC"
 assert_eq "the fallback row is cc-fallback" "cc-fallback" "$(last_row source)"
 assert_eq "the record holds the version the brief showed" "$BRIEF_OID" "$(rec_blob reviewed.txt)"

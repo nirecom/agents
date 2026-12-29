@@ -28,8 +28,8 @@ RCS-2. Run the review loop:
 - `<CONTROL_DIR>` = `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id>`.
 - After each wrapper run, follow the ACTION and NEXT_HINT of the next-action CLI:
   - `node "$AGENTS_MAIN_ROOT/bin/codex-review-loop-next-action" --format security-code --stage review-code-security --exit <rc> --control-dir <CONTROL_DIR>`
-- On exit 3, put these keys in the `security-scanner` JSON prompt:
-  - its `context` key: the `FALLBACK_INPUT` path the brief prints, when it prints one.
+- On exit 3, put these keys in the JSON prompt of each `FALLBACK_GROUP`'s `security-scanner`:
+  - its `context` key: the `FALLBACK_INPUT` path of that `FALLBACK_GROUP`.
   - its `dispatch_directive` key: the canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section.
   - its `boundary_version_echo` key: `true`.
   - its `approved_plans` key: the array of output lines of `node "$AGENTS_MAIN_ROOT/bin/approved-plan-paths" --session <session-id>`.

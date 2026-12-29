@@ -3,7 +3,7 @@
 # Tags: TL2, scope:common, review-groups, codex-reviewer, codex-review-loop, test-review, delta-review, index-blob, cc-fallback, pwsh-not-required, test-lang-exception:e2e
 #
 # A test review past the line limit is split into groups (#3337), in a full round and in a delta round: the diffs
-# reach the reviewer only through the file server, from the index version; the fallback gets one file with them.
+# reach the reviewer only through the file server, from the index version; the fallback gets one input per group with them (#3373).
 # The real assemble, loop and review-plan-codex run from a throwaway checkout; only the codex CLI is the shared fake.
 # TL3 gap (what this test does NOT catch):
 # - a real codex reading the diffs of its group
@@ -67,7 +67,7 @@ assert_not_contains "a line that is not staged is not shown" "only in the worktr
 assert_eq "the recorded version is the staged one" "$A_ONE" "$(tr_ref tests/a.sh)"
 case_end
 
-case_begin "a-delta-round-is-split-and-its-fallback-input-is-one-file" "bin/lib/codex-review-loop/baseline-pass.sh"
+case_begin "a-delta-round-and-its-fallback-input-are-split" "bin/lib/codex-review-loop/baseline-pass.sh"
 for name in a b; do
     rgt_file "$REPO/tests/$name.sh" 24
     for ((n = 1; n <= 20; n++)); do printf '%s.sh line new-%s\n' "$name" "$n" >> "$REPO/tests/$name.sh"; done
@@ -76,8 +76,13 @@ git -C "${REPO:?}" add tests/a.sh tests/b.sh
 A_TWO="$(blob tests/a.sh)"
 trin
 trloop --fallback-brief
-FB_IN="$(printf '%s\n' "$L_OUT" | tr -d '\r' | sed -n 's/^FALLBACK_INPUT=//p')"
-FB_TEXT="$(cat "$FB_IN" 2>/dev/null)"
+FB_TEXT="" FB_GROUPS=0
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    FB_GROUPS=$((FB_GROUPS + 1))
+    FB_TEXT+="$(cat "$f" 2>/dev/null)"$'\n'
+done <<< "$(fbs_values "$L_OUT" FALLBACK_INPUT)"
+assert_eq "the fallback gets one input per group" "2" "$FB_GROUPS"
 assert_contains "the fallback input has the diff of the first test" "+a.sh line new-20" "$FB_TEXT"
 assert_contains "the fallback input has the diff of the second test" "+b.sh line new-20" "$FB_TEXT"
 assert_not_contains "the fallback input leaves out lines far from the change" "a.sh line 3" "${FB_TEXT:-a.sh line 3}"

@@ -30,6 +30,7 @@ prestaged_advance_round() {
   prestaged_next_round > /dev/null || exit $?
   ROUND="$RR_DERIVED_ROUND"
   round_cap_precheck
+  fbc_check_round
   # The path-kind pass has written or checked its sent record in bl_build_input.
   [[ "${INPUT_KIND:-}" == "ref" ]] && bl_require_sent
   write_round_file "$ROUND"
@@ -76,7 +77,9 @@ run_prestaged_pass() {
     # The row scope, the extra-delta cap bypass and the version record need it (#2929 Steps 4/6).
     # bl_build_input is not called: the sent record is the one --fallback-brief wrote.
     bl_derive_scope
+    if fbc_grouped; then fbc_load_settled; fi
     prestaged_advance_round
+    if [[ -n "$FBC_SETTLED" ]]; then pp_keep_raw; fi
   fi
 
   FINAL_EXIT=0
