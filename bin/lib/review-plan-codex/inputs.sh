@@ -12,7 +12,44 @@ rpc_refuse_unreadable() {
   cxr_readable "$2" || codex_core_emit_failed "unreadable $1 input: ${2//[[:cntrl:]]/?}"
 }
 
-resolve_threshold() { # <var-name> <default>
+# rpc_refuse_bad_inputs — every wrong input ends the run here, before the usage limit can hide it. A symlinked or
+# credential-shaped context file is refused unread (codex_core_input_refused).
+rpc_refuse_bad_inputs() {
+  local file
+  for file in ${CONTEXT_FILES[@]+"${CONTEXT_FILES[@]}"}; do
+    [[ -n "$file" ]] || continue
+    if codex_core_input_refused "$file"; then
+      codex_core_emit_failed "refused --context input (symlink or credential-shaped name): ${file//[[:cntrl:]]/?}"
+    fi
+    if [[ -f "$file" && -s "$file" ]]; then rpc_refuse_unreadable --context "$file"; fi
+  done
+  if [[ -n "$LEDGER" && -f "$LEDGER" ]]; then rpc_refuse_unreadable --ledger "$LEDGER"; fi
+  if [[ -n "$REPO_ROOT_ARG" && ! -d "$REPO_ROOT_ARG" ]]; then
+    codex_core_emit_failed "the repo root is not a directory: $REPO_ROOT_ARG"
+  fi
+  if [[ -n "$PROJECT_ROOT_ARG" && ! -d "$PROJECT_ROOT_ARG" ]]; then
+    codex_core_emit_failed "PROJECT_ROOT_ARG is not a directory: $PROJECT_ROOT_ARG"
+  fi
+  # An absent list is named by review-groups/manifest.js.
+  if [[ -n "$PLAN_FILES" && -f "$PLAN_FILES" ]]; then rpc_refuse_unreadable --plan-files "$PLAN_FILES"; fi
+}
+
+# rpc_build_prompt_parts — every shared part of the prompt except PREAMBLE, which the entrypoint sets.
+rpc_build_prompt_parts() {
+  PLAN_CONTENT="$(defang_untrusted "$PLAN_CONTENT")" || codex_core_emit_failed "could not defang the plan"
+  rpc_load_context
+  rpc_load_settled_decisions
+  # Plan step hierarchy (#2814): core.md and its format row are required; missing -> FAILED.
+  rpc_plan_step_row "$FORMAT" || codex_core_emit_failed "plan step hierarchy unavailable (core.md or its $FORMAT row)"
+  rpc_build_hierarchy_block
+  rpc_build_criteria_block
+  GLOSSARY_ROOT="${PROJECT_ROOT_ARG:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
+  GLOSSARY_TEXT="$(codex_glossary_block "$GLOSSARY_ROOT")"
+  rpc_build_glossary_block
+  rpc_load_ledger_concerns
+}
+
+resolve_threshold() { #<var-name> <default>
   local name="$1" def="$2" v=""
   v="${!name:-}"
   if [[ ! "$v" =~ ^[0-9]{1,18}$ ]]; then
@@ -53,8 +90,7 @@ _rpc_add_part() { # <role> <body> — a whitespace-only body adds nothing.
   RPC_PART_ROLES+=("$1"); RPC_PART_BODIES+=("$2")
 }
 
-# Load optional context files; a symlinked or credential-shaped one ends the run unread
-# (codex_core_input_refused). Each part is defanged and neutralized, then wrapped by the trusted
+# Load optional context files, already checked by rpc_refuse_bad_inputs. Each part is defanged and neutralized, then wrapped by the trusted
 # nonce-bearing delimiters and its section heading (hierarchy.sh owns the grammar). CONTEXT_ROLES
 # lists the distinct roles wrapped; a nonce found in a body is made again.
 rpc_load_context() {
@@ -62,11 +98,7 @@ rpc_load_context() {
   CONTEXT_CONTENT=""; CONTEXT_ROLES=""; RPC_PART_ROLES=(); RPC_PART_BODIES=()
   for ctx_file in "${CONTEXT_FILES[@]:-}"; do
     [[ -z "$ctx_file" ]] && continue
-    if codex_core_input_refused "$ctx_file"; then
-      codex_core_emit_failed "refused --context input (symlink or credential-shaped name): ${ctx_file//[[:cntrl:]]/?}"
-    fi
     [[ -f "$ctx_file" && -s "$ctx_file" ]] || continue
-    rpc_refuse_unreadable --context "$ctx_file"
     # Only a file whose bytes build-codex-context recorded is split; a same-named file stays one
     # untrusted part, its marker-looking lines defanged below.
     case "${ctx_file##*[/\\]}" in
@@ -157,7 +189,6 @@ ${TRADEOFFS_CONTENT}
 rpc_load_ledger_concerns() {
   LEDGER_CONCERNS=""
   if [[ -n "$LEDGER" && -f "$LEDGER" ]]; then
-    rpc_refuse_unreadable --ledger "$LEDGER"
     while IFS='|' read -r CID CSEV CTEXT; do
       [[ -n "$CID" ]] || continue
       LEDGER_LINE="$(defang_untrusted "${CID} [${CSEV}]: ${CTEXT}")" \

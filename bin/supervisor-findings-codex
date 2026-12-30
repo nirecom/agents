@@ -56,25 +56,30 @@ fi
 source "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-core.sh"
 codex_core_init "Supervisor Findings Codex"
 
+INPUT_FILE="$(mktemp "${TMPDIR:-/tmp}/supervisor-codex-input-XXXXXX")"
+ASM_ERR="$(mktemp "${TMPDIR:-/tmp}/supervisor-codex-input-err-XXXXXX")"
+trap 'rm -f "$INPUT_FILE" "$ASM_ERR"' EXIT
+ASM_ARGS=(--mode "$MODE" --sid "$SID" --wsid "${WSID:-UNAVAILABLE}" --transcript "$TRANSCRIPT")
+[[ -n "$ARTIFACT" ]] && ASM_ARGS+=(--artifact "$ARTIFACT")
+[[ -n "$SNAPSHOT" ]] && ASM_ARGS+=(--state-snapshot "$SNAPSHOT")
+
+assembly_failed() {
+  # An uncaught node exception puts a stack location on line 1; prefer the *Error: line.
+  usage_fail "input assembly failed: $(grep -m1 -E '^[A-Za-z]*Error:' "$ASM_ERR" || head -n 1 "$ASM_ERR")"
+}
+
+# A wrong input keeps its own reason while a usage limit is in force.
+node "$SCRIPT_CHECKOUT_ROOT/hooks/lib/supervisor-codex-input.js" --check-only "${ASM_ARGS[@]}" > /dev/null 2>"$ASM_ERR" || assembly_failed
+cxl_check || usage_fail "$CXL_TEXT"
+
 # A terminated session (all closes_issues CLOSED) narrows alert to the intent only.
 PLAN_SCOPE="all"
 if [[ "$MODE" == "alert" && -n "$WSID" && "$WSID" != "UNAVAILABLE" ]]; then
   bash "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-check-session-active" --wsid "$WSID" >/dev/null 2>&1 || PLAN_SCOPE="intent"
 fi
 
-INPUT_FILE="$(mktemp "${TMPDIR:-/tmp}/supervisor-codex-input-XXXXXX")"
-trap 'rm -f "$INPUT_FILE"' EXIT
-ASM_ARGS=(--mode "$MODE" --sid "$SID" --wsid "${WSID:-UNAVAILABLE}" --transcript "$TRANSCRIPT" --plan-scope "$PLAN_SCOPE" --out "$INPUT_FILE")
-[[ -n "$ARTIFACT" ]] && ASM_ARGS+=(--artifact "$ARTIFACT")
-[[ -n "$SNAPSHOT" ]] && ASM_ARGS+=(--state-snapshot "$SNAPSHOT")
-ASM_ERR="$(mktemp "${TMPDIR:-/tmp}/supervisor-codex-input-err-XXXXXX")"
-trap 'rm -f "$INPUT_FILE" "$ASM_ERR"' EXIT
-if ! ASM_OUT="$(node "$SCRIPT_CHECKOUT_ROOT/hooks/lib/supervisor-codex-input.js" "${ASM_ARGS[@]}" 2>"$ASM_ERR")"; then
-  echo "STATUS: FAILED"
-  # An uncaught node exception puts a stack location on line 1; prefer the *Error: line.
-  echo "reason: input assembly failed: $(grep -m1 -E '^[A-Za-z]*Error:' "$ASM_ERR" || head -n 1 "$ASM_ERR")"
-  exit 0
-fi
+ASM_ARGS+=(--plan-scope "$PLAN_SCOPE" --out "$INPUT_FILE")
+ASM_OUT="$(node "$SCRIPT_CHECKOUT_ROOT/hooks/lib/supervisor-codex-input.js" "${ASM_ARGS[@]}" 2>"$ASM_ERR")" || assembly_failed
 CURSOR_NEXT="$(printf '%s\n' "$ASM_OUT" | sed -n 's/^CURSOR_NEXT: //p')"
 
 CODEX_PROMPT="$(codex_core_adversarial_preamble "supervisor ${MODE}-mode session" conv)"

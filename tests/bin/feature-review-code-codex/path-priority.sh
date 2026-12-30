@@ -183,7 +183,7 @@ fi
 #      untrusted, and a resolver that is absent costs nothing.
 PP_STUB_DIR="$TMPDIR_BASE/pp-agents-stub"
 pp_write_resolver_stub "$PP_STUB_DIR" "post-session-head"
-script_checkout_fixture_copy "$PP_STUB_DIR" bin hooks "${RCC_REVIEW_CRITERIA_PATHS[@]}"
+rcc_checkout_copy "$PP_STUB_DIR" bin hooks "${RCC_REVIEW_CRITERIA_PATHS[@]}"
 PP_SCRIPT="$PP_STUB_DIR/bin/review-code-codex"
 PP_OUT="$(pp_run "$PP_R4" --base main --base-state RECORDED --no-log)"
 if pp_has "$PP_OUT" "^## Codex Review Scope: PRIORITY-UNTRUSTED"; then

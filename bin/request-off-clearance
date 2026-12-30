@@ -27,9 +27,6 @@ TARGET=""
 CATEGORY=""
 URGENCY="normal"
 DETAIL=""
-# Initialized here so classify_codex_failure can reference ${CODEX_ERR_FILE:-}
-# safely from the not-found path, which fires before the mktemp assignment below.
-CODEX_ERR_FILE=""
 
 usage() {
   cat >&2 <<'USAGE'
@@ -122,23 +119,6 @@ No clearance token was minted.
 If you cannot proceed and the examiner itself is broken, escalate to the human-approved
 EMERGENCY sentinel: echo "<<WORKFLOW_ENFORCE_${1}_OFF_EMERGENCY: {reason}>>"
 HINT
-}
-
-# classify_codex_failure() — reads CODEX_ERR_FILE and returns one of:
-#   auth-401  network  unknown
-# Used to audit WHY the examiner failed, not to change policy.
-classify_codex_failure() {
-  local err_content=""
-  if [[ -s "${CODEX_ERR_FILE:-}" ]]; then
-    err_content="$(cat "$CODEX_ERR_FILE")"
-  fi
-  if printf '%s' "$err_content" | grep -qiE '401|unauthorized|authentication'; then
-    echo "auth-401"
-  elif printf '%s' "$err_content" | grep -qiE 'ECONNREFUSED|ENOTFOUND|ETIMEDOUT|network|connect'; then
-    echo "network"
-  else
-    echo "unknown"
-  fi
 }
 
 # human_approval_fallback <reason_class> [detail]
@@ -266,7 +246,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if ! command -v codex >/dev/null 2>&1; then
   human_approval_fallback "not-found"
 fi
-CODEX_BIN="$(command -v codex)"
+
+CODEX_LAUNCH_LIB="$SCRIPT_DIR/lib/codex-launch.sh"
+if [[ ! -r "$CODEX_LAUNCH_LIB" ]]; then
+  append_audit "UNAVAILABLE" "codex launch library missing at $CODEX_LAUNCH_LIB"
+  echo "Examiner unavailable: codex launch library not found at $CODEX_LAUNCH_LIB." >&2
+  emergency_hint "$(echo "$TARGET" | tr '[:lower:]' '[:upper:]')"
+  exit 1
+fi
+# shellcheck source=lib/codex-launch.sh
+source "$CODEX_LAUNCH_LIB"
+cxl_check || human_approval_fallback "usage-limit" "$CXL_TEXT"
 
 # VERDICT NONCE-BINDING: --detail (untrusted) is interpolated into the prompt,
 # so an examiner that echoes its prompt back could make an injected
@@ -331,7 +321,8 @@ trap 'rm -f "$PROMPT_FILE"' EXIT
 # stderr is captured SEPARATELY from stdout: only stdout may carry the verdict, so
 # echoed prompt text or diagnostics on stderr can never supply one.
 CODEX_ERR_FILE="$(mktemp 2>/dev/null || mktemp -t offclrerr)"
-trap 'rm -f "$PROMPT_FILE" "$CODEX_ERR_FILE"' EXIT
+CODEX_OUT_FILE="$(mktemp 2>/dev/null || mktemp -t offclrout)"
+trap 'rm -f "$PROMPT_FILE" "$CODEX_ERR_FILE" "$CODEX_OUT_FILE"' EXIT
 
 EXAMINER_TIMEOUT_SECS=180
 TIMEOUT_WRAPPER="$SCRIPT_DIR/run-with-timeout.sh"
@@ -360,10 +351,9 @@ if [[ $GUARD_RC -ne 0 ]]; then
   human_approval_fallback "input-guard" "$GUARD_REASON"
 fi
 
-set +e
-CODEX_OUT="$("$TIMEOUT_WRAPPER" "$EXAMINER_TIMEOUT_SECS" "$CODEX_BIN" exec --skip-git-repo-check - < "$PROMPT_FILE" 2>"$CODEX_ERR_FILE")"
-CODEX_RC=$?
-set -e
+CODEX_RC=0
+cxl_exec "$EXAMINER_TIMEOUT_SECS" "$PROMPT_FILE" "$CODEX_OUT_FILE" "$CODEX_ERR_FILE" --sandbox read-only --skip-git-repo-check || CODEX_RC=$?
+CODEX_OUT="$(cat "$CODEX_OUT_FILE")"
 
 # 124 = GNU timeout kill; 142 = 128 + SIGALRM (perl fallback in run-with-timeout.sh).
 if [[ $CODEX_RC -eq 124 || $CODEX_RC -eq 142 ]]; then
@@ -375,8 +365,10 @@ if [[ $CODEX_RC -ne 0 ]]; then
     echo "--- examiner stderr ---" >&2
     cat "$CODEX_ERR_FILE" >&2
   fi
-  CLASS="$(classify_codex_failure)"
-  CODEX_FAIL_DETAIL=""
+  # The class records why the examiner failed; it changes no policy.
+  CLASS="$CXL_CLASS"
+  if [[ -z "$CLASS" || "$CLASS" == unclassified ]]; then CLASS="unknown"; fi
+  CODEX_FAIL_DETAIL="$CXL_TEXT"
   if [[ $CODEX_RC -eq 127 ]]; then
     CODEX_FAIL_DETAIL="$(cli_exec_guard_diagnose_127 codex)"
     echo "$CODEX_FAIL_DETAIL" >&2

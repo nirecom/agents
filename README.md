@@ -348,7 +348,7 @@ The installer brings in everything marked **✓** automatically; the rest must a
 | [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) | The framework targets Claude Code; without it, hooks/skills have no host | ✓ |
 | `jq` (≥1.6) | JSON encoding in `bin/review-plan-codex` and the doc-append pipeline | ✓ |
 | [GitHub CLI (`gh`)](https://cli.github.com/) | Issue/PR operations, private-repo detection, and Projects v2 throughout the workflow | ✓ (run `gh auth refresh -s project` for the `project` scope) |
-| Codex CLI | Adversarial second-provider review in the planning loop and `/review-*-codex`. When Codex is unavailable — not authenticated, token expired, or offline — reviews fall back to Claude reviewer subagents. | ✓ |
+| Codex CLI | Adversarial second-provider review in the planning loop and `/review-*-codex`. When Codex is unavailable — not authenticated, token expired, offline, or out of its usage limit — reviews fall back to Claude reviewer subagents. After a usage limit, [reviews return to Codex](docs/architecture/claude-code/codex-launch.md) once the recovery time Codex gave has passed. | ✓ |
 
 > Windows: symlink creation requires Developer Mode (Settings → System → For developers) or Administrator privileges.
 

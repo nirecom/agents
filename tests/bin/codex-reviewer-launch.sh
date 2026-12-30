@@ -56,10 +56,31 @@ review_tools() { printf '%s\n' "$1" | tr ' ' '\n' | grep -E 'read_(review_diff|p
 other_reading() { printf '%s\n' "$1" | tr ' ' '\n' | grep -vE 'read_(review_diff|plan_file)' | paste -sd' ' -; }
 
 # The first runs go through a recording timeout, with a value no default carries.
-TMO_LOG="$CXF_TMP/timeout-first-args"
+# It logs "<duration> <what it bounds>": the options before the duration carry numbers of their own.
+TMO_LOG="$CXF_TMP/timeout-durations"
 TMO_REAL="$(command -v timeout || true)"
 { printf '#!/usr/bin/env bash\nTMO_LOG=%q\nTMO_REAL=%q\n' "$TMO_LOG" "$TMO_REAL"
-  printf '%s\n' 'printf "%s\n" "$1" >> "$TMO_LOG"' 'printf "%s\n" "$*" >> "$TMO_LOG.lines"' 'if [ -n "$TMO_REAL" ]; then exec "$TMO_REAL" "$@"; fi' 'shift' 'exec "$@"'
+  cat <<'SHIM'
+printf '%s\n' "$*" >> "$TMO_LOG.lines"
+all=("$@")
+while :; do
+    case "${1:-}" in
+        -k|-s|--kill-after|--signal) shift 2 ;;
+        -*) shift ;;
+        *) break ;;
+    esac
+done
+secs="$1"
+shift
+case " $* " in
+    *" codex exec "*) what="codex exec" ;;
+    *" codex debug models "*) what="codex debug models" ;;
+    *) what=other ;;
+esac
+printf '%s %s\n' "$secs" "$what" >> "$TMO_LOG"
+if [ -n "$TMO_REAL" ]; then exec "$TMO_REAL" "${all[@]}"; fi
+exec "$@"
+SHIM
 } > "$CXF_BIN/timeout"
 chmod +x "$CXF_BIN/timeout"
 export CODEX_TIMEOUT_SECS=47
@@ -212,7 +233,7 @@ case_end
 
 case_begin "the-resolved-timeout-reaches-codex" "bin/lib/codex-reviewer.sh"
 for who in plan code confirm; do
-    ck "$who hands timeout the resolved 47 seconds" 1 "$(grep -cx 47 "$CXF_TMP/timeout.$who")"
+    ck "$who hands timeout the resolved 47 seconds" "47 codex exec" "$(grep ' codex exec$' "$CXF_TMP/timeout.$who")"
     # Options of timeout may stand before the duration.
     ck "$who gives the model list 30 seconds" 1 "$(grep -cE '^(.* )?30s? codex debug models$' "$CXF_TMP/timeout-lines.$who")"
 done

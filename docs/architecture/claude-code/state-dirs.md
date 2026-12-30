@@ -116,6 +116,7 @@ Named exceptions:
 - Sid-less worker logs live at `<WORKFLOW_STATE_DIR>/worker-logs/` (see "Worker logs").
 - The sid-less `codex-context-built/` holds one empty file per live `build-codex-context` output, named by the sha256 of its bytes; `review-plan-codex` splits a `<fmt>-codex-context.md` by its section markers only when that record exists, so a same-named file from anywhere else stays untrusted text (#2814). Owner: `bin/lib/codex-context-marker.sh`.
 - The sid-less `sweep-issues/<owner>__<repo>/` holds the candidates and the last verification dates of `/sweep-issues` (`state.json`, `candidates/<N>.json`, `surveys/<id>.moves.tsv`, `store.lock`), so a candidate outlives the session that found it. Only `bin/sweep-issues/pipeline.js` writes it, and no sweep removes it.
+- The sid-less file `codex-usage-limit` holds the recorded Codex recovery time, shared by every session ([codex-launch.md](codex-launch.md#the-usage-limit-record)).
 - Never moved: `*.lock`, `*.tmp`, `*.migrating.*.tmp`, `.sg-*`, `.prev-*`. `guard-attempt.tmp` is a short-lived marker that expires in place (`MIGRATABLE_KINDS` excludes it).
 - Never migrated from the plans dir: `worker-outcome` and `worker-ingested`, so a
   forged outcome placed there cannot be carried into the control dir (#2544).

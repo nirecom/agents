@@ -193,21 +193,8 @@ DEFAULT_MAX_PLAN_LINES=20000
 MAX_PLAN_LINES="$(resolve_threshold CODEX_REVIEW_MAX_PLAN_LINES "$DEFAULT_MAX_PLAN_LINES")"
 # shellcheck source=lib/review-plan-codex/plan-input.sh
 source "$SCRIPT_DIR/lib/review-plan-codex/plan-input.sh" || codex_core_emit_failed "review-plan-codex module unavailable: plan-input.sh"
+rpc_refuse_bad_inputs
 rpc_load_plan_input
-PLAN_CONTENT="$(defang_untrusted "$PLAN_CONTENT")" || codex_core_emit_failed "could not defang the plan"
-
-rpc_load_context
-rpc_load_settled_decisions
-# Plan step hierarchy (#2814): core.md and its format row are required; missing -> FAILED.
-rpc_plan_step_row "$FORMAT" || codex_core_emit_failed "plan step hierarchy unavailable (core.md or its $FORMAT row)"
-rpc_build_hierarchy_block
-
-# Build prompt
-rpc_build_criteria_block
-GLOSSARY_ROOT="${PROJECT_ROOT_ARG:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
-GLOSSARY_TEXT="$(codex_glossary_block "$GLOSSARY_ROOT")"
-rpc_build_glossary_block
-rpc_load_ledger_concerns
 
 trap '
   if [[ "${MCP_FS_DEBUG:-}" == "1" && -n "${EFF_LOG_DIR:-}" && -f "${CODEX_STDERR:-}" ]]; then
@@ -242,6 +229,7 @@ if [[ "$FORMAT" == "test-review" ]]; then
   fi
 fi
 
+rpc_build_prompt_parts
 CXR_READ_LOG_OUT="$READ_LOG_OUT"
 cxr_prepare "$REPO_ROOT_ARG" || codex_core_emit_failed "$CXR_REASON"
 if [[ -n "$READ_LOG_OUT" && "$FORMAT" == "test-review" ]]; then

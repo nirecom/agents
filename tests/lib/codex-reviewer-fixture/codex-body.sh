@@ -15,10 +15,10 @@ n="$(wc -l < "$CXF_LOG/calls" | tr -d ' ')"
 printf '%s\n' "$@" > "$CXF_LOG/argv.$n"
 cat > "$CXF_LOG/prompt.$n"
 
-# CXF_MCP, CXF_REPLY, CXF_REPLY_FILE, CXF_RC and CXF_SLEEP (the seconds before the answer) take a _<n> suffix:
-# the value for the n-th review wins over the plain one. $CXF_SEEN is the prefix of what the reviewer was
-# given through the review-input tools (review-input-events.js).
-for knob in CXF_REPLY CXF_REPLY_FILE CXF_RC CXF_SLEEP; do
+# CXF_MCP, CXF_REPLY, CXF_REPLY_FILE, CXF_RC, CXF_ERROR (the last line of the stderr) and CXF_SLEEP (the seconds
+# before the answer) take a _<n> suffix: the value for the n-th review wins over the plain one. $CXF_SEEN is the
+# prefix of what the reviewer was given through the review-input tools (review-input-events.js).
+for knob in CXF_REPLY CXF_REPLY_FILE CXF_RC CXF_ERROR CXF_SLEEP; do
     numbered="${knob}_$n"
     if [ -n "${!numbered+set}" ]; then printf -v "$knob" '%s' "${!numbered}"; fi
 done
@@ -41,6 +41,7 @@ if [ "$mode" != empty ]; then
         if [ "$mode" = measured ]; then printf 'codex\n(final answer)\ntokens used\n1,300\n'; fi
     } >&2
 fi
+if [ -n "${CXF_ERROR:-}" ]; then printf 'ERROR: %s\n' "$CXF_ERROR" >&2; fi
 if [ -n "${CXF_SLEEP:-}" ]; then sleep "$CXF_SLEEP"; fi
 if [ -n "${CXF_REPLY_FILE:-}" ]; then cat "$CXF_REPLY_FILE"
 else

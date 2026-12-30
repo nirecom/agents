@@ -4,7 +4,7 @@
 # Every restriction travels as a launch argument, so a user's own codex runs and ~/.codex stay as they are.
 #   cxr_prepare [repo-root]                 sets CXR_PROMPT_NOTE and CXR_SCOPE_LINES, or returns 1 with CXR_REASON
 #   cxr_require_reads <session> <format>    full test review: the files listed for the reviewer must be read
-#   cxr_exec <prompt> <stdout> <stderr>     returns 0 valid, 1 codex failed (CXR_EXIT), 2 void (CXR_KIND, CXR_REASON)
+#   cxr_exec <prompt> <stdout> <stderr>     returns 0 valid, 1 codex failed (CXR_EXIT), 2 void or usage limit (CXR_KIND, CXR_REASON)
 #   cxr_cleanup                             removes the work dir; call it from the EXIT trap
 # CXR_READ_LOG_OUT, set before cxr_prepare, names the file that keeps the read record after the run.
 # CXR_REVIEW_MANIFEST, set before cxr_prepare, names the manifest of a grouped review and turns on its two read tools.
@@ -13,6 +13,8 @@
 CXR_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=codex-timeout.sh
 source "$CXR_LIB_DIR/codex-timeout.sh" || return 1
+# shellcheck source=codex-launch.sh
+source "$CXR_LIB_DIR/codex-launch.sh" || return 1
 # shellcheck source=codex-reviewer/prompt-note.sh
 source "$CXR_LIB_DIR/codex-reviewer/prompt-note.sh" || return 1
 
@@ -92,6 +94,7 @@ cxr_prepare() {
     CXR_ROOT="$(git rev-parse --show-toplevel 2> /dev/null)"
   fi
   [ -n "$CXR_ROOT" ] || { _cxr_fail "no repo root: not inside a git repository"; return 1; }
+  cxl_check || { _cxr_fail "$CXL_TEXT"; return 1; }
   CXR_WORK_DIR="$(mktemp -d)" || { _cxr_fail "no temporary directory"; return 1; }
   CXR_WORK_DIR="$(_cxr_native_path "$CXR_WORK_DIR")"
   _cxr_resolve_model || { _cxr_fail "$CXR_REASON"; return 1; }
@@ -158,7 +161,11 @@ cxr_exec() {
   CXR_EXIT=0 CXR_KIND="" CXR_REASON="" CXR_UNSAFE=""
   _cxr_list_files
   CXR_SECS="$(codex_timeout_resolve)"
-  _cxr_limited "$CXR_SECS" codex exec "${CXR_ARGS[@]}" - < "$prompt" > "$out" 2> "$err" || CXR_EXIT=$?
+  cxl_exec "$CXR_SECS" "$prompt" "$out" "$err" "${CXR_ARGS[@]}" || CXR_EXIT=$?
+  if [ "$CXL_CLASS" = usage-limit ]; then
+    CXR_KIND=usage-limit CXR_REASON="$CXL_TEXT"
+    return 2
+  fi
   [ "$CXR_EXIT" -eq 0 ] || return 1
 
   outcome="$(node "$CXR_LIB_DIR/codex-reviewer/outcome-cli.js" classify "$CXR_WORK_DIR" \

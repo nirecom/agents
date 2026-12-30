@@ -14,16 +14,16 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 RS="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
-
-PASS=0; FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1 — $2"; FAIL=$((FAIL + 1)); }
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 red()  { fail "$1" "RED-EXPECTED: bin/github-issues/review-survey-verdict-codex.sh not yet created"; }
 
 RS_PRESENT=no; [ -f "$RS" ] && RS_PRESENT=yes
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)"; readonly WORK
 trap 'rm -rf "$WORK"' EXIT
+# A codex usage-limit record in the real state dir would stop the mock from ever being launched.
+harness_isolate "$WORK/iso"
 MOCKDIR="$WORK/bin"; mkdir -p "$MOCKDIR"
 
 # codex mock: records the prompt it received, then replays $CODEX_MOCK_OUT.
@@ -91,12 +91,16 @@ run_review() {
 }
 
 # final_q <node-expr over `d`>
+cat > "$WORK/final-q.js" <<'JS'
+try {
+  const d = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+  const v = new Function("d", `return (${process.argv[3]});`)(d);
+  process.stdout.write(typeof v === "object" ? JSON.stringify(v) : String(v));
+} catch (e) { process.stdout.write("parse-error"); }
+JS
 final_q() {
     [ -f "${FINAL:-/nonexistent}" ] || { printf 'no-final'; return; }
-    "$RWT" 12 node -e "
-try { const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
-  const v = ($1); process.stdout.write(typeof v === 'object' ? JSON.stringify(v) : String(v));
-} catch (e) { process.stdout.write('parse-error'); }" "$(node_path "$FINAL")" 2>/dev/null
+    "$RWT" 12 node "$(node_path "$WORK/final-q.js")" "$(node_path "$FINAL")" "$1" 2>/dev/null
 }
 
 assert_case() {  # <label> <want-review_result> <want-final-verdict>
@@ -123,7 +127,7 @@ REVIEW_REOPEN_11='{"verdict":"reopen","target":11,"children":[],"related":[],"re
 REVIEW_NONE='{"verdict":"none","target":null,"children":[],"related":[],"reason":"the candidates differ in root cause","worth_filing":true,"same_fix":false}'
 REVIEW_BAD='{"verdict":"reopen","target":4242,"children":[],"related":[],"reason":"a number that is not a candidate","worth_filing":true,"same_fix":true}'
 
-echo "=== (a) escalation: survey none → review reopen → disputed ==="
+case_begin "escalation-none-to-reopen-is-disputed" "bin/github-issues/review-survey-verdict-codex.sh"
 run_review a "$ART_NONE" "$REVIEW_REOPEN"
 assert_case "A-escalation" "disputed" "none"
 if [ "$RS_PRESENT" = "yes" ]; then
@@ -136,9 +140,9 @@ if [ "$RS_PRESENT" = "yes" ]; then
 else
     red "A-escalation-target-split"; red "A-escalation-survey-preserved"; red "A-escalation-review-status"
 fi
+case_end
 
-echo ""
-echo "=== (b) de-escalation: survey reopen → review none → disputed ==="
+case_begin "de-escalation-reopen-to-none-is-disputed" "bin/github-issues/review-survey-verdict-codex.sh"
 run_review b "$ART_REOPEN" "$REVIEW_NONE"
 assert_case "B-deescalation" "disputed" "reopen"
 if [ "$RS_PRESENT" = "yes" ]; then
@@ -147,14 +151,14 @@ if [ "$RS_PRESENT" = "yes" ]; then
 else
     red "B-deescalation-target-kept"
 fi
+case_end
 
-echo ""
-echo "=== (c) agreement → upheld ==="
+case_begin "agreement-is-upheld" "bin/github-issues/review-survey-verdict-codex.sh"
 run_review c "$ART_REOPEN" "$REVIEW_REOPEN"
 assert_case "C-agreement" "upheld" "reopen"
+case_end
 
-echo ""
-echo "=== (d) validation failure → survey verdict upheld, review_result invalid ==="
+case_begin "invalid-review-keeps-the-survey-verdict" "bin/github-issues/lib/validate-review-verdict.js"
 run_review d "$ART_REOPEN" "$REVIEW_BAD"
 assert_case "D-invalid" "invalid" "reopen"
 if [ "$RS_PRESENT" = "yes" ]; then
@@ -165,9 +169,9 @@ if [ "$RS_PRESENT" = "yes" ]; then
 else
     red "D-invalid-review-status"; red "D-invalid-survey-target-held"
 fi
+case_end
 
-echo ""
-echo "=== (e) codex CLI absent → SKIPPED + survey verdict upheld ==="
+case_begin "codex-absent-is-skipped" "bin/github-issues/review-survey-verdict-codex.sh"
 if [ "$RS_PRESENT" != "yes" ]; then
     red "E-skipped-first-line"; red "E-skipped-review_result"; red "E-skipped-final-verdict"; red "E-skipped-exit-0"
 else
@@ -192,9 +196,7 @@ else
     # and losing it would surface as a failed review rather than a skipped one — so node
     # is re-provided from its absolute path.
     NOCODEX_SHIM="$WORK/nocodex-shim"; mkdir -p "$NOCODEX_SHIM"
-    printf '#!/usr/bin/env bash
-exec "%s" "$@"
-' "$(command -v node)" > "$NOCODEX_SHIM/node"
+    printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$(command -v node)" > "$NOCODEX_SHIM/node"
     chmod +x "$NOCODEX_SHIM/node"
     NOCODEX_PATH="$NOCODEX_SHIM:$NOCODEX_PATH"
     OUT=$("$RWT" 30 env PATH="$NOCODEX_PATH" bash "$RS" \
@@ -215,14 +217,14 @@ exec "%s" "$@"
     T=$(final_q "d.review && d.review.worth_filing"); [ "$T" = "null" ] && pass "E-skipped-worth-filing-null" \
         || fail "E-skipped-worth-filing-null" "a skipped review must leave review.worth_filing null (got: $T)"
 fi
+case_end
 
-echo ""
-echo "=== (f) codex timeout → invalid + survey verdict upheld ==="
+case_begin "codex-timeout-is-invalid" "bin/github-issues/review-survey-verdict-codex.sh"
 run_review f "$ART_REOPEN" "$REVIEW_NONE" CODEX_MOCK_SLEEP=10 CODEX_TIMEOUT_SECS=2
 assert_case "F-timeout" "invalid" "reopen"
+case_end
 
-echo ""
-echo "=== (g) proposal missing → codex is never called, FAILED + invalid ==="
+case_begin "missing-proposal-never-calls-codex" "bin/github-issues/review-survey-verdict-codex.sh"
 run_review g "$ART_NOPROP" "$REVIEW_NONE"
 if [ "$RS_PRESENT" != "yes" ]; then
     red "G-noproposal-first-line"; red "G-noproposal-review_result"; red "G-noproposal-codex-not-called"
@@ -237,14 +239,14 @@ else
         pass "G-noproposal-codex-not-called"
     fi
 fi
+case_end
 
-echo ""
-echo "=== (h) uppercase gh state → the review actually runs ==="
-# `gh issue view --json state` answers OPEN/CLOSED, so this is the casing every
+# (h) `gh issue view --json state` answers OPEN/CLOSED, so this is the casing every
 # artifact built from real gh output carries. The artifact gate runs before any
 # per-verdict logic, so rejecting that casing does not merely mis-handle reopen —
 # it fails the whole wrapper ("FAILED — candidate #10: state must be open or
 # closed") and folds every review to invalid, whatever the reviewer said.
+case_begin "uppercase-gh-state-escalation-is-reviewed" "bin/github-issues/lib/validate-review-verdict.js"
 run_review h1 "$ART_NONE_UPPER" "$REVIEW_REOPEN_11"
 assert_case "H1-uppercase-escalation" "disputed" "none"
 if [ "$RS_PRESENT" = "yes" ]; then
@@ -259,9 +261,11 @@ if [ "$RS_PRESENT" = "yes" ]; then
 else
     red "H1-uppercase-target-carried"; red "H1-uppercase-review-status"; red "H1-uppercase-first-line-performed"
 fi
+case_end
 
 # Agreement counterpart (CPR-ORTH): the same casing must not push an agreeing
 # review into a replacement either.
+case_begin "uppercase-gh-state-agreement-is-upheld" "bin/github-issues/lib/validate-review-verdict.js"
 run_review h2 "$ART_REOPEN_UPPER" "$REVIEW_REOPEN"
 assert_case "H2-uppercase-agreement" "upheld" "reopen"
 if [ "$RS_PRESENT" = "yes" ]; then
@@ -270,9 +274,9 @@ if [ "$RS_PRESENT" = "yes" ]; then
 else
     red "H2-uppercase-review-status"
 fi
+case_end
 
-echo ""
-echo "=== prompt assembly: proposal block is present and carries the proposal title ==="
+case_begin "prompt-carries-the-proposal-block" "bin/github-issues/review-survey-verdict-codex.sh"
 if [ "$RS_PRESENT" != "yes" ]; then
     red "P-prompt-proposal-markers"; red "P-prompt-proposal-title"; red "P-prompt-candidates-markers"; red "P-prompt-untrusted-notice"
 else
@@ -293,13 +297,12 @@ else
         fail "P-prompt-untrusted-notice" "codex was never invoked in case (a) — no prompt captured"
     fi
 fi
+case_end
 
-echo ""
-echo "=== final artifact schema: provenance fields gone, review.worth_filing carried ==="
-# The provenance token is deleted in this PR, so the final artifact must not keep a
-# vestigial copy of it: a stale key would keep downstream readers (and the confirm
-# gate) able to branch on a value nothing writes any more. The reviewer's
-# worth_filing boolean takes its place as the gate's input.
+# The provenance token is gone, so the final artifact must not keep a vestigial copy of it:
+# a stale key would keep downstream readers (and the confirm gate) able to branch on a value
+# nothing writes any more. The reviewer's worth_filing boolean is the gate's input instead.
+case_begin "final-artifact-carries-worth-filing-not-provenance" "bin/github-issues/review-survey-verdict-codex.sh"
 run_review s "$ART_NONE" "$REVIEW_REOPEN"
 if [ "$RS_PRESENT" != "yes" ]; then
     red "S-no-provenance-key"; red "S-no-provenance-layer-key"; red "S-review-worth-filing"
@@ -314,6 +317,7 @@ else
     [ "$T" = "true" ] && pass "S-review-worth-filing" \
         || fail "S-review-worth-filing" "review.worth_filing must carry the reviewer's boolean verbatim (got: $T)"
 fi
+case_end
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

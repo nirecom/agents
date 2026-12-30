@@ -6,15 +6,8 @@
 # - A real `codex exec` that is killed by the OS, or that streams partial output before dying.
 # Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
 # via bin/check-verification-gate.sh category: skill-orchestration.
-#
-# S13 "fail 種別の畳み込み" — CPR-SC separates the failure kinds, but they must all fold
-# to the SAME observable outcome so no failure can silently promote a verdict:
-#     codex CLI absent            → review_result: skipped
-#     everything else that fails  → review_result: invalid
-# and in EVERY case: exit 0, the survey verdict/target held verbatim in the final
-# artifact, and review.status recording the specific kind so the gate (G4) fires.
-# tests/bin/feat-1761-verdict-replacement.sh owns the happy paths and the two headline
-# failures; this file owns the exhaustive failure matrix.
+# Every failure kind folds to one outcome (codex CLI absent → skipped, anything else → invalid; exit 0, the survey
+# verdict/target held). feat-1761-verdict-replacement.sh owns the happy paths; this file owns the failure matrix.
 
 set -u
 
@@ -22,6 +15,8 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 RS="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -30,8 +25,9 @@ red()  { fail "$1" "RED-EXPECTED: bin/github-issues/review-survey-verdict-codex.
 
 RS_PRESENT=no; [ -f "$RS" ] && RS_PRESENT=yes
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)"; readonly WORK
 trap 'chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+harness_isolate "$WORK/iso"
 MOCKDIR="$WORK/bin"; mkdir -p "$MOCKDIR"
 
 # codex mock: replays $CODEX_MOCK_OUT and exits $CODEX_MOCK_RC.
@@ -65,10 +61,7 @@ VALID_JSON='{"verdict":"none","target":null,"children":[],"related":[],"reason":
 
 final_q() {  # <node expr over `d`>
     [ -f "${FINAL:-/nonexistent}" ] || { printf 'no-final'; return; }
-    "$RWT" 12 node -e "
-try { const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
-  const v = ($1); process.stdout.write(v === undefined ? '<undefined>' : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
-} catch (e) { process.stdout.write('parse-error'); }" "$(node_path "$FINAL")" 2>/dev/null
+    "$RWT" 12 node -e "try { const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); const v = ($1); process.stdout.write(v === undefined ? '<undefined>' : (typeof v === 'object' ? JSON.stringify(v) : String(v))); } catch (e) { process.stdout.write('parse-error'); }" "$(node_path "$FINAL")" 2>/dev/null
 }
 
 # run_case <name> <codex-stdout> <artifact> [env assignments...]
@@ -106,43 +99,51 @@ assert_fold() {
         || fail "$label-survey-target-held" "the survey target must be held verbatim (got: $t)"
 }
 
+case_begin "nonzero-exit-with-valid-json" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F1: non-zero exit WITH otherwise-valid JSON on stdout → invalid, never accepted ==="
 # The most dangerous case: the output looks perfect, but the process failed.
 run_case f1 "$VALID_JSON" "$ART" CODEX_MOCK_RC=1
 assert_fold "F1-nonzero-exit-valid-json" "invalid"
+case_end
 
-echo ""
+case_begin "nonzero-exit-with-no-output" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F2: non-zero exit with no output → invalid ==="
 run_case f2 "" "$ART" CODEX_MOCK_RC=7
 assert_fold "F2-nonzero-exit-no-output" "invalid"
+case_end
 
-echo ""
+case_begin "exit-zero-with-empty-stdout" "bin/lib/last-json-object.js"
 echo "=== F3: exit 0 but empty stdout → invalid ==="
 run_case f3 "" "$ART"
 assert_fold "F3-empty-stdout" "invalid"
+case_end
 
-echo ""
+case_begin "prose-only-stdout" "bin/lib/last-json-object.js"
 echo "=== F4: exit 0 but prose only, zero JSON objects → invalid ==="
 run_case f4 "I reviewed the candidates and I broadly agree with the survey." "$ART"
 assert_fold "F4-zero-json-objects" "invalid"
+case_end
 
-echo ""
+case_begin "two-complete-json-objects" "bin/lib/last-json-object.js"
 echo "=== F5: two complete JSON objects → invalid (ambiguous, never 'take the last') ==="
 run_case f5 '{"verdict":"none","target":null,"children":[],"related":[],"reason":"first"}
 {"verdict":"reopen","target":10,"children":[],"related":[],"reason":"second"}' "$ART"
 assert_fold "F5-two-json-objects" "invalid"
+case_end
 
-echo ""
+case_begin "truncated-json" "bin/lib/last-json-object.js"
 echo "=== F6: truncated / unparseable JSON → invalid ==="
 run_case f6 '{"verdict":"none","target":null,"children":[],"rela' "$ART"
 assert_fold "F6-truncated-json" "invalid"
+case_end
 
-echo ""
+case_begin "codex-killed-by-signal" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F7: the process is killed by a signal → invalid ==="
 run_case f7 "$VALID_JSON" "$ART" CODEX_MOCK_SIGNAL=TERM
 assert_fold "F7-killed-process" "invalid"
+case_end
 
-echo ""
+case_begin "codex-timeout" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F8: timeout (124) → invalid ==="
 if [ "$RS_PRESENT" != "yes" ]; then
     red "F8-timeout-exit-0"; red "F8-timeout-review_result"; red "F8-timeout-survey-verdict-held"; red "F8-timeout-survey-target-held"
@@ -166,8 +167,9 @@ SLOW
     cp "$MOCKDIR/codex.bak" "$MOCKDIR/codex"
     assert_fold "F8-timeout" "invalid"
 fi
+case_end
 
-echo ""
+case_begin "missing-or-corrupt-artifact" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F9: unreadable / missing --artifact → invalid, and codex is never invoked ==="
 if [ "$RS_PRESENT" != "yes" ]; then
     red "F9-missing-artifact-exit-0"; red "F9-missing-artifact-review_result"; red "F9-missing-artifact-codex-not-called"
@@ -188,8 +190,9 @@ else
     [ "$LAST" = "review_result: invalid" ] && pass "F9b-corrupt-artifact-review_result" \
         || fail "F9b-corrupt-artifact-review_result" "want 'review_result: invalid' (got: '${LAST:-<none>}')"
 fi
+case_end
 
-echo ""
+case_begin "unwritable-out" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F10: unwritable --out → non-silent failure, still exit 0 ==="
 if [ "$RS_PRESENT" != "yes" ]; then
     red "F10-unwritable-out-exit-0"; red "F10-unwritable-out-not-silent"
@@ -212,8 +215,9 @@ else
         fail "F10-unwritable-out-not-silent" "an unwritable --out was swallowed (last='${LAST:-<none>}', stderr='$(head -c 160 "$CASE_DIR/stderr.txt")')"
     fi
 fi
+case_end
 
-echo ""
+case_begin "detail-separates-failure-kinds" "bin/lib/last-json-object.js"
 echo "=== F11: every failure kind is distinguishable in review.status detail ==="
 # CPR-SC: the kinds fold to one outcome for the caller, but must stay separable for
 # post-hoc diagnosis. review.detail is the only place that may differ.
@@ -228,8 +232,9 @@ else
         fail "F11-detail-recorded" "review.detail must record the specific failure kind (zero-json='$D4', truncated='$D6')"
     fi
 fi
+case_end
 
-echo ""
+case_begin "no-failure-promotes-a-verdict" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F12: no failure path ever promotes a verdict the survey did not hold ==="
 if [ "$RS_PRESENT" != "yes" ]; then
     red "F12-no-promotion"
@@ -244,8 +249,9 @@ else
     [ "$BAD" -eq 0 ] && pass "F12-no-promotion" \
         || fail "F12-no-promotion" "$BAD failure case(s) changed the verdict away from the survey's"
 fi
+case_end
 
-echo ""
+case_begin "corrupt-artifact-has-no-actionable-verdict" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F13: an unparseable survey artifact yields no verdict to act on ==="
 # f9b is deliberately excluded from F12: its input is truncated mid-key, so there is
 # no survey verdict for the fold to hold, and demanding `reopen` would be asserting
@@ -269,8 +275,9 @@ else
         esac
     fi
 fi
+case_end
 
-echo ""
+case_begin "skip-path-reports-write-failure" "bin/github-issues/review-survey-verdict-codex.sh"
 echo "=== F14: the SKIP exit honours WRITE_OK too, not just the review exits ==="
 # F10 pins the write check on the path that ran a review. The one remaining skip exit
 # (codex absent) reaches the caller through the same write_final → finish_written pairing
@@ -323,8 +330,9 @@ exec "%s" "$@"
             "an unwritable --out on the skip path must downgrade to invalid, not report 'skipped' over a missing artifact (got: '${LAST:-<none>}')"
     fi
 fi
+case_end
 
-echo ""
+case_begin "reviewer-prose-never-reaches-stdout" "bin/github-issues/lib/validate-review-verdict.js"
 echo "=== F15: reviewer prose never reaches stdout, and cannot forge the caller's fields ==="
 # The reviewer composed its free text while reading every candidate body, so the raw
 # output is untrusted on two counts at once: it may carry issue prose the caller must
@@ -361,6 +369,7 @@ $VALID_JSON"
     [ "$N_END" -eq 1 ] && pass "F15-single-frame" \
         || fail "F15-single-frame" "the codex output frame must close exactly once (got $N_END closing markers)"
 fi
+case_end
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

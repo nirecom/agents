@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+":" //; exec node "$0" "$@"
+// bin/codex-usage-limit-clear
+// Removes the recorded codex usage limit, for a limit lifted before its recovery time; the next review then runs codex.
+// Exit: 0 removed, or nothing was recorded; 1 the record cannot be removed; 2 usage error.
+"use strict";
+const path = require("path");
+
+const launchLib = path.join(__dirname, "lib", "codex-launch");
+const { clearLimit } = require(path.join(launchLib, "limit-record.js"));
+const { localTime } = require(path.join(launchLib, "limit-text.js"));
+
+if (process.argv.length > 2) {
+  process.stderr.write("usage: codex-usage-limit-clear (no arguments)\n");
+  process.exit(2);
+}
+
+try {
+  const cleared = clearLimit();
+  process.stdout.write(cleared
+    ? `codex usage limit cleared: it was recorded until ${localTime(cleared)} local time\n`
+    : "no codex usage limit was recorded\n");
+} catch (e) {
+  process.stderr.write(`codex-usage-limit-clear: ${(e && e.message) || e}\n`);
+  process.exit(1);
+}

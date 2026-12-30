@@ -4,7 +4,9 @@
 // A refusal (-32000) is the access rule at work; a target the server could not return (-32001) keeps the review valid
 // and is listed; any other failure voids the review, even when a later read succeeded: the stderr names no path.
 
-const CONTROL = /\p{Cc}/gu;
+const { locateEcho, linesOf } = require("../codex-launch/echo");
+
+const CONTROL =/\p{Cc}/gu;
 const SHOWN_PATHS = 20;
 const REASON_LENGTH = 200;
 const REFUSED = /^Mcp error: -32000:/;
@@ -14,22 +16,8 @@ const FAILED_CALL = /^mcp: fs\/\S+ \(failed\)/;
 const UNSAFE = new Set(["vanished", "too-large", "binary"]);
 
 const clean = (text) => text.replace(CONTROL, "");
-const linesOf = (text) => text.split(/\r?\n/);
 const invalid = (kind, reason) => ({ status: "invalid", kind, reason });
 const unknown = (why) => invalid("mcp-outcome-unknown", `MCP-OUTCOME-UNKNOWN: ${why}`);
-
-// locateEcho — the line range of the prompt codex repeats at the top of its stderr, or { problem }.
-function locateEcho(lines, prompt) {
-  const header = lines.findIndex((l) => /^OpenAI Codex v/.test(l));
-  if (header === -1) return { problem: "the codex stderr has no header" };
-  const open = lines.indexOf("--------", header + 1);
-  const close = open === -1 ? -1 : lines.indexOf("--------", open + 1);
-  const user = close === -1 ? -1 : lines.indexOf("user", close + 1);
-  if (user === -1) return { problem: "the codex stderr has no user section" };
-  const promptLines = linesOf(prompt);
-  if (promptLines[promptLines.length - 1] === "") promptLines.pop();
-  return { start: user + 1, end: user + 1 + promptLines.length };
-}
 
 // withoutPrompt — the stderr to keep on disk; when the echo cannot be located, every line the prompt holds is dropped.
 function withoutPrompt(stderr, prompt) {

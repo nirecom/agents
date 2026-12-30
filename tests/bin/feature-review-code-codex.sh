@@ -128,14 +128,20 @@ fi
 # ---------------------------------------------------------------------------
 TIMEOUT_BIN="$TMPDIR_BASE/timeout-shim-bin"
 mkdir -p "$TIMEOUT_BIN"
-# Replace system `timeout` with a shim that always runs the command but exits 124
-# so the script branch for timeout is exercised without waiting.
+# Replace system `timeout` with a shim that expires the review at once (never started, exit 124)
+# so the script branch for timeout is exercised without waiting. Any other command runs unbounded.
 cat > "$TIMEOUT_BIN/timeout" << 'MOCK_EOF'
 #!/usr/bin/env bash
-shift  # drop the timeout duration arg
-case " $* " in *" debug models "*) exec "$@" ;; esac  # only the review itself times out
-"$@" >/dev/null 2>&1 || true
-exit 124
+case " $* " in *" codex exec "*) exit 124 ;; esac
+while :; do  # drop the options and the duration
+  case "${1:-}" in
+    -k|-s|--kill-after|--signal) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+shift
+exec "$@"
 MOCK_EOF
 chmod +x "$TIMEOUT_BIN/timeout"
 

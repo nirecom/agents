@@ -154,6 +154,8 @@ run_EX5() {
     fake_script_checkout_root=$(make_tmp)
     script_checkout_fixture_copy "$fake_script_checkout_root"
     bindir="$fake_script_checkout_root/bin"
+    # The fixture copy takes tracked files only; a missing launch library would refuse first.
+    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-launch.sh" "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-launch" "$bindir/lib/"
     rm -f "$bindir/run-with-timeout.sh"
     stubbin=$(make_tmp)                       # working codex on PATH so the wrapper check (not codex) is what fails
     write_examiner_stub "$stubbin/codex" ALLOW "would-allow but wrapper missing"
@@ -163,7 +165,7 @@ run_EX5() {
     rc=$?
     local ok=1
     [ "$(token_count "$tmp")" -eq 0 ] || ok=0
-    echo "$out" | grep -qiE 'unavailable|timeout wrapper' || ok=0
+    echo "$out" | grep -qi 'timeout wrapper' || ok=0
     [ "$rc" -ne 0 ] || ok=0
     rm -rf "$tmp" "$fake_script_checkout_root" "$stubbin" 2>/dev/null || true
     if [ "$ok" = "1" ]; then

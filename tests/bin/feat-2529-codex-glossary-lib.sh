@@ -51,8 +51,11 @@ check_sources_glossary_lib() {
     else
         fail "$2/sources-codex-glossary-right-after-codex-core" "codex-core line=${core_no:-none} codex-glossary line=${gl_no:-none}"
     fi
-    assert_file_has "$2/calls-codex-glossary-block" "$script" "codex_glossary_block"
-    assert_file_lacks "$2/no-old-core-function-call" "$script" "codex_core_combined_glossary_block"
+    # The call may sit in the script or in one of its private modules under bin/lib/<script>/.
+    local joined="$TMP_ROOT/$1.joined"
+    cat "$script" "$SCRIPT_CHECKOUT_ROOT/bin/lib/$1"/*.sh > "$joined" 2>/dev/null || true
+    assert_file_has "$2/calls-codex-glossary-block" "$joined" '$(codex_glossary_block '
+    assert_file_lacks "$2/no-old-core-function-call" "$joined" "codex_core_combined_glossary_block"
 }
 
 # --- shared-library boundary ---------------------------------------------------

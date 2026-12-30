@@ -43,12 +43,32 @@ _cl_cf_recorded() {
     return 1
 }
 
+# _cl_cf_plan_path <format> <sid> — the plan artifact a plan review judges.
+_cl_cf_plan_path() {
+    local stage=detail
+    [ "$1" != outline-plan ] || stage=outline
+    printf '%s\n' "${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}/$2-$stage.md"
+}
+
+# cl_cf_check_target <format> <sid> — 0 when the format has a target and its plan artifact exists; else 2.
+cl_cf_check_target() {
+    local plan
+    case "$1" in
+        security-code|review-security-shared|test-review) ;;
+        detail-plan|security-plan|outline-plan)
+            plan="$(_cl_cf_plan_path "$1" "$2")"
+            [ -f "$plan" ] || { printf 'concern-ledger-confirm-fixed: plan artifact not found: %s\n' "$plan" >&2; return 2; } ;;
+        *) printf 'concern-ledger-confirm-fixed: format %s has no confirm target\n' "$1" >&2; return 2 ;;
+    esac
+}
+
 # cl_cf_target <format> <sid> — prints what the fix is judged against: the diff since the recorded
 # review version when one exists, else the uncommitted diff (code/test) or the plan artifact (plan).
 # The target is untrusted, so it is framed by nonce-bearing START/END lines a forged line cannot
 # close. rc 2 when it cannot be read.
 cl_cf_target() {
     local plan heading body rc=0
+    cl_cf_check_target "$1" "$2" || return 2
     case "$1" in
         security-code|review-security-shared|test-review)
             _cl_cf_recorded "$1" "$2" || rc=$?
@@ -61,10 +81,8 @@ cl_cf_target() {
             else
                 return 2
             fi ;;
-        detail-plan|security-plan|outline-plan)
-            plan="${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}/$2-detail.md"
-            [ "$1" = outline-plan ] && plan="${WORKFLOW_PLANS_DIR:-$HOME/.workflow-plans}/$2-outline.md"
-            [ -f "$plan" ] || { printf 'concern-ledger-confirm-fixed: plan artifact not found: %s\n' "$plan" >&2; return 2; }
+        *)
+            plan="$(_cl_cf_plan_path "$1" "$2")"
             _cl_cf_recorded "$1" "$2" "$plan" || rc=$?
             if (( rc == 0 )); then
                 heading="## Target: the change of the plan artifact (${plan##*/}) since the reviewed version"
@@ -75,7 +93,6 @@ cl_cf_target() {
             else
                 return 2
             fi ;;
-        *) printf 'concern-ledger-confirm-fixed: format %s has no confirm target\n' "$1" >&2; return 2 ;;
     esac
     rpc_context_nonce || { printf 'concern-ledger-confirm-fixed: could not make the target nonce\n' >&2; return 2; }
     printf '%s\n\n' "$heading"

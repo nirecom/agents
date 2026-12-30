@@ -4,7 +4,7 @@
 # uncommitted diff for a code/test review, the plan artifact for a plan review) and closes each one
 # codex answers RESOLVED. Use it after an exit 6/9 instead of rejecting a fixed HIGH concern.
 # Exit: 0 every named ID resolved, 1 some stayed open, 2 usage / invalid or ineligible ID / no target,
-# 3 codex failed, or its answer is void because it could not read the files (nothing changed), 5 library load failure.
+# 3 codex failed or is at its usage limit, or its answer is void because it could not read the files (nothing changed), 5 library load failure.
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -51,6 +51,8 @@ for id in "${RAW[@]}"; do
     case " ${ID_LIST[*]-} " in *" $id "*) ;; *) ID_LIST+=("$id") ;; esac
 done
 cl_cf_check_ids "$LEDGER" "${ID_LIST[@]}" || exit 2
+cl_cf_check_target "$FORMAT" "$SID" || exit 2
+cxl_check || refuse "$CXL_TEXT"
 
 WORK="$(mktemp -d)" || exit 2
 trap 'rm -rf "$WORK"; cxr_cleanup' EXIT

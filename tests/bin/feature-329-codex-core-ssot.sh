@@ -7,6 +7,8 @@ set -uo pipefail
 AGENTS_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CORE_LIB="$AGENTS_ROOT/bin/lib/codex-core.sh"
 ERRORS=0
+# shellcheck source=tests/lib/harness.sh
+. "$AGENTS_ROOT/tests/lib/harness.sh"
 
 fail() { echo "FAIL: $1"; ERRORS=$((ERRORS + 1)); }
 pass() { echo "PASS: $1"; }
@@ -14,8 +16,9 @@ pass() { echo "PASS: $1"; }
 # ---------------------------------------------------------------------------
 # Setup
 # ---------------------------------------------------------------------------
-TMPDIR_BASE=$(mktemp -d)
+TMPDIR_BASE=$(mktemp -d); readonly TMPDIR_BASE
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
+harness_isolate "$TMPDIR_BASE/iso"
 
 # Helper: run a snippet that sources codex-core.sh and runs the given bash.
 # Captures stdout, stderr is suppressed to keep test output clean.
