@@ -39,7 +39,7 @@ const {
   RECORDED_VERDICT_PREFIX,
   RECORDED_VERDICT_REASONS,
 } = require("../../../../hooks/workflow-state/record-step-verdict");
-const { STEP_TO_SKILL, STEP_HINT, REVIEW_TESTS_REOPEN_HINT, isTerminalStep } = require("./steps");
+const { STEP_TO_SKILL, stepHintOf, REVIEW_TESTS_REOPEN_HINT, isTerminalStep } = require("./steps");
 const { REVIEW_TESTS_REOPEN_REASONS } = require("../../../../hooks/workflow-state/state-io/review-tests");
 const { resolveRepoDir } = require("./repo-dir");
 const { ENTRYPOINT_PATH } = require("./entrypoint-path");
@@ -178,6 +178,10 @@ function computeVerdict(rawSid, _didAutoRepair) {
     );
     return;
   }
+
+  // #2929: a changed plan is confirmed, judged or reset before any other work.
+  const planImpact = require("./plan-impact").planImpactVerdict(sid, state, repoDir, firstUnsettledStep(snapStatus));
+  if (planImpact) return emit(planImpact.action, "", planImpact.hint, planImpact.reason);
 
   // Persist the snapshot's evidence-resolved steps. Called only after the
   // inconsistency scan has passed (or when there is nothing left to scan).
@@ -402,7 +406,7 @@ function computeVerdict(rawSid, _didAutoRepair) {
   const skill = STEP_TO_SKILL[currentStep];
   const hint = rtReopened ? REVIEW_TESTS_REOPEN_HINT : skill
     ? ("Run /" + skill + " via the Skill tool.")
-    : (STEP_HINT[currentStep] || currentStep);
+    : (stepHintOf(currentStep, state) || currentStep);
 
   // #1286 + #1300 hardening #3/#7: authoritative recorded-verdict skip.
   // applyRecordedVerdictSkip reads skip_judgment exactly once (EXPORTED read),

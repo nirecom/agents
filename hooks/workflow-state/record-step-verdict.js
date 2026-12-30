@@ -20,7 +20,8 @@ const {
   getSkippableSteps,
 } = require("../workflow-state");
 const { APPROVAL_GATED_STEPS } = require("./completion-approval");
-const { completionRefusalOf, recordedCompleteRefusalOf } = require("./completion-refusal");
+const { completionRefusalOf } = require("./completion-refusal");
+const { repeatOf } = require("./record-step-verdict/repeat");
 const { isSkipAllowedForCliPath, hasRecordedSkipJudgment } = require("./plan-skip-allowance");
 const { validateSkipReason } = require("../workflow-mark/skip-reason");
 const { CONDITION_SCHEMAS } = require("./skip-signal-resolver/condition-schemas");
@@ -298,26 +299,12 @@ function recordStepVerdict(sessionId, step, status, opts = {}) {
   const thisPr = step === "write_code" && status === "complete" && THIS_PR_GATES.includes(gate) ? checkWriteCodeThisPr(sessionId) : null;
   if (thisPr) return fail(2, `record-step-verdict: ${thisPr.message}`, thisPr.kind);
 
-  // Idempotent repeat — ADVANCE GATE ONLY. Returning before the write is what
-  // keeps a re-issued --advance from re-firing the workflow_init downstream reset
-  // or overwriting an A-4 verdict that record-skip-verdict has since resolved.
-  // The sentinel/mark/reset/recorded-verdict gates deliberately keep their
-  // pre-#1644 re-write behaviour: re-emitting a NOT_NEEDED sentinel with a new
-  // reason must still replace the recorded skip_reason (migration note 5).
-  // #2529: "already complete" is the EFFECTIVE view — a gated step the reconciled view reopens
-  // (approval no longer verifies, glossary check refused) is refused, never reported as already.
-  // The write below cannot catch it: both boundaries judge only a transition INTO complete.
-  if (isAdvance) {
-    const existing = readStepEntry(sessionId, step);
-    if (existing && existing.status === status) {
-      if (status === "complete" && APPROVAL_GATED_STEPS.indexOf(step) !== -1) {
-        let refusal = null;
-        try { refusal = recordedCompleteRefusalOf(sessionId, step, readState(sessionId), {}); } catch (_) { refusal = null; }
-        if (refusal) return fail(2, `record-step-verdict: ${refusal.message}`, refusal.kind, refusal.code);
-      }
-      return { ok: true, code: 0, message: "", already: true };
-    }
+  // Idempotent repeat — ADVANCE GATE ONLY.
+  const repeat = isAdvance ? repeatOf(sessionId, step, status, readStepEntry(sessionId, step)) : null;
+  if (repeat && repeat.refusal) {
+    return fail(2, `record-step-verdict: ${repeat.refusal.message}`, repeat.refusal.kind, repeat.refusal.code);
   }
+  if (repeat) return { ok: true, code: 0, message: "", already: true };
 
   // --- gate set: declared completion -------------------------------------
   if (isAdvance && status === "complete") {

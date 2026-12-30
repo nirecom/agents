@@ -1,9 +1,11 @@
 "use strict";
 // hooks/lib/presentation-turn/reapproval-follow-up.js — an intent approved again while a later step is
-// under way (#3314): which operations return the session to the step it was stopped at.
+// under way (#3314): which operations return the session to the step it was stopped at, or start the
+// plan-impact judgment next-step asks for first (#2929).
 
 const SP = require("../sentinel-patterns");
 const { tokenizeSegments, baseName } = require("../workflow-driver-commands");
+const { isLookaheadDispatchTool } = require("../step-in-flight-policy");
 
 const RERUN_CLIS = ["check-glossary-provenance", "review-doc-glossary", "glossary-promote"];
 const REVIEW_STEPS = ["review_tests", "review_security", "review_docs"];
@@ -58,7 +60,24 @@ function rerunsCheck(command, currentStep) {
   });
 }
 
-function isFollowUp(item, currentStep) {
+// Whether the plan-impact judgment is still due; a state that cannot be evaluated reads as not due.
+function judgmentDue(sid) {
+  try {
+    const state = require("../../workflow-state/state-io").readState(sid);
+    const { resolveSessionWorktreePath } = require("../../workflow-state/resolve-worktree-path");
+    const { toWindowsPath } = require("../branch-diff");
+    const repoDir = toWindowsPath(resolveSessionWorktreePath(sid) || state.cwd || process.cwd());
+    return require("../../workflow-state/plan-impact/evaluate").evaluatePlanImpact(sid, state, { repoDir }).answer === "judge";
+  } catch {
+    return false;
+  }
+}
+
+function isFollowUp(sid, item, currentStep) {
+  if (isLookaheadDispatchTool(item.name)) {
+    const agent = String((item.input && item.input.subagent_type) || "").split(":").pop();
+    return agent === "plan-impact-judge" && judgmentDue(sid);
+  }
   if (item.name === "Skill") {
     const asked = String((item.input && item.input.skill) || "").split(":").pop();
     const skill = require("../../../bin/workflow/lib/next-step/steps").STEP_TO_SKILL[currentStep];
@@ -84,7 +103,7 @@ function operationsAfterApproval(entries, isRefused) {
 // followUpReason(sid, operations) -> the block reason, or null when one operation returns to the step.
 function followUpReason(sid, operations) {
   const currentStep = require("../../workflow-state/current-step").resolveCurrentEffectiveStep(sid);
-  if (operations.some((item) => isFollowUp(item, currentStep))) return null;
+  if (operations.some((item) => isFollowUp(sid, item, currentStep))) return null;
   return "[confirm-plan] Layer 2/follow-up: the intent was approved again while a later step is under way, and nothing after it returns to that step" +
     " — run the check that stopped once more, or run next-step to see the current step and continue it" +
     (currentStep ? " (now: " + currentStep + ")" : "");

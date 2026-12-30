@@ -23,6 +23,7 @@ const {
   isApprovalGatedStep,
   evaluateCompletionApproval,
 } = require("./completion-approval");
+const { differsFromConfirmed, wasConfirmed, testsNeedDeclaration } = require("./plan-impact/version-check");
 
 // Steps that carry an on-disk completion-evidence predicate (SSOT: shared with
 // bin/workflow/reconcile-state).
@@ -60,9 +61,12 @@ function canResolveFromEvidence(step, state, sessionId, opts) {
     evidenced = hasCompletionEvidence(step, sessionId, Object.assign({}, opts, { state }));
   }
   if (!evidenced) return false;
+  if (step === "write_tests" && testsNeedDeclaration(state)) return false;
   if (!isApprovalGatedStep(step)) return true;
   const verdict = evaluateCompletionApproval(sessionId, step, state);
   if (verdict.approved !== true) return false;
+  // #2929: with the gate off nobody approved the new content, so a confirmed plan completes by its skill.
+  if (verdict.source === "confirm-flag-off" && wasConfirmed(state, step)) return false;
   // #2529: the same glossary-check predicate the appendEvents boundary applies (lazy: avoids a cycle).
   const { evaluateGlossaryCheck } = require("./glossary-check/record");
   return evaluateGlossaryCheck(sessionId, step, state, { repoDir: opts && opts.repoDir }).ok === true;
@@ -97,13 +101,14 @@ function glossaryRefusalOfGatedComplete(step, raw, state, sessionId, opts) {
 }
 
 // gatedCompleteRefusal(step, raw, state, sessionId, opts) → why a gated step recorded complete
-// does not read as complete ("unapproved-complete" or a glossary-check code), else null. The one
+// does not read as complete ("unapproved-complete", "plan-version-changed" or a glossary-check code), else null. The one
 // predicate every reader that picks the current step or answers "already complete" shares (#2529).
 // A post-delivery session is never refused: a delivered change is not re-approved against a
 // moving main glossary (#2796). Once pushed, a glossary refusal only warns in next-step (#2909).
 function gatedCompleteRefusal(step, raw, state, sessionId, opts) {
   if (isPostDeliverySession(state)) return null;
   if (isUnapprovedGatedComplete(step, raw, state, sessionId)) return "unapproved-complete";
+  if (raw === "complete" && isApprovalGatedStep(step) && differsFromConfirmed(sessionId || (state && state.session_id), step, state)) return "plan-version-changed";
   if (isBranchPushedSession(state)) return null;
   return glossaryRefusalOfGatedComplete(step, raw, state, sessionId, opts);
 }

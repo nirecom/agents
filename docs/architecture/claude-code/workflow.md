@@ -432,7 +432,7 @@ The canonical step order is `VALID_STEPS` in `hooks/workflow-state/state-io/core
 | `pre_final_report_gate` | `/session-close` skill (emits `WORKFLOW_MARK_STEP_pre_final_report_gate_complete`) |
 | `final_report` | `echo "<<WORKFLOW_MARK_STEP_final_report_complete>>"` after the Final Report is rendered — the sole `TERMINAL_STEPS` member, and the only step the commit gate never enforces |
 
-A failing `/run-tests` re-opens `write_code` together with `run_tests`, and because the masking happens inside `reconcileEffectiveState` the commit gate inherits it: `workflow-gate.js` blocks the commit until the implementation is fixed and the suite is green again (#1665).
+A failing `/run-tests` re-opens `write_code` together with `run_tests`, and because the masking happens inside `reconcileEffectiveState` the commit gate inherits it: `workflow-gate.js` blocks the commit until the implementation is fixed and the suite is green again (#1665). A completed plan that changes holds the commit until its effect is judged: [plan-impact-judgment.md](plan-impact-judgment.md).
 
 `write_tests` and `docs` accept evidence-based completion: at commit time, `workflow-gate.js`
 checks `git diff --cached --name-only` and treats staged test/doc files as proof of completion,

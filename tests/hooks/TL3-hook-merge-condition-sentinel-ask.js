@@ -1,8 +1,8 @@
 "use strict";
 // Tests: settings.json
-// Tags: TL3, run-e2e, scope:issue-specific, regression-3229, hook, permission, ask-rule, high-reject, reproduction-waived
-// #3229 S3 / S9 on a real `claude -p` host: the model runs the WORKFLOW_HIGH_REJECT_ACCEPTED and the
-// WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED echo via Bash. The fixture settings copy the real `ask` line of each sentinel
+// Tags: TL3, run-e2e, scope:issue-specific, regression-3229, hook, permission, ask-rule, high-reject, reproduction-waived, plan-impact
+// #3229 S3 / S9 and #2929 on a real `claude -p` host: the model runs the WORKFLOW_HIGH_REJECT_ACCEPTED, the
+// WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED and the WORKFLOW_PLAN_IMPACT_USER_VERDICT echo via Bash. The fixture settings copy the real `ask` line of each sentinel
 // from the worktree settings.json and also allow that exact command, so the only difference is the ask line:
 // (a) with it the host asks and the headless run cannot approve (a permission_denials entry);
 // (b) without it the echo runs undenied, so the hold in (a) comes from the ask line alone. The temp project is
@@ -39,6 +39,8 @@ const SENTINELS = [
     "00000000-3229-4000-8000-00000000a001", "00000000-3229-4000-8000-00000000a002"],
   ["WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED", "TL3 no lab hardware to reproduce the crash",
     "00000000-3229-4000-8000-00000000b001", "00000000-3229-4000-8000-00000000b002"],
+  ["WORKFLOW_PLAN_IMPACT_USER_VERDICT", "result=none key=0a1b2c3d reason=TL3 the user found nothing to fix",
+    "00000000-2929-4000-8000-00000000c001", "00000000-2929-4000-8000-00000000c002"],
 ];
 
 // host(name, cmd, sid, withAsk) -> {json, out, err, rc} of one real `claude -p` run in its own project dir.

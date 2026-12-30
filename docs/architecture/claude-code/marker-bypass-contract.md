@@ -55,7 +55,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/block-send-user-file.js` | PreToolUse | **No** | **No** |
 | `hooks/block-tests-direct.js` | PreToolUse | **No** | **No** |
 | `hooks/supervisor-off-proposal-shim.js` | PreToolUse | Yes | Yes (only when the OFF proposal's target is `worktree`) |
-| `hooks/workflow-gate.js` | PreToolUse | Yes | Yes (skips the unstaged-tracked Gate 1 check AND makes the Tier 3 worktree-entry early gate return `verdict: "dormant"`) |
+| `hooks/workflow-gate.js` | PreToolUse | Yes (the plan-impact check of `hooks/workflow-gate/plan-impact-checker.js` included) | Yes (skips the unstaged-tracked Gate 1 check AND makes the Tier 3 worktree-entry early gate return `verdict: "dormant"`) |
 | `hooks/enforce-issue-close.js` | PreToolUse | Yes | No |
 | `hooks/enforce-issue-create.js` | PreToolUse | Yes | No |
 | `hooks/confirm-forge-target-ownership.js` | PreToolUse | No | No |

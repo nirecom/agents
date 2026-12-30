@@ -7,6 +7,7 @@ const md = require("./md");
 
 const TOOL_CONTRACTS = [
   { file: "agents/plan-skip-judge.md", exactly: ["Read"] },
+  { file: "agents/plan-impact-judge.md", exactly: ["Read", "Grep", "Glob"] },
   { file: "agents/security-scanner.md", without: ["WebSearch", "WebFetch"] },
   { file: "agents/web-researcher.md", with: ["WebSearch"] },
 ];

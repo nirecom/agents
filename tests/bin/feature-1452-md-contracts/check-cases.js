@@ -150,6 +150,7 @@ function frontmatterChecks(F) {
     { "skills/one/SKILL.md": "---\nname: one\n---\n" },
     "frontmatter has no description");
   const agents = {
+    "agents/plan-impact-judge.md": agent("Read, Grep, Glob"),
     "agents/plan-skip-judge.md": agent("Read"),
     "agents/security-scanner.md": agent("Read, Grep"),
     "agents/web-researcher.md": agent("Read, WebSearch"),

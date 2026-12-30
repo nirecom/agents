@@ -5,6 +5,7 @@
 // approval → the drift records of outline and detail. No approval event is written by hand.
 const assert = require("node:assert");
 const fs = require("node:fs");
+const path = require("node:path");
 const X = require("./scene");
 const J = require("../../lib/approval-scene-judge");
 const audit = require("../../lib/pre-confirm-audit-settle");
@@ -19,6 +20,23 @@ async function approve(s, what) {
   const r = await A.mark(s);
   assert.strictEqual(r.code, 0, `${what}: workflow-mark; ${J.show(r)}`);
   assert.strictEqual(A.approvalsOf(s), before + 1, `${what}: the approval was not recorded; ${J.show(r)}`);
+  s.reapproved = true;
+}
+
+// judgePlanImpact(s): the re-approved plan is judged first (#2929). Only the judge's reply is a stub,
+// with verdict none; next-step, input and record are the real CLIs.
+async function judgePlanImpact(s) {
+  const n = await X.nextStep(s);
+  assert.match(n.out, /^ACTION=invoke$/m, `next-step after the re-approval; ${X.show(n)}`);
+  assert.match(n.out, /^REASON=['"]?plan-impact-judge['"]?$/m, `next-step does not ask for the plan-impact judgment; ${X.show(n)}`);
+  const input = await X.cli(s, "bin/workflow/plan-impact", ["input", "--session", s.sid]);
+  assert.strictEqual(input.code, 0, `plan-impact input; ${X.show(input)}`);
+  const key = field(fs.readFileSync(input.out.trim(), "utf8").replace(/\r/g, "").replace(/^key: /m, "key="), "key");
+  assert.ok(key, `the input file holds no key; ${X.show(input)}`);
+  const reply = path.join(s.plansDir, `${s.sid}-plan-impact-reply.txt`);
+  fs.writeFileSync(reply, `PLAN_IMPACT: key=${key} result=none return_step=-\nREASON: the fixture change needs no downstream fix\n`);
+  const r = await X.cli(s, "bin/workflow/plan-impact", ["record", "--session", s.sid, "--reply-file", reply]);
+  assert.strictEqual(r.code, 0, `plan-impact record; ${X.show(r)}`);
 }
 
 const bash = (s, command, stdout) => A.spawnHook("hooks/workflow-mark.js", { session_id: s.sid, transcript_path: s.transcript,
@@ -65,4 +83,4 @@ async function reapprove(s) {
   A.newTurn(s, "go on");
 }
 
-module.exports = { approve, approveReentry, gate, revise, reapprove, field };
+module.exports = { approve, approveReentry, gate, revise, reapprove, judgePlanImpact, field };

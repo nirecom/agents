@@ -69,7 +69,9 @@ function followUp(sid, entries, extra) {
 
 // judge(step, op, want): the verdict of one operation after a re-approval, in both transcript shapes.
 function judge(step, ops, want) {
-  const sid = at(step);
+  judgeSession(at(step), ops, want);
+}
+function judgeSession(sid, ops, want) {
   for (const [shape, build] of Object.entries(SHAPES)) {
     const reason = followUp(sid, build(confirm("INTENT"), ops));
     assert.strictEqual(reason ? "block" : "pass", want, `${shape}: ${reason}`);
@@ -131,6 +133,46 @@ test("a valid operation before the echo does not count", () => {
   assert.notStrictEqual(followUp(sid, [user("go"), assistant([skill("write-code"), echo, DONE]), resultOf(echo)]), "");
   assert.notStrictEqual(followUp(sid, [user("go"), assistant([skill("write-code")]), assistant([echo]), resultOf(echo), assistant([DONE])]), "");
 });
+caseEnd();
+
+caseBegin("plan-impact-judge-launch-is-a-follow-up-only-while-due", "hooks/lib/presentation-turn/reapproval-follow-up.js");
+// #2929: real plan files and hashes, so the hook's own evaluation of the session decides.
+const P = require("./feature-2929-plan-impact/fixture");
+after(() => P.E.cleanup());
+// underWay(sid) -> the session with write_code in progress.
+function underWay(sid) {
+  P.batch(sid, [F.st("write_code", "in_progress")]);
+  return sid;
+}
+const due = () => underWay(P.due("fu", { at: "write_code" }));
+const unchanged = () => underWay(P.planned("fu", { at: "write_code" }));
+function judged() {
+  const sid = due();
+  P.verdict(sid, "agent", null);
+  return sid;
+}
+const answerOf = (sid) => F.mod("hooks/workflow-state/plan-impact/evaluate").evaluatePlanImpact(sid, F.read(sid), { repoDir: P.E.REPO }).answer;
+const agent = (type, tool) => use(tool || "Agent", { subagent_type: type, prompt: "/plans/input.md", description: "judge" });
+const planImpactInput = () => bash(`node "${BIN}/workflow/plan-impact" input --session s`);
+
+test("the due and the not-due fixtures differ in the evaluate answer", () => {
+  assert.deepStrictEqual([due(), unchanged(), judged()].map(answerOf), ["judge", "clear", "clear"]);
+});
+for (const tool of ["Agent", "Task"]) {
+  test(`launching plan-impact-judge with ${tool} passes while the judgment is due`, () => {
+    judgeSession(due(), [agent("plan-impact-judge", tool)], "pass");
+  });
+}
+test("plan-impact input followed by the launch passes while the judgment is due", () => {
+  judgeSession(due(), [planImpactInput(), agent("plan-impact-judge")], "pass");
+});
+for (const [name, make] of [["no plan changed", unchanged], ["the verdict is recorded already", judged]]) {
+  test(`launching plan-impact-judge blocks when ${name}`, () => judgeSession(make(), [agent("plan-impact-judge")], "block"));
+}
+test("launching another agent blocks while the judgment is due", () => {
+  judgeSession(due(), [agent("general-purpose")], "block");
+});
+test("plan-impact input alone blocks while the judgment is due", () => judgeSession(due(), [planImpactInput()], "block"));
 caseEnd();
 
 caseBegin("what-counts-as-a-re-approval", "hooks/lib/presentation-turn/block-reasons.js");

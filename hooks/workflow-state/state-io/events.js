@@ -33,6 +33,8 @@ const EVENT_KINDS = [
   "upstream_b_ask_skip",
   "session_wait_set",
   "session_wait_clear",
+  "plan_confirmed",
+  "plan_impact_verdict",
 ];
 
 const SESSION_WAIT_REFS_MAX = 10;
@@ -138,6 +140,8 @@ const REQUIRED_FIELDS = {
   upstream_b_ask_skip: ["target", "upstream_b_seq", "tool_use_id"],
   session_wait_set: ["refs", "by"],
   session_wait_clear: ["by"],
+  plan_confirmed: ["step", "artifact_sha256"],
+  plan_impact_verdict: ["key", "versions", "by", "result", "return_step", "reason", "fixes"],
 };
 
 function validateWaitRefs(refs) {
@@ -257,6 +261,10 @@ function validateEvent(event) {
   if (["upstream_b_choice", "upstream_b_ask_skip", "reset"].includes(event.kind)) {
     const bError = require("../upstream-b/record").eventError(event);
     if (bError) throw new InvalidEventError(bError);
+  }
+  if (["plan_confirmed", "plan_impact_verdict"].includes(event.kind)) {
+    const planError = require("../plan-impact/record").eventError(event);
+    if (planError) throw new InvalidEventError(planError);
   }
   if (event.kind === "workflow_aborted") validateWorkflowAborted(event);
   if (event.kind === "workflow_abort_handover") validateWorkflowAbortHandover(event);
@@ -392,8 +400,9 @@ function appendEvents(sessionId, eventsOrBuilder, opts = {}) {
       }
       const { state: next, appended } = composeAppendedState(sessionId, state, eventsOrBuilder, opts);
       if (appended.length === 0) return next.events;
-      core.writeStateLocked(sessionId, next);
-      return next.events;
+      const confirmed = require("../plan-impact/confirm-capture").withConfirmations(sessionId, next, appended);
+      core.writeStateLocked(sessionId, confirmed);
+      return confirmed.events;
     },
     opts
   );

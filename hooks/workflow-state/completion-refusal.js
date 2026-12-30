@@ -1,10 +1,11 @@
 "use strict";
 // hooks/workflow-state/completion-refusal.js — the one place that words a refused completion
-// (#2529): the approval boundary (UnapprovedCompletionError) and the glossary boundary
-// (GlossaryCheckIncompleteError). The caller prefixes its own name ("record-step-verdict: ").
+// (#2529): the approval boundary (UnapprovedCompletionError), the glossary boundary
+// (GlossaryCheckIncompleteError) and a failed plan snapshot (PlanSnapshotError, #2929). The caller prefixes its own name ("record-step-verdict: ").
 
 const { UnapprovedCompletionError, recoveryFor, evaluateCompletionApproval } = require("./completion-approval");
 const { GlossaryCheckIncompleteError, glossaryRefusalErrorOfComplete } = require("./glossary-check/record");
+const { PlanSnapshotError } = require("./plan-impact/confirm-capture");
 
 // completionRefusalOf(e, step) -> { kind: "unapproved" | "glossary-incomplete", code, message } | null.
 function completionRefusalOf(e, step) {
@@ -21,6 +22,9 @@ function completionRefusalOf(e, step) {
       message: `${s} NOT recorded — the glossary check is not complete (${e.code}). ${e.recovery}`.trim(),
     };
   }
+  if (e instanceof PlanSnapshotError) {
+    return { kind: e.code, code: e.code, message: `${s} NOT recorded — ${e.message}.` };
+  }
   return null;
 }
 
@@ -36,6 +40,9 @@ function recordedCompleteRefusalOf(sid, step, state, opts) {
   if (why === "unapproved-complete") {
     const v = evaluateCompletionApproval(sid, step, state);
     return completionRefusalOf(new UnapprovedCompletionError(step, v.code || "no-approval-record", recoveryFor(step)), step);
+  }
+  if (why === "plan-version-changed") {
+    return { kind: why, code: why, message: `the content of ${step} changed after its confirmation; complete the step again` };
   }
   const err = glossaryRefusalErrorOfComplete(sid, step, state, opts) || new GlossaryCheckIncompleteError(step, why, "");
   return completionRefusalOf(err, step);

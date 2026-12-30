@@ -38,6 +38,7 @@ const ROWS = [
   ["REVIEW_RESIDUAL_ACCEPTED_", { prefix: true, acceptKind: "review-residual" }],
   ["HIGH_REJECT_ACCEPTED"],
   ["REPRODUCTION_UNVERIFIED_ACCEPTED"],
+  ["PLAN_IMPACT_USER_VERDICT"],
 ];
 
 function entryOf([name, opts = {}]) {
