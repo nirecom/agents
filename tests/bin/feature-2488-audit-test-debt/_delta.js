@@ -67,7 +67,7 @@ function runAudit(f, o) {
   try {
     const code = S.lib("audit").audit({ repoDir: f.repo, node: "local", paths: f.p, dryRun: Boolean(o.dryRun), fileTimeout: 30,
       force: Boolean(o.force), full: Boolean(o.full), tan: o.tan, forgeOf: () => forge, out: (l) => lines.push(l),
-      selectLaunch: o.selectLaunch, git: o.git || S.realGit });
+      selectLaunch: o.selectLaunch, git: o.git || S.realGit, launchEnv: Object.assign({}, process.env) });
     return { code, error: null, lines };
   } catch (e) {
     return { code: null, error: e, lines };

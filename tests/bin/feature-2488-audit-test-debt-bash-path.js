@@ -1,9 +1,9 @@
 "use strict";
 // Tests: bin/lib/bash-path.js, bin/lib/audit-test-debt/audit.js, bin/lib/test-compute-node/local.js
 // Tags: TL2, scope:issue-specific, audit-test-debt, test-debt, bash-path, git-bash, nightly-jobs, pwsh-not-required, full-generation
-// #2488: every bash the audit starts (tests/run-all.sh, heavy.sh, local-run-file.sh) is AGENTS_BASH_PATH when it
-// is set, else "bash". A driver child patches child_process.spawnSync before it loads bin/audit-test-debt and logs
-// the command each of the three scripts was started with (node cannot spawn a .sh/.cmd shim on win32).
+// #2488: every bash the audit starts (tests/run-all.sh, select-tests.sh, heavy.sh, local-run-file.sh) is
+// AGENTS_BASH_PATH when it is set, else "bash". A driver child patches child_process.spawnSync before it loads
+// bin/audit-test-debt and logs the command each script was started with (node cannot spawn a .sh/.cmd shim on win32).
 // TL3 gap: a real Task Scheduler / launchd run (System32-first PATH, bash = WSL) is not run here; the detail
 // plan's Steps 9 and 10 check it on a real host.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
@@ -13,12 +13,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const S = require("./feature-2488-audit-test-debt/_shared");
+const D = require("./feature-2488-audit-test-debt/_delta");
 
 const restore = isolate();
 after(() => { restore(); S.cleanup(); });
 
 const WIN = process.platform === "win32";
-const SCRIPTS = ["run-all.sh", "heavy.sh", "local-run-file.sh"];
+const SCRIPTS = ["run-all.sh", "select-tests.sh", "heavy.sh", "local-run-file.sh"];
 
 // realBash() — an absolute bash that is not the bare name "bash": Git's usr/bin/bash.exe on win32, else bash on PATH.
 function realBash() {
@@ -34,10 +35,11 @@ const cp = require("node:child_process");
 const fs = require("node:fs");
 const real = cp.spawnSync;
 const NAMES = ${JSON.stringify(SCRIPTS)};
-cp.spawnSync = function (cmd, args) {
+cp.spawnSync = function (cmd, args, opts) {
   const a0 = Array.isArray(args) && args.length ? String(args[0]) : "";
   const base = a0.replace(/\\\\/g, "/").split("/").pop();
   if (NAMES.includes(base)) fs.appendFileSync(process.env.ATD_SPAWN_LOG, JSON.stringify({ cmd: String(cmd), script: base }) + "\\n");
+  if (base === "select-tests.sh") return { status: 0, stdout: String(opts.cwd).replace(/\\\\/g, "/") + "/tests/a.sh\\n", stderr: "" };
   return real.apply(this, arguments);
 };
 const cli = process.argv[2];
@@ -45,10 +47,11 @@ process.argv = [process.argv[0], cli].concat(process.argv.slice(3));
 require(cli);
 `;
 
-// auditSpawns(bashEnv) -> {status, out, spawns}: one --dry-run audit of a fixture whose run-all reports one FAIL
-// (so it re-runs a file and judges heavy rows); spawns = [{cmd, script}] for the three bash scripts.
+// auditSpawns(bashEnv) -> {status, out, spawns}: one --dry-run delta audit (so it starts select-tests.sh, answered by
+// the driver) of a fixture whose run-all reports one FAIL (so it re-runs a file and judges heavy rows);
+// spawns = [{cmd, script}] for the SCRIPTS.
 function auditSpawns(bashEnv) {
-  const f = S.auditedRepo();
+  const f = D.deltaRepo({ "tests/a.sh": "#!/usr/bin/env bash\nexit 1\n" });
   const work = S.tmpDir("bash-path");
   const driver = path.join(work, "driver.js");
   const log = path.join(work, "spawns.jsonl");
@@ -72,7 +75,7 @@ function assertAllThrough(r, want) {
 }
 
 caseBegin("agents-bash-path-reaches-every-audit-bash", "bin/lib/audit-test-debt/audit.js");
-test("audit: with AGENTS_BASH_PATH set, run-all.sh, heavy.sh and local-run-file.sh all start with that bash", () => {
+test("audit: with AGENTS_BASH_PATH set, run-all.sh, select-tests.sh, heavy.sh and local-run-file.sh all start with that bash", () => {
   const bash = realBash();
   assert.ok(path.isAbsolute(bash) && fs.existsSync(bash), `fixture bash: ${bash}`);
   assertAllThrough(auditSpawns(bash), bash);
@@ -80,7 +83,7 @@ test("audit: with AGENTS_BASH_PATH set, run-all.sh, heavy.sh and local-run-file.
 caseEnd();
 
 caseBegin("no-agents-bash-path-keeps-plain-bash", "bin/lib/audit-test-debt/audit.js");
-test("audit: without AGENTS_BASH_PATH, the three scripts still start with \"bash\"", () => {
+test("audit: without AGENTS_BASH_PATH, the four scripts still start with \"bash\"", () => {
   assertAllThrough(auditSpawns(null), "bash");
 });
 caseEnd();
@@ -118,7 +121,7 @@ test("audit: an injected git runs fetch, rev-parse, var, ls-tree, log and push o
   process.env.PATH = "";
   try {
     code = S.lib("audit").audit({ repoDir: f.repo, node: "local", paths: p, dryRun: false, fileTimeout: 30, tan,
-      forgeOf: () => forge, out: (l) => lines.push(l), git: rec });
+      forgeOf: () => forge, out: (l) => lines.push(l), git: rec, launchEnv: Object.assign({}, process.env) });
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k];
     Object.assign(process.env, savedEnv);
@@ -152,7 +155,7 @@ function planFailure(stderrOf) {
   let msg = "";
   try {
     S.lib("audit").audit({ repoDir: f.repo, node: "local", paths: p, dryRun: true, fileTimeout: 30, force: true, tan,
-      forgeOf: () => forge, out: () => {} });
+      forgeOf: () => forge, out: () => {}, launchEnv: Object.assign({}, process.env) });
   } catch (e) {
     msg = String(e && e.message);
   } finally {

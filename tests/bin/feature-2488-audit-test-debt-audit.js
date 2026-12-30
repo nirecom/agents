@@ -39,7 +39,7 @@ test("audit: run-all's absolute paths under the checkout become repo-relative le
     const lines = [];
     const forge = { openPullRequestForBranch: () => null, createPullRequest: () => ({ number: 1, url: "https://example.com/pr/1" }) };
     const code = S.lib("audit").audit({ repoDir: f.repo, node: "local", paths: p, dryRun: false, fileTimeout: 30, tan,
-      forgeOf: () => forge, out: (l) => lines.push(l) });
+      forgeOf: () => forge, out: (l) => lines.push(l), launchEnv: Object.assign({}, process.env, { RUN_ALL_CACHE_DIR: f.cache }) });
     assert.equal(code, 0, `${form}: ${lines.join("\n")}`);
     assert.deepEqual(tan.seen.file, ["tests/a.sh"], `${form}: the re-run gets the repo-relative path`);
     const branches = S.sh(f.bare, "for-each-ref", "--format=%(refname)", "refs/heads/audit-test-debt/");
