@@ -708,3 +708,7 @@ Changes: Glossary entries that come in from main are no longer inspected as chan
 ### FEATURE: PR #3386 (2026-12-30)
 Background: feat(#3326): show PM name and request summary in the session title
 Changes: #3326: In VS Code, a session with no issue or PM now gets a short summary of your first request as its title, and session titles now also reach the Claude app. This relies on the model following an instruction, so a title can occasionally stay as it was.;#3326: `/resume-session --from` now carries over the title of the session it resumes.;#3326: A name given with `claude --bg --name` is no longer overwritten.
+
+### FEATURE: PR #3384 (2026-12-30)
+Background: feat(#2929, #3004): judge once whether a changed plan needs downstrea...
+Changes: #2929: When a plan you already completed changes and is approved again, the workflow now checks once whether later plans, tests or code need a fix, and goes back to the right step if they do. Commits are blocked until this is settled.;#2929: You can settle or overrule that check with the `WORKFLOW_PLAN_IMPACT_USER_VERDICT` sentinel, which always asks for your permission.
