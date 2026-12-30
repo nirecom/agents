@@ -264,14 +264,10 @@ function deleteSpelling(F) {
   }
 }
 
-// #2529 C2: no copyable accept command for a term holding a forbidden character. Of those, only a
-// control character (a tab) still yields a deterministic finding, so the tab term stands for them.
-const ACCEPT_ROWS = [
-  ["safe term (control) keeps its accept command", "glossary drift", true],
-  ["tab-holding term gets no accept command", "glossary\tdrift", false],
-];
-function forbiddenAccept(F) {
-  for (const [name, term, wantAccept] of ACCEPT_ROWS) {
+// #3314: a DRIFT report offers no accept command, for a plain term and for one holding a control
+// character (a tab, the only forbidden character that still yields a deterministic finding).
+function noAcceptCommand(F) {
+  for (const [name, term] of [["plain term", "glossary drift"], ["tab-holding term", "glossary\tdrift"]]) {
     const repo = F.mkRepo("acc", { "docs/glossary/user.md": `# Glossary — user terms\n\n${F.entry(term, "A fixture term.")}`,
       "docs/glossary/internal.md": `# Glossary — internal terms\n\n${F.entry(F.TERM2, "The per-round list of review concerns.")}` });
     const sid = F.newSid("acc");
@@ -279,14 +275,13 @@ function forbiddenAccept(F) {
     F.writePlan(sid, "outline", "# Plan\n\n## Approach\n\nMid-line the Glossary-Drift shows up here.\n");
     F.seedAt(sid, "outline", repo);
     const r = F.drift(sid, "outline", repo, false);
-    const accepts = r.all.split(/\r?\n/).filter((l) => l.includes("echo \"<<WORKFLOW_GLOSSARY_ACCEPTED") && l.includes(`term=${term} `));
-    F.check(`T5-1 accept line ${name}: exit nonzero`, F.reached(r) && r.code !== 0, `code=${r.code} ${r.all}`);
-    F.check(`T5-1 accept line ${name}: ${wantAccept ? "printed" : "omitted"}`, (accepts.length > 0) === wantAccept, r.all);
+    F.check(`T5-1 ${name}: exit 1 with a DRIFT line`, F.reached(r) && r.code === 1 && /DRIFT: outline/.test(r.all), `code=${r.code} ${r.all}`);
+    F.check(`T5-1 ${name}: no accept command is printed`, F.reached(r) && !/GLOSSARY_ACCEPTED/.test(r.all), r.all);
   }
 }
 
 function run(F) {
-  forbiddenAccept(F);
+  noAcceptCommand(F);
   perStep(F);
   stagedBlob(F);
   issuesOnly(F);

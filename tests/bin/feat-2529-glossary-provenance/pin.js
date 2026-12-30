@@ -9,7 +9,7 @@
 const { caseBegin, caseEnd } = require("../../lib/harness");
 const fs = require("fs");
 const { check, eq, ok, DEFS, mkRepo, stageUser, newSid, intentPath, statePath, intentText, writeIntent,
-  intentSha, writeState, approvedSession, reapprove, blockedOf, provRecord, prov, accept, has, mod } = require("./common");
+  intentSha, writeState, approvedSession, reapprove, blockedOf, provRecord, prov, has, mod } = require("./common");
 
 const gp = () => mod("bin/lib/glossary-provenance.js");
 const ROWS = [["beta", "user", "add", "A pinned fixture term."], ["omega", "user", "delete", ""]];
@@ -61,10 +61,6 @@ function modifiedAtTheGate() {
     const r = prov(repo, sid);
     eq(r.code, 1, `exit (out: ${r.all})`);
     ok(has(blockedOf(sid), "beta", "add", "user", "intent-modified"), `record: ${JSON.stringify(provRecord(sid))}`);
-  });
-  check("T3-7 GLOSSARY_ACCEPTED on the intent-modified block, then the gate passes", () => {
-    eq(accept(sid, repo, "beta", "op=add cat=user").code, 0, "hook exit");
-    eq(prov(repo, sid).code, 0, "re-run exit");
   });
   check("T3-7 CONFIRM_INTENT taken again over the new intent: the new rows are matched", () => {
     const repo2 = mkRepo("pin-reapprove");

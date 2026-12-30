@@ -1,6 +1,7 @@
 "use strict";
 // T7-2 (input 2, combined glossary): each glossary change below moves the glossary digest for all
-// six glossary steps, and only a matching-field change stales the granted record (#2962); a newly added heading surfaces DRIFT on rescan; a linked worktree reads its own
+// six glossary steps, and only a matching-field change stales the record (#2962); a newly added
+// heading surfaces DRIFT on rescan; a linked worktree reads its own
 // glossary, not the main worktree's (#2770); a repo with no glossary files records an empty
 // digest without error.
 
@@ -16,8 +17,8 @@ const read = (repo, rel) => fs.readFileSync(abs(repo, rel), "utf8");
 const HEADING = "\n### release gate\n\n- **Definition**: A fixture gate.\n";
 
 // Applied in order to one repo; every state keeps the "workflow step" heading, so the finding
-// (and its grant cycle) survives each step. #2962: the third column is the cycle option — only the
-// change of a matching field (`Short forms`) of the finding's term stales the granted record; every
+// survives each step. #2962: the third column is the cycle option — only the
+// change of a matching field (`Short forms`) of the finding's term stales the record; every
 // other glossary change moves the digest but neither a finding nor a matching field.
 const KEEPS = { stale: false };
 function mutations(repo) {
@@ -74,7 +75,7 @@ function linkedWorktree(m) {
   const wt = F.addWorktree(main, "t72");
   F.stageFile(wt, F.TARGET.review_security, F.targetBody("review_security", F.VARIANT));
   const ctx = { sid: F.seedSession("t72-wt", "review_security", { cwd: wt }), repo: wt, step: "review_security" };
-  C.recordAndGrant(m, ctx, "linked worktree baseline");
+  C.recordOpen(m, ctx, "linked worktree baseline");
   C.unchanged(m, ctx, "a committed glossary edit in the main worktree (not read from the linked worktree)", () => {
     F.touchGlossary(main, "!");
     F.git(main, ["add", "-A"]);

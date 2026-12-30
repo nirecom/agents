@@ -4,8 +4,8 @@
 // #2529 T7-2 (invariant I-FP, input 2): an added heading surfaces DRIFT on rescan for all six
 // stages, a linked worktree reads its own glossary (#2770), and a repo with no glossary files
 // records an empty digest. To fit the 180s per-test budget, each combined glossary change staling
-// the record runs in feat-2529-glossary-fingerprint-glossary-ra.js (R-A stages) and
-// feat-2529-glossary-fingerprint-glossary-rs.js (R-S stages).
+// the record runs in feat-2529-glossary-fingerprint-glossary-ra.js (R-A stages, review_tests)
+// and feat-2529-glossary-fingerprint-glossary-rs-security-docs.js (review_security, review_docs).
 // Fixture: tests/lib/glossary-check-fixture.js; part: ./feat-2529-glossary-fingerprint-inputs/glossary.js.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 
@@ -35,18 +35,6 @@ test("each combined glossary change stales the record and the session worktree g
     glossary.runNoGlossary();
   } catch (e) {
     F.check("glossary input ran to the end", false, (e && e.stack) || e);
-  }
-}));
-caseEnd();
-
-// #3169: the approved variant set through the CLI and the handler (part: ./feat-2529-glossary-fingerprint-inputs/variant-set.js).
-const variantSet = require("./feat-2529-glossary-fingerprint-inputs/variant-set");
-caseBegin("a grant's approved variant set carries across re-records (#3169)", "hooks/workflow-state/glossary-check/record.js");
-test("a grant's approved variant set carries across re-records (#3169)", () => noNewFailures(F.failureCount, () => {
-  try {
-    variantSet.runCli();
-  } catch (e) {
-    F.check("variant set (CLI) ran to the end", false, (e && e.stack) || e);
   }
 }));
 caseEnd();

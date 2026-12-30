@@ -99,6 +99,7 @@ When its stdout `<CONV_LANG>` is non-empty, write both the `proceed` one-paragra
 
 Apply the rest of the confirm-plan protocol (`skills/_shared/confirm-plan.md`) with `CONFIRM_DETAIL` flag and `<DETAIL_MD>` artifact.
 - The approval presentation lists "Accepted upstream inconsistencies and user course corrections" and the automatic A list per [`upstream-inconsistency-pause.md`](../_shared/codex-review-loop/upstream-inconsistency-pause.md).
+- It also lists every `[glossary-drift ` concern closed without a text change, with its reason (`skills/_shared/glossary-drift-check.md` `## Approval list`).
 - A re-run after B revises the existing detail as a diff per that procedure.
 - **Revise** (skill-specific):
   - Ask what to change.
@@ -155,8 +156,7 @@ See `bash "$AGENTS_MAIN_ROOT/skills/make-detail-plan/scripts/skip-conditions.sh"
 - Follow `rules/core-principles.md`.
 - **One user-facing confirmation per run** — only the final plan approval in MDP-7.
 - Never pause during intermediate revision rounds (MDP-4..5): write drafts silently, inform user with plain text only.
-  - Exception: pause mid-round only to confirm via AskUserQuestion (`metadata.source=glossary-drift.accept-unfixed`) whether to accept a `[glossary-drift ` concern unfixed, per `skills/_shared/glossary-drift-check.md`.
-  - The same mid-round exception covers `metadata.source=upstream-copy.accept-unfixed` per `skills/_shared/no-upstream-copy.md`.
+  - Exception: pause mid-round to confirm via AskUserQuestion (`metadata.source=upstream-copy.accept-unfixed`), per `skills/_shared/no-upstream-copy.md`.
 - Second exception: a `[upstream-inconsistency ` concern pauses the round for the user's decision, per `skills/_shared/codex-review-loop/upstream-inconsistency-pause.md`.
 - Deliver user-facing analysis summaries (approach comparison, risk assessment, trade-off rationale) as turn-final assistant text or via AskUserQuestion preview/description — not as mid-turn text between tool calls, which is invisible in VS Code. <!-- askuser-none -->
 - Planner + reviewer apply `skills/_shared/priority-hierarchy.md` — codex/reviewer concerns must not override approved intent.md / outline.md decisions.

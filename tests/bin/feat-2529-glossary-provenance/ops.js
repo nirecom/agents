@@ -53,17 +53,17 @@ function threeOpsByCategory() {
       eq(opKeys(opsOf(next[0], next[1])), [`${term}/${op}/user`]);
     });
     check(`T3-1 ${op}: an intent row with the same category matches`, () => {
-      eq(reasons(gp().matchOperations(opsOf(next[0], next[1]), [row(term, "user", op, def)], [])), []);
+      eq(reasons(gp().matchOperations(opsOf(next[0], next[1]), [row(term, "user", op, def)])), []);
     });
     check(`T3-1 ${op}: an intent row with another category is category-mismatch`, () => {
-      eq(reasons(gp().matchOperations(opsOf(next[0], next[1]), [row(term, "internal", op, def)], [])), [`${term}/${op}/user:category-mismatch`]);
+      eq(reasons(gp().matchOperations(opsOf(next[0], next[1]), [row(term, "internal", op, def)])), [`${term}/${op}/user:category-mismatch`]);
     });
     check(`T3-1 ${op}: a session intent row is session-term`, () => {
-      eq(reasons(gp().matchOperations(opsOf(next[0], next[1]), [row(term, "session", op, def)], [])), [`${term}/${op}/user:session-term`]);
+      eq(reasons(gp().matchOperations(opsOf(next[0], next[1]), [row(term, "session", op, def)])), [`${term}/${op}/user:session-term`]);
     });
   }
   check("T3-1 an operation with no intent row is not-in-intent", () => {
-    eq(reasons(gp().matchOperations(opsOf(addNext[0], addNext[1]), [], [])), ["beta/add/user:not-in-intent"]);
+    eq(reasons(gp().matchOperations(opsOf(addNext[0], addNext[1]), [])), ["beta/add/user:not-in-intent"]);
   });
 }
 
@@ -71,12 +71,12 @@ function pairsAndNoOps() {
   check("T3-1 a rename (delete alpha + add alef) matches its two intent rows", () => {
     const ops = opsOf([["alef", DEFS.alpha], ["omega", DEFS.omega]], I0());
     eq(opKeys(ops), ["alef/add/user", "alpha/delete/user"]);
-    eq(reasons(gp().matchOperations(ops, [row("alpha", "user", "delete"), row("alef", "user", "add", DEFS.alpha)], [])), []);
+    eq(reasons(gp().matchOperations(ops, [row("alpha", "user", "delete"), row("alef", "user", "add", DEFS.alpha)])), []);
   });
   check("T3-1 a category move (omega user -> internal) matches its delete + add pair", () => {
     const ops = opsOf([["alpha", DEFS.alpha]], [["kilo", DEFS.kilo], ["omega", DEFS.omega]]);
     eq(opKeys(ops), ["omega/add/internal", "omega/delete/user"]);
-    eq(reasons(gp().matchOperations(ops, [row("omega", "user", "delete"), row("omega", "internal", "add", DEFS.omega)], [])), []);
+    eq(reasons(gp().matchOperations(ops, [row("omega", "user", "delete"), row("omega", "internal", "add", DEFS.omega)])), []);
   });
   check("T3-1 a one-character definition change is one redefine", () => {
     eq(opKeys(opsOf([["alpha", ALPHA2], ["omega", DEFS.omega]], I0())), ["alpha/redefine/user"]);
@@ -114,30 +114,24 @@ function definitionMatching() {
   const redNext = [[["alpha", ALPHA2], ["omega", DEFS.omega]], I0()];
   const addNext = [U0().concat([["beta", BETA]]).sort(), I0()];
   check("T3-1 a redefine whose definition differs by one character is definition-mismatch", () => {
-    eq(reasons(gp().matchOperations(opsOf(...redNext), [row("alpha", "user", "redefine", "The first fixture term?")], [])),
+    eq(reasons(gp().matchOperations(opsOf(...redNext), [row("alpha", "user", "redefine", "The first fixture term?")])),
       ["alpha/redefine/user:definition-mismatch"]);
   });
   check("T3-1 a redefine matching up to whitespace runs passes", () => {
-    eq(reasons(gp().matchOperations(opsOf(...redNext), [row("alpha", "user", "redefine", "The  first fixture   term!")], [])), []);
+    eq(reasons(gp().matchOperations(opsOf(...redNext), [row("alpha", "user", "redefine", "The  first fixture   term!")])), []);
   });
   check("T3-1 an add whose definition differs is definition-mismatch", () => {
-    eq(reasons(gp().matchOperations(opsOf(...addNext), [row("beta", "user", "add", "Another definition.")], [])),
+    eq(reasons(gp().matchOperations(opsOf(...addNext), [row("beta", "user", "add", "Another definition.")])),
       ["beta/add/user:definition-mismatch"]);
   });
   check("T3-1 a delete compares no definition (an empty intent Definition passes)", () => {
-    eq(reasons(gp().matchOperations(opsOf([["alpha", DEFS.alpha]], I0()), [row("omega", "user", "delete", "")], [])), []);
+    eq(reasons(gp().matchOperations(opsOf([["alpha", DEFS.alpha]], I0()), [row("omega", "user", "delete", "")])), []);
   });
   check("T3-1 a same-category delete and re-add with a new definition diffs as one redefine", () => {
     // before: alpha (DEFS.alpha); after: alpha removed and written back with ALPHA2
     const ops = opsOf([["alpha", ALPHA2], ["omega", DEFS.omega]], I0());
     eq(opKeys(ops), ["alpha/redefine/user"]);
-    eq(reasons(gp().matchOperations(ops, [row("alpha", "user", "redefine", ALPHA2)], [])), []);
-  });
-  check("T3-1 a grant covers only its {norm, operation, category}", () => {
-    const ops = opsOf(...addNext);
-    eq(reasons(gp().matchOperations(ops, [], [{ norm: "beta", operation: "add", category: "user" }])), []);
-    eq(reasons(gp().matchOperations(ops, [], [{ norm: "beta", operation: "delete", category: "user" }])), ["beta/add/user:not-in-intent"]);
-    eq(reasons(gp().matchOperations(ops, [], [{ norm: "beta", operation: "add", category: "internal" }])), ["beta/add/user:not-in-intent"]);
+    eq(reasons(gp().matchOperations(ops, [row("alpha", "user", "redefine", ALPHA2)])), []);
   });
 }
 
@@ -192,7 +186,7 @@ function caseOnlyRenameRows() {
   check("T3-1 matchOperations: the case-only rename's delete + add ops match its two intent rows", () => {
     const ops = opsOf([["Alpha", DEFS.alpha], ["omega", DEFS.omega]], I0());
     eq(opKeys(ops), ["Alpha/add/user", "alpha/delete/user"]);
-    eq(reasons(gp().matchOperations(ops, renameRows(), [])), []);
+    eq(reasons(gp().matchOperations(ops, renameRows())), []);
   });
   check("T3-1 checkIntentRows: an identically spelled delete + add pair is still use-redefine on both rows", () => {
     const res = gp().checkIntentRows(sets(U0(), I0()), [row("alpha", "user", "delete"), row("alpha", "user", "add", DEFS.alpha)]);

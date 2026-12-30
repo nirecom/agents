@@ -213,4 +213,4 @@ function isBaselineEvidenceInternalCommand(command) {
     tokens.some((t) => BASELINE_INTERNAL_SUBCOMMANDS.includes(String(t).replace(/\\/g, ""))));
 }
 
-module.exports = { isWorkflowStateDriverCommand, isBaselineEvidenceInternalCommand };
+module.exports = { isWorkflowStateDriverCommand, isBaselineEvidenceInternalCommand, tokenizeSegments, baseName };

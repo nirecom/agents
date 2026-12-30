@@ -70,6 +70,7 @@ MOP-7. On `APPROVED`:
    - End it with `Recommended approach: <name> — <one-line reason>` above the CPA-3 lines.
    - Include the lists of `skills/_shared/codex-review-loop/upstream-inconsistency-pause.md` `## Approval screen`.
      - On a re-run after its B, revise the outline as a diff.
+   - List every `[glossary-drift ` concern closed without a text change, with its reason (`skills/_shared/glossary-drift-check.md` `## Approval list`).
 MOP-8. Write the chosen approach to `<OUTLINE_MD>` per the Output Schema, then run `skills/_shared/confirm-plan.md` CPA-1 and CPA-2 even when confirmation is off.
    - When `CHOSEN_APPROACH` differs from the Adopted approach, rewrite in the orchestrator; never re-prompt the planner:
      - Itemize it as the new Adopted approach and move the former one to Considered alternatives.
@@ -100,7 +101,6 @@ MOP-8. Write the chosen approach to `<OUTLINE_MD>` per the Output Schema, then r
 - Never pause for the user during intermediate steps.
   Update files silently and inform in plain text.
   Exceptions, each by AskUserQuestion: <!-- askuser-none -->
-  - `metadata.source=glossary-drift.accept-unfixed` — accepting a `[glossary-drift ` concern unfixed (`skills/_shared/glossary-drift-check.md`)
   - `metadata.source=upstream-copy.accept-unfixed` (`skills/_shared/no-upstream-copy.md`)
   - `metadata.source=codex-review-loop.upstream-inconsistency` — an `[upstream-inconsistency ` concern (`skills/_shared/codex-review-loop/upstream-inconsistency-pause.md`)
 

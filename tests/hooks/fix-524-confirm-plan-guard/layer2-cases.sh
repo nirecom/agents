@@ -7,6 +7,7 @@
 # write_transcript, count_markers, pass/fail, run_with_timeout.
 # T13..T35 (#2278): Layer 2 fires on every Stop (marker-independent) and
 # re-lints the CONFIRMed stage artifact against PLAN_LANG before the follow-up check.
+# T36 (#3314 regression): with no state, a first approval, a re-run check is no follow-up.
 # lang-check: ignore -- this file intentionally contains CJK test fixtures for language-policy tests
 
 L2_FOLLOWUP_PREFIX='[confirm-plan] Layer 2/follow-up:'
@@ -203,6 +204,7 @@ L2_FOLLOWUP_ROWS=(
   "T29|a1b2c3d4-e5f6-7890-abcd-ef1234560029|intent|make-detail-plan|2|$L2_FOLLOWUP_PREFIX"
   "T30|a1b2c3d4-e5f6-7890-abcd-ef1234560030|detail|bash:echo \"<<WORKFLOW_BRANCHING_COMPLETE: ok>>\"|0|-"
   "T31|a1b2c3d4-e5f6-7890-abcd-ef1234560031|detail|make-outline-plan|2|$L2_FOLLOWUP_PREFIX"
+  "T36|a1b2c3d4-e5f6-7890-abcd-ef1234560037|intent|bash:node bin/check-glossary-provenance --staged|2|$L2_FOLLOWUP_PREFIX"
 )
 for _row in "${L2_FOLLOWUP_ROWS[@]}"; do
   IFS='|' read -r _t _sid _stage _fu _rc _pfx <<< "$_row"

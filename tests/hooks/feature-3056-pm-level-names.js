@@ -1,7 +1,7 @@
 "use strict";
 // tests/hooks/feature-3056-pm-level-names.js
 // Tests: hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/level.js, hooks/pm-session/inherit.js, bin/session-name
-// Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, issue-3056, issue-3283
+// Tags: TL2, scope:issue-specific, pm-session, pm-level, session-name, issue-3056, issue-3283, issue-3326
 // #3056 T7: the session name heads "[PML2]" while the PM is PML2 of some repo and "[PM]" otherwise, and follows every
 // operation that changes the level on the next prompt: promote / demote, the removed side of a promote, /pm-rename,
 // resume (new generation PML2, old generation [PML2-retired] via successor_session_id), /pm-remove that archives the
@@ -182,5 +182,46 @@ test("CL2 --kind work: a fetched title with an unreadable origin exits 1 asking 
   assert.strictEqual(bad.status, 1, `exit ${bad.status}: ${bad.stdout}${bad.stderr}`);
   assert.match(bad.stderr, /retry/i);
   assert.strictEqual(bad.stdout, "", "a name was printed on an unresolved home");
+}));
+caseEnd();
+
+caseBegin("pm-level-name-cli-no-issue-title", "bin/session-name");
+test("#3326 bin/session-name --kind pm shows the objective while the issue title cannot be read, whatever title is in force", () => world(() => {
+  const a = pm("PM-cl3");
+  const st = P.raw(a.sid);
+  st.pm.issues = [{ number: 9100 }];
+  st.pm.objective = "theme";
+  st.session_start_context.transcript_path = ownTranscript(a.sid);
+  P.writeRaw(a.sid, st);
+  const sfx = ` sid-${a.sid.slice(0, 8)}`;
+  const shown = `[PM] PM-cl3: #9100 Fix login${sfx}`;
+  fs.writeFileSync(ownTranscript(a.sid), JSON.stringify({ type: "custom-title", customTitle: shown, sessionId: a.sid }) + "\n");
+  putRecord(a.sid, { last_emitted: shown, titles: {}, failures: { "#9100": { attempts: 3, last_failed_at: 1 } } });
+  const r = cli(a.sid, W.home);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout.trim(), `[PM] PM-cl3: #9100 theme${sfx}`);
+}));
+caseEnd();
+
+caseBegin("pm-level-name-cli-none", "bin/session-name");
+// #3326: the client is pinned to one that can rename, so the hook's note path is taken as well.
+test("bin/session-name --kind none prints the first name the hook gives a session without an issue or a PM", () => world(() => {
+  const pins = { CLAUDE_CODE_ENTRYPOINT: "claude-vscode", CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CONFIG_DIR: path.join(neutral, "claude-config") };
+  const saved = Object.fromEntries(Object.keys(pins).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, pins);
+  try {
+    const sid = W.nextSid();
+    P.seedState(sid);
+    root(sid);
+    fs.mkdirSync(path.join(pins.CLAUDE_CONFIG_DIR, "sessions"), { recursive: true });
+    fs.writeFileSync(path.join(pins.CLAUDE_CONFIG_DIR, "sessions", "1.json"), JSON.stringify({ pid: 1, sessionId: sid, name: "x", updatedAt: 1, entrypoint: "claude-vscode" }));
+    const r = cp.spawnSync(process.execPath, [path.join(P.ROOT, "bin", "session-name"), "--kind", "none", "--session", sid],
+      { cwd: W.home, env: Object.assign({}, process.env, { CLAUDE_CODE_SESSION_ID: "" }), encoding: "utf8", timeout: 60000 });
+    assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.stdout.trim(), `r sid-${sid.slice(0, 8)}`);
+    assert.strictEqual(nameNow(sid), r.stdout.trim());
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 }));
 caseEnd();

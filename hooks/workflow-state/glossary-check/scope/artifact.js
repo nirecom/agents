@@ -97,10 +97,11 @@ function readBlobs(repoDir, oids) {
   return blobs;
 }
 
-// artifactRS(repoDir, step, classify) -> the staged paths classify() puts in the review `step`.
-function artifactRS(repoDir, step, classify) {
+// artifactRS(repoDir, step, classify, base) -> the staged paths classify() puts in the review `step`.
+// base: the commit to compare the index with, HEAD when absent.
+function artifactRS(repoDir, step, classify, base) {
   try {
-    const names = git(repoDir, ["diff", "--cached", "--name-only", "-z", "--no-renames"]).toString("utf8");
+    const names = git(repoDir, ["diff", "--cached", "--name-only", "-z", "--no-renames"].concat(base ? [base, "--"] : [])).toString("utf8");
     // Append-only records keep their past wording (#2890): their staged lines are never drift.
     const listed = names.split("\0").filter(Boolean).filter((p) => classify(p) === step && !isAppendOnlyRecordPath(p)).sort();
     let paths = listed;
@@ -115,7 +116,7 @@ function artifactRS(repoDir, step, classify) {
     const pairs = paths.map((p) => [p, oids[p] || "deleted"]);
     const present = pairs.filter(([, oid]) => oid !== "deleted");
     const blobs = readBlobs(repoDir, [...new Set(present.map(([, oid]) => oid))]);
-    const changed = present.length > 0 ? changedLinesOf(git, repoDir) : new Map();
+    const changed = present.length > 0 ? changedLinesOf(git, repoDir, base) : new Map();
     // A staged deletion is listed with empty text: it is part of the artifact but has nothing to scan.
     const files = pairs.map(([p, oid]) => (oid === "deleted"
       ? { path: p, kind: kindOf(p), text: "", deleted: true }

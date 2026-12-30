@@ -8,7 +8,7 @@
 # beside tests/bin/docs-2340-feat-update-docs-readme-md.sh, which carries no case markers.
 # TL3 gap (what this test does NOT catch):
 # - the wall time of the real review_docs step under a loaded Windows host
-# Closest-to-action mitigation: tests/bin/feat-2529-glossary-provenance-accepted.js (the ask at the limit).
+# Closest-to-action mitigation: tests/bin/feat-2529-glossary-provenance-gate.js (the ask at the limit).
 
 set -uo pipefail
 

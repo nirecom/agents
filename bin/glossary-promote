@@ -7,8 +7,8 @@
 // (term -> Definition, #2969) gives the add / redefine rows their translated wording, only when
 // definitionTranslation translates; layer 2 then skips the Definition comparison. Three layers run
 // before the first write: 0 the CONFIRM_INTENT-approved intent only, 1 the rows against the glossary
-// files, 2 the applied result against the rows. GLOSSARY_ACCEPTED never unblocks promote. Never
-// creates a glossary file.
+// files, 2 the applied result against the rows. A row applied by hand before is skipped or blocked, and
+// check-glossary-provenance judges it (#3314). Never creates a glossary file.
 // Exit: 0 ok, 1 blocked / invalid glossary file set / Related missing or malformed, 2 usage / unreadable.
 
 const fs = require("fs");
@@ -23,19 +23,29 @@ const { definitionTranslation } = require(path.join(__dirname, "..", "hooks", "l
 
 const USAGE = "usage: glossary-promote <plans-dir>/<sid>-intent.md <repo-root> [--related \"<term>=<markdown link>\"]... " +
   "[--translated-definitions <file>]";
-const RELATED_EXIT = "or edit the glossary by hand and clear the commit-time glossary provenance check block with GLOSSARY_ACCEPTED";
-const RECOVERY = "fix the intent `## Glossary` rows (on intent-unapproved / intent-modified, take " +
-  "CONFIRM_INTENT again), or edit the glossary by hand and clear the commit-time glossary provenance check block " +
-  "with GLOSSARY_ACCEPTED; GLOSSARY_ACCEPTED does not unblock promote.";
+const { reapprovalText } = require(path.join(__dirname, "..", "hooks", "workflow-state", "glossary-check", "intent-approval"));
+const CONFIRM_BY_CHECK = "stage docs/glossary and confirm it with check-glossary-provenance --staged";
+const RELATED_EXIT = "or write the entry by hand as the intent row states it, " + CONFIRM_BY_CHECK;
+// The reasons a row applied by hand before gives.
+const APPLIED_REASONS = new Set(["redefine-no-change", "delete-absent"]);
 
 function fail(code, msg) {
   process.stderr.write("glossary-promote: " + msg + "\n");
   process.exit(code);
 }
 
-function block(lines) {
+function block(lines, recovery) {
   for (const l of lines) process.stderr.write("  BLOCK: " + l + "\n");
-  fail(1, "nothing promoted — " + RECOVERY);
+  fail(1, "nothing promoted — " + recovery);
+}
+
+// rowRecovery(sid, blocks) -> the way on from blocked rows; a row that may be applied already is
+// judged by the provenance check, never by promote.
+function rowRecovery(sid, blocks) {
+  const applied = blocks.filter((b) => APPLIED_REASONS.has(b.reason)).map((b) => b.term);
+  const already = applied.length === 0 ? "" : "if " + applied.join(", ") + " is applied to the glossary already, apply the other rows by hand too, " +
+    CONFIRM_BY_CHECK + "; otherwise ";
+  return already + reapprovalText(sid, "glossary-promote");
 }
 
 const opLine = (u) => u.term + " " + u.operation + " " + u.category + ": " + u.reason;
@@ -137,7 +147,7 @@ function checkRelated(related, rows) {
 // apply(texts, files, rows, changed, related, missing) -> counts; edits `texts` in place
 // (delete -> redefine -> add); an add written without a --related pair goes to `missing`.
 function apply(texts, files, rows, changed, related, missing) {
-  const counts = { added: 0, deleted: 0, redefined: 0, existing: 0 };
+  const counts = { added: 0, deleted: 0, redefined: 0, existing: [] };
   const set = (f, t) => { texts.set(f, t); changed.add(f); };
   for (const r of rows.filter((x) => x.operation === "delete")) {
     const f = locate(texts, files, r.category, r.term);
@@ -151,7 +161,7 @@ function apply(texts, files, rows, changed, related, missing) {
     if (next !== null && next !== undefined && f) { set(f, next); counts.redefined += 1; }
   }
   for (const r of rows.filter((x) => x.operation === "add")) {
-    if (locate(texts, files, r.category, r.term)) { counts.existing += 1; continue; }
+    if (locate(texts, files, r.category, r.term)) { counts.existing.push(r.term); continue; }
     const target = fmt.fileForTerm(files, r.category, r.term);
     if (target === null) {
       process.stderr.write("WARN: no " + r.category + " glossary file; '" + r.term + "' not promoted\n");
@@ -196,7 +206,7 @@ function main(argv) {
   const sid = sessionOf(intentPath);
 
   const loaded = prov.loadIntentGlossary(sid);
-  if (!loaded.ok) block([loaded.case + " " + loaded.reason + (loaded.detail ? " (" + [].concat(loaded.detail).join("; ") + ")" : "")]);
+  if (!loaded.ok) block([loaded.case + " " + loaded.reason + (loaded.detail ? " (" + [].concat(loaded.detail).join("; ") + ")" : "")], reapprovalText(sid, "glossary-promote"));
   const decision = definitionTranslation({ repoDir: toWindowsPath(repoRoot) });
   const translations = checkTranslations(translated, decision, loaded.rows.filter((r) => r.category !== "session"));
   checkRelated(related, loaded.rows.filter((r) => r.category !== "session"));
@@ -214,7 +224,7 @@ function main(argv) {
 
   const rows = loaded.rows.filter((r) => r.category !== "session");
   const rowBlocks = prov.checkIntentRows(before, rows);
-  if (rowBlocks.length > 0) block(rowBlocks.map(opLine));
+  if (rowBlocks.length > 0) block(rowBlocks.map(opLine), rowRecovery(sid, rowBlocks));
 
   const changed = new Set();
   const missing = [];
@@ -226,12 +236,16 @@ function main(argv) {
     fail(1, "nothing promoted — pass --related \"<term>=<markdown link>\" for each, " + RELATED_EXIT + ".");
   }
   const after = prov.readTermSets((p) => texts.get(p), files);
-  const { unmatched } = prov.matchOperations(prov.computeOperations(before, after), rows, [], { compareDefinition: !decision.translate });
-  if (unmatched.length > 0) block(unmatched.map(opLine));
+  const { unmatched } = prov.matchOperations(prov.computeOperations(before, after), rows, { compareDefinition: !decision.translate });
+  if (unmatched.length > 0) block(unmatched.map(opLine), rowRecovery(sid, unmatched));
 
   try { writeAll(repoRoot, [...changed], texts); } catch (e) { fail(2, "cannot write the glossary: " + (e.code || e.message) + "; nothing promoted"); }
   process.stdout.write("ADDED=" + counts.added + " DELETED=" + counts.deleted + " REDEFINED=" + counts.redefined +
-    " SKIPPED_EXISTING=" + counts.existing + " SKIPPED_SESSION=" + (loaded.rows.length - rows.length) + "\n");
+    " SKIPPED_EXISTING=" + counts.existing.length + " SKIPPED_SESSION=" + (loaded.rows.length - rows.length) + "\n");
+  if (counts.existing.length > 0) {
+    process.stderr.write("glossary-promote: skipped the add row(s) of " + counts.existing.join(", ") +
+      ": the entry exists and was not compared with the intent — " + CONFIRM_BY_CHECK + "\n");
+  }
   return 0;
 }
 

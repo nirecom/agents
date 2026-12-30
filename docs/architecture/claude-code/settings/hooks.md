@@ -189,7 +189,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   artifact against a strict `PLAN_LANG` (`[confirm-plan] Layer 2/plan-lang:`), blocks a plan over the
   HARD size limit (`[confirm-plan] Layer 2/plan-size:`, #2631), and then requires a
   stage-valid follow-up tool_use after the Allowed echo's result in the same turn (`[confirm-plan] Layer 2/follow-up:`);
-  a denied echo needs none. The re-lint resolves `<sid>-<stage>.md` only for UUID or timestamp
+  a denied echo needs none, and on a re-approval the resumed workflow operation counts too (#3314). The re-lint resolves `<sid>-<stage>.md` only for UUID or timestamp
   session ids; any other id, an absent or unreadable artifact, or a non-strict policy skips it.
   Presentation (#2935): one comparison decides everything — is the version shown, asked for or
   approved the same as the version now? A plan's version is its git blob id, a PR's is the commit
@@ -401,9 +401,10 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   (#299, #2668) built by `composeSessionName` from a typed `/workflow-init` whose arguments are issue tokens (`#N`, or a bare `N` when every word is one) or the intent's `## Issues`; format and
   ` sid-xxxxxxxx` suffix, 200-unit length and `#N` display: [cross-session-messaging.md §2](../../cross-session-messaging.md#2-session-name-format).
   Titles come from the forge tracker (`issueTitle`), cached in `<first_session_id>.control/issue-title.json` (a session
-  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the last manual name (re-read past a hashed anchor, #3026). A `work`/`pm` name is emitted when it differs from `last_emitted`
-  (a PM or retired session is judged by its own record, `<sid>.control/issue-title-own.json`, which keeps a user's `/rename`: [§2](../../cross-session-messaging.md#2-session-name-format));
-  the `none` name of a session with no issue only while no manual name exists, so a later `/rename` stays. Fail-open: errors emit `{}`.
+  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the title and `renameSession` calls of the transcript (re-read past a hashed anchor, #3026).
+  A user's name stays; the session's own record, `<sid>.control/issue-title-own.json`, helps tell it from the hook's ([§2](../../cross-session-messaging.md#2-session-name-format)).
+  In an attended VS Code session (#3326) a new name also adds context asking the LLM to call `renameSession`: a summary of the request for a `none` name (once per session), the same name otherwise.
+  There, the `none` name waits a prompt when `/resume-session` is typed. Fail-open: errors never stop the prompt.
 - `pm-duties-slot.js <k>` (SessionStart, UserPromptSubmit; k = 1..3, one registration each) — prints part k of the
   PM duties in the same event as part 0 (#3056 p3), gated only on facts that event's writes do not change; prints
   nothing otherwise. Split delivery, gate and backstop: [pm-level.md](../../cross-session-messaging/pm-level.md).

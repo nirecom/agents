@@ -25,3 +25,10 @@ fi
 
 body="$(sed -n '/^cl_reject()/,/^}/p' "$LT_SR_BIN/lib/concern-ledger/core.sh")"
 lt_has "cl_reject calls cl_guard_reject" "cl_guard_reject" "$body"
+
+# #3314: list-drift only fed the retired grant; the subcommand and its function are gone.
+lt_cli list-drift --plans-dir "$WORKFLOW_PLANS_DIR" --session-id "$(lt_sid sr detail-plan)" --format detail-plan
+lt_eq "list-drift is refused as a usage error (2)" 2 "$LT_RC"
+lt_has "list-drift is an unknown subcommand" "unknown subcommand" "$LT_ERR"
+if lt declare -F cl_list_drift >/dev/null; then fail "the library defines no cl_list_drift" "still defined"
+else pass "the library defines no cl_list_drift"; fi

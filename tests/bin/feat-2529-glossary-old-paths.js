@@ -117,7 +117,7 @@ function readersFindMovedFiles() {
   check("T1-2 glossary-promote adds into docs/glossary/user.md (ADDED=1)", () => {
     const v1 = "| Term | Category | Definition |\n|---|---|---|\n| beta | user | A new-path term. |\n";
     const sid = c.approvedSession("t1-2-promote", [], { glossary: v1, cwd: repo });
-    const r = c.runNode("bin/glossary-promote", [fwd(c.intentPath(sid)), repo], { cwd: repo });
+    const r = c.runNode("bin/glossary-promote", [fwd(c.intentPath(sid)), repo, "--related", "beta=[README.md](../../README.md)"], { cwd: repo });
     eq(r.code, 0, `exit (out: ${r.all})`);
     ok(/\bADDED=1\b/.test(r.out), `out: ${r.out}`);
     ok(/### beta/.test(c.readFile(repo, "docs/glossary/user.md") || ""), "beta not written to docs/glossary/user.md");

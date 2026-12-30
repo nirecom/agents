@@ -290,41 +290,12 @@ t_retired_accept_ask() { # <id> <label> <sub> <rule> <cmd>
 t_retired_accept_ask "BA" "baseline-accept" "ba" "$BA_RULE" "$BA_CMD"
 t_retired_accept_ask "UO" "baseline-unobserved-accept" "uo" "$UO_RULE" "$UO_CMD"
 
-# #2529: the glossary accept sentinel grants a pending glossary drift finding, so it is the same
-# class as BA above -- ask always, never allow, never deny (the user must be able to run it).
+# #3314: the glossary accept sentinel (#2529) is retired -- its exit is a re-approved intent.
 GA_RULE='Bash(echo "<<WORKFLOW_GLOSSARY_ACCEPTED: *>>")'
-GA_CMD='echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=worktree stage=docs — quoted from upstream>>"'
-t_glossary_accept_ask() {
-    local ga=() tmp_np
-    dp_node_path "$TMPROOT"; tmp_np="$DP_NODE_PATH/ga"
-    mkdir -p "$TMPROOT/ga"
-    dp_node_path "$SETTINGS"
-    mapfile -d '' -t ga < <(node -e "$UA_SPLIT_JS" "$DP_NODE_PATH" "$tmp_np" "$GA_RULE")
-    if (( ${#ga[@]} != 1 )) || [[ "${ga[0]}" == ERROR:* ]]; then
-        echo "FAIL: harness -- glossary-accept split returned [${ga[*]}]"; exit 1
-    fi
-    ROWS=$((ROWS + 1))
-    assert_eq "GA1: permissions.ask carries the exact GLOSSARY_ACCEPTED sentinel rule" "true" "${ga[0]}"
-    dp_req ga-allow "$tmp_np/ua-allow-as-deny.json" "$GA_CMD"
-    dp_req ga-ask "$tmp_np/ua-ask-as-deny.json" "$GA_CMD"
-    dp_req ga-deny "$SETTINGS" "$GA_CMD"
-    dp_run "glossary-accept"
-    ROWS=$((ROWS + 1))
-    dp_get ga-allow
-    assert_eq "GA2: no permissions.allow Bash rule auto-approves the glossary accept sentinel (hits: ${DENY_HITS:-none})" \
-        "NO-MATCH" "$DENY_VERDICT"
-    ROWS=$((ROWS + 1))
-    dp_get ga-ask
-    assert_eq "GA3: the permissions.ask rule matches the glossary accept sentinel command" "MATCHED" "$DENY_VERDICT"
-    ROWS=$((ROWS + 1))
-    dp_get ga-deny
-    assert_eq "GA4: no permissions.deny rule blocks the glossary accept sentinel (hits: ${DENY_HITS:-none})" \
-        "NO-MATCH" "$DENY_VERDICT"
-}
-t_glossary_accept_ask
+GA_CMD='echo "<<WORKFLOW_GLOSSARY_ACCEPTED: term=worktree step=review_docs — quoted from upstream>>"'
+t_retired_accept_ask "GA" "glossary-accept" "ga" "$GA_RULE" "$GA_CMD"
 
-# #2920: the abort sentinel ends a workflow without a deliverable, so it is the GA class too --
-# ask always, never allow, never deny.
+# #2920: the abort sentinel ends a workflow without a deliverable -- ask always, never allow, never deny.
 AV_RULE='Bash(echo "<<WORKFLOW_ABORT_ACCEPTED: *>>")'
 AV_CMD='echo "<<WORKFLOW_ABORT_ACCEPTED: user stopped — direction changed>>"'
 t_abort_accepted_ask() {
@@ -396,9 +367,9 @@ t_this_pr_finding_accepted_ask
 # refspec compound tail) + launch-form completeness 80 (20 triggers x 4 launch forms -- #2617
 # covers every retained push floor row, incl. the positional `*-f` / `*-f *`; PEND under ANCHORED=0) +
 # bug-reproduction-evidence 1 + row_is_well_formed selftest 4 + retired read-only allow 5 (#2403) + unrunnable-accept ask 3 (#2501) +
-# baseline-accept retired 3 (#2688) + glossary-accept ask 4 (#2529) + 2617 over-match 49 (#2617; OV7 adds 4 positional `*-f *` MATCHED rows)
+# baseline-accept retired 3 (#2688) + glossary-accept retired 3 (#2529 ask, retired by #3314) + 2617 over-match 49 (#2617; OV7 adds 4 positional `*-f *` MATCHED rows)
 # + abort-accepted ask 4 (#2920) + baseline-unobserved-accept retired 3 (#3067 ask, retired by #3093) + this-pr-finding-accepted ask 4 (#3145).
-ROWS_EXPECTED=268
+ROWS_EXPECTED=267
 assert_eq "T-budget: every table executed its full row count" "$ROWS_EXPECTED" "$ROWS"
 
 echo ""

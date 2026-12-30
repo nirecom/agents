@@ -6,7 +6,7 @@
 
 const hasOwn = (obj, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(obj, k);
 
-// The glossary check's legacy stage values (record field, sentinel discriminator, CLI value).
+// The glossary check's legacy stage values (CLI value).
 const LEGACY_GLOSSARY_STAGE_TO_STEP = Object.freeze({
   intent: "clarify_intent",
   outline: "outline",
@@ -29,21 +29,6 @@ const LEGACY_STAGE_ARG_OF_CLI = Object.freeze({
   "plan-link": LEGACY_PLAN_ARTIFACT_TO_STEP,
 });
 
-function stepOfLegacyGlossaryStage(v) {
-  return hasOwn(LEGACY_GLOSSARY_STAGE_TO_STEP, v) ? LEGACY_GLOSSARY_STAGE_TO_STEP[v] : null;
-}
-
-// A legacy glossary_check record ({stage}) becomes {step}; the input is not mutated.
-function normalizeGlossaryRecord(rec) {
-  if (!rec || typeof rec !== "object" || !("stage" in rec) || "step" in rec) return rec;
-  const out = {};
-  for (const [k, v] of Object.entries(rec)) {
-    if (k === "stage") out.step = stepOfLegacyGlossaryStage(v) || v;
-    else out[k] = v;
-  }
-  return out;
-}
-
 // stepOfLegacyStageArg(cli, v) -> the step a CLI's deprecated --stage value names, or null.
 function stepOfLegacyStageArg(cli, v) {
   if (!hasOwn(LEGACY_STAGE_ARG_OF_CLI, cli)) return null;
@@ -56,8 +41,6 @@ function stepOfLegacyStageArg(cli, v) {
 
 module.exports = {
   LEGACY_GLOSSARY_STAGE_TO_STEP,
-  stepOfLegacyGlossaryStage,
-  normalizeGlossaryRecord,
   stepOfLegacyStageArg,
 };
 // --- END temporary: workflow stage -> workflow step migration ---

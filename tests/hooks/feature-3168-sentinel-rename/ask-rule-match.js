@@ -100,7 +100,7 @@ function register() {
     const entries = [].concat(Object.values(need(SSOT, "ASK_PROTECTED")));
     const violation = need(SSOT, "acceptedFormViolation");
     const namesIn = need(SSOT, "askProtectedNamesIn");
-    assert.strictEqual(entries.length, 25);
+    assert.strictEqual(entries.length, 24);
     for (const e of entries) {
       for (const form of e.acceptedForms) {
         const [tool, input] = invocation(e, form);
@@ -173,7 +173,7 @@ function register() {
   caseBegin("mark-dispatches-standalone-bash-all-ssot-entries", "hooks/workflow-mark.js");
   test("#3262 control: every SSOT entry's standalone Bash echo reaches a workflow-mark handler", async () => {
     const rows = ssotRows();
-    assert.strictEqual(rows.length, 25);
+    assert.strictEqual(rows.length, 24);
     const refused = [];
     const effective = [];
     await pooled(rows, async ({ name, cmd }) => {
@@ -194,7 +194,7 @@ function register() {
   caseBegin("mark-ignores-unasked-forms-all-ssot-entries", "hooks/workflow-mark.js");
   test("#3262 every SSOT entry: a form no ask row hits (or a && chain) leaves the session unchanged", async () => {
     const jobs = ssotRows().flatMap((row) => Object.entries(FORMS).map(([label, form]) => ({ ...row, label, form })));
-    assert.strictEqual(jobs.length, 25 * Object.keys(FORMS).length);
+    assert.strictEqual(jobs.length, 24 * Object.keys(FORMS).length);
     const misses = [];
     await pooled(jobs, async ({ name, cmd, label, form }) => {
       const [tool, input] = form(cmd);

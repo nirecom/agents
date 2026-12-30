@@ -7,7 +7,7 @@
 // matcher names × invocation forms, plus broken stdin; any undeclared decision:"approve" or
 // permissionDecision:"allow" fails. The one declared release (gate-plan-skip-sentinel, CONFIRM_TESTS=off,
 // standalone Bash WRITE_TESTS_NOT_NEEDED) must still allow, and must not allow once CONFIRM_TESTS=on.
-// Matrix: all 24 ask-protected sentinels × all six forms (Bash standalone, Bash && chain, runInTerminal,
+// Matrix: every ask-protected sentinel × all six forms (Bash standalone, Bash && chain, runInTerminal,
 // runCommands, PowerShell, Monitor) for every registration whose matcher names the form's tool.
 
 const { test, after } = require("node:test");

@@ -53,7 +53,7 @@ Skip the triage rules when it is `(none detected)`.
 - Read the raw review at the path in your revision prompt (`<PLANS_DIR>/<session-id>-codex-round-<N>-raw.md`).
 - Trust the content between its `begin-codex-output` / `end-codex-output` markers over the orchestrator's summary.
 - Address every numbered concern.
-- Never `reject:` a concern tagged `[glossary-drift term=<term>]`: revise, or write `accepted(glossary-drift): <reason>` when the revision prompt says the user accepted it.
+- Never `reject:` a concern tagged `[glossary-drift term=<term>]`: revise, or write `accepted(glossary-drift): <reason>` when the draft no longer drifts on that term.
 - Never `reject:` a concern tagged `[upstream-inconsistency …]`: revise per the user's A / D.
   - Write `accepted(upstream-inconsistency): <reason>` when the revision prompt says the user chose C.
 - On every NEEDS_REVISION followup turn, end your reply with exactly this trailer, one numbered line per concern in the raw order:

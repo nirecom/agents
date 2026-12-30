@@ -2,8 +2,8 @@
 // tests/hooks/feature-2820-stage-to-step-compat.js
 // Tests: hooks/lib/temporary-migrations/stage-to-step/index.js
 // Tags: TL2, hooks, workflow-step, plan-artifact-name, compat-layer, glossary, migration, scope:issue-specific
-// #2820: the stage -> step compat layer. Legacy glossary stage values, legacy glossary_check records and
-// each CLI's legacy --stage value map onto workflow step names.
+// #2820: the stage -> step compat layer. Legacy glossary stage values and each CLI's legacy --stage
+// value map onto workflow step names.
 "use strict";
 
 const { after, test } = require("node:test");
@@ -37,32 +37,12 @@ caseBegin("legacy glossary stage map covers every old value", "hooks/lib/tempora
 test("LEGACY_GLOSSARY_STAGE_TO_STEP maps the six legacy values and nothing else", () => {
   assert.deepEqual(Object.assign({}, M.LEGACY_GLOSSARY_STAGE_TO_STEP), LEGACY);
 });
-test("stepOfLegacyGlossaryStage: legacy value -> step, anything else -> null", () => {
-  for (const [stage, step] of Object.entries(LEGACY)) assert.equal(M.stepOfLegacyGlossaryStage(stage), step, stage);
-  for (const v of ["review_tests", "clarify_intent", "write_code", "bogus", "", undefined, null, "constructor", "__proto__", "toString", "Tests"]) {
-    assert.equal(M.stepOfLegacyGlossaryStage(v), null, String(v));
-  }
-});
 caseEnd();
 
-caseBegin("normalizeGlossaryRecord rewrites a legacy record to step", "hooks/lib/temporary-migrations/stage-to-step/index.js");
-test("normalizeGlossaryRecord: stage without step becomes step, stage dropped, other fields kept", () => {
-  const legacy = { v: 1, stage: "tests", fingerprint: "f".repeat(64), findings: [], grants: [], ledger_grants: [{ norm: "a", discrim: "d1" }] };
-  const copy = JSON.parse(JSON.stringify(legacy));
-  const got = M.normalizeGlossaryRecord(legacy);
-  assert.deepEqual(got, { v: 1, step: "review_tests", fingerprint: "f".repeat(64), findings: [], grants: [], ledger_grants: [{ norm: "a", discrim: "d1" }] });
-  assert.equal("stage" in got, false);
-  assert.deepEqual(legacy, copy, "the input record is not mutated");
-  for (const [stage, step] of Object.entries(LEGACY)) assert.equal(M.normalizeGlossaryRecord({ v: 1, stage }).step, step, stage);
-});
-test("normalizeGlossaryRecord: a record that already has step is left as it is, and is idempotent", () => {
-  assert.deepEqual(M.normalizeGlossaryRecord({ v: 1, step: "review_docs", grants: [] }), { v: 1, step: "review_docs", grants: [] });
-  for (const rec of [{ v: 1, stage: "code", grants: [] }, { v: 1, step: "outline" }]) {
-    const once = M.normalizeGlossaryRecord(rec);
-    assert.deepEqual(M.normalizeGlossaryRecord(once), once, JSON.stringify(rec));
-  }
-  const both = { v: 1, stage: "tests", step: "outline", grants: [] };
-  assert.equal(M.normalizeGlossaryRecord(both), both, "both keys: the same object, stage kept");
+// #3314: the grant writer was the only caller of the record side, so only the CLI alias side remains.
+caseBegin("the record-side conversions are gone from the compat layer", "hooks/lib/temporary-migrations/stage-to-step/index.js");
+test("#3314 the module exports only the legacy value map and stepOfLegacyStageArg", () => {
+  assert.deepEqual(Object.keys(M).sort(), ["LEGACY_GLOSSARY_STAGE_TO_STEP", "stepOfLegacyStageArg"]);
 });
 caseEnd();
 

@@ -11,6 +11,7 @@ const { parseGlossaryFile, entryFields } = require("../../../../bin/lib/glossary
 const { normalizeDefinition } = require("../../../../bin/lib/glossary-provenance");
 const { normalizeTerm } = require("../../../lib/glossary-term");
 const { sha256, git } = require("./artifact");
+const { INTENT_UNAPPROVED_CODE, intentApprovalOf } = require("../intent-approval");
 
 function worktreeRootOf(repoDir) {
   const top = git(repoDir, ["rev-parse", "--show-toplevel"]).toString("utf8").trim();
@@ -83,19 +84,26 @@ function rowsOfText(text) {
 }
 
 // intentRowsOf(sid, rangeText) -> { ok, rows, digest }. rangeText: the intent stage's own
-// range; otherwise intent.md is read once here (absent = no rows).
+// range, read before its approval; otherwise intent.md is read once here (absent = no rows), and
+// its rows count only while the file is the version approved with CONFIRM_INTENT (#3314).
 function intentRowsOf(sid, rangeText) {
   if (typeof rangeText === "string") return Object.assign({ ok: true }, rowsOfText(rangeText));
-  let text = null;
+  let buf;
+  let owner;
   try {
     const { resolvePlanArtifactOwner } = require("../../plan-artifact-owner");
-    text = fs.readFileSync(toWindowsPath(resolvePlanArtifactOwner(sid, "intent").path), "utf8");
+    owner = resolvePlanArtifactOwner(sid, "intent");
+    buf = fs.readFileSync(toWindowsPath(owner.path));
   } catch (e) {
-    if (!e || e.code !== "ENOENT") {
-      return { ok: false, error: "intent-unreadable", detail: e && e.message ? e.message : String(e) };
-    }
+    if (e && e.code === "ENOENT") return Object.assign({ ok: true }, rowsOfText(null));
+    return { ok: false, error: "intent-unreadable", detail: e && e.message ? e.message : String(e) };
   }
-  return Object.assign({ ok: true }, rowsOfText(text));
+  const parsed = rowsOfText(buf.toString("utf8"));
+  if (parsed.rows.length > 0) {
+    const approval = intentApprovalOf(sid, owner.ownerSid, buf);
+    if (!approval.ok) return { ok: false, error: INTENT_UNAPPROVED_CODE, detail: approval.reason };
+  }
+  return Object.assign({ ok: true }, parsed);
 }
 
 module.exports = { worktreeRootOf, combinedGlossary, intentRowsOf, termFieldsOf };

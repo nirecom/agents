@@ -74,6 +74,15 @@ function pmRetypeNote(upstreamSid) {
   }
 }
 
+// renameOf(downstreamSid, upstreamSid, view) -> {name, is_asked_for}, the title this session takes over (#3326), or null.
+function renameOf(downstreamSid, upstreamSid, view) {
+  try {
+    return require("../hooks/user-prompt-submit-issue-title/inherited-title").renameFor({ downstreamSid, upstreamSid, view });
+  } catch {
+    return null; // fail-open: the next prompt's title hook names the session
+  }
+}
+
 function runFrom(from) {
   const { buildUpstreamView, downstreamContextOf } = require("./lib/resume-session/session-upstream-view");
   const downstreamSid = resolveSessionId();
@@ -95,6 +104,8 @@ function runFrom(from) {
       view.wip_holder = view.wip_holder || retargetWip({ downstreamSid, upstreamSid: from, cwd });
       view.pm_destinations = { retargeted: [], unchanged: [], failed: [`hand-over failed: ${e.message}`] };
     }
+    const rename = renameOf(downstreamSid, from, view);
+    if (rename) view.rename = rename;
   }
   if (view.availability !== "none") {
     const note = pmRetypeNote(from);

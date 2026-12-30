@@ -165,6 +165,7 @@ grant "$S" detail-plan f6f6f6f6
 rej "$S" detail-plan C1
 ck "a drift-tagged HIGH with a grant is still rc 4" "4" "$R_RC"
 ck_has "the drift guard still answers first" "glossary-drift" "$R_ERR"
+ck_lacks "the drift guard names no retired sentinel (#3314)" "WORKFLOW_GLOSSARY_ACCEPTED" "$R_ERR"
 ck "the drift-tagged row stays open" "open" "$(field "$S" detail-plan C1 3)"
 rej "$S" detail-plan C2
 ck "an upstream-tagged HIGH with a grant is still rc 4" "4" "$R_RC"

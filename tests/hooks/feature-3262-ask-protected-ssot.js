@@ -56,8 +56,9 @@ caseBegin("approval-rows-match-ssot-both-ways", "hooks/lib/sentinel-patterns/ask
 test("settings.json ask <<WORKFLOW_ rows equal the SSOT askRow set both ways", () => {
   // #3267 S4: REVIEW_RESIDUAL_ACCEPTED_<step> adds one prefix row (24 -> 25).
   // #3093: RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED is retired (25 -> 24).
-  // #2929: PLAN_IMPACT_USER_VERDICT adds one row (24 -> 25).
-  assert.strictEqual(ASK_ROWS.length, 25, `25 ask rows expected, saw ${ASK_ROWS.length}`);
+  // #3314: GLOSSARY_ACCEPTED is retired (24 -> 23).
+  // #2929: PLAN_IMPACT_USER_VERDICT adds one row (23 -> 24).
+  assert.strictEqual(ASK_ROWS.length, 24, `24 ask rows expected, saw ${ASK_ROWS.length}`);
   assert.ok(!ASK_NAMES.includes("RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED"), "#3093: the retired sentinel has no ask row");
   const entries = entriesOf(need(SSOT, "ASK_PROTECTED"));
   const ssotRows = entries.map((e) => e.askRow).sort();
@@ -79,6 +80,22 @@ test("settings.json ask <<WORKFLOW_ rows equal the SSOT askRow set both ways", (
   const released = entries.filter((e) => (e.declaredReleases || []).length > 0);
   assert.deepStrictEqual(released.map((e) => bare(e.name)), ["WRITE_TESTS_NOT_NEEDED"], "only WRITE_TESTS has a release");
   assert.deepStrictEqual(released[0].declaredReleases.map((r) => [r.id, r.hook]), [["confirm-tests-off", "gate-plan-skip-sentinel"]]);
+});
+caseEnd();
+
+caseBegin("retired-glossary-accept-is-in-no-definition", "hooks/lib/sentinel-patterns/ask-protected.js");
+test("#3314 GLOSSARY_ACCEPTED is in no permission row, no SSOT entry and no sentinel pattern", () => {
+  const { allow, ask: askList, deny } = SETTINGS.permissions;
+  const rows = [].concat(allow || [], askList || [], deny || []).filter((r) => r.includes("GLOSSARY_ACCEPTED"));
+  assert.deepStrictEqual(rows, [], "settings.json permission rows");
+  const names = entriesOf(need(SSOT, "ASK_PROTECTED")).map((e) => bare(e.name));
+  assert.ok(!names.includes("GLOSSARY_ACCEPTED"), "ASK_PROTECTED");
+  const cmd = ask("GLOSSARY_ACCEPTED", "term=glossary drift — user accepted");
+  assert.deepStrictEqual([...need(SSOT, "askProtectedNamesIn")(cmd)], [], "askProtectedNamesIn");
+  const patterns = require(path.join(ROOT, "hooks/lib/sentinel-patterns.js"));
+  assert.deepStrictEqual(Object.keys(patterns).filter((k) => k.startsWith("GLOSSARY_")), [], "sentinel-patterns exports");
+  assert.strictEqual(patterns.isSentinel(cmd), false, "isSentinel");
+  assert.strictEqual(patterns.isStrictSentinel(cmd), false, "isStrictSentinel");
 });
 caseEnd();
 

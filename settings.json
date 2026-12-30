@@ -232,7 +232,6 @@
       "Bash(echo \"<<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED: *>>\")",
-      "Bash(echo \"<<WORKFLOW_GLOSSARY_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_ABORT_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN: *>>\")",

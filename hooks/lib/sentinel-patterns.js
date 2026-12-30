@@ -129,15 +129,6 @@ const RUN_TESTS_UNRUNNABLE_ACCEPTED_LOOKSLIKE_RE = /^echo "<<WORKFLOW_RUN_TESTS_
 // The user gives up on unsettled test-runner dispatches (#3119): `<stem> [<stem>...] {reason}`.
 const RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED_RE_DQ = /^echo "<<WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED: ([^>()\x60;|&]+)>>"$/;
 const RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED_LOOKSLIKE_RE = /^echo "<<WORKFLOW_RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED([: ].*)?>>"\s*$/;
-// Glossary grant (#2529): term (no `=`), up to 3 op=/cat=/step=/batch= discriminators, reason.
-const GLOSSARY_DISCRIMINATOR_NAMES = ["op", "cat", "step", "batch"];
-// --- BEGIN temporary: workflow stage -> workflow step migration added 2026-11-02 ---
-// deletion-condition: remove once 30 days (the control dir lifetime) have passed since merge and no --stage caller remains in this repo or the global instructions
-GLOSSARY_DISCRIMINATOR_NAMES.push("stage");
-// --- END temporary: workflow stage -> workflow step migration ---
-const GLOSSARY_ACCEPTED_RE_DQ = new RegExp("^echo \"<<WORKFLOW_GLOSSARY_ACCEPTED: term=([^>()\\x60;|&=]+?)((?: (?:" +
-  GLOSSARY_DISCRIMINATOR_NAMES.join("|") + ")=[a-z_-]+){0,3}) — ([^>()\\x60;|&]+)>>\"$");
-const GLOSSARY_ACCEPTED_LOOKSLIKE_RE = /^echo "<<WORKFLOW_GLOSSARY_ACCEPTED([: ].*)?>>"\s*$/;
 // Supervisor verdict acceptance (#2709, renamed in #2597): the user's reviewed acceptance of a
 // TR5 BLOCK / WARN verdict. Human-only via settings.json `ask`; the workflow-mark handler is its
 // only write path. The first term is a run id, or a plan stage's artifact name for the stage form at the cap (#3170 S3).
@@ -258,7 +249,6 @@ function isSentinel(cmd) {
     RUN_TESTS_UNRUNNABLE_ACCEPTED_LOOKSLIKE_RE.test(cmd) ||
     RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED_RE_DQ.test(cmd) ||
     RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED_LOOKSLIKE_RE.test(cmd) ||
-    GLOSSARY_ACCEPTED_RE_DQ.test(cmd) || GLOSSARY_ACCEPTED_LOOKSLIKE_RE.test(cmd) ||
     SUPERVISOR_VERDICT_ACCEPTED_RE_DQ.test(cmd) ||
     SUPERVISOR_VERDICT_ACCEPTED_LOOKSLIKE_RE.test(cmd) ||
     SUPERVISOR_BLOCK_ACCEPTED_RETIRED_RE_DQ.test(cmd) ||
@@ -315,7 +305,6 @@ function isStrictSentinel(cmd) {
     REVIEW_TESTS_WARNINGS_ACCEPTED_RE_DQ.test(cmd) ||
     RUN_TESTS_UNRUNNABLE_ACCEPTED_RE_DQ.test(cmd) ||
     RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED_RE_DQ.test(cmd) ||
-    GLOSSARY_ACCEPTED_RE_DQ.test(cmd) ||
     SUPERVISOR_VERDICT_ACCEPTED_RE_DQ.test(cmd) ||
     SUPERVISOR_BLOCK_ACCEPTED_RETIRED_RE_DQ.test(cmd) ||
     ISSUE_CLOSE_VERIFIED_RE_DQ.test(cmd) ||
@@ -394,7 +383,6 @@ module.exports = {
   RUN_TESTS_UNRUNNABLE_ACCEPTED_RE_DQ,
   RUN_TESTS_UNRUNNABLE_ACCEPTED_LOOKSLIKE_RE,
   RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED_RE_DQ, RUN_TESTS_DISPATCH_ABANDONED_ACCEPTED_LOOKSLIKE_RE,
-  GLOSSARY_ACCEPTED_RE_DQ, GLOSSARY_ACCEPTED_LOOKSLIKE_RE, GLOSSARY_DISCRIMINATOR_NAMES,
   PLAN_AUDIT_STAGE_NAMES,
   SUPERVISOR_VERDICT_ACCEPTED_RE_DQ,
   SUPERVISOR_VERDICT_ACCEPTED_LOOKSLIKE_RE,

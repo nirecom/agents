@@ -54,8 +54,16 @@ caseBegin("t3-5-category-move-pair", "bin/glossary-promote");
 test("t3-5-category-move-pair", () => noNewFailures(fails, rows.categoryMove));
 caseEnd();
 
-caseBegin("t3-5-layer-0-approval-pin-and-accepted", "bin/glossary-promote");
-test("t3-5-layer-0-approval-pin-and-accepted", () => noNewFailures(fails, pin.unapprovedAndModified));
+caseBegin("t3-5-layer-0-approval-pin", "bin/glossary-promote");
+test("t3-5-layer-0-approval-pin", () => noNewFailures(fails, pin.unapprovedAndModified));
+caseEnd();
+
+caseBegin("t3-5-unapplied-row-promotes-after-reapproval", "bin/glossary-promote");
+test("t3-5-unapplied-row-promotes-after-reapproval", () => noNewFailures(fails, pin.reapprovalUnblocksPromote));
+caseEnd();
+
+caseBegin("t3-5-hand-applied-row-passes-the-check-after-reapproval", "bin/check-glossary-provenance");
+test("t3-5-hand-applied-row-passes-the-check-after-reapproval", () => noNewFailures(fails, pin.reapprovalUnblocksHandEdit));
 caseEnd();
 
 caseBegin("t3-5-layer-0-issues-only-edit", "bin/glossary-promote");

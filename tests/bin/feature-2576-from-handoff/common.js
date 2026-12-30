@@ -47,12 +47,12 @@ function eq(got, want, what) {
 }
 const slash = (p) => String(p).replace(/\\/g, "/");
 
-// Every child runs from a neutral cwd with no inherited session id and an empty transcript base.
-function spawnNode(args, extraEnv) {
+// Every child runs from a neutral cwd (or the given one) with no inherited session id and an empty transcript base.
+function spawnNode(args, extraEnv, cwd = HOME) {
   const env = Object.assign({}, process.env, { HOME, USERPROFILE: HOME, CLAUDE_TRANSCRIPT_BASE_DIR: TBASE }, extraEnv || {});
   delete env.CLAUDE_CODE_SESSION_ID;
   if (extraEnv && extraEnv.CLAUDE_CODE_SESSION_ID) env.CLAUDE_CODE_SESSION_ID = extraEnv.CLAUDE_CODE_SESSION_ID;
-  return spawnSync(process.execPath, args, { cwd: HOME, env, encoding: "utf8", timeout: 60000 });
+  return spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", timeout: 60000 });
 }
 function parseOut(run) {
   try { return JSON.parse(run.stdout); } catch (e) { throw new Error(`stdout is not one JSON record (${e.message}): ${show(run.stdout)} stderr=${show(run.stderr)}`); }

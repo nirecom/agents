@@ -696,3 +696,15 @@ Changes: The installer now installs Node.js LTS and makes it the default when np
 ### FEATURE: PR #3378 (2026-12-29)
 Background: feat(#3373, #2777): review the Claude fallback in file groups and keep the ledger on partial reviews
 Changes: #3373: When Codex is unavailable, the Claude fallback for code security and test reviews now reviews large changes in the same file groups as Codex.;#2777: A partial review with open concerns is no longer reported as approved, and its concerns are kept.
+
+### FEATURE: PR #3379 (2026-12-29)
+Background: fix(#3325): do not count changes brought in from main as this branch's changes
+Changes: After you rebase or fast-forward a branch, the test, code and security reviews and the commit gate no longer treat the changes that came in from main as changes of your branch. When it cannot tell where a change came from, the change is still reviewed.
+
+### FEATURE: PR #3381 (2026-12-30)
+Background: feat(#3314, #2607, #2978): exclude main-origin glossary entries from ...
+Changes: Glossary entries that come in from main are no longer inspected as changes of your branch, including during a merge.;A redefinition of a glossary term is now accepted when you approve the intent.;The WORKFLOW_GLOSSARY_ACCEPTED sentinel is removed. A grant held by a session in progress no longer takes effect: declare the term in the Glossary section of intent.md and approve the intent again.
+
+### FEATURE: PR #3386 (2026-12-30)
+Background: feat(#3326): show PM name and request summary in the session title
+Changes: #3326: In VS Code, a session with no issue or PM now gets a short summary of your first request as its title, and session titles now also reach the Claude app. This relies on the model following an instruction, so a title can occasionally stay as it was.;#3326: `/resume-session --from` now carries over the title of the session it resumes.;#3326: A name given with `claude --bg --name` is no longer overwritten.

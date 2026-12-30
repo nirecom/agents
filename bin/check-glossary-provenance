@@ -2,25 +2,26 @@
 "use strict";
 // bin/check-glossary-provenance --staged [--session <sid>] --repo <root> (#2529 S1): every staged
 // glossary operation (add / delete / redefine per category, HEAD vs index) must match a row of
-// the CONFIRM_INTENT-approved intent glossary or carry a GLOSSARY_ACCEPTED grant bound to the
-// current fingerprint. Zero operations exit 0 before any session is resolved. The verdict is
+// the CONFIRM_INTENT-approved intent glossary. An operation the merge in progress brings in is not
+// judged (#3314). Zero operations left exit 0 before any session is resolved. The verdict is
 // recorded as review_docs.glossary_provenance on the resolved session.
 // Exit: 0 pass, 1 blocked (or the record could not be written), 2 usage / git failure.
 
 const path = require("path");
 const { spawnSync } = require("child_process");
 const prov = require(path.join(__dirname, "lib", "glossary-provenance"));
-const { normalizeTerm, unsafeTermChars, describeTermChars } = require(path.join(__dirname, "..", "hooks", "lib", "glossary-term"));
+const { normalizeTerm } = require(path.join(__dirname, "..", "hooks", "lib", "glossary-term"));
 const { toWindowsPath } = require(path.join(__dirname, "..", "hooks", "lib", "branch-diff"));
+const { readMergeState, MERGE_STATE } = require(path.join(__dirname, "..", "hooks", "lib", "merge-state"));
 const { definitionTranslation } = require(path.join(__dirname, "..", "hooks", "lib", "lang-config"));
 const { appendEvents } = require(path.join(__dirname, "..", "hooks", "workflow-state", "state-io"));
 const { provenanceFingerprint } = require(path.join(__dirname, "..", "hooks", "workflow-state", "glossary-check", "scope"));
-const { PROVENANCE_KEY, PROVENANCE_STEP, provenanceRecordEvents } = require(path.join(__dirname, "..", "hooks", "workflow-state", "glossary-check", "record"));
-const { causeText } = require(path.join(__dirname, "..", "hooks", "workflow-state", "glossary-check", "grant-carry"));
+const { provenanceRecordEvents } = require(path.join(__dirname, "..", "hooks", "workflow-state", "glossary-check", "record"));
+const { reapprovalText } = require(path.join(__dirname, "..", "hooks", "workflow-state", "glossary-check", "intent-approval"));
 
 const USAGE = "usage: check-glossary-provenance --staged [--session <sid>] --repo <root>";
 const RERUN = "re-run inside the Claude session that made the change, or re-run with --session <sid>";
-const P_TEXT = "intent.md does not match the version approved with CONFIRM_INTENT — take CONFIRM_INTENT again, or clear it with GLOSSARY_ACCEPTED on the user's decision";
+const P_TEXT = "intent.md does not match the version approved with CONFIRM_INTENT";
 
 function fail(code, msg) {
   process.stderr.write("check-glossary-provenance: " + msg + "\n");
@@ -64,8 +65,32 @@ function termSets(repo, side) {
   return prov.readTermSets(read, paths);
 }
 
-// judge(ops, resolved, repo) -> { blocked, approvalSha, lines, definitionMatch }: blocked before any
-// grant. Only an approved intent asks definitionTranslation; every other case compares (#2969).
+// mergeSourceSets(repo, oid) -> the term sets of the merge source, or null when any of it cannot be read.
+function mergeSourceSets(repo, oid) {
+  const list = git(repo, ["ls-tree", "-r", "-z", "--name-only", oid, "--", "docs"], true);
+  if (list === null) return null;
+  let readable = true;
+  const sets = prov.readTermSets((p) => {
+    const text = git(repo, ["show", oid + ":" + p], true);
+    if (text === null) readable = false;
+    return text;
+  }, list.split("\0").filter(Boolean));
+  return readable ? sets : null;
+}
+
+// ownOperations(repo, ops, index) -> the ops this session made. When the merge source is unknown, every
+// op stays: the approved intent can still cover them, while an exit 2 would leave no way on.
+function ownOperations(repo, ops, index) {
+  const ms = readMergeState(repo);
+  if (ms.state === MERGE_STATE.NOT_MERGING) return ops;
+  const source = ms.state === MERGE_STATE.MERGING ? mergeSourceSets(repo, ms.mergeHead) : null;
+  if (source) return prov.dropIncomingOperations(ops, index, source);
+  process.stderr.write("check-glossary-provenance: merge source not usable (" + (ms.reason || "its glossary cannot be read") +
+    "); judging every staged glossary operation, the merged-in ones included\n");
+  return ops;
+}
+
+// judge(ops, resolved, repo) -> { blocked, approvalSha, lines, definitionMatch }. Only an approved intent asks definitionTranslation; every other case compares (#2969).
 function judge(ops, resolved, repo) {
   const all = (reason) => ops.map((o) => ({ term: o.term, category: o.category, operation: o.operation, reason }));
   if (resolved.source === "env") {
@@ -79,7 +104,7 @@ function judge(ops, resolved, repo) {
     return { blocked: all(loaded.reason), approvalSha: null, lines: [loaded.case + " " + loaded.reason + " — " + text] };
   }
   const skip = definitionTranslation({ repoDir: repo }).translate === true;
-  return { blocked: prov.matchOperations(ops, loaded.rows, [], { compareDefinition: !skip }).unmatched,
+  return { blocked: prov.matchOperations(ops, loaded.rows, { compareDefinition: !skip }).unmatched,
     approvalSha: loaded.approvalSha, lines: [], definitionMatch: skip ? "skip" : undefined };
 }
 
@@ -93,9 +118,15 @@ function main(argv) {
     for (const l of legacy) process.stdout.write("  BLOCK: glossary provenance check not judged — " + l + "\n");
     return 1;
   }
-  const ops = prov.computeOperations(termSets(repo, "HEAD"), termSets(repo, ""));
-  if (ops.length === 0) {
+  const index = termSets(repo, "");
+  const staged = prov.computeOperations(termSets(repo, "HEAD"), index);
+  if (staged.length === 0) {
     process.stdout.write("glossary provenance check: no glossary operation staged\n");
+    return 0;
+  }
+  const ops = ownOperations(repo, staged, index);
+  if (ops.length === 0) {
+    process.stdout.write("glossary provenance check: all " + staged.length + " staged glossary operation(s) come from the merge source\n");
     return 0;
   }
 
@@ -108,46 +139,30 @@ function main(argv) {
   const verdict = judge(ops, resolved, repo);
   const fp = provenanceFingerprint({ ops: prov.opsFingerprint(ops), approvalSha: verdict.approvalSha,
     definitionMatch: verdict.definitionMatch });
-  let pending = verdict.blocked;
-  let expired = [];
   const opOf = (b) => ops.find((o) => o.term === b.term && o.category === b.category && o.operation === b.operation);
   const unmatched = verdict.blocked.map((b) => ({ term: b.term, norm: normalizeTerm(b.term), operation: b.operation,
     category: b.category, reason: b.reason, definition: opOf(b) ? opOf(b).definition : "",
     fields_changed: opOf(b) ? opOf(b).fieldsChanged === true : true }));
   try {
-    appendEvents(resolved.sid, (_events, current) => {
-      const entry = (current && current.steps && current.steps[PROVENANCE_STEP]) || {};
-      const events = provenanceRecordEvents(entry[PROVENANCE_KEY] || null, fp, resolved.source, unmatched);
-      pending = events[0].value.blocked;
-      expired = events[0].value.expired_grants || [];
-      return events;
-    });
+    appendEvents(resolved.sid, () => provenanceRecordEvents(null, fp, resolved.source, unmatched));
   } catch (e) {
     for (const l of verdict.lines) process.stdout.write("  BLOCK: " + l + "\n");
     process.stderr.write("check-glossary-provenance: cannot record on session " + resolved.sid + ": " +
       (e && e.message ? e.message : String(e)) + " — " + RERUN + ".\n");
     return 1;
   }
-  if (pending.length === 0) {
-    process.stdout.write("glossary provenance check: " + ops.length + " operation(s) match the approved intent or a grant\n");
+  if (unmatched.length === 0) {
+    process.stdout.write("glossary provenance check: " + ops.length + " operation(s) match the approved intent\n");
     return 0;
   }
   for (const l of verdict.lines) process.stdout.write("  BLOCK: " + l + "\n");
-  for (const b of pending) {
-    const unsafe = unsafeTermChars(b.term);
-    const remedy = unsafe.length > 0
-      ? " — the term has a forbidden character (" + describeTermChars(unsafe) + "), so it cannot be accepted with GLOSSARY_ACCEPTED — fix the heading or record it in the intent glossary"
-      : " — record it in the intent glossary, or on the user's decision: echo \"<<WORKFLOW_GLOSSARY_ACCEPTED: term=" +
-        b.term + " op=" + b.operation + " cat=" + b.category + " — <reason>>>\"";
-    const e = expired.find((x) => x && x.norm === b.norm && x.operation === b.operation && x.category === b.category);
-    const lapse = e ? " (the grant lapsed: " + causeText(e) + ")" : "";
+  for (const b of unmatched) {
     const defOnly = b.operation === "redefine" && b.fields_changed === false ? " (definition-only)" : "";
-    process.stdout.write("  BLOCK: " + b.term + " " + b.operation + " " + b.category + defOnly + ": " + b.reason + lapse + remedy + "\n");
+    process.stdout.write("  BLOCK: " + b.term + " " + b.operation + " " + b.category + defOnly + ": " + b.reason + "\n");
   }
-  const defOnlyCount = pending.filter((b) => b.operation === "redefine" && b.fields_changed === false).length;
-  if (defOnlyCount > 0) {
-    process.stdout.write("  HINT: " + defOnlyCount + " definition-only redefine(s) above can be accepted at once on the user's decision: " +
-      "echo \"<<WORKFLOW_GLOSSARY_ACCEPTED: term=* batch=definition-only — <reason>>>\"\n");
+  if (resolved.source !== "env") {
+    process.stdout.write("  FIX: write each operation above as a row of the intent glossary, or take it out of docs/glossary: " +
+      reapprovalText(resolved.sid, "check-glossary-provenance --staged --session " + resolved.sid + " --repo " + repo) + "\n");
   }
   return 1;
 }
