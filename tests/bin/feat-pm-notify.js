@@ -374,11 +374,11 @@ test("N11 a note already settled (ack) is not reused: a new record gets a new ID
 caseEnd();
 
 caseBegin("next-forge-state-bound-points", "bin/lib/pm-notify/next.js");
-// A forge-bound note is sent while the issue is in its point's state (reopen: OPEN, merge: CLOSED), else dropped.
-for (const [label, point, state, sends, num, name] of [
-  ["a merge note whose issue is CLOSED is sent", "merge", "CLOSED", true, 10961, "PM-ntla"],
-  ["a merge note whose issue is OPEN again is dropped (forge-state-changed: OPEN)", "merge", "OPEN", false, 10962, "PM-ntlb"],
-  ["a reopen note whose issue stayed OPEN is sent", "reopen", "OPEN", true, 10963, "PM-ntlc"],
+// A reopen note is sent while its issue is OPEN (N6: else dropped); a merge note is not bound to the issue state (#2944).
+for (const [label, point, state, num, name] of [
+  ["a merge note whose issue is CLOSED is sent", "merge", "CLOSED", 10961, "PM-ntla"],
+  ["a merge note without a PR is sent while its issue is still OPEN", "merge", "OPEN", 10962, "PM-ntlb"],
+  ["a reopen note whose issue stayed OPEN is sent", "reopen", "OPEN", 10963, "PM-ntlc"],
 ]) {
   test(`N12 ${label}`, () => {
     const pm = seed({ name, issues: [num] });
@@ -388,13 +388,8 @@ for (const [label, point, state, sends, num, name] of [
     const r = next(s);
     assert.strictEqual(r.code, 0, brief(r));
     const e = noteOf(s, id);
-    if (sends) {
-      assert.deepStrictEqual([r.kv.ID, r.kv.PM_ID, r.kv.SESSION, r.kv.POINT], [id, idOf(name), pm, point], brief(r));
-      assert.strictEqual(e.result, "sending", JSON.stringify(e));
-    } else {
-      assert.doesNotMatch(r.out, /SEND/, brief(r));
-      assert.deepStrictEqual([e.result, e.reason], ["dropped", `forge-state-changed: ${state}`], JSON.stringify(e));
-    }
+    assert.deepStrictEqual([r.kv.ID, r.kv.PM_ID, r.kv.SESSION, r.kv.POINT], [id, idOf(name), pm, point], brief(r));
+    assert.strictEqual(e.result, "sending", JSON.stringify(e));
   });
 }
 caseEnd();

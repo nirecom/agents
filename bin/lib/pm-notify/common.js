@@ -1,7 +1,7 @@
 "use strict";
 // Shared parts of bin/pm-notify (#2942, #3205): flags, the calling session, issue refs, the owner lookup, and the
 // notifications kept in the workflow state: pm_notifications [{id, point, issue, at, from_session, result,
-// reason?, to_pm_id?, pm_id?, session?, box?}] and pm_owner_records {refKey: {pm_id|null, at}} (the first owner
+// reason?, to_pm_id?, pm_id?, session?, box?, pr?, summary?}] and pm_owner_records {refKey: {pm_id|null, at}} (the first owner
 // answer of each issue, which detach and next compare with the current one). PMs are compared by PM id.
 // result: pending | sending (handed out by next) | ack | mailbox | unassigned | undelivered | dropped.
 
@@ -197,16 +197,32 @@ function newNote(point, issue, sid, extra) {
   return Object.assign({ id: crypto.randomUUID(), point, issue, at: new Date().toISOString(), from_session: sid, result: "pending" }, extra || {});
 }
 
+// prOf(entry) -> the PR a note or mailbox entry carries (pr-state.js parsePr's shape), or null: the PR is unknown.
+const prOf = (e) => (isObj(e.pr) && str(e.pr.repo) && Number.isInteger(e.pr.number) ? e.pr : null);
+const prText = (pr) => pr.url || `${pr.repo}#${pr.number}`;
+
 // boxEntry(note, reason?) -> the mailbox form of a notification.
 function boxEntry(note, reason) {
   const e = { id: note.id, point: note.point, issue: note.issue, from_session: note.from_session || null, at: note.at || null };
+  if (prOf(note)) e.pr = note.pr;
+  if (str(note.summary)) e.summary = note.summary;
   if (reason) e.reason = reason;
   return e;
+}
+
+// messageLines(entry) -> the message text of a note or mailbox entry, the same for a direct send and the inbox.
+function messageLines(entry) {
+  const pr = prOf(entry);
+  const lines = [`${entry.point || "?"} ${entry.issue || "?"}`];
+  if (pr) lines.push(`PR: ${prText(pr)}`);
+  else if (entry.point === "merge") lines.push("PR 不明、merge 未確認"); // lang-check: ignore -- notification text pinned by tests.
+  return lines.concat((str(entry.summary) || "").split("\n").filter(Boolean));
 }
 
 module.exports = {
   S, W, HOOKS, scan, io, OWNER_TIMEOUT_MS, OPEN_RESULTS, Exit, fail, isObj, parseFlags, sessionOf, homeRepo, refOf, refOfIssue,
   issueOf, keyOf, ownersOf, ownerOf, trustOf, decidedOwnersOf, decidedOwnerOf, pmOfId, toOf, addresseeOf, recordedPmOf, readNotes, updateNotes, patchNote, newNote, boxEntry,
+  prOf, prText, messageLines,
   // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
   // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
   MIGRATION_PENDING, unmigratedOwner,

@@ -108,6 +108,13 @@ function viaWorktree(opts) {
   return notesIn(opts.worktree);
 }
 
+// notesFileOf(raw) -> the notes file a NOTES_BACKUP_PATH value names, or null when the value is refused.
+// The value comes from a JSON file written outside this process, so it passes isSafeAnchor first.
+function notesFileOf(raw) {
+  if (!isSafeAnchor(raw)) return null;
+  return path.basename(raw) === NOTES_BASENAME ? path.resolve(raw) : path.resolve(raw, NOTES_BASENAME);
+}
+
 // --- branch 2: <session control dir>/final-report-env.json -----------------
 function viaEnvJson(opts) {
   if (!isSafeSessionId(opts.sessionId)) return null;
@@ -119,17 +126,8 @@ function viaEnvJson(opts) {
     diagnoseControlMigration(e, "worktree-notes-triage");
     return null;
   }
-  const raw = parsed && parsed.NOTES_BACKUP_PATH;
-  if (typeof raw !== "string" || raw.length === 0) return null;
-  // NOTES_BACKUP_PATH comes from a JSON file written outside this process's
-  // control — apply the same isSafeAnchor validation the other four branches
-  // already apply to their untrusted path inputs (branches 1/3/4 via
-  // isSafeAnchor/isSafeSessionId/isSafeBranch).
-  if (!isSafeAnchor(raw)) return null;
-  const candidate = path.basename(raw) === NOTES_BASENAME
-    ? path.resolve(raw)
-    : path.resolve(raw, NOTES_BASENAME);
-  return isFile(candidate) ? candidate : null;
+  const candidate = notesFileOf(parsed && parsed.NOTES_BACKUP_PATH);
+  return candidate !== null && isFile(candidate) ? candidate : null;
 }
 
 // --- branch 3: <plans>/<sid>-notes-backup/ --------------------------------
@@ -242,4 +240,4 @@ function runResolve(argv) {
   return 0;
 }
 
-module.exports = { CALLERS, runResolve, decide, parseArgs, referencesIssue };
+module.exports = { CALLERS, runResolve, decide, parseArgs, referencesIssue, notesFileOf };
