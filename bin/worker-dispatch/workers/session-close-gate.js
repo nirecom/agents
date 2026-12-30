@@ -11,6 +11,7 @@ const fs = require("fs");
 const { run: spawnRun } = require("../spawn");
 const { tryWriteLog } = require("../worker-log");
 const { controlPath } = require("../../../hooks/workflow-state/state-io/control-dir");
+const { auditLaunchLines } = require("../../../hooks/lib/audit-launch-lines");
 const { isValidOutcomeEntry, normalizeHome, outcomeLabel } = require("../../../hooks/lib/issue-identity");
 
 const REPORT_TIMEOUT_MS = 30000;
@@ -166,19 +167,19 @@ function evaluateAlert(state, nowMs) {
   return { gateAction: "yield", phase, findings, repair: null };
 }
 
-// SC-5b. Mirrors the alert table, with one asymmetry the spec fixes: a pending
+// SC-5b. Mirrors the alert table, with one asymmetry the spec fixes: a pending or running
 // audit within its timeout yields even when the alert side said proceed.
 function evaluateAudit(state, nowMs) {
   const audit = state && typeof state.audit === "object" && state.audit !== null ? state.audit : {};
   const phase = typeof audit.audit_phase === "string" ? audit.audit_phase : null;
   const findings = [];
 
-  if (phase !== "pending") return { gateAction: null, phase, findings, repair: null };
+  if (phase !== "pending" && phase !== "in_progress") return { gateAction: null, phase, findings, repair: null };
 
   if (ranAfterArm(audit.audit_last_run_at, audit.audit_armed_at) || armedRunTerminal(audit)) {
     findings.push({
       severity: "notice",
-      detail: "supervisor audit_phase=pending but the armed run has finished — repairing phase to done",
+      detail: `supervisor audit_phase=${phase} but the armed run has finished — repairing phase to done`,
     });
     return { gateAction: null, phase, findings, repair: "audit" };
   }
@@ -190,7 +191,7 @@ function evaluateAudit(state, nowMs) {
       detail:
         elapsed === null
           ? "supervisor audit_armed_at is unparseable — proceeding via elapsed-time fallback"
-          : `supervisor audit has been pending for ${Math.round(elapsed / 1000)}s — proceeding via elapsed-time fallback`,
+          : `supervisor audit has been ${phase} for ${Math.round(elapsed / 1000)}s — proceeding via elapsed-time fallback`,
     });
     return { gateAction: null, phase, findings, repair: null };
   }
@@ -262,6 +263,7 @@ function run(payload, ctx) {
   let gateAction = "proceed";
   let alertPhase = null;
   let auditPhase = null;
+  let auditLines = [];
 
   if (stateRead.kind === "corrupt") {
     // Fail closed: the gate exists to withhold the Final Report while a
@@ -279,7 +281,8 @@ function run(payload, ctx) {
     auditPhase = audit.phase;
     findings.push(...alert.findings, ...audit.findings);
     gateAction = audit.gateAction === "yield" ? "yield" : alert.gateAction;
-    const auditRunId = state.audit && typeof state.audit === "object" ? state.audit.audit_run_id : null;
+    if (audit.gateAction === "yield") auditLines = auditLaunchLines(sessionId, state);
+    const auditRunId =state.audit && typeof state.audit === "object" ? state.audit.audit_run_id : null;
     for (const [which, repair] of [["alert", alert.repair], ["audit", audit.repair]]) {
       if (repair === null) continue;
       const failed = applyRepair(ctx, sessionId, which, auditRunId);
@@ -292,7 +295,9 @@ function run(payload, ctx) {
   let written = null;
   try {
     const gatePath = controlPath(sessionId, "session-close-gate.json", { forWrite: true });
-    written = fsguard.writeFile(gatePath, `${JSON.stringify({ gate_action: gateAction }, null, 2)}\n`);
+    // The launch lines go here, not into `summary`: the dispatcher cuts that at 300 characters.
+    const gate = { gate_action: gateAction, ...(auditLines.length > 0 ? { audit_launch: auditLines } : {}) };
+    written = fsguard.writeFile(gatePath, `${JSON.stringify(gate, null, 2)}\n`);
   } catch (e) {
     return {
       status: "failed",

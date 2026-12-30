@@ -29,7 +29,7 @@ const SCAN = require(path.join(ROOT, "hooks", "stop-sentinel-unapplied-notice", 
 const LINE_SENTINEL = path.join(ROOT, "hooks", "workflow-mark", "line-sentinel.js");
 const RECEIPT = require(path.join(ROOT, "hooks", "lib", "sentinel-receipt.js"));
 
-const ECHO = 'echo "<<WORKFLOW_MARK_STEP_final_report_complete>>"';
+const ECHO = 'echo "<<WORKFLOW_MARK_STEP_research_complete>>"';
 const MULTI = `node x\n${ECHO}`;
 const IF_BLOCK = `if true; then\n  ${ECHO}\nfi`;
 const NON_ECHO_MULTI = 'git log --oneline\ngit log --grep "<<WORKFLOW_MARK_STEP_x_complete>>"';
@@ -38,7 +38,7 @@ const QUOTED_ARG = "gh pr create --body 'intro\necho \"<<WORKFLOW_MARK_STEP_x_co
 const COMMENT_LINE = 'node x\n# echo "<<WORKFLOW_MARK_STEP_x_complete>>"';
 const RESET_MULTI = 'node x\necho "<<WORKFLOW_RESET_FROM_write_code: redo after review>>"';
 const NOTICE = /multi-statement|standalone/i;
-const statusOf = (sid) => ((X.F.S.readState(sid) || { steps: {} }).steps.final_report || {}).status;
+const statusOf = (sid) => ((X.F.S.readState(sid) || { steps: {} }).steps.research || {}).status;
 
 function lineSentinel() {
   let lib;
@@ -52,8 +52,6 @@ function lineSentinel() {
 caseBegin("multi-line-script-sentinel-is-refused-visibly", "hooks/workflow-mark.js");
 test("multi-line-script-sentinel-is-refused-visibly", () => {
   const sid = X.seedInit("m1");
-  // #3143: settle the delivery so only the multi-line refusal can keep final_report unmarked.
-  X.F.S.markStep(sid, "merge_to_main", "complete");
   const r = X.mark(sid, MULTI, { projectDir: X.REPO, toolUseId: "toolu_m1" });
   assert.notStrictEqual(statusOf(sid), "complete", "the contract does not widen: the step must not be marked");
   const why = O.unappliedFailure(r, NOTICE);
@@ -68,7 +66,6 @@ caseEnd();
 caseBegin("if-block-then-echo-sentinel-is-refused-visibly", "hooks/workflow-mark.js");
 test("if-block-then-echo-sentinel-is-refused-visibly", () => {
   const sid = X.seedInit("m2");
-  X.F.S.markStep(sid, "merge_to_main", "complete");
   const r = X.mark(sid, IF_BLOCK, { projectDir: X.REPO });
   assert.notStrictEqual(statusOf(sid), "complete");
   const why = O.unappliedFailure(r, NOTICE);
@@ -79,8 +76,6 @@ caseEnd();
 caseBegin("standalone-echo-still-completes-the-step", "hooks/workflow-mark.js");
 test("standalone-echo-still-completes-the-step", () => {
   const sid = X.seedInit("m3");
-  // #3143: final_report is refused until merge_to_main is settled, so the delivery is seeded finished.
-  X.F.S.markStep(sid, "merge_to_main", "complete");
   const r = X.mark(sid, ECHO, { projectDir: X.REPO });
   assert.strictEqual(r.code, 0, `rc=${r.code} stderr=${r.stderr}`);
   assert.strictEqual(statusOf(sid), "complete", `standalone echo must still apply: ${r.stdout} ${r.stderr}`);
@@ -174,7 +169,6 @@ caseEnd();
 caseBegin("subagent-multi-line-script-sentinel-is-refused-visibly", "hooks/workflow-mark.js");
 test("subagent-multi-line-script-sentinel-is-refused-visibly", () => {
   const sid = X.seedInit("m7");
-  X.F.S.markStep(sid, "merge_to_main", "complete");
   const r = X.mark(sid, MULTI, { projectDir: X.REPO, toolUseId: "toolu_m7", agentId: "agent-f1981" });
   assert.notStrictEqual(statusOf(sid), "complete", "a subagent sentinel must not mark the step");
   const why = O.unappliedFailure(r, /NOT applied[\s\S]*main conversation/);

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# migrate-own-session-chain.sh — SC-10: fold every orphan progress file of this session chain into the
-# first generation's progress file (bin/migrate-orphan-progress-files --session).
+# migrate-own-session-chain.sh — run by bin/session-close-complete.js: fold every orphan progress file of this
+# session chain into the first generation's progress file (bin/migrate-orphan-progress-files --session).
 #
 # Usage: migrate-own-session-chain.sh <session-id>
 # Advisory: always exits 0; a failure is one stderr line. No CLI (already deleted): does nothing.
 # --- BEGIN temporary: orphan progress file -> first_session_id progress file migration added 2026-10-24 ---
-# deletion-condition: remove after 2026-11-22 (plans retention 30 days) together with bin/migrate-orphan-progress-files, hooks/lib/temporary-migrations/orphan-progress-file/, skills/session-close/scripts/migrate-own-session-chain.sh, skills/session-close SC-10, tests/bin/fix-2748-orphan-progress-migration-{merge,session,failure}.js and tests/bin/fix-2748-orphan-progress-migration/
+# deletion-condition: remove after 2026-11-22 (plans retention 30 days) together with bin/migrate-orphan-progress-files, hooks/lib/temporary-migrations/orphan-progress-file/, skills/session-close/scripts/migrate-own-session-chain.sh, its call in bin/session-close-complete.js, tests/bin/fix-2748-orphan-progress-migration-{merge,session,failure}.js and tests/bin/fix-2748-orphan-progress-migration/
 set -uo pipefail
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

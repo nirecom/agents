@@ -186,7 +186,7 @@ function withStateLock(sessionId, fn, opts = {}) {
   let held = lockPath;
   let token = acquire(held, timeoutMs);
   // --- BEGIN temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration added 2026-10-04 ---
-  // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete skills/session-close SC-9; review by 2027-01-04
+  // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete the relocate call in bin/session-close-complete.js; review by 2027-01-04
   // A relocation that committed while we waited moves the state: re-take the lock at the new path.
   for (let retry = 0; ; retry++) {
     const now = lockPathFor(sessionId);
@@ -240,7 +240,7 @@ function assertLockOwnedAt(lockPath) {
 const assertLockOwned = (sessionId) => assertLockOwnedAt(lockPathFor(sessionId));
 
 // --- BEGIN temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration added 2026-10-04 ---
-// deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete skills/session-close SC-9; review by 2027-01-04
+// deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete the relocate call in bin/session-close-complete.js; review by 2027-01-04
 // withStateLockAt(lockPath, fn, opts): the relocation takes the new-root lock before its
 // commit makes lockPathFor() resolve there. Registered for re-entrancy like withStateLock.
 function withStateLockAt(lockPath, fn, opts = {}) {

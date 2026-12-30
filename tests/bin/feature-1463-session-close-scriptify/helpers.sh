@@ -21,7 +21,7 @@ RENDER_JS="${_HELPERS_SCRIPT_CHECKOUT_ROOT}/bin/render-final-report.js"
 DETECT_JS="${_HELPERS_SCRIPT_CHECKOUT_ROOT}/bin/session-close-detect-route.js"
 SC7_JS="${_HELPERS_SCRIPT_CHECKOUT_ROOT}/bin/session-close-render-sc7.js"
 SKILL_MD="${_HELPERS_SCRIPT_CHECKOUT_ROOT}/skills/session-close/SKILL.md"
-GUARD_JS="${_HELPERS_SCRIPT_CHECKOUT_ROOT}/hooks/stop-final-report-guard.js"
+. "${_HELPERS_SCRIPT_CHECKOUT_ROOT}/tests/lib/rendered-body.sh"
 
 PASS=0
 FAIL=0
@@ -128,7 +128,7 @@ seed_sid_fixture() {
 }
 
 # Legacy positional form (#2434 shim): each path defaults to the derived path
-# of the session in $1; the optional 5th arg is omitted when empty.
+# of the session in $1; the optional 5th arg is omitted when empty. Prints the report body.
 render_report() {
     local sid="$1"
     local -a args=(
@@ -138,5 +138,5 @@ render_report() {
         "${FRE_INTENT_MD:-${PLANS_DIR}/${sid}-intent.md}"
     )
     [ -n "${FRE_SUPERVISOR_STATE:-}" ] && args+=("$FRE_SUPERVISOR_STATE")
-    run_with_timeout 120 node "$RENDER_JS" "${args[@]}"
+    rendered_body run_with_timeout 120 node "$RENDER_JS" "${args[@]}"
 }

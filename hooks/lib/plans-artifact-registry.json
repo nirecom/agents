@@ -66,6 +66,7 @@
     { "kind": "jev-answer", "source": "jev-[0-9a-f]{16}-answer\\.txt", "retention": "non-plan" },
     { "kind": "finalize-diagnostic", "source": "%FORMAT%-finalize-diagnostic\\.txt", "retention": "non-plan" },
     { "kind": "worker-draft", "source": "%WORKER%\\.draft\\.json", "retention": "non-plan" },
+    { "kind": "display-translations", "source": "display-translations-[a-z0-9]+(?:-[a-z0-9]+)*\\.draft\\.json", "retention": "non-plan", "note": "The model's translations of a CLI body, passed by --translations (#3382)." },
     { "kind": "notes-backup", "source": "notes-backup", "retention": "non-plan" },
     { "kind": "issue-create-dispatch", "source": "issue-create-dispatch\\.txt", "retention": "non-plan" },
     { "kind": "issue-create-survey", "source": "issue-create-survey\\.json", "retention": "non-plan" },

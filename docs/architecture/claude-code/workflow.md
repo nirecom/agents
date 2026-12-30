@@ -429,8 +429,8 @@ The canonical step order is `VALID_STEPS` in `hooks/workflow-state/state-io/core
 | `user_verification` | `/get-release-approval` skill — runs the preflight (verification gate; PR mergeable state on the `pull_request` path, #2362), then is the single issuer of `echo "<<WORKFLOW_USER_VERIFIED: {reason}>>"` — triggers `ask` permission dialog; reason mandatory. The one user confirmation before the delivery operation (#1000) |
 | `merge_to_main` | `/merge-to-main` skill — the approved delivery operation: PR merge (`pull_request`), bootstrap push (empty remote), or commit and push to the default branch (`direct`). Idempotent; never emits the sentinel |
 | `cleanup` | `/worktree-end` skill (inventory + worktree removal after `merge_to_main` settled; never merges or pushes). Skipped on the `direct` delivery path |
-| `pre_final_report_gate` | `/session-close` skill (emits `WORKFLOW_MARK_STEP_pre_final_report_gate_complete`) |
-| `final_report` | `echo "<<WORKFLOW_MARK_STEP_final_report_complete>>"` after the Final Report is rendered — the sole `TERMINAL_STEPS` member, and the only step the commit gate never enforces |
+| `pre_final_report_gate` | `/session-close` skill, through `bin/session-close-complete.js` (SC-9) once the report was shown and the remaining steps ran |
+| `final_report` | the same `bin/session-close-complete.js` call — the sole `TERMINAL_STEPS` member, and the only step the commit gate never enforces |
 
 A failing `/run-tests` re-opens `write_code` together with `run_tests`, and because the masking happens inside `reconcileEffectiveState` the commit gate inherits it: `workflow-gate.js` blocks the commit until the implementation is fixed and the suite is green again (#1665). A completed plan that changes holds the commit until its effect is judged: [plan-impact-judgment.md](plan-impact-judgment.md).
 

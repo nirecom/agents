@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2461-next-step-spawn-sites.js
-// Tests: hooks/lib/next-step-spawn.js, hooks/stop-premature-stop-guard.js, hooks/stop-final-report-guard.js, hooks/session-start.js
+// Tests: hooks/lib/next-step-spawn.js, hooks/stop-premature-stop-guard.js, hooks/session-start.js
 // Tags: TL2, hooks, bin, jev, next-step, spawn-sites, static-scan, spawn-spy, scope:issue-specific, pwsh-not-required
 // #2461 Step 3-7: a hook that runs next-step must never start a Jev query of its own, so every
 // next-step spawn under hooks/ and bin/ goes through hooks/lib/next-step-spawn.js, which always
-// adds --jev-cache-only. The static scan lists the spawn sites; the spy runs prove each of the 3
+// adds --jev-cache-only. The static scan lists the spawn sites; the spy runs prove each of the 2
 // hooks really starts next-step with the flag.
 // TL3 gap: Claude Code's own hook timeouts around these spawns. Mitigation: the real hook entrypoints
 // run here; only the outer harness timeout differs.
@@ -78,11 +78,11 @@ caseBegin("static-spawn-sites", "hooks/lib/next-step-spawn.js");
 test("the only next-step spawn site under hooks/ and bin/ is the helper", () => {
   assert.deepStrictEqual(spawnSites(), [HELPER]);
 });
-test("the helper always adds --jev-cache-only and the 3 hooks use it", () => {
+test("the helper always adds --jev-cache-only and the 2 hooks use it", () => {
   const helper = path.join(F.REPO, HELPER);
   assert.ok(fs.existsSync(helper), `${HELPER} exists`);
   assert.ok(fs.readFileSync(helper, "utf8").includes(FLAG), `${HELPER} names ${FLAG}`);
-  for (const h of ["hooks/stop-premature-stop-guard.js", "hooks/stop-final-report-guard.js", "hooks/session-start.js"]) {
+  for (const h of ["hooks/stop-premature-stop-guard.js", "hooks/session-start.js"]) {
     assert.ok(/require\(["']\.\/lib\/next-step-spawn(\.js)?["']\)/.test(fs.readFileSync(path.join(F.REPO, h), "utf8")), `${h} requires the helper`);
   }
 });
@@ -103,7 +103,6 @@ caseBegin("hooks-spawn-with-flag", "hooks/lib/next-step-spawn.js");
 const STOP = (sid, sc) => ({ session_id: sid, hook_event_name: "Stop", stop_hook_active: false, cwd: F.fwd(sc.cwd) });
 const RUNS = [
   ["stop-premature-stop-guard", "hooks/stop-premature-stop-guard.js", STOP],
-  ["stop-final-report-guard", "hooks/stop-final-report-guard.js", STOP],
   ["session-start", "hooks/session-start.js", (sid, sc) => ({ session_id: sid, hook_event_name: "SessionStart", source: "startup", cwd: F.fwd(sc.proj) })],
 ];
 for (const [name, rel, mkInput] of RUNS) {

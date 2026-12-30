@@ -1,5 +1,5 @@
 "use strict";
-// `bin/pm-notify close` (#2942, session-close SC-6a): the last resync of the calling session. Every notification
+// `bin/pm-notify close` (#2942, session-close SC-7): the last resync of the calling session. Every notification
 // still open (pending, undelivered, or sending without a settle) is resolved once more: one with a PM goes to
 // that PM's mailbox, one with no owner is dropped, and one still undecidable goes to unassigned.jsonl with its
 // issue and reason. A state-bound note (reopen, merge) is dropped when its forge state no longer holds. Prints one line per notification it moved or dropped.

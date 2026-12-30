@@ -89,7 +89,7 @@ Choose exactly one:
 
 ## Anti-thrash
 
-When you cannot complete the review, never leave `audit_phase=pending`.
+When you cannot complete the review, never leave `audit_phase` at `pending` or `in_progress`.
 Do one of these:
 
 - Finish with `CONTINUE` and record a `category=env, severity=notice` finding naming what was missing.

@@ -43,7 +43,7 @@ function progressNudge({ F, TMP }) {
   fs.writeFileSync(path.join(cfg, ".env"), "CONFIRM_OUTLINE=off\nCONFIRM_DETAIL=off\n");
   const preload = path.join(TMP, "pn-fixed-evaluate.js");
   fs.writeFileSync(preload, "require(process.env.F3280_EVALUATE).evaluate = () => process.env.F3280_CTX;\n");
-  const env = { AGENTS_MAIN_ROOT: cfg, NODE_OPTIONS: `--require ${preload.replace(/\\/g, "/")}`,
+  const env = { AGENTS_MAIN_ROOT: cfg, NODE_OPTIONS: `--require "${preload.replace(/\\/g, "/")}"`,
     F3280_EVALUATE: path.join(F.ROOT, "hooks", "progress-nudge", "evaluate.js"), F3280_CTX: "[progress check] PN-TEXT" };
   const run = (sid, extra) => {
     S.writeState(sid, S.createInitialState(sid, { cwd: "/x", git_branch: "feature/x" }));
@@ -136,18 +136,19 @@ function showPlanLink({ F, TMP }) {
   assertNoDirective(emit(post("s1"), DUE()), "PLAN_SYNC_REMOTE_URL", "show-plan-link due");
 }
 
-function finalReportGuard({ F, TMP }) {
-  const G = require("../../lib/final-report-guard-fixture");
-  const sid = F.newSid("frg");
-  G.writeEnv(sid);
-  const tx = G.writeTranscript(path.join(TMP, "frg-transcripts"), sid, "All done here.");
-  const r = spawnHook(F, "hooks/stop-final-report-guard.js", { session_id: sid, transcript_path: tx }, TMP,
+function verbatimDisplayGuard({ F, TMP }) {
+  const V = require("../../lib/verbatim-display-fixture");
+  assert.ok(fs.existsSync(path.join(F.ROOT, V.DISPLAY)), `NOT YET IMPLEMENTED: ${V.DISPLAY}`);
+  const sid = F.newSid("vdg");
+  V.placeNote(sid, "VERBATIM-BODY");
+  const tx = V.writeTranscript(path.join(TMP, "vdg-transcripts"), sid, "All done here.");
+  const r = spawnHook(F, V.DISPLAY, { session_id: sid, transcript_path: tx, hook_event_name: "Stop" }, TMP,
     { CLAUDE_PROJECT_DIR: process.env.WORKFLOW_STATE_DIR });
-  assert.strictEqual(r.status, 2, `fixture: lane A blocks a reply without the heading: ${r.stdout} ${r.stderr}`);
+  assert.strictEqual(r.json.decision, "block", `fixture: a body not shown blocks: ${r.stdout} ${r.stderr}`);
   const reason = String(r.json.reason || "");
-  assert.ok(reason.includes("[final-report]"), `fixture: the block reason arrives: ${show(reason.slice(0, 200))}`);
+  assert.ok(reason.includes("VERBATIM-BODY"), `fixture: the block reason arrives: ${show(reason.slice(0, 200))}`);
   assert.ok(reason.startsWith(C.directiveSentence("japanese")), `the directive now leads the reason: ${show(reason.slice(0, 200))}`);
   assert.strictEqual(C.countDirective(reason), 1, "exactly one directive in the reason");
 }
 
-module.exports = { progressNudge, workflowMarkEmit, workflowRunTests, showPlanLink, finalReportGuard };
+module.exports = { progressNudge, workflowMarkEmit, workflowRunTests, showPlanLink, verbatimDisplayGuard };

@@ -1008,9 +1008,6 @@ tests/hooks/TL3-hook-stop-confirm-plan-guard/continuation.sh	G-unguarded-git-C	2
 tests/hooks/TL3-hook-stop-confirm-plan-guard/helpers.sh	G-fragment-no-entry-check	1
 tests/hooks/TL3-hook-stop-confirm-plan-guard/main.sh	G-fragment-no-entry-check	1
 tests/hooks/TL3-hook-stop-confirm-plan-guard/main.sh	G-unguarded-git-C	3
-tests/hooks/TL3-hook-stop-final-report-guard/helpers.sh	G-fragment-no-entry-check	1
-tests/hooks/TL3-hook-stop-final-report-guard/main.sh	G-fragment-no-entry-check	1
-tests/hooks/TL3-hook-stop-final-report-guard/main.sh	G-unguarded-git-C	3
 tests/hooks/TL3-hook-subagent-dispatch-prompt.sh	G-unguarded-git-C	2
 tests/hooks/TL3-hook-timeout-window.sh	G-unguarded-git-C	2
 tests/hooks/TL3-hook-workflow-mark/helpers.sh	G-fragment-no-entry-check	1

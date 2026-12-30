@@ -129,7 +129,7 @@ if (!row) {
   if (row.c2 !== false) problems.push('step-in-flight:c2=' + row.c2);
   if (row.nextStep !== false) problems.push('step-in-flight:nextStep=' + row.nextStep);
 }
-for (const id of ['workflow-off','next-step-paused','pre-workflow-init','delegated-reason']) {
+for (const id of ['workflow-off','next-step-paused','pre-workflow-init','pending-verbatim-display']) {
   if (!EXEMPTION_MATRIX[id]) problems.push('sibling-row-lost:' + id);
 }
 process.stdout.write(problems.length ? 'BAD:' + problems.join(' ') : 'OK');" 2>/dev/null)
@@ -356,7 +356,8 @@ require('$STATEIO_NODE').cleanupZombies();" >/dev/null 2>&1
 # ---------------------------------------------------------------------------
 # M3 (#2277): `REASON=awaiting-plan-approval: <step>` (ACTION=invoke) keeps C4 quiet — the user owes
 #     the approval. Row {c4:true, c2:false, nextStep:false, promptNotify:false}, next-step-output
-#     phase, reason prefix match. Counter-anchors: near-miss reasons miss; delegated-reason survives.
+#     phase, reason prefix match. Counter-anchors: near-miss reasons miss; the
+#     workflow-aborted-reason row survives.
 # ---------------------------------------------------------------------------
 run_M3() {
     local out
@@ -379,7 +380,7 @@ for (const step of ['clarify_intent', 'outline', 'detail']) {
 for (const reason of ['plan-approval', 'awaiting-approval: outline', 'outline', 'x awaiting-plan-approval: outline']) {
   if (hit(reason) === 'awaiting-plan-approval') problems.push('[non-matching reason \"' + reason + '\" hit the row]');
 }
-if (hit('pre_final_report_gate') !== 'delegated-reason') problems.push('[delegated-reason counter-anchor lost]');
+if (hit('workflow-aborted') !== 'workflow-aborted-reason') problems.push('[workflow-aborted-reason counter-anchor lost]');
 process.stdout.write(problems.join(' '));
 " 2>&1)"
     if [ -z "$out" ]; then

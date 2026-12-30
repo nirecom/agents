@@ -15,7 +15,7 @@ const { EXEMPTION_MATRIX } = require('$POLICY_NODE');
 const { C4_EXEMPTIONS } = require('$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/stop-premature-stop-guard.js');
 const matrix = Object.keys(EXEMPTION_MATRIX);
 const table = C4_EXEMPTIONS.map((e) => e.id);
-const expected = ['workflow-off','next-step-paused','pre-workflow-init','step-in-flight','workflow-aborted','pm-session','pending-presentation','delegated-reason','awaiting-plan-approval','human-web-merge-wait','user-dialog-turn','jev-wait-on-invoke','workflow-aborted-reason'];
+const expected = ['workflow-off','next-step-paused','pending-presentation','pending-verbatim-display','pre-workflow-init','step-in-flight','workflow-aborted','pm-session','awaiting-plan-approval','human-web-merge-wait','user-dialog-turn','jev-wait-on-invoke','workflow-aborted-reason'];
 const problems = [];
 if (matrix.join(',') !== table.join(',')) {
   problems.push('drift matrix=' + matrix.join(',') + ' table=' + table.join(','));
@@ -25,7 +25,7 @@ if (matrix.join(',') !== expected.join(',')) {
 }
 process.stdout.write(problems.length ? 'BAD ' + problems.join(' | ') : 'OK');" 2>/dev/null)
     if [ "$out" = "OK" ]; then
-        pass "M1-a: EXEMPTION_MATRIX keys == C4_EXEMPTIONS ids == the 13 expected rows (#2277 awaiting-plan-approval, #2527 human-web-merge-wait, #2698 user-dialog-turn, #2461 jev-wait-on-invoke, #2920 workflow-aborted + workflow-aborted-reason, #2941 pm-session, #2935 pending-presentation) (same set, same order)"
+        pass "M1-a: EXEMPTION_MATRIX keys == C4_EXEMPTIONS ids == the 13 expected rows (#2277 awaiting-plan-approval, #2527 human-web-merge-wait, #2698 user-dialog-turn, #2461 jev-wait-on-invoke, #2920 workflow-aborted + workflow-aborted-reason, #2941 pm-session, #2935 pending-presentation, #3382 pending-verbatim-display) (same set, same order)"
     else
         fail "M1-a: matrix/table drift; got '${out:-<err>}'"
     fi
@@ -60,8 +60,8 @@ process.stdout.write(problems.length ? 'BAD:' + problems.join(' ') : 'OK');" 2>/
 
 # ---------------------------------------------------------------------------
 # M1-c: the nextStep column, cross-checked against the REAL bin/workflow/next-step
-#       for every marker-backed primitive (pre-workflow-init/step-in-flight/
-#       delegated-reason have no session marker — covered by M1-d/M1-e instead).
+#       for every marker-backed primitive (pre-workflow-init/step-in-flight
+#       have no session marker — covered by M1-d/M1-e instead).
 #       Each observation is positively anchored (marker on disk, a real
 #       ACTION= line, the row's own REASON when paused, a real ACTION=invoke +
 #       NEXT_SKILL when not, and an unmarked control run) so a broken setup
@@ -136,10 +136,10 @@ process.stdout.write(String(require('$POLICY_NODE').EXEMPTION_MATRIX['$id'].next
 }
 
 # ---------------------------------------------------------------------------
-# M1-d: the two non-marker rows are wired at the right decision phase —
-#       `pre-workflow-init` is decidable from session state (phase=session),
-#       `delegated-reason` only after next-step has spoken
-#       (phase=next-step-output), and it is driven by DELEGATED_REASONS.
+# M1-d: the non-marker rows are wired at the right decision phase: decidable
+#       from session state (phase=session), or only after next-step has spoken
+#       (phase=next-step-output). #3382: the closing gate is no exemption any
+#       more; `pending-verbatim-display` follows the display guard's predicate.
 # ---------------------------------------------------------------------------
 run_M1d() {
     local out
@@ -147,23 +147,28 @@ run_M1d() {
 const g = require('$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/stop-premature-stop-guard.js');
 const byId = Object.fromEntries(g.C4_EXEMPTIONS.map((e) => [e.id, e]));
 const problems = [];
-const sessionRows = ['workflow-off','next-step-paused','pre-workflow-init','step-in-flight','workflow-aborted','pm-session'];
+const sessionRows = ['workflow-off','next-step-paused','pre-workflow-init','step-in-flight','workflow-aborted','pm-session','pending-presentation','pending-verbatim-display'];
 for (const id of sessionRows) {
   if (!byId[id] || byId[id].phase !== 'session') problems.push(id + ':phase');
 }
-if (!byId['delegated-reason'] || byId['delegated-reason'].phase !== 'next-step-output') {
-  problems.push('delegated-reason:phase');
-}
+if ('delegated-reason' in byId) problems.push('delegated-reason:still-present');
 // #2698: user-dialog-turn sits after the mechanism-failure lane (phase=next-step-output).
 if (!byId['user-dialog-turn'] || byId['user-dialog-turn'].phase !== 'next-step-output') {
   problems.push('user-dialog-turn:phase');
 }
 const deps = g.buildExemptionDeps();
-if (g.firstExemption('next-step-output', { sid: 'x', reason: 'pre_final_report_gate' }, deps) !== 'delegated-reason') {
-  problems.push('delegated-reason:not-matched');
+for (const reason of ['pre_final_report_gate', 'research']) {
+  const hit = g.firstExemption('next-step-output', { sid: 'x', reason }, deps);
+  if (hit !== null) problems.push(reason + ':exempted-by-' + hit);
 }
-if (g.firstExemption('next-step-output', { sid: 'x', reason: 'research' }, deps) !== null) {
-  problems.push('delegated-reason:over-matched');
+if (typeof deps.yieldsToVerbatimDisplay !== 'function') problems.push('deps-missing-yieldsToVerbatimDisplay');
+const quiet = {
+  isWorkflowOff: () => false, isNextStepPaused: () => false, isWorkflowStarted: () => true,
+  anyStepInFlight: () => null, isWorkflowAborted: () => false,
+};
+for (const [owed, want] of [[true, 'pending-verbatim-display'], [false, null]]) {
+  const hit = g.firstExemption('session', { sid: 'x', input: {} }, { ...quiet, yieldsToVerbatimDisplay: () => owed });
+  if (hit !== want) problems.push('pending-verbatim-display:owed=' + owed + ':' + hit);
 }
 // #2920: workflow-aborted-reason is the late next-step-output backstop for a REASON=workflow-aborted*.
 if (!byId['workflow-aborted-reason'] || byId['workflow-aborted-reason'].phase !== 'next-step-output') {
@@ -179,7 +184,7 @@ if (g.firstExemption('next-step-output', { sid: 'x', reason: 'cleanup' }, deps) 
 }
 process.stdout.write(problems.length ? 'BAD:' + problems.join(' ') : 'OK');" 2>/dev/null)
     if [ "$out" = "OK" ]; then
-        pass "M1-d: pre-workflow-init and workflow-aborted are phase=session; delegated-reason (matches only pre_final_report_gate), user-dialog-turn and workflow-aborted-reason (matches only workflow-aborted*) are phase=next-step-output"
+        pass "M1-d: pre-workflow-init, workflow-aborted and pending-verbatim-display (only while a display is owed) are phase=session; pre_final_report_gate is not exempt; user-dialog-turn and workflow-aborted-reason (matches only workflow-aborted*) are phase=next-step-output"
     else
         fail "M1-d: phase wiring wrong; got '${out:-<err>}'"
     fi
@@ -242,10 +247,10 @@ const none = {
 };
 // nothing holds -> null, and a session-phase hit is invisible to the other phase
 if (firstExemption('session', { sid: 's' }, none) !== null) problems.push('empty-not-null');
-if (firstExemption('next-step-output', { sid: 's', reason: 'pre_final_report_gate' }, none) !== 'delegated-reason') {
+if (firstExemption('next-step-output', { sid: 's', reason: 'workflow-aborted' }, none) !== 'workflow-aborted-reason') {
   problems.push('phase-filter-out');
 }
-if (firstExemption('session', { sid: 's', reason: 'pre_final_report_gate' }, none) !== null) {
+if (firstExemption('session', { sid: 's', reason: 'workflow-aborted' }, none) !== null) {
   problems.push('phase-leak-in');
 }
 // first-match-wins: workflow-off precedes step-in-flight in the table
@@ -292,9 +297,8 @@ _m3_c2_with_marker() {
 # M3-a: the C4-only primitive (step-in-flight, c2:false) must NOT reach
 #       into C2: with write_code in flight and the scheduled-review alert armed,
 #       C2 still blocks, exactly as with nothing armed.
-#       `delegated-reason` (also c2:false) is unreachable from C2 by
-#       construction — it lives in the next-step-output phase, and C2 never
-#       runs next-step.
+#       The c2:false rows of the next-step-output phase are unreachable from
+#       C2 by construction: C2 never runs next-step.
 # ---------------------------------------------------------------------------
 run_M3a() {
     local suffix failures=""
@@ -337,7 +341,7 @@ run_M3b() {
 }
 
 # ---------------------------------------------------------------------------
-# M3-c: the c2:true rows are exactly {pre-workflow-init, pending-presentation, user-dialog-turn}.
+# M3-c: the c2:true rows are exactly {pending-presentation, pre-workflow-init, user-dialog-turn}.
 #       pre-workflow-init's behaviour is proven by the X5/X6 pair; user-dialog-turn's
 #       by tests/hooks/feature-2698-c4-user-dialog-exemption.js (real C2 hook runs);
 #       pending-presentation's by tests/hooks/feature-2935-stop-priority.js,
@@ -348,10 +352,10 @@ run_M3c() {
     out=$("$RWT" 15 node -e "
 const { EXEMPTION_MATRIX } = require('$POLICY_NODE');
 const c2true = Object.entries(EXEMPTION_MATRIX).filter(([, r]) => r.c2).map(([id]) => id);
-process.stdout.write(c2true.join(',') === 'pre-workflow-init,pending-presentation,user-dialog-turn' ? 'OK' : 'BAD:' + c2true.join(','));" 2>/dev/null)
+process.stdout.write(c2true.join(',') === 'pending-presentation,pre-workflow-init,user-dialog-turn' ? 'OK' : 'BAD:' + c2true.join(','));" 2>/dev/null)
     if [ "$out" = "OK" ]; then
         pass "M3-c: the c2:true rows are exactly pre-workflow-init, pending-presentation and user-dialog-turn"
     else
-        fail "M3-c: expected pre-workflow-init,pending-presentation,user-dialog-turn as the c2:true rows; got '${out:-<err>}'"
+        fail "M3-c: expected pending-presentation,pre-workflow-init,user-dialog-turn as the c2:true rows; got '${out:-<err>}'"
     fi
 }

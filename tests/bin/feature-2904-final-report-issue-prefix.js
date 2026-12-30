@@ -132,9 +132,10 @@ caseEnd();
 caseBegin("schema: 13 headings kept and no token left", "hooks/lib/final-report-schema.js");
 test("schema: 13 headings kept and no token left", () => {
   const out = render();
-  const headings = S.getSectionHeadings("sid2904");
-  assert.strictEqual(headings.length, 13, "13 headings");
-  for (const h of headings) assert.ok(out.split("\n").includes(h), `heading present: ${h}`);
+  const headings = ["Closed Issues", "Merged PR", "Worktree", "Backup", "Closed Issue Outcomes", "Post-Merge Actions Required",
+    "Bugs Found", "Related Tasks", "Next Tasks", "Supervisor Alert", "Supervisor Audit", "Supervisor Findings"];
+  assert.deepStrictEqual(out.split("\n").filter((l) => /^#{2,3} /.test(l)),
+    ["## Final Report — sid2904", ...headings.map((h) => `### ${h}`)], "the 13 headings, in order");
   assert.deepStrictEqual(out.match(/<[A-Z][A-Z0-9_]+>/g), null, "no unsubstituted <TOKEN>");
 });
 caseEnd();
@@ -155,7 +156,7 @@ caseBegin("schema: runTestsNote goes right after the URL line", "hooks/lib/final
 test("schema: runTestsNote goes right after the URL line", () => {
   const cases = [
     { name: "plain note", note: "- Unverified tests: x", want: "- Unverified tests: x" },
-    { name: "token escaped", note: "- Unverified tests: <FOO>", want: "- Unverified tests: &lt;FOO&gt;" },
+    { name: "a token in the note stays literal", note: "- Unverified tests: <FOO> <PR_NUMBER>", want: "- Unverified tests: <FOO> <PR_NUMBER>" },
   ];
   for (const { name, note, want } of cases) {
     const lines = render({ runTestsNote: note }).split("\n");
@@ -180,7 +181,7 @@ test("notes: same-body promoted entries merge into one line", () => {
     { name: "severity high stays verbatim, first", lines: [`- H${SEV}${PRO(41)}`, `- H${SEV}${PRO(42)}`, `- T${PRO(43)}`, `- T${PRO(44)}`], want: "- #41 H\n- #42 H\n- #43 #44 T" },
     { name: "severity high long identical body stays verbatim, not merged, not truncated", lines: [`- ${long("h")}${SEV}${PRO(61)}`, `- ${long("h")}${SEV}${PRO(62)}`], wantContains: long("h"), want: `- #61 ${long("h")}\n- #62 ${long("h")}` },
     { name: "duplicate number appears once", lines: [`- T${PRO(11)}`, `- T${PRO(11)}`, `- T${PRO(12)}`], want: "- #11 #12 T" },
-    { name: "token in a merged body is escaped", lines: [`- <FOO_BAR> x${PRO(51)}`, `- <FOO_BAR> x${PRO(52)}`], want: "- #51 #52 &lt;FOO_BAR&gt; x" },
+    { name: "token in a merged body stays literal", lines: [`- <FOO_BAR> x${PRO(51)}`, `- <FOO_BAR> x${PRO(52)}`], want: "- #51 #52 <FOO_BAR> x" },
   ];
   for (const section of N.NOTES_SECTIONS) {
     for (const { name, lines, want, wantLines, wantContains } of cases) {

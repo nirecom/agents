@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: skills/session-close/scripts/close-alert-phase.sh
-# Tags: fix-2766, supervisor, alert-phase, paused, closed, session-close, never-armed, supervisor-report, scope:issue-specific, TL2, pwsh-not-required
+# Tags: fix-2766, supervisor, alert-phase, paused, closed, session-close, never-armed, supervisor-report, scope:issue-specific, TL2, pwsh-not-required, verbatim-display, fail-closed
 # #2766: close-alert-phase.sh could not close a paused alert (the transition table refused it) and
 # hid the refusal behind `|| true`. A paused alert now closes, and a refused call is reported on
 # stderr and to supervisor-report while the script still exits 0 (advisory).
@@ -26,6 +26,13 @@ SCRIPT="$SCRIPT_CHECKOUT_ROOT/skills/session-close/scripts/close-alert-phase.sh"
 export F2766_WRITER
 F2766_WRITER="$(np "$SCRIPT_CHECKOUT_ROOT")/hooks/lib/supervisor-state-writer.js"
 REAL_NODE="$(command -v node)"
+
+# #3382: the script refuses a session whose Final Report is not shown, so each session here has a shown one.
+for _sid in p1 p2 p2n p2d p3w p4 p5 p5w p6 p7; do
+    mkdir -p "$WORKFLOW_STATE_DIR/f2766-$_sid.control"
+    printf '%s' '{"draft":null,"entries":[{"id":"e1","body":"A stored body.","registered_at":"2026-01-01T00:00:00.000Z","shown_at":"2026-01-01T00:01:00.000Z"}]}' \
+        > "$WORKFLOW_STATE_DIR/f2766-$_sid.control/verbatim-display-final-report.json"
+done
 
 # seed_paused <sid> — alert_phase=paused through the writer (null->paused is a valid transition).
 seed_paused() {
@@ -282,6 +289,56 @@ run_p7() {
     else fail "P7: advisory script must exit 0 even when supervisor-report fails (rc=$RR_RC)"; fi
 }
 run_p7
+case_end
+
+mkdir -p "$_ISOLATION_TMP_ROOT/transcripts/p" "$_ISOLATION_TMP_ROOT/home"
+export CLAUDE_PROJECT_DIR="$_ISOLATION_TMP_ROOT/cwd" CONV_LANG=english
+export HOME="$_ISOLATION_TMP_ROOT/home" USERPROFILE="$_ISOLATION_TMP_ROOT/home"
+
+# place_state <sid> <state> — the registration and the transcript that make the display state (#3382).
+place_state() {
+    local sid="$1" state="$2" shown=null
+    local registry="$WORKFLOW_STATE_DIR/$sid.control/verbatim-display-final-report.json"
+    mkdir -p "${registry%/*}"
+    [ "$state" = undecidable ] || printf '%s\n' \
+        "{\"type\":\"user\",\"uuid\":\"u1\",\"sessionId\":\"$sid\",\"timestamp\":\"2025-12-31T00:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Close the session.\"}}" \
+        "{\"type\":\"assistant\",\"uuid\":\"a1\",\"sessionId\":\"$sid\",\"timestamp\":\"2026-01-01T00:01:00.000Z\",\"message\":{\"id\":\"m1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Not printed yet.\"}]}}" \
+        > "$CLAUDE_TRANSCRIPT_BASE_DIR/p/$sid.jsonl"
+    case "$state" in
+        none) return ;;
+        unreadable) printf '%s' '{ not json' > "$registry"; return ;;
+        shown) shown='"2026-01-01T00:02:00.000Z"' ;;
+    esac
+    printf '%s' "{\"draft\":null,\"entries\":[{\"id\":\"e1\",\"body\":\"A stored body.\",\"registered_at\":\"2026-01-01T00:00:00.000Z\",\"shown_at\":$shown}]}" > "$registry"
+}
+
+# phases_of <sid> — "<alert_phase>/<audit_phase>" as stored; "none" for a cleared one.
+phases_of() {
+    run_with_timeout 20 node -e 'const st = require(process.env.F2766_WRITER).readState(process.argv[1]); process.stdout.write(`${st.alert.alert_phase || "none"}/${st.audit.audit_phase || "none"}`)' "$1" 2>/dev/null
+}
+
+# check_state <n> <state> <exit> <alert phase/audit phase>
+check_state() {
+    local sid="33820000-0000-4000-8000-00000000000$1" state="$2" want_rc="$3" want="$4" out rc got
+    run_with_timeout 20 node -e 'const w = require(process.env.F2766_WRITER); process.exit(w.writeAlertState(process.argv[1], { alert_phase: "done" }) && w.writeAuditState(process.argv[1], { audit_phase: "done" }) ? 0 : 3)' "$sid" >/dev/null 2>&1 \
+        || { fail "$state: fixture: seed done failed"; return; }
+    [ "$(phases_of "$sid")" = "done/done" ] || { fail "$state: fixture: the phases are not done"; return; }
+    place_state "$sid" "$state"
+    out=$(cd "$_ISOLATION_TMP_ROOT/cwd" && run_with_timeout 60 bash "$SCRIPT" "$sid" 2>&1); rc=$?
+    got="$(phases_of "$sid")"
+    if [ "$rc" = "$want_rc" ] && [ "$got" = "$want" ]; then pass "$state: exit $rc, alert/audit $got"
+    else fail "$state: want exit $want_rc and alert/audit $want, got exit $rc and $got: $out"; fi
+}
+
+case_begin "refuses-while-the-report-is-owed" "skills/session-close/scripts/close-alert-phase.sh"
+check_state 1 none 3 done/done
+check_state 2 unshown 3 done/done
+case_end
+
+case_begin "closes-when-shown-or-undecidable" "skills/session-close/scripts/close-alert-phase.sh"
+check_state 3 unreadable 0 closed/none
+check_state 4 undecidable 0 closed/none
+check_state 5 shown 0 closed/none
 case_end
 
 echo ""

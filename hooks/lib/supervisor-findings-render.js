@@ -102,4 +102,26 @@ function formatLayer2Findings(findings, opts) {
   return withConvLang(lines.join("\n"));
 }
 
-module.exports = { formatLayer2Findings };
+// summarySegments(findings) -> the summaryOnly line as [{text, translate}], or null when there is nothing to show.
+function summarySegments(findings) {
+  const line = formatLayer2Findings(findings, { summaryOnly: true });
+  if (line === null) return null;
+  const { fixed, sentence } = require("./final-report-schema/segments");
+  const [label] = /^\[[^\]]+\] /.exec(line);
+  return [fixed(label), sentence(line.slice(label.length))];
+}
+
+// findingSegments(findings) -> that line plus one line per finding, for the findings body of /session-close.
+function findingSegments(findings) {
+  const summary = summarySegments(findings);
+  if (summary === null) return null;
+  const { fixed, sentence } = require("./final-report-schema/segments");
+  const lines = findings.filter(Boolean).flatMap((f) => {
+    const categories = Array.isArray(f.categories) ? f.categories.join(", ") : "(none)";
+    const detail = typeof f.detail === "string" && f.detail.trim() !== "" ? f.detail : "(no detail)";
+    return [fixed(`\n- ${f.severity || "(none)"} (${categories}): `), sentence(detail)];
+  });
+  return [...summary, ...lines];
+}
+
+module.exports = { formatLayer2Findings, summarySegments, findingSegments };

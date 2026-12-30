@@ -15,19 +15,23 @@ test_T10_T11_no_args_exit1() {
     if [ "$c2" = "1" ]; then pass "T11: sc7 no-args -> exit 1"; else fail "T11: expected exit 1, got $c2"; fi
 }
 
-# T12: sc7 with nonexistent state path -> exit 0, empty stdout (fail-open: nothing to surface).
-test_T12_sc7_absent_path_empty() {
+# A finding to show answers RESULT=BODY with its detail in the body; nothing to show answers RESULT=NONE.
+sc7_shows() { [ "$1" = "0" ] && [ "${2%%$'\n'*}" = "RESULT=BODY" ] && [[ "$2" == *"$3"* ]]; }  # <rc> <stdout> <detail>
+sc7_none() { [ "$1" = "0" ] && [ "${2%%$'\n'*}" = "RESULT=NONE" ]; }                             # <rc> <stdout>
+
+# T12: sc7 with nonexistent state path -> exit 0, RESULT=NONE (fail-open: nothing to surface).
+test_T12_sc7_absent_path_none() {
     if [ ! -f "$SC7_JS" ]; then
-        skip "T12_sc7_absent_path_empty (bin/session-close-render-sc7.js missing)"
+        skip "T12_sc7_absent_path_none (bin/session-close-render-sc7.js missing)"
         return
     fi
     local out code
     out="$(run_with_timeout 120 node "$SC7_JS" "$(ctl_path "$SID" supervisor-state.json)" "$SID" 2>/dev/null)"
     code=$?
-    if [ "$code" = "0" ] && [ -z "$out" ]; then
-        pass "T12_sc7_absent_path_empty: absent state path -> exit 0, empty stdout"
+    if sc7_none "$code" "$out"; then
+        pass "T12_sc7_absent_path_none: absent state path -> exit 0, RESULT=NONE"
     else
-        fail "T12_sc7_absent_path_empty: expected exit 0 + empty stdout, got exit $code, out='$out'"
+        fail "T12_sc7_absent_path_none: expected exit 0 + RESULT=NONE, got exit $code, out='$out'"
     fi
 }
 
@@ -61,14 +65,15 @@ test_T17_detect_no_state() {
 }
 test_T15_T18_sc7_variants() {
     if [ ! -f "$SC7_JS" ]; then skip "T15_T18_sc7_variants (bin/session-close-render-sc7.js missing)"; return; fi
-    local sf out
-    sf="$(ctl_path f1463-t15 supervisor-state.json)"; mkdir -p "${WF_DIR}/f1463-t15.control"
-    printf '{"alert":{"findings":[{"categories":["workflow"],"severity":"warning","detail":"test"}],"findings_surfaced_at":null},"layer1":{"findings":[]},"audit":{"findings":[]}}\n' > "$sf"
-    out="$(run_with_timeout 120 node "$SC7_JS" "$sf" f1463-t15 2>/dev/null)"
-    if [ -z "$out" ]; then fail "T15_T18_sc7_variants: T15 unsurfaced expected non-empty stdout, got empty"; return; fi
+    local sf out code
+    sf="$(ctl_path f1463-t15 supervisor-state.json)"; mkdir -p "${WF_DIR}/f1463-t15.control" "${WF_DIR}/f1463-t18.control"
+    printf '{"alert":{"findings":[{"categories":["workflow"],"severity":"warning","detail":"d-t15"}],"findings_surfaced_at":null},"layer1":{"findings":[]},"audit":{"findings":[]}}\n' > "$sf"
+    out="$(run_with_timeout 120 node "$SC7_JS" "$sf" f1463-t15 2>/dev/null)"; code=$?
+    if sc7_shows "$code" "$out" d-t15; then pass "T15_T18_sc7_variants: T15 unsurfaced finding is in the body"; else fail "T15_T18_sc7_variants: T15 expected RESULT=BODY with the finding, got exit $code, out='$out'"; fi
+    sf="$(ctl_path f1463-t18 supervisor-state.json)"  # its own session: the body T15 registered would answer again
     printf '{"alert":{"findings":[{"categories":["workflow"],"severity":"warning","detail":"t"}],"findings_surfaced_at":"2026-01-01T00:00:00Z"},"layer1":{"findings":[]},"audit":{"findings":[]}}\n' > "$sf"
-    out="$(run_with_timeout 120 node "$SC7_JS" "$sf" f1463-t15 2>/dev/null)"
-    if [ -z "$out" ]; then pass "T15_T18_sc7_variants: unsurfaced->non-empty, already-surfaced->empty"; else fail "T15_T18_sc7_variants: T18 already-surfaced expected empty stdout, got '$out'"; fi
+    out="$(run_with_timeout 120 node "$SC7_JS" "$sf" f1463-t18 2>/dev/null)"; code=$?
+    if sc7_none "$code" "$out"; then pass "T15_T18_sc7_variants: T18 already-surfaced -> RESULT=NONE"; else fail "T15_T18_sc7_variants: T18 already-surfaced expected RESULT=NONE, got exit $code, out='$out'"; fi
 }
 
 # ============ T22-T27: #2434 sc7 derives supervisor-state from --session ============
@@ -88,21 +93,21 @@ test_T22_T23_sc7_session_form() {
     if [ ! -f "$SC7_JS" ]; then skip "T22+T23 (bin/session-close-render-sc7.js missing)"; return; fi
     seed_sc7_state f1463-s22
     sc7_run --session f1463-s22
-    if [ "$SC7_RC" = "0" ] && [ -n "$SC7_OUT" ]; then pass "T22: --session reads the derived supervisor-state"
-    else fail "T22: --session expected exit 0 + non-empty stdout, got exit $SC7_RC, out='$SC7_OUT'"; fi
+    if sc7_shows "$SC7_RC" "$SC7_OUT" d2434; then pass "T22: --session reads the derived supervisor-state"
+    else fail "T22: --session expected RESULT=BODY with the finding, got exit $SC7_RC, out='$SC7_OUT'"; fi
     sc7_run --session f1463-s23-absent
-    if [ "$SC7_RC" = "0" ] && [ -z "$SC7_OUT" ]; then pass "T23: --session with absent state -> exit 0, empty"
-    else fail "T23: expected exit 0 + empty, got exit $SC7_RC, out='$SC7_OUT'"; fi
+    if sc7_none "$SC7_RC" "$SC7_OUT"; then pass "T23: --session with absent state -> exit 0, RESULT=NONE"
+    else fail "T23: expected exit 0 + RESULT=NONE, got exit $SC7_RC, out='$SC7_OUT'"; fi
 }
 
 test_T24_sc7_session_migrates_plans_state() {
     if [ ! -f "$SC7_JS" ]; then skip "T24 (bin/session-close-render-sc7.js missing)"; return; fi
     printf '%s\n' "$SC7_UNSURFACED" > "${PLANS_DIR}/f1463-s24-supervisor-state.json"
     sc7_run --session f1463-s24
-    if [ "$SC7_RC" = "0" ] && [ -n "$SC7_OUT" ] && [ -f "$(ctl_path f1463-s24 supervisor-state.json)" ]; then
+    if sc7_shows "$SC7_RC" "$SC7_OUT" d2434 && [ -f "$(ctl_path f1463-s24 supervisor-state.json)" ]; then
         pass "T24: legacy PLANS supervisor-state migrated and rendered"
     else
-        fail "T24: expected exit 0 + non-empty + derived file, got exit $SC7_RC, out='$SC7_OUT'"
+        fail "T24: expected RESULT=BODY with the finding + derived file, got exit $SC7_RC, out='$SC7_OUT'"
     fi
 }
 
@@ -110,8 +115,8 @@ test_T25_sc7_legacy_derived_positional() {
     if [ ! -f "$SC7_JS" ]; then skip "T25 (bin/session-close-render-sc7.js missing)"; return; fi
     seed_sc7_state f1463-s25
     sc7_run "$(ctl_path f1463-s25 supervisor-state.json)" f1463-s25
-    if [ "$SC7_RC" = "0" ] && [ -n "$SC7_OUT" ]; then pass "T25: legacy derived positional accepted"
-    else fail "T25: expected exit 0 + non-empty, got exit $SC7_RC"; fi
+    if sc7_shows "$SC7_RC" "$SC7_OUT" d2434; then pass "T25: legacy derived positional accepted"
+    else fail "T25: expected RESULT=BODY with the finding, got exit $SC7_RC"; fi
 }
 
 test_T26_sc7_rejected_positionals() {
@@ -156,7 +161,7 @@ EOF
 # ============ Run all ============
 
 test_T10_T11_no_args_exit1
-test_T12_sc7_absent_path_empty
+test_T12_sc7_absent_path_none
 test_T13_detect_wf_meta_yes
 test_T14_detect_wf_meta_no
 test_T17_detect_no_state

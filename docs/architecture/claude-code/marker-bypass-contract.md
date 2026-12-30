@@ -62,7 +62,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/protect-user-block.js` | PreToolUse | No | No |
 | `hooks/stop-confirm-plan-guard.js` (per check: the approval continue and notice honor WORKFLOW_OFF, through `hooks/lib/presentation-pending.js`; the reproduction-result continue honors it too, its notice does not; Layer 2 honors neither) | Stop | Partial (continue and notice only) | No |
 | `hooks/stop-premature-stop-guard.js` | Stop | Yes | No |
-| `hooks/stop-final-report-guard.js` | Stop | Yes | No |
+| `hooks/stop-ranked-blockers.js` (runs `hooks/supervisor-guard.js`, which has its own row, then `hooks/stop-verbatim-display-guard.js`) | Stop | The display check, through `hooks/lib/workflow-exits.js` | No |
 | `hooks/stop-l2-findings-display.js` | Stop | Yes | No |
 | `hooks/supervisor-guard.js` | Stop | Yes | No |
 | `hooks/supervisor-trigger.js` | PostToolUse | Yes | No |

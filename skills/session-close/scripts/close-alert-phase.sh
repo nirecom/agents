@@ -1,45 +1,18 @@
 #!/usr/bin/env bash
-# close-alert-phase.sh — settle the supervisor alert/audit phase at session close.
+# close-alert-phase.sh — settle the supervisor alert/audit phase once the Final Report was shown (#3382).
 #
 # Usage: close-alert-phase.sh <session-id> [worktree-notes-backup-path]
-# Extracted from skills/session-close/SKILL.md SC-6 so the prompt issues one
-# standalone command instead of an awk capture plus an `if` block (#2132).
-# Advisory: always exits 0; a refused writer call is reported, never hidden (#2766).
+# Exits 3 and settles nothing while the report is missing or unshown; otherwise settle-alert-phase.sh decides.
 set -euo pipefail
 
-SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SESSION_ID="${1:?session-id required}"
-NOTES_BACKUP="${2-}"
 
-# run_or_report <label> <cmd...> — run cmd; on a non-zero exit say so on stderr and file one report.
-run_or_report() {
-    local label="$1" rc=0
-    shift
-    "$@" || rc=$?
-    if [ "$rc" -ne 0 ]; then
-        echo "close-alert-phase: $label refused (exit $rc)" >&2
-        node "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-report" --categories workflow --severity warning \
-            --detail "$label refused at session close" --reporter session-close || true
-    fi
-    return 0
-}
-
-run_or_report "alert close" node "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-write-alert" \
-    --session-id "$SESSION_ID" --set-alert-phase closed
-
-# The notes backup carries the session id the WORKTREE recorded, which differs
-# from the closing session's own id whenever the work spanned two sessions.
-WSID=""
-if [ -n "$NOTES_BACKUP" ] && [ -f "$NOTES_BACKUP" ]; then
-    WSID="$(awk '/^Session-ID:/{sub(/^Session-ID:[[:space:]]*/,""); sub(/\r/,""); print; exit}' \
-        "$NOTES_BACKUP" 2>/dev/null || true)"
-fi
-if [ -n "$WSID" ] && [ "$WSID" != "$SESSION_ID" ]; then
-    run_or_report "worktree-session alert close" node "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-write-alert" \
-        --session-id "$WSID" --set-alert-phase closed --clear-alert-armed-at
+rc=0
+status="$(node "$SCRIPTS_DIR/../../../bin/verbatim-display" status --session "$SESSION_ID" --kind final-report)" || rc=$?
+if [[ "$rc" -eq 3 ]]; then
+    echo "close-alert-phase: the Final Report is still owed (${status%%$'\n'*}); print its body as the last message and end the turn first." >&2
+    exit 3
 fi
 
-run_or_report "audit clear" node "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-write-audit" \
-    --clear-audit-phase --session-id "$SESSION_ID"
-
-exit 0
+exec bash "$SCRIPTS_DIR/settle-alert-phase.sh" "$@"

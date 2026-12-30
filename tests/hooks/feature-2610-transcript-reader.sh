@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/feature-2610-transcript-reader.sh
-# Tests: hooks/lib/transcript-reader.js, hooks/stop-confirm-plan-guard.js, hooks/stop-final-report-guard.js, hooks/supervisor-guard/detect.js, hooks/stop-enforce-worktree-on-warn.js, hooks/stop-exit-worktree-warn.js
+# Tests: hooks/lib/transcript-reader.js, hooks/stop-confirm-plan-guard.js, hooks/supervisor-guard/detect.js, hooks/stop-enforce-worktree-on-warn.js, hooks/stop-exit-worktree-warn.js
 # Tags: transcript-reader, stop-hook, late-flush, fail-open, regression-2610, plan-link, final-report, TL2, scope:issue-specific
 # #2610: a Stop hook can start before the turn's final assistant line is flushed to the transcript.
 # The shared reader waits (50ms steps, 500ms cap) until the last text block matches
@@ -28,9 +28,8 @@ printf 'PLAN_LANG=english\nPLAN_SYNC_REMOTE_URL=\n' > "$AGENTS_MAIN_ROOT/.env"
 cd "$TR_TMP" || exit 1
 
 SUB_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/feature-2610-transcript-reader"
-export TR_LIB TR_TDIR TR_SCHEMA_LIB
+export TR_LIB TR_TDIR
 TR_LIB="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/lib/transcript-reader.js")"
-TR_SCHEMA_LIB="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/lib/final-report-schema.js")"
 TR_TDIR="$(np "$TR_TMP/cases")"
 L2_PREFIX='[confirm-plan] Layer 2/follow-up:'
 
@@ -102,20 +101,7 @@ tr_stop stop-confirm-plan-guard.js "$d"
 tr_expect "L2-3 final text never lands (undecidable) — allow" allow
 case_end
 
-# ══ Sibling 2: final-report guard ═════════════════════════════════════════════
-case_begin "final-report-reads-final-text" "hooks/stop-final-report-guard.js"
-SID_FR="2610aaaa-1111-4222-8333-000000000003"
-ENV_FILE="$(run_with_timeout 30 node -e 'process.stdout.write(require(process.argv[1]).controlPath(process.argv[2], "final-report-env.json", { forWrite: true }))' \
-  "$(np "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state/state-io/control-dir.js")" "$SID_FR" 2>/dev/null)"
-if [ -n "$ENV_FILE" ]; then printf '{}\n' > "$ENV_FILE"; pass "FR env file written"; else fail "FR env file written" "controlPath gave nothing"; fi
-d="$(tr_scene fr-present "$SID_FR")" || fail "scene fr-present"
-tr_stop stop-final-report-guard.js "$d"
-tr_expect "FR-1 full report in the flushed final text — allow" allow
-d="$(tr_scene fr-absent "$SID_FR")" || fail "scene fr-absent"
-tr_stop stop-final-report-guard.js "$d"
-tr_expect "FR-2 no report heading — block" block "[final-report]"
-case_end
-
+# Sibling 2, the verbatim-display guard, is covered in feature-3382-display-guard.js.
 # ══ Sibling 3: supervisor detectors ═══════════════════════════════════════════
 case_begin "supervisor-detectors-regression" "hooks/supervisor-guard/detect.js"
 tr_report "$(DETECT_LIB="$(np "$SCRIPT_CHECKOUT_ROOT/hooks/supervisor-guard/detect.js")" \

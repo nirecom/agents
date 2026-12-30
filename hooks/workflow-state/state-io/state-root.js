@@ -62,7 +62,7 @@ function getSessionStateDir(sid, opts) {
   if (pin) return pin;
   const newRoot = getStateRoot(opts);
   // --- BEGIN temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration added 2026-10-04 ---
-  // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete skills/session-close SC-9; review by 2027-01-04
+  // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete the relocate call in bin/session-close-complete.js; review by 2027-01-04
   const legacy = require("../../lib/temporary-migrations/state-dir-relocation/legacy");
   const home = homeOf(opts);
   const key = `${newRoot}\0${sid}`;
@@ -81,7 +81,7 @@ function listStateRoots(opts) {
   if (pin) return [pin];
   const roots = [getStateRoot(opts)];
   // --- BEGIN temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration added 2026-10-04 ---
-  // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete skills/session-close SC-9; review by 2027-01-04
+  // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete the relocate call in bin/session-close-complete.js; review by 2027-01-04
   // Listed whether or not it exists: a root created after this call (a legacy writer
   // racing a guard) must still be covered. Every caller reads an absent legacy root as empty.
   const legacyRoot = require("../../lib/temporary-migrations/state-dir-relocation/legacy").LEGACY_ROOT(homeOf(opts));

@@ -60,7 +60,7 @@ const SEED = {
   blocked: (sc, sid) => F.markSteps(sc, sid, [["workflow_init", "complete"]]),
   abort: (sc, sid) => { F.seedStarted(sc, sid); F.markSteps(sc, sid, [["branching_complete", "complete"]]); },
   invoke: (sc, sid) => F.seedStarted(sc, sid),
-  delegatedReason: (sc, sid) => {
+  closingGate: (sc, sid) => {
     F.seedStarted(sc, sid);
     F.markSteps(sc, sid, LATER.filter((s) => s !== "pre_final_report_gate" && s !== "final_report").map((s) => [s, "skipped"]));
   },
@@ -129,12 +129,12 @@ function cat(keys) {
   return (keys.includes(Q) ? "Q" : "") + (keys.some((k) => C.includes(k)) ? "C" : "");
 }
 const OUT_ASK_Q = ["user-dialog-turn", "jev-wait-on-invoke"];
-const OUT_NO_Q = ["delegated-reason", "awaiting-plan-approval", "human-web-merge-wait", "workflow-aborted-reason"];
-// #2935 S8 pending-presentation: the confirm guard's continue outranks C4 and Jev, so no question either.
-const SESSION_NO = ["workflow-off", "next-step-paused", "pre-workflow-init", "workflow-aborted", "pm-session", "pending-presentation"];
+const OUT_NO_Q = ["awaiting-plan-approval", "human-web-merge-wait", "workflow-aborted-reason"];
+// #2935 S8 pending-presentation, #3382 pending-verbatim-display: that guard's continue outranks C4 and Jev, so no question either.
+const SESSION_NO = ["workflow-off", "next-step-paused", "pre-workflow-init", "workflow-aborted", "pm-session", "pending-presentation", "pending-verbatim-display"];
 const r = (act, outputExemption = null) => ({ sessionExemption: null, action: act, outputExemption });
 const TABLE = [
-  ...["workflow-off", "next-step-paused", "workflow-aborted", "pm-session", "pending-presentation"].map((e) => [{ sessionExemption: e, inFlightStep: null }, ""]),
+  ...["workflow-off", "next-step-paused", "workflow-aborted", "pm-session", "pending-presentation", "pending-verbatim-display"].map((e) => [{ sessionExemption: e, inFlightStep: null }, ""]),
   [{ sessionExemption: "step-in-flight", inFlightStep: "write_code" }, "QC"],
   ...DELEGATED.map((st) => [{ sessionExemption: "step-in-flight", inFlightStep: st }, ""]),
   ...OUT_ASK_Q.map((e) => [r("invoke", e), "Q"]),
@@ -248,7 +248,7 @@ for (const [name, seed, extra, prep] of [
   ["awaiting-plan-approval", "invoke", fake("ACTION=invoke\\nNEXT_SKILL=make-outline-plan\\nREASON='awaiting-plan-approval: make_outline_plan'\\n")],
   ["human-web-merge-wait", "invoke", fake("ACTION=invoke\\nNEXT_SKILL=merge-to-main\\nWAIT=human-web-merge\\n")],
   ["workflow-aborted-reason", "invoke", fake("ACTION=invoke\\nREASON='workflow-aborted: test'\\n")],
-  ["delegated-reason", "delegatedReason", {}, (s) => assert.strictEqual(F.nextStep(s.sc, null, s.sid, [], { JEV: "off" }).kv("REASON"), "'pre_final_report_gate'", "premise")],
+  ["closing gate (C4 decides alone, #3382)", "closingGate", {}, (s) => assert.strictEqual(F.nextStep(s.sc, null, s.sid, [], { JEV: "off" }).kv("REASON"), "'pre_final_report_gate'", "premise")],
 ]) {
   test(`legitimate wait ${name}: no query`, () => {
     const s = scene(seed);

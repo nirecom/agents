@@ -3,8 +3,8 @@
 // Tests: hooks/workflow-state/record-step-verdict/release-steps.js
 // Tags: TL2, release-phase, final-report, push-branch, merge-to-main, record-step-verdict, fail-closed, table-driven, scope:issue-specific, pwsh-not-required
 // checkReleaseCompletion(sid, step, status, gate, opts, resolveTrusted): null for anything that is not a
-// declared release completion; final_report is refused while the delivery is unsettled (#3143, the
-// cycle closes there; #3249 keeps reentry counts across it); a declared push/merge with no repository
+// declared release completion; pre_final_report_gate and final_report are refused by declaration (#3382:
+// only the closing CLI sets them, feature-3382-close-marks.js); a declared push/merge with no repository
 // to read evidence from is refused fail-closed, and the advance gate reads only resolveTrusted.
 // The forge/git evidence branches are tests/bin/feature-2527-release-phase/mark-step-evidence.sh's.
 
@@ -42,6 +42,8 @@ test("a non-complete status, a non-release step, or a non-declaring gate answers
     ["merge_to_main with no gate", "merge_to_main", "complete", undefined],
     ["final_report pending", "final_report", "pending", "sentinel"],
     ["final_report via an observed gate", "final_report", "complete", "observed"],
+    ["pre_final_report_gate pending", "pre_final_report_gate", "pending", "mark"],
+    ["pre_final_report_gate via an observed gate", "pre_final_report_gate", "complete", "observed"],
   ];
   for (const [label, step, status, gate] of ROWS) {
     assert.strictEqual(check(s, step, status, gate, { repoDir: null }, noTrusted), null, label);
@@ -50,23 +52,21 @@ test("a non-complete status, a non-release step, or a non-declaring gate answers
 });
 caseEnd();
 
-caseBegin("final-report-needs-settled-delivery", "hooks/workflow-state/record-step-verdict/release-steps.js");
-test("final_report declared before merge_to_main settles is refused on every gate; after it settles, null", () => {
+caseBegin("closing-marks-refused-by-declaration","hooks/workflow-state/record-step-verdict/release-steps.js");
+test("both closing marks are refused on every declaring gate, whether or not the delivery is settled", () => {
   const open = sid("open");
   F.seed(open, F.completeRange("workflow_init", "merge_to_main"));
-  for (const gate of ["sentinel", "advance", "mark"]) {
-    assertRefused(check(open, "final_report", "complete", gate, {}, noTrusted), "final_report",
-      /^merge_to_main is not settled, so the workflow is not finished$/, /\/session-close/, `open/${gate}`);
-  }
   const done = sid("done");
-  F.seed(done, F.completeRange("workflow_init", "final_report"));
-  for (const gate of ["sentinel", "advance", "mark"]) {
-    assert.strictEqual(check(done, "final_report", "complete", gate, {}, noTrusted), null, `done/${gate}`);
-  }
+  F.seed(done, F.completeRange("workflow_init", "pre_final_report_gate"));
   const reset = sid("reset");
   F.seed(reset, [...F.completeRange("workflow_init", "final_report"), F.st("merge_to_main", "pending")]);
-  assertRefused(check(reset, "final_report", "complete", "sentinel", {}, noTrusted), "final_report",
-    /^merge_to_main is not settled/, /\/session-close/, "merge_to_main back to pending");
+  for (const [name, s] of Object.entries({ open, done, reset })) {
+    for (const step of ["pre_final_report_gate", "final_report"]) {
+      for (const gate of ["sentinel", "advance", "mark"]) {
+        assertRefused(check(s, step, "complete", gate, {}, noTrusted), step, /./, /\/session-close/, `${name}/${step}/${gate}`);
+      }
+    }
+  }
 });
 caseEnd();
 
@@ -74,7 +74,7 @@ caseBegin("final-report-no-state-fails-closed", "hooks/workflow-state/record-ste
 test("final_report of a session with no state file is refused, never accepted", () => {
   const r = check(sid("nostate"), "final_report", "complete", "sentinel", {}, noTrusted);
   assert.ok(r && r.ok === false, `no state: refused: ${JSON.stringify(r)}`);
-  assert.match(r.detail, /is not settled/, r.detail);
+  assert.strictEqual(r.kind, "no-release-evidence", JSON.stringify(r));
 });
 caseEnd();
 

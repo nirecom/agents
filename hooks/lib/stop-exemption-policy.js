@@ -9,6 +9,13 @@
 const EXEMPTION_MATRIX = Object.freeze({
   "workflow-off":      { c4: true,  c2: false, nextStep: true,  promptNotify: false },
   "next-step-paused":  { c4: true,  c2: false, nextStep: true,  promptNotify: false },
+  // #2935 S8: a presentation awaits its sentinel (hooks/lib/stop-block-priority.js); the confirm
+  // guard's continue outranks C4 (and Jev under it) and supervisor-guard. nextStep/promptNotify:false
+  // — the recommendation and the notifier are unchanged; only the Stop blockers yield.
+  "pending-presentation": { c4: true, c2: true, nextStep: false, promptNotify: false },
+  // #3382: a registered body is unshown, or the procedure it interrupted waits to be resumed
+  // (hooks/lib/verbatim-display/owed.js). c2:false — supervisor-guard outranks the display guard.
+  "pending-verbatim-display": { c4: true, c2: false, nextStep: false, promptNotify: false },
   // nextStep:false — next-step's own ACTION=invoke workflow-init guidance is
   // correct pre-init; only the Stop hook's forced nudge is silenced.
   // promptNotify:true (#2169) — a session lacking /workflow-init is the
@@ -29,13 +36,6 @@ const EXEMPTION_MATRIX = Object.freeze({
   // nextStep:true — next-step answers the non-resumable paused REASON=pm-session, never invoke
   // workflow-init. promptNotify:false — the pre-workflow-init row already quiets the notifier.
   "pm-session": { c4: true, c2: false, nextStep: true, promptNotify: false },
-  // #2935 S8: a presentation awaits its sentinel (hooks/lib/stop-block-priority.js); the confirm
-  // guard's continue outranks C4 (and Jev under it) and supervisor-guard. nextStep/promptNotify:false
-  // — the recommendation and the notifier are unchanged; only the Stop blockers yield.
-  "pending-presentation": { c4: true, c2: true, nextStep: false, promptNotify: false },
-  // promptNotify:false — this primitive only exists once next-step has spoken;
-  // the UserPromptSubmit notifier never invokes next-step, so it can't occur.
-  "delegated-reason":  { c4: true,  c2: false, nextStep: false, promptNotify: false },
   // #2277/#2650: a plan presentation turn whose continuation emitted no CONFIRM echo, or a turn after
   // a Deny, rightly ends while next-step waits for the user's plan approval.
   "awaiting-plan-approval": { c4: true, c2: false, nextStep: false, promptNotify: false },

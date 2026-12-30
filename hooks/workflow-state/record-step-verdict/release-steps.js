@@ -6,6 +6,10 @@
 // checkReleaseCompletion → null (not a release completion) | { ok:false, ... }
 //   | { ok:true, settleKind, extraFields } — settleKind set only for merge_to_main.
 
+const { TWO_EXITS_TEXT, isWorkflowEnded } = require("../../lib/workflow-exits");
+
+const CLOSE_MARKS = ["pre_final_report_gate", "final_report"];
+const CLOSE_CLI = "session-close-complete.js";
 const RELEASE_STEPS = ["push_branch", "merge_to_main"];
 const RELEASE_GATES = ["sentinel", "advance", "mark"];
 
@@ -14,6 +18,16 @@ function refuse(step, why) {
     ok: false, code: 2, kind: "no-release-evidence", detail: why,
     message: `record-step-verdict: ${step} NOT recorded — ${why}. Run the step's skill ` +
       `(${step === "push_branch" ? "/commit-push" : step === "final_report" ? "/session-close" : "/merge-to-main"}) instead of declaring it complete.`,
+  };
+}
+
+// #3382: the two marks of the close are written only by its closing CLI (close-marks.js).
+function refuseCloseMark(sessionId, step) {
+  const why = `only bin/${CLOSE_CLI} records it, after the report was shown and the close is finished`;
+  return {
+    ok: false, code: 2, kind: "no-release-evidence", detail: why,
+    message: `record-step-verdict: ${step} NOT recorded — ${why}. Run /session-close; it ends with ` +
+      `node "$AGENTS_MAIN_ROOT/bin/${CLOSE_CLI}" --session ${sessionId}. ${TWO_EXITS_TEXT}`,
   };
 }
 
@@ -46,7 +60,7 @@ function unfinishedBeforeFinalReport(sessionId, opts) {
   const { stepNames, isStepRequired } = require("../step-table");
   const { resolveSessionProfile } = require("../session-profile");
   const profile = resolveSessionProfile(state, sessionId, { repoDir: (opts && opts.repoDir) || null });
-  const prior = stepNames().filter((s) => s !== "final_report" && isStepRequired(profile, s));
+  const prior = stepNames().filter((s) => !CLOSE_MARKS.includes(s) && isStepRequired(profile, s));
   const needed = prior.indexOf("merge_to_main") !== -1 ? ["merge_to_main"] : prior;
   const { isSettledStatus } = require("../state-io");
   return needed.find((s) => !isSettledStatus(steps[s] && steps[s].status)) || null;
@@ -54,6 +68,8 @@ function unfinishedBeforeFinalReport(sessionId, opts) {
 
 // resolveTrusted: the advance gate's H2 repo resolver (never opts.repoDir there).
 function checkReleaseCompletion(sessionId, step, status, gate, opts, resolveTrusted) {
+  if (CLOSE_MARKS.includes(step) && ["complete", "skipped"].includes(status) && RELEASE_GATES.includes(gate) &&
+      !isWorkflowEnded(sessionId)) return refuseCloseMark(sessionId, step);
   // #3143: final_report closes the cycle (the next cycle_boundary opens a fresh round range;
   // reentry counts never restart, #3249), so it can never be declared mid-workflow.
   if (step === "final_report" && status === "complete" && RELEASE_GATES.indexOf(gate) !== -1) {
@@ -91,4 +107,4 @@ function checkReleaseCompletion(sessionId, step, status, gate, opts, resolveTrus
   return { ok: true, extraFields: {}, settleKind: bootstrap ? "post-push" : deliveryKindFor(path) };
 }
 
-module.exports = { checkReleaseCompletion, RELEASE_STEPS };
+module.exports = { checkReleaseCompletion, unfinishedBeforeFinalReport, RELEASE_STEPS, CLOSE_MARKS, CLOSE_CLI };

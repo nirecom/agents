@@ -18,6 +18,7 @@ const CONTROL_FILES = [
   "issue-close-outcome.json",
   /^finalize-state-.+\.json$/,
   /^finalize-binding-.+\.json$/,
+  /^verbatim-display-.+\.json$/,
 ];
 
 const STATE_FIELD_CLEARERS = {

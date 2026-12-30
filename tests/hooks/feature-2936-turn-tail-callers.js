@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2936-turn-tail-callers.js
-// Tests: hooks/stop-final-report-guard.js, hooks/lib/user-dialog-turn.js, hooks/lib/jev/conversation-point.js, hooks/stop-sentinel-unapplied-notice.js, hooks/supervisor-guard/detect.js, hooks/stop-confirm-plan-guard.js
+// Tests: hooks/stop-verbatim-display-guard.js, hooks/lib/user-dialog-turn.js, hooks/lib/jev/conversation-point.js, hooks/stop-sentinel-unapplied-notice.js, hooks/supervisor-guard/detect.js, hooks/stop-confirm-plan-guard.js
 // Tags: TL2, hooks, transcript-reader, stop-guard, final-report, user-dialog-turn, jev, conversation-point, sentinel, supervisor-guard, regression, mock-server, scope:issue-specific
 // TL3 gap: a real multi-MB session transcript written by the host while the hooks read it.
 // #2936 S10: readTurnTail now reads a bounded tail. Each of its six callers, given a transcript whose
 // history is past the first window (256 KiB), still gets what a whole-file read gave it: the boundary
-// each one needs (a turn, the final-report heading, the opening prompt, an iso point) is still read.
+// each one needs (a turn, a registered body, the opening prompt, an iso point) is still read.
 "use strict";
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
@@ -28,7 +28,7 @@ process.chdir(SCRATCH);
 const H = require("./feature-2936-turn-tail-read/fixture");
 const X = require("../lib/approval-scene-fixture");
 const AJ = require("../lib/approval-scene-judge");
-const G = require("../lib/final-report-guard-fixture");
+const V = require("../lib/verbatim-display-fixture");
 const J = require("./feature-2461-jev/fixture");
 const mock = J.startMock(path.join(SCRATCH, "mock"));
 afterAll(() => {
@@ -50,26 +50,29 @@ const lib = (rel) => require(path.join(H.ROOT, rel));
 // Every fixture below puts its boundary entry at least OLD (> W0) bytes before the end.
 const deep = (file) => assert.ok(OLD > H.W0 && fs.statSync(file).size > OLD, `fixture: ${file} is past the first window`);
 
-caseBegin("final-report-heading-in-an-old-turn-is-still-found", "hooks/stop-final-report-guard.js");
-test("a Final Report heading in a turn before the first window passes the guard", () => {
-  const sid = "f2936-fr-old";
-  G.writeEnv(sid);
-  const file = H.write(SCRATCH, [
-    ...H.history(64 * 1024), U("close the session", "u-close"), A("a-report", T(G.reportText(sid))),
-    ...H.history(OLD), U("anything else?", "u-last"), A("a-last", T("Nothing else.")),
+caseBegin("registered-body-in-an-old-turn-is-still-found", "hooks/stop-verbatim-display-guard.js");
+const BODY = "## Final Report\n\n### Merged PR\n- PR #12: Fix the closing report";
+// The registration of placeNote lies between the two stamps.
+const beforeIt = (entries) => entries.map((e) => ({ ...e, timestamp: V.agoIso(2 * V.HOUR) }));
+const afterIt = (entries) => entries.map((e) => ({ ...e, timestamp: V.agoIso(V.HOUR / 2) }));
+function displayGuard(sid, entries) {
+  V.placeNote(sid, BODY);
+  const file = H.write(SCRATCH, entries);
+  deep(file);
+  return V.stop(sid, V.DISPLAY, { input: { transcript_path: file } });
+}
+test("a registered body shown in a turn before the first window passes the guard", () => {
+  const r = displayGuard("f2936-vd-old", [
+    ...beforeIt(H.history(64 * 1024)), ...afterIt([U("close the session", "u-close"), A("a-report", T(BODY)),
+      ...H.history(OLD), U("anything else?", "u-last"), A("a-last", T("Nothing else."))]),
   ]);
-  deep(file);
-  const r = G.runGuard(sid, file, SCRATCH);
-  assert.equal(r.rc, 0, `the heading is found, no block: ${r.out.slice(0, 300)} ${r.err.slice(0, 300)}`);
+  assert.equal(r.block, false, `the body is found, no block: ${r.out.slice(0, 300)} ${r.err.slice(0, 300)}`);
 });
-test("no Final Report heading anywhere still blocks", () => {
-  const sid = "f2936-fr-none";
-  G.writeEnv(sid);
-  const file = H.write(SCRATCH, [...H.history(OLD), U("close the session", "u-close"), A("a-last", T("Session closed."))]);
-  deep(file);
-  const r = G.runGuard(sid, file, SCRATCH);
-  assert.equal(r.rc, 2, `stdout: ${r.out.slice(0, 300)}`);
-  assert.equal(r.decision, "block");
+test("a registered body shown nowhere since its registration still blocks", () => {
+  const r = displayGuard("f2936-vd-none", [
+    ...beforeIt(H.history(64 * 1024)), ...afterIt([...H.history(OLD), U("close the session", "u-close"), A("a-last", T("Session closed."))]),
+  ]);
+  assert.equal(r.block, true, `stdout: ${r.out.slice(0, 300)}`);
 });
 caseEnd();
 

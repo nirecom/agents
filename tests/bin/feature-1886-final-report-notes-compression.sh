@@ -15,17 +15,12 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 node_path() {
     if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi
 }
-SCRIPT_CHECKOUT_ROOT_NODE="$(node_path "$SCRIPT_CHECKOUT_ROOT")"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/rendered-body.sh"
 
 RENDER_JS="${SCRIPT_CHECKOUT_ROOT}/bin/render-final-report.js"
 NOTES_JS="${SCRIPT_CHECKOUT_ROOT}/bin/render-final-report/notes.js"
 LOCAL_APPEND_JS="${SCRIPT_CHECKOUT_ROOT}/bin/worktree-notes-append.js"
-RWT="${SCRIPT_CHECKOUT_ROOT}/bin/run-with-timeout.sh"
-
-PASS=0
-FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
 
 # ---- fixture isolation (rules/test/fixture-isolation.md) --------------------
 unset AGENTS_MAIN_ROOT
@@ -43,12 +38,6 @@ mkdir -p "${TMPD}/workflow-state" "${TMPD}/plans" "${TMPD}/proj" "${TMPD}/neutra
 git -C "${TMPD}/proj" init -q 2>/dev/null
 git -C "${TMPD}/proj" config core.hooksPath /dev/null 2>/dev/null
 export CLAUDE_PROJECT_DIR="${TMPD_NODE}/proj"
-
-SID="f1886-session"
-OUTCOME_JSON="${TMPD}/${SID}-issue-close-outcome.json"
-INTENT_MD="${TMPD}/${SID}-intent.md"
-printf '{"issues":[]}\n' > "$OUTCOME_JSON"
-printf '# Intent\n\n## Issues\n- #1886: compress Final Report notes\n' > "$INTENT_MD"
 
 # 300 ASCII chars, well past TITLE_MAX_CHARS (120).
 LONG="$(printf 'ABCDEFGHIJ%.0s' $(seq 1 30))"
@@ -95,11 +84,21 @@ write_env() { # write_env <env-path> <notes-path-or-empty>
 EOF
 }
 
-# Run the real CLI from a neutral CWD so hooks/libs cannot resolve the real repo.
-render() { # render <env-path>
-    local cd_="${TMPD}/workflow-state/${SID}.control"; mkdir -p "$cd_"; cp "$OUTCOME_JSON" "${cd_}/issue-close-outcome.json"
-    (cp "$1" "${cd_}/final-report-env.json" && cp "$1" "${TMPD}/${SID}-final-report-env.json" && cd "${TMPD}/neutral" && "$RWT" 120 node "$RENDER_JS" "$SID" \
-        "$(node_path "${TMPD}/${SID}-final-report-env.json")" "$(node_path "$OUTCOME_JSON")" "$(node_path "$INTENT_MD")")
+sid_of() { echo "f1886-$(basename "$1" .json)"; }
+
+# Run the real CLI from a neutral CWD so hooks/libs cannot resolve the real repo; prints the report body.
+# The <sid>-<name> basenames outside the control dir are the legacy form the CLI still accepts.
+render() { # render <env-path>: each env file is its own session
+    local sid cd_ legacy_
+    sid="$(sid_of "$1")"
+    cd_="${TMPD}/workflow-state/${sid}.control"
+    legacy_="${TMPD}/${sid}"
+    mkdir -p "$cd_"
+    printf '{"issues":[]}\n' | tee "${cd_}/issue-close-outcome.json" > "${legacy_}-issue-close-outcome.json"
+    printf '# Intent\n\n## Issues\n- #1886: compress Final Report notes\n' > "${legacy_}-intent.md"
+    (cp "$1" "${cd_}/final-report-env.json" && cp "$1" "${legacy_}-final-report-env.json" && cd "${TMPD}/neutral" \
+        && rendered_body run_with_timeout 120 node "$RENDER_JS" "$sid" "$(node_path "${legacy_}-final-report-env.json")" \
+            "$(node_path "${legacy_}-issue-close-outcome.json")" "$(node_path "${legacy_}-intent.md")")
 }
 
 # Lines between "### <name>" and the next "### " heading, blanks dropped.
@@ -184,7 +183,7 @@ test_bounds_identical_shape() {
     local a b
     a="$(block_of "$(render "${TMPD}/env-30.json" 2>/dev/null)" "### Bugs Found" | grep -c .)"
     b="$(block_of "$(render "${TMPD}/env-300.json" 2>/dev/null)" "### Bugs Found" | grep -c .)"
-    if [ -n "$a" ] && [ "$a" = "$b" ]; then
+    if [ "$a" -gt 0 ] && [ "$a" = "$b" ]; then
         pass "bounds_identical_shape: 30-entry and 300-entry blocks both ${a} lines"
     else
         fail "bounds_identical_shape: 30-entry=${a} lines, 300-entry=${b} lines (want equal)"
@@ -223,7 +222,7 @@ test_high_kept_verbatim() {
 
 # assert_fail_open <label> <notes-path-value>
 assert_fail_open() {
-    local label="$1" np="$2" envp="${TMPD}/env-open.json"
+    local label="$1" np="$2" envp="${TMPD}/env-$1.json"
     write_env "$envp" "$np"
     local out rc problems="" h
     out="$(render "$envp" 2>/dev/null)"; rc=$?
@@ -245,49 +244,38 @@ test_fail_open_missing_file() {
 }
 
 # ============================================================================
-# D. Stop-guard contract replayed on CLI output
+# D. The whole report around compressed notes
 # ============================================================================
 
 test_thirteen_headings_survive() {
-    local out headings missing="" h
-    out="$(render "${TMPD}/env-high.json" 2>/dev/null)"
-    headings="$("$RWT" 120 node -e "
-        const s=require('${SCRIPT_CHECKOUT_ROOT_NODE}/hooks/lib/final-report-schema');
-        process.stdout.write(s.getSectionHeadings('${SID}').join('\n'));
-    " 2>/dev/null)"
-    if [ -z "$headings" ]; then
-        fail "thirteen_headings_survive: could not load schema headings"
-        return
-    fi
-    while IFS= read -r h; do
-        [ -z "$h" ] && continue
-        printf '%s' "$out" | grep -qF "$h" || missing="${missing}${h} "
-    done <<< "$headings"
+    local envp="${TMPD}/env-high.json" out missing
+    out="$(render "$envp" 2>/dev/null)"
+    missing="$(missing_headings "$(sid_of "$envp")" "$out" | tr '\n' ' ')"
     if [ -z "$missing" ]; then
-        pass "thirteen_headings_survive: every schema heading present after compression"
+        pass "thirteen_headings_survive: every heading present after compression"
     else
         fail "thirteen_headings_survive: missing: ${missing}"
     fi
 }
 
-# A finding body may legitimately mention <BUGS_FOUND>; unsanitized it matches
-# the guard's tokenRegex and the session can never be closed.
-test_no_token_leak() {
+# A finding body may legitimately mention <BUGS_FOUND>: only the template's own placeholders are
+# filled, so the text reaches the report as written (#3382).
+test_token_in_a_note_stays_literal() {
     local notes="${TMPD}/notes-token.md" envp="${TMPD}/env-token.json"
     {
         printf '# Worktree Notes\n\n## BugsFound\n'
-        printf -- '- guard blocks on <BUGS_FOUND> and <PR_NUMBER> tokens <!-- severity: high -->\n'
+        printf -- '- high mentions <BUGS_FOUND> and <PR_NUMBER> tokens <!-- severity: high -->\n'
         printf -- '- untagged mentions <NEXT_TASKS> too\n'
         printf '\n## RelatedTasks\n- (none)\n\n## NextTasks\n- (none)\n'
     } > "$notes"
     write_env "$envp" "$(node_path "$notes")"
     local out toks
-    out="$(render "$envp" 2>/dev/null)" || { fail "no_token_leak: render failed"; return; }
-    toks="$(printf '%s' "$out" | grep -oE '<[A-Z][A-Z0-9_]+>' | sort -u | tr '\n' ' ')"
-    if [ -z "$toks" ]; then
-        pass "no_token_leak: no <TOKEN> survives, incl. tokens written inside notes bodies"
+    out="$(render "$envp" 2>/dev/null)" || { fail "token_in_a_note: render failed"; return; }
+    toks="$(printf '%s' "$out" | grep -oE '<[A-Z][A-Z0-9_]+>' | tr '\n' ' ')"
+    if [ "$toks" = "<BUGS_FOUND> <PR_NUMBER> <NEXT_TASKS> " ]; then
+        pass "token_in_a_note: the three tokens of the notes appear once each as written, no other <TOKEN> is left"
     else
-        fail "no_token_leak: guard-matching tokens in stdout: ${toks}"
+        fail "token_in_a_note: tokens in the report: [${toks}]"
     fi
 }
 
@@ -318,20 +306,36 @@ test_notes_module_exists() {
 test_append_cli_size() { assert_max_lines "append_cli_size" "$LOCAL_APPEND_JS" 300; }
 
 # ============================================================================
-run_all() {
-    test_notes_module_exists
-    test_bounds_30
-    test_bounds_300
-    test_bounds_identical_shape
-    test_high_kept_verbatim
-    test_fail_open_unset
-    test_fail_open_missing_file
-    test_thirteen_headings_survive
-    test_no_token_leak
-    test_append_cli_size
-}
-
-run_all
+case_begin "notes-module-exists" "bin/render-final-report/notes.js"
+test_notes_module_exists
+case_end
+case_begin "bounds-30" "bin/render-final-report/notes.js"
+test_bounds_30
+case_end
+case_begin "bounds-300" "bin/render-final-report/notes.js"
+test_bounds_300
+case_end
+case_begin "bounds-identical-shape" "bin/render-final-report/notes.js"
+test_bounds_identical_shape
+case_end
+case_begin "high-kept-verbatim" "bin/render-final-report/notes.js"
+test_high_kept_verbatim
+case_end
+case_begin "fail-open-unset" "bin/render-final-report.js"
+test_fail_open_unset
+case_end
+case_begin "fail-open-missing-file" "bin/render-final-report.js"
+test_fail_open_missing_file
+case_end
+case_begin "thirteen-headings-survive" "bin/render-final-report.js"
+test_thirteen_headings_survive
+case_end
+case_begin "token-in-a-note-stays-literal" "bin/render-final-report.js"
+test_token_in_a_note_stays_literal
+case_end
+case_begin "append-cli-size" "bin/render-final-report/notes.js"
+test_append_cli_size
+case_end
 echo "----"
 echo "PASS=${PASS} FAIL=${FAIL}"
 [ "$FAIL" -eq 0 ]

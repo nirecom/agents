@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # tests/bin/unit-render-final-report-notes.sh
-# Tests: bin/render-final-report/notes.js, hooks/stop-final-report-guard.js
+# Tests: bin/render-final-report/notes.js
 # Tags: final-report, worktree-notes, compression, severity, table-driven, TL1, scope:common
 # notes.js decides how much of WORKTREE_NOTES.md reaches the Final Report (#1886): under-compression
 # dumps everything (CPR-UO); over-compression drops a severity:high entry's evidence. Entry lines are
 # pinned exactly, with the `[issue-TBD] ` / `#N ` head (#2904); the backup pointer is pinned by count only.
-# sanitizeTokens keeps `<TOKEN>` bodies from tripping stop-final-report-guard.js; drift asserted below.
+# A `<TOKEN>` written in a note comes out as written (#3382): the schema fills only its own template.
 # TL1: the module is pure (no fs / no child_process), required in-process by node.
 
 set -u
@@ -13,7 +13,6 @@ set -u
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 MOD_JS="$SCRIPT_CHECKOUT_ROOT/bin/render-final-report/notes.js"
-GUARD_JS="$SCRIPT_CHECKOUT_ROOT/hooks/stop-final-report-guard.js"
 
 PASS=0
 FAIL=0
@@ -29,7 +28,6 @@ cat > "$TMPD/run-cases.js" <<'JS'
 const mod = require(process.argv[2]);
 const {
   compressNotesSections,
-  sanitizeTokens,
   titleLine,
   TITLE_MAX_CHARS,
   COMPRESSED_LIST_MAX,
@@ -115,15 +113,11 @@ const CASES = {
 
   "backup-path-missing": () => { const o = bugs("- a\nprose", {}); return `${view(o)}:${o.split("\n").filter(isPtr).every((l) => l.includes("full text: (none)"))}`; },
 
-  // --- token sanitization (Stop-hook survival) ---------------------------
-  "sanitize-high": () => bugs("- boom <BUGS_FOUND> here <!-- severity: high -->"),
-  "sanitize-compressed": () => {
-    const out = bugs("- x <PR_NUMBER> y");
-    return `${/<[A-Z][A-Z0-9_]+>/.test(out)}:${out.split("\n")[0]}`;
-  },
-  "sanitize-sub-heading": () => { const o = bugs("### Repro <BUGS_FOUND>"); return `${/<[A-Z][A-Z0-9_]+>/.test(o)}:${view(o)}`; },
-  // Both ends escaped, and no over-escaping of non-token angle brackets.
-  "sanitize-tokens-direct": () => sanitizeTokens("<Foo> <AB> <A> <A_B1>"),
+  // --- a `<TOKEN>` in a note is text, not a placeholder ------------------
+  "token-literal-high": () => bugs("- boom <BUGS_FOUND> here <!-- severity: high -->"),
+  "token-literal-high-continuation": () => bugs("- boom <!-- severity: high -->\n  see <PR_NUMBER>"),
+  "token-literal-compressed": () => bugs("- x <PR_NUMBER> <Foo> y"),
+  "token-literal-sub-heading": () => { const o = bugs("### Repro <BUGS_FOUND>"); return `${o.includes("Repro <BUGS_FOUND>")}:${view(o)}`; },
 
   // --- shape / cross-section --------------------------------------------
   "section-keys": () =>
@@ -198,10 +192,10 @@ stray-lines|- [issue-TBD] e1#ptr=1
 sub-heading-truncation|#ptr=1
 sub-heading-after-entry|- [issue-TBD] e1#ptr=1
 backup-path-missing|- [issue-TBD] a#ptr=1:true
-sanitize-high|- [issue-TBD] boom &lt;BUGS_FOUND&gt; here
-sanitize-compressed|false:- [issue-TBD] x &lt;PR_NUMBER&gt; y
-sanitize-sub-heading|false:#ptr=1
-sanitize-tokens-direct|<Foo> &lt;AB&gt; <A> &lt;A_B1&gt;
+token-literal-high|- [issue-TBD] boom <BUGS_FOUND> here
+token-literal-high-continuation|- [issue-TBD] boom~  see <PR_NUMBER>
+token-literal-compressed|- [issue-TBD] x <PR_NUMBER> <Foo> y
+token-literal-sub-heading|true:#ptr=1
 section-keys|BugsFound,NextTasks,RelatedTasks
 other-sections-compressed|2:1
 crlf-equals-lf|true
@@ -250,48 +244,9 @@ test_critical_path_purity() {
     fi
 }
 
-# SSOT drift detector (N4). hooks/stop-final-report-guard.js owns the token
-# pattern; the module's inline literal is a subordinate copy. If the guard's
-# pattern widens and this copy does not, a Final Report containing the newly
-# matched token blocks the session; if it narrows, we over-escape. Neither is
-# visible at runtime, so compare the two source literals directly. The only
-# permitted difference is the module's capture parentheses.
-test_guard_pattern_no_drift() {
-    if [ ! -f "$MOD_JS" ] || [ ! -f "$GUARD_JS" ]; then
-        fail "guard-pattern-no-drift: source missing" "mod=$MOD_JS guard=$GUARD_JS"
-        return
-    fi
-    local guard_lines guard_count guard_pat mod_lines mod_count mod_pat guard_norm mod_norm
-    guard_lines="$(grep -E 'const tokenRegex = /' "$GUARD_JS" || true)"
-    guard_count="$(printf '%s' "$guard_lines" | grep -c . || true)"
-    if [ "$guard_count" != "1" ]; then
-        fail "guard-pattern-no-drift: expected exactly 1 tokenRegex definition in guard" "count=$guard_count lines=$guard_lines"
-        return
-    fi
-    guard_pat="$(printf '%s' "$guard_lines" | sed -E 's#^.*const tokenRegex = /(.*)/g;.*$#\1#')"
-
-    mod_lines="$(grep -oE '/<[^/]*>/g' "$MOD_JS" || true)"
-    mod_count="$(printf '%s' "$mod_lines" | grep -c . || true)"
-    if [ "$mod_count" != "1" ]; then
-        fail "guard-pattern-no-drift: expected exactly 1 token pattern literal in the module" "count=$mod_count lines=$mod_lines"
-        return
-    fi
-    mod_pat="$(printf '%s' "$mod_lines" | sed -E 's#^/(.*)/g$#\1#')"
-
-    guard_norm="$(printf '%s' "$guard_pat" | tr -d '()')"
-    mod_norm="$(printf '%s' "$mod_pat" | tr -d '()')"
-
-    if [ "$guard_norm" = "$mod_norm" ] && [ "$guard_norm" = '<[A-Z][A-Z0-9_]+>' ]; then
-        pass "guard-pattern-no-drift: module literal matches guard tokenRegex ($guard_norm)"
-    else
-        fail "guard-pattern-no-drift: token pattern drifted between guard and module" "guard=[$guard_pat] module=[$mod_pat]"
-    fi
-}
-
 check_table
 test_no_named_regex_constants
 test_critical_path_purity
-test_guard_pattern_no_drift
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"

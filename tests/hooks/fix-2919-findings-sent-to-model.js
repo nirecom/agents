@@ -15,6 +15,7 @@ const { spawnSync } = require("node:child_process");
 const { after, test } = require("node:test");
 
 const restoreIsolation = isolate();
+const { FINDINGS, placeShown } = require("../lib/verbatim-display-fixture");
 const ROOT = path.resolve(__dirname, "..", "..");
 const HOOK = path.join(ROOT, "hooks", "stop-l2-findings-display.js");
 const RENDER = path.join(ROOT, "bin", "session-close-render-sc7.js");
@@ -74,9 +75,12 @@ caseBegin("sc7-still-renders-after-the-stop-hook-ran", "bin/session-close-render
 test("sc7-still-renders-after-the-stop-hook-ran", () => {
   const sid = seedDone("n2");
   assert.strictEqual(stop(sid).code, 0);
+  process.env.CONV_LANG = "english";
   const r = run(RENDER, ["--session", sid]);
+  delete process.env.CONV_LANG;
   assert.strictEqual(r.code, 0, r.err);
-  assert.ok(r.out.trim() !== "", `SC-7 must render the findings for the user after the Stop hook: ${JSON.stringify(alertOf(sid))}`);
+  assert.ok(r.out.startsWith("RESULT=BODY"), `not a rendered body: ${r.out.slice(0, 120)}`);
+  assert.ok(r.out.includes(FINDING.detail), `SC-7 must render the findings for the user after the Stop hook: ${JSON.stringify(alertOf(sid))}`);
 });
 caseEnd();
 
@@ -103,6 +107,7 @@ caseEnd();
 caseBegin("both-markers-keep-their-first-value", "hooks/lib/supervisor-state-writer/alert.js");
 test("both-markers-keep-their-first-value", () => {
   const sid = seedDone("e1");
+  placeShown(sid, FINDINGS, "fix-2919 body"); // the CLI marks only a body the user has seen (#3382)
   const mark = () => run(ALERT_CLI, ["--session-id", sid, "--mark-findings-surfaced"]);
   assert.strictEqual(mark().code, 0);
   const first = alertOf(sid).findings_surfaced_at;

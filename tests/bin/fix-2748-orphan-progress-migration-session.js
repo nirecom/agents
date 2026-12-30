@@ -143,18 +143,22 @@ test("temporary-migration-markers-in-cli", () => noNewFailures(failureCount, () 
 }));
 caseEnd();
 
-caseBegin("session-close-skill-wires-sc10", "skills/session-close/SKILL.md");
-test("session-close-skill-wires-sc10", () => noNewFailures(failureCount, () => {
-  const lines = String(read(path.join(F.ROOT, "skills/session-close/SKILL.md"))).split(/\r?\n/);
-  const isHeading = (l) => /^#{1,6} /.test(l);
-  const sc9 = lines.findIndex((l) => isHeading(l) && /\bSC-9\b/.test(l));
-  const sc10 = lines.findIndex((l) => isHeading(l) && /\bSC-10\b/.test(l) && l.includes("(temporary, #2748)"));
-  const next = lines.findIndex((l, i) => i > sc10 && isHeading(l));
-  const body = sc10 < 0 ? [] : lines.slice(sc10 + 1, next < 0 ? lines.length : next);
-  check("M23: SKILL.md has an SC-10 heading marked (temporary, #2748)", () => (sc10 >= 0 ? undefined : "SC-10 heading missing"));
-  check("M23: the SC-10 section runs the session-close script with \"<session-id>\"", () => (body.some((l) => l.includes(SCRIPT_REL) && l.includes("\"<session-id>\""))
-    ? undefined : `SC-10 body=${show(body)}`));
-  check("M23: the SC-10 heading comes after the SC-9 heading", () => (sc9 >= 0 && sc10 > sc9 ? undefined : `sc9=${sc9} sc10=${sc10}`));
+// M23 (#3382): the closing CLI runs the re-migration script itself, with the session it closes.
+// WORKFLOW_OFF skips the CLI's own checks, so the case needs no transcript or report.
+caseBegin("session-close-cli-migrates-own-chain", "bin/migrate-orphan-progress-files");
+test("session-close-cli-migrates-own-chain", () => noNewFailures(failureCount, () => {
+  const { firstSid, downstreamSid, otherUntouched } = withOtherChain("m23", { settle: false });
+  fs.writeFileSync(path.join(process.env.WORKFLOW_STATE_DIR, `${downstreamSid}.workflow-off`), "off");
+  const home = path.join(SCRATCH, "m23-home");
+  fs.mkdirSync(home, { recursive: true });
+  const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home });
+  delete env.CLAUDE_CODE_SESSION_ID;
+  const r = spawnSync(process.execPath, [path.join(F.ROOT, "bin/session-close-complete.js"), "--session", downstreamSid], { cwd: SCRATCH, env, encoding: "utf8", timeout: 90000 });
+  check("M23: the closing CLI exits 0", () => (r.status === 0 ? undefined : why(r)));
+  check("M23: the closing session's own chain is migrated", () => (!fs.existsSync(progressOf(downstreamSid))
+    && pinnedSid(downstreamSid) === firstSid && (section(read(progressOf(firstSid)), "### User decisions") || []).includes("- downstream decision")
+    ? undefined : `${why(r)} orphan present=${fs.existsSync(progressOf(downstreamSid))}`));
+  check("M23: the other session chain is untouched", otherUntouched);
 }));
 caseEnd();
 

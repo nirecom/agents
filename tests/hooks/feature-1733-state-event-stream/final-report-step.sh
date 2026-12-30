@@ -66,33 +66,31 @@ assert_eq "F3/marker-regex-backtracking" \
     "dq=final_report/complete sq=final_report/complete gate=pre_final_report_gate/complete pending=final_report/pending" \
     "$NODE_OUT"
 
-echo "== F4: marking final_report complete appends one observed step_status event =="
+echo "== F4: a MARK_STEP sentinel appends one observed step_status event; final_report gets none by it (#3382) =="
 if run_case "F4/mark-appends-event"; then
     next_sid
     nodejs "$SID" "$PRE"'
 const mh = require("./hooks/workflow-mark/mark-step-handler");
 S.markStep(sid, "workflow_init", "complete");
 S.markStep(sid, "merge_to_main", "complete");
-// #3143: merge_to_main stands for the whole delivery, so a pending pre_final_report_gate does not block.
-const gate = (S.readState(sid).steps.pre_final_report_gate || {}).status;
-const before = rd().events.length;
-const msgs = [];
-mh.handle({
-  cmd: "echo \"<<WORKFLOW_MARK_STEP_final_report_complete>>\"",
-  sessionId: sid, pushMessage: (m) => msgs.push(m), pushUnapplied: (m) => msgs.push(m), signalFatal: () => {}, repoCwd: process.cwd(),
-});
-const ev = rd().events.filter((e) => e.kind === "step_status" && e.step === "final_report");
-console.log("gate_settled=" + S.isSettledStatus(gate) +
-            " appended=" + (rd().events.length - before) +
-            " status=" + (ev[0] && ev[0].status) +
-            " provenance=" + (ev[0] && ev[0].provenance) +
-            " rejected=" + msgs.some((m) => /NOT recorded/.test(m)));
+const send = (step) => {
+  const before = rd().events.length;
+  const msgs = [];
+  mh.handle({
+    cmd: "echo \"<<WORKFLOW_MARK_STEP_" + step + "_complete>>\"",
+    sessionId: sid, pushMessage: (m) => msgs.push(m), pushUnapplied: (m) => msgs.push(m), signalFatal: () => {}, repoCwd: process.cwd(),
+  });
+  const ev = rd().events.filter((e) => e.kind === "step_status" && e.step === step);
+  return step + "=" + (rd().events.length - before) + "/" + (ev[0] && ev[0].status) + "/" + (ev[0] && ev[0].provenance) +
+    "/rejected:" + msgs.some((m) => /NOT recorded/.test(m));
+};
+console.log(send("research") + " " + send("final_report"));
 '
     assert_eq "F4/mark-appends-event" \
-        "gate_settled=false appended=1 status=complete provenance=observed rejected=false" "$NODE_OUT"
+        "research=1/complete/observed/rejected:false final_report=0/undefined/undefined/rejected:true" "$NODE_OUT"
 fi
 
-echo "== F4b: #3143 final_report complete declared mid-workflow (merge_to_main unsettled) is refused =="
+echo "== F4b: #3143 #3382 both closing marks declared mid-workflow (merge_to_main unsettled) are refused =="
 if run_case "F4b/mid-workflow-refused"; then
     next_sid
     nodejs "$SID" "$PRE"'
@@ -103,23 +101,23 @@ const send = (step) => mh.handle({
   cmd: "echo \"<<WORKFLOW_MARK_STEP_" + step + "_complete>>\"",
   sessionId: sid, pushMessage: (m) => msgs.push(m), pushUnapplied: (m) => msgs.push(m), signalFatal: () => {}, repoCwd: process.cwd(),
 });
-// The gate step is itself freely declarable, so declaring it first must not open the door.
-send("pre_final_report_gate");
-send("final_report");
-const ev = rd().events.filter((e) => e.kind === "step_status" && e.step === "final_report");
-console.log("events=" + ev.length + " rejected=" + msgs.some((m) => /final_report NOT recorded/.test(m)));
+// Declaring the gate step first must not open the door.
+const MARKS = ["pre_final_report_gate", "final_report"];
+MARKS.forEach(send);
+const ev = rd().events.filter((e) => e.kind === "step_status" && MARKS.includes(e.step));
+console.log("events=" + ev.length + " rejected=" + MARKS.map((s) => msgs.some((m) => m.includes(" " + s + " NOT recorded"))));
 '
-    assert_eq "F4b/mid-workflow-refused" "events=0 rejected=true" "$NODE_OUT"
+    assert_eq "F4b/mid-workflow-refused" "events=0 rejected=true,true" "$NODE_OUT"
 fi
 
-echo "== F4c: #3143 wf-meta (no merge_to_main) needs every prior required step settled =="
+echo "== F4c: #3382 wf-meta final_report is refused even with every prior step settled (prior-step check: feature-3382-close-marks.js) =="
 if run_case "F4c/wf-meta-prior-steps"; then
     next_sid
     nodejs "$SID" "$PRE"'
 const { checkReleaseCompletion } = require("./hooks/workflow-state/record-step-verdict/release-steps");
 const judge = () => {
   const r = checkReleaseCompletion(sid, "final_report", "complete", "sentinel", { repoDir: process.cwd() }, () => process.cwd());
-  return r ? r.detail.split(" ")[0] : "accepted";
+  return r ? "refused:" + r.kind : "accepted";
 };
 S.markStep(sid, "workflow_init", "complete");
 require("./hooks/workflow-state/state-io/session-fields").setDeliverableType(sid, "wf-meta");
@@ -130,7 +128,7 @@ S.markStep(sid, "pre_final_report_gate", "complete");
 seen.push(judge());
 console.log(seen.join(" "));
 '
-    assert_eq "F4c/wf-meta-prior-steps" "pre_final_report_gate accepted" "$NODE_OUT"
+    assert_eq "F4c/wf-meta-prior-steps" "refused:no-release-evidence refused:no-release-evidence" "$NODE_OUT"
 fi
 
 echo "== F5: final_report is a non-gate step, so it cannot block a commit =="
@@ -212,29 +210,23 @@ in_glossary_repo(() => ["workflow_init", "branching_complete", "write_code", "ru
 console.log("SEEDED " + S.readState(sid).steps.final_report.status);
 '
 
-echo "== F8: the real next-step CLI still reports done — final_report is not a new blocking gate =="
-if run_case "F8/cli-done-not-blocked"; then
+echo "== F8: the real next-step CLI routes a session with only final_report open to /session-close (#3382) =="
+if run_case "F8/cli-half-closed-routes-to-session-close"; then
     next_sid
     SID_F8="$SID"
     nodejs "$SID_F8" "$PRE$SEED_DONE_JS"
     assert_eq "F8/seed" "SEEDED pending" "$NODE_OUT"
 
     run_next_step "$SID_F8"
-    # The whole point of a TERMINAL step: it exists for the interval calculation, and the
-    # advisory walk must skip over it. If it were walked like any other step, every
-    # session would end by being told to run a skill that does not exist, forever.
+    # The walk skips final_report itself (it has no skill), so the answer names the skill
+    # and the step that settle both closing marks.
     NS_ACTION="$(printf '%s' "$NS_OUT" | sed -n 's/^ACTION=//p' | head -1)"
     NS_REASON="$(printf '%s' "$NS_OUT" | sed -n "s/^REASON=//p" | head -1 | tr -d "'")"
     NS_SKILL="$(printf '%s' "$NS_OUT" | sed -n 's/^NEXT_SKILL=//p' | head -1)"
     assert_eq "F8/cli-exit-code" "0" "$NS_RC"
-    assert_eq "F8/cli-action" "done" "$NS_ACTION"
-    assert_eq "F8/cli-reason" "workflow-complete" "$NS_REASON"
-    assert_eq "F8/cli-no-skill-advised" "" "$NS_SKILL"
-    if printf '%s' "$NS_OUT" | grep -q "final_report"; then
-        fail "F8/cli-does-not-advise-final-report" "$NS_OUT"
-    else
-        pass "F8/cli-does-not-advise-final-report"
-    fi
+    assert_eq "F8/cli-action" "invoke" "$NS_ACTION"
+    assert_eq "F8/cli-reason" "pre_final_report_gate" "$NS_REASON"
+    assert_eq "F8/cli-skill" "session-close" "$NS_SKILL"
 fi
 
 echo "== F9: --list renders every VALID_STEPS row, with final_report as the terminal one =="
@@ -269,7 +261,7 @@ if run_case "F9/cli-list-terminal-row"; then
     fi
 fi
 
-echo "== F10: marking final_report complete does not change the CLI verdict =="
+echo "== F10: with final_report complete the CLI reports done =="
 if run_case "F10/cli-after-terminal-mark"; then
     next_sid
     SID_F10="$SID"
@@ -281,8 +273,8 @@ if run_case "F10/cli-after-terminal-mark"; then
     run_next_step "$SID_F10"
     NS_ACTION="$(printf '%s' "$NS_OUT" | sed -n 's/^ACTION=//p' | head -1)"
     NS_REASON="$(printf '%s' "$NS_OUT" | sed -n "s/^REASON=//p" | head -1 | tr -d "'")"
-    assert_eq "F10/cli-action-unchanged" "done" "$NS_ACTION"
-    assert_eq "F10/cli-reason-unchanged" "workflow-complete" "$NS_REASON"
+    assert_eq "F10/cli-action" "done" "$NS_ACTION"
+    assert_eq "F10/cli-reason" "workflow-complete" "$NS_REASON"
 
     run_next_step "$SID_F10" --list
     NS_LAST="$(printf '%s\n' "$NS_OUT" | grep -E '^\[[x*[:space:]!-]\] +[0-9]+  ' | tail -1)"

@@ -9,7 +9,7 @@
 // (#3013); COMPRESSED_LIST_MAX counts those output lines, not entries.
 // Entries carrying a `disposed:` terminal marker are not shown (#2019).
 //
-// Pure functions only (Stop hook critical path) — no file access, subprocess, network, or model calls.
+// Pure functions only — no file access, subprocess, network, or model calls.
 
 const { scanSection } = require("../../hooks/lib/worktree-notes-sections");
 
@@ -18,13 +18,6 @@ const { scanSection } = require("../../hooks/lib/worktree-notes-sections");
 const NOTES_SECTIONS = ["BugsFound", "RelatedTasks", "NextTasks"];
 const TITLE_MAX_CHARS = 120;
 const COMPRESSED_LIST_MAX = 10;
-
-// hooks/stop-final-report-guard.js refuses a report containing an unsubstituted
-// `<TOKEN>`. A finding body may legitimately mention one, so escape both ends.
-// The pattern is a subordinate copy of that guard's tokenRegex — keep in sync.
-function sanitizeTokens(s) {
-  return String(s).replace(/<([A-Z][A-Z0-9_]+)>/g, "&lt;$1&gt;");
-}
 
 // One bounded line: whitespace collapsed, truncated on code points so a
 // surrogate pair is never split in half. (Grapheme clusters are out of scope.)
@@ -108,15 +101,15 @@ function compressNotesSections(text, options) {
 
     const lines = [];
     for (const entry of high) {
-      lines.push(`- ${entryHead(entry)}${sanitizeTokens(displayBody(entry))}`);
+      lines.push(`- ${entryHead(entry)}${displayBody(entry)}`);
       const more = continuationLines(allLines, entry.lineNumber);
       strayCount -= more.length;
-      for (const l of more) lines.push(sanitizeTokens(l));
+      lines.push(...more);
     }
     let truncatedCount = 0;
     for (const { head, body } of rest.slice(0, COMPRESSED_LIST_MAX)) {
       if (isTitleTruncated(body)) truncatedCount += 1;
-      lines.push(`- ${head}${sanitizeTokens(titleLine(body))}`);
+      lines.push(`- ${head}${titleLine(body)}`);
     }
 
     const parts = [];
@@ -126,7 +119,7 @@ function compressNotesSections(text, options) {
     }
     if (strayCount > 0) parts.push(`${strayCount} non-entry line(s) omitted`);
     if (stoppedAtSubHeading) {
-      parts.push(`section truncated at "${sanitizeTokens(titleLine(subHeading))}"`);
+      parts.push(`section truncated at "${titleLine(subHeading)}"`);
     }
     // Exempt from the length cap: the backup path is the only pointer to the
     // full text, so truncating it would defeat the whole mechanism.
@@ -139,7 +132,6 @@ function compressNotesSections(text, options) {
 
 module.exports = {
   compressNotesSections,
-  sanitizeTokens,
   titleLine,
   NOTES_SECTIONS,
   TITLE_MAX_CHARS,

@@ -113,7 +113,7 @@ const [sid, overrides, issues, wtype, out] = process.argv.slice(1);
 // fixtures can address it; steps left out of this list would silently ignore overrides.
 const STEPS = ["workflow_init","clarify_intent","research","outline","detail",
   "branching_complete","write_tests","review_tests","write_code","run_tests","review_security",
-  "docs","user_verification","cleanup","pre_final_report_gate"];
+  "docs","user_verification","cleanup","pre_final_report_gate","final_report"];
 const o = JSON.parse(overrides);
 const now = new Date().toISOString();
 const steps = {};
@@ -194,7 +194,7 @@ SPEC_OUTLINE='"outline":{"status":"skipped","skip_reason":"speculative"}'
 HEAD_COMPLETE='"workflow_init":{"status":"complete"},"clarify_intent":{"status":"complete"},"research":{"status":"complete"}'
 # Everything from branching_complete onward, all complete (write_tests and, since #1665,
 # write_code included — write_code is NOT skippable, so a terminal fixture must complete it).
-TAIL_COMPLETE='"branching_complete":{"status":"complete"},"write_tests":{"status":"complete"},"review_tests":{"status":"complete"},"write_code":{"status":"complete"},"run_tests":{"status":"complete"},"review_security":{"status":"complete"},"docs":{"status":"complete"},"user_verification":{"status":"complete"},"cleanup":{"status":"complete"},"pre_final_report_gate":{"status":"complete"}'
+TAIL_COMPLETE='"branching_complete":{"status":"complete"},"write_tests":{"status":"complete"},"review_tests":{"status":"complete"},"write_code":{"status":"complete"},"run_tests":{"status":"complete"},"review_security":{"status":"complete"},"docs":{"status":"complete"},"user_verification":{"status":"complete"},"cleanup":{"status":"complete"},"pre_final_report_gate":{"status":"complete"},"final_report":{"status":"complete"}'
 # Same, but write_tests carries an unrecognized status (must never read settled).
 TAIL_WTS_BOGUS='"branching_complete":{"status":"complete"},"write_tests":{"status":"bogus"},"review_tests":{"status":"complete"},"write_code":{"status":"complete"},"run_tests":{"status":"complete"},"review_security":{"status":"complete"},"docs":{"status":"complete"},"user_verification":{"status":"complete"},"cleanup":{"status":"complete"},"pre_final_report_gate":{"status":"complete"}'
 # Same, but write_tests still in flight (the negative branch of the predicate).
@@ -203,7 +203,7 @@ TAIL_WTS_BOGUS='"branching_complete":{"status":"complete"},"write_tests":{"statu
 # before any settled-status check is reached, and the probe would prove nothing.
 TAIL_WTS_IN_PROGRESS='"branching_complete":{"status":"complete"},"write_tests":{"status":"in_progress"}'
 # Same, but write_tests explicitly skipped (session opted out of tests).
-TAIL_WTS_SKIPPED='"branching_complete":{"status":"complete"},"write_tests":{"status":"skipped","skip_reason":"tests not needed"},"review_tests":{"status":"complete"},"write_code":{"status":"complete"},"run_tests":{"status":"complete"},"review_security":{"status":"complete"},"docs":{"status":"complete"},"user_verification":{"status":"complete"},"cleanup":{"status":"complete"},"pre_final_report_gate":{"status":"complete"}'
+TAIL_WTS_SKIPPED='"branching_complete":{"status":"complete"},"write_tests":{"status":"skipped","skip_reason":"tests not needed"},"review_tests":{"status":"complete"},"write_code":{"status":"complete"},"run_tests":{"status":"complete"},"review_security":{"status":"complete"},"docs":{"status":"complete"},"user_verification":{"status":"complete"},"cleanup":{"status":"complete"},"pre_final_report_gate":{"status":"complete"},"final_report":{"status":"complete"}'
 
 # ---- Shared module probe (consumed by the S cases) -------------------------
 # One guarded node run answers both the predicate-behavior table (S1) and the

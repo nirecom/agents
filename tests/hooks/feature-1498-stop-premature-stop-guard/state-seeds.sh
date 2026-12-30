@@ -110,7 +110,7 @@ const steps = {
   docs: { status: 'complete', updated_at: now },
   user_verification: { status: 'complete', updated_at: now },
   cleanup: { status: 'complete', updated_at: now },
-  pre_final_report_gate: { status: 'complete', updated_at: now },
+  pre_final_report_gate: { status: 'complete', updated_at: now }, final_report: { status: 'complete', updated_at: now },
 };
 const state = { version: 1, session_id: sid, created_at: now, steps, workflow_type: 'wf-code' };
 fs.mkdirSync(dir, { recursive: true });

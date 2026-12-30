@@ -3,19 +3,10 @@
 # Tests: bin/workflow/next-step, bin/workflow/lib/next-step/
 # Tags: workflow, next-step, exit-code, idempotency, characterization, TL2, scope:common
 #
-# Case file — sourced by tests/bin/fix-1756-next-step-fail-open-settled.sh, which
-# owns every helper and fixture fragment used here. Do not run standalone.
-#
-# X1-X3 (exit codes / idempotency / argument-parsing error paths), L1-L4
-# (`--list` characterization) and CHAR-1 (wf-meta characterization). All of these
-# pass against the unmodified source and must keep passing after the fix.
+# Case file, sourced by tests/bin/fix-1756-next-step-fail-open-settled.sh, which owns every helper used here.
+# X1-X3 (exit codes, idempotency, argument errors), L1-L4 (`--list`), CHAR-1 (wf-meta): behavior to keep.
 
-# ---------------------------------------------------------------------------
-# X0: the row-count and marker-column baselines below are derived from
-# VALID_STEPS_COUNT (see the dispatcher). Prove the probe actually resolved,
-# otherwise an empty value would compare equal to a crashed `--list` and
-# false-green X1 / L1 / L2 / L4 all at once.
-# ---------------------------------------------------------------------------
+# X0: an unresolved VALID_STEPS_COUNT would compare equal to a crashed `--list` and false-green X1, L1, L2 and L4.
 case "$VALID_STEPS_COUNT" in
     ''|*[!0-9]*) fail "X0: VALID_STEPS_COUNT probe -- expected a number, got [$VALID_STEPS_COUNT]";;
     *) if [ "$VALID_STEPS_COUNT" -ge 15 ]; then pass "X0: VALID_STEPS_COUNT probe resolved ($VALID_STEPS_COUNT)"
@@ -108,7 +99,7 @@ check_eq "L1: mixed complete/skipped/current/pending marker column" \
 L2_SID="$(new_sid l2)"
 write_state "$L2_SID" "{$HEAD_COMPLETE,$RV_OUTLINE,\"detail\":{\"status\":\"complete\"},$TAIL_COMPLETE}"
 check_eq "L2: terminal state renders skipped [-] beside complete [x]" \
-    "[x]|[x]|[x]|[-]$(marker_run '[x]' $((VALID_STEPS_COUNT - 5)))|[ ]" \
+    "[x]|[x]|[x]|[-]$(marker_run '[x]' $((VALID_STEPS_COUNT - 4)))" \
     "$(list_markers --list --session "$L2_SID")"
 
 L3_SID="$(new_sid l3)"

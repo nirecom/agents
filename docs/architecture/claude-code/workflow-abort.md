@@ -56,7 +56,7 @@ There is no END sentinel and no undo event. Continuing in the same session would
 |---|---|
 | C4 premature-stop guard | session-phase row `workflow-aborted`, plus the next-step-output backstop row `workflow-aborted-reason` (REASON starts with `workflow-aborted`) |
 | Mechanism-failure detection | `detectStalledSteps` returns `[]`, which also quiets the UserPromptSubmit notice |
-| Final-report guard | `shouldYieldOrBypass` exits with `workflow-aborted` for both lanes |
+| Verbatim-display guard | `isWorkflowEnded` (`hooks/lib/workflow-exits.js`) keeps it silent |
 | Supervisor guard | early exit after the paused exit, before C3 and alerts |
 
 Both rows sit in `EXEMPTION_MATRIX` (`hooks/lib/stop-exemption-policy.js`) as `{c4:true, c2:false, nextStep:false, promptNotify:false}`:

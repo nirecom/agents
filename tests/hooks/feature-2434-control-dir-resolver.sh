@@ -171,7 +171,7 @@ case_begin "plans-dir-import-allowlist" "hooks/workflow-state/state-io/control-d
 # resolver entirely, so none of them can reach a control file by the old path.
 for F in hooks/workflow-state/evidence-resolver.js \
          hooks/workflow-state/state-io/review-tests.js \
-         hooks/stop-final-report-guard.js \
+         hooks/stop-verbatim-display-guard.js \
          hooks/block-memory-direct.js \
          hooks/lib/control-sidecar.js \
          hooks/lib/worktree-cleanup-marker.js \

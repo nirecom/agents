@@ -233,7 +233,7 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   takes the `pending-presentation` exemption, and supervisor-guard stays silent and leaves its state
   as it is (`hooks/lib/stop-block-priority.js`).
 - `hooks/lib/transcript-reader.js` — the one transcript reader of the Stop and PreToolUse hooks (#2610); `readTurnTail` (#2936, window logic in `transcript-reader/tail-window.js`) reads from the end in a growing window until the caller's turn boundary and keeps the old full-read contract only for callers that need it. At Stop it waits until the transcript's last text block agrees with `last_assistant_message`, which only confirms the flush and is never judged as the body; a flush that never agrees reads as `undecidable` and the caller fails open. `splitTurns` and `isRealUserPrompt` give the turn boundaries that `lib/user-dialog-turn.js` and `lib/jev/conversation-point.js` read.
-- `hooks/lib/background-wait.js` — `backgroundWaitOf(entries)` (#3172): `waiting` when a background task the turn launched has no `<task-notification>` with its tool-use id yet, `none`, or `undecidable`; never reads assistant text. `openBackgroundTasks(entries)` (#2935) lists the tasks of every turn read that have neither a completion notice nor a successful `TaskStop`.
+- `hooks/lib/background-wait.js` — `backgroundWaitOf(entries)` (#3172): `waiting` when a background task the turn launched has no `<task-notification>` with its tool-use id yet, `none`, or `undecidable`; never reads assistant text. `openBackgroundTasks(entries)` (#2935) lists the tasks of every turn read that have neither a completion notice nor a successful `TaskStop`; `openAgentLaunches(entries)` (#3382) lists the agents among them with their type and launch time.
 - `workflow-run-tests.js` (PostToolUse, matcher: `Bash`) — marks `run_tests` from the machine-readable
   `RUN_CONTRACT` line emitted by `tests/run-all.sh`, never from a raw exit code (#1242, contract-trust).
   Detects test runner commands over the shared command IR (`hooks/lib/command-ir.js` `parse()` +
@@ -309,29 +309,30 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   supervisor finding per verdict change. Always exits 0 with empty stdout (fail-open) —
   blocking is the static checker's job (`bin/check-on-demand-rules.sh`). See
   [rules-injection.md](../rules-injection.md)
-- `stop-final-report-guard.js` (Stop) — two independent trigger lanes, so a skipped
-  session-close is caught even when the session never reached the lane-A precondition:
-  - **Shared exits (#1192)** — both lanes first ask `stop-final-report-guard/exits.js`:
-    `WORKFLOW_OFF` for the session, then a session-close gate artifact whose `gate_action` is
-    `yield`. Either one ends every block of both lanes, lane A's heading and token checks
-    included; every block reason names them through the same `EXIT_HATCH_TEXT`.
-  - **Lane A (format validation)** — fires when the Final Report env file exists; blocks
-    the turn if the `## Final Report — <sid>` heading, any required heading, or a token
-    substitution is missing. The no-heading reason (#2337) appends the rendered Final Report
-    (`stop-final-report-guard/render-embed.js`) to re-emit verbatim; when the renderer fails,
-    the block degrades to carrying no embed.
-  - **Lane B (state-driven)** — fires when the env file is absent but the workflow state has
-    reached `pre_final_report_gate` (asked via `bin/workflow/next-step`): the close procedure
-    was never run, so the turn is blocked unconditionally. Besides the shared exits, it ends
-    when `pre_final_report_gate` is marked complete, and on any failure to consult next-step
-    (fail-open).
-  `stop-premature-stop-guard.js` delegates to this hook rather than competing with it: when
-  next-step reports `pre_final_report_gate`, it exits 0 and lets lane B own the message.
+- `stop-ranked-blockers.js` (Stop, #3382) — runs `supervisor-guard.js` and then
+  `stop-verbatim-display-guard.js` in one process, so one Stop gives at most one of their blocks. The
+  supervisor's block is passed through as it is; otherwise its other output (`systemMessage`,
+  `additionalContext` at the top level or in `hookSpecificOutput`) is merged into the display guard's
+  answer. A guard that crashes or times out never hides the other one.
+- `stop-verbatim-display-guard.js` (Stop, run by the entry above, #3382) — keeps a body a CLI registered
+  for display (`hooks/lib/verbatim-display/`: the Final Report, the session-close findings) from staying
+  in the tool result only:
+  - **Unshown body** — blocks once per turn and registration; the reason carries the body itself to print.
+  - **Shown body** — records that the findings were surfaced, and asks once per registration to resume
+    `/session-close` while its closing marks are open.
+  - **Exits** — silent under `WORKFLOW_OFF`, for an aborted workflow (`hooks/lib/workflow-exits.js`, which
+    also holds the exit text of every reason), and while a plan presentation awaits approval. When it
+    already asked in this turn it lets the Stop pass with a `systemMessage` and a warning finding.
+  - **Priority** — `stop-premature-stop-guard.js` and the Jev consult under it take the
+    `pending-verbatim-display` exemption while this guard is about to ask. The row comes before
+    `step-in-flight`, which alone would let Jev consult.
+  - **Close not run** — `stop-premature-stop-guard.js` owns this case. At `pre_final_report_gate` it asks
+    for `/session-close`, or first for a supervisor review that is `pending` or `in_progress` with no agent
+    running, and lets the Stop pass while every such review runs (`stop-premature-stop-guard/close-lane.js`).
   - **Transcript lookup (#2843)** — `ExitWorktree` can move the transcript, so when the given
     path yields no usable lines the shared reader (`hooks/lib/transcript-reader.js`) looks the
     file up once more by session id: the cwd's project dir first, then a bounded one-level scan
-    (`transcript-reader/locate.js`). When this hook still fails open on the transcript, it names
-    the reason and path on stderr.
+    (`transcript-reader/locate.js`).
 - `check-cross-platform.js` (PreToolUse, matcher: `Bash`) — blocks `git commit` when
   platform-specific files (`install/win/` ↔ `install/linux/`) are staged without counterpart
   changes. Skip mechanisms: `.cross-platform-skiplist` (permanent, base tool names) and

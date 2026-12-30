@@ -1,0 +1,22 @@
+#!/usr/bin/env node
+"use strict";
+// bin/verbatim-display status --session <sid> --kind <kind> — has the user seen the registered body of a kind (#3382)?
+// Prints STATUS=<state>, then `---` and the body when it is still to be shown (unshown, undecidable).
+// Exit: 0 unreadable | undecidable | shown, 3 none | unshown, 1 usage.
+
+const { SESSION_ID_VALID_RE } = require("../hooks/workflow-state/state-io");
+const { KIND_RE } = require("../hooks/lib/verbatim-display/registry");
+const { queryDisplay } = require("../hooks/lib/verbatim-display/query");
+
+const argv = process.argv.slice(2);
+const valueOf = (flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] || "" : "");
+const [sid, kind] = [valueOf("--session"), valueOf("--kind")];
+if (argv[0] !== "status" || !SESSION_ID_VALID_RE.test(sid) || !KIND_RE.test(kind)) {
+  process.stderr.write("usage: verbatim-display status --session <sid> --kind <kind>\n");
+  process.exit(1);
+}
+
+const { status, body } = queryDisplay(sid, kind);
+const pending = status === "unshown" || status === "undecidable";
+process.stdout.write(`STATUS=${status}\n${pending ? `---\n${body}\n` : ""}`);
+process.exitCode = status === "none" || status === "unshown" ? 3 : 0;

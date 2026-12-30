@@ -199,7 +199,14 @@ if (hasSetAlertPhase) {
   if (patch.alert_phase === "done") patch.alert_retry_count = 0;
 }
 
-if (hasMarkFindingsSurfaced) patch.findings_surfaced_at = new Date().toISOString();
+if (hasMarkFindingsSurfaced) {
+  const { status } = require("../hooks/lib/verbatim-display/query").queryDisplay(sid, "session-close-findings");
+  if (status === "none" || status === "unshown") {
+    console.error(`[supervisor-write-alert] ERROR: --mark-findings-surfaced refused: the user has not seen the findings (${status}). Run /session-close.`);
+    process.exit(1);
+  }
+  patch.findings_surfaced_at = new Date().toISOString();
+}
 
 if (hasSetAlertEligiblePhase) {
   const raw = args["set-alert-eligible-phase"];
