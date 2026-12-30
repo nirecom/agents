@@ -49,6 +49,7 @@ function guard(sid, input) {
   if (require("./lib/stop-block-priority").yieldsToPresentation(sid, input.cwd)) return;
 
   const { displays, unshown, resume } = require("./lib/verbatim-display/owed").owedOf(sid, input);
+  for (const d of displays) if (d.reason) process.stderr.write(`[verbatim-display] ${d.kind}: not checked (${d.reason})\n`);
   recordSurfaced(sid, displays);
 
   if (unshown.length > 0) {

@@ -342,6 +342,10 @@
     {"file":"skills/run-tests/scripts/next-action.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the directive a workflow session reads, which names the tools of the agents main checkout"},
     {"file":"skills/write-tests/scripts/completion-driver.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the directive a workflow session reads, which names the tools of the agents main checkout"},
     {"file":"tests/skills/feature-3275-entry-completion-drivers.js","allow":[],"forms":["agents-root-subpath"],"reason":"asserts the directive text the drivers print, which names a tool of the agents main checkout"},
+    {"file":"bin/lib/pm-watch/hint.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command a PM session runs, which names the tool of the agents main checkout"},
+    {"file":"bin/lib/pm-watch/run.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command a PM session runs, which names the tool of the agents main checkout"},
+    {"file":"tests/lib/pm-watch-fixture.js","allow":[],"forms":["agents-root-subpath"],"reason":"holds the command line the watch prints, which names a tool of the agents main checkout"},
+    {"file":"tests/hooks/feature-2944-dashboard-display.js","allow":[],"forms":["agents-root-subpath"],"reason":"feeds the Stop hook the command line the model runs, which names the tool of the agents main checkout"},
     {"file":"bin/github-issues/sync-labels.sh","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"copied from the agents repository: reaches the forge detector of the agents main worktree","repo":"dotfiles"}
   ]
 }
