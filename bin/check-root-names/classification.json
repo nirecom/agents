@@ -158,6 +158,7 @@
     {"file":"bin/github-issues/migration/skipped-step-warning.sh","allow":["TARGET_CHECKOUT_ROOT"],"forms":[],"reason":"works on a checkout the caller names, which need not be its own"},
     {"file":"bin/github-issues/sync-labels.sh","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"a copy of this script lives in other repositories and reaches the forge detector of the agents main worktree from there"},
     {"file":"bin/is-linked-worktree.sh","allow":["TARGET_MAIN_ROOT"],"forms":[],"reason":"handles the main worktree of the repository it works on"},
+    {"file":"bin/lib/audit-test-debt/child-env.js","allow":["AGENTS_MAIN_ROOT"],"forms":["set-agents-root"],"reason":"fills the variable in the env it builds for the audit's test children when the launch env lacks it"},
     {"file":"bin/lib/github-contents-validate.sh","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"reads the .env of the agents main worktree"},
     {"file":"bin/lib/run-all-launch.sh","allow":["AGENTS_MAIN_ROOT"],"forms":["set-agents-root"],"reason":"the test launcher points the variable at the decoy tree for the tests it starts"},
     {"file":"bin/lib/run-tests-baseline-exec.sh","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"looks for the variable name in the profile of the merge base, to tell whether its tests can run under today's root names"},

@@ -2,7 +2,8 @@
 // bin/lib/test-compute-node/local.js — the local test compute node (#2488): runs on this host.
 // runSuite hands tests/run-all.sh to the caller's launch and returns its value untouched; the caller keeps
 // its own spawn invariants. runFile runs local-run-file.sh (one run-tests baseline re-run) and returns its exit code.
-// runFile starts its script under bashPath(): AGENTS_BASH_PATH in a nightly job, else "bash" on PATH.
+// The script starts in request.cwd with request.env over request.baseEnv (optional, default process.env); that base
+// env's AGENTS_BASH_PATH picks the bash, else "bash" on PATH.
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const { bashPath } = require("../bash-path");
@@ -23,8 +24,10 @@ function runSuite(request, launch) {
 
 function runFile(request) {
   const args = [RUN_FILE_SCRIPT, request.wt, request.rel, String(request.timeout), request.logdir, String(request.seq)];
-  const res = spawnSync(bashPath(), args, {
-    env: Object.assign({}, process.env, request.env),
+  const baseEnv = request.baseEnv || process.env;
+  const res = spawnSync(bashPath(baseEnv), args, {
+    cwd: request.cwd,
+    env: Object.assign({}, baseEnv, request.env),
     stdio: ["ignore", "ignore", "inherit"],
     windowsHide: true,
   });

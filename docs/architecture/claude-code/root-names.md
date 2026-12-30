@@ -44,7 +44,7 @@ Each name is matched in four spellings — upper snake (`SCRIPT_CHECKOUT_ROOT`),
 ### `AGENTS_MAIN_ROOT` — environment variable only
 
 - It is never a local variable: no bare shell assignment, no `local` / `readonly` / `declare` / `typeset`, no `read` or `for` target, no JavaScript `const` / `let` / `var` or destructuring binding, no PowerShell `$AGENTS_MAIN_ROOT =`.
-- It is given a value (shell `export`, a command prefix, `env NAME=`, a `process.env` assignment, an object key, `$env:` assignment, a YAML or JSON key) only under `tests/` or in a file whose exception carries the form `set-agents-root`. The files holding that form today are the two shell profile snippets, the two CI workflows, the test launcher, the worker spawner and the commit-language linter.
+- It is given a value (shell `export`, a command prefix, `env NAME=`, a `process.env` assignment, an object key, `$env:` assignment, a YAML or JSON key) only under `tests/` or in a file whose exception carries the form `set-agents-root`. The files holding that form today are the two shell profile snippets, the two CI workflows, the test launcher, the worker spawner, the commit-language linter and the test debt audit's child env builder.
 - It is not joined to `bin`, `hooks` or `skills` in a script under `bin/`, `hooks/`, `tests/` or `skills/**/scripts/`: code comes from the script's own checkout. A file that prints or matches a user-facing command line carries the form `agents-root-subpath`.
 
 ### `SCRIPT_CHECKOUT_ROOT` — assigned once per file, from the file's own path

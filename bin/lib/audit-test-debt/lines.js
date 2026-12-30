@@ -25,26 +25,29 @@ const driveCanon = (s) => s.replace(/^([A-Za-z]):(?=\/|$)/, (_, d) => `/${d.toLo
 const MOUNT_FORM = /^\/(?![A-Za-z](\/|$))/;
 const mountCache = new Map();
 
-// mountPrefix(root) -> on win32, root as the audit's Git Bash names it (`cygpath -u`, a mount such as /tmp
-// included) plus "/", once per root; null elsewhere. A failure throws: a path left absolute would drop tests.
-function mountPrefix(root) {
+// mountPrefix(root, env) -> on win32, root as the Git Bash of env names it (`cygpath -u`, a mount such as /tmp
+// included) plus "/", once per bash and root; null elsewhere. A failure throws: a path left absolute would drop tests.
+function mountPrefix(root, env) {
   if (process.platform !== "win32") return null;
-  if (!mountCache.has(root)) {
-    const r = spawnSync(bashPath(), ["-c", 'cygpath -u "$1"', "_", root],
-      { encoding: "utf8", timeout: 30000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const bash = bashPath(env);
+  const key = `${bash}\n${root}`;
+  if (!mountCache.has(key)) {
+    const r = spawnSync(bash, ["-c", 'cygpath -u "$1"', "_", root],
+      { env, encoding: "utf8", timeout: 30000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     const out = String(r.stdout || "").trim();
     if (r.error || r.status !== 0 || !out.startsWith("/")) {
       const why = r.error ? r.error.code || r.error.message : `exit ${r.status}`;
       throw new Error(`Git Bash's form of the checkout path is unknown (cygpath -u: ${why}); nothing is published`);
     }
-    mountCache.set(root, out.replace(/\/+$/, "") + "/");
+    mountCache.set(key, out.replace(/\/+$/, "") + "/");
   }
-  return mountCache.get(root);
+  return mountCache.get(key);
 }
 
-// relTo(root) -> the one path normaliser of this module: a run-all path made checkout-relative
+// relTo(root, env?) -> the one path normaliser of this module: a run-all path made checkout-relative
 // ("\" -> "/", the root prefix in drive, MSYS or mount form and every leading "./" removed). No root: unchanged.
-function relTo(root) {
+// env (default process.env) must be the one the output's script ran with: its bash decides the mount form.
+function relTo(root, env) {
   if (root === undefined || root === null || root === "") return (p) => p;
   const prefix = driveCanon(String(root).replace(/\\/g, "/")).replace(/\/+$/, "") + "/";
   return (p) => {
@@ -52,7 +55,7 @@ function relTo(root) {
     const c = driveCanon(s);
     if (c.startsWith(prefix)) s = c.slice(prefix.length);
     else if (MOUNT_FORM.test(s)) {
-      const m = mountPrefix(String(root));
+      const m = mountPrefix(String(root), env);
       if (m && s.startsWith(m)) s = s.slice(m.length);
     }
     while (s.startsWith("./")) s = s.slice(2);
@@ -60,11 +63,11 @@ function relTo(root) {
   };
 }
 
-// parseRunOutput(text, root?) -> {fail:[{path, exit}], xfail:[{path, case}], xpass:[{path, case}],
+// parseRunOutput(text, root?, env?) -> {fail:[{path, exit}], xfail:[{path, case}], xpass:[{path, case}],
 // timeout:[path], unrunnable:[path], pass:[path], skip:[path], hits:[line]}; a file-form XFAIL/XPASS has case
-// "(file)". Every path is relative to root when root is given; hits stay the raw lines.
-function parseRunOutput(text, root) {
-  const rel = relTo(root);
+// "(file)". Every path is relative to root when root is given (relTo); hits stay the raw lines.
+function parseRunOutput(text, root, env) {
+  const rel = relTo(root, env);
   const unit = (m) => ({ path: rel(m[1]), case: m[2] || "(file)" });
   const all = String(text || "").split(/\r?\n/);
   const out = { fail: [], xfail: [], xpass: [], timeout: [], unrunnable: [], pass: [], skip: [], hits: [] };
@@ -89,10 +92,10 @@ function parseRunOutput(text, root) {
   return out;
 }
 
-// passPaths(text, root?) — the files run-all reported PASS (column 0), for the audit's last-ok record;
-// relative to root when root is given.
-function passPaths(text, root) {
-  const rel = relTo(root);
+// passPaths(text, root?, env?) — the files run-all reported PASS (column 0), for the audit's last-ok record;
+// relative to root when root is given (relTo).
+function passPaths(text, root, env) {
+  const rel = relTo(root, env);
   return String(text || "").split(/\r?\n/).map((l) => PASS_RE.exec(l)).filter(Boolean).map((m) => rel(m[1]));
 }
 

@@ -35,6 +35,19 @@ The forge lookups for pull requests keep the unwrapped git. Before any fetch, `b
 2. In forge-https, the wrapped git reads the expected HTTPS URL for both fetch and push, and `remote get-url --push --all` must return that URL alone (an older git that cannot reset a multi-value `pushurl` stops here, before any push). A global `insteadOf` keyed by the same whole URL is read first and wins, so a mismatch names that rule and `AUDIT_TEST_DEBT_FORGE_HTTPS=off`.
 3. `git ls-remote -q origin HEAD` answers within 60 s — else it names `gh auth login` / `glab auth login` and the off switch (forge-https), or the ssh-agent pass-through (as-is), and the installer re-run.
 
+## Env of the test children
+
+The children that make the test results (the plan listing, the suite batches, `bin/select-tests.sh`, the FAIL re-runs and the heavy judgment) get the env the audit was launched with (`bin/lib/audit-test-debt/child-env.js`), never the audit's own `process.env`.
+
+Why: reading a setting through `hooks/lib/load-env.js` writes the `.env` / `.env.local` values into `process.env`, so a test would see settings no `/run-tests` session hands it, and the audit would pin failures that exist nowhere else.
+Cutting at the child's start holds however many places in the audit read `.env`.
+
+- `git` and the forge CLI are not test children and keep the audit's `process.env`.
+- The env is copied before anything reads `.env`. `audit()` requires it and has no fallback to `process.env`.
+- A blank or missing `AGENTS_MAIN_ROOT` is filled with the root the audit reads `.env` from, so `tests/run-all.sh` still finds its own settings (`RUN_TL3`, `RUN_TL4`, `TL3_MODEL`, the lane cap) in the state checkout, which has no `.env`.
+- The suite and the re-run differ in nothing: the same base env, the same bash (`AGENTS_BASH_PATH` of that env, never one only `.env` names) and the same working directory, so a stable test never looks flaky.
+- A setting that only the launching repository's `.env.local` holds reaches no test child; put a setting the audit needs in `.env`.
+
 ## Where state lives
 
 `<RUN_ALL_CACHE_DIR, default $HOME/.claude/run-all>/test-debt-audit/<node>/`, one directory per test compute node (a node name must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`):

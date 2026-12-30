@@ -10,7 +10,7 @@ const path = require("node:path");
 const { caseBegin, caseEnd } = require("../../lib/harness");
 const S = require("./_shared");
 const { plantingTan } = require("./_delta");
-// Assumed interface: audit.audit({repoDir, node, paths, dryRun, fileTimeout, tan, forgeOf, out}) -> exit code;
+// Assumed interface: audit.audit({repoDir, node, paths, dryRun, fileTimeout, tan, forgeOf, out, launchEnv}) -> exit code;
 // tan.runSuite(req, launch) gets req.cwd = the checkout and req.env.RUN_ALL_DUR_DIR = this node's durations dir.
 
 const HARD = () => require(path.join(S.ROOT, "hooks", "lib", "size-limits.js")).LIMITS.code.hard;
@@ -24,7 +24,7 @@ function runAudit(f, tan) {
   process.env.RUN_ALL_CACHE_DIR = f.cache;
   try {
     const code = S.lib("audit").audit({ repoDir: f.repo, node: "local", paths: p, dryRun: true, fileTimeout: 30, tan,
-      forgeOf: NO_FORGE, out: (l) => lines.push(l) });
+      forgeOf: NO_FORGE, out: (l) => lines.push(l), launchEnv: Object.assign({}, process.env) });
     return { code, lines, p };
   } finally {
     if (saved === undefined) delete process.env.RUN_ALL_CACHE_DIR; else process.env.RUN_ALL_CACHE_DIR = saved;
@@ -96,7 +96,7 @@ function publishRun(f, forge) {
   process.env.RUN_ALL_CACHE_DIR = f.cache;
   try {
     const code = S.lib("audit").audit({ repoDir: f.repo, node: "local", paths: p, dryRun: false, fileTimeout: 30, tan: passTan,
-      forgeOf: () => forge, out: (l) => lines.push(l) });
+      forgeOf: () => forge, out: (l) => lines.push(l), launchEnv: Object.assign({}, process.env) });
     const ledger = ledgerLib.parse(S.sh(f.bare, "show", `audit-test-debt/local:${LEDGER_REL}`) + "\n");
     return { code, lines, ledger };
   } finally {
