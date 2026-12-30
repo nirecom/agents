@@ -716,3 +716,7 @@ Changes: #2929: When a plan you already completed changes and is approved again,
 ### FEATURE: PR #3388 (2026-12-30)
 Background: fix(#3109): report why codex failed and pause codex while its usage limit lasts
 Changes: Codex reviews now report why codex failed. When the Codex usage limit is reached, reviews show the recovery time, fall back without launching codex, and return to it on their own (`bin/codex-usage-limit-clear` lifts the record early).
+
+### FEATURE: PR #3390 (2026-12-30)
+Background: feat(#3382): show the Final Report without a nudge and share one verbatim-display mechanism
+Changes: #3382: The Final Report now appears without you having to ask for it.;#3382: Its headings stay in English while its text follows your conversation language.;#3382: Restart Claude Code and re-run the installer to apply this change.
