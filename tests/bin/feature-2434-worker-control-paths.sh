@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # tests/bin/feature-2434-worker-control-paths.sh
-# Tests: bin/worker-dispatch.js, bin/worker-dispatch/payload.js, bin/worker-dispatch/fsguard.js, bin/worker-dispatch/workers/issue-close-finalize.js, hooks/stop-final-report-guard.js
+# Tests: bin/worker-dispatch.js, bin/worker-dispatch/payload.js, bin/worker-dispatch/fsguard.js, bin/worker-dispatch/workers/issue-close-finalize.js
 # Tags: worker-dispatch, control-dir, fsguard, stop-guard, TL2, scope:issue-specific
 #
 # Issue #2434 — control files move to WORKFLOW_STATE_DIR/<sid>.control/.
-# Tests payload residency, fsguard scopes, stop-guard gate path, double-dispatch.
+# Tests payload residency, fsguard scopes, double-dispatch.
 #
 # TL3 gap: real gh calls (run-initial/run-finalize-terminal), CLI end-to-end
 # (feature-2434-worker-payload-cli.sh), real session-close gate yield path.
@@ -24,7 +24,6 @@ assert_eq() {
 DISPATCH_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch.js"
 PRELOAD="$SCRIPT_CHECKOUT_ROOT/tests/feature-1643-worker-dispatch-lib/spawn-stub.js"
 FSGUARD_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/fsguard.js"
-HOOK_JS="$SCRIPT_CHECKOUT_ROOT/hooks/stop-final-report-guard.js"
 
 TMPD="$(make_tmp)"
 trap 'rm -rf "$TMPD"' EXIT
@@ -137,36 +136,6 @@ if [ -f "$DISPATCH_JS" ] && [ -f "$PRELOAD" ]; then
     else fail "dispatched-marker-blocks-repeat/exit-nonzero" "expected non-0 for double-dispatch; not implemented"; fi
 else
     fail "dispatched-marker-blocks-repeat/exit-nonzero" "dispatcher or spawn-stub absent"
-fi
-case_end
-
-# ==========================================================================
-case_begin "stop-guard-reads-control-gate" "hooks/stop-final-report-guard.js"
-# After fix: gate at <sid>.control/session-close-gate.json with gate_action=yield
-# causes the hook to exit 0.
-# Before fix: hook reads from PLANS_DIR → gate absent → fake next-step triggers
-# block path → hook exits 2 → assertion FAILS.
-SID_SG="test2434sg"
-CTRL_SG="$W_DIR/$SID_SG.control"
-mkdir -p "$CTRL_SG"
-printf '%s' '{"gate_action":"yield","reason":"test"}' > "$CTRL_SG/session-close-gate.json"
-
-# Fake next-step: returns block condition (so pre-fix behaviour is detectable).
-# The hook finds next-step from its own location, so it runs from a copied hooks tree.
-FAKE_SCRIPT_CHECKOUT_ROOT="$TMPD/fake-checkout"
-source "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
-script_checkout_fixture_copy "$FAKE_SCRIPT_CHECKOUT_ROOT" hooks
-mkdir -p "$FAKE_SCRIPT_CHECKOUT_ROOT/bin/workflow"
-printf '%s\n' \
-    '#!/usr/bin/env node' \
-    "process.stdout.write(\"ACTION=invoke\\nNEXT_SKILL=session-close\\nREASON='pre_final_report_gate'\\n\");" \
-    'process.exit(0);' > "$FAKE_SCRIPT_CHECKOUT_ROOT/bin/workflow/next-step"
-
-if [ -f "$HOOK_JS" ]; then
-    SG_OUT="$(printf '{"session_id":"%s"}' "$SID_SG" | node "$(np "$FAKE_SCRIPT_CHECKOUT_ROOT/hooks/stop-final-report-guard.js")" 2>/dev/null)" ; SG_RC=$?
-    assert_eq "stop-guard/gate-in-control-yields-exit-0" "0" "$SG_RC"
-else
-    fail "stop-guard/gate-in-control-yields-exit-0" "not implemented: stop-final-report-guard absent"
 fi
 case_end
 

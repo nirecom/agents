@@ -155,7 +155,7 @@ function withSessionStateLock(sessionId, fn) {
     let now = filePath;
     const r = withStateLock(filePath, () => {
       // --- BEGIN temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration added 2026-10-04 ---
-      // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete skills/session-close SC-9; review by 2027-01-04
+      // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete the relocate call in bin/session-close-complete.js; review by 2027-01-04
       now = getStatePath(sessionId, { forWrite: true });
       if (now !== filePath) return MOVED;
       // --- END temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration ---

@@ -148,7 +148,8 @@ ck "fixture: auto-accepted session seeded" "ok" \
 WANT="$PRE 1 failing test(s) auto-accepted without baseline proof (causes: skip-at-base; note: \`seen red on main\`)"
 mkdir -p "$WORKFLOW_STATE_DIR/$SID.control"
 printf '{}' >"$WORKFLOW_STATE_DIR/$SID.control/final-report-env.json"
-REPORT="$(run_with_timeout 30 node "$(np "$SCRIPT_CHECKOUT_ROOT/bin/render-final-report.js")" --session "$SID" 2>&1)"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/rendered-body.sh"
+REPORT="$(rendered_body run_with_timeout 30 node "$(np "$SCRIPT_CHECKOUT_ROOT/bin/render-final-report.js")" --session "$SID" 2>/dev/null)"
 if printf '%s\n' "$REPORT" | grep -qE '^- URL: '; then pass "control: the report has the Merged PR URL line"
 else fail "control: the report has the Merged PR URL line" "$(printf '%s' "$REPORT" | head -5)"; fi
 NEXT="$(printf '%s\n' "$REPORT" | grep -A1 -E '^- URL: ' | sed -n 2p)"

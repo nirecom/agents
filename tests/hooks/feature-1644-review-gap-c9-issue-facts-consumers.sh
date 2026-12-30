@@ -13,6 +13,7 @@ set -uo pipefail
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not available"; exit 77; }
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/rendered-body.sh"
 nrm() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 SCRIPT_CHECKOUT_ROOT_N="$(nrm "$SCRIPT_CHECKOUT_ROOT")"
 PARSE_CLI_N="$SCRIPT_CHECKOUT_ROOT_N/bin/parse-closes-issues"
@@ -106,7 +107,7 @@ consumer_parse() {  # <sid> -> JSON array as printed by the CLI
 consumer_render_numbers() {  # <sid>
   local sid="$1" out
   seed_control "$sid"
-  out="$(run_with_timeout node "$RENDER_CLI_N" "$sid" "$(ctl "$sid" final-report-env.json)" \
+  out="$(rendered_body run_with_timeout node "$RENDER_CLI_N" "$sid" "$(ctl "$sid" final-report-env.json)" \
     "$(ctl "$sid" issue-close-outcome.json)" "$PLANS_DIR_N/${sid}-intent.md" 2>/dev/null)" || true
   printf '%s' "$out" | grep -oE '^- #[^ ]+$' | sed 's/^- #//' | tr '\n' ',' | sed 's/,$//'
 }
@@ -211,8 +212,7 @@ write_intent "$SID_E"     # heading present, zero entries
 check "C9-4a: parse-closes-issues returns []" '[]' "$(consumer_parse "$SID_E")"
 check "C9-4b: outcome writer records no entries" "" "$(consumer_outcome_numbers "$SID_E")"
 seed_control "$SID_E"
-RENDER_FULL="$(run_with_timeout node "$RENDER_CLI_N" "$SID_E" "$(ctl "$SID_E" final-report-env.json)" \
-  "$(ctl "$SID_E" issue-close-outcome.json)" "$PLANS_DIR_N/${SID_E}-intent.md" 2>&1)" || true
+RENDER_FULL="$(rendered_body run_with_timeout node "$RENDER_CLI_N" "$SID_E" "$(ctl "$SID_E" final-report-env.json)" "$(ctl "$SID_E" issue-close-outcome.json)" "$PLANS_DIR_N/${SID_E}-intent.md" 2>&1)" || true
 check_contains "C9-4c: render-final-report renders the (none) placeholder" \
   "- (none)" "$RENDER_FULL"
 check_not_contains "C9-4d: render-final-report does not emit '#undefined' on an empty set" \
@@ -224,7 +224,7 @@ R6_ENV='{"PR_NUMBER":"2434","PR_TITLE":"Derived title","BRANCH":"feature/x"}'
 R6_RC=0; R6_OUT=""
 render6() {  # argv... -> sets R6_RC / R6_OUT
   R6_RC=0
-  R6_OUT="$(run_with_timeout node "$RENDER_CLI_N" "$@" 2>/dev/null)" || R6_RC=$?
+  R6_OUT="$(rendered_body run_with_timeout node "$RENDER_CLI_N" "$@" 2>/dev/null)" || R6_RC=$?
 }
 
 # --session reads env/outcome from <sid>.control and intent from PLANS.

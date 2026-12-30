@@ -145,20 +145,23 @@ function programEnds(tokens, head) {
 // The named CLI must be the program this segment RUNS: the program itself, or
 // the first non-flag argument of an interpreter. Named merely as an argument to
 // something else (`cat .../next-step --advance`) it is data, not a door.
-function invokesCli(tokens, names) {
+// Returns the index of the CLI token, or -1.
+function cliIndex(tokens, names) {
   const head = headIndex(tokens);
-  if (head >= tokens.length) return false;
+  if (head >= tokens.length) return -1;
   for (const end of programEnds(tokens, head)) {
-    if (namesCli(tokens[end], names)) return true;
+    if (namesCli(tokens[end], names)) return end;
     if (INTERPRETERS.indexOf(baseName(tokens[end])) === -1) continue;
     for (let i = end + 1; i < tokens.length; i += 1) {
       if (isFlagLike(tokens[i])) continue;
-      if (namesCli(tokens[i], names)) return true;
+      if (namesCli(tokens[i], names)) return i;
       break;
     }
   }
-  return false;
+  return -1;
 }
+
+const invokesCli = (tokens, names) => cliIndex(tokens, names) !== -1;
 
 function nestedCommands(tokens) {
   const nested = [];
@@ -213,4 +216,16 @@ function isBaselineEvidenceInternalCommand(command) {
     tokens.some((t) => BASELINE_INTERNAL_SUBCOMMANDS.includes(String(t).replace(/\\/g, ""))));
 }
 
-module.exports = { isWorkflowStateDriverCommand, isBaselineEvidenceInternalCommand, tokenizeSegments, baseName };
+// runsCli(command, name, {subcommand, option}) — does the command run that CLI with these arguments (#3382)?
+// subcommand is the token right after the CLI; option is a [flag, value] pair standing anywhere behind it.
+function runsCli(command, name, { subcommand, option } = {}) {
+  return matchesSafely(command, (tokens) => {
+    const at = cliIndex(tokens, [name]);
+    if (at === -1 || baseName(tokens[at]) !== name) return false;
+    const args = tokens.slice(at + 1);
+    if (subcommand && args[0] !== subcommand) return false;
+    return !option || args.some((t, i) => t === option[0] && args[i + 1] === option[1]);
+  });
+}
+
+module.exports = { isWorkflowStateDriverCommand, isBaselineEvidenceInternalCommand, runsCli, tokenizeSegments, baseName };

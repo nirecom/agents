@@ -236,7 +236,7 @@ function computeVerdict(rawSid, _didAutoRepair) {
         return;
       }
     } catch (_) { /* fail-open */ }
-    emit("done", "", "", "workflow-complete");
+    emit(...(require("./half-closed").halfClosedAnswer(sid, state) || ["done", "", "", "workflow-complete"]));
     return;
   }
 

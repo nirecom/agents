@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/bin/refactor-1581-run-tl3.sh
-# Tests: bin/select-tests.sh, .env.example, tests/hooks/TL3-hook-clearance-token-write.sh, tests/hooks/TL3-hook-forge-target-ownership.sh, tests/hooks/TL3-hook-post-compact.sh, tests/hooks/TL3-hook-session-start.sh, tests/hooks/TL3-hook-stop-confirm-plan-guard.sh, tests/hooks/TL3-hook-stop-final-report-guard.sh, tests/hooks/TL3-hook-subagent-start.sh, tests/hooks/TL3-hook-workflow-mark.sh
+# Tests: bin/select-tests.sh, .env.example, tests/hooks/TL3-hook-clearance-token-write.sh, tests/hooks/TL3-hook-forge-target-ownership.sh, tests/hooks/TL3-hook-post-compact.sh, tests/hooks/TL3-hook-session-start.sh, tests/hooks/TL3-hook-stop-confirm-plan-guard.sh, tests/hooks/TL3-hook-stop-verbatim-display-guard.sh, tests/hooks/TL3-hook-subagent-start.sh, tests/hooks/TL3-hook-workflow-mark.sh
 # Tags: test-selection, tl3-toggle, run-tl3, scope:issue-specific
 #
 # TL3 gap: actual get-config-var/.env invocation and AGENTS_MAIN_ROOT≠SCRIPT_CHECKOUT_ROOT

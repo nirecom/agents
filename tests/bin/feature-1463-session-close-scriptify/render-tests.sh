@@ -37,7 +37,7 @@ test_T3_sc7_exists() {
 # ============ T4-T9: render-final-report.js behavior ============
 
 # T4: valid fixture -> exit 0, output contains the Final Report header and all
-# 13 canonical section headings from getSectionHeadings().
+# 13 section headings (final_report_headings in tests/lib/rendered-body.sh).
 test_T4_render_all_headings() {
     if [ ! -f "$RENDER_JS" ]; then
         skip "T4_render_all_headings (bin/render-final-report.js missing)"
@@ -50,29 +50,8 @@ test_T4_render_all_headings() {
         fail "T4_render_all_headings: expected exit 0, got $code"
         return
     fi
-    # Collect the canonical headings from the schema and require each in stdout.
-    local headings missing=""
-    headings="$(run_with_timeout 120 node -e "
-        const s=require('${SCRIPT_CHECKOUT_ROOT_NODE}/hooks/lib/final-report-schema');
-        process.stdout.write(s.getSectionHeadings('${SID}').join('\n'));
-    " 2>/dev/null)"
-    if [ -z "$headings" ]; then
-        fail "T4_render_all_headings: could not load schema headings"
-        return
-    fi
-    local h
-    while IFS= read -r h; do
-        [ -z "$h" ] && continue
-        if ! printf '%s' "$out" | grep -qF "$h"; then
-            missing="${missing}${h}
-"
-        fi
-    done <<< "$headings"
-    # The header line "## Final Report — <sid>" is one of the 13; verify explicitly.
-    if ! printf '%s' "$out" | grep -qF "## Final Report"; then
-        missing="${missing}## Final Report
-"
-    fi
+    local missing
+    missing="$(missing_headings "$SID" "$out")"
     if [ -z "$missing" ]; then
         pass "T4_render_all_headings: all 13 section headings present + '## Final Report'"
     else
@@ -81,7 +60,7 @@ $missing"
     fi
 }
 
-# T5: no unresolved <TOKEN> matching the guard's tokenRegex /<[A-Z][A-Z0-9_]+>/.
+# T5: no unresolved <TOKEN>; no fixture value holds one, so any hit is a placeholder left unfilled.
 test_T5_no_unresolved_tokens() {
     if [ ! -f "$RENDER_JS" ]; then
         skip "T5_no_unresolved_tokens (bin/render-final-report.js missing)"
@@ -160,7 +139,8 @@ test_T9_missing_supervisor_ok() {
         return
     fi
     local out code toks
-    out="$(FRE_SUPERVISOR_STATE="$(ctl_path "$SID" supervisor-state.json)" render_report "$SID" 2>/dev/null)"
+    seed_sid_fixture f1463-t9
+    out="$(FRE_SUPERVISOR_STATE="$(ctl_path f1463-t9 supervisor-state.json)" render_report f1463-t9 2>/dev/null)"
     code=$?
     if [ "$code" != "0" ]; then
         fail "T9_missing_supervisor_ok: expected exit 0 with absent supervisor-state, got $code"
@@ -183,18 +163,25 @@ test_T7b_T7c_missing_required_files() {
     render_report f1463-noint >/dev/null 2>&1 && fail "T7c: expected exit 1" || pass "T7c: missing intent MD -> exit 1"
 }
 
+# assert_filled <label> <report>: the report was rendered and no <TOKEN> is left in it.
+assert_filled() {
+    if [ -z "$2" ]; then fail "$1: no report body"
+    elif printf '%s' "$2" | grep -qE '<[A-Z_]+>'; then fail "$1: TOKEN unresolved"
+    else pass "$1, no TOKEN"; fi
+}
+
 test_T19_render_supervisor_populated() {
     if [ ! -f "$RENDER_JS" ]; then skip "T19 (bin/render-final-report.js missing)"; return; fi
     seed_sid_fixture f1463-t19
     printf '{"alert":{"cumulative_severity":"warning","findings":[{"categories":["code"],"severity":"warning","detail":"x"}],"findings_surfaced_at":null},"layer1":{"findings":[]},"audit":{"audit_verdict":"CONTINUE"}}\n' > "$(ctl_path f1463-t19 supervisor-state.json)"
-    FRE_SUPERVISOR_STATE="$(ctl_path f1463-t19 supervisor-state.json)" render_report f1463-t19 2>/dev/null | grep -qE '<[A-Z_]+>' && fail "T19: TOKEN unresolved" || pass "T19: supervisor state rendered, no TOKEN"
+    assert_filled "T19: supervisor state rendered" "$(FRE_SUPERVISOR_STATE="$(ctl_path f1463-t19 supervisor-state.json)" render_report f1463-t19 2>/dev/null)"
 }
 
 test_T20_postmerge_flag_required() {
     if [ ! -f "$RENDER_JS" ]; then skip "T20 (bin/render-final-report.js missing)"; return; fi
     printf '{"PR_NUMBER":"1","PR_TITLE":"T","PR_URL":"","PR_STATE":"MERGED","BRANCH":"b","WORKTREE_PATH":"","CREATED_DATE":"","BACKUP_MANIFEST_PATH":"","NOTES_BACKUP_PATH":"","BRANCH_DELETED":"","CLAUDE_CODE_RESTART_REQUIRED":"","CC_RESTART_REQUIRED":"required","CC_RESTART_REASON":"test-reason","VSCODE_RELOAD_REQUIRED":"","VSCODE_RELOAD_REASON":"","INSTALLER_RERUN_REQUIRED":"","INSTALLER_RERUN_REASON":"","OS_REBOOT_REQUIRED":"","OS_REBOOT_REASON":""}\n' > "${TMPDIR_BASE}/env-t20.json"
     seed_sid_fixture f1463-t20; cp "${TMPDIR_BASE}/env-t20.json" "$(ctl_path f1463-t20 final-report-env.json)"
-    render_report f1463-t20 2>/dev/null | grep -qE '<[A-Z_]+>' && fail "T20: TOKEN unresolved" || pass "T20: CC_RESTART_REQUIRED=required rendered, no TOKEN"
+    assert_filled "T20: CC_RESTART_REQUIRED=required rendered" "$(render_report f1463-t20 2>/dev/null)"
 }
 
 test_T21_nonempty_outcome_issues() {

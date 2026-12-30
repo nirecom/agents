@@ -12,13 +12,16 @@ user-invocable: true
 - Run `node "$AGENTS_MAIN_ROOT/bin/pm-state" show --session "$CLAUDE_CODE_SESSION_ID"`.
   - On anything other than `{"pm":null}` (a PM whose `id` is null or archived included), stop.
 
-## SC-0 — Resolve PLANS_DIR and session id
+## SC-0 — Resolve paths, then resume or start
 Resolve `<PLANS_DIR>` via `skills/_shared/resolve-plans-dir.md`.
 Resolve `<session-id>` from `$CLAUDE_CODE_SESSION_ID` with the fallback chain used by `--from-session`.
 If unresolvable, abort with `session id unresolved — cannot render Final Report`.
 Take `<CONTROL_DIR>` from `node "$AGENTS_MAIN_ROOT/bin/workflow-control-dir" --session <session-id> --for-write`.
 On a non-zero exit, abort.
 Substitute all three as literals in every call; shell variables do not persist between Bash calls.
+Run `node "$AGENTS_MAIN_ROOT/bin/verbatim-display" status --session "<session-id>" --kind final-report`.
+- `STATUS=none` or `STATUS=unreadable` → SC-1.
+- Any other `STATUS` → SC-6a.
 
 ## SC-1 — Detect the route
 Run `node "$AGENTS_MAIN_ROOT/bin/session-close-detect-route.js" --session "<session-id>"`.
@@ -77,29 +80,37 @@ Dispatch the `session-close-gate` worker per `skills/_shared/worker-dispatch.md`
 On `status: failed`, emit a `supervisor-report` warning and **STOP**:
 - Never run SC-6.
 - Tell the user to re-run `/session-close` manually.
-On `status: complete`:
-1. Read `gate_action` from `artifact_path` (gate JSON).
-2. Whatever its value, emit `echo "<<WORKFLOW_MARK_STEP_pre_final_report_gate_complete>>"`.
-3. `gate_action: yield` → **STOP**; SC-6 does not run.
-4. `gate_action: proceed` → SC-6.
+On `status: complete`, read `gate_action` from `artifact_path` (gate JSON):
+- `yield` → **STOP** here and follow `skills/session-close/gate-yield.md`; SC-6 does not run before `proceed`.
+- `proceed` → SC-6.
 
-## SC-6 — Emit Final Report directly into assistant text
+## SC-6 — Final Report
 Run `node "$AGENTS_MAIN_ROOT/bin/render-final-report.js" --session "<session-id>"`.
-Write its stdout into your next assistant text per `skills/_shared/final-report-emission.md`.
-After emitting, mark completion with two separate Bash calls, in this order:
-- `bash "$AGENTS_MAIN_ROOT/skills/session-close/scripts/close-alert-phase.sh" "<session-id>" "<NOTES_BACKUP_PATH>"`
-- `echo "<<WORKFLOW_MARK_STEP_final_report_complete>>"`
+Follow `skills/_shared/final-report-emission.md` with `<name>` = `final-report` until `RESULT=BODY`.
+On a non-zero exit, show its stderr to the user and end the turn; the step stays open.
 
-## SC-6a — Notify the issues' PM (fail-open)
-1. Run `node "$AGENTS_MAIN_ROOT"/bin/pm-notify record --point session-close --issue <ref>` once per `closes_issues` ref (empty → the workflow state's issue).
-2. Send it and every pending notification per `skills/_shared/pm-notify.md`.
-3. Run `node "$AGENTS_MAIN_ROOT"/bin/pm-notify close`; show its lines to the user as-is.
+## SC-6a — Alert findings
+Run `node "$AGENTS_MAIN_ROOT/bin/session-close-render-sc7.js" --session "<session-id>"`, on a resumed close too.
+Follow `skills/_shared/final-report-emission.md` with `<name>` = `session-close-findings` until `RESULT=BODY` or `RESULT=NONE`.
+On a non-zero exit (the supervisor state cannot be read), follow the `(corrupt)` row of `skills/session-close/gate-yield.md`.
 
-## SC-7 — Surface alert findings
-Run `node "$AGENTS_MAIN_ROOT/bin/session-close-render-sc7.js" --session "<session-id>"`.
-On empty stdout, skip to SC-7a.
-Emit the stdout verbatim into the assistant reply (no preamble, no wrapping).
-Then run `node "$AGENTS_MAIN_ROOT/bin/supervisor-write-alert" --session-id "<session-id>" --mark-findings-surfaced`.
+## SC-6b — Show the bodies
+Take the latest `STATUS` of each body; count `RESULT=NONE` as `shown`.
+- Any `unshown` → show every body that is not `shown`, Final Report first, in one last message.
+  - When the turn resumes, restart at SC-0.
+- No `unshown` but an `undecidable` → finish SC-7 through SC-9 first, then show each `undecidable` body in the last message.
+- Otherwise → SC-7.
+
+From SC-7 on:
+- Run each command on its own.
+- Skip a step whose result is already in this conversation.
+
+## SC-7 — Close the review phases and notify the issues' PM
+1. Run `bash "$AGENTS_MAIN_ROOT/skills/session-close/scripts/close-alert-phase.sh" "<session-id>" "<NOTES_BACKUP_PATH>"`.
+   - On exit 3, restart at SC-0.
+2. Run `node "$AGENTS_MAIN_ROOT"/bin/pm-notify record --point session-close --issue <ref>` once per `closes_issues` ref (empty → the workflow state's issue).
+3. Send it and every pending notification per `skills/_shared/pm-notify.md`.
+4. Run `node "$AGENTS_MAIN_ROOT"/bin/pm-notify close`; show its lines to the user as-is.
 
 ## SC-7a — PM completion report
 Run `node "$AGENTS_MAIN_ROOT/bin/pm-instructions" --timing after-final-report` and follow non-empty stdout.
@@ -108,11 +119,10 @@ On a non-zero exit show its stderr line and continue.
 ## SC-8 — Promote residual WORKTREE_NOTES entries
 Follow `skills/_shared/notes-promotion.md` from `node "$AGENTS_MAIN_ROOT/bin/worktree-notes-triage.js" resolve --caller session-close --session-id "<session-id>"`, then go to SC-9.
 
-## SC-9 — Relocate legacy session state (temporary, #2511)
-Run once: `bash "$AGENTS_MAIN_ROOT/skills/session-close/scripts/relocate-session-state.sh" "<session-id>"`.
-
-## SC-10 — Migrate every orphan progress file of this session chain (temporary, #2748)
-Run once after SC-9: `bash "$AGENTS_MAIN_ROOT/skills/session-close/scripts/migrate-own-session-chain.sh" "<session-id>"`.
+## SC-9 — Record the close
+Run `node "$AGENTS_MAIN_ROOT/bin/session-close-complete.js" --session "<session-id>"`.
+- On exit 3, do what its stderr lists, then run it again.
+- On any other non-zero exit, show its stderr to the user and end the turn.
 
 ## Rules
 - Never modify workflow state directly.

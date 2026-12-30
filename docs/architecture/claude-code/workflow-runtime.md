@@ -471,28 +471,27 @@ transcript is read only when a block is already a candidate.
 
 ### Final Report
 
-`/session-close` SC-6 emits the Final Report directly into assistant text
-using a schema-derived skeleton (`hooks/lib/final-report-schema.renderSkeleton`).
-The LLM reads four input files (env JSON, outcome JSON, intent.md, WORKTREE_NOTES.md
-backup) and substitutes `<PLACEHOLDER>` tokens. It emits the substituted text
-verbatim into its reply, then runs `echo "<<WORKFLOW_MARK_STEP_final_report_complete>>"`. Its issue sections list only recorded outcome entries, one per (repo, N); a sibling issue is recorded as `subsumed` only when gh reports it CLOSED (#3043, #1889).
+CLIs own the text of the Final Report and the model only translates and prints it (#3382), because a
+report the model assembles or pastes from memory gets rewritten or left in the tool result.
 
-`stop-final-report-guard.js` blocks the turn if any of the 10 headings from
-`getSectionHeadings(sid)` is absent after the last `## Final Report — <sid>` line
-in the transcript, or if any unsubstituted `<TOKEN>` remains. Exit 2 + `decision:
-block` re-prompts with the specific missing headings or residual tokens listed.
+- **Render** — `/session-close` SC-6 runs `bin/render-final-report.js`, which fills the schema skeleton
+  (`hooks/lib/final-report-schema.js`) from the env JSON, outcome JSON, notes backup and supervisor state.
+  SC-6a does the same for the supervisor findings with `bin/session-close-render-sc7.js`. The issue
+  sections list only recorded outcome entries, one per (repo, N); a sibling issue is recorded as
+  `subsumed` only when gh reports it CLOSED (#3043, #1889).
+- **Translate** — the text is cut into fixed parts (headings, item labels, commands, paths, state values)
+  and sentences. With a non-English `CONV_LANG` the CLI lists the sentences (`RESULT=TRANSLATE`, or
+  `RESULT=MISSING` for the ones left out), merges the translations and answers `RESULT=BODY`.
+- **Display** — each body is registered in `hooks/lib/verbatim-display/`. SC-6b prints it as the last
+  message, and `stop-verbatim-display-guard.js` blocks a Stop that leaves it unshown, with the body in
+  the reason. Once shown, it asks for the rest of the procedure (SC-7 on).
+- **Record** — SC-9 runs `bin/session-close-complete.js`, the only writer of the `pre_final_report_gate`
+  and `final_report` marks. It refuses while a body is unshown or a remaining step has not run
+  (`hooks/workflow-state/record-step-verdict/close-marks.js`).
 
-The renderer (`bin/worktree-final-report.js`) was removed in #771: its paste-from-tool-result
-path permitted LLM semantic rewrites (#626, #700, #765).
-That guard (lane A) only runs once `/session-close` wrote the env file, so lane B blocks as
-"close procedure not run" when the env file is absent but `bin/workflow/next-step` reports
-`pre_final_report_gate`; reinstating the renderer would restore the rewrite path instead.
-Two exits shared by both lanes (`stop-final-report-guard/exits.js`, #1192) end every block and
-are named in every reason: `WORKFLOW_OFF` for the session, and a session-close gate artifact
-whose `gate_action` is `yield`. Lane B also fails open when next-step cannot be consulted;
-`stop-premature-stop-guard.js` yields to it so the two guards never both speak. Lane A's
-no-heading reason embeds the rendered Final Report for verbatim re-emission (#2337) and
-degrades to carrying no embed when the renderer fails.
+When the procedure was never run, `stop-premature-stop-guard.js` asks for `/session-close` at the closing
+gate. Every block names the same two exits, `WORKFLOW_OFF` and a workflow abort (`hooks/lib/workflow-exits.js`).
+Hook contracts: [settings/hooks.md](settings/hooks.md).
 
 **Cycle boundary.** Re-running `/workflow-init` after a finished cycle closes it (#2875):
 `hooks/workflow-state/cycle-state.js` appends `cycle_boundary` (reason `reinit-entry` at init

@@ -22,7 +22,10 @@ ASSEMBLY_ERE='"agents", "supervisor(-audit)?[.]md"'
 TRIPWIRE_HINT="classify it in the #2100 detail-plan Step 6 table (H1-H10) and add formatAgentModelLine(<role>) after each spawn line, or mark it path-assembly-only here"
 
 # Classified hit set (Background of the #2100 detail plan): spawn instruction + path assembly only.
+# audit-launch-lines.js (#3382) is path-assembly-only: it names the agent in a comment and builds
+# prompt lines for its callers, never a spawn instruction.
 EXPECTED_HITS="bin/session-close-render-sc7.js
+hooks/lib/audit-launch-lines.js
 hooks/lib/supervisor-findings-render.js
 hooks/lib/supervisor-report-format.js
 hooks/stop-l2-findings-display.js
@@ -89,7 +92,7 @@ fi
 if [ -z "$raw_hits" ]; then
     fail "M4-1 hit set" "grep found no file at all — vacuous scan"
 elif [ "$got_hits" = "$want_hits" ]; then
-    pass "M4-1 hit set equals the 6 classified files"
+    pass "M4-1 hit set equals the 7 classified files"
 else
     extra="$(comm -23 <(printf '%s\n' "$got_hits") <(printf '%s\n' "$want_hits") | tr '\n' ' ')"
     gone="$(comm -13 <(printf '%s\n' "$got_hits") <(printf '%s\n' "$want_hits") | tr '\n' ' ')"

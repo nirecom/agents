@@ -18,24 +18,14 @@ EMIT_JS="${SCRIPT_CHECKOUT_ROOT}/bin/worker-dispatch/emit.js"
 SC_MD="${SCRIPT_CHECKOUT_ROOT}/skills/session-close/SKILL.md"
 SHARED_MD="skills/_shared/worker-dispatch.md"
 
-PASS=0
-FAIL=0
+DISPLAY_FIXTURE_JS="$(nodepath "$SCRIPT_CHECKOUT_ROOT")/tests/lib/verbatim-display-fixture.js"
 
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; [ -n "${2:-}" ] && echo "    detail: $2"; FAIL=$((FAIL + 1)); }
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then
-        timeout "$secs" "$@"
-    else
-        perl -e 'alarm shift; exec @ARGV' "$secs" "$@"
-    fi
-}
-
-TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/sc-gate-$$")"
-mkdir -p "$TMPD"
+TMPD="$(make_tmp)"
+readonly TMPD
 trap 'rm -rf "$TMPD"' EXIT
+harness_isolate "$(nodepath "$TMPD")"
 
 # Extract the SC-4+SC-5 gate block: everything between its heading and the next
 # `## ` heading. Gate-scoped greps must never see unrelated sections (see T13).
@@ -154,8 +144,8 @@ test_yield_stops_sc6() {
 }
 
 # ── Test 6: no workflow sentinels emitted by the worker ──────────────────────
-# Sentinel emission stays in the caller's context. The worker cannot mark a
-# workflow step complete, and emit.js neutralizes sentinel-like bytes on top.
+# The worker cannot mark a workflow step complete, and emit.js neutralizes sentinel-like
+# bytes on top. Who records the gate step instead: Test 9.
 test_no_sentinels() {
     if [ ! -f "$WORKER_JS" ]; then
         fail "6: worker module missing — cannot check sentinels"
@@ -165,12 +155,7 @@ test_no_sentinels() {
         fail "6: worker contains workflow sentinels (prohibited in worker context)"
         return
     fi
-    # Symmetric positive: the gate sentinel is emitted by the SKILL, not the worker.
-    if [ -s "$GATE_BLOCK" ] && grep -qE '<<WORKFLOW_MARK_STEP_' "$GATE_BLOCK"; then
-        pass "6: worker emits no sentinel; the gate block owns the sentinel emission"
-    else
-        fail "6: gate block no longer emits a WORKFLOW_MARK_STEP sentinel"
-    fi
+    pass "6: worker emits no sentinel"
 }
 
 # ── Test 7: no AskUserQuestion anywhere in the worker ────────────────────────
@@ -213,16 +198,28 @@ test_no_skill_invocations() {
     fi
 }
 
-# ── Test 9: gate block emits the workflow sentinel on the success path ───────
-test_sc_skill_sentinel_on_success() {
-    if [ ! -s "$GATE_BLOCK" ]; then
-        fail "9: SC-4+SC-5 gate block not found in $SC_MD"
-        return
-    fi
-    if grep -qE '<<WORKFLOW_MARK_STEP_' "$GATE_BLOCK"; then
-        pass "9: gate block emits a WORKFLOW_MARK_STEP sentinel on success"
+# ── Test 9: the gate step is recorded on the success path, by the closing CLI ─
+# #3382: a sentinel is refused for both marks of the close, and names that CLI.
+test_close_cli_records_gate() {
+    local out
+    out=$(run_with_timeout 110 node -e '
+      const V = require(process.argv[1]);
+      const { checkReleaseCompletion } = V.F.mod("hooks/workflow-state/record-step-verdict/release-steps.js");
+      const sid = V.newSession("gate-success");
+      const refused = [V.GATE, V.FINAL].every((step) => {
+        const r = checkReleaseCompletion(sid, step, "complete", "sentinel", {}, () => null);
+        return r && r.ok === false && r.message.includes("session-close-complete.js");
+      });
+      const early = V.complete(sid).rc + ":" + V.marks(sid).join("+");
+      V.display(sid);
+      V.runLeftovers(sid);
+      const r = V.complete(sid);
+      process.stdout.write("sentinel-refused=" + refused + "," + early + "," + r.rc + ":" + V.marks(sid).join("+"));
+    ' "$DISPLAY_FIXTURE_JS" 2>&1)
+    if [ "$out" = "sentinel-refused=true,3:pending+pending,0:complete+complete" ]; then
+        pass "9: only the closing CLI records the gate and the final report, on success; a sentinel is refused"
     else
-        fail "9: gate block missing WORKFLOW_MARK_STEP sentinel"
+        fail "9: the closing CLI does not record the gate step as expected" "got='$out'"
     fi
 }
 
@@ -350,7 +347,7 @@ test_yield_stops_sc6
 test_no_sentinels
 test_no_ask
 test_no_skill_invocations
-test_sc_skill_sentinel_on_success
+test_close_cli_records_gate
 test_sc_skill_yield_stop
 test_sc_skill_proceed_continues
 test_sc_skill_failed_stop

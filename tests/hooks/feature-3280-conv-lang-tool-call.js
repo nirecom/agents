@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/lib/conv-lang-tool-call.js, hooks/lib/conv-lang.js, hooks/progress-nudge.js, hooks/workflow-mark/emit.js, hooks/workflow-run-tests.js, hooks/show-plan-link.js, hooks/stop-final-report-guard.js
+// Tests: hooks/lib/conv-lang-tool-call.js, hooks/lib/conv-lang.js, hooks/progress-nudge.js, hooks/workflow-mark/emit.js, hooks/workflow-run-tests.js, hooks/show-plan-link.js, hooks/stop-verbatim-display-guard.js
 // Tags: TL1, TL2, hooks, conv-lang, directive-ledger, additional-context, issue-3280, scope:issue-specific
 // #3280 reopen: withConvLangForToolCall adds no directive to a main-session PostToolUse call (tool_use_id and a
 // valid session_id; the periodic reinject, UserPromptSubmit and the correction carry it) and never touches the
@@ -188,6 +188,6 @@ caseBegin("show-plan-link-one-directive-per-call", "hooks/show-plan-link.js");
 test("show-plan-link-one-directive-per-call", () => K.showPlanLink(ctx));
 caseEnd();
 
-caseBegin("stop-final-report-guard-prefixes-reason", "hooks/stop-final-report-guard.js");
-test("stop-final-report-guard-prefixes-reason", () => K.finalReportGuard(ctx));
+caseBegin("stop-verbatim-display-guard-prefixes-reason", "hooks/stop-verbatim-display-guard.js");
+test("stop-verbatim-display-guard-prefixes-reason", () => K.verbatimDisplayGuard(ctx));
 caseEnd();

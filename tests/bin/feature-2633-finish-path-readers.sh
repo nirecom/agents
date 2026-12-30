@@ -77,11 +77,12 @@ case_end
 # is no longer a source, so a downstream D without outcome entries lists nothing.
 case_begin "render-final-report-closed-issues-ignore-intent" "bin/render-final-report.js"
 node "$ROOT_N/tests/lib/workflow-state-tool.js" "$ROOT_N" ctl "$D" final-report-env.json '{}' >/dev/null
+export CONV_LANG=english
 run_cap node "$BIN/render-final-report.js" --session "$D"
 CLOSED_SECTION="$(printf '%s\n' "$OUT" | awk '/^### Closed Issues$/ { on = 1; next } /^### / { on = 0 } on')"
-if [ "$RC" -eq 0 ] && [[ "$OUT" == *"### Closed Issues"* ]] && [[ "$OUT" != *"#4242"* ]] && [[ "$CLOSED_SECTION" == *"- (none)"* ]]; then
+if [ "$RC" -eq 0 ] && [[ "$OUT" == RESULT=BODY* && "$OUT" == *"### Closed Issues"* ]] && [[ "$OUT" != *"#4242"* ]] && [[ "$CLOSED_SECTION" == *"- (none)"* ]]; then
   pass "render-final-report --session D does not list the intent's #4242 under Closed Issues"
-else fail "render-final-report --session D does not list the intent's #4242 under Closed Issues" "rc=$RC err=$ERR closed=$(printf '%s' "$CLOSED_SECTION" | tr '\n' ' ')"; fi
+else fail "render-final-report --session D does not list the intent's #4242 under Closed Issues" "rc=$RC first-line=${OUT%%$'\n'*} err=$ERR closed=$(printf '%s' "$CLOSED_SECTION" | tr '\n' ' ')"; fi
 case_end
 
 case_begin "issue-close-write-outcome-fallback-follows-upstream" "bin/issue-close-write-outcome.js"

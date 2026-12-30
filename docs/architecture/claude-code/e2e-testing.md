@@ -16,7 +16,7 @@ Stop-event, SubagentStop, or PostCompact paths.
 | `bin/plan-sync-init` interactive setup | TL2 (`tests/hooks/feature-2513-plan-sync-e2e/plan-sync-init-interactive.sh`, `plan-sync-init-glab.sh` — stubbed `gh` / `glab` / git) | **TL3 gap** | A real TTY session against a live GitHub or GitLab account is unobservable without credentials (#2513). |
 | `hooks/gate-plan-lang.js` | TL2 (`tests/hooks/feature-2278-pretool-lang-gates.sh` — PLG-T1..T32: per-fragment lint, per-element paths, `..` resolution, fail-open matrix, read-only/idempotent, ~200KB stdin) | **TL3 gap** | hook-registration gap: real PreToolUse firing and the CC runtime actually rejecting a Write/Edit/MultiEdit/editFiles call before the bytes land is unverifiable at TL2 (#2278). |
 | `hooks/gate-worktree-notes-lang.js` | TL2 (`tests/hooks/feature-2278-pretool-lang-gates.sh` — WNG-T1..T25: public/private routing via fixture repos, heading-bearing vs reconstructed fragments, fail-open, no cross-path aggregation) | **TL3 gap** | Same hook-registration gap as `gate-plan-lang.js`; private-repo routing additionally depends on the cwd the runtime hands the hook, which only a live session pins (#2278). |
-| `hooks/stop-final-report-guard.js` | **TL3 covered** (`tests/hooks/TL3-hook-stop-final-report-guard.sh`; TL2: `tests/hooks/feature-534-stop-final-report-guard.sh`, 20+ cases) | done (#943) | Live Stop with env-file fixture but no Final Report heading → decision:block → non-zero exit (block case). |
+| `hooks/stop-verbatim-display-guard.js` (run by `hooks/stop-ranked-blockers.js`) | **TL3 covered** (`tests/hooks/TL3-hook-stop-verbatim-display-guard.sh` — RUN_TL3-gated; TL2: `tests/hooks/feature-3382-display-guard.js`, `feature-3382-display-resume.js`, `feature-3382-ranked-blockers.js`) | done (#943, #3382) | Live Stop with a registered body the reply does not contain → the Stop is blocked with the body in the reason. |
 | `hooks/session-start.js` | **TL3 covered** (`tests/hooks/TL3-hook-session-start.sh`; TL2: `tests/hooks/feature-772-session-start-cleanup-inherit.sh`) | done (#943) | Fresh live session → createInitialState writes all-pending state; additionalContext surfaces the sid. |
 | `hooks/subagent-start.js` | **TL3 gap** (partial TL2: `tests/hooks/feature-1303-lang-hooks/group2-subagent-start.sh`; gap documented in `tests/hooks/TL3-hook-subagent-start.sh`) | **TL3 gap** (#943) | No observable side-effect file; sub-agent output-language signal is non-deterministic — no automated TL3. |
 | `hooks/lang-inject.js` | TL2 (`tests/hooks/feature-1303-lang-hooks/group1-lang-inject.sh` — real spawn: CONV_LANG per-turn, PLAN_LANG when planning, fail-open) | **P3 — add TL3** | hook-registration gap: real UserPromptSubmit firing and `additionalContext` surfacing into a live session are unverifiable at TL2. |
@@ -42,7 +42,7 @@ Stop-event, SubagentStop, or PostCompact paths.
 
 1. `workflow-mark.js` — extract existing embedded seam test to a dedicated TL3 file.
 2. `stop-confirm-plan-guard.js` — write fresh TL3 seam test.
-3. `stop-final-report-guard.js` — write fresh TL3 seam test (paired with existing TL2; both kept).
+3. `stop-verbatim-display-guard.js` — TL3 seam test in place (#3382; it replaced the Final Report guard's).
 4. `session-start.js` — write fresh TL3 seam test (paired with `feature-772-session-start-cleanup-inherit.sh`).
 5. `subagent-start.js` — TL3 gap documented; no automated TL3 yet.
 6. `post-compact.js` — TL3 gap documented; no automated TL3 yet (#3305).

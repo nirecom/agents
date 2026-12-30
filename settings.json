@@ -300,8 +300,8 @@
           },
           {
             "type": "command",
-            "command": "node \"$AGENTS_MAIN_ROOT/hooks/stop-final-report-guard.js\"",
-            "timeout": 10
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/stop-ranked-blockers.js\"",
+            "timeout": 15
           },
           {
             "type": "command",
@@ -312,11 +312,6 @@
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/stop-premature-stop-guard.js\"",
             "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node \"$AGENTS_MAIN_ROOT/hooks/supervisor-guard.js\"",
-            "timeout": 5
           },
           {
             "type": "command",

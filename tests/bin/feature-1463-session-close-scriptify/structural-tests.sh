@@ -1,6 +1,6 @@
 #!/bin/bash
-# structural-tests.sh: SKILL.md + guard structural assertions (S-series)
-# Tests: skills/session-close/SKILL.md, bin/render-final-report.js, hooks/stop-final-report-guard.js
+# structural-tests.sh: SKILL.md + renderer structural assertions (S-series)
+# Tests: skills/session-close/SKILL.md, bin/render-final-report.js
 # Tags: scope:issue-specific
 #
 # Sourced helpers: feature-1463-session-close-scriptify/helpers.sh
@@ -87,20 +87,6 @@ test_S6_render_requires_schema() {
     fi
 }
 
-# S7: SSOT moved to schema — the guard no longer defines its own
-# buildPostMergeReminder function locally.
-test_S7_guard_no_local_postmerge() {
-    if [ ! -f "$GUARD_JS" ]; then
-        skip "S7_guard_no_local_postmerge (hooks/stop-final-report-guard.js missing)"
-        return
-    fi
-    if grep -qE "function[[:space:]]+buildPostMergeReminder" "$GUARD_JS"; then
-        fail "S7_guard_no_local_postmerge: guard still defines local 'function buildPostMergeReminder' (SSOT not moved)"
-    else
-        pass "S7_guard_no_local_postmerge: guard has no local buildPostMergeReminder (SSOT in schema)"
-    fi
-}
-
 # ============ Run all ============
 
 test_S1_skill_no_node_e
@@ -109,7 +95,6 @@ test_S3_skill_refs_render
 test_S4_skill_refs_detect
 test_S5_skill_refs_sc7
 test_S6_render_requires_schema
-test_S7_guard_no_local_postmerge
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL SKIP=$SKIP"

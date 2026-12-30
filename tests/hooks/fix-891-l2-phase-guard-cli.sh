@@ -412,7 +412,7 @@ let fatal = null;
 const ctx = {
   cmd: 'echo \"<<WORKFLOW_MARK_STEP_pre_final_report_gate_complete>>\"',
   sessionId: 'g44-sid',
-  pushMessage: (m) => messages.push(m),
+  pushMessage: (m) => messages.push(m), pushUnapplied: (m) => messages.push(m),
   signalFatal: (m) => { fatal = m; },
 };
 process.env.WORKFLOW_STATE_DIR = require('os').tmpdir();

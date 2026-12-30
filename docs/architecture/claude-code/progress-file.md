@@ -28,7 +28,7 @@ The `session-` part keeps the name apart from topic names that end in `-progress
 
 ### Orphan progress file migration (temporary)
 
-Before #2748 a session-downstream could write its own `<sid>-session-progress.md` and plans: an **orphan progress file**. `bin/migrate-orphan-progress-files` (dry-run by default, `--apply` to write) merges each one into the first_session_id file, renames the session-downstream's plans to the first_session_id name (the newer plan wins on a clash), and skips a session that is still active (`skip-active`). `/session-close` SC-10 runs it for the closing session chain. The CLI, `hooks/lib/temporary-migrations/orphan-progress-file/` and SC-10 are removed after 2026-11-22 (plans retention 30 days).
+Before #2748 a session-downstream could write its own `<sid>-session-progress.md` and plans: an **orphan progress file**. `bin/migrate-orphan-progress-files` (dry-run by default, `--apply` to write) merges each one into the first_session_id file, renames the session-downstream's plans to the first_session_id name (the newer plan wins on a clash), and skips a session that is still active (`skip-active`). `bin/session-close-complete.js` (`/session-close` SC-9) runs it for the closing session chain. The CLI, `hooks/lib/temporary-migrations/orphan-progress-file/` and that call are removed after 2026-11-22 (plans retention 30 days).
 
 ## Template
 

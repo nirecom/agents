@@ -13,7 +13,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { after, test } = require("node:test");
 const F = require("../lib/worktree-leftover-fixture");
-const G = require("../lib/final-report-guard-fixture");
+const V = require("../lib/verbatim-display-fixture");
 
 const ID_PATH = "hooks/lib/issue-identity.js";
 const id = (name) => F.need(ID_PATH, name);
@@ -255,7 +255,7 @@ test("render-no-outcome-reads-not-recorded-yet", () => {
   for (const outcome of [null, undefined]) {
     const r = render(outcome, { closesIssues: [3043] });
     assert.deepStrictEqual(outcomeLines(r), [NOT_RECORDED], r);
-    assert.ok(!TOKEN_RE.test(NOT_RECORDED), "the wording never matches the stop guard token regex");
+    assert.ok(!TOKEN_RE.test(NOT_RECORDED), "the wording never reads as an unfilled <TOKEN>");
     assert.ok(!closedList(r).some((l) => /#\d/.test(l)), `nothing is listed as closed:\n${closedList(r).join("\n")}`);
   }
 });
@@ -263,17 +263,16 @@ caseEnd();
 
 // The real CLI: --session reads <sid>.control/issue-close-outcome.json and passes its homeRepo.
 function renderCli(sid, outcome) {
-  G.writeEnv(sid);
-  G.writeControl(sid, "issue-close-outcome.json", outcome);
-  return G.runRenderer(sid, SB);
+  V.writeEnvFile(sid);
+  V.writeControl(sid, "issue-close-outcome.json", outcome);
+  return V.register(sid, V.REPORT, { cwd: SB });
 }
 
 caseBegin("cli-reads-outcome-home-repo", "bin/render-final-report.js");
 test("cli-reads-outcome-home-repo", () => {
   const r = renderCli("c1889-home", { homeRepo: "o/r", issues: [entry(42, "succeeded"),
     entry(42, "succeeded", { issueRepo: "o/r" }), entry(43, "succeeded", { issueRepo: "a/b" })] });
-  assert.strictEqual(r.rc, 0, r.err);
-  assert.deepStrictEqual(closedList(r.out), ["- #42", "- a/b#43"], r.out);
+  assert.deepStrictEqual(closedList(r), ["- #42", "- a/b#43"], r);
 });
 caseEnd();
 
@@ -281,16 +280,14 @@ caseBegin("cli-invalid-home-repo-is-not-used", "bin/render-final-report.js");
 test("cli-invalid-home-repo-is-not-used", () => {
   const r = renderCli("c1889-badhome", { homeRepo: "not a repo", issues: [entry(42, "succeeded"),
     entry(42, "succeeded", { issueRepo: "o/r" })] });
-  assert.strictEqual(r.rc, 0, r.err);
-  assert.deepStrictEqual(closedList(r.out), ["- #42", "- o/r#42"], `an invalid homeRepo does not normalize:\n${r.out}`);
+  assert.deepStrictEqual(closedList(r), ["- #42", "- o/r#42"], `an invalid homeRepo does not normalize:\n${r}`);
 });
 caseEnd();
 
 caseBegin("cli-old-bag-without-home-repo-renders", "bin/render-final-report.js");
 test("cli-old-bag-without-home-repo-renders", () => {
   const r = renderCli("c1889-old", { issues: [entry(42, "succeeded"), entry(44, "failed")] });
-  assert.strictEqual(r.rc, 0, r.err);
-  assert.deepStrictEqual(closedList(r.out), ["- #42"], r.out);
-  assert.match(outcomeLines(r.out).join("\n"), /^- #44: failed/m);
+  assert.deepStrictEqual(closedList(r), ["- #42"], r);
+  assert.match(outcomeLines(r).join("\n"), /^- #44: failed/m);
 });
 caseEnd();

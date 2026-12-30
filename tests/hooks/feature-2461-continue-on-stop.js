@@ -125,6 +125,20 @@ test("write_code in flight: Jev is asked without starting next-step, a confident
   assert.ok(r.block, "blocked");
   assert.strictEqual(F.spyCalls(s.sc).filter((c) => c.args.length && F.fwd(c.args[0]).endsWith("bin/workflow/next-step")).length, 0, "next-step not started");
 });
+test("write_code in flight with a registered body not shown: the display guard asks, Jev is not asked and adds no block", () => {
+  const s = scene("route-unshown-body", "invoke");
+  F.markSteps(s.sc, s.sid, [["write_code", "in_progress"]]);
+  const body = "## Final Report\n- unshown";
+  F.writeControl(s.sc, s.sid, "verbatim-display-final-report.json",
+    JSON.stringify({ draft: null, entries: [{ id: "0123456789abcdef", body, registered_at: new Date().toISOString(), shown_at: null }] }));
+  assert.strictEqual(inFlight(s), "write_code", "premise");
+  YES();
+  const r = stop(s);
+  assert.strictEqual(r.q, 0, "no query");
+  assert.strictEqual(r.block, null, `no second block (stdout ${r.o.stdout.slice(0, 300)})`);
+  const ranked = F.runHook(s.sc, mock, "hooks/stop-ranked-blockers.js", { session_id: s.sid, hook_event_name: "Stop", stop_hook_active: false, transcript_path: s.tp, cwd: F.fwd(s.sc.cwd) });
+  assert.ok(ranked.json && ranked.json.decision === "block" && ranked.json.reason.includes(body), `the display guard asks (stdout ${ranked.stdout.slice(0, 300)})`);
+});
 test("the reason is fixed: the same key on another transcript gives the same text", () => {
   const a = scene("fixed-a", "done");
   const b = scene("fixed-b", "done", [F.U("go"), F.A(F.TU("Bash", { command: "pwd" })), F.R(), F.A(F.T("Remaining: tests and docs."))]);

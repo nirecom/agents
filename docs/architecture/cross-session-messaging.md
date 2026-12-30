@@ -254,7 +254,7 @@ workflow. Notes the PM could not take land in its mailbox; `pm-notify close` rep
 | `scope-change` | `next-step` gate on an approved detail scope change | `confirm-plan.md` `present-and-stop` |
 | `reopen`, `split`, detach | `issue-create-dispatch.sh` (`reopen`, `bulk-sub-of`, `make-parent`) | `/issue-create` after Phase 4 |
 | `merge` | `/merge-to-main` MM-3a, `/get-release-approval` GA-4 (web merge) | the same steps |
-| `session-close` | `/session-close` SC-6a | SC-6a, then `pm-notify close` |
+| `session-close` | `/session-close` SC-7 | SC-7, then `pm-notify close` |
 
 - Two or more owners among a session's issues block `/workflow-init` with `REASON=multi-pm`
   after a `multi-pm` note goes to each PM; the user reassigns with `/pm-remove` / `/pm-add`.

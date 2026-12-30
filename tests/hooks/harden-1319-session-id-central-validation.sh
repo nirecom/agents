@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # tests/hooks/harden-1319-session-id-central-validation.sh
-# Tests: hooks/workflow-state/state-io/core.js, hooks/workflow-state/session-id.js, hooks/lib/session-markers.js, hooks/stop-final-report-guard.js, hooks/stop-l2-findings-display.js, hooks/stop-premature-stop-guard.js, hooks/supervisor-guard.js
+# Tests: hooks/workflow-state/state-io/core.js, hooks/workflow-state/session-id.js, hooks/lib/session-markers.js, hooks/stop-l2-findings-display.js, hooks/stop-premature-stop-guard.js, hooks/supervisor-guard.js
 # Tags: session-id, validation, path-traversal, hardening, scope:issue-specific, pwsh-not-required, TL1, TL2
 #
 # Issue #1319 — session-id validation is centralised in core.js's
 # SESSION_ID_VALID_RE, enforced on every resolveSessionId() return path, so the
-# four Stop-hook consumers below no longer carry their own regex guard.
-# U1-U6 are TL1 (pure function). I1-I4 are TL2 (real spawned hook process).
+# Stop-hook consumers below no longer carry their own regex guard.
+# U1-U6 are TL1 (pure function). I2-I4 are TL2 (real spawned hook process).
 # L3 gap: a real Stop hook payload is not exercised — mitigated at
 # WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh.
 
@@ -114,7 +114,7 @@ run_U4() {
 }
 
 # ---------------------------------------------------------------------------
-# I1/I2: two of the four consumers whose redundant regex guard was removed.
+# I2-I4: the Stop hooks whose redundant regex guard was removed.
 # Feeding a malformed session_id through real stdin must still fail-open
 # (exit 0, no decision:block) — the externally observable behaviour is
 # unchanged by the removal, which is the whole point of #1319.
@@ -123,7 +123,7 @@ run_U4() {
 run_consumer_case() {
     local id="$1" rel="$2" tmp tn rc out hook
     hook="$SCRIPT_CHECKOUT_ROOT/$rel"
-    if [ ! -f "$hook" ]; then skip "$id: $rel not present"; return; fi
+    if [ ! -f "$hook" ]; then fail "$id: $rel not present"; return; fi
     tmp="$(make_tmp)"; tn="$(node_path "$tmp")"
     out=$(echo '{"stop_hook_active":false,"session_id":"../../etc/passwd","transcript_path":""}' \
         | WORKFLOW_STATE_DIR="$tn" WORKFLOW_PLANS_DIR="$tn" \
@@ -137,9 +137,7 @@ run_consumer_case() {
     fi
 }
 
-run_I1() { run_consumer_case "I1" "hooks/stop-final-report-guard.js"; }
 run_I2() { run_consumer_case "I2" "hooks/stop-l2-findings-display.js"; }
-# I3/I4 (CPR-ORTH): the other two of the four consumers whose regex guard was removed.
 run_I3() { run_consumer_case "I3" "hooks/stop-premature-stop-guard.js"; }
 run_I4() { run_consumer_case "I4" "hooks/supervisor-guard.js"; }
 
@@ -264,7 +262,6 @@ run_U3
 run_U4
 run_U5
 run_U6
-run_I1
 run_I2
 run_I3
 run_I4

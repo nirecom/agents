@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 "use strict";
 // Stop hook: hand alert mode supervisor findings to the model after session completion
-// when SC-7 did not run (or when the hook fires before session-close).
+// when bin/session-close-render-sc7.js did not run (or when the hook fires before session-close).
 // Fires only when neither findings_surfaced_at nor findings_sent_to_model_at is set and
 // alert mode has completed (or is in the #961 stale-pending state). Emits
 // additionalContext only (model-facing) — never blocks — so it records
-// findings_sent_to_model_at, never findings_surfaced_at, which SC-7 owns (#2919).
+// findings_sent_to_model_at, never findings_surfaced_at, which session close owns (#2919).
 
 const path = require("path");
 const { readHookInput } = require("./lib/read-stdin");

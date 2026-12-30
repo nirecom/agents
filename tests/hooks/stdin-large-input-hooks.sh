@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/hooks/stdin-large-input-hooks.sh
-# Tests: hooks/block-dotenv.js, hooks/scan-outbound.js, bin/scan-offensive, hooks/enforce-system-ops.js, hooks/bash-guard.js, hooks/workflow-mark.js, hooks/stop-final-report-guard.js, hooks/workflow-gate.js, hooks/enforce-worktree.js
+# Tests: hooks/block-dotenv.js, hooks/scan-outbound.js, bin/scan-offensive, hooks/enforce-system-ops.js, hooks/bash-guard.js, hooks/workflow-mark.js, hooks/workflow-gate.js, hooks/enforce-worktree.js
 # Tags: TL1, hook, stdin, read-stdin, large-input, chunked-read, fail-close, scope:common, pwsh-not-required
 # Hook stdin past the first read chunk (#1810 S10 + S8 check 1): inputs larger
 # than 4096 and 65536 bytes put the decisive field AFTER the padding, through a
@@ -114,13 +114,6 @@ for n in "${SIZES[@]}"; do for r in "${ROUTES[@]}"; do
     build mark "$n" "$sid"; feed "$r" "$HOOKS/workflow-mark.js"
     st="$(node "$SUITE/step-status.js" "$(np "$SCRIPT_CHECKOUT_ROOT")" "$sid" user_verification)"
     if [[ "$st" == complete ]] && no_stdin_diag "$ERR"; then pass "workflow-mark/$n/$r"; else fail "workflow-mark/$n/$r" "status=$st $(ctx)"; fi
-done; done
-case_end
-
-case_begin "stop-final-report-guard-large-input-no-diagnostic" "hooks/stop-final-report-guard.js"
-for n in "${SIZES[@]}"; do for r in "${ROUTES[@]}"; do
-    build stop "$n" "sil-stop-$n-$r"; feed "$r" "$HOOKS/stop-final-report-guard.js"
-    if [[ "$RC" == 0 ]] && no_stdin_diag "$ERR"; then pass "stop-final-report-guard/$n/$r"; else fail "stop-final-report-guard/$n/$r" "$(ctx)"; fi
 done; done
 case_end
 

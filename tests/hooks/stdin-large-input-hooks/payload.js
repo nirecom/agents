@@ -2,8 +2,8 @@
 // Builds one hook-input JSON payload whose decisive field lands AFTER `size`
 // bytes, so a reader that corrupts or truncates input past the first chunk
 // cannot reach it. Usage: node payload.js <kind> <size> <outFile> [arg]
-//   kind: dotenv | outbound | sysops | bashguard | mark | stop | gate | worktree
-//   arg : file path (outbound / gate / worktree) or session id (mark / stop)
+//   kind: dotenv | outbound | sysops | bashguard | mark | gate | worktree
+//   arg : file path (outbound / gate / worktree) or session id (mark)
 // size 0 writes an empty file (the zero-byte json-invalid case).
 const fs = require("fs");
 
@@ -41,7 +41,6 @@ const builders = {
     tool_input: { command: VERIFIED },
     tool_response: { exit_code: 0, stdout: "", stderr: "" },
   }),
-  stop: () => ({ padding: pad, session_id: arg, hook_event_name: "Stop", stop_hook_active: false }),
   gate: () => ({ padding: pad, tool_name: "Read", tool_input: { file_path: arg, filler: pad } }),
   worktree: () => ({
     padding: pad,

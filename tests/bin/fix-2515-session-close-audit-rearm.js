@@ -8,13 +8,14 @@
 // cases run the gate in a child with the real spawn and the real writeAudit / report CLIs (TL2).
 
 // TL3 gap (what this test does NOT catch):
-// - the gate reached through bin/worker-dispatch from a live /session-close run (entry, anchors, family
-//   resolved by the dispatcher rather than built by the driver)
+// - a live /session-close run that dispatches the gate and copies audit_launch into the audit's prompt
+//   (the dispatcher itself is run here, by the "through the dispatcher" cases)
 require("../lib/harness");
 const { isolate } = require("../lib/harness");
 
 const test = require("node:test");
 const assert = require("node:assert");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -124,6 +125,74 @@ test("edge: null timestamps read as not finished", () => {
   assert.strictEqual(alert.gateAction, "yield");
 });
 
+const gateJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+test("an audit in_progress keeps the gate waiting like a pending one, and the gate JSON gives its launch lines", () => {
+  const LINES = ["Trigger: gate-cause", "Audit run ID: run-0042", "Sub-checks: scope,claims"];
+  for (const phase of ["pending", "in_progress"]) {
+    const audit = (armedAt, more) => auditState({ audit_phase: phase, audit_armed_at: new Date(armedAt).toISOString(), audit_last_run_at: null,
+      audit_run_id: "run-0042", audit_cause: "gate-cause", pending_sub_checks: ["scope", "claims"], ...more });
+    const open = gate.evaluateAudit(audit(NOW - 60000), NOW);
+    assert.strictEqual(open.gateAction, "yield", `${phase}: ${JSON.stringify(open)}`);
+    assert.strictEqual(open.repair, null, `${phase}: nothing to repair`);
+    assert.strictEqual(gate.evaluateAudit(audit(NOW - 60000, { audit_last_run_at: iso(-30) }), NOW).repair, "audit", `${phase}: a finished run is repaired`);
+    const { res } = runGate(audit(Date.now() - 60000));
+    assert.match(res.summary, /gate_action=yield/, `${phase}: ${res.summary}`);
+    assert.deepStrictEqual(gateJson(res.artifactPath).audit_launch.slice(1), LINES, `${phase}: the lines after "State file:"`);
+  }
+  const done = runGate(auditState({ audit_phase: "done", audit_run_id: "run-0042", audit_cause: "gate-cause", pending_sub_checks: ["scope"] })).res;
+  assert.deepStrictEqual(gateJson(done.artifactPath), { gate_action: "proceed" }, "no launch lines when nothing is waited on");
+});
+
+// dispatchGate(tag, state) -> {out, summary, gate, stateFile}: the real dispatcher on a state root whose path is long
+// enough that the launch lines would not fit the 300 characters it leaves of a summary.
+function dispatchGate(tag, state) {
+  const root = path.join(TMP, `d-${tag}`);
+  const repo = path.join(root, "repo");
+  const plans = path.join(root, "plans");
+  const stateDir = path.join(root, "long-state-root-".padEnd(Math.max(20, 190 - root.length), "x"));
+  const control = path.join(stateDir, `f2515-${tag}.control`);
+  for (const d of [repo, plans, control]) fs.mkdirSync(d, { recursive: true });
+  const git = spawnSync("git", ["init", "-q", "-b", "main", repo], { encoding: "utf8" });
+  assert.strictEqual(git.status, 0, `fixture repo: ${git.stderr}`);
+  spawnSync("git", ["-C", repo, "config", "core.hooksPath", "/dev/null"]);
+  if (state) fs.writeFileSync(path.join(control, "supervisor-state.json"), JSON.stringify(state));
+  const payload = path.join(plans, "payload.json");
+  fs.writeFileSync(payload, JSON.stringify({ session_id: `f2515-${tag}`, plans_dir: plans, artifact_dir: plans }));
+  const env = { ...process.env, WORKFLOW_STATE_DIR: stateDir, WORKFLOW_PLANS_DIR: plans };
+  delete env.CLAUDE_CODE_SESSION_ID;
+  const r = spawnSync(process.execPath, [path.join(ROOT, "bin/worker-dispatch.js"), "session-close-gate", repo, payload], { env, cwd: root, encoding: "utf8", timeout: 90000 });
+  const field = (name) => (new RegExp(`^${name}: (.*)$`, "m").exec(r.stdout) || [])[1];
+  assert.strictEqual(field("status"), "complete", `${tag}: rc=${r.status} ${r.stdout} ${r.stderr}`);
+  return { summary: field("summary"), gate: gateJson(field("artifact_path")), stateFile: path.join(control, "supervisor-state.json") };
+}
+
+test("through the dispatcher every launch line reaches the caller whole, however long the state root is", () => {
+  const armed = new Date(Date.now() - 1000).toISOString();
+  const drift = ["src/one/undeclared-file.js", "src/two/undeclared-file.js", "docs/three/undeclared-file.md"];
+  const LINES = ["Trigger: gate-cause", "Audit run ID: run-0042", "Sub-checks: scope,claims"];
+  for (const [tag, scopeDrift, extra] of [["plain", null, []], ["drift", drift, [`Scope drift (undeclared files): ${drift.join(", ")}`]]]) {
+    const r = dispatchGate(tag, auditState({ audit_armed_at: armed, audit_last_run_at: null, audit_run_id: "run-0042", pending_sub_checks: ["scope", "claims"],
+      ledger: [{ id: "run-0042", outcome: "armed", cause: "gate-cause", scope_drift: scopeDrift }] }));
+    const [stateLine, ...rest] = r.gate.audit_launch;
+    assert.strictEqual(r.gate.gate_action, "yield", tag);
+    assert.strictEqual(path.resolve(stateLine.replace(/^State file: /, "")), path.resolve(r.stateFile), `${tag}: the whole state path`);
+    assert.deepStrictEqual(rest, [...LINES, ...extra], tag);
+    assert.ok([...LINES, stateLine, ...extra].join("; ").length + r.summary.length > 300, `${tag}: fixture: too long for a summary`);
+    assert.match(r.summary, /^gate_action=yield;.*audit_phase: pending$/, `${tag}: the summary ends with the phase`);
+  }
+});
+
+test("through the dispatcher a proceed and an alert-only yield carry no audit_launch", () => {
+  const settled = { audit_phase: "done", audit_run_id: "run-0042", audit_cause: "gate-cause", pending_sub_checks: ["scope"], ledger: [] };
+  const waiting = { alert_phase: "pending", alert_armed_at: new Date(Date.now() - 1000).toISOString(), last_run_at: null };
+  for (const [tag, state, action] of [["no-state", null, "proceed"], ["settled", { alert: { alert_phase: "done" }, audit: settled }, "proceed"],
+    ["alert-only", { alert: waiting, audit: settled }, "yield"]]) {
+    const r = dispatchGate(tag, state);
+    assert.deepStrictEqual(r.gate, { gate_action: action }, tag);
+    assert.match(r.summary, new RegExp(`^gate_action=${action};`), tag);
+  }
+});
+
 test("(e) applyRepair passes --run-id <audit_run_id> to writeAudit", () => {
   writeAuditStatus = 0;
   const armed = new Date(Date.now() - 120000).toISOString();
@@ -151,7 +220,6 @@ test("(f) a non-zero writeAudit exit leaves a warning finding", () => {
 
 // realRepair(mode) -> the driver's JSON: the gate run in a child whose HOME / USERPROFILE is a temp
 // home and whose workflow dirs are unset, so the real CLIs it spawns share that state root.
-const { spawnSync } = require("node:child_process");
 const DRIVER = path.join(__dirname, "fix-2515-session-close-audit-rearm", "real-repair-driver.js");
 function realRepair(mode) {
   const home = path.join(TMP, `home-${mode}`);

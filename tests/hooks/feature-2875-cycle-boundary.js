@@ -1,5 +1,5 @@
 "use strict";
-// Tests: hooks/workflow-state/cycle-state.js, hooks/lib/wf-init-begun-mark.js, hooks/workflow-state/record-step-verdict.js, hooks/workflow-state/state-io/events.js, hooks/workflow-state/state-io/projection.js, hooks/workflow-state/resolve-worktree-path.js, hooks/stop-final-report-guard.js
+// Tests: hooks/workflow-state/cycle-state.js, hooks/lib/wf-init-begun-mark.js, hooks/workflow-state/record-step-verdict.js, hooks/workflow-state/state-io/events.js, hooks/workflow-state/state-io/projection.js, hooks/workflow-state/resolve-worktree-path.js, hooks/stop-verbatim-display-guard.js
 // Tags: feature-2875, cycle-boundary, reinit, workflow-init, control-dir, final-report, worktree, leftover, scope:issue-specific, TL2, pwsh-not-required
 // #2875 root cause 1: a session that merged, closed, and ran /workflow-init again kept the closed
 // cycle's control files, worktree cwd, and write-once fields. The regression cases replay that run
@@ -190,22 +190,27 @@ test("next-step-after-boundary-sees-no-leftover", () => {
 });
 caseEnd();
 
-caseBegin("stop-guard-after-boundary-does-not-block", "hooks/stop-final-report-guard.js");
+caseBegin("stop-guard-after-boundary-does-not-block", "hooks/stop-verbatim-display-guard.js");
 test("stop-guard-after-boundary-does-not-block", () => {
   const sid = "cyc-5";
   const fx = closedCycle(sid);
-  markWorkflowInitBegun(sid);
+  const name = "verbatim-display-final-report.json";
+  const at = (hours) => new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  fs.writeFileSync(path.join(fx.dir, name), JSON.stringify({ draft: null,
+    entries: [{ id: "f2875", body: "## Final Report of the closed cycle", registered_at: at(1), shown_at: null }] }));
   const transcript = path.join(TRANSCRIPTS, `${sid}.jsonl`);
   fs.writeFileSync(transcript, [
-    JSON.stringify({ type: "user", message: { role: "user", content: "start the next task" } }),
-    JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Starting the new cycle." }] } }),
+    JSON.stringify({ type: "user", timestamp: at(2), message: { role: "user", content: "start the next task" } }),
+    JSON.stringify({ type: "assistant", timestamp: at(0.5), message: { content: [{ type: "text", text: "Starting the new cycle." }] } }),
   ].join("\n") + "\n");
+  markWorkflowInitBegun(sid);
+  assert.ok(fs.existsSync(path.join(fx.dir, "cycle-archive", "1", name)), `${name} must be archived under cycle-archive/1`);
   const env = Object.assign({}, process.env, { CLAUDE_PROJECT_DIR: fx.main, CLAUDE_TRANSCRIPT_BASE_DIR: TRANSCRIPTS });
-  const r = F.runNode([F.rel("hooks/stop-final-report-guard.js")], {
-    cwd: fx.main, env, input: JSON.stringify({ session_id: sid, transcript_path: transcript }),
+  const r = F.runNode([F.rel("hooks/stop-verbatim-display-guard.js")], {
+    cwd: fx.main, env, input: JSON.stringify({ session_id: sid, transcript_path: transcript, last_assistant_message: "Starting the new cycle." }),
   });
   assert.strictEqual(r.rc, 0, `the guard blocked a new cycle:\n${r.out}`);
-  assert.ok(!/"decision":"block"/.test(r.out), r.out);
+  assert.ok(!/"decision":\s*"block"/.test(r.out), r.out);
 });
 caseEnd();
 

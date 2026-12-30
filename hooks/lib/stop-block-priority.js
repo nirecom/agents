@@ -2,11 +2,13 @@
 // hooks/lib/stop-block-priority.js — which Stop blocker wins when several would block one turn (#2935).
 // Claude Code runs every Stop hook of a turn and keeps any block, so the order is enforced by each
 // lower-ranked hook yielding: while an approval is awaited, the confirm guard's continue
-// is the only block, and supervisor-guard, premature-stop (C4) and Jev (under C4) stay silent.
+// is the only block, and the hooks below it stay silent. supervisor-guard outranks verbatim-display-guard
+// through hooks/stop-ranked-blockers.js, which starts them one after the other.
 
 const STOP_BLOCK_PRIORITY = Object.freeze([
   "confirm-plan-guard",
   "supervisor-guard",
+  "verbatim-display-guard",
   "premature-stop-guard",
   "jev-stop-consult",
 ]);
@@ -21,4 +23,15 @@ function yieldsToPresentation(sid, cwd) {
   }
 }
 
-module.exports = { STOP_BLOCK_PRIORITY, yieldsToPresentation };
+// yieldsToVerbatimDisplay(sid, input) -> true while the display guard has a body to show or a procedure to
+// resume (#3382); the hooks ranked below it stay silent. Same predicate as that guard, never throws.
+function yieldsToVerbatimDisplay(sid, input) {
+  try {
+    const { unshown, resume } = require("./verbatim-display/owed").owedOf(sid, input || {});
+    return unshown.length + resume.length > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+module.exports = { STOP_BLOCK_PRIORITY, yieldsToPresentation, yieldsToVerbatimDisplay };

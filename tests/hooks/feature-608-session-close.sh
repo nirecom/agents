@@ -64,35 +64,19 @@ require_schema() {
     return 0
 }
 
-# ============ T6-T7: Schema unit tests (kept; the renderer is gone but schema remains) ============
+# ============ T6: Schema unit test (kept; the renderer is gone but schema remains) ============
 
 test_T6_schema_section_present() {
     require_schema "T6_schema_section_present" || return
     run_with_timeout 120 node -e "
         const s=require('${SCHEMA_JS}');
-        const h=s.getSectionHeadings('SID');
-        process.exit(h.includes('### Closed Issue Outcomes') ? 0 : 1);
+        process.exit(s.renderSkeleton('SID').split('\n').includes('### Closed Issue Outcomes') ? 0 : 1);
     " >/dev/null 2>&1
     local code=$?
     if [ "$code" = "0" ]; then
-        pass "T6_schema_section_present: getSectionHeadings includes '### Closed Issue Outcomes'"
+        pass "T6_schema_section_present: the skeleton has the line '### Closed Issue Outcomes'"
     else
-        fail "T6_schema_section_present: heading not present in schema"
-    fi
-}
-
-test_T7_schema_probes_aggregated() {
-    require_schema "T7_schema_probes_aggregated" || return
-    run_with_timeout 120 node -e "
-        const s=require('${SCHEMA_JS}');
-        const p=s.getProbes();
-        process.exit(Array.isArray(p) && p.some(x => typeof x === 'string' && x.startsWith('- ')) ? 0 : 1);
-    " >/dev/null 2>&1
-    local code=$?
-    if [ "$code" = "0" ]; then
-        pass "T7_schema_probes_aggregated: getProbes returns array containing bullet probes"
-    else
-        fail "T7_schema_probes_aggregated: probes do not look aggregated"
+        fail "T6_schema_section_present: heading not present in the skeleton"
     fi
 }
 
@@ -175,7 +159,6 @@ test_S8_schema_exports_renderSkeleton() {
 # ============ Run all ============
 
 test_T6_schema_section_present
-test_T7_schema_probes_aggregated
 
 test_S1_session_close_skill_exists
 test_S3_step_table_routes_session_close
