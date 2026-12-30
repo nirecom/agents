@@ -93,6 +93,22 @@ ok "a changed merge target drops the candidate (#92)" candidate_gone 92
 ok "the changed merge target is not written either (#95)" no_writes_for 95
 ok "one migrated closed, one stale" out_has '^SUMMARY: closed=1 edited=0 skipped=0 partial=0 pending=0 stale=1 kept=0$'
 
+# Refused after the claim, each for its own reason; #110 comes last and is still closed.
+in_scenario metatarget
+while IFS='|' read -r number reason name; do
+  [ -n "$number" ] || continue
+  untouched "refused, no write: $name (#$number)" "$number" 110
+  candidate_is "back to pending with its own reason: $name (#$number)" "$number" "pending $reason null" \
+    '`${c.state} ${c.last_failure && c.last_failure.reason} ${c.execution}`'
+  ok "it is settled without a finished step: $name (#$number)" \
+    out_has "^SETTLED: issue=$number state=pending last_step=none reason=$reason\$"
+done <<'TABLE'
+93|migrated-target|a meta target
+98|precondition|a target that closed after the claim
+100|guard-refused|a text the guard refuses after the claim
+TABLE
+ok "the three are counted, and the next one ran" out_has '^SUMMARY: closed=1 edited=0 skipped=0 partial=0 pending=3 stale=0 kept=0$'
+
 in_scenario parent
 ok "the revision was changed after the claim" test -e "$SCN/hook-71"
 untouched "no write: the revision differs when the writes would start (#71)" 71 72

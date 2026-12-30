@@ -9,7 +9,7 @@ On any non-zero exit, settle as below and go on.
 
 - Run `node "$AGENTS_MAIN_ROOT/bin/pm-notify" next`.
 - No output → return to the caller.
-- A `SEND` line → keep its `ID`, `SESSION`, `ISSUE` and `POINT` and continue.
+- A `SEND` line → keep its `ID`, `SESSION`, and the lines between `MESSAGE_BEGIN` and `MESSAGE_END`, and continue.
 
 ## PN-2. Send
 
@@ -19,7 +19,7 @@ On any non-zero exit, settle as below and go on.
 - On exit 3 (probe), SendMessage each `PROBE_TEXT_<i>` to its `PROBE_TO_<i>` as the whole message, with no header.
 - After the probes, run ListAgents again into the list file and rerun the same `find-peer` with `--probe-wait`.
 - On any other non-zero exit from `find-peer`, run `pm-notify settle --id <ID> --result offline` and go back to PN-1.
-- SendMessage to its `DESTINATION`: the header as the first line, then one line `<POINT> <ISSUE>` with a one-sentence summary.
+- SendMessage to its `DESTINATION`: the header as the first line, then the kept message lines verbatim; add no text of your own.
 - If that SendMessage fails, run its `NEXT_ON_SEND_FAILURE` and send the same message to that `DESTINATION`.
 - When that also fails or `STOP_REASON` prints, settle `offline` as above and go back to PN-1.
 

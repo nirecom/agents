@@ -36,11 +36,19 @@ Have the user add them with `/pm-add #N …`; never type it on the user's behalf
 
 Build one table per group of issues whose start order constrains each other, with waves in order.
 Put in each wave the issues that can start together, each with its reason, `blocked_by` and same-file `conflicts`.
-Change the order on your own judgment and present it to the user.
+Change the order on your own judgment.
 When the user asks for another order, check its feasibility: apply it when feasible, give the reason when not.
 Write the table only with `node "$AGENTS_MAIN_ROOT/bin/pm-state" set-sequence --session "$CLAUDE_CODE_SESSION_ID" --file <json>`.
 Read `bin/lib/pm-state/sequence.js` for the payload shape.
 On a refusal that names `gh auth status`, report it and retry after the user fixes the forge access.
+
+Show the saved order to the user in this sequence:
+
+- Run `## Start check` of `skills/_shared/pm-supervisor-duties/start-and-delivery-check.md` for the issues that can start now.
+- Settle every question to the user and finish every other report first.
+- Run `node "$AGENTS_MAIN_ROOT/bin/pm-dashboard"` last and follow the instruction line it prints; never write or edit the table yourself.
+- When it prints no table, tell the user its `REASON=` or stderr instead.
+- Use the sequence that `bin/pm-state` prints only for your own checks; never show it to the user.
 
 ## Rules
 

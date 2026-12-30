@@ -56,7 +56,8 @@ function realMd(S) {
   });
   test("contract-md: the glossary and the PM contact procedure are referenced, not restated", () => {
     const md = readMd();
-    for (const ref of ["docs/glossary/user.md", "skills/_shared/pm-pre-pr-contact.md"]) assert.ok(md.includes(ref), `no reference to ${ref}`);
+    const refs = ["docs/glossary/user.md", "skills/_shared/pm-pre-pr-contact.md", "skills/_shared/pm-supervisor-duties/start-and-delivery-check.md", "skills/_shared/leftover-work.md"];
+    for (const ref of refs) assert.ok(md.includes(ref), `no reference to ${ref}`);
   });
   test(`contract-md: within the prompt HARD limit (${PROMPT_HARD_LINES} lines)`, () => {
     const n = readMd().split(/\r?\n/).length;

@@ -56,7 +56,10 @@ GA-2b. Run `bash "$AGENTS_MAIN_ROOT/skills/get-release-approval/scripts/wait-web
 
 ## Completion
 
-GA-4. After a web merge, run `node "$AGENTS_MAIN_ROOT/bin/pm-notify" record --point merge --issue <ref>` per `closes_issues` ref and send per `skills/_shared/pm-notify.md` (fail-open).
+GA-4. **Notify the PM after a web merge (fail-open):** run `node "$AGENTS_MAIN_ROOT/bin/workflow/pr-state" --merge-state` and read `PR_URL=`.
+   Once per `closes_issues` ref, run `node "$AGENTS_MAIN_ROOT/bin/pm-notify" record --point merge --issue <ref> --pr <PR_URL>`.
+   `PR_URL` is empty → omit `--pr`.
+   Send per `skills/_shared/pm-notify.md`.
    Then run `node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --session "<session-id>"` and follow its `ACTION`.
 
 ## Rules

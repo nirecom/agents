@@ -25,4 +25,4 @@ With `reason=unstated`, only when the user's last message plainly states the rea
 
 ### PMA-3 — Issue sequence table
 
-Place the added issues in the issue sequence table per `skills/pm-init/SKILL.md` PMI-4, and present the result to the user.
+Place the added issues in the issue sequence table, save it, and show it to the user per `skills/pm-init/SKILL.md` PMI-4.

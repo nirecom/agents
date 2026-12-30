@@ -19,7 +19,7 @@ MM-2. **Read the delivery path:** run `node "$AGENTS_MAIN_ROOT/bin/session-close
 ## Pull request delivery
 
 MM-3. **Merge the PR (pull_request):** run `node "$AGENTS_MAIN_ROOT/bin/workflow/pr-state"` and read `PR_STATE=` / `PR_NUMBER=`.
-   `MERGED` → MM-3c, then MM-5.
+   `MERGED` → MM-3c, then MM-3a.
    `OPEN` with `CHANNEL=web-merge` → never merge here; stop and run `/get-release-approval`.
    `OPEN` and `PR_NUMBER` differs from the PR number in the `/get-release-approval` GA-3 approval reason → stop and re-run `/get-release-approval` instead of merging.
    `OPEN` → issue the merge as one direct Bash call, never wrapped in a helper:
@@ -36,7 +36,9 @@ MM-3. **Merge the PR (pull_request):** run `node "$AGENTS_MAIN_ROOT/bin/workflow
      Anything else → MM-5.
    `CLOSED` or `UNKNOWN` → surface the state and stop.
 
-MM-3a. **Notify the PM (fail-open):** once per `closes_issues` ref, run `node "$AGENTS_MAIN_ROOT/bin/pm-notify" record --point merge --issue <ref>`.
+MM-3a. **Notify the PM (fail-open):** run `node "$AGENTS_MAIN_ROOT/bin/workflow/pr-state" --merge-state` and read `PR_URL=`.
+   Once per `closes_issues` ref, run `node "$AGENTS_MAIN_ROOT/bin/pm-notify" record --point merge --issue <ref> --pr <PR_URL>`.
+   `PR_URL` is empty → omit `--pr`.
    Send per `skills/_shared/pm-notify.md`, then go to MM-5.
 
 MM-3b. **Bootstrap push (empty remote):** run as one standalone call:

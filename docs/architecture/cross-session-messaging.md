@@ -241,11 +241,11 @@ Before the notes-promotion final list, the session asks the PM owning its closed
 ## 8. PM notification points
 
 Why: the PM must learn of changes to its issues without polling each session. Each notification
-point records a note in the workflow session's state (`bin/pm-notify record`; a pending note for
-the same point, issue and PM is reused), and the skill loop
+point records a note in the workflow session's state (`bin/pm-notify record`), and the skill loop
 [skills/_shared/pm-notify.md](../../skills/_shared/pm-notify.md) sends it with the §6 header and
 settles it as `ack`, `timeout` or `offline`. Every layer is fail-open: a failure never blocks the
 workflow. Notes the PM could not take land in its mailbox; `pm-notify close` reports what is left.
+Fields, reuse, the merge judgment and the delivery check: [cross-session-messaging/pm-notification-contract.md](cross-session-messaging/pm-notification-contract.md).
 
 | Point | Recorded by | Sent by |
 |---|---|---|
@@ -253,7 +253,7 @@ workflow. Notes the PM could not take land in its mailbox; `pm-notify close` rep
 | `wf-meta` | `bin/workflow/set-deliverable-type --type wf-meta` | `/workflow-init` PM3 |
 | `scope-change` | `next-step` gate on an approved detail scope change | `confirm-plan.md` `present-and-stop` |
 | `reopen`, `split`, detach | `issue-create-dispatch.sh` (`reopen`, `bulk-sub-of`, `make-parent`) | `/issue-create` after Phase 4 |
-| `merge` | `/merge-to-main` MM-3a, `/get-release-approval` GA-4 (web merge) | the same steps |
+| `merge` | `/merge-to-main` MM-3a (also when the PR is already merged at MM-3), `/get-release-approval` GA-4 (web merge) | the same steps |
 | `session-close` | `/session-close` SC-7 | SC-7, then `pm-notify close` |
 
 - Two or more owners among a session's issues block `/workflow-init` with `REASON=multi-pm`

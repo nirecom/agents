@@ -79,6 +79,6 @@ The caller is the hook input's `session_id`, never the environment.
 ## PM procedure
 
 - **PMW-1 Set**: when an owned session must wait for another task, run `bin/pm-state wait --session <sid> --on <ref> [--on <ref>…]` (an issue of this repo is `--on 3056`, never `--on #3056`); when it waits on part of an issue (one PR), the PM judges its completion.
-- **PMW-2 Check**: on `(closed)` (or the PM's own check), read `qcd_max_fixer_sessions` and `workflow` / `max` from `bin/pm-state waits`.
+- **PMW-2 Check**: on `(closed)`, on a `WAIT_CLOSED` alert of the watch ([pm-progress.md](pm-progress.md#watch)), or on the PM's own check, read `qcd_max_fixer_sessions` and `workflow` / `max` from `bin/pm-state waits`.
 - **PMW-3 Clear**: run `bin/pm-state wait --session <sid> --clear`; a full host does not stop the resume, but hold the next fixer assignment.
 - **PMW-4 Resume**: send one resume message with `bin/peer-msg` to the `DESTINATION` from `find-peer --session <sid>`; that prompt restores the name.

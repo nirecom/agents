@@ -14,7 +14,8 @@ user-invocable: false
 
 1. Read `rules/github-issues.md`.
 2. Run `bash "$AGENTS_MAIN_ROOT/skills/issue-close-migrated/scripts/pre-flight.sh" "<N>" "<TYPE>" "<M>"` (omit `"<M>"` for `cancelled`).
-   On a non-zero exit, report its stderr and stop without closing.
+   On exit 3, restart this procedure with a sub-issue its stderr points to as `<M>`.
+   On any other non-zero exit, report its stderr and stop without closing.
 3. Run `bash "$AGENTS_MAIN_ROOT/bin/github-issues/close-not-planned.sh" --type "<TYPE>" "<N>"`.
    For `migrated`, write `--into <M>` before `"<N>"` yourself, never through a shell conditional.
 

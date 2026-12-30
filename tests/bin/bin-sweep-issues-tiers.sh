@@ -5,7 +5,7 @@
 # Pins that the scan never writes: tier 1 only reaches `pipeline.js begin`, the retired options
 # stop before any gh call, and the close functions (called directly) keep their order.
 # Technique: a shadow checkout holds real copies of bin/sweep-issues* plus RECORDING STUBS for
-# gh, every bin/github-issues/ close helper, pipeline.js and moved-paths.js. The fixture is
+# gh, the bin/github-issues/ close helpers, pipeline.js and moved-paths.js. The fixture is
 # built once; each case only empties the records.
 # TL3 gap: real gh API + SKILL.md gates stubbed; checked at USER_VERIFIED preflight (bin/check-verification-gate.sh).
 
@@ -45,16 +45,10 @@ make_fixture() {
     printf '#!/bin/bash\nexit "${FIXTURE_REMOTE_RC:-0}"\n' > "$FAKE/bin/is-github-dotcom-remote"
 
     local h
-    for h in parent-body-update close-completed post-close-sentinels wip-state close-not-planned; do
-        cat > "$FAKE/bin/github-issues/$h.sh" <<STUB
-#!/bin/bash
-printf '%s %s [GH_REPO=%s]\n' "$h" "\$*" "\${GH_REPO:-}" >> "$RECORD"
-for a in "\$@"; do
-    if [ "$h" = close-not-planned ] && [ "\$a" = "\${CNP_FAIL_FOR:-}" ]; then exit 1; fi
-done
-exit 0
-STUB
+    for h in parent-body-update close-completed post-close-sentinels wip-state; do
+        printf '#!/bin/bash\nprintf "%%s %%s [GH_REPO=%%s]\\n" "%s" "$*" "${GH_REPO:-}" >> "%s"\n' "$h" "$RECORD" > "$FAKE/bin/github-issues/$h.sh"
     done
+    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/lib" "$FAKE/bin/github-issues/"
 
     # parent-all-closed-check.sh <owner/repo> <N>: 0=all closed, 1=has open, 2=no sub-issues.
     cat > "$FAKE/bin/github-issues/parent-all-closed-check.sh" <<'STUB'
@@ -68,8 +62,13 @@ STUB
 
     cat > "$GHDIR/gh" <<STUB
 #!/bin/bash
-printf '%s\n' "\$*" >> "$GHREC"
+printf '%s\n' "\$*\${GH_REPO:+ [GH_REPO=\$GH_REPO]}" >> "$GHREC"
 case "\$*" in
+    "issue edit \${EDIT_FAIL_FOR:-none} "*) exit 1 ;;
+    "issue view "*)
+        filter=.; prev=""
+        for a in "\$@"; do case "\$prev" in --jq|-q) filter="\$a" ;; esac; prev="\$a"; done
+        printf '%s' '{"state":"OPEN","title":"an issue","labels":[]}' | jq -rc "\$filter" ;;
     *"--label meta"*)
         printf '%s\n' '[{"number":900,"title":"Group: alpha"},{"number":901,"title":"Group: beta"},{"number":902,"title":"Group: gamma"}]' ;;
     *"issue list"*)
@@ -115,13 +114,15 @@ STUB
 # A bin/lib/*.sh sourced by the copied entrypoints may resolve a sibling helper by basename;
 # absent from the fixture, its guard fails closed instead of running. Aborts: a setup defect.
 assert_fixture_lib_deps_resolved() {
-    local missing="" lib dep names
+    local missing="" lib file dep names
     names=" $(find "$FAKE/bin" -name '*.sh' | sed 's|.*/||' | tr '\n' ' ')"
     for lib in $(grep -rhoE --include='*.sh' 'lib/[A-Za-z0-9_-]+\.sh' "$FAKE/bin/sweep-issues.sh" "$FAKE/bin/sweep-issues" | sort -u); do
-        if [ ! -f "$FAKE/bin/$lib" ]; then missing="$missing $lib(not-copied)"; continue; fi
+        file="$FAKE/bin/$lib"
+        [ -f "$file" ] || file="$FAKE/bin/github-issues/$lib"
+        if [ ! -f "$file" ]; then missing="$missing $lib(not-copied)"; continue; fi
         while IFS= read -r dep; do
             [[ "$names" == *" $dep "* ]] || missing="$missing $dep(referenced-by:$lib)"
-        done < <(grep -oE '[A-Za-z0-9_-]+\.sh\b' "$FAKE/bin/$lib" | sort -u)
+        done < <(grep -vE '^[[:space:]]*#' "$file" | grep -oE '[A-Za-z0-9_-]+\.sh\b' | sort -u)
     done
     [ -z "$missing" ] && return 0
     fail "fixture: shadow bin/ is missing helper(s) that a sourced library resolves at runtime:$missing"
@@ -145,7 +146,7 @@ run_sweep() {
 run_actions() {
     reset_records
     OUT="$(actions_body "$1" 2>"$ERRF")"
-    OUT="$OUT"$'\n'"$(cat "$ERRF")"
+    OUT="$OUT"$'\n'"$(cat "$ERRF" "$RECORD.steps")"
 }
 actions_body() {
     cd "$REPO" || exit 70
@@ -154,7 +155,8 @@ actions_body() {
     HELPER_DIR="$FAKE/bin/github-issues" DRY_RUN=0 CLOSED=0 SKIPPED=0 PARTIAL=0
     # shellcheck disable=SC1091
     source "$FAKE/bin/sweep-issues/close-actions.sh" || { echo "LOAD-FAILED"; exit 70; }
-    close_actions_step() { printf 'STEP-%s: %s\n' "$1" "$2"; }
+    : > "$RECORD.steps"  # a file: the writes under test may discard stdout
+    close_actions_step() { printf 'STEP-%s: %s\n' "$1" "$2" >> "$RECORD.steps"; }
     "$1"
     printf 'COUNTS: closed=%s skipped=%s partial=%s\n' "$CLOSED" "$SKIPPED" "$PARTIAL"
 }
@@ -177,7 +179,7 @@ action_lines() { [ "$(grep -c '^ACTION=' <<<"$OUT")" -eq "$1" ]; }
 
 # Everything that changes GitHub: the close helpers and the gh write subcommands.
 writes() {
-    grep -E '^(parent-body-update|close-completed|post-close-sentinels|wip-state|close-not-planned) ' "$RECORD" | tr '\n' ' '
+    grep -E '^(parent-body-update|close-completed|post-close-sentinels|wip-state) ' "$RECORD" | tr '\n' ' '
     grep -E '^(issue (comment|edit|close|create|delete|reopen)|api .*(-X|--method) *(POST|PATCH|PUT|DELETE))' "$GHREC" | tr '\n' ' '
 }
 no_writes() { [ -z "$(writes)" ]; }
@@ -293,14 +295,16 @@ c8_calls() {
     act do_scope_reduce 806 "mentions synthetic-blocked-token here"
 }
 helpers_for() { grep -E "^[a-z-]+ (.* )?$1( 902)? \[" "$RECORD" | awk '{print $1}' | tr '\n' ','; }
+# The gh writes that close issue $1 as not planned, in order; a comment is reduced to its target.
+gh_writes_of() { sed -nE "s/ \[GH_REPO=.*//; s/^issue (edit|close) $1 /\1 /p; s/^issue comment $1 .*Closing as .*(#[0-9]+).*/comment \1/p" "$GHREC" | tr '\n' ','; }
 steps_of() { grep "^STEP-$1: " <<<"$OUT" | cut -d' ' -f2- | tr '\n' ','; }
 
 # Also the control for every "nothing is written" check above: the same stubs record here.
 case_begin "c8-close-actions-write-contract" "bin/sweep-issues/close-actions.sh"
 run_actions c8_calls
-ok "C8c migrated row gets --type/--into only" record_has "close-not-planned --type migrated --into 950 801 ["
-no "C8d no --repo passed to close-not-planned" grep -qE '^close-not-planned .*--repo' "$RECORD"
-ok "C8e GH_REPO exported to the helper environment" grep -qE "^close-not-planned .*\[GH_REPO=$REPO_SLUG\]" "$RECORD"
+ok "C8c the migrated row is labelled, names #950 and is closed" test "$(gh_writes_of 801)" = "edit --add-label status:migrated,comment #950,close --reason not planned,"
+ok "C8d its step names, write-start first" test "$(steps_of 801)" = "write-start,rationale comment,close-not-planned,"
+ok "C8e GH_REPO exported to gh" grep -qE "^issue close 801 .*\[GH_REPO=$REPO_SLUG\]" "$GHREC"
 ok "C8f scope-reduce succeeded" out_has "RESULT-800: rc=0 outcome=done"
 no "C8f scope-reduce row 800 is not closed" grep -qE '^close-.* 800 ' "$RECORD"
 ok "C8g the rationale of #800 is posted with gh issue comment" grep -qE '^issue comment .*800' "$GHREC"
@@ -326,10 +330,11 @@ c11_calls() {
     act do_not_planned 803 cancelled - "no longer relevant"
 }
 case_begin "c11-partial-mutation-reported" "bin/sweep-issues/close-actions.sh"
-CNP_FAIL_FOR=802 run_actions c11_calls
+EDIT_FAIL_FOR=802 run_actions c11_calls
+ok "C11a the label write of 802 was tried" grep -q '^issue edit 802 ' "$GHREC"
 ok "C11a the failing row is reported as PARTIAL" out_has "PARTIAL: issue=802 last_successful_step=rationale comment"
 ok "C11a the failure returns 1 with the last step" out_has_line "RESULT-802: rc=1 outcome=write-failed last=rationale comment"
-ok "C11b the next row (803) still runs" record_has "close-not-planned --type cancelled 803 ["
+ok "C11b the next row (803) still runs" grep -q '^issue close 803 --reason not planned' "$GHREC"
 ok "C11b counters" out_has_line "COUNTS: closed=1 skipped=0 partial=1"
 case_end
 

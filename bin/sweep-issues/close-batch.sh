@@ -136,7 +136,7 @@ close_actions_step() {
 settle() {
   local number="$1" out="" state="" reason=()
   case "$ACTION_OUTCOME" in
-    refused) reason=(--reason "$refusal") ;;
+    refused) reason=(--reason "${ACTION_REFUSAL:-$refusal}") ;;
     prewrite-failed) reason=(--reason "${step_reason:-write-start-failed}") ;;
     write-failed) reason=(--reason write-failed) ;;
   esac
@@ -163,6 +163,7 @@ run_claimed() {
   operation="$(field OPERATION "$claim")"
   comment_file="$(field COMMENT_FILE "$claim")"
   ACTION_OUTCOME=refused
+  ACTION_REFUSAL=""
   refusal=guard-refused
 
   if [[ "$comment_file" != "-" ]] && ! rationale="$(<"$comment_file")"; then
