@@ -58,8 +58,6 @@ sid_payload() {
     printf '%s' "$3" > "$WF_RAW/$1.control/worker-$2.json"
     np "$WF_RAW/$1.control/worker-$2.json"
 }
-# plans_payload <stem> <json> — a sid-less legacy payload (no <sid>-worker- name).
-plans_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; np "$PLANS_RAW/$1.json"; }
 
 DOUT=""; DRC=0
 # dispatch <worker> <payload-path> <stubbed:1|0> — WF_RAW selects the workflow dir.

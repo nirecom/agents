@@ -84,13 +84,13 @@ git -C "$MAIN_RAW" add -A >/dev/null 2>&1
 git -C "$MAIN_RAW" commit -q --no-verify -m initial >/dev/null 2>&1
 
 PLANS_RAW="$TMPD/plans"; mkdir -p "$PLANS_RAW"
-WF_PIN="$(nodepath "$TMPD/wf")"; mkdir -p "$TMPD/wf"   # #2558: worker logs live under the workflow dir
+WF_PIN="$(nodepath "$TMPD/wf")"; CTRL="$WF_PIN/sess-route.control"; mkdir -p "$TMPD/wf/sess-route.control"; RUN_SEQ=0
 OUTSIDE_RAW="$TMPD/outside"; mkdir -p "$OUTSIDE_RAW"
 MAIN="$(nodepath "$MAIN_RAW")"
 PLANS="$(nodepath "$PLANS_RAW")"
 
 printf '{"cwd":"%s","timeout_seconds":30}' "$MAIN" > "$PLANS_RAW/ok.json"
-cp "$PLANS_RAW/ok.json" "$OUTSIDE_RAW/ok.json"
+cp "$PLANS_RAW/ok.json" "$OUTSIDE_RAW/worker-ok.json"; cp "$PLANS_RAW/ok.json" "$CTRL/worker-ok.json"; cp "$PLANS_RAW/ok.json" "$CTRL/worker-test-runner.json";cp "$PLANS_RAW/ok.json" "$PLANS_RAW/worker-ok.json"
 # A second payload for a status-triple worker — the shape assertions below are
 # about the unquoted three-line contract, which test-runner does not use.
 printf '{"session_id":"sess-route","plans_dir":"%s","artifact_dir":"%s"}' "$PLANS" "$PLANS" \
@@ -106,15 +106,16 @@ dispatch() {
 }
 # dispatch_stub <mode> [worker] [payload-basename] — routes to the misbehaving
 # worker staged by the preload. The worker choice selects the RENDERER, which is
-# what the result-shape assertions are really about.
+# what the result-shape assertions are really about. A payload is one-shot, so each call
+# copies it under a new name.
 dispatch_stub() {
-    local worker="${2:-test-runner}" pfile="${3:-ok.json}"
-    DRC=0
+    local worker="${2:-test-runner}" pfile="worker-${2:-test-runner}-$((RUN_SEQ += 1)).json"
+    DRC=0; cp "$PLANS_RAW/${3:-ok.json}" "$CTRL/$pfile"
     DERR="$TMPD/stderr.txt"
     DOUT="$(run_with_timeout 60 env -u CLAUDE_CODE_SESSION_ID "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF_PIN" \
         "WD_MODE=$1" "WD_REGISTRY_MODULE=$(nodepath "$REGISTRY_JS")" \
         node -r "$(nodepath "$PRELOAD")" "$(nodepath "$DISPATCH_JS")" \
-        "$worker" "$MAIN" "$PLANS/$pfile" 2>"$DERR")" || DRC=$?
+        "$worker" "$MAIN" "$CTRL/$pfile" 2>"$DERR")" || DRC=$?
 }
 field_of() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
 
@@ -170,7 +171,7 @@ process.stdout.write(orphans.join(","));
 group_prototype_names() {
     local name
     for name in __proto__ constructor toString hasOwnProperty valueOf prototype; do
-        dispatch "$name" "$MAIN" "$PLANS/ok.json"
+        dispatch "$name" "$MAIN" "$CTRL/worker-ok.json"
         assert_eq "proto/$name/exit2" "2" "$DRC"
         assert_eq "proto/$name/nothing-rendered-on-stdout" "" "$DOUT"
         assert_has "proto/$name/stderr-says-unknown-worker" "unknown worker" "$(cat "$DERR")"
@@ -191,26 +192,26 @@ group_payload_residency() {
     while IFS='|' read -r desc arg; do
         [ -z "${desc// }" ] && continue
         desc="${desc%"${desc##*[![:space:]]}"}"
-        arg="${arg## }"; arg="${arg%% }"
-        arg="${arg//OUTSIDE/$(nodepath "$OUTSIDE_RAW")}"
-        arg="${arg//PLANS/$PLANS}"
+        arg="${arg## }"; arg="${arg%% }"; arg="${arg//CTRL/$CTRL}"
+        arg="${arg//OUTSIDE/$(nodepath "$OUTSIDE_RAW")}"; arg="${arg//PLANS/$PLANS}"
         dispatch test-runner "$MAIN" "$arg"
         assert_eq "residency/$desc/exit0" "0" "$DRC"
         assert_eq "residency/$desc/status" "runner-error" "$(field_of status)"
         assert_has "residency/$desc/summary-blames-the-payload" "payload:" "$(field_of summary)"
     done <<'TABLE'
-absolute-path-outside-plans | OUTSIDE/ok.json
-traversal-escapes-plans     | PLANS/../outside/ok.json
-bare-relative-path          | ok.json
-dot-relative-path           | ./ok.json
-missing-file-inside-plans   | PLANS/no-such-payload.json
+absolute-path-outside-state | OUTSIDE/worker-ok.json
+plans-dir-old-location      | PLANS/worker-ok.json
+traversal-escapes-control   | CTRL/../../outside/worker-ok.json
+bare-relative-path          | worker-ok.json
+dot-relative-path           | ./worker-ok.json
+missing-file-inside-control | CTRL/worker-no-such-payload.json
 TABLE
 
-    # Control: the same payload INSIDE plans-dir is accepted, so the failures
+    # Control: the same payload INSIDE the control dir is accepted, so the failures
     # above are about residency and not about the fixture being unusable.
-    dispatch test-runner "$MAIN" "$PLANS/ok.json"
-    assert_eq "residency/control-inside-plans/exit0" "0" "$DRC"
-    assert_eq "residency/control-inside-plans/not-a-payload-failure" "" \
+    dispatch test-runner "$MAIN" "$CTRL/worker-test-runner.json"
+    assert_eq "residency/control-inside-control-dir/exit0" "0" "$DRC"
+    assert_eq "residency/control-inside-control-dir/not-a-payload-failure" "" \
         "$(field_of summary | grep -o '^payload:' || true)"
 }
 

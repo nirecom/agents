@@ -2,45 +2,12 @@
 # tests/tests/fix-1967-c9-delegation-mutation.sh
 # Tests: tests/skills/feature-confirm-flags-static.sh, tests/install/install-path-exposed-commands.sh
 # Tags: mutation-test, meta-test, static, delegation, xfail-ledger, scope:issue-specific, pwsh-not-required, TL2
-
-# THE THING UNDER TEST is section 9 of tests/skills/feature-confirm-flags-static.sh -- the checks
-# C9-a..C9-h that stand in for the `get-config-var` PATH-exposure contract instead
-# of re-asserting it. Section 9 does not run the owner test (348-460 s); it greps it for
-# the delegate's definition, its presence on the run list, its body, its negative control's
-# run-list line and DEFINITION, and for a still-executable assertion inside the body. Those
-# greps are the ONLY thing standing between a silently deleted T8 and a green tree, which
-# is precisely the failure mode #1967 was.
-
-# AND the owner test's own executed-row budget (t8c_row_budget). Section 9 is made of
-# GREPS, and a grep cannot see a table-driven test whose table went empty or whose loop
-# became unreachable: every string it matches is still on the page while zero assertions
-# run. The M5 group below is the answer -- it EXECUTES the owner's T8/T8b/T8c predicates,
-# extracted from the mutated copy, without paying for the 348-460 s the whole owner test
-# costs (that cost is its top-level DERIVED scan, not these three functions).
-
-# WHY A SEPARATE FILE. In a healthy tree all six checks pass on every run, so an
-# assertion that only ever sees green cannot tell a live grep from one that matches a
-# comment, from one that would keep passing over a dead T8 body. Here each of the four is
-# driven RED on purpose by mutating a COPY of the owner test.
-
-# NO PREDICATE IS TRANSCRIBED HERE (CPR-SSOT). The C9 greps stay defined in
-# feature-confirm-flags-static.sh and only there; this file re-runs that same file with
-# OWNER_TEST_OVERRIDE pointed at the mutated copy and reads its verdict lines. A change to
-# a C9 predicate therefore cannot drift away from what is asserted below.
-
-# NOTHING IN THE REPOSITORY IS MUTATED, and the owner test is never EXECUTED -- only
-# copied and grepped. Runtime is one round of the static subject (~7 s), because the nine
-# mutated runs are launched concurrently and only then read back -- see run_cases().
-
-# TL3 gap (what this test does NOT catch):
-# - Whether the commands the list names actually reach PATH after a real installer run:
-#   every route here reads text or runs extracted functions, never an installer.
-# - Whether the owner test PASSES end to end on a real host -- its 348-460 s top-level
-#   DERIVED scan is deliberately never executed here, only T8/T8b/T8c are.
-# - Whether awk/grep/comm behave identically on a host with a different toolchain
-#   (BSD userland, busybox); every mutator above is written against GNU behaviour.
-# Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
-# via bin/check-verification-gate.sh category: installer.
+# Subject: section 9 of the static test, whose greps (C9-a..C9-h) stand in for the get-config-var PATH contract (#1967).
+# Each grep is driven RED by mutating a COPY of the owner test and re-running the subject with OWNER_TEST_OVERRIDE.
+# M5 also runs the owner's T8/T8b/T8c: a grep cannot see an emptied table or an unreachable loop.
+# No predicate is transcribed here (CPR-SSOT); nothing in the repository is mutated.
+# TL3 gap: a real installer run, the owner test end to end, and awk/grep/comm of a non-GNU host are not seen.
+# Closest-to-action mitigation: bin/check-verification-gate.sh category: installer, at the USER_VERIFIED preflight.
 
 set -uo pipefail
 
@@ -202,31 +169,10 @@ mutate() { # <variant> <dst>
 # Columns: case-id | mutation | C9-a | C9-b | C9-c | C9-d | C9-e | C9-f | C9-g | C9-h
 # (each PASS or FAIL)
 
-# What each row is really asking:
-#   baseline      an unmutated copy keeps all six green -- so a row that goes red below
-#                 did so because of the mutation, not because C9 always fails on a copy
-#   unhook-t8     the delegate is defined but no longer invoked (dormant) -> C9-b only
-#   unhook-t8b    the non-vacuity control is dormant -> C9-d only
-#   rename-target the delegate no longer names get-config-var -> C9-c only
-#   hollow-body   the delegate is a comment with no assertions left -> C9-c and C9-f
-
-# The four rows below were added by review round 5. Their expected columns are wider
-# because deleting or renaming a DEFINITION also empties the body the C9-c/C9-f greps
-# read -- collateral, and recorded here rather than hidden:
-#   drop-t8b-def      the control's definition is gone, its call survives -> C9-e only
-#   comment-out-check T8's only assertion is commented out, strings intact -> C9-f only
-#   drop-t8-def       T8's definition is gone, its call survives -> C9-a, plus c/f
-#   rename-t8-def     T8's definition is renamed, its call survives -> C9-a, plus c/f
-# C9-a's reject path had no row at all before these two, so it was unverified.
-
-# Round 6 (codex C2) added four more rows, in two deliberately different shapes:
-#   drop-budget-def   the executed-row budget's definition is gone -> C9-g only
-#   unhook-budget     the budget is defined but dormant -> C9-h only
-#   empty-case-table  T8's table is empty -> ALL EIGHT STILL PASS, on purpose
-#   unreachable-loop  an early `return` in front of T8's loop -> same, all eight PASS
-# The last two are not a hole in the table: they are the recorded proof that section 9's
-# greps CANNOT see a loop that executes nothing. What rejects those two is the M5 group,
-# which runs the owner's own budget against the same mutated copies.
+# baseline: an unmutated copy stays green, so a red row below is due to its mutation.
+# Dropping or renaming T8's definition also empties the body C9-c/C9-f read: collateral reds.
+# empty-case-table and unreachable-loop pass all eight on purpose: greps cannot see a loop that
+# executes nothing; the M5 group rejects those two by running the owner's own budget.
 C9_CASES='
 baseline|none|PASS|PASS|PASS|PASS|PASS|PASS|PASS|PASS
 unhook-t8|unhook-t8|PASS|FAIL|PASS|PASS|PASS|PASS|PASS|PASS
@@ -391,8 +337,8 @@ extract_fn() { # <file> <name>
   ' "$1"
 }
 
-# The focused runner: the copy's own harness (pass/fail/check), the copy's own list reader,
-# the copy's own counter declarations, then the three functions and their run list. What is
+# The focused runner: the shared harness the owner sources (pass/fail), the copy's own check
+# and list reader, the copy's own counter declarations, then the three functions and their run list. What is
 # supplied from outside is only the fixture wiring -- the SSOT path and SSOT_PRESENT -- which
 # the copy normally derives from $SCRIPT_CHECKOUT_ROOT.
 #
@@ -404,9 +350,7 @@ build_focused() { # <owner-copy> <dst> [ssot-path]
   local ssot="${3:-$SCRIPT_CHECKOUT_ROOT/install/path-exposed-commands.txt}"
   {
     echo 'set -uo pipefail'
-    echo 'PASS=0; FAIL=0; SKIP=0'
-    extract_fn "$src" pass
-    extract_fn "$src" fail
+    printf 'source %q\n' "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
     extract_fn "$src" check
     # SSOT_REL is lifted from the copy rather than transcribed (CPR-SSOT). It appears only
     # in the owner's own failure messages, and those messages are reached exactly on the

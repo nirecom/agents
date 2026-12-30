@@ -102,6 +102,7 @@ function make(ctx) {
       return r.ctx;
     };
     api.sessionStart = (sid, source) => api.hook(sid, "session-start.js", "SessionStart", { source });
+    api.sessionStartFollowup = (sid, source) => api.hook(sid, "session-start-followup.js", "SessionStart", { source });
     api.postCompact = (sid) => api.hook(sid, "post-compact.js", "PostCompact");
     api.reinject = (sid) => api.hook(sid, "conv-lang-reinject.js", "PostToolUse");
     api.prompt = (sid, text) => api.hook(sid, "user-prompt-submit-issue-title.js", "UserPromptSubmit", { prompt: text });

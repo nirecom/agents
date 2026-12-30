@@ -52,9 +52,12 @@ PLANS="$(nodepath "$PLANS_RAW")"
 
 TMPD="$(mktemp -d)"
 STAMP="tl3wd-$$"
-PAYLOAD="$PLANS_RAW/${STAMP}-worker-test-runner.json"
-cleanup() { rm -f "$PAYLOAD"; rm -rf "$TMPD"; }
-trap cleanup EXIT
+STATE_RAW="$TMPD/state"
+CTRL_RAW="$STATE_RAW/$STAMP.control"
+mkdir -p "$CTRL_RAW"
+PAYLOAD=""
+PAYLOAD_N=0
+trap 'rm -rf "$TMPD"' EXIT
 
 # Sacrificial fixture suite: kept OUTSIDE tests/ so tests/run-all.sh never picks
 # it up on its own, and so the real suite's runtime is not paid here.
@@ -77,8 +80,11 @@ yaml_field() { sed -n "s/^$2: //p" "$1" | head -1; }
 dispatch_test_runner() {
     local out="$1"; shift
     local args_json="$1"
+    # A payload is one-shot, so each dispatch gets its own file.
+    PAYLOAD_N=$((PAYLOAD_N + 1))
+    PAYLOAD="$CTRL_RAW/worker-test-runner-$PAYLOAD_N.json"
     printf '{"test_args":%s,"cwd":"%s","timeout_seconds":300}' "$args_json" "$(nodepath "$SCRIPT_CHECKOUT_ROOT")" > "$PAYLOAD"
-    run_with_timeout 420 env "WORKFLOW_PLANS_DIR=$PLANS" \
+    run_with_timeout 420 env "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$(nodepath "$STATE_RAW")" \
         node "$(nodepath "$DISPATCH_JS")" test-runner "$TARGET_MAIN_ROOT" "$(nodepath "$PAYLOAD")" > "$out" 2>"$out.err"
     return $?
 }
@@ -186,8 +192,7 @@ fi
 # ===========================================================================
 # Group E — the outcome file agrees with the stdout YAML (#2544)
 # A background dispatch is read back from the outcome file, not from stdout, so both
-# must carry the same verdict. The payload sits in a session control dir (no outcome
-# is written for a legacy PLANS_DIR payload); duration_seconds is rounded, so skipped.
+# must carry the same verdict; duration_seconds is rounded, so skipped.
 # ===========================================================================
 E_STATE="$TMPD/outcome-state"
 E_SID="tl3oc-$$"

@@ -43,7 +43,7 @@ body_cron_command_survives_a_quote() {
   sched "$D" Linux 1 "$QD"; ck "register with a quoted <agents-dir> exits 0" "0" "$?"
   cron_ran "$D" "$QD" "<agents-dir> argument"
   # The same quoting through the default checkout (no argument): a copy of the script inside the quoted dir.
-  cp "$SCHED" "$QD/$SCHED_REL"
+  copy_sched "$QD"
   D="$(branch cron-quote-own)"
   SCHED_RUN="$QD/$SCHED_REL" sched "$D" Linux 1; ck "register from a quoted checkout exits 0" "0" "$?"
   cron_ran "$D" "$QD" "own checkout"

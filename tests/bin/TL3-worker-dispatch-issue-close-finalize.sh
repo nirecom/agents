@@ -60,10 +60,11 @@ SID="tl3icf"
 # Out of any plausible issue range: triage cannot resolve it, so run-initial.sh
 # returns STATUS=failed before reaching any mutating step.
 UNRESOLVABLE=999999999
-STATE_RAW="$PLANS_RAW/$SID-finalize-state-$UNRESOLVABLE.json"
+CTRL_RAW="$TMPD/wf/$SID.control"; mkdir -p "$CTRL_RAW"
+STATE_RAW="$CTRL_RAW/finalize-state-$UNRESOLVABLE.json"
 STATE="$(nodepath "$STATE_RAW")"
-BIND_RAW="$PLANS_RAW/$SID-finalize-binding-$UNRESOLVABLE.json"
-PAYLOAD_RAW="$PLANS_RAW/$SID-worker-issue-close-finalize-1.json"
+BIND_RAW="$CTRL_RAW/finalize-binding-$UNRESOLVABLE.json"
+PAYLOAD_RAW="$CTRL_RAW/worker-issue-close-finalize-1.json"
 
 printf '%s' "{\"phase\":\"initial\",\"issue_number\":$UNRESOLVABLE,\"root_issue_number\":$UNRESOLVABLE,\"owner_repo\":\"nirecom/agents\",\"state_file_path\":\"$STATE\",\"target_main_root\":\"$MAIN\",\"session_id\":\"$SID\",\"artifact_dir\":\"$PLANS\"}" > "$PAYLOAD_RAW"
 
@@ -80,22 +81,15 @@ field_of() {
 
 # (a) the dispatcher completes and renders the status triple — never a crash
 assert_eq "tl3/exit0" "0" "$DRC"
-case "$(field_of status)" in
-    failed|init_done) pass "tl3/status-in-vocabulary" ;;
-    *) fail "tl3/status-in-vocabulary" "status='$(field_of status)' out='$DOUT'" ;;
-esac
+assert_eq "tl3/status-failed" "failed" "$(field_of status)"
 
 # (b) an unresolvable issue must NOT leave a state file behind
-assert_eq "tl3/no-state-on-failure" "0" "$([ -f "$STATE_RAW" ] && [ "$(field_of status)" = "failed" ] && echo 1 || echo 0)"
-assert_eq "tl3/no-binding-on-failure" "0" "$([ -f "$BIND_RAW" ] && [ "$(field_of status)" = "failed" ] && echo 1 || echo 0)"
+assert_eq "tl3/no-state-on-failure" "absent" "$([ -e "$STATE_RAW" ] && echo present || echo absent)"
+assert_eq "tl3/no-binding-on-failure" "absent" "$([ -e "$BIND_RAW" ] && echo present || echo absent)"
 
-# (c) the summary carries the child's own first line, not a generic message —
-# proof the real child's stdout crossed the boundary and was parsed
-if [ -n "$(field_of summary)" ]; then
-    pass "tl3/summary-non-empty"
-else
-    fail "tl3/summary-non-empty" "out='$DOUT'"
-fi
+# (c) only run-initial.sh prints this line, after pre-flight passed: a payload rejected by the
+# dispatcher or the worker reports `failed` too, but never with this summary
+assert_eq "tl3/summary-from-real-triage" "triage failed for #$UNRESOLVABLE" "$(field_of summary)"
 
 # (d) the run never touched a real session's plans dir
 assert_eq "tl3/plans-dir-isolated" "1" \

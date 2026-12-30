@@ -186,7 +186,7 @@ dispatch_gate() {
         printf '%s' "$outcome" > "$WF_RAW/$sid.control/issue-close-outcome.json"
         payload="$payload,\"outcome_json_path\":\"$WF/$sid.control/issue-close-outcome.json\""
     fi
-    printf '%s}' "$payload" > "$PLANS_RAW/$sid-payload.json"
+    printf '%s}' "$payload" > "$WF_RAW/$sid.control/worker-gate.json"
     : > "$CALLLOG"
     DRC=0
     DOUT="$(run_with_timeout 90 env "WORKFLOW_PLANS_DIR=$PLANS" \
@@ -195,7 +195,7 @@ dispatch_gate() {
         "WD_CANNED=$(nodepath "$CANNED")" \
         "WD_CALL_LOG=$(nodepath "$CALLLOG")" \
         node -r "$(nodepath "$PRELOAD")" "$(nodepath "$DISPATCH_JS")" \
-        session-close-gate "$MAIN" "$PLANS/$sid-payload.json" 2>/dev/null)" || DRC=$?
+        session-close-gate "$MAIN" "$WF/$sid.control/worker-gate.json" 2>/dev/null)" || DRC=$?
 }
 
 group_no_state() {

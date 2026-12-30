@@ -74,7 +74,7 @@ git -C "$MAIN_RAW" worktree add -q -b "$BRANCH_EMPTY" "$EMPTY_RAW" >/dev/null 2>
 
 # Fake credentials. Values are nonsense on purpose; the email domain is the
 # RFC 2606 reserved example.com so no real address can ever be implied.
-SECRET_KEY="sk-test-FAKE0000-not-a-real-key"
+SECRET_KEY="fake-api-key-FAKE0000-not-a-real-key"
 SECRET_PW="fake-password-do-not-use"
 SECRET_MAIL="svc-account@example.com"
 mkdir -p "$LINKED_RAW/local"
@@ -107,7 +107,7 @@ field_of() {
     v="${v%\"}"; v="${v#\"}"
     printf '%s' "$v"
 }
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+write_payload() { local d="$WF_RAW/wd-fixture.control"; mkdir -p "$d"; printf '%s' "$2" > "$d/worker-$1.json"; nodepath "$d/worker-$1.json"; }
 
 # Every byte the worker produced, EXCEPT the backup copies themselves — a copy of
 # a secret file is supposed to contain the secret; the index describing it is not.

@@ -235,18 +235,22 @@ function hookSlowForge(S) {
   // owner spawn takes its kill margin out of its slice, so a correct hook exits before the budget. Allow one
   // TREE_KILL_MARGIN_MS on top for what the child clock cannot see: process creation and pipe teardown.
   const killMargin = constOf(["lib", "pm-instructions", "role.js"], /const TREE_KILL_MARGIN_MS = (\d+);/);
-  const budgets = [
-    ["session-start.js", "SessionStart", constOf(["session-start.js"], /const HOOK_TIMEOUT_MS = (\d+);/)],
-    ["post-compact.js", "PostCompact", constOf(["post-compact.js"], /createDeadline\(\{ hookTimeoutMs: (\d+) \}\)/)],
+  // #3380: the owner lookup runs in the second SessionStart hook, the session-id line comes from the first.
+  const timeoutRe = /const HOOK_TIMEOUT_MS = (\d+);/;
+  const rows = [
+    ["session-start.js", "SessionStart", timeoutRe, true],
+    ["session-start-followup.js", "SessionStart", timeoutRe, false],
+    ["post-compact.js", "PostCompact", /createDeadline\(\{ hookTimeoutMs: (\d+) \}\)/, true],
   ];
-  for (const [file, event, budget] of budgets) {
-    test(`role-hook-slow-forge ${event}: elapsed within the ${budget} ms budget + ${killMargin} ms, no owner block, session-id line kept`, () => {
+  for (const [file, event, re, announces] of rows) {
+    test(`role-hook-slow-forge ${file}: elapsed within its budget + ${killMargin} ms, no owner block${announces ? ", session-id line kept" : ""}`, () => {
+      const budget = constOf([file], re);
       const sleep = budget * 2;
       const r = w.hook(file, wf, event, Object.assign({ PM_FAKE_GH_SLEEP_MS: sleep }, md));
       const ctxBrief = `code=${r.code} ms=${r.ms} ctx=${JSON.stringify(r.ctx.slice(-600))} err=${JSON.stringify(r.err.slice(0, 300))}`;
       assert.strictEqual(r.code, 0, ctxBrief);
       assert.ok(r.ms < budget + killMargin, `the hook took ${r.ms} ms: ${ctxBrief}`);
-      assert.ok(r.ctx.includes(`Current workflow session_id: ${wf}`), ctxBrief);
+      if (announces) assert.ok(r.ctx.includes(`Current workflow session_id: ${wf}`), ctxBrief);
       assert.ok(!r.ctx.includes("[pm-instructions") && !r.ctx.includes("PM-slow"), ctxBrief);
     });
   }

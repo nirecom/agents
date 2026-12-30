@@ -17,6 +17,8 @@ const VALIDATORS = {
   updatedAt: (v) => typeof v === "number" && Number.isFinite(v),
   pid: (v) => Number.isSafeInteger(v) && v > 0,
   entrypoint: (v) => typeof v === "string" && v !== "",
+  startedAt: (v) => typeof v === "number" && Number.isFinite(v),
+  kind: (v) => typeof v === "string" && v !== "",
 };
 
 // entryOf(text, fields, optional) -> an object holding only fields when each passes its validator, else null; a field of
@@ -33,10 +35,11 @@ function entryOf(text, fields, optional) {
   return out;
 }
 
-// readSessionsEntries(fields, {deadline, now, optional, strict}) -> [entry] | UNAVAILABLE (no dir, unreadable, or no
+// readSessionsEntries(fields, {deadline, now, optional, strict, emptyOk}) -> [entry] | UNAVAILABLE (no dir, unreadable, or no
 // valid entry) | DEADLINE_EXCEEDED (the clock reached deadline before a file was opened; the partial list is discarded).
 // strict: one entry that cannot be read or is not valid makes the whole read UNAVAILABLE, since nothing tells whose it
 // was; a file gone after the listing (ENOENT) is a session that ended, so it is only left out.
+// emptyOk: a dir that was read and holds no valid entry gives [] instead of UNAVAILABLE.
 // Throws on a field name outside VALIDATORS: a caller bug.
 function readSessionsEntries(fields, opts) {
   for (const f of fields) if (!Object.prototype.hasOwnProperty.call(VALIDATORS, f)) throw new Error(`claude-sessions: unknown field: ${f}`);
@@ -61,7 +64,7 @@ function readSessionsEntries(fields, opts) {
     if (e) out.push(e);
     else if (o.strict) return UNAVAILABLE;
   }
-  return out.length > 0 ? out : UNAVAILABLE;
+  return out.length > 0 || o.emptyOk ? out : UNAVAILABLE;
 }
 
 // isPidAlive(pid) -> false only when signal 0 says ESRCH; EPERM and any other error count as alive.

@@ -20,7 +20,7 @@ check "failsafe: owner id is failsafe-<hex>" "1" \
   "$(pb json-get "$(ctl write-code-signals-owner.json)" owner_id | grep -Ec '^"failsafe-[0-9a-f]+"$')"
 check "failsafe: no decision log written" "0" "$(log_count)"
 check "derive --signals S0 for write_code: high / opus" "level=high|model=opus" \
-  "$(bash "$RWT" 30 node "$DERIVE" --stage write_code --signals S0-undecidable 2>/dev/null | tr -d '\r' | paste -sd'|' -)"
+  "$(derive_level --stage write_code --signals S0-undecidable)"
 case_end
 
 case_begin "jj-failsafe-loses-to-newer" "bin/workflow/jev-judge"

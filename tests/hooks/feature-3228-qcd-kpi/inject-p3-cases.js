@@ -194,7 +194,7 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
     const dead = P.uuid(0x32283002);
     P.seedState(live, { wfInit: "complete" });
     P.seedState(dead, { wfInit: "complete" });
-    const deadPid = cp.spawnSync(process.execPath, ["-e", ""]).pid;
+    const deadPid = 2147480000; // an exited child's pid can be reused by the OS while the tests run
     const counted = () => ({ CLAUDE_CONFIG_DIR: configWith([{ sessionId: live, pid: process.pid }, { sessionId: dead, pid: deadPid }]) });
     test("3228 census: pml2 with one live workflow session (and one dead) -> the counted census header", () => {
       assert.strictEqual(linesOf(block(QUIET, { level: "pml2" }, counted()))[0], "[qcd-kpi qcd_max_fixer_sessions=6 max=7 workflow=1 pm=0]");
@@ -215,6 +215,13 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
     });
     test("3228 census: counterpart — pml1, pm and no level keep the bare [qcd-kpi] header with sessions present", () => {
       for (const opts of [undefined, { level: "pml1" }, { level: "pm" }]) assert.strictEqual(linesOf(block(BROKEN, opts, counted()))[0], HEADER, JSON.stringify(opts));
+    });
+    test("3380 census: a live session with no state shows as unstated=1, taken by the block or shared through the holder", () => {
+      const want = "[qcd-kpi qcd_max_fixer_sessions=5 max=7 workflow=1 pm=0 unstated=1]";
+      const env = { CLAUDE_CONFIG_DIR: configWith([{ sessionId: live, pid: process.pid }, { sessionId: P.uuid(0x32283003), pid: process.pid }]) };
+      assert.strictEqual(linesOf(block(QUIET, { level: "pml2" }, env))[0], want, "own census");
+      const census = { qcdMaxFixerSessions: 5, max: 7, workflow: 1, pm: 0, reserved: 0, waiting: 0, unstated: 1 };
+      assert.strictEqual(linesOf(block(QUIET, { level: "pml2", censusHolder: { census } }))[0], want, "shared census");
     });
   }
 

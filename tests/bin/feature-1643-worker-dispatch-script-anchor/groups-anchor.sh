@@ -117,7 +117,7 @@ group_f() {
         return
     fi
     local pfile out rc status
-    pfile="$PLANS_RAW/tr-linked.json"
+    pfile="$WFDIR/wd-fixture.control/worker-test-runner.json"; mkdir -p "${pfile%/*}"
     printf '%s' "{\"cwd\":\"$LINKED\",\"test_args\":[],\"timeout_seconds\":60}" > "$pfile"
     rc=0
     out="$(cd "$MAIN_RAW" && run_with_timeout 60 env "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WFDIR" \

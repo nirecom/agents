@@ -1,6 +1,6 @@
 "use strict";
 // tests/hooks/feature-3056-pm-level-output-budget.js
-// Tests: hooks/lib/hook-output-budget.js, hooks/session-start.js, hooks/post-compact.js, hooks/lib/pm-instructions/inject.js, hooks/lib/pm-instructions/render.js, hooks/lib/qcd-kpi/inject.js, hooks/lib/user-instructions.js
+// Tests: hooks/lib/hook-output-budget.js, hooks/session-start.js, hooks/session-start-followup.js, hooks/post-compact.js, hooks/lib/pm-instructions/inject.js, hooks/lib/pm-instructions/render.js, hooks/lib/qcd-kpi/inject.js, hooks/lib/user-instructions.js
 // Tags: TL2, scope:issue-specific, pm-instructions, pm-level, hook-output-budget, issue-3056, qcd-kpi, issue-3228, pm-duties-delivery, utf8
 // #3056 T2-T5: in a PM session the whole session-start / post-compact hook output stays within 8192 bytes. The budget
 // goes anchor + head + non-PM blocks first, then the PM block's minimal form, then user-instructions (min(4096, rest)),
@@ -76,8 +76,10 @@ const big = X.scenario({ level: "pml2", issues: 8, ledger: bigLedgerSpec(), ui: 
 const BIG_HEADER = "[qcd-kpi qcd_max_fixer_sessions=0 max=7 workflow=10 pm=1 reserved=10]";
 // The representative PML1 fixture: 4 issues, no ledger (one no-ledger line), no user-instructions.
 const rep = X.scenario({ level: "pml1", issues: 4, ledger: null, ui: 0, inbox: 0 });
-// An unbounded head block: 45 inbox notices push the head past 2,000 characters and the whole past 8192.
-const flood = X.scenario({ level: "pml2", issues: 8, ledger: bigLedgerSpec(), ui: 5000, inbox: 45 });
+// An unbounded fact line: 900 assigned issues push the PM block's minimal form, and with it the whole, past 8192.
+const flood = X.scenario({ level: "pml2", issues: 900, ledger: bigLedgerSpec(), ui: 5000, inbox: 0 });
+// #3380: the inbox is the second SessionStart hook's; 45 notices alone are over 8192 bytes.
+const crowded = X.scenario({ level: "pml2", issues: 8, ledger: bigLedgerSpec(), ui: 5000, inbox: 45 });
 
 caseBegin("pm-level-budget-module", "hooks/lib/hook-output-budget.js");
 test("U1 hook-output-budget.js owns the 8192 limit and render.js reads it from there", () => {
@@ -171,14 +173,14 @@ for (const [file, event] of HOOKS) {
 caseEnd();
 
 caseBegin("pm-level-budget-overflow", "hooks/session-start.js");
-test("T5 session-start with an oversized inbox: the marker is line 3 within the first 2,000 characters, PM block minimal, non-PM blocks whole, user-instructions header + cut mark only", () => {
+test("T5 session-start with an oversized issue list: the marker is line 3 within the first 2,000 characters, PM block minimal, non-PM blocks whole, user-instructions header + cut mark only", () => {
   const r = X.hook(flood, "session-start.js", "SessionStart");
   assert.strictEqual(r.code, 0, brief(r));
   const m = OVER_RE.exec(r.lines[2] || "");
   assert.ok(m, `line 3 is not the over-budget marker: ${JSON.stringify(r.lines.slice(0, 4)).slice(0, 400)}`);
   assert.ok(Number(m[1]) > LIMIT, `marker counts ${m[1]} bytes`);
   assert.ok(r.ctx.slice(0, 2000).includes(r.lines[2]), "the marker is outside the 2,000-character preview");
-  for (const n of B.notices(45)) assert.ok(r.ctx.includes(`became the PML2 of ${n.repos[0]} at=${n.at}`), `inbox line cut: ${n.id}`);
+  for (const step of lib("hooks/workflow-state").VALID_STEPS) assert.ok(r.lines.some((l) => l.startsWith(`- ${step}: `)), `workflow status line cut: ${step}`);
   const b = pmBlock(r.ctx).split("\n");
   assert.strictEqual(b[0], H("pml2"));
   assert.ok(b.some((l) => l.startsWith("Source: ")), `PM block not in its minimal form: ${b.join("\n").slice(0, 600)}`);
@@ -187,6 +189,19 @@ test("T5 session-start with an oversized inbox: the marker is line 3 within the 
   assert.ok(u >= 0, "user-instructions silently dropped");
   assert.ok(/^\[user-instructions truncated at \d+ bytes\]$/.test(r.lines[u + 1] || ""), `not header + cut mark: ${JSON.stringify(r.lines.slice(u, u + 3))}`);
   cutEnds(flood, "session-start.js", "SessionStart", r, true);
+});
+caseEnd();
+
+caseBegin("pm-level-inbox-overflow", "hooks/session-start-followup.js");
+test("T5 session-start-followup with an oversized inbox: every inbox line is kept, and session-start prints none of them", () => {
+  const first = X.hook(crowded, "session-start.js", "SessionStart");
+  const second = X.hook(crowded, "session-start-followup.js", "SessionStart");
+  const lineOf = (n) => `became the PML2 of ${n.repos[0]} at=${n.at}`;
+  assert.strictEqual(second.code, 0, brief(second));
+  for (const n of B.notices(45)) {
+    assert.ok(second.ctx.includes(lineOf(n)), `inbox line cut: ${n.id}`);
+    assert.ok(!first.ctx.includes(lineOf(n)), `inbox line in the first hook: ${n.id}`);
+  }
 });
 caseEnd();
 

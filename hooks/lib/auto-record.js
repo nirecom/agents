@@ -8,7 +8,7 @@
 
 const { appendStateHandoffRecord } = require("./state-handoff-record");
 const { recordRiskSignal } = require("./risk-signal");
-const { controlPath, diagnoseControlMigration } = require("../workflow-state/state-io/control-dir");
+const { controlPath } = require("../workflow-state/state-io/control-dir");
 
 const AUTO_RECORD_ORIGIN = "auto-record";
 
@@ -37,8 +37,8 @@ function recordVerdictBreadcrumb(sid, verdict, summary) {
     let pointer = "-";
     try {
       pointer = controlPath(sid, "supervisor-state.json");
-    } catch (e) {
-      diagnoseControlMigration(e, "auto-record"); // a lost pointer costs nothing but the pointer
+    } catch (_e) {
+      /* a lost pointer costs nothing but the pointer */
     }
     return appendAutoRecord(sid, {
       cls: "E",

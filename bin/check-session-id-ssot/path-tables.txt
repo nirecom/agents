@@ -13,12 +13,13 @@ hooks/workflow-state/resolve-worktree-path.js
 bin/resolve-worktree-path
 
 # Files that must still spell the retired relay names: the guard, its test, the one-shot
-# purge migration and its test, and the doc that records the retirement.
+# purge migration and its tests, and the doc that records the retirement.
 [TOMBSTONE_EXEMPT]
 bin/check-session-id-ssot.sh
 tests/bin/bin-check-session-id-ssot.sh
 hooks/lib/temporary-migrations/legacy-session-id-relay-purge.js
 tests/hooks/legacy-session-id-relay-purge.sh
+tests/hooks/feature-3380-session-start-followup-repairs.js
 docs/architecture/claude-code/session-id-resolution.md
 
 # Shared isolation points outside tests/<dir>/ where the clearing-line rule also applies:

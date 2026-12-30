@@ -1,5 +1,5 @@
 "use strict";
-// Probe for tests/bin/feature-2460-jev-judge.sh (#2460): calls the two-stage library
+// Probe for tests/bin/feature-2460-jev-judge*.sh (#2460): calls the two-stage library
 // surface in-process. Usage: node judge-probe.js <repo-root> <cmd> [args...]
 // A module the suite targets that does not exist yet prints MODULE_MISSING:<rel> and
 // exits 3, so a case fails on that one line instead of on a stack trace.

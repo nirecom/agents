@@ -5,7 +5,7 @@
 // Run only after the user accepted the residual via AskUserQuestion. The marker binds to the
 // current exit-6 terminal (<format>-terminal.txt lines 2-3), so it never outlives that terminal.
 // Exit: 0 recorded, already recorded or a stale marker replaced; 2 usage / refused format /
-// invalid sid / no exit-6 terminal; 3 migration error; 1 other.
+// invalid sid / no exit-6 terminal; 1 other.
 "use strict";
 const path = require("path");
 
@@ -47,7 +47,6 @@ let result;
 try {
   result = writeExit6Marker(args.session, args.format, reason);
 } catch (e) {
-  if (e instanceof CD.ControlMigrationError) die(3, e.message);
   if (e.code === 2) die(2, e.message);
   die(1, e.message);
 }

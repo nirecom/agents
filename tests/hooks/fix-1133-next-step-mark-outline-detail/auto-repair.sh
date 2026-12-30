@@ -147,20 +147,22 @@ check "A2d. approved auto-repair → state shows detail=complete" \
 rm -f "$PLANS_DIR/${SID}-detail.md"
 
 # ---------------------------------------------------------------------------
-# A3-A5 / A7-A8 (BLOCK): an in-flight codex review cycle marker for the SAME
-# stage must suppress evidence-based auto-complete — the draft .md is
-# overwritten every revision round, so its existence is not proof of approval.
+# A3 / A5 / A7 (BLOCK): an in-flight codex review cycle marker (round-number) for the
+# SAME stage must suppress evidence-based auto-complete. Each case records an approval,
+# so the marker alone is what keeps the step pending.
+# A4 / A8 (ALLOW): the concern ledger survives approval as the carry-over record (#3267),
+# so it is no in-flight marker.
 # A6 / A9 (ALLOW, CPR-ORTH symmetry): a marker belonging to the OTHER stage must
 # not block, since the marker prefix is stage-scoped (outline-plan-/detail-plan-).
 # ---------------------------------------------------------------------------
 
 echo ""
-echo "=== A3: outline=pending + outline.md + outline-plan-round-number.txt → auto-complete blocked ==="
+echo "=== A3: outline=pending + approved outline.md + outline-plan-round-number.txt → auto-complete blocked ==="
 
 SID="a3-$$"
 write_state "$SID" "$(OUTLINE_PENDING_CLEAN $SID)"
-touch "$PLANS_DIR/${SID}-outline.md"
-touch "$PLANS_DIR/${SID}-outline-plan-round-number.txt"
+seed_approval "$SID" outline
+seed_control "$SID" outline-plan-round-number.txt
 
 OUT=$(run_next_step --session "$SID")
 ACTION=""; NEXT_SKILL=""
@@ -181,35 +183,35 @@ check "A3c. re-run with marker still present → outline still pending" \
 check "A3d. re-run with marker still present → NEXT_SKILL still make-outline-plan" \
   "make-outline-plan" "${NEXT_SKILL:-}"
 
-rm -f "$PLANS_DIR/${SID}-outline.md" "$PLANS_DIR/${SID}-outline-plan-round-number.txt"
+rm -f "$PLANS_DIR/${SID}-outline.md"
 
 echo ""
-echo "=== A4: outline=pending + outline.md + outline-plan-concern-ledger.txt → auto-complete blocked ==="
+echo "=== A4: outline=pending + approved outline.md + outline-plan-concern-ledger.txt only → auto-complete fires ==="
 
 SID="a4-$$"
 write_state "$SID" "$(OUTLINE_PENDING_CLEAN $SID)"
-touch "$PLANS_DIR/${SID}-outline.md"
-touch "$PLANS_DIR/${SID}-outline-plan-concern-ledger.txt"
+seed_approval "$SID" outline
+seed_control "$SID" outline-plan-concern-ledger.txt
 
 OUT=$(run_next_step --session "$SID")
 ACTION=""; NEXT_SKILL=""
 eval "$OUT" 2>/dev/null || true
 
-check "A4. concern-ledger marker present → outline stays pending" \
-  "pending" "$(read_state_status "$SID" "outline")"
-check "A4b. concern-ledger marker present → NEXT_SKILL=make-outline-plan" \
-  "make-outline-plan" "${NEXT_SKILL:-}"
+check "A4. carry-over concern ledger only → outline auto-completes" \
+  "complete" "$(read_state_status "$SID" "outline")"
+check "A4b. carry-over concern ledger only → NEXT_SKILL=make-detail-plan" \
+  "make-detail-plan" "${NEXT_SKILL:-}"
 
-rm -f "$PLANS_DIR/${SID}-outline.md" "$PLANS_DIR/${SID}-outline-plan-concern-ledger.txt"
+rm -f "$PLANS_DIR/${SID}-outline.md"
 
 echo ""
-echo "=== A5: outline=pending + outline.md + BOTH outline-plan markers → auto-complete blocked ==="
+echo "=== A5: outline=pending + approved outline.md + round-number AND concern ledger → auto-complete blocked ==="
 
 SID="a5-$$"
 write_state "$SID" "$(OUTLINE_PENDING_CLEAN $SID)"
-touch "$PLANS_DIR/${SID}-outline.md"
-touch "$PLANS_DIR/${SID}-outline-plan-round-number.txt"
-touch "$PLANS_DIR/${SID}-outline-plan-concern-ledger.txt"
+seed_approval "$SID" outline
+seed_control "$SID" outline-plan-round-number.txt
+seed_control "$SID" outline-plan-concern-ledger.txt
 
 OUT=$(run_next_step --session "$SID")
 ACTION=""; NEXT_SKILL=""
@@ -220,9 +222,7 @@ check "A5. both markers present → outline stays pending" \
 check "A5b. both markers present → NEXT_SKILL=make-outline-plan" \
   "make-outline-plan" "${NEXT_SKILL:-}"
 
-rm -f "$PLANS_DIR/${SID}-outline.md" \
-      "$PLANS_DIR/${SID}-outline-plan-round-number.txt" \
-      "$PLANS_DIR/${SID}-outline-plan-concern-ledger.txt"
+rm -f "$PLANS_DIR/${SID}-outline.md"
 
 echo ""
 echo "=== A6: outline=pending + outline.md + UNRELATED detail-plan marker → auto-complete still fires ==="
@@ -231,7 +231,7 @@ SID="a6-$$"
 write_state "$SID" "$(OUTLINE_PENDING_DETAIL_COMPLETE $SID)"
 seed_approval "$SID" outline
 # Marker belongs to the detail stage — must not gate the outline predicate.
-touch "$PLANS_DIR/${SID}-detail-plan-round-number.txt"
+seed_control "$SID" detail-plan-round-number.txt
 
 OUT=$(run_next_step --session "$SID")
 ACTION=""
@@ -242,16 +242,16 @@ check "A6. unrelated-stage marker → outline auto-completes" \
 check "A6b. unrelated-stage marker → ACTION=invoke" \
   "invoke" "${ACTION:-}"
 
-rm -f "$PLANS_DIR/${SID}-outline.md" "$PLANS_DIR/${SID}-detail-plan-round-number.txt"
+rm -f "$PLANS_DIR/${SID}-outline.md"
 
 echo ""
-echo "=== A7: detail=pending + detail.md + detail-plan-round-number.txt → auto-complete blocked ==="
+echo "=== A7: detail=pending + approved detail.md + detail-plan-round-number.txt → auto-complete blocked ==="
 
 SID="a7-$$"
 write_state "$SID" "$(DETAIL_PENDING_CLEAN $SID)"
 touch "$PLANS_DIR/${SID}-outline.md"
-touch "$PLANS_DIR/${SID}-detail.md"
-touch "$PLANS_DIR/${SID}-detail-plan-round-number.txt"
+seed_approval "$SID" detail
+seed_control "$SID" detail-plan-round-number.txt
 
 OUT=$(run_next_step --session "$SID")
 ACTION=""; NEXT_SKILL=""
@@ -262,27 +262,27 @@ check "A7. round-number marker present → detail stays pending" \
 check "A7b. round-number marker present → NEXT_SKILL=make-detail-plan" \
   "make-detail-plan" "${NEXT_SKILL:-}"
 
-rm -f "$PLANS_DIR/${SID}-detail.md" "$PLANS_DIR/${SID}-outline.md" "$PLANS_DIR/${SID}-detail-plan-round-number.txt"
+rm -f "$PLANS_DIR/${SID}-detail.md" "$PLANS_DIR/${SID}-outline.md"
 
 echo ""
-echo "=== A8: detail=pending + detail.md + detail-plan-concern-ledger.txt → auto-complete blocked ==="
+echo "=== A8: detail=pending + approved detail.md + detail-plan-concern-ledger.txt only → auto-complete fires ==="
 
 SID="a8-$$"
 write_state "$SID" "$(DETAIL_PENDING_CLEAN $SID)"
 touch "$PLANS_DIR/${SID}-outline.md"
-touch "$PLANS_DIR/${SID}-detail.md"
-touch "$PLANS_DIR/${SID}-detail-plan-concern-ledger.txt"
+seed_approval "$SID" detail
+seed_control "$SID" detail-plan-concern-ledger.txt
 
 OUT=$(run_next_step --session "$SID")
-ACTION=""; NEXT_SKILL=""
+ACTION=""; NEXT_SKILL="unset"
 eval "$OUT" 2>/dev/null || true
 
-check "A8. concern-ledger marker present → detail stays pending" \
-  "pending" "$(read_state_status "$SID" "detail")"
-check "A8b. concern-ledger marker present → NEXT_SKILL=make-detail-plan" \
-  "make-detail-plan" "${NEXT_SKILL:-}"
+check "A8. carry-over concern ledger only → detail auto-completes" \
+  "complete" "$(read_state_status "$SID" "detail")"
+check "A8b. carry-over concern ledger only → NEXT_SKILL='' (branching_complete has no skill)" \
+  "" "${NEXT_SKILL:-}"
 
-rm -f "$PLANS_DIR/${SID}-detail.md" "$PLANS_DIR/${SID}-outline.md" "$PLANS_DIR/${SID}-detail-plan-concern-ledger.txt"
+rm -f "$PLANS_DIR/${SID}-detail.md" "$PLANS_DIR/${SID}-outline.md"
 
 echo ""
 echo "=== A9: detail=pending + detail.md + UNRELATED outline-plan marker → auto-complete still fires ==="
@@ -292,7 +292,7 @@ write_state "$SID" "$(DETAIL_PENDING_BRANCHING_COMPLETE $SID)"
 touch "$PLANS_DIR/${SID}-outline.md"
 seed_approval "$SID" detail
 # Marker belongs to the outline stage — must not gate the detail predicate.
-touch "$PLANS_DIR/${SID}-outline-plan-round-number.txt"
+seed_control "$SID" outline-plan-round-number.txt
 
 OUT=$(run_next_step --session "$SID")
 ACTION=""
@@ -303,4 +303,4 @@ check "A9. unrelated-stage marker → detail auto-completes" \
 check "A9b. unrelated-stage marker → ACTION=invoke" \
   "invoke" "${ACTION:-}"
 
-rm -f "$PLANS_DIR/${SID}-detail.md" "$PLANS_DIR/${SID}-outline.md" "$PLANS_DIR/${SID}-outline-plan-round-number.txt"
+rm -f "$PLANS_DIR/${SID}-detail.md" "$PLANS_DIR/${SID}-outline.md"

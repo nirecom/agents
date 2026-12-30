@@ -49,7 +49,7 @@ function withTags(q, chunks, tags) {
   return tags.some(Boolean) ? Object.assign(next, { tags }) : next;
 }
 
-// enqueue(sid, chunks, {mode, delivered, slotted, tag}) -> {ok:true} | {ok:false, reason}. replace drops the waiting
+// enqueue(sid, chunks, {mode, delivered, slotted, tag, deadlineAt}) -> {ok:true} | {ok:false, reason}. replace drops the waiting
 // chunks; append adds after them. delivered ({pmKey, current_since}) names the PM state the chunks were cut from.
 // tag ({kind:"duties"|"level-notice", level}) marks every chunk of this call, for the drain-time role match (R2).
 function enqueue(sid, chunks, opts) {
@@ -65,7 +65,7 @@ function enqueue(sid, chunks, opts) {
       const old = mode === "append" ? queueOf(sid) : null;
       const next = old ? withTags(old, old.chunks.concat(list), tagsOf(old).concat(tags)) : record(list, o.delivered, o.slotted, tags);
       return writeSidecar(sid, FILE, next) ? { ok: true } : { ok: false, reason: "write-failed" };
-    });
+    }, { deadlineAt: o.deadlineAt });
     return r === undefined ? { ok: false, reason: "lock-busy" } : r;
   } catch (e) {
     return { ok: false, reason: `enqueue-failed: ${e && e.message}` };
@@ -116,13 +116,13 @@ function retain(sid, keep) {
   }
 }
 
-// clear(sid) -> true when no queue is left behind (a /clear or a role change drops the stale rest).
-function clear(sid) {
+// clear(sid, {deadlineAt}) -> true when no queue is left behind (a /clear or a role change drops the stale rest).
+function clear(sid, opts) {
   const p = pathOf(sid);
   if (p === null) return false;
   if (!fs.existsSync(p)) return true;
   try {
-    return withStateLock(p, () => { fs.unlinkSync(p); return true; }) === true;
+    return withStateLock(p, () => { fs.unlinkSync(p); return true; }, { deadlineAt: opts && opts.deadlineAt }) === true;
   } catch (_) {
     return false;
   }

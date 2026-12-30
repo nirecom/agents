@@ -144,7 +144,10 @@ stage_change() {
 # assert the same least-privilege split at two tiers.
 run_worker() {
     local tag="$1"
-    local p="$PLANS_RAW/$tag.json"
+    # A payload is one-shot, so each arm writes the next numbered file.
+    WORKER_N=$((${WORKER_N:-0} + 1))
+    local p="$WFDIR_RAW/tl3-ssh-transport-session.control/worker-commit-push-$WORKER_N.json"
+    mkdir -p "$WFDIR_RAW/tl3-ssh-transport-session.control"
     cat > "$p" <<PAYEOF
 {"commit_message":"chore($tag): ssh transport probe","branch":"$BRANCH",
  "worktree_path":"$(nodepath "$WT_RAW")","session_id":"tl3-ssh-transport-session",

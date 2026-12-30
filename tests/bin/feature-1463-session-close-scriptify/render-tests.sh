@@ -44,7 +44,7 @@ test_T4_render_all_headings() {
         return
     fi
     local out code
-    out="$(FRE_ENV_JSON="" FRE_OUTCOME_JSON="" FRE_INTENT_MD="" FRE_SUPERVISOR_STATE="" render_report "$SID" 2>/dev/null)"
+    out="$(render_report "$SID" 2>/dev/null)"
     code=$?
     if [ "$code" != "0" ]; then
         fail "T4_render_all_headings: expected exit 0, got $code"
@@ -140,7 +140,7 @@ test_T9_missing_supervisor_ok() {
     fi
     local out code toks
     seed_sid_fixture f1463-t9
-    out="$(FRE_SUPERVISOR_STATE="$(ctl_path f1463-t9 supervisor-state.json)" render_report f1463-t9 2>/dev/null)"
+    out="$(render_report f1463-t9 2>/dev/null)"
     code=$?
     if [ "$code" != "0" ]; then
         fail "T9_missing_supervisor_ok: expected exit 0 with absent supervisor-state, got $code"
@@ -155,17 +155,25 @@ $toks"
     fi
 }
 
-test_T7b_T7c_missing_required_files() {
+# Only the env JSON is required (T7): an absent outcome or intent renders as an empty list.
+test_T7b_T7c_missing_optional_files() {
     if [ ! -f "$RENDER_JS" ]; then skip "T7b+T7c (bin/render-final-report.js missing)"; return; fi
     seed_sid_fixture f1463-noout; rm -f "$(ctl_path f1463-noout issue-close-outcome.json)"
     seed_sid_fixture f1463-noint; rm -f "${PLANS_DIR}/f1463-noint-intent.md"
-    render_report f1463-noout >/dev/null 2>&1 && fail "T7b: expected exit 1" || pass "T7b: missing outcome JSON -> exit 1"
-    render_report f1463-noint >/dev/null 2>&1 && fail "T7c: expected exit 1" || pass "T7c: missing intent MD -> exit 1"
+    local sid out code
+    for sid in f1463-noout f1463-noint; do
+        out="$(render_report "$sid" 2>/dev/null)"; code=$?
+        if [ "$code" = "0" ] && printf '%s' "$out" | grep -qF "$FIXTURE_PR_TITLE" && printf '%s' "$out" | grep -qF -- "- (none)"; then
+            pass "T7b+T7c: $sid renders the report with (none), exit 0"
+        else
+            fail "T7b+T7c: $sid expected a report with (none) and exit 0, got $code"
+        fi
+    done
 }
 
 # assert_filled <label> <report>: the report was rendered and no <TOKEN> is left in it.
 assert_filled() {
-    if [ -z "$2" ]; then fail "$1: no report body"
+    if ! printf '%s' "$2" | grep -qF "## Final Report"; then fail "$1: no report body"
     elif printf '%s' "$2" | grep -qE '<[A-Z_]+>'; then fail "$1: TOKEN unresolved"
     else pass "$1, no TOKEN"; fi
 }
@@ -174,14 +182,31 @@ test_T19_render_supervisor_populated() {
     if [ ! -f "$RENDER_JS" ]; then skip "T19 (bin/render-final-report.js missing)"; return; fi
     seed_sid_fixture f1463-t19
     printf '{"alert":{"cumulative_severity":"warning","findings":[{"categories":["code"],"severity":"warning","detail":"x"}],"findings_surfaced_at":null},"layer1":{"findings":[]},"audit":{"audit_verdict":"CONTINUE"}}\n' > "$(ctl_path f1463-t19 supervisor-state.json)"
-    assert_filled "T19: supervisor state rendered" "$(FRE_SUPERVISOR_STATE="$(ctl_path f1463-t19 supervisor-state.json)" render_report f1463-t19 2>/dev/null)"
+    local out alert audit
+    out="$(render_report f1463-t19 2>/dev/null)"
+    assert_filled "T19: supervisor state rendered" "$out"
+    alert="$(printf '%s\n' "$out" | awk '/^### Supervisor Alert$/{found=1;next} found{if(/^### /){exit}print}')"
+    audit="$(printf '%s\n' "$out" | awk '/^### Supervisor Audit$/{found=1;next} found{if(/^### /){exit}print}')"
+    if printf '%s\n' "$alert" | grep -qE '(^|[ ,])severity: warning, findings: 1$'; then
+        pass "T19: Supervisor Alert carries the fixture severity and finding count"
+    else
+        fail "T19: Supervisor Alert lacks 'severity: warning, findings: 1' — got: $alert"
+    fi
+    if printf '%s\n' "$audit" | grep -qE '(^|[ ,])verdict: CONTINUE(,|$)'; then
+        pass "T19: Supervisor Audit carries the fixture verdict"
+    else
+        fail "T19: Supervisor Audit lacks 'verdict: CONTINUE' — got: $audit"
+    fi
 }
 
 test_T20_postmerge_flag_required() {
     if [ ! -f "$RENDER_JS" ]; then skip "T20 (bin/render-final-report.js missing)"; return; fi
     printf '{"PR_NUMBER":"1","PR_TITLE":"T","PR_URL":"","PR_STATE":"MERGED","BRANCH":"b","WORKTREE_PATH":"","CREATED_DATE":"","BACKUP_MANIFEST_PATH":"","NOTES_BACKUP_PATH":"","BRANCH_DELETED":"","CLAUDE_CODE_RESTART_REQUIRED":"","CC_RESTART_REQUIRED":"required","CC_RESTART_REASON":"test-reason","VSCODE_RELOAD_REQUIRED":"","VSCODE_RELOAD_REASON":"","INSTALLER_RERUN_REQUIRED":"","INSTALLER_RERUN_REASON":"","OS_REBOOT_REQUIRED":"","OS_REBOOT_REASON":""}\n' > "${TMPDIR_BASE}/env-t20.json"
     seed_sid_fixture f1463-t20; cp "${TMPDIR_BASE}/env-t20.json" "$(ctl_path f1463-t20 final-report-env.json)"
-    assert_filled "T20: CC_RESTART_REQUIRED=required rendered" "$(render_report f1463-t20 2>/dev/null)"
+    local out; out="$(render_report f1463-t20 2>/dev/null)"
+    assert_filled "T20: CC_RESTART_REQUIRED=required rendered" "$out"
+    if printf '%s' "$out" | grep -qF "test-reason"; then pass "T20: the restart reason is in the report"
+    else fail "T20: the restart reason is missing from the report"; fi
 }
 
 test_T21_nonempty_outcome_issues() {
@@ -219,7 +244,7 @@ test_T6_substitution_happened
 test_T7_missing_env_exit1
 test_T8_invalid_sid_exit1
 test_T9_missing_supervisor_ok
-test_T7b_T7c_missing_required_files
+test_T7b_T7c_missing_optional_files
 test_T19_render_supervisor_populated
 test_T20_postmerge_flag_required
 test_T21_nonempty_outcome_issues

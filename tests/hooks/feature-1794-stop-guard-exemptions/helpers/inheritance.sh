@@ -63,16 +63,12 @@ inh_node() {
         "$RWT" 60 node -e "$js" 2>&1)
 }
 
-# seed_upstream_and_inherit <tmp> <upstream> <downstream> <ci-mode>
+# seed_upstream_and_inherit <tmp> <upstream> <downstream>
 # Builds the whole inheritance fixture and creates <downstream> through the REAL
-# SessionStart hook (which also spawns bin/workflow/next-step as a child — the
-# path I8 targets). The downstream reads the intent.md its upstream owns (#2633). <ci-mode>:
-#   complete — upstream finished clarify_intent.
-#   pending  — upstream has every piece of completion evidence but no completion, so the
-#              downstream's own next-step resolves it from evidence (the C1 path).
-# Sets INH_OUT (session-start stdout+stderr).
+# SessionStart hook. The upstream finished clarify_intent; the downstream reads the
+# intent.md its upstream owns (#2633). Sets INH_OUT (session-start stdout+stderr).
 seed_upstream_and_inherit() {
-    local tmp="$1" upstream="$2" downstream="$3" mode="$4" enc
+    local tmp="$1" upstream="$2" downstream="$3" enc
     mkdir -p "$tmp/wf" "$tmp/tr" "$tmp/home" "$tmp/cfg"
     printf '# fixture config for tests/feature-1794-stop-guard-exemptions\nAGENT_FIXTURE=1\n' > "$tmp/cfg/.env"
     mk_fixture_repo "$tmp/repo" || return 1
@@ -86,8 +82,6 @@ seed_upstream_and_inherit() {
     printf '{"type":"user","uuid":"u1-%s","sessionId":"%s","forkedFrom":{"sessionId":"%s","messageUuid":"m1"}}\n' \
         "$downstream" "$downstream" "$upstream" > "$INH_TR_DIR/$downstream.jsonl"
     printf '# fixture intent\n' > "$tmp/wf/$upstream-intent.md"
-    # next-step blocks a pending clarify_intent whose intent.md names no issue.
-    [ "$mode" = "complete" ] || printf '\n## Issues\n- #1794\n' >> "$tmp/wf/$upstream-intent.md"
     inh_node "$tmp" "
 const S = require('$STATEIO_NODE');
 const G = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/glossary-check-record.js');
@@ -96,8 +90,7 @@ S.writeState(sid, S.createInitialState(sid, S.getCurrentContext()));
 S.markStep(sid, 'workflow_init', 'complete');
 // #2277 / #2529: completing clarify_intent needs the approval and a glossary check from this repo.
 require('$PLAN_FIXTURE_NODE').approveLive(sid, 'clarify_intent');
-if ('$mode' === 'complete') G.completeWithRecord(sid, 'clarify_intent', process.cwd(), S.markStep);
-else if (G.recordGlossaryCheck(sid, 'clarify_intent', process.cwd()).code !== 0) process.exit(1);
+G.completeWithRecord(sid, 'clarify_intent', process.cwd(), S.markStep);
 " || return 1
     inh_node "$tmp" --hook "$downstream"
 }

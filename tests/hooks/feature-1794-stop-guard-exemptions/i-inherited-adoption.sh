@@ -1,8 +1,8 @@
 # i-inherited-adoption.sh
 # Tests: hooks/workflow-state/lifecycle.js, hooks/session-start.js, hooks/stop-premature-stop-guard.js, hooks/supervisor-guard.js, bin/workflow/lib/next-step/verdict.js
 # Tags: stop-hook, supervisor-guard, session-inherit, provenance, regression-1794, scope:issue-specific, pwsh-not-required, TL1, TL2
-# I1-I9 (#1794): isWorkflowStarted() judges ADOPTION, not the projected view — a session-inherit downstream (nothing settled after upstream_copy_seq) must not fire C4/C2.
-# Drivers: helpers/inheritance.sh; TL1 truth tables: i-adoption-predicate.sh. Sourced by ../feature-1794-stop-guard-exemptions-inherited-adoption.sh (I1-I7) and -inherited-robustness.sh (I8/I9).
+# I1-I7, I9 (#1794): isWorkflowStarted() judges ADOPTION, not the projected view — a session-inherit downstream (nothing settled after upstream_copy_seq) must not fire C4/C2.
+# Drivers: helpers/inheritance.sh; TL1 truth tables: i-adoption-predicate.sh. Sourced by ../feature-1794-stop-guard-exemptions-inherited-adoption.sh (I1-I7) and -inherited-robustness.sh (I9).
 [ "${TEST_FIXTURE_GROUP:-}" = "feature-1794-stop-guard-exemptions" ] || { echo "run through the feature-1794-stop-guard-exemptions entry" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
@@ -13,7 +13,7 @@
 run_I1() {
     local tmp out
     tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i1-upstream" "i1-downstream" "complete"
+    seed_upstream_and_inherit "$tmp" "i1-upstream" "i1-downstream"
     out=$(inh_probe "$tmp" "i1-downstream" "
 const b = st.upstream_copy_seq;
 const ss = st.events.filter((e) => e.kind === 'step_status');
@@ -40,7 +40,7 @@ console.log('projected=' + ((st.current.steps.workflow_init || {}).status) +
 run_I2() {
     local tmp ok anchor problems=""
     tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i2-upstream" "i2-downstream" "complete"
+    seed_upstream_and_inherit "$tmp" "i2-upstream" "i2-downstream"
     anchor=$(inh_anchor "$tmp" "i2-downstream")
     [ "$anchor" = "ANCHOR_OK" ] || problems="$problems [anchor:${anchor:-<err>}]"
     inh_guard c4 "$tmp" "i2-downstream"
@@ -60,7 +60,7 @@ run_I2() {
 run_I3() {
     local tmp anchor problems=""
     tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i3-upstream" "i3-downstream" "complete"
+    seed_upstream_and_inherit "$tmp" "i3-upstream" "i3-downstream"
     anchor=$(inh_anchor "$tmp" "i3-downstream")
     [ "$anchor" = "ANCHOR_OK" ] || problems="$problems [anchor:${anchor:-<err>}]"
     seed_sup_armed "$(inh_wf "$tmp")" "i3-downstream"
@@ -76,12 +76,12 @@ run_I3() {
 # I4 (MANDATORY paired test): the SAME downstream as I2/I3 plus ONE genuine markStep
 #     of this session's own (origin `mark-step`) — a legitimate resume. Both
 #     guards must come back to life. Without this row an implementation that
-#     always returns false would satisfy I1-I3, I5, I6, I8 and I9.
+#     always returns false would satisfy I1-I3, I5, I6 and I9.
 # ---------------------------------------------------------------------------
 run_I4() {
     local tmp problems=""
     tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i4-upstream" "i4-downstream" "complete"
+    seed_upstream_and_inherit "$tmp" "i4-upstream" "i4-downstream"
     inh_node "$tmp" "require('$STATEIO_NODE').markStep('i4-downstream', 'research', 'complete');"
     seed_sup_armed "$(inh_wf "$tmp")" "i4-downstream"
     inh_guard c4 "$tmp" "i4-downstream"
@@ -146,7 +146,7 @@ console.log('event=' + e.status + '/' + e.provenance + '/' + e.origin + ' starte
 run_I7() {
     local tmp
     tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i7-upstream" "i7-downstream" "complete"
+    seed_upstream_and_inherit "$tmp" "i7-upstream" "i7-downstream"
     seed_sup_error "$(inh_wf "$tmp")" "i7-downstream"
     inh_guard c2 "$tmp" "i7-downstream"
     rm -rf "$tmp" 2>/dev/null || true
@@ -155,39 +155,6 @@ run_I7() {
     else
         fail "I7: expected decision:block + exit 2 (rc=$C2_RC, out=$C2_OUT)"
     fi
-}
-
-# ---------------------------------------------------------------------------
-# I8 (the C1 reproduction — the reason condition 4 exists): session-start.js
-#     itself spawns bin/workflow/next-step, whose persistResolutions() calls
-#     markStep(..., "complete") with the default provenance `observed`. Without
-#     the ADOPTION_ORIGINS condition an inherited session gains a non-backfilled
-#     settlement with ZERO user action and the whole fix is nullified.
-#     (a) positive anchor — the auto-persisted clarify_intent event must really
-#         be there, carrying the non-adoption origin next-step-evidence-resolution;
-#     (b) the predicate is still false; (c) C4 silent + no finding; (d) C2 silent.
-# ---------------------------------------------------------------------------
-run_I8() {
-    local tmp out ok problems=""
-    tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i8-upstream" "i8-downstream" "pending"
-    out=$(inh_probe "$tmp" "i8-downstream" "
-const e = st.events.filter((x) => x.kind === 'step_status' && x.step === 'clarify_intent').pop();
-console.log('auto=' + (e ? e.status + '/' + e.provenance + '/' + e.origin : 'MISSING') +
-  ' started=' + started());")
-    case "$out" in
-        "auto=complete/observed/next-step-evidence-resolution started=false") ;;
-        *) problems="$problems [probe:$out]" ;;
-    esac
-    inh_guard c4 "$tmp" "i8-downstream"
-    [ "$C4_RC" -eq 0 ] && [ -z "$C4_OUT" ] || problems="$problems [c4 rc=$C4_RC out=$C4_OUT]"
-    ok=0; no_new_finding "$tmp/wf" "i8-downstream" && ok=1
-    [ "$ok" -eq 1 ] || problems="$problems [c4-recorded-a-finding]"
-    seed_sup_armed "$(inh_wf "$tmp")" "i8-downstream"
-    inh_guard c2 "$tmp" "i8-downstream"
-    [ "$C2_RC" -eq 0 ] && [ -z "$C2_OUT" ] || problems="$problems [c2 rc=$C2_RC out=$C2_OUT]"
-    rm -rf "$tmp" 2>/dev/null || true
-    f1794_assert_eq "I8: next-step's own auto-persist does not count as adoption; C4/C2 stay silent" "" "$problems"
 }
 
 # ---------------------------------------------------------------------------
@@ -200,7 +167,7 @@ console.log('auto=' + (e ? e.status + '/' + e.provenance + '/' + e.origin : 'MIS
 run_I9() {
     local tmp out problems=""
     tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i9-upstream" "i9-downstream" "complete"
+    seed_upstream_and_inherit "$tmp" "i9-upstream" "i9-downstream"
     run_next_step "$(inh_wf "$tmp")" "i9-downstream"
     echo "$NS_OUT" | grep -q '^NEXT_SKILL=survey-code$' || problems="$problems [next-skill:$(echo "$NS_OUT" | tr '\n' ' ')]"
     echo "$NS_OUT" | grep -q 'workflow-init' && problems="$problems [rewound-to-workflow-init]"
@@ -210,6 +177,8 @@ run_I9() {
     f1794_assert_eq "I9: next-step still advances the inherited progress while adoption stays false" "" "$problems"
 }
 
+# I8 (next-step's own settlement is not adoption) lives in
+# tests/hooks/feature-3380-session-start-followup-state.js: the second SessionStart hook spawns next-step (#3380).
 # I10 (the TL1 allow-list truth table), I11 (event ordering) and I14 (malformed
 # / fail-CLOSED rows) live in i-adoption-predicate.sh.
 # I12 (C1 sentinel hang on an inherited downstream) and I13 (idempotency) live in

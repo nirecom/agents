@@ -14,7 +14,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { hasShellMetachar } = require("../../hooks/lib/worktree-notes.js");
-const { controlPath, diagnoseControlMigration } = require("../../hooks/workflow-state/state-io/control-dir");
+const { controlPath } = require("../../hooks/workflow-state/state-io/control-dir");
 
 // SSOT for the callsites allowed to drive the promotion protocol.
 const CALLERS = ["worktree-end", "session-close", "issue-close-finalize"];
@@ -115,8 +115,7 @@ function viaEnvJson(opts) {
   try {
     const envFile = controlPath(opts.sessionId, "final-report-env.json");
     parsed = JSON.parse(fs.readFileSync(envFile, "utf8"));
-  } catch (e) {
-    diagnoseControlMigration(e, "worktree-notes-triage");
+  } catch (_e) {
     return null;
   }
   const raw = parsed && parsed.NOTES_BACKUP_PATH;

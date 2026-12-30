@@ -43,7 +43,7 @@ function requireValue(argv, i, flagName) {
   return v;
 }
 
-const FLAGS = { "--raw-file": "rawFile", "--session": "session", "--stage": "stage", "--out": "out" };
+const FLAGS = { "--raw-file": "rawFile", "--session": "session", "--stage": "stage" };
 
 function parseArgs(argv) {
   const out = {};
@@ -56,33 +56,15 @@ function parseArgs(argv) {
   return out;
 }
 
-// --- BEGIN temporary: plans-dir control files -> workflow control dir migration added 2026-09-28 ---
-// deletion-condition: remove after 2026-12-28 (release + 3 months) together with hooks/lib/temporary-migrations/control-dir-split/, bin/migrate-control-dir and the legacy-argument shims; keep guard (c) until then
-function legacyOutStage(args) {
-  const { legacyArgName, legacySessionId } = require(
-    path.join(__dirname, "..", "..", "hooks", "lib", "temporary-migrations", "control-dir-split", "legacy-arg.js")
-  );
-  const sid = legacySessionId(args.session);
-  const name = legacyArgName(args.out, sid, STAGES.map((s) => `${s}-signals.txt`));
-  if (name === null) usage("--out is accepted only as the legacy session-prefixed <stage>-signals.txt path in the plans dir");
-  return { sid, stage: name.slice(0, -"-signals.txt".length) };
-}
-// --- END temporary: plans-dir control files -> workflow control dir migration ---
-
 function resolveOut(args) {
-  let sid = args.session;
-  let stage = args.stage;
-  if (args.out !== undefined) {
-    if (stage !== undefined) usage("--out and --stage are mutually exclusive");
-    ({ sid, stage } = legacyOutStage(args));
-  }
+  const { session: sid, stage } = args;
   if (!sid) usage("--session is required");
   if (!STAGES.includes(stage)) usage("--stage must be one of " + STAGES.join(", "));
   try {
     return controlDir.controlPath(sid, `${stage}-signals.txt`, { forWrite: true });
   } catch (e) {
     process.stderr.write("normalize-judge-signals: " + (e && e.message ? e.message : String(e)) + "\n");
-    process.exit(e instanceof controlDir.ControlMigrationError ? 3 : 2);
+    process.exit(2);
   }
 }
 

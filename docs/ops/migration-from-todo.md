@@ -1,6 +1,6 @@
 # Migration: docs/history.md + docs/todo.md → GitHub / GitLab Issues
 
-Run `/migrate` — `/workflow-init` starts it on every session. It finds which of `/migrate-tracker`, `/migrate-issues` and `/migrate-tests` the target repo still needs, runs them, and records each one in the repo's `.agents.json`.
+Run `/migrate` — `/wf-init` starts it on every session. It finds which of `/migrate-tracker`, `/migrate-issues` and `/migrate-tests` the target repo still needs, runs them, and records each one in the repo's `.agents.json`.
 The canary-gated issue migration itself is `/migrate-issues` (`skills/migrate-issues/SKILL.md`); the label and board setup is `/migrate-tracker`.
 
 This page keeps only the commands for manual recovery, when a run stopped part-way and the skills cannot be re-run as they are.

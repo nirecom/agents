@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: bin/pm-instructions, bin/lib/pm-instructions/cli.js, hooks/session-start.js, hooks/post-compact.js, hooks/lib/pm-instructions/sections.js, skills/_shared/pm-supervisor-duties.md, skills/_shared/pm-pre-pr-contact.md
+// Tests: bin/pm-instructions, bin/lib/pm-instructions/cli.js, hooks/session-start.js, hooks/session-start-followup.js, hooks/post-compact.js, hooks/lib/pm-instructions/sections.js, skills/_shared/pm-supervisor-duties.md, skills/_shared/pm-pre-pr-contact.md
 // Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, cli, fail-open, pm-review, issue-3205
 // #3019: the faces of the PM duties injection — bin/pm-instructions at the skill-step timings and the SessionStart /
 // PostCompact hooks — plus the #3144 review-timing cases. Split from tests/hooks/feature-3019-pm-instructions.js
@@ -57,7 +57,7 @@ caseBegin("hook-session-start", "hooks/session-start.js");
 H.sessionStart(S);
 caseEnd();
 
-caseBegin("hook-session-start-startup", "hooks/session-start.js");
+caseBegin("hook-session-start-startup", "hooks/session-start-followup.js");
 H.startup(S);
 caseEnd();
 

@@ -16,6 +16,15 @@ const { P, MD_ENV, fixtureMd, makeWorld } = W8;
 const ANNOUNCE = "Current workflow session_id: ";
 const bad = (r) => `code=${r.code} ctx=${JSON.stringify(r.ctx.slice(-800))} err=${JSON.stringify(r.err.slice(0, 300))}`;
 const HOOKS = [["session-start.js", "SessionStart"], ["post-compact.js", "PostCompact"]];
+// #3380: SessionStart runs two hooks. session-start.js prints the session-id line and a PM's own duties; a workflow
+// session's owner PM needs a lookup, so its block comes from session-start-followup.js.
+const FOLLOWUP = "session-start-followup.js";
+const ownerHook = (file) => (file === "session-start.js" ? FOLLOWUP : file);
+// noBlock(r) -> asserts a hook run that succeeded and injected no duties block.
+const noBlock = (r) => {
+  assert.strictEqual(r.code, 0, bad(r));
+  assert.ok(!r.ctx.includes("[pm-instructions"), bad(r));
+};
 
 // hookForm(value) -> the library block in the hook order (#3056 p3): a PM block puts the header, facts and Source
 // (through the blank line after Source) first, then the QCD-KPI block, then the PM session body; others unchanged.
@@ -69,25 +78,26 @@ function symmetry(S, which) {
   const { w, pmSid, wf, plain } = setup(S, which);
   const [file, event] = HOOKS[which];
   const md = { [MD_ENV]: S.md(`hook-${which}`, fixtureMd()) };
-  for (const [label, sid] of [["workflow session", wf], ["PM session", pmSid]]) {
-    test(`hook-${event}: a ${label} carries the library output verbatim`, () => {
+  for (const [label, sid, from] of [["workflow session", wf, ownerHook(file)], ["PM session", pmSid, file]]) {
+    test(`hook-${event}: a ${label} carries the library output verbatim (${from})`, () => {
       const lib = w.probe({ sid, deadline: "hook" }, md);
       assert.strictEqual(typeof lib.value, "string", `the library gave no block: ${JSON.stringify(lib.value)}`);
-      const r = delivered(w, file, sid, event, md, undefined, lib.value);
+      const r = delivered(w, from, sid, event, md, undefined, lib.value);
       assert.strictEqual(r.ctx.split("[pm-instructions role=").length - 1, 1, `block count: ${bad(r)}`);
     });
   }
   test(`hook-${event}: the md missing -> the session-id line survives and nothing is injected`, () => {
-    const r = w.hook(file, wf, event, { [MD_ENV]: S.md(`hook-absent-${which}`, null) });
-    assert.strictEqual(r.code, 0, bad(r));
+    const absent = { [MD_ENV]: S.md(`hook-absent-${which}`, null) };
+    const r = w.hook(file, wf, event, absent);
     assert.ok(r.ctx.includes(`${ANNOUNCE}${wf}`), bad(r));
-    assert.ok(!r.ctx.includes("[pm-instructions"), bad(r));
+    noBlock(r);
+    if (ownerHook(file) !== file) noBlock(w.hook(ownerHook(file), wf, event, absent));
   });
   test(`hook-${event}: a session with no PM role -> no block, the session-id line intact`, () => {
     const r = w.hook(file, plain, event, md);
-    assert.strictEqual(r.code, 0, bad(r));
     assert.ok(r.ctx.includes(`${ANNOUNCE}${plain}`), bad(r));
-    assert.ok(!r.ctx.includes("[pm-instructions"), bad(r));
+    noBlock(r);
+    if (ownerHook(file) !== file) noBlock(w.hook(ownerHook(file), plain, event, md));
   });
 }
 
@@ -125,7 +135,8 @@ function hookHomeRepo(S) {
   const inA = originDir(S, "a", "https://github.com/ownerA/repoA.git");
   const inB = originDir(S, "b", "https://github.com/ownerB/repoB.git");
   const neutral = originDir(S, "none", null);
-  for (const [file, event] of HOOKS) {
+  for (const [announcer, event] of HOOKS) {
+    const file = ownerHook(announcer);
     // `bin/pm-state owner` reads the origin of its own cwd, so only a neutral hook process cwd shows
     // whether the hook input cwd itself reaches resolveRole.
     test(`hook-home-repo-${event}: input cwd origin ownerA/repoA, process cwd without origin -> the PM block`, () => {
@@ -150,8 +161,10 @@ function hookHomeRepo(S) {
     test(`hook-home-repo-${event}: cwd origin ownerB/repoB, the same bare intent #N -> no PM block`, () => {
       const r = hookIn(w, S, file, event, wf, inB, md);
       assert.strictEqual(r.code, 0, bad(r));
-      assert.ok(r.ctx.includes(`${ANNOUNCE}${wf}`), bad(r));
       assert.ok(!r.ctx.includes("[pm-instructions role="), bad(r));
+      const a = file === announcer ? r : hookIn(w, S, announcer, event, wf, inB, md);
+      assert.ok(a.ctx.includes(`${ANNOUNCE}${wf}`), bad(a));
+      assert.ok(!a.ctx.includes("[pm-instructions role="), bad(a));
     });
   }
 }
@@ -175,12 +188,13 @@ function startup(S) {
     assert.ok(r.ctx.includes(`${ANNOUNCE}${fresh}`), bad(r));
     assert.ok(!r.ctx.includes("[pm-instructions"), bad(r));
   });
-  for (const [label, sid, role] of [["workflow session", wf, "workflow"], ["PM session", pmSid, "pm"]]) {
+  for (const [label, sid, role, from] of [["workflow session", wf, "workflow", FOLLOWUP], ["PM session", pmSid, "pm", "session-start.js"]]) {
     test(`hook-SessionStart-startup: a ${label} gets the same block as on resume`, () => {
       const lib = w.probe({ sid, deadline: "hook" }, md);
       assert.strictEqual(typeof lib.value, "string", `the library gave no block: ${JSON.stringify(lib.value)}`);
-      const r = delivered(w, "session-start.js", sid, "SessionStart", md, START, lib.value);
-      assert.ok(r.ctx.includes(`${ANNOUNCE}${sid}`), bad(r));
+      const r = delivered(w, from, sid, "SessionStart", md, START, lib.value);
+      const a = from === "session-start.js" ? r : w.hook("session-start.js", sid, "SessionStart", md, START);
+      assert.ok(a.ctx.includes(`${ANNOUNCE}${sid}`), bad(a));
       assert.ok(r.ctx.includes(`[pm-instructions role=${role} `), bad(r));
     });
   }

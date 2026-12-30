@@ -5,8 +5,7 @@
 //
 // Usage: node session-close-build-env.js [--wf-meta | --direct] --session <sid>
 //   --wf-meta: all-empty fields (no PR); --direct (#2527): PR optional, BRANCH always filled
-//   A trailing legacy <env-file-path> is accepted only as the derived path or <sid>-final-report-env.json.
-// Exit 0 on success. Exit 1 on usage / invalid session / rejected path, or (default mode)
+// Exit 0 on success. Exit 1 on usage / invalid session / refused control dir, or (default mode)
 // when the PR cannot be resolved (stderr).
 
 "use strict";
@@ -25,7 +24,7 @@ function fail(msg) {
 }
 
 function parseArgs(argv) {
-  const out = { wfMeta: false, direct: false, sid: undefined, legacy: undefined };
+  const out = { wfMeta: false, direct: false, sid: undefined };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--wf-meta") out.wfMeta = true;
@@ -33,10 +32,9 @@ function parseArgs(argv) {
     else if (a === "--session") {
       if (i + 1 >= argv.length) fail(USAGE);
       out.sid = argv[++i];
-    } else if (out.legacy === undefined) out.legacy = a;
-    else fail(USAGE);
+    } else fail(USAGE);
   }
-  if (out.sid === undefined && out.legacy === undefined) fail(USAGE);
+  if (out.sid === undefined) fail(USAGE);
   if (out.wfMeta && out.direct) fail(USAGE);
   return out;
 }
@@ -44,7 +42,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 let outFile;
 try {
-  outFile = resolveControlFile({ sid: args.sid, legacy: args.legacy, name: ENV_NAME, forWrite: true });
+  outFile = resolveControlFile({ sid: args.sid, name: ENV_NAME, forWrite: true });
 } catch (e) {
   fail(`session-close-build-env: ${e.message}\n`);
 }

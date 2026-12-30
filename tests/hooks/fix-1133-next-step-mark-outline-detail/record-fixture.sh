@@ -41,6 +41,12 @@ seed_approval() {
   glossary_check_record "$sid" "$RECORD_REPO" "$step"
 }
 
+# seed_control <sid> <name> : an empty review-cycle file in the session control dir.
+seed_control() {
+  mkdir -p "$WORKFLOW_DIR/$1.control"
+  : > "$WORKFLOW_DIR/$1.control/$2"
+}
+
 # setup_repo [name] : a committed throwaway repo under TMPDIR_BASE (random name by default).
 setup_repo() {
   local repo="$TMPDIR_BASE/${1:-repo-$RANDOM}"

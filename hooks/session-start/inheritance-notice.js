@@ -39,6 +39,12 @@ function buildInheritanceNotice(input) {
     }
     return lines;
   }
+  if (o.inheritDecision === "timed-out") {
+    return [
+      "The workflow steps of the session this one continues could not be inherited in time. " +
+      `To carry them over, run /resume-session${o.inheritCandidateSid ? ` --from ${o.inheritCandidateSid}` : ""}.`,
+    ];
+  }
   if (o.inheritCandidateSid && isRefusal(o.inheritDecision)) {
     // An ancestor WAS found and deliberately refused. Silence here would read as
     // "no prior work existed", which is the opposite of the truth.

@@ -12,7 +12,7 @@
 run_I12() {
     local tmp tp anchor hang problems=""
     tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i12-upstream" "i12-downstream" "complete"
+    seed_upstream_and_inherit "$tmp" "i12-upstream" "i12-downstream"
     anchor=$(inh_anchor "$tmp" "i12-downstream")
     [ "$anchor" = "ANCHOR_OK" ] || problems="$problems [anchor:${anchor:-<err>}]"
     write_hang_transcript "$tmp/hang.jsonl"
@@ -35,7 +35,7 @@ process.stdout.write(String(detectSentinelHang(process.env.TP)));" 2>&1)
 run_I13() {
     local tmp anchor i out1 rc1 problems=""
     tmp="$(make_tmp)"
-    seed_upstream_and_inherit "$tmp" "i13-upstream" "i13-downstream" "complete"
+    seed_upstream_and_inherit "$tmp" "i13-upstream" "i13-downstream"
     anchor=$(inh_anchor "$tmp" "i13-downstream")
     [ "$anchor" = "ANCHOR_OK" ] || problems="$problems [anchor:${anchor:-<err>}]"
 

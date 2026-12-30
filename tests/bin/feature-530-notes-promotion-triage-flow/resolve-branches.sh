@@ -104,7 +104,7 @@ g2_branch_worktree() {
     local decoy="$TMPD/g2a-decoy"
     write_notes "$decoy" "$sid" >/dev/null
     node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({NOTES_BACKUP_PATH: process.argv[2]}), "utf8");' \
-        -- "$PLANS_DIR/$sid-final-report-env.json" "$(nodepath "$decoy/WORKTREE_NOTES.md")"
+        -- "$(env_json_path "$sid")" "$(nodepath "$decoy/WORKTREE_NOTES.md")"
     write_notes "$PLANS_DIR/$sid-notes-backup" "$sid" >/dev/null
     write_notes "$TARGET_MAIN_ROOT/.worktree-backup/feature/g2a" "$sid" >/dev/null
     printf '%s\n' '# Intent' '' '## Issues' '- #2001' > "$PLANS_DIR/$sid-intent.md"
@@ -122,7 +122,7 @@ g2_branch_env_json() {
     dir="$TMPD/g2-envjson"
     notes="$(write_notes "$dir" "$sid")"
     node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({NOTES_BACKUP_PATH: process.argv[2]}), "utf8");' \
-        -- "$PLANS_DIR/$sid-final-report-env.json" "$notes"
+        -- "$(env_json_path "$sid")" "$notes"
     # Lower-priority decoy.
     write_notes "$PLANS_DIR/$sid-notes-backup" "$sid" >/dev/null
 
@@ -136,7 +136,7 @@ g2_branch_notes_backup_dir() {
     local sid="sess-g2c" notes
     notes="$(write_notes "$PLANS_DIR/$sid-notes-backup" "$sid")"
     # Env JSON deliberately corrupt: the chain must fall through, not abort.
-    printf '%s' '{not json' > "$PLANS_DIR/$sid-final-report-env.json"
+    printf '%s' '{not json' > "$(env_json_path "$sid")"
     # Lower-priority decoy.
     write_notes "$TARGET_MAIN_ROOT/.worktree-backup/feature/g2c" "$sid" >/dev/null
 

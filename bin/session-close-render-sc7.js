@@ -3,10 +3,8 @@
 //
 // Usage: node session-close-render-sc7.js --session <session-id> [--translations <json-path>]
 //   reads <WORKFLOW_STATE_DIR>/<sid>.control/supervisor-state.json.
-// Legacy: <supervisor-state-json-path> <session-id> — accepted only as the derived path or its
-//   <sid>-supervisor-state.json basename.
 // Outputs: RESULT=BODY|TRANSLATE|MISSING, or RESULT=NONE without unsurfaced findings.
-// Exit 0 with a result; exit 1 on usage error, rejected path or an unreadable state file.
+// Exit 0 with a result; exit 1 on usage error, refused control dir or an unreadable state file.
 
 "use strict";
 const fs = require("fs");
@@ -26,20 +24,12 @@ function fail(msg) {
 }
 
 const { argv, translations, valid } = takeTranslations(process.argv.slice(2));
-if (!valid) fail(USAGE);
-let sessionId;
-let legacy;
-if (argv[0] === "--session") {
-  if (argv.length !== 2) fail(USAGE);
-  sessionId = argv[1];
-} else {
-  [legacy, sessionId] = argv;
-  if (!legacy) fail(USAGE);
-}
+if (!valid || argv.length !== 2 || argv[0] !== "--session") fail(USAGE);
+const sessionId = argv[1];
 
 let statePath;
 try {
-  statePath = resolveControlFile({ sid: sessionId, legacy, name: "supervisor-state.json", forWrite: false });
+  statePath = resolveControlFile({ sid: sessionId, name: "supervisor-state.json", forWrite: false });
 } catch (err) {
   fail(`session-close-render-sc7: ${err.message}\n`);
 }

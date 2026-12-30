@@ -71,7 +71,8 @@ function copy(main, wt, base) {
 }
 
 function dispatch(main, wt, branch, base) {
-  const payload = path.join(PLANS, `wc-${path.basename(path.dirname(main))}.json`);
+  const payload = path.join(WF, "wd-fixture.control", `worker-wc-${path.basename(path.dirname(main))}.json`);
+  fs.mkdirSync(path.dirname(payload), { recursive: true });
   fs.writeFileSync(payload, JSON.stringify({ worktree_path: fwd(wt), branch, artifact_dir: fwd(PLANS) }));
   const r = F.runNode([DISPATCH, "worktree-copy", fwd(main), fwd(payload)], { cwd: main, env: childEnv(base), timeout: 120000 });
   const status = (/^status: (\S+)/m.exec(r.out) || [])[1] || null;

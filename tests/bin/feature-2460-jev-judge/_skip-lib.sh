@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
 # Tests: bin/workflow/jev-judge
 # Tags: TL2, bin, jev, two-stage, skip-gate, shared-lib, mock-server, scope:issue-specific, pwsh-not-required
-# Skip-side scaffolding for the feature-2460-jev-judge fragments (f/g/h/l/m/o skip): sourced
-# after _lib.sh. Builds outline/detail fixtures with a legacy workflow state, drives the
-# in-process skip probe and the record-skip-judgment CLI. Holds no cases of its own.
+# Skip-side scaffolding for the feature-2460-jev-judge* fragments: sourced after _lib.sh.
+# Builds outline/detail fixtures with a legacy workflow state, drives the in-process skip
+# probe and the record-skip-judgment CLI. Holds no cases of its own.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "_skip-lib.sh: source only" >&2; exit 1; fi
 
 if [ -n "${_FEAT2460_JJ_SKIP_LIB_SOURCED:-}" ]; then
   return 0
 fi
 _FEAT2460_JJ_SKIP_LIB_SOURCED=1
 
-SKIP_PROBE="$(np "$JJ_DIR/skip-probe.js")"
+SKIP_PROBE="$REPO_N/tests/bin/feature-2460-jev-judge/skip-probe.js"
 RSJ="$REPO_N/bin/workflow/record-skip-judgment"
 # A ticket-shaped id that no query ever issues (record-skip-judgment table rows).
 SK_OTHER_TICKET="0123456789abcdef"
 
 # Legacy JSON seeds (the state shape feature-1286 uses): research done, outline or detail pending.
 SK_JSON_AT_OUTLINE='{"steps":{"workflow_init":{"status":"complete"},"clarify_intent":{"status":"complete"},"research":{"status":"complete"},"outline":{"status":"pending"},"detail":{"status":"pending"},"branching_complete":{"status":"pending"},"write_tests":{"status":"pending"},"review_tests":{"status":"pending"},"run_tests":{"status":"pending"},"review_security":{"status":"pending"},"docs":{"status":"pending"},"user_verification":{"status":"pending"},"cleanup":{"status":"pending"},"pre_final_report_gate":{"status":"pending"}}}'
-SK_JSON_AT_DETAIL='{"steps":{"workflow_init":{"status":"complete"},"clarify_intent":{"status":"complete"},"research":{"status":"complete"},"outline":{"status":"complete"},"detail":{"status":"pending"},"branching_complete":{"status":"pending"},"write_tests":{"status":"pending"},"review_tests":{"status":"pending"},"run_tests":{"status":"pending"},"review_security":{"status":"pending"},"docs":{"status":"pending"},"user_verification":{"status":"pending"},"cleanup":{"status":"pending"},"pre_final_report_gate":{"status":"pending"}}}'
+_SK_PENDING='"outline":{"status":"pending"}'
+_SK_COMPLETE='"outline":{"status":"complete"}'
+SK_JSON_AT_DETAIL="${SK_JSON_AT_OUTLINE/"$_SK_PENDING"/$_SK_COMPLETE}"
 
 # sk_keys <target>: sets K1 K2 to the target's condition keys (CONDITION_SCHEMAS order).
 sk_keys() {
@@ -41,46 +44,36 @@ sk_fx() {
   fi
 }
 
-# sp [VAR=value ...] <cmd> [args...]: run the skip probe from the neutral cwd with the Jev env
-# pinned like jj (VAR=__unset__ drops a default). Sets SP_RC, $OUT, $ERR (stderr to $ERR_ALL).
+# sp [VAR=value ...] <cmd> [args...]: run the skip probe from the neutral cwd with the jj_pins
+# env. Sets SP_RC, $OUT, $ERR (stderr to $ERR_ALL).
 sp() {
-  local -a extra=() sets=()
-  local kv name dropped=" "
+  local -a extra=()
   while [ "$#" -gt 0 ]; do
     case "$1" in [A-Z]*=*) extra+=("$1"); shift ;; *) break ;; esac
   done
-  for kv in "${extra[@]+"${extra[@]}"}"; do [ "${kv#*=}" = "__unset__" ] && dropped="$dropped${kv%%=*} "; done
-  local -a all=("JEV=on" "TYPESAFE_API_KEY=$SENTINEL_KEY" "JEV_BASE_URL=${MOCK_URL:-http://127.0.0.1:1}" "${extra[@]+"${extra[@]}"}")
-  for kv in "${all[@]}"; do
-    name="${kv%%=*}"
-    case "$dropped" in *" $name "*) continue ;; esac
-    sets+=("$kv")
-  done
-  (
-    cd "$FX/cwd" || exit 97
-    env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u JEV -u TYPESAFE_API_KEY -u JEV_BASE_URL \
-      -u JEV_HTTP_TIMEOUT_MS -u JEV_PENDING_TTL_MS \
-      "${sets[@]+"${sets[@]}"}" bash "$RWT" 60 node "$SKIP_PROBE" "$REPO_N" "$@" < /dev/null > "$OUT" 2> "$ERR"
-  )
-  SP_RC=$?
-  cat "$ERR" >> "$ERR_ALL"
+  jj_pins "${extra[@]+"${extra[@]}"}"
+  srv_spawn "$SKIP_PROBE" "$REPO_N" "$@"
+  SP_RC=$SRV_RC
 }
-# sq <cmd> [args...]: a state read through the probe; stdout only, $OUT untouched.
-sq() { run_with_timeout 30 node "$SKIP_PROBE" "$REPO_N" "$@" 2>/dev/null | tr -d '\r'; }
+# sq <cmd> [args...]: a state command through the probe; stdout only, $OUT untouched. The
+# commands that write the state run in a fresh process, as the caller's would.
+sq() {
+  case "$1" in
+    record|take-owner|mark) srv_node "$SKIP_PROBE" "$REPO_N" "$@" ;;
+    *) srv_probe "$SKIP_PROBE" "$REPO_N" "$@" ;;
+  esac
+}
 # sk_status <step>: the step status without quotes ("null" when absent).
-sk_status() { sq step "$SID" "$1" status | tr -d '"'; }
+sk_status() { local v; v="$(sq step "$SID" "$1" status)"; printf '%s' "${v//\"/}"; }
 # sjq <target> <expr>: evaluate <expr> over the recorded skip_judgment (sj).
 sjq() { sq sj-q "$SID" "$1" "$2"; }
 sk_events() { sq sj-events "$SID" "$1"; }
 
 # rsj [args...]: the record-skip-judgment CLI from the neutral cwd. Sets RSJ_RC, $OUT, $ERR.
 rsj() {
-  (
-    cd "$FX/cwd" || exit 97
-    env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE bash "$RWT" 60 node "$RSJ" "$@" < /dev/null > "$OUT" 2> "$ERR"
-  )
-  RSJ_RC=$?
-  cat "$ERR" >> "$ERR_ALL"
+  JJ_ENV=(-CLAUDE_CODE_SESSION_ID -CLAUDECODE)
+  srv_spawn "$RSJ" "$@"
+  RSJ_RC=$SRV_RC
 }
 
 # sk_query <target> [entry-extra] [opts-extra] [VAR=value ...]: query <target>-skip at stage
@@ -110,9 +103,9 @@ sk_conds() { printf '{"%s":%s,"%s":%s}' "$K1" "$1" "$K2" "$2"; }
 # sk_sj_conds <target>: the recorded conditions in K1,K2 order as the same JSON shape.
 sk_sj_conds() { sjq "$1" "sj && JSON.stringify({\"$K1\": sj.conditions[\"$K1\"], \"$K2\": sj.conditions[\"$K2\"]})"; }
 # sk_claims: claim files still on disk (any ticket).
-sk_claims() { find "$JEVDIR" -name '*.claimed-*' -type f 2>/dev/null | wc -l | tr -d ' '; }
+sk_claims() { srv_count "$JEVDIR" file '\.claimed-[^/]*$'; }
 # sk_sources <ticket>: jev-sources/<ticket> directories still on disk.
-sk_sources() { find "$FX" -type d -path "*jev-sources/$1" 2>/dev/null | wc -l | tr -d ' '; }
+sk_sources() { srv_count "$FX" dir "jev-sources/$1\$"; }
 
 # sk_crash <crashAt> [entry-json]: finalize $TICKET in-process, stopped at the named boundary.
 sk_crash() {
@@ -120,15 +113,17 @@ sk_crash() {
   [ -n "${2:-}" ] && entry="$2"
   sp finalize "{\"sid\":\"$SID\",\"ticket\":\"$TICKET\",\"crashAt\":\"$1\",\"entry\":$entry}"
 }
-# sk_sweep: let the pending TTL lapse, then sweep the session (replays claims and orphans).
-sk_sweep() { sleep 1.1; sp sweep "$SID" 1; }
+# sk_sweep: let the 1 ms pending TTL lapse, then sweep the session (replays claims and orphans).
+sk_sweep() { sleep 0.05; sp sweep "$SID" 1; }
 # ms_get <target> <field>: a field of the skip owner marker MS as JSON ("absent" when none).
 ms_get() { pb json-get "$(np "$(ctl "$1-skip-owner.json")")" "$2"; }
+# ms_id <target>: the marker's owner_id without quotes.
+ms_id() { local v; v="$(ms_get "$1" owner_id)"; printf '%s' "${v//\"/}"; }
 # ms_sha <target>: sha256 of MS ("absent" when none).
 ms_sha() { pb sha "$(np "$(ctl "$1-skip-owner.json")")"; }
 # sk_done <ticket>: the done marker path ("" when none).
-sk_done() { find "$FX" -path '*tickets-done*' -name "$1.json" -type f 2>/dev/null | head -1; }
-sk_done_sha() { local f; f="$(sk_done "$1")"; if [ -n "$f" ]; then pb sha "$(np "$f")"; else echo absent; fi; }
+sk_done() { srv_find "$FX" file "tickets-done.*/$1\\.json\$" first; }
+sk_done_sha() { local f; f="$(sk_done "$1")"; if [ -n "$f" ]; then pb sha "$f"; else echo absent; fi; }
 # sk_n_rec <ticket> <record_type>: decision-log records of that type for <ticket>.
 sk_n_rec() { lq "$1" "recs.filter(x=>x.record_type===\"$2\").length"; }
 # sk_settle <ticket>: the settle records of <ticket> as "settle|detail|owner;..." ("" when none).
@@ -136,5 +131,5 @@ sk_settle() { lq "$1" 'recs.filter(x=>x.record_type==="settle").map(x=>[x.settle
 # sk_created <ticket>: created_ms of a still-pending ticket ("absent" when the file is gone).
 sk_created() {
   local f; f="$(ticket_file "$1")"
-  if [ -n "$f" ]; then pb json-get "$(np "$f")" created_ms; else echo absent; fi
+  if [ -n "$f" ]; then pb json-get "$f" created_ms; else echo absent; fi
 }

@@ -52,6 +52,8 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/confirm-checkpoint.js` (per check: the pre-confirm audit, presentation-state, `USER_VERIFIED` PR-head and `USER_VERIFIED` reproduction-result checks honor WORKFLOW_OFF only; the size and standalone-echo checks honor neither) | PreToolUse | Partial (all but size and standalone echo) | **No** |
 | `hooks/gate-plan-skill-advance.js` | PreToolUse | **No** | **No** |
 | `hooks/deny-llm-pm-command.js` | PreToolUse | **No** | **No** |
+| `hooks/block-direct-session-spawn.js` | PreToolUse | **No** | **No** |
+| `hooks/user-prompt-submit-pm-spawn.js` | UserPromptSubmit | **No** | **No** |
 | `hooks/block-send-user-file.js` | PreToolUse | **No** | **No** |
 | `hooks/block-tests-direct.js` | PreToolUse | **No** | **No** |
 | `hooks/supervisor-off-proposal-shim.js` | PreToolUse | Yes | Yes (only when the OFF proposal's target is `worktree`) |
@@ -94,6 +96,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 
 `bin/check-md-contracts.sh` (the `marker-table` check) keeps this table in step with `settings.json` and the marker calls; see [md-contracts-check.md](md-contracts-check.md).
 `hooks/pre-tool-use-askuser-jev.js` and `hooks/gate-reset-from-sentinel.js` read the session profile, whose PM type is `off` under `.workflow-off`; that is a profile value, not a bypass, so both stay **No/No**.
+`hooks/user-prompt-submit-pm-spawn.js` calls neither function. It is listed because it shares the user-only rule of PM sessions with the two hooks above it: no marker lets a session start skip the checks of [session-spawn.md](session-spawn.md).
 
 `hooks/workflow-gate.js` has one check no marker lifts: the `AUTO_MERGE_PR=off` release refusal
 (`hooks/workflow-gate/release-channel-judge.js`, #2527). It runs before the `.workflow-off`

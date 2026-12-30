@@ -258,6 +258,11 @@ const ORACLE = {
     { label: "Skill pm-promote", want: "deny", input: call("Skill", { skill: "pm-promote" }) },
     { label: "Skill run-tests", want: "none", input: call("Skill", { skill: "run-tests" }) },
   ] },
+  "block-direct-session-spawn": { kind: "allow-deny", probes: [
+    { label: "claude --bg", want: "deny", input: bash("claude --bg x") },
+    { label: "pm-spawn through node", want: "deny", input: bash("node bin/pm-spawn ops") },
+    { label: "wf-spawn", want: "none", input: bash("wf-spawn 1") },
+  ] },
   "block-tests-direct": { kind: "allow-deny", probes: [
     { label: "Write under tests/ with write_tests pending", want: "deny", setup: (context) => testsWrite(context, {}) },
     { label: "the same Write from a subagent", want: "approve", setup: (context) => testsWrite(context, { agent_id: "agent-f2676" }) },

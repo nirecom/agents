@@ -188,8 +188,8 @@ run_driver --resume "$PLANS/does-not-exist-checkpoint.json" --answer continue
 check_c8 "C8a: missing checkpoint file rejected with diagnostic"
 teardown_case
 setup_case wid-c8b
-printf 'not-json{{{' > "$PLANS/wid-c8b-wi-checkpoint.json"
-run_driver --resume "$PLANS/wid-c8b-wi-checkpoint.json" --answer continue
+mkdir -p "$WF/$SID.control" && printf 'not-json{{{' > "$(ctrl_file wi-checkpoint.json)"
+run_driver --resume "$(ctrl_file wi-checkpoint.json)" --answer continue
 check_c8 "C8b: malformed checkpoint JSON rejected with diagnostic"
 teardown_case
 
@@ -273,7 +273,7 @@ setup_case wid-c12
 mock_issue 670 OPEN "meta"
 mock_issue 671 OPEN "type:task"
 mock_sub_issues 670 '[{"number":671,"title":"Child of 670","state":"open"}]'
-OLD_CKPT="$PLANS/wid-c12-wi-checkpoint.json"
+OLD_CKPT="$(ctrl_file wi-checkpoint.json)"
 node -e '
 const fs = require("fs");
 const path = require("path");
@@ -395,7 +395,7 @@ teardown_case
 setup_case wid-c14b
 mock_issue 692 OPEN "type:task"
 mock_issue 693 OPEN "type:task"
-STALE_CKPT="$PLANS/wid-c14b-wi-checkpoint.json"
+STALE_CKPT="$(ctrl_file wi-checkpoint.json)"
 node -e '
 const fs = require("fs");
 const path = require("path");

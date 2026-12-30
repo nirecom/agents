@@ -128,8 +128,8 @@ flowchart TD
 
 One branching installer covers every platform (Linux, macOS, Windows native and WSL2) and
 installs the dependencies it needs (full list under [Requirements](#requirements)). Install once,
-source the generated profile, then launch VS Code with the `codes` command — the workflow hooks
-activate automatically.
+source the generated profile, then start a session from the terminal (or in VS Code with the `codes`
+command) — the workflow hooks activate automatically.
 
 ### Install
 
@@ -182,7 +182,18 @@ Optional: measure test parallelism once per host (up to 90 min) — see [docs/op
 
 ### Launch
 
-Sourcing the profile defines the **`codes`** command — the way to start a session. It opens VS Code
+**CLI (main way)** — run these in a terminal, inside the repository to work on:
+
+```bash
+claude               # open a session here, then type /wf-init #12
+wf-spawn 12 34       # start a background workflow session for issues #12 and #34
+pm-spawn ops         # start a background PM session named ops
+```
+
+Inside a session, type `/wf-spawn #12` or `/pm-spawn ops`. Settings, refusals, attaching and recovery:
+[docs/session-spawn.md](docs/session-spawn.md).
+
+**VS Code (also supported)** — sourcing the profile defines the **`codes`** command. It opens VS Code
 wired to the framework (CLAUDE.md, hooks, skills, and the pinned Claude model versions from `.env`
 all in effect) and pushes the session-sync repo when the window closes:
 

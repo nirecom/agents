@@ -88,7 +88,7 @@ Bash tool calls in long sessions.
   input produced `null`; no case that used to resolve now returns `null`.
 - **Purge.** A temporary migration
   (`hooks/lib/temporary-migrations/legacy-session-id-relay-purge.js`, called from
-  `session-start.js`) removes already-accumulated `CLAUDE_SESSION_ID=<id>` lines from the
+  `session-start-followup.js`) removes already-accumulated `CLAUDE_SESSION_ID=<id>` lines from the
   current session's env file, touching no other line and never creating the file.
 - **Tombstone.** `bin/check-session-id-ssot.sh` forbids both names anywhere in the tree (see
   [The static guard](#the-static-guard)).

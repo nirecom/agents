@@ -1,5 +1,5 @@
 "use strict";
-// Probe for the skip-side fragments of tests/bin/feature-2460-jev-judge.sh (#2460): drives the
+// Probe for the skip-side fragments of tests/bin/feature-2460-jev-judge-skip-*.sh (#2460): drives the
 // two-stage query/finalize module API (test-only knobs: resolveEntry, crashAt, failCopyFor,
 // maxArtifactBytes), the broker sweep and the workflow state in-process.
 // Usage: node skip-probe.js <repo-root> <cmd> [args...]

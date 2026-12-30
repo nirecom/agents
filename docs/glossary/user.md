@@ -125,6 +125,11 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
   Chosen in intent and never switched mid-session; orthogonal to the deliverable type, and unrelated to a PM session.
 - **Related**: [architecture/claude-code/workflow.md](../architecture/claude-code/workflow.md#the-step-table-deliverable-type-x-pm-type)
 
+### pm-spawn
+
+- **Definition**: The skill and terminal command that start a PM session under a given PM name as a separate, independent session. Only the user can run it, and the role of the session that ran it does not change.
+- **Related**: [session-spawn.md](../session-spawn.md)
+
 ### PML1
 
 - **Definition**: PM level 1, the default level of a PM session.
@@ -251,9 +256,14 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: The `WF-META-N` step prefix of the planning-only flow for meta issues; no worktree, no implementation, ends at filing the sub-issues.
 - **Related**: [CLAUDE.md](../../CLAUDE.md)
 
+### wf-spawn
+
+- **Definition**: The skill and terminal command that start a workflow session for the given issues as a separate, independent session. The role of the session that ran it does not change.
+- **Related**: [session-spawn.md](../session-spawn.md)
+
 ### workflow
 
-- **Definition**: The end-to-end sequence from clarify through outline, detail, implementation, and verification to close, numbered with `WF-<TYPE>-N` and driven by hooks and sentinels. Other workflows, such as GitHub Actions or the `Workflow` tool of Claude Code, are not meant.
+- **Definition**: The end-to-end sequence from clarify through outline, detail, implementation, and verification to close, numbered with `WF-<TYPE>-N` and driven by hooks and sentinels. Shortened to `wf-` in skill names and `WF-` in step numbers, never in prose. Other workflows, such as GitHub Actions or the `Workflow` tool of Claude Code, are not meant.
 - **Related**: [CLAUDE.md](../../CLAUDE.md)
 
 ### workflow sentinel

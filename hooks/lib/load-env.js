@@ -120,21 +120,42 @@ function unescapeDoubleQuoted(text) {
   return out;
 }
 
+const KEY_LINE_RE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
+const UNTERMINATED = "unterminated quote";
+
 // parseEnv parses already-OS-filtered .env text into a plain KEY→value map.
-// Pure: never touches process.env. SSOT for the KEY=VALUE grammar.
-// A quoted value runs to its matching closing quote, so every line it covers is
-// data — a `#` or a second `KEY=` inside it is content, not syntax. A newline
-// directly before the closing quote is dropped. An unterminated quote discards
-// that key alone; keys parsed before it survive.
+// Never touches process.env; each key an unterminated quote discards is named on stderr.
 function parseEnv(content) {
+  const { map, errors } = parseEnvReport(content);
+  for (const e of errors) {
+    // Name the KEY only — the value it guarded is exactly what must not leak.
+    // Unconditional: an unterminated quote can silently absorb every line down to
+    // the next stray quote character in the file, so this must not require an
+    // opt-in debug flag to be visible.
+    if (e.reason === UNTERMINATED) process.stderr.write(`load-env: ${e.key} discarded — unterminated quote\n`);
+  }
+  return map;
+}
+
+// parseEnvReport(content) -> {map, errors: [{key, reason}]}: parseEnv's map, plus each key whose line did not reach the
+// map as written. Pure. SSOT for the KEY=VALUE grammar.
+// A quoted value runs to its matching closing quote, so every line it covers is data — a `#` or a second `KEY=` inside
+// it is content, reported as an error of that KEY. A newline directly before the closing quote is dropped. An
+// unterminated quote discards its key and the lines after it; keys parsed before it survive.
+function parseEnvReport(content) {
   const map = {};
+  const errors = [];
   const lines = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx].trim();
     if (!line || line.startsWith("#")) continue;
     const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
-    if (!m) continue;
+    if (!m) {
+      const named = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)/);
+      if (named) errors.push({ key: named[1], reason: "not a KEY=VALUE line" });
+      continue;
+    }
     const key = m[1];
     const rawValue = m[2];
 
@@ -150,20 +171,32 @@ function parseEnv(content) {
       idx++;
       buf += "\n" + lines[idx];
       close = findClosingQuote(buf, quote);
+      const swallowed = lines[idx].match(KEY_LINE_RE);
+      if (swallowed) errors.push({ key: swallowed[1], reason: `inside the quoted value of ${key}` });
     }
     if (close < 0) {
-      // Name the KEY only — the value it guarded is exactly what must not leak.
-      // Unconditional: an unterminated quote can silently absorb every line down to
-      // the next stray quote character in the file, so this must not require an
-      // opt-in debug flag to be visible.
-      process.stderr.write(`load-env: ${key} discarded — unterminated quote\n`);
+      errors.push({ key, reason: UNTERMINATED });
       continue;
     }
     let val = buf.slice(0, close);
     if (val.endsWith("\n")) val = val.slice(0, -1);
     map[key] = quote === '"' ? unescapeDoubleQuoted(val) : val;
   }
-  return map;
+  return { map, errors };
+}
+
+// openBlockErrors(text) -> an error for each key line after an `#@if` that no `#@endif` closes, on any platform.
+function openBlockErrors(text) {
+  const lines = text.split(/\r?\n/);
+  const open = [];
+  lines.forEach((line, i) => {
+    const t = line.trim();
+    if (t.startsWith("#@if ")) open.push(i);
+    else if (t === "#@endif") open.pop();
+  });
+  if (open.length === 0) return [];
+  return lines.slice(open[0]).map((l) => l.match(KEY_LINE_RE)).filter(Boolean)
+    .map((m) => ({ key: m[1], reason: "inside an unclosed #@if block" }));
 }
 
 // readEnvFile reads a .env file into a map WITHOUT mutating process.env.
@@ -207,6 +240,20 @@ function defaultEnvFilePath() {
 function readDefaultEnvFile() {
   const file = defaultEnvFilePath();
   return (file && readEnvFile(file)) || {};
+}
+
+// readDefaultEnvReport() -> {map, errors: [{key, reason}], unreadable, file}: the same .env as readDefaultEnvFile, for a
+// caller that refuses what it cannot read. No file is an empty map; any other read error sets unreadable.
+function readDefaultEnvReport() {
+  const file = defaultEnvFilePath();
+  let text = "";
+  try {
+    if (file) text = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    return { map: {}, errors: [], unreadable: !(e && e.code === "ENOENT"), file };
+  }
+  const { map, errors } = parseEnvReport(filterOsBlocks(text, process.platform));
+  return { map, errors: [...errors, ...openBlockErrors(text)], unreadable: false, file };
 }
 
 // resolveLocalLayer returns {globalMap, localMap} for a project root.
@@ -340,8 +387,10 @@ module.exports = {
   resolveConfigVar,
   filterOsBlocks,
   parseEnv,
+  parseEnvReport,
   readEnvFile,
   readDefaultEnvFile,
+  readDefaultEnvReport,
   defaultEnvFilePath,
   resolveLocalLayer,
   readEffectiveEnvFile,

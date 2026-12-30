@@ -24,6 +24,8 @@ for arg in "$@"; do
     esac
 done
 SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=install/linux/lib/stable-node.sh
+. "$SCRIPT_ROOT/install/linux/lib/stable-node.sh"
 if [[ -z "$REPO_ROOT" ]]; then
     REPO_ROOT="$SCRIPT_ROOT"
 else
@@ -40,32 +42,12 @@ die() { echo "nightly-jobs-schedule: $*" >&2; exit 1; }
 # marker_cli <node> <args...> — this checkout's bin/nightly-jobs by a relative path, which no shell path conversion touches.
 marker_cli() { local node="$1"; shift; (cd "$SCRIPT_ROOT" && "$node" bin/nightly-jobs "$@"); }
 
-# under_dir <path> <dir> — 0 when <path> is <dir> or inside it.
-under_dir() { local d="${2%/}"; [[ "$1" == "$d" || "$1" == "$d"/* ]]; }
-
 # resolve_nightly_node — prints the node the job runs; on failure prints why to stderr and returns 1.
 resolve_nightly_node() {
-    local node
-    if [[ -n "${NIGHTLY_JOBS_NODE:-}" ]]; then
-        node="$NIGHTLY_JOBS_NODE"
-        if [[ "$node" != /* ]]; then echo "NIGHTLY_JOBS_NODE '$node' is not an absolute path. Give an absolute path, or unset NIGHTLY_JOBS_NODE to use node on PATH. $NODE_WAY_OUT" >&2; return 1; fi
-    else
-        node="$(command -v node || true)"
-        if [[ -z "$node" ]]; then echo "cannot find node on PATH. $NODE_WAY_OUT" >&2; return 1; fi
-        local per_shell=false
-        if [[ -n "${FNM_MULTISHELL_PATH:-}" ]]; then
-            if under_dir "$node" "$FNM_MULTISHELL_PATH"; then per_shell=true; fi
-        elif [[ -n "${FNM_DIR:-}" && "/$node/" == */fnm_multishells/* ]]; then
-            per_shell=true
-        fi
-        if [[ "$per_shell" == true ]]; then
-            if [[ -z "${FNM_DIR:-}" ]]; then echo "node '$node' is fnm's per-shell copy and FNM_DIR is not set. $NODE_WAY_OUT" >&2; return 1; fi
-            node="$FNM_DIR/aliases/default/bin/node"
-        fi
-    fi
-    if [[ ! -f "$node" ]]; then echo "node '$node' does not exist. $NODE_WAY_OUT" >&2; return 1; fi
-    if ! "$node" -e 'process.exit(0)' >/dev/null 2>&1; then echo "node '$node' does not run. $NODE_WAY_OUT" >&2; return 1; fi
-    printf '%s' "$node"
+    local given="${NIGHTLY_JOBS_NODE:-}" out
+    if [[ -n "$given" && "$given" != /* ]]; then echo "NIGHTLY_JOBS_NODE '$given' is not an absolute path. Give an absolute path, or unset NIGHTLY_JOBS_NODE to use node on PATH. $NODE_WAY_OUT" >&2; return 1; fi
+    if ! out="$(stable_node "$given" 2>&1)"; then echo "$out $NODE_WAY_OUT" >&2; return 1; fi
+    printf '%s' "$out"
 }
 
 # baked_path <node> — <node>'s dir, then this shell's PATH without the entries under FNM_MULTISHELL_PATH.

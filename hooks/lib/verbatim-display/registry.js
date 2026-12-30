@@ -31,7 +31,6 @@ function readRegistry(sid, kind) {
     return { state: "ok", draft: isDraft(reg.draft) ? reg.draft : null, entries: reg.entries, error: null };
   } catch (e) {
     if (e && e.code === "ENOENT") return { state: "none", ...empty };
-    controlDir.diagnoseControlMigration(e, "verbatim-display");
     return { state: "unreadable", ...empty, error: e };
   }
 }
@@ -80,8 +79,7 @@ function registeredKinds(sid) {
   try {
     return fs.readdirSync(controlDir.sessionControlDir(sid)).map((n) => (FILE_RE.exec(path.basename(n)) || [])[1])
       .filter((k) => k && KIND_RE.test(k)).sort();
-  } catch (e) {
-    controlDir.diagnoseControlMigration(e, "verbatim-display");
+  } catch (_) {
     return [];
   }
 }

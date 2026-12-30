@@ -131,9 +131,8 @@ if [ -f "$PRECHECK" ]; then
             fail "PC-SH-4: expected exit=0 + snapshot shape $PC4_WANT at $PC4_SNAPSHOT; got rc=$RC4 shape=$PC4_SHAPE"
         fi
 
-        # PC-SH-5: SECURITY -- --output-file is accepted only as the legacy session-prefixed
-        # plans-dir path; an arbitrary path is refused (exit 2) and nothing is written there,
-        # so the flag cannot drop a file anywhere the caller names.
+        # PC-SH-5: SECURITY -- there is no --output-file (#3380): it is refused (exit 2) and
+        # nothing is written, so no caller can name where the snapshot lands.
         PC5_TARGET="$PC_TMP/arbitrary/elsewhere.json"
         mkdir -p "$PC_TMP/arbitrary"
         bash "$PC4_RUN" --seed 100 --exclude 100 --output-file "$PC5_TARGET" >/dev/null 2>&1
@@ -144,24 +143,22 @@ if [ -f "$PRECHECK" ]; then
             fail "PC-SH-5: expected exit=2 and no file at the arbitrary path; got rc=$RC5 exists=$([ -e "$PC5_TARGET" ] && echo yes || echo no)"
         fi
 
-        # PC-SH-5b: CONTROL for PC-SH-5 -- the one accepted legacy shape (the session-prefixed
-        # companion-precheck.json path in the plans dir) is mapped onto the control dir: the
-        # snapshot lands in <sid>.control/, never at the legacy plans-dir path itself.
+        # PC-SH-5b: the session-prefixed plans-dir path is no exception, even beside a valid
+        # --session (PC-SH-4 is the positive control): no snapshot at either location.
         PC5B_SID="pc-sh-5b-session"
         PC5B_LEGACY="$WORKFLOW_PLANS_DIR/$PC5B_SID-companion-precheck.json"
         PC5B_SNAPSHOT="$WORKFLOW_STATE_DIR/$PC5B_SID.control/companion-precheck.json"
         bash "$PC4_RUN" --seed 100 --exclude 100 --session "$PC5B_SID" --output-file "$PC5B_LEGACY" >/dev/null 2>&1
         RC5B=$?
-        PC5B_SEED="$(jq -r '"\(.schema_version)|\(.seed)"' "$PC5B_SNAPSHOT" 2>/dev/null | tr -d '\r')"
-        if [ "$RC5B" -eq 0 ] && [ "$PC5B_SEED" = "2|100" ] && [ ! -e "$PC5B_LEGACY" ]; then
-            pass "PC-SH-5b: the legacy session-prefixed plans-dir --output-file is accepted and writes the snapshot into <sid>.control/"
+        if [ "$RC5B" -eq 2 ] && [ ! -e "$PC5B_SNAPSHOT" ] && [ ! -e "$PC5B_LEGACY" ]; then
+            pass "PC-SH-5b: a session-prefixed plans-dir --output-file is refused with exit 2 and writes no snapshot anywhere"
         else
-            fail "PC-SH-5b: expected exit=0, schema|seed 2|100 at $PC5B_SNAPSHOT and nothing at the legacy path; got rc=$RC5B schema|seed=$PC5B_SEED legacy_exists=$([ -e "$PC5B_LEGACY" ] && echo yes || echo no)"
+            fail "PC-SH-5b: expected exit=2 and no snapshot; got rc=$RC5B control_exists=$([ -e "$PC5B_SNAPSHOT" ] && echo yes || echo no) plans_exists=$([ -e "$PC5B_LEGACY" ] && echo yes || echo no)"
         fi
     else
         fail "PC-SH-4: script_checkout_fixture_copy failed -- the --session route was not exercised"
         fail "PC-SH-5: script_checkout_fixture_copy failed -- the --output-file rejection was not exercised"
-        fail "PC-SH-5b: script_checkout_fixture_copy failed -- the legacy --output-file route was not exercised"
+        fail "PC-SH-5b: script_checkout_fixture_copy failed -- the plans-dir --output-file rejection was not exercised"
     fi
 
     export PATH="$ORIG_PATH"

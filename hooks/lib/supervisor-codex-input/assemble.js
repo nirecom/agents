@@ -13,7 +13,7 @@ const { progressPathFor, isRegularFile, isValidSid } = require("../progress-file
 const { resolvePlanArtifactOwner } = require("../../workflow-state/plan-artifact-owner");
 const { getWorkflowPlansDir } = require("../workflow-plans-dir");
 const { getStatePath } = require("../supervisor-state-writer");
-const { diagnoseControlMigration, controlPath } = require("../../workflow-state/state-io/control-dir");
+const { controlPath } = require("../../workflow-state/state-io/control-dir");
 const { resolveFirstSid } = require("../../workflow-state/state-ancestry");
 
 // A bracketed word run that reads as a fence once case, spacing, underscores and full-width forms
@@ -189,7 +189,7 @@ function planLines(wsid, planScope, artifact) {
 function stateLines(sid, snapshot) {
   let text = snapshot ? readOptional(snapshot) : null;
   if (text === null) {
-    try { text = readOptional(getStatePath(sid)); } catch (e) { diagnoseControlMigration(e, "supervisor-codex-input"); text = null; }
+    try { text = readOptional(getStatePath(sid)); } catch (_e) { text = null; }
   }
   return text === null ? [] : [text.replace(/\n$/, "")];
 }
@@ -201,7 +201,7 @@ function issueSnapshotLines(wsid) {
   const none = ["snapshot なし"];
   if (!wsid || wsid === "UNAVAILABLE" || !isValidSid(wsid)) return none;
   let p;
-  try { p = controlPath(resolveFirstSid(wsid), "issues.md"); } catch (e) { diagnoseControlMigration(e, "supervisor-codex-input"); return none; }
+  try { p = controlPath(resolveFirstSid(wsid), "issues.md"); } catch (_e) { return none; }
   const head = readHead(p, MAX_BYTES);
   if (!head) return none;
   const out = [head.buf.toString("utf8").replace(/\n$/, "")];
@@ -213,8 +213,7 @@ function readCursor(sid, mode) {
   try {
     const st = JSON.parse(fs.readFileSync(getStatePath(sid), "utf8"));
     return (st && st[mode] && st[mode].transcript_cursor) || null;
-  } catch (e) {
-    diagnoseControlMigration(e, "supervisor-codex-input");
+  } catch (_e) {
     return null;
   }
 }

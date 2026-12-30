@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+"use strict";
+// pm-spawn [--local-llm] <name> [N|#N|owner/repo#N ...] [: theme] : starts a PM session in the background (#3380).
+// Only the user may run it, in a terminal. The checks, the reservation and the launch are bin/lib/session-spawn/index.js.
+
+const { spawnSession, reportOf } = require("./lib/session-spawn");
+const { isHelp } = require("./lib/session-spawn/args");
+
+const HELP = `Usage: pm-spawn [--local-llm] <name> [N|#N|owner/repo#N ...] [: theme]
+
+Starts a PM session in the background, in the main worktree of this repository. Only you can run it, in a terminal;
+inside Claude Code, type /pm-spawn instead.
+  --local-llm  connect the session to the gateway of LOCAL_LLM_SETTINGS_FILE; write it before the name
+
+The theme:
+  - The issues right after the name end at the first other word. Put a lone ":" there when the theme starts with a
+    number, e.g. pm-spawn ops 12 : 2026 roadmap
+  - It is one line and does not start with #N or owner/repo#N.
+  - In cmd.exe a theme cannot hold a double quote or the name of a set variable between percent signs; use PowerShell or
+    Git Bash for such a theme.
+
+On success it prints ATTACH_ID, SESSION_NAME and the command to attach with.
+Exit codes: 0 started, 2 arguments, 3 refused, 4 cannot be decided, 5 not started or not confirmed.
+`;
+
+async function main(argv) {
+  if (isHelp(argv)) { process.stdout.write(HELP); return; }
+  const report = reportOf(await spawnSession({ kind: "pm", argv, origin: "terminal", cwd: process.cwd(), deadline: null }));
+  process.stdout.write(report.stdout);
+  process.stderr.write(report.stderr);
+  process.exitCode = report.exitCode;
+}
+
+main(process.argv.slice(2));
