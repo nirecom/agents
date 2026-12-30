@@ -712,3 +712,7 @@ Changes: #3326: In VS Code, a session with no issue or PM now gets a short summa
 ### FEATURE: PR #3384 (2026-12-30)
 Background: feat(#2929, #3004): judge once whether a changed plan needs downstrea...
 Changes: #2929: When a plan you already completed changes and is approved again, the workflow now checks once whether later plans, tests or code need a fix, and goes back to the right step if they do. Commits are blocked until this is settled.;#2929: You can settle or overrule that check with the `WORKFLOW_PLAN_IMPACT_USER_VERDICT` sentinel, which always asks for your permission.
+
+### FEATURE: PR #3388 (2026-12-30)
+Background: fix(#3109): report why codex failed and pause codex while its usage limit lasts
+Changes: Codex reviews now report why codex failed. When the Codex usage limit is reached, reviews show the recovery time, fall back without launching codex, and return to it on their own (`bin/codex-usage-limit-clear` lifts the record early).
