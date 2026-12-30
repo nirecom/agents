@@ -237,7 +237,10 @@ NAMED_EXCEPTIONS="record-skip-verdict"
 # #2460: jev-judge takes no --advance of its own; its finalize hands --advance to
 # a record-skip-judgment child from its library, never from the CLI file.
 # #2929: plan-impact records a verdict on a plan change; it settles no step.
-NON_MEMBERS="adopt-session-state bugfix-signal check-plan-approval derive-complexity-level handoff-append jev-judge normalize-judge-signals plan-impact pr-state read-complexity-evaluation read-detail-form read-merge-base-baseline read-session-facts read-step-status reconcile-state record-complexity-evaluation record-merge-base-baseline release-channel render-issue-comments reproduction-evidence run-tests-baseline-evidence workflow-init-driver"
+# #3267: record-reentry-note records why a step re-ran; it settles no step.
+# #3193: run-tests-merge-notice is read-only; it settles no step.
+# #3093: test-diff-scope prints one scope row per path; it settles no step.
+NON_MEMBERS="adopt-session-state bugfix-signal check-plan-approval derive-complexity-level handoff-append jev-judge normalize-judge-signals plan-impact pr-state read-complexity-evaluation read-detail-form read-merge-base-baseline read-session-facts read-step-status reconcile-state record-complexity-evaluation record-merge-base-baseline record-reentry-note release-channel render-issue-comments reproduction-evidence run-tests-baseline-evidence run-tests-merge-notice test-diff-scope workflow-init-driver"
 
 ACTUAL="$(ls "$SCRIPT_CHECKOUT_ROOT/bin/workflow" | grep -v '^lib$' | sort | tr '\n' ' ')"
 EXPECTED="$(printf '%s %s %s' "$ADVANCE_MEMBERS" "$NAMED_EXCEPTIONS" "$NON_MEMBERS" \

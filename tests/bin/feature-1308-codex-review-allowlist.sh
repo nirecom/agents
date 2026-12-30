@@ -73,6 +73,9 @@ EOF
   if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-core.sh" ]]; then
     cp "$AGENTS_WORKTREE/bin/lib/codex-core.sh" "$agents_dir/bin/lib/codex-core.sh"
   fi
+  # codex-core.sh sources the launch library, which starts codex through run-with-timeout.sh.
+  cp -R "$AGENTS_WORKTREE/bin/lib/codex-launch.sh" "$AGENTS_WORKTREE/bin/lib/codex-launch" "$AGENTS_WORKTREE/bin/lib/timed-exec.sh" "$agents_dir/bin/lib/"
+  cp "$AGENTS_WORKTREE/bin/run-with-timeout.sh" "$agents_dir/bin/"
   if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" ]]; then
     cp "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" "$agents_dir/bin/lib/codex-timeout.sh"
   fi
@@ -193,6 +196,8 @@ build_real_rpc_tree() {
   if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-core.sh" ]]; then
     cp "$AGENTS_WORKTREE/bin/lib/codex-core.sh" "$mock_dir/bin/lib/codex-core.sh"
   fi
+  cp -R "$AGENTS_WORKTREE/bin/lib/codex-launch.sh" "$AGENTS_WORKTREE/bin/lib/codex-launch" "$AGENTS_WORKTREE/bin/lib/timed-exec.sh" "$mock_dir/bin/lib/"
+  cp "$AGENTS_WORKTREE/bin/run-with-timeout.sh" "$mock_dir/bin/"
   if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" ]]; then
     cp "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" "$mock_dir/bin/lib/codex-timeout.sh"
   fi

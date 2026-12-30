@@ -26,6 +26,8 @@ d2099rp_mock() {
     # The whole bin/lib: a hand-picked list fell behind the wrapper's module graph
     # (codex-context-marker.sh, codex-lang.sh, ...). bin/get-config-var stays out — its absence is a branch.
     cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib" "$root/bin/lib"
+    # codex is started through this wrapper; without it the stub codex is never reached.
+    cp "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" "$root/bin/run-with-timeout.sh"
     cp -R "$SCRIPT_CHECKOUT_ROOT/skills/_shared" "$root/skills/_shared"
     # The review criteria block reads it too, and the wrapper stops without it.
     mkdir -p "$root/rules"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: bin/lib/concern-ledger/confirm-fixed.sh, bin/concern-ledger-confirm-fixed
-# Tags: TL2, scope:issue-specific, issue-2929, review-baseline, security-code, concern-ledger, confirm-fixed, pwsh-not-required
+# Tags: TL2, scope:issue-specific, issue-2929, review-baseline, security-code, concern-ledger, confirm-fixed, pwsh-not-required, issue-3109, usage-limit
 # #2929: a security-code review keeps its ledger under review-security-shared and its version under security-code.
 # After a real loop round, confirm-fixed judges the change since that version under either format name.
 # TL3 gap: no real codex judges the fix; the codex CLI is a mock.
@@ -52,6 +52,41 @@ for row in "security-code|NOT_RESOLVED|1|open" "review-security-shared|NOT_RESOL
     assert_not_contains "$fmt $verdict: the reviewed change is not in the target" "+reviewed-line" "$CF_PROMPT"
     assert_eq "$fmt $verdict: the concern" "$state" "$(entry_field "$LED" "$CID" "$F_STATE")"
 done
+case_end
+
+# #3109: with a usage limit in force, a wrong target keeps its own message; a right one is refused before it is built.
+new_env
+use_repo cf-limited
+CID=C1
+LED="$(ledger_file "$PLANS" "$SID")"
+mkdir -p "${LED%/*}" "$TMPDIR_BASE/cf-stub"
+for fmt in review-security-shared odd-format detail-plan; do
+    printf 'C1|HIGH|open|1|1|||codex|codex||a concern\n' > "${LED%/*}/$fmt-concern-ledger.txt"
+done
+printf '{"class":"usage-limit","resetAt":"2099-12-10T00:00:00.000Z"}' > "$WORKFLOW_STATE_DIR/codex-usage-limit"
+# A `mktemp` in front of the real one, which records its arguments: body.txt lives in the only `mktemp -d`.
+export CF_MKTEMP_LOG="$TMPDIR_BASE/cf-mktemp.log"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$CF_MKTEMP_LOG"\nexec %q "$@"\n' "$(command -v mktemp)" > "$TMPDIR_BASE/cf-stub/mktemp"
+chmod +x "$TMPDIR_BASE/cf-stub/mktemp"
+FULL_PATH="$TMPDIR_BASE/cf-stub:$FULL_PATH"
+
+case_begin "a-wrong-target-is-named-while-a-usage-limit-holds" "bin/lib/concern-ledger/confirm-fixed.sh"
+for row in "odd-format|format odd-format has no confirm target" "detail-plan|plan artifact not found: "; do
+    IFS='|' read -r fmt want <<< "$row"
+    confirm "$fmt" RESOLVED
+    assert_eq "$fmt: exit" "2" "$CF_RC"
+    assert_contains "$fmt: the message" "$want" "$(cat "$TMPDIR_BASE/cf-out.txt")"
+done
+case_end
+
+case_begin "a-right-target-is-refused-before-it-is-built" "bin/concern-ledger-confirm-fixed"
+: > "$CF_MKTEMP_LOG"
+confirm review-security-shared RESOLVED
+assert_eq "exit" "3" "$CF_RC"
+assert_contains "the message is the usage limit" "concern-ledger-confirm-fixed: USAGE-LIMIT: codex has reached its usage limit; reviews return to codex automatically after " "$(cat "$TMPDIR_BASE/cf-out.txt")"
+assert_eq "codex is not called" "" "$CF_PROMPT"
+assert_eq "no work directory is made" "0" "$(grep -cx -- '-d' "$CF_MKTEMP_LOG")"
+assert_eq "the concern stays open" "open" "$(entry_field "$LED" "$CID" "$F_STATE")"
 case_end
 
 sc_finish

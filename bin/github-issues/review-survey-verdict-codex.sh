@@ -13,12 +13,13 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
 VALIDATOR="$SCRIPT_DIR/lib/validate-review-verdict.js"
 CASCADE_SSOT="$SCRIPT_CHECKOUT_ROOT/skills/_shared/issue-verdict-cascade.md"
 SEVERITY_SSOT="$SCRIPT_CHECKOUT_ROOT/skills/_shared/severity.md"
 # shellcheck source=../lib/codex-timeout.sh
 source "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-timeout.sh"
+# shellcheck source=../lib/codex-launch.sh
+source "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-launch.sh"
 # shellcheck source=../lib/cli-exec-guard.sh
 source "$SCRIPT_CHECKOUT_ROOT/bin/lib/cli-exec-guard.sh"
 # shellcheck source=../lib/codex-review-criteria.sh
@@ -202,7 +203,6 @@ if ! command -v codex >/dev/null 2>&1; then
     write_final "skipped" "codex CLI not found on PATH" ""
     finish_written "## Issue Verdict Review: SKIPPED — codex CLI not found on PATH" "skipped"
 fi
-CODEX_BIN="$(command -v codex)"
 
 # Off by default: the candidate bodies fed to codex are untrusted issue text, and a
 # search query is an outbound-data channel the prompt can only ask codex not to misuse,
@@ -240,6 +240,11 @@ fi
 if ! ADOPTION_CONDITIONS="$(codex_core_review_criteria_section "Reporting minimum")"; then
     write_final "invalid" "the adoption conditions could not be read from the review criteria" ""
     finish_written "## Issue Verdict Review: FAILED — the adoption conditions could not be read from the review criteria" "invalid"
+fi
+
+if ! cxl_check; then
+    write_final "invalid" "$CXL_TEXT" ""
+    finish_written "## Issue Verdict Review: FAILED — $CXL_TEXT" "invalid"
 fi
 
 # --- prompt assembly -----------------------------------------------------------------
@@ -362,7 +367,7 @@ process.stdout.write("relations_mode: " + defang(a.relations_mode) + "\n");' "$(
 # same value, and the same .env key, that every other codex invocation in the repo uses.
 TIMEOUT_SECS="$(codex_timeout_resolve)"
 
-CODEX_EXEC_ARGS=(exec --skip-git-repo-check)
+CODEX_EXEC_ARGS=(--sandbox read-only --skip-git-repo-check)
 [[ "$WEB_SEARCH_ENABLED" == "1" ]] && CODEX_EXEC_ARGS+=(-c tools.web_search=true)
 
 # PROMPT_FILE is exactly what codex reads on stdin, so the checked bytes are the sent bytes.
@@ -372,19 +377,21 @@ if ! GUARD_REASON="$(cli_exec_guard_input_size "$PROMPT_FILE" "$CODEX_INPUT_CHAR
     finish_written "## Issue Verdict Review: FAILED — $GUARD_REASON" "invalid"
 fi
 
-"$RWT" "$TIMEOUT_SECS" "$CODEX_BIN" "${CODEX_EXEC_ARGS[@]}" - \
-    < "$PROMPT_FILE" > "$REVIEW_RAW_FILE" 2>"$CODEX_ERR_FILE"
-CODEX_RC=$?
+CODEX_RC=0
+cxl_exec "$TIMEOUT_SECS" "$PROMPT_FILE" "$REVIEW_RAW_FILE" "$CODEX_ERR_FILE" "${CODEX_EXEC_ARGS[@]}" || CODEX_RC=$?
 
 # A non-zero exit disqualifies the output even when it parses: the reviewer did not
 # finish, so what landed on stdout is a fragment of an opinion, not an opinion.
 if [[ $CODEX_RC -ne 0 ]]; then
-    if [[ $CODEX_RC -eq 124 || $CODEX_RC -eq 142 ]]; then
+    if [[ $CXL_LAUNCHED -eq 0 ]]; then
+        DETAIL="$CXL_TEXT"
+    elif [[ $CODEX_RC -eq 124 || $CODEX_RC -eq 142 ]]; then
         DETAIL="codex timed out after ${TIMEOUT_SECS}s"
     elif [[ $CODEX_RC -eq 127 ]]; then
         DETAIL="codex $(cli_exec_guard_diagnose_127 codex)"
     else
-        DETAIL="codex exited $CODEX_RC"
+        # Only the class and the fixed text leave: codex's stderr may quote an issue body.
+        DETAIL="codex exited $CODEX_RC ($CXL_CLASS)${CXL_TEXT:+: $CXL_TEXT}"
     fi
     log "$DETAIL"
     write_final "invalid" "$DETAIL" ""

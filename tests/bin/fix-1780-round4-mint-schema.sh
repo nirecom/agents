@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/fix-1780-round4-mint-schema.sh
 # Tests: bin/request-off-clearance
-# Tags: off-clearance, mint, token-schema, mint-nonce, single-use, audit, security, scope:issue-specific, pwsh-not-required, TL2
+# Tags: off-clearance, mint, token-schema, mint-nonce, single-use, audit, security, scope:issue-specific, pwsh-not-required, TL2, issue-3109, usage-limit
 # TL3 gap: the real codex examiner (a PATH stub here, so its prompt, JSON contract and timeout behaviour are out of scope; only what the script MINTS from a verdict is asserted), and real concurrent mint/claim interleaving (#1780 M-3) — this file pins only that the nonce EXISTS and is fresh per grant, the precondition that mechanism relies on.
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
 # WHAT THIS FILE DEFENDS (#1780 round-4): an edit briefly left `target`, `category` and `urgency` commented out of the minted token, and nothing failed — the mint test asserted `category` and `expires_at` only, so the token silently lost the fields that BIND a grant to what it was granted FOR.
@@ -190,6 +190,76 @@ case "${r3%%|*}" in
     0) fail "N1b REJECT exited 0 - callers cannot tell a refusal from a grant" ;;
     *) pass "N1b REJECT exits non-zero" ;;
 esac
+
+# ===========================================================================
+# Section L (#3109) - an examiner that fails: the audit names the class, and a usage limit goes to the human.
+# ===========================================================================
+EXAM_BIN="$WORK/exam-bin"; EXAM_ARGV="$WORK/exam-argv.txt"; NO_APPROVAL="$WORK/no-approval.txt"
+mkdir -p "$EXAM_BIN"; : > "$NO_APPROVAL"
+cat > "$EXAM_BIN/codex" <<'STUB'
+#!/usr/bin/env bash
+cat > /dev/null
+printf '%s\n' "$@" > "$EXAM_ARGV"
+printf 'tokens used\n1,300\nERROR: %s\n' "$EXAM_ERROR" >&2
+exit 1
+STUB
+chmod +x "$EXAM_BIN/codex"
+# examine <sid> <codex error> [approval file] - one run whose examiner fails; sets EX_RC, EX_OUT and EX_AUDIT.
+# EX_VIA goes in front of the command.
+EX_VIA=()
+examine() {
+    local wn; wn=$(node_path "$WORK")
+    rm -f "$EXAM_ARGV"
+    EX_RC=0
+    EX_OUT=$(PATH="$EXAM_BIN:$PATH" WORKFLOW_PLANS_DIR="$wn" WORKFLOW_STATE_DIR="$wn" SESSION_ID="$1" CLAUDE_CODE_SESSION_ID="$1" \
+        EXAM_ARGV="$EXAM_ARGV" EXAM_ERROR="$2" OFFCLR_APPROVAL_INPUT="${3:-$NO_APPROVAL}" \
+        ${EX_VIA[@]+"${EX_VIA[@]}"} "$RWT" 60 bash "$REQ" --target worktree --category workflow-bug --detail "a hook blocks the step" 2>&1) || EX_RC=$?
+    EX_AUDIT=$(grep -oE 'verdict=UNAVAILABLE reason=examiner=.*human-fallback=[a-z-]+' "$WORK/$1.control/supervisor-state.json" 2>/dev/null)
+}
+assert_has() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1 - want $(printf '%q' "$2") in $(printf '%q' "$3")" ;; esac; }
+LIMIT_TEXT="USAGE-LIMIT: codex has reached its usage limit; reviews return to codex automatically after "
+
+n=0
+while IFS='|' read -r class error; do
+    n=$((n + 1))
+    examine "failsid$n" "$error"
+    assert_eq "L$n '$error' is audited as $class" "verdict=UNAVAILABLE reason=examiner=$class human-fallback=empty-input" "$EX_AUDIT"
+done <<'ROWS'
+auth-401|unexpected status 401 Unauthorized
+model-error|The model `gpt-x` does not exist
+unknown|Selected model is at capacity. Please try a different model.
+ROWS
+assert_eq "L4 one read-only sandbox" "1|read-only" \
+    "$(grep -cxF -- '--sandbox' "$EXAM_ARGV")|$(grep -A1 -xF -- '--sandbox' "$EXAM_ARGV" | tail -n 1)"
+
+rm -f "$WORK/codex-usage-limit"
+examine limitsid1 "You've hit your usage limit. Upgrade to Pro or try again at Dec 10th, 2099 6:21 PM."
+assert_has "L5 a limit met by the examiner is audited with its text" "reason=examiner=usage-limit (${LIMIT_TEXT}2099-12-10 18:21 local time" "$EX_AUDIT"
+assert_has "L6 the human is told of the limit" "Examiner unavailable (reason: usage-limit ($LIMIT_TEXT" "$EX_OUT"
+
+printf '{"class":"usage-limit","resetAt":"2099-12-10T00:00:00.000Z"}' > "$WORK/codex-usage-limit"
+printf 'the user agreed\n' > "$WORK/approval.txt"
+examine limitsid2 "not reached" "$WORK/approval.txt"
+assert_eq "L7 with a record in force the examiner is not launched" "no" "$([ -e "$EXAM_ARGV" ] && echo yes || echo no)"
+assert_has "L8 the audit has the limit and the approval" "reason=examiner=usage-limit ($LIMIT_TEXT" "$EX_AUDIT"
+assert_eq "L9 the human approval mints the token" "0|human-approved: the user agreed" "$EX_RC|$(inspect "$WORK/limitsid2.off-clearance" reason)"
+exam_launched() { if [ -e "$EXAM_ARGV" ]; then echo yes; else echo no; fi; }
+examine limitsid3 "not reached"
+assert_eq "L10 with a record in force and no human approval, the exit code is 1" "1" "$EX_RC"
+assert_eq "L11 no token is minted, and the examiner is not launched" "UNREADABLE|no" "$(inspect "$WORK/limitsid3.off-clearance" keys)|$(exam_launched)"
+assert_has "L12 the human is told why" "Examiner unavailable (reason: usage-limit ($LIMIT_TEXT" "$EX_OUT"
+rm -f "$WORK/codex-usage-limit"
+
+# With WORKFLOW_STATE_DIR unset, the record is in the state root of the home, for every session.
+EX_HOME="$WORK/exam-home"; mkdir -p "$EX_HOME"
+EX_VIA=(env -u WORKFLOW_STATE_DIR HOME="$EX_HOME" USERPROFILE="$(node_path "$EX_HOME")")
+examine homesid1 "You've hit your usage limit. Upgrade to Pro or try again at Dec 10th, 2099 6:21 PM."
+assert_eq "L13 without WORKFLOW_STATE_DIR the limit is recorded in the state root of the home" "yes|yes|no" \
+    "$(exam_launched)|$([ -s "$EX_HOME/.workflow-state/codex-usage-limit" ] && echo yes || echo no)|$([ -e "$WORK/codex-usage-limit" ] && echo yes || echo no)"
+examine homesid2 "not reached"
+assert_eq "L14 another session does not launch the examiner" "no" "$(exam_launched)"
+assert_has "L15 the other session's human is told of the limit" "Examiner unavailable (reason: usage-limit ($LIMIT_TEXT" "$EX_OUT"
+EX_VIA=()
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"

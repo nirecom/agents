@@ -25,7 +25,7 @@ cxf_own_codex() { cxf_isolate; export BASH_ENV="$_CXF_LIB_DIR/codex-reviewer-fix
 #   CXF_MODELS      the JSON file `debug models` prints (default models.json) | fail | hang
 #   CXF_MCP         the MCP calls, space-separated: the EVENTS of codex-reviewer-fixture/mcp-events.js
 #   CXF_READ_LOG    what is left of the read record: kept (default) | removed | directory
-# The knobs of one review out of several, CXF_SLEEP and CXF_SEEN are in codex-reviewer-fixture/codex-body.sh.
+# The knobs of one review out of several, CXF_ERROR, CXF_SLEEP and CXF_SEEN are in codex-reviewer-fixture/codex-body.sh.
 cxf_write_codex() {
     local bin="${1:?}" log="${2:?}" shared="$_CXF_LIB_DIR/codex-reviewer-fixture"
     mkdir -p "$bin" "$log"
@@ -69,7 +69,7 @@ cxf_reset() {
     local knob
     rm -f "${1:?}"/calls "$1"/model-calls "$1"/argv.* "$1"/prompt.* "$1"/seen.*
     unset CXF_STDERR CXF_MODELS CXF_READ_LOG CXF_SEEN 2>/dev/null || true
-    for knob in "${!CXF_MCP@}" "${!CXF_REPLY@}" "${!CXF_RC@}" "${!CXF_SLEEP@}"; do unset "$knob"; done
+    for knob in "${!CXF_MCP@}" "${!CXF_REPLY@}" "${!CXF_RC@}" "${!CXF_ERROR@}" "${!CXF_SLEEP@}"; do unset "$knob"; done
 }
 
 # cxf_argv <argv-file> <query> [arg] — read a recorded command line; the queries are in argv.js.

@@ -71,6 +71,8 @@ EOF
     if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-core.sh" ]]; then
       cp "$AGENTS_WORKTREE/bin/lib/codex-core.sh" "$agents_dir/bin/lib/codex-core.sh"
     fi
+    # codex-core.sh sources the launch library.
+    cp -R "$AGENTS_WORKTREE/bin/lib/codex-launch.sh" "$AGENTS_WORKTREE/bin/lib/codex-launch" "$agents_dir/bin/lib/"
     cp "$AGENTS_WORKTREE/bin/lib/codex-lang.sh" "$AGENTS_WORKTREE/bin/lib/codex-review-criteria.sh" "$agents_dir/bin/lib/"
     if [[ -f "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" ]]; then
       cp "$AGENTS_WORKTREE/bin/lib/codex-timeout.sh" "$agents_dir/bin/lib/codex-timeout.sh"

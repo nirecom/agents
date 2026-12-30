@@ -18,6 +18,9 @@ pass() { echo "PASS: $1"; }
 TMPDIR_BASE=$(mktemp -d)
 LOG_DIR="$TMPDIR_BASE/.claude/projects/codex-review"
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
+# A codex usage-limit record on the developer's machine would stop every mock launch below. Node ignores
+# the HOME override on Windows, so pin the state dirs here. Every entrypoint sources the harness first.
+harness_isolate "${TMPDIR_BASE:?}/isolate"
 
 # Fixture isolation (rules/test/fixture-isolation.md). The cap-threshold rows below assert
 # behaviour against the built-in CODEX_REVIEW_MAX_DIFF_LINES default of 5000. Without isolation
@@ -43,6 +46,13 @@ cxf_own_codex
 # #2814: review-code-codex reads these from its own script checkout and fails closed without them,
 # so every copied checkout that must reach a PERFORMED review carries them too.
 RCC_REVIEW_CRITERIA_PATHS=(skills/_shared/review-criteria.md skills/_shared/severity.md rules/prompt.md)
+# rcc_checkout_copy <dest> <path>... — a copied checkout that can also start codex. The fixture copy takes
+# tracked files only, and a missing launch library would end every row in FAILED for the wrong reason.
+rcc_checkout_copy() {
+    script_checkout_fixture_copy "$@" || return 1
+    cp -R "$AGENTS_ROOT/bin/lib/codex-launch.sh" "$AGENTS_ROOT/bin/lib/codex-launch" "$1/bin/lib/" || return 1
+    cp "$AGENTS_ROOT/bin/run-with-timeout.sh" "$1/bin/run-with-timeout.sh"
+}
 
 # Built once (hooks disabled, one initial commit); each repo below is a copy of it.
 # shellcheck source=../../lib/fixture-template.sh

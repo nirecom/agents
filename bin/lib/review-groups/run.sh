@@ -57,10 +57,10 @@ rg_plan() { # <workdir>
 _rg_group() {
   local wd="$1" id="$2" text rc=0 names line
   local log="$wd/answers/$id.jsonl" answer="$wd/answers/$id.txt" err="$wd/answers/$id.err"
-  text="$(node "$_RG_DIR/prompt.js" --manifest "$wd/manifest.json" --group "$id" ${RG_PRIOR:+--prior "$wd/prior"} 2>"$err")" \
-    || { RG_ERR="$(<"$err")"; return 1; }
   CXR_READ_LOG_OUT="$log"
   cxr_prepare "$REPO_ROOT" || { RG_ERR="$CXR_REASON" RG_KIND="${CXR_REASON%%:*}"; return 1; }
+  text="$(node "$_RG_DIR/prompt.js" --manifest "$wd/manifest.json" --group "$id" ${RG_PRIOR:+--prior "$wd/prior"} 2>"$err")" \
+    || { RG_ERR="$(<"$err")"; return 1; }
   rg_prompt "$text" >"$wd/prompt" || { RG_ERR="the prompt cannot be written"; return 1; }
   RG_ERR="$(cli_exec_guard_input_size "$wd/prompt" "$CODEX_INPUT_CHAR_LIMIT")" || return 1
 

@@ -31,6 +31,9 @@ run_with_timeout() {
 # ---------------------------------------------------------------------------
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+# A codex usage-limit record in the real state dir would stop the fake from being launched (section 3 re-pins).
+export WORKFLOW_STATE_DIR="$TMP/state" WORKFLOW_PLANS_DIR="$TMP/plans"
+mkdir -p "$WORKFLOW_STATE_DIR" "$WORKFLOW_PLANS_DIR"
 
 # A fake codex on PATH for sections 1 and 2; section 3 puts its own mock in front of it.
 # shellcheck source=tests/lib/codex-reviewer-fixture.sh

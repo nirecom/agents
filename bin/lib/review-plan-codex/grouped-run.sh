@@ -53,9 +53,12 @@ rpc_run_grouped() {
   if [[ "$ROUND" -ge 2 ]]; then RG_PRIOR="$LEDGER"; fi
   [[ -z "$PLAN_FILES" ]] || RG_PLAN_FILES=("$PLAN_FILES")
 
+  rg_chunks_test "$RPC_WORKDIR" "$TARGETS" || _rpc_grouped_failed
+  [[ -z "$PLAN_FILES" ]] || _rg_node manifest.js --check-plan-files "$PLAN_FILES" || _rpc_grouped_failed
+  cxl_check || { RG_ERR="$CXL_TEXT" RG_KIND=usage-limit; _rpc_grouped_failed; }
+  rpc_build_prompt_parts
   # rg_prompt runs with stdout redirected; a builder failure must show here first.
   rpc_prompt_test_review
-  rg_chunks_test "$RPC_WORKDIR" "$TARGETS" || _rpc_grouped_failed
   rg_plan "$RPC_WORKDIR" || _rpc_grouped_failed
   rg_run "$RPC_WORKDIR" || _rpc_grouped_failed
 

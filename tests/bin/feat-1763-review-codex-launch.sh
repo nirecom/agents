@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/bin/feat-1763-review-codex-launch.sh
 # Tests: bin/github-issues/review-survey-verdict-codex.sh
-# Tags: issue-create, verdict, review, codex, web-search, toggle-removal, prompt-contract, scope:issue-specific, pwsh-not-required, TL2, input-size-guard, exit-127, verdict-disputed, issue-2225, severity, proposal-sha256, issue-2019, issue-3145, fix-in-session, issue-2020
+# Tags: issue-create, verdict, review, codex, web-search, toggle-removal, prompt-contract, scope:issue-specific, pwsh-not-required, TL2, input-size-guard, exit-127, verdict-disputed, issue-2225, severity, proposal-sha256, issue-2019, issue-3145, fix-in-session, issue-2020, issue-3109, usage-limit
 # TL3 gap: real `codex exec` + `-c tools.web_search=true` reaching the network (codex is a
 #   recording mock); whether real search queries obey the leak-prevention instruction.
 # Closest-to-action mitigation: WORKFLOW_USER_VERIFIED preflight via
@@ -15,6 +15,8 @@ set -u
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RS="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 PASS=0; FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }; fail() { echo "FAIL: $1 — $2"; FAIL=$((FAIL + 1)); }
@@ -22,8 +24,9 @@ red()  { fail "$1" "RED-EXPECTED: bin/github-issues/review-survey-verdict-codex.
 
 RS_PRESENT=no; [ -f "$RS" ] && RS_PRESENT=yes
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)"; readonly WORK
 trap 'rm -rf "$WORK"' EXIT
+harness_isolate "$WORK/iso"
 MOCKDIR="$WORK/bin"; mkdir -p "$MOCKDIR"
 
 # codex mock: records argv (one arg per line) and the prompt it received on stdin.
@@ -53,7 +56,8 @@ JSON
 
 REVIEW_OK='{"verdict":"none","target":null,"children":[],"related":[],"reason":"nothing matches","worth_filing":true,"same_fix":false}'
 
-# run_review <case> [env assignments...] → RC / OUT / LAST / ARGV / PROMPT
+# run_review <case> [env assignments...] → RC / OUT / LAST / ARGV / PROMPT; LOG_ARGS are its logging options.
+LOG_ARGS=(--no-log)
 run_review() {
     local name="$1"; shift
     CASE_DIR="$WORK/$name"; mkdir -p "$CASE_DIR"
@@ -64,7 +68,7 @@ run_review() {
             CODEX_MOCK_OUT="$CASE_DIR/codex-out.txt" \
             CODEX_ARGV_LOG="$ARGV" CODEX_PROMPT_LOG="$PROMPT" \
             PATH="$MOCKDIR:$PATH" \
-            "$RWT" 40 bash "$RS" --artifact "$ART" --out "$FINAL" --no-log 2>"$CASE_DIR/stderr.txt")
+            "$RWT" 40 bash "$RS" --artifact "$ART" --out "$FINAL" "${LOG_ARGS[@]}" 2>"$CASE_DIR/stderr.txt")
     RC=$?
     LAST=$(printf '%s\n' "$OUT" | grep -E '^review_result:' | tail -n 1)
 }
@@ -384,6 +388,78 @@ else
     run_review A4
     RS="$RS_REAL"
     stopped_before_codex "A4-empty-section-fails-before-codex" "a Reporting minimum section with an empty body"
+fi
+
+echo ""
+echo "=== U1-U8 (#3109): a failed codex run says why, and a usage limit stops the review ==="
+# This codex also prints CODEX_MOCK_ERR to stderr. The mktemp plays another session: with LATE_RECORD
+# set it records a limit once the review has passed its early check.
+MOCKDIR="$WORK/bin-3109"; mkdir -p "$MOCKDIR"
+cat > "$MOCKDIR/codex" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$CODEX_ARGV_LOG"
+cat > "$CODEX_PROMPT_LOG"
+printf 'tokens used\n1,300\n%s\n' "${CODEX_MOCK_ERR:-}" >&2
+cat "$CODEX_MOCK_OUT"
+exit "${CODEX_MOCK_RC:-0}"
+MOCK
+printf '#!/usr/bin/env bash\n[ -z "${LATE_RECORD:-}" ] || printf "%%s" "$LATE_RECORD" > "$WORKFLOW_STATE_DIR/codex-usage-limit"\nexec %q "$@"\n' "$(command -v mktemp)" > "$MOCKDIR/mktemp"
+chmod +x "$MOCKDIR/codex" "$MOCKDIR/mktemp"
+RECORD="$WORKFLOW_STATE_DIR/codex-usage-limit"
+IN_FORCE='{"class":"usage-limit","resetAt":"2099-12-10T00:00:00.000Z"}'
+LIMIT_TEXT="USAGE-LIMIT: codex has reached its usage limit; reviews return to codex automatically after "
+# failed_with <case> <detail prefix> — the last run ended invalid, with this detail in the artifact and the header.
+failed_with() {
+    local detail; detail="$(review_field "$FINAL" detail)"
+    if [ "$LAST" = "review_result: invalid" ] && [ "$(review_field "$FINAL" status)" = "invalid" ] && [[ "$detail" == "$2"* ]] \
+        && printf '%s\n' "$OUT" | grep -qxF -- "## Issue Verdict Review: FAILED — $detail"; then
+        pass "$1"
+    else
+        fail "$1" "want detail '$2…' and a FAILED header with the same text (detail: '$detail'; last: '${LAST:-<none>}'; header: '${OUT%%$'\n'*}')"
+    fi
+}
+if [ "$RS_PRESENT" != "yes" ]; then
+    red "U-3109-failure-class"
+else
+    while IFS='|' read -r class error; do
+        run_review "U1-$class" CODEX_MOCK_RC=1 CODEX_MOCK_ERR="$error"
+        failed_with "U1-$class" "codex exited 1 ($class)"
+    done <<'ROWS'
+auth-401|ERROR: unexpected status 401 Unauthorized
+model-error|ERROR: The model `gpt-x` does not exist
+unclassified|ERROR: Selected model is at capacity. Please try a different model.
+ROWS
+    [ "$(grep -cxF -- '--sandbox' "$ARGV")|$(grep -A1 -xF -- '--sandbox' "$ARGV" | tail -n 1)" = "1|read-only" ] \
+        && pass "U4-one-read-only-sandbox" || fail "U4-one-read-only-sandbox" "argv: $(tr '\n' ' ' < "$ARGV")"
+
+    rm -f "$RECORD"
+    run_review U5 CODEX_MOCK_RC=1 CODEX_MOCK_ERR="ERROR: You've hit your usage limit. Upgrade to Pro or try again at Dec 10th, 2099 6:21 PM."
+    failed_with "U5-limit-met-by-the-run" "codex exited 1 (usage-limit): ${LIMIT_TEXT}2099-12-10 18:21 local time"
+
+    printf '%s' "$IN_FORCE" > "$RECORD"
+    run_review U6
+    failed_with "U6-record-in-force" "$LIMIT_TEXT"
+    stopped_before_codex "U7-record-in-force-launches-nothing" "a record in force"
+
+    rm -f "$RECORD"
+    run_review U8 LATE_RECORD="$IN_FORCE"
+    failed_with "U8-record-made-after-the-early-check" "$LIMIT_TEXT"
+    stopped_before_codex "U8-launches-nothing" "a record made after the early check"
+
+    # U9: codex's stderr can quote private issue text, so only the class and the fixed text leave the run.
+    rm -f "$RECORD"
+    while IFS='|' read -r class error; do
+        LOG_ARGS=(--log-dir "$WORK/log-$class")
+        run_review "U9-$class" CODEX_MOCK_RC=1 CODEX_MOCK_ERR="CANARY-3109 body"$'\n'"ERROR: CANARY-3109 $error CANARY-3109"
+        said="$(cat "$CASE_DIR/stderr.txt")"; logged="$(cat "$WORK/log-$class/verdict-review.log" 2>/dev/null)"
+        [[ "$said" == *"codex exited 1 ($class)"* && "$logged" == *"detail=codex exited 1 ($class)"* && "$(review_field "$FINAL" detail)" == "codex exited 1 ($class)"* ]] \
+            && pass "U9-$class-reported-everywhere" || fail "U9-$class-reported-everywhere" "stderr: '$said'; log: '$logged'; detail: '$(review_field "$FINAL" detail)'"
+        [[ "$OUT$said$logged$(cat "$FINAL" "$RECORD" 2>/dev/null)" != *CANARY-3109* ]] \
+            && pass "U9-$class-stderr-text-stays-inside" || fail "U9-$class-stderr-text-stays-inside" "the text codex wrote to stderr is in the output, the log, the artifact or the record"
+    done <<'ROWS'
+unclassified|the run stopped
+usage-limit|You've hit your usage limit. Upgrade to Pro or try again at Dec 10th, 2099 6:21 PM.
+ROWS
 fi
 
 echo ""; echo "Results: $PASS passed, $FAIL failed"

@@ -103,7 +103,7 @@ fi
 cd_fixture() {
     local dest="$CD_DIR/fx-$1"
     rm -rf "$dest"
-    script_checkout_fixture_copy "$dest" bin/review-code-codex bin/lib >/dev/null || return 1
+    rcc_checkout_copy "$dest" bin/review-code-codex bin/lib >/dev/null || return 1
     printf '%s' "$dest"
 }
 # cd_expect_failed <label> <description> — asserts the fail-closed contract on the last cd_run.

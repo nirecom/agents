@@ -3,7 +3,8 @@
 // Usage: manifest.js --plan <plan.json> --format <security-code|test-review> --out <manifest.json> --lists <dir> [<plan-files.json>...]
 //   <dir> gets NUL-separated lists for run.sh: `sent` and `oversize` (paths), `chunks` (chunk files of sent), and
 //   `groups` (one tab-separated row per group: id, number of files, characters of diff, lines of diff).
-// Exit: 0 written, 2 wrong argument or input.
+//        manifest.js --check-plan-files <plan-files.json>... — the same check of the lists, writing nothing.
+// Exit: 0 written or checked, 2 wrong argument or input.
 const path = require("node:path");
 const { CliError, parseArgs, readText, readJson, readManifest, writeText, printable, runCli } = require("./cli");
 
@@ -19,6 +20,10 @@ function readPlanFiles(files) {
 }
 
 function main(argv) {
+  if (argv[0] === "--check-plan-files") {
+    readPlanFiles(argv.slice(1));
+    return;
+  }
   const args = parseArgs(argv.slice(0, 8), ["plan", "format", "out", "lists"]);
   const plan = readManifest(args.plan, 2);
   // A review with no file to send still gets one codex run, on a group without a file.

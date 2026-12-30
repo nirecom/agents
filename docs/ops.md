@@ -363,6 +363,19 @@ judgments (`bin/jev-replay`), rolling back, and where state lives:
 
 Details: [architecture/jev.md](architecture/jev.md).
 
+## Codex usage limit
+
+While a recorded usage limit is in force, reviews do not launch codex; their output carries a
+`USAGE-LIMIT:` line with the recovery time. They return to codex by themselves after that time.
+
+If the limit was lifted earlier, remove the record:
+
+```bash
+bin/codex-usage-limit-clear
+```
+
+Details: [codex-launch.md](architecture/claude-code/codex-launch.md).
+
 ## Restoring session list order after VS Code restart
 
 After a VS Code restart, the Claude Code extension appends metadata-only lines

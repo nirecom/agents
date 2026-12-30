@@ -51,6 +51,8 @@ STUB
     for f in codex-core.sh codex-timeout.sh cli-exec-guard.sh concern-ledger.sh safe-state-path.sh; do
         [ -f "$AGENTS_ROOT/bin/lib/$f" ] && cp "$AGENTS_ROOT/bin/lib/$f" "$MOCKD/bin/lib/$f"
     done
+    # codex-core.sh sources the launch library.
+    cp -R "$AGENTS_ROOT/bin/lib/codex-launch.sh" "$AGENTS_ROOT/bin/lib/codex-launch" "$MOCKD/bin/lib/"
     # concern-ledger.sh is a dispatcher that sources its sibling module dir.
     [ -d "$AGENTS_ROOT/bin/lib/concern-ledger" ] && cp -r "$AGENTS_ROOT/bin/lib/concern-ledger" "$MOCKD/bin/lib/"
     # run-codex-review-loop sources its split-out ledger helpers from this dir.

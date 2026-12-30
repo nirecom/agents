@@ -230,6 +230,8 @@ run_FB_fallback
 gd_fake_checkout() {
     local dir="$1" n="$2"
     script_checkout_fixture_copy "$dir" || return 1
+    # The copy takes tracked files only; the launch library may not be staged yet.
+    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-launch.sh" "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-launch" "$dir/bin/lib/" || return 1
     node -e 'require("fs").writeFileSync(process.argv[1], "r".repeat(Number(process.argv[2])))' \
         "$(node_path "$dir/skills/_shared/off-legitimacy-rubric.md")" "$n"
 }

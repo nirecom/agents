@@ -16,10 +16,8 @@ node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else 
 
 CODEX_SH="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
 RWT="$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh"
-
-PASS=0; FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1 — $2"; FAIL=$((FAIL + 1)); }
+# shellcheck source=tests/lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
 if [ ! -f "$CODEX_SH" ]; then
     fail "F0-script-present" "review-survey-verdict-codex.sh not found at $CODEX_SH"
@@ -32,17 +30,15 @@ if ! command -v node >/dev/null 2>&1; then
     exit 77
 fi
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)"; readonly WORK
 trap 'rm -rf "$WORK"' EXIT
+# A codex usage-limit record in the real state dir would stop the mock from ever being launched.
+harness_isolate "$WORK/iso"
 MOCKDIR="$WORK/bin"; mkdir -p "$MOCKDIR"
 
 # --- fixtures ---------------------------------------------------------------------------
 
-# write_artifact <path> <verdict> <same_fix> — minimal complete survey artifact.
-# <same_fix> takes `true`, `false`, or `omit` to leave the field out entirely.
-write_artifact() {
-    local path="$1" verdict="$2" sf="$3"
-    SF="$sf" VERDICT="$verdict" node -e '
+cat > "$WORK/write-artifact.js" <<'JS'
 "use strict";
 const fs = require("fs");
 const a = {
@@ -56,10 +52,30 @@ const a = {
       relation_status: "resolved", parent_number: null, parent_is_meta: false, has_sub_issues: false }
   ]
 };
-if (process.env.SF !== "omit") a.same_fix = process.env.SF === "true";
+if (process.env.SF === "string") a.same_fix = "true";
+else if (process.env.SF !== "omit") a.same_fix = process.env.SF === "true";
 if (process.env.VERDICT === "reopen") a.target = 10;
-fs.writeFileSync(process.argv[1], JSON.stringify(a, null, 2));' "$(node_path "$path")"
+fs.writeFileSync(process.argv[2], JSON.stringify(a, null, 2));
+JS
+
+# The value at <js-path>, JSON-encoded so `false`, `null` and absent stay distinguishable
+# rather than collapsing to three empties.
+cat > "$WORK/jval.js" <<'JS'
+"use strict";
+const fs = require("fs");
+let o = null, ok = true;
+try { o = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); } catch (e) { ok = false; }
+if (!ok) {
+  process.stdout.write("<unparseable>");
+} else {
+  const v = process.argv[3].split(".").reduce((acc, k) => (acc == null ? undefined : acc[k]), o);
+  process.stdout.write(v === undefined ? "<absent>" : JSON.stringify(v));
 }
+JS
+
+# write_artifact <path> <verdict> <same_fix> — minimal complete survey artifact. <same_fix> takes
+# `true`, `false`, `omit` (leave the field out entirely) or `string` (the string "true").
+write_artifact() { SF="$3" VERDICT="$2" node "$(node_path "$WORK/write-artifact.js")" "$(node_path "$1")"; }
 
 # write_mock_codex <mode> <review-json> — mode `ok` emits the block, `fail` exits non-zero
 # without emitting anything (the transport failure that drives the `invalid` fold).
@@ -82,21 +98,8 @@ run_review() {
     PATH="$MOCKDIR:$PATH" "$RWT" 60 bash "$CODEX_SH" --artifact "$1" --out "$2" --no-log >/dev/null 2>&1
 }
 
-# jval <file> <js-path> → value at <js-path>, JSON-encoded so `false`, `null` and absent
-# stay distinguishable rather than collapsing to three empties.
-jval() {
-    node -e '
-"use strict";
-const fs = require("fs");
-let o = null, ok = true;
-try { o = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch (e) { ok = false; }
-if (!ok) {
-  process.stdout.write("<unparseable>");
-} else {
-  const v = process.argv[2].split(".").reduce((acc, k) => (acc == null ? undefined : acc[k]), o);
-  process.stdout.write(v === undefined ? "<absent>" : JSON.stringify(v));
-}' "$(node_path "$1")" "$2" 2>/dev/null
-}
+# jval <file> <js-path>
+jval() { node "$(node_path "$WORK/jval.js")" "$(node_path "$1")" "$2" 2>/dev/null; }
 
 # assert_field <case> <file> <js-path> <want-json>
 assert_field() {
@@ -112,10 +115,9 @@ assert_field() {
 REVIEW_REOPEN_TRUE='{"verdict":"reopen","target":10,"children":[],"related":[],"reason":"one fix covers both","worth_filing":true,"same_fix":true}'
 REVIEW_NONE_FALSE='{"verdict":"none","target":null,"children":[],"related":[],"reason":"nothing matches","worth_filing":true,"same_fix":false}'
 
-echo "=== F1: disputed — the top level HOLDS the survey's same_fix (#2225) ==="
-
-# Survey none/false vs reviewer reopen/true: the verdict differs, so the fold is
+# F1 (#2225). Survey none/false vs reviewer reopen/true: the verdict differs, so the fold is
 # `disputed`; the reviewer's answer lives under review{} and the top level stays the survey's.
+case_begin "disputed-top-level-holds-survey-same-fix" "bin/github-issues/review-survey-verdict-codex.sh"
 ART="$WORK/a1.json"; OUT="$WORK/o1.json"
 write_artifact "$ART" none false
 write_mock_codex ok "$REVIEW_REOPEN_TRUE"
@@ -132,10 +134,9 @@ assert_field F1c-review-object-records-it "$OUT" review.same_fix 'true'
 assert_field F1d-survey-object-preserved  "$OUT" survey.same_fix 'false'
 # The top-level verdict stays the survey's too — a disputed fold never adopts the review's.
 assert_field F1e-verdict-survey-kept      "$OUT" verdict        '"none"'
+case_end
 
-echo ""
-echo "=== F2: upheld — the top level HOLDS the survey's same_fix ==="
-
+case_begin "upheld-top-level-holds-survey-same-fix" "bin/github-issues/review-survey-verdict-codex.sh"
 ART="$WORK/a2.json"; OUT="$WORK/o2.json"
 write_artifact "$ART" none false
 write_mock_codex ok "$REVIEW_NONE_FALSE"
@@ -146,12 +147,11 @@ assert_field F2c-survey-object-preserved  "$OUT" survey.same_fix 'false'
 # `upheld` carries a real review, so review.same_fix is a boolean; null is reserved for
 # "there was no usable review".
 assert_field F2d-review-object-not-null   "$OUT" review.same_fix 'false'
+case_end
 
-echo ""
-echo "=== F3: invalid — no usable review, survey held verbatim, review.same_fix null ==="
-
-# The reviewer exits non-zero; nothing it printed is trusted, so the survey's verdict
+# F3. The reviewer exits non-zero; nothing it printed is trusted, so the survey's verdict
 # reaches the caller unchanged.
+case_begin "invalid-holds-survey-false-and-review-null" "bin/github-issues/review-survey-verdict-codex.sh"
 ART="$WORK/a3.json"; OUT="$WORK/o3.json"
 write_artifact "$ART" none false
 write_mock_codex fail ""
@@ -161,8 +161,10 @@ assert_field F3b-top-level-held-false     "$OUT" same_fix       'false'
 assert_field F3c-survey-object-preserved  "$OUT" survey.same_fix 'false'
 # null, not false: "the reviewer said no" must stay distinguishable from "no reviewer".
 assert_field F3d-review-same-fix-null     "$OUT" review.same_fix 'null'
+case_end
 
 # Same fold, opposite survey value — a fold hard-coded to `false` passes F3b, fails here.
+case_begin "invalid-holds-survey-true-and-review-null" "bin/github-issues/review-survey-verdict-codex.sh"
 ART="$WORK/a4.json"; OUT="$WORK/o4.json"
 write_artifact "$ART" reopen true
 write_mock_codex fail ""
@@ -172,12 +174,11 @@ assert_field F3f-top-level-held-true      "$OUT" same_fix       'true'
 assert_field F3g-survey-object-true       "$OUT" survey.same_fix 'true'
 assert_field F3h-review-same-fix-null     "$OUT" review.same_fix 'null'
 assert_field F3i-verdict-held             "$OUT" verdict        '"reopen"'
+case_end
 
-echo ""
-echo "=== F4: a survey artifact with no same_fix at all ==="
-
-# Pre-#1912 artifacts (schema 2) have no same_fix. The fold must yield `null` (unknown),
+# F4. Pre-#1912 artifacts (schema 2) have no same_fix. The fold must yield `null` (unknown),
 # not a manufactured `false` indistinguishable from a reviewed answer.
+case_begin "survey-without-same-fix-folds-to-null" "bin/github-issues/review-survey-verdict-codex.sh"
 ART="$WORK/a5.json"; OUT="$WORK/o5.json"
 write_artifact "$ART" none omit
 write_mock_codex fail ""
@@ -185,33 +186,25 @@ run_review "$ART" "$OUT"
 assert_field F4a-survey-object-null       "$OUT" survey.same_fix 'null'
 assert_field F4b-top-level-null           "$OUT" same_fix        'null'
 assert_field F4c-review-same-fix-null     "$OUT" review.same_fix 'null'
+case_end
 
-echo ""
-echo "=== F5: a non-boolean same_fix is normalised, not carried ==="
-
-# The fold's `typeof === "boolean"` guard turns a string that slipped past an older
+# F5. The fold's `typeof === "boolean"` guard turns a string that slipped past an older
 # validator into null, not a truthy value every downstream `if (same_fix)` reads as true.
+case_begin "non-boolean-same-fix-is-normalised" "bin/github-issues/review-survey-verdict-codex.sh"
 ART="$WORK/a6.json"; OUT="$WORK/o6.json"
-write_artifact "$ART" none false
-node -e '
-"use strict";
-const fs = require("fs");
-const a = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-a.same_fix = "true";
-fs.writeFileSync(process.argv[1], JSON.stringify(a, null, 2));' "$(node_path "$ART")"
+write_artifact "$ART" none string
 write_mock_codex fail ""
 run_review "$ART" "$OUT"
 assert_field F5a-string-same-fix-becomes-null "$OUT" survey.same_fix 'null'
 assert_field F5b-top-level-not-truthy-string  "$OUT" same_fix        'null'
+case_end
 
-echo ""
-echo "=== F6: a self-contradictory SURVEY artifact cannot be upheld ==="
-
-# The upheld/disputed decision compares verdict/target/children/related, not same_fix —
+# F6. The upheld/disputed decision compares verdict/target/children/related, not same_fix —
 # so a same_fix-only disagreement would fold as `upheld`. It cannot: such a disagreement
 # requires a contradictory SURVEY pair, which the validator rejects before the comparison
 # (a guarantee that lives in another file). If that cross-check is ever relaxed, F6a
 # flips to "upheld" and says so.
+case_begin "contradictory-survey-is-never-upheld" "bin/github-issues/lib/validate-review-verdict.js"
 ART="$WORK/a7.json"; OUT="$WORK/o7.json"
 write_artifact "$ART" none true
 write_mock_codex ok "$REVIEW_NONE_FALSE"
@@ -222,6 +215,7 @@ assert_field F6b-no-review-value-recorded        "$OUT" review.same_fix 'null'
 # repairing here would hide a broken survey from the operator.
 assert_field F6c-top-level-keeps-survey-true     "$OUT" same_fix        'true'
 assert_field F6d-survey-object-keeps-true        "$OUT" survey.same_fix 'true'
+case_end
 
 # --- Paired gaps (Pattern 3, skills/_shared/test-design/protection-fix-tests.md) ---------
 # SKIPPED: the `skipped` fold status (codex absent from PATH).

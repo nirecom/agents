@@ -8,10 +8,6 @@
 # Review criteria + severity definition, then the project NFR when --project-root names a
 # project that declares PROJECT_NFR; shared by every prompt below (CPR-ORTH).
 rpc_build_criteria_block() {
-  if [[ -n "$PROJECT_ROOT_ARG" && ! -d "$PROJECT_ROOT_ARG" ]]; then
-    codex_core_emit_failed "PROJECT_ROOT_ARG is not a directory: $PROJECT_ROOT_ARG"
-    exit 0
-  fi
   CRITERIA_TEXT="$(codex_core_review_criteria_block "$PROJECT_ROOT_ARG" "$FORMAT")" || { codex_core_emit_failed "review criteria unavailable"; exit 0; }
   CRITERIA_BLOCK="${CRITERIA_TEXT}"$'\n\n'
 }

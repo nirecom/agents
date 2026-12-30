@@ -446,6 +446,8 @@ exit 7
     local fakebin
     fakebin=$(make_tmp)
     script_checkout_fixture_copy "$fakebin"
+    # The fixture copy takes tracked files only; a missing launch library would refuse first.
+    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-launch.sh" "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-launch" "$fakebin/bin/lib/"
     rm -f "$fakebin/bin/run-with-timeout.sh"
     tmp=$(make_tmp); tn=$(node_path "$tmp")
     REQ_SID="d6sid"
