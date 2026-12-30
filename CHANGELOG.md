@@ -720,3 +720,7 @@ Changes: Codex reviews now report why codex failed. When the Codex usage limit i
 ### FEATURE: PR #3390 (2026-12-30)
 Background: feat(#3382): show the Final Report without a nudge and share one verbatim-display mechanism
 Changes: #3382: The Final Report now appears without you having to ask for it.;#3382: Its headings stay in English while its text follows your conversation language.;#3382: Restart Claude Code and re-run the installer to apply this change.
+
+### FEATURE: PR #3392 (2026-12-30)
+Background: fix(#2488): keep .env settings out of the test children of the nightly audit
+Changes: The nightly test debt audit no longer passes `.env` settings to the tests it runs, so it stops recording failures that happen only under the audit.
