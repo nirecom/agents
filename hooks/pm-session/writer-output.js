@@ -20,11 +20,22 @@ function withSkillGuidance(r, name) {
   return Object.assign({}, r, { context: `${r.context}\n${line}` });
 }
 
+function withWatchHint(sid, r) {
+  try {
+    const lines = require("../../bin/lib/pm-watch/hint").watchLines(sid);
+    return lines.length > 0 ? Object.assign({}, r, { context: [r.context, ...lines].join("\n") }) : r;
+  } catch (_) {
+    return r;
+  }
+}
+
 // withInbox(sid, r, name, input, deps) -> r with the PM's inbox (#2942) appended to its context. /pm-rename skips
 // it. The inbox reads the forge of the writer's home origin (input.cwd's). An inherit reports the PML2 notices it
-// carried over in this same turn (#3056 p3), next to the duties that name the inherited level.
-function withInbox(sid, r, name, input, deps) {
-  if (!r || r.block || !r.context || name === "pm-rename") return r;
+// carried over in this same turn (#3056 p3), next to the duties that name the inherited level. The PM watch hint
+// (#2944) goes before the inbox, so that an inbox cut at the output limit leaves it.
+function withInbox(sid, given, name, input, deps) {
+  if (!given || given.block || !given.context || name === "pm-rename") return given;
+  const r = withWatchHint(sid, given);
   try {
     const home = C.homeOriginOf(input, deps);
     // a home not judged GitHub hands null: the inbox then reads no forge.
