@@ -33,13 +33,20 @@ function hitCount(entry) {
   return Number.isInteger(n) && n > 0 ? n : 0;
 }
 
+// Failures an earlier part left open are judged whatever the last run said (#3115).
+function holdsOpenFailures(entry) {
+  const ft = Array.isArray(entry.failing_tests) ? entry.failing_tests : [];
+  const open = (Array.isArray(entry.run_parts_open) ? entry.run_parts_open : []).filter((f) => f && f.kind === "failure").map((f) => f.path);
+  return ft.length > 0 && open.length === ft.length && ft.every((p) => open.includes(p));
+}
+
 // Why the entry cannot be baseline-classified, or null when it can.
 function failingPrecondition(entry) {
   if (!entry) return "run_tests has no state entry";
   if (entry.status !== "pending") return `run_tests status is ${entry.status}, not pending`;
   if (hitCount(entry) > 0) return HITS_WHY;
-  if (!FAILING_OUTCOMES.includes(entry.run_outcome)) return "run_outcome is not a failing value";
   const ft = entry.failing_tests;
+  if (!FAILING_OUTCOMES.includes(entry.run_outcome) && !holdsOpenFailures(entry)) return "run_outcome is not a failing value";
   if (!Array.isArray(ft) || ft.length === 0) return NO_LIST;
   if (!ft.every((p) => typeof p === "string" && p !== "")) return "failing_tests holds a non-path entry";
   return null;
@@ -67,13 +74,9 @@ function dispatchPrecondition(sessionId, entry) {
   return null;
 }
 
-// A selected test that never ran (UNRUNNABLE) proves nothing about itself, so the step stays
-// pending however the failures classify; only the hook's own exact 0 clears this (null included).
+// A counted UNRUNNABLE stays open beside the accepted failures (#3115); a run that recorded no count may hide one.
 function unrunnablePrecondition(entry) {
-  if (entry.unrunnable_count === 0) return null;
-  return Number.isInteger(entry.unrunnable_count)
-    ? `${entry.unrunnable_count} selected test(s) were UNRUNNABLE; install the missing runtime and re-run /run-tests`
-    : "the failing run recorded no unrunnable_count; re-run /run-tests";
+  return Number.isInteger(entry.unrunnable_count) ? null : "the failing run recorded no unrunnable_count; re-run /run-tests";
 }
 
 // Set cover by path identity: duplicates never stand in for an omitted path.

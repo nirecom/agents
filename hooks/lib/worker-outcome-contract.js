@@ -4,8 +4,9 @@
 // that belong to it (#2544). The dispatcher writes it and the run_tests hook reads
 // it, so both sides take the vocabulary from here. A dispatch is identified by its
 // payload stem plus the payload's sha256; file names carry the stem only.
-// Standard library only: the dispatcher loads this before any worker runs.
+// Standard library and leaf modules only: the dispatcher loads this before any worker runs.
 const crypto = require("crypto");
+const { isSkippedList, isUnrunnableList, copyUnrunnable } = require("./test-result-lists");
 
 const SCHEMA_VERSION = 1;
 const OUTCOME_STATUSES = Object.freeze(["pass", "fail", "timeout", "runner-error", "unrunnable", "skip"]);
@@ -61,6 +62,9 @@ function copyWorkerResult(value) {
   if (value.failing_exits !== undefined) {
     out.failing_exits = isPlainObject(value.failing_exits) ? Object.assign({}, value.failing_exits) : value.failing_exits;
   }
+  const { skipped_tests: skipped, unrunnable_tests: unrunnable } = value;
+  if (skipped !== undefined) out.skipped_tests = isSkippedList(skipped) ? skipped.slice() : skipped;
+  if (unrunnable !== undefined) out.unrunnable_tests = isUnrunnableList(unrunnable) ? copyUnrunnable(unrunnable) : unrunnable;
   return out;
 }
 
@@ -108,6 +112,13 @@ function workerResultProblem(value) {
   if (value.failing_exits !== undefined
     && !(isPlainObject(value.failing_exits) && Object.values(value.failing_exits).every(isCount))) {
     return "worker_result.failing_exits must map each path to a non-negative integer exit";
+  }
+  // Optional (#3115): an outcome without them says nothing about which tests were skipped or UNRUNNABLE.
+  if (value.skipped_tests !== undefined && !isSkippedList(value.skipped_tests)) {
+    return "worker_result.skipped_tests must be a list of non-empty strings";
+  }
+  if (value.unrunnable_tests !== undefined && !isUnrunnableList(value.unrunnable_tests)) {
+    return "worker_result.unrunnable_tests must be a list of { path, missing }";
   }
   if (typeof value.summary !== "string") return "worker_result.summary must be a string";
   if (value.summary.length > MAX_OUTCOME_SUMMARY) {

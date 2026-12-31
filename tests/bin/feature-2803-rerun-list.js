@@ -2,14 +2,13 @@
 "use strict";
 // Tests: bin/workflow/run-tests-baseline-evidence, bin/workflow/lib/run-tests-baseline-evidence.js
 // Tags: TL2, bin, run-tests, rerun-list, hits, scope:issue-specific, input-version, cache-key, baseline, evidence, record, table-driven, issue-3093
-// #2803: `run-tests-baseline-evidence rerun-list --session <sid>` prints, one path per line,
-// the latest run's failing tests plus the ids of its `worktree-change <id>` HIT lines, so
-// SKILL.md can rerun just those. A HIT with no test id means only a full rerun is safe:
-// exit 9. The command only reads state.
-// #2688: `input-version --session <sid>` prints the branch-rerun cache key (64 hex digits, exit
-// 0) in a fixture repo's cwd, and nothing with exit 1 when no merge base resolves.
+// #2803: `rerun-list --session <sid>` prints the paths a rerun needs, one per line, and only reads state.
+// #2688: `input-version --session <sid>` prints the branch-rerun cache key, or nothing with exit 1 without a merge base.
 // #3093: `record` (--head, 7 / 9-column lines, unrunnable reason, no retired hint) — see the record section.
-// TL3 gap: input-version's cost on a large diff, and the model reading record's stderr (RNT-9), are not run.
+// TL3 gap (what this test does NOT catch):
+// - The cost of input-version on a large diff.
+// - The model reading the stderr of record in a live /run-tests session (RNT-9).
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 const { after, test } = require("node:test");
 const { caseBegin, caseEnd } = require("../lib/harness");
@@ -132,9 +131,9 @@ const inputVersion = (branches) => {
 caseBegin("input-version-prints-a-digest", "bin/workflow/run-tests-baseline-evidence");
 test("input-version-prints-a-digest", () => noNewFailures(fails, () => {
   const a = inputVersion("main");
-  check("#2688: input-version prints 64 hex digits and exits 0", () => {
+  check("#2688: input-version prints n1: and 64 hex digits and exits 0", () => {
     eq(a.status, 0, `exit (stderr ${show(a.err)})`);
-    if (!/^[0-9a-f]{64}$/.test(a.out)) return `stdout ${show(a.out)}`;
+    if (!/^n1:[0-9a-f]{64}$/.test(a.out)) return `stdout ${show(a.out)}`;
     return undefined;
   });
   check("#2688: the same tree gives the same digest", () => {
@@ -229,17 +228,24 @@ function expectPending(r, rc, label) {
   assert.equal(e.completion_basis ?? null, null, `${label}: completion_basis`);
 }
 
-// The unrunnable precondition reasons, pinned verbatim: `record` and `failing` share them with preconditions.js.
-const REASON_1 = "1 selected test(s) were UNRUNNABLE; install the missing runtime and re-run /run-tests";
+// #3115: a counted UNRUNNABLE no longer blocks the accept; it is what run_tests still waits for. A missing count
+// still blocks it, with the reason `failing` shares through preconditions.js.
+const REMAINING_1 = /^BASELINE_REMAINING: 1 selected test\(s\) were UNRUNNABLE\b/m;
 const REASON_NULL = "the failing run recorded no unrunnable_count; re-run /run-tests";
 
 caseBegin("record-uses-the-shared-unrunnable-reason", "bin/workflow/lib/run-tests-baseline-evidence.js");
 test("record-uses-the-shared-unrunnable-reason", () => {
-  for (const [name, count, want] of [["one", 1, REASON_1], ["null", null, REASON_NULL]]) {
-    const r = record(`proof-${name}`, [["tests/bin/p.sh", "preexisting", "base-fail"]], { unrunnable: count });
-    expectPending(r, 1, name);
-    assert.ok(r.err.includes(want), `${name}: ${r.err}`);
-  }
+  const rows = [["tests/bin/p.sh", "preexisting", "base-fail"]];
+  const accepts = (r) => (recEntry(r.id).failure_accepts || []).map((e) => [e.path, e.state]);
+  const one = record("proof-one", rows, { unrunnable: 1 });
+  expectPending(one, 1, "one");
+  assert.match(one.err, REMAINING_1, "one: the UNRUNNABLE is named as what is left");
+  assert.deepEqual(accepts(one), [["tests/bin/p.sh", "valid"]], "one: the failure's accept is recorded");
+  const none = record("proof-null", rows, { unrunnable: null });
+  expectPending(none, 1, "null");
+  assert.ok(none.err.includes(REASON_NULL), `null: ${none.err}`);
+  assert.doesNotMatch(none.err, /^BASELINE_REMAINING:/m, "null: nothing is reported as accepted");
+  assert.deepEqual(accepts(none), [], "null: no accept is recorded");
 });
 caseEnd();
 

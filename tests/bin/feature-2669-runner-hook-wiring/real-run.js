@@ -32,8 +32,9 @@ function buildFixture() {
   fs.cpSync(path.join(ROOT, "hooks"), path.join(FIX, "hooks"), { recursive: true });
   fs.cpSync(path.join(ROOT, "tests", "lib"), path.join(FIX, "tests", "lib"), { recursive: true });
   installRepoSettings(FIX, ROOT);
-  // The runner's root decoy reads the retired names from this file; it is not run here.
-  fs.copyFileSync(path.join(ROOT, "tests", "bin", "feature-2561-root-names-residue.sh"), path.join(FIX, "tests", "bin", "feature-2561-root-names-residue.sh"));
+  // The runner's root decoy reads the retired names from this file; a full run must not run its checks here.
+  const residue = path.join("tests", "bin", "feature-2561-root-names-residue.sh");
+  fs.writeFileSync(path.join(FIX, residue), fs.readFileSync(path.join(ROOT, residue), "utf8").replace(/^(#!.*\n)/, "$1exit 0\n"));
   fs.copyFileSync(path.join(ROOT, "tests", "run-all.sh"), path.join(FIX, "tests", "run-all.sh"));
   // Host lanes and the duration ledger key on the real HOME; the fixture runs without them.
   for (const f of ["test-host-lanes.sh", "run-all-durations.sh"]) fs.rmSync(path.join(FIX, "bin", "lib", f), { force: true });
@@ -92,33 +93,14 @@ function baseline(sid) {
 const HIT_TESTS = ["tests/bin/hit-guard.sh", "tests/bin/hit-noid.sh", "tests/bin/clean.sh"];
 const CLEAN_TESTS = ["tests/bin/clean.sh"];
 
-// A hit run, then a clean run, in ONE session: each a real dispatch the real hook ingests.
-function sequence() {
-  const sid = "s-2669-w-seq";
-  seedPrefix(sid);
-  const first = dispatch(sid, HIT_TESTS, 1);
-  hook(sid, "git status", 0, "");
-  const afterHit = runTests(sid);
-  // The run record keeps one part per dispatch and a failing test stays failing until a run
-  // selects it again, so the clean run reruns the same selection after the tests are fixed.
-  const fixed = ["tests/bin/hit-guard.sh", "tests/bin/hit-noid.sh"];
-  for (const f of fixed) fs.writeFileSync(path.join(FIX, f), "#!/usr/bin/env bash\n# " + "Tests" + ": none\n:\nexit 0\n");
-  const d = dispatch(sid, HIT_TESTS, 2);
-  hook(sid, "git status", 0, "");
-  git(["checkout", "--"].concat(fixed));
-  return { d: first.error !== null ? first : d, afterHit, afterClean: runTests(sid) };
-}
-
 let hit = null;
 let clean = null;
-let seq = null;
 let setupError = null;
 function prepare() {
   try {
     buildFixture();
     hit = wire("hit", HIT_TESTS);
     clean = wire("clean", CLEAN_TESTS);
-    seq = sequence();
   } catch (e) {
     setupError = errText(e);
   }
@@ -230,33 +212,6 @@ function stdoutUnknownSelectionStaysOpen() {
   check("stdout route: no hit count or summary is left", () => noHitsLeft(clean.out));
 }
 
-// A later clean run in the same session tombstones both hit fields: recordPass writes them as
-// null, and a null annotation drops the key from the projected entry.
-function hitThenCleanInOneSession() {
-  check("sequence: the hit run leaves hit_count 1 and its hits list in the session", () => {
-    if (ready(seq)) return ready(seq);
-    const e = seq.afterHit;
-    eq([e.status, e.hit_count], ["pending", 1], "status, hit_count after the hit run");
-    if (!Array.isArray(e.hit_summary) || e.hit_summary.length !== 1 || !String(e.hit_summary[0]).startsWith(NOID_PREFIX)) return `hit_summary: ${show(e.hit_summary)}`;
-    return undefined;
-  });
-  check("sequence: the clean run in the same session completes run_tests with a pass", () => {
-    if (ready(seq)) return ready(seq);
-    const e = seq.afterClean;
-    eq([e.status, e.run_outcome], ["complete", "pass"], "status, run_outcome");
-    eq(e.outcome_source && e.outcome_source.stem, "worker-test-runner-2", "outcome_source.stem");
-    return undefined;
-  });
-  check("sequence: the clean run clears hit_count and hit_summary instead of carrying them over", () => {
-    if (ready(seq)) return ready(seq);
-    if (seq.afterHit.hit_count === undefined) return "precondition: the hit run left no hit_count to clear";
-    const e = seq.afterClean;
-    if ("hit_count" in e) return `hit_count carried over: ${show(e.hit_count)}`;
-    if ("hit_summary" in e) return `hit_summary carried over: ${show(e.hit_summary)}`;
-    return undefined;
-  });
-}
-
 // C2: the baseline CLI reads the worker-produced run (both routes) and stops at its hit.
 function baselineOnRealRun() {
   for (const [label, key] of ROUTES) {
@@ -297,4 +252,5 @@ function baselineOnRealRun() {
   }
 }
 
-module.exports = { prepare, withHits, withoutHits, stdoutUnknownSelectionStaysOpen, hitThenCleanInOneSession, baselineOnRealRun, FIX, git, wire, baseline, ROUTES };
+module.exports = { prepare, withHits, withoutHits, stdoutUnknownSelectionStaysOpen, baselineOnRealRun, ready,
+  FIX, git, dispatch, wire, baseline, ROUTES, HIT_TESTS, NOID_PREFIX };

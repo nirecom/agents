@@ -3,8 +3,8 @@
 # Tests: hooks/workflow-run-tests/outcome.js, hooks/workflow-run-tests.js
 # Tags: workflow, run-tests, run-outcome, helpers, TL1, TL2, scope:issue-specific
 #
-# Shared helpers + fixture isolation of feature-1665-run-outcome.sh and its split-off
-# -unrunnable-contract.sh and -legacy-and-accept.sh; sourced before any case group.
+# Shared helpers + fixture isolation for the feature-1665-run-outcome dispatcher.
+# Sourced by feature-1665-run-outcome.sh before any case group.
 
 PASS=0
 FAIL=0

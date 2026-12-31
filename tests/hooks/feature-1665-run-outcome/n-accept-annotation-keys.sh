@@ -51,4 +51,14 @@ process.stdout.write(["baseline_accept", "failing_test_exits", "run_parts", "bas
     assert_contains "N4/failing-test-exits-is-a-known-key" "failing_test_exits.known=true" "$got"
     assert_contains "N4/run-parts-is-a-known-key" "run_parts.known=true" "$got"
     assert_contains "N4/baseline-note-is-a-known-key" "baseline_note.known=true" "$got"
+
+    # #3115: the accept records, the open factors and the UNRUNNABLE tests are known keys.
+    got="$(run_with_timeout 30 node -e '
+const E = require(process.argv[1] + "/hooks/workflow-state/state-io/events");
+const t = Array.from(E.STEP_ANNOTATION_KEYS || []);
+process.stdout.write(["failure_accepts", "run_parts_open", "unrunnable_tests"].map((k) => k + ".known=" + t.includes(k)).join(" "));
+' "$AGENTS_WIN" 2>/dev/null || echo "ERR:probe-crashed")"
+    assert_contains "N5/failure-accepts-is-a-known-key" "failure_accepts.known=true" "$got"
+    assert_contains "N5/run-parts-open-is-a-known-key" "run_parts_open.known=true" "$got"
+    assert_contains "N5/unrunnable-tests-is-a-known-key" "unrunnable_tests.known=true" "$got"
 }

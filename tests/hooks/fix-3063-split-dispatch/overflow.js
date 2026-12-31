@@ -1,10 +1,11 @@
 "use strict";
 // Tests: hooks/workflow-run-tests/run-parts.js, hooks/workflow-run-tests/record-run.js
 // Tags: TL2, hooks, run-tests, run-parts, fail-closed, scope:issue-specific
-// D2-11 through the real hook: a red part pushed out of the MAX_PARTS window by same-version
-// green parts must keep run_tests open (truncated) until a full green run rebuilds run_parts.
+// D2-11 through the real hook: over MAX_PARTS the green parts that hold nothing open leave the
+// window first (#3115), so the red part keeps run_tests open until a full green run.
 // The window is filled by seeding run_parts; only the parts that overflow it go through the hook.
 
+const { caseBegin, caseEnd } = require("../../lib/harness");
 const F = require("../../lib/run-tests-outcome-fixture");
 const D = require("../feature-2688-run-parts/drive");
 const K = require("./kit");
@@ -30,6 +31,7 @@ function seedGreens(sid, count) {
   const greens = Array.from({ length: count }, (_, i) => ({
     seq: prev[0].seq + i + 1, selection: [B], failing: [], exits: {}, hits: 0, hit_ids: [],
     hit_summary: [], unrunnable: 0, input_version: prev[0].input_version,
+    passed: [B], unrunnable_tests: [], enumerated: true, green: true, absent: [], root: prev[0].root,
   }));
   F.seed(sid, [F.note("run_parts", prev.concat(greens))]);
 }
@@ -50,18 +52,23 @@ const notComplete = (sid) => () => {
   return s !== "complete" ? null : "run_tests is complete";
 };
 
+caseBegin("window-overflow-via-hook-holds-open", "hooks/workflow-run-tests/run-parts.js");
 function overflowHoldsOpen() {
   const { sid, outs } = overflowViaHook("ovf-open", 2);
   const parts = D.parts(sid) || [];
   check("D2-11: the window stays at MAX_PARTS", () => eq(parts.length, MAX_PARTS, "run_parts length"));
-  check("D2-11: the red part left the window", () => (parts.some((e) => (e.failing || []).includes(A)) ? `run_parts=${F.show(parts)}` : null));
-  check("D2-11: the pushing green part is marked truncated", () => eq(parts[parts.length - 1].truncated, true, "truncated"));
+  check("D2-11: the red part is still in the window", () => (parts.some((e) => (e.failing || []).includes(A)) ? null : `run_parts=${F.show(parts)}`));
+  check("D2-11: no part is marked truncated", () => eq(parts.some((e) => e.truncated === true), false, "truncated"));
+  check("D2-11: a's failure is still open", () => eq(D.failing(sid), [A], "failing_tests"));
   outs.forEach((out, i) => {
     check(`D2-11: green overflow part ${i + 1} reports run-parts-open`, () => (out.includes(OPEN) ? null : `stdout lacks ${OPEN}: ${out}`));
   });
   check("D2-11: the last green part does not complete run_tests", notComplete(sid));
 }
 
+caseEnd();
+
+caseBegin("full-run-after-window-overflow-completes", "hooks/workflow-run-tests/record-run.js");
 function fullRunAfterOverflowCompletes() {
   const { cwd, sid, nextSeq } = overflowViaHook("ovf-full", 1);
   check("D2-11: run_tests is open before the full run", notComplete(sid));
@@ -69,5 +76,6 @@ function fullRunAfterOverflowCompletes() {
   check("D2-11: a full green run rebuilds run_parts to itself", () => eq(D.selections(sid), ["full"], "run_parts selections"));
   check("D2-11: the full green run completes run_tests", () => eq(F.runTests(sid).status, "complete", "status"));
 }
+caseEnd();
 
 module.exports = { overflowHoldsOpen, fullRunAfterOverflowCompletes };

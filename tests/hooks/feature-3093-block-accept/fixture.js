@@ -1,7 +1,7 @@
 "use strict";
 // Tests: hooks/workflow-mark/run-tests-accept-handler.js
 // Tags: TL2, run-tests, baseline, accept-sentinel, fixture, scope:issue-specific, issue-3093
-// Shared fixture of tests/hooks/feature-3093-block-accept.js. Call harness isolate() before requiring it.
+// Shared fixture of tests/hooks/feature-3093-block-accept.js and the feature-3115-accept-* tests. Call harness isolate() before requiring it.
 // repo(): a git repo on `main` (C0) with a `feature` branch whose C1 changes lib/in.js and docs/notes.md, so
 // tests/t-in.js is inside the diff, tests/t-out.js outside it, and tests/t-und.js (require(<variable>))
 // undeterminable. Scope and digest always come from the test-diff-scope CLI (#3093 S5), never recomputed here.
@@ -75,15 +75,25 @@ const C0_FILES = {
 
 let repoN = 0;
 // repo({outOnFeature}) -> {dir, c0, cx, c1}. outOnFeature adds Cx (lib/out.js changed) on feature before C1.
+// Each kind is built once and copied per call: under run-all.sh every git call also pays for the command guard.
+const templates = {};
 function repo(opts) {
-  const o = opts || {};
+  const kind = (opts || {}).outOnFeature ? "out-on-feature" : "plain";
+  if (!templates[kind]) templates[kind] = buildRepo(path.join(TMP, `template-${kind}`), kind === "out-on-feature");
+  const t = templates[kind];
   const dir = path.join(TMP, `repo-${++repoN}`);
+  fs.cpSync(t.dir, dir, { recursive: true });
+  return { dir, c0: t.c0, cx: t.cx, c1: t.c1 };
+}
+function buildRepo(dir, outOnFeature) {
   fs.mkdirSync(dir);
   gitInit(dir);
+  // A developer's global core.fsmonitor would start one daemon per fixture repo.
+  git(dir, "config", "core.fsmonitor", "false");
   git(dir, "symbolic-ref", "HEAD", "refs/heads/main");
   const c0 = commit(dir, "C0", C0_FILES);
   git(dir, "checkout", "-q", "-b", "feature");
-  const cx = o.outOnFeature ? commit(dir, "Cx", { "lib/out.js": "module.exports = 20;\n" }) : null;
+  const cx = outOnFeature ? commit(dir, "Cx", { "lib/out.js": "module.exports = 20;\n" }) : null;
   const c1 = commit(dir, "C1", { "lib/in.js": "module.exports = 10;\n", "docs/notes.md": "# notes v2\n" });
   return { dir, c0, cx, c1 };
 }

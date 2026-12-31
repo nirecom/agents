@@ -1,10 +1,10 @@
 "use strict";
 // tests/skills/feature-3275-run-tests-scripts.js
 // Tests: skills/run-tests/scripts/run-tests-driver.js, skills/run-tests/scripts/run-tests-driver/scope.js, skills/run-tests/scripts/run-tests-driver/settle.js, skills/run-tests/scripts/run-tests-driver/dispatch.js
-// Tags: TL2, run-tests, directive-output, run-line, baseline, calibration, diff-scope, accept-sentinel, scope:issue-specific, issue-3275
+// Tags: TL2, run-tests, directive-output, run-line, baseline, calibration, diff-scope, accept-sentinel, scope:issue-specific, issue-3275, issue-3115
 // #3275: what the run-tests driver prints beyond the flow that feature-3331-drivers-workflow-run-tests.js
 // covers: the accept forms, the baseline hints, the values after a calibration, and the diff the Tier 2
-// judgment reads.
+// judgment reads. #3115: what it prints when an earlier run or accept still counts.
 // TL3 gap: a live /run-tests session running the RUN= lines (hooks seeing each sentinel), the
 // AskUserQuestion dialog, the run_in_background notice. Mitigation: the driver only prints them
 // and tests/hooks/feature-robust-workflow/workflow-mark.sh pins the hook side unchanged.
@@ -41,10 +41,16 @@ after(() => {
 });
 const fwd = (p) => String(p).replace(/\\/g, "/");
 
-// at(phase, point, result, cwd) -> {status, stdout, stderr} of one driver call over a session in that phase.
+// at(phase, point, result, cwd, {sid, input}) -> the stdout of one driver call over a session in that phase; sid
+// names a session with a workflow state of its own, input is the JSON of --input.
 let calls = 0;
-function at(phase, point, result, cwd = NEUTRAL) {
-  const sid = `sid-3275-rt-${++calls}`;
+function at(phase, point, result, cwd = NEUTRAL, { sid = `sid-3275-rt-${++calls}`, input } = {}) {
+  const extra = result === undefined ? [] : ["--result", result];
+  if (input !== undefined) {
+    const file = path.join(TMP, `input-${++calls}.json`);
+    fs.writeFileSync(file, JSON.stringify(input));
+    extra.push("--input", fwd(file));
+  }
   saveState(sid, "run-tests", { phase, cwd: fwd(cwd), tier1: [], changed: [], tests: ["tests/bin/a.js"] });
   const env = Object.assign({}, process.env, {
     AGENTS_MAIN_ROOT: ROOT,
@@ -52,7 +58,7 @@ function at(phase, point, result, cwd = NEUTRAL) {
     RUN_ALL_CONFIG_VAR_CMD: path.join(TMP, "no-such-config-var-cmd"),
   });
   for (const n of ["RUN_CALIBRATION", "TEST_MAX_LANES_PER_HOST", "TEST_MAX_LANES_PER_RUN"]) delete env[n];
-  const r = spawnSync(process.execPath, [DRIVER, "--at", point, "--session", sid, "--result", result], { cwd: NEUTRAL, env, encoding: "utf8", timeout: 60000 });
+  const r = spawnSync(process.execPath, [DRIVER, "--at", point, "--session", sid, ...extra], { cwd: NEUTRAL, env, encoding: "utf8", timeout: 60000 });
   assert.strictEqual(r.status, 0, r.stderr);
   return String(r.stdout || "").replace(/\r/g, "");
 }
@@ -216,4 +222,21 @@ test("committed range: only the committed file and its content, nothing from the
   assert.match(o.body, /^DIFF: \+committed-edit-3275$/m);
   assert.ok(!/dirty-edit-3275|untracked-new-3275/.test(o.text), o.text);
 });
+caseEnd();
+
+// The #3115 groups share one fixture: a second kit would number its repos over the first one's.
+const X = require("../hooks/feature-3093-block-accept/fixture");
+after(() => X.cleanup());
+const shared = { test, at, linesOf, X, K: require("../hooks/feature-3115-accept-carry/carry-kit")(X) };
+
+caseBegin("baseline-accepted-but-pending", "skills/run-tests/scripts/run-tests-driver/settle.js");
+require("./feature-3275-run-tests-scripts/baseline-remaining")(shared);
+caseEnd();
+
+caseBegin("settle-settled-or-undigested", "skills/run-tests/scripts/run-tests-driver/settle.js");
+require("./feature-3275-run-tests-scripts/settled-status")(shared);
+caseEnd();
+
+caseBegin("partial-rerun-guidance", "skills/run-tests/scripts/run-tests-driver/settle.js");
+require("./feature-3275-run-tests-scripts/partial-rerun")(shared);
 caseEnd();

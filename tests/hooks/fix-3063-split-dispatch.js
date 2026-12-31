@@ -64,8 +64,8 @@ caseBegin("list-unconsumed-marks-late-stems", "hooks/workflow-state/dispatch-set
 test("list-unconsumed-marks-late-stems", () => noNewFailures(fails, concurrent.listUnconsumedMarksLateStems));
 caseEnd();
 
-caseBegin("unknown-failure-survives-proven-rerun", "hooks/workflow-run-tests/run-parts.js");
-test("unknown-failure-survives-proven-rerun", () => noNewFailures(fails, selection.unknownFailureSurvivesProvenRerun));
+caseBegin("unknown-hold-survives-proven-rerun", "hooks/workflow-run-tests/run-parts.js");
+test("unknown-hold-survives-proven-rerun", () => noNewFailures(fails, selection.unknownHoldSurvivesProvenRerun));
 caseEnd();
 
 caseBegin("unknown-pass-keeps-full-run-failure", "hooks/workflow-run-tests/run-parts.js");

@@ -10,14 +10,16 @@ const { demotionReason, demotionMessage, dispatchUnsettledMessage } = require(".
 const { stampTestFailureRisk } = require("./test-failure-risk");
 const { holdsCompleteRunTests, heldMessage } = require("./provenance-gate");
 const { boundHits } = require("./hit-summary");
-const { recordParts } = require("./run-parts");
+const { applyRunParts, residualAnnotations, runTestsEntry } = require("./apply-parts");
+const { currentAccepts, basisOf } = require("./accept-record");
+const { appendEvents } = require("../workflow-state/state-io");
 
 // Evidence that belongs to ONE observed run: baseline (#2431), an UNRUNNABLE accept
-// (#2501 D5-7), a baseline note (#2688) and the block accept (#3093).
-// Any new run clears it, so a later state never
-// inherits an older verdict. baseline_accept (#2517) and baseline_unobserved_accept (#3067) are retired
-// grants: never written now, still cleared so a legacy state does not carry them past a new run. baseline_new_lines_seen
-// (#2956 S9) is deliberately absent: the PR must still disclose new lines a later run hides.
+// (#2501 D5-7), a baseline note (#2688) and the block accept (#3093). Any new run clears it. What outlives
+// a run is per test, so failure_accepts, run_parts_open and unrunnable_tests (#3115) are not listed here.
+// baseline_accept (#2517) and baseline_unobserved_accept (#3067) are retired grants: never written now, still
+// cleared so a legacy state does not carry them past a new run. baseline_new_lines_seen (#2956 S9) is
+// deliberately absent: the PR must still disclose new lines a later run hides.
 const RUN_TOMBSTONES = {
   baseline_classification: null,
   completion_basis: null,
@@ -28,21 +30,24 @@ const RUN_TOMBSTONES = {
   baseline_block_accept: null,
 };
 
+// The accepts this record leaves: the run's own transition, else what the state holds. The tombstones clear
+// the per-run form of an accept, so a state still in that form is converted here (#3115).
+function acceptsOf(r) {
+  if (r.accepts !== undefined) return r.accepts;
+  const { present, list } = currentAccepts(runTestsEntry(r.sessionId));
+  return present || list.length > 0 ? list : undefined;
+}
+
 // run_parts is written only by a settled run that computed it; otherwise left as it was.
 function partsField(r) {
-  return r.runParts === undefined ? {} : { run_parts: r.runParts };
+  const accepts = acceptsOf(r);
+  return { ...(r.runParts === undefined ? {} : { run_parts: r.runParts }), ...(accepts === undefined ? {} : { failure_accepts: accepts }) };
 }
 
 // outcome_source names the outcome file a record came from (null on stdout);
 // dispatch_unsettled names a dispatch whose outcome has not arrived yet.
 function sourceFields(source, unsettledStem) {
   return { outcome_source: source || null, dispatch_unsettled: unsettledStem || null };
-}
-
-// hit_count is the contract's HITS (null when the contract is unreadable); hit_summary the bounded
-// lines (#2669). The baseline CLI and the accept handler read both.
-function hitFields(r) {
-  return { hit_count: r.hitCount, hit_summary: r.hitCount === null ? null : r.hitSummary };
 }
 
 // A failed or demoted run reopening a complete run_tests is a reentry (#3143).
@@ -52,14 +57,12 @@ function recordFailedExit(r) {
   markStep(r.sessionId, "run_tests", "pending", {
     last_run_failed: true,
     last_exit_code: r.exitCode,
+    contract_absent: r.contractAbsent,
     trigger_command: r.triggerCommand,
     run_outcome: r.runOutcome,
-    failing_tests: r.failingTests,
-    failing_test_exits: r.failingExits,
-    unrunnable_count: r.unrunnableCount,
+    ...residualAnnotations(r),
     unrunnable_runtimes: null,
     unrunnable_missing_files: null,
-    ...hitFields(r),
     ...RUN_TOMBSTONES,
     ...partsField(r),
     ...sourceFields(r.source, r.unsettledStem),
@@ -76,17 +79,14 @@ function recordDemotion(r) {
     contract_absent: r.contractAbsent,
     trigger_command: r.triggerCommand,
     run_outcome: r.runOutcome,
-    failing_tests: r.failingTests,
-    failing_test_exits: r.failingExits === undefined ? null : r.failingExits,
-    unrunnable_count: r.unrunnableCount,
+    ...residualAnnotations(r),
     unrunnable_runtimes: r.reason === "contract-unrunnable" ? r.unrunnableRuntimes : null,
     unrunnable_missing_files: r.reason === "contract-unrunnable" ? r.unrunnableMissingFiles : null,
-    ...hitFields(r),
     ...RUN_TOMBSTONES,
     ...partsField(r),
     ...sourceFields(r.source, r.unsettledStem),
   }, REOPEN_OPTS);
-  return demotionMessage(r.reason, r.contract);
+  return demotionMessage(r.reason, r.contract, r.factors);
 }
 
 // The PR #1165 guard: complete only once write_tests is complete or skipped.
@@ -108,7 +108,10 @@ function recordPass(r) {
     unrunnable_missing_files: null,
     hit_count: null,
     hit_summary: null,
+    unrunnable_tests: null,
+    run_parts_open: null,
     ...RUN_TOMBSTONES,
+    completion_basis: basisOf(acceptsOf(r) || []),
     ...partsField(r),
     ...sourceFields(r.source, null),
   }, { origin: "workflow-run-tests-auto-detect" });
@@ -151,56 +154,11 @@ function hitCountOf(input, contract) {
   return Number.isInteger(contract.hits) ? contract.hits : 0;
 }
 
-// The merge could not run: the earlier failures stay on this record so none is dropped (#3063).
-function keepPreviousFailures(base) {
-  const state = readState(base.sessionId);
-  const prev = state && state.steps && state.steps.run_tests ? state.steps.run_tests : {};
-  const before = Array.isArray(prev.failing_tests) ? prev.failing_tests : [];
-  if (before.length === 0) return;
-  const own = Array.isArray(base.failingTests) ? base.failingTests : [];
-  base.failingTests = [...new Set(before.concat(own))].sort();
-  const exits = prev.failing_test_exits && typeof prev.failing_test_exits === "object" ? prev.failing_test_exits : {};
-  base.failingExits = Object.assign({}, exits, base.failingExits || {});
-}
-
-// Adds this run to run_parts and, when it merges with earlier parts, replaces the run's own
-// failing / hit / unrunnable values with the merged ones. -> true when the merge is not clean
-// or cannot be proven (an unknown part in the window, a merge that threw).
-function applyRunParts(base, part, input) {
-  if (base.contract === null) return false;
-  const c = base.contract;
-  // A readable current-shape contract; a worker's failure word vetoes green, not the counts.
-  const trusted = base.hitCount !== null && c.shape === "current" && input.workerStatus !== "timeout";
-  try {
-    const { runParts, merged } = recordParts({
-      sessionId: base.sessionId,
-      part,
-      run: {
-        trusted,
-        contract: c,
-        failing: trusted && c.fail === 0 ? [] : base.failingTests,
-        exits: base.failingExits,
-        hitCount: base.hitCount,
-        hitSummary: base.hitSummary,
-        unrunnable: base.unrunnableCount,
-      },
-    });
-    base.runParts = runParts;
-    if (merged === null) return false;
-    const { open, ...values } = merged;
-    if (values.failingTests === undefined) return open === true;
-    Object.assign(base, values);
-    return open === true || values.failingTests.length > 0 || values.hitCount > 0 || values.unrunnableCount > 0;
-  } catch (e) {
-    // fail-closed: run_parts untouched, run_tests held open by run-parts-open
-    process.stderr.write(`[run_tests] run_parts merge failed, run held open: ${e && e.message ? e.message : e}\n`);
-    try {
-      keepPreviousFailures(base);
-    } catch {
-      // the open verdict alone still holds run_tests pending
-    }
-    return true;
-  }
+// A late run that added nothing: its part is kept for a later merge, the verdict and the accepts stay.
+function recordPartOnly(r) {
+  appendEvents(r.sessionId, () => [{ kind: "step_annotation", step: "run_tests", key: "run_parts", value: r.runParts,
+    provenance: "observed", origin: "run-tests-record" }]);
+  return null;
 }
 
 // `unsettledStem` blocks completion: while a dispatch is unsettled a run may take run_tests
@@ -227,13 +185,16 @@ function recordObservation(r) {
     contractAbsent: r.contractAbsent === undefined ? contract === null : r.contractAbsent,
   };
   base.failingExits = base.failingTests !== null && r.failingExits ? r.failingExits : null;
-  const open = settled && r.part ? applyRunParts(base, r.part, input) : false;
+  const green = r.exitCode === 0 && isGreen(input, contract);
+  const parts = settled && r.part ? applyRunParts(base, r.part, input, green) : { open: false };
+  if (parts.unchanged) return recordPartOnly(base);
   if (r.exitCode !== 0 && r.exitCode !== 77) return recordFailedExit(base);
   if (!settled) return recordDemotion(Object.assign(base, { reason: "dispatch-unsettled" }));
-  if (r.exitCode === 0 && isGreen(input, contract) && open) {
+  if (parts.coversUnrunnable) return recordPass(base);
+  if (green && parts.open) {
     return recordDemotion(Object.assign(base, { reason: "run-parts-open" }));
   }
-  if (r.exitCode !== 0 || !isGreen(input, contract)) {
+  if (!green) {
     const reason = r.reason || demotionReason({
       hasProvenance: true,
       ambiguous: input.ambiguous === true,

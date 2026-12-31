@@ -41,14 +41,14 @@ case_end
 
 # The key table lives in events.js; v1-to-v2.js orders the migrated annotations by it.
 case_begin "k0b-annotation-key-table" "hooks/workflow-state/state-io/migrations/v1-to-v2.js"
-echo "== K0b: STEP_ANNOTATION_KEYS is the documented 28-key table (#2669 adds hit_count/hit_summary; #2633 adds inherit_revert_reason; #2688 drops baseline_accept, adds baseline_note/failing_test_exits/run_parts; #3119 adds dispatch_abandon_accepts; #3093 replaces baseline_unobserved_accept with baseline_block_accept) =="
+echo "== K0b: STEP_ANNOTATION_KEYS is the documented 31-key table (#3115 adds failure_accepts/run_parts_open/unrunnable_tests;#2669 adds hit_count/hit_summary; #2633 adds inherit_revert_reason; #2688 drops baseline_accept, adds baseline_note/failing_test_exits/run_parts; #3119 adds dispatch_abandon_accepts; #3093 replaces baseline_unobserved_accept with baseline_block_accept) =="
 if run_case "K0b/annotation-key-table"; then
     next_sid
     nodejs "$SID" '
 const E = require("./hooks/workflow-state/state-io/events");
-const WANT = ["baseline_block_accept", "baseline_classification", "baseline_note", "completion_basis", "dispatch_abandon_accepts", "dispatch_unsettled","failing_test_exits", "failing_tests", "hit_count", "hit_summary",
-              "inherit_revert_reason", "outcome_source", "reopen_reason", "reset_reason", "review_scope_manifest", "run_outcome", "run_parts", "skip_judgment", "skip_reason",
-              "skip_verdict", "unrunnable_accept_reason", "unrunnable_count", "unrunnable_missing_files", "unrunnable_runtimes", "warnings_accepted_reason", "warnings_summary", "write_code_scope_manifest", "wsid"];
+const WANT = ["baseline_block_accept", "baseline_classification", "baseline_note", "completion_basis", "dispatch_abandon_accepts", "dispatch_unsettled","failing_test_exits", "failing_tests", "failure_accepts", "hit_count", "hit_summary",
+              "inherit_revert_reason", "outcome_source", "reopen_reason", "reset_reason", "review_scope_manifest", "run_outcome", "run_parts", "run_parts_open", "skip_judgment", "skip_reason",
+              "skip_verdict", "unrunnable_accept_reason", "unrunnable_count", "unrunnable_missing_files", "unrunnable_runtimes", "unrunnable_tests", "warnings_accepted_reason", "warnings_summary", "write_code_scope_manifest", "wsid"];
 const got = [...E.STEP_ANNOTATION_KEYS].sort();
 console.log(JSON.stringify(got) === JSON.stringify(WANT) ? "MATCH" : "DIFFER got=" + JSON.stringify(got));
 '

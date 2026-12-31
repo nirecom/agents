@@ -32,10 +32,6 @@ caseBegin("gate-passes-unchanged-scope", "hooks/workflow-gate/run-tests-approval
 GATE.passes();
 caseEnd();
 
-caseBegin("gate-blocks-changed-deps", "hooks/workflow-gate/run-tests-approval-checker.js");
-GATE.changedDeps();
-caseEnd();
-
 caseBegin("gate-blocks-merge-base-scope-flip", "hooks/workflow-gate/run-tests-approval-checker.js");
 GATE.mergeBaseFlip();
 caseEnd();

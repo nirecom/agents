@@ -42,7 +42,7 @@ group_background_baseline() {
     printf '#!/usr/bin/env bash\nexit 1\n' > "$REPO_RAW/tests/bin/a.sh"
     # Step 2: a >600 s budget, the RNT-7 background path (WD-BG applies above 570 s).
     p="$(seed_payload "$sid" "$stem" "{\"cwd\":\"$MAIN\",\"test_args\":[\"tests/bin/a.sh\"],\"timeout_seconds\":900}")"
-    set_canned "$FAIL_CANNED"
+    set_canned "$FAIL_ONE_CANNED"
     : > "$CALLLOG"
     rm -f "$BB_ENTERED" "$BB_RELEASE"
 

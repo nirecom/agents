@@ -3,8 +3,8 @@
 # Tests: hooks/workflow-run-tests/outcome.js, hooks/workflow-run-tests.js, hooks/workflow-run-tests/exec-model.js, hooks/enforce-worktree/worker-dispatch-write.js, hooks/workflow-state/state-io/events.js, hooks/workflow-state/record-step-verdict.js
 # Tags: workflow, run-tests, run-outcome, classifier, parser, hook, worker-dispatch, tombstone, unrunnable, legacy-shape, exit-77, escape-hatch, TL1, TL2, scope:issue-specific
 # WHY: pins the run_outcome axis (#1665) and its contract/exit-code rules; per-group WHY lives
-# in the feature-1665-run-outcome/ files, shared helpers in its common.sh. For the test-time limit the k group
-# runs from feature-1665-run-outcome-unrunnable-contract.sh, l and m from -legacy-and-accept.sh.
+# in the sibling feature-1665-run-outcome/a-…n- files, shared helpers in common.sh (file-split A).
+# Groups k, l, m run in feature-2011-run-tests-provenance-gate.js (time limit).
 # TL3 gap: real PostToolUse stdin shape and real run-all stdout are synthesised here; checked at
 # WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
 
